@@ -4,6 +4,7 @@
 
 #include "DataStorage/Handles.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Filters/FilterBase.h"
 #include "SceneOutlinerFwd.h"
 #include "Columns/TedsOutlinerColumns.h"
 
@@ -57,7 +58,9 @@ namespace UE::Editor::Outliner::Helpers
     bool CheckValidFilterQueryHandle(const DataStorage::QueryHandle& InQueryHandle);
 
 	// Helper function to convert legacy filters to Teds counterparts. All class filters will be automatically converted, any custom filters
-	// will need to have a mapped filter function counterpart to be converted successfully.
+	// will need to have a mapped filter function counterpart to be converted successfully. OutFilterCategoryMap is populated with the additional
+	// categories for class filters that belonged to multiple categories in the legacy system.
 	void TEDSOUTLINER_API ConvertLegacyFiltersToTedsFilters(FSceneOutlinerFilterBarOptions& LegacyFilters, TArray<TSharedPtr<FTedsOutlinerFilter>>& TedsFilters,
-		const TMap<FName, TVariant<DataStorage::QueryHandle, DataStorage::Queries::TConstQueryFunction<bool>>>& FilterConversionMap);
+		const TMap<FName, TVariant<DataStorage::QueryHandle, DataStorage::Queries::TConstQueryFunction<bool>>>& FilterConversionMap,
+		TMap<FName, TArray<TSharedPtr<FFilterCategory>>>& OutTypeFilterCategoryMap);
 }

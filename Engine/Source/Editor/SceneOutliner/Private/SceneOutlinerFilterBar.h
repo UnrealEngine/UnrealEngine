@@ -72,9 +72,13 @@ public:
 
 	/**
 	 * Register a filter as a "type filter" so it appears as an entry in the "Type Filters" section of the Add Filter menu
-	 * rather than under "Other Filters". The filter must already have its category set before this is called.
+	 * rather than under "Other Filters". The filter will appear under its primary category (set in the Filter)
+	 * and each additional category in the "Add Filter" menu. Toggling from any category activates the same filter instance,
+	 * providing a shared state.
 	 */
-	void AddTypeFilter(const TSharedRef<FFilterBase<SceneOutliner::FilterBarType>>& InFilter);
+	void AddTypeFilter(const TSharedRef<FFilterBase<SceneOutliner::FilterBarType>>& InFilter,
+		TArrayView<const TSharedPtr<FFilterCategory>> InAdditionalCategories = {});
+	
 	/** Override from the AssetFilterBar to allow non-FCustomClassFilterData to populate the TypeFilter section */
 	virtual void PopulateAddFilterMenu(UToolMenu* Menu, TSharedPtr<FFilterCategory> MenuExpansion, FOnFilterAssetType OnFilterAssetType) override;
 
@@ -121,6 +125,15 @@ private:
 	bool RestoreCustomTextFilterState(const FCustomTextFilterState& InFilterState);
 
 	void PopulateTypeFilterMap(const FOnFilterAssetType& OnFilterAssetType, TMap<TSharedPtr<FFilterCategory>, FTypeFilterCategoryEntry>& TypeFilterMap);
+
+	/** Populate a submenu section from an explicit filter list, bypassing GetCategory() matching. */
+	void CreateTypeFiltersMenuSection(UToolMenu* InMenu, TArray<TSharedPtr<FFilterBase<SceneOutliner::FilterBarType>>> InFilters);
+
+	/** Toggle all filters in the explicit list on or off (analogous to FrontendFilterCategoryClicked). */
+	void TypeFilterCategoryClicked(TArray<TSharedPtr<FFilterBase<SceneOutliner::FilterBarType>>> InFilters);
+
+	/** Return the tri-state check state for the category toggle button (analogous to IsFrontendFilterCategoryChecked). */
+	ECheckBoxState IsTypeFilterCategoryChecked(TArray<TSharedPtr<FFilterBase<SceneOutliner::FilterBarType>>> InFilters) const;
 	
 private:
 	/** The event that executes when a custom text filter is created/modified/deleted in any filter list that is using Shared Settings */
@@ -134,6 +147,10 @@ private:
 
 	TSharedPtr<FFilterCategory> CategoryToExpand;
 
-	/** Filters registered via AddTypeFilter, used when building the 'Type Filters' menu section */
-	TSet<TSharedPtr<FFilterBase<SceneOutliner::FilterBarType>>> TypeFilters;
+	/**
+	 * Filters registered via AddTypeFilter, used when building the 'Type Filters' menu section. Can be populated with extra categories
+	 * registered for specific type filters. PopulateTypeFilterMap distributes each filter across its primary category plus any entries
+	 * in the value array.
+	 */
+	TMap<TSharedPtr<FFilterBase<SceneOutliner::FilterBarType>>, TArray<TSharedPtr<FFilterCategory>>> TypeFilters;
 };

@@ -399,7 +399,9 @@ void FTedsOutlinerImpl::CreateFilterQueries()
 			{
 				if (Filter->IsClassFilter())
 				{
-					SceneOutliner->AddTypeFilterToFilterBar(Filter.ToSharedRef());
+					const TArray<TSharedPtr<FFilterCategory>>* ExtraCategories =
+							CreationParams.FilterCategoryMap.Find(Filter->GetIdentifier());
+					SceneOutliner->AddTypeFilterToFilterBar(Filter.ToSharedRef(), ExtraCategories ? *ExtraCategories : TArray<TSharedPtr<FFilterCategory>>());
 				}
 				else
 				{

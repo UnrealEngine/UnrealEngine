@@ -1094,9 +1094,12 @@ public:
 
 	/**
 	 * Add a type filter to the scene outliner's filter bar. Added separately so it can appear in the 'Type Filters' section
-	 * of the Add Filter menu rather than "Other Filters". The filter must have its category set before this call.
+	 * of the Add Filter menu rather than "Other Filters". The filter will appear under its primary category (set in the Filter)
+	 * and each additional category in the "Add Filter" menu. Toggling from any category activates the same filter instance,
+	 * providing a shared state.
 	 */
-	UE_API void AddTypeFilterToFilterBar(const TSharedRef<FFilterBase<SceneOutliner::FilterBarType>>& InFilter) const;
+	UE_API void AddTypeFilterToFilterBar(const TSharedRef<FFilterBase<SceneOutliner::FilterBarType>>& InFilter,
+		TArrayView<const TSharedPtr<FFilterCategory>> InAdditionalCategories = {}) const;
 
 	UE_API void CreateCustomTextFilter(const FCustomTextFilterData& InFilterData, bool bApplyFilter);
 	UE_API void ModifyCustomTextFilter(const FCustomTextFilterData& InFilterData, const TSharedPtr<ICustomTextFilter<SceneOutliner::FilterBarType>>& InFilter);

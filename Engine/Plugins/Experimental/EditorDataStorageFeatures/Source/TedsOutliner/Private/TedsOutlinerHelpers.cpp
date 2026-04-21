@@ -272,12 +272,23 @@ namespace UE::Editor::Outliner::Helpers
     }
     
     void ConvertLegacyFiltersToTedsFilters(FSceneOutlinerFilterBarOptions& LegacyFilters, TArray<TSharedPtr<FTedsOutlinerFilter>>& TedsFilters,
-    	const TMap<FName, TVariant<QueryHandle, TConstQueryFunction<bool>>>& FilterConversionMap)
+    	const TMap<FName, TVariant<QueryHandle, TConstQueryFunction<bool>>>& FilterConversionMap,
+    	TMap<FName, TArray<TSharedPtr<FFilterCategory>>>& OutTypeFilterCategoryMap)
 	{
 		for (const TSharedRef<FCustomClassFilterData>& LegacyClassFilter : LegacyFilters.CustomClassFilters)
 		{
-			TedsFilters.Add(MakeShared<FTedsOutlinerFilter>(
-				LegacyClassFilter->GetClass(), LegacyClassFilter->GetCategories().IsEmpty() ? nullptr : LegacyClassFilter->GetCategories()[0]));
+			const TArray<TSharedPtr<FFilterCategory>> Categories = LegacyClassFilter->GetCategories();
+
+			TedsFilters.Add(MakeShared<FTedsOutlinerFilter>(LegacyClassFilter->GetClass(), Categories.IsEmpty() ? nullptr : Categories[0]));
+			
+			if (Categories.Num() > 1)
+			{
+				TArray<TSharedPtr<FFilterCategory>>& ExtraCategories = OutTypeFilterCategoryMap.FindOrAdd(LegacyClassFilter->GetClass()->GetFName());
+				for (int32 i = 1; i < Categories.Num(); ++i)
+				{
+					ExtraCategories.AddUnique(Categories[i]);
+				}
+			}
 		}
 		LegacyFilters.CustomClassFilters.Empty();
 
