@@ -211,6 +211,7 @@ static void GetEditorSelectionVisBuffer(
 		NaniteViewParams.RasterContextSize = RasterTextureSize;
 		NaniteViewParams.HZBTestViewRect = EditorView.PrevViewInfo.ViewRect;
 		NaniteViewParams.GlobalClippingPlane = EditorView.GlobalClippingPlane;
+		NaniteViewParams.SceneRendererPrimaryViewId = EditorView.SceneRendererPrimaryViewId;
 
 		const Nanite::FPackedView NaniteView = Nanite::CreatePackedView(NaniteViewParams);
 
