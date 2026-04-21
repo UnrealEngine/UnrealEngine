@@ -1321,17 +1321,45 @@ FValueRef FEmitter::CustomPrimitiveData(uint32 PrimitiveDataIndex)
 
 /*------------------------------ Instruction emission ------------------------------*/
 
-// Helper function to create a single SetMaterialOutput instruction. It is used to create
-// the final instruction for both base material attributes and custom outputs.
-static FSetMaterialOutput* CreateSetMaterialOutput(FEmitter& Em, FMaterialIRModule* Module, FStringView Name, EMaterialProperty Property, EMaterialOutputFrequency Frequency, FValueRef Arg)
+// If any of Values is an StageSwitch, returns the StageSwitch of per-stage results from EmitPerStage; an invalid FValueRef otherwise.
+template <typename EmitFn, typename... FValueRefArgs>
+static FValueRef TryHoistStageSwitch(FEmitter& Em, EmitFn&& EmitPerStage, FValueRefArgs... Values)
 {
-	// Material attributes is not a real material attribute, the translator should never create a SetMaterialOutput on this property.
-	check(Property != MP_MaterialAttributes); 
+	static_assert((std::is_convertible_v<FValueRefArgs, FValueRef> && ...), "TryHoistStageSwitch arguments must be FValueRef");
 
-	// Create the set material output instruction.
+	// If no argument is a StageSwitch, do nothing.
+	const bool bAnyStageSwitch = (... || (Values.IsValid() && As<FStageSwitch>(Values) != nullptr));
+	if (!bAnyStageSwitch)
+	{
+		return FValueRef{};
+	}
+
+	// Invoke the emit operation on the values for each stage separately and wrap the results into a new StageSwitch.
+	TStaticArray<FValueRef, NumStages> ValuesPerStage;
+	FType ResultType = FType::MakePoison();
+	for (int32 Stage = 0; Stage < NumStages; ++Stage)
+	{
+		ValuesPerStage[Stage] = EmitPerStage((Values.IsValid() ? Values.To(Values->GetStageValue((MIR::EStage)Stage)) : Values)...);
+		if (ResultType.IsPoison() && ValuesPerStage[Stage] && !ValuesPerStage[Stage]->Type.IsPoison())
+		{
+			ResultType = ValuesPerStage[Stage]->Type;
+		}
+	}
+
+	return ResultType.IsPoison() ? Em.Poison() : Em.StageSwitch(ResultType, ValuesPerStage);
+}
+
+// Emits one SetMaterialOutput instruction bound to a specific stage, with Arg peeled to its stage-pure value.
+static FSetMaterialOutput* EmitSetMaterialOutputForStage(FEmitter& Em, FMaterialIRModule* Module, FStringView Name, EMaterialProperty Property, EMaterialOutputFrequency Frequency, FValueRef Arg, MIR::EStage Stage)
+{
+	if (Arg.IsValid())
+	{
+		Arg = Arg.To(Arg->GetStageValue(Stage));
+	}
+
 	FSetMaterialOutput* Instr = EmitNew<FSetMaterialOutput>(Em, FType::MakeVoid());
 	Instr->Property           = Property;
-	Instr->Frequency	      = Frequency;
+	Instr->Frequency          = Frequency;
 	Instr->Name               = Module->InternString(Name);
 	Instr->Arg                = Arg;
 
@@ -1340,18 +1368,30 @@ static FSetMaterialOutput* CreateSetMaterialOutput(FEmitter& Em, FMaterialIRModu
                     : Property == MP_CustomOutput ? 2 	// Custom outputs go last
                     : 1; 								// All other attributes (BaseColor, Emissive, etc)
 
-	// Add the instruction to list of outputs of the stages it is evaluated in.
+	// Push the instruction to the appropriate stage outputs in the module.
+	Module->GetEntryPoint(Stage).Outputs.Push(Instr);
+	
+	return Instr;
+}
+
+// Creates the SetMaterialOutput instructions for a base material attribute or custom
+// output. Vertex-frequency outputs emit one instruction for the vertex stage.
+// Pixel-frequency outputs emit one instruction for the pixel stage and one for the
+// compute stage, each with its own stage-pure value. Unused slots in the returned
+// array are left as nullptr.
+static TStaticArray<FSetMaterialOutput*, 2> CreateSetMaterialOutputs(FEmitter& Em, FMaterialIRModule* Module, FStringView Name, EMaterialProperty Property, EMaterialOutputFrequency Frequency, FValueRef Arg)
+{
+	// Material attributes is not a real material attribute, the translator should never create a SetMaterialOutput on this property.
+	check(Property != MP_MaterialAttributes);
+	TStaticArray<FSetMaterialOutput*, 2> Instrs{ InPlace, nullptr };
 	if (Frequency == EMaterialOutputFrequency::PerVertex)
 	{
-		Module->GetEntryPoint(MIR::Stage_Vertex).Outputs.Push(Instr);
+		Instrs[0] = EmitSetMaterialOutputForStage(Em, Module, Name, Property, Frequency, Arg, MIR::Stage_Vertex);
+		return Instrs;
 	}
-	else
-	{
-		Module->GetEntryPoint(MIR::Stage_Pixel).Outputs.Push(Instr);
-		Module->GetEntryPoint(MIR::Stage_Compute).Outputs.Push(Instr);
-	}
-
-	return Instr;
+	Instrs[0] = EmitSetMaterialOutputForStage(Em, Module, Name, Property, Frequency, Arg, MIR::Stage_Pixel);
+	Instrs[1] = EmitSetMaterialOutputForStage(Em, Module, Name, Property, Frequency, Arg, MIR::Stage_Compute);
+	return Instrs;
 }
 
 static bool IsVertexStageMaterialProperty(EMaterialProperty Property)
@@ -1367,7 +1407,7 @@ void FEmitter::Private_SetMaterialOutput(EMaterialProperty Property, FValueRef A
 	const FString Name          	 	= MaterialAttributesAggregate::GetAttribute(Property)->Name.ToString();
 	const EMaterialOutputFrequency Freq = IsVertexStageMaterialProperty(Property) ? MIR::EMaterialOutputFrequency::PerVertex : MIR::EMaterialOutputFrequency::PerPixel;
 
-	CreateSetMaterialOutput(*this, Module, Name, Property, Freq, Arg);
+	CreateSetMaterialOutputs(*this, Module, Name, Property, Freq, Arg);
 }
 
 void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency)
@@ -1402,12 +1442,13 @@ void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Arg
 	{
 		// Append the index to the base name to make this custom output name, e.g. "TangentOutput0"
 		int32 NameLen = Name.Len() + FCString::Snprintf(TempNameBuffer.GetData() + Name.Len(), TempNameBuffer.Num() - Name.Len(), TEXT("%d"), i);
+		FStringView OutputName{ TempNameBuffer.GetData(), NameLen };
 
-		// Create the SetMaterialOutput instruction
-		FSetMaterialOutput* Instr = CreateSetMaterialOutput(*this, Module, { TempNameBuffer.GetData(), NameLen }, MP_CustomOutput, Frequency, Args[i]);
-	
-		// Push the instruction to the custom outputs in the module
-		Module->AddCustomOutput(Instr);
+		// Create the custom output SetMaterialOutput instructions.
+		TStaticArray<FSetMaterialOutput*, 2> Instrs = CreateSetMaterialOutputs(*this, Module, OutputName, MP_CustomOutput, Frequency, Args[i]);
+
+		// Declare the custom output descriptor onto the module.
+		Module->AddCustomOutput({ Instrs[0]->Name, Args[i]->Type, Frequency });
 	}
 }
 
@@ -1482,6 +1523,21 @@ FValueRef FEmitter::Vector4(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
 FValueRef FEmitter::Vector(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
 {
 	check(!D || C); // If D is provided, then C must be provided too.
+
+	// Push a StageSwitch up through the vector construction so each recursive Vector call
+	// operates on primitive arms. Non-switch args are shared across the per-stage calls.
+	if (FValueRef PushedUp = TryHoistStageSwitch(*this, [this](FValueRef AStage, FValueRef BStage, FValueRef CStage, FValueRef DStage)
+		{
+			return Vector(AStage, BStage, CStage, DStage);
+		}, A, B, C, D))
+	{
+		// Preserve expression-input provenance if all args agree on it.
+		if (A.Input == B.Input && (!C || A.Input == C.Input) && (!D || A.Input == D.Input))
+		{
+			PushedUp.Input = A.Input;
+		}
+		return PushedUp;
+	}
 
 	// First verify that all given arguments are scalars or vectors
 	if (CheckIsScalarOrVector(A).IsPoison() || CheckIsScalarOrVector(B).IsPoison() || CheckIsScalarOrVector(C).IsPoison() || CheckIsScalarOrVector(D).IsPoison())
@@ -1621,6 +1677,71 @@ static FValueRef EmitAttributeDefaultValue(FEmitter& Em, UMaterialInterface* Mat
 	}
 }
 
+static FValueRef EmitAggregateCompositeImpl(FEmitter& Em, UMaterialInterface* Material, const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues)
+{
+	FComposite* AggregateValue = MakeCompositePrototype(Em, FType::MakeAggregate(InAggregate), InAggregate->Attributes.Num());
+
+	TArrayView<FValue*> Components = AggregateValue->GetMutableComponents();
+	for (int32 i = 0; i < Components.Num(); ++i)
+	{
+		FType AttributeType = Em.GetMaterialAggregateAttributeType(InAggregate, i);
+
+		if (i < AttributeValues.Num() && AttributeValues[i])
+		{
+			Components[i] = Em.Cast(AttributeValues[i], AttributeType);
+		}
+		else if (InPrototype)
+		{
+			Components[i] = Em.Subscript(InPrototype, i);
+		}
+		else
+		{
+			Components[i] = EmitAttributeDefaultValue(Em, Material, InAggregate->Attributes[i]);
+		}
+	}
+
+	return EmitPrototype(Em, *AggregateValue);
+}
+
+// For the MaterialAttributes aggregate, emit two composites: a vertex-stage one with only
+// vertex-stage attributes (WPO, custom UVs) set, and a pixel/compute-stage one with everything
+// else. Wrap them in a StageSwitch so each stage only pulls in the subgraph it needs.
+static FValueRef EmitMaterialAttributesAggregateImpl(FEmitter& Em, UMaterialInterface* Material, const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues)
+{
+	const int32 NumAttributes = InAggregate->Attributes.Num();
+	TTemporaryArray<FValueRef> VertexValues{ NumAttributes };
+	TTemporaryArray<FValueRef> PixelValues{ NumAttributes };
+	TTemporaryArray<FValueRef> ComputeValues{ NumAttributes };
+	VertexValues.Zero();
+	PixelValues.Zero();
+	ComputeValues.Zero();
+
+	// Route each incoming attribute value into its stage bucket with its stage-pure arm, so that
+	// each per-stage composite holds values native to that stage and no StageSwitch survives in the result.
+	for (int32 i = 0; i < NumAttributes; ++i)
+	{
+		if (i >= AttributeValues.Num() || !AttributeValues[i])
+		{
+			continue;
+		}
+		FValueRef Value = AttributeValues[i];
+		EMaterialProperty Property = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i);
+		if (IsVertexStageMaterialProperty(Property))
+		{
+			VertexValues[i] = Value.To(Value->GetStageValue(MIR::Stage_Vertex));
+			continue;
+		}
+		PixelValues[i] = Value.To(Value->GetStageValue(MIR::Stage_Pixel));
+		ComputeValues[i] = Value.To(Value->GetStageValue(MIR::Stage_Compute));
+	}
+
+	TStaticArray<FValueRef, NumStages> PerStage;
+	PerStage[Stage_Vertex] = EmitAggregateCompositeImpl(Em, Material, InAggregate, InPrototype, VertexValues);
+	PerStage[Stage_Pixel] = EmitAggregateCompositeImpl(Em, Material, InAggregate, InPrototype, PixelValues);
+	PerStage[Stage_Compute] = EmitAggregateCompositeImpl(Em, Material, InAggregate, InPrototype, ComputeValues);
+	return Em.StageSwitch(FType::MakeAggregate(InAggregate), PerStage);
+}
+
 FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues)
 {
 	// Check that the specified prototype (if any) aggregate matches the one provided.
@@ -1632,34 +1753,10 @@ FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef I
 		return InPrototype;
 	}
 
-	// Create the new composite to store the aggregate attribute values.
-	FComposite* AggregateValue = MakeCompositePrototype(*this, FType::MakeAggregate(InAggregate), InAggregate->Attributes.Num());
-	
-	// Assign all components of the new composite value.
-	TArrayView<FValue*> Components = AggregateValue->GetMutableComponents();
-	for (int32 i = 0; i < Components.Num(); ++i)
-	{
-		// Get the the ith aggregate aggregate MIR type.
-		FType AttributeType = GetMaterialAggregateAttributeType(InAggregate, i);
-
-		if (i < AttributeValues.Num() && AttributeValues[i])
-		{
-			// Set the this aggregate component to the specified value cast to the attribute type, if present...
-			Components[i] = Cast(AttributeValues[i], AttributeType);
-		}
-		else if (InPrototype)
-		{
-			// ... otherwise use the component value as in the prototype if provided
-			Components[i] = Subscript(InPrototype, i);
-		}
-		else
-		{
-			// ...otherwise construct the default value as indicated in the attribute.
-			Components[i] = EmitAttributeDefaultValue(*this, MaterialInterface, InAggregate->Attributes[i]);
-		}
-	}
-
-	return EmitPrototype(*this, *AggregateValue);
+	// MaterialAttributes gets split into per-stage composites wrapped in a StageSwitch, so each stage only pulls in the subgraph it needs.
+	return InAggregate == MaterialAttributesAggregate::Get()
+		? EmitMaterialAttributesAggregateImpl(*this, MaterialInterface, InAggregate, InPrototype, AttributeValues)
+		: EmitAggregateCompositeImpl(*this, MaterialInterface, InAggregate, InPrototype, AttributeValues);
 }
 
 FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FAttributeAssignment> AttributeAssignments)
@@ -3008,6 +3105,16 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 		return Poison();
 	}
 
+	// Push a StageSwitch up through the operator so each recursive Operator call operates on
+	// primitive arms. Non-switch args are shared across the per-stage calls.
+	if (FValueRef PushedUp = TryHoistStageSwitch(*this, [this, Op](FValueRef AStage, FValueRef BStage, FValueRef CStage)
+		{
+			return Operator(Op, AStage, BStage, CStage);
+		}, A, B, C))
+	{
+		return PushedUp;
+	}
+
 	// Validate the operation and retrieve the result type.
 	FType ResultType = ValidateOperatorAndGetResultType(*this, Op, A, B, C);
 	if (ResultType.IsPoison())
@@ -3087,7 +3194,18 @@ FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
 	{
 		return Select(Condition, True, False);
 	}
-	
+
+	// Push a StageSwitch up through the branch so each stage only pulls in its relevant arg
+	// subgraph. The non-switch arm (if any) is shared across all per-stage Branches, and the
+	// condition is shared unchanged.
+	if (FValueRef PushedUp = TryHoistStageSwitch(*this, [this, Condition](FValueRef StageTrue, FValueRef StageFalse)
+		{
+			return Branch(Condition, StageTrue, StageFalse);
+		}, True, False))
+	{
+		return PushedUp;
+	}
+
 	// Create the branch instruction. For aggregate types, if both branches share some identical
 	// attribute values (pointer-equal due to deduplication), we can extract those directly and only
 	// branch on the attributes that actually differ. When the branch result is an aggregate, since branch
@@ -3184,6 +3302,16 @@ FValueRef FEmitter::Subscript(FValueRef Value, int32 Index)
 		return Value.To(Composite->GetComponents()[Index]);
 	}
 
+	// Push a StageSwitch up through the subscript so each stage only pulls in the subgraph of
+	// the arg that's actually used for that stage.
+	if (FValueRef PushedUp = TryHoistStageSwitch(*this, [this, Index](FValueRef V)
+		{
+			return Subscript(V, Index);
+		}, Value))
+	{
+		return Value.To(PushedUp);
+	}
+
 	// The final value of the subscript instruction should it be emitted 
 	FType SubscriptType;
 
@@ -3266,6 +3394,15 @@ FValueRef FEmitter::Swizzle(FValueRef Value, FSwizzleMask Mask)
 		return Value.ToPoison();
 	}
 
+	// Push a StageSwitch up through the swizzle so each recursive call sees primitive args.
+	if (FValueRef PushedUp = TryHoistStageSwitch(*this, [this, Mask](FValueRef V)
+		{
+			return Swizzle(V, Mask);
+		}, Value))
+	{
+		return Value.To(PushedUp);
+	}
+
 	// We can only swizzle on non-matrix primitive types.
 	if (!Value->Type.AsPrimitive() || Value->Type.GetPrimitive().IsMatrix())
 	{
@@ -3328,6 +3465,15 @@ FValueRef FEmitter::Transpose(FValueRef Value)
 	if (!Value.IsValid())
 	{
 		return Value;
+	}
+
+	// Push a StageSwitch up through the transpose so each recursive call sees primitive args.
+	if (FValueRef PushedUp = TryHoistStageSwitch(*this, [this](FValueRef V)
+		{
+			return Transpose(V);
+		}, Value))
+	{
+		return Value.To(PushedUp);
 	}
 
 	TOptional<FPrimitive> PrimitiveType = Value->Type.AsPrimitive();
@@ -3559,7 +3705,16 @@ FValueRef FEmitter::Cast(FValueRef Value, FType TargetType)
 	{
 		return Value;
 	}
-	
+
+	// Push a StageSwitch up through the cast so downstream cast logic only sees primitive args.
+	if (FValueRef PushedUp = TryHoistStageSwitch(*this, [this, TargetType](FValueRef V)
+		{
+			return Cast(V, TargetType);
+		}, Value))
+	{
+		return Value.To(PushedUp);
+	}
+
 	FValueRef Result = FPoison::Get();
 	if (TargetType.AsPrimitive())
 	{
@@ -3634,14 +3789,19 @@ FValueRef FEmitter::StageSwitch(FType Type, TConstArrayView<FValueRef> ValuePerS
 {
 	check(ValuePerStage.Num() <= NumStages);
 	FStageSwitch Prototype = MakePrototype<FStageSwitch>(Type);
-	for (int i = 0; i < ValuePerStage.Num(); ++i)
+	for (int i = 0; i < NumStages; ++i)
 	{
-		Prototype.Args[i] = ValuePerStage[i];
+		Prototype.Args[i] = ValuePerStage.IsValidIndex(i) ? ValuePerStage[i] : nullptr;
 
 		// If no value was specified for this stage, create an analysis error so that if used, it will report an error accordingly.
 		if (!Prototype.Args[i])
 		{
 			Prototype.Args[i] = AnalysisError(Type, FString::Printf(TEXT("This operation is not supported in shader stage '%s'."), Module->GetEntryPoint(i).Name.GetData()));
+		}
+		// Resolve nested stage switches: if this stage's value is itself a stage switch, take its value for this stage directly.
+		else if (FStageSwitch* InnerSwitch = As<FStageSwitch>(Prototype.Args[i]))
+		{
+			Prototype.Args[i] = InnerSwitch->Args[i];
 		}
 	}
 	return EmitPrototype(*this, Prototype);
@@ -4379,6 +4539,10 @@ FValueRef FEmitter::VertexInterpolator(FValueRef VertexValue)
 	{
 		return VertexValue;
 	}
+
+	// This is a stage-specific terminal (always writes from the vertex stage), so peel any
+	// StageSwitch wrapping the incoming value to its vertex arm.
+	VertexValue = VertexValue.To(VertexValue->GetStageValue(MIR::Stage_Vertex));
 
 	// Create the set/get pair of vertex interpolator instructions
 	FSetVertexInterpolator SetInstrProto = MakePrototype<FSetVertexInterpolator>(FType::MakeVoid());

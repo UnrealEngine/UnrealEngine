@@ -333,6 +333,15 @@ bool FValue::IsFalse() const
 	return Constant && Constant->Type.IsBoolean() && Constant->Boolean == false;
 }
 
+FValue* FValue::GetStageValue(MIR::EStage Stage)
+{
+	if (MIR::FStageSwitch* AsStageSwitch = As<MIR::FStageSwitch>())
+	{
+		return AsStageSwitch->Args[Stage];
+	}
+	return this;
+}
+
 bool FValue::AreAllTrue() const
 {
 	if (const MIR::FComposite* Composite = As<MIR::FComposite>())

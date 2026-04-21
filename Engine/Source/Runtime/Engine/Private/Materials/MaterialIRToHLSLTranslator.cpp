@@ -2240,10 +2240,10 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const FM
 		VertexPrinter << TEXTVIEW("MaterialFloat2 CustomizedUVs[") << NumCustomizedUVs << TEXT(']') << EndOfStatement;
 	}
 
-	for (const MIR::FSetMaterialOutput* Output : Module->GetCustomOutputs())
+	for (const FMaterialIRModule::FCustomOutput& Output : Module->GetCustomOutputs())
 	{
-		FPrinter& ThePrinter = Output->Frequency == MIR::EMaterialOutputFrequency::PerVertex ? VertexPrinter : PixelPrinter;
-		ThePrinter << Output->Arg->Type << TEXT(' ') << *Output->Name << EndOfStatement;
+		FPrinter& ThePrinter = Output.Frequency == MIR::EMaterialOutputFrequency::PerVertex ? VertexPrinter : PixelPrinter;
+		ThePrinter << Output.Type << TEXT(' ') << Output.Name << EndOfStatement;
 	}
 		
 	OutParameters.Add(TEXT("material_vertex_parameter_decls"), MoveTemp(VertexPrinter.Buffer));
@@ -2261,33 +2261,33 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const FM
 
 		for (int i = 0; i < Group.NumOutputs; ++i)
 		{
-			const MIR::FSetMaterialOutput* Instr = Module->GetCustomOutputs()[i + Group.CustomOutputInstructionsBegin];
-			Printer << TEXTVIEW("#define HAVE_Get") << *Instr->Name << TEXTVIEW(" 1") << NewLine << NewLine;
-				
-			// Select the right XXXParameters HLSL struct used by this output based on its 
-			FStringView Signature = Instr->Frequency == MIR::EMaterialOutputFrequency::PerVertex
+			const FMaterialIRModule::FCustomOutput& Output = Module->GetCustomOutputs()[i + Group.CustomOutputInstructionsBegin];
+			Printer << TEXTVIEW("#define HAVE_Get") << Output.Name << TEXTVIEW(" 1") << NewLine << NewLine;
+
+			// Select the right XXXParameters HLSL struct used by this output based on its frequency.
+			FStringView Signature = Output.Frequency == MIR::EMaterialOutputFrequency::PerVertex
 				? TEXTVIEW("(inout FMaterialVertexParameters Parameters)")
 				: TEXTVIEW("(inout FMaterialPixelParameters Parameters)");
 
 			// Print the non-LWC get function.
-			Printer << Instr->Arg->Type << TEXTVIEW(" Get") << Instr->Name << Signature << OpenBlock << TEXTVIEW("return ");
+			Printer << Output.Type << TEXTVIEW(" Get") << Output.Name << Signature << OpenBlock << TEXTVIEW("return ");
 
-			Instr->Arg->Type.IsDouble()
-				? Printer << TEXTVIEW("WSDemote(Parameters.") << Instr->Name << TEXT(')')
-				: Printer << TEXTVIEW("Parameters.") << Instr->Name;
+			Output.Type.IsDouble()
+				? Printer << TEXTVIEW("WSDemote(Parameters.") << Output.Name << TEXT(')')
+				: Printer << TEXTVIEW("Parameters.") << Output.Name;
 
 			Printer << EndOfStatement << CloseBlock << NewLine;
-				
+
 			// Print the LWC get function.
-			if (!Instr->Arg->Type.IsSubstrateData())
+			if (!Output.Type.IsSubstrateData())
 			{
-				MIR::FType ReturnType = Instr->Arg->Type.GetPrimitive().ToScalarKind(MIR::EScalarKind::Double);
-				Printer << ReturnType << TEXTVIEW(" Get") << Instr->Name << TEXTVIEW("_LWC") << Signature << OpenBlock << TEXTVIEW("return ");
-				
-				Instr->Arg->Type.IsDouble()
-					? Printer << TEXTVIEW("Parameters.") << Instr->Name
-					: Printer << TEXTVIEW("WSPromote(Parameters.") << Instr->Name << TEXT(')');
-					
+				MIR::FType ReturnType = Output.Type.GetPrimitive().ToScalarKind(MIR::EScalarKind::Double);
+				Printer << ReturnType << TEXTVIEW(" Get") << Output.Name << TEXTVIEW("_LWC") << Signature << OpenBlock << TEXTVIEW("return ");
+
+				Output.Type.IsDouble()
+					? Printer << TEXTVIEW("Parameters.") << Output.Name
+					: Printer << TEXTVIEW("WSPromote(Parameters.") << Output.Name << TEXT(')');
+
 				Printer << EndOfStatement << CloseBlock << NewLine;
 			}
 		}

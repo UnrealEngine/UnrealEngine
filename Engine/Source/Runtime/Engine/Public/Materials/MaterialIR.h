@@ -175,6 +175,9 @@ struct FValue
 	// Returns whether this value is poison.
 	bool IsPoison() const { return Kind == VK_Poison; }
 
+	// If this is an FStageSwitch, returns its arm for Stage. Otherwise returns this.
+	FValue* GetStageValue(MIR::EStage Stage);
+
 	// Returns whether this value is a constant boolean with value true.
 	bool IsTrue() const;
 

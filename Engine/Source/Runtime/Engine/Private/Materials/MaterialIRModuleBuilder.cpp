@@ -690,7 +690,7 @@ struct FMaterialIRModuleBuilderImpl
 		for (EMaterialProperty Property : MaterialAttributesAggregate::GetMaterialProperties())
 		{
 			// Skip CustomizedUV slots that aren't enabled as there is no output to emit for these.
-			if (IsMaterialPropertyCustomizedUV(Property) && Property >= MP_CustomizedUVs0 + Emitter.BaseMaterial->NumCustomizedUVs)
+			if (Property >= MP_CustomizedUVs0 + Emitter.BaseMaterial->NumCustomizedUVs && Property <= MP_LastCustomizedUVs)
 			{
 				continue;
 			}

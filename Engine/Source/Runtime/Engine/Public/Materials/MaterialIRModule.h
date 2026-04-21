@@ -71,13 +71,26 @@ public:
 	{
 		// Name of the custom output group, e.g. "TangentOutput".
 		FStringView Name;
-		
+
 		// The number of outputs in this group.
 		int32 NumOutputs;
 
-		// The index in FMaterialIRModule::GetCustomOutputs() of the first output instruction in this group.
+		// The index in FMaterialIRModule::GetCustomOutputs() of the first output in this group.
 		// E.g. the index of "TangentOutput0"
 		int32 CustomOutputInstructionsBegin;
+	};
+
+	// Description of a single custom output registered in the module.
+	struct FCustomOutput
+	{
+		// Name of the individual custom output, e.g. "TangentOutput0".
+		FStringView Name;
+
+		// Type of the custom output value.
+		MIR::FType Type;
+
+		// Whether this output is evaluated per-vertex or per-pixel.
+		MIR::EMaterialOutputFrequency Frequency;
 	};
 
 	// Specific Substrate data that needs to be handled in a specific way today when emitting back shader code from IR.
@@ -130,11 +143,11 @@ public:
 	// Sets the value of a material property for future reference.
 	void SetPropertyValue(EMaterialProperty Property, MIR::FValue* Value) { check(Property < MP_MaterialAttributes); PropertyValues[Property] = Value; }
 	
-	// Records a custom output instruction.
-	void AddCustomOutput(const MIR::FSetMaterialOutput* Instr) { CustomOutputs.Push(Instr); }
+	// Records a custom output.
+	void AddCustomOutput(const FCustomOutput& Info) { CustomOutputs.Push(Info); }
 
-	// Returns the array custom output instructions.
-	TConstArrayView<const MIR::FSetMaterialOutput*> GetCustomOutputs() const { return CustomOutputs; }
+	// Returns the array of custom outputs.
+	TConstArrayView<FCustomOutput> GetCustomOutputs() const { return CustomOutputs; }
 
 	//
 	void BeginCustomOutputGroup(FStringView Name, int32 NumOutputs);
@@ -254,7 +267,7 @@ private:
 	MIR::FValue* PropertyValues[MP_MaterialAttributes];
 
 	// Array of user-generated custom outputs in this module. 
-	TArray<const MIR::FSetMaterialOutput*> CustomOutputs;
+	TArray<FCustomOutput> CustomOutputs;
 
 	// Array of custom output groups in this module.
 	TArray<FCustomOutputGroup> CustomOutputGroups;
