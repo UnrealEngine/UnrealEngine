@@ -1861,7 +1861,7 @@ void UpdateRadianceCaches(
 
 			if (!Setup.bPersistentCache || !IsValidRef(RadianceCacheState.ProbeAllocator))
 			{
-				AddClearUAVPass(GraphBuilder, ProbeAllocatorUAV, 0);
+				AddClearUAVPass(GraphBuilder, ProbeAllocatorUAV, 0, ComputePassFlags);
 			}
 		}
 
@@ -2050,7 +2050,7 @@ void UpdateRadianceCaches(
 			{
 				// Clear ProbeInterpolationMisses after it has been used to allocate adaptive probes, and before this frame's accumulation
 				FRDGBufferUAVRef ProbeInterpolationMissesUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeInterpolationMisses[RadianceCacheIndex], PF_R32_UINT));
-				AddClearUAVPass(GraphBuilder, ProbeInterpolationMissesUAV, 0);
+				AddClearUAVPass(GraphBuilder, ProbeInterpolationMissesUAV, 0, ComputePassFlags);
 			}
 		}
 
