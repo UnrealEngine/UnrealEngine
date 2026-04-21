@@ -63,15 +63,9 @@ namespace UE::PropertyViewer
 			{
 				if (const FObjectPropertyBase* ObjectProperty = CastField<const FObjectPropertyBase>(Property))
 				{
-					TObjectPtr<UObject> Object = nullptr;
-					ObjectProperty->GetValue_InContainer(Container, &Object);
-
-					if (Object)
-					{
-						return Object->GetPathName();
-					}
-
-					return "";
+					FString ObjPath;
+					ObjectProperty->ExportText_InContainer(0, ObjPath, Container, nullptr, nullptr, PPF_ExportsNotFullyQualified);
+					return ObjPath;
 				}
 			}
 		}
@@ -92,8 +86,8 @@ namespace UE::PropertyViewer
 						NotifyHook->OnPreValueChange(Path);
 					}
 
-					ObjectProperty->SetValue_InContainer(Container, InAsset.GetAsset());
-					
+					ObjectProperty->SetObjectPropertyValue_InContainer(Container, InAsset.GetAsset());
+
 					if (NotifyHook)
 					{
 						NotifyHook->OnPostValueChange(Path);
