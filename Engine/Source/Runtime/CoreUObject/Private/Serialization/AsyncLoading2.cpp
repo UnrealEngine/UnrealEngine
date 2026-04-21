@@ -4747,6 +4747,8 @@ private:
 	FRunnableThread* Thread;
 	TAsyncAtomic<bool> bStopRequested = false;
 	TAsyncAtomic<int32> SuspendRequestedCount = 0;
+	TAsyncAtomic<int32> FullFlushCount = 0;
+
 	bool bHasRegisteredAllScriptObjects = false;
 	/** [ASYNC/GAME THREAD] true if the async thread is actually started. We don't start it until after we boot because the boot process on the game thread can create objects that are also being created by the loader */
 	TAsyncAtomic<bool> bThreadStarted = false;
@@ -8181,7 +8183,7 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ExecuteDeferredPostLoadLinkerLoadP
 	ON_SCOPE_EXIT{ ThreadObjLoaded.Reset(); };
 
 	// We can't return timeout during a flush as we're expected to be able to finish
-	const bool bIsReadyForAsyncPostLoadAllowed = ThreadState.SyncLoadContextStack.IsEmpty();
+	const bool bIsReadyForAsyncPostLoadAllowed = ThreadState.SyncLoadContextStack.IsEmpty() && AsyncLoadingThread.FullFlushCount.load(std::memory_order_relaxed) == 0;
 
 	UE_MT_SCOPED_READ_ACCESS(ConstructedObjectsAccessDetector);
 
@@ -12906,6 +12908,19 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 #endif
 
 		const bool bIsFullFlush = RequestIDs.IsEmpty();
+		if (bIsFullFlush)
+		{
+			FullFlushCount.fetch_add(1, std::memory_order_relaxed);
+		}
+
+		ON_SCOPE_EXIT
+		{
+			if (bIsFullFlush)
+			{
+				FullFlushCount.fetch_sub(1, std::memory_order_relaxed);
+			}
+		};
+
 		CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_FAsyncPackage_FlushAsyncLoadingGameThread, !bIsFullFlush);
 		CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_FAsyncPackage_FlushAllAsyncLoadingGameThread, bIsFullFlush);
 
