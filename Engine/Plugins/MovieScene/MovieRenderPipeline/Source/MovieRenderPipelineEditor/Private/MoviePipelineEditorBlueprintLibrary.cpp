@@ -198,8 +198,22 @@ UMoviePipelineExecutorJob* UMoviePipelineEditorBlueprintLibrary::CreateJobFromSe
 	return NewJob;
 }
 
-void UMoviePipelineEditorBlueprintLibrary::EnsureJobHasDefaultSettings(UMoviePipelineExecutorJob* NewJob)
+void UMoviePipelineEditorBlueprintLibrary::EnsureJobHasDefaultSettings(UMoviePipelineExecutorJob* NewJob, bool bForce)
 {
+	if (!NewJob || !NewJob->GetConfiguration())
+	{
+		return;
+	}
+
+	// Skip if defaults have already been applied to this job, unless the caller is explicitly
+	// forcing a re-apply (typically after resetting the Configuration to a fresh empty state).
+	// This prevents settings the user has deliberately removed from being resurrected on
+	// subsequent Basic/Graph -> Preset switches.
+	if (!bForce && NewJob->HasInitializedLegacyDefaults())
+	{
+		return;
+	}
+
 	const UMovieRenderPipelineProjectSettings* ProjectSettings = GetDefault<UMovieRenderPipelineProjectSettings>();
 	for (FSoftClassPath SettingClassPath : ProjectSettings->DefaultClasses)
 	{
@@ -221,6 +235,8 @@ void UMoviePipelineEditorBlueprintLibrary::EnsureJobHasDefaultSettings(UMoviePip
 			NewJob->GetConfiguration()->FindOrAddSettingByClass(SettingClass);
 		}
 	}
+
+	NewJob->MarkLegacyPresetDefaultsAsInitialized();
 }
 
 bool UMoviePipelineEditorBlueprintLibrary::GetDisplayOutputPathFromJob(UMoviePipelineExecutorJob* InJob, FString& OutOutputPath)

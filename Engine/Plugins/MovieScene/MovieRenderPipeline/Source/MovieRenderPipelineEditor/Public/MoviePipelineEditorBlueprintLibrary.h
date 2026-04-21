@@ -48,9 +48,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
 	static UE_API UMoviePipelineExecutorJob* CreateJobFromSequence(UMoviePipelineQueue* InPipelineQueue, const ULevelSequence* InSequence);
 
-	/** Ensure the job has the settings specified by the project settings added. If they're already added we don't modify the object so that we don't make it confused about whether or not you've modified the preset. */
+	/**
+	 * Ensure the job has the settings specified by the project settings added. Idempotent per-job:
+	 * once defaults have been applied, subsequent calls are no-ops so that settings the user has
+	 * deliberately removed won't be resurrected. Pass bForce=true to re-apply after an explicit
+	 * configuration reset (e.g. SetConfiguration to a fresh empty config).
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
-	static UE_API void EnsureJobHasDefaultSettings(UMoviePipelineExecutorJob* InJob);
+	static UE_API void EnsureJobHasDefaultSettings(UMoviePipelineExecutorJob* InJob, bool bForce = false);
 
 	/** Returns display string for output directory for this job. Does not resolve the full path from tokens. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
