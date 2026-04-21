@@ -197,10 +197,7 @@ FMultiServerTransport::FMultiServerTransport(
 
 FMultiServerTransport::~FMultiServerTransport()
 {
-	bIsRunning = false;
-	SignalThreadWake();
-
-	TransportThread->WaitForCompletion();
+	Stop();
 }
 
 void FMultiServerTransport::CreatePendingPeerState(FUniqueSocket&& PeerSocket)

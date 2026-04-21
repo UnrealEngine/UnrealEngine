@@ -3,6 +3,7 @@
 #pragma once
 
 #include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
 #include "Sockets.h"
 #include "SocketSubsystem.h"
 #include "Containers/SpscQueue.h"
@@ -61,8 +62,13 @@ public:
 
 	virtual void Stop() override
 	{
-		bIsRunning = false;
-		SignalThreadWake();
+		if (bIsRunning)
+		{
+			bIsRunning = false;
+			SignalThreadWake();
+
+			TransportThread->WaitForCompletion();
+		}
 	}
 
 	int32 GetNumExpectedConnections() const
