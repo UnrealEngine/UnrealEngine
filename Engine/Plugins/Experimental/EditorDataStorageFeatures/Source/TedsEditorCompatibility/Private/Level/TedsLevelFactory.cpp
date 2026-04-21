@@ -14,6 +14,7 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
+#include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Misc/PackageName.h"
 #include "Styling/SlateIconFinder.h"
 #include "UObject/Package.h"
@@ -104,6 +105,29 @@ void UTedsLevelFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& 
 			})
 		.Where()
 			.All<FLevelTag>()
+		.Compile());
+
+	DataStorage.RegisterQuery(
+		Select(TEXT("Hide level instance levels from UI"),
+			FObserver::OnAdd<FTypedElementWorldColumn>()
+			.SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& LevelColumn, const FTypedElementWorldColumn& WorldColumn)
+			{
+				if (const ULevel* Level = Cast<ULevel>(LevelColumn.Object); Level != nullptr)
+				{
+					if (const UWorld* World = WorldColumn.World.Get())
+					{
+						if (const ULevelInstanceSubsystem* LevelInstanceSubsystem = World->GetSubsystem<ULevelInstanceSubsystem>())
+						{
+							if (LevelInstanceSubsystem->GetOwningLevelInstance(Level) != nullptr)
+							{
+								Context.AddColumns<FHideRowFromUITag>(Row);
+							}
+						}
+					}
+				}
+			})
+		.Where(TColumn<FLevelTag>())
 		.Compile());
 	
 	// There's no real need for an observer for FPIEObjectTag being removed right now since a PIE level cannot just become an editor level
