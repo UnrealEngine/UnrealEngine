@@ -45,15 +45,18 @@ void ReadPose(USkeletalMeshComponent* InputComponent, FAnimNextGraphLODPose& Out
 	{
 		TArrayView<const FTransform> LocalSpaceTransforms = InputComponent->GetBoneSpaceTransformsView();
 
-		//Set root bone which is always evaluated.
-		OutPose.LODPose.LocalTransforms[0] = LocalSpaceTransforms[0];
-		for (int32 PoseBoneIdx = 1; PoseBoneIdx < NumPoseTransforms; ++PoseBoneIdx)
+		if (!LocalSpaceTransforms.IsEmpty())
 		{
-			const FBoneIndexType MeshIndex = LODBoneToMeshBone[PoseBoneIdx];
-			const int32 ComponentBoneIndex = MeshBoneIndices.IndexOfByKey(MeshIndex);
-			if (ComponentBoneIndex != INDEX_NONE)
+			//Set root bone which is always evaluated.
+			OutPose.LODPose.LocalTransforms[0] = LocalSpaceTransforms[0];
+			for (int32 PoseBoneIdx = 1; PoseBoneIdx < NumPoseTransforms; ++PoseBoneIdx)
 			{
-				OutPose.LODPose.LocalTransforms[PoseBoneIdx] = LocalSpaceTransforms[MeshIndex];
+				const FBoneIndexType MeshIndex = LODBoneToMeshBone[PoseBoneIdx];
+				const int32 ComponentBoneIndex = MeshBoneIndices.IndexOfByKey(MeshIndex);
+				if (ComponentBoneIndex != INDEX_NONE)
+				{
+					OutPose.LODPose.LocalTransforms[PoseBoneIdx] = LocalSpaceTransforms[MeshIndex];
+				}
 			}
 		}
 	}
@@ -61,20 +64,23 @@ void ReadPose(USkeletalMeshComponent* InputComponent, FAnimNextGraphLODPose& Out
 	{
 		const TArray<FTransform>& ComponentSpaceTransforms = InputComponent->GetComponentSpaceTransforms();
 
-		//Set root bone which is always evaluated.
-		OutPose.LODPose.LocalTransforms[0] = ComponentSpaceTransforms[0];
-		const TArrayView<const FBoneIndexType> MeshBoneToParentMapping = RefPose.GetMeshBoneIndexToParentMeshBoneIndexMap();
-		for (int32 PoseBoneIdx = 1; PoseBoneIdx < NumPoseTransforms; ++PoseBoneIdx)
+		if (!ComponentSpaceTransforms.IsEmpty())
 		{
-			const FBoneIndexType MeshIndex = LODBoneToMeshBone[PoseBoneIdx];
-			const int32 ComponentBoneIndex = MeshBoneIndices.IndexOfByKey(MeshIndex);
-			if (ComponentBoneIndex != INDEX_NONE)
+			//Set root bone which is always evaluated.
+			OutPose.LODPose.LocalTransforms[0] = ComponentSpaceTransforms[0];
+			const TArrayView<const FBoneIndexType> MeshBoneToParentMapping = RefPose.GetMeshBoneIndexToParentMeshBoneIndexMap();
+			for (int32 PoseBoneIdx = 1; PoseBoneIdx < NumPoseTransforms; ++PoseBoneIdx)
 			{
-				const int32 ParentIndex = MeshBoneToParentMapping[MeshIndex];
-				const FTransform& ParentTransform = ComponentSpaceTransforms[ParentIndex];
-				const FTransform& ChildTransform = ComponentSpaceTransforms[MeshIndex];
-				// Convert component to local space
-				OutPose.LODPose.LocalTransforms[PoseBoneIdx] = ChildTransform.GetRelativeTransform(ParentTransform);
+				const FBoneIndexType MeshIndex = LODBoneToMeshBone[PoseBoneIdx];
+				const int32 ComponentBoneIndex = MeshBoneIndices.IndexOfByKey(MeshIndex);
+				if (ComponentBoneIndex != INDEX_NONE)
+				{
+					const int32 ParentIndex = MeshBoneToParentMapping[MeshIndex];
+					const FTransform& ParentTransform = ComponentSpaceTransforms[ParentIndex];
+					const FTransform& ChildTransform = ComponentSpaceTransforms[MeshIndex];
+					// Convert component to local space
+					OutPose.LODPose.LocalTransforms[PoseBoneIdx] = ChildTransform.GetRelativeTransform(ParentTransform);
+				}
 			}
 		}
 	}
