@@ -75,6 +75,8 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 	}
 	
 	EditingMeshComponent->GetOnRequestingVisibilityChange().AddUObject(this, &USkeletalMeshEditingCache::HandleVisibilityChangeRequest);
+	EditingMeshComponent->OnChanged().AddUObject(this, &USkeletalMeshEditingCache::HandleComponentChanged);
+	EditingMeshComponent->OnSkeletonChanged().AddUObject(this, &USkeletalMeshEditingCache::HandleSkeletonChanged);
 
 	HostActor->AddInstanceComponent(EditingMeshComponent);
 	HostActor->SetRootComponent(EditingMeshComponent);
@@ -121,17 +123,6 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 			new FSkeletalMeshNotifierBindScope(GetNotifier(), SkeletalMeshSkeletonNotifier));
 	}
 	
-	ChangeCountWatcher.Initialize(
-		[this]()
-			{
-				return GetEditingMeshComponent()->GetChangeCount();
-			},
-		[this](int32)
-			{
-				RebuildPreviewMesh();
-			},
-		GetEditingMeshComponent()->GetChangeCount());
-
 	DynamicMeshStateUpdater.Initialize(
 		[this]()
 			{
@@ -145,7 +136,7 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 				bIsDynamicMeshEnabled = Factors.bForceEnable || Factors.ChangeCount > 0;
 			},
 		FDynamicMeshStateFactors(GetEditingMeshComponent()->GetChangeCount(), bForceEnableDynamicMesh));
-	
+
 	SkeletonChangeCountWatcher.Initialize(
 		[this]()
 			{
@@ -154,25 +145,18 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 		[this](int32 SkeletonChangeCount)
 			{
 				bIsDynamicMeshSkeletonEnabled = SkeletonChangeCount > 0;
-				RefSkeletonPoser->SetRefSkeleton(GetEditingMeshComponent()->GetRefSkeleton());
-				UpdateSelectedBoneIndices();
 				if (bIsDynamicMeshSkeletonEnabled)
 				{
 					SkeletalMeshSkeletonNotifierBindScope.Reset();
 				}
-				else
+				else if (Delegates.OnGetSkeletalMeshSkeletonNotifierDelegate.IsBound())
 				{
-					if (Delegates.OnGetSkeletalMeshSkeletonNotifierDelegate.IsBound())
-					{
-						using namespace UE::SkeletalMeshEditorUtils;
-						TSharedPtr<ISkeletalMeshNotifier> SkeletalMeshSkeletonNotifier = Delegates.OnGetSkeletalMeshSkeletonNotifierDelegate.Execute();
-					
-						SkeletalMeshSkeletonNotifierBindScope.Reset(
-							new FSkeletalMeshNotifierBindScope(GetNotifier(), SkeletalMeshSkeletonNotifier));
-
-						SkeletalMeshSkeletonNotifier->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
-						SkeletalMeshSkeletonNotifier->HandleNotification(GetSelectedBones(), ESkeletalMeshNotifyType::BonesSelected);
-					}	
+					using namespace UE::SkeletalMeshEditorUtils;
+					TSharedPtr<ISkeletalMeshNotifier> SkeletalMeshSkeletonNotifier = Delegates.OnGetSkeletalMeshSkeletonNotifierDelegate.Execute();
+					SkeletalMeshSkeletonNotifierBindScope.Reset(
+						new FSkeletalMeshNotifierBindScope(GetNotifier(), SkeletalMeshSkeletonNotifier));
+					SkeletalMeshSkeletonNotifier->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
+					SkeletalMeshSkeletonNotifier->HandleNotification(GetSelectedBones(), ESkeletalMeshNotifyType::BonesSelected);
 				}
 			},
 		GetEditingMeshComponent()->GetSkeletonChangeTracker().GetChangeCount());
@@ -301,9 +285,24 @@ void USkeletalMeshEditingCache::DiscardChanges()
 	EditingMeshComponent->DiscardChanges();
 }
 
+void USkeletalMeshEditingCache::HandleComponentChanged()
+{
+	RebuildPreviewMesh();
+	bPendingComponentChangeEvent = true;
+}
+
+void USkeletalMeshEditingCache::HandleSkeletonChanged()
+{
+	RefSkeletonPoser->SetRefSkeleton(GetEditingMeshComponent()->GetRefSkeleton());
+	UpdateSelectedBoneIndices();
+
+	bPendingSkeletonChangeEvent = true;
+}
+
 void USkeletalMeshEditingCache::Tick()
 {
-	ChangeCountWatcher.CheckAndUpdate();
+	EditingMeshComponent->FlushPendingEvents();
+	
 	DynamicMeshStateUpdater.CheckAndUpdate();
 	SkeletonChangeCountWatcher.CheckAndUpdate();
 	MeshVisibilityUpdater.CheckAndUpdate();
@@ -315,6 +314,8 @@ void USkeletalMeshEditingCache::Tick()
 	{
 		PoseChangeDetector.CheckPose( GetComponentSpaceBoneTransforms(),  GetMorphTargetWeights());
 	}
+	
+	FlushPendingEvents();
 }
 
 bool USkeletalMeshEditingCache::HandleClick(HHitProxy* HitProxy)
@@ -486,6 +487,7 @@ void USkeletalMeshEditingCache::HandlePoseChangeDetectorEvent(SkeletalMeshToolsH
 		Payload.CurrentState == FPoseChangeDetector::PoseChanged)
 	{
 		DeformPreviewMesh(Payload.ComponentSpaceTransforms, Payload.MorphTargetWeights);
+		bPendingPoseChangeEvent = true;
 	}
 }
 
@@ -1142,6 +1144,27 @@ void USkeletalMeshEditingCache::SetTriangleIsolation(TArray<int32> InFullMeshTri
 		Change->TrianglesBefore = MoveTemp(OldTriangles);
 		Change->TrianglesAfter = IsolatedTrianglesFromFullMesh;
 		TransactionsAPI->AppendChange(this, MoveTemp(Change), LOCTEXT("IsolationChange", "Isolation Change"));
+	}
+}
+
+void USkeletalMeshEditingCache::FlushPendingEvents()
+{
+	if (bPendingComponentChangeEvent)
+	{
+		bPendingComponentChangeEvent = false;
+		Delegates.OnComponentChangedEvent.Broadcast();
+	}
+	
+	if (bPendingSkeletonChangeEvent)
+	{
+		bPendingSkeletonChangeEvent = false;
+		Delegates.OnSkeletonChangedEvent.Broadcast();
+	}
+	
+	if (bPendingPoseChangeEvent)
+	{
+		bPendingPoseChangeEvent = false;
+		Delegates.OnPoseChangedEvent.Broadcast();
 	}
 }
 

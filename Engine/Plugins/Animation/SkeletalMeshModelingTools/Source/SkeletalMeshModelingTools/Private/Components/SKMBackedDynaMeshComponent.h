@@ -123,6 +123,9 @@ public:
 	bool IsExpectingAssetChange() const { return bExpectAssetChange; }
 	void ClearExpectAssetChange() { bExpectAssetChange = false; }
 
+	void FlushPendingEvents();
+	FSimpleMulticastDelegate& OnChanged() {return OnChangedEvent; };
+	FSimpleMulticastDelegate& OnSkeletonChanged() {return OnSkeletonChangedEvent; };
 protected:
 	void ResetTrackersDirect();
 	FName GetAvailableMorphTargetName(FName InNewName, FName InOldName = NAME_None) const;
@@ -153,6 +156,11 @@ protected:
 	int32 LODIndex = 0;
 
 	bool bExpectAssetChange = false;
+	
+	bool bPendingChangeEvent = false;
+	FSimpleMulticastDelegate OnChangedEvent;
+	bool bPendingSkeletonChangeEvent = false;
+	FSimpleMulticastDelegate OnSkeletonChangedEvent;
 
 	FOnRequestingVisibilityChange OnRequestingVisibilityChangeDelegate;
 	
@@ -167,6 +175,9 @@ protected:
 		virtual void Apply(UObject* Object) override;
 		virtual void Revert(UObject* Object) override;
 		void Close(USkeletalMeshBackedDynamicMeshComponent* InComponent);	
+		
+		bool ShouldEnqueueMeshChangedEvent() const;
+		bool ShouldEnqueueSkeletonChangedEvent() const;
 	};
 	
 	// Records into current Transaction if there is one

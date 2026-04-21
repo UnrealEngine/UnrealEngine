@@ -54,6 +54,10 @@ public:
 		FToggleSkeletalMeshBoneManipulation ToggleSkeletalMeshBoneManipulationDelegate;
 		FIsSkeletalMeshBoneManipulationEnabled IsSkeletalMeshBoneManipulationEnabledDelegate;
 		FOnGetSkeletalMeshSkeletonNotifier OnGetSkeletalMeshSkeletonNotifierDelegate;
+		
+		FSimpleMulticastDelegate OnComponentChangedEvent;
+		FSimpleMulticastDelegate OnSkeletonChangedEvent;
+		FSimpleMulticastDelegate OnPoseChangedEvent;
 	};
 
 	void Spawn(UWorld* World, USkeletalMeshComponent* SkeletalMeshComponent, EMeshLODIdentifier LOD, const FDelegates& InDelegates, IToolsContextTransactionsAPI* InTransactionsAPI);
@@ -65,6 +69,9 @@ public:
 
 	void DiscardChanges();
 
+	void HandleComponentChanged();
+	void HandleSkeletonChanged();
+	
 	void Tick();
 	bool HandleClick(HHitProxy *HitProxy);
 	void Render(FPrimitiveDrawInterface* PDI, TFunction<void(FSkelDebugDrawConfig&)> OverrideBoneDrawConfigFunc);
@@ -155,12 +162,15 @@ protected:
 	FDelegates Delegates;
 	IToolsContextTransactionsAPI* TransactionsAPI = nullptr;
 
+	void FlushPendingEvents();
+	bool bPendingComponentChangeEvent = false;
+	bool bPendingSkeletonChangeEvent = false;
+	bool bPendingPoseChangeEvent = false;
+	
 	// Flags that drives both dyna mesh and skeletal mesh
 	bool bCacheVisibility = true;
 	ESkeletonDrawMode CacheSkeletonDrawMode = ESkeletonDrawMode::Default;
 	bool bCacheBoneManipulation = true;
-
-	TValueWatcher<int32> ChangeCountWatcher;
 
 	bool bForceEnableDynamicMesh = false;
 	
@@ -173,7 +183,6 @@ protected:
 	
 	TValueWatcher<FDynamicMeshStateFactors> DynamicMeshStateUpdater;
 	bool bIsDynamicMeshEnabled = false;
-
 
 	TValueWatcher<int32> SkeletonChangeCountWatcher;
 	bool bIsDynamicMeshSkeletonEnabled = false;
