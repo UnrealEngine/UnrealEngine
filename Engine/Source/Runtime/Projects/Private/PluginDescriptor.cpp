@@ -383,8 +383,10 @@ TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPlu
 		Result.SupportedPrograms.Add(TEXT("UnrealHeaderTool"));
 	}
 
+#if WITH_EDITOR || IS_PROGRAM
 	Result.PreBuildSteps = ReadCustomBuildSteps(Object, TEXT("PreBuildSteps"));
 	Result.PostBuildSteps = ReadCustomBuildSteps(Object, TEXT("PostBuildSteps"));
+#endif
 
 	if (TOptional<FText> ReadError = ReadArray(Object, TEXT("Plugins"), Result.Plugins))
 	{
@@ -688,8 +690,10 @@ void FPluginDescriptor::UpdateJson(FJsonObject& JsonObject) const
 		JsonObject.RemoveField(TEXT("HasExplicitPlatforms"));
 	}
 
+#if WITH_EDITOR || IS_PROGRAM
 	PreBuildSteps.UpdateJson(JsonObject, TEXT("PreBuildSteps"));
 	PostBuildSteps.UpdateJson(JsonObject, TEXT("PostBuildSteps"));
+#endif
 
 	FPluginReferenceDescriptor::UpdateArray(JsonObject, TEXT("Plugins"), Plugins);
 
