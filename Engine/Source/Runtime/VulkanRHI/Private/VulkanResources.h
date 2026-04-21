@@ -779,16 +779,6 @@ public:
 			((ImageUsageFlags & VK_IMAGE_USAGE_SAMPLED_BIT) != 0);
 	}
 
-	VkImageLayout GetDefaultLayout() const
-	{
-		return DefaultLayout;
-	}
-
-	void SetDefaultLayout(VkImageLayout InDefaultLayout)
-	{
-		DefaultLayout = InDefaultLayout;
-	}
-
 	VULKANRHI_API VkDeviceMemory GetAllocationHandle() const;
 	VULKANRHI_API uint64 GetAllocationOffset() const;
 
@@ -832,7 +822,6 @@ private:
 	VkImageAspectFlags FullAspectMask = 0;
 	VkImageAspectFlags PartialAspectMask = 0;
 	FVulkanCpuReadbackBuffer* CpuReadbackBuffer = nullptr;
-	VkImageLayout DefaultLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
 	// Views with lifetime tied to this image
 	TMap<uint32, FVulkanView*> InternalViews;
