@@ -28,6 +28,7 @@ void FMSGamingSettingsDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 {
 	FGDKTargetSettingsDetails::CustomizeDetails(DetailBuilder);
 
+#if 0 // disabling this for the moment because a developer may have the MSGameStore plugin enabled in a custom build target but would still need to edit the packaging properties in the editor. Can revisit in the future - perhaps grouping these items under a separarate 'packaging' banner?
 	// hide packaging-related properties unless the MSGameStore plugin is enabled
 	TSharedPtr<IPlugin> MSGameStorePlugin = IPluginManager::Get().FindPlugin(TEXT("MSGameStore"));
 	if (!MSGameStorePlugin.IsValid() || !MSGameStorePlugin->IsEnabled())
@@ -46,6 +47,7 @@ void FMSGamingSettingsDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 		TSharedRef<IPropertyHandle> TopLevelProperty = DetailBuilder.GetProperty( DetailBuilder.GetTopLevelProperty() );
 		HideMSGameStoreProperties(DetailBuilder, TopLevelProperty);
 	}
+#endif
 }
 
 void FMSGamingSettingsDetails::HideMSGameStoreProperties(IDetailLayoutBuilder& DetailBuilder, TSharedRef<IPropertyHandle> PropertyHandle)
