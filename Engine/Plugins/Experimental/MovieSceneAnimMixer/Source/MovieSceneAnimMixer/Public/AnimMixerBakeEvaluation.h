@@ -27,6 +27,9 @@ struct FBakeFilter
 	// Entries whose EntityOwner matches are excluded
 	TSet<FObjectKey> ExcludeSections;
 
+	// If >= 0, only entries with priority >= this value are included
+	int32 MinPriority = -1;
+
 	// If >= 0, only entries with priority <= this value are included
 	int32 MaxPriority = -1;
 

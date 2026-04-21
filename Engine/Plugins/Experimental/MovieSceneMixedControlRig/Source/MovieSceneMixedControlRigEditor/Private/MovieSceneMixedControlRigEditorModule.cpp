@@ -2,11 +2,14 @@
 
 #include "MovieSceneMixedControlRigEditorModule.h"
 
+#include "EntitySystem/MovieSceneEntitySystemLinker.h"
+#include "Features/IModularFeatures.h"
+#include "IMovieSceneAnimMixerBakeProvider.h"
+#include "MixedControlRigBakeProvider.h"
 #include "Modules/ModuleManager.h"
+#include "MovieSceneAnimationMixerLayer.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Systems/MovieSceneAnimMixerSystem.h"
-#include "MovieSceneAnimationMixerLayer.h"
-#include "EntitySystem/MovieSceneEntitySystemLinker.h"
 
 namespace UE::MovieScene
 {
@@ -44,10 +47,20 @@ void FMovieSceneMixedControlRigEditorModule::StartupModule()
 	IModularFeatures::Get().RegisterModularFeature(
 		IMovieSceneEditingContextLayerResolver::GetModularFeatureName(),
 		&LayerResolver);
+
+	BakeProvider = MakeUnique<FMixedControlRigBakeProvider>();
+	IModularFeatures::Get().RegisterModularFeature(
+		IMovieSceneAnimMixerBakeProvider::GetModularFeatureName(), BakeProvider.Get());
 }
 
 void FMovieSceneMixedControlRigEditorModule::ShutdownModule()
 {
+	if (BakeProvider)
+	{
+		IModularFeatures::Get().UnregisterModularFeature(
+			IMovieSceneAnimMixerBakeProvider::GetModularFeatureName(), BakeProvider.Get());
+	}
+
 	IModularFeatures::Get().UnregisterModularFeature(
 		IMovieSceneEditingContextLayerResolver::GetModularFeatureName(),
 		&LayerResolver);

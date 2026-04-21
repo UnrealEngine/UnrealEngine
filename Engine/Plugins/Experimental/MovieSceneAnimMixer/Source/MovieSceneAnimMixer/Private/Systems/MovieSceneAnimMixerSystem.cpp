@@ -70,6 +70,9 @@ struct FProgramBuildFilter
 	// If non-null, only entries whose EntityOwner matches are included
 	const TSet<FObjectKey>* IncludeOnly = nullptr;
 
+	// If >= 0, only entries with priority >= MinPriority are included
+	int32 MinPriority = -1;
+
 	// If >= 0, only entries with priority <= MaxPriority are included
 	int32 MaxPriority = -1;
 
@@ -109,6 +112,10 @@ static bool PassesFilter(const FMovieSceneAnimMixerEntry& Entry, const FProgramB
 		return false;
 	}
 	if (Filter.IncludeOnly && !Filter.IncludeOnly->Contains(Entry.EntityOwner))
+	{
+		return false;
+	}
+	if (Filter.MinPriority >= 0 && Entry.Priority < Filter.MinPriority)
 	{
 		return false;
 	}
@@ -1079,6 +1086,7 @@ namespace UE::MovieScene
 				{
 					BuildFilter.IncludeOnly = &BakeTarget->Filter.IncludeOnlySections;
 				}
+				BuildFilter.MinPriority = BakeTarget->Filter.MinPriority;
 				BuildFilter.MaxPriority = BakeTarget->Filter.MaxPriority;
 				BuildFilter.bSkipRootMotionConversion = BakeTarget->Filter.bSkipRootMotionConversion;
 				BuildFilter.CaptureAnimSpaceRoot = BakeTarget->Filter.CaptureAnimSpaceRoot;
@@ -1151,7 +1159,12 @@ namespace UE::MovieScene
 						USceneComponent* Root = Owner ? Owner->GetRootComponent() : nullptr;
 						const bool bComponentHasKeyedTransform = (Component && RootMotionSystem->IsTransformKeyed(Component));
 						const bool bRootComponentHasKeyedTransform = (Root && RootMotionSystem->IsTransformKeyed(Root));
-						Mixer->EvaluationProgram->AppendTask(FAnimNextStoreRootTransformTask::Make(RootMotion, bComponentHasKeyedTransform, bRootComponentHasKeyedTransform));
+						FAnimNextStoreRootTransformTask StoreTask = FAnimNextStoreRootTransformTask::Make(RootMotion, bComponentHasKeyedTransform, bRootComponentHasKeyedTransform);
+						if (UMovieSceneAnimMixerSystem::IsForceRootBoneDestinationScopeActive())
+						{
+							StoreTask.bForceRootBoneDestination = true;
+						}
+						Mixer->EvaluationProgram->AppendTask(MoveTemp(StoreTask));
 					}
 				}
 			}
@@ -1484,6 +1497,30 @@ void UMovieSceneAnimMixerSystem::PreInitializeAllRootMotion()
 UMovieSceneAnimMixerSystem::FBusTopologyCache& UMovieSceneAnimMixerSystem::GetOrCreateBusTopology(FObjectKey ObjectKey)
 {
 	return BusTopologyByObject.FindOrAdd(ObjectKey);
+}
+
+namespace UE::MovieScene::Private
+{
+	// Game-thread-only counter - all mixer program building happens on the game thread.
+	static int32 GForceRootBoneDestinationScopeCount = 0;
+}
+
+void UMovieSceneAnimMixerSystem::PushForceRootBoneDestinationScope()
+{
+	check(IsInGameThread());
+	++UE::MovieScene::Private::GForceRootBoneDestinationScopeCount;
+}
+
+void UMovieSceneAnimMixerSystem::PopForceRootBoneDestinationScope()
+{
+	check(IsInGameThread());
+	check(UE::MovieScene::Private::GForceRootBoneDestinationScopeCount > 0);
+	--UE::MovieScene::Private::GForceRootBoneDestinationScopeCount;
+}
+
+bool UMovieSceneAnimMixerSystem::IsForceRootBoneDestinationScopeActive()
+{
+	return UE::MovieScene::Private::GForceRootBoneDestinationScopeCount > 0;
 }
 
 void UMovieSceneAnimMixerSystem::RemoveStaleBusTopologies(const TSet<FObjectKey>& ActiveObjects)

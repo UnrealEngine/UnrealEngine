@@ -6,6 +6,8 @@
 #include "IMovieSceneEditingContextLayerResolver.h"
 #include "Modules/ModuleInterface.h"
 
+class FMixedControlRigBakeProvider;
+
 namespace UE::MovieScene
 {
 
@@ -25,6 +27,7 @@ public:
 
 private:
 	FMixedControlRigLayerResolver LayerResolver;
+	TUniquePtr<FMixedControlRigBakeProvider> BakeProvider;
 };
 
 } // namespace UE::MovieScene
