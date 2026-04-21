@@ -13,6 +13,8 @@
 #include "ShaderCodeArchive.h"
 #include "Async/MappedFileHandle.h"
 
+#include <atomic>
+
 class FMetalDevice;
 
 class FMetalShaderLibrary final : public FRHIShaderLibrary
@@ -25,13 +27,24 @@ public:
 		TUniquePtr<IMappedFileHandle> MappedCacheFile;
 		TUniquePtr<IMappedFileRegion> MappedRegion;
 	};
-	
-	struct FLazyMetalLib
+
+	class FLazyMetalLib
 	{
-		MTLLibraryPtr Library;
-		FString MetalLibraryFilePath;
+	public:
+		FLazyMetalLib(FString FilePath, TUniquePtr<FShaderLibDataOwner> Data);
+		~FLazyMetalLib();
+		
+		FLazyMetalLib(FLazyMetalLib&& Other) = delete;
+		FLazyMetalLib(FLazyMetalLib const&) = delete;
+		FLazyMetalLib& operator=(FLazyMetalLib const&) = delete;
+		
+		MTLLibraryPtr EnsureLoaded(FMetalDevice& MetalDevice);
+
+	private:
 		TUniquePtr<FShaderLibDataOwner> Data;
-		UE::FMutex LibraryLock;
+		FString FilePath;
+		UE::FMutex LibraryMutex;
+		std::atomic<MTL::Library*> Library = nullptr;
 	};
 	
 #if !USE_MMAPPED_SHADERARCHIVE
