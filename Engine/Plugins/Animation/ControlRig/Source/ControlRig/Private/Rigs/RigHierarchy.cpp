@@ -4062,8 +4062,9 @@ bool URigHierarchy::CanCauseCycle(const FRigTransformElement* InChild, const FRi
 		return false;
 	}
 
+	constexpr bool bConsiderInactiveParents = true;
 	FRigHierarchyDependencyChain DependencyChain;
-	if(IsParentedTo(const_cast<FRigTransformElement*>(InParent), const_cast<FRigTransformElement*>(InChild), InDependencyProvider, &DependencyChain))
+	if(IsParentedTo(const_cast<FRigTransformElement*>(InParent), const_cast<FRigTransformElement*>(InChild), InDependencyProvider, &DependencyChain, bConsiderInactiveParents))
 	{
 #if WITH_EDITOR
 		if (!DependencyChain.IsEmpty() && InDependencyProvider.IsInteractiveDialogEnabled() && DismissDependencyDelegate.IsBound())
@@ -6555,7 +6556,7 @@ FRigHierarchyKey URigHierarchy::GetPreviousHierarchyParent(const FRigHierarchyKe
 	return FRigHierarchyKey();
 }
 
-bool URigHierarchy::IsParentedTo(FRigBaseElement* InChild, FRigBaseElement* InParent, const IRigDependenciesProvider& InDependencyProvider, FRigHierarchyDependencyChain* OutDependencyChain) const
+bool URigHierarchy::IsParentedTo(FRigBaseElement* InChild, FRigBaseElement* InParent, const IRigDependenciesProvider& InDependencyProvider, FRigHierarchyDependencyChain* OutDependencyChain, bool bConsiderInactiveParents) const
 {
 	FRigHierarchyDependencyChain DependencyChain;
 
@@ -6566,15 +6567,19 @@ bool URigHierarchy::IsParentedTo(FRigBaseElement* InChild, FRigBaseElement* InPa
 	{
 		DependencyChain.Reserve(64);
 		OutDependencyChain = &DependencyChain;
-		DependencyCachePtr = &ElementDependencyCache;
-	}
 
+		// The element dependency cache uses active parents only, so it 
+		// cannot be used here if all parents should be considered
+		if (!bConsiderInactiveParents)
+		{
+			DependencyCachePtr = &ElementDependencyCache;
+		}
+	}
 	check(OutDependencyChain != nullptr);
-	const FRigHierarchyRecord DependencyRecord(FRigHierarchyRecord::EType_RigElement, InParent->GetIndex(), NAME_None);
 
 	{
 		UE::TScopeLock Lock(IsDependentOnLock);
-		if (!IsDependentOn(InChild, InParent, InDependencyProvider, DependencyCachePtr, *OutDependencyChain))
+		if (!IsDependentOn(InChild, InParent, InDependencyProvider, DependencyCachePtr, *OutDependencyChain, bConsiderInactiveParents))
 		{
 			return false;
 		}
@@ -6588,7 +6593,8 @@ bool URigHierarchy::IsDependentOn(
 	FRigBaseElement* InDependency,
 	const IRigDependenciesProvider& InDependencyProvider,
 	THierarchyCache<TMap<TTuple<int32, int32>, bool>>* InElementDependencyCache,
-	FRigHierarchyDependencyChain& OutDependencyChain) const
+	FRigHierarchyDependencyChain& OutDependencyChain,
+	bool bConsiderInactiveParents) const
 {
 	if((InDependent == nullptr) || (InDependency == nullptr))
 	{
@@ -6648,7 +6654,7 @@ bool URigHierarchy::IsDependentOn(
 			const FRigHierarchyRecord DependencyRecord(FRigHierarchyRecord::EType_RigElement, SingleParentElement->ParentElement->GetIndex(), NAME_None);
 			OutDependencyChain.Emplace(DependencyRecord, DependentRecord);
 		
-			if(IsDependentOn(SingleParentElement->ParentElement, InDependency, InDependencyProvider, InElementDependencyCache, OutDependencyChain))
+			if(IsDependentOn(SingleParentElement->ParentElement, InDependency, InDependencyProvider, InElementDependencyCache, OutDependencyChain, bConsiderInactiveParents))
 			{
 				// we'll only update the caches if we are following edges on the actual topology
 				if(InElementDependencyCache)
@@ -6665,7 +6671,7 @@ bool URigHierarchy::IsDependentOn(
 	{
 		for(const FRigElementParentConstraint& ParentConstraint : MultiParentElement->ParentConstraints)
 		{
-			if (!ParentConstraint.ParentElement || ParentConstraint.Weight.IsAlmostZero())
+			if (!ParentConstraint.ParentElement || (!bConsiderInactiveParents && ParentConstraint.Weight.IsAlmostZero()))
 			{
 				continue;
 			}
@@ -6673,7 +6679,7 @@ bool URigHierarchy::IsDependentOn(
 			const FRigHierarchyRecord DependencyRecord(FRigHierarchyRecord::EType_RigElement, ParentConstraint.ParentElement->GetIndex(), NAME_None);
 			OutDependencyChain.Emplace(DependencyRecord, DependentRecord);
 
-			if(IsDependentOn(ParentConstraint.ParentElement, InDependency, InDependencyProvider, InElementDependencyCache, OutDependencyChain))
+			if(IsDependentOn(ParentConstraint.ParentElement, InDependency, InDependencyProvider, InElementDependencyCache, OutDependencyChain, bConsiderInactiveParents))
 			{
 				// we'll only update the caches if we are following edges on the actual topology
 				if(InElementDependencyCache)
@@ -6696,7 +6702,8 @@ bool URigHierarchy::IsDependentOn(
 			THierarchyCache<TMap<TTuple<int32, int32>, bool>>* InElementDependencyCache,
 			const TTuple<int32,int32>& CacheKey,
 			const FRigHierarchyRecord& InDependentRecord,
-			FRigHierarchyDependencyChain& OutDependencyChain)
+			FRigHierarchyDependencyChain& OutDependencyChain,
+			bool bConsiderInactiveParents)
 		{
 			const TRigHierarchyDependencyMap& DependencyMap = InDependencyProvider.GetRigHierarchyDependencies();
 			
@@ -6711,7 +6718,7 @@ bool URigHierarchy::IsDependentOn(
 
 						OutDependencyChain.Emplace(DependencyRecord, InDependentRecord);
 
-						if(InHierarchy->IsDependentOn(InHierarchy->Elements[DependencyRecord.Index], InDependency, InDependencyProvider, InElementDependencyCache, OutDependencyChain))
+						if(InHierarchy->IsDependentOn(InHierarchy->Elements[DependencyRecord.Index], InDependency, InDependencyProvider, InElementDependencyCache, OutDependencyChain, bConsiderInactiveParents))
 						{
 							// we'll only update the caches if we are following edges on the actual topology
 							if(InElementDependencyCache)
@@ -6735,7 +6742,7 @@ bool URigHierarchy::IsDependentOn(
 
 						OutDependencyChain.Emplace(DependencyRecord, InDependentRecord);
 
-						if (FoundDependencyInProvider(InHierarchy, InDependency, InDependencyProvider, InElementDependencyCache, CacheKey, DependencyRecord, OutDependencyChain))
+						if (FoundDependencyInProvider(InHierarchy, InDependency, InDependencyProvider, InElementDependencyCache, CacheKey, DependencyRecord, OutDependencyChain, bConsiderInactiveParents))
 						{
 							return true;
 						}
@@ -6749,7 +6756,7 @@ bool URigHierarchy::IsDependentOn(
 	};
 
 	// check the optional dependency map
-	if (Local::FoundDependencyInProvider(this, InDependency, InDependencyProvider, InElementDependencyCache, CacheKey, DependentRecord, OutDependencyChain))
+	if (Local::FoundDependencyInProvider(this, InDependency, InDependencyProvider, InElementDependencyCache, CacheKey, DependentRecord, OutDependencyChain, bConsiderInactiveParents))
 	{
 		// we'll only update the caches if we are following edges on the actual topology
 		if(InElementDependencyCache)

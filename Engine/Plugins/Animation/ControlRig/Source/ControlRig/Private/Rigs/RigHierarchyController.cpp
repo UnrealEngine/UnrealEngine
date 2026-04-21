@@ -3836,7 +3836,9 @@ bool URigHierarchyController::AddParent(FRigBaseElement* InChild, FRigBaseElemen
 
 	if (!(bSuspendParentCycleCheck && Hierarchy->GetChildren(InChild).IsEmpty()))
 	{
-		if(Hierarchy->IsParentedTo(InParent, InChild))
+		FRigHierarchyDependencyChain* DummyDependencyChain = nullptr;
+		constexpr bool bConsiderInactiveParents = true;
+		if(Hierarchy->IsParentedTo(InParent, InChild, FEmptyRigDependenciesProvider(), DummyDependencyChain, bConsiderInactiveParents))
 		{
 			ReportErrorf(TEXT("Cannot parent '%s' to '%s' - would cause a cycle."), *InChild->Key.ToString(), *InParent->Key.ToString());
 			return false;
