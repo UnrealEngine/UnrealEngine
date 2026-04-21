@@ -77,6 +77,8 @@ public:
 	TEDSOUTLINER_API virtual void GetShowOptionsFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		TMap<FName, TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const;
 	TEDSOUTLINER_API virtual void GetInitializeViewMenuExtender(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
+	/** Binds the delegate called before default double-click behavior */
+	TEDSOUTLINER_API virtual void GetOnItemDoubleClick(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
 	/** Whether we should add the Row Handle column to the Outliner, by default this is controlled by a CVar */
 	TEDSOUTLINER_API virtual bool ShowRowHandleColumn() const;
 	/** Whether Parent rows should be force added back when filtered or searched out */

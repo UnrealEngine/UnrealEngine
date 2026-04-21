@@ -24,6 +24,7 @@
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "WorldTreeItem.h"
 #include "Elements/Columns/TypedElementPackageColumns.h"
+#include "Framework/Application/SlateApplication.h"
 
 #define LOCTEXT_NAMESPACE "SceneOutlinerWidget"
 
@@ -111,6 +112,7 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 	Params.bShowViewButton = ShowViewButton();
 	Params.HierarchyData = GetHierarchyData(DataStorage);
 	Params.SelectionSet = GetSelectionSet();
+	GetOnItemDoubleClick(Params);
 
 	const FTedsOutlinerModule& TedsOutlinerModule = FModuleManager::Get().LoadModuleChecked<FTedsOutlinerModule>(TedsOutlinerModuleName);
 	TSharedRef<ISceneOutliner> Outliner = TedsOutlinerModule.CreateTedsOutliner(InitOptions, Params);
@@ -441,6 +443,43 @@ void FTedsSceneOutlinerWidgetConstructor::GetInitializeViewMenuExtender(UE::Edit
 		}));
 	});
 }
+
+void FTedsSceneOutlinerWidgetConstructor::GetOnItemDoubleClick(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::Outliner;
+	OutlinerParams.OnItemDoubleClick =
+		FOnOutlinerItemDoubleClick::CreateLambda([](RowHandle RowHandle) -> FReply
+			{
+				ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+				if (!Storage)
+				{
+					return FReply::Unhandled();
+				}
+				// Alt+double-click: LevelInstance enter/exit edit
+				if (FSlateApplication::Get().GetModifierKeys().IsAltDown())
+				{
+					if (const FTypedElementUObjectColumn* ObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(RowHandle))
+					{
+						if (UObject* Object = ObjectColumn->Object.Get(); ILevelInstanceInterface * LevelInstance = Cast<ILevelInstanceInterface>(Object))
+						{
+							if (LevelInstance->CanEnterEdit())
+							{
+								LevelInstance->EnterEdit();
+								return FReply::Handled();
+							}
+							if (LevelInstance->CanExitEdit())
+							{
+								LevelInstance->ExitEdit();
+								return FReply::Handled();
+							}
+						}
+					}
+				}
+				return FReply::Unhandled();
+			});
+}
+
 
 bool FTedsSceneOutlinerWidgetConstructor::ShowRowHandleColumn() const
 {

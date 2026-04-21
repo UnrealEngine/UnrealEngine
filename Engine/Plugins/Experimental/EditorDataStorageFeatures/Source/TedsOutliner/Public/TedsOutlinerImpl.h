@@ -49,6 +49,7 @@ class SWidget;
 namespace UE::Editor::Outliner
 {
 	DECLARE_DELEGATE_OneParam(FOnExtendViewMenu, TSharedPtr<FExtender>);
+	DECLARE_DELEGATE_RetVal_OneParam(FReply, FOnOutlinerItemDoubleClick, DataStorage::RowHandle);
 	
 struct FTedsOutlinerColumnParams
 {
@@ -148,6 +149,9 @@ struct FTedsOutlinerParams
 
 	// Delegate for extending the View Menu with additional options
 	FOnExtendViewMenu OnInitializeViewMenuExtender;
+
+	// Delegate called before the default double-click behavior. Return true if handled.
+	FOnOutlinerItemDoubleClick OnItemDoubleClick;
 
 	// If true, this Outliner will include a column for row handle
 	bool bShowRowHandleColumn;
