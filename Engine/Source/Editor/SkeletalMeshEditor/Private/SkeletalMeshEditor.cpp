@@ -1735,6 +1735,7 @@ void FSkeletalMeshEditorNotifier::HandleNotification(const TArray<FName>& BoneNa
 		}
 		break;
 	case ESkeletalMeshNotifyType::HierarchyChanged:
+		SkeletonTree->DeselectAll();
 		SkeletonTree->Refresh();
 		break;
 	}

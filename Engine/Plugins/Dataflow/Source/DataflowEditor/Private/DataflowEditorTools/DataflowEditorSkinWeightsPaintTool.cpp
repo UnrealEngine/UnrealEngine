@@ -332,7 +332,7 @@ void UDataflowEditorSkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownT
 			if (ExtractSkinWeights(CurrentIndices, CurrentWeights, SetupIndices, SetupWeights))
 			{
 				// profile to edit
-				const FName ActiveProfile = WeightToolProperties->GetActiveSkinWeightProfile();
+				const FName ActiveProfile = GetActiveSkinWeightProfileName();
 
 				FDynamicMeshVertexSkinWeightsAttribute* SkinWeights = EditedMesh.Attributes()->GetSkinWeightsAttribute(ActiveProfile);
 
