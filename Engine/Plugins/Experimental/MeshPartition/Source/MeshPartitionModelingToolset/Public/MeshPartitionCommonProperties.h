@@ -42,8 +42,12 @@ class USplitProperties : public UInteractiveToolPropertySet
 	
 public:
 
-	UPROPERTY(EditAnywhere, Category=Split, meta=(ClampMin = "1"))
-	int32 NumberOfSectionsPerSide = 3;
+	/**
+	* Number of sections in X/Y/Z dimension.
+	*/
+	UPROPERTY(EditAnywhere, Category = Split,
+		meta = (DisplayName = "Layout", ClampMin = 1, UIMax = 64, ClampMax = 1024))
+	FIntVector SectionLayout = FIntVector(3, 3, 1);
 };
 } // namespace UE::MeshPartition
 #undef UE_API

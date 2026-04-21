@@ -7,6 +7,7 @@
 #include "MeshPartition.h"
 #include "MeshPartitionComponentBackedTarget.h"
 #include "MeshPartitionEditorComponent.h"
+#include "MeshPartitionPreviewUtils.h"
 #include "MeshPartitionSectionToolTarget.h"
 #include "ModelingToolTargetUtil.h"
 #include "ToolTargetManager.h"
@@ -99,46 +100,9 @@ void UMeshPartitionResectionTool::OnTick(float DeltaTime)
 	}
 }
 
-namespace MeshPartitionResectionToolLocals
-{
-	static void CreateGridLines(FBox Box, FIntVector Dims, const FString& LineGroupName, UPreviewGeometry* PreviewGeometry)
-	{
-		Dims = Dims.ComponentMax(FIntVector(1));
-		
-		PreviewGeometry->CreateOrUpdateLineSet(LineGroupName, 1, [&Box, &Dims](int32 Index, TArray<FRenderableLine>& LinesOut)
-			{
-				const float Thickness = 3.f;
-				const FColor LineColor = FColor::Orange;
-
-				FIntVector LinesPer = Dims + FIntVector(1);
-				int32 NumEdges = LinesPer.X * LinesPer.Y + LinesPer.X * LinesPer.Z + LinesPer.Y * LinesPer.Z;
-				LinesOut.Reserve(NumEdges);
-				FVector BoxDiag = Box.Max - Box.Min;
-				// cycle through dims, drawing a grid of lines across the other dimensions
-				for (int32 A = 0, B = 1, C = 2; A < 3; B = C, C = A++)
-				{
-					FVector StartPt = Box.Min, EndPt = Box.Min;
-					EndPt[A] = Box.Max[A];
-					double BStep = BoxDiag[B] / (double)(LinesPer[B] - 1);
-					double CStep = BoxDiag[C] / (double)(LinesPer[C] - 1);
-					for (int32 BIdx = 0; BIdx < LinesPer[B]; ++BIdx)
-					{
-						EndPt[B] = StartPt[B] = Box.Min[B] + BStep * BIdx;
-						for (int32 CIdx = 0; CIdx < LinesPer[C]; ++CIdx)
-						{
-							EndPt[C] = StartPt[C] = Box.Min[C] + CStep * CIdx;
-							LinesOut.Add(FRenderableLine(StartPt, EndPt, LineColor, Thickness));
-						}
-					}
-				}
-			}
-		);
-	}
-}
-
 void UMeshPartitionResectionTool::CreateOrUpdatePreviewGeometry()
 {
-	MeshPartitionResectionToolLocals::CreateGridLines(ResectionBounds, GetClampedSectionLayout(), TEXT("SectionDivisionLines"), PreviewGeometry);
+	CreatePreviewGridLines(ResectionBounds, GetClampedSectionLayout(), TEXT("SectionDivisionLines"), PreviewGeometry);
 }
 
 void UMeshPartitionResectionTool::OnShutdown(EToolShutdownType InShutdownType)
