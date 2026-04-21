@@ -241,7 +241,6 @@ private:
 						}
 						else
 						{
-							ReadPakFilename = PakFilename;
 							ReadPakCache.Add(PakStore);
 						}
 						InParsedNodes.Add(StoreName, PakStore);
@@ -463,9 +462,11 @@ private:
 			{
 				ReadPakCache[ReadPakIndex]->Close();
 			}
+			ReadPakCache.Empty();
 			if (WritePakCache && WritePakCache->IsWritable())
 			{
 				WritePakCache->Close();
+				WritePakCache = nullptr;
 				if (!FPlatformFileManager::Get().GetPlatformFile().FileExists(*WritePakFilename))
 				{
 					UE_LOGF(LogDerivedDataCache, Error, "Pak file %ls was not produced?", *WritePakFilename);
@@ -490,7 +491,7 @@ private:
 					}
 					else
 					{
-						UE_LOGF(LogDerivedDataCache, Display, "Sucessfully wrote %ls.", *ReadPakFilename);
+						UE_LOGF(LogDerivedDataCache, Display, "Successfully wrote %ls.", *ReadPakFilename);
 					}
 				}
 			}
