@@ -24,6 +24,7 @@
 #include "Logging/MessageLog.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraphNode.h"
+#include "RigMapperGraph/RigMapperGraphCommands.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "ScopedTransaction.h"
@@ -61,6 +62,8 @@ void FRigMapperEditorModule::StartupModule()
 	RegisterRigMapperLinkedDefinitionsContextMenuEntries();
 	RegisterRigMapperLinkedDefinitionsToolbarEntries();
 
+	FRigMapperGraphCommands::Register();
+
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	MessageLogModule.RegisterLogListing(MessageLogIdentifier, LOCTEXT("RigMapperEditorMessageLog", "Rig Mapper"));
 
@@ -85,6 +88,8 @@ void FRigMapperEditorModule::ShutdownModule()
 	{
 		FEdGraphUtilities::UnregisterVisualNodeFactory(RigMapperDefinitionGraphEditorNodeFactory);
 	}
+
+	FRigMapperGraphCommands::Unregister();
 }
 
 void FRigMapperEditorModule::RegisterSlateStyle()

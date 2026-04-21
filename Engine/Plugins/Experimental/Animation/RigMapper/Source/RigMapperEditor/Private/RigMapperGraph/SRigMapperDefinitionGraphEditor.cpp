@@ -4,16 +4,14 @@
 
 #include "RigMapperDefinitionEditorGraph.h"
 #include "RigMapperDefinitionEditorGraphNode.h"
-#include "RigMapperDefinitionEditorGraphSchema.h"
+#include "RigMapperGraphCommands.h"
 #include "RigMapperDefinition.h"
-#include "GraphEditorActions.h"
 #include "ScopedTransaction.h"
 
 #include "SGraphPanel.h"
 #include "SlateOptMacros.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Components/VerticalBox.h"
 #include "Layout/WidgetPath.h"
 
 #if WITH_EDITOR
@@ -58,6 +56,7 @@ void SRigMapperDefinitionGraphEditor::Construct(const FArguments& InArgs, URigMa
 	GraphObj = Cast<URigMapperDefinitionEditorGraph>(InDefinition->EditorGraph);
 	check(GraphObj);
 	GraphObj->AddToRoot();
+	GraphObj->OnFocusNodeRequested.BindSP(this, &SRigMapperDefinitionGraphEditor::SetFocusOnNode);
 	BindCommands();
 
 	ChildSlot
@@ -176,9 +175,6 @@ void SRigMapperDefinitionGraphEditor::ZoomToFitNodes(const TArray<URigMapperDefi
 	}
 	else
 	{
-		// todo: Allow option to show only selected graph/tree nodes
-		// todo  GraphEditor->GetGraphPanel()->GetNodeWidgetFromGuid(Node->NodeGuid)->SetVisibility()
-		
 		if (!SelectedNodes.IsEmpty() && !GraphEditor->GetGraphPanel()->HasDeferredZoomDestination())
 		{
 			FVector2D MinCorner(MAX_FLT, MAX_FLT);
@@ -259,18 +255,6 @@ void SRigMapperDefinitionGraphEditor::HandleSelectionChanged(const TSet<UObject*
 		{
 			OnSelectionChanged.Execute(Nodes);
 		}
-
-		TArray<UEdGraphNode*> SelectedNodes;
-
-		for (UObject* Obj : Nodes)
-		{
-			if (UEdGraphNode* Node = Cast<UEdGraphNode>(Obj))
-			{
-				SelectedNodes.Add(Node);
-			}
-		}
-		
-		//ZoomToFitNodes(SelectedNodes);
 		
 		bSelectingNodes = false;
 	}
@@ -296,11 +280,10 @@ void SRigMapperDefinitionGraphEditor::BindCommands()
 		FExecuteAction::CreateSP(this, &SRigMapperDefinitionGraphEditor::OnDeleteSelectedNodes),
 		FCanExecuteAction::CreateSP(this, &SRigMapperDefinitionGraphEditor::CanDeleteNodes));
 
-	//CommandList.MapAction(
-	//	FGraphEditorCommands::Get().FindReferences,
-	//	FExecuteAction::CreateSP(this, &SRigMapperDefinitionGraphEditor::OnToggleFocusMode),
-	//	FCanExecuteAction(),
-	//	FIsActionChecked::CreateSP(this, &SRigMapperDefinitionGraphEditor::IsFocusModeActive));
+	CommandList.MapAction(
+		FRigMapperGraphCommands::Get().FocusConnectedNodes,
+		FExecuteAction::CreateSP(this, &SRigMapperDefinitionGraphEditor::OnToggleFocusMode),
+		FCanExecuteAction());
 }
 
 void SRigMapperDefinitionGraphEditor::OnDeleteSelectedNodes()
@@ -342,6 +325,102 @@ void SRigMapperDefinitionGraphEditor::OnDeleteSelectedNodes()
 bool SRigMapperDefinitionGraphEditor::CanDeleteNodes()
 {
 	return true;
+}
+
+void SRigMapperDefinitionGraphEditor::SetFocusOnNode(URigMapperDefinitionEditorGraphNode* InNode)
+{
+	bFocusMode = true;
+	FocusedNodes.Reset();
+	GraphEditor->ClearSelectionSet();
+
+	// Collect selected node and nodes connected to it
+	FocusedNodes.Add(InNode);
+	TArray<URigMapperDefinitionEditorGraphNode*> LinkedNodes = { InNode }; // starting node
+	GetAllLinkedNodes(InNode, LinkedNodes, true);   // downstream
+	GetAllLinkedNodes(InNode, LinkedNodes, false);  // upstream
+	for (URigMapperDefinitionEditorGraphNode* LinkedNode : LinkedNodes)
+	{
+		FocusedNodes.Add(LinkedNode);
+		GraphEditor->SetNodeSelection(LinkedNode, true);
+	}
+
+	// Zoom on selected nodes
+	if (!LinkedNodes.IsEmpty() && !GraphEditor->GetGraphPanel()->HasDeferredZoomDestination())
+	{
+		FVector2D MinCorner(MAX_FLT, MAX_FLT);
+		FVector2D MaxCorner(-MAX_FLT, -MAX_FLT);
+		FVector2D NodeTopLeft;
+		FVector2D NodeBottomRight;
+		for (URigMapperDefinitionEditorGraphNode* LinkedNode : LinkedNodes)
+		{
+			LinkedNode->GetRect(NodeTopLeft, NodeBottomRight);
+
+			MinCorner.X = FMath::Min(MinCorner.X, NodeTopLeft.X);
+			MinCorner.Y = FMath::Min(MinCorner.Y, NodeTopLeft.Y);
+			MaxCorner.X = FMath::Max(MaxCorner.X, NodeBottomRight.X);
+			MaxCorner.Y = FMath::Max(MaxCorner.Y, NodeBottomRight.Y);
+		}
+		GraphEditor->GetGraphPanel()->JumpToRect(MinCorner, MaxCorner);
+	}
+
+	// Apply opacity
+	ApplyFocusOpacity();
+}
+
+void SRigMapperDefinitionGraphEditor::ClearFocusMode()
+{
+	if (!bFocusMode) return;
+
+	bFocusMode = false;
+	FocusedNodes.Reset();
+
+	// Restore all nodes to full opacity
+	SGraphPanel* Panel = GraphEditor->GetGraphPanel();
+	for (UEdGraphNode* Node : GraphObj->Nodes)
+	{
+		TSharedPtr<SGraphNode> Widget = Panel->GetNodeWidgetFromGuid(Node->NodeGuid);
+		if (Widget.IsValid())
+		{
+			Widget->SetRenderOpacity(1.0f);
+		}
+	}
+}
+
+void SRigMapperDefinitionGraphEditor::ApplyFocusOpacity()
+{
+	SGraphPanel* Panel = GraphEditor->GetGraphPanel();
+	for (UEdGraphNode* Node : GraphObj->Nodes)
+	{
+		if (URigMapperDefinitionEditorGraphNode* RigMapperNode = Cast<URigMapperDefinitionEditorGraphNode>(Node))
+		{
+			TSharedPtr<SGraphNode> Widget = Panel->GetNodeWidgetFromGuid(RigMapperNode->NodeGuid);
+			if (Widget.IsValid())
+			{
+				Widget->SetRenderOpacity(FocusedNodes.Contains(RigMapperNode) ? 1.0f : 0.15f);
+			}
+		}
+	}
+}
+
+void SRigMapperDefinitionGraphEditor::OnToggleFocusMode()
+{
+	if (bFocusMode)
+	{
+		ClearFocusMode();
+		return;
+	}
+
+	// Get currently selected node
+	const FGraphPanelSelectionSet& Selection = GraphEditor->GetSelectedNodes();
+	for (UObject* Obj : Selection)
+	{
+		if (URigMapperDefinitionEditorGraphNode* Node =
+			Cast<URigMapperDefinitionEditorGraphNode>(Obj))
+		{
+			SetFocusOnNode(Node);
+			return;
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

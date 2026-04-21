@@ -37,8 +37,8 @@ struct FSchemaAction_AddRigMapperComment : public FEdGraphSchemaAction
 
 public:
 	FSchemaAction_AddRigMapperComment() {}
-	FSchemaAction_AddRigMapperComment(const FText& InDescription, const FText& InTooltip)
-		: FEdGraphSchemaAction(FText(), InDescription, InTooltip, 0) {}
+	FSchemaAction_AddRigMapperComment(const FText& InCategory, const FText& InDescription, const FText& InTooltip)
+		: FEdGraphSchemaAction(InCategory, InDescription, InTooltip, 0) {}
 
 	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
 };
