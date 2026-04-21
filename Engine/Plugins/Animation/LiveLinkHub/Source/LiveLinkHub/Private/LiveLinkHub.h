@@ -24,7 +24,6 @@ class FLiveLinkHubProvider;
 class ILiveLinkHubSessionManager;
 class SWindow;
 class ULiveLinkRole;
-class UMediaProfile;
 class ULiveLinkUAssetRecording;
 struct FLiveLinkSubjectKey;
 
@@ -201,16 +200,6 @@ private:
 	FOnTopologyModeChanged TopologyModeChangedDelegate;
 	/** Delegate called whenever LL Client receives a frame. */
 	FSimpleDelegate OnFrameReceivedDelegate;
-	/** Handle for media profile changed delegate. */
-	FDelegateHandle MediaProfileChangedHandle;
-	/** Handle for object property changed delegate (to detect edits within the active MediaProfile). */
-	FDelegateHandle ObjectPropertyChangedHandle;
-
-	/** Called when the active MediaProfile changes. Re-broadcasts timecode/genlock settings to connected clients. */
-	void OnMediaProfileChanged(UMediaProfile* PreviousProfile, UMediaProfile* NewProfile);
-
-	/** Called when any UObject property changes. Filters for the active MediaProfile and its timecode/genlock subobjects. */
-	void OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
 
 	friend class FLiveLinkHubModule;
 };
