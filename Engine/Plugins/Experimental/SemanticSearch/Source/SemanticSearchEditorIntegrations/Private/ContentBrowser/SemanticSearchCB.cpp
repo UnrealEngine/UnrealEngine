@@ -669,18 +669,59 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 										{
 											IAssetRegistry& AR = IAssetRegistry::GetChecked();
 
-											TArray<FAssetData> Assets;
+											TArray<int64> CandidateIDs;
+											TMap<int64, FAssetData> IDToAsset;
 											AR.EnumerateAllAssets([&](const FAssetData& Asset)
 											{
 												if (!Asset.IsRedirector()
 													&& UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(Asset))
 												{
-													Assets.Add(Asset);
+													int64 ID = UE::SemanticSearch::GetAssetIndexID(Asset);
+													CandidateIDs.Add(ID);
+													IDToAsset.Add(ID, Asset);
 												}
 												return true;
 											});
 
-											UE::SemanticSearch::ISemanticSearchModule::Get().IndexAssets(Assets);
+											// Filter to IDs that are neither already indexed nor in the failed set
+											// (failed assets have their own "Retry failed" button). Otherwise the progress
+											// bar total gets inflated with assets that short-circuit via DDC hits,
+											// desyncing it from the CB "unindexed" counter.
+											TArray<int64> CandidateIDsCopy = CandidateIDs;
+											UE::SemanticSearch::FHybridSearchIndex::Get().ContainsAsync(MoveTemp(CandidateIDsCopy),
+												[CandidateIDs = MoveTemp(CandidateIDs), IDToAsset = MoveTemp(IDToAsset)]
+												(TSet<int64>&& IndexedIDs) mutable
+												{
+													TArray<int64> RemainingIDs;
+													RemainingIDs.Reserve(CandidateIDs.Num() - IndexedIDs.Num());
+													for (int64 ID : CandidateIDs)
+													{
+														if (!IndexedIDs.Contains(ID))
+														{
+															RemainingIDs.Add(ID);
+														}
+													}
+
+													UE::SemanticSearch::FHybridSearchIndex::Get().IsFailedAsync(RemainingIDs,
+														[RemainingIDs, IDToAsset = MoveTemp(IDToAsset)]
+														(TSet<int64>&& FailedIDs) mutable
+														{
+															TArray<FAssetData> AssetsToIndex;
+															AssetsToIndex.Reserve(RemainingIDs.Num() - FailedIDs.Num());
+															for (int64 ID : RemainingIDs)
+															{
+																if (FailedIDs.Contains(ID))
+																{
+																	continue;
+																}
+																if (const FAssetData* Asset = IDToAsset.Find(ID))
+																{
+																	AssetsToIndex.Add(*Asset);
+																}
+															}
+															UE::SemanticSearch::ISemanticSearchModule::Get().IndexAssets(AssetsToIndex);
+														});
+												});
 											return FReply::Handled();
 										})
 										[
