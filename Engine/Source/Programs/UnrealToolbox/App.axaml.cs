@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Diagnostics;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
@@ -12,8 +11,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 using UnrealToolbox.Plugins.Artifacts;
+using UnrealToolbox.Plugins.GitHubMarketplace;
 using UnrealToolbox.Plugins.HordeAgent;
 using UnrealToolbox.Plugins.HordeProxy;
+using UnrealToolbox.Plugins.Tools;
 
 namespace UnrealToolbox
 {
@@ -24,6 +25,7 @@ namespace UnrealToolbox
 	{
 		readonly ServiceProvider _serviceProvider;
 		readonly ILogger _logger;
+		readonly bool _ugsMarketplaceEnabled;
 
 		WindowIcon? _normalIcon;
 		WindowIcon? _busyIcon;
@@ -41,9 +43,24 @@ namespace UnrealToolbox
 		/// </summary>
 		public App()
 		{
+			DirectoryReference appDir = new DirectoryReference(AppContext.BaseDirectory);
+			JsonConfig<DeploySettings> deployConfig = new JsonConfig<DeploySettings>(
+				FileReference.Combine(appDir, "Deploy.json"));
+			deployConfig.LoadSettings();
+
+			JsonConfig<ToolMigrationSettings> migrationConfig = new JsonConfig<ToolMigrationSettings>(
+				FileReference.Combine(appDir, "ToolMigrations.json"));
+			migrationConfig.LoadSettings();
+			IReadOnlyList<ToolMigrationEntry> migrationEntries = migrationConfig.Current.Migrations;
+
 			ServiceCollection serviceCollection = new ServiceCollection();
 			serviceCollection.AddLogging(builder => builder.AddEpicDefault());
 			serviceCollection.AddSingleton<IHordeClientProvider, HordeClientProvider>();
+			if (deployConfig.Current.HordeMarketplace.Enabled)
+			{
+				serviceCollection.AddSingleton<IToolMarketplace, HordeToolMarketplace>();
+			}
+
 			serviceCollection.AddSingleton<ToolCatalog>();
 			serviceCollection.AddSingleton<IToolCatalog, ToolCatalog>(sp => sp.GetRequiredService<ToolCatalog>());
 			serviceCollection.AddSingleton<IToolboxPluginHost>(this);
@@ -52,8 +69,35 @@ namespace UnrealToolbox
 
 			// Configure plugins
 			serviceCollection.AddSingleton<IToolboxPlugin, ArtifactsPlugin>();
-			serviceCollection.AddSingleton<IToolboxPlugin, HordeAgentPlugin>();
-			serviceCollection.AddSingleton<IToolboxPlugin, HordeProxyPlugin>();
+			if (deployConfig.Current.HordeAgent.Enabled)
+			{
+				serviceCollection.AddSingleton<IToolboxPlugin, HordeAgentPlugin>();
+			}
+			if (deployConfig.Current.HordeProxy.Enabled)
+			{
+				serviceCollection.AddSingleton<IToolboxPlugin, HordeProxyPlugin>();
+			}
+
+			serviceCollection.AddSingleton<ToolsPlugin>();
+			serviceCollection.AddSingleton<IToolboxPlugin>(sp => sp.GetRequiredService<ToolsPlugin>());
+
+			if (deployConfig.Current.GitHubMarketplace.Enabled)
+			{
+				serviceCollection.AddSingleton<GitHubToolMarketplace>();
+				serviceCollection.AddSingleton<IToolMarketplace>(sp => sp.GetRequiredService<GitHubToolMarketplace>());
+				serviceCollection.AddSingleton<IToolboxPlugin, GitHubMarketplacePlugin>();
+			}
+
+			_ugsMarketplaceEnabled = OperatingSystem.IsWindows() && deployConfig.Current.UnrealGameSyncMarketplace.Enabled;
+			if (_ugsMarketplaceEnabled)
+			{
+				serviceCollection.AddSingleton(deployConfig.Current.UnrealGameSyncMarketplace);
+				serviceCollection.AddSingleton<UnrealGameSyncInterop>();
+				serviceCollection.AddSingleton<UnrealGameSyncMarketplace>();
+				serviceCollection.AddSingleton<IToolMarketplace>(sp => sp.GetRequiredService<UnrealGameSyncMarketplace>());
+			}
+
+			serviceCollection.AddSingleton<IReadOnlyList<ToolMigrationEntry>>(migrationEntries);
 
 			_serviceProvider = serviceCollection.BuildServiceProvider();
 			_logger = _serviceProvider.GetRequiredService<ILogger<App>>();
@@ -146,9 +190,36 @@ namespace UnrealToolbox
 			using EventWaitHandle refreshEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.RefreshEventName);
 			using EventWaitHandle settingsEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.SettingsEventName);
 			using EventWaitHandle commandEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.CommandEventName);
+			using EventWaitHandle? toolsEvent = _ugsMarketplaceEnabled ? new EventWaitHandle(false, EventResetMode.AutoReset, Program.ToolsEventName) : null;
+			using EventWaitHandle? toolsUgsEvent = _ugsMarketplaceEnabled ? new EventWaitHandle(false, EventResetMode.AutoReset, Program.ToolsUgsEventName) : null;
+
+			List<WaitHandle> waitHandles = new List<WaitHandle>();
+			waitHandles.Add(closeEvent);
+			waitHandles.Add(refreshEvent);
+			waitHandles.Add(settingsEvent);
+			waitHandles.Add(commandEvent);
+
+			int toolsEventIndex = -1;
+			if (toolsEvent != null)
+			{
+				toolsEventIndex = waitHandles.Count;
+				waitHandles.Add(toolsEvent);
+			}
+
+			int toolsUgsEventIndex = -1;
+			if (toolsUgsEvent != null)
+			{
+				toolsUgsEventIndex = waitHandles.Count;
+				waitHandles.Add(toolsUgsEvent);
+			}
+
+			int stopIndex = waitHandles.Count;
+			waitHandles.Add(_settingsThreadStop!);
+
+			WaitHandle[] handleArray = waitHandles.ToArray();
 			for (; ; )
 			{
-				int index = WaitHandle.WaitAny(new[] { closeEvent, refreshEvent, settingsEvent, commandEvent, _settingsThreadStop! });
+				int index = WaitHandle.WaitAny(handleArray);
 				if (index == 0)
 				{
 					Dispatcher.UIThread.Post(() => CloseMainThread());
@@ -165,7 +236,15 @@ namespace UnrealToolbox
 				{
 					Dispatcher.UIThread.Post(() => ExecuteCommands());
 				}
-				else
+				else if (index == toolsEventIndex)
+				{
+					Dispatcher.UIThread.Post(() => _serviceProvider.GetRequiredService<ToolsPlugin>().OpenTools());
+				}
+				else if (index == toolsUgsEventIndex)
+				{
+					Dispatcher.UIThread.Post(() => _serviceProvider.GetRequiredService<ToolsPlugin>().OpenToolsForUgs());
+				}
+				else if (index == stopIndex)
 				{
 					break;
 				}
@@ -258,72 +337,13 @@ namespace UnrealToolbox
 				plugin.PopulateContextMenu(contextMenu);
 			}
 
-			int numItems = contextMenu.Items.Count;
-			if (numItems > 0)
-			{
-				contextMenu.Items.Add(new NativeMenuItemSeparator());
-				numItems++;
-			}
-
-			IToolCatalog toolCatalog = _serviceProvider.GetRequiredService<IToolCatalog>();
-			foreach (IToolCatalogItem item in toolCatalog.Items)
-			{
-				CurrentToolDeploymentInfo? current = item.Current;
-				if (current != null)
-				{
-					ToolConfig? toolConfig = current.Config;
-					if (toolConfig != null && toolConfig.PopupMenu != null)
-					{
-						AddMenuItems(item, toolConfig.PopupMenu, contextMenu);
-					}
-				}
-			}
-
-			if (contextMenu.Items.Count > numItems)
+			if (contextMenu.Items.Count > 0)
 			{
 				contextMenu.Items.Add(new NativeMenuItemSeparator());
 			}
+
 			contextMenu.Items.Add(settingsMenuItem);
 			contextMenu.Items.Add(exitMenuItem);
-		}
-
-		static void AddMenuItems(IToolCatalogItem item, ToolMenuItem toolMenuItem, NativeMenu menu)
-		{
-			if (!String.IsNullOrEmpty(toolMenuItem.Label))
-			{
-				NativeMenuItem menuItem = new NativeMenuItem(toolMenuItem.Label);
-				if (toolMenuItem.Children != null && toolMenuItem.Children.Count > 0)
-				{
-					NativeMenu subMenu = new NativeMenu();
-					foreach (ToolMenuItem child in toolMenuItem.Children)
-					{
-						AddMenuItems(item, child, subMenu);
-					}
-					menuItem.Menu = subMenu;
-				}
-				else
-				{
-					if (toolMenuItem.Command != null)
-					{
-						menuItem.Click += (_, _) => TrayIcon_RunCommand(item, toolMenuItem.Command);
-					}
-				}
-				menu.Items.Add(menuItem);
-			}
-		}
-
-		static void TrayIcon_RunCommand(IToolCatalogItem item, ToolCommand command)
-		{
-			ProcessStartInfo startInfo = new ProcessStartInfo(command.FileName);
-			if (command.Arguments != null)
-			{
-				foreach (string argument in command.Arguments)
-				{
-					startInfo.ArgumentList.Add(argument);
-				}
-			}
-			startInfo.WorkingDirectory = item.Current!.Dir.FullName;
-			Process.Start(startInfo);
 		}
 
 		private void RefreshPlugins()
@@ -343,7 +363,7 @@ namespace UnrealToolbox
 		private void TrayIcon_Click(object? sender, EventArgs e)
 		{
 			RefreshPlugins();
-			OpenSettings();
+			_serviceProvider.GetRequiredService<ToolsPlugin>().OpenTools();
 		}
 
 		private void TrayIcon_Settings(object? sender, EventArgs e)

@@ -1,12 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Security.Authentication;
 using System.Text.Json;
 using EpicGames.Core;
 using EpicGames.Horde;
-using EpicGames.Horde.Storage.Nodes;
 using EpicGames.Horde.Tools;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
@@ -15,185 +12,9 @@ using Microsoft.Win32;
 
 namespace UnrealToolbox
 {
-	class ToolCatalog : IToolCatalog, IAsyncDisposable
+	partial class ToolCatalog : IToolCatalog, IAsyncDisposable
 	{
-		record class ItemState(string Name, string Description, string? MsiProductId, CurrentToolDeploymentInfo? Current, PendingToolDeploymentInfo? Pending, IToolDeployment? Latest);
-
-		[DebuggerDisplay("{Id}")]
-		class Item : IToolCatalogItem
-		{
-			public ToolId Id { get; }
-
-			readonly ToolCatalog _catalog;
-
-			// Keep a separate copy of the state on the main thread; we will update it explicitly. This prevents tearing of updates on UI threads.
-			public ItemState _mainThreadState;
-			public ToolDeploymentInfo? _mainThreadLatest;
-
-			// Public properties only expose main thread data
-			string IToolCatalogItem.Name => _mainThreadState.Name;
-			string IToolCatalogItem.Description => _mainThreadState.Description;
-			ToolDeploymentInfo? IToolCatalogItem.Latest => _mainThreadLatest;
-			CurrentToolDeploymentInfo? IToolCatalogItem.Current => _mainThreadState.Current;
-			PendingToolDeploymentInfo? IToolCatalogItem.Pending => _mainThreadState.Pending;
-
-			public ItemState _state;
-			public DeploymentTask? _deploymentTask;
-			public event Action? OnItemChanged;
-
-			public Item(ToolCatalog catalog, ToolId id, ItemState state)
-			{
-				_catalog = catalog;
-				Id = id;
-				_state = state;
-
-				_mainThreadState = null!;
-				UpdateMainThreadState();
-			}
-
-			public void UpdateMainThreadState()
-			{
-				_mainThreadState = _state;
-				_mainThreadLatest = (_state.Latest == null) ? null : new ToolDeploymentInfo(_state.Latest.Id, _state.Latest.Version);
-			}
-
-			public void NotifyChanged()
-			{
-				OnItemChanged?.Invoke();
-			}
-
-			public void SetState(ItemState state)
-			{
-				_state = state;
-				OnItemChanged?.Invoke();
-			}
-
-			public void Cancel()
-				=> _catalog.CancelDeployment(this, _mainThreadState.Pending?.Deployment);
-
-			// Installing or uninstalling changes the pending task state immediately, and anyone copying the pending state will always see the value of that state.
-			// UI things may wait on that state, and will get notified from that state.
-			// So we should basically post a notice to the main thread to say we've queued up the next state.
-
-			public void Install()
-				=> _catalog.UpdateDeployment(this, _mainThreadState.Latest);
-
-			public void Uninstall()
-				=> _catalog.UpdateDeployment(this, null);
-		}
-
-#pragma warning disable CA1001 // Cancellation source is disposed by the task itself
-		class DeploymentTask
-#pragma warning restore CA1001
-		{
-			public ToolDeploymentInfo Deployment { get; }
-
-			CancellationTokenSource? _cancellationSource;
-			readonly Task _task;
-
-			public DeploymentTask(ToolDeploymentInfo deployment, Func<CancellationToken, Task> func, DeploymentTask? lastDeploymentTask)
-			{
-				Deployment = deployment;
-
-				CancellationTokenSource cancellationSource = new CancellationTokenSource();
-				_task = Task.Run(() => RunAsync(func, lastDeploymentTask, cancellationSource), CancellationToken.None);
-
-				_cancellationSource = cancellationSource;
-			}
-
-			async Task RunAsync(Func<CancellationToken, Task> func, DeploymentTask? lastDeploymentTask, CancellationTokenSource cancellationSource)
-			{
-				CancellationToken cancellationToken = cancellationSource!.Token;
-				try
-				{
-					if (lastDeploymentTask != null)
-					{
-						lastDeploymentTask.Cancel();
-						await lastDeploymentTask.WaitAsync(CancellationToken.None);
-					}
-					await func(cancellationToken);
-				}
-				catch (OperationCanceledException)
-				{
-				}
-				finally
-				{
-					lock (_task)
-					{
-						cancellationSource.Dispose(); // Note; the instance passed into this function, not the class member.
-						_cancellationSource = null;
-					}
-				}
-			}
-
-			public Task WaitAsync(CancellationToken cancellationToken)
-				=> _task.WaitAsync(cancellationToken);
-
-			public void Cancel()
-			{
-				lock (_task)
-				{
-					_cancellationSource?.Cancel();
-					_cancellationSource = null;
-				}
-			}
-		}
-
-		#region Json serialization
-
-		class JsonState
-		{
-			public bool AutoUpdate { get; set; }
-			public List<JsonItemState> Items { get; set; } = new List<JsonItemState>();
-		}
-
-		class JsonItemState
-		{
-			public ToolId Id { get; set; }
-			public string Name { get; set; }
-			public string Description { get; set; }
-			public string? MsiProductId { get; set; }
-			public JsonDeploymentState? Current { get; set; }
-
-			public JsonItemState()
-			{
-				Name = String.Empty;
-				Description = String.Empty;
-			}
-
-			public JsonItemState(ToolId id, ItemState state)
-			{
-				Id = id;
-				Name = state.Name;
-				Description = state.Description;
-				MsiProductId = state.MsiProductId;
-				Current = (state.Current == null) ? null : new JsonDeploymentState(state.Current);
-			}
-		}
-
-		class JsonDeploymentState
-		{
-			public ToolDeploymentId Id { get; set; }
-			public string Version { get; set; }
-
-			public JsonDeploymentState()
-			{
-				Version = String.Empty;
-			}
-
-			public JsonDeploymentState(ToolDeploymentInfo current)
-			{
-				Id = current.Id;
-				Version = current.Version;
-			}
-
-			public ToolDeploymentInfo ToToolDeploymentInfo()
-				=> new ToolDeploymentInfo(Id, Version);
-		}
-
-		#endregion
-
-		readonly IHordeClientProvider _hordeClientProvider;
+		readonly List<IToolMarketplace> _marketplaces;
 		readonly ILogger _logger;
 		readonly object _workerThreadLockObject = new object();
 		readonly AsyncEvent _updateEvent;
@@ -210,7 +31,6 @@ namespace UnrealToolbox
 
 		IReadOnlyDictionary<ToolId, Item> _items;
 
-		Uri? _serverUri;
 		bool _autoUpdate = true;
 
 		public event Action? OnItemsChanged;
@@ -231,14 +51,43 @@ namespace UnrealToolbox
 		}
 		
 		/// <inheritdoc/>
+		public void SetPinned(ToolId id, bool pinned)
+		{
+			lock (_workerThreadLockObject)
+			{
+				if (_items.TryGetValue(id, out Item? item))
+				{
+					if (pinned)
+					{
+						int maxPinOrder = 0;
+						foreach (Item other in _items.Values)
+						{
+							if (other._state.IsPinned && other._state.PinOrder > maxPinOrder)
+							{
+								maxPinOrder = other._state.PinOrder;
+							}
+						}
+						item._state = item._state with { IsPinned = true, PinOrder = maxPinOrder + 1 };
+					}
+					else
+					{
+						item._state = item._state with { IsPinned = false, PinOrder = 0 };
+					}
+				}
+			}
+			PostMainThreadUpdate();
+			_ = SaveStateAsync(CancellationToken.None);
+		}
+
+		/// <inheritdoc/>
 		public void RequestUpdate()
 		{
 			_updateEvent.Pulse();
 		}
 
-		public ToolCatalog(IHordeClientProvider hordeClientProvider, ILogger<ToolCatalog> logger)
+		public ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger)
 		{
-			_hordeClientProvider = hordeClientProvider;
+			_marketplaces = marketplaces.ToList();
 			_logger = logger;
 			_updateEvent = new AsyncEvent();
 			_updateTask = new BackgroundTask(UpdateAsync);
@@ -292,7 +141,7 @@ namespace UnrealToolbox
 				}
 			}
 
-			if (updatedCollection)
+			if (updatedCollection || updatedItems.Count > 0)
 			{
 				OnItemsChanged?.Invoke();
 			}
@@ -310,15 +159,23 @@ namespace UnrealToolbox
 
 		public void Start()
 		{
+			InjectLocalTools();
+
 			_updateTask.Start();
 			_cleanupTask.Start();
 
-			_hordeClientProvider.OnStateChanged += OnServerChange;
+			foreach (IToolMarketplace marketplace in _marketplaces)
+			{
+				marketplace.OnStateChanged += OnMarketplaceChange;
+			}
 		}
 
 		public async Task StopAsync(CancellationToken cancellationToken)
 		{
-			_hordeClientProvider.OnStateChanged -= OnServerChange;
+			foreach (IToolMarketplace marketplace in _marketplaces)
+			{
+				marketplace.OnStateChanged -= OnMarketplaceChange;
+			}
 
 			foreach (Item item in _items.Values)
 			{
@@ -342,7 +199,7 @@ namespace UnrealToolbox
 			_msiSemaphore.Dispose();
 		}
 
-		void OnServerChange()
+		void OnMarketplaceChange()
 		{
 			_updateEvent.Pulse();
 		}
@@ -396,7 +253,8 @@ namespace UnrealToolbox
 							current = new CurrentToolDeploymentInfo(jsonItem.Current.Id, jsonItem.Current.Version, toolDir, toolConfig);
 						}
 
-						ItemState itemState = new ItemState(jsonItem.Name, jsonItem.Description, jsonItem.MsiProductId, current, null, null);
+						ToolSourceInfo source = (jsonItem.SourceKind != null) ? new ToolSourceInfo(jsonItem.SourceKind.Value, jsonItem.SourceDetail ?? String.Empty) : new ToolSourceInfo(ToolSourceKind.Horde, "Horde");
+						ItemState itemState = new ItemState(jsonItem.Name, jsonItem.Description, jsonItem.MsiProductId, current, null, null, source, jsonItem.IsPinned, jsonItem.PinOrder);
 						items.Add(jsonItem.Id, new Item(this, jsonItem.Id, itemState));
 					}
 				}
@@ -414,7 +272,7 @@ namespace UnrealToolbox
 				state.AutoUpdate = _autoUpdate;
 				foreach (Item item in _items.Values)
 				{
-					if (item._state.Current != null)
+					if ((item._state.Current != null || item._state.IsPinned) && !item.Id.ToString().StartsWith("local-", StringComparison.Ordinal))
 					{
 						state.Items.Add(new JsonItemState(item.Id, item._state));
 					}
@@ -441,43 +299,70 @@ namespace UnrealToolbox
 			}
 		}
 
-		void UpdateDeployment(Item item, IToolDeployment? deployment)
+		static void RunTool(Item item)
+		{
+			CurrentToolDeploymentInfo? current = item._mainThreadState.Current;
+			if (current?.Config.RunCommand != null)
+			{
+				current.Config.RunCommand.Launch(current.Dir.FullName);
+			}
+		}
+
+		void QueueUninstall(Item item)
 		{
 			lock (_workerThreadLockObject)
 			{
 				DeploymentTask? lastDeploymentTask = item._deploymentTask;
-				if (deployment != null)
-				{
-					ToolDeploymentInfo deploymentInfo = new ToolDeploymentInfo(deployment.Id, deployment.Version);
-					item._deploymentTask = new DeploymentTask(deploymentInfo, ctx => UpdateCurrentDeploymentAsync(item, deployment, deploymentInfo, ctx), lastDeploymentTask);
-				}
-				else if (item._state.Current != null)
+				if (item._state.Current != null)
 				{
 					ToolDeploymentInfo deploymentInfo = item._state.Current;
-					item._deploymentTask = new DeploymentTask(deploymentInfo, ctx => UpdateCurrentDeploymentAsync(item, deployment, deploymentInfo, ctx), lastDeploymentTask);
+					item._deploymentTask = new DeploymentTask(deploymentInfo, ctx => UninstallDeploymentAsync(item, deploymentInfo, ctx), lastDeploymentTask);
 				}
 			}
 		}
 
-		async Task UpdateCurrentDeploymentAsync(Item item, IToolDeployment? deployment, ToolDeploymentInfo deploymentInfo, CancellationToken cancellationToken)
+		void UpdateMarketplaceDeployment(Item item, MarketplaceToolDeployment deployment)
+		{
+			lock (_workerThreadLockObject)
+			{
+				DeploymentTask? lastDeploymentTask = item._deploymentTask;
+				ToolDeploymentInfo deploymentInfo = new ToolDeploymentInfo(deployment.Id, deployment.Version);
+				item._deploymentTask = new DeploymentTask(deploymentInfo, ctx => UpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, ctx), lastDeploymentTask);
+			}
+		}
+
+		async Task UpdateMarketplaceDeploymentAsync(Item item, MarketplaceToolDeployment deployment, ToolDeploymentInfo deploymentInfo, CancellationToken cancellationToken)
 		{
 			try
 			{
-				if (deployment == null)
-				{
-					await UninstallAsync(item, cancellationToken);
-					_cleanupEvent.Set();
-				}
-				else
-				{
-					UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, $"Updating to {deployment.Version}", deploymentInfo) });
+				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, $"Updating to {deployment.Version}", deploymentInfo) });
 
-					DirectoryReference toolDir = GetToolDir(item.Id, deploymentInfo.Id);
-					DirectoryReference.CreateDirectory(toolDir);
-					await deployment.Content.ExtractAsync(toolDir.ToDirectoryInfo(), new ExtractOptions(), _logger, cancellationToken);
+				DirectoryReference toolDir = GetToolDir(item.Id, deploymentInfo.Id);
+				DirectoryReference.CreateDirectory(toolDir);
+				await deployment.ExtractAsync(toolDir.ToDirectoryInfo(), cancellationToken);
 
-					await InstallAsync(item, toolDir, deploymentInfo, cancellationToken);
-				}
+				await InstallAsync(item, toolDir, deploymentInfo, cancellationToken);
+
+				await SaveStateAsync(cancellationToken);
+			}
+			catch (OperationCanceledException)
+			{
+				_logger.LogInformation("Marketplace deployment cancelled");
+				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, $"Cancelled.", deploymentInfo) });
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Error updating marketplace deployment: {Message}", ex.Message);
+				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, $"Error updating. View Log for info.", deploymentInfo, ShowLogLink: true) });
+			}
+		}
+
+		async Task UninstallDeploymentAsync(Item item, ToolDeploymentInfo deploymentInfo, CancellationToken cancellationToken)
+		{
+			try
+			{
+				await UninstallAsync(item, cancellationToken);
+				_cleanupEvent.Set();
 
 				await SaveStateAsync(cancellationToken);
 			}
@@ -597,8 +482,14 @@ namespace UnrealToolbox
 					PendingToolDeploymentInfo? pending = new PendingToolDeploymentInfo(false, $"Removing {current.Version}", null);
 					UpdateStateAndNotify(item, state => state with { Pending = pending, Current = null });
 
-					await RunCommandAsync(item.Id.ToString(), current.Config.UninstallCommand, current.Dir.FullName, 
+					int exitCode = await RunCommandAsync(item.Id.ToString(), current.Config.UninstallCommand, current.Dir.FullName,
 						current.Config.RequiresElevation, current.Config.Hidden, cancellationToken);
+					if (exitCode != 0)
+					{
+						pending = new PendingToolDeploymentInfo(true, $"Uninstall failed ({exitCode}).", current);
+						UpdateStateAndNotify(item, state => state with { Pending = pending, Current = current });
+						return false;
+					}
 				}
 				else if (OperatingSystem.IsWindows() && !String.IsNullOrEmpty(item._state.MsiProductId) && IsMsiInstalled(item._state.MsiProductId))
 				{
@@ -721,15 +612,19 @@ namespace UnrealToolbox
 
 		void UpdateStateAndNotify(Item item, Func<ItemState, ItemState> update)
 		{
+			ItemState prevState;
+			ItemState newState;
 			lock (_workerThreadLockObject)
 			{
-				string prevState = GetItemStateMessage(item._state);
+				prevState = item._state;
 				item._state = update(item._state);
+				newState = item._state;
 
-				string nextState = GetItemStateMessage(item._state);
-				if (!String.Equals(prevState, nextState, StringComparison.Ordinal))
+				string prevMessage = GetItemStateMessage(prevState);
+				string nextMessage = GetItemStateMessage(newState);
+				if (!String.Equals(prevMessage, nextMessage, StringComparison.Ordinal))
 				{
-					_logger.LogInformation("{ToolName}> {State}", item.Id, nextState);
+					_logger.LogInformation("{ToolName}> {State}", item.Id, nextMessage);
 				}
 			}
 			PostMainThreadUpdate();
@@ -956,12 +851,6 @@ namespace UnrealToolbox
 					catch (OperationCanceledException)
 					{
 					}
-					catch (InvalidCredentialException)
-					{
-						// Briefly wait and try again as missing access token check is cheap and in-memory.
-						await Task.WhenAny(updateTask, Task.Delay(TimeSpan.FromSeconds(5), cancellationToken));
-						continue; 
-					}
 					catch (Exception ex)
 					{
 						_logger.LogError(ex, "Exception while checking for tool updates: {Message}", ex.Message);
@@ -981,65 +870,84 @@ namespace UnrealToolbox
 
 		async Task PollForUpdatesOnceAsync(CancellationToken cancellationToken)
 		{
-			using IHordeClientRef? hordeClientRef = _hordeClientProvider.GetClientRef();
-			if (hordeClientRef == null)
+			List<MarketplaceTool> marketplaceTools = new List<MarketplaceTool>();
+			foreach (IToolMarketplace marketplace in _marketplaces)
+			{
+				try
+				{
+					IReadOnlyList<MarketplaceTool> tools = await marketplace.GetToolsAsync(cancellationToken);
+					marketplaceTools.AddRange(tools);
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "Error polling marketplace: {Message}", ex.Message);
+				}
+			}
+			SetMarketplaceTools(marketplaceTools);
+			InjectLocalTools();
+		}
+
+		void InjectLocalTools()
+		{
+			if (Program.LocalToolDirs.Count == 0)
 			{
 				return;
 			}
 
-			if (_serverUri != hordeClientRef.Client.ServerUrl)
+			lock (_workerThreadLockObject)
 			{
-				SetTools(Enumerable.Empty<ITool>());
-				_serverUri = hordeClientRef.Client.ServerUrl;
-			}
-			
-			if (!hordeClientRef.Client.HasValidAccessToken())
-			{
-				throw new InvalidCredentialException("No access token available. Auth via Toolbox UI is required.");
-			}
+				Dictionary<ToolId, Item> newItems = new Dictionary<ToolId, Item>(_items);
+				foreach (DirectoryReference dir in Program.LocalToolDirs)
+				{
+					ToolConfig config = LoadToolConfig(dir);
+					string name = dir.GetDirectoryName();
+					ToolId toolId = new ToolId($"local-{name.ToUpperInvariant()}");
+					ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000001"));
+					CurrentToolDeploymentInfo current = new CurrentToolDeploymentInfo(deploymentId, "local", dir, config);
+					ItemState state = new ItemState(name, $"Local tool ({dir.FullName})", null, current, null);
 
-			IEnumerable<ITool> tools = await hordeClientRef.Client.Tools.GetAllAsync(cancellationToken);
-			SetTools(tools);
+					if (newItems.TryGetValue(toolId, out Item? existing))
+					{
+						existing._state = state;
+					}
+					else
+					{
+						newItems[toolId] = new Item(this, toolId, state);
+					}
+				}
+				_items = newItems;
+			}
+			PostMainThreadUpdate();
 		}
 
-		void SetTools(IEnumerable<ITool> tools)
+		void SetMarketplaceTools(IReadOnlyList<MarketplaceTool> marketplaceTools)
 		{
 			lock (_workerThreadLockObject)
 			{
-				Dictionary<ToolId, Item> newItems = new Dictionary<ToolId, Item>();
-				foreach (ITool tool in tools)
+				Dictionary<ToolId, Item> newItems = new Dictionary<ToolId, Item>(_items);
+				foreach (MarketplaceTool tool in marketplaceTools)
 				{
-					if (ShouldIncludeTool(tool))
+					MarketplaceToolDeployment? latestDeployment = tool.LatestDeployment;
+					if (newItems.TryGetValue(tool.Id, out Item? item))
 					{
-						string? msiProductId;
-						if (!tool.Metadata.TryGetValue("msi-product-id", out msiProductId))
-						{
-							msiProductId = null;
-						}
-
-						IToolDeployment? latestDeployment = (tool.Deployments.Count > 0) ? tool.Deployments[^1] : null;
-						if (_items.TryGetValue(tool.Id, out Item? item))
-						{
-							item._state = new ItemState(tool.Name, tool.Description, msiProductId, item._state.Current, item._state.Pending, latestDeployment);
-						}
-						else
-						{
-							item = new Item(this, tool.Id, new ItemState(tool.Name, tool.Description, msiProductId, null, null, latestDeployment));
-						}
-
-						if (OperatingSystem.IsWindows() && item._state.Current != null && msiProductId != null && !IsMsiInstalled(msiProductId))
-						{
-							item._state = item._state with { Current = null };
-						}
-
+						item._state = item._state with { Name = tool.Name, Description = tool.Description, MsiProductId = tool.MsiProductId, LatestMarketplace = latestDeployment, MarketplaceSource = tool.Source };
+					}
+					else
+					{
+						item = new Item(this, tool.Id, new ItemState(tool.Name, tool.Description, tool.MsiProductId, null, null, latestDeployment, tool.Source));
 						newItems[item.Id] = item;
 					}
-				}
-				foreach (Item existingItem in _items.Values)
-				{
-					if (existingItem._state.Current != null && !newItems.ContainsKey(existingItem.Id))
+
+					// If the marketplace reports the tool is already installed externally and
+					// the catalog doesn't have a current deployment, adopt the external state.
+					if (item._state.Current == null && tool.CurrentDeployment != null)
 					{
-						newItems.Add(existingItem.Id, existingItem);
+						item._state = item._state with { Current = tool.CurrentDeployment };
+					}
+
+					if (OperatingSystem.IsWindows() && item._state.Current != null && tool.MsiProductId != null && !IsMsiInstalled(tool.MsiProductId))
+					{
+						item._state = item._state with { Current = null };
 					}
 				}
 				_items = newItems;
@@ -1050,79 +958,15 @@ namespace UnrealToolbox
 					{
 						if (item._state.Current != null && !item._state.Current.Config.ManualInstall && String.IsNullOrEmpty(item._state.MsiProductId))
 						{
-							if (item._state.Latest != null && item._state.Latest.Id != item._state.Current.Id)
+							if (item._state.LatestMarketplace != null && item._state.LatestMarketplace.Id != item._state.Current.Id)
 							{
-								UpdateDeployment(item, item._state.Latest);
+								UpdateMarketplaceDeployment(item, item._state.LatestMarketplace);
 							}
 						}
 					}
 				}
 			}
 			PostMainThreadUpdate();
-		}
-
-		static IReadOnlySet<string> HostPlatformRids { get; } = GetHostPlatformRids();
-
-		static bool ShouldIncludeTool(ITool tool)
-		{
-			if (!tool.ShowInToolbox)
-			{
-				return false;
-			}
-			if (tool.Platforms != null && !tool.Platforms.Any(x => HostPlatformRids.Contains(x)))
-			{
-				return false;
-			}
-			return true;
-		}
-
-		static HashSet<string> GetHostPlatformRids()
-		{
-			HashSet<string> platforms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-			platforms.Add("any");
-			if (OperatingSystem.IsWindows())
-			{
-				platforms.Add("win");
-				switch (RuntimeInformation.OSArchitecture)
-				{
-					case Architecture.X64:
-						platforms.Add("win-x64");
-						break;
-					case Architecture.Arm64:
-						platforms.Add("win-arm64");
-						break;
-				}
-			}
-			else if (OperatingSystem.IsMacOS())
-			{
-				platforms.Add("osx");
-				switch (RuntimeInformation.OSArchitecture)
-				{
-					case Architecture.X64:
-						platforms.Add("osx-x64");
-						break;
-					case Architecture.Arm64:
-						platforms.Add("osx-arm64");
-						break;
-				}
-			}
-			else if (OperatingSystem.IsLinux())
-			{
-				platforms.Add("linux");
-				platforms.Add("unix");
-				switch (RuntimeInformation.OSArchitecture)
-				{
-					case Architecture.X64:
-						platforms.Add("linux-x64");
-						platforms.Add("unix-x64");
-						break;
-					case Architecture.Arm64:
-						platforms.Add("linux-arm64");
-						platforms.Add("unix-arm64");
-						break;
-				}
-			}
-			return platforms;
 		}
 
 		#endregion

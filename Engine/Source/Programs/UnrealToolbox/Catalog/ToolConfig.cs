@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics;
+
 namespace UnrealToolbox
 {
 	/// <summary>
@@ -36,6 +38,11 @@ namespace UnrealToolbox
 		/// Command to run when uninstalling
 		/// </summary>
 		public ToolCommand? UninstallCommand { get; set; }
+
+		/// <summary>
+		/// Command to run when launching the tool
+		/// </summary>
+		public ToolCommand? RunCommand { get; set; }
 	}
 
 	/// <summary>
@@ -73,5 +80,28 @@ namespace UnrealToolbox
 		/// Command line arguments for the tool
 		/// </summary>
 		public List<string>? Arguments { get; set; }
+
+		/// <summary>
+		/// Launches the command as a fire-and-forget process in the given working directory.
+		/// </summary>
+		public void Launch(string workingDir)
+		{
+			string fileName = Path.Combine(workingDir, FileName);
+			if (!File.Exists(fileName))
+			{
+				fileName = FileName;
+			}
+
+			ProcessStartInfo startInfo = new ProcessStartInfo(fileName);
+			if (Arguments != null)
+			{
+				foreach (string argument in Arguments)
+				{
+					startInfo.ArgumentList.Add(argument);
+				}
+			}
+			startInfo.WorkingDirectory = workingDir;
+			Process.Start(startInfo);
+		}
 	}
 }

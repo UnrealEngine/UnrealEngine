@@ -41,6 +41,21 @@ namespace UnrealToolbox
 		PendingToolDeploymentInfo? Pending { get; }
 
 		/// <summary>
+		/// Source provenance information for this tool, if known
+		/// </summary>
+		ToolSourceInfo? Source { get; }
+
+		/// <summary>
+		/// Whether this tool is pinned by the user
+		/// </summary>
+		bool IsPinned { get; }
+
+		/// <summary>
+		/// Order in which the tool was pinned (lower values pinned first)
+		/// </summary>
+		int PinOrder { get; }
+
+		/// <summary>
 		/// Callback for the item state changing
 		/// </summary>
 		event Action? OnItemChanged;
@@ -59,7 +74,34 @@ namespace UnrealToolbox
 		/// Start uninstalling this tool
 		/// </summary>
 		void Uninstall();
+
+		/// <summary>
+		/// Run this tool
+		/// </summary>
+		void Run();
 	}
+
+	/// <summary>
+	/// Indicates the kind of source a tool originates from
+	/// </summary>
+	public enum ToolSourceKind
+	{
+		/// <summary>Horde server</summary>
+		Horde,
+
+		/// <summary>GitHub marketplace</summary>
+		GitHub,
+
+		/// <summary>UnrealGameSync Perforce marketplace</summary>
+		UnrealGameSync
+	}
+
+	/// <summary>
+	/// Describes where a tool originates from
+	/// </summary>
+	/// <param name="Kind">The source kind (Horde or GitHub)</param>
+	/// <param name="Detail">Human-readable detail such as server hostname or marketplace name</param>
+	public record class ToolSourceInfo(ToolSourceKind Kind, string Detail);
 
 	/// <summary>
 	/// Information about a particular tool deployment

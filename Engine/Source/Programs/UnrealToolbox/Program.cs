@@ -14,8 +14,12 @@ namespace UnrealToolbox
 		public const string RefreshEventName = "UnrealToolbox-Refresh"; // Note: this event is set by InstallerCustomActions when agent is installed.
 		public const string SettingsEventName = "UnrealToolbox-Settings";
 		public const string CommandEventName = "UnrealToolbox-Command";
+		public const string ToolsEventName = "UnrealToolbox-Tools";
+		public const string ToolsUgsEventName = "UnrealToolbox-Tools-UGS";
 
 		public static SelfUpdateState? Update { get; private set; }
+
+		public static List<DirectoryReference> LocalToolDirs { get; } = new List<DirectoryReference>();
 
 		public static DirectoryReference DataDir { get; } = GetDataDir();
 
@@ -60,10 +64,10 @@ namespace UnrealToolbox
 				return 0;
 			}
 
-			using EventWaitHandle? settingsEvent = CreateNamedEvent(SettingsEventName);
+			using EventWaitHandle? toolsEvent = CreateNamedEvent(ToolsEventName);
 			if (!args.Any(x => x.Equals("-Quiet", StringComparison.OrdinalIgnoreCase)))
 			{
-				settingsEvent?.Set();
+				toolsEvent?.Set();
 			}
 
 			using EventWaitHandle commandEvent = new EventWaitHandle(false, EventResetMode.AutoReset, CommandEventName);
@@ -74,6 +78,12 @@ namespace UnrealToolbox
 				{
 					CommandHelper.Enqueue(new Command { Type = CommandType.OpenUrl, Argument = arg.Substring(UrlArgument.Length) });
 					commandEvent.Set();
+				}
+
+				const string LocalToolArgument = "-LocalTool=";
+				if (arg.StartsWith(LocalToolArgument, StringComparison.OrdinalIgnoreCase))
+				{
+					LocalToolDirs.Add(new DirectoryReference(arg.Substring(LocalToolArgument.Length)));
 				}
 			}
 

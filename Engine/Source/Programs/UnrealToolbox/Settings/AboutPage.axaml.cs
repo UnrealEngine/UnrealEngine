@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using Avalonia.Controls;
 
 namespace UnrealToolbox
@@ -14,11 +13,11 @@ namespace UnrealToolbox
 
 			string version = Program.Update?.CurrentVersionString ?? "No version information present.";
 			_versionText.Text = version;
-			
+
 			string settingsDir = Program.DataDir.FullName;
 			_settingsDirButton.Click += (sender, args) => OpenFolder(settingsDir);
 			_settingsDirButton.Content = settingsDir;
-			
+
 			if (Program.LogFile != null)
 			{
 				string logFile = Program.LogFile.FullName;
@@ -26,34 +25,34 @@ namespace UnrealToolbox
 				_logFileButton.Content = logFile;
 			}
 		}
-		
+
 		private static void OpenFolder(string path)
 		{
-			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+			if (OperatingSystem.IsWindows())
 			{
 				Process.Start("explorer.exe", path);
 			}
-			else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+			else if (OperatingSystem.IsLinux())
 			{
 				Process.Start("xdg-open", path);
 			}
-			else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+			else if (OperatingSystem.IsMacOS())
 			{
 				Process.Start("open", path);
 			}
 		}
-		
+
 		private static void OpenFile(string path)
 		{
-			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+			if (OperatingSystem.IsWindows())
 			{
 				Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
 			}
-			else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+			else if (OperatingSystem.IsLinux())
 			{
 				Process.Start("xdg-open", path);
 			}
-			else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+			else if (OperatingSystem.IsMacOS())
 			{
 				Process.Start("open", path);
 			}

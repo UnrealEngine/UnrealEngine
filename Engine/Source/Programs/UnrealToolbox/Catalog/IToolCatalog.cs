@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Horde.Tools;
+
 namespace UnrealToolbox
 {
 	/// <summary>
@@ -22,6 +24,11 @@ namespace UnrealToolbox
 		/// List of available tools
 		/// </summary>
 		IReadOnlyList<IToolCatalogItem> Items { get; }
+
+		/// <summary>
+		/// Set whether a tool is pinned
+		/// </summary>
+		void SetPinned(ToolId id, bool pinned);
 
 		/// <summary>
 		/// Notification that some property of the items list has changed

@@ -34,8 +34,6 @@ namespace UnrealToolbox
 		bool _requestRefresh;
 		BackgroundTask<ConnectionState>? _connectTask;
 
-		public ToolCatalogViewModel ToolCatalog { get; }
-
 		public GeneralSettingsViewModel()
 			: this(SettingsContext.Default)
 		{
@@ -50,7 +48,6 @@ namespace UnrealToolbox
 //			_hordeClientProvider.OnAccessTokenStateChanged += StartRefresh;
 
 			_toolCatalog = context.ServiceProvider.GetService<IToolCatalog>();
-			ToolCatalog = new ToolCatalogViewModel(_toolCatalog);
 
 			ServerUrl = HordeOptions.GetDefaultServerUrl()?.ToString() ?? "Unknown";
 			ServerStatus = "Unknown";
@@ -184,7 +181,7 @@ namespace UnrealToolbox
 				message = message.Length > 100 ? message.Substring(0, 100) : message;
 
 				// Make some connection errors more friendly
-				string serverUrl = HordeOptions.GetDefaultServerUrl()?.ToString() ?? "Not Conigured";
+				string serverUrl = HordeOptions.GetDefaultServerUrl()?.ToString() ?? "Not Configured";
 				if (message.Contains("party did not properly respond", StringComparison.OrdinalIgnoreCase) || message.Contains("actively refused it", StringComparison.OrdinalIgnoreCase))
 				{
 					message = $"Unable to reach the Horde Server: {serverUrl}";

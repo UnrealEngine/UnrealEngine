@@ -39,8 +39,6 @@ namespace UnrealToolbox.Plugins.HordeProxy
 			_hordeClientProvider.OnStateChanged += OnStateChanged;
 			_synchronizationContext = SynchronizationContext.Current;
 
-			DirectoryReference? settingsRoot = DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData);
-			settingsRoot ??= DirectoryReference.GetCurrentDirectory();
 			_settings = new JsonConfig<HordeProxySettings>(FileReference.Combine(Program.DataDir, "HordeProxy.json"));
 			_settings.LoadSettings();
 
