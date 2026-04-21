@@ -52,6 +52,11 @@ public:
 	UE_API bool IsValid() const;
 	UE_API bool operator==(const FGameFeatureStateHandle& Other) const;
 
+#if !UE_BUILD_SHIPPING
+	/** Compare and log differences between two state handle owned GFPs. Note: only compares plugin sets across handles (not target states) */ 
+	UE_API int32 CompareAndLogGameFeatureDifferences(const FGameFeatureStateHandle& FinalizedStateHandle);
+#endif // !UE_BUILD_SHIPPING
+
 private:
 	FGuid UniqueId;
 };

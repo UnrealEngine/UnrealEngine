@@ -6,6 +6,7 @@
 #include "Algo/TopologicalSort.h"
 #include "GameFeaturesSubsystem.h"
 #include "Logging/LogMacros.h"
+#include "Logging/StructuredLog.h"
 #include "Interfaces/IPluginManager.h"
 #include "PluginReferenceDescriptor.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -755,6 +756,47 @@ void FGameFeatureStateHandleReferenceController::MergeGameFeatureStateHandle(con
 	// this will leave FromStateHandle with no GFPs it owns
 	ToStateHandle->TakeOwnership(*FromStateHandle);
 }
+
+#if !UE_BUILD_SHIPPING
+int32 FGameFeatureStateHandleReferenceController::CompareAndLogGameFeatureDifferences(const FGameFeatureStateHandle& A, const FGameFeatureStateHandle& B)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(GameFeatureStateHandle_CheckAndLogGameFeatureDifferences);
+
+	FScopeLock Lock(&Internal->StateHandlesLock);
+
+	FGameFeatureStateHandleInternal* InternalHandleA = A.IsValid() ? Internal->StateHandles.Find(A.GetUniqueId()) : nullptr;
+	FGameFeatureStateHandleInternal* InternalHandleB = B.IsValid() ? Internal->StateHandles.Find(B.GetUniqueId()) : nullptr;
+	
+	const int32 PluginCountA = InternalHandleA == nullptr ? 0 : InternalHandleA->GetPluginCount();
+	const int32 PluginCountB = InternalHandleB == nullptr ? 0 : InternalHandleB->GetPluginCount();
+	UE_CLOGFMT(PluginCountA != PluginCountB, LogGameFeatureStateHandle, Verbose, "Plugin counts are different A:{NumA} B:{NumB}", PluginCountA, PluginCountB);
+
+	if (InternalHandleA == nullptr || InternalHandleB == nullptr)
+	{
+		if (InternalHandleA != nullptr)
+		{
+			return PluginCountA;
+		}
+		else if (InternalHandleB != nullptr)
+		{
+			return PluginCountB;
+		}
+		else
+		{
+			// if both are null report no differences.
+			return 0;
+		}		
+	}
+
+	// Both handles are valid, check symmetric difference (don't just rely on counts)
+	TSet<FString> PluginsA = TSet<FString>(InternalHandleA->GetPlugins());
+	TSet<FString> PluginsB = TSet<FString>(InternalHandleB->GetPlugins());
+	TSet<FString> Differences = PluginsA.SymmetricDifference(PluginsB);
+	UE_CLOGFMT(!Differences.IsEmpty(), LogGameFeatureStateHandle, Verbose, "Plugin differences: {Differences}", *FString::Join(Differences, TEXT(",")));
+
+	return Differences.Num();
+}
+#endif // !UE_BUILD_SHIPPING
 
 void FGameFeatureStateHandleReferenceControllerInternal::ListGameFeatureStateHandles(const TArray<FString>& Args, UWorld* World, FOutputDevice& Ar)
 {
