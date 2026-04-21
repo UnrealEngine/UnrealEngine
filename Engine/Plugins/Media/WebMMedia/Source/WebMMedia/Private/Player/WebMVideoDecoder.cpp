@@ -8,56 +8,7 @@
 #include "WebMMediaFrame.h"
 #include "WebMMediaTextureSample.h"
 #include "WebMSamplesSink.h"
-#include "MediaShaders.h"
-#include "PipelineStateCache.h"
-#include "RHIStaticStates.h"
-#include "Containers/DynamicRHIResourceArray.h"
-#include "RHIResourceUtils.h"
 
-namespace
-{
-	/**
-	* RHI resources for rendering texture to polygon.
-	*/
-	class FMoviePlaybackResources
-		: public FRenderResource
-	{
-	public:
-
-		FVertexDeclarationRHIRef VertexDeclarationRHI;
-		FBufferRHIRef VertexBufferRHI;
-
-		virtual ~FMoviePlaybackResources() { }
-
-		virtual void InitRHI(FRHICommandListBase& RHICmdList) override
-		{
-			FVertexDeclarationElementList Elements;
-			uint16 Stride = sizeof(FMediaElementVertex);
-			Elements.Add(FVertexElement(0, STRUCT_OFFSET(FMediaElementVertex, Position), VET_Float4, 0, Stride));
-			Elements.Add(FVertexElement(0, STRUCT_OFFSET(FMediaElementVertex, TextureCoordinate), VET_Float2, 1, Stride));
-			VertexDeclarationRHI = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
-
-			const FMediaElementVertex Vertices[] =
-			{
-				FMediaElementVertex(FVector4f(-1.0f,  1.0f, 1.0f, 1.0f), FVector2f(0.0f, 0.0f)),
-				FMediaElementVertex(FVector4f( 1.0f,  1.0f, 1.0f, 1.0f), FVector2f(1.0f, 0.0f)),
-				FMediaElementVertex(FVector4f(-1.0f, -1.0f, 1.0f, 1.0f), FVector2f(0.0f, 1.0f)),
-				FMediaElementVertex(FVector4f( 1.0f, -1.0f, 1.0f, 1.0f), FVector2f(1.0f, 1.0f)),
-			};
-
-			VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray(RHICmdList, TEXT("FMoviePlaybackResources"), EBufferUsageFlags::Static, MakeConstArrayView(Vertices));
-		}
-
-		virtual void ReleaseRHI() override
-		{
-			VertexDeclarationRHI.SafeRelease();
-			VertexBufferRHI.SafeRelease();
-		}
-	};
-
-	/** Singleton instance of the RHI resources. */
-	TGlobalResource<FMoviePlaybackResources> GMoviePlayerResources;
-}
 
 FWebMVideoDecoder::FWebMVideoDecoder(IWebMSamplesSink& InSamples)
 	: VideoSamplePool(new FWebMMediaTextureSamplePool)
@@ -82,6 +33,7 @@ bool FWebMVideoDecoder::Initialize(const char* CodecName)
 
 bool FWebMVideoDecoder::InitializeInternal(FString InCodecName)
 {
+	FlushPendingFrameInfos();
 	const int32 NumOfThreads = 1;
 	CodecConfig.threads = NumOfThreads;
 	CodecConfig.w = 0;
@@ -138,15 +90,65 @@ void FWebMVideoDecoder::DoDecodeVideoFrames(const TArray<TSharedPtr<FWebMFrame, 
 	{
 		if (bIsInitialized)
 		{
-			// If we have a decoder then we need to save it since its video frames
-			// may still be referenced by the image conversion RHI task.
-			FScopeLock lock(&PreviousContextsLock);
-			PreviousContexts.Emplace(Context);
+			vpx_codec_destroy(&Context);
 			FMemory::Memzero(Context);
 			bIsInitialized = false;
 		}
 		return InitializeInternal(InCodec);
 	};
+
+	auto PullOutput = [&]() -> bool
+	{
+		// Unfortunately we need to make a deep copy of the decoded image.
+		// libvpx only guarantees the decoded image pointer to be valid until the next call
+		// of vpx_codec_decode().
+		const void* ImageIter = nullptr;
+		while(const vpx_image_t* Image = vpx_codec_get_frame(&Context, &ImageIter))
+		{
+			if (Image->fmt != vpx_img_fmt::VPX_IMG_FMT_I420 && Image->fmt != vpx_img_fmt::VPX_IMG_FMT_I42016)
+			{
+				UE_LOGF(LogWebMMedia, Display, "Unsupported decoded frame format");
+				Samples.ReportVideoDecodingError(TEXT("Unsupported decoded frame format"));
+				return false;
+			}
+
+			TSharedRef<FWebMMediaTextureSample, ESPMode::ThreadSafe> VideoSample = VideoSamplePool->AcquireShared();
+			FWebMMediaTextureSample::FSourceImageDesc Src;
+			Src.VpxColorSpace = Image->cs;
+			Src.VpxFullRange = Image->range;
+			for(int32 k=0; k<4; ++k)
+			{
+				if ((Src.SrcData[k] = Image->planes[k]))
+				{
+					Src.Stride[k] = Image->stride[k];
+					Src.Dimensions[k].X = Image->d_w;
+					Src.Dimensions[k].Y = Image->d_h;
+					Src.BytesPerPixel[k] = (Image->bit_depth + 7) >> 3;
+				}
+				else
+				{
+					Src.Stride[k] = 0;
+					Src.Dimensions[k].X = Src.Dimensions[k].Y = 0;
+					Src.BytesPerPixel[k] = 0;
+				}
+			}
+			Src.Dimensions[1].X = (1 + Src.Dimensions[1].X) >> 1;
+			Src.Dimensions[1].Y = (1 + Src.Dimensions[1].Y) >> 1;
+			Src.Dimensions[2].X = (1 + Src.Dimensions[2].X) >> 1;
+			Src.Dimensions[2].Y = (1 + Src.Dimensions[2].Y) >> 1;
+
+			FWebMFrameInfo* VideoFrame = (FWebMFrameInfo*)Image->user_priv;
+			VideoSample->Initialize(Src, FIntPoint(Image->d_w, Image->d_h), FMediaTimeStamp(VideoFrame->Time, VideoFrame->SequenceIndex), VideoFrame->Duration, VideoFrame->DecoderIndex);
+			PendingFrameInfos.Remove(VideoFrame);
+			delete VideoFrame;
+
+			// Add the sample to the queue. It will be converted lazily when needed.
+			Samples.AddVideoSampleFromDecodingThread(VideoSample);
+		}
+		return true;
+	};
+
+
 	for (const TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>& VideoFrame : VideoFrames)
 	{
 		if (!bIsInitialized)
@@ -171,6 +173,12 @@ void FWebMVideoDecoder::DoDecodeVideoFrames(const TArray<TSharedPtr<FWebMFrame, 
 		// Change in sequence?
 		if (VideoFrame->SequenceIndex != CurrentSequenceIndex)
 		{
+			// Flush pending frames.
+			if (bIsInitialized)
+			{
+				vpx_codec_err_t Result = vpx_codec_decode(&Context, nullptr, 0, nullptr, 0);
+				PullOutput();
+			}
 			if (!CreateDecoder(Codec == ECodec::VP8 ? TEXT("V_VP8"): TEXT("V_VP9")))
 			{
 				Samples.ReportVideoDecodingError(TEXT("Failed to reset codec"));
@@ -179,70 +187,29 @@ void FWebMVideoDecoder::DoDecodeVideoFrames(const TArray<TSharedPtr<FWebMFrame, 
 			CurrentSequenceIndex = VideoFrame->SequenceIndex;
 		}
 
-		if (vpx_codec_decode(&Context, VideoFrame->Data.GetData(), VideoFrame->Data.Num(), nullptr, 0) != 0)
+		// Create a structure with the frame information
+		FWebMFrameInfo* FrameInf = new FWebMFrameInfo(*VideoFrame);
+		PendingFrameInfos.Emplace(FrameInf);
+		if (vpx_codec_decode(&Context, VideoFrame->Data.GetData(), VideoFrame->Data.Num(), FrameInf, 0) != 0)
 		{
-			UE_LOGF(LogWebMMedia, Display, "Error decoding video frame");
-			Samples.ReportVideoDecodingError(TEXT("Error decoding video frame"));
+			PendingFrameInfos.Remove(FrameInf);
+			delete FrameInf;
+			FString Msg = FString::Printf(TEXT("Error decoding video frame (%s)"), ANSI_TO_TCHAR(vpx_codec_error(&Context)));
+			UE_LOGF(LogWebMMedia, Display, "%ls", *Msg);
+			Samples.ReportVideoDecodingError(Msg);
 			return;
 		}
 
-		const void* ImageIter = nullptr;
-		while (const vpx_image_t* Image = vpx_codec_get_frame(&Context, &ImageIter))
-		{
-			// We only handle 8 bit bitdepth for now.
-			if (Image->bit_depth > 8)
-			{
-				UE_LOGF(LogWebMMedia, Display, "%d bit video frames are not supported", Image->bit_depth);
-				Samples.ReportVideoDecodingError(FString::Printf(TEXT("%d bit video frames are not supported"), Image->bit_depth));
-				return;
-			}
-			FWebMVideoDecoder* Self = this;
-			if (!bTexturesCreated)
-			{
-				// First creation of conversion textures
-				/*
-					NOTE: If there is playback of a movie with several video tracks and switching between them
-					      on the fly is intended, then the conversion texture may need to be resized if the new
-					      track video is larger than what we had before.
-				*/
-				bTexturesCreated = true;
-				ENQUEUE_RENDER_COMMAND(WebMMediaPlayerCreateTextures)(
-					[Self, Image](FRHICommandListImmediate& RHICmdList)
-					{
-						Self->CreateTextures(RHICmdList, Image);
-					});
-			}
-
-			TSharedRef<FWebMMediaTextureSample, ESPMode::ThreadSafe> VideoSample = VideoSamplePool->AcquireShared();
-
-			VideoSample->Initialize(FIntPoint(Image->d_w, Image->d_h), FIntPoint(Image->d_w, Image->d_h), FMediaTimeStamp(VideoFrame->Time, VideoFrame->SequenceIndex), VideoFrame->Duration, VideoFrame->DecoderIndex);
-
-			FConvertParams Params;
-			Params.VideoSample = VideoSample;
-			Params.Image = Image;
-			ENQUEUE_RENDER_COMMAND(WebMMediaPlayerConvertYUVToRGB)(
-				[Self, Params](FRHICommandListImmediate& RHICmdList)
-				{
-					Self->ConvertYUVToRGBAndSubmit(RHICmdList, Params);
-				});
-		}
+		PullOutput();
 	}
 }
 
-void FWebMVideoDecoder::CreateTextures(FRHICommandListBase& RHICmdList, const vpx_image_t* Image)
+void FWebMVideoDecoder::FlushPendingFrameInfos()
 {
-	const FRHITextureCreateDesc DecodedYDesc =
-		FRHITextureCreateDesc::Create2D(TEXT("FWebMVideoDecoder_DecodedY"), Image->stride[0], Image->d_h, PF_G8);
-
-	const FRHITextureCreateDesc DecodedUDesc =
-		FRHITextureCreateDesc::Create2D(TEXT("FWebMVideoDecoder_DecodedU"), Image->stride[1], Image->d_h / 2, PF_G8);
-
-	const FRHITextureCreateDesc DecodedVDesc =
-		FRHITextureCreateDesc::Create2D(TEXT("FWebMVideoDecoder_DecodedV"), Image->stride[2], Image->d_h / 2, PF_G8);
-
-	DecodedY = RHICmdList.CreateTexture(DecodedYDesc);
-	DecodedU = RHICmdList.CreateTexture(DecodedUDesc);
-	DecodedV = RHICmdList.CreateTexture(DecodedVDesc);
+	while(!PendingFrameInfos.IsEmpty())
+	{
+		delete PendingFrameInfos.Pop();
+	}
 }
 
 void FWebMVideoDecoder::Close()
@@ -266,109 +233,9 @@ void FWebMVideoDecoder::Close()
 		vpx_codec_destroy(&Context);
 		bIsInitialized = false;
 	}
-	ResetPendingDecoders();
+	FlushPendingFrameInfos();
 
 	bTexturesCreated = false;
-}
-
-void FWebMVideoDecoder::ResetPendingDecoders()
-{
-	PreviousContextsLock.Lock();
-	TArray<vpx_codec_ctx_t> prev;
-	Swap(prev, PreviousContexts);
-	PreviousContextsLock.Unlock();
-	for(int32 i=0; i<prev.Num(); ++i)
-	{
-		vpx_codec_destroy(&prev[i]);
-	}
-}
-
-
-void FWebMVideoDecoder::ConvertYUVToRGBAndSubmit(FRHICommandListImmediate& CommandList, const FConvertParams& Params)
-{
-	TSharedPtr<FWebMMediaTextureSample, ESPMode::ThreadSafe> VideoSample = Params.VideoSample;
-	check(VideoSample.IsValid());
-	const vpx_image_t* Image = Params.Image;
-
-	VideoSample->CreateTexture(CommandList);
-
-	// render video frame into output texture
-
-	{
-		const auto CopyTextureMemory = [Image](
-			FRHICommandListImmediate& InCommandList,
-			FRHITexture* RHITexture,
-			int ImageIndex,
-			int CopyHeight)
-		{
-			uint32 Stride = 0;
-			unsigned char* TextureMemory = (unsigned char*)InCommandList.LockTexture2D(RHITexture, 0, RLM_WriteOnly, Stride, false);
-
-			if (TextureMemory)
-			{
-				check(Stride >= (uint32)Image->stride[ImageIndex]);
-				if (Stride == Image->stride[ImageIndex])
-				{
-					FMemory::Memcpy(TextureMemory, Image->planes[ImageIndex], Image->stride[ImageIndex] * CopyHeight);
-				}
-				else
-				{
-					for (int h = 0; h < CopyHeight; ++h)
-					{
-						FMemory::Memcpy(TextureMemory + h * Stride, Image->planes[ImageIndex] + h * Image->stride[ImageIndex], Image->stride[ImageIndex]);
-					}
-				}
-				InCommandList.UnlockTexture2D(RHITexture, 0, false);
-			}
-		};
-
-		// copy the Y plane out of the video buffer
-		CopyTextureMemory(CommandList, DecodedY.GetReference(), 0, Image->d_h);
-
-		// copy the U plane out of the video buffer
-		CopyTextureMemory(CommandList, DecodedU.GetReference(), 1, Image->d_h / 2);
-
-		// copy the V plane out of the video buffer
-		CopyTextureMemory(CommandList, DecodedV.GetReference(), 2, Image->d_h / 2);
-
-		FRHITexture* RenderTarget = VideoSample->GetTexture();
-		CommandList.Transition(FRHITransitionInfo(RenderTarget, ERHIAccess::SRVGraphics, ERHIAccess::RTV));
-		FRHIRenderPassInfo RPInfo(RenderTarget, ERenderTargetActions::Load_Store);
-		CommandList.BeginRenderPass(RPInfo, TEXT("ConvertYUVtoRGBA"));
-		{
-			// configure media shaders
-			auto ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
-
-			TShaderMapRef<FYUVConvertPS> PixelShader(ShaderMap);
-			TShaderMapRef<FMediaShadersVS> VertexShader(ShaderMap);
-
-			FGraphicsPipelineStateInitializer GraphicsPSOInit;
-			{
-				CommandList.ApplyCachedRenderTargets(GraphicsPSOInit);
-				GraphicsPSOInit.BlendState = TStaticBlendStateWriteMask<CW_RGBA, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE>::GetRHI();
-				GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
-				GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
-				GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GMoviePlayerResources.VertexDeclarationRHI;
-				GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-				GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-				GraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
-			}
-
-			SetGraphicsPipelineState(CommandList, GraphicsPSOInit, 0);
-
-			SetShaderParametersLegacyPS(CommandList, PixelShader, DecodedY->GetTexture2D(), DecodedU->GetTexture2D(), DecodedV->GetTexture2D(), FIntPoint(Image->d_w, Image->d_h), MediaShaders::YuvToRgbRec709Scaled, MediaShaders::YUVOffset8bits, true);
-
-			// draw full-size quad
-			CommandList.SetViewport(0, 0, 0.0f, Image->d_w, Image->d_h, 1.0f);
-			CommandList.SetStreamSource(0, GMoviePlayerResources.VertexBufferRHI, 0);
-			CommandList.DrawPrimitive(0, 2, 1);
-		}
-		CommandList.EndRenderPass();
-		CommandList.Transition(FRHITransitionInfo(RenderTarget, ERHIAccess::RTV, ERHIAccess::SRVGraphics));
-
-		Samples.AddVideoSampleFromDecodingThread(VideoSample.ToSharedRef());
-		ResetPendingDecoders();
-	}
 }
 
 #endif // WITH_WEBM_LIBS
