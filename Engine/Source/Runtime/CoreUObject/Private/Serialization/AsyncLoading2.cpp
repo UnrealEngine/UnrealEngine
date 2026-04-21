@@ -8447,6 +8447,16 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_ProcessPackageSummary(FAsync
 			Package->Desc.UPackageName = Package->Desc.InstancingContext.RemapPackage(Package->HeaderData.PackageName);
 		}
 		check(Package->Desc.UPackageId == FPackageId::FromName(Package->Desc.UPackageName));
+#if WITH_EDITORONLY_DATA
+		// Determinism in capitalization when loading cooked packages (EPackageLoader::Zen) from uncooked:
+		// If the loaded/imported package name has been provided and is case-insensitive equal to the one in the
+		// package summary, then use the deterministic capitalization from the package summary.
+		if (Package->Desc.Loader != EPackageLoader::LinkerLoad // LinkerLoad handles capitalization in TryGetPackageInfoFromPackageStore
+			&& Package->Desc.UPackageName == Package->HeaderData.PackageName) // case-insensitive compare
+		{
+			Package->Desc.UPackageName = Package->HeaderData.PackageName;
+		}
+#endif
 		Package->CreateUPackage();
 		Package->LinkerRoot->SetPackageFlags(Package->HeaderData.PackageSummary->PackageFlags);
 #if WITH_EDITOR
