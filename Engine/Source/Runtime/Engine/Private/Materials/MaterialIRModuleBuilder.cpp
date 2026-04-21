@@ -166,6 +166,7 @@ struct FMaterialIRModuleBuilderImpl
 
 		// Setup the emitter and initialize it
 		Emitter.BuilderImpl = this;
+		Emitter.bIsPreviewMaterial = Builder->bIsPreviewMaterial;
 		Emitter.MaterialInterface = Builder->MaterialInterface;
 		Emitter.BaseMaterial = Builder->MaterialInterface->GetBaseMaterial();
 		Emitter.Module = Module;

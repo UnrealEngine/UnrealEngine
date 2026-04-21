@@ -10,6 +10,8 @@
 
 class UMaterialAggregate;
 
+#define UE_API ENGINE_API
+
 // Specifies the type of an individual material aggregate attribute.
 UENUM()
 enum class EMaterialAggregateAttributeType
@@ -72,7 +74,7 @@ struct FMaterialAggregateAttribute
 
 #if WITH_EDITOR
 	// Converts this attribute's type to a corresponding material value type.
-	EMaterialValueType ToMaterialValueType() const;
+	UE_API EMaterialValueType ToMaterialValueType() const;
 #endif
 };
 
@@ -92,7 +94,7 @@ public:
 public:
 #if WITH_EDITOR
 	// Finds the index of an attribute in the aggregate by name.
-	int32 FindAttributeIndexByName(FName Name) const;
+	UE_API int32 FindAttributeIndexByName(FName Name) const;
 
 	virtual void PostLoad() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -107,19 +109,19 @@ namespace MaterialAttributesAggregate
 {
 
 // Returns an array of all the MaterialAttributes properties.
-const TConstArrayView<EMaterialProperty> GetMaterialProperties();
+UE_API const TConstArrayView<EMaterialProperty> GetMaterialProperties();
 
 // Returns a reference to the global material attributes aggregate used by the engine.
-const UMaterialAggregate* Get();
+UE_API const UMaterialAggregate* Get();
 
 // Returns a single cached aggregate for the specified material property.
-const FMaterialAggregateAttribute* GetAttribute(EMaterialProperty Property);
+UE_API const FMaterialAggregateAttribute* GetAttribute(EMaterialProperty Property);
 
 // Maps a material property to the corresponding attribute index in the aggregate.
-int32 MaterialPropertyToAttributeIndex(EMaterialProperty Property);
+UE_API int32 MaterialPropertyToAttributeIndex(EMaterialProperty Property);
 
 // Maps an attribute index back to the corresponding material property.
-EMaterialProperty AttributeIndexToMaterialProperty(int32 MaterialAttributeIndex);
+UE_API EMaterialProperty AttributeIndexToMaterialProperty(int32 MaterialAttributeIndex);
 
 // Returns whether specified material Property is enabled in a MaterialAttributes aggregate with given number of custom UVs enabled.
 inline bool IsPropertyEnabled(EMaterialProperty Property)
@@ -129,3 +131,5 @@ inline bool IsPropertyEnabled(EMaterialProperty Property)
 
 } // MaterialAttributesAggregate
 #endif // #if WITH_EDITOR
+
+#undef UE_API

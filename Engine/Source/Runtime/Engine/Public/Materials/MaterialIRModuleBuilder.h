@@ -2,21 +2,24 @@
 #pragma once
 
 #include "Engine/EngineTypes.h"
+#include "RHIFeatureLevel.h"
+#include "SceneTypes.h"
 #include "Materials/MaterialIRCommon.h"
 
 #if WITH_EDITOR
 
 struct FMaterialIRModuleBuilder
 {
-	UMaterialInterface* MaterialInterface;
-	EShaderPlatform ShaderPlatform;
-	const ITargetPlatform* TargetPlatform;
-	ERHIFeatureLevel::Type FeatureLevel;
-	EMaterialQualityLevel::Type QualityLevel;
-	EBlendMode BlendMode;
+	UMaterialInterface* MaterialInterface{};
+	EShaderPlatform ShaderPlatform = EShaderPlatform::SP_NumPlatforms;
+	const ITargetPlatform* TargetPlatform{};
+	ERHIFeatureLevel::Type FeatureLevel = ERHIFeatureLevel::Num;
+	EMaterialQualityLevel::Type QualityLevel = EMaterialQualityLevel::Num;
+	EBlendMode BlendMode = EBlendMode::BLEND_MAX;
 	const FStaticParameterSet* StaticParameters{};
 	FMaterialInsights* TargetInsights{};
 	UMaterialExpression* PreviewExpression{};
+	bool bIsPreviewMaterial = false;
 
 	bool Build(FMaterialIRModule* TargetModule);
 };

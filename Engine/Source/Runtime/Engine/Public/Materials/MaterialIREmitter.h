@@ -9,6 +9,8 @@
 
 #if WITH_EDITOR
 
+#define UE_API ENGINE_API
+
 #define UE_MIR_CHECKPOINT(Emitter) if (Emitter.IsInvalid()) return
 
 namespace MIR {
@@ -40,17 +42,17 @@ struct FSwizzleMask
 	static FSwizzleMask XYZ() { return { EVectorComponent::X, EVectorComponent::Y, EVectorComponent::Z }; }
 
 	FSwizzleMask() {}
-	FSwizzleMask(EVectorComponent X);
-	FSwizzleMask(EVectorComponent X, EVectorComponent Y);
-	FSwizzleMask(EVectorComponent X, EVectorComponent Y, EVectorComponent Z);
-	FSwizzleMask(EVectorComponent X, EVectorComponent Y, EVectorComponent Z, EVectorComponent W);
-	FSwizzleMask(bool bMaskX, bool bMaskY, bool bMaskZ, bool bMaskW);
+	UE_API FSwizzleMask(EVectorComponent X);
+	UE_API FSwizzleMask(EVectorComponent X, EVectorComponent Y);
+	UE_API FSwizzleMask(EVectorComponent X, EVectorComponent Y, EVectorComponent Z);
+	UE_API FSwizzleMask(EVectorComponent X, EVectorComponent Y, EVectorComponent Z, EVectorComponent W);
+	UE_API FSwizzleMask(bool bMaskX, bool bMaskY, bool bMaskZ, bool bMaskW);
 
 	// Pushes a component to this swizzle mask.
-	void Append(EVectorComponent Component);
+	UE_API void Append(EVectorComponent Component);
 
 	// Returns true if this is an identity swizzle mask XYZW, which implies i.e. it's a redundant swizzle mask.
-	bool IsXYZW() const;
+	UE_API bool IsXYZW() const;
 
 	const EVectorComponent* begin() const { return Components; }
 	const EVectorComponent* end() const { return Components + NumComponents; }
@@ -103,16 +105,16 @@ struct FValueRef
 	FValue* operator->() const { return Value; }
 	
 	// Checks if the reference holds a valid non-null value.
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	// Checks if the reference holds a poison value.
-	bool IsPoison() const;
+	UE_API bool IsPoison() const;
 
 	// Creates a new reference with the same input but a different value.
-	FValueRef To(FValue* Value) const;
+	UE_API FValueRef To(FValue* Value) const;
 
 	// Creates a poison version of the current reference (same input, but poison value).
-	FValueRef ToPoison() const;
+	UE_API FValueRef ToPoison() const;
 
 	// Equality/inequality operators
 	bool operator==(const FValueRef Other) const { return Value == Other.Value; }
@@ -163,13 +165,13 @@ struct FFunctionDesc
 	TConstArrayView<FStringView> Includes;
 
 	// Pushes an input-only parameter and returns whether there was an available free parameter to push this one into.
-	bool PushInputOnlyParameter(FName Name, FType Type);
+	UE_API bool PushInputOnlyParameter(FName Name, FType Type);
 	
 	// Pushes an input-output parameter and returns whether there was an available free parameter to push this one into.
-	bool PushInputOutputParameter(FName Name, FType Type);
+	UE_API bool PushInputOutputParameter(FName Name, FType Type);
 	
 	// Pushes an output-only parameter and returns whether there was an available free parameter to push this one into.
-	bool PushOutputOnlyParameter(FName Name, FType Type);
+	UE_API bool PushOutputOnlyParameter(FName Name, FType Type);
 
 	// Returns the total number of parameters.
 	uint32 GetNumParameters() const { return NumInputOnlyParams + NumInputOutputParams + NumOutputOnlyParams; }
@@ -330,10 +332,10 @@ public:
 	}
 
 	// Reports an error with given error message.
-	void Error(FValueRef Source, FStringView Message);
+	UE_API void Error(FValueRef Source, FStringView Message);
 
 	// Reports an error with given error message.
-	void Error(FStringView Message);
+	UE_API void Error(FStringView Message);
 
 	/*--------------------------------- Type handling ----------------------------------*/
 
@@ -345,19 +347,19 @@ public:
 	// As an example, the common type between a float3 and a bool4 will be a float4.
 	// Note; that this may cause a loss of data when casting from int to float.
 	// It returns the common type if it exists, nullptr otherwise.
-	FType TryGetCommonType(FType A, FType B);
+	UE_API FType TryGetCommonType(FType A, FType B);
 	
 	// Gets the common type between A and B and reports an error if no such type exists.
 	// See TryGetCommonType()
-	FType GetCommonType(FType A, FType B);
+	UE_API FType GetCommonType(FType A, FType B);
 		
 	// Gets the common type between the specified values types. Note that values in this array
 	// are allowed to be null/poison.
 	// See GetCommonType(FType A, FType B)
-	FType GetCommonType(TConstArrayView<FValueRef> Values);
+	UE_API FType GetCommonType(TConstArrayView<FValueRef> Values);
 
 	// Returns the type of the i-th attribute in the given material aggregate.
-	FType GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggregate, int32 AttributeIndex);
+	UE_API FType GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggregate, int32 AttributeIndex);
 
 	/*-------------------------------- Input management --------------------------------*/
 
@@ -367,230 +369,228 @@ public:
 	// built yet, sets Pending and returns poison, use UE_MIR_CHECKPOINT to defer.
 	// It is safe to pass returned value to other Emitter functions as argument even if null.
 	// For instance, the following is safe and idiomatic
-	//
+	//     
 	//    FValueRef Value = Emitter.CheckIsArithmetic(Emitter.TryInput(&A));
 	//    UE_MIR_CHECKPOINT(Emitter);
 	//    if (Value) { /* handle case when value is provided */ }
-	//
+	// 
 	// Keep in mind that a reference can be null (its Value is null) or invalid (which means
 	// that it's null OR poison).
-	FValueRef TryInput(const FExpressionInput* Input);
+	UE_API FValueRef TryInput(const FExpressionInput* Input);
 
 	// Retrieves the value flowing into given input.
 	// If the value is missing, it reports an error and returns poison.
-	// If the expression is marked MIR_OnDemandInputRequest and the dependency hasn't been
-	// built yet, sets Pending and returns poison, use UE_MIR_CHECKPOINT to defer.
-	FValueRef Input(const FExpressionInput* Input);
+	UE_API FValueRef Input(const FExpressionInput* Input);
 
 	// If the input has no value flowing in (e.g., because the input is disconnected),
 	// these DefaultXXX() functions will emit a constant value, bind it to the input, and
 	// return it.
-	FValueRef InputDefaultBool(const FExpressionInput* Input, bool Default);
-	FValueRef InputDefaultInt(const FExpressionInput* Input, TInteger Default);
-	FValueRef InputDefaultInt2(const FExpressionInput* Input, UE::Math::TIntVector2<TInteger> Default);
-	FValueRef InputDefaultInt3(const FExpressionInput* Input, UE::Math::TIntVector3<TInteger> Default);
-	FValueRef InputDefaultInt4(const FExpressionInput* Input, UE::Math::TIntVector4<TInteger> Default);
-	FValueRef InputDefaultFloat(const FExpressionInput* Input, TFloat Default);
-	FValueRef InputDefaultFloat2(const FExpressionInput* Input, UE::Math::TVector2<TFloat> Default);
-	FValueRef InputDefaultFloat3(const FExpressionInput* Input, UE::Math::TVector<TFloat> Default);
-	FValueRef InputDefaultFloat4(const FExpressionInput* Input, UE::Math::TVector4<TFloat> Default);
+	UE_API FValueRef InputDefaultBool(const FExpressionInput* Input, bool Default);
+	UE_API FValueRef InputDefaultInt(const FExpressionInput* Input, TInteger Default);
+	UE_API FValueRef InputDefaultInt2(const FExpressionInput* Input, UE::Math::TIntVector2<TInteger> Default);
+	UE_API FValueRef InputDefaultInt3(const FExpressionInput* Input, UE::Math::TIntVector3<TInteger> Default);
+	UE_API FValueRef InputDefaultInt4(const FExpressionInput* Input, UE::Math::TIntVector4<TInteger> Default);
+	UE_API FValueRef InputDefaultFloat(const FExpressionInput* Input, TFloat Default);
+	UE_API FValueRef InputDefaultFloat2(const FExpressionInput* Input, UE::Math::TVector2<TFloat> Default);
+	UE_API FValueRef InputDefaultFloat3(const FExpressionInput* Input, UE::Math::TVector<TFloat> Default);
+	UE_API FValueRef InputDefaultFloat4(const FExpressionInput* Input, UE::Math::TVector4<TFloat> Default);
 
 	// Try read the value flowing into given Input, and if not present use Default instead.
-	FValueRef InputDefault(const FExpressionInput* Input, FValueRef Default);
+	UE_API FValueRef InputDefault(const FExpressionInput* Input, FValueRef Default);
 
 	// Retrieves the value from the given input of given type kind.
 	// If the value is missing or its type does not have the given kind, it reports an error and returns poison.
-	FValueRef CheckTypeIsKind(FValueRef Value, ETypeKind Kind);
+	UE_API FValueRef CheckTypeIsKind(FValueRef Value, ETypeKind Kind);
 	
 	// Validates that the value is of a primitive type. If not, reports an error and returns poison.
-	FValueRef CheckIsPrimitive(FValueRef Value);
+	UE_API FValueRef CheckIsPrimitive(FValueRef Value);
 	
 	// Validates that the value is of an arithmetic type (int or float). Reports error and returns poison otherwise.
-	FValueRef CheckIsArithmetic(FValueRef Value);
+	UE_API FValueRef CheckIsArithmetic(FValueRef Value);
 
 	// Validates that the value is of a boolean type. If not, reports an error and returns poison.
-	FValueRef CheckIsBoolean(FValueRef Value);
+	UE_API FValueRef CheckIsBoolean(FValueRef Value);
 
 	// Validates that the value is of a integral type. If not, reports an error and returns poison.
-	FValueRef CheckIsInteger(FValueRef Value);
+	UE_API FValueRef CheckIsInteger(FValueRef Value);
 
 	// Validates that the value is a scalar. If not, reports error and returns poison.
-	FValueRef CheckIsScalar(FValueRef Value);
+	UE_API FValueRef CheckIsScalar(FValueRef Value);
 
 	// Validates that the value is a vector. If not, reports error and returns poison.
-	FValueRef CheckIsVector(FValueRef Value);
+	UE_API FValueRef CheckIsVector(FValueRef Value);
 
 	// Validates that the value is a vector of number of components between specified min/max.
 	// If not, reports error and returns poison.
-	FValueRef CheckIsVector(FValueRef Value, int32 MinNumComponents, int32 MaxNumComponents);
+	UE_API FValueRef CheckIsVector(FValueRef Value, int32 MinNumComponents, int32 MaxNumComponents);
 
 	// Validates that the value is either a scalar or a vector. Reports error and returns poison otherwise.
-	FValueRef CheckIsScalarOrVector(FValueRef Value);
+	UE_API FValueRef CheckIsScalarOrVector(FValueRef Value);
 	
 	// Validates that the value is a matrix. If not, reports error and returns poison.
-	FValueRef CheckIsMatrix(FValueRef Value);
+	UE_API FValueRef CheckIsMatrix(FValueRef Value);
 
 	// Retrieves the texture value flowing into given input.
 	// If the value is missing or cannot be cast to a texture, it reports an error and returns poison.
-	FValueRef CheckIsTexture(FValueRef Value);
+	UE_API FValueRef CheckIsTexture(FValueRef Value);
 
 	// Validates that the value is of an aggregate type. If not, reports error and returns poison.
-	FValueRef CheckIsAggregate(FValueRef Value, const UMaterialAggregate* Aggregate = nullptr);
+	UE_API FValueRef CheckIsAggregate(FValueRef Value, const UMaterialAggregate* Aggregate = nullptr);
 
 	// Checks that the material domain is any of the ones specified.
-	void CheckMaterialDomainIsAnyOf(TConstArrayView<EMaterialDomain> Domains);
+	UE_API void CheckMaterialDomainIsAnyOf(TConstArrayView<EMaterialDomain> Domains);
 
 	// Checks that the material has the specified usage flag.
-	void CheckMaterialHasUsageFlag(EMaterialUsage UsageFlag);
+	UE_API void CheckMaterialHasUsageFlag(EMaterialUsage UsageFlag);
 
 	// Checks that the material feature level is equal or greater than the one specified.
-	void CheckFeatureLevelIsAtLeast(ERHIFeatureLevel::Type FeatureLevel);
+	UE_API void CheckFeatureLevelIsAtLeast(ERHIFeatureLevel::Type FeatureLevel);
 
 	// Casts the value flowing into this input to a constant boolean and returns it.
 	// If the value is missing, or is not a constant boolean it reports an error and returns false.
-	bool ToConstantBool(FValueRef Value);
+	UE_API bool ToConstantBool(FValueRef Value);
 
 	/*-------------------------------- Output management -------------------------------*/
 	
 	// Flows given `Value` out of the expression output with given `OutputIndex`.
-	FEmitter& Output(int32 OutputIndex, FValueRef Value);
+	UE_API FEmitter& Output(int32 OutputIndex, FValueRef Value);
 
 	// Flows given `Value` out of given expression `ExpressionOutput`.
-	FEmitter& Output(const FExpressionOutput* ExpressionOutput, FValueRef Value);
+	UE_API FEmitter& Output(const FExpressionOutput* ExpressionOutput, FValueRef Value);
 
 	// Flows given `Value` out of all outputs in the current expression.
-	FEmitter& OutputsWithComponentMask(FValueRef Value);
-
+	UE_API FEmitter& OutputsWithComponentMask(FValueRef Value);
+	
 	/*------------------------------- Subgraph management ------------------------------*/
 	
 	// Registers the current expression as a subgraph.
 	// - NumInputs is the number of input pins on this expression, used for connection insight deduplication.
 	// - Outputs[i] is the inner expression that produces output i. When something later connects to
 	//   this expression's output, resolution redirects to the mapped inner expression in the subgraph scope.
-	void Subgraph(int32 NumInputs, TArrayView<FSubgraphOutputMapping> Outputs);
+	UE_API void Subgraph(int32 NumInputs, TArrayView<FSubgraphOutputMapping> Outputs);
 
 	// Retrieves the value from the subgraph expression's input pin at the given index, if present.
 	// A null reference otherwise. Does not report an error if the value is missing.
 	// If the expression is marked MIR_OnDemandInputRequest and the dependency hasn't been
 	// built yet, sets Pending and returns poison, use UE_MIR_CHECKPOINT to defer.
-	FValueRef TrySubgraphInput(int32 InputIndex);
+	UE_API FValueRef TrySubgraphInput(int32 InputIndex);
 
 	// Retrieves the value from the subgraph expression's input pin at the given index.
 	// If the value is missing, it reports an error and returns poison.
 	// If the expression is marked MIR_OnDemandInputRequest and the dependency hasn't been
 	// built yet, sets Pending and returns poison, use UE_MIR_CHECKPOINT to defer.
-	FValueRef SubgraphInput(int32 InputIndex);
+	UE_API FValueRef SubgraphInput(int32 InputIndex);
 
 	// Returns the expression that declared the current subgraph scope, or null if at root level.
-	UMaterialExpression* GetSubgraphExpression();
+	UE_API UMaterialExpression* GetSubgraphExpression();
 	
 	/*------------------------------- Constants emission -------------------------------*/
 
 	// Converts the given UE::Shader::FValue to a MIR constant value and returns it.
-	FValueRef ConstantFromShaderValue(const UE::Shader::FValue& InValue);
+	UE_API FValueRef ConstantFromShaderValue(const UE::Shader::FValue& InValue);
 
 	// Emits a default value of given type (zero initialized).
-	FValueRef ConstantDefault(FType Type);
+	UE_API FValueRef ConstantDefault(FType Type);
 
 	// Emits a scalar constant value of given kind with value 0 and returns it.
-	FValueRef ConstantZero(EScalarKind Kind);
+	UE_API FValueRef ConstantZero(EScalarKind Kind);
 
 	// Emits a scalar constant value of given kind with value 1 and returns it.
-	FValueRef ConstantOne(EScalarKind Kind);
+	UE_API FValueRef ConstantOne(EScalarKind Kind);
 	
 	// Casts the given float value to the given scalar kind and returns its value.
-	FValueRef ConstantScalar(EScalarKind Kind, TDouble Value);
+	UE_API FValueRef ConstantScalar(EScalarKind Kind, TDouble Value);
 
 	// Returns the constant boolean scalar `true`.
-	FValueRef ConstantTrue();
+	UE_API FValueRef ConstantTrue();
 
 	// Returns the constant boolean scalar `false`.
-	FValueRef ConstantFalse();
+	UE_API FValueRef ConstantFalse();
 
 	// Returns the given constant boolean scalar.
-	FValueRef ConstantBool(bool InX);
+	UE_API FValueRef ConstantBool(bool InX);
 
 	// Emits a constant bool 2D column vector and returns it.
-	FValueRef ConstantBool2(bool InX, bool InY);
+	UE_API FValueRef ConstantBool2(bool InX, bool InY);
 
 	// Emits a constant bool 3D column vector and returns it.
-	FValueRef ConstantBool3(bool InX, bool InY, bool InZ);
+	UE_API FValueRef ConstantBool3(bool InX, bool InY, bool InZ);
 
 	// Emits a constant bool 4D column vector and returns it.
-	FValueRef ConstantBool4(bool InX, bool InY, bool InZ, bool InW);
+	UE_API FValueRef ConstantBool4(bool InX, bool InY, bool InZ, bool InW);
 
 	// Returns the given constant integer scalar.
-	FValueRef ConstantInt(TInteger InX);
+	UE_API FValueRef ConstantInt(TInteger InX);
 	
 	// Emits a constant integer 2D column vector and returns it.
-	FValueRef ConstantInt2(UE::Math::TIntVector2<TInteger> InValue);
+	UE_API FValueRef ConstantInt2(UE::Math::TIntVector2<TInteger> InValue);
 	
 	// Emits a constant integer 3D column vector and returns it.
-	FValueRef ConstantInt3(UE::Math::TIntVector3<TInteger>  InValue);
+	UE_API FValueRef ConstantInt3(UE::Math::TIntVector3<TInteger>  InValue);
 
 	// Emits a constant integer 4D column vector and returns it.
-	FValueRef ConstantInt4(UE::Math::TIntVector4<TInteger>  InValue);
+	UE_API FValueRef ConstantInt4(UE::Math::TIntVector4<TInteger>  InValue);
 
 	// Returns the given constant float scalar.
-	FValueRef ConstantFloat(TFloat InX);
+	UE_API FValueRef ConstantFloat(TFloat InX);
 
 	// Emits a constant float 2D column vector and returns it.
-	FValueRef ConstantFloat2(UE::Math::TVector2<TFloat> InValue);
+	UE_API FValueRef ConstantFloat2(UE::Math::TVector2<TFloat> InValue);
 
 	// Emits a constant float 3D column vector and returns it.
-	FValueRef ConstantFloat3(UE::Math::TVector<TFloat> InValue);
+	UE_API FValueRef ConstantFloat3(UE::Math::TVector<TFloat> InValue);
 
 	// Emits a constant float 4D column vector and returns it.
-	FValueRef ConstantFloat4(UE::Math::TVector4<TFloat> InValue);
+	UE_API FValueRef ConstantFloat4(UE::Math::TVector4<TFloat> InValue);
 
 	// Returns the given constant LWC scalar.
-	FValueRef ConstantDouble(TDouble InX);
+	UE_API FValueRef ConstantDouble(TDouble InX);
 
 	// Emits a constant double 2D column vector and returns it.
-	FValueRef ConstantDouble2(UE::Math::TVector2<TDouble> InValue);
+	UE_API FValueRef ConstantDouble2(UE::Math::TVector2<TDouble> InValue);
 
 	// Emits a constant double 3D column vector and returns it.
-	FValueRef ConstantDouble3(UE::Math::TVector<TDouble> InValue);
+	UE_API FValueRef ConstantDouble3(UE::Math::TVector<TDouble> InValue);
 
 	// Emits a constant double 4D column vector and returns it.
-	FValueRef ConstantDouble4(UE::Math::TVector4<TDouble> InValue);
+	UE_API FValueRef ConstantDouble4(UE::Math::TVector4<TDouble> InValue);
 
 	/*--------------------- Other non-instruction values emission ---------------------*/
 
 	// Emits the poison value.
-	FValueRef Poison();
+	UE_API FValueRef Poison();
 
 	// Emits an analysis error value.
 	// The purpose of this value is to report an error during analysis if the analyzer
 	// proves that the value is effectively used. This value is useful when combined with
 	// others, especially the StageSwitch instruction in order to gate off certain operations
 	// on specific stage.
-	FValueRef AnalysisError(FType Type, FStringView Message);
+	UE_API FValueRef AnalysisError(FType Type, FStringView Message);
 
 	// Emits an builtin value of given id and returns it.
-	FValueRef Builtin(EBuiltin Id);
+	UE_API FValueRef Builtin(EBuiltin Id);
 
 	// Emits a material parameter collection.
-	FValueRef MaterialParameterCollection(UMaterialParameterCollection* Collection);
+	UE_API FValueRef MaterialParameterCollection(UMaterialParameterCollection* Collection);
 
 	// Emits a named uniform value of primitive type.
 	// The uniform will be declared onto the MaterialCompilationOutput UniformExpressionSet as a numeric parameter.
-	FValueRef NamedPrimitiveUniform(FName Name, FValueRef DefaultConstant);
+	UE_API FValueRef NamedPrimitiveUniform(FName Name, FValueRef DefaultConstant);
 
 	// Emits a texture uniform value of any type except for runtime virtual textures.
 	// - SamplerType specifies the default sampler associated to this texture.
-	FValueRef TextureUniform(FName Name, UTexture* Texture, EMaterialSamplerType SamplerType);
+	UE_API FValueRef TextureUniform(FName Name, UTexture* Texture, EMaterialSamplerType SamplerType);
 
 	// Emits a runtime virtual texture uniform value.
 	// - VTLayerIndex specifies VT stack layer index. If set to INDEX_NONE, it is assigned automatically from the uniform expression set.
 	// - VTPageTableIndex specifies the VT page table index.
-	FValueRef VirtualTextureUniform(FName Name, URuntimeVirtualTexture* VirtualTexture, int32 VTLayerIndex, int32 VTPageTableIndex);
+	UE_API FValueRef VirtualTextureUniform(FName Name, URuntimeVirtualTexture* VirtualTexture, int32 VTLayerIndex, int32 VTPageTableIndex);
 
 	// Emits a preshader parameter value with given opcode.
-	FValueRef PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FValueRef SourceParameter, FPreshaderParameterPayload Payload = {});
+	UE_API FValueRef PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FValueRef SourceParameter, FPreshaderParameterPayload Payload = {});
 
 	// Emits a custom primitive data value with given index.
-	FValueRef CustomPrimitiveData(uint32 PrimitiveDataIndex);
+	UE_API FValueRef CustomPrimitiveData(uint32 PrimitiveDataIndex);
 
 	/*----------------------------- Instructions emission -----------------------------*/
 	
@@ -604,44 +604,44 @@ public:
 	// the output index (e.g. "TangentOutput0" for a group named "TangentOutput").
 	// The type of each custom output is inferred by the type of the argument value it is set to, therefore make sure
 	// you cast each output argument to the desired type before calling this function.
-	void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency);
-	void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TFunctionRef<void(FMaterialIRModule&)> Func);
+	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency);
+	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TFunctionRef<void(FMaterialIRModule&)> Func);
 	
 	// Emits a 2D column vector from X and Y scalars.
-	FValueRef Vector2(FValueRef X, FValueRef Y);
+	UE_API FValueRef Vector2(FValueRef X, FValueRef Y);
 
 	// Emits a 3D column vector concatenating A, B and C components.
 	// Note: A, B and C can be scalars or vectors, but the sum of all components from A, B and possibly C must be 3.
-	FValueRef Vector3(FValueRef A, FValueRef B, FValueRef C = {});
+	UE_API FValueRef Vector3(FValueRef A, FValueRef B, FValueRef C = {});
 
 	// Emits a 4D column vector concatenating A, B, C and D components.
 	// Note: A, B, C and D can be scalars or vectors, but the sum of all components from A, B and possibly C and D must be 4.
-	FValueRef Vector4(FValueRef A, FValueRef B, FValueRef C = {}, FValueRef D = {});
+	UE_API FValueRef Vector4(FValueRef A, FValueRef B, FValueRef C = {}, FValueRef D = {});
 
 	// Emits a vector putting together all the components of given arguments.
 	// Arguments can be individual scalars or vectors themselves, but the concatenation of all their components cannot exceed 4 dimensions.
 	// Example: calling this function with a (float, float2) will result in a float3.
-	FValueRef Vector(FValueRef A, FValueRef B, FValueRef C = {}, FValueRef D = {});
+	UE_API FValueRef Vector(FValueRef A, FValueRef B, FValueRef C = {}, FValueRef D = {});
 
 	// Constructs an aggregate value using the provided aggregate definition.
 	// The resulting value has default-initialized attributes.
-	FValueRef Aggregate(const UMaterialAggregate* InAggregate);
+	UE_API FValueRef Aggregate(const UMaterialAggregate* InAggregate);
 
 	// Constructs an aggregate value using the given type and prototype, and initializes it with
 	// the provided list of attribute values. Each value corresponds to an attribute in declaration order.
 	// AttributeValues can be smaller than the number attributes in the aggregate. For excess attributes,
 	// the value in the prototype (if provided) or default initialized otherwise.
-	FValueRef Aggregate(const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues);
+	UE_API FValueRef Aggregate(const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues);
 
 	// Constructs an aggregate value using the given type and prototype, initializing its attributes using the provided assignments.
 	// Each assignment specifies the target attribute and its initial value.
 	// Unassigned attributes use the value in the prototype (if provided) or default initialized otherwise.
-	FValueRef Aggregate(const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FAttributeAssignment> AttributeAssignments);
+	UE_API FValueRef Aggregate(const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FAttributeAssignment> AttributeAssignments);
 
 	// Emits a mathematical operation instruction with given operator and arguments.
 	// Note: This function will try to simplify the operation at translation time if possible.
 	//       The returned value is therefore not guaranteed to be an FOperator instruction instance.
-	FValueRef Operator(EOperator Operator, FValueRef A, FValueRef B = {}, FValueRef C = {});
+	UE_API FValueRef Operator(EOperator Operator, FValueRef A, FValueRef B = {}, FValueRef C = {});
 	
 	// Emits a branch instruction.
 	// When the result of the Condition argument is true, the instruction will evaluate
@@ -649,55 +649,55 @@ public:
 	// This instruction will place the as much of the other instructions whose results
 	// serve the computation of True or False within separate inner scopes, in order to
 	// avoid unnecessarily computing the inactive argument.
-	FValueRef Branch(FValueRef Condition, FValueRef True, FValueRef False);
+	UE_API FValueRef Branch(FValueRef Condition, FValueRef True, FValueRef False);
 		
 	// Casts the given value to the specified target type. Returns poison if the cast is invalid.
-	FValueRef Cast(FValueRef Value, FType TargetType);
+	UE_API FValueRef Cast(FValueRef Value, FType TargetType);
 	
 	// Casts the given primitive value to a scalar preserving the same ScalarKind.
 	// Note: If this is a vector, it will convert to its first component.
-	FValueRef CastToScalar(FValueRef Value);
+	UE_API FValueRef CastToScalar(FValueRef Value);
 
 	// Casts the given primitive value to a row vector of specified columns preserving the same ScalarKind.
-	FValueRef CastToVector(FValueRef Value, int32 NumColumns);
+	UE_API FValueRef CastToVector(FValueRef Value, int32 NumColumns);
 
 	// Casts the given primitive value to a given scalar kind, maintaining the same
 	// number of rows and columns.
-	FValueRef CastToScalarKind(FValueRef Value, EScalarKind ToScalarKind);
-	FValueRef CastToBoolKind(FValueRef Value);
-	FValueRef CastToIntKind(FValueRef Value);
-	FValueRef CastToFloatKind(FValueRef Value);
+	UE_API FValueRef CastToScalarKind(FValueRef Value, EScalarKind ToScalarKind);
+	UE_API FValueRef CastToBoolKind(FValueRef Value);
+	UE_API FValueRef CastToIntKind(FValueRef Value);
+	UE_API FValueRef CastToFloatKind(FValueRef Value);
 
 	// These functions cast the given value to the a primitive scalar or column vector type of given rows.
 	// If the value is missing ore could not be cast to the relative primitive type, they repors an error and return poison.
-	FValueRef CastToBool(FValueRef Value, int NumColumns);
-	FValueRef CastToInt(FValueRef Value, int NumColumns);
-	FValueRef CastToFloat(FValueRef Value, int NumColumns);
+	UE_API FValueRef CastToBool(FValueRef Value, int NumColumns);
+	UE_API FValueRef CastToInt(FValueRef Value, int NumColumns);
+	UE_API FValueRef CastToFloat(FValueRef Value, int NumColumns);
 	
 	// Extracts the component with given index from the given argument value.
 	// The argument value must be a scalar or a vector primitive type, otherwise it reports an error and returns poison.
 	// Note that if no error occurred, the returned value is guaranteed to be a primitive scalar.
-	FValueRef Subscript(FValueRef Value, int32 Index);
+	UE_API FValueRef Subscript(FValueRef Value, int32 Index);
 
 	// Swizzles the given argument by given mask.
 	// The argument value must be a scalar or vector type. If the operation is invalid on
 	// given argument and mask it reports an error and returns poison.
-	FValueRef Swizzle(FValueRef Value, FSwizzleMask Mask);
+	UE_API FValueRef Swizzle(FValueRef Value, FSwizzleMask Mask);
 
 	// Transposes the given MxN primitive value into the NxM result.
 	// Note if Value is a row-vector, returns a column-vector and viceversa.
 	// If Value is not a primitive type, reports an error and returns poison.
-	FValueRef Transpose(FValueRef Value);
+	UE_API FValueRef Transpose(FValueRef Value);
 
 	// Emits a stage switch instruction. Use this instruction to select a different value
 	// in each execution stage.
 	// Note: ValuePerStage must have no more than MIR::NumStages elements.
-	FValueRef StageSwitch(FType Type, TConstArrayView<FValueRef> ValuePerStage);
+	UE_API FValueRef StageSwitch(FType Type, TConstArrayView<FValueRef> ValuePerStage);
 
 	// Emits a NOP instruction that behaves as a default value of Arg type, but will still
 	// cause Arg to be analyzed. Use it when you want Arg to be analyzed (to record side effects
 	// on the module), but not evaluated. 
-	FValueRef Nop(FValueRef Arg);
+	UE_API FValueRef Nop(FValueRef Arg);
 
 	// Emits a texture gather instruction.
 	// 
@@ -705,7 +705,7 @@ public:
 	// @param TexCoord The UV coordinates at which to sample the texture.
 	// @param GatherMode What channel to gather (any ::GatherXXX value).
 	// @param BaseAttributes Base sampling attributes for sampler source and type as well as VT attributes.
-	FValueRef TextureGather(FValueRef Texture, FValueRef TexCoord, ETextureReadMode GatherMode, const FTextureSampleAttributes& BaseAttributes);
+	UE_API FValueRef TextureGather(FValueRef Texture, FValueRef TexCoord, ETextureReadMode GatherMode, const FTextureSampleAttributes& BaseAttributes);
 
 	// Emits a texture sample instruction.
 	// 
@@ -713,7 +713,7 @@ public:
 	// @param TexCoord The UV coordinates at which to sample the texture.
 	// @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
 	// @param BaseAttributes Base sampling attributes for sampler source and type as well as VT attributes.
-	FValueRef TextureSample(FValueRef Texture, FValueRef TexCoord, bool bAddViewMaterialMipBias, const FTextureSampleAttributes& BaseAttributes);
+	UE_API FValueRef TextureSample(FValueRef Texture, FValueRef TexCoord, bool bAddViewMaterialMipBias, const FTextureSampleAttributes& BaseAttributes);
 
 	// Emits a texture sample instruction with a manually given mip level.
 	// 
@@ -722,7 +722,7 @@ public:
 	// @param MipLevel Which mip level to use for this sample.
 	// @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
 	// @param BaseAttributes Base sampling attributes for sampler source and type as well as VT attributes.
-	FValueRef TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FValueRef MipLevel, bool bAddViewMaterialMipBias, const FTextureSampleAttributes& BaseAttributes);
+	UE_API FValueRef TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FValueRef MipLevel, bool bAddViewMaterialMipBias, const FTextureSampleAttributes& BaseAttributes);
 
 	// Emits a texture sample instruction with bias added to the automatically selected mip level.
 	// 
@@ -731,7 +731,7 @@ public:
 	// @param MipBias The bias to add to the automatically selected mip level.
 	// @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
 	// @param BaseAttributes Base sampling attributes for sampler source and type as well as VT attributes.
-	FValueRef TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FValueRef MipBias, bool bAddViewMaterialMipBias, const FTextureSampleAttributes& BaseAttributes);
+	UE_API FValueRef TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FValueRef MipBias, bool bAddViewMaterialMipBias, const FTextureSampleAttributes& BaseAttributes);
 	
 	// Emits a texture sample instruction using user provided partial derivatives.
 	// 
@@ -741,10 +741,10 @@ public:
 	// @param TexCoordDdy The partial derivative of the texture coordinates along the screen space y axis.
 	// @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
 	// @param BaseAttributes Base sampling attributes for sampler source and type as well as VT attributes.
-	FValueRef TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FValueRef TexCoordDdx, FValueRef TexCoordDdy, bool bAddViewMaterialMipBias, const FTextureSampleAttributes& BaseAttributes);
+	UE_API FValueRef TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FValueRef TexCoordDdx, FValueRef TexCoordDdy, bool bAddViewMaterialMipBias, const FTextureSampleAttributes& BaseAttributes);
 
 	// TODO
-	FValueRef VTPageTableLoad(
+	UE_API FValueRef VTPageTableLoad(
 		FValueRef Texture, TextureAddress AddressU, TextureAddress AddressV, FValueRef TexCoord,
 		FValueRef TexCoordDdx = {}, FValueRef TexCoordDdy = {}, bool bEnableFeedback = true, bool bIsAdaptive = false, ETextureMipValueMode MipValueMode = TMVM_None, FValueRef MipValue = {});
 	
@@ -757,18 +757,18 @@ public:
 	// @param Value The value to differentiate.
 	// @param Axis The axis along which to compute the partial derivative (X for ddx, Y for ddy).
 	// @return A new FValueRef representing the partial derivative, or a poison value if invalid.
-	FValueRef PartialDerivative(FValueRef Value, EDerivativeAxis Axis);
+	UE_API FValueRef PartialDerivative(FValueRef Value, EDerivativeAxis Axis);
 
 	// Computes and emits the analytical partial derivative of a give value.
 	// @param Value The value to differentiate.
 	// @param Axis The axis along which to compute the partial derivative (X for ddx, Y for ddy).
 	// @return A new FValueRef representing the analytical derivative, or a poison value if invalid.
-	FValueRef AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis Axis);
+	UE_API FValueRef AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis Axis);
 
 	// Creates a vertex to pixel interpolator for the given value.
 	// The value is computed in the vertex stage, linearly interpolated across the primitive,
 	// and exposed in the pixel stage. The returned value is thus valid only in the pixel stage.
-	FValueRef VertexInterpolator(FValueRef VertexValue);
+	UE_API FValueRef VertexInterpolator(FValueRef VertexValue);
 
 	// Emits an extern instruction based on a user-specified definition struct.
 	// An extern instruction is how you can extend MIR capabilities from the outside. An extern instruction implements a well-defined
@@ -787,14 +787,14 @@ public:
 
 	// Defines a user-specified HLSL function to embed in the generated HLSL when generated IR Module is translated to HLSL.
 	// This will create a local function with the specified description. You can issue calls to the returned functions using the Call() API.
-	FFunction* FunctionHLSL(const FFunctionHLSLDesc& Desc);
+	UE_API FFunction* FunctionHLSL(const FFunctionHLSLDesc& Desc);
 
 	// Emits a call to a specified user function using specified input arguments.
 	// Note that the InputArguments must provide an argument for *all* function input parameters (that is including the input-output ones).
-	FValueRef Call(FFunction* Function, TConstArrayView<FValueRef> InputArguments);
+	UE_API FValueRef Call(FFunction* Function, TConstArrayView<FValueRef> InputArguments);
 
 	// Emits an instruction that retrieves the output parameter value from a function call.
-	FValueRef CallParameterOutput(FValueRef Call, uint32 ParameterIndex);
+	UE_API FValueRef CallParameterOutput(FValueRef Call, uint32 ParameterIndex);
 	
 	/*--------------------------- Unary operators shortcuts ----------------------------*/
 
@@ -871,60 +871,63 @@ public:
 	/*----------------------------- Substrate instructions -----------------------------*/
 	
 	// Emits an instruction that promotes a SubstrateData representing a default slab, encoded as MCT_Substrate.
-	FValueRef SubstrateDefaultSlab();
+	UE_API FValueRef SubstrateDefaultSlab();
 
 	// Promote a SubstrateData BSDF to an operator so that is becomes a node of the SubstrateTree and can be combined with other operators.
-	FValueRef SubstratePromoteToOperator(FValueRef SubstrateData, FValueRef OperatorIndex, FValueRef BSDFIndex, FValueRef LayerDepth, FValueRef bIsBottom);
+	UE_API FValueRef SubstratePromoteToOperator(FValueRef SubstrateData, FValueRef OperatorIndex, FValueRef BSDFIndex, FValueRef LayerDepth, FValueRef bIsBottom);
 
 	// Create a SubstrateData representing a legacy BSDF.
-	FValueRef SubstrateShadingModels(const FSubstrateShadingModelsDesc Desc);
+	UE_API FValueRef SubstrateShadingModels(const FSubstrateShadingModelsDesc Desc);
 
 	// Create a SubstrateData representing a Slab BSDF.
-	FValueRef SubstrateSlab(const FSubstrateSlabDesc& Desc);
+	UE_API FValueRef SubstrateSlab(const FSubstrateSlabDesc& Desc);
 
 	// Create a SubstrateData representing a Toon BSDF.
-	FValueRef SubstrateToon(const FSubstrateToonDesc& Desc);
+	UE_API FValueRef SubstrateToon(const FSubstrateToonDesc& Desc);
 
 	// Get the SubstrateData resulting from the horizontal mixing of the Background and Foreground SubstrateData.
-	FValueRef SubstrateHorizontalMixing(FValueRef Background, FValueRef Foreground, FValueRef Mix, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves);
+	UE_API FValueRef SubstrateHorizontalMixing(FValueRef Background, FValueRef Foreground, FValueRef Mix, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves);
 
 	// Parameter blended version of SubstrateHorizontalMixing.
-	FValueRef SubstrateHorizontalMixingParameterBlending(FValueRef Background, FValueRef Foreground, FValueRef Mix, FValueRef NormalMix, FValueRef SharedLocalBasisIndexMacro, FValueRef BackgroundNoV, FValueRef ForegroundNoV);
+	UE_API FValueRef SubstrateHorizontalMixingParameterBlending(FValueRef Background, FValueRef Foreground, FValueRef Mix, FValueRef NormalMix, FValueRef SharedLocalBasisIndexMacro, FValueRef BackgroundNoV, FValueRef ForegroundNoV);
 
 	// Get the SubstrateData resulting from the vertical layering of the Top over the Base SubstrateData.
-	FValueRef SubstrateVerticalLayering(FValueRef Top, FValueRef Base, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves);
+	UE_API FValueRef SubstrateVerticalLayering(FValueRef Top, FValueRef Base, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves);
 
 	// Parameter blended version of SubstrateVerticalLayering.
-	FValueRef SubstrateVerticalLayeringParameterBlending(FValueRef Top, FValueRef Base, FValueRef SharedLocalBasisIndexMacro, FValueRef TopNoV, FValueRef BaseNoV);
+	UE_API FValueRef SubstrateVerticalLayeringParameterBlending(FValueRef Top, FValueRef Base, FValueRef SharedLocalBasisIndexMacro, FValueRef TopNoV, FValueRef BaseNoV);
 
 	// Get the SubstrateData resulting from the coverage weight of the A by Weight.
-	FValueRef SubstrateCoverageWeight(FValueRef A, FValueRef Weight, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves);
+	UE_API FValueRef SubstrateCoverageWeight(FValueRef A, FValueRef Weight, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves);
 
 	// Parameter blended version of SubstrateCoverageWeight.
-	FValueRef SubstrateCoverageWeightParameterBlending(FValueRef A, FValueRef Weight);
+	UE_API FValueRef SubstrateCoverageWeightParameterBlending(FValueRef A, FValueRef Weight);
 
 	// Get the SubstrateData resulting from the addition of the A abd B slabs.
-	FValueRef SubstrateAdd(FValueRef A, FValueRef B, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves);
+	UE_API FValueRef SubstrateAdd(FValueRef A, FValueRef B, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves);
 
 	// Parameter blended version of SubstrateAdd.
-	FValueRef SubstrateAddParameterBlending(FValueRef A, FValueRef B, FValueRef NormalMix, FValueRef SharedLocalBasisIndexMacro, FValueRef ANoV, FValueRef BNoV);
+	UE_API FValueRef SubstrateAddParameterBlending(FValueRef A, FValueRef B, FValueRef NormalMix, FValueRef SharedLocalBasisIndexMacro, FValueRef ANoV, FValueRef BNoV);
 
 	// Parameter blended version of SubstrateSelect, selecting and thus enforcing a single BSDF per pixel: A and B.
-	FValueRef SubstrateSelectParameterBlending(FValueRef A, FValueRef B, FValueRef SelectValueArg, FValueRef SharedLocalBasisIndexMacro);
+	UE_API FValueRef SubstrateSelectParameterBlending(FValueRef A, FValueRef B, FValueRef SelectValueArg, FValueRef SharedLocalBasisIndexMacro);
 
 	/*---------------------------- Pass through accessors -----------------------------*/
 
 	// Returns the shader platform the source material is translating for.
-	EShaderPlatform GetShaderPlatform() const;
+	UE_API EShaderPlatform GetShaderPlatform() const;
 	
 	// Returns the target platform the source material is translating for.
-	const ITargetPlatform* GetTargetPlatform() const;
+	UE_API const ITargetPlatform* GetTargetPlatform() const;
 	
 	// Returns the target feature level the source material is translating for. 
-	ERHIFeatureLevel::Type GetFeatureLevel() const;
+	UE_API ERHIFeatureLevel::Type GetFeatureLevel() const;
 
 	// Returns the target quality level the source material is translating for. 
-	EMaterialQualityLevel::Type GetQualityLevel() const;
+	UE_API EMaterialQualityLevel::Type GetQualityLevel() const;
+	
+	// Returns whether the FMaterial is a preview material 
+	bool IsPreviewMaterial() const { return bIsPreviewMaterial; }
 	
 	// Returns the source material interface. 
 	const UMaterialInterface* GetMaterialInterface() const { return MaterialInterface; }
@@ -934,7 +937,7 @@ public:
 	const FStaticParameterSet* GetStaticParameterSet() const { return StaticParameterSet; }
 
 	// Returns the Substrate translator data in use.
-	Substrate::FSubstrateTranslatorData* GetSubstrateTranslatorData() const;
+	UE_API Substrate::FSubstrateTranslatorData* GetSubstrateTranslatorData() const;
 
 	// Internal
 	struct FPrivate;
@@ -958,6 +961,9 @@ private:
 private:
 	// Pointer to the builder internal implementation.
 	FMaterialIRModuleBuilderImpl* BuilderImpl{};
+
+	// Whether the FMaterial being translated is a preview material
+	bool bIsPreviewMaterial = false;
 
 	// The material interface being translated.
 	UMaterialInterface* MaterialInterface{};
@@ -1163,5 +1169,7 @@ FValueRef FEmitter::Extern(TDefinition DefinitionPrototype, TArguments... Argume
 }
 
 } // namespace MIR
+
+#undef UE_API
 
 #endif // #if WITH_EDITOR

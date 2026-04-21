@@ -8,6 +8,8 @@
 
 #if WITH_EDITOR
 
+#define UE_API ENGINE_API
+
 namespace MIR
 {
 
@@ -20,7 +22,7 @@ enum class ETypeKind : uint8
 	Aggregate,	// A material aggregate.
 
 	// Opaque Objects
-
+	
 	Texture2D,				// A 2D texture object.
 	TextureCube,			// A cube texture object.
 	Texture2DArray,			// A 2D texture array object.
@@ -35,7 +37,7 @@ enum class ETypeKind : uint8
 };
 
 // Returns the string representation of a ETypeKind.
-const TCHAR* TypeKindToString(ETypeKind Kind);
+UE_API const TCHAR* TypeKindToString(ETypeKind Kind);
 
 // Primitive types of a single scalar.
 // Note: These are listed in precision order. Converting one to the other is then simply performed taking the max EScalarKind.
@@ -54,13 +56,13 @@ static inline constexpr EScalarKind GetCommonScalarKind(EScalarKind A, EScalarKi
 }
 
 // Returns whether the specified scalar kind supports arithmetic operators (plus, minus, etc).
-bool ScalarKindIsArithmetic(EScalarKind Kind);
+UE_API bool ScalarKindIsArithmetic(EScalarKind Kind);
 
 // Returns whether the specified scalar kind is a floating point type (float, LWC).
-bool ScalarKindIsAnyFloat(EScalarKind Kind);
+UE_API bool ScalarKindIsAnyFloat(EScalarKind Kind);
 
 // Returns the string representation of specified scalar kind.
-const TCHAR* ScalarKindToString(EScalarKind Kind);
+UE_API const TCHAR* ScalarKindToString(EScalarKind Kind);
 
 // Describes a primitive type (scalar, vector, or matrix).
 struct FPrimitive
@@ -114,13 +116,13 @@ struct FPrimitive
 	int32 NumComponents() const { return NumRows * NumColumns; }
 
 	// Returns a new FType with the same dimensions but a different scalar kind.
-	FType ToScalarKind(EScalarKind InScalarKind) const;
+	UE_API FType ToScalarKind(EScalarKind InScalarKind) const;
 	
 	// Returns the scalar FType corresponding to this primitive's scalar kind.
-	FType ToScalar() const;
+	UE_API FType ToScalar() const;
 	
 	// Returns a vector FType with the given number of rows and this primitive's scalar kind.
-	FType ToVector(int NumColumns) const;
+	UE_API FType ToVector(int NumColumns) const;
 
 	bool operator==(const FPrimitive& Other) const = default;
 	bool operator!=(const FPrimitive& Other) const = default;
@@ -132,19 +134,19 @@ struct FPrimitive
 struct FType
 {
 	// Returns the FType corresponding to a given UE::Shader::FType.
-	static FType FromShaderType(const UE::Shader::FType& InShaderType);
+	UE_API static FType FromShaderType(const UE::Shader::FType& InShaderType);
 	
 	// Returns the FType corresponding to a given EMaterialValueType.
-	static FType FromMaterialValueType(EMaterialValueType Type);
+	UE_API static FType FromMaterialValueType(EMaterialValueType Type);
 
 	// Returns the FType corresponding to a given EMaterialParameterType.
-	static FType FromMaterialParameterType(EMaterialParameterType Type);
+	UE_API static FType FromMaterialParameterType(EMaterialParameterType Type);
 	
 	// Returns the poison type, which represents an error or invalid type.
-	static FType MakePoison();
+	UE_API static FType MakePoison();
 	
 	// Returns the void type, which represents the absence of a value.
-	static FType MakeVoid();
+	UE_API static FType MakeVoid();
 
 	// Returns a scalar type of the given scalar kind.
 	static FType MakeScalar(EScalarKind InScalarKind) { return MakePrimitive(InScalarKind, 1, 1); }
@@ -187,28 +189,28 @@ struct FType
 
 	// Returns a primitive type with the given kind and dimensions.
 	// Double inverse matrix flag is only supported for EScalarKind::Double and 4x4 dimensions.
-	static FType MakePrimitive(EScalarKind InScalarKind, int NumRows, int NumColumns, bool bIsDoubleInverseMatrix = false);
+	UE_API static FType MakePrimitive(EScalarKind InScalarKind, int NumRows, int NumColumns, bool bIsDoubleInverseMatrix = false);
 
 	// Returns the aggregate type associated with the given material aggregate definition.
-	static FType MakeAggregate(const UMaterialAggregate* Aggregate);
+	UE_API static FType MakeAggregate(const UMaterialAggregate* Aggregate);
 
 	// Returns the Material Parameter Collection object type.
-	static FType MakeParameterCollection();
+	UE_API static FType MakeParameterCollection();
 
 	// Returns the Texture2D object type.
-	static FType MakeTexture2D();
+	UE_API static FType MakeTexture2D();
 
 	// Returns the TextureCube object type.
-	static FType MakeTextureCube();
+	UE_API static FType MakeTextureCube();
 
 	// Returns the Texture2DArray object type.
-	static FType MakeTexture2DArray();
+	UE_API static FType MakeTexture2DArray();
 
 	// Returns the TextureCubeArray object type.
-	static FType MakeTextureCubeArray();
+	UE_API static FType MakeTextureCubeArray();
 
 	// Returns the Texture3D object type.
-	static FType MakeTexture3D();
+	UE_API static FType MakeTexture3D();
 
 	// Returns the texture external object type.
 	static FType MakeTextureExternal();
@@ -217,16 +219,16 @@ struct FType
 	static FType MakeVirtualTexture();
 
 	// Returns the RuntimeVirtualTexture object type.
-	static FType MakeRuntimeVirtualTexture();
+	UE_API static FType MakeRuntimeVirtualTexture();
 	
 	// Returns the SubstrateData object type.
-	static FType MakeSubstrateData();
+	UE_API static FType MakeSubstrateData();
 	
 	// Returns the VTPageTableResult object type.
-	static FType MakeVTPageTableResult();
+	UE_API static FType MakeVTPageTableResult();
 
 	// Returns the this type name spelling (e.g. float4x4).
-	FString GetSpelling() const;
+	UE_API FString GetSpelling() const;
 	
 	// Checks if this type is of the specified kind.
 	bool Is(ETypeKind InKind) const { return Kind == InKind; }
@@ -313,12 +315,12 @@ struct FType
 	const UMaterialAggregate* AsAggregate() const { return Is(ETypeKind::Aggregate) ? Aggregate : nullptr; }
 
 	// Converts this type to a corresponding UE::Shader::EValueType.
-	UE::Shader::EValueType ToValueType() const;
+	UE_API UE::Shader::EValueType ToValueType() const;
 
-	bool operator==(FType Other) const;
+	UE_API bool operator==(FType Other) const;
 	bool operator!=(FType Other) const { return !operator==(Other); }
 
-	friend uint32 GetTypeHash(const FType& T);
+	UE_API friend uint32 GetTypeHash(const FType& T);
 
 private:
 	union
@@ -339,5 +341,7 @@ static_assert(sizeof(MIR::FType) % alignof(void*) == 0);
 static_assert(sizeof(MIR::FType) == 16);
 
 } // namespace MIR
+
+#undef UE_API
 
 #endif // #if WITH_EDITOR
