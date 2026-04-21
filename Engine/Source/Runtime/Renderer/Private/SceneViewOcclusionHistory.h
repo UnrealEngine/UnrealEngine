@@ -232,7 +232,7 @@ struct FPrimitiveOcclusionHistoryKey
 
 inline uint32 GetTypeHash(const FPrimitiveOcclusionHistoryKey& Key)
 {
-	return GetTypeHash(Key.PrimitiveId.PrimIDValue) ^ (GetTypeHash(Key.CustomIndex) >> 20);
+	return HashCombineFast(GetTypeHash(Key.PrimitiveId.PrimIDValue), GetTypeHash(Key.CustomIndex));
 }
 
 inline bool operator==(const FPrimitiveOcclusionHistoryKey& A, const FPrimitiveOcclusionHistoryKey& B)
