@@ -351,7 +351,8 @@ namespace UE::Learning
 			const TLearningArrayView<1, const int32> Starts,
 			const TLearningArrayView<1, const int32> Lengths,
 			const float Time,
-			const float FrameDeltaTime)
+			const float FrameDeltaTime,
+			const float Tolerance = UE_KINDA_SMALL_NUMBER)
 		{
 			check(Starts.Num() == Lengths.Num());
 
@@ -361,7 +362,8 @@ namespace UE::Learning
 				Lengths.GetData(),
 				Starts.Num(),
 				Time,
-				FrameDeltaTime);
+				FrameDeltaTime,
+				Tolerance);
 #else
 			const int32 RangeNum = Starts.Num();
 			for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
@@ -369,7 +371,7 @@ namespace UE::Learning
 				const float StartTime = Starts[RangeIdx] * FrameDeltaTime;
 				const float EndTime = (Starts[RangeIdx] + Lengths[RangeIdx] - 1) * FrameDeltaTime;
 
-				if (Time >= StartTime && Time < EndTime)
+				if (Time >= StartTime - Tolerance && Time < EndTime + Tolerance)
 				{
 					return true;
 				}
@@ -419,7 +421,8 @@ namespace UE::Learning
 			const TLearningArrayView<1, const int32> Starts,
 			const TLearningArrayView<1, const int32> Lengths,
 			const float Time,
-			const float FrameDeltaTime)
+			const float FrameDeltaTime,
+			const float Tolerance = UE_KINDA_SMALL_NUMBER)
 		{
 			check(Starts.Num() == Lengths.Num());
 
@@ -431,18 +434,20 @@ namespace UE::Learning
 				Lengths.GetData(),
 				Starts.Num(),
 				Time,
-				FrameDeltaTime);
+				FrameDeltaTime,
+				Tolerance);
 #else
 			const int32 RangeNum = Starts.Num();
 			for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
 			{
 				const float StartTime = Starts[RangeIdx] * FrameDeltaTime;
 				const float EndTime = (Starts[RangeIdx] + Lengths[RangeIdx] - 1) * FrameDeltaTime;
+				const float Duration = (Lengths[RangeIdx] - 1) * FrameDeltaTime;
 
-				if (Time >= StartTime && Time < EndTime)
+				if (Time >= StartTime - Tolerance && Time < EndTime + Tolerance)
 				{
 					OutRangeIdx = RangeIdx;
-					OutRangeTime = Time - StartTime;
+					OutRangeTime = FMath::Clamp(Time - StartTime, 0.0f, Duration);
 					return true;
 				}
 			}
@@ -2150,7 +2155,7 @@ namespace UE::Learning
 			Length);
 	}
 
-	bool FFrameRangeSet::ContainsTime(const int32 Sequence, const float Time, const float FrameDeltaTime) const
+	bool FFrameRangeSet::ContainsTime(const int32 Sequence, const float Time, const float FrameDeltaTime, const float Tolerance) const
 	{
 		const int32 EntryIdx = FindSequenceEntry(Sequence);
 
@@ -2158,7 +2163,8 @@ namespace UE::Learning
 			GetEntryRangeStarts(EntryIdx),
 			GetEntryRangeLengths(EntryIdx),
 			Time,
-			FrameDeltaTime);
+			FrameDeltaTime,
+			Tolerance);
 	}
 
 	int32 FFrameRangeSet::FindSequenceEntry(const int32 Sequence) const
@@ -2194,7 +2200,7 @@ namespace UE::Learning
 		return false;
 	}
 
-	bool FFrameRangeSet::FindTime(int32& OutEntryIdx, int32& OutRangeIdx, float& OutRangeTime, const int32 Sequence, const float Time, const float FrameDeltaTime) const
+	bool FFrameRangeSet::FindTime(int32& OutEntryIdx, int32& OutRangeIdx, float& OutRangeTime, const int32 Sequence, const float Time, const float FrameDeltaTime, const float Tolerance) const
 	{
 		const int32 EntryIdx = FindSequenceEntry(Sequence);
 
@@ -2208,7 +2214,8 @@ namespace UE::Learning
 				GetEntryRangeStarts(EntryIdx),
 				GetEntryRangeLengths(EntryIdx),
 				Time,
-				FrameDeltaTime))
+				FrameDeltaTime,
+				Tolerance))
 			{
 				OutEntryIdx = EntryIdx;
 				OutRangeIdx = FoundRangeIdx;

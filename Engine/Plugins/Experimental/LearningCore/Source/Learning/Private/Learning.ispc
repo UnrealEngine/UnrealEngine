@@ -12,6 +12,10 @@
 #define UE_SMALL_NUMBER (1.e-8f)
 #endif
 
+#ifndef UE_KINDA_SMALL_NUMBER
+#define UE_KINDA_SMALL_NUMBER (1.e-4f)
+#endif
+
 #ifndef UE_PI
 #define UE_PI 					(3.1415926535897932f)	/* Extra digits if needed: 3.1415926535897932384626433832795f */
 #endif
@@ -1008,14 +1012,15 @@ export uniform bool LearningRangesContainsTime(
 	uniform const int32 Lengths[],
 	uniform int32 RangeNum,
 	uniform const float Time,
-	uniform const float FrameDeltaTime)
+	uniform const float FrameDeltaTime,
+	uniform const float Tolerance = UE_KINDA_SMALL_NUMBER)
 {
 	for (uniform int RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
 	{
 		uniform const float StartTime = Starts[RangeIdx] * FrameDeltaTime;
 		uniform const float EndTime = (Starts[RangeIdx] + Lengths[RangeIdx] - 1) * FrameDeltaTime;
 
-		if (Time >= StartTime && Time < EndTime)
+		if (Time >= StartTime - Tolerance && Time < EndTime + Tolerance)
 		{
 			return true;
 		}
@@ -1064,17 +1069,19 @@ export uniform bool LearningRangesFindTime(
 	uniform const int32 Lengths[],
 	uniform const int RangeNum,
 	uniform const float Time,
-	uniform const float FrameDeltaTime)
+	uniform const float FrameDeltaTime,
+	uniform const float Tolerance = UE_KINDA_SMALL_NUMBER)
 {
 	for (uniform int RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
 	{
 		uniform const float StartTime = Starts[RangeIdx] * FrameDeltaTime;
 		uniform const float EndTime = (Starts[RangeIdx] + Lengths[RangeIdx] - 1) * FrameDeltaTime;
+		uniform const float Duration = (Lengths[RangeIdx] - 1) * FrameDeltaTime;
 
-		if (Time >= StartTime && Time < EndTime)
+		if (Time >= StartTime - Tolerance && Time < EndTime + Tolerance)
 		{
 			OutRangeIdx = RangeIdx;
-			OutRangeTime = Time - StartTime;
+			OutRangeTime = clamp(Time - StartTime, 0.0f, Duration);
 			return true;
 		}
 	}
