@@ -443,7 +443,7 @@ namespace uba
 			Sleep(100); // Delay next attempt for 100 milliseconds to open the file in case of a race condition
 
 		if (numFailedOpenFileAttempts == maxOpenFileAttempts)
-			return m_logger.Logf(allowFail?LogEntryType_Info:LogEntryType_Error, TC("[WriteCasFileNoCheck] Failed to open file %s for read (%s)"), fileName, LastErrorToText().data).ToFalse();
+			return m_logger.Logf(allowFail?LogEntryType_Debug:LogEntryType_Error, TC("[WriteCasFileNoCheck] Failed to open file %s for read (%s)"), fileName, LastErrorToText().data).ToFalse();
 
 		auto fileGuard = MakeGuard([&](){ CloseFile(fileName, readHandle); });
 
@@ -655,7 +655,7 @@ namespace uba
 		// File is requested by server itself to provide to someone remote. We have to un-drop the cas in case it was marked as dropped
 		if (casEntry.dropped && m_allowUnDropOfCas && !outEntry)
 		{
-			m_logger.Info(TC("Un-dropped cas for %s (%s)."), fileName, BytesToText(casEntry.size).str);
+			m_logger.Debug(TC("Un-dropped cas for %s (%s)."), fileName, BytesToText(casEntry.size).str);
 			casEntry.dropped = false;
 		}
 
@@ -2212,7 +2212,7 @@ namespace uba
 		casEntry.verified = true;
 		WriteCasResult res;
 		if (!WriteCasFile(res, deferredCreation.data, casKey, useMapping, &sourceIt->second, allowFail))
-			return m_logger.Logf(allowFail?LogEntryType_Info:LogEntryType_Error, TC("Failed to write deferred cas %s (%s)"), CasKeyString(casKey).str, deferredCreation.data).ToFalse();
+			return m_logger.Logf(allowFail?LogEntryType_Debug:LogEntryType_Error, TC("Failed to write deferred cas %s (%s)"), CasKeyString(casKey).str, deferredCreation.data).ToFalse();
 
 		dccGuard.Execute();
 

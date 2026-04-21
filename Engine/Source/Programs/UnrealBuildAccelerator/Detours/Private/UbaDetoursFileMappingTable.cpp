@@ -201,7 +201,7 @@ namespace uba
 			bool isInTemp = reader.ReadBool();
 			StringBuffer<> originalName;
 			if (isInTemp)
-				originalName.Append(g_systemTemp).Append(PathSeparator);
+				originalName.Append(g_systemTemp).EnsureEndsWithSlash();
 			reader.ReadString(originalName);
 			if (!info.originalName || !originalName.Equals(info.originalName))
 				info.originalName = g_mappedFileTable.m_memoryBlock.Strdup(originalName).data;

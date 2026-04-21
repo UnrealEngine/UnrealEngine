@@ -152,7 +152,21 @@ namespace uba
 
 			// Toggle single-quote mode (only outside double-quoted regions)
 			if (*it == '\'' && !isInQuotes)
-				isInSingleQuotes = !isInSingleQuotes;
+			{
+#if !PLATFORM_WINDOWS
+				// POSIX: a backslash-escaped apostrophe outside all quotes is a literal
+				// character (e.g. d\'Antras in a shell-escaped argument). It must not
+				// toggle single-quote mode — otherwise the argument never terminates
+				// and, at end-of-input, line 41 drops it entirely. The inner pass
+				// below strips the backslash.
+				if (!isInSingleQuotes && lastChar == '\\' && !isBackslashOwned)
+				{
+					// literal apostrophe; fall through without toggling
+				}
+				else
+#endif
+					isInSingleQuotes = !isInSingleQuotes;
+			}
 
 			// Toggle double-quote mode (only outside single-quoted regions)
 			if (*it == '\"' && !isInSingleQuotes)
