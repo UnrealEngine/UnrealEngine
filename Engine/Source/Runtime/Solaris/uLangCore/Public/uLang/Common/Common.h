@@ -3,8 +3,7 @@
 
 #pragma once
 
-// TODO: fix issue where Core integration statically links in a second copy of Core. #jira SOL-8803
-// #include "HAL/Platform.h"
+#include "HAL/Platform.h"
 
 #include <stdlib.h>  // size_t etc.
 #include <stdint.h>  // Sized integer types, minimums and maximums: int##_t, uint##_t, INT##_MAX, UINT##_MAX

@@ -71,8 +71,7 @@ public class uLangCore : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"AutoRTFM",
-				// TODO: fix issue where Core integration statically links in a second copy of Core. #jira SOL-8803
-				// "Core",
+				"Core",
 			}
 		);
 
