@@ -55,7 +55,7 @@ public:
 	// Returns whether or not the widget supports the given template. Called when initializing
 	// the MetaSound Editor to determine if an implemented template supports the given widget.
 	UFUNCTION(BlueprintImplementableEvent, BlueprintCallable, Category = "MetaSound|Template", meta = (DisplayName = "Is Supported Template"))
-	void IsSupportedTemplate(FName ConfigName UPARAM(DisplayName = "Template Name"), const UMetaSoundBuilderBase* Builder, UPARAM(DisplayName = "Is Supported") bool& bOutIsSupported);
+	void IsSupportedTemplate(UPARAM(DisplayName = "Template Name") FName ConfigName, const UMetaSoundBuilderBase* Builder, UPARAM(DisplayName = "Is Supported") bool& bOutIsSupported);
 
 	// Called when the MetaSound starts and stops auditioning. Provides a reference to the audio component when auditioning starts, and returns nullptr when auditioning stops.
 	UFUNCTION(BlueprintImplementableEvent, Category = "MetaSound|Template", meta = (DisplayName = "On MetaSound Audition State Changed"))
