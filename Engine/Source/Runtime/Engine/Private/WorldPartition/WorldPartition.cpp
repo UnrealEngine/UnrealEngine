@@ -26,6 +26,7 @@
 #include "LandscapeProxy.h"
 #include "Engine/LevelStreaming.h"
 
+#include "WorldPartition/WorldPartitionRuntimeCell.h"
 #include "WorldPartition/WorldPartitionRuntimeSpatialHash.h"
 #include "WorldPartition/RuntimeHashSet/WorldPartitionRuntimeHashSet.h"
 
@@ -2518,6 +2519,20 @@ FBox UWorldPartition::GetRuntimeWorldBounds() const
 		return EditorHash->GetNonSpatialBounds();
 	}
 	return FBox();
+}
+
+bool UWorldPartition::ShouldStripRuntimeCellByTransformerStack(const UWorldPartitionRuntimeCell* InCell) const
+{
+	for (const FRuntimeCellTransformerInstance& TransformerInstance : RuntimeCellsTransformerStack)
+	{
+		if (TransformerInstance.Class && TransformerInstance.ShouldStripRuntimeCell(InCell))
+		{
+			UE_LOGF(LogWorldPartition, Log, "Stripping runtime cell '%ls' by transformer '%ls'",
+				*InCell->GetDebugName(), *TransformerInstance.Class->GetName());
+			return true;
+		}
+	}
+	return false;
 }
 
 void UWorldPartition::ApplyRuntimeCellsTransformerStack(UWorldPartitionRuntimeCell* InCell)

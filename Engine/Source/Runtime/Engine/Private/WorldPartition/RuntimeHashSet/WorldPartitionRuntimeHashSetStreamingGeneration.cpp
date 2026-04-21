@@ -219,6 +219,12 @@ bool UWorldPartitionRuntimeHashSet::GenerateStreaming(UWorldPartitionStreamingPo
 				// If, after removing all placeholder actors, there are no actors left in this cell, mark the cell as HLOD Placeholder cell, so that we can still use it at runtime to control HLOD actor's visibility.
 				RuntimeCell->SetIsCustomHLODPlaceholderCell(bRemovedAnyHLODPlaceholderActors && CellActorInstances.IsEmpty());
 
+				if (WorldPartition->ShouldStripRuntimeCellByTransformerStack(RuntimeCell))
+				{
+					RuntimeCells.Pop(EAllowShrinking::No);
+					continue;
+				}
+
 				PopulateRuntimeCell(RuntimeCell, CellActorInstances, OutPackagesToGenerate);
 
 				WorldPartition->ApplyRuntimeCellsTransformerStack(RuntimeCell);
