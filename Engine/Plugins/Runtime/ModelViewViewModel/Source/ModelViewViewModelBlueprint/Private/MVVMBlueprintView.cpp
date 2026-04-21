@@ -680,15 +680,35 @@ void UMVVMBlueprintView::PostLoad()
 
 	for (FMVVMBlueprintViewModelContext& ViewModelContext : AvailableViewModels)
 	{
-		if (ViewModelContext.Resolver)
+		if (UMVVMViewModelContextResolver* ResolverObject = ViewModelContext.Resolver)
 		{
-			if (!ViewModelContext.Resolver->HasAnyFlags(RF_Public))
+			if (!ResolverObject->HasAnyFlags(RF_Public))
 			{
-				ViewModelContext.Resolver->SetFlags(RF_Public);
+				ResolverObject->SetFlags(RF_Public);
 			}
-			if (ViewModelContext.Resolver->GetOuter() == ThisWidgetBlueprint->GetPackage())
+			if (ResolverObject->GetOuter() == ThisWidgetBlueprint->GetPackage())
 			{
-				ViewModelContext.Resolver->Rename(nullptr, ThisWidgetBlueprint, REN_None);
+				ResolverObject->Rename(nullptr, ThisWidgetBlueprint, REN_DontCreateRedirectors | REN_NonTransactional);
+			}
+			else
+			{
+				// We need to explicitly clear up resolver redirectors, they were created when the resolver was moved to the correct package. 
+				// Now REN_DontCreateRedirectors flag is added to ensure these redirectors are not created. But we still need to clear the existing ones.
+				// Redirectors are not needed here because the resolver was not RF_Public before, it's only being made public at the same time as the package change.
+				UObjectRedirector* FoundResolverRedirector = nullptr;
+				ForEachObjectWithPackage(ThisWidgetBlueprint->GetPackage(), [ResolverObject, &FoundResolverRedirector](UObject* Object)
+					{
+						if (UObjectRedirector* Redirector = Cast<UObjectRedirector>(Object))
+						{
+							if (Redirector->DestinationObject == ResolverObject)
+							{
+								Redirector->ClearFlags(RF_Public | RF_Standalone);
+								Redirector->DestinationObject = nullptr;
+								return false;
+							}
+						}
+						return true;
+					}, EGetObjectsFlags::None);
 			}
 		}
 	}
