@@ -523,16 +523,18 @@ void UPCGEditorGraphSchema::GetNativeElementActions(FGraphActionMenuBuilder& Act
 
 				TArray<FPCGPreConfiguredSettingsInfo> AllPreconfiguredInfo = PCGSettings->GetPreconfiguredInfo();
 
+				const FText Keywords = FText::FromString(SettingsClass->GetMetaData(TEXT("Keywords")));
+
 				if (AllPreconfiguredInfo.IsEmpty() || !PCGSettings->OnlyExposePreconfiguredSettings())
 				{
-					TSharedPtr<FPCGEditorGraphSchemaAction_NewNativeElement> NewAction(new FPCGEditorGraphSchemaAction_NewNativeElement(Category, MenuDesc, Description, 0));
+					TSharedPtr<FPCGEditorGraphSchemaAction_NewNativeElement> NewAction(new FPCGEditorGraphSchemaAction_NewNativeElement(Category, MenuDesc, Description, 0, Keywords));
 					NewAction->SettingsClass = SettingsClass;
 					ActionMenuBuilder.AddAction(NewAction);
 
 					// Also add all aliases
 					for (const FText& Alias : PCGSettings->GetNodeTitleAliases())
 					{
-						TSharedPtr<FPCGEditorGraphSchemaAction_NewNativeElement> NewAliasAction(new FPCGEditorGraphSchemaAction_NewNativeElement(Category, Alias, Description, 0));
+						TSharedPtr<FPCGEditorGraphSchemaAction_NewNativeElement> NewAliasAction(new FPCGEditorGraphSchemaAction_NewNativeElement(Category, Alias, Description, 0, Keywords));
 						NewAliasAction->SettingsClass = SettingsClass;
 						ActionMenuBuilder.AddAction(NewAliasAction);
 					}
