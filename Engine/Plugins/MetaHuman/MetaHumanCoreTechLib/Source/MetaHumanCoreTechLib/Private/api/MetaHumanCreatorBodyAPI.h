@@ -83,7 +83,7 @@ public:
 
     TITAN_API void Evaluate(State& State) const;
     TITAN_API void EvaluateConstraintRange(const State& state, av::ArrayView<float> MinValues, av::ArrayView<float> MaxValues, bool bScaleWithHeight = false) const;
-    TITAN_API void StateToDna(const State& State, dna::Writer* InOutDnaWriter, bool combinedBodyAndFace = false) const;
+    TITAN_API void StateToDna(const State& State, dna::Writer* InOutDnaWriter, bool combinedBodyAndFace = false, bool usePosedJoints = false) const;
 
     TITAN_API void DumpState(const State& State, trio::BoundedIOStream* Stream) const;
     TITAN_API bool RestoreState(trio::BoundedIOStream* Stream, std::shared_ptr<State> OutState) const;

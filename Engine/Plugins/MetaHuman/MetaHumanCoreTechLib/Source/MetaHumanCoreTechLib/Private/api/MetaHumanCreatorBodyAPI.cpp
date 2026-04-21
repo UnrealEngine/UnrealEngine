@@ -613,9 +613,9 @@ void MetaHumanCreatorBodyAPI::EvaluateConstraintRange(const State& State, av::Ar
     m->ptr.EvaluateConstraintRange(*State.m->ptr, MinValues, MaxValues, bScaleWithHeight);
 }
 
-void MetaHumanCreatorBodyAPI::StateToDna(const State& State, dna::Writer* InOutDnaWriter, bool combinedBodyAndFace) const
+void MetaHumanCreatorBodyAPI::StateToDna(const State& State, dna::Writer* InOutDnaWriter, bool combinedBodyAndFace, bool usePosedJoints) const
 {
-    m->ptr.StateToDna(*State.m->ptr, InOutDnaWriter, combinedBodyAndFace);
+    m->ptr.StateToDna(*State.m->ptr, InOutDnaWriter, combinedBodyAndFace, usePosedJoints);
 }
 
 void MetaHumanCreatorBodyAPI::DumpState(const State& State, trio::BoundedIOStream* Stream) const
