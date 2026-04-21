@@ -704,6 +704,11 @@ void FTextureEditorToolkit::PopulateQuickInfo( )
 								TArray<TArray<FTextureBuildSettings>> Settings;
 								Texture->GetTargetPlatformBuildSettings(TargetPlatform, Settings);
 
+								if ( Settings.IsEmpty() || Settings[0].IsEmpty() )
+								{
+									continue;
+								}
+
 								FTextureBuildSettings& BuildSettings = Settings[0][0];
 								FName TextureFormatName = UE::TextureBuildUtilities::TextureFormatRemovePlatformPrefixFromName(BuildSettings.TextureFormatName);
 					
