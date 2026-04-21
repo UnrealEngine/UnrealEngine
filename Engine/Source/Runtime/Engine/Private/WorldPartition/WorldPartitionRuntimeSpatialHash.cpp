@@ -1711,6 +1711,11 @@ bool UWorldPartitionRuntimeSpatialHash::CreateStreamingGrid(const FSpatialHashRu
 					const int32 DataLayersStreamingPriority = GetDataLayersStreamingPriority(DataLayers);
 					CellDataSpatialHash->Priority = RuntimeGrid.Priority + DataLayersStreamingPriority;
 
+					if (WorldPartition->ShouldStripRuntimeCellByTransformerStack(StreamingCell))
+					{
+						continue;
+					}
+
 					PopulateRuntimeCell(StreamingCell, FilteredActors, OutPackagesToGenerate);
 
 					WorldPartition->ApplyRuntimeCellsTransformerStack(StreamingCell);
