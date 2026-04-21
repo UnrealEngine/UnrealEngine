@@ -1,29 +1,65 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPartitionPlatformCellTransformer.h"
-#include "Interfaces/ITargetPlatformManagerModule.h"
+
 #include "Interfaces/ITargetPlatform.h"
-
-#include "Engine/Level.h"
-#include "GameFramework/Actor.h"
-#include "Editor/EditorEngine.h"
-#include "Algo/Transform.h"
-#include "Algo/AnyOf.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
-#include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
+
 #include "MeshPartitionDataLayerContainer.h"
-#include "MeshPartitionEditorModule.h"
-#include "MeshPartitionDefinition.h"
-#include "WorldPartition/HLOD/HLODActor.h"
 #include "MeshPartitionEditorUtils.h"
-
-#include "MeshPartitionCompiledSection.h"
-
-extern UNREALED_API UEditorEngine* GEditor;
 
 namespace UE::MeshPartition
 {
+
+bool UPlatformCellTransformer::ShouldStripRuntimeCell(const UWorldPartitionRuntimeCell* InCell) const
+{
+	// A cell carrying MeshPartition-owned data layers represents one build variant of compiled sections
+	// (potentially platform-specific LODs, Nanite toggles, server-only vs rendering-only, etc.).
+	// If none of those data layers are relevant to the current cook target, the entire cell — including
+	// any derived HLODs — must be dropped so it doesn't end up in the packaged data or pollute streaming.
+	// If the cell has no MeshPartition data layers it is not our concern and we always retain.
+	// #TODO [roey]: How to handle cooks with -TargetPlatform=WindowsServer+Linux+MacOS?
+
+	const TArray<const UDataLayerInstance*> CellDataLayers = InCell->GetDataLayerInstances();
+	const TArray<ITargetPlatform*> TargetPlatforms = UE::MeshPartition::EditorUtils::GetTargetPlatforms();
+
+	bool bHasPlatformDataLayers = false;
+	bool bHasRelevantPlatformDataLayer = false;
+
+	for (const UDataLayerInstance* Instance : CellDataLayers)
+	{
+		const UDataLayerAsset* Asset = Instance->GetAsset();
+		if (!Asset)
+		{
+			continue;
+		}
+
+		const MeshPartition::AMeshPartitionDataLayerContainer* Container = Asset->GetTypedOuter<MeshPartition::AMeshPartitionDataLayerContainer>();
+		if (!Container || !Container->IsDataLayerOwnedByContainer(Asset))
+		{
+			continue;
+		}
+
+		bHasPlatformDataLayers = true;
+		for (ITargetPlatform* TargetPlatform : TargetPlatforms)
+		{
+			if (Container->IsDataLayerRelevantForPlatform(Asset, TargetPlatform))
+			{
+				bHasRelevantPlatformDataLayer = true;
+				break;
+			}
+		}
+
+		if (bHasRelevantPlatformDataLayer)
+		{
+			break;
+		}
+	}
+
+	const bool bRetain = !bHasPlatformDataLayers || bHasRelevantPlatformDataLayer;
+	return !bRetain;
+}
 
 void UPlatformCellTransformer::TransformRuntimeCell(UWorldPartitionRuntimeCell* InCell)
 {
@@ -37,7 +73,7 @@ void UPlatformCellTransformer::TransformRuntimeCell(UWorldPartitionRuntimeCell* 
 	// sections across build variants being included in a single HLOD and it prevents the larger high end platform actor sizes from polluting the streaming
 	// grids of lower end platforms.
 	//
-	// During Transform(UWPRuntimeCell*) we need to strip these data layer so that we can achieve normal data layer loading properties for compiled sections.
+	// During TransformRuntimeCell we strip these data layers so that we can achieve normal data layer loading properties for compiled sections.
 	// This is necessary to solve the following cases:
 	// 1. User assigned a "classic" runtime data layer to their compiled section actors and triggered it to load.
 	//		this would enable loading of _all_ mesh partition build variants due to the OR nature of DLs.
@@ -46,7 +82,6 @@ void UPlatformCellTransformer::TransformRuntimeCell(UWorldPartitionRuntimeCell* 
 
 	TArray<const UDataLayerInstance*> CellDataLayers = InCell->GetDataLayerInstances();
 
-	TArray<TObjectPtr<const UDataLayerAsset>> StrippedDataLayers;
 	for (auto It = CellDataLayers.CreateIterator(); It; ++It)
 	{
 		const UDataLayerInstance* Instance = *It;
@@ -56,88 +91,13 @@ void UPlatformCellTransformer::TransformRuntimeCell(UWorldPartitionRuntimeCell* 
 			{
 				if (Container->IsDataLayerOwnedByContainer(Asset))
 				{
-					StrippedDataLayers.Add(Asset);
 					It.RemoveCurrentSwap();
 				}
 			}
 		}
 	}
 
-	if (StrippedDataLayers.Num())
-	{
-		MeshPartition::FStrippedDataLayerList& CellStrippedDataLayers = CellToStrippedDataLayers.FindOrAdd(InCell->GetGuid());
-		CellStrippedDataLayers.List = MoveTemp(StrippedDataLayers);
-	}
-	
 	InCell->SetDataLayers(CellDataLayers);
-}
-
-void UPlatformCellTransformer::Transform(ULevel* InLevel)
-{
-	// During Transform(ULevel*) we have to strip all the actors which are not relevant for the current cook platform
-	// so they do not end up in the final packaged data.
-
-	// #TODO [roey]: How to handle cooks with -TargetPlatform=WindowsServer+Linux+MacOS?
-	// For now it will probably be fine if those actors just end up in the game and are not loaded due to
-	// AActor::NeedsLoadForTargetPlatform -> false.
-	// Since the streaming grids are split by the data layers already it isn't such a big deal as they will not
-	// be able to affect each other's streaming cells. The main downside is package size. There don't seem to be
-	// any cooks with multiple target platforms in the same process so maybe this is fine for now.
-	// Ideally this stripping per-platform would be handled by the WP system internally but it's not clear how that can be
-	// done with the current cook architecture. I believe that each invocation of the cook commandlet will only generate a
-	// single set of package via the WP package splitter for each world.
-	
-	const TArray<ITargetPlatform*> TargetPlatforms = UE::MeshPartition::EditorUtils::GetTargetPlatforms();
-
-	const UWorldPartitionRuntimeCell* Cell = CastChecked<UWorldPartitionRuntimeCell>(InLevel->GetWorldPartitionRuntimeCell());
-
-	const MeshPartition::AMeshPartitionDataLayerContainer* Container = GetDataLayerContainerForCell(Cell);
-
-	// if the map has no data layer container there is nothing for us to do.
-	if (!Container)
-	{
-		return;
-	}
-
-	// If the current cell has any MeshPartition Data Layers which were stripped out we need to inspect the contents
-	// and determine if we should wipe this cell or retain it.
-	if (const MeshPartition::FStrippedDataLayerList* DataLayers = CellToStrippedDataLayers.Find(Cell->GetGuid()))
-	{
-		bool bKeepCellContents = false;
-		for (TObjectPtr<const UDataLayerAsset> DataLayer : DataLayers->List)
-		{
-			if (bKeepCellContents)
-			{
-				break;
-			}
-
-			for (ITargetPlatform* TargetPlatform : TargetPlatforms)
-			{
-				if (Container->IsDataLayerRelevantForPlatform(DataLayer, TargetPlatform))
-				{
-					bKeepCellContents = true;
-					break;
-				}
-			}
-		}
-
-		if (!bKeepCellContents)
-		{
-			// if the cell contained any removed compiled sections it implies that this cell is for a build config which should not be loaded
-			// for the target platform. In this case, we must clear the entire cell contents.
-			// This keeps derived actors such as HLODs from the cells.
-			// There is also no other valid way for non-compiled section actors to enter the cell.
-			UE_LOGF(LogMegaMeshEditor, Verbose, "Stripped all actos from WPRuntimeCell (%ls) due to cell not being relevant for target platform.", *InLevel->GetWorldPartitionRuntimeCell()->GetDebugName());
-			InLevel->Actors.Empty();
-		}
-	}
-}
-
-const MeshPartition::AMeshPartitionDataLayerContainer* UPlatformCellTransformer::GetDataLayerContainerForCell(const UWorldPartitionRuntimeCell* InCell)
-{
-	// Retrieve the data layer container from the **cell**'s outer world. This is the main partition. Trying to find it in
-	// `InLevel->GetWorld()` will fail since the streaming level is not yet linked to the main world.
-	return AMeshPartitionDataLayerContainer::Get(InCell->GetOuterWorld());
 }
 
 }
