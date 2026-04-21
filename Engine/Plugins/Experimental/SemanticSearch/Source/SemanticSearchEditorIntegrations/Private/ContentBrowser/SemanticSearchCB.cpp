@@ -73,6 +73,8 @@ namespace Private
 			if (bHasActiveResults && bHasInFlightRequest)
 			{
 				bHasInFlightRequest = false;
+				UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] OnItemsAvailable: finalizing in-flight request (Epoch=%u, Query='%ls', IncomingItems=%d, CurrentItems=%d, LastMatched=%d)",
+					ActiveEpoch, *ActiveQuery.ToString(), Items.Num(), CurrentItems.Num(), LastMatchedItems.Num());
 				PublishMatchingItems();
 				return;
 			}
@@ -84,10 +86,14 @@ namespace Private
 
 			if (ActiveQuery.IsEmpty())
 			{
+				UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] OnItemsAvailable: empty query — publishing indexed members (Epoch=%u, IncomingItems=%d, CurrentItems=%d)",
+					ActiveEpoch, Items.Num(), CurrentItems.Num());
 				PublishIndexedMembers(Items);
 			}
 			else if (bHasActiveResults)
 			{
+				UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] OnItemsAvailable: re-publishing matching items for late-arriving batch (Epoch=%u, Query='%ls', IncomingItems=%d, LastMatched=%d)",
+					ActiveEpoch, *ActiveQuery.ToString(), Items.Num(), LastMatchedItems.Num());
 				PublishMatchingItems();
 			}
 		}
@@ -106,6 +112,8 @@ namespace Private
 		// raced ahead of it.
 		virtual void OnAllKnownItemsAvailableImplementation() override
 		{
+			UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] OnAllKnownItemsAvailable (Epoch=%u, Query='%ls', CurrentItems=%d, PendingEmbedding=%ls)",
+				ActiveEpoch, *ActiveQuery.ToString(), CurrentItems.Num(), PendingQueryEmbedding.IsSet() ? TEXT("yes") : TEXT("no"));
 			bAllKnownItemsAvailable = true;
 
 			if (!PendingQueryEmbedding.IsSet())
@@ -127,6 +135,9 @@ namespace Private
 		// thread is the sole synchronization point — no atomics required.
 		virtual void OnFilteringResetImplementation() override
 		{
+			UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] Filtering reset — invalidating in-flight async work (OldEpoch=%u, NewEpoch=%u, Query='%ls', CurrentItems=%d, LastMatched=%d, HadInFlight=%ls, HadActiveResults=%ls)",
+				ActiveEpoch, ActiveEpoch + 1, *ActiveQuery.ToString(), CurrentItems.Num(), LastMatchedItems.Num(),
+				bHasInFlightRequest ? TEXT("yes") : TEXT("no"), bHasActiveResults ? TEXT("yes") : TEXT("no"));
 			++ActiveEpoch;
 			bHasInFlightRequest = false;
 			InFlightPassThroughBatches = 0;
@@ -184,6 +195,9 @@ namespace Private
 						return;
 					}
 
+
+					UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] Find Similar: extracted embedding for '%ls' (Epoch=%u, Dim=%d, VectorCount=%d)",
+						*AssetPath, Epoch, Dimension, IDs.Num());
 					TArray<float> Embedding(Vectors.GetData(), Dimension);
 					Self->OnQueryEmbeddingReady(MoveTemp(Embedding), Epoch);
 				});
@@ -236,6 +250,8 @@ namespace Private
 					}
 					if (Response.ErrorMessage.IsEmpty())
 					{
+						UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] Query embedding generated (Epoch=%u, Query='%ls', EmbeddingSize=%d)",
+							Epoch, *Self->ActiveQuery.ToString(), Response.Embedding.Num());
 						Self->OnQueryEmbeddingReady(MoveTemp(Response.Embedding), Epoch);
 					}
 					else
@@ -265,6 +281,8 @@ namespace Private
 				return;
 			}
 
+			UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] OnQueryEmbeddingReady: running hybrid search (Epoch=%u, Query='%ls', CurrentItems=%d, Similarity=%ls)",
+				Epoch, *ActiveQuery.ToString(), CurrentItems.Num(), bIsSimilaritySearch ? TEXT("yes") : TEXT("no"));
 			if (CurrentItems.IsEmpty())
 			{
 				bHasInFlightRequest = false;
@@ -359,6 +377,8 @@ namespace Private
 				return;
 			}
 
+			UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] PublishScores: publishing %d matching items (Epoch=%u, Query='%ls', Similarity=%ls)",
+				LastMatchedItems.Num(), ActiveEpoch, *ActiveQuery.ToString(), bIsSimilaritySearch ? TEXT("yes") : TEXT("no"));
 			bHasInFlightRequest = false;
 			PublishMatchingItems();
 		}
