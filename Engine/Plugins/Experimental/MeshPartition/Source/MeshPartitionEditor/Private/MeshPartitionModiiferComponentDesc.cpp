@@ -27,7 +27,7 @@ void FWorldPartitionModifierComponentDesc::Init(const UActorComponent* InCompone
 	const FTransform ComponentToWorld = Modifier->GetComponentToWorld();
 	if (!Modifier->GetOwner())
 	{
-		UE_LOGF(LogMegaMeshEditor, Warning, "Attempted to initialize a modifier descriptor without an owning actor (%ls)", *Modifier->GetPathName());
+		UE_LOGF(LogMegaMeshEditor, Display, "Attempted to initialize a modifier descriptor without an owning actor (%ls)", *Modifier->GetPathName());
 		ComponentToActorTransform = FTransform::Identity;
 	}
 	else
