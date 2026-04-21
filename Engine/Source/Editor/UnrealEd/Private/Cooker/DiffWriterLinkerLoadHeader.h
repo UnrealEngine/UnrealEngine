@@ -3,6 +3,7 @@
 #pragma once
 
 #include "DiffWriterArchive.h"
+#include "Templates/SharedPointer.h"
 
 namespace UE::DiffWriter
 {
@@ -15,11 +16,11 @@ struct FDiffWriterLinkerLoadHeader
 {
 public:
 	FLinkerLoad* Linker = nullptr;
-	const FDiffOutputRecorder& DiffOutputRecorder;
+	TSharedRef<FDiffOutputRecorder> DiffOutputRecorder;
 
 public:
 	// Constructor
-	FDiffWriterLinkerLoadHeader(FLinkerLoad* InLinker, const FDiffOutputRecorder& InDiffOutputRecorder);
+	FDiffWriterLinkerLoadHeader(FLinkerLoad* InLinker, TSharedRef<FDiffOutputRecorder> InDiffOutputRecorder);
 
 	// API for DumpTableDifferences
 	FString GetTableKey(const FObjectExport& Export);
@@ -42,6 +43,10 @@ public:
 	bool IsImportMapIdentical(FDiffWriterLinkerLoadHeader& DestContext);
 	bool IsExportMapIdentical(FDiffWriterLinkerLoadHeader& DestContext);
 	void LogMessage(ELogVerbosity::Type Verbosity, FStringView Message);
+	const TSharedRef<FDiffOutputRecorder>& GetDiffOutputRecorder() const
+	{
+		return DiffOutputRecorder;
+	}
 };
 
 }
