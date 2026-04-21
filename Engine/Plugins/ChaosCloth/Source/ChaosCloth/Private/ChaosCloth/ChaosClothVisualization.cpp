@@ -104,6 +104,9 @@ namespace Chaos
 		static bool bDrawInForeground = true;
 		static FAutoConsoleVariableRef CVarClothVizDrawInForeground(TEXT("p.ChaosClothVisualization.DrawInForeground"), bDrawInForeground, TEXT("Draw in foreground when outside the cloth/SKM editor"));
 
+		static int32 NumSphereSections = 12;
+		static FAutoConsoleVariableRef CVarClothVizNumSphereSections(TEXT("p.ChaosClothVisualization.NumSphereSections"), NumSphereSections, TEXT("Number of sections used to draw debug wireframe spheres in PIE/game."));
+
 		// copied from ClothEditorMode
 		FLinearColor PseudoRandomColor(int32 NumColorRotations)
 		{
@@ -766,7 +769,7 @@ namespace Chaos
 	{
 		if (!PDI)
 		{
-			FDebugDrawQueue::GetInstance().DrawDebugSphere(Center, Radius, 12, Color.ToFColor(true), false, KINDA_SMALL_NUMBER, Chaos::Private::GetDepthPriority(), 0.f);
+			FDebugDrawQueue::GetInstance().DrawDebugSphere(Center, Radius, Chaos::Private::NumSphereSections, Color.ToFColor(true), false, KINDA_SMALL_NUMBER, Chaos::Private::GetDepthPriority(), 0.f);
 			return;
 		}
 #if WITH_EDITOR
@@ -777,7 +780,7 @@ namespace Chaos
 		else
 		{
 			const FTransform Transform(Rotation, Center, FVector(1.));
-			DrawWireSphere(PDI, Transform, Color, Radius, 12, Chaos::Private::GetDepthPriority(), 0.0f, 0.001f, false);
+			DrawWireSphereAutoSides(PDI, Transform, Color, Radius, Chaos::Private::GetDepthPriority(), 0.0f, 0.001f, false);
 		}
 #endif
 	}
@@ -3269,12 +3272,14 @@ namespace Chaos
 			const FReal YApplied = FVector::DotProduct(AppliedVelocity, YDir);
 			const FReal ZApplied = FVector::DotProduct(AppliedVelocity, ZDir);
 
+			DrawArrow(Context.PDI, ReferenceSpaceTransform.GetLocation(), ReferenceSpaceTransform.GetLocation() + LengthScale * AppliedVelocity , FLinearColor::White);
 			DrawArrow(Context.PDI, ReferenceSpaceTransform.GetLocation(), ReferenceSpaceTransform.GetLocation() + LengthScale * XApplied * XDir, FLinearColor::Red);
 			DrawArrow(Context.PDI, ReferenceSpaceTransform.GetLocation(), ReferenceSpaceTransform.GetLocation() + LengthScale * YApplied * YDir, FLinearColor::Green);
 			DrawArrow(Context.PDI, ReferenceSpaceTransform.GetLocation(), ReferenceSpaceTransform.GetLocation() + LengthScale * ZApplied * ZDir, FLinearColor::Blue);
 
 			// Draw OrigVelocity lighter
 			constexpr float OrigColorScale = 0.5f;
+			DrawArrow(Context.PDI, ReferenceSpaceTransform.GetLocation(), ReferenceSpaceTransform.GetLocation() + LengthScale * OriginalVelocity, FLinearColor::White * OrigColorScale);
 			if (XOrig > XApplied)
 			{
 				DrawArrow(Context.PDI, ReferenceSpaceTransform.GetLocation() + LengthScale * XApplied * XDir, ReferenceSpaceTransform.GetLocation() + LengthScale * XOrig * XDir, FLinearColor::Red * OrigColorScale);
@@ -3293,7 +3298,8 @@ namespace Chaos
 			DrawArrow(Context.PDI, ReferenceSpaceTransform.GetLocation(), ReferenceSpaceTransform.GetLocation() + AppliedAngularVelocity, FLinearColor::Yellow);
 
 			// Text
-			const FText Label = FText::Format(FText::FromString("VelocityScale\nX: {0} ({1})\nY: {2} ({3})\nZ: {4} ({5})\nA: {6} ({7})"),
+			const FText Label = FText::Format(FText::FromString("VelocityScale\nV: {0} ({1})\nX: {2} ({3})\nY: {4} ({5})\nZ: {6} ({7})\nA: {8} ({9})"),
+				FText::AsNumber(AppliedVelocity.Length()), FText::AsNumber(OriginalVelocity.Length()),
 				FText::AsNumber(XApplied), FText::AsNumber(XOrig),
 				FText::AsNumber(YApplied), FText::AsNumber(YOrig),
 				FText::AsNumber(ZApplied), FText::AsNumber(ZOrig),
