@@ -164,15 +164,7 @@ public:
 	
 		// Create the tooltip showing more detailed information
 		{
-			FFormatNamedArguments TooltipArgs;
-			TooltipArgs.Add(TEXT("Version"), GetVersionText());
-			TooltipArgs.Add(TEXT("Changelist"), GetChangelistText());
-			TooltipArgs.Add(TEXT("Branch"), GetBranchText());
-			TooltipArgs.Add(TEXT("BuildConfiguration"), GetBuildConfigurationText());
-			TooltipArgs.Add(TEXT("BuildDate"), GetBuildDateText());
-			TooltipArgs.Add(TEXT("GraphicsRHI"), GetGraphicsRHIText());
-
-			const FText RightContentTooltip = FText::Format(NSLOCTEXT("UnrealEditor", "TitleBarRightContentTooltip", "Version: {Version}\nBranch: {Branch}\nBuild Configuration: {BuildConfiguration}\nBuild Date: {BuildDate}\nGraphics RHI: {GraphicsRHI}\n\nRight Click to open context menu with various clipboard options\nDouble Click to quickly copy changelist to clipboard"), TooltipArgs);
+			const FText RightContentTooltip = FText::FormatOrdered(NSLOCTEXT("UnrealEditor", "TitleBarRightContentInfoTooltip", "{0}\n\nRight Click to open context menu with various clipboard options\nDouble Click to quickly copy changelist to clipboard"), GetAllInfoText());
 			SetToolTipText(RightContentTooltip);
 		}
 
@@ -265,13 +257,25 @@ private:
 	{
 		return FText::FromString(FApp::GetGraphicsRHI());
 	}
+	
+	static FText GetAllInfoText()
+	{
+		FFormatNamedArguments TooltipArgs;
+		TooltipArgs.Add(TEXT("Version"), GetVersionText());
+		TooltipArgs.Add(TEXT("Changelist"), GetChangelistText());
+		TooltipArgs.Add(TEXT("Branch"), GetBranchText());
+		TooltipArgs.Add(TEXT("BuildConfiguration"), GetBuildConfigurationText());
+		TooltipArgs.Add(TEXT("BuildDate"), GetBuildDateText());
+		TooltipArgs.Add(TEXT("GraphicsRHI"), GetGraphicsRHIText());
+		return FText::Format(NSLOCTEXT("UnrealEditor", "TitleBarRightContentTooltip", "Version: {Version}\nBranch: {Branch}\nBuild Configuration: {BuildConfiguration}\nBuild Date: {BuildDate}\nGraphics RHI: {GraphicsRHI}"), TooltipArgs);
+	}
 
 	static TSharedRef<SWidget> CreateContextMenu()
 	{
 		FMenuBuilder MenuBuilder(/** CloseAfterSelection */true, /** CommandList */nullptr);
 		
 		const FText LabelFormat = LOCTEXT("ProjectBadgeContextLabel", "Copy {0} ({1})");
-		const FText TooltipFormat = LOCTEXT("ProjectBadgeContextTooltip", "Copy {0} value ({1}) to the clipboard");
+		const FText TooltipFormat = LOCTEXT("ProjectBadgeContextTooltip", "Copy {0} value to the clipboard:\n{1}");
 
 		// ProjectName
 		{
@@ -361,6 +365,19 @@ private:
 				FText::Format(TooltipFormat, GraphicsRHILabel, GraphicsRHIValue),
 				FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
 				FUIAction(FExecuteAction::CreateLambda(&SProjectBadge::CopyToClipboard, GraphicsRHILabel, GraphicsRHIValue))
+			);
+		}
+		
+		// All info
+		{
+			const FText AllInfoLabel = LOCTEXT("AllLabel", "Copy All Info");
+			const FText AllInfoValue = GetAllInfoText();
+
+			MenuBuilder.AddMenuEntry(
+				AllInfoLabel,
+				FText::Format(TooltipFormat, AllInfoLabel, AllInfoValue),
+				FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
+				FUIAction(FExecuteAction::CreateLambda(&SProjectBadge::CopyToClipboard, AllInfoLabel, AllInfoValue))
 			);
 		}
 
