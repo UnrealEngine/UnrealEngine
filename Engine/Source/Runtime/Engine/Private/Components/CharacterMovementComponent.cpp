@@ -5172,6 +5172,10 @@ void UCharacterMovementComponent::PhysFalling(float deltaTime, int32 Iterations)
 						FVector PreTwoWallDelta = Delta;
 						TwoWallAdjust(Delta, Hit, OldHitNormal);
 
+						// Prevent extra upwards slope velocity that would occur when colliding inside a corner making an acute angle
+						// For obtuse cases, HandleSlopeBoosting() is applied twice, but it stays within the first application's range, so this has no net effect.
+						Delta = HandleSlopeBoosting(Delta, PreTwoWallDelta, 1.f - Hit.Time, Hit.Normal, Hit);
+
 						// Limit air control, but allow a slide along the second wall.
 						if (bHasLimitedAirControl)
 						{
