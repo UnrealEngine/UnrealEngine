@@ -78,6 +78,7 @@ struct FForwardBasePassTextures
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FSharedBasePassUniformParameters,)
 	SHADER_PARAMETER_STRUCT(FForwardLightUniformParameters, Forward)
+	SHADER_PARAMETER_STRUCT(FForwardDirectionalLightShadowMapParameters, ForwardDirLightShadow)
 	SHADER_PARAMETER_STRUCT(FReflectionUniformParameters, Reflection)
 	SHADER_PARAMETER_STRUCT(FPlanarReflectionUniformParameters, PlanarReflection) // Single global planar reflection for the forward pass.
 	SHADER_PARAMETER_STRUCT(FFogUniformParameters, Fog)
