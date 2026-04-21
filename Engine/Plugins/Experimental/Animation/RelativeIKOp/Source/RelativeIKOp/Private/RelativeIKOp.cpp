@@ -2564,7 +2564,7 @@ void FIKRetargetRelativeIKOp::UpdateRelativeIKNotifyInfoAnimSeq(UAnimInstance* S
 				if (UAnimSequence* Sequence = Cast<UAnimSequence>(ActivePlayer.SourceAsset))
 				{
 					// Used to determine which notifies should we considered "active".
-					check(ActivePlayer.DeltaTimeRecord->IsPreviousValid())
+					// check(ActivePlayer.DeltaTimeRecord->IsPreviousValid())
 					for (const FAnimNotifyEvent& NotifyEvent : Sequence->Notifies)
 					{
 						if (URelativeBodyBakeAnimNotify* BakedNotifyInfo = Cast<URelativeBodyBakeAnimNotify>(NotifyEvent.Notify))
@@ -2595,7 +2595,14 @@ void FIKRetargetRelativeIKOp::UpdateRelativeIKNotifyInfoAnimSeq(UAnimInstance* S
 	UAnimSequence* AnimSeq = nullptr;
 	if (MaxNotifyRecord)
 	{
-		FrameTime = MaxNotifyRecord->DeltaTimeRecord->GetPrevious() + MaxNotifyRecord->DeltaTimeRecord->Delta;
+		if (MaxNotifyRecord->DeltaTimeRecord->IsPreviousValid())
+		{
+			FrameTime = MaxNotifyRecord->DeltaTimeRecord->GetPrevious() + MaxNotifyRecord->DeltaTimeRecord->Delta;
+		}
+		else
+		{
+			FrameTime = MaxNotifyRecord->DeltaTimeRecord->Delta;
+		}
 		AnimSeq = Cast<UAnimSequence>(MaxNotifyRecord->SourceAsset);
 	}
 
