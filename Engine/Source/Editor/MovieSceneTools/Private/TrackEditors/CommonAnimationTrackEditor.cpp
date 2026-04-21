@@ -110,6 +110,9 @@
 #include "SequencerUtilities.h"
 #include "SequencerAnimationOverride.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
+#include "Features/IModularFeatures.h"
+#include "IMovieSceneAnimSequenceBakeScope.h"
+#include "Misc/ScopeExit.h"
 
 #define LOCTEXT_NAMESPACE "FCommonAnimationTrackEditor"
 
@@ -1671,6 +1674,16 @@ void FCommonAnimationTrackEditor::SaveAnimSequenceLink(FLevelSequenceAnimSequenc
 		AESP.bForceUseOfMovieScenePlaybackRange = SequencerPtr.Get()->GetSequencerSettings()->ShouldEvaluateSubSequencesInIsolation();
 		//make sure all spanwables are present
 		SequencerPtr->ForceEvaluate();
+
+		// Let plugins bracket the recorder playback (e.g. AnimMixer forces mixer root
+		// motion onto the root bone so it's captured by the skel-mesh recorder instead
+		// of being applied to the actor).
+		TArray<IMovieSceneAnimSequenceBakeScope*> BakeScopes =
+			IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneAnimSequenceBakeScope>(
+				IMovieSceneAnimSequenceBakeScope::GetModularFeatureName());
+		for (IMovieSceneAnimSequenceBakeScope* Scope : BakeScopes) { if (Scope) { Scope->BeginBakeScope(); } }
+		ON_SCOPE_EXIT { for (IMovieSceneAnimSequenceBakeScope* Scope : BakeScopes) { if (Scope) { Scope->EndBakeScope(); } } };
+
 		bool bResult = MovieSceneToolHelpers::ExportToAnimSequence(AnimSequence, AnimSeqExportOption, AESP, SkelMeshComp);
 
 		AnimSeqExportOption->bSetRetargetSourceAsset = bSavedSetRetargetSourceAsset;
@@ -1931,6 +1944,14 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 					AESP.RootMovieSceneSequence = RootMovieSceneSequence;
 					AESP.bForceUseOfMovieScenePlaybackRange = ParentSequencer->GetSequencerSettings()->ShouldEvaluateSubSequencesInIsolation();
 					AnimSeqExportOption->CustomDisplayRate = ParentSequencer->GetFocusedDisplayRate();
+
+					// Let plugins bracket the recorder playback (see other site for details).
+					TArray<IMovieSceneAnimSequenceBakeScope*> BakeScopes =
+						IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneAnimSequenceBakeScope>(
+							IMovieSceneAnimSequenceBakeScope::GetModularFeatureName());
+					for (IMovieSceneAnimSequenceBakeScope* Scope : BakeScopes) { if (Scope) { Scope->BeginBakeScope(); } }
+					ON_SCOPE_EXIT { for (IMovieSceneAnimSequenceBakeScope* Scope : BakeScopes) { if (Scope) { Scope->EndBakeScope(); } } };
+
 					bResult = MovieSceneToolHelpers::ExportToAnimSequence(AnimSequence, AnimSeqExportOption, AESP, SkelMeshComp);
 				}
 				//re-evaluate at current frame
@@ -2244,34 +2265,6 @@ TArray<FLevelSequenceAnimSequenceLinkItem*> FCommonAnimationTrackEditor::GetLink
 }
 
 
-static bool DisableTrack(UMovieSceneTrack* Track, bool bInEvalDisabled)
-{
-	// Disable the entire track or each of the rows
-	bool bWasChanged = false;
-	if (Track->GetMaxRowIndex() == 0)
-	{
-		if (Track->IsEvalDisabled() != bInEvalDisabled)
-		{
-			bWasChanged = true;
-			Track->Modify();
-			Track->SetEvalDisabled(bInEvalDisabled);
-		}
-	}
-	else
-	{
-		for (int32 RowIndex = 0; RowIndex <= Track->GetMaxRowIndex(); ++RowIndex)
-		{
-			if (Track->IsRowEvalDisabled(RowIndex) != bInEvalDisabled)
-			{
-				bWasChanged = true;
-				Track->Modify();
-				Track->SetRowEvalDisabled(bInEvalDisabled, RowIndex);
-			}
-		}
-	}
-	return bWasChanged;
-}
-
 static bool IsObjectEnabled(UMovieSceneSignedObject* Object)
 {
 	if (UMovieSceneTrack* Track = Cast<UMovieSceneTrack>(Object))
@@ -2559,7 +2552,7 @@ void FCommonAnimationTrackEditor::BuildObjectBindingColumnWidgets(
 			.ToolTipText(LOCTEXT("IsolateAnimTrack", "Isolate the Baked Anim Track or not"))
 			[
 				SNew(SImage)
-				.Image(FAppStyle::GetBrush("Sequencer.Outliner.Plus"))
+				.Image(FAppStyle::GetBrush("Sequencer.Bake"))
 			]
 		];
 	}

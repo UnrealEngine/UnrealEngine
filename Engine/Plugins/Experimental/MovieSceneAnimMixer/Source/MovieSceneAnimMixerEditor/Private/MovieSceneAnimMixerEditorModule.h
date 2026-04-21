@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "IAnimGraph_SequencerMixerTargetConnector.h"
+#include "IMovieSceneAnimSequenceBakeScope.h"
 #include "IMovieSceneRootMotionOffsetProvider.h"
 #include "Modules/ModuleInterface.h"
 #include "MovieSceneAnimMixerEditor/MovieSceneAnimationMaskDecorationEditor.h"
@@ -31,6 +32,18 @@ namespace UE::MovieScene
 	public:
 		virtual FTransform GetRootMotionOffset(const UMovieSceneEntitySystemLinker* Linker, UObject* AnimatedObject) const override;
 		virtual FTransform GetRootMotionOffset(const UMovieSceneEntitySystemLinker* Linker, UObject* AnimatedObject, const UObject* EditingContext) const override;
+	};
+
+	/**
+	 * Forwards Begin/End to UMovieSceneAnimMixerSystem::Push/PopForceRootBoneDestinationScope
+	 * so the binding-level AnimSeq/CR bake recorder captures mixer root motion on the
+	 * root bone rather than seeing it applied to the actor.
+	 */
+	class FAnimMixerBakeScope : public IMovieSceneAnimSequenceBakeScope
+	{
+	public:
+		virtual void BeginBakeScope() override;
+		virtual void EndBakeScope() override;
 	};
 
 	class FMovieSceneAnimMixerEditorModule : public IModuleInterface, public IAnimGraph_SequencerMixerTargetConnector
@@ -68,6 +81,10 @@ namespace UE::MovieScene
 		TUniquePtr<FMaskDecorationMenuProvider> MaskDecorationMenuProvider;
 		TUniquePtr<FLayerWeightDecorationMenuProvider> LayerWeightDecorationMenuProvider;
 		FAnimMixerRootMotionOffsetProvider AnimMixerRootMotionProvider;
+
+		// Scope provider that forces mixer root motion onto the root bone during
+		// binding-level AnimSeq / CR bake recording.
+		FAnimMixerBakeScope BakeScope;
 	};
 }
 

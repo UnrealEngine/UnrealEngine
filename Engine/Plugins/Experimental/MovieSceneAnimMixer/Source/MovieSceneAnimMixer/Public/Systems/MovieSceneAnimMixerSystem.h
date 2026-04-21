@@ -282,6 +282,14 @@ public:
 	FBusTopologyCache& GetOrCreateBusTopology(FObjectKey ObjectKey);
 	void RemoveStaleBusTopologies(const TSet<FObjectKey>& ActiveObjects);
 
+	// Force-root-bone scope: while the counter is non-zero, normal (non-bus, non-bake-target)
+	// mixer programs flip bForceRootBoneDestination on their FAnimNextStoreRootTransformTask.
+	// Used by the binding-level Bake to Control Rig flow so the recorder captures root motion
+	// on the root bone rather than having it applied to the actor.
+	MOVIESCENEANIMMIXER_API static void PushForceRootBoneDestinationScope();
+	MOVIESCENEANIMMIXER_API static void PopForceRootBoneDestinationScope();
+	MOVIESCENEANIMMIXER_API static bool IsForceRootBoneDestinationScopeActive();
+
 private:
 
 	// Map of animation mixers
