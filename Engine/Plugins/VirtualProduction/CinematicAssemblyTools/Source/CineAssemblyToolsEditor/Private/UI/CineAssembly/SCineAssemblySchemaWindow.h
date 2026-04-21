@@ -77,6 +77,9 @@ private:
 	/** Creates the content for the Details and Data tabs (metadata properties are only shown in the Data tab) */
 	TSharedRef<SWidget> MakeDetailsWidget(bool bShowMetadata);
 
+	/** Creates the Sequencer for editing the TemplateSequence */
+	void InitializeSequencer();
+
 	/** Returns true if a schema already exists with the input name */
 	bool DoesSchemaExistWithName(const FString& SchemaName) const;
 
@@ -118,6 +121,15 @@ private:
 
 	/** Extends the sequencer widget's toolbar */
 	void AddSequencerToolbarExtension(FToolBarBuilder& Builder);
+
+	/** Opens an asset picker to import a LevelSequence or CineAssembly to initialize the TemplateSequence */
+	void OnImportSequenceClicked();
+
+	/** Initializes the TemplateSequence with the input Sequence */
+	void ImportSequence(ULevelSequence* SourceSequence);
+
+	/** Validates the schema's TemplateSequence and fixes / removes incorrect bindings and tracks */
+	void ValidateTemplateSequence();
 
 	/** Extends the Sequencer Toolbar with custom entries for this specific Sequencer */
 	void ExtendSequencerToolbarBaseCommands(FToolBarBuilder& Builder);
