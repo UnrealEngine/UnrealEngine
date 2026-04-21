@@ -270,7 +270,19 @@ FModifierDesc::FModifierDesc(const FWorldPartitionActorDesc& InActorDesc, const 
 	Priority = InComponentDesc.Priority;
 	OwnerGuid = InActorDesc.GetGuid();
 	MegaMeshGuid = InComponentDesc.MegaMeshGuid;
-	Bounds = InComponentDesc.LocalBounds.TransformBy(InComponentDesc.ComponentTransform);
+
+	// Legacy path, for backwards compatibility
+	if (!InComponentDesc.bHasComponentToActorTransform)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Bounds = InComponentDesc.LocalBounds.TransformBy(InComponentDesc.ComponentTransform);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	else
+	{
+		Bounds = InComponentDesc.LocalBounds.TransformBy(InComponentDesc.ComponentToActorTransform * InActorDesc.GetActorTransform());
+	}
+
 	BaseGrowth = InComponentDesc.BaseGrowth;
 	Complexity = InComponentDesc.Complexity;
 	ComplexityMultiplier = InComponentDesc.ComplexityMultiplier;
