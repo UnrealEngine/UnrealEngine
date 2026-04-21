@@ -59,6 +59,21 @@ namespace UE::SemanticSearch
 		return nullptr;
 	}
 
+	TSet<FName> FAssetProcessorManager::GetSupportedClassNames() const
+	{
+		FReadScopeLock ReadLock(AssetTypeToProcessorLock);
+		TSet<FName> Out;
+		Out.Reserve(AssetTypeToProcessor.Num());
+		for (const TPair<FTopLevelAssetPath, TSharedPtr<IAssetProcessor>>& Pair : AssetTypeToProcessor)
+		{
+			if (Pair.Value)
+			{
+				Out.Add(Pair.Key.GetAssetName());
+			}
+		}
+		return Out;
+	}
+
 	int32 FAssetProcessorManager::GetSupportedAssetCount() const
 	{
 		if (CachedSupportedAssetCount < 0)

@@ -98,6 +98,11 @@ public:
 	/** Returns the processor for the asset's class. May return null. */
 	SEMANTICSEARCH_API TSharedPtr<IAssetProcessor> GetProcessorForAsset(const FAssetData& InAssetData) const;
 
+	/** Returns short class names of every asset class currently handled by a registered processor,
+	 *  including derived subclasses populated via PopulateChildClassesCache.
+	 */
+	SEMANTICSEARCH_API TSet<FName> GetSupportedClassNames() const;
+
 	/** Returns the total number of supported assets in indexed folders. Cached; invalidated on asset registry changes. */
 	SEMANTICSEARCH_API int32 GetSupportedAssetCount() const;
 
