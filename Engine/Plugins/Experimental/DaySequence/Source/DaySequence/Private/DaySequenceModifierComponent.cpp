@@ -399,7 +399,7 @@ void UDaySequenceModifierComponent::BindToDaySequenceActor(ADaySequenceActor* Da
 			OverrideUpdateIntervalHandle = Player->GetOverrideUpdateIntervalHandle();
 		}
 		
-		DaySequenceActor->GetOnPostInitializeDaySequences().AddUObject(this, &UDaySequenceModifierComponent::ReinitializeSubSequence);
+		DaySequenceActor->GetOnPostInitializeDaySequences().AddUObject(this, static_cast<void (UDaySequenceModifierComponent::*)(ADaySequenceActor::FSubSectionPreserveMap*)>(&UDaySequenceModifierComponent::ReinitializeSubSequence));
 		DaySequenceActor->GetOnDaySequenceUpdate().AddUObject(this, &UDaySequenceModifierComponent::DaySequenceUpdate);
 #if DAY_SEQUENCE_ENABLE_DRAW_DEBUG
 		if (!DaySequenceActor->IsDebugCategoryRegistered(ShowDebug_ModifierCategory))
@@ -669,6 +669,11 @@ void UDaySequenceModifierComponent::SetInitialTimeOfDay()
 #endif
 		}
 	}
+}
+
+void UDaySequenceModifierComponent::ReinitializeSubSequences()
+{
+	ReinitializeSubSequence(nullptr);
 }
 
 void UDaySequenceModifierComponent::ReinitializeSubSequence(ADaySequenceActor::FSubSectionPreserveMap* SectionsToPreserve)
