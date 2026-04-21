@@ -96,7 +96,7 @@ protected:
 	float LifetimeMax = 1.5f;
 
 	/** Enable scale by lifetime */
-	UPROPERTY(EditInstanceOnly, Setter="SetLifetimeScaleEnabled", Getter="GetLifetimeScaleEnabled", DisplayName="ScaleEnabled", Category="Lifetime", meta=(EditCondition="bLifetimeEnabled", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter="SetLifetimeScaleEnabled", Getter="GetLifetimeScaleEnabled", DisplayName="ScaleEnabled", Category="Lifetime", meta=(EditCondition="bLifetimeEnabled", EditConditionHides, RefreshPropertyView))
 	bool bLifetimeScaleEnabled = false;
 
 	/** Used to expose the scale curve editor in details panel */
