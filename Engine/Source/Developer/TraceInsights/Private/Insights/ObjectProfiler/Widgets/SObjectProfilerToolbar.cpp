@@ -39,14 +39,21 @@ SObjectProfilerToolbar::~SObjectProfilerToolbar()
 void SObjectProfilerToolbar::Construct(const FArguments& InArgs, const FInsightsMajorTabConfig& Config)
 {
 	const FName ToolBarName = FName("ObjectProfiler.MainToolBar");
+	const FName RightSideToolBarName = FName("ObjectProfiler.RightToolBar");
 	const UToolMenus* ToolMenus = UToolMenus::Get();
-		
-	if (!ToolMenus->IsMenuRegistered(ToolBarName))
+
 	{
 		FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
-		UToolMenu* MainToolBar = UToolMenus::Get()->RegisterMenu(ToolBarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
-
-		MainToolBar->AddSection(FName("Main"));
+		if (!ToolMenus->IsMenuRegistered(ToolBarName))
+		{
+			UToolMenu* MainToolBar = UToolMenus::Get()->RegisterMenu(ToolBarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
+			MainToolBar->AddSection(FName("Main"));
+		}
+		if (!ToolMenus->IsMenuRegistered(RightSideToolBarName))
+		{
+			UToolMenu* RightSideToolBar = UToolMenus::Get()->RegisterMenu(RightSideToolBarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
+			RightSideToolBar->AddSection(FName("SnapshotInfo"));
+		}
 	}
 
 	FToolMenuContext MenuContext(nullptr);
@@ -62,6 +69,15 @@ void SObjectProfilerToolbar::Construct(const FArguments& InArgs, const FInsights
 		.Padding(0.0f)
 		[
 			UToolMenus::Get()->GenerateWidget(ToolBarName, MenuContext)
+		]
+
+		+ SHorizontalBox::Slot()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Center)
+		.AutoWidth()
+		.Padding(0.0f)
+		[
+			UToolMenus::Get()->GenerateWidget(RightSideToolBarName, MenuContext)
 		]
 	];
 }

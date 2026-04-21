@@ -3,6 +3,7 @@
 #include "SObjectDetailsView.h"
 
 #include "Brushes/SlateNoResource.h"
+#include "GameFramework/Actor.h"
 #include "Modules/ModuleManager.h"
 
 #include "SlateOptMacros.h"
@@ -58,6 +59,8 @@ public:
 		WeakAssetInfoProvider = InWeakAssetInfoProvider;
 
 		WeakItem = MoveTemp(InItem);
+		bActorNameCached = false;
+		CachedActorName = FText::GetEmpty();
 		STableRow<TSharedPtr<FAssetInfoNode>>::Construct(
 			STableRow<TSharedPtr<FAssetInfoNode>>::FArguments()
 			.Style(&NoBackgroundRowStyle)
@@ -116,14 +119,53 @@ public:
 private:
 	FText GetAssetNameText() const
 	{
-		TSharedPtr<FAssetInfoNode> Item = WeakItem.Pin();
-		return Item.IsValid() ? FText::FromString(Item->Actor.Path.GetSubPathString()) : FText::GetEmpty();
+		if (!bActorNameCached)
+		{
+			TSharedPtr<FAssetInfoNode> Item = WeakItem.Pin();
+			if (Item.IsValid())
+			{
+				bActorNameCached = true;
+				FString Name;
+				if (UObject* Obj = Item->Actor.Path.ResolveObject())
+				{
+					if (AActor* Actor = Cast<AActor>(Obj))
+					{
+						Name = Actor->GetActorLabel();
+					}
+				}
+				if (Name.IsEmpty())
+				{
+					// Fallback: strip "PersistentLevel." prefix from sub-path.
+					FString SubPath = Item->Actor.Path.GetSubPathString();
+					int32 LastDotIndex;
+					if (SubPath.FindLastChar(TEXT('.'), LastDotIndex))
+					{
+						Name = SubPath.Mid(LastDotIndex + 1);
+					}
+					else
+					{
+						Name = MoveTemp(SubPath);
+					}
+				}
+				CachedActorName = FText::FromString(MoveTemp(Name));
+			}
+		}
+		return CachedActorName;
 	}
 
 	FText GetAssetTooltipText() const
 	{
 		TSharedPtr<FAssetInfoNode> Item = WeakItem.Pin();
-		return Item.IsValid() ? FText::FromString(Item->Actor.Path.GetAssetPathString()) : FText::GetEmpty();
+		if (!Item.IsValid())
+		{
+			return FText::GetEmpty();
+		}
+
+		const FString SubPath = Item->Actor.Path.GetSubPathString();
+		const FString Path = SubPath.IsEmpty()
+			? Item->Actor.Path.GetAssetPathString()
+			: Item->Actor.Path.GetAssetPathString() + TEXT(".") + SubPath;
+		return FText::FromString(Path);
 	}
 
 	bool IsBrowseToAssetEnabled() const
@@ -169,6 +211,8 @@ private:
 private:
 	TWeakPtr<FAssetInfoNode> WeakItem;
 	TWeakPtr<IAssetInfoProvider> WeakAssetInfoProvider;
+	mutable bool bActorNameCached = false;
+	mutable FText CachedActorName;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -199,42 +243,54 @@ void SObjectDetailsView::Construct(const FArguments& InArgs)
 
 		+ SVerticalBox::Slot()
 		.AutoHeight()
-		.HAlign(HAlign_Left)
 		.Padding(FMargin(8.0f, 8.0f, 8.0f, 4.0f))
 		[
-			SNew(STextBlock)
-			.Font(FAppStyle::Get().GetFontStyle("Font.Large"))
-			.ColorAndOpacity(this, &SObjectDetailsView::GetTitleColor)
-			.Text(this, &SObjectDetailsView::GetTitleText)
-			.ToolTipText(this, &SObjectDetailsView::GetTitleToolTipText)
-		]
+			SNew(SHorizontalBox)
 
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.HAlign(HAlign_Left)
-		.Padding(FMargin(8.0f, 0.0f, 8.0f, 4.0f))
-		[
-			SNew(STextBlock)
-			.Text(this, &SObjectDetailsView::GetSubTitleText)
-			.ToolTipText(this, &SObjectDetailsView::GetSubTitleToolTipText)
-		]
-
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.HAlign(HAlign_Left)
-		.Padding(FMargin(8.0f, 4.0f, 8.0f, 4.0f))
-		[
-			SNew(SBox)
-			.Visibility(this, &SObjectDetailsView::GetThumbnailVisibility)
-			.WidthOverride(50.0f)
-			.HeightOverride(50.0f)
-			.ToolTipText(this, &SObjectDetailsView::GetThumbnailToolTipText)
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.VAlign(VAlign_Center)
 			[
-				SNew(SBorder)
-				.BorderBackgroundColor(FSlateColor::UseForeground())
+				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
 				[
-					SNew(SImage)
-					.Image(this, &SObjectDetailsView::GetThumbnail)
+					SNew(STextBlock)
+					.Font(FAppStyle::Get().GetFontStyle("Font.Large"))
+					.ColorAndOpacity(this, &SObjectDetailsView::GetTitleColor)
+					.Text(this, &SObjectDetailsView::GetTitleText)
+					.ToolTipText(this, &SObjectDetailsView::GetTitleToolTipText)
+					.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+				]
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(STextBlock)
+					.Text(this, &SObjectDetailsView::GetSubTitleText)
+					.ToolTipText(this, &SObjectDetailsView::GetSubTitleToolTipText)
+					.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+				]
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(8.0f, 0.0f, 0.0f, 0.0f))
+			[
+				SNew(SBox)
+				.Visibility(this, &SObjectDetailsView::GetThumbnailVisibility)
+				.WidthOverride(50.0f)
+				.HeightOverride(50.0f)
+				.ToolTipText(this, &SObjectDetailsView::GetThumbnailToolTipText)
+				[
+					SNew(SBorder)
+					.BorderBackgroundColor(FSlateColor::UseForeground())
+					[
+						SNew(SImage)
+						.Image(this, &SObjectDetailsView::GetThumbnail)
+					]
 				]
 			]
 		]
