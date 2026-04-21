@@ -530,14 +530,32 @@ namespace Gauntlet
 		}
 
 		/// <summary>
+		/// Add an event to the current phase or test node if no phase has started
+		/// </summary>
+		/// <param name="Level"></param>
+		/// <param name="Message"></param>
+		/// <param name="Args"></param>
+		private void AddEvent(Logging.LogLevel Level, string Message, params object[] Args)
+		{
+			Phase? Phase = Instance?._Phases?.Current;
+			if (Phase != null)
+			{
+				Phase.AddEvent(Level, Message, Args);
+			}
+			else
+			{
+				Instance?._TestNode?.AddTestEvent(new UnrealTestEvent(Level, Message, Args));
+			}
+		}
+
+		/// <summary>
 		/// Report a test-halting error that is NOT directly related to the behavior that is being tested.
 		/// </summary>
 		/// <param name="Message"></param>
 		/// <param name="Args"></param>
 		public void Interrupt(string Message, params object[] Args)
 		{
-			Instance?._Phases?.Current?.AddEvent(Logging.LogLevel.Critical, Message, Args);
-			Instance?._TestNode?.AddTestEvent(new UnrealTestEvent(EventSeverity.Fatal, Message, Args));
+			AddEvent(Logging.LogLevel.Critical, Message, Args);
 			
 			if (_TestNode == null || !_TestNode.LogWarningsAndErrorsAfterSummary)
 			{
@@ -557,8 +575,7 @@ namespace Gauntlet
 		/// <param name="Args"></param>
 		public void Failure(string Message, params object[] Args)
 		{
-			Instance?._Phases?.Current?.AddEvent(Logging.LogLevel.Error, Message, Args);
-			Instance?._TestNode?.AddTestEvent(new UnrealTestEvent(EventSeverity.Error, Message, Args));
+			AddEvent(Logging.LogLevel.Error, Message, Args);
 
 			if (_TestNode == null || !_TestNode.LogWarningsAndErrorsAfterSummary)
 			{
@@ -589,8 +606,7 @@ namespace Gauntlet
 		/// <param name="Args"></param>
 		public void Warning(EventId EventId, string Message, params object[] Args)
 		{
-			Instance?._Phases?.Current?.AddEvent(Logging.LogLevel.Warning, Message, Args);
-			Instance?._TestNode?.AddTestEvent(new UnrealTestEvent(EventSeverity.Warning, Message, Args));
+			AddEvent(Logging.LogLevel.Warning, Message, Args);
 
 			if (_TestNode == null || !_TestNode.LogWarningsAndErrorsAfterSummary)
 			{
@@ -605,8 +621,7 @@ namespace Gauntlet
 		/// <param name="Args"></param>
 		public void Info(string Message, params object[] Args)
 		{
-			Instance?._Phases?.Current?.AddEvent(Logging.LogLevel.Information, Message, Args);
-			Instance?._TestNode?.AddTestEvent(new UnrealTestEvent(EventSeverity.Info, Message, Args));
+			AddEvent(Logging.LogLevel.Information, Message, Args);
 			Log.Info(KnownLogEvents.Gauntlet_TestEvent, Message, Args);
 		}
 	}
