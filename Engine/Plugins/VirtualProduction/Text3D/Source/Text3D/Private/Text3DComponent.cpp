@@ -78,6 +78,17 @@ void UText3DComponent::OnComponentDestroyed(bool bInDestroyingHierarchy)
 		BuildSystem->RemoveTextBuild(this);
 	}
 
+	if (GUndo)
+	{
+		if (TextRenderer)
+		{
+			TextRenderer->Modify();
+			TextRenderer->Clear();
+			TextRenderer->Destroy();
+			TextRenderer = nullptr;
+		}
+	}
+
 	TransformUpdated.RemoveAll(this);
 }
 

@@ -48,8 +48,10 @@ class FTextBuilder
 	{
 		/** Text3D extension being built */
 		TObjectPtr<UText3DExtensionBase> Object = nullptr;
-		/** Remaining flags left for the build phase. Resets every phase change. */
-		EText3DRendererFlags FlagsLeft = EText3DRendererFlags::None;
+		/** Remaining flags left for the pre renderer phase.*/
+		EText3DRendererFlags PreRendererFlagsLeft = EText3DRendererFlags::None;
+		/** Remaining flags left for the post renderer phase. */
+		EText3DRendererFlags PostRendererFlagsLeft = EText3DRendererFlags::None;
 		/** Whether the extension is active, or has completed and is not needed for the rest of the renderer updates */
 		bool bActive = true;
 	};
@@ -140,7 +142,6 @@ private:
 	bool IsWithinBudget() const;
 
 	EBuildResult IterateExtensions(TFunctionRef<bool(FExtensionElement&)> InFunc);
-	EBuildResult IterateExtensions(TFunctionRef<bool(FExtensionElement&, const UE::Text3D::Renderer::FUpdateParameters&)> InFunc);
 
 	/** Phase 1 - calls BeginBuild on the component and gathers the component's extensions */
 	EBuildResult PrepareComponent();
@@ -185,7 +186,7 @@ private:
 	/** Renderer flags for the built */
 	EText3DRendererFlags Flags = EText3DRendererFlags::None;
 
-	/** Remaining renderer flags for the current phase. Reset on every phase change */
+	/** Remaining renderer flags used exclusively for the renderer phase */
 	EText3DRendererFlags FlagsLeft = EText3DRendererFlags::None;
 
 	/** Current renderer flag. Relevant only to the renderer phases. Does not reset on phase change. */

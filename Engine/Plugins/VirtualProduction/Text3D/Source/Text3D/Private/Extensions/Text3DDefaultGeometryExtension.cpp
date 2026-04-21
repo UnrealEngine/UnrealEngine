@@ -200,9 +200,11 @@ void UText3DDefaultGeometryExtension::PrepareBuild(EText3DRendererFlags InUpdate
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UText3DDefaultGeometryExtension::PrepareRebuild);
 
-	const UText3DComponent* TextComponent = GetText3DComponent();
-	const int32 TypefaceIndex = TextComponent->GetTypeFaceIndex();
+	// Refresh typeface to ensure type face index is up-to-date.
+	UText3DComponent* const TextComponent = GetText3DComponent();
+	TextComponent->RefreshTypeface();
 
+	const int32 TypefaceIndex = TextComponent->GetTypeFaceIndex();
 	if (TypefaceIndex == INDEX_NONE)
 	{
 		const UFont* Font = TextComponent->GetFont();
