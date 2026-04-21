@@ -308,10 +308,16 @@ FPCGKernelParamLayout FPCGKernelParamLayout::Build(const TArray<FPCGKernelOverri
 	FShaderParametersMetadataBuilder TempBuilder;
 	TArray<FShaderParametersMetadata*> TempNestedStructs;
 
+	// Name strings must outlive TempMetadata (FShaderParametersMetadata stores raw TCHAR* pointers).
+	// Param.Label.ToString() returns a temporary FString, so we must store the strings here.
+	TArray<FString> TempNames;
+	TempNames.Reserve(InParams.Num());
+
 	for (const FPCGKernelOverridableParam& Param : InParams)
 	{
+		TempNames.Add(Param.Label.ToString());
 		const FPCGKernelOverridableParamTypeInfo& TypeInfo = FPCGKernelOverridableParamTypeInfo::Get(Param.UnderlyingType);
-		ComputeFramework::AddParamForType(TempBuilder, *Param.Label.ToString(), TypeInfo.GetShaderValueType(/*bForShaderParamStruct=*/true), TempNestedStructs);
+		ComputeFramework::AddParamForType(TempBuilder, *TempNames.Last(), TypeInfo.GetShaderValueType(/*bForShaderParamStruct=*/true), TempNestedStructs);
 	}
 
 	FShaderParametersMetadata* TempMetadata = TempBuilder.Build(FShaderParametersMetadata::EUseCase::ShaderParameterStruct, TEXT("Temp"));
