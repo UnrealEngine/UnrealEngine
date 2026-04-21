@@ -110,9 +110,14 @@ namespace EpicGames.UHT.Parsers
 
 					specifiers.ParseDeferred();
 
+					UhtCompilerDirective compilerDirective = topScope.HeaderParser.GetCurrentCompositeCompilerDirective();
+					classObj.DefineScope |= compilerDirective.GetDefaultDefineScopes();
+
 					// Handle verse default settings
 					if (classObj.IsVerseField)
 					{
+						classObj.MetaData.Add(UhtNames.IsBlueprintBase, "false");
+						classObj.MetaData.Add(UhtNames.DisplayName, classObj.VerseName!);
 						classObj.ClassFlags |= EClassFlags.EditInlineNew | EClassFlags.HasInstancedReference;
 					}
 
