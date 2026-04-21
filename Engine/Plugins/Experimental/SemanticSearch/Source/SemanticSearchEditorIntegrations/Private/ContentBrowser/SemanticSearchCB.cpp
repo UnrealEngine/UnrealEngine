@@ -99,9 +99,24 @@ namespace Private
 
 		}
 
+		// Gate hybrid SearchAsync on receiving the full item set: running the
+		// vector/BM25 query before OnItemsAvailable has delivered everything would
+		// filter against a partial IDFilter and permanently drop the unseen assets
+		// from the ranking.  We flip the flag here and drain any embedding that
+		// raced ahead of it.
 		virtual void OnAllKnownItemsAvailableImplementation() override
 		{
+			bAllKnownItemsAvailable = true;
 
+			if (!PendingQueryEmbedding.IsSet())
+			{
+				return;
+			}
+
+			TArray<float> Embedding = MoveTemp(*PendingQueryEmbedding);
+			const uint32 Epoch = PendingQueryEmbeddingEpoch;
+			PendingQueryEmbedding.Reset();
+			OnQueryEmbeddingReady(MoveTemp(Embedding), Epoch);
 		}
 
 	protected:
@@ -118,6 +133,8 @@ namespace Private
 			CurrentItems.Reset();
 			LastMatchedItems.Reset();
 			bHasActiveResults = false;
+			bAllKnownItemsAvailable = false;
+			PendingQueryEmbedding.Reset();
 
 			if (ActiveQuery.IsEmpty())
 			{
@@ -232,6 +249,22 @@ namespace Private
 
 		void OnQueryEmbeddingReady(TArray<float> QueryEmbedding, uint32 Epoch)
 		{
+			if (ActiveEpoch != Epoch)
+			{
+				return;
+			}
+
+			// Hold the embedding until OnAllKnownItemsAvailableImplementation fires
+			// — otherwise the IDFilter we build below only reflects the batches of
+			// items that have arrived so far, and SearchAsync will exclude the
+			// rest.  The drain happens in OnAllKnownItemsAvailableImplementation.
+			if (!bAllKnownItemsAvailable)
+			{
+				PendingQueryEmbedding = MoveTemp(QueryEmbedding);
+				PendingQueryEmbeddingEpoch = Epoch;
+				return;
+			}
+
 			if (CurrentItems.IsEmpty())
 			{
 				bHasInFlightRequest = false;
@@ -434,11 +467,14 @@ namespace Private
 		FText ActiveQuery;
 		TArray<TSharedPtr<FAssetViewItem>> CurrentItems;
 		TArray<TSharedPtr<FAssetViewItem>> LastMatchedItems;
+		TOptional<TArray<float>> PendingQueryEmbedding;
+		uint32 PendingQueryEmbeddingEpoch = 0;
 		uint32 ActiveEpoch = 0;
 		int32 InFlightPassThroughBatches = 0;
 		bool bHasInFlightRequest = false;
 		bool bHasActiveResults = false;
 		bool bIsSimilaritySearch = false;
+		bool bAllKnownItemsAvailable = false;
 	};
 
 	// ---------------------------------------------------------------------------
