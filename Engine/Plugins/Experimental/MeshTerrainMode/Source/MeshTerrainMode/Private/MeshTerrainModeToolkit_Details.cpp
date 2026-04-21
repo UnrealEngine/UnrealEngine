@@ -56,6 +56,17 @@ FToolWidget_DragBoxPosition FMeshTerrainModeToolkit::GetDetailsOverlayPosition()
 	}
 	return OverlayPosition;
 }
+	
+TOptional<FVector2f> FMeshTerrainModeToolkit::GetDetailsOverlaySize() const
+{
+	TOptional<FVector2f> OverlaySize;
+	UMeshTerrainModeCustomizationSettings* UISettings = GetMutableDefault<UMeshTerrainModeCustomizationSettings>();
+	if (UISettings->DetailsOverlaySize != FVector2f::ZeroVector)
+	{
+		OverlaySize = UISettings->DetailsOverlaySize;
+	}
+	return OverlaySize;
+}
 
 void FMeshTerrainModeToolkit::MakeDetailsOverlayWidget()
 {
@@ -87,13 +98,23 @@ void FMeshTerrainModeToolkit::MakeFullDetailsOverlayWidget()
 				UISettings->SaveConfig();
 			})
 		.Visibility(EVisibility::SelfHitTestInvisible)
+		.Resizable(ToolWidgets::EResizeEdges::Right | ToolWidgets::EResizeEdges::Bottom)
+		.ResizeHandleThickness(6.f)
+		.MinimumBoxSize(FVector2f(300.f, 400.f))
+		.OnUserResized_Lambda([this]()
+			{
+				UMeshTerrainModeCustomizationSettings* UISettings = GetMutableDefault<UMeshTerrainModeCustomizationSettings>();
+				TOptional<FVector2f> OverlaySize = DetailsOverlayWidget->GetBoxSize(); 
+				UISettings->DetailsOverlaySize = OverlaySize.IsSet() ? OverlaySize.GetValue() : FVector2f::ZeroVector;
+				UISettings->SaveConfig();
+			})
 		.Content()
 		[
 			SNew(SBorder)
 			.BorderImage(OverlayBrush)
 			.Padding(2.f, 4.f, 2.f, 2.f)
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Bottom)
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Fill)
 			[
 				SNew(SBox)
 				.WidthOverride(300.f)
@@ -159,12 +180,15 @@ void FMeshTerrainModeToolkit::MakeFullDetailsOverlayWidget()
 		];
 }
 
-void FMeshTerrainModeToolkit::UpdateDetailsOverlayWidgetPosition() const
+void FMeshTerrainModeToolkit::UpdateDetailsOverlayWidget() const
 {
 	if (DetailsOverlayWidget.IsValid())
 	{
 		const FToolWidget_DragBoxPosition OverlayPosition = GetDetailsOverlayPosition();
-		DetailsOverlayWidget->RestoreFromDragBoxPosition(OverlayPosition);
+		DetailsOverlayWidget->SetDragBoxPosition(OverlayPosition);
+		
+		const TOptional<FVector2f> OverlaySize = GetDetailsOverlaySize();
+		DetailsOverlayWidget->SetBoxSize(OverlaySize);
 	}
 }
 
@@ -195,12 +219,28 @@ void FMeshTerrainModeToolkit::MakeSectionedDetailsOverlayWidget()
 		];
 	
 	SAssignNew(DetailsOverlayWidget, UE::ToolWidgets::SDraggableBoxOverlay)
-		.IsDraggable(false)
+		.IsDraggable(true)
 		.Cursor(EMouseCursor::Default)
 		.HAlign(OverlayPosition.HAlign)
 		.VAlign(OverlayPosition.VAlign)
 		.InitialAlignmentOffset(OverlayPosition.RelativeOffset)
+		.OnUserDraggedToNewPosition_Lambda([this]()
+			{
+				UMeshTerrainModeCustomizationSettings* UISettings = GetMutableDefault<UMeshTerrainModeCustomizationSettings>();
+				UISettings->DetailsOverlayPosition = DetailsOverlayWidget->GetDragBoxPosition();
+				UISettings->SaveConfig();
+			})
 		.Visibility(EVisibility::SelfHitTestInvisible)
+		.Resizable(ToolWidgets::EResizeEdges::Right | ToolWidgets::EResizeEdges::Bottom)
+		.ResizeHandleThickness(6.f)
+		.MinimumBoxSize(FVector2f(300.f, 400.f))
+		.OnUserResized_Lambda([this]()
+			{
+				UMeshTerrainModeCustomizationSettings* UISettings = GetMutableDefault<UMeshTerrainModeCustomizationSettings>();
+				TOptional<FVector2f> OverlaySize = DetailsOverlayWidget->GetBoxSize(); 
+				UISettings->DetailsOverlaySize = OverlaySize.IsSet() ? OverlaySize.GetValue() : FVector2f::ZeroVector;
+				UISettings->SaveConfig();
+			})
 		.Content()
 		[
 			SNew(SBorder)
@@ -261,7 +301,7 @@ void FMeshTerrainModeToolkit::RebuildSectionedDetailsOverlayWidget()
 		GetToolkitHost()->RemoveViewportOverlayWidget(DetailsOverlayWidget.ToSharedRef());
 		if (bShowDetailsOverlayWidget || QuickSettingsWidget->ShowingDetailsView())
 		{
-			UpdateDetailsOverlayWidgetPosition();
+			UpdateDetailsOverlayWidget();
 			GetToolkitHost()->AddViewportOverlayWidget(DetailsOverlayWidget.ToSharedRef());
 		}
 	}
