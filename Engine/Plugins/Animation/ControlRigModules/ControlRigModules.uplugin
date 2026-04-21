@@ -27,6 +27,14 @@
 		{
 			"Name": "RigVM",
 			"Enabled": true
+		},
+		{
+			"Name": "ControlRigPhysics",
+			"Enabled": true
+		},
+		{
+			"Name": "PhysicsControl",
+			"Enabled": true
 		}
 	],
 	"NoCode": true
