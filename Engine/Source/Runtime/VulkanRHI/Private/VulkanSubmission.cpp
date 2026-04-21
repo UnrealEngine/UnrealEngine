@@ -317,11 +317,12 @@ IRHICommandContext* FVulkanDynamicRHI::RHIGetParallelCommandContext(FRHIParallel
 			: nullptr;
 
 		const int32 ContextIndex = VulkanParallelRenderPassInfo->NumParallelContexts++;
-		if (ContextIndex < 2)
+		if (ContextIndex == 0)
 		{
-			// Make sure to create bookends (first context who only suspends, last context who only resumes)
+			// The first context has nothing to resume, it only needs the suspend flag
+			// NOTE: a dummy pass will be created to resume without suspending at the end
 			VkRenderingInfo RenderingInfo = VulkanParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo;
-			RenderingInfo.flags = (ContextIndex == 0) ? VK_RENDERING_SUSPENDING_BIT : VK_RENDERING_RESUMING_BIT;
+			RenderingInfo.flags = VK_RENDERING_SUSPENDING_BIT;
 			ParallelCommandContext->GetCommandBuffer().BeginDynamicRendering(RenderingInfo, OptionalTimestampQueryPool);
 		}
 		else
