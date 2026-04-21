@@ -226,10 +226,16 @@ bool FGatherTextFromPackagesConfiguration::Validate(const bool bIsEngineTarget, 
 		FText ElementError;
 		return !(Element.Validate(bIsEngineTarget, ElementError));
 	};
+	const auto& InvalidMetaDataKeySpecificationPredicate = [bIsEngineTarget](const FMetaDataKeyGatherSpecification& Element) -> bool
+	{
+		FText ElementError;
+		return !(Element.Validate(bIsEngineTarget, ElementError));
+	};
 
 	if (IncludePathWildcards.Num() > 0 && !IncludePathWildcards.ContainsByPredicate(InvalidIncludePathPredicate) &&
 		!ExcludePathWildcards.ContainsByPredicate(InvalidExcludePathPredicate) &&
-		FileExtensions.Num() > 0 && !FileExtensions.ContainsByPredicate(InvalidFileExtensionPredicate))
+		FileExtensions.Num() > 0 && !FileExtensions.ContainsByPredicate(InvalidFileExtensionPredicate) &&
+		!MetadataKeySpecifications.ContainsByPredicate(InvalidMetaDataKeySpecificationPredicate))
 	{
 		return true;
 	}

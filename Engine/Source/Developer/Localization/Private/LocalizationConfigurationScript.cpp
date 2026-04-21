@@ -404,6 +404,44 @@ namespace LocalizationConfigurationScript
 			}
 			ConfigSection.Add(TEXT("ShouldExcludeDerivedClasses"), Target->Settings.GatherFromPackages.ShouldExcludeDerivedClasses ? TEXT("true") : TEXT("false"));
 
+			// Key Specifications
+			for (const FMetaDataKeyGatherSpecification& Specification : Target->Settings.GatherFromPackages.MetadataKeySpecifications)
+			{
+				ConfigSection.Add(TEXT("MetadataInputKeys"), Specification.MetaDataKey.Name);
+				ConfigSection.Add(TEXT("MetadataOutputNamespaces"), Specification.TextNamespace);
+				ConfigSection.Add(TEXT("MetadataOutputKeys"), Specification.TextKeyPattern.Pattern);
+			}
+
+			// Field Type Filters
+			for (const FString& FieldTypeToInclude : Target->Settings.GatherFromPackages.MetadataFieldTypesToInclude)
+			{
+				ConfigSection.Add(TEXT("MetadataFieldTypesToInclude"), FieldTypeToInclude);
+			}
+			for (const FString& FieldTypeToExclude : Target->Settings.GatherFromPackages.MetadataFieldTypesToExclude)
+			{
+				ConfigSection.Add(TEXT("MetadataFieldTypesToExclude"), FieldTypeToExclude);
+			}
+
+			// Field Owner Type Filters
+			for (const FString& FieldOwnerTypeToInclude : Target->Settings.GatherFromPackages.MetadataFieldOwnerTypesToInclude)
+			{
+				ConfigSection.Add(TEXT("MetadataFieldOwnerTypesToInclude"), FieldOwnerTypeToInclude);
+			}
+			for (const FString& FieldOwnerTypeToExclude : Target->Settings.GatherFromPackages.MetadataFieldOwnerTypesToExclude)
+			{
+				ConfigSection.Add(TEXT("MetadataFieldOwnerTypesToExclude"), FieldOwnerTypeToExclude);
+			}
+
+			// Field Outer Type Filters
+			for (const FString& FieldOuterTypeToInclude : Target->Settings.GatherFromPackages.MetadataFieldOuterTypesToInclude)
+			{
+				ConfigSection.Add(TEXT("MetadataFieldOuterTypesToInclude"), FieldOuterTypeToInclude);
+			}
+			for (const FString& FieldOuterTypeToExclude : Target->Settings.GatherFromPackages.MetadataFieldOuterTypesToExclude)
+			{
+				ConfigSection.Add(TEXT("MetadataFieldOuterTypesToExclude"), FieldOuterTypeToExclude);
+			}
+
 			ConfigSection.Add( TEXT("ShouldGatherFromEditorOnlyData"), Target->Settings.GatherFromPackages.ShouldGatherFromEditorOnlyData ? TEXT("true") : TEXT("false") );
 			ConfigSection.Add( TEXT("SkipGatherCache"), Target->Settings.GatherFromPackages.SkipGatherCache ? TEXT("true") : TEXT("false") );
 

@@ -13,9 +13,13 @@
 #include "DistanceFieldAtlas.h"
 #include "Editor.h"
 #include "EditorWorldUtils.h"
+#include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/Level.h"
+#include "Engine/UserDefinedEnum.h"
 #include "Engine/World.h"
 #include "Framework/Commands/Commands.h"
+#include "GatherTextMetaDataHelper.h"
 #include "HAL/FileManager.h"
 #include "ICollectionContainer.h"
 #include "ICollectionManager.h"
@@ -41,6 +45,7 @@
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "Serialization/PropertyLocalizationDataGathering.h"
 #include "ShaderCompiler.h"
+#include "StructUtils/UserDefinedStruct.h"
 #include "Sound/DialogueWave.h"
 #include "Templates/UniquePtr.h"
 #include "UnrealEdMisc.h"
@@ -1439,8 +1444,27 @@ void UGatherTextFromAssetsCommandlet::ProcessAndRemoveCachedPackages(const TMap<
 			*FileReader << PackageFileSummary;
 			FileReader->SetCustomVersions(PackageFileSummary.GetCustomVersionContainer());
 
+			// Determine whether this package must be gathered locally (not by workers).
+			// Metadata text from Blueprint/UserDefinedStruct/UserDefinedEnum is written directly to the manifest
+			// via GatherManifestHelper->AddSourceText(), which is not available in worker processes.
+			if (MetaDataHelper && MetaDataHelper->IsConfigured())
+			{
+				TArray<FAssetData> AllAssetDataInPackage;
+				IAssetRegistry::GetChecked().GetAssetsByPackageName(PackagePendingGather.PackageName, AllAssetDataInPackage, /*bIncludeOnlyOnDiskAssets*/true);
+				for (const FAssetData& AssetData : AllAssetDataInPackage)
+				{
+					if (AssetData.IsInstanceOf(UBlueprint::StaticClass()) ||
+						AssetData.AssetClassPath == UUserDefinedStruct::StaticClass()->GetClassPathName() ||
+						AssetData.AssetClassPath == UUserDefinedEnum::StaticClass()->GetClassPathName())
+					{
+						PackagePendingGather.bRequiresMetaDataGather = true;
+						break;
+					}
+				}
+			}
+
 			PackagePendingGather.PackageLocalizationId = PackageFileSummary.LocalizationId;
-			PackagePendingGather.PackageLocCacheState = CalculatePackageLocCacheState(PackageFileSummary, PackagePendingGather.PackageName, bIsExternalActorPackage);
+			PackagePendingGather.PackageLocCacheState = CalculatePackageLocCacheState(PackageFileSummary, PackagePendingGather.PackageName, bIsExternalActorPackage, PackagePendingGather.bRequiresMetaDataGather);
 
 			// Read the cached localization data
 			if (PackagePendingGather.PackageLocCacheState == EPackageLocCacheState::Cached && PackageFileSummary.GatherableTextDataOffset > 0)
@@ -1515,7 +1539,7 @@ void UGatherTextFromAssetsCommandlet::ProcessAndRemoveCachedPackages(const TMap<
 					if (PackageNameStr.ToView().Contains(FPackagePath::GetExternalActorsFolderName()))
 					{
 						TArray<FAssetData> ActorsInPackage;
-						IAssetRegistry::GetChecked().GetAssetsByPackageName(PackagePendingGather.PackageName, ActorsInPackage);
+						IAssetRegistry::GetChecked().GetAssetsByPackageName(PackagePendingGather.PackageName, ActorsInPackage, /*bIncludeOnlyOnDiskAssets*/true);
 						for (const FAssetData& ActorInPackage : ActorsInPackage)
 						{
 							if (TUniquePtr<FWorldPartitionActorDesc> ActorDesc = FWorldPartitionActorDescUtils::GetActorDescriptorFromAssetData(ActorInPackage))
@@ -1725,6 +1749,34 @@ bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 		}
 		WorkerDirector.TickWorkers();
 
+		if (PackagePendingGather.bRequiresMetaDataGather)
+		{
+			check(MetaDataHelper && MetaDataHelper->IsConfigured());
+
+			// Gather metadata from BlueprintGeneratedClass, UserDefinedStruct, and UserDefinedEnum top-level objects in the package.
+			// These are script-defined types whose field metadata (UPROPERTY display names etc) is not captured by
+			// FPropertyLocalizationDataGatherer. The gathered text is written directly to the manifest.
+			ForEachObjectWithOuter(Package, 
+				[this](UObject* Object)
+				{
+					if (UBlueprintGeneratedClass* BlueprintClass = Cast<UBlueprintGeneratedClass>(Object))
+					{
+						if (!FNameBuilder(BlueprintClass->GetFName()).ToView().StartsWith(TEXTVIEW("SKEL_")))
+						{
+							MetaDataHelper->GatherTextFromField(BlueprintClass);
+						}
+					}
+					else if (UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(Object))
+					{
+						MetaDataHelper->GatherTextFromField(UserDefinedStruct);
+					}
+					else if (UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(Object))
+					{
+						MetaDataHelper->GatherTextFromField(UserDefinedEnum);
+					}
+				}, EGetObjectsFlags::None);
+		}
+
 		if (UE::Private::GatherTextFromAssetsCommandlet::GatherTextFromPackage(Package, PackagePendingGather.bIsMapPackage, PackagePendingGather.ExternalActors, PackagePendingGather.ExternalPackages, /*bGatherFromPrimaryPackage*/true, /*bGatherFromExternalPackages*/false, GatherableTextDataArray))
 		{
 			UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "[%6.2f%%] Gathering package: '%ls'...", PercentageComplete, *PackageNameStr);
@@ -1844,7 +1896,7 @@ void UGatherTextFromAssetsCommandlet::ReportStaleGatherCache(TArray<FName>& InPa
 	}
 }
 
-UGatherTextFromAssetsCommandlet::EPackageLocCacheState UGatherTextFromAssetsCommandlet::CalculatePackageLocCacheState(const FPackageFileSummary& PackageFileSummary, const FName PackageName, bool bIsExternalActorPackage) const
+UGatherTextFromAssetsCommandlet::EPackageLocCacheState UGatherTextFromAssetsCommandlet::CalculatePackageLocCacheState(const FPackageFileSummary& PackageFileSummary, const FName PackageName, bool bIsExternalActorPackage, bool bRequiresMetaDataGather) const
 {
 	// Have we been asked to skip the cache of text that exists in the header of newer packages?
 	if (bSkipGatherCache && PackageFileSummary.GetFileVersionUE() >= VER_UE4_SERIALIZE_TEXT_IN_PACKAGES)
@@ -1876,7 +1928,7 @@ UGatherTextFromAssetsCommandlet::EPackageLocCacheState UGatherTextFromAssetsComm
 	else if (PackageFileSummary.GetFileVersionUE() < VER_UE4_DIALOGUE_WAVE_NAMESPACE_AND_CONTEXT_CHANGES)
 	{
 		TArray<FAssetData> AllAssetDataInSamePackage;
-		IAssetRegistry::GetChecked().GetAssetsByPackageName(PackageName, AllAssetDataInSamePackage);
+		IAssetRegistry::GetChecked().GetAssetsByPackageName(PackageName, AllAssetDataInSamePackage, /*bIncludeOnlyOnDiskAssets*/true);
 		for (const FAssetData& AssetData : AllAssetDataInSamePackage)
 		{
 			if (AssetData.AssetClassPath == UDialogueWave::StaticClass()->GetClassPathName())
@@ -1892,6 +1944,14 @@ UGatherTextFromAssetsCommandlet::EPackageLocCacheState UGatherTextFromAssetsComm
 		{
 			return EPackageLocCacheState::Uncached_TooOld;
 		}
+	}
+
+	// If metadata gathering is configured, Blueprint/UserDefinedStruct/UserDefinedEnum packages must be fully
+	// loaded because their field metadata is not captured in the gather cache.
+	if (bRequiresMetaDataGather)
+	{
+		check(MetaDataHelper && MetaDataHelper->IsConfigured());
+		return EPackageLocCacheState::Uncached_NoCache;
 	}
 
 	// If this package doesn't have any cached data, then we have to load it for gather
@@ -2362,6 +2422,56 @@ bool UGatherTextFromAssetsCommandlet::ConfigureFromScript(const FString& GatherT
 		MaxUsedMemoryBytes = MaxUsedMemoryMB * 1024LL * 1024LL;
 	}
 
+	// MetaData gathering configuration (InputKeys/OutputNamespaces/OutputKeys and field type filters)
+	// Only active when InputKeys is non-empty. Metadata is gathered from Blueprint/UserDefinedStruct/UserDefinedEnum assets.
+	{
+		TArray<FString> InputKeys;
+		TArray<FString> OutputNamespaces;
+		TArray<FString> OutputKeys;
+		GetStringArrayFromConfig(*SectionName, TEXT("MetadataInputKeys"), InputKeys, GatherTextConfigPath);
+		GetStringArrayFromConfig(*SectionName, TEXT("MetadataOutputNamespaces"), OutputNamespaces, GatherTextConfigPath);
+		GetStringArrayFromConfig(*SectionName, TEXT("MetadataOutputKeys"), OutputKeys, GatherTextConfigPath);
+
+		if (InputKeys.Num() > 0)
+		{
+			MetaDataHelper = MakePimpl<FGatherTextMetaDataHelper>(GatherManifestHelper);
+			MetaDataHelper->SetGatherParameters(MoveTemp(InputKeys), MoveTemp(OutputNamespaces), MoveTemp(OutputKeys));
+
+			MetaDataHelper->SetShouldGatherFromEditorOnlyData(bShouldGatherFromEditorOnlyData);
+
+			TArray<FString> FieldTypesToInclude;
+			GetStringArrayFromConfig(*SectionName, TEXT("MetadataFieldTypesToInclude"), FieldTypesToInclude, GatherTextConfigPath);
+			MetaDataHelper->SetFieldTypesFromStrings(FieldTypesToInclude, /*bInclude*/true, TEXT("MetadataFieldTypesToInclude"));
+
+			TArray<FString> FieldTypesToExclude;
+			GetStringArrayFromConfig(*SectionName, TEXT("MetadataFieldTypesToExclude"), FieldTypesToExclude, GatherTextConfigPath);
+			MetaDataHelper->SetFieldTypesFromStrings(FieldTypesToExclude, /*bInclude*/false, TEXT("MetadataFieldTypesToExclude"));
+
+			TArray<FString> FieldOwnerTypesToInclude;
+			GetStringArrayFromConfig(*SectionName, TEXT("MetadataFieldOwnerTypesToInclude"), FieldOwnerTypesToInclude, GatherTextConfigPath);
+			MetaDataHelper->SetFieldOwnerTypesFromStrings(FieldOwnerTypesToInclude, /*bInclude*/true, TEXT("MetadataFieldOwnerTypesToInclude"));
+
+			TArray<FString> FieldOwnerTypesToExclude;
+			GetStringArrayFromConfig(*SectionName, TEXT("MetadataFieldOwnerTypesToExclude"), FieldOwnerTypesToExclude, GatherTextConfigPath);
+			MetaDataHelper->SetFieldOwnerTypesFromStrings(FieldOwnerTypesToExclude, /*bInclude*/false, TEXT("MetadataFieldOwnerTypesToExclude"));
+
+			TArray<FString> FieldOuterTypesToInclude;
+			GetStringArrayFromConfig(*SectionName, TEXT("MetadataFieldOuterTypesToInclude"), FieldOuterTypesToInclude, GatherTextConfigPath);
+			MetaDataHelper->SetFieldOuterTypesFromStrings(FieldOuterTypesToInclude, /*bInclude*/true, TEXT("MetadataFieldOuterTypesToInclude"));
+
+			TArray<FString> FieldOuterTypesToExclude;
+			GetStringArrayFromConfig(*SectionName, TEXT("MetadataFieldOuterTypesToExclude"), FieldOuterTypesToExclude, GatherTextConfigPath);
+			MetaDataHelper->SetFieldOuterTypesFromStrings(FieldOuterTypesToExclude, /*bInclude*/false, TEXT("MetadataFieldOuterTypesToExclude"));
+
+			if (NumWorkers > 0)
+			{
+				UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Display, "Workers will not be used for Blueprint/UserDefinedStruct/UserDefinedEnum packages when metadata gathering (InputKeys) is configured, as metadata text must be gathered in the main process.",
+					("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+				);
+			}
+		}
+	}
+
 	return !bHasFatalError;
 }
 
@@ -2392,14 +2502,24 @@ void UGatherTextFromAssetsCommandlet::AssignPackagesToWorkers(TConstArrayView<FG
 				{
 					check(PackagesPendingGather.Num() >= NumPackagesToDistributeToEachWorker);
 
-					// We assign worker packages from the tail of the queue (the front of the array) 
-					// as these packages have the fewest number of dependencies so are the simplest 
-					// to distribute and load, which helps to balance the memory usage between 
+					// We assign worker packages from the tail of the queue (the front of the array)
+					// as these packages have the fewest number of dependencies so are the simplest
+					// to distribute and load, which helps to balance the memory usage between
 					// the main process (which takes the heavy tasks) and the worker processes
-					TArray<FPackagePendingGather> PackagesToReinsert;
+					TArray<FPackagePendingGather> PackagesToReinsertAtFront; // Packages that could not be assigned this tick (retry next tick)
+					TArray<FPackagePendingGather> PackagesToReinsertAtBack;  // Packages requiring local processing (moved to back to avoid blocking workers)
 					for (int32 Index = 0; Index < NumPackagesToDistributeToEachWorker; ++Index)
 					{
 						FPackagePendingGather PackagePendingGather = MoveTemp(PackagesPendingGather[Index]);
+
+						// Packages that require local metadata gathering cannot be distributed to workers,
+						// because metadata text is written directly to the manifest (not via FGatherableTextData).
+						// Move them to the back so they don't block worker distribution on future ticks.
+						if (PackagePendingGather.bRequiresMetaDataGather)
+						{
+							PackagesToReinsertAtBack.Add(MoveTemp(PackagePendingGather));
+							continue;
+						}
 
 						FGatherTextFromAssetsWorkerMessage_PackageRequest PackageRequest;
 						PackageRequest.PackageName = PackagePendingGather.PackageName;
@@ -2417,13 +2537,17 @@ void UGatherTextFromAssetsCommandlet::AssignPackagesToWorkers(TConstArrayView<FG
 						}
 						else
 						{
-							PackagesToReinsert.Add(MoveTemp(PackagePendingGather));
+							PackagesToReinsertAtFront.Add(MoveTemp(PackagePendingGather));
 						}
 					}
 					PackagesPendingGather.RemoveAt(0, NumPackagesToDistributeToEachWorker, EAllowShrinking::No);
-					if (PackagesToReinsert.Num() > 0)
+					if (PackagesToReinsertAtFront.Num() > 0)
 					{
-						PackagesPendingGather.Insert(MoveTemp(PackagesToReinsert), 0);
+						PackagesPendingGather.Insert(MoveTemp(PackagesToReinsertAtFront), 0);
+					}
+					if (PackagesToReinsertAtBack.Num() > 0)
+					{
+						PackagesPendingGather.Append(MoveTemp(PackagesToReinsertAtBack));
 					}
 				}
 			}

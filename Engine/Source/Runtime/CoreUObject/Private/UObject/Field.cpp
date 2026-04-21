@@ -692,7 +692,7 @@ const FText FField::GetMetaDataText(const TCHAR* MetaDataKey, const FTextKey Loc
 	// If attempting to grab the DisplayName metadata, we must correct the source string and output it as a DisplayString for lookup
 	if (DefaultMetaData.IsEmpty() && FString(MetaDataKey) == TEXT("DisplayName"))
 	{
-		DefaultMetaData = FName::NameToDisplayString(GetName(), IsA(FBoolProperty::StaticClass()));
+		DefaultMetaData = FName::NameToDisplayString(GetAuthoredName(), IsA(FBoolProperty::StaticClass()));
 	}
 
 	FText LocalizedMetaData;
@@ -715,7 +715,7 @@ const FText FField::GetMetaDataText(const FName& MetaDataKey, const FTextKey Loc
 	// If attempting to grab the DisplayName metadata, we must correct the source string and output it as a DisplayString for lookup
 	if (DefaultMetaData.IsEmpty() && MetaDataKey == TEXT("DisplayName"))
 	{
-		DefaultMetaData = FName::NameToDisplayString(GetName(), IsA(FBoolProperty::StaticClass()));
+		DefaultMetaData = FName::NameToDisplayString(GetAuthoredName(), IsA(FBoolProperty::StaticClass()));
 	}
 
 	FText LocalizedMetaData;

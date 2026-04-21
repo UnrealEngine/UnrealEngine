@@ -497,7 +497,7 @@ FText UField::GetMetaDataText(const TCHAR* MetaDataKey, const FTextKey Localizat
 	// If attempting to grab the DisplayName metadata, we must correct the source string and output it as a DisplayString for lookup
 	if( DefaultMetaData.IsEmpty() && FCString::Stricmp(MetaDataKey, TEXT("DisplayName")) == 0 )
 	{
-		DefaultMetaData = FName::NameToDisplayString(GetName(), false);
+		DefaultMetaData = FName::NameToDisplayString(GetAuthoredName(), false);
 	}
 
 	FText LocalizedMetaData;
@@ -520,7 +520,7 @@ FText UField::GetMetaDataText(const FName& MetaDataKey, const FTextKey Localizat
 	// If attempting to grab the DisplayName metadata, we must correct the source string and output it as a DisplayString for lookup
 	if( DefaultMetaData.IsEmpty() && MetaDataKey == TEXT("DisplayName") )
 	{
-		DefaultMetaData = FName::NameToDisplayString(GetName(), false);
+		DefaultMetaData = FName::NameToDisplayString(GetAuthoredName(), false);
 	}
 
 	FText LocalizedMetaData;
