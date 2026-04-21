@@ -7,17 +7,12 @@
 #include "Containers/BitArray.h"
 #include "Containers/StringView.h"
 #include "DerivedDataCache.h"
-#include "DerivedDataCacheKeyFilter.h"
 #include "DerivedDataLegacyCacheStore.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Stats/Stats.h"
-#include "Templates/PimplPtr.h"
 
 class FDerivedDataCacheUsageStats;
 class FDerivedDataCacheStatsNode;
-
-namespace UE::DerivedData { struct FCacheKey; }
-namespace UE::DerivedData::Private { struct FBackendDebugMissState; }
 
 DECLARE_DWORD_ACCUMULATOR_STAT_EXTERN(TEXT("Num Gets"),STAT_DDC_NumGets,STATGROUP_DDC, );
 DECLARE_DWORD_ACCUMULATOR_STAT_EXTERN(TEXT("Num Puts"),STAT_DDC_NumPuts,STATGROUP_DDC, );
@@ -48,24 +43,6 @@ enum class EBackendSpeedClass
 	Ok,				/* Ok but not great.  */
 	Fast,			/* Fast but seek times still have an impact */
 	Local			/* Little to no impact from seek times and extremely fast reads */
-};
-
-/** Debug options that can be applied to backends to simulate different behavior */
-struct FBackendDebugOptions
-{
-	/** Filter to control the keys for which to simulate a miss. */
-	FCacheKeyFilter SimulateMissFilter;
-
-	/** State for simulated misses. */
-	TPimplPtr<Private::FBackendDebugMissState> SimulateMissState;
-
-	FBackendDebugOptions();
-
-	/** Fill in the provided structure based on the name of the node (e.g. 'Shared') and the provided token stream. */
-	static bool ParseFromTokens(FBackendDebugOptions& OutOptions, const TCHAR* InNodeName, const TCHAR* InTokens);
-
-	bool ShouldSimulatePutMiss(const FCacheKey& Key);
-	bool ShouldSimulateGetMiss(const FCacheKey& Key);
 };
 
 class FDerivedDataBackend : public ICache

@@ -163,7 +163,6 @@ private:
 		ECacheStoreNodeFlags NodeFlags{};
 		ILegacyCacheStore* AsyncCache{};
 		TArray<FCacheStoreStats*> CacheStats;
-		mutable FBackendDebugOptions DebugOptions;
 	};
 
 	mutable FSharedRecursiveMutex NodesMutex;
@@ -338,17 +337,12 @@ FCacheStoreHierarchy::~FCacheStoreHierarchy()
 
 void FCacheStoreHierarchy::Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags)
 {
-	// Parse debug options for this node from, e.g., -DDC-<Name>-MissRate, with a fallback to, e.g., -DDC-All-MissRate.
-	FBackendDebugOptions DebugOptions;
-	FBackendDebugOptions::ParseFromTokens(DebugOptions, *Name, FCommandLine::Get()) ||
-	FBackendDebugOptions::ParseFromTokens(DebugOptions, TEXT("All"), FCommandLine::Get());
-
 	TUniqueLock Lock(NodesMutex);
 	checkf(!Algo::FindBy(Nodes, CacheStore, &FCacheStoreNode::Cache),
 		TEXT("Attempting to add a cache store that was previously registered to the hierarchy."));
 	ILegacyCacheStore* AsyncCacheStore = EnumHasAnyFlags(Flags, ECacheStoreFlags::NativeAsync) ? CacheStore
 		: CreateCacheStoreAsync(*this, CacheStore, /*MemoryCache*/ nullptr, /*bDeleteInnerCache*/ false);
-	Nodes.Emplace(Name, CacheStore, Flags, ECacheStoreNodeFlags::None, AsyncCacheStore, TArray<FCacheStoreStats*>{}, MoveTemp(DebugOptions));
+	Nodes.Emplace(Name, CacheStore, Flags, ECacheStoreNodeFlags::None, AsyncCacheStore, TArray<FCacheStoreStats*>{});
 	UpdateNodeFlags();
 }
 
@@ -811,15 +805,7 @@ bool FCacheStoreHierarchy::TPutBatch<Params>::DispatchGetRequests()
 	{
 		if (!States[RequestIndex].bStop && CanQuery(GetCombinedPolicy(Request.Policy), CacheFlags))
 		{
-			if (Node.DebugOptions.ShouldSimulateGetMiss(GetCacheKey(Request)))
-			{
-				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Simulated miss for get of %ls from '%ls'",
-					*Node.Name, *WriteToString<96>(GetCacheKey(Request)), *Request.Name);
-			}
-			else
-			{
-				NodeRequests.Add(MakeGetRequest(Request, RequestIndex));
-			}
+			NodeRequests.Add(MakeGetRequest(Request, RequestIndex));
 		}
 		++RequestIndex;
 	}
@@ -883,8 +869,6 @@ bool FCacheStoreHierarchy::TPutBatch<Params>::DispatchPutRequests()
 		const FRequestState& State = States[RequestIndex];
 		if (!State.bStop && CanStore(GetCombinedPolicy(Request.Policy), CacheFlags))
 		{
-			// We never simulate a put miss but we query it for the side effect of allowing subsequent gets.
-			Node.DebugOptions.ShouldSimulatePutMiss(GetCacheKey(Request));
 			(State.bFinished ? AsyncNodeRequests : NodeRequests).Add_GetRef(Request).UserData = uint64(RequestIndex);
 		}
 		++RequestIndex;
@@ -1070,23 +1054,12 @@ void FCacheStoreHierarchy::TGetBatch<Params>::DispatchRequests()
 			{
 				if (HasResponseData(Response) && CanStore(GetCombinedPolicy(Request.Policy), CacheFlags))
 				{
-					// We never simulate a put miss but we query it for the side effect of allowing subsequent gets.
-					Node.DebugOptions.ShouldSimulatePutMiss(GetCacheKey(Request));
 					AsyncNodeRequests.Add(MakePutRequest(Response, Request));
 					++State.NodeIndex;
 				}
 				else if (EnumHasAnyFlags(CacheFlags, ECacheStoreFlags::StopGetStore) && CanQuery(GetCombinedPolicy(Request.Policy), CacheFlags))
 				{
-					if (Node.DebugOptions.ShouldSimulateGetMiss(Request.Key))
-					{
-						UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Simulated miss for get of %ls from '%ls'",
-							*Node.Name, *WriteToString<96>(Request.Key), *Request.Name);
-						++State.NodeIndex;
-					}
-					else
-					{
-						NodeRequests.Add({Request.Name, Request.Key, AddPolicy(Request.Policy, ECachePolicy::SkipData), StateIndex});
-					}
+					NodeRequests.Add({Request.Name, Request.Key, AddPolicy(Request.Policy, ECachePolicy::SkipData), StateIndex});
 				}
 				else
 				{
@@ -1097,26 +1070,17 @@ void FCacheStoreHierarchy::TGetBatch<Params>::DispatchRequests()
 			{
 				if (const ECachePolicy CombinedPolicy = GetCombinedPolicy(Request.Policy); CanQuery(CombinedPolicy, CacheFlags))
 				{
-					if (Node.DebugOptions.ShouldSimulateGetMiss(Request.Key))
+					auto Policy = Request.Policy;
+					if (CanStoreIfOk(CombinedPolicy, Node.NodeFlags))
 					{
-						UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Simulated miss for get of %ls from '%ls'",
-							*Node.Name, *WriteToString<96>(Request.Key), *Request.Name);
-						++State.NodeIndex;
+						Policy = RemovePolicy(Policy, ECachePolicy::SkipData | ECachePolicy::SkipMeta);
 					}
-					else
+					if (CanQueryIfError(CombinedPolicy, Node.NodeFlags))
 					{
-						auto Policy = Request.Policy;
-						if (CanStoreIfOk(CombinedPolicy, Node.NodeFlags))
-						{
-							Policy = RemovePolicy(Policy, ECachePolicy::SkipData | ECachePolicy::SkipMeta);
-						}
-						if (CanQueryIfError(CombinedPolicy, Node.NodeFlags))
-						{
-							Policy = AddPolicy(Policy, ECachePolicy::PartialRecord);
-						}
-						ModifyPolicyForResponse(Policy, Response);
-						NodeRequests.Add({Request.Name, Request.Key, Policy, StateIndex});
+						Policy = AddPolicy(Policy, ECachePolicy::PartialRecord);
 					}
+					ModifyPolicyForResponse(Policy, Response);
+					NodeRequests.Add({Request.Name, Request.Key, Policy, StateIndex});
 				}
 				else
 				{
@@ -1197,8 +1161,6 @@ void FCacheStoreHierarchy::TGetBatch<Params>::CompleteRequest(FGetResponse&& Res
 			const FCacheStoreNode& PutNode = Hierarchy.Nodes[PutNodeIndex];
 			if (CanStore(GetCombinedPolicy(State.Request.Policy), PutNode.GetCacheFlags()))
 			{
-				// We never simulate a put miss but we query it for the side effect of allowing subsequent gets.
-				PutNode.DebugOptions.ShouldSimulatePutMiss(GetCacheKey(PutRequest));
 				FRequestBarrier AsyncBarrier(AsyncOwner);
 				Invoke(Put(), PutNode.AsyncCache, MakeArrayView(&PutRequest, 1), AsyncOwner, [](auto&&){});
 			}
@@ -1593,15 +1555,7 @@ void FCacheStoreHierarchy::FGetChunksBatch::DispatchRequests()
 			const FCacheGetChunkRequest& Request = State.Request;
 			if (State.Status == EStatus::Error && CanQuery(Request.Policy, CacheFlags))
 			{
-				if (Node.DebugOptions.ShouldSimulateGetMiss(Request.Key))
-				{
-					UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Simulated miss for get of %ls from '%ls'",
-						*Node.Name, *WriteToString<96>(Request.Key), *Request.Name);
-				}
-				else
-				{
-					NodeRequests.Add_GetRef(Request).UserData = StateIndex;
-				}
+				NodeRequests.Add_GetRef(Request).UserData = StateIndex;
 			}
 			++StateIndex;
 		}
