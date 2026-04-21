@@ -32,7 +32,7 @@ struct FRigUnit_SpawnDynamicsConeLimit : public FRigUnit_DynamicsBaseMutable
 	// Optional solver - if set, it will be added to this solver component
 	UPROPERTY(meta = (Input))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
-		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
 	// The grandparent particle for the cone limit
 	UPROPERTY(meta = (Input))
