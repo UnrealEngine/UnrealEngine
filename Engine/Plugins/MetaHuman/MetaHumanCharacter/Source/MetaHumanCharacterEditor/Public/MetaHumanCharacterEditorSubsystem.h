@@ -811,7 +811,7 @@ public:
 	 *
 	 * The requirement is that the character has both face and body DNAs.
 	 */
-	USkeletalMesh* CreateCombinedFaceAndBodyMesh(TNotNull<const UMetaHumanCharacter*> InCharacter, const FString& InAssetPathAndName);
+	USkeletalMesh* CreateCombinedFaceAndBodyMesh(TNotNull<const UMetaHumanCharacter*> InCharacter, const FString& InAssetPathAndName, const bool bOverwriteExisting = false);
 
 public:
 	//

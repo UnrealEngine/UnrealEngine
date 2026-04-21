@@ -4796,7 +4796,7 @@ USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHum
 	return BodyArchetypeMesh;
 }
 
-USkeletalMesh* UMetaHumanCharacterEditorSubsystem::CreateCombinedFaceAndBodyMesh(TNotNull<const UMetaHumanCharacter*> InCharacter, const FString& InAssetPathAndName)
+USkeletalMesh* UMetaHumanCharacterEditorSubsystem::CreateCombinedFaceAndBodyMesh(TNotNull<const UMetaHumanCharacter*> InCharacter, const FString& InAssetPathAndName, const bool bOverwriteExisting)
 {
 	check(CharacterDataMap.Contains(InCharacter));
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
@@ -4807,11 +4807,15 @@ USkeletalMesh* UMetaHumanCharacterEditorSubsystem::CreateCombinedFaceAndBodyMesh
 	const FString BaseAssetName = FPackageName::GetShortName(InAssetPathAndName);
 
 	IAssetTools& AssetTools = IAssetTools::Get();
-	FString UniquePackageName;
-	FString UniqueAssetName;
-	AssetTools.CreateUniqueAssetName(PackagePath / BaseAssetName, TEXT(""), UniquePackageName, UniqueAssetName);
+	FString PackageName = PackagePath / BaseAssetName;
+	FString AssetName = BaseAssetName;
 
-	UPackage* OuterPackage = CreatePackage(*UniquePackageName);
+	if (!bOverwriteExisting)
+	{
+		AssetTools.CreateUniqueAssetName(PackagePath / BaseAssetName, TEXT(""), PackageName, AssetName);
+	}
+
+	UPackage* OuterPackage = CreatePackage(*PackageName);
 
 	TArray<TNotNull<USkeletalMesh*>> SourceMeshes = { CharacterData->BodyMesh, CharacterData->FaceMesh };
 
@@ -4819,7 +4823,7 @@ USkeletalMesh* UMetaHumanCharacterEditorSubsystem::CreateCombinedFaceAndBodyMesh
 	{
 		.SourceMeshes = SourceMeshes,
 		.Outer = OuterPackage,
-		.Name = FName(*UniqueAssetName),
+		.Name = FName(*AssetName),
 		.Flags = RF_Public | RF_Standalone
 	};
 
