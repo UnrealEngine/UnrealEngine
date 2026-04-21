@@ -402,6 +402,11 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::CopyBindingBatchForAsyn
 		return true;
 	}
 
+	if (CurrentFrame == nullptr || CurrentFrame->StateTree == nullptr)
+	{
+		return false;
+	}
+
 	const FStateTreePropertyBindings& Bindings = CurrentFrame->StateTree->GetPropertyBindings();
 	const FPropertyBindingCopyInfoBatch& Batch = Bindings.GetBatch(BindingsBatch);
 	check(TargetView.GetStruct() == Batch.TargetStruct.Get().Struct);
