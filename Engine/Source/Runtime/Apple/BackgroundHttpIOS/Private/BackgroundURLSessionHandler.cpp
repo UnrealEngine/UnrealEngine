@@ -19,6 +19,8 @@
 #include "IOS/IOSSystemIncludes.h"
 #endif
 
+#include "BackgroundHttpRequestImpl.h"
+
 static bool GBackgroundHttpUseExistingNonResumableTasks = true;
 static FAutoConsoleVariableRef CVarBackgroundHttpUseExistingNonResumableTasks(
 	TEXT("ios.BackgroundHttp.bUseExistingNonResumableTasks"),
@@ -398,7 +400,7 @@ enum class EBackgroundNSURLCDNInfoResponse : uint32 // Beware these constants de
 - (void)ReplaceTrackedTaskWith:(NSURLSessionDownloadTask*)NewTask ForDownloadId:(NSUInteger)DownloadId;
 - (void)EnsureTaskIsNotTracked:(NSURLSessionDownloadTask*)Task;
 
-- (void)SetDownloadResult:(NSInteger)HTTPCode WithTempFile:(NSString*)TempFile ForDownload:(NSURLSessionDownloadTask*)Task;
+- (void)SetDownloadResult:(NSInteger)HTTPCode IsDiskSpaceError:(BOOL)bIsDiskSpaceError WithTempFile:(NSString*)TempFile ForDownload:(NSURLSessionDownloadTask*)Task;
 - (NSString* _Nullable)GetDownloadResult:(NSUInteger)DownloadId OutStatus:(BOOL* _Nonnull)OutStatus OutStatusCode:(NSInteger*)OutStatusCode;
 
 // From NSURLSessionDelegate
@@ -1610,7 +1612,7 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	}
 }
 
-- (void)SetDownloadResult:(NSInteger)HTTPCode WithTempFile:(NSString*)TempFile ForDownload:(NSURLSessionDownloadTask*)Task
+- (void)SetDownloadResult:(NSInteger)HTTPCode IsDiskSpaceError:(BOOL)bIsDiskSpaceError WithTempFile:(NSString*)TempFile ForDownload:(NSURLSessionDownloadTask*)Task
 {
 	const NSUInteger DownloadId = [self FindDownloadIdForTask:Task];
 	if (DownloadId == InvalidDownloadId)
@@ -1625,7 +1627,16 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	[Task.progress setUserInfoObject:TempFile forKey:NSProgressDownloadResultTempFilePath];
 
 	const bool bDownloadSuccess = TempFile != nil;
-	FBackgroundURLSessionHandler::OnDownloadCompleted.Broadcast(DownloadId, bDownloadSuccess);
+	
+	EBackgroundHttpRequestCompletionResult Result;
+	if (bIsDiskSpaceError)
+		Result = EBackgroundHttpRequestCompletionResult::OutOfDiskSpaceError;
+	else if (!bDownloadSuccess)
+		Result = EBackgroundHttpRequestCompletionResult::GenericError;
+	else
+		Result = EBackgroundHttpRequestCompletionResult::Success;
+	
+	FBackgroundURLSessionHandler::OnDownloadCompletedExtended.Broadcast(DownloadId, Result);
 }
 
 - (NSString* _Nullable)GetDownloadResult:(NSUInteger)DownloadId OutStatus:(BOOL* _Nonnull)OutStatus OutStatusCode:(NSInteger*)OutStatusCode
@@ -1811,7 +1822,7 @@ static bool IsOutOfDiskSpaceError(NSError* Error, int Depth = 0)
 			}
 		}
 
-		[self SetDownloadResult:StatusCode WithTempFile:nil ForDownload:Task];
+		[self SetDownloadResult:StatusCode IsDiskSpaceError:bOutOfDiskSpaceError WithTempFile:nil ForDownload:Task];
 	}
 }
 
@@ -1861,7 +1872,7 @@ static bool IsOutOfDiskSpaceError(NSError* Error, int Depth = 0)
 			// Fail request if current size doesn't match expected size. 
 			if (!bResultSizeIsCorrect)
 			{
-				[self SetDownloadResult:HTTPStatusCodeErrorServer WithTempFile:nil ForDownload:Task];
+				[self SetDownloadResult:HTTPStatusCodeErrorServer IsDiskSpaceError:false WithTempFile:nil ForDownload:Task];
 
 				UE_DNLD_LOG(@"didFinishDownloadingToURL task '%@' with taskIdentifier %lu file '%@' size %llu doesn't match expected file size of %llu", Task.taskDescription, Task.taskIdentifier, LocationPath, CurrentFileSize, TaskData.ExpectedResultSize);
 				return;
@@ -1869,7 +1880,7 @@ static bool IsOutOfDiskSpaceError(NSError* Error, int Depth = 0)
 		}
 		else
 		{
-			[self SetDownloadResult:HTTPStatusCodeErrorServer WithTempFile:nil ForDownload:Task];
+			[self SetDownloadResult:HTTPStatusCodeErrorServer IsDiskSpaceError:false WithTempFile:nil ForDownload:Task];
 
 			UE_DNLD_LOG(@"didFinishDownloadingToURL task '%@' with taskIdentifier %lu can't access file attributes of '%@' due to '%@'", Task.taskDescription, Task.taskIdentifier, LocationPath, (AttributesError != nil ? AttributesError.localizedDescription : @"error is nil"));
 			return;
@@ -1885,13 +1896,13 @@ static bool IsOutOfDiskSpaceError(NSError* Error, int Depth = 0)
 
 	if (Error != nil)
 	{
-		[self SetDownloadResult:HTTPStatusCodeErrorServer WithTempFile:nil ForDownload:Task];
+		[self SetDownloadResult:HTTPStatusCodeErrorServer IsDiskSpaceError:IsOutOfDiskSpaceError(Error) WithTempFile:nil ForDownload:Task];
 
 		UE_DNLD_LOG(@"didFinishDownloadingToURL task '%@' with taskIdentifier %lu failed to move file to '%@' due to '%@', result size was correct %u", Task.taskDescription, Task.taskIdentifier, DestinationPath, Error.localizedDescription, bResultSizeIsCorrect ? 1 : 0);
 	}
 	else
 	{
-		[self SetDownloadResult:HTTPStatusCodeSuccessCreated WithTempFile:DestinationPath ForDownload:Task];
+		[self SetDownloadResult:HTTPStatusCodeSuccessCreated IsDiskSpaceError:false WithTempFile:DestinationPath ForDownload:Task];
 
 		UE_DNLD_LOG(@"didFinishDownloadingToURL task '%@' with taskIdentifier %lu move file to '%@', result size was correct %u, download finished", Task.taskDescription, Task.taskIdentifier, DestinationPath, bResultSizeIsCorrect ? 1 : 0);
 	}
@@ -1912,7 +1923,7 @@ static bool IsOutOfDiskSpaceError(NSError* Error, int Depth = 0)
 
 const uint64 FBackgroundURLSessionHandler::InvalidDownloadId = [FBackgroundNSURLSession GetInvalidDownloadId];
 
-FBackgroundURLSessionHandler::FOnDownloadCompleted FBackgroundURLSessionHandler::OnDownloadCompleted;
+FBackgroundURLSessionHandler::FOnDownloadCompletedExtended FBackgroundURLSessionHandler::OnDownloadCompletedExtended;
 FBackgroundURLSessionHandler::FOnDownloadMetricsExtended FBackgroundURLSessionHandler::OnDownloadMetricsExtended;
 
 FBackgroundURLSessionHandler::FOnDownloadsCompletedWhileAppWasNotRunning FBackgroundURLSessionHandler::OnDownloadsCompletedWhileAppWasNotRunning;

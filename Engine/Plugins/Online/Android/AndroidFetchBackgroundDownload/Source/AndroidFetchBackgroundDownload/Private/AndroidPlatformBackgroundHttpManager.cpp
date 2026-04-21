@@ -832,7 +832,7 @@ void FAndroidPlatformBackgroundHttpManager::MarkUnderlyingJavaRequestAsCompleted
 		FPlatformAtomics::InterlockedExchange(&bHasPendingCompletes, true);
 
 		//Notify object of our complete so that we can send completion notification when all downloads finish.
-		Request->NotifyNotificationObjectOfComplete(bSuccess);
+		Request->NotifyNotificationObjectOfComplete(bSuccess ? EBackgroundHttpRequestCompletionResult::Success : EBackgroundHttpRequestCompletionResult::GenericError);
 	}
 }
 
