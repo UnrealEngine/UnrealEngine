@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CollectionManagerModule.h"
+#include "Dom/JsonObject.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "FileHelpers.h"
@@ -13,12 +14,17 @@
 #include "IAssetTools.h"
 #include "ICollectionContainer.h"
 #include "ICollectionManager.h"
+#include "Interfaces/IPluginManager.h"
+#include "Interfaces/IProjectManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/NamePermissionList.h"
 #include "Misc/PackageName.h"
 #include "NaniteDisplacedMeshEditorModule.h"
 #include "NaniteDisplacedMeshLog.h"
 #include "PackageSourceControlHelper.h"
+#include "PluginReferenceDescriptor.h"
+#include "ProjectDescriptor.h"
+#include "Settings/ProjectPackagingSettings.h"
 #include "String/ParseTokens.h"
 #include "UObject/GCObjectScopeGuard.h"
 #include "UObject/LinkerLoad.h"
@@ -31,6 +37,142 @@
 
 namespace UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh
 {
+	// Mirrors UFortEditorValidatorSubsystem::GetAllEditorOnlyPlugins: a plugin is treated as
+	// editor-only if either (a) its .uplugin sets the non-canonical "EditorOnly": true field,
+	// or (b) the project's plugin reference has it enabled but disabled for both Client and
+	// Server build targets.
+	TArray<FString> GatherEditorOnlyPluginMounts()
+	{
+		TArray<FString> Mounts;
+	#if WITH_EDITOR
+		TSet<FString> EditorOnlyPluginNames;
+
+		for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPlugins())
+		{
+			bool bEditorOnly = false;
+			if (const TSharedPtr<FJsonObject>& DescriptorJson = Plugin->GetDescriptorJson())
+			{
+				DescriptorJson->TryGetBoolField(TEXT("EditorOnly"), bEditorOnly);
+			}
+			if (bEditorOnly)
+			{
+				EditorOnlyPluginNames.Add(Plugin->GetName());
+			}
+		}
+
+		if (const FProjectDescriptor* Project = IProjectManager::Get().GetCurrentProject())
+		{
+			for (const FPluginReferenceDescriptor& PluginRef : Project->Plugins)
+			{
+				if (PluginRef.bEnabled
+					&& !PluginRef.IsEnabledForTarget(EBuildTargetType::Client)
+					&& !PluginRef.IsEnabledForTarget(EBuildTargetType::Server))
+				{
+					EditorOnlyPluginNames.Add(PluginRef.Name);
+				}
+			}
+		}
+
+		Mounts.Reserve(EditorOnlyPluginNames.Num());
+		for (const FString& PluginName : EditorOnlyPluginNames)
+		{
+			if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName))
+			{
+				if (Plugin->CanContainContent())
+				{
+					// GetMountedAssetPath returns "/PluginName/"; strip trailing '/' for
+					// directory-boundary matching against package names.
+					FString Mount = Plugin->GetMountedAssetPath();
+					while (Mount.EndsWith(TEXT("/")))
+					{
+						Mount.LeftChopInline(1, EAllowShrinking::No);
+					}
+					if (!Mount.IsEmpty())
+					{
+						Mounts.Add(MoveTemp(Mount));
+					}
+				}
+			}
+		}
+	#endif
+		return Mounts;
+	}
+
+	// Expands UProjectPackagingSettings::DirectoriesToNeverCook into long-package-name
+	// prefixes ready for directory-boundary matching. Entries in that array are either a
+	// full package path (/Game/Foo, /Engine/Foo, /PluginName/Foo) or a path relative to
+	// /Game (Foo → /Game/Foo). See ProjectPackagingSettings.h for the documented convention.
+	TArray<FString> GatherNeverCookPackagePathPrefixes()
+	{
+		TArray<FString> Prefixes;
+		const UProjectPackagingSettings* PackagingSettings = GetDefault<UProjectPackagingSettings>();
+		if (!PackagingSettings)
+		{
+			return Prefixes;
+		}
+		Prefixes.Reserve(PackagingSettings->DirectoriesToNeverCook.Num());
+		for (const FDirectoryPath& Dir : PackagingSettings->DirectoriesToNeverCook)
+		{
+			if (Dir.Path.IsEmpty())
+			{
+				continue;
+			}
+			FString LongPackagePath = Dir.Path.StartsWith(TEXT("/"))
+				? Dir.Path
+				: FString(TEXT("/Game/")) + Dir.Path;
+			while (LongPackagePath.EndsWith(TEXT("/")))
+			{
+				LongPackagePath.LeftChopInline(1, EAllowShrinking::No);
+			}
+			if (!LongPackagePath.IsEmpty())
+			{
+				Prefixes.Add(MoveTemp(LongPackagePath));
+			}
+		}
+		return Prefixes;
+	}
+
+	// Directory-boundary StartsWith: matches only if PackagePath equals Prefix exactly
+	// or is immediately followed by '/'. Prevents /Game/FooBar from matching /Game/Foo.
+	bool PackagePathHasPrefix(const FString& PackagePath, const FString& Prefix)
+	{
+		if (PackagePath.Len() < Prefix.Len() || !PackagePath.StartsWith(Prefix, ESearchCase::IgnoreCase))
+		{
+			return false;
+		}
+		return PackagePath.Len() == Prefix.Len() || PackagePath[Prefix.Len()] == TEXT('/');
+	}
+
+	// Returns true when the package should be excluded from displaced-mesh scanning:
+	//   - Path is under a DirectoriesToNeverCook entry  (project-configured, never cooked)
+	//   - Path is under an editor-only plugin's mount   (plugin never cooked)
+	bool ShouldSkipPackage(
+		FName PackageName,
+		const TArray<FString>& EditorOnlyPluginMounts,
+		const TArray<FString>& NeverCookPackagePathPrefixes)
+	{
+		if (PackageName.IsNone())
+		{
+			return false;
+		}
+		const FString PackagePath = PackageName.ToString();
+		for (const FString& Prefix : NeverCookPackagePathPrefixes)
+		{
+			if (PackagePathHasPrefix(PackagePath, Prefix))
+			{
+				return true;
+			}
+		}
+		for (const FString& Mount : EditorOnlyPluginMounts)
+		{
+			if (PackagePathHasPrefix(PackagePath, Mount))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	bool ShouldLoadLevel(const FAssetData& LevelAssetData, const TSet<FTopLevelAssetPath>& ImportToLookFor)
 	{
 		if (ImportToLookFor.IsEmpty())
@@ -210,6 +352,35 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 	TArray<FAssetData> LevelAssets;
 	AssetRegistry.GetAssets(Filter, LevelAssets);
 
+	// Filter out content that can never be part of a cook: editor-only plugin mounts and
+	// project-configured DirectoriesToNeverCook entries.
+	const TArray<FString> EditorOnlyPluginMounts = UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh::GatherEditorOnlyPluginMounts();
+	const TArray<FString> NeverCookPackagePathPrefixes = UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh::GatherNeverCookPackagePathPrefixes();
+	if (EditorOnlyPluginMounts.Num() > 0)
+	{
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "Excluding content from %d editor-only plugin(s):\n\t%ls", EditorOnlyPluginMounts.Num(), *FString::Join(EditorOnlyPluginMounts, TEXT("\n\t")));
+	}
+	if (NeverCookPackagePathPrefixes.Num() > 0)
+	{
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "Excluding content from %d DirectoriesToNeverCook entry(ies):\n\t%ls", NeverCookPackagePathPrefixes.Num(), *FString::Join(NeverCookPackagePathPrefixes, TEXT("\n\t")));
+	}
+	{
+		const int32 PreFilterCount = LevelAssets.Num();
+		LevelAssets.RemoveAll([&EditorOnlyPluginMounts, &NeverCookPackagePathPrefixes](const FAssetData& LevelAsset)
+		{
+			if (UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh::ShouldSkipPackage(LevelAsset.PackageName, EditorOnlyPluginMounts, NeverCookPackagePathPrefixes))
+			{
+				UE_LOGF(LogNaniteDisplacedMesh, Verbose, "Skipping editor-only/NeverCook level: %ls", *LevelAsset.PackageName.ToString());
+				return true;
+			}
+			return false;
+		});
+		if (const int32 RemovedCount = PreFilterCount - LevelAssets.Num(); RemovedCount > 0)
+		{
+			UE_LOGF(LogNaniteDisplacedMesh, Display, "Excluded %d editor-only/NeverCook level(s) from the primary scan list", RemovedCount);
+		}
+	}
+
 	// Add dependencies of the levels to list of item that also need to be processed even if they are not in the original request list.
 	TArray<FAssetData> LevelAssetsAddedByDependencies;
 	{
@@ -219,7 +390,7 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 		{
 			StopSearchAt.Add(LevelAsset.PackageName);
 		}
-		
+
 		TSet<FName> DependenciesToProcess;
 		TArray<FName> CurrentDependencies;
 		UE::AssetRegistry::FDependencyQuery QueryFlags;
@@ -234,6 +405,13 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 				if (!StopSearchAt.Contains(DependendPackageName))
 				{
 					StopSearchAt.Add(DependendPackageName);
+					// Cut the dep walk at editor-only plugin / NeverCook boundaries — those
+					// assets can't be part of a cook so there's no point recursing through them.
+					if (UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh::ShouldSkipPackage(DependendPackageName, EditorOnlyPluginMounts, NeverCookPackagePathPrefixes))
+					{
+						UE_LOGF(LogNaniteDisplacedMesh, Verbose, "Skipping editor-only/NeverCook dependency: %ls", *DependendPackageName.ToString());
+						continue;
+					}
 					DependenciesToProcess.Add(DependendPackageName);
 					AssetRegistry.WaitForPackage(DependendPackageName.ToString());
 					AssetRegistry.GetDependencies(DependendPackageName, CurrentDependencies, UE::AssetRegistry::EDependencyCategory::Package, QueryFlags);
@@ -272,6 +450,10 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 			for (const FAssetData& LevelAsset : AllLevels)
 			{
 				if (StopSearchAt.Contains(LevelAsset.PackageName))
+				{
+					continue;
+				}
+				if (UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh::ShouldSkipPackage(LevelAsset.PackageName, EditorOnlyPluginMounts, NeverCookPackagePathPrefixes))
 				{
 					continue;
 				}
@@ -572,9 +754,9 @@ void UGenerateNaniteDisplacedMeshCommandlet::LoadLevel(const FAssetData& AssetDa
 	World->AddToRoot();
 
 	// Load the external actors (we should look with the open world team to see if there is a better way to do this)
-	if (const ULevel* PersistantLevel = World->PersistentLevel)
+	if (const ULevel* PersistentLevel = World->PersistentLevel)
 	{
-		if (PersistantLevel->bUseExternalActors)
+		if (PersistentLevel->bUseExternalActors)
 		{
 			const FString ExternalActorsPath = ULevel::GetExternalActorsPath(AssetData.PackageName.ToString());
 			
@@ -613,7 +795,7 @@ void UGenerateNaniteDisplacedMeshCommandlet::LoadLevel(const FAssetData& AssetDa
 		{
 			if (bSaveModifiedActor)
 			{
-				if (UPackage* LevelPackage = PersistantLevel->GetPackage())
+				if (UPackage* LevelPackage = PersistentLevel->GetPackage())
 				{
 					if (LevelPackage->IsDirty())
 					{
