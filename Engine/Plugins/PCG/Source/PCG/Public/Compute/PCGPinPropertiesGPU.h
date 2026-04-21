@@ -153,11 +153,6 @@ struct FPCGPinPropertiesGPUStruct
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bShowInitializeToZeroSetting", EditConditionHides, HideEditConditionToggle))
 	bool bInitializeToZero = false;
 
-	/** Automatically initialize output data from input before executing the kernel. When enabled the kernel only needs to write elements that differ from input.
-	* Warning: Use with caution - unwritten data will have unitialized data and can intermittently fail or trigger undefined behaviour downstream. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bShowAutoInitializeOutput", EditConditionHides, HideEditConditionToggle))
-	bool bAutoInitializeOutput = true;
-
 	/** How to inherit attribute names, types, and values. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bAllowEditInitMode && InitializationMode == EPCGPinInitMode::FromInputPins && !bShowTexturePinSettings", EditConditionHides))
 	EPCGAttributeInheritanceMode AttributeInheritanceMode = EPCGAttributeInheritanceMode::CopyAttributeSetup;
@@ -185,9 +180,6 @@ struct FPCGPinPropertiesGPUStruct
 
 	UPROPERTY(Transient)
 	bool bShowInitializeToZeroSetting = false;
-
-	UPROPERTY(Transient)
-	bool bShowAutoInitializeOutput = false;
 
 	/** Driven by UPCGCustomHLSLSettings::bPerPinAttributeCreationSettings. Shows/hides the CreatedKernelAttributeKeys array. */
 	UPROPERTY(Transient)

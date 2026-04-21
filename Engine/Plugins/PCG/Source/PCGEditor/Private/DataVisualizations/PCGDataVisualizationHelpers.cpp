@@ -38,6 +38,11 @@ namespace PCGDataVisualizationHelpers
 				ColumnInfo.Tooltip = Overrides.TooltipOverride;
 			}
 
+			if (Overrides.bIsConstantValueCompressed)
+			{
+				ColumnInfo.Tooltip = FText::Format(INVTEXT("{0} {1}"), ColumnInfo.Tooltip, PCGDataVisualizationConstants::TEXT_ConstantValueCompressedAttribute);
+			}
+
 			if (Overrides.bAddTypeToTooltip)
 			{
 				const FText TypeNameText = PCG::Private::GetTypeNameText(Type);
@@ -50,11 +55,6 @@ namespace PCGDataVisualizationHelpers
 				{
 					ColumnInfo.Tooltip = TypeNameText;
 				}
-			}
-
-			if (Overrides.bIsConstantValueCompressed)
-			{
-				ColumnInfo.Tooltip = FText::Format(INVTEXT("{0}\n\n{1}"), ColumnInfo.Tooltip, PCGDataVisualizationConstants::TEXT_ConstantValueCompressedAttribute);
 			}
 
 			if (PCG::Private::IsOfTypes<FString>(Type))

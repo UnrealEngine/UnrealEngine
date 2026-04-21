@@ -12,7 +12,6 @@
 #include "Data/PCGBasePointData.h"
 #include "Elements/PCGCreatePoints.h"
 #include "Elements/PCGGather.h"
-#include "Helpers/PCGHelpers.h"
 
 /**
  * GPU test: CustomHLSL PointProcessor translates point positions.
@@ -53,7 +52,7 @@ bool FPCGCustomHLSLPointTranslateTest::RunTest(const FString& Parameters)
 	// CustomHLSL PointProcessor: translate by a different amount per axis.
 	UPCGCustomHLSLSettings* HLSLSettings = nullptr;
 	UPCGNode* HLSLNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
-	HLSLSettings->SetKernelType(EPCGKernelType::PointProcessor);
+	HLSLSettings->KernelType = EPCGKernelType::PointProcessor;
 	HLSLSettings->SetSourceText(
 		TEXT("float3 Pos = In_GetPosition(In_DataIndex, ElementIndex);\n")
 		TEXT("Pos.x += 10.0f;\n")
@@ -134,7 +133,7 @@ bool FPCGCustomHLSLChainedPointProcessorsTest::RunTest(const FString& Parameters
 	// First HLSL node: set non-uniform scale.
 	UPCGCustomHLSLSettings* HLSLSettings1 = nullptr;
 	UPCGNode* HLSLNode1 = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings1);
-	HLSLSettings1->SetKernelType(EPCGKernelType::PointProcessor);
+	HLSLSettings1->KernelType = EPCGKernelType::PointProcessor;
 	HLSLSettings1->SetSourceText(
 		TEXT("Out_SetScale(Out_DataIndex, ElementIndex, float3(2.0f, 3.0f, 4.0f));\n")
 	);
@@ -143,7 +142,7 @@ bool FPCGCustomHLSLChainedPointProcessorsTest::RunTest(const FString& Parameters
 	// Scale from node 1 should be carried through.
 	UPCGCustomHLSLSettings* HLSLSettings2 = nullptr;
 	UPCGNode* HLSLNode2 = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings2);
-	HLSLSettings2->SetKernelType(EPCGKernelType::PointProcessor);
+	HLSLSettings2->KernelType = EPCGKernelType::PointProcessor;
 	HLSLSettings2->SetSourceText(
 		TEXT("FQuat Rot = Quat_FromAxisAngle(half3(0.0f, 0.0f, 1.0f), ElementIndex * 1.5707963f);\n")
 		TEXT("Out_SetRotation(Out_DataIndex, ElementIndex, Rot);\n")
@@ -220,7 +219,7 @@ bool FPCGCustomHLSLSanitizedPinLabelsTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Input label requires sanitization"), PCGComputeHelpers::IsValidHLSLPinLabel(OriginalInputLabel));
 	TestFalse(TEXT("Output label requires sanitization"), PCGComputeHelpers::IsValidHLSLPinLabel(OriginalOutputLabel));
 
-	// Sanitize - mimics what PostEditChangeProperty does in the editor when a user types a label with spaces.
+	// Sanitize — mimics what PostEditChangeProperty does in the editor when a user types a label with spaces.
 	const FName SanitizedInputLabel(PCGComputeHelpers::SanitizePinLabelForHLSL(OriginalInputLabel));
 	const FName SanitizedOutputLabel(PCGComputeHelpers::SanitizePinLabelForHLSL(OriginalOutputLabel));
 	TestEqual(TEXT("Input label sanitized"), SanitizedInputLabel, FName(TEXT("Input_Points")));
@@ -249,7 +248,7 @@ bool FPCGCustomHLSLSanitizedPinLabelsTest::RunTest(const FString& Parameters)
 	// CustomHLSL PointProcessor with sanitized pin labels (spaces replaced with underscores).
 	UPCGCustomHLSLSettings* HLSLSettings = nullptr;
 	UPCGNode* HLSLNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
-	HLSLSettings->SetKernelType(EPCGKernelType::PointProcessor);
+	HLSLSettings->KernelType = EPCGKernelType::PointProcessor;
 
 	// Use the sanitized labels on the pins, same as the editor would after PostEditChangeProperty.
 	HLSLSettings->InputPins = { FPCGPinProperties(SanitizedInputLabel, FPCGDataTypeIdentifier{EPCGDataType::Point}) };
@@ -298,476 +297,6 @@ bool FPCGCustomHLSLSanitizedPinLabelsTest::RunTest(const FString& Parameters)
 
 		return bTestPassed;
 	});
-}
-
-/**
- * GPU test: CustomHLSL PointGenerator with no property writes produces correct defaults.
- *
- *   CustomHLSL PointGenerator (4 points, empty body) -> Gather
- *
- * pcg.GPU.FuzzMemory=true pre-fills GPU buffers with random noise so the test catches any property
- * that the preamble fails to initialise (a zero-filled buffer would pass silently).
- */
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
-    FPCGCustomHLSLGeneratorDefaultInitTest,
-    FPCGTestBaseClass,
-    "Plugins.PCG.Compute.CustomHLSL.GeneratorDefaultInit",
-    PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
-
-bool FPCGCustomHLSLGeneratorDefaultInitTest::RunTest(const FString& Parameters)
-{
-    TGuardConsoleVariable<bool> FuzzMemoryGuard(IConsoleManager::Get().FindConsoleVariable(TEXT("pcg.GPU.FuzzMemory")), /*bNewValue=*/true);
-
-    bool bAllPassed = true;
-
-    {
-        FPCGGPUGraphTestRunner Runner;
-
-        UPCGCustomHLSLSettings* HLSLSettings = nullptr;
-        UPCGNode* HLSLNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
-        // Use SetKernelType (not direct assignment) - it empties InputPins for generators so that
-        // IsInputPinRequiredByExecution=true doesn't block graph execution on the dangling default pin.
-        HLSLSettings->SetKernelType(EPCGKernelType::PointGenerator);
-        HLSLSettings->NumElements = 4;
-        HLSLSettings->SetSourceText(TEXT("// No property writes - init preamble handles all defaults.\n"));
-
-        UPCGGatherSettings* GatherSettings = nullptr;
-        UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
-        Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
-
-        TArray<FPCGDataCollection> OutNodeData;
-        bAllPassed &= Runner.Execute({ this, { GatherNode } }, OutNodeData);
-        if (bAllPassed)
-        {
-            bAllPassed &= PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
-            {
-                const UPCGBasePointData* OutPoints = Cast<UPCGBasePointData>(TaggedData.Data);
-                if (!TestNotNull(TEXT("SmartInit: readback data is point data"), OutPoints))
-                {
-                    return false;
-                }
-
-                constexpr int32 ExpectedPointCount = 4;
-                if (!TestEqual(TEXT("SmartInit: output point count"), OutPoints->GetNumPoints(), ExpectedPointCount))
-                {
-                    return false;
-                }
-
-                const FConstPCGPointValueRanges Ranges(OutPoints);
-                bool bPassed = true;
-
-                // Every unwritten property should be CVR (backed by 1 slot, not N).
-                bPassed &= TestTrue(TEXT("DefaultInit: Transform is a constant value range"),  Ranges.TransformRange.GetSingleValue().IsSet());
-                bPassed &= TestTrue(TEXT("DefaultInit: BoundsMin is a constant value range"),  Ranges.BoundsMinRange.GetSingleValue().IsSet());
-                bPassed &= TestTrue(TEXT("DefaultInit: BoundsMax is a constant value range"),  Ranges.BoundsMaxRange.GetSingleValue().IsSet());
-                bPassed &= TestTrue(TEXT("DefaultInit: Color is a constant value range"),      Ranges.ColorRange.GetSingleValue().IsSet());
-                // Density is always fully allocated (never a CVR), so no CVR assertion here.
-                bPassed &= TestTrue(TEXT("DefaultInit: Steepness is a constant value range"),  Ranges.SteepnessRange.GetSingleValue().IsSet());
-                bPassed &= TestTrue(TEXT("DefaultInit: Seed is a constant value range"),       Ranges.SeedRange.GetSingleValue().IsSet());
-
-                // Verify default values. Most properties use FPCGPoint{} defaults directly.
-                // BoundsMin/BoundsMax are hardcoded: the GPU preamble initialises them to -50/50,
-                // which differs from the FPCGPoint C++ defaults.
-                const FPCGPoint DefaultPoint;
-                if (Ranges.TransformRange.GetSingleValue().IsSet())
-                {
-                    const FTransform& T = Ranges.TransformRange.GetSingleValue().GetValue();
-                    bPassed &= TestNearlyEqual(TEXT("DefaultInit: default position X"), T.GetLocation().X, DefaultPoint.Transform.GetLocation().X, 0.01);
-                    bPassed &= TestNearlyEqual(TEXT("DefaultInit: default position Y"), T.GetLocation().Y, DefaultPoint.Transform.GetLocation().Y, 0.01);
-                    bPassed &= TestNearlyEqual(TEXT("DefaultInit: default position Z"), T.GetLocation().Z, DefaultPoint.Transform.GetLocation().Z, 0.01);
-                    bPassed &= TestTrue(TEXT("DefaultInit: default rotation is identity"), T.GetRotation().Equals(DefaultPoint.Transform.GetRotation(), 0.01f));
-                    bPassed &= TestNearlyEqual(TEXT("DefaultInit: default scale X"), T.GetScale3D().X, DefaultPoint.Transform.GetScale3D().X, 0.01);
-                    bPassed &= TestNearlyEqual(TEXT("DefaultInit: default scale Y"), T.GetScale3D().Y, DefaultPoint.Transform.GetScale3D().Y, 0.01);
-                    bPassed &= TestNearlyEqual(TEXT("DefaultInit: default scale Z"), T.GetScale3D().Z, DefaultPoint.Transform.GetScale3D().Z, 0.01);
-                }
-                if (Ranges.BoundsMinRange.GetSingleValue().IsSet())
-                {
-                    const FVector& V = Ranges.BoundsMinRange.GetSingleValue().GetValue();
-                    bPassed &= TestNearlyEqual(TEXT("DefaultInit: default BoundsMin X is -50"), V.X, -50.0, 0.01);
-                    bPassed &= TestNearlyEqual(TEXT("DefaultInit: default BoundsMin Y is -50"), V.Y, -50.0, 0.01);
-                    bPassed &= TestNearlyEqual(TEXT("DefaultInit: default BoundsMin Z is -50"), V.Z, -50.0, 0.01);
-                }
-                if (Ranges.BoundsMaxRange.GetSingleValue().IsSet())
-                {
-                    const FVector& V = Ranges.BoundsMaxRange.GetSingleValue().GetValue();
-                    bPassed &= TestNearlyEqual(TEXT("DefaultInit: default BoundsMax X is 50"), V.X, 50.0, 0.01);
-                    bPassed &= TestNearlyEqual(TEXT("DefaultInit: default BoundsMax Y is 50"), V.Y, 50.0, 0.01);
-                    bPassed &= TestNearlyEqual(TEXT("DefaultInit: default BoundsMax Z is 50"), V.Z, 50.0, 0.01);
-                }
-                if (Ranges.ColorRange.GetSingleValue().IsSet())
-                {
-                    const FVector4& C = Ranges.ColorRange.GetSingleValue().GetValue();
-                    bPassed &= TestNearlyEqual(TEXT("DefaultInit: default Color R"), (double)C.X, (double)DefaultPoint.Color.X, 0.01);
-                    bPassed &= TestNearlyEqual(TEXT("DefaultInit: default Color G"), (double)C.Y, (double)DefaultPoint.Color.Y, 0.01);
-                    bPassed &= TestNearlyEqual(TEXT("DefaultInit: default Color B"), (double)C.Z, (double)DefaultPoint.Color.Z, 0.01);
-                    bPassed &= TestNearlyEqual(TEXT("DefaultInit: default Color A"), (double)C.W, (double)DefaultPoint.Color.W, 0.01);
-                }
-                if (Ranges.DensityRange.GetSingleValue().IsSet())
-                {
-                    bPassed &= TestNearlyEqual(TEXT("DefaultInit: default Density"), (double)Ranges.DensityRange.GetSingleValue().GetValue(), (double)DefaultPoint.Density, 0.01);
-                }
-                if (Ranges.SteepnessRange.GetSingleValue().IsSet())
-                {
-                    bPassed &= TestNearlyEqual(TEXT("DefaultInit: default Steepness"), (double)Ranges.SteepnessRange.GetSingleValue().GetValue(), (double)DefaultPoint.Steepness, 0.01);
-                }
-                if (Ranges.SeedRange.GetSingleValue().IsSet())
-                {
-                    bPassed &= TestEqual(TEXT("DefaultInit: default Seed"), Ranges.SeedRange.GetSingleValue().GetValue(), DefaultPoint.Seed);
-                }
-                return bPassed;
-            });
-        }
-    }
-
-    return bAllPassed;
-}
-
-/**
- * GPU test: CustomHLSL PointGenerator writing only position - rotation and scale receive defaults.
- *
- *   CustomHLSL PointGenerator (4 points, sets only SetPosition) -> Gather
- *
- * Covers two scenarios to exercise TRS partial-write paths:
- *   - Constant position (fully allocated): position is a constant expression but bAutoInitializeOutput=true
- *     forces a fully-allocated (N-slot) Transform buffer. Rotation and scale must be initialised for ALL
- *     elements by the preamble. Regression: preamble must include constant-setter bits in AllocProps so
- *     R/S are written per-element, not just at element 0.
- *   - Per-element position (fully allocated): position varies per element so the Transform buffer
- *     is fully allocated (N slots). Rotation and scale must be initialised for ALL elements, not
- *     just element 0. Regression test - element-0-only writes are not enough here.
- *
- * pcg.GPU.FuzzMemory=true ensures garbage noise in the buffer surfaces any missing initialisation.
- */
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
-    FPCGCustomHLSLGeneratorPartialTRSInitTest,
-    FPCGTestBaseClass,
-    "Plugins.PCG.Compute.CustomHLSL.GeneratorPartialTRSInit",
-    PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
-
-bool FPCGCustomHLSLGeneratorPartialTRSInitTest::RunTest(const FString& Parameters)
-{
-    TGuardConsoleVariable<bool> FuzzMemoryGuard(IConsoleManager::Get().FindConsoleVariable(TEXT("pcg.GPU.FuzzMemory")), /*bNewValue=*/true);
-
-    // Expected TRS: position (1,2,3) from user HLSL; rotation identity and scale (1,1,1) from preamble init.
-    // Shared by both sub-cases; both verify all 4 elements.
-    auto CheckTRS = [&](const FTransform& T, const FString& Prefix) -> bool
-    {
-        bool bPassed = true;
-        bPassed &= TestNearlyEqual(Prefix + TEXT(" position X is 1"), T.GetLocation().X,  1.0, 0.01);
-        bPassed &= TestNearlyEqual(Prefix + TEXT(" position Y is 2"), T.GetLocation().Y,  2.0, 0.01);
-        bPassed &= TestNearlyEqual(Prefix + TEXT(" position Z is 3"), T.GetLocation().Z,  3.0, 0.01);
-        bPassed &= TestTrue(Prefix + TEXT(" rotation is identity"),   T.GetRotation().Equals(FQuat::Identity, 0.01f));
-        bPassed &= TestNearlyEqual(Prefix + TEXT(" scale X is 1"),    T.GetScale3D().X,   1.0, 0.01);
-        bPassed &= TestNearlyEqual(Prefix + TEXT(" scale Y is 1"),    T.GetScale3D().Y,   1.0, 0.01);
-        bPassed &= TestNearlyEqual(Prefix + TEXT(" scale Z is 1"),    T.GetScale3D().Z,   1.0, 0.01);
-        return bPassed;
-    };
-
-    static const TCHAR* KernelSource = TEXT("Out_SetPosition(Out_DataIndex, ElementIndex, float3(1.0f, 2.0f, 3.0f));\n");
-    bool bAllPassed = true;
-
-    // --- Constant position: Transform fully allocated, R/S initialized for ALL elements ---
-    // With bAutoInitializeOutput=true a constant-expression setter still forces a fully-allocated (N-slot)
-    // buffer. The preamble must write R/S per-element (not just at element 0), otherwise elements 1+ would
-    // have garbage rotation and scale with FuzzMemory=true.
-    {
-        FPCGGPUGraphTestRunner Runner;
-
-        UPCGCustomHLSLSettings* HLSLSettings = nullptr;
-        UPCGNode* HLSLNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
-        HLSLSettings->SetKernelType(EPCGKernelType::PointGenerator);
-        HLSLSettings->NumElements = 4;
-        HLSLSettings->SetSourceText(KernelSource);
-
-        UPCGGatherSettings* GatherSettings = nullptr;
-        UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
-        Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
-
-        TArray<FPCGDataCollection> OutNodeData;
-        bAllPassed &= Runner.Execute({ this, { GatherNode } }, OutNodeData);
-        if (bAllPassed)
-        {
-            bAllPassed &= PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
-            {
-                const UPCGBasePointData* OutPoints = Cast<UPCGBasePointData>(TaggedData.Data);
-                if (!TestNotNull(TEXT("ConstPos: readback data is point data"), OutPoints))
-                {
-                    return false;
-                }
-                if (!TestEqual(TEXT("ConstPos: output point count"), OutPoints->GetNumPoints(), 4))
-                {
-                    return false;
-                }
-
-                const FConstPCGPointValueRanges Ranges(OutPoints);
-                bool bPassed = true;
-
-                // All 4 elements must have correct P/R/S. R and S come from the preamble (not user code).
-                for (int32 i = 0; i < 4; ++i)
-                {
-                    bPassed &= CheckTRS(Ranges.GetPoint(i).Transform, FString::Printf(TEXT("ConstPos[%d]"), i));
-                }
-                return bPassed;
-            });
-        }
-    }
-
-    // --- Per-element position: Transform fully allocated, R/S must be initialized for all elements ---
-    {
-        FPCGGPUGraphTestRunner Runner;
-
-        UPCGCustomHLSLSettings* HLSLSettings = nullptr;
-        UPCGNode* HLSLNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
-        HLSLSettings->SetKernelType(EPCGKernelType::PointGenerator);
-        HLSLSettings->NumElements = 4;
-        // Non-constant position: each element gets a different X value, which forces the Transform
-        // buffer to be fully allocated (N slots). Rotation and scale must receive defaults for every
-        // element - an element-0-only write would leave elements 1+ with garbage values.
-        HLSLSettings->SetSourceText(TEXT("Out_SetPosition(Out_DataIndex, ElementIndex, float3((float)ElementIndex * 100.0f, 0.0f, 0.0f));\n"));
-
-        UPCGGatherSettings* GatherSettings = nullptr;
-        UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
-        Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
-
-        TArray<FPCGDataCollection> OutNodeData;
-        bAllPassed &= Runner.Execute({ this, { GatherNode } }, OutNodeData);
-        if (bAllPassed)
-        {
-            bAllPassed &= PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
-            {
-                const UPCGBasePointData* OutPoints = Cast<UPCGBasePointData>(TaggedData.Data);
-                if (!TestNotNull(TEXT("PerElemPos: readback data is point data"), OutPoints))
-                {
-                    return false;
-                }
-                if (!TestEqual(TEXT("PerElemPos: output point count"), OutPoints->GetNumPoints(), 4))
-                {
-                    return false;
-                }
-
-                const FConstPCGPointValueRanges Ranges(OutPoints);
-                bool bPassed = true;
-                for (int32 i = 0; i < 4; ++i)
-                {
-                    const FPCGPoint Point = Ranges.GetPoint(i);
-                    const FString P = FString::Printf(TEXT("PerElemPos: Point[%d]"), i);
-                    bPassed &= TestNearlyEqual(P + TEXT(" position X"),     Point.Transform.GetLocation().X, (double)(i * 100), 0.01);
-                    bPassed &= TestNearlyEqual(P + TEXT(" position Y is 0"), Point.Transform.GetLocation().Y, 0.0, 0.01);
-                    bPassed &= TestNearlyEqual(P + TEXT(" position Z is 0"), Point.Transform.GetLocation().Z, 0.0, 0.01);
-                    // Rotation and scale must be defaults for ALL elements, not just element 0.
-                    bPassed &= TestTrue(P + TEXT(" rotation is identity"), Point.Transform.GetRotation().Equals(FQuat::Identity, 0.01f));
-                    bPassed &= TestNearlyEqual(P + TEXT(" scale X is 1"),  Point.Transform.GetScale3D().X, 1.0, 0.01);
-                    bPassed &= TestNearlyEqual(P + TEXT(" scale Y is 1"),  Point.Transform.GetScale3D().Y, 1.0, 0.01);
-                    bPassed &= TestNearlyEqual(P + TEXT(" scale Z is 1"),  Point.Transform.GetScale3D().Z, 1.0, 0.01);
-                }
-                return bPassed;
-            });
-        }
-    }
-
-    return bAllPassed;
-}
-
-/**
- * GPU test: PointProcessor with bAutoInitializeOutput=true correctly passes through per-element input
- * values for unwritten properties.
- *
- *   CreatePoints (4 points, distinct per-point Color and Seed) -> CustomHLSL (write only Position) -> Gather
- *
- * With bAutoInitializeOutput=false, unwritten properties are compressed to CVR (single slot, uninitialized),
- * so unwritten Color and Seed would be squashed to one slot rather than copied per-element.
- * With bAutoInitializeOutput=true (default), unwritten properties inherit the input's CVR/N-slot state,
- * so N-slot input Color and Seed remain N-slot in the output and the preamble copies them per-element.
- *
- * pcg.GPU.FuzzMemory=true ensures any slot the preamble fails to write contains garbage, making
- * the missing per-element copy immediately visible as a test failure.
- */
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
-    FPCGCustomHLSLProcessorPassthroughTest,
-    FPCGTestBaseClass,
-    "Plugins.PCG.Compute.CustomHLSL.ProcessorPassthrough",
-    PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
-
-bool FPCGCustomHLSLProcessorPassthroughTest::RunTest(const FString& Parameters)
-{
-    TGuardConsoleVariable<bool> FuzzMemoryGuard(IConsoleManager::Get().FindConsoleVariable(TEXT("pcg.GPU.FuzzMemory")), /*bNewValue=*/true);
-
-    FPCGGPUGraphTestRunner Runner;
-
-    UPCGCreatePointsSettings* CreatePointsSettings = nullptr;
-    UPCGNode* CreatePointsNode = Runner.Graph->AddNodeOfType<UPCGCreatePointsSettings>(CreatePointsSettings);
-    CreatePointsSettings->PointsToCreate.Empty();
-    CreatePointsSettings->CoordinateSpace = EPCGCoordinateSpace::World;
-
-    // 4 points with distinct per-point Colors and Seeds. Having distinct values forces N-slot
-    // (fully allocated) buffers for Color and Seed in the GPU data collection - not CVR (1-slot).
-    const TArray<FVector4> InputColors = {
-        FVector4(1.f, 0.f, 0.f, 1.f),
-        FVector4(0.f, 1.f, 0.f, 1.f),
-        FVector4(0.f, 0.f, 1.f, 1.f),
-        FVector4(1.f, 1.f, 0.f, 1.f),
-    };
-    const TArray<int32> InputSeeds = { 10, 20, 30, 40 };
-
-    for (int32 i = 0; i < 4; ++i)
-    {
-        FPCGPoint& Pt = CreatePointsSettings->PointsToCreate.AddDefaulted_GetRef();
-        Pt.Color = InputColors[i];
-        Pt.Seed = InputSeeds[i];
-    }
-
-    // Processor: write only Position (non-constant expression so Transform is N-slot).
-    // bAutoInitializeOutput=true so unwritten Color and Seed inherit the input's N-slot state and are copied per-element.
-    // With bAutoInitializeOutput=false, unwritten properties would be compressed to CVR (element-0 value only).
-    UPCGCustomHLSLSettings* HLSLSettings = nullptr;
-    UPCGNode* HLSLNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
-    HLSLSettings->SetKernelType(EPCGKernelType::PointProcessor);
-    check(HLSLSettings->OutputPins.Num() == 1);
-    HLSLSettings->OutputPins[0].PropertiesGPU.bAutoInitializeOutput = true;
-    HLSLSettings->SetSourceText(
-        TEXT("Out_SetPosition(Out_DataIndex, ElementIndex, float3((float)ElementIndex * 100.f, 0.f, 0.f));\n")
-    );
-
-    UPCGGatherSettings* GatherSettings = nullptr;
-    UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
-
-    Runner.Graph->AddEdge(CreatePointsNode, PCGPinConstants::DefaultOutputLabel, HLSLNode, PCGPinConstants::DefaultInputLabel);
-    Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
-
-    TArray<FPCGDataCollection> OutNodeData;
-    if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
-    {
-        return false;
-    }
-
-    return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
-    {
-        const UPCGBasePointData* OutPoints = Cast<UPCGBasePointData>(TaggedData.Data);
-        if (!TestNotNull(TEXT("Readback data is point data"), OutPoints))
-        {
-            return false;
-        }
-
-        constexpr int32 ExpectedPointCount = 4;
-        if (!TestEqual(TEXT("Output point count"), OutPoints->GetNumPoints(), ExpectedPointCount))
-        {
-            return false;
-        }
-
-        bool bTestPassed = true;
-
-        const FConstPCGPointValueRanges Ranges(OutPoints);
-        for (int32 i = 0; i < ExpectedPointCount; ++i)
-        {
-            const FPCGPoint Pt = Ranges.GetPoint(i);
-            const FString P = FString::Printf(TEXT("Point[%d]"), i);
-
-            // Color: not written by kernel, must be copied per-element from input.
-            bTestPassed &= TestNearlyEqual(P + TEXT(" Color R"), (double)Pt.Color.X, (double)InputColors[i].X, 0.01);
-            bTestPassed &= TestNearlyEqual(P + TEXT(" Color G"), (double)Pt.Color.Y, (double)InputColors[i].Y, 0.01);
-            bTestPassed &= TestNearlyEqual(P + TEXT(" Color B"), (double)Pt.Color.Z, (double)InputColors[i].Z, 0.01);
-            bTestPassed &= TestNearlyEqual(P + TEXT(" Color A"), (double)Pt.Color.W, (double)InputColors[i].W, 0.01);
-
-            // Seed: not written by kernel, must be copied per-element from input.
-            bTestPassed &= TestEqual(P + TEXT(" Seed"), Pt.Seed, InputSeeds[i]);
-        }
-
-        return bTestPassed;
-    });
-}
-
-/**
- * GPU test: PointGenerator with an attribute name token ('AttrName') appearing as a nested function argument.
- *
- *   CreateAttributeSet (Scale=(2,3,4)) -> AttributeSetProcessor -> CustomHLSL PointGenerator -> Gather
- *
- * The kernel calls:
- *   Out_SetScale(Out_DataIndex, ElementIndex,
- *       CalculateScale(LayerData_GetFloat3(LayerData_DataIndex, 0u, 'Scale')));
- *
- * Regression: the parser failed to recognise 'Scale' as an attribute name when it appeared inside
- * a nested argument list. Moving the LayerData_GetFloat3 call to a separate line worked around the
- * bug. This test catches regressions where the nested form fails to parse or compile.
- */
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
-    FPCGCustomHLSLNestedAttributeArgTest,
-    FPCGTestBaseClass,
-    "Plugins.PCG.Compute.CustomHLSL.NestedAttributeArg",
-    PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
-
-bool FPCGCustomHLSLNestedAttributeArgTest::RunTest(const FString& Parameters)
-{
-    FPCGGPUGraphTestRunner Runner;
-
-    const FName LayerDataPinLabel(TEXT("LayerData"));
-    const FVector ExpectedScale(2.f, 3.f, 4.f);
-
-    // Create an attribute set with a single FVector attribute 'Scale', then push it through an
-    // empty AttributeSetProcessor to ensure it reaches the generator as GPU data.
-    UPCGNode* CreateAttrNode = PCGTestsCommon::AddCreateAttributeSetNode(Runner.Graph, FName(TEXT("Scale")), ExpectedScale);
-
-    UPCGCustomHLSLSettings* ASPSettings = nullptr;
-    UPCGNode* ASPNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(ASPSettings);
-    ASPSettings->SetKernelType(EPCGKernelType::AttributeSetProcessor);
-    // Empty body - just forces the attribute set onto the GPU.
-
-    Runner.Graph->AddEdge(CreateAttrNode, PCGPinConstants::DefaultOutputLabel, ASPNode, PCGPinConstants::DefaultInputLabel);
-
-    // PointGenerator with an extra LayerData attribute set input pin.
-    UPCGCustomHLSLSettings* HLSLSettings = nullptr;
-    UPCGNode* HLSLNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
-    HLSLSettings->SetKernelType(EPCGKernelType::PointGenerator);
-    HLSLSettings->NumElements = 2;
-    HLSLSettings->InputPins.Add(FPCGPinProperties(LayerDataPinLabel, FPCGDataTypeIdentifier{EPCGDataType::Param}));
-
-    // User-defined function that wraps its argument. The key is that 'Scale' is passed as an
-    // attribute name inside a nested call, which is the case the parser was failing on.
-    HLSLSettings->SetFunctionsText(TEXT("float3 CalculateScale(float3 BaseScale) { return BaseScale; }\n"));
-    // Use 0u for both DataIndex and ElementIndex - the attribute set has exactly one data item
-    // with one entry, so index 0 is always correct. (Generators don't auto-declare _DataIndex
-    // for attribute set input pins the way processors do for point pins.)
-    HLSLSettings->SetSourceText(
-        TEXT("Out_SetScale(Out_DataIndex, ElementIndex, CalculateScale(LayerData_GetFloat3(0u, 0u, 'Scale')));\n")
-    );
-
-    UPCGGatherSettings* GatherSettings = nullptr;
-    UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
-
-    Runner.Graph->AddEdge(ASPNode,   PCGPinConstants::DefaultOutputLabel, HLSLNode,  LayerDataPinLabel);
-    Runner.Graph->AddEdge(HLSLNode,  PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
-
-    TArray<FPCGDataCollection> OutNodeData;
-    if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
-    {
-        return false;
-    }
-
-    return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
-    {
-        const UPCGBasePointData* OutPoints = Cast<UPCGBasePointData>(TaggedData.Data);
-        if (!TestNotNull(TEXT("Readback data is point data"), OutPoints))
-        {
-            return false;
-        }
-
-        constexpr int32 ExpectedPointCount = 2;
-        if (!TestEqual(TEXT("Output point count"), OutPoints->GetNumPoints(), ExpectedPointCount))
-        {
-            return false;
-        }
-
-        bool bTestPassed = true;
-        const FConstPCGPointValueRanges Ranges(OutPoints);
-        for (int32 i = 0; i < ExpectedPointCount; ++i)
-        {
-            const FVector ActualScale = Ranges.GetPoint(i).Transform.GetScale3D();
-            const FString P = FString::Printf(TEXT("Point[%d]"), i);
-            bTestPassed &= TestNearlyEqual(P + TEXT(" Scale X"), ActualScale.X, (double)ExpectedScale.X, 0.01);
-            bTestPassed &= TestNearlyEqual(P + TEXT(" Scale Y"), ActualScale.Y, (double)ExpectedScale.Y, 0.01);
-            bTestPassed &= TestNearlyEqual(P + TEXT(" Scale Z"), ActualScale.Z, (double)ExpectedScale.Z, 0.01);
-        }
-        return bTestPassed;
-    });
 }
 
 #endif // WITH_EDITOR

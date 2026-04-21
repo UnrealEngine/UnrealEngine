@@ -5,7 +5,6 @@
 #include "PCGComputeGraphElement.h"
 #include "PCGContext.h"
 #include "PCGModule.h"
-#include "PCGPoint.h"
 #include "PCGPointPropertiesTraits.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
@@ -50,252 +49,7 @@ namespace PCGCustomHLSLKernel
 	constexpr TCHAR SetSeedKeyword[] = { TEXT("SetSeed") };
 	constexpr TCHAR SetPointTransformKeyword[] = { TEXT("SetPointTransform") };
 
-	// Per-component bits for PinWrittenTransformSetters - finer-grained than the combined EPCGPointNativeProperties::Transform bit, so smart-init can handle P/R/S independently.
-	constexpr int32 TRSPositionBit = 1;
-	constexpr int32 TRSRotationBit = 2;
-	constexpr int32 TRSScaleBit    = 4;
-
 #if WITH_EDITOR
-	// Helpers to format C++ default values as HLSL literals.
-	FString ToHLSLFloat(float InValue)    { return FString::Printf(TEXT("%g"), InValue); }
-	FString ToHLSLInt(int32 InValue)      { return FString::Printf(TEXT("%d"), InValue); }
-	FString ToHLSLVec3(const FVector& InVector)  { return FString::Printf(TEXT("float3(%g, %g, %g)"), InVector.X, InVector.Y, InVector.Z); }
-	FString ToHLSLVec4(const FVector4& InVector) { return FString::Printf(TEXT("float4(%g, %g, %g, %g)"), InVector.X, InVector.Y, InVector.Z, InVector.W); }
-	FString ToHLSLQuat(const FQuat& InQuat)      { return ToHLSLVec4(FVector4(InQuat.X, InQuat.Y, InQuat.Z, InQuat.W)); }
-
-	/** Appends HLSL to zero-initialize metadata attributes per-element. No-op if AttrKeys is null or empty (no new output-only attributes for this pin). */
-	void AddMetadataInitPreamble(FName InPinLabel, const FPCGKernelAttributeKeyList* AttrKeys, FString& OutPreamble)
-	{
-		if (AttrKeys && !AttrKeys->Keys.IsEmpty())
-		{
-			const FString PinLabel = InPinLabel.ToString();
-			OutPreamble += FString::Format(TEXT(
-				"\n"
-				"    // Initialize metadata attributes per-element.\n"
-				"    {0}_InitializeMetadata({0}_DataIndex, ElementIndex);\n"),
-				{ PinLabel });
-		}
-	}
-
-	/** Point properties excluding Density (which is always non-CVR). Each entry maps an allocation bit to a HLSL stem: the getter is Get{Stem} and the setter is Set{Stem}. */
-	struct FPointPropertyEntry
-	{
-		EPCGPointNativeProperties AllocBit = EPCGPointNativeProperties::None;
-		const TCHAR* Stem = nullptr;
-	};
-
-	static constexpr FPointPropertyEntry PointPropertiesExceptDensity[] =
-	{
-		// Position, Rotation, Scale all share the Transform bit.
-		{ EPCGPointNativeProperties::Transform, TEXT("Position") },
-		{ EPCGPointNativeProperties::Transform, TEXT("Rotation") },
-		{ EPCGPointNativeProperties::Transform, TEXT("Scale")    },
-		{ EPCGPointNativeProperties::BoundsMin, TEXT("BoundsMin") },
-		{ EPCGPointNativeProperties::BoundsMax, TEXT("BoundsMax") },
-		{ EPCGPointNativeProperties::Color,     TEXT("Color")     },
-		{ EPCGPointNativeProperties::Seed,      TEXT("Seed")      },
-		{ EPCGPointNativeProperties::Steepness, TEXT("Steepness") },
-	};
-
-	/** Collects one line per CVR property from BuildLine(Stem) and wraps them in an 'if (ElementIndex == 0)' block. No-op if all properties are fully allocated. */
-	void AppendCVRBlock(int32 AllocProps, FString& OutCode, TFunctionRef<FString(const TCHAR*)> BuildLine)
-	{
-		FString Lines;
-		for (const FPointPropertyEntry& Entry : PointPropertiesExceptDensity)
-		{
-			if (!(AllocProps & static_cast<int32>(Entry.AllocBit)))
-			{
-				Lines += BuildLine(Entry.Stem);
-			}
-		}
-
-		if (!Lines.IsEmpty())
-		{
-			OutCode += FString::Format(TEXT(
-				"\n"
-				"    // Initialize CVR native properties at element 0; one write covers all N elements.\n"
-				"    if (ElementIndex == 0)\n"
-				"    {\n"
-				"{0}"
-				"    }\n"),
-				{ Lines });
-		}
-	}
-
-	/** Appends one line per fully-allocated (non-CVR) property from BuildLine(Stem), plus always Density (which is never CVR). */
-	void AppendPerElementBlock(int32 AllocProps, FString& OutCode, TFunctionRef<FString(const TCHAR*)> BuildLine)
-	{
-		FString Lines;
-		for (const FPointPropertyEntry& Entry : PointPropertiesExceptDensity)
-		{
-			if (AllocProps & static_cast<int32>(Entry.AllocBit))
-			{
-				Lines += BuildLine(Entry.Stem);
-			}
-		}
-
-		// Density is always non-CVR to support RemovePoint which writes PCG_INVALID_DENSITY per-element.
-		Lines += BuildLine(TEXT("Density"));
-
-		OutCode += FString::Format(TEXT("\n{0}"), { Lines });
-	}
-
-	/** Appends the point generator preamble: CVR-aware init of all native properties to FPCGPoint defaults. CVR-eligible properties are initialized at element 0 only; allocated properties and Density per-element. */
-	void AddPointGeneratorPreamble(FName InPinLabel, int32 AllocProps, FString& OutPreamble)
-	{
-		const FString PinLabel = InPinLabel.ToString();
-		const FPCGPoint DefaultPoint{};
-
-		auto DefaultValue = [&DefaultPoint](const TCHAR* Stem) -> FString
-		{
-			if (FStringView(Stem) == TEXTVIEW("Position"))
-			{
-				return ToHLSLVec3(DefaultPoint.Transform.GetTranslation());
-			}
-			else if (FStringView(Stem) == TEXTVIEW("Rotation"))
-			{
-				return ToHLSLQuat(DefaultPoint.Transform.GetRotation());
-			}
-			else if (FStringView(Stem) == TEXTVIEW("Scale"))
-			{
-				return ToHLSLVec3(DefaultPoint.Transform.GetScale3D());
-			}
-			else if (FStringView(Stem) == TEXTVIEW("BoundsMin"))
-			{
-				return ToHLSLVec3(FVector(-50.0f)); // PCG GPU point default
-			}
-			else if (FStringView(Stem) == TEXTVIEW("BoundsMax"))
-			{
-				return ToHLSLVec3(FVector(50.0f)); // PCG GPU point default
-			}
-			else if (FStringView(Stem) == TEXTVIEW("Color"))
-			{
-				return ToHLSLVec4(DefaultPoint.Color);
-			}
-			else if (FStringView(Stem) == TEXTVIEW("Seed"))
-			{
-				return ToHLSLInt(DefaultPoint.Seed);
-			}
-			else if (FStringView(Stem) == TEXTVIEW("Steepness"))
-			{
-				return ToHLSLFloat(DefaultPoint.Steepness);
-			}
-			else if (FStringView(Stem) == TEXTVIEW("Density"))
-			{
-				return ToHLSLFloat(DefaultPoint.Density);
-			}
-			else
-			{
-				checkNoEntry();
-				return {};
-			}
-		};
-
-		AppendCVRBlock(AllocProps, OutPreamble, [&PinLabel, &DefaultValue](const TCHAR* Stem) -> FString
-		{
-			return FString::Format(TEXT("        {0}_Set{1}({0}_DataIndex, 0, {2});\n"), { PinLabel, FString(Stem), DefaultValue(Stem) });
-		});
-
-		AppendPerElementBlock(AllocProps, OutPreamble, [&PinLabel, &DefaultValue](const TCHAR* Stem) -> FString
-		{
-			return FString::Format(TEXT("    {0}_Set{1}({0}_DataIndex, ElementIndex, {2});\n"), { PinLabel, FString(Stem), DefaultValue(Stem) });
-		});
-	}
-
-	/** Appends the texture generator preamble: zero-initializes the output texel. */
-	void AddTextureGeneratorPreamble(FName InPinLabel, FString& OutPreamble)
-	{
-		const FString PinLabel = InPinLabel.ToString();
-		OutPreamble += FString::Format(TEXT(
-			"\n"
-			"    // Zero-initialize for output pin {0}\n"
-			"    {0}_Store({0}_DataIndex, ElementIndex, (float4)0.0f);\n"),
-			{ PinLabel });
-	}
-
-	/** Appends the point processor preamble: early-out if the input point is removed, then copies all native point properties (CVR-aware) and metadata attributes from input to output.
-	 *
-	 *  For properties not written by the user (AllocProps bit clear), the copy is guarded by a check against the
-	 *  AllocatedNativePropertiesMask uniform - a C++-supplied bitmask of which output properties are actually N-slot
-	 *  at runtime (set from the output pin's data description at dispatch time):
-	 *      if (ElementIndex == 0 || (Out_GetAllocatedNativePropertiesMask() & <EPCGPointNativeProperties bit>))
-	 *          Out_SetColor(Out_DataIndex, ElementIndex, In_GetColor(In_DataIndex, ElementIndex));
-	 *  CVR output (bit clear): only thread 0 copies - preserving single-write CVR performance.
-	 *  N-slot output (bit set, e.g. inherited from per-element input data): all threads copy their element.
-	 *
-	 *  Properties already in AllocProps (written by user's HLSL) go straight to AppendPerElementBlock: the output
-	 *  buffer for those is always N-slot so no guard is needed. */
-	void AddPointProcessorPreamble(FName InInputLabel, FName InOutputLabel, int32 AllocProps, FString& OutPreamble)
-	{
-		const FString InputLabel = InInputLabel.ToString();
-		const FString OutputLabel = InOutputLabel.ToString();
-
-		OutPreamble += FString::Format(TEXT(
-			"    if ({0}_IsPointRemoved({0}_DataIndex, ElementIndex))\n"
-			"    {\n"
-			"        {1}_RemovePoint({1}_DataIndex, ElementIndex);\n"
-			"        return;\n"
-			"    }\n"),
-			{ InputLabel, OutputLabel });
-
-		// CVR-eligible properties: guard each copy with the C++-supplied AllocatedNativePropertiesMask uniform.
-		FString CVRLines;
-		for (const FPointPropertyEntry& Entry : PointPropertiesExceptDensity)
-		{
-			if (!(AllocProps & static_cast<int32>(Entry.AllocBit)))
-			{
-				CVRLines += FString::Format(
-					TEXT("    if (ElementIndex == 0 || ({0}_GetAllocatedNativePropertiesMask() & {2}u))\n")
-					TEXT("    {\n")
-					TEXT("        {0}_Set{3}({0}_DataIndex, ElementIndex, {1}_Get{3}({1}_DataIndex, ElementIndex));\n")
-					TEXT("    }\n"),
-					{ OutputLabel, InputLabel, FString::FromInt(static_cast<int32>(Entry.AllocBit)), FString(Entry.Stem) });
-			}
-		}
-
-		if (!CVRLines.IsEmpty())
-		{
-			OutPreamble += FString::Format(TEXT("\n    // Copy unwritten native properties; mask from C++ preserves CVR when output is 1-slot, copies per-element when N-slot.\n{0}"), { CVRLines });
-		}
-
-		AppendPerElementBlock(AllocProps, OutPreamble, [&OutputLabel, &InputLabel](const TCHAR* Stem) -> FString
-		{
-			return FString::Format(TEXT("    {0}_Set{2}({0}_DataIndex, ElementIndex, {1}_Get{2}({1}_DataIndex, ElementIndex));\n"), { OutputLabel, InputLabel, FString(Stem) });
-		});
-
-		// Copy metadata attributes from input. Existing attrs are copied; new output-only attrs are zeroed. Must be done as dynamic loop as we don't know in advance which metadata attributes are present.
-		OutPreamble += FString::Format(TEXT(
-			"\n"
-			"    // Copy metadata attributes from input.\n"
-			"    PCG_COPY_METADATA_ATTRIBUTES_TO_OUTPUT({0}, {1}, {0}_DataIndex, ElementIndex, {1}_DataIndex, ElementIndex);\n"),
-			{ OutputLabel, InputLabel });
-	}
-
-	/** Appends the attribute set processor preamble: copies all attributes to the output. */
-	void AddAttributeSetProcessorPreamble(FName InInputLabel, FName InOutputLabel, FString& OutPreamble)
-	{
-		const FString InputLabel = InInputLabel.ToString();
-		const FString OutputLabel = InOutputLabel.ToString();
-		// todo_pcg: pass in IDs of attributes that are actually present?
-		OutPreamble += FString::Format(TEXT(
-			"\n"
-			"    // Processor always initializes outputs by copying input data elements.\n"
-			"    PCG_COPY_ALL_ATTRIBUTES_TO_OUTPUT({1}, {0}, {1}_DataIndex, ElementIndex, {0}_DataIndex, ElementIndex);\n"),
-			{ InputLabel, OutputLabel });
-	}
-
-	/** Appends the texture processor preamble: copies the input texel to the output. */
-	void AddTextureProcessorPreamble(FName InInputLabel, FName InOutputLabel, FString& OutPreamble)
-	{
-		const FString InputLabel = InInputLabel.ToString();
-		const FString OutputLabel = InOutputLabel.ToString();
-		OutPreamble += FString::Format(TEXT(
-			"\n"
-			"    // Processor always initializes outputs by copying the inputs.\n"
-			"    {1}_Store({1}_DataIndex, ElementIndex, {0}_Load({0}_DataIndex, ElementIndex));\n"),
-			{ InputLabel, OutputLabel });
-	}
-
 	enum class EParseState : uint8
 	{
 		None,
@@ -313,7 +67,7 @@ namespace PCGCustomHLSLKernel
 	// Reference implementation in FHLSLSyntaxHighlighterMarshaller::ProcessTokenizedLine()
 	void ProcessTokenizedLine(const FString& InSourceString, const ISyntaxTokenizer::FTokenizedLine& InTokenizedLine, EParseState& InOutParseState, TArray<FPCGCustomHLSLParsedSource::FToken>& OutTokens)
 	{
-		for (const ISyntaxTokenizer::FToken& Token : InTokenizedLine.Tokens)
+		for(const ISyntaxTokenizer::FToken& Token : InTokenizedLine.Tokens)
 		{
 			FPCGCustomHLSLParsedSource::FToken& Run = OutTokens.Emplace_GetRef();
 			Run.Range = Token.Range;
@@ -321,12 +75,12 @@ namespace PCGCustomHLSLKernel
 			const FString TokenText = InSourceString.Mid(Token.Range.BeginIndex, Token.Range.Len());
 			const bool bIsWhitespace = TokenText.TrimEnd().IsEmpty();
 
-			if (!bIsWhitespace)
+			if(!bIsWhitespace)
 			{
 				bool bHasMatchedSyntax = false;
-				if (Token.Type == ISyntaxTokenizer::ETokenType::Syntax)
+				if(Token.Type == ISyntaxTokenizer::ETokenType::Syntax)
 				{
-					if (InOutParseState == EParseState::None && TokenText == TEXT("\""))
+					if(InOutParseState == EParseState::None && TokenText == TEXT("\""))
 					{
 						Run.Type = FPCGCustomHLSLParsedSource::ETokenType::DoubleQuotedString;
 						InOutParseState = EParseState::LookingForDoubleQuotedString;
@@ -382,7 +136,7 @@ namespace PCGCustomHLSLKernel
 				
 				// It's possible that we fail to match a syntax token if we're in a state where it isn't parsed
 				// In this case, we treat it as a literal token
-				if (Token.Type == ISyntaxTokenizer::ETokenType::Literal || !bHasMatchedSyntax)
+				if(Token.Type == ISyntaxTokenizer::ETokenType::Literal || !bHasMatchedSyntax)
 				{
 					if(InOutParseState == EParseState::LookingForDoubleQuotedString)
 					{
@@ -422,102 +176,6 @@ namespace PCGCustomHLSLKernel
 		{
 			ProcessTokenizedLine(InSourceString, TokenizedLine, ParseState, OutTokens);
 		}
-	}
-
-	/**
-	 * Returns true if all meaningful tokens in the range represent a constant expression
-	 * (numeric literals, hex literals, HLSL type constructors, and operators only -- no user-defined identifiers).
-	 * Whitespace and block/line comments are treated as transparent and do not affect the result.
-	 */
-	bool IsConstantValueExpression(const FString& Source, TArrayView<const FPCGCustomHLSLParsedSource::FToken> Tokens)
-	{
-		using ETokenType = FPCGCustomHLSLParsedSource::ETokenType;
-		static const TSet<FString> HLSLTypeConstructors = {
-			TEXT("float"),  TEXT("float1"),  TEXT("float2"),  TEXT("float3"),  TEXT("float4"),
-			TEXT("half"),   TEXT("half1"),   TEXT("half2"),   TEXT("half3"),   TEXT("half4"),
-			TEXT("int"),    TEXT("int1"),    TEXT("int2"),    TEXT("int3"),    TEXT("int4"),
-			TEXT("uint"),   TEXT("uint1"),   TEXT("uint2"),   TEXT("uint3"),   TEXT("uint4"),
-			TEXT("double"), TEXT("bool"),
-		};
-
-		bool bFoundNonWhitespace = false;
-
-		// Tracks whether the previous non-whitespace, non-comment token was exactly "0".
-		// Hex literals (e.g. 0x2A) tokenize as two consecutive tokens: "0" then "x2A". When
-		// this flag is set and the current token matches x[0-9a-fA-F]+, it is accepted as the
-		// second half of a hex literal. Whitespace between the two tokens resets this flag
-		// (since "0 x2A" is not valid HLSL), but comments do not (they are transparent).
-		bool bPrevWasZero = false;
-
-		for (const FPCGCustomHLSLParsedSource::FToken& Token : Tokens)
-		{
-			switch (Token.Type)
-			{
-			case ETokenType::Whitespace:
-				bPrevWasZero = false; // "0 x2A" is not a hex literal.
-				break;
-			case ETokenType::Comment:
-				break; // Semantically transparent: do not update bPrevWasZero.
-			case ETokenType::Operator:
-				bFoundNonWhitespace = true;
-				bPrevWasZero = false;
-				break;
-			case ETokenType::Keyword:
-			{
-				bFoundNonWhitespace = true;
-				bPrevWasZero = false;
-
-				const FString Str = Source.Mid(Token.Range.BeginIndex, Token.Range.Len());
-				if (!HLSLTypeConstructors.Contains(Str))
-				{
-					return false;
-				}
-
-				break;
-			}
-			case ETokenType::Normal:
-			{
-				const FString Str = Source.Mid(Token.Range.BeginIndex, Token.Range.Len());
-				if (Str == TEXT(","))
-				{
-					bPrevWasZero = false;
-					break;
-				}
-
-				bFoundNonWhitespace = true;
-
-				// Allow tokens that start with a digit or '.', or single-character HLSL numeric literal suffixes (f/h for float/half, u/l for int/long). Without this, '1.0f' tokenizes as
-				// '1.0' + 'f' and the 'f' token would incorrectly fail the constant check.
-				const bool bIsNumericStart = !Str.IsEmpty() && (FChar::IsDigit(Str[0]) || Str[0] == TEXT('.'));
-				const bool bIsLiteralSuffix = Str.Len() == 1 && (Str[0] == TEXT('f') || Str[0] == TEXT('F') || Str[0] == TEXT('h') || Str[0] == TEXT('H') || Str[0] == TEXT('u') || Str[0] == TEXT('U') || Str[0] == TEXT('l') || Str[0] == TEXT('L'));
-
-				// Hex literal continuation: "0" followed immediately by "x[0-9a-fA-F]+" (both produced
-				// as separate tokens since the tokenizer splits at alpha/digit boundaries).
-				bool bIsHexContinuation = false;
-				if (bPrevWasZero && Str.Len() >= 2 && (Str[0] == TEXT('x') || Str[0] == TEXT('X')))
-				{
-					bIsHexContinuation = true;
-					for (int32 i = 1; i < Str.Len() && bIsHexContinuation; ++i)
-					{
-						const TCHAR c = Str[i];
-						bIsHexContinuation = FChar::IsDigit(c) || (c >= TEXT('a') && c <= TEXT('f')) || (c >= TEXT('A') && c <= TEXT('F'));
-					}
-				}
-
-				if (!bIsNumericStart && !bIsLiteralSuffix && !bIsHexContinuation)
-				{
-					return false;
-				}
-
-				bPrevWasZero = (Str == TEXT("0"));
-				break;
-			}
-			default:
-				return false;
-			}
-		}
-
-		return bFoundNonWhitespace;
 	}
 #endif
 }
@@ -787,47 +445,10 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCustomHLSLKernel::ComputeOutputBind
 		}
 	}
 
-	// Apply constant value range (CVR) compression.
+	// Allocate any properties that were modified by the Custom HLSL source. If this data was initialized from another, it will have inherited its allocated properties already too.
+	if (const int32* AllocatedProperties = PinAllocatedProperties.Find(OutputPinProperties->Label))
 	{
-		int32 FullyAllocatedProps = 0;
-		int32 CVRProperties = 0;
-
-		// Properties with non-constant or multiple setter calls are always N-slot: each element may receive a different value.
-		if (const int32* AllocatedProperties = PinToPropertiesWithSetters.Find(OutputPinProperties->Label))
-		{
-			FullyAllocatedProps |= *AllocatedProperties;
-		}
-
-		// Properties with a single unconditional constant-expression setter without auto-init: CVR (1 slot), since the constant value is the same for every element.
-		// It's possible the set is done conditionally and doesn't apply to all elements, but if we're not initializing the output, there's no point allocating the other unwritten elements.
-		// N-slot when auto-init, because the per-element auto-init pass means the output buffer must support N writes even if the setter is constant.
-		if (const int32* ConstantOnlyProps = PinToPropertiesWithSingleConstantSetters.Find(OutputPinProperties->Label))
-		{
-			if (!OutputPinProperties->PropertiesGPU.bAutoInitializeOutput)
-			{
-				CVRProperties |= *ConstantOnlyProps;
-			}
-			else
-			{
-				FullyAllocatedProps |= *ConstantOnlyProps;
-			}
-		}
-
-		// In a Processor without auto-init, properties that are never written by the kernel are the same for all elements: use CVR (1 slot).
-		// Not applicable when auto-init is on (outer condition), since then all elements are written. Density excluded (sentinel-encoded).
-		if (CustomHLSLSettings->IsProcessorKernel() && !OutputPinProperties->PropertiesGPU.bAutoInitializeOutput)
-		{
-			CVRProperties |= ~(PinToPropertiesWithSetters.FindRef(OutputPinProperties->Label) | PinToPropertiesWithSingleConstantSetters.FindRef(OutputPinProperties->Label));
-		}
-
-		if (FullyAllocatedProps != 0)
-		{
-			OutDataDesc->AllocatePropertiesForAllData(static_cast<EPCGPointNativeProperties>(FullyAllocatedProps));
-		}
-		if (CVRProperties != 0)
-		{
-			OutDataDesc->DeallocatePropertiesForAllData(static_cast<EPCGPointNativeProperties>(CVRProperties));
-		}
+		OutDataDesc->AllocatePropertiesForAllData(static_cast<EPCGPointNativeProperties>(*AllocatedProperties));
 	}
 
 	return OutDataDesc;
@@ -900,17 +521,36 @@ FString UPCGCustomHLSLKernel::GetCookedSource(FPCGGPUCompilationContext& InOutCo
 			AddThreadInfoForPin(InputPin);
 			AddThreadInfoForPin(OutputPin);
 
-			if (CustomHLSLSettings->IsPointKernel() && OutputPin->PropertiesGPU.bAutoInitializeOutput)
+			if (CustomHLSLSettings->IsPointKernel())
 			{
-				PCGCustomHLSLKernel::AddPointProcessorPreamble(InputPin->Label, OutputPin->Label, PinToPropertiesWithSetters.FindRef(OutputPin->Label), KernelSpecificPreamble);
+				// If input point is invalid, mark output point as invalid and abort.
+				KernelSpecificPreamble += FString::Format(TEXT(
+					"    if ({0}_IsPointRemoved({0}_DataIndex, ElementIndex))\n"
+					"    {\n"
+					"        {1}_RemovePoint({1}_DataIndex, ElementIndex);\n"
+					"        return;\n"
+					"    }\n"),
+					{ InputPin->Label.ToString(), OutputPin->Label.ToString() });
 			}
-			else if (CustomHLSLSettings->IsAttributeSetKernel() && OutputPin->PropertiesGPU.bAutoInitializeOutput)
+
+			if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::One)
 			{
-				PCGCustomHLSLKernel::AddAttributeSetProcessorPreamble(InputPin->Label, OutputPin->Label, KernelSpecificPreamble);
+				// Automatically copy value of all attributes for this element.
+				// TODO pass in IDs of attributes that are actually present.
+				KernelSpecificPreamble += FString::Format(TEXT(
+					"\n"
+					"    // Processor always initializes outputs by copying input data elements.\n"
+					"    PCG_COPY_ALL_ATTRIBUTES_TO_OUTPUT({1}, {0}, {1}_DataIndex, ElementIndex, {0}_DataIndex, ElementIndex);\n"),
+					{ InputPin->Label.ToString(), OutputPin->Label.ToString() });
 			}
-			else if (CustomHLSLSettings->IsTextureKernel() && OutputPin->PropertiesGPU.bAutoInitializeOutput)
+			else if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::Two)
 			{
-				PCGCustomHLSLKernel::AddTextureProcessorPreamble(InputPin->Label, OutputPin->Label, KernelSpecificPreamble);
+				// Automatically copy the data across.
+				KernelSpecificPreamble += FString::Format(TEXT(
+					"\n"
+					"    // Processor always initializes outputs by copying the inputs.\n"
+					"    {1}_Store({1}_DataIndex, ElementIndex, {0}_Load({0}_DataIndex, ElementIndex));\n"),
+					{ InputPin->Label.ToString(), OutputPin->Label.ToString() });
 			}
 		}
 	}
@@ -945,27 +585,21 @@ FString UPCGCustomHLSLKernel::GetCookedSource(FPCGGPUCompilationContext& InOutCo
 
 			AddThreadInfoForPin(OutputPin);
 
-			if (CustomHLSLSettings->IsPointKernel() && OutputPin->PropertiesGPU.bAutoInitializeOutput)
+			if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::One)
 			{
-				// Include constant-only properties in AllocProps so they are treated as fully allocated in the preamble.
-				// With bAutoInitializeOutput=true a constant-expression setter still forces N-slot (not CVR), so its buffer has
-				// N slots. Other TRS components sharing the same allocation bit (e.g. Rotation and Scale when Position has a
-				// constant setter) must also be written per-element, not just at element 0.
-				const int32 AllocProps = PinToPropertiesWithSetters.FindRef(OutputPin->Label) | PinToPropertiesWithSingleConstantSetters.FindRef(OutputPin->Label);
-				PCGCustomHLSLKernel::AddPointGeneratorPreamble(OutputPin->Label, AllocProps, KernelSpecificPreamble);
+				KernelSpecificPreamble += FString::Format(TEXT(
+					"\n"
+					"    // Initialize all values to defaults for output pin {0}\n"
+					"    {0}_InitializePoint({0}_DataIndex, ElementIndex);\n"),
+					{ OutputPin->Label.ToString() });
 			}
-			else if (CustomHLSLSettings->IsTextureKernel() && OutputPin->PropertiesGPU.bAutoInitializeOutput)
+			else if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::Two)
 			{
-				PCGCustomHLSLKernel::AddTextureGeneratorPreamble(OutputPin->Label, KernelSpecificPreamble);
-			}
-
-			if (OutputPin->PropertiesGPU.bAutoInitializeOutput)
-			{
-				const FPCGKernelAttributeKeyList* AttrKeys = PinCreatedAttributeKeys.Find(OutputPin->Label);
-				if (AttrKeys && !AttrKeys->Keys.IsEmpty())
-				{
-					PCGCustomHLSLKernel::AddMetadataInitPreamble(OutputPin->Label, AttrKeys, KernelSpecificPreamble);
-				}
+				KernelSpecificPreamble += FString::Format(TEXT(
+					"\n"
+					"    // Zero-initialize for output pin {0}\n"
+					"    {0}_Store({0}_DataIndex, ElementIndex, (float4)0.0f);\n"),
+					{ OutputPin->Label.ToString() });
 			}
 		}
 	}
@@ -1238,9 +872,6 @@ void UPCGCustomHLSLKernel::PopulateAttributeKeys()
 void UPCGCustomHLSLKernel::ParseShaderSource()
 {
 	KernelAttributeKeys.Reset();
-	PinToPropertiesWithSetters.Empty();
-	PinToPropertiesWithSingleConstantSetters.Empty();
-	PinWrittenTransformSetters.Empty();
 
 	CreateParsedSources();
 
@@ -1373,23 +1004,6 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 		FString SingleQuoteString = "";
 		bool bLookingForSingleQuoteMatch = false;
 
-		struct FPropertySetterState
-		{
-			FString PinStr;
-			EPCGPointNativeProperties PropertyFlag = EPCGPointNativeProperties::None;
-			int32 TRSBit = 0; // Fine-grained TRS component bit (TRSPositionBit etc.), or 0 for non-TRS properties.
-			int32 ParenDepth = 0;
-			int32 ArgCommaCount = 0;
-			bool bCollectingValueArg = false;
-			int32 ValueArgStartTokenIndex = INDEX_NONE;
-		};
-		FPropertySetterState PropertySetterState;
-		bool bLookingForPropertySetterValueArg = false;
-
-		// Tracks which fine-grained TRS sub-components (TRSPositionBit etc.) have been written with constant-only expressions per pin. Used to distinguish "Position then Rotation" (different sub-setters, both CVR-eligible)
-		// from "Position then Position" (same sub-setter written twice, must demote to non-CVR).
-		TMap<FName, int32> PinConstantTRSSetters;
-
 		auto AddCompletedAttributeFunction = [&KernelAttributeKeys=KernelAttributeKeys, &AttributeFunctions=InOutParsedSource.AttributeFunctions](const FAttributeFunctionMatch& InAttributeFunction)
 		{
 			if (InAttributeFunction.EncounteredCommas != InAttributeFunction.RequiredCommas)
@@ -1437,101 +1051,6 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 		{
 			const FPCGCustomHLSLParsedSource::FToken& Token = InOutParsedSource.Tokens[TokenIndex];
 			const FString TokenString = InOutParsedSource.Source.Mid(Token.Range.BeginIndex, Token.Range.Len());
-
-			// Track paren depth and collect the value argument for property setter calls.
-			if (bLookingForPropertySetterValueArg)
-			{
-				if (Token.Type == FPCGCustomHLSLParsedSource::ETokenType::Operator)
-				{
-					if (TokenString == TEXT("("))
-					{
-						++PropertySetterState.ParenDepth;
-					}
-					else if (TokenString == TEXT(")"))
-					{
-						if (PropertySetterState.ParenDepth == 1)
-						{
-							// Closing paren of the setter call - evaluate the collected value tokens.
-							if (PropertySetterState.bCollectingValueArg && PropertySetterState.ValueArgStartTokenIndex != INDEX_NONE)
-							{
-								const int32 ValueTokenCount = TokenIndex - PropertySetterState.ValueArgStartTokenIndex;
-								TArrayView<const FPCGCustomHLSLParsedSource::FToken> ValueTokens(InOutParsedSource.Tokens.GetData() + PropertySetterState.ValueArgStartTokenIndex, ValueTokenCount);
-								const bool bIsConstant = PCGCustomHLSLKernel::IsConstantValueExpression(InOutParsedSource.Source, ValueTokens);
-								const FName PinName(PropertySetterState.PinStr);
-								const int32 PropertyBit = static_cast<int32>(PropertySetterState.PropertyFlag);
-								const int32 TRSBit = PropertySetterState.TRSBit;
-
-								if (bIsConstant)
-								{
-									// Only track as constant if no non-constant setter has been seen for this property.
-									if (!(PinToPropertiesWithSetters.FindRef(PinName) & PropertyBit))
-									{
-										// For TRS sub-setters (Position/Rotation/Scale), use a fine-grained bit to detect
-										// duplicate writes. Position then Rotation both share Transform's PropertyBit, but
-										// are different setters - both can remain CVR. Position then Position again must demote.
-										// For non-TRS properties, the coarse PropertyBit is sufficient.
-										const bool bAlreadySeen = (TRSBit != 0) ? (PinConstantTRSSetters.FindRef(PinName) & TRSBit) != 0 : (PinToPropertiesWithSingleConstantSetters.FindRef(PinName) & PropertyBit) != 0;
-
-										if (bAlreadySeen)
-										{
-											// Second constant write to the same setter - values may differ per element.
-											// Promote to non-constant so the buffer gets N slots.
-											PinToPropertiesWithSingleConstantSetters.FindOrAdd(PinName) &= ~PropertyBit;
-											PinToPropertiesWithSetters.FindOrAdd(PinName) |= PropertyBit;
-										}
-										else
-										{
-											PinToPropertiesWithSingleConstantSetters.FindOrAdd(PinName) |= PropertyBit;
-											if (TRSBit != 0)
-											{
-												PinConstantTRSSetters.FindOrAdd(PinName) |= TRSBit;
-											}
-										}
-									}
-								}
-								else
-								{
-									PinToPropertiesWithSetters.FindOrAdd(PinName) |= PropertyBit;
-									// Non-constant (or conditional-constant) setter wins - remove from constant-only if previously marked.
-									if (int32* ConstantProps = PinToPropertiesWithSingleConstantSetters.Find(PinName))
-									{
-										*ConstantProps &= ~PropertyBit;
-									}
-									if (TRSBit != 0)
-									{
-										if (int32* TRSSetters = PinConstantTRSSetters.Find(PinName))
-										{
-											*TRSSetters &= ~TRSBit;
-										}
-									}
-								}
-							}
-
-							bLookingForPropertySetterValueArg = false;
-						}
-						else
-						{
-							--PropertySetterState.ParenDepth;
-						}
-					}
-				}
-				else if (Token.Type == FPCGCustomHLSLParsedSource::ETokenType::Normal && TokenString == TEXT(",") && PropertySetterState.ParenDepth == 1)
-				{
-					++PropertySetterState.ArgCommaCount;
-
-					if (PropertySetterState.ArgCommaCount == 2)
-					{
-						// Third argument is the value - start collecting from the next token.
-						PropertySetterState.bCollectingValueArg = true;
-						PropertySetterState.ValueArgStartTokenIndex = TokenIndex + 1;
-					}
-				}
-
-				// Do NOT continue here - attribute function matching (keyword detection, comma counting, single-quote parsing) must also run for tokens inside the setter's value argument.
-				// Tokens inside the setter's value argument must reach the attribute-function path to handle nested attribute getters like:
-				//   Out_SetScale(..., CalculateScale(LayerData_GetFloat3(0u, 0u, 'Scale')));
-				// The depth-1 comma guard on ArgCommaCount above prevents double-counting.
-			}
 
 			if (Token.Type == FPCGCustomHLSLParsedSource::ETokenType::Keyword)
 			{
@@ -1597,88 +1116,45 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 					TokenString.FindLastChar(TEXT('_'), DelimiterIndex);
 					const FString PinStr = TokenString.Left(DelimiterIndex);
 					const FString PropertyStr = TokenString.RightChop(DelimiterIndex + 1);
+					
+					// If the kernel writes to an attribute, it must be fully allocated if it isn't already.
+					// @todo_pcg: Could have an API for setting the default/constant value in a constant value range as well, to avoid expanding to full-width allocation always.
+					int32& AllocatedProperties = PinAllocatedProperties.FindOrAdd(FName(PinStr));
 
-					// Map the property keyword to its allocation flag.
-					EPCGPointNativeProperties PropertyFlag = EPCGPointNativeProperties::None;
 					if (PropertyStr == PCGCustomHLSLKernel::SetPositionKeyword
 						|| PropertyStr == PCGCustomHLSLKernel::SetRotationKeyword
 						|| PropertyStr == PCGCustomHLSLKernel::SetScaleKeyword
 						|| PropertyStr == PCGCustomHLSLKernel::SetPointTransformKeyword)
 					{
-						PropertyFlag = EPCGPointNativeProperties::Transform;
-
-						// Record which specific TRS component was called for fine-grained smart init.
-						// SetPointTransform marks all three. Separate from the coarse Transform bit used for allocation.
-						int32 TRSBits = 0;
-						if (PropertyStr == PCGCustomHLSLKernel::SetPositionKeyword)
-						{
-							TRSBits = PCGCustomHLSLKernel::TRSPositionBit;
-						}
-						else if (PropertyStr == PCGCustomHLSLKernel::SetRotationKeyword)
-						{
-							TRSBits = PCGCustomHLSLKernel::TRSRotationBit;
-						}
-						else if (PropertyStr == PCGCustomHLSLKernel::SetScaleKeyword)
-						{
-							TRSBits = PCGCustomHLSLKernel::TRSScaleBit;
-						}
-						else // SetPointTransform
-						{
-							TRSBits = PCGCustomHLSLKernel::TRSPositionBit | PCGCustomHLSLKernel::TRSRotationBit | PCGCustomHLSLKernel::TRSScaleBit;
-						}
-
-						PinWrittenTransformSetters.FindOrAdd(FName(PinStr)) |= TRSBits;
-						PropertySetterState.TRSBit = TRSBits;
+						AllocatedProperties |= static_cast<int32>(EPCGPointNativeProperties::Transform);
 					}
 					else if (PropertyStr == PCGCustomHLSLKernel::SetBoundsMinKeyword)
 					{
-						PropertyFlag = EPCGPointNativeProperties::BoundsMin;
+						AllocatedProperties |= static_cast<int32>(EPCGPointNativeProperties::BoundsMin);
 					}
 					else if (PropertyStr == PCGCustomHLSLKernel::SetBoundsMaxKeyword)
 					{
-						PropertyFlag = EPCGPointNativeProperties::BoundsMax;
+						AllocatedProperties |= static_cast<int32>(EPCGPointNativeProperties::BoundsMax);
 					}
 					else if (PropertyStr == PCGCustomHLSLKernel::SetColorKeyword)
 					{
-						PropertyFlag = EPCGPointNativeProperties::Color;
+						AllocatedProperties |= static_cast<int32>(EPCGPointNativeProperties::Color);
 					}
 					else if (PropertyStr == PCGCustomHLSLKernel::SetDensityKeyword)
 					{
-						PropertyFlag = EPCGPointNativeProperties::Density;
+						AllocatedProperties |= static_cast<int32>(EPCGPointNativeProperties::Density);
 					}
 					else if (PropertyStr == PCGCustomHLSLKernel::SetSteepnessKeyword)
 					{
-						PropertyFlag = EPCGPointNativeProperties::Steepness;
+						AllocatedProperties |= static_cast<int32>(EPCGPointNativeProperties::Steepness);
 					}
 					else if (PropertyStr == PCGCustomHLSLKernel::SetSeedKeyword)
 					{
-						PropertyFlag = EPCGPointNativeProperties::Seed;
+						AllocatedProperties |= static_cast<int32>(EPCGPointNativeProperties::Seed);
 					}
 					else
 					{
 						ensure(false);
-					}
-
-					// Density always requires full allocation - it encodes the removed-point sentinel value. For all other properties, defer the allocation decision: only allocate if the value
-					// argument is not a constant expression (detected by scanning tokens up to the closing paren).
-					if (PropertyFlag == EPCGPointNativeProperties::Density)
-					{
-						PinToPropertiesWithSetters.FindOrAdd(FName(PinStr)) |= static_cast<int32>(PropertyFlag);
-					}
-					else if (PropertyFlag != EPCGPointNativeProperties::None)
-					{
-						PropertySetterState.PinStr = PinStr;
-						PropertySetterState.PropertyFlag = PropertyFlag;
-						// TRSBit is set above for TRS setters; reset to 0 here so non-TRS setters don't inherit a stale value.
-						if (PropertyFlag != EPCGPointNativeProperties::Transform)
-						{
-							PropertySetterState.TRSBit = 0;
-						}
-						PropertySetterState.ParenDepth = 0;
-						PropertySetterState.ArgCommaCount = 0;
-						PropertySetterState.bCollectingValueArg = false;
-						PropertySetterState.ValueArgStartTokenIndex = INDEX_NONE;
-						bLookingForPropertySetterValueArg = true;
 					}
 
 					InOutParsedSource.InitializedOutputPins.Add(PinStr);

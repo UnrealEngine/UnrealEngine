@@ -308,12 +308,6 @@ FPCGDataDesc::FPCGDataDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBin
 	InitializeAttributeDescs(InTaggedData.Data, InBinding);
 }
 
-void FPCGDataDesc::DeallocateProperties(EPCGPointNativeProperties InProperties)
-{
-	// Never deallocate Density - it is used to remove points.
-	AllocatedPointProperties &= ~(InProperties & ~EPCGPointNativeProperties::Density);
-}
-
 bool FPCGDataDesc::HasElementsMetadataDomainAttributes() const
 {
 	return AttributeDescs.ContainsByPredicate([](const FPCGKernelAttributeDesc& AttributeDesc)
@@ -781,25 +775,6 @@ void FPCGDataCollectionDesc::AllocatePropertiesForAllData(EPCGPointNativePropert
 	{
 		DataDesc.AllocateProperties(InProperties);
 	}
-}
-
-void FPCGDataCollectionDesc::DeallocatePropertiesForAllData(EPCGPointNativeProperties InProperties)
-{
-	for (FPCGDataDesc& DataDesc : DataDescs)
-	{
-		DataDesc.DeallocateProperties(InProperties);
-	}
-}
-
-EPCGPointNativeProperties FPCGDataCollectionDesc::GetAllocatedPropertiesUnion() const
-{
-	EPCGPointNativeProperties Result = EPCGPointNativeProperties::None;
-	for (const FPCGDataDesc& DataDesc : DataDescs)
-	{
-		Result |= DataDesc.GetAllocatedProperties();
-	}
-
-	return Result;
 }
 
 void FPCGDataCollectionDesc::GetUniqueStringKeyValues(int32 InAttributeId, TArray<int32>& OutUniqueStringKeys) const
