@@ -468,42 +468,7 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 			},
 		GetSkeletonStateFactors());
 	
-	// Post Editing Cache Tick watchers, only read from the Editing Cache
-	CacheChangeCountWatcher.Initialize(
-		[this]()
-			{
-				if (GetCurrentEditingCache())
-				{
-					return GetCurrentEditingCache()->GetEditingMeshComponent()->GetChangeCount();
-				}
-				return 0;
-			},
-		[&](int32 ChangeCount)
-			{
-				TypedToolkit.Pin()->RefreshMorphTargetManager();
-				SelectionTransformTweaker->UpdateSelectionFrameTransform();
-			},
-		0);
-	
-	CacheSkeletonChangeCountWatcher.Initialize(
-	[this]()
-		{
-			if (GetCurrentEditingCache())
-			{
-				return GetCurrentEditingCache()->GetEditingMeshComponent()->GetSkeletonChangeTracker().GetChangeCount();
-			}
-			return 0;
-		},
-	[this](int32 SkeletonChangeCount)
-		{
-			if (GetCurrentEditingCache())
-			{
-				SkeletonReader->ExternalUpdate(GetCurrentEditingCache()->GetEditingMeshComponent()->GetRefSkeleton());
-				TypedToolkit.Pin()->RefreshDynamicMeshSkeletonTreeIfNeeded();
-			}
-		},
-	0);
-	
+	// Post Editing Cache Tick Watchers, only read from Editing Cache
 	SkeletonTreeHostStateUpdater.Initialize(
 		[this]()
 			{
@@ -932,6 +897,32 @@ UGeometrySelectionManager* USkeletalMeshModelingToolsEditorMode::GetSelectionMan
 	return SelectionManager;
 }
 
+void USkeletalMeshModelingToolsEditorMode::FlushPendingEvents()
+{
+	if (bPendingPreviewMeshDeformedEvent)
+	{
+		bPendingPreviewMeshDeformedEvent = false;
+		SelectionTransformTweaker->UpdateSelectionFrameTransform();
+	}
+}
+
+void USkeletalMeshModelingToolsEditorMode::HandleEditingCacheComponentChanged()
+{
+	TypedToolkit.Pin()->RefreshMorphTargetManager();
+	bPendingPreviewMeshDeformedEvent = true;
+}
+
+void USkeletalMeshModelingToolsEditorMode::HandleEditingCacheSkeletonChanged()
+{
+	SkeletonReader->ExternalUpdate(GetCurrentEditingCache()->GetEditingMeshComponent()->GetRefSkeleton());
+	TypedToolkit.Pin()->RefreshDynamicMeshSkeletonTreeIfNeeded();
+}
+
+void USkeletalMeshModelingToolsEditorMode::HandleEditingCachePoseChanged()
+{
+	bPendingPreviewMeshDeformedEvent = true;
+}
+
 void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 {
 	TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode> WeakThis(this);
@@ -1346,9 +1337,9 @@ void USkeletalMeshModelingToolsEditorMode::Tick(FEditorViewportClient* ViewportC
 		GetCurrentEditingCache()->Tick();
 	}
 
-	CacheChangeCountWatcher.CheckAndUpdate();
-	CacheSkeletonChangeCountWatcher.CheckAndUpdate();
 	SkeletonTreeHostStateUpdater.CheckAndUpdate();
+	
+	FlushPendingEvents();
 }
 
 bool USkeletalMeshModelingToolsEditorMode::HandleClick(FEditorViewportClient* InViewportClient, HHitProxy *HitProxy, const FViewportClick &Click)
@@ -1953,8 +1944,8 @@ void USkeletalMeshModelingToolsEditorMode::HandleSkeletalMeshChanged()
 		EditingMeshComponent->ClearExpectAssetChange();
 		
 		// Refresh Skeletal Mesh Skeleton Tree
-		CurrentEditingCache->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
-		CurrentEditingCache->GetNotifier()->HandleNotification(GetSelectedBones(), ESkeletalMeshNotifyType::BonesSelected);
+		GetEditorBinding()->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
+		GetEditorBinding()->GetNotifier()->HandleNotification(GetSelectedBones(), ESkeletalMeshNotifyType::BonesSelected);
 		
 		return;
 	}
@@ -2047,6 +2038,12 @@ void USkeletalMeshModelingToolsEditorMode::RecreateEditingCache(EMeshLODIdentifi
 
 			return TSharedPtr<ISkeletalMeshNotifier>();
 		});
+
+	Delegates.OnComponentChangedEvent.AddUObject(this, &USkeletalMeshModelingToolsEditorMode::HandleEditingCacheComponentChanged);
+	Delegates.OnSkeletonChangedEvent.AddUObject(this, &USkeletalMeshModelingToolsEditorMode::HandleEditingCacheSkeletonChanged);
+	Delegates.OnPoseChangedEvent.AddUObject(this, &USkeletalMeshModelingToolsEditorMode::HandleEditingCachePoseChanged);
+
+	
 	CurrentEditingCache->Spawn(PreviewWorld, GetSkelMeshComponent(), InLOD, Delegates, GetToolManager()->GetContextTransactionsAPI());
 
 	EditingCacheNotifierBindScope.Reset(new FSkeletalMeshNotifierBindScope(GetModeBinding()->GetNotifier(), CurrentEditingCache->GetNotifier()));

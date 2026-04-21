@@ -812,6 +812,21 @@ USkeletalMesh* USkeletalMeshBackedDynamicMeshComponent::GetSkeletalMesh() const
 	return WeakSkeletalMesh.Get();
 }
 
+void USkeletalMeshBackedDynamicMeshComponent::FlushPendingEvents()
+{
+	if (bPendingChangeEvent)
+	{
+		bPendingChangeEvent = false;
+		OnChangedEvent.Broadcast();
+	}
+	
+	if (bPendingSkeletonChangeEvent)
+	{
+		bPendingSkeletonChangeEvent = false;
+		OnSkeletonChangedEvent.Broadcast();
+	}
+}
+
 void USkeletalMeshBackedDynamicMeshComponent::ResetTrackersDirect()
 {
 	Trackers.InitialAssetMesh = GetMeshCopy();
@@ -907,6 +922,14 @@ void USkeletalMeshBackedDynamicMeshComponent::FTrackerChange::Apply(UObject* Obj
 		{
 			Component->bExpectAssetChange = true;
 		}
+		if (ShouldEnqueueMeshChangedEvent())
+		{
+			Component->bPendingChangeEvent = true;
+		}
+		if (ShouldEnqueueSkeletonChangedEvent())
+		{
+			Component->bPendingSkeletonChangeEvent = true;
+		}
 		Component->Trackers = NewTrackers;
 	}	
 }
@@ -918,6 +941,14 @@ void USkeletalMeshBackedDynamicMeshComponent::FTrackerChange::Revert(UObject* Ob
 		if (bIsCommitChange)
 		{
 			Component->bExpectAssetChange = true;
+		}
+		if (ShouldEnqueueMeshChangedEvent())
+		{
+			Component->bPendingChangeEvent = true;
+		}
+		if (ShouldEnqueueSkeletonChangedEvent())
+		{
+			Component->bPendingSkeletonChangeEvent = true;
 		}
 		Component->Trackers = OldTrackers;
 	}	
@@ -934,6 +965,16 @@ void USkeletalMeshBackedDynamicMeshComponent::FChangeScope::MarkAsCommitChange()
 void USkeletalMeshBackedDynamicMeshComponent::FTrackerChange::Close(USkeletalMeshBackedDynamicMeshComponent* InComponent)
 {
 	NewTrackers = InComponent->Trackers;	
+}
+
+bool USkeletalMeshBackedDynamicMeshComponent::FTrackerChange::ShouldEnqueueMeshChangedEvent() const
+{
+	return NewTrackers.ChangeCount != OldTrackers.ChangeCount;
+}
+
+bool USkeletalMeshBackedDynamicMeshComponent::FTrackerChange::ShouldEnqueueSkeletonChangedEvent() const
+{
+	return NewTrackers.SkeletonChangeTracker.GetChangeCount() != OldTrackers.SkeletonChangeTracker.GetChangeCount();
 }
 
 USkeletalMeshBackedDynamicMeshComponent::FChangeScope::FChangeScope(USkeletalMeshBackedDynamicMeshComponent* InComponent, bool bInRecordMeshChange)
@@ -958,9 +999,18 @@ USkeletalMeshBackedDynamicMeshComponent::FChangeScope::~FChangeScope()
 {
 	if (GUndo)
 	{
-		TrackerChange->Close(Component);
-
-		GUndo->StoreUndo(Component, MoveTemp(TrackerChange));	
+		{
+			TrackerChange->Close(Component);
+			if (TrackerChange->ShouldEnqueueMeshChangedEvent())
+			{
+				Component->bPendingChangeEvent = true;
+			}
+			if (TrackerChange->ShouldEnqueueSkeletonChangedEvent())
+			{
+				Component->bPendingSkeletonChangeEvent = true;
+			}
+			GUndo->StoreUndo(Component, MoveTemp(TrackerChange));	
+		}
 		
 		if (bRecordMeshChange)
 		{
@@ -971,6 +1021,8 @@ USkeletalMeshBackedDynamicMeshComponent::FChangeScope::~FChangeScope()
 			Component->GetDynamicMesh()->Modify();
 			GUndo->StoreUndo(Component->GetDynamicMesh(), MoveTemp(ReplaceChange));	
 		}
+		
+
 	}
 }
 
