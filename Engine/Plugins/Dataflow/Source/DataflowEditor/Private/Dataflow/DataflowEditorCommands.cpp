@@ -536,27 +536,30 @@ void FDataflowEditorCommands::OnSelectedNodesChanged(TSharedPtr<IStructureDetail
 						if (TSharedPtr<FDataflowNode> DataflowNode = DataflowGraph->FindBaseNode(EdNode->GetDataflowNodeGuid()))
 						{
 							FIsPropertyReadOnly IsPropertyReadOnlyLambda = FIsPropertyReadOnly::CreateLambda(
-								[DataflowNode](const FPropertyAndParent& PropertyAndParent)
+								[WeakNode = DataflowNode.ToWeakPtr()](const FPropertyAndParent& PropertyAndParent)
 								{
-									if (DataflowNode->MakeConnectedPropertiesReadOnly())
+									if (TSharedPtr<FDataflowNode> DataflowNode = WeakNode.Pin())
 									{
-										if (const FDataflowInput* Input = DataflowNode->FindInput(PropertyAndParent.Property.GetFName()))
+										if (DataflowNode->MakeConnectedPropertiesReadOnly())
 										{
-											if (Input->IsConnected())
+											if (const FDataflowInput* Input = DataflowNode->FindInput(PropertyAndParent.Property.GetFName()))
 											{
-												return true;
-											}
-										}
-										// let's check the parents so that we can disable cghildren properties of structures ( Vectors for example )
-										for (const FProperty* ParentProperty : PropertyAndParent.ParentProperties)
-										{
-											if (ParentProperty)
-											{
-												if (const FDataflowInput* Input = DataflowNode->FindInput(ParentProperty->GetFName()))
+												if (Input->IsConnected())
 												{
-													if (Input->IsConnected())
+													return true;
+												}
+											}
+											// let's check the parents so that we can disable cghildren properties of structures ( Vectors for example )
+											for (const FProperty* ParentProperty : PropertyAndParent.ParentProperties)
+											{
+												if (ParentProperty)
+												{
+													if (const FDataflowInput* Input = DataflowNode->FindInput(ParentProperty->GetFName()))
 													{
-														return true;
+														if (Input->IsConnected())
+														{
+															return true;
+														}
 													}
 												}
 											}
