@@ -3,10 +3,14 @@
 #include "LiveLinkHubApplicationMode.h"
 
 #include "LiveLinkHubApplicationBase.h"
+#include "LiveLinkHubModule.h"
+#include "Recording/LiveLinkHubRecordingController.h"
 #include "UI/Widgets/SLiveLinkHubSettings.h"
-#include "WorkflowOrientedApp/WorkflowCentricApplication.h"
-#include "ToolMenus.h"
 #include "UI/Widgets/SLiveLinkHubTopologyModeSwitcher.h"
+#include "UI/Widgets/SLiveLinkRecordingSessionInfo.h"
+#include "UI/Widgets/SLiveLinkTimecode.h"
+#include "ToolMenus.h"
+#include "WorkflowOrientedApp/WorkflowCentricApplication.h"
 
 const FName ILiveLinkHubApplicationModeFactory::ModularFeatureName = "LiveLinkHubApplicationModeFactory";
 const FName FLiveLinkHubApplicationMode::FileMenuExtensionPoint = "LiveLinkHubFileMenu";
@@ -82,6 +86,29 @@ void FLiveLinkHubApplicationMode::PostActivateMode()
 	SessionConfigSection.AddEntry(
 		FToolMenuEntry::InitWidget(TEXT("ModeWidget"), ModeWidgets, FText::GetEmpty(), true, false)
 	);
+
+	// Recording toolbar - available across all modes.
+	UToolMenu* Toolbar = UToolMenus::Get()->ExtendMenu(TEXT("AssetEditor.LiveLinkHub.ToolBar"));
+
+	FToolMenuSection& RecordingSessionSection = Toolbar->AddSection("SlateWidgets");
+	RecordingSessionSection.AddEntry(
+		FToolMenuEntry::InitWidget("SlateWidget", SNew(SLiveLinkRecordingSessionInfo), FText::GetEmpty(), true, false)
+	);
+	RecordingSessionSection.Alignment = EToolMenuSectionAlign::Last;
+
+	FToolMenuSection& TimecodeSection = Toolbar->AddSection("TimecodeWidgets", FText::GetEmpty(), FToolMenuInsert{ "SlateWidgets", EToolMenuInsertType::After });
+	TimecodeSection.Alignment = EToolMenuSectionAlign::Last;
+
+	FLiveLinkHubModule& LiveLinkHubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+	TimecodeSection.AddEntry(
+		FToolMenuEntry::InitWidget("RecordButton", LiveLinkHubModule.GetRecordingController()->MakeRecordToolbarEntry(), FText::GetEmpty(), true, false)
+	);
+
+	TimecodeSection.AddEntry(
+		FToolMenuEntry::InitWidget("Timecode", SNew(SLiveLinkTimecode), FText::GetEmpty(), true, false)
+	);
+
+	Toolbar->AddSection("MediaProfile", FText::GetEmpty(), FToolMenuInsert(NAME_None, EToolMenuInsertType::Last));
 }
 
 void FLiveLinkHubApplicationMode::PreDeactivateMode()
