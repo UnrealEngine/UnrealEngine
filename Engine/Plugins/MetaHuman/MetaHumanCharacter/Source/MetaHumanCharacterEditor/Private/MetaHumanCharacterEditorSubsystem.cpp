@@ -5667,6 +5667,14 @@ void UMetaHumanCharacterEditorSubsystem::SetShowHandsPose(TNotNull<UMetaHumanCha
 	AMetaHumanInvisibleDrivingActor* DrivingActor = GetInvisibleDrivingActor(InMetaHumanCharacter);
 	if (!IsValid(DrivingActor))
 	{
+		// Undo the rigged state override since we cannot proceed without a driving actor
+		if (bShowHandsPose)
+		{
+			ForEachCharacterActor(CharacterData, [](TScriptInterface<IMetaHumanCharacterEditorActorInterface> ActorInterface)
+			{
+				ActorInterface->SetOverrideRiggedState(false);
+			});
+		}
 		return;
 	}
 
@@ -5701,30 +5709,26 @@ void UMetaHumanCharacterEditorSubsystem::SetShowHandsPose(TNotNull<UMetaHumanCha
 	DrivingActor->SetAnimation(nullptr, PalmPoseAnim);
 	DrivingActor->PlayAnimation();
 
-	// Wait until the animation ends to focus the camera on the hands
+	// Wait for the anim sequence's play length to elapse before focusing the camera on the hands.
+	const float SettleDurationSeconds = PalmPoseAnim->GetPlayLength();
+
 	UMetaHumanCharacter* Character = InMetaHumanCharacter;
 	CharacterData->ShowHandsPoseTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(Character,
-		[Character](float DeltaTime) -> bool
+		[Character, SettleDurationSeconds, ElapsedSeconds=0.0f](float DeltaTime) mutable -> bool
 		{
 			UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
-			if (!Subsystem)
+			if (!IsValid(Subsystem))
 			{
 				return false;
 			}
 
-			if (AMetaHumanInvisibleDrivingActor* Actor = Subsystem->GetInvisibleDrivingActor(Character))
+			ElapsedSeconds += DeltaTime;
+			if (ElapsedSeconds < SettleDurationSeconds)
 			{
-				const float AnimLength = Actor->GetAnimationLength();
-				const float CurrentTime = Actor->GetCurrentPlayTime();
-				if (AnimLength > 0.0f && ((CurrentTime / AnimLength) > 0.99f))
-				{
-					Subsystem->OnCameraFocusRequested(Character).ExecuteIfBound(Character, EMetaHumanCharacterCameraFrame::Hands);
-					return false;
-				}
-
 				return true;
 			}
 
+			Subsystem->OnCameraFocusRequested(Character).ExecuteIfBound(Character, EMetaHumanCharacterCameraFrame::Hands);
 			return false;
 		}));
 }
