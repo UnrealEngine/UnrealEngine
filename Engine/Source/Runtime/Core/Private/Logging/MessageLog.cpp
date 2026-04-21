@@ -189,9 +189,7 @@ TSharedRef<FTokenizedMessage> FMessageLog::PerformanceWarning( const FText& InMe
 	LLM_SCOPE_BYTAG(EngineMisc_MessageLog);
 	
 	TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::PerformanceWarning, InMessage);
-#if !PLATFORM_UNIX  // @todo: these are too spammy for now on Linux
 	Messages.Add(Message);
-#endif // !PLATFORM_UNIX
 	return Message;
 }
 
@@ -200,9 +198,7 @@ TSharedRef<FTokenizedMessage> FMessageLog::Warning( const FText& InMessage )
 	LLM_SCOPE_BYTAG(EngineMisc_MessageLog);
 	
 	TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Warning, InMessage);
-#if !PLATFORM_UNIX // @todo: these are too spammy for now on Linux
-	Messages.Add(Message); // TODO These are too spammy for now
-#endif // !PLATFORM_UNIX
+	Messages.Add(Message);
 	return Message;
 }
 
