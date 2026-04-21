@@ -4,6 +4,7 @@
 #include "MeshPartitionModifierComponent.h"
 #include "WorldPartition/WorldPartitionActorDescArchive.h"
 #include "MeshPartitionModule.h"
+#include "MeshPartitionEditorModule.h"
 
 namespace UE::MeshPartition
 {
@@ -24,7 +25,15 @@ void FWorldPartitionModifierComponentDesc::Init(const UActorComponent* InCompone
 	// can properly function. If not, the bounds will always differ from the default and will not correctly respond to changes in
 	// the base class which affect the modifier bounds.
 	const FTransform ComponentToWorld = Modifier->GetComponentToWorld();
-	ComponentToActorTransform = Modifier->GetComponentTransform().GetRelativeTransform(Modifier->GetOwner()->GetActorTransform());
+	if (!Modifier->GetOwner())
+	{
+		UE_LOGF(LogMegaMeshEditor, Warning, "Attempted to initialize a modifier descriptor without an owning actor (%ls)", *Modifier->GetPathName());
+		ComponentToActorTransform = FTransform::Identity;
+	}
+	else
+	{
+		ComponentToActorTransform = Modifier->GetComponentTransform().GetRelativeTransform(Modifier->GetOwner()->GetActorTransform());
+	}
 	LocalBounds = Desc.Bounds.InverseTransformBy(ComponentToWorld);
 	
 	ModifierPath = Desc.ModifierPath;
