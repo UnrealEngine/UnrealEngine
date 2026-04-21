@@ -3,6 +3,7 @@
 #include "UAFStateTreeNodeContext.h"
 #include "AnimNode/UAFStateTreeNode.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
+#include "UAF/AnimNodes/UAFSimpleTransition.h"
 
 namespace UE::UAF::StateTree
 {
@@ -14,13 +15,15 @@ void FUAFStateTreeNodeContext::QueryPlaybackInfo(FPlaybackInfo& OutPlaybackInfo)
 		// todo: make templated GetInterface calls work correctly when called on a specific node type.
 		if (const UE::UAF::IUAFAnimNodeTimeline* Timeline = AnimNode->FUAFAnimNode::GetInterface<IUAFAnimNodeTimeline>())
 		{
-			float Duration = Timeline->GetLength();
-			float CurrentTime = Timeline->GetCurrentTime();
+			FUAFAnimNodeTimelineState TimelineState;
+			Timeline->GetState(TimelineState);
+			float Duration = TimelineState.Duration;
+			float CurrentTime = TimelineState.CurrentTime;
 			OutPlaybackInfo.PlaybackRatio = Duration > 0.f ? CurrentTime / Duration : 1.0f;
 			OutPlaybackInfo.Duration = Duration;
 			// todo: handle negative playback rates (need something exposed from ITimeline)
 			OutPlaybackInfo.TimeLeft = Duration - CurrentTime;
-			OutPlaybackInfo.bIsLooping = Timeline->IsLooping();
+			OutPlaybackInfo.bIsLooping = TimelineState.bIsLooping;
 		}
 	}
 }

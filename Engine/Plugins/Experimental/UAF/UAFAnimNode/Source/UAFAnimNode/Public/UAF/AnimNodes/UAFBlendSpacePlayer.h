@@ -68,10 +68,8 @@ namespace UE::UAF
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 
 		// IUAFAnimNodeTimeline
-		UE_API virtual float GetCurrentTime() const override;
-		UE_API virtual bool IsLooping() const override;
-		UE_API virtual float GetLength() const override;
-		UE_API virtual ETypeAdvanceAnim GetTimeAdvanceResult() const override;
+		
+		UE_API virtual void GetState(FUAFAnimNodeTimelineState& OutTimelineState) const override;
 		UE_API virtual void SetCurrentTime(float CurrentTime) override;
 
 #if UAF_TRACE_ENABLED

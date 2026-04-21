@@ -200,7 +200,10 @@ namespace UE::UAF
 	{
 		if (Id == IUAFAnimNodeTimeline::InterfaceId)
 		{
-			return static_cast<IUAFAnimNodeTimeline*>(this);
+			if (FindHighestWeightedChildIndex() != INDEX_NONE)
+			{
+				return static_cast<IUAFAnimNodeTimeline*>(this);
+			}
 		}
 
 		return nullptr;
@@ -217,78 +220,33 @@ namespace UE::UAF
 		int32 HighestWeightIndex = INDEX_NONE;
 		float HighestWeight = 0.0f;
 
-		const int32 NumActiveSamples = BlendSamplesData.Num();
-		for (int32 ActiveSampleIndex = 0; ActiveSampleIndex < NumActiveSamples; ++ActiveSampleIndex)
+		if (GetNumChildren() > 0)
 		{
-			const FBlendSampleData& Sample = BlendSamplesData[ActiveSampleIndex];
-			if (Sample.TotalWeight > HighestWeight)
+			const int32 NumActiveSamples = BlendSamplesData.Num();
+			for (int32 ActiveSampleIndex = 0; ActiveSampleIndex < NumActiveSamples; ++ActiveSampleIndex)
 			{
-				HighestWeight = Sample.TotalWeight;
-				HighestWeightIndex = ActiveSampleIndex;
+				const FBlendSampleData& Sample = BlendSamplesData[ActiveSampleIndex];
+				if (Sample.TotalWeight > HighestWeight)
+				{
+					HighestWeight = Sample.TotalWeight;
+					HighestWeightIndex = ActiveSampleIndex;
+				}
 			}
 		}
 
 		return HighestWeightIndex;
 	}
-
-	float FUAFBlendSpacePlayer::GetCurrentTime() const
+	
+	void FUAFBlendSpacePlayer::GetState(FUAFAnimNodeTimelineState& OutTimelineState) const
 	{
 		const int32 HighestWeightIndex = FindHighestWeightedChildIndex();
-		if (HighestWeightIndex != INDEX_NONE)
+		if (ensure(HighestWeightIndex != INDEX_NONE))
 		{
 			if (const IUAFAnimNodeTimeline* Timeline = GetChildAt(HighestWeightIndex)->GetInterface<IUAFAnimNodeTimeline>())
 			{
-				return Timeline->GetCurrentTime();
+				return Timeline->GetState(OutTimelineState);
 			}
 		}
-
-		// No active sample
-		return 0.0f;
-	}
-
-	bool FUAFBlendSpacePlayer::IsLooping() const
-	{
-		const int32 HighestWeightIndex = FindHighestWeightedChildIndex();
-		if (HighestWeightIndex != INDEX_NONE)
-		{
-			if (const IUAFAnimNodeTimeline* Timeline = GetChildAt(HighestWeightIndex)->GetInterface<IUAFAnimNodeTimeline>())
-			{
-				return Timeline->IsLooping();
-			}
-		}
-
-		// No active sample
-		return false;
-	}
-
-	float FUAFBlendSpacePlayer::GetLength() const
-	{
-		const int32 HighestWeightIndex = FindHighestWeightedChildIndex();
-		if (HighestWeightIndex != INDEX_NONE)
-		{
-			if (const IUAFAnimNodeTimeline* Timeline = GetChildAt(HighestWeightIndex)->GetInterface<IUAFAnimNodeTimeline>())
-			{
-				return Timeline->GetLength();
-			}
-		}
-
-		// No active sample
-		return 0.0f;
-	}
-
-	ETypeAdvanceAnim FUAFBlendSpacePlayer::GetTimeAdvanceResult() const
-	{
-		const int32 HighestWeightIndex = FindHighestWeightedChildIndex();
-		if (HighestWeightIndex != INDEX_NONE)
-		{
-			if (const IUAFAnimNodeTimeline* Timeline = GetChildAt(HighestWeightIndex)->GetInterface<IUAFAnimNodeTimeline>())
-			{
-				return Timeline->GetTimeAdvanceResult();
-			}
-		}
-
-		// No active sample
-		return ETAA_Default;
 	}
 
 	void FUAFBlendSpacePlayer::SetCurrentTime(float CurrentTime)

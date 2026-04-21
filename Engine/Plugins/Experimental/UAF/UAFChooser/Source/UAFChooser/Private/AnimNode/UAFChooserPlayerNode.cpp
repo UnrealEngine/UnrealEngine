@@ -69,7 +69,9 @@ void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Conte
 	if (const IUAFAnimNodeTimeline* Timeline = BlendStack->FUAFAnimNode::GetInterface<IUAFAnimNodeTimeline>())
 	{
 		// @TODO: This won't work well with blendspaces and Motion Matching.
-		Settings.PlayingAssetAccumulatedTime = Timeline->GetCurrentTime();
+		FUAFAnimNodeTimelineState TimelineState;
+		Timeline->GetState(TimelineState);
+		Settings.PlayingAssetAccumulatedTime = TimelineState.CurrentTime;
 	}
 
 	UObject* Result = nullptr;
@@ -144,8 +146,9 @@ void FUAFChooserPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 		{
 			if (const IUAFAnimNodeTimeline* Timeline = BlendStack->FUAFAnimNode::GetInterface<IUAFAnimNodeTimeline>())
 			{
-				ETypeAdvanceAnim AdvanceResult = Timeline->GetTimeAdvanceResult();
-				if (AdvanceResult == ETAA_Looped || AdvanceResult ==  ETAA_Finished)
+				FUAFAnimNodeTimelineState TimelineState;
+				Timeline->GetState(TimelineState);
+				if (TimelineState.bHasLooped || TimelineState.bHasFinished)
 				{
 					ChooseNewAnimation(GraphContext);
 				}

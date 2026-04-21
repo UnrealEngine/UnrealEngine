@@ -62,11 +62,8 @@ namespace UE::UAF
 #endif
 		
 		// IUAFAnimNodeTimeline
-		UE_API virtual float GetCurrentTime() const override;
+		UE_API virtual void GetState(FUAFAnimNodeTimelineState& OutTimelineState) const override;
 		UE_API virtual void SetCurrentTime(float InCurrentTime) override;
-		UE_API virtual bool IsLooping() const override;
-		UE_API virtual float GetLength() const override;
-		UE_API virtual ETypeAdvanceAnim GetTimeAdvanceResult() const override;
 
 		// IUAFRootMotionProvider
 		UE_API virtual FTransform ExtractRootMotion(float StartTime, float DeltaTime, bool AllowLooping) const override;

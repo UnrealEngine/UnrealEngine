@@ -122,17 +122,21 @@ namespace UE::UAF
 	{
 		return FUAFSequencePlayerData::StaticStruct();
 	}
+
+	void FUAFSequencePlayer::GetState(FUAFAnimNodeTimelineState& OutTimelineState) const
+	{
+		OutTimelineState.CurrentTime = DecompressAnimOp.GetCurrentTime();
+		OutTimelineState.Duration = DecompressAnimOp.GetDuration();
+		OutTimelineState.bIsLooping = DecompressAnimOp.IsLooping();
+		OutTimelineState.bHasLooped = DecompressAnimOp.GetTimeAdvanceResult() == ETAA_Looped;
+		OutTimelineState.bHasFinished = DecompressAnimOp.GetTimeAdvanceResult() == ETAA_Finished;
+	}
 #endif
 
 	void FUAFSequencePlayer::SetCurrentTime(float InCurrentTime)
 	{
 		const float DeltaTime = InCurrentTime - DecompressAnimOp.GetCurrentTime();
 		DecompressAnimOp.AdvanceTime(DeltaTime);
-	}
-
-	ETypeAdvanceAnim FUAFSequencePlayer::GetTimeAdvanceResult() const
-	{
-		return DecompressAnimOp.GetTimeAdvanceResult();
 	}
 
 	FTransform FUAFSequencePlayer::ExtractRootMotion(float StartTime, float DeltaTime, bool bAllowLooping) const
@@ -142,7 +146,7 @@ namespace UE::UAF
 			// We do not check for lifetimes, assume the sequence is alive during pose list execution.
 			check(AnimSequence->IsValidLowLevel());
 
-			const bool bIsLooping = IsLooping();
+			const bool bIsLooping = DecompressAnimOp.IsLooping();
 
 			// Make sure we don't extract outside our valid range
 			StartTime = FMath::Clamp(StartTime, 0.0f, AnimSequence->GetPlayLength());
@@ -151,21 +155,6 @@ namespace UE::UAF
 		}
 
 		return FTransform::Identity;
-	}
-
-	bool FUAFSequencePlayer::IsLooping() const
-	{
-		return DecompressAnimOp.IsLooping();
-	}
-
-	float FUAFSequencePlayer::GetCurrentTime() const
-	{
-		return DecompressAnimOp.GetCurrentTime();
-	}
-
-	float FUAFSequencePlayer::GetLength() const
-	{
-		return DecompressAnimOp.GetDuration();
 	}
 
 	FUAFAnimNodePtr FUAFSequencePlayerData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
