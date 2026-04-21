@@ -75,10 +75,24 @@ void URigMapperDefinitionEditorGraphSchema::GetContextMenuActions(UToolMenu* Men
 		//Section.AddMenuEntry(FGenericCommands::Get().Duplicate);
 		//Section.AddMenuEntry(FGenericCommands::Get().Rename);
 		Section.AddMenuEntry(FGraphEditorCommands::Get().BreakNodeLinks);
-		//Section.AddMenuEntry(FGraphEditorCommands::Get().FindReferences, LOCTEXT("RigMapperDefinitionEditor_FindReferences", "Find References In Graph"),
-		//	LOCTEXT("RigMapperDefinitionEditor_FindReferencesTooltip", "Find References to the selected Node in the current Graph"),
-		//	FSlateIcon());
-
+		// Focus Connected Nodes
+		Section.AddMenuEntry(
+			"FocusConnectedNodes",
+			LOCTEXT("RigMapperDefinitionEditor_FocusConnectedNodes", "Focus Connected Nodes"),
+			LOCTEXT("RigMapperDefinitionEditor_FocusConnectedNodesTooltip", "Show only this node and all connected nodes (F)"),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([WeakNode = TWeakObjectPtr<const UEdGraphNode>(Context->Node)]()
+				{
+					if (const URigMapperDefinitionEditorGraphNode* NodePtr = Cast<URigMapperDefinitionEditorGraphNode>(WeakNode.Get()))
+					{
+						if (URigMapperDefinitionEditorGraph* Graph =
+							Cast<URigMapperDefinitionEditorGraph>(NodePtr->GetGraph()))
+						{
+							Graph->OnFocusNodeRequested.ExecuteIfBound(const_cast<URigMapperDefinitionEditorGraphNode*>(NodePtr));
+						}
+					}
+				}))
+		);
 	}
 	Super::GetContextMenuActions(Menu, Context);	
 }
@@ -215,10 +229,10 @@ void URigMapperDefinitionEditorGraphSchema::GetGraphContextActions(FGraphContext
 			LOCTEXT("RigMapperDefinitionEditor_AddNullOutputNode", "Add Null Output Node"),
 			LOCTEXT("RigMapperDefinitionEditor_AddNullOutputNodeTooltip", "Spawn null output node"),
 			/*Grouping=*/0));
-	}
 
-	// Add Comment
-	ContextMenuBuilder.AddAction(GetCreateCommentAction());
+		// Add Comment
+		ContextMenuBuilder.AddAction(GetCreateCommentAction());
+	}
 }
 
 const FPinConnectionResponse URigMapperDefinitionEditorGraphSchema::CanCreateConnection(const UEdGraphPin* InA, const UEdGraphPin* InB) const
@@ -394,6 +408,7 @@ bool URigMapperDefinitionEditorGraphSchema::SafeDeleteNodeFromGraph(UEdGraph* Gr
 TSharedPtr<FEdGraphSchemaAction> URigMapperDefinitionEditorGraphSchema::GetCreateCommentAction() const
 {
 	return MakeShared<FSchemaAction_AddRigMapperComment>(
+		FText(),
 		LOCTEXT("RigMapperDefinitionEditor_AddComment", "Add Comment"),
 		LOCTEXT("RigMapperDefinitionEditor_AddCommentTooltip", "Add a comment box"));
 }

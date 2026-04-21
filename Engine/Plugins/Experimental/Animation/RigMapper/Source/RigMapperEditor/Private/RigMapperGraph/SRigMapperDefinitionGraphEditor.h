@@ -51,6 +51,11 @@ private:
 	void OnDeleteSelectedNodes();
 	bool CanDeleteNodes();
 
+	void SetFocusOnNode(URigMapperDefinitionEditorGraphNode* InNode);
+	void ClearFocusMode();
+	void ApplyFocusOpacity();
+	void OnToggleFocusMode();
+
 public:
 	SGraphEditor::FOnSelectionChanged OnSelectionChanged;	
 	
@@ -59,6 +64,11 @@ private:
 	TObjectPtr<URigMapperDefinitionEditorGraph> GraphObj;
 	/** Commands that are bound to delegates*/
 	TSharedPtr<FUICommandList> UICommandList;
+
+	/** Designates if focus mode is on*/
+	bool bFocusMode = false;
+	/** Nodes connected in the single chain focused by the user*/
+	TSet<URigMapperDefinitionEditorGraphNode*> FocusedNodes;
 
 	bool bSelectingNodes = false;
 
