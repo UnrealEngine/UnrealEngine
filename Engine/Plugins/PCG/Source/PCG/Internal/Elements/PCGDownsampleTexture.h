@@ -71,6 +71,7 @@ public:
 		FTransform Transform;
 		EPCGTextureFilter Filter = EPCGTextureFilter::Bilinear;
 		int32 ArraySize = 1;
+		bool bIsArray = false;
 		UPCGTexture2DBaseData* OutputData = nullptr;
 	};
 
