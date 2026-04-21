@@ -77,7 +77,7 @@ struct FNiagaraExt_VariableValue_Enum : public FNiagaraExt_VariableValueBase
 	UPROPERTY(EditAnywhere, Category="Variable", meta=(ToolTip="The enum value name"))
 	FName EnumName;
 	
-	/** Display value for EnumName. Often more descriptive and useful that the internal EnunName.  For informational purposes only, the actual set value of the enum is EnumName. */
+	/** Display value for EnumName. Often more descriptive and useful than the internal EnumName. For informational purposes only, the actual set value of the enum is EnumName. */
 	UPROPERTY(EditAnywhere, Category="Variable")
 	FText DisplayName;
 };
@@ -155,16 +155,31 @@ USTRUCT(BlueprintInternalUseOnly)
 struct FNiagaraExt_UserVariable : public FNiagaraExt_Variable
 {
 	GENERATED_BODY()
-		
+
 	UPROPERTY(EditAnywhere, Category="Variable")
 	FNiagaraExt_VariableValue DefaultValue;
-	
+
 	UPROPERTY(EditAnywhere, Category="Variable")
 	FText Description;
 };
 
+/** A single parameter entry for a SetParameters (UNiagaraNodeAssignment) module. */
 USTRUCT(BlueprintInternalUseOnly)
-struct FNiagaraExt_UserVariables 
+struct FNiagaraExt_SetParameterEntry
+{
+	GENERATED_BODY()
+
+	/** The variable to assign (name + type). */
+	UPROPERTY(EditAnywhere, Category="Parameter")
+	FNiagaraExt_Variable Variable;
+
+	/** Default value as a string. Leave empty for no default. */
+	UPROPERTY(EditAnywhere, Category="Parameter")
+	FString DefaultValue;
+};
+
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_UserVariables
 {
 	GENERATED_BODY()
 	
@@ -357,7 +372,7 @@ struct FNiagaraExt_StackInputData_Enum : public FNiagaraExt_StackInputData
 	UPROPERTY(EditAnywhere, Category="Variable", meta=(ToolTip="The enum value name"))
 	FName EnumName;
 	
-	/** Display value for EnumName. Often more descriptive and useful that the internal EnunName. For informational purposes only, the actual set value of the enum is EnumName. */
+	/** Display value for EnumName. Often more descriptive and useful than the internal EnumName. For informational purposes only, the actual set value of the enum is EnumName. */
 	UPROPERTY(EditAnywhere, Category="Variable")
 	FText DisplayName;
 };
@@ -451,7 +466,7 @@ USTRUCT(BlueprintInternalUseOnly)
 struct FNiagaraExt_ModuleTopology
 {
 	GENERATED_BODY()
-	
+
 	UPROPERTY(EditAnywhere, Category="Topology")
 	FName ModuleName;
 
@@ -460,7 +475,11 @@ struct FNiagaraExt_ModuleTopology
 
 	UPROPERTY(EditAnywhere, Category="Topology")
 	TObjectPtr<UNiagaraScript> ModuleScript;
-	
+
+	/** True if this module is a SetParameters (UNiagaraNodeAssignment) module rather than a regular script module. */
+	UPROPERTY(EditAnywhere, Category="Topology")
+	bool bIsSetParametersModule = false;
+
 	UPROPERTY(EditAnywhere, Category="Topology")
 	TArray<FNiagaraExt_StackInputTopology> Inputs;
 };
@@ -747,6 +766,9 @@ public:
 	UE_API static void RemoveRenderer(const FNiagaraExt_StackItemReference& RendererToRemove, FNiagaraExternalEditContext& Context);
 
 	UE_API static void AddModule(const FNiagaraExt_StackItemReference& NewModuleLocationRef, const UNiagaraScript* ModuleAsset, FNiagaraExt_ModuleTopology& OutTopology, FNiagaraExternalEditContext& Context);
+	UE_API static void AddSetParametersModule(const FNiagaraExt_StackItemReference& NewModuleLocationRef, const TArray<FNiagaraExt_SetParameterEntry>& Parameters, FNiagaraExt_ModuleTopology& OutTopology, FNiagaraExternalEditContext& Context);
+	UE_API static void AddSetParameterEntry(const FNiagaraExt_StackItemReference& ModuleRef, const FNiagaraExt_SetParameterEntry& Entry, FNiagaraExt_ModuleTopology& OutTopology, FNiagaraExternalEditContext& Context);
+	UE_API static void RemoveSetParameterEntry(const FNiagaraExt_StackItemReference& ModuleRef, FName ParameterName, FNiagaraExternalEditContext& Context);
 	UE_API static void RemoveModule(const FNiagaraExt_StackItemReference& ModuleToRemove, FNiagaraExternalEditContext& Context);
 	UE_API static void SetModuleEnabled(const FNiagaraExt_StackItemReference& ModuleRef, bool bEnabled, FNiagaraExternalEditContext& Context);
 

@@ -353,6 +353,31 @@ void UNiagaraToolset_System::SetModuleEnabled(const FNiagaraExt_StackItemReferen
 	Error(Context.Errors);
 }
 
+FNiagaraExt_ModuleTopology UNiagaraToolset_System::AddSetParametersModule(const FNiagaraExt_StackItemReference& ModuleLocationRef, const TArray<FNiagaraExt_SetParameterEntry>& Parameters)
+{
+	FNiagaraExternalEditContext Context(ModuleLocationRef);
+	FNiagaraExt_ModuleTopology Topology;
+	UNiagaraExternalEditUtilities::AddSetParametersModule(ModuleLocationRef, Parameters, Topology, Context);
+	Error(Context.Errors);
+	return Topology;
+}
+
+FNiagaraExt_ModuleTopology UNiagaraToolset_System::AddSetParameterEntry(const FNiagaraExt_StackItemReference& ModuleRef, const FNiagaraExt_SetParameterEntry& Entry)
+{
+	FNiagaraExternalEditContext Context(ModuleRef);
+	FNiagaraExt_ModuleTopology Topology;
+	UNiagaraExternalEditUtilities::AddSetParameterEntry(ModuleRef, Entry, Topology, Context);
+	Error(Context.Errors);
+	return Topology;
+}
+
+void UNiagaraToolset_System::RemoveSetParameterEntry(const FNiagaraExt_StackItemReference& ModuleRef, FName ParameterName)
+{
+	FNiagaraExternalEditContext Context(ModuleRef);
+	UNiagaraExternalEditUtilities::RemoveSetParameterEntry(ModuleRef, ParameterName, Context);
+	Error(Context.Errors);
+}
+
 void UNiagaraToolset_System::AddUserVariables(UNiagaraSystem* System, const TArray<FNiagaraExt_UserVariable>& VariablesToAdd)
 {
 	FNiagaraExternalEditContext Context(System);
