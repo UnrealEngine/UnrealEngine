@@ -35,6 +35,7 @@ SSegmentedProgressBar::FScopedWidgetSlotArguments SSegmentedProgressBar::InsertS
 void SSegmentedProgressBar::Construct( const FArguments& InArgs )
 {
 	Style = InArgs._Style;
+	bAutoPromoteNextPending = InArgs._bAutoPromoteNextPending;
 	ThrobberAnimation = FCurveSequence(0.0f, 1.0f);
 	ThrobberAnimation.Play(AsShared(), true);
 
@@ -60,7 +61,7 @@ void SSegmentedProgressBar::CacheChildStates()
 		EState ChildState = Children[ChildIndex].State.Get();
 
 		// show us as busy as soon as the previous task is completed - just looks nicer
-		if (ChildState == EState::Pending && (ChildIndex == 0 || CachedChildStates[ChildIndex-1] == EState::Completed))
+		if (bAutoPromoteNextPending && ChildState == EState::Pending && (ChildIndex == 0 || CachedChildStates[ChildIndex-1] == EState::Completed))
 		{
 			ChildState = EState::Busy;
 		}
