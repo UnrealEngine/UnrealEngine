@@ -745,27 +745,14 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FForwardLightUniformParame
 	SHADER_PARAMETER(float, DirectionalLightDiffuseScale)
 	SHADER_PARAMETER(uint32, DirectionalLightSceneInfoExtraDataPacked)
 	SHADER_PARAMETER(FVector2f, DirectionalLightDistanceFadeMAD)
-	SHADER_PARAMETER(uint32, NumDirectionalLightCascades)
 	SHADER_PARAMETER(int32, DirectionalLightVSM)
-	SHADER_PARAMETER(FVector4f, CascadeEndDepths)
-	SHADER_PARAMETER_ARRAY(FMatrix44f, DirectionalLightTranslatedWorldToShadowMatrix, [GMaxForwardShadowCascades])
-	SHADER_PARAMETER_ARRAY(FVector4f, DirectionalLightShadowmapMinMax, [GMaxForwardShadowCascades])
-	SHADER_PARAMETER(FVector4f, DirectionalLightShadowmapAtlasBufferSize)
-	SHADER_PARAMETER(float, DirectionalLightDepthBias)
-	SHADER_PARAMETER(uint32, DirectionalLightUseStaticShadowing)
 	SHADER_PARAMETER(uint32, DirectionalLightHandledByMegaLights)
 	SHADER_PARAMETER(uint32, DirectionalMegaLightsSupportedStartIndex)
-	SHADER_PARAMETER(FVector4f, DirectionalLightStaticShadowBufferSize)
-	SHADER_PARAMETER(FMatrix44f, DirectionalLightTranslatedWorldToStaticShadow)
 	SHADER_PARAMETER(uint32, DirectLightingShowFlag)
 	SHADER_PARAMETER(uint32, CulledBufferOffsetISR)
 	SHADER_PARAMETER(uint32, DirectionalLightLightFunctionAtlasLightIndex)
 	SHADER_PARAMETER(uint32, DirectionalLightAffectsTranslucentLighting)
 	SHADER_PARAMETER(FVector4f, PreViewTranslationOffsetISR)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DirectionalLightShadowmapAtlas)
-	SHADER_PARAMETER_SAMPLER(SamplerState, ShadowmapSampler)
-	SHADER_PARAMETER_TEXTURE(Texture2D, DirectionalLightStaticShadowmap)
-	SHADER_PARAMETER_SAMPLER(SamplerState, StaticShadowmapSampler)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, ForwardLightBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, NumCulledLightsGrid)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CulledLightDataGrid32Bit)
@@ -775,7 +762,24 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FForwardLightUniformParame
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, LightNamesBuffer)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FForwardDirectionalLightShadowMapParameters, )
+	SHADER_PARAMETER(uint32, NumDirectionalLightCascades)
+	SHADER_PARAMETER(FVector4f, CascadeEndDepths)
+	SHADER_PARAMETER_ARRAY(FMatrix44f, DirectionalLightTranslatedWorldToShadowMatrix, [GMaxForwardShadowCascades])
+	SHADER_PARAMETER_ARRAY(FVector4f, DirectionalLightShadowmapMinMax, [GMaxForwardShadowCascades])
+	SHADER_PARAMETER(FVector4f, DirectionalLightShadowmapAtlasBufferSize)
+	SHADER_PARAMETER(float, DirectionalLightDepthBias)
+	SHADER_PARAMETER(uint32, DirectionalLightUseStaticShadowing)
+	SHADER_PARAMETER(FVector4f, DirectionalLightStaticShadowBufferSize)
+	SHADER_PARAMETER(FMatrix44f, DirectionalLightTranslatedWorldToStaticShadow)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DirectionalLightShadowmapAtlas)
+	SHADER_PARAMETER_SAMPLER(SamplerState, ShadowmapSampler)
+	SHADER_PARAMETER_TEXTURE(Texture2D, DirectionalLightStaticShadowmap)
+	SHADER_PARAMETER_SAMPLER(SamplerState, StaticShadowmapSampler)
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
 extern TRDGUniformBufferRef<FForwardLightUniformParameters> CreateDummyForwardLightUniformBuffer(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform);
+extern TRDGUniformBufferRef<FForwardDirectionalLightShadowMapParameters> CreateDummyForwardDirLightShadowUniformBuffer(FRDGBuilder& GraphBuilder);
 extern void SetDummyForwardLightUniformBufferOnViews(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, TArray<FViewInfo>& Views);
 
 class FForwardLightingViewResources
@@ -788,8 +792,18 @@ public:
 		ForwardLightUniformParameters = UniformBuffer->GetContents();
 	}
 
+	void SetShadowUniformBuffer(TRDGUniformBufferRef<FForwardDirectionalLightShadowMapParameters> UniformBuffer)
+	{
+		check(UniformBuffer);
+		ForwardDirLightShadowUniformBuffer = UniformBuffer;
+		ForwardDirLightShadowParameters = UniformBuffer->GetContents();
+	}
+
 	const FForwardLightUniformParameters* ForwardLightUniformParameters = nullptr;
 	TRDGUniformBufferRef<FForwardLightUniformParameters> ForwardLightUniformBuffer = nullptr;
+
+	const FForwardDirectionalLightShadowMapParameters* ForwardDirLightShadowParameters = nullptr;
+	TRDGUniformBufferRef<FForwardDirectionalLightShadowMapParameters> ForwardDirLightShadowUniformBuffer = nullptr;
 
 	const FLightSceneProxy* SelectedForwardDirectionalLightProxy = nullptr;
 	int32 SelectedForwardDirectionalLightIndex = INDEX_NONE;
@@ -2739,7 +2753,9 @@ protected:
 	 * Culls local lights and reflection probes to a grid in frustum space, builds one light list and grid per view in the current Views.  
 	 * Needed for forward shading or translucency using the Surface lighting mode, and clustered deferred shading. 
 	 */
-	FComputeLightGridOutput ComputeLightGrid(FRDGBuilder& GraphBuilder, bool bCullLightsToGrid, const FSortedLightSetSceneInfo& SortedLightSet, TArray<FForwardLightUniformParameters*, TInlineAllocator<2>>& PerViewForwardLightUniformParameters);
+	template <typename T>
+	using FComputeLightGridArray = TArray<T, TInlineAllocator<2, SceneRenderingAllocator>>;
+	FComputeLightGridOutput ComputeLightGrid(FRDGBuilder& GraphBuilder, bool bCullLightsToGrid, const FSortedLightSetSceneInfo& SortedLightSet, FComputeLightGridArray<FForwardLightUniformParameters*>& PerViewForwardLightUniformParameters, FComputeLightGridArray<FForwardDirectionalLightShadowMapParameters*>& PerViewForwardDirLightShadowParameters);
 
 	/**
 	 * Prepare ForwardLightingResources for the Views (including building light grids)

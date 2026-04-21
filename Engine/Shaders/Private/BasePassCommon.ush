@@ -7,12 +7,14 @@
 #if SHADING_PATH_DEFERRED
 #if MATERIALBLENDING_ANY_TRANSLUCENT
 	#define ForwardLightStruct TranslucentBasePass.Shared.Forward
+	#define ForwardDirLightShadowStruct TranslucentBasePass.Shared.ForwardDirLightShadow
 	#define ReflectionStruct TranslucentBasePass.Shared.Reflection
 	#define PlanarReflectionStruct TranslucentBasePass.Shared.PlanarReflection
 	#define FogStruct TranslucentBasePass.Shared.Fog
 	#define LFVStruct TranslucentBasePass.Shared
 #else
 	#define ForwardLightStruct OpaqueBasePass.Shared.Forward
+	#define ForwardDirLightShadowStruct OpaqueBasePass.Shared.ForwardDirLightShadow
 	#define ReflectionStruct OpaqueBasePass.Shared.Reflection
 	#define PlanarReflectionStruct OpaqueBasePass.Shared.PlanarReflection
 	#define FogStruct OpaqueBasePass.Shared.Fog
