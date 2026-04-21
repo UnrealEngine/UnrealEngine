@@ -116,6 +116,7 @@ struct FTedsOutlinerColumnDescription
 	TEDSOUTLINER_API TArray<TWeakObjectPtr<const UScriptStruct>> GetEffectiveColumns() const;
 
 	const FTedsOutlinerColumnParams* FindColumnParams(const TWeakObjectPtr<const UScriptStruct>& InColumn) const;
+	FTedsOutlinerColumnParams& FindOrAddColumnParams(const TWeakObjectPtr<const UScriptStruct>& InColumn);
 	const TArray<TSharedPtr<FColumnMetaData>>& GetColumnMetaData() const;
 	FMetaData GetGenericMetaData() const;
 

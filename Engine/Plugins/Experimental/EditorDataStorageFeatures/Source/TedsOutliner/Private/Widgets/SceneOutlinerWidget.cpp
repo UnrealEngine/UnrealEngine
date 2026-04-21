@@ -6,6 +6,7 @@
 #include "Columns/SceneOutlinerColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "ILevelEditor.h"
+#include "ISourceControlModule.h"
 #include "LevelEditor.h"
 #include "LevelEditorContextMenu.h"
 #include "LevelEditorMenuContext.h"
@@ -168,7 +169,28 @@ UE::Editor::Outliner::FTedsOutlinerColumnDescription FTedsSceneOutlinerWidgetCon
 	using namespace UE::Editor::Outliner;
 	
 	FTedsOutlinerModule& TedsOutlinerModule = FModuleManager::Get().LoadModuleChecked<FTedsOutlinerModule>(TedsOutlinerModuleName);
-	return TedsOutlinerModule.GetLevelEditorTedsOutlinerColumnDescription();
+	UE::Editor::Outliner::FTedsOutlinerColumnDescription ColumnDescription = TedsOutlinerModule.GetLevelEditorTedsOutlinerColumnDescription();
+	if(WorldFilter)
+	{
+		if(const TWeakObjectPtr<UWorld> World = WorldFilter->GetRepresentingWorld(); World.IsValid())
+		{
+			if (const ISourceControlModule& SourceControlModule = ISourceControlModule::Get(); SourceControlModule.IsEnabled())
+			{
+				if (!World->PersistentLevel->IsUsingExternalActors())
+				{
+					FTedsOutlinerColumnParams& SourceControlColumn = ColumnDescription.FindOrAddColumnParams(FTypedElementPackageReference::StaticStruct());
+					SourceControlColumn.InitialVisibility = ESceneOutlinerColumnVisibility::Invisible;
+				}
+			}
+			if (!World->IsPartitionedWorld())
+			{
+				FTedsOutlinerColumnParams& UnsavedColumn = ColumnDescription.FindOrAddColumnParams(FTedsPrimaryPackageObjectTag::StaticStruct());
+				UnsavedColumn.InitialVisibility = ESceneOutlinerColumnVisibility::Invisible;
+			}
+		}
+	}
+	
+	return ColumnDescription;
 }
 
 void FTedsSceneOutlinerWidgetConstructor::GetFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage, TArray<TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const

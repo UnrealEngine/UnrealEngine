@@ -244,6 +244,11 @@ const FTedsOutlinerColumnParams* FTedsOutlinerColumnDescription::FindColumnParam
 	return ColumnParams.Find(InColumn);
 }
 
+FTedsOutlinerColumnParams& FTedsOutlinerColumnDescription::FindOrAddColumnParams(const TWeakObjectPtr<const UScriptStruct>& InColumn)
+{
+	return ColumnParams.FindOrAdd(InColumn);
+}
+
 const TArray<TSharedPtr<FColumnMetaData>>& FTedsOutlinerColumnDescription::GetColumnMetaData() const
 {
 	return ColumnMetaData;
