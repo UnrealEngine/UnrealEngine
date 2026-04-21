@@ -51,5 +51,6 @@ namespace UE::UAF
 
 		// IContinuousBlend impl
 		virtual float GetBlendWeight(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const override;
+	 	virtual const UUAFBlendMask* GetBlendMask(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const override;
 	 };
 }

@@ -33,7 +33,7 @@ void FApplyAdditivePerBoneTrait::PreUpdate(FUpdateTraversalContext& Context, con
 	TTraitBinding<IContinuousBlend> ContinuousBlendTrait;
 	Binding.GetStackInterface(ContinuousBlendTrait);
 	
-	const TObjectPtr<UUAFBlendMask> BlendMask = SharedData->GetBlendMask(Binding);
+	const UUAFBlendMask* BlendMask = ContinuousBlendTrait.GetBlendMask(Context, 1);
 	if (!InstanceData->Base.IsValid())
 	{
 		InstanceData->Base = Context.AllocateNodeInstance(Binding, SharedData->Base);
@@ -69,13 +69,13 @@ void FApplyAdditivePerBoneTrait::PostEvaluate(FEvaluateTraversalContext& Context
 	const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 	const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 	
-	const UUAFBlendMask* BlendMask = SharedData->GetBlendMask(Binding);
+	TTraitBinding<IContinuousBlend> ContinuousBlendTrait;
+	Binding.GetStackInterface(ContinuousBlendTrait);
+	
+	const UUAFBlendMask* BlendMask =  ContinuousBlendTrait.GetBlendMask(Context, 1);
 
 	if (InstanceData->Base.IsValid() && InstanceData->Additive.IsValid() && BlendMask)
 	{
-		TTraitBinding<IContinuousBlend> ContinuousBlendTrait;
-		Binding.GetStackInterface(ContinuousBlendTrait);
-		
 		const float AdditiveWeight = ContinuousBlendTrait.GetBlendWeight(Context, 1);
 		const bool bBlendInMeshSpace = SharedData->GetbMeshSpaceBlend(Binding);
 
@@ -104,10 +104,10 @@ void FApplyAdditivePerBoneTrait::QueueChildrenForTraversal(FUpdateTraversalConte
 	const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 	const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 	
-	const UUAFBlendMask* BlendMask = SharedData->GetBlendMask(Binding);
-	
 	TTraitBinding<IContinuousBlend> ContinuousBlendTrait;
 	Binding.GetStackInterface(ContinuousBlendTrait);
+	
+	const UUAFBlendMask* BlendMask = ContinuousBlendTrait.GetBlendMask(Context, 1);
 
 	const float BaseWeight = ContinuousBlendTrait.GetBlendWeight(Context, 0);
 	const float AdditiveWeight = ContinuousBlendTrait.GetBlendWeight(Context, 1);
@@ -141,7 +141,12 @@ float FApplyAdditivePerBoneTrait::GetBlendWeight(const FExecutionContext& Contex
 {
 	const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 	float Alpha = FMath::Clamp(SharedData->GetAlpha(Binding), 0.0f, 1.0f);
-	if (SharedData->GetBlendMask(Binding) == nullptr)
+	
+	TTraitBinding<IContinuousBlend> ContinuousBlendTrait;
+	Binding.GetStackInterface(ContinuousBlendTrait);
+	const UUAFBlendMask* BlendMask = ContinuousBlendTrait.GetBlendMask(Context, ChildIndex);
+	
+	if (BlendMask == nullptr)
 	{
 		Alpha = 0.0f;
 	}
@@ -158,6 +163,12 @@ float FApplyAdditivePerBoneTrait::GetBlendWeight(const FExecutionContext& Contex
 
 	// Invalid child index
 	return -1.0f;
+}
+
+const UUAFBlendMask* FApplyAdditivePerBoneTrait::GetBlendMask(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const
+{
+	const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
+	return SharedData->GetBlendMask(Binding);
 }
 
 void FApplyAdditivePerBoneTrait::AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const

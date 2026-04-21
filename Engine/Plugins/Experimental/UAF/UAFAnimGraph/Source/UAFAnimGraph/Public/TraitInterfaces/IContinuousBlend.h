@@ -8,6 +8,8 @@
 
 #define UE_API UAFANIMGRAPH_API
 
+class UUAFBlendMask;
+
 namespace UE::UAF
 {
 	/**
@@ -27,6 +29,10 @@ namespace UE::UAF
 		// Multiple children can have non-zero weight but their sum must be 1.0
 		// Returns -1.0 if the child index is invalid
 		UE_API virtual float GetBlendWeight(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const;
+		
+		// Returns an optional blend mask for the specified child
+		// Can return nullptr if there is no associated blend mask
+		UE_API virtual const UUAFBlendMask* GetBlendMask(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const;
 
 #if WITH_EDITOR
 		UE_API virtual const FText& GetDisplayName() const override;
@@ -44,6 +50,12 @@ namespace UE::UAF
 		float GetBlendWeight(const FExecutionContext& Context, int32 ChildIndex) const
 		{
 			return GetInterface()->GetBlendWeight(Context, *this, ChildIndex);
+		}
+		
+		// @see IContinuousBlend::GetBlendMask
+		const UUAFBlendMask* GetBlendMask(const FExecutionContext& Context, int32 ChildIndex) const
+		{
+			return GetInterface()->GetBlendMask(Context, *this, ChildIndex);
 		}
 
 	protected:

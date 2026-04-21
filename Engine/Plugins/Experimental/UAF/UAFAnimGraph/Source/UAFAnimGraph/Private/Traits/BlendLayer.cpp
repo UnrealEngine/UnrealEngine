@@ -32,16 +32,14 @@ namespace UE::UAF
 	{
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
-
-		const UUAFBlendMask* BlendMask = SharedData->GetBlendMask(Binding);
-
+		
+		TTraitBinding<IContinuousBlend> ContinuousBlendTrait;
+		Binding.GetStackInterface(ContinuousBlendTrait);
+		const UUAFBlendMask* BlendMask = ContinuousBlendTrait.GetBlendMask(Context, 1);
+		
 		if (InstanceData->ChildBase.IsValid() && InstanceData->ChildBlend.IsValid() && BlendMask)
 		{
 			// We have two children, interpolate them
-
-			TTraitBinding<IContinuousBlend> ContinuousBlendTrait;
-			Binding.GetStackInterface(ContinuousBlendTrait);
-
 			const USkeleton* Skeleton = BlendMask->GetSkeleton();
 
 			const float BlendWeight = ContinuousBlendTrait.GetBlendWeight(Context, 1);
@@ -74,7 +72,7 @@ namespace UE::UAF
 		TTraitBinding<IContinuousBlend> ContinuousBlendTrait;
 		Binding.GetStackInterface(ContinuousBlendTrait);
 
-		const UUAFBlendMask* BlendMask = SharedData->GetBlendMask(Binding);
+		const UUAFBlendMask* BlendMask = ContinuousBlendTrait.GetBlendMask(Context, 1);
 
 		if (!InstanceData->ChildBase.IsValid())
 		{
@@ -113,12 +111,13 @@ namespace UE::UAF
 		Binding.GetStackInterface(ContinuousBlendTrait);
 
 		const float BlendWeightBlend = ContinuousBlendTrait.GetBlendWeight(Context, 1);
+		const UUAFBlendMask* BlendMask = ContinuousBlendTrait.GetBlendMask(Context, 1);
 		if (InstanceData->ChildBase.IsValid())
 		{
 			TraversalQueue.Push(InstanceData->ChildBase, TraitState.WithWeight(1.0f).AsNewlyRelevant(!InstanceData->bWasChildBaseRelevant));
 		}
 
-		if (InstanceData->ChildBlend.IsValid() && SharedData->GetBlendMask(Binding))
+		if (InstanceData->ChildBlend.IsValid() && BlendMask)
 		{
 			TraversalQueue.Push(InstanceData->ChildBlend, TraitState.WithWeight(BlendWeightBlend).AsNewlyRelevant(!InstanceData->bWasChildBlendRelevant));
 		}
@@ -142,10 +141,14 @@ namespace UE::UAF
 	float FBlendLayerTrait::GetBlendWeight(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const
 	{
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
-
 		const float BlendWeight = SharedData->GetBlendWeight(Binding);
 		float ClampedWeight = FMath::Clamp(BlendWeight, 0.0f, 1.0f);
-		if (!SharedData->GetBlendMask(Binding))
+		
+		TTraitBinding<IContinuousBlend> ContinuousBlendTrait;
+		Binding.GetStackInterface(ContinuousBlendTrait);
+		const UUAFBlendMask* BlendMask = ContinuousBlendTrait.GetBlendMask(Context, ChildIndex);
+		
+		if (!BlendMask)
 		{
 			ClampedWeight = 0.0f;
 		}
@@ -163,5 +166,11 @@ namespace UE::UAF
 			// Invalid child index
 			return -1.0f;
 		}
+	}
+
+	const UUAFBlendMask* FBlendLayerTrait::GetBlendMask(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const
+	{
+		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
+		return SharedData->GetBlendMask(Binding);
 	}
 }
