@@ -95,15 +95,3 @@ const TCHAR* FLinuxPlatformProcess::GetBinariesSubdirectory()
 
 	return TEXT("Linux");
 }
-
-FGenericPlatformProcess::EWaitAndForkResult FLinuxPlatformProcess::WaitAndFork()
-{
-	EWaitAndForkResult RetVal = FUnixPlatformProcess::WaitAndFork();
-	if (RetVal == EWaitAndForkResult::Child)
-	{
-		extern void UELinuxKernelToolsConnection_Init();
-		UELinuxKernelToolsConnection_Init();
-	}
-
-	return RetVal;
-}
