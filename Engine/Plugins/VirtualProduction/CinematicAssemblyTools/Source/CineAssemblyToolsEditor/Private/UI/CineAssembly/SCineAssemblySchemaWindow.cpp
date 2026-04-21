@@ -8,17 +8,21 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "AssetViewUtils.h"
+#include "Bindings/MovieSceneSpawnableBinding.h"
 #include "CineAssemblyEditorFunctionLibrary.h"
 #include "CineAssemblyNamingTokens.h"
 #include "CineAssemblySchemaFactory.h"
 #include "CineAssemblyToolsStyle.h"
+#include "ContentBrowserModule.h"
 #include "Editor.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "IContentBrowserSingleton.h"
 #include "ISequencerModule.h"
 #include "IStructureDetailsView.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
 #include "MovieSceneSubAssemblySection.h"
@@ -27,13 +31,17 @@
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
+#include "Sections/MovieSceneSubSection.h"
 #include "Sequencer/CineAssemblySchemaSequencerUtilities.h"
 #include "Sequencer/CineAssemblySchemaSpawnRegister.h"
 #include "SequencerSettings.h"
 #include "Settings/ContentBrowserSettings.h"
 #include "SPositiveActionButton.h"
 #include "Styling/StyleColors.h"
+#include "TimerManager.h"
+#include "Tracks/MovieSceneCinematicShotTrack.h"
 #include "Tracks/MovieSceneCVarTrack.h"
+#include "Tracks/MovieSceneEventTrack.h"
 #include "UObject/Package.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -113,42 +121,12 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::BuildUI()
 
 	ContentBrowserSettings->SetDisplayEngineFolder(bShowEngineContent);
 	ContentBrowserSettings->SetDisplayPluginFolders(bShowPluginContent);
+	
+	// Validate and fix any invalid bindings or tracks in the Schema's TemplateSequence before opening it in the Sequencer widget
+	ValidateTemplateSequence();
 
-	// Create the Sequencer that will be displayed on the Timeline tab for editing the template sequence
-	TSharedRef<FCineAssemblySchemaSpawnRegister> SpawnRegister = MakeShared<FCineAssemblySchemaSpawnRegister>();
-
-	FSequencerInitParams SequencerInitParams;
-	SequencerInitParams.RootSequence = SchemaToConfigure->TemplateSequence;
-	SequencerInitParams.bEditWithinLevelEditor = false;
-	SequencerInitParams.SpawnRegister = SpawnRegister;
-
-	SequencerInitParams.ViewParams.UniqueName = TEXT("CineAssemblySchemaTemplateSequencer");
-
-	SequencerInitParams.ViewParams.ToolbarExtender = MakeShared<FExtender>();
-	SequencerInitParams.ViewParams.ToolbarExtender->AddToolBarExtension("BaseCommands", EExtensionHook::First, nullptr, FToolBarExtensionDelegate::CreateRaw(this, &SCineAssemblySchemaWindow::ExtendSequencerToolbarBaseCommands));
-	SequencerInitParams.ViewParams.ToolbarExtender->AddToolBarExtension("Snapping", EExtensionHook::After, nullptr, FToolBarExtensionDelegate::CreateSP(this, &SCineAssemblySchemaWindow::AddSequencerToolbarExtension));
-
-	SequencerInitParams.HostCapabilities.bSupportsAddFromContentBrowser = true;
-	SequencerInitParams.HostCapabilities.bSupportsDragAndDrop = true;
-	SequencerInitParams.HostCapabilities.bSupportsSidebar = true;
-
-	Sequencer = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer").CreateSequencer(SequencerInitParams);
-	Sequencer->OnActorAddedToSequencer().AddSP(this, &SCineAssemblySchemaWindow::OnActorAddedToSequencer);
-	Sequencer->OnMovieSceneDataChanged().AddSP(this, &SCineAssemblySchemaWindow::OnMovieSceneDataChanged);
-
-	// Ensure any existing tracks that should be muted are muted on initial load
-	MuteTracks();
-
-	// Unbind any possessable bindings that may exist in the template movie scene
-	UMovieScene* MovieScene = SchemaToConfigure->TemplateSequence ? SchemaToConfigure->TemplateSequence->GetMovieScene() : nullptr;
-	if (MovieScene)
-	{
-		for (int32 PossessableIndex = 0; PossessableIndex < MovieScene->GetPossessableCount(); ++PossessableIndex)
-		{
-			const FGuid& PossessableGuid = MovieScene->GetPossessable(PossessableIndex).GetGuid();
-			SchemaToConfigure->TemplateSequence->UnbindPossessableObjects(PossessableGuid);
-		}
-	}
+	// Construct the Sequencer widget to view and modify the Schema's TemplateSequence
+	InitializeSequencer();
 
 	return SNew(SBorder)
 		.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
@@ -212,6 +190,30 @@ SCineAssemblySchemaWindow::~SCineAssemblySchemaWindow()
 		ContentBrowserSettings->SetDisplayEngineFolder(bShowEngineContentCached);
 		ContentBrowserSettings->SetDisplayPluginFolders(bShowPluginContentCached);
 	}
+}
+
+void SCineAssemblySchemaWindow::InitializeSequencer()
+{
+	TSharedRef<FCineAssemblySchemaSpawnRegister> SpawnRegister = MakeShared<FCineAssemblySchemaSpawnRegister>();
+
+	FSequencerInitParams SequencerInitParams;
+	SequencerInitParams.RootSequence = SchemaToConfigure->TemplateSequence;
+	SequencerInitParams.bEditWithinLevelEditor = false;
+	SequencerInitParams.SpawnRegister = SpawnRegister;
+
+	SequencerInitParams.ViewParams.UniqueName = TEXT("CineAssemblySchemaTemplateSequencer");
+
+	SequencerInitParams.ViewParams.ToolbarExtender = MakeShared<FExtender>();
+	SequencerInitParams.ViewParams.ToolbarExtender->AddToolBarExtension("BaseCommands", EExtensionHook::First, nullptr, FToolBarExtensionDelegate::CreateRaw(this, &SCineAssemblySchemaWindow::ExtendSequencerToolbarBaseCommands));
+	SequencerInitParams.ViewParams.ToolbarExtender->AddToolBarExtension("Snapping", EExtensionHook::After, nullptr, FToolBarExtensionDelegate::CreateSP(this, &SCineAssemblySchemaWindow::AddSequencerToolbarExtension));
+
+	SequencerInitParams.HostCapabilities.bSupportsAddFromContentBrowser = true;
+	SequencerInitParams.HostCapabilities.bSupportsDragAndDrop = true;
+	SequencerInitParams.HostCapabilities.bSupportsSidebar = true;
+
+	Sequencer = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer").CreateSequencer(SequencerInitParams);
+	Sequencer->OnActorAddedToSequencer().AddSP(this, &SCineAssemblySchemaWindow::OnActorAddedToSequencer);
+	Sequencer->OnMovieSceneDataChanged().AddSP(this, &SCineAssemblySchemaWindow::OnMovieSceneDataChanged);
 }
 
 void SCineAssemblySchemaWindow::FindSchema(FGuid SchemaID)
@@ -895,6 +897,84 @@ void SCineAssemblySchemaWindow::OnActorAddedToSequencer(AActor* InActor, const F
 	}
 }
 
+void SCineAssemblySchemaWindow::ValidateTemplateSequence()
+{
+	UMovieScene* MovieScene = SchemaToConfigure->TemplateSequence ? SchemaToConfigure->TemplateSequence->GetMovieScene() : nullptr;
+	if (!MovieScene)
+	{
+		return;
+	}
+
+	MuteTracks();
+
+	// Any bindings (other than spawnables) should be broken so that the template sequence cannot reference actors in the world
+	if (const FMovieSceneBindingReferences* BindingRefs = SchemaToConfigure->TemplateSequence->GetBindingReferences())
+	{
+		for (int32 PossessableIndex = 0; PossessableIndex < MovieScene->GetPossessableCount(); ++PossessableIndex)
+		{
+			const FGuid& BindingID = MovieScene->GetPossessable(PossessableIndex).GetGuid();
+			if (Algo::AnyOf(BindingRefs->GetReferences(BindingID), [](const FMovieSceneBindingReference& Ref) { return Ref.CustomBinding && Ref.CustomBinding->IsA<UMovieSceneSpawnableBindingBase>(); }))
+			{
+				continue;
+			}
+
+			SchemaToConfigure->TemplateSequence->UnbindPossessableObjects(BindingID);
+		}
+	}
+
+	// Remove unsupported track types
+	while (UMovieSceneEventTrack* EventTrack = MovieScene->FindTrack<UMovieSceneEventTrack>())
+	{
+		MovieScene->RemoveTrack(*EventTrack);
+	}
+
+	TArray<UMovieSceneSubTrack*> SubTracks;
+	for (UMovieSceneTrack* Track : MovieScene->GetTracks())
+	{
+		if (Track->IsA<UMovieSceneSubAssemblyTrack>())
+		{
+			continue;
+		}
+		
+		if (UMovieSceneSubTrack* SubTrack = Cast<UMovieSceneSubTrack>(Track))
+		{
+			SubTracks.Add(SubTrack);
+		}
+	}
+
+	for (UMovieSceneSubTrack* SubTrack : SubTracks)
+	{
+		UMovieSceneSubAssemblyTrack* NewTrack = MovieScene->AddTrack<UMovieSceneSubAssemblyTrack>();
+
+		if (SubTrack->IsA<UMovieSceneCinematicShotTrack>())
+		{
+			NewTrack->TrackType = ESubAssemblyTrackType::CinematicShotTrack;
+		}
+		else
+		{
+			NewTrack->TrackType = ESubAssemblyTrackType::SubsequenceTrack;
+		}
+
+		for (UMovieSceneSection* Section : SubTrack->GetAllSections())
+		{
+			UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section);
+			if (!SubSection)
+			{
+				continue;
+			}
+
+			UMovieSceneSubAssemblySection* NewSection = CastChecked<UMovieSceneSubAssemblySection>(NewTrack->CreateNewSection());
+			NewSection->SectionType = ESubAssemblySectionType::Reference;
+			NewSection->SetRange(SubSection->GetRange());
+			NewSection->SetSequence(SubSection->GetSequence());
+			NewSection->Parameters = SubSection->Parameters;
+			NewTrack->AddSection(*NewSection);
+		}
+
+		MovieScene->RemoveTrack(*SubTrack);
+	}
+}
+
 void SCineAssemblySchemaWindow::ExtendSequencerToolbarBaseCommands(FToolBarBuilder& Builder)
 {
 	Builder.BeginStyleOverride("SequencerToolbar");
@@ -920,6 +1000,16 @@ void SCineAssemblySchemaWindow::AddSequencerToolbarExtension(FToolBarBuilder& Bu
 {
 	constexpr bool bShouldHaveSeparator = false;
 	Builder.BeginSection("CineAssemblySchemaExtensions", bShouldHaveSeparator);
+	Builder.BeginStyleOverride("SequencerToolbar");
+
+	Builder.AddToolBarButton(
+		FUIAction(FExecuteAction::CreateSP(this, &SCineAssemblySchemaWindow::OnImportSequenceClicked)),
+		"ImportSequence",
+		FText::GetEmpty(),
+		LOCTEXT("ImportSequenceTooltipText", "Import an existing Level Sequence or Cine Assembly to use as a template"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Import")
+	);
+	Builder.EndStyleOverride();
 
 	TSharedPtr<SWidget> DisplayRateWarningWidget = SNew(SBox)
 		.HAlign(HAlign_Center)
@@ -972,6 +1062,71 @@ void SCineAssemblySchemaWindow::MuteTracks()
 			Track->SetLocalEvalDisabled(true);
 		}
 	}
+}
+
+void SCineAssemblySchemaWindow::OnImportSequenceClicked()
+{
+	FOpenAssetDialogConfig OpenAssetConfig;
+	OpenAssetConfig.DialogTitleOverride = LOCTEXT("ImportSequenceDialogTitle", "Import Sequence");
+	OpenAssetConfig.bAllowMultipleSelection = false;
+	OpenAssetConfig.DefaultPath = TEXT("/Game");
+	OpenAssetConfig.AssetClassNames.Add(ULevelSequence::StaticClass()->GetClassPathName());
+	OpenAssetConfig.AssetClassNames.Add(UCineAssembly::StaticClass()->GetClassPathName());
+
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+	TArray<FAssetData> SelectedAssets = ContentBrowserModule.Get().CreateModalOpenAssetDialog(OpenAssetConfig);
+
+	if (SelectedAssets.IsEmpty())
+	{
+		return;
+	}
+
+	ULevelSequence* SourceSequence = Cast<ULevelSequence>(SelectedAssets[0].GetAsset());
+	if (!SourceSequence || !SourceSequence->GetMovieScene())
+	{
+		return;
+	}
+
+	const FText ConfirmMessage = LOCTEXT("ImportSequenceConfirmMessage", 
+		"Importing will overwrite the current template with the contents of the selected sequence's MovieScene. This action cannot be undone.\n\nDo you want to continue?");
+
+	if (FMessageDialog::Open(EAppMsgType::YesNo, ConfirmMessage) != EAppReturnType::Yes)
+	{
+		return;
+	}
+
+	// The import process will trigger a refresh of the Sequencer widget, but the Import button is part of the Sequencer Toolbar.
+	// Defer the import and the Sequencer refresh to the next tick so that Slate can properly release its widget path references.
+	GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateSP(this, &SCineAssemblySchemaWindow::ImportSequence, SourceSequence));
+}
+
+void SCineAssemblySchemaWindow::ImportSequence(ULevelSequence* SourceSequence)
+{
+	if (!SourceSequence || !SourceSequence->GetMovieScene())
+	{
+		return;
+	}
+
+	SchemaToConfigure->TemplateSequence->Modify();
+	SchemaToConfigure->TemplateSequence->InitializeFromTemplate(SourceSequence);
+	ValidateTemplateSequence();
+
+	// The MovieScene pointer of the focused sequence in the Sequencer widget changed as a result of the import.
+	// Close the current Sequencer, then recreate it so that the UI refreshes to show the freshly imported MovieScene contents. 
+	const int32 ActiveWidgetIndex = MenuTabSwitcher->GetActiveWidgetIndex();
+
+	MenuTabSwitcher->RemoveSlot(Sequencer->GetSequencerWidget());
+	Sequencer->Close();
+	Sequencer.Reset();
+
+	InitializeSequencer();
+
+	MenuTabSwitcher->AddSlot(ActiveWidgetIndex)
+	[
+		Sequencer->GetSequencerWidget()
+	];
+
+	MenuTabSwitcher->SetActiveWidgetIndex(ActiveWidgetIndex);
 }
 
 #undef LOCTEXT_NAMESPACE
