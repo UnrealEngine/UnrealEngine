@@ -50,16 +50,16 @@ namespace UE::AIAssistant
 	// Type of update delivered by OnConversationUpdate callbacks.
 	enum class EConversationUpdateType
 	{
-		Unknown,           // Default; used for update types not recognized by this build.
-		MessagesUpdated,   // New messages are available for the conversation.
-		GenerationStopped, // The user requested that generation be stopped.
-		Complete,          // Generation has finished on the frontend.
+		Unknown,         // Default; used for update types not recognized by this build.
+		MessagesUpdated, // New messages are available for the conversation.
+		Stopped,         // The user requested that generation be stopped.
+		Complete,        // Generation has finished on the frontend.
 	};
 
 	#define UE_AI_ASSISTANT_CONVERSATION_UPDATE_TYPE_ENUM(X) \
 		X(EConversationUpdateType::Unknown, "unknown"), \
 		X(EConversationUpdateType::MessagesUpdated, "messagesUpdated"), \
-		X(EConversationUpdateType::GenerationStopped, "generationStopped"), \
+		X(EConversationUpdateType::Stopped, "stopped"), \
 		X(EConversationUpdateType::Complete, "complete")
 
 	UE_ENUM_METADATA_DECLARE(EConversationUpdateType, UE_AI_ASSISTANT_CONVERSATION_UPDATE_TYPE_ENUM);
@@ -339,8 +339,7 @@ namespace UE::AIAssistant
 	};
 
 	// High level descriptor of the environment is interacting with.
-	struct FAgentEnvironmentDescriptor : public FJsonSerializable
-	{
+	struct FAgentEnvironmentDescriptor : public FJsonSerializable {
 		// Name of the current environment.
 		// NOTE: This is a string so that this can be extended without
 		// modifying anything in the data path from the assistant client to
