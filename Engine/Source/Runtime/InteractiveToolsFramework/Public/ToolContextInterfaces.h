@@ -165,7 +165,7 @@ enum class EToolContextTransformGizmoMode : uint8
 struct FToolContextSnappingConfiguration
 {
 	/** Whether to perform any kind of snapping */
-	bool bEnableSnapping = true;
+	bool bIsSnappingActive = true;
 
 	/** Specify whether position snapping should be applied */
 	bool bEnablePositionGridSnapping = false;
@@ -175,7 +175,7 @@ struct FToolContextSnappingConfiguration
 	/** 
 	 * @return true if position grid snapping is active (snapping enabled AND position grid snapping enabled)
 	 */
-	bool IsPositionGridSnappingActive() const { return bEnableSnapping && bEnablePositionGridSnapping; }
+	bool IsPositionGridSnappingActive() const { return bIsSnappingActive && bEnablePositionGridSnapping; }
 
 	/** Specify whether rotation snapping should be applied */
 	bool bEnableRotationGridSnapping = false;
@@ -185,7 +185,7 @@ struct FToolContextSnappingConfiguration
 	/** 
 	 * @return true if rotation grid/angular snapping is active (snapping enabled AND rotation grid snapping enabled)
 	 */
-	bool IsRotationGridSnappingActive() const { return bEnableSnapping && bEnableRotationGridSnapping; }
+	bool IsRotationGridSnappingActive() const { return bIsSnappingActive && bEnableRotationGridSnapping; }
 
 	/** Specify whether scale snapping should be applied */
 	bool bEnableScaleGridSnapping = false;
@@ -195,7 +195,7 @@ struct FToolContextSnappingConfiguration
 	/** 
 	 * @return true if scale grid snapping is active (snapping enabled AND scale grid snapping enabled)
 	 */
-	bool IsScaleGridSnappingActive() const { return bEnableSnapping && bEnableScaleGridSnapping; }
+	bool IsScaleGridSnappingActive() const { return bIsSnappingActive && bEnableScaleGridSnapping; }
 
 	/** Specify whether Position snapping in World Coordinate System should be Absolute or Relative */
 	bool bEnableAbsoluteWorldSnapping = false;
@@ -213,7 +213,7 @@ struct FToolContextSnappingConfiguration
 	/** 
 	 * @return true if object transform snapping is active (snapping enabled AND object transform snapping enabled)
 	 */
-	bool IsObjectTransformSnappingActive() const { return bEnableSnapping && ObjectTransform.bEnable; }
+	bool IsObjectTransformSnappingActive() const { return bIsSnappingActive && ObjectTransform.bEnable; }
 };
 
 

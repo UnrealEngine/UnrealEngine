@@ -207,7 +207,7 @@ public:
 		const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
 
 		FToolContextSnappingConfiguration Config;
-		Config.bEnableSnapping = ViewportSettings->bSnappingActive;
+		Config.bIsSnappingActive = ViewportSettings->bSnappingActive;
 		Config.bEnablePositionGridSnapping = (ViewportSettings->GridEnabled != 0);
 		float EditorGridSize = GEditor->GetGridSize();
 		Config.PositionGridDimensions = FVector(EditorGridSize, EditorGridSize, EditorGridSize);
