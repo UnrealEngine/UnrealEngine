@@ -13,6 +13,7 @@ class URigMapperDefinitionEditorGraphNode;
 class URigMapperDefinition;
 
 DECLARE_MULTICAST_DELEGATE(FOnGraphStructureUpdated);
+DECLARE_DELEGATE_OneParam(FOnFocusNodeRequested, URigMapperDefinitionEditorGraphNode*);
 
 /**
  * 
@@ -26,6 +27,7 @@ public:
 	UE_API void Initialize(URigMapperDefinition* InDefinition);
 	
 	FOnGraphStructureUpdated OnGraphStructureUpdated;
+	FOnFocusNodeRequested OnFocusNodeRequested;
 
 	/**
 	 * Applies graph nodes state to definition, validates it and invalidates cache.
