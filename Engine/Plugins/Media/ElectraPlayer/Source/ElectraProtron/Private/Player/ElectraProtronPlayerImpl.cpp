@@ -339,16 +339,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 			return;
 		}
 		uint32 TrackID = Tracks[i]->TrackID = Tkhd->GetTrackID();
-		/*
-			From the standard:
-				"Tracks that are marked as not enabled (track_enabled set to 0) shall be ignored and treated as if
-				not present."
-		*/
-		if (!Tkhd->IsEnabled())
-		{
-			UE_LOGF(LogElectraProtron, Warning, "Track #%u is flagged as disabled, ignoring this track.", TrackID);
-			continue;
-		}
+		const bool bIsTrackEnabled = Tkhd->IsEnabled();
 
 		// This track's duration must not be indefinite.
 		int64 TrackDuration = Tkhd->GetDuration();
@@ -394,6 +385,19 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 		if (DrmFormat.IsEncrypted())
 		{
 			UE_LOGF(LogElectraProtron, Verbose, "Encrypted tracks are not handled right now, ignoring track #%u.", TrackID);
+			continue;
+		}
+
+		/*
+			From the standard:
+				"Tracks that are marked as not enabled (track_enabled set to 0) shall be ignored and treated as if
+				not present."
+			However, timecode tracks are commonly marked as disabled by some muxers (e.g. FFmpeg/Lavf).
+			We still need them for start timecode extraction.
+		*/
+		if (!bIsTrackEnabled && CodecInfo.Type != Electra::FCodecTypeFormat::EType::Timecode)
+		{
+			UE_LOGF(LogElectraProtron, Warning, "Track #%u is flagged as disabled, ignoring this track.", TrackID);
 			continue;
 		}
 
