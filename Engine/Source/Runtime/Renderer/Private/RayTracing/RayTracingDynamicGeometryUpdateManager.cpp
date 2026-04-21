@@ -314,13 +314,29 @@ IPSOCollector* CreateRayTracingDynamicGeometryPSOCollector(ERHIFeatureLevel::Typ
 }
 FRegisterPSOCollectorCreateFunction RegisterRayTracingDynamicGeometryPSOCollector(&CreateRayTracingDynamicGeometryPSOCollector, EShadingPath::Deferred, RayTracingDynamicGeometryPSOCollectorName);
 
+struct FMeshComputeDispatchCommand
+{
+	FMeshDrawShaderBindings ShaderBindings;
+	TShaderRef<FRayTracingDynamicGeometryConverterCS> MaterialShader;
+
+	uint32 NumThreads;
+	uint32 NumCPUVertices;
+	FRWBuffer* TargetBuffer;
+
+#if WANTS_DRAW_MESH_EVENTS
+	FRayTracingGeometry* Geometry;
+	uint32 MinVertexIndex;
+	bool bApplyWorldPositionOffset;
+#endif 
+};
+
 FRayTracingDynamicGeometryUpdateManager::FRayTracingDynamicGeometryUpdateManager() 
 {
 }
 
 FRayTracingDynamicGeometryUpdateManager::~FRayTracingDynamicGeometryUpdateManager()
 {
-	for (FVertexPositionBuffer* Buffer : VertexPositionBuffers)
+	for (FSharedBuffer* Buffer : VertexPositionBuffers)
 	{
 		delete Buffer;
 	}
@@ -335,8 +351,8 @@ void FRayTracingDynamicGeometryUpdateManager::Clear()
 	BuildParams = nullptr;
 
 	// Clear working arrays - keep max size allocated
-	DynamicGeometryBuilds.Empty(DynamicGeometryBuilds.Max());
-	DynamicGeometryUpdates.Empty(DynamicGeometryUpdates.Max());
+	BuildRequests.Empty(BuildRequests.Max());
+	UpdateRequests.Empty(UpdateRequests.Max());
 
 	ScratchBufferSize = 0;
 }
@@ -347,17 +363,15 @@ int64 FRayTracingDynamicGeometryUpdateManager::BeginUpdate()
 	check(InstancedViewUniformBuffers.IsEmpty());
 	check(BuildParams == nullptr);
 	check(ReferencedUniformBuffers.IsEmpty());
-	check(DynamicGeometryBuilds.IsEmpty());
-	check(DynamicGeometryUpdates.IsEmpty());
+	check(BuildRequests.IsEmpty());
+	check(UpdateRequests.IsEmpty());
 
-	// Vertex buffer data can be immediately reused the next frame, because it's already 'consumed' for building the AccelerationStructure data
-	// Garbage collect unused buffers for n generations
+	// Garbage collect unused buffers for n generations (never GC pinned buffers).
 	for (int32 BufferIndex = 0; BufferIndex < VertexPositionBuffers.Num(); ++BufferIndex)
 	{
-		FVertexPositionBuffer* Buffer = VertexPositionBuffers[BufferIndex];
-		Buffer->UsedSize = 0;
+		FSharedBuffer* Buffer = VertexPositionBuffers[BufferIndex];
 
-		if (Buffer->LastUsedGenerationID + GRTDynGeomSharedVertexBufferGarbageCollectLatency <= SharedBufferGenerationID)
+		if (!Buffer->bPinned && Buffer->LastUsedGenerationID + GRTDynGeomSharedVertexBufferGarbageCollectLatency <= SharedBufferGenerationID)
 		{
 			VertexPositionBuffers.RemoveAtSwap(BufferIndex);
 			delete Buffer;
@@ -371,6 +385,53 @@ int64 FRayTracingDynamicGeometryUpdateManager::BeginUpdate()
 	return SharedBufferGenerationID;
 }
 
+FRayTracingDynamicGeometryUpdateManager::FSharedBuffer* FRayTracingDynamicGeometryUpdateManager::FindVertexPositionBuffer(FRHIBuffer* Buffer) const
+{
+	// TODO: could replace with map if this becomes a bottleneck
+
+	for (FSharedBuffer* VertexPositionBuffer : VertexPositionBuffers)
+	{
+		if (VertexPositionBuffer->RWBuffer.Buffer == Buffer)
+		{
+			return VertexPositionBuffer;
+		}
+	}
+
+	return nullptr;
+}
+
+bool FRayTracingDynamicGeometryUpdateManager::PinSharedBuffer(FRayTracingGeometry& Geometry)
+{
+	// Only pin if the geometry's shared buffer data is from last frame (still valid).
+	// If the geometry has been absent for multiple frames, the data has been overwritten so there's nothing to preserve.
+	if (Geometry.DynamicGeometrySharedBufferGenerationID != SharedBufferGenerationID - 1)
+	{
+		return false;
+	}
+
+	const TArray<FRayTracingGeometrySegment>& Segments = Geometry.GetInitializer().Segments;
+	if (Segments.Num() > 0 && Segments[0].VertexBuffer != nullptr)
+	{
+#if DO_CHECK
+		for (const FRayTracingGeometrySegment& Segment : Segments)
+		{
+			checkf(Segment.VertexBuffer == Segments[0].VertexBuffer, TEXT("All segments are expected to use the same shared vertex buffer."));
+		}
+#endif
+
+		FSharedBuffer* PinnedBuffer = FindVertexPositionBuffer(Segments[0].VertexBuffer);
+		if (PinnedBuffer)
+		{
+			PinnedBuffer->bPinned = true;
+			PinnedBuffer->LastUsedGenerationID = SharedBufferGenerationID;
+			Geometry.DynamicGeometrySharedBufferGenerationID = SharedBufferGenerationID;
+			return true;
+		}
+	}
+
+	return false;
+}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 // TODO: Shouldn't directly modify FRayTracingGeometry initializer
 
@@ -379,7 +440,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryToUpdate(
 	const FScene* Scene,
 	const FSceneView* View,
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
-	const FRayTracingDynamicGeometryUpdateParams& UpdateParams,
+	FRayTracingDynamicGeometryUpdateParams UpdateParams,
 	uint32 PrimitiveId
 )
 {
@@ -393,49 +454,13 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryToUpdate(
 	FRayTracingGeometry& Geometry = *UpdateParams.Geometry;
 	check(Geometry.IsInitialized());
 
-	uint32 NumVertices = UpdateParams.NumVertices;
-	uint32 VertexBufferSize = UpdateParams.VertexBufferSize;
-
 	if (UpdateParams.bAlphaMasked)
 	{
 		check(UpdateParams.IndexBuffer);
 		check(!UpdateParams.bUsingIndirectDraw);
 
-		NumVertices = UpdateParams.NumTriangles * 3;
-		VertexBufferSize = NumVertices * (uint32)sizeof(FVector3f);
-	}
-
-	FRWBuffer* RWBuffer = UpdateParams.Buffer;
-	uint32 VertexBufferOffset = 0;
-	bool bUseSharedVertexBuffer = false;
-
-	FRayTracingDynamicGeometryBuildParams GeometryBuildParams;
-	GeometryBuildParams.ViewUniformBuffer = View->ViewUniformBuffer;
-	GeometryBuildParams.DispatchCommands.Reserve(UpdateParams.MeshBatches.Num());
-
-	if (CVarRTDynGeomPriorityBasedUpdate.GetValueOnRenderThread())
-	{
-		GeometryBuildParams.Priority = CalculatePriority(View, PrimitiveSceneProxy, UpdateParams);
-	}	
-
-	// Only update when we have mesh batches
-	if (!UpdateParams.MeshBatches.IsEmpty())
-	{
-		// If update params didn't provide a buffer then use a shared vertex position buffer
-		if (RWBuffer == nullptr)
-		{
-			RWBuffer = AllocateSharedBuffer(RHICmdList, VertexBufferSize, VertexBufferOffset);
-			bUseSharedVertexBuffer = true;
-		}
-		check(IsAligned(VertexBufferOffset, RHI_RAW_VIEW_ALIGNMENT));
-		
-		AddDispatchCommands(RHICmdList, Scene, View, PrimitiveSceneProxy, UpdateParams, PrimitiveId, RWBuffer, NumVertices, VertexBufferOffset, VertexBufferSize, GeometryBuildParams.DispatchCommands);
-	}
-
-	// Optionally resize the buffer when not shared (could also be lazy allocated and still empty)
-	if (!bUseSharedVertexBuffer && RWBuffer && RWBuffer->NumBytes != VertexBufferSize)
-	{
-		RWBuffer->Initialize(RHICmdList, TEXT("FRayTracingDynamicGeometryUpdateManager::RayTracingDynamicVertexBuffer"), sizeof(float), VertexBufferSize / sizeof(float), PF_R32_FLOAT, BUF_UnorderedAccess | BUF_ShaderResource);
+		UpdateParams.NumVertices = UpdateParams.NumTriangles * 3;
+		UpdateParams.VertexBufferSize = UpdateParams.NumVertices * (uint32)sizeof(FVector3f);
 	}
 
 	bool bRecreateGeometry = false;
@@ -448,7 +473,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryToUpdate(
 	// Primitive count or triangle count changed then setup the initializer and segment data again
 	// TODO: Move this to higher level code since it only works with 1 segment. These "resizes" should be handled by the systems that request dynamic geometry updates.
 	const bool bTotalPrimitiveCountChanges = Geometry.Initializer.TotalPrimitiveCount != UpdateParams.NumTriangles;
-	const bool bVertexCountChanges = Geometry.Initializer.Segments.Num() == 1 ? Geometry.Initializer.Segments[0].MaxVertices != NumVertices : false;
+	const bool bVertexCountChanges = Geometry.Initializer.Segments.Num() == 1 ? Geometry.Initializer.Segments[0].MaxVertices != UpdateParams.NumVertices : false;
 	if ((bTotalPrimitiveCountChanges || bVertexCountChanges) && UpdateParams.NumTriangles > 0)
 	{
 		checkf(Geometry.Initializer.Segments.Num() <= 1, TEXT("Dynamic ray tracing geometry '%s' has an unexpected number of segments."), *Geometry.Initializer.DebugName.ToString());
@@ -456,7 +481,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryToUpdate(
 		Geometry.Initializer.Segments.Empty();
 		FRayTracingGeometrySegment Segment;
 		Segment.NumPrimitives = UpdateParams.NumTriangles;
-		Segment.MaxVertices = NumVertices;
+		Segment.MaxVertices = UpdateParams.NumVertices;
 		Geometry.Initializer.Segments.Add(Segment);
 		bRecreateGeometry = true;
 	}
@@ -466,59 +491,42 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryToUpdate(
 		Geometry.Initializer.IndexBuffer = nullptr;
 	}
 
-	if (RWBuffer)
-	{
-		for (FRayTracingGeometrySegment& Segment : Geometry.Initializer.Segments)
-		{
-			Segment.VertexBuffer = RWBuffer->Buffer;
-			Segment.VertexBufferOffset = VertexBufferOffset;
-		}
-	}
-#if DO_CHECK
-	else
-	{
-		for (FRayTracingGeometrySegment& Segment : Geometry.Initializer.Segments)
-		{
-			checkf(Segment.VertexBuffer != nullptr, TEXT("Dynamic ray tracing geometry '%s' has a segment without a valid VertexBuffer."), *Geometry.Initializer.DebugName.ToString());
-		}
-	}
-#endif
+	FUpdateRequest UpdateRequest;
+	UpdateRequest.Scene = Scene;
+	UpdateRequest.View = View;
+	UpdateRequest.PrimitiveSceneProxy = PrimitiveSceneProxy;
+	UpdateRequest.UpdateParams = MoveTemp(UpdateParams);
+	UpdateRequest.PrimitiveId = PrimitiveId;
+	// recreating geometry is delayed until ScheduleUpdates since it needs VB to be assigned
+	UpdateRequest.bRecreateGeometry = bRecreateGeometry;
 
-	if (bRecreateGeometry)
+	if (CVarRTDynGeomPriorityBasedUpdate.GetValueOnRenderThread())
 	{
-		checkf(Geometry.RawData.IsEmpty() && Geometry.Initializer.OfflineData == nullptr, TEXT("Dynamic ray tracing geometry '%s' is not expected to have offline acceleration structure data."), *Geometry.Initializer.DebugName.ToString());
-		Geometry.CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Skip);
+		UpdateRequest.Priority = CalculatePriority(View, PrimitiveSceneProxy, UpdateRequest.UpdateParams);
 	}
 
-	GeometryBuildParams.Geometry = UpdateParams.Geometry;
-
-	if (Geometry.GetRequiresBuild())
+	if (Geometry.GetRequiresBuild() || bRecreateGeometry)
 	{
-		DynamicGeometryBuilds.Add(GeometryBuildParams);
+		BuildRequests.Add(MoveTemp(UpdateRequest));
 	}
 	else
 	{
-		DynamicGeometryUpdates.Add(GeometryBuildParams);
-	}
-
-	Geometry.SetRequiresBuild(false);
-	
-	if (bUseSharedVertexBuffer)
-	{
-		Geometry.DynamicGeometrySharedBufferGenerationID = SharedBufferGenerationID;
-	}
-	else
-	{
-		Geometry.DynamicGeometrySharedBufferGenerationID = FRayTracingGeometry::NonSharedVertexBuffers;
+		UpdateRequests.Add(MoveTemp(UpdateRequest));
 	}
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FRWBuffer* FRayTracingDynamicGeometryUpdateManager::AllocateSharedBuffer(FRHICommandListBase& RHICmdList, uint32 VertexBufferSize, uint32& OutVertexBufferOffset)
 {
-	FVertexPositionBuffer* VertexPositionBuffer = nullptr;
-	for (FVertexPositionBuffer* Buffer : VertexPositionBuffers)
+	FSharedBuffer* VertexPositionBuffer = nullptr;
+	for (FSharedBuffer* Buffer : VertexPositionBuffers)
 	{
+		// Don't allocate from pinned buffers - their data must be preserved for budget/visibility-skipped geometry
+		if (Buffer->bPinned)
+		{
+			continue;
+		}
+
 		if (Buffer->RWBuffer.NumBytes >= (VertexBufferSize + Buffer->UsedSize))
 		{
 			VertexPositionBuffer = Buffer;
@@ -529,7 +537,7 @@ FRWBuffer* FRayTracingDynamicGeometryUpdateManager::AllocateSharedBuffer(FRHICom
 	// Allocate a new buffer?
 	if (VertexPositionBuffer == nullptr)
 	{
-		VertexPositionBuffer = new FVertexPositionBuffer;
+		VertexPositionBuffer = new FSharedBuffer;
 		VertexPositionBuffers.Add(VertexPositionBuffer);
 
 		static const uint32 VertexBufferCacheSize = GRTDynGeomSharedVertexBufferSizeInMB * 1024 * 1024;
@@ -560,10 +568,8 @@ void FRayTracingDynamicGeometryUpdateManager::AddDispatchCommands(
 	const FRayTracingDynamicGeometryUpdateParams& UpdateParams,
 	uint32 PrimitiveId,
 	FRWBuffer* RWBuffer,
-	uint32 NumVertices,
 	uint32 VertexBufferOffset,
-	uint32 VertexBufferSize,
-	TArray<FMeshComputeDispatchCommand>& OutDispatchCommands)
+	TArray<FMeshComputeDispatchCommand, SceneRenderingAllocator>& OutDispatchCommands)
 {	
 	const int32 PSOCollectorIndex = FPSOCollectorCreateManager::GetIndex(EShadingPath::Deferred, RayTracingDynamicGeometryPSOCollectorName);
 
@@ -622,13 +628,13 @@ void FRayTracingDynamicGeometryUpdateManager::AddDispatchCommands(
 					// Setup the loose parameters directly on the binding
 					uint32 OutputVertexBaseIndex = VertexBufferOffset / sizeof(float);
 					uint32 MinVertexIndex = MeshBatch.Elements[0].MinVertexIndex;
-					uint32 NumCPUVertices = NumVertices;
+					uint32 NumCPUVertices = UpdateParams.NumVertices;
 					if (MeshBatch.Elements[0].MinVertexIndex < MeshBatch.Elements[0].MaxVertexIndex)
 					{
 						NumCPUVertices = 1 + MeshBatch.Elements[0].MaxVertexIndex - MeshBatch.Elements[0].MinVertexIndex;
 					}
 
-					const uint32 VertexBufferNumElements = VertexBufferSize / sizeof(FVector3f) - MinVertexIndex;
+					const uint32 VertexBufferNumElements = UpdateParams.VertexBufferSize / sizeof(FVector3f) - MinVertexIndex;
 					if (!ensureMsgf(NumCPUVertices <= VertexBufferNumElements,
 					                TEXT("%s: Vertex buffer contains %d vertices, but RayTracingDynamicGeometryConverterCS dispatch command expects at least %d."),
 					                *PrimitiveSceneProxy->GetOwnerName().ToString(), VertexBufferNumElements, NumCPUVertices))
@@ -672,7 +678,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDispatchCommands(
 						SingleShaderBindings.Add(Shader->MaxNumThreads, NumCPUVertices);
 						SingleShaderBindings.Add(Shader->IndexBufferOffset, 0);
 
-						DispatchCmd.NumThreads = NumVertices;
+						DispatchCmd.NumThreads = UpdateParams.NumVertices;
 					}				
 
 				#if MESH_DRAW_COMMAND_DEBUG_DATA
@@ -705,23 +711,121 @@ void FRayTracingDynamicGeometryUpdateManager::AddDispatchCommands(
 	}
 }
 
-BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingDynamicGeometryUpdatePassParams, )
-	RDG_BUFFER_ACCESS(DynamicGeometryScratchBuffer, ERHIAccess::UAVCompute)
-
-	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
-END_SHADER_PARAMETER_STRUCT()
-
-void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(FRDGBuilder& GraphBuilder, bool bUseTracingFeedback)
+void FRayTracingDynamicGeometryUpdateManager::ClassifyRequests(bool bUseTracingFeedback, bool bVertexBufferRequired)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates);
-	
-	// Early out of nothing to do
-	const int32 TotalNumGeometryBuilds = DynamicGeometryBuilds.Num() + DynamicGeometryUpdates.Num();
-	if (TotalNumGeometryBuilds == 0)
+	const uint32 MaxUpdatePrimitivesPerFrame = uint32(CVarRTDynGeomMaxUpdatePrimitivesPerFrame.GetValueOnRenderThread());
+	const uint32 MaxForceBuildPrimitivesPerFrame = uint32(CVarRTDynGeomForceBuildMaxUpdatePrimitivesPerFrame.GetValueOnRenderThread());
+	const uint32 MinUpdatesSinceLastBuild = uint32(CVarRTDynGeomForceBuildMinUpdatesSinceLastBuild.GetValueOnRenderThread());
+
+	// Sort UpdateRequests for budget prioritization
+	const bool bNeedsSorting = (int32(MaxUpdatePrimitivesPerFrame) != -1) || (MaxForceBuildPrimitivesPerFrame != 0);
+	if (bNeedsSorting)
 	{
-		return;
+		// TODO: If moving FUpdateRequest turns out too be too slow, add indirection and sort indices instead.
+
+		if (CVarRTDynGeomPriorityBasedUpdate.GetValueOnRenderThread())
+		{
+			UpdateRequests.Sort([](const FUpdateRequest& InLHS, const FUpdateRequest& InRHS)
+				{
+					return InLHS.Priority < InRHS.Priority;
+				});
+		}
+		else
+		{
+			UpdateRequests.Sort([](const FUpdateRequest& InLHS, const FUpdateRequest& InRHS)
+				{
+					if (InLHS.UpdateParams.Geometry->LastUpdatedFrame == InRHS.UpdateParams.Geometry->LastUpdatedFrame)
+					{
+						return InLHS.UpdateParams.Geometry->NumUpdatesSinceLastBuild > InRHS.UpdateParams.Geometry->NumUpdatesSinceLastBuild;
+					}
+
+					return InLHS.UpdateParams.Geometry->LastUpdatedFrame < InRHS.UpdateParams.Geometry->LastUpdatedFrame;
+				});
+		}
 	}
+
+	// Classify each UpdateRequest as scheduled (build/update) or skipped based on budget and visibility.
+	// When vertex buffers must survive past the BLAS build (SBT references them), skipped geometries
+	// have their shared vertex buffers pinned to prevent reuse. This must happen before any new VB
+	// allocations so that AllocateSharedBuffer() knows which buffers to avoid.
+
+	uint32 NumUpdatedPrimitives = 0;
+	uint32 NumForceBuildPrimitives = 0;
+	bool bBudgetExhausted = false;
+
+	auto ClassifyBuildMode = [&](FUpdateRequest& UpdateRequest, FRayTracingGeometry* RayTracingGeometry) -> EAccelerationStructureBuildMode
+		{
+			const FRayTracingGeometryInitializer& GeometryInitializer = RayTracingGeometry->GetInitializer();
+			const uint32 TotalPrimitiveCount = GeometryInitializer.TotalPrimitiveCount;
+
+			if (MaxForceBuildPrimitivesPerFrame > 0 && RayTracingGeometry->NumUpdatesSinceLastBuild > MinUpdatesSinceLastBuild && NumForceBuildPrimitives <= MaxForceBuildPrimitivesPerFrame)
+			{
+				NumForceBuildPrimitives += TotalPrimitiveCount;
+				return EAccelerationStructureBuildMode::Build;
+			}
+			else if (!GeometryInitializer.bAllowUpdate)
+			{
+				return EAccelerationStructureBuildMode::Build;
+			}
+
+			return EAccelerationStructureBuildMode::Update;
+		};
+
+	for (FUpdateRequest& UpdateRequest : UpdateRequests)
+	{
+		FRayTracingGeometry* RayTracingGeometry = UpdateRequest.UpdateParams.Geometry;
+		const FRayTracingGeometryInitializer& GeometryInitializer = RayTracingGeometry->GetInitializer();
+		const uint32 TotalPrimitiveCount = GeometryInitializer.TotalPrimitiveCount;
+
+		UpdateRequest.bSkipped = false;
+
+		if (bBudgetExhausted)
+		{
+			UpdateRequest.bSkipped = true;
+		}
+		else if (bUseTracingFeedback && !GRayTracingGeometryManager->IsGeometryVisible(RayTracingGeometry->GetGeometryHandle()))
+		{
+			UpdateRequest.bSkipped = true;
+		}
+
+		// If update will be skipped and the geometry uses shared vertex buffer then we need to pin the buffer to avoid vertex data being overwritten.
+		// Only applies when the geometry actually uses shared buffers (no external buffer provided) 
+		// AND MeshBatches is non-empty (compute shader will write vertex data into the shared buffer).
+		// Geometries with their own buffer or with no dispatch work don't use shared buffers and can safely stay skipped.
+		if (UpdateRequest.bSkipped && bVertexBufferRequired && UpdateRequest.UpdateParams.Buffer == nullptr && !UpdateRequest.UpdateParams.MeshBatches.IsEmpty())
+		{
+			// Try to pin the shared buffer to preserve its vertex data.
+			// If pinning fails (geometry absent too long, buffer already recycled), force the update to be processed regardless of budget,
+			// since there's no valid fallback data so the geometry would be invisible otherwise.
+			if (!PinSharedBuffer(*RayTracingGeometry))
+			{
+				UpdateRequest.bSkipped = false;
+			}
+		}
+
+		if (UpdateRequest.bSkipped)
+		{
+			INC_DWORD_STAT_BY(STAT_RayTracingDynamicSkippedPrimitives, TotalPrimitiveCount);
+		}
+		else
+		{
+			UpdateRequest.ScheduledBuildMode = ClassifyBuildMode(UpdateRequest, RayTracingGeometry);
+
+			NumUpdatedPrimitives += TotalPrimitiveCount;
+
+			if (!bBudgetExhausted && NumUpdatedPrimitives > MaxUpdatePrimitivesPerFrame)
+			{
+				bBudgetExhausted = true;
+			}
+		}
+	}
+
+	INC_DWORD_STAT_BY(STAT_RayTracingDynamicUpdatePrimitives, NumUpdatedPrimitives);
+}
+
+void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder& GraphBuilder)
+{
+	const int32 TotalNumGeometryBuilds = BuildRequests.Num() + UpdateRequests.Num();
 
 	checkf(BuildParams == nullptr, TEXT("BuildParams is not empty. Previous frame updates were not dispatched."));
 	BuildParams = &GraphBuilder.AllocArray<FRayTracingGeometryBuildParams>();
@@ -738,11 +842,83 @@ void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(FRDGBuilder& Graph
 	uint32 BLASScratchSize = 0;
 	uint32 NumBuildPrimitives = 0;
 
-	auto AddGeometryBuildParamsToBuildList = [this, &GraphBuilder, &BLASScratchSize, &NumBuildPrimitives](const FRayTracingDynamicGeometryBuildParams& InBuildParams, EAccelerationStructureBuildMode BuildMode)
+	auto AddRequestToBuildList = [this, &GraphBuilder, &BLASScratchSize, &NumBuildPrimitives](FUpdateRequest& UpdateRequest, EAccelerationStructureBuildMode BuildMode)
 		{
-			FRayTracingGeometry& RayTracingGeometry = *InBuildParams.Geometry;
-			FRHIRayTracingGeometry* RayTracingGeometryRHI = InBuildParams.Geometry->GetRHI();
-			const FRayTracingGeometryInitializer& GeometryInitializer = InBuildParams.Geometry->GetInitializer();
+			FRayTracingGeometry& RayTracingGeometry = *UpdateRequest.UpdateParams.Geometry;
+
+			FRWBuffer* RWBuffer = UpdateRequest.UpdateParams.Buffer;
+			uint32 VertexBufferOffset = 0;
+			bool bUseSharedVertexBuffer = false;
+
+			// Only update when we have mesh batches
+			if (!UpdateRequest.UpdateParams.MeshBatches.IsEmpty())
+			{
+				// If update params didn't provide a buffer then use a shared vertex position buffer
+				if (RWBuffer == nullptr)
+				{
+					RWBuffer = AllocateSharedBuffer(GraphBuilder.RHICmdList, UpdateRequest.UpdateParams.VertexBufferSize, VertexBufferOffset);
+					bUseSharedVertexBuffer = true;
+				}
+				check(IsAligned(VertexBufferOffset, RHI_RAW_VIEW_ALIGNMENT));
+
+				AddDispatchCommands(
+					GraphBuilder.RHICmdList,
+					UpdateRequest.Scene,
+					UpdateRequest.View,
+					UpdateRequest.PrimitiveSceneProxy,
+					UpdateRequest.UpdateParams,
+					UpdateRequest.PrimitiveId,
+					RWBuffer,
+					VertexBufferOffset,
+					*DispatchCommandsPerView[UpdateRequest.View->ViewUniformBuffer]);
+			}
+
+			// Optionally resize the buffer when not shared (could also be lazy allocated and still empty)
+			if (!bUseSharedVertexBuffer && RWBuffer && RWBuffer->NumBytes != UpdateRequest.UpdateParams.VertexBufferSize)
+			{
+				RWBuffer->Initialize(GraphBuilder.RHICmdList, TEXT("FRayTracingDynamicGeometryUpdateManager::RayTracingDynamicVertexBuffer"), sizeof(float), UpdateRequest.UpdateParams.VertexBufferSize / sizeof(float), PF_R32_FLOAT, BUF_UnorderedAccess | BUF_ShaderResource);
+			}
+
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO: Shouldn't directly modify FRayTracingGeometry initializer
+			if (RWBuffer)
+			{
+				for (FRayTracingGeometrySegment& Segment : RayTracingGeometry.Initializer.Segments)
+				{
+					Segment.VertexBuffer = RWBuffer->Buffer;
+					Segment.VertexBufferOffset = VertexBufferOffset;
+				}
+			}
+#if DO_CHECK
+			else
+			{
+				for (FRayTracingGeometrySegment& Segment : RayTracingGeometry.Initializer.Segments)
+				{
+					checkf(Segment.VertexBuffer != nullptr, TEXT("Dynamic ray tracing geometry '%s' has a segment without a valid VertexBuffer."), *RayTracingGeometry.Initializer.DebugName.ToString());
+				}
+			}
+#endif
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+			const FRayTracingGeometryInitializer& GeometryInitializer = RayTracingGeometry.GetInitializer();
+
+			if (UpdateRequest.bRecreateGeometry)
+			{
+				checkf(RayTracingGeometry.RawData.IsEmpty() && GeometryInitializer.OfflineData == nullptr, TEXT("Dynamic ray tracing geometry '%s' is not expected to have offline acceleration structure data."), *GeometryInitializer.DebugName.ToString());
+				RayTracingGeometry.CreateRayTracingGeometry(GraphBuilder.RHICmdList, ERTAccelerationStructureBuildPriority::Skip);
+			}
+
+			if (bUseSharedVertexBuffer)
+			{
+				RayTracingGeometry.DynamicGeometrySharedBufferGenerationID = SharedBufferGenerationID;
+			}
+			else
+			{
+				RayTracingGeometry.DynamicGeometrySharedBufferGenerationID = FRayTracingGeometry::NonSharedVertexBuffers;
+			}
+
+			RayTracingGeometry.LastUpdatedFrame = GFrameCounterRenderThread;
+
+			FRHIRayTracingGeometry* RayTracingGeometryRHI = RayTracingGeometry.GetRHI();
 
 			if (BuildMode == EAccelerationStructureBuildMode::Build)
 			{
@@ -774,92 +950,80 @@ void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(FRDGBuilder& Graph
 			RTGeoBuildParams.Segments = Segments;
 
 			BuildParams->Add(MoveTemp(RTGeoBuildParams));
-
-			if (!InBuildParams.DispatchCommands.IsEmpty())
-			{
-				DispatchCommandsPerView[InBuildParams.ViewUniformBuffer]->Append(InBuildParams.DispatchCommands);
-			}
 		};
 
-	for (const FRayTracingDynamicGeometryBuildParams& Build : DynamicGeometryBuilds)
+	for (FUpdateRequest& BuildRequest : BuildRequests)
 	{
-		AddGeometryBuildParamsToBuildList(Build, EAccelerationStructureBuildMode::Build);
+		checkf(!BuildRequest.bSkipped, TEXT("Build requests can't be skipped."));
+		AddRequestToBuildList(BuildRequest, EAccelerationStructureBuildMode::Build);
 	}
 
-	const uint32 MaxUpdatePrimitivesPerFrame = uint32(CVarRTDynGeomMaxUpdatePrimitivesPerFrame.GetValueOnRenderThread());
-	const uint32 MaxForceBuildPrimitivesPerFrame = uint32(CVarRTDynGeomForceBuildMaxUpdatePrimitivesPerFrame.GetValueOnRenderThread());
-	const uint32 MinUpdatesSinceLastBuild = uint32(CVarRTDynGeomForceBuildMinUpdatesSinceLastBuild.GetValueOnRenderThread());
-
-	uint32 NumUpdatedPrimitives = 0;
-	uint32 NumForceBuildPrimitives = 0;
-
-	const bool bNeedsSorting = (int32(MaxUpdatePrimitivesPerFrame) != -1) || (MaxForceBuildPrimitivesPerFrame != 0);
-	if (bNeedsSorting)
+	// Process scheduled UpdateRequests (decisions made in the classification loop above)
+	for (FUpdateRequest& UpdateRequest : UpdateRequests)
 	{
-		if (CVarRTDynGeomPriorityBasedUpdate.GetValueOnRenderThread())
+		if (!UpdateRequest.bSkipped)
 		{
-			DynamicGeometryUpdates.Sort([](const FRayTracingDynamicGeometryBuildParams& InLHS, const FRayTracingDynamicGeometryBuildParams& InRHS)
-				{
-					return InLHS.Priority < InRHS.Priority;
-				});
-		}
-		else
-		{
-			DynamicGeometryUpdates.Sort([](const FRayTracingDynamicGeometryBuildParams& InLHS, const FRayTracingDynamicGeometryBuildParams& InRHS)
-				{
-					if (InLHS.Geometry->LastUpdatedFrame == InRHS.Geometry->LastUpdatedFrame)
-					{
-						return InLHS.Geometry->NumUpdatesSinceLastBuild > InRHS.Geometry->NumUpdatesSinceLastBuild;
-					}
-
-					return InLHS.Geometry->LastUpdatedFrame < InRHS.Geometry->LastUpdatedFrame;
-				});
-		}
-	}	
-
-	for (const FRayTracingDynamicGeometryBuildParams& Update : DynamicGeometryUpdates)
-	{
-		FRHIRayTracingGeometry* RayTracingGeometry = Update.Geometry->GetRHI();
-		const FRayTracingGeometryInitializer& GeometryInitializer = Update.Geometry->GetInitializer();
-		const uint32 TotalPrimitiveCount = GeometryInitializer.TotalPrimitiveCount;
-
-		if (bUseTracingFeedback && !GRayTracingGeometryManager->IsGeometryVisible(Update.Geometry->GetGeometryHandle()))
-		{
-			INC_DWORD_STAT_BY(STAT_RayTracingDynamicSkippedPrimitives, TotalPrimitiveCount);
-			continue;
-		}
-
-		if (MaxForceBuildPrimitivesPerFrame > 0 && Update.Geometry->NumUpdatesSinceLastBuild > MinUpdatesSinceLastBuild && NumForceBuildPrimitives <= MaxForceBuildPrimitivesPerFrame)
-		{
-			AddGeometryBuildParamsToBuildList(Update, EAccelerationStructureBuildMode::Build);
-			NumForceBuildPrimitives += TotalPrimitiveCount;
-		}
-		else if (!GeometryInitializer.bAllowUpdate)
-		{
-			AddGeometryBuildParamsToBuildList(Update, EAccelerationStructureBuildMode::Build);
-		}
-		else
-		{
-			AddGeometryBuildParamsToBuildList(Update, EAccelerationStructureBuildMode::Update);
-		}
-
-		Update.Geometry->LastUpdatedFrame = GFrameCounterRenderThread;
-
-		NumUpdatedPrimitives += TotalPrimitiveCount;
-
-		if (NumUpdatedPrimitives > MaxUpdatePrimitivesPerFrame)
-		{
-			break;
+			AddRequestToBuildList(UpdateRequest, UpdateRequest.ScheduledBuildMode);
 		}
 	}
 
-	INC_DWORD_STAT_BY(STAT_RayTracingDynamicUpdatePrimitives, NumUpdatedPrimitives);
+	ScratchBufferSize = BLASScratchSize;
+
 	INC_DWORD_STAT_BY(STAT_RayTracingDynamicBuildPrimitives, NumBuildPrimitives);
+}
+
+void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(FRDGBuilder& GraphBuilder, bool bUseTracingFeedback)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates);
+	
+	// Early out of nothing to do
+	if (BuildRequests.IsEmpty() && UpdateRequests.IsEmpty())
+	{
+		return;
+	}
+
+	// Vertex buffers only need to be kept alive after BLAS build when the SBT references them.
+	const bool bVertexBufferRequired = GRHIGlobals.RayTracing.SupportsShaders || GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT;
+
+	if (bVertexBufferRequired)
+	{
+		// Clear previous frame's pins
+		for (FSharedBuffer* Buffer : VertexPositionBuffers)
+		{
+			Buffer->bPinned = false;
+		}
+	}
+
+	ClassifyRequests(bUseTracingFeedback, bVertexBufferRequired);
+
+	if (bVertexBufferRequired)
+	{
+		// Reset UsedSize on buffers that are not pinned
+		for (FSharedBuffer* Buffer : VertexPositionBuffers)
+		{
+			if (!Buffer->bPinned)
+			{
+				Buffer->UsedSize = 0;
+			}
+		}
+	}
+	else
+	{
+		// When vertex buffers don't need to survive past the BLAS build,
+		// no pinning is needed so just reset all shared buffers for reuse.
+		for (FSharedBuffer* Buffer : VertexPositionBuffers)
+		{
+			Buffer->bPinned = false;
+			Buffer->UsedSize = 0;
+		}
+	}
+
+	AddRequestsToBuildList(GraphBuilder);
 
 	// Track total shared vertex buffer memory (after all allocations are complete)
 	{
 		int64 TotalSharedVertexBufferMemory = 0;
-		for (const FVertexPositionBuffer* Buffer : VertexPositionBuffers)
+		for (const FSharedBuffer* Buffer : VertexPositionBuffers)
 		{
 			TotalSharedVertexBufferMemory += Buffer->RWBuffer.NumBytes;
 		}
@@ -867,44 +1031,44 @@ void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(FRDGBuilder& Graph
 		SET_MEMORY_STAT(STAT_RayTracingDynamicSharedVertexBufferMemory, TotalSharedVertexBufferMemory);
 		CSV_CUSTOM_STAT(RayTracing, DynamicGeometrySharedVertexBufferMB, float(TotalSharedVertexBufferMemory) / (1024.0f * 1024.0f), ECsvCustomStatOp::Set);
 	}
-
-	ScratchBufferSize = BLASScratchSize;
 }
 
-void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags, const TRDGUniformBufferRef<FSceneUniformParameters>& SceneUB, bool bUseTracingFeedback, ERHIPipeline ResourceAccessPipelines, FRDGBufferRef& OutDynamicGeometryScratchBuffer)
+BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingDynamicGeometryUpdatePassParams, )
+	RDG_BUFFER_ACCESS(DynamicGeometryScratchBuffer, ERHIAccess::UAVCompute)
+
+	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+END_SHADER_PARAMETER_STRUCT()
+
+void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags, const TRDGUniformBufferRef<FSceneUniformParameters>& SceneUB, ERHIPipeline ResourceAccessPipelines, FRDGBufferRef& OutDynamicGeometryScratchBuffer)
 {
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, RayTracingDynamicGeometry, "RayTracingDynamicGeometry");
 
-	ScheduleUpdates(GraphBuilder, bUseTracingFeedback);
-
-	const uint32 ScratchAlignment = GRHIRayTracingScratchBufferAlignment;
-	const uint32 BLASScratchSize = ScratchBufferSize;
-
 	// Slow path when scratch buffer exceeds 2GBs
 	const uint32 MaxBLASScratchSize = 2147483647u;
-	const bool bSlowPath = BLASScratchSize >= MaxBLASScratchSize;
+	const bool bSlowPath = ScratchBufferSize >= MaxBLASScratchSize;
 
 	if (bSlowPath)
 	{
-		UE_LOGF(LogRayTracingDynamicGeometryManager, Warning, "Required scratch buffer size (%u) is larger than 2GB. Consider reducing dynamic geometry complexity or number of primitives updated per frame.", BLASScratchSize);
+		UE_LOGF(LogRayTracingDynamicGeometryManager, Warning, "Required scratch buffer size (%u) is larger than 2GB. Consider reducing dynamic geometry complexity or number of primitives updated per frame.", ScratchBufferSize);
 	}
 
-	if (BLASScratchSize > 0)
+	if (ScratchBufferSize > 0)
 	{
 		FRDGBufferDesc ScratchBufferDesc;
 		ScratchBufferDesc.Usage = EBufferUsageFlags::RayTracingScratch | EBufferUsageFlags::StructuredBuffer;
-		ScratchBufferDesc.BytesPerElement = ScratchAlignment;
+		ScratchBufferDesc.BytesPerElement = GRHIRayTracingScratchBufferAlignment;
 
 		// Even when using the slow path we need to allocate scratch buffer in RDG to get correct pass order.
-		ScratchBufferDesc.NumElements = bSlowPath ? 1 : FMath::DivideAndRoundUp(BLASScratchSize, ScratchAlignment);
+		ScratchBufferDesc.NumElements = bSlowPath ? 1 : FMath::DivideAndRoundUp(ScratchBufferSize, GRHIRayTracingScratchBufferAlignment);
 
 		OutDynamicGeometryScratchBuffer = GraphBuilder.CreateBuffer(ScratchBufferDesc, TEXT("DynamicGeometry.BLASSharedScratchBuffer"));
 	}
 
 	const ERHIPipeline SrcResourceAccessPipelines = ComputePassFlags == ERDGPassFlags::AsyncCompute ? ERHIPipeline::AsyncCompute : ERHIPipeline::Graphics;
 
-	for(TPair<FRHIUniformBuffer*, TArray<FMeshComputeDispatchCommand, SceneRenderingAllocator>*>& ViewDispatchCommands : DispatchCommandsPerView)
+	for (TPair<FRHIUniformBuffer*, TArray<FMeshComputeDispatchCommand, SceneRenderingAllocator>*>& ViewDispatchCommands : DispatchCommandsPerView)
 	{
 		if (ViewDispatchCommands.Value == nullptr || ViewDispatchCommands.Value->IsEmpty())
 		{
