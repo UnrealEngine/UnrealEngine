@@ -23,7 +23,7 @@ public:
 	{
 	}
 
-	void Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) final
+	void Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) override
 	{
 		check(!InnerStore);
 		InnerStore.Reset(CacheStore);
@@ -31,13 +31,13 @@ public:
 		OuterOwner.Add(Name, this, Flags);
 	}
 
-	void SetFlags(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) final
+	void SetFlags(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) override
 	{
 		check(CacheStore == InnerStore.Get());
 		OuterOwner.SetFlags(this, Flags);
 	}
 
-	void RemoveNotSafe(ILegacyCacheStore* CacheStore) final
+	void RemoveNotSafe(ILegacyCacheStore* CacheStore) override
 	{
 		check(CacheStore == InnerStore.Get());
 		OuterOwner.RemoveNotSafe(this);
@@ -45,53 +45,53 @@ public:
 		InnerStoreName.Reset();
 	}
 
-	bool HasAllFlags(ECacheStoreFlags Flags) const final
+	bool HasAllFlags(ECacheStoreFlags Flags) const override
 	{
 		return OuterOwner.HasAllFlags(Flags);
 	}
 
-	void AddMaintainer(ICacheStoreMaintainer* Maintainer) final
+	void AddMaintainer(ICacheStoreMaintainer* Maintainer) override
 	{
 		OuterOwner.AddMaintainer(Maintainer);
 	}
 
-	void RemoveMaintainer(ICacheStoreMaintainer* Maintainer) final
+	void RemoveMaintainer(ICacheStoreMaintainer* Maintainer) override
 	{
 		OuterOwner.RemoveMaintainer(Maintainer);
 	}
 
-	int32 AddToAsyncTaskCounter(int32 Value) final
+	int32 AddToAsyncTaskCounter(int32 Value) override
 	{
 		return OuterOwner.AddToAsyncTaskCounter(Value);
 	}
 
-	ICacheStoreStats* CreateStats(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) final
+	ICacheStoreStats* CreateStats(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) override
 	{
 		check(CacheStore == InnerStore.Get());
 		return OuterOwner.CreateStats(this, Flags, Type, Name, Path);
 	}
 
-	void DestroyStats(ICacheStoreStats* Stats) final
+	void DestroyStats(ICacheStoreStats* Stats) override
 	{
 		OuterOwner.DestroyStats(Stats);
 	}
 
-	void LegacyResourceStats(TArray<FDerivedDataCacheResourceStat>& OutStats) const final
+	void LegacyResourceStats(TArray<FDerivedDataCacheResourceStat>& OutStats) const override
 	{
 		OuterOwner.LegacyResourceStats(OutStats);
 	}
 
-	void SetShuttingDown() final
+	void SetShuttingDown() override
 	{
 		OuterOwner.SetShuttingDown();
 	}
 
-	bool IsShuttingDown() const final
+	bool IsShuttingDown() const override
 	{
 		return OuterOwner.IsShuttingDown();
 	}
 
-	void WaitForIdle() const final
+	void WaitForIdle() const override
 	{
 		OuterOwner.WaitForIdle();
 	}
@@ -107,6 +107,12 @@ protected:
 	{
 		check(InnerStore);
 		return InnerStoreName;
+	}
+
+	void DestroyInnerStore()
+	{
+		InnerStore.Reset();
+		InnerStoreName.Reset();
 	}
 
 private:
