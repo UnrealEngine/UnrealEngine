@@ -26,12 +26,6 @@
 
 DEFINE_LOG_CATEGORY(LogSemanticSearch);
 
-static TAutoConsoleVariable<bool> CVarSemanticSearchOverrideHttpSettings(
-	TEXT("SemanticSearch.OverrideHttpSettings"),
-	false,
-	TEXT("When true, overrides HTTP connection settings for high-throughput semantic search indexing.")
-);
-
 struct FHttpSettingsSnapshot
 {
 	int32 MaxHostConnections    = -1;
@@ -60,44 +54,33 @@ static void SetCVarInt(const TCHAR* Name, int32 Value)
 	}
 }
 
-static void OnHttpOverrideCVarChanged(IConsoleVariable* Var)
+static void ResetHttpOverrides()
 {
-	const bool bApply = Var->GetBool();
-	UE_LOG(LogSemanticSearch, Log, TEXT("%s HTTP connection overrides"),
-		bApply ? TEXT("Applying") : TEXT("Restoring"));
-
-	if (bApply)
+	if (!GHttpSettingsOverridden)
 	{
-		// Save originals on first apply
-		if (!GHttpSettingsOverridden)
-		{
-			GOriginalHttpSettings.MaxHostConnections    = GetCVarInt(TEXT("HTTP.Curl.MaxHostConnections"));
-			GOriginalHttpSettings.MaxConcurrentRequests = GetCVarInt(TEXT("http.MaxConcurrentRequests"));
-		}
-
-		SetCVarInt(TEXT("HTTP.Curl.MaxHostConnections"), 0);
-		SetCVarInt(TEXT("http.MaxConcurrentRequests"),   9999);
-
-		GHttpSettingsOverridden = true;
+		return;
 	}
-	else if (GHttpSettingsOverridden)
-	{
-		SetCVarInt(TEXT("HTTP.Curl.MaxHostConnections"), GOriginalHttpSettings.MaxHostConnections);
-		SetCVarInt(TEXT("http.MaxConcurrentRequests"),   GOriginalHttpSettings.MaxConcurrentRequests);
 
-		GHttpSettingsOverridden = false;
-	}
+	SetCVarInt(TEXT("HTTP.Curl.MaxHostConnections"), GOriginalHttpSettings.MaxHostConnections);
+	SetCVarInt(TEXT("http.MaxConcurrentRequests"),   GOriginalHttpSettings.MaxConcurrentRequests);
+
+	GHttpSettingsOverridden = false;
 }
 
 static void ApplyHttpOverrides()
 {
-	CVarSemanticSearchOverrideHttpSettings.GetValueOnAnyThread();
+	if (GHttpSettingsOverridden)
+	{
+		return;
+	}
 
-	// Register callback so console/runtime changes also apply or restore
-	CVarSemanticSearchOverrideHttpSettings.AsVariable()->SetOnChangedCallback(
-		FConsoleVariableDelegate::CreateStatic(&OnHttpOverrideCVarChanged));
+	GOriginalHttpSettings.MaxHostConnections    = GetCVarInt(TEXT("HTTP.Curl.MaxHostConnections"));
+	GOriginalHttpSettings.MaxConcurrentRequests = GetCVarInt(TEXT("http.MaxConcurrentRequests"));
 
-	OnHttpOverrideCVarChanged(CVarSemanticSearchOverrideHttpSettings.AsVariable());
+	SetCVarInt(TEXT("HTTP.Curl.MaxHostConnections"), 0);
+	SetCVarInt(TEXT("http.MaxConcurrentRequests"),   9999);
+
+	GHttpSettingsOverridden = true;
 }
 
 void USemanticSearchSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -154,7 +137,6 @@ FSemanticSearchModule& FSemanticSearchModule::Get()
 void FSemanticSearchModule::StartupModule()
 {
 	UE_LOGF(LogSemanticSearch, Log, "SemanticSearch module starting up");
-	ApplyHttpOverrides();
 	RegisteredEmbeddingProvider = MakeShared<FRemoteEmbeddingProvider>();
 	RegisterDefaultAssetProcessors();
 
@@ -480,7 +462,7 @@ void FSemanticSearchModule::IndexAssets(TConstArrayView<FAssetData> Assets)
 	{
 		return;
 	}
-
+	ApplyHttpOverrides();
 	const uint32 CurIndexId = FHybridSearchIndex::Get().GetIndexId();
 	const uint32 CapturedEpoch = IndexingEpoch;
 	OnBatchIndexingStarted(Filtered.Num());
@@ -609,6 +591,7 @@ void FSemanticSearchModule::OnIndexingFinished(bool bSuccess, uint32 Epoch)
 
 		if (IndexingCompleted + IndexingFailed >= IndexingTotal && GEditor)
 		{
+			ResetHttpOverrides();
 			GEditor->GetTimerManager()->SetTimer(DismissTimerHandle,
 				FTimerDelegate::CreateRaw(this, &FSemanticSearchModule::DismissProgressNotification),
 				5.0f, /*bLoop=*/false);
@@ -683,6 +666,7 @@ void FSemanticSearchModule::ResetProgressState()
 	IndexingTotal = 0;
 	IndexingCompleted = 0;
 	IndexingFailed = 0;
+	ResetHttpOverrides();
 }
 
 void FSemanticSearchModule::OnFilesLoaded()
@@ -752,6 +736,7 @@ void FSemanticSearchModule::CancelIndexing()
 	IndexingTotal = 0;
 	IndexingCompleted = 0;
 	IndexingFailed = 0;
+	ResetHttpOverrides();
 
 	UE_LOG(LogSemanticSearch, Log, TEXT("CancelIndexing: Canceled all tasks (IndexId=%u)"),
 		FHybridSearchIndex::Get().GetIndexId());
@@ -1009,6 +994,7 @@ void FSemanticSearchModule::IndexAllAssets(bool bForceBuild)
 		FHybridSearchIndex::Get().OnIndexChanged().Broadcast(true);
 		return;
 	}
+	ApplyHttpOverrides();
 
 	const uint32 CurIndexId = FHybridSearchIndex::Get().GetIndexId();
 	const uint32 CurEpoch = IndexingEpoch;
