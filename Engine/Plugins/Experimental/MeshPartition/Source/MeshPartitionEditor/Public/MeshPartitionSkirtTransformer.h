@@ -48,7 +48,7 @@ private:
 	EMeshSkirtDirectionMethod PushMethod = EMeshSkirtDirectionMethod::VertexNormal;
 
 	// Direction to push the offset skirt vertices, if using a fixed direction Push Method
-	UPROPERTY(EditAnywhere, Category = "MeshSkirt", meta = (EditCondition = "DirectionMethod==EMeshSkirtDirectionMethod::FixedDirection"))
+	UPROPERTY(EditAnywhere, Category = "MeshSkirt", meta = (EditCondition = "PushMethod==EMeshSkirtDirectionMethod::FixedDirection"))
 	FVector PushDirection = FVector(0, 0, -1);
 
 	// Consider vertices closer than this distance to be the same for purposes of boundary walking
