@@ -805,7 +805,10 @@ int32 FMassArchetypeData::ExecuteForSubchunk(FMassExecutionContext& RunContext, 
 	}
 
 	BindChunkFragmentRequirements(RunContext, RequirementMapping.ChunkFragments, Chunk);
-	RunContext.BindLinkedEntity();
+	if (!RunContext.BindLinkedEntity())
+	{
+		return 0;
+	}
 
 	if (!RunContext.SetCurrentChunk(ChunkIndex, Chunk)
 		|| (Filter.HasChunkCondition() && !Filter.ChunkCondition(RunContext)))

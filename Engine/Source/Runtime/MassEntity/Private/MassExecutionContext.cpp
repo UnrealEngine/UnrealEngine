@@ -195,26 +195,47 @@ UWorld* FMassExecutionContext::GetWorld() const
 	return EntityManager->GetWorld(); 
 }
 
-void FMassExecutionContext::BindLinkedEntity()
+bool FMassExecutionContext::BindLinkedEntity()
 {
 	check(QueriesStack.Num());
-	if (QueriesStack.Last().Query->HasLinkedEntityRequirements())
+	const FMassFragmentRequirements* Query = QueriesStack.Last().Query;
+	if (!Query->HasLinkedEntityRequirements())
 	{
-		// find an indirect entity handle to bind to the query
-		for (FConstSharedFragmentView& SharedFragmentView : ConstSharedFragmentViews)
-		{
-			const UScriptStruct* ScriptStruct = SharedFragmentView.FragmentView.GetScriptStruct();
-			if (ScriptStruct && ScriptStruct->IsChildOf(FMassEntityLinkFragment::StaticStruct()))
-			{
-				const FMassEntityLinkFragment& IndirectEntityFragment =
-					UE::StructUtils::GetStructRef<FMassEntityLinkFragment>(ScriptStruct, SharedFragmentView.FragmentView.GetMemory());
-
-				BindLinkedEntity(IndirectEntityFragment);
-				break;
-			}
-		}
-		checkf(LinkedEntityView.IsSet(), TEXT("Linked Entity access requirement specified but no const shared LinkedEntityFragment required"));
+		return true;
 	}
+
+	// find an indirect entity handle to bind to the query
+	bool bFoundLinkFragment = false;
+	for (FConstSharedFragmentView& SharedFragmentView : ConstSharedFragmentViews)
+	{
+		const UScriptStruct* ScriptStruct = SharedFragmentView.FragmentView.GetScriptStruct();
+		if (ScriptStruct && ScriptStruct->IsChildOf(FMassEntityLinkFragment::StaticStruct()))
+		{
+			const FMassEntityLinkFragment& IndirectEntityFragment =
+				UE::StructUtils::GetStructRef<FMassEntityLinkFragment>(ScriptStruct, SharedFragmentView.FragmentView.GetMemory());
+
+			bFoundLinkFragment = true;
+			BindLinkedEntity(IndirectEntityFragment);
+			break;
+		}
+	}
+	checkf(bFoundLinkFragment, TEXT("Linked Entity access requirement specified but no const shared LinkedEntityFragment found"));
+
+	if (!LinkedEntityView.IsSet())
+	{
+		return false;
+	}
+
+	TConstArrayView<FMassFragmentRequirementDescription> LinkedEntityFragmentRequirements = Query->GetLinkedEntityFragmentRequirements();
+	for (const FMassFragmentRequirementDescription& Req : LinkedEntityFragmentRequirements)
+	{
+		if (!LinkedEntityView.HasFragment(Req.StructType))
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
 void FMassExecutionContext::BindLinkedEntity(const FMassEntityLinkFragment& EntityLinkFragment)
@@ -229,7 +250,7 @@ void FMassExecutionContext::BindLinkedEntity(const FMassEntityLinkFragment& Enti
 			})
 		, TEXT("EntityLinkFragment must be included in the const shared fragments of the current query"));
 
-	LinkedEntityView = FMassEntityView(EntityManager.Get(), EntityLinkFragment.LinkedEntityHandle);
+	LinkedEntityView = FMassEntityView::TryMakeView(EntityManager.Get(), EntityLinkFragment.LinkedEntityHandle);
 }
 
 void FMassExecutionContext::PushQuery(FMassEntityQuery& InQuery)

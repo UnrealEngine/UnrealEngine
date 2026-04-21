@@ -8,6 +8,7 @@
 #include "MassCommandBuffer.h"
 #include "MassExecutionContext.h"
 #include "MassObserverNotificationTypes.h"
+#include "MassEntityLinkFragments.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 
@@ -1298,6 +1299,97 @@ struct FBatchAddConstSharedFragment_ObserverFires : FEntityTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FBatchAddConstSharedFragment_ObserverFires, "System.Mass.Observer.SharedFragment.BatchAddConstSharedFiresObserver");
+
+//----------------------------------------------------------------------//
+// Linked entity requirement observer tests
+//----------------------------------------------------------------------//
+
+/**
+ * observer with a linked entity requirement runs successfully when the linked entity is alive.
+ */
+struct FLinkedEntityRemoveObserver_ValidLinkedEntity : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		using FObservedFragment = FTestFragment_Float;
+		using FLinkedFragment = FTestFragment_Int;
+
+		const FMassEntityHandle LinkedEntity = EntityManager->CreateEntity(IntsArchetype);
+
+		FMassEntityLinkFragment LinkFragment;
+		LinkFragment.LinkedEntityHandle = LinkedEntity;
+		const FConstSharedStruct SharedLinkFragment = EntityManager->GetOrCreateConstSharedFragment(LinkFragment);
+
+		TArray<FMassEntityHandle> MainEntities;
+		EntityManager->BatchCreateEntities(FloatsArchetype, 1, MainEntities);
+		EntityManager->AddConstSharedFragmentToEntity(MainEntities[0], SharedLinkFragment);
+
+		bool bObserverExecuted = false;
+
+		UMassTestProcessorBase* ObserverProcessor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
+		ObserverProcessor->EntityQuery.AddRequirement<FObservedFragment>(EMassFragmentAccess::ReadOnly);
+		ObserverProcessor->EntityQuery.AddLinkedEntityRequirement<FLinkedFragment, FMassEntityLinkFragment>(EMassFragmentAccess::ReadOnly);
+		ObserverProcessor->ForEachEntityChunkExecutionFunction = [bObserverExecutedPtr = &bObserverExecuted](FMassExecutionContext& Context)
+			{
+				*bObserverExecutedPtr = true;
+			};
+
+		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+		ObserverManager.AddObserverInstance(FObservedFragment::StaticStruct(), EMassObservedOperationFlags::Remove, ObserverProcessor);
+
+		EntityManager->Defer().RemoveFragment<FObservedFragment>(MainEntities[0]);
+		EntityManager->FlushCommands();
+
+		AITEST_TRUE(TEXT("Observer with a linked entity requirement should execute when the linked entity is valid"), bObserverExecuted);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FLinkedEntityRemoveObserver_ValidLinkedEntity, "System.Mass.Observer.LinkedEntity.RemoveObserverWithValidLinkedEntity");
+
+/**
+ * Test that destroyed linked entities are handled correctly
+ */
+struct FLinkedEntityRemoveObserver_DestroyedLinkedEntity : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		using FObservedFragment = FTestFragment_Float;
+		using FLinkedFragment = FTestFragment_Int;
+
+		const FMassEntityHandle LinkedEntity = EntityManager->CreateEntity(IntsArchetype);
+
+		FMassEntityLinkFragment LinkFragment;
+		LinkFragment.LinkedEntityHandle = LinkedEntity;
+		const FConstSharedStruct SharedLinkFragment = EntityManager->GetOrCreateConstSharedFragment(LinkFragment);
+
+		TArray<FMassEntityHandle> MainEntities;
+		EntityManager->BatchCreateEntities(FloatsArchetype, 1, MainEntities);
+		EntityManager->AddConstSharedFragmentToEntity(MainEntities[0], SharedLinkFragment);
+
+		bool bObserverExecuted = false;
+		UMassTestProcessorBase* ObserverProcessor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
+		ObserverProcessor->EntityQuery.AddRequirement<FObservedFragment>(EMassFragmentAccess::ReadOnly);
+		ObserverProcessor->EntityQuery.AddLinkedEntityRequirement<FLinkedFragment, FMassEntityLinkFragment>(EMassFragmentAccess::ReadOnly);
+		ObserverProcessor->ForEachEntityChunkExecutionFunction = [bObserverExecutedPtr = &bObserverExecuted](FMassExecutionContext& Context)
+			{
+				*bObserverExecutedPtr = true;
+			};
+
+		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+		ObserverManager.AddObserverInstance(FObservedFragment::StaticStruct(), EMassObservedOperationFlags::Remove, ObserverProcessor);
+
+		// Destroy the linked entity before the observer fires.
+		EntityManager->DestroyEntity(LinkedEntity);
+
+		// Removing FObservedFragment triggers the Remove observer.
+		EntityManager->Defer().RemoveFragment<FObservedFragment>(MainEntities[0]);
+		EntityManager->FlushCommands();
+
+		AITEST_FALSE(TEXT("Observer chunk should be skipped when linked entity is destroyed"), bObserverExecuted);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FLinkedEntityRemoveObserver_DestroyedLinkedEntity, "System.Mass.Observer.LinkedEntity.RemoveObserverWithDestroyedLinkedEntity");
 
 } // UE::Mass::Test::Observers
 

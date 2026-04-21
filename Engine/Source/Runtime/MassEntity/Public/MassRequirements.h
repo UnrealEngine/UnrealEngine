@@ -758,6 +758,7 @@ struct FMassFragmentRequirements
 	bool HasOptionalRequirements() const;
 	bool HasSparseRequirements() const;
 	bool HasLinkedEntityRequirements() const;
+	TConstArrayView<FMassFragmentRequirementDescription> GetLinkedEntityFragmentRequirements() const;
 
 	/**
 	 * Note that DoesArchetypeMatchRequirements functions do not check sparse elements. Sparse elements are not
@@ -1212,8 +1213,13 @@ inline bool FMassFragmentRequirements::HasSparseRequirements() const
 }
 
 inline bool FMassFragmentRequirements::HasLinkedEntityRequirements() const
-{ 
-	return !LinkedEntityFragmentRequirements.IsEmpty(); 
+{
+	return !LinkedEntityFragmentRequirements.IsEmpty();
+}
+
+inline TConstArrayView<FMassFragmentRequirementDescription> FMassFragmentRequirements::GetLinkedEntityFragmentRequirements() const
+{
+	return TConstArrayView<FMassFragmentRequirementDescription>(LinkedEntityFragmentRequirements);
 }
 
 inline bool FMassFragmentRequirements::DoesRequireGameThreadExecution() const

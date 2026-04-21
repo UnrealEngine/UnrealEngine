@@ -423,8 +423,12 @@ public:
 
 	/** Binds a linked entity with a specific link type, use this if you already have the link fragment you wish to bind */
 	MASSENTITY_API void BindLinkedEntity(const FMassEntityLinkFragment& EntityLinkFragment);
-	/** Binds a linked entity with the link type specified in the current query */
-	MASSENTITY_API void BindLinkedEntity();
+	/**
+	 * Binds a linked entity with the link type specified in the current query.
+	 * @return `true` if the chunk should be processed: no linked entity requirement, or the linked entity is valid
+	 *		and satisfies all required fragment types. `false` if the chunk should be skipped.
+	 */
+	MASSENTITY_API bool BindLinkedEntity();
 
 	float GetDeltaTimeSeconds() const;
 
