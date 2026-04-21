@@ -165,10 +165,11 @@ protected:
 	UFUNCTION()
 	bool DisplayNumElements2D() const { return IsGeneratorKernel() && GetElementDimension() == EPCGElementDimension::Two; }
 
-public:
+protected:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	EPCGKernelType KernelType = EPCGKernelType::PointProcessor;
 
+public:
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "DisplayNumElements1D()", EditConditionHides, PCG_OverridableCPUAndGPUWithReadback))
 	int NumElements = 256;
 
