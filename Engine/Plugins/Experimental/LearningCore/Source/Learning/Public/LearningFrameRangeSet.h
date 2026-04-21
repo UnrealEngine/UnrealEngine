@@ -139,7 +139,7 @@ namespace UE::Learning
 		UE_API bool EntryIntersectsRange(const int32 EntryIdx, const int32 Start, const int32 Length) const;
 
 		/** Checks if this FrameRangeSet contains a given sequence and time in that sequence */
-		UE_API bool ContainsTime(const int32 Sequence, const float Time, const float FrameDeltaTime) const;
+		UE_API bool ContainsTime(const int32 Sequence, const float Time, const float FrameDeltaTime, const float Tolerance = UE_KINDA_SMALL_NUMBER) const;
 
 		/** Finds the entry index associated with a given sequence */
 		UE_API int32 FindSequenceEntry(const int32 Sequence) const;
@@ -151,7 +151,7 @@ namespace UE::Learning
 		UE_API bool FindTotalRange(int32& OutEntryIdx, int32& OutRangeIdx, const int32 TotalRangeIdx) const;
 
 		/** Finds the entry index and range index associated with a given sequence and time in that sequence */
-		UE_API bool FindTime(int32& OutEntryIdx, int32& OutRangeIdx, float& OutRangeTime, const int32 Sequence, const float Time, const float FrameDeltaTime) const;
+		UE_API bool FindTime(int32& OutEntryIdx, int32& OutRangeIdx, float& OutRangeTime, const int32 Sequence, const float Time, const float FrameDeltaTime, const float Tolerance = UE_KINDA_SMALL_NUMBER) const;
 
 		/** Finds entry index, frame index, and frame in that range, associated with some offset  */
 		UE_API bool FindOffset(int32& OutEntryIdx, int32& OutRangeIdx, int32& OutRangeFrame, const int32 Offset) const;
