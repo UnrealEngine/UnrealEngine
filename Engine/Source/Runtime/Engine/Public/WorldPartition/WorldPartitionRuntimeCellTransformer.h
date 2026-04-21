@@ -42,7 +42,19 @@ public:
 	UE_API virtual void PostTransform(ULevel* InLevel);
 
 	/** Whether the cell can be process by the transformer. */
-	UE_API virtual bool IsCellTransformable(UWorldPartitionRuntimeCell* InCell) const;
+	UE_API virtual bool IsCellTransformable(const UWorldPartitionRuntimeCell* InCell) const;
+
+	/**
+	 * Vote to strip this runtime cell from the grid entirely. If any transformer returns true, the cell
+	 * is dropped before its packages are generated. Default implementation returns false (retain).
+	 *
+	 * Called during streaming generation, before the cell has been populated with actors — at this point
+	 * the cell's grid/data-layer/guid metadata is set, but its ULevel has not been built and no actors
+	 * have been loaded into it. Implementations must make the strip decision purely from cell metadata
+	 * (data layers, bounds, grid, etc.), not from actor content.
+	 */
+	UE_API virtual bool ShouldStripRuntimeCell(const UWorldPartitionRuntimeCell* InCell) const;
+
 	/**
 	 * Hook to transform the runtime cell structure itself.
 	 * Note: Modification of the cell contents must be done in the ULevel* hook.

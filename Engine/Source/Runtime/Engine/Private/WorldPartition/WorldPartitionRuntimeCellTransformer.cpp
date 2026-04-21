@@ -46,9 +46,14 @@ void UWorldPartitionRuntimeCellTransformer::PostTransform(ULevel* InLevel)
 {
 }
 
-bool UWorldPartitionRuntimeCellTransformer::IsCellTransformable(UWorldPartitionRuntimeCell* InCell) const
+bool UWorldPartitionRuntimeCellTransformer::IsCellTransformable(const UWorldPartitionRuntimeCell* InCell) const
 {
 	return true;
+}
+
+bool UWorldPartitionRuntimeCellTransformer::ShouldStripRuntimeCell(const UWorldPartitionRuntimeCell* InCell) const
+{
+	return false;
 }
 
 void UWorldPartitionRuntimeCellTransformer::TransformRuntimeCell(UWorldPartitionRuntimeCell* InCell)
