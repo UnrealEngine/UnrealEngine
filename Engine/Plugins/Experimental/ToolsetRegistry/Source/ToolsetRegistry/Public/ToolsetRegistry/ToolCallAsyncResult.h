@@ -38,7 +38,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FToolCallAsyncResultCompleted,
 /// * If an error occurs, use SetError() to set the `Error` property, set bIsComplete to true
 ///    and notify listeners of the `OnCompleted` delegate.
 ///
-UCLASS(BlueprintType, Blueprintable)
+UCLASS(BlueprintType, Blueprintable, MinimalAPI)
 class UToolCallAsyncResult : public UObject
 {
 	GENERATED_BODY()
