@@ -460,14 +460,25 @@ void UPCGDataCollectionDataInterface::GetSupportedInputs(TArray<FShaderFunctionD
 			.AddParam(EShaderFundamentalType::Uint);
 
 		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("InitializeMetadata"))
+			.AddParam(EShaderFundamentalType::Uint)
+			.AddParam(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
 			.SetName(TEXT("GetElementCountMultiplier"))
 			.AddReturnType(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("GetAllocatedNativePropertiesMask"))
+			.AddReturnType(EShaderFundamentalType::Uint);
+
 	}
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGDataCollectionDataInterfaceParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, DataCollectionBuffer)
 	SHADER_PARAMETER(uint32, ElementCountMultiplier)
+	SHADER_PARAMETER(uint32, AllocatedNativePropertiesMask)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int32>, GraphToBufferAttributeId)
 	SHADER_PARAMETER(int32, FirstRemappedAttributeId)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int32>, BufferToGraphStringKey)
@@ -630,6 +641,14 @@ FComputeDataProviderRenderProxy* UPCGDataCollectionDataProvider::GetRenderProxy(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataCollectionDataProvider::GetRenderProxy);
 
+	// Compute the union of allocated native properties across all output data items. Used as a shader
+	// uniform so the preamble can branch on CVR vs N-slot without reading per-element buffer headers.
+	uint32 AllocatedNativePropertiesMaskValue = 0;
+	if (TSharedPtr<const FPCGDataCollectionDesc> PinDescLocal = GetPinDescription())
+	{
+		AllocatedNativePropertiesMaskValue = (uint32)PinDescLocal->GetAllocatedPropertiesUnion();
+	}
+
 	FPCGDataCollectionDataProviderProxy::FSetupParams ProxyParams =
 	{
 		.DataProvider = this,
@@ -639,6 +658,7 @@ FComputeDataProviderRenderProxy* UPCGDataCollectionDataProvider::GetRenderProxy(
 		.ExportMode = GetExportMode(),
 		.bZeroInitialize = bRequiresZeroInitialization,
 		.ElementCountMultiplier = ElementCountMultiplier,
+		.AllocatedNativePropertiesMask = AllocatedNativePropertiesMaskValue,
 		.OutputPinLabel = GetOutputPinLabel(),
 		.OutputPinLabelAlias = GetOutputPinLabelAlias(),
 		.bProducedByCPU = IsProducedByCPU(),
@@ -666,6 +686,7 @@ FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(const F
 	, ExportMode(InParams.ExportMode)
 	, bZeroInitialize(InParams.bZeroInitialize)
 	, ElementCountMultiplier(InParams.ElementCountMultiplier)
+	, AllocatedNativePropertiesMask(InParams.AllocatedNativePropertiesMask)
 	, DataProviderWeakPtr(InParams.DataProvider)
 	, OutputPinLabel(InParams.OutputPinLabel)
 	, OutputPinLabelAlias(InParams.OutputPinLabelAlias)
@@ -726,6 +747,7 @@ void FPCGDataCollectionDataProviderProxy::GatherDispatchData(FDispatchData const
 		FParameters& Parameters = ParameterArray[InvocationIndex];
 		Parameters.DataCollectionBuffer = BufferUAV;
 		Parameters.ElementCountMultiplier = ElementCountMultiplier;
+		Parameters.AllocatedNativePropertiesMask = AllocatedNativePropertiesMask;
 		Parameters.GraphToBufferAttributeId = AttributeIdRemapSRV;
 		Parameters.FirstRemappedAttributeId = FirstRemappedAttributeId;
 		Parameters.BufferToGraphStringKey = BufferToGraphStringKeySRV;
