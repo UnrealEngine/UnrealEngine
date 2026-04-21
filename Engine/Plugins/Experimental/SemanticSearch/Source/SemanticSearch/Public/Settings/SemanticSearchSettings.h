@@ -30,8 +30,8 @@ public:
 	SEMANTICSEARCH_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	UPROPERTY(EditAnywhere, Config, Category = "Indexing",
-		meta = (ToolTip = "Content browser paths to include in the semantic search index.", RelativeToGameContentDir))
-	TArray<FDirectoryPath> IndexedPaths = { {TEXT("/Game")} };
+		meta = (ToolTip = "Content browser paths to include in the semantic search index.", ContentDir, LongPackageName))
+	TArray<FDirectoryPath> IndexedPaths = { {TEXT("/")} };
 
 	UPROPERTY(EditAnywhere, Config, Category = "Indexing",
 		meta = (ToolTip = "When true, assets without cached embeddings are sent to the backend on startup. When false, only DDC-cached assets populate the index on startup."))
