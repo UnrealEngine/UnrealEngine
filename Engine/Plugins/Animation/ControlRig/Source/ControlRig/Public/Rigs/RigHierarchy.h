@@ -3756,12 +3756,14 @@ public:
 	 * Returns true if an element is parented to another element
 	 * @param InChild The key of the child element to check for a parent
 	 * @param InParent The key of the parent element to check for
+ 	 * @param bConsiderInactiveParents (Optional) when set to true, considers inactive parents, defaults to false.
 	 * @return True if the given parent and given child have a parent-child relationship
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	bool IsParentedTo(FRigElementKey InChild, FRigElementKey InParent) const
+	bool IsParentedTo(FRigElementKey InChild, FRigElementKey InParent, bool bConsiderInactiveParents = false) const
 	{
-		return IsParentedTo(GetIndex(InChild), GetIndex(InParent), FEmptyRigDependenciesProvider());
+		constexpr FRigHierarchyDependencyChain* NoDependencyChain = nullptr;
+		return IsParentedTo(GetIndex(InChild), GetIndex(InParent), FEmptyRigDependenciesProvider(), NoDependencyChain, bConsiderInactiveParents);
 	}
 
 	/**
@@ -3770,13 +3772,14 @@ public:
 	 * @param InParentIndex The index of the parent element to check for
 	 * @param InDependencyProvider An additional object providing dependencies to respect
 	 * @param OutDependencyChain An optional output error message indicating the parent cycle
+	 * @param bConsiderInactiveParents (Optional) when set to true, considers inactive parents, defaults to false.
 	 * @return True if the given parent and given child have a parent-child relationship
 	 */
-    bool IsParentedTo(int32 InChildIndex, int32 InParentIndex, const IRigDependenciesProvider& InDependencyProvider, FRigHierarchyDependencyChain* OutDependencyChain = nullptr) const
+    bool IsParentedTo(int32 InChildIndex, int32 InParentIndex, const IRigDependenciesProvider& InDependencyProvider, FRigHierarchyDependencyChain* OutDependencyChain = nullptr, bool bConsiderInactiveParents = false) const
 	{
 		if(Elements.IsValidIndex(InChildIndex) && Elements.IsValidIndex(InParentIndex))
 		{
-			return IsParentedTo(Elements[InChildIndex], Elements[InParentIndex], InDependencyProvider, OutDependencyChain);
+			return IsParentedTo(Elements[InChildIndex], Elements[InParentIndex], InDependencyProvider, OutDependencyChain, bConsiderInactiveParents);
 		}
 		return false;
 	}
@@ -4514,12 +4517,14 @@ public:
 	 * @param InParent The parent element to check for
 	 * @param InDependencyProvider An additional object providing dependencies to respect
 	 * @param OutDependencyChain An optional output structural chain providing insight into the chain causing the dependency cycle
+	 * @param bConsiderInactiveParents (Optional) when set to true, considers inactive parents, defaults to false.
 	 * @return True if the given parent and given child have a parent-child relationship
 	 */
 	CONTROLRIG_API bool IsParentedTo(FRigBaseElement* InChild,
 		FRigBaseElement* InParent,
 		const IRigDependenciesProvider& InDependencyProvider = FEmptyRigDependenciesProvider(),
-		FRigHierarchyDependencyChain* OutDependencyChain = nullptr) const;
+		FRigHierarchyDependencyChain* OutDependencyChain = nullptr,
+		bool bConsiderInactiveParents = false) const;
 
 private:
 	/**
@@ -4527,15 +4532,16 @@ private:
 	 * @param InDependent The dependent element to check for a dependency
 	 * @param InDependency The dependency element to check for
 	 * @param InDependencyProvider An additional object providing dependencies to respect
-	 * @param bIsOnActualTopology Indicates that the passed dependent and dependency are expected to be on the current topology (if false they are provided with the dependency map)
 	 * @param OutDependencyChain An optional output structural chain providing insight into the chain causing the dependency cycle
-	 * @return True if the given dependent is affected by the given dependency 
+	 * @param bConsiderInactiveParents (Optional) when set to true, considers inactive parents, defaults to false.
+	 * @return True if the given dependent is affected by the given dependency
 	 */
 	CONTROLRIG_API bool IsDependentOn(FRigBaseElement* InDependent,
 		FRigBaseElement* InDependency,
 		const IRigDependenciesProvider& InDependencyProvider,
 		THierarchyCache<TMap<TTuple<int32, int32>, bool>>* InElementDependencyCache,
-		FRigHierarchyDependencyChain& OutDependencyChain) const;
+		FRigHierarchyDependencyChain& OutDependencyChain,
+		bool bConsiderInactiveParents = false) const;
 
 public:
 	/**
