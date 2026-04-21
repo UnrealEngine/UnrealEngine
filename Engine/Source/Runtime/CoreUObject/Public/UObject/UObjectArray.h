@@ -713,16 +713,16 @@ class FChunkedFixedUObjectArray
 
 	/** Primary table to chunks of pointers **/
 	FUObjectItem** Objects;
-	/** If requested, a contiguous memory where all objects are allocated **/
-	FUObjectItem* PreAllocatedObjects;
-	/** Maximum number of elements **/
-	TSAN_ATOMIC(int32) MaxElements;
 	/** Number of elements we currently have **/
 	TSAN_ATOMIC(int32) NumElements;
-	/** Maximum number of chunks **/
-	int32 MaxChunks;
+	/** Maximum number of elements **/
+	TSAN_ATOMIC(int32) MaxElements;
 	/** Number of chunks we currently have **/
 	TSAN_ATOMIC(int32) NumChunks;
+	/** Maximum number of chunks **/
+	int32 MaxChunks;
+	/** If requested, a contiguous memory where all objects are allocated **/
+	FUObjectItem* PreAllocatedObjects;
 
 	static constexpr bool bFUObjectItemIsPacked = UE_ENABLE_FUOBJECT_ITEM_PACKING;
 
@@ -758,11 +758,11 @@ public:
 	/** Constructor : Probably not thread safe **/
 	FChunkedFixedUObjectArray()
 		: Objects(nullptr)
-		, PreAllocatedObjects(nullptr)
-		, MaxElements(0)
 		, NumElements(0)
-		, MaxChunks(0)
+		, MaxElements(0)
 		, NumChunks(0)
+		, MaxChunks(0)
+		, PreAllocatedObjects(nullptr)
 	{
 	}
 
@@ -1495,6 +1495,8 @@ private:
 
 	// note these variables are left with the Obj prefix so they can be related to the historical GObj versions
 
+	/** Array of all live objects. Placed first so hot fields (Objects, NumElements) are at offset 0. */
+	TUObjectArray ObjObjects;
 	/** First index into objects array taken into account for GC.							*/
 	int32 ObjFirstGCIndex;
 	/** Index pointing to last object created in range disregarded for GC.					*/
@@ -1504,8 +1506,6 @@ private:
 
 	/** If true this is the intial load and we should load objects int the disregarded for GC range.	*/
 	bool OpenForDisregardForGC;
-	/** Array of all live objects.											*/
-	TUObjectArray ObjObjects;
 	/** Synchronization object for all live objects.											*/
 	mutable FTransactionallySafeCriticalSection ObjObjectsCritical;
 	/** Available object indices.											*/

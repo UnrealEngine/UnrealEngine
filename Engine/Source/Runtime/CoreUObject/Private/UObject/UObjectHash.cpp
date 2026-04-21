@@ -53,7 +53,7 @@ DECLARE_CYCLE_STAT( TEXT( "GetObjectsOfClass" ), STAT_Hash_GetObjectsOfClass, ST
 LLM_DEFINE_TAG(UObjectHash, TEXT("UObject hashtables"));
 
 // Global UObject array instance
-FUObjectArray GUObjectArray;
+alignas(PLATFORM_CACHE_LINE_SIZE) FUObjectArray GUObjectArray;
 
 static EInternalObjectFlags GetMandatoryInternalExclusionFlags()
 {
