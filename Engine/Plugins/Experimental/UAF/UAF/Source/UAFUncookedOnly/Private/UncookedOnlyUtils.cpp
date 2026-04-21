@@ -1795,16 +1795,20 @@ void FUtils::GetSubGraphVariableExportsRecursive(const URigVMEdGraph* RigVMEdGra
 	{
 		if (URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(EdNode->GetModelNode()))
 		{
-			OutExports.Add(
-				FAnimNextExport::MakeExport<FAnimNextVariableReferenceData>
-				(
-					VariableNode->GetVariableName(),
-					RigVMEdGraph->GetFName(),
-					VariableNode->GetNodePath(),
-					VariableNode->GetValuePin()->GetPinPath(),
-					VariableNode->IsGetter() ? EAnimNextExportedVariableFlags::Read : EAnimNextExportedVariableFlags::Write
-				)
-			);
+			// Value pin can me missing (orphaned) for a no longer valid variable reference
+			if (URigVMPin* ValuePin = VariableNode->GetValuePin())
+			{
+				OutExports.Add(
+					FAnimNextExport::MakeExport<FAnimNextVariableReferenceData>
+					(
+						VariableNode->GetVariableName(),
+						RigVMEdGraph->GetFName(),
+						VariableNode->GetNodePath(),
+						ValuePin->GetPinPath(),
+						VariableNode->IsGetter() ? EAnimNextExportedVariableFlags::Read : EAnimNextExportedVariableFlags::Write
+					)
+				);
+			}
 		}
 		else if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(EdNode->GetModelNode()))
 		{
