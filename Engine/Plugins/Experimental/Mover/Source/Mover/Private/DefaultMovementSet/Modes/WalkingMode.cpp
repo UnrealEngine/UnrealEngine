@@ -260,7 +260,8 @@ void UWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 			OutputState.MovementEndState.NextModeName = CommonLegacySettings->AirMovementModeName;
 			OutputState.MovementEndState.RemainingMs = Params.TimeStep.StepMs - (Params.TimeStep.StepMs * PercentTimeAppliedSoFar);
 			MoveRecord.SetDeltaSeconds((Params.TimeStep.StepMs - OutputState.MovementEndState.RemainingMs) * 0.001f);
-			CaptureFinalState(UpdatedComponent, bDidAttemptMovement, CurrentFloor, MoveRecord, Params.TimeStep, ProposedMove.AngularVelocityDegrees, OutputSyncState);
+			CaptureFinalState(StartingSyncState, UpdatedComponent, bDidAttemptMovement, CurrentFloor, MoveRecord, Params.TimeStep, ProposedMove.AngularVelocityDegrees, OutputSyncState);
+
 			return;
 		}
 	}
@@ -292,13 +293,14 @@ void UWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 				OutputState.MovementEndState.NextModeName = CommonLegacySettings->AirMovementModeName;
 				OutputState.MovementEndState.RemainingMs = Params.TimeStep.StepMs;
 				MoveRecord.SetDeltaSeconds((Params.TimeStep.StepMs - OutputState.MovementEndState.RemainingMs) * 0.001f);
-				CaptureFinalState(UpdatedComponent, bDidAttemptMovement, CurrentFloor, MoveRecord, Params.TimeStep, ProposedMove.AngularVelocityDegrees, OutputSyncState);
+				CaptureFinalState(StartingSyncState, UpdatedComponent, bDidAttemptMovement, CurrentFloor, MoveRecord, Params.TimeStep, ProposedMove.AngularVelocityDegrees, OutputSyncState);
+
 				return;
 			}
 		}
 	}
 
-	CaptureFinalState(UpdatedComponent, bDidAttemptMovement, CurrentFloor, MoveRecord, Params.TimeStep, ProposedMove.AngularVelocityDegrees, OutputSyncState);
+	CaptureFinalState(StartingSyncState, UpdatedComponent, bDidAttemptMovement, CurrentFloor, MoveRecord, Params.TimeStep, ProposedMove.AngularVelocityDegrees, OutputSyncState);
 
 }
 
@@ -335,9 +337,8 @@ void UWalkingMode::OnUnregistered(const FMoverSimContext& SimContext)
 	Super::OnUnregistered(SimContext);
 }
 
-void UWalkingMode::CaptureFinalState(USceneComponent* UpdatedComponent, bool bDidAttemptMovement, const FFloorCheckResult& FloorResult, const FMovementRecord& Record, const FMoverTimeStep& TimeStep, const FVector& AngularVelocityDegrees, FMoverDefaultSyncState& OutputSyncState) const
+void UWalkingMode::CaptureFinalState(const FMoverDefaultSyncState* StartingState, USceneComponent* UpdatedComponent, bool bDidAttemptMovement, const FFloorCheckResult& FloorResult, const FMovementRecord& Record, const FMoverTimeStep& TimeStep, const FVector& AngularVelocityDegrees, FMoverDefaultSyncState& OutputSyncState) const
 {
-
 	const UMoverComponent* MoverComp = GetMoverComponent();
 	UMoverBlackboard* SimBlackboard = MoverComp->GetSimBlackboard_Mutable();
 
@@ -372,9 +373,21 @@ void UWalkingMode::CaptureFinalState(USceneComponent* UpdatedComponent, bool bDi
 	{
 		SimBlackboard->Invalidate(CommonBlackboard::LastFoundDynamicMovementBase);
 
+		FVector NewWorldVelocity = Record.GetRelevantVelocity();
+
+		// If we're walking off a movement base, keep the base's velocity so we carry momentum
+		if (const UPrimitiveComponent* BaseComp = StartingState->GetMovementBase())
+		{
+			FVector DepartingBaseVelocity;
+			if (UBasedMovementUtils::GetMovementBaseVelocity(BaseComp, DepartingBaseVelocity))
+			{
+				NewWorldVelocity += DepartingBaseVelocity;
+			}
+		}
+
 		OutputSyncState.SetTransforms_WorldSpace( UpdatedComponent->GetComponentLocation(),
 												  UpdatedComponent->GetComponentRotation(),
-												  Record.GetRelevantVelocity(),
+												  NewWorldVelocity,
 												  AngularVelocityDegrees,
 												  nullptr);	// no movement base
 	}

@@ -221,6 +221,10 @@ bool FJumpImpulseEffect::ApplyMovementEffect(FApplyMovementEffectParams& ApplyEf
 	{
 		FMoverDefaultSyncState& OutputSyncState = OutputState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 		
+		// If we're leaving a movement base, include its current velocity in our initial airborne velocity
+		FVector MovementBaseVelocityWS;
+		UBasedMovementUtils::GetMovementBaseVelocity(SyncState->GetMovementBase(), OUT MovementBaseVelocityWS);
+
 		const FVector UpDir = ApplyEffectParams.MoverComp->GetUpDirection();
 		const FVector ImpulseVelocity = UpDir * UpwardsSpeed;
 	
@@ -239,7 +243,8 @@ bool FJumpImpulseEffect::ApplyMovementEffect(FApplyMovementEffectParams& ApplyEf
 			SimBlackboard->TryGet(CommonBlackboard::LastFoundDynamicMovementBase, MovementBaseInfo);
 		}
 
-		const FVector FinalVelocity = StartingNonUpwardsVelocity + ImpulseVelocity;
+		const FVector FinalVelocity = StartingNonUpwardsVelocity + ImpulseVelocity + MovementBaseVelocityWS;
+		
 		OutputSyncState.SetTransforms_WorldSpace( ApplyEffectParams.UpdatedComponent->GetComponentLocation(),
 												  ApplyEffectParams.UpdatedComponent->GetComponentRotation(),
 												  FinalVelocity,
