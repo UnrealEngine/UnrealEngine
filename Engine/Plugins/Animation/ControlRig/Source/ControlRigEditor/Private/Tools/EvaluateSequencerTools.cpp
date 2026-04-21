@@ -190,7 +190,16 @@ namespace AIE
 					ControlRig->Evaluate_AnyThread();
 					if (ControlRig->GetObjectBinding())
 					{
-						ControlRig->EvaluateSkeletalMeshComponent(0.0);
+						const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding();
+						USceneComponent* Component = ObjectBinding ? Cast<USceneComponent>(ObjectBinding->GetBoundObject()) : nullptr;
+						if (AActor* Actor = Component ? Component->GetTypedOuter< AActor >() : nullptr)
+						{
+							constexpr bool bUpdateAnimation = true;
+							constexpr float DeltaTime = 0.0f; //no physics just resetting
+							FControlRigWorldTransformProvider Provider(Actor, Component, ControlRig, DeltaTime);
+							//this updates all skel meshes
+							Provider.GetComponentTransform(bUpdateAnimation);
+						}
 					}
 				}
 			}
