@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Views/SHeaderRow.h"
@@ -49,6 +50,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
+	virtual ~SMassEntityDetailsView();
 	void SetScrubTime(double Time);
 
 private:
@@ -73,6 +75,9 @@ private:
 
 	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FFragmentEntry> Entry, const TSharedRef<STableViewBase>& OwnerTable);
 
+	/** Clears LoggedMissingArchetypeIds so a new trace session gets a fresh warning dedupe window. */
+	void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
+
 	uint64 EntityId = 0;
 	const UE::Mass::Trace::FEntityEventCache* Cache = nullptr;
 	double CurrentScrubTime = 0.0;
@@ -86,6 +91,17 @@ private:
 	TSharedPtr<SListView<TSharedPtr<FFragmentEntry>>> ListView;
 	TSharedPtr<SHeaderRow> HeaderRow;
 	TSharedPtr<STextBlock> MergeInfoText;
+
+	/**
+	 * Archetype ids we have already warned about in RebuildFragmentList when FindArchetypeById
+	 * returned null despite a non-zero id. Used to emit the warning once per id per trace session.
+	 * Cleared on FTraceAuxiliary::OnTraceStarted to avoid silently suppressing warnings when
+	 * archetype pointer addresses are reused across sessions.
+	 */
+	TSet<uint64> LoggedMissingArchetypeIds;
+
+	/** Handle to the OnTraceStarted subscription that resets LoggedMissingArchetypeIds per-session. */
+	FDelegateHandle TraceStartedDelegateHandle;
 
 	FName SortColumn;
 	EColumnSortMode::Type SortMode = EColumnSortMode::Ascending;

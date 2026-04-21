@@ -56,6 +56,14 @@ public:
 	MASSENTITY_API static uint64 RegisterArchetype(const FMassArchetypeHandle& ArchetypeHandle);
 	MASSENTITY_API static uint64 RegisterArchetype(const FMassArchetypeData& Data);
 
+	/**
+	 * Advance the per-trace-session generation counter so subsequent FMassTrace::RegisterArchetype
+	 * calls will emit a RegisterMassArchetype event the first time they see each archetype.
+	 * Must be called by trace-session lifecycle hooks (e.g. FTraceAuxiliary::OnTraceStarted)
+	 * BEFORE any bulk archetype re-registration so the emitted events carry the new generation.
+	 */
+	MASSENTITY_API static void AdvanceRegistrationGeneration();
+
 	MASSENTITY_API static void OutputRegisterFragment(const UScriptStruct* Struct);
 	MASSENTITY_API static void RegisterFragment(const UScriptStruct* Struct);
 

@@ -5,13 +5,15 @@
 #include "Mass/EntityHandle.h"
 #include "MassArchetypeTypes.h"
 #include "Mass/ArchetypeGroup.h"
+#include "MassEntityTrace.h"
 #include "Misc/MTTransactionallySafeAccessDetector.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "MassEntityManager.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassRequirements.h"
 #include "MassSparseElementsStorage.h"
 #include "HAL/LowLevelMemTracker.h"
+
+#if UE_MASS_TRACE_ENABLED
+#include <atomic>
+#endif
 
 struct FMassEntityQuery;
 struct FMassExecutionContext;
@@ -417,12 +419,23 @@ private:
 
 	/**
 	 * Color to be used when representing this archetype. If not set with FMassArchetypeCreationParams
-	 * will be deterministically set based on archetype's composition. Can be overridden at any point 
+	 * will be deterministically set based on archetype's composition. Can be overridden at any point
 	 * via SetDebugColor.
 	 */
 	FColor DebugColor;
 #endif // WITH_MASSENTITY_DEBUG
-	
+
+#if UE_MASS_TRACE_ENABLED
+	/**
+	 * Trace-session generation at which this archetype was last emitted as a RegisterMassArchetype event.
+	 * Compared against the global UE::Mass::Trace::GRegistrationGeneration in FMassTrace::RegisterArchetype
+	 * to dedupe per-session registrations and guarantee every entity event that references this archetype
+	 * is preceded by at least one registration in the stream. Mutable because trace emission is a
+	 * conceptually const observation of the archetype.
+	 */
+	mutable std::atomic<uint64> LastTraceRegistrationGeneration{0};
+#endif // UE_MASS_TRACE_ENABLED
+
 	friend FMassEntityQuery;
 	friend FMassArchetypeEntityCollection;
 	friend FMassDebugger;
@@ -436,6 +449,25 @@ public:
 	}
 	const FMassElementBitSet& GetCompositionBitSet() const;
 	FMassArchetypeCompositionDescriptor GetCompositionDescriptor() const;
+
+#if UE_MASS_TRACE_ENABLED
+	/**
+	 * Acquire-load of the per-session trace registration stamp. Paired with SetTraceRegistrationGeneration
+	 * so that any trace emit released before the matching store happens-before an observing acquire-load here.
+	 */
+	uint64 GetTraceRegistrationGeneration() const
+	{
+		return LastTraceRegistrationGeneration.load(std::memory_order_acquire);
+	}
+	/**
+	 * Release-store of the per-session trace registration stamp. See GetTraceRegistrationGeneration.
+	 * const-qualified because the member is mutable - trace emission is a conceptually const observation.
+	 */
+	void SetTraceRegistrationGeneration(uint64 Generation) const
+	{
+		LastTraceRegistrationGeneration.store(Generation, std::memory_order_release);
+	}
+#endif // UE_MASS_TRACE_ENABLED
 
 	FORCEINLINE const FMassArchetypeSharedFragmentValues& GetSharedFragmentValues(int32 EntityIndex) const
 	{ 

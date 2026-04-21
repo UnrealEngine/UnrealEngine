@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SMassEntityDetailsView.h"
+#include "Async/Async.h"
 #include "Common/ProviderLock.h"
 #include "IRewindDebugger.h"
+#include "Logging/LogMacros.h"
 #include "MassEntityEventCache.h"
+#include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Trace/MassTraceTypes.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "Widgets/Text/STextBlock.h"
@@ -11,6 +14,8 @@
 #include "Widgets/Views/SListView.h"
 
 #define LOCTEXT_NAMESPACE "MassEntityDetailsView"
+
+DEFINE_LOG_CATEGORY_STATIC(LogMassEntityDetailsView, Warning, All);
 
 namespace UE::MassEntityDetailsView::Private
 {
@@ -249,6 +254,47 @@ void SMassEntityDetailsView::Construct(const FArguments& InArgs)
 			.HeaderRow(HeaderRow)
 		]
 	];
+
+	// Reset the per-session dedupe set so warnings fire again after a new trace starts. This is
+	// necessary because archetype ids are raw FMassArchetypeData pointers; address reuse across
+	// sessions would otherwise silently suppress real registration-gap warnings in the new session.
+	// Guard with IsValid() so a second Construct (Slate normally calls it once but defensively
+	// tolerate re-entry) does not leak the previous subscription.
+	if (!TraceStartedDelegateHandle.IsValid())
+	{
+		TraceStartedDelegateHandle = FTraceAuxiliary::OnTraceStarted.AddSP(this, &SMassEntityDetailsView::OnTraceStarted);
+	}
+}
+
+SMassEntityDetailsView::~SMassEntityDetailsView()
+{
+	FTraceAuxiliary::OnTraceStarted.Remove(TraceStartedDelegateHandle);
+}
+
+void SMassEntityDetailsView::OnTraceStarted(FTraceAuxiliary::EConnectionType /*TraceType*/, const FString& /*TraceDestination*/)
+{
+	// FTraceAuxiliary::OnTraceStarted is broadcast on whichever thread called FTraceAuxiliary::Start,
+	// but LoggedMissingArchetypeIds is also read/written from Tick on the game thread.
+	// Queue the reset to the game thread whenever we are invoked off-GT so the TSet is never touched concurrently.
+	//
+	// Note: when the reset is queued to the game thread, one or more Tick passes may run before it lands.
+	// Entries added during that window belong to the new trace session and will be wiped by the queued reset,
+	// which can cause one extra warning the next time the same archetype id is missed.
+	// Acceptable for a debug-only dedupe set - what matters is that the container itself is never mutated concurrently.
+	if (IsInGameThread())
+	{
+		LoggedMissingArchetypeIds.Reset();
+		return;
+	}
+
+	TWeakPtr<SMassEntityDetailsView> WeakThis = StaticCastSharedRef<SMassEntityDetailsView>(AsShared()).ToWeakPtr();
+	AsyncTask(ENamedThreads::GameThread, [WeakThis]()
+	{
+		if (TSharedPtr<SMassEntityDetailsView> StrongThis = WeakThis.Pin())
+		{
+			StrongThis->LoggedMissingArchetypeIds.Reset();
+		}
+	});
 }
 
 void SMassEntityDetailsView::SetScrubTime(const double Time)
@@ -393,7 +439,10 @@ void SMassEntityDetailsView::RebuildFragmentList()
 	HeaderRow->SetShowGeneratedColumn(UE::MassEntityDetailsView::Private::PreviousStepColumnName, bHasSteps);
 	HeaderRow->SetShowGeneratedColumn(UE::MassEntityDetailsView::Private::CurrentStepColumnName, bHasSteps);
 
-	if (ArchetypeAtScrubTime == 0)
+	// When the entity has reached its lifetime end (ArchetypeAtScrubTime == 0) we still
+	// want to populate the view so every element that was present in the previous archetype
+	// is listed as Removed. Only bail when both sides of the diff are empty.
+	if (ArchetypeAtScrubTime == 0 && PreviousArchetypeId == 0)
 	{
 		if (ListView.IsValid())
 		{
@@ -414,14 +463,39 @@ void SMassEntityDetailsView::RebuildFragmentList()
 	const FArchetypeInfo* PreviousArchetype = nullptr;
 	{
 		TraceServices::FProviderReadScopeLock ReadLock(MassTraceProvider);
-		CurrentArchetype = MassTraceProvider.FindArchetypeById(ArchetypeAtScrubTime);
+		if (ArchetypeAtScrubTime != 0)
+		{
+			CurrentArchetype = MassTraceProvider.FindArchetypeById(ArchetypeAtScrubTime);
+		}
 		if (PreviousArchetypeId != 0)
 		{
 			PreviousArchetype = MassTraceProvider.FindArchetypeById(PreviousArchetypeId);
 		}
 	}
 
-	if (!CurrentArchetype)
+	// Surface registration gaps: a non-zero archetype id with no matching record in the provider
+	// means an entity event carried an id that was never paired with a RegisterMassArchetype in
+	// this session. Log once per (current scrub, id) so noise stays bounded during testing.
+	auto WarnOnMissingArchetype = [this](const uint64 Id, const TCHAR* Role)
+	{
+		if (Id != 0 && !LoggedMissingArchetypeIds.Contains(Id))
+		{
+			LoggedMissingArchetypeIds.Add(Id);
+			UE_LOGF(LogMassEntityDetailsView, Warning,
+				"[SMassEntityDetailsView::RebuildFragmentList] FindArchetypeById missed %ls archetype id 0x%llx - upstream registration gap; fragment list for this entry will be incomplete.",
+				Role, Id);
+		}
+	};
+	if (ArchetypeAtScrubTime != 0 && !CurrentArchetype)
+	{
+		WarnOnMissingArchetype(ArchetypeAtScrubTime, TEXT("current"));
+	}
+	if (PreviousArchetypeId != 0 && !PreviousArchetype)
+	{
+		WarnOnMissingArchetype(PreviousArchetypeId, TEXT("previous"));
+	}
+
+	if (!CurrentArchetype && !PreviousArchetype)
 	{
 		if (ListView.IsValid())
 		{
@@ -445,11 +519,14 @@ void SMassEntityDetailsView::RebuildFragmentList()
 		}
 	}
 
-	for (const FFragmentInfo* Fragment : CurrentArchetype->Fragments)
+	if (CurrentArchetype)
 	{
-		if (Fragment)
+		for (const FFragmentInfo* Fragment : CurrentArchetype->Fragments)
 		{
-			CurrentFragmentIds.Add(Fragment->Id);
+			if (Fragment)
+			{
+				CurrentFragmentIds.Add(Fragment->Id);
+			}
 		}
 	}
 
@@ -529,38 +606,43 @@ void SMassEntityDetailsView::RebuildFragmentList()
 		}
 	}
 
-	// Build entries — diff between previous event's archetype and current
-	for (const FFragmentInfo* Fragment : CurrentArchetype->Fragments)
+	// Build entries: diff between previous event's archetype and current.
+	// When the entity is past its lifetime end there is no current archetype and we
+	// fall through to the "removed fragments" loop below to list every previous element.
+	if (CurrentArchetype)
 	{
-		if (!Fragment)
+		for (const FFragmentInfo* Fragment : CurrentArchetype->Fragments)
 		{
-			continue;
-		}
+			if (!Fragment)
+			{
+				continue;
+			}
 
-		const bool bInPrevious = PreviousArchetype && PreviousFragmentIds.Contains(Fragment->Id);
-		const bool bIsReadded = ReaddedIds.Contains(Fragment->Id) && bInPrevious;
+			const bool bInPrevious = PreviousArchetype && PreviousFragmentIds.Contains(Fragment->Id);
+			const bool bIsReadded = ReaddedIds.Contains(Fragment->Id) && bInPrevious;
 
-		TSharedPtr<FFragmentEntry> Entry = MakeShared<FFragmentEntry>();
-		Entry->Info = Fragment;
-		Entry->bHasPrevious = bInPrevious;
+			TSharedPtr<FFragmentEntry> Entry = MakeShared<FFragmentEntry>();
+			Entry->Info = Fragment;
+			Entry->bHasPrevious = bInPrevious;
 
-		if (bIsReadded)
-		{
-			Entry->Status = EDiffStatus::Readded;
-			Entry->AddedAtStep = AddedAtStep.FindRef(Fragment->Id);
-			Entry->RemovedAtStep = RemovedAtStep.FindRef(Fragment->Id);
-		}
-		else if (!bInPrevious && PreviousArchetype)
-		{
-			Entry->Status = EDiffStatus::Added;
-			Entry->AddedAtStep = AddedAtStep.FindRef(Fragment->Id);
-		}
-		else
-		{
-			Entry->Status = EDiffStatus::Unchanged;
-		}
+			if (bIsReadded)
+			{
+				Entry->Status = EDiffStatus::Readded;
+				Entry->AddedAtStep = AddedAtStep.FindRef(Fragment->Id);
+				Entry->RemovedAtStep = RemovedAtStep.FindRef(Fragment->Id);
+			}
+			else if (!bInPrevious && PreviousArchetype)
+			{
+				Entry->Status = EDiffStatus::Added;
+				Entry->AddedAtStep = AddedAtStep.FindRef(Fragment->Id);
+			}
+			else
+			{
+				Entry->Status = EDiffStatus::Unchanged;
+			}
 
-		FragmentEntries.Add(MoveTemp(Entry));
+			FragmentEntries.Add(MoveTemp(Entry));
+		}
 	}
 
 	// Add removed fragments

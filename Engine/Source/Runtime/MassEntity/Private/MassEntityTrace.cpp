@@ -14,9 +14,30 @@
 #include "Trace/Trace.inl"
 #include "TraceFilter.h"
 
+#include <atomic>
+
 namespace UE::Mass::Trace
 {
 static double GMassRecordingTime = -1.0;
+
+/**
+ * Monotonically increasing trace-session generation. Bumped by each FMassDebugger::FEnvironment's
+ * OnTraceStarted hook (one bump per hook, i.e. one bump per active entity manager per trace start)
+ * so that per-archetype registration flags from a previous session automatically invalidate on the
+ * next one. Starts at 1 because FMassArchetypeData's stored generation defaults to 0 - the initial
+ * mismatch forces a registration on first use. The bump path skips 0 on wrap to preserve that
+ * invariant indefinitely.
+ *
+ * Note on multi-entity-manager setups: if N entity managers exist at trace start, the generation
+ * is bumped N times during the OnTraceStarted broadcast. Archetypes of earlier-fired managers end
+ * up with a slightly stale stored generation and will re-emit a RegisterMassArchetype on their next
+ * entity operation. This is harmless - FMassTraceProvider::AddArchetype deduplicates on the analyzer
+ * side via an "already present" guard - but does produce a handful of redundant registration events.
+ * Accepting that cost is preferable to relying on TMulticastDelegate::Broadcast firing delegates in
+ * any specific order (it fires in reverse registration order, which would defeat a naive single-bumper
+ * registered at module init).
+ */
+static std::atomic<uint64> GRegistrationGeneration{1};
 }
 
 UE_TRACE_CHANNEL_DEFINE(MassChannel, "Mass Entity system archetypes, queries, and chunk execution.");
@@ -88,6 +109,25 @@ UE_TRACE_EVENT_BEGIN(MassTrace, MassEntityMoved)
 	UE_TRACE_EVENT_FIELD(uint64, NewArchetypeID)
 UE_TRACE_EVENT_END()
 
+// Query / chunk / phase-execution trace events.
+//
+// Note: as of this change none of the events below (QueryCreated, QueryDestroyed,
+// QueryRegisteredToProcessor, QueryArchetypeAdded, QueryForEachStarted, QueryForEachComplete,
+// MassExecuteChunk / MassExecuteChunkEnd, MassPhaseExecutionBegin / MassPhaseExecutionEnd) are
+// consumed by FMassTraceAnalyzer - it only routes RegisterMassFragment, RegisterMassArchetype,
+// MassBulkAddEntity, MassEntityMoved, MassBulkEntityDestroyed, MassPhaseBegin and MassPhaseEnd.
+// They still surface in the raw Insights event/log view, but nothing in the Mass provider caches
+// or correlates them.
+//
+// The defensive RegisterArchetype call inside QueryArchetypeAdded is nevertheless doing real work:
+// it guarantees a RegisterMassArchetype lands in the stream before the archetype id is first
+// referenced, so a future analyzer wired to QueryArchetypeAdded inherits a consistent stream
+// without further changes on the emit side.
+//
+// TODO: either finish the analyzer side (query-visualiser / chunk timeline) or gate these emits
+// behind a more specific channel so the default MassChannel only carries events that have a
+// consumer. Tracking this would also let us revisit the per-event defensive RegisterArchetype
+// calls - they are only needed where a consumer actually references archetype ids.
 UE_TRACE_EVENT_BEGIN(MassTrace, QueryCreated)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
 	UE_TRACE_EVENT_FIELD(uint64, QueryID)
@@ -163,8 +203,17 @@ void FMassTrace::QueryArchetypeAdded(const FMassEntityQuery* Query, const FMassA
 {
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MassChannel))
 	{
-		uint64 ArchetypeID = reinterpret_cast<uint64>(FMassArchetypeHelper::ArchetypeDataFromHandle(Archetype));
+		const FMassArchetypeData* Data = FMassArchetypeHelper::ArchetypeDataFromHandle(Archetype);
+		if (!Data)
+		{
+			return;
+		}
 
+		// Defensive: guarantee the analyzer will have a RegisterMassArchetype in the stream
+		// for this archetype in the current trace session before a QueryArchetypeAdded references it.
+		RegisterArchetype(*Data);
+
+		const uint64 ArchetypeID = reinterpret_cast<uint64>(Data);
 		UE_TRACE_LOG(MassTrace, QueryArchetypeAdded, MassChannel)
 			<< QueryArchetypeAdded.QueryID(reinterpret_cast<uint64>(Query))
 			<< QueryArchetypeAdded.ArchetypeID(ArchetypeID);
@@ -298,26 +347,55 @@ uint64 FMassTrace::OutputRegisterArchetype(uint64 ArchetypeID, const FMassArchet
 
 uint64 FMassTrace::RegisterArchetype(const FMassArchetypeHandle& ArchetypeHandle)
 {
-	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MassChannel))
+	if (!ArchetypeHandle.IsValid())
 	{
-		const FMassArchetypeCompositionDescriptor& CompositionDescriptor = FMassDebugger::GetArchetypeComposition(ArchetypeHandle);
-		const uint64 ArchetypeID = FMassDebugger::GetArchetypeTraceID(ArchetypeHandle);
-
-		return OutputRegisterArchetype(ArchetypeID, CompositionDescriptor);
+		return 0;
 	}
-	return 0;
+	// Route through the FMassArchetypeData overload so the per-session dedupe guard is applied once.
+	return RegisterArchetype(FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle));
 }
 
 uint64 FMassTrace::RegisterArchetype(const FMassArchetypeData& Data)
 {
-	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MassChannel))
+	if (!UE_TRACE_CHANNELEXPR_IS_ENABLED(MassChannel))
 	{
-		const FMassArchetypeCompositionDescriptor& CompositionDescriptor = Data.GetCompositionDescriptor();
-		const uint64 ArchetypeID = FMassDebugger::GetArchetypeTraceID(Data);
-
-		return OutputRegisterArchetype(ArchetypeID, CompositionDescriptor);
+		return 0;
 	}
-	return 0;
+
+	const uint64 ArchetypeID = FMassDebugger::GetArchetypeTraceID(Data);
+
+	const uint64 CurrentGeneration = UE::Mass::Trace::GRegistrationGeneration.load(std::memory_order_acquire);
+	const uint64 StoredGeneration = Data.GetTraceRegistrationGeneration();
+
+	// Fast path: we already emitted a RegisterMassArchetype for this archetype in the current trace session.
+	if (StoredGeneration == CurrentGeneration)
+	{
+		return ArchetypeID;
+	}
+
+	// Emit BEFORE stamping the generation. This preserves the invariant that any thread which then
+	// fast-path-skips (observes our stamp via an acquire load) will have seen the RegisterMassArchetype
+	// already flushed into its local trace buffer, minimising the window where an entity-carrying event
+	// can land in the stream before the corresponding registration. Note that trace events are batched
+	// per-thread and flushed by a worker, so strict stream ordering is still not formally guaranteed -
+	// but reader-side dedup in FMassTraceProvider::AddArchetype already tolerates that.
+	//
+	// Not using the compare-exchange means concurrent callers can both pass the fast-path check and
+	// both emit a registration. That is harmless: the analyzer deduplicates via an "already present"
+	// guard, producing at most a handful of redundant events.
+	//
+	// Composition is safely observable here because callers reach this FMassArchetypeData through
+	// a TSharedPtr (see FMassArchetypeHelper::ArchetypeDataFromHandle) - the release/acquire edge of
+	// that shared pointer is the actual publication mechanism. CompositionBitSet also happens to be
+	// immutable after Initialize / InitializeWithSimilar, so no further synchronisation is required
+	// for GetCompositionDescriptor().
+	OutputRegisterArchetype(ArchetypeID, Data.GetCompositionDescriptor());
+
+	// Publish with release so any thread that subsequently observes this stamp via an acquire load
+	// on the fast path sees the emit above happen-before its decision to skip.
+	Data.SetTraceRegistrationGeneration(CurrentGeneration);
+
+	return ArchetypeID;
 }
 
 void FMassTrace::RegisterFragment(const UScriptStruct* Struct)
@@ -328,10 +406,27 @@ void FMassTrace::RegisterFragment(const UScriptStruct* Struct)
 	}
 }
 
+void FMassTrace::AdvanceRegistrationGeneration()
+{
+	// Bump the generation so that the next RegisterArchetype for any archetype emits a fresh
+	// RegisterMassArchetype event into the current trace stream. Skip 0 on wrap because archetypes
+	// default their stored generation to 0 and we need the "never registered" state to stay distinct
+	// from any live generation value.
+	uint64 Previous = UE::Mass::Trace::GRegistrationGeneration.fetch_add(1, std::memory_order_acq_rel);
+	if (Previous + 1 == 0)
+	{
+		UE::Mass::Trace::GRegistrationGeneration.fetch_add(1, std::memory_order_acq_rel);
+	}
+}
+
 void FMassTrace::EntityCreated(FMassEntityHandle Entity, const FMassArchetypeData& Archetype)
 {
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MassChannel))
 	{
+		// Defensive: guarantee the analyzer will have a RegisterMassArchetype in the stream
+		// for this archetype in the current trace session, even if upstream code missed it.
+		RegisterArchetype(Archetype);
+
 		const uint64 Cycle = FPlatformTime::Cycles64();
 		const uint64 EntityAsU64 = Entity.AsNumber();
 		const uint64 ArchetypeID = FMassDebugger::GetArchetypeTraceID(Archetype);
@@ -347,6 +442,10 @@ void FMassTrace::EntityMoved(FMassEntityHandle Entity, const FMassArchetypeData&
 {
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MassChannel))
 	{
+		// Defensive: guarantee the analyzer will have a RegisterMassArchetype in the stream
+		// for this archetype in the current trace session, even if upstream code missed it.
+		RegisterArchetype(NewArchetype);
+
 		const uint64 Cycle = FPlatformTime::Cycles64();
 		const uint64 EntityAsU64 = Entity.AsNumber();
 		UE_TRACE_LOG(MassTrace, MassEntityMoved, MassChannel)
