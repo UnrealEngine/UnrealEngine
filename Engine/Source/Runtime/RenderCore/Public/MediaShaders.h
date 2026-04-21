@@ -392,7 +392,7 @@ public:
  * in PF_B8G8R8A8 format. The full-size luma plane contains the Y-components.
  * The half-size chroma plane contains the UV components in the following
  * memory layout: [U0, V0][U1, V1]
- * 
+ *
  */
 class FYCbCrConvertPS
 	: public FGlobalShader
@@ -412,10 +412,10 @@ public:
 class FYCbCrConvertPS_4x4Matrix : public FYCbCrConvertPS
 {
     DECLARE_EXPORTED_SHADER_TYPE(FYCbCrConvertPS_4x4Matrix, Global, RENDERCORE_API);
-    
+
 public:
     FYCbCrConvertPS_4x4Matrix() { }
-    
+
     FYCbCrConvertPS_4x4Matrix(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
     : FYCbCrConvertPS(Initializer)
     { }
@@ -466,6 +466,28 @@ public:
 
 
 	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> YTexture, TRefCountPtr<FRHITexture> UTexture, TRefCountPtr<FRHITexture> VTexture, const FIntPoint& OutputDimensions, const FMatrix& ColorTransform, const FVector& YUVOffset, bool SrgbToLinear);
+};
+
+
+/**
+ * Pixel shader to convert Y, U, and V planes to RGBA.
+ *
+ * This shader expects textures in PF_G8 or PF_G16 format.
+ */
+class FYUVScaledConvertPS
+	: public FGlobalShader
+{
+	DECLARE_EXPORTED_SHADER_TYPE(FYUVScaledConvertPS, Global, RENDERCORE_API);
+
+public:
+	FYUVScaledConvertPS() { }
+
+	FYUVScaledConvertPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FGlobalShader(Initializer)
+	{ }
+
+
+	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> YTexture, TRefCountPtr<FRHITexture> UTexture, TRefCountPtr<FRHITexture> VTexture, const FIntPoint& OutputDimensions, const FMatrix& ColorTransform, const FVector& YUVOffset, bool SrgbToLinear, float YUVScale);
 };
 
 
@@ -646,7 +668,7 @@ public:
 
 /** Struct of common parameters used in media capture shaders to do RGB to YUV conversions */
 BEGIN_SHADER_PARAMETER_STRUCT(FRGBToYUVConversion, RENDERCORE_API)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture) 
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
 	SHADER_PARAMETER(FMatrix44f, ColorTransform)
 	SHADER_PARAMETER(uint32, DoLinearToSrgb)
@@ -711,7 +733,7 @@ public:
 	using FPermutationDomain = TShaderPermutationDomain<FConversionOp>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture) 
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
@@ -741,7 +763,7 @@ public:
 		: FGlobalShader(Initializer)
 	{ }
 
-	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> VYUTexture, const FIntPoint& OutputDimensions, const FMatrix44f& ColorTransform, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, 
+	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> VYUTexture, const FIntPoint& OutputDimensions, const FMatrix44f& ColorTransform, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform,
 		MediaShaders::EToneMapMethod ToneMapMethod = MediaShaders::EToneMapMethod::None,
 		const FLinearColor& UVRotation = FLinearColor(1.0f, 0.0f, 0.0f, 1.0f),
 		const FLinearColor& UVRotOffset = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));

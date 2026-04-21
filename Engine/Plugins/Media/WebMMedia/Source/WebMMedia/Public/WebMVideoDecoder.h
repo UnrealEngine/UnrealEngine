@@ -15,6 +15,7 @@ THIRD_PARTY_INCLUDES_END
 class IWebMSamplesSink;
 class FWebMMediaTextureSample;
 class FWebMMediaTextureSamplePool;
+struct FWebMFrameInfo;
 struct FWebMFrame;
 
 class FWebMVideoDecoder
@@ -29,12 +30,6 @@ public:
 	WEBMMEDIA_API bool IsBusy() const;
 
 private:
-	struct FConvertParams
-	{
-		TSharedPtr<FWebMMediaTextureSample, ESPMode::ThreadSafe> VideoSample;
-		const vpx_image_t* Image;
-	};
-
 	enum class ECodec
 	{
 		Unknown,
@@ -43,13 +38,9 @@ private:
 	};
 
 	vpx_codec_ctx_t Context;
-	FCriticalSection PreviousContextsLock;
-	TArray<vpx_codec_ctx_t> PreviousContexts;
 	vpx_codec_dec_cfg_t CodecConfig {};
 	TUniquePtr<FWebMMediaTextureSamplePool> VideoSamplePool;
-	TRefCountPtr<FRHITexture> DecodedY;
-	TRefCountPtr<FRHITexture> DecodedU;
-	TRefCountPtr<FRHITexture> DecodedV;
+	TArray<FWebMFrameInfo*> PendingFrameInfos;
 	FGraphEventRef VideoDecodingTask;
 	IWebMSamplesSink& Samples;
 	ECodec Codec;
@@ -58,11 +49,9 @@ private:
 	bool bIsInitialized;
 
 	bool InitializeInternal(FString InCodecName);
-	void ConvertYUVToRGBAndSubmit(FRHICommandListImmediate& RHICmdList, const FConvertParams& Params);
 	void DoDecodeVideoFrames(const TArray<TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>>& VideoFrames);
-	void CreateTextures(FRHICommandListBase& RHICmdList, const vpx_image_t* Image);
 	void Close();
-	void ResetPendingDecoders();
+	void FlushPendingFrameInfos();
 };
 
 #endif // WITH_WEBM_LIBS

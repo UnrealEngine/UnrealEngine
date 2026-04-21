@@ -104,7 +104,7 @@ namespace MediaShaders
 		FPlane(0.000000f, 0.000000f, 0.000000f, 0.000000f)
 	);
 
-	// YuvToSrgbPs4 is legacy. It is apparently a YuvToRgbRec709Scaled that was rounded to four digits after radix. 
+	// YuvToSrgbPs4 is legacy. It is apparently a YuvToRgbRec709Scaled that was rounded to four digits after radix.
 	const FMatrix YuvToSrgbPs4 = FMatrix(
 		FPlane(1.164400f,  0.000000f,  1.792700f, 0.000000f),
 		FPlane(1.164400f, -0.213300f, -0.532900f, 0.000000f),
@@ -569,7 +569,7 @@ void FYCbCrConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParamete
 		UB.CbCrSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 		UB.CbCrTexture = CbCrTexture;
 		UB.ColorTransform = (FMatrix44f)MediaShaders::CombineColorTransformAndOffset(ColorTransform, YUVOffset);
-		
+
 		// Luma should be 1:1 with the output texture and needs to be point sampled
 		UB.LumaSampler = TStaticSamplerState<SF_Point>::GetRHI();
 		UB.LumaTexture = LumaTexture;
@@ -650,6 +650,47 @@ void FYUVConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters
 
 	TUniformBufferRef<FYUVConvertUB> Data = TUniformBufferRef<FYUVConvertUB>::CreateUniformBufferImmediate(UB, UniformBuffer_SingleFrame);
 	SetUniformBufferParameter(BatchedParameters, GetUniformBufferParameter<FYUVConvertUB>(), Data);
+}
+
+
+/* FYUVScaledConvertPS shader
+ *****************************************************************************/
+
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FYUVScaledConvertUB, )
+SHADER_PARAMETER(FMatrix44f, ColorTransform)
+SHADER_PARAMETER(uint32, SrgbToLinear)
+SHADER_PARAMETER(FVector2f, UVScale)
+SHADER_PARAMETER(float, YUVScale)
+SHADER_PARAMETER_TEXTURE(Texture2D, YTexture)
+SHADER_PARAMETER_TEXTURE(Texture2D, UTexture)
+SHADER_PARAMETER_TEXTURE(Texture2D, VTexture)
+SHADER_PARAMETER_SAMPLER(SamplerState, YSampler)
+SHADER_PARAMETER_SAMPLER(SamplerState, USampler)
+SHADER_PARAMETER_SAMPLER(SamplerState, VSampler)
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FYUVScaledConvertUB, "YUVScaledConvertUB");
+IMPLEMENT_SHADER_TYPE(, FYUVScaledConvertPS, TEXT("/Engine/Private/MediaShaders.usf"), TEXT("YUVScaledConvertPS"), SF_Pixel);
+
+
+void FYUVScaledConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> YTexture, TRefCountPtr<FRHITexture> UTexture, TRefCountPtr<FRHITexture> VTexture, const FIntPoint& OutputDimensions, const FMatrix& ColorTransform, const FVector& YUVOffset, bool SrgbToLinear, float YUVScale)
+{
+	FYUVScaledConvertUB UB;
+	{
+		UB.ColorTransform = (FMatrix44f)MediaShaders::CombineColorTransformAndOffset(ColorTransform, YUVOffset);
+		UB.SrgbToLinear = SrgbToLinear;
+		UB.YTexture = YTexture;
+		UB.UTexture = UTexture;
+		UB.VTexture = VTexture;
+		UB.YSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+		UB.USampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+		UB.VSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+		UB.UVScale = FVector2f((float) OutputDimensions.X / (float) YTexture->GetSizeX(), (float) OutputDimensions.Y / (float) YTexture->GetSizeY());
+		UB.YUVScale = YUVScale;
+	}
+
+	TUniformBufferRef<FYUVScaledConvertUB> Data = TUniformBufferRef<FYUVScaledConvertUB>::CreateUniformBufferImmediate(UB, UniformBuffer_SingleFrame);
+	SetUniformBufferParameter(BatchedParameters, GetUniformBufferParameter<FYUVScaledConvertUB>(), Data);
 }
 
 
