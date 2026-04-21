@@ -216,7 +216,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			FScopeLock Lock(&Mutex);
 
-			return static_cast<Super*>(this)->FindChecked(Key);
+			return static_cast<const Super*>(this)->FindChecked(Key);
 		}
 
 		// Note: Do not call a map method inside a visitor or you will deadlock
