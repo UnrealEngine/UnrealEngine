@@ -87,7 +87,7 @@ namespace UE::AnimGen::Editor
 								switch (Model->GetTrainingStatus(ProgressBarIdx))
 								{
 								case ETrainingStatus::NotStarted: return FText::Format(LOCTEXT("NotStartedStatus", "Status: {0} not started."), Name);
-								case ETrainingStatus::Preparing: return FText::Format(LOCTEXT("PreparingStatus", "Status: Waiting..."), Name);
+								case ETrainingStatus::Preparing: return FText::Format(LOCTEXT("PreparingStatus", "Status: {0} waiting..."), Name);
 								case ETrainingStatus::Training:
 								{
 									TOptional<FTimespan> RemainingTime = Model->GetEstimateTimeRemaining(ProgressBarIdx);

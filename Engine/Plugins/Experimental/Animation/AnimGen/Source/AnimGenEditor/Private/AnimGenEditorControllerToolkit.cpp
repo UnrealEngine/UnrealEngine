@@ -1596,18 +1596,20 @@ namespace UE::AnimGen::Editor
 		virtual ETrainingStatus GetTrainingStatus(const int32 ProgressBarIdx) const override
 		{
 			const int32 CurrentIteration = GetIterationNum(ProgressBarIdx);
+			const int32 MaxIteration = GetMaxIterationNum(ProgressBarIdx);
 
-			if (IsTraining() && CurrentIteration == 0)
+			if ((!IsTraining() && Toolkit.IsValid() && Toolkit.Pin()->Controller->IsValid()) ||
+				(IsTraining() && CurrentIteration == MaxIteration - 1))
+			{
+				return ETrainingStatus::Done;
+			}
+			else if (IsTraining() && CurrentIteration == 0)
 			{
 				return ETrainingStatus::Preparing;
 			}
 			else if (IsTraining() && CurrentIteration > 0)
 			{
 				return ETrainingStatus::Training;
-			}
-			else if (!IsTraining() && Toolkit.IsValid() && Toolkit.Pin()->Controller->IsValid())
-			{
-				return ETrainingStatus::Done;
 			}
 			else
 			{

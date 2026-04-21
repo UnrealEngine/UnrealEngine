@@ -436,9 +436,8 @@ namespace UE::AnimGen::Editor
 					(float)(CharacterRangeStarts[CharacterIdx] + CharacterRangeLengths[CharacterIdx] - 1)) / QueryDatabase->GetFrameRate().AsDecimal();
 			}
 
-			// Clamp some small epsilon within the duration to help with sampling of frame attributes.
 			CharacterRangeTimes[CharacterIdx] = FMath::Clamp(CharacterRangeTimes[CharacterIdx],
-				0.0f, FMath::Max(QueryDatabase->GetSequenceDuration(CharacterSequenceIndices[CharacterIdx]) - UE_KINDA_SMALL_NUMBER, 0.0f));
+				0.0f, FMath::Max(QueryDatabase->GetSequenceDuration(CharacterSequenceIndices[CharacterIdx]), 0.0f));
 
 			check(QueryDatabase->GetAnimSequence(CharacterSequenceIndices[CharacterIdx]))
 		}
