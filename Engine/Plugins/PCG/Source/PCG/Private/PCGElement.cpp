@@ -472,131 +472,119 @@ bool IPCGElement::ConvertInputsIfNeeded(FPCGContext* Context) const
 
 	if (!SupportsGPUResidentData(Context))
 	{
-		bool bHasPendingProxyReadbacks = false;
-		bool bHasPendingTextureReadbacks = false;
+		// Multi-stage GPU readback. The stages are sequential rather than parallel because the graph executor does not support mixing bIsPaused polling with
+		// DynamicDependencies in the same task. The texture readback must be scheduled on the game thread because it can affect the texture source.
 
-		// Detect what needs readback so we can kick off individual tasks to perform the readback.
-		for (const FPCGTaggedData& TaggedData : Context->InputData.TaggedData)
+		// Stage 1: proxy readbacks (inline poll).
 		{
-			if (Cast<UPCGProxyForGPUData>(TaggedData.Data))
-			{
-				bHasPendingProxyReadbacks = true;
-			}
-			else if (const UPCGTexture2DSingleBaseData* TextureData = Cast<UPCGTexture2DSingleBaseData>(TaggedData.Data))
-			{
-				if (!TextureData->IsReadbackComplete())
-				{
-					bHasPendingTextureReadbacks = true;
-				}
-			}
-		}
+			bool bHasPendingProxyReadbacks = false;
 
-		bool bAnyReadbackScheduled = false;
-
-		if (bHasPendingProxyReadbacks)
-		{
-			// Worker-thread-capable task polls proxy readbacks and replaces the proxy with the readback result in-place when complete.
-			auto PollProxyReadbacks = [ContextHandle = Context->GetOrCreateHandle()](FPCGContext*)
+			for (FPCGTaggedData& TaggedData : Context->InputData.TaggedData)
 			{
-				TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin();
-				FPCGContext* ContextPtr = SharedHandle ? SharedHandle->GetContext() : nullptr;
-				if (!ContextPtr)
+				if (const UPCGProxyForGPUData* DataWithGPUSupport = Cast<UPCGProxyForGPUData>(TaggedData.Data))
 				{
-					return true;
-				}
-
-				bool bAllComplete = true;
-				for (FPCGTaggedData& TaggedData : ContextPtr->InputData.TaggedData)
-				{
-					if (const UPCGProxyForGPUData* DataWithGPUSupport = Cast<UPCGProxyForGPUData>(TaggedData.Data))
-					{
 #if WITH_EDITOR
-						if (ContextPtr->Node && ContextPtr->GetStack() && ContextPtr->ExecutionSource.IsValid())
-						{
-							ContextPtr->ExecutionSource->GetExecutionState().GetInspection().NotifyGPUToCPUReadback(ContextPtr->Node, ContextPtr->GetStack());
-						}
+					if (Context->Node && Context->GetStack() && Context->ExecutionSource.IsValid())
+					{
+						Context->ExecutionSource->GetExecutionState().GetInspection().NotifyGPUToCPUReadback(Context->Node, Context->GetStack());
+					}
 #endif
 
-						UPCGProxyForGPUData::FReadbackResult Result = DataWithGPUSupport->GetCPUData(ContextPtr);
-						if (Result.bComplete)
-						{
-							ensure(Result.TaggedData.Data);
-							TaggedData.Data = Result.TaggedData.Data;
-							ContextPtr->bInputDataModified = true;
-						}
-						else
-						{
-							bAllComplete = false;
-						}
+					UPCGProxyForGPUData::FReadbackResult Result = DataWithGPUSupport->GetCPUData(Context);
+					if (Result.bComplete)
+					{
+						ensure(Result.TaggedData.Data);
+						TaggedData.Data = Result.TaggedData.Data;
+						Context->bInputDataModified = true;
+					}
+					else
+					{
+						bHasPendingProxyReadbacks = true;
 					}
 				}
+			}
 
-				return bAllComplete;
-			};
-
-			FPCGScheduleGenericParams Params(PollProxyReadbacks, Context->ExecutionSource.Get());
-			Params.bCanExecuteOnlyOnMainThread = false;
-
-			const FPCGTaskId ProxyReadbackTaskId = Context->ScheduleGeneric(Params);
-			if (ensure(ProxyReadbackTaskId != InvalidPCGTaskId))
+			if (bHasPendingProxyReadbacks)
 			{
-				Context->DynamicDependencies.Add(ProxyReadbackTaskId);
-				bAnyReadbackScheduled = true;
+				Context->bIsPaused = true;
+
+				// Unpause on the next game-thread tick so the scheduler re-enters this element and polls again.
+				ExecuteOnGameThread(UE_SOURCE_LOCATION, [ContextHandle = Context->GetOrCreateHandle()]()
+				{
+					if (TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin())
+					{
+						if (FPCGContext* ContextPtr = SharedHandle->GetContext())
+						{
+							ContextPtr->bIsPaused = false;
+						}
+					}
+				});
+
+				return false;
 			}
 		}
 
-		if (bHasPendingTextureReadbacks)
+		// Stage 2: texture readbacks (GT-only generic task, sleep via DynamicDependencies).
 		{
-			// Game-thread-only task performs the texture readback. The readback must run on the game thread because touching the texture source on a worker thread crashes.
-			auto DoTextureReadbacks = [ContextHandle = Context->GetOrCreateHandle()](FPCGContext*)
+			bool bHasPendingTextureReadbacks = false;
+			for (const FPCGTaggedData& TaggedData : Context->InputData.TaggedData)
 			{
-				TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin();
-				FPCGContext* ContextPtr = SharedHandle ? SharedHandle->GetContext() : nullptr;
-				if (!ContextPtr)
+				if (const UPCGTexture2DSingleBaseData* TextureData = Cast<UPCGTexture2DSingleBaseData>(TaggedData.Data))
 				{
-					return true;
-				}
-
-				bool bAllComplete = true;
-				for (const FPCGTaggedData& TaggedData : ContextPtr->InputData.TaggedData)
-				{
-					if (const UPCGTexture2DSingleBaseData* TextureData = Cast<UPCGTexture2DSingleBaseData>(TaggedData.Data))
+					if (!TextureData->IsReadbackComplete())
 					{
-						if (!TextureData->IsReadbackComplete())
+						bHasPendingTextureReadbacks = true;
+						break;
+					}
+				}
+			}
+
+			if (bHasPendingTextureReadbacks)
+			{
+				auto DoTextureReadbacks = [ContextHandle = Context->GetOrCreateHandle()](FPCGContext*)
+				{
+					TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin();
+					FPCGContext* ContextPtr = SharedHandle ? SharedHandle->GetContext() : nullptr;
+					if (!ContextPtr)
+					{
+						return true;
+					}
+
+					bool bAllComplete = true;
+					for (const FPCGTaggedData& TaggedData : ContextPtr->InputData.TaggedData)
+					{
+						if (const UPCGTexture2DSingleBaseData* TextureData = Cast<UPCGTexture2DSingleBaseData>(TaggedData.Data))
 						{
-#if WITH_EDITOR
-							if (ContextPtr->Node && ContextPtr->GetStack() && ContextPtr->ExecutionSource.IsValid())
+							if (!TextureData->IsReadbackComplete())
 							{
-								ContextPtr->ExecutionSource->GetExecutionState().GetInspection().NotifyGPUToCPUReadback(ContextPtr->Node, ContextPtr->GetStack());
-							}
+#if WITH_EDITOR
+								if (ContextPtr->Node && ContextPtr->GetStack() && ContextPtr->ExecutionSource.IsValid())
+								{
+									ContextPtr->ExecutionSource->GetExecutionState().GetInspection().NotifyGPUToCPUReadback(ContextPtr->Node, ContextPtr->GetStack());
+								}
 #endif
 
-							if (!TextureData->RequestCPUReadback())
-							{
-								bAllComplete = false;
+								if (!TextureData->RequestCPUReadback())
+								{
+									bAllComplete = false;
+								}
 							}
 						}
 					}
+
+					return bAllComplete;
+				};
+
+				FPCGScheduleGenericParams Params(DoTextureReadbacks, Context->ExecutionSource.Get());
+				Params.bCanExecuteOnlyOnMainThread = true;
+
+				const FPCGTaskId TextureReadbackTaskId = Context->ScheduleGeneric(Params);
+				if (ensure(TextureReadbackTaskId != InvalidPCGTaskId))
+				{
+					Context->DynamicDependencies.Add(TextureReadbackTaskId);
+					return false;
 				}
-
-				return bAllComplete;
-			};
-
-			FPCGScheduleGenericParams Params(DoTextureReadbacks, Context->ExecutionSource.Get());
-			Params.bCanExecuteOnlyOnMainThread = true;
-
-			const FPCGTaskId TextureReadbackTaskId = Context->ScheduleGeneric(Params);
-			if (ensure(TextureReadbackTaskId != InvalidPCGTaskId))
-			{
-				Context->DynamicDependencies.Add(TextureReadbackTaskId);
-				bAnyReadbackScheduled = true;
 			}
-		}
-
-		if (bAnyReadbackScheduled)
-		{
-			// Sleep until the scheduled tasks complete.
-			return false;
 		}
 	}
 
