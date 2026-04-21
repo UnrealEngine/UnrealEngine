@@ -63,7 +63,10 @@ void ACompiledSection::Serialize(FArchive& Ar)
 	 * as both actor will end-up with the same lifecycle in World Partition. */
 	if (Ar.IsSaving())
 	{
-		DetachFromActor(FDetachmentTransformRules::KeepRelativeTransform);
+		if (Ar.IsPersistent() && !Ar.IsTransacting())
+		{
+			DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+		}
 	}
 
 	Super::Serialize(Ar);
@@ -196,7 +199,7 @@ void ACompiledSection::PostRegisterAllComponents()
 {
 	if (Parent.IsValid())
 	{
-		AttachToActor(Parent.Get(), FAttachmentTransformRules::KeepRelativeTransform);
+		AttachToActor(Parent.Get(), FAttachmentTransformRules::KeepWorldTransform);
 #if WITH_EDITORONLY_DATA
 		bLockLocation = true;
 #endif // WITH_EDITORONLY_DATA
@@ -247,22 +250,7 @@ void ACompiledSection::GetStreamingBounds(FBox& OutRuntimeBounds, FBox& OutEdito
 	}
 	else
 	{
-		FBox Bounds(EForceInit::ForceInit);
-		for (UStaticMesh* StaticMesh : GetStaticMeshes())
-		{
-			if (StaticMesh && !StaticMesh->GetBoundingBox().GetExtent().Equals(FVector::ZeroVector))
-			{
-				Bounds += StaticMesh->GetBoundingBox();
-			}
-		}
-		for (UMeshPartitionCollisionComponent* CollisionComponent : GetCollisionComponents())
-		{
-			if (CollisionComponent)
-			{
-				Bounds += CollisionComponent->GetStreamingBounds();
-			}
-		}
-		OutRuntimeBounds = OutEditorBounds = Bounds;
+		Super::GetStreamingBounds(OutRuntimeBounds, OutEditorBounds);
 	}
 }
 
