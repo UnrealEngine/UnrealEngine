@@ -52,6 +52,10 @@ class UMaterialEditorOptions : public UObject
 	/** Preview mesh used in material editor viewport */
 	UPROPERTY(EditAnywhere, config, Category=Options, meta=(AllowedClasses="/Script/Engine.StaticMesh,/Script/Engine.SkeletalMesh", ExactClass="true"))
 	FSoftObjectPath PreviewMesh;
+	
+	/** Active material slots on the preview mesh, by default slot 0 is active */
+	UPROPERTY(EditAnywhere, config, Category=Options)
+	TSet<uint32> PreviewMeshMaterialSlots = {0};
 
 public:
 	UNREALED_API static UMaterialEditorOptions* Get();

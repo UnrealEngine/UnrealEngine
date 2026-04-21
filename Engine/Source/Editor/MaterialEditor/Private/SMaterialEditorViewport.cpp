@@ -19,6 +19,7 @@
 #include "MaterialEditor/PreviewMaterial.h"
 #include "Materials/MaterialExpressionUserSceneTexture.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Misc/EnumerateRange.h"
 #include "Engine/StaticMesh.h"
 #include "SceneInterface.h"
 #include "Engine/Selection.h"
@@ -356,10 +357,11 @@ void SMaterialEditor3DPreviewViewport::RefreshViewport()
 
 bool SMaterialEditor3DPreviewViewport::SetPreviewAsset(UObject* InAsset)
 {
+	UMaterialEditorOptions* MaterialEditorOptions = UMaterialEditorOptions::Get();
 	if (MaterialEditorPtr.IsValid() && !MaterialEditorPtr.Pin()->ApproveSetPreviewAsset(InAsset))
 	{
 		//If an invalid object is selected, revert usage to default asset.
-		if (UMaterialEditorOptions* MaterialEditorOptions = UMaterialEditorOptions::Get())
+		if (MaterialEditorOptions)
 		{
 			InAsset = MaterialEditorOptions->GetPreviewMesh();
 		}
@@ -466,18 +468,20 @@ bool SMaterialEditor3DPreviewViewport::SetPreviewAsset(UObject* InAsset)
 		if (UStaticMesh* SM = Cast<UStaticMesh>(InAsset))
 		{
 			const TArray<FStaticMaterial>& StaticMatInfos = SM->GetStaticMaterials();
-			for (const FStaticMaterial& Slot : StaticMatInfos)
+			for (const TConstEnumerateRef<FStaticMaterial> Slot : EnumerateRange(StaticMatInfos))
 			{
-				MaterialSlots.Add({ Slot.MaterialSlotName, Slot.MaterialInterface, true });
+				const bool bEnabled = MaterialEditorOptions ? MaterialEditorOptions->PreviewMeshMaterialSlots.Contains(Slot.GetIndex()) : true;
+				MaterialSlots.Add({ Slot->MaterialSlotName, Slot->MaterialInterface, bEnabled});
 			}
 			bValidMesh = true;
 		}
 		else if (USkeletalMesh* SK = Cast<USkeletalMesh>(InAsset))
 		{
 			const TArray<FSkeletalMaterial>& SkeletalMatInfos = SK->GetMaterials();
-			for (const FSkeletalMaterial& Slot : SkeletalMatInfos)
+			for (const TConstEnumerateRef<FSkeletalMaterial> Slot : EnumerateRange(SkeletalMatInfos))
 			{
-				MaterialSlots.Add({ Slot.MaterialSlotName, Slot.MaterialInterface, true });
+				const bool bEnabled = MaterialEditorOptions ? MaterialEditorOptions->PreviewMeshMaterialSlots.Contains(Slot.GetIndex()) : true;
+				MaterialSlots.Add({ Slot->MaterialSlotName, Slot->MaterialInterface, bEnabled });
 			}
 			bValidMesh = true;
 		}
@@ -487,7 +491,7 @@ bool SMaterialEditor3DPreviewViewport::SetPreviewAsset(UObject* InAsset)
 			if (PreviewPrimType != TPT_None)
 			{
 				// Save the preview mesh as default
-				if (UMaterialEditorOptions* MaterialEditorOptions = UMaterialEditorOptions::Get())
+				if (MaterialEditorOptions)
 				{
 					MaterialEditorOptions->SetPreviewMesh(InAsset);
 				}
@@ -788,6 +792,18 @@ void SMaterialEditor3DPreviewViewport::SetPreviewMaterial(UMaterialInterface* In
 				for (int32 SlotIndex = 0; SlotIndex < NumMaterialSlots; SlotIndex++)
 				{
 					PreviewMeshComponent->OverrideMaterials[SlotIndex] = MaterialSlots[SlotIndex].bSlotEnabled ? PreviewMaterial : nullptr;
+					
+					if (UMaterialEditorOptions* MaterialEditorOptions = UMaterialEditorOptions::Get())
+					{
+						if (MaterialSlots[SlotIndex].bSlotEnabled)
+						{
+							MaterialEditorOptions->PreviewMeshMaterialSlots.Add(SlotIndex);
+						}
+						else
+						{
+							MaterialEditorOptions->PreviewMeshMaterialSlots.Remove(SlotIndex);
+						}
+					}
 				}
 				PreviewMeshComponent->MarkRenderStateDirty();
 			}
