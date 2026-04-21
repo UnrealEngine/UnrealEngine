@@ -889,7 +889,8 @@ FText UEnum::GetDisplayNameTextByIndex(int32 NameIndex) const
 	}
 	else
 	{
-		NativeDisplayName = FName::NameToDisplayString(RawName, false);
+		const FString AuthoredName = GetAuthoredNameStringByIndex(NameIndex);
+		NativeDisplayName = FName::NameToDisplayString(AuthoredName, false);
 	}
 
 	if (!NativeDisplayName.IsEmpty())
@@ -903,7 +904,7 @@ FText UEnum::GetDisplayNameTextByIndex(int32 NameIndex) const
 		return (*EnumDisplayNameFn)(NameIndex);
 	}
 
-	return FText::FromString(GetNameStringByIndex(NameIndex));
+	return FText::FromString(MoveTemp(RawName));
 }
 
 FText UEnum::GetDisplayNameTextByValue(int64 Value) const
