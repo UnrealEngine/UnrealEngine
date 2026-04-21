@@ -45,48 +45,35 @@ public:
 	}
 
 #if !PLATFORM_TVOS
-	static UNMutableNotificationContent* CreateNotificationContent(const FText& Title, const FText& Body, const FText& Action, const FString& ActivationEvent, uint32 BadgeNumber)
+	static UNMutableNotificationContent* CreateNotificationContent(NSString* NotificationTitle, NSString* NotificationBody, NSString* ActivationEventString, uint32 BadgeNumber)
 	{
 		UNMutableNotificationContent* Content = [UNMutableNotificationContent new];
 		if(Content != nil)
 		{
-			if(!Title.IsEmpty())
+			if(NotificationTitle != nil)
 			{
-				NSString* NotificationTitle = [NSString stringWithFString:Title.ToString()];
-				if(NotificationTitle != nil)
-				{
-					Content.title = NotificationTitle;
-				}
+				Content.title = NotificationTitle;
 			}
-			
-			if(!Body.IsEmpty())
+
+			if(NotificationBody != nil)
 			{
-				NSString* NotificationBody = [NSString stringWithFString:Body.ToString()];
-				if(NotificationBody != nil)
-				{
-					Content.body = NotificationBody;
-				}
+				Content.body = NotificationBody;
 			}
-			
+
 			NSNumber* BadgeNSNumber = [NSNumber numberWithInt:BadgeNumber];
 			Content.badge = BadgeNSNumber;
 			Content.sound = [UNNotificationSound defaultSound];
-			
-			if(!ActivationEvent.IsEmpty())
+
+			if(ActivationEventString != nil)
 			{
-				NSString* ActivationEventString = [NSString stringWithFString:ActivationEvent];
-				NSString* LocalString = [NSString stringWithFString:FString("Local")];
-				if (ActivationEventString != nil && LocalString != nil)
+				NSDictionary* Dict = [NSDictionary dictionaryWithObjectsAndKeys: ActivationEventString, @"ActivationEvent", @"Local", @"NotificationType", nil];
+				if (Dict != nil)
 				{
-					NSDictionary* Dict = [NSDictionary dictionaryWithObjectsAndKeys: ActivationEventString, @"ActivationEvent", LocalString, @"NotificationType", nil];
-					if (Dict != nil)
-					{
-						Content.userInfo = Dict;
-					}
+					Content.userInfo = Dict;
 				}
 			}
 		}
-		
+
 		return Content;
 	}
 	static UNCalendarNotificationTrigger* CreateCalendarNotificationTrigger(const FDateTime& FireDateTime, bool LocalTime)
@@ -166,17 +153,17 @@ int32 FIOSLocalNotificationService::ScheduleLocalNotificationAtTimeOverrideId(co
 		return -1;
 	}
 
-	//Create local copies of these for the block to capture
+	//Convert FText/FString to NSString on the calling thread (which has the game thread task tag scope)
+	//before dispatching to the GCD main queue where UE thread tags are not set.
+	NSString* NotificationTitle = Title.IsEmpty() ? nil : [NSString stringWithFString:Title.ToString()];
+	NSString* NotificationBody = Body.IsEmpty() ? nil : [NSString stringWithFString:Body.ToString()];
+	NSString* ActivationEventString = ActivationEvent.IsEmpty() ? nil : [NSString stringWithFString:ActivationEvent];
 	FDateTime FireDateTimeCopy = FireDateTime;
-	FText TitleCopy = Title;
-	FText BodyCopy = Body;
-	FText ActionCopy = Action;
-	FString ActivationEventCopy = ActivationEvent;
 	const int32 CurrentNotificationId = IdOverride;
 
 	//have to schedule notification on main thread queue
 	dispatch_async(dispatch_get_main_queue(), ^{
-		UNMutableNotificationContent* Content = FIOSLocalNotificationModule::CreateNotificationContent(TitleCopy, BodyCopy, ActionCopy, ActivationEventCopy, 1);
+		UNMutableNotificationContent* Content = FIOSLocalNotificationModule::CreateNotificationContent(NotificationTitle, NotificationBody, ActivationEventString, 1);
 		UNCalendarNotificationTrigger* Trigger = FIOSLocalNotificationModule::CreateCalendarNotificationTrigger(FireDateTimeCopy, LocalTime);
 		
 		UNNotificationRequest *Request = [UNNotificationRequest requestWithIdentifier:@(CurrentNotificationId).stringValue content:Content trigger:Trigger];
@@ -203,13 +190,13 @@ int32 FIOSLocalNotificationService::ScheduleLocalNotificationBadgeAtTime(const F
 		return -1;
 	}
 
+	NSString* ActivationEventString = ActivationEvent.IsEmpty() ? nil : [NSString stringWithFString:ActivationEvent];
 	FDateTime FireDateTimeCopy = FireDateTime;
-	FString ActivationEventCopy = ActivationEvent;
 	int32 CurrentNotificationId = NotificationNumber++;
-	
+
 	//have to schedule notification on main thread queue
 	dispatch_async(dispatch_get_main_queue(), ^{
-		UNMutableNotificationContent* Content = FIOSLocalNotificationModule::CreateNotificationContent(FText(), FText(), FText(), ActivationEventCopy, 1);
+		UNMutableNotificationContent* Content = FIOSLocalNotificationModule::CreateNotificationContent(nil, nil, ActivationEventString, 1);
 		UNCalendarNotificationTrigger* Trigger = FIOSLocalNotificationModule::CreateCalendarNotificationTrigger(FireDateTime, LocalTime);
 		
 		UNNotificationRequest *Request = [UNNotificationRequest requestWithIdentifier:@(CurrentNotificationId).stringValue content:Content trigger:Trigger];
