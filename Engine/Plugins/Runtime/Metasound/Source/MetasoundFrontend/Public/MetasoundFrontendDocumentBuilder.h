@@ -35,18 +35,12 @@ namespace Metasound::Frontend
 {
 	// Forward Declarations
 	class INodeTemplate;
-	class INodeUpdateTransform;
-	struct FMetaSoundClassInfo;
+
 	using FNodePredicateFunctionRef = TFunctionRef<bool(const FMetasoundFrontendNode&)>;
 	using FConstClassAndNodeFunctionRef = TFunctionRef<void(const FMetasoundFrontendClass&, const FMetasoundFrontendNode&)>;
 	using FConstClassAndNodeAndPageIDFunctionRef = TFunctionRef<void(const FMetasoundFrontendClass&, const FMetasoundFrontendNode&, const FGuid&)>;
 	using FFinalizeNodeFunctionRef = TFunctionRef<void(FMetasoundFrontendNode&, const Metasound::Frontend::FNodeRegistryKey&)>;
-	using FVertexNameAndType = TTuple<FName, FName>;
 
-	namespace NodeReplacement
-	{
-		struct FNodeInstanceReplacementData;
-	}
 	enum class EInvalidEdgeReason : uint8
 	{
 		None = 0,
@@ -109,6 +103,18 @@ namespace Metasound::Frontend
 		// Optional builder to copy node ids from instead of regenerating
 		const FMetaSoundFrontendDocumentBuilder* ReferencedBuilder = nullptr;
 	};
+
+#if WITH_EDITORONLY_DATA
+	enum class UE_EXPERIMENTAL(5.7, "Node update transforms are experimental") UE_API EAutoUpdateEligibility : uint8
+	{
+		None = 0,
+		Ineligible,
+		Eligible_MinorVersionUpdate,
+		Eligible_InterfaceChange,
+		Eligible_NodeUpdateTransform,
+		COUNT
+	};
+#endif // WITH_EDITORONLY_DATA
 } // namespace Metasound::Frontend
 
 
@@ -245,11 +251,9 @@ public:
 	// Adds a graph page to the given builder's document
 	UE_API const FMetasoundFrontendGraph& AddGraphPage(const FGuid& InPageID, bool bDuplicateLastGraph, bool bSetAsBuildGraph = true);
 
-	// Applying node instance replacement data for node update transforms/autoupdate 
-	UE_INTERNAL void ApplyNodeInstanceReplacementData(Metasound::Frontend::NodeReplacement::FNodeInstanceReplacementData&& InInstanceData,  const FGuid& InNodeID, const FGuid* InPageID = nullptr, TArray<Metasound::Frontend::FVertexNameAndType>* OutDisconnectedInputs=nullptr, TArray<Metasound::Frontend::FVertexNameAndType>* OutDisconnectedOutputs=nullptr);
-
-	// Capture node replacement data for the existing node (connections, defaults, configuration, etc.)
-	UE_INTERNAL Metasound::Frontend::NodeReplacement::FNodeInstanceReplacementData CaptureNodeInstanceReplacementData(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
+	// Apply the registered node update transform to all nodes of the given dependency
+	UE_EXPERIMENTAL(5.7, "Node update transforms are experimental")
+	UE_API void ApplyDependencyUpdateTransform(const Metasound::Frontend::FNodeClassRegistryKey& InNodeClassKey);
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
@@ -263,14 +267,14 @@ public:
 	UE_API bool CanAddEdge(const FMetasoundFrontendEdge& InEdge, const FGuid* InPageID = nullptr) const;
 
 #if WITH_EDITORONLY_DATA
-	// Returns whether the node is eligible for auto-updating. Eligibility reasons include
-	// minor version revision, node update transform found,
-	// or the interface has changed, but no higher major revision is available.
-	// Can return true if the interface has changed but with only cosmetic
+	// Returns whether the node is eligible for auto-updating and reason for eligibility (i.e.
+	// has undergone minor version revision, node update transform found,
+	// or the interface has changed, but no higher major revision is available).
+	// Can return eligible if the interface has changed but with only cosmetic
 	// differences (ex. DisplayName only used in editor) but no runtime
 	// behavior has been modified.
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-	UE_INTERNAL UE_API bool CanAutoUpdate(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
+	UE_INTERNAL UE_API Metasound::Frontend::EAutoUpdateEligibility CanAutoUpdate(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 
@@ -307,8 +311,6 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	
 #if WITH_EDITORONLY_DATA
-	// Returns whether the node's interface is functionally the same as the node's class interface.
-	UE_INTERNAL bool NodeInterfaceMatchesClassInterface(const FGuid& InNodeID, const FGuid& InPageID) const;
 	// Fills out the provided ClassInterfaceUpdate struct with the differences between
 	// the registry's version of the class interface and that of the node.
 	// Returns whether or not the interface was found in the registry.
@@ -653,11 +655,12 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	UE_API bool RemoveNodeInputDefault(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID = nullptr);
 	UE_API bool RemoveUnusedDependencies();
-
+	
+	using FVertexNameAndType = TTuple<FName, FName>;
 	// Replaces existing dependency with a new one. Removes all nodes using this class, and readds nodes with new class, 
 	// trying to maintain existing connections (based on name/data type) and data. 
 	// Optionally report disconnected inputs and outputs
-	UE_API bool ReplaceDependency(const Metasound::Frontend::FNodeClassRegistryKey& OldClass, const Metasound::Frontend::FNodeClassRegistryKey& NewClass, TArray<Metasound::Frontend::FVertexNameAndType>* OutDisconnectedInputs = nullptr, TArray<Metasound::Frontend::FVertexNameAndType>* OutDisconnectedOutputs = nullptr);
+	UE_API bool ReplaceDependency(const Metasound::Frontend::FNodeClassRegistryKey& OldClass, const Metasound::Frontend::FNodeClassRegistryKey& NewClass, TArray<FVertexNameAndType>* OutDisconnectedInputs = nullptr, TArray<FVertexNameAndType>* OutDisconnectedOutputs = nullptr);
 
 	UE_API bool ResetGraphInputDefault(FName InputName);
 #if WITH_EDITORONLY_DATA
@@ -901,6 +904,47 @@ private:
 
 	const FMetasoundFrontendNode* AddNodeByClassInternal(FMetasoundFrontendClass&& InClass, FGuid InNodeID, const FGuid* InPageID);
 
+	struct FInputConnectionInfo
+	{
+		// Handle of connected output vertex
+		FMetasoundFrontendVertexHandle ConnectedOutput;
+		// Name and data type of node input vertex
+		FName Name;
+		FName DataType;
+		FMetasoundFrontendLiteral DefaultValue;
+		bool bLiteralSet = false;
+	};
+
+	struct FOutputConnectionInfo
+	{
+		// Handles of connected input vertices
+		TArray<FMetasoundFrontendVertexHandle> ConnectedInputs;
+		// Name and data type of node output vertex
+		FName Name;
+		FName DataType;
+	};
+
+	// Map of input name/type to input info
+	using FInputConnections = TMap<FVertexNameAndType, FInputConnectionInfo>;
+	// Map of output name/type to connected inputs
+	using FOutputConnections = TMap<FVertexNameAndType, FOutputConnectionInfo>;
+	struct FNodeInstanceReplacementData
+	{
+#if WITH_EDITOR
+		FMetasoundFrontendNodeStyle Style;
+#endif // WITH_EDITOR
+
+		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration;
+		TInstancedStruct<FMetasoundFrontendClassInterface> ClassInterfaceOverride;
+		FInputConnections InputConnections;
+		FOutputConnections OutputConnections;
+		FGuid NodeID;
+		FGuid PageID;
+	};
+
+	void ApplyNodeInstanceReplacementData(FMetasoundFrontendNode& InReplacementNode, FNodeInstanceReplacementData&& InInstanceData, TArray<FVertexNameAndType>* OutDisconnectedInputs=nullptr, TArray<FVertexNameAndType>* OutDisconnectedOutputs=nullptr);
+	FNodeInstanceReplacementData CaptureNodeInstanceReplacementData(FMetasoundFrontendNode& InOriginalNode, const FGuid* InPageID = nullptr);
+
 	void BeginBuilding(TSharedPtr<Metasound::Frontend::FDocumentModifyDelegates> Delegates = {}, bool bPrimeCache = false);
 
 	// Conforms GraphOutput node's ClassID, Access & Data Type with the GraphOutput.
@@ -933,11 +977,6 @@ private:
 	UE_API FMetasoundFrontendDocument& GetDocumentChecked() const;
 	UE_API IMetaSoundDocumentInterface& GetDocumentInterfaceChecked() const;
 
-	// In place dependency replacement of a dependency with a new dependency at the same index with the same ID
-	// For internal use only as a bit of a backdoor for updating multiple nodes of dependency that requires an in place update
-	// so subsequent updates use the new dependency but without having to Remove and Add the old dependency and all its nodes at once
-	// Returns new dependency
-	UE_INTERNAL const FMetasoundFrontendClass* ReplaceDependencyInternal(const FMetasoundFrontendClass& OldDependency, FMetasoundFrontendClass NewDependency);
 	void RemoveSwapDependencyInternal(int32 Index);
 
 	bool SpliceVariableNodeFromStack(const FGuid& InNodeID, const FGuid& InPageID);

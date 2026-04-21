@@ -8,7 +8,7 @@ namespace Metasound
 {
 	namespace StandardNodes
 	{
-		METASOUNDSTANDARDNODES_API extern const FLazyName Namespace;
-		METASOUNDSTANDARDNODES_API extern const FLazyName AudioVariant;
+		METASOUNDSTANDARDNODES_API extern const FName Namespace;
+		METASOUNDSTANDARDNODES_API extern const FName AudioVariant;
 	}
 }

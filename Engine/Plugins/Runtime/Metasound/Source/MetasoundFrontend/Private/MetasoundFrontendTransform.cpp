@@ -13,8 +13,7 @@
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendDocumentController.h"
 #include "MetasoundFrontendDocumentIdGenerator.h"
-#include "MetasoundFrontendDocumentVersioning.h"
-#include "MetasoundFrontendNodeUpdateTransform.h"
+#include "MetasoundFrontendRegistries.h"
 #include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundLog.h"
 #include "MetasoundTrace.h"
@@ -24,10 +23,12 @@ namespace Metasound
 {
 	namespace Frontend
 	{
+#define	METASOUND_VERSIONING_LOG(Verbosity, Format, ...) if (DocumentTransform::bVersioningLoggingEnabled) { UE_LOG(LogMetaSound, Verbosity, Format, ##__VA_ARGS__); }
+
 		namespace DocumentTransform
 		{
-		bool bVersioningLoggingEnabled = true;
-			
+			bool bVersioningLoggingEnabled = true;
+
 #if WITH_EDITOR
 			FGetNodeDisplayNameProjection NodeDisplayNameProjection = [] (const FNodeHandle&) { return FText(); };
 
@@ -503,6 +504,7 @@ namespace Metasound
 		bool FAutoUpdateRootGraph::Transform(FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform)
 		{
 			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FAutoUpdateRootGraph::Transform);
+			bool bDidEdit = false;
 			
 			// If document config provided, run configure
 			if (TConstStructView<FMetaSoundFrontendDocumentTemplate> DocTemplate = InOutBuilderToTransform.GetConstDocumentTemplate(); DocTemplate.IsValid())
@@ -514,184 +516,123 @@ namespace Metasound
 				InOutBuilderToTransform.SynchronizeDependencyMetadata();
 			}
 
-			// Update external node dependencies
+			// Update external node dependencies until there are no more updates
+			// (A node could need a minor version update, then an update transform, 
+			// and then updated to another minor version which would require multiple passes).
 			// This should be run post document configuration as well as a template's implementing code may
 			// or may not be updated to generate newest dependencies.
-			return UpdateExternalDependencies(InOutBuilderToTransform);
-		}
+			bool bUpdated = true;
+			while (bUpdated)
+			{
+				bUpdated = false;
+				bUpdated |= UpdateExternalDependencies(InOutBuilderToTransform);
+				bDidEdit |= bUpdated;
+			}
 
-		bool FAutoUpdateRootGraph::CanAutoUpdate(const FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FGuid& InNodeID, const FGuid& InPageID)
-		{
-			// This logic should mirror logic in FAutoUpdateRootGraph::UpdateExternalDependencies
-			const FMetasoundFrontendNode* Node = InOutBuilderToTransform.FindNode(InNodeID, &InPageID);
-			if (!Node)
-			{
-				return false;
-			}
-			const FMetasoundFrontendClass* Class = InOutBuilderToTransform.FindDependency(Node->ClassID);
-			if (!Class)
-			{
-				return false;
-			}
-			
-			FMetaSoundClassInfo RegistryClassInfo;
-			if (ISearchEngine::Get().FindRegisteredClass(Class->Metadata.GetClassName(), Class->Metadata.GetVersion().Major, RegistryClassInfo))
-			{
-				// Minor version is same as registry version, but still require update if there are pending interface changes
-				if (RegistryClassInfo.Version == Class->Metadata.GetVersion())
-				{
-					if (HasInterfaceUpdate(InOutBuilderToTransform, InNodeID, InPageID))
-					{
-						return true;
-					}
-					// No interface update and already at same version as registry
-					return HasAutoAppliedCustomUpdateTransform(Class->Metadata.GetClassName(), Class->Metadata.GetVersion().Major);
-				}
-				// Minor version is not updated to registry minor version
-				return true;
-			}
-			// Check for autoapplied major version transform
-			return HasAutoAppliedCustomUpdateTransform(Class->Metadata.GetClassName(), Class->Metadata.GetVersion().Major);
-		}
-
-		bool FAutoUpdateRootGraph::HasAutoAppliedCustomUpdateTransform(const FMetasoundFrontendClassName& InClassName, int32 InMajorVersion)
-		{
-			if (const TSharedPtr<const FBaseNodeUpdateTransform> MajorCustomUpdateTransform = INodeClassRegistry::Get()->FindCustomNodeUpdateTransform(InClassName, InMajorVersion))
-			{
-				return MajorCustomUpdateTransform && MajorCustomUpdateTransform->ShouldAutoApply();
-			}
-			return false;
-		}
-		
-		bool FAutoUpdateRootGraph::HasInterfaceUpdate(const FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FGuid& InNodeID, const FGuid& InPageID)
-		{
-			constexpr bool bUseHighestMinorVersion = true;
-			constexpr bool bForceRegenerateClassInterfaceOverride = true;
-			FClassInterfaceUpdates InterfaceUpdates;
-		
-			InOutBuilderToTransform.DiffAgainstRegistryInterface(InNodeID, InPageID, bUseHighestMinorVersion, InterfaceUpdates, bForceRegenerateClassInterfaceOverride);
-			return InterfaceUpdates.ContainsChanges() || !InOutBuilderToTransform.NodeInterfaceMatchesClassInterface(InNodeID, InPageID);
-		}
-
-		// Update node to highest minor version for this major version. Even if the node is already at the highest minor version, there may be unversioned interface updates
-		bool FAutoUpdateRootGraph::ProcessMinorVersionUpdate(FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FNodeClassRegistryKey& InCurrentNodeKey, const FNodeClassRegistryKey& InHighestRegistryVersionKey, const FGuid& InNodeID, const FGuid& InPageID, FString* InOutAutoUpdateReasonString)
-		{
-			if (InHighestRegistryVersionKey.IsValid())
-			{
-				// The node is already at the highest minor version for this major version and cannot be updated further
-				if (InCurrentNodeKey.Version.Minor == InHighestRegistryVersionKey.Version.Minor)
-				{
-					// Check for interface update
-					if (HasInterfaceUpdate(InOutBuilderToTransform, InNodeID, InPageID))
-					{
-						TSharedRef<FBaseNodeUpdateTransform> Transform = MakeShared<FBaseNodeUpdateTransform>(InCurrentNodeKey);
-						Transform->Update(InOutBuilderToTransform, InNodeID, &InPageID);
-						if (InOutAutoUpdateReasonString)
-						{
-							*InOutAutoUpdateReasonString = TEXT("Interface change detected");
-						}
-						return true;
-					}
-					// Node is fully updated to the highest minor version and has no pending interface changes
-					return false;
-				}
-				else
-				{
-					// Out of date, so use default update transform to highest registry minor version
-					TSharedRef<FBaseNodeUpdateTransform> Transform = MakeShared<FBaseNodeUpdateTransform>(InHighestRegistryVersionKey);
-					Transform->Update(InOutBuilderToTransform, InNodeID, &InPageID);
-					if (InOutAutoUpdateReasonString)
-					{
-						*InOutAutoUpdateReasonString = TEXT("Default minor version update to ") + InHighestRegistryVersionKey.Version.ToString();
-					}
-					return true;
-				}
-			}
-			// It is possible the major version has been deprecated/removed, which is valid if there is an autoapplied major transform.
-			// But at this point there are no minor version updates that can be applied
-			return false;
-		}
-		
-		bool FAutoUpdateRootGraph::ProcessMajorVersionUpdate(FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FNodeClassRegistryKey& InCurrentNodeRegistryKey, const FGuid& InNodeID, const FGuid& InPageID, FNodeClassRegistryKey& OutNewNodeRegistryKey)
-		{
-			const TSharedPtr<const FBaseNodeUpdateTransform> Transform = INodeClassRegistry::Get()->FindCustomNodeUpdateTransform(InCurrentNodeRegistryKey.ClassName, InCurrentNodeRegistryKey.Version.Major);
-			if (Transform && Transform->ShouldAutoApply())
-			{
-				Transform->Update(InOutBuilderToTransform, InNodeID, &InPageID);
-				OutNewNodeRegistryKey = Transform->GetNewNodeClassKey();
-				return true;
-			}
-			// If there is not a custom major version update transform that can be autoapplied, there's no major update to be processed in autoupdate
-			return false;
+			return bDidEdit;
 		}
 
 		bool FAutoUpdateRootGraph::UpdateExternalDependencies(FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform)
 		{
-			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::Frontend::FAutoUpdateRootGraph::UpdateExternalDependencies);
-		
 			bool bDidEdit = false;
+			// <Old dependency, new dependency>
+			using FDependencyPair = TPair<FNodeClassRegistryKey, FNodeClassRegistryKey>;
+			TSet<FDependencyPair> DependenciesToUpdate;
+			TSet<FNodeClassRegistryKey> DependenciesToTransform;
+			
+			// Collect updates 
 			const FMetasoundFrontendGraphClass& RootGraph = InOutBuilderToTransform.GetConstDocumentChecked().RootGraph;
-			RootGraph.IterateGraphPages([this, &InOutBuilderToTransform, &bDidEdit](const FMetasoundFrontendGraph& Graph)
+			RootGraph.IterateGraphPages([&](const FMetasoundFrontendGraph& Graph)
 			{
 				const FGuid PageID = Graph.PageID;
-					
-				// Make a copy of info from node array because updates can modify the node array
-				using FNodeInfo = TPair<FGuid/*NodeID*/, FNodeClassRegistryKey/*NodeRegistryKey*/>;	
-				TArray<FNodeInfo> NodeInfos;
 				InOutBuilderToTransform.IterateNodesByClassType([&](const FMetasoundFrontendClass& Class, const FMetasoundFrontendNode& Node)
 				{
-					NodeInfos.Emplace(FNodeInfo(Node.GetID(), FNodeClassRegistryKey(Class.Metadata)));
-				}, EMetasoundFrontendClassType::External, &PageID);
+					const FNodeClassRegistryKey& NodeClassKey = FNodeClassRegistryKey(Class.Metadata);
 
-				for (const FNodeInfo& NodeInfo : NodeInfos)
-				{
-					const FGuid& NodeID = NodeInfo.Key;
-					FNodeClassRegistryKey CurrentNodeClassKey = NodeInfo.Value;
-					
-					// Process minor and major version updates until no more updates can be applied	
-					bool bUpdated = true;
-					while (bUpdated)
+					const bool bHasUpdated = UpdatedClasses.Contains(Class.ID);
+					const EAutoUpdateEligibility AutoUpdateReason = InOutBuilderToTransform.CanAutoUpdate(Node.GetID(), &PageID);
+					if (bHasUpdated || AutoUpdateReason == EAutoUpdateEligibility::Ineligible)
 					{
-						bUpdated = false;
-						
-						FMetaSoundClassInfo RegistryClassInfo;
-						ISearchEngine::Get().FindRegisteredClass(CurrentNodeClassKey.ClassName, CurrentNodeClassKey.Version.Major, RegistryClassInfo);
-						const FNodeClassRegistryKey RegistryClassKey = RegistryClassInfo.ToRegistryKey();
-						
-						FString AutoUpdateReasonLog;
-						if (ProcessMinorVersionUpdate(InOutBuilderToTransform, CurrentNodeClassKey, RegistryClassKey, NodeID, PageID, &AutoUpdateReasonLog))
-						{
-							METASOUND_VERSIONING_LOG(Display, TEXT("Auto-Updating '%s' node class '%s': %s"), *DebugAssetPath, *CurrentNodeClassKey.ToString(), *AutoUpdateReasonLog);
-							bUpdated = true;
-							bDidEdit |= true;
-							CurrentNodeClassKey = RegistryClassKey;
-						}
-						if (ProcessMajorVersionUpdate(InOutBuilderToTransform, CurrentNodeClassKey, NodeID, PageID, /*NewRegistryKey*/CurrentNodeClassKey))
-						{
-							METASOUND_VERSIONING_LOG(Display, TEXT("Auto-Updating '%s' node class '%s': Custom autoapplied major version update"), *DebugAssetPath, *CurrentNodeClassKey.ToString());
-							bUpdated = true;
-							bDidEdit |= true;
-						}
+						return;
 					}
-						
-					// Check that final node class is valid (matches something in the registry)
-					FMetaSoundClassInfo RegistryClassInfo;
-					if (!ISearchEngine::Get().FindRegisteredClass(CurrentNodeClassKey.ClassName, CurrentNodeClassKey.Version.Major, RegistryClassInfo))
+
+					UpdatedClasses.Add(Class.ID);
+
+					// Check if a updated minor version exists.
+					FMetaSoundClassInfo ClassInfoWithHighestMinorVersion;
+					const bool bFoundClassInSearchEngine = Frontend::ISearchEngine::Get().FindRegisteredClass(NodeClassKey.ClassName, NodeClassKey.Version.Major, ClassInfoWithHighestMinorVersion);
+
+					if (bFoundClassInSearchEngine && (ClassInfoWithHighestMinorVersion.Version > NodeClassKey.Version))
 					{
-						METASOUND_VERSIONING_LOG(Error, TEXT("Failure Auto-Updating '%s': Final node class '%s' does not exist in the registry"), *DebugAssetPath, *CurrentNodeClassKey.ToString());
+						const FMetasoundFrontendVersionNumber UpdateVersion = ClassInfoWithHighestMinorVersion.Version;
+
+						METASOUND_VERSIONING_LOG(Display, TEXT("Auto-Updating '%s' node class '%s': Newer version '%s' found."), *DebugAssetPath, *NodeClassKey.ClassName.ToString(), *UpdateVersion.ToString());
+						DependenciesToUpdate.Add(FDependencyPair(NodeClassKey, ClassInfoWithHighestMinorVersion.ToRegistryKey()));
+						bDidEdit |= true;
 					}
-					bDidEdit |= bUpdated;
-				}	
+					else if (AutoUpdateReason == EAutoUpdateEligibility::Eligible_InterfaceChange)
+					{
+						METASOUND_VERSIONING_LOG(Display, TEXT("Auto-Updating '%s' node class '%s (%s)': Interface change detected."), *DebugAssetPath, *NodeClassKey.ClassName.ToString(), *NodeClassKey.Version.ToString());
+						DependenciesToUpdate.Add(FDependencyPair(NodeClassKey, NodeClassKey));
+						bDidEdit |= true;
+					}
+					// Order is intentional; node must be updated to highest minor version before node update transform can be applied
+					else if (AutoUpdateReason == EAutoUpdateEligibility::Eligible_NodeUpdateTransform)
+					{
+						METASOUND_VERSIONING_LOG(Display, TEXT("Auto-Updating '%s' node class '%s (%s)': Node update transform found."), *DebugAssetPath, *NodeClassKey.ClassName.ToString(), *NodeClassKey.Version.ToString());
+						DependenciesToTransform.Add(NodeClassKey);
+						bDidEdit |= true;
+					}
+					else
+					{
+						DependenciesToUpdate.Add(FDependencyPair(NodeClassKey, NodeClassKey));
+					}
+				}, EMetasoundFrontendClassType::External, &PageID);
 			});
 			
-			if (bDidEdit)
+			// Apply dependency updates and log disconnections
+			for (const FDependencyPair& DependencyPair : DependenciesToUpdate)
 			{
-				InOutBuilderToTransform.RemoveUnusedDependencies();
-				InOutBuilderToTransform.SynchronizeDependencyMetadata();
+				using FVertexNameAndType = FMetaSoundFrontendDocumentBuilder::FVertexNameAndType;
+				TArray<FVertexNameAndType> DisconnectedInputs;
+				TArray<FVertexNameAndType> DisconnectedOutputs;
+				InOutBuilderToTransform.ReplaceDependency(DependencyPair.Key, DependencyPair.Value, &DisconnectedInputs, &DisconnectedOutputs);
+
+				// Log warnings for any disconnections
+				if (bLogWarningOnDroppedConnection)
+				{
+					if ((DisconnectedInputs.Num() > 0) || (DisconnectedOutputs.Num() > 0))
+					{
+						const FString NodeClassName = DependencyPair.Key.ClassName.ToString();
+						const FString NewClassVersion = DependencyPair.Value.Version.ToString();
+
+						for (const FVertexNameAndType& InputPin : DisconnectedInputs)
+						{
+							METASOUND_VERSIONING_LOG(Display, TEXT("Auto-Updating '%s' node class '%s (%s)': Previously connected input '%s' with data type '%s' no longer exists."),
+								*DebugAssetPath, *NodeClassName, *NewClassVersion, *InputPin.Get<0>().ToString(), *InputPin.Get<1>().ToString());
+						}
+
+						for (const FVertexNameAndType& OutputPin : DisconnectedOutputs)
+						{
+							METASOUND_VERSIONING_LOG(Display, TEXT("Auto-Updating '%s' node class '%s (%s)': Previously connected output '%s' with data type '%s' no longer exists."),
+								*DebugAssetPath, *NodeClassName, *NewClassVersion, *OutputPin.Get<0>().ToString(), *OutputPin.Get<1>().ToString());
+						}
+					}
+				}
 			}
+
+			// Apply dependency transforms 
+			for (const FNodeClassRegistryKey& NodeClassKey : DependenciesToTransform)
+			{
+				InOutBuilderToTransform.ApplyDependencyUpdateTransform(NodeClassKey);
+			}
+
+			InOutBuilderToTransform.RemoveUnusedDependencies();
+			InOutBuilderToTransform.SynchronizeDependencyMetadata();
+
 			return bDidEdit;
 		}
-		
+
 		bool FAutoUpdateRootGraph::Transform(FDocumentHandle InDocument)
 		{
 			return false;
