@@ -492,7 +492,7 @@ void PV::ImportHelper::AddDynamicMeshToCollection(
 void PV::ImportHelper::AddDynamicMeshVerticesToCollection(
 	const UE::Geometry::FDynamicMesh3& DynamicMesh,
 	const FBooleanVertexAttribute& Filter,
-	const FVector& VertexOffset,
+	const FTransform& VertexOffset,
 	FManagedArrayCollection& InOutCollection,
 	const FName TargetGroupName,
 	const FName TargetAttributeName
@@ -515,7 +515,7 @@ void PV::ImportHelper::AddDynamicMeshVerticesToCollection(
 	auto& Attribute = InOutCollection.AddAttribute<FVector3f>(TargetAttributeName, TargetGroupName);
 	for (int32 i = 0; i < VertexIndices.Num(); ++i)
 	{
-		Attribute[i] = FVector3f(DynamicMesh.GetVertex(VertexIndices[i]) + VertexOffset);
+		Attribute[i] = FVector3f(VertexOffset.TransformPosition(DynamicMesh.GetVertex(VertexIndices[i])));
 	}
 }
 

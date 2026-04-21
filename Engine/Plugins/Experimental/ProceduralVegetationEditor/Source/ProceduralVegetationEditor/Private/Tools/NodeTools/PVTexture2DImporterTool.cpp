@@ -3,6 +3,7 @@
 #include "PVTexture2DImporterTool.h"
 
 #include "Nodes/PVTexture2DImporterSettings.h"
+#include "Implementations/PVImporter_Texture2D.h"
 
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "HitProxies.h"
@@ -36,22 +37,6 @@ namespace PVTexture2DImporterTool
 	};
 
 	IMPLEMENT_HIT_PROXY(HPVRootPointProxy, HHitProxy)
-
-	template<typename Vector3dType = float, typename Vector2dType = float>
-	UE::Math::TVector<Vector3dType> UVToVec3(const UE::Math::TVector2<Vector2dType>& Vec2D, float Scale)
-	{
-		return UE::Math::TVector<Vector3dType>(0, Vec2D.X * Scale - Scale / 2.0, (1.0 - Vec2D.Y) * Scale + 25.0);
-	}
-
-	template<typename Vector2dType = float, typename Vector3dType = float>
-	UE::Math::TVector2<Vector2dType> Vec3ToUV(const UE::Math::TVector<Vector3dType>& Vec3D, float Scale)
-	{
-		if (FMath::IsNearlyZero(Scale))
-		{
-			return UE::Math::TVector2<Vector2dType>::ZeroVector;
-		}
-		return UE::Math::TVector2<Vector2dType>((Vec3D.Y + Scale / 2.0) / Scale, 1.0 - (Vec3D.Z - 25.0) / Scale);
-	}
 }
 
 UPVTexture2DImporterTool::UPVTexture2DImporterTool()
@@ -77,24 +62,24 @@ void UPVTexture2DImporterTool::Render(IToolsContextRenderAPI* RenderAPI)
 
 	const FPVImportTexture2DParams& ImportTexture2DParams = Texture2DImporterSettings->Params;
 
-	constexpr float ScaleFactor = 0.15f;
-	const float GizmoScale = ImportTexture2DParams.Scale * ScaleFactor;
+	const float GizmoScale = 10.f;
 	for (int32 PlantIndex = 0; PlantIndex < ImportTexture2DParams.PlantSettings.Num(); ++PlantIndex)
 	{
 		const FPVImportTexture2DPlantSettings& PlantSettings = ImportTexture2DParams.PlantSettings[PlantIndex];
-		const FVector3f RootPointPosition = UVToVec3(PlantSettings.RootPosition, ImportTexture2DParams.Scale);
+		const FVector RootPointPosition = PV::Texture2DImport::UVToWorld<double>(PlantSettings.RootPosition, PV::Texture2DImport::VisualizationScale) 
+			+ PV::Texture2DImport::VisualizationOffset;
 
 		PDI->SetHitProxy(new HPVRootPointProxy(PlantIndex, false));
-		PDI->DrawPoint(FVector(RootPointPosition), FColor::Blue, 0.2f * GizmoScale, SDPG_Foreground);
+		PDI->DrawPoint(RootPointPosition, FColor::Blue, 1.25f * GizmoScale, SDPG_Foreground);
 		PDI->SetHitProxy(nullptr);
 
 		const float RotationRad = FMath::DegreesToRadians(PlantSettings.Rotation);
 		const FVector RotationDir(0.f, -FMath::Sin(RotationRad), FMath::Cos(RotationRad));
-		const FVector RotationGizmoEndPoint = FVector(RootPointPosition) + RotationDir * GizmoScale;
+		const FVector RotationGizmoEndPoint = RootPointPosition + RotationDir * GizmoScale;
 
-		PDI->DrawLine(FVector(RootPointPosition), RotationGizmoEndPoint, FColor::Orange, SDPG_Foreground, 0.025f * GizmoScale);
+		PDI->DrawLine(RootPointPosition, RotationGizmoEndPoint, FColor::Orange, SDPG_Foreground, 0.05f * GizmoScale);
 		PDI->SetHitProxy(new HPVRootPointProxy(PlantIndex, true));
-		PDI->DrawPoint(RotationGizmoEndPoint, FColor::Orange, 0.15f * GizmoScale, SDPG_Foreground);
+		PDI->DrawPoint(RotationGizmoEndPoint, FColor::Orange, 1.1f * GizmoScale, SDPG_Foreground);
 		PDI->SetHitProxy(nullptr);
 	}
 }
@@ -160,8 +145,8 @@ void UPVTexture2DImporterTool::OnClickDrag(const FInputDeviceRay& DragPos)
 		return;
 	}
 
-	const float Scale = Settings->Params.Scale;
-	const FVector2f HitPointUV = Vec3ToUV(FVector3f(WorldRay.PointAt(T)), Scale);
+	const FVector3f WorldPos = FVector3f(WorldRay.PointAt(T) - PV::Texture2DImport::VisualizationOffset);
+	const FVector2f HitPointUV = PV::Texture2DImport::WorldToUV(WorldPos, PV::Texture2DImport::VisualizationScale);
 
 	FPVImportTexture2DPlantSettings& PlantSettings = Settings->Params.PlantSettings[DraggedPlantIndex];
 
