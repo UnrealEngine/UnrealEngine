@@ -23,10 +23,8 @@ static const float GDepthBias = 0.001f;
 struct FVelocityInterpsVSToPS
 {
 #if !TRANSLUCENCY_VELOCITY_FROM_DEPTH
-#if STEREO_MOTION_VECTORS
-	// float3(ScreenPos.xyzw)
+	// float4(ScreenPos.xyzw)
 	float4 PackedVelocityA : TEXCOORD6;
-#endif
 	// float4(PrevScreenPos.xyzw)
 	float4 PackedVelocityC : TEXCOORD7;
 #endif
@@ -86,17 +84,15 @@ void MainVertexShader(
 	{
 		// compute the old screen pos with the old world position and the old camera matrix
 		float4 PrevScreenPosObj = mul(float4(PrevTranslatedWorldPosition.xyz, 1), ResolvedView.PrevTranslatedWorldToClip);
-		Output.Position = INVARIANT(mul(float4(TranslatedWorldPosition.xyz, 1), ResolvedView.TranslatedWorldToClip));
-
-#if STEREO_MOTION_VECTORS
-		Output.Interps.PackedVelocityA = Output.Position;
-#endif
+		float4 ScreenPos = mul(float4(TranslatedWorldPosition.xyz, 1), ResolvedView.TranslatedWorldToClip);
+		Output.Position = ScreenPos;
 
 #if USE_GLOBAL_CLIP_PLANE
 		OutGlobalClipPlaneDistance = dot(ResolvedView.GlobalClippingPlane, float4(TranslatedWorldPosition.xyz, 1));
 #endif
 
 #if !TRANSLUCENCY_VELOCITY_FROM_DEPTH
+		Output.Interps.PackedVelocityA = INVARIANT(ScreenPos);
 		Output.Interps.PackedVelocityC = INVARIANT(PrevScreenPosObj);
 #endif
 	}
@@ -141,7 +137,7 @@ void MainPixelShader(
 	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(Input.FactoryInterpolants, SvPosition);
 	FPixelMaterialInputs PixelMaterialInputs;
 
-#if STEREO_MOTION_VECTORS
+#if !TRANSLUCENCY_VELOCITY_FROM_DEPTH
 	float4 ScreenPosition = Input.PackedVelocityA;
 #else
 	float4 ScreenPosition = SvPositionToResolvedScreenPosition(SvPosition);
