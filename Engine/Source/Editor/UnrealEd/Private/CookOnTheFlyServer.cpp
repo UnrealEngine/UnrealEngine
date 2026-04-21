@@ -1884,22 +1884,84 @@ void UCookOnTheFlyServer::SetLoadBusy(bool bInLoadBusy)
 			FLoadQueue& LoadQueue = PackageDatas->GetLoadQueue();
 #if !NO_LOGGING
 			FMsg::Logf(__FILE__, __LINE__, LogCook.GetCategoryName(), CookerIdleWarningSeverity,
-				TEXT("Cooker has been blocked from loading the current packages for %.0f seconds. %d packages in the loadqueue:"),
+				TEXT("Cooker has been blocked from loading the current packages for %.0f seconds. %d packages in the loadqueue."),
 				(float)(CurrentTime - LoadBusyStartTimeSeconds), LoadQueue.Num());
 #endif
-			for (FPackageData* PackageData : LoadQueue)
+			UE_LOGF(LogCook, Display, "%d packages in ReadyForLoads:", LoadQueue.ReadyForLoads.Num());
+			DisplayCount = 0;
+			for (TRefCountPtr<FPackagePreloader>& Preloader : LoadQueue.ReadyForLoads)
 			{
-				if (DisplayCount == DisplayMax)
+				FPackageData& PackageData(Preloader->GetPackageData());
+				if (DisplayCount++ == DisplayMax)
 				{
 					UE_LOGF(LogCook, Display, "    ...");
 					break;
 				}
-				UE_LOGF(LogCook, Display, "    %ls", *PackageData->GetFileName().ToString());
-				++DisplayCount;
+				UE_LOGF(LogCook, Display, "    %ls: %ls", 
+					*PackageData.GetPackageName().ToString(), LexToString(PackageData.GetState()));
 			}
-			if (DisplayCount == 0)
+
+			UE_LOGF(LogCook, Display, "%d packages in Inbox:", LoadQueue.Inbox.Num());
+			DisplayCount = 0;
+			for (FPackageData* PackageData : LoadQueue.Inbox)
 			{
-				UE_LOGF(LogCook, Display, "    <None>");
+				if (DisplayCount++ == DisplayMax)
+				{
+					UE_LOGF(LogCook, Display, "    ...");
+					break;
+				}
+				UE_LOGF(LogCook, Display, "    %ls",
+					*PackageData->GetPackageName().ToString());
+			}
+
+			TArray<TRefCountPtr<FPackagePreloader>> PoppedPendingKicks;
+			while (!LoadQueue.PendingKicks.IsEmpty())
+			{
+				PoppedPendingKicks.Add(LoadQueue.PendingKicks.PopFront());
+			}
+			UE_LOGF(LogCook, Display, "%d packages in PendingKicks:", PoppedPendingKicks.Num());
+			DisplayCount = 0;
+			for (TRefCountPtr<FPackagePreloader>& Preloader : PoppedPendingKicks)
+			{
+				FPackageData& PackageData(Preloader->GetPackageData());
+				if (DisplayCount++ == DisplayMax)
+				{
+					UE_LOGF(LogCook, Display, "    ...");
+					break;
+				}
+				UE_LOGF(LogCook, Display, "    %ls",
+					*PackageData.GetPackageName().ToString());
+			}
+			for (TRefCountPtr<FPackagePreloader>& Preloader : PoppedPendingKicks)
+			{
+				LoadQueue.PendingKicks.Add(Preloader);
+			}
+			
+			UE_LOGF(LogCook, Display, "%d packages in ActivePreloads:", LoadQueue.ActivePreloads.Num());
+			DisplayCount = 0;
+			for (TRefCountPtr<FPackagePreloader>& Preloader : LoadQueue.ActivePreloads)
+			{
+				FPackageData& PackageData(Preloader->GetPackageData());
+				if (DisplayCount++ == DisplayMax)
+				{
+					UE_LOGF(LogCook, Display, "    ...");
+					break;
+				}
+				FString BlockerReason;
+				TRefCountPtr<FPackagePreloader> Blocker;
+				Preloader->PumpLoadsIsReadyToLeavePreload(&Blocker, &BlockerReason);
+				if (!Blocker)
+				{
+					BlockerReason = TEXT("UnknownReasonStillInPreload: No Blocker found");
+				}
+				else
+				{
+					BlockerReason = FString::Printf(TEXT("Waiting on %s: %s"),
+						*Blocker->GetPackageData().GetPackageName().ToString(), *BlockerReason);
+				}
+
+				UE_LOGF(LogCook, Display, "    %ls: %ls",
+					*PackageData.GetPackageName().ToString(), *BlockerReason);
 			}
 			LoadBusyWarnTimeSeconds = CurrentTime + GCookProgressWarnBusyTime;
 			
