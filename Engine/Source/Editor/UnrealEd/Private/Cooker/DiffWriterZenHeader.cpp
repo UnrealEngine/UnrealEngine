@@ -10,17 +10,17 @@ namespace UE::DiffWriter
 {
 
 FDiffWriterZenHeader::FDiffWriterZenHeader(FAccumulatorGlobals& InGlobals,
-	const FDiffOutputRecorder& InDiffOutputRecorder, bool bInUseZenStoreForImports,
+	TSharedRef<FDiffOutputRecorder> InDiffOutputRecorder, bool bInUseZenStoreForImports,
 	const FPackageData& Package, const FString& AssetFilename, const TCHAR* WhichComparisonPackage)
 	: Globals(InGlobals)
-	, DiffOutputRecorder(InDiffOutputRecorder)
+	, DiffOutputRecorder(MoveTemp(InDiffOutputRecorder))
 	, bUseZenStoreForImports(bInUseZenStoreForImports)
 {
 	FString ErrorMessage;
 	PackageHeader = FZenPackageHeader::MakeView(FMemoryView(Package.Data, Package.Size), ErrorMessage);
 	if (!ErrorMessage.IsEmpty())
 	{
-		DiffOutputRecorder.GetMessageCallback()(ELogVerbosity::Warning, FString::Printf(
+		DiffOutputRecorder->GetMessageCallback()(ELogVerbosity::Warning, FString::Printf(
 			TEXT("%s: header is different, but cannot display differences. Package data for %s is invalid: %s"),
 			*AssetFilename, WhichComparisonPackage, *ErrorMessage));
 		PackageHeader = FZenPackageHeader();
@@ -113,17 +113,63 @@ FStringView FDiffWriterZenHeader::GetObjectIndexPathName(FPackageObjectIndex Pac
 	return *PathName;
 }
 
-bool FDiffWriterZenHeader::IsNameMapIdentical(FDiffWriterZenHeader& DestContext,
-	const TArray<FString>& SourceNames, const TArray<FString>& DestNames)
+bool FDiffWriterZenHeader::IsNameMapIdentical(const TArray<FName>& SourceNames, const TArray<FName>& DestNames,
+	TArray<FString>& OutSourceStrings, TArray<FString>& OutDestStrings)
 {
-	int32 NumNames = SourceNames.Num();
-	if (NumNames != DestNames.Num())
+	// Check for case-sensitive equality in the input order first. That is cheap to test, and if it is already
+	// equal then we do not need to proceed further.
+	int32 NumSourceNames = SourceNames.Num();
+	if (NumSourceNames == DestNames.Num())
+	{
+		bool bPermutationEqual = true;
+		for (int32 Index = 0; Index < NumSourceNames; ++Index)
+		{
+			if (SourceNames[Index].GetDisplayIndex() != DestNames[Index].GetDisplayIndex())
+			{
+				bPermutationEqual = false;
+				break;
+			}
+		}
+
+		if (bPermutationEqual)
+		{
+			return true;
+		}
+	}
+
+	// Convert to strings and sort for the caller's use in displaying the differences.
+	// But we might still return true and not use the strings if the lists are the same after sorting.
+	OutSourceStrings.Reset(NumSourceNames);
+	OutDestStrings.Reset(DestNames.Num());
+	for (FName Name : SourceNames)
+	{
+		OutSourceStrings.Add(Name.ToString());
+	}
+	for (FName Name : DestNames)
+	{
+		OutDestStrings.Add(Name.ToString());
+	}
+
+	auto StringSortByNoCaseThenCase = [](const FString& A, const FString& B)
+		{
+			int32 NoCase = A.Compare(B, ESearchCase::IgnoreCase);
+			if (NoCase != 0)
+			{
+				return NoCase < 0;
+			}
+			int32 Case = A.Compare(B, ESearchCase::CaseSensitive);
+			return Case < 0;
+		};
+	Algo::Sort(OutSourceStrings, StringSortByNoCaseThenCase);
+	Algo::Sort(OutDestStrings, StringSortByNoCaseThenCase);
+
+	if (NumSourceNames != DestNames.Num())
 	{
 		return false;
 	}
-	for (int32 Index = 0; Index < NumNames; ++Index)
+	for (int32 Index = 0; Index < NumSourceNames; ++Index)
 	{
-		if (SourceNames[Index].Compare(DestNames[Index], ESearchCase::CaseSensitive) != 0)
+		if (OutSourceStrings[Index].Compare(OutDestStrings[Index], ESearchCase::CaseSensitive) != 0)
 		{
 			return false;
 		}
@@ -432,7 +478,7 @@ FString FDiffWriterZenHeader::ConvertDependencyBundleToText(int32 Index)
 
 void FDiffWriterZenHeader::LogMessage(ELogVerbosity::Type Verbosity, FStringView Message)
 {
-	DiffOutputRecorder.GetMessageCallback()(Verbosity, Message);
+	DiffOutputRecorder->GetMessageCallback()(Verbosity, Message);
 }
 
 void FZenPackageExportsForDiff::Initialize(FAccumulatorGlobals& Globals, FName InPackageName, bool bUseZenStore)

@@ -47,7 +47,7 @@ class FPackageHeaderData
 public:
 	FPackageHeaderData(const TCHAR* InName, bool bInReadFromPackageStore,
 		const FString& InAssetFilename, const FPackageData& InPackageData, EPackageHeaderFormat InFormat,
-		FAccumulatorGlobals& InGlobals, FDiffOutputRecorder& InDiffOutputRecorder);
+		FAccumulatorGlobals& InGlobals, TSharedRef<FDiffOutputRecorder> InDiffOutputRecorder);
 	~FPackageHeaderData();
 	void Initialize();
 
@@ -56,7 +56,7 @@ public:
 	const FPackageData& GetPackageData() const;
 	EPackageHeaderFormat GetFormat() const;
 	FAccumulatorGlobals& GetGlobals() const;
-	FDiffOutputRecorder& GetDiffOutputRecorder() const;
+	const TSharedRef<FDiffOutputRecorder>& GetDiffOutputRecorder() const;
 
 	FDiffWriterZenHeader& GetZenHeader() const;
 	FLinkerLoad* GetLinker() const;
@@ -69,7 +69,7 @@ private:
 	const FString& AssetFilename;
 	const FPackageData& PackageData;
 	FAccumulatorGlobals& Globals;
-	FDiffOutputRecorder& DiffOutputRecorder;
+	TSharedRef<FDiffOutputRecorder> DiffOutputRecorder;
 	EPackageHeaderFormat Format = EPackageHeaderFormat::PackageFileSummary;
 	bool bReadFromPackageStore = false;
 	bool bInitialized = false;
@@ -95,7 +95,7 @@ private:
 
 /** Logs any mismatching header data. */
 void DumpPackageHeaderDiffs(FPackageHeaderData& SourceHeaderData, FPackageHeaderData& DestHeaderData,
-	const int32 MaxDiffsToLog, UE::DiffWriter::FDiffOutputRecorder& DiffOutputRecorder);
+	const int32 MaxDiffsToLog);
 
 /** Returns a new linker for loading the specified package. */
 FLinkerLoad* CreateLinkerForPackage(
@@ -695,7 +695,6 @@ void FDiffOutputRecorder::RecordUndiagnosedHeaderDifference( const TCHAR* Filena
 	{
 		DetailRecorder->RecordUndiagnosedDiff();
 	}
-
 }
 
 void FDiffOutputRecorder::RecordTableDifferences(const TCHAR* Filename, const TCHAR* ItemName, int32 SourceTableNum, 
@@ -703,7 +702,7 @@ void FDiffOutputRecorder::RecordTableDifferences(const TCHAR* Filename, const TC
 {
 	//SourceContext.LogMessage(ELogVerbosity::Warning, FString::Printf(
 	MessageCallback(ELogVerbosity::Warning, FString::Printf(
-		TEXT("%s: %sMap is different (%d %ss in source package vs %d %ss in dest package):%s%s"),		
+		TEXT("%s: %s is different (%d %ss in source package vs %d %ss in dest package):%s%s"),
 		Filename,
 		ItemName,
 		SourceTableNum,
@@ -724,7 +723,7 @@ void FDiffOutputRecorder::RecordTableDifferences(const TCHAR* Filename, const TC
 {
 	//LogMessage(ELogVerbosity::Warning, FString::Printf(
 	MessageCallback(ELogVerbosity::Warning, FString::Printf(
-		TEXT("%s: %sMap is different:%s%s"),
+		TEXT("%s: %s is different:%s%s"),
 		Filename,
 		ItemName,
 		NewLineToken,
@@ -1036,20 +1035,20 @@ void FAccumulator::OnSecondSaveComplete(int64 InHeaderSize)
 			};
         // Note: we do not record to the DetailRecorder when reporting the header differences between the first and second save.
         // The DetailRecorder is reporting the differences between the first save and the previous cook's save.
-		FDiffOutputRecorder HeaderDiffOutputRecorder(MoveTemp(HeaderMessageCallback), nullptr);
+		TSharedRef<FDiffOutputRecorder> HeaderDiffOutputRecorder = MakeShared<FDiffOutputRecorder>(
+			MoveTemp(HeaderMessageCallback), nullptr);
 
-		HeaderDiffOutputRecorder.RecordHeaderSizeMismatch(*this->Filename, HeaderSize, InHeaderSize);
+		HeaderDiffOutputRecorder->RecordHeaderSizeMismatch(*this->Filename, HeaderSize, InHeaderSize);
 
 		FPackageHeaderData FirstSaveHeader(TEXT("source"), false /* bReadFromPackageStore */, Filename,
 			FirstSaveHeaderSegment, PackageHeaderFormat, Globals, HeaderDiffOutputRecorder);
 		FPackageHeaderData SecondSaveHeader(TEXT("dest"), false /* bReadFromPackageStore */, Filename,
 			SecondSaveHeaderSegment, PackageHeaderFormat, Globals, HeaderDiffOutputRecorder);
 
-		DumpPackageHeaderDiffs(FirstSaveHeader, SecondSaveHeader, MaxDiffsToLog, HeaderDiffOutputRecorder);
-		// Suppress static analysis warning V547: Expression 'NumHeaderDiffMessages == 0' is always true
-		if (NumHeaderDiffMessages == 0) // -V547
+		DumpPackageHeaderDiffs(FirstSaveHeader, SecondSaveHeader, MaxDiffsToLog);
+		if (NumHeaderDiffMessages == 0)
 		{
-			HeaderDiffOutputRecorder.RecordUndiagnosedHeaderDifference(*Filename);
+			HeaderDiffOutputRecorder->RecordUndiagnosedHeaderDifference(*Filename);
 		}
 	}
 
@@ -1479,7 +1478,8 @@ void FAccumulator::CompareWithPrevious(const TCHAR* CallstackCutoffText, TMap<FN
 			DiffOutputRecorder->GetMessageCallback()(Verbosity, Message);
 			++NumHeaderDiffMessages;
 		};
-	FDiffOutputRecorder HeaderDiffOutputRecorder(MoveTemp(HeaderMessageCallback), DiffOutputRecorder->GetDetailRecorder());
+	TSharedRef<FDiffOutputRecorder> HeaderDiffOutputRecorder = MakeShared<FDiffOutputRecorder>(
+		MoveTemp(HeaderMessageCallback), DiffOutputRecorder->GetDetailRecorder());
 
 	FPackageHeaderData SourceHeader(TEXT("source"), true /* bReadFromPackageStore */, Filename, SourcePackage,
 		PackageHeaderFormat, Globals, HeaderDiffOutputRecorder);
@@ -1491,9 +1491,8 @@ void FAccumulator::CompareWithPrevious(const TCHAR* CallstackCutoffText, TMap<FN
 		CallstackCutoffText, NumLoggedDiffs, OutStats, Filename);
 	if (HeaderSize > 0 && OutStats.FindOrAdd(AssetClass).NumDiffs > 0)
 	{
-		DumpPackageHeaderDiffs(SourceHeader, DestHeader, MaxDiffsToLog, *DiffOutputRecorder.Get());
-		// Suppress static analysis warning V547: Expression 'NumHeaderDiffMessages == 0' is always true
-		if (NumHeaderDiffMessages == 0) // -V547
+		DumpPackageHeaderDiffs(SourceHeader, DestHeader, MaxDiffsToLog);
+		if (NumHeaderDiffMessages == 0)
 		{
 			DiffOutputRecorder->RecordUndiagnosedHeaderDifference(*Filename);
 		}
@@ -1907,9 +1906,7 @@ static void DumpTableDifferences(
 	TConstArrayView<T> DestTable,
 	const TCHAR* AssetFilename,
 	const TCHAR* ItemName,
-	const int32 MaxDiffsToLog,
-	UE::DiffWriter::FDiffOutputRecorder& DiffOutputRecorder
-)
+	const int32 MaxDiffsToLog)
 {
 	FString HumanReadableString;
 	int32 LoggedDiffs = 0;
@@ -1979,8 +1976,8 @@ static void DumpTableDifferences(
 		HumanReadableString += NewLineToken;
 	}
 
-
-	DiffOutputRecorder.RecordTableDifferences(AssetFilename, ItemName, SourceTable.Num(), DestTable.Num(), *HumanReadableString);
+	SourceContext.GetDiffOutputRecorder()->RecordTableDifferences(AssetFilename, ItemName,
+		SourceTable.Num(), DestTable.Num(), *HumanReadableString);
 }
 
 static void DumpOrderedArrayDifferences(
@@ -2052,7 +2049,7 @@ static void DumpOrderedArrayDifferences(
 }
 
 void DumpPackageHeaderDiffs_LinkerLoad(FPackageHeaderData& SourceHeaderData, FPackageHeaderData& DestHeaderData,
-	const int32 MaxDiffsToLog, UE::DiffWriter::FDiffOutputRecorder& DiffOutputRecorder)
+	const int32 MaxDiffsToLog)
 {
 	SourceHeaderData.Initialize();
 	DestHeaderData.Initialize();
@@ -2070,24 +2067,24 @@ void DumpPackageHeaderDiffs_LinkerLoad(FPackageHeaderData& SourceHeaderData, FPa
 	if (SourceLinker->NameMap != DestLinker->NameMap)
 	{
 		DumpTableDifferences<FNameEntryId>(SourceContext, DestContext, SourceLinker->NameMap, DestLinker->NameMap,
-			*AssetFilename, TEXT("Name"), MaxDiffsToLog, DiffOutputRecorder);
+			*AssetFilename, TEXT("NameMap"), MaxDiffsToLog);
 	}
 
 	if (!SourceContext.IsImportMapIdentical(DestContext))
 	{
 		DumpTableDifferences<FObjectImport>(SourceContext, DestContext, SourceLinker->ImportMap, DestLinker->ImportMap,
-			*AssetFilename, TEXT("Import"), MaxDiffsToLog, DiffOutputRecorder);
+			*AssetFilename, TEXT("ImportMap"), MaxDiffsToLog);
 	}
 
 	if (!SourceContext.IsExportMapIdentical(DestContext))
 	{
 		DumpTableDifferences<FObjectExport>(SourceContext, DestContext, SourceLinker->ExportMap, DestLinker->ExportMap,
-			*AssetFilename, TEXT("Export"), MaxDiffsToLog, DiffOutputRecorder);
+			*AssetFilename, TEXT("ExportMap"), MaxDiffsToLog);
 	}
 }
 
 void DumpPackageHeaderDiffs_ZenPackage(FPackageHeaderData& SourceHeaderData,
-	FPackageHeaderData& DestHeaderData, const int32 MaxDiffsToLog, UE::DiffWriter::FDiffOutputRecorder& DiffOutputRecorder)
+	FPackageHeaderData& DestHeaderData, const int32 MaxDiffsToLog)
 {
 	SourceHeaderData.Initialize();
 	DestHeaderData.Initialize();
@@ -2100,55 +2097,59 @@ void DumpPackageHeaderDiffs_ZenPackage(FPackageHeaderData& SourceHeaderData,
 		// Explanation was logged by TryConstructSummary
 		return;
 	}
+	const FZenPackageHeader& SourceZenHeader = SourceHeader.GetPackageHeader();
+	const FZenPackageHeader& DestZenHeader = DestHeader.GetPackageHeader();
 
-	TArray<FString> SourceNames;
-	TArray<FString> DestNames;
-	for (FDisplayNameEntryId Id : SourceHeader.GetPackageHeader().NameMap)
+	TArray<FName> SourceNames;
+	TArray<FName> DestNames;
+	TArray<FString> SourceNameStrings;
+	TArray<FString> DestNameStrings;
+	SourceNames.Reset(SourceZenHeader.NameMap.Num());
+	for (FDisplayNameEntryId Id : SourceZenHeader.NameMap)
 	{
-		SourceNames.Add(Id.ToName(0).ToString());
+		SourceNames.Add(Id.ToName(0));
 	}
-	for (FDisplayNameEntryId Id : DestHeader.GetPackageHeader().NameMap)
+	DestNames.Reset(DestZenHeader.NameMap.Num());
+	for (FDisplayNameEntryId Id : DestZenHeader.NameMap)
 	{
-		DestNames.Add(Id.ToName(0).ToString());
+		DestNames.Add(Id.ToName(0));
 	}
-	auto StringSortByNoCaseThenCase = [](const FString& A, const FString& B)
-	{
-		int32 NoCase = A.Compare(B, ESearchCase::IgnoreCase);
-		if (NoCase != 0)
-		{
-			return NoCase < 0;
-		}
-		int32 Case = A.Compare(B, ESearchCase::CaseSensitive);
-		return Case < 0;
-	};
-	Algo::Sort(SourceNames, StringSortByNoCaseThenCase);
-	Algo::Sort(DestNames, StringSortByNoCaseThenCase);
 
-	if (!Equal(SourceHeader.GetPackageHeader().VersioningInfo, DestHeader.GetPackageHeader().VersioningInfo))
+	if (!Equal(SourceZenHeader.VersioningInfo, DestZenHeader.VersioningInfo))
 	{
-		DumpDifferences(SourceHeader, *AssetFilename, SourceHeader.GetPackageHeader().VersioningInfo,
-			DestHeader.GetPackageHeader().VersioningInfo);
+		DumpDifferences(SourceHeader, *AssetFilename, SourceZenHeader.VersioningInfo,
+			DestZenHeader.VersioningInfo);
 	}
 	bool bFoundDifferenceInLinkerTableData = false;
-	if (!SourceHeader.IsNameMapIdentical(DestHeader, SourceNames, DestNames))
+	if (!SourceHeader.IsNameMapIdentical(SourceNames, DestNames, SourceNameStrings, DestNameStrings))
 	{
 		bFoundDifferenceInLinkerTableData = true;
-		DumpTableDifferences<FString>(SourceHeader, DestHeader, SourceNames, DestNames,
-			*AssetFilename, TEXT("Name"), MaxDiffsToLog, DiffOutputRecorder);
+		DumpTableDifferences<FString>(SourceHeader, DestHeader, SourceNameStrings, DestNameStrings,
+			*AssetFilename, TEXT("NameMap"), MaxDiffsToLog);
+	}
+
+	// ImportedPackageNames have their own FName storage and are not in the NameMap, so we need to look for diffs in
+	// them separately.
+	if (!SourceHeader.IsNameMapIdentical(SourceZenHeader.ImportedPackageNames, DestZenHeader.ImportedPackageNames,
+		SourceNameStrings, DestNameStrings))
+	{
+		bFoundDifferenceInLinkerTableData = true;
+		DumpTableDifferences<FString>(SourceHeader, DestHeader, SourceNameStrings, DestNameStrings,
+			*AssetFilename, TEXT("ImportedPackageNames"), MaxDiffsToLog);
 	}
 
 	if (!SourceHeader.IsImportMapIdentical(DestHeader))
 	{
 		bFoundDifferenceInLinkerTableData = true;
-		DumpTableDifferences<FPackageObjectIndex>(SourceHeader, DestHeader, SourceHeader.GetPackageHeader().ImportMap,
-			DestHeader.GetPackageHeader().ImportMap, *AssetFilename, TEXT("Import"), MaxDiffsToLog, DiffOutputRecorder);
+		DumpTableDifferences<FPackageObjectIndex>(SourceHeader, DestHeader, SourceZenHeader.ImportMap,
+			DestZenHeader.ImportMap, *AssetFilename, TEXT("ImportMap"), MaxDiffsToLog);
 	}
 
 	if (!SourceHeader.IsExportMapIdentical(DestHeader))
 	{
 		bFoundDifferenceInLinkerTableData = true;
-		int32 SourceNum = SourceHeader.GetPackageHeader().ExportMap.Num();
-		int32 DestNum = DestHeader.GetPackageHeader().ExportMap.Num();
+		int32 SourceNum = SourceZenHeader.ExportMap.Num();
+		int32 DestNum = DestZenHeader.ExportMap.Num();
 		TArray<FZenHeaderIndexIntoExportMap> SourceIndices;
 		SourceIndices.Reserve(SourceNum);
 		for (int N = 0; N < SourceNum; ++N)
@@ -2162,7 +2163,7 @@ void DumpPackageHeaderDiffs_ZenPackage(FPackageHeaderData& SourceHeaderData,
 			DestIndices.Add(FZenHeaderIndexIntoExportMap{ N });
 		}
 		DumpTableDifferences<FZenHeaderIndexIntoExportMap>(SourceHeader, DestHeader, SourceIndices, DestIndices,
-			*AssetFilename, TEXT("Export"), MaxDiffsToLog, DiffOutputRecorder);
+			*AssetFilename, TEXT("ExportMap"), MaxDiffsToLog);
 	}
 
 	// Don't show differences in the dependency data if we found differences in the names/imports/exports data,
@@ -2172,8 +2173,8 @@ void DumpPackageHeaderDiffs_ZenPackage(FPackageHeaderData& SourceHeaderData,
 	{
 		if (!SourceHeader.IsExportBundlesIdentical(DestHeader))
 		{
-			DumpOrderedArrayDifferences(SourceHeader.GetPackageHeader().ExportBundleEntries.Num(),
-				DestHeader.GetPackageHeader().ExportBundleEntries.Num(),
+			DumpOrderedArrayDifferences(SourceZenHeader.ExportBundleEntries.Num(),
+				DestZenHeader.ExportBundleEntries.Num(),
 				[&SourceHeader, &DestHeader](int32 Index)
 				{
 					return SourceHeader.IsExportBundleIdentical(DestHeader, Index);
@@ -2190,12 +2191,12 @@ void DumpPackageHeaderDiffs_ZenPackage(FPackageHeaderData& SourceHeaderData,
 				{
 					SourceHeader.LogMessage(Verbosity, Message);
 				},
-				*AssetFilename, TEXT("ExportBundles"), MaxDiffsToLog, DiffOutputRecorder);
+				*AssetFilename, TEXT("ExportBundles"), MaxDiffsToLog, *SourceHeader.GetDiffOutputRecorder());
 		}
 		if (!SourceHeader.IsDependencyBundlesIdentical(DestHeader))
 		{
-			DumpOrderedArrayDifferences(SourceHeader.GetPackageHeader().DependencyBundleHeaders.Num(),
-				DestHeader.GetPackageHeader().DependencyBundleHeaders.Num(),
+			DumpOrderedArrayDifferences(SourceZenHeader.DependencyBundleHeaders.Num(),
+				DestZenHeader.DependencyBundleHeaders.Num(),
 				[&SourceHeader, &DestHeader](int32 Index)
 				{
 					return SourceHeader.IsDependencyBundleIdentical(DestHeader, Index);
@@ -2212,21 +2213,21 @@ void DumpPackageHeaderDiffs_ZenPackage(FPackageHeaderData& SourceHeaderData,
 				{
 					SourceHeader.LogMessage(Verbosity, Message);
 				},
-				*AssetFilename, TEXT("DependencyBundles"), MaxDiffsToLog, DiffOutputRecorder);
+				*AssetFilename, TEXT("DependencyBundles"), MaxDiffsToLog, *SourceHeader.GetDiffOutputRecorder());
 		}
 	}
 }
 
 void DumpPackageHeaderDiffs(FPackageHeaderData& SourceHeaderData, FPackageHeaderData& DestHeaderData,
-	const int32 MaxDiffsToLog, UE::DiffWriter::FDiffOutputRecorder& DiffOutputRecorder)
+	const int32 MaxDiffsToLog)
 {
 	switch (SourceHeaderData.GetFormat())
 	{
 	case EPackageHeaderFormat::PackageFileSummary:
-		DumpPackageHeaderDiffs_LinkerLoad(SourceHeaderData, DestHeaderData, MaxDiffsToLog, DiffOutputRecorder);
+		DumpPackageHeaderDiffs_LinkerLoad(SourceHeaderData, DestHeaderData, MaxDiffsToLog);
 		break;
 	case EPackageHeaderFormat::ZenPackageSummary:
-		DumpPackageHeaderDiffs_ZenPackage(SourceHeaderData, DestHeaderData, MaxDiffsToLog, DiffOutputRecorder);
+		DumpPackageHeaderDiffs_ZenPackage(SourceHeaderData, DestHeaderData, MaxDiffsToLog);
 		break;
 	default:
 		unimplemented();
@@ -2235,12 +2236,12 @@ void DumpPackageHeaderDiffs(FPackageHeaderData& SourceHeaderData, FPackageHeader
 
 FPackageHeaderData::FPackageHeaderData(const TCHAR* InName, bool bInReadFromPackageStore,
 	const FString& InAssetFilename, const FPackageData& InPackageData, EPackageHeaderFormat InFormat,
-	FAccumulatorGlobals& InGlobals, FDiffOutputRecorder& InDiffOutputRecorder)
+	FAccumulatorGlobals& InGlobals, TSharedRef<FDiffOutputRecorder> InDiffOutputRecorder)
 	: Name(InName)
 	, AssetFilename(InAssetFilename)
 	, PackageData(InPackageData)
 	, Globals(InGlobals)
-	, DiffOutputRecorder(InDiffOutputRecorder)
+	, DiffOutputRecorder(MoveTemp(InDiffOutputRecorder))
 	, Format(InFormat)
 	, bReadFromPackageStore(bInReadFromPackageStore)
 {
@@ -2328,7 +2329,7 @@ FAccumulatorGlobals& FPackageHeaderData::GetGlobals() const
 	return Globals;
 }
 
-FDiffOutputRecorder& FPackageHeaderData::GetDiffOutputRecorder() const
+const TSharedRef<FDiffOutputRecorder>& FPackageHeaderData::GetDiffOutputRecorder() const
 {
 	return DiffOutputRecorder;
 }
