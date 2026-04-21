@@ -896,14 +896,14 @@ namespace RayTracing
 
 			for (int32 Index = DynamicRayTracingPrimitive.GeometriesToUpdateRange.GetLowerBoundValue(); Index < DynamicRayTracingPrimitive.GeometriesToUpdateRange.GetUpperBoundValue(); ++Index)
 			{
-				const FRayTracingInstanceCollector::FRayTracingDynamicGeometryUpdateRequest& UpdateRequest = RayTracingInstanceCollector.RayTracingGeometriesToUpdate[Index];
+				FRayTracingInstanceCollector::FRayTracingDynamicGeometryUpdateRequest& UpdateRequest = RayTracingInstanceCollector.RayTracingGeometriesToUpdate[Index];
 				
 				DynamicGeometryUpdateManager->AddDynamicGeometryToUpdate(
 					*RHICmdList,
 					&Scene,
 					Views[UpdateRequest.ViewIndex],
 					SceneProxy,
-					UpdateRequest.Params,
+					MoveTemp(UpdateRequest.Params),
 					PersistentPrimitiveIndex.Index
 				);
 			}
@@ -964,6 +964,8 @@ namespace RayTracing
 		const float LastRenderTimeUpdateDistance = CVarRayTracingDynamicGeometryLastRenderTimeUpdateDistance.GetValueOnRenderThread();
 		const uint32 RayTracingParallelMeshBatchSize = GRayTracingParallelMeshBatchSize;
 
+		const bool bVertexBufferRequired = GRHIGlobals.RayTracing.SupportsShaders || GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT;
+
 		TArray<FRayTracingMeshBatchTaskData, TInlineAllocator<2, SceneRenderingAllocator>> MeshBatchTaskData;
 		MeshBatchTaskData.AddDefaulted(Views.Num());
 
@@ -1001,7 +1003,8 @@ namespace RayTracing
 					const FRayTracingGeometryInitializer& GeometryInitializer = Geometry->GetInitializer();
 					const int32 NumSegments = GeometryInitializer.Segments.Num();
 
-					if (!ensureMsgf(Geometry->DynamicGeometrySharedBufferGenerationID == FRayTracingGeometry::NonSharedVertexBuffers
+					if (!ensureMsgf(!bVertexBufferRequired
+						|| Geometry->DynamicGeometrySharedBufferGenerationID == FRayTracingGeometry::NonSharedVertexBuffers
 						|| Geometry->DynamicGeometrySharedBufferGenerationID == SharedBufferGenerationID,
 						TEXT("GenerationID %lld, but expected to be %lld or %lld. Geometry debug name: '%s'. ")
 						TEXT("When shared vertex buffers are used, the contents is expected to be written every frame. ")
@@ -2189,6 +2192,8 @@ namespace RayTracing
 				DynamicRayTracingInstancesContext->CollectRDGResources(GraphBuilder);
 			}
 		}
+
+		DynamicGeometryUpdateManager->ScheduleUpdates(GraphBuilder, RayTracingScene.IsRayTracingFeedbackEnabled());
 
 		bool bAnyViewLightingChannelsUsingAHS = false;
 
