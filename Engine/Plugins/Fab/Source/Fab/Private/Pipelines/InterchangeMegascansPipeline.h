@@ -94,6 +94,11 @@ class UMegascansMaterialParentSettings : public UDeveloperSettings
 public:
 	UPROPERTY(EditAnywhere, config, Category = "Parent Materials", meta = (DisplayName = "Megascan Parent Materials"))
 	TMap<EMegascanMaterialType, FMegascanMaterialPair> MaterialParents;
+
+	// Version of the plugin materials that were last copied into this project.
+	// Used to detect breaking changes when the plugin is updated.
+	UPROPERTY(config)
+	FString CopiedMaterialVersion;
 };
 
 UCLASS(BlueprintType)
