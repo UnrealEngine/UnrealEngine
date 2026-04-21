@@ -312,7 +312,7 @@ void FMeshTerrainModeToolkit::RebuildQuickSettingsWidget(UInteractiveTool* Tool)
 	// add the QuickSettings widget to the viewport
 	if (QuickSettingsOverlayWidget.IsValid())
 	{
-		UpdateQuickSettingsOverlayWidgetPosition();
+		UpdateQuickSettingsOverlayWidget();
 		GetToolkitHost()->RemoveViewportOverlayWidget(QuickSettingsOverlayWidget.ToSharedRef());
 		if (bShowQuickSettingsOverlayWidget)
 		{
@@ -321,12 +321,12 @@ void FMeshTerrainModeToolkit::RebuildQuickSettingsWidget(UInteractiveTool* Tool)
 	}
 }
 	
-void FMeshTerrainModeToolkit::UpdateQuickSettingsOverlayWidgetPosition() const
+void FMeshTerrainModeToolkit::UpdateQuickSettingsOverlayWidget() const
 {
 	if (QuickSettingsOverlayWidget.IsValid())
 	{
 		const FToolWidget_DragBoxPosition OverlayPosition = GetQuickSettingsOverlayPosition();
-		QuickSettingsOverlayWidget->RestoreFromDragBoxPosition(OverlayPosition);
+		QuickSettingsOverlayWidget->SetDragBoxPosition(OverlayPosition);
 	}
 }
 

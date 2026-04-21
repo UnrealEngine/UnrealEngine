@@ -205,6 +205,7 @@ private:
 	TSharedPtr<SWidget> MakeToolShutdownButtons();
 
 	FToolWidget_DragBoxPosition GetDetailsOverlayPosition() const;
+	TOptional<FVector2f> GetDetailsOverlaySize() const;
 	FToolWidget_DragBoxPosition GetQuickSettingsOverlayPosition() const;
 
 	void MakeDetailsOverlayWidget();
@@ -213,8 +214,8 @@ private:
 	void MakeFullDetailsOverlayWidget();
 	void MakeSectionedDetailsOverlayWidget();
 	
-	void UpdateDetailsOverlayWidgetPosition() const;
-	void UpdateQuickSettingsOverlayWidgetPosition() const;
+	void UpdateDetailsOverlayWidget() const;
+	void UpdateQuickSettingsOverlayWidget() const;
 	TSharedPtr<UE::ToolWidgets::SDraggableBoxOverlay> DetailsOverlayWidget;
 	bool bShowDetailsOverlayWidget = true;
 
