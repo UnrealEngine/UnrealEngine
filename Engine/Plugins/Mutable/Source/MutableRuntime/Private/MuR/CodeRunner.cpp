@@ -11,6 +11,7 @@
 #include "Misc/AssertionMacros.h"
 #include "MuR/ImagePrivate.h"
 #include "MuR/Instance.h"
+#include "MuR/LOD.h"
 #include "MuR/Material.h"
 #include "MuR/Mesh.h"
 #include "MuR/MeshBufferSet.h"
@@ -111,6 +112,17 @@ FAutoConsoleVariableRef CVarMaxWorkerThreadsForIterativeOpExec(
 	TEXT("Sets the maximum number of worker threads to consider executing the iterative variant of an operation.")
 	TEXT("A value of -1 forces the iterative op execution, a value 0 prevents the iterative variant to be used."),
 	ECVF_Default);
+	
+TAutoConsoleVariable<bool> CVarForceGeometryOnFirstGeneration(
+	TEXT("mutable.ForceGeometryOnFirstGeneration"),
+	false,
+	TEXT("If set to true, forces geometry generation on first generation even if the LOD will be streamed."));
+
+int32 MutableMeshesLODBias = 0;
+FAutoConsoleVariableRef CVarMutableMeshesLODBias(
+	TEXT("mutable.MeshLODBias"), MutableMeshesLODBias,
+	TEXT("LOD Bias applied to Mutable-generated meshes when Mesh LOD streaming is turned off."),
+	ECVF_Default);
 }
 
 
@@ -151,13 +163,12 @@ namespace UE::Mutable::Private
 		FSystem& InSystem,
 		EExecutionStrategy InExecutionStrategy,
 		FOperation::ADDRESS At,
-		uint32 InLODMask,
 		uint8 ExecutionOptions,
 		bool bForceLazy,
 		FScheduledOp::EType Type)
 	{
 		return MakeShared<CodeRunner>(InLiveInstance, FPrivateToken {},
-				InSettings, InSystem, InExecutionStrategy, At, InLODMask, ExecutionOptions, bForceLazy, Type);
+				InSettings, InSystem, InExecutionStrategy, At, ExecutionOptions, bForceLazy, Type);
 	}
 
 
@@ -168,7 +179,6 @@ namespace UE::Mutable::Private
 		FSystem& InSystem,
 		EExecutionStrategy InExecutionStrategy,
 		FOperation::ADDRESS At,
-		uint32 InLodMask,
 		uint8 ExecutionOptions,
 		bool bForceLazy,
 		FScheduledOp::EType Type)
@@ -179,7 +189,6 @@ namespace UE::Mutable::Private
 		, Model(*InLiveInstance->Model.Get())
 		, Program(InLiveInstance->Model->GetProgram())
 		, Parameters(*InLiveInstance->Parameters)
-		, LODMask(InLodMask)
 		, ExternalResourceProvider(InLiveInstance->ExternalResourceProvider)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CodeRunner_Create)
@@ -508,60 +517,13 @@ namespace UE::Mutable::Private
 
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_Instance(const FScheduledOp& Item, uint32 lodMask)
+    void CodeRunner::RunCode_Instance(const FScheduledOp& Item)
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_Instance);
 		
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
         {
-        case EOpType::IN_ADDSTRING:
-        {
-        	MUTABLE_CPUPROFILER_SCOPE(IN_ADDSTRING);
-        		
-			FOperation::InstanceAddArgs Args = Program.GetOpArgs<FOperation::InstanceAddArgs>( Item.At );
-            switch ( Item.Stage )
-            {
-            case 0:
-                    AddOp( FScheduledOp( Item.At, Item, 1 ), FScheduledOp( Args.instance, Item ),
-                           FScheduledOp( Args.value, Item ) );
-                break;
-
-            case 1:
-            {
-                TManagedPtr<const FInstance> Base = LoadInstance( FCacheAddress( Args.instance, Item ) );
-				TManagedPtr<FInstance> Result = nullptr;
-
-				if (!Base)
-				{
-					Result = MakeManaged<FInstance>();
-				}
-				else
-				{
-					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(Base));
-				}
-
-                if ( Args.value )
-                {
-                    TManagedPtr<const String> value = LoadString( FCacheAddress( Args.value, Item ) );
-
-                    FOperation::ADDRESS nameAd = Args.name;
-                    check( nameAd < (uint32)Program.ConstantStrings.Num() );
-                    const FString& Name = Program.ConstantStrings[nameAd];
-
-                    Result->AddString( 0, 0, 0, value->GetValue(), FName(Name) );
-                }
-                StoreInstance( Item, Result );
-                break;
-            }
-
-            default:
-                check( false );
-            }
-
-            break;
-        }
-
         case EOpType::IN_ADDCOMPONENT:
         {
         	MUTABLE_CPUPROFILER_SCOPE(IN_ADDCOMPONENT);
@@ -613,156 +575,7 @@ namespace UE::Mutable::Private
 
             break;
         }
-
-        case EOpType::IN_ADDSURFACE:
-        {
-        	MUTABLE_CPUPROFILER_SCOPE(IN_ADDSURFACE);
-        		
-			FOperation::InstanceAddArgs Args = Program.GetOpArgs<FOperation::InstanceAddArgs>(Item.At);
-            switch (Item.Stage)
-            {
-            case 0:
-                    AddOp( FScheduledOp( Item.At, Item, 1),
-                           FScheduledOp( Args.instance, Item),
-                           FScheduledOp( Args.value, Item) );
-                break;
-
-            case 1:
-            {
-				TManagedPtr<const FInstance> Base = LoadInstance( FCacheAddress(Args.instance,Item) );
-				TManagedPtr<FInstance> Result = nullptr;
-
-				if (Base)
-				{
-					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(Base));
-				}
-				else
-				{
-					Result = MakeManaged<FInstance>();
-				}
-
-                // Empty surfaces are ok, they still need to be created, because they may contain
-                // additional information like internal or external IDs
-                //if ( Args.value )
-                {
-					TManagedPtr<const FInstance> pSurf = LoadInstance( FCacheAddress(Args.value,Item) );
-
-                    int32 sindex = Result->AddSurface( 0, 0 );
-
-                    // Surface data
-                    if (pSurf
-                            &&
-                            pSurf->Components.Num()
-                            &&
-                            pSurf->Components[0].LODs.Num()
-                            &&
-                            pSurf->Components[0].LODs[0].Surfaces.Num())
-                    {
-                        Result->Components[0].LODs[0].Surfaces[sindex] =
-                            pSurf->Components[0].LODs[0].Surfaces[0];
-                    }
-
-                    // Name
-                    FOperation::ADDRESS nameAd = Args.name;
-                    check( nameAd < (uint32)Program.ConstantStrings.Num() );
-                    const FString& Name = Program.ConstantStrings[ nameAd ];
-                    Result->SetSurfaceName( 0, 0, sindex, FName(Name) );
-
-                    // IDs
-                    Result->Components[0].LODs[0].Surfaces[sindex].InternalId = Args.id;
-                    Result->Components[0].LODs[0].Surfaces[sindex].ExternalId = Args.ExternalId;
-                }
-                StoreInstance( Item, Result );
-                break;
-            }
-
-            default:
-                check(false);
-            }
-
-            break;
-        }
-
-        case EOpType::IN_ADDLOD:
-        {
-        	MUTABLE_CPUPROFILER_SCOPE(IN_ADDLOD);
-        		
-			const uint8* Data = Program.GetOpArgsPointer(Item.At);
-
-			uint8 LODCount;
-			FMemory::Memcpy(&LODCount, Data, sizeof(uint8));
-			Data += sizeof(uint8);
-
-			switch (Item.Stage)
-            {
-            case 0:
-            {                
-                TArray<FScheduledOp> deps;
-                for (uint8 LODIndex=0; LODIndex <LODCount; ++LODIndex)
-                {
-					FOperation::ADDRESS LODAddress;
-					FMemory::Memcpy(&LODAddress, Data, sizeof(FOperation::ADDRESS));
-					Data += sizeof(FOperation::ADDRESS);
-
-                    if (LODAddress)
-                    {
-                        bool bSelectedLod = ( (1<< LODIndex) & lodMask ) != 0;
-
-                        if (bSelectedLod)
-                        {
-                            deps.Emplace(LODAddress, Item);
-                        }
-                    }
-                }
-
-                AddOp( FScheduledOp( Item.At, Item, 1), deps );
-
-                break;
-            }
-
-            case 1:
-            {
-                // Assemble result
-				TManagedPtr<FInstance> Result = MakeManaged<FInstance>();
-				int32 ComponentIndex = Result->AddComponent();
-
-                for (uint8 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
-                {
-					FOperation::ADDRESS LODAddress;
-					FMemory::Memcpy(&LODAddress, Data, sizeof(FOperation::ADDRESS));
-					Data += sizeof(FOperation::ADDRESS);
-					
-					if ( LODAddress )
-                    {						
-						bool bIsSelectedLod = ( (1<<LODIndex) & lodMask ) != 0;
-
-						// Add an empty LOD even if not selected.
-						int32 InstanceLODIndex = Result->AddLOD(ComponentIndex);
-						
-						if (bIsSelectedLod)
-                        {
-							TManagedPtr<const FInstance> pLOD = LoadInstance(FCacheAddress(LODAddress, Item));
-
-                            // In a degenerated case, the returned pLOD may not have an LOD inside
- 							if (pLOD && !pLOD->Components.IsEmpty() && !pLOD->Components[0].LODs.IsEmpty())
-							{
-								Result->Components[ComponentIndex].LODs[InstanceLODIndex] = pLOD->Components[0].LODs[0];
-							}
-						}
-                    }
-                }
-
-                StoreInstance( Item, Result );
-                break;
-            }
-
-            default:
-                check(false);
-            }
-
-            break;
-        }
-
+        
 		case EOpType::IN_ADDEXTENSIONDATA:
 		{
         	MUTABLE_CPUPROFILER_SCOPE(IN_ADDEXTENSIONDATA);
@@ -826,49 +639,6 @@ namespace UE::Mutable::Private
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
         {
-        case EOpType::IN_ADDMESH:
-        {
-        	MUTABLE_CPUPROFILER_SCOPE(IN_ADDMESH);
-        		
-			FOperation::InstanceAddArgs Args = Program.GetOpArgs<FOperation::InstanceAddArgs>(Item.At);
-            switch (Item.Stage)
-            {
-            case 0:
-				// We don't build the resources when building instance: just store ids for them.
-				AddOp( FScheduledOp( Item.At, Item, 1), FScheduledOp( Args.instance, Item) );
-                break;
-
-            case 1:
-            {
-                TManagedPtr<const FInstance> Base = LoadInstance( FCacheAddress(Args.instance,Item) );
-				TManagedPtr<FInstance> Result = nullptr;
-				if (!Base)
-				{
-					Result = MakeManaged<FInstance>();
-				}
-				else
-				{
-					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(Base));
-				}
-
-                if ( Args.value )
-                {
-					FMeshId MeshId = FSystem::GetMeshId(LiveInstance->MeshIdRegistry, Model, Parameters, Args.value);
-					FOperation::ADDRESS NameAd = Args.name;
-					check(NameAd < (uint32)Program.ConstantStrings.Num());
-					const FString& Name = Program.ConstantStrings[NameAd];
-					Result->SetMesh(0, 0, MeshId, FName(Name));
-                }
-                StoreInstance( Item, Result );
-                break;
-            }
-
-            default:
-                check(false);
-            }
-            break;
-        }
-
         case EOpType::IN_ADDOVERLAYMATERIAL:
         	{
         		MUTABLE_CPUPROFILER_SCOPE(IN_ADDOVERLAYMATERIAL);
@@ -966,51 +736,7 @@ namespace UE::Mutable::Private
 
         		break;
         	}
-        	
-        case EOpType::IN_ADDMATERIAL:
-        	{
-        		MUTABLE_CPUPROFILER_SCOPE(IN_ADDMATERIAL);
-        		
-        		FOperation::InstanceAddMaterialArgs Args = Program.GetOpArgs<FOperation::InstanceAddMaterialArgs>(Item.At);
-        		switch (Item.Stage)
-        		{
-        		case 0:
-        			AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp(Args.Instance, Item));
-        			break;
-
-        		case 1:
-        			{
-        				TManagedPtr<const FInstance> Base = LoadInstance(FCacheAddress(Args.Instance, Item));
-						TManagedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
-
-        				TManagedPtr<FInstance> Result;
-        				if (Base)
-        				{
-        					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(Base));
-        				}
-        				else
-        				{
-        					Result = MakeManaged<FInstance>();
-        				}
-
-        				if (Args.Material)
-        				{
-        					FMaterialId MaterialId = FSystem::GetMaterialId(LiveInstance->MaterialIdRegistry, Model, Parameters, Args.Material);
-							Result->SetMaterialId(0, 0, 0, MaterialId);
-        				}
-
-        				StoreInstance(Item, Result);
-        				break;
-        			}
-
-        		default:
-        			check(false);
-        		}
-
-        		break;
-        	}
-
+        
 		case EOpType::IN_ADDSKELETALMESH:
         	{
         		MUTABLE_CPUPROFILER_SCOPE(IN_ADDSKELETALMESH);
@@ -7099,7 +6825,7 @@ namespace UE::Mutable::Private
 
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode(const FScheduledOp& Item, uint32 LodMask)
+    void CodeRunner::RunCode(const FScheduledOp& Item)
     {
 		//UE_LOGF( LogMutableCore, Log, "Running :%5d , %d ", Item.At, Item.Stage );
 		check( Item.Type == FScheduledOp::EType::Full );
@@ -7128,6 +6854,7 @@ namespace UE::Mutable::Private
 		case EOpType::ED_CONDITIONAL:
 		case EOpType::MI_CONDITIONAL:
 		case EOpType::SK_CONDITIONAL:
+		case EOpType::LD_CONDITIONAL:
 		case EOpType::IS_CONDITIONAL:
             RunCode_Conditional(Item);
             break;
@@ -7148,11 +6875,10 @@ namespace UE::Mutable::Private
 		case EOpType::MI_SWITCH:
 		case EOpType::IS_SWITCH:
 		case EOpType::SK_SWITCH:
+		case EOpType::LD_SWITCH:
             RunCode_Switch(Item);
             break;
 
-        case EOpType::IN_ADDMESH:
-        case EOpType::IN_ADDMATERIAL:
         case EOpType::IN_ADDOVERLAYMATERIAL:
         case EOpType::IN_ADDOVERRIDEMATERIAL:
     	case EOpType::IN_ADDSKELETALMESH:
@@ -7383,13 +7109,198 @@ namespace UE::Mutable::Private
 				break;
 			}
 			
+		case EOpType::LD_NEW:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(LD_NEW);
+        		
+				FOperation::FLODNewArgs Args = Program.GetOpArgs<FOperation::FLODNewArgs>(Item.At);
+
+				const TArray<FOperation::ADDRESS>& MeshAddresses = Program.ConstantUInt32Lists[Args.Meshes];
+        		
+				switch (Item.Stage)
+				{
+				case 0:
+					{
+						TArray<FScheduledOp> Deps;
+						for (FOperation::ADDRESS MeshAddress : MeshAddresses)
+						{
+							Deps.Emplace(MeshAddress, Item);
+						}
+
+						AddOp(FScheduledOp( Item.At, Item, 1), Deps);
+						break;
+					}
+
+				case 1:
+					{
+						TManagedPtr<FLOD> Result = MakeManaged<FLOD>();
+            		
+						for (FOperation::ADDRESS MeshAddress : MeshAddresses)
+						{
+							TManagedPtr<const FMesh> Mesh = LoadMesh(FCacheAddress(MeshAddress, Item));
+							Result->Meshes.Add(Mesh);
+						}
+            		
+						StoreLOD(Item, Result);
+						break;
+					}
+
+				default:
+					check(false);
+				}
+
+				break;
+			}
+			
+		case EOpType::SK_NEW:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(SK_NEW);
+        		
+				FOperation::FSkeletalMeshNewArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshNewArgs>(Item.At);
+				
+				const TArray<FOperation::ADDRESS>& MaterialSlotMaterials = Program.ConstantUInt32Lists[Args.MaterialSlotMaterials];
+				const TArray<FOperation::CONSTANT_NAME>& MaterialSlotNames = Program.ConstantUInt32Lists[Args.MaterialSlotNames];
+				const TArray<uint32>& MaterialSlotIds = Program.ConstantUInt32Lists[Args.MaterialSlotIds];
+				const TArray<uint32>& MaterialSlotExternalIds = Program.ConstantUInt32Lists[Args.MaterialSlotExternalIds];
+				const TArray<FOperation::ADDRESS>& LODs = Program.ConstantUInt32Lists[Args.LODs];
+				
+				const bool bForceGeometryGeneration = CVarForceGeometryOnFirstGeneration.GetValueOnAnyThread();
+
+				const bool bIsNumStreamedLODs = (Item.ExecutionOptions & FOperation::ESkeletalMeshFlags::NumStreamedLODs) != 0;
+				
+				const int32 NumLODs = FMath::Clamp(LODs.Num() + MutableMeshesLODBias, 0, LODs.Num());
+				
+				uint8 LOD;
+				if (bIsNumStreamedLODs)
+				{
+					LOD = Item.ExecutionOptions & ~FOperation::ESkeletalMeshFlags::NumStreamedLODs;
+					LOD = FMath::Clamp(LOD, 0 , NumLODs - 1);
+				}
+				else
+				{
+					LOD = Item.ExecutionOptions & ~FOperation::ESkeletalMeshFlags::LODIndex;
+				}
+				
+				const uint8 FirstLODAvailable = LODs.IndexOfByPredicate([](const FOperation::ADDRESS& LOD){ return LOD != 0; });
+
+				switch (Item.Stage)
+				{
+				case 0:
+					{
+						TArray<FScheduledOp> Deps;
+
+						if (bIsNumStreamedLODs)
+						{
+							const uint8 NumStreamedLODs = LOD;
+							
+							for (uint8 LODIndex = FirstLODAvailable; LODIndex < NumLODs; ++LODIndex)
+							{
+								EMeshContentFlags MeshContentFilter = EMeshContentFlags::AllFlags; 
+								if (!bForceGeometryGeneration)
+								{
+									if (LODIndex < NumStreamedLODs) // If resident
+									{
+										EnumRemoveFlags(MeshContentFilter, EMeshContentFlags::GeometryData);
+									}
+								}
+								
+								FScheduledOp LODOp(LODs[LODIndex], Item);
+								LODOp.ExecutionOptions = static_cast<uint8>(MeshContentFilter);
+								
+								Deps.Add(LODOp);
+							}
+
+						}
+						else
+						{
+							const uint8 LODIndex = LOD;
+
+							FScheduledOp LODOp(LODs[LODIndex], Item);
+							LODOp.ExecutionOptions = static_cast<uint8>(EMeshContentFlags::AllFlags);
+							
+							Deps.Add(LODOp);
+						}
+						
+						AddOp(FScheduledOp(Item.At, Item, 1), Deps);
+						break;
+					}
+
+				case 1:
+					{
+						TManagedPtr<FSkeletalMesh> Result = MakeManaged<FSkeletalMesh>();
+						Result->LODs.SetNum(NumLODs);
+						Result->FirstLODAvailable = FirstLODAvailable;
+							
+						if (bIsNumStreamedLODs)
+						{
+							Result->NumStreamedLODs = LOD;
+							
+							for (int32 MaterialIndex = 0; MaterialIndex < MaterialSlotMaterials.Num(); ++MaterialIndex)
+							{
+								const FOperation::ADDRESS MaterialAddress = MaterialSlotMaterials[MaterialIndex];
+							
+								TVariant<FOperation::ADDRESS, TManagedPtr<const FMaterial>> LazyMaterial;
+								LazyMaterial.Set<FOperation::ADDRESS>(MaterialAddress);
+							
+								Result->MaterialSlotMaterials.Add(LazyMaterial);
+							
+								const FOperation::CONSTANT_NAME MaterialNameIndex = MaterialSlotNames[MaterialIndex];
+								const FName& Name = Program.ConstantNames[MaterialNameIndex];
+								Result->MaterialSlotNames.Add(Name);
+							
+								const uint32 Id = MaterialSlotIds[MaterialIndex];
+								Result->MaterialSlotIds.Add(Id);
+
+								const uint32 ExternalId = MaterialSlotExternalIds[MaterialIndex];
+								Result->MaterialSlotExternalIds.Add(ExternalId);
+							}
+							
+							for (uint8 LODIndex = FirstLODAvailable; LODIndex < NumLODs; ++LODIndex)
+							{
+								const FOperation::ADDRESS LODAddress = LODs[LODIndex];
+
+								EMeshContentFlags MeshContentFilter = EMeshContentFlags::AllFlags; 
+								if (!bForceGeometryGeneration)
+								{
+									if (LODIndex < Result->NumStreamedLODs) // If resident
+									{
+										EnumRemoveFlags(MeshContentFilter, EMeshContentFlags::GeometryData);
+									}
+								}
+								
+								TManagedPtr<const FLOD> SkeletalMeshLOD = LoadLOD(FCacheAddress(LODAddress, Item.ExecutionIndex, static_cast<uint8>(MeshContentFilter)));
+								Result->LODs[LODIndex] = SkeletalMeshLOD;
+							}
+						}
+						else
+						{
+							const uint8 LODIndex = LOD;
+
+							const FOperation::ADDRESS LODAddress = LODs[LODIndex];
+
+							TManagedPtr<const FLOD> SkeletalMeshLOD = LoadLOD(FCacheAddress(LODAddress, Item.ExecutionIndex, static_cast<uint8>(EMeshContentFlags::AllFlags)));
+							Result->LODs[LODIndex] = SkeletalMeshLOD;
+						}
+
+						StoreSkeletalMesh(Item, Result);
+						break;
+					}
+
+				default:
+					check(false);
+				}
+
+				break;
+			}
+
+			
 		default:
 		{
 			EDataType DataType = GetOpDataType(type);
 			switch (DataType)
 			{
 			case EDataType::Instance:
-				RunCode_Instance(Item, LodMask);
+				RunCode_Instance(Item);
 				break;
 
 			case EDataType::Mesh:

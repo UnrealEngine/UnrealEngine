@@ -1051,6 +1051,7 @@ namespace ProgramCacheInternals
 		static inline const TManagedPtr<const FExtensionData> NullExtensionData = MakeManagedNull<const FExtensionData>();
 		static inline const TManagedPtr<const FInstancedStruct> NullInstancedStruct = MakeManagedNull<const FInstancedStruct>();
 		static inline const TManagedPtr<const FMaterial> NullMaterial = MakeManagedNull<const FMaterial>();
+		static inline const TManagedPtr<const FLOD> NullSkeletalMeshLOD = MakeManagedNull<const FLOD>();
 		static inline const TManagedPtr<const FSkeletalMesh> NullSkeletalMesh = MakeManagedNull<const FSkeletalMesh>();
 
 		static inline const TManagedPtr<const FImage> NullImage = MakeManagedNull<const FImage>();
@@ -1066,6 +1067,7 @@ namespace ProgramCacheInternals
 		TOpCacheData<TManagedPtr<const FExtensionData>> ExtensionDataCache;
 		TOpCacheData<TManagedPtr<const FInstancedStruct>> InstancedStructCache;
 		TOpCacheData<TManagedPtr<const FMaterial>> MaterialCache;
+		TOpCacheData<TManagedPtr<const FLOD>> LODCache;
 		TOpCacheData<TManagedPtr<const FSkeletalMesh>> SkeletalMeshCache;
 
 		TOpCacheData<TManagedPtr<const FLayout>> LayoutCache;
@@ -1152,6 +1154,10 @@ namespace ProgramCacheInternals
 			case EDataType::ExtensionData:
 			{
 				return FTypeErasedOpCacheDataRef(Internals->ExtensionDataCache);
+			}
+			case EDataType::LOD:
+			{
+				return FTypeErasedOpCacheDataRef(Internals->LODCache);
 			}
 			default:
 			{
@@ -1340,11 +1346,18 @@ namespace ProgramCacheInternals
 	void FProgramCache::StoreMesh(FCacheAddress Address, const TManagedPtr<const FMesh>& Value)
 	{
 		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::Mesh);
-	
 
 		bool bSuccess = GetInternals()->MeshCache.SetValue(Address, Value.IsSet() ? Value : ProgramCacheInternals::FProgramCacheInternals::NullMesh);
 		check(bSuccess);
 	}
+	
+	void FProgramCache::StoreLOD(FCacheAddress Address, const TManagedPtr<const FLOD>& Value)
+    {
+    	check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::LOD);
+
+    	bool bSuccess = GetInternals()->LODCache.SetValue(Address, Value.IsSet() ? Value : ProgramCacheInternals::FProgramCacheInternals::NullSkeletalMeshLOD);
+    	check(bSuccess);
+    }
 
 	void FProgramCache::StoreSkeletalMesh(FCacheAddress Address, const TManagedPtr<const FSkeletalMesh>& Value)
 	{
@@ -1523,6 +1536,16 @@ namespace ProgramCacheInternals
 		return Value;
 	}
 
+	TManagedPtr<const FLOD> FProgramCache::LoadLOD(FCacheAddress Address)
+	{
+		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::LOD);
+
+		TManagedPtr<const FLOD> Value;
+		GetInternals()->LODCache.GetValue(Address, Value);
+
+		return Value;
+	}
+	
 	TManagedPtr<const FSkeletalMesh> FProgramCache::LoadSkeletalMesh(FCacheAddress Address)
 	{
 		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::SkeletalMesh);
@@ -1604,6 +1627,7 @@ namespace ProgramCacheInternals
 		GetInternals()->ExtensionDataCache.Clear(ClearFlags);
 		GetInternals()->InstancedStructCache.Clear(ClearFlags);
 		GetInternals()->MaterialCache.Clear(ClearFlags);
+		GetInternals()->LODCache.Clear(ClearFlags);
 		GetInternals()->SkeletalMeshCache.Clear(ClearFlags);
 
 		GetInternals()->ImageCache.Clear(ClearFlags);

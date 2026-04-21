@@ -386,20 +386,36 @@ namespace UE::Mutable::Private
         /** Select a Mesh Section from a Skeletal Mesh. */
     	ME_SKELETALMESH_BREAK,
 
-        //-----------------------------------------------------------------------------------------
-        // SkeletalMesh operations
-        //-----------------------------------------------------------------------------------------
-        
+    	//-----------------------------------------------------------------------------------------
+		// LOD operations
+		//-----------------------------------------------------------------------------------------
 
-        /** User parameter */
-		SK_PARAMETER,
-        
-        ME_RANGE_END   = SK_PARAMETER,
-        SK_RANGE_BEGIN = ME_RANGE_END,
+    	LD_CONDITIONAL,
+    	
+    	ME_RANGE_END   = LD_CONDITIONAL,
+		LD_RANGE_BEGIN = ME_RANGE_END,
+    	
+    	LD_SWITCH,
+    	
+    	/** Create a new LOD from Meshes. */
+		LD_NEW,
+
+    	//-----------------------------------------------------------------------------------------
+		// Skeletal Mesh operations
+		//-----------------------------------------------------------------------------------------
 
     	SK_CONDITIONAL,
+    	
+        LD_RANGE_END   = SK_CONDITIONAL,
+        SK_RANGE_BEGIN = LD_RANGE_END,
 
     	SK_SWITCH,
+    	
+    	/** Create a new Skeletal Mesh from LODs. */
+		SK_NEW,
+
+    	/** User parameter */
+		SK_PARAMETER,
     	
         //-----------------------------------------------------------------------------------------
         // Instance operations
@@ -414,20 +430,8 @@ namespace UE::Mutable::Private
         /** Select one of several values depending on an int input */
         IN_SWITCH,
         
-        /** Add a mesh to an instance */
-        IN_ADDMESH,
-
-        /** Add a string to an instance */
-        IN_ADDSTRING,
-
-        /** Add a surface to an instance component */
-        IN_ADDSURFACE,
-
         /** Add a component to an instance LOD */
         IN_ADDCOMPONENT,
-
-        /** Add all LODs to an instance. This operation can only appear once in a model. */
-        IN_ADDLOD,
 
     	/** Add a Skeletal Mesh to an instance. */
 		IN_ADDSKELETALMESH,
@@ -440,10 +444,6 @@ namespace UE::Mutable::Private
 
 		/** Add override material to an instance */
 		IN_ADDOVERRIDEMATERIAL,
-
-		/** Add a material to an instance */
-		IN_ADDMATERIAL,
-
 
         //-----------------------------------------------------------------------------------------
         // Layout operations
@@ -587,6 +587,7 @@ namespace UE::Mutable::Private
 		Material,
 		InstancedStruct,
 		SkeletalMesh,
+		LOD,
 
 		// Supporting data types : Never returned as an actual data type for any operation.
 		Shape,
@@ -644,9 +645,12 @@ namespace UE::Mutable::Private
 
         uint8 OpSk = static_cast<uint8>(((OpType >= EOpType::SK_RANGE_BEGIN) & (OpType < EOpType::SK_RANGE_END)) 
                 ? EDataType::SkeletalMesh : EDataType::None);
-
+    	
+    	uint8 OpLd = static_cast<uint8>(((OpType >= EOpType::LD_RANGE_BEGIN) & (OpType < EOpType::LD_RANGE_END)) 
+			? EDataType::LOD : EDataType::None);
+    	
         return static_cast<EDataType>(
-                OpBo | OpNu | OpSc | OpCo | OpLa | OpIm | OpMe | OpIn | OpPr | OpSt | OpEd | OpMa | OpMi | OpIs | OpSk);
+                OpBo | OpNu | OpSc | OpCo | OpLa | OpIm | OpMe | OpIn | OpPr | OpSt | OpEd | OpMa | OpMi | OpIs | OpSk | OpLd);
     }
 
 	enum class EMeshBindShapeFlags : uint32
@@ -689,6 +693,7 @@ namespace UE::Mutable::Private
     	typedef ADDRESS_TYPE CONSTANT_MATRIX;
     	typedef ADDRESS_TYPE CONSTANT_NAME;
     	typedef ADDRESS_TYPE CONSTANT_STRING;
+		typedef ADDRESS_TYPE CONSTANT_LIST_ADDRESS;
 		typedef ADDRESS_TYPE CONSTANT_LIST_UINT32;
     	typedef ADDRESS_TYPE CONSTANT_LIST_PASSTHROUGH_ID;
 
@@ -1412,15 +1417,24 @@ namespace UE::Mutable::Private
         };
         static_assert(sizeof(MeshAddMetadataArgs) == 44, "MeshAddMetadataArgs has an unexpected size.");
 
-
+    	struct FLODNewArgs
+    	{
+    		CONSTANT_LIST_UINT32 Meshes;
+    	};
+    	
+    	struct FSkeletalMeshNewArgs
+    	{
+    		CONSTANT_LIST_ADDRESS MaterialSlotMaterials;
+    		CONSTANT_LIST_UINT32 MaterialSlotNames;
+    		CONSTANT_LIST_UINT32 MaterialSlotIds;
+    		CONSTANT_LIST_UINT32 MaterialSlotExternalIds;
+    		CONSTANT_LIST_ADDRESS LODs;
+    	};
+    	
         struct InstanceAddArgs
         {
             ADDRESS instance;
             ADDRESS value;
-            uint32 id;
-            uint32 ExternalId;
-
-            ADDRESS name;
         };
     	
     	struct InstanceAddComponentArgs
@@ -1518,8 +1532,13 @@ namespace UE::Mutable::Private
     		ADDRESS Material;
     		uint32 NumParameters;
     	};
+    	
+    	enum ESkeletalMeshFlags : uint8
+    	{
+    		LODIndex = 0 << 7,
+    		NumStreamedLODs = 1 << 7,
+    	};
     };
-
 
     ENUM_CLASS_FLAGS(FOperation::MeshAddMetadataArgs::EnumFlags);
 
@@ -1567,6 +1586,7 @@ namespace UE::Mutable::Private
 		case EDataType::ExtensionData: return EOpType::ED_SWITCH;
 		case EDataType::InstancedStruct: return EOpType::IS_SWITCH;
 		case EDataType::SkeletalMesh: return EOpType::SK_SWITCH;
+		case EDataType::LOD: return EOpType::LD_SWITCH;
 		case EDataType::Material: return EOpType::MI_SWITCH;
 
 		default:
@@ -1590,6 +1610,7 @@ namespace UE::Mutable::Private
 		case EDataType::ExtensionData: return EOpType::ED_CONDITIONAL;
 		case EDataType::InstancedStruct: return EOpType::IS_CONDITIONAL;
 		case EDataType::SkeletalMesh: return EOpType::SK_CONDITIONAL;
+		case EDataType::LOD: return EOpType::LD_CONDITIONAL;
 		case EDataType::Material: return EOpType::MI_CONDITIONAL;
 
 		default:

@@ -70,9 +70,7 @@ USTRUCT()
 struct FCustomizableInstanceComponentData
 {
 	GENERATED_USTRUCT_BODY();
-
-	FCustomizableInstanceComponentData();
-
+	
 	FName ComponentName;
 	
 	UE::Mutable::Private::FComponentId ComponentId = INDEX_NONE;
@@ -82,7 +80,7 @@ struct FCustomizableInstanceComponentData
 	TArray<FString> MeshPartPaths;
 #endif
 	
-	FComponentDescriptor LastComponentDescriptor;
+	UE::Mutable::Private::FSkeletalMeshId LastSkeletalMeshId;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;
@@ -335,8 +333,6 @@ UE_API bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Conte
 UE_API void BuildOrCopyElementData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, int32 ComponentIndex);
 
 UE_API void BuildOrCopyMorphTargetsData(const TSharedRef<FUpdateContextPrivate>& Context, USkeletalMesh* SkeletalMesh, int32 ComponentIndex);
-	
-UE_API bool DoComponentsNeedUpdate(const TSharedRef<FUpdateContextPrivate>& Context, bool& bOutEmptyMesh);
 
 UE_API UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPrivate>& Context);
 

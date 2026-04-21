@@ -96,8 +96,8 @@ namespace UE::Mutable::Private
 		
 		return Hash;
 	}
-
-
+	
+	
 	template<typename K, typename V>
 	bool operator==(const TMap<K,V>& A, const TMap<K,V>& B )
 	{	

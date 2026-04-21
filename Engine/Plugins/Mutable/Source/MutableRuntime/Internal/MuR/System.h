@@ -164,7 +164,6 @@ namespace UE::Mutable::Private
 		/** Cached data for the generation of this instance. */
 		TSharedRef<FProgramCache> Cache = MakeShared<FProgramCache>();
 
-		TSharedPtr<FMeshIdRegistry> MeshIdRegistry;
 		TSharedPtr<FImageIdRegistry> ImageIdRegistry;
 		TSharedPtr<FMaterialIdRegistry> MaterialIdRegistry;
 		TSharedPtr<FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry;
@@ -268,12 +267,6 @@ namespace UE::Mutable::Private
 		bool bWasOperationSuccessful = true;
 	};
 		
-	struct FGetMeshResult
-	{
-		TManagedPtr<const FMesh> MutableMesh;
-		
-		bool bWasOperationSuccessful = true;
-	};
 	
     /** Main system class to load models and build instances. */
 	class FSystem
@@ -300,7 +293,6 @@ namespace UE::Mutable::Private
         //! A call to NewInstance must be paired to a call to ReleasesInstance when the instance is
         //! no longer needed.
         UE_API TSharedRef<FLiveInstance> NewInstance(const TSharedPtr<FModel>& Model,
-			const TSharedPtr<UE::Mutable::Private::FMeshIdRegistry>& InMeshIdRegistry,
 			const TSharedPtr<UE::Mutable::Private::FImageIdRegistry>& InImageIdRegistry,
 			const TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry>& InMaterialIdRegistry,
 			const TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
@@ -335,9 +327,7 @@ namespace UE::Mutable::Private
 		UE_API void BeginUpdate_GameThread(const TSharedRef<FLiveInstance>& LiveInstance, uint32 LodMask);
 
 		/** Potentially expensive. Must be called in the Mutable Thread. */
-		UE_API TManagedPtr<const FInstance> BeginUpdate_MutableThread(const TSharedRef<FLiveInstance>& LiveInstance,
-			uint32 InLodMask,
-			bool bClearCacheLayer1);
+		UE_API TManagedPtr<const FInstance> BeginUpdate_MutableThread(const TSharedRef<FLiveInstance>& LiveInstance, bool bClearCacheLayer1);
 		
 		//! Only valid between BeginUpdate and EndUpdate
 		//! Calculate the description of an image, without generating it.
@@ -349,10 +339,7 @@ namespace UE::Mutable::Private
 		//! the image will still contain a minimum number of mips specified at model compile time.
 		UE_API UE::Tasks::TTask<FGetImageResult> GetImage(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId, int32 MipsToSkip = 0);
 
-		//! Only valid between BeginUpdate and EndUpdate
-		UE_API UE::Tasks::TTask<FGetMeshResult> GetMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter = EMeshContentFlags::AllFlags);
-		
-		UE_API UE::Tasks::TTask<FGetSkeletalMeshResult> GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshId& SkeletalMeshId, EMeshContentFlags MeshContentFilter);
+		UE_API UE::Tasks::TTask<FGetSkeletalMeshResult> GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshId& SkeletalMeshId, uint8 ExecutionOptions);
 
 		//! Only valid between BeginUpdate and EndUpdate
 		//! Calculate the description of an image, without generating it.
@@ -363,9 +350,6 @@ namespace UE::Mutable::Private
 		//! If 0, all mip levels will be generated. If more levels than possible to discard are specified, 
 		//! the image will still contain a minimum number of mips specified at model compile time.
 		UE_API TManagedPtr<const FImage> GetImageInline(const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId, int32 MipsToSkip = 0);
-
-        //! Only valid between BeginUpdate and EndUpdate
-		UE_API TManagedPtr<const FMesh> GetMeshInline(const TSharedRef<FLiveInstance>& LiveInstance, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter = EMeshContentFlags::AllFlags);
 		
 		UE_API UE::Tasks::TTask<FGetMaterialResult> GetMaterial(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FMaterialId& MaterialId);
 		
@@ -379,9 +363,7 @@ namespace UE::Mutable::Private
 		//! the values of other parameters. This is useful to hide irrelevant parameters in
 		//! dynamic user interfaces.
         UE_API void GetParameterRelevancy(const TSharedRef<FLiveInstance>& LiveInstance, TArray<uint32>& OutRelevantParameters);
-
-		UE_API static FMeshId GetMeshId(const TSharedPtr<FMeshIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
-    	
+		
 		UE_API static FImageId GetImageId(const TSharedPtr<FImageIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
 
 		UE_API static FMaterialId GetMaterialId(const TSharedPtr<FMaterialIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
@@ -424,7 +406,6 @@ namespace UE::Mutable::Private
 		bool RunCodeInline(
 			const TSharedRef<FLiveInstance>& InLiveInstance,
 			FOperation::ADDRESS,
-			uint32 LODs = AllLODs,
 			uint8 ExecutionOptions = 0);
 
 		//! Update some mutable core unreal stats.

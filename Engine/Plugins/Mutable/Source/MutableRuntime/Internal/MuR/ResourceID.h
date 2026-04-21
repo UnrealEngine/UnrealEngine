@@ -9,28 +9,6 @@
 
 namespace UE::Mutable::Private
 {
-	// Mesh
-	struct FGeneratedMeshKey
-	{
-		FOperation::ADDRESS Address = 0;
-		
-		TMemoryTrackedArray<uint8> ParameterValuesBlob;
-		
-		bool operator==(const FGeneratedMeshKey&) const = default;
-	};
-
-	struct FGeneratedMeshData
-	{
-	};
-	
-	MUTABLERUNTIME_API uint32 GetTypeHash(const FGeneratedMeshKey& Key);
-	
-	typedef TRegistry<FGeneratedMeshKey, FGeneratedMeshData>::FHandle FMeshId;
-
-	typedef TRegistry<FGeneratedMeshKey, FGeneratedMeshData> FMeshIdRegistry;
-
-	MUTABLERUNTIME_API uint32 GetTypeHashPersistent(const FMeshId& Key);
-
 	// Image
 	struct FGeneratedImageKey
 	{
@@ -65,7 +43,7 @@ namespace UE::Mutable::Private
 	
 	struct FGeneratedMaterialData
 	{
-	};
+	}; 
 	
 	MUTABLERUNTIME_API uint32 GetTypeHash(const FGeneratedMaterialKey& Key);
 	

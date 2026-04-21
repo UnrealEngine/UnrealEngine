@@ -172,17 +172,18 @@ namespace UE::Mutable::Private
     /** Some masks are optional.If they are null, replace them by a white plain image of the right size. */
     extern Ptr<ASTOp> EnsureValidMask( Ptr<ASTOp> mask, Ptr<ASTOp> base );
 
-
     /** Calculate all the parameters found relevant under a particular operation.This may not
     * incldue all the parameters in the subtree (if because of the operations they are not
     * relevant)
     * It has an internal cache, so don't reuse if the program changes.
 	*/
-    class SubtreeRelevantParametersVisitorAST
+    class SubtreeRelevantParametersVisitorAST : public Visitor_TopDown_Unique_Const<bool>
     {
     public:
 
         void Run( Ptr<ASTOp> Root );
+
+        virtual bool Visit(const Ptr<ASTOp>& node) override;
 
         //! After Run, list of relevant parameters.
         TSet< FString > Parameters;
@@ -216,4 +217,11 @@ namespace UE::Mutable::Private
         // \todo optimise by storing unique lists separately and an index here.
         TMap< FState, TSet<FString> > ResultCache;
     };
+	
+	
+	class SubtreeResourceRelevantParametersVisitorAST : public SubtreeRelevantParametersVisitorAST
+	{
+	public:
+		virtual bool Visit(const Ptr<ASTOp>& node) override;
+	};
 }

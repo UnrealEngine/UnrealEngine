@@ -26,7 +26,7 @@ namespace UE::Mutable::Private
 	
 	EOpType ASTOpComponentAdd::GetOpType() const
 	{
-		return EOpType::IN_ADDCOMPONENT;
+		return Type;
 	}
 
 

@@ -5,8 +5,6 @@
 #include "MuT/CompilerPrivate.h"
 #include "MuT/AST.h"
 #include "MuT/ASTOpParameter.h"
-#include "MuT/ASTOpInstanceAdd.h"
-#include "MuT/ASTOpAddMaterial.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/CodeOptimiser.h"
 #include "MuT/ErrorLog.h"
@@ -161,22 +159,22 @@ namespace UE::Mutable::Private
 		{ true,		{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// ME_EXTERNAL
 		{ true,		{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// ME_SKELETALMESH_BREAK
 
-		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// SK_PARAMETER
-		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// SK_CONDITIONAL
-		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// SK_SWITCH
+		{ true,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// LD_CONDITIONAL,
+		{ true,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// LD_SWITCH
+		{ true,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// LD_NEW
+
+		{ true,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// SK_CONDITIONAL
+		{ true,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// SK_SWITCH
+		{ true,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// SK_NEW
+		{ true,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// SK_PARAMETER
     	
 		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IN_CONDITIONAL
 		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IN_SWITCH
-		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IN_ADDMESH
-		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IN_ADDSTRING
-		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IN_ADDSURFACE
 		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IN_ADDCOMPONENT
-		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IN_ADDLOD
 		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IN_ADDSKELETALMESH
 		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IN_ADDEXTENSIONDATA
 		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IN_ADDOVERLAYMATERIAL
 		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IN_ADDOVERRIDEMATERIAL
-		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IN_ADDMATERIAL
 
 		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// LA_CONSTANT
 		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// LA_CONDITIONAL
@@ -317,17 +315,11 @@ namespace UE::Mutable::Private
 		m_pD->OptimisationOptions.ReferencedImageResourceProvider = Image;
 		m_pD->OptimisationOptions.ReferencedMeshResourceProvider = Mesh;
 	}
-
-    void CompilerOptions::SetDisableMaterialGeneration(bool bDisabled)
-    {
+	
+	void CompilerOptions::SetDisableMaterialGeneration(bool bDisabled)
+	{
 		m_pD->OptimisationOptions.bDisableMaterialGeneration = bDisabled;
-    }
-
-    void CompilerOptions::SetDisableMeshGeneration(bool bDisabled)
-    {
-		m_pD->OptimisationOptions.bDisableMeshGeneration = bDisabled;
-    }
-
+	}
 	
 	//---------------------------------------------------------------------------------------------
     //---------------------------------------------------------------------------------------------
@@ -354,7 +346,7 @@ namespace UE::Mutable::Private
 
     namespace Private
     {
-        void RemoveDisabledAddInstanceOpsValues(const Ptr<CompilerOptions>& Options, const TArray<FStateCompilationData>& States)
+        void RemoveMaterialOps(const TArray<FStateCompilationData>& States)
         {
             MUTABLE_CPUPROFILER_SCOPE(RemoveDisabledAddInstanceOpsValues);
             
@@ -364,64 +356,22 @@ namespace UE::Mutable::Private
                 Roots.Add(State.root);
             }
 
-            TArray<Ptr<ASTOp>> InstanceAddOpsToRemove;
-
-            const bool bRemoveMeshes = Options->GetPrivate()->OptimisationOptions.bDisableMeshGeneration;
-            const bool bRemoveMaterial = Options->GetPrivate()->OptimisationOptions.bDisableMaterialGeneration;
-
-            // Gather all InstanceAddOps its value needs to be removed.
-            if (bRemoveMeshes || bRemoveMaterial)
-            {
-                ASTOp::Traverse_TopDown_Unique_Imprecise(Roots, [&](Ptr<ASTOp> Node)
-                //ASTOp::Traverse_TopRandom_Unique_NonReentrant(Roots, [&](Ptr<ASTOp> Node)
-                {
-                    bool bProcessChildren = GetOpDataType(Node->GetOpType()) == EDataType::Instance;
-                    if (!bProcessChildren)
-                    {
-                        return false;
-                    }
-
-					if (Node->GetOpType() == EOpType::IN_ADDMESH)
-					{
-						if (bRemoveMeshes)
-						{
-						    InstanceAddOpsToRemove.Add(Node);
-						}
-					}
-					else if (Node->GetOpType() == EOpType::IN_ADDMATERIAL)
-					{
-						if (bRemoveMaterial)
-						{
-							InstanceAddOpsToRemove.Add(Node);
-						}
-					}
-
-					return true;
-				});
-			}
-
-            // Remove the ops dangling from the InstanceAddOp but keep the InstanceAddOp for simplicity and parity with a full AST.
-            // The case of missing value is contemplated in all usages.
-            for (Ptr<ASTOp>& InstanceAddOp : InstanceAddOpsToRemove)
-            {
-				switch (InstanceAddOp->GetOpType())
+            TArray<Ptr<ASTOp>> OpsToRemove;
+        	
+        	ASTOp::Traverse_TopDown_Unique_Imprecise(Roots, [&](Ptr<ASTOp> Node)
+			{
+				if (GetOpDataType(Node->GetOpType()) == EDataType::Material)
 				{
-					case EOpType::IN_ADDMESH:
-					{
-						Ptr<ASTOpInstanceAdd> TypedNode = static_cast<ASTOpInstanceAdd*>(InstanceAddOp.get());
-						TypedNode->value = nullptr;
-
-						break;
-					}
-
-					case EOpType::IN_ADDMATERIAL:
-					{
-						Ptr<ASTOpAddMaterial> TypedNode = static_cast<ASTOpAddMaterial*>(InstanceAddOp.get());
-						TypedNode->Material = nullptr;
-						break;
-					}
+					OpsToRemove.Add(Node);
 				}
-            }
+        			
+				return true;
+			});
+
+            for (Ptr<ASTOp>& Op : OpsToRemove)
+            {
+            	ASTOp::Replace(Op, nullptr);
+           }
         }
     }
 
@@ -536,9 +486,13 @@ namespace UE::Mutable::Private
 				}
 			}
 		}
-
-        UE::Mutable::Private::Private::RemoveDisabledAddInstanceOpsValues(m_pD->Options, States);
-
+		
+        const bool bDisableMaterialGeneration = m_pD->Options->GetPrivate()->OptimisationOptions.bDisableMaterialGeneration;
+		if (bDisableMaterialGeneration)
+		{
+			UE::Mutable::Private::Private::RemoveMaterialOps(States);
+		}
+        
         // Optimize the generated code
         {
             CodeOptimiser Optimiser( m_pD->Options, States );

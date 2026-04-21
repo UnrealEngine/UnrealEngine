@@ -35,8 +35,7 @@ struct FMutableMeshContext
 
 	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
 
-	// IDs of the meshes to generate per LOD.
-	TArray<UE::Mutable::Private::FMeshId> MeshIDs;
+	UE::Mutable::Private::FSkeletalMeshId SkeletalMeshId;
 
 	/** IDs per LOD */
 	TArray<TArray<uint32>> SurfaceIDs;
@@ -55,9 +54,9 @@ class UCustomizableObjectSkeletalMesh : public USkeletalMesh
 
 	friend FCustomizableObjectMeshStreamIn;
 	friend UCustomizableInstancePrivate;
-	friend FMeshCache;
+	friend FSkeletalMeshCache;
 	
-	UE_API void InitMutableStreamingData(const TSharedRef<FUpdateContextPrivate>& InOperationData, const FName& ComponentName, const int32 FirstLOD, const int32 LODCount);
+	UE_API void InitMutableStreamingData(const TSharedRef<FUpdateContextPrivate>& InOperationData, int32 ComponentIndex, const int32 FirstLOD, const int32 LODCount);
 
 	//~ Begin UStreamableRenderAsset Interface.
 	UE_API virtual bool StreamIn(int32 NewMipCount, bool bHighPrio) override;
@@ -67,7 +66,7 @@ class UCustomizableObjectSkeletalMesh : public USkeletalMesh
 
 	TSharedPtr<FMutableMeshContext> MeshContext;
 
-	FMeshCache::FId MeshCacheId;
+	UE::Mutable::Private::FSkeletalMeshId SkeletalMeshId;
 };
 
 #undef UE_API

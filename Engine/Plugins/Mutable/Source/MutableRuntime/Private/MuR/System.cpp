@@ -115,7 +115,6 @@ namespace UE::Mutable::Private
 	
    
     TSharedRef<FLiveInstance> FSystem::NewInstance( const TSharedPtr<FModel>& InModel,
-		const TSharedPtr<UE::Mutable::Private::FMeshIdRegistry>& InMeshIdRegistry,
 		const TSharedPtr<UE::Mutable::Private::FImageIdRegistry>& InImageIdRegistry,
 		const TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry>& InMaterialIdRegistry,
 		const TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
@@ -134,14 +133,12 @@ namespace UE::Mutable::Private
 		InstanceData->State = -1;
     	InstanceData->ExternalResourceProvider = ExternalResourceProvider;
     	InstanceData->PassthroughObjectLoader = PassthroughObjectLoader;
-    	InstanceData->MeshIdRegistry = InMeshIdRegistry;
     	InstanceData->ImageIdRegistry = InImageIdRegistry;
     	InstanceData->MaterialIdRegistry = InMaterialIdRegistry;
     	InstanceData->SkeletalMeshIdRegistry = InSkeletalMeshIdRegistry;
     	InstanceData->PixelFormatOverride = PixelFormatOverride;
     	InstanceData->UpdateLogger = LiveInstanceLogger;
     	
-    	check(InstanceData->MeshIdRegistry.IsValid())
 		check(InstanceData->ImageIdRegistry.IsValid())
 		check(InstanceData->MaterialIdRegistry.IsValid())
 		check(InstanceData->SkeletalMeshIdRegistry.IsValid())
@@ -176,7 +173,6 @@ namespace UE::Mutable::Private
     	InstanceData->State = -1;
     	InstanceData->ExternalResourceProvider = ExternalResourceProvider;
     	InstanceData->PassthroughObjectLoader = nullptr;
-    	InstanceData->MeshIdRegistry = MakeShared<FMeshIdRegistry>();
     	InstanceData->ImageIdRegistry = MakeShared<FImageIdRegistry>();
     	InstanceData->MaterialIdRegistry = MakeShared<FMaterialIdRegistry>();
     	InstanceData->SkeletalMeshIdRegistry = MakeShared<FSkeletalMeshIdRegistry>();
@@ -202,8 +198,7 @@ namespace UE::Mutable::Private
 	}
 
 	
-    TManagedPtr<const FInstance> FSystem::BeginUpdate_MutableThread(const TSharedRef<FLiveInstance>& LiveInstance,
-		uint32 InLodMask, bool bClearCacheLayer1)
+    TManagedPtr<const FInstance> FSystem::BeginUpdate_MutableThread(const TSharedRef<FLiveInstance>& LiveInstance, bool bClearCacheLayer1)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(BeginUpdate_MutableThread);
@@ -255,7 +250,7 @@ namespace UE::Mutable::Private
 		{
 			const FOperation::ADDRESS RootAt = Program.States[LiveInstanceState].Root;
 			
-			if (RunCodeInline(LiveInstance, RootAt, InLodMask))
+			if (RunCodeInline(LiveInstance, RootAt, 0))
 			{
 				Result = LiveInstance->Cache->LoadInstance(FCacheAddress(RootAt, 0, 0));
 			}
@@ -352,7 +347,7 @@ namespace UE::Mutable::Private
 				System->Settings,
 				*System,
 				EExecutionStrategy::MinimizeMemory,
-				RootAddress, FSystem::AllLODs,
+				RootAddress,
 				MipsToSkip,
 				false,
 				FScheduledOp::EType::Full);
@@ -415,15 +410,14 @@ namespace UE::Mutable::Private
 		{
 			// GetImageDesc may call normal execution paths where meshes are computed.
 					
-			int8 executionOptions = 0;
+			uint8 ExecutionOptions = 0;
 			TSharedRef<CodeRunner> Runner = CodeRunner::Create(
 					LiveInstance,
 					Settings,
 					*this,
 					EExecutionStrategy::MinimizeMemory,
 					RootAddress,
-					FSystem::AllLODs,
-					executionOptions,
+					ExecutionOptions,
 					false,
 					FScheduledOp::EType::ImageDesc);
 			
@@ -477,7 +471,7 @@ namespace UE::Mutable::Private
 		};
 		TSharedRef<FContext> Context = MakeShared<FContext>();
 		
-		int8 ExecutionOptions = 0;
+		uint8 ExecutionOptions = 0;
 		UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetImageDesc"),
 		[Context, System = this, LiveInstance, RootAddress, ExecutionOptions]()
 		{
@@ -488,7 +482,6 @@ namespace UE::Mutable::Private
 				*System,
 				EExecutionStrategy::MinimizeMemory,
 				RootAddress,
-				FSystem::AllLODs,
 				ExecutionOptions,
 				false,
 				FScheduledOp::EType::ImageDesc);
@@ -511,133 +504,10 @@ namespace UE::Mutable::Private
 		UE::Tasks::Prerequisites(RunnerTask),
 		UE::Tasks::ETaskPriority::Inherit,
 		UE::Tasks::EExtendedTaskPriority::Inline);
-
 	}	
-
 	
-    TManagedPtr<const FMesh> FSystem::GetMeshInline(const TSharedRef<FLiveInstance>& LiveInstance, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter)
-    {
-		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-		MUTABLE_CPUPROFILER_SCOPE(SystemGetMesh);
-
-		if (!MeshId)
-		{
-			return MakeManaged<FMesh>();
-		}
-
-		FOperation::ADDRESS RootAddress = MeshId.GetKey()->Address;
-		TManagedPtr<const FMesh> Result = BuildMesh(
-			LiveInstance,
-			RootAddress,
-			MeshContentFilter);
-
-		// If the mesh is null it means empty, but we still need to return a valid one
-		if (!Result)
-		{
-			Result = MakeManaged<FMesh>();
-		}
-		
-		return Result;
-	}
 	
-
-    UE::Tasks::TTask<FGetMeshResult> FSystem::GetMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter)
-	{
-		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-		MUTABLE_CPUPROFILER_SCOPE(SystemGetMesh);
-		
-		if (!MeshId)
-		{
-			return UE::Tasks::Launch(TEXT("FSystem::GetMeshInvalid"),
-			[]() -> FGetMeshResult
-			{
-				FGetMeshResult Output;
-				Output.MutableMesh = MakeManaged<FMesh>();
-				Output.bWasOperationSuccessful = false;
-				return Output;
-			},
-			UE::Tasks::Prerequisites(Prerequisite),
-			UE::Tasks::ETaskPriority::Inherit,
-			UE::Tasks::EExtendedTaskPriority::Inline);
-		}
-
-		FOperation::ADDRESS RootAddress = MeshId.GetKey()->Address;
-
-		EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
-		if (GetOpDataType(OpType) != EDataType::Mesh)
-		{
-			return UE::Tasks::Launch(TEXT("FSystem::GetMeshInvalid"),
-			[]() -> FGetMeshResult
-			{
-				FGetMeshResult Output;
-				Output.MutableMesh = MakeManaged<FMesh>();
-				Output.bWasOperationSuccessful = false;
-				return Output;
-			},
-			UE::Tasks::Prerequisites(Prerequisite),
-			UE::Tasks::ETaskPriority::Inherit,
-			UE::Tasks::EExtendedTaskPriority::Inline);
-		}
-
-		struct FContext
-		{
-			TSharedPtr<CodeRunner> Runner;
-		};
-		TSharedRef<FContext> Context = MakeShared<FContext>();
-		
-		UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetMesh"),
-		[Context, System = this, RootAddress, LiveInstance, MeshContentFilter]()
-		{
-			uint8 ExecutionOptions = static_cast<uint8>(MeshContentFilter);
-			Context->Runner = CodeRunner::Create(
-			LiveInstance,
-					System->Settings,
-					*System, 
-					EExecutionStrategy::MinimizeMemory, 
-					RootAddress, 
-					FSystem::AllLODs, 
-					ExecutionOptions, 
-					false, 
-					FScheduledOp::EType::Full);
-	
-			constexpr bool bForceInlineExecution = false;
-			Context->Runner->StartRun(bForceInlineExecution);
-		},
-		UE::Tasks::Prerequisites(Prerequisite),
-		UE::Tasks::ETaskPriority::Inherit);
-		
-		return UE::Tasks::Launch(TEXT("FSystem::GetMeshResultTask"),
-		[Context, System = this, RootAddress, MeshContentFilter, LiveInstance]() -> FGetMeshResult
-		{
-			TManagedPtr<const FMesh> Result;
-	
-			FCacheAddress RootCacheAddress = FCacheAddress(RootAddress, 0, static_cast<uint8>(MeshContentFilter));
-
-			bool bAborted = LiveInstance->Cache->IsAborted(RootCacheAddress);
-			if (!bAborted)
-			{
-				check(LiveInstance->Cache->IsSet(RootCacheAddress));
-				Result = LiveInstance->Cache->LoadMesh(RootCacheAddress);
-			}
-				
-			if (!Result)
-			{
-				Result = MakeManaged<FMesh>();
-			}
-				
-			FGetMeshResult Output;
-			Output.MutableMesh = Result;
-			Output.bWasOperationSuccessful = !Context->Runner->bUnrecoverableError && !bAborted;;
-				
-			return Output;
-		},
-		UE::Tasks::Prerequisites(RunnerTask),
-		UE::Tasks::ETaskPriority::Inherit,
-		UE::Tasks::EExtendedTaskPriority::Inline);
-	}
-
-
-	UE::Tasks::TTask<FGetSkeletalMeshResult> FSystem::GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshId& SkeletalMeshId, EMeshContentFlags SkeletalMeshContentFilter)
+	UE::Tasks::TTask<FGetSkeletalMeshResult> FSystem::GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshId& SkeletalMeshId, const uint8 ExecutionOptions)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetSkeletalMesh);
@@ -682,7 +552,7 @@ namespace UE::Mutable::Private
 		TSharedRef<FContext> Context = MakeShared<FContext>();
 		
 		UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMesh"),
-		[Context, System = this, RootAddress, LiveInstance, SkeletalMeshContentFilter]()
+		[Context, System = this, RootAddress, LiveInstance, ExecutionOptions]()
 		{
 			Context->Runner = CodeRunner::Create(
 			LiveInstance,
@@ -690,8 +560,7 @@ namespace UE::Mutable::Private
 					*System, 
 					EExecutionStrategy::MinimizeMemory, 
 					RootAddress, 
-					FSystem::AllLODs, 
-					static_cast<uint8>(SkeletalMeshContentFilter), 
+					ExecutionOptions, 
 					false, 
 					FScheduledOp::EType::Full);
 
@@ -702,11 +571,11 @@ namespace UE::Mutable::Private
 		UE::Tasks::ETaskPriority::Inherit);
 		
 		return UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMeshResultTask"),
-		[Context, System = this, RootAddress, SkeletalMeshContentFilter, LiveInstance]() -> FGetSkeletalMeshResult
+		[Context, System = this, RootAddress, ExecutionOptions, LiveInstance]() -> FGetSkeletalMeshResult
 		{
 			TManagedPtr<const FSkeletalMesh> Result;
 
-			FCacheAddress RootCacheAddress = FCacheAddress(RootAddress, 0, static_cast<uint8>(SkeletalMeshContentFilter));
+			FCacheAddress RootCacheAddress = FCacheAddress(RootAddress, 0, ExecutionOptions);
 
 			bool bAborted = LiveInstance->Cache->IsAborted(RootCacheAddress);
 			if (!bAborted)
@@ -785,7 +654,6 @@ namespace UE::Mutable::Private
 					*System, 
 					EExecutionStrategy::MinimizeMemory, 
 					RootAddress, 
-					FSystem::AllLODs, 
 					0,
 					true, 
 					FScheduledOp::EType::Full);
@@ -870,7 +738,7 @@ namespace UE::Mutable::Private
                 FSystem* InSystem,
 				const TSharedRef<FLiveInstance>& InLiveInstance,
                 TArray<uint32>& OutRelevantParameters) :
-				UniqueDiscreteCoveredCodeVisitor<>(InSystem, InLiveInstance, FSystem::AllLODs),
+				UniqueDiscreteCoveredCodeVisitor<>(InSystem, InLiveInstance),
 		    	RelevantParameters(OutRelevantParameters)
         {
 			const FOperation::ADDRESS At = InLiveInstance->Model->GetProgram().States[0].Root;
@@ -955,7 +823,6 @@ namespace UE::Mutable::Private
 	bool FSystem::RunCodeInline(
 		const TSharedRef<FLiveInstance>& InLiveInstance,
 		FOperation::ADDRESS InCodeRoot,
-		uint32 InLODs,
 		uint8 ExecutionOptions)
 	{
 		TSharedRef<CodeRunner> Runner = CodeRunner::Create(
@@ -964,7 +831,6 @@ namespace UE::Mutable::Private
 			*this,
 			EExecutionStrategy::MinimizeMemory,
 			InCodeRoot,
-			InLODs,
 			ExecutionOptions,
 			false,
 			FScheduledOp::EType::Full);
@@ -1050,7 +916,7 @@ namespace UE::Mutable::Private
 		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InAddress);
 		if (GetOpDataType(OpType) == EDataType::Image)
 		{
-			if (RunCodeInline(InLiveInstance, InAddress, FSystem::AllLODs, uint8(MipsToSkip)))
+			if (RunCodeInline(InLiveInstance, InAddress, uint8(MipsToSkip)))
 			{
 				Result = InLiveInstance->Cache->LoadImage(FCacheAddress(InAddress, 0, MipsToSkip));
 			}			
@@ -1068,7 +934,7 @@ namespace UE::Mutable::Private
 		if (GetOpDataType(OpType) == EDataType::Mesh)
 		{
 			const uint8 ExecutionOptions = static_cast<uint8>(MeshContentFilter);
-			if (RunCodeInline(InLiveInstance, InRootAddress, FSystem::AllLODs, ExecutionOptions))
+			if (RunCodeInline(InLiveInstance, InRootAddress, ExecutionOptions))
 			{
 				Result = InLiveInstance->Cache->LoadMesh(FCacheAddress(InRootAddress, 0, ExecutionOptions));
 			}
@@ -1380,7 +1246,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	void GetResourceKey(const FModel& Model, const FParameters& Params, uint32 ParamListIndex, FOperation::ADDRESS RootAt, TMemoryTrackedArray<uint8>& ParameterValuesBlob)
+	void GetResourceKey(const FModel& Model, const FParameters& Params, uint32 ParamListIndex, TMemoryTrackedArray<uint8>& ParameterValuesBlob)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GetResourceKey);
     	
@@ -1677,21 +1543,6 @@ namespace UE::Mutable::Private
 		ParameterValuesBlob.SetNum(BlobBytes);
 		FMemory::Memcpy(ParameterValuesBlob.GetData(), Blob.GetData(), BlobBytes);
 	}
-
-
-	FMeshId FSystem::GetMeshId(const TSharedPtr<FMeshIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
-    {
-    	check(Registry)
-    	
-    	FGeneratedMeshKey NewKey;
-    	NewKey.Address = RootAt;
-
-    	const int32* Result = Model.GetProgram().RelevantParameterList.Find(RootAt);
-    	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
-		GetResourceKey(Model, Params, ParamListIndex, RootAt, NewKey.ParameterValuesBlob);
-
-    	return Registry->Add(NewKey, {});
-    }
 	
     	
 	FImageId FSystem::GetImageId(const TSharedPtr<FImageIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
@@ -1703,7 +1554,7 @@ namespace UE::Mutable::Private
 
     	const int32* Result = Model.GetProgram().RelevantParameterList.Find(RootAt);
     	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
-    	GetResourceKey(Model, Params, ParamListIndex, RootAt, NewKey.ParameterValuesBlob);
+    	GetResourceKey(Model, Params, ParamListIndex, NewKey.ParameterValuesBlob);
 
     	return Registry->Add(NewKey, {});
     }
@@ -1718,7 +1569,7 @@ namespace UE::Mutable::Private
 
     	const int32* Result = Model.GetProgram().RelevantParameterList.Find(RootAt);
     	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
-    	GetResourceKey(Model, Params, ParamListIndex, RootAt, NewKey.ParameterValuesBlob);
+    	GetResourceKey(Model, Params, ParamListIndex, NewKey.ParameterValuesBlob);
 
     	return Registry->Add(NewKey, {});
     }
@@ -1733,7 +1584,7 @@ namespace UE::Mutable::Private
 
     	const int32* Result = Model.GetProgram().RelevantParameterList.Find(RootAt);
     	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
-    	GetResourceKey(Model, Params, ParamListIndex, RootAt, NewKey.ParameterValuesBlob);
+    	GetResourceKey(Model, Params, ParamListIndex, NewKey.ParameterValuesBlob);
 
     	return Registry->Add(NewKey, {});
 	}

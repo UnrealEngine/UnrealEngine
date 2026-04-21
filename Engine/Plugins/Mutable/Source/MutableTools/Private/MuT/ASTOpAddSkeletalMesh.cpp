@@ -2,6 +2,7 @@
 
 #include "MuT/ASTOpAddSkeletalMesh.h"
 
+#include "ASTOpConditional.h"
 #include "HAL/PlatformMath.h"
 #include "MuR/Model.h"
 #include "MuT/CodeOptimiser.h"
@@ -20,6 +21,13 @@ namespace UE::Mutable::Private
 	{
 		RemoveChildren();
 	}
+
+
+	EOpType ASTOpAddSkeletalMesh::GetOpType() const
+	{
+		return Type;
+	}
+
 
 	bool ASTOpAddSkeletalMesh::IsEqual(const ASTOp& OtherUntyped) const
 	{
@@ -80,7 +88,7 @@ namespace UE::Mutable::Private
 		{
 			Args.value = SkeletalMesh->LinkedAddress;
 
-			SubtreeRelevantParametersVisitorAST Visitor;
+			SubtreeResourceRelevantParametersVisitorAST Visitor;
 			Visitor.Run(SkeletalMesh.child());
 
 			TArray<uint16> Params;
