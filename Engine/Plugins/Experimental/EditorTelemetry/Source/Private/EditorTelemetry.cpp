@@ -130,7 +130,9 @@ void FEditorTelemetry::RecordEvent_Cooking(const FString& Context, const TArray<
 		auto IsJsonFragment =
 			[](const FString& MaybeJsonStr)
 			{
-				if (MaybeJsonStr.Len() >= 2 && MaybeJsonStr[0] == TEXT('{') && MaybeJsonStr[MaybeJsonStr.Len() - 1] == TEXT('}'))
+				if (MaybeJsonStr.Len() >= 2 && 
+					((MaybeJsonStr[0] == TEXT('{') && MaybeJsonStr[MaybeJsonStr.Len() - 1] == TEXT('}')) || (MaybeJsonStr[0] == TEXT('[') && MaybeJsonStr[MaybeJsonStr.Len() - 1] == TEXT(']')))
+					)
 				{
 					FString MaybeJsonStrToParse = MaybeJsonStr;
 					return UE::Json::ParseInPlace(MaybeJsonStrToParse).HasValue();

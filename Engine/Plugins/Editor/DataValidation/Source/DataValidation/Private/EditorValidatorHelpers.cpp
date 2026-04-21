@@ -8,6 +8,7 @@
 #include "AssetRegistry/AssetDataToken.h"
 #include "Containers/ArrayView.h"
 #include "EditorValidatorSubsystem.h"
+#include "JsonUtils/RapidJsonUtils.h"
 #include "Logging/MessageLog.h"
 #include "Misc/DataValidation.h"
 #include "Misc/WildcardString.h"
@@ -93,30 +94,55 @@ FText MakeTimestampedMessageLogPageTitle(const FText& BaseTitle, const FDateTime
 	return FText::Format(TimestampedPageTitleFmt, FText::AsDateTime(UtcTimestamp, EDateTimeStyle::Short, EDateTimeStyle::Default), BaseTitle);
 }
 
+FString ValidationStatsToJsonString(const TMap<FTopLevelAssetPath, FValidatorStatistics>& ValidationStats)
+{
+	UE::Json::FDocument JsonDocument(rapidjson::kArrayType);
+	{
+		UE::Json::FArray JsonRootArray = JsonDocument.GetArray();
+		UE::Json::FAllocator& JsonAllocator = JsonDocument.GetAllocator();
+
+		for (const TTuple<FTopLevelAssetPath, FValidatorStatistics>& ValidationStatsPair : ValidationStats)
+		{
+			UE::Json::FValue ValidationStatsJsonObject(rapidjson::kObjectType);
+			{
+				FString ValidatorType = ValidationStatsPair.Key.GetAssetName().ToString();
+				ValidatorType.ToLowerInline();
+
+				ValidationStatsJsonObject.AddMember(
+					UE::Json::MakeStringRef(TEXTVIEW("validator_type")),
+					UE::Json::MakeStringValue(ValidatorType, JsonAllocator),
+					JsonAllocator);
+
+				ValidationStatsJsonObject.AddMember(
+					UE::Json::MakeStringRef(TEXTVIEW("total_duration_secs")),
+					ValidationStatsPair.Value.TotalDurationSeconds,
+					JsonAllocator);
+
+				ValidationStatsJsonObject.AddMember(
+					UE::Json::MakeStringRef(TEXTVIEW("assets_validated")),
+					ValidationStatsPair.Value.AssetsValidated,
+					JsonAllocator);
+			}
+			JsonRootArray.PushBack(MoveTemp(ValidationStatsJsonObject), JsonAllocator);
+		}
+	}
+
+	return UE::Json::WriteCompact(JsonDocument);
+}
+
 void ValidationStatsToAnalyticEventData(const TMap<FTopLevelAssetPath, FValidatorStatistics>& ValidationStats, TArray<FAnalyticsEventAttribute>& OutEventAttributes)
 {
-	for (const TTuple<FTopLevelAssetPath, FValidatorStatistics>& ValidationStatsPair : ValidationStats)
-	{
-		// This matches the format used by FEditorTelemetry::RecordEvent_Cooking, where StatName is combined with each AttrName to form "{StatName}_{AttrName}"
-		// (see the below variant of ValidationStatsToAnalyticEventData)
-		const FString StatName = FString::Printf(TEXT("Validation_%s"), FNameBuilder(ValidationStatsPair.Key.GetAssetName()).ToString());
-		OutEventAttributes.Emplace(FString::Printf(TEXT("%s_TotalDurationSecs"), *StatName), ValidationStatsPair.Value.TotalDurationSeconds);
-		OutEventAttributes.Emplace(FString::Printf(TEXT("%s_AssetsValidated"), *StatName), ValidationStatsPair.Value.AssetsValidated);
-	}
+	// This matches the format used by FEditorTelemetry::RecordEvent_Cooking, where StatName ("Validation") is combined with each AttrName ("Stats") to form "{StatName}_{AttrName}"
+	// (see the below variant of ValidationStatsToAnalyticEventData)
+	OutEventAttributes.Emplace(TEXT("Validation_Stats"), FJsonFragment(ValidationStatsToJsonString(ValidationStats)));
 }
 
 #if ENABLE_COOK_STATS
 void ValidationStatsToAnalyticEventData(const TMap<FTopLevelAssetPath, FValidatorStatistics>& ValidationStats, FCookStatsManager::AddStatFuncRef AddStat)
 {
-	for (const TTuple<FTopLevelAssetPath, FValidatorStatistics>& ValidationStatsPair : ValidationStats)
-	{
-		// StatName is combined with each AttrName in FEditorTelemetry::RecordEvent_Cooking, to form "{StatName}_{AttrName}"
-		// (see the above variant of ValidationStatsToAnalyticEventData)
-		AddStat(
-			FString::Printf(TEXT("Validation_%s"), FNameBuilder(ValidationStatsPair.Key.GetAssetName()).ToString()),
-			FCookStatsManager::CreateKeyValueArray(TEXT("TotalDurationSecs"), ValidationStatsPair.Value.TotalDurationSeconds, TEXT("AssetsValidated"), ValidationStatsPair.Value.AssetsValidated)
-			);
-	}
+	// StatName ("Validation") is combined with each AttrName ("Stats") in FEditorTelemetry::RecordEvent_Cooking, to form "{StatName}_{AttrName}"
+	// (see the above variant of ValidationStatsToAnalyticEventData)
+	AddStat(TEXT("Validation"), FCookStatsManager::CreateKeyValueArray(TEXT("Stats"), ValidationStatsToJsonString(ValidationStats)));
 }
 #endif
 
