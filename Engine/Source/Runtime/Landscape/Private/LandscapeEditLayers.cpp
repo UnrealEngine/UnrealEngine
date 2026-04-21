@@ -2441,17 +2441,21 @@ TArray<UE::Landscape::EditLayers::FEditLayerRendererState> ALandscape::GetEditLa
 
 		if (bUseEnableOverride)
 		{
-			ELandscapeToolTargetTypeFlags TargetTypes = InMergeContext->IsHeightmapMerge() ? ELandscapeToolTargetTypeFlags::Heightmap : (ELandscapeToolTargetTypeFlags::Weightmap | ELandscapeToolTargetTypeFlags::Visibility);
+			ELandscapeToolTargetTypeFlags MergeTypeMask = InMergeContext->IsHeightmapMerge() ? ELandscapeToolTargetTypeFlags::Heightmap : (ELandscapeToolTargetTypeFlags::Weightmap | ELandscapeToolTargetTypeFlags::Visibility);
 			bool bEnabled = InLayerEnableOverride[LayerIdx];
-			Algo::ForEach(LayerRendererStates, [TargetTypes, bEnabled](FEditLayerRendererState& State)
+			Algo::ForEach(LayerRendererStates, [MergeTypeMask, bEnabled](FEditLayerRendererState& State)
 				{
-					if (bEnabled)
+					// Don't try to enable/disable a state if it's not supported :
+					if (EnumHasAnyFlags(State.GetSupportedTargetTypeState().GetTargetTypeMask(), MergeTypeMask))
 					{
-						State.EnableTargetTypeMask(TargetTypes);
-					}
-					else
-		{
-						State.DisableTargetTypeMask(TargetTypes);
+						if (bEnabled)
+						{
+							State.EnableTargetTypeMask(MergeTypeMask);
+						}
+						else
+						{
+							State.DisableTargetTypeMask(MergeTypeMask);
+						}
 					}
 				});
 		}
