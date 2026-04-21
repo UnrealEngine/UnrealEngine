@@ -18,6 +18,7 @@ public class UAFMirroringUncookedOnly : ModuleRules
 			    "UAFAnimGraph",
 			    "UAFAnimGraphUncookedOnly",
 			    "UAFMirroring",
+				    "UAFAnimNode",
 			    "RigVMDeveloper",
 			    "RigVM",
 			    "Slate",

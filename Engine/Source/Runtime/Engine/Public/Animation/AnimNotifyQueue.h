@@ -54,6 +54,11 @@ struct FAnimNotifyEventReference
 	{
 		return MirrorTable.Get();
 	}
+
+	void SetMirrorDataTable(const UMirrorDataTable* InMirrorTable)
+	{
+		MirrorTable = InMirrorTable;
+	}
 	
 	friend bool operator==(const FAnimNotifyEventReference& Lhs, const FAnimNotifyEventReference& Rhs)
 	{
