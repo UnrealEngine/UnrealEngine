@@ -911,6 +911,15 @@ void FTedsOutlinerImpl::IncludeExcludeColumns(const TConstArrayView<TWeakObjectP
 	}
 }
 
+int32 FTedsOutlinerImpl::GetTotalRowCount() const
+{
+	if (FinalCombinedRowNode)
+	{
+		return FinalCombinedRowNode->GetRows().Num() + ForceShownParentRows.Num();
+	}
+	return 0;
+}
+
 void FTedsOutlinerImpl::CreateItemsFromQuery(TArray<FSceneOutlinerTreeItemPtr>& OutItems, ISceneOutlinerMode* InMode)
 {
 	using namespace UE::Editor::DataStorage::Queries;
