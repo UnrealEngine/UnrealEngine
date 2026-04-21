@@ -350,7 +350,7 @@ bool FPCGExecutePythonScriptElement::ExecuteInternal(FPCGContext* InContext) con
 	}
 
 #else // WITH_EDITOR
-	PCGLog::LogErrorOnGraph(LOCTEXT("NodeIsEditorOnly", "The Execute Python Script node is currently Editor-only and should not be used at runtime."), InContext);
+	UE_LOG(LogPCG, Error, LOCTEXT("NodeIsEditorOnly", "The Execute Python Script node is currently Editor-only and should not be used at runtime."));
 #endif // WITH_EDITOR
 
 	return true;
