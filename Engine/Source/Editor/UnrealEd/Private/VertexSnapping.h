@@ -11,6 +11,9 @@ class FLevelEditorViewportClient;
 class FPrimitiveDrawInterface;
 class FSceneView;
 class UPrimitiveComponent;
+class USkinnedMeshComponent;
+class FSkeletalMeshLODRenderData;
+struct FSkinnedVertexCacheState;
 struct FVertexSnappingArgs;
 
 struct FSnappingVertex
@@ -72,6 +75,42 @@ struct FSnapActor
 
 	AActor* Actor;
 	FBox	AllowedSnappingBox;
+};
+
+/**
+ * Cached deformed/skinned vertex positions for a single component.
+ */
+struct FCachedSkinnedPositions
+{
+	TArray<FVector3f> Positions;
+};
+
+/**
+ * Manages a per-component cache of deformed vertex positions for vertex snapping.
+ * Thread-safe: the readback callback may fire on any thread. State is held in a
+ * shared ref so pending async readbacks detect destruction via a weak ptr.
+ */
+struct FSkinnedVertexCache
+{
+	FSkinnedVertexCache();
+
+	/** Returns cached positions entry if available, nullptr otherwise. Caller holds a shared ref, keeping data alive. */
+	TSharedPtr<FCachedSkinnedPositions> FindCachedEntry( USkinnedMeshComponent* InComponent );
+
+	/** Returns true if an async compute or GPU readback is already in flight for this component. */
+	bool HasPendingRequest( USkinnedMeshComponent* InComponent );
+
+	/** Issues async GPU readback for deformed positions (mesh-deformer components). */
+	void RequestDeformedVertexReadback( USkinnedMeshComponent* InComponent );
+
+	/** Dispatches async CPU skinning task (standard bone-animated components). First frame falls through to base pose; subsequent frames use the cache. */
+	void ComputeAndCacheCPUSkinnedPositions( USkinnedMeshComponent* InComponent, FSkeletalMeshLODRenderData& InLODData );
+
+	/** Clears all cached entries. Called when vertex snapping ends. */
+	void Clear();
+
+private:
+	TSharedRef<FSkinnedVertexCacheState, ESPMode::ThreadSafe> State;
 };
 
 class FVertexSnappingImpl
@@ -184,4 +223,6 @@ private:
 	TWeakObjectPtr<AActor> ActorVertsToDraw;
 	/** Map of actors with vertices that have previously been drawn to their initial fade start time.   Fade these vertices over time.  */
 	TMap<TWeakObjectPtr<AActor>, double> ActorVertsToFade;
+	/** Cache for deformed/skinned vertex positions, used by skeletal mesh vertex snapping. */
+	FSkinnedVertexCache SkinnedVertexCache;
 };

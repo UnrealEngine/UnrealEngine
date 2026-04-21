@@ -18,6 +18,17 @@
 #include "StaticMeshResources.h"
 #include "Engine/Polys.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkinWeightVertexBuffer.h"
+#include "Animation/MeshDeformerGeometryReadback.h"
+#include "Async/Async.h"
+
+static TAutoConsoleVariable<int32> CVarVertexSnappingUseSkinnedPositions(
+	TEXT("Editor.VertexSnapping.UseSkinnedPositions"),
+	0,
+	TEXT("When enabled (1), vertex snapping on skeletal meshes uses the current posed/deformed vertex positions.\n")
+	TEXT("When disabled (0, default), vertex snapping uses base pose (bind pose) vertex positions."),
+	ECVF_Default
+);
 
 namespace VertexSnappingConstants
 {
@@ -174,32 +185,233 @@ private:
 	uint32 NumVertices;
 };
 
+struct FSkinnedVertexCacheState
+{
+	FCriticalSection Mutex;
+	TMap<TObjectKey<USkinnedMeshComponent>, TSharedPtr<FCachedSkinnedPositions>> Cache;
+	/** Components with an in-flight async compute or GPU readback. Prevents re-dispatching every frame while data is pending. */
+	TSet<TObjectKey<USkinnedMeshComponent>> PendingRequests;
+};
+
+FSkinnedVertexCache::FSkinnedVertexCache()
+	: State(MakeShared<FSkinnedVertexCacheState, ESPMode::ThreadSafe>())
+{
+}
+
+TSharedPtr<FCachedSkinnedPositions> FSkinnedVertexCache::FindCachedEntry(USkinnedMeshComponent* InComponent)
+{
+	TObjectKey<USkinnedMeshComponent> ComponentKey(InComponent);
+	FScopeLock Lock(&State->Mutex);
+	if (TSharedPtr<FCachedSkinnedPositions>* FoundCacheEntry = State->Cache.Find(ComponentKey))
+	{
+		if (!(*FoundCacheEntry)->Positions.IsEmpty())
+		{
+			return *FoundCacheEntry;
+		}
+	}
+	return nullptr;
+}
+
+bool FSkinnedVertexCache::HasPendingRequest(USkinnedMeshComponent* InComponent)
+{
+	TObjectKey<USkinnedMeshComponent> ComponentKey(InComponent);
+	FScopeLock Lock(&State->Mutex);
+	return State->PendingRequests.Contains(ComponentKey);
+}
+
+void FSkinnedVertexCache::Clear()
+{
+	FScopeLock Lock(&State->Mutex);
+	State->Cache.Empty();
+	State->PendingRequests.Empty();
+}
+
+#if WITH_EDITORONLY_DATA
+void FSkinnedVertexCache::RequestDeformedVertexReadback(USkinnedMeshComponent* InComponent)
+{
+	TObjectKey<USkinnedMeshComponent> ComponentKey(InComponent);
+	{
+		FScopeLock Lock(&State->Mutex);
+		if (State->PendingRequests.Contains(ComponentKey))
+		{
+			return;
+		}
+		State->PendingRequests.Add(ComponentKey);
+	}
+
+	TUniquePtr<FMeshDeformerGeometryReadbackRequest> Request = MakeUnique<FMeshDeformerGeometryReadbackRequest>();
+	Request->VertexDataArraysCallback_AnyThread =
+		[ComponentKey, WeakState = TWeakPtr<FSkinnedVertexCacheState>(State)](const FMeshDeformerGeometryReadbackVertexDataArrays& InData)
+		{
+			TSharedPtr<FSkinnedVertexCacheState> PinnedState = WeakState.Pin();
+			if (!PinnedState.IsValid())
+			{
+				return;
+			}
+
+			if (InData.Positions.IsEmpty())
+			{
+				// Empty result (readback drained on teardown or deformer returned nothing).
+				// Clear pending so a future snap can retry.
+				FScopeLock Lock(&PinnedState->Mutex);
+				PinnedState->PendingRequests.Remove(ComponentKey);
+				return;
+			}
+
+			TSharedPtr<FCachedSkinnedPositions> CacheEntry = MakeShared<FCachedSkinnedPositions>();
+			CacheEntry->Positions = InData.Positions;
+
+			FScopeLock Lock(&PinnedState->Mutex);
+			PinnedState->Cache.Add(ComponentKey, MoveTemp(CacheEntry));
+			PinnedState->PendingRequests.Remove(ComponentKey);
+		};
+
+	InComponent->RequestReadbackRenderGeometry(MoveTemp(Request));
+}
+#endif
+
+void FSkinnedVertexCache::ComputeAndCacheCPUSkinnedPositions(USkinnedMeshComponent* InComponent, FSkeletalMeshLODRenderData& InLODData)
+{
+	// Snapshot bone matrices on the game thread (component state access).
+	TArray<FMatrix44f> RefToLocals;
+	InComponent->CacheRefToLocalMatrices(RefToLocals);
+
+	if (RefToLocals.IsEmpty() || InComponent->GetSkinWeightBuffer(0) == nullptr)
+	{
+		return;
+	}
+
+	TObjectKey<USkinnedMeshComponent> ComponentKey(InComponent);
+	{
+		FScopeLock Lock(&State->Mutex);
+		if (State->PendingRequests.Contains(ComponentKey))
+		{
+			return;
+		}
+		State->PendingRequests.Add(ComponentKey);
+	}
+
+	// Dispatch the per-vertex skin off the game thread — a 50k-vert character would otherwise stall the viewport.
+	// Iterator falls through to base pose until the first task completes; subsequent frames use the cache.
+	Async(EAsyncExecution::TaskGraph,
+		[ComponentKey,
+		 WeakComponent = TWeakObjectPtr<USkinnedMeshComponent>(InComponent),
+		 WeakState = TWeakPtr<FSkinnedVertexCacheState>(State),
+		 RefToLocals = MoveTemp(RefToLocals)]() mutable
+		{
+			TSharedPtr<FSkinnedVertexCacheState> PinnedState = WeakState.Pin();
+			if (!PinnedState.IsValid())
+			{
+				return;
+			}
+
+			auto ClearPending = [&PinnedState, &ComponentKey]
+			{
+				FScopeLock Lock(&PinnedState->Mutex);
+				PinnedState->PendingRequests.Remove(ComponentKey);
+			};
+
+			USkinnedMeshComponent* Component = WeakComponent.Get();
+			if (!Component)
+			{
+				ClearPending();
+				return;
+			}
+
+			FSkeletalMeshRenderData* RenderData = Component->GetSkeletalMeshRenderData();
+			if (!RenderData || !RenderData->LODRenderData.IsValidIndex(0))
+			{
+				ClearPending();
+				return;
+			}
+
+			FSkinWeightVertexBuffer* SkinWeightBuffer = Component->GetSkinWeightBuffer(0);
+			if (!SkinWeightBuffer)
+			{
+				ClearPending();
+				return;
+			}
+
+			FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[0];
+			const uint32 NumVertices = LODData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
+
+			TSharedPtr<FCachedSkinnedPositions> CacheEntry = MakeShared<FCachedSkinnedPositions>();
+			CacheEntry->Positions.SetNumUninitialized(NumVertices);
+
+			for (uint32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+			{
+				CacheEntry->Positions[VertexIndex] = USkinnedMeshComponent::GetSkinnedVertexPosition(
+					Component,
+					static_cast<int32>(VertexIndex),
+					LODData,
+					*SkinWeightBuffer,
+					RefToLocals
+				);
+			}
+
+			FScopeLock Lock(&PinnedState->Mutex);
+			PinnedState->Cache.Add(ComponentKey, MoveTemp(CacheEntry));
+			PinnedState->PendingRequests.Remove(ComponentKey);
+		});
+}
+
 /**
  * Iterates through the vertices on a component
  */
 class FSkeletalMeshVertexIterator : public FVertexIterator
 {
 public:
-	FSkeletalMeshVertexIterator( USkinnedMeshComponent* InSkinnedMeshComp )
+	FSkeletalMeshVertexIterator( USkinnedMeshComponent* InSkinnedMeshComp, FSkinnedVertexCache* InCache )
 		: ComponentToWorldIT( InSkinnedMeshComp->GetComponentTransform().ToInverseMatrixWithScale().GetTransposed() )
 		, SkinnedMeshComponent( InSkinnedMeshComp )
 		, LODData( InSkinnedMeshComp->GetSkeletalMeshRenderData()->LODRenderData[0] )
 		, VertexIndex( 0 )
 	{
+		const bool bUseSkinnedPositions = (CVarVertexSnappingUseSkinnedPositions.GetValueOnGameThread() != 0);
+		if (!bUseSkinnedPositions || InCache == nullptr)
+		{
+			return;
+		}
+
+		CachedEntry = InCache->FindCachedEntry(InSkinnedMeshComp);
+
+		// Dispatch a request only if nothing is cached AND nothing is already in flight.
+		// Without the pending-check, N snap attempts per frame would stack N readback/compute requests.
+		if (!CachedEntry.IsValid() && !InCache->HasPendingRequest(InSkinnedMeshComp))
+		{
+#if WITH_EDITORONLY_DATA
+			if (InSkinnedMeshComp->HasMeshDeformer())
+			{
+				InCache->RequestDeformedVertexReadback(InSkinnedMeshComp);
+			}
+			else
+#endif
+			{
+				InCache->ComputeAndCacheCPUSkinnedPositions(InSkinnedMeshComp, LODData);
+			}
+		}
 	}
 	
 	/** FVertexIterator interface */
 	virtual FVector Position() const override
 	{
-		const FVector VertPos = (FVector)LODData.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(VertexIndex);
+		if (CachedEntry.IsValid() && VertexIndex < static_cast<uint32>(CachedEntry->Positions.Num()))
+		{
+			return SkinnedMeshComponent->GetComponentTransform().TransformPosition(static_cast<FVector>(CachedEntry->Positions[VertexIndex]));
+		}
+
+		// Fallback: base-pose position (cache not yet populated or empty)
+		const FVector VertPos = static_cast<FVector>(LODData.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(VertexIndex));
 		return SkinnedMeshComponent->GetComponentTransform().TransformPosition(VertPos);
 	}
 
 	virtual FVector Normal() const override
 	{
-		FPackedNormal TangentZ = LODData.StaticVertexBuffers.StaticMeshVertexBuffer.VertexTangentZ(VertexIndex);
+		// @note: there's no support for skinned normals
+
+		FPackedNormal TangentZ = LODData.StaticVertexBuffers.StaticMeshVertexBuffer.VertexTangentZ( VertexIndex );
 		FVector VertNormal = TangentZ.ToFVector();
-		return ComponentToWorldIT.TransformVector(VertNormal);
+		return ComponentToWorldIT.TransformVector( VertNormal );
 	}
 
 protected:
@@ -210,6 +422,10 @@ protected:
 
 	virtual bool HasMoreVertices() const override
 	{
+		if ( CachedEntry.IsValid() )
+		{
+			return VertexIndex < static_cast<uint32>( CachedEntry->Positions.Num() );
+		}
 		return VertexIndex < LODData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
 	}
 
@@ -220,15 +436,17 @@ private:
 	USkinnedMeshComponent* SkinnedMeshComponent;
 	/** Skeletal mesh render data */
 	FSkeletalMeshLODRenderData& LODData;
-	/** Current Soft vertex index the iterator is on */
-	uint32 VertexIndex; 
+	/** Shared reference to cached deformed positions (keeps data alive during iteration) */
+	TSharedPtr<FCachedSkinnedPositions> CachedEntry;
+	/** Current vertex index the iterator is on */
+	uint32 VertexIndex;
 };
 
 
 /**
  * Makes a vertex iterator from the specified component
  */
-static TSharedPtr<FVertexIterator> MakeVertexIterator( UPrimitiveComponent* Component )
+static TSharedPtr<FVertexIterator> MakeVertexIterator( UPrimitiveComponent* Component, FSkinnedVertexCache* InCache = nullptr )
 {
 	UStaticMeshComponent* SMC = Cast<UStaticMeshComponent>( Component );
 	if( SMC && SMC->GetStaticMesh())
@@ -245,7 +463,13 @@ static TSharedPtr<FVertexIterator> MakeVertexIterator( UPrimitiveComponent* Comp
 	USkinnedMeshComponent* SkinnedComponent = Cast<USkinnedMeshComponent>( Component );
 	if( SkinnedComponent && SkinnedComponent->GetSkinnedAsset() && SkinnedComponent->MeshObject )
 	{
-		return MakeShareable( new FSkeletalMeshVertexIterator( SkinnedComponent ) );
+		// Guard against skeletal meshes with no streamed/resident LOD 0
+		// (min-LOD-stripped or not-yet-streamed) before the iterator binds a reference.
+		FSkeletalMeshRenderData* RenderData = SkinnedComponent->GetSkeletalMeshRenderData();
+		if( RenderData && RenderData->LODRenderData.IsValidIndex( 0 ) )
+		{
+			return MakeShareable( new FSkeletalMeshVertexIterator( SkinnedComponent, InCache ) );
+		}
 	}
 
 	return NULL;
@@ -258,6 +482,10 @@ FVertexSnappingImpl::FVertexSnappingImpl()
 
 void FVertexSnappingImpl::ClearSnappingHelpers( bool bClearImmediately )
 {
+	// Cache is drag-scoped: pose data goes stale as soon as snapping ends, regardless of whether
+	// visual helpers fade out or clear instantly. Drop it here instead of letting it grow across drags.
+	SkinnedVertexCache.Clear();
+
 	if( bClearImmediately )
 	{
 		ActorVertsToFade.Empty();
@@ -271,12 +499,12 @@ void FVertexSnappingImpl::ClearSnappingHelpers( bool bClearImmediately )
 	}
 }
 
-static void DrawSnapVertices( AActor* Actor, float PointSize, FPrimitiveDrawInterface* PDI )
+static void DrawSnapVertices( AActor* Actor, float PointSize, FPrimitiveDrawInterface* PDI, FSkinnedVertexCache* InCache )
 {
 	// Get the closest vertex on each component
 	for (UActorComponent* Component : Actor->GetComponents())
 	{
-		TSharedPtr<FVertexIterator> VertexGetter = MakeVertexIterator( Cast<UPrimitiveComponent>(Component) );
+		TSharedPtr<FVertexIterator> VertexGetter = MakeVertexIterator( Cast<UPrimitiveComponent>(Component), InCache );
 		if( VertexGetter.IsValid() )
 		{
 			FVertexIterator& VertexGetterRef = *VertexGetter;
@@ -297,7 +525,7 @@ void FVertexSnappingImpl::DrawSnappingHelpers(const FSceneView* View,FPrimitiveD
 	if( ActorVertsToDraw.IsValid() )
 	{
 		float PointSize = View->IsPerspectiveProjection() ? 4.0f : 5.0f;
-		DrawSnapVertices( ActorVertsToDraw.Get(), PointSize, PDI );
+		DrawSnapVertices( ActorVertsToDraw.Get(), PointSize, PDI, &SkinnedVertexCache );
 	}
 
 	for( auto It = ActorVertsToFade.CreateIterator(); It; ++It )
@@ -313,7 +541,7 @@ void FVertexSnappingImpl::DrawSnappingHelpers(const FSceneView* View,FPrimitiveD
 			{
 				PointSize = FMath::Lerp( PointSize, 0.0f, (FApp::GetCurrentTime()-FadeStart)/VertexSnappingConstants::FadeTime );
 
-				DrawSnapVertices( Actor.Get(), PointSize, PDI );
+				DrawSnapVertices( Actor.Get(), PointSize, PDI, &SkinnedVertexCache );
 			}
 		}
 	
@@ -367,7 +595,7 @@ bool FVertexSnappingImpl::GetClosestVertexOnComponent( const FSnapActor& SnapAct
 	// If no close vertex is found, do not snap
 	OutClosestLocation.Position = CurrentLocation;
 
-	TSharedPtr<FVertexIterator> VertexGetter = MakeVertexIterator( Component );
+	TSharedPtr<FVertexIterator> VertexGetter = MakeVertexIterator( Component, &SkinnedVertexCache );
 	if( VertexGetter.IsValid() )
 	{
 		FVertexIterator& VertexGetterRef = *VertexGetter;
