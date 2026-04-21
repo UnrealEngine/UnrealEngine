@@ -408,6 +408,10 @@ void FJobDetailsCustomization_NewQueue::AddConfigurationModeRow(IDetailCategoryB
 				// which internally switches ConfigMode to Graph.
 				SMoviePipelineQueueEditor::AssignDefaultGraphPresetToJob(Job);
 			}
+			else if (NewMode == EMoviePipelineConfigMode::Preset)
+			{
+				UMoviePipelineEditorBlueprintLibrary::EnsureJobHasDefaultSettings(Job);
+			}
 		}
 	};
 

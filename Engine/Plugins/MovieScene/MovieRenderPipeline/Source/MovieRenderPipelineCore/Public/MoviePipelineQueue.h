@@ -577,6 +577,22 @@ public:
 	UE_API bool CanUseConsoleVariableOverrides() const;
 
 	/**
+	 * Returns true if this job's legacy preset config has been seeded with the project's default
+	 * settings. Typically used to gate one-time defaults seeding when switching into Preset mode,
+	 * so settings the user has deliberately removed aren't re-added on subsequent mode switches.
+	 */
+	bool HasInitializedLegacyDefaults() const { return bHasInitializedLegacyPresetDefaults; }
+
+	/**
+	 * Marks this job's legacy preset config as having been seeded with the project's default settings,
+	 * which disables the one-time defaults seeding that would otherwise run on the next Basic/Graph ->
+	 * Preset switch. Typically only called by EnsureJobHasDefaultSettings (which manages the flag as
+	 * part of its idempotency gate), but may be useful in niche cases where external code manages the
+	 * configuration lifecycle directly and needs to coordinate with that gate.
+	 */
+	void MarkLegacyPresetDefaultsAsInitialized() { bHasInitializedLegacyPresetDefaults = true; }
+
+	/**
 	 * Gets the graph-style preset assigned to this job.
 	 * A non-null graph config does not imply the graph config is the config that's in use;
 	 * reference GetConfigMode() for the config type that's active.
@@ -754,6 +770,15 @@ private:
 	/** The active configuration mode for this job. Determines which config object is in use. */
 	UPROPERTY()
 	EMoviePipelineConfigMode ConfigMode = EMoviePipelineConfigMode::Preset;
+
+	/**
+	 * Tracks whether defaults have been applied to this job's legacy configuration. Set when the
+	 * defaults are seeded at creation, or on first Basic/Graph -> Preset switch. Prevents re-adding
+	 * settings the user has removed on subsequent mode switches. By convention this is written via
+	 * MarkLegacyPresetDefaultsAsInitialized().
+	 */
+	UPROPERTY()
+	bool bHasInitializedLegacyPresetDefaults = false;
 };
 
 /**

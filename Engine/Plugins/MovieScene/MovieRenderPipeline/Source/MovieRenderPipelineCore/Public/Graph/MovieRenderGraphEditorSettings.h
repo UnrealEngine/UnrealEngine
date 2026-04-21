@@ -42,7 +42,7 @@ public:
 
 	/** The configuration type assigned to newly created jobs within the editor. */
 	UPROPERTY(Config, EditAnywhere, Category="Queue Defaults")
-	EMoviePipelineDefaultConfigType DefaultConfigType = EMoviePipelineDefaultConfigType::Basic;
+	EMoviePipelineDefaultConfigType DefaultConfigType = EMoviePipelineDefaultConfigType::LegacyPreset;
 
 	/**
 	 * Output types visible as toggle buttons in Basic Config mode.
