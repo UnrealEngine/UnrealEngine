@@ -173,6 +173,14 @@ FAutoConsoleVariableRef CVarLumenShortRangeGIMaxRayIntensity(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+int32 GLumenShortRangeAOAllowAsyncCompute = 1;
+FAutoConsoleVariableRef CVarLumenShortRangeAOAllowAsyncCompute(
+	TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.AllowAsync"),
+	GLumenShortRangeAOAllowAsyncCompute,
+	TEXT("Whether to allow async compute for Short Range AO. This setting can only disable async compute."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 namespace LumenShortRangeAO
 {
 	bool ShouldApplyDuringIntegration()
@@ -397,8 +405,9 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 	FVector2f MaxScreenTraceFraction,
 	uint32 DownsampleFactor,
 	float ScreenTraceNoFallbackThicknessScale,
-	ERDGPassFlags ComputePassFlags)
+	ERDGPassFlags LumenComputePassFlags)
 {
+	const ERDGPassFlags ComputePassFlags = GLumenShortRangeAOAllowAsyncCompute != 0 ? LumenComputePassFlags : ERDGPassFlags::Compute;
 	const FSceneTextureParameters& SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures);
 
 	// When Substrate is enabled, increase the resolution for multi-layer tile overflowing (tile containing multi-BSDF data)
