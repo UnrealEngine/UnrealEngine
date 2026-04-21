@@ -34,6 +34,8 @@
 #include "SPositiveActionButton.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Logging/MessageLog.h"
+#include "Logging/TokenizedMessage.h"
+#include "Misc/UObjectToken.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorTextComboBox.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "NaniteVisualizationMenuCommands.h"
@@ -253,13 +255,29 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 									UObject* DuplicatedAsset = AssetTools.DuplicateAsset(SaveAssetName, SaveAssetDir, SourceAsset);
 									if (IsValid(DuplicatedAsset))
 									{
+										// Ensure the duplicated package is saved to disk. AssetTools::DuplicateAsset only saves
+										// when revision control is enabled, which means on projects without SCC the new level
+										// lives only in memory and later LoadLevelInstanceBySoftObjectPtr calls in
+										// FMetaHumanCharacterEditorToolkit::LoadCustomLightingEnvironment fail to resolve it.
+										const bool bOnlyDirty = false;
+										if (!UEditorLoadingAndSavingUtils::SavePackages({ DuplicatedAsset->GetPackage() }, bOnlyDirty))
+										{
+											FMessageLog(UE::MetaHuman::MessageLogName).Error()
+												->AddToken(FUObjectToken::Create(DuplicatedAsset))
+												->AddText(LOCTEXT("FailedToSaveCustomLightPreset",
+													"could not be saved to disk and will not load. Check that the target folder is writable and the package can be checked out."));
+											FMessageLog(UE::MetaHuman::MessageLogName).Open();
+											return FReply::Handled();
+										}
+
 										GEditor->SyncBrowserToObject(DuplicatedAsset);
 									}
 									else
 									{
-										FFormatNamedArguments FormatArguments;
-										FormatArguments.Add(TEXT("LevelPackage"), FText::FromString(FPackageName::ObjectPathToPackageName(CurrentLightingEnvObjectPath)));
-										FMessageLog(UE::MetaHuman::MessageLogName).Error(FText::Format(LOCTEXT("FailedToDuplicateLevel", "Failed to duplicate level ({LevelPackage}) to create Custom Light Preset"), FormatArguments));
+										FMessageLog(UE::MetaHuman::MessageLogName).Error()
+											->AddToken(FUObjectToken::Create(SourceAsset))
+											->AddText(LOCTEXT("FailedToDuplicateLevel",
+												"could not be duplicated to create a Custom Light Preset. The destination name or path may be invalid, or an asset already exists there."));
 										FMessageLog(UE::MetaHuman::MessageLogName).Open();
 										return FReply::Handled();
 									}
