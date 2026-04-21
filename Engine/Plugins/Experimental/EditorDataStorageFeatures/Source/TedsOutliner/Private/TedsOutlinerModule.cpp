@@ -19,6 +19,7 @@
 #include "Columns/TedsActorWorldPartitionColumns.h"
 #include "Columns/TedsActorMobilityColumns.h"
 #include "Columns/TedsActorSocketColumns.h"
+#include "WorldPartition/WorldPartition.h"
 #include "TedsAlertColumns.h"
 #include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -316,8 +317,37 @@ void FTedsSceneOutlinerWorldFilter::BuildWorldFilter()
 				{
 					Storage->AddColumn(TedsOutlinerImplPin->GetOutlinerRowHandle(), FTypedElementWorldColumn{ .World = RepresentingWorld });
 				}
-				
-				// Perform a FullRefresh here since the Outliner does this when Filters change but we have to do it manually 
+
+				// Drive World Partition column availability off the newly-represented world.
+				const UWorld* World = RepresentingWorld.Get();
+				const UWorldPartition* WorldPartition = World ? World->GetWorldPartition() : nullptr;
+				const bool bIsPartitioned = WorldPartition != nullptr;
+
+				TArray<TWeakObjectPtr<const UScriptStruct>> WorldPartitionColumns = {
+					FWorldPartitionPinnedColumn::StaticStruct(),
+					FWorldPartitionDataLayerColumn::StaticStruct(),
+					FWorldPartitionSubPackageColumn::StaticStruct()
+				};
+
+				if (!bIsPartitioned || WorldPartition->IsContentBundleEnabled())
+				{
+					WorldPartitionColumns.Emplace(FWorldPartitionContentBundleColumn::StaticStruct());
+				}
+
+				const TArray<TWeakObjectPtr<const UScriptStruct>> LayersColumns = {
+					Layers::FActorLayersColumn::StaticStruct()
+				};
+
+				if (bIsPartitioned)
+				{
+					TedsOutlinerImplPin->IncludeExcludeColumns(/*Included*/ WorldPartitionColumns, /*Excluded*/ LayersColumns);
+				}
+				else
+				{
+					TedsOutlinerImplPin->IncludeExcludeColumns(/*Included*/ LayersColumns, /*Excluded*/ WorldPartitionColumns);
+				}
+
+				// Perform a FullRefresh here since the Outliner does this when Filters change but we have to do it manually
 				// since this filter isn't managed by the FilterBar.
 				TedsOutlinerImplPin->FullRefresh();
 			}
