@@ -1527,10 +1527,7 @@ namespace UnrealBuildTool
 
 				// Generate IntelliSense data if we need to.  This involves having UBT simulate the action compilation of
 				// the targets so that we can extra the compiler defines, include paths, etc.
-				if (!GenerateIntelliSenseData(Arguments, IntelliSenseTargetFiles, Logger))
-				{
-					bSuccess = false;
-				}
+				GenerateIntelliSenseData(Arguments, IntelliSenseTargetFiles, Logger);
 
 				// Write the project files
 				using (Timeline.ScopeEvent("Writing project files", Logger))
@@ -2578,9 +2575,8 @@ namespace UnrealBuildTool
 		/// <param name="Targets">Targets to build for intellisense</param>
 		/// <param name="Logger">Logger for output</param>
 		/// <return>Whether the process was successful or not</return>
-		private bool GenerateIntelliSenseData(string[] Arguments, List<(ProjectFile, ProjectTarget)> Targets, ILogger Logger)
+		private void GenerateIntelliSenseData(string[] Arguments, List<(ProjectFile, ProjectTarget)> Targets, ILogger Logger)
 		{
-			bool success = true;
 			if (ShouldGenerateIntelliSenseData() && Targets.Any())
 			{
 				// Ignore projects for platforms we can't build for
@@ -2661,7 +2657,6 @@ namespace UnrealBuildTool
 						catch (Exception Ex)
 						{
 							Logger.LogWarning("Exception while creating build target for {Target}: {Ex}", CurTarget.Name, Ex.ToString());
-							success = false;
 						}
 						
 						Progress.Write(Interlocked.Increment(ref TasksFinished), SupportedTargets.Count);
@@ -2752,8 +2747,6 @@ namespace UnrealBuildTool
 					});
 				}
 			}
-
-			return success;
 		}
 
 		[Obsolete("Deprecated in UE5.8. Replace with 3 paramater version of AddTargetForIntellisense")]
