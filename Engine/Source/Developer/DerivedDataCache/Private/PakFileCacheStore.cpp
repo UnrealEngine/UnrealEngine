@@ -275,11 +275,16 @@ void FPakFileCacheStore::Close()
 		bClosed = true;
 	}
 
-	if (StoreOwner)
+	// Capture and clear the owner before calling RemoveNotSafe because RemoveNotSafe can delete
+	// this cache store. The local variable ensures re-entrancy safety from the destructor.
+	if (ICacheStoreOwner* Owner = StoreOwner)
 	{
-		StoreOwner->DestroyStats(StoreStats);
-		StoreOwner->RemoveNotSafe(this);
 		StoreOwner = nullptr;
+		Owner->DestroyStats(StoreStats);
+		StoreStats = nullptr;
+		// RemoveNotSafe can delete this cache store.
+		Owner->RemoveNotSafe(this);
+		// DO NOT ACCESS ANY MEMBERS PAST THIS POINT!
 	}
 }
 
