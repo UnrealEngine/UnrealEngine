@@ -741,7 +741,8 @@ void FHybridSearchIndex::EnsureInitialized(int32 EmbeddingDimension)
 	if (!CodebookPath.IsEmpty())
 	{
 		TArray<uint8> CodebookData;
-		if (FFileHelper::LoadFileToArray(CodebookData, *CodebookPath))
+		if (FPaths::FileExists(CodebookPath) &&
+			FFileHelper::LoadFileToArray(CodebookData, *CodebookPath))
 		{
 			VectorIndex = DeserializeCodebook(Type, CodebookData, EmbeddingDimension);
 			if (VectorIndex)
@@ -753,7 +754,7 @@ void FHybridSearchIndex::EnsureInitialized(int32 EmbeddingDimension)
 		}
 	}
 
-	UE_LOGF(LogSemanticSearch, Warning, "No codebook found, creating flat index");
+	UE_LOGF(LogSemanticSearch, Display, "No codebook found, creating flat index");
 	Type = ESemanticSearchIndexType::Flat;
 	VectorIndex = CreateVectorIndex(Type, EmbeddingDimension, Settings);
 	USemanticSearchSettings* MutableSettings = GetMutableDefault<USemanticSearchSettings>();
@@ -1338,7 +1339,7 @@ void FHybridSearchIndex::LoadPreProcessorFailedFromFile(const FString& FilePath)
 bool FHybridSearchIndex::LoadFromFile(const FString& FilePath, TMap<int64, FIoHash>& OutPackageHashes)
 {
 	TArray<uint8> FileData;
-	if (!FFileHelper::LoadFileToArray(FileData, *FilePath))
+	if (!(FPaths::FileExists(FilePath) && FFileHelper::LoadFileToArray(FileData, *FilePath)))
 	{
 		return false;
 	}
