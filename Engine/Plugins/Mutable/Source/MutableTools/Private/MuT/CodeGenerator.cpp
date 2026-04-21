@@ -17,15 +17,14 @@
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
 #include "MuR/Platform.h"
+#include "MuT/ASTOpLODNew.h"
 #include "MuT/ASTOpAddExtensionData.h"
-#include "MuT/ASTOpAddMaterial.h"
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpConstantBool.h"
 #include "MuT/ASTOpConstantResource.h"
 #include "MuT/ASTOpBoolAnd.h"
 #include "MuT/ASTOpImageCompose.h"
 #include "MuT/ASTOpImageLayer.h"
-#include "MuT/ASTOpInstanceAdd.h"
 #include "MuT/ASTOpMeshBindShape.h"
 #include "MuT/ASTOpMeshClipDeform.h"
 #include "MuT/ASTOpMeshClipMorphPlane.h"
@@ -578,7 +577,7 @@ namespace UE::Mutable::Private
 		GeneratedComponents.Add(Key, OutResult);
 	}
 
-
+	
 	void CodeGenerator::GenerateComponent_New(const FComponentGenerationOptions& Options, FGenericGenerationResult& Result, const NodeComponentNew* InNode)
 	{
 		FSkeletalMeshGenerationResult SkeletalMeshResult;
@@ -586,7 +585,6 @@ namespace UE::Mutable::Private
 		GenerateSkeletalMesh(SkeletalMeshResult, SkeletalMeshOptions, InNode->SkeletalMesh.get());
 
 		Ptr<ASTOpAddSkeletalMesh> AddSkeletalMeshOp = new ASTOpAddSkeletalMesh();
-		AddSkeletalMeshOp->Instance = SkeletalMeshResult.InstanceOp;
 		AddSkeletalMeshOp->SkeletalMesh = SkeletalMeshResult.SkeletalMeshOp;
 		
 		Ptr<ASTOp> LastInstOp = AddSkeletalMeshOp;
@@ -1168,7 +1166,7 @@ namespace UE::Mutable::Private
 				// Build a series of operations to assemble the surface
 				//-------------------------------------------------------
 
-				Ptr<ASTOp> LastSurfOp;
+				Ptr<ASTOp> LastMaterialOp;
 
 				// Create the expression for each surface parameter, if we are not reusing the surface from another LOD.
 				//------------------------------------------------------------------------
@@ -1190,21 +1188,15 @@ namespace UE::Mutable::Private
 					FMaterialGenerationResult MaterialResult;
 					GenerateMaterial(MaterialOptions, MaterialResult, SurfaceNode->Material);
 
-					// Operation to add the material to the instance
-					Ptr<ASTOpAddMaterial> AddMaterial = new ASTOpAddMaterial();
-					AddMaterial->Type = EOpType::IN_ADDMATERIAL;
-					AddMaterial->Instance = nullptr; // This will force the generation of an FMaterial
-					AddMaterial->Material = MaterialResult.op;
-
-					LastSurfOp = AddMaterial;
+					LastMaterialOp = MaterialResult.op;
 				}
 				else
 				{
-					LastSurfOp = SharedSurfaceResults->LastSurfaceOp;
+					LastMaterialOp = SharedSurfaceResults->LastMaterialOp;
 				}
 
 				FSurfaceGenerationResult SurfaceResult;
-				SurfaceResult.SurfaceOp = LastSurfOp;
+				SurfaceResult.MaterialOp = LastMaterialOp;
 				SurfaceResult.SharedSurfaceGuid = SharedSurfaceGuid;
 
 				// If we are going to share this surface properties, remember it.
@@ -1213,7 +1205,7 @@ namespace UE::Mutable::Private
 					{
 						FSharedSurfaceResultOptions::FSharedSurfaceResult SharedResult;
 						SharedResult.LayoutOps = MeshResults.LayoutOps;
-						SharedResult.LastSurfaceOp = LastSurfOp;
+						SharedResult.LastMaterialOp = LastMaterialOp;
 
 						UE::TUniqueLock Lock(SharedSurfaceOptions.Mutex);
 
@@ -1319,39 +1311,45 @@ namespace UE::Mutable::Private
 				Ptr<ASTOp> LastCompOp;
 				Ptr<ASTOp> LastMeshOp;
 
-				for (int32 SelectedSurfaceIndex=0; SelectedSurfaceIndex <SurfaceTasks.Num(); ++SelectedSurfaceIndex)
+				FLODGenerationResult Result;
+					
+				for (int32 SelectedSurfaceIndex=0; SelectedSurfaceIndex < SurfaceTasks.Num(); ++SelectedSurfaceIndex)
 				{
 					FSurfaceTask& SurfaceTask = SurfaceTasks[SelectedSurfaceIndex];
 					FSurfaceGenerationResult SurfaceGenerationResult = SurfaceTask.GetResult();
 
 					const FirstPassGenerator::FSurface& SurfaceData = FirstPass.Surfaces[SurfaceIndices[SelectedSurfaceIndex]];
-
-					Ptr<ASTOpInstanceAdd> SurfaceOp = new ASTOpInstanceAdd();
-					SurfaceOp->type = EOpType::IN_ADDSURFACE;
-					SurfaceOp->name = SurfaceData.Node->Name;
-					SurfaceOp->instance = LastCompOp;
-					SurfaceOp->value = SurfaceGenerationResult.SurfaceOp;
-
-					const uint32 SurfaceId = GetTypeHash(SurfaceGenerationResult.SharedSurfaceGuid);
-					SurfaceOp->id = SurfaceId > 0 ? SurfaceId : 1; // It cannot be 0 because it is a special case for the merge operation.
-
-					SurfaceOp->ExternalId = SurfaceData.Node->ExternalId;
-
-					Ptr<ASTOp> SurfaceConditionOp = SurfaceData.FinalCondition;
-
-					if(SurfaceConditionOp)
+					
+					if (!SurfaceGenerationResult.MaterialOp || !SurfaceData.ResultMeshOp)
 					{
-						Ptr<ASTOpConditional> op = new ASTOpConditional();
-						op->type = EOpType::IN_CONDITIONAL;
-						op->no = LastCompOp;
-						op->yes = SurfaceOp;
-						op->condition = SurfaceConditionOp;
-						LastCompOp = op;
+						continue;
+					}
+					
+					const uint32 SurfaceId = GetTypeHash(SurfaceGenerationResult.SharedSurfaceGuid);
+					
+					Ptr<ASTOp> MaterialConditionOp = SurfaceData.FinalCondition;
+					
+					if (MaterialConditionOp)
+					{
+						Ptr<ASTOpConditional> Op = new ASTOpConditional();
+						Op->type = EOpType::MI_CONDITIONAL;
+						Op->no = LastCompOp;
+						Op->yes = SurfaceGenerationResult.MaterialOp;
+						Op->condition = MaterialConditionOp;
+						LastCompOp = Op;
 					}
 					else
 					{
-						LastCompOp = SurfaceOp;
+						LastCompOp = SurfaceGenerationResult.MaterialOp;
 					}
+				
+					FLODGenerationResult::FMaterialSlot MaterialSlot;
+					MaterialSlot.Material = LastCompOp;
+					MaterialSlot.SlotName = SurfaceData.Node->Name;
+					MaterialSlot.Id = SurfaceId > 0 ? SurfaceId : 1; // It cannot be 0 because it is a special case for the merge operation.
+					MaterialSlot.ExternalId = SurfaceData.Node->ExternalId;
+					
+					Result.MaterialSlots.Add(MaterialSlot);
 
 					// Add the mesh with its condition
 
@@ -1363,17 +1361,17 @@ namespace UE::Mutable::Private
 						Ptr<ASTOpMeshMerge> MergeOp = new ASTOpMeshMerge();
 						MergeOp->Base = LastMeshOp;
 						MergeOp->Added = Added;
-						MergeOp->NewSurfaceID = SurfaceOp->id;
+						MergeOp->NewSurfaceID = MaterialSlot.Id;
 						mergeAd = MergeOp;
 					}
 
-					if (SurfaceConditionOp)
+					if (MaterialConditionOp)
 					{
 						Ptr<ASTOpConditional> op = new ASTOpConditional();
 						op->type = EOpType::ME_CONDITIONAL;
 						op->no = LastMeshOp;
 						op->yes = mergeAd;
-						op->condition = SurfaceConditionOp;
+						op->condition = MaterialConditionOp;
 						LastMeshOp = op;
 					}
 					else
@@ -1381,26 +1379,22 @@ namespace UE::Mutable::Private
 						LastMeshOp = mergeAd;
 					}
 				}
-
-				// Add op to optimize the skinning of the resulting mesh
+					
+				if (LastMeshOp && LastCompOp)
 				{
-					Ptr<ASTOpMeshOptimizeSkinning> mop = new ASTOpMeshOptimizeSkinning();
-					mop->Source = LastMeshOp;
-					LastMeshOp = mop;
+					// Add op to optimize the skinning of the resulting mesh
+					{
+						Ptr<ASTOpMeshOptimizeSkinning> mop = new ASTOpMeshOptimizeSkinning();
+						mop->Source = LastMeshOp;
+						LastMeshOp = mop;
+					}
+					
+					Ptr<ASTOpLODNew> LODOp = new ASTOpLODNew();
+					Result.LODOp = LODOp;
+				
+					LODOp->Meshes.Add(ASTChild(LODOp, LastMeshOp)); // TODO SKMPIN. For now we add a single single Mesh with everything merged.
 				}
 
-				// Add the component mesh
-				{
-					Ptr<ASTOpInstanceAdd> iop = new ASTOpInstanceAdd();
-					iop->type = EOpType::IN_ADDMESH;
-					iop->instance = LastCompOp;
-					iop->value = LastMeshOp;
-
-					LastCompOp = iop;
-				}
-
-				FGenericGenerationResult Result;
-				Result.Op = LastCompOp;
 				return Result;
 			},
 			Requisites
@@ -1447,7 +1441,7 @@ namespace UE::Mutable::Private
 		Ptr<ASTOp> PlaceholderOp;
 		if (bIsChildObject)
 		{
-			PlaceholderOp = new ASTOpInstanceAdd;
+			PlaceholderOp = new ASTOpEntry;
 			LastCompOp = PlaceholderOp;
 		}
 

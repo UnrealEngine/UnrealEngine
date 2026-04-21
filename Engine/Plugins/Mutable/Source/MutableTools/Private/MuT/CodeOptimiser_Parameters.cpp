@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuT/AST.h"
-#include "MuT/ASTOpAddLOD.h"
-#include "MuT/ASTOpAddMaterial.h"
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpImageCompose.h"
 #include "MuT/ASTOpImageMipmap.h"
@@ -13,13 +11,14 @@
 #include "MuT/ASTOpImagePlainColor.h"
 #include "MuT/ASTOpImageDisplace.h"
 #include "MuT/ASTOpMaterialModify.h"
-#include "MuT/ASTOpInstanceAdd.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ASTOpConstantColor.h"
 #include "MuT/CodeOptimiser.h"
 #include "MuT/Compiler.h"
 #include "MuT/CompilerPrivate.h"
 #include "MuT/DataPacker.h"
+#include "MuT/ASTOpLODNew.h"
+#include "MuT/ASTOpSkeletalMeshNew.h"
 #include "MuR/Image.h"
 #include "MuR/ImagePrivate.h"
 #include "MuR/MutableTrace.h"
@@ -34,6 +33,7 @@
 #include "Misc/AssertionMacros.h"
 
 #include <array>
+
 
 
 namespace UE::Mutable::Private
@@ -1552,6 +1552,8 @@ namespace UE::Mutable::Private
     //---------------------------------------------------------------------------------------------
     void SubtreeRelevantParametersVisitorAST::Run( Ptr<ASTOp> Root )
     {
+    	MUTABLE_CPUPROFILER_SCOPE(SubtreeRelevantParametersVisitorAST);
+
         // Cached?
 		TSet<FString>* it = ResultCache.Find( FState(Root,false) );
         if (it)
@@ -1562,43 +1564,68 @@ namespace UE::Mutable::Private
 
         // Not cached
         {
-            MUTABLE_CPUPROFILER_SCOPE(SubtreeRelevantParametersVisitorAST);
 
             Parameters.Empty();
 			
-            // The state is the onlyLayoutRelevant flag
-            ASTOp::Traverse_TopDown_Unique_Imprecise({Root},
-                [&]( Ptr<ASTOp>& At )
-            {
-                switch ( At->GetOpType() )
-                {
-                case EOpType::NU_PARAMETER:
-                case EOpType::SC_PARAMETER:
-                case EOpType::BO_PARAMETER:
-                case EOpType::CO_PARAMETER:
-                case EOpType::PR_PARAMETER:
-				case EOpType::IM_PARAMETER:
-				case EOpType::SK_PARAMETER:
-				case EOpType::MA_PARAMETER:
-				case EOpType::IS_PARAMETER:
-				{
-					const ASTOpParameter* TypedOp = static_cast<const ASTOpParameter*>(At.get());
-                    Parameters.Add(TypedOp->Parameter.Name);
-
-                    // Not interested in the parameters from the parameters decorators.
-                    return false;
-                }
-
-
-                default:
-                    break;
-                }
-
-                return true;
-            });
+			ASTOpList Roots;
+			Roots.Add(Root);
+    		
+    		const bool bInitialState = false;
+			Traverse(Roots, bInitialState);
 
             ResultCache.Add( FState(Root,false), Parameters );
         }
+    }
+
+
+    bool SubtreeRelevantParametersVisitorAST::Visit(const Ptr<ASTOp>& Op)
+    {
+    	switch (Op->GetOpType())
+    	{
+    	case EOpType::NU_PARAMETER:
+    	case EOpType::SC_PARAMETER:
+    	case EOpType::BO_PARAMETER:
+    	case EOpType::CO_PARAMETER:
+    	case EOpType::PR_PARAMETER:
+    	case EOpType::IM_PARAMETER:
+    	case EOpType::SK_PARAMETER:
+    	case EOpType::MA_PARAMETER:
+    	case EOpType::IS_PARAMETER:
+    		{
+    			const ASTOpParameter* TypedOp = static_cast<const ASTOpParameter*>(Op.get());
+    			Parameters.Add(TypedOp->Parameter.Name);
+
+    			// Not interested in the parameters from the parameters decorators.
+    			return false;
+    		}
+    	
+    	default:
+    		break;
+    	}
+
+    	return true;
+    }
+
+
+    bool SubtreeResourceRelevantParametersVisitorAST::Visit(const Ptr<ASTOp>& Op)
+    {
+    	switch (Op->GetOpType())
+    	{
+    	case EOpType::SK_NEW:
+    		{
+    			const ASTOpSkeletalMeshNew* TypedOp = static_cast<const ASTOpSkeletalMeshNew*>(Op.get());
+    		
+    			for (const ASTChild& LOD : TypedOp->LODs)
+    			{
+    				RecurseWithCurrentState(LOD.child());
+    			}
+
+    			return false;
+    		}
+    		
+    	default:
+    		return SubtreeRelevantParametersVisitorAST::Visit(Op);
+    	}
     }
 
 
@@ -1610,7 +1637,7 @@ namespace UE::Mutable::Private
     //!   .first IsResourceRoot
     //!   .second ParentIsRuntime
     //---------------------------------------------------------------------------------------------
-    class StateCacheDetectorAST : public Visitor_TopDown_Unique_Const< TPair<bool,bool> >
+    class StateCacheDetectorAST : public Visitor_TopDown_Unique_Const<bool>
     {
     public:
 
@@ -1619,7 +1646,9 @@ namespace UE::Mutable::Private
         {
             ASTOpList roots;
             roots.Add(State->root);
-			Traverse(roots, { false,false });
+        	
+        	const bool bInitialState = false;
+			Traverse(roots, bInitialState);
 
             State->m_updateCache.Empty();
             State->m_dynamicResources.Empty();
@@ -1657,8 +1686,7 @@ namespace UE::Mutable::Private
         {
             bool bThisIsRuntime = HasRuntimeParamVisitor.HasAny( At );
 
-            bool bResourceRoot = GetCurrentState().Key;
-            bool bParentIsRuntime = GetCurrentState().Value;
+            bool bParentIsRuntime = GetCurrentState();
 
 			Cache.FindOrAdd(At, false);
 
@@ -1666,11 +1694,7 @@ namespace UE::Mutable::Private
             if ( GetOpToolsDesc( Type ).bCached )
             {
                 // If parent is runtime, but we are not
-                if ( (!bThisIsRuntime) && bParentIsRuntime
-                     &&
-                     // Resource roots are special, and they don't need to be marked as updateCache
-                     // since the dynamicResource flag takes care of everything.
-                     !bResourceRoot )
+                if (!bThisIsRuntime && bParentIsRuntime)
                 {
                     // We want to cache this result to update the instances.
                     // Mark this as update cache
@@ -1678,61 +1702,15 @@ namespace UE::Mutable::Private
                 }
             }
 
-            if ( !Cache[At] && bResourceRoot && bThisIsRuntime )
+            if ( !Cache[At] && bThisIsRuntime )
             {
                 DynamicResourceRoot.Add(At, true);
             }
 
             if ( !Cache[At] && bThisIsRuntime )
             {
-                switch(Type)
-                {
-                case EOpType::IN_ADDMESH:
-                case EOpType::IN_ADDSTRING:
-                {
-					const ASTOpInstanceAdd* TypedOp = static_cast<const ASTOpInstanceAdd*>(At.get());
-
-                    TPair<bool,bool> NewState;
-                    NewState.Key = false; //resource root
-                    NewState.Value = bThisIsRuntime;
-                    RecurseWithState( TypedOp->instance.child(), NewState );
-
-                    if ( TypedOp->value )
-                    {
-                        NewState.Key = true; //resource root
-                        NewState.Value = bThisIsRuntime;
-                        RecurseWithState( TypedOp->value.child(), NewState );
-                    }
-                    return false;
-                }
-				case EOpType::IN_ADDMATERIAL:
-				{
-					const ASTOpAddMaterial* TypedOp = static_cast<const ASTOpAddMaterial*>(At.get());
-
-					TPair<bool, bool> NewState;
-					NewState.Key = false; //resource root
-					NewState.Value = bThisIsRuntime;
-					RecurseWithState(TypedOp->Instance.child(), NewState);
-
-					if (TypedOp->Material)
-					{
-						NewState.Key = true; //resource root
-						NewState.Value = bThisIsRuntime;
-						RecurseWithState(TypedOp->Material.child(), NewState);
-					}
-					return false;
-				}
-
-                default:
-                {
-                    TPair<bool,bool> NewState;
-                    NewState.Key = false; //resource root
-                    NewState.Value = bThisIsRuntime;
-                    SetCurrentState(NewState);
-                    return true;
-                }
-
-                }
+            	SetCurrentState(bThisIsRuntime);
+            	return true;
             }
 
             return false;
@@ -1920,47 +1898,6 @@ namespace UE::Mutable::Private
     }
 
 
-    //---------------------------------------------------------------------------------------------
-    //---------------------------------------------------------------------------------------------
-    //---------------------------------------------------------------------------------------------
-
-	/** Recursively search for the first operation of the given type. */
-	class FFindMesh : public Visitor_TopDown_Unique_Const<uint8_t>
-    {
-    public:
-    	Ptr<ASTOpInstanceAdd> Result;
-    	
-    	FFindMesh(const ASTOpList& Roots)
-    	{
-    		Traverse(Roots, false);
-    	}
-
-    private:
-	    virtual bool Visit(const Ptr<ASTOp>& Node) override
-    	{
-	    	if (Result)
-	    	{
-	    		return false;
-	    	}
-
-		    const EOpType OpType = Node->GetOpType();
-
-	    	if (OpType == EOpType::IN_ADDMESH)
-	    	{
-	    		Result = static_cast<ASTOpInstanceAdd*>(Node.get());
-	    		return false;
-	    	}
-	    	
-	    	if (GetOpDataType(OpType) != EDataType::Instance)
-	    	{
-	    		return false;
-	    	}
-	    	
-    		return true;
-    	}
-    };
-
-
 	LODCountReducerAST::LODCountReducerAST( Ptr<ASTOp>& root, uint8 NumExtraLODsToBuildAfterFirstLOD )
     {
         NumExtraLODs = NumExtraLODsToBuildAfterFirstLOD;
@@ -1972,29 +1909,24 @@ namespace UE::Mutable::Private
     {
         processChildren = true;
 
-        if( At->GetOpType()==EOpType::IN_ADDLOD )
+        if (At->GetOpType() == EOpType::SK_NEW)
         {
-			ASTOpAddLOD* TypedOp = static_cast<ASTOpAddLOD*>(At.get());
+			ASTOpSkeletalMeshNew* TypedOp = static_cast<ASTOpSkeletalMeshNew*>(At.get());
 
         	// Search for the first LOD that has a valid mesh.
-        	const int32 FirstLOD = TypedOp->lods.IndexOfByPredicate([](const ASTChild& Element)
+        	const int32 FirstLOD = TypedOp->LODs.IndexOfByPredicate([](const ASTChild& Element)
         	{
-        		TArray<UE::Mutable::Private::Ptr<ASTOp>> Roots;
-        		Roots.Add(Element.child());
-        		
-        		FFindMesh SearchMesh(Roots);
-        		
-       			return SearchMesh.Result.get() && SearchMesh.Result->value.child().get();
+       			return Element.child();
         	});
 
         	const int32 NumLODs = FirstLOD + NumExtraLODs + 1;
         	
-            if (TypedOp->lods.Num() > NumLODs)
+            if (TypedOp->LODs.Num() > NumLODs)
             {
-                Ptr<ASTOpAddLOD> NewOp = UE::Mutable::Private::Clone<ASTOpAddLOD>(At);
-                while (NewOp->lods.Num() > NumLODs)
+                Ptr<ASTOpSkeletalMeshNew> NewOp = UE::Mutable::Private::Clone<ASTOpSkeletalMeshNew>(At);
+                while (NewOp->LODs.Num() > NumLODs)
                 {
-                    NewOp->lods.Pop();
+                    NewOp->LODs.Pop();
                 }
                 At = NewOp;
             }

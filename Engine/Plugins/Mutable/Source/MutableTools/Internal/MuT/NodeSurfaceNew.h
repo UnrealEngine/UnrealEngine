@@ -24,8 +24,7 @@ namespace UE::Mutable::Private
 	class NodeSurfaceNew : public NodeSurface
 	{
 	public:
-
-		FString Name;
+		FName Name;
 
 		/** An optional, opaque id that will be returned in the surfaces of the created
 		* instances. Can be useful to identify surfaces on the application side.

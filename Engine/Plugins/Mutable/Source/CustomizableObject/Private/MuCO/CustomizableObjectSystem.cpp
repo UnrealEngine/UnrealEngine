@@ -31,6 +31,7 @@
 #include "MuR/PassthroughObject.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "MuR/LOD.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -115,17 +116,10 @@ TAutoConsoleVariable<bool> CVarEnableRealTimeMorphTargets(
 	true,
 	TEXT("Enable or disable generation of realtime morph targets."));
 
-
 TAutoConsoleVariable<bool> CVarIgnoreFirstAvailableLODCalculation(
 	TEXT("mutable.IgnoreFirstAvalilableLODCalculation"),
 	false,
 	TEXT("If set to true, ignores the first available LOD calculation to set the generated tetxure size."));
-
-TAutoConsoleVariable<bool> CVarForceGeometryOnFirstGeneration(
-	TEXT("mutable.ForceGeometryOnFirstGeneration"),
-	false,
-	TEXT("If set to true, forces geometry generation on first generation even if the LOD will be streamed."));
-
 
 TAutoConsoleVariable<bool> CVarRequiresReinitCompareBoneNames(
 	TEXT("mutable.RequiresReinitCompareBoneNames"),
@@ -265,16 +259,10 @@ void FUpdateContextPrivate::Init(bool bUseCommitedDescriptor)
 	{
 		ComponentNames = ModelResources->ComponentNamesPerObjectComponent;
 
-		for (TTuple<int32, uint8> Pair : ModelResources->FirstLODs)
-		{
-			const FName& ComponentName = ModelResources->ComponentNamesPerObjectComponent[Pair.Key];
-			FirstLODAvailable.Add(ComponentName, Pair.Value);
-		}
-
 		for (TTuple<int32, uint8> Pair : ModelResources->NumStreamingLODs)
 		{
 			const FName& ComponentName = ModelResources->ComponentNamesPerObjectComponent[Pair.Key];
-			FirstResidentLOD.Add(ComponentName, Pair.Value);
+			NumStreamingLODs.Add(ComponentName, Pair.Value);
 		}
 	}
 	
@@ -514,24 +502,6 @@ const FCustomizableObjectInstanceDescriptor&& FUpdateContextPrivate::MoveCommitt
 }
 
 
-void FUpdateContextPrivate::InitComponentDescriptors(int32 Size)
-{
-	ComponentDescriptors.SetNum(Size);
-}
-
-
-const TArray<FComponentDescriptor>& FUpdateContextPrivate::GetComponentDescriptors() const
-{
-	return ComponentDescriptors;
-}
-
-
-FComponentDescriptor* FUpdateContextPrivate::GetComponentDescriptor(UE::Mutable::Private::FComponentId ComponentId)
-{
-	return ComponentDescriptors.IsValidIndex(ComponentId) ? &ComponentDescriptors[ComponentId] : nullptr;
-}
-
-
 UCustomizableObjectSystem* UCustomizableObjectSystem::GetInstance()
 {
 	if (!UCustomizableObjectSystemPrivate::SSystem)
@@ -728,13 +698,6 @@ TAutoConsoleVariable<int32> CVarMaxNumInstancesToDiscardPerTick(
 	1,
 	TEXT("The maximum number of stale instances that will be discarded per tick by Mutable."),
 	ECVF_Scalability);
-
-int32 UCustomizableObjectSystemPrivate::MutableMeshesLODBias = 0;
-
-static FAutoConsoleVariableRef CVarMutableMeshesLODBias(
-	TEXT("mutable.MeshLODBias"), UCustomizableObjectSystemPrivate::MutableMeshesLODBias,
-	TEXT("LOD Bias applied to Mutable-generated meshes when Mesh LOD streaming is turned off."),
-	ECVF_Default);
 
 int32 UCustomizableObjectSystemPrivate::MaxTextureSizeToGenerate = 0;
 
@@ -1077,7 +1040,7 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 		FCustomizableInstanceComponentData* ComponentData = CustomizableObjectInstance->GetPrivate()->GetComponentData(InstanceUsage->GetComponentName());
 		
 		const bool bIsTransientMesh = SkeletalMesh ? SkeletalMesh->HasAllFlags(EObjectFlags::RF_Transient) : false;
-		const bool bUseOverrideMaterials = !bIsTransientMesh || Context->bUseMeshCache;
+		const bool bUseOverrideMaterials = !bIsTransientMesh || Context->bUseSkeletalMeshCache;
 		if (bUseOverrideMaterials && ComponentData)
 		{
 			NewOverridenMaterials = ComponentData->OverrideMaterials;
@@ -1646,6 +1609,11 @@ namespace impl
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Subtask_Mutable_UpdateParameterRelevancy)
 
+		if (OperationData->bIsUpdateAborted)
+		{
+			return;	
+		}
+		
 		check(OperationData->Parameters);
 		
 		// This must run in the mutable thread.
@@ -1662,42 +1630,16 @@ namespace impl
 	}
 	
 	
-	void FixLODs(const TSharedRef<FUpdateContextPrivate>& Operation)
-	{
-		const int32 ComponentCount =  Operation->MutableInstance->GetComponentCount();
-		for (int32 ComponentIndex = 0; ComponentIndex < ComponentCount; ++ComponentIndex)
-		{
-			const UE::Mutable::Private::FComponentId ComponentId = Operation->MutableInstance->GetComponentId(ComponentIndex);
-			const FName& ComponentName = Operation->ComponentNames[ComponentId];
-
-			uint8& NumLODsAvailable = Operation->NumLODsAvailable.FindOrAdd(ComponentName, 0);
-			uint8& FirstResidentLOD = Operation->FirstResidentLOD.FindOrAdd(ComponentName, 0);
-			uint8& FirstLODAvailable = Operation->FirstLODAvailable.FindOrAdd(ComponentName, 0);
-
-			NumLODsAvailable = Operation->MutableInstance->GetLODCount(ComponentIndex);
-			
-			if (Operation->bStreamMeshLODs)
-			{
-				FirstResidentLOD = FMath::Clamp(FirstResidentLOD, FirstLODAvailable, NumLODsAvailable - 1);
-			}
-			else
-			{
-				if (!Operation->bBake)
-				{
-					FirstLODAvailable = FMath::Clamp(FirstLODAvailable, UCustomizableObjectSystemPrivate::MutableMeshesLODBias, NumLODsAvailable - 1);
-				}
-				
-				FirstResidentLOD = FirstLODAvailable;
-			}
-		}
-	}
-	
-
 	// This runs in a worker thread
 	void Task_Mutable_PrepareSkeletonData(const TSharedRef<FUpdateContextPrivate>& OperationData)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Subtask_Mutable_PrepareSkeletonData);
 
+		if (OperationData->bIsUpdateAborted)
+		{
+			return;	
+		}
+		
 		for (const TSharedRef<FInstanceUpdateData::FComponent>& Component : OperationData->InstanceUpdateData.Components)
 		{
 			for (int32 LODIndex = 0; LODIndex < Component->LODCount; ++LODIndex)
@@ -1845,10 +1787,10 @@ namespace impl
 				{
 					const uint32 SurfaceId = LOD->Mesh->GetSurfaceId(MeshSurfaceIndex);
 
-					const int32 InstanceSurfaceIndex = MutableInstance->FindSurfaceById(ComponentIndex, MutableLODIndex, SurfaceId);
-					check(LOD->Mesh->GetVertexCount() > 0 || InstanceSurfaceIndex >= 0);
+					const int32 MaterialSlotIndex = Component->SkeletalMesh->MaterialSlotIds.IndexOfByKey(SurfaceId);
+					check(LOD->Mesh->GetVertexCount() > 0 || MaterialSlotIndex >= 0);
 
-					if (InstanceSurfaceIndex < 0)
+					if (MaterialSlotIndex < 0)
 					{
 						continue;
 					}
@@ -1868,9 +1810,11 @@ namespace impl
 					TSharedRef<FInstanceUpdateData::FSurface>& Surface = OperationData->InstanceUpdateData.Surfaces.Add_GetRef(MakeShared<FInstanceUpdateData::FSurface>());
 
 					Surface->SurfaceId = SurfaceId;
-					Surface->SurfaceMetadataId = MutableInstance->GetSurfaceCustomId(ComponentIndex, MutableLODIndex, InstanceSurfaceIndex);
+					Surface->SurfaceMetadataId = Component->SkeletalMesh->MaterialSlotExternalIds[MaterialSlotIndex];
 
-					if (UE::Mutable::Private::FMaterialId MaterialId = MutableInstance->GetMaterialId(ComponentIndex, MutableLODIndex, InstanceSurfaceIndex))
+					const UE::Mutable::Private::FOperation::ADDRESS Address = Component->SkeletalMesh->MaterialSlotMaterials[MaterialSlotIndex].Get<UE::Mutable::Private::FOperation::ADDRESS>();
+					const UE::Mutable::Private::FMaterialId MaterialId = UE::Mutable::Private::FSystem::GetMaterialId(OperationData->LiveInstance->MaterialIdRegistry, *OperationData->Model.Get(), *OperationData->Parameters.Get(), Address);
+					if (MaterialId)
 					{
 						Surface->MaterialIndex = OperationData->InstanceUpdateData.Materials.Num();
 						TSharedRef<FInstanceUpdateData::FMaterial>& Material = OperationData->InstanceUpdateData.Materials.Add_GetRef(MakeShared<FInstanceUpdateData::FMaterial>());
@@ -1961,9 +1905,9 @@ namespace impl
 	}
 
 	
-	void Task_Mutable_GetMeshes(const TSharedRef<FUpdateContextPrivate>& OperationData)
+	void Task_Mutable_GetSkeletalMeshes(const TSharedRef<FUpdateContextPrivate>& OperationData)
 	{
-		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_GetMeshes)
+		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_GetSkeletalMeshes)
 
 		if (OperationData->bIsUpdateAborted)
 		{
@@ -1985,56 +1929,12 @@ namespace impl
 		
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance = OperationData->MutableSystem->BeginUpdate_MutableThread(
 			OperationData->LiveInstance.ToSharedRef(),
-			UE::Mutable::Private::FSystem::AllLODs,
 			OperationData->bClearCacheLayer1);
 		
 		OperationData->MutableInstance = Instance;
-
-		FixLODs(OperationData);
-
-		// Setup Component and mesh descriptors
-		{
-			const TMap<FName, uint8>& NumLODsAvailable = OperationData->NumLODsAvailable;
-	
-			for (int32 ComponentIndex = 0; ComponentIndex < OperationData->MutableInstance->GetComponentCount(); ++ComponentIndex)
-			{
-				UE::Mutable::Private::FComponentId ComponentId = OperationData->MutableInstance->GetComponentId(ComponentIndex);
-				FComponentDescriptor* ComponentDescriptor = OperationData->GetComponentDescriptor(ComponentId);
-				check(ComponentDescriptor);
-	
-				if (!ComponentDescriptor)
-				{
-					continue;
-				}
-	
-				ComponentDescriptor->MeshDescriptors.Init({}, MAX_MESH_LOD_COUNT);
-	
-				const FName& ComponentName = OperationData->ComponentNames[ComponentId];
-	
-				for (int32 LODIndex = OperationData->FirstLODAvailable[ComponentName]; LODIndex < NumLODsAvailable[ComponentName]; ++LODIndex)
-				{
-					ComponentDescriptor->MeshDescriptors[LODIndex] = OperationData->MutableInstance->GetMeshId(ComponentIndex, LODIndex);
-				}
-			}
-		}
-		
-
-		if (OperationData->bUseMeshCache)
-		{
-			for (const FComponentDescriptor& ComponentDescriptor : OperationData->GetComponentDescriptors())
-			{
-				TStrongObjectPtr<UCustomizableObjectSkeletalMesh> CachedMesh = OperationData->Object->GetPrivate()->MeshCache.Get(ComponentDescriptor.MeshDescriptors);
-				if (CachedMesh)
-				{
-					OperationData->Objects.Emplace(CachedMesh);
-				}
-			}
-		}
 		
 		OperationData->ExtensionData = Instance->ExtensionData;
 		
-		const bool bForceGeometryGeneration = CVarForceGeometryOnFirstGeneration.GetValueOnAnyThread();
-
 		UE::Tasks::FTask LastTask;
 		
 		const int32 NumComponents = OperationData->MutableInstance->GetComponentCount();
@@ -2043,15 +1943,25 @@ namespace impl
 		for (int32 ComponentIndex = 0; ComponentIndex < NumComponents; ++ComponentIndex)
 		{
 			TSharedRef<FInstanceUpdateData::FComponent>& Component = OperationData->InstanceUpdateData.Components.Add_GetRef(MakeShared<FInstanceUpdateData::FComponent>());
-			Component->FirstLOD = OperationData->InstanceUpdateData.LODs.Num();
 			UE::Mutable::Private::FComponentId MutableComponentId = Instance->GetComponentId(ComponentIndex);
 			Component->Id = MutableComponentId;
-
-			const FName ComponentName = OperationData->ComponentNames[Component->Id];
-
+			
 			Component->SkeletalMeshId = Instance->GetSkeletalMeshId(ComponentIndex);
 
-			UE::Tasks::TTask<UE::Mutable::Private::FGetSkeletalMeshResult> GetSkeletalMeshTask = OperationData->MutableSystem->GetSkeletalMesh(LastTask, OperationData->LiveInstance.ToSharedRef(), Component->SkeletalMeshId, UE::Mutable::Private::EMeshContentFlags::AllFlags);
+			if (OperationData->bUseSkeletalMeshCache)
+			{
+				TStrongObjectPtr<UCustomizableObjectSkeletalMesh> SkeletalMesh = OperationData->Object->GetPrivate()->SkeletalMeshCache.Get(Component->SkeletalMeshId);
+				if (SkeletalMesh)
+				{
+					OperationData->Objects.Emplace(SkeletalMesh);
+				}
+			}
+
+			const FName& ComponentName = OperationData->ComponentNames[Component->Id];
+			
+			const uint8 NumStreamedLODs = OperationData->bStreamMeshLODs && !OperationData->bBake ? OperationData->NumStreamingLODs[ComponentName] : 0; 
+			const uint8 ExecutionOptions = UE::Mutable::Private::FOperation::ESkeletalMeshFlags::NumStreamedLODs | NumStreamedLODs;
+			UE::Tasks::TTask<UE::Mutable::Private::FGetSkeletalMeshResult> GetSkeletalMeshTask = OperationData->MutableSystem->GetSkeletalMesh(LastTask, OperationData->LiveInstance.ToSharedRef(), Component->SkeletalMeshId, ExecutionOptions);
 			UE::Tasks::AddNested(GetSkeletalMeshTask);
 			LastTask = GetSkeletalMeshTask;
 			
@@ -2104,15 +2014,68 @@ namespace impl
 					Material->MaterialId = MaterialId;
 				}	
 			}
+		}
+	}
+	
+	
+	void Task_Mutable_GetLODs(const TSharedRef<FUpdateContextPrivate>& OperationData)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_GetLODs)
+
+		if (OperationData->bIsUpdateAborted)
+		{
+			return;	
+		}
+		
+		UE::Tasks::FTask LastTask;
+
+		const int32 NumComponents = OperationData->MutableInstance->GetComponentCount();
+		for (int32 ComponentIndex = 0; ComponentIndex < NumComponents; ++ComponentIndex)
+		{
+			TSharedRef<FInstanceUpdateData::FComponent>& Component = OperationData->InstanceUpdateData.Components[ComponentIndex];
+
+			const FName ComponentName = OperationData->ComponentNames[Component->Id];
 			
-			Component->LODCount = OperationData->NumLODsAvailable[ComponentName];
-			if (!Component->LODCount)
+			uint8& FirstLODAvailable = OperationData->FirstLODAvailable.FindOrAdd(ComponentName, 0);
+			uint8& NumLODsAvailable = OperationData->NumLODsAvailable.FindOrAdd(ComponentName, 0);
+			uint8& FirstResidentLOD = OperationData->FirstResidentLOD.FindOrAdd(ComponentName, 0);
+
+			UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeletalMesh> SkeletalMesh = Component->SkeletalMesh;
+			if (!SkeletalMesh)
 			{
-				// It happens in degenerated cases with empty components.
 				continue;
 			}
 			
-			const uint8 FirstResidentLOD = OperationData->FirstResidentLOD[ComponentName];
+			bool bNoGeometry = false;
+
+			for (int32 LODIndex = SkeletalMesh->FirstLODAvailable; LODIndex < SkeletalMesh->LODs.Num(); ++LODIndex)
+			{
+				const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FLOD>& LOD = SkeletalMesh->LODs[LODIndex];
+				if (!LOD || !LOD->Meshes.Num())
+				{
+					bNoGeometry = true;
+					break;
+				}
+				
+				UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> Mesh = LOD->Meshes[0]; // TODO SKMPIN 
+				if (!Mesh || !Mesh->GetVertexCount())
+				{
+					bNoGeometry = true;
+					break;
+				}
+			}
+			
+			if (bNoGeometry)
+			{
+				continue;
+			}
+
+			FirstLODAvailable = SkeletalMesh->FirstLODAvailable;
+			NumLODsAvailable = SkeletalMesh->LODs.Num();
+			FirstResidentLOD = FMath::Max(SkeletalMesh->NumStreamedLODs, FirstLODAvailable);
+			
+			Component->FirstLOD = OperationData->InstanceUpdateData.LODs.Num();
+			Component->LODCount = NumLODsAvailable;
 
 			// If the LOD is not generated we still add an empty one to keep indexes aligned.
 			OperationData->InstanceUpdateData.LODs.Reserve(Component->FirstLOD + Component->LODCount);
@@ -2121,37 +2084,12 @@ namespace impl
 				OperationData->InstanceUpdateData.LODs.Add(MakeShared<FInstanceUpdateData::FLOD>());
 			}
 			
-			for (int32 LODIndex = OperationData->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
+			for (int32 LODIndex = FirstLODAvailable; LODIndex < Component->LODCount; ++LODIndex)
 			{
 				MUTABLE_CPUPROFILER_SCOPE(GetMesh);
 
 				TSharedRef<FInstanceUpdateData::FLOD>& LOD = OperationData->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
-				
-				LOD->MeshId = Instance->GetMeshId(ComponentIndex, LODIndex);
-				
-				UE::Mutable::Private::EMeshContentFlags MeshContentFilter = UE::Mutable::Private::EMeshContentFlags::AllFlags; 
-				
-				if (!bForceGeometryGeneration)
-				{
-					if (LODIndex < FirstResidentLOD)
-					{
-						EnumRemoveFlags(MeshContentFilter, UE::Mutable::Private::EMeshContentFlags::GeometryData);
-					}
-				}
-				
-				UE::Tasks::TTask<UE::Mutable::Private::FGetMeshResult> GetMeshTask = OperationData->MutableSystem->GetMesh(LastTask, OperationData->LiveInstance.ToSharedRef(), LOD->MeshId, MeshContentFilter);
-				UE::Tasks::AddNested(GetMeshTask);
-				LastTask = GetMeshTask;
-				
-				UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetMeshResult"),
-				[LOD, GetMeshTask]() mutable
-				{
-					const UE::Mutable::Private::FGetMeshResult Result = GetMeshTask.GetResult();
-					check(Result.MutableMesh);
-					LOD->Mesh = Result.MutableMesh;
-				},
-				GetMeshTask,
-				UE::Tasks::ETaskPriority::Inherit));
+				LOD->Mesh = Component->SkeletalMesh->LODs[LODIndex]->Meshes[0]; // TODO SKMPIN
 			}
 		}
 	}
@@ -2498,7 +2436,6 @@ namespace impl
         }
 		
 		UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
-
 		
 		if (CVarEnableRealTimeMorphTargets.GetValueOnAnyThread())
 		{
@@ -2684,7 +2621,7 @@ namespace impl
 		Operation->MipsToSkip = !Operation->bNeverStreamMips ? 255 : 0; // // 0 means generate all mips. 255 means skip all possible mips until only UTexture::GetStaticMinTextureResidentMipCount() are left
 		
 		Operation->bUseCaches = Operation->bKeepOwnershipOfGeneratedResources && !Operation->bBake && !FLogBenchmarkUtil::IsBenchmarkingReportingEnabled();
-		Operation->bUseMeshCache = Operation->bUseCaches && Object->bEnableMeshCache && !Operation->bLiveUpdateMode && CVarEnableMeshCache.GetValueOnAnyThread(true);
+		Operation->bUseSkeletalMeshCache = Operation->bUseCaches && Object->bEnableMeshCache && !Operation->bLiveUpdateMode && CVarEnableMeshCache.GetValueOnGameThread();
 		Operation->bUseResueTextureCache = Operation->bUseCaches && Operation->bNeverStreamMips && CVarEnableMutableReuseInstanceTextures.GetValueOnGameThread();
 		
 		Operation->Model = ObjectPrivate->GetModel().ToSharedRef();
@@ -2767,7 +2704,6 @@ namespace impl
 			
 			Operation->LiveInstance = MutableSystem->NewInstance(
 				Operation->Model,
-				ObjectPrivate->MeshIdRegistry,
 				ObjectPrivate->ImageIdRegistry,
 				ObjectPrivate->MaterialIdRegistry,
 				ObjectPrivate->SkeletalMeshIdRegistry,
@@ -2860,16 +2796,22 @@ namespace impl
 			}
 		}
 #endif
-		
-		Operation->InitComponentDescriptors(Operation->Object->GetComponentCount());
-		
-		UE::Tasks::FTask Mutable_GetMeshTask = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
-		TEXT("Task_Mutable_GetMeshes"),
+				
+		UE::Tasks::FTask Mutable_GetSkeletalMeshesTask = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
+		TEXT("Task_Mutable_GetSkeletalMeshes"),
 		[Operation]()
 		{
-			Task_Mutable_GetMeshes(Operation);
+			Task_Mutable_GetSkeletalMeshes(Operation);
 		},
 		{ Prerequisites});
+		
+		UE::Tasks::FTask Mutable_GetLODsTask = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
+		TEXT("Task_Mutable_GetLODs"),
+		[Operation]()
+		{
+			Task_Mutable_GetLODs(Operation);
+		},
+		{ Mutable_GetSkeletalMeshesTask });
 
 		UE::Tasks::FTask Mutable_GetSurfacesTask = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
 		TEXT("Task_Mutable_GetSurfaces"),
@@ -2877,7 +2819,7 @@ namespace impl
 		{
 			Task_Mutable_GetSurfaces(Operation);
 		},
-		{ Mutable_GetMeshTask });
+		{ Mutable_GetLODsTask });
 		
 		UE::Tasks::FTask Mutable_GetMaterialsTask = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
 		TEXT("Task_Mutable_GetMaterials"),

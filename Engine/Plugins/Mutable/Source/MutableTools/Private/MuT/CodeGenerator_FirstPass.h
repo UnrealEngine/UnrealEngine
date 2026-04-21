@@ -83,19 +83,33 @@ namespace UE::Mutable::Private
 
 	struct FSurfaceGenerationResult
 	{
-		Ptr<ASTOp> SurfaceOp;
+		Ptr<ASTOp> MaterialOp;
 		FGuid SharedSurfaceGuid;
 	};
 
 	using FSurfaceTask = UE::Tasks::TTask<FSurfaceGenerationResult>;
-
+	
+	struct FLODGenerationResult
+	{
+		Ptr<ASTOp> LODOp;
+		
+		struct FMaterialSlot
+		{
+			Ptr<ASTOp> Material;
+			FName SlotName;
+			uint32 Id = 0;
+			uint32 ExternalId = 0;
+		};
+		TArray<FMaterialSlot> MaterialSlots;
+	};
+	
+	using FLODTask = UE::Tasks::TTask<FLODGenerationResult>;
 
 	struct FGenericGenerationResult
 	{
 		Ptr<ASTOp> Op;
 	};
-
-	using FLODTask = UE::Tasks::TTask<FGenericGenerationResult>;
+	
 	using FSkeletalMeshTask = UE::Tasks::TTask<FGenericGenerationResult>;
 	using FComponentTask = UE::Tasks::TTask<FGenericGenerationResult>;
 

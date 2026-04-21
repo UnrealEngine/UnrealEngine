@@ -815,7 +815,7 @@ namespace UE::Mutable::Private
 			struct FSharedSurfaceResult
 			{
 				TArray<Ptr<ASTOp>> LayoutOps;
-				Ptr<ASTOp> LastSurfaceOp;
+				Ptr<ASTOp> LastMaterialOp;
 				uint32 SurfaceId;
 			};
 
@@ -898,7 +898,6 @@ namespace UE::Mutable::Private
     	
     	struct FSkeletalMeshGenerationResult
     	{
-    		Ptr<ASTOp> InstanceOp;
     		Ptr<ASTOp> SkeletalMeshOp;
     	};
 

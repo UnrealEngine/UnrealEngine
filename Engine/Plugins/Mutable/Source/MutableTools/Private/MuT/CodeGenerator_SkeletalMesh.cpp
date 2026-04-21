@@ -2,7 +2,7 @@
 
 #include "CodeGenerator.h"
 
-#include "ASTOpAddLOD.h"
+#include "ASTOpSkeletalMeshNew.h"
 #include "MuR/SkeletalMesh.h"
 #include "MuT/NodeSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshParameter.h"
@@ -58,7 +58,7 @@ namespace UE::Mutable::Private
     void CodeGenerator::GenerateSkeletalMesh_New(FSkeletalMeshGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshNew* Node)
     {
     	TArray<FLODTask> LODTasks;
-    	LODTasks.Reserve(Node->LODs.Num());
+    	LODTasks.SetNum(Node->LODs.Num());
     	
     	// Launch tasks for each lod, making sure each LOD depends on the previous one.
     	FLODTask LastLODTask;
@@ -70,21 +70,36 @@ namespace UE::Mutable::Private
 				
     			bool bWasEmpty = false;
     			LastLODTask = GenerateLOD(LODOptions, LODNode, LastLODTask);
-    			LODTasks.Add(LastLODTask);
+    			LODTasks[LODIndex] = LastLODTask;
+    		}
+    		else
+    		{
+    			LODTasks[LODIndex] = Tasks::MakeCompletedTask<FLODGenerationResult>();
     		}
     	}
 
     	// Create the expression for each component in this object
-    	Ptr<ASTOpAddLOD> LODsOp = new ASTOpAddLOD();
+    	Ptr<ASTOpSkeletalMeshNew> SkeletalMeshOp = new ASTOpSkeletalMeshNew();
     	for (FLODTask& LODTask : LODTasks)
     	{
     		WaitTask(LODTask);
 			
-    		FGenericGenerationResult LODResult = LODTask.GetResult();
-    		LODsOp->lods.Emplace(LODsOp, LODResult.Op);
+    		FLODGenerationResult LODResult = LODTask.GetResult();
+    		SkeletalMeshOp->LODs.Emplace(SkeletalMeshOp, LODResult.LODOp);
+
+    		for (const FLODGenerationResult::FMaterialSlot& MaterialSlot : LODResult.MaterialSlots)
+    		{
+    			if (SkeletalMeshOp->MaterialSlotIds.Find(MaterialSlot.Id) == INDEX_NONE)
+    			{
+    				SkeletalMeshOp->MaterialSlotIds.Add(MaterialSlot.Id);
+    				SkeletalMeshOp->MaterialSlotMaterials.Add(ASTChild(SkeletalMeshOp, MaterialSlot.Material));
+    				SkeletalMeshOp->MaterialSlotNames.Add(MaterialSlot.SlotName);
+    				SkeletalMeshOp->MaterialSlotExternalIds.Add(MaterialSlot.ExternalId);
+    			}
+    		}
     	}
 
-    	Result.InstanceOp = LODsOp;
+    	Result.SkeletalMeshOp = SkeletalMeshOp;
     }
 
 

@@ -20,6 +20,7 @@ CustomizableObjectMeshUpdate.cpp: Helpers to stream in CustomizableObject skelet
 #include "MuR/ProgramCache.h"
 
 #include "Engine/SkeletalMesh.h"
+#include "MuR/LOD.h"
 #include "Streaming/RenderAssetUpdate.inl"
 #include "Rendering/SkeletalMeshRenderData.h"
 
@@ -46,8 +47,6 @@ FCustomizableObjectMeshStreamIn::FCustomizableObjectMeshStreamIn(
 	UpdateContext = MakeShared<FMutableMeshUpdateContext>();
 	
 	UpdateContext->MeshContext = InMesh->MeshContext;
-	UpdateContext->Meshes.SetNum(InMesh->MeshContext->MeshIDs.Num());
-
 	UpdateContext->CurrentFirstLODIdx = CurrentFirstLODIdx;
 	UpdateContext->PendingFirstLODIdx = PendingFirstLODIdx;
 
@@ -175,16 +174,15 @@ namespace impl
 			return;
 		}
 
-		const UE::Mutable::Private::FMeshId& MeshID = UpdateContext->MeshContext->MeshIDs[LODIndex];
+		const uint32 ExecutionOptions = UE::Mutable::Private::FOperation::ESkeletalMeshFlags::LODIndex | LODIndex;
+		UE::Tasks::TTask<UE::Mutable::Private::FGetSkeletalMeshResult> GetMeshTask = UpdateContext->MeshContext->System->GetSkeletalMesh({}, UpdateContext->MeshContext->LiveInstance, UpdateContext->MeshContext->SkeletalMeshId, ExecutionOptions);
 
-		constexpr UE::Mutable::Private::EMeshContentFlags MeshContentFilter = UE::Mutable::Private::EMeshContentFlags::AllFlags;
-		UE::Tasks::TTask<UE::Mutable::Private::FGetMeshResult> GetMeshTask = UpdateContext->MeshContext->System->GetMesh({}, UpdateContext->MeshContext->LiveInstance, MeshID, MeshContentFilter);
-
-		UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("Task_MutableGetMeshes_GetMesh_Post"), [=]() mutable
+		UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("Task_MutableGetMeshes_GetSkeletalMesh_Post"), [=]() mutable
 			{
-				const UE::Mutable::Private::FGetMeshResult Result = GetMeshTask.GetResult();
-				check(Result.MutableMesh);
-				UpdateContext->Meshes[LODIndex] = Result.MutableMesh;
+				const UE::Mutable::Private::FGetSkeletalMeshResult& Result = GetMeshTask.GetResult();
+				check(Result.MutableSkeletalMesh);
+				
+				UpdateContext->Meshes[LODIndex] = Result.MutableSkeletalMesh->LODs[LODIndex]->Meshes[0]; // TODO SKMPIN
 
 				Task_Mutable_UpdateMesh_Loop(UpdateContext, Task, LODIndex + 1);
 			},
@@ -206,7 +204,7 @@ namespace impl
 
 		TSharedPtr<UE::Mutable::Private::FSystem> System = UpdateContext->MeshContext->System;
 		TSharedRef<UE::Mutable::Private::FLiveInstance> LiveInstance = UpdateContext->MeshContext->LiveInstance;
-		
+
 #if WITH_EDITOR
 		const TSharedPtr<const UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model = LiveInstance->Model;
 		// Recompiling a CO in the editor will invalidate the previously generated Model. Check that it is valid before accessing the streamed data.
@@ -217,9 +215,6 @@ namespace impl
 			return;
 		}
 #endif
-
-		// LOD mask, set to all ones to build all LODs
-		constexpr uint32 LODMask = 0xFFFFFFFF;
 		
 		// Prevent the usage of the already cached elements by fully clearing the cache.
 		if (!CVarRollbackReuseProgramCacheBetweenUpdates.GetValueOnAnyThread())
@@ -229,9 +224,11 @@ namespace impl
 		
 		// Main instance generation step
 		// note: as this method has already been run we provide the param and stats of the instance to prevent the full clearing of its contents
-		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance = System->BeginUpdate_MutableThread(LiveInstance, LODMask, false);
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance = System->BeginUpdate_MutableThread(LiveInstance, false);
 		
 		check(Instance);
+
+		UpdateContext->Meshes.SetNum(UpdateContext->CurrentFirstLODIdx + UpdateContext->AssetLODBias);
 
 		Task_Mutable_UpdateMesh_Loop(UpdateContext, Task, UpdateContext->PendingFirstLODIdx + UpdateContext->AssetLODBias);
 	}
@@ -300,6 +297,7 @@ void FCustomizableObjectMeshStreamIn::RequestMeshUpdate(const FContext& Context)
 		TaskSynchronization.Set(0);
 	}
 }
+
 
 void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context, bool& bOutMarkRenderStateDirty)
 {

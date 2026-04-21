@@ -27,6 +27,13 @@ ASTOpAddExtensionData::~ASTOpAddExtensionData()
 	ASTOp::RemoveChildren();
 }
 
+
+EOpType ASTOpAddExtensionData::GetOpType() const
+{
+	return Type;
+}
+
+
 bool ASTOpAddExtensionData::IsEqual(const ASTOp& OtherUntyped) const
 {
 	if (OtherUntyped.GetOpType() == GetOpType())

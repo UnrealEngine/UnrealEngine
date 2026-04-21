@@ -947,10 +947,9 @@ FString UCustomizableObject::GetStateParameterName(const FString& StateName, int
 #if WITH_EDITORONLY_DATA
 void UCustomizableObjectPrivate::PostCompile()
 {
-	MeshIdRegistry = MakeShared<UE::Mutable::Private::FMeshIdRegistry>();
 	ImageIdRegistry = MakeShared<UE::Mutable::Private::FImageIdRegistry>();
 	
-	MeshCache.Clear();
+	SkeletalMeshCache.Clear();
 	SkeletonCache.Clear();
 	TextureCache.Clear();
 
@@ -1814,40 +1813,39 @@ void UCustomizableObjectPrivate::ApplyStateForcedValuesToParameters(FCustomizabl
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 
-TStrongObjectPtr<UCustomizableObjectSkeletalMesh> FMeshCache::Get(const TArray<UE::Mutable::Private::FMeshId>& Key)
+TStrongObjectPtr<UCustomizableObjectSkeletalMesh> FSkeletalMeshCache::Get(const UE::Mutable::Private::FSkeletalMeshId& Key)
 {
 	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
 
-	const TWeakObjectPtr<UCustomizableObjectSkeletalMesh>* FoundMesh = GeneratedMeshes->Find(Key);
-	if (!FoundMesh)
+	const TWeakObjectPtr<UCustomizableObjectSkeletalMesh>* Result = GeneratedSkeletalMeshes.Find(Key);
+	if (!Result)
 	{
-		return TStrongObjectPtr<UCustomizableObjectSkeletalMesh>();
+		return {};
 	}
 	
 	bool bWasPinSuccessful = false;
-	return FoundMesh->TryPin(bWasPinSuccessful);
+	return Result->TryPin(bWasPinSuccessful);
 }
 
 
-void FMeshCache::Add(const TArray<UE::Mutable::Private::FMeshId>& Key, UCustomizableObjectSkeletalMesh* Value)
+void FSkeletalMeshCache::Add(const UE::Mutable::Private::FSkeletalMeshId& Key, UCustomizableObjectSkeletalMesh* Value)
 {
 	if (!Value)
 	{
 		return;
 	}
 	
-	{
-		UE::TScopeLock<UE::FMutex> LockGuard(Lock);
-		
-		Value->MeshCacheId = GeneratedMeshes->Add(Key, TWeakObjectPtr(Value));
-	}
+	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
+
+	GeneratedSkeletalMeshes.Add(Key, TWeakObjectPtr(Value));
 }
 
 
-void FMeshCache::Clear()
+void FSkeletalMeshCache::Clear()
 {
 	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
-	GeneratedMeshes = MakeShared<FMeshCacheRegistry>();
+
+	GeneratedSkeletalMeshes.Empty();
 }
 
 

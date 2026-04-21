@@ -133,22 +133,18 @@ struct FMutableModelParameterProperties
 };
 
 
-class FMeshCache
+class FSkeletalMeshCache
 {
 public:
-	TStrongObjectPtr<UCustomizableObjectSkeletalMesh> Get(const TArray<UE::Mutable::Private::FMeshId>& Key);
+	TStrongObjectPtr<UCustomizableObjectSkeletalMesh> Get(const UE::Mutable::Private::FSkeletalMeshId& Key);
 
-	void Add(const TArray<UE::Mutable::Private::FMeshId>& Key, UCustomizableObjectSkeletalMesh* Value);
+	void Add(const UE::Mutable::Private::FSkeletalMeshId& Key, UCustomizableObjectSkeletalMesh* Value);
 
 	void Clear();
 
 private:
-	using FMeshCacheRegistry = TRegistry<TArray<UE::Mutable::Private::FMeshId>, TWeakObjectPtr<UCustomizableObjectSkeletalMesh>>;
-	
-	TSharedPtr<FMeshCacheRegistry> GeneratedMeshes = MakeShared<FMeshCacheRegistry>();
+	TMap<UE::Mutable::Private::FSkeletalMeshId, TWeakObjectPtr<UCustomizableObjectSkeletalMesh>> GeneratedSkeletalMeshes;
 
-public:
-	typedef FMeshCacheRegistry::FHandle FId;
 	
 	UE::FMutex Lock;
 };
@@ -1092,7 +1088,7 @@ public:
 
 	/** Key is FComponentId. First LOD available, some platforms may remove lower LODs when cooking, this MinLOD represents the first LOD we can generate */
 	UPROPERTY()
-	TMap<int32, uint8> FirstLODs;
+	TMap<int32, uint8> FirstLODs; // TODO SKMPIN USED? We already get this from FSkeletalMesh.
 
 	/** Key is FComponentId. Name of all possible components. */
 	UPROPERTY()
@@ -1458,6 +1454,8 @@ enum class ECustomizableObjectVersions : int32
 	IS_SWITCH,
 	
 	SkeletalMeshConditionalSwitch,
+
+	GenerateSkeletalMesh,
 	
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
@@ -1651,16 +1649,14 @@ public:
 
 	CUSTOMIZABLEOBJECT_API bool IsParameterMultidimensional(const int32& InParamIndex) const;
 
-	/** Cache of generated Skeletal Meshes. Passthrough Skeletal Meshes are not contemplated. */
-	FMeshCache MeshCache;
+	/** Cache of generated Skeletal Meshes. Only takes into account geometry. Materials may be different. Passthrough Skeletal Meshes are not contemplated. */
+	FSkeletalMeshCache SkeletalMeshCache;
 
 	/** Cache of generated Textures. Passthrough Textures are not contemplated. */
 	FTextureCache TextureCache;
 	
 	/** Cache of merged Skeletons */
 	FSkeletonCache SkeletonCache;
-
-	TSharedRef<UE::Mutable::Private::FMeshIdRegistry> MeshIdRegistry = MakeShared<UE::Mutable::Private::FMeshIdRegistry>();
 	
 	TSharedRef<UE::Mutable::Private::FImageIdRegistry> ImageIdRegistry = MakeShared<UE::Mutable::Private::FImageIdRegistry>();
 

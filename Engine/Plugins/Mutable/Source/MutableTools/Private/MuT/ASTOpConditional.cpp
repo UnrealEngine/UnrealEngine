@@ -88,6 +88,7 @@ namespace UE::Mutable::Private
 		case EOpType::ED_CONDITIONAL:
 		case EOpType::MI_CONDITIONAL:
 		case EOpType::SK_CONDITIONAL:
+		case EOpType::LD_CONDITIONAL:
 		case EOpType::IS_CONDITIONAL:
 			break;
 		default:

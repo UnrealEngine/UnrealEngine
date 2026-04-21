@@ -143,16 +143,13 @@ namespace Impl
 
 		// Main instance generation step
 		{
-			// LOD mask, set to all ones to build all LODs
-			constexpr uint32 LODMask = 0xFFFFFFFF;
-			
 			// Prevent the usage of the already cached elements by fully clearing the cache.
 			if (!CVarRollbackReuseProgramCacheBetweenUpdates.GetValueOnAnyThread())
 			{
 				LiveInstance->Cache->Clear(UE::Mutable::Private::FProgramCache::EClearFlags::Full);
 			}
 
-			Instance = System->BeginUpdate_MutableThread(LiveInstance, LODMask, false);
+			Instance = System->BeginUpdate_MutableThread(LiveInstance, false);
 			
 			check(Instance);
 		}

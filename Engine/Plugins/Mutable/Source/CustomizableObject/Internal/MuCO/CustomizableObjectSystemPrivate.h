@@ -136,7 +136,6 @@ struct FInstanceUpdateData
 
 	struct FLOD
 	{		
-		UE::Mutable::Private::FMeshId MeshId;
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> Mesh;
 
 		/** Range in the Surfaces array */
@@ -226,13 +225,6 @@ struct FInstanceUpdateData
 };
 
 
-struct FComponentDescriptor
-{
-	TArray<UE::Mutable::Private::FMeshId> MeshDescriptors;
-	UE::Mutable::Private::FSkeletalMeshId SkeletalMeshDescriptor;
-};
-
-
 /** Update Context.
  *
  * Alive from the start to the end of the update (both API and LOD update). */
@@ -246,12 +238,6 @@ public:
 	const FDescriptorHash& GetCapturedDescriptorHash() const;
 
 	const FCustomizableObjectInstanceDescriptor&& MoveCommittedDescriptor();
-	
-	void InitComponentDescriptors(int32 Size);
-
-	const TArray<FComponentDescriptor>& GetComponentDescriptors() const;
-	
-	FComponentDescriptor* GetComponentDescriptor(UE::Mutable::Private::FComponentId ComponentId);
 	
 	UE::Mutable::Private::FImageOperator::FImagePixelFormatFunc PixelFormatOverride;
 
@@ -285,21 +271,22 @@ public:
 	/** List of component names. Key is the FComponentId. */
 	TArray<FName> ComponentNames;
 
-private:
-	TArray<FComponentDescriptor> ComponentDescriptors;
-
-public:
 	/** Materials already build in this update. */
 	TMap<UE::Mutable::Private::FMaterialId, TStrongObjectPtr<UMaterialInterface>> MaterialUpdateCache;
 
 	/** Textures already build in this update. */
 	TMap<FTextureCache::FId, TStrongObjectPtr<UTexture>> TextureUpdateCache;
 	
-	TMap<FName, uint8> NumLODsAvailable;
-
-	/** Copy of UModelResources::ComponentFirstLODAvailable. First compiled LOD per component for the running platform. Constant. */
+	/** Copy of UModelResources::NumStreamingLODs. */
+	TMap<FName, uint8> NumStreamingLODs;
+	
+	/** Calculated at runtime. */
 	TMap<FName, uint8> FirstLODAvailable;
 	
+	/** Calculated at runtime. */
+	TMap<FName, uint8> NumLODsAvailable;
+
+	/** Calculated at runtime. */
 	TMap<FName, uint8> FirstResidentLOD;
 
 	TMap<UE::Mutable::Private::FImageId, TUniquePtr<FTexturePlatformData>> ImageToPlatformDataMap;
@@ -367,7 +354,7 @@ public:
 
 	uint8 bUseResueTextureCache : 1 = false;
 	
-	uint8 bUseMeshCache : 1 = false;
+	uint8 bUseSkeletalMeshCache : 1 = false;
 	
 	uint8 bUseCaches : 1 = true;
 	

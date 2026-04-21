@@ -416,6 +416,7 @@ namespace UE::Mutable::Private
 			case EOpType::MI_SWITCH:
 			case EOpType::IS_SWITCH:
 			case EOpType::SK_SWITCH:
+			case EOpType::LD_SWITCH:
 				{
 					const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
@@ -593,50 +594,6 @@ namespace UE::Mutable::Private
 					break;
 				}
 
-			case EOpType::IN_ADDMESH:
-				{
-					check(Item.bEvaluate);
-
-					FOperation::InstanceAddArgs Args = Program.GetOpArgs<FOperation::InstanceAddArgs>(Item.At);
-					switch (Item.Stage)
-					{
-					case 0:
-						{
-							PushOp(FScheduledOpInline(Args.instance, Item));
-							PushOp(FScheduledOpInline(Args.value, Item, false));
-							
-							break;
-						}
-
-					default:
-						unimplemented();
-					}
-					
-					break;
-				}
-
-			case EOpType::IN_ADDMATERIAL:
-				{
-					check(Item.bEvaluate);
-
-					FOperation::InstanceAddMaterialArgs Args = Program.GetOpArgs<FOperation::InstanceAddMaterialArgs>(Item.At);
-					switch (Item.Stage)
-					{
-					case 0:
-						{
-							PushOp(FScheduledOpInline(Args.Instance, Item));
-							PushOp(FScheduledOpInline(Args.Material, Item, false));
-							
-							break;
-						}
-
-					default:
-						unimplemented();
-					}
-
-					break;
-				}
-					
 			case EOpType::IN_ADDOVERLAYMATERIAL:
 				{
 					check(Item.bEvaluate);
@@ -700,90 +657,56 @@ namespace UE::Mutable::Private
 
 					break;
 				}
-				
-			case EOpType::IN_ADDSTRING:
+
+			case EOpType::LD_NEW:
 				{
-					check(Item.bEvaluate);
+					check(!Item.bEvaluate);
+        		
+					FOperation::FLODNewArgs Args = Program.GetOpArgs<FOperation::FLODNewArgs>(Item.At);
 
-					FOperation::InstanceAddArgs Args = Program.GetOpArgs<FOperation::InstanceAddArgs>( Item.At );
-					switch (Item.Stage)
+					const TArray<FOperation::ADDRESS>& MeshAddresses = Program.ConstantUInt32Lists[Args.Meshes];
+        		
+					TArray<FScheduledOp> Deps;
+					for (FOperation::ADDRESS MeshAddress : MeshAddresses)
 					{
-					case 0:
+						PushOp(FScheduledOpInline(MeshAddress, Item));
+					}
+
+		            break;
+				}
+
+			case EOpType::SK_NEW:
+				{
+					check(!Item.bEvaluate);
+
+					MUTABLE_CPUPROFILER_SCOPE(SK_NEW);
+        		
+					FOperation::FSkeletalMeshNewArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshNewArgs>(Item.At);
+				
+					const TArray<FOperation::ADDRESS>& MaterialAddresses = Program.ConstantUInt32Lists[Args.MaterialSlotMaterials];
+					const TArray<FOperation::ADDRESS>& LODsAddresses = Program.ConstantUInt32Lists[Args.LODs];
+					
+					TArray<FScheduledOp> Deps;
+					for (int32 MaterialIndex = 0; MaterialIndex < MaterialAddresses.Num(); ++MaterialIndex)
+					{
+						const FOperation::ADDRESS MaterialAddress = MaterialAddresses[MaterialIndex];
+							
+						PushOp(FScheduledOpInline(MaterialAddress, Item));
+					}
+						
+					for (uint8 LODIndex = 0; LODIndex < LODsAddresses.Num(); ++LODIndex)
+					{
+						const bool bIsSelectedLod = (1 << LODIndex & LodMask ) != 0;
+						if (bIsSelectedLod)
 						{
-							PushOp(FScheduledOpInline(Args.instance, Item));
-							PushOp(FScheduledOpInline(Args.value, Item, false));
-
-							break;
+							const FOperation::ADDRESS LODAddress = LODsAddresses[LODIndex];
+								
+							PushOp(FScheduledOpInline(LODAddress, Item));
 						}
-
-					default:
-						unimplemented();
 					}
 
 					break;
 				}
-				
-			case EOpType::IN_ADDSURFACE:
-				{
-					check(Item.bEvaluate);
-
-					FOperation::InstanceAddArgs Args = Program.GetOpArgs<FOperation::InstanceAddArgs>(Item.At);
-		            switch (Item.Stage)
-		            {
-		            case 0:
-			            {
-				            PushOp(FScheduledOpInline(Args.instance, Item));
-				            PushOp(FScheduledOpInline(Args.value, Item));
-
-				            break;
-			            }
-		            
-		            default:
-		                check(false);
-		            }
-
-		            break;
-				}
-
-			case EOpType::IN_ADDLOD:
-				{
-					check(Item.bEvaluate);
-
-					const uint8* Data = Program.GetOpArgsPointer(Item.At);
-
-					uint8 LODCount;
-					FMemory::Memcpy(&LODCount, Data, sizeof(uint8));
-					Data += sizeof(uint8);
-
-					switch (Item.Stage)
-		            {
-		            case 0:
-		            {
-		                for (uint8 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
-		                {
-							FOperation::ADDRESS LODAddress;
-							FMemory::Memcpy(&LODAddress, Data, sizeof(FOperation::ADDRESS));
-							Data += sizeof(FOperation::ADDRESS);
-
-		                    if (LODAddress)
-		                    {
-		                        const bool bSelectedLod = ((1 << LODIndex) & LodMask) != 0;
-		                        if (bSelectedLod)
-		                        {
-		                        	PushOp(FScheduledOpInline(LODAddress, Item));
-		                        }
-		                    }
-		                }
-
-		                break;
-		            }
-
-		            default:
-		                unimplemented();
-		            }
-
-		            break;
-		        }
 				
 			case EOpType::IN_ADDSKELETALMESH:
 				{

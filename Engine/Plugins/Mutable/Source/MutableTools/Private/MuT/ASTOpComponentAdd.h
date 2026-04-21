@@ -19,6 +19,8 @@ namespace UE::Mutable::Private
 	class ASTOpComponentAdd final : public ASTOp
 	{
 	public:
+		static const EOpType Type = EOpType::IN_ADDCOMPONENT;
+		
 		ASTChild Instance;
 		ASTChild Value;
 		FComponentId ExternalId = INDEX_NONE;
