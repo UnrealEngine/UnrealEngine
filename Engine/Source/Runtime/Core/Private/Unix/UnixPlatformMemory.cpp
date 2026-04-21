@@ -92,7 +92,6 @@ namespace
 	// The max allowed to be set for the caching
 	const int32 MaximumAllowedMaxNumFileMappingCache = 1000000;
 	bool GEnableProtectForkedPages = false;
-	std::atomic<uint64> GSharedMemoryCOWBytes = 0;
 }
 
 CSV_DECLARE_CATEGORY_EXTERN(FMemory);
@@ -1210,28 +1209,18 @@ FExtendedPlatformMemoryStats FUnixPlatformMemory::GetExtendedStats()
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_GetExtendedStats_KsmStat);
 		
-		int Fd = open("/sys/kernel/mm/ksm/run", O_RDONLY);
-		if (Fd != -1)
+		if (access("/sys/kernel/mm/ksm/run", F_OK) == 0)
 		{
-			char Value = 0;
-			read(Fd, &Value, 1);
-			close(Fd);
+			MemoryStats.bIs_KSM_Enabled = true;
 
-			if (Value == '1')
+			FProcField Field = { "ksm_process_profit", (uint64 *)&MemoryStats.KSM_Process_Profit };
+			if (ReadProcFields("/proc/self/ksm_stat", &Field, 1))
 			{
-				MemoryStats.bIs_KSM_Enabled = true;
-
-				FProcField Field = { "ksm_process_profit", (uint64 *)&MemoryStats.KSM_Process_Profit };
-				if (ReadProcFields("/proc/self/ksm_stat", &Field, 1))
-				{
-					// ReadProcFields expects KiB so has already multiplied by 1024
-					MemoryStats.KSM_Process_Profit /= 1024;
-				}
+				// ReadProcFields expects KiB so has already multiplied by 1024
+				MemoryStats.KSM_Process_Profit /= 1024;
 			}
 		}
 	}
-
-	MemoryStats.Shared_Memory_COW_Bytes = GSharedMemoryCOWBytes;
 
 	return MemoryStats;
 }
@@ -1494,9 +1483,4 @@ bool FUnixPlatformMemory::CanOverallocateVirtualMemory()
 {
 	static int OvercommitPolicy = ReadOvercommitMode();
 	return OvercommitPolicy != 2;
-}
-
-void FUnixPlatformMemory::IncSharedMemoryCOWBytes(size_t Bytes)
-{
-	std::atomic_fetch_add(&GSharedMemoryCOWBytes, Bytes);
 }
