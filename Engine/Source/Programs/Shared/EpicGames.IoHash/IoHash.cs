@@ -35,7 +35,12 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Threshold size at which to use multiple threads for hashing
 		/// </summary>
-		const int MultiThreadedSize = 1_000_000;
+		/// <remarks>
+		/// Performance testing has shown that setting this lower than 1MB results in a significant performance degredation.
+		/// For some reason, smaller concurrent requests are not only slower than their non-concurrent counterparts, they
+		/// are also slower than larger concurrent requests (i.e. concurrent 256KB is slower than concurrent 1MB).
+		/// </remarks>
+		const int MultiThreadedSize = 1024 * 1024;
 
 		readonly ulong _a = a;
 		readonly ulong _b = b;
@@ -198,7 +203,14 @@ namespace EpicGames.Core
 			using Blake3.Hasher hasher = Blake3.Hasher.New();
 			Task Callback(ReadOnlyMemory<byte> data)
 			{
-				hasher.UpdateWithJoin(data.Span);
+				if (data.Length < MultiThreadedSize)
+				{
+					hasher.Update(data.Span);
+				}
+				else
+				{
+					hasher.UpdateWithJoin(data.Span);
+				}
 				return Task.CompletedTask;
 			}
 
