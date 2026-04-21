@@ -3,7 +3,6 @@
 #include "SObjectDetailsView.h"
 
 #include "Brushes/SlateNoResource.h"
-#include "GameFramework/Actor.h"
 #include "Modules/ModuleManager.h"
 
 #include "SlateOptMacros.h"
@@ -17,6 +16,10 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
+
+#if WITH_EDITOR
+#include "GameFramework/Actor.h"
+#endif
 
 // TraceInsightsCore
 #include "InsightsCore/Table/ViewModels/BaseTreeNode.h"
@@ -126,6 +129,7 @@ private:
 			{
 				bActorNameCached = true;
 				FString Name;
+#if WITH_EDITOR
 				if (UObject* Obj = Item->Actor.Path.ResolveObject())
 				{
 					if (AActor* Actor = Cast<AActor>(Obj))
@@ -133,6 +137,7 @@ private:
 						Name = Actor->GetActorLabel();
 					}
 				}
+#endif // WITH_EDITOR
 				if (Name.IsEmpty())
 				{
 					// Fallback: strip "PersistentLevel." prefix from sub-path.
