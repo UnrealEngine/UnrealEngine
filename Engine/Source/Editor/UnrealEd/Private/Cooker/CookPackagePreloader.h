@@ -57,7 +57,7 @@ public:
 	// UCookOnTheFlyServer::PumpLoads helper functions, see comments in PumpLoads.
 	static bool PumpLoadsTryStartInboxPackage(UCookOnTheFlyServer& COTFS);
 	static bool PumpLoadsTryKickPreload(UCookOnTheFlyServer& COTFS);
-	bool PumpLoadsIsReadyToLeavePreload();
+	bool PumpLoadsIsReadyToLeavePreload(TRefCountPtr<FPackagePreloader>* OutBlocker = nullptr, FString* OutBlockerReason = nullptr);
 	void PumpLoadsMarkLoadAttemptComplete();
 
 private:
@@ -159,7 +159,7 @@ private:
 	 * Try to preload just the file for this PackagePreloader's owner package, does not consider imports.
 	 * Return true if preloading is complete (succeeded or failed or was skipped).
 	 */
-	bool TryPreload();
+	bool TryPreload(FString* OutFailReason = nullptr);
 	
 	/** Increment the countfromrequestedloads. When it is decremented back to zero, the preload+load is cancelled. */
 	void IncrementCountFromRequestedLoads();
