@@ -47,7 +47,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 namespace UE::Mass::Debug
 {
-
+#if WITH_MASSENTITY_DEBUG
 	template<typename TCommand, typename... Args>
 	concept HasCheckBreakpoints =
 		requires(Args&&... args) {
@@ -58,7 +58,6 @@ namespace UE::Mass::Debug
 	template<typename TCommand, typename... TArgs>
 	void CallCheckBreakpoints(TArgs&&... InArgs)
 	{
-#if WITH_MASSENTITY_DEBUG
 		if constexpr (HasCheckBreakpoints<TCommand, TArgs...>)
 		{
 			if (TCommand::CheckBreakpoints(Forward<TArgs>(InArgs)...))
@@ -66,8 +65,8 @@ namespace UE::Mass::Debug
 				FBreakpoint::DebugBreak();
 			}
 		}
-#endif //WITH_MASSENTITY_DEBUG
 	}
+#endif //WITH_MASSENTITY_DEBUG
 } // namespace UE::Mass::Debug
 
 
@@ -81,7 +80,10 @@ struct FMassCommandBuffer
 	void PushCommand(const FMassEntityHandle Entity, TArgs&&... InArgs)
 	{
 		COMMAND_PUSHING_CHECK();
-		UE::Mass::Debug::CallCheckBreakpoints<TCommand<TArgs...>>(Entity, Forward<TArgs>(InArgs)...);
+#if WITH_MASSENTITY_DEBUG
+		// Do not Forward into the check — a by-value CheckBreakpoints template would move the pack, leaving Instance.Add with moved-from args.
+		UE::Mass::Debug::CallCheckBreakpoints<TCommand<TArgs...>>(Entity, InArgs...);
+#endif // WITH_MASSENTITY_DEBUG
 
 		LLM_SCOPE_BYNAME(TEXT("Mass/PushCommand"));
 		TCommand<TArgs...>& Instance = CreateOrAddCommand<TCommand<TArgs...>>();
@@ -93,7 +95,10 @@ struct FMassCommandBuffer
 	void PushCommand(TArgs&&... InArgs)
 	{
 		COMMAND_PUSHING_CHECK();
-		UE::Mass::Debug::CallCheckBreakpoints<TCommand>(Forward<TArgs>(InArgs)...);
+#if WITH_MASSENTITY_DEBUG
+		// See the template-template overload above for why InArgs are passed as lvalues here.
+		UE::Mass::Debug::CallCheckBreakpoints<TCommand>(InArgs...);
+#endif // WITH_MASSENTITY_DEBUG
 
 		LLM_SCOPE_BYNAME(TEXT("Mass/PushCommand"));
 		TCommand& Instance = CreateOrAddCommand<TCommand>();
@@ -106,7 +111,9 @@ struct FMassCommandBuffer
 	void PushCommand(const FMassEntityHandle Entity)
 	{
 		COMMAND_PUSHING_CHECK();
+#if WITH_MASSENTITY_DEBUG
 		UE::Mass::Debug::CallCheckBreakpoints<TCommand>(Entity);
+#endif // WITH_MASSENTITY_DEBUG
 
 		LLM_SCOPE_BYNAME(TEXT("Mass/PushCommand"));
 		CreateOrAddCommand<TCommand>().Add(Entity);
@@ -117,7 +124,9 @@ struct FMassCommandBuffer
 	void PushCommand(TConstArrayView<FMassEntityHandle> Entities)
 	{
 		COMMAND_PUSHING_CHECK();
+#if WITH_MASSENTITY_DEBUG
 		UE::Mass::Debug::CallCheckBreakpoints<TCommand>(Entities);
+#endif // WITH_MASSENTITY_DEBUG
 
 		LLM_SCOPE_BYNAME(TEXT("Mass/PushCommand"));
 		CreateOrAddCommand<TCommand>().Add(Entities);
