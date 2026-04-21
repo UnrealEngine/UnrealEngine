@@ -62,12 +62,48 @@ void FCharacterTrajectoryData::UpdateDataFromCharacter(float DeltaSeconds, const
 	const AController* Controller = Character->GetController();
 	if (Controller)
 	{
-		float DesiredControllerYaw = Controller->GetDesiredRotation().Yaw;
-		
-		const float DesiredYawDelta = DesiredControllerYaw - DesiredControllerYawLastUpdate;
-		DesiredControllerYawLastUpdate = DesiredControllerYaw;
+		const FQuat CurrentControllerRotation = Controller->GetDesiredRotation().Quaternion();
 
-		ControllerYawRate = FRotator::NormalizeAxis(DesiredYawDelta) * (1.f / DeltaSeconds);
+		if (bEnableNonStandardGravity)
+		{
+			const FVector CharacterUp = Facing.GetUpVector();
+
+			// Compute the controller's rotation delta in world space, then extract just the twist around the character's up vector.
+			// Swing-twist decomposition isolates yaw (rotation around CharacterUp) from pitch/roll changes.
+			FQuat DeltaQuat = CurrentControllerRotation * DesiredControllerRotationLastUpdate.Inverse();
+			if (DeltaQuat.W < 0.f)
+			{
+				DeltaQuat = -DeltaQuat; // keep W >= 0 so ToAxisAndAngle returns the short-path angle in [0, 180].
+			}
+
+			const float TwistDot = FVector::DotProduct(FVector(DeltaQuat.X, DeltaQuat.Y, DeltaQuat.Z), CharacterUp);
+			FQuat Twist(CharacterUp.X * TwistDot, CharacterUp.Y * TwistDot, CharacterUp.Z * TwistDot, DeltaQuat.W);
+			// Guard against NaN: if DeltaQuat is a 180-degree rotation exactly perpendicular to CharacterUp,
+			// Very unlikely to happen as it would require a 180 degree pitch / roll rotation in one frame.
+			if (Twist.SizeSquared() < UE_SMALL_NUMBER)
+			{
+				ControllerYawRate = 0.f;
+			}
+			else
+			{
+				Twist.Normalize();
+
+				FVector TwistAxis;
+				float TwistAngleRad;
+				Twist.ToAxisAndAngle(TwistAxis, TwistAngleRad);
+
+				ControllerYawRate = FMath::RadiansToDegrees(TwistAngleRad) * FVector::DotProduct(TwistAxis, CharacterUp) * (1.f / DeltaSeconds);
+			}
+		}
+		else
+		{
+			const float DesiredYawDelta = FRotator::NormalizeAxis(Controller->GetDesiredRotation().Yaw - DesiredControllerYawLastUpdate);
+			ControllerYawRate = DesiredYawDelta * (1.f / DeltaSeconds);
+		}
+
+		DesiredControllerYawLastUpdate = Controller->GetDesiredRotation().Yaw;
+		DesiredControllerRotationLastUpdate = CurrentControllerRotation;
+
 		ControllerYawRateClamped = ControllerYawRate;
 		if (MaxControllerYawRate >= 0.f)
 		{
@@ -266,7 +302,8 @@ void FMotionTrajectoryLibrary::UpdatePrediction_SimulateCharacterMovement(FTrans
 	FQuat CurrentFacingWS = CharacterTrajectoryData.Facing;
 	FQuat SkelMeshCompRelativeRotation = CharacterTrajectoryData.MeshCompRelativeRotation;
 
-	FQuat ControllerRotationPerStep = FQuat::MakeFromEuler(FVector(0.f, 0.f, CharacterTrajectoryData.ControllerYawRateClamped * SamplingData.SecondsPerPredictionSample));
+	const FVector RotationAxis = CharacterTrajectoryData.bEnableNonStandardGravity ? CharacterTrajectoryData.Facing.GetUpVector() : FVector::UpVector;
+	const FQuat ControllerRotationPerStep = FQuat(RotationAxis, FMath::DegreesToRadians(CharacterTrajectoryData.ControllerYawRateClamped * SamplingData.SecondsPerPredictionSample));
 
 	float AccumulatedSeconds = 0.f;
 
