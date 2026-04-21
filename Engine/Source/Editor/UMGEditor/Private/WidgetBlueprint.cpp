@@ -778,13 +778,22 @@ EDataValidationResult UWidgetBlueprint::IsDataValid(FDataValidationContext& Cont
 {
 	EDataValidationResult Result = UBlueprint::IsDataValid(Context);
 
+	// Check for leaks
 	if (IsInGameThread())
 	{
-		const bool bFoundLeak = DetectSlateWidgetLeaks(Context);
-
-		return bFoundLeak ? EDataValidationResult::Invalid : Result;
+		if (DetectSlateWidgetLeaks(Context))
+		{
+			Result = CombineDataValidationResults(Result, EDataValidationResult::Invalid);
+		}
 	}
-	
+
+	// Check the ui components
+	if (const UUIComponentWidgetBlueprintExtension* UIExtension =
+		UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(this))
+	{
+		Result = CombineDataValidationResults(Result, UIExtension->ValidateComponents(Context));
+	}
+
 	return Result;
 }
 

@@ -76,6 +76,22 @@ UUIComponent* UUIComponentWidgetBlueprintExtension::GetComponent(const UClass* C
 	return nullptr;
 }
 
+EDataValidationResult UUIComponentWidgetBlueprintExtension::ValidateComponents(FDataValidationContext& Context) const
+{
+	EDataValidationResult Result = EDataValidationResult::NotValidated;
+	if (ComponentContainer)
+	{
+		ComponentContainer->ForEachComponent([&](UUIComponent* Component)
+			{
+				if (Component)
+				{
+					Result = CombineDataValidationResults(Result, Component->IsDataValid(Context));
+				}
+			});
+	}
+	return Result;
+}
+
 void UUIComponentWidgetBlueprintExtension::RenameWidget(const FName& OldVarName, const FName& NewVarName)
 {
 	if (ensure(ComponentContainer))
