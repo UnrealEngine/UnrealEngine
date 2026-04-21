@@ -773,6 +773,12 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 		UE_LOGF(LogD3D12RHI, Log, "D3D12 resource residency management is disabled.");
 		GEnableResidencyManagement = false;
 	}
+
+	// Resource creation start resident if residency manager is disabled.
+	if (!GEnableResidencyManagement)
+	{
+		GD3D12StartResourceResident = true;
+	}
 #endif // ENABLE_RESIDENCY_MANAGEMENT
 
 #if NV_AFTERMATH
