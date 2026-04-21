@@ -85,7 +85,7 @@ FStorageServerPackageStoreBackend::FAsyncInitRunnable::FAsyncInitRunnable(FStora
 {
 	if (FRunnableThread::Create( this, TEXT("StorageServerPackageStoreInit"), 0, EThreadPriority::TPri_Normal) == nullptr)
 	{
-		IsCompleted->Trigger();
+		Run();
 	}
 }
 	
