@@ -26,6 +26,7 @@
 #include "Subsystems/Text3DBuildSystem.h"
 #include "Text3DComponentVersion.h"
 #include "UObject/ConstructorHelpers.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
 #define LOCTEXT_NAMESPACE "Text3D"
@@ -1033,6 +1034,19 @@ void UText3DComponent::OnTextRendererClassChanged()
 
 	FName OldRendererName = NAME_None;
 
+	auto TrashObject = [](UObject* InObject)
+		{
+			if (!InObject)
+			{
+				return;
+			}
+			UPackage* const TransientPackage = GetTransientPackage();
+			const FString UniqueObjectName = MakeUniqueObjectName(TransientPackage, InObject->GetClass(), InObject->GetFName()).ToString();
+			InObject->Rename(*UniqueObjectName, TransientPackage, REN_DontCreateRedirectors|REN_NonTransactional|REN_DoNotDirty);
+			InObject->MarkAsGarbage();
+			InObject = nullptr;
+		};
+
 	if (TextRenderer)
 	{
 		if (TextRendererClass == TextRenderer->GetClass())
@@ -1044,16 +1058,15 @@ void UText3DComponent::OnTextRendererClassChanged()
 
 		TextRenderer->Clear();
 		TextRenderer->Destroy();
-		TextRenderer->MarkAsGarbage();
+		TrashObject(TextRenderer);
 		TextRenderer = nullptr;
 	}
 
-	TextRenderer = FindObject<UText3DRendererBase>(this, RendererCDO->GetFriendlyName().ToString());
+	const FName RendererName = RendererCDO->GetFriendlyName();
 
-	if (!TextRenderer)
-	{
-		TextRenderer = NewObject<UText3DRendererBase>(this, TextRendererClass.Get(), RendererCDO->GetFriendlyName(), RF_Public);
-	}
+	// Trash any existing renderer, instead of re-using it. It is likely in an invalid state.
+	TrashObject(FindObject<UText3DRendererBase>(this, RendererName.ToString()));
+	TextRenderer = NewObject<UText3DRendererBase>(this, TextRendererClass.Get(), RendererName, RF_Public);
 
 	const AActor* ContextActor = GetOwner();
 	UE_LOGF(LogText3D, Log, "%ls : Text3D renderer changed : old %ls - new %ls", !!ContextActor ? *ContextActor->GetActorNameOrLabel() : TEXT("Invalid owner"), *OldRendererName.ToString(), *TextRenderer->GetFriendlyName().ToString());
