@@ -278,18 +278,28 @@ bool FTasksService::GetIsRunSuccessful(bool bWaitForOptionalCompletes) const
 {
 	for(const TPair<FName, TSharedPtr<FValidatorBase>>& TaskPair : Tasks)
 	{
-		if(TaskPair.Value->Definition->IsRequired)
+		// If task is enabled
+		if (TaskPair.Value->IsEnabled() && TaskPair.Value->GetState() != EValidationStates::Not_Applicable)
 		{
-			if(!TaskPair.Value->GetHasPassed())
+			// If task is required but failed
+			if(TaskPair.Value->Definition->IsRequired)
 			{
-				return false;
+				if(!TaskPair.Value->GetHasPassed())
+				{
+					return false;
+				}
 			}
-		}
-		else
-		{
-			if (bWaitForOptionalCompletes && TaskPair.Value->Definition->bRequireCompleteWhenOptional && TaskPair.Value->GetIsRunningOrQueued() && TaskPair.Value->GetState() != EValidationStates::Not_Run)
+			else
 			{
-				return false;
+				// If we pass 'wait for optional completes' or the task is set up to always require completion
+				if (bWaitForOptionalCompletes || TaskPair.Value->Definition->bRequireCompleteWhenOptional)
+				{
+					// Even if the task is optional, we're requiring it to be ran to completion so if state is Running|Queued|Not_Run we fail here.
+					if (TaskPair.Value->GetIsRunningOrQueued() || TaskPair.Value->GetState() == EValidationStates::Not_Run)
+					{
+						return false;
+					}
+				}
 			}
 		}
 	}
