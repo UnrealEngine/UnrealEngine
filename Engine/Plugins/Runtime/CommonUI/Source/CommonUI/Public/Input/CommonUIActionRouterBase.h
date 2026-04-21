@@ -146,6 +146,49 @@ public:
 
 	UE_API bool ShouldAlwaysShowCursor() const;
 
+#if !UE_BUILD_SHIPPING
+	struct FDebugRootNodeInfo
+	{
+		FString WidgetName;
+		FString ClassName;
+		int32 PaintLayer = INDEX_NONE;
+		bool bIsActivated = false;
+		bool bIsActiveRoot = false;
+	};
+
+	struct FDebugChildNodeInfo
+	{
+		FString WidgetName;
+		FString ClassName;
+		bool bIsActivated = false;
+		bool bIsReceivingInput = false;
+		int32 NumActionBindings = 0;
+		TArray<FString> ActionBindingNames;
+	};
+
+	struct FDebugActionDomainRootInfo
+	{
+		FString DomainName;
+		FString RootWidgetName;
+		FString RootClassName;
+		int32 PaintLayer = INDEX_NONE;
+		bool bIsActivated = false;
+		bool bIsActiveActionDomainRoot = false;
+		FString LeafmostClassName;  // class name of the leafmost active widget within this root, empty if none
+		int32 NumActionBindings = 0;
+		TArray<FString> ActionBindingNames;
+		TArray<FDebugChildNodeInfo> Children;
+	};
+
+	UE_API TArray<FDebugRootNodeInfo> GetRootNodesDebugInfo() const;
+	const TOptional<FUIInputConfig>& GetActiveInputConfigDebug() const { return ActiveInputConfig; }
+	bool IsActivatableTreeEnabled() const { return bIsActivatableTreeEnabled; }
+	const TArray<FKey>& GetHeldKeysDebug() const { return HeldKeys; }
+	UE_API FString GetActionDomainTableNameDebug() const;
+	UE_API TArray<FDebugActionDomainRootInfo> GetActionDomainRootNodesDebugInfo() const;
+#endif // !UE_BUILD_SHIPPING
+
+
 protected:
 	UE_API virtual TSharedRef<FCommonAnalogCursor> MakeAnalogCursor() const;
 	UE_API virtual void PostAnalogCursorCreate();

@@ -1470,6 +1470,117 @@ bool UCommonUIActionRouterBase::Tick(float DeltaTime)
 	return true; //continue ticking
 }
 
+#if !UE_BUILD_SHIPPING
+TArray<UCommonUIActionRouterBase::FDebugRootNodeInfo> UCommonUIActionRouterBase::GetRootNodesDebugInfo() const
+{
+	TArray<FDebugRootNodeInfo> Result;
+	Result.Reserve(RootNodes.Num());
+	for (const FActivatableTreeRootRef& RootNode : RootNodes)
+	{
+		FDebugRootNodeInfo Info;
+		if (const UCommonActivatableWidget* W = RootNode->GetWidget())
+		{
+			Info.WidgetName = W->GetName();
+			Info.ClassName = W->GetClass()->GetName();
+		}
+		else
+		{
+			Info.WidgetName = TEXT("(null)");
+		}
+		Info.PaintLayer = RootNode->GetLastPaintLayer();
+		Info.bIsActivated = RootNode->IsWidgetActivated();
+		Info.bIsActiveRoot = (ActiveRootNode == RootNode);
+		Result.Add(MoveTemp(Info));
+	}
+	return Result;
+}
+
+FString UCommonUIActionRouterBase::GetActionDomainTableNameDebug() const
+{
+	const UCommonInputActionDomainTable* Table = GetActionDomainTable();
+	return Table ? Table->GetName() : FString();
+}
+
+TArray<UCommonUIActionRouterBase::FDebugActionDomainRootInfo> UCommonUIActionRouterBase::GetActionDomainRootNodesDebugInfo() const
+{
+	TArray<FDebugActionDomainRootInfo> Result;
+
+	const FActivatableTreeRootPtr ActiveDomainRoot = FindActiveActionDomainRootNode();
+
+	for (const TPair<TObjectPtr<UCommonInputActionDomain>, FActionDomainSortedRootList>& Pair : ActionDomainRootNodes)
+	{
+		const FString DomainName = GetNameSafe(Pair.Key);
+
+		for (const FActivatableTreeRootRef& RootNode : Pair.Value.GetRootList())
+		{
+			FDebugActionDomainRootInfo Info;
+			Info.DomainName = DomainName;
+
+			if (const UCommonActivatableWidget* W = RootNode->GetWidget())
+			{
+				Info.RootWidgetName = W->GetName();
+				Info.RootClassName = W->GetClass()->GetName();
+			}
+			else
+			{
+				Info.RootWidgetName = TEXT("(null)");
+			}
+			Info.PaintLayer = RootNode->GetLastPaintLayer();
+			Info.bIsActivated = RootNode->IsWidgetActivated();
+			Info.bIsActiveActionDomainRoot = (ActiveDomainRoot == RootNode);
+			if (Info.bIsActiveActionDomainRoot)
+			{
+				if (const UCommonActivatableWidget* Leaf = RootNode->GetLeafmostActivatableWidget())
+				{
+					Info.LeafmostClassName = Leaf->GetClass()->GetName();
+				}
+			}
+
+			// Root node's own bindings
+			const TArray<FUIActionBindingHandle>& RootBindings = RootNode->GetActionBindings();
+			Info.NumActionBindings = RootBindings.Num();
+			for (const FUIActionBindingHandle& Handle : RootBindings)
+			{
+				if (TSharedPtr<const FUIActionBinding> Binding = FUIActionBinding::FindBinding(Handle))
+				{
+					Info.ActionBindingNames.Add(Binding->ToDebugString());
+				}
+			}
+
+			for (const FActivatableTreeNodeRef& ChildNode : RootNode->GetChildren())
+			{
+				FDebugChildNodeInfo ChildInfo;
+				if (const UCommonActivatableWidget* CW = ChildNode->GetWidget())
+				{
+					ChildInfo.WidgetName = CW->GetName();
+					ChildInfo.ClassName = CW->GetClass()->GetName();
+					ChildInfo.bIsActivated = CW->IsActivated();
+				}
+				else
+				{
+					ChildInfo.WidgetName = TEXT("(null)");
+				}
+				ChildInfo.bIsReceivingInput = ChildNode->IsReceivingInput();
+				const TArray<FUIActionBindingHandle>& ChildBindings = ChildNode->GetActionBindings();
+				ChildInfo.NumActionBindings = ChildBindings.Num();
+				for (const FUIActionBindingHandle& Handle : ChildBindings)
+				{
+					if (TSharedPtr<const FUIActionBinding> Binding = FUIActionBinding::FindBinding(Handle))
+					{
+						ChildInfo.ActionBindingNames.Add(Binding->ToDebugString());
+					}
+				}
+				Info.Children.Add(MoveTemp(ChildInfo));
+			}
+
+			Result.Add(MoveTemp(Info));
+		}
+	}
+
+	return Result;
+}
+#endif // !UE_BUILD_SHIPPING
+
 void UCommonUIActionRouterBase::OnShowDebugInfo(AHUD* HUD, UCanvas* Canvas, const FDebugDisplayInfo& DisplayInfo, float& YL, float& YPos)
 {
 	static const FName NAME_ActionRouter("ActionRouter");
