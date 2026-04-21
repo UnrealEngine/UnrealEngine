@@ -20,6 +20,9 @@ struct FMovieRenderPipelineCoreObjectVersion
 		/** Added EMoviePipelineConfigMode to UMoviePipelineExecutorJob. Pre-existing assets derive the mode from pointer state in Serialize(). */
 		JobConfigModeAdded,
 
+		/** Added bHasInitializedLegacyPresetDefaults to UMoviePipelineExecutorJob. Pre-existing assets backfill the flag to "true". */
+		JobInitializedLegacyDefaultsTrackingAdded,
+
 		// --- Add new versions above this line ---
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

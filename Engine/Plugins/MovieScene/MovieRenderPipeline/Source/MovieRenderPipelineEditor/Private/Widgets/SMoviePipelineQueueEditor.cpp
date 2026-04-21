@@ -384,7 +384,7 @@ public:
 					if (!Job->IsUsingGraphConfiguration())
 					{
 						Job->SetConfiguration(GetMutableDefault<UMoviePipelineExecutorJob>()->GetConfiguration());
-						UMoviePipelineEditorBlueprintLibrary::EnsureJobHasDefaultSettings(Job);
+						UMoviePipelineEditorBlueprintLibrary::EnsureJobHasDefaultSettings(Job, /*bForce=*/true);
 					}
 				}
 			}
@@ -457,6 +457,7 @@ public:
 				if (Job)
 				{
 					Job->SetConfigMode(EMoviePipelineConfigMode::Preset);
+					UMoviePipelineEditorBlueprintLibrary::EnsureJobHasDefaultSettings(Job);
 				}
 			}
 		}

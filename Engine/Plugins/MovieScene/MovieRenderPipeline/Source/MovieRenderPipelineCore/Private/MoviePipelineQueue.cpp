@@ -221,6 +221,13 @@ void UMoviePipelineExecutorJob::Serialize(FArchive& Ar)
 			ConfigMode = EMoviePipelineConfigMode::Preset;
 		}
 	}
+
+	if (Ar.IsLoading() && Ar.CustomVer(FMovieRenderPipelineCoreObjectVersion::GUID) < FMovieRenderPipelineCoreObjectVersion::JobInitializedLegacyDefaultsTrackingAdded)
+	{
+		// Backfill bHasInitializedLegacyPresetDefaults for jobs saved before this flag existed. A job is
+		// assumed to have had its legacy Configuration populated if this is the case.
+		bHasInitializedLegacyPresetDefaults = true;
+	}
 }
 
 void UMoviePipelineExecutorJob::PreSave(FObjectPreSaveContext ObjectSaveContext)
