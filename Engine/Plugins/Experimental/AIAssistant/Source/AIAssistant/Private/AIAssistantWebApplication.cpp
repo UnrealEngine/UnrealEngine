@@ -619,7 +619,7 @@ namespace UE::AIAssistant
 
 							switch (Event.UpdateType)
 							{
-							case EConversationUpdateType::GenerationStopped:
+							case EConversationUpdateType::Stopped:
 							{
 								This->OnStopGenerating(Event.ConversationId);
 								break;

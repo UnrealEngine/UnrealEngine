@@ -1636,12 +1636,12 @@ namespace UE::AIAssistant
 			ToolsetRegistry.Reset();
 		});
 
-		Describe(TEXT("when a generationStopped event arrives"), [this]
+		Describe(TEXT("when a stopped event arrives"), [this]
 		{
 			It(TEXT("should mark the conversation as cancelled"), [this]
 			{
 				FString ConversationId = TEXT("conv-123");
-				FireConversationUpdateEvent(ConversationId, EConversationUpdateType::GenerationStopped);
+				FireConversationUpdateEvent(ConversationId, EConversationUpdateType::Stopped);
 				if (!WebApplication) return;
 				(void)TestTrue(
 					TEXT("ConversationCancelled"),
@@ -1652,7 +1652,7 @@ namespace UE::AIAssistant
 			{
 				if (!WebApi) return;
 				WebApi->ExecutedAsyncFunctions.Empty();
-				FireConversationUpdateEvent(FString(TEXT("conv-123")), EConversationUpdateType::GenerationStopped);
+				FireConversationUpdateEvent(FString(TEXT("conv-123")), EConversationUpdateType::Stopped);
 				(void)TestEqual(
 					TEXT("GetConversationNotCalled"),
 					WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("getConversation")).Num(),
@@ -1692,7 +1692,7 @@ namespace UE::AIAssistant
 				FString ConversationId = TEXT("conv-456");
 
 				// Simulate a prior stop-generation for this conversation.
-				FireConversationUpdateEvent(ConversationId, EConversationUpdateType::GenerationStopped);
+				FireConversationUpdateEvent(ConversationId, EConversationUpdateType::Stopped);
 				if (!TestTrue(TEXT("CancelledBeforeUpdate"),
 					WebApplication->IsConversationCancelled(ConversationId)))
 				{
