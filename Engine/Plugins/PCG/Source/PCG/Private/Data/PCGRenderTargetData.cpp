@@ -18,7 +18,17 @@ namespace PCGRenderTargetDataHelpers
 	}
 }
 
-void UPCGRenderTargetData::InitializeRenderTarget(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInTakeOwnershipOfRenderTarget)
+void UPCGRenderTargetData::Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInTakeOwnershipOfRenderTarget)
+{
+	InitializeInternal(InRenderTarget, InTransform, /*bInReadbackToCPU=*/false, bInTakeOwnershipOfRenderTarget);
+}
+
+void UPCGRenderTargetData::K2_Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInReadbackToCPU, bool bInTakeOwnershipOfRenderTarget)
+{
+	InitializeInternal(InRenderTarget, InTransform, bInReadbackToCPU, bInTakeOwnershipOfRenderTarget);
+}
+
+void UPCGRenderTargetData::InitializeInternal(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInReadbackToCPU, bool bInTakeOwnershipOfRenderTarget)
 {
 	RenderTarget = InRenderTarget;
 	Transform = InTransform;
@@ -54,12 +64,17 @@ void UPCGRenderTargetData::InitializeRenderTarget(UTextureRenderTarget2D* InRend
 	Bounds += FVector(-1.0f, -1.0f, 0.0f);
 	Bounds += FVector(1.0f, 1.0f, 0.0f);
 	Bounds = Bounds.TransformBy(Transform);
+
+	if (bInReadbackToCPU)
+	{
+		RequestCPUReadback();
+	}
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UPCGRenderTargetData::Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInSkipReadbackToCPU, bool bInTakeOwnershipOfRenderTarget)
 {
-	InitializeRenderTarget(InRenderTarget, InTransform, bInTakeOwnershipOfRenderTarget);
+	InitializeInternal(InRenderTarget, InTransform, /*bInReadbackToCPU=*/!bInSkipReadbackToCPU, bInTakeOwnershipOfRenderTarget);
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
