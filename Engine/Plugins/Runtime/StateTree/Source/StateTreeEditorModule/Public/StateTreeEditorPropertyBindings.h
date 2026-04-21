@@ -73,7 +73,17 @@ struct FStateTreeEditorPropertyBindings : public FPropertyBindingBindingCollecti
 	 */
 	UE_API const FStateTreePropertyPathBinding* AddOutputBinding(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath);
 
-         /**
+	/**
+	 * Adds a task completion binding between a task and target delegate listener.
+	 * Task completion binding, generate a delegate dispatcher when compiled.
+	 * @param SourceTask The task that will broadcast the delegate.
+	 * @param TargetPath Listener target property path.
+	 * @param Completion The condition for the task to broadcast the delegate.
+	 * @return Constructed Binding.
+	 */
+	UE_API const FStateTreePropertyPathBinding* AddTaskCompletionBinding(const FGuid& SourceTask, const FPropertyBindingPath& TargetPath, UE::StateTree::ETaskCompletionCondition Completion);
+
+	/**
 	 * Check if any editor binding is dependent on any of the structs
 	 * @param InStructsDependedOn Structs to check if any editor binding is dependent on
 	 * @return true if any editor binding is dependent on any of the passed in structs

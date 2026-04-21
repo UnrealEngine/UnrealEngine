@@ -20,7 +20,10 @@ bool FStateTreePropertyBindingCompiler::Init(FStateTreePropertyBindings& InPrope
 	PropertyBindings->Reset();
 
 	SourceStructs.Reset();
-	
+	CompiledReferences.Reset();
+	CompiledDelegateDispatchers.Reset();
+	CompiledTaskCompletionDelegateDispatchers.Reset();
+
 	return true;
 }
 
@@ -231,7 +234,55 @@ bool FStateTreePropertyBindingCompiler::CompileDelegateDispatchers(
 
 	return bSuccess;
 }
-	
+
+bool FStateTreePropertyBindingCompiler::CompileTaskCompletionDelegateDispatchers(const FStateTreeBindableStructDesc& SourceStruct, TConstArrayView<FStateTreePropertyPathBinding> Bindings)
+{
+	check(Log);
+	check(PropertyBindings);
+
+	StoreSourceStructs();
+
+	bool bSuccess = true;
+	for (const FStateTreePropertyPathBinding& Binding : Bindings)
+	{
+		if (Binding.GetSourcePath().GetStructID() != SourceStruct.ID)
+		{
+			continue;
+		}
+
+		if (Binding.IsTaskCompletionBinding())
+		{
+			// Source must be in the source array
+			const FStateTreeBindableStructDesc* DispatcherStruct = GetSourceStructDescByID(Binding.GetSourcePath().GetStructID());
+			if (!DispatcherStruct)
+			{
+				Log->Reportf(EMessageSeverity::Error, SourceStruct, TEXT("Could not find a binding source."));
+				bSuccess = false;
+				continue;
+			}
+
+			if (Binding.GetSourcePath().GetSegments().Num() != 0)
+			{
+				Log->Reportf(EMessageSeverity::Error, *DispatcherStruct, TEXT("Task completion delegate listener source path should have no segment pointing to the task."));
+				bSuccess = false;
+				continue;
+			}
+
+			// Add it once per condition/ID pair.
+			const FGuid TaskNodeID = Binding.GetSourcePath().GetStructID();
+			const UE::StateTree::ETaskCompletionCondition Condition = Binding.GetCompletionBinding().GetValue();
+			if (!GetTaskCompletionDispatcher(TaskNodeID, Condition).IsValid())
+			{
+				FStateTreeDelegateDispatcher Dispatcher;
+				Dispatcher.ID = FGuid::Combine(TaskNodeID, FGuid::NewDeterministicGuid(*UEnum::GetValueAsString(Condition)));
+				CompiledTaskCompletionDelegateDispatchers.Emplace(TaskNodeID, Dispatcher, Condition);
+			}
+		}
+	}
+
+	return bSuccess;
+}
+
 bool FStateTreePropertyBindingCompiler::CompileDelegateListeners(
 	const FStateTreeBindableStructDesc& TargetStruct,
 	TConstArrayView<FStateTreePropertyPathBinding> DelegateSourceBindings,
@@ -269,12 +320,29 @@ bool FStateTreePropertyBindingCompiler::CompileDelegateListeners(
 			continue;
 		}
 
-		const FStateTreeDelegateDispatcher Dispatcher = GetDispatcherFromPath(Binding.GetSourcePath());
-		if (!Dispatcher.IsValid())
+		FStateTreeDelegateDispatcher Dispatcher;
+		if (Binding.IsTaskCompletionBinding())
 		{
-			Log->Reportf(EMessageSeverity::Error, TargetStruct, TEXT("Delegate Listener %s is bound to unknown dispatcher %s"), *TargetStruct.ToString(), *DispatcherStruct->ToString());
-			bSuccess = false;
-			continue;
+			const FGuid TaskNodeID = Binding.GetSourcePath().GetStructID();
+			const UE::StateTree::ETaskCompletionCondition Condition = Binding.GetCompletionBinding().GetValue();
+			Dispatcher = GetTaskCompletionDispatcher(TaskNodeID, Condition);
+
+			if (!Dispatcher.IsValid())
+			{
+				Log->Reportf(EMessageSeverity::Error, TargetStruct, TEXT("Delegate Listener %s is bound to an unknown task %s"), *TargetStruct.ToString(), *DispatcherStruct->ToString());
+				bSuccess = false;
+				continue;
+			}
+		}
+		else
+		{
+			Dispatcher = GetDispatcherFromPath(Binding.GetSourcePath());
+			if (!Dispatcher.IsValid())
+			{
+				Log->Reportf(EMessageSeverity::Error, TargetStruct, TEXT("Delegate Listener %s is bound to an unknown dispatcher %s"), *TargetStruct.ToString(), *DispatcherStruct->ToString());
+				bSuccess = false;
+				continue;
+			}
 		}
 
 		FPropertyBindingPathIndirection& ListenerLeafIndirection = ListenerIndirections.Last();
@@ -432,9 +500,6 @@ bool FStateTreePropertyBindingCompiler::CompileReferences(const FStateTreeBindab
 void FStateTreePropertyBindingCompiler::Finalize()
 {
 	StoreSourceStructs();
-
-	CompiledDelegateDispatchers.Reset();
-	CompiledReferences.Reset();
 }
 
 int32 FStateTreePropertyBindingCompiler::AddSourceStruct(const FStateTreeBindableStructDesc& SourceStruct)
@@ -470,9 +535,37 @@ FStateTreeDelegateDispatcher FStateTreePropertyBindingCompiler::GetDispatcherFro
 	return FStateTreeDelegateDispatcher();
 }
 
-TArray<FStateTreeEditorDelegateDispatcherCompiledBinding> FStateTreePropertyBindingCompiler::GetCompiledDelegateDispatchers() const
+FStateTreeDelegateDispatcher FStateTreePropertyBindingCompiler::GetTaskCompletionDispatcher(FGuid TaskNodeID, UE::StateTree::ETaskCompletionCondition Condition) const
+{
+	const FTaskCompletionDispatcher* FoundDispatcher = CompiledTaskCompletionDelegateDispatchers.FindByPredicate([TaskNodeID, Condition](const FTaskCompletionDispatcher& Other)
+		{
+			return Other.TaskNodeID == TaskNodeID
+				&& Other.Condition == Condition;
+		});
+
+	return FoundDispatcher ? FoundDispatcher->Dispatcher : FStateTreeDelegateDispatcher();
+}
+
+FStateTreeDelegateDispatcher FStateTreePropertyBindingCompiler::GetDispatcherFromBinding(const FStateTreePropertyPathBinding& Binding) const
+{
+	if (Binding.IsTaskCompletionBinding())
+	{
+		return GetTaskCompletionDispatcher(Binding.GetSourcePath().GetStructID(), Binding.GetCompletionBinding().GetValue());
+	}
+	else
+	{
+		return GetDispatcherFromPath(Binding.GetSourcePath());
+	}
+}
+
+TConstArrayView<FStateTreeEditorDelegateDispatcherCompiledBinding> FStateTreePropertyBindingCompiler::GetCompiledDelegateDispatchers() const
 {
 	return CompiledDelegateDispatchers;
+}
+
+TConstArrayView<FStateTreePropertyBindingCompiler::FTaskCompletionDispatcher> FStateTreePropertyBindingCompiler::GetCompiledTaskCompletionDispatchers() const
+{
+	return CompiledTaskCompletionDelegateDispatchers;
 }
 
 void FStateTreePropertyBindingCompiler::StoreSourceStructs()

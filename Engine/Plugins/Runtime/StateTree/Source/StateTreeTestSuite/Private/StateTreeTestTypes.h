@@ -1288,14 +1288,14 @@ struct FTestTask_BroadcastDelegate : public FStateTreeTaskBase
 	{
 		FTestTask_BroadcastDelegate_InstanceData& InstanceData = Context.GetInstanceData<FTestTask_BroadcastDelegate_InstanceData>(*this);
 		Context.BroadcastDelegate(InstanceData.OnEnterDelegate);
-		return EStateTreeRunStatus::Running;
+		return EnterStateResult;
 	}
 
 	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override
 	{
 		FTestTask_BroadcastDelegate_InstanceData& InstanceData = Context.GetInstanceData<FTestTask_BroadcastDelegate_InstanceData>(*this);
 		Context.BroadcastDelegate(InstanceData.OnTickDelegate);
-		return EStateTreeRunStatus::Running;
+		return TickCompletionResult;
 	}
 
 	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override
@@ -1303,6 +1303,12 @@ struct FTestTask_BroadcastDelegate : public FStateTreeTaskBase
 		FTestTask_BroadcastDelegate_InstanceData& InstanceData = Context.GetInstanceData<FTestTask_BroadcastDelegate_InstanceData>(*this);
 		Context.BroadcastDelegate(InstanceData.OnExitDelegate);
 	}
+
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	EStateTreeRunStatus EnterStateResult = EStateTreeRunStatus::Running;
+
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	EStateTreeRunStatus TickCompletionResult = EStateTreeRunStatus::Running;
 };
 
 USTRUCT()

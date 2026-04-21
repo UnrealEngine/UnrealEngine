@@ -11,6 +11,7 @@
 #include "StateTreePropertyRefHelpers.h"
 #include "StructUtils/StructView.h"
 #include "StateTreeIndexTypes.h"
+#include "StateTreeDelegate.h"
 #include "StateTreePropertyBindings.generated.h"
 
 #define UE_API STATETREEMODULE_API
@@ -189,6 +190,21 @@ UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return bIsOutputBinding;
 	}
 
+	void SetCompletionBinding(const UE::StateTree::ETaskCompletionCondition Condition)
+	{
+		TaskCompletionCondition = Condition;
+	}
+
+	TOptional<UE::StateTree::ETaskCompletionCondition> GetCompletionBinding() const
+	{
+		return TaskCompletionCondition;
+	}
+
+	bool IsTaskCompletionBinding() const
+	{
+		return TaskCompletionCondition.IsSet();
+	}
+
 protected:
 	virtual FConstStructView GetSourceDataHandleStruct() const override
 	{
@@ -203,6 +219,14 @@ private:
 	/** Whether this binding is reversed(i.e., copying from target to source). */
 	UPROPERTY()
 	bool bIsOutputBinding = false;
+
+	/**
+	 * Whether this is a task completion binding.
+	 * The SourcePath.StructID is set to the task node ID (template)
+	 * The SourcePath.Segments is empty.
+	 */
+	UPROPERTY()
+	TOptional<UE::StateTree::ETaskCompletionCondition> TaskCompletionCondition;
 
 #if WITH_EDITORONLY_DATA
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

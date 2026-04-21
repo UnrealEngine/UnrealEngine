@@ -2,6 +2,7 @@
 
 #include "StateTreeAsyncExecutionContext.h"
 #include "StateTreeExecutionContext.h"
+#include "StateTreeTaskBase.h"
 
 namespace UE::StateTree::Async
 {
@@ -186,6 +187,7 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::FinishTask(EStateTreeFi
 		if (ensure(FrameStateTree))
 		{
 			using namespace UE::StateTree;
+			using namespace UE::StateTree::ExecutionContext;
 
 			const int32 AssetNodeIndex = ActivePath.NodeIndex.AsInt32();
 			const int32 GlobalTaskBeginIndex = FrameStateTree->GlobalTasksBegin;
@@ -193,14 +195,34 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::FinishTask(EStateTreeFi
 			const bool bIsGlobalTask = AssetNodeIndex >= GlobalTaskBeginIndex && AssetNodeIndex < GlobalTaskEndIndex;
 			const ETaskCompletionStatus TaskStatus = ExecutionContext::CastToTaskStatus(FinishType);
 
+			auto BroadcastDelegateHelper = [Self=this, FrameStateTree, AssetNodeIndex](const FTasksCompletionStatus::FSetStatusResult StatusResult)
+				{
+					// Broadcast task completion dispatcher only if status actually changed
+					if (StatusResult.bChanged)
+					{
+						check(FrameStateTree->GetNodes().IsValidIndex(AssetNodeIndex));
+						const FStateTreeTaskBase* TaskPtr = FrameStateTree->GetNode(AssetNodeIndex).GetPtr<const FStateTreeTaskBase>();
+						check(TaskPtr);
+						if (TaskPtr->bHasTaskCompletionDelegateDispatcher)
+						{
+							const FTaskCompletionDelegateDispatcherContainer Dispatchers = GetTaskCompletionDispatcher(FrameStateTree, AssetNodeIndex, StatusResult.CurrentStatus);
+							for (const FStateTreeDelegateDispatcher& Dispatcher : Dispatchers)
+							{
+								Self->BroadcastDelegate(Dispatcher);
+							}
+						}
+					}
+				};
+
 			bool bCompleted = false;
 			if (ActivePath.Frame->bIsGlobalFrame && bIsGlobalTask)
 			{
 				check(!ActivePath.StateHandle.IsValid());
 				const int32 FrameTaskIndex = AssetNodeIndex - GlobalTaskBeginIndex;
 				FTasksCompletionStatus GlobalTasksStatus = ActivePath.Frame->ActiveTasksStatus.GetStatus(FrameStateTree);
-				GlobalTasksStatus.SetStatusWithPriority(FrameTaskIndex, TaskStatus);
+				const FTasksCompletionStatus::FSetStatusResult GlobalStatusResult = GlobalTasksStatus.SetTaskStatusWithPriority(FrameTaskIndex, TaskStatus);
 				bCompleted = GlobalTasksStatus.IsCompleted();
+				BroadcastDelegateHelper(GlobalStatusResult);
 				bSucceed = true;
 			}
 			else if (ensure(ActivePath.StateHandle.IsValid()))
@@ -213,8 +235,9 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::FinishTask(EStateTreeFi
 				{
 					const int32 StateTaskIndex = AssetNodeIndex - State.TasksBegin;
 					FTasksCompletionStatus StateTasksStatus = ActivePath.Frame->ActiveTasksStatus.GetStatus(State);
-					StateTasksStatus.SetStatusWithPriority(StateTaskIndex, TaskStatus);
+					const FTasksCompletionStatus::FSetStatusResult StateStatusResult = StateTasksStatus.SetTaskStatusWithPriority(StateTaskIndex, TaskStatus);
 					bCompleted = StateTasksStatus.IsCompleted();
+					BroadcastDelegateHelper(StateStatusResult);
 					bSucceed = true;
 				}
 			}

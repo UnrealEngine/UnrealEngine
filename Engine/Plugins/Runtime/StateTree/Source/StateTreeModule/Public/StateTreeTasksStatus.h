@@ -196,6 +196,35 @@ namespace UE::StateTree
 			return static_cast<ETaskCompletionStatus>(CurrentStatus);
 		}
 
+		struct FSetStatusResult
+		{
+			ETaskCompletionStatus CurrentStatus = ETaskCompletionStatus::Running;
+			bool bChanged = false;
+		};
+
+		/**
+		 * Set the status of a task respecting the previous status value and report if it changed.
+		 * The priority is Failed, Succeeded, Stopped, Running.
+		 * @param StateTaskIndex The index of the task in the state.
+		 * @param NewStatus The new status to set.
+		 * @return Result containing current status and whether it changed.
+		 */
+		FSetStatusResult SetTaskStatusWithPriority(int32 StateTaskIndex, ETaskCompletionStatus NewStatus)
+		{
+			StateTaskIndex += BitIndex;
+			check(StateTaskIndex < MaxNumTasks);
+			const uint8 OldStatus = GetStatusInternal(StateTaskIndex);
+			uint8 CurrentStatus = OldStatus;
+			bool bChanged = false;
+			if (static_cast<uint8>(NewStatus) > OldStatus)
+			{
+				SetStatusInternal(StateTaskIndex, NewStatus);
+				CurrentStatus = static_cast<uint8>(NewStatus);
+				bChanged = true;
+			}
+			return FSetStatusResult{ static_cast<ETaskCompletionStatus>(CurrentStatus), bChanged };
+		}
+
 		/** Set the status of all tasks in the completion mask. */
 		void SetCompletionStatus(ETaskCompletionStatus NewStatus)
 		{

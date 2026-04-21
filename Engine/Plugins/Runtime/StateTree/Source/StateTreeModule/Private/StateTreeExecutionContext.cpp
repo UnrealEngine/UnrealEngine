@@ -2056,6 +2056,52 @@ void FStateTreeExecutionContext::BroadcastDelegate(const FStateTreeDelegateDispa
 	}
 }
 
+namespace UE::StateTree::ExecutionContext
+{
+	FTaskCompletionDelegateDispatcherContainer GetTaskCompletionDispatcher(TNotNull<const UStateTree*> StateTree, int32 NodeIndex, UE::StateTree::ETaskCompletionStatus TaskStatus)
+	{
+		using namespace UE::StateTree;
+
+		// FTaskCompletionDelegateDispatcherContainer is of size 3 by default.
+		//There is a max of 3 dispatchers per node (Completes, Succeeds, Fails).
+
+		if (TaskStatus == ETaskCompletionStatus::Running)
+		{
+			ensureMsgf(false, TEXT("Task completion dispatchers should only be searched for completed tasks."));
+			return {};
+		}
+
+		FTaskCompletionDelegateDispatcherContainer Result;
+		for (const FTaskCompletionDispatcher& TaskCompletionDispatcher : StateTree->GetTaskCompletionDispatchers())
+		{
+			if (TaskCompletionDispatcher.TaskNodeIndex.Get() == NodeIndex)
+			{
+				const bool bConditionMatches = (TaskCompletionDispatcher.Condition == ETaskCompletionCondition::Completes)
+					|| (TaskCompletionDispatcher.Condition == ETaskCompletionCondition::Succeeds && TaskStatus == ETaskCompletionStatus::Succeeded)
+					|| (TaskCompletionDispatcher.Condition == ETaskCompletionCondition::Fails && TaskStatus == ETaskCompletionStatus::Failed)
+					|| (TaskCompletionDispatcher.Condition == ETaskCompletionCondition::Fails && TaskStatus == ETaskCompletionStatus::Stopped);
+				if (bConditionMatches)
+				{
+					Result.Add(TaskCompletionDispatcher.Dispatcher);
+				}
+			}
+		}
+
+		return Result;
+	}
+}
+
+void FStateTreeExecutionContext::BroadcastTaskCompletionDispatchers(TNotNull<const UStateTree*> StateTree, int32 NodeIndex, UE::StateTree::ETaskCompletionStatus TaskStatus)
+{
+	using namespace UE::StateTree::ExecutionContext;
+
+	const FTaskCompletionDelegateDispatcherContainer Dispatchers = GetTaskCompletionDispatcher(StateTree, NodeIndex, TaskStatus);
+	for (const FStateTreeDelegateDispatcher& Dispatcher : Dispatchers)
+	{
+		BroadcastDelegate(Dispatcher);
+	}
+}
+
 // Deprecated
 bool FStateTreeExecutionContext::AddDelegateListener(const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate)
 {
@@ -2225,8 +2271,14 @@ void FStateTreeExecutionContext::FinishTask(const FStateTreeTaskBase& Task, ESta
 		check(StateTaskIndex >= 0);
 
 		FTasksCompletionStatus StateTasksStatus = const_cast<FStateTreeExecutionFrame*>(CurrentlyProcessedFrame)->ActiveTasksStatus.GetStatus(State);
-		StateTasksStatus.SetStatusWithPriority(StateTaskIndex, TaskStatus);
+		const FTasksCompletionStatus::FSetStatusResult StateStatusResult = StateTasksStatus.SetTaskStatusWithPriority(StateTaskIndex, TaskStatus);
 		Exec.bHasPendingCompletedState = Exec.bHasPendingCompletedState || StateTasksStatus.IsCompleted();
+
+		// Broadcast task completion dispatcher only if status actually changed
+		if (StateStatusResult.bChanged && Task.bHasTaskCompletionDelegateDispatcher)
+		{
+			BroadcastTaskCompletionDispatchers(CurrentStateTree, CurrentNodeIndex, StateStatusResult.CurrentStatus);
+		}
 	}
 	else
 	{
@@ -2234,8 +2286,14 @@ void FStateTreeExecutionContext::FinishTask(const FStateTreeTaskBase& Task, ESta
 		const int32 FrameTaskIndex = CurrentNodeIndex - CurrentStateTree->GlobalTasksBegin;
 		check(FrameTaskIndex >= 0);
 		FTasksCompletionStatus GlobalTasksStatus = const_cast<FStateTreeExecutionFrame*>(CurrentlyProcessedFrame)->ActiveTasksStatus.GetStatus(CurrentStateTree);
-		GlobalTasksStatus.SetStatusWithPriority(FrameTaskIndex, TaskStatus);
+		FTasksCompletionStatus::FSetStatusResult GlobalStatusResult = GlobalTasksStatus.SetTaskStatusWithPriority(FrameTaskIndex, TaskStatus);
 		Exec.bHasPendingCompletedState = Exec.bHasPendingCompletedState || GlobalTasksStatus.IsCompleted();
+
+		// Broadcast task completion dispatcher only if status actually changed
+		if (GlobalStatusResult.bChanged && Task.bHasTaskCompletionDelegateDispatcher)
+		{
+			BroadcastTaskCompletionDispatchers(CurrentStateTree, CurrentNodeIndex, GlobalStatusResult.CurrentStatus);
+		}
 	}
 }
 
@@ -3771,7 +3829,8 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(const TSharedPtr<FSel
 					}
 
 					UE::StateTree::ETaskCompletionStatus TaskStatus = CastToTaskStatus(TaskRunStatus);
-					TaskStatus = CurrentStateTasksStatus.SetStatusWithPriority(StateTaskIndex, TaskStatus);
+					const UE::StateTree::FTasksCompletionStatus::FSetStatusResult TaskStatusResult = CurrentStateTasksStatus.SetTaskStatusWithPriority(StateTaskIndex, TaskStatus);
+					TaskStatus = TaskStatusResult.CurrentStatus;
 
 					TaskRunStatus = CastToRunStatus(TaskStatus);
 					if (TaskRunStatus != EStateTreeRunStatus::Failed && Task.OutputBindingsBatch.IsValid())
@@ -3780,6 +3839,12 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(const TSharedPtr<FSel
 					}
 
 					UE_STATETREE_DEBUG_TASK_EVENT(this, AssetTaskIndex, TaskInstanceView, EStateTreeTraceEventType::OnEntered, TaskRunStatus);
+
+					// Broadcast task completion dispatcher only if status actually changed
+					if (TaskStatusResult.bChanged && Task.bHasTaskCompletionDelegateDispatcher)
+					{
+						BroadcastTaskCompletionDispatchers(CurrentStateTree, AssetTaskIndex, TaskStatus);
+					}
 
 					if (CurrentStateTasksStatus.IsConsideredForCompletion(StateTaskIndex))
 					{
@@ -4407,7 +4472,8 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartGlobalsForFrameInternal(con
 		}
 
 		UE::StateTree::ETaskCompletionStatus TaskStatus = UE::StateTree::ExecutionContext::CastToTaskStatus(TaskRunStatus);
-		TaskStatus = CurrentTasksStatus.SetStatusWithPriority(GlobalTaskIndex, TaskStatus);
+		const UE::StateTree::FTasksCompletionStatus::FSetStatusResult TaskStatusResult = CurrentTasksStatus.SetTaskStatusWithPriority(GlobalTaskIndex, TaskStatus);
+		TaskStatus = TaskStatusResult.CurrentStatus;
 
 		TaskRunStatus = UE::StateTree::ExecutionContext::CastToRunStatus(TaskStatus);
 		UE_STATETREE_DEBUG_TASK_EVENT(this, AssetTaskIndex, TaskDataView, EStateTreeTraceEventType::OnEntered, TaskRunStatus);
@@ -4423,6 +4489,12 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartGlobalsForFrameInternal(con
 			{
 				CopyBatchWithValidation(CurrentParentFrame, CurrentFrame, TaskDataView, Task.OutputBindingsBatch);
 			}
+		}
+
+		// Broadcast task completion dispatcher only if status actually changed
+		if (TaskStatusResult.bChanged && Task.bHasTaskCompletionDelegateDispatcher)
+		{
+			BroadcastTaskCompletionDispatchers(CurrentStateTree, AssetTaskIndex, TaskStatus);
 		}
 
 		if (CurrentTasksStatus.IsConsideredForCompletion(GlobalTaskIndex))
@@ -4907,7 +4979,8 @@ FStateTreeExecutionContext::FTickTaskResult FStateTreeExecutionContext::TickTask
 		//In case an async task completes the same task.
 		//Or in case FinishTask() inside the Task.Tick()
 		ETaskCompletionStatus TaskStatus = UE::StateTree::ExecutionContext::CastToTaskStatus(TaskRunStatus);
-		TaskStatus = Args.TasksCompletionStatus->SetStatusWithPriority(OwnerTaskIndex, TaskStatus);
+		const UE::StateTree::FTasksCompletionStatus::FSetStatusResult TaskStatusResult = Args.TasksCompletionStatus->SetTaskStatusWithPriority(OwnerTaskIndex, TaskStatus);
+		TaskStatus = TaskStatusResult.CurrentStatus;
 		TaskRunStatus = ExecutionContext::CastToRunStatus(TaskStatus);
 
 		// Only copy output bound properties if the task wasn't failed already
@@ -4919,6 +4992,12 @@ FStateTreeExecutionContext::FTickTaskResult FStateTreeExecutionContext::TickTask
 		UE_STATETREE_DEBUG_TASK_EVENT(this, AssetTaskIndex, TaskInstanceView,
 			TaskRunStatus != EStateTreeRunStatus::Running ? EStateTreeTraceEventType::OnTaskCompleted : EStateTreeTraceEventType::OnTicked,
 			TaskRunStatus);
+
+		// Broadcast task completion dispatcher only if status actually changed
+		if (TaskStatusResult.bChanged && Task.bHasTaskCompletionDelegateDispatcher)
+		{
+			BroadcastTaskCompletionDispatchers(CurrentStateTree, AssetTaskIndex, TaskStatus);
+		}
 
 		if (Args.TasksCompletionStatus->IsConsideredForCompletion(OwnerTaskIndex))
 		{
