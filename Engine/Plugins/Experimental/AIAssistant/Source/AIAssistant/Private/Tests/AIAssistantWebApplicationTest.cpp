@@ -1278,11 +1278,6 @@ namespace UE::AIAssistant
 		// Process tool call and wait for it to complete.
 		WebApplication->ProcessMessage(AgentToolCallMessage, TEXT("test_conversation"));
 
-		AddExpectedError(
-			TEXT("Error processing tool call for message Message1: "
-			     "Peanut butter exploded"),
-			EAutomationExpectedErrorFlags::Contains);
-
 		// Fulfill the promise after the WebApplication has been shut down.
 		PeanutButterPromise->SetValue(MakeError(TEXT("Peanut butter exploded")));
 
