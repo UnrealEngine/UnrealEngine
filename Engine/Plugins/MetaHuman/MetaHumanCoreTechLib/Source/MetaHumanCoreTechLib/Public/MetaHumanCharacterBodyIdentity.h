@@ -250,7 +250,7 @@ public:
 	UE_API bool Deserialize(const FSharedBuffer& InArchive);
 
 	/** Create updated dna from state */
-	UE_API TSharedRef<IDNAReader> StateToDna(dna::Reader* InDnaReader, bool bIsCombined = false) const;
+	UE_API TSharedRef<IDNAReader> StateToDna(dna::Reader* InDnaReader, bool bIsCombined = false, bool bUsePosedJoints = false) const;
 
 	// This function is also deprecated since it seems quite useless since we can get DNA Reader directly from DNA and here we do unnecessary writing and reading from DNA
 	UE_DEPRECATED(5.8, "Use StateToDna with reader as argument instead because old DNAAsset stored as asset user data is deprecated")
