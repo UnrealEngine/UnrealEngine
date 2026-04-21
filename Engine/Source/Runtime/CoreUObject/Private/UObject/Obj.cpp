@@ -1406,7 +1406,11 @@ void UObject::ConditionalPostLoad()
 
 	if (HasAnyFlags(RF_NeedPostLoad))
 	{
-		check(IsInGameThread() || HasAnyFlags(RF_ClassDefaultObject|RF_ArchetypeObject) || IsPostLoadThreadSafe() || IsA(UClass::StaticClass()))
+		if (!ensureAlwaysMsgf(IsInGameThread() || HasAnyFlags(RF_ClassDefaultObject|RF_ArchetypeObject) || IsPostLoadThreadSafe() || IsA(UClass::StaticClass()), 
+			TEXT("Illegal call to ConditionalPostLoad() on '%s'"), *GetFullName()))
+		{
+			return;
+		}
 		UE_TRACK_REFERENCING_PACKAGE_SCOPED(this, PackageAccessTrackingOps::NAME_PostLoad);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
