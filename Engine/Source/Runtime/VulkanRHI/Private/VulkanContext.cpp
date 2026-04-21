@@ -588,9 +588,10 @@ void FVulkanCommandListContext::RHIEndParallelRenderPass()
 	if (!CurrentParallelRenderPassInfo->SecondaryPayloads.IsEmpty())
 	{
 		// Merge all the payloads into a single one
-		FVulkanPayload* MergedPayload = CurrentParallelRenderPassInfo->SecondaryPayloads.Pop();
-		for (FVulkanPayload* OtherPayload : CurrentParallelRenderPassInfo->SecondaryPayloads)
+		FVulkanPayload* MergedPayload = CurrentParallelRenderPassInfo->SecondaryPayloads[0];
+		for (int32 Index = 1; Index < CurrentParallelRenderPassInfo->SecondaryPayloads.Num(); ++Index)
 		{
+			FVulkanPayload* OtherPayload = CurrentParallelRenderPassInfo->SecondaryPayloads[Index];
 			MergedPayload->Merge(*OtherPayload);
 			delete OtherPayload;
 		}
@@ -598,32 +599,18 @@ void FVulkanCommandListContext::RHIEndParallelRenderPass()
 
 		if (Device.GetOptionalExtensions().HasKHRDynamicRendering)
 		{
-			// Sort the command buffer so that we have correct placement for the first and last based on suspend/resume flags
-			MergedPayload->CommandBuffers.Sort([](const FVulkanCommandBuffer& A, const FVulkanCommandBuffer& B)
+			// Make sure the first command buffer is the one that only suspends (should rarely happen)
+			if (VKHasAllFlags(MergedPayload->CommandBuffers[0]->LastDynamicRenderingFlags, VK_RENDERING_RESUMING_BIT))
+			{
+				for (int32 Index = 1; Index < MergedPayload->CommandBuffers.Num(); ++Index)
 				{
-					// Make sure our first command buffer has no RESUME
-					if (!VKHasAllFlags(A.LastDynamicRenderingFlags, VK_RENDERING_RESUMING_BIT))
+					if (!VKHasAllFlags(MergedPayload->CommandBuffers[Index]->LastDynamicRenderingFlags, VK_RENDERING_RESUMING_BIT))
 					{
-						return true;
+						MergedPayload->CommandBuffers.Swap(0, Index);
+						break;
 					}
-					else if (!VKHasAllFlags(B.LastDynamicRenderingFlags, VK_RENDERING_RESUMING_BIT))
-					{
-						return false;
-					}
-
-					// Make sure our last command buffer has no SUSPEND
-					if (!VKHasAllFlags(A.LastDynamicRenderingFlags, VK_RENDERING_SUSPENDING_BIT))
-					{
-						return false;
-					}
-					else if (!VKHasAllFlags(B.LastDynamicRenderingFlags, VK_RENDERING_SUSPENDING_BIT))
-					{
-						return true;
-					}
-
-					// the others don't matter, sort by handle
-					return A.GetHandle() < B.GetHandle();
-				});
+				}
+			}
 
 			// If the parallel pass has a single payload, it's possible we leave things in a suspended state
 			const bool bNeedsResume = VKHasAllFlags(MergedPayload->CommandBuffers.Last()->LastDynamicRenderingFlags, VK_RENDERING_SUSPENDING_BIT);
