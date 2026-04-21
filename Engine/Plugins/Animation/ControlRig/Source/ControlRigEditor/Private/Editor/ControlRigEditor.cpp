@@ -1941,6 +1941,10 @@ void FControlRigBaseEditor::HandleVMCompiledEventImpl(UObject* InCompiledObject,
 		{
 			ControlRigBlueprint->UpdateElementKeyRedirector(ControlRig);
 		}
+		else
+		{
+			ControlRigBlueprint->UpdateElementKeyRedirector(nullptr);
+		}
 	}
 }
 
