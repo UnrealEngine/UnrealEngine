@@ -18,7 +18,6 @@ struct FFogSSSBlurMipChainParameters
 {
 	FRDGTextureRef TextureWithMipChain = nullptr;		// Textures to compute the mip chain for.
 
-	float BlurMaxExposedLuminance = 63000.0f;
 	float UpsampleBlurFactor = 0.8f;
 	float GaussianBlurScale = 1.0f;
 	bool bMip1HasBeenGenerated = false;
