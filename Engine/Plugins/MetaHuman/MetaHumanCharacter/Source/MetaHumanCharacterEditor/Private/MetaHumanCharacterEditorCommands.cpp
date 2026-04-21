@@ -119,7 +119,7 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(RemoveAccessory, "Remove", "Remove the selected accessories", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(AccessoryProperties, "Accessory Properties", "Open accessory properties", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
-	UI_COMMAND(LoadPipelineTools, "Assembly", "Assembly, Creation of Runtime-Ready assets for UE, UEFN, and DCCs", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(LoadPipelineTools, "Assembly", "Assembly, Creation of Runtime-Ready assets for UE, and UEFN", EUserInterfaceActionType::RadioButton, FInputChord{});
 	UI_COMMAND(BeginPipelineTool, "Edit Assembly", "Assembly Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
 	UI_COMMAND(LoadExportTools, "Export", "Export, Tools to export character data to external formats", EUserInterfaceActionType::RadioButton, FInputChord{});
