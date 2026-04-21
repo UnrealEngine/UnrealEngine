@@ -45,12 +45,14 @@ void			Writer_SendData(uint32, uint8* __restrict, uint32);
 void			Writer_InitializeTail(int32);
 void			Writer_ShutdownTail();
 void			Writer_TailOnConnect(uint32 MaxSize = 0);
+#if TRACE_PRIVATE_ALLOW_IMPORTANTS
 void			Writer_InitializeSharedBuffers();
 void			Writer_ShutdownSharedBuffers();
 void			Writer_UpdateSharedBuffers();
 void			Writer_InitializeCache();
 void			Writer_ShutdownCache();
 void			Writer_CacheOnConnect();
+#endif
 void			Writer_CallbackOnConnect();
 void			Writer_InitializePool();
 void			Writer_ShutdownPool();
@@ -79,7 +81,7 @@ struct FTraceGuid
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, NewTrace, Important | NoSync)
+UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, NewTrace, NoSync)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, StartCycle)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, CycleFrequency)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint16, Endian)
@@ -106,6 +108,7 @@ UE_TRACE_MINIMAL_EVENT_END()
 ////////////////////////////////////////////////////////////////////////////////
 static volatile bool			GInitialized;		// = false;
 FStatistics						GTraceStatistics;	// = {};
+static double					GStartDateTime;     // = 0;
 TRACELOG_API uint64				GStartCycle;		// = 0;
 TRACELOG_API uint32 volatile	GLogSerial;			// = 0;
 // Counter of calls to Writer_WorkerUpdate to enable regular flushing of output buffers
@@ -851,7 +854,9 @@ static bool Writer_UpdateConnection()
 	Writer_DescribeEvents(FEventNode::ReadNew());
 
 	// Send cached events (i.e. importants)
+#if TRACE_PRIVATE_ALLOW_IMPORTANTS
 	Writer_CacheOnConnect();
+#endif
 
 	// Issue on connection callback. This allows writing events that are
 	// not cached but important for the cache
@@ -920,6 +925,39 @@ static bool Writer_SessionPrologue()
 	} TransportHeader;
 	bOk &= GWriterState.Write(GDataHandle, &TransportHeader, sizeof(TransportHeader));
 
+	// Transmit New Trace before any other events
+	if (bOk)
+	{
+		TBoundedRedirectScope<64> NewTraceBuffer;
+		UE_TRACE_MINIMAL_LOG($Trace, NewTrace, TraceLogChannel)
+		   << NewTrace.StartCycle(GStartCycle)
+		   << NewTrace.CycleFrequency(TimeGetFrequency())
+		   << NewTrace.Endian(uint16(0x524d))
+		   << NewTrace.PointerSize(uint8(sizeof(void*)))
+		   << NewTrace.StartDateTime(GStartDateTime);
+
+		if (uint32 Size = NewTraceBuffer.GetSize())
+		{
+			uint8* Data = NewTraceBuffer.GetData();
+
+			Data -= sizeof(FTidPacket);
+			Size += sizeof(FTidPacket);
+			FTidPacket* Packet = (FTidPacket*)Data;
+			Packet->ThreadId = uint16(Writer_GetThreadId() & FTidPacketBase::ThreadIdMask);
+			Packet->PacketSize = uint16(Size);
+
+			// Transmit as a single packet of data
+			bOk &= GWriterState.Write(GDataHandle, Data, Size);
+#if UE_TRACE_PACKET_VERIFICATION
+			if (bOk)
+			{
+				const uint64 Serial = GPacketSerial++;
+				bOk &= GWriterState.Write(GDataHandle, &Serial, sizeof(uint64));
+			}
+#endif
+		}
+	}
+
 	if (!bOk)
 	{
 		UE_TRACE_ERRORMESSAGE(WriteError, GetLastErrorCode());
@@ -970,7 +1008,9 @@ static void Writer_WorkerUpdateInternal()
 	Writer_UpdateControl();
 	Writer_UpdateConnection();
 	Writer_DescribeAnnounce();
+#if TRACE_PRIVATE_ALLOW_IMPORTANTS
 	Writer_UpdateSharedBuffers();
+#endif
 	Writer_DrainBuffers();
 	Writer_TraceStats(GTraceStatistics);
 	Writer_SendSync();
@@ -1070,23 +1110,18 @@ static void Writer_InternalInitializeImpl()
 		return;
 	}
 
-	double StartDateTime = std::chrono::duration_cast<std::chrono::duration<double>>
+	GStartDateTime = std::chrono::duration_cast<std::chrono::duration<double>>
 		(std::chrono::system_clock::now().time_since_epoch()).count();
 
 	GStartCycle = TimeGetTimestamp();
 
+#if TRACE_PRIVATE_ALLOW_IMPORTANTS
 	Writer_InitializeSharedBuffers();
+#endif
 	Writer_InitializePool();
 	Writer_InitializeControl();
 
 	AtomicStoreRelaxed(&GInitialized, true);
-
-	UE_TRACE_MINIMAL_LOG($Trace, NewTrace, TraceLogChannel)
-		<< NewTrace.StartCycle(GStartCycle)
-		<< NewTrace.CycleFrequency(TimeGetFrequency())
-		<< NewTrace.Endian(uint16(0x524d))
-		<< NewTrace.PointerSize(uint8(sizeof(void*)))
-		<< NewTrace.StartDateTime(StartDateTime);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1102,8 +1137,10 @@ static void Writer_InternalShutdown()
 
 	Writer_ShutdownControl();
 	Writer_ShutdownPool();
+#if TRACE_PRIVATE_ALLOW_IMPORTANTS
 	Writer_ShutdownSharedBuffers();
 	Writer_ShutdownCache();
+#endif
 	Writer_ShutdownTail();
 
 #if TRACE_PRIVATE_BUFFER_SEND
@@ -1161,10 +1198,12 @@ void Writer_Initialize(const FInitializeDesc& Desc)
 
 	Writer_InitializeTail(Desc.TailSizeBytes);
 
+#if TRACE_PRIVATE_ALLOW_IMPORTANTS
 	if (Desc.bUseImportantCache)
 	{
 		Writer_InitializeCache();
 	}
+#endif
 
 	if (Desc.ThreadSleepTimeInMS != 0)
 	{
@@ -1509,7 +1548,9 @@ bool Writer_WriteSnapshot(const FSnapshotTarget& Target)
 		Writer_DescribeEvents(FEventNode::Read());
 
 		// Send cached events (i.e. importants)
+#if TRACE_PRIVATE_ALLOW_IMPORTANTS
 		Writer_CacheOnConnect();
+#endif
 
 		// Issue on connection callback. This allows writing events that are
 		// not cached but important for the cache
