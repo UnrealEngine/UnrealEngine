@@ -368,7 +368,7 @@ UViewportInteraction* UViewportInteractionsBehaviorSource::AddInteraction(const 
 
 		if (ViewportInteractions.Contains(DefaultInteraction->GetInteractionName()))
 		{
-			UE_LOGF(LogTemp, Warning, "Viewport Interactions: %ls interaction has already been added.", *DefaultInteraction->GetInteractionName().ToString());
+			UE_LOGF(LogITFViewportInteractions, Warning, "Interaction named \"%ls\" has already been added.", *DefaultInteraction->GetInteractionName().ToString());
 			return nullptr;
 		}
 
