@@ -29,6 +29,7 @@
 #include "Engine/NetConnection.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Engine/DamageEvents.h"
+#include "DebugCameraManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CheatManager)
 
@@ -654,40 +655,17 @@ void UCheatManager::ToggleDebugCamera()
 
 bool UCheatManager::IsDebugCameraActive() const
 {
-	return GetOuter() ? GetOuter()->IsA<ADebugCameraController>() : false;
+	return FDebugCameraManager::Get().IsDebugCameraActive(GetOuterAPlayerController());
 }
 
 void UCheatManager::EnableDebugCamera()
 {
-	APlayerController* const PC = GetOuterAPlayerController();
-	if (PC && PC->Player && PC->IsLocalPlayerController())
-	{
-		if (DebugCameraControllerRef == NULL)
-		{
-			// spawn if necessary
-			FActorSpawnParameters SpawnInfo;
-			SpawnInfo.Instigator = PC->GetInstigator();
-			DebugCameraControllerRef = GetWorld()->SpawnActor<ADebugCameraController>(DebugCameraControllerClass, SpawnInfo );
-		}
-		if (DebugCameraControllerRef)
-		{
-			// set up new controller
-			DebugCameraControllerRef->OnActivate(PC);
-
-			// then switch to it
-			PC->Player->SwitchController( DebugCameraControllerRef );
-		}
-	}
+	FDebugCameraManager::Get().EnableDebugCamera(GetOuterAPlayerController());
 }
 
 void UCheatManager::DisableDebugCamera()
 {
-	ADebugCameraController* const DCC = Cast<ADebugCameraController>(GetOuter());
-	if (DCC && DCC->OriginalPlayer && DCC->OriginalControllerRef)
-	{
-		DCC->OriginalPlayer->SwitchController(DCC->OriginalControllerRef);
-		DCC->OnDeactivate(DCC->OriginalControllerRef);
-	}
+	FDebugCameraManager::Get().DisableDebugCamera(GetOuterAPlayerController());
 }
 
 void UCheatManager::InitCheatManager() 
