@@ -108,7 +108,7 @@ namespace PhysicsAssetEditor
 {
 	TAutoConsoleVariable<bool> CVarUseITFViewportInteractions(
 		TEXT("PhysicsAssetEditor.UseITFViewportInteractions"),
-		false,
+		true,
 		TEXT("If true, enables ITF based drag interactions, camera controls, and gizmos in the physics asset editor."));
 
 	const float	DefaultPrimSize = 15.0f;
