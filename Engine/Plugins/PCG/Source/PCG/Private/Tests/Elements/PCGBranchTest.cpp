@@ -177,7 +177,7 @@ bool FPCGBranchStaticTest_RouteToA_GPU::RunTest(const FString& Parameters)
 	GatherNode = PCGBranchTestGraphGPU::Build(Runner.Graph, /*bOutputToB=*/false).GatherNode;
 
 	TArray<FPCGDataCollection> OutNodeData;
-	if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
 	{
 		return false;
 	}
@@ -203,7 +203,7 @@ bool FPCGBranchStaticTest_RouteToB_GPU::RunTest(const FString& Parameters)
 	GatherNode = PCGBranchTestGraphGPU::Build(Runner.Graph, /*bOutputToB=*/true).GatherNode;
 
 	TArray<FPCGDataCollection> OutNodeData;
-	if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
 	{
 		return false;
 	}
@@ -252,7 +252,7 @@ bool FPCGBranchDynamicTest_RouteToA_GPU::RunTest(const FString& Parameters)
 	Runner.Graph->AddEdge(CreateAttrNode, PCGPinConstants::DefaultOutputLabel, BranchNode, GET_MEMBER_NAME_CHECKED(UPCGBranchSettings, bOutputToB));
 
 	TArray<FPCGDataCollection> OutNodeData;
-	if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
 	{
 		return false;
 	}
@@ -288,7 +288,7 @@ bool FPCGBranchDynamicTest_RouteToB_GPU::RunTest(const FString& Parameters)
 	Runner.Graph->AddEdge(CreateAttrNode, PCGPinConstants::DefaultOutputLabel, Nodes.BranchNode, GET_MEMBER_NAME_CHECKED(UPCGBranchSettings, bOutputToB));
 
 	TArray<FPCGDataCollection> OutNodeData;
-	if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
 	{
 		return false;
 	}
@@ -401,7 +401,7 @@ bool FPCGBranchExecDepStaticTest_Culled_GPU::RunTest(const FString& Parameters)
 	// Branch.OutputA is statically inactive (bOutputToB=true), so the PointProcessor's required
 	// execution dependency pin has no active upstream -- it must be statically culled.
 	TArray<FPCGDataCollection> OutNodeData;
-	return Runner.Execute({ this, { HLSLNode }, /*bReadbackGPUData=*/false }, OutNodeData);
+	return Runner.Execute({ .Test = this, .bReadbackGPUData = false, .ExpectCulledNodes = { HLSLNode } }, /*OutNodeData=*/OutNodeData);
 }
 
 /**
@@ -433,9 +433,9 @@ bool FPCGBranchExecDepDynamicTest_Culled_GPU::RunTest(const FString& Parameters)
 
 	// Branch.OutputA is dynamically deactivated (bOutputToB=true at runtime), which culls the
 	// PointProcessor via its required execution dependency, which should transitively cull Gather.
-	// ExpectCulledNodes asserts the debug callback was NOT fired for Gather -- i.e. it never executed.
+	// ExpectCulledNodes asserts the debug callback was NOT fired for these nodes.
 	TArray<FPCGDataCollection> OutNodeData;
-	return Runner.Execute({ this, { GatherNode }, /*bReadbackGPUData=*/false }, OutNodeData);
+	return Runner.Execute({ .Test = this, .bReadbackGPUData = false, .ExpectCulledNodes = { Nodes.HLSLNode, GatherNode } }, /*OutNodeData=*/OutNodeData);
 }
 
 // -----------------------------------------------------------------------------------------
@@ -525,7 +525,7 @@ bool FPCGBranchDataPinStaticTest_Culled_GPU::RunTest(const FString& Parameters)
     // Branch.OutputA is statically inactive, so the PointProcessor's required In data pin has
     // no active upstream -- it must be statically culled.
     TArray<FPCGDataCollection> OutNodeData;
-    return Runner.Execute({ this, { Nodes.HLSLNode, Nodes.GatherNode }, /*bReadbackGPUData=*/false }, OutNodeData);
+    return Runner.Execute({ .Test = this, .bReadbackGPUData = false, .ExpectCulledNodes = { Nodes.HLSLNode, Nodes.GatherNode } }, /*OutNodeData=*/OutNodeData);
 }
 
 /**
@@ -556,7 +556,7 @@ bool FPCGBranchDataPinDynamicTest_Culled_GPU::RunTest(const FString& Parameters)
     // Branch.OutputA is dynamically deactivated, leaving the PointProcessor's required In data
     // pin without an active upstream -- triggering dynamic culling of both PointProcessor and Gather.
     TArray<FPCGDataCollection> OutNodeData;
-    return Runner.Execute({ this, { Nodes.HLSLNode, Nodes.GatherNode }, /*bReadbackGPUData=*/false }, OutNodeData);
+    return Runner.Execute({ .Test = this, .bReadbackGPUData = false, .ExpectCulledNodes = { Nodes.HLSLNode, Nodes.GatherNode } }, /*OutNodeData=*/OutNodeData);
 }
 
 #endif // WITH_EDITOR
