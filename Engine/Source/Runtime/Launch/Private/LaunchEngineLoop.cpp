@@ -6621,6 +6621,13 @@ void FEngineLoop::AppInitUpToSetupOutputDevices()
 		// propagate to subprocesses, especially because some - like ShaderCompileWorker - use DDC, for which this switch matters
 		FCommandLine::AddToSubprocessCommandLine(TEXT(" -buildmachine"), ECommandLineArgumentFlags::AllContexts);
 	}
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("SubmitTool")))
+	{
+		GIsRunFromSubmitTool = true;
+		// propagate to subprocesses, just in case
+		FCommandLine::AddToSubprocessCommandLine(TEXT(" -submittool"), ECommandLineArgumentFlags::AllContexts);
+	}
 #endif // !UE_BUILD_SHIPPING
 
 #if PLATFORM_WINDOWS

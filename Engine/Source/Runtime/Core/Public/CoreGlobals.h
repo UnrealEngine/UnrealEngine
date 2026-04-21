@@ -358,6 +358,11 @@ extern CORE_API FIsDuplicatingClassForReinstancing GIsDuplicatingClassForReinsta
 */
 extern CORE_API bool GIsBuildMachine;
 
+/** 
+ * Boolean signifies that we're run from under SubmitTool as part of the commit validation. ST runs commandlets with `-buildmachine` to reproduce the behavior on build machines, but sometimes we have to differentiate. 
+ */
+extern CORE_API bool GIsRunFromSubmitTool;
+
 /**
 * This determines if we should output any log text.  If Yes then no log text should be emitted.
 */
