@@ -35,6 +35,7 @@ public:
 	UE_API void MoveComponent(FName OwnerName, const UClass* ComponentClass, const UClass* RelativeToComponentClass, bool bMoveAfter);
 	UE_API TArray<UUIComponent*> GetComponentsFor(const UWidget* Target) const;
 	UE_API UUIComponent* GetComponent(const UClass* ComponentClass, FName OwnerName) const;
+	UE_API EDataValidationResult ValidateComponents(FDataValidationContext& Context) const;
 
 	UE_API UUIComponentUserWidgetExtension* GetOrCreateExtension(UUserWidget* PreviewWidget);
 	UE_API void RenameWidget(const FName& OldVarName, const FName& NewVarName);
