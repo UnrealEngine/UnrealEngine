@@ -777,8 +777,8 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::ShowDynamicMeshSkeletonTree()
 		TArray<FName> SelectedBones = EditorMode->GetSelectedBones();
 		DynamicMeshSkeletonTree->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
 		DynamicMeshSkeletonTree->GetNotifier()->HandleNotification(SelectedBones, ESkeletalMeshNotifyType::BonesSelected);
-
-
+		
+		SkeletonTreeTabState = ESkeletonTabState::DisplayDynamicMeshSkeletonTree;
 	}
 }
 
@@ -799,6 +799,9 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::ShowSkeletalMeshSkeletonTree()
 		SkeletonTab->SetContent(DefaultSkeletonWidget.ToSharedRef());
 
 		DynamicMeshSkeletonTreeNotifierBindScope.Reset();
+		DynamicMeshSkeletonTree->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::BonesSelected);
+		
+		SkeletonTreeTabState = ESkeletonTabState::DisplayDefaultSkeletalMeshSkeletonTree;
 	}	
 }
 
@@ -817,7 +820,18 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::ShowToolSkeletonTree()
 		}
 
 		SkeletonTab->SetContent(ToolSkeletonTreeHost.ToSharedRef());
+		
+		SkeletonTreeTabState = ESkeletonTabState::DisplayToolSkeletonTree;
 	}		
+}
+
+void FSkeletalMeshModelingToolsEditorModeToolkit::RefreshDynamicMeshSkeletonTreeIfNeeded()
+{
+	if (SkeletonTreeTabState == ESkeletonTabState::DisplayDynamicMeshSkeletonTree)
+	{
+		DynamicMeshSkeletonTree->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
+		DynamicMeshSkeletonTree->GetNotifier()->HandleNotification(EditorMode->GetSelectedBones(), ESkeletalMeshNotifyType::BonesSelected);
+	}
 }
 
 void FSkeletalMeshModelingToolsEditorModeToolkit::EnableDynamicMeshSkeletonCommands()

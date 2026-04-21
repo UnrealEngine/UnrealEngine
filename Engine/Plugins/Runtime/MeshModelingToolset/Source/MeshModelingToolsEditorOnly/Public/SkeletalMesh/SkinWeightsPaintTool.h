@@ -220,6 +220,8 @@ namespace SkinPaintTool
 			USkinWeightsPaintTool* InTool,
 			const FDynamicMesh3& Mesh);
 
+		bool IsInitialized() const;
+		
 		// applies an edit to a single vertex weight on a single bone, then normalizes the remaining weights while
 		// keeping the edited weight intact (ie, adapts OTHER influences to achieve normalization)
 		void CreateWeightEditForVertex(
@@ -463,7 +465,7 @@ public:
 	FSkinWeightBrushConfig BrushConfigRelax;
 
 	UPROPERTY(EditAnywhere, Category = SkinWeightLayer, meta = (DisplayName = "Active Profile", GetOptions = GetTargetSkinWeightProfilesFunc))
-	FName ActiveSkinWeightProfile = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
+	FName SkinWeightProfileOption = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
 	
 	// new profile properties
 	UPROPERTY(meta = (TransientToolProperty))
@@ -472,7 +474,7 @@ public:
 		EditCondition = bShowNewProfileName, HideEditConditionToggle, NoResetToDefault))
 	FName NewSkinWeightProfile = "Profile";
 
-	UE_API FName GetActiveSkinWeightProfile() const;
+	UE_API FName GetDesiredSkinWeightProfileForTool() const;
 	
 	// pointer back to paint tool
 	TObjectPtr<USkinWeightsPaintTool> WeightTool;
@@ -608,9 +610,12 @@ public:
 	// call every tick to apply deferred changes to mesh
 	UE_API void UpdateIsolatedSelection();
 
-	// returns true if any triangles are currently isolated
-	UE_API bool IsSelectionIsolated() const;
+	// returns true if further isolation can be performed
+	UE_API bool CanIsolate() const;
 
+	// returns true if any triangles are currently isolated
+	UE_API bool IsMeshIsolated() const;
+	
 	// isolate the current selection
 	UE_API void IsolateSelectionAsTransaction();
 
@@ -623,8 +628,18 @@ public:
 	// restores the whole mesh
 	UE_API void RestoreFullMesh();
 	
+	// apply weights directly
+	UE_API void ApplyWeightsToFullMesh() const;
+	
 	// get the current triangles that are isolated
 	const TArray<int32>& GetIsolatedTriangles() { return CurrentlyIsolatedTriangles; };
+
+	// get the partial submesh mapping (valid only when IsMeshIsolated() is true)
+	const UE::Geometry::FDynamicSubmesh3& GetPartialSubmesh() const { return PartialSubMesh; }
+
+	// get the weight tool this isolator is attached to
+	USkinWeightsPaintTool& GetWeightTool() const { return *WeightTool; }
+
 
 	// convert to/from partial-isolated and full mesh vertex indices
 	UE_API int32 PartialToFullMeshVertexIndex(int32 PartialMeshVertexIndex) const;
@@ -641,7 +656,7 @@ private:
 	TObjectPtr<USkinWeightsPaintTool> WeightTool;
 		
 	// when selection is isolated, we hide the full mesh and show a submesh
-	// when islated selection is unhidden, we remap all changes from the submesh back to the full mesh
+	// when isolated selection is unhidden, we remap all changes from the submesh back to the full mesh
 	TArray<int32> CurrentlyIsolatedTriangles;
 
 	/** Flag to indicate the isolated mesh needs to be updated, handled on the next OnTick */
@@ -699,10 +714,11 @@ public:
 	
 	// UInteractiveTool
 	UE_API virtual void Setup() override;
-	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 	UE_API virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
 	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
+	UE_API FName GetActiveSkinWeightProfileName() const;
+	
 	// IInteractiveToolCameraFocusAPI
 	virtual bool SupportsWorldSpaceFocusBox() override { return true; }
 	UE_API virtual FBox GetWorldSpaceFocusBox() override;
@@ -816,6 +832,10 @@ public:
 	// get access to the mesh being edited
 	FDynamicMesh3& GetMesh() {return EditedMesh;};
 
+	// Returns default isolation triangles from the editor context (empty if none).
+	// Stable for the tool's lifetime — the mode saves/restores isolation around tool activation.
+	UE_API const TArray<int32>& GetDefaultIsolationTriangles() const;
+
 	// get the set of bones whose weights are actually locked, taking into account bBypassAllLocks
 	UE_API const TSet<int32>& GetFinalLockedBoneIndices();
 
@@ -873,8 +893,8 @@ protected:
 	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
 	UE_API virtual void ApplyStamp(const FBrushStampData& Stamp);
-	UE_API void OnShutdown(EToolShutdownType ShutdownType) override;
-	UE_API void OnTick(float DeltaTime) override;
+	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	/** Called when linear color ramp curves changed */
 	void OnLinearColorRampChanged(TArray<FRichCurve*> ChangedCurves);
@@ -926,6 +946,8 @@ protected:
 	
 	// the currently edited mesh descriptions
 	FDynamicMesh3 EditedMesh;
+	
+	FName ActiveSkinWeightProfileName = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
 
 	// storage of vertex weights per bone 
 	SkinPaintTool::FSkinToolWeights Weights;
@@ -1020,6 +1042,19 @@ protected:
 	TUniquePtr<FSkeletalMeshNotifierBindScope> SkeletonTreeNotifierBindScope;
 	
 	friend SkinPaintTool::FSkinToolDeformer;
+	
+	// Need to reisolate the mesh if making structural changes to the edited mesh
+	// submesh needs to be recreated
+	struct FScopedSuspendIsolation
+	{
+		FScopedSuspendIsolation(USkinWeightsPaintTool* InTool);
+		~FScopedSuspendIsolation();
+		
+		USkinWeightsPaintTool* Tool;
+		TArray<int32> SavedIsolatedTriangles;
+	};
+	
+	FName GetValidNewProfileName(const FName& InProposedName) const;
 };
 
 #undef UE_API
