@@ -104,7 +104,7 @@ class UCheatManager : public UObject
 	//~End of UObject interface
 
 	/** Debug camera - used to have independent camera without stopping gameplay */
-	UE_DEPRECATED(5.8, "Use the FDebugCameraManager class instead")
+	UE_DEPRECATED(5.9, "Use the FDebugCameraManager class instead")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use the FDebugCameraManager class instead"))
 	TObjectPtr<class ADebugCameraController> DebugCameraControllerRef;
 
