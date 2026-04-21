@@ -4,6 +4,7 @@
 #include "EpicRtcWebsocket.h"
 #include "Logging.h"
 #include "Misc/AutomationTest.h"
+#include "PixelStreaming2PluginSettings.h"
 #include "Tests/AutomationCommon.h"
 #include "UtilsString.h"
 
@@ -71,7 +72,7 @@ namespace UE::PixelStreaming2
 					// Create and validate room
 					EpicRtcConnectionConfig ConnectionConfig = {
 						._iceServers = { ._ptr = nullptr, ._size = 0 },
-						._iceConnectionPolicy = EpicRtcIcePolicy::All,
+						._iceConnectionPolicy = static_cast<EpicRtcIcePolicy>(GetEnumFromCVar<EIcePolicy>(UPixelStreaming2PluginSettings::CVarWebRTCIcePolicy)),
 						._disableTcpCandidates = false
 					};
 

@@ -6,14 +6,16 @@
 namespace UE::PixelStreaming2Input
 {
 
-	FInputMessage::FInputMessage(uint8 InId)
-		: Id(InId)
+	FInputMessage::FInputMessage(const FString& InName, uint8 InId)
+		: Name(InName)
+		,Id(InId)
 		, Structure({})
 	{
 	}
 
-	FInputMessage::FInputMessage(uint8 InId, TArray<EPixelStreaming2MessageTypes> InStructure)
-		: Id(InId)
+	FInputMessage::FInputMessage(const FString& InName, uint8 InId, TArray<EPixelStreaming2MessageTypes> InStructure)
+		: Name(InName)
+		, Id(InId)
 		, Structure(InStructure)
 	{
 	}

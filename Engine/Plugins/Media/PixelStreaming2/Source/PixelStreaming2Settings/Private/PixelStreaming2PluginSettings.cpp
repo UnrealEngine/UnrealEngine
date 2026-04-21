@@ -231,7 +231,8 @@ static const TSet<TPair<FString, FString>> GetMappedCmdArg = {
 	{ "PixelStreaming2.Encoder.QualityPreset", "QualityPreset" },
 	{ "PixelStreaming2.Encoder.LatencyMode", "LatencyMode" },
 	{ "PixelStreaming2.Encoder.H264Profile", "H264Profile" },
-	{ "PixelStreaming2.Editor.Source", "EditorSource" }
+	{ "PixelStreaming2.Editor.Source", "EditorSource" },
+	{ "PixelStreaming2.WebRTC.IcePolicy", "IcePolicy" },
 };
 
 // Map a legacy cvar to its new property
@@ -932,6 +933,12 @@ TAutoConsoleVariable<FString> UPixelStreaming2PluginSettings::CVarWebRTCPortAllo
 	TEXT("PixelStreaming2.WebRTC.PortAllocatorFlags"),
 	TEXT(""),
 	TEXT("Sets the WebRTC port allocator flags. Format:\"DISABLE_UDP,DISABLE_STUN,...\""),
+	ECVF_Default);
+
+TAutoConsoleVariable<FString> UPixelStreaming2PluginSettings::CVarWebRTCIcePolicy(
+	TEXT("PixelStreaming2.WebRTC.IcePolicy"),
+	TEXT("All"),
+	TEXT("Sets the WebRTC ice policy. Supported modes are: `All` or `Relay`"),
 	ECVF_Default);
 
 TAutoConsoleVariable<int> UPixelStreaming2PluginSettings::CVarWebRTCMinPort(

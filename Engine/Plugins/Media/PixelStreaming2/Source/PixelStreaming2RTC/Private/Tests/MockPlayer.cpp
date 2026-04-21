@@ -202,7 +202,7 @@ namespace UE::PixelStreaming2
 
 		EpicRtcConnectionConfig ConnectionConfig = {
 			._iceServers = EpicRtcIceServerSpan{ ._ptr = nullptr, ._size = 0 },
-			._iceConnectionPolicy = EpicRtcIcePolicy::All,
+			._iceConnectionPolicy = static_cast<EpicRtcIcePolicy>(GetEnumFromCVar<EIcePolicy>(UPixelStreaming2PluginSettings::CVarWebRTCIcePolicy)),
 			._disableTcpCandidates = false
 		};
 

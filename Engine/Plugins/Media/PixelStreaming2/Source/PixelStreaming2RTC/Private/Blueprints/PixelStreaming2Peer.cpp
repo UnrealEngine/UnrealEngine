@@ -5,6 +5,7 @@
 #include "Async/Async.h"
 #include "EpicRtcSessionObserver.h"
 #include "Logging.h"
+#include "PixelStreaming2PluginSettings.h"
 #include "PixelStreaming2RTCModule.h"
 #include "SampleBuffer.h"
 #include "SoundGenerator.h"
@@ -162,7 +163,7 @@ bool UPixelStreaming2Peer::Subscribe(const FString& StreamerId)
 	EpicRtcConnectionConfig ConnectionConfig = {
 		// TODO (Migration): RTCP-7032 This info usually comes from the OnConfig signalling message
 		._iceServers = EpicRtcIceServerSpan{ ._ptr = nullptr, ._size = 0 },
-		._iceConnectionPolicy = EpicRtcIcePolicy::All,
+		._iceConnectionPolicy = static_cast<EpicRtcIcePolicy>(UE::PixelStreaming2::GetEnumFromCVar<EIcePolicy>(UPixelStreaming2PluginSettings::CVarWebRTCIcePolicy)),
 		._disableTcpCandidates = false
 	};
 

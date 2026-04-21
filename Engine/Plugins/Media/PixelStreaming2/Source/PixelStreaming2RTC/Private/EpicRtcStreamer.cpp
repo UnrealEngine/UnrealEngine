@@ -1238,7 +1238,7 @@ namespace UE::PixelStreaming2
 					._iceServers = { ._ptr = nullptr, ._size = 0 }, // This can stay empty because EpicRtc handles the ice servers internally
 					._portAllocator = PortAllocator,
 					._bitrate = Bitrate,
-					._iceConnectionPolicy = EpicRtcIcePolicy::All,
+					._iceConnectionPolicy = static_cast<EpicRtcIcePolicy>(GetEnumFromCVar<EIcePolicy>(UPixelStreaming2PluginSettings::CVarWebRTCIcePolicy)),
 					._disableTcpCandidates = false
 				};
 

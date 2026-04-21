@@ -82,7 +82,20 @@ namespace UE::PixelStreaming2Input
 
 	IPixelStreaming2InputHandler::MessageHandlerFn FPixelStreaming2InputHandler::FindMessageHandler(const FString& MessageType)
 	{
-		return DispatchTable.FindRef(ToStreamerProtocol->Find(MessageType)->GetID());
+		if (!ToStreamerProtocol)
+		{
+			UE_LOGFMT(LogPixelStreaming2Input, Error, "Cannot find message handler when ToStreamer protocol is invalid!");
+			return [](FString, FMemoryReader) {};
+		}
+
+		TSharedPtr<IPixelStreaming2InputMessage> Message = ToStreamerProtocol->Find(MessageType);
+		if (!Message)
+		{
+			UE_LOGFMT(LogPixelStreaming2Input, Error, "No message type called [{0}] was found in ToStreamer protocol!", MessageType);
+			return [](FString, FMemoryReader) {};
+		}
+
+		return DispatchTable.FindRef(Message->GetID());
 	}
 
 	FName FPixelStreaming2InputHandler::GetMotionControllerDeviceTypeName() const
@@ -160,6 +173,18 @@ namespace UE::PixelStreaming2Input
 		FMessage Message;
 		while (Messages.Dequeue(Message))
 		{
+			TOptional<FString> MessageName = [this](uint8 Id) -> TOptional<FString> {
+				if (TSharedPtr<IPixelStreaming2DataProtocol> Protocol = GetToStreamerProtocol(); Protocol)
+				{
+					if (TSharedPtr<IPixelStreaming2InputMessage> Message = Protocol->Find(Id); Message)
+					{
+						return Message->GetName();
+					}
+				}
+				return FNullOpt(0);
+			 }(Message.Type);
+			 
+			UE_LOGFMT(LogPixelStreaming2Input, Verbose, "Processing message [{0}] after [{1}] milliseconds", MessageName.IsSet() ? MessageName.GetValue() : FString::FromInt(Message.Type), FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Message.EnqueueCycles));
 			FMemoryReader Ar(Message.Data);
 			(*Message.Handler)(Message.SourceId, Ar);
 		}
@@ -184,9 +209,11 @@ namespace UE::PixelStreaming2Input
 		if (Handler != nullptr)
 		{
 			FMessage Message = {
-				SourceId, // Who sent this message
-				Handler,  // The function to call
-				Buffer	  // The message data
+				.Type = MessageType, // The message type
+				.SourceId = SourceId, // Who sent this message
+				.Handler = Handler,  // The function to call
+				.Data = Buffer,	  // The message data
+				.EnqueueCycles = FPlatformTime::Cycles64() // The time we're enqueueing the message
 			};
 			Messages.Enqueue(Message);
 		}

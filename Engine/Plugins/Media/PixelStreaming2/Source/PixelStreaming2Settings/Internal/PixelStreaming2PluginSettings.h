@@ -69,6 +69,13 @@ enum class EPortAllocatorFlags : uint32
 };
 ENUM_CLASS_FLAGS(EPortAllocatorFlags);
 
+UENUM()
+enum class EIcePolicy : uint8
+{
+	All = static_cast<uint8>(EpicRtcIcePolicy::All),
+	Relay = static_cast<uint8>(EpicRtcIcePolicy::Relay)
+};
+
 /** Pixel Streaming can limit who can send input (keyboard, mouse, etc). */
 UENUM()
 enum class EInputControllerMode : uint8
@@ -454,6 +461,13 @@ public:
 	int32 WebRTCPortAllocatorFlags = 0;
 
 	static UE_API EPortAllocatorFlags GetPortAllocationFlags();
+
+	static UE_API TAutoConsoleVariable<FString> CVarWebRTCIcePolicy;
+	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings", meta = (
+		DisplayName = "WebRtc ice policy",
+		ToolTip = "Sets the WebRTC ice policy "
+		))
+	EIcePolicy IcePolicy = EIcePolicy::All;
 
 	static UE_API TAutoConsoleVariable<int> CVarWebRTCMinPort;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings", meta = (

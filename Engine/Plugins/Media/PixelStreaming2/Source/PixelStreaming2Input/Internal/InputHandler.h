@@ -158,9 +158,11 @@ namespace UE::PixelStreaming2Input
 
 		struct FMessage
 		{
+			uint8 									 Type;
 			FString									 SourceId;
 			TFunction<void(FString, FMemoryReader)>* Handler;
 			TArray<uint8>							 Data;
+			uint64 									 EnqueueCycles;
 		};
 
 		TWeakPtr<SWindow>			  TargetWindow;

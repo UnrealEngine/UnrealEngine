@@ -35,9 +35,16 @@ public:
 	 * This call should primarily be made from user code when the user has supplied a custom message type to the protocol.
 	 * Note: If you are looking for a default message type consider using the Get() methods and passing one of the From/ToStreamer message enums to avoid typos.
 	 * @param Key The string representation of the message type we are looking for.
-	 * @return The message type associated with the `FromStreamer` message type passed.
+	 * @return The message structure associated with the message key passed.
 	 */
 	virtual TSharedPtr<IPixelStreaming2InputMessage> Find(FString Key) = 0;
+
+	/**
+	 * Looks for the supplied message type in this protocol
+	 * @param Id The id of the message we are looking for.
+	 * @return The message structure associated with the message id passed.
+	 */
+	virtual TSharedPtr<IPixelStreaming2InputMessage> Find(uint8 Id) = 0;
 
 	/**
 	 * @return A JSON schema representing the data protocol.

@@ -13,6 +13,12 @@ class IPixelStreaming2InputMessage
 {
 public:
 	/**
+	 * Gets the human readable identifier of the message
+	 * @return The name of the message
+	 */
+	virtual FString GetName() const = 0;
+
+	/**
 	 * Gets the id of the message.
 	 * Note: All messages required a unique id.
 	 * @return The id of the message.
