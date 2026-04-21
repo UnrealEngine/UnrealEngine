@@ -102,7 +102,7 @@ void UTextureCollection::PostLoad()
 			}
 		}
 
-		UpdateResource();
+		UpdateResource(false);
 	}
 }
 
@@ -178,7 +178,7 @@ void UTextureCollection::ReleaseResource()
 	}
 }
 
-void UTextureCollection::UpdateResource()
+void UTextureCollection::UpdateResource(bool bNotifyMaterials)
 {
 	// Release the existing texture resource.
 	ReleaseResource();
@@ -210,7 +210,10 @@ void UTextureCollection::UpdateResource()
 	}
 
 #if WITH_EDITOR
-	NotifyMaterials();
+	if (bNotifyMaterials)
+	{
+		NotifyMaterials();
+	}
 #endif // WITH_EDITOR
 }
 
