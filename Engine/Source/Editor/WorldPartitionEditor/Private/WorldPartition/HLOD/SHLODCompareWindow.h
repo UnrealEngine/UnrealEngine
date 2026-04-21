@@ -6,6 +6,8 @@
 #include "Engine/EngineBaseTypes.h"
 #include "Framework/Commands/UICommandList.h"
 
+enum class EMapChangeType : uint8;
+
 class AWorldPartitionHLOD;
 class FPreviewScene;
 class SHLODCompareViewport;
@@ -40,6 +42,9 @@ private:
 	void CopyWorldLighting();
 	void OnWipePositionChanged(float NewPosition);
 	FReply OnGoToMinVisibleDistance();
+	void RequestCloseWindow();
+	void OnMapChanged(UWorld* World, EMapChangeType ChangeType);
+	void OnEditorPreExit();
 
 	TArray<TWeakObjectPtr<AWorldPartitionHLOD>> HLODActors;
 
@@ -66,4 +71,7 @@ private:
 	float WipePosition = 0.5f;
 	TSharedPtr<SHLODClipWrapper> ClipWrapper;
 	TSharedPtr<SBox> ViewModeToolbarContainer;
+
+	FDelegateHandle OnMapChangedHandle;
+	FDelegateHandle OnEditorPreExitHandle;
 };

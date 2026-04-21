@@ -25,6 +25,7 @@
 #include "WorldPartition/HLOD/HLODCompareCommands.h"
 #include "WorldPartition/HLOD/HLODSourceActors.h"
 #include "WorldPartition/HLOD/SHLODDistanceRuler.h"
+#include "LevelEditor.h"
 
 #define LOCTEXT_NAMESPACE "SHLODCompareWindow"
 
@@ -249,10 +250,29 @@ void SHLODCompareWindow::Construct(const FArguments& InArgs)
 				return EActiveTimerReturnType::Stop;
 			}));
 	}
+
+	// Register for map changes so we clean up before the old world is GC'd
+	if (FModuleManager::Get().IsModuleLoaded("LevelEditor"))
+	{
+		FLevelEditorModule& LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+		OnMapChangedHandle = LevelEditor.OnMapChanged().AddSP(this, &SHLODCompareWindow::OnMapChanged);
+	}
+
+	// Register for editor pre-exit so we clean up before OnEnginePreExit triggers
+	// FPreviewScene::Uninitialize (which would fire OnWorldCleanup on HLOD actors
+	// that try to access already-torn-down subsystems)
+	OnEditorPreExitHandle = FEditorDelegates::OnEditorPreExit.AddSP(this, &SHLODCompareWindow::OnEditorPreExit);
 }
 
 SHLODCompareWindow::~SHLODCompareWindow()
 {
+	if (FModuleManager::Get().IsModuleLoaded("LevelEditor"))
+	{
+		FLevelEditorModule& LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+		LevelEditor.OnMapChanged().Remove(OnMapChangedHandle);
+	}
+	FEditorDelegates::OnEditorPreExit.Remove(OnEditorPreExitHandle);
+
 	// Remove components from preview scenes before destruction
 	for (UActorComponent* Component : SourceSceneComponents)
 	{
@@ -271,6 +291,28 @@ SHLODCompareWindow::~SHLODCompareWindow()
 		}
 	}
 	HLODSceneComponents.Empty();
+}
+
+void SHLODCompareWindow::RequestCloseWindow()
+{
+	TSharedPtr<SWindow> ParentWindow = FSlateApplication::Get().FindWidgetWindow(AsShared());
+	if (ParentWindow.IsValid())
+	{
+		FSlateApplication::Get().DestroyWindowImmediately(ParentWindow.ToSharedRef());
+	}
+}
+
+void SHLODCompareWindow::OnMapChanged(UWorld* World, EMapChangeType ChangeType)
+{
+	if (ChangeType == EMapChangeType::TearDownWorld)
+	{
+		RequestCloseWindow();
+	}
+}
+
+void SHLODCompareWindow::OnEditorPreExit()
+{
+	RequestCloseWindow();
 }
 
 bool SHLODCompareWindow::PopulateSourceScene()
