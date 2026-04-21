@@ -96,23 +96,34 @@ TOptional<uint64_t> GetAvailableAttributeVersion(const CExpressionBase& Expressi
 
 TOptional<uint64_t> GetAvailableAttributeVersion(const SAttribute& AvailableAttribute, const CSemanticProgram& SemanticProgram)
 {
-    const CExprArchetypeInstantiation* AvailableArchInst = AsNullable<CExprArchetypeInstantiation>(AvailableAttribute._Expression);
-    if (!AvailableArchInst)
+    if (const CExprArchetypeInstantiation* AvailableArchInst = AsNullable<CExprArchetypeInstantiation>(AvailableAttribute._Expression))
     {
-        return {};
-    }
-    for (const TSRef<CExpressionBase>& Argument : AvailableArchInst->Arguments())
-    {
-        if (auto Version = GetAvailableAttributeVersion(*Argument, SemanticProgram))
+        for (const TSRef<CExpressionBase>& Argument : AvailableArchInst->Arguments())
         {
-            return Version;
+            if (auto Version = GetAvailableAttributeVersion(*Argument, SemanticProgram))
+            {
+                return Version;
+            }
+        }
+        for (const TSRef<CExpressionBase>& Expr : AvailableArchInst->_BodyAst.Exprs())
+        {
+            if (auto Version = GetAvailableAttributeVersion(*Expr, SemanticProgram))
+            {
+                return Version;
+            }
         }
     }
-    for (const TSRef<CExpressionBase>& Expr : AvailableArchInst->_BodyAst.Exprs())
+    else if (const CExprMacroCall* AvailableMacroCall = AsNullable<CExprMacroCall>(AvailableAttribute._Expression))
     {
-        if (auto Version = GetAvailableAttributeVersion(*Expr, SemanticProgram))
+        for (const CExprMacroCall::CClause& Clause : AvailableMacroCall->Clauses())
         {
-            return Version;
+            for (const TSRef<CExpressionBase>& Expr : Clause.Exprs())
+            {
+                if (auto Version = GetAvailableAttributeVersion(*Expr, SemanticProgram))
+                {
+                    return Version;
+                }
+            }
         }
     }
     // @available attribute is malformed
@@ -125,7 +136,7 @@ TOptional<uint64_t> GetAvailableAttributeVersion(const CDefinition& Definition, 
 
     if (const CClass* AvailableClass = SemanticProgram._availableClass)
     {
-        if (TOptional<SAttribute> AvailableAttribute = Definition.GetPrototypeDefinition()->GetAttributes().FindAttribute(AvailableClass, SemanticProgram))
+        if (TOptional<SAttribute> AvailableAttribute = Definition.GetPrototypeDefinition()->GetAttributes().FindAttributeHack(AvailableClass, SemanticProgram))
         {
             return GetAvailableAttributeVersion(*AvailableAttribute, SemanticProgram);
         }

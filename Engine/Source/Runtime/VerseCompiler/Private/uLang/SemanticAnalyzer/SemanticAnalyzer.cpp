@@ -18489,6 +18489,7 @@ private:
             DefinitionAst.TakeElement(),
             DefinitionAst.TakeValueDomain(),
             MoveIfPossible(DefinitionAst.TakeValue()));
+        DataDefinition->GetAttributes()._Attributes = DefinitionAst._Attributes;
         if (const Verse::Vst::Node* DefinitionVst = DefinitionAst.GetMappedVstNode())
         {
             DefinitionVst->AddMapping(DataDefAst.Get());
