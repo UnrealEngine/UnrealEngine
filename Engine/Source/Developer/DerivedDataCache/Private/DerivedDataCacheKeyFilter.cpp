@@ -80,7 +80,7 @@ FCacheKeyFilter FCacheKeyFilter::Parse(
 	if (BucketPrefix)
 	{
 		FString TypeConfigArray;
-		for (FStringView ConfigView(Config), PrefixView(BucketPrefix); FParse::Value(ConfigView.GetData(), BucketPrefix, TypeConfigArray);)
+		for (FStringView ConfigView(Config), PrefixView(BucketPrefix); FParse::Value(ConfigView.GetData(), BucketPrefix, TypeConfigArray, /*bShouldStopOnSeparator*/ false);)
 		{
 			const int32 PrefixIndex = String::FindFirst(ConfigView, PrefixView, ESearchCase::IgnoreCase);
 			ConfigView.RightChopInline(PrefixIndex + PrefixView.Len() + TypeConfigArray.Len());
@@ -99,7 +99,7 @@ FCacheKeyFilter FCacheKeyFilter::Parse(
 	if (KeyPrefix)
 	{
 		FString KeyArray;
-		for (FStringView ConfigView(Config), PrefixView(KeyPrefix); FParse::Value(ConfigView.GetData(), KeyPrefix, KeyArray);)
+		for (FStringView ConfigView(Config), PrefixView(KeyPrefix); FParse::Value(ConfigView.GetData(), KeyPrefix, KeyArray, /*bShouldStopOnSeparator*/ false);)
 		{
 			const int32 PrefixIndex = String::FindFirst(ConfigView, PrefixView, ESearchCase::IgnoreCase);
 			ConfigView.RightChopInline(PrefixIndex + PrefixView.Len() + KeyArray.Len());
