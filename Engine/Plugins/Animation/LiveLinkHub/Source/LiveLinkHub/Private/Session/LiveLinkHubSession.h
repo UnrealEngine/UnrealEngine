@@ -126,12 +126,12 @@ public:
 
 				if (Settings->bUseLiveLinkHubAsTimecodeSource)
 				{
-					LiveLinkProvider->UpdateTimecodeSettings(UE::LiveLinkHubTimingUtils::Private::GetTimecodeSettingsFromActiveProfile(), Client);
+					LiveLinkProvider->UpdateTimecodeSettings(Settings->TimecodeSettings, Client);
 				}
 
 				if (Settings->bUseLiveLinkHubAsCustomTimeStepSource)
 				{
-					LiveLinkProvider->UpdateCustomTimeStepSettings(UE::LiveLinkHubTimingUtils::Private::GetCustomTimeStepSettingsFromActiveProfile(), Client);
+					LiveLinkProvider->UpdateCustomTimeStepSettings(Settings->CustomTimeStepSettings, Client);
 				}
 			}
 		}

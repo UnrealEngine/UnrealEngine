@@ -10,15 +10,13 @@
 #include "ISettingsModule.h"
 #include "Misc/App.h"
 #include "Modules/ModuleManager.h"
-#include "Profile/IMediaProfileManager.h"
-#include "Profile/MediaProfile.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/ToolBarStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/STimecode.h"
-
+ 
 #include "LiveLinkHubModule.h"
 #include "Session/LiveLinkHubSessionManager.h"
 
@@ -26,47 +24,43 @@
 
 FSlateColor SLiveLinkTimecode::GetIconColor() const
 {
-	const ULiveLinkHubTimeAndSyncSettings* TimeAndSyncSettings = GetDefault<ULiveLinkHubTimeAndSyncSettings>();
-	const bool bCustomTimeStepEnabled = TimeAndSyncSettings->bUseLiveLinkHubAsCustomTimeStepSource;
+	const ULiveLinkHubTimeAndSyncSettings* TimeAndSyncSettinsgs = GetDefault<ULiveLinkHubTimeAndSyncSettings>();
+	const bool bCustomTimeStepEnabled = TimeAndSyncSettinsgs->bUseLiveLinkHubAsCustomTimeStepSource;
+	static const FSlateColor ValidColor = ILiveLinkModule::Get().GetStyle()->GetSlateColor("LiveLink.Color.Valid");
+	static FSlateColor ErrorColor = ILiveLinkModule::Get().GetStyle()->GetSlateColor("LiveLink.Color.Error");
 
 	TSharedPtr<FSlateStyleSet> Style = ILiveLinkModule::Get().GetStyle();
 	if (bCustomTimeStepEnabled)
 	{
-		const UMediaProfile* Profile = IMediaProfileManager::Get().GetCurrentMediaProfile();
-		const bool bHasCustomTimeStep = Profile && Profile->GetCustomTimeStep() != nullptr;
-		return bHasCustomTimeStep ? Style->GetSlateColor("LiveLink.Color.Valid") : Style->GetSlateColor("LiveLink.Color.Error");
+		return TimeAndSyncSettinsgs->IsCustomTimeStepValid() ? Style->GetSlateColor("LiveLink.Color.Valid") : Style->GetSlateColor("LiveLink.Color.Error");
 	}
 	return FSlateColor(FLinearColor::Gray);
 }
 
 FSlateColor SLiveLinkTimecode::GetStatusColor() const
 {
-	const ULiveLinkHubTimeAndSyncSettings* TimeAndSyncSettings = GetDefault<ULiveLinkHubTimeAndSyncSettings>();
-	const bool bTimecodeSourceEnabled = TimeAndSyncSettings->bUseLiveLinkHubAsTimecodeSource;
+	const ULiveLinkHubTimeAndSyncSettings* TimeAndSyncSettinsgs = GetDefault<ULiveLinkHubTimeAndSyncSettings>();
+	const bool bTimecodeSourceEnabled = TimeAndSyncSettinsgs->bUseLiveLinkHubAsTimecodeSource;
 
 	TSharedPtr<FSlateStyleSet> Style = ILiveLinkModule::Get().GetStyle();
 
 	if (bTimecodeSourceEnabled)
 	{
-		const UMediaProfile* Profile = IMediaProfileManager::Get().GetCurrentMediaProfile();
-		const bool bHasTimecodeProvider = Profile && Profile->GetTimecodeProvider() != nullptr;
-		return bHasTimecodeProvider ? Style->GetSlateColor("LiveLink.Color.Valid") : Style->GetSlateColor("LiveLink.Color.Error");
+		return TimeAndSyncSettinsgs->IsTimecodeProviderValid() ? Style->GetSlateColor("LiveLink.Color.Valid") : Style->GetSlateColor("LiveLink.Color.Error");
 	}
-
+		
 	return FSlateColor(FLinearColor::Gray);
 }
 
 FText SLiveLinkTimecode::GetTimecodeTooltip() const
 {
-	const ULiveLinkHubTimeAndSyncSettings* TimeAndSyncSettings = GetDefault<ULiveLinkHubTimeAndSyncSettings>();
-	const bool bTimecodeSourceEnabled = TimeAndSyncSettings->bUseLiveLinkHubAsTimecodeSource;
-	const bool bCustomTimeStepEnabled = TimeAndSyncSettings->bUseLiveLinkHubAsCustomTimeStepSource;
+	const ULiveLinkHubTimeAndSyncSettings* TimeAndSyncSettinsgs = GetDefault<ULiveLinkHubTimeAndSyncSettings>();
+	const bool bTimecodeSourceEnabled = TimeAndSyncSettinsgs->bUseLiveLinkHubAsTimecodeSource;
+	const bool bCustomTimeStepEnabled = TimeAndSyncSettinsgs->bUseLiveLinkHubAsCustomTimeStepSource;
 
 	if (bCustomTimeStepEnabled)
 	{
-		const UMediaProfile* Profile = IMediaProfileManager::Get().GetCurrentMediaProfile();
-		const bool bHasCustomTimeStep = Profile && Profile->GetCustomTimeStep() != nullptr;
-		if (!bHasCustomTimeStep)
+		if (!TimeAndSyncSettinsgs->IsCustomTimeStepValid())
 		{
 			return LOCTEXT("LiveLinkTimeCode_CustomTimeStepError", "Connected clients will not be synchronized unless you select both a framerate and a subject for the Custom Time Step.");
 		}
