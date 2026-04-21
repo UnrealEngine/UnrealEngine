@@ -291,7 +291,7 @@ private:
 	// Handlers for USkeletalMeshEditingCache events. Wired up in RecreateEditingCache
 	void HandleEditingCacheComponentChanged();
 	void HandleEditingCacheSkeletonChanged();
-	void HandleEditingCachePoseChanged();
+	void HandleEditingCachePreviewMeshDeformed();
 
 	bool bSuspendGeometrySelection = false;
 

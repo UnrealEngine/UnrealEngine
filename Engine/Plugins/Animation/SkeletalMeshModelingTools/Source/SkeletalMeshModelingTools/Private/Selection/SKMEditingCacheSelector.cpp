@@ -17,7 +17,22 @@ using namespace UE::Geometry;
 // Selection remapping helper (editing-mesh IDs -> preview-mesh IDs)
 // ============================================================================
 
-static FGeometrySelection RemapSelectionToPreviewMesh(const FGeometrySelection& EditingSelection, const FDynamicSubmesh3* SubmeshMapping, const FGroupTopology* PreviewGroupTopology = nullptr)
+namespace SkeletalMeshEditingCacheSelector::Private
+{
+
+enum class ERemapSelectionMode : uint8
+{
+	// Remap both the hard selection and the soft-selected vertices.
+	IncludeSoftSelection,
+	// Remap only the hard selection; leave SoftSelectedVertices empty.
+	SelectionOnly
+};
+
+FGeometrySelection RemapSelectionToPreviewMesh(
+	const FGeometrySelection& EditingSelection,
+	const FDynamicSubmesh3* SubmeshMapping,
+	const FGroupTopology* PreviewGroupTopology = nullptr,
+	ERemapSelectionMode RemapMode = ERemapSelectionMode::IncludeSoftSelection)
 {
 	if (!SubmeshMapping)
 	{
@@ -116,6 +131,20 @@ static FGeometrySelection RemapSelectionToPreviewMesh(const FGeometrySelection& 
 		}
 	}
 
+	if (RemapMode == ERemapSelectionMode::IncludeSoftSelection)
+	{
+		PreviewSelection.SoftSelectedVertices.Reserve(EditingSelection.SoftSelectedVertices.Num());
+		for (const TPair<uint64, double>& Pair : EditingSelection.SoftSelectedVertices)
+		{
+			const int32 EditingVID = static_cast<int32>(FGeoSelectionID(Pair.Key).GeometryID);
+			const int32 PreviewVID = SubmeshMapping->MapVertexToSubmesh(EditingVID);
+			if (PreviewVID != FDynamicMesh3::InvalidID)
+			{
+				PreviewSelection.SoftSelectedVertices.Add(FGeoSelectionID::MeshVertex(PreviewVID).Encoded(), Pair.Value);
+			}
+		}
+	}
+
 	return PreviewSelection;
 }
 
@@ -191,6 +220,10 @@ static void RemapPreviewIDsToEditingMesh(
 		}
 	}
 }
+
+} // namespace SkeletalMeshEditingCacheSelector::Private
+
+using namespace SkeletalMeshEditingCacheSelector::Private;
 
 
 // ============================================================================
@@ -410,7 +443,7 @@ void FSkeletalMeshEditingCacheSelector::UpdateSoftSelection(
 	}
 
 	// With isolation: remap selection to preview space, run Dijkstra on preview mesh, remap results back
-	FGeometrySelection PreviewSelection = RemapSelectionToPreviewMesh(Selection, ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology());
+	FGeometrySelection PreviewSelection = RemapSelectionToPreviewMesh(Selection, ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
 	FBaseDynamicMeshSelector::UpdateSoftSelection(PreviewSelection, InSoftSelectionConfig);
 
 	// Remap soft-selected vertex IDs from preview space back to editing space
@@ -443,7 +476,7 @@ void FSkeletalMeshEditingCacheSelector::AccumulateSelectionElements(
 		return;
 	}
 
-	FGeometrySelection PreviewSelection = RemapSelectionToPreviewMesh(Selection, ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology());
+	FGeometrySelection PreviewSelection = RemapSelectionToPreviewMesh(Selection, ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
 
 	const FTransform UseWorldTransform = GetLocalToWorldTransform();
 	const FTransform* ApplyTransform = bTransformToWorld ? &UseWorldTransform : nullptr;
@@ -468,7 +501,7 @@ void FSkeletalMeshEditingCacheSelector::AccumulateSelectionBounds(
 		return;
 	}
 
-	FGeometrySelection PreviewSelection = RemapSelectionToPreviewMesh(Selection, ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology());
+	FGeometrySelection PreviewSelection = RemapSelectionToPreviewMesh(Selection, ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
 
 	FTransform UseTransform = bTransformToWorld ? GetLocalToWorldTransform() : FTransform::Identity;
 	FAxisAlignedBox3d TargetWorldBounds = FAxisAlignedBox3d::Empty();
@@ -508,7 +541,7 @@ void FSkeletalMeshEditingCacheSelector::GetSelectionFrame(
 		return;
 	}
 
-	FGeometrySelection PreviewSelection = RemapSelectionToPreviewMesh(Selection, ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology());
+	FGeometrySelection PreviewSelection = RemapSelectionToPreviewMesh(Selection, ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
 
 	if (PreviewSelection.TopologyType == EGeometryTopologyType::Polygroup)
 	{
@@ -572,7 +605,7 @@ void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaRaycast(
 	{
 		// Raycast into a temporary selection in preview-space, then remap final state and replace real selection.
 		FGeometrySelection TempSelection = RemapSelectionToPreviewMesh(
-			SelectionEditor.GetSelection(), ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology());
+			SelectionEditor.GetSelection(), ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
 		FGeometrySelectionEditor TempEditor;
 		TempEditor.Initialize(&TempSelection, true);
 
@@ -613,7 +646,7 @@ void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaRaycast_MeshTopology(
 	// Raycast into a temp selection in preview-space, then remap and apply to real selection.
 	// Initialize temp selection with current selection remapped to preview space so removal deltas work.
 	FGeometrySelection TempSelection = RemapSelectionToPreviewMesh(
-		SelectionEditor.GetSelection(), ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology());
+		SelectionEditor.GetSelection(), ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
 	FGeometrySelectionEditor TempEditor;
 	TempEditor.Initialize(&TempSelection, false);
 
@@ -683,7 +716,7 @@ void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaRaycast_GroupEdges(
 	// Raycast into temp selection in preview-space, then remap and apply.
 	// Seed with current selection remapped to preview space so removal deltas work.
 	FGeometrySelection TempSelection = RemapSelectionToPreviewMesh(
-		SelectionEditor.GetSelection(), ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology());
+		SelectionEditor.GetSelection(), ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
 	FGeometrySelectionEditor TempEditor;
 	TempEditor.Initialize(&TempSelection, true);
 
@@ -733,7 +766,7 @@ void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaShape(
 	// Shape-select into temp selection in preview-space, then remap and apply.
 	// Seed with current selection remapped to preview space so removal deltas work.
 	FGeometrySelection TempSelection = RemapSelectionToPreviewMesh(
-		SelectionEditor.GetSelection(), ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology());
+		SelectionEditor.GetSelection(), ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
 	FGeometrySelectionEditor TempEditor;
 	TempEditor.Initialize(&TempSelection, SelectionEditor.GetTopologyType() == EGeometryTopologyType::Polygroup);
 
@@ -849,6 +882,7 @@ void FSkeletalMeshEditingCacheSelector::CommitMeshTransform()
 	TargetMesh->ProcessMesh([&](const FDynamicMesh3& PreviewMesh)
 	{
 		Cache->HandleGeometryUpdate(PreviewMesh, MorphTargetName);
+		Cache->RequestDeformPreviewMesh();
 	});
 }
 
