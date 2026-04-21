@@ -830,7 +830,12 @@ function display_pass_hierarchy()
 				parent_event_scopes.push(scope);
 			}
 
-			html += `<a style="padding-left: ${10 + 16 * pass_event_scopes.length}px;" href="#display_pass;${pass_id}">${pass_data['EventName']}</a>`;
+			var timing_str = '';
+			if (pass_data['GPUDurationMs'] != null)
+			{
+				timing_str = `<span style="float:right; margin-right:8px; color:var(--a-txt-color-disabled);">${pass_data['GPUDurationMs'].toFixed(4)}ms</span>`;
+			}
+			html += `<a style="padding-left: ${10 + 16 * pass_event_scopes.length}px;" href="#display_pass;${pass_id}">${pass_data['EventName']}${timing_str}</a>`;
 		}
 	});
 	document.getElementById('pass_hierarchy').innerHTML = html;
@@ -883,7 +888,7 @@ class PassView extends IView
 		parent_dom.innerHTML = `
 			<div class="pass_title main_div">
 				<div id="pass_frame_list" style="display:none;"></div>
-				${this.pass_data['EventName']}
+				${this.pass_data['EventName']}${this.pass_data['GPUDurationMs'] != null ? `<span style="margin-left:16px; font-weight:normal; font-size:14px; color:var(--a-txt-color-disabled);">${this.pass_data['GPUDurationMs'].toFixed(4)} ms</span>` : ''}
 				<div class="button_list" style="display:inline-block;"><a href="#display_pass_parameters;${this.pass_id}">PassParameters</a></div>
 			</div>
 			<table width="100%">
@@ -5952,6 +5957,7 @@ function init_page()
 		for (var pass_id = 0; pass_id < g_passes.length; pass_id++)
 		{
 			g_passes[pass_id]['DrawCount'] = 0;
+			g_passes[pass_id]['GPUDurationMs'] = null;
 			if (!g_passes[pass_id]['EventName'])
 			{
 				g_passes[pass_id]['EventName'] = 'Unnamed pass';
@@ -5971,6 +5977,72 @@ function init_page()
 					}
 				}
 			});
+		}
+
+		if (does_file_exists('Base/PassTimings.json'))
+		{
+			try {
+				var pass_timings = load_json('Base/PassTimings.json');
+				if (pass_timings)
+				{
+					// Build two lookup structures:
+					//  - timing_by_path: exact full-path match (FNode tree path from the profiler)
+					//  - timings_by_name_queue: FIFO queue of timings per EventName, for passes whose
+					//    full path can't be reconstructed from ParentEventScopes (non-RDG breadcrumbs
+					//    in the chain get into the FNode tree but not into ParentEventScopes).
+					var timing_by_path = {};
+					var timings_by_name_queue = {};
+					pass_timings.forEach(function(timing) {
+						if (timing['FullPath'] != null)
+						{
+							timing_by_path[timing['FullPath']] = timing['GPUDurationMs'];
+						}
+						var name = timing['EventName'];
+						if (name)
+						{
+							if (!timings_by_name_queue[name]) { timings_by_name_queue[name] = []; }
+							timings_by_name_queue[name].push(timing['GPUDurationMs']);
+						}
+					});
+
+					for (var pass_id = 0; pass_id < g_passes.length; pass_id++)
+					{
+						var pass = g_passes[pass_id];
+						// Try exact full-path match first. ParentEventScopes is innermost-first with a
+						// synthetic "Frame N (Delta=Xs)" entry at the end; reverse and strip it.
+						var scopes = (pass['ParentEventScopes'] || []).slice().reverse();
+						if (scopes.length > 0 && typeof scopes[0] === 'string' && scopes[0].indexOf('Frame ') === 0)
+						{
+							scopes.shift();
+						}
+						var pass_path = scopes.concat([pass['EventName']]).join('/');
+						if (timing_by_path[pass_path] != null)
+						{
+							pass['GPUDurationMs'] = timing_by_path[pass_path];
+							// Also consume from the name queue so the fallback path stays aligned.
+							var queue = timings_by_name_queue[pass['EventName']];
+							if (queue)
+							{
+								var idx = queue.indexOf(timing_by_path[pass_path]);
+								if (idx >= 0) { queue.splice(idx, 1); }
+							}
+						}
+						else
+						{
+							// Fallback: consume the next timing that matches by EventName (FIFO).
+							// Works because both Passes.json and PassTimings.json are pre-order.
+							var queue = timings_by_name_queue[pass['EventName']];
+							if (queue && queue.length > 0)
+							{
+								pass['GPUDurationMs'] = queue.shift();
+							}
+						}
+					}
+				}
+			}
+			catch (e) {
+				add_console_event('log', 'PassTimings.json found but could not be parsed.');
+			}
 		}
 	}
 

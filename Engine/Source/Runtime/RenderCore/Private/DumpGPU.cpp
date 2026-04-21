@@ -25,6 +25,7 @@
 #include "RHIValidation.h"
 #include "RenderGraphPrivate.h"
 #include "RenderThreadTimeoutControl.h"
+#include "GPUProfiler.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDumpGPU, Log, All);
 
@@ -88,6 +89,15 @@ static TAutoConsoleVariable<int32> GDumpMaxStagingSize(
 static TAutoConsoleVariable<int32> GDumpGPUPassParameters(
 	TEXT("r.DumpGPU.PassParameters"), 1,
 	TEXT("Whether to dump the pass parameters."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> GDumpGPUProfile(
+	TEXT("r.DumpGPU.Profile"), -1,
+	TEXT("Whether to capture per-pass GPU timing via ProfileGPU and write it to PassTimings.json.\n")
+	TEXT(" -1: Auto — enabled when r.DumpGPU.FrameCount == 1, disabled otherwise (default)\n")
+	TEXT("  0: Force disabled\n")
+	TEXT("  1: Force enabled (captures only the first frame when FrameCount > 1)\n")
+	TEXT("When enabled, adds one extra (clean) profiling frame before the dump frame."),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> GDumpGPURedumpInputs(
@@ -278,6 +288,13 @@ public:
 	int32 PassesCount = 0;
 	TMap<const FRDGResource*, const FRDGPass*> LastResourceVersion;
 	TSet<const void*> IsDumpedToDisk;
+
+#if WITH_PROFILEGPU
+	/** Path to write PassTimings.json, captured by the async profiler callback. */
+	FString ProfileTimingOutputPath;
+	/** Resolved at BeginResourceDump: whether to capture ProfileGPU data for this dump. */
+	bool bProfileEnabled = false;
+#endif // WITH_PROFILEGPU
 
 	bool bOverrideFixedDeltaTime = false;
 	double PreviousFixedDeltaTime = 0.0f;
@@ -2057,6 +2074,10 @@ static FRDGResourceDumpContext* GRDGResourceDumpContext_RenderThread = nullptr;
 static float GNextDumpingRemainingTime = -1.0f;
 static int32 GNextDumpingRemaingFrames = -1;
 static FRDGResourceDumpContext* GNextRDGResourceDumpContext = nullptr;
+#if WITH_PROFILEGPU
+/** Set when a ProfileGPU trigger has been armed; Start() runs on the following TickEndFrame. */
+static bool GDumpGPUProfileArmed = false;
+#endif
 
 
 FString FRDGBuilder::BeginResourceDump(const TCHAR* Cmd, const TCHAR* Context)
@@ -2212,6 +2233,20 @@ FString FRDGBuilder::BeginResourceDump(const TCHAR* Cmd, const TCHAR* Context)
 
 	check(GNextRDGResourceDumpContext == nullptr);
 	GNextRDGResourceDumpContext = NewResourceDumpContext;
+
+#if WITH_PROFILEGPU
+	// Resolve the r.DumpGPU.Profile tri-state: -1 = auto (enable only for single-frame dumps).
+	const int32 ProfileCVar = GDumpGPUProfile.GetValueOnGameThread();
+	NewResourceDumpContext->bProfileEnabled =
+		NewResourceDumpContext->bEnableDiskWrite &&
+		((ProfileCVar > 0) || (ProfileCVar < 0 && NewResourceDumpContext->FrameCount == 1));
+	if (NewResourceDumpContext->bProfileEnabled)
+	{
+		NewResourceDumpContext->ProfileTimingOutputPath = NewResourceDumpContext->GetDumpFullPath(
+			FString(FRDGResourceDumpContext::kBaseDir) / TEXT("PassTimings.json"));
+	}
+#endif
+
 	if (GDumpGPUDelay.GetValueOnGameThread() > 0.0f)
 	{
 		GNextDumpingRemainingTime = GDumpGPUDelay.GetValueOnGameThread();
@@ -2409,6 +2444,12 @@ void FRDGResourceDumpContext::Finish()
 
 		FlushRenderingCommands();
 	}
+
+	// Note: PassTimings.json is written asynchronously by the profiler's EOP callback set up in Start
+#if WITH_PROFILEGPU
+	// Clear any stale callback.
+	UE::RHI::GPUProfiler::SetProfileCaptureCallback({});
+#endif
 
 	// Log information about the dump.
 	FString AbsDumpingDirectoryPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*DumpingDirectoryPath);
@@ -2975,29 +3016,62 @@ void TickEndFrame()
 	{
 		check(GRDGResourceDumpContext_GameThread == nullptr);
 
-		if (GNextDumpingRemainingTime > 0.0f)
+#if WITH_PROFILEGPU
+		// If profiling was armed on the previous tick, Start() runs this tick.
+		// The profiled frame is this tick (clean — FStartGPUDump enqueued by Start()
+		// runs AFTER scene rendering, so the dump context is not active during this
+		// frame's rendering).
+		if (GDumpGPUProfileArmed)
+		{
+			GDumpGPUProfileArmed = false;
+			GNextRDGResourceDumpContext->Start();
+			return;
+		}
+#endif
+
+		// When the delay expires, either trigger profiling (and defer Start() by one
+		// tick so the profiled frame is adjacent to the dump frame) or Start() immediately
+		// if profiling is disabled.
+		auto TriggerStart = []()
 		{
 			check(GNextRDGResourceDumpContext);
+#if WITH_PROFILEGPU
+			if (GNextRDGResourceDumpContext->bProfileEnabled)
+			{
+				UE::RHI::GPUProfiler::SetProfileCaptureCallback(
+					[OutputPath = GNextRDGResourceDumpContext->ProfileTimingOutputPath](FString&& Json)
+					{
+						FFileHelper::SaveStringToFile(Json, *OutputPath);
+					});
+				UE::RHI::GPUProfiler::ProfileNextFrame();
+				GDumpGPUProfileArmed = true;
+				return;
+			}
+#endif
+			GNextRDGResourceDumpContext->Start();
+		};
+
+		if (GNextDumpingRemainingTime > 0.0f)
+		{
 			GNextDumpingRemainingTime -= FApp::GetDeltaTime();
 			if (GNextDumpingRemainingTime <= 0.0)
 			{
 				GNextDumpingRemainingTime = -1.0f;
-				GNextRDGResourceDumpContext->Start();
+				TriggerStart();
 			}
 		}
 		else if (GNextDumpingRemaingFrames > 0)
 		{
-			check(GNextRDGResourceDumpContext);
 			GNextDumpingRemaingFrames -= 1;
 			if (GNextDumpingRemaingFrames <= 0)
 			{
 				GNextDumpingRemaingFrames = -1;
-				GNextRDGResourceDumpContext->Start();
+				TriggerStart();
 			}
 		}
 		else
 		{
-			GNextRDGResourceDumpContext->Start();
+			TriggerStart();
 		}
 	}
 }

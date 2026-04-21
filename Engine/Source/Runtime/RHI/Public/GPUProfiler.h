@@ -563,6 +563,20 @@ namespace UE::RHI::GPUProfiler
 	RHI_API bool IsProfiling();
 
 	RHI_API bool ShouldProfileNextFrame();
+
+#if WITH_PROFILEGPU
+	/** Callback invoked from the profiler's EOP task when a ProfileGPU frame completes.
+	 *  Receives the JSON array string of per-node timing data. Called on a worker thread. */
+	using FProfileCaptureCallback = TFunction<void(FString&&)>;
+
+	/** Sets a one-shot callback for the next completed profile frame.
+	 *  Automatically cleared after invocation. Thread-safe. */
+	RHI_API void SetProfileCaptureCallback(FProfileCaptureCallback Callback);
+
+	/** Triggers GPU profiling for the next frame via the standard frame-boundary mechanism.
+	 *  ShouldProfileNextFrame() will return true at the next RHIEndFrame. */
+	RHI_API void ProfileNextFrame();
+#endif // WITH_PROFILEGPU
 }
 
 //

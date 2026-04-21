@@ -22,6 +22,16 @@
 
 #define LOCTEXT_NAMESPACE "GpuProfiler"
 
+#if WITH_PROFILEGPU
+namespace UE::RHI::GPUProfiler
+{
+	static FProfileCaptureCallback GProfileCaptureCallback;
+	static FCriticalSection GProfileCaptureLock;
+	/** Accumulates per-queue JSON entries across queues in a single ProcessEvents call. Under GProfileCaptureLock. */
+	static TArray<FString> GProfileCaptureEntries;
+}
+#endif // WITH_PROFILEGPU
+
 enum class EGPUProfileSortMode
 {
 	Chronological,
@@ -1478,6 +1488,73 @@ namespace UE::RHI::GPUProfiler
 					}
 				#endif
 				}
+
+				/** Emits per-node JSON objects (without surrounding brackets) to OutEntries.
+				 *  QueueName is embedded in each entry so the viewer can distinguish which queue a pass ran on. */
+				void AppendJsonEntries(TArray<FString>& OutEntries, const TCHAR* QueueName) const
+				{
+					auto EscapeJson = [](const FString& In) -> FString
+					{
+						FString Out;
+						Out.Reserve(In.Len() + 8);
+						for (TCHAR Ch : In)
+						{
+							switch (Ch)
+							{
+							case TEXT('"'):  Out += TEXT("\\\""); break;
+							case TEXT('\\'): Out += TEXT("\\\\"); break;
+							case TEXT('\b'): Out += TEXT("\\b"); break;
+							case TEXT('\f'): Out += TEXT("\\f"); break;
+							case TEXT('\n'): Out += TEXT("\\n"); break;
+							case TEXT('\r'): Out += TEXT("\\r"); break;
+							case TEXT('\t'): Out += TEXT("\\t"); break;
+							default:
+								if (Ch < 0x20) { Out += FString::Printf(TEXT("\\u%04x"), (uint32)Ch); }
+								else           { Out += Ch; }
+								break;
+							}
+						}
+						return Out;
+					};
+
+					FString Path;
+					auto Recurse = [&](auto& Recurse, FNode* Node, int32 Depth, bool bIsRoot) -> void
+					{
+						if (!Node)
+						{
+							return;
+						}
+
+						int32 PathLenBefore = Path.Len();
+						if (!bIsRoot)
+						{
+							if (!Path.IsEmpty()) { Path += TEXT("/"); }
+							Path += Node->Name;
+						}
+
+						double DurationMs = Node->Inclusive.GetBusyMilliseconds();
+						if (!FMath::IsFinite(DurationMs))
+						{
+							DurationMs = 0.0;
+						}
+
+						OutEntries.Add(FString::Printf(
+							TEXT("    {\"EventName\": \"%s\", \"FullPath\": \"%s\", \"GPUDurationMs\": %.4f, \"Depth\": %d, \"Queue\": \"%s\"}"),
+							*EscapeJson(Node->Name),
+							*EscapeJson(Path),
+							DurationMs,
+							Depth,
+							QueueName));
+
+						for (FNode* Child : Node->Children)
+						{
+							Recurse(Recurse, Child, Depth + 1, false);
+						}
+
+						Path.LeftInline(PathLenBefore);
+					};
+					Recurse(Recurse, First, 0, true);
+				}
 			} Profile;
 		#endif
 
@@ -1759,6 +1836,18 @@ namespace UE::RHI::GPUProfiler
 				if (Profile.bProfileFrame)
 				{
 					Profile.LogTree(*this, Event.FrameNumber);
+
+					// If a capture callback is pending, accumulate this queue's tree entries.
+					// All queues contribute, accumulated entries are combined and the callback invoked once from the public
+					if (Profile.First && Profile.First->Children.Num() > 0)
+					{
+						FScopeLock ScopeLock(&GProfileCaptureLock);
+						if (GProfileCaptureCallback)
+						{
+							Profile.AppendJsonEntries(GProfileCaptureEntries, Queue.GetTypeString());
+						}
+					}
+
 					Profile = {};
 				}
 			#endif
@@ -2187,6 +2276,34 @@ namespace UE::RHI::GPUProfiler
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UE::RHI::GPUProfiler::ProcessEvents);
 		GGPUProfiler.ProcessEvents(EventStreams);
+
+#if WITH_PROFILEGPU
+		// If a capture callback is pending and queues accumulated entries during this
+		// ProcessEvents call, combine them into a single JSON array and fire the one-shot callback.
+		FProfileCaptureCallback PendingCallback;
+		FString CombinedJson;
+		{
+			FScopeLock ScopeLock(&GProfileCaptureLock);
+			if (GProfileCaptureCallback && GProfileCaptureEntries.Num() > 0)
+			{
+				CombinedJson = TEXT("[\n");
+				for (int32 Index = 0; Index < GProfileCaptureEntries.Num(); ++Index)
+				{
+					if (Index > 0) { CombinedJson += TEXT(",\n"); }
+					CombinedJson += GProfileCaptureEntries[Index];
+				}
+				CombinedJson += TEXT("\n]");
+				GProfileCaptureEntries.Reset();
+
+				PendingCallback = MoveTemp(GProfileCaptureCallback);
+				GProfileCaptureCallback = nullptr;
+			}
+		}
+		if (PendingCallback)
+		{
+			PendingCallback(MoveTemp(CombinedJson));
+		}
+#endif
 	}
 
 	void InitializeQueues(TConstArrayView<FQueue> Queues)
@@ -2195,13 +2312,18 @@ namespace UE::RHI::GPUProfiler
 	}
 
 #if WITH_PROFILEGPU
+	RHI_API void ProfileNextFrame()
+	{
+		GGPUProfiler.IsProfilingRefCount += GGPUProfiler.QueueStates.Num();
+		GGPUProfiler.TriggerProfileRefCount++;
+	}
+
 	static FAutoConsoleCommand GCommand_ProfileGPU(
 		TEXT("ProfileGPU"),
 		TEXT("Captures statistics about a frame of GPU work and prints the results to the log."),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
-			GGPUProfiler.IsProfilingRefCount += GGPUProfiler.QueueStates.Num();
-			GGPUProfiler.TriggerProfileRefCount++;
+			ProfileNextFrame();
 		}));
 #endif // WITH_PROFILEGPU
 
@@ -2226,6 +2348,33 @@ namespace UE::RHI::GPUProfiler
 
 		return false;
 	}
+
+#if WITH_PROFILEGPU
+	RHI_API void SetProfileCaptureCallback(FProfileCaptureCallback Callback)
+	{
+		FScopeLock ScopeLock(&GProfileCaptureLock);
+		GProfileCaptureCallback = MoveTemp(Callback);
+
+		// Warn if no Graphics queue at index 0 exists — the callback will never fire.
+		if (GProfileCaptureCallback)
+		{
+			bool bHasGraphicsQueue0 = false;
+			for (auto const& [Queue, QueueStatePtr] : GGPUProfiler.QueueStates)
+			{
+				if (Queue.Type == FQueue::EType::Graphics && Queue.Index == 0)
+				{
+					bHasGraphicsQueue0 = true;
+					break;
+				}
+			}
+			if (!bHasGraphicsQueue0)
+			{
+				UE_LOG(LogRHI, Warning, TEXT("SetProfileCaptureCallback: no Graphics queue at index 0 exists; callback will never fire."));
+			}
+		}
+	}
+
+#endif // WITH_PROFILEGPU
 }
 
 RHI_API FRHIGPUFrameTimeHistory GRHIGPUFrameTimeHistory;
