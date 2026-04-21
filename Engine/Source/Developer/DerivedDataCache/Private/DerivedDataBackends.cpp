@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Containers/StringView.h"
+#include "DerivedDataCacheKeyFilter.h"
 #include "DerivedDataCacheMaintainer.h"
 #include "DerivedDataCacheMethod.h"
 #include "DerivedDataCachePrivate.h"
@@ -55,7 +56,8 @@ namespace UE::DerivedData
 
 ILegacyCacheStore* CreateCacheStoreAsync(ICacheStoreOwner& Owner, ILegacyCacheStore* InnerBackend, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
 ILegacyCacheStore* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, ICacheStoreMaintainer*& OutMaintainer, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
-ICacheStoreOwner* CreateCacheStoreThrottle(ICacheStoreOwner& OuterOwner, uint32 LatencyMS, uint32 MaxBytesPerSecond);
+ICacheStoreOwner* CreateCacheStoreThrottle(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
+ICacheStoreOwner* CreateCacheStoreDebug(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 ILegacyCacheStore* CreateCacheStoreVerify(ILegacyCacheStore* InnerCache, bool bPutOnError);
 ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache, ICacheStoreOwner& Owner);
 
@@ -174,22 +176,27 @@ private:
 			Entry.RemoveFromStart(TEXT("("));
 			Entry.RemoveFromEnd(TEXT(")"));
 
-			// Check for throttle parameters and create a throttle owner if needed.
-			uint32 LatencyMS = 0;
-			FParse::Value(*Entry, TEXT("LatencyMS="), LatencyMS);
-			uint32 MaxBytesPerSecond = 0;
-			FParse::Value(*Entry, TEXT("MaxBytesPerSecond="), MaxBytesPerSecond);
-
 			ICacheStoreOwner* NodeOwner = Hierarchy;
-			ICacheStoreOwner* ThrottleOwner = nullptr;
-			if (LatencyMS != 0 || MaxBytesPerSecond != 0)
+
+			// Create a throttle owner if throttle options are specified for this cache store.
+			ICacheStoreOwner* ThrottleOwner = CreateCacheStoreThrottle(*StoreName, *Entry, *NodeOwner);
+			if (ThrottleOwner)
 			{
-				NodeOwner = ThrottleOwner = CreateCacheStoreThrottle(*NodeOwner, LatencyMS, MaxBytesPerSecond);
+				NodeOwner = ThrottleOwner;
 			}
+
+			// Create a debug owner if debug options are specified for this cache store.
+			ICacheStoreOwner* DebugOwner = CreateCacheStoreDebug(*StoreName, *Entry, *NodeOwner);
+			if (DebugOwner)
+			{
+				NodeOwner = DebugOwner;
+			}
+
 			ON_SCOPE_EXIT
 			{
-				if (ThrottleOwner && !InParsedNodes.Contains(StoreName))
+				if (!InParsedNodes.Contains(StoreName))
 				{
+					delete DebugOwner;
 					delete ThrottleOwner;
 				}
 			};
@@ -951,91 +958,6 @@ FDerivedDataBackend* FDerivedDataBackend::CreateStatic()
 FDerivedDataBackend& FDerivedDataBackend::GetStatic()
 {
 	return FDerivedDataBackendStaticGraph::GetStatic();
-}
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-enum class EBackendDebugKeyState
-{
-	None,
-	HitGet,
-	MissGet,
-};
-
-struct Private::FBackendDebugMissState
-{
-	FCriticalSection Lock;
-	TMap<FCacheKey, EBackendDebugKeyState> Keys;
-};
-
-FBackendDebugOptions::FBackendDebugOptions()
-{
-	SimulateMissState = MakePimpl<Private::FBackendDebugMissState>();
-}
-
-/**
- * Parse debug options for the provided node name. Returns true if any options were specified
- */
-bool FBackendDebugOptions::ParseFromTokens(FBackendDebugOptions& OutOptions, const TCHAR* InNodeName, const TCHAR* InInputTokens)
-{
-	// Check if the input stream has any DDC options for this node.
-	TStringBuilder<64> Prefix(InPlace, TEXTVIEW("-DDC-"), InNodeName, '-');
-	if (UE::String::FindFirst(InInputTokens, Prefix, ESearchCase::IgnoreCase) == INDEX_NONE)
-	{
-		return false;
-	}
-
-	// Look for -DDC-Local-MissRate=, -DDC-Shared-MissRate=, etc.
-	float MissRate = 0.0f;
-	FParse::Value(InInputTokens, *WriteToString<64>(Prefix, TEXTVIEW("MissRate=")), MissRate);
-
-	// Look for -DDC-Local-MissTypes=AnimSeq+Audio, -DDC-Shared-MissTypes=AnimSeq+Audio, etc.
-	// Look for -DDC-Local-MissKeys=StaticMesh/<Hash>+Texture/<Hash>, -DDC-Shared-MissKeys=StaticMesh/<Hash>+Texture/<Hash>, etc.
-	OutOptions.SimulateMissFilter = FCacheKeyFilter::Parse(InInputTokens,
-		*WriteToString<64>(Prefix, TEXTVIEW("MissTypes=")),
-		*WriteToString<64>(Prefix, TEXTVIEW("MissKeys=")), MissRate);
-
-	// Look for -DDC-Local-MissSalt=, -DDC-Shared-MissSalt=, etc.
-	uint32 Salt = 0;
-	if (FParse::Value(InInputTokens, *WriteToString<64>(Prefix, TEXTVIEW("MissSalt=")), Salt))
-	{
-		OutOptions.SimulateMissFilter.SetSalt(Salt);
-	}
-
-	UE_CLOGF(OutOptions.SimulateMissFilter.RequiresSalt(), LogDerivedDataCache, Display,
-		"%ls: Using salt %lsMissSalt=%u to filter cache keys to simulate misses on.",
-		InNodeName, *Prefix, OutOptions.SimulateMissFilter.GetSalt());
-
-	return true;
-}
-
-bool FBackendDebugOptions::ShouldSimulatePutMiss(const FCacheKey& Key)
-{
-	if (!SimulateMissFilter.IsMatch(Key))
-	{
-		return false;
-	}
-
-	Private::FBackendDebugMissState& State = *SimulateMissState.Get();
-	const uint32 KeyHash = GetTypeHash(Key);
-
-	FScopeLock Lock(&State.Lock);
-	State.Keys.AddByHash(KeyHash, Key, EBackendDebugKeyState::HitGet);
-	return false;
-}
-
-bool FBackendDebugOptions::ShouldSimulateGetMiss(const FCacheKey& Key)
-{
-	if (!SimulateMissFilter.IsMatch(Key))
-	{
-		return false;
-	}
-
-	Private::FBackendDebugMissState& State = *SimulateMissState.Get();
-	const uint32 KeyHash = GetTypeHash(Key);
-
-	FScopeLock Lock(&State.Lock);
-	return State.Keys.FindOrAddByHash(KeyHash, Key, EBackendDebugKeyState::MissGet) == EBackendDebugKeyState::MissGet;
 }
 
 } // UE::DerivedData

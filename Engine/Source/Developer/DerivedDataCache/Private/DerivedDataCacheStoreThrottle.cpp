@@ -7,6 +7,7 @@
 #include "DerivedDataCacheStoreProxy.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/Parse.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include <atomic>
 
@@ -21,15 +22,21 @@ namespace UE::DerivedData
 class FCacheStoreThrottle final : public FCacheStoreProxy
 {
 public:
-	FCacheStoreThrottle(ICacheStoreOwner& InOuterOwner, uint32 InLatencyMS, uint32 InMaxBytesPerSecond)
-		: FCacheStoreProxy(InOuterOwner)
-		, Latency(float(InLatencyMS) / 1000.0f)
-		, MaxBytesPerSecond(InMaxBytesPerSecond)
+	static FCacheStoreThrottle* TryCreate(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 	{
+		uint32 LatencyMS = 0;
+		FParse::Value(Config, TEXT("LatencyMS="), LatencyMS);
+		uint32 MaxBytesPerSecond = 0;
+		FParse::Value(Config, TEXT("MaxBytesPerSecond="), MaxBytesPerSecond);
+		if (LatencyMS != 0 || MaxBytesPerSecond != 0)
+		{
+			return new FCacheStoreThrottle(Owner, LatencyMS, MaxBytesPerSecond);
+		}
+		return nullptr;
 	}
 
 	void Put(
-		const TConstArrayView<FCachePutRequest> Requests,
+		TConstArrayView<FCachePutRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCachePutComplete&& OnComplete) final
 	{
@@ -55,7 +62,7 @@ public:
 	}
 
 	void Get(
-		const TConstArrayView<FCacheGetRequest> Requests,
+		TConstArrayView<FCacheGetRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCacheGetComplete&& OnComplete) final
 	{
@@ -68,7 +75,7 @@ public:
 	}
 
 	void PutValue(
-		const TConstArrayView<FCachePutValueRequest> Requests,
+		TConstArrayView<FCachePutValueRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCachePutValueComplete&& OnComplete) final
 	{
@@ -94,7 +101,7 @@ public:
 	}
 
 	void GetValue(
-		const TConstArrayView<FCacheGetValueRequest> Requests,
+		TConstArrayView<FCacheGetValueRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCacheGetValueComplete&& OnComplete) final
 	{
@@ -107,7 +114,7 @@ public:
 	}
 
 	void GetChunks(
-		const TConstArrayView<FCacheGetChunkRequest> Requests,
+		TConstArrayView<FCacheGetChunkRequest> Requests,
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final
 	{
@@ -143,6 +150,13 @@ private:
 		}
 	};
 
+	explicit FCacheStoreThrottle(ICacheStoreOwner& InOuterOwner, uint32 InLatencyMS, uint32 InMaxBytesPerSecond)
+		: FCacheStoreProxy(InOuterOwner)
+		, Latency(float(InLatencyMS) / 1000.0f)
+		, MaxBytesPerSecond(InMaxBytesPerSecond)
+	{
+	}
+
 	FThrottlingState EnterThrottlingScope()
 	{
 		if (Latency > 0)
@@ -168,14 +182,14 @@ private:
 		}
 	}
 
-	float Latency;
-	uint32 MaxBytesPerSecond;
+	const float Latency;
+	const uint32 MaxBytesPerSecond;
 	std::atomic<uint64> TotalBytesTransferred{0};
 };
 
-ICacheStoreOwner* CreateCacheStoreThrottle(ICacheStoreOwner& OuterOwner, uint32 LatencyMS, uint32 MaxBytesPerSecond)
+ICacheStoreOwner* CreateCacheStoreThrottle(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
-	return new FCacheStoreThrottle(OuterOwner, LatencyMS, MaxBytesPerSecond);
+	return FCacheStoreThrottle::TryCreate(Name, Config, Owner);
 }
 
 } // UE::DerivedData
