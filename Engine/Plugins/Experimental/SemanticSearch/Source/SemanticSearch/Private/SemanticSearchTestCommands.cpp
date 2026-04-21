@@ -335,7 +335,7 @@ static FAutoConsoleCommand ShowAssetCaptionCommand(
 		}
 
 		const bool bDispatched = FAssetProcessorManager::Get().GetIndexingData(AssetData,
-			[AssetPath = Args[0]](FAssetIndexingResult&& Result, FString&& Error) mutable
+			[AssetPath = Args[0]](FAssetIndexingResult&& Result, FString&& Error, EAssetIndexFailureReason Reason) mutable
 			{
 				if (!Error.IsEmpty())
 				{

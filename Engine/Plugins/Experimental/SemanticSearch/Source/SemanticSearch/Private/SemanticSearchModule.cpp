@@ -128,6 +128,11 @@ FString FSemanticSearchModule::GetSavedIndexPath()
 	return FPaths::ProjectSavedDir() / TEXT("SemanticSearch") / TEXT("SearchIndex.bin");
 }
 
+FString FSemanticSearchModule::GetPreProcessorFailedPath()
+{
+	return FPaths::ProjectSavedDir() / TEXT("SemanticSearch") / TEXT("PreProcessorFailed.bin");
+}
+
 FSemanticSearchModule& FSemanticSearchModule::Get()
 {
 	static const FName ModuleName(TEXT("SemanticSearch"));
@@ -153,6 +158,9 @@ void FSemanticSearchModule::StartupModule()
 	{
 		Index.EnsureInitialized(RegisteredEmbeddingProvider->GetEmbeddingDimension());
 	}
+
+	// Sidecar: load permanent pre-processor failures. Missing file is normal on first run.
+	Index.LoadPreProcessorFailedFromFile(GetPreProcessorFailedPath());
 
 	Index.StartCommandQueue();
 
@@ -180,6 +188,7 @@ void FSemanticSearchModule::ShutdownModule()
 	{
 		GEditor->GetTimerManager()->ClearTimer(DismissTimerHandle);
 		GEditor->GetTimerManager()->ClearTimer(PeriodicSaveTimerHandle);
+		GEditor->GetTimerManager()->ClearTimer(PendingOpTimeoutHandle);
 		for (TPair<FName, FTimerHandle>& Pair : PendingPackageSavedTimers)
 		{
 			GEditor->GetTimerManager()->ClearTimer(Pair.Value);
@@ -223,14 +232,18 @@ void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bB
 		FIoHash CodebookHash = Index.GetCachedCodebookHash();
 
 		bStarted = FAssetProcessorManager::Get().GetQuantizedIndexingData(AssetData, CodebookHash,
-			[Asset = FAssetData(AssetData), CurIndexId, CapturedEpoch](FAssetIndexingResult&& Result, FString&& Error) mutable
+			[Asset = FAssetData(AssetData), CurIndexId, CapturedEpoch](FAssetIndexingResult&& Result, FString&& Error, EAssetIndexFailureReason Reason) mutable
 			{
 				if (!Error.IsEmpty() || Result.QuantizedCodes.IsEmpty())
 				{
-					UE_LOGF(LogSemanticSearch, Warning, "Failed to get quantized codes for %ls: %ls",
-						*Asset.GetObjectPathString(), Error.IsEmpty() ? TEXT("empty result") : *Error);
-					FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset), CurIndexId);
-					FSemanticSearchModule::Get().OnIndexingFinished(false, CapturedEpoch);
+					// Only mark failed when we have a classified reason. None = cancel / cache miss — not a failure.
+					if (Reason != EAssetIndexFailureReason::None)
+					{
+						UE_LOGF(LogSemanticSearch, Warning, "Failed to get quantized codes for %ls: %ls",
+							*Asset.GetObjectPathString(), Error.IsEmpty() ? TEXT("empty result") : *Error);
+						FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset), Reason, CurIndexId);
+					}
+					FSemanticSearchModule::Get().OnIndexingFinished(false, CapturedEpoch, Reason);
 					return;
 				}
 
@@ -243,18 +256,22 @@ void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bB
 	else
 	{
 		bStarted = FAssetProcessorManager::Get().GetIndexingData(AssetData,
-			[Asset = FAssetData(AssetData), bBuildOnMiss, CurIndexId, CapturedEpoch](FAssetIndexingResult&& Result, FString&& Error) mutable
+			[Asset = FAssetData(AssetData), bBuildOnMiss, CurIndexId, CapturedEpoch](FAssetIndexingResult&& Result, FString&& Error, EAssetIndexFailureReason Reason) mutable
 			{
 				if (!Error.IsEmpty() || Result.Embedding.IsEmpty())
 				{
-					if (bBuildOnMiss)
+					// Only mark failed when we have a classified reason. None = cancel / cache miss — not a failure.
+					if (Reason != EAssetIndexFailureReason::None)
 					{
-						UE_LOGF(LogSemanticSearch, Warning, "Indexing failed for %ls: %ls",
-							*Asset.GetObjectPathString(),
-							Error.IsEmpty() ? TEXT("empty embedding") : *Error);
+						if (bBuildOnMiss)
+						{
+							UE_LOGF(LogSemanticSearch, Warning, "Indexing failed for %ls: %ls",
+								*Asset.GetObjectPathString(),
+								Error.IsEmpty() ? TEXT("empty embedding") : *Error);
+						}
+						FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset), Reason, CurIndexId);
 					}
-					FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset), CurIndexId);
-					FSemanticSearchModule::Get().OnIndexingFinished(false, CapturedEpoch);
+					FSemanticSearchModule::Get().OnIndexingFinished(false, CapturedEpoch, Reason);
 					return;
 				}
 
@@ -275,36 +292,49 @@ void FSemanticSearchModule::OnAssetAdded(const FAssetData& AssetData)
 {
 	if (AssetData.IsRedirector() || !IsInIndexedFolder(AssetData)) { return; }
 
-	if (LoadedPackageHashes.IsEmpty())
-	{
-		const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
-		UE_LOGF(LogSemanticSearch, Log, "OnAssetAdded: %ls", *AssetData.GetObjectPathString());
-		TriggerIndexing(AssetData, Settings && Settings->bBuildUncachedOnStartup);
-		return;
-	}
-
-	// Check staleness asynchronously via consumer thread
 	const int64 ID = GetAssetIndexID(AssetData);
-	FHybridSearchIndex::Get().ContainsAsync({ID},
-		[this, AssetData = FAssetData(AssetData), ID](TSet<int64>&& ContainedIDs)
+
+	// Skip assets already known to have failed (in either bucket). The retry button — and only the
+	// retry button — can pull retryable failures back into indexing; OnAssetAdded is an auto-retry
+	// path that the user asked to NOT do.
+	FHybridSearchIndex::Get().IsFailedAsync({ID},
+		[this, AssetData = FAssetData(AssetData), ID](TSet<int64>&& FailedIDs)
 		{
-			if (ContainedIDs.Contains(ID))
+			if (FailedIDs.Contains(ID))
 			{
-				// Already in index — check staleness via loaded hashes
-				FIoHash StoredHash;
-				if (LoadedPackageHashes.RemoveAndCopyValue(ID, StoredHash))
-				{
-					FIoHash CurrentHash = GetPackageSavedHash(AssetData);
-					if (StoredHash == CurrentHash)
-					{
-						return; // Up to date, skip
-					}
-				}
+				return;
 			}
 
-			const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
-			UE_LOGF(LogSemanticSearch, Log, "OnAssetAdded: %ls", *AssetData.GetObjectPathString());
-			TriggerIndexing(AssetData, Settings && Settings->bBuildUncachedOnStartup);
+			if (LoadedPackageHashes.IsEmpty())
+			{
+				const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+				UE_LOGF(LogSemanticSearch, Log, "OnAssetAdded: %ls", *AssetData.GetObjectPathString());
+				TriggerIndexing(AssetData, Settings && Settings->bBuildUncachedOnStartup);
+				return;
+			}
+
+			// Check staleness asynchronously via consumer thread
+			FHybridSearchIndex::Get().ContainsAsync({ID},
+				[this, AssetData, ID](TSet<int64>&& ContainedIDs)
+				{
+					if (ContainedIDs.Contains(ID))
+					{
+						// Already in index — check staleness via loaded hashes
+						FIoHash StoredHash;
+						if (LoadedPackageHashes.RemoveAndCopyValue(ID, StoredHash))
+						{
+							FIoHash CurrentHash = GetPackageSavedHash(AssetData);
+							if (StoredHash == CurrentHash)
+							{
+								return; // Up to date, skip
+							}
+						}
+					}
+
+					const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+					UE_LOGF(LogSemanticSearch, Log, "OnAssetAdded: %ls", *AssetData.GetObjectPathString());
+					TriggerIndexing(AssetData, Settings && Settings->bBuildUncachedOnStartup);
+				});
 		});
 }
 
@@ -460,6 +490,8 @@ void FSemanticSearchModule::IndexAssets(TConstArrayView<FAssetData> Assets)
 
 	if (Filtered.IsEmpty())
 	{
+		// Release the pending-op flag set by a UI handler so the button can be clicked again.
+		ClearIndexingPending();
 		return;
 	}
 	ApplyHttpOverrides();
@@ -476,14 +508,17 @@ void FSemanticSearchModule::IndexAssets(TConstArrayView<FAssetData> Assets)
 		FIoHash CodebookHash = Index.GetCachedCodebookHash();
 
 		FAssetProcessorManager::Get().BatchGetQuantizedIndexingData(Filtered, CodebookHash,
-			[this, CurIndexId, CapturedEpoch](const FAssetData& Asset, FAssetIndexingResult&& Result, FString&& Error)
+			[this, CurIndexId, CapturedEpoch](const FAssetData& Asset, FAssetIndexingResult&& Result, FString&& Error, EAssetIndexFailureReason Reason)
 			{
 				if (!Error.IsEmpty() || Result.QuantizedCodes.IsEmpty())
 				{
-					UE_LOGF(LogSemanticSearch, Warning, "Failed to get quantized codes for %ls: %ls",
-						*Asset.GetObjectPathString(), Error.IsEmpty() ? TEXT("empty result") : *Error);
-					FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset), CurIndexId);
-					OnIndexingFinished(false, CapturedEpoch);
+					if (Reason != EAssetIndexFailureReason::None)
+					{
+						UE_LOGF(LogSemanticSearch, Warning, "Failed to get quantized codes for %ls: %ls",
+							*Asset.GetObjectPathString(), Error.IsEmpty() ? TEXT("empty result") : *Error);
+						FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset), Reason, CurIndexId);
+					}
+					OnIndexingFinished(false, CapturedEpoch, Reason);
 					return;
 				}
 
@@ -496,15 +531,18 @@ void FSemanticSearchModule::IndexAssets(TConstArrayView<FAssetData> Assets)
 	else
 	{
 		FAssetProcessorManager::Get().BatchGetIndexingData(Filtered,
-			[this, CurIndexId, CapturedEpoch](const FAssetData& Asset, FAssetIndexingResult&& Result, FString&& Error)
+			[this, CurIndexId, CapturedEpoch](const FAssetData& Asset, FAssetIndexingResult&& Result, FString&& Error, EAssetIndexFailureReason Reason)
 			{
 				if (!Error.IsEmpty() || Result.Embedding.IsEmpty())
 				{
-					UE_LOGF(LogSemanticSearch, Warning, "Indexing failed for %ls: %ls",
-						*Asset.GetObjectPathString(),
-						Error.IsEmpty() ? TEXT("empty embedding") : *Error);
-					FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset), CurIndexId);
-					OnIndexingFinished(false, CapturedEpoch);
+					if (Reason != EAssetIndexFailureReason::None)
+					{
+						UE_LOGF(LogSemanticSearch, Warning, "Indexing failed for %ls: %ls",
+							*Asset.GetObjectPathString(),
+							Error.IsEmpty() ? TEXT("empty embedding") : *Error);
+						FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset), Reason, CurIndexId);
+					}
+					OnIndexingFinished(false, CapturedEpoch, Reason);
 					return;
 				}
 
@@ -518,6 +556,7 @@ void FSemanticSearchModule::IndexAssets(TConstArrayView<FAssetData> Assets)
 
 void FSemanticSearchModule::OnIndexingStarted()
 {
+	ClearIndexingPending();
 	++IndexingTotal;
 
 	if (!ProgressHandle.IsValid())
@@ -541,6 +580,7 @@ void FSemanticSearchModule::OnIndexingStarted()
 
 void FSemanticSearchModule::OnBatchIndexingStarted(int32 Count)
 {
+	ClearIndexingPending();
 	IndexingTotal += Count;
 
 	if (!ProgressHandle.IsValid())
@@ -562,13 +602,13 @@ void FSemanticSearchModule::OnBatchIndexingStarted(int32 Count)
 	}
 }
 
-void FSemanticSearchModule::OnIndexingFinished(bool bSuccess, uint32 Epoch)
+void FSemanticSearchModule::OnIndexingFinished(bool bSuccess, uint32 Epoch, EAssetIndexFailureReason Reason)
 {
 	if (!ProgressHandle.IsValid())
 	{
 		return;
 	}
-	AsyncTask(ENamedThreads::GameThread, [this, bSuccess, Epoch]()
+	AsyncTask(ENamedThreads::GameThread, [this, bSuccess, Epoch, Reason]()
 	{
 		if (Epoch != IndexingEpoch)
 		{
@@ -579,17 +619,26 @@ void FSemanticSearchModule::OnIndexingFinished(bool bSuccess, uint32 Epoch)
 		{
 			++IndexingCompleted;
 		}
+		else if (Reason == EAssetIndexFailureReason::PreProcessor)
+		{
+			++IndexingPreProcessorFailed;
+		}
 		else
 		{
+			// Provider failures and the None-fallback outcomes (cancel, cache miss) both land here.
+			// Keeping None-reason outcomes out of the progress chip entirely would require propagating
+			// Reason through every OnIndexingFinished site; for now they count as "Failed" (matches
+			// historical behavior for the non-failure cases).
 			++IndexingFailed;
 		}
 
-		if ((IndexingCompleted + IndexingFailed) % 50 == 0)
+		const int32 DoneCount = IndexingCompleted + IndexingFailed + IndexingPreProcessorFailed;
+		if (DoneCount % 50 == 0)
 		{
 			FHybridSearchIndex::Get().OnIndexChanged().Broadcast(true);
 		}
 
-		if (IndexingCompleted + IndexingFailed >= IndexingTotal && GEditor)
+		if (DoneCount >= IndexingTotal && GEditor)
 		{
 			ResetHttpOverrides();
 			GEditor->GetTimerManager()->SetTimer(DismissTimerHandle,
@@ -606,20 +655,26 @@ void FSemanticSearchModule::UpdateProgressNotification()
 		return;
 	}
 
-	FString Text;
-	if (IndexingFailed > 0)
+	const int32 DoneCount = IndexingCompleted + IndexingFailed + IndexingPreProcessorFailed;
+
+	// Keep the text short — the Slate progress notification has a narrow fixed width
+	// and longer formats (e.g. " | Failed N | Errors M") overflow the widget.
+	FString Text = FString::Printf(TEXT("Indexed %d/%d"), IndexingCompleted, IndexingTotal);
+	if (IndexingFailed > 0 && IndexingPreProcessorFailed > 0)
 	{
-		Text = FString::Printf(TEXT("Indexing %d/%d | Failed %d"),
-			IndexingCompleted + IndexingFailed, IndexingTotal, IndexingFailed);
+		Text += FString::Printf(TEXT(" (%d failed, %d errors)"), IndexingFailed, IndexingPreProcessorFailed);
 	}
-	else
+	else if (IndexingFailed > 0)
 	{
-		Text = FString::Printf(TEXT("Indexed %d/%d"),
-			IndexingCompleted, IndexingTotal);
+		Text += FString::Printf(TEXT(" (%d failed)"), IndexingFailed);
+	}
+	else if (IndexingPreProcessorFailed > 0)
+	{
+		Text += FString::Printf(TEXT(" (%d errors)"), IndexingPreProcessorFailed);
 	}
 
 	FSlateNotificationManager::Get().UpdateProgressNotification(
-		ProgressHandle, IndexingCompleted + IndexingFailed, IndexingTotal,
+		ProgressHandle, DoneCount, IndexingTotal,
 		FText::FromString(Text));
 }
 
@@ -644,6 +699,7 @@ void FSemanticSearchModule::DismissProgressNotification()
 	IndexingTotal = 0;
 	IndexingCompleted = 0;
 	IndexingFailed = 0;
+	IndexingPreProcessorFailed = 0;
 
 	FHybridSearchIndex::Get().OnIndexChanged().Broadcast(true);
 }
@@ -667,6 +723,7 @@ void FSemanticSearchModule::ResetProgressState()
 	IndexingCompleted = 0;
 	IndexingFailed = 0;
 	ResetHttpOverrides();
+	IndexingPreProcessorFailed = 0;
 }
 
 void FSemanticSearchModule::OnFilesLoaded()
@@ -689,11 +746,13 @@ void FSemanticSearchModule::OnFilesLoaded()
 	// 	LoadedPackageHashes.Empty();
 	// }
 
+	// Purge of stale pre-processor-failed IDs is folded into the SaveIndex pass below — that pass
+	// already enumerates the AssetRegistry, so we piggyback on it instead of scanning twice.
 	SaveIndex();
 	// Start periodic save timer
 	if (GEditor)
 	{
-		static constexpr float PeriodicSaveIntervalSeconds = 300.0f; // 5 minutes
+		static constexpr float PeriodicSaveIntervalSeconds = 3600.0f; // 1 hour
 		GEditor->GetTimerManager()->SetTimer(PeriodicSaveTimerHandle,
 			FTimerDelegate::CreateRaw(this, &FSemanticSearchModule::SaveIndex),
 			PeriodicSaveIntervalSeconds, /*bLoop=*/true);
@@ -707,9 +766,47 @@ FSemanticSearchIndexStats FSemanticSearchModule::GetIndexStats() const
 	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
 	Stats.IndexType = Settings ? Settings->IndexType : ESemanticSearchIndexType::Flat;
 	Stats.SupportedAssetCount = FAssetProcessorManager::Get().GetSupportedAssetCount();
-	Stats.bIsIndexing = ProgressHandle.IsValid() && IndexingTotal > 0 && (IndexingCompleted + IndexingFailed) < IndexingTotal;
+	const bool bActivelyIndexing = ProgressHandle.IsValid() && IndexingTotal > 0
+		&& (IndexingCompleted + IndexingFailed + IndexingPreProcessorFailed) < IndexingTotal;
+	// Treat the brief "click received, async work in flight but progress not started yet" window
+	// as busy too, so buttons don't feel unresponsive while the op spins up.
+	Stats.bIsIndexing = bActivelyIndexing || bHasPendingIndexingOp;
 
 	return Stats;
+}
+
+void FSemanticSearchModule::SetIndexingPending()
+{
+	check(IsInGameThread());
+	bHasPendingIndexingOp = true;
+
+	// Safety timeout — if no indexing actually kicks off (e.g. button handler hits an empty-list
+	// early return), clear the pending flag so the UI doesn't stay stuck in "busy" state.
+	if (GEditor)
+	{
+		GEditor->GetTimerManager()->ClearTimer(PendingOpTimeoutHandle);
+		GEditor->GetTimerManager()->SetTimer(PendingOpTimeoutHandle,
+			FTimerDelegate::CreateRaw(this, &FSemanticSearchModule::ClearIndexingPending),
+			5.0f, /*bLoop=*/false);
+	}
+
+	// Broadcast so the CB toolbar re-evaluates IsEnabled predicates this frame.
+	FHybridSearchIndex::Get().OnIndexChanged().Broadcast(true);
+}
+
+void FSemanticSearchModule::ClearIndexingPending()
+{
+	check(IsInGameThread());
+	if (!bHasPendingIndexingOp)
+	{
+		return;
+	}
+	bHasPendingIndexingOp = false;
+	if (GEditor)
+	{
+		GEditor->GetTimerManager()->ClearTimer(PendingOpTimeoutHandle);
+	}
+	FHybridSearchIndex::Get().OnIndexChanged().Broadcast(true);
 }
 
 void FSemanticSearchModule::CancelIndexing()
@@ -737,6 +834,8 @@ void FSemanticSearchModule::CancelIndexing()
 	IndexingCompleted = 0;
 	IndexingFailed = 0;
 	ResetHttpOverrides();
+	IndexingPreProcessorFailed = 0;
+	ClearIndexingPending();
 
 	UE_LOG(LogSemanticSearch, Log, TEXT("CancelIndexing: Canceled all tasks (IndexId=%u)"),
 		FHybridSearchIndex::Get().GetIndexId());
@@ -991,10 +1090,54 @@ void FSemanticSearchModule::IndexAllAssets(bool bForceBuild)
 
 	if (AssetsToIndex.IsEmpty())
 	{
+		ClearIndexingPending();
 		FHybridSearchIndex::Get().OnIndexChanged().Broadcast(true);
 		return;
 	}
 	ApplyHttpOverrides();
+
+	// Drop previously-failed assets from the auto-retry path. Retryable failures were cleared on
+	// restart (not persisted) so those are naturally absent; pre-processor failures persist and
+	// are deliberately skipped here — only explicit user actions (force-rebuild / switch / retrain)
+	// clear the pre-processor bucket. Skip this filter when bForceBuild is true — the caller has
+	// already called ResetBM25AndFailedState which empties both buckets.
+	if (!bForceBuild)
+	{
+		TArray<int64> CandidateIDs;
+		CandidateIDs.Reserve(AssetsToIndex.Num());
+		for (const FAssetData& Asset : AssetsToIndex)
+		{
+			CandidateIDs.Add(GetAssetIndexID(Asset));
+		}
+
+		FHybridSearchIndex::Get().IsFailedAsync(MoveTemp(CandidateIDs),
+			[this, AssetsToIndex = MoveTemp(AssetsToIndex), bBuildOnMiss](TSet<int64>&& FailedIDs) mutable
+			{
+				TArray<FAssetData> Remaining;
+				Remaining.Reserve(AssetsToIndex.Num() - FailedIDs.Num());
+				for (const FAssetData& Asset : AssetsToIndex)
+				{
+					if (!FailedIDs.Contains(GetAssetIndexID(Asset)))
+					{
+						Remaining.Add(Asset);
+					}
+				}
+				IndexAssetsBatch(MoveTemp(Remaining), bBuildOnMiss);
+			});
+		return;
+	}
+
+	IndexAssetsBatch(MoveTemp(AssetsToIndex), bBuildOnMiss);
+}
+
+void FSemanticSearchModule::IndexAssetsBatch(TArray<FAssetData> AssetsToIndex, bool bBuildOnMiss)
+{
+	if (AssetsToIndex.IsEmpty())
+	{
+		ClearIndexingPending();
+		FHybridSearchIndex::Get().OnIndexChanged().Broadcast(true);
+		return;
+	}
 
 	const uint32 CurIndexId = FHybridSearchIndex::Get().GetIndexId();
 	const uint32 CurEpoch = IndexingEpoch;
@@ -1009,14 +1152,17 @@ void FSemanticSearchModule::IndexAllAssets(bool bForceBuild)
 		FIoHash CodebookHash = Index.GetCachedCodebookHash();
 
 		FAssetProcessorManager::Get().BatchGetQuantizedIndexingData(AssetsToIndex, CodebookHash,
-			[this, CurIndexId, CurEpoch](const FAssetData& Asset, FAssetIndexingResult&& Result, FString&& Error)
+			[this, CurIndexId, CurEpoch](const FAssetData& Asset, FAssetIndexingResult&& Result, FString&& Error, EAssetIndexFailureReason Reason)
 			{
 				if (!Error.IsEmpty() || Result.QuantizedCodes.IsEmpty())
 				{
-					UE_LOG(LogSemanticSearch, Warning, TEXT("Failed to get quantized codes for %s: %s"),
-						*Asset.GetObjectPathString(), Error.IsEmpty() ? TEXT("empty result") : *Error);
-					FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset), CurIndexId);
-					OnIndexingFinished(false, CurEpoch);
+					if (Reason != EAssetIndexFailureReason::None)
+					{
+						UE_LOG(LogSemanticSearch, Warning, TEXT("Failed to get quantized codes for %s: %s"),
+							*Asset.GetObjectPathString(), Error.IsEmpty() ? TEXT("empty result") : *Error);
+						FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset), Reason, CurIndexId);
+					}
+					OnIndexingFinished(false, CurEpoch, Reason);
 					return;
 				}
 
@@ -1029,18 +1175,21 @@ void FSemanticSearchModule::IndexAllAssets(bool bForceBuild)
 	else
 	{
 		FAssetProcessorManager::Get().BatchGetIndexingData(AssetsToIndex,
-			[this, CurIndexId, bBuildOnMiss, CurEpoch](const FAssetData& Asset, FAssetIndexingResult&& Result, FString&& Error)
+			[this, CurIndexId, bBuildOnMiss, CurEpoch](const FAssetData& Asset, FAssetIndexingResult&& Result, FString&& Error, EAssetIndexFailureReason Reason)
 			{
 				if (!Error.IsEmpty() || Result.Embedding.IsEmpty())
 				{
-					if (bBuildOnMiss)
+					if (Reason != EAssetIndexFailureReason::None)
 					{
-						UE_LOG(LogSemanticSearch, Warning, TEXT("Indexing failed for %s: %s"),
-							*Asset.GetObjectPathString(),
-							Error.IsEmpty() ? TEXT("empty embedding") : *Error);
+						if (bBuildOnMiss)
+						{
+							UE_LOG(LogSemanticSearch, Warning, TEXT("Indexing failed for %s: %s"),
+								*Asset.GetObjectPathString(),
+								Error.IsEmpty() ? TEXT("empty embedding") : *Error);
+						}
+						FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset), Reason, CurIndexId);
 					}
-					FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset), CurIndexId);
-					OnIndexingFinished(false, CurEpoch);
+					OnIndexingFinished(false, CurEpoch, Reason);
 					return;
 				}
 
@@ -1085,7 +1234,10 @@ void FSemanticSearchModule::SaveIndex()
 
 	TArray<int64> CandidateIDs;
 	TMap<int64, FIoHash> AllHashes;
-	AssetRegistry.EnumerateAllAssets([&CandidateIDs, &AllHashes, &AssetRegistry](const FAssetData& AssetData)
+	// Also collect currently-valid IDs in indexed folders so we can purge stale pre-processor
+	// failures in the same pass — avoids a second AR enumeration.
+	TSet<int64> IndexedFolderIDs;
+	AssetRegistry.EnumerateAllAssets([&CandidateIDs, &AllHashes, &IndexedFolderIDs, &AssetRegistry](const FAssetData& AssetData)
 	{
 		const int64 ID = GetAssetIndexID(AssetData);
 		CandidateIDs.Add(ID);
@@ -1094,8 +1246,20 @@ void FSemanticSearchModule::SaveIndex()
 		{
 			AllHashes.Add(ID, PkgData->GetPackageSavedHash());
 		}
+		if (!AssetData.IsRedirector() && ISemanticSearchModule::IsInIndexedFolder(AssetData))
+		{
+			IndexedFolderIDs.Add(ID);
+		}
 		return true;
 	});
+
+	// Drop pre-processor-failed IDs whose assets no longer exist in indexed folders (deletions /
+	// renames). Ordering note: this mutation is enqueued NOW on the game thread, before the
+	// ContainsAsync below. The Save mutation is enqueued LATER from inside ContainsAsync's
+	// game-thread callback. Since the consumer processes its mutation queue in FIFO order, Purge
+	// is guaranteed to run before Save serializes the set. If the order of enqueuing ever flips,
+	// the sidecar could serialize stale entries — keep Purge before ContainsAsync.
+	FHybridSearchIndex::Get().PurgePreProcessorFailedNotIn(MoveTemp(IndexedFolderIDs));
 
 	Index.ContainsAsync(MoveTemp(CandidateIDs),
 		[AllHashes = MoveTemp(AllHashes)](TSet<int64>&& ContainedIDs)
@@ -1111,7 +1275,8 @@ void FSemanticSearchModule::SaveIndex()
 			}
 
 			const FString IndexPath = GetSavedIndexPath();
-			FHybridSearchIndex::Get().Save(IndexPath, MoveTemp(PackageHashes));
+			const FString FailedPath = GetPreProcessorFailedPath();
+			FHybridSearchIndex::Get().Save(IndexPath, FailedPath, MoveTemp(PackageHashes));
 		});
 }
 

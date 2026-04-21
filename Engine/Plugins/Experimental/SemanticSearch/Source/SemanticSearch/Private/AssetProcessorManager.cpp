@@ -171,44 +171,44 @@ namespace UE::SemanticSearch
 		});
 	}
 
-	bool FAssetProcessorManager::GetCaptionData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetCaptionResult&&, FString&&)>&& InOnDataAvailable)
+	bool FAssetProcessorManager::GetCaptionData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetCaptionResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable)
 	{
 		return GetOrCreateTask(InAssetData, [&InOnDataAvailable](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& Task)
 		{
-			Task->GetCaptionData([OnDataAvailable = MoveTemp(InOnDataAvailable)](Private::FCaptionDerivedData&& CaptionData, FString&& ErrorMessage) mutable
+			Task->GetCaptionData([OnDataAvailable = MoveTemp(InOnDataAvailable)](Private::FCaptionDerivedData&& CaptionData, FString&& ErrorMessage, EAssetIndexFailureReason Reason) mutable
 			{
 				FAssetCaptionResult Result;
 				Result.Caption   = MoveTemp(CaptionData.Caption);
 				Result.Keywords  = MoveTemp(CaptionData.Keywords);
-				OnDataAvailable(MoveTemp(Result), MoveTemp(ErrorMessage));
+				OnDataAvailable(MoveTemp(Result), MoveTemp(ErrorMessage), Reason);
 			});
 		});
 	}
 
 	bool FAssetProcessorManager::GetQuantizedEmbeddingData(const FAssetData& InAssetData, const FIoHash& CodebookHash,
-		TUniqueFunction<void(FAssetQuantizedEmbeddingResult&&, FString&&)>&& InOnDataAvailable, bool bBuildOnMiss)
+		TUniqueFunction<void(FAssetQuantizedEmbeddingResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable, bool bBuildOnMiss)
 	{
 		return GetOrCreateTask(InAssetData, [&InOnDataAvailable, &CodebookHash, bBuildOnMiss](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& Task)
 		{
 			Task->GetQuantizedEmbeddingData(CodebookHash,
-				[OnDataAvailable = MoveTemp(InOnDataAvailable)](Private::FQuantizedEmbeddingDerivedData&& QuantizedData, FString&& ErrorMessage) mutable
+				[OnDataAvailable = MoveTemp(InOnDataAvailable)](Private::FQuantizedEmbeddingDerivedData&& QuantizedData, FString&& ErrorMessage, EAssetIndexFailureReason Reason) mutable
 				{
 					FAssetQuantizedEmbeddingResult Result;
 					Result.QuantizedCodes = MoveTemp(QuantizedData.QuantizedEmbedding);
-					OnDataAvailable(MoveTemp(Result), MoveTemp(ErrorMessage));
+					OnDataAvailable(MoveTemp(Result), MoveTemp(ErrorMessage), Reason);
 				}, bBuildOnMiss);
 		});
 	}
 
-	bool FAssetProcessorManager::GetEmbeddingData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetEmbeddingResult&&, FString&&)>&& InOnDataAvailable, bool bBuildOnMiss)
+	bool FAssetProcessorManager::GetEmbeddingData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetEmbeddingResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable, bool bBuildOnMiss)
 	{
 		return GetOrCreateTask(InAssetData, [&InOnDataAvailable, bBuildOnMiss](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& Task)
 		{
-			Task->GetEmbeddingData([OnDataAvailable = MoveTemp(InOnDataAvailable)](Private::FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage) mutable
+			Task->GetEmbeddingData([OnDataAvailable = MoveTemp(InOnDataAvailable)](Private::FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage, EAssetIndexFailureReason Reason) mutable
 			{
 				FAssetEmbeddingResult Result;
 				Result.Embedding = MoveTemp(EmbeddingData.Embedding);
-				OnDataAvailable(MoveTemp(Result), MoveTemp(ErrorMessage));
+				OnDataAvailable(MoveTemp(Result), MoveTemp(ErrorMessage), Reason);
 			}, bBuildOnMiss);
 		});
 	}
@@ -220,42 +220,43 @@ namespace UE::SemanticSearch
 	 */
 	struct FIndexingDataTracker
 	{
-		TUniqueFunction<void(FAssetIndexingResult&&, FString&&)> Callback;
+		TUniqueFunction<void(FAssetIndexingResult&&, FString&&, EAssetIndexFailureReason)> Callback;
 		FCriticalSection Lock;
 		FAssetIndexingResult Result;
 		FString Error;
+		EAssetIndexFailureReason Reason = EAssetIndexFailureReason::None;
 		std::atomic<int32> CompletedCount{0};
 
-		explicit FIndexingDataTracker(TUniqueFunction<void(FAssetIndexingResult&&, FString&&)>&& InCallback)
+		explicit FIndexingDataTracker(TUniqueFunction<void(FAssetIndexingResult&&, FString&&, EAssetIndexFailureReason)>&& InCallback)
 			: Callback(MoveTemp(InCallback)) {}
 
-		void OnCaptionComplete(FAssetCaptionResult&& InCaption, FString&& InError)
+		void OnCaptionComplete(FAssetCaptionResult&& InCaption, FString&& InError, EAssetIndexFailureReason InReason)
 		{
 			{
 				FScopeLock ScopeLock(&Lock);
 				Result.Caption = MoveTemp(InCaption.Caption);
 				Result.Keywords = MoveTemp(InCaption.Keywords);
-				if (!InError.IsEmpty() && Error.IsEmpty()) { Error = MoveTemp(InError); }
+				if (!InError.IsEmpty() && Error.IsEmpty()) { Error = MoveTemp(InError); Reason = InReason; }
 			}
 			TryFireCallback();
 		}
 
-		void OnEmbeddingComplete(FAssetEmbeddingResult&& InEmbedding, FString&& InError)
+		void OnEmbeddingComplete(FAssetEmbeddingResult&& InEmbedding, FString&& InError, EAssetIndexFailureReason InReason)
 		{
 			{
 				FScopeLock ScopeLock(&Lock);
 				Result.Embedding = MoveTemp(InEmbedding.Embedding);
-				if (!InError.IsEmpty() && Error.IsEmpty()) { Error = MoveTemp(InError); }
+				if (!InError.IsEmpty() && Error.IsEmpty()) { Error = MoveTemp(InError); Reason = InReason; }
 			}
 			TryFireCallback();
 		}
 
-		void OnQuantizedComplete(FAssetQuantizedEmbeddingResult&& InQuantized, FString&& InError)
+		void OnQuantizedComplete(FAssetQuantizedEmbeddingResult&& InQuantized, FString&& InError, EAssetIndexFailureReason InReason)
 		{
 			{
 				FScopeLock ScopeLock(&Lock);
 				Result.QuantizedCodes = MoveTemp(InQuantized.QuantizedCodes);
-				if (!InError.IsEmpty() && Error.IsEmpty()) { Error = MoveTemp(InError); }
+				if (!InError.IsEmpty() && Error.IsEmpty()) { Error = MoveTemp(InError); Reason = InReason; }
 			}
 			TryFireCallback();
 		}
@@ -265,13 +266,13 @@ namespace UE::SemanticSearch
 		{
 			if (CompletedCount.fetch_add(1, std::memory_order_acq_rel) == 1)
 			{
-				Callback(MoveTemp(Result), MoveTemp(Error));
+				Callback(MoveTemp(Result), MoveTemp(Error), Reason);
 			}
 		}
 	};
 
 	bool FAssetProcessorManager::GetIndexingData(const FAssetData& InAssetData,
-		TUniqueFunction<void(FAssetIndexingResult&&, FString&&)>&& InOnDataAvailable, bool bBuildOnMiss)
+		TUniqueFunction<void(FAssetIndexingResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable, bool bBuildOnMiss)
 	{
 		return GetOrCreateTask(InAssetData,
 			[&InOnDataAvailable, bBuildOnMiss](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& Task)
@@ -280,19 +281,20 @@ namespace UE::SemanticSearch
 					[OnDataAvailable = MoveTemp(InOnDataAvailable)](
 						Private::FEmbeddingDerivedData&& EmbeddingData,
 						Private::FCaptionDerivedData&& CaptionData,
-						FString&& ErrorMessage) mutable
+						FString&& ErrorMessage,
+						EAssetIndexFailureReason Reason) mutable
 					{
 						FAssetIndexingResult Result;
 						Result.Caption = MoveTemp(CaptionData.Caption);
 						Result.Keywords = MoveTemp(CaptionData.Keywords);
 						Result.Embedding = MoveTemp(EmbeddingData.Embedding);
-						OnDataAvailable(MoveTemp(Result), MoveTemp(ErrorMessage));
+						OnDataAvailable(MoveTemp(Result), MoveTemp(ErrorMessage), Reason);
 					}, bBuildOnMiss);
 			});
 	}
 
 	bool FAssetProcessorManager::GetQuantizedIndexingData(const FAssetData& InAssetData, const FIoHash& CodebookHash,
-		TUniqueFunction<void(FAssetIndexingResult&&, FString&&)>&& InOnDataAvailable, bool bBuildOnMiss)
+		TUniqueFunction<void(FAssetIndexingResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable, bool bBuildOnMiss)
 	{
 		TSharedRef<FIndexingDataTracker> Tracker = MakeShared<FIndexingDataTracker>(MoveTemp(InOnDataAvailable));
 
@@ -300,27 +302,27 @@ namespace UE::SemanticSearch
 			[&Tracker, &CodebookHash, bBuildOnMiss](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& Task)
 			{
 				Task->GetCaptionData(
-					[Tracker](Private::FCaptionDerivedData&& CaptionData, FString&& ErrorMessage) mutable
+					[Tracker](Private::FCaptionDerivedData&& CaptionData, FString&& ErrorMessage, EAssetIndexFailureReason Reason) mutable
 					{
 						FAssetCaptionResult Result;
 						Result.Caption = MoveTemp(CaptionData.Caption);
 						Result.Keywords = MoveTemp(CaptionData.Keywords);
-						Tracker->OnCaptionComplete(MoveTemp(Result), MoveTemp(ErrorMessage));
+						Tracker->OnCaptionComplete(MoveTemp(Result), MoveTemp(ErrorMessage), Reason);
 					});
 
 				Task->GetQuantizedEmbeddingData(CodebookHash,
-					[Tracker](Private::FQuantizedEmbeddingDerivedData&& QuantizedData, FString&& ErrorMessage) mutable
+					[Tracker](Private::FQuantizedEmbeddingDerivedData&& QuantizedData, FString&& ErrorMessage, EAssetIndexFailureReason Reason) mutable
 					{
 						FAssetQuantizedEmbeddingResult Result;
 						Result.QuantizedCodes = MoveTemp(QuantizedData.QuantizedEmbedding);
-						Tracker->OnQuantizedComplete(MoveTemp(Result), MoveTemp(ErrorMessage));
+						Tracker->OnQuantizedComplete(MoveTemp(Result), MoveTemp(ErrorMessage), Reason);
 					}, bBuildOnMiss);
 			});
 	}
 
 	void FAssetProcessorManager::BatchGetIndexingData(
 		TConstArrayView<FAssetData> Assets,
-		TFunction<void(const FAssetData& Asset, FAssetIndexingResult&&, FString&&)> OnAssetResult,
+		TFunction<void(const FAssetData& Asset, FAssetIndexingResult&&, FString&&, EAssetIndexFailureReason)> OnAssetResult,
 		bool bBuildOnMiss)
 	{
 		using namespace DerivedData;
@@ -333,14 +335,14 @@ namespace UE::SemanticSearch
 			TSharedPtr<IAssetProcessor> Processor = GetProcessorForAsset(Asset);
 			if (!Processor)
 			{
-				OnAssetResult(Asset, FAssetIndexingResult(), FString(TEXT("No processor")));
+				OnAssetResult(Asset, FAssetIndexingResult(), FString(TEXT("No processor")), EAssetIndexFailureReason::None);
 				continue;
 			}
 
 			FCacheKey CacheKey = Private::FSemanticSearchBuildCacheTask::GenerateCacheKey(Asset, Processor.ToSharedRef());
 			if (CacheKey == FCacheKey::Empty)
 			{
-				OnAssetResult(Asset, FAssetIndexingResult(), FString(TEXT("Invalid cache key")));
+				OnAssetResult(Asset, FAssetIndexingResult(), FString(TEXT("Invalid cache key")), EAssetIndexFailureReason::None);
 				continue;
 			}
 
@@ -361,20 +363,20 @@ namespace UE::SemanticSearch
 
 		Private::FSemanticSearchBuildCacheTask::BatchGetRecordData(MoveTemp(Entries),
 			[OnAssetResult](const FAssetData& Asset, Private::FEmbeddingDerivedData&& EmbData,
-				Private::FCaptionDerivedData&& CapData, FString&& Error)
+				Private::FCaptionDerivedData&& CapData, FString&& Error, EAssetIndexFailureReason Reason)
 			{
 				FAssetIndexingResult Result;
 				Result.Embedding = MoveTemp(EmbData.Embedding);
 				Result.Caption = MoveTemp(CapData.Caption);
 				Result.Keywords = MoveTemp(CapData.Keywords);
-				OnAssetResult(Asset, MoveTemp(Result), MoveTemp(Error));
+				OnAssetResult(Asset, MoveTemp(Result), MoveTemp(Error), Reason);
 			}, bBuildOnMiss);
 	}
 
 	void FAssetProcessorManager::BatchGetQuantizedIndexingData(
 		TConstArrayView<FAssetData> Assets,
 		const FIoHash& CodebookHash,
-		TFunction<void(const FAssetData& Asset, FAssetIndexingResult&&, FString&&)> OnAssetResult,
+		TFunction<void(const FAssetData& Asset, FAssetIndexingResult&&, FString&&, EAssetIndexFailureReason)> OnAssetResult,
 		bool bBuildOnMiss)
 	{
 		using namespace DerivedData;
@@ -387,14 +389,14 @@ namespace UE::SemanticSearch
 			TSharedPtr<IAssetProcessor> Processor = GetProcessorForAsset(Asset);
 			if (!Processor)
 			{
-				OnAssetResult(Asset, FAssetIndexingResult(), FString(TEXT("No processor")));
+				OnAssetResult(Asset, FAssetIndexingResult(), FString(TEXT("No processor")), EAssetIndexFailureReason::None);
 				continue;
 			}
 
 			FCacheKey CacheKey = Private::FSemanticSearchBuildCacheTask::GenerateCacheKey(Asset, Processor.ToSharedRef());
 			if (CacheKey == FCacheKey::Empty)
 			{
-				OnAssetResult(Asset, FAssetIndexingResult(), FString(TEXT("Invalid cache key")));
+				OnAssetResult(Asset, FAssetIndexingResult(), FString(TEXT("Invalid cache key")), EAssetIndexFailureReason::None);
 				continue;
 			}
 
@@ -415,13 +417,13 @@ namespace UE::SemanticSearch
 
 		Private::FSemanticSearchBuildCacheTask::BatchGetQuantizedRecordData(MoveTemp(Entries), CodebookHash,
 			[OnAssetResult](const FAssetData& Asset, Private::FCaptionDerivedData&& CapData,
-				Private::FQuantizedEmbeddingDerivedData&& QData, FString&& Error)
+				Private::FQuantizedEmbeddingDerivedData&& QData, FString&& Error, EAssetIndexFailureReason Reason)
 			{
 				FAssetIndexingResult Result;
 				Result.Caption = MoveTemp(CapData.Caption);
 				Result.Keywords = MoveTemp(CapData.Keywords);
 				Result.QuantizedCodes = MoveTemp(QData.QuantizedEmbedding);
-				OnAssetResult(Asset, MoveTemp(Result), MoveTemp(Error));
+				OnAssetResult(Asset, MoveTemp(Result), MoveTemp(Error), Reason);
 			}, bBuildOnMiss);
 	}
 

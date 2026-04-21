@@ -84,7 +84,7 @@ FSemanticSearchBuildCacheTask::FSemanticSearchBuildCacheTask(FAssetData&& InAsse
 {
 }
 
-void FSemanticSearchBuildCacheTask::GetEmbeddingData(TUniqueFunction<void(FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage)>&& InOnDataAvailable, bool bBuildOnMiss)
+void FSemanticSearchBuildCacheTask::GetEmbeddingData(TUniqueFunction<void(FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage, EAssetIndexFailureReason Reason)>&& InOnDataAvailable, bool bBuildOnMiss)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::GetEmbeddingData");
 	{
@@ -118,7 +118,7 @@ void FSemanticSearchBuildCacheTask::GetEmbeddingData(TUniqueFunction<void(FEmbed
 				SerializeEmbedding(Data, Reader);
 				Response.RawData.Reset();
 
-				BroadcastQueuedEmbeddingRequest(MoveTemp(Data), FString());
+				BroadcastQueuedEmbeddingRequest(MoveTemp(Data), FString(), EAssetIndexFailureReason::None);
 			}
 			else if (Response.Status != EStatus::Canceled)
 			{
@@ -129,18 +129,19 @@ void FSemanticSearchBuildCacheTask::GetEmbeddingData(TUniqueFunction<void(FEmbed
 				}
 				else
 				{
-					BroadcastQueuedEmbeddingRequest(FEmbeddingDerivedData(), FString(TEXT("Not cached")));
+					// Cache miss without a build fallback — not a failure to mark.
+					BroadcastQueuedEmbeddingRequest(FEmbeddingDerivedData(), FString(TEXT("Not cached")), EAssetIndexFailureReason::None);
 				}
 			}
 			else
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::GetEmbeddingData::DDCCanceled");
-				BroadcastQueuedEmbeddingRequest(FEmbeddingDerivedData(), FString(TEXT("The data request was cancelled")));
+				BroadcastQueuedEmbeddingRequest(FEmbeddingDerivedData(), FString(TEXT("The data request was cancelled")), EAssetIndexFailureReason::None);
 			}
 		});
 }
 
-void FSemanticSearchBuildCacheTask::GetCaptionData(TUniqueFunction<void(FCaptionDerivedData&& CaptionData, FString&& ErrorMessage)>&& InOnDataAvailable)
+void FSemanticSearchBuildCacheTask::GetCaptionData(TUniqueFunction<void(FCaptionDerivedData&& CaptionData, FString&& ErrorMessage, EAssetIndexFailureReason Reason)>&& InOnDataAvailable)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::GetCaptionData");
 	{
@@ -172,7 +173,7 @@ void FSemanticSearchBuildCacheTask::GetCaptionData(TUniqueFunction<void(FCaption
 				SerializeCaption(Data, Reader);
 				Response.RawData.Reset();
 
-				BroadcastQueuedCaptionRequest(MoveTemp(Data), FString());
+				BroadcastQueuedCaptionRequest(MoveTemp(Data), FString(), EAssetIndexFailureReason::None);
 			}
 			else if (Response.Status != EStatus::Canceled)
 			{
@@ -182,12 +183,12 @@ void FSemanticSearchBuildCacheTask::GetCaptionData(TUniqueFunction<void(FCaption
 			else
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::GetCaptionData::DDCCanceled");
-				BroadcastQueuedCaptionRequest(FCaptionDerivedData(), FString(TEXT("The data request was cancelled")));
+				BroadcastQueuedCaptionRequest(FCaptionDerivedData(), FString(TEXT("The data request was cancelled")), EAssetIndexFailureReason::None);
 			}
 		});
 }
 
-void FSemanticSearchBuildCacheTask::BuildCaptionData(TUniqueFunction<void(FCaptionDerivedData&&, FString&&)>&& InOnDataAvailable)
+void FSemanticSearchBuildCacheTask::BuildCaptionData(TUniqueFunction<void(FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BuildCaptionData");
 	{
@@ -204,7 +205,7 @@ void FSemanticSearchBuildCacheTask::BuildCaptionData(TUniqueFunction<void(FCapti
 	BuildDerivedData();
 }
 
-void FSemanticSearchBuildCacheTask::BuildRecordData(TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)>&& InOnDataAvailable)
+void FSemanticSearchBuildCacheTask::BuildRecordData(TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BuildRecordData");
 	{
@@ -221,7 +222,7 @@ void FSemanticSearchBuildCacheTask::BuildRecordData(TUniqueFunction<void(FEmbedd
 	BuildDerivedData();
 }
 
-void FSemanticSearchBuildCacheTask::BuildQuantizedEmbeddingData(const FIoHash& CodebookHash, TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)>&& InOnDataAvailable)
+void FSemanticSearchBuildCacheTask::BuildQuantizedEmbeddingData(const FIoHash& CodebookHash, TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BuildQuantizedEmbeddingData");
 	{
@@ -239,7 +240,7 @@ void FSemanticSearchBuildCacheTask::BuildQuantizedEmbeddingData(const FIoHash& C
 
 void FSemanticSearchBuildCacheTask::GetQuantizedEmbeddingData(
 	const FIoHash& CodebookHash,
-	TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)>&& InOnDataAvailable,
+	TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable,
 	bool bBuildOnMiss)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::GetQuantizedEmbeddingData");
@@ -275,7 +276,7 @@ void FSemanticSearchBuildCacheTask::GetQuantizedEmbeddingData(
 				FMemoryReaderView Reader(Response.RawData.GetView(), true);
 				SerializeQuantizedEmbedding(Data, Reader);
 				Response.RawData.Reset();
-				BroadcastQueuedQuantizedRequest(MoveTemp(Data), FString());
+				BroadcastQueuedQuantizedRequest(MoveTemp(Data), FString(), EAssetIndexFailureReason::None);
 			}
 			else
 			{
@@ -286,7 +287,7 @@ void FSemanticSearchBuildCacheTask::GetQuantizedEmbeddingData(
 }
 
 void FSemanticSearchBuildCacheTask::GetRecordData(
-	TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)>&& InOnDataAvailable,
+	TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable,
 	bool bBuildOnMiss)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::GetRecordData");
@@ -334,7 +335,7 @@ void FSemanticSearchBuildCacheTask::GetRecordData(
 					SerializeCaption(CaptionData, Reader);
 				}
 
-				BroadcastQueuedRecordRequest(MoveTemp(EmbeddingData), MoveTemp(CaptionData), FString());
+				BroadcastQueuedRecordRequest(MoveTemp(EmbeddingData), MoveTemp(CaptionData), FString(), EAssetIndexFailureReason::None);
 			}
 			else if (Response.Status != EStatus::Canceled)
 			{
@@ -345,15 +346,16 @@ void FSemanticSearchBuildCacheTask::GetRecordData(
 				}
 				else
 				{
+					// Cache miss without a build fallback — not a failure to mark.
 					BroadcastQueuedRecordRequest(
-						FEmbeddingDerivedData(), FCaptionDerivedData(), FString(TEXT("Not cached")));
+						FEmbeddingDerivedData(), FCaptionDerivedData(), FString(TEXT("Not cached")), EAssetIndexFailureReason::None);
 				}
 			}
 			else
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::GetRecordData::DDCCanceled");
 				BroadcastQueuedRecordRequest(
-					FEmbeddingDerivedData(), FCaptionDerivedData(), FString(TEXT("The data request was cancelled")));
+					FEmbeddingDerivedData(), FCaptionDerivedData(), FString(TEXT("The data request was cancelled")), EAssetIndexFailureReason::None);
 			}
 		});
 }
@@ -454,7 +456,7 @@ void FSemanticSearchBuildCacheTask::BuildDerivedData()
 	}
 
 	DerivedData::FRequestBarrier Barrier(*this);
-	AssetProcessor->GenerateCaptionRequest(Asset, false, *this, [this, SelfKeepAlive = AsShared()](bool bHasGeneratedRequest, FCaptionRequest&& CaptionRequest, FString&& ErrorMessage)
+	AssetProcessor->GenerateCaptionRequest(Asset, false, *this, [this, SelfKeepAlive = AsShared()](bool bHasGeneratedRequest, FCaptionRequest&& CaptionRequest, FString&& ErrorMessage, EAssetIndexFailureReason ProcessorReason)
 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BuildDerivedData::CaptionRequestReady");
@@ -520,49 +522,51 @@ void FSemanticSearchBuildCacheTask::BuildDerivedData()
 														}
 													});
 
-												BroadcastQueuedRequests(MoveTemp(EmbeddingDerivedData), MoveTemp(CaptionDerivedData), FString());
+												BroadcastQueuedRequests(MoveTemp(EmbeddingDerivedData), MoveTemp(CaptionDerivedData), FString(), EAssetIndexFailureReason::None);
 											}
 											else
 											{
 												UE_LOGF(LogSemanticSearch, Log, "Data used to generate the semantic data changed while building it for: %ls, Result won't be saved to DDC since they might be inaccurate", *Asset->GetObjectPathString());
-												BroadcastQueuedRequests(MoveTemp(EmbeddingDerivedData), MoveTemp(CaptionDerivedData), FString());
+												BroadcastQueuedRequests(MoveTemp(EmbeddingDerivedData), MoveTemp(CaptionDerivedData), FString(), EAssetIndexFailureReason::None);
 											}
 										}
 										else
 										{
-											// Consider passing the caption data?
-											BroadcastQueuedRequests({}, {}, MoveTemp(Embedding.ErrorMessage));
+											// Embedding-step failure (provider).
+											BroadcastQueuedRequests({}, {}, MoveTemp(Embedding.ErrorMessage), Embedding.FailureReason);
 										}
 
 									}, this);
 							}
 							else
 							{
-								BroadcastQueuedRequests({}, {}, MoveTemp(Caption.ErrorMessage));
+								// Caption-step failure (provider).
+								BroadcastQueuedRequests({}, {}, MoveTemp(Caption.ErrorMessage), Caption.FailureReason);
 							}
 						}, this);
 				}
 				else
 				{
-					BroadcastQueuedRequests({}, {}, FString(TEXT("No Embedding provider is active")));
+					BroadcastQueuedRequests({}, {}, FString(TEXT("No Embedding provider is active")), EAssetIndexFailureReason::Provider);
 				}
 			}
 			else
 			{
-				BroadcastQueuedRequests({}, {}, MoveTemp(ErrorMessage));
+				// Pre-processor failure — processor couldn't prepare the caption request.
+				BroadcastQueuedRequests({}, {}, MoveTemp(ErrorMessage), ProcessorReason);
 			}
 		});
 }
 
 
-TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&)> FSemanticSearchBuildCacheTask::NoLock_GetEmbeddingRequest()
+TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)> FSemanticSearchBuildCacheTask::NoLock_GetEmbeddingRequest()
 {
-	TArray<TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&)>, TInlineAllocator<4>> Callbacks;
+	TArray<TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)>, TInlineAllocator<4>> Callbacks;
 	bool bPreviousValue = true;
 	HasActiveEmbeddingRequest.compare_exchange_strong(bPreviousValue, false);
 	if (bPreviousValue)
 	{
-		TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&)> Callback;
+		TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)> Callback;
 		while (QueuedEmbeddingRequests.Dequeue(Callback))
 		{
 			Callbacks.Add(MoveTemp(Callback));
@@ -574,7 +578,7 @@ TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&)> FSemanticSearchBuildCa
 		return {};
 	}
 
-	return [Callbacks = MoveTemp(Callbacks)](FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage) mutable
+	return [Callbacks = MoveTemp(Callbacks)](FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage, EAssetIndexFailureReason Reason) mutable
 	{
 		for (int32 Index = 0; Index < Callbacks.Num(); ++Index)
 		{
@@ -582,25 +586,25 @@ TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&)> FSemanticSearchBuildCa
 			{
 				if (Index < Callbacks.Num() - 1)
 				{
-					Callbacks[Index](FEmbeddingDerivedData(EmbeddingData), FString(ErrorMessage));
+					Callbacks[Index](FEmbeddingDerivedData(EmbeddingData), FString(ErrorMessage), Reason);
 				}
 				else
 				{
-					Callbacks[Index](MoveTemp(EmbeddingData), MoveTemp(ErrorMessage));
+					Callbacks[Index](MoveTemp(EmbeddingData), MoveTemp(ErrorMessage), Reason);
 				}
 			}
 		}
 	};
 }
 
-TUniqueFunction<void(FCaptionDerivedData&&, FString&&)> FSemanticSearchBuildCacheTask::NoLock_GetCaptionRequests()
+TUniqueFunction<void(FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)> FSemanticSearchBuildCacheTask::NoLock_GetCaptionRequests()
 {
-	TArray<TUniqueFunction<void(FCaptionDerivedData&&, FString&&)>, TInlineAllocator<4>> Callbacks;
+	TArray<TUniqueFunction<void(FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)>, TInlineAllocator<4>> Callbacks;
 	bool bPreviousValue = true;
 	HasActiveCaptionRequest.compare_exchange_strong(bPreviousValue, false);
 	if (bPreviousValue)
 	{
-		TUniqueFunction<void(FCaptionDerivedData&&, FString&&)> Callback;
+		TUniqueFunction<void(FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)> Callback;
 		while (QueuedCaptionRequests.Dequeue(Callback))
 		{
 			Callbacks.Add(MoveTemp(Callback));
@@ -612,7 +616,7 @@ TUniqueFunction<void(FCaptionDerivedData&&, FString&&)> FSemanticSearchBuildCach
 		return {};
 	}
 
-	return [Callbacks = MoveTemp(Callbacks)](FCaptionDerivedData&& CaptionData, FString&& ErrorMessage) mutable
+	return [Callbacks = MoveTemp(Callbacks)](FCaptionDerivedData&& CaptionData, FString&& ErrorMessage, EAssetIndexFailureReason Reason) mutable
 	{
 		for (int32 Index = 0; Index < Callbacks.Num(); ++Index)
 		{
@@ -620,21 +624,21 @@ TUniqueFunction<void(FCaptionDerivedData&&, FString&&)> FSemanticSearchBuildCach
 			{
 				if (Index < Callbacks.Num() - 1)
 				{
-					Callbacks[Index](FCaptionDerivedData(CaptionData), FString(ErrorMessage));
+					Callbacks[Index](FCaptionDerivedData(CaptionData), FString(ErrorMessage), Reason);
 				}
 				else
 				{
-					Callbacks[Index](MoveTemp(CaptionData), MoveTemp(ErrorMessage));
+					Callbacks[Index](MoveTemp(CaptionData), MoveTemp(ErrorMessage), Reason);
 				}
 			}
 		}
 	};
 }
 
-void FSemanticSearchBuildCacheTask::BroadcastQueuedEmbeddingRequest(FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage)
+void FSemanticSearchBuildCacheTask::BroadcastQueuedEmbeddingRequest(FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage, EAssetIndexFailureReason Reason)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BroadcastEmbeddingRequest");
-	TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&)> EmbeddingCallback;
+	TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)> EmbeddingCallback;
 	{
 		FWriteScopeLock WriteLock(IsBuildingDerivedDataLock);
 		EmbeddingCallback = NoLock_GetEmbeddingRequest();
@@ -643,14 +647,14 @@ void FSemanticSearchBuildCacheTask::BroadcastQueuedEmbeddingRequest(FEmbeddingDe
 	if (EmbeddingCallback)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BroadcastEmbeddingRequest::Dispatch");
-		EmbeddingCallback(MoveTemp(EmbeddingData), MoveTemp(ErrorMessage));
+		EmbeddingCallback(MoveTemp(EmbeddingData), MoveTemp(ErrorMessage), Reason);
 	}
 }
 
-void FSemanticSearchBuildCacheTask::BroadcastQueuedCaptionRequest(FCaptionDerivedData&& CaptionData, FString&& ErrorMessage)
+void FSemanticSearchBuildCacheTask::BroadcastQueuedCaptionRequest(FCaptionDerivedData&& CaptionData, FString&& ErrorMessage, EAssetIndexFailureReason Reason)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BroadcastCaptionRequest");
-	TUniqueFunction<void(FCaptionDerivedData&&, FString&&)> CaptionCallback;
+	TUniqueFunction<void(FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)> CaptionCallback;
 	{
 		FWriteScopeLock WriteLock(IsBuildingDerivedDataLock);
 		CaptionCallback = NoLock_GetCaptionRequests();
@@ -659,16 +663,16 @@ void FSemanticSearchBuildCacheTask::BroadcastQueuedCaptionRequest(FCaptionDerive
 	if (CaptionCallback)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BroadcastCaptionRequest::Dispatch");
-		CaptionCallback(MoveTemp(CaptionData), MoveTemp(ErrorMessage));
+		CaptionCallback(MoveTemp(CaptionData), MoveTemp(ErrorMessage), Reason);
 	}
 }
 
-void FSemanticSearchBuildCacheTask::BroadcastQueuedRequests(FEmbeddingDerivedData&& EmbeddingData, FCaptionDerivedData&& CaptionData, FString&& ErrorMessage)
+void FSemanticSearchBuildCacheTask::BroadcastQueuedRequests(FEmbeddingDerivedData&& EmbeddingData, FCaptionDerivedData&& CaptionData, FString&& ErrorMessage, EAssetIndexFailureReason Reason)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BroadcastAllRequests");
-	TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&)> EmbeddingCallback;
-	TUniqueFunction<void(FCaptionDerivedData&&, FString&&)> CaptionCallback;
-	TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)> RecordCallback;
+	TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)> EmbeddingCallback;
+	TUniqueFunction<void(FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)> CaptionCallback;
+	TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)> RecordCallback;
 
 	{
 		FWriteScopeLock WriteLock(IsBuildingDerivedDataLock);
@@ -687,11 +691,11 @@ void FSemanticSearchBuildCacheTask::BroadcastQueuedRequests(FEmbeddingDerivedDat
 		--RemainingConsumers;
 		if (RemainingConsumers > 0)
 		{
-			EmbeddingCallback(FEmbeddingDerivedData(EmbeddingData), FString(ErrorMessage));
+			EmbeddingCallback(FEmbeddingDerivedData(EmbeddingData), FString(ErrorMessage), Reason);
 		}
 		else
 		{
-			EmbeddingCallback(MoveTemp(EmbeddingData), MoveTemp(ErrorMessage));
+			EmbeddingCallback(MoveTemp(EmbeddingData), MoveTemp(ErrorMessage), Reason);
 		}
 	}
 
@@ -701,29 +705,29 @@ void FSemanticSearchBuildCacheTask::BroadcastQueuedRequests(FEmbeddingDerivedDat
 		--RemainingConsumers;
 		if (RemainingConsumers > 0)
 		{
-			RecordCallback(FEmbeddingDerivedData(EmbeddingData), FCaptionDerivedData(CaptionData), FString(ErrorMessage));
+			RecordCallback(FEmbeddingDerivedData(EmbeddingData), FCaptionDerivedData(CaptionData), FString(ErrorMessage), Reason);
 		}
 		else
 		{
-			RecordCallback(MoveTemp(EmbeddingData), MoveTemp(CaptionData), MoveTemp(ErrorMessage));
+			RecordCallback(MoveTemp(EmbeddingData), MoveTemp(CaptionData), MoveTemp(ErrorMessage), Reason);
 		}
 	}
 
 	if (CaptionCallback)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BroadcastAllRequests::DispatchCaption");
-		CaptionCallback(MoveTemp(CaptionData), MoveTemp(ErrorMessage));
+		CaptionCallback(MoveTemp(CaptionData), MoveTemp(ErrorMessage), Reason);
 	}
 }
 
-TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)> FSemanticSearchBuildCacheTask::NoLock_GetQuantizedRequests()
+TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)> FSemanticSearchBuildCacheTask::NoLock_GetQuantizedRequests()
 {
-	TArray<TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)>, TInlineAllocator<4>> Callbacks;
+	TArray<TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)>, TInlineAllocator<4>> Callbacks;
 	bool bPreviousValue = true;
 	HasActiveQuantizedRequest.compare_exchange_strong(bPreviousValue, false);
 	if (bPreviousValue)
 	{
-		TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)> Callback;
+		TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)> Callback;
 		while (QueuedQuantizedRequests.Dequeue(Callback))
 		{
 			Callbacks.Add(MoveTemp(Callback));
@@ -735,7 +739,7 @@ TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)> FSemanticSear
 		return {};
 	}
 
-	return [Callbacks = MoveTemp(Callbacks)](FQuantizedEmbeddingDerivedData&& Data, FString&& ErrorMessage) mutable
+	return [Callbacks = MoveTemp(Callbacks)](FQuantizedEmbeddingDerivedData&& Data, FString&& ErrorMessage, EAssetIndexFailureReason Reason) mutable
 	{
 		for (int32 Index = 0; Index < Callbacks.Num(); ++Index)
 		{
@@ -743,36 +747,36 @@ TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)> FSemanticSear
 			{
 				if (Index < Callbacks.Num() - 1)
 				{
-					Callbacks[Index](FQuantizedEmbeddingDerivedData(Data), FString(ErrorMessage));
+					Callbacks[Index](FQuantizedEmbeddingDerivedData(Data), FString(ErrorMessage), Reason);
 				}
 				else
 				{
-					Callbacks[Index](MoveTemp(Data), MoveTemp(ErrorMessage));
+					Callbacks[Index](MoveTemp(Data), MoveTemp(ErrorMessage), Reason);
 				}
 			}
 		}
 	};
 }
 
-void FSemanticSearchBuildCacheTask::BroadcastQueuedQuantizedRequest(FQuantizedEmbeddingDerivedData&& QuantizedData, FString&& ErrorMessage)
+void FSemanticSearchBuildCacheTask::BroadcastQueuedQuantizedRequest(FQuantizedEmbeddingDerivedData&& QuantizedData, FString&& ErrorMessage, EAssetIndexFailureReason Reason)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BroadcastQuantizedRequest");
-	TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)> QuantizedCallback = NoLock_GetQuantizedRequests();
+	TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)> QuantizedCallback = NoLock_GetQuantizedRequests();
 
 	if (QuantizedCallback)
 	{
-		QuantizedCallback(MoveTemp(QuantizedData), MoveTemp(ErrorMessage));
+		QuantizedCallback(MoveTemp(QuantizedData), MoveTemp(ErrorMessage), Reason);
 	}
 }
 
-TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)> FSemanticSearchBuildCacheTask::NoLock_GetRecordRequests()
+TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)> FSemanticSearchBuildCacheTask::NoLock_GetRecordRequests()
 {
-	TArray<TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)>, TInlineAllocator<4>> Callbacks;
+	TArray<TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)>, TInlineAllocator<4>> Callbacks;
 	bool bPreviousValue = true;
 	HasActiveRecordRequest.compare_exchange_strong(bPreviousValue, false);
 	if (bPreviousValue)
 	{
-		TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)> Callback;
+		TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)> Callback;
 		while (QueuedRecordRequests.Dequeue(Callback))
 		{
 			Callbacks.Add(MoveTemp(Callback));
@@ -784,7 +788,7 @@ TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)>
 		return {};
 	}
 
-	return [Callbacks = MoveTemp(Callbacks)](FEmbeddingDerivedData&& EmbeddingData, FCaptionDerivedData&& CaptionData, FString&& ErrorMessage) mutable
+	return [Callbacks = MoveTemp(Callbacks)](FEmbeddingDerivedData&& EmbeddingData, FCaptionDerivedData&& CaptionData, FString&& ErrorMessage, EAssetIndexFailureReason Reason) mutable
 	{
 		for (int32 Index = 0; Index < Callbacks.Num(); ++Index)
 		{
@@ -792,21 +796,21 @@ TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)>
 			{
 				if (Index < Callbacks.Num() - 1)
 				{
-					Callbacks[Index](FEmbeddingDerivedData(EmbeddingData), FCaptionDerivedData(CaptionData), FString(ErrorMessage));
+					Callbacks[Index](FEmbeddingDerivedData(EmbeddingData), FCaptionDerivedData(CaptionData), FString(ErrorMessage), Reason);
 				}
 				else
 				{
-					Callbacks[Index](MoveTemp(EmbeddingData), MoveTemp(CaptionData), MoveTemp(ErrorMessage));
+					Callbacks[Index](MoveTemp(EmbeddingData), MoveTemp(CaptionData), MoveTemp(ErrorMessage), Reason);
 				}
 			}
 		}
 	};
 }
 
-void FSemanticSearchBuildCacheTask::BroadcastQueuedRecordRequest(FEmbeddingDerivedData&& EmbeddingData, FCaptionDerivedData&& CaptionData, FString&& ErrorMessage)
+void FSemanticSearchBuildCacheTask::BroadcastQueuedRecordRequest(FEmbeddingDerivedData&& EmbeddingData, FCaptionDerivedData&& CaptionData, FString&& ErrorMessage, EAssetIndexFailureReason Reason)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BroadcastRecordRequest");
-	TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)> RecordCallback;
+	TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)> RecordCallback;
 	{
 		FWriteScopeLock WriteLock(IsBuildingDerivedDataLock);
 		RecordCallback = NoLock_GetRecordRequests();
@@ -815,7 +819,7 @@ void FSemanticSearchBuildCacheTask::BroadcastQueuedRecordRequest(FEmbeddingDeriv
 	if (RecordCallback)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BroadcastRecordRequest::Dispatch");
-		RecordCallback(MoveTemp(EmbeddingData), MoveTemp(CaptionData), MoveTemp(ErrorMessage));
+		RecordCallback(MoveTemp(EmbeddingData), MoveTemp(CaptionData), MoveTemp(ErrorMessage), Reason);
 	}
 }
 
@@ -827,11 +831,11 @@ void FSemanticSearchBuildCacheTask::BuildQuantizedDerivedData(const FIoHash& Cod
 	// SelfKeepAlive: BroadcastQueuedQuantizedRequest below can release the last strong ref (held by
 	// BatchGetQuantizedRecordData's fallback BatchState) and self-destruct this FRequestOwner mid-callback
 	// while an HTTP LaunchTask barrier on *this is still live up the stack.
-	GetEmbeddingData([this, CodebookHash, SelfKeepAlive = AsShared()](FEmbeddingDerivedData&& EmbeddingData, FString&& Error)
+	GetEmbeddingData([this, CodebookHash, SelfKeepAlive = AsShared()](FEmbeddingDerivedData&& EmbeddingData, FString&& Error, EAssetIndexFailureReason Reason)
 		{
 			if (!Error.IsEmpty() || EmbeddingData.Embedding.IsEmpty())
 			{
-				BroadcastQueuedQuantizedRequest(FQuantizedEmbeddingDerivedData(), MoveTemp(Error));
+				BroadcastQueuedQuantizedRequest(FQuantizedEmbeddingDerivedData(), MoveTemp(Error), Reason);
 				return;
 			}
 
@@ -843,7 +847,8 @@ void FSemanticSearchBuildCacheTask::BuildQuantizedDerivedData(const FIoHash& Cod
 				{
 					if (!bSuccess || QuantizedCodes.IsEmpty())
 					{
-						BroadcastQueuedQuantizedRequest(FQuantizedEmbeddingDerivedData(), FString(TEXT("No trained quantized index")));
+						// Quantized index isn't trained — treat as retryable (once trained, the next attempt will succeed).
+						BroadcastQueuedQuantizedRequest(FQuantizedEmbeddingDerivedData(), FString(TEXT("No trained quantized index")), EAssetIndexFailureReason::Provider);
 						return;
 					}
 
@@ -870,7 +875,7 @@ void FSemanticSearchBuildCacheTask::BuildQuantizedDerivedData(const FIoHash& Cod
 							}
 						});
 
-					BroadcastQueuedQuantizedRequest(MoveTemp(QuantizedData), FString());
+					BroadcastQueuedQuantizedRequest(MoveTemp(QuantizedData), FString(), EAssetIndexFailureReason::None);
 				});
 		}, bBuildOnMiss);
 }
@@ -884,14 +889,14 @@ void FSemanticSearchBuildCacheTask::BuildQuantizedDerivedData(const FIoHash& Cod
 struct FBatchGetRecordState
 {
 	TArray<FBatchDDCEntry> Entries;
-	TFunction<void(const FAssetData&, FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)> Callback;
+	TFunction<void(const FAssetData&, FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)> Callback;
 	bool bBuildOnMiss = true;
 	// One owner per dispatched chunk — sharing a single owner across all chunks serialises begin/end
 	// task bookkeeping inside the DDC request-owner lock and becomes the dominant cost on large batches.
 	TArray<TUniquePtr<DerivedData::FRequestOwner>> ChunkOwners;
 
 	explicit FBatchGetRecordState(
-		TFunction<void(const FAssetData&, FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)>&& InCallback,
+		TFunction<void(const FAssetData&, FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)>&& InCallback,
 		bool bInBuildOnMiss)
 		: Callback(MoveTemp(InCallback))
 		, bBuildOnMiss(bInBuildOnMiss)
@@ -901,7 +906,7 @@ struct FBatchGetRecordState
 
 void FSemanticSearchBuildCacheTask::BatchGetRecordData(
 	TArray<FBatchDDCEntry>&& Entries,
-	TFunction<void(const FAssetData&, FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)> OnAssetResult,
+	TFunction<void(const FAssetData&, FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)> OnAssetResult,
 	bool bBuildOnMiss)
 {
 	using namespace DerivedData;
@@ -954,7 +959,7 @@ void FSemanticSearchBuildCacheTask::BatchGetRecordData(
 					SerializeCaption(CapData, Reader);
 				}
 
-				BatchState->Callback(Entry.Asset, MoveTemp(EmbData), MoveTemp(CapData), FString());
+				BatchState->Callback(Entry.Asset, MoveTemp(EmbData), MoveTemp(CapData), FString(), EAssetIndexFailureReason::None);
 			}
 			else if (Response.Status != EStatus::Canceled)
 			{
@@ -965,19 +970,22 @@ void FSemanticSearchBuildCacheTask::BatchGetRecordData(
 						[Asset = FAssetData(Entry.Asset), Callback = BatchState->Callback](
 							FEmbeddingDerivedData&& EmbData,
 							FCaptionDerivedData&& CapData,
-							FString&& Error) mutable
+							FString&& Error,
+							EAssetIndexFailureReason Reason) mutable
 						{
-							Callback(Asset, MoveTemp(EmbData), MoveTemp(CapData), MoveTemp(Error));
+							Callback(Asset, MoveTemp(EmbData), MoveTemp(CapData), MoveTemp(Error), Reason);
 						});
 				}
 				else
 				{
-					BatchState->Callback(Entry.Asset, FEmbeddingDerivedData(), FCaptionDerivedData(), FString(TEXT("Not cached")));
+					// Cache miss without a build fallback — not a failure to mark.
+					BatchState->Callback(Entry.Asset, FEmbeddingDerivedData(), FCaptionDerivedData(), FString(TEXT("Not cached")), EAssetIndexFailureReason::None);
 				}
 			}
 			else
 			{
-				BatchState->Callback(Entry.Asset, FEmbeddingDerivedData(), FCaptionDerivedData(), FString(TEXT("Cancelled")));
+				// Cancel — not a failure to mark.
+				BatchState->Callback(Entry.Asset, FEmbeddingDerivedData(), FCaptionDerivedData(), FString(TEXT("Cancelled")), EAssetIndexFailureReason::None);
 			}
 		};
 
@@ -1008,7 +1016,7 @@ struct FBatchGetQuantizedState
 	};
 
 	TArray<FEntry> Entries;
-	TFunction<void(const FAssetData&, FCaptionDerivedData&&, FQuantizedEmbeddingDerivedData&&, FString&&)> Callback;
+	TFunction<void(const FAssetData&, FCaptionDerivedData&&, FQuantizedEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)> Callback;
 	bool bBuildOnMiss = true;
 	FIoHash CodebookHash;
 	// One owner per dispatched chunk per stream — sharing a single owner across all chunks serialises
@@ -1024,12 +1032,13 @@ struct FBatchGetQuantizedState
 		FCaptionDerivedData CaptionResult;
 		FQuantizedEmbeddingDerivedData QuantizedResult;
 		FString Error;
+		EAssetIndexFailureReason Reason = EAssetIndexFailureReason::None;
 		std::atomic<int32> CompletedCount{0};
 	};
 	TArray<TUniquePtr<FPerAssetTracker>> Trackers;
 
 	explicit FBatchGetQuantizedState(
-		TFunction<void(const FAssetData&, FCaptionDerivedData&&, FQuantizedEmbeddingDerivedData&&, FString&&)>&& InCallback,
+		TFunction<void(const FAssetData&, FCaptionDerivedData&&, FQuantizedEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)>&& InCallback,
 		bool bInBuildOnMiss, const FIoHash& InCodebookHash)
 		: Callback(MoveTemp(InCallback))
 		, bBuildOnMiss(bInBuildOnMiss)
@@ -1041,7 +1050,7 @@ struct FBatchGetQuantizedState
 void FSemanticSearchBuildCacheTask::BatchGetQuantizedRecordData(
 	TArray<FBatchDDCEntry>&& Entries,
 	const FIoHash& CodebookHash,
-	TFunction<void(const FAssetData&, FCaptionDerivedData&&, FQuantizedEmbeddingDerivedData&&, FString&&)> OnAssetResult,
+	TFunction<void(const FAssetData&, FCaptionDerivedData&&, FQuantizedEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)> OnAssetResult,
 	bool bBuildOnMiss)
 {
 	using namespace DerivedData;
@@ -1098,7 +1107,7 @@ void FSemanticSearchBuildCacheTask::BatchGetQuantizedRecordData(
 
 			// Fix this.
 			FScopeLock ScopeLock(&Tracker.Lock);
-			BatchState->Callback(BatchState->Entries[EntryIndex].Asset, MoveTemp(Tracker.CaptionResult), MoveTemp(Tracker.QuantizedResult), MoveTemp(Tracker.Error));
+			BatchState->Callback(BatchState->Entries[EntryIndex].Asset, MoveTemp(Tracker.CaptionResult), MoveTemp(Tracker.QuantizedResult), MoveTemp(Tracker.Error), Tracker.Reason);
 		}
 	};
 
@@ -1124,7 +1133,7 @@ void FSemanticSearchBuildCacheTask::BatchGetQuantizedRecordData(
 				// We already know DDC missed from the batch Get, so skip the redundant lookup and go straight to a build.
 				Entry.Task->BuildCaptionData(
 					[BatchState, EntryIndex, TryFireCallback](
-						FCaptionDerivedData&& CapData, FString&& Error) mutable
+						FCaptionDerivedData&& CapData, FString&& Error, EAssetIndexFailureReason Reason) mutable
 					{
 						FBatchGetQuantizedState::FPerAssetTracker& FallbackTracker = *BatchState->Trackers[EntryIndex];
 						{
@@ -1133,6 +1142,7 @@ void FSemanticSearchBuildCacheTask::BatchGetQuantizedRecordData(
 							if (!Error.IsEmpty() && FallbackTracker.Error.IsEmpty())
 							{
 								FallbackTracker.Error = MoveTemp(Error);
+								FallbackTracker.Reason = Reason;
 							}
 						}
 						TryFireCallback(EntryIndex);
@@ -1141,6 +1151,7 @@ void FSemanticSearchBuildCacheTask::BatchGetQuantizedRecordData(
 			}
 			else if (Response.Status != EStatus::Canceled)
 			{
+				// Cache miss without a build fallback — not a failure to mark.
 				FScopeLock ScopeLock(&Tracker.Lock);
 				if (Tracker.Error.IsEmpty())
 				{
@@ -1149,6 +1160,7 @@ void FSemanticSearchBuildCacheTask::BatchGetQuantizedRecordData(
 			}
 			else
 			{
+				// Cancel — not a failure to mark.
 				FScopeLock ScopeLock(&Tracker.Lock);
 				Tracker.Error = TEXT("Cancelled");
 			}
@@ -1182,7 +1194,7 @@ void FSemanticSearchBuildCacheTask::BatchGetQuantizedRecordData(
 				// We already know DDC missed from the batch Get, so skip the redundant lookup and go straight to a build.
 				Entry.Task->BuildQuantizedEmbeddingData(BatchState->CodebookHash,
 					[BatchState, EntryIndex, TryFireCallback](
-						FQuantizedEmbeddingDerivedData&& QData, FString&& Error) mutable
+						FQuantizedEmbeddingDerivedData&& QData, FString&& Error, EAssetIndexFailureReason Reason) mutable
 					{
 						FBatchGetQuantizedState::FPerAssetTracker& FallbackTracker = *BatchState->Trackers[EntryIndex];
 						{
@@ -1191,6 +1203,7 @@ void FSemanticSearchBuildCacheTask::BatchGetQuantizedRecordData(
 							if (!Error.IsEmpty() && FallbackTracker.Error.IsEmpty())
 							{
 								FallbackTracker.Error = MoveTemp(Error);
+								FallbackTracker.Reason = Reason;
 							}
 						}
 						TryFireCallback(EntryIndex);
@@ -1199,6 +1212,7 @@ void FSemanticSearchBuildCacheTask::BatchGetQuantizedRecordData(
 			}
 			else
 			{
+				// Cache miss / cancel — not a failure to mark.
 				FScopeLock ScopeLock(&Tracker.Lock);
 				if (Tracker.Error.IsEmpty())
 				{

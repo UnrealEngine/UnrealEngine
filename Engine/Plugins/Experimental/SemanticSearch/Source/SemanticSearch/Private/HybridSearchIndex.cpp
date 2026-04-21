@@ -49,7 +49,18 @@ struct FMutationAddQuantized
 struct FMutationMarkFailed
 {
 	int64 AssetId;
+	EAssetIndexFailureReason Reason;
 	uint32 IndexId;
+};
+
+struct FMutationClearFailed
+{
+	int64 AssetId;
+};
+
+struct FMutationPurgePreProcessorFailedNotIn
+{
+	TSet<int64> ValidIDs;
 };
 
 struct FMutationRemoveAsset
@@ -79,6 +90,7 @@ struct FMutationResetBM25AndFailed {};
 struct FMutationSave
 {
 	FString FilePath;
+	FString PreProcessorFailedPath;
 	TMap<int64, FIoHash> PackageHashes;
 };
 
@@ -86,6 +98,8 @@ using FPendingMutation = TVariant<
 	FMutationAdd,
 	FMutationAddQuantized,
 	FMutationMarkFailed,
+	FMutationClearFailed,
+	FMutationPurgePreProcessorFailedNotIn,
 	FMutationRemoveAsset,
 	FMutationRemovePath,
 	FMutationRemoveId,
@@ -127,12 +141,19 @@ struct FPendingIsFailed
 	TFunction<void(TSet<int64>&&)> Callback;
 };
 
+struct FPendingIsRetryableFailed
+{
+	TArray<int64> IDs;
+	TFunction<void(TSet<int64>&&)> Callback;
+};
+
 using FPendingQuery = TVariant<
 	FPendingSearch,
 	FPendingQuantize,
 	FPendingContains,
 	FPendingExtractTraining,
-	FPendingIsFailed>;
+	FPendingIsFailed,
+	FPendingIsRetryableFailed>;
 
 /** Immutable snapshot of index stats. Consumer thread builds a new instance and swaps the pointer. */
 struct FCachedIndexStats
@@ -146,6 +167,7 @@ struct FCachedIndexStats
 	bool bSupportsQuantization = false;
 	bool bIsInitialized = false;
 	int32 FailedCount = 0;
+	int32 PreProcessorFailedCount = 0;
 	FIoHash CodebookHash;
 };
 
@@ -241,10 +263,24 @@ void FHybridSearchIndex::AddQuantized(FAssetData Asset, TArray<uint8> QuantizedC
 	EnsureProcessingTask();
 }
 
-void FHybridSearchIndex::MarkFailed(int64 AssetId, uint32 InIndexId)
+void FHybridSearchIndex::MarkFailed(int64 AssetId, EAssetIndexFailureReason Reason, uint32 InIndexId)
 {
 	QueueData->PendingMutations.Enqueue(
-		FPendingMutation(TInPlaceType<FMutationMarkFailed>{}, AssetId, InIndexId));
+		FPendingMutation(TInPlaceType<FMutationMarkFailed>{}, AssetId, Reason, InIndexId));
+	EnsureProcessingTask();
+}
+
+void FHybridSearchIndex::ClearFailedState(int64 AssetId)
+{
+	QueueData->PendingMutations.Enqueue(
+		FPendingMutation(TInPlaceType<FMutationClearFailed>{}, AssetId));
+	EnsureProcessingTask();
+}
+
+void FHybridSearchIndex::PurgePreProcessorFailedNotIn(TSet<int64> ValidIDs)
+{
+	QueueData->PendingMutations.Enqueue(
+		FPendingMutation(TInPlaceType<FMutationPurgePreProcessorFailedNotIn>{}, MoveTemp(ValidIDs)));
 	EnsureProcessingTask();
 }
 
@@ -283,11 +319,11 @@ void FHybridSearchIndex::ClearBM25()
 	EnsureProcessingTask();
 }
 
-void FHybridSearchIndex::Save(FString FilePath, TMap<int64, FIoHash> InPackageHashes)
+void FHybridSearchIndex::Save(FString FilePath, FString PreProcessorFailedPath, TMap<int64, FIoHash> InPackageHashes)
 {
 	QueueData->PendingMutations.Enqueue(
 		FPendingMutation(TInPlaceType<FMutationSave>{},
-			MoveTemp(FilePath), MoveTemp(InPackageHashes)));
+			MoveTemp(FilePath), MoveTemp(PreProcessorFailedPath), MoveTemp(InPackageHashes)));
 	EnsureProcessingTask();
 }
 
@@ -347,6 +383,17 @@ void FHybridSearchIndex::IsFailedAsync(TArray<int64> IDs,
 	Pending.Callback = MoveTemp(Callback);
 
 	QueueData->PendingQueries.Enqueue(FPendingQuery(TInPlaceType<FPendingIsFailed>{}, MoveTemp(Pending)));
+	EnsureProcessingTask(UE::Tasks::ETaskPriority::Normal);
+}
+
+void FHybridSearchIndex::IsRetryableFailedAsync(TArray<int64> IDs,
+	TFunction<void(TSet<int64>&&)> Callback)
+{
+	FPendingIsRetryableFailed Pending;
+	Pending.IDs = MoveTemp(IDs);
+	Pending.Callback = MoveTemp(Callback);
+
+	QueueData->PendingQueries.Enqueue(FPendingQuery(TInPlaceType<FPendingIsRetryableFailed>{}, MoveTemp(Pending)));
 	EnsureProcessingTask(UE::Tasks::ETaskPriority::Normal);
 }
 
@@ -443,8 +490,30 @@ void FHybridSearchIndex::ProcessCommandBatch()
 			}
 			else if (FPendingIsFailed* IsFailedReq = Query.TryGet<FPendingIsFailed>())
 			{
+				// Returns the UNION of retryable and pre-processor failed IDs — used by skip-on-retry
+				// paths that treat any failure as "don't attempt again during this session".
 				TSet<int64> FailedIDs;
 				for (int64 ID : IsFailedReq->IDs)
+				{
+					if (FailedAssets.Contains(ID) || PreProcessorFailedAssets.Contains(ID))
+					{
+						FailedIDs.Add(ID);
+					}
+				}
+
+				TFunction<void(TSet<int64>&&)> Callback = MoveTemp(IsFailedReq->Callback);
+				AsyncTask(ENamedThreads::GameThread,
+					[Callback = MoveTemp(Callback), FailedIDs = MoveTemp(FailedIDs)]() mutable
+					{
+						Callback(MoveTemp(FailedIDs));
+					});
+			}
+			else if (FPendingIsRetryableFailed* IsRetryableReq = Query.TryGet<FPendingIsRetryableFailed>())
+			{
+				// Returns only retryable failures (excludes pre-processor). Used by the "Retry failed"
+				// button so permanent failures never loop into a retry that will re-fail.
+				TSet<int64> FailedIDs;
+				for (int64 ID : IsRetryableReq->IDs)
 				{
 					if (FailedAssets.Contains(ID))
 					{
@@ -452,7 +521,7 @@ void FHybridSearchIndex::ProcessCommandBatch()
 					}
 				}
 
-				TFunction<void(TSet<int64>&&)> Callback = MoveTemp(IsFailedReq->Callback);
+				TFunction<void(TSet<int64>&&)> Callback = MoveTemp(IsRetryableReq->Callback);
 				AsyncTask(ENamedThreads::GameThread,
 					[Callback = MoveTemp(Callback), FailedIDs = MoveTemp(FailedIDs)]() mutable
 					{
@@ -496,7 +565,10 @@ void FHybridSearchIndex::ProcessCommandBatch()
 			TArray<TArray<uint8>> BatchAddQuantizedCodes;
 			TArray<FString> BatchAddQuantizedCaptions;
 			TArray<TArray<FString>> BatchAddQuantizedKeywords;
-			TArray<int64> BatchMarkFailedIDs;
+			// Pair each batched MarkFailed with its reason so the consumer routes to the right set.
+			TArray<TPair<int64, EAssetIndexFailureReason>> BatchMarkFailed;
+			TArray<int64> BatchClearFailedIDs;
+			TArray<TSet<int64>> BatchPurgePreProcValidSets;
 			TArray<FMutationSave> DeferredSaves;
 
 			auto ResetBatches = [&]()
@@ -510,7 +582,9 @@ void FHybridSearchIndex::ProcessCommandBatch()
 				BatchAddQuantizedCodes.Reset();
 				BatchAddQuantizedCaptions.Reset();
 				BatchAddQuantizedKeywords.Reset();
-				BatchMarkFailedIDs.Reset();
+				BatchMarkFailed.Reset();
+				BatchClearFailedIDs.Reset();
+				BatchPurgePreProcValidSets.Reset();
 			};
 
 			for (FPendingMutation& MutationCommand : Mutations)
@@ -527,9 +601,12 @@ void FHybridSearchIndex::ProcessCommandBatch()
 				}
 				else if (MutationCommand.IsType<FMutationResetBM25AndFailed>())
 				{
+					// Used only by force-rebuild / index-type switch / retrain — all "start over" flows
+					// where clearing the persistent pre-processor bucket is correct.
 					ResetBatches();
 					GetBM25Index().Clear();
 					FailedAssets.Empty();
+					PreProcessorFailedAssets.Empty();
 				}
 				else if (FMutationSave* SaveCmd = MutationCommand.TryGet<FMutationSave>())
 				{
@@ -574,8 +651,16 @@ void FHybridSearchIndex::ProcessCommandBatch()
 				{
 					if (MarkFailed->IndexId == CurrentIndexId)
 					{
-						BatchMarkFailedIDs.Add(MarkFailed->AssetId);
+						BatchMarkFailed.Emplace(MarkFailed->AssetId, MarkFailed->Reason);
 							}
+				}
+				else if (FMutationClearFailed* ClearFailed = MutationCommand.TryGet<FMutationClearFailed>())
+				{
+					BatchClearFailedIDs.Add(ClearFailed->AssetId);
+				}
+				else if (FMutationPurgePreProcessorFailedNotIn* Purge = MutationCommand.TryGet<FMutationPurgePreProcessorFailedNotIn>())
+				{
+					BatchPurgePreProcValidSets.Add(MoveTemp(Purge->ValidIDs));
 				}
 			}
 
@@ -596,15 +681,29 @@ void FHybridSearchIndex::ProcessCommandBatch()
 					BatchAddQuantizedCaptions, BatchAddQuantizedKeywords);
 			}
 
-			for (int64 FailedID : BatchMarkFailedIDs)
+			for (const TPair<int64, EAssetIndexFailureReason>& Pair : BatchMarkFailed)
 			{
-				MarkFailedDirect(FailedID);
+				MarkFailedDirect(Pair.Key, Pair.Value);
+			}
+
+			for (int64 ID : BatchClearFailedIDs)
+			{
+				ClearFailedStateDirect(ID);
+			}
+
+			for (const TSet<int64>& ValidIDs : BatchPurgePreProcValidSets)
+			{
+				PurgePreProcessorFailedNotInDirect(ValidIDs);
 			}
 
 			// Saves run last so they capture the fully-mutated index state
 			for (FMutationSave& SaveCmd : DeferredSaves)
 			{
 				SaveToFileDirect(SaveCmd.FilePath, SaveCmd.PackageHashes);
+				if (!SaveCmd.PreProcessorFailedPath.IsEmpty())
+				{
+					SavePreProcessorFailedToFileDirect(SaveCmd.PreProcessorFailedPath);
+				}
 			}
 
 			// Snapshot stats so game-thread readers see a consistent, lock-free view
@@ -727,6 +826,7 @@ void FHybridSearchIndex::UpdateCachedStats()
 	NewStats->BM25Count = static_cast<int32>(BM25Index->GetCount());
 	NewStats->EstimatedBM25MemoryBytes = BM25Index->EstimateMemoryBytes();
 	NewStats->FailedCount = FailedAssets.Num();
+	NewStats->PreProcessorFailedCount = PreProcessorFailedAssets.Num();
 
 	{
 		FScopeLock Lock(&QueueData->CachedStatsLock);
@@ -753,6 +853,7 @@ FSemanticSearchIndexStats FHybridSearchIndex::GetCachedIndexStats() const
 		Stats.bSupportsQuantization = Cached->bSupportsQuantization;
 		Stats.bIsInitialized = Cached->bIsInitialized;
 		Stats.FailedCount = Cached->FailedCount;
+		Stats.PreProcessorFailedCount = Cached->PreProcessorFailedCount;
 	}
 	return Stats;
 }
@@ -767,9 +868,35 @@ FIoHash FHybridSearchIndex::GetCachedCodebookHash() const
 	return Cached ? Cached->CodebookHash : FIoHash();
 }
 
-void FHybridSearchIndex::MarkFailedDirect(int64 AssetID)
+void FHybridSearchIndex::MarkFailedDirect(int64 AssetID, EAssetIndexFailureReason Reason)
 {
-	FailedAssets.Add(AssetID);
+	if (IsPreProcessorFailure(Reason))
+	{
+		PreProcessorFailedAssets.Add(AssetID);
+		// If this asset was previously in the retryable bucket, move it over.
+		FailedAssets.Remove(AssetID);
+	}
+	else
+	{
+		FailedAssets.Add(AssetID);
+	}
+}
+
+void FHybridSearchIndex::ClearFailedStateDirect(int64 AssetID)
+{
+	FailedAssets.Remove(AssetID);
+	PreProcessorFailedAssets.Remove(AssetID);
+}
+
+void FHybridSearchIndex::PurgePreProcessorFailedNotInDirect(const TSet<int64>& ValidIDs)
+{
+	for (auto It = PreProcessorFailedAssets.CreateIterator(); It; ++It)
+	{
+		if (!ValidIDs.Contains(*It))
+		{
+			It.RemoveCurrent();
+		}
+	}
 }
 
 int64 GetAssetIndexID(FStringView AssetPath)
@@ -814,8 +941,9 @@ void FHybridSearchIndex::AddDirect(
 		BM25Index->Add(ID, Asset.GetObjectPathString(), Caption, Keywords);
 	}
 
-	// Clear any previous failure now that this asset indexed successfully
+	// Clear any previous failure now that this asset indexed successfully (both buckets).
 	FailedAssets.Remove(ID);
+	PreProcessorFailedAssets.Remove(ID);
 }
 
 void FHybridSearchIndex::AddDirect(
@@ -863,10 +991,11 @@ void FHybridSearchIndex::AddDirect(
 		BM25Index->Add(IDs, Paths, Captions, AllKeywords);
 	}
 
-	// Clear any previous failures
+	// Clear any previous failures (both buckets).
 	for (int64 ID : IDs)
 	{
 		FailedAssets.Remove(ID);
+		PreProcessorFailedAssets.Remove(ID);
 	}
 }
 
@@ -888,6 +1017,7 @@ void FHybridSearchIndex::AddQuantizedDirect(
 	}
 
 	FailedAssets.Remove(ID);
+	PreProcessorFailedAssets.Remove(ID);
 }
 
 void FHybridSearchIndex::AddQuantizedDirect(
@@ -928,10 +1058,11 @@ void FHybridSearchIndex::AddQuantizedDirect(
 		BM25Index->Add(IDs, Paths, Captions, AllKeywords);
 	}
 
-	// Clear any previous failures
+	// Clear any previous failures (both buckets).
 	for (int64 ID : IDs)
 	{
 		FailedAssets.Remove(ID);
+		PreProcessorFailedAssets.Remove(ID);
 	}
 }
 
@@ -952,6 +1083,8 @@ void FHybridSearchIndex::RemoveDirect(int64 AssetID)
 		VectorIndex->Remove(AssetID);
 	}
 	BM25Index->Remove(AssetID);
+	FailedAssets.Remove(AssetID);
+	PreProcessorFailedAssets.Remove(AssetID);
 }
 
 void FHybridSearchIndex::RemoveDirect(TConstArrayView<int64> IDs)
@@ -966,6 +1099,11 @@ void FHybridSearchIndex::RemoveDirect(TConstArrayView<int64> IDs)
 		VectorIndex->Remove(IDs);
 	}
 	BM25Index->Remove(IDs);
+	for (int64 ID : IDs)
+	{
+		FailedAssets.Remove(ID);
+		PreProcessorFailedAssets.Remove(ID);
+	}
 }
 
 bool FHybridSearchIndex::Contains(const FAssetData& Asset) const
@@ -1146,6 +1284,55 @@ bool FHybridSearchIndex::SaveToFileDirect(const FString& FilePath, TMap<int64, F
 	IFileManager::Get().MakeDirectory(*Directory, /*bTree=*/true);
 
 	return FFileHelper::SaveArrayToFile(FileData, *FilePath);
+}
+
+bool FHybridSearchIndex::SavePreProcessorFailedToFileDirect(const FString& FilePath) const
+{
+	TArray<int64> Array = PreProcessorFailedAssets.Array();
+
+	TArray<uint8> FileData;
+	FMemoryWriter Ar(FileData);
+	Ar << Array;
+
+	FString Directory = FPaths::GetPath(FilePath);
+	IFileManager::Get().MakeDirectory(*Directory, /*bTree=*/true);
+
+	return FFileHelper::SaveArrayToFile(FileData, *FilePath);
+}
+
+void FHybridSearchIndex::LoadPreProcessorFailedFromFile(const FString& FilePath)
+{
+	// Missing file is the normal state on first run and after a user-initiated reset — stay silent.
+	if (!IFileManager::Get().FileExists(*FilePath))
+	{
+		PreProcessorFailedAssets.Empty();
+		return;
+	}
+
+	TArray<uint8> FileData;
+	if (!FFileHelper::LoadFileToArray(FileData, *FilePath))
+	{
+		UE_LOGF(LogSemanticSearch, Warning, "Failed to read pre-processor failed sidecar file: %ls", *FilePath);
+		PreProcessorFailedAssets.Empty();
+		return;
+	}
+
+	FMemoryReader Ar(FileData);
+	TArray<int64> Array;
+	Ar << Array;
+	if (Ar.IsError())
+	{
+		UE_LOGF(LogSemanticSearch, Warning, "Pre-processor failed sidecar file is corrupt, ignoring: %ls", *FilePath);
+		PreProcessorFailedAssets.Empty();
+		return;
+	}
+
+	PreProcessorFailedAssets.Empty(Array.Num());
+	for (int64 ID : Array)
+	{
+		PreProcessorFailedAssets.Add(ID);
+	}
+	UpdateCachedStats();
 }
 
 bool FHybridSearchIndex::LoadFromFile(const FString& FilePath, TMap<int64, FIoHash>& OutPackageHashes)

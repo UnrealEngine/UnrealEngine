@@ -53,6 +53,16 @@ namespace UE::SemanticSearch
 		virtual void CancelIndexing() = 0;
 
 		/**
+		 * Mark an indexing-related operation as pending. Call from UI button handlers immediately
+		 * on click so `FSemanticSearchIndexStats::bIsIndexing` flips true synchronously (before the
+		 * async enumeration / filter / DDC work that would normally set it), keeping the button
+		 * visibly disabled instead of clickable while we spin up. Cleared automatically when real
+		 * indexing activity starts (OnIndexingStarted / OnBatchIndexingStarted), when no work ends
+		 * up being queued, or on a safety timeout.
+		 */
+		virtual void SetIndexingPending() = 0;
+
+		/**
 		 * Perform a hybrid search asynchronously via the index command queue.
 		 * The callback is invoked on the game thread with the results.
 		 */

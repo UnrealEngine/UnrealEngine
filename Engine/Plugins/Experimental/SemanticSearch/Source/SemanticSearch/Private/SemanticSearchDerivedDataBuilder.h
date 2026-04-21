@@ -12,6 +12,7 @@
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataValueId.h"
 #include "HAL/CriticalSection.h"
+#include "HybridSearchIndex.h"
 #include "IO/IoHash.h"
 #include "Templates/SharedPointer.h"
 #include <atomic>
@@ -73,17 +74,17 @@ public:
 
 	FSemanticSearchBuildCacheTask(FAssetData&& InAssetData, const TSharedRef<IAssetProcessor>& InAssetProcessor, DerivedData::FCacheKey&& InAssetKey);
 
-	void GetEmbeddingData(TUniqueFunction<void (FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage)>&& InOnDataAvailable, bool bBuildOnMiss = true);
-	void GetCaptionData(TUniqueFunction<void (FCaptionDerivedData&& CaptionData, FString&& ErrorMessage)>&& InOnDataAvailable);
+	void GetEmbeddingData(TUniqueFunction<void (FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage, EAssetIndexFailureReason Reason)>&& InOnDataAvailable, bool bBuildOnMiss = true);
+	void GetCaptionData(TUniqueFunction<void (FCaptionDerivedData&& CaptionData, FString&& ErrorMessage, EAssetIndexFailureReason Reason)>&& InOnDataAvailable);
 
 	/** Retrieve quantized embedding data from DDC. On miss, builds by fetching the float embedding and quantizing. */
 	void GetQuantizedEmbeddingData(const FIoHash& CodebookHash,
-		TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)>&& InOnDataAvailable,
+		TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable,
 		bool bBuildOnMiss = true);
 
 	/** Retrieve both embedding and caption in a single DDC Get() call instead of 2x GetChunks(). */
 	void GetRecordData(
-		TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)>&& InOnDataAvailable,
+		TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable,
 		bool bBuildOnMiss = true);
 
 	void CacheData();
@@ -98,14 +99,14 @@ public:
 	/** Batch-fetch embedding + caption from DDC for multiple assets. Falls back to per-asset GetRecordData on miss. */
 	static void BatchGetRecordData(
 		TArray<FBatchDDCEntry>&& Entries,
-		TFunction<void(const FAssetData&, FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)> OnAssetResult,
+		TFunction<void(const FAssetData&, FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)> OnAssetResult,
 		bool bBuildOnMiss = true);
 
 	/** Batch-fetch caption + quantized codes from DDC for multiple assets (two parallel batch Get calls). */
 	static void BatchGetQuantizedRecordData(
 		TArray<FBatchDDCEntry>&& Entries,
 		const FIoHash& CodebookHash,
-		TFunction<void(const FAssetData&, FCaptionDerivedData&&, FQuantizedEmbeddingDerivedData&&, FString&&)> OnAssetResult,
+		TFunction<void(const FAssetData&, FCaptionDerivedData&&, FQuantizedEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)> OnAssetResult,
 		bool bBuildOnMiss = true);
 
 private:
@@ -114,23 +115,23 @@ private:
 	void BuildQuantizedDerivedData(const FIoHash& CodebookHash, bool bBuildOnMiss);
 
 	/** Like GetCaptionData, but skips the DDC lookup. Use when a prior batch Get has already confirmed a miss. */
-	void BuildCaptionData(TUniqueFunction<void(FCaptionDerivedData&&, FString&&)>&& InOnDataAvailable);
+	void BuildCaptionData(TUniqueFunction<void(FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable);
 
 	/** Like GetRecordData, but skips the DDC lookup. Use when a prior batch Get has already confirmed a miss. */
-	void BuildRecordData(TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)>&& InOnDataAvailable);
+	void BuildRecordData(TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable);
 
 	/** Like GetQuantizedEmbeddingData, but skips the DDC lookup. Use when a prior batch Get has already confirmed a miss. */
-	void BuildQuantizedEmbeddingData(const FIoHash& CodebookHash, TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)>&& InOnDataAvailable);
-	void BroadcastQueuedRequests(FEmbeddingDerivedData&& EmbeddingData, FCaptionDerivedData&& CaptionData, FString&& ErrorMessage);
-	void BroadcastQueuedCaptionRequest(FCaptionDerivedData&& CaptionData, FString&& ErrorMessage);
-	void BroadcastQueuedEmbeddingRequest(FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage);
-	void BroadcastQueuedQuantizedRequest(FQuantizedEmbeddingDerivedData&& QuantizedData, FString&& ErrorMessage);
-	void BroadcastQueuedRecordRequest(FEmbeddingDerivedData&& EmbeddingData, FCaptionDerivedData&& CaptionData, FString&& ErrorMessage);
+	void BuildQuantizedEmbeddingData(const FIoHash& CodebookHash, TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable);
+	void BroadcastQueuedRequests(FEmbeddingDerivedData&& EmbeddingData, FCaptionDerivedData&& CaptionData, FString&& ErrorMessage, EAssetIndexFailureReason Reason);
+	void BroadcastQueuedCaptionRequest(FCaptionDerivedData&& CaptionData, FString&& ErrorMessage, EAssetIndexFailureReason Reason);
+	void BroadcastQueuedEmbeddingRequest(FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage, EAssetIndexFailureReason Reason);
+	void BroadcastQueuedQuantizedRequest(FQuantizedEmbeddingDerivedData&& QuantizedData, FString&& ErrorMessage, EAssetIndexFailureReason Reason);
+	void BroadcastQueuedRecordRequest(FEmbeddingDerivedData&& EmbeddingData, FCaptionDerivedData&& CaptionData, FString&& ErrorMessage, EAssetIndexFailureReason Reason);
 
-	TUniqueFunction<void(FCaptionDerivedData&&, FString&&)> NoLock_GetCaptionRequests();
-	TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&)> NoLock_GetEmbeddingRequest();
-	TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)> NoLock_GetQuantizedRequests();
-	TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)> NoLock_GetRecordRequests();
+	TUniqueFunction<void(FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)> NoLock_GetCaptionRequests();
+	TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)> NoLock_GetEmbeddingRequest();
+	TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)> NoLock_GetQuantizedRequests();
+	TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)> NoLock_GetRecordRequests();
 
 
 	TSharedRef<const FAssetData> Asset;
@@ -141,10 +142,10 @@ private:
 	// Acs has a lock for the IsBuildingDerivedData flag but also avoid race condition with the queued Requests
 	FRWLock IsBuildingDerivedDataLock;
 	bool bIsBuildingDerivedData = false;
-	TQueue<TUniqueFunction<void (FEmbeddingDerivedData&&, FString&&)>, EQueueMode::Mpsc> QueuedEmbeddingRequests;
-	TQueue<TUniqueFunction<void (FCaptionDerivedData&&, FString&&)>, EQueueMode::Mpsc> QueuedCaptionRequests;
-	TQueue<TUniqueFunction<void (FQuantizedEmbeddingDerivedData&&, FString&&)>, EQueueMode::Mpsc> QueuedQuantizedRequests;
-	TQueue<TUniqueFunction<void (FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)>, EQueueMode::Mpsc> QueuedRecordRequests;
+	TQueue<TUniqueFunction<void (FEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)>, EQueueMode::Mpsc> QueuedEmbeddingRequests;
+	TQueue<TUniqueFunction<void (FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)>, EQueueMode::Mpsc> QueuedCaptionRequests;
+	TQueue<TUniqueFunction<void (FQuantizedEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)>, EQueueMode::Mpsc> QueuedQuantizedRequests;
+	TQueue<TUniqueFunction<void (FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)>, EQueueMode::Mpsc> QueuedRecordRequests;
 	std::atomic<bool> HasActiveEmbeddingRequest = false;
 	std::atomic<bool> HasActiveCaptionRequest = false;
 	std::atomic<bool> HasActiveQuantizedRequest = false;

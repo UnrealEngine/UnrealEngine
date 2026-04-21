@@ -56,24 +56,24 @@ public:
 	SEMANTICSEARCH_API static FAssetProcessorManager& Get();
 
 	SEMANTICSEARCH_API bool StarCachingAsset(FAssetData&& InAssetData);
-	SEMANTICSEARCH_API bool GetCaptionData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetCaptionResult&&, FString&&)>&& InOnDataAvailable);
-	SEMANTICSEARCH_API bool GetEmbeddingData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetEmbeddingResult&&, FString&&)>&& InOnDataAvailable, bool bBuildOnMiss = true);
+	SEMANTICSEARCH_API bool GetCaptionData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetCaptionResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable);
+	SEMANTICSEARCH_API bool GetEmbeddingData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetEmbeddingResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable, bool bBuildOnMiss = true);
 	SEMANTICSEARCH_API bool GetQuantizedEmbeddingData(const FAssetData& InAssetData, const FIoHash& CodebookHash,
-		TUniqueFunction<void(FAssetQuantizedEmbeddingResult&&, FString&&)>&& InOnDataAvailable, bool bBuildOnMiss = true);
+		TUniqueFunction<void(FAssetQuantizedEmbeddingResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable, bool bBuildOnMiss = true);
 
 	/**
 	 * Fetch caption + float embedding in a single call (both DDC requests issued in parallel).
-	 * The callback fires once, after both have completed.
+	 * The callback fires once, after both have completed. Reason classifies any failure.
 	 */
 	SEMANTICSEARCH_API bool GetIndexingData(const FAssetData& InAssetData,
-		TUniqueFunction<void(FAssetIndexingResult&&, FString&&)>&& InOnDataAvailable, bool bBuildOnMiss = true);
+		TUniqueFunction<void(FAssetIndexingResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable, bool bBuildOnMiss = true);
 
 	/**
 	 * Fetch caption + quantized codes in a single call (both DDC requests issued in parallel).
-	 * The callback fires once, after both have completed.
+	 * The callback fires once, after both have completed. Reason classifies any failure.
 	 */
 	SEMANTICSEARCH_API bool GetQuantizedIndexingData(const FAssetData& InAssetData, const FIoHash& CodebookHash,
-		TUniqueFunction<void(FAssetIndexingResult&&, FString&&)>&& InOnDataAvailable, bool bBuildOnMiss = true);
+		TUniqueFunction<void(FAssetIndexingResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable, bool bBuildOnMiss = true);
 
 	/**
 	 * Batch-fetch indexing data for multiple assets in a single DDC Get() call.
@@ -82,14 +82,14 @@ public:
 	 */
 	SEMANTICSEARCH_API void BatchGetIndexingData(
 		TConstArrayView<FAssetData> Assets,
-		TFunction<void(const FAssetData& Asset, FAssetIndexingResult&&, FString&&)> OnAssetResult,
+		TFunction<void(const FAssetData& Asset, FAssetIndexingResult&&, FString&&, EAssetIndexFailureReason)> OnAssetResult,
 		bool bBuildOnMiss = true);
 
 	/** Same as BatchGetIndexingData but for the quantized path. */
 	SEMANTICSEARCH_API void BatchGetQuantizedIndexingData(
 		TConstArrayView<FAssetData> Assets,
 		const FIoHash& CodebookHash,
-		TFunction<void(const FAssetData& Asset, FAssetIndexingResult&&, FString&&)> OnAssetResult,
+		TFunction<void(const FAssetData& Asset, FAssetIndexingResult&&, FString&&, EAssetIndexFailureReason)> OnAssetResult,
 		bool bBuildOnMiss = true);
 
 	/** Cancel all in-flight build tasks and clear the jobs map. */

@@ -38,6 +38,7 @@ public:
 	virtual void IndexAllAssets(bool bForceBuild = false) override;
 	virtual void RetrainIndex() override;
 	virtual void CancelIndexing() override;
+	virtual void SetIndexingPending() override;
 	virtual void SearchAsync(const FString& QueryText, TConstArrayView<float> QueryEmbedding,
 		int32 K, TConstArrayView<int64> IDFilter,
 		TFunction<void(TArray<FHybridSearchResult>&&)> Callback) override;
@@ -46,6 +47,10 @@ private:
 	void SwitchToFlatIndex();
 	void SwitchToQuantizedIndex(ESemanticSearchIndexType NewType, bool bForceTrain = false);
 	void TriggerIndexing(const FAssetData& AssetData, bool bBuildOnMiss);
+
+	/** Dispatch a filtered batch to the processor manager (flat or quantized). Extracted from IndexAllAssets
+	 *  so the async failed-set filter can call it after the IsFailedAsync callback fires. */
+	void IndexAssetsBatch(TArray<FAssetData> AssetsToIndex, bool bBuildOnMiss);
 
 	void OnAssetAdded(const FAssetData& AssetData);
 	void OnPackageSaved(const FString& PackageFileName, UPackage* Package, FObjectPostSaveContext ObjectSaveContext);
@@ -56,13 +61,17 @@ private:
 
 	void OnIndexingStarted();
 	void OnBatchIndexingStarted(int32 Count);
-	void OnIndexingFinished(bool bSuccess, uint32 Epoch);
+	/** Reason is None on success and on "not-really-failed" outcomes (cancel, cache miss without build);
+	 *  PreProcessor / Provider on actual failures. The progress notification splits PreProcessor out of
+	 *  "Failed" so the progress chip reconciles with the persistent retryable-only FailedCount. */
+	void OnIndexingFinished(bool bSuccess, uint32 Epoch, EAssetIndexFailureReason Reason = EAssetIndexFailureReason::None);
 	void UpdateProgressNotification();
 	void DismissProgressNotification();
 	void ResetProgressState();
 	void SaveIndex();
 
 	static FString GetSavedIndexPath();
+	static FString GetPreProcessorFailedPath();
 
 	TSharedPtr<IEmbeddingProvider> RegisteredEmbeddingProvider;
 	FDelegateHandle AssetAddedDelegateHandle;
@@ -75,11 +84,22 @@ private:
 	FProgressNotificationHandle ProgressHandle;
 	int32 IndexingTotal = 0;
 	int32 IndexingCompleted = 0;
+	/** Retryable failures (Provider). Progress chip shows this under "Failed". */
 	int32 IndexingFailed = 0;
+	/** Pre-processor failures (permanent). Progress chip shows this under "Errors" separately. */
+	int32 IndexingPreProcessorFailed = 0;
 	uint32 IndexingEpoch = 0;
 	FTimerHandle DismissTimerHandle;
 	FTimerHandle ProgressUpdateTimerHandle;
 	FTimerHandle PeriodicSaveTimerHandle;
+	FTimerHandle PendingOpTimeoutHandle;
+
+	/** Set synchronously by UI handlers on click; makes bIsIndexing true before async indexing actually
+	 *  starts, so buttons disable visibly at click time. Cleared in OnIndexingStarted/OnBatchIndexingStarted,
+	 *  by a safety timer, or by ClearIndexingPending. Game-thread only. */
+	bool bHasPendingIndexingOp = false;
+
+	void ClearIndexingPending();
 
 	/** Guards against concurrent SwitchIndexType calls. Only accessed on game thread. */
 	bool bIsSwitchingIndexType = false;

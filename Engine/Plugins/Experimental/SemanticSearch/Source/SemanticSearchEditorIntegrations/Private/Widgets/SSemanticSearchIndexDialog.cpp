@@ -120,8 +120,10 @@ void SSemanticSearchIndexDialog::RefreshStats()
 	AddRow(LOCTEXT("VectorMemoryEst", "Est. Vector Index Memory Usage"), FText::FromString(FormatMemorySize(CachedStats.EstimatedVectorMemoryBytes)));
 	AddRow(LOCTEXT("BM25MemoryEst", "Est. BM25 Index Memory Usage"), FText::FromString(FormatMemorySize(CachedStats.EstimatedBM25MemoryBytes)));
 	AddRow(LOCTEXT("Trained", "Trained"), FText::FromString(CachedStats.bIsTrained ? TEXT("Yes") : TEXT("No")));
-	AddRow(LOCTEXT("SupportedAssets", "Supported Assets"), FText::AsNumber(CachedStats.SupportedAssetCount));
-	AddRow(LOCTEXT("FailedCount", "Failed To Index"), FText::AsNumber(CachedStats.FailedCount));
+	AddRow(LOCTEXT("SupportedAssets",        "Supported Assets"),    FText::AsNumber(CachedStats.SupportedAssetCount));
+	AddRow(LOCTEXT("IndexedCount",           "Indexed"),             FText::AsNumber(CachedStats.VectorCount));
+	AddRow(LOCTEXT("PreProcessorFailCount",  "Pre-Processor Error"), FText::AsNumber(CachedStats.PreProcessorFailedCount));
+	AddRow(LOCTEXT("FailedCount",            "Failed (retryable)"),  FText::AsNumber(CachedStats.FailedCount));
 
 	// Separator
 	StatsBox->AddSlot()

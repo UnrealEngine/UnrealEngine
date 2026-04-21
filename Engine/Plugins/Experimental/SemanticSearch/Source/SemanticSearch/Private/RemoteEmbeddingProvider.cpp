@@ -183,12 +183,14 @@ static ResponseT ParseHttpJsonResponse(FHttpResponsePtr Resp, bool bConnected, B
 	if (!bConnected || !Resp.IsValid())
 	{
 		Response.ErrorMessage = TEXT("Connection failed");
+		Response.FailureReason = EAssetIndexFailureReason::Provider;
 		return Response;
 	}
 	if (Resp->GetResponseCode() != 200)
 	{
 		Response.ErrorMessage = FString::Printf(TEXT("HTTP %d: %s"),
 			Resp->GetResponseCode(), *Resp->GetContentAsString().Left(200));
+		Response.FailureReason = EAssetIndexFailureReason::Provider;
 		return Response;
 	}
 	TSharedPtr<FJsonObject> Json;
@@ -196,15 +198,22 @@ static ResponseT ParseHttpJsonResponse(FHttpResponsePtr Resp, bool bConnected, B
 	if (!FJsonSerializer::Deserialize(Reader, Json) || !Json.IsValid())
 	{
 		Response.ErrorMessage = TEXT("Failed to parse JSON response");
+		Response.FailureReason = EAssetIndexFailureReason::Provider;
 		return Response;
 	}
 	FString ServerError;
 	if (Json->TryGetStringField(TEXT("error"), ServerError))
 	{
 		Response.ErrorMessage = FString::Printf(TEXT("Server error: %s"), *ServerError);
+		Response.FailureReason = EAssetIndexFailureReason::Provider;
 		return Response;
 	}
 	ParseBody(Json.ToSharedRef(), Response);
+	// If the body parser set ErrorMessage without a reason, default to Provider.
+	if (!Response.ErrorMessage.IsEmpty() && Response.FailureReason == EAssetIndexFailureReason::None)
+	{
+		Response.FailureReason = EAssetIndexFailureReason::Provider;
+	}
 	return Response;
 }
 
@@ -234,6 +243,8 @@ static void DispatchHttpJsonRequest(
 			{
 				// Request was canceled before it hit the wire. The throttled queue slot
 				// is released separately by the enqueued dispatch lambda when Start() no-ops.
+				// Reason stays None — cancellation isn't a failure to mark; the module
+				// callback skips MarkFailed when Reason == None.
 				ResponseT Response;
 				Response.ErrorMessage = TEXT("Request canceled");
 				(*OnComplete)(MoveTemp(Response));

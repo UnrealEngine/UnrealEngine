@@ -66,7 +66,7 @@ void FThumbnailBaseAssetProcessor::GenerateCaptionRequest(const TSharedRef<const
 				Thumbnail->DecompressImageData();
 				if (!ensure(Thumbnail->GetImage().Format == ERawImageFormat::BGRA8))
 				{
-					OnRequestComplete(false, FCaptionRequest(), FString(TEXT("Thumbnail was using an unexpected data format.")));
+					OnRequestComplete(false, FCaptionRequest(), FString(TEXT("Thumbnail was using an unexpected data format.")), EAssetIndexFailureReason::PreProcessor);
 					return;
 				}
 				TArrayView<uint8> UncompressedImage = Thumbnail->AccessImageData();
@@ -81,7 +81,7 @@ void FThumbnailBaseAssetProcessor::GenerateCaptionRequest(const TSharedRef<const
 				FThumbnailCompressionInterface* Compressor = Thumbnail->GetCompressor();
 				if (!Compressor)
 				{
-					OnRequestComplete(false, FCaptionRequest(), FString(TEXT("Thumbnail compressor is null")));
+					OnRequestComplete(false, FCaptionRequest(), FString(TEXT("Thumbnail compressor is null")), EAssetIndexFailureReason::PreProcessor);
 					return;
 				}
 
@@ -95,13 +95,13 @@ void FThumbnailBaseAssetProcessor::GenerateCaptionRequest(const TSharedRef<const
 
 				CaptionRequest.Metadata = GetMetadata(InAsset);
 
-				OnRequestComplete(true, MoveTemp(CaptionRequest), FString());
+				OnRequestComplete(true, MoveTemp(CaptionRequest), FString(), EAssetIndexFailureReason::None);
 				return;
 			}
 		}
 	}
 
-	OnRequestComplete(false, FCaptionRequest(), FString(TEXT("Couldn't fetch an on-disk thumbnail for the asset")));
+	OnRequestComplete(false, FCaptionRequest(), FString(TEXT("Couldn't fetch an on-disk thumbnail for the asset")), EAssetIndexFailureReason::PreProcessor);
 }
 
 }

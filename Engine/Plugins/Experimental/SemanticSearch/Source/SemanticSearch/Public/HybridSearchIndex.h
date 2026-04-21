@@ -29,6 +29,24 @@ struct FHybridSearchResult
 	float BM25Score = -1.0f;		// -1 if not in BM25 results
 };
 
+/**
+ * Classification of an indexing failure. Populated by the layer that knows the cause
+ * (processor vs. embedding provider) and carried through to FHybridSearchIndex::MarkFailed
+ * so retryable (Provider) failures can be separated from permanent (PreProcessor) ones.
+ */
+enum class EAssetIndexFailureReason : uint8
+{
+	None         = 0, // Success.
+	PreProcessor = 1, // Error before the backend call (e.g. missing thumbnail). Permanent, persisted.
+	Provider     = 2, // Error from the backend (connection, HTTP status, parse, server error). Retryable.
+};
+
+/** Pre-processor failures are permanent; Provider failures are retryable. */
+inline bool IsPreProcessorFailure(EAssetIndexFailureReason Reason)
+{
+	return Reason == EAssetIndexFailureReason::PreProcessor;
+}
+
 struct FSemanticSearchIndexStats
 {
 	ESemanticSearchIndexType IndexType = ESemanticSearchIndexType::Flat;
@@ -41,7 +59,10 @@ struct FSemanticSearchIndexStats
 	bool bSupportsQuantization = false;
 	bool bIsInitialized = false;
 	int32 SupportedAssetCount = 0;
+	/** Retryable failures (e.g. provider/connection errors). Cleared on restart. */
 	int32 FailedCount = 0;
+	/** Permanent failures (e.g. asset has no thumbnail). Persisted via sidecar file; skipped by auto-retry. */
+	int32 PreProcessorFailedCount = 0;
 	bool bIsIndexing = false;
 };
 
@@ -86,8 +107,22 @@ public:
 	SEMANTICSEARCH_API void AddQuantized(FAssetData Asset, TArray<uint8> QuantizedCodes,
 		FString Caption, TArray<FString> Keywords, uint32 IndexId);
 
-	/** Record that an asset failed to index. */
-	SEMANTICSEARCH_API void MarkFailed(int64 AssetId, uint32 IndexId);
+	/**
+	 * Record that an asset failed to index. The reason decides which bucket it lands in:
+	 * - EAssetIndexFailureReason::PreProcessor  → permanent bucket (persisted; not auto-retried).
+	 * - EAssetIndexFailureReason::Provider      → retryable bucket (in-session; cleared by "Retry failed").
+	 */
+	SEMANTICSEARCH_API void MarkFailed(int64 AssetId, EAssetIndexFailureReason Reason, uint32 IndexId);
+
+	/** Remove an asset ID from both failed sets. Used by the retry button. */
+	SEMANTICSEARCH_API void ClearFailedState(int64 AssetId);
+
+	/**
+	 * Purge pre-processor-failed IDs that are not in the given set of currently-valid IDs.
+	 * Called after OnFilesLoaded to drop stale entries left over from deletions or re-saves
+	 * (where the DDC key changed and the old ID is no longer meaningful).
+	 */
+	SEMANTICSEARCH_API void PurgePreProcessorFailedNotIn(TSet<int64> ValidIDs);
 
 	/** Remove a single asset from both indices. */
 	SEMANTICSEARCH_API void Remove(FAssetData Asset);
@@ -105,11 +140,13 @@ public:
 	SEMANTICSEARCH_API void ClearBM25();
 
 	/**
-	 * Save the full index (vector + BM25 + package hashes) to a file.
-	 * @param FilePath		Destination file path.
-	 * @param PackageHashes	Per-asset PackageSavedHash for staleness detection on next load.
+	 * Save the full index (vector + BM25 + package hashes) to a file, and the pre-processor-failed
+	 * ID list to a sidecar file alongside it.
+	 * @param FilePath					Destination file path for the main index.
+	 * @param PreProcessorFailedPath	Sidecar file path for the pre-processor-failed IDs.
+	 * @param PackageHashes				Per-asset PackageSavedHash for staleness detection on next load.
 	 */
-	SEMANTICSEARCH_API void Save(FString FilePath, TMap<int64, FIoHash> PackageHashes);
+	SEMANTICSEARCH_API void Save(FString FilePath, FString PreProcessorFailedPath, TMap<int64, FIoHash> PackageHashes);
 
 	// --- Search (enqueued with high priority, results via callback on game thread) ---
 
@@ -160,11 +197,18 @@ public:
 	SEMANTICSEARCH_API void ResetBM25AndFailedState();
 
 	/**
-	 * Async failed-set check. Tests which IDs are in the failed set on the consumer thread.
-	 * @param IDs		IDs to check.
-	 * @param Callback	Receives the set of IDs that are failed, on the game thread.
+	 * Async failed-set check. Returns the union of retryable and pre-processor failed IDs
+	 * on the game thread. Used by pre-index skip paths that treat any failure as "don't retry".
 	 */
 	SEMANTICSEARCH_API void IsFailedAsync(TArray<int64> IDs,
+		TFunction<void(TSet<int64>&&)> Callback);
+
+	/**
+	 * Async retryable-failed check. Returns only the in-session retryable failed IDs
+	 * (NOT pre-processor failures). Used by the "Retry failed" button so permanent
+	 * failures are excluded from retries.
+	 */
+	SEMANTICSEARCH_API void IsRetryableFailedAsync(TArray<int64> IDs,
 		TFunction<void(TSet<int64>&&)> Callback);
 	/**
 	 * Get a snapshot of index stats. Updated atomically by the consumer thread
@@ -182,6 +226,13 @@ public:
 	 * @param OutPackageHashes	Filled with per-asset PackageSavedHash from save time (for staleness checks).
 	 */
 	SEMANTICSEARCH_API bool LoadFromFile(const FString& FilePath, TMap<int64, FIoHash>& OutPackageHashes);
+
+	/**
+	 * Load the pre-processor-failed ID list from a sidecar file. Missing file = empty set, no warning
+	 * (expected on first run and after user deletes the file to reset). Corrupt file logs one warning
+	 * and initializes empty. Must be called before StartCommandQueue.
+	 */
+	SEMANTICSEARCH_API void LoadPreProcessorFailedFromFile(const FString& FilePath);
 
 	/** Get the path to the shared codebook file for the given index type (in plugin Resources/). */
 	SEMANTICSEARCH_API static FString GetCodebookPath(ESemanticSearchIndexType Type);
@@ -241,7 +292,9 @@ private:
 
 	void SetVectorIndexDirect(TSharedPtr<IVectorIndex> NewIndex);
 
-	void MarkFailedDirect(int64 AssetID);
+	void MarkFailedDirect(int64 AssetID, EAssetIndexFailureReason Reason);
+	void ClearFailedStateDirect(int64 AssetID);
+	void PurgePreProcessorFailedNotInDirect(const TSet<int64>& ValidIDs);
 
 	TArray<FHybridSearchResult> SearchDirect(
 		FStringView QueryText,
@@ -250,10 +303,15 @@ private:
 		TConstArrayView<int64> IDFilter = {}) const;
 
 	bool SaveToFileDirect(const FString& FilePath, TMap<int64, FIoHash>& PackageHashes) const;
+	bool SavePreProcessorFailedToFileDirect(const FString& FilePath) const;
 
-	// --- Data (FailedAssets owned exclusively by consumer thread) ---
+	// --- Data (both failed sets owned exclusively by consumer thread) ---
 
+	/** Retryable failures. In-session only; cleared by the "Retry failed" button and on force-rebuild. */
 	TSet<int64> FailedAssets;
+
+	/** Permanent failures. Persisted via sidecar file; skipped by auto-retry and the "Retry failed" button. */
+	TSet<int64> PreProcessorFailedAssets;
 	std::atomic<bool> bInitialized{false};
 	std::atomic<uint32> IndexId{0};
 	TSharedPtr<IVectorIndex> VectorIndex;

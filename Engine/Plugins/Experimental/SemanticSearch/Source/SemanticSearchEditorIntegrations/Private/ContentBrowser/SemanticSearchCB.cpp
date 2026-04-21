@@ -597,7 +597,7 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 					auto GetUnindexedCount = []() -> int32
 					{
 						const UE::SemanticSearch::FSemanticSearchIndexStats Stats = UE::SemanticSearch::ISemanticSearchModule::Get().GetIndexStats();
-						return FMath::Max(0, Stats.SupportedAssetCount - Stats.VectorCount - Stats.FailedCount);
+						return FMath::Max(0, Stats.SupportedAssetCount - Stats.VectorCount - Stats.FailedCount - Stats.PreProcessorFailedCount);
 					};
 
 					auto IsNotIndexing = []() -> bool
@@ -676,6 +676,9 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 										.IsEnabled_Lambda(IsNotIndexing)
 										.OnClicked_Lambda([]()
 										{
+											// Flip the button to disabled immediately; async enumeration + DDC
+											// setup in IndexAllAssets would otherwise leave it clickable.
+											UE::SemanticSearch::ISemanticSearchModule::Get().SetIndexingPending();
 											UE::SemanticSearch::ISemanticSearchModule::Get().IndexAllAssets(/*bForceBuild=*/true);
 											return FReply::Handled();
 										})
@@ -707,7 +710,7 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 										.Text_Lambda([]() -> FText
 										{
 											const UE::SemanticSearch::FSemanticSearchIndexStats Stats = UE::SemanticSearch::ISemanticSearchModule::Get().GetIndexStats();
-											const int32 Unindexed = FMath::Max(0, Stats.SupportedAssetCount - Stats.VectorCount - Stats.FailedCount);
+											const int32 Unindexed = FMath::Max(0, Stats.SupportedAssetCount - Stats.VectorCount - Stats.FailedCount - Stats.PreProcessorFailedCount);
 											return FText::Format(NSLOCTEXT("SemanticSearch", "UnindexedCount", "| {0} unindexed"), FText::AsNumber(Unindexed));
 										})
 									]
@@ -723,6 +726,10 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 										.IsEnabled_Lambda(IsNotIndexing)
 										.OnClicked_Lambda([]()
 										{
+											// Flip the button to disabled immediately — the async AR enumeration
+											// + ContainsAsync/IsFailedAsync filter below would otherwise leave it
+											// clickable until IndexAssets' OnBatchIndexingStarted fires later.
+											UE::SemanticSearch::ISemanticSearchModule::Get().SetIndexingPending();
 											IAssetRegistry& AR = IAssetRegistry::GetChecked();
 
 											TArray<int64> CandidateIDs;
@@ -823,6 +830,10 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 										.IsEnabled_Lambda(IsNotIndexing)
 										.OnClicked_Lambda([]()
 										{
+											// Flip the button to disabled immediately — IsRetryableFailedAsync
+											// + IndexAssets below are async; without this the button stays
+											// clickable during the spin-up window.
+											UE::SemanticSearch::ISemanticSearchModule::Get().SetIndexingPending();
 											IAssetRegistry& AR = IAssetRegistry::GetChecked();
 
 											TArray<int64> CandidateIDs;
@@ -839,7 +850,9 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 												return true;
 											});
 
-											UE::SemanticSearch::FHybridSearchIndex::Get().IsFailedAsync(MoveTemp(CandidateIDs),
+											// Retryable only — pre-processor failures are permanent and must not be looped back
+											// into indexing (they'd just fail the same way again).
+											UE::SemanticSearch::FHybridSearchIndex::Get().IsRetryableFailedAsync(MoveTemp(CandidateIDs),
 												[IDToAsset = MoveTemp(IDToAsset)](TSet<int64>&& FailedIDs)
 												{
 													TArray<FAssetData> AssetsToRetry;
@@ -859,6 +872,31 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 											MakeRefreshButton(RefreshIcon)
 										]
 									]
+								]
+
+								// " | {N} errors" — pre-processor failures. No retry button: these are permanent
+								// (e.g. asset has no thumbnail) and looping them through indexing would just
+								// fail again. Clearing requires a force-rebuild via the re-index-all button above.
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								.VAlign(VAlign_Center)
+								.Padding(4.f, 0.f, 0.f, 0.f)
+								[
+									SNew(STextBlock)
+									.TextStyle(FAppStyle::Get(), "SmallText")
+									.Visibility_Lambda([]()
+									{
+										return UE::SemanticSearch::FHybridSearchIndex::Get().GetCachedIndexStats().PreProcessorFailedCount > 0
+											? EVisibility::Visible
+											: EVisibility::Collapsed;
+									})
+									.ToolTipText(NSLOCTEXT("SemanticSearch", "PreProcessorErrorTooltip",
+										"Assets that can't be indexed because the pre-processor step failed (e.g. the asset has no saved thumbnail). These are persistent and won't be retried unless you re-index all assets."))
+									.Text_Lambda([]() -> FText
+									{
+										const int32 N = UE::SemanticSearch::FHybridSearchIndex::Get().GetCachedIndexStats().PreProcessorFailedCount;
+										return FText::Format(NSLOCTEXT("SemanticSearch", "PreProcessorErrorCount", "| {0} errors"), FText::AsNumber(N));
+									})
 								]
 
 								// Cancel indexing button (only visible while indexing) — rightmost slot
