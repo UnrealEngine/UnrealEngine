@@ -142,7 +142,11 @@ bool FLayeredMove_MultiJump::PerformJump(const FMoverDefaultSyncState* SyncState
 			const FVector PriorVelocityWS = SyncState->GetVelocity_WorldSpace();
 			const FVector StartingNonUpwardsVelocity = PriorVelocityWS - PriorVelocityWS.ProjectOnToNormal(UpDir);
 
-			OutProposedMove.LinearVelocity = StartingNonUpwardsVelocity + ImpulseVelocity;
+			// If we're leaving a movement base, include its current velocity in our initial airborne velocity
+			FVector MovementBaseVelocityWS;
+			UBasedMovementUtils::GetMovementBaseVelocity(SyncState->GetMovementBase(), OUT MovementBaseVelocityWS);
+
+			OutProposedMove.LinearVelocity = StartingNonUpwardsVelocity + ImpulseVelocity + MovementBaseVelocityWS;
 			break;
 		}
 		

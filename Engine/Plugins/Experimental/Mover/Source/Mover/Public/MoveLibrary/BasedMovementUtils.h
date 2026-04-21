@@ -79,6 +79,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Mover/MovementBases")
 	static UE_API bool GetMovementBaseTransform(const UPrimitiveComponent* MovementBase, const FName BoneName, FVector& OutLocation, FQuat& OutQuat);
 
+	/** Get the velocity (world space) for the given MovementBase. Returns false and sets OutWorldVelocity to zero if MovementBase/Bone isn't valid. */
+	UFUNCTION(BlueprintCallable, Category = "Mover/MovementBases")
+	static UE_API bool GetMovementBaseVelocity(const UPrimitiveComponent* MovementBase, FVector& OutWorldVelocity);
+
 	/** Convert a local location to a world location for a given MovementBase. Returns false if MovementBase is nullptr, or if BoneName is not a valid bone. Scaling is ignored. */
 	UFUNCTION(BlueprintCallable, Category = "Mover/MovementBases")
 	static UE_API bool TransformBasedLocationToWorld(const UPrimitiveComponent* MovementBase, const FName BoneName, FVector LocalLocation, FVector& OutLocationWorldSpace);
