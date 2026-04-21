@@ -181,13 +181,6 @@ static FAutoConsoleCommand GDKPackageDump(
 	{
 		GDK_SCOPE_NOT_TIME_SENSITIVE(); // (debug only) XPackageEnumeratePackages & XPackageEnumerateChunkAvailability are not safe to call on a time-sensitive thread
 
-		//early out if we're not a chunk build
-		if (!XPackageIsPackagedProcess())
-		{
-			UE_LOGF(LogChunkInstaller, Log, "Not a packaged build" );
-			return;
-		}
-
 		auto EnumPackageCallback = [](void* Context, const XPackageDetails* Details)
 		{
 			//dump package details
