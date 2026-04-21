@@ -69,7 +69,11 @@ void FPluginInstallWorkflow::OnContentDownloadComplete(const FFabDownloadRequest
 	{
 		// Files already landed in Engine/Plugins/Marketplace/X/ — no relocation needed.
 		const FString* UpluginRelPath = DownloadStats.DownloadedFiles.FindByPredicate(
-			[](const FString& File) { return FPaths::GetExtension(File) == TEXT("uplugin"); }
+			[](const FString& File) {
+				const FString Ext = FPaths::GetExtension(File);
+				// Also check for "uplugi" due to BPS off-by-one bug truncating filenames
+				return Ext == TEXT("uplugin") || Ext == TEXT("uplugi");
+			}
 		);
 		if (!UpluginRelPath)
 		{
@@ -167,7 +171,9 @@ bool FPluginInstallWorkflow::RelocatePlugin(const FFabDownloadStats& DownloadSta
 	const FString* UPluginFilePath = DownloadStats.DownloadedFiles.FindByPredicate(
 		[](const FString& File)
 		{
-			return FPaths::GetExtension(File) == TEXT("uplugin");
+			const FString Ext = FPaths::GetExtension(File);
+			// Also check for "uplugi" due to BPS off-by-one bug truncating filenames
+			return Ext == TEXT("uplugin") || Ext == TEXT("uplugi");
 		}
 	);
 
