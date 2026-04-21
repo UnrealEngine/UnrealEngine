@@ -24,7 +24,7 @@ public:
 	static FCacheStoreDebug* TryCreate(const TCHAR* Name, ICacheStoreOwner& Owner)
 	{
 		FCacheKeyFilter Filter;
-		if (ParseFilter(Filter, Name, FCommandLine::Get()) || ParseFilter(Filter, TEXT("All"), FCommandLine::Get()))
+		if (ParseFilter(Filter, Name, FCommandLine::Get()) || ParseDefaultFilter(Filter))
 		{
 			return new FCacheStoreDebug(Owner, MoveTemp(Filter));
 		}
@@ -55,8 +55,8 @@ public:
 		{
 			if (ShouldSimulateGetMiss(Request.Key))
 			{
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("Simulated miss for get of %s from '%s'"),
-					*WriteToString<96>(Request.Key), *Request.Name);
+				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Simulated miss for get of %s from '%ls'",
+					*GetInnerStoreName(), *WriteToAnsiString<96>(Request.Key), *Request.Name);
 				OnComplete(Request.MakeResponse(EStatus::Error));
 			}
 			else
@@ -95,8 +95,8 @@ public:
 		{
 			if (ShouldSimulateGetMiss(Request.Key))
 			{
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("Simulated miss for get of %s from '%s'"),
-					*WriteToString<96>(Request.Key), *Request.Name);
+				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Simulated miss for get of %s from '%ls'",
+					*GetInnerStoreName(), *WriteToAnsiString<96>(Request.Key), *Request.Name);
 				OnComplete(Request.MakeResponse(EStatus::Error));
 			}
 			else
@@ -123,8 +123,8 @@ public:
 		{
 			if (ShouldSimulateGetMiss(Request.Key))
 			{
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("Simulated miss for get of %s from '%s'"),
-					*WriteToString<96>(Request.Key), *Request.Name);
+				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Simulated miss for get of %s from '%ls'",
+					*GetInnerStoreName(), *WriteToAnsiString<96>(Request.Key), *Request.Name);
 				OnComplete(Request.MakeResponse(EStatus::Error));
 			}
 			else
@@ -189,6 +189,14 @@ private:
 			NodeName, *Prefix, OutFilter.GetSalt());
 
 		return true;
+	}
+
+	static bool ParseDefaultFilter(FCacheKeyFilter& OutFilter)
+	{
+		static FCacheKeyFilter DefaultFilter;
+		static bool bHasDefaultFilter = ParseFilter(DefaultFilter, TEXT("All"), FCommandLine::Get());
+		OutFilter = DefaultFilter;
+		return bHasDefaultFilter;
 	}
 
 	bool ShouldSimulatePutMiss(const FCacheKey& Key)
