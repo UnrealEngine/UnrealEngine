@@ -46,18 +46,13 @@ public:
 private:
 	SHADERCOMPILERCOMMON_API void Initialize();
 	SHADERCOMPILERCOMMON_API void WriteSymbolData(const FString& Filename, const FString& DebugInfo, TConstArrayView<uint8> Contents);
-	void WriteFile(const FString& Filename, const TConstArrayView<uint8>& Contents, bool bAllowRetry);
+	void WriteFile(const FString& Filename, const TConstArrayView<uint8>& Contents);
+	void CoalesceDeterministicSymbols();
 
 	const FName ShaderFormat;
 
 	TUniquePtr<FZipArchiveWriter> ZipWriter;
 	TSet<FString> ExportedShaders;
-	struct FSymbolFileInfo
-	{
-		uint64 Hash;
-		int32 Size;
-	};
-	TMap<FString, FSymbolFileInfo> ExportedSymbolInfo;
 	FString ExportPath;
 	FString InfoFilePath;
 	FString ExportFileName;
@@ -75,6 +70,14 @@ private:
 	 * is necessary for given settings.
 	 */
 	bool bMultiprocessOwner{ false };
+
+	/**
+	 * If true, deterministic symbol export is enabled (driven by the r.Shaders.DeterministicSymbolExport cvar). 
+	 * This only affects the path where loose symbol files are written to disk, and ensures that the exact same copy of symbol files
+	 * are written to disk in each cook (multiple different versions of each resulting file can exist due to deadstripped source not affecting
+	 * the output bytecode hash; functionally this doesn't matter for typical usage).
+	 */
+	bool bDeterministicSymbols{ false };
 
 	std::atomic<bool> bInitialized{ false };
 	FCriticalSection InitCs;

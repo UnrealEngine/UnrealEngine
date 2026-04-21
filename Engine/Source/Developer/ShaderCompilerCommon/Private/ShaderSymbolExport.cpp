@@ -8,14 +8,26 @@
 #include "FileUtilities/ZipArchiveWriter.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTLS.h"
 #include "Hash/CityHash.h"
 #include "Logging/LogMacros.h"
 #include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Misc/PathViews.h"
 #include "ShaderCompilerCore.h"
 
 DECLARE_LOG_CATEGORY_CLASS(LogShaderSymbolExport, Display, Display);
+
+static TAutoConsoleVariable<bool> CVarShadersDeterministicSymbolExport(
+	TEXT("r.Shaders.DeterministicSymbolExport"),
+	false,
+	TEXT("When enabled, shader symbol export writes all symbol variants with content hashes in filenames,\n")
+	TEXT("then coalesces to the single lowest-hash version on shutdown to ensure deterministic output.\n")
+	TEXT("Only affects loose file export mode. Note that this incurs additional I/O cost."),
+	ECVF_ReadOnly);
 
 static const TCHAR* ZipFileExtension = TEXT(".zip");
 static const TCHAR* InfoFileExtension = TEXT(".info");
@@ -44,6 +56,13 @@ static void DeleteExisting(IPlatformFile& PlatformFile, const FString& Directory
 			PlatformFile.DeleteFile(*ZipFile);
 		}
 	}
+}
+
+static FString AppendHashToFilename(const FString& Filename, uint64 Hash)
+{
+	TStringBuilder<256> Result;
+	Result.Appendf(TEXT("%s.%016llx"), *Filename, Hash);
+	return Result.ToString();
 }
 
 static FString CreateNameAndDeleteOld(uint32 MultiprocessId, IPlatformFile& PlatformFile, const FString& ExportPath, const FString& BaseLeafName, const TCHAR* Extension)
@@ -101,6 +120,7 @@ void FShaderSymbolExport::Initialize()
 			// setup multiproc data in case we need it
 			uint32 MultiprocessId = UE::GetMultiprocessId();
 			bMultiprocessOwner = MultiprocessId == 0;
+			bDeterministicSymbols = CVarShadersDeterministicSymbolExport.GetValueOnAnyThread();
 
 			// Check if the export mode is to an uncompressed/compressed archive or loose files.
 			const EWriteShaderSymbols WriteShaderSymbolsOptions = GetWriteShaderSymbolsOptions(ShaderFormat);
@@ -137,7 +157,8 @@ void FShaderSymbolExport::Initialize()
 
 	if (bExportShaderSymbols)
 	{
-		UE_LOGF(LogShaderSymbolExport, Display, "Shader symbol export enabled. Output directory: \"%ls\"", *ExportPath);
+		UE_LOGF(LogShaderSymbolExport, Display, "Shader symbol export enabled%ls. Output directory: \"%ls\"",
+			bDeterministicSymbols ? TEXT(" (deterministic)") : TEXT(""), *ExportPath);
 		if (ZipWriter)
 		{
 			UE_LOGF(LogShaderSymbolExport, Display, "Shader symbol zip mode enabled. Shader symbols will be archived in a single (uncompressed) zip file.");
@@ -149,129 +170,86 @@ void FShaderSymbolExport::WriteSymbolData(const FString& Filename, const FString
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderSymbolExport::WriteSymbolData);
 
-	// No writing is possible if the Filename is empty
 	if (Filename.IsEmpty())
 	{
 		return;
 	}
 
-	// If writing to a zipfile (for simplicity's sake, since zipwriter doesn't allow removing/replacing files), or when exporting
-	// symbols info instead of/in addition to full symbols, we just always write the first copy of symbols encountered.
-	// Note this means the actual symbols written in these cases may be non-deterministic, but this won't cause any real problems.
-	// Otherwise, we add an additional condition based on the hash of the symbols, if the new hash is less than the one previously
-	// written we re-write (so we always export a deterministic copy of the symbols in this case).
+	const bool bShouldWriteSymbols = ShouldWriteShaderSymbols(ShaderFormat) && Contents.Num();
+	const bool bShouldWriteToZip = ZipWriter != nullptr;
+	const bool bWriteLooseFile = bShouldWriteSymbols && !bShouldWriteToZip;
 
-	bool bDeterministicSymbols = ZipWriter == nullptr && !ShouldGenerateShaderSymbolsInfo(ShaderFormat);
-
-	// calculate the hash of the new symbols only if we're not exporting deterministically
-	// (we don't need it in that case as described in the comments above)
-	uint64 NewSymbolHash = bDeterministicSymbols ? CityHash64(reinterpret_cast<const char*>(Contents.GetData()), Contents.Num()) : 0u;
-
-	// Read phase: early-out for shaders already exported, without acquiring the write lock.
+	// Fast read-only check: is this shader already tracked?
+	bool bAlreadySeen = false;
 	{
 		FRWScopeLock ReadLock(SymbolWriteLock, SLT_ReadOnly);
-		if (ExportedShaders.Contains(Filename))
-		{
-			if (!bDeterministicSymbols)
-			{
-				// DuplicateSymbols is only incremented in the read phase on early return, because the write phase will also increment.
-				// Remember that this block may fail to detect a duplicate if two threads race to insert.
-				DuplicateSymbols.fetch_add(1, std::memory_order_relaxed);
-				return;
-			}
-
-			// when ensuring determinism, we further store the hash of the symbols we wrote out, and if the new hash is less than
-			// the previously written one we write it again, so we always choose the same copy of symbols to write during i.e. a cook
-			const FSymbolFileInfo* PrevExportedSymbolInfo = ExportedSymbolInfo.Find(Filename);
-			check(PrevExportedSymbolInfo);
-			check(NewSymbolHash != 0u);
-			if (NewSymbolHash >= PrevExportedSymbolInfo->Hash)
-			{
-				DuplicateSymbols.fetch_add(1, std::memory_order_relaxed);
-				return;
-			}
-			// Hash is lower; fall through to write phase to overwrite
-		}
+		bAlreadySeen = ExportedShaders.Contains(Filename);
 	}
 
-	// Write phase: first insertion, or deterministic overwrite with a lower hash.
-	// Re-check after acquiring the write lock to handle races on first insertion.
-	bool bShouldWriteSymbols = ShouldWriteShaderSymbols(ShaderFormat) && Contents.Num();
-	bool bShouldWriteToZip = ZipWriter != nullptr;
+	if (bAlreadySeen)
 	{
+		DuplicateSymbols.fetch_add(1, std::memory_order_relaxed);
+	}
+	else
+	{
+		// First encounter (tentative): acquire write lock and re-check for races.
 		FRWScopeLock WriteLock(SymbolWriteLock, SLT_Write);
 
-		bool bAlreadyInSet = false; // Two threads may be trying to insert concurrently
+		bool bAlreadyInSet = false;
 		ExportedShaders.Add(Filename, &bAlreadyInSet);
 
 		if (bAlreadyInSet)
 		{
-			// We've already exported a copy of symbols for this shader hash and are not ensuring exports are deterministic
+			bAlreadySeen = true;
 			DuplicateSymbols.fetch_add(1, std::memory_order_relaxed);
-			if (!bDeterministicSymbols)
+		}
+		else
+		{
+			static uint64 LastReport = 0;
+			TotalSymbolDataBytes += Contents.Num();
+			TotalSymbolData++;
+
+			if ((TotalSymbolDataBytes - LastReport) >= (64 * 1024 * 1024))
 			{
-				return;
+				UE_LOGF(LogShaderSymbolExport, Display, "Shader symbols export size: %.2f MB, count: %llu",
+					double(TotalSymbolDataBytes) / (1024.0 * 1024.0), TotalSymbolData);
+				LastReport = TotalSymbolDataBytes;
 			}
 
-			FSymbolFileInfo* PrevExportedSymbolInfo = ExportedSymbolInfo.Find(Filename);
-			check(PrevExportedSymbolInfo);
-			check(NewSymbolHash != 0u);
-			if (NewSymbolHash >= PrevExportedSymbolInfo->Hash)
+			if (ShouldGenerateShaderSymbolsInfo(ShaderFormat) && !DebugData.IsEmpty())
 			{
-				return;
+				FString FilenameNoExt = FPaths::GetBaseFilename(Filename);
+				ShaderInfos.Add({ FilenameNoExt, DebugData });
 			}
 
-			// new hash is less; adjust stats to account for file we will replace below
-			TotalSymbolDataBytes -= PrevExportedSymbolInfo->Size;
-			TotalSymbolData--;
-		}
-
-		if (bDeterministicSymbols)
-		{
-			ExportedSymbolInfo.Add(Filename, { NewSymbolHash, Contents.Num() });
-		}
-
-		// Emit periodic log messages detailing the size of the shader symbols output file/directory.
-		static uint64 LastReport = 0;
-		TotalSymbolDataBytes += Contents.Num();
-		TotalSymbolData++;
-
-		if ((TotalSymbolDataBytes - LastReport) >= (64 * 1024 * 1024))
-		{
-			UE_LOGF(LogShaderSymbolExport, Display, "Shader symbols export size: %.2f MB, count: %llu",
-				double(TotalSymbolDataBytes) / (1024.0 * 1024.0), TotalSymbolData);
-			LastReport = TotalSymbolDataBytes;
-		}
-
-		if (ShouldGenerateShaderSymbolsInfo(ShaderFormat) && !DebugData.IsEmpty())
-		{
-			// Collect the simple shader symbol information
-			FString FilenameNoExt = FPaths::GetBaseFilename(Filename);
-			ShaderInfos.Add({ FilenameNoExt, DebugData });
-		}
-
-		if (bShouldWriteSymbols && bShouldWriteToZip)
-		{
-			// Append the platform data to the zip file
-			ZipWriter->AddFile(Filename, Contents, FDateTime::Now());
+			if (bShouldWriteSymbols && bShouldWriteToZip)
+			{
+				ZipWriter->AddFile(Filename, Contents, FDateTime::Now());
+			}
 		}
 	}
-	// Outside of lock scope
-	if (bShouldWriteSymbols && !bShouldWriteToZip)
+
+	// Loose file write (outside lock scope).
+	if (bWriteLooseFile)
 	{
-		// In deterministic mode, files may be overwritten.
-		// If a thread wants to overwrite a file while the previous is still being written,
-		// we need to wait for the first one to finish.
-		WriteFile(Filename, Contents, bDeterministicSymbols);
+		if (bDeterministicSymbols)
+		{
+			// Write every variant with content hash in filename; coalesced at shutdown.
+			uint64 Hash = CityHash64(reinterpret_cast<const char*>(Contents.GetData()), Contents.Num());
+			WriteFile(AppendHashToFilename(Filename, Hash), Contents);
+		}
+		else if (!bAlreadySeen)
+		{
+			WriteFile(Filename, Contents);
+		}
 	}
 }
 
-void FShaderSymbolExport::WriteFile(const FString& Filename, const TConstArrayView<uint8>& Contents, bool bAllowRetry)
+void FShaderSymbolExport::WriteFile(const FString& Filename, const TConstArrayView<uint8>& Contents)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderSymbolExport::WriteFile);
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
-	// Write the symbols to the export directory
 	const FString OutputPath = ExportPath / Filename;
 	const FString Directory = FPaths::GetPath(OutputPath);
 
@@ -279,34 +257,117 @@ void FShaderSymbolExport::WriteFile(const FString& Filename, const TConstArrayVi
 	if (!PlatformFile.CreateDirectoryTree(*Directory))
 	{
 		UE_LOGF(LogShaderSymbolExport, Error, "Failed to create shader symbol directory \"%ls\".", *Directory);
+		return;
 	}
-	else
+
+	// Write to a unique temp file (pid_tid suffix), then rename to target.
+	// Handles concurrent writes from multiple processes: if another process
+	// already wrote the target, the rename fails and we clean up silently.
+	const FString TempPath = FString::Printf(TEXT("%s.tmp_%u_%u"), *OutputPath,
+		FPlatformProcess::GetCurrentProcessId(), FPlatformTLS::GetCurrentThreadId());
+
 	{
-		FFileOpenResult FileResult = PlatformFile.OpenWrite(*OutputPath, IPlatformFile::EOpenWriteFlags::None);
-
-		const int MaxRetries = 10;
-		int Retries = 0;
-		while (FileResult.HasError() && bAllowRetry && (Retries++ < MaxRetries))
+		TUniquePtr<IFileHandle> File(PlatformFile.OpenWrite(*TempPath));
+		if (!File)
 		{
-			FPlatformProcess::Sleep(0.0f);
-			FRWScopeLock WriteLock(SymbolWriteLock, SLT_Write);
-			FileResult = PlatformFile.OpenWrite(*OutputPath, IPlatformFile::EOpenWriteFlags::None);
-		}
-
-		if (FileResult.HasError())
-		{
-			FFileSystemError& Error = FileResult.GetError();
-			FString ErrorMessage = Error.GetMessage();
-			UE_LOGF(LogShaderSymbolExport, Error, "Failed to open shader symbols file \"%ls\":", *OutputPath);
-			UE_LOGF(LogShaderSymbolExport, Error, "%ls", *ErrorMessage);
+			UE_LOGF(LogShaderSymbolExport, Error, "Failed to create temp shader symbols file \"%ls\".", *TempPath);
 			return;
 		}
-
-		TUniquePtr<IFileHandle> File = FileResult.StealValue();
 		if (!File->Write(Contents.GetData(), Contents.Num()))
 		{
-			UE_LOGF(LogShaderSymbolExport, Error, "Failed to write shader symbols \"%ls\".", *OutputPath);
+			UE_LOGF(LogShaderSymbolExport, Error, "Failed to write shader symbols \"%ls\".", *TempPath);
+			File.Reset();
+			PlatformFile.DeleteFile(*TempPath);
+			return;
 		}
+	}
+
+	if (!PlatformFile.MoveFile(*OutputPath, *TempPath))
+	{
+		// Another process already wrote this file; clean up our temp copy.
+		PlatformFile.DeleteFile(*TempPath);
+	}
+}
+
+void FShaderSymbolExport::CoalesceDeterministicSymbols()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderSymbolExport::CoalesceDeterministicSymbols);
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+
+	// Single-pass scan: for each hash-suffixed file, keep only the lowest-hash variant per
+	// base path. Higher-hash files and superseded files are deleted immediately during iteration.
+	struct FBestFile
+	{
+		uint64 Hash;
+		FString FullPath;
+	};
+	TMap<FString, FBestFile> BestPerBasePath;
+
+	PlatformFile.IterateDirectoryRecursively(*ExportPath,
+		[&BestPerBasePath, &PlatformFile](const TCHAR* FilenameOrDirectory, bool bIsDirectory) -> bool
+		{
+			if (bIsDirectory)
+			{
+				return true;
+			}
+
+			// Hash-suffixed files have the form: OriginalName.ext.XXXXXXXXXXXXXXXX
+			// where the appended extension is exactly 16 hex characters.
+			FStringView FullPath(FilenameOrDirectory);
+			FStringView Ext = FPathViews::GetExtension(FullPath);
+			if (Ext.Len() != 16)
+			{
+				return true;
+			}
+
+			for (TCHAR Ch : Ext)
+			{
+				if (!FChar::IsHexDigit(Ch))
+				{
+					return true;
+				}
+			}
+
+			uint64 Hash = FParse::HexNumber64(Ext);
+			FString BasePath(FullPath.Left(FullPath.Len() - 17)); // strip ".XXXXXXXXXXXXXXXX"
+
+			FBestFile* Existing = BestPerBasePath.Find(BasePath);
+			if (!Existing)
+			{
+				BestPerBasePath.Add(MoveTemp(BasePath), { Hash, FString(FullPath) });
+			}
+			else if (Hash < Existing->Hash)
+			{
+				// New file has lower hash; delete the previous best and replace it.
+				PlatformFile.DeleteFile(*Existing->FullPath);
+				Existing->Hash = Hash;
+				Existing->FullPath = FString(FullPath);
+			}
+			else
+			{
+				// Higher or equal hash; delete this file.
+				PlatformFile.DeleteFile(FilenameOrDirectory);
+			}
+
+			return true;
+		});
+
+	// Rename each surviving file to its base path (the final non-suffixed name).
+	for (auto& Pair : BestPerBasePath)
+	{
+		const FString& BasePath = Pair.Key;
+		const FString& BestFile = Pair.Value.FullPath;
+
+		PlatformFile.DeleteFile(*BasePath);
+		if (!PlatformFile.MoveFile(*BasePath, *BestFile))
+		{
+			UE_LOGF(LogShaderSymbolExport, Warning, "Failed to rename deterministic symbol file to \"%ls\".", *BasePath);
+		}
+	}
+
+	if (BestPerBasePath.Num() > 0)
+	{
+		UE_LOGF(LogShaderSymbolExport, Display, "Coalesced %d deterministic shader symbol files to lowest-hash variants.", BestPerBasePath.Num());
 	}
 }
 
@@ -317,6 +378,13 @@ void FShaderSymbolExport::NotifyShaderCompilersShutdown()
 	if (PendingTaskCount.load(std::memory_order_acquire) > 0)
 	{
 		AllTasksDoneEvent->Wait();
+	}
+
+	// In deterministic mode, coalesce all hash-suffixed loose files to the lowest-hash variant.
+	// Only the multiprocess owner coalesces (in single-process mode, this is always true).
+	if (bDeterministicSymbols && bMultiprocessOwner)
+	{
+		CoalesceDeterministicSymbols();
 	}
 
 	// Used to match worker files, for example (if not overridden): [ShaderSymbols_]N.ext
