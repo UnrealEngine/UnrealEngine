@@ -1684,6 +1684,38 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	}];
 }
 
+static bool IsOutOfDiskSpaceError(NSError* Error, int Depth = 0)
+{
+	if (!Error)
+	{
+		return false;
+	}
+	
+	// prevent theoretical cyclic references that would never end; number is arbitrarily chosen
+	if (Depth >= 5)
+	{
+		return false;
+	}
+	
+	if ([Error.domain isEqualToString:NSCocoaErrorDomain] && Error.code == NSFileWriteOutOfSpaceError)
+	{
+		return true;
+	}
+	
+	if ([Error.domain isEqualToString:NSPOSIXErrorDomain] && Error.code == ENOSPC)
+	{
+		return true;
+	}
+	
+	NSError* Underlying = Error.userInfo[NSUnderlyingErrorKey];
+	if (Underlying)
+	{
+		return IsOutOfDiskSpaceError(Underlying, Depth + 1);
+	}
+	
+	return false;
+}
+
 - (void)URLSession:(NSURLSession*)Session task:(NSURLSessionTask*)GenericTask didCompleteWithError:(NSError*)Error
 {
 	if (Error == nil)
@@ -1697,6 +1729,8 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 		UE_DNLD_LOG(@"didCompleteWithError, ignoring task '%@' with taskIdentifier %lu", GenericTask.taskDescription, GenericTask.taskIdentifier);
 		return;
 	}
+	
+	const bool bOutOfDiskSpaceError = IsOutOfDiskSpaceError(Error);
 
 	// Set it even if we will retry the download, as the only use of this variable is to report it URLSessionDidFinishEventsForBackgroundURLSession,
 	// in that context retrying any download means that all downloads hasn't been completed yet.
@@ -1715,7 +1749,8 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	const bool bIsTrackedTask = DownloadId != InvalidDownloadId;
 
 	FBackgroundNSURLSessionDownloadTaskData* TaskData = [FBackgroundNSURLSessionDownloadTaskData TaskDataFromSerializedString:Task.taskDescription];
-	if (bIsTrackedTask && TaskData != nil)
+	
+	if (!bOutOfDiskSpaceError && bIsTrackedTask && TaskData != nil)
 	{
 		NSData* ResumeData = [Error.userInfo objectForKey:NSURLSessionDownloadTaskResumeData];
 		const bool bHasResumeData = ResumeData != nil && ResumeData.length > 0;
@@ -1763,7 +1798,7 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 
 	// Can't retry anymore, fail the request
 	{
-		UE_DNLD_LOG(@"didCompleteWithError, task '%@' with taskIdentifier %lu failed due to '%@', has no retry data or no next url, failing request", Task.taskDescription, Task.taskIdentifier, LocalizedDescription);
+		UE_DNLD_LOG(@"didCompleteWithError, task '%@' with taskIdentifier %lu failed due to [%@:%ld] '%@', has no retry data or no next url, failing request (bOutOfDiskSpaceError=%d)", Task.taskDescription, Task.taskIdentifier, Error.domain, Error.code, LocalizedDescription, bOutOfDiskSpaceError);
 
 		NSURLResponse* GenericResponse = Task.response;
 		NSInteger StatusCode = HTTPStatusCodeErrorServer;
