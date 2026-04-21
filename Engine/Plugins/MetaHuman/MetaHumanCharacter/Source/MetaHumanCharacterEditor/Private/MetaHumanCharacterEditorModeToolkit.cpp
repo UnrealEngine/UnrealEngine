@@ -609,12 +609,6 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 	};
 	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadHairAndClothingTools, HairAndClothingCommands));
 
-	const TArray<TSharedPtr<FUICommandInfo>> PipelineCommands =
-	{
-		Commands.BeginPipelineTool
-	};
-	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadPipelineTools, PipelineCommands));
-
 	const TArray<TSharedPtr<FUICommandInfo>> ExportCommands =
 	{
 		Commands.BeginDCCExportTool,
@@ -624,6 +618,11 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 	};
 	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadExportTools, ExportCommands));
 
+	const TArray<TSharedPtr<FUICommandInfo>> PipelineCommands =
+	{
+		Commands.BeginPipelineTool
+	};
+	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadPipelineTools, PipelineCommands));
 
 	ToolkitBuilder->SetActivePaletteOnLoad(Commands.LoadHeadAndBodyTools.Get());
 	ToolkitBuilder->UpdateWidget();
