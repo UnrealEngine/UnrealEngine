@@ -7,7 +7,7 @@
 #include "PCGDownloadFromGPU.generated.h"
 
 /** Forces a readback of any GPU-resident input data to the CPU. Passthrough for data already on the CPU. */
-UCLASS(BlueprintType, ClassGroup = (Procedural))
+UCLASS(BlueprintType, ClassGroup = (Procedural), meta = (Keywords = "readback"))
 class UPCGDownloadFromGPUSettings : public UPCGSettings
 {
 	GENERATED_BODY()
