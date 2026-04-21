@@ -24,12 +24,18 @@ void FCEClonerAttachmentTree::SetBehaviorImplementation(const TSharedRef<ICEClon
 {
 	if (BehaviorImplementation.IsValid())
 	{
-		ForEachAttachment([this](AActor* InActor, FCEClonerAttachmentItem& InAttachment)
+		TArray<AActor*> ActorsToDetach;
+		ForEachAttachment([this, &ActorsToDetach](AActor* InActor, FCEClonerAttachmentItem& InAttachment)
 		{
-			DetachItem(InActor);
+			ActorsToDetach.Add(InActor);
 			return true;
 		});
-		
+
+		for (AActor* const Actor : ActorsToDetach)
+		{
+			DetachItem(Actor);
+		}
+
 		BehaviorImplementation->OnDeactivation(*this);
 	}
 
