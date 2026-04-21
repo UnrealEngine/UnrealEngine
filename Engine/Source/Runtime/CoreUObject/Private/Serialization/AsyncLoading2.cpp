@@ -13091,6 +13091,12 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 						LogFlushTime = FPlatformTime::Seconds();
 					}
 				}
+				else if (!bDidSomething)
+				{
+					// When running on a single core (e.g., dedicated server), yield to give other
+					// threads a chance to make progress on IO and serialization work.
+					FPlatformProcess::YieldThread();
+				}
 
 				// push stats so that we don't overflow number of tags per thread during blocking loading
 				LLM_PUSH_STATS_FOR_ASSET_TAGS();
