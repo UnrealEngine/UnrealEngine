@@ -144,6 +144,27 @@ bool UBasedMovementUtils::GetMovementBaseTransform(const UPrimitiveComponent* Mo
 	return false;
 }
 
+bool UBasedMovementUtils::GetMovementBaseVelocity(const UPrimitiveComponent* MovementBase, FVector& OutWorldVelocity)
+{
+	if (MovementBase)
+	{
+		if (const UMoverComponent* BaseMoverComp = MovementBase->GetOwner()->GetComponentByClass<UMoverComponent>())
+		{
+			OutWorldVelocity = BaseMoverComp->GetVelocity();
+		}
+		else
+		{
+			OutWorldVelocity = MovementBase->GetComponentVelocity();
+		}
+		// TODO: prefer IMovementInterface once it exists, as well as UMovementComponent
+
+		return true;
+	}
+
+	OutWorldVelocity = FVector::ZeroVector;
+	return false;
+}
+
 
 bool UBasedMovementUtils::TransformBasedLocationToWorld(const UPrimitiveComponent* MovementBase, const FName BoneName, FVector LocalLocation, FVector& OutLocationWorldSpace)
 {
