@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Async/Mutex.h"
+#include "Async/SharedLock.h"
+#include "Async/SharedMutex.h"
 #include "Async/UniqueLock.h"
 #include "Containers/Map.h"
 #include "DerivedDataCacheKeyFilter.h"
@@ -31,6 +33,14 @@ public:
 		return nullptr;
 	}
 
+	~FCacheStoreDebug()
+	{
+		// Destroy the inner store before our members are destroyed.
+		DestroyInnerStore();
+	}
+
+	// ICacheStore Interface
+
 	void Put(
 		TConstArrayView<FCachePutRequest> Requests,
 		IRequestOwner& Owner,
@@ -48,8 +58,8 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetComplete&& OnComplete) final
 	{
-		TArray<FCacheGetRequest, TInlineAllocator<1>> PassedRequests;
-		PassedRequests.Reserve(Requests.Num());
+		TArray<FCacheGetRequest, TInlineAllocator<1>> ForwardRequests;
+		ForwardRequests.Reserve(Requests.Num());
 
 		for (const FCacheGetRequest& Request : Requests)
 		{
@@ -57,17 +67,18 @@ public:
 			{
 				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Simulated miss for get of %s from '%ls'",
 					*GetInnerStoreName(), *WriteToAnsiString<96>(Request.Key), *Request.Name);
+				AddMissStats(Request.Name, Request.Key.Bucket, ECacheStoreRequestType::Record, ECacheStoreRequestOp::Get);
 				OnComplete(Request.MakeResponse(EStatus::Error));
 			}
 			else
 			{
-				PassedRequests.Add(Request);
+				ForwardRequests.Add(Request);
 			}
 		}
 
-		if (!PassedRequests.IsEmpty())
+		if (!ForwardRequests.IsEmpty())
 		{
-			GetInnerStore()->Get(PassedRequests, Owner, MoveTemp(OnComplete));
+			GetInnerStore()->Get(ForwardRequests, Owner, MoveTemp(OnComplete));
 		}
 	}
 
@@ -88,8 +99,8 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetValueComplete&& OnComplete) final
 	{
-		TArray<FCacheGetValueRequest, TInlineAllocator<1>> PassedRequests;
-		PassedRequests.Reserve(Requests.Num());
+		TArray<FCacheGetValueRequest, TInlineAllocator<1>> ForwardRequests;
+		ForwardRequests.Reserve(Requests.Num());
 
 		for (const FCacheGetValueRequest& Request : Requests)
 		{
@@ -97,17 +108,18 @@ public:
 			{
 				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Simulated miss for get of %s from '%ls'",
 					*GetInnerStoreName(), *WriteToAnsiString<96>(Request.Key), *Request.Name);
+				AddMissStats(Request.Name, Request.Key.Bucket, ECacheStoreRequestType::Value, ECacheStoreRequestOp::Get);
 				OnComplete(Request.MakeResponse(EStatus::Error));
 			}
 			else
 			{
-				PassedRequests.Add(Request);
+				ForwardRequests.Add(Request);
 			}
 		}
 
-		if (!PassedRequests.IsEmpty())
+		if (!ForwardRequests.IsEmpty())
 		{
-			GetInnerStore()->GetValue(PassedRequests, Owner, MoveTemp(OnComplete));
+			GetInnerStore()->GetValue(ForwardRequests, Owner, MoveTemp(OnComplete));
 		}
 	}
 
@@ -116,8 +128,8 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final
 	{
-		TArray<FCacheGetChunkRequest, TInlineAllocator<1>> PassedRequests;
-		PassedRequests.Reserve(Requests.Num());
+		TArray<FCacheGetChunkRequest, TInlineAllocator<1>> ForwardRequests;
+		ForwardRequests.Reserve(Requests.Num());
 
 		for (const FCacheGetChunkRequest& Request : Requests)
 		{
@@ -125,23 +137,45 @@ public:
 			{
 				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Simulated miss for get of %s from '%ls'",
 					*GetInnerStoreName(), *WriteToAnsiString<96>(Request.Key), *Request.Name);
+				AddMissStats(Request.Name, Request.Key.Bucket, Request.Id.IsValid() ? ECacheStoreRequestType::Record : ECacheStoreRequestType::Value, ECacheStoreRequestOp::GetChunk);
 				OnComplete(Request.MakeResponse(EStatus::Error));
 			}
 			else
 			{
-				PassedRequests.Add(Request);
+				ForwardRequests.Add(Request);
 			}
 		}
 
-		if (!PassedRequests.IsEmpty())
+		if (!ForwardRequests.IsEmpty())
 		{
-			GetInnerStore()->GetChunks(PassedRequests, Owner, MoveTemp(OnComplete));
+			GetInnerStore()->GetChunks(ForwardRequests, Owner, MoveTemp(OnComplete));
 		}
 	}
+
+	// ILegacyCacheStore Interface
 
 	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final
 	{
 		GetInnerStore()->LegacyStats(OutNode);
+	}
+
+	// ICacheStoreOwner Interface
+
+	ICacheStoreStats* CreateStats(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) final
+	{
+		ICacheStoreStats* Stats = FCacheStoreProxy::CreateStats(CacheStore, Flags, Type, Name, Path);
+		TUniqueLock Lock(StoreStatsMutex);
+		StoreStats.Add(Stats);
+		return Stats;
+	}
+
+	void DestroyStats(ICacheStoreStats* Stats) final
+	{
+		{
+			TUniqueLock Lock(StoreStatsMutex);
+			verify(StoreStats.RemoveSingle(Stats) == 1);
+		}
+		FCacheStoreProxy::DestroyStats(Stats);
 	}
 
 private:
@@ -224,8 +258,28 @@ private:
 		return KeyStates.FindOrAddByHash(KeyHash, Key, EKeyState::MissGet) == EKeyState::MissGet;
 	}
 
+	void AddMissStats(const FSharedString& Name, const FCacheBucket& Bucket, ECacheStoreRequestType Type, ECacheStoreRequestOp Op)
+	{
+		TSharedLock Lock(StoreStatsMutex);
+		if (!StoreStats.IsEmpty())
+		{
+			FRequestStats RequestStats;
+			RequestStats.Name = Name;
+			RequestStats.Bucket = Bucket;
+			RequestStats.Type = Type;
+			RequestStats.Op = Op;
+			RequestStats.Status = EStatus::Error;
+			for (ICacheStoreStats* Stats : StoreStats)
+			{
+				Stats->AddRequest(RequestStats);
+			}
+		}
+	}
+
 	FCacheKeyFilter Filter;
+	TArray<ICacheStoreStats*> StoreStats;
 	mutable TMap<FCacheKey, EKeyState> KeyStates;
+	mutable FSharedMutex StoreStatsMutex;
 	mutable FMutex KeyStatesMutex;
 };
 
