@@ -129,7 +129,7 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 							
 							Errors.Add(FAssetReferenceError{
 								.Type = EAssetReferenceErrorType::DoesNotExist,
-								.ReferencedAsset = FAssetData(PackageDependency, FName(FPathViews::GetPath(PackageDependencyStr)), FName(), UObject::StaticClass()->GetClassPathName()),
+								.ReferencedAsset = FAssetData(PackageDependency, FName(FPathViews::GetPath(PackageDependencyStr)), FName(FPackageName::GetLongPackageAssetName(PackageDependencyStr.ToString())), UObject::StaticClass()->GetClassPathName()),
 								.Message = MoveTemp(ErrorMsg),
 								});
 						}
