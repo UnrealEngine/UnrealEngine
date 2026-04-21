@@ -329,7 +329,8 @@ void FFabDownloadRequest::OnPackManifestDownloaded(const FString& BaseURL)
 		[](const FString& File)
 		{
 			const FString Ext = FPaths::GetExtension(File);
-			return Ext == "uproject" || Ext == "uplugin";
+			// Also check for truncated extensions due to BPS off-by-one bug
+			return Ext == "uproject" || Ext == "uprojec" || Ext == "uplugin" || Ext == "uplugi";
 		}
 	))
 	{
@@ -408,7 +409,11 @@ void FFabDownloadRequest::OnPluginManifestDownloaded(const FString& BaseURL)
 	DownloadStats.DownloadedFiles = Manifest.GetBuildFileList();
 
 	if (!DownloadStats.DownloadedFiles.ContainsByPredicate(
-		[](const FString& File) { return FPaths::GetExtension(File) == TEXT("uplugin"); }))
+		[](const FString& File) {
+			const FString Extension = FPaths::GetExtension(File);
+			// Also check for "uplugi" due to BPS off-by-one bug truncating filenames
+			return Extension == TEXT("uplugin") || Extension == TEXT("uplugi");
+		}))
 	{
 		FAB_LOG_ERROR("Invalid plugin manifest - does not contain a .uplugin file");
 		DownloadStats.bIsSuccess = false;
