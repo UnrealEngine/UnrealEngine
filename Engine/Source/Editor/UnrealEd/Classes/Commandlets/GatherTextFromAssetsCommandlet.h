@@ -7,8 +7,11 @@
 #include "Containers/MpscQueue.h"
 #include "IMessageContext.h"
 #include "Internationalization/GatherableTextData.h"
+#include "Templates/PimplPtr.h"
 
 #include "GatherTextFromAssetsCommandlet.generated.h"
+
+class FGatherTextMetaDataHelper;
 
 struct FARFilter;
 struct FPackageFileSummary;
@@ -146,7 +149,7 @@ private:
 
 	void ReportStaleGatherCache(TArray<FName>& InPackagesWithStaleGatherCache) const;
 	/** Determines the loc cache state for a package. This determines whether the package should be fully loaded for gathering.*/
-	EPackageLocCacheState CalculatePackageLocCacheState(const FPackageFileSummary& PackageFileSummary, const FName PackageName, bool bIsExternalActorPackage) const;
+	EPackageLocCacheState CalculatePackageLocCacheState(const FPackageFileSummary& PackageFileSummary, const FName PackageName, bool bIsExternalActorPackage, bool bRequiresMetaDataGather) const;
 	/** Struct containing the data needed by a pending package that we will gather text from */
 	struct FPackagePendingGather
 	{
@@ -170,6 +173,9 @@ private:
 
 		/** True if this package contains a map */
 		bool bIsMapPackage = false;
+
+		/** True if this package must also gather metadata (this will also process it locally rather than on a worker) */
+		bool bRequiresMetaDataGather = false;
 
 		/** Localization cache state of this package */
 		EPackageLocCacheState PackageLocCacheState;
@@ -236,6 +242,9 @@ private:
 	bool bShouldGatherFromEditorOnlyData;
 	bool bShouldExcludeDerivedClasses;
 	bool bFixPackageLocalizationIdConflict;
+
+	/** Helper for gathering text from field metadata (Blueprint/UserDefinedStruct/UserDefinedEnum). Non-null only when InputKeys is configured. */
+	TPimplPtr<FGatherTextMetaDataHelper> MetaDataHelper;
 };
 
 /**

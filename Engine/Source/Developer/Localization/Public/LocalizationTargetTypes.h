@@ -112,6 +112,53 @@ struct FGatherTextFileExtension
 };
 
 USTRUCT()
+struct FMetaDataTextKeyPattern
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(config, EditAnywhere, Category="Pattern")
+	FString Pattern;
+
+	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
+
+	LOCALIZATION_API static const TArray<FString>& GetPossiblePlaceHolders();
+};
+
+USTRUCT()
+struct FMetaDataKeyName
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(config, EditAnywhere, Category="Name")
+	FString Name;
+
+	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
+};
+
+USTRUCT()
+struct FMetaDataKeyGatherSpecification
+{
+	GENERATED_USTRUCT_BODY()
+
+	/*  The metadata key for which values will be gathered as text. */
+	UPROPERTY(config, EditAnywhere, Category = "Input")
+	FMetaDataKeyName MetaDataKey;
+
+	/* The localization namespace in which the gathered text will be output. */
+	UPROPERTY(config, EditAnywhere, Category = "Output")
+	FString TextNamespace;
+
+	/* The pattern which will be formatted to form the localization key for the metadata value gathered as text.
+	Placeholder - Description
+	{FieldPath} - The fully qualified name of the object upon which the metadata resides.
+	{MetaDataValue} - The value associated with the metadata key. */
+	UPROPERTY(config, EditAnywhere, Category = "Output")
+	FMetaDataTextKeyPattern TextKeyPattern;
+
+	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
+};
+
+USTRUCT()
 struct FGatherTextFromTextFilesConfiguration
 {
 	GENERATED_USTRUCT_BODY()
@@ -205,6 +252,34 @@ struct FGatherTextFromPackagesConfiguration
 	UPROPERTY(config, EditAnywhere, Category = "Filter")
 	bool ShouldExcludeDerivedClasses;
 
+	/* Specifications for how to gather text from specific metadata keys from BP/struct/enum assets. */
+	UPROPERTY(config, EditAnywhere, Category = "MetaData", AdvancedDisplay)
+	TArray<FMetaDataKeyGatherSpecification> MetadataKeySpecifications;
+
+	/** List of field types (eg, Property, Function, ScriptStruct, Enum, etc) that should be included in the gather, or empty to include everything. */
+	UPROPERTY(config, EditAnywhere, Category = "MetaData", AdvancedDisplay)
+	TArray<FString> MetadataFieldTypesToInclude;
+
+	/** List of field types (eg, Property, Function, ScriptStruct, Enum, etc) the should be excluded from the gather. */
+	UPROPERTY(config, EditAnywhere, Category = "MetaData", AdvancedDisplay)
+	TArray<FString> MetadataFieldTypesToExclude;
+
+	/** List of field owner types (eg, MyClass, MyStruct, etc) that should have fields within them included in the gather, or empty to include everything. */
+	UPROPERTY(config, EditAnywhere, Category = "MetaData", AdvancedDisplay)
+	TArray<FString> MetadataFieldOwnerTypesToInclude;
+
+	/** List of field owner types (eg, MyClass, MyStruct, etc) that should have fields within them excluded from the gather. */
+	UPROPERTY(config, EditAnywhere, Category = "MetaData", AdvancedDisplay)
+	TArray<FString> MetadataFieldOwnerTypesToExclude;
+
+	/** List of outer types (eg, Property, Function, ScriptStruct, etc) of fields that should be included in the gather, or empty to include everything. */
+	UPROPERTY(config, EditAnywhere, Category = "MetaData", AdvancedDisplay)
+	TArray<FString> MetadataFieldOuterTypesToInclude;
+
+	/** List of outer types (eg, Property, Function, ScriptStruct, etc) of fields that should be excluded from the gather. */
+	UPROPERTY(config, EditAnywhere, Category = "MetaData", AdvancedDisplay)
+	TArray<FString> MetadataFieldOuterTypesToExclude;
+
 	/* If enabled, data that is specified as editor-only may be processed for gathering. */
 	UPROPERTY(config, EditAnywhere, Category = "Gather Text")
 	bool ShouldGatherFromEditorOnlyData;
@@ -212,53 +287,6 @@ struct FGatherTextFromPackagesConfiguration
 	/* Should we ignore the cached text in the package header and perform a full package load instead? */
 	UPROPERTY(config, EditAnywhere, Category = "Gather Text", AdvancedDisplay)
 	bool SkipGatherCache;
-
-	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
-};
-
-USTRUCT()
-struct FMetaDataTextKeyPattern
-{
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY(config, EditAnywhere, Category="Pattern")
-	FString Pattern;
-
-	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
-
-	LOCALIZATION_API static const TArray<FString>& GetPossiblePlaceHolders();
-};
-
-USTRUCT()
-struct FMetaDataKeyName
-{
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY(config, EditAnywhere, Category="Name")
-	FString Name;
-
-	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
-};
-
-USTRUCT()
-struct FMetaDataKeyGatherSpecification
-{
-	GENERATED_USTRUCT_BODY()
-
-	/*  The metadata key for which values will be gathered as text. */
-	UPROPERTY(config, EditAnywhere, Category = "Input")
-	FMetaDataKeyName MetaDataKey;
-
-	/* The localization namespace in which the gathered text will be output. */
-	UPROPERTY(config, EditAnywhere, Category = "Output")
-	FString TextNamespace;
-
-	/* The pattern which will be formatted to form the localization key for the metadata value gathered as text.
-	Placeholder - Description
-	{FieldPath} - The fully qualified name of the object upon which the metadata resides.
-	{MetaDataValue} - The value associated with the metadata key. */
-	UPROPERTY(config, EditAnywhere, Category = "Output")
-	FMetaDataTextKeyPattern TextKeyPattern;
 
 	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
 };
