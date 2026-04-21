@@ -399,7 +399,7 @@ public:
 
 	/** Final scale of noise to apply to the pose encoding. Larger values may allow the character to transition better between states at the expense of making the result more noisy. */
 	UPROPERTY(EditAnywhere, Category = "Training", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "1.0"))
-	float MinPoseNoiseScale = 0.01f;
+	float MinPoseNoiseScale = 1.0f;
 
 	/** Scale of noise to apply to the control inputs. Larger values may improve generalization a little. */
 	UPROPERTY(EditAnywhere, Category = "Training", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "1.0"))

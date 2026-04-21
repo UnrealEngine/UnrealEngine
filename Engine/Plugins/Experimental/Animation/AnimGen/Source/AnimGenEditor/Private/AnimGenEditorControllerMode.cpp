@@ -650,9 +650,8 @@ namespace UE::AnimGen::Editor
 					(float)(CharacterRangeStarts[CharacterIdx] + CharacterRangeLengths[CharacterIdx] - 1)) / TrainingDatabase->GetFrameRate().AsDecimal();
 			}
 
-			// Clamp some small epsilon within the duration to help with sampling of frame attributes.
 			CharacterRangeTimes[CharacterIdx] = FMath::Clamp(CharacterRangeTimes[CharacterIdx],
-				0.0f, FMath::Max(TrainingDatabase->GetSequenceDuration(CharacterSequenceIndices[CharacterIdx]) - UE_KINDA_SMALL_NUMBER, 0.0f));
+				0.0f, FMath::Max(TrainingDatabase->GetSequenceDuration(CharacterSequenceIndices[CharacterIdx]), 0.0f));
 
 			// Find current control set and nearest frame in that control set
 			CharacterControlSetIndices[CharacterIdx] = ControlSetIdx;
