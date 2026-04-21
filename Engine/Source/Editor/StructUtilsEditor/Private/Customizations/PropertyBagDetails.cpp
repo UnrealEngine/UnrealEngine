@@ -1106,7 +1106,11 @@ void FHierarchyPropertyCategoryBuilder::GenerateChildContent(IDetailChildrenBuil
 	
 	for (const UPropertyBagHierarchyCategory* ContainedHierarchyCategory : ContainedCategories)
 	{
-		ChildrenBuilder.AddCustomBuilder(MakeShared<FHierarchyPropertyCategoryBuilder>(*ContainedHierarchyCategory, OwningDetails.Pin().ToSharedRef()));
+		// Skip categories that don't actually contain a property
+		if (ContainedHierarchyCategory->DoesOneChildExist<UPropertyBagHierarchyProperty>(true))
+		{
+			ChildrenBuilder.AddCustomBuilder(MakeShared<FHierarchyPropertyCategoryBuilder>(*ContainedHierarchyCategory, OwningDetails.Pin().ToSharedRef()));
+		}
 	}
 		
 	TArray<const UPropertyBagHierarchyProperty*> ContainedProperties;
