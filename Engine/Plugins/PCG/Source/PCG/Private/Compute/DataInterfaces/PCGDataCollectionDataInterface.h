@@ -109,6 +109,7 @@ public:
 		EPCGExportMode ExportMode = EPCGExportMode::NoExport;
 		bool bZeroInitialize = false;
 		uint32 ElementCountMultiplier = 0;
+		uint32 AllocatedNativePropertiesMask = 0;
 		FName OutputPinLabel;
 		FName OutputPinLabelAlias;
 		bool bProducedByCPU = false;
@@ -142,6 +143,9 @@ protected:
 	bool bZeroInitialize = false;
 
 	uint32 ElementCountMultiplier = 0;
+
+	/** Union of EPCGPointNativeProperties bits across all output data items: which native properties are N-slot (fully allocated) vs CVR. Set from the pin description at proxy creation time. */
+	uint32 AllocatedNativePropertiesMask = 0;
 
 	using FParameters = FPCGDataCollectionDataInterfaceParameters;
 

@@ -197,6 +197,7 @@ public:
 	TArray<FPCGKernelAttributeDesc>& GetAttributeDescriptionsMutable() { return AttributeDescs; }
 
 	void AllocateProperties(EPCGPointNativeProperties InProperties) { AllocatedPointProperties |= InProperties; }
+	PCG_API void DeallocateProperties(EPCGPointNativeProperties InProperties);
 	EPCGPointNativeProperties GetAllocatedProperties() const { return AllocatedPointProperties; }
 
 	bool IsAttributeAllocated(const FPCGKernelAttributeDesc& InAttributeDesc) const { return IsAttributeAllocated(InAttributeDesc.GetAttributeId()); }
@@ -275,6 +276,8 @@ struct FPCGDataCollectionDesc
 	PCG_API void AddAttributeToAllData(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, const TArray<int32>* InOptionalUniqueStringKeys = nullptr);
 
 	PCG_API void AllocatePropertiesForAllData(EPCGPointNativeProperties InProperties);
+	PCG_API void DeallocatePropertiesForAllData(EPCGPointNativeProperties InProperties);
+	PCG_API EPCGPointNativeProperties GetAllocatedPropertiesUnion() const;
 
 	PCG_API void GetUniqueStringKeyValues(int32 InAttributeId, TArray<int32>& OutUniqueStringKeys) const;
 
