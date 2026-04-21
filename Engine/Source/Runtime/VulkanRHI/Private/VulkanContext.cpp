@@ -450,7 +450,7 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 				DepthAttachmentInfo.storeOp = VK_ATTACHMENT_STORE_OP_NONE;
 			}
 
-			DepthView = FVulkanFramebuffer::GetDepthStencilTargetViewDesc(Texture, NumColorRenderTargets, MipIndex, NumLayers);
+			DepthView = FVulkanFramebuffer::GetDepthStencilTargetViewDesc(Texture, NumColorRenderTargets, MipIndex, InRenderPassInfo.MultiViewCount, NumLayers);
 			DepthAttachmentInfo.imageView = DepthView->GetTextureView().View;
 		}
 
@@ -482,7 +482,7 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 
 			if (!DepthView)
 			{
-				DepthView = FVulkanFramebuffer::GetDepthStencilTargetViewDesc(Texture, NumColorRenderTargets, MipIndex, NumLayers);
+				DepthView = FVulkanFramebuffer::GetDepthStencilTargetViewDesc(Texture, NumColorRenderTargets, MipIndex, InRenderPassInfo.MultiViewCount, NumLayers);
 			}
 			StencilAttachmentInfo.imageView = DepthView->GetTextureView().View;
 		}
