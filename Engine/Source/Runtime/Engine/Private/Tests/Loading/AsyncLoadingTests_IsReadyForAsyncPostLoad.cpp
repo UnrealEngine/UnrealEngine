@@ -92,4 +92,45 @@ bool FLoadingTests_IsReadyForAsyncPostLoad_Flush::RunTest(const FString& Paramet
 	return true;
 }
 
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FLoadingTests_IsReadyForAsyncPostLoad_FullFlush,
+	FLoadingTests_ZenLoaderOnly_Base,
+	TEXT("System.Engine.Loading.IsReadyForAsyncPostLoad.FullFlush"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+bool FLoadingTests_IsReadyForAsyncPostLoad_FullFlush::RunTest(const FString& Parameters)
+{
+	FLoadingTestsScope LoadingTestScope(this);
+
+	// Return IsReadyForAsyncPostLoad until directed otherwise.
+	bool bIsReadyForAsyncPostLoad = false;
+	UAsyncLoadingTests_Shared::OnIsReadyForAsyncPostLoad.BindLambda(
+		[&bIsReadyForAsyncPostLoad](const UAsyncLoadingTests_Shared* Object)
+		{
+			return bIsReadyForAsyncPostLoad;
+		}
+	);
+
+	// Sentinel to validate at which point postload is called exactly
+	bool bPostLoadCalled = false;
+	UAsyncLoadingTests_Shared::OnPostLoad.BindLambda(
+		[&bPostLoadCalled](UAsyncLoadingTests_Shared* Object)
+		{
+			bPostLoadCalled = true;
+		}
+	);
+
+	// Trigger the async loading
+	LoadPackageAsync(FLoadingTestsScope::PackagePath1);
+
+	// When a flush occurs, we have no choice but to ignore bIsReadyForAsyncPostLoad
+	FlushAsyncLoading();
+
+	// Now we expect this to have completed in a timely manner
+	TestTrue("Postload should have been called", bPostLoadCalled);
+
+	return true;
+}
+
+
 #endif // WITH_DEV_AUTOMATION_TESTS
