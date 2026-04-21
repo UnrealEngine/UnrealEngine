@@ -66,9 +66,10 @@ bool UInputRouter::PostInputEvent(const FInputDeviceState& Input)
 
 	if (Input.IsFromDevice(EInputDevices::Mouse))
 	{
+		const bool bHadMouseCapture = HasActiveMouseCapture();
 		PostInputEvent_Mouse(Input);
 		LastMouseInputState = Input;
-		return HasActiveMouseCapture();
+		return HasActiveMouseCapture() || bHadMouseCapture;
 	}
 	else if (Input.IsFromDevice(EInputDevices::Keyboard))
 	{
