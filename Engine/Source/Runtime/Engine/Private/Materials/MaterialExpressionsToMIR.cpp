@@ -5986,21 +5986,18 @@ FSubstrateRegisteredSharedLocalBasis MIRSubstrateCompilationInfoCreateSharedLoca
 	return SubstrateRegisteredSharedLocalBasis;
 }
 
-static bool IsTangentSpaceNormal(UMaterial* Material)
+static bool IsTangentSpaceNormal(const MIR::FEmitter& Em)
 {
-	check(Material); // SUBSTRATE_TODO We should never have a null material here, but it seems to happen in some cases. Figure out why and fix if this can result in bad tangent space normal.
-	if (!Material)
-	{
-		return true; // This is here to fall back to using tangent space when debugging and working with the new translator.
-	}
+	const UMaterial* Material = Em.GetBaseMaterial();
+	check(Material);
 	return Material->MaterialDomain == MD_DeferredDecal || Material->bTangentSpaceNormal;
 }
 
-static FValueRef TransformNormalFromRequestedBasisToWorld(MIR::FEmitter& Em, UMaterial* Material, FValueRef NormalArg)
+static FValueRef TransformNormalFromRequestedBasisToWorld(MIR::FEmitter& Em, FValueRef NormalArg)
 {
 	// When feeding tangent space or world space, we want to have the final normal/tangent normalized when stored in SharedLocalBases.
 	// So that we do not have to normalise it later in any forward processes and avoid overhead in instructions.
-	if (IsTangentSpaceNormal(Material))
+	if (IsTangentSpaceNormal(Em))
 	{
 		// See TransformTangentNormalToWorld definitions in MaterialTemplate.ush
 		return EmitTransformVector(Em, NormalArg, MCB_Tangent, MCB_World, false, {}, {});
@@ -6056,7 +6053,7 @@ enum EDefaultDirection
 	EDefaultDirectionTangent
 };
 
-static FValueRef CompileWithDefaultDirectionWS(MIR::FEmitter& Em, UMaterial* Material, FExpressionInput& DirectionInput, bool bConvertToRequestedSpace, EDefaultDirection DefaultDirection)
+static FValueRef CompileWithDefaultDirectionWS(MIR::FEmitter& Em, FExpressionInput& DirectionInput, bool bConvertToRequestedSpace, EDefaultDirection DefaultDirection)
 {
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 
@@ -6093,7 +6090,7 @@ static FValueRef CompileWithDefaultDirectionWS(MIR::FEmitter& Em, UMaterial* Mat
 		// Transform into world space normal if needed. BSDF nodes always expects world space normal as input.
 		if (bConvertToRequestedSpace)
 		{
-			DirectionArg = TransformNormalFromRequestedBasisToWorld(Em, Material, DirectionArg);
+			DirectionArg = TransformNormalFromRequestedBasisToWorld(Em, DirectionArg);
 		}
 		return DirectionArg;
 	}
@@ -6101,14 +6098,14 @@ static FValueRef CompileWithDefaultDirectionWS(MIR::FEmitter& Em, UMaterial* Mat
 	return EmitDefaultDirection();
 }
 
-static FValueRef CompileWithDefaultNormalWS(MIR::FEmitter& Em, UMaterial* Material, FExpressionInput& NormalInput, bool bConvertToRequestedSpace = true)
+static FValueRef CompileWithDefaultNormalWS(MIR::FEmitter& Em, FExpressionInput& NormalInput, bool bConvertToRequestedSpace = true)
 {
-	return CompileWithDefaultDirectionWS(Em, Material, NormalInput, bConvertToRequestedSpace, EDefaultDirection::EDefaultDirectionNormal);
+	return CompileWithDefaultDirectionWS(Em, NormalInput, bConvertToRequestedSpace, EDefaultDirection::EDefaultDirectionNormal);
 }
 
-static FValueRef CompileWithDefaultTangentWS(MIR::FEmitter& Em, UMaterial* Material, FExpressionInput& TangentInput, bool bConvertToRequestedSpace = true)
+static FValueRef CompileWithDefaultTangentWS(MIR::FEmitter& Em, FExpressionInput& TangentInput, bool bConvertToRequestedSpace = true)
 {
-	return CompileWithDefaultDirectionWS(Em, Material, TangentInput, bConvertToRequestedSpace, EDefaultDirection::EDefaultDirectionTangent);
+	return CompileWithDefaultDirectionWS(Em, TangentInput, bConvertToRequestedSpace, EDefaultDirection::EDefaultDirectionTangent);
 }
 
 FValueRef EmitSubstrateSharedLocalBasis(MIR::FEmitter& Em, const FSubstrateRegisteredSharedLocalBasis& SharedLocalBasis, ESubstrateCompilationContext Context)
@@ -6214,8 +6211,8 @@ void UMaterialExpressionSubstrateSlabBSDF::Build(MIR::FEmitter& Em)
 	// We also cannot ignore the tangent when using the default Tangent because GetTangentBasis
 	// used in SubstrateGetBSDFSharedBasis cannot be relied on for smooth tangent used for lighting on any mesh.
 	const bool bHasAnisotropy = SubstrateOperator.Has(ESubstrateBsdfFeature::Anisotropy);
-	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Material, Normal);
-	FValueRef TangentArg = CompileWithDefaultTangentWS(Em, Material, Tangent);
+	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Normal);
+	FValueRef TangentArg = CompileWithDefaultTangentWS(Em, Tangent);
 	const bool bHasValidTangent = bHasAnisotropy && TangentArg.IsValid();
 
 	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, bHasValidTangent ? &TangentArg : nullptr);
@@ -6373,8 +6370,8 @@ MIR::FValueRef UMaterialExpressionSubstrateShadingModels::BuildCommon(MIR::FEmit
 	// We also cannot ignore the tangent when using the default Tangent because GetTangentBasis
 	// used in SubstrateGetBSDFSharedBasis cannot be relied on for smooth tangent used for lighting on any mesh.
 //	const bool bHasAnisotropy = SubstrateOperator.Has(ESubstrateBsdfFeature::Anisotropy);
-	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Material, Normal);
-	FValueRef TangentArg = CompileWithDefaultTangentWS(Em, Material, Tangent);
+	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Normal);
+	FValueRef TangentArg = CompileWithDefaultTangentWS(Em, Tangent);
 	const bool bHasValidTangent = bHasAnisotropy && TangentArg.IsValid();
 
 	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, bHasValidTangent ? &TangentArg : nullptr);
@@ -6395,7 +6392,7 @@ MIR::FValueRef UMaterialExpressionSubstrateShadingModels::BuildCommon(MIR::FEmit
 	FValueRef WaterAbsorptionCoefficientsArg = CompileWithDefaultFloat3(Em, WaterAbsorptionCoefficients, 0.0f, 0.0f, 0.0f);
 	FValueRef WaterPhaseGArg = CompileWithDefaultFloat1(Em, WaterPhaseG, 0.0f);
 	FValueRef ColorScaleBehindWaterArg = CompileWithDefaultFloat3(Em, ColorScaleBehindWater, 1.0f, 1.0f, 1.0f);
-	FValueRef CustomTangentArg = CompileWithDefaultTangentWS(Em, Material, CustomTangent);
+	FValueRef CustomTangentArg = CompileWithDefaultTangentWS(Em, CustomTangent);
 	FValueRef ThinTranslucentSurfaceCoverageArg = CompileWithDefaultFloat1(Em, ThinTranslucentSurfaceCoverage, 1.0f);
 
 
@@ -6407,7 +6404,7 @@ MIR::FValueRef UMaterialExpressionSubstrateShadingModels::BuildCommon(MIR::FEmit
 	FSubstrateRegisteredSharedLocalBasis ClearCoat_NewRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	if (bHasCoatNormal)
 	{
-		ClearCoatNormalArg = CompileWithDefaultNormalWS(Em, Material, ClearCoatNormal);
+		ClearCoatNormalArg = CompileWithDefaultNormalWS(Em, ClearCoatNormal);
 		ClearCoat_NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &ClearCoatNormalArg, bHasValidTangent ? &ClearCoatTangentArg : nullptr);
 		//SubstrateCompilationInfoCreateSharedLocalBasis(Compiler, ClearCoat_NormalCodeChunk, ClearCoat_TangentCodeChunk);
 		ClearCoat_BasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, ClearCoat_NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
@@ -6537,7 +6534,7 @@ void UMaterialExpressionSubstrateConvertMaterialAttributes::Build(MIR::FEmitter&
 	{
 		NormalArg = MaterialToMIR::EmitVertexNormal(Em);
 	}
-	NormalArg = TransformNormalFromRequestedBasisToWorld(Em, Material.Get(), NormalArg);
+	NormalArg = TransformNormalFromRequestedBasisToWorld(Em, NormalArg);
 
 	// Tangent in world space. Always computed (FSubstrateShadingModelsDesc.Tangent must not be null),
 	// though bHasValidTangent gates whether the shared local basis actually uses it.
@@ -6548,7 +6545,7 @@ void UMaterialExpressionSubstrateConvertMaterialAttributes::Build(MIR::FEmitter&
 	{
 		TangentArg = MaterialToMIR::EmitVertexTangent(Em);
 	}
-	TangentArg = TransformNormalFromRequestedBasisToWorld(Em, Material.Get(), TangentArg);
+	TangentArg = TransformNormalFromRequestedBasisToWorld(Em, TangentArg);
 	const bool bHasValidTangent = bHasAnisotropy && TangentArg.IsValid();
 
 	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, bHasValidTangent ? &TangentArg : nullptr);
@@ -6653,7 +6650,7 @@ void UMaterialExpressionSubstrateSimpleClearCoatBSDF::Build(MIR::FEmitter& Em)
 	const bool bIsThinSurface = Material ? Material->IsThinSurface() : false;
 	float ClearCoatUseSecondNormal = 0.0f; // Constant(ClearCoatBottomNormal != Normal ? 1.0f : 0.0f);SUBSTRATE_TODO
 
-	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Material, Normal);
+	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Normal);
 	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
@@ -6704,12 +6701,12 @@ void UMaterialExpressionSubstrateEyeBSDF::Build(MIR::FEmitter& Em)
 	FValueRef EmissiveColorArg		= CompileWithDefaultFloat3(Em, EmissiveColor,	0.0f, 0.0f, 0.0f);
 	FValueRef IrisMaskArg			= CompileWithDefaultFloat1(Em, IrisMask,		0.0f);
 	FValueRef IrisDistanceArg		= CompileWithDefaultFloat1(Em, IrisDistance,	0.0f);
-	FValueRef IrisNormalArg			= CompileWithDefaultNormalWS(Em, Material,		IrisNormal);
-	FValueRef IrisPlaneNormalArg	= CompileWithDefaultNormalWS(Em, Material,		IrisPlaneNormal);
+	FValueRef IrisNormalArg			= CompileWithDefaultNormalWS(Em, IrisNormal);
+	FValueRef IrisPlaneNormalArg	= CompileWithDefaultNormalWS(Em, IrisPlaneNormal);
 
 	FValueRef SubsurfaceProfileArg	= Em.ConstantFloat(0.0f);	// SUBSTRATE_TODO when profile is supported with NMT
 
-	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Material, CorneaNormal);
+	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, CorneaNormal);
 	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
@@ -6746,7 +6743,7 @@ void UMaterialExpressionSubstrateHairBSDF::Build(MIR::FEmitter& Em)
 	FValueRef ScatterArg		= CompileWithDefaultFloat1(Em, Scatter,			0.0f);
 	FValueRef BacklitArg		= CompileWithDefaultFloat1(Em, Backlit,			0.0f);
 
-	FValueRef TangentArg		= CompileWithDefaultTangentWS(Em, Material, Tangent);
+	FValueRef TangentArg		= CompileWithDefaultTangentWS(Em, Tangent);
 	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &TangentArg, nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
@@ -6834,7 +6831,7 @@ void UMaterialExpressionSubstrateSingleLayerWaterBSDF::Build(MIR::FEmitter& Em)
 		return Em.Errorf(TEXT("Substrate SingleLayerWater BSDF node cannot be the root of a parameter blending sub tree."));
 	}
 
-	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Material, Normal);
+	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Normal);
 	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
@@ -6879,7 +6876,7 @@ void UMaterialExpressionSubstrateUnlitBSDF::Build(MIR::FEmitter& Em)
 
 	FValueRef EmissiveColorArg = CompileWithDefaultFloat3(Em, EmissiveColor, 0.0f, 0.0f, 0.0f);
 	FValueRef TransmittanceColorArg = CompileWithDefaultFloat3(Em, TransmittanceColor, 1.0f, 1.0f, 1.0f);
-	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Material, Normal);
+	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Normal);
 
 	FValueRef UnlitBSDF = Em.Extern<MIR::FExternSimpleHLSL>(
 		{
@@ -6900,7 +6897,7 @@ void UMaterialExpressionSubstrateToonBSDF::Build(MIR::FEmitter& Em)
 	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
 	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
 
-	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Material, Normal);
+	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Normal);
 	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
@@ -7737,9 +7734,8 @@ void UMaterialExpressionSubstrateHazinessToSecondaryRoughness::Build(MIR::FEmitt
 
 void UMaterialExpressionSubstrateThinFilm::Build(MIR::FEmitter& Em)
 {
-	UMaterial* DummyMaterial = nullptr;
 	bool bConvertToRequestedSpace = false;
-	FValueRef NormalArg		= CompileWithDefaultNormalWS(Em, DummyMaterial, Normal, bConvertToRequestedSpace);
+	FValueRef NormalArg		= CompileWithDefaultNormalWS(Em, Normal, bConvertToRequestedSpace);
 
 	FValueRef F0Arg			= F0.GetTracedInput().Expression ?			Em.TryInput(&F0)		: Em.ConstantFloat(0.04f);
 	FValueRef F90Arg		= F90.GetTracedInput().Expression ?			Em.TryInput(&F90)		: Em.ConstantFloat(1.0f);
