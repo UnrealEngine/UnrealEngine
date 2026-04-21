@@ -2,9 +2,9 @@
 
 #pragma once
 
-// *INDENT-OFF*
 #ifdef TRIMD_ENABLE_NEON
     #include "trimd/Fallback.h"
+    #include "trimd/Polyfill.h"
 
     #include <arm_neon.h>
 
@@ -56,22 +56,22 @@ struct F128 {
 
     template<typename T>
     static void prefetchT0(const T* source) {
-        __builtin_prefetch(source, 0, 3);
+        prefetch_t0(source);
     }
 
     template<typename T>
     static void prefetchT1(const T* source) {
-        __builtin_prefetch(source, 0, 2);
+        prefetch_t1(source);
     }
 
     template<typename T>
     static void prefetchT2(const T* source) {
-        __builtin_prefetch(source, 0, 1);
+        prefetch_t2(source);
     }
 
     template<typename T>
     static void prefetchNTA(const T* source) {
-        __builtin_prefetch(source, 0, 0);
+        prefetch_nta(source);
     }
 
     void alignedLoad(const float* source) {
@@ -167,7 +167,7 @@ TRIMD_TARGET_NEON_FP16 inline F128 F128::fromUnalignedSource(const std::uint16_t
 TRIMD_TARGET_NEON_FP16 inline F128 F128::loadSingleValue(const std::uint16_t* source) {
     float16_t value;
     std::memcpy(&value, source, sizeof(float16_t));
-    return F128{vcvt_f32_f16(vset_lane_f16(value, vdup_n_f16(0), 0))};
+    return F128{vcvt_f32_f16(vset_lane_f16(value, vdup_n_f16(float16_t{}), 0))};
 }
 
 TRIMD_TARGET_NEON_FP16 inline void F128::alignedLoad(const std::uint16_t* source) {
@@ -293,4 +293,3 @@ using fallback::transpose;
 }  // namespace trimd
 
 #endif  // TRIMD_ENABLE_NEON
-// *INDENT-ON*

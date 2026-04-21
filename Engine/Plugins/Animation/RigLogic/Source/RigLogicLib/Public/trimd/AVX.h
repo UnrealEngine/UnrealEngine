@@ -2,7 +2,6 @@
 
 #pragma once
 
-// *INDENT-OFF*
 #ifdef TRIMD_ENABLE_AVX
     #include "trimd/Polyfill.h"
 
@@ -354,4 +353,3 @@ inline F256 rsqrt(const F256& rhs) {
 }  // namespace trimd
 
 #endif  // TRIMD_ENABLE_AVX
-// *INDENT-ON*

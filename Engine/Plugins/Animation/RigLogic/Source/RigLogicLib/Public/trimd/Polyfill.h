@@ -2,7 +2,6 @@
 
 #pragma once
 
-// *INDENT-OFF*
 #if defined(TRIMD_ENABLE_AVX) || defined(TRIMD_ENABLE_SSE)
     #include <immintrin.h>
 
@@ -38,4 +37,70 @@ inline void _mm_storeu_si64(void* dest, __m128i source) {
     #endif
 
 #endif  // defined(TRIMD_ENABLE_AVX) || defined(TRIMD_ENABLE_SSE)
-// *INDENT-ON*
+
+#ifdef TRIMD_ENABLE_NEON
+    #include <arm_neon.h>
+
+    #if !defined(__clang__) && !defined(__GNUC__)
+
+        #ifdef TRIMD_ENABLE_NEON_FP16
+// MSVC's arm64_neon.h defines vector types (float16x4_t etc.) but omits the scalar float16_t.
+// __n16 is the MSVC intrinsic type for a 16-bit NEON lane.
+typedef __n16 float16_t;
+// MSVC arm64_neon.h omits vdup_n_f16 and vset_lane_f16. float16x4_t and uint16x4_t both
+// alias __n64 on MSVC, so u16 ops on a float16x4_t register are safe.
+TRIMD_TARGET_NEON_FP16 inline float16x4_t vdup_n_f16(float16_t value) {
+    return vdup_n_u16(value.n16_u16[0]);
+}
+
+            // vset_lane_f16 must be a macro since lane index must be a compile-time constant
+            #define vset_lane_f16(value, vec, lane) vset_lane_u16((value).n16_u16[0], (vec), (lane))
+        #endif  // TRIMD_ENABLE_NEON_FP16
+
+    #endif  // !defined(__clang__) && !defined(__GNUC__)
+
+namespace trimd {
+
+namespace neon {
+
+    #if defined(__clang__) || defined(__GNUC__)
+template<typename T>
+inline void prefetch_t0(const T* p) {
+    __builtin_prefetch(p, 0, 3);
+}
+template<typename T>
+inline void prefetch_t1(const T* p) {
+    __builtin_prefetch(p, 0, 2);
+}
+template<typename T>
+inline void prefetch_t2(const T* p) {
+    __builtin_prefetch(p, 0, 1);
+}
+template<typename T>
+inline void prefetch_nta(const T* p) {
+    __builtin_prefetch(p, 0, 0);
+}
+    #else
+template<typename T>
+inline void prefetch_t0(const T* p) {
+    __prefetch2(p, 0);
+}  // PLDL1KEEP
+template<typename T>
+inline void prefetch_t1(const T* p) {
+    __prefetch2(p, 2);
+}  // PLDL2KEEP
+template<typename T>
+inline void prefetch_t2(const T* p) {
+    __prefetch2(p, 4);
+}  // PLDL3KEEP
+template<typename T>
+inline void prefetch_nta(const T* p) {
+    __prefetch2(p, 1);
+}  // PLDL1STRM
+    #endif
+
+}  // namespace neon
+
+}  // namespace trimd
+
+#endif  // TRIMD_ENABLE_NEON
