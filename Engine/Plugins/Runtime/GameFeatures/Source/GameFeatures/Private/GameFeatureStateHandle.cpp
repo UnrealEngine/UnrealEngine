@@ -92,6 +92,13 @@ bool FGameFeatureStateHandle::IsValid() const
 	return UniqueId.IsValid();
 }
 
+#if !UE_BUILD_SHIPPING
+int32 FGameFeatureStateHandle::CompareAndLogGameFeatureDifferences(const FGameFeatureStateHandle& FinalStateHandle)
+{
+	return FGameFeatureStateHandleReferenceController::Get().CompareAndLogGameFeatureDifferences(*this, FinalStateHandle);
+}
+#endif // !UE_BUILD_SHIPPING
+
 bool FGameFeatureStateHandle::operator==(const FGameFeatureStateHandle& Other) const
 {
 	return UniqueId == Other.UniqueId;

@@ -51,12 +51,17 @@ public:
 	/** The From StateHandles internals are appended to the To StateHandle, and the list of GFPs in From are Emptied */
 	UE_API void MergeGameFeatureStateHandle(const FGameFeatureStateHandle& From, const FGameFeatureStateHandle& To);
 
+#if !UE_BUILD_SHIPPING
+	/** Compare and log differences between two state handle owned GFPs. Note: only compares plugin sets across handles (not target states) */
+	UE_API int32 CompareAndLogGameFeatureDifferences(const FGameFeatureStateHandle& A, const FGameFeatureStateHandle& B);
+#endif // !UE_BUILD_SHIPPING
+
 private:
 	FGameFeatureStateHandleReferenceController();
 	FGameFeatureStateHandleReferenceController(FGameFeatureStateHandleReferenceController const&) = delete;
 	FGameFeatureStateHandleReferenceController& operator=(FGameFeatureStateHandleReferenceController const&) = delete;
 
-	/** Internal function so we can handle callbacks saftely if the StateHandle passed in goes out of scope, we can detect missing guids over corrupted memory */
+	/** Internal function so we can handle callbacks safely if the StateHandle passed in goes out of scope, we can detect missing guids over corrupted memory */
 	void AddOrUpdateReference(const FGuid& StateHandleId, const FString& GameFeaturePluginURL, EGameFeaturePluginState PluginState, bool bCollectDepends = true);
 
 	void RemoveReferences(const FGameFeatureStateHandle& StateHandle, const TArray<FString>& PluginsToRemoveRefences, TFunction<void(bool)> OnComplete);
