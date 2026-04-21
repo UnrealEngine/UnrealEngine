@@ -708,7 +708,7 @@ bool FToolableTimeline::CanFlattenTangents() const
 
 void FToolableTimeline::StraightenTangents()
 {
-	ExecuteCurveEditorAction(FCurveEditorCommands::Get().SmartSnapKeys);
+	ExecuteCurveEditorAction(FCurveEditorCommands::Get().StraightenTangents);
 }
 
 bool FToolableTimeline::CanStraightenTangents() const
