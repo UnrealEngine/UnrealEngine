@@ -93,15 +93,19 @@ private:
 	bool CreateEvaluators();
 	bool CreateGlobalTasks();
 	bool CreateStateTasksAndParameters();
+
 	bool CreateStateTransitions();
+	bool CreateStateEnterConditions(int32 StateIndex);
+
 	bool CreateStateConsiderations();
-	
+	bool CreateStateConsideration(int32 StateIndex);
+
 	bool CreateBindingsForNodes(TConstArrayView<FStateTreeEditorNode> EditorNodes, FStateTreeIndex16 NodesBegin, TArray<FInstancedStruct>& Instances);
 	bool CreateBindingsForStruct(const FStateTreeBindableStructDesc& TargetStruct, FStateTreeDataView TargetValue, FStateTreeIndex16 PropertyFuncsBegin, FStateTreeIndex16 PropertyFuncsEnd, FStateTreeIndex16& OutBatchIndex, FStateTreeIndex16* OutOutputBindingBatchIndex = nullptr);
 
 	bool CreatePropertyFunctionsForStruct(FGuid StructID);
 	bool CreatePropertyFunction(const FStateTreeEditorNode& FuncEditorNode);
-	
+
 	bool CreateConditions(UStateTreeState& State, const FString& StatePath, TConstArrayView<FStateTreeEditorNode> Conditions);
 	bool CreateCondition(UStateTreeState& State, const FString& StatePath, const FStateTreeEditorNode& CondNode, const EStateTreeExpressionOperand Operand, const int8 DeltaIndent);
 	bool CreateConsiderations(UStateTreeState& State, const FString& StatePath, TConstArrayView<FStateTreeEditorNode> Considerations);
