@@ -400,7 +400,7 @@ private:
             ElementArguments = Move(ElementArgumentsTuple);
         }
 
-        TArray<TSRef<CExpressionBase>> ArgumentExprs;
+        uLang::TArray<TSRef<CExpressionBase>> ArgumentExprs;
 
         {
             // Key argument
@@ -484,8 +484,8 @@ private:
 
     void FillinClauseExprs(
         const Vst::Definition& DefinitionVst,
-        TArray<TSRef<CExpressionBase>>& MapClauseExprs,
-        const TArray<TSRef<CExpressionBase>>& Parameters)
+        uLang::TArray<TSRef<CExpressionBase>>& MapClauseExprs,
+        const uLang::TArray<TSRef<CExpressionBase>>& Parameters)
     {
         const CSymbol MakeLocalizableSymbol = _Symbols.AddChecked("MakeLocalizableValue");
         TSRef<CExprIdentifierUnresolved> MakeLocalizableIdentifier = TSRef<CExprIdentifierUnresolved>::New(MakeLocalizableSymbol);
@@ -546,7 +546,7 @@ private:
         const Vst::Identifier& MessageKeyVst,
         const CUTF8String& MessageDefaultText,
         const Vst::TNodeRef<Vst::Node>& MessageTypeVst,
-        TArray<TSRef<CExpressionBase>>& Parameters,
+        uLang::TArray<TSRef<CExpressionBase>>& Parameters,
         bool bIsFunction)
     {
         const CSymbol MessageKeySymbol = VerifyAddSymbol(&MessageKeyVst, MessageKeyVst._OriginalCode);
@@ -575,7 +575,7 @@ private:
             ElementParameters = Move(ElementParametersTuple);
         }
 
-        TArray<TSRef<CExpressionBase>> ArgumentExprs;
+        uLang::TArray<TSRef<CExpressionBase>> ArgumentExprs;
 
         {
             // Key argument
@@ -770,7 +770,7 @@ private:
                     return AddMapping(DefinitionVst, TSRef<CExprError>::New());
                 }
 
-                TArray<TSRef<CExpressionBase>> Arguments;
+                uLang::TArray<TSRef<CExpressionBase>> Arguments;
                 if (bEnableNamedParametersForLocalize)
                 {
                     if (MaybeLocalizedArgs)
@@ -831,7 +831,7 @@ private:
                             else if (Vst::Interpolant* Interpolant = RhsChildNode->AsNullable<Vst::Interpolant>())
                             {
                                 const Vst::Clause& InterpolantArgClause = Interpolant->GetChildren()[0]->As<Vst::Clause>();
-                                TArray<TSRef<CExpressionBase>> DesugaredInterpolantArgs = DesugarExpressionList(InterpolantArgClause.GetChildren());
+                                uLang::TArray<TSRef<CExpressionBase>> DesugaredInterpolantArgs = DesugarExpressionList(InterpolantArgClause.GetChildren());
 
                                 if (DesugaredInterpolantArgs.Num() == 0)
                                 {
@@ -1571,7 +1571,7 @@ private:
     {
         const CSymbol ToStringSymbol = _Symbols.AddChecked("ToString");
 
-        TArray<TSRef<CExpressionBase>> DesugaredChildren;
+        uLang::TArray<TSRef<CExpressionBase>> DesugaredChildren;
         TSPtr<CExprString> TailString;
         for (const Vst::TNodeRef<Vst::Node>& ChildNode : InterpolatedStringNode.GetChildren())
         {
@@ -1591,7 +1591,7 @@ private:
             else if (Vst::Interpolant* Interpolant = ChildNode->AsNullable<Vst::Interpolant>())
             {
                 const Vst::Clause& InterpolantArgClause = Interpolant->GetChildren()[0]->As<Vst::Clause>();
-                TArray<TSRef<CExpressionBase>> DesugaredInterpolantArgs = DesugarExpressionList(InterpolantArgClause.GetChildren());
+                uLang::TArray<TSRef<CExpressionBase>> DesugaredInterpolantArgs = DesugarExpressionList(InterpolantArgClause.GetChildren());
 
                 // Ignore interpolants that only contained whitespace and comments.
                 if (DesugaredInterpolantArgs.Num())
@@ -1782,9 +1782,9 @@ private:
         return AddMapping(MacroVst, Move(MacroCallAst));
     }
 
-    TArray<TSRef<CExpressionBase>> DesugarExpressionList(const Vst::NodeArray& Expressions)
+    uLang::TArray<TSRef<CExpressionBase>> DesugarExpressionList(const Vst::NodeArray& Expressions)
     {
-        TArray<TSRef<CExpressionBase>> DesugaredExpressions;
+        uLang::TArray<TSRef<CExpressionBase>> DesugaredExpressions;
         for (const Vst::Node* Child : Expressions)
         {
             // Ignore comments in the subexpression list.
@@ -1796,7 +1796,7 @@ private:
         return DesugaredExpressions;
     }
 
-    TSRef<CExprMakeTuple> WrapExpressionListInTuple(TArray<TSRef<CExpressionBase>>&& Expressions, const Vst::Node& OriginNode, bool bReciprocalVstMapping)
+    TSRef<CExprMakeTuple> WrapExpressionListInTuple(uLang::TArray<TSRef<CExpressionBase>>&& Expressions, const Vst::Node& OriginNode, bool bReciprocalVstMapping)
     {
         TSRef<CExprMakeTuple> Tuple = TSRef<CExprMakeTuple>::New(Expressions.Num());
         Tuple->SetSubExprs(Move(Expressions));
@@ -1811,7 +1811,7 @@ private:
         return Tuple;
     }
 
-    TSRef<CExprCodeBlock> WrapExpressionListInCodeBlock(TArray<TSRef<CExpressionBase>>&& Expressions, const Vst::Node& OriginNode, bool bReciprocalVstMapping)
+    TSRef<CExprCodeBlock> WrapExpressionListInCodeBlock(uLang::TArray<TSRef<CExpressionBase>>&& Expressions, const Vst::Node& OriginNode, bool bReciprocalVstMapping)
     {
         TSRef<CExprCodeBlock> Block = TSRef<CExprCodeBlock>::New(Expressions.Num());
         Block->SetSubExprs(Move(Expressions));
@@ -1826,7 +1826,7 @@ private:
         return Block;
     }
 
-    TSRef<CExpressionBase> MakeExpressionFromExpressionList(TArray<TSRef<CExpressionBase>>&& DesugaredExpressions, Vst::Clause::EForm Form, const Vst::Node& OriginNode, bool bReciprocalVstMapping = true)
+    TSRef<CExpressionBase> MakeExpressionFromExpressionList(uLang::TArray<TSRef<CExpressionBase>>&& DesugaredExpressions, Vst::Clause::EForm Form, const Vst::Node& OriginNode, bool bReciprocalVstMapping = true)
     {
         if (DesugaredExpressions.Num() == 1)
         {
@@ -1852,7 +1852,7 @@ private:
 
     TSRef<CExprCodeBlock> DesugarClauseAsCodeBlock(const Vst::Clause& Clause)
     {
-        TArray<TSRef<CExpressionBase>> DesugaredChildren = DesugarExpressionList(Clause.GetChildren());
+        uLang::TArray<TSRef<CExpressionBase>> DesugaredChildren = DesugarExpressionList(Clause.GetChildren());
         if (DesugaredChildren.Num() > 1 && Clause.GetForm() == Vst::Clause::EForm::NoSemicolonOrNewline)
         {
             // If there are multiple comma separated subexpressions, wrap them in a CExprMakeTuple that is
@@ -1871,7 +1871,7 @@ private:
 
     TSRef<CExpressionBase> DesugarCommas(const Vst::Commas& Commas)
     {
-        TArray<TSRef<CExpressionBase>> DesugaredChildren = DesugarExpressionList(Commas.GetChildren());
+        uLang::TArray<TSRef<CExpressionBase>> DesugaredChildren = DesugarExpressionList(Commas.GetChildren());
         ULANG_ASSERT(DesugaredChildren.Num() > 1);
 
         TSRef<CExprMakeTuple> Tuple = WrapExpressionListInTuple(Move(DesugaredChildren), Commas, true);
