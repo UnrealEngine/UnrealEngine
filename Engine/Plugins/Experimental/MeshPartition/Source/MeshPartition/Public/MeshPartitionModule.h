@@ -35,6 +35,8 @@ struct FCustomVersion
 		AddedGridCellCoordToBuildInfo = 6,
 		// Added a virtual method to identify modifiers as bases instead of relying on a named "Base" priority layer.
 		VirtualIsBaseModifier = 7,
+		// Store the component to actor relative transform in component descriptors rather than the component to world transform.
+		ComponentToActorTransform = 8,
 		// Add more versions as needed
 
 		LatestVersionPlusOne,

@@ -17,7 +17,14 @@ public:
 
 public:
 	/** Component->World transform. Serialized in the descriptor so we can transform the LocalBounds back into worldspace after serializing. */
+	UE_DEPRECATED(5.8, "ComponentTransform is no longer updated and is only present for backwards compatibity. Use ComponentToActorTransform instead")
 	FTransform ComponentTransform;
+	
+	/**
+	 * Component->Actor transform.
+	 * Serialized in the descriptor so we can transform the LocalBounds back into worldspace after serializing after multiplying by the actor transform in the actor descriptor.
+	 */
+	FTransform ComponentToActorTransform;
 
 	/** Path to the modifier component, used as a unique identifier for this modifier */
 	FSoftObjectPath ModifierPath;
@@ -41,6 +48,13 @@ public:
 	bool bIsContiguous;
 	bool bIsDisabled;
 	bool bIsBase;
+	
+	/**
+	 * Indicates if this component has a ComponentToActor transform or not.
+	 * This allows us to detect old modifiers which serialized the incorrect transform
+	 * and still load them without breaking.
+	 */
+	bool bHasComponentToActorTransform;
 };
 
 } // namespace UE::MeshPartition
