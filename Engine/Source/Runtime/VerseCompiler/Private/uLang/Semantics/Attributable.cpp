@@ -9,19 +9,17 @@ namespace uLang
 static bool IsIdentifierHack(const CExpressionBase& AttributeExpression, const CDefinition* Definition, const CSemanticProgram& Program)
 {
     auto UnresolvedIdentifierMatches = [](const CExpressionBase& IdentifierExpression, const CDefinition* Definition)
-        {
-            const CExprIdentifierUnresolved& Identifier = static_cast<const CExprIdentifierUnresolved&>(IdentifierExpression);
-            return
-                !Identifier.Context() &&
-                !Identifier.Qualifier() &&
-                Identifier._Symbol == Definition->GetName();
-        };
-
+    {
+        const CExprIdentifierUnresolved& Identifier = static_cast<const CExprIdentifierUnresolved&>(IdentifierExpression);
+        return
+            !Identifier.Context() &&
+            !Identifier.Qualifier() &&
+            Identifier._Symbol == Definition->GetName();
+    };
     if (AttributeExpression.GetNodeType() == EAstNodeType::Identifier_Unresolved)
     {
         return UnresolvedIdentifierMatches(AttributeExpression, Definition);
     }
-
     if (const CExprIdentifierClass* ClassIdentifier = AsNullable<CExprIdentifierClass>(&AttributeExpression))
     {
         return ClassIdentifier->GetClass(Program)->Definition() == Definition;
@@ -212,6 +210,17 @@ TOptional<SAttribute> CAttributable::FindAttribute(const CClass* AttributeClass,
     return Index ? _Attributes[*Index] : TOptional<SAttribute>{ };
 }
 
+TOptional<SAttribute> CAttributable::FindAttributeHack(const CClass* AttributeClass, const CSemanticProgram& Program) const
+{
+    auto Last = _Attributes.end();
+    auto I = uLang::FindAttributeHack(_Attributes.begin(), Last, AttributeClass, Program);
+    if (I == Last)
+    {
+        return {};
+    }
+    return *I;
+}
+
 TArray<SAttribute> CAttributable::FindAttributes(const CClass* AttributeClass, const CSemanticProgram& Program) const
 {
     TArray<int32_t> Indices = FindAttributesImpl<EFindAttributeMode::Exact>(AttributeClass, Program);
@@ -321,12 +330,12 @@ TOptional<CUTF8String> CAttributable::GetAttributeTextValue(const CClass* Attrib
 bool CAttributable::HasAttributeClassHack(const CClass* AttributeClass, const CSemanticProgram& Program) const
 {
     auto Last = _Attributes.end();
-    return FindAttributeHack(_Attributes.begin(), Last, AttributeClass, Program) != Last;
+    return uLang::FindAttributeHack(_Attributes.begin(), Last, AttributeClass, Program) != Last;
 }
 
 bool CAttributable::HasAttributeFunctionHack(const CFunction* AttributeFunction, const CSemanticProgram& Program) const
 {
     auto Last = _Attributes.end();
-    return FindAttributeHack(_Attributes.begin(), Last, AttributeFunction, Program) != Last;
+    return uLang::FindAttributeHack(_Attributes.begin(), Last, AttributeFunction, Program) != Last;
 }
 }
