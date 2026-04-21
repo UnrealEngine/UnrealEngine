@@ -858,10 +858,10 @@ void UEdGraphPin::AssignByRefPassThroughConnection(UEdGraphPin* InTargetPin)
 const class UEdGraphSchema* UEdGraphPin::GetSchema() const
 {
 #if WITH_EDITOR
-	UEdGraphNode* OwnerNode = GetOwningNode();
-	return OwnerNode ? OwnerNode->GetSchema() : NULL;
+	UEdGraphNode* OwnerNode = GetOwningNodeUnchecked();
+	return OwnerNode ? OwnerNode->GetSchema() : nullptr;
 #else
-	return NULL;
+	return nullptr;
 #endif	//WITH_EDITOR
 }
 
