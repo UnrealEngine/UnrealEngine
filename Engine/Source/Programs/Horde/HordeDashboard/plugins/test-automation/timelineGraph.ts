@@ -120,7 +120,7 @@ class TimelineHandler {
     }
 
     get scaleFactor() {
-        return this.getTimelineRangeWidth() / this.axisRangeWidth!;
+        return Math.max(Math.round((this.getTimelineRangeWidth() / this.axisRangeWidth!) * 100) / 100, 0.03);
     }
 
     rescaleTimeline(factor: number, endDate?: number) {
@@ -279,11 +279,11 @@ export const constructTimeline = (svg: SelectionType, onTimelineChange: () => vo
             let width = 0;
             return d3.drag()
             .on("start", (e: any) => {
-                handle.attr("cursor", "grabbing");
+                handle.attr("cursor", isAreaSelected? "grabbing" : "ew-resize");
                 startOffset = isAreaSelected ? e.x - Math.min(timelineHandler.getXStart(), timelineHandler.getXEnd()) : 0;
                 width = isAreaSelected ? timelineHandler.getTimelineRangeWidth() : 0;
             })
-            .on("end", (e: any) => { isAreaSelected ? handle.call(checkHandleGrabCursor, width) : handle.attr("cursor", "grab") })
+            .on("end", (e: any) => { isAreaSelected ? handle.call(checkHandleGrabCursor, width) : handle.attr("cursor", "ew-resize") })
             .on("drag", (e: any) => {
                 const x = Math.min(Math.max(e.x - startOffset, axisRangeStart), axisRangeEnd - width);
                 handle.attr("transform", `translate(${x},0)`);
@@ -384,38 +384,41 @@ export const constructTimeline = (svg: SelectionType, onTimelineChange: () => vo
             updatingThisHeader = false;
         });
 
-        const constructHandle = (handle) => {
+        const constructHandle = (handle, right? : boolean) => {
             handle.append("rect")
                 .attr("x", -3)
                 .attr("y", 0)
                 .attr("width", 6)
                 .attr("height", 16)
                 .attr("fill", `${modeColors.text}3f`);
+            handle.append("polygon")
+                .attr("points", (reverse? right : !right)? "3,8 -3,0 -3,16" : "-3,8 3,0 3,16")
+                .attr("fill", `${modeColors.text}3f`);
         }
     
         const handleA = svg.append("g")
-            .attr("cursor", "grab")
+            .attr("cursor", "ew-resize")
             .attr("transform", `translate(${timelineHandler.getXStart()},0)`);
         let handleADate = timelineHandler.startDate!;
         handleA.call(
                 dragHandle(handleA, (v) => {
-                timelineHandler.updateDate(v, !Math.round(handleADate - timelineHandler.startDate!));
-                handleADate = timelineHandler.axisXScale!.invert(v);
-            }) as any
+                    timelineHandler.updateDate(v, handleADate < handleBDate);
+                    handleADate = timelineHandler.axisXScale!.invert(v);
+                }) as any
             );
         constructHandle(handleA);
     
         const handleB = svg.append("g")
-            .attr("cursor", "grab")
+            .attr("cursor", "ew-resize")
             .attr("transform", `translate(${timelineHandler.getXEnd()},0)`);
         let handleBDate = timelineHandler.endDate!;
         handleB.call(
                 dragHandle(handleB, (v) => {
-                timelineHandler.updateDate(v, !Math.round(handleBDate - timelineHandler.startDate!));
-                handleBDate = timelineHandler.axisXScale!.invert(v);
-            }) as any
+                    timelineHandler.updateDate(v, handleBDate < handleADate);
+                    handleBDate = timelineHandler.axisXScale!.invert(v);
+                }) as any
             );
-        constructHandle(handleB);       
+        constructHandle(handleB, true);       
     }
 
     return () => {
@@ -454,34 +457,30 @@ export const calculateAverageSessionFrequencyHours = (handler: TestDataHandler, 
     return averageSessionFrequencyHours;
 }
 
-export const getSessionsNearTimeFactory = (sessions: TestSessionResult[] | PhaseSessionResult[], sessionTimes: number[], days: number, metaCount: number = 1) => {
-        // Organize sessions into timeline sections by sessionTime, to enable fast lookup of sessions near a specific time
-        // We'll divide the entire timeline into bins of fixed size.
-        const sectionSizeSeconds = Math.min(2, (days * 24 / 2) / (sessions.length / metaCount)) * 60 * 60; // 2 hours per section bin minimum, otherwise inversely proportional to session count
-        const sessionSections: Map<number, any> = new Map();
-        // Time reference for binning
-        const minSessionTime = sessionTimes.length > 0 ? sessionTimes[sessionTimes.length - 1] : 0;
-        // Organize sessions into bins
-        sessions.forEach((session, idx) => {
-            const sessionTime = sessionTimes[idx];
-            const sectionIdx = Math.floor((sessionTime - minSessionTime) / sectionSizeSeconds);
-            if (!sessionSections.has(sectionIdx)) {
-                sessionSections.set(sectionIdx, []);
-            }
-            sessionSections.get(sectionIdx)!.push(session);
-        });
+export const getSessionsNearTimeFactory = (sessionSections: Map<number, number[]>, sectionSize: number, minSessionTime: number) => {
 
-        function getSessionsNearTime(targetTime: number, windowSections: number = 1): TestSessionResult[] | PhaseSessionResult[] {
-            const sectionIdx = Math.floor((targetTime - minSessionTime) / sectionSizeSeconds);
-            const results: TestSessionResult[] | PhaseSessionResult[] = [];
+        return (targetTime: number, windowSections: number = 1): number[][] => {
+            const sectionIdx = Math.floor((targetTime - minSessionTime) / sectionSize);
+            const results: number[][] = [];
             const startSectionIdx = sectionIdx - windowSections;
             const endSectionIdx = sectionIdx + windowSections;
             for (let i = startSectionIdx; i <= endSectionIdx; ++i) {
                 if (sessionSections.has(i)) {
-                    results.push(...sessionSections.get(i)!);
+                    results.push(sessionSections.get(i)!);
                 }
             }
             return results;
         }
-        return getSessionsNearTime;
+}
+
+export const sliceAround = (arr: any[], index: number, size: number) => {
+    let sizeHalf = Math.floor(size / 2);
+    if (index < sizeHalf) {
+        sizeHalf += sizeHalf - index;
+    } else if (arr.length <= index + sizeHalf) {
+        sizeHalf += sizeHalf - (arr.length - index - 1);
+    }
+    const low = Math.max(0, index - sizeHalf);
+    const high = Math.min(arr.length, index + sizeHalf + 1);
+    return arr.slice(low, high);
 }

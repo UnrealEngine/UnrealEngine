@@ -8,7 +8,7 @@ import { getHordeStyling } from 'horde/styles/Styles';
 import { getStatusColors, statusTexts, SessionValues, SessionListSelector } from "./testAutomationCommon";
 import { renderToString } from "react-dom/server"
 import { TestOutcome } from "./api";
-import { timelineHandler, Margin, constructTimeline, calculateAverageSessionFrequencyHours, getSessionsNearTimeFactory } from "./timelineGraph";
+import { timelineHandler, Margin, constructTimeline, calculateAverageSessionFrequencyHours, getSessionsNearTimeFactory, sliceAround } from "./timelineGraph";
 
 // Handle bad "@types/d3" types, fix if addressed upstream
 const _d3 = d3 as any;
@@ -21,7 +21,6 @@ const clampMin = (x: number) => x !== 0 && x <= 0.3? 0.3: x;
 
 const width = 1000;
 const circleSize = 5;
-const highFrequencyThreshold = 4; // in hours
 
 export class TestHistoryGraph {
 
@@ -80,9 +79,6 @@ export class TestHistoryGraph {
 
         // initialize timeline handle if not set
         timelineHandler.init(this.test.id, this.handler, width, this.margin, false);
-        if (timelineHandler.isTimelineAtExtreme && this.averageFrequencyHours < highFrequencyThreshold) {
-            timelineHandler.rescaleTimeline(this.averageFrequencyHours / highFrequencyThreshold);
-        }
 
         const handler = this.handler;
         const sessions = this.sessions;
@@ -100,8 +96,6 @@ export class TestHistoryGraph {
         const yRange = [this.margin.top, height - this.margin.bottom];
 
         const yScale = _d3.scalePoint(yDomain, yRange).round(true).padding(yPadding);
-
-        const getSessionsNearTime = getSessionsNearTimeFactory(sessions, X, this.handler.filterState!.weeks! * 7, this.metaInfo.size);
 
         const svg = d3.select(container)
             .append("svg")
@@ -151,22 +145,31 @@ export class TestHistoryGraph {
                     update => update.attr("transform", ([y]: any) => `translate(0,${(yScale(y) as any) + 16})`),
                  );
 
+            const sectionSize = (timelineHandler.maxDate! - timelineHandler.minDate!) / (50 / timelineHandler.scaleFactor!);
             group.selectAll(".session-circle")
                 .data(
-                    ([, I]: any) => _d3.groups(I, i => X[i])
-                        .filter(([, items]: any) => X[items[0] as any] >= timelineHandler.startDate! && X[items[0] as any] <= timelineHandler.endDate!),
-                    ([, items]: any) => sessions[items[0]].id)
+                    ([y, I]: any) => {
+                        const metaGroup = _d3.groups(I, i => Math.floor((X[i] - timelineHandler.minDate!) / sectionSize))
+                            .filter(([, items]: any) => X[items[0] as any] >= timelineHandler.startDate! && X[items[0] as any] <= timelineHandler.endDate!);
+                        this.metaInfo.get(this.metaRefs[y].id)!.sections = new Map(metaGroup);
+                        return metaGroup
+                    },
+                    ([, items]: any) => `${sessions[items[0]].id}-${items.length}`)
                 .join(
                     enter => enter.append("g")
                         .attr("class", "session-circle")
                         .attr("id", ([, items]: any) => `circle${sessions[items[0]].id}`)
-                        .attr("transform", ([, items]: any) => `translate(${timelineHandler.timelineXScale!(X[items[0] as any])},0)`)
-                        .append("g")
-                        .attr("class", "circleScale")
-                        .style("cursor", "pointer")
-                        .each(([, items]: any, i, nodes: any) => SessionConcentricCircle(nodes[i], items.map(i => sessions[i]), 0, circleSize)),
-                    update => update.attr("transform", ([, items]: any) => `translate(${timelineHandler.timelineXScale!(X[items[0] as any])},0)`),
-                 );
+                        .each(([, items]: any, i, nodes: any) => {
+                            const g = d3.select(nodes[i])
+                                .append("g")
+                                .attr("class", "circleScale")
+                                .style("cursor", "pointer");
+                            SessionConcentricCircle(g.node()!, items.map(i => sessions[i]), 0, circleSize)
+                        }),
+                    update => update,
+                    exit => exit.remove(),
+                )
+                .attr("transform", ([, items]: any) => `translate(${timelineHandler.timelineXScale!(X[items[0] as any])},0)`);
         }
         metaGroups.call(drawMetaGroups);
 
@@ -205,19 +208,25 @@ export class TestHistoryGraph {
 
             y -= 16;
 
-            const closest = getSessionsNearTime(timelineHandler.timelineXScale!.invert(x)).reduce((best, session: TestSessionResult) => {
-                const absy = Math.abs(this.metaInfo.get(session.metadataId)!.y - y);
+            const sectionSize = (timelineHandler.maxDate! - timelineHandler.minDate!) / (50 / timelineHandler.scaleFactor!);
+            const sessionSections = this.metaInfo.values().reduce((best, value) => {
+                const absy = Math.abs(value.y - y);
                 if (absy > 9) return best; // skip if too far away from the mouse y position
+                if (absy > Math.abs(best.y - y)) return best;
+                return value;
+            }, {y: 0, index: -1, sections: new Map()}).sections;
+            if (!sessionSections) return undefined;
+            const getSessionsNearTime = getSessionsNearTimeFactory(sessionSections, sectionSize, timelineHandler.minDate!);
 
+            const closest = getSessionsNearTime(timelineHandler.timelineXScale!.invert(x)).reduce((best, indexes: number[]) => {
+                const session = sessions[indexes[0]];
                 const sessionTime = handler.commitIdDates.get(session.commitId)!.getTime() / 1000;
                 const absx = Math.abs(timelineHandler.timelineXScale!(sessionTime) - x);
 
-                const lengthSqr = absy * absy + absx * absx;
-
-                if (lengthSqr < best.value) {
-                    return { sessions: [session], value: lengthSqr, meta: session.metadataId };
+                if (absx < best.value) {
+                    return { sessions: indexes.map(i => sessions[i]), value: absx, meta: session.metadataId };
                 } else {
-                    if (lengthSqr === best.value && session.metadataId === best.meta) best.sessions.push(session);
+                    if (absx === best.value && session.metadataId === best.meta) best.sessions.push(session);
                     return best;
                 }
             }, { sessions: [] as TestSessionResult[], value: Number.MAX_SAFE_INTEGER, meta: '' });
@@ -237,7 +246,7 @@ export class TestHistoryGraph {
             const date = getShortNiceTime(item.start, true, true);
             let desc = "";
             if (items.length > 1) {
-                desc += renderToString(SessionListSelector(items, index, '(mouse wheel to select)'));
+                desc += renderToString(SessionListSelector(items.slice().reverse(), items.length - index - 1, '(mouse wheel to select)'));
             }
             if (!!cmeta || items.length > 1) desc += (items.length > 1? `::${(index + 1)} ` : '') + `${cmeta} <br/>`;
             desc += `Commit ${item.commitId} <br/>`;
@@ -324,7 +333,7 @@ export class TestHistoryGraph {
             if (this.tooltipItem && this.tooltipItem.items.length > 1) {
                 this.tooltipItem.delta += event.wheelDelta;
                 if (Math.abs(this.tooltipItem.delta) >= 240) {
-                    this.tooltipItem.index += this.tooltipItem.delta > 0? 1 : -1;
+                    this.tooltipItem.index += this.tooltipItem.delta > 0? -1 : 1;
                     this.tooltipItem.delta = 0;
 
                     if (this.tooltipItem.index < 0) {
@@ -406,7 +415,7 @@ export class TestHistoryGraph {
 
     status: TestMetaStatus;
     metaRefs: MetadataRef[] = [];
-    metaInfo: Map<string, {y: number, index: number}> = new Map();
+    metaInfo: Map<string, {y: number, index: number, sections?: Map<number, number[]>}> = new Map();
     sessions: TestSessionResult[] = [];
     // metaRef => meta string
     metaNames: Map<MetadataRef, string> = new Map();
@@ -476,10 +485,12 @@ const ConcentricCircle = (container: SVGGElement, data: ItemStack[], radius: num
         .range(data.map(d => d.color));
     
     const g = d3.select(container)
-        .selectAll(".centric")
+        .append("g");
+
+    g.selectAll(".centric")
         .data(data)
         .join("circle")
-            .attr("class", "centric")
+            .attr("class", d => d.value > 0 ? "centric" : "")
             .attr("fill", d => color(d.name) as any)
             .attr("r", d => radius * d.value)
         .append("title")
@@ -489,11 +500,11 @@ const ConcentricCircle = (container: SVGGElement, data: ItemStack[], radius: num
 }
 
 const SessionConcentricCircle = (container: SVGGElement, sessions: TestSessionResult[], index: number, radius: number) => {
-    const latestSession = sessions[index];
+    const selectedSession = sessions[index];
 
-    const sessionTotalCount = latestSession.phasesSucceededCount + latestSession.phasesFailedCount + latestSession.phasesUnspecifiedCount;
-    const metaFailedFactor = Math.ceil(clampMin(latestSession.phasesFailedCount / (sessionTotalCount || 1)) * 5) / 5;
-    const metaUnspecifiedFactor = Math.ceil(clampMin(latestSession.phasesUnspecifiedCount / (sessionTotalCount || 1)) * 5) / 5;
+    const sessionTotalCount = selectedSession.phasesSucceededCount + selectedSession.phasesFailedCount + selectedSession.phasesUnspecifiedCount;
+    const metaFailedFactor = Math.ceil(clampMin(selectedSession.phasesFailedCount / (sessionTotalCount || 1)) * 5) / 5;
+    const metaUnspecifiedFactor = Math.ceil(clampMin(selectedSession.phasesUnspecifiedCount / (sessionTotalCount || 1)) * 5) / 5;
     let metaSuccessFactor = 1 - (metaFailedFactor + metaUnspecifiedFactor);
     metaSuccessFactor = metaSuccessFactor < 0? 0 : metaSuccessFactor
 
@@ -517,20 +528,43 @@ const SessionConcentricCircle = (container: SVGGElement, sessions: TestSessionRe
         },
     ];
 
-    const g = ConcentricCircle(container, stack, radius);
-
     if (sessions.length > 1) {
-        d3.select(container)
-            .append("text")
-                .attr("text-anchor", "start")
-                .style("alignment-baseline", "left")
-                .style("font-family", "Horde Open Sans Regular")
-                .style("font-size", 10)
-                .attr("y", -2)
-                .attr("x", 6)
-                .attr("fill", dashboard.darktheme ? "#E0E0E0" : "#2D3F5F")
-                .text(`${sessions.length}`);
-    }
+        const firstCommitId = sessions[0].commitId;
+        const isCluster = sessions.some(s => s.commitId !== firstCommitId);
 
-    return g;
+        if (isCluster) {
+            let g: SelectionType | undefined;
+            sliceAround(sessions, index, 7).reverse().forEach((item, idx, items) => {
+                const size = items.length - 1;
+                const cidx = size - idx;
+                const inner = SessionConcentricCircle(container, [item], 0, radius);
+                inner
+                    .attr("opacity", 1 - (cidx * .3))
+                    .attr("transform", `scale(${1 - (cidx * 0.09)}) translate(${-cidx * 2.4},0)`);
+                if (item === selectedSession) {
+                    g = inner;
+                    g.attr("opacity", index !== 0 ? 0.8 : 1);
+                    if (index !== 0)
+                        g.selectAll(".centric")
+                            .filter((d, i) => i === 0)
+                            .attr("stroke", dashboard.darktheme ? "#E0E0E0" : "#2D3F5F")
+                            .attr("stroke-width", .2);
+                }
+            });
+            g!.raise();
+            return g as SelectionType;
+        } else {
+            d3.select(container)
+                .append("text")
+                    .attr("text-anchor", "start")
+                    .style("alignment-baseline", "left")
+                    .style("font-family", "Horde Open Sans Regular")
+                    .style("font-size", 10)
+                    .attr("y", -2)
+                    .attr("x", 6)
+                    .attr("fill", dashboard.darktheme ? "#E0E0E0" : "#2D3F5F")
+                    .text(`${sessions.length}`);
+        }
+    }
+    return ConcentricCircle(container, stack, radius);
 }
