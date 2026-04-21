@@ -37,6 +37,18 @@
 #include "Decorations/MovieSceneTrackRowDecoration.h"
 #include "MVVM/ViewModels/OutlinerColumns/OutlinerColumnTypes.h"
 
+
+// Per-layer bake support
+#include "AnimMixerBakeHelper.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Editor.h"
+#include "EditorModeManager.h"
+#include "MovieSceneAnimationMixerTrackEditor.h"
+#include "MVVM/Selection/Selection.h"
+#include "MVVM/Selection/SequencerOutlinerSelection.h"
+#include "TrackEditors/CommonAnimationTrackEditor.h"
+
 #define LOCTEXT_NAMESPACE "AnimationMixerLayerModel"
 
 namespace UE
@@ -1081,8 +1093,8 @@ void FAnimationMixerLayerModel::BuildContextMenu(FMenuBuilder& MenuBuilder)
 		return;
 	}
 
-	const TSharedPtr<FSequencer> Sequencer = EditorViewModel->GetSequencerImpl();
-	if (!Sequencer.IsValid())
+	const TSharedPtr<FSequencer> SequencerImpl = EditorViewModel->GetSequencerImpl();
+	if (!SequencerImpl.IsValid())
 	{
 		return;
 	}
@@ -1101,12 +1113,195 @@ void FAnimationMixerLayerModel::BuildContextMenu(FMenuBuilder& MenuBuilder)
 
 	// Build menu for sections in this layer
 	const TArray<TWeakObjectPtr<>> TrackAreaModels = SequencerHelpers::GetSectionObjectsFromTrackAreaModels(GetTrackAreaModelList());
-	SequencerHelpers::BuildEditSectionMenu(Sequencer, TrackAreaModels, MenuBuilder, true);
+	SequencerHelpers::BuildEditSectionMenu(SequencerImpl, TrackAreaModels, MenuBuilder, true);
 
 	// If this layer has channels, add channel override menu
 	if (const TViewModelPtr<FChannelGroupModel> ChannelGroup = TopLevelChannelList.GetHead().ImplicitCast())
 	{
 		ChannelGroup->BuildChannelOverrideMenu(MenuBuilder);
+	}
+
+	// Per-layer bake menu - unified across section-layers and child-track layers.
+	// Always offers "Bake Layer" for the clicked layer; additionally offers
+	// "Bake Selected Layers (N)" when multiple layer rows are selected and the clicked
+	// row is part of that selection.
+	UMovieSceneAnimationMixerTrack* MixerTrack = Cast<UMovieSceneAnimationMixerTrack>(WeakParentTrack.Get());
+	TSharedPtr<ISequencer> Sequencer = EditorViewModel->GetSequencer();
+
+	if (Sequencer.IsValid() && MixerTrack)
+	{
+		UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence() ? Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene() : nullptr;
+		FGuid ObjectBinding;
+		if (MovieScene && MovieScene->FindTrackBinding(*MixerTrack, ObjectBinding))
+		{
+			USkeletalMeshComponent* SkelMeshComp = FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid(ObjectBinding, Sequencer);
+			USkeleton* Skeleton = (SkelMeshComp && SkelMeshComp->GetSkeletalMeshAsset()) ? SkelMeshComp->GetSkeletalMeshAsset()->GetSkeleton() : nullptr;
+			UObject* BoundObject = Sequencer->FindSpawnedObjectOrTemplate(ObjectBinding);
+
+			if (SkelMeshComp && Skeleton)
+			{
+				const int32 ClickedRow = GetRowIndex();
+				TSharedPtr<ISequencer> SequencerShared = Sequencer;
+
+				// Resolve the track editor's bFilterAssetBySkeleton toggle. The track editor exists
+				// whenever we have a valid layer model, so no fallback is needed. The static_cast
+				// is guarded by SupportsType() so third-party editors that don't handle mixer tracks
+				// can't be misinterpreted as FAnimationMixerTrackEditor.
+				TSharedPtr<ISequencerTrackEditor> MixerTrackEditor = Sequencer->GetTrackEditor(MixerTrack);
+				FAnimationMixerTrackEditor* TypedEditor = nullptr;
+				if (MixerTrackEditor && MixerTrackEditor->SupportsType(UMovieSceneAnimationMixerTrack::StaticClass()))
+				{
+					TypedEditor = static_cast<FAnimationMixerTrackEditor*>(MixerTrackEditor.Get());
+				}
+				if (!TypedEditor) { return; }
+				bool& FilterBySkeletonRef = TypedEditor->bFilterAssetBySkeleton;
+
+				// Enumerate selected mixer-layer models from the outliner selection.
+				// Defensive: UE does not guarantee the right-clicked row is pre-selected,
+				// so we only treat a selection as "valid multi-select" when `this` is in it.
+				TArray<TSharedPtr<FAnimationMixerLayerModel>> SelectedLayers;
+				if (const TSharedPtr<FSequencerSelection> Selection = EditorViewModel->GetSelection())
+				{
+					for (TViewModelPtr<FAnimationMixerLayerModel> TypedItem : Selection->Outliner.Filter<FAnimationMixerLayerModel>())
+					{
+						if (TypedItem)
+						{
+							SelectedLayers.AddUnique(TSharedPtr<FAnimationMixerLayerModel>(TypedItem));
+						}
+					}
+				}
+				const bool bClickedIsSelected = SelectedLayers.ContainsByPredicate(
+					[this](const TSharedPtr<FAnimationMixerLayerModel>& L) { return L.Get() == this; });
+
+				// Helper: mute one source layer. For child-track layers, disable the child track
+				// itself (it's its own UMovieSceneTrack with its own rows). For section layers,
+				// disable the mixer track's row - that's where the sections live.
+				auto MuteSourceLayer = [](UMovieSceneAnimationMixerTrack* InMixer, const TSharedPtr<FAnimationMixerLayerModel>& L)
+				{
+					UMovieSceneAnimationMixerLayer* LayerPtr = L ? L->GetLayer() : nullptr;
+					UMovieSceneTrack* ChildTrack = LayerPtr ? LayerPtr->GetChildTrack() : nullptr;
+					if (ChildTrack)
+					{
+						MovieSceneHelpers::DisableTrack(ChildTrack);
+					}
+					else if (InMixer && L)
+					{
+						InMixer->SetRowEvalDisabled(true, L->GetRowIndex());
+					}
+				};
+
+				// --- "Bake Layer" section (always, scoped to clicked layer only) ---
+				{
+					UE::MovieScene::AnimMixerBakeEvaluation::FBakeFilter LayerFilter;
+					LayerFilter.MinPriority = ClickedRow;
+					LayerFilter.MaxPriority = ClickedRow;
+					LayerFilter.bSkipRootMotionConversion = false;
+
+					TSharedPtr<FAnimationMixerLayerModel> SelfLayer = StaticCastSharedRef<FAnimationMixerLayerModel>(AsShared());
+
+					MenuBuilder.BeginSection("AnimMixerLayerBake_Single", LOCTEXT("BakeLayerSection", "Bake Layer"));
+					UE::Sequencer::AnimMixerBake::BuildBakeMenuSection(
+						MenuBuilder, SequencerShared, MixerTrack, SkelMeshComp, Skeleton,
+						ObjectBinding, BoundObject, FilterBySkeletonRef, LayerFilter,
+						[WeakMixerTrack = TWeakObjectPtr<UMovieSceneAnimationMixerTrack>(MixerTrack), ObjectBinding, ClickedRow]
+						(UMovieScene*, TSubclassOf<UMovieSceneTrack> TrackClass) -> UMovieSceneTrack*
+						{
+							UMovieSceneAnimationMixerTrack* MixerTrack = WeakMixerTrack.Get();
+							if (!MixerTrack) { return nullptr; }
+							MixerTrack->Modify();
+							MixerTrack->InsertLayer(ClickedRow + 1);
+							return MixerTrack->AddChildTrack(ObjectBinding, TrackClass, ClickedRow + 1);
+						},
+						[WeakMixerTrack = TWeakObjectPtr<UMovieSceneAnimationMixerTrack>(MixerTrack), SelfLayer, SequencerShared, MuteSourceLayer]
+						(UMovieSceneTrack*, UObject*, bool bSuccess)
+						{
+							if (!bSuccess) { return; }
+							UMovieSceneAnimationMixerTrack* MixerTrack = WeakMixerTrack.Get();
+							if (!MixerTrack) { return; }
+							MixerTrack->Modify();
+							MuteSourceLayer(MixerTrack, SelfLayer);
+							SequencerShared->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+						},
+						LOCTEXT("BakeLayerVerb", "Bake Layer"));
+					MenuBuilder.EndSection();
+				}
+
+				// --- "Bake Selected Layers (N)" section (only when N>1 and clicked is in selection) ---
+				if (bClickedIsSelected && SelectedLayers.Num() > 1)
+				{
+					int32 MinRow = MAX_int32;
+					int32 MaxRow = MIN_int32;
+					TArray<int32> Rows;
+					Rows.Reserve(SelectedLayers.Num());
+					for (const TSharedPtr<FAnimationMixerLayerModel>& L : SelectedLayers)
+					{
+						const int32 R = L->GetRowIndex();
+						MinRow = FMath::Min(MinRow, R);
+						MaxRow = FMath::Max(MaxRow, R);
+						Rows.Add(R);
+					}
+					const bool bContiguous = (MaxRow - MinRow + 1) == SelectedLayers.Num();
+
+					UE::MovieScene::AnimMixerBakeEvaluation::FBakeFilter GroupFilter;
+					GroupFilter.MinPriority = MinRow;
+					GroupFilter.MaxPriority = MaxRow;
+					GroupFilter.bSkipRootMotionConversion = false;
+
+					const FText SectionLabel = FText::Format(
+						LOCTEXT("BakeSelectedLayersSectionFmt", "Bake Selected Layers ({0})"),
+						FText::AsNumber(SelectedLayers.Num()));
+
+					FText DisabledTooltip;
+					if (!bContiguous)
+					{
+						Rows.Sort();
+						DisabledTooltip = FText::Format(
+							LOCTEXT("BakeSelectedNotContiguousTooltip",
+									"Selected layers must be contiguous to bake as a group. Current rows: {0}."),
+							FText::FromString(FString::JoinBy(Rows, TEXT(", "), [](int32 R) { return FString::FromInt(R); })));
+					}
+
+					// Capture the full source set for muting at completion; sorted by row-index so insertion
+					// lands below the visually-lowest source layer.
+					TArray<TSharedPtr<FAnimationMixerLayerModel>> SortedSources = SelectedLayers;
+					SortedSources.Sort([](const TSharedPtr<FAnimationMixerLayerModel>& A, const TSharedPtr<FAnimationMixerLayerModel>& B)
+					{
+						return A->GetRowIndex() < B->GetRowIndex();
+					});
+
+					MenuBuilder.BeginSection("AnimMixerLayerBake_Selected", SectionLabel);
+					UE::Sequencer::AnimMixerBake::BuildBakeMenuSection(
+						MenuBuilder, SequencerShared, MixerTrack, SkelMeshComp, Skeleton,
+						ObjectBinding, BoundObject, FilterBySkeletonRef, GroupFilter,
+						[WeakMixerTrack = TWeakObjectPtr<UMovieSceneAnimationMixerTrack>(MixerTrack), ObjectBinding, MaxRow]
+						(UMovieScene*, TSubclassOf<UMovieSceneTrack> TrackClass) -> UMovieSceneTrack*
+						{
+							UMovieSceneAnimationMixerTrack* MixerTrack = WeakMixerTrack.Get();
+							if (!MixerTrack) { return nullptr; }
+							MixerTrack->Modify();
+							MixerTrack->InsertLayer(MaxRow + 1);
+							return MixerTrack->AddChildTrack(ObjectBinding, TrackClass, MaxRow + 1);
+						},
+						[WeakMixerTrack = TWeakObjectPtr<UMovieSceneAnimationMixerTrack>(MixerTrack), SortedSources, SequencerShared, MuteSourceLayer]
+						(UMovieSceneTrack*, UObject*, bool bSuccess)
+						{
+							if (!bSuccess) { return; }
+							UMovieSceneAnimationMixerTrack* MixerTrack = WeakMixerTrack.Get();
+							if (!MixerTrack) { return; }
+							MixerTrack->Modify();
+							for (const TSharedPtr<FAnimationMixerLayerModel>& L : SortedSources)
+							{
+								MuteSourceLayer(MixerTrack, L);
+							}
+							SequencerShared->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+						},
+						LOCTEXT("BakeSelectedLayersVerb", "Bake Selected Layers"),
+						FCanExecuteAction::CreateLambda([bContiguous]() { return bContiguous; }),
+						DisabledTooltip);
+					MenuBuilder.EndSection();
+				}
+			}
+		}
 	}
 
 	FOutlinerItemModel::BuildContextMenu(MenuBuilder);

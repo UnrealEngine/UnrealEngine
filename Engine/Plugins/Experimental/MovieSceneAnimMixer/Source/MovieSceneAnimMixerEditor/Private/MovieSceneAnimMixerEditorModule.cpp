@@ -362,6 +362,16 @@ namespace UE::MovieScene
 		return RootMotionData->AppliedRootMotionOffset;
 	}
 
+	void FAnimMixerBakeScope::BeginBakeScope()
+	{
+		UMovieSceneAnimMixerSystem::PushForceRootBoneDestinationScope();
+	}
+
+	void FAnimMixerBakeScope::EndBakeScope()
+	{
+		UMovieSceneAnimMixerSystem::PopForceRootBoneDestinationScope();
+	}
+
 	FLazyName SequencerModuleName("Sequencer");
 
 	void FMovieSceneAnimMixerEditorModule::StartupModule()
@@ -443,10 +453,12 @@ namespace UE::MovieScene
 		LayerWeightDecorationMenuProvider = MakeUnique<FLayerWeightDecorationMenuProvider>();
 		IModularFeatures::Get().RegisterModularFeature(IMovieSceneDecorationMenuProvider::GetModularFeatureName(), LayerWeightDecorationMenuProvider.Get());
 		IModularFeatures::Get().RegisterModularFeature(IMovieSceneRootMotionOffsetProvider::GetModularFeatureName(), &AnimMixerRootMotionProvider);
+		IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimSequenceBakeScope::GetModularFeatureName(), &BakeScope);
 	}
 
 	void FMovieSceneAnimMixerEditorModule::ShutdownModule()
 	{
+		IModularFeatures::Get().UnregisterModularFeature(IMovieSceneAnimSequenceBakeScope::GetModularFeatureName(), &BakeScope);
 		IModularFeatures::Get().UnregisterModularFeature(IMovieSceneRootMotionOffsetProvider::GetModularFeatureName(), &AnimMixerRootMotionProvider);
 
 		// Unregister decoration editors

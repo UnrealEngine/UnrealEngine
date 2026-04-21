@@ -13,6 +13,7 @@
 #include "MixerLinkedAnimTrackProvider.h"
 
 struct FTimeToPixel;
+class UMovieSceneAnimationMixerTrack;
 
 namespace UE::SequencerAnimTools { class FTrailHierarchy; }
 namespace UE::Sequencer { class FAnimMixerTrailHierarchy; }
@@ -90,6 +91,7 @@ public:
 	virtual const FSlateBrush* GetIconBrush() const override;
 	virtual TSubclassOf<UMovieSceneCommonAnimationTrack> GetTrackClass() const override;
 	virtual bool ShouldActivateSkeletalAnimEditMode() const override { return false; }
+	virtual void BuildTrackContextMenu(FMenuBuilder& MenuBuilder, UMovieSceneTrack* Track) override;
 
 	// IMovieSceneAnimMixerItemMenuProvider interface
 	virtual const UClass* GetHandledMixerItemClass() const override;
@@ -121,9 +123,11 @@ private:
 	static void RegisterMakeSectionInterfaceCallback(const UClass* SectionClass, FOnMakeSectionInterfaceDelegate Callback);
 	static void UnregisterMakeSectionInterfaceCallback(const UClass* SectionClass);
 
-private:
+public:
+	// Filter state for Bake To Control Rig (passed by ref to shared helpers; public for layer model access)
+	bool bFilterAssetBySkeleton = true;
+
 	static TMap<const UClass*, FOnMakeSectionInterfaceDelegate> MakeSectionInterfaceCallbacks;
-private:
 	TUniquePtr<FMixerLinkedAnimTrackProvider> MixerLinkedAnimProvider;
 };
 

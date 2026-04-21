@@ -16,10 +16,13 @@
 #include "MovieScene.h"
 #include "Animation/AnimSequenceBase.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
+#include "MovieSceneCommonHelpers.h"
+#include "MovieSceneAnimationMixerLayer.h"
 #include "UObject/UObjectIterator.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ClassIconFinder.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GameFramework/Actor.h"
@@ -59,8 +62,9 @@
 #include "MovieSceneAnimBusSection.h"
 #include "MVVM/AnimationMixerTrackModel.h"
 
-#define LOCTEXT_NAMESPACE "MovieSceneAnimationMixerTrackEditor"
+#include "AnimMixerBakeHelper.h"
 
+#define LOCTEXT_NAMESPACE "MovieSceneAnimationMixerTrackEditor"
 
 namespace UE::Sequencer
 {
@@ -1314,8 +1318,78 @@ void FAnimationMixerTrackEditor::OnCreateAdditionalTrailHierarchies(
 	}
 }
 
+void FAnimationMixerTrackEditor::BuildTrackContextMenu(FMenuBuilder& MenuBuilder, UMovieSceneTrack* Track)
+{
+	UMovieSceneAnimationMixerTrack* MixerTrack = Cast<UMovieSceneAnimationMixerTrack>(Track);
+	if (!MixerTrack) return;
+
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+	if (!SequencerPtr) return;
+
+	UMovieScene* MovieScene = SequencerPtr->GetFocusedMovieSceneSequence() ? SequencerPtr->GetFocusedMovieSceneSequence()->GetMovieScene() : nullptr;
+	if (!MovieScene) return;
+
+	FGuid ObjectBinding;
+	if (!MovieScene->FindTrackBinding(*MixerTrack, ObjectBinding)) return;
+
+	USkeletalMeshComponent* SkelMeshComp = AcquireSkeletalMeshFromObjectGuid(ObjectBinding, SequencerPtr);
+	if (!SkelMeshComp || !SkelMeshComp->GetSkeletalMeshAsset()) return;
+
+	USkeleton* Skeleton = SkelMeshComp->GetSkeletalMeshAsset()->GetSkeleton();
+	if (!Skeleton) return;
+
+	UObject* BoundObject = SequencerPtr->FindSpawnedObjectOrTemplate(ObjectBinding);
+
+	MenuBuilder.BeginSection("AnimMixerBake", LOCTEXT("AnimMixerBake", "Bake"));
+	{
+		UE::MovieScene::AnimMixerBakeEvaluation::FBakeFilter LayerFilter;
+		LayerFilter.bSkipRootMotionConversion = false;
+		UE::Sequencer::AnimMixerBake::BuildBakeMenuSection(
+			MenuBuilder, SequencerPtr, MixerTrack, SkelMeshComp, Skeleton,
+			ObjectBinding, BoundObject, bFilterAssetBySkeleton,
+			LayerFilter, // empty filter = whole track
+			// ChildTrackFactory: create bake track as a child track at the end of the mixer
+			[WeakMixerTrack = TWeakObjectPtr<UMovieSceneAnimationMixerTrack>(MixerTrack), ObjectBinding]
+			(UMovieScene* InMovieScene, TSubclassOf<UMovieSceneTrack> TrackClass) -> UMovieSceneTrack*
+			{
+				UMovieSceneAnimationMixerTrack* MixerTrack = WeakMixerTrack.Get();
+				if (!MixerTrack) { return nullptr; }
+				MixerTrack->Modify();
+				int32 NewRowIndex = MixerTrack->ComputeNextAvailableRowIndex();
+				return MixerTrack->AddChildTrack(ObjectBinding, TrackClass, NewRowIndex);
+			},
+			// Section layers get muted via SetRowEvalDisabled on the mixer track; child-track layers
+			// own their own UMovieSceneTrack and must be disabled directly.
+			[this, WeakMixerTrack = TWeakObjectPtr<UMovieSceneAnimationMixerTrack>(MixerTrack)]
+			(UMovieSceneTrack* /*BakeTrack*/, UObject* /*ControlRigObj*/, bool bSuccess)
+			{
+				TSharedPtr<ISequencer> Seq = GetSequencer();
+				UMovieSceneAnimationMixerTrack* MixerTrack = WeakMixerTrack.Get();
+				if (!Seq || !MixerTrack || !bSuccess) return;
+
+				const int32 NewLayerIndex = MixerTrack->ComputeNextAvailableRowIndex() - 1;
+				MixerTrack->Modify();
+				for (const TObjectPtr<UMovieSceneAnimationMixerLayer>& Layer : MixerTrack->GetLayers())
+				{
+					if (!Layer || Layer->GetLayerIndex() >= NewLayerIndex) { continue; }
+					if (UMovieSceneTrack* ChildTrack = Layer->GetChildTrack())
+					{
+						MovieSceneHelpers::DisableTrack(ChildTrack);
+					}
+					else
+					{
+						MixerTrack->SetRowEvalDisabled(true, Layer->GetLayerIndex());
+					}
+				}
+
+				Seq->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
+			});
+		MenuBuilder.AddSeparator();
+	}
+	MenuBuilder.EndSection();
+}
+
 } // namespace UE::Sequencer
 
 #undef LOCTEXT_NAMESPACE
-
 

@@ -11,10 +11,18 @@ namespace UnrealBuildTool.Rules
 				{
 					"Core",
 					"CoreUObject",
+					"Engine",
+					"Slate",
+					"SlateCore",
+					"UnrealEd",
+					"EditorFramework",
+					"LevelEditor",
 					"MovieScene",
-					"MovieSceneTools",
 					"MovieSceneAnimMixer",
-					"ControlRig"
+					"MovieSceneTools",
+					"Sequencer",
+					"ControlRig",
+					"ControlRigEditor",
 				}
 			);
 		}

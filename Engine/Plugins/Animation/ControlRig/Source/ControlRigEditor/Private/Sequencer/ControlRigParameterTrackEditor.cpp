@@ -95,6 +95,7 @@
 #include "Animation/SkeletalMeshActor.h"
 #include "TimerManager.h"
 #include "BakeToControlRigSettings.h"
+#include "BakeToControlRigHelper.h"
 #include "LoadAnimToControlRigSettings.h"
 #include "UnrealEdGlobals.h"
 #include "Editor/UnrealEdEngine.h"
@@ -890,25 +891,92 @@ void FControlRigParameterTrackEditor::BuildObjectBindingContextMenu(FMenuBuilder
 
 		if (Skeleton && SkelMeshComp)
 		{
+			const TSharedPtr<ISequencer> SequencerForBake = Sequencer;
+			const FGuid BakeObjectBinding = ObjectBindings[0];
+
 			MenuBuilder.BeginSection("Control Rig", LOCTEXT("ControlRig", "Control Rig"));
 			{
-				MenuBuilder.AddMenuEntry(
-					LOCTEXT("FilterAssetBySkeleton", "Filter Asset By Skeleton"),
-					LOCTEXT("FilterAssetBySkeletonTooltip", "Filters Control Rig assets to match current skeleton"),
-					FSlateIcon(),
-					FUIAction(
-						FExecuteAction::CreateSP(this, &FControlRigParameterTrackEditor::ToggleFilterAssetBySkeleton),
-						FCanExecuteAction(),
-						FIsActionChecked::CreateSP(this, &FControlRigParameterTrackEditor::IsToggleFilterAssetBySkeleton)
-					),
-					NAME_None,
-					EUserInterfaceActionType::ToggleButton);
+				UE::ControlRig::BuildBakeToControlRigMenu(
+					MenuBuilder, Skeleton, bFilterAssetBySkeleton,
+					// PopulateDelegate: export from skel mesh via sequencer evaluation
+					UE::ControlRig::FPopulateAnimSequenceDelegate::CreateLambda(
+						[SequencerForBake](UAnimSequence* AnimSeq, UAnimSeqExportOption* ExportOpts, USkeletalMeshComponent* Mesh) -> bool
+						{
+							UMovieSceneSequence* OwnerSeq = SequencerForBake->GetFocusedMovieSceneSequence();
+							UMovieSceneSequence* RootSeq = SequencerForBake->GetRootMovieSceneSequence();
+							FMovieSceneSequenceTransform RootToLocal = SequencerForBake->GetFocusedMovieSceneSequenceTransformUnwarped();
+							FAnimExportSequenceParameters AESP;
+							AESP.Player = SequencerForBake.Get();
+							AESP.RootToLocalTransform = RootToLocal;
+							AESP.MovieSceneSequence = OwnerSeq;
+							AESP.RootMovieSceneSequence = RootSeq;
+							AESP.bForceUseOfMovieScenePlaybackRange = SequencerForBake->GetSequencerSettings()->ShouldEvaluateSubSequencesInIsolation();
+							return MovieSceneToolHelpers::ExportToAnimSequence(AnimSeq, ExportOpts, AESP, Mesh);
+						}),
+					SequencerForBake, BakeObjectBinding, BoundObject, SkelMeshComp,
+					// TrackFactory: create standalone track on the binding
+					[this, BakeObjectBinding](UMovieScene* MovieScene) -> UMovieSceneControlRigParameterTrack*
+					{
+						// Remove existing CR tracks
+						TArray<UMovieSceneTrack*> ExistingTracks = MovieScene->FindTracks(UMovieSceneControlRigParameterTrack::StaticClass(), BakeObjectBinding, NAME_None);
+						for (UMovieSceneTrack* Existing : ExistingTracks)
+						{
+							MovieScene->RemoveTrack(*Existing);
+						}
+						return Cast<UMovieSceneControlRigParameterTrack>(AddTrack(MovieScene, BakeObjectBinding, UMovieSceneControlRigParameterTrack::StaticClass(), NAME_None));
+					},
+					[this, BakeObjectBinding, WeakSkelMeshComp = TWeakObjectPtr<USkeletalMeshComponent>(SkelMeshComp)]
+					(const UE::ControlRig::FBakeToControlRigResult& Result)
+					{
+						const TSharedPtr<ISequencer> Seq = GetSequencer();
+						if (!Seq) { return; }
+						UMovieScene* MovieScene = Seq->GetFocusedMovieSceneSequence() ? Seq->GetFocusedMovieSceneSequence()->GetMovieScene() : nullptr;
+						if (!MovieScene) { return; }
 
-				MenuBuilder.AddSubMenu(
-					LOCTEXT("BakeToControlRig", "Bake To Control Rig"),
-					LOCTEXT("BakeToControlRigTooltip", "Bake to an invertible Control Rig that matches this skeleton"),
-					FNewMenuDelegate::CreateRaw(this, &FControlRigParameterTrackEditor::BakeToControlRigSubMenu, ObjectBindings[0], BoundObject, SkelMeshComp, Skeleton)
-				);
+						TArray<UMovieSceneTrack*> TracksToDisable;
+						auto CollectSkelAnimAndMixerTracks = [&TracksToDisable, MovieScene](const FGuid& InBindingGuid)
+						{
+							const FMovieSceneBinding* Binding = MovieScene->FindBinding(InBindingGuid);
+							if (!Binding) { return; }
+							for (UMovieSceneTrack* Track : Binding->GetTracks())
+							{
+								if (Cast<UMovieSceneSkeletalAnimationTrack>(Track))
+								{
+									TracksToDisable.Add(Track);
+								}
+								else if (Track && Track->GetClass()->GetName() == TEXT("MovieSceneAnimationMixerTrack"))
+								{
+									TracksToDisable.Add(Track);
+								}
+							}
+						};
+						CollectSkelAnimAndMixerTracks(BakeObjectBinding);
+						if (USkeletalMeshComponent* SkelMeshComp = WeakSkelMeshComp.Get())
+						{
+							CollectSkelAnimAndMixerTracks(Seq->FindObjectId(*SkelMeshComp, Seq->GetFocusedTemplateID()));
+						}
+
+						for (UMovieSceneTrack* Track : TracksToDisable)
+						{
+							MovieSceneHelpers::DisableTrack(Track);
+						}
+
+						FControlRigEditMode* ControlRigEditMode = GetEditMode();
+						if (!ControlRigEditMode)
+						{
+							ControlRigEditMode = GetEditMode(true);
+						}
+						if (ControlRigEditMode) { ControlRigEditMode->AddControlRigObject(Result.ControlRig, Seq); }
+						BindControlRig(Result.ControlRig, BakeObjectBinding);
+
+						if (Result.Section)
+						{
+							Seq->EmptySelection();
+							Seq->SelectSection(Result.Section);
+							Seq->ThrobSectionSelection();
+						}
+						Seq->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
+					});
 			}
 			MenuBuilder.EndSection();
 		}
@@ -1323,122 +1391,82 @@ void FControlRigParameterTrackEditor::BakeToControlRig(const FControlRigAssetStr
 				}
 
 				const FScopedTransaction Transaction(LOCTEXT("BakeToControlRig_Transaction", "Bake To Control Rig"));
-				
-				const bool bReuseControlRig = false; //we never re-use it now, most likely be layered so we just remove it
+
 				OwnerMovieScene->Modify();
-				TArray<UMovieSceneTrack*> Tracks = OwnerMovieScene->FindTracks(UMovieSceneControlRigParameterTrack::StaticClass(), ObjectBinding, NAME_None);
-				for (UMovieSceneTrack* AnyOleTrack : Tracks)
+
+				// Remove existing control rig tracks on this binding
+				TArray<UMovieSceneTrack*> ExistingCRTracks = OwnerMovieScene->FindTracks(UMovieSceneControlRigParameterTrack::StaticClass(), ObjectBinding, NAME_None);
+				for (UMovieSceneTrack* AnyOleTrack : ExistingCRTracks)
 				{
-					if (UMovieSceneControlRigParameterTrack* Track = Cast<UMovieSceneControlRigParameterTrack>(AnyOleTrack))
+					if (UMovieSceneControlRigParameterTrack* CRTrack = Cast<UMovieSceneControlRigParameterTrack>(AnyOleTrack))
 					{
-						OwnerMovieScene->RemoveTrack(*Track);
+						OwnerMovieScene->RemoveTrack(*CRTrack);
 					}
 				}
+
+				// Create the track and initialize the control rig via the shared helper
 				UMovieSceneControlRigParameterTrack* Track = Cast<UMovieSceneControlRigParameterTrack>(AddTrack(OwnerMovieScene, ObjectBinding, UMovieSceneControlRigParameterTrack::StaticClass(), NAME_None));
 				if (Track)
 				{
-					Track->Modify();
-					FString ObjectName = InAssetReference.GetName();
-					ObjectName.RemoveFromEnd(TEXT("_C"));
-					UControlRig* ControlRig = bReuseControlRig ? Track->GetControlRig() : InAssetReference.CreateInstance(Track, FName(*ObjectName), RF_Transactional);
-					if (InAssetReference.GetRigClass() != UFKControlRig::StaticClass() && !ControlRig->SupportsEvent(FRigUnit_InverseExecution::EventName))
-					{
-						TempAnimSequence->MarkAsGarbage();
-						AnimSeqExportOption->MarkAsGarbage();
-						OwnerMovieScene->RemoveTrack(*Track);
-						return;
-					}
+					UE::ControlRig::FBakeToControlRigResult Result = UE::ControlRig::InitControlRigFromAnimSequence(
+						Sequencer, OwnerMovieScene, Track, InAssetReference,
+						BoundActor, SkelMeshComp, TempAnimSequence,
+						BakeSettings->bReduceKeys, BakeSettings->SmartReduce);
 
-					FControlRigEditMode* ControlRigEditMode = GetEditMode();
-					if (!ControlRigEditMode)
+					if (Result.bSuccess)
 					{
-						ControlRigEditMode = GetEditMode(true);
+						// Turn off any skeletal animation tracks
+						TArray<UMovieSceneSkeletalAnimationTrack*> SkelAnimationTracks;
+						if (const FMovieSceneBinding* Binding = OwnerMovieScene->FindBinding(ObjectBinding))
+						{
+							for (UMovieSceneTrack* MovieSceneTrack : Binding->GetTracks())
+							{
+								if (UMovieSceneSkeletalAnimationTrack* SkelTrack = Cast<UMovieSceneSkeletalAnimationTrack>(MovieSceneTrack))
+								{
+									SkelAnimationTracks.Add(SkelTrack);
+								}
+							}
+						}
+
+						const FGuid SkelMeshGuid = Sequencer->FindObjectId(*SkelMeshComp, Sequencer->GetFocusedTemplateID());
+						if (const FMovieSceneBinding* Binding = OwnerMovieScene->FindBinding(SkelMeshGuid))
+						{
+							for (UMovieSceneTrack* MovieSceneTrack : Binding->GetTracks())
+							{
+								if (UMovieSceneSkeletalAnimationTrack* SkelTrack = Cast<UMovieSceneSkeletalAnimationTrack>(MovieSceneTrack))
+								{
+									SkelAnimationTracks.Add(SkelTrack);
+								}
+							}
+						}
+
+						for (UMovieSceneSkeletalAnimationTrack* SkelTrack : SkelAnimationTracks)
+						{
+							SkelTrack->Modify();
+							MovieSceneHelpers::DisableTrack(SkelTrack);
+						}
+
+						// Finish setup: edit mode + delegate binding
+						FControlRigEditMode* ControlRigEditMode = GetEditMode();
+						if (!ControlRigEditMode)
+						{
+							ControlRigEditMode = GetEditMode(true);
+						}
+						if (ControlRigEditMode)
+						{
+							ControlRigEditMode->AddControlRigObject(Result.ControlRig, Sequencer);
+						}
+						BindControlRig(Result.ControlRig, ObjectBinding);
+						Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 					}
 					else
 					{
-						/* mz todo we don't unbind  will test more
-						UControlRig* OldControlRig = ControlRigEditMode->GetControlRig(false);
-						if (OldControlRig)
-						{
-							UnbindControlRig(OldControlRig);
-						}
-						*/
+						OwnerMovieScene->RemoveTrack(*Track);
 					}
-
-					if (bReuseControlRig == false)
-					{
-						ControlRig->Modify();
-						ControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
-						ControlRig->GetObjectBinding()->BindToObject(BoundActor);
-						ControlRig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, ControlRig->GetObjectBinding()->GetBoundObject());
-						ControlRig->Initialize();
-						ControlRig->RequestInit();
-						ControlRig->SetBoneInitialTransformsFromSkeletalMeshComponent(SkelMeshComp, true);
-						ControlRig->Evaluate_AnyThread();
-					}
-
-					constexpr bool bSequencerOwnsControlRig = true;
-					UMovieSceneSection* NewSection = Track->CreateControlRigSection(0, ControlRig, bSequencerOwnsControlRig);
-					UMovieSceneControlRigParameterSection* ParamSection = Cast<UMovieSceneControlRigParameterSection>(NewSection);
-
-					//mz todo need to have multiple rigs with same class
-					Track->SetTrackName(FName(*ObjectName));
-					Track->SetDisplayName(FText::FromString(ObjectName));
-
-					Sequencer->EmptySelection();
-					Sequencer->SelectSection(NewSection);
-					Sequencer->ThrobSectionSelection();
-					Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
-					TOptional<TRange<FFrameNumber>> OptionalRange = Sequencer->GetSubSequenceRange();
-					FFrameNumber StartFrame = OptionalRange.IsSet() ? OptionalRange.GetValue().GetLowerBoundValue() : OwnerMovieScene->GetPlaybackRange().GetLowerBoundValue();
-					TOptional<TRange<FFrameNumber>> AnimLoadFrameRamge; //do whole range
-					const bool bOntoSelectedControls = false;
-					LoadAnimationIntoSection(Sequencer, TempAnimSequence, SkelMeshComp, StartFrame,
-						BakeSettings->bReduceKeys, BakeSettings->SmartReduce, true /*reset controls*/, AnimLoadFrameRamge, bOntoSelectedControls, ParamSection);
-
-					//Turn Off Any Skeletal Animation Tracks
-					TArray<UMovieSceneSkeletalAnimationTrack*> SkelAnimationTracks;
-					if (const FMovieSceneBinding* Binding = OwnerMovieScene->FindBinding(ObjectBinding))
-					{
-						for (UMovieSceneTrack* MovieSceneTrack : Binding->GetTracks())
-						{
-							if (UMovieSceneSkeletalAnimationTrack* SkelTrack = Cast<UMovieSceneSkeletalAnimationTrack>(MovieSceneTrack))
-							{
-								SkelAnimationTracks.Add(SkelTrack);
-							}
-						}
-					}
-
-					const FGuid SkelMeshGuid = Sequencer->FindObjectId(*SkelMeshComp, Sequencer->GetFocusedTemplateID());
-					if (const FMovieSceneBinding* Binding = OwnerMovieScene->FindBinding(SkelMeshGuid))
-					{
-						for (UMovieSceneTrack* MovieSceneTrack : Binding->GetTracks())
-						{
-							if (UMovieSceneSkeletalAnimationTrack* SkelTrack = Cast<UMovieSceneSkeletalAnimationTrack>(MovieSceneTrack))
-							{
-								SkelAnimationTracks.Add(SkelTrack);
-							}
-						}
-					}
-
-					for (UMovieSceneSkeletalAnimationTrack* SkelTrack : SkelAnimationTracks)
-					{
-						SkelTrack->Modify();
-
-						MovieSceneHelpers::DisableTrack(SkelTrack);
-					}
-
-					//Finish Setup
-					if (ControlRigEditMode)
-					{
-						ControlRigEditMode->AddControlRigObject(ControlRig, Sequencer);
-					}
-					BindControlRig(ControlRig, ObjectBinding);
-
-					TempAnimSequence->MarkAsGarbage();
-					AnimSeqExportOption->MarkAsGarbage();
-					Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 				}
+
+				TempAnimSequence->MarkAsGarbage();
+				AnimSeqExportOption->MarkAsGarbage();
 			}
 		}
 	}
