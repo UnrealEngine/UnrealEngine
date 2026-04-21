@@ -338,7 +338,7 @@ namespace uba
 	bool DirectoryTableHolder::AddOverlayFile(DirectoryTableOverlay& overlay, StringView filePath)
 	{
 		FileInformation fi;
-		fi.size = InvalidValue; // TODO: This is very wrong
+		fi.size = InvalidValue; // TODO: This is very wrong.. but can be used to know if file is actually in open state
 		fi.attributes = DefaultAttributes();
 		fi.index = ++m_fileIndexCounter;
 		fi.volumeSerialNumber = 1;

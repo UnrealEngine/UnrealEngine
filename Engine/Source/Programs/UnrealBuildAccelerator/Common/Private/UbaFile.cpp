@@ -28,6 +28,8 @@ extern "C" NTSTATUS NTAPI NtQueryFullAttributesFile(const OBJECT_ATTRIBUTES *att
 #include <copyfile.h>
 #endif
 
+#define UBA_WSL_WORKAROUND 0 // (PLATFORM_LINUX && UBA_DEBUG)  // WSL IS BROKEN, don't know how to work around this. Somehow a directory can be created successfully but then when creating child dir it does not exist yet
+
 namespace uba
 {
 #if PLATFORM_WINDOWS
@@ -1129,6 +1131,10 @@ namespace uba
 		cd.handled = true;
 		if (uba::CreateDirectoryW(dir))
 		{
+			#if UBA_WSL_WORKAROUND
+			while (!IsDirectory(GetFileAttributesW(dir)))
+				Sleep(1);
+			#endif
 			alreadyExists = false;
 			return true;
 		}
@@ -1156,6 +1162,10 @@ namespace uba
 			return false;
 		if (uba::CreateDirectoryW(dir))
 		{
+			#if UBA_WSL_WORKAROUND
+			while (!IsDirectory(GetFileAttributesW(dir)))
+				Sleep(1);
+			#endif
 			alreadyExists = false;
 			return true;
 		}
