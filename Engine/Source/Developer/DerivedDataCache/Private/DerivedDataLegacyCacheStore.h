@@ -12,7 +12,6 @@ class FDerivedDataCacheStatsNode;
 struct FDerivedDataCacheVerificationStats;
 
 namespace UE::DerivedData { class FLegacyCacheKey; }
-namespace UE::DerivedData { struct FBackendDebugOptions; }
 namespace UE::DerivedData { struct FLegacyCacheDeleteRequest; }
 namespace UE::DerivedData { struct FLegacyCacheDeleteResponse; }
 namespace UE::DerivedData { struct FLegacyCacheGetRequest; }

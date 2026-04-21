@@ -96,6 +96,7 @@ public:
 protected:
 	ILegacyCacheStore* GetInnerStore() const
 	{
+		check(InnerStore);
 		return InnerStore.Get();
 	}
 
