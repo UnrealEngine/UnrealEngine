@@ -202,7 +202,7 @@ void FPackagePreloader::EmptyImports()
 	SetIsImportsGathered(false);
 }
 
-bool FPackagePreloader::TryPreload()
+bool FPackagePreloader::TryPreload(FString* OutFailReason)
 {
 	bool bTreatPackageAsLoaded = WasLoadAttempted() || IsPackageLoaded();
 	if (bTreatPackageAsLoaded)
@@ -213,6 +213,10 @@ bool FPackagePreloader::TryPreload()
 			{
 				// In case of async loading, the object can be found while still being asynchronously serialized, we need
 				// to wait until the callback is called and the async request is completely done.
+				if (OutFailReason)
+				{
+					*OutFailReason = TEXT("Package is loaded but AsyncRequest is not completed");
+				}
 				return false;
 			}
 
@@ -244,6 +248,7 @@ bool FPackagePreloader::TryPreload()
 	}
 	if (IsAsyncLoadingMultithreaded())
 	{
+		bool bResetOldAsyncRequest = false;
 		if (AsyncRequest && AsyncRequest->IsCompleted() && !IsPackageLoaded())
 		{
 			// The AsyncRequest previously finished, but we garbage collected and removed the package from memory
@@ -251,6 +256,11 @@ bool FPackagePreloader::TryPreload()
 			AsyncRequest.Reset();
 			// We will bump it back up down below.
 			PackageData.GetPackageDatas().GetMonitor().OnPreloadAllocatedChanged(PackageData, false);
+			bResetOldAsyncRequest = true;
+			if (OutFailReason)
+			{
+				*OutFailReason = TEXT("AsyncRequest was completed but package is not loaded");
+			}
 		}
 
 		if (!AsyncRequest.IsValid())
@@ -299,6 +309,18 @@ bool FPackagePreloader::TryPreload()
 				32 /* Use arbitrary higher priority for preload as we're going to need them very soon */
 			);
 			AsyncRequest->SetRequestID(RequestID);
+
+			if (OutFailReason && !bResetOldAsyncRequest)
+			{
+				*OutFailReason = TEXT("AsyncRequest was not yet created");
+			}
+		}
+		else
+		{
+			if (OutFailReason)
+			{
+				*OutFailReason = TEXT("AsyncRequest is not yet complete");
+			}
 		}
 
 		// always return false so we continue to check the status of the load until IsPackageLoaded().
@@ -347,6 +369,11 @@ bool FPackagePreloader::TryPreload()
 		}
 		else
 		{
+			if (OutFailReason)
+			{
+				*OutFailReason = TEXT("Waiting on PreloadableFile async load");
+			}
+
 			return false;
 		}
 	}
@@ -735,7 +762,8 @@ bool FPackagePreloader::PumpLoadsTryKickPreload(UCookOnTheFlyServer& COTFS)
 	return true;
 }
 
-bool FPackagePreloader::PumpLoadsIsReadyToLeavePreload()
+bool FPackagePreloader::PumpLoadsIsReadyToLeavePreload(TRefCountPtr<FPackagePreloader>* OutBlocker,
+	FString* OutBlockerReason)
 {
 	// Once we are added to ActivePreloads, we stop caring about the preload status of all of our imports
 	// that are not actively preloading.
@@ -746,7 +774,7 @@ bool FPackagePreloader::PumpLoadsIsReadyToLeavePreload()
 	// need to proceed despite the package possibly not being preloaded, so we don't get stuck in a cycle that
 	// we can't preload all elements of.
 
-	bool bAllActivePreloadsComplete = true;
+	TRefCountPtr<FPackagePreloader> Blocker;
 	TraverseImportGraph(
 		[](FPackagePreloader& Preloader) -> bool // ShouldKeep
 		{
@@ -754,14 +782,23 @@ bool FPackagePreloader::PumpLoadsIsReadyToLeavePreload()
 			// ourself, at the root of the import tree.
 			return Preloader.GetState() == EPreloaderState::ActivePreload;
 		},
-		[&bAllActivePreloadsComplete](FPackagePreloader& Preloader) -> bool // ReportAndIsContinue
+		[&Blocker, OutBlockerReason](FPackagePreloader& Preloader) -> bool // ReportAndIsContinue
 		{
-			bAllActivePreloadsComplete = bAllActivePreloadsComplete && Preloader.TryPreload();
-			return bAllActivePreloadsComplete; // Once we find we will return false, stop searching
+			if (!Preloader.TryPreload(OutBlockerReason))
+			{
+				Blocker = &Preloader;
+				return false; // Once we find we will return false, stop searching.
+			}
+			return true; // Keep searching.
 		},
 		false /* bAllowGather */
 	);
-	return bAllActivePreloadsComplete;
+	bool bBlocked = Blocker.IsValid();
+	if (OutBlocker)
+	{
+		*OutBlocker = MoveTemp(Blocker);
+	}
+	return !bBlocked;
 }
 
 void FPackagePreloader::PumpLoadsMarkLoadAttemptComplete()
