@@ -57,6 +57,12 @@ void UText3DStaticMeshesRenderer::OnCreate()
 	{
 		FDetachmentTransformRules DetachRule = FDetachmentTransformRules::KeepRelativeTransform;
 		DetachRule.bCallModify = false;
+		// Ensure component is registered.
+		// No need to do this for mesh components as they are moved to the pool (unregistered) and registered back when used (in AllocateComponents)
+		if (!TextRoot->IsRegistered())
+		{
+			TextRoot->RegisterComponent();
+		}
 		TextRoot->DetachFromComponent(DetachRule);
 		TextRoot->AttachToComponent(TextComponent, AttachRule);
 
@@ -299,7 +305,6 @@ void UText3DStaticMeshesRenderer::OnDestroy()
 	if (TextRoot)
 	{
 		TextRoot->DestroyComponent();
-		TextRoot = nullptr;
 	}
 }
 

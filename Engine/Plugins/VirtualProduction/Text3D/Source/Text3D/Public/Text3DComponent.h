@@ -266,6 +266,8 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintSetter, Category = "Text3D")
 	TEXT3D_API void SetTypeface(const FName InTypeface);
 
+	void RefreshTypeface();
+
 	UFUNCTION(BlueprintCallable, Category = "Text3D")
 	void SetTextRendererClass(const TSubclassOf<UText3DRendererBase>& InClass);
 
@@ -605,7 +607,6 @@ private:
 
 	bool IsTypefaceAvailable(FName InTypeface) const;
 	TArrayView<const FTypefaceEntry> GetAvailableTypefaces() const;
-	void RefreshTypeface();
 
 	void UpdateStatistics();
 
