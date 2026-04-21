@@ -29,6 +29,12 @@ static TAutoConsoleVariable<int32> CVarFogScreenSpaceScattering(
 	TEXT("Enabled Fog Screen Space Scattering (FSSS). When 0, it is disabled."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
+static TAutoConsoleVariable<float> CVarFogScreenSpaceScatteringMaxExposedLuminance(
+	TEXT("r.Fog.ScreenSpaceScattering.MaxExposedLuminance"),
+	10.0f,
+	TEXT("FSSS maximum luminance. This is too avoid the blur kernel to become too saturated with visible artefact due to high luminance value in the scene color buffer such as the sun disk or other bright elements."),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
+
 
 EPixelFormat GetFogSeparateCompositionSceneColorTransmittanceFormat()
 {
@@ -102,7 +108,6 @@ class FSSSDownsampleSceneColorCS : public FGlobalShader
 		SHADER_PARAMETER(int32, SrcMipLevel)
 		SHADER_PARAMETER(FIntPoint, SrcMipResolution)
 		SHADER_PARAMETER(FIntPoint, DstMipResolution)
-		SHADER_PARAMETER(float, BlurMaxExposedLuminance)
 		SHADER_PARAMETER(float, GaussianBlurScale)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, SourceTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, SourceSampler)
@@ -131,7 +136,8 @@ static void AddDownsampleSceneColorPass(FRDGBuilder& GraphBuilder, FSSSDownsampl
 
 	// Dispatch with GenerateMips: reading from a slice through SRV and writing into lower mip through UAV.
 	ClearUnusedGraphResources(ComputeShader, PassParameters);
-	FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("FSSS::MipGen"), ComputeShader, PassParameters, NumGroups);
+	check(PassParameters->OutTextureMipColor);
+	FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("FSSS::MipGen - MipLevel%d", PassParameters->OutTextureMipColor->Desc.MipLevel), ComputeShader, PassParameters, NumGroups);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -159,6 +165,7 @@ class FSSSUpsampleSceneColorCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(float, GaussianBlurScale)
 		SHADER_PARAMETER(float, UpsampleBlurFactor)
+		SHADER_PARAMETER(float, BlurMaxExposedLuminance)
 		SHADER_PARAMETER(FIntPoint, SourceTextureToFilterMipResolution)
 		SHADER_PARAMETER(FVector2f, SourceTextureToFilterMipResolutionInv)
 		SHADER_PARAMETER(int32, MipLeveltoBlend0)
@@ -195,7 +202,16 @@ static void AddUpsampleSceneColorPass(FRDGBuilder& GraphBuilder, FSSSUpsampleSce
 
 	// Dispatch with GenerateMips: reading from a slice through SRV and writing into lower mip through UAV.
 	ClearUnusedGraphResources(ComputeShader, PassParameters);
-	FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("FSSS::Upsample"), ComputeShader, PassParameters, NumGroups);
+	check(PassParameters->OutTextureMipColor);
+	FComputeShaderUtils::AddPass(GraphBuilder, 
+		RDG_EVENT_NAME("FSSS::%s - MipLevel%d", 
+			UpsamplingMode == PERMUTATION_UPSAMPLE_MODE_FILTER_AND_BLEND ? TEXT("FilterAndBlend") :
+			(UpsamplingMode == PERMUTATION_UPSAMPLE_MODE_COPY_ONLY ? TEXT("CopyOnly") :
+			(UpsamplingMode == PERMUTATION_UPSAMPLE_MODE_FILTER_ONLY ? TEXT("FilterOnly") :
+			(UpsamplingMode == PERMUTATION_UPSAMPLE_MODE_BLEND_ONLY ? TEXT("BlendOnly") : 
+			TEXT("UNKOWN PASS NAME")))),
+			PassParameters->OutTextureMipColor->Desc.MipLevel),
+		ComputeShader, PassParameters, NumGroups);
 }
 
 
@@ -232,7 +248,6 @@ FRDGTextureRef GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMi
 		PassParameters->SrcMipLevel = SrcMipLevel;
 		PassParameters->SrcMipResolution = SrcMipResolution;
 		PassParameters->DstMipResolution = DstMipResolution;
-		PassParameters->BlurMaxExposedLuminance = Parameters.BlurMaxExposedLuminance;
 		PassParameters->GaussianBlurScale = Parameters.GaussianBlurScale;
 		PassParameters->SourceSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 
@@ -270,6 +285,7 @@ FRDGTextureRef GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMi
 		PassParameters->SourceSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 		PassParameters->GaussianBlurScale = Parameters.GaussianBlurScale;
 		PassParameters->UpsampleBlurFactor = Parameters.UpsampleBlurFactor;
+		PassParameters->BlurMaxExposedLuminance = FMath::Max(0.1f, CVarFogScreenSpaceScatteringMaxExposedLuminance.GetValueOnAnyThread());
 
 		PassParameters->SourceTextureToFilter = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(SourceTexture, DstMipLevel));
 		PassParameters->OutTextureMipColor = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(DestinationTextureWithMipChain, DstMipLevel), ERDGUnorderedAccessViewFlags::SkipBarrier);
@@ -290,6 +306,7 @@ FRDGTextureRef GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMi
 		PassParameters->SourceSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 		PassParameters->GaussianBlurScale = Parameters.GaussianBlurScale;
 		PassParameters->UpsampleBlurFactor = Parameters.UpsampleBlurFactor;
+		PassParameters->BlurMaxExposedLuminance = FMath::Max(0.1f, CVarFogScreenSpaceScatteringMaxExposedLuminance.GetValueOnAnyThread());
 
 		PassParameters->SourceTextureToFilter = nullptr;// unused for this mode
 
@@ -321,6 +338,7 @@ FRDGTextureRef GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMi
 		PassParameters->SourceSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 		PassParameters->GaussianBlurScale = Parameters.GaussianBlurScale;
 		PassParameters->UpsampleBlurFactor = Parameters.UpsampleBlurFactor;
+		PassParameters->BlurMaxExposedLuminance = FMath::Max(0.1f, CVarFogScreenSpaceScatteringMaxExposedLuminance.GetValueOnAnyThread());
 
 		if(DstMipLevel == LastMipId)
 		{
