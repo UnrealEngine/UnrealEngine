@@ -2189,7 +2189,7 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
 				}
 
 				// Clear pending state
-				constexpr const bool bCancelHandle = true;
+				constexpr bool bCancelHandle = true;
 				NameData->PendingState.Reset(bCancelHandle);
 			}
 			else if (NameData->CurrentState.IsValid() && NameData->CurrentState.IsSame(NewBundleState, LoadParams.DownloadParams))
