@@ -9,6 +9,7 @@
 #include "Compute/PCGDataBinding.h"
 #include "ComputeFramework/ComputeGraphInstance.h"
 
+#include "Async/Future.h"
 #include "Tasks/Task.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -31,6 +32,8 @@ enum class EPCGComputeGraphExecutionPhase : uint8
 	WaitForExecutionComplete,
 	PostExecute,
 	DebugAndInspection,
+	/** Wait for per-kernel GPU timing results to arrive via async callbacks (editor only, requires HAS_GPU_STATS). */
+	WaitForPerformanceData,
 	Done,
 };
 
@@ -93,6 +96,13 @@ public:
 
 	using FDebugDataPrepareAction = TFunction<bool(FPCGComputeGraphContext*)>;
 	TArray<FDebugDataPrepareAction> DebugDataPrepareActions;
+
+#if WITH_EDITOR && HAS_GPU_STATS
+	/** Per-kernel futures that become ready when the GPU profiler fires the timing callback for each kernel.
+	 *  Fulfilled by FComputeFrameworkGPUStat::OnTimingResults (value = busy time in ms) or with 0.0 on abort.
+	 *  WaitForPerformanceData polls these until all are ready, then PostExecuteInternal reads the values. */
+	TArray<TFuture<FComputeFrameworkKernelTiming>> KernelTimingFutures;
+#endif
 };
 
 /** Executes a CF graph. Created by the compiler when collapsing GPU nodes rather than by a settings/node. */

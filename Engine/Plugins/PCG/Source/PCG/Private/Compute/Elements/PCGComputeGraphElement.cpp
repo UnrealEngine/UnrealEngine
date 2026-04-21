@@ -608,6 +608,21 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ScheduleComputeGraph);
 
+#if WITH_EDITOR && HAS_GPU_STATS
+		// Discard any futures from a previous dispatch round. Old stat objects are deleted by ProcessFrame after all per-queue OnTimingResults calls have fired.
+		Context->KernelTimingFutures.Reset();
+		const int32 NumKernels = Context->ComputeGraph->GetNumKernels();
+		Context->KernelTimingFutures.Reserve(NumKernels);
+		TArray<TPromise<FComputeFrameworkKernelTiming>> KernelTimingPromises;
+		KernelTimingPromises.Reserve(NumKernels);
+		for (int32 KernelIndex = 0; KernelIndex < NumKernels; ++KernelIndex)
+		{
+			TPromise<FComputeFrameworkKernelTiming> Promise;
+			Context->KernelTimingFutures.Add(Promise.GetFuture());
+			KernelTimingPromises.Add(MoveTemp(Promise));
+		}
+#endif // WITH_EDITOR && HAS_GPU_STATS
+
 		const bool bGraphEnqueued = Context->ComputeGraphInstance->EnqueueWork(
 			Context->ComputeGraph.Get(),
 			Scene,
@@ -628,6 +643,9 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 				Context->bGraphSubmitFailed = true;
 			}),
 			/*InOwnerPointer=*/Context->DataBinding // Use data binding as owner UObject as binding is created per-execution, and owner is needed if we abort the work.
+#if WITH_EDITOR && HAS_GPU_STATS
+			, /*InGraphSortPriorityOffset=*/0, MoveTemp(KernelTimingPromises)
+#endif
 		);
 
 		if (!bGraphEnqueued)
@@ -754,9 +772,35 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		ExecuteDebugDraw(Context);
 		StoreDataForInspection(Context);
 
+#if WITH_EDITOR && HAS_GPU_STATS
+		Context->ExecutionSubPhase = Context->KernelTimingFutures.IsEmpty() ? EPCGComputeGraphExecutionPhase::Done : EPCGComputeGraphExecutionPhase::WaitForPerformanceData;
+#else
 		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::Done;
 #endif
+#endif // WITH_EDITOR
 	}
+#if WITH_EDITOR && HAS_GPU_STATS
+	case EPCGComputeGraphExecutionPhase::WaitForPerformanceData:
+	{
+		bool bAllFuturesReady = true;
+		for (const TFuture<FComputeFrameworkKernelTiming>& Future : Context->KernelTimingFutures)
+		{
+			if (!Future.IsReady())
+			{
+				bAllFuturesReady = false;
+				break;
+			}
+		}
+
+		if (!bAllFuturesReady)
+		{
+			SleepUntilNextFrame();
+			return false;
+		}
+
+		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::Done;
+	}
+#endif // WITH_EDITOR && HAS_GPU_STATS
 	}
 
 	return true;
@@ -775,19 +819,39 @@ void FPCGComputeGraphElement::PostExecuteInternal(FPCGContext* InContext) const
 
 	if (Context->bExecutionSuccess)
 	{
-		for (TSoftObjectPtr<const UPCGNode> NodePtr : Context->DataBinding->GetComputeGraph()->KernelToNode)
-		{
-			const UPCGNode* Node = NodePtr.Get();
-			IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
-			if (ExecutionSource && Stack && Node)
-			{
-				// Update profiling stats.
-				PCGUtils::FCallTime Timer;
-				if (const uint64* MemSize = Context->NodeOutputMemorySizes.Find(TObjectKey<const UPCGNode>(Node)))
-				{
-					Timer.OutputGPUMemorySize = *MemSize;
-				}
+		IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+		const TArray<TSoftObjectPtr<const UPCGNode>>& KernelToNode = Context->DataBinding->GetComputeGraph()->KernelToNode;
 
+		// Accumulate per-node timers across all kernels. A single PCG node can emit multiple compute kernels; GPU time is summed so the profiler shows the full cost rather than just the first kernel's.
+		TMap<const UPCGNode*, PCGUtils::FCallTime> NodeTimers;
+		NodeTimers.Reserve(KernelToNode.Num());
+		for (int32 KernelIndex = 0; KernelIndex < KernelToNode.Num(); ++KernelIndex)
+		{
+			const UPCGNode* Node = KernelToNode[KernelIndex].Get();
+			if (!Node)
+			{
+				continue;
+			}
+
+			PCGUtils::FCallTime& Timer = NodeTimers.FindOrAdd(Node);
+
+			if (const uint64* MemSize = Context->NodeOutputMemorySizes.Find(TObjectKey<const UPCGNode>(Node)))
+			{
+				Timer.OutputGPUMemorySize = *MemSize;
+			}
+
+#if WITH_EDITOR && HAS_GPU_STATS
+			if (Context->KernelTimingFutures.IsValidIndex(KernelIndex) && Context->KernelTimingFutures[KernelIndex].IsReady())
+			{
+				Timer.GPUTime = Timer.GPUTime.Get(0.0) + Context->KernelTimingFutures[KernelIndex].Get().BusyMs / 1000.0;
+			}
+#endif
+		}
+
+		if (ExecutionSource && Stack)
+		{
+			for (auto& [Node, Timer] : NodeTimers)
+			{
 				ExecutionSource->GetExecutionState().GetInspection().NotifyNodeExecuted(Node, Stack, &Timer, /*bUsedCache*/false);
 			}
 		}

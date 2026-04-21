@@ -516,11 +516,23 @@ namespace UE::RHI::GPUProfiler
 	#endif
 
 	public:
+		bool bEmitToEngineStats = true;
+
 		FGPUStat(TCHAR const* StatName, TCHAR const* DisplayName, FRHIDrawStatsCategory const* DrawStatsCategory)
 			: StatName         (StatName)
 			, DisplayName      (DisplayName)
 			, DrawStatsCategory(DrawStatsCategory)
 		{}
+
+		virtual ~FGPUStat() = default;
+
+		enum class EOnTimingResultsAction : uint8
+		{
+			Keep,   // Stat object lifetime is managed by the caller (static/global stats).
+			Delete, // Profiler will delete this object after all per-queue OnTimingResults calls for the frame have fired.
+		};
+
+		virtual EOnTimingResultsAction OnTimingResults(FQueue Queue, double BusyMs, double IdleMs, double WaitMs) { return EOnTimingResultsAction::Keep; }
 
 	#if STATS
 		TStatId GetStatId(FQueue Queue, EType Type);
