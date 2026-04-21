@@ -217,7 +217,7 @@ static USkeletalMesh* DuplicateSkeletalMeshToPackage(const USkeletalMesh* InSour
 	return NewMesh;
 }
 
-static void ApplyTopologyMaterials(USkeletalMesh* InMesh, bool bIsHeadMesh)
+static void ApplyTopologyMaterials(USkeletalMesh* InMesh)
 {
 	UMaterialInterface* HeadMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Materials/M_GrayTexture_Head.M_GrayTexture_Head'"));
 	UMaterialInterface* EyeMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Materials/M_GrayTexture_Eyes.M_GrayTexture_Eyes'"));
@@ -225,35 +225,36 @@ static void ApplyTopologyMaterials(USkeletalMesh* InMesh, bool bIsHeadMesh)
 	UMaterialInterface* BodyMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Materials/M_GrayTexture_Body.M_GrayTexture_Body'"));
 	UMaterialInterface* HideMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Materials/M_Hide.M_Hide'"));
 
-	for (FSkeletalMaterial& Material : InMesh->GetMaterials())
+	// Build a map of known slot names to their topology materials
+	TMap<FName, UMaterialInterface*> SlotMaterialMap;
+	SlotMaterialMap.Reserve(static_cast<int32>(EMetaHumanCharacterSkinMaterialSlot::Count) + 4);
+
+	for (const EMetaHumanCharacterSkinMaterialSlot SkinSlot : TEnumRange<EMetaHumanCharacterSkinMaterialSlot>())
 	{
-		if (bIsHeadMesh)
+		SlotMaterialMap.Add(FMetaHumanCharacterSkinMaterials::GetSkinMaterialSlotName(SkinSlot), HeadMaterial);
+	}
+
+	SlotMaterialMap.Add(FMetaHumanCharacterSkinMaterials::EyeLeftSlotName, EyeMaterial);
+	SlotMaterialMap.Add(FMetaHumanCharacterSkinMaterials::EyeRightSlotName, EyeMaterial);
+	SlotMaterialMap.Add(FMetaHumanCharacterSkinMaterials::TeethSlotName, TeethMaterial);
+	SlotMaterialMap.Add(FMetaHumanCharacterSkinMaterials::BodySlotName, BodyMaterial);
+
+	// Assign materials by exact slot name match, falling back to HideMaterial for unrecognized slots
+	TArray<FSkeletalMaterial> MaterialSlots = InMesh->GetMaterials();
+
+	for (FSkeletalMaterial& Material : MaterialSlots)
+	{
+		if (UMaterialInterface* const* FoundMaterial = SlotMaterialMap.Find(Material.MaterialSlotName))
 		{
-			const FString SlotName = Material.MaterialSlotName.ToString();
-			if (SlotName.Contains(TEXT("head"), ESearchCase::IgnoreCase))
-			{
-				Material.MaterialInterface = HeadMaterial;
-			}
-			else if (SlotName.Contains(TEXT("eyeLeft"), ESearchCase::IgnoreCase) || SlotName.Contains(TEXT("eyeRight"), ESearchCase::IgnoreCase))
-			{
-				Material.MaterialInterface = EyeMaterial;
-			}
-			else if (SlotName.Contains(TEXT("teeth"), ESearchCase::IgnoreCase))
-			{
-				Material.MaterialInterface = TeethMaterial;
-			}
-			else
-			{
-				Material.MaterialInterface = HideMaterial;
-			}
+			Material.MaterialInterface = *FoundMaterial;
 		}
 		else
 		{
-			Material.MaterialInterface = BodyMaterial;
+			Material.MaterialInterface = HideMaterial;
 		}
 	}
 
-	InMesh->MarkPackageDirty();
+	InMesh->SetMaterials(MaterialSlots);
 }
 
 } // namespace UE::MetaHuman::GeometryExportInternal
@@ -307,7 +308,7 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportGeometry(UMetaHumanCharact
 		}
 		else
 		{
-			UE::MetaHuman::GeometryExportInternal::ApplyTopologyMaterials(ExportedHeadMesh, /*bIsHeadMesh=*/ true);
+			UE::MetaHuman::GeometryExportInternal::ApplyTopologyMaterials(ExportedHeadMesh);
 		}
 	}
 
@@ -327,7 +328,7 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportGeometry(UMetaHumanCharact
 		}
 		else
 		{
-			UE::MetaHuman::GeometryExportInternal::ApplyTopologyMaterials(ExportedBodyMesh, /*bIsHeadMesh=*/ false);
+			UE::MetaHuman::GeometryExportInternal::ApplyTopologyMaterials(ExportedBodyMesh);
 		}
 	}
 
@@ -337,7 +338,7 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportGeometry(UMetaHumanCharact
 		const FString FullBodyAssetName = FString::Printf(TEXT("%s_FullBody"), *CharacterName);
 		const FString FullBodyPackagePath = ExportPath / FullBodyAssetName;
 
-		USkeletalMesh* FullBodyMesh = Subsystem->CreateCombinedFaceAndBodyMesh(InCharacter, FullBodyPackagePath);
+		USkeletalMesh* FullBodyMesh = Subsystem->CreateCombinedFaceAndBodyMesh(InCharacter, FullBodyPackagePath, /* bOverwriteExisting */ true);
 		if (!IsValid(FullBodyMesh))
 		{
 			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("GeometryExportFailure_FullBody", "Failed to export full body skeletal mesh."));
@@ -345,7 +346,7 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportGeometry(UMetaHumanCharact
 		}
 		else
 		{
-			UE::MetaHuman::GeometryExportInternal::ApplyTopologyMaterials(FullBodyMesh, /*bIsHeadMesh=*/ false);
+			UE::MetaHuman::GeometryExportInternal::ApplyTopologyMaterials(FullBodyMesh);
 		}
 	}
 
