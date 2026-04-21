@@ -388,7 +388,7 @@ class ZenBaseCmd(unrealcmd.Cmd):
         )
 
         if project := ue_context.get_project():
-            oidcargs = (*oidcargs, "--Project=" + str(project.get_path()))
+            oidcargs = (*oidcargs, "--Project=" + str(project.get_dir()))
 
         cmd = self.get_exec_context().create_runnable(bin_path, *oidcargs)
         ret, output = cmd.run2()

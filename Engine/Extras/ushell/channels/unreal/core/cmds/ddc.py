@@ -58,7 +58,7 @@ class Auth(unrealcmd.Cmd):
             args = (*args, "--Mode=Query")
 
         if project := ue_context.get_project():
-            args = (*args, "--Project=" + str(project.get_path()))
+            args = (*args, "--Project=" + str(project.get_dir()))
 
         args = (*args, *self.args.extraargs)
 
