@@ -43,7 +43,6 @@ namespace UE::Editor::DataStorage
 			TSharedRef<SDockTab> SpawnTableTab(const FSpawnTabArgs& Args);
 			TSharedRef<SDockTab> SpawnDiscoverTab(const FSpawnTabArgs& Args);
 			TSharedRef<SDockTab> SpawnContextHierarchyTab(const FSpawnTabArgs& Args);
-			TSharedRef<SDockTab> SpawnBuildingBlocksTab(const FSpawnTabArgs& Args);
 			void FillWindowMenu( FMenuBuilder& MenuBuilder);
 
 			void RegisterTabSpawners();

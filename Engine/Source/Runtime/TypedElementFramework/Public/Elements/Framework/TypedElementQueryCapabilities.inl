@@ -116,14 +116,14 @@ CapabilityStart(TableManagement, EContextCapabilityFlags::SupportsSingle | ECont
 		RegisterTableForeignKey(Table, Domain, BuildConstQueryFunction<FForeignKey>(Forward<Function>(Callback)));
 	}
 
-	DeprecatedFunction(5.8, "Use the version of `RegisterTable` that takes a `FTableRegistrationOptions`.")
+	UE_DEPRECATED(5.8, "Use the version of `RegisterTable` that takes a `FTableRegistrationOptions`.")
 	inline TableHandle RegisterTable(TableHandle SourceTable, TConstArrayView<const UScriptStruct*> ColumnList, const FName& TableName)
 	{
 		return this->RegisterTable(ColumnList, TableName, FTableRegistrationOptions{ .SourceTable = SourceTable });
 	}
 	
 	template<TColumnType... ColumnTypes>
-	DeprecatedFunction(5.8, "Use the version of `RegisterTable` that takes a `FTableRegistrationOptions`.")
+	UE_DEPRECATED(5.8, "Use the version of `RegisterTable` that takes a `FTableRegistrationOptions`.")
 	TableHandle RegisterTable(TableHandle SourceTable, const FName& TableName)
 	{
 		return this->RegisterTable(TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }), 
@@ -298,13 +298,13 @@ CapabilityStart(DynamicColumnInfo, EContextCapabilityFlags::SupportsSingle | ECo
 		this->ForEachDynamicColumnType(*DynamicColumnTemplateType::StaticStruct(), Callback);
 	}
 
-	DeprecatedFunction(5.8, "Please one of the new versions of FindDynamicColumnType.")
+	UE_DEPRECATED(5.8, "Please one of the new versions of FindDynamicColumnType.")
 	const UScriptStruct* FindDynamicColumnType(const FDynamicColumnDescription& Description) const
 	{
 		return Description.TemplateType ? this->FindDynamicColumnType(*Description.TemplateType, Description.Identifier) : nullptr;
 	}
 
-	DeprecatedFunction(5.8, "Please one of the new versions of FindDynamicColumnType.")
+	UE_DEPRECATED(5.8, "Please one of the new versions of FindDynamicColumnType.")
 	const UScriptStruct* FindDynamicColumn(const FDynamicColumnDescription& Description) const
 	{
 		return Description.TemplateType ? this->FindDynamicColumnType(*Description.TemplateType, Description.Identifier) : nullptr;
