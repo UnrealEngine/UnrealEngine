@@ -542,11 +542,23 @@ bool WebRemoteControlInternalUtils::ValidateFunctionCall(const FRCCall& InRCCall
 		return false;
 	}
 
+	const URemoteControlSettings* const Settings = GetDefault<URemoteControlSettings>();
+	check(Settings);
+
+	if (!Settings->bAllowRemoteFunctionCalls)
+	{
+		if (OutErrorText)
+		{
+			*OutErrorText = TEXT("Executing functions remotely is not enabled in the remote control settings.");
+		}
+		return false;
+	}
+
 	UFunction* ExecuteControlCommandMethod = UKismetSystemLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, ExecuteConsoleCommand));
 	
 	if (InRCCall.CallRef.Function == ExecuteControlCommandMethod)
 	{
-		if (!GetDefault<URemoteControlSettings>()->bAllowConsoleCommandRemoteExecution)
+		if (!Settings->bAllowConsoleCommandRemoteExecution)
 		{
 			if (OutErrorText)
 			{
@@ -557,7 +569,7 @@ bool WebRemoteControlInternalUtils::ValidateFunctionCall(const FRCCall& InRCCall
 		}
 
 		// Make sure python is not called through KismetSystemLibrary.
-		if (!GetDefault<URemoteControlSettings>()->bEnableRemotePythonExecution)
+		if (!Settings->bEnableRemotePythonExecution)
 		{
 			if (const FProperty* Property = InRCCall.CallRef.Function->FindPropertyByName("Command"))
 			{
