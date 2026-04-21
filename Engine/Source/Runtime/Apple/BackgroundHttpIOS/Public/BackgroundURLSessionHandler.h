@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 
 #include "BackgroundHttpFileHashHelper.h"
+#include "BackgroundHttpRequestImpl.h"
 
 //Included for FBackgroundHttpRequestMetricsExtended
 #include "BackgroundHttpMetrics.h"
@@ -26,8 +27,12 @@ public:
 	static const uint64 InvalidDownloadId;
 
 	// Will be invoked from didFinishDownloadingToURL or didCompleteWithError.
+	UE_DEPRECATED(5.8, "FBackgroundURLSessionHandler::FOnDownloadCompleted is deprecated.  Use FOnDownloadCompletedExtended")
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDownloadCompleted, const uint64 /*DownloadId*/, const bool /*bSuccess*/);
+	UE_DEPRECATED(5.8, "FBackgroundURLSessionHandler::FOnDownloadCompleted is deprecated.  Use FOnDownloadCompletedExtended")
 	static FOnDownloadCompleted OnDownloadCompleted;
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDownloadCompletedExtended, const uint64 /*DownloadId*/, EBackgroundHttpRequestCompletionResult /*Result*/);
+	static FOnDownloadCompletedExtended OnDownloadCompletedExtended;
 	
 	// Will be invoked from didFinishCollectingMetrics
 	UE_DEPRECATED(5.7, "FBackgroundURLSessionHandler::FOnDownloadMetrics is deprecated.  Use FOnDownloadMetricsExtended")

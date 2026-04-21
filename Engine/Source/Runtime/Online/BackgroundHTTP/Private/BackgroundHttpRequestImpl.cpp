@@ -72,7 +72,7 @@ void FBackgroundHttpRequestImpl::OnBackgroundDownloadComplete()
 	//so a notification will send without having to delete this request. Do this after Complete Delegate so we can ensure
 	//whatever kicked this off doesn't want to react to this download complete before we send this notification (IE: Kick off another download
 	//using the same NotificationObject, etc.)
-	NotifyNotificationObjectOfComplete(bWasSuccess);
+	NotifyNotificationObjectOfComplete(bWasSuccess ? EBackgroundHttpRequestCompletionResult::Success : EBackgroundHttpRequestCompletionResult::GenericError);
 	
 	//Now that we have called our completion delegates and done everything else for this request, allow us to clean up data for it
 	FBackgroundHttpModule::Get().GetBackgroundHttpManager()->CleanUpDataAfterCompletingRequest(SharedThis(this));
@@ -96,17 +96,28 @@ void FBackgroundHttpRequestImpl::OnBackgroundDownloadComplete()
 	}
 }
 
-void FBackgroundHttpRequestImpl::NotifyNotificationObjectOfComplete(bool bWasSuccess)
+void FBackgroundHttpRequestImpl::NotifyNotificationObjectOfComplete(bool bSuccess)
+{
+	NotifyNotificationObjectOfComplete(bSuccess ? EBackgroundHttpRequestCompletionResult::Success : EBackgroundHttpRequestCompletionResult::GenericError);
+}
+
+void FBackgroundHttpRequestImpl::NotifyNotificationObjectOfComplete(EBackgroundHttpRequestCompletionResult Result)
 {
 	// Get notification object and reset it (swap with nullptr)
 	TSharedPtr<FBackgroundHttpNotificationObject, ESPMode::ThreadSafe> LocalDownloadCompleteNotificationObject;
 	DownloadCompleteMutex.Lock();
 	Swap(DownloadCompleteNotificationObject, LocalDownloadCompleteNotificationObject);
 	DownloadCompleteMutex.Unlock();
+
+	// If Result indicates out of diskspace issues, set our flag now
+	if (Result == EBackgroundHttpRequestCompletionResult::OutOfDiskSpaceError)
+	{
+		bHasSeenOutOfDiskSpaceError = true;
+	}
 	
 	if (LocalDownloadCompleteNotificationObject.IsValid())
 	{
-		LocalDownloadCompleteNotificationObject->NotifyOfDownloadResult(bWasSuccess);
+		LocalDownloadCompleteNotificationObject->NotifyOfDownloadResult(Result == EBackgroundHttpRequestCompletionResult::Success);
 	}
 }
 
