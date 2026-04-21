@@ -373,6 +373,7 @@ bool UStateTree::IsEditorDataDirty() const
 
 void UStateTree::MarkAsModified(const bool bPubliclyModified)
 {
+	const EDirtyStatus PreviousDirtyStatus = EditorDataDirtyStatus;
 	if (bPubliclyModified)
 	{
 		EditorDataDirtyStatus = EDirtyStatus::Public;
@@ -381,6 +382,13 @@ void UStateTree::MarkAsModified(const bool bPubliclyModified)
 	{
 		EditorDataDirtyStatus = EDirtyStatus::Internal;
 	}
+
+#if WITH_EDITOR
+	if (PreviousDirtyStatus != EditorDataDirtyStatus)
+	{
+		UE::StateTree::Delegates::Private::OnStateTreeMarkedAsModified.ExecuteIfBound(this);
+	}
+#endif
 }
 
 void UStateTree::PreSave(FObjectPreSaveContext Context)
