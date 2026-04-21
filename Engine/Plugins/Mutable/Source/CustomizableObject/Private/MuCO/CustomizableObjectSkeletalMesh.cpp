@@ -14,7 +14,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectSkeletalMesh)
 
 
-void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<FUpdateContextPrivate>& InOperationData, const FName& ComponentName, const int32 InstanceUpdateFirstLOD, const int32 LODCount)
+void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<FUpdateContextPrivate>& InOperationData, const int32 ComponentIndex, const int32 InstanceUpdateFirstLOD, const int32 LODCount)
 {
 	UCustomizableObject& CustomizableObject = *InOperationData->Object;
 	
@@ -29,14 +29,17 @@ void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<
 	check(UCustomizableObjectSystem::IsCreated());
 	MeshContext->System = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem;
 	MeshContext->ModelStreamableBulkData = CustomizableObject.GetPrivate()->GetModelStreamableBulkData();
+
+	const TSharedRef<FInstanceUpdateData::FComponent>& Component = InOperationData->InstanceUpdateData.Components[ComponentIndex];
 	
-	MeshContext->MeshIDs.Init({}, LODCount);
+	MeshContext->SkeletalMeshId = InOperationData->InstanceUpdateData.Components[ComponentIndex]->SkeletalMeshId;
 	MeshContext->SurfaceIDs.SetNum(LODCount);
+
+	const FName ComponentName = InOperationData->ComponentNames[Component->Id];
 
 	for (int32 LODIndex = InOperationData->FirstLODAvailable[ComponentName]; LODIndex < LODCount; ++LODIndex)
 	{
 		const TSharedRef<const FInstanceUpdateData::FLOD>& LOD = InOperationData->InstanceUpdateData.LODs[InstanceUpdateFirstLOD + LODIndex];
-		MeshContext->MeshIDs[LODIndex] = LOD->MeshId;
 
 		MeshContext->SurfaceIDs[LODIndex].SetNum(LOD->SurfaceCount);
 		check(LOD->Mesh && LOD->Mesh->GetSurfaceCount() == LOD->SurfaceCount);

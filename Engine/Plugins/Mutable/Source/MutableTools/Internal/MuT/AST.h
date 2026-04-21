@@ -216,7 +216,6 @@ namespace UE::Mutable::Private
 		FReferencedMeshResourceFunc ReferencedMeshResourceProvider;
 
         bool bDisableMaterialGeneration = false;
-        bool bDisableMeshGeneration = false;
 	};
 
 
@@ -949,7 +948,7 @@ namespace UE::Mutable::Private
     {
     private:
 
-        //!
+        /** @return if true, visit children. */
         virtual bool Visit( const Ptr<ASTOp>& node ) = 0;
 
     private:

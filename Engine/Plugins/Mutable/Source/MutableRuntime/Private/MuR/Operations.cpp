@@ -81,6 +81,7 @@ namespace UE::Mutable::Private
 		case EOpType::MI_SWITCH:
 		case EOpType::IS_SWITCH:
 		case EOpType::SK_SWITCH:
+		case EOpType::LD_SWITCH:
         {
 			const uint8* Data = program.GetOpArgsPointer(at);
 			
@@ -718,13 +719,17 @@ namespace UE::Mutable::Private
         }
         
         //-------------------------------------------------------------------------------------
-        case EOpType::IN_ADDMESH:
-        case EOpType::IN_ADDSTRING:
-        case EOpType::IN_ADDSURFACE:
+        case EOpType::LD_NEW:
         {
-			FOperation::InstanceAddArgs args = program.GetOpArgs<FOperation::InstanceAddArgs>(at);
-            f(args.instance );
-            f(args.value );
+			FOperation::FLODNewArgs Args = program.GetOpArgs<FOperation::FLODNewArgs>(at);
+
+        	const TArray<FOperation::ADDRESS>& MeshAddresses = program.ConstantUInt32Lists[Args.Meshes];
+        		
+        	for (FOperation::ADDRESS MeshAddress : MeshAddresses)
+        	{
+        		f(MeshAddress);
+            }
+        		
             break;
         }
 
@@ -736,23 +741,28 @@ namespace UE::Mutable::Private
         	break;
         }
         	
-        case EOpType::IN_ADDLOD:
+        case EOpType::SK_NEW:
         {
-			const uint8* Data = program.GetOpArgsPointer(at);
+        		FOperation::FSkeletalMeshNewArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshNewArgs>(at);
+				
+        		const TArray<FOperation::ADDRESS>& MaterialAddresses = program.ConstantUInt32Lists[Args.MaterialSlotMaterials];
+        		const TArray<FOperation::ADDRESS>& LODsAddresses = program.ConstantUInt32Lists[Args.LODs];
+					
+        		for (int32 MaterialIndex = 0; MaterialIndex < MaterialAddresses.Num(); ++MaterialIndex)
+        		{
+        			const FOperation::ADDRESS MaterialAddress = MaterialAddresses[MaterialIndex];
+        		
+        			f(MaterialAddress); 
+        		}
+						
+        		for (uint8 LODIndex = 0; LODIndex < LODsAddresses.Num(); ++LODIndex)
+        		{
+        			const FOperation::ADDRESS LODAddress = LODsAddresses[LODIndex];
+								
+        			f(LODAddress); 
+        		}
 
-			uint8 LODCount;
-			FMemory::Memcpy(&LODCount, Data, sizeof(uint8));
-			Data += sizeof(uint8);
-
-			for (int8 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
-			{
-				FOperation::ADDRESS LODAddress;
-				FMemory::Memcpy(&LODAddress, Data, sizeof(FOperation::ADDRESS));
-				Data += sizeof(FOperation::ADDRESS);
-
-				f(LODAddress);
-            }
-            break;
+        		break;
         }
 
 		case EOpType::IN_ADDEXTENSIONDATA:
@@ -784,17 +794,7 @@ namespace UE::Mutable::Private
         		
         	break;
         }
-        	
-		case EOpType::IN_ADDMATERIAL:
-		{
-			const FOperation::InstanceAddMaterialArgs Args = program.GetOpArgs<FOperation::InstanceAddMaterialArgs>(at);
-
-			f(Args.Instance);
-			f(Args.Material);
-
-			break;
-		}
-
+        
         case EOpType::IN_ADDSKELETALMESH:
         {
         	const FOperation::InstanceAddArgs Args = program.GetOpArgs<FOperation::InstanceAddArgs>(at);

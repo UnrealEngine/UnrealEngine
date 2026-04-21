@@ -317,7 +317,7 @@ namespace UE::Mutable::Private
 					// Run immediately
 					if (Item.Type == FScheduledOp::EType::Full)
 					{
-						RunCode(Item, LODMask);
+						RunCode(Item);
 					}
 					else if (Item.Type == FScheduledOp::EType::ImageDesc)
 					{

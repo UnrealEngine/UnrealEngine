@@ -1605,98 +1605,10 @@ void SetMeshUVChannelDensity(FMeshUVChannelInfo& UVChannelInfo, float Density = 
 }
 
 
-bool DoComponentsNeedUpdate(const TSharedRef<FUpdateContextPrivate>& Context, bool& bHasInvalidMesh)
-{
-	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::DoComponentsNeedUpdate);
-
-	UCustomizableObjectInstance* Instance = Context->Instance.Get();
-	UCustomizableObject* CustomizableObject = Context->Object.Get();
-
-	if (!Instance || !CustomizableObject)
-	{
-		return false;
-	}
-
-	UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
-	
-	bHasInvalidMesh = false;
-	bool bNeedsUpdate = false;
-	
-	const int32 NumComponents = Context->InstanceUpdateData.Components.Num();
-	bNeedsUpdate |= NumComponents != InstancePrivate->SkeletalMeshes.Num();
-
-	// Find which components need an update
-	Context->MeshChangedPerInstanceComponent.Init(false, NumComponents);
-
-	for (int32 ComponentIndex = 0; ComponentIndex < NumComponents; ++ComponentIndex)
-	{
-		const TSharedRef<FInstanceUpdateData::FComponent>& Component = Context->InstanceUpdateData.Components[ComponentIndex];
-		const FName ComponentName = Context->ComponentNames[Component->Id];
-		const FCustomizableInstanceComponentData& ComponentData = InstancePrivate->GetComponentData(Component->Id);
-		
-		bool bComponentWithMesh = false;
-
-		bool bMeshChanged = true;
-		
-		if (Component->SkeletalMesh->PassthroughObject)
-		{
-			bMeshChanged = Component->SkeletalMeshId != ComponentData.LastComponentDescriptor.SkeletalMeshDescriptor;
-		}
-		else
-		{
-			// Look for invalid meshes
-			for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
-			{
-				const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
-
-				if (!LOD->Mesh)
-				{
-					bHasInvalidMesh |= bComponentWithMesh; // Mesh will be invalid if the UE::Mutable::Private::mesh is missing on higher LODs.
-					continue;
-				}
-
-				if (LOD->SurfaceCount == 0 && !LOD->Mesh->IsReference())
-				{
-					continue;
-				}
-
-				if (!LOD->Mesh->IsReference() && LOD->Mesh->GetVertexCount() == 0)
-				{
-					UE_LOGF(LogMutable, Error, "Failed to generate SkeletalMesh for CO Instance [%ls]. CO [%ls] has invalid geometry for LOD [%d] Component [%d].",
-						*Instance->GetName(), *CustomizableObject->GetName(),
-						LODIndex, ComponentIndex);
-					bHasInvalidMesh = true; // Unreal does not support empty LODs.
-				}
-
-				check(LOD->SurfaceCount > 0);
-				bComponentWithMesh = true;
-			}
-			
-			// Compare Mesh IDs 
-			const FComponentDescriptor* ComponentDescriptor = Context->GetComponentDescriptor(Component->Id);
-			if (ensure(ComponentDescriptor))
-			{
-				bMeshChanged = ComponentDescriptor->MeshDescriptors != ComponentData.LastComponentDescriptor.MeshDescriptors;
-			}
-
-			Context->MeshChangedPerInstanceComponent[ComponentIndex] = bMeshChanged;
-		}
-		
-		bNeedsUpdate |= bMeshChanged;
-	}
-
-	return !bHasInvalidMesh && bNeedsUpdate;
-}
-
-
 bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomizableObjectInstance* Instance, const TSharedRef<FUpdateContextPrivate>& Context)
 {
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0)
-
-	bool bHasInvalidMesh = false;
-
-	bool bUpdateMeshes = DoComponentsNeedUpdate(Context, bHasInvalidMesh);
-
+	
 	UCustomizableObject* CustomizableObject = Context->Object.Get();
 
 	if (!CustomizableObject)
@@ -1705,28 +1617,16 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		Context->UpdateResult = EUpdateResult::Error;
 		return false;
 	}
-
-	// We can not handle empty meshes, clear any generated mesh and return
-	if (bHasInvalidMesh)
-	{
-		UE_LOGF(LogMutable, Warning, "Failed to generate SkeletalMesh for CO Instance %ls. CO [%ls]", *Instance->GetName(), *GetNameSafe(CustomizableObject));
-		Context->UpdateResult = EUpdateResult::Error;
-		return false;
-	}
 	
 	TMap<FName, TObjectPtr<USkeletalMesh>> OldSkeletalMeshes = SkeletalMeshes;
-
 	const UModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResourcesChecked();
-
-	// None of the current meshes requires a mesh update. Continue to BuildResources
-	if (!bUpdateMeshes)
-	{
-		return true;
-	}
 
 	SkeletalMeshes.Reset();
 	
 	const int32 NumComponents = Context->InstanceUpdateData.Components.Num();
+	
+	Context->MeshChangedPerInstanceComponent.Init(false, NumComponents);
+
 	for (int32 ComponentIndex = 0; ComponentIndex < NumComponents; ++ComponentIndex)
 	{
 		const TSharedPtr<FInstanceUpdateData::FComponent>& Component = Context->InstanceUpdateData.Components[ComponentIndex];
@@ -1734,10 +1634,8 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		FCustomizableInstanceComponentData& ComponentData = GetComponentData(Component->Id);
 		const FName ComponentName = ComponentData.ComponentName;
 
-		FComponentDescriptor* ComponentDescriptor = Context->GetComponentDescriptor(Component->Id);
-		check(ComponentDescriptor);
-		check(ComponentDescriptor->MeshDescriptors.Num() == MAX_MESH_LOD_COUNT);
-		ComponentData.LastComponentDescriptor = *ComponentDescriptor;
+		Context->MeshChangedPerInstanceComponent[ComponentIndex] = Component->SkeletalMeshId != ComponentData.LastSkeletalMeshId;
+		ComponentData.LastSkeletalMeshId = Component->SkeletalMeshId;
 
 		if (Component->SkeletalMesh->PassthroughObject)
 		{
@@ -1759,14 +1657,12 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 			}
 		}
 
-		if (Context->bUseMeshCache)
+		if (Context->bUseSkeletalMeshCache)
 		{
-			TStrongObjectPtr<UCustomizableObjectSkeletalMesh> CachedMesh = CustomizableObject->GetPrivate()->MeshCache.Get(
-				ComponentDescriptor->MeshDescriptors);
-			
-			if (CachedMesh)
+			TStrongObjectPtr<UCustomizableObjectSkeletalMesh> SkeletalMesh = CustomizableObject->GetPrivate()->SkeletalMeshCache.Get(Component->SkeletalMeshId);
+			if (SkeletalMesh)
 			{
-				SkeletalMeshes.Add(ComponentName, CachedMesh.Get());
+				SkeletalMeshes.Add(ComponentName, SkeletalMesh.Get());
 				continue;
 			}
 		}
@@ -1799,23 +1695,8 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 		USkeletalMesh* SkeletalMesh = nullptr;
 		{
-			uint32 MeshHash = INDEX_NONE;
-			for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount && LODIndex < MAX_MESH_LOD_COUNT; ++LODIndex)
-			{
-				const UE::Mutable::Private::FMeshId& MeshId = ComponentDescriptor->MeshDescriptors[LODIndex];
-				const uint32 MeshIDHash = UE::Mutable::Private::GetTypeHashPersistent(MeshId);
-
-				if (!Context->bBake)
-				{
-					MeshHash = HashCombineFast(MeshHash, MeshIDHash);
-				}
-				else
-				{
-					MeshHash = HashCombine(MeshHash, MeshIDHash);
-				}
-			}
-
-			FString SkeletalMeshName = FString::Printf(TEXT("SK_%s_%s_h%lu"), *CustomizableObject->GetName(), *ComponentName.ToString(), MeshHash);
+			const uint32 SkeletalMeshHash = UE::Mutable::Private::GetTypeHashPersistent(Component->SkeletalMeshId);
+			FString SkeletalMeshName = FString::Printf(TEXT("SK_%s_%s_h%lu"), *CustomizableObject->GetName(), *ComponentName.ToString(), SkeletalMeshHash);
 
 #if WITH_EDITOR
 			if (Context->bBake)
@@ -1944,14 +1825,14 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 			}
 		}
 		
-		if (Context->bUseMeshCache)
+		if (Context->bUseSkeletalMeshCache)
 		{
-			CustomizableObject->GetPrivate()->MeshCache.Add(ComponentDescriptor->MeshDescriptors, CastChecked<UCustomizableObjectSkeletalMesh>(SkeletalMesh));
+			CustomizableObject->GetPrivate()->SkeletalMeshCache.Add(Component->SkeletalMeshId, CastChecked<UCustomizableObjectSkeletalMesh>(SkeletalMesh));
 		}
 
 		if (UCustomizableObjectSkeletalMesh* StreamableMesh = Cast<UCustomizableObjectSkeletalMesh>(SkeletalMesh))
 		{
-			StreamableMesh->InitMutableStreamingData(Context, ComponentName, Component->FirstLOD, Component->LODCount);
+			StreamableMesh->InitMutableStreamingData(Context, ComponentIndex, Component->FirstLOD, Component->LODCount);
 		}
 	}
 
@@ -3107,12 +2988,6 @@ void ConvertImage(UTexture2D* Texture, UE::Mutable::Private::TManagedPtr<const U
 }
 
 
-FCustomizableInstanceComponentData::FCustomizableInstanceComponentData()
-{
-	LastComponentDescriptor.MeshDescriptors.Init({}, MAX_MESH_LOD_COUNT);
-}
-
-
 static int32 EnableRayTracingFix = 0;
 FAutoConsoleVariableRef CVarMutableEnableRayTracingFix(
 	TEXT("mutable.EnableRayTracingFix"),
@@ -3839,7 +3714,7 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 	{
 		return false;
 	}
-
+	
 	const UModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResourcesChecked();
 	const FName ComponentName = ModelResources.ComponentNamesPerObjectComponent[Component->Id];
 
@@ -3847,7 +3722,7 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 	{
 		MUTABLE_CPUPROFILER_SCOPE(BuildRenderData);
 		
-		const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD+LODIndex];
+		const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
 
 		// There could be components without a mesh in LODs
 		if (!LOD->Mesh || LOD->SurfaceCount == 0)
@@ -3889,14 +3764,14 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 		for (int32 MeshSectionIndex = 0; MeshSectionIndex < MeshNumSurfaces; ++MeshSectionIndex)
 		{
 			uint32 MeshSurfaceId = LOD->Mesh->GetSurfaceId(MeshSectionIndex);
-			int32 InstanceSurfaceIndex = Context->MutableInstance->FindSurfaceById(ComponentIndex, LODIndex, MeshSurfaceId);
+			int32 MaterialSlotIndex = Component->SkeletalMesh->MaterialSlotIds.IndexOfByKey(MeshSurfaceId);
 			
-			if (InstanceSurfaceIndex < 0)
+			if (MaterialSlotIndex < 0)
 			{
 				continue;
 			}
 			
-			uint32 SurfaceMetadataId = Context->MutableInstance->GetSurfaceCustomId(ComponentIndex, LODIndex, InstanceSurfaceIndex);
+			uint32 SurfaceMetadataId = Component->SkeletalMesh->MaterialSlotExternalIds[MaterialSlotIndex];
 			
 			uint32 UsedSurfaceMetadataId = 0;
 			if (SurfaceMetadataId != 0)
@@ -4627,7 +4502,7 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 		const bool bIsTransientMesh = SkeletalMesh->HasAllFlags(EObjectFlags::RF_Transient);
 
 		// It is not safe to replace the materials of a SkeletalMesh whose resources are initialized. Use overrides instead.
-		const bool bUseOverrideMaterialsOnly = !bIsTransientMesh || (Context->bUseMeshCache && SkeletalMesh->GetResourceForRendering()->IsInitialized());
+		const bool bUseOverrideMaterialsOnly = !bIsTransientMesh || (Context->bUseSkeletalMeshCache && SkeletalMesh->GetResourceForRendering()->IsInitialized());
 		
 		FCustomizableInstanceComponentData& ComponentData = GetComponentData(Component->Id);
 		ComponentData.OverrideMaterials.Reset();

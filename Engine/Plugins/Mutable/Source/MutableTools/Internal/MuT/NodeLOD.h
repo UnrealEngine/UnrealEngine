@@ -12,8 +12,6 @@
 
 namespace UE::Mutable::Private
 {
-
-
 	class NodeLOD : public Node
 	{
 	public:

@@ -14,14 +14,6 @@
 
 namespace UE::Mutable::Private
 {
-
-    /** Decide what operations are an "add resource" since they are handled differently sometimes. */
-    inline bool VisitorIsAddResource(const EOpType& type)
-    {
-        return  type == EOpType::IN_ADDMESH || type == EOpType::IN_ADDMATERIAL;
-    }
-
-
     /** Code visitor that:
     * - is top-down
     * - cannot change the visited instructions.
@@ -33,12 +25,11 @@ namespace UE::Mutable::Private
     {
     public:
 
-        UniqueConstCodeVisitorIterative( bool bInSkipResources=false )
+        UniqueConstCodeVisitorIterative()
         {
             // Default state
             States.Add(STATE());
             CurrentState = 0;
-            bSkipResources = bInSkipResources;
         }
 
         //! Ensure virtual destruction
@@ -144,11 +135,7 @@ namespace UE::Mutable::Private
 
         //! Index of the current state, from the States array.
         int32 CurrentState;
-
-        //! If true, operations adding resources (meshes or images) will only
-        //! have the base operation recursed, but not the resources.
-        bool bSkipResources;
-
+    	
         //! Array of states visited for each operation.
         //! Empty array means operation not visited at all.
 		TMap<FOperation::ADDRESS, TArray<int32>> Visited;
@@ -202,12 +189,6 @@ namespace UE::Mutable::Private
     //---------------------------------------------------------------------------------------------
     struct COVERED_CODE_VISITOR_STATE
     {
-        uint16 m_underResourceCount = 0;
-
-        bool operator==(const COVERED_CODE_VISITOR_STATE& o) const
-        {
-            return m_underResourceCount==o.m_underResourceCount;
-        }
     };
 
     template<typename PARENT,typename STATE>
@@ -215,19 +196,10 @@ namespace UE::Mutable::Private
     {
     public:
 
-        DiscreteCoveredCodeVisitorBase
-            (
-                FSystem* InSystem,
-                const TSharedRef<FLiveInstance>& InLiveInstance,
-                unsigned InLodMask,
-                bool bSkipResources=false
-            )
-            : PARENT(bSkipResources) , 
-    		LiveInstance(InLiveInstance)
+        DiscreteCoveredCodeVisitorBase(FSystem* InSystem, const TSharedRef<FLiveInstance>& InLiveInstance) : LiveInstance(InLiveInstance)
         {
             System = InSystem;
             Model = InLiveInstance->Model;
-            LODMask = InLodMask;
 
             // Visiting state
             PARENT::SetDefaultState( STATE() );
@@ -257,35 +229,36 @@ namespace UE::Mutable::Private
             case EOpType::ME_CONDITIONAL:
             case EOpType::LA_CONDITIONAL:
             case EOpType::IN_CONDITIONAL:
-			case EOpType::ED_CONDITIONAL:
-			case EOpType::MI_CONDITIONAL:
-			case EOpType::SK_CONDITIONAL:
-			case EOpType::IS_CONDITIONAL:
-            {
-				FOperation::ConditionalArgs Args = Program.GetOpArgs<FOperation::ConditionalArgs>(Address);
+            case EOpType::ED_CONDITIONAL:
+            case EOpType::MI_CONDITIONAL:
+            case EOpType::SK_CONDITIONAL:
+            case EOpType::LD_CONDITIONAL:
+            case EOpType::IS_CONDITIONAL:
+            	{
+            		FOperation::ConditionalArgs Args = Program.GetOpArgs<FOperation::ConditionalArgs>(Address);
 
-                bRecurse = false;
+            		bRecurse = false;
 
-                PARENT::RecurseWithCurrentState( Args.condition );
+            		PARENT::RecurseWithCurrentState( Args.condition );
 
-                // If there is no expression, we'll assume true.
-                bool bValue = true;
+            		// If there is no expression, we'll assume true.
+            		bool bValue = true;
 
-                if (Args.condition)
-                {
-					bValue = System->BuildBool(LiveInstance, Args.condition);
-                }
+            		if (Args.condition)
+            		{
+            			bValue = System->BuildBool(LiveInstance, Args.condition);
+            		}
 
-                if (bValue)
-                {
-                    PARENT::RecurseWithCurrentState( Args.yes );
-                }
-                else
-                {
-                    PARENT::RecurseWithCurrentState( Args.no );
-                }
-                break;
-            }
+            		if (bValue)
+            		{
+            			PARENT::RecurseWithCurrentState( Args.yes );
+            		}
+            		else
+            		{
+            			PARENT::RecurseWithCurrentState( Args.no );
+            		}
+            		break;
+            	}
 
             case EOpType::NU_SWITCH:
             case EOpType::SC_SWITCH:
@@ -294,164 +267,91 @@ namespace UE::Mutable::Private
             case EOpType::ME_SWITCH:
             case EOpType::LA_SWITCH:
             case EOpType::IN_SWITCH:
-			case EOpType::ED_SWITCH:
-			case EOpType::SK_SWITCH:
-            {
-                bRecurse = false;
+            case EOpType::ED_SWITCH:
+            case EOpType::SK_SWITCH:
+            case EOpType::LD_SWITCH:
+            case EOpType::MI_SWITCH:
+            	{
+            		bRecurse = false;
 
-				const uint8* Data = Program.GetOpArgsPointer(Address);
+            		const uint8* Data = Program.GetOpArgsPointer(Address);
 				
-				FOperation::ADDRESS VarAddress;
-				FMemory::Memcpy(&VarAddress, Data, sizeof(FOperation::ADDRESS));
-				Data += sizeof(FOperation::ADDRESS);
+            		FOperation::ADDRESS VarAddress;
+            		FMemory::Memcpy(&VarAddress, Data, sizeof(FOperation::ADDRESS));
+            		Data += sizeof(FOperation::ADDRESS);
 
-                if (VarAddress)
-                {
-					FOperation::ADDRESS DefAddress;
-					FMemory::Memcpy(&DefAddress, Data, sizeof(FOperation::ADDRESS));
-					Data += sizeof(FOperation::ADDRESS);
+            		if (VarAddress)
+            		{
+            			FOperation::ADDRESS DefAddress;
+            			FMemory::Memcpy(&DefAddress, Data, sizeof(FOperation::ADDRESS));
+            			Data += sizeof(FOperation::ADDRESS);
 
-					FOperation::FSwitchCaseDescriptor CaseDesc;
-					FMemory::Memcpy(&CaseDesc, Data, sizeof(FOperation::FSwitchCaseDescriptor));
-					Data += sizeof(FOperation::FSwitchCaseDescriptor);
+            			FOperation::FSwitchCaseDescriptor CaseDesc;
+            			FMemory::Memcpy(&CaseDesc, Data, sizeof(FOperation::FSwitchCaseDescriptor));
+            			Data += sizeof(FOperation::FSwitchCaseDescriptor);
 
-                    PARENT::RecurseWithCurrentState( VarAddress );
+            			PARENT::RecurseWithCurrentState( VarAddress );
 
-                    int32 Var = System->BuildInt(LiveInstance, VarAddress );
+            			int32 Var = System->BuildInt(LiveInstance, VarAddress );
 
-					FOperation::ADDRESS ValueAt = DefAddress;
+            			FOperation::ADDRESS ValueAt = DefAddress;
 
-					if (!CaseDesc.bUseRanges)
-					{
-						for (uint32 CaseIndex = 0; CaseIndex < CaseDesc.Count; ++CaseIndex)
-						{
-							int32 Condition;
-							FMemory::Memcpy(&Condition, Data, sizeof(int32));
-							Data += sizeof(int32);
+            			if (!CaseDesc.bUseRanges)
+            			{
+            				for (uint32 CaseIndex = 0; CaseIndex < CaseDesc.Count; ++CaseIndex)
+            				{
+            					int32 Condition;
+            					FMemory::Memcpy(&Condition, Data, sizeof(int32));
+            					Data += sizeof(int32);
 
-							FOperation::ADDRESS CaseAt;
-							FMemory::Memcpy(&CaseAt, Data, sizeof(FOperation::ADDRESS));
-							Data += sizeof(FOperation::ADDRESS);
+            					FOperation::ADDRESS CaseAt;
+            					FMemory::Memcpy(&CaseAt, Data, sizeof(FOperation::ADDRESS));
+            					Data += sizeof(FOperation::ADDRESS);
 
-							if (CaseAt && Var == (int32)Condition)
-							{
-								ValueAt = CaseAt;
-								break;
-							}
-						}
-					}
-					else
-					{
-						for (uint32 C = 0; C < CaseDesc.Count; ++C)
-						{
-							int32 ConditionStart;
-							FMemory::Memcpy(&ConditionStart, Data, sizeof(int32));
-							Data += sizeof(int32);
+            					if (CaseAt && Var == (int32)Condition)
+            					{
+            						ValueAt = CaseAt;
+            						break;
+            					}
+            				}
+            			}
+            			else
+            			{
+            				for (uint32 C = 0; C < CaseDesc.Count; ++C)
+            				{
+            					int32 ConditionStart;
+            					FMemory::Memcpy(&ConditionStart, Data, sizeof(int32));
+            					Data += sizeof(int32);
 
-							uint32 RangeSize;
-							FMemory::Memcpy(&RangeSize, Data, sizeof(uint32));
-							Data += sizeof(uint32);
+            					uint32 RangeSize;
+            					FMemory::Memcpy(&RangeSize, Data, sizeof(uint32));
+            					Data += sizeof(uint32);
 
-							FOperation::ADDRESS CaseAt;
-							FMemory::Memcpy(&CaseAt, Data, sizeof(FOperation::ADDRESS));
-							Data += sizeof(FOperation::ADDRESS);
+            					FOperation::ADDRESS CaseAt;
+            					FMemory::Memcpy(&CaseAt, Data, sizeof(FOperation::ADDRESS));
+            					Data += sizeof(FOperation::ADDRESS);
 
-							if (CaseAt && Var >= ConditionStart && Var < int32(ConditionStart + RangeSize))
-							{
-								ValueAt = CaseAt;
-								break;
-							}
-						}
-					}
+            					if (CaseAt && Var >= ConditionStart && Var < int32(ConditionStart + RangeSize))
+            					{
+            						ValueAt = CaseAt;
+            						break;
+            					}
+            				}
+            			}
 
-					PARENT::RecurseWithCurrentState(ValueAt);
-                }
+            			PARENT::RecurseWithCurrentState(ValueAt);
+            		}
 
-                break;
-            }
-
-
-            case EOpType::IN_ADDLOD:
-            {
-                bRecurse = false;
-
-				const uint8* Data = Program.GetOpArgsPointer(Address);
-
-				uint8 LODCount;
-				FMemory::Memcpy(&LODCount, Data, sizeof(uint8));
-				Data += sizeof(uint8);
-
-                STATE NewState = PARENT::GetCurrentState();
-                for (int8 LODIndex=0; LODIndex < LODCount;++LODIndex)
-                {
-					FOperation::ADDRESS LODAddress;
-					FMemory::Memcpy(&LODAddress, Data, sizeof(FOperation::ADDRESS));
-					Data += sizeof(FOperation::ADDRESS);
-					
-					if (LODAddress)
-                    {
-                        bool bSelected = ( (1<< LODIndex) & LODMask ) != 0;
-                        if (bSelected)
-                        {
-                            PARENT::RecurseWithState(LODAddress, NewState);
-                        }
-                    }
-                }
-                break;
-            }
-
-
-            case EOpType::IN_ADDMESH:
-            {
-				FOperation::InstanceAddArgs Args = Program.GetOpArgs<FOperation::InstanceAddArgs>(Address);
-
-                bRecurse = false;
-
-                PARENT::RecurseWithCurrentState(Args.instance);
-
-                STATE NewState = PARENT::GetCurrentState();
-                NewState.m_underResourceCount=1;
-
-                FOperation::ADDRESS MeshAddress = Args.value;
-                if (MeshAddress)
-                {
-                    PARENT::RecurseWithState(MeshAddress, NewState);
-                }
-                break;
-            }
-
-			case EOpType::IN_ADDMATERIAL:
-			{
-				FOperation::InstanceAddMaterialArgs Args = Program.GetOpArgs<FOperation::InstanceAddMaterialArgs>(Address);
-				bRecurse = false;
-				const uint8* Data = Program.GetOpArgsPointer(Address);
-
-				PARENT::RecurseWithCurrentState(Args.Instance);
-				STATE NewState = PARENT::GetCurrentState();
-				NewState.m_underResourceCount = 1;
-				FOperation::ADDRESS MaterialAddress = Args.Material;
-				
-				if (MaterialAddress)
-				{
-					PARENT::RecurseWithState(MaterialAddress, NewState);
-				}
-
-				break;
-			}
-
-            default:
-                break;
+            		break;
+            	}
             }
 
             return bRecurse;
         }
-
-
-    protected:
+    
         FSystem* System = nullptr;
 		TSharedPtr<const FModel> Model;
     	TSharedRef<FLiveInstance> LiveInstance;
-        uint32 LODMask = 0;
     };
 
 
@@ -464,13 +364,8 @@ namespace UE::Mutable::Private
     * - will not repeat visits to instructions with the same state
     * - the state has to be a compatible with COVERED_CODE_VISITOR_STATE
     */
-    template<typename COVERED_STATE=COVERED_CODE_VISITOR_STATE>
-    class UniqueDiscreteCoveredCodeVisitor :
-            public DiscreteCoveredCodeVisitorBase
-            <
-            UniqueConstCodeVisitorIterative<COVERED_STATE>,
-            COVERED_STATE
-            >
+    template<typename COVERED_STATE = COVERED_CODE_VISITOR_STATE>
+    class UniqueDiscreteCoveredCodeVisitor : public DiscreteCoveredCodeVisitorBase<UniqueConstCodeVisitorIterative<COVERED_STATE>, COVERED_STATE>
     {
         using PARENT=DiscreteCoveredCodeVisitorBase<UniqueConstCodeVisitorIterative<COVERED_STATE>, COVERED_STATE>;
 
@@ -479,10 +374,9 @@ namespace UE::Mutable::Private
         UniqueDiscreteCoveredCodeVisitor
             (
                 FSystem* InSystem,
-				const TSharedRef<FLiveInstance>& InLiveInstance,
-                uint32 InLodMask
+				const TSharedRef<FLiveInstance>& InLiveInstance
             )
-            : PARENT(InSystem, InLiveInstance, InLodMask)
+            : PARENT(InSystem, InLiveInstance)
         {
         }
 

@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuT/CodeOptimiser.h"
-#include "MuT/CodeOptimiserPrivate.h"
 
+#include "MuT/ASTOpAddSkeletalMesh.h"
+#include "MuT/ASTOpLODNew.h"
+#include "MuT/CodeOptimiserPrivate.h"
 #include "MuT/ErrorLog.h"
 #include "MuT/AST.h"
-#include "MuT/ASTOpInstanceAdd.h"
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/ASTOpConstantResource.h"
@@ -278,6 +279,11 @@ namespace UE::Mutable::Private
 			case EDataType::String:
 			case EDataType::Projector:
 				// TODO
+				break;
+				
+			case EDataType::LOD:
+			case EDataType::SkeletalMesh:
+				// TODO Constants not implemented.
 				break;
 
 			default:
@@ -881,17 +887,22 @@ namespace UE::Mutable::Private
 			// Only recurse instance construction ops.
 			bool processChildren = GetOpDataType(at->GetOpType())== EDataType::Instance;
 
-			if ( at->GetOpType() == EOpType::IN_ADDMESH )
+			if ( at->GetOpType() == EOpType::LD_NEW )
 			{
-				ASTOpInstanceAdd* typedNode = static_cast<ASTOpInstanceAdd*>(at.get());
-				UE::Mutable::Private::Ptr<ASTOp> meshRoot = typedNode->value.child();
-
-				if (meshRoot)
+				ASTOpLODNew* Op = static_cast<ASTOpLODNew*>(at.get());
+				
+				for (const ASTChild& MeshOp : Op->Meshes)
 				{
+					UE::Mutable::Private::Ptr<ASTOp> MeshRoot = MeshOp.child();
+					if (!MeshRoot)
+					{
+						continue;
+					}
+					
 					// Gather constant meshes contributing to the final mesh
 					TArray<UE::Mutable::Private::Ptr<ASTOpConstantResource>> subtreeMeshes;
 					TArray<UE::Mutable::Private::Ptr<ASTOp>> tempRoots;
-					tempRoots.Add(meshRoot);
+					tempRoots.Add(MeshRoot);
 					ASTOp::Traverse_TopDown_Unique_Imprecise( tempRoots, [&](UE::Mutable::Private::Ptr<ASTOp>& lat )
 					{
 						// \todo: refine to avoid instruction branches with irrelevant skeletons.

@@ -37,7 +37,6 @@ namespace  UE::Mutable::Private
 				FSystem& InSystem, 
 				EExecutionStrategy,
 				FOperation::ADDRESS At,
-				uint32 LodMask,
 				uint8 ExecutionOptions,
 				bool bForceLazy,
 				FScheduledOp::EType Type);
@@ -51,7 +50,6 @@ namespace  UE::Mutable::Private
 			FSystem& InSystem, 
 			EExecutionStrategy,
 			FOperation::ADDRESS At,
-			uint32 LodMask,
 			uint8 ExecutionOptions,
 			bool bForceLazy,
 			FScheduledOp::EType Type);
@@ -123,11 +121,11 @@ namespace  UE::Mutable::Private
     	
         TSharedPtr<FRangeIndex> BuildCurrentOpRangeIndex( const FScheduledOp&, int32 ParameterIndex);
 
-        void RunCode( const FScheduledOp&, uint32 LodMask);
+        void RunCode( const FScheduledOp&);
 
         void RunCode_Conditional(const FScheduledOp&);
         void RunCode_Switch(const FScheduledOp&);
-        void RunCode_Instance(const FScheduledOp&, uint32 LodMask);
+        void RunCode_Instance(const FScheduledOp&);
         void RunCode_InstanceAddResource(const FScheduledOp&);
 
 		/** Return false in case of failure. */
@@ -410,6 +408,11 @@ namespace  UE::Mutable::Private
 			return LiveInstance->Cache->LoadMesh(From);
 		}
 
+    	inline TManagedPtr<const FLOD> LoadLOD(const FCacheAddress& From) const
+		{
+			return LiveInstance->Cache->LoadLOD(From);
+		}
+    	
     	inline TManagedPtr<const FSkeletalMesh> LoadSkeletalMesh(const FCacheAddress& From) const
 	    {
 			return LiveInstance->Cache->LoadSkeletalMesh(From);
@@ -488,6 +491,11 @@ namespace  UE::Mutable::Private
 		inline void StoreMesh(const FCacheAddress& To, const TManagedPtr<const FMesh>& Resource)
 		{
 			LiveInstance->Cache->StoreMesh(To, Resource);
+		}
+
+    	inline void StoreLOD(const FCacheAddress& To, TManagedPtr<const FLOD> Resource)
+		{
+			LiveInstance->Cache->StoreLOD(To, Resource);
 		}
 
     	inline void StoreSkeletalMesh(const FCacheAddress& To, TManagedPtr<const FSkeletalMesh> Resource)
@@ -607,9 +615,6 @@ namespace  UE::Mutable::Private
 		const FProgram& Program;
 		const FParameters& Parameters;
     	
-    public:
-		uint32 LODMask = 0;
-
     	TSharedPtr<FExternalResourceProvider> ExternalResourceProvider;
     
     private:

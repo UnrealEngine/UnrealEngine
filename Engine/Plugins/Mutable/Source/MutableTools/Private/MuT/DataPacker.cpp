@@ -2,6 +2,7 @@
 
 #include "MuT/DataPacker.h"
 
+#include "ASTOpSkeletalMeshNew.h"
 #include "Containers/Array.h"
 #include "HAL/PlatformCrt.h"
 #include "HAL/UnrealMemory.h"
@@ -14,6 +15,7 @@
 #include "MuR/Operations.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
+#include "MuT/ASTOpLODNew.h"
 #include "MuT/ASTOpConstantResource.h"
 #include "MuT/ASTOpConstantColor.h"
 #include "MuT/ASTOpImageCompose.h"
@@ -23,7 +25,6 @@
 #include "MuT/ASTOpImageMultiLayer.h"
 #include "MuT/ASTOpImagePlainColor.h"
 #include "MuT/ASTOpImageDisplace.h"
-#include "MuT/ASTOpInstanceAdd.h"
 #include "MuT/ASTOpMeshExtractLayoutBlocks.h"
 #include "MuT/ASTOpMeshRemoveMask.h"
 #include "MuT/ASTOpMeshDifference.h"
@@ -444,18 +445,34 @@ namespace UE::Mutable::Private
 				break;
 			}
 
-            case EOpType::IN_ADDMESH:
+            case EOpType::SK_NEW:
             {
 				bRecurse = false;
 
-				const ASTOpInstanceAdd* op = static_cast<const ASTOpInstanceAdd*>(node.get());
+				const ASTOpSkeletalMeshNew* Op = static_cast<const ASTOpSkeletalMeshNew*>(node.get());
 
-                RecurseWithState( op->instance.child(), CurrentSemantics );
-
-                uint64 NewState = GetDefaultState();
-                RecurseWithState( op->value.child(), NewState );
+				for (const ASTChild& LOD : Op->LODs)
+				{
+					RecurseWithState(LOD.child(), CurrentSemantics);
+				}
+					
                 break;
             }
+            	
+            case EOpType::LD_NEW:
+			{
+				bRecurse = false;
+
+				const ASTOpLODNew* Op = static_cast<const ASTOpLODNew*>(node.get());
+
+				for (const ASTChild& Mesh : Op->Meshes)
+				{
+					uint64 NewState = GetDefaultState();
+					RecurseWithState(Mesh.child(), NewState);
+				}
+				
+				break;
+			}
 
             default:
                 // Unhandled op, we may need everything? Recurse with current state?

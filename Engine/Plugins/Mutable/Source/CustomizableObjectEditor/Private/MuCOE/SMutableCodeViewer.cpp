@@ -1468,6 +1468,7 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 		case UE::Mutable::Private::EOpType::MI_CONDITIONAL:
 		case UE::Mutable::Private::EOpType::IS_CONDITIONAL:
 		case UE::Mutable::Private::EOpType::SK_CONDITIONAL:
+		case UE::Mutable::Private::EOpType::LD_CONDITIONAL:
 			{
 				uint32 ChildIndex = 0;
 			
@@ -1489,6 +1490,7 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 		case UE::Mutable::Private::EOpType::SK_SWITCH:
 		case UE::Mutable::Private::EOpType::IS_SWITCH:
 		case UE::Mutable::Private::EOpType::MI_SWITCH:
+		case UE::Mutable::Private::EOpType::LD_SWITCH:
 			{
 				uint32 ChildIndex = 0;
 
@@ -1761,9 +1763,43 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 				break;
 			}
 		
-		case UE::Mutable::Private::EOpType::IN_ADDMESH:
-		case UE::Mutable::Private::EOpType::IN_ADDSTRING:
-		case UE::Mutable::Private::EOpType::IN_ADDSURFACE:
+		case UE::Mutable::Private::EOpType::LD_NEW:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::FLODNewArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::FLODNewArgs>(Address);
+
+				const TArray<UE::Mutable::Private::FOperation::ADDRESS>& Meshes = InProgram.ConstantUInt32Lists[Args.Meshes];
+				for (int32 SectionIndex = 0; SectionIndex < Meshes.Num(); ++SectionIndex)
+				{
+					AddOpFunc(Address, Meshes[SectionIndex], FString::Printf(TEXT("section %i"), SectionIndex), ChildIndex);
+				}
+
+				break;
+			}
+	
+		case UE::Mutable::Private::EOpType::SK_NEW:
+			{
+				uint32 ChildIndex = 0;
+
+				UE::Mutable::Private::FOperation::FSkeletalMeshNewArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::FSkeletalMeshNewArgs>(Address);
+
+				const TArray<UE::Mutable::Private::FOperation::CONSTANT_NAME>& MaterialNames = InProgram.ConstantUInt32Lists[Args.MaterialSlotNames];
+				const TArray<UE::Mutable::Private::FOperation::ADDRESS>& Materials = InProgram.ConstantUInt32Lists[Args.MaterialSlotMaterials];
+				for (int32 MaterialIndex = 0; MaterialIndex < Materials.Num(); ++MaterialIndex)
+				{
+					AddOpFunc(Address, Materials[MaterialIndex], FString::Printf(TEXT("material %s"), *InProgram.ConstantNames[MaterialNames[MaterialIndex]].ToString()), ChildIndex);
+				}
+			
+				const TArray<UE::Mutable::Private::FOperation::ADDRESS>& LODs = InProgram.ConstantUInt32Lists[Args.LODs];
+				for (int32 LODIndex = 0; LODIndex < LODs.Num(); ++LODIndex)
+				{
+					AddOpFunc(Address, LODs[LODIndex], FString::Printf(TEXT("lod %i"), LODIndex), ChildIndex);
+				}
+
+				break;
+			}
+
 		case UE::Mutable::Private::EOpType::IN_ADDSKELETALMESH:
 			{
 				uint32 ChildIndex = 0;
@@ -1804,17 +1840,7 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 				break;
 			}
 	
-	case UE::Mutable::Private::EOpType::IN_ADDMATERIAL:
-		{
-			uint32 ChildIndex = 0;
-
-			UE::Mutable::Private::FOperation::InstanceAddMaterialArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::InstanceAddMaterialArgs>(Address);
-			AddOpFunc(Address, Args.Instance, TEXT("instance "), ChildIndex);
-			AddOpFunc(Address, Args.Material, TEXT("material "), ChildIndex);
-			break;
-		}
-	
-	case UE::Mutable::Private::EOpType::IM_COMPOSE:
+		case UE::Mutable::Private::EOpType::IM_COMPOSE:
 		{
 			uint32 ChildIndex = 0;
 
@@ -2841,18 +2867,6 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 				if (OperationType == UE::Mutable::Private::EOpType::ST_CONSTANT)
 				{
 					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ResourceConstantArgs>(OperationAddress).value;
-				}
-				else if (OperationType == UE::Mutable::Private::EOpType::IN_ADDSTRING)
-				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::FOperation::InstanceAddArgs>(OperationAddress).name;
-				}
-				else if (OperationType == UE::Mutable::Private::EOpType::IN_ADDMESH)
-				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::FOperation::InstanceAddArgs>(OperationAddress).name;
-				}
-				else if (OperationType == UE::Mutable::Private::EOpType::IN_ADDSURFACE)
-				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::FOperation::InstanceAddArgs>(OperationAddress).name;
 				}
 				else if (OperationType == UE::Mutable::Private::EOpType::IN_CONDITIONAL)
 				{

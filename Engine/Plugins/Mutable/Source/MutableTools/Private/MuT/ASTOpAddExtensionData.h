@@ -20,7 +20,8 @@ struct FProgram;
 class ASTOpAddExtensionData final : public ASTOp
 {
 public:
-
+	static const EOpType Type = EOpType::IN_ADDEXTENSIONDATA;
+		
 	ASTChild Instance;
 	ASTChild ExtensionData;
 
@@ -28,14 +29,14 @@ public:
 
 	ASTOpAddExtensionData();
 	ASTOpAddExtensionData(const ASTOpAddExtensionData&) = delete;
-	~ASTOpAddExtensionData();
+	virtual ~ASTOpAddExtensionData() override;
 
-	EOpType GetOpType() const override { return EOpType::IN_ADDEXTENSIONDATA; }
-	uint32 Hash() const override;
-	void ForEachChild(const TFunctionRef<void(ASTChild&)> F) override;
-	bool IsEqual(const ASTOp& OtherUntyped) const override;
-	Ptr<ASTOp> Clone(MapChildFuncRef MapChild) const override;
-	void Link(FProgram& Program, FLinkerOptions* Options) override;
+	virtual EOpType GetOpType() const override;
+	virtual uint32 Hash() const override;
+	virtual void ForEachChild(const TFunctionRef<void(ASTChild&)> F) override;
+	virtual bool IsEqual(const ASTOp& OtherUntyped) const override;
+	virtual Ptr<ASTOp> Clone(MapChildFuncRef MapChild) const override;
+	virtual void Link(FProgram& Program, FLinkerOptions* Options) override;
 };
 
 

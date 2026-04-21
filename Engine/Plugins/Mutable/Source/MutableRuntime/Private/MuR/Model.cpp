@@ -347,7 +347,7 @@ namespace UE::Mutable::Private
     }
 
 
-	uint32 FProgram::AddConstant(const FName& InName)
+	FOperation::CONSTANT_NAME FProgram::AddConstant(const FName& InName)
 	{
 		const FString NameString = InName.ToString().ToLower();
 		uint32 NameId = CityHash32(reinterpret_cast<const char*>(*NameString), NameString.Len() * sizeof(FString::ElementType));
@@ -364,7 +364,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	FOperation::ADDRESS FProgram::AddConstant(const TArray<FName>& NameList)
+	FOperation::CONSTANT_LIST_UINT32 FProgram::AddConstant(const TArray<FName>& NameList)
 	{
 		const int32 NumNames = NameList.Num();
 
