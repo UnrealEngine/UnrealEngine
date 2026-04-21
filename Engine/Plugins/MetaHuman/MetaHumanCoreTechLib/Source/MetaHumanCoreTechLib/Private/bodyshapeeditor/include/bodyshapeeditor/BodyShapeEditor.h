@@ -234,7 +234,7 @@ public:
 
     void UpdateMeasurementPoints(State& State) const;
 
-    void StateToDna(const State& State, dna::Writer* InOutDnaWriter, bool combinedBodyAndFace = false) const;
+    void StateToDna(const State& State, dna::Writer* InOutDnaWriter, bool combinedBodyAndFace = false, bool usePosedJoints = false) const;
 
     int NumJoints() const;
     void GetNeutralJointTransform(const State& State, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const;
@@ -281,6 +281,11 @@ public:
 
 private:
     void UpdateSkinningAndRBF(const Eigen::VectorXf& rawControls, const Eigen::VectorXf& joints, std::shared_ptr<BodyGeometry<float>> poseLogic, std::shared_ptr<BodyLogic<float>> poseGeometry) const;
+
+    //! Compute re-linearized RBF joint group values for posed DNA export.
+    //! Evaluates the Jacobian of WorldMatrices w.r.t. RBF controls at the current pose operating point
+    //! using central finite differences, then writes the result to the DNA writer.
+    void ComputePosedRBFJointGroups(const State& State, dna::Writer* InOutDnaWriter) const;
 
 private:
     struct Private;

@@ -5201,7 +5201,132 @@ void BodyShapeEditor::Solve(State& State, float priorWeight, const int /*iterati
     EvaluateState(State);
 }
 
-void BodyShapeEditor::StateToDna(const State& State, dna::Writer* InOutDnaWriter, bool combinedBodyAndFace) const
+void BodyShapeEditor::ComputePosedRBFJointGroups(const State& State, dna::Writer* InOutDnaWriter) const
+{
+    constexpr float rad2deg = float(180.0 / CARBON_PI);
+    const uint16_t numJoints = m->rigGeometry->NumJoints();
+    constexpr int dofPerJoint = 9;
+    const int numJointDOFs = numJoints * dofPerJoint;
+    const auto& jointHierarchy = m->rigGeometry->GetJointParentIndices();
+
+    // evaluate the rig at the current custom pose to get base joint values and RBF controls
+    const DiffData<float> baseJoints = m->poseLogic->EvaluateJoints(0, State.m->RawControls);
+    const DiffData<float> rbfControlsAtPose = m->rbfLogic->EvaluatePoseControlsFromJoints(baseJoints, true);
+    const Eigen::VectorXf c0 = rbfControlsAtPose.Value();
+    const int numRBFControls = static_cast<int>(c0.size());
+
+    // get the custom pose WorldMatrices as our reference point
+    const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& W0 = State.GetWorldMatrices();
+
+    // extract local-space 9-DOF joint deltas from world matrices relative to reference W0
+    // returns delta translations and delta Euler rotations (in radians) for each joint
+    auto extractLocalDeltaDOFs = [&](const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& W) -> Eigen::VectorXf
+    {
+        Eigen::VectorXf dofs = Eigen::VectorXf::Zero(numJointDOFs);
+        for (uint16_t ji = 0; ji < numJoints; ++ji)
+        {
+            // compute local transforms for both reference and perturbed
+            Eigen::Transform<float, 3, Eigen::Affine> localRef, localPerturbed;
+            const int parentIndex = jointHierarchy[ji];
+            if (parentIndex >= 0)
+            {
+                localRef = W0[parentIndex].inverse() * W0[ji];
+                localPerturbed = W[parentIndex].inverse() * W[ji];
+            }
+            else
+            {
+                localRef = W0[ji];
+                localPerturbed = W[ji];
+            }
+
+            // translation delta
+            Eigen::Vector3f dt = localPerturbed.translation() - localRef.translation();
+            dofs[ji * dofPerJoint + 0] = dt.x();
+            dofs[ji * dofPerJoint + 1] = dt.y();
+            dofs[ji * dofPerJoint + 2] = dt.z();
+
+            // rotation delta: extract relative rotation localRef^-1 * localPerturbed
+            Eigen::Matrix3f deltaR = localRef.linear().transpose() * localPerturbed.linear();
+            Eigen::Vector3f deltaEuler = RotationMatrixToEulerXYZ<float>(deltaR);
+            dofs[ji * dofPerJoint + 3] = deltaEuler.x();
+            dofs[ji * dofPerJoint + 4] = deltaEuler.y();
+            dofs[ji * dofPerJoint + 5] = deltaEuler.z();
+
+            // scale delta (typically zero for body, but compute for completeness)
+            // extract scale from linear part: scale = column norms of rotation-free part
+            // for small perturbations, approximate as identity
+            dofs[ji * dofPerJoint + 6] = 0.0f;
+            dofs[ji * dofPerJoint + 7] = 0.0f;
+            dofs[ji * dofPerJoint + 8] = 0.0f;
+        }
+        return dofs;
+    };
+
+    // compute finite-difference Jacobian
+    // J[numJointDOFs x numRBFControls] = ∂(localDeltaDOFs)/∂(rbfControls) at c0
+    Eigen::MatrixXf jacobian = Eigen::MatrixXf::Zero(numJointDOFs, numRBFControls);
+
+    constexpr float epsilon = 0.01f;
+
+    for (int k = 0; k < numRBFControls; ++k)
+    {
+        // positive perturbation
+        Eigen::VectorXf cPlus = c0;
+        cPlus[k] += epsilon;
+        const DiffData<float> rbfJointsPlus = m->poseLogic->EvaluateRbfJoints(0, DiffData<float>(cPlus));
+        const DiffData<float> twistedJointsPlus = m->twistSwingLogic->EvaluateJointsFromJoints(baseJoints + rbfJointsPlus);
+        BodyGeometry<float>::State geoStatePlus;
+        m->rigGeometry->EvaluateBodyGeometry(0, twistedJointsPlus, State.m->RawControls, geoStatePlus);
+        const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& WPlus = geoStatePlus.GetWorldMatrices();
+
+        // negative perturbation
+        Eigen::VectorXf cMinus = c0;
+        cMinus[k] -= epsilon;
+        const DiffData<float> rbfJointsMinus = m->poseLogic->EvaluateRbfJoints(0, DiffData<float>(cMinus));
+        const DiffData<float> twistedJointsMinus = m->twistSwingLogic->EvaluateJointsFromJoints(baseJoints + rbfJointsMinus);
+        BodyGeometry<float>::State geoStateMinus;
+        m->rigGeometry->EvaluateBodyGeometry(0, twistedJointsMinus, State.m->RawControls, geoStateMinus);
+        const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& WMinus = geoStateMinus.GetWorldMatrices();
+
+        // central difference
+        Eigen::VectorXf dofsPlus = extractLocalDeltaDOFs(WPlus);
+        Eigen::VectorXf dofsMinus = extractLocalDeltaDOFs(WMinus);
+        jacobian.col(k) = (dofsPlus - dofsMinus) / (2.0f * epsilon);
+    }
+
+    // write the Jacobian as joint group values to DNA
+    for (std::uint16_t jg = 0; jg < m->jointGroupInputIndices.size(); ++jg)
+    {
+        CARBON_ASSERT(jg < m->jointGroupOutputIndices.size());
+        CARBON_ASSERT(jg < m->jointGroupLODs.size());
+        const auto& inputIndices = m->jointGroupInputIndices[jg];
+        const auto& outputIndices = m->jointGroupOutputIndices[jg];
+        const auto& lods = m->jointGroupLODs[jg];
+        std::vector<float> values;
+        values.reserve(inputIndices.size() * outputIndices.size());
+        for (const auto oi : outputIndices)
+        {
+            float multiplier = 1.0f;
+            if (oi % 9 > 2 && oi % 9 < 6) // rotations
+            {
+                multiplier = rad2deg;
+            }
+            for (const auto ii : inputIndices)
+            {
+                // map DNA input index to Jacobian column (RBF control index)
+                const int rbfControlIndex = ii - m->rbfControlOffset;
+                const float jacobianValue = (rbfControlIndex >= 0 && rbfControlIndex < numRBFControls) ? jacobian(oi, rbfControlIndex) : 0.0f;
+                values.push_back(jacobianValue * multiplier);
+            }
+        }
+        InOutDnaWriter->setJointGroupValues(jg, values.data(), static_cast<std::uint32_t>(values.size()));
+        InOutDnaWriter->setJointGroupInputIndices(jg, inputIndices.data(), static_cast<std::uint16_t>(inputIndices.size()));
+        InOutDnaWriter->setJointGroupOutputIndices(jg, outputIndices.data(), static_cast<std::uint16_t>(outputIndices.size()));
+        InOutDnaWriter->setJointGroupLODs(jg, lods.data(), static_cast<std::uint16_t>(lods.size()));
+    }
+}
+
+void BodyShapeEditor::StateToDna(const State& State, dna::Writer* InOutDnaWriter, bool combinedBodyAndFace, bool usePosedJoints) const
 {
     std::vector<SparseMatrix<float>> vertexInfluenceWeights;
     GetVertexInfluenceWeights(State, vertexInfluenceWeights);
@@ -5296,7 +5421,7 @@ void BodyShapeEditor::StateToDna(const State& State, dna::Writer* InOutDnaWriter
         return jointHierarchy[jointIndex];
     };
 
-    const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& jointMatrices = State.GetJointBindMatrices();
+    const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& jointMatrices = usePosedJoints ? State.GetWorldMatrices() : State.GetJointBindMatrices();
 
     for (std::uint16_t jointIndex = 0; jointIndex < numJoints; jointIndex++)
     {
@@ -5321,31 +5446,38 @@ void BodyShapeEditor::StateToDna(const State& State, dna::Writer* InOutDnaWriter
 
     if (m->rbfPCA.mods.size() > 0)
     {
-        auto rbfMatrix = m->rbfPCA.calculateResult(State.m->GuiControls(m->globalIndices));
-        for (std::uint16_t jg = 0; jg < m->jointGroupInputIndices.size(); ++jg)
+        if (usePosedJoints)
         {
-            assert(jg < m->jointGroupOutputIndices.size());
-            assert(jg < m->jointGroupLODs.size());
-            const auto& inputIndices = m->jointGroupInputIndices[jg];
-            const auto& outputIndices = m->jointGroupOutputIndices[jg];
-            const auto& lods = m->jointGroupLODs[jg];
-            std::vector<float> values;
-            values.reserve(inputIndices.size() * outputIndices.size());
-            for (const auto oi : outputIndices)
-            {
-                float multiplier = 1.0f;
-                if (oi % 9 > 2 && oi % 9 < 6){
-                    multiplier = rad2deg;
-                }
-                for (const auto ii : inputIndices)
-                {
-                    values.push_back(rbfMatrix.coeff(oi, ii - m->rbfControlOffset) * multiplier);
-                }
-            }
-            InOutDnaWriter->setJointGroupValues(jg, values.data(), static_cast<std::uint32_t>(values.size()));
-            InOutDnaWriter->setJointGroupInputIndices(jg, inputIndices.data(), static_cast<std::uint16_t>(inputIndices.size()));
-            InOutDnaWriter->setJointGroupOutputIndices(jg, outputIndices.data(), static_cast<std::uint16_t>(outputIndices.size()));
-            InOutDnaWriter->setJointGroupLODs(jg, lods.data(), static_cast<std::uint16_t>(lods.size()));
+            ComputePosedRBFJointGroups(State, InOutDnaWriter);
+        }
+        else
+        {
+            auto rbfMatrix = m->rbfPCA.calculateResult(State.m->GuiControls(m->globalIndices));
+            for (std::uint16_t jg = 0; jg < m->jointGroupInputIndices.size(); ++jg)
+			{
+				assert(jg < m->jointGroupOutputIndices.size());
+				assert(jg < m->jointGroupLODs.size());
+				const auto& inputIndices = m->jointGroupInputIndices[jg];
+				const auto& outputIndices = m->jointGroupOutputIndices[jg];
+				const auto& lods = m->jointGroupLODs[jg];
+				std::vector<float> values;
+				values.reserve(inputIndices.size() * outputIndices.size());
+				for (const auto oi : outputIndices)
+				{
+					float multiplier = 1.0f;
+					if (oi % 9 > 2 && oi % 9 < 6){
+						multiplier = rad2deg;
+					}
+					for (const auto ii : inputIndices)
+					{
+						values.push_back(rbfMatrix.coeff(oi, ii - m->rbfControlOffset) * multiplier);
+					}
+				}
+				InOutDnaWriter->setJointGroupValues(jg, values.data(), static_cast<std::uint32_t>(values.size()));
+				InOutDnaWriter->setJointGroupInputIndices(jg, inputIndices.data(), static_cast<std::uint16_t>(inputIndices.size()));
+				InOutDnaWriter->setJointGroupOutputIndices(jg, outputIndices.data(), static_cast<std::uint16_t>(outputIndices.size()));
+				InOutDnaWriter->setJointGroupLODs(jg, lods.data(), static_cast<std::uint16_t>(lods.size()));
+			}
         }
     }
 }

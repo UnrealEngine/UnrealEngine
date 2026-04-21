@@ -481,7 +481,7 @@ void UMetaHumanCharacterEditorMeshImportTool::ExportStateToDNA()
 
 	SlowTask.EnterProgressFrame(1.0f, LOCTEXT("ConvertingStateToDNA", "Converting state to DNA format..."));
 
-	TSharedRef<IDNAReader> PosedDNA = PosedBodyState->StateToDna(BaseDNA->Unwrap(), /*bIsCombined=*/true);
+	TSharedRef<IDNAReader> PosedDNA = PosedBodyState->StateToDna(BaseDNA->Unwrap(), /*bIsCombined=*/true, /*bUsePosedJoints*/ true);
 
 	SlowTask.EnterProgressFrame(1.0f, LOCTEXT("ShowingSaveDialog", "Waiting for save location..."));
 
