@@ -68,7 +68,7 @@ namespace PV::ImportHelper
 	void AddDynamicMeshVerticesToCollection(
 		const UE::Geometry::FDynamicMesh3& DynamicMesh,
 		const FBooleanVertexAttribute& Filter,
-		const FVector& VertexOffset,
+		const FTransform& VertexOffset,
 		FManagedArrayCollection& InOutCollection,
 		const FName TargetGroupName,
 		const FName TargetAttributeName

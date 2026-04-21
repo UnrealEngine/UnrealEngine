@@ -1601,7 +1601,7 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 		AddDynamicMeshVerticesToCollection(
 			DynamicMesh,
 			EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-			VisualizationOffset,
+			FTransform(VisualizationOffset),
 			Output.VisualizationCollection,
 			PVImportNames::TipVisualizationGroup,
 			PVImportNames::TipVisualizationAttribute

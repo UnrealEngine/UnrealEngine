@@ -28,6 +28,9 @@ struct FPVImportTexture2DPlantSettings
 
 	UPROPERTY(EditAnywhere, Category = "Plant Settings")
 	float Rotation = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Plant Settings")
+	float Scale = 100.f;
 };
 
 USTRUCT(BlueprintType)
@@ -60,9 +63,6 @@ struct FPVImportTexture2DParams
 	
 	UPROPERTY(EditAnywhere, Category = "Texture", meta=(ClampMin=0, ClampMax=1, UIMin=0, UIMax=1))
 	float WhiteLevel = 0.01;
-
-	UPROPERTY(EditAnywhere, Category = "Plant Geneneration")
-	float Scale = 100.f;
 
 	UPROPERTY(EditAnywhere, Category = "Plant Geneneration")
 	TArray<FPVImportTexture2DPlantSettings> PlantSettings;
