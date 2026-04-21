@@ -37,6 +37,6 @@ private:
 	FRWLock PendingRemoveRequestLock;
 	FDelegateHandle OnDownloadCompletedHandle;
 	FDelegateHandle OnDownloadMetricsExtendedHandle;
-	void OnDownloadCompleted(const uint64 DownloadId, const bool bSuccess);
+	void OnDownloadCompletedExtended(const uint64 DownloadId, EBackgroundHttpRequestCompletionResult Result);
 	void OnDownloadMetricsExtended(const uint64 DownloadId, const FBackgroundHttpRequestMetricsExtended MetricsExtended);
 };

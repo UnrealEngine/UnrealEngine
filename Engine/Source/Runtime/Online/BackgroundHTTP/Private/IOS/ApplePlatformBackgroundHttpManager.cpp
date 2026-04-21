@@ -23,7 +23,7 @@ FApplePlatformBackgroundHttpManager::FApplePlatformBackgroundHttpManager()
 	, PendingRemoveRequests()
 	, PendingRemoveRequestLock()
 {
-	OnDownloadCompletedHandle = FBackgroundURLSessionHandler::OnDownloadCompleted.AddRaw(this, &FApplePlatformBackgroundHttpManager::OnDownloadCompleted);
+	OnDownloadCompletedHandle = FBackgroundURLSessionHandler::OnDownloadCompletedExtended.AddRaw(this, &FApplePlatformBackgroundHttpManager::OnDownloadCompletedExtended);
 	OnDownloadMetricsExtendedHandle = FBackgroundURLSessionHandler::OnDownloadMetricsExtended.AddRaw(this, &FApplePlatformBackgroundHttpManager::OnDownloadMetricsExtended);
 	
 	FBackgroundURLSessionHandler::CleanupOldTempDownloads();
@@ -31,7 +31,7 @@ FApplePlatformBackgroundHttpManager::FApplePlatformBackgroundHttpManager()
 
 FApplePlatformBackgroundHttpManager::~FApplePlatformBackgroundHttpManager()
 {
-	FBackgroundURLSessionHandler::OnDownloadCompleted.Remove(OnDownloadCompletedHandle);
+	FBackgroundURLSessionHandler::OnDownloadCompletedExtended.Remove(OnDownloadCompletedHandle);
 	FBackgroundURLSessionHandler::OnDownloadMetricsExtended.Remove(OnDownloadMetricsExtendedHandle);
 }
 
@@ -191,7 +191,7 @@ bool FApplePlatformBackgroundHttpManager::Tick(float DeltaTime)
 	return true;
 }
 
-void FApplePlatformBackgroundHttpManager::OnDownloadCompleted(const uint64 DownloadId, const bool bSuccess)
+void FApplePlatformBackgroundHttpManager::OnDownloadCompletedExtended(const uint64 DownloadId, EBackgroundHttpRequestCompletionResult Result)
 {
 	// Assuming this function will be called rarily (once a few seconds) and overall amount of downloads is limited (<500),
 	// it's then faster to just iterate over array to find the corresponding request.
@@ -204,7 +204,7 @@ void FApplePlatformBackgroundHttpManager::OnDownloadCompleted(const uint64 Downl
 		{
 			if (Request->GetInternalDownloadId() == DownloadId)
 			{
-				Request->NotifyNotificationObjectOfComplete(bSuccess);
+				Request->NotifyNotificationObjectOfComplete(Result);
 				return;
 			}
 		}

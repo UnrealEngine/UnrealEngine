@@ -276,6 +276,11 @@ public:
 	* Destructor for overrides 
 	*/
 	virtual ~IBackgroundHttpRequest() = default;
+	
+	/**
+	 * Returns whether or not this request has seen an out of disk space error at least once.
+	 */
+	virtual bool HasSeenOutOfDiskSpaceError() const { return false; }
 
 #if !UE_BUILD_SHIPPING
 	/**
