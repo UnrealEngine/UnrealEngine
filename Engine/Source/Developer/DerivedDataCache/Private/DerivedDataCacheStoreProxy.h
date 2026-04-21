@@ -27,6 +27,7 @@ public:
 	{
 		check(!InnerStore);
 		InnerStore.Reset(CacheStore);
+		InnerStoreName = Name;
 		OuterOwner.Add(Name, this, Flags);
 	}
 
@@ -40,6 +41,8 @@ public:
 	{
 		check(CacheStore == InnerStore.Get());
 		OuterOwner.RemoveNotSafe(this);
+		InnerStore.Reset();
+		InnerStoreName.Reset();
 	}
 
 	bool HasAllFlags(ECacheStoreFlags Flags) const final
@@ -100,9 +103,16 @@ protected:
 		return InnerStore.Get();
 	}
 
+	const FSharedString& GetInnerStoreName() const
+	{
+		check(InnerStore);
+		return InnerStoreName;
+	}
+
 private:
 	ICacheStoreOwner& OuterOwner;
 	TUniquePtr<ILegacyCacheStore> InnerStore;
+	FSharedString InnerStoreName;
 };
 
 } // UE::DerivedData
