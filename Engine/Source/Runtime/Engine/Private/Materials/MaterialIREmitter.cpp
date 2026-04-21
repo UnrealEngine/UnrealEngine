@@ -1966,13 +1966,12 @@ static T FoldScalarOperator(FEmitter& Emitter, EOperator Operator, T A, T B, T C
 	}
 }
 
-// It tries to apply a known identity of specified operator, e.g. "x + 0 = x ? x ? R".
-// If it returns a value, the operation has been "folded" and the returned value is the
-// result (in the example above, it would return "x").
-// If it returns null, the end result could not be inferred, but the operator could have
-// still been changed to some other (with lower complexity). For example "clamp(x, 0, 1)"
-// will change to "saturate(x)".
-static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef& A, FValueRef& B, FValueRef& C, FType ResultType)
+// Tries to apply a known identity of the specified operator, e.g. "x + 0 = x".
+// If it returns a value, the operation has been simplified and the returned value is
+// the result (in the example above, it would return "x").
+// If it returns null, no simplification was possible and the caller should emit the
+// original operator.
+static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef A, FValueRef B, FValueRef C, FType ResultType)
 {
 	switch (Op)
 	{
@@ -1980,7 +1979,6 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 		case UO_Length:
 			if (A->Type.GetPrimitive().IsScalar())
 			{
-				Op = UO_Abs;
 				return Emitter.Abs(A);
 			}
 			break;
@@ -2045,10 +2043,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 		case BO_MatrixMultiply:
 			if (ResultType.IsScalar())
 			{
-				Op = BO_Dot;
-
-				// The dot could be simplified further, from dot to multiply if A and B are scalars.
-				return TrySimplifyOperator(Emitter, Op, A, B, C, ResultType);
+				return Emitter.Dot(A, B);
 			}
 			break;
 
@@ -2131,8 +2126,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			if (A->Type.IsScalar())
 			{
 				check(B->Type.IsScalar());
-				Op = BO_Multiply;
-				return TrySimplifyOperator(Emitter, Op, A, B, C, ResultType);
+				return Emitter.Multiply(A, B);
 			}
 			if (A->AreAllNearlyZero() || B->AreAllNearlyZero())
 			{
@@ -2161,9 +2155,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 		case TO_Clamp:
 			if (B->AreAllNearlyZero() && C->AreAllNearlyOne())
 			{
-				Op = UO_Saturate;
-				B = {};
-				C = {};
+				return Emitter.Saturate(A);
 			}
 			else if (B == C)
 			{
@@ -2245,7 +2237,7 @@ static FValueRef TryFoldOperatorScalar(FEmitter& Emitter, EOperator Op, FValueRe
 {
 	TOptional<FPrimitive> PrimitiveType = A->Type.AsPrimitive();
 
-	// Try to simplify the operator. This could potentially change Op, A, B and C.
+	// Try to simplify the operator.
 	if (FValueRef Simplified = TrySimplifyOperator(Emitter, Op, A, B, C, ResultType))
 	{
 		return Simplified;
@@ -2847,7 +2839,18 @@ static void MarkUniformIfSupportedPreshaderOperator(FOperator& Proto)
 // 	op(v, w) == [op(v_0, w_0), ..., op(v_n, w_n)]
 static bool IsComponentwiseOperator(EOperator Op)
 {
-	return Op != BO_Dot && Op != BO_Cross && Op != BO_MatrixMultiply && Op != UO_Length;
+	switch (Op)
+	{
+		case UO_Length:
+		case UO_Transpose:
+		case BO_Cross:
+		case BO_Distance:
+		case BO_Dot:
+		case BO_MatrixMultiply:
+			return false;
+		default:
+			return true;
+	}
 }
 
 // Tries to fold the operator by applying the operator componentwise on arguments components.
@@ -3003,7 +3006,7 @@ static MIR::TDouble ConstantDotDouble(TArrayView<FConstant*> AComponents, TArray
 // If the operator could not be folded in any way, it returns nullptr.
 static FValueRef TryFoldOperator(FEmitter& Emitter, EOperator Op, FValueRef A, FValueRef B, FValueRef C, FType ResultType)
 {
-	// First, try to apply some operator identity to simplify the operator.
+	// First, try to simplify the operator.
 	if (FValueRef Simplified = TrySimplifyOperator(Emitter, Op, A, B, C, ResultType))
 	{
 		return Simplified;
