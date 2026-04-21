@@ -94,6 +94,7 @@ bool FPCGDownsampleTextureElement::ExecuteInternal(FPCGContext* InContext) const
 			OutputInfo.Transform = InputTexture2D->GetTransform();
 			OutputInfo.Filter = InputTexture2D->Filter;
 			OutputInfo.ArraySize = InputTexture2D->GetArraySize();
+			OutputInfo.bIsArray = InputTexture2D->IsA<UPCGTexture2DArrayData>();
 
 			FIntPoint Resolution = InputTexture2D->GetResolution();
 
@@ -208,7 +209,7 @@ bool FPCGDownsampleTextureElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		for (FPCGDownsampleTextureContext::FTextureOutputInfo& OutputInfo : Context->TextureOutputInfo)
 		{
-			if (OutputInfo.ArraySize == 1)
+			if (!OutputInfo.bIsArray)
 			{
 				OutputInfo.OutputData = FPCGContext::NewObject_AnyThread<UPCGTextureData>(Context);
 				OutputInfo.OutputData->Filter = OutputInfo.Filter;
