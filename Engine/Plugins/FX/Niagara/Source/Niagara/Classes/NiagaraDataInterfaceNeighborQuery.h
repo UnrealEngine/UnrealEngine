@@ -86,7 +86,7 @@ class UNiagaraDataInterfaceNeighborQuery : public UNiagaraDataInterfaceGrid3D
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Grid")
+	UPROPERTY(EditAnywhere, Category = "Grid", AdvancedDisplay)
 	uint32 MaxCellsPerParticle;
 
 	/** Skip prefix sum and scatter passes — only the histogram is computed.
