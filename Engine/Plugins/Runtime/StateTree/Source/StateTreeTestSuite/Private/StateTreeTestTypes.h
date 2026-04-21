@@ -358,6 +358,9 @@ struct FTestTask_PrintValueInstanceData
 
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	int32 Value = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Output")
+	int32 OutputValue = 0;
 	
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	TArray<int32> ArrayValue;
