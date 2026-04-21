@@ -42,7 +42,7 @@ struct FDaySequenceCollectionEntry
 	bool bEnableHierarchicalBlending = true;
 };
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, BlueprintType)
 class UDaySequenceCollectionAsset : public UDataAsset
 {
 	GENERATED_BODY()

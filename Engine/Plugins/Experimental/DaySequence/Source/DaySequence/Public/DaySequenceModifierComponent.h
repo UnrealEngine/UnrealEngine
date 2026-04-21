@@ -176,6 +176,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Day Sequence")
 	DAYSEQUENCE_API void DisableComponent();
 
+	/**
+	 * Rebuilds this component's subsections in the root sequence from the current UserDaySequence/DaySequenceCollections.
+	 * Call after swapping collection assets at runtime.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Day Sequence")
+	DAYSEQUENCE_API void ReinitializeSubSequences();
+
 	/** Sets the user day sequence. This must be a user created asset. */
 	DAYSEQUENCE_API void SetUserDaySequence(UDaySequence* InDaySequence);
 	DAYSEQUENCE_API UDaySequence* GetUserDaySequence() const;
@@ -218,6 +225,7 @@ public:
 
 	void EmptyVolumeShapeComponents();
 	void AddVolumeShapeComponent(const FComponentReference& InShapeReference);
+	DAYSEQUENCE_API TArray<UShapeComponent*> GetVolumeShapeComponents() const;
 
 	FOnPostEnableModifier& GetOnPostEnableModifier();
 
@@ -255,8 +263,6 @@ protected:
 	
 	bool CanBeEnabled() const;
 
-	TArray<UShapeComponent*> GetVolumeShapeComponents() const;
-	
 	void SetInitialTimeOfDay();
 
 	/* Called to properly update the mute states of all managed subsections. */
@@ -293,7 +299,7 @@ protected:
 	TObjectPtr<UDaySequenceCollectionAsset> DaySequenceCollection;
 	
 	/** The user provided collection. This is an alternative to UserDaySequence. */
-	UPROPERTY(EditAnywhere, Category="Day Sequence", meta=(EditCondition="bUseCollection", EditConditionHides, DisplayAfter="bUseCollection"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Day Sequence", meta=(EditCondition="bUseCollection", EditConditionHides, DisplayAfter="bUseCollection"))
 	TArray<TObjectPtr<UDaySequenceCollectionAsset>> DaySequenceCollections;
 
 	UPROPERTY(Instanced, Transient)
