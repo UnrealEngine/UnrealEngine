@@ -2,28 +2,43 @@
 
 #include "QuixelImportWorkflow.h"
 
+#include "AssetToolsModule.h"
 #include "FabDownloader.h"
 #include "FabLog.h"
-#include "NotificationProgressWidget.h"
+#include "FileHelpers.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 
 #include "Engine/StaticMesh.h"
-
-#include "Framework/Notifications/NotificationManager.h"
 
 #include "Importers/QuixelGLTFImporter.h"
 
 #include "HAL/PlatformFileManager.h"
 
 #include "Materials/Material.h"
-#include "Materials/MaterialInstance.h"
-#include "Materials/MaterialParameters.h"
+#include "Pipelines/InterchangeMegascansPipeline.h"
+#include "Serialization/ArchiveReplaceObjectRef.h"
 
 #include "Utilities/AssetUtils.h"
 #include "Utilities/FabAssetsCache.h"
 #include "Utilities/FabLocalAssets.h"
 #include "Utilities/QuixelAssetTypes.h"
 
-#include "Widgets/Notifications/SNotificationList.h"
+// Version of the parent materials shipped with this plugin build.
+// Bump the major version for any breaking change to the material hierarchy.
+static const FString CurrentMaterialVersion = TEXT("1.0.0");
+static const FString FabPluginMount = TEXT("/Fab/");
+static const FString GameDestRoot   = TEXT("/Game");
+
+// Returns the major version number from a "MAJOR.MINOR.PATCH" string.
+static int32 GetMajorVersion(const FString& Version)
+{
+	int32 DotIndex;
+	if (Version.FindChar(TEXT('.'), DotIndex))
+	{
+		return FCString::Atoi(*Version.Left(DotIndex));
+	}
+	return FCString::Atoi(*Version);
+}
 
 FString ExtractTierNameFromFilename(const FString& FileName)
 {
@@ -124,8 +139,183 @@ void FQuixelImportWorkflow::OnContentDownloadProgress(const FFabDownloadRequest*
 	SetDownloadNotificationProgress(DownloadStats.PercentComplete);
 }
 
+// Convert "/Fab/Materials/..." -> "/Game/Fab/Materials/..."
+static FString MakeDestPackagePath(const FString& SourcePackagePath, const FString& PluginMount, const FString& DestRoot)
+{
+	// SourcePackagePath is "/Fab/Materials"
+	FString Relative = SourcePackagePath;
+	Relative.RemoveFromStart(PluginMount); // becomes "Materials"
+	// Keep the plugin name as a folder to avoid collisions
+	const FString PluginFolderName = PluginMount.Mid(1, PluginMount.Len() - 2); // "/Fab/" -> "Fab"
+	return DestRoot / PluginFolderName / Relative; // "/Game/Fab/Materials"
+}
+
+static void GatherDependencies(const IAssetRegistry& AssetRegistry, const FName& PackageName, TSet<FName>& OutPackages)
+{
+	TArray<FName> Deps;
+	FAB_LOG("GatherDependencies for %s", *PackageName.ToString());
+	AssetRegistry.GetDependencies(
+		PackageName,
+		Deps,
+		UE::AssetRegistry::EDependencyCategory::Package,
+		UE::AssetRegistry::EDependencyQuery::NoRequirements
+	);
+	for (const FName& Dep : Deps)
+	{
+		const FString DepStr = Dep.ToString();
+		if (DepStr.StartsWith(FabPluginMount))
+		{
+			bool bAlreadyInSet = false;
+			OutPackages.Add(Dep, &bAlreadyInSet);
+			if (!bAlreadyInSet)
+			{
+				FAB_LOG("Dependency: %s", *DepStr);
+				GatherDependencies(AssetRegistry, Dep, OutPackages);
+			}
+		}
+	}
+}
+
+// Gathers the source->dest package remap for one material and all its /Fab/ dependencies.
+// Returns the pre-computed destination object path (e.g. "/Game/Fab/Materials/Standard/M_MS_Base.M_MS_Base").
+static FString CollectMaterialPackages(
+	const IAssetRegistry& AssetRegistry,
+	const TSoftObjectPtr<UMaterialInterface>& Material,
+	TMap<FString, FString>& InOutPackageRemap)
+{
+	const FSoftObjectPath SourceObjectPath = Material.ToSoftObjectPath();
+	const FName SourcePackageFName = SourceObjectPath.GetLongPackageFName();
+	const FString SourcePackageName = SourcePackageFName.ToString();
+	const FString SourceAssetName = SourceObjectPath.GetAssetName();
+
+	FAB_LOG("CollectMaterialPackages: %s", *SourcePackageName);
+
+	TSet<FName> DependencyPackages;
+	GatherDependencies(AssetRegistry, SourcePackageFName, DependencyPackages);
+
+	auto AddToRemap = [&](const FString& SrcPkg)
+		{
+			if (InOutPackageRemap.Contains(SrcPkg))
+			{
+				return;  
+			}
+
+			const FString SrcFolder  = FPackageName::GetLongPackagePath(SrcPkg);
+			const FString DestFolder = MakeDestPackagePath(SrcFolder, FabPluginMount, GameDestRoot);
+			InOutPackageRemap.Add(SrcPkg, DestFolder / FPackageName::GetShortName(SrcPkg));
+		};
+
+	for (const FName& Dep : DependencyPackages)
+	{
+		AddToRemap(Dep.ToString());
+	}
+
+	AddToRemap(SourcePackageName);
+
+	const FString SrcFolder  = FPackageName::GetLongPackagePath(SourcePackageName);
+	const FString DestFolder = MakeDestPackagePath(SrcFolder, FabPluginMount, GameDestRoot);
+	return DestFolder / FPackageName::GetShortName(SourcePackageName) + TEXT(".") + SourceAssetName;
+}
+
+void FQuixelImportWorkflow::CopyMaterialsToProject()
+{
+	if (TObjectPtr<UMegascansMaterialParentSettings> Settings = GetMutableDefault<UMegascansMaterialParentSettings>())
+	{
+		FString ProjectMaterialsPath = FPaths::ProjectContentDir() / TEXT("Fab/Materials");
+
+		if (IFileManager::Get().DirectoryExists(*ProjectMaterialsPath))
+		{
+			const FString& StoredVersion = Settings->CopiedMaterialVersion;
+			if (!StoredVersion.IsEmpty() && GetMajorVersion(StoredVersion) != GetMajorVersion(CurrentMaterialVersion))
+			{
+				FAB_LOG("Fab material version mismatch: project materials are version %s, plugin ships version %s. This is a breaking change.", *StoredVersion, *CurrentMaterialVersion);
+			}
+			else
+			{
+				FAB_LOG("%s already exists", *ProjectMaterialsPath);
+			}
+			return;
+		}
+
+		FAB_LOG("Copying Fab parent materials to %s", *ProjectMaterialsPath);
+
+		FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
+		IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+
+		// Collect all packages and precompute dest paths
+		TMap<FString, FString> AllPackageRemap;
+
+		struct FMaterialDestPaths { FString Standard; FString VT; };
+		TMap<EMegascanMaterialType, FMaterialDestPaths> DestPaths;
+
+		for (const TPair<EMegascanMaterialType, FMegascanMaterialPair>& Parent : Settings->MaterialParents)
+		{
+		    FMaterialDestPaths& Paths = DestPaths.Add(Parent.Key);
+		    if (!Parent.Value.StandardMaterial.IsNull())
+		    {
+		        Paths.Standard = CollectMaterialPackages(AssetRegistry, Parent.Value.StandardMaterial, AllPackageRemap);
+		    }
+
+		    if (!Parent.Value.VTMaterial.IsNull())
+		    {
+		        Paths.VT = CollectMaterialPackages(AssetRegistry, Parent.Value.VTMaterial, AllPackageRemap);
+		    }
+		}
+
+		if (AllPackageRemap.IsEmpty())
+		{
+		    FAB_LOG_ERROR("No material packages found to copy.");
+		    return;
+		}
+
+		FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
+		IAssetTools& AssetTools = AssetToolsModule.Get();
+
+		const bool bOk = AssetTools.AdvancedCopyPackages(
+		    AllPackageRemap,
+		    /*bForceAutosave=*/true,
+		    /*bCopyOverAllDestinationOverlaps=*/true
+		);
+
+		if (!bOk)
+		{
+		    FAB_LOG_ERROR("AdvancedCopyPackages failed, parent materials not copied.");
+		    return;
+		}
+
+		 // Update MaterialParents with the copied dest paths.
+		 bool bModified = false;
+		 for (TPair<EMegascanMaterialType, FMegascanMaterialPair>& Parent : Settings->MaterialParents)
+		 {
+		    if (const FMaterialDestPaths* Paths = DestPaths.Find(Parent.Key))
+		    {
+		        if (!Paths->Standard.IsEmpty())
+		        {
+					Parent.Value.StandardMaterial = Paths->Standard;
+					bModified = true;
+				}
+
+		        if (!Paths->VT.IsEmpty())
+				{
+					Parent.Value.VTMaterial = Paths->VT;
+					bModified = true;
+				}
+			}
+		}
+
+		if (bModified)
+		{
+			Settings->CopiedMaterialVersion = CurrentMaterialVersion;
+			Settings->SaveConfig();
+		}
+	}
+}
+
+
 void FQuixelImportWorkflow::ImportContent(const TArray<FString>& SourceFiles)
 {
+	CopyMaterialsToProject();
+
 	const FString SourceFile = SourceFiles[0];
 	const FString MetaFile   = SourceFiles[1];
 
