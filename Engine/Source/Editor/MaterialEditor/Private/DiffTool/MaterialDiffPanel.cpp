@@ -23,6 +23,7 @@
 #include "SMaterialEditorViewport.h"
 #include "SMyBlueprint.h"
 #include "Widgets/Layout/SBox.h"
+#include "MaterialEditorUtilities.h"
 
 #define LOCTEXT_NAMESPACE "MaterialDiffPanel"
 
@@ -402,33 +403,13 @@ void FMaterialDiffPanel::SetViewportToDisplay()
 	// See FMaterialEditor::InitMaterialEditor
 	if (MaterialGraph->MaterialFunction && MaterialGraph->Material)
 	{
-		bool bSetPreviewExpression = false;
-		UMaterialExpressionFunctionOutput* FirstOutput = nullptr;
-		for (int32 ExpressionIndex = MaterialGraph->Material->GetExpressions().Num() - 1; ExpressionIndex >= 0; ExpressionIndex--)
+		TConstArrayView<TObjectPtr<UMaterialExpression>> MaterialExpressions = MaterialGraph->Material->GetExpressions();
+		FMaterialEditorUtilities::SetupMFExpressionsForPreview(MaterialExpressions, MaterialGraph->Material);
+		UMaterialExpressionFunctionOutput* PreviewOutput = FMaterialEditorUtilities::GetCurrentMFPreviewOutput(MaterialExpressions);
+
+		if (PreviewOutput)
 		{
-			UMaterialExpression* Expression = MaterialGraph->Material->GetExpressions()[ExpressionIndex];
-
-			// Setup the expression to be used with the preview material instead of the function
-			Expression->Function = nullptr;
-			Expression->Material = MaterialGraph->Material;
-
-			UMaterialExpressionFunctionOutput* FunctionOutput = Cast<UMaterialExpressionFunctionOutput>(Expression);
-			if (FunctionOutput)
-			{
-				FirstOutput = FunctionOutput;
-				if (FunctionOutput->bLastPreviewed)
-				{
-					bSetPreviewExpression = true;
-
-					// Preview the last output previewed
-					SetPreviewExpression(FunctionOutput);
-				}
-			}
-		}
-
-		if (!bSetPreviewExpression && FirstOutput)
-		{
-			SetPreviewExpression(FirstOutput);
+			SetPreviewExpression(PreviewOutput);
 		}
 	}
 }
@@ -502,6 +483,12 @@ void FMaterialDiffPanel::SetPreviewExpression(UMaterialExpression* NewPreviewExp
 			{
 				ExpressionPreviewMaterial->MaterialDomain = MD_PostProcess;
 			}
+		}
+
+		// Unmark previous expression as last previewed
+		if (UMaterialExpressionFunctionOutput* PreviousPreviewed = Cast<UMaterialExpressionFunctionOutput>(PreviewExpression))
+		{
+			PreviousPreviewed->bLastPreviewed = false;
 		}
 
 		if (FunctionOutput)

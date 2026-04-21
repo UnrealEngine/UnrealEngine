@@ -340,30 +340,13 @@ void FMaterialInstanceEditor::InitEditorForMaterialFunction(UMaterialFunctionIns
 	}
 
 	// Set expressions to be used with preview material
-	bool bSetPreviewExpression = false;
-	UMaterialExpressionFunctionOutput* FirstOutput = NULL;
-	for (int32 ExpressionIndex = FunctionMaterialProxy->GetExpressions().Num() - 1; ExpressionIndex >= 0; --ExpressionIndex)
+	TConstArrayView<TObjectPtr<UMaterialExpression>> ProxyExpressions = FunctionMaterialProxy->GetExpressions();
+	FMaterialEditorUtilities::SetupMFExpressionsForPreview(ProxyExpressions, FunctionMaterialProxy);
+	UMaterialExpressionFunctionOutput* PreviewOutput = FMaterialEditorUtilities::GetCurrentMFPreviewOutput(ProxyExpressions);
+
+	if (PreviewOutput)
 	{
-		UMaterialExpression* Expression = FunctionMaterialProxy->GetExpressions()[ExpressionIndex];
-		check(Expression);
-
-		Expression->Function = NULL;
-		Expression->Material = FunctionMaterialProxy;
-
-		if (UMaterialExpressionFunctionOutput* FunctionOutput = Cast<UMaterialExpressionFunctionOutput>(Expression))
-		{
-			FirstOutput = FunctionOutput;
-			if (FunctionOutput->bLastPreviewed)
-			{
-				bSetPreviewExpression = true;
-				FunctionOutput->ConnectToPreviewMaterial(FunctionMaterialProxy, 0);
-			}
-		}
-	}
-
-	if (!bSetPreviewExpression && FirstOutput)
-	{
-		FirstOutput->ConnectToPreviewMaterial(FunctionMaterialProxy, 0);
+		PreviewOutput->ConnectToPreviewMaterial(FunctionMaterialProxy, 0);
 	}
 
 	{

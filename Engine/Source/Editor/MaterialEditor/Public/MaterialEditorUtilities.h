@@ -261,6 +261,16 @@ public:
 	 */
 	static UE_API void RefreshPostProcessPreviewMaterials(UMaterialInterface* ExcludeMaterialInterface, bool bRedrawOnly = false);
 
+	/**
+	 * Prepares the given Material Function expressions to be used for previewing.
+	 */
+	static UE_API void SetupMFExpressionsForPreview(TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions, TObjectPtr<UMaterial> ParentMaterial);
+
+	/**
+	 *  Returns the expression that should be currently previewed or nullptr if none available.
+	 */
+	static UE_API class UMaterialExpressionFunctionOutput* GetCurrentMFPreviewOutput(TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions);
+
 private:
 
 	static UE_API void OpenSelectedParentEditor(UMaterialFunctionInterface* InMaterialFunction);

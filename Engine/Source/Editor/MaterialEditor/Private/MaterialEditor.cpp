@@ -725,13 +725,14 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 		Material->AssignExpressionCollection(MaterialFunction->GetExpressionCollection());
 		Material->bEnableNewHLSLGenerator = MaterialFunction->bEnableNewHLSLGenerator;
 		Material->bEnableNewHLSLGeneratorOverridden = MaterialFunction->bEnableNewHLSLGeneratorOverridden;
+		TConstArrayView<TObjectPtr<UMaterialExpression>> MaterialExpressions = Material->GetExpressions();
 
 		// Ensure there are no null entries
-		check(Material->GetExpressions().Find(nullptr) == INDEX_NONE);
+		check(MaterialExpressions.Find(nullptr) == INDEX_NONE);
 
-		if (Material->GetExpressions().Num() == 0)
+		if (MaterialExpressions.Num() == 0)
 		{
-			// If this is an empty function, create an output by default and start previewing it
+			// If this is an empty function, create an output by default
 			if (FocusedGraphEdPtr.IsValid())
 			{
 				check(!bMaterialDirty);
@@ -754,11 +755,17 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 						break;
 					}
 				}
-				UMaterialExpression* Expression;
+				const bool bAutoPreviewOutput = GetDefault<UMaterialEditorSettings>()->bAutoPreviewFunctionOutput;
+				UMaterialExpression* Expression = nullptr;
+
 				if (MaterialFunction->GetMaterialFunctionUsage() == EMaterialFunctionUsage::Default)
 				{
 					Expression = CreateNewMaterialExpression(UMaterialExpressionFunctionOutput::StaticClass(), OutputPlacement, false, true);
-					SetPreviewExpression(Expression);
+
+					if (bAutoPreviewOutput)
+					{
+						SetPreviewExpression(Expression);
+					}
 					// This shouldn't count as having dirtied the material, so reset the flag
 					bMaterialDirty = false;
 				}
@@ -766,7 +773,11 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 				{
 					Expression = CreateNewMaterialExpression(UMaterialExpressionMaterialLayerOutput::StaticClass(), OutputPlacement, false, true);
 					Expression->bCollapsed = true;
-					SetPreviewExpression(Expression);
+
+					if (bAutoPreviewOutput)
+					{
+						SetPreviewExpression(Expression);
+					}
 					// This shouldn't count as having dirtied the material, so reset the flag
 					bMaterialDirty = false;
 				}
@@ -831,33 +842,12 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 		}
 		else
 		{
-			bool bSetPreviewExpression = false;
-			UMaterialExpressionFunctionOutput* FirstOutput = NULL;
-			for (int32 ExpressionIndex = Material->GetExpressions().Num() - 1; ExpressionIndex >= 0; ExpressionIndex--)
+			FMaterialEditorUtilities::SetupMFExpressionsForPreview(MaterialExpressions, Material);
+			UMaterialExpressionFunctionOutput* PreviewOutput = FMaterialEditorUtilities::GetCurrentMFPreviewOutput(MaterialExpressions);
+			
+			if (PreviewOutput)
 			{
-				UMaterialExpression* Expression = Material->GetExpressions()[ExpressionIndex];
-
-				// Setup the expression to be used with the preview material instead of the function
-				Expression->Function = NULL;
-				Expression->Material = Material;
-
-				UMaterialExpressionFunctionOutput* FunctionOutput = Cast<UMaterialExpressionFunctionOutput>(Expression);
-				if (FunctionOutput)
-				{
-					FirstOutput = FunctionOutput;
-					if (FunctionOutput->bLastPreviewed)
-					{
-						bSetPreviewExpression = true;
-
-						// Preview the last output previewed
-						SetPreviewExpression(FunctionOutput);
-					}
-				}
-			}
-
-			if (!bSetPreviewExpression && FirstOutput)
-			{
-				SetPreviewExpression(FirstOutput);
+				SetPreviewExpression(PreviewOutput);
 			}
 		}
 	}
@@ -2476,27 +2466,11 @@ void FMaterialEditor::RecenterEditor()
 
 	if (MaterialFunction)
 	{
-		bool bSetPreviewExpression = false;
-		UMaterialExpressionFunctionOutput* FirstOutput = NULL;
-		for (int32 ExpressionIndex = Material->GetExpressions().Num() - 1; ExpressionIndex >= 0; ExpressionIndex--)
-		{
-			UMaterialExpression* Expression = Material->GetExpressions()[ExpressionIndex];
+		UMaterialExpressionFunctionOutput* PreviewOutput = FMaterialEditorUtilities::GetCurrentMFPreviewOutput(Material->GetExpressions());
 
-			UMaterialExpressionFunctionOutput* FunctionOutput = Cast<UMaterialExpressionFunctionOutput>(Expression);
-			if (FunctionOutput)
-			{
-				FirstOutput = FunctionOutput;
-				if (FunctionOutput->bLastPreviewed)
-				{
-					bSetPreviewExpression = true;
-					FocusNode = FunctionOutput->GraphNode;
-				}
-			}
-		}
-
-		if (!bSetPreviewExpression && FirstOutput)
+		if (PreviewOutput)
 		{
-			FocusNode = FirstOutput->GraphNode;
+			FocusNode = PreviewOutput->GraphNode;
 		}
 	}
 	else
@@ -5816,6 +5790,12 @@ void FMaterialEditor::SetPreviewExpression(UMaterialExpression* NewPreviewExpres
 			{
 				ExpressionPreviewMaterial->MaterialDomain = MD_PostProcess;
 			}
+		}
+
+		// Unmark previous expression as last previewed
+		if (UMaterialExpressionFunctionOutput* PreviousPreviewed = Cast<UMaterialExpressionFunctionOutput>(PreviewExpression))
+		{
+			PreviousPreviewed->bLastPreviewed = false;
 		}
 
 		if (FunctionOutput)

@@ -114,6 +114,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = Wizard, meta=(AllowedClasses="/Script/UserAssetTagsEditor.TaggedAssetBrowserConfiguration"))
 	FSoftObjectPath MaterialInstanceWizardConfiguration;
 	
+	/** When opening a Material Function, automatically preview the last previewed output expression or first one found. */
+	UPROPERTY(config, EditAnywhere, Category = "Editor Defaults", meta = (DisplayName = "Auto Preview Material Function Output"))
+	bool bAutoPreviewFunctionOutput = true;
+
 	/**
 	Allow ignoring compilation errors of platform shaders and derived materials.
 	*/

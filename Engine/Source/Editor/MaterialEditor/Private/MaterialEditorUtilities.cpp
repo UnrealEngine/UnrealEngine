@@ -45,6 +45,7 @@
 #include "Materials/MaterialFunctionInstance.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "MaterialEditor/PreviewMaterial.h"
+#include "MaterialEditorSettings.h"
 
 #define LOCTEXT_NAMESPACE "MaterialEditorUtilities"
 
@@ -977,6 +978,63 @@ void FMaterialEditorUtilities::RefreshPostProcessPreviewMaterials(UMaterialInter
 			}
 		}
 	}
+}
+
+
+void FMaterialEditorUtilities::SetupMFExpressionsForPreview(TConstArrayView<TObjectPtr<UMaterialExpression>> InExpressions, TObjectPtr<UMaterial> InPreviewMaterial)
+{
+	for (int32 ExpressionIndex = 0; ExpressionIndex < InExpressions.Num(); ++ExpressionIndex)
+	{
+		UMaterialExpression* Expression = InExpressions[ExpressionIndex];
+
+		if (!Expression)
+		{
+			continue;
+		}
+
+		// Setup the expression to be used with the preview material instead of the function
+		Expression->Function = nullptr;
+		Expression->Material = InPreviewMaterial;
+	}
+}
+
+UMaterialExpressionFunctionOutput* FMaterialEditorUtilities::GetCurrentMFPreviewOutput(TConstArrayView<TObjectPtr<UMaterialExpression>> InExpressions)
+{
+	const bool bAutoPreviewOutput = GetDefault<UMaterialEditorSettings>()->bAutoPreviewFunctionOutput;
+
+	if (!bAutoPreviewOutput)
+	{
+		return nullptr;
+	}
+
+	UMaterialExpressionFunctionOutput* LastFoundOutput = nullptr;
+	UMaterialExpressionFunctionOutput* LastFoundPreviewedOutput = nullptr;
+
+	for (int32 ExpressionIndex = InExpressions.Num() - 1; ExpressionIndex >= 0; --ExpressionIndex)
+	{
+		UMaterialExpression* Expression = InExpressions[ExpressionIndex];
+
+		if (!Expression)
+		{
+			continue;
+		}
+
+		if (UMaterialExpressionFunctionOutput* FunctionOutput = Cast<UMaterialExpressionFunctionOutput>(Expression))
+		{
+			LastFoundOutput = FunctionOutput;
+			if (FunctionOutput->bLastPreviewed)
+			{
+				LastFoundPreviewedOutput = FunctionOutput;
+			}
+		}
+	}
+
+	if (LastFoundPreviewedOutput)
+	{
+		return LastFoundPreviewedOutput;
+	}
+
+	return LastFoundOutput;
 }
 
 #undef LOCTEXT_NAMESPACE
