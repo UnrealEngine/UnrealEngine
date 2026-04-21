@@ -5379,6 +5379,63 @@ FViewSceneChangeSet* FScene::ProcessViewChanges(FRDGBuilder& GraphBuilder, TCons
 	return ChangeSet;
 }
 
+void FScene::ProcessLevelCommands(FLevelCommand::EOp OpToProcess)
+{
+	// TODO: Explicit invalidation of various cached systems does not scale & is very error prone. 
+	// In the future this should be changed to use the data manager & a tracked visibility state & any and all down stream systems 
+	// (GPU scene, VSM, Occlusion culling) monitor changes to this.
+	FVirtualShadowMapArrayCacheManager* VirtualShadowMapArrayCacheManager = GetExtensionPtr<FVirtualShadowMapArrayCacheManager>();
+	UE::Renderer::Private::IShadowInvalidatingInstances* ShadowInvalidation = VirtualShadowMapArrayCacheManager ? VirtualShadowMapArrayCacheManager->GetInvalidatingInstancesInterface() : nullptr;
+
+	auto FlushCachedShadowMaps = [&](FPrimitiveSceneInfo* PrimitiveSceneInfo)
+	{
+		FLightPrimitiveInteraction* NodeLightList = PrimitiveSceneInfo->LightList;
+		while (NodeLightList)
+		{
+			NodeLightList->FlushCachedShadowMapData();
+			NodeLightList = NodeLightList->GetNextLight();
+		}
+	};
+
+	for (const FLevelCommand& Command : LevelCommands)
+	{
+		if (Command.Op == OpToProcess)
+		{
+			if (const TArray<FPrimitiveSceneInfo*>* LevelPrimitives = PrimitivesNeedingLevelUpdateNotification.Find(Command.Name))
+			{
+				for (FPrimitiveSceneInfo* PrimitiveSceneInfo : *LevelPrimitives)
+				{
+					// Skip primitives pending delete as they need no further action
+					if (!PrimitiveSceneInfo->bPendingDelete)
+					{
+						if (OpToProcess == FLevelCommand::EOp::Add)
+						{
+							PrimitiveSceneInfo->Proxy->OnLevelAddedToWorld_RenderThread();
+						}
+						else
+						{
+							PrimitiveSceneInfo->Proxy->OnLevelRemovedFromWorld_RenderThread();
+						}
+
+						// Force hidden flag has changed, update it's dependent flags.
+						PrimitiveSceneInfo->UpdateOcclusionFlags();
+						PrimitiveFlagsCompact[PrimitiveSceneInfo->GetIndex()] = FPrimitiveFlagsCompact(PrimitiveSceneInfo->Proxy);
+
+						// Note: this works because the explicitly queued invalidations are not filtered by primitive flags (otherwise the bIsForceHidden would kill it).
+						if (ShadowInvalidation)
+						{
+							ShadowInvalidation->AddPrimitive(PrimitiveSceneInfo);
+						}
+						FlushCachedShadowMaps(PrimitiveSceneInfo);
+
+						GPUScene.AddPrimitiveToUpdate(PrimitiveSceneInfo->GetPersistentIndex());
+					}
+				}
+			}
+		}		
+	}
+}
+
 void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Parameters)
 {
 	LLM_SCOPE(ELLMTag::SceneRender);
@@ -5468,6 +5525,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	FSceneExtensionsUpdaters& SceneExtensionsUpdaters = *GraphBuilder.AllocObject<FSceneExtensionsUpdaters>(*this);
 
 	UpdateLights(GraphBuilder, SceneExtensionsUpdaters);
+
+	// Remove ops shoud be processed before scene update to allow scene extensions PreSceneUpdate to handle effects before the scene is changed.
+	// In particular VSM cache invalidation depends on this ordering.
+	ProcessLevelCommands(FLevelCommand::EOp::Remove);
 
 	SceneExtensionsUpdaters.PreSceneUpdate(GraphBuilder, SceneUpdateChangeSetStorage.GetPreUpdateSet());
 
@@ -6290,49 +6351,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		FPrimitiveSceneInfo::AddToScene(this, SceneInfosWithAddToScene);
 	}
 
-	for (const FLevelCommand& Command : LevelCommands)
-	{
-		const auto InvalidateNaniteGPUScene = [](FPrimitiveSceneInfo* Primitive)
-		{
-			// Invalidate primitive proxy entry in GPU Scene. This is necessary for Nanite::FSceneProxy to be uploaded to GPU scene (see GetPrimitiveID in GPUScene.cpp)
-			if (Primitive->Proxy->IsNaniteMesh())
-			{
-				Primitive->RequestGPUSceneUpdate();
-			}
-		};
-
-		if (Command.Op == FLevelCommand::EOp::Add)
-		{
-			if (const TArray<FPrimitiveSceneInfo*>* LevelPrimitives = PrimitivesNeedingLevelUpdateNotification.Find(Command.Name))
-			{
-				for (FPrimitiveSceneInfo* Primitive : *LevelPrimitives)
-				{
-					Primitive->Proxy->OnLevelAddedToWorld_RenderThread();
-
-					// Primitive was force hidden & excluded from the occlusion culling processing
-					// Now that it's going to be rendered, update it's occlusion flags so that it is considered.
-					Primitive->UpdateOcclusionFlags();
-
-					InvalidateNaniteGPUScene(Primitive);
-				}
-			}
-		}
-		else
-		{
-			if (TArray<FPrimitiveSceneInfo*>* LevelPrimitives = PrimitivesNeedingLevelUpdateNotification.Find(Command.Name))
-			{
-				for (FPrimitiveSceneInfo* Primitive : *LevelPrimitives)
-				{
-					Primitive->Proxy->OnLevelRemovedFromWorld_RenderThread();
-
-					// Primitive is now force hidden & should be excluded from the occlusion culling processing
-					Primitive->UpdateOcclusionFlags();
-
-					InvalidateNaniteGPUScene(Primitive);
-				}
-			}
-		}
-	}
+	ProcessLevelCommands(FLevelCommand::EOp::Add);
 
 	SceneUpdateChangeSetStorage.AddedPrimitiveIds.Reserve(AddedPrimitiveSceneInfos.Num());
 	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : AddedPrimitiveSceneInfos)
