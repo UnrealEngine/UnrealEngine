@@ -278,7 +278,9 @@ inline void TBoundedRedirectScope<BufferSize>::Reset()
 
 ////////////////////////////////////////////////////////////////////////////////
 
-constexpr uint16 OnConnectBufferSize = 512;
+// Default size for fallback allocations. These are temporary
+// allocations so fewer larger allocations makes sense.
+constexpr uint16 OnConnectBufferSize = 65535;
 
 /**
  * Specialized redirect buffer queue for OnConnect callback.
