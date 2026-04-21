@@ -972,6 +972,11 @@ namespace CrossCompiler
 		{
 			OutErrors.Add(FString(FAnsiStringView(CurErrorStart, ErrorBlobAnsiEnd - CurErrorStart).TrimStartAndEnd()));
 		}
+		else if (!ErrorsString.IsEmpty())
+		{
+			// if our parsing fails just log the entire error blob if non-empty (can be the case for internal compiler errors)
+			OutErrors.Add(FString(ErrorsString));
+		}
 	}
 
 	bool FShaderConductorContext::Disassemble(EShaderConductorIR Language, const void* Binary, uint32 BinaryByteSize, TArray<ANSICHAR>& OutAssemblyText)
