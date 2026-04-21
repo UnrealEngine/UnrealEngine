@@ -231,7 +231,7 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 			{
 				if (bIsVisible)
 				{
-					DeformPreviewMesh(GetComponentSpaceBoneTransforms(), GetMorphTargetWeights());
+					RequestDeformPreviewMesh();
 				}
 			},
 		PreviewMesh->IsVisible());
@@ -310,9 +310,17 @@ void USkeletalMeshEditingCache::Tick()
 	BoneManipulationUpdater.CheckAndUpdate();
 	PreviewMeshVisibilityWatcher.CheckAndUpdate();
 	
+	const TArray<FTransform>& BoneTransforms = GetComponentSpaceBoneTransforms();
+	const TMap<FName, float>& MorphWeights = GetMorphTargetWeights();
 	if (bIsDynamicMeshEnabled)
 	{
-		PoseChangeDetector.CheckPose( GetComponentSpaceBoneTransforms(),  GetMorphTargetWeights());
+		PoseChangeDetector.CheckPose(BoneTransforms ,  MorphWeights);
+	}
+	
+	if (bShouldDeformPreviewMesh)
+	{
+		bShouldDeformPreviewMesh = false;
+		DeformPreviewMesh(BoneTransforms, MorphWeights);
 	}
 	
 	FlushPendingEvents();
@@ -486,8 +494,7 @@ void USkeletalMeshEditingCache::HandlePoseChangeDetectorEvent(SkeletalMeshToolsH
 	if (Payload.CurrentState == FPoseChangeDetector::PoseJustChanged ||
 		Payload.CurrentState == FPoseChangeDetector::PoseChanged)
 	{
-		DeformPreviewMesh(Payload.ComponentSpaceTransforms, Payload.MorphTargetWeights);
-		bPendingPoseChangeEvent = true;
+		RequestDeformPreviewMesh();
 	}
 }
 
@@ -843,6 +850,8 @@ void USkeletalMeshEditingCache::DeformPreviewMesh(const TArray<FTransform>& Comp
 	constexpr bool bColors = false;
 	constexpr bool bUVs = false;
 	DynamicMeshComponent->FastNotifyPositionsUpdated(bNormals, bColors, bUVs);	
+	
+	bPendingPreviewMeshDeformedEvent = true;
 }
 
 void USkeletalMeshEditingCache::UpdateSelectedBoneIndices()
@@ -1147,6 +1156,11 @@ void USkeletalMeshEditingCache::SetTriangleIsolation(TArray<int32> InFullMeshTri
 	}
 }
 
+void USkeletalMeshEditingCache::RequestDeformPreviewMesh()
+{
+	bShouldDeformPreviewMesh = true;
+}
+
 void USkeletalMeshEditingCache::FlushPendingEvents()
 {
 	if (bPendingComponentChangeEvent)
@@ -1161,10 +1175,10 @@ void USkeletalMeshEditingCache::FlushPendingEvents()
 		Delegates.OnSkeletonChangedEvent.Broadcast();
 	}
 	
-	if (bPendingPoseChangeEvent)
+	if (bPendingPreviewMeshDeformedEvent)
 	{
-		bPendingPoseChangeEvent = false;
-		Delegates.OnPoseChangedEvent.Broadcast();
+		bPendingPreviewMeshDeformedEvent = false;
+		Delegates.OnPreviewMeshDeformedEvent.Broadcast();
 	}
 }
 
@@ -1178,7 +1192,7 @@ void USkeletalMeshEditingCache::RebuildPreviewMesh()
 			PreviewMesh->ReplaceMesh(*NewPreviewMesh);
 	});
 
-	DeformPreviewMesh(GetComponentSpaceBoneTransforms(), GetMorphTargetWeights());
+	RequestDeformPreviewMesh();
 }
 
 

@@ -57,7 +57,7 @@ public:
 		
 		FSimpleMulticastDelegate OnComponentChangedEvent;
 		FSimpleMulticastDelegate OnSkeletonChangedEvent;
-		FSimpleMulticastDelegate OnPoseChangedEvent;
+		FSimpleMulticastDelegate OnPreviewMeshDeformedEvent;
 	};
 
 	void Spawn(UWorld* World, USkeletalMeshComponent* SkeletalMeshComponent, EMeshLODIdentifier LOD, const FDelegates& InDelegates, IToolsContextTransactionsAPI* InTransactionsAPI);
@@ -146,6 +146,7 @@ public:
 	// Sets isolation state and rebuilds the preview mesh. Records undo via TransactionsAPI.
 	void SetTriangleIsolation(TArray<int32> InFullMeshTriangles);
 	
+	void RequestDeformPreviewMesh();
 protected:
 	UPROPERTY()
 	TObjectPtr<AActor> HostActor;
@@ -165,7 +166,9 @@ protected:
 	void FlushPendingEvents();
 	bool bPendingComponentChangeEvent = false;
 	bool bPendingSkeletonChangeEvent = false;
-	bool bPendingPoseChangeEvent = false;
+	bool bPendingPreviewMeshDeformedEvent = false;
+	
+	bool bShouldDeformPreviewMesh = false;
 	
 	// Flags that drives both dyna mesh and skeletal mesh
 	bool bCacheVisibility = true;

@@ -909,7 +909,6 @@ void USkeletalMeshModelingToolsEditorMode::FlushPendingEvents()
 void USkeletalMeshModelingToolsEditorMode::HandleEditingCacheComponentChanged()
 {
 	TypedToolkit.Pin()->RefreshMorphTargetManager();
-	bPendingPreviewMeshDeformedEvent = true;
 }
 
 void USkeletalMeshModelingToolsEditorMode::HandleEditingCacheSkeletonChanged()
@@ -918,7 +917,7 @@ void USkeletalMeshModelingToolsEditorMode::HandleEditingCacheSkeletonChanged()
 	TypedToolkit.Pin()->RefreshDynamicMeshSkeletonTreeIfNeeded();
 }
 
-void USkeletalMeshModelingToolsEditorMode::HandleEditingCachePoseChanged()
+void USkeletalMeshModelingToolsEditorMode::HandleEditingCachePreviewMeshDeformed()
 {
 	bPendingPreviewMeshDeformedEvent = true;
 }
@@ -2041,7 +2040,7 @@ void USkeletalMeshModelingToolsEditorMode::RecreateEditingCache(EMeshLODIdentifi
 
 	Delegates.OnComponentChangedEvent.AddUObject(this, &USkeletalMeshModelingToolsEditorMode::HandleEditingCacheComponentChanged);
 	Delegates.OnSkeletonChangedEvent.AddUObject(this, &USkeletalMeshModelingToolsEditorMode::HandleEditingCacheSkeletonChanged);
-	Delegates.OnPoseChangedEvent.AddUObject(this, &USkeletalMeshModelingToolsEditorMode::HandleEditingCachePoseChanged);
+	Delegates.OnPreviewMeshDeformedEvent.AddUObject(this, &USkeletalMeshModelingToolsEditorMode::HandleEditingCachePreviewMeshDeformed);
 
 	
 	CurrentEditingCache->Spawn(PreviewWorld, GetSkelMeshComponent(), InLOD, Delegates, GetToolManager()->GetContextTransactionsAPI());
