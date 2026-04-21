@@ -11,6 +11,7 @@
 #include "Extensions/Text3DLayoutExtensionBase.h"
 #include "Extensions/Text3DMaterialExtensionBase.h"
 #include "Extensions/Text3DRenderingExtensionBase.h"
+#include "Logs/Text3DLogs.h"
 #include "Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DComponent.h"
 #include "Text3DInternalTypes.h"
@@ -18,6 +19,7 @@
 
 UText3DDynamicMeshRenderer::FScopedMeshEditor::~FScopedMeshEditor()
 {
+	UDynamicMeshComponent* const MeshComponent = Owner->DynamicMeshComponent;
 	if (UpdateType != EMeshEditorUpdateType::None && IsValid(MeshComponent))
 	{
 		if (UpdateType == EMeshEditorUpdateType::Fast)
@@ -35,6 +37,7 @@ UText3DDynamicMeshRenderer::FScopedMeshEditor::~FScopedMeshEditor()
 
 void UText3DDynamicMeshRenderer::FScopedMeshEditor::EditMesh(const TFunctionRef<void(UE::Geometry::FDynamicMesh3&)>& InFunctor, EMeshEditorUpdateType InType)
 {
+	UDynamicMeshComponent* const MeshComponent = Owner->DynamicMeshComponent;
 	if (MeshComponent && MeshComponent->GetDynamicMesh())
 	{
 		constexpr bool bDeferChanges = true;
@@ -45,6 +48,7 @@ void UText3DDynamicMeshRenderer::FScopedMeshEditor::EditMesh(const TFunctionRef<
 
 void UText3DDynamicMeshRenderer::FScopedMeshEditor::ProcessMesh(const TFunctionRef<void(const UE::Geometry::FDynamicMesh3&)>& InFunctor) const
 {
+	UDynamicMeshComponent* const MeshComponent = Owner->DynamicMeshComponent;
 	if (MeshComponent && MeshComponent->GetDynamicMesh())
 	{
 		MeshComponent->GetDynamicMesh()->ProcessMesh(InFunctor);
@@ -77,6 +81,11 @@ void UText3DDynamicMeshRenderer::OnCreate()
 	{
 		FDetachmentTransformRules DetachRule = FDetachmentTransformRules::KeepRelativeTransform;
 		DetachRule.bCallModify = false;
+		// Ensure component is registered
+		if (!DynamicMeshComponent->IsRegistered())
+		{
+			DynamicMeshComponent->RegisterComponent();
+		}
 		DynamicMeshComponent->DetachFromComponent(DetachRule);
 		DynamicMeshComponent->AttachToComponent(TextComponent, AttachRule);
 	}
@@ -84,11 +93,17 @@ void UText3DDynamicMeshRenderer::OnCreate()
 
 void UText3DDynamicMeshRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
 {
+	if (!DynamicMeshComponent)
+	{
+		UE_LOGF(LogText3D, Warning, "Invalid dynamic mesh component for %ls renderer, cannot proceed!", *GetFriendlyName().ToString())
+		return;
+	}
+
 	const UText3DComponent* TextComponent = GetText3DComponent();
 
 	if (!ScopedMeshEditor.IsSet())
 	{
-		ScopedMeshEditor = FScopedMeshEditor(DynamicMeshComponent);
+		ScopedMeshEditor = FScopedMeshEditor(this);
 
 		// Restore checkpoint in case mesh was altered externally
 		RestoreMesh(ScopedMeshEditor.GetValue());
@@ -208,7 +223,6 @@ void UText3DDynamicMeshRenderer::OnDestroy()
 	{
 		DynamicMeshComponent->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
 		DynamicMeshComponent->DestroyComponent();
-		DynamicMeshComponent = nullptr;
 	}
 }
 
@@ -256,21 +270,22 @@ void UText3DDynamicMeshRenderer::PostRename(UObject* InOldOuter, const FName InO
 {
 	Super::PostRename(InOldOuter, InOldName);
 
-	// Renderer's managed components are not outered to the Text3D Component directly,
-	// Use a temp outer to trigger a refresh on the components cached owner
-	UObject* const TempOuter = GetTransientPackage();
-
-	auto RenameComponent = [TempOuter, this](UActorComponent* InComponent)
+	auto RenameComponent = [InOldOuter, this](UActorComponent* InComponent)
 		{
 			if (InComponent)
 			{
 				// Force trigger PostRename on the components as its one of the few places where the cached owner is updated
-				InComponent->PostRename(TempOuter, InComponent->GetFName());
-				InComponent->PostRename(this, InComponent->GetFName());
+				InComponent->PostRename(InOldOuter, InComponent->GetFName());
 			}
 		};
 
 	RenameComponent(DynamicMeshComponent);
+}
+
+void UText3DDynamicMeshRenderer::BeginDestroy()
+{
+	Super::BeginDestroy();
+	ScopedMeshEditor.Reset();
 }
 
 #if WITH_EDITOR

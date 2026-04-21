@@ -272,28 +272,6 @@ EBuildResult FTextBuilder::IterateExtensions(TFunctionRef<bool(FExtensionElement
 	return EBuildResult::OutOfBudget;
 }
 
-EBuildResult FTextBuilder::IterateExtensions(TFunctionRef<bool(FExtensionElement&, const UE::Text3D::Renderer::FUpdateParameters&)> InFunc)
-{
-	const EText3DRendererFlags Flag = static_cast<EText3DRendererFlags>(CurrentFlag);
-	return IterateExtensions(
-		[Flag, &InFunc, this](FExtensionElement& InExtension)
-		{
-			if (!EnumHasAnyFlags(InExtension.FlagsLeft, Flag))
-			{
-				return true;
-			}
-			EnumRemoveFlags(InExtension.FlagsLeft, Flag);
-
-			const UE::Text3D::Renderer::FUpdateParameters Parameters
-				{
-					.UpdateFlags = Flags,
-					.CurrentFlag = Flag,
-					.bIsLastFlag = InExtension.FlagsLeft == EText3DRendererFlags::None
-				};
-			return InFunc(InExtension, Parameters);
-		});
-}
-
 EBuildResult FTextBuilder::PrepareComponent()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Text3D::PrepareComponent);
@@ -332,6 +310,14 @@ EBuildResult FTextBuilder::PrepareComponent()
 			return A.Object->GetUpdatePriority() < B.Object->GetUpdatePriority();
 		});
 
+	FlagsLeft = Flags;
+
+	for (FExtensionElement& Extension : Extensions)
+	{
+		Extension.PreRendererFlagsLeft = Flags;
+		Extension.PostRendererFlagsLeft = Flags;
+	}
+
 	return EBuildResult::PhaseCompleted;
 }
 
@@ -340,9 +326,9 @@ EBuildResult FTextBuilder::PrepareExtensions()
 	TRACE_CPUPROFILER_EVENT_SCOPE(Text3D::PrepareExtensions);
 
 	return IterateExtensions(
-		[](FExtensionElement& InExtension)
+		[Flags=Flags](FExtensionElement& InExtension)
 		{
-			InExtension.Object->PrepareBuild(InExtension.FlagsLeft);
+			InExtension.Object->PrepareBuild(Flags);
 			return true;
 		});
 }
@@ -350,10 +336,24 @@ EBuildResult FTextBuilder::PrepareExtensions()
 EBuildResult FTextBuilder::PreRendererUpdate()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Text3D::PreRendererUpdate);
+
 	return IterateExtensions(
-		[](FExtensionElement& InExtension, const UE::Text3D::Renderer::FUpdateParameters& InParameters)
+		[this](FExtensionElement& InExtension)
 		{
-			const EText3DExtensionResult Result = InExtension.Object->PreRendererUpdate(InParameters);
+			const EText3DRendererFlags Flag = static_cast<EText3DRendererFlags>(CurrentFlag);
+			if (!EnumHasAnyFlags(InExtension.PreRendererFlagsLeft, Flag))
+			{
+				return true;
+			}
+			EnumRemoveFlags(InExtension.PreRendererFlagsLeft, Flag);
+
+			const UE::Text3D::Renderer::FUpdateParameters Parameters
+				{
+					.UpdateFlags = Flags,
+					.CurrentFlag = Flag,
+					.bIsLastFlag = InExtension.PreRendererFlagsLeft == EText3DRendererFlags::None
+				};
+			const EText3DExtensionResult Result = InExtension.Object->PreRendererUpdate(Parameters);
 			return Result == EText3DExtensionResult::Active;
 		});
 }
@@ -389,9 +389,22 @@ EBuildResult FTextBuilder::PostRendererUpdate()
 	TRACE_CPUPROFILER_EVENT_SCOPE(Text3D::PostRendererUpdate);
 
 	const EBuildResult Result = IterateExtensions(
-		[](FExtensionElement& InExtension, const UE::Text3D::Renderer::FUpdateParameters& InParameters)
+		[this](FExtensionElement& InExtension)
 		{
-			const EText3DExtensionResult Result = InExtension.Object->PostRendererUpdate(InParameters);
+			const EText3DRendererFlags Flag = static_cast<EText3DRendererFlags>(CurrentFlag);
+			if (!EnumHasAnyFlags(InExtension.PostRendererFlagsLeft, Flag))
+			{
+				return true;
+			}
+			EnumRemoveFlags(InExtension.PostRendererFlagsLeft, Flag);
+
+			const UE::Text3D::Renderer::FUpdateParameters Parameters
+				{
+					.UpdateFlags = Flags,
+					.CurrentFlag = Flag,
+					.bIsLastFlag = InExtension.PostRendererFlagsLeft == EText3DRendererFlags::None
+				};
+			const EText3DExtensionResult Result = InExtension.Object->PostRendererUpdate(Parameters);
 			return Result == EText3DExtensionResult::Active;
 		});
 
@@ -422,14 +435,7 @@ EBuildResult FTextBuilder::PostRendererUpdate()
 EBuildResult FTextBuilder::Next()
 {
 	ExtensionIndex = 0;
-	FlagsLeft = Flags;
 	Phase = static_cast<EBuildPhase>(static_cast<uint8>(Phase) + 1);
-
-	// Reset FlagsLeft for each phase
-	for (FExtensionElement& Extension : Extensions)
-	{
-		Extension.FlagsLeft = Flags;
-	}
 
 	if (!IsWithinPhaseLimit())
 	{

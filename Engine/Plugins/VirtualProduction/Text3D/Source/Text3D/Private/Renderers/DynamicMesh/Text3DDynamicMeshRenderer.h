@@ -42,8 +42,8 @@ protected:
 	/** Used to push render changes when destroyed */
 	struct FScopedMeshEditor
 	{
-		explicit FScopedMeshEditor(UDynamicMeshComponent* InComponent)
-			: MeshComponent(InComponent)
+		explicit FScopedMeshEditor(UText3DDynamicMeshRenderer* InComponent)
+			: Owner(InComponent)
 		{}
 
 		~FScopedMeshEditor();
@@ -51,7 +51,7 @@ protected:
 		void ProcessMesh(const TFunctionRef<void(const UE::Geometry::FDynamicMesh3&)>& InFunctor) const;
 
 	private:
-		UDynamicMeshComponent* MeshComponent = nullptr;
+		UText3DDynamicMeshRenderer* Owner;
 		EMeshEditorUpdateType UpdateType = EMeshEditorUpdateType::None;
 	};
 
@@ -72,6 +72,7 @@ protected:
 
 	//~ Begin UObject
 	virtual void PostRename(UObject* InOldOuter, const FName InOldName) override;
+	virtual void BeginDestroy() override;
 	//~ End UObject
 
 #if WITH_EDITOR
