@@ -92,7 +92,7 @@ public:
 	void EnsureInitialized()
 	{
 		// only create GDK DLC handler if the GDK runtime is available
-		if (!DLCHandler.IsValid() && IGDKRuntimeModule::Get().IsAvailable() && XPackageIsPackagedProcess())
+		if (!DLCHandler.IsValid() && IGDKRuntimeModule::Get().IsAvailable())
 		{
 			DLCHandler = MakeShared<FGDKPlatformDLC>();
 			DLCHandler->Initialize();
