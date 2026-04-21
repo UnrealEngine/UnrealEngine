@@ -23,8 +23,9 @@ void FWorldPartitionModifierComponentDesc::Init(const UActorComponent* InCompone
 	// We must store the bounds of the component in local space so that delta serialization based on the default of the component
 	// can properly function. If not, the bounds will always differ from the default and will not correctly respond to changes in
 	// the base class which affect the modifier bounds.
-	ComponentTransform = Modifier->GetComponentTransform();
-	LocalBounds = Desc.Bounds.InverseTransformBy(ComponentTransform);
+	const FTransform ComponentToWorld = Modifier->GetComponentToWorld();
+	ComponentToActorTransform = Modifier->GetComponentTransform().GetRelativeTransform(Modifier->GetOwner()->GetActorTransform());
+	LocalBounds = Desc.Bounds.InverseTransformBy(ComponentToWorld);
 	
 	ModifierPath = Desc.ModifierPath;
 	Type = Desc.Type;
@@ -36,6 +37,8 @@ void FWorldPartitionModifierComponentDesc::Init(const UActorComponent* InCompone
 	bIsContiguous = Desc.bIsContiguous;
 	bIsDisabled = Desc.bIsDisabled;
 	bIsBase = Desc.bIsBase;
+
+	bHasComponentToActorTransform = true;
 }
 
 void FWorldPartitionModifierComponentDesc::Serialize(FArchive& Ar)
@@ -44,7 +47,18 @@ void FWorldPartitionModifierComponentDesc::Serialize(FArchive& Ar)
 
 	Ar.UsingCustomVersion(MeshPartition::FCustomVersion::GUID);
 
-	Ar << ComponentTransform;
+	if (Ar.CustomVer(MeshPartition::FCustomVersion::GUID) >= MeshPartition::FCustomVersion::ComponentToActorTransform)
+	{
+		Ar << ComponentToActorTransform;
+		bHasComponentToActorTransform = true;
+	}
+	else
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Ar << ComponentTransform;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		bHasComponentToActorTransform = false;
+	}
 	Ar << ModifierPath; // modifier path is technically serializable from the parent actor desc + component desc but there are edge cases and this is far simpler.
 	Ar << MegaMeshGuid;
 
