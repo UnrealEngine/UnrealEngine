@@ -19,7 +19,7 @@ class UUserWidget;
 #define UE_API METASOUNDEDITOR_API
 
 
-UCLASS(MinimalAPI, Blueprintable, Abstract, DisplayName = "MetaSound Configuration ViewModel Base")
+UCLASS(MinimalAPI, Blueprintable, Abstract, DisplayName = "MetaSound Template ViewModel Base")
 class UMetaSoundTemplateViewModelBase : public UMVVMViewModelBase
 {
 	GENERATED_BODY()
