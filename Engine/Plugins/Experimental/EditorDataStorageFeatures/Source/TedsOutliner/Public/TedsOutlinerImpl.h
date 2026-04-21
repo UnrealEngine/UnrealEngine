@@ -139,6 +139,10 @@ struct FTedsOutlinerParams
 	// TEDS Filters that utilize QueryDescriptions or QueryFunctions in this TEDS Outliner
 	TArray<TSharedPtr<FTedsOutlinerFilter>> Filters;
 
+	// Additional categories for type filters. The same filter instance will appear under all categories in 
+	// the "Add Filter" menu, sharing its active state.
+	TMap<FName, TArray<TSharedPtr<FFilterCategory>>> FilterCategoryMap;
+
 	// TEDS Filters that populate the Show section of the settings menu: "Hide Components", etc.
 	TArray<TSharedPtr<FTedsOutlinerFilter>> ShowOptionsFilters;
 

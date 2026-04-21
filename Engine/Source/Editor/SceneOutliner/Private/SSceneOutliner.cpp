@@ -2776,13 +2776,14 @@ bool SSceneOutliner::NeedsRefresh() const
 	return bNeedsRefresh || bFullRefresh;
 }
 
-void SSceneOutliner::AddTypeFilterToFilterBar(const TSharedRef<FFilterBase<SceneOutliner::FilterBarType>>& InFilter) const
+void SSceneOutliner::AddTypeFilterToFilterBar(const TSharedRef<FFilterBase<SceneOutliner::FilterBarType>>& InFilter,
+	TArrayView<const TSharedPtr<FFilterCategory>> InAdditionalCategories) const
 {
 	if (FilterBar)
 	{
 		if (TSharedPtr<SSceneOutlinerFilterBar> OutlinerFilterBar = StaticCastSharedPtr<SSceneOutlinerFilterBar>(FilterBar))
 		{
-			OutlinerFilterBar->AddTypeFilter(InFilter);
+			OutlinerFilterBar->AddTypeFilter(InFilter, InAdditionalCategories);
 		}
 	}
 }
