@@ -35,13 +35,13 @@ struct FUAFDistanceThresholdCondition : public FUAFVariableConditionBase
 	FBindableVector Value;
 
 	UPROPERTY(EditAnywhere, Category = Default)
+	EUAFEqualityOperator Operator = EUAFEqualityOperator::Equal;
+
+	UPROPERTY(EditAnywhere, Category = Default)
 	FBindableVector CompareValue;
 
 	UPROPERTY(EditAnywhere, Category = Default, Meta = (ClampMin = "0.0"))
 	double Tolerance = 1.0;
-
-	UPROPERTY(EditAnywhere, Category = Default)
-	EUAFEqualityOperator Operator = EUAFEqualityOperator::Equal;
 };
 
 } // namespace UE::UAF::StateTree

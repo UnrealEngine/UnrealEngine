@@ -35,14 +35,14 @@ struct FUAFQuatThresholdCondition : public FUAFVariableConditionBase
 	FBindableQuat Value;
 
 	UPROPERTY(EditAnywhere, Category = Default)
+	EUAFEqualityOperator Operator = EUAFEqualityOperator::Equal;
+
+	UPROPERTY(EditAnywhere, Category = Default)
 	FBindableQuat CompareValue;
 
 	// Maximum angular difference in degrees.
 	UPROPERTY(EditAnywhere, Category = Default, Meta = (ClampMin = "0.0"))
 	double AngleToleranceDegrees = 1.0;
-
-	UPROPERTY(EditAnywhere, Category = Default)
-	EUAFEqualityOperator Operator = EUAFEqualityOperator::Equal;
 };
 
 } // namespace UE::UAF::StateTree

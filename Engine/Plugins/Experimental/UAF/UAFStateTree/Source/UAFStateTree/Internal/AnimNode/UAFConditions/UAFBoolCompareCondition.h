@@ -7,18 +7,18 @@
 #include "AnimNode/UAFConditions/UAFVariableConditionBase.h"
 #include "BindableValue/UAFBindableTypes.h"
 
-#include "UAFBoolCondition.generated.h"
+#include "UAFBoolCompareCondition.generated.h"
 
 namespace UE::UAF::StateTree
 {
 
-// Checks whether a bindable bool value is true (or false when inverted).
-USTRUCT(MinimalAPI, DisplayName = "UAF Bool Condition")
-struct FUAFBoolCondition : public FUAFVariableConditionBase
+// Compares a bindable bool value against a constant or bound bool.
+USTRUCT(MinimalAPI, DisplayName = "UAF Bool Compare")
+struct FUAFBoolCompareCondition : public FUAFVariableConditionBase
 {
 	GENERATED_BODY()
 
-	FUAFBoolCondition() = default;
+	FUAFBoolCompareCondition() = default;
 
 	bool TestCondition_Internal(FUAFAssetInstance* Instance) const;
 	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
@@ -36,6 +36,9 @@ struct FUAFBoolCondition : public FUAFVariableConditionBase
 
 	UPROPERTY(EditAnywhere, Category = Default)
 	EUAFEqualityOperator Operator = EUAFEqualityOperator::Equal;
+
+	UPROPERTY(EditAnywhere, Category = Default)
+	FBindableBool CompareValue = true;
 };
 
 } // namespace UE::UAF::StateTree

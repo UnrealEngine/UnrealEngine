@@ -35,10 +35,10 @@ struct FUAFNameCompareCondition : public FUAFVariableConditionBase
 	FBindableName Value;
 
 	UPROPERTY(EditAnywhere, Category = Default)
-	FBindableName CompareValue;
+	EUAFEqualityOperator Operator = EUAFEqualityOperator::Equal;
 
 	UPROPERTY(EditAnywhere, Category = Default)
-	EUAFEqualityOperator Operator = EUAFEqualityOperator::Equal;
+	FBindableName CompareValue;
 };
 
 } // namespace UE::UAF::StateTree

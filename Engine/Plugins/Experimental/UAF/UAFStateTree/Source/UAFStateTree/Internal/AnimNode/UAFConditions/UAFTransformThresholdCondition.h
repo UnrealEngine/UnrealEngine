@@ -35,6 +35,9 @@ struct FUAFTransformThresholdCondition : public FUAFVariableConditionBase
 	FBindableTransform Value;
 
 	UPROPERTY(EditAnywhere, Category = Default)
+	EUAFEqualityOperator Operator = EUAFEqualityOperator::Equal;
+
+	UPROPERTY(EditAnywhere, Category = Default)
 	FBindableTransform CompareValue;
 
 	UPROPERTY(EditAnywhere, Category = Default, Meta = (ClampMin = "0.0"))
@@ -43,9 +46,6 @@ struct FUAFTransformThresholdCondition : public FUAFVariableConditionBase
 	// Maximum angular difference in degrees for the rotation component.
 	UPROPERTY(EditAnywhere, Category = Default, Meta = (ClampMin = "0.0"))
 	double AngleToleranceDegrees = 1.0;
-
-	UPROPERTY(EditAnywhere, Category = Default)
-	EUAFEqualityOperator Operator = EUAFEqualityOperator::Equal;
 };
 
 } // namespace UE::UAF::StateTree

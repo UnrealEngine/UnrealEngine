@@ -3,7 +3,7 @@
 #include "TestHarness.h"
 
 #include "AnimNode/UAFConditions/UAFAngleThresholdCondition.h"
-#include "AnimNode/UAFConditions/UAFBoolCondition.h"
+#include "AnimNode/UAFConditions/UAFBoolCompareCondition.h"
 #include "AnimNode/UAFConditions/UAFDistanceThresholdCondition.h"
 #include "AnimNode/UAFConditions/UAFEnumCompareCondition.h"
 #include "AnimNode/UAFConditions/UAFFloatCompareCondition.h"
@@ -504,38 +504,51 @@ TEST_CASE("FUAFNameCompareCondition::NoneVsNonNone", "[UAFStateTree][unit][MustP
 }
 
 // ---------------------------------------------------------------------------
-// Bool Condition
+// Bool Compare (FUAFBoolCompareCondition)
 // ---------------------------------------------------------------------------
 
-TEST_CASE("FUAFBoolCondition::IsTrue", "[UAFStateTree][unit][MustPass]")
+TEST_CASE("FUAFBoolCompareCondition::TrueEqualsTrue", "[UAFStateTree][unit][MustPass]")
 {
-	FUAFBoolCondition Cond;
+	FUAFBoolCompareCondition Cond;
 	Cond.Value.SetConstantValue(true);
+	Cond.CompareValue.SetConstantValue(true);
 
 	REQUIRE(Cond.TestCondition_Internal(nullptr) == true);
 }
 
-TEST_CASE("FUAFBoolCondition::Inverted", "[UAFStateTree][unit][MustPass]")
+TEST_CASE("FUAFBoolCompareCondition::FalseEqualsFalse", "[UAFStateTree][unit][MustPass]")
 {
-	FUAFBoolCondition Cond;
+	FUAFBoolCompareCondition Cond;
+	Cond.Value.SetConstantValue(false);
+	Cond.CompareValue.SetConstantValue(false);
+
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == true);
+}
+
+TEST_CASE("FUAFBoolCompareCondition::EqualMismatch", "[UAFStateTree][unit][MustPass]")
+{
+	FUAFBoolCompareCondition Cond;
 	Cond.Value.SetConstantValue(true);
+	Cond.CompareValue.SetConstantValue(false);
+
+	REQUIRE(Cond.TestCondition_Internal(nullptr) == false);
+}
+
+TEST_CASE("FUAFBoolCompareCondition::NotEqualMatch", "[UAFStateTree][unit][MustPass]")
+{
+	FUAFBoolCompareCondition Cond;
+	Cond.Value.SetConstantValue(true);
+	Cond.CompareValue.SetConstantValue(true);
 	Cond.Operator = EUAFEqualityOperator::NotEqual;
 
 	REQUIRE(Cond.TestCondition_Internal(nullptr) == false);
 }
 
-TEST_CASE("FUAFBoolCondition::FalseValue", "[UAFStateTree][unit][MustPass]")
+TEST_CASE("FUAFBoolCompareCondition::NotEqualMismatch", "[UAFStateTree][unit][MustPass]")
 {
-	FUAFBoolCondition Cond;
-	Cond.Value.SetConstantValue(false);
-
-	REQUIRE(Cond.TestCondition_Internal(nullptr) == false);
-}
-
-TEST_CASE("FUAFBoolCondition::FalseInverted", "[UAFStateTree][unit][MustPass]")
-{
-	FUAFBoolCondition Cond;
-	Cond.Value.SetConstantValue(false);
+	FUAFBoolCompareCondition Cond;
+	Cond.Value.SetConstantValue(true);
+	Cond.CompareValue.SetConstantValue(false);
 	Cond.Operator = EUAFEqualityOperator::NotEqual;
 
 	REQUIRE(Cond.TestCondition_Internal(nullptr) == true);
@@ -1078,9 +1091,9 @@ TEST_CASE("FUAFNameCompareCondition::CompileRequiresBinding", "[UAFStateTree][un
 	CompileTests::RequireBindingEnforcedFor<FUAFNameCompareCondition>();
 }
 
-TEST_CASE("FUAFBoolCondition::CompileRequiresBinding", "[UAFStateTree][unit][MustPass]")
+TEST_CASE("FUAFBoolCompareCondition::CompileRequiresBinding", "[UAFStateTree][unit][MustPass]")
 {
-	CompileTests::RequireBindingEnforcedFor<FUAFBoolCondition>();
+	CompileTests::RequireBindingEnforcedFor<FUAFBoolCompareCondition>();
 }
 
 TEST_CASE("FUAFDistanceThresholdCondition::CompileRequiresBinding", "[UAFStateTree][unit][MustPass]")

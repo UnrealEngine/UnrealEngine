@@ -41,10 +41,10 @@ struct FUAFEnumCompareCondition : public FUAFVariableConditionBase
 	FBindableEnum Value;
 
 	UPROPERTY(EditAnywhere, Category = Default)
-	FBindableEnum CompareValue;
+	EUAFEqualityOperator Operator = EUAFEqualityOperator::Equal;
 
 	UPROPERTY(EditAnywhere, Category = Default)
-	EUAFEqualityOperator Operator = EUAFEqualityOperator::Equal;
+	FBindableEnum CompareValue;
 };
 
 } // namespace UE::UAF::StateTree

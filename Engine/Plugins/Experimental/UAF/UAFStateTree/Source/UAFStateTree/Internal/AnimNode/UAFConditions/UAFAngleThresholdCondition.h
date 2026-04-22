@@ -36,6 +36,9 @@ struct FUAFAngleThresholdCondition : public FUAFVariableConditionBase
 	FBindableFloat Value;
 
 	UPROPERTY(EditAnywhere, Category = Default)
+	EUAFEqualityOperator Operator = EUAFEqualityOperator::Equal;
+
+	UPROPERTY(EditAnywhere, Category = Default)
 	FBindableFloat CompareValue;
 
 	// Maximum angular difference, in the unit selected by Unit.
@@ -44,9 +47,6 @@ struct FUAFAngleThresholdCondition : public FUAFVariableConditionBase
 
 	UPROPERTY(EditAnywhere, Category = Default)
 	EUAFAngleUnit Unit = EUAFAngleUnit::Degrees;
-
-	UPROPERTY(EditAnywhere, Category = Default)
-	EUAFEqualityOperator Operator = EUAFEqualityOperator::Equal;
 };
 
 } // namespace UE::UAF::StateTree
