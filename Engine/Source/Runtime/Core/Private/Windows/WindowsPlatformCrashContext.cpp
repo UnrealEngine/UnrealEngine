@@ -1526,6 +1526,9 @@ public:
 	/** Crashes during static init should be reported directly to crash monitor. */
 	FORCEINLINE int32 OnCrashDuringStaticInit(LPEXCEPTION_POINTERS InExceptionInfo)
 	{
+		CrashingThreadId = GetCurrentThreadId();
+		CrashingThreadHandle = GetCurrentThread();
+
 		void* ErrorProgramCounter = nullptr;
         if (InExceptionInfo && InExceptionInfo->ExceptionRecord)
         {
@@ -1567,7 +1570,10 @@ private:
 	FORCENOINLINE void HandleCrashInternal()
 	{
 		// Stop the heartbeat thread so that it doesn't interfere with crashreporting
-		FThreadHeartBeat::Get().Stop();
+		if (FThreadHeartBeat* HB = FThreadHeartBeat::GetNoInit())
+		{
+			HB->Stop();
+		}
 
 		// Then try run time crash processing and broadcast information about a crash.
 		FCoreDelegates::OnHandleSystemError.Broadcast();
