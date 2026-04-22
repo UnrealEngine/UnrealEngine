@@ -178,10 +178,10 @@ protected:
      *             / \            O - triangle corner
      *            /   \           x - closest vertex to the corner inserted along the edge during tessellation
      *           /     \          + - inner vertex resulting from intersection of two lines extened perpendicular to the edges
-     *          x       x         
-     *         /  .   .  \         
-     *        /     +     \       
-     *       /   innerU    \       
+     *          x       x
+     *         /  .   .  \
+     *        /     +     \
+     *       /   innerU    \
      * 
      * @note Vertices should be passed in CW order.
      */
@@ -457,17 +457,17 @@ public:
      * adjacent to the triangles marked for tessellation) will have a single vertex inserted in the middle and connected 
      * to all edge vertices (triangle fan).
      *  
-     *              o           
-     *             / \          
-     *            /   \         
-     *           o  o  o        
-     *          /  / \  \       
-     *         /  /   \  \      
-     *        /  o-----o  \     
-     *       o  / \   / \  o    
-     *      /  /   \ /   \  \   
-     *     /  o-----o-----o  \  
-     *    /                   \ 
+     *              o
+     *             / \
+     *            /   \
+     *           o  o  o
+     *          /  / \  \
+     *         /  /   \  \
+     *        /  o-----o  \
+     *       o  / \   / \  o
+     *      /  /   \ /   \  \
+     *     /  o-----o-----o  \
+     *    /                   \
      *   o----------o----------o
      *
      * @note not yet implemented
@@ -488,16 +488,17 @@ public:
      * Triangles which are not marked for tessellation but which are adjacent to the triangles that are being tessellated 
      * will have a single vertex inserted in the middle and connected to all edge vertices (triangle fan).
      *   
-     *            O         
-     *           / \        
-     *          /   \       
-     *         O-----O      
-     *        / \   / \     
-     *       /   \ /   \    
-     *      O-----O-----O   
-     *     / \   / \   / \  
-     *    /   \ /   \ /   \ 
-     *   O-----O-----O-----O 
+     *            O
+     *           / \
+     *          /   \
+     *         O-----O
+     *        / \   / \
+     *       /   \ /   \
+     *      O-----O-----O
+     *     / \   / \   / \
+     *    /   \ /   \ /   \
+     *   O-----O-----O-----O
+
      * 
      * @note not yet implemented
      */

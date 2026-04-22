@@ -685,19 +685,19 @@ namespace UniformTessellateLocals
 		* together to generate new triangles. We do this strip by strip, generating new triangles along each strip.
 		* 
 		*                        v1
-		*                        o            
-		*                       / \  Top Strip  
-		*                      /   \          
-		*            Level 0  x-----x         
+		*                        o
+		*                       / \  Top Strip
+		*                      /   \
+		*            Level 0  x-----x
 		*                    / \   / \  Middle Strip 1
-		*                   /   \ /   \       
-		*         Level 1  x-----*-----x      
+		*                   /   \ /   \
+		*         Level 1  x-----*-----x
 		*                 / \   / \   / \  Middle Strip 2
-		*                /   \ /   \ /   \    
-		*      Level 2  x-----*-----*-----x   
+		*                /   \ /   \ /   \
+		*      Level 2  x-----*-----*-----x
 		*              / \   / \   / \   / \  Bottom Strip
-		*             /   \ /   \ /   \ /   \ 
-		*            o-----x-----x-----x-----o 
+		*             /   \ /   \ /   \ /   \
+		*            o-----x-----x-----x-----o
 		*           v3                       v2
 		*/
 		bool GenerateTriangles()
