@@ -21,6 +21,7 @@
 #include "IContentBrowserSingleton.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/SkinnedMeshComponent.h"
 #include "Engine/LevelStreaming.h"
 #include "LevelInstance/LevelInstanceEditorInstanceActor.h"
 #include "LevelInstance/LevelInstanceInterface.h"
@@ -195,6 +196,7 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 	// Hardcoded attributes
 	const FName& MaterialAttributeName = PCGLevelToAssetConstants::MaterialAttributeName;
 	const FName& MeshAttributeName = PCGLevelToAssetConstants::MeshAttributeName;
+	const FName& SkeletalMeshAttributeName = PCGLevelToAssetConstants::SkeletalMeshAttributeName;
 	const FName& HierarchyDepthAttributeName = PCGLevelToAssetConstants::HierarchyDepthAttributeName;
 	const FName& ActorIndexAttributeName = PCGLevelToAssetConstants::ActorIndexAttributeName;
 	const FName& ParentIndexAttributeName = PCGLevelToAssetConstants::ParentIndexAttributeName;
@@ -203,6 +205,7 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 	// Attribute setup on the points
 	FPCGMetadataAttribute<FSoftObjectPath>* MaterialAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(MaterialAttributeName, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
 	FPCGMetadataAttribute<FSoftObjectPath>* MeshAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(MeshAttributeName, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
+	FPCGMetadataAttribute<FSoftObjectPath>* SkeletalMeshAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(SkeletalMeshAttributeName, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
 	FPCGMetadataAttribute<int64>* HierarchyDepthAttribute = PointMetadata->CreateAttribute<int64>(HierarchyDepthAttributeName, 0, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
 	FPCGMetadataAttribute<int64>* ActorIndexAttribute = PointMetadata->CreateAttribute<int64>(ActorIndexAttributeName, -1, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
 	FPCGMetadataAttribute<int64>* ParentIndexAttribute = PointMetadata->CreateAttribute<int64>(ParentIndexAttributeName, -1, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
@@ -415,6 +418,7 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 	Context.PointData = PointData;
 	Context.PointMetadata = PointMetadata;
 	Context.MeshAttribute = MeshAttribute;
+	Context.SkeletalMeshAttribute = SkeletalMeshAttribute;
 	Context.MaterialAttribute = MaterialAttribute;
 	Context.ActorIndexAttribute = ActorIndexAttribute;
 	Context.ParentIndexAttribute = ParentIndexAttribute;
@@ -422,7 +426,7 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 	Context.HierarchyDepthAttribute = HierarchyDepthAttribute;
 	Context.TagToAttributeMap = &TagToAttributeMap;
 	Context.SanitizedAttributeNames = &SanitizedAttributeNames;
-	Context.bOnlyStaticMeshComponents = true;
+	Context.bOnlyMeshComponents = true;
 	Context.bIgnorePCGCreatedComponents = false;
 
 	// Create points
@@ -435,10 +439,8 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 			return true;
 		}
 
-		// Only process actors with static mesh components.
-		TArray<UStaticMeshComponent*> SMCs;
-		Actor->GetComponents(SMCs);
-		if (SMCs.IsEmpty())
+		// Only process actors with static mesh components/skinned mesh components.
+		if (!Actor->GetComponentByClass<UStaticMeshComponent>() && !Actor->GetComponentByClass<USkinnedMeshComponent>())
 		{
 			return true;
 		}

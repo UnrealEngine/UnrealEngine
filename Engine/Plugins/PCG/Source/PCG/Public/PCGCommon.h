@@ -936,15 +936,16 @@ enum class EPCGTextureFilter : uint8
 namespace PCGLevelToAssetConstants
 {
 	/** Attribute names shared between the LevelToAsset workflow and the GetDataFunctionRegistry actor parsing. */
-	const FLazyName MaterialAttributeName = TEXT("Material");
-	const FLazyName MeshAttributeName = TEXT("Mesh");
-	const FLazyName HierarchyDepthAttributeName = TEXT("HierarchyDepth");
-	const FLazyName ActorIndexAttributeName = TEXT("ActorIndex");
-	const FLazyName ParentIndexAttributeName = TEXT("ParentIndex");
-	const FLazyName RelativeTransformAttributeName = TEXT("RelativeTransform");
-	const FLazyName IgnoreParentRotationAttributeName = TEXT("IgnoreParentRotation");
-	const FLazyName IgnoreParentScaleAttributeName = TEXT("IgnoreParentScale");
-	const FLazyName ExcludedActorTag = TEXT("PCGLevelToAssetExclude");
+	constexpr FLazyName MaterialAttributeName = TEXT("Material");
+	constexpr FLazyName MeshAttributeName = TEXT("Mesh");
+	constexpr FLazyName SkeletalMeshAttributeName = TEXT("SkeletalMesh");
+	constexpr FLazyName HierarchyDepthAttributeName = TEXT("HierarchyDepth");
+	constexpr FLazyName ActorIndexAttributeName = TEXT("ActorIndex");
+	constexpr FLazyName ParentIndexAttributeName = TEXT("ParentIndex");
+	constexpr FLazyName RelativeTransformAttributeName = TEXT("RelativeTransform");
+	constexpr FLazyName IgnoreParentRotationAttributeName = TEXT("IgnoreParentRotation");
+	constexpr FLazyName IgnoreParentScaleAttributeName = TEXT("IgnoreParentScale");
+	constexpr FLazyName ExcludedActorTag = TEXT("PCGLevelToAssetExclude");
 }
 
 #undef UE_API

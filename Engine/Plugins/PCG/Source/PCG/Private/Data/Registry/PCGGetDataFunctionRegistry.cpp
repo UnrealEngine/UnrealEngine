@@ -141,6 +141,7 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromActor(FPCGContext* InContext, co
 		PointData->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::MetadataEntry | EPCGPointNativeProperties::BoundsMin | EPCGPointNativeProperties::BoundsMax | EPCGPointNativeProperties::Seed);
 
 		FPCGMetadataAttribute<FSoftObjectPath>* MeshAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(PCGLevelToAssetConstants::MeshAttributeName, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
+		FPCGMetadataAttribute<FSoftObjectPath>* SkeletalMeshAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(PCGLevelToAssetConstants::SkeletalMeshAttributeName, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
 		FPCGMetadataAttribute<FSoftObjectPath>* MaterialAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(PCGLevelToAssetConstants::MaterialAttributeName, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
 		FPCGMetadataAttribute<FSoftObjectPath>* ActorReferenceAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(PCGAttributeNameConstants::ActorReferenceAttribute, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
 		FPCGMetadataAttribute<FSoftObjectPath>* ComponentReferenceAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(PCGAttributeNameConstants::ComponentReferenceAttribute, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
@@ -152,12 +153,13 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromActor(FPCGContext* InContext, co
 		Context.PointData = PointData;
 		Context.PointMetadata = PointMetadata;
 		Context.MeshAttribute = MeshAttribute;
+		Context.SkeletalMeshAttribute = SkeletalMeshAttribute;
 		Context.MaterialAttribute = MaterialAttribute;
 		Context.ActorReferenceAttribute = ActorReferenceAttribute;
 		Context.ComponentReferenceAttribute = ComponentReferenceAttribute;
 		Context.TagToAttributeMap = &TagToAttributeMap;
 		Context.SanitizedAttributeNames = &SanitizedAttributeNames;
-		Context.bOnlyStaticMeshComponents = false;
+		Context.bOnlyMeshComponents = false;
 		Context.bIgnorePCGCreatedComponents = InParams.bIgnorePCGGeneratedComponents;
 
 		if (Context.ParseActorComponents(Actor) == 0)
