@@ -186,14 +186,7 @@ errno_t Detoured__waccess_s(const wchar_t* path, int mode)
 	DevirtualizePath(fixedPath);
 
 	FileAttributes attr;
-	const wchar_t* realName = Shared_GetFileAttributes(attr, fixedPath);
-
-	if (!attr.useCache)
-	{
-		auto res = True__waccess_s(realName, mode);
-		DEBUG_LOG_TRUE(L"_waccess_s", L"(NOCACHE) %ls %i -> %ls", originalPath, mode, WaccessResultToString(res));
-		return res;
-	}
+	Shared_GetFileAttributes(attr, fixedPath);
 
 	SetLastError(attr.lastError);
 

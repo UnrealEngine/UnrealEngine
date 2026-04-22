@@ -47,7 +47,7 @@ bool IsContentUse(u32 desiredAccess, u32 createDisposition)
 
 bool IsWrite(u32 desiredAccess, u32 createDisposition)
 {
-	return IsContentWrite(desiredAccess, createDisposition) || (desiredAccess & (FILE_WRITE_ATTRIBUTES | FILE_WRITE_EA)) != 0;
+	return IsContentWrite(desiredAccess, createDisposition);
 }
 
 u8 GetFileAccessFlags(DWORD desiredAccess, u32 createDisposition)
@@ -98,6 +98,9 @@ extern "C" ULONG NTAPI RtlIsDosDeviceName_U(PCWSTR DosFileName);
 
 static void FixupDosPath(PCWSTR& dosPath, StringBufferBase& temp)
 {
+	if (!dosPath)
+		return;
+
 	if (RtlIsDosDeviceName_U(dosPath) != 0)
 		return;
 
@@ -743,26 +746,11 @@ NTSTATUS Detoured_NtQueryFullAttributesFile(POBJECT_ATTRIBUTES ObjectAttributes,
 
 	StringBuffer<MaxPath> fixedName;
 	FixPath(fixedName, fileName);
-	/*
-	if (fixedName.StartsWith(g_systemTemp.data))
-	{
-		auto res = True_NtQueryFullAttributesFile(ObjectAttributes, Attributes);
-		DEBUG_LOG_TRUE(L"NtQueryFullAttributesFile", L"(%.*s) -> %s", fileNameLen, fileName, ToString(res).data);
-		return res;
-	}
-	*/
 
 	DevirtualizePath(fixedName);
 
 	FileAttributes attr;
 	Shared_GetFileAttributes(attr, fixedName);
-
-	if (!attr.useCache)
-	{
-		auto res = True_NtQueryFullAttributesFile(ObjectAttributes, Attributes);
-		DEBUG_LOG_TRUE(L"NtQueryFullAttributesFile", L"(%.*s) -> %s", fileName.count, fileName.data, ToString(res).data);
-		return res;
-	}
 
 	UBA_ASSERT(!ObjectAttributes->RootDirectory);
 
@@ -1661,6 +1649,11 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			info.originalName = g_memoryBlock.Strdup(fileName).data;
 		if (isWrite)
 		{
+			// THIS IS MEGA HACKY.. the whole KeepInMemory does not work well in process hierarchies with different rules.
+			// We should probably change so all files that are written are in memory or something
+			if (info.name[0] == WrittenMemoryHandleChar)
+				keepInMemory = true;
+
 			//bool lastWasWrite = IsContentWrite(info.lastDesiredAccess, 0);
 			bool shouldReport = true;//!lastWasWrite || isDeleteOnClose;
 			shouldReport = shouldReport && !keepInMemory;
@@ -1740,8 +1733,10 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 		bool isDir = lpFileName[1] == 'd';
 		if (isDir && useContent)
+		{
+			DEBUG_LOG_DETOURED(funcName, L"%s (%s) -> Error (STATUS_FILE_IS_A_DIRECTORY)", lpFileName, (fileName.data != lpFileName ? fileName.data : L""));
 			return STATUS_FILE_IS_A_DIRECTORY;
-
+		}
 		MemoryFile& mf = g_emptyMemoryFile;
 		info.memoryFile = &mf;
 

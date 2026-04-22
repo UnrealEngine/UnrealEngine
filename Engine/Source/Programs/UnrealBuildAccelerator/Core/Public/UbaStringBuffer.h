@@ -117,6 +117,7 @@ namespace uba
 		tchar Last() { return count ? data[count - 1] : 0; }
 
 		bool IsEmpty() const { return count == 0; }
+		bool IsTerminated() const { return data[count] == 0; }
 		bool StartsWith(StringView str, bool ignoreCase = true) const; // Requires terminated StringViews
 		bool StartsWith(const tchar* str, bool ignoreCase = true) const { return uba::StartsWith(data, str, ignoreCase); } // Requires terminated StringView
 		bool EndsWith(StringView value, bool ignoreCase = true) const { return uba::EndsWith(data, count, value.data, value.count, ignoreCase); }
@@ -131,6 +132,7 @@ namespace uba
 		StringView Skip(u32 skipCount) const { return StringView(data + skipCount, count - skipCount); }
 		StringView RemoveSuffix(u32 removeCount) { return StringView(data, count - removeCount); }
 		StringView SubStr(u32 startOffset, u32 length) const { return StringView(data + startOffset, length); }
+		StringView Trim();
 
 		TString ToString() const { return TString(data, data + count); }
 

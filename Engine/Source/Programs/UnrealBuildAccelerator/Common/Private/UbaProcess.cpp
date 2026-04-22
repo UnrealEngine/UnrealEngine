@@ -466,7 +466,9 @@ namespace uba
 						return false;
 					}
 					#endif
-					UBA_ASSERTF(!m_parentProcess || m_messageCount != 0, "waitid got errno ECHILD when waiting for %s", m_startInfo.application);
+
+					UBA_FOR_ASSERT(auto getRootProcess = [](ProcessImpl* p) { while (p) { auto pp = p->m_parentProcess; if (!pp) break; p = pp; } return p; };)
+					UBA_ASSERTF(!m_parentProcess || m_messageCount != 0, "waitid got errno ECHILD when waiting for %s (root id %u)", m_startInfo.application, getRootProcess(this)->m_id);
 					return true;
 				}
 				UBA_ASSERTF(false, "waitid failed with error: %u (%s)", errno, strerror(errno));
@@ -504,8 +506,20 @@ namespace uba
 				m_nativeProcessExitCode = signalInfo.si_status;
 				
 				if (!codeType) // Is null if graceful exit (CLD_EXITED)
+				{
+					// posix_spawn convention: _exit(127) = exec failed, _exit(126) = file action failed / not executable
+					// Combined with zero messages from the detour, treat as a spawn-stage failure.
+					if ((signalInfo.si_status == 127 || signalInfo.si_status == 126) && m_messageCount == 0)
+					{
+						err.Appendf(TC("Process %u (%s) exited %i before detour handshake — likely exec/file-action failure (missing binary, wrong arch, ETXTBSY, bad interpreter, or file_action error). Working dir: %s."),
+							nativeProcessId, m_startInfo.GetDescription(), signalInfo.si_status, m_realWorkingDir);
+						LogLine(false, err.data, LogEntryType_Error);
+						m_nativeProcessExitCode = UBA_EXIT_CODE(666); // We do exit code 666 to trigger non-uba retry on the outside
+						return false;
+					}
 					break;
-					
+				}
+
 				err.Appendf(TC("Process %u (%s) %s by signal %i. Received %u messages. Execution time: %s."), nativeProcessId, m_startInfo.GetDescription(), codeType, signalInfo.si_status, m_messageCount, TimeToText(GetTime() - m_startTime).str);
 				LogLine(false, err.data, LogEntryType_Error);
 				m_nativeProcessExitCode = UBA_EXIT_CODE(666); // We do exit code 666 to trigger non-uba retry on the outside
@@ -1282,7 +1296,6 @@ namespace uba
 	{
 		if (auto msg = m_shared.firstOverflowMessage)
 		{
-			m_session.m_logger.Info(TC("%u OVERFLOW!!!"), m_id);
 			writer.WriteBytes(msg->buffer, msg->written);
 			m_shared.firstOverflowMessage = msg->next;
 			delete msg;
@@ -1398,17 +1411,16 @@ namespace uba
 
 		auto& process = *(ProcessImpl*)h.m_process;
 
-		auto& detoursLib = m_session.m_detoursLibrary[IsLinux][IsArmBinary];
-		u32 detoursLibLen = u32(detoursLib.size());
-		UBA_ASSERT(detoursLibLen < 1024);
-
 		writer.WriteU32(childProcessId);
 		writer.WriteU32(process.m_startInfo.rules->index);
 
+	#if PLATFORM_WINDOWS
+		auto& detoursLib = m_session.m_detoursLibrary[IsLinux][IsArmBinary];
+		u32 detoursLibLen = u32(detoursLib.size());
+		UBA_ASSERT(detoursLibLen < 1024);
 		writer.WriteU32(detoursLibLen);
 		writer.WriteBytes(detoursLib.data(), detoursLibLen);
-		
-		#if PLATFORM_WINDOWS
+	
 		if (m_session.m_sharedMemory.GetFileMappingBackend().linuxBackend)
 		{
 			StringView ubaWineModulePath = GetUbaWineModulePath();
@@ -1417,10 +1429,13 @@ namespace uba
 			writer.WriteU32(ubaWineModulePath.count);
 			writer.WriteBytes(ubaWineModule, ubaWineModulePath.count);
 		}
-		#endif
-		
 		writer.WriteU32(0);
-
+	#else
+		auto& t = m_session.m_detoursLibrary[IsLinux][IsArmBinary];
+		writer.WriteString(StringView(t.data(), u32(t.size())).GetPath()); // detours lib
+		writer.WriteString(process.m_startInfo.applicationStr); // If shebang we need to provide this
+	#endif
+		
 		writer.WriteString(m_realWorkingDir);
 
 		writer.WriteString(process.m_realApplication);
@@ -1622,7 +1637,7 @@ namespace uba
 		StringBuffer<> realApplication(m_startInfo.application);
 		const tchar* realWorkingDir = m_startInfo.workingDir;
 		bool res = m_session.PrepareProcess(*this, m_parentProcess != nullptr, realApplication, realWorkingDir);
-		UBA_ASSERT(res);
+		UBA_ASSERTF(res, TC("Prepare process failed for %s"), m_startInfo.application);
 		m_realApplication = realApplication.data;
 		m_realWorkingDir = realWorkingDir;
 		if (realWorkingDir == m_startInfo.workingDir)
@@ -2140,17 +2155,41 @@ namespace uba
 
 			// Create environment specifically for this process
 
-			StringBuffer<> temp;
-			temp.Append("TMP=").Append(m_shared.m_tempPath).Append('\0');
-			temp.Append("TEMP=").Append(m_shared.m_tempPath).Append('\0');
-			temp.Append('\0');
-
-			u32 oldEnd = u32(environment.size()-1); // Skip last double termination
+			u64 additionalSize = m_shared.m_tempPath.size()*2 + 4 + 5 + 3; // Two paths plus TEMP=/TMP= and 3 terminators
+			u64 oldEnd = environment.size(); // Skip last double termination
 			Vector<tchar> newEnvironment;
-			newEnvironment.reserve(oldEnd + temp.count);
-			memcpy(newEnvironment.data(), environment.data(), oldEnd*sizeof(tchar)); // skip the last termination
-			memcpy(newEnvironment.data() + oldEnd, temp.data, temp.count*sizeof(tchar));
+			newEnvironment.reserve(oldEnd + additionalSize);
+			bool firstTempAdd = true;
+			const tchar* nextCopyBegin = environment.data();
+			tchar* writePos = newEnvironment.data();
+			for (StringView sv = ToView(environment.data());sv.count;)
+			{
+				StringView toAdd = firstTempAdd ? TCV("TEMP=") : TCV("TMP=");
+				if (_wcsnicmp(sv.data, toAdd.data, toAdd.count) < 0)
+				{
+					sv = ToView(sv.data+sv.count+1);
+					continue;
+				}
+				UBA_ASSERT(!sv.StartsWith(toAdd));
 
+				u64 toCopy = sv.data - nextCopyBegin;
+				memcpy(writePos, nextCopyBegin, toCopy*sizeof(tchar));
+				writePos += toCopy;
+				nextCopyBegin = sv.data;
+				StringBuffer<> temp;
+				temp.Append(toAdd).Append(m_shared.m_tempPath).Append('\0');
+				memcpy(writePos, temp.data, temp.count*sizeof(tchar));
+				writePos += temp.count;
+				if (!firstTempAdd)
+				{
+					toCopy = environment.data() + environment.size() - nextCopyBegin;
+					memcpy(writePos, nextCopyBegin, toCopy*sizeof(tchar));
+					writePos += toCopy;
+					UBA_ASSERT(u32(writePos - newEnvironment.data()) <= newEnvironment.capacity());
+					break;
+				}
+				firstTempAdd = false;
+			}
 
 			u32 retryCount = 0;
 			while (true)
@@ -2488,6 +2527,10 @@ namespace uba
 				posix_spawn_file_actions_addchdir_np(&fileActions, m_realWorkingDir);
 				#endif
 			}
+
+			#if !PLATFORM_MAC && (defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 34)))
+			posix_spawn_file_actions_addclosefrom_np(&fileActions, 3);
+			#endif
 
 			TString comIdVar;
 			TString workingDir;
@@ -2982,7 +3025,7 @@ namespace uba
 
 		for (auto& child : m_childProcesses)
 			if (!((ProcessImpl*)child.m_process)->m_messageThreadDone.IsSet(10000))
-				m_session.m_logger.Warning(TC("Process timed out waiting for its child process to finish (%s)"), m_startInfo.GetDescription());
+				m_session.m_logger.Warning(TC("Process %u timed out waiting for its child process to finish (%s)"), m_id, m_startInfo.GetDescription());
 	}
 
 	bool ProcessImpl::CancelWithError(bool dummy)

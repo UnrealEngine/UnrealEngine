@@ -1186,8 +1186,9 @@ namespace uba
 				FixPath(fullPath.data, nullptr, 0, absoluteFile);
 				FixCrossArchitecture(absoluteFile);
 				fileNameKey = ToStringKeyLower(absoluteFile);
-				if (!StoreCasFile(casKey, fileNameKey, absoluteFile.data))
-					return false;
+				if (!IsKnownSystemFile(fileName.data))
+					if (!StoreCasFile(casKey, fileNameKey, absoluteFile.data))
+						return false;
 				break;
 			}
 
@@ -1202,10 +1203,10 @@ namespace uba
 			}
 			#endif
 		}
-		else if (SearchPathForFile(m_logger, absoluteFile, fileName.data, workingDir, applicationDir))
+		else if (SearchPathForFile(m_logger, absoluteFile, fileName, workingDir, applicationDir))
 		{
 
-			if (!absoluteFile.StartsWith(m_systemPath.data) || !IsKnownSystemFile(absoluteFile.data))
+			if (!absoluteFile.StartsWith(m_systemPath.data) || !IsKnownSystemFile(fileName.data))
 			{
 				FixCrossArchitecture(absoluteFile);
 				fileNameKey = ToStringKeyLower(absoluteFile);
@@ -1241,7 +1242,7 @@ namespace uba
 		if (!IsAbsolutePath(applicationName.data))
 		{
 			StringBuffer<> temp;
-			if (!SearchPathForFile(m_logger, temp, applicationName.data, workingDir, {}))
+			if (!SearchPathForFile(m_logger, temp, applicationName, workingDir, {}))
 				return false;
 			applicationName.Clear().Append(temp);
 		}
@@ -1261,8 +1262,8 @@ namespace uba
 		}
 
 		u64 startPos = writer.GetPosition();
-		Vector<BinaryModule> modules;
-		if (!GetBinaryModules(modules, applicationName.data, isClientLinux))
+		BinaryAndDeps binaryAndDeps;
+		if (!GetBinaryModules(binaryAndDeps, applicationName.data, isClientLinux))
 			return false;
 
 		#if PLATFORM_WINDOWS
@@ -1270,15 +1271,19 @@ namespace uba
 		{
 			StringBuffer<> extra;
 			extra.AppendDir(applicationName).EnsureEndsWithSlash().Append(TCV("UbaWine.dll.so"));
-			modules.emplace_back(TC("UbaWine.dll.so"), extra.data, DefaultAttributes());
+			binaryAndDeps.modules.emplace_back(TC("UbaWine.dll.so"), extra.data, DefaultAttributes());
 			extra.Clear().AppendDir(applicationName).EnsureEndsWithSlash().Append(TCV("UbaDetours.dll"));
-			modules.emplace_back(TC("UbaDetours.dll"), extra.data, DefaultAttributes());
+			binaryAndDeps.modules.emplace_back(TC("UbaDetours.dll"), extra.data, DefaultAttributes());
 		}
 		#endif
 
+		#if PLATFORM_LINUX
+		writer.WriteBool(binaryAndDeps.isShebang);
+		#endif
+
 		writer.WriteU32(m_systemPath.count);
-		writer.WriteU32(u32(modules.size()));
-		for (BinaryModule& m : modules)
+		writer.WriteU32(u32(binaryAndDeps.modules.size()));
+		for (BinaryModule& m : binaryAndDeps.modules)
 		{
 			CasKey casKey;
 			const tchar* path = m.path.c_str();
@@ -1763,7 +1768,7 @@ namespace uba
 			if (!IsAbsolutePath(startInfo.application) && !Equals(startInfo.application, TC("speedtest")))
 			{
 				StringBuffer<> temp;
-				if (!SearchPathForFile(m_logger, temp, startInfo.application, startInfo.workingDirStr, {}))
+				if (!SearchPathForFile(m_logger, temp, startInfo.applicationStr, startInfo.workingDirStr, {}))
 				{
 					// TODO: This should be seen as a failed process
 					m_logger.Error(TC("BAD PATH TO APPLICATION %s"), startInfo.application);
@@ -2830,12 +2835,7 @@ namespace uba
 
 		u64 startPos = writer.GetPosition();
 
-		#if PLATFORM_WINDOWS
-		auto strs = GetEnvironmentStringsW();
-		auto freeStrs = MakeGuard([strs]() { FreeEnvironmentStringsW(strs); });
-		#else
-		auto strs = (const char*)GetProcessEnvironmentVariables().data();
-		#endif
+		auto strs = (const tchar*)GetProcessEnvironmentVariables().data();
 
 		for (auto it = strs; *it; it += TStrlen(it) + 1)
 		{

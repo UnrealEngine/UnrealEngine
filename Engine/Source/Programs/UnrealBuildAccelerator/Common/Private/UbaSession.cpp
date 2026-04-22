@@ -1077,7 +1077,7 @@ namespace uba
 		return WithVfs(rootsHandle, !entry.locals.empty());
 	}
 
-	bool Session::CopyImports(Vector<BinaryModule>& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const tchar* const* loaderPaths, bool isLinuxBinary, const tchar* hint)
+	bool Session::CopyImports(BinaryAndDeps& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const tchar* const* loaderPaths, bool isLinuxBinary, const tchar* hint)
 	{
 		if (!handledImports.insert(library).second)
 			return true;
@@ -1094,34 +1094,44 @@ namespace uba
 #if PLATFORM_WINDOWS
 			if (!SearchPathW(NULL, library, NULL, 512, temp, NULL))
 				return true; // TODO: We have to return true here because there are scenarios where failing is actually ok (it seems it can return false on crt shim libraries such as api-ms-win-crt*)
-#elif PLATFORM_MAC
-			if (!loaderPaths)
-				return m_logger.Error("CopyImports - Failed to find file %s (no loader paths)", applicationName);
-			u32 loaderPathCount = 0;
-			for (auto it = loaderPaths; *it; ++it)
-			{
-				++loaderPathCount;
-				StringBuffer<> absolutePath;
-				absolutePath.Append(applicationDir, applicationDirEnd - applicationDir).Append(*it).EnsureEndsWithSlash().Append(library);
-				FixPath(absolutePath.data, nullptr, 0, temp3.Clear());
-				attr = GetFileAttributesW(temp3.data);
-				if (attr == INVALID_FILE_ATTRIBUTES)
-					continue;
-				memcpy(temp, temp3.data, temp3.count+1);
-				break;
-			}
-			if (attr == INVALID_FILE_ATTRIBUTES)
-				return m_logger.Error("CopyImports - Failed to find file %s (%u loader paths)", applicationName, loaderPathCount);
-			//UBA_ASSERTF(false, TC("DIR NOT FOUND: %s"), applicationName);
 #else
-			// SOOO, for linux it might be fine not finding these files.
-			// DT_NEEDED does not mean it is needed(!).. and no way of knowing which ones that are needed
-			#if UBA_DEBUG
-			m_logger.Error("Code path not implemented for linux! (CopyImports %s, requested by %s)", library, hint);
+			u32 loaderPathCount = 0;
+			auto handleLoaderPath = [&](StringView applicationPath, const char* loaderPath)
+				{
+					++loaderPathCount;
+					StringBuffer<> absolutePath;
+					absolutePath.Append(applicationPath).Append(loaderPath).EnsureEndsWithSlash().Append(library);
+					FixPath(absolutePath.data, nullptr, 0, temp3.Clear());
+					attr = GetFileAttributesW(temp3.data);
+					if (attr == INVALID_FILE_ATTRIBUTES)
+						return false;
+					memcpy(temp, temp3.data, temp3.count+1);
+					return true;
+				};
+
+			if (loaderPaths)
+			{
+				StringView applicationPath(applicationDir, u32(applicationDirEnd - applicationDir));
+				for (auto it = loaderPaths; *it; ++it)
+					if (handleLoaderPath(applicationPath, *it))
+						break;
+			}
+
+			// TODO: Linux has hard coded paths. should probably parse /etc/ld.so.conf.d/*.conf and get the paths from there instead
+			#if PLATFORM_LINUX
+			const char* hardcodedPaths[] = { "/lib", "/usr/lib", "/lib64", "/usr/lib64", "/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu/" };
+			if (attr == INVALID_FILE_ATTRIBUTES)
+				for (auto hardcodedPath : hardcodedPaths)
+					if (handleLoaderPath({}, hardcodedPath))
+						break;
 			#endif
-			bool makeCompilerHappy = true;
-			if (makeCompilerHappy)
-				return true;
+
+			if (attr == INVALID_FILE_ATTRIBUTES)
+			{
+				LogEntryType logType = IsLinux ? LogEntryType_Warning : LogEntryType_Error;
+				m_logger.Logf(logType, "CopyImports - Failed to find file %s requested by %s (%u loader paths)", applicationName, hint, loaderPathCount);
+				return logType != LogEntryType_Error;
+			}
 #endif
 
 			applicationName = temp;
@@ -1152,7 +1162,7 @@ namespace uba
 			temp3.Replace(PathSeparator, NonPathSeparator);
 		#endif
 
-		BinaryModule& binaryModule = out.emplace_back(library, temp3.ToString(), attr, isInSystemFolder);(void)binaryModule;
+		out.modules.emplace_back(library, temp3.ToString(), attr, isInSystemFolder);
 
 		StringBuffer<> errorStr;
 		BinaryInfo info;
@@ -1171,13 +1181,46 @@ namespace uba
 			parseRes = ParseBinary(temp3, ToView(applicationDir), info, handleImport, errorStr);
 
 		if (!parseRes)
+		{
+			#if PLATFORM_LINUX
+			if (out.modules.size() == 1)
+			{
+				// This can be a script using a shebang.. in that case we need to transfer the binaries it is using
+				FileAccessor readFile(m_logger, temp3.data);
+				if (readFile.OpenMemoryRead())
+				{
+					auto mem = (const u8*)readFile.GetData();
+					u64 fileSize = readFile.GetSize();
+					if (fileSize > 2 && mem[0] == '#' && mem[1] == '!')
+					{
+						u64 i=2;
+						for (; i<fileSize && i<132; ++i)
+							if (mem[i] == '\n')
+								break;
+						StringView shebang((const char*)mem+2, u32(i-2));
+						if (shebang.StartsWith("/usr/bin/env"))
+							shebang = shebang.Skip(13).Trim();
+						out.modules.clear();
+						out.isShebang = true;
+						if (!SearchPathForFile(m_logger, temp3.Clear(), shebang, StringView(applicationDir, u32(applicationDirEnd - applicationDir)), {}))
+							return m_logger.Error(TC("Failed to find binary for shebang %.*s"), shebang.count, shebang.data);
+						readFile.Close();
+						handledImports.clear();
+						return CopyImports(out, temp3.data, temp, temp, handledImports, nullptr, isLinuxBinary, hint);
+					}
+				}
+			}
+			#endif
+
 			return m_logger.Error(TC("Failed to parse binary %s for imports%s"), temp3.data, isLinuxBinary ? TC(" (using linux binary parser)") : TC(""));
+		}
 
 		if (errorStr.count)
 			return m_logger.Error(errorStr.data);
 
 		#if PLATFORM_MAC
-		binaryModule.minOsVersion = info.minVersion;
+		UBA_ASSERT(!out.modules.empty());
+		out.modules[0].minOsVersion = info.minVersion;
 		#endif
 
 		// This code is needed if application is compiled with tsan
@@ -2215,7 +2258,7 @@ namespace uba
 		logger.EndScope();
 	}
 
-	bool Session::GetBinaryModules(Vector<BinaryModule>& out, const tchar* application, bool isLinuxBinary)
+	bool Session::GetBinaryModules(BinaryAndDeps& out, const tchar* application, bool isLinuxBinary)
 	{
 		const tchar* applicationName = application;
 
@@ -2232,10 +2275,10 @@ namespace uba
 		return CopyImports(out, applicationName, applicationDir, applicationDirEnd, handledImports, nullptr, isLinuxBinary, application);
 	}
 
-	void Session::Free(Vector<BinaryModule>& v)
+	void Session::Free(BinaryAndDeps& v)
 	{
-		v.resize(0);
-		v.shrink_to_fit();
+		v.modules.resize(0);
+		v.modules.shrink_to_fit();
 	}
 
 	bool Session::IsRarelyRead(ProcessImpl& process, const StringView& fileName) const
@@ -2282,7 +2325,7 @@ namespace uba
 
 		if (!IsAbsolutePath(startInfo.application))
 		{
-			if (!SearchPathForFile(m_logger, outRealApplication.Clear(), startInfo.application, ToView(startInfo.workingDir), {}))
+			if (!SearchPathForFile(m_logger, outRealApplication.Clear(), ToView(startInfo.application), ToView(startInfo.workingDir), {}))
 				return m_logger.Error(TC("Failed to find path to application %s"), startInfo.application);
 			startInfo.applicationStr = outRealApplication.data;
 			startInfo.application = startInfo.applicationStr.c_str();
@@ -2800,7 +2843,7 @@ namespace uba
 			}
 
 			if ((msg.process.m_extractExports || m_extractObjFilesSymbols) && rules.ShouldExtractSymbols(name))
-				if (!ExtractSymbolsFromObjectFile(msg, name.data, fileSize))
+				if (!ExtractSymbolsFromObjectFile(msg.process, msg, name.data, fileSize))
 					return false;
 		}
 
@@ -2870,17 +2913,42 @@ namespace uba
 
 	bool Session::CopyFile(CopyFileResponse& out, const CopyFileMessage& msg)
 	{
-		out.fromName.Append(msg.fromName);
-		out.toName.Append(msg.toName);
+		StringView fromName = msg.fromName;
+		StringView toName = msg.toName;
+		auto& process = msg.process;
+		auto& shared = process.m_shared;
+		auto& writtenFiles = shared.writtenFiles;(void)writtenFiles;
 
-		UBA_ASSERT(msg.toKey != StringKeyZero);
-		SCOPED_FUTEX(m_activeFilesLock, lock);
-		u32 closeId = m_wantsOnCloseIdCounter++;
-		if (!m_activeFiles.try_emplace(closeId, ActiveFile{ msg.toName.data, msg.toKey, &msg.process }).second)
 		{
-			m_logger.Error(TC("SHOULD NOT HAPPEN"));
+			SCOPED_FUTEX(shared.writtenFilesLock, lock);
+			UBA_ASSERTF(writtenFiles.find(msg.toKey) == writtenFiles.end(), TC("Not implemented, please fix"));
+			auto findIt = writtenFiles.find(msg.fromKey);
+			if (findIt != writtenFiles.end())
+				out.fromName.Clear().Append(findIt->second.backedName);
 		}
-		out.closeId = closeId;
+		if (!out.fromName.count)
+		{
+			CreateFileMessage readMsg { msg.process };
+			readMsg.fileName.Append(msg.fromName);
+			readMsg.fileNameKey = msg.fromKey;
+			readMsg.access = FileAccess_Read;
+			CreateFileResponse readOut;
+			if (!CreateFile(readOut, readMsg))
+				return false;
+			out.fromName.Append(readOut.fileName);
+		}
+
+		CreateFileMessage writeMsg { msg.process };
+		writeMsg.fileName.Append(msg.toName);
+		writeMsg.fileNameKey = msg.toKey;
+		writeMsg.access = FileAccess_Write;
+		CreateFileResponse writeOut;
+		if (!CreateFile(writeOut, writeMsg))
+			return false;
+
+		out.directoryTableSize = writeOut.directoryTableSize;
+		out.toName.Append(writeOut.fileName);
+		out.closeId = writeOut.closeId;
 		return true;
 	}
 
@@ -2919,18 +2987,13 @@ namespace uba
 
 				UBA_ASSERT(msg.toKey != StringKeyZero);
 				auto insres = shared.writtenFiles.try_emplace(msg.toKey);
-				if (insres.second)
-				{
-					WrittenFile& newFile = insres.first->second;
-					newFile = oldFile;
-					newFile.key = msg.toKey;
-					newFile.name = msg.toName.data;
-					shared.writtenFiles.erase(findIt);
-				}
-				else
-				{
-					m_logger.Warning(TC("File %s written before by other process, skipped. (This could be bad if output is different and might also break caching)"), msg.toName.data);
-				}
+				WrittenFile& newFile = insres.first->second;
+				newFile = oldFile;
+				newFile.key = msg.toKey;
+				newFile.name = msg.toName.data;
+				if (!oldFile.memoryHandle.IsValid())
+					newFile.backedName = newFile.name; // Is this right?
+				shared.writtenFiles.erase(findIt);
 
 				if (isMapping)
 				{
@@ -3541,9 +3604,10 @@ namespace uba
 		lock.Leave();
 
 		StringBuffer<> path(m_tempPath);
-		path.AppendBase62(id).EnsureEndsWithSlash();
+		path.AppendHex(id).EnsureEndsWithSlash();
 		if (isNew)
-			uba::CreateDirectoryW(path.data);
+			if (!uba::CreateDirectoryW(path.data))
+				m_logger.Error(TC("Failed to create temp directory %s"), path.data);
 		out = path.ToString();
 		return id;
 	}
@@ -3561,11 +3625,11 @@ namespace uba
 	{
 		UBA_ASSERT(id != ~0u);
 		StringBuffer<> temp(m_tempPath);
-		temp.AppendBase62(id).EnsureEndsWithSlash();
+		temp.AppendHex(id).EnsureEndsWithSlash();
 		DeleteAllFiles(m_logger, temp.data, false);
 	}
 
-	bool Session::ExtractSymbolsFromObjectFile(const CloseFileMessage& msg, const tchar* fileName, u64 fileSize)
+	bool Session::ExtractSymbolsFromObjectFile(ProcessImpl& process, const CloseFileMessage& msg, const tchar* fileName, u64 fileSize)
 	{
 		u8* mem = nullptr;
 		
@@ -3627,7 +3691,7 @@ namespace uba
 			m_sharedMemory.UnmapView(symHandle, mem2);
 
 			lastWriteTime = GetSystemTimeAsFileTime();
-			if (!RegisterCreateFileForWrite(symFileKey, exportsFile, memoryBlock.writtenSize, lastWriteTime, DefaultAttributes(), false, true))
+			if (!RegisterOverlayCreateOrWrite(process.m_shared.overlay, symFileKey, exportsFile, memoryBlock.writtenSize, lastWriteTime, DefaultAttributes()))
 				return false;
 			mg.Cancel();
 		}
@@ -3640,7 +3704,7 @@ namespace uba
 				return false;
 			if (!destFile.Close(&lastWriteTime))
 				return false;
-			if (!RegisterCreateFileForWrite(symFileKey, exportsFile, memoryBlock.writtenSize, lastWriteTime, DefaultAttributes(), true, true))
+			if (!RegisterOverlayCreateOrWrite(process.m_shared.overlay, symFileKey, exportsFile, memoryBlock.writtenSize, lastWriteTime, DefaultAttributes()))
 				return false;
 		}
 
@@ -3958,8 +4022,12 @@ namespace uba
 		if (out.IsEmpty())
 			out.Append(TCV("NoGoodName"));
 
-		if (counterSuffix)
-			out.Appendf(TC("_%03u"), counterSuffix);
+		if (!counterSuffix)
+			return;
+			
+		if (out.Contains('\"'))	// TODO: Should handle this properly: /home/honk/git/chromium/src/.ubaclientAgent0/sessions/260420_000243/log/liballoc_error_handler_impl.a.rsp/"_4322.log
+			out.Clear();
+		out.Appendf(TC("_%03u"), counterSuffix);
 	}
 
 	bool GetZone(StringBufferBase& outZone)

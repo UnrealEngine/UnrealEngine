@@ -434,7 +434,7 @@ namespace uba
 	bool FileAccessor::OpenMemoryRead(u64 offset, bool errorOnFail)
 	{
 		if (!OpenFileSequentialRead(m_logger, m_fileName, m_fileHandle))
-			return errorOnFail ? m_logger.Error(TC("Failed to open file %s for read"), m_fileName) : false;
+			return errorOnFail ? m_logger.Error(TC("Failed to open file %s for read (%s)"), m_fileName, LastErrorToText().data) : false;
 
 		FileBasicInformation info;
 		if (!GetFileBasicInformationByHandle(info))

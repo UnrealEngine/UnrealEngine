@@ -17,6 +17,10 @@
 
 #define UBA_PROTOCOL_GUARD 0
 
+// Need special binary patching to be able to hook Go applications on Linux
+// Note this also only works for non-static applications
+#define UBA_SUPPORTS_GO PLATFORM_LINUX && !PLATFORM_CPU_ARM_FAMILY
+
 namespace uba
 {
 	inline constexpr bool EventIsNative = bool(PLATFORM_WINDOWS && !UBA_TEST_WINDOWS_SEMAPHORES);
