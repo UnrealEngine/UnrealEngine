@@ -78,8 +78,6 @@ struct FMetaHumanCharacterGeneratedAssetOptions
 	bool bGenerateMergedHeadAndBodyMesh = false;
 	bool bGenerateBodyMeasurements = false;
 
-	bool bEnableVirtualTextureSupport = true;
-
 	bool operator==(const FMetaHumanCharacterGeneratedAssetOptions& Other) const = default;
 	bool operator!=(const FMetaHumanCharacterGeneratedAssetOptions& Other) const = default;
 };

@@ -1320,9 +1320,6 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 
 	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
 	const bool bForceUseExistingTextures = InCharacter->HasSynthesizedTextures() || InCharacter->SkinSettings.TextureMaterialOverrides.bEnableTextureOverrides;
-	
-	CharacterData->bFaceVirtualTextures = Settings->ShouldUseVirtualTextures() && InCharacter->HasHighResolutionTextures() && InParams.bEnableVirtualTextureSupport;
-	CharacterData->bBodyVirtualTextures = Settings->ShouldUseVirtualTextures() && InParams.bEnableVirtualTextureSupport;
 
 	GenerateCharacterTextures(InCharacter, CharacterData.ToSharedRef(), OutSynthesizedFaceTextures, OutBodyTextures);
 
@@ -1746,7 +1743,6 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 	{ 
 		.bBlockUntilComplete = true,
 		.bCreateMeshFromDNA = true,
-		.bEnableVirtualTextureSupport = InOptions.bEnableVirtualTextureSupport,
 		.OuterForGeneratedAssets = InOuterForGeneratedAssets,
 		.PreviewMaterial = EMetaHumanCharacterSkinPreviewMaterial::Editable,
 	};
@@ -3972,22 +3968,10 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestComplete
 
 	// Calculate how much time it took to get the textures
 	const double ElapsedTime = FPlatformTime::Seconds() - CloudRequests.TextureSynthesisStartTime;
-	
-	const bool bFaceVirtualTextures = CharacterData->bFaceVirtualTextures;
-
-	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
-
-	// Set the character to use virtual textures in the face if needed.
-	CharacterData->bFaceVirtualTextures = Settings->ShouldUseVirtualTextures();
 
 	if (FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(InResponse, FaceTextureSynthesizer, CharacterData, InMetaHumanCharacter))
 	{
 		UpdateCharacterPreviewMaterial(InMetaHumanCharacter, InMetaHumanCharacter->PreviewMaterialType);
-	}
-	else
-	{
-		// If Texture Generation fails, restore the value to what it previously was
-		CharacterData->bFaceVirtualTextures = bFaceVirtualTextures;
 	}
 
 	const FText Message = FText::Format(LOCTEXT("DownloadSourceFaceTexturesCompleted", "Download of source face textures finished in {0} seconds"), ElapsedTime);
@@ -4377,16 +4361,8 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 
 	if (bTexturesHaveBeenRegenerated)
 	{
-		CharacterData->bFaceVirtualTextures = false;
-		const bool bHadHighResolutionTextures = InCharacter->HasHighResolutionTextures();
 		InCharacter->SetHasHighResolutionTextures(false);
 		InCharacter->ResetUnreferencedHighResTextureData();
-
-		if (bHadHighResolutionTextures)
-		{
-			// Update the preview material to ensure the Virtual/Regular version is loaded
-			UpdateCharacterPreviewMaterial(InCharacter, InCharacter->PreviewMaterialType);
-		}
 	}
 
 	if (InSkinSettings.TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
@@ -6840,7 +6816,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 
 	FMetaHumanCharacterBodyTextureUtils::InitBodyTextureData(InPresetCharacter->SkinSettings.Skin,
 															 InMetaHumanCharacter->HighResBodyTexturesInfo,
-															 Settings->ShouldUseVirtualTextures(),
+															 /* bInUseVirtualTextures */ false,
 															 InMetaHumanCharacter->BodyTextures);
 
 	for (const TPair<EBodyTextureType, FMetaHumanCharacterTextureInfo>& TextureInfoPair : InPresetCharacter->HighResBodyTexturesInfo)
