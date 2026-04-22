@@ -22,6 +22,16 @@ UChaosClothAssetFactory::UChaosClothAssetFactory(const FObjectInitializer& Objec
 
 UObject* UChaosClothAssetFactory::FactoryCreateNew(UClass* Class, UObject* Parent, FName Name, EObjectFlags Flags, UObject* /*Context*/, FFeedbackContext* /*Warn*/)
 {
+	const bool bIsNotInteractive = GIsAutomationTesting || FApp::IsUnattended() || IsRunningCommandlet() || GIsRunningUnattendedScript;
+	if (bIsNotInteractive)
+	{
+		// in non interactive mode we need to set a default Dataflow asset
+		static const FString EmptyClothTemplatePath(TEXT("/ChaosClothAsset/DF_EmptyClothAssetTemplate.DF_EmptyClothAssetTemplate"));
+		static const TCHAR* AssetPrefix = TEXT("CA_");
+		constexpr bool bEmbedDataflow = true;
+		return UE::DataflowAssetDefinitionHelpers::FactoryCreateNew(Class, Parent, Name, Flags, &EmptyClothTemplatePath, bEmbedDataflow, AssetPrefix);
+	}
+
 	UObject* const NewAsset = NewObject<UObject>(Parent, Class, Name, Flags | RF_Transactional | RF_Public | RF_Standalone);
 	if (!NewAsset)
 	{
