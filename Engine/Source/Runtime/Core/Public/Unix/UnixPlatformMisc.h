@@ -123,7 +123,7 @@ struct FUnixPlatformMisc : public FGenericPlatformMisc
 	 */
 	static CORE_API bool HasOverriddenReturnCode(uint8 * OverriddenReturnCodeToUsePtr);
 	static CORE_API void GetOSVersions(FString& out_OSVersionLabel, FString& out_OSSubVersionLabel);
-	static CORE_API FString GetOSVersion();
+	AUTORTFM_OPEN static CORE_API FString GetOSVersion();
 	static CORE_API FString GetLoginId();
 
 	static CORE_API void CreateGuid(FGuid& Result);
