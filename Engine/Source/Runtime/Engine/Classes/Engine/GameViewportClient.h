@@ -97,6 +97,8 @@ public:
 	/** set to disable world rendering */
 	uint32 bDisableWorldRendering:1;
 
+	/** set to true if we want to split the render of each player view into separate Viewports/RT */
+	uint32 bEnablePlayersSplitRT:1;
 protected:
 	/**
 	 * The splitscreen type that is actually being used; takes into account the number of players and other factors (such as cinematic mode)
