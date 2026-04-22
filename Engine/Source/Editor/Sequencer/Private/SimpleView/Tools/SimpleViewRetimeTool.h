@@ -265,6 +265,12 @@ private:
 	/**  */
 	void SetFrameBubbleVisibility(const bool bInVisible);
 
+	/** Returns whether the current hover target should show a frame bubble. */
+	bool ShouldShowFrameBubbleForHoverTarget() const;
+
+	/** Resolves which frame bubbles should be visible for the current hover/drag state. */
+	void GetVisibleFrameBubbles(bool& bOutShowStartBubble, bool& bOutShowEndBubble, bool& bOutShowCenterBubble) const;
+
 	/**  */
 	void UpdateSelectionFromToolRange();
 
