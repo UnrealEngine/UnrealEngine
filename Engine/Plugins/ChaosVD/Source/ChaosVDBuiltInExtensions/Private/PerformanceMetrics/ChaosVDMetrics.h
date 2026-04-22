@@ -47,10 +47,10 @@ struct FChaosVDMetricsSettings
 	UPROPERTY()
 	float AllMaxThreshold = 0.0f;
 
-	double GetMinThreshold(ChaosVDCollisionComplexityFilteringOptions Complexity);
+	double GetMinThreshold(ChaosVDCollisionComplexityFilteringOptions Complexity) const;
 	void SetMinThreshold(ChaosVDCollisionComplexityFilteringOptions Complexity, double InMin);
 
-	double GetMaxThreshold(ChaosVDCollisionComplexityFilteringOptions Complexity);
+	double GetMaxThreshold(ChaosVDCollisionComplexityFilteringOptions Complexity) const;
 	void SetMaxThreshold(ChaosVDCollisionComplexityFilteringOptions Complexity, double InMax);
 };
 
@@ -71,88 +71,6 @@ struct FParticleMetricEntry
 	double GetMetric(ChaosVDCollisionComplexityFilteringOptions Complexity, ChaosVDParticleMetricsType Metric);
 
 	void Aggregate(FParticleMetricEntry& Metric);
-
-	static double GetMetricDefaultPerAreaMin(ChaosVDCollisionComplexityFilteringOptions Complexity, ChaosVDParticleMetricsType Metric)
-	{
-		switch (Complexity)
-		{
-			case ChaosVDCollisionComplexityFilteringOptions::Simple:
-				switch (Metric)
-				{
-					case ChaosVDParticleMetricsType::PrimitiveDensity:
-						return 0.001;
-					break;
-					case ChaosVDParticleMetricsType::MemoryUsage:
-						return 0.001 * 3*4;
-					break;
-				}
-			break;
-			case ChaosVDCollisionComplexityFilteringOptions::Complex:
-				switch (Metric)
-				{
-					case ChaosVDParticleMetricsType::PrimitiveDensity:
-						return 0.002;
-					break;
-					case ChaosVDParticleMetricsType::MemoryUsage:
-						return 0.002 * 3 * 3 * 4;
-					break;
-				}
-			break;
-			case ChaosVDCollisionComplexityFilteringOptions::All:
-				switch (Metric)
-				{
-					case ChaosVDParticleMetricsType::PrimitiveDensity:
-						return 0.003;
-					break;
-					case ChaosVDParticleMetricsType::MemoryUsage:
-						return 0.007 * 3 * 4;
-					break;
-				}
-			break;
-		}
-		return 0;
-	}
-
-	static double GetMetricDefaultPerAreaMax(ChaosVDCollisionComplexityFilteringOptions Complexity, ChaosVDParticleMetricsType Metric)
-	{
-		switch (Complexity)
-		{
-			case ChaosVDCollisionComplexityFilteringOptions::Simple:
-				switch (Metric)
-				{
-					case ChaosVDParticleMetricsType::PrimitiveDensity:
-						return 0.33;
-					break;
-					case ChaosVDParticleMetricsType::MemoryUsage:
-						return 0.33 * 3 * 4;
-					break;
-				}
-			break;
-			case ChaosVDCollisionComplexityFilteringOptions::Complex:
-				switch (Metric)
-				{
-					case ChaosVDParticleMetricsType::PrimitiveDensity:
-						return 0.5;
-					break;
-					case ChaosVDParticleMetricsType::MemoryUsage:
-						return 0.5 * 3 * 3 * 4;
-					break;
-				}
-			break;
-			case ChaosVDCollisionComplexityFilteringOptions::All:
-				switch (Metric)
-				{
-					case ChaosVDParticleMetricsType::PrimitiveDensity:
-						return 3;
-					break;
-					case ChaosVDParticleMetricsType::MemoryUsage:
-						return 1.8 * 3 * 4;
-					break;
-				}
-			break;
-		}
-		return 0;
-	}
 };
 
 namespace ChaosVDMetrics

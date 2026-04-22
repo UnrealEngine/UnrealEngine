@@ -104,21 +104,21 @@ public:
 			.AutoWidth()
 			.Padding(0, 0, 8, 0)
 			[
-				SNew(SBox)
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				.WidthOverride(22.0f)
-				.HeightOverride(22.0f)
-				[
 					SNew(SButton)
 					.ToolTipText(LOCTEXT("ResetTooltip", "Reset"))
 					.OnClicked(OnResetValue)
+					.ButtonStyle(FAppStyle::Get(), "NoBorder") 
 					[
-						SNew(SImage)
-							.Image(FAppStyle::GetBrush("PhysicsAssetEditor.Undo"))
-							.ColorAndOpacity(FSlateColor::UseForeground())
+						SNew(SBox)
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						[
+							SNew(SImage)
+								.Image(FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault"))
+								.DesiredSizeOverride(FVector2D(16, 16))
+								.ColorAndOpacity(FSlateColor::UseForeground())
+						]
 					]
-				]
 			]
 		];
 	}
@@ -378,7 +378,7 @@ void SCVDMetricsHeatmapToolbar::PopulateMenuMetricSettings(FToolMenuSection& Sec
 	{
 		TSharedRef<SWidget> ThresholdMinValueWidget =
 			SNew(Private::SNumericMenuPropertyEntry)
-			.Label(LOCTEXT("ThresholdMinValueLabel", "Metric Min Threshold"))
+			.Label(LOCTEXT("ThresholdMinValueLabel", "Min Threshold"))
 			.ToolTip(LOCTEXT("ThresholdMinValueToolTip", "Metric Min Threshold"))
 			.MinValue(0)
 			.MaxValue_Lambda([this](){return ViewerState ? ViewerState->GetHeatmapCellMaxThreshold() : 0;})
@@ -399,7 +399,10 @@ void SCVDMetricsHeatmapToolbar::PopulateMenuMetricSettings(FToolMenuSection& Sec
 			.OnResetValue_Lambda([this]() {
 				if (ViewerState)
 				{
-					ViewerState->SetHeatmapCellMinThreshold(UChaosVDMetricsViewSettings().GetHeatmapCellMinThreshold(ViewerState->GetSelectedComplexity(), ViewerState->GetSelectedMetric()), true);
+					if(const UChaosVDMetricsViewSettings* DefaultSettings = UChaosVDMetricsViewSettings::GetDefaultSettings())
+					{
+						ViewerState->SetHeatmapCellMinThreshold(DefaultSettings->GetHeatmapCellMinThreshold(ViewerState->GetSelectedComplexity(), ViewerState->GetSelectedMetric()), true);
+					}
 				}
 				return FReply::Handled();
 			});
@@ -410,7 +413,7 @@ void SCVDMetricsHeatmapToolbar::PopulateMenuMetricSettings(FToolMenuSection& Sec
 	{
 		TSharedRef<SWidget> ThresholdMaxValueWidget =
 			SNew(Private::SNumericMenuPropertyEntry)
-			.Label(LOCTEXT("ThresholdMaxValueLabel", "Metric Max Threshold"))
+			.Label(LOCTEXT("ThresholdMaxValueLabel", "Max Threshold"))
 			.ToolTip(LOCTEXT("ThresholdMaxValueToolTip", "Metric Max Threshold"))
 			.MinValue_Lambda([this](){return ViewerState ? ViewerState->GetHeatmapCellMinThreshold() : 0;})
 			.MaxValue(8000)
@@ -431,7 +434,10 @@ void SCVDMetricsHeatmapToolbar::PopulateMenuMetricSettings(FToolMenuSection& Sec
 			.OnResetValue_Lambda([this]() {
 				if (ViewerState)
 				{
-					ViewerState->SetHeatmapCellMaxThreshold(UChaosVDMetricsViewSettings().GetHeatmapCellMaxThreshold(ViewerState->GetSelectedComplexity(), ViewerState->GetSelectedMetric()), true);
+					if(const UChaosVDMetricsViewSettings* DefaultSettings = UChaosVDMetricsViewSettings::GetDefaultSettings())
+					{
+						ViewerState->SetHeatmapCellMaxThreshold(DefaultSettings->GetHeatmapCellMaxThreshold(ViewerState->GetSelectedComplexity(), ViewerState->GetSelectedMetric()), true);
+					}
 				}
 				return FReply::Handled();
 			});
@@ -460,7 +466,10 @@ void SCVDMetricsHeatmapToolbar::PopulateMenuMetricSettings(FToolMenuSection& Sec
 			.OnResetValue_Lambda([this]() {
 				if (ViewerState)
 				{
-					ViewerState->SetHeatmapCellSize(UChaosVDMetricsViewSettings().GetHeatmapCellSize(), true);
+					if (const UChaosVDMetricsViewSettings* DefaultSettings = UChaosVDMetricsViewSettings::GetDefaultSettings())
+					{
+						ViewerState->SetHeatmapCellSize(DefaultSettings->GetHeatmapCellSize(), true);
+					}
 				}
 				return FReply::Handled();
 			});

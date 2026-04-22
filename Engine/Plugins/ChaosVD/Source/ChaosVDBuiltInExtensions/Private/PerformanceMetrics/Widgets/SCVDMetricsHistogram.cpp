@@ -108,21 +108,32 @@ void SCVDMetricsHistogramPanelView::Construct(const FArguments& InArgs, TSharedP
 					.FillColumn(1, 1.f)
 					+ SGridPanel::Slot(0, 0)
 					.Padding(4.f)
+					.VAlign(VAlign_Center)
 					[
 						SNew(STextBlock).Text(LOCTEXT("HistogramSideBoxLabel", "Histogram"))
 					]
 					+ SGridPanel::Slot(1, 0)
 					.Padding(4.f)
+					.HAlign(HAlign_Left)  
+					.VAlign(VAlign_Center)
 					[
-						SNew(SComboButton)
-						.OnGetMenuContent(this, &SCVDMetricsHistogramPanelView::GetHistogramSettingsMenuContent)
-						.ContentPadding(FMargin(1.f, 2.f))
-						.HasDownArrow(false)
-						.ButtonContent()
+						SNew(SBox)
+						.WidthOverride(18)
+						.HeightOverride(18)
 						[
-							SNew(SImage)
-							.Image(FAppStyle::GetBrush("Icons.Toolbar.Settings"))
-							.DesiredSizeOverride(FVector2D(16.f, 16.f))
+							SNew(SComboButton)
+								.OnGetMenuContent(this, &SCVDMetricsHistogramPanelView::GetHistogramSettingsMenuContent)
+								.ContentPadding(FMargin(1.f, 2.f))
+								.HasDownArrow(false)
+								.ButtonStyle(FAppStyle::Get(), "NoBorder")
+								.ButtonContent()
+
+								[
+									SNew(SImage)
+										.ColorAndOpacity(FSlateColor::UseForeground())
+										.DesiredSizeOverride(FVector2D(18, 18))
+										.Image(FAppStyle::GetBrush("Icons.Toolbar.Settings"))
+								]
 						]
 					]
 					+ SGridPanel::Slot(0, 1)

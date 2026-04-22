@@ -6,8 +6,9 @@
 #include "Chaos/ChaosArchive.h"
 #include "ChaosVDScene.h"
 #include "Serialization/MemoryWriter.h"
+#include "Serialization/ArchiveCountMem.h"
 
-double FChaosVDMetricsSettings::GetMinThreshold(ChaosVDCollisionComplexityFilteringOptions Complexity)
+double FChaosVDMetricsSettings::GetMinThreshold(ChaosVDCollisionComplexityFilteringOptions Complexity) const
 {
 	switch (Complexity)
 	{
@@ -37,7 +38,7 @@ void FChaosVDMetricsSettings::SetMinThreshold(ChaosVDCollisionComplexityFilterin
 	}
 }
 
-double FChaosVDMetricsSettings::GetMaxThreshold(ChaosVDCollisionComplexityFilteringOptions Complexity)
+double FChaosVDMetricsSettings::GetMaxThreshold(ChaosVDCollisionComplexityFilteringOptions Complexity) const
 {
 	switch (Complexity)
 	{
@@ -184,11 +185,12 @@ uint32 ChaosVDMetrics::GetMemoryUsage(const Chaos::FImplicitObject* ImplicitPtr,
 			//Needed for serializing to get the object size
 			if (FConvex* AsConvex = const_cast<FConvex*>(ImplicitPtr->template AsA<FConvex>()))
 			{
-				TArray<uint8> Data;
-				FMemoryWriter MemAr(Data);
-				Chaos::FChaosArchive ChaosAr(MemAr);
+				FArchiveCountMem CountMem(nullptr);
+				CountMem.SetIsSaving(true);
+				CountMem.SetIsPersistent(false);
+				Chaos::FChaosArchive ChaosAr(CountMem);
 				AsConvex->Serialize(ChaosAr);
-				return Data.Num();
+				return CountMem.GetNum();
 			}
 		}
 		break;
@@ -197,11 +199,13 @@ uint32 ChaosVDMetrics::GetMemoryUsage(const Chaos::FImplicitObject* ImplicitPtr,
 			//Needed for serializing to get the object size
 			if (FTriangleMeshImplicitObject* AsTriMesh = const_cast<FTriangleMeshImplicitObject*>(ImplicitPtr->template AsA<FTriangleMeshImplicitObject>()))
 			{
-				TArray<uint8> Data;
-				FMemoryWriter MemAr(Data);
-				Chaos::FChaosArchive ChaosAr(MemAr);
+				FArchiveCountMem CountMem(nullptr);
+				CountMem.SetIsSaving(true);
+				CountMem.SetIsPersistent(false);
+				Chaos::FChaosArchive ChaosAr(CountMem);
+				ChaosAr.GetArchiveState().SetShouldSkipUpdateCustomVersion(true);
 				AsTriMesh->Serialize(ChaosAr);
-				return Data.Num();
+				return CountMem.GetNum();
 			}
 		}
 		break;
@@ -210,11 +214,12 @@ uint32 ChaosVDMetrics::GetMemoryUsage(const Chaos::FImplicitObject* ImplicitPtr,
 			//Needed for serializing to get the object size
 			if (FHeightField* AsHeightmap = const_cast<FHeightField*>(ImplicitPtr->template AsA<FHeightField>()))
 			{
-				TArray<uint8> Data;
-				FMemoryWriter MemAr(Data);
-				Chaos::FChaosArchive ChaosAr(MemAr);
+				FArchiveCountMem CountMem(nullptr);
+				CountMem.SetIsSaving(true);
+				CountMem.SetIsPersistent(false);
+				Chaos::FChaosArchive ChaosAr(CountMem);
 				AsHeightmap->Serialize(ChaosAr);
-				return Data.Num();
+				return CountMem.GetNum();
 			}
 		}
 		break;

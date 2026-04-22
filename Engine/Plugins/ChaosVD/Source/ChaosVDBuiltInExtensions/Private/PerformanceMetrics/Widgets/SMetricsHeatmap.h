@@ -25,8 +25,11 @@ struct SCVDMetricsHeatmapState
 	/** Transform from screen to world space */
 	FTransform2d ScreenToWorld;
 
+	static constexpr float HeatmapMinScale = 0.0016f;
+	static constexpr float HeatmapMaxScale = 0.05f;
+
 	/** Current zoom scale */
-	float Scale = 0.33f;
+	float Scale = HeatmapMaxScale;
 };
 
 struct SCVDMetricsHeatmapCellData{
