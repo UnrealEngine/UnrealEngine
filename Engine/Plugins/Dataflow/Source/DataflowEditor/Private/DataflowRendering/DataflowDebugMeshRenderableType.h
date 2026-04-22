@@ -54,7 +54,7 @@ public:
 	FDataflowDebugMeshRenderElementSettings FaceSettings;
 };
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, Hidden)
 class UDataflowDebugMeshComponent : public UDebugDrawComponent
 {
 	GENERATED_BODY()
