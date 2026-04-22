@@ -57,6 +57,9 @@ public class UbaAgentTarget : TargetRules
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
+			Rules.AdditionalLinkerArguments += " /NODEFAULTLIB:kernel32.lib";
+			Rules.AdditionalLinkerArguments += " mincore.lib";
+
 			string BinaryExt = Rules.bShouldCompileAsDLL ? ".dll" : ".exe";
 			BinaryName = $"{Rules.LaunchModuleName}{BinaryExt}";
 			Rules.OutputFile = Path.Combine(BinariesFolder, Target.Architectures.SingleArchitecture.bIsX64 ? "x64" : "arm64", BinaryName);
