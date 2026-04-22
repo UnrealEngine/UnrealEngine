@@ -136,6 +136,10 @@ public:
 	FAnimNode_PoseSearchHistoryCollector_Base& operator=(const FAnimNode_PoseSearchHistoryCollector_Base&) = default;
 	FAnimNode_PoseSearchHistoryCollector_Base& operator=(FAnimNode_PoseSearchHistoryCollector_Base&&) = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// Experimental, this feature might be removed without warning, not for production use
+	UE_EXPERIMENTAL(5.8, "This API is experimental and might be removed without warning, not for production use.")
+	TArray<FBoneIndexType> GetRequiredBones(const USkeletalMeshComponent* SkeletalMeshComponent) const;
 	
 protected:
 	// returns an array of skeleton bone indexes (encoded as FBoneIndexType)

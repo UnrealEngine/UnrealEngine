@@ -283,6 +283,10 @@ public:
 		const FName PoseHistoryName,
 		const UAnimInstance* AnimInstance);
 
+	UE_EXPERIMENTAL(5.8, "This API is experimental and might be removed without warning, not for production use.")
+	UFUNCTION(BlueprintCallable, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
+	static UE_API void OverridePoseHistoryFromOwningMesh(UAnimInstance* AnimInstance, const FName PoseHistoryName);
+
 	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
 	static UE_API void IsAnimationAssetLooping(const UObject* Asset, bool& bIsAssetLooping);
 

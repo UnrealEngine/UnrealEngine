@@ -1019,6 +1019,55 @@ void UPoseSearchLibrary::GetDatabaseTags(const UPoseSearchDatabase* Database, TA
 		Tags.Reset();
 	}
 }
+	
+void UPoseSearchLibrary::OverridePoseHistoryFromOwningMesh(UAnimInstance* AnimInstance, const FName PoseHistoryName)
+{
+	using namespace UE::PoseSearch;
+
+	const FAnimNode_PoseSearchHistoryCollector_Base* PoseHistoryNode = FindPoseHistoryNode(PoseHistoryName, AnimInstance);
+	if (!PoseHistoryNode)
+	{
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchLibrary::OverridePoseHistoryFromOwningMesh - Couldn't find pose history node with name '%ls'", *PoseHistoryName.ToString());
+		return;
+	}
+
+	FPoseHistory* PoseHistory = const_cast<FPoseHistory*>(PoseHistoryNode->GetPoseHistoryPtr());
+	if (!PoseHistory)
+	{
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchLibrary::OverridePoseHistoryFromOwningMesh - Couldn't find a valid pose history in the pose history node '%ls'", *PoseHistoryName.ToString());
+		return;
+	}
+
+	TArray<FName> CollectedCurves;
+	
+	const USkeletalMeshComponent* SkeletalMeshComponent = AnimInstance->GetSkelMeshComponent();
+	FSKMCComponentSpacePoseProvider ComponentSpacePoseProvider(SkeletalMeshComponent);
+	if (ComponentSpacePoseProvider.GetSkeletonAsset())
+	{
+		TArray<FBoneIndexType> RequiredBones = PoseHistoryNode->GetRequiredBones(SkeletalMeshComponent);
+
+		static bool bStoreScales = false;
+		static bool bNeedsReset  = false;
+		static bool bCacheBones = false;
+		static float RootBoneRecoveryTime = 0.f;
+		static float RootBoneTranslationRecoveryRatio = 1.f;
+		static float RootBoneRotationRecoveryRatio = 1.f;
+
+		const float SamplingInterval = PoseHistory->GetSamplingInterval();
+		// setting SamplingInterval to infinity to always override the latest pose in the pose history
+		PoseHistory->SetSamplingInterval(UE_MAX_FLT);
+		PoseHistory->EvaluateComponentSpace_AnyThread(0.f, ComponentSpacePoseProvider, bStoreScales,
+			RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio, bNeedsReset, bCacheBones,
+			RequiredBones, FBlendedCurve(), CollectedCurves
+#if WITH_EDITORONLY_DATA
+			, FTransform::Identity // GetContextTransform(nullptr, false)
+#endif //WITH_EDITORONLY_DATA
+		);
+
+		// restoring previous SamplingInterval
+		PoseHistory->SetSamplingInterval(SamplingInterval);
+	}
+}
 
 void UPoseSearchLibrary::MotionMatch(
 	UAnimInstance* AnimInstance,

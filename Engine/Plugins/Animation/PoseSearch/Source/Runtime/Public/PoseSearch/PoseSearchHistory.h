@@ -85,6 +85,20 @@ private:
 	FCSPose<FCompactPose> ComponentSpacePose;
 };
 
+// Experimental, this feature might be removed without warning, not for production use
+struct UE_EXPERIMENTAL(5.8, "This API is experimental and might be removed without warning, not for production use.") FSKMCComponentSpacePoseProvider : public IComponentSpacePoseProvider
+{
+	POSESEARCH_API FSKMCComponentSpacePoseProvider(const USkeletalMeshComponent* InSkeletalMeshComponent);
+
+	virtual FTransform CalculateComponentSpaceTransform(const FSkeletonPoseBoneIndex SkeletonBoneIdx) override;
+	virtual const USkeleton* GetSkeletonAsset() const override;
+
+private:
+	USkeleton* Skeleton = nullptr;
+	const TArray<int32>* SkeletonToMeshTable = nullptr;
+	const USkeletalMeshComponent* SkeletalMeshComponent = nullptr;
+};
+
 struct FPoseHistoryEntry
 {
 	// collected bones transforms in component space
@@ -146,6 +160,9 @@ struct FPoseSearchHistory
 
 	int32 GetMaxNumPoses() const { return MaxNumPoses; }
 	float GetSamplingInterval() const { return SamplingInterval; }
+	// Experimental, this feature might be removed without warning, not for production use
+	UE_EXPERIMENTAL(5.8, "This API is experimental and might be removed without warning, not for production use.")
+	void SetSamplingInterval(float InSamplingInterval) { SamplingInterval = InSamplingInterval; }
 
 	const FTransformTrajectory& GetTrajectory() const { return Trajectory; }
 	FTransformTrajectory& EditTrajectory() { return Trajectory; }
@@ -313,6 +330,9 @@ struct FPoseHistory : public IPoseHistory
 
 	UE_API int32 GetMaxNumPoses() const;
 	UE_API float GetSamplingInterval() const;
+	// Experimental, this feature might be removed without warning, not for production use
+	UE_EXPERIMENTAL(5.8, "This API is experimental and might be removed without warning, not for production use.")
+	UE_API void SetSamplingInterval(float InSamplingInterval);
 
 	// Experimental, this feature might be removed without warning, not for production use
 	UE_API const FPoseSearchHistory& GetPoseSearchHistory() const;
