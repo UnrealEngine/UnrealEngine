@@ -5232,6 +5232,7 @@ FRecastNavMeshGenerator::FRecastNavMeshGenerator(ARecastNavMesh& InDestNavMesh)
 	, DestNavMesh(&InDestNavMesh)
 	, bInitialized(false)
 	, bRestrictBuildingToActiveTiles(false)
+	, bPreserveExistingTiles(false)
 	, Version(0)
 {
 	INC_DWORD_STAT_BY(STAT_NavigationMemory, sizeof(*this));
@@ -6027,30 +6028,55 @@ int32 FRecastNavMeshGenerator::FindInclusionBoundEncapsulatingBox(const FBox& Bo
 	return INDEX_NONE;
 }
 
-void FRecastNavMeshGenerator::RestrictBuildingToActiveTiles(bool InRestrictBuildingToActiveTiles) 
-{ 
+void FRecastNavMeshGenerator::RestrictBuildingToActiveTiles(bool InRestrictBuildingToActiveTiles)
+{
 	if (bRestrictBuildingToActiveTiles != InRestrictBuildingToActiveTiles)
 	{
 		bRestrictBuildingToActiveTiles = InRestrictBuildingToActiveTiles;
 		if (InRestrictBuildingToActiveTiles)
 		{
-			// gather non-empty tiles and add them to ActiveTileSet
+			// bPreserveTilesOutsideInvokerRadius is a config value; read it once here.
+			const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(DestNavMesh->GetWorld());
+			bPreserveExistingTiles = NavSys != nullptr && NavSys->ShouldPreserveExistingTiles();
 
+			// Always clear tile sets on activation, even if the navmesh is currently
+			// empty, to avoid stale data from a prior activation cycle.
+			ActiveTileSet.Reset();
+
+			if (bPreserveExistingTiles)
+			{
+				ExistingTileSet.Reset();
+				DeferredDirtyTileSet.Reset();
+			}
+
+			// gather non-empty tiles and add them to ActiveTileSet
 			const dtNavMesh* DetourMesh = DestNavMesh->GetRecastNavMeshImpl()->GetRecastMesh();
 
 			if (DetourMesh != nullptr && DetourMesh->isEmpty() == false)
 			{
-				ActiveTileSet.Reset();
+
 				int32 TileCount = DetourMesh->getMaxTiles();
 				for (int32 TileIndex = 0; TileIndex < TileCount; ++TileIndex)
 				{
 					const dtMeshTile* Tile = DetourMesh->getTile(TileIndex);
 					if (Tile != nullptr && Tile->header != nullptr && Tile->header->polyCount > 0)
 					{
-						ActiveTileSet.FindOrAdd(FIntPoint(Tile->header->x, Tile->header->y));
+						const FIntPoint TileCoord(Tile->header->x, Tile->header->y);
+
+						ActiveTileSet.FindOrAdd(TileCoord);
+
+						if (bPreserveExistingTiles)
+						{
+							ExistingTileSet.FindOrAdd(TileCoord);
+						}
 					}
 				}
 			}
+		}
+		else if (bPreserveExistingTiles)
+		{
+			ExistingTileSet.Reset();
+			DeferredDirtyTileSet.Reset();
 		}
 	}
 }
@@ -6099,6 +6125,12 @@ void FRecastNavMeshGenerator::RemoveTiles(const TArray<FIntPoint>& Tiles)
 			{
 				ResetTimeSlicedTileGeneratorSync();
 			}
+		}
+
+		if (bPreserveExistingTiles)
+		{
+			ExistingTileSet.Remove(TileXY);
+			DeferredDirtyTileSet.Remove(TileXY);
 		}
 	}
 }
@@ -6396,7 +6428,10 @@ void FRecastNavMeshGenerator::AddGeneratedTileLayer(int32 LayerIndex, FRecastTil
 bool FRecastNavMeshGenerator::IsAllowedToAddTileLayers(const FIntPoint Tile) const
 {
 	check(DestNavMesh);
-	return !DestNavMesh->IsWorldPartitionedDynamicNavmesh() || IsInActiveSet(Tile) || (GetWorld() && !GetWorld()->IsGameWorld());
+	return !DestNavMesh->IsWorldPartitionedDynamicNavmesh()
+		|| IsInActiveSet(Tile)
+		|| (bPreserveExistingTiles && ExistingTileSet.Contains(Tile))
+		|| (GetWorld() && !GetWorld()->IsGameWorld());
 }
 
 #if !UE_BUILD_SHIPPING
@@ -6739,7 +6774,7 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 	TMap<FPendingTileElement, TArray<FNavigationDirtyAreaPerTileDebugInformation>> DirtyAreasDebugging;
 #endif
 
-	if (!bRestrictBuildingToActiveTiles || !ActiveTileSet.IsEmpty())
+	if (!bRestrictBuildingToActiveTiles || !ActiveTileSet.IsEmpty() || (bPreserveExistingTiles && !ExistingTileSet.IsEmpty()))
 	{
 		for (const FNavigationDirtyArea& DirtyArea : DirtyAreas)
 		{
@@ -6809,8 +6844,19 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 				{
 					for (int32 TileX = TileBox.XMin; TileX <= TileBox.XMax; ++TileX)
 					{
-						if (IsInActiveSet(FIntPoint(TileX, TileY)) == false)
+						const FIntPoint TileCoord(TileX, TileY);
+						if (IsInActiveSet(TileCoord) == false)
 						{
+							// Track frozen existing tiles that will need rebuilding when an invoker arrives.
+							if (bPreserveExistingTiles
+								&& ExistingTileSet.Contains(TileCoord)
+								&& (DirtyArea.HasFlag(ENavigationDirtyFlag::Geometry)
+									|| DirtyArea.HasFlag(ENavigationDirtyFlag::DynamicModifier)
+									|| DirtyArea.HasFlag(ENavigationDirtyFlag::NavigationBounds)))
+							{
+								DeferredDirtyTileSet.Add(TileCoord);
+							}
+
 							UE_SUPPRESS(LogNavigation, VeryVerbose,
 							{
 								const FBox TileBounds = FRecastTileGenerator::CalculateTileBounds(TileX, TileY, RcNavMeshOrigin, TotalNavBounds, TileSizeInWorldUnits);

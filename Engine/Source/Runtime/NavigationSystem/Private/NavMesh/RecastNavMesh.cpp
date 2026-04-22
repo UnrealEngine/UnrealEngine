@@ -1231,6 +1231,44 @@ void ARecastNavMesh::RestrictBuildingToActiveTiles(bool InRestrictBuildingToActi
 	}
 }
 
+void ARecastNavMesh::RegisterExistingTile(const FIntPoint& TileCoord)
+{
+	FRecastNavMeshGenerator* MyGenerator = static_cast<FRecastNavMeshGenerator*>(GetGenerator());
+	if (MyGenerator && MyGenerator->ShouldPreserveExistingTiles())
+	{
+		MyGenerator->ExistingTileSet.FindOrAdd(TileCoord);
+	}
+}
+
+void ARecastNavMesh::UnregisterExistingTile(const FIntPoint& TileCoord)
+{
+	FRecastNavMeshGenerator* MyGenerator = static_cast<FRecastNavMeshGenerator*>(GetGenerator());
+	if (!MyGenerator || !MyGenerator->ShouldPreserveExistingTiles())
+	{
+		return;
+	}
+
+	// Only evict when no layers remain at this coordinate;
+	// another chunk may still own layers here.
+	const FPImplRecastNavMesh* NavMeshImpl = GetRecastNavMeshImpl();
+	const dtNavMesh* DetourMesh = NavMeshImpl ? NavMeshImpl->GetRecastMesh() : nullptr;
+	if (DetourMesh == nullptr || DetourMesh->getTileCountAt(TileCoord.X, TileCoord.Y) == 0)
+	{
+		MyGenerator->ExistingTileSet.Remove(TileCoord);
+		MyGenerator->DeferredDirtyTileSet.Remove(TileCoord);
+	}
+}
+
+bool ARecastNavMesh::RemoveDeferredDirtyTile(const FIntPoint& TileCoord)
+{
+	FRecastNavMeshGenerator* MyGenerator = static_cast<FRecastNavMeshGenerator*>(GetGenerator());
+	if (MyGenerator)
+	{
+		return MyGenerator->DeferredDirtyTileSet.Remove(TileCoord) > 0;
+	}
+	return false;
+}
+
 void ARecastNavMesh::OnRegistered()
 {
 	// (Re)allocate if necessary (might have been destroyed by a call to Cleanup)
@@ -4722,16 +4760,32 @@ void ARecastNavMesh::UpdateActiveTiles(const TArray<FNavigationInvokerRaw>& Invo
 
 	TArray<FIntPoint> TilesToRemove;
 
+	const bool bPreserveExisting = MyGenerator->ShouldPreserveExistingTiles();
+	const TSet<FIntPoint>& ExistingSet = MyGenerator->ExistingTileSet;
+	int32 NumFrozenTiles = 0;
+	int32 NumDeferredDirtyRebuilt = 0;
+
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ARecastNavMesh::CategorizeTiles);
 
 		TilesToRemove.Reserve(OldActiveSet.Num());
-		for(TSet<FIntPoint>::TIterator TileIt = OldActiveSet.CreateIterator(); TileIt; ++TileIt)
+		for (TSet<FIntPoint>::TIterator TileIt = OldActiveSet.CreateIterator(); TileIt; ++TileIt)
 		{
-			if(!TilesInMaxDistance.Contains(*TileIt))
+			if (!TilesInMaxDistance.Contains(*TileIt))
 			{
-				TilesToRemove.Add(*TileIt);
-				TileIt.RemoveCurrent();
+				if (bPreserveExisting && ExistingSet.Contains(*TileIt))
+				{
+					// Pre-existing tile: keep in navmesh. Already absent from ActiveTileSet
+					// (reset earlier; only in-range tiles are re-added).
+					++NumFrozenTiles;
+					TileIt.RemoveCurrent();
+				}
+				else
+				{
+					// Non-pre-existing tile: remove from navmesh entirely
+					TilesToRemove.Add(*TileIt);
+					TileIt.RemoveCurrent();
+				}
 			}
 			else
 			{
@@ -4745,26 +4799,42 @@ void ARecastNavMesh::UpdateActiveTiles(const TArray<FNavigationInvokerRaw>& Invo
 	TilesToUpdate.Reserve(ActiveTiles.Num());
 	for (const TTuple<FIntPoint, FNavMeshDirtyTileElement>& Pair : TilesInMinDistance)
 	{
-		// Check if it's a new tile (not in the active set)
 		const FNavMeshDirtyTileElement& Tile = Pair.Value;
 		if (!OldActiveSet.Contains(Tile.Coordinates))
 		{
-			TilesToUpdate.Add(Tile);
+			if (bPreserveExisting && ExistingSet.Contains(Tile.Coordinates))
+			{
+				// Existing tile entering active set: only rebuild if geometry
+				// changed while frozen (tracked in DeferredDirtyTileSet).
+				if (RemoveDeferredDirtyTile(Tile.Coordinates))
+				{
+					++NumDeferredDirtyRebuilt;
+					TilesToUpdate.Add(Tile);
+				}
+			}
+			else
+			{
+				// Non-pre-existing tile: always rebuild (original behavior)
+				TilesToUpdate.Add(Tile);
+			}
 		}
 	}
 
 	UE_SUPPRESS(LogNavigation, Log,
 	{
-		if (TilesToRemove.Num() != 0 || TilesToUpdate.Num() != 0)
+		if (TilesToRemove.Num() != 0 || TilesToUpdate.Num() != 0
+			|| NumFrozenTiles != 0 || NumDeferredDirtyRebuilt != 0)
 		{
-			UE_VLOG(this, LogNavigation, Log, TEXT("Updating active tiles: %d to remove, %d to update"), TilesToRemove.Num(), TilesToUpdate.Num());
+			UE_VLOG(this, LogNavigation, Log,
+				TEXT("Updating active tiles: %d to remove, %d to update, %d frozen, %d deferred-dirty rebuilt"),
+				TilesToRemove.Num(), TilesToUpdate.Num(), NumFrozenTiles, NumDeferredDirtyRebuilt);
 		}
 	});
 
 	RemoveTiles(TilesToRemove);
 	RebuildTile(TilesToUpdate);
 
-	if (TilesToRemove.Num() > 0 || TilesToUpdate.Num() > 0)
+	if (TilesToRemove.Num() > 0 || TilesToUpdate.Num() > 0 || NumFrozenTiles > 0)
 	{
 		UpdateNavMeshDrawing();
 	}

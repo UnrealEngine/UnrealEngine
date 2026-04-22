@@ -1103,6 +1103,9 @@ protected:
 	NAVIGATIONSYSTEM_API virtual void OnUnregistered() override;
 
 public:
+	NAVIGATIONSYSTEM_API void RegisterExistingTile(const FIntPoint& TileCoord);
+	NAVIGATIONSYSTEM_API void UnregisterExistingTile(const FIntPoint& TileCoord);
+
 	/** Get the CellSize for the given resolution. */
 	float GetCellSize(const ENavigationDataResolution Resolution) const { return NavMeshResolutionParams[(uint8)Resolution].CellSize; }
 
@@ -1568,6 +1571,9 @@ private:
 
 	/** Check if navmesh is defined (either built/streamed or recognized as empty tile by generator) in given tile */
 	bool HasCompleteDataInTile(const int32 TileX, const int32 TileY) const;
+
+	/** Removes a tile from DeferredDirtyTileSet. Returns true if the tile was deferred dirty. */
+	bool RemoveDeferredDirtyTile(const FIntPoint& TileCoord);
 
 protected:
 	// retrieves RecastNavMeshImpl

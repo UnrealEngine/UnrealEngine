@@ -934,6 +934,7 @@ UNavigationSystemV1::UNavigationSystemV1(const FObjectInitializer& ObjectInitial
 	NextInvokersUpdateTime = 0.;
 	ActiveTilesUpdateInterval = 1.f;
 	bGenerateNavigationOnlyAroundNavigationInvokers = false;
+	bPreserveTilesOutsideInvokerRadius = false;
 	DataGatheringMode = ENavDataGatheringModeConfig::Instant;
 	bShouldDiscardSubLevelNavData = true;
 
@@ -5430,7 +5431,7 @@ void UNavigationSystemV1::OnGenerateNavigationOnlyAroundNavigationInvokersChange
 		DefaultOctreeController.NavOctree->SetDataGatheringMode(DataGatheringMode);
 	}
 
-	for (auto NavData : NavDataSet)
+	for (auto& NavData : NavDataSet)
 	{
 		if (NavData)
 		{

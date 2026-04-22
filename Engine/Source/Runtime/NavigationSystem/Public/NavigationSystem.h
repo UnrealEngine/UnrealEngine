@@ -388,8 +388,12 @@ protected:
 	*	@see RegisterNavigationInvoker
 	*/
 	UPROPERTY(EditDefaultsOnly, Category = "Navigation Enforcing", config)
-	uint32 bGenerateNavigationOnlyAroundNavigationInvokers:1;
+	uint32 bGenerateNavigationOnlyAroundNavigationInvokers : 1;
 
+	/** Experimental: when true, preserves computed tiles outside invoker radii. */
+	UPROPERTY(EditDefaultsOnly, Category = "Navigation Enforcing", meta = (EditCondition = "bGenerateNavigationOnlyAroundNavigationInvokers"), config)
+	uint32 bPreserveTilesOutsideInvokerRadius : 1;
+	
 	/** Minimal time, in seconds, between active tiles set update */
 	UPROPERTY(EditAnywhere, Category = "Navigation Enforcing", meta = (ClampMin = "0.1", UIMin = "0.1", EditCondition = "bGenerateNavigationOnlyAroundNavigationInvokers"), config)
 	float ActiveTilesUpdateInterval;
@@ -582,7 +586,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AI|Navigation", meta=(DisplayName="Replace Area in Octree Data"))
 	NAVIGATIONSYSTEM_API bool K2_ReplaceAreaInOctreeData(const UObject* Object, TSubclassOf<UNavArea> OldArea, TSubclassOf<UNavArea> NewArea);
 
-	inline bool IsActiveTilesGenerationEnabled() const{ return bGenerateNavigationOnlyAroundNavigationInvokers; }
+	inline bool IsActiveTilesGenerationEnabled() const { return bGenerateNavigationOnlyAroundNavigationInvokers; }
+
+	/** Experimental: when true, tiles outside all invoker radii are preserved in the navmesh instead of removed. */
+	bool ShouldPreserveExistingTiles() const
+	{
+		return bGenerateNavigationOnlyAroundNavigationInvokers && bPreserveTilesOutsideInvokerRadius;
+	}
 	
 	/** delegate type for events that dirty the navigation data ( Params: const FBox& DirtyBounds ) */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnNavigationDirty, const FBox&);

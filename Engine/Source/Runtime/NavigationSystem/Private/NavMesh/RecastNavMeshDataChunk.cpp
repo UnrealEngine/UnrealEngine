@@ -292,6 +292,11 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::AttachTiles(ARecastNavMesh& NavMesh
 					ActiveTiles->FindOrAdd(FIntPoint(TileData.X, TileData.Y));
 				}
 				
+				// Tiles in a URecastNavMeshDataChunk are always prebaked (serialized during cook);
+				// invoker-built tiles are transient and never reach this path. Register as existing
+				// so the tile is preserved when no invoker covers it (bPreserveTilesOutsideInvokerRadius).
+				NavMesh.RegisterExistingTile(FIntPoint(TileData.X, TileData.Y));
+
 				if (bKeepCopyOfData == false)
 				{
 					// We don't own tile data anymore it will be released by recast navmesh 
@@ -444,6 +449,10 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::DetachTiles(ARecastNavMesh& NavMesh
 						}
 					}
 				}
+
+				// Remove from existing/deferred dirty sets after all layers at this coordinate
+				// are gone - including any extra dynamic layers removed by the block above.
+				NavMesh.UnregisterExistingTile(FIntPoint(TileData.X, TileData.Y));
 				
 			}
 

@@ -898,7 +898,7 @@ protected:
 	/** Marks all tiles overlapping with InclusionBounds dirty (via MarkDirtyTiles). */
 	NAVIGATIONSYSTEM_API bool MarkNavBoundsDirty();
 
-	/** Returns the number of tiles currently populated with navigation data. O(1) — reads the maintained counter directly. */
+	/** Returns the number of tiles currently populated with navigation data. O(1) - reads the maintained counter directly. */
 	int32 GetNumActiveTiles() const { return NumActiveTiles; }
 
 	NAVIGATIONSYSTEM_API void RemoveLayers(const FIntPoint& Tile, TArray<FNavTileRef>& UpdatedTiles);
@@ -947,6 +947,11 @@ public:
 
 	bool IsBuildingRestrictedToActiveTiles() const { return bRestrictBuildingToActiveTiles; }
 	NAVIGATIONSYSTEM_API bool IsInActiveSet(const FIntPoint& Tile) const;
+
+	bool ShouldPreserveExistingTiles() const
+	{
+		return bPreserveExistingTiles;
+	}
 
 	/** sets a limit to number of asynchronous tile generators running at one time
 	 *	@note if used at runtime will not result in killing tasks above limit count
@@ -1055,7 +1060,14 @@ protected:
 	TNavStatArray<FTileTimestamp> RecentlyBuiltTiles;
 #endif// WITH_EDITOR
 	
+	/** Tiles within invoker GenerationRadius. Eligible for dynamic rebuilds on geometry changes. */
 	TSet<FIntPoint> ActiveTileSet;
+
+	/** Pre-existing tiles (built, loaded, streamed in) preserved when invokers depart. */
+	TSet<FIntPoint> ExistingTileSet;
+
+	/** ExistingTileSet tiles with pending dirty areas while frozen; rebuilt when an invoker re-activates them. */
+	TSet<FIntPoint> DeferredDirtyTileSet;
 
 	/** */
 	FRecastNavMeshCachedData AdditionalCachedData;
@@ -1068,6 +1080,9 @@ protected:
 	uint32 bInitialized:1;
 
 	uint32 bRestrictBuildingToActiveTiles:1;
+
+	/** Experimental: when true, existing tiles outside invoker radii are preserved in the navmesh. */
+	uint32 bPreserveExistingTiles : 1;
 
 	/** Runtime generator's version, increased every time all tile generators get invalidated
 	 *	like when navmesh size changes */
