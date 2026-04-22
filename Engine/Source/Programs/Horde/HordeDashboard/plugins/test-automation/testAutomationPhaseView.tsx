@@ -31,7 +31,7 @@ const PhaseHistoryPane: React.FC<{ test: TestNameRef, meta?: MetadataRef, phaseK
                     <Stack style={{ marginLeft: 10, marginBottom: 21 }}>
                         {handler.queryLoading ?
                             <Stack horizontal verticalAlign="center" tokens={{childrenGap: 6}}><Spinner size={SpinnerSize.small} /><Text>Loading...</Text></Stack>
-                            : <Text>No history available for this phase (for preflight, open the compare view)</Text>
+                            : <Text>No history available for this phase (for preflight, open the <FontIcon style={{ fontSize: 9 , backgroundColor: "#035ca1", borderRadius: 3, padding: 5, color: 'white' }} iconName="BranchCompare" title="comparison view"/> view <FontIcon style={{fontSize: 9}} iconName="ChromeBackMirrored"/> )</Text>
                         }
                     </Stack>
                 }
