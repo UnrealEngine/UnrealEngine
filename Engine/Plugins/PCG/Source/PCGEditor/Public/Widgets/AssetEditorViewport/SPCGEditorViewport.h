@@ -38,7 +38,10 @@ public:
 
 	/** Add UObject references for GC. */
 	PCGEDITOR_API void AddReferencedObjects(FReferenceCollector& Collector);
-
+	
+	/** Call when a new node is selected. The next ResetScene will restore the viewport type to default and SetupScene will auto-focus. */
+	PCGEDITOR_API void OnNewNodeInspected();
+	
 protected:
 	//~ Begin SEditorViewport Interface
 	PCGEDITOR_API virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
@@ -70,4 +73,8 @@ protected:
 
 	/** Used when focusing the data viewport to the visualization for orthographic views. */
 	float FocusOrthoZoom = DEFAULT_ORTHOZOOM;
+
+private:
+	/** Set by OnNewNodeInspected(); consumed by ResetScene() to restore viewport type and trigger auto-focus. */
+	bool bPendingViewportReset = false;
 };

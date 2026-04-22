@@ -97,7 +97,7 @@ FPCGSetupSceneFunc FPCGBaseTextureDataVisualization::GetViewportSetupFunc(const 
 		// @todo_pcg: These settings should all be exposed through InOutParams. Textures should probably have their own preview scene profile that gets selected automatically.
 		InOutParams.Scene->SetFloorVisibility(false);
 		InOutParams.Scene->SetEnvironmentVisibility(false);
-		InOutParams.EditorViewportClient->SetViewportType(ELevelViewportType::LVT_OrthoTop);
+		InOutParams.PreferredViewportType = ELevelViewportType::LVT_OrthoTop;
 		InOutParams.EditorViewportClient->SetViewMode(EViewModeIndex::VMI_Unlit);
 
 		const FIntPoint ViewportSize = InOutParams.EditorViewportClient->Viewport->GetSizeXY();
