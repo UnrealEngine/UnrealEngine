@@ -22,6 +22,10 @@ void FSkeletalMeshModelingToolsCommands::RegisterCommands()
 
 	UI_COMMAND(FlipEditingMorphTarget, "Flip Editing Morph Target", "Flip the Morph Target currently selected for editing, if geometry selection is active", EUserInterfaceActionType::Button, FInputChord());
 
+	UI_COMMAND(MergeSelectedMorphTargets, "Merge Selected Morph Targets", "Create a new Morph Target by summing the deltas of all selected Morph Targets", EUserInterfaceActionType::Button, FInputChord());
+
+	UI_COMMAND(ApplyCurrentWeightToMorphTarget, "Apply Current Weight To Morph Target", "Bake the current weight into the Morph Target deltas and reset the override weight to 1", EUserInterfaceActionType::Button, FInputChord());
+
 	UI_COMMAND(IsolateSelection, "Isolate Selection", "Show only the selected geometry, hiding everything else", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(HideSelection, "Hide Selected", "Hide the selected geometry from the viewport", EUserInterfaceActionType::Button, FInputChord(EKeys::H));
 	UI_COMMAND(ShowFullMesh, "Show Full Mesh", "Restore visibility of all geometry", EUserInterfaceActionType::Button, FInputChord());

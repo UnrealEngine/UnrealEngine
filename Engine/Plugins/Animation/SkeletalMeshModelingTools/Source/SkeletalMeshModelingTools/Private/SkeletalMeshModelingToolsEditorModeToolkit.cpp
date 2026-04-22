@@ -717,28 +717,8 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::OnEditorModeInitialized()
 
 	
 
-	SMorphTargetManager::FMorphTargetManagerDelegates Delegates;
-
-	Delegates.OnGetMorphTargets.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::GetMorphTargets);
-	
-	Delegates.OnGetMorphTargetWeight.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::GetMorphTargetWeight);
-	Delegates.OnSetMorphTargetWeight.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::HandleSetMorphTargetWeight);
-	
-	Delegates.OnGetMorphTargetAutoFill.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::GetMorphTargetAutoFill);
-	Delegates.OnSetMorphTargetAutoFill.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::HandleSetMorphTargetAutoFill);
-	
-	Delegates.OnGetEditingMorphTarget.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::GetEditingMorphTarget);
-	Delegates.OnSetEditingMorphTarget.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::HandleSetEditingMorphTarget);
-	
-	Delegates.OnAddNewMorphTarget.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::HandleAddMorphTarget);
-	Delegates.OnRenameMorphTarget.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::HandleRenameMorphTarget);
-	Delegates.OnRemoveMorphTargets.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::HandleRemoveMorphTargets);
-	Delegates.OnDuplicateMorphTargets.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::HandleDuplicateMorphTargets);
-	Delegates.OnMirrorSelectedMorphTarget.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::HandleMirrorMorphTarget);
-	Delegates.OnFlipSelectedMorphTarget.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::HandleFlipMorphTarget);
-
 	SAssignNew(MorphTargetManager, SMorphTargetManager)
-			.Delegates(Delegates);
+			.DataSource(EditorMode.Get());
 	MorphTargetManagerWidget->SetContent(MorphTargetManager.ToSharedRef());
 
 }
@@ -884,11 +864,6 @@ bool FSkeletalMeshModelingToolsEditorModeToolkit::BindToolSkeletonTree(ISkeletal
 void FSkeletalMeshModelingToolsEditorModeToolkit::UnbindToolSkeletonTree()
 {
 	ToolSkeletonTreeHost->SetContent(SNullWidget::NullWidget);
-}
-
-void FSkeletalMeshModelingToolsEditorModeToolkit::RefreshMorphTargetManager()
-{
-	MorphTargetManager->RefreshList();
 }
 
 TSharedPtr<SWidget> FSkeletalMeshModelingToolsEditorModeToolkit::MakeFooterWidget()

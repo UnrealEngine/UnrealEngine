@@ -6,6 +6,7 @@
 #include "EdMode.h"
 #include "GizmoEdModeInterface.h"
 #include "ModelingSelectionInteraction.h"
+#include "MorphTargetManagerDataSource.h"
 #include "SkeletalMeshModelingModeToolExtensions.h"
 #include "SkeletalMeshNotifier.h"
 #include "ToolContextInterfaces.h"
@@ -80,7 +81,8 @@ UCLASS()
 class USkeletalMeshModelingToolsEditorMode : 
 	public UBaseLegacyWidgetEdMode,
 	public ISkeletalMeshBackedDynamicMeshComponentProvider,
-	public IGizmoEdModeInterface
+	public IGizmoEdModeInterface,
+	public IMorphTargetManagerDataSource
 {
 	GENERATED_BODY()
 public:
@@ -165,22 +167,23 @@ public:
 	void SetSelectedBones(const TArray<FName>& InSelectedBones);
 	TArray<FName> GetSelectedBones() const;
 	
-	FName GetEditingMorphTarget() const;
-	void HandleSetEditingMorphTarget(FName InMorphTarget);
-
-	TArray<FName> GetMorphTargets();
-
-	float GetMorphTargetWeight(FName MorphTarget);
-	FName HandleAddMorphTarget(FName InName);
-	FName HandleRenameMorphTarget(FName OldName, FName NameName);
-	void HandleRemoveMorphTargets(const TArray<FName>& Names);
-	TArray<FName> HandleDuplicateMorphTargets(const TArray<FName>& Names);
-	void HandleMirrorMorphTarget(FName Name);
-	void HandleFlipMorphTarget(FName Name);
-
-	void HandleSetMorphTargetWeight(FName MorphTarget, float Weight);
-	bool GetMorphTargetAutoFill(FName MorphTarget);
-	void HandleSetMorphTargetAutoFill(FName MorphTarget, bool bAutoFill, float PreviousOverrideWeight);
+	// IMorphTargetManagerDataSource
+	virtual TArray<FName> GetMorphTargets() override;
+	virtual float         GetMorphTargetWeight(FName MorphTarget) override;
+	virtual void          SetMorphTargetWeight(FName MorphTarget, float Weight) override;
+	virtual bool          GetMorphTargetAutoFill(FName MorphTarget) override;
+	virtual void          SetMorphTargetAutoFill(FName MorphTarget, bool bAutoFill, float PreviousOverrideWeight) override;
+	virtual FName         GetEditingMorphTarget() const override;
+	virtual void          SetEditingMorphTarget(FName MorphTarget) override;
+	virtual FName         AddMorphTarget(FName InName) override;
+	virtual FName         RenameMorphTarget(FName OldName, FName NewName) override;
+	virtual void          RemoveMorphTargets(const TArray<FName>& Names) override;
+	virtual TArray<FName> DuplicateMorphTargets(const TArray<FName>& Names) override;
+	virtual void          MirrorMorphTarget(FName Name) override;
+	virtual void          FlipMorphTarget(FName Name) override;
+	virtual FName         MergeMorphTargets(const TArray<FName>& Names) override;
+	virtual void          ApplyCurrentWeightToMorphTarget(FName Name) override;
+	virtual FSimpleMulticastDelegate& OnMorphTargetDataChanged() override { return OnMorphTargetDataChangedDelegate; }
 
 	TSharedPtr<FTabManager> GetAssociatedTabManager();
 
@@ -276,6 +279,7 @@ private:
 	TFunction<const UE::IInteractiveToolCommandsInterface& ()> ExtensionToolCommandsGetter;
 
 	FSimpleMulticastDelegate OnInitializedDelegate;
+	FSimpleMulticastDelegate OnMorphTargetDataChangedDelegate;
 
 
 
