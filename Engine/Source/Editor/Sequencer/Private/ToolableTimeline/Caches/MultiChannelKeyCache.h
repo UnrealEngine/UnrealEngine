@@ -53,12 +53,11 @@ public:
 				continue;
 			}
 
-			if (!FToolableTimelineChannelCache::DoesChannelModelHaveKeys(ChannelModel, InFrameRange))
+			FChannelKeyRangeCache<TKeyCacheType>& NewChannelCache = ChannelCache.Emplace_GetRef(ChannelModel, InFrameRange);
+			if (NewChannelCache.KeyCache.IsEmpty())
 			{
-				continue;
+				ChannelCache.Pop(EAllowShrinking::No);
 			}
-
-			ChannelCache.Emplace(ChannelModel, InFrameRange);
 		}
 	}
 
@@ -222,15 +221,6 @@ public:
 
 	void RestoreInitialFrameTimes()
 	{
-		/*ForEachChannelKey([](FChannelKeyRangeCache<TKeyCacheType>& InCache
-				, const TViewModelPtr<FChannelModel>& InChannelModel
-				, const int32 InKeyIndex
-				, TKeyCacheType& InKeyCache)
-			{
-				InKeyCache.LastDraggedFrameTime = InKeyCache.InitialFrameTime;
-				return true;
-			});*/
-
 		const int32 ChannelCount = ChannelCache.Num();
 
 		if (ChannelCount >= ParallelThreshold)
@@ -265,7 +255,7 @@ public:
 		}
 	}
 
-	void ApplyKeyTimes(const TSharedRef<FToolableTimeline>& InTimeline)
+	void ApplyKeyTimes(const TSharedRef<FToolableTimeline>& InTimeline, const bool bInNotifyMovieSceneDataChanged = true)
 	{
 		TArray<FPreparedChannelApply> PreparedChannels;
 		PrepareKeyTimeChanges(InTimeline, PreparedChannels);
@@ -288,38 +278,39 @@ public:
 
 			MarkOwningObjectModifiedOnce(OwningObject);
 
-			/*for (FPreparedKeyTimeChange& KeyChange : Prepared.KeyChanges)
+			if (Prepared.Extents.bInitialized)
 			{
-				Prepared.KeyArea->SetKeyTime(KeyChange.Handle, KeyChange.NewTime.RoundToFrame());
+				const TRange<FFrameNumber> SectionRange = Section->GetRange();
+				const FFrameNumber MinFrame = Prepared.Extents.Min.FloorToFrame();
+				const FFrameNumber MaxFrame = Prepared.Extents.Max.CeilToFrame();
 
-				if (ensure(KeyChange.KeyCache))
+				if (!SectionRange.Contains(MinFrame))
 				{
-					KeyChange.KeyCache->LastAppliedFrameTime = KeyChange.NewTime;
+					Section->ExpandToFrame(MinFrame);
 				}
-			}*/
-			TArray<FKeyHandle> KeyHandles;
-			TArray<FFrameNumber> KeyTimes;
-			KeyHandles.Reserve(Prepared.KeyChanges.Num());
-			KeyTimes.Reserve(Prepared.KeyChanges.Num());
-
-			for (FPreparedKeyTimeChange& KeyChange : Prepared.KeyChanges)
-			{
-				KeyHandles.Add(KeyChange.Handle);
-				KeyTimes.Add(KeyChange.NewTime.RoundToFrame());
-
-				if (ensure(KeyChange.KeyCache))
+				if (!SectionRange.Contains(MaxFrame))
 				{
-					KeyChange.KeyCache->LastAppliedFrameTime = KeyChange.NewTime;
+					Section->ExpandToFrame(MaxFrame);
 				}
 			}
 
-			Prepared.KeyArea->SetKeyTimes(KeyHandles, KeyTimes);
+			Prepared.AppliedFrames.SetNumUninitialized(Prepared.KeyHandles.Num());
+			Prepared.KeyArea->SetKeyTimes(Prepared.KeyHandles, Prepared.RequestedFrames);
+			Prepared.KeyArea->GetKeyTimes(Prepared.KeyHandles, Prepared.AppliedFrames);
 
-			MergeSectionExtents(Section, Prepared.Extents);
+			for (int32 KeyIndex = 0; KeyIndex < Prepared.KeyChanges.Num(); ++KeyIndex)
+			{
+				FPreparedKeyTimeChange& KeyChange = Prepared.KeyChanges[KeyIndex];
+				if (ensure(KeyChange.KeyCache) && ensure(Prepared.AppliedFrames.IsValidIndex(KeyIndex)))
+				{
+					// Track the key's actual post-apply frame rather than assuming the requested
+					// frame always stuck. This keeps future drag ticks from being skipped forever
+					// when SetKeyTime is rejected, clamped, or otherwise lands somewhere else.
+					KeyChange.KeyCache->LastAppliedFrameTime = FFrameTime(Prepared.AppliedFrames[KeyIndex]);
+				}
+			}
 			bAnyChanged = true;
 		}
-
-		ExpandModifiedSectionsToAppliedKeyTimes();
 
 		if (bAnyChanged)
 		{
@@ -333,102 +324,19 @@ public:
 
 			if (const TSharedPtr<ISequencer> Sequencer = InTimeline->GetSequencer())
 			{
-				Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
-			}
-		}
-	}
-#if 1==2
-	void ApplyKeyTimes(const TSharedRef<FToolableTimeline>& InTimeline)
-	{
-		const TSharedRef<FToolableTimeSliderController> TimeSliderController = InTimeline->GetTimeSliderController();
-		const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
-		const FFrameRate DisplayRate = TimeSliderController->GetDisplayRate();
-		const bool bSnapEnabled = TimeSliderController->IsSnapEnabled();
-
-		bool bAnyChanged = false;
-
-		ForEachChannelKey([this, &TickResolution, &DisplayRate, bSnapEnabled, &bAnyChanged]
-			(FChannelKeyRangeCache<TKeyCacheType>& InChannelCache
-				, const TViewModelPtr<FChannelModel>& InChannelModel
-				, const int32 InKeyIndex
-				, TKeyCacheType& InKeyCache)
-			{
-				const TSharedPtr<IKeyArea> KeyArea = InChannelModel->GetKeyArea();
-				if (!KeyArea.IsValid())
+				if (bInNotifyMovieSceneDataChanged)
 				{
-					return true;
-				}
-
-				UMovieSceneSection* const Section = InChannelModel->GetSection();
-				if (!Section || Section->IsReadOnly())
-				{
-					return true;
-				}
-
-				FFrameTime NewKeyTime = InKeyCache.LastDraggedFrameTime;
-
-				if (bSnapEnabled)
-				{
-					const FFrameTime DisplayTime = FFrameRate::TransformTime(NewKeyTime, TickResolution, DisplayRate);
-					const FFrameNumber SnappedDisplayFrame = DisplayTime.RoundToFrame();
-					NewKeyTime = FFrameRate::TransformTime(FFrameTime(SnappedDisplayFrame), DisplayRate, TickResolution);
-				}
-
-				// Modify section only once
-				UObject* const OwningObject = InChannelModel->GetOwningObject();
-				if (OwningObject && !WeakModifiedObjectsThisDrag.Contains(OwningObject))
-				{
-					OwningObject->SetFlags(RF_Transactional);
-					OwningObject->Modify();
-
-					if (UMovieSceneSignedObject* const SignedObject = Cast<UMovieSceneSignedObject>(OwningObject))
-					{
-						SignedObject->MarkAsChanged();
-						SignedObject->BroadcastChanged();
-					}
-
-					WeakModifiedObjectsThisDrag.Add(OwningObject);
-				}
-
-				FChannelCacheSectionMinMax& Extents = WeakModifiedSectionExtentsThisDrag.FindOrAdd(Section);
-				if (!Extents.bInitialized)
-				{
-					Extents.Min = NewKeyTime;
-					Extents.Max = NewKeyTime;
-					Extents.bInitialized = true;
+					Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 				}
 				else
 				{
-					Extents.Min = FMath::Min(Extents.Min, NewKeyTime);
-					Extents.Max = FMath::Max(Extents.Max, NewKeyTime);
+					InTimeline->GetTimeSliderController()->InvalidateKeyRendererCache();
+					Sequencer->RequestEvaluate();
 				}
-
-				KeyArea->SetKeyTime(InKeyCache.Handle, NewKeyTime.RoundToFrame());
-				bAnyChanged = true;
-
-				return true; // Continue looping
-			});
-
-		ExpandModifiedSectionsToAppliedKeyTimes();
-
-		if (bAnyChanged)
-		{
-			// Force updates for things like curve editor
-			for (const TWeakObjectPtr<> WeakObject : WeakModifiedObjectsThisDrag)
-			{
-				if (UMovieSceneSignedObject* const SignedObject = Cast<UMovieSceneSignedObject>(WeakObject))
-				{
-					SignedObject->MarkAsChanged();
-				}
-			}
-
-			if (const TSharedPtr<ISequencer> Sequencer = InTimeline->GetSequencer())
-			{
-				Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 			}
 		}
 	}
-#endif
+
 	TArray<FChannelKeyRangeCache<TKeyCacheType>> ChannelCache;
 
 protected:
@@ -436,6 +344,7 @@ protected:
 	{
 		FKeyHandle Handle;
 		FFrameTime NewTime;
+		FFrameNumber RequestedFrame;
 		TKeyCacheType* KeyCache = nullptr;
 	};
 
@@ -448,6 +357,9 @@ protected:
 		TWeakObjectPtr<UObject> OwningObject;
 
 		TArray<FPreparedKeyTimeChange> KeyChanges;
+		TArray<FKeyHandle> KeyHandles;
+		TArray<FFrameNumber> RequestedFrames;
+		TArray<FFrameNumber> AppliedFrames;
 
 		FChannelCacheSectionMinMax Extents;
 		bool bAnyChanged = false;
@@ -528,6 +440,8 @@ protected:
 			Prepared.Section = Section;
 			Prepared.OwningObject = OwningObject;
 			Prepared.KeyChanges.Reserve(InChannelCache.KeyCache.Num());
+			Prepared.KeyHandles.Reserve(InChannelCache.KeyCache.Num());
+			Prepared.RequestedFrames.Reserve(InChannelCache.KeyCache.Num());
 
 			for (TKeyCacheType& InKeyCache : InChannelCache.KeyCache)
 			{
@@ -545,7 +459,11 @@ protected:
 				FPreparedKeyTimeChange& NewChange = Prepared.KeyChanges.AddDefaulted_GetRef();
 				NewChange.Handle = InKeyCache.Handle;
 				NewChange.NewTime = NewKeyTime;
+				NewChange.RequestedFrame = NewKeyTime.RoundToFrame();
 				NewChange.KeyCache = &InKeyCache;
+
+				Prepared.KeyHandles.Add(NewChange.Handle);
+				Prepared.RequestedFrames.Add(NewChange.RequestedFrame);
 
 				if (!Prepared.Extents.bInitialized)
 				{

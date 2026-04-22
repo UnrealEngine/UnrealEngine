@@ -376,6 +376,7 @@ FReply FToolableTimeSliderController::OnMouseButtonDown(SWidget& OwnerWidget
 
 		if (OutReply.IsEventHandled())
 		{
+			ResetControllerDragTargetForToolOwnership();
 			return ActiveTool.IsValid() ? OutReply : FReply::Handled().ReleaseMouseCapture();
 		}
 	}
@@ -408,6 +409,7 @@ FReply FToolableTimeSliderController::OnMouseButtonDown(SWidget& OwnerWidget
 
 		if (OutReply.IsEventHandled())
 		{
+			ResetControllerDragTargetForToolOwnership();
 			return ActiveTool.IsValid() ? OutReply : FReply::Handled().ReleaseMouseCapture();
 		}
 	}
@@ -424,6 +426,7 @@ FReply FToolableTimeSliderController::OnMouseButtonDown(SWidget& OwnerWidget
 
 		if (OutReply.IsEventHandled())
 		{
+			ResetControllerDragTargetForToolOwnership();
 			return ActiveTool.IsValid() ? OutReply : FReply::Handled().ReleaseMouseCapture();
 		}
 	}
@@ -460,7 +463,6 @@ FReply FToolableTimeSliderController::OnMouseButtonDown(SWidget& OwnerWidget
 		OutReply = TryBeginScrub(MouseInput);
 		if (OutReply.IsEventHandled())
 		{
-			UpdateScrubHoveredKeys();
 			return OutReply;
 		}
 	}
@@ -482,6 +484,8 @@ FReply FToolableTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget
 	const FMouseInputData MouseInput(Timeline.AsShared(), InGeometry, InPointerEvent);
 	const FKey EffectingButton = InPointerEvent.GetEffectingButton();
 	const bool bIsNotRightMouse = EffectingButton != EKeys::RightMouseButton;
+
+	UpdateScrubHoveredKeys();
 
 	// 1) Give the active tool a chance to handle the event
 	if (bIsNotRightMouse && ActiveTool.IsValid())
@@ -569,8 +573,6 @@ FReply FToolableTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget
 
 	if (bAnyMouseButtonUp && bHasControllerDrag)
 	{
-		UpdateScrubHoveredKeys();
-
 		if (MarkDragOperation.IsSet() && ActiveDragTarget.IsSet() && ActiveDragTarget->IsMark())
 		{
 			const FVector2D AccumulatedDelta = MarkDragOperation->GetAccumulatedLocalDelta();
@@ -644,12 +646,10 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 			return FReply::Unhandled();
 		}
 
-		// IMPORTANT:
-		// The controller's ActiveDragTarget is still the original mouse-down hit.
-		// For deferred activation that stale hit can remain controller-owned (for example a key hit)
-		// and will block the tool from receiving subsequent OnMouseMove events.
-		// Once the tool has successfully taken over the drag, clear the controller-owned drag target.
-		ActiveDragTarget.Reset();
+		// Once the tool has successfully taken over the mouse-down interaction, the
+		// controller's original hit target becomes stale and must not keep steering
+		// subsequent mouse-move routing.
+		ResetControllerDragTargetForToolOwnership();
 
 		// Intentionally fall through to below
 	}
@@ -747,7 +747,7 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 			return ActiveTool.IsValid() ? OutReply : FReply::Handled().ReleaseMouseCapture();
 		}
 	}
-	
+
 	return OutReply;
 }
 
@@ -1622,6 +1622,11 @@ void FToolableTimeSliderController::ResetPendingToolActivation()
 {
 	PendingToolFactory.Reset();
 	PendingTool.Reset();
+}
+
+void FToolableTimeSliderController::ResetControllerDragTargetForToolOwnership()
+{
+	ActiveDragTarget.Reset();
 }
 
 void FToolableTimeSliderController::UpdateScrubHoveredKeys()

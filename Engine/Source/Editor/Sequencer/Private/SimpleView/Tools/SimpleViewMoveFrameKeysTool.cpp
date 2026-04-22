@@ -98,7 +98,9 @@ TRange<FFrameNumber> FSimpleViewMoveFrameKeysTool::GetToolRange() const
 
 bool FSimpleViewMoveFrameKeysTool::IsDragging() const
 {
-	return MouseDownOp.IsSet() && MouseDownOp->IsDragging();
+	return MouseDownOp.IsSet()
+		&& MouseDownOp->HasDragOp()
+		&& !MouseDownOp->GetAccumulatedLocalDelta().IsNearlyZero();
 }
 
 bool FSimpleViewMoveFrameKeysTool::HasHoverHit() const
@@ -386,7 +388,7 @@ int32 FSimpleViewMoveFrameKeysTool::DrawFrameMovementIndicator(FMouseDrawInputDa
 	return MouseDrawInput.IncrementDrawLayer().LayerId;
 }
 
-void FSimpleViewMoveFrameKeysTool::UpdateKeyTimes(const TSharedRef<FToolableTimeline>& InTimeline)
+void FSimpleViewMoveFrameKeysTool::UpdateKeyTimes(const TSharedRef<FToolableTimeline>& InTimeline, const bool bInNotifyMovieSceneDataChanged)
 {
 	if (!MouseDownOp.IsSet()
 		|| !MouseDownOp->HasDragOp()
@@ -395,7 +397,7 @@ void FSimpleViewMoveFrameKeysTool::UpdateKeyTimes(const TSharedRef<FToolableTime
 		return;
 	}
 
-	MouseDownOp->GetChannelCache().ApplyKeyTimes(InTimeline);
+	MouseDownOp->GetChannelCache().ApplyKeyTimes(InTimeline, bInNotifyMovieSceneDataChanged);
 }
 
 void FSimpleViewMoveFrameKeysTool::ApplyDragResultsIfThrottleOpen(const TSharedRef<FToolableTimeline>& InTimeline, const bool bInForceApply)
@@ -410,7 +412,7 @@ void FSimpleViewMoveFrameKeysTool::ApplyDragResultsIfThrottleOpen(const TSharedR
 
 	UpdateKeyTimeThrottle.NotifyActivity();
 
-	UpdateKeyTimes(InTimeline);
+	UpdateKeyTimes(InTimeline, /*bInNotifyMovieSceneDataChanged=*/bInForceApply);
 }
 
 bool FSimpleViewMoveFrameKeysTool::CalculateKeyBoundsTickSpan(FFrameTime& OutStartTick, FFrameTime& OutEndExclusiveTick) const
