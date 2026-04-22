@@ -1038,6 +1038,9 @@ static FIoStatus UploadContainerFiles(
 				FilesToDelete.Add(FPaths::ChangeExtension(Container.FilePath, TEXT(".sig")));
 			}
 		}
+
+		// Release the reader in case we're deleting the .utoc/.ucas file(s)
+		Container.Reader.Reset();
 	}
 
 	if (!UploadQueue.Flush())
