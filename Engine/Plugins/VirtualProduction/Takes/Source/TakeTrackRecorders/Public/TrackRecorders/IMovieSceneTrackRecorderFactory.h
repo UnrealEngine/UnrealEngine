@@ -7,6 +7,7 @@
 #include "Features/IModularFeature.h"
 
 class ISequencer;
+class IMovieSceneTrackRecorderHost;
 class ULevelSequence;
 class IMovieSceneCachedTrack;
 class UMovieSceneTrackRecorderSettings;
@@ -87,4 +88,9 @@ public:
 	 * Allow a factory to handle individual properties on an object, regardless of the property name.
 	 */
 	virtual bool CanHandlePropertyInstance() const { return false; }
+	
+	/**
+	 * Allows a factory to determine if it wants to be created for a given host.
+	 */
+	virtual bool CanCreateTrackRecorderForHost(const IMovieSceneTrackRecorderHost* Host, UObject* ObjectToRecord) const { return true; }
 };

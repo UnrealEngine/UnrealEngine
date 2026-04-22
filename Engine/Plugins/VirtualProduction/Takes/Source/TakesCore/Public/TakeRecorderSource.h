@@ -87,7 +87,7 @@ public:
 	UE_API virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer);
 
 	/** Called after all sources have had PreRecording run. */
-	UE_API virtual void OnAllSourcesPreRecordingFinished() { }
+	virtual void OnAllSourcesPreRecordingFinished() { }
 	
 	/**
 	* This is called when the UTakeRecorderSources starts a recording, after all sources have had PreRecording called on them.
@@ -155,6 +155,8 @@ public:
 	 */
 	virtual bool SupportsSubscenes() const { return true; }
 
+	virtual bool SupportsSubsceneForTarget(ULevelSequence* InLevelSequence) const { return true; }
+
 	/**
 	* When recorded to a Subscenes track, what should the subscene track name of the Section be?
 	*/
@@ -171,6 +173,11 @@ public:
 	* should be placed in the root of the sub-sequence in that case.
 	*/
 	virtual void AddContentsToFolder(class UMovieSceneFolder* InFolder) {}
+
+	/**
+	 * Optional function to allow sources to decide if they want to create folders for their contents or not.
+	 */
+	virtual bool ShouldCreateFolderForContents() const { return true; }
 
 
 	/**

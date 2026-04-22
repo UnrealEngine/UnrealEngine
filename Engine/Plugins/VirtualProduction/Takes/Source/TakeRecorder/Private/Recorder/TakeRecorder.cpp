@@ -1057,6 +1057,13 @@ void UTakeRecorder::PreRecord()
 	// Refresh sequencer in case the movie scene data has mutated (ie. existing object bindings removed because they will be recorded again)
 	if (Sequencer.IsValid())
 	{
+		// Sequencer spawnable support.
+		{
+			// RecreateCurveEditor must come before RefreshTree. Stale ids may be present when Take Recorder
+			// is recording a spawnable from sequencer, which will eventually trigger ensure(ParentInfo)
+			// in the curve editor if we don't recreate it.
+			Sequencer->RecreateCurveEditor();
+		}
 		Sequencer->RefreshTree();
 	}
 #endif // WITH_EDITOR

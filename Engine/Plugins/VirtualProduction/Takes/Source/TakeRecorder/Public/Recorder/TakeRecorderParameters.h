@@ -148,6 +148,10 @@ struct FTakeRecorderProjectParameters
 	/** If spawnables should be overwritten during record. */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Take Recorder", meta = (ValidEnumValues = "OverwriteLegacy, CreateNew"))
 	ETakeRecorderSpawnableOverwriteBehavior SpawnableOverwriteBehavior;
+
+	/** The record behaviour of attachments and hierarchies. */
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Take Recorder", meta = (ValidEnumValues = "None, Attachments, Hierarchy"))
+	ETakeRecorderAttachRecordBehaviour AttachRecordBehaviour;
 	
 	/** List of property names for which movie scene tracks will always record. */
 	UPROPERTY(config, EditAnywhere, Category = "Take Recorder")
