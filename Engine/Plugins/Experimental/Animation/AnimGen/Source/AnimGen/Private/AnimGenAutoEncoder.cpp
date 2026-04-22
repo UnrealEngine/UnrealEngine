@@ -161,14 +161,11 @@ bool UAnimGenAutoEncoderTrainingSettings::Update()
 
 		// Check if ActiveFrameRanges is out-of-date
 
-		bQueryUpdateRequired = bQueryUpdateRequired || ActiveFrameRanges != FrameRanges;
-
 		if (bQueryUpdateRequired)
 		{
 			FScopedSlowTask SlowTask(0.0f, LOCTEXT("RebuildingTrainingRanges", "Rebuilding Training Frame Ranges"));
 			SlowTask.MakeDialog();
 
-			ActiveFrameRanges = FrameRanges;
 			if (FrameRanges)
 			{
 				QueryRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(DatabaseObject, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromDatabase(DatabaseObject), FrameRanges);
@@ -187,12 +184,11 @@ bool UAnimGenAutoEncoderTrainingSettings::Update()
 
 		// Update Debug Drawer
 
-		if (bQueryUpdateRequired || DebugDrawer != ActiveDebugDrawer)
+		if (bQueryUpdateRequired)
 		{
 			FScopedSlowTask SlowTask(0.0f, LOCTEXT("ReinitializingDebugDrawData", "Reinitializing Debug Draw"));
 			SlowTask.MakeDialog();
 
-			ActiveDebugDrawer = DebugDrawer;
 			if (DebugDrawer)
 			{
 				DebugDrawer->InitializeDrawDebug(DatabaseObject, QueryRanges, Cast<UAnimGenAutoEncoder>(GetOuter()));
@@ -215,20 +211,16 @@ bool UAnimGenAutoEncoderTrainingSettings::Update()
 
 		// Update Frame Attributes
 
-		const int32 FrameAttributeNum = FrameAttributes.Num();
-
-		ActiveFrameAttributes.SetNum(FrameAttributeNum);
-		FrameAttributeObjects.SetNum(FrameAttributeNum);
-		FrameAttributeNames.SetNum(FrameAttributeNum);
-
-		for (int32 FrameAttributeIdx = 0; FrameAttributeIdx < FrameAttributeNum; FrameAttributeIdx++)
+		if (bQueryUpdateRequired)
 		{
-			if (bQueryUpdateRequired ||
-				ActiveFrameAttributes[FrameAttributeIdx] != FrameAttributes[FrameAttributeIdx].FrameAttribute ||
-				FrameAttributeNames[FrameAttributeIdx] != FrameAttributes[FrameAttributeIdx].Name)
+			const int32 FrameAttributeNum = FrameAttributes.Num();
+
+			FrameAttributeObjects.SetNum(FrameAttributeNum);
+			FrameAttributeNames.SetNum(FrameAttributeNum);
+
+			for (int32 FrameAttributeIdx = 0; FrameAttributeIdx < FrameAttributeNum; FrameAttributeIdx++)
 			{
-				bQueryUpdateRequired = true;
-				ActiveFrameAttributes[FrameAttributeIdx] = FrameAttributes[FrameAttributeIdx].FrameAttribute;
+
 				FrameAttributeNames[FrameAttributeIdx] = FrameAttributes[FrameAttributeIdx].Name;
 				FrameAttributeObjects[FrameAttributeIdx] = UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributeFromFunction(DatabaseObject, QueryRanges, FrameAttributes[FrameAttributeIdx].FrameAttribute);
 			}
@@ -243,10 +235,8 @@ bool UAnimGenAutoEncoderTrainingSettings::Update()
 	{
 		bForceRefresh = false;
 		DatabaseContentHash = 0;
-		ActiveFrameRanges = nullptr;
 		QueryRanges = UAnimDatabaseFrameRangesLibrary::MakeEmptyFrameRanges();
 		UpdateQueryEntries();
-		ActiveDebugDrawer = nullptr;
 		SelectedRanges.Reset();
 		return true;
 	}

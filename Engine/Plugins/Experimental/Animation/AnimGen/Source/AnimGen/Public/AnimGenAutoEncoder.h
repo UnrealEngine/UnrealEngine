@@ -322,10 +322,6 @@ public:
 	UPROPERTY(EditAnywhere, Instanced, Category = "Data")
 	TObjectPtr<UAnimDatabaseFrameRangesFunction> FrameRanges = nullptr;
 
-	/** Current Active Frame Ranges Object */
-	UPROPERTY(Transient)
-	TObjectPtr<UAnimDatabaseFrameRangesFunction> ActiveFrameRanges;
-
 public:
 
 	/** Flag to force refresh the query during update */
@@ -389,10 +385,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Data")
 	TArray<FAnimDatabaseFrameAttributeEntry> FrameAttributes;
 
-	/** Active objects for the given FrameAttributes. */
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UAnimDatabaseFrameAttributeFunction>> ActiveFrameAttributes;
-
 	/** Cached names for FrameAttributes */
 	TArray<FName> FrameAttributeNames;
 
@@ -422,7 +414,7 @@ public:
 
 	/** The activation function used by the auto-encoder */
 	UPROPERTY(EditAnywhere, Category = "Network")
-	EAnimGenActivationFunction ActivationFunction = EAnimGenActivationFunction::ELU;
+	EAnimGenActivationFunction ActivationFunction = EAnimGenActivationFunction::GELU;
 
 	/** Network weight initialization method */
 	UPROPERTY(EditAnywhere, Category = "Network")
@@ -470,10 +462,6 @@ public:
 	/** Custom debug draw object that can be used to add additional debug draw behavior */
 	UPROPERTY(EditAnywhere, Instanced, Category = "Debug Draw")
 	TObjectPtr<UAnimGenAutoEncoderDebugDraw> DebugDrawer;
-
-	/** Current active Debug Draw object */
-	UPROPERTY(Transient)
-	TObjectPtr<UAnimGenAutoEncoderDebugDraw> ActiveDebugDrawer = nullptr;
 
 #endif
 
