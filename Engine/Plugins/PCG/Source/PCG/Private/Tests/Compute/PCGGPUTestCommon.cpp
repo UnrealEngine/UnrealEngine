@@ -34,7 +34,7 @@ bool PCGGPUTestCommon::RunCPUGPUParityTest(FAutomationTestBase* Test, FBuildGrap
 	}
 
 	TArray<FPCGDataCollection> CPUOutput;
-	if (!CPURunner.Execute({ Test, { CPUSetup.CollectNode } }, CPUOutput))
+	if (!CPURunner.Execute({ .Test = Test, .CollectOutputDataForNodes = { CPUSetup.CollectNode } }, /*OutNodeData=*/CPUOutput))
 	{
 		return false;
 	}
@@ -49,7 +49,7 @@ bool PCGGPUTestCommon::RunCPUGPUParityTest(FAutomationTestBase* Test, FBuildGrap
 	}
 
 	TArray<FPCGDataCollection> GPUOutput;
-	if (!GPURunner.Execute({ Test, { GPUSetup.CollectNode } }, GPUOutput))
+	if (!GPURunner.Execute({ .Test = Test, .CollectOutputDataForNodes = { GPUSetup.CollectNode } }, /*OutNodeData=*/GPUOutput))
 	{
 		return false;
 	}

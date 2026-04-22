@@ -54,7 +54,7 @@ bool FPCGStringTableFNamePassthroughTest::RunTest(const FString& Parameters)
 	Runner.Graph->AddEdge(HLSLNode,       PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 	TArray<FPCGDataCollection> OutNodeData;
-	if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
 	{
 		return false;
 	}
@@ -137,7 +137,7 @@ bool FPCGStringTableChainedGPUKernelsTest::RunTest(const FString& Parameters)
 	Runner.Graph->AddEdge(HLSLNode2,      PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 	TArray<FPCGDataCollection> OutNodeData;
-	if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
 	{
 		return false;
 	}
@@ -220,7 +220,7 @@ bool FPCGStringTableMultipleStringAttributesTest::RunTest(const FString& Paramet
 	Runner.Graph->AddEdge(HLSLNode,       PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 	TArray<FPCGDataCollection> OutNodeData;
-	if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
 	{
 		return false;
 	}
@@ -320,7 +320,7 @@ bool FPCGStringTableManyUniqueStringsTest::RunTest(const FString& Parameters)
 	Runner.Graph->AddEdge(HLSLNode,    PCGPinConstants::DefaultOutputLabel, GatherNode2, PCGPinConstants::DefaultInputLabel);
 
 	TArray<FPCGDataCollection> OutNodeData;
-	if (!Runner.Execute({ this, { GatherNode2 } }, OutNodeData))
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode2 } }, /*OutNodeData=*/OutNodeData))
 	{
 		return false;
 	}
@@ -414,7 +414,7 @@ bool FPCGStringTableDuplicateStringCompressionTest::RunTest(const FString& Param
 	Runner.Graph->AddEdge(HLSLNode,    PCGPinConstants::DefaultOutputLabel, GatherNode2, PCGPinConstants::DefaultInputLabel);
 
 	TArray<FPCGDataCollection> OutNodeData;
-	if (!Runner.Execute({ this, { GatherNode2 } }, OutNodeData))
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode2 } }, /*OutNodeData=*/OutNodeData))
 	{
 		return false;
 	}

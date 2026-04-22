@@ -70,7 +70,7 @@ bool FPCGCustomHLSLPointTranslateTest::RunTest(const FString& Parameters)
 	Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 	TArray<FPCGDataCollection> OutNodeData;
-	if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
 	{
 		return false;
 	}
@@ -158,7 +158,7 @@ bool FPCGCustomHLSLChainedPointProcessorsTest::RunTest(const FString& Parameters
 	Runner.Graph->AddEdge(HLSLNode2,        PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 	TArray<FPCGDataCollection> OutNodeData;
-	if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
 	{
 		return false;
 	}
@@ -268,7 +268,7 @@ bool FPCGCustomHLSLSanitizedPinLabelsTest::RunTest(const FString& Parameters)
 	Runner.Graph->AddEdge(HLSLNode, SanitizedOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 	TArray<FPCGDataCollection> OutNodeData;
-	if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
 	{
 		return false;
 	}
@@ -336,7 +336,7 @@ bool FPCGCustomHLSLGeneratorDefaultInitTest::RunTest(const FString& Parameters)
         Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
         TArray<FPCGDataCollection> OutNodeData;
-        bAllPassed &= Runner.Execute({ this, { GatherNode } }, OutNodeData);
+        bAllPassed &= Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData);
         if (bAllPassed)
         {
             bAllPassed &= PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
@@ -484,7 +484,7 @@ bool FPCGCustomHLSLGeneratorPartialTRSInitTest::RunTest(const FString& Parameter
         Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
         TArray<FPCGDataCollection> OutNodeData;
-        bAllPassed &= Runner.Execute({ this, { GatherNode } }, OutNodeData);
+        bAllPassed &= Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData);
         if (bAllPassed)
         {
             bAllPassed &= PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
@@ -530,7 +530,7 @@ bool FPCGCustomHLSLGeneratorPartialTRSInitTest::RunTest(const FString& Parameter
         Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
         TArray<FPCGDataCollection> OutNodeData;
-        bAllPassed &= Runner.Execute({ this, { GatherNode } }, OutNodeData);
+        bAllPassed &= Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData);
         if (bAllPassed)
         {
             bAllPassed &= PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
@@ -635,7 +635,7 @@ bool FPCGCustomHLSLProcessorPassthroughTest::RunTest(const FString& Parameters)
     Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
     TArray<FPCGDataCollection> OutNodeData;
-    if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+    if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
     {
         return false;
     }
@@ -737,7 +737,7 @@ bool FPCGCustomHLSLNestedAttributeArgTest::RunTest(const FString& Parameters)
     Runner.Graph->AddEdge(HLSLNode,  PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
     TArray<FPCGDataCollection> OutNodeData;
-    if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+    if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
     {
         return false;
     }
