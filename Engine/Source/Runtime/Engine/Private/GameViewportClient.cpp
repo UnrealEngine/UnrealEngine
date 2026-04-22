@@ -331,6 +331,11 @@ UGameViewportClient::UGameViewportClient(const FObjectInitializer& ObjectInitial
 	SplitscreenInfo[ESplitScreenType::ThreePlayer_Horizontal].PlayerData.Add(FPerPlayerSplitscreenData(1.0f, OneOverThree, 0.0f, OneOverThree));
 	SplitscreenInfo[ESplitScreenType::ThreePlayer_Horizontal].PlayerData.Add(FPerPlayerSplitscreenData(1.0f, OneOverThree, 0.0f, TwoOverThree));
 
+	SplitscreenInfo[ESplitScreenType::ThreePlayer_Grid].PlayerData.Add(FPerPlayerSplitscreenData(0.5f, 0.5f, 0.0f, 0.0f));
+	SplitscreenInfo[ESplitScreenType::ThreePlayer_Grid].PlayerData.Add(FPerPlayerSplitscreenData(0.5f, 0.5f, 0.5f, 0.0f));
+	SplitscreenInfo[ESplitScreenType::ThreePlayer_Grid].PlayerData.Add(FPerPlayerSplitscreenData(0.5f, 0.5f, 0.0f, 0.5f));
+
+
 	SplitscreenInfo[ESplitScreenType::FourPlayer_Grid].PlayerData.Add(FPerPlayerSplitscreenData(0.5f, 0.5f, 0.0f, 0.0f));
 	SplitscreenInfo[ESplitScreenType::FourPlayer_Grid].PlayerData.Add(FPerPlayerSplitscreenData(0.5f, 0.5f, 0.5f, 0.0f));
 	SplitscreenInfo[ESplitScreenType::FourPlayer_Grid].PlayerData.Add(FPerPlayerSplitscreenData(0.5f, 0.5f, 0.0f, 0.5f));
@@ -381,6 +386,7 @@ UGameViewportClient::UGameViewportClient(const FObjectInitializer& ObjectInitial
 
 UGameViewportClient::UGameViewportClient(FVTableHelper& Helper)
 	: Super(Helper)
+	, bEnablePlayersSplitRT(false)
 	, EngineShowFlags(ESFIM_Game)
 	, CurrentBufferVisualizationMode(NAME_None)
 	, CurrentNaniteVisualizationMode(NAME_None)
@@ -2713,7 +2719,9 @@ void UGameViewportClient::UpdateActiveSplitscreenType()
 	const int32 NumPlayers = GEngine->GetNumGamePlayers(GetWorld());
 	const UGameMapsSettings* Settings = GetDefault<UGameMapsSettings>();
 
-	if (Settings->bUseSplitscreen && !bDisableSplitScreenOverride)
+	const bool bAllowSplitScreen = !bDisableSplitScreenOverride;
+
+	if (Settings->bUseSplitscreen && bAllowSplitScreen)
 	{
 		switch (NumPlayers)
 		{
@@ -2723,63 +2731,84 @@ void UGameViewportClient::UpdateActiveSplitscreenType()
 			break;
 
 		case 2:
-			switch (Settings->TwoPlayerSplitscreenLayout)
+			if (bEnablePlayersSplitRT)
 			{
-			case ETwoPlayerSplitScreenType::Horizontal:
 				SplitType = ESplitScreenType::TwoPlayer_Horizontal;
-				break;
+			}
+			else
+			{
+				switch (Settings->TwoPlayerSplitscreenLayout)
+				{
+				case ETwoPlayerSplitScreenType::Horizontal:
+					SplitType = ESplitScreenType::TwoPlayer_Horizontal;
+					break;
 
-			case ETwoPlayerSplitScreenType::Vertical:
-				SplitType = ESplitScreenType::TwoPlayer_Vertical;
-				break;
+				case ETwoPlayerSplitScreenType::Vertical:
+					SplitType = ESplitScreenType::TwoPlayer_Vertical;
+					break;
 
-			default:
-				check(0);
+				default:
+					check(0);
+				}
 			}
 			break;
 
 		case 3:
-			switch (Settings->ThreePlayerSplitscreenLayout)
+			if (bEnablePlayersSplitRT)
 			{
-			case EThreePlayerSplitScreenType::FavorTop:
-				SplitType = ESplitScreenType::ThreePlayer_FavorTop;
-				break;
+				SplitType = ESplitScreenType::ThreePlayer_Grid;
+			}
+			else
+			{
+				switch (Settings->ThreePlayerSplitscreenLayout)
+				{
+				case EThreePlayerSplitScreenType::FavorTop:
+					SplitType = ESplitScreenType::ThreePlayer_FavorTop;
+					break;
 
-			case EThreePlayerSplitScreenType::FavorBottom:
-				SplitType = ESplitScreenType::ThreePlayer_FavorBottom;
-				break;
+				case EThreePlayerSplitScreenType::FavorBottom:
+					SplitType = ESplitScreenType::ThreePlayer_FavorBottom;
+					break;
 
-			case EThreePlayerSplitScreenType::Vertical:
-				SplitType = ESplitScreenType::ThreePlayer_Vertical;
-				break;
+				case EThreePlayerSplitScreenType::Vertical:
+					SplitType = ESplitScreenType::ThreePlayer_Vertical;
+					break;
 
-			case EThreePlayerSplitScreenType::Horizontal:
-				SplitType = ESplitScreenType::ThreePlayer_Horizontal;
-				break;
+				case EThreePlayerSplitScreenType::Horizontal:
+					SplitType = ESplitScreenType::ThreePlayer_Horizontal;
+					break;
 
-			default:
-				check(0);
+				default:
+					check(0);
+				}
 			}
 			break;
 
 		default:
 			ensure(NumPlayers == 4);
-			switch (Settings->FourPlayerSplitscreenLayout)
+			if (bEnablePlayersSplitRT)
 			{
-			case EFourPlayerSplitScreenType::Grid:
 				SplitType = ESplitScreenType::FourPlayer_Grid;
-				break;
+			}
+			else
+			{
+				switch (Settings->FourPlayerSplitscreenLayout)
+				{
+				case EFourPlayerSplitScreenType::Grid:
+					SplitType = ESplitScreenType::FourPlayer_Grid;
+					break;
 
-			case EFourPlayerSplitScreenType::Vertical:
-				SplitType = ESplitScreenType::FourPlayer_Vertical;
-				break;
+				case EFourPlayerSplitScreenType::Vertical:
+					SplitType = ESplitScreenType::FourPlayer_Vertical;
+					break;
 
-			case EFourPlayerSplitScreenType::Horizontal:
-				SplitType = ESplitScreenType::FourPlayer_Horizontal;
-				break;
+				case EFourPlayerSplitScreenType::Horizontal:
+					SplitType = ESplitScreenType::FourPlayer_Horizontal;
+					break;
 
-			default:
-				check(0);
+				default:
+					check(0);
+				}
 			}
 			break;
 		}
