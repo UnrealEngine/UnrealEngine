@@ -41,6 +41,12 @@ namespace UE::Editor::DataStorage::Queries
 			const IContextEnvironment& Environment, TableHandle Table, bool bIncludeParents, TFunctionRef<void(const FName&)> Callback);
 
 		static const UScriptStruct* GetTagForTable(const IContextEnvironment& Environment, TableHandle Table);
+		static const UScriptStruct* GetTagForTable(const IContextEnvironment& Environment, const FName& TableName);
+		static bool IsInTable(const IContextEnvironment& Environment, RowHandle Row, TableHandle Table);
+		static bool IsInTable(const IContextEnvironment& Environment, RowHandle Row, const FName& TableName);
+
+	private:
+		static bool IsInTableByTag(const IContextEnvironment& Environment, RowHandle Row, const UScriptStruct* Tag);
 	};
 
 	class FCurrentTableInfoContextCapability : public ImplementsContextCapability<CurrentTableInfo>

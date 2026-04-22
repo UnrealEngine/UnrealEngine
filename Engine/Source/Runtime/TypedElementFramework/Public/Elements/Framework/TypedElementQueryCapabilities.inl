@@ -34,6 +34,18 @@ CapabilityStart(TableInfo, EContextCapabilityFlags::SupportsSingle | EContextCap
 	ConstFunction3(TableInfo, void, ListTableForeignKeyDomains, (TableHandle, Table), (bool, bIncludeParents), (TFunctionRef<void(const FName&)>, Callback))
 	/** Get the unique tag that identifies the requested table. If the table is not found a nullptr will be returned. */
 	ConstFunction1(TableInfo, const UScriptStruct*, GetTagForTable, (TableHandle, Table))
+	/** Get the unique tag that identifies the table registered under the given name. If the table is not found a nullptr will be returned. */
+	ConstFunction1(TableInfo, const UScriptStruct*, GetTagForTable, (const FName&, TableName))
+	/**
+	 * Returns true if the given row belongs to the provided table or any of its dynamic variants.
+	 * Rows in derivative tables are not matched, as derivative tables are considered distinct from their source table.
+	 */
+	ConstFunction2(TableInfo, bool, IsInTable, (RowHandle, Row), (TableHandle, Table))
+	/**
+	 * Returns true if the given row belongs to the table registered under the given name, or any of its dynamic variants.
+	 * Rows in derivative tables are not matched, as derivative tables are considered distinct from their source table.
+	 */
+	ConstFunction2(TableInfo, bool, IsInTable, (RowHandle, Row), (const FName&, TableName))
 
 #if defined(WithWrappers)
 	/** Returns true if the table contains the requested columns, otherwise false. */

@@ -75,9 +75,36 @@ namespace UE::Editor::DataStorage::Queries
 		return Environment.GetEnvironment()->GetTableManager().GetTagForTable(Table);
 	}
 
+	const UScriptStruct* FTableInfoContextCapability::GetTagForTable(const IContextEnvironment& Environment, const FName& TableName)
+	{
+		return GetTagForTable(Environment, FindTable(Environment, TableName));
+	}
+
+	bool FTableInfoContextCapability::IsInTable(const IContextEnvironment& Environment, RowHandle Row, TableHandle Table)
+	{
+		return IsInTableByTag(Environment, Row, GetTagForTable(Environment, Table));
+	}
+
+	bool FTableInfoContextCapability::IsInTable(const IContextEnvironment& Environment, RowHandle Row, const FName& TableName)
+	{
+		return IsInTableByTag(Environment, Row, GetTagForTable(Environment, TableName));
+	}
+
+	bool FTableInfoContextCapability::IsInTableByTag(const IContextEnvironment& Environment, RowHandle Row, const UScriptStruct* Tag)
+	{
+		// Dynamic variants share the same tag as the base table, so TableHasColumns naturally
+		// returns true for rows in any variant. Derivative tables (FTableRegistrationOptions::SourceTable)
+		// carry a distinct tag and will correctly return false.
+		if (Tag)
+		{
+			return TableHasColumns(Environment, FindTable(Environment, Row), TConstArrayView<const UScriptStruct*>({Tag}));
+		}
+		return false;
+	}
 
 
-	// 
+
+	//
 	// FCurrentTableInfoContextCapability
 	//
 

@@ -241,6 +241,89 @@ namespace UE::Editor::DataStorage::Queries::Tests
 				TestTrue("TableB row is returned without a From filter", Result.Contains(RowB));
 			});
 		});
+
+		Describe("TableInfo", [this]
+		{
+			It("GetTagForTable_ByName_MatchesGetTagForTable_ByHandle",
+				EAsyncExecution::TaskGraphMainTick, [this]()
+			{
+				// GetTagForTable(FName) must return the same tag as GetTagForTable(FindTable(Name)).
+				const UScriptStruct* TagByHandle = TedsInterface->GetTagForTable(TableA);
+				const UScriptStruct* TagByName = TedsInterface->GetTagForTable(TableAName);
+				TestNotNull("Tag retrieved by handle must be valid", TagByHandle);
+				TestEqual("Tag retrieved by name must match tag retrieved by handle", TagByName, TagByHandle);
+			});
+
+			It("GetTagForTable_ByName_UnknownTable_ReturnsNull",
+				EAsyncExecution::TaskGraphMainTick, [this]()
+			{
+				// An unknown table name must produce a nullptr, not a crash.
+				const UScriptStruct* Tag = TedsInterface->GetTagForTable(FName("NonExistentTable_QueryIntegration"));
+				TestNull("Unknown table name must return nullptr", Tag);
+			});
+
+			It("IsInTable_ByHandle_RowInTable_ReturnsTrue",
+				EAsyncExecution::TaskGraphMainTick, [this]()
+			{
+				// A row added to TableA must report true for IsInTable with TableA's handle.
+				RowHandle Row = AddTrackedRow(TableA);
+				TestTrue("Row in table must return true", TedsInterface->IsInTable(Row, TableA));
+			});
+
+			It("IsInTable_ByHandle_RowInDifferentTable_ReturnsFalse",
+				EAsyncExecution::TaskGraphMainTick, [this]()
+			{
+				// A row from TableB must not match TableA's handle.
+				RowHandle Row = AddTrackedRow(TableB);
+				TestFalse("Row in a different table must return false", TedsInterface->IsInTable(Row, TableA));
+			});
+
+			It("IsInTable_ByHandle_InvalidHandle_ReturnsFalse",
+				EAsyncExecution::TaskGraphMainTick, [this]()
+			{
+				// An invalid table handle must not crash and must return false.
+				RowHandle Row = AddTrackedRow(TableA);
+				TestFalse("Invalid table handle must return false", TedsInterface->IsInTable(Row, InvalidTableHandle));
+			});
+
+			It("IsInTable_ByHandle_InvalidRowHandle_ReturnsFalse",
+				EAsyncExecution::TaskGraphMainTick, [this]()
+			{
+				// An invalid row handle must not crash and must return false.
+				TestFalse("Invalid row handle must return false", TedsInterface->IsInTable(InvalidRowHandle, TableA));
+			});
+
+			It("IsInTable_RowInNamedTable_ReturnsTrue",
+				EAsyncExecution::TaskGraphMainTick, [this]()
+			{
+				// A row added to TableA must report true for IsInTable with TableA's name.
+				RowHandle Row = AddTrackedRow(TableA);
+				TestTrue("Row in named table must return true", TedsInterface->IsInTable(Row, TableAName));
+			});
+
+			It("IsInTable_RowInDifferentTable_ReturnsFalse",
+				EAsyncExecution::TaskGraphMainTick, [this]()
+			{
+				// A row from TableB must not match TableA's name.
+				RowHandle Row = AddTrackedRow(TableB);
+				TestFalse("Row in a different table must return false", TedsInterface->IsInTable(Row, TableAName));
+			});
+
+			It("IsInTable_UnknownTableName_ReturnsFalse",
+				EAsyncExecution::TaskGraphMainTick, [this]()
+			{
+				// An unknown table name must not crash and must return false.
+				RowHandle Row = AddTrackedRow(TableA);
+				TestFalse("Unknown table name must return false", TedsInterface->IsInTable(Row, FName("NonExistentTable_QueryIntegration")));
+			});
+
+			It("IsInTable_InvalidRowHandle_ReturnsFalse",
+				EAsyncExecution::TaskGraphMainTick, [this]()
+			{
+				// An invalid row handle must not crash and must return false.
+				TestFalse("Invalid row handle must return false", TedsInterface->IsInTable(InvalidRowHandle, TableAName));
+			});
+		});
 	}
 } // namespace UE::Editor::DataStorage::Queries::Tests
 
