@@ -444,6 +444,11 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 			return false;
 		}
 
+		const bool bIsTaskCompletionbinding = GetPropertyHandle()
+			&& CanTargetBindToTaskCompletion(GetPropertyHandle()->GetProperty())
+			&& IsSourceTaskCompletionNode(InStruct)
+			&& GetSourcePath().GetSegments().Num() == 0;
+
 		// Do not allow to bind directly StateTree nodes
 		// @todo: find a way to more specifically call out the context structs, e.g. pass the property path to the callback.
 		if (InStruct != nullptr)
@@ -459,7 +464,13 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 					&& AccessibleStruct.Struct == InStruct;
 			});
 
-			if (bIsStateTreeNode)
+			if (bIsTaskCompletionbinding && !bIsStateTreeNode)
+			{
+				// the node need to be accessible.
+				return false;
+			}
+
+			if (!bIsTaskCompletionbinding && bIsStateTreeNode)
 			{
 				return false;
 			}
@@ -1137,7 +1148,6 @@ void FStateTreeBindingExtension::CustomizeDetailWidgetRow(FDetailWidgetRow& InWi
 						}
 
 						const FStateTreeBindableStructDesc& SourceStructDesc = static_cast<const FStateTreeBindableStructDesc&>(AccessibleStructs[SourceStructIndex].Get());
-						const bool bBindToContextStruct = SourceStructDesc.DataSource == EStateTreeBindableStructSource::Context;
 
 						TArray<FPropertyBindingPathIndirection> Indirections;
 						constexpr FString* OutError = nullptr;
@@ -1147,10 +1157,13 @@ void FStateTreeBindingExtension::CustomizeDetailWidgetRow(FDetailWidgetRow& InWi
 							return;
 						}
 
-						const FProperty* SourceProperty = Indirections.Num() ? Indirections.Last().GetProperty() : nullptr;
+						const FProperty* SourceProperty = Indirections.Num() != 0 ? Indirections.Last().GetProperty() : nullptr;
 
 						TArray<FBindingChainElement> BindingChain;
 						MakeBindingChainFromBindingPathIndirections(SourceStructIndex, Indirections, BindingChain);
+
+						const bool bBindToContextStruct = SourceStructDesc.DataSource == EStateTreeBindableStructSource::Context
+							|| Indirections.Num() == 0;
 
 						// there are essentially two code paths. One to check if the struct itself is bindable(CanBindToContextStruct).
 						// The other to check if property is bindable(need to pass both CanBindToProperty and CanAcceptPropertyOrChildren)
