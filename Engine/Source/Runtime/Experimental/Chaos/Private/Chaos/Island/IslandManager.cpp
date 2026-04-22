@@ -2681,7 +2681,9 @@ namespace Chaos::Private
 			if ((Node->SleepLinearThresholdSq <= 0) && (Node->SleepAngularThresholdSq <= 0))
 			{
 				bWithinSleepThreshold = false;
-				break;
+				// NOTE: We will not sleep if there is a particle with non-positive thresholds.
+				// But we want to keep iterating to update MotionlessCount.
+				continue;
 			}
 
 			// Check the particle state against the thresholds
@@ -2696,7 +2698,9 @@ namespace Chaos::Private
 			if (Rigid->SleepType() == ESleepType::NeverSleep)
 			{
 				bWithinSleepThreshold = false;
-				break;
+				// NOTE: We will not sleep if there is a never-sleeping particle.
+				// But we want to keep iterating to update MotionlessCount.
+				continue;
 			}
 
 			UpdateParticleSleepMetrics(*Rigid, Dt);
@@ -2862,7 +2866,7 @@ namespace Chaos::Private
 			if ((Node->SleepLinearThresholdSq <= 0) && (Node->SleepAngularThresholdSq <= 0))
 			{
 				bAllNodesSleeping = false;
-				break;
+				continue;
 			}
 
 			// No need to check sleeping nodes again
@@ -2883,7 +2887,7 @@ namespace Chaos::Private
 			if (Rigid->SleepType() == ESleepType::NeverSleep)
 			{
 				bAllNodesSleeping = false;
-				break;
+				continue;
 			}
 
 			// Check the particle state against the thresholds
@@ -3309,7 +3313,16 @@ namespace Chaos::Private
 		// Start with node-based waking since it always triggers independent of the particle velocity.
 		for (FPBDIslandParticle* Node : Island->Nodes)
 		{
-			if (Node->Flags.bWasUpdated && !Node->Flags.bWasProcessed)
+			// Partial wake events need to be performed for bAreSleepThresholdsNonPositive and bIsParticleNeverSleep.
+			// Otherwise, we might end up with sleeping particles above a never-sleeping or zero-sleep-threshold particle.
+			const bool bAreSleepThresholdsNonPositive = (Node->SleepLinearThresholdSq <= 0) && (Node->SleepAngularThresholdSq <= 0);
+			bool bIsParticleNeverSleep = false;
+			if (FPBDRigidParticleHandle* Rigid = Node->Particle->CastToRigidParticle())
+			{
+				bIsParticleNeverSleep = Rigid->SleepType() == ESleepType::NeverSleep;
+			}
+
+			if ((Node->Flags.bWasUpdated || bAreSleepThresholdsNonPositive || bIsParticleNeverSleep) && !Node->Flags.bWasProcessed)
 			{
 				ProcessTriggerParticle(Node, NodeQueue, MomentumQueue, /*bAlwaysTrigger=*/ true);
 				Node->Flags.bWasProcessed = true;
