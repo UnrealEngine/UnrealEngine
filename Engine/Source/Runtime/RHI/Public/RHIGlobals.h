@@ -792,6 +792,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** True if RHI needs to manually apply an RHI transition when a resource is flag as SRVGraphicsNonPixel. */
 	bool NeedsSRVGraphicsNonPixelWorkaround = false;
 
+	/** True if RHI expects RDG to produce dedicated SRVGraphicsPixel/SRVGraphicsNonPixel access for texture srv parameters (instead of using the SRVGraphics mask everywhere). */
+	bool SupportsDedicatedSRVGraphicsNonPixelAccess = false;
+
 	/** True if the platform supports split barriers. */
 	bool SupportsSplitBarriers = false;
 

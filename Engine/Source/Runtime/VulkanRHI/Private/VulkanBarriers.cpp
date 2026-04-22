@@ -42,7 +42,6 @@ static FAutoConsoleVariableRef CVarVulkanAllowSplitBarriers(
 	ECVF_Default
 );
 
-
 //
 // The following two functions are used when the RHI needs to do image layout transitions internally.
 // They are not used for the transitions requested through the public API (RHICreate/Begin/EndTransition)
@@ -349,9 +348,32 @@ static void GetVkStageAndAccessFlags(ERHIAccess RHIAccess, FRHITransitionInfo::E
 		ProcessedRHIFlags |= (uint32)ERHIAccess::DSVRead;
 	}
 
-	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::SRVGraphics))
+	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::SRVGraphicsNonPixel))
 	{
-		StageFlags |= GVulkanDeviceGraphicsPipelineStageBits;
+		StageFlags |= (GVulkanDeviceGraphicsPipelineStageBits & ~VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+		AccessFlags |= VK_ACCESS_SHADER_READ_BIT;
+		if ((UsageFlags & VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT) != 0)
+		{
+			AccessFlags |= VK_ACCESS_UNIFORM_READ_BIT;
+		}
+		if ((UsageFlags & VK_BUFFER_USAGE_INDEX_BUFFER_BIT) != 0)
+		{
+			StageFlags |= VK_PIPELINE_STAGE_VERTEX_INPUT_BIT;
+			AccessFlags |= VK_ACCESS_INDEX_READ_BIT;
+		}
+		if ((UsageFlags & VK_BUFFER_USAGE_VERTEX_BUFFER_BIT) != 0)
+		{
+			StageFlags |= VK_PIPELINE_STAGE_VERTEX_INPUT_BIT;
+			AccessFlags |= VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
+		}
+		Layout = SRVLayout;
+
+		ProcessedRHIFlags |= (uint32)ERHIAccess::SRVGraphicsNonPixel;
+	}
+
+	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::SRVGraphicsPixel))
+	{
+		StageFlags |= VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
 		AccessFlags |= VK_ACCESS_SHADER_READ_BIT;
 		if ((UsageFlags & VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT) != 0)
 		{
@@ -359,7 +381,7 @@ static void GetVkStageAndAccessFlags(ERHIAccess RHIAccess, FRHITransitionInfo::E
 		}
 		Layout = SRVLayout;
 
-		ProcessedRHIFlags |= (uint32)ERHIAccess::SRVGraphics;
+		ProcessedRHIFlags |= (uint32)ERHIAccess::SRVGraphicsPixel;
 	}
 
 	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::SRVCompute))
@@ -842,12 +864,16 @@ void ConvertTransitionToBarriers(FVulkanCommandListContext& Context, const FVulk
 			GetVkStageAndAccessFlags(ResourceState.AccessBefore, UnderlyingType, UsageFlags, bIsDepthStencil, bSupportsReadOnlyOptimal, SrcStageMask, SrcAccessFlags, SrcLayout, true);
 			GetVkStageAndAccessFlags(ResourceState.AccessAfter, UnderlyingType, UsageFlags, bIsDepthStencil, bSupportsReadOnlyOptimal, DstStageMask, DstAccessFlags, DstLayout, false);
 
-			// If not compute, remove vertex pipeline bits as only compute updates vertex buffers
-			// EXCEPT the special case for SRVGraphicsNonPixel where Vertex needs to be preserved
-			const bool bKeepVertex = Texture && EnumHasAnyFlags(ResourceState.AccessAfter, ERHIAccess::SRVGraphicsNonPixel) && !EnumHasAnyFlags(ResourceState.AccessAfter, ERHIAccess::SRVGraphicsPixel);
-			if (!bKeepVertex && !VKHasAllFlags(SrcStageMask, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT))
+			// Keep this hack around until we know we can always be running with UseDedicatedNonPixelAccess
+			if (!GRHIGlobals.SupportsDedicatedSRVGraphicsNonPixelAccess)
 			{
-				DstStageMask &= ~(VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT);
+				// If not compute, remove vertex pipeline bits as only compute updates vertex buffers
+				// EXCEPT the special case for SRVGraphicsNonPixel where Vertex needs to be preserved
+				const bool bKeepVertex = Texture && EnumHasAnyFlags(ResourceState.AccessAfter, ERHIAccess::SRVGraphicsNonPixel) && !EnumHasAnyFlags(ResourceState.AccessAfter, ERHIAccess::SRVGraphicsPixel);
+				if (!bKeepVertex && !VKHasAllFlags(SrcStageMask, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT))
+				{
+					DstStageMask &= ~(VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT);
+				}
 			}
 		}
 

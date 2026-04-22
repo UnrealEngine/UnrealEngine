@@ -111,7 +111,12 @@ void EnumerateTextureAccess(FRDGParameterStruct PassParameters, ERDGPassFlags Pa
 		case UBMT_RDG_TEXTURE:
 			if (FRDGTextureRef Texture = Parameter.GetAsTexture())
 			{
-				AccessFunction(nullptr, Texture, SRVAccess, NoneFlags, Texture->GetSubresourceRangeSRV());
+				ERHIAccess CurrentSRVAccess = SRVAccess;
+				if (GRHIGlobals.SupportsDedicatedSRVGraphicsNonPixelAccess)
+				{
+					EnumRemoveFlags(CurrentSRVAccess, ERHIAccess::SRVGraphicsNonPixel);
+				}
+				AccessFunction(nullptr, Texture, CurrentSRVAccess, NoneFlags, Texture->GetSubresourceRangeSRV());
 			}
 		break;
 		case UBMT_RDG_TEXTURE_ACCESS:
@@ -133,15 +138,20 @@ void EnumerateTextureAccess(FRDGParameterStruct PassParameters, ERDGPassFlags Pa
 		}
 		break;
 		case UBMT_RDG_TEXTURE_SRV:
-		case UBMT_RDG_TEXTURE_NON_PIXEL_SRV:
 			if (FRDGTextureSRVRef SRV = Parameter.GetAsTextureSRV())
 			{
 				ERHIAccess CurrentSRVAccess = SRVAccess;
-				if (Parameter.GetType() == UBMT_RDG_TEXTURE_NON_PIXEL_SRV)
+				if (GRHIGlobals.SupportsDedicatedSRVGraphicsNonPixelAccess)
 				{
-					EnumRemoveFlags(CurrentSRVAccess, ERHIAccess::SRVGraphicsPixel);
+					EnumRemoveFlags(CurrentSRVAccess, ERHIAccess::SRVGraphicsNonPixel);
 				}
 				AccessFunction(SRV, SRV->GetParent(), CurrentSRVAccess, NoneFlags, SRV->GetSubresourceRange());
+			}
+		break;
+		case UBMT_RDG_TEXTURE_NON_PIXEL_SRV:
+			if (FRDGTextureSRVRef SRV = Parameter.GetAsTextureSRV())
+			{
+				AccessFunction(SRV, SRV->GetParent(), SRVAccess, NoneFlags, SRV->GetSubresourceRange());
 			}
 		break;
 		case UBMT_RDG_TEXTURE_UAV:
