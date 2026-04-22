@@ -1945,7 +1945,7 @@ EMouseCursor::Type FEditorViewportClient::GetCursor(FViewport* InViewport,int32 
 		return MouseCursor;
 	}
 
-	bool bMoveCanvasMovement = ShouldUseMoveCanvasMovement();
+	bool bMoveCanvasMovement = !ModeTools->UsesViewportITF() && ShouldUseMoveCanvasMovement();
 
 	if (RequiredCursorVisibiltyAndAppearance.bOverrideAppearance &&
 		RequiredCursorVisibiltyAndAppearance.bHardwareCursorVisible)
@@ -5872,7 +5872,7 @@ void FEditorViewportClient::UpdateRequiredCursorVisibility()
 	}
 
 	//if we're using the new move canvas mode, we're in an ortho viewport, and the mouse is down
-	if (IsOrtho() && bMouseButtonDown && !MouseDeltaTracker->UsingDragTool())
+	if (IsOrtho() && bMouseButtonDown && !MouseDeltaTracker->UsingDragTool() && !ModeTools->UsesViewportITF())
 	{
 		//Translating an object, but NOT moving the camera AND the object (shift)
 		if ( ( AltDown == false && ShiftDown == false && ( LeftMouseButtonDown ^ RightMouseButtonDown ) ) &&

@@ -44,17 +44,15 @@ private:
 	UE_API void PerspectiveZoom(bool bInZoomIn) const;
 	UE_API void MouseWheelZoom(bool bInZoomIn) const;
 
-	UE_API void OnDragStart(const FInputDeviceRay& InDragStartPos);
-	UE_API void OnDragEnd(const FInputDeviceRay& InDragEndPos);
-	UE_API void OnClickDrag(const FInputDeviceRay& InDragPos);
+	UE_API void OnDragStart();
+	UE_API void OnDragEnd();
+	UE_API void OnClickDrag(const FVector2D& InDelta);
 
 	int16 ZoomDirection = 0;
 
 	// TODO: make them customizable
 	FKey ZoomIn = EKeys::Add;
 	FKey ZoomOut = EKeys::Subtract;
-
-	float LastZoomDragY;
 };
 
 #undef UE_API
