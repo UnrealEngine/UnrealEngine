@@ -793,7 +793,8 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 		WindowSettings.bUseTransparency,
 		bJSBindingsToLoweringEnabled,
 		WindowSettings.UserAgentApplication.Get(UserAgentApplication /*DefaultValue*/),
-		WindowSettings.bMobileJSReturnInDict));
+		WindowSettings.bMobileJSReturnInDict,
+	    WindowSettings.bEnablePaymentRequest));
 
 	{
 		FScopeLock Lock(&WindowInterfacesCS);
