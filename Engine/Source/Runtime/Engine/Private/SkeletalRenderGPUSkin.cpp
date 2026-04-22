@@ -1822,7 +1822,7 @@ inline FSkinWeightVertexBufferInfo GetSkinWeightVertexBufferInfo(const FSkinWeig
 
 	if (Buffer)
 	{
-		Info.InputWeightStreamSRV       = Buffer->GetDataVertexBuffer()->GetSRV();
+		Info.InputWeightStreamSRV		= Buffer->GetDataVertexBuffer()->GetSRV();
 		Info.InputWeightLookupStreamSRV = Buffer->GetLookupVertexBuffer()->GetSRV();
 		Info.InputWeightIndexSize       = Buffer->GetBoneIndexByteSize() | (Buffer->GetBoneWeightByteSize() << 8);
 		Info.InputWeightStride          = Buffer->GetConstantInfluencesVertexStride();
@@ -1855,10 +1855,12 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateSkinWeights(const
 			GetVertexBuffers(VertexBuffers, LODData, InBoneTransformStorageMode);
 
 			FSkeletalMeshObjectLOD* Self = this;
+
 			ENQUEUE_RENDER_COMMAND(UpdateSkinWeightsGPUSkin)(UE::RenderCommandPipe::SkeletalMesh,
-				[NewMeshObjectWeightBuffer, VertexBuffers, Self](FRHICommandList& RHICmdList)
+				[NewMeshObjectWeightBuffer, VertexBuffers, Self](FRHICommandList& RHICmdList) mutable
 			{
 				Self->MeshObjectWeightBuffer_RenderThread = GetSkinWeightVertexBufferInfo(VertexBuffers.SkinWeightVertexBuffer);
+
 				Self->GPUSkinVertexFactories.UpdateVertexFactoryData(VertexBuffers);
 			});
 		}
@@ -2606,21 +2608,32 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::InitResources(
 
 	// vertex buffer for each lod has already been created when skelmesh was loaded
 	FSkeletalMeshLODRenderData& LODData = SkelMeshRenderData->LODRenderData[LODIndex];
-	MeshObjectWeightBuffer = FSkeletalMeshObject::GetSkinWeightVertexBuffer(LODData, CompLODInfo);
-	MeshObjectColorBuffer = FSkeletalMeshObject::GetColorVertexBuffer(LODData, CompLODInfo);
+	FVertexFactoryBuffers VertexBuffers;
+	
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		UE::TScopeLock Lock(LODData.RenderDataMutex);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		
+		MeshObjectWeightBuffer = FSkeletalMeshObject::GetSkinWeightVertexBuffer(LODData, CompLODInfo);
+		MeshObjectColorBuffer = FSkeletalMeshObject::GetColorVertexBuffer(LODData, CompLODInfo);
+		
+		// Vertex buffers available for the LOD
+		GetVertexBuffers(VertexBuffers, LODData, InBoneTransformStorageMode);
+	}
 
 	if (InBoneTransformAllocationMode == EBoneTransformAllocationMode::VertexFactory && bHasUnifiedBoneMap)
 	{
 		UnifiedBoneBuffer = MakeUnique<FUnifiedBoneBuffer>(SkelMeshRenderData->GetUnifiedBoneMap());
 	}
 
-	// Vertex buffers available for the LOD
-	FVertexFactoryBuffers VertexBuffers;
-	GetVertexBuffers(VertexBuffers, LODData, InBoneTransformStorageMode);
-
 	ENQUEUE_RENDER_COMMAND(FSkeletalMeshObjectLOD_InitResources)(UE::RenderCommandPipe::SkeletalMesh,
 		[this, InGPUSkinCache, VertexBuffers, &LODData, InFeatureLevel, VertexAttributeMask, bHasUnifiedBoneMap](FRHICommandList& RHICmdList)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		UE::TScopeLock Lock(LODData.RenderDataMutex);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				
 		MeshObjectWeightBuffer_RenderThread = GetSkinWeightVertexBufferInfo(VertexBuffers.SkinWeightVertexBuffer);
 		GPUSkinVertexFactories.InitVertexFactories(RHICmdList, VertexBuffers, LODData.RenderSections, InFeatureLevel, VertexAttributeMask, GPUSkinTechnique, bHasUnifiedBoneMap);
 

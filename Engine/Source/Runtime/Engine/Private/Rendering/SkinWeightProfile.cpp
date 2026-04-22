@@ -227,6 +227,8 @@ FArchive& operator<<(FArchive& Ar, FRuntimeSkinWeightProfileData& OverrideData)
 
 FArchive& operator<<(FArchive& Ar, FSkinWeightProfilesData& LODData)
 {
+	FScopeLock ScopeLock(&LODData.OverrideDataLock);
+	
 	Ar << LODData.OverrideData;
 
 	return Ar;
@@ -305,6 +307,26 @@ FArchive& operator<<(FArchive& Ar, FRawSkinWeight& OverrideEntry)
 }
 #endif // WITH_EDITORONLY_DATA
 
+// A helper class to ensure that the vertex buffers are only deleted once all render commands have been completed at the end of the
+// engine loop.
+struct FSkinWeightVertexBuffersDeleter : FDeferredCleanupInterface
+{
+	explicit FSkinWeightVertexBuffersDeleter(TArray<FSkinWeightVertexBuffer*>&& InBuffers) :
+		Buffers(MoveTemp(InBuffers))
+	{ }
+			
+	~FSkinWeightVertexBuffersDeleter() override
+	{
+		for (FSkinWeightVertexBuffer* Buffer: Buffers)
+		{
+			delete Buffer;
+		}
+	}
+			
+	TArray<FSkinWeightVertexBuffer*> Buffers;
+};
+
+
 void FSkinWeightProfilesData::Init(FSkinWeightVertexBuffer* InBaseBuffer) 
 {
 	BaseBuffer = InBaseBuffer;
@@ -345,6 +367,8 @@ void FSkinWeightProfilesData::OverrideBaseBufferSkinWeightData(USkeletalMesh* Me
 		// If we found a profile try and find the override skin weights and apply if found
 		if (DefaultProfileIndex != INDEX_NONE)
 		{
+			FScopeLock ScopeLock(&OverrideDataLock);
+			
 			const FName ProfileName = Profiles[DefaultProfileIndex].Name;
 			if (const FRuntimeSkinWeightProfileData* ProfilePtr = OverrideData.Find(ProfileName))
 			{
@@ -412,6 +436,8 @@ void FSkinWeightProfilesData::SetDynamicDefaultSkinWeightProfile(USkeletalMesh* 
 						
 						if (ensure(BaseBufferData))
 						{
+							FScopeLock ScopeLock(&OverrideDataLock);
+							
 							if (const FRuntimeSkinWeightProfileData* ProfilePtr = OverrideData.Find(ProfileName))
 							{
 								FSkinnedMeshComponentUpdateSkinWeightsContext Context(Mesh);
@@ -518,6 +544,8 @@ void FSkinWeightProfilesData::SetupDynamicDefaultSkinWeightProfile()
 
 bool FSkinWeightProfilesData::ContainsProfile(const FName& ProfileName) const
 {
+	FScopeLock ScopeLock(&OverrideDataLock);
+	
 	return OverrideData.Contains(ProfileName);
 }
 
@@ -563,11 +591,13 @@ bool FSkinWeightProfilesData::ContainsOverrideBuffer(const FSkinWeightProfileSta
 
 const FRuntimeSkinWeightProfileData* FSkinWeightProfilesData::GetOverrideData(const FName& ProfileName) const
 {
+	FScopeLock ScopeLock(&OverrideDataLock);
 	return OverrideData.Find(ProfileName);
 }
 
 FRuntimeSkinWeightProfileData& FSkinWeightProfilesData::AddOverrideData(const FName& ProfileName)
 {
+	FScopeLock ScopeLock(&OverrideDataLock);
 	return OverrideData.FindOrAdd(ProfileName);
 }
 
@@ -590,9 +620,10 @@ void FSkinWeightProfilesData::ReleaseBuffer(const FSkinWeightProfileStack& InPro
 				[Buffer](FRHICommandList& RHICmdList)
 			{			
 				Buffer->ReleaseResources();
-				delete Buffer;		
 			});
 		}
+		
+		BeginCleanup(new FSkinWeightVertexBuffersDeleter({Buffer}));
 	}
 }
 
@@ -627,9 +658,10 @@ void FSkinWeightProfilesData::ReleaseResources()
 			for (FSkinWeightVertexBuffer* Buffer : Buffers)
 			{	
 				Buffer->ReleaseResources();
-				delete Buffer;
 			}
 		});
+		
+		BeginCleanup(new FSkinWeightVertexBuffersDeleter(MoveTemp(Buffers)));
 	}
 }
 
@@ -659,6 +691,8 @@ SIZE_T FSkinWeightProfilesData::GetCPUAccessMemoryOverhead() const
 
 void FSkinWeightProfilesData::SerializeMetaData(FArchive& Ar)
 {
+	FScopeLock ScopeLock(&OverrideDataLock);
+	
 	TArray<FName, TInlineAllocator<8>> ProfileNames;
 	if (Ar.IsSaving())
 	{
@@ -678,6 +712,7 @@ void FSkinWeightProfilesData::SerializeMetaData(FArchive& Ar)
 
 void FSkinWeightProfilesData::ReleaseCPUResources()
 {
+	FScopeLock ScopeLock(&OverrideDataLock);
 	for (TPair<FName, FRuntimeSkinWeightProfileData>& Item: OverrideData)
 	{
 		Item.Value = FRuntimeSkinWeightProfileData();
@@ -988,6 +1023,8 @@ void FSkinWeightProfilesData::ApplyOverrideProfileStack(
 		if (FName ProfileName = InProfileStack.Layers[LayerIndex];
 			!ProfileName.IsNone())
 		{
+			FScopeLock ScopeLock(&OverrideDataLock);
+			
 			if (const FRuntimeSkinWeightProfileData* ProfilePtr = OverrideData.Find(ProfileName))
 			{
 				// Only copy the base buffer's weights when applying the first layer.

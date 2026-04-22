@@ -340,7 +340,7 @@ private:
 
 	TMap<FSkinWeightProfileStack, FSkinWeightVertexBuffer*> ProfileStackToBuffer;
 
-	// Lightweight lock to safegaurd reads/writes to profile stack to buffer map.
+	// Lightweight lock to safeguard reads/writes to profile stack to buffer map.
 	// Useful since read and write locks are atomic operations and does not yield
 	// the thread. 
 	mutable UE::FRWSpinLock ProfileBufferMapLock;
@@ -361,5 +361,7 @@ private:
 	FSkinWeightProfileStack PendingProfileStack;
 	
 	mutable bool bEmittedOverrideWarning = false;
+	
+	mutable FCriticalSection OverrideDataLock;
 };
 

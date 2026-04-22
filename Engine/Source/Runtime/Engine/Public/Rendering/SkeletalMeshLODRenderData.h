@@ -136,6 +136,8 @@ struct FSkelMeshRenderSection
 class FSkeletalMeshLODRenderData : public UE::Private::FQueryableRefCountedObject
 {
 public:
+	UE_DEPRECATED(5.8, "Temporary fix. Do not use in production code")
+	mutable FTransactionallySafeCriticalSection RenderDataMutex;
 
 	/** Info about each section of this LOD for rendering */
 	TArray<FSkelMeshRenderSection>	RenderSections;
@@ -223,10 +225,13 @@ public:
 		}
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	inline ~FSkeletalMeshLODRenderData()
 	{
 		check(GetRefCount() == 0);
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 
 	/**
 	* Special serialize function passing the owning UObject along as required by FUnytpedBulkData
@@ -284,6 +289,10 @@ public:
 
 	uint32 GetNumVertices() const
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		UE::TScopeLock Lock(RenderDataMutex);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		
 		return StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
 	}
 
