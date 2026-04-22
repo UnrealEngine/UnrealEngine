@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <atomic>
 #include "AudioBusSubsystem.h"
 #include "AudioMixer.h"
 #include "AudioMixerTrace.h"
@@ -162,9 +163,11 @@ namespace Audio
 		// Update modulation settings of the submix with Decibel values
 		AUDIOMIXER_API void SetModulationBaseLevels(float InVolumeModBaseDb, float InWetModeBaseDb, float InDryModBaseDb);
 
-		FModulationDestination* GetOutputVolumeDestination();
+		// Returns the cached output volume modulation value
+		float GetOutputVolumeModulationValueThreadSafe() const;
 
-		FModulationDestination* GetWetVolumeDestination();
+		// Returns the cached wet level modulation value
+		float GetWetVolumeModulationValueThreadSafe() const;
 
 		// Gets the submix channels channels
 		AUDIOMIXER_API int32 GetSubmixChannels() const;
@@ -579,6 +582,9 @@ namespace Audio
 		FModulationDestination VolumeMod;
 		FModulationDestination DryLevelMod;
 		FModulationDestination WetLevelMod;
+		
+		std::atomic<float> CachedVolumeModValue { 1.0f };
+		std::atomic<float> CachedWetLevelModValue { 1.0f };
 
 		float VolumeModBaseDb = 0.f;
 		float DryModBaseDb = MIN_VOLUME_DECIBELS;
