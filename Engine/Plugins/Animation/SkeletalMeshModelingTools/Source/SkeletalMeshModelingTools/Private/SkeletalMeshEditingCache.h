@@ -114,6 +114,8 @@ public:
 	TArray<FName> DuplicateMorphTargets(const TArray<FName>& InNames);
 	void MirrorMorphTargets(const TArray<FName>& InNames);
 	void FlipMorphTargets(const TArray<FName>& InNames);
+	FName MergeMorphTargets(const TArray<FName>& InNames);
+	void  ApplyCurrentWeightToMorphTarget(FName InName);
 
 	void HandleGeometryUpdate(const UE::Geometry::FDynamicMesh3& InMesh, FName MorphTargetName);
 	

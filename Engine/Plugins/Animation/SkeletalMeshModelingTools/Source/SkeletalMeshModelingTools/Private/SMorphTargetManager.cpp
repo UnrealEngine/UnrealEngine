@@ -244,7 +244,7 @@ void SMorphTargetManager::Construct(const FArguments& InArgs)
 {
 	using namespace MorphTargetManagerLocal;
 
-	Delegates = InArgs._Delegates;
+	WeakDataSource = InArgs._DataSource.GetInterface();
 
 	BindCommands();
 	
@@ -300,6 +300,7 @@ void SMorphTargetManager::Construct(const FArguments& InArgs)
 			.OnGenerateRow(this, &SMorphTargetManager::GenerateMorphTargetRow )
 			.OnMouseButtonDoubleClick(this, &SMorphTargetManager::OnDoubleClickMorphTarget)
 			.OnContextMenuOpening( this, &SMorphTargetManager::OnGetContextMenuContent )
+			.OnItemScrolledIntoView(this, &SMorphTargetManager::OnItemScrolledIntoView)
 			.HeaderRow
 			(
 				SNew( SHeaderRow )
@@ -312,29 +313,23 @@ void SMorphTargetManager::Construct(const FArguments& InArgs)
 		]	
 	];
 
-	RefreshList();
-
-	if (GEditor)
+	if (IMorphTargetManagerDataSource* DataSource = WeakDataSource.Get())
 	{
-		GEditor->RegisterForUndo(this);
+		InvalidationHandle = DataSource->OnMorphTargetDataChanged().AddSP(this, &SMorphTargetManager::RefreshList);
 	}
+
+	RefreshList();
 }
+
 SMorphTargetManager::~SMorphTargetManager()
 {
-	if (GEditor)
+	if (IMorphTargetManagerDataSource* DataSource = WeakDataSource.Get())
 	{
-		GEditor->UnregisterForUndo(this);
+		if (InvalidationHandle.IsValid())
+		{
+			DataSource->OnMorphTargetDataChanged().Remove(InvalidationHandle);
+		}
 	}
-}
-
-void SMorphTargetManager::PostUndo(bool bSuccess)
-{
-	RefreshList();
-}
-
-void SMorphTargetManager::PostRedo(bool bSuccess)
-{
-	RefreshList();
 }
 
 void SMorphTargetManager::BindCommands()
@@ -367,6 +362,16 @@ void SMorphTargetManager::BindCommands()
 		Commands.FlipSelectedMorphTarget,
 		FExecuteAction::CreateSP(this, &SMorphTargetManager::FlipSelectedMorphTarget),
 		FCanExecuteAction::CreateSP(this, &SMorphTargetManager::CanFlip));
+
+	CommandList->MapAction(
+		Commands.MergeSelectedMorphTargets,
+		FExecuteAction::CreateSP(this, &SMorphTargetManager::MergeSelectedMorphTargets),
+		FCanExecuteAction::CreateSP(this, &SMorphTargetManager::CanMerge));
+
+	CommandList->MapAction(
+		Commands.ApplyCurrentWeightToMorphTarget,
+		FExecuteAction::CreateSP(this, &SMorphTargetManager::ApplyCurrentWeightToSelectedMorphTarget),
+		FCanExecuteAction::CreateSP(this, &SMorphTargetManager::CanApplyCurrentWeight));
 }
 
 void SMorphTargetManager::RefreshList()
@@ -375,10 +380,17 @@ void SMorphTargetManager::RefreshList()
 	
 	List.Reset();
 
+	IMorphTargetManagerDataSource* DataSource = WeakDataSource.Get();
+	if (!DataSource)
+	{
+		ListView->RequestListRefresh();
+		return;
+	}
+
 	FText FilterText = GetFilterText();
-	
-	const TArray<FName>& MorphTargets = Delegates.OnGetMorphTargets.Execute();
-	
+
+	const TArray<FName> MorphTargets = DataSource->GetMorphTargets();
+
 	for (const FName& MorphTarget : MorphTargets)
 	{
 		bool bAddToList = true;
@@ -389,17 +401,41 @@ void SMorphTargetManager::RefreshList()
 
 			bAddToList = Matcher.FindNext();
 		}
-		
+
 		if (bAddToList)
 		{
 			TSharedPtr<FMorphTargetInfo> Info = MakeShared<FMorphTargetInfo>();
 			Info->Name = MorphTarget;
-			Info->Weight = Delegates.OnGetMorphTargetWeight.Execute(MorphTarget);
-			List.Add(Info);	
+			Info->Weight = DataSource->GetMorphTargetWeight(MorphTarget);
+			List.Add(Info);
 		}
 	}
 
 	ListView->RequestListRefresh();
+
+	if (!Pending.ToSelect.IsEmpty())
+	{
+		SelectMorphTargets(Pending.ToSelect.Array());
+		Pending.ToSelect.Reset();
+	}
+
+	if (!Pending.ToScrollTo.IsNone())
+	{
+		if (const FMorphTargetInfoPtr* Info = List.FindByPredicate(
+				[&](const FMorphTargetInfoPtr& Item){ return Item->Name == Pending.ToScrollTo; }))
+		{
+			ListView->RequestScrollIntoView(*Info);
+		}
+		Pending.ToScrollTo = NAME_None;
+	}
+
+	// Pending.ToRename is drained by OnItemScrolledIntoView, but drop it here if the target
+	// no longer exists (e.g. undo rolled back the merge) so the request doesn't dangle.
+	if (!Pending.ToRename.IsNone() && !List.ContainsByPredicate(
+			[&](const FMorphTargetInfoPtr& Item){ return Item->Name == Pending.ToRename; }))
+	{
+		Pending.ToRename = NAME_None;
+	}
 }
 
 void SMorphTargetManager::SelectMorphTargets(const TArray<FName>& MorphTargets)
@@ -443,6 +479,8 @@ TSharedRef<SWidget> SMorphTargetManager::CreateNewMenuWidget()
 
 void SMorphTargetManager::OnFilterTextChanged(const FText& Text)
 {
+	// View-only change (filter text) — refresh directly.
+	// Data mutations go through IMorphTargetManagerDataSource::OnMorphTargetDataChanged instead.
 	RefreshList();
 }
 
@@ -484,54 +522,105 @@ TSharedPtr<SWidget> SMorphTargetManager::OnGetContextMenuContent()
 	MenuBuilder.AddMenuEntry(FGenericCommands::Get().Duplicate);
 	MenuBuilder.AddMenuEntry(FSkeletalMeshModelingToolsCommands::Get().MirrorSelectedMorphTarget);
 	MenuBuilder.AddMenuEntry(FSkeletalMeshModelingToolsCommands::Get().FlipSelectedMorphTarget);
+	MenuBuilder.AddMenuEntry(FSkeletalMeshModelingToolsCommands::Get().MergeSelectedMorphTargets);
+	MenuBuilder.AddMenuEntry(FSkeletalMeshModelingToolsCommands::Get().ApplyCurrentWeightToMorphTarget);
 
 	MenuBuilder.EndSection();
 	return MenuBuilder.MakeWidget();
 }
 
+void SMorphTargetManager::OnItemScrolledIntoView(FMorphTargetInfoPtr InItem, const TSharedPtr<ITableRow>& InTableRow)
+{
+	if (Pending.ToRename.IsNone() || !InItem.IsValid() || InItem->Name != Pending.ToRename)
+	{
+		return;
+	}
+	Pending.ToRename = NAME_None;
+
+	if (InItem->EditableText.IsValid())
+	{
+		InItem->bIsRenaming = true;
+		InItem->EditableText->EnterEditingMode();
+	}
+}
+
 void SMorphTargetManager::SetMorphTargetWeight(FName MorphTarget, float Weight)
 {
+	IMorphTargetManagerDataSource* DataSource = WeakDataSource.Get();
+	if (!DataSource)
+	{
+		return;
+	}
 	FScopedTransaction Transaction(LOCTEXT("OverrideMorphTargetWeight", "Override Morph Target Weight"));
-	Delegates.OnSetMorphTargetWeight.Execute(MorphTarget, Weight);
+	DataSource->SetMorphTargetWeight(MorphTarget, Weight);
 }
 
 float SMorphTargetManager::GetMorphTargetWeight(FName MorphTarget)
 {
-	return Delegates.OnGetMorphTargetWeight.Execute(MorphTarget);
+	IMorphTargetManagerDataSource* DataSource = WeakDataSource.Get();
+	if (!DataSource)
+	{
+		return 0.0f;
+	}
+	return DataSource->GetMorphTargetWeight(MorphTarget);
 }
 
 void SMorphTargetManager::SetMorphTargetAutoFill(FName MorphTarget, bool bAutoFill, float PreviousOverrideWeight)
 {
+	IMorphTargetManagerDataSource* DataSource = WeakDataSource.Get();
+	if (!DataSource)
+	{
+		return;
+	}
 	FText Title = bAutoFill ? LOCTEXT("ClearOverride", "Clear Morph Target Override") : LOCTEXT("OverrideMorphTargetWeight", "Override Morph Target Weight");
 	FScopedTransaction Transaction(Title);
-	Delegates.OnSetMorphTargetAutoFill.Execute(MorphTarget, bAutoFill, PreviousOverrideWeight);
+	DataSource->SetMorphTargetAutoFill(MorphTarget, bAutoFill, PreviousOverrideWeight);
 }
 
 bool SMorphTargetManager::GetMorphTargetAutoFill(FName MorphTarget)
 {
-	return Delegates.OnGetMorphTargetAutoFill.Execute(MorphTarget);
+	IMorphTargetManagerDataSource* DataSource = WeakDataSource.Get();
+	if (!DataSource)
+	{
+		return false;
+	}
+	return DataSource->GetMorphTargetAutoFill(MorphTarget);
 }
 
 void SMorphTargetManager::SetEditingMorphTarget(FName MorphTarget)
 {
-	FText Title = MorphTarget!=NAME_None ? LOCTEXT("EnabledMorphTargetEditing", "Enable Morph Target for editing") : LOCTEXT("DisabledMorphTargetEditing", "Disabled Morph Target For Editing");
+	IMorphTargetManagerDataSource* DataSource = WeakDataSource.Get();
+	if (!DataSource)
+	{
+		return;
+	}
+	FText Title = MorphTarget != NAME_None ? LOCTEXT("EnabledMorphTargetEditing", "Enable Morph Target for editing") : LOCTEXT("DisabledMorphTargetEditing", "Disabled Morph Target For Editing");
 	FScopedTransaction Transaction(Title);
-	Delegates.OnSetEditingMorphTarget.Execute(MorphTarget);
+	DataSource->SetEditingMorphTarget(MorphTarget);
 }
 
 bool SMorphTargetManager::IsEditingMorphTarget(FName MorphTarget)
 {
-	return Delegates.OnGetEditingMorphTarget.Execute() == MorphTarget;
+	IMorphTargetManagerDataSource* DataSource = WeakDataSource.Get();
+	if (!DataSource)
+	{
+		return false;
+	}
+	return DataSource->GetEditingMorphTarget() == MorphTarget;
 }
 
 void SMorphTargetManager::AddMorphTarget()
 {
+	IMorphTargetManagerDataSource* DataSource = WeakDataSource.Get();
+	if (!DataSource)
+	{
+		return;
+	}
 	FScopedTransaction Transaction(LOCTEXT("AddMorphTarget", "Add Morph Target"));
-	FName NewMorphTarget = TEXT("NewMorphTarget");
-	NewMorphTarget = Delegates.OnAddNewMorphTarget.Execute(NewMorphTarget);
-
-	RefreshList();
-	SelectMorphTargets({NewMorphTarget});
+	const FName NewMorphTarget = DataSource->AddMorphTarget(TEXT("NewMorphTarget"));
+	Pending.ToSelect   = { NewMorphTarget };
+	Pending.ToScrollTo = NewMorphTarget;
+	Pending.ToRename   = NewMorphTarget;
 }
 
 void SMorphTargetManager::OnDoubleClickMorphTarget(FMorphTargetInfoPtr Item)
@@ -548,8 +637,13 @@ void SMorphTargetManager::OnDoubleClickMorphTarget(FMorphTargetInfoPtr Item)
 
 FName SMorphTargetManager::RenameMorphTarget(FName InOldName, FName InNewName)
 {
+	IMorphTargetManagerDataSource* DataSource = WeakDataSource.Get();
+	if (!DataSource)
+	{
+		return InOldName;
+	}
 	FScopedTransaction Transaction(LOCTEXT("RenameMorphTarget", "Rename Morph Target"));
-	return Delegates.OnRenameMorphTarget.Execute(InOldName, InNewName);
+	return DataSource->RenameMorphTarget(InOldName, InNewName);
 }
 
 void SMorphTargetManager::RenameSelectedMorphTarget()
@@ -566,6 +660,12 @@ bool SMorphTargetManager::CanRename()
 
 void SMorphTargetManager::RemoveSelectedMorphTargets()
 {
+	IMorphTargetManagerDataSource* DataSource = WeakDataSource.Get();
+	if (!DataSource)
+	{
+		return;
+	}
+
 	TArray<FMorphTargetInfoPtr> Items = ListView->GetSelectedItems();
 
 	TArray<FName> Names;
@@ -576,8 +676,7 @@ void SMorphTargetManager::RemoveSelectedMorphTargets()
 
 	FText Title = Names.Num() > 1 ? LOCTEXT("RemoveMorph", "Remove Morph Targets") : LOCTEXT("RemoveMorphs", "Remove Morph Targets");
 	FScopedTransaction Transaction(Title);
-	Delegates.OnRemoveMorphTargets.Execute(Names);
-	RefreshList();
+	DataSource->RemoveMorphTargets(Names);
 }
 
 bool SMorphTargetManager::CanRemove()
@@ -587,6 +686,12 @@ bool SMorphTargetManager::CanRemove()
 
 void SMorphTargetManager::DuplicateSelectedMorphTargets()
 {
+	IMorphTargetManagerDataSource* DataSource = WeakDataSource.Get();
+	if (!DataSource)
+	{
+		return;
+	}
+
 	TArray<FMorphTargetInfoPtr> Items = ListView->GetSelectedItems();
 
 	TArray<FName> Names;
@@ -595,11 +700,10 @@ void SMorphTargetManager::DuplicateSelectedMorphTargets()
 		Names.Add(Item->Name);
 	}
 
-	FText Title = Names.Num() > 1 ? LOCTEXT("RemoveMorph", "Remove Morph Targets") : LOCTEXT("RemoveMorphs", "Remove Morph Targets");
+	FText Title = Names.Num() > 1 ? LOCTEXT("DuplicateMorphTargets", "Duplicate Morph Targets") : LOCTEXT("DuplicateMorphTarget", "Duplicate Morph Target");
 	FScopedTransaction Transaction(Title);
-	TArray<FName> Duplicated = Delegates.OnDuplicateMorphTargets.Execute(Names);
-	RefreshList();
-	SelectMorphTargets(Duplicated);
+	const TArray<FName> Duplicated = DataSource->DuplicateMorphTargets(Names);
+	Pending.ToSelect = TSet<FName>(Duplicated);
 }
 
 bool SMorphTargetManager::CanDuplicate()
@@ -609,6 +713,12 @@ bool SMorphTargetManager::CanDuplicate()
 
 void SMorphTargetManager::MirrorSelectedMorphTarget()
 {
+	IMorphTargetManagerDataSource* DataSource = WeakDataSource.Get();
+	if (!DataSource)
+	{
+		return;
+	}
+
 	TArray<FMorphTargetInfoPtr> Items = ListView->GetSelectedItems();
 
 	check(Items.Num() == 1);
@@ -617,8 +727,7 @@ void SMorphTargetManager::MirrorSelectedMorphTarget()
 	FText Title = FText::Format( LOCTEXT("MirrorMorphTransaction", "Mirror {0}"), FText::FromName(MorphTargetName));
 	FScopedTransaction Transaction(Title);
 
-	SetEditingMorphTarget(MorphTargetName);
-	Delegates.OnMirrorSelectedMorphTarget.Execute(MorphTargetName);
+	DataSource->MirrorMorphTarget(MorphTargetName);
 }
 
 bool SMorphTargetManager::CanMirror()
@@ -628,6 +737,12 @@ bool SMorphTargetManager::CanMirror()
 
 void SMorphTargetManager::FlipSelectedMorphTarget()
 {
+	IMorphTargetManagerDataSource* DataSource = WeakDataSource.Get();
+	if (!DataSource)
+	{
+		return;
+	}
+
 	TArray<FMorphTargetInfoPtr> Items = ListView->GetSelectedItems();
 
 	check(Items.Num() == 1);
@@ -636,11 +751,71 @@ void SMorphTargetManager::FlipSelectedMorphTarget()
 	FText Title = FText::Format( LOCTEXT("FlipMorphTransaction", "Flip {0}"), FText::FromName(MorphTargetName));
 	FScopedTransaction Transaction(Title);
 
-	SetEditingMorphTarget(MorphTargetName);
-	Delegates.OnFlipSelectedMorphTarget.Execute(MorphTargetName);
+	DataSource->FlipMorphTarget(MorphTargetName);
 }
 
 bool SMorphTargetManager::CanFlip()
+{
+	return ListView->GetSelectedItems().Num() == 1;
+}
+
+void SMorphTargetManager::MergeSelectedMorphTargets()
+{
+	IMorphTargetManagerDataSource* DataSource = WeakDataSource.Get();
+	if (!DataSource)
+	{
+		return;
+	}
+
+	TArray<FMorphTargetInfoPtr> Items = ListView->GetSelectedItems();
+	if (Items.Num() < 2)
+	{
+		return;
+	}
+
+	TArray<FName> Names;
+	Names.Reserve(Items.Num());
+	for (const FMorphTargetInfoPtr& Item : Items)
+	{
+		Names.Add(Item->Name);
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("MergeMorphTargets", "Merge Morph Targets"));
+	const FName MergedName = DataSource->MergeMorphTargets(Names);
+	if (MergedName.IsNone())
+	{
+		return;
+	}
+
+	Pending.ToSelect   = { MergedName };
+	Pending.ToScrollTo = MergedName;
+	Pending.ToRename   = MergedName;
+}
+
+bool SMorphTargetManager::CanMerge()
+{
+	return ListView->GetSelectedItems().Num() >= 2;
+}
+
+void SMorphTargetManager::ApplyCurrentWeightToSelectedMorphTarget()
+{
+	IMorphTargetManagerDataSource* DataSource = WeakDataSource.Get();
+	if (!DataSource)
+	{
+		return;
+	}
+
+	TArray<FMorphTargetInfoPtr> Items = ListView->GetSelectedItems();
+	check(Items.Num() == 1);
+
+	FName MorphTargetName = Items[0]->Name;
+	FText Title = FText::Format(LOCTEXT("ApplyCurrentWeightMorphTransaction", "Apply Current Weight to {0}"), FText::FromName(MorphTargetName));
+	FScopedTransaction Transaction(Title);
+
+	DataSource->ApplyCurrentWeightToMorphTarget(MorphTargetName);
+}
+
+bool SMorphTargetManager::CanApplyCurrentWeight()
 {
 	return ListView->GetSelectedItems().Num() == 1;
 }

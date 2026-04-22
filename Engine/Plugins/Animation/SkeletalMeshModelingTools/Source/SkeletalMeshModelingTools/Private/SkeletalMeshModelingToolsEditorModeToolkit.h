@@ -52,7 +52,6 @@ public:
 	void UnbindToolSkeletonTree();
 	
 	void RefreshDynamicMeshSkeletonTreeIfNeeded();
-	void RefreshMorphTargetManager();
 private:
 	void SetupCommands();
 

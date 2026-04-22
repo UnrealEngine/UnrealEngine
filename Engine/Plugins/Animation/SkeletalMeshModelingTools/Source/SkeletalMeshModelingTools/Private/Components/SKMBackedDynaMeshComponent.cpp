@@ -783,6 +783,106 @@ void USkeletalMeshBackedDynamicMeshComponent::FlipMorphTargets(const TArray<FNam
 	MarkDirtyInternal();
 }
 
+FName USkeletalMeshBackedDynamicMeshComponent::MergeMorphTargets(const TArray<FName>& InNames)
+{
+	// Validate: keep only names that actually exist on the current mesh.
+	TArray<FName> MorphsToMerge;
+	for (const FName& Name : InNames)
+	{
+		if (GetMorphTargetChangeTracker().GetCurrentMorphTargetNames().Contains(Name))
+		{
+			MorphsToMerge.Add(Name);
+		}
+	}
+	if (MorphsToMerge.Num() < 2)
+	{
+		return NAME_None;
+	}
+
+	const FName MergedName = GetAvailableMorphTargetName(FName(TEXT("Merged")));
+
+	FChangeScope ChangeScope(this);
+
+	EditMesh([&](FDynamicMesh3& Mesh)
+	{
+		using namespace UE::Geometry;
+
+		TArray<FDynamicMeshMorphTargetAttribute*> SourceAttrs;
+		SourceAttrs.Reserve(MorphsToMerge.Num());
+		for (const FName& Name : MorphsToMerge)
+		{
+			SourceAttrs.Add(Mesh.Attributes()->GetMorphTargetAttribute(Name));
+		}
+
+		FDynamicMeshMorphTargetAttribute* MergedAttr = new FDynamicMeshMorphTargetAttribute(&Mesh);
+		MergedAttr->SetName(MergedName);
+		Mesh.Attributes()->AttachMorphTargetAttribute(MergedName, MergedAttr);
+
+		ParallelFor(Mesh.MaxVertexID(), [&](int32 VertID)
+		{
+			if (!Mesh.IsVertex(VertID))
+			{
+				return;
+			}
+
+			FVector Sum = FVector::ZeroVector;
+			for (FDynamicMeshMorphTargetAttribute* Src : SourceAttrs)
+			{
+				FVector Delta;
+				Src->GetValue(VertID, Delta);
+				Sum += Delta;
+			}
+			MergedAttr->SetValue(VertID, Sum);
+		});
+	});
+
+	Trackers.MorphTargetChangeTracker.HandleAddMorphTarget(MergedName);
+	Trackers.MorphTargetChangeTracker.HandleEditMorphTarget(MergedName);
+
+	MarkDirtyInternal();
+	return MergedName;
+}
+
+void USkeletalMeshBackedDynamicMeshComponent::ApplyWeightToMorphTarget(FName InName, float InWeight)
+{
+	if (!GetMorphTargetChangeTracker().GetCurrentMorphTargetNames().Contains(InName))
+	{
+		return;
+	}
+	if (FMath::IsNearlyEqual(InWeight, 1.0f))
+	{
+		return;
+	}
+
+	FChangeScope ChangeScope(this);
+
+	EditMesh([&](FDynamicMesh3& Mesh)
+	{
+		using namespace UE::Geometry;
+
+		FDynamicMeshMorphTargetAttribute* Attr = Mesh.Attributes()->GetMorphTargetAttribute(InName);
+		if (!Attr)
+		{
+			return;
+		}
+
+		ParallelFor(Mesh.MaxVertexID(), [&](int32 VertID)
+		{
+			if (!Mesh.IsVertex(VertID))
+			{
+				return;
+			}
+
+			FVector Delta;
+			Attr->GetValue(VertID, Delta);
+			Attr->SetValue(VertID, Delta * InWeight);
+		});
+	});
+
+	Trackers.MorphTargetChangeTracker.HandleEditMorphTarget(InName);
+	MarkDirtyInternal();
+}
+
 void USkeletalMeshBackedDynamicMeshComponent::MarkMorphTargetEdited(FName InName)
 {
 	FTrackerChangeScope Scope(this);

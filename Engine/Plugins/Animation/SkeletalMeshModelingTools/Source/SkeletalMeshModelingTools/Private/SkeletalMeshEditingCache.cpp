@@ -755,6 +755,22 @@ void USkeletalMeshEditingCache::FlipMorphTargets(const TArray<FName>& InNames)
 	EditingMeshComponent->FlipMorphTargets(InNames);
 }
 
+FName USkeletalMeshEditingCache::MergeMorphTargets(const TArray<FName>& InNames)
+{
+	return EditingMeshComponent->MergeMorphTargets(InNames);
+}
+
+void USkeletalMeshEditingCache::ApplyCurrentWeightToMorphTarget(FName InName)
+{
+	const float CurrentWeight = GetMorphTargetWeight(InName);
+	if (FMath::IsNearlyEqual(CurrentWeight, 1.0f))
+	{
+		return;
+	}
+	EditingMeshComponent->ApplyWeightToMorphTarget(InName, CurrentWeight);
+	OverrideMorphTargetWeight(InName, 1.0f);
+}
+
 void USkeletalMeshEditingCache::HandleGeometryUpdate(const FDynamicMesh3& InMesh, FName MorphTargetName)
 {
 	using namespace SkeletalMeshToolsHelper;
