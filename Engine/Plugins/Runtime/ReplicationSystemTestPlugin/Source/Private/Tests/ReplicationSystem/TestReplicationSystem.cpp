@@ -3817,6 +3817,56 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestStablyNamedOb
 	UE_NET_ASSERT_EQ(ClientObjects[1]->IntA, 66);
 }
 
+UE_NET_TEST_FIXTURE(FTearOffAndFlushTestFixture, TestCreateAndDestroyObjectsWithNoAttachedClientsArePolledBeforeSend)
+{
+	using namespace UE::Net::Private;
+
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	UE::Net::Private::FNetRefHandleManager* ServerNetRefHandleManager = &Server->ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object on server
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(0,0);
+	const FInternalNetRefIndex ServerObjectInternalIndex = ServerNetRefHandleManager->GetInternalIndex(ServerObject->NetRefHandle);
+
+	// Update
+	Server->UpdateAndSend({});
+
+	// Disconnect client
+	DestroyClient(Client);
+
+	// Update
+	Server->UpdateAndSend({});
+
+	// Destroy objects
+	Server->DestroyObject(ServerObject);
+
+	// Update
+	Server->UpdateAndSend({});
+
+	// Create object that should get the same internalindex as the first one
+	UTestReplicatedIrisObject* ServerObject2 = Server->CreateObject(0,0);
+	const FInternalNetRefIndex ServerObject2InternalIndex = ServerNetRefHandleManager->GetInternalIndex(ServerObject2->NetRefHandle);
+	UE_NET_ASSERT_EQ(ServerObjectInternalIndex, ServerObject2InternalIndex);
+
+	// Update
+	Server->UpdateAndSend({});
+
+	// Connect a new client
+	FReplicationSystemTestClient* Client2 = CreateClient();
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client2});
+
+	// Verify that we received the expected state
+	{
+		UTestReplicatedIrisObject* ClientObject2 = Cast<UTestReplicatedIrisObject>(Client2->GetReplicationBridge()->GetReplicatedObject(ServerObject2->NetRefHandle));
+		UE_NET_ASSERT_TRUE(ServerObject2->StructD.IntB == ClientObject2->StructD.IntB);
+	}
+}
+
 } // end namespace UE::Net::Private
 
 

@@ -295,10 +295,10 @@ struct FTestReplicatedIrisObject_Struct
 	GENERATED_BODY()
 
 	UPROPERTY(NotReplicated)
-	int32 NotReplicatedIntA;
+	int32 NotReplicatedIntA = 0;
 
 	UPROPERTY()
-	int32 IntB;
+	int32 IntB = -1;
 };
 
 UCLASS()

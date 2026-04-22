@@ -623,6 +623,9 @@ public:
 		DirtyObjectsToQuantize.ClearAllBits();
 
 		ReplicationSystemInternal.GetDirtyNetObjectTracker().ReconcilePolledList(PolledObjects);
+
+		// Reset the poll list.
+		NetRefHandleManager.GetPolledObjectsInternalIndices().ClearAllBits();
 	}
 
 	void ProcessNetObjectAttachmentSendQueue(FNetBlobManager::EProcessMode ProcessMode)
