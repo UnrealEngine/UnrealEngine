@@ -63,6 +63,8 @@ public:
 
 	IOSTOREUTILITIES_API ~FZenStoreWriter();
 
+	static IOSTOREUTILITIES_API bool CanUse();
+
 	/** Identify as a implmenter of this class from the IPackageStoreWriter api. */
 	virtual FZenStoreWriter* AsZenStoreWriter() override
 	{

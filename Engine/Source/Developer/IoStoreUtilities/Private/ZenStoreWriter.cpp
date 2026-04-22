@@ -11,6 +11,7 @@
 #include "Containers/Queue.h"
 #include "Cooker/CookArtifact.h"
 #include "Experimental/ZenProjectStoreWriter.h"
+#include "Experimental/ZenServerInterface.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -219,6 +220,14 @@ FZenStoreWriter::~FZenStoreWriter()
 	{
 		UE_LOGF(LogZenStoreWriter, Warning, "Pending packages at shutdown!");
 	}
+}
+
+bool FZenStoreWriter::CanUse()
+{
+	Zen::FZenServiceInstance& DefaultInstance = Zen::GetDefaultServiceInstance();
+	// If the service is running locally we can always use it.
+	// If the service is not running locally, we can only use it if it is ready
+	return DefaultInstance.IsServiceRunningLocally() || DefaultInstance.IsServiceReady();
 }
 
 void FZenStoreWriter::WritePackageData(const FPackageInfo& Info, FLargeMemoryWriter& ExportsArchive, const TArray<FFileRegion>& FileRegions)

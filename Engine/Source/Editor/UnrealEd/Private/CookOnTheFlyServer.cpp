@@ -11389,6 +11389,16 @@ FBeginCookContext UCookOnTheFlyServer::CreateBeginCookByTheBookContext(const FCo
 	BeginContext.StartupOptions = &StartupOptions;
 	const ECookByTheBookOptions& CookOptions = StartupOptions.CookOptions;
 	bZenStore = !!(CookOptions & ECookByTheBookOptions::ZenStore);
+	if (bZenStore)
+	{
+		bool bFallbackToLooseFileWriter = false;
+		GConfig->GetBool(TEXT("CookSettings"), TEXT("FallbackToLooseFileWriter"), bFallbackToLooseFileWriter, GEditorIni);
+		if (bFallbackToLooseFileWriter && !FZenStoreWriter::CanUse())
+		{
+			UE_LOGF(LogCook, Warning, "Zen storage not available, falling back to loose files");
+			bZenStore = false;
+		}
+	}
 	CookByTheBookOptions->StartupOptions = CookOptions;
 	CookByTheBookOptions->CookTime = 0.0f;
 	CookByTheBookOptions->CookStartTime = FPlatformTime::Seconds();
