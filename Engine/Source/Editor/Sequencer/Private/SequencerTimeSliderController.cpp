@@ -1243,13 +1243,14 @@ FReply FSequencerTimeSliderController::OnMouseButtonUp_MouseDragType(SWidget& Wi
 			{
 				ScrubTime = ComputeScrubTimeFromMouse(InGeometry, InPointerEvent, InRangeToScreen);
 			}
-			else if (Sequencer.IsValid())
+			else
 			{
 				const FVector2D PointerPosition  = InPointerEvent.GetScreenSpacePosition();
 				ScrubTime = SnapTimeToNearestKey(InPointerEvent, InRangeToScreen, PointerPosition.X, ScrubTime);
+			}
 
-				// We weren't scrubbing, so this is a single click in the time slider. This should
-				// also act as a deselection of any selected markers.
+			if (Sequencer.IsValid())
+			{
 				Sequencer->GetViewModel()->GetSelection()->MarkedFrames.Empty();
 			}
 
@@ -1262,7 +1263,7 @@ FReply FSequencerTimeSliderController::OnMouseButtonUp_MouseDragType(SWidget& Wi
 		else if (Sequencer.IsValid())
 		{
 			// Select the clicked marker, and optionally teleport the playhead.
-			HandleDragMark(HoverMarkIndex);
+			HandleDragMark_NoDragType(HoverMarkIndex);
 
 			const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
 			const bool bSnapPlayTimeToMark = ModifierKeys.AreModifersDown(EModifierKey::Shift);
@@ -1391,8 +1392,8 @@ FReply FSequencerTimeSliderController::OnMouseMoveImpl(SWidget& WidgetOwner
 		// Update hover state of marked frames.
 		const TRange<double> LocalViewRange = GetViewRange();
 		const FScrubRangeToScreen RangeToScreen(LocalViewRange, InGeometry.Size);
-		const FVector2D LocalMousePostion = InGeometry.AbsoluteToLocal(InPointerEvent.GetScreenSpacePosition());
-		HitTestMark(InGeometry, RangeToScreen, LocalMousePostion.X, bInFromTimeSlider, &HoverMarkIndex);
+		const FVector2D LocalMousePosition = InGeometry.AbsoluteToLocal(InPointerEvent.GetScreenSpacePosition());
+		HitTestMark(InGeometry, RangeToScreen, LocalMousePosition.X, bInFromTimeSlider, &HoverMarkIndex);
 	}
 
 	if (DistanceDragged != 0.f && (bHandleLeftMouseButton || bHandleRightMouseButton))
