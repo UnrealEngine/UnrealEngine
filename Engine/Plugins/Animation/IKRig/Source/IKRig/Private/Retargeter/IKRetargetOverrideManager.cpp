@@ -74,7 +74,20 @@ void FIKRetargetRuntimeOverrideManager::ApplyPropertyOverridesToOps(
 		// 2. Dynamic Bound Variable
 		else if (Entry.BagMemoryOffset != INDEX_NONE && BagMemory)
 		{
-			FMemory::Memcpy(Entry.DestPtr, BagMemory + Entry.BagMemoryOffset, Entry.Size);
+			switch (Entry.VarCoercionType)
+			{
+			case EVariableCoercionType::Direct:
+				FMemory::Memcpy(Entry.DestPtr, BagMemory + Entry.BagMemoryOffset, Entry.Size);
+				break;
+			case EVariableCoercionType::FloatToDouble:
+				*reinterpret_cast<double*>(Entry.DestPtr) = *reinterpret_cast<const float*>(BagMemory + Entry.BagMemoryOffset);
+				break;
+			case EVariableCoercionType::DoubleToFloat:
+				*reinterpret_cast<float*>(Entry.DestPtr) = static_cast<float>(*reinterpret_cast<const double*>(BagMemory + Entry.BagMemoryOffset));
+				break;
+			default:
+				break;
+			}
 		}
 		// 3. Static Hardcoded String
 		else if (Entry.SourcePoolOffset != INDEX_NONE)
@@ -244,9 +257,28 @@ void FIKRetargetRuntimeOverrideManager::RebuildCache(FIKRetargetProcessor& Proce
 					else if (LeafProp->IsA<FInt64Property>()) NewMove.CurveCoercionType = ECurveCoercionType::Int64;
 				}
 				// 2. bound to a variable
-				else if (BagProp && BagProp->GetSize() == ValueSize)
+				else if (BagProp)
 				{
 					NewMove.BagMemoryOffset = BagProp->GetOffset_ForInternal();
+
+					// determine coercion type for numeric mismatches (e.g. PropertyBag float vs op double)
+					if (BagProp->GetSize() == ValueSize)
+					{
+						NewMove.VarCoercionType = EVariableCoercionType::Direct;
+					}
+					else if (BagProp->IsA<FFloatProperty>() && LeafProp->IsA<FDoubleProperty>())
+					{
+						NewMove.VarCoercionType = EVariableCoercionType::FloatToDouble;
+					}
+					else if (BagProp->IsA<FDoubleProperty>() && LeafProp->IsA<FFloatProperty>())
+					{
+						NewMove.VarCoercionType = EVariableCoercionType::DoubleToFloat;
+					}
+					else
+					{
+						// incompatible types, fall back to hardcoded
+						NewMove.BagMemoryOffset = INDEX_NONE;
+					}
 				}
 				// 3. unbound / hardcoded
 				else
