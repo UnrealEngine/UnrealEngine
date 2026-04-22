@@ -348,25 +348,25 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 					if (bIsSkinModified)
 					{
 						// Add finished changes in Skin Properties to the undo stack
-						FMetaHumanCharacterSkinSettings NewSkinSettings;
-						SkinToolProperties->CopyTo(NewSkinSettings);
+						FMetaHumanCharacterSkinSettings CurrentSkinSettings = Character->SkinSettings;
+						SkinToolProperties->CopyTo(CurrentSkinSettings);
 
 						// Add the undo command
 						if (bIsTextureModified)
 						{
 							TUniquePtr<FMetaHumanCharacterEditorSkinTextureCommandChange> CommandChange =
-								MakeUnique<FMetaHumanCharacterEditorSkinTextureCommandChange>(PreviousSkinSettings, NewSkinSettings, FaceState.ToSharedRef(), GetToolManager());
+								MakeUnique<FMetaHumanCharacterEditorSkinTextureCommandChange>(PreviousSkinSettings, CurrentSkinSettings, FaceState.ToSharedRef(), GetToolManager());
 							GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("SkinTextureCommandChange", "Edit Skin Texture"));
 							bSkinTextureWasModified = true;
 						}
 						else
 						{
 							TUniquePtr<FMetaHumanCharacterEditorSkinToolCommandChange> CommandChange =
-								MakeUnique<FMetaHumanCharacterEditorSkinToolCommandChange>(PreviousSkinSettings, NewSkinSettings, GetToolManager());
+								MakeUnique<FMetaHumanCharacterEditorSkinToolCommandChange>(PreviousSkinSettings, CurrentSkinSettings, GetToolManager());
 							GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("SkinToolCommandChange", "Edit Skin"));
 						}
 
-						PreviousSkinSettings = NewSkinSettings;
+						PreviousSkinSettings = CurrentSkinSettings;
 						bActorWasModified = true;
 
 						UpdateSkinState();
@@ -522,7 +522,7 @@ void UMetaHumanCharacterEditorSkinTool::Shutdown(EToolShutdownType InShutdownTyp
 
 	if (bActorWasModified)
 	{
-		FMetaHumanCharacterSkinSettings CurrentSkinSettings;
+		FMetaHumanCharacterSkinSettings CurrentSkinSettings = Character->SkinSettings;
 		SkinToolProperties->CopyTo(CurrentSkinSettings);
 
 		Subsystem->CommitSkinSettings(Character, CurrentSkinSettings);
@@ -563,10 +563,10 @@ void UMetaHumanCharacterEditorSkinTool::UpdateSkinState() const
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(Character);
 
-	FMetaHumanCharacterSkinSettings NewSettings;
-	SkinToolProperties->CopyTo(NewSettings);
+	FMetaHumanCharacterSkinSettings CurrentSkinSettings = Character->SkinSettings;
+	SkinToolProperties->CopyTo(CurrentSkinSettings);
 
-	UMetaHumanCharacterEditorSubsystem::Get()->ApplySkinSettings(Character, NewSettings);
+	UMetaHumanCharacterEditorSubsystem::Get()->ApplySkinSettings(Character, CurrentSkinSettings);
 }
 
 void UMetaHumanCharacterEditorSkinTool::SetShowHandsPose(bool bShowHandsPose)

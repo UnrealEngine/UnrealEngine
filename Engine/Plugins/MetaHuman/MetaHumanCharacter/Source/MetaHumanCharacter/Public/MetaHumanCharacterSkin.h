@@ -76,6 +76,10 @@ struct FMetaHumanCharacterSkinProperties
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hands & Feet", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float ToenailRoughness = 0.5f;
 
+	/** Returns true if the properties that drive texture synthesis are equal.
+	 * Used to skip re-synthesis when only non-texture properties (e.g. roughness, nail/palm settings) changed.
+	 * Keep in sync with UMetaHumanCharacterEditorSkinTool::Setup() WatchProperty -> UpdateSkinSynthesizedTexture bindings. */
+	METAHUMANCHARACTER_API bool EqualForTextureSynthesis(const FMetaHumanCharacterSkinProperties& InOther) const;
 	METAHUMANCHARACTER_API bool operator==(const FMetaHumanCharacterSkinProperties& InOther) const;
 	METAHUMANCHARACTER_API bool operator!=(const FMetaHumanCharacterSkinProperties& InOther) const;
 };

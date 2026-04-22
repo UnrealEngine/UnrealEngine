@@ -4383,7 +4383,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 			// Update the preview material to ensure the Virtual/Regular version is loaded
 			UpdateCharacterPreviewMaterial(InCharacter, InCharacter->PreviewMaterialType);
 		}
-	}	
+	}
 
 	if (InSkinSettings.TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
 	{
@@ -4437,7 +4437,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 		// confirm before calling this function.
 		if (bInForceUseExistingTextures
 			|| (InCharacterData->SkinSettings.IsSet()
-				&& InCharacterData->SkinSettings.GetValue().Skin == InSkinSettings.Skin))
+				&& InCharacterData->SkinSettings.GetValue().Skin.EqualForTextureSynthesis(InSkinSettings.Skin)))
 		{
 			UpdateSkinTextures(InCharacterData, InSkinSettings.Skin, InFinalSkinTextureSet);
 		}
