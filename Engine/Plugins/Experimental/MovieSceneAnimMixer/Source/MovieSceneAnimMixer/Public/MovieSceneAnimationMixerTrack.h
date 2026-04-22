@@ -260,6 +260,7 @@ public:
 
 	virtual void OnSectionAddedImpl(UMovieSceneSection* Secton) override;
 	virtual void OnSectionRemovedImpl(UMovieSceneSection* Section) override;
+	virtual void OnRemovedFromMovieSceneImpl() override;
 #if WITH_EDITOR
 	virtual EMovieSceneSectionMovedResult OnSectionMoved(UMovieSceneSection& Section, const FMovieSceneSectionMovedParams& Params) override;
 #endif
