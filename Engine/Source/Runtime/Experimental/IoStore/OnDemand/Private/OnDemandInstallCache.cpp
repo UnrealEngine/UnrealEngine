@@ -3326,6 +3326,12 @@ bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 	{
 		// Chunk is referenced but not in any cache. This should probably never happen currently.
 		// If pinning of unreferenced chunks was allowed, then this would be expected...
+
+		FChunkRequest& ChunkRequest = FChunkRequest::GetRef(*Request);
+		UE_LOGF(LogIoStoreOnDemand, Error, "Pinned chunk was not found in the cache, Id: %ls, Hash: %ls", 
+			*LexToString(ChunkRequest.ChunkInfo.Id()), *LexToString(ChunkRequest.ChunkInfo.Hash()));
+		ensure(false);
+
 		CompleteRequest(Request, EIoErrorCode::NotInstalled);
 	}
 
