@@ -146,7 +146,7 @@ using OnScopeEndFunc = void(void);
 
 struct FInitializeDesc
 {
-	uint32				TailSizeBytes		= 4 << 20; // can be set to 0 to disable the tail buffer
+	uint32				TailSizeBytes		= UE_TRACE_DEFAULT_TAIL_SIZE; // set to 0 when minimal tracing
 	uint32				ThreadSleepTimeInMS = 0;
 	uint32				BlockPoolMaxSize	= UE_TRACE_BLOCK_POOL_MAXSIZE;
 	bool				bUseWorkerThread	= true;
