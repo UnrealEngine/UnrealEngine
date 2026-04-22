@@ -33,12 +33,12 @@ public:
 	{
 		~FPackageReferencer() { RemoveReferences(); }
 
-		void AddReference(UPackage* InPackage);
-		void RemoveReferences();
+		ENGINE_API void AddReference(UPackage* InPackage);
+		ENGINE_API void RemoveReferences();
 	};
 
 	static ULevel* CreateEmptyLevelForRuntimeCell(const UWorldPartitionRuntimeCell* Cell, const UWorld* InWorld, const FString& InWorldAssetName, UPackage* DestPackage = nullptr);
-	static void MoveExternalActorsToLevel(const TArray<FWorldPartitionRuntimeCellObjectMapping>& InChildPackages, ULevel* InLevel, TArray<UPackage*>& OutModifiedPackages);
+	ENGINE_API static void MoveExternalActorsToLevel(const TArray<FWorldPartitionRuntimeCellObjectMapping>& InChildPackages, ULevel* InLevel, TArray<UPackage*>& OutModifiedPackages);
 	static void RemapLevelSoftObjectPaths(ULevel* InLevel, UWorldPartition* InWorldPartition);
 	
 	/* Struct of optional parameters passed to LoadActors function. */
@@ -78,7 +78,8 @@ public:
 		FLoadActorsParams& SetInstancingContext(FLinkerInstancingContext InInstancingContext) { InstancingContext = InInstancingContext; return *this; }
 	};
 
-	static bool LoadActors(const FLoadActorsParams& InParams);
+	ENGINE_API static bool LoadActors(const FLoadActorsParams& InParams);
+	ENGINE_API static bool LoadActors(FLoadActorsParams&& InParams);
 
 	static FSoftObjectPath RemapActorPath(const FActorContainerID& InContainerID, const FString& SourceWorldName, const FSoftObjectPath& InActorPath);
 
@@ -99,7 +100,6 @@ private:
 		TMap<FActorContainerID, const UWorldPartitionPropertyOverride*> PropertyOverrides;
 	};
 
-	static bool LoadActors(FLoadActorsParams&& InParams);
 	static bool LoadActorsInternal(FLoadActorsParams&& InParams, FLoadedPropertyOverrides&& InLoadedPropertyOverrides);
 	static bool LoadActorsWithPropertyOverridesInternal(FLoadActorsParams&& InParams);
 

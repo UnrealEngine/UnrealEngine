@@ -143,6 +143,7 @@ namespace UE::MeshPartition
 
 		int32 CreatePlaceholderActors(UWorld* InTargetWorld);
 		int32 RemovePlaceholderActors();
+		UWorld* GetPlaceholderWorld() const { return PlaceholdersAddedToWorld.Get(); }
 
 		const FMeshPartitionUpdater* GetMeshPartitionUpdaterFor(const ACompiledSection* CompiledSection) const;
 		const FCompiledSectionStatus* GetCompiledSectionStatus(const ACompiledSection* CompiledSection) const;

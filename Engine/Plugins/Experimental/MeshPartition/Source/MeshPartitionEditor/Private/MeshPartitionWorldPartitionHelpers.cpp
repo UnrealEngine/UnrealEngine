@@ -25,6 +25,7 @@
 #include "Algo/ForEach.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "LevelInstance/LevelInstanceActor.h"
 
 namespace UE::MeshPartition::WorldPartitionHelpers
 {
@@ -139,6 +140,20 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 		return Cells;
 	}
 
+	bool EnsureLevelInstanceActorIsRegistered(AActor* Actor, UWorld* World)
+	{
+		if (ALevelInstance* LevelInstance = Cast<ALevelInstance>(Actor))
+		{
+			check(LevelInstance->GetWorld() == World);
+			if (ULevelInstanceSubsystem* LIS = World->GetSubsystem<ULevelInstanceSubsystem>())
+			{
+				ensure(LevelInstance->HasActorRegisteredAllComponents());
+				return true;
+			}
+		}
+		return false;
+	}
+
 	TSet<ULevelStreaming*> LoadAllLevelInstances(UWorldPartition* WorldPartition, TSet<FWorldPartitionReference>& InOutActorRefs)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(LoadAllLevelInstances);
@@ -148,12 +163,19 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 		check(World);
 
 		TSet<ULevelStreaming*> ProcessedLevelStreamings;
+
+		// first make sure we've registered all existing level instance actors..
+		for (FWorldPartitionReference& WPRef : InOutActorRefs)
+		{
+			EnsureLevelInstanceActorIsRegistered(WPRef.GetActor(), World);
+		}
+
 		bool bProcessedNewActors = true;
 		while (bProcessedNewActors)
 		{
 			bProcessedNewActors = false;
 
-			// Make sure to load all Level Instances
+			// Make sure all Level Instances loads have completed
 			World->BlockTillLevelStreamingCompleted();
 
 			// For each Streaming Level, make sure to load its actors if it is a World Partition
@@ -170,9 +192,25 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 							// TODO [chris.tchou] : this loads ALL actors within the level instance.  If we wanted to handle the complexity, we could load just the actors we care about.
 							TArray<FWorldPartitionReference> ActorReferences;
 							LoadedLevelWorldPartition->LoadAllActors(ActorReferences);
+							UE_LOGF(LogMegaMeshEditor, Verbose, "  LoadedLevel %d '%ls' '%ls' : %d streaming actors", ProcessedLevelStreamings.Num(), *LevelStreaming->GetName(), *LoadedLevel->GetName(), ActorReferences.Num());
+
+							// check if any of the loaded actors were level instances, and if so, check that they are registered
+							for (FWorldPartitionReference& WPRef : ActorReferences)
+							{
+								EnsureLevelInstanceActorIsRegistered(WPRef.GetActor(), World);
+							}
+
 							InOutActorRefs.Append(MoveTemp(ActorReferences));
 							bProcessedNewActors = true;
 						}
+						else
+						{
+							UE_LOGF(LogMegaMeshEditor, Verbose, "  LoadedLevel %d '%ls' '%ls' - no world partition", ProcessedLevelStreamings.Num(), *LevelStreaming->GetName(), *LoadedLevel->GetName());
+						}
+					}
+					else
+					{
+						UE_LOGF(LogMegaMeshEditor, Verbose, "  LoadedLevel %d '%ls' - no loaded level", ProcessedLevelStreamings.Num(), *LevelStreaming->GetName());
 					}
 				}
 			}
@@ -252,6 +290,26 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 		}
 	}
 
+	void LoadGroupModifiersViaWorldPartitionRef(MeshPartition::FModifierGroup& InGroup, UWorldPartition* InWorldPartition, TSet<FWorldPartitionReference>& OutActorRefs)
+	{
+		// Load the modifiers by constructing WorldPartitionRefs to the actors containing them (guarantees the actor stays loaded until we free the refs)
+		auto LoadOwnerActor = [InWorldPartition, &OutActorRefs](const MeshPartition::FModifierDesc& Descriptor)
+			{
+				const FWorldPartitionReference ActorRef(InWorldPartition, Descriptor.OwnerGuid);
+				AActor* Actor = ActorRef.GetActor();
+				if (Actor)
+				{
+					OutActorRefs.Add(ActorRef);
+				}
+				else
+				{
+					UE_LOGF(LogMegaMeshEditor, Warning, " FAILED to load WP actor with guid [%ls] class:%ls", *Descriptor.OwnerGuid.ToString(), *Descriptor.ClassPath.GetAssetPath().GetAssetName().ToString());
+				}
+			};
+
+		Algo::ForEach(InGroup.AllModifierDescs(), LoadOwnerActor);
+	}
+
 	void LoadAllRelevantMegaMeshActors(MeshPartition::FModifierGroup& InGroup, const AMeshPartition* InMegaMesh, TSet<FWorldPartitionReference>& OutActorRefs, TFunctionRef<void(AActor* Modifier, bool bIsInLevelInstance)> PerActorCallback, TFunctionRef<void(MeshPartition::UModifierComponent* Modifier, bool bIsInLevelInstance)> PerModifierCallback)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(LoadAllRelevantMegaMeshActors);
@@ -264,13 +322,7 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 		UWorld* World = InMegaMesh->GetWorld();
 		UWorldPartition* WorldPartition = World->GetWorldPartition();
 
-		// Load the modifiers by constructing WorldPartitionRefs to the actors containing them (guarantees the actor stays loaded until we free the refs)
-		auto LoadOwnerActor = [WorldPartition, &OutActorRefs](const MeshPartition::FModifierDesc& Descriptor)
-		{
-			OutActorRefs.Add(FWorldPartitionReference(WorldPartition, Descriptor.OwnerGuid));
-		};
-
-		Algo::ForEach(InGroup.AllModifierDescs(), LoadOwnerActor);
+		LoadGroupModifiersViaWorldPartitionRef(InGroup, WorldPartition, OutActorRefs);
 
 		// Build LookupTable and update ref counts
 		const bool bIsNOTInLevelInstance = false;
@@ -300,13 +352,25 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 			}
 		}
 
-		// By this point, all actors owning a modifier component that are part of this group will have been loaded. Some of these actors (namely LevelInstances),
-		// can trigger level streaming to occur. Since streamed in levels will not have actor descriptors that are easily iterable as
-		// the modifier groups were being created, they must be searched while loaded for their modifiers:
+		// By this point, all actors owning a modifier component that are part of this group will have been loaded.		
+		// Some of these actors may be LevelInstances.  If so, we need to make sure that they pull in their instanced level.
+		// Since streamed in levels will not have actor descriptors that are easily iterable as the modifier groups were being created, they must be searched while loaded for their modifiers:
 		LoadAllActorsFromStreamingLevels(InGroup, InMegaMesh, WorldPartition, OutActorRefs, PerActorCallback, PerModifierCallback);
 
 		InGroup.RemoveDisabledModifiers();
-		// Now that all modifiers are loaded, resolved all of the pointers
+
+		// Now that all modifiers are loaded, resolved all of the modifier pointers (and ensure they are resolved in the target world of our mega mesh)
 		InGroup.ProgressToState(MeshPartition::FModifierGroup::EState::ModifiersResolved);
+
+		// check that all modifier descriptors were resolved in the same World as InMegaMesh
+		InGroup.ForAllModifiers([World](MeshPartition::UModifierComponent* ModifierComponent)
+			{
+				if (ensure(ModifierComponent != nullptr))
+				{
+					UWorld* ModifierWorld = ModifierComponent->GetWorld();
+					ensure(ModifierWorld == World);
+				}
+				return true;
+			});
 	}
 } // namespace UE::MeshPartition::WorldPartitionHelpers
