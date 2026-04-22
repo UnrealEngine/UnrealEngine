@@ -2882,7 +2882,7 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 				{
 					return Em.Extern<MIR::FExternSimpleHLSL>(
 						{
-							MIR::EExternSimpleType::Float3,
+							bIsPositionTransform ? MIR::EExternSimpleType::Double3 : MIR::EExternSimpleType::Float3,
 							bIsPositionTransform ? TEXT("TransformLocalPositionTo<PREV>World(Parameters, $0)") : TEXT("TransformLocalVectorTo<PREV>World(Parameters, $0)")
 						}, InputValue);
 				}
