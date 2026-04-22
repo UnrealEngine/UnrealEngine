@@ -16,6 +16,8 @@
 #include "SConsoleVariablesEditorListRow.h"
 #include "../Widgets/SConsoleVariablesEditorGlobalSearchToggle.h"
 
+#include "HAL/PlatformApplicationMisc.h"
+
 #include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Find.h"
@@ -204,6 +206,7 @@ void SConsoleVariablesEditorList::Construct(const FArguments& InArgs, TSharedRef
 				SAssignNew(TreeViewPtr, STreeView<FConsoleVariablesEditorListRowPtr>)
 				.HeaderRow(HeaderRow)
 				.SelectionMode(ESelectionMode::Multi)
+				.OnContextMenuOpening(this, &SConsoleVariablesEditorList::OnTreeViewContextMenuOpening)
 				.OnSelectionChanged_Lambda([this] (const FConsoleVariablesEditorListRowPtr& Row, const ESelectInfo::Type SelectionType)
 				{
 					if(Row.IsValid())
@@ -1329,6 +1332,331 @@ const FSlateBrush* SConsoleVariablesEditorList::GetActionColumnImage() const
 	}
 
 	return FAppStyle::Get().GetBrush("Icons.Delete");
+}
+
+FReply SConsoleVariablesEditorList::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (InKeyEvent.IsControlDown())
+	{
+		if (InKeyEvent.GetKey() == EKeys::C)
+		{
+			CopySelectedNamesAndValues();
+			return FReply::Handled();
+		}
+		if (InKeyEvent.GetKey() == EKeys::V)
+		{
+			PasteNameAndValue();
+			return FReply::Handled();
+		}
+	}
+	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
+}
+
+void SConsoleVariablesEditorList::CopySelectedVariableNames()
+{
+	const TArray<FConsoleVariablesEditorListRowPtr> SelectedItems = TreeViewPtr->GetSelectedItems();
+	if (SelectedItems.Num() == 0)
+	{
+		return;
+	}
+
+	FString ClipboardText;
+	for (const FConsoleVariablesEditorListRowPtr& Row : SelectedItems)
+	{
+		if (!Row.IsValid())
+		{
+			continue;
+		}
+
+		const TSharedPtr<FConsoleVariablesEditorCommandInfo> CommandInfo = Row->GetCommandInfo().Pin();
+		if (!CommandInfo.IsValid())
+		{
+			continue;
+		}
+
+		if (!ClipboardText.IsEmpty())
+		{
+			ClipboardText += TEXT("\n");
+		}
+		ClipboardText += CommandInfo->Command;
+	}
+
+	if (!ClipboardText.IsEmpty())
+	{
+		FPlatformApplicationMisc::ClipboardCopy(*ClipboardText);
+	}
+}
+
+void SConsoleVariablesEditorList::CopySelectedNamesAndValues()
+{
+	const TArray<FConsoleVariablesEditorListRowPtr> SelectedItems = TreeViewPtr->GetSelectedItems();
+	if (SelectedItems.Num() == 0)
+	{
+		return;
+	}
+
+	FString ClipboardText;
+	for (const FConsoleVariablesEditorListRowPtr& Row : SelectedItems)
+	{
+		if (!Row.IsValid())
+		{
+			continue;
+		}
+
+		const TSharedPtr<FConsoleVariablesEditorCommandInfo> CommandInfo = Row->GetCommandInfo().Pin();
+		if (!CommandInfo.IsValid())
+		{
+			continue;
+		}
+
+		FString Value;
+		if (!CommandInfo->GetCurrentValueAsString(Value))
+		{
+			Value = Row->GetCachedValue();
+		}
+
+		if (!ClipboardText.IsEmpty())
+		{
+			ClipboardText += TEXT("\n");
+		}
+		ClipboardText += FString::Printf(TEXT("%s %s"), *CommandInfo->Command, *Value);
+	}
+
+	if (!ClipboardText.IsEmpty())
+	{
+		FPlatformApplicationMisc::ClipboardCopy(*ClipboardText);
+	}
+}
+
+void SConsoleVariablesEditorList::CopySelectedValues()
+{
+	const TArray<FConsoleVariablesEditorListRowPtr> SelectedItems = TreeViewPtr->GetSelectedItems();
+	if (SelectedItems.Num() == 0)
+	{
+		return;
+	}
+
+	FString ClipboardText;
+	for (const FConsoleVariablesEditorListRowPtr& Row : SelectedItems)
+	{
+		if (!Row.IsValid())
+		{
+			continue;
+		}
+
+		const TSharedPtr<FConsoleVariablesEditorCommandInfo> CommandInfo = Row->GetCommandInfo().Pin();
+		if (!CommandInfo.IsValid())
+		{
+			continue;
+		}
+
+		FString Value;
+		if (!CommandInfo->GetCurrentValueAsString(Value))
+		{
+			Value = Row->GetCachedValue();
+		}
+
+		if (!ClipboardText.IsEmpty())
+		{
+			ClipboardText += TEXT("\n");
+		}
+		ClipboardText += Value;
+	}
+
+	if (!ClipboardText.IsEmpty())
+	{
+		FPlatformApplicationMisc::ClipboardCopy(*ClipboardText);
+	}
+}
+
+void SConsoleVariablesEditorList::PasteValueToSelectedVariable()
+{
+	const TArray<FConsoleVariablesEditorListRowPtr> SelectedItems = TreeViewPtr->GetSelectedItems();
+	if (SelectedItems.Num() != 1)
+	{
+		return;
+	}
+
+	const FConsoleVariablesEditorListRowPtr& Row = SelectedItems[0];
+	if (!Row.IsValid() || !Row->IsRowChecked())
+	{
+		return;
+	}
+
+	const TSharedPtr<FConsoleVariablesEditorCommandInfo> CommandInfo = Row->GetCommandInfo().Pin();
+	if (!CommandInfo.IsValid() ||
+		CommandInfo->ObjectType != FConsoleVariablesEditorCommandInfo::EConsoleObjectType::Variable)
+	{
+		return;
+	}
+
+	FString ClipboardText;
+	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+	ClipboardText = ClipboardText.TrimStartAndEnd();
+
+	if (ClipboardText.IsEmpty())
+	{
+		return;
+	}
+
+	CommandInfo->ExecuteCommand(ClipboardText);
+	Row->SetCachedValue(ClipboardText);
+	FindVisibleObjectsAndRequestTreeRefresh();
+}
+
+void SConsoleVariablesEditorList::PasteNameAndValue()
+{
+	FString ClipboardText;
+	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+
+	if (ClipboardText.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<FString> Lines;
+	ClipboardText.ParseIntoArrayLines(Lines);
+
+	bool bAppliedAny = false;
+
+	for (const FString& Line : Lines)
+	{
+		const FString TrimmedLine = Line.TrimStartAndEnd();
+		if (TrimmedLine.IsEmpty())
+		{
+			continue;
+		}
+
+		FString CommandName;
+		FString Value;
+		if (!TrimmedLine.Split(TEXT(" "), &CommandName, &Value))
+		{
+			UE_LOG(LogConsoleVariablesEditor, Error,
+				TEXT("Paste Name and Value: Failed to parse '%s' as a console variable command. Expected format: 'VariableName Value'"),
+				*TrimmedLine);
+			continue;
+		}
+
+		CommandName = CommandName.TrimStartAndEnd();
+		Value = Value.TrimStartAndEnd();
+
+		if (CommandName.IsEmpty() || Value.IsEmpty())
+		{
+			UE_LOG(LogConsoleVariablesEditor, Error,
+				TEXT("Paste Name and Value: Failed to parse '%s' as a console variable command. Expected format: 'VariableName Value'"),
+				*TrimmedLine);
+			continue;
+		}
+
+		TSharedPtr<FConsoleVariablesEditorCommandInfo> CommandInfo =
+			FConsoleVariablesEditorModule::Get().FindCommandInfoByName(CommandName).Pin();
+
+		if (!CommandInfo.IsValid())
+		{
+			UE_LOG(LogConsoleVariablesEditor, Error,
+				TEXT("Paste Name and Value: Console variable '%s' not found."),
+				*CommandName);
+			continue;
+		}
+
+		CommandInfo->ExecuteCommand(Value);
+		bAppliedAny = true;
+
+		for (const FConsoleVariablesEditorListRowPtr& Row : TreeViewRootObjects)
+		{
+			if (Row.IsValid() && Row->GetCommandInfo().IsValid())
+			{
+				const TSharedPtr<FConsoleVariablesEditorCommandInfo> RowCommand = Row->GetCommandInfo().Pin();
+				if (RowCommand.IsValid() && RowCommand->Command.Equals(CommandName, ESearchCase::IgnoreCase))
+				{
+					Row->SetCachedValue(Value);
+					break;
+				}
+			}
+		}
+	}
+
+	if (bAppliedAny)
+	{
+		FindVisibleObjectsAndRequestTreeRefresh();
+	}
+}
+
+TSharedPtr<SWidget> SConsoleVariablesEditorList::OnTreeViewContextMenuOpening()
+{
+	const TArray<FConsoleVariablesEditorListRowPtr> SelectedItems = TreeViewPtr->GetSelectedItems();
+	const bool bHasSelection = SelectedItems.Num() > 0;
+
+	bool bCanPasteValue = false;
+	if (SelectedItems.Num() == 1)
+	{
+		const FConsoleVariablesEditorListRowPtr& Row = SelectedItems[0];
+		if (Row.IsValid() && Row->IsRowChecked())
+		{
+			const TSharedPtr<FConsoleVariablesEditorCommandInfo> CommandInfo = Row->GetCommandInfo().Pin();
+			bCanPasteValue = CommandInfo.IsValid() &&
+				CommandInfo->ObjectType == FConsoleVariablesEditorCommandInfo::EConsoleObjectType::Variable;
+		}
+	}
+
+	FMenuBuilder MenuBuilder(true, nullptr);
+
+	MenuBuilder.BeginSection("Edit", LOCTEXT("EditSectionHeading", "Edit"));
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("CopyValue", "Copy"),
+			LOCTEXT("CopyValueTooltip", "Copy the selected console variable value(s) to the clipboard (Shift+RMB)"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SConsoleVariablesEditorList::CopySelectedValues),
+				FCanExecuteAction::CreateLambda([bHasSelection]() { return bHasSelection; })
+			)
+		);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("PasteValue", "Paste Value"),
+			LOCTEXT("PasteValueTooltip", "Paste the clipboard value into the selected console variable (Shift+LMB)"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Paste"),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SConsoleVariablesEditorList::PasteValueToSelectedVariable),
+				FCanExecuteAction::CreateLambda([bCanPasteValue]() { return bCanPasteValue; })
+			)
+		);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("CopyName", "Copy Console Variable Name"),
+			LOCTEXT("CopyNameTooltip", "Copy the selected console variable name(s) to the clipboard"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SConsoleVariablesEditorList::CopySelectedVariableNames),
+				FCanExecuteAction::CreateLambda([bHasSelection]() { return bHasSelection; })
+			)
+		);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("CopyNameAndValue", "Copy Console Variable Name And Value"),
+			LOCTEXT("CopyNameAndValueTooltip", "Copy the selected console variable(s) as 'Name Value' to the clipboard (Ctrl+C)"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SConsoleVariablesEditorList::CopySelectedNamesAndValues),
+				FCanExecuteAction::CreateLambda([bHasSelection]() { return bHasSelection; })
+			)
+		);
+
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("PasteNameAndValue", "Paste Name and Value"),
+			LOCTEXT("PasteNameAndValueTooltip", "Paste 'Name Value' from the clipboard and apply (Ctrl+V)"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SConsoleVariablesEditorList::PasteNameAndValue),
+				FCanExecuteAction::CreateLambda([bCanPasteValue]() { return bCanPasteValue; })
+			)
+		);
+	}
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
 }
 
 #undef LOCTEXT_NAMESPACE
