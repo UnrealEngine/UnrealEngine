@@ -32,8 +32,9 @@ public:
 	/** Show all keys for all objects on the timeline */
 	TSharedPtr<FUICommandInfo> SetKeyDisplay_All;
 
-	/** Set the sequencer view range to include all keys visible in the timeline */
-	TSharedPtr<FUICommandInfo> FocusAllKeys;
+	/** If keys are selected, fits the Sequencer view range to the keys.
+	 * If no keys are selected, sets the view range to include all keys. */
+	TSharedPtr<FUICommandInfo> ZoomToFit;
 
 	/** Scrubs immediately to a specific frame using a numeric entry box that gets displayed */
 	TSharedPtr<FUICommandInfo> GoToFrame;

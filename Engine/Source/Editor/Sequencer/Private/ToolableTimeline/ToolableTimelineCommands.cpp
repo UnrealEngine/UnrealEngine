@@ -28,9 +28,10 @@ void FToolableTimelineCommands::RegisterCommands()
 		, EUserInterfaceActionType::RadioButton
 		, FInputChord(EKeys::Three))
 
-	UI_COMMAND(FocusAllKeys
-		, "Frame All Keys"
-		, "Set the sequencer view range to include all keys visible in the timeline"
+	UI_COMMAND(ZoomToFit
+		, "Zoom to Fit"
+		, "If keys are selected, fits the Sequencer view range to the keys. "
+		  "If no keys are selected, sets the view range to include all keys."
 		, EUserInterfaceActionType::Button
 		, FInputChord(EKeys::F))
 
