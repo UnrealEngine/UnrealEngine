@@ -91,9 +91,6 @@ public:
 	virtual bool HasStaticDataBeenRebroadcasted() const override { return bRebroadcastStaticDataSent; }
 	virtual void SetStaticDataAsRebroadcasted(const bool bInSent) override { bRebroadcastStaticDataSent = bInSent; }
 
-	UE_DEPRECATED(5.6, "Replaced with a new version of PreprocessFrame that also provides const static data.")
-	UE_API virtual void PreprocessFrame(FLiveLinkFrameDataStruct& InOutFrameData) override;
-	
 	UE_API virtual void PreprocessFrame(const FLiveLinkStaticDataStruct& InStaticData, FLiveLinkFrameDataStruct& InOutFrameData) override;
 	UE_API virtual bool IsPaused() const override;
 	UE_API virtual void PauseSubject() override;

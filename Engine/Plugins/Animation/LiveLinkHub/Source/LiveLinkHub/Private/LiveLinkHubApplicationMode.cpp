@@ -16,13 +16,6 @@ const FName ILiveLinkHubApplicationModeFactory::ModularFeatureName = "LiveLinkHu
 const FName FLiveLinkHubApplicationMode::FileMenuExtensionPoint = "LiveLinkHubFileMenu";
 
 
-TSharedRef<class FLiveLinkHubApplicationMode> ILiveLinkHubApplicationModeFactory::CreateApplicationMode(TSharedPtr<FWorkflowCentricApplication> InApp)
-{
-	// Using MakeShareable here in order to call the private FLiveLinkHubApplicationMode constructor which is available to use since this class is a friend of it.
-	return MakeShareable(new FLiveLinkHubApplicationMode());
-};
-
-
 FLiveLinkHubApplicationMode::FLiveLinkHubApplicationMode(FName InApplicationMode, FText InDisplayName, TSharedPtr<FLiveLinkHubApplicationBase> InApp)
 	: FApplicationMode(InApplicationMode)
 {
