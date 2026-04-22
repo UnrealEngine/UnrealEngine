@@ -251,15 +251,16 @@ bool UObjectBaseUtility::MarkPackageDirty() const
 	if( Package )
 	{
 		// It is against policy to dirty a map or package during load/undo/redo in the Editor, to enforce this policy
-		// we explicitly disable the ability to dirty a package or map during load/undo/redo.  Commandlets can still
+		// we explicitly disable the ability to dirty a package or map during load/undo/redo.  Non-cook commandlets can still
 		// set the dirty state on load.
-		if( IsRunningCommandlet() || 
+		if( !IsRunningCookCommandlet() &&
+			(IsRunningCommandlet() ||
 			(!IsInAsyncLoadingThread() && GIsEditor && !UE::GetIsEditorLoadingPackage() && !GIsCookerLoadingPackage && !GIsPlayInEditorWorld && !IsReloadActive()
 #if WITH_EDITORONLY_DATA
 			&& !GIsTransacting
 			&& !Package->bIsCookedForEditor // Cooked packages can't be modified nor marked as dirty
 #endif
-			))
+			)))
 		{
 			const bool bIsDirty = Package->IsDirty();
 
