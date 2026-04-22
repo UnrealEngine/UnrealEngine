@@ -85,6 +85,9 @@ class UUAFComponent : public UActorComponent, public UE::UAF::ISystemOutputAdapt
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Activate(bool bReset = false) override;
 	virtual void Deactivate() override;
+#if WITH_EDITOR
+	virtual void PostApplyToComponent() override;
+#endif
 
 	// UObject interface
 	virtual void Serialize(FArchive& Ar) override;

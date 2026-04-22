@@ -60,6 +60,22 @@ void UUAFComponent::OnUnregister()
 	SystemReference.Reset();
 }
 
+#if WITH_EDITOR
+void UUAFComponent::PostApplyToComponent()
+{
+	Super::PostApplyToComponent();
+
+	// EditDefaultsOnly properties can get stomped by the ComponentInstanceDataCache during
+	// construction script re-runs. Restore them from the archetype.
+	if (const UUAFComponent* Archetype = Cast<UUAFComponent>(GetArchetype()))
+	{
+		Inputs = Archetype->Inputs;
+		OutputComponent = Archetype->OutputComponent;
+		SkeletalMeshComponentOutputMode = Archetype->SkeletalMeshComponentOutputMode;
+	}
+}
+#endif
+
 void UUAFComponent::BeginPlay()
 {
 	Super::BeginPlay();
