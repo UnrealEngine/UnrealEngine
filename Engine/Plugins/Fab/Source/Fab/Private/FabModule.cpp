@@ -50,6 +50,15 @@ public:
 		
 		if (GIsEditor && !IsRunningCommandlet())
 		{
+			// In UEFN, the Emporium plugin provides its own Fab UI and tab spawner. Skip registering
+			// our entry points so Emporium's UI is the only one visible and all Fab invocations route
+			// through Emporium's tab.
+			const TSharedPtr<IPlugin> EmporiumPlugin = IPluginManager::Get().FindPlugin(TEXT("Emporium"));
+			if (EmporiumPlugin.IsValid() && EmporiumPlugin->IsEnabled())
+			{
+				return;
+			}
+
 			FFabBrowser::Init();
 			FabAuthentication::Init();
 
@@ -90,6 +99,12 @@ public:
 	{
 		if (GIsEditor && !IsRunningCommandlet())
 		{
+			const TSharedPtr<IPlugin> EmporiumPlugin = IPluginManager::Get().FindPlugin(TEXT("Emporium"));
+			if (EmporiumPlugin.IsValid() && EmporiumPlugin->IsEnabled())
+			{
+				return;
+			}
+
 			if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 			{
 				FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
