@@ -473,9 +473,6 @@ struct FEditorDataForCharacterCreationParams
 	/** A parameter to switch between Interchange import from DNA or content mesh duplication */
 	bool bCreateMeshFromDNA = false;
 
-	/** Whether or not to enable virtual texture support if supported */
-	bool bEnableVirtualTextureSupport = true;
-
 	/** An outer package that should be used for created skeletal meshes */
 	TNotNull<UObject*> OuterForGeneratedAssets = GetTransientPackage();
 

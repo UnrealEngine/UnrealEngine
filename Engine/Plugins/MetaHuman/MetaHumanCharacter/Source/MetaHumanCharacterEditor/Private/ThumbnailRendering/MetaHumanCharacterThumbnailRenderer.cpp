@@ -126,12 +126,9 @@ void FMetaHumanCharacterThumbnailScene::CreatePreview(UMetaHumanCharacter* InCha
 
 	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
 
-	const bool bGetFaceMaterialsWithVTSupport = Settings->ShouldUseVirtualTextures() && InCharacter->HasHighResolutionTextures();
-	const bool bGetBodyMaterialsWithVTSupport = Settings->ShouldUseVirtualTextures();
+	FMetaHumanCharacterFaceMaterialSet HeadMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(PreviewMode, /* bInWithVTSupport */ false);
 
-	FMetaHumanCharacterFaceMaterialSet HeadMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(PreviewMode, bGetFaceMaterialsWithVTSupport);
-
-	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(PreviewMode, bGetBodyMaterialsWithVTSupport);
+	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(PreviewMode, /* bInWithVTSupport */ false);
 	check(BodyPreviewMaterialInstance);
 
 	// Switch to clay preview material by updating the parameter on face and body skeletal meshes

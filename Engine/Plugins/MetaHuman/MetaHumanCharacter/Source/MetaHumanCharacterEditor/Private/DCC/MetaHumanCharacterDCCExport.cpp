@@ -875,11 +875,8 @@ namespace UE::MetaHuman
 		const IConsoleVariable* EnableVirtualTexturesWhenBakingCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("mh.Assembly.EnableVirtualTexturesWhenBaking"));
 		check(EnableVirtualTexturesWhenBakingCVar);
 
-		FMetaHumanCharacterGeneratedAssetOptions GenerateOptions;
-		GenerateOptions.bEnableVirtualTextureSupport = EnableVirtualTexturesWhenBakingCVar->GetBool();
-
 		FMetaHumanCharacterGeneratedAssets GeneratedAssets;
-		if (!UMetaHumanCharacterEditorSubsystem::Get()->TryGenerateCharacterAssets(InMetaHumanCharacter, GetTransientPackage(), GenerateOptions, GeneratedAssets))
+		if (!UMetaHumanCharacterEditorSubsystem::Get()->TryGenerateCharacterAssets(InMetaHumanCharacter, GetTransientPackage(), GeneratedAssets))
 		{
 			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_GenerateAssets", "Failed to generate character assets for DCC export"));
 			return false;

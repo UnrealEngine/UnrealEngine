@@ -36,7 +36,6 @@
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 #include "VirtualShadowMapVisualizationMenuCommands.h"
-#include "VirtualTextureVisualizationMenuCommands.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorViewport"
 
@@ -258,10 +257,6 @@ void SMetaHumanCharacterEditorViewport::BindCommands()
 		FGroomVisualizationMenuCommands::Get().BindCommands(*CommandList, ClientRef);
 	}
 	FVirtualShadowMapVisualizationMenuCommands::Get().BindCommands(*CommandList, ClientRef);
-	if (GetDefault<UMetaHumanCharacterEditorSettings>()->ShouldUseVirtualTextures())
-	{
-		FVirtualTextureVisualizationMenuCommands::Get().BindCommands(*CommandList, ClientRef);
-	}
 }
 
 void SMetaHumanCharacterEditorViewport::InitializeSceneCaptureComponent()
