@@ -10,6 +10,8 @@
 #include "Editor/ControlRigEditor.h"
 #include "Editor/ControlRigEditorCommands.h"
 #include "Editor/ControlRigNewEditor.h"
+#include "Editor/Persona/Private/AnimViewportShowCommands.h"
+#include "Editor/Persona/Private/ViewportToolbar/AnimationEditorMakeShowBonesMenuSection.h"
 #include "Settings/ControlRigSettings.h"
 #include "Templates/SharedPointer.h"
 #include "ToolMenu.h"
@@ -120,33 +122,38 @@ namespace UE::ControlRigEditor
 				FNewToolMenuDelegate::CreateLambda(
 					[WeakAsset](UToolMenu* SubMenu) -> void
 					{
-						FToolMenuSection& ControlRigSection =
-							SubMenu->FindOrAddSection(
-								"ControlRig",
-								LOCTEXT("ControlRigLabel", "Control Rig"));
+						const FControlRigEditorCommands& ControlRigEditorCommands = FControlRigEditorCommands::Get();
 
-						const FControlRigEditorCommands& Commands = FControlRigEditorCommands::Get();
+						// Control Rig section
+						{
+							FToolMenuSection& ControlRigSection =
+								SubMenu->FindOrAddSection(
+									"ControlRig",
+									LOCTEXT("ControlRigLabel", "Control Rig"));
 
-						ControlRigSection.AddMenuEntry(Commands.ToggleControlVisibility);
-						ControlRigSection.AddMenuEntry(Commands.ToggleControlsAsOverlay);
-						ControlRigSection.AddMenuEntry(Commands.ToggleDrawNulls);
-						ControlRigSection.AddMenuEntry(Commands.ToggleDrawSockets);
-						ControlRigSection.AddMenuEntry(Commands.ToggleDrawAxesOnSelection);
+							ControlRigSection.AddMenuEntry(ControlRigEditorCommands.ToggleControlVisibility);
+							ControlRigSection.AddMenuEntry(ControlRigEditorCommands.ToggleControlsAsOverlay);
+							ControlRigSection.AddMenuEntry(ControlRigEditorCommands.ToggleDrawNulls);
+							ControlRigSection.AddMenuEntry(ControlRigEditorCommands.ToggleDrawSockets);
+							ControlRigSection.AddMenuEntry(ControlRigEditorCommands.ToggleDrawAxesOnSelection);
 
-						ControlRigSection.AddSeparator("SliderSection");
+							ControlRigSection.AddMenuEntry(ControlRigEditorCommands.ToggleDrawAxesOnSelection);
 
-						ControlRigSection.AddEntry(FToolMenuEntry::InitWidget(
-							"AxesScale",
-							MakeAxisScaleWidget(),
-							LOCTEXT("ControlRigAxesScale", "Axes Scale")));
-							
-						constexpr bool bNoIndent = false, bSearchable = true, bNoPadding = false;
-						ControlRigSection.AddEntry(FToolMenuEntry::InitWidget(
-							"Hovered Alpha",
-							MakeHoveredAlphaWidget(),
-							LOCTEXT("ControlRigHoveredAlpha", "Hovered Alpha"),
-							bNoIndent, bSearchable, bNoPadding,
-							LOCTEXT("ControlRigEditorHoveredAlphaToolTip", "Alpha value for hovered color.")));
+							ControlRigSection.AddSeparator("SliderSection");
+
+							ControlRigSection.AddEntry(FToolMenuEntry::InitWidget(
+								"AxesScale",
+								MakeAxisScaleWidget(),
+								LOCTEXT("ControlRigAxesScale", "Axes Scale")));
+
+							constexpr bool bNoIndent = false, bSearchable = true, bNoPadding = false;
+							ControlRigSection.AddEntry(FToolMenuEntry::InitWidget(
+								"Hovered Alpha",
+								MakeHoveredAlphaWidget(),
+								LOCTEXT("ControlRigHoveredAlpha", "Hovered Alpha"),
+								bNoIndent, bSearchable, bNoPadding,
+								LOCTEXT("ControlRigEditorHoveredAlphaToolTip", "Alpha value for hovered color.")));
+						}
 
 						// Entries for Modular Rigs
 						if (WeakAsset.IsValid() && WeakAsset.Get()->IsModularRig())
@@ -155,8 +162,19 @@ namespace UE::ControlRigEditor
 								"ModularRig",
 								LOCTEXT("ModularRig_Label", "Modular Rig"));
 
-								ModularRigSection.AddMenuEntry(Commands.ToggleSchematicViewportVisibility);
-								ModularRigSection.AddMenuEntry(Commands.ToggleSchematicViewportShowEmptySocketsOnly);
+								ModularRigSection.AddMenuEntry(ControlRigEditorCommands.ToggleSchematicViewportVisibility);
+								ModularRigSection.AddMenuEntry(ControlRigEditorCommands.ToggleSchematicViewportShowEmptySocketsOnly);
+						}
+
+						// Show bones section
+						{
+							using namespace UE::Persona::ViewportToolbar;
+
+							const EShowBonesMenuEntryFlags ShowFlags =
+								EShowBonesMenuEntryFlags::DrawAll |
+								EShowBonesMenuEntryFlags::DrawNone;
+
+							MakeShowBonesMenuSection(SubMenu, ShowFlags);
 						}
 					})
 				);
@@ -173,8 +191,12 @@ namespace UE::ControlRigEditor
 	}
 	//~ namespace Private
 
-	void PopulateControlRigViewportToolbarControlRigSubmenu(const FName& MenuName)
+	void PopulateControlRigViewportToolbarControlRigSubmenu()
 	{
+		FAnimViewportShowCommands::Register();
+
+		constexpr const TCHAR* MenuName = TEXT("AnimationEditor.ViewportToolbar");
+
 		TWeakObjectPtr<UToolMenu> Toolbar = UToolMenus::Get()->ExtendMenu(MenuName);
 		FToolMenuSection* RightSection = Toolbar.IsValid() ? Toolbar->FindSection("Right") : nullptr;
 		if (!Toolbar.IsValid() ||
