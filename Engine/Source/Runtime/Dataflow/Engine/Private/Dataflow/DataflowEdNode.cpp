@@ -1013,6 +1013,8 @@ void UDataflowEdNode::PostEditUndo()
 {
 	Super::PostEditUndo();
 
+	UnRegisterDelegateHandle();
+
 	// Refresh the current graph, so the pins or whatever happened to this object can be reflected to the graph
 	if (UEdGraph* const ParentGraph = GetGraph())
 	{
@@ -1024,6 +1026,8 @@ void UDataflowEdNode::PostEditUndo()
 	{
 		PinConnectionListChanged(Pin);
 	}
+
+	RegisterDelegateHandle();
 }
 
 void UDataflowEdNode::PinDefaultValueChanged(UEdGraphPin* Pin)
