@@ -52,6 +52,7 @@ enum class EMegaLightsMode
 namespace MegaLights
 {
 	bool IsEnabled(const FSceneViewFamily& ViewFamily);
+	bool IsEnabledInProject(EShaderPlatform ShaderPlatform);
 
 	bool IsUsingClosestHZB(const FSceneViewFamily& ViewFamily);
 	bool IsUsingGlobalSDF(const FSceneViewFamily& ViewFamily);

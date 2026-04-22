@@ -181,9 +181,12 @@ static FAutoConsoleVariableRef CVarVisibilitySkipAlwaysVisible(
 
 static TAutoConsoleVariable<int32> CVarVisibilityLocalLightPrimitiveInteraction(
 	TEXT("r.Visibility.LocalLightPrimitiveInteraction"),
-	1,
-	TEXT("Whether to allow computing local primitive interactions. May greatly speedup render thread time if not needed."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
+	2,
+	TEXT("Whether to allow computing local primitive interactions. May greatly speedup render thread time if not needed.\n")
+	TEXT("0 - disabled\n")
+	TEXT("1 - enabled\n")
+	TEXT("2 - enabled if MegaLights is disabled"),
+	ECVF_RenderThreadSafe
 );
 
 bool GSafeCullDistanceUpdate = true;
@@ -3384,10 +3387,14 @@ void FScene::BuildPrimitiveUniformShaderParameters_RenderThread(const FPrimitive
 			.PersistentPrimitiveIndex(PrimitiveSceneInfo->GetPersistentIndex().Index);
 }
 
-
 bool DoesPlatformNeedLocalLightPrimitiveInteraction(EShaderPlatform ShaderPlatform)
 {
 	if (CVarVisibilityLocalLightPrimitiveInteraction.GetValueOnRenderThread() == 0)
+	{
+		return false;
+	}
+
+	if (CVarVisibilityLocalLightPrimitiveInteraction.GetValueOnRenderThread() == 2 && MegaLights::IsEnabledInProject(ShaderPlatform))
 	{
 		return false;
 	}
