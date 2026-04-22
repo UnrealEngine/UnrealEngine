@@ -1978,12 +1978,12 @@ void FAndroidInputInterface::QueueMotionData(const FVector& Tilt, const FVector&
 
 		auto ReorientLandscapeLeft = [](FVector InValue)
 		{
-			return AndroidUnifyMotionSpace == 1 ? FVector(-InValue.Z, -InValue.Y, InValue.X) : FVector(-InValue.Y, -InValue.Z, InValue.X);
+			return AndroidUnifyMotionSpace == 1 ? FVector(-InValue.Z, InValue.Y, -InValue.X) : FVector(InValue.Y, -InValue.Z, -InValue.X);
 		};
 
 		auto ReorientLandscapeRight = [](FVector InValue)
 		{
-			return AndroidUnifyMotionSpace == 1 ? FVector(-InValue.Z, InValue.Y, -InValue.X) : FVector(InValue.Y, -InValue.Z, -InValue.X);
+			return AndroidUnifyMotionSpace == 1 ? FVector(-InValue.Z, -InValue.Y, InValue.X) : FVector(-InValue.Y, -InValue.Z, InValue.X);
 		};
 
 		auto ReorientPortrait = [](FVector InValue)
@@ -2029,13 +2029,13 @@ void FAndroidInputInterface::QueueMotionData(const FVector& Tilt, const FVector&
 	{
 		switch (ScreenOrientation)
 		{
-			// the x tilt is inverted in LandscapeLeft.
+			// the y tilt is inverted in LandscapeLeft.
 		case EDeviceScreenOrientation::LandscapeLeft:
-			TempRotationRate.X *= -1.0f;
-			break;
-			// the y tilt is inverted in LandscapeRight.
-		case EDeviceScreenOrientation::LandscapeRight:
 			TempRotationRate.Y *= -1.0f;
+			break;
+			// the x tilt is inverted in LandscapeRight.
+		case EDeviceScreenOrientation::LandscapeRight:
+			TempRotationRate.X *= -1.0f;
 			break;
 		}
 

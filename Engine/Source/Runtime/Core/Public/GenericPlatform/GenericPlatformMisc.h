@@ -206,10 +206,10 @@ enum class EDeviceScreenOrientation : uint8
 	/** The orientation is portrait with the home button at the top */
 	PortraitUpsideDown,
 
-	/** The orientation is landscape with the home button at the right side */
+	/** The orientation is landscape with the home button at the left side */
 	LandscapeLeft,
 
-	/** The orientation is landscape with the home button at the left side */
+	/** The orientation is landscape with the home button at the right side */
 	LandscapeRight,
 
 	/** The orientation is as if place on a desk with the screen upward */

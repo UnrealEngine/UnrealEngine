@@ -8738,9 +8738,9 @@ Trace.endSection();
 		{
 			switch (rotation)
 			{
-				case android.view.Surface.ROTATION_0:	currentScreenOrientation = DEVICE_ORIENTATION_LANDSCAPE_LEFT;            break;
+				case android.view.Surface.ROTATION_0:	currentScreenOrientation = DEVICE_ORIENTATION_LANDSCAPE_RIGHT;            break;
 				case android.view.Surface.ROTATION_90:	currentScreenOrientation = DEVICE_ORIENTATION_PORTRAIT_UPSIDEDOWN;       break;
-				case android.view.Surface.ROTATION_180:	currentScreenOrientation = DEVICE_ORIENTATION_LANDSCAPE_RIGHT;			break;
+				case android.view.Surface.ROTATION_180:	currentScreenOrientation = DEVICE_ORIENTATION_LANDSCAPE_LEFT;			break;
 				case android.view.Surface.ROTATION_270:	currentScreenOrientation = DEVICE_ORIENTATION_PORTRAIT;					break;
 			}
 		}
@@ -8749,9 +8749,9 @@ Trace.endSection();
 			switch (rotation)
 			{
 				case android.view.Surface.ROTATION_0:	currentScreenOrientation = DEVICE_ORIENTATION_PORTRAIT;					break;
-				case android.view.Surface.ROTATION_90:	currentScreenOrientation = DEVICE_ORIENTATION_LANDSCAPE_LEFT;			break;
+				case android.view.Surface.ROTATION_90:	currentScreenOrientation = DEVICE_ORIENTATION_LANDSCAPE_RIGHT;			break;
 				case android.view.Surface.ROTATION_180:	currentScreenOrientation = DEVICE_ORIENTATION_PORTRAIT_UPSIDEDOWN;		break;
-				case android.view.Surface.ROTATION_270:	currentScreenOrientation = DEVICE_ORIENTATION_LANDSCAPE_RIGHT;			break;
+				case android.view.Surface.ROTATION_270:	currentScreenOrientation = DEVICE_ORIENTATION_LANDSCAPE_LEFT;			break;
 			}
 		}
 
