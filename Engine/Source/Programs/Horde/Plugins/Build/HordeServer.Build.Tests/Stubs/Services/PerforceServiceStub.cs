@@ -221,6 +221,11 @@ namespace HordeServer.Tests.Stubs.Services
 			return Task.CompletedTask;
 		}
 
+		public Task<string> GetTicketAsync(string clusterName, string userName, CancellationToken cancellationToken)
+		{
+			throw new NotImplementedException();
+		}
+
 		public Task<ICommit> GetChangeDetailsAsync(string clusterName, int changeNumber, CancellationToken cancellationToken)
 		{
 			throw new NotImplementedException();
