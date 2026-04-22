@@ -19,6 +19,7 @@
 #include "Framework/Commands/GenericCommands.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "CompositeAnalytics.h"
+#include "MediaProfileMenus.h"
 #include "Layers/CompositeLayerBase.h"
 #include "SLevelViewport.h"
 #include "Styling/SlateIconFinder.h"
@@ -97,7 +98,7 @@ public:
 				.Padding(4.f, 0.f, 4.f, 0.f)
 				[
 					SNew(SCheckBox)
-					.Padding(4.0)
+					.Padding(FMargin(4.0f, 8.0f))
 					.Style(&FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("ViewportToolbar.Raised").ToggleButton)
 					.Type(ESlateCheckBoxType::ToggleButton)
 					.ToolTipText(LOCTEXT("PilotButtonToolTip", "Pilot the camera actor associated with the selected composite actor"))
@@ -115,6 +116,13 @@ public:
 						.Image(FAppStyle::GetBrush("LevelViewport.PilotSelectedActor"))
 						.ColorAndOpacity(FSlateColor::UseForeground())
 					]
+				]
+
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(0.f, 0.f, 4.f, 0.f)
+				[
+					UE::MediaFrameworkUtilities::Menus::CreateMediaProfileToolBarButton()
 				]
 				
 				+SHorizontalBox::Slot()
