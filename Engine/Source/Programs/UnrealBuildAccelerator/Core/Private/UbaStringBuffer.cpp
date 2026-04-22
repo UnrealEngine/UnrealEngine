@@ -479,6 +479,19 @@ namespace uba
 		return {};
 	}
 
+	StringView StringView::Trim()
+	{
+		StringView sv(*this);
+		while (*sv.data == ' ' || *sv.data == '\t')
+		{
+			++sv.data;
+			--sv.count;
+		}
+		while (sv.count && (sv.data[sv.count-1] == ' ' || sv.data[sv.count-1] == '\t'))
+			--count;
+		return sv;
+	}
+
 	bool StringView::Parse(u64& out) const
 	{
 		return uba::Parse(out, data, count);

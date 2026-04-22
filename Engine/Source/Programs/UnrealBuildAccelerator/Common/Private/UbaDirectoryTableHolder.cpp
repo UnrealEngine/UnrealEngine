@@ -313,7 +313,7 @@ namespace uba
 	bool DirectoryTableHolder::RegisterNonRootedDir(DirectoryTableOverlay& overlay, StringView dirPath)
 	{
 		UBA_ASSERT(dirPath.Last() != PathSeparator);
-		if (!WriteOverlayDirInLookup(overlay, dirPath.GetPath())) // Create parent dir without any roots
+		if (!WriteOverlayDirInLookupNoLock(overlay, dirPath.GetPath())) // Create parent dir without any roots
 			return false;
 		FileInformation fileInfo;
 		fileInfo.attributes = DefaultDirAttributes();
@@ -355,7 +355,10 @@ namespace uba
 		if (!WriteOverlayEntry(overlay, dirKey, fixedFilePath, fileName, fileInfo, !m_runningRemote))
 			return false;
 		if (IsDirectory(fileInfo.attributes))
-			return WriteOverlayDirInLookup(overlay, filePath);
+		{
+			SCOPED_WRITE_LOCK(overlay.lock, lock);
+			return WriteOverlayDirInLookupNoLock(overlay, filePath);
+		}
 		return true;
 	}
 
@@ -381,14 +384,14 @@ namespace uba
 				WriteDirectoryEntries(dirKey, dirPath);
 			}
 
-			WriteOverlayDirectoryEntriesRecursive(overlay, dirKey, dirPath);
+			WriteOverlayDirectoryEntriesRecursiveNoLock(overlay, dirKey, dirPath);
 		}
 
 		auto& fileOffset = dir.files[CaseInsensitiveFs ? ToStringKeyLower(fileName) : ToStringKey(fileName)];
-		return WriteOverlayEntry(overlay, dirKey, dir, fileName, fileInfo, fileOffset);
+		return WriteOverlayEntryNoLock(overlay, dirKey, dir, fileName, fileInfo, fileOffset);
 	}
 
-	bool DirectoryTableHolder::WriteOverlayEntry(DirectoryTableOverlay& overlay, StringKey dirKey, DirectoryTableOverlay::Dir& dir, StringView fileName, const FileInformation& fileInfo, u32& outFileOffset)
+	bool DirectoryTableHolder::WriteOverlayEntryNoLock(DirectoryTableOverlay& overlay, StringKey dirKey, DirectoryTableOverlay::Dir& dir, StringView fileName, const FileInformation& fileInfo, u32& outFileOffset)
 	{
 		u8 temp[256];
 		BinaryWriter writer(temp, 0, sizeof(temp));
@@ -421,7 +424,7 @@ namespace uba
 		return true;
 	}
 
-	bool DirectoryTableHolder::WriteOverlayDirInLookup(DirectoryTableOverlay& overlay, StringView dirPath)
+	bool DirectoryTableHolder::WriteOverlayDirInLookupNoLock(DirectoryTableOverlay& overlay, StringView dirPath)
 	{
 		UBA_ASSERT(dirPath.Last() != PathSeparator);
 		StringKey dirKey = CaseInsensitiveFs ? ToStringKeyLower(dirPath) : ToStringKey(dirPath);
@@ -448,7 +451,7 @@ namespace uba
 		return true;
 	}
 
-	bool DirectoryTableHolder::WriteOverlayDirectoryEntriesRecursive(DirectoryTableOverlay& overlay, StringKey filePathKey, StringView filePath)
+	bool DirectoryTableHolder::WriteOverlayDirectoryEntriesRecursiveNoLock(DirectoryTableOverlay& overlay, StringKey filePathKey, StringView filePath)
 	{
 		StringView dirPath = filePath.GetPath();
 		if (!dirPath.count)
@@ -463,7 +466,7 @@ namespace uba
 		BinaryWriter writer(temp, 0, sizeof(temp));
 
 		if (!dir.offset)
-			if (!WriteOverlayDirectoryEntriesRecursive(overlay, dirKey, dirPath))
+			if (!WriteOverlayDirectoryEntriesRecursiveNoLock(overlay, dirKey, dirPath))
 				return false;
 
 		auto res = dir.files.try_emplace(filePathKey);
@@ -474,7 +477,7 @@ namespace uba
 		fi.attributes = DefaultDirAttributes();
 		fi.index = ++m_fileIndexCounter;
 		fi.volumeSerialNumber = 1;
-		return WriteOverlayEntry(overlay, dirKey, dir, filePath.GetFileName(), fi, res.first->second);
+		return WriteOverlayEntryNoLock(overlay, dirKey, dir, filePath.GetFileName(), fi, res.first->second);
 	}
 
 	bool DirectoryTableHolder::RegisterCreateFileForWrite(StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes, bool registerRealFile, bool invalidateStorage)

@@ -30,6 +30,7 @@ namespace uba
 		bool useStorage = true;
 		bool downloadDetoursLib = true;
 		bool useDependencyCrawler = false;	// Dependency crawler will go wide and try to prefetch all dependencies needed by the process
+		bool useKnownLocalBinaries = true; // Will use local binaries like sh, ln, cp etc if available
 		Function<void(const ProcessHandle&)> processFinished;
 	};
 
@@ -64,7 +65,6 @@ namespace uba
 		virtual bool ProcessThreadStart(ProcessImpl& process) override;
 		virtual bool CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, const StringView& fileName, const StringKey& fileNameKey, ProcessImpl& process, const ApplicationRules& rules) override;
 		virtual bool DeleteFile(DeleteFileResponse& out, const DeleteFileMessage& msg) override;
-		virtual bool CopyFile(CopyFileResponse& out, const CopyFileMessage& msg) override;
 		virtual bool MoveFile(MoveFileResponse& out, const MoveFileMessage& msg) override;
 		virtual bool Chmod(ChmodResponse& out, const ChmodMessage& msg) override;
 		virtual bool GetFullFileName(GetFullFileNameResponse& out, const GetFullFileNameMessage& msg) override;
@@ -88,7 +88,7 @@ namespace uba
 		struct ModuleInfo;
 
 		bool GetCasKeyForFile(CasKey& out, u32 processId, const StringView& fileName, const StringKey& fileNameKey);
-		bool ReadModules(List<ModuleInfo>& outModules, StringBufferBase& outVirtualApplication, u32 processId, StringView application, StringView workingDir);
+		bool ReadModules(List<ModuleInfo>& outModules, bool& outIsShebang, StringBufferBase& outVirtualApplication, u32 processId, StringView application, StringView workingDir);
 		bool EnsureBinaryFile(StringBufferBase& out, StringBufferBase& outVirtual, u32 processId, StringView fileName, const StringKey& fileNameKey, StringView applicationDir, StringView workingDir, const u8* loaderPaths, u32 loaderPathsSize);
 		bool WriteBinFile(StringBufferBase& out, const StringView& binaryName, const CasKey& casKey, const KeyToString& applicationDir, u32 fileAttributes);
 		bool SendFileSystemOperations(ProcessImpl& process);
@@ -142,6 +142,7 @@ namespace uba
 		bool m_shouldSendTraceToServer = false;
 		bool m_remoteExecutionEnabled = true;
 		bool m_useDependencyCrawler = false;
+		bool m_useKnownLocalBinaries = true;
 		
 		Atomic<const tchar*> m_terminationReason = nullptr;
 		Atomic<u64> m_terminationTime = 0;

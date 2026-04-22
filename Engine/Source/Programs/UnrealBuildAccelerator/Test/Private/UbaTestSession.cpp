@@ -42,7 +42,7 @@ namespace uba
 		sessionServerInfo.readIntermediateFilesCompressed = true;
 		sessionServerInfo.Apply(config);
 
-		#if UBA_DEBUG
+		#if UBA_DEBUG_LOG_ENABLED
 		sessionServerInfo.logToFile = true;
 		#endif
 
