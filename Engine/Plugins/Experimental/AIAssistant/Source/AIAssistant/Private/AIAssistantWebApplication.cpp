@@ -132,7 +132,7 @@ namespace UE::AIAssistant
 				}
 				if (!(IsAvailable.HasValue() && IsAvailable.GetValue()))
 				{
-					UE_LOGF(LogAIAssistant, Warning, "Assistant not available, resetting...");
+					UE_LOGF(LogAIAssistant, Display, "Assistant not available, resetting...");
 					This->ResetState();
 					return;
 				}
