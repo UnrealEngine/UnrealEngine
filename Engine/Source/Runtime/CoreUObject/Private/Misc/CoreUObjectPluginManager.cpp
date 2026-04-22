@@ -267,7 +267,13 @@ namespace UE::CoreUObject::Private
 
 			const int32 OmittedCount = FMath::Max(0, LeakedPackages.Num() - PackagesToSearchFor.Num());
 			UE_LOGF(PluginHandlerLog, Display, "Searching for references to %d leaked packages (%d omitted for speed)", LeakedPackages.Num(), OmittedCount);
-			FReferenceChainSearch::FindAndPrintStaleReferencesToObjects(MakeArrayView((UObject**)PackagesToSearchFor.GetData(), PackagesToSearchFor.Num()), Options);
+			TArray<FString> ReferenceChains = FReferenceChainSearch::FindAndPrintStaleReferencesToObjects(MakeArrayView((UObject**)PackagesToSearchFor.GetData(), PackagesToSearchFor.Num()), Options);
+
+			IPluginManager& Manager = IPluginManager::Get();
+			if (Manager.OnLeakedPackagesFound().IsBound())
+			{
+				Manager.OnLeakedPackagesFound().Broadcast(PackageCountPerMountPoint);
+			}
 
 			for (UObject* Object : ObjectsThatHadStandaloneCleared)
 			{
