@@ -1363,6 +1363,12 @@ bool FPluginManager::GetPreloadBinaries()
 	return bPreloadedBinaries;
 }
 
+FPluginManager::FLeakedPackagesFoundEvent& FPluginManager::OnLeakedPackagesFound()
+{
+	return LeakedPackagesFoundEvent;
+}
+
+
 #if READ_TARGET_ENABLED_PLUGINS_FROM_RECEIPT
 static TUniquePtr<FTargetReceipt> FindMatchingTargetFile (const FString& ReceiptWildcard)
 {

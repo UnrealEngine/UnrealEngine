@@ -249,6 +249,7 @@ public:
 	virtual void SetBinariesRootDirectories(const FString& EngineBinariesRootDir, const FString& ProjectBinariesRootDir) override;
 	virtual void SetPreloadBinaries() override;
 	virtual bool GetPreloadBinaries() override;
+	virtual FLeakedPackagesFoundEvent& OnLeakedPackagesFound() override;
 
 	void GetExplanationForUnavailablePackage(const FName& UnavailablePackageName, FStringBuilderBase& InOutExplanation) override;
 
@@ -430,6 +431,9 @@ private:
 
 	FString EngineBinariesRootDir;
 	FString ProjectBinariesRootDir;
+
+	/** The callback that is called from within the PluginHandler when leaked packages are found */
+	FLeakedPackagesFoundEvent LeakedPackagesFoundEvent;
 };
 
 

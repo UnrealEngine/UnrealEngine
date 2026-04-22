@@ -650,6 +650,13 @@ public:
 	UE_INTERNAL virtual void SuppressPluginUnloadGC() = 0;
 	UE_INTERNAL virtual void ResumePluginUnloadGC() = 0;
 
+	/**
+	 * Callback for when leaked packages in plugins have been found after unmount.
+	 */
+	using FLeakedPackageCountPerPluginMap = TMap<FString, int32>;
+	DECLARE_EVENT_OneParam(IPluginManager, FLeakedPackagesFoundEvent, const FLeakedPackageCountPerPluginMap& /*LeakedPackageCountPerPlugin*/);
+	virtual FLeakedPackagesFoundEvent& OnLeakedPackagesFound() = 0;
+
 public:
 
 	/**
