@@ -91,7 +91,27 @@ bool VerifySamplerType(EShaderPlatform ShaderPlatform, const ITargetPlatform* Ta
 	{
 		SamplerType = GetSamplerTypeForTexture(Texture, !bIsVirtualTextured);
 	}
-		
+
+	// Textures whose SRGB flag is updated at runtime (e.g. UMediaTexture driven by the
+	// currently playing sample) should accept Color and LinearColor sampler types
+	// interchangeably. Otherwise the load-time default can mismatch an authored sampler
+	// before any playback has occurred and cause the material to fail compile.
+	if (Texture->HasRuntimeVariableSRGB())
+	{
+		auto IsColorOrLinearColorFn = [](EMaterialSamplerType Type)
+		{
+			return Type == SAMPLERTYPE_Color
+				|| Type == SAMPLERTYPE_LinearColor
+				|| Type == SAMPLERTYPE_VirtualColor
+				|| Type == SAMPLERTYPE_VirtualLinearColor;
+		};
+
+		if (IsColorOrLinearColorFn(CorrectSamplerType) && IsColorOrLinearColorFn(SamplerType))
+		{
+			return true;
+		}
+	}
+
 	return VerifySamplerType(Texture->GetPathName(), CorrectSamplerType, Texture->SRGB, SamplerType, OutErrorMessage);
 }
 
