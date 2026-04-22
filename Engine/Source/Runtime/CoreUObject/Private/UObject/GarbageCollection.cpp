@@ -6641,7 +6641,6 @@ void UE::GC::MarkNativeStructAsReachable(Verse::VNativeStruct* NativeStruct)
 }
 #endif
 
-UE_AUTORTFM_ALWAYS_OPEN
 void UObjectBase::MarkAsReachable() const
 {
 	// It is safe to perform mark as reachable in the open - the worst case is that we'll mark an object reachable that
@@ -6663,7 +6662,6 @@ void UObjectBase::ReleaseRef() const
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-UE_AUTORTFM_ALWAYS_OPEN
 void UObject::VerseMarkAsReachable() const
 {
 	::MarkAsReachable</*bIsVerse*/ true>(this);

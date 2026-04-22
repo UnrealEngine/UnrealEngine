@@ -134,7 +134,7 @@ public:
 	static COREUOBJECT_API UGCObjectReferencer* GGCObjectReferencer;
 
 	/** Initializes the global object referencer and adds it to the root set. */
-	static COREUOBJECT_API void StaticInit();
+	AUTORTFM_OPEN static COREUOBJECT_API void StaticInit();
 
 	/**
 	 * Tells the global object that forwards AddReferencedObjects calls on to objects

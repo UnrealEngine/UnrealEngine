@@ -30,7 +30,6 @@ void FUObjectAllocator::DisablePersistentAllocator()
  * @param bAllowPermanent if true, allow allocation in the permanent object pool, if it fits
  * @return newly allocated UObjectBase (not really a UObjectBase yet, no constructor-like thing has been called).
  */
-UE_AUTORTFM_ALWAYS_OPEN
 UObjectBase* FUObjectAllocator::AllocateUObject(int32 Size, int32 Alignment, bool bAllowPermanent, int32 OffsetToObject)
 {
 	void* Result = nullptr;

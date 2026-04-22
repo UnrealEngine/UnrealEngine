@@ -30,7 +30,7 @@ public:
 	 * @param OffsetToObject offset of where the UObjectBase* starts. Should be a positive value to create memory in front of returned pointer
 	 * @return newly allocated UObjectBase (not really a UObjectBase yet, no constructor like thing has been called).
 	 */
-	COREUOBJECT_API UObjectBase* AllocateUObject(int32 Size, int32 Alignment, bool bAllowPermanent, int32 OffsetToObject = 0);
+	AUTORTFM_OPEN COREUOBJECT_API UObjectBase* AllocateUObject(int32 Size, int32 Alignment, bool bAllowPermanent, int32 OffsetToObject = 0);
 
 	/**
 	 * Returns a UObjectBase to the free store, unless it is in the permanent object pool

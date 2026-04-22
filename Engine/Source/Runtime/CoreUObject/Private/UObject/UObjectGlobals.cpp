@@ -3867,7 +3867,6 @@ void UObject::PostInitProperties()
 
 // Construct the UObject in the open with AutoRTFM sanitizer disabled as UObjects can be 
 // reconstructed, and the re-initialization of the object can upset the AutoRTFM sanitizer.
-UE_AUTORTFM_ALWAYS_OPEN_NO_SANITIZER
 UObject::UObject()
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -3886,7 +3885,6 @@ UObject::UObject()
 
 // Construct the UObject in the open with AutoRTFM sanitizer disabled as UObjects can be 
 // reconstructed, and the re-initialization of the object can upset the AutoRTFM sanitizer.
-UE_AUTORTFM_ALWAYS_OPEN_NO_SANITIZER
 UObject::UObject(const FObjectInitializer& ObjectInitializer)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE

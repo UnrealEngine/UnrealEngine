@@ -719,7 +719,6 @@ UClass* GetTopMostNonNativeClass(UClass* Class, bool bAllowReturnNativeClass)
 #include "HAL/ThreadHeartBeat.h"
 #include "HAL/ThreadManager.h"
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FScopeCycleCounterUObject::ReportHitch()
 {
 	float Delta = float(FGameThreadHitchHeartBeat::Get().GetCurrentTime() - FGameThreadHitchHeartBeat::Get().GetFrameStartTime()) * 1000.0f;

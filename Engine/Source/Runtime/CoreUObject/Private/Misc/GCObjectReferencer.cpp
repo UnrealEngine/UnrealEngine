@@ -275,7 +275,6 @@ UGCObjectReferencer* FGCObject::GGCObjectReferencer = nullptr;
 // works around a Linux/.so undefined typeinfo link error for plugins using -frtti
 const TCHAR* FGCObject::UnknownGCObjectName = UE::GC::UnknownGCObjectName.GetData();
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FGCObject::StaticInit()
 {
 	if (GGCObjectReferencer == nullptr)

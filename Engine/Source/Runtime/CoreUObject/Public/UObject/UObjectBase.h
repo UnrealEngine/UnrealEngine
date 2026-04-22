@@ -182,7 +182,7 @@ private:
 	 * @param InInternalIndex already allocated internal index to use, negative value means allocate a new index
 	 * @param InSerialNumber already allocated serial number to re-use
 	 */
-	COREUOBJECT_API void AddObject(FName Name, EInternalObjectFlags InSetInternalFlags, int32 InInternalIndex = -1, int32 InSerialNumber = 0, FRemoteObjectId InRemoteId = FRemoteObjectId());
+	AUTORTFM_OPEN COREUOBJECT_API void AddObject(FName Name, EInternalObjectFlags InSetInternalFlags, int32 InInternalIndex = -1, int32 InSerialNumber = 0, FRemoteObjectId InRemoteId = FRemoteObjectId());
 
 	/**
 	 * Checks to see if the object appears to be valid when being destroyed
@@ -262,7 +262,7 @@ public:
 	/**
 	 * Marks the object as Reachable if it's currently marked as MaybeUnreachable by incremental GC.
 	*/
-	COREUOBJECT_API void MarkAsReachable() const;
+	AUTORTFM_OPEN COREUOBJECT_API void MarkAsReachable() const;
 
 	/** Increments ref-count on the object. Should always be paired with RAII (i.e. TStrongObjectPtr). */
 	COREUOBJECT_API void AddRef() const;

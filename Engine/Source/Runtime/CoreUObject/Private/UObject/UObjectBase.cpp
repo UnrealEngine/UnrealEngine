@@ -247,7 +247,6 @@ void UObjectBase::DeferredRegister(UClass *UClassStaticClass, const TCHAR* Packa
  *
  * @param Name name to assign to this uobject
  */
-UE_AUTORTFM_ALWAYS_OPEN
 void UObjectBase::AddObject(FName InName, EInternalObjectFlags InSetInternalFlags, int32 InInternalIndex, int32 InSerialNumber, FRemoteObjectId InRemoteId)
 {
 	new (&NamePrivate) FNameAndObjectHashIndex(InName); // Overwrite potentially compiled-in string

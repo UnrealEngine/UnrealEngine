@@ -103,20 +103,20 @@ public:
 	typedef UObject WithinClass;
 
 	/** Default constructor */
-	COREUOBJECT_API UObject();
+	AUTORTFM_OPEN_NO_SANITIZE COREUOBJECT_API UObject();
 
 	/** 
 	 *  Constructor that takes an ObjectInitializer. 
 	 *  Typically not needed, but can be useful for class hierarchies that support
 	 *  optional subobjects or subobject class overriding
 	 */
-	COREUOBJECT_API UObject(const FObjectInitializer& ObjectInitializer);
+	AUTORTFM_OPEN_NO_SANITIZE COREUOBJECT_API UObject(const FObjectInitializer& ObjectInitializer);
 
 	/** DO NOT USE. This constructor is for internal usage only for statically-created objects. */
-	COREUOBJECT_API UObject(EStaticConstructor, EObjectFlags InFlags);
+	AUTORTFM_OPEN COREUOBJECT_API UObject(EStaticConstructor, EObjectFlags InFlags);
 
 	/** DO NOT USE. This constructor is for internal usage only for hot-reload purposes. */
-	COREUOBJECT_API UObject(FVTableHelper& Helper);
+	AUTORTFM_OPEN COREUOBJECT_API UObject(FVTableHelper& Helper);
 
 #if UE_WITH_CONSTINIT_UOBJECT
 	explicit consteval UObject(UE::CodeGen::ConstInit::FObjectParams InParams)
@@ -788,7 +788,7 @@ public:
 	/**
 	* Coming from verse, marks the object as Reachable if it's currently marked as MaybeUnreachable by incremental GC.
 	*/
-	COREUOBJECT_API void VerseMarkAsReachable() const;
+	AUTORTFM_OPEN COREUOBJECT_API void VerseMarkAsReachable() const;
 #endif
 
 	/**

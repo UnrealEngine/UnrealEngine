@@ -5890,7 +5890,7 @@ struct FPropertyValueFlagsAnnotation
 using FPropertyValueFlagsAnnotationStore = FUObjectAnnotationSparse<FPropertyValueFlagsAnnotation, /*bAutoRemove*/ true>;
 
 template <EPropertyValueFlags Flags>
-UE_AUTORTFM_ALWAYS_OPEN FPropertyValueFlagsAnnotationStore& GetPropertyValueFlagsAnnotations()
+AUTORTFM_OPEN FPropertyValueFlagsAnnotationStore& GetPropertyValueFlagsAnnotations()
 {
 	static FPropertyValueFlagsAnnotationStore Annotations;
 	return Annotations;
