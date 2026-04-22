@@ -194,9 +194,18 @@ void SPCGEditorViewport::SetupScene(const TArray<UObject*>& InResources, const F
 		FocusBounds = MoveTemp(SceneSetupParams.FocusBounds);
 		FocusOrthoZoom = SceneSetupParams.FocusOrthoZoom;
 
-		if (IsAutoFocusViewportChecked())
+		if (bPendingViewportReset)
 		{
-			OnFocusViewportToSelection();
+			if (SceneSetupParams.PreferredViewportType.IsSet())
+			{
+				EditorViewportClient->SetViewportType(SceneSetupParams.PreferredViewportType.GetValue());
+			}
+			if (IsAutoFocusViewportChecked())
+			{
+				OnFocusViewportToSelection();
+			}
+			
+			bPendingViewportReset = false;
 		}
 
 		EditorViewportClient->Invalidate();
@@ -205,12 +214,24 @@ void SPCGEditorViewport::SetupScene(const TArray<UObject*>& InResources, const F
 	OnSetupScene();
 }
 
+void SPCGEditorViewport::OnNewNodeInspected()
+{
+	bPendingViewportReset = true;
+}
+
 void SPCGEditorViewport::ResetScene()
 {
 	check(EditorViewportClient.IsValid());
 	check(AdvancedPreviewScene.IsValid());
 
-	EditorViewportClient->Reset();
+	if (bPendingViewportReset)
+	{
+		EditorViewportClient->Reset();
+	}
+	else
+	{
+		EditorViewportClient->Invalidate();
+	}
 
 	if (FPreviewSceneProfile* Profile = AdvancedPreviewScene->GetCurrentProfile())
 	{

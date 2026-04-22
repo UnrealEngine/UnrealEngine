@@ -865,6 +865,12 @@ void SPCGEditorGraphAttributeListView::SetNodeBeingInspected(UPCGEditorGraphNode
 	bIsLocked = false;
 
 	bPCGEditorGraphNodeChanged = true;
+
+	if (ViewportWidget.IsValid())
+	{
+		ViewportWidget->OnNewNodeInspected();
+	}
+
 	RequestRefresh();
 }
 
