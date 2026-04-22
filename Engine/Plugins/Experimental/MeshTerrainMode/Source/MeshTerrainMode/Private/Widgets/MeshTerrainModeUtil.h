@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Framework/Commands/UIAction.h"
 #include "Widgets/SCompoundWidget.h"
 
 class UInteractiveTool;
@@ -34,6 +35,8 @@ namespace UE::MeshTerrain
 		FText PropertyName;
 		TSharedRef<SWidget> WidgetRepresentation;
 	};
+	
+	DECLARE_DELEGATE_RetVal_FiveParams(bool, FGetQuickPropertyCustomization, FProperty*, UObject*, TArray<FPropertyWidget>&, UInteractiveTool*, EQuickPropertyDisplay);
 
 	/** FModelingQuickPropertyCustomizations */
 	class FModelingQuickPropertyCustomizations
@@ -42,18 +45,18 @@ namespace UE::MeshTerrain
 			FModelingQuickPropertyCustomizations() { };
 
 			// return a map containing all the Modeling Quick Property registered customizations
-			TMap<UClass*, TFunction<bool(FProperty*, UObject*, TArray<FPropertyWidget>&, UInteractiveTool*, EQuickPropertyDisplay)>> GetCustomizations() { return Customizations; }
+			TMap<UClass*, FGetQuickPropertyCustomization> GetCustomizations() { return Customizations; }
 
 			// return a map containing all the Modeling Quick Property registered boolean customizations
 			TMap<FName, TAttribute<const FSlateBrush*>> GetBoolCustomizations() { return BoolCustomizations; }
 
 			// register a customization function to a tool
-			void RegisterQuickPropertyCustomization(UClass* ToolClass, const TFunction<bool(FProperty*, UObject*, TArray<FPropertyWidget>&, UInteractiveTool*, EQuickPropertyDisplay)>& ToolCustomizationFunc)
+			void RegisterQuickPropertyCustomization(UClass* ToolClass, FGetQuickPropertyCustomization CustomizationDelegate)
 			{
 				// ensure the provided customization func is not null before registering
-				if (ToolCustomizationFunc)
+				if (CustomizationDelegate.IsBound())
 				{
-					Customizations.Add(ToolClass, ToolCustomizationFunc);
+					Customizations.Add(ToolClass, CustomizationDelegate);
 				}
 			}
 
@@ -65,7 +68,7 @@ namespace UE::MeshTerrain
 
 		private: 
 			// maps tool class to its customization function
-			TMap<UClass*, TFunction<bool(FProperty*, UObject*, TArray<FPropertyWidget>&, UInteractiveTool*, EQuickPropertyDisplay DisplayType)>> Customizations;
+			TMap<UClass*, FGetQuickPropertyCustomization> Customizations;
 
 			// maps boolean property names to their intended slate brush overrides
 			TMap<FName, TAttribute<const FSlateBrush*>> BoolCustomizations;
@@ -80,7 +83,7 @@ namespace UE::MeshTerrain
 		UInteractiveTool* ActiveTool,
 		TMap<int, TArray<FPropertyWidget>>& PriorityToWidgets,
 		const TFunction<void(FProperty* Prop, UObject* PropListOwner, TArray<FPropertyWidget>& Widgets)>& HandlePropsFunc,
-		TMap<UClass*, TFunction<bool(FProperty*, UObject*, TArray<FPropertyWidget>&, UInteractiveTool*, EQuickPropertyDisplay)>> Customizations,
+		TMap<UClass*, FGetQuickPropertyCustomization> Customizations,
 		const EQuickPropertyDisplay CustomizationDisplayType = EQuickPropertyDisplay::WidgetAndLabel);
 
 	/* Standard Widget Creation */
@@ -102,7 +105,8 @@ namespace UE::MeshTerrain
 
 	// appends a Widget representing the BrushSize property to the provided Array - including world/adaptive size toggle
 	bool CreateBrushSizeToggleWidget(FProperty* Prop, UObject* PropListOwner, TArray<FPropertyWidget>& WidgetsToAdd,
-		UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetAndLabel);
+		UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetAndLabel,
+		FIsActionButtonVisible PressureButtonVisible = nullptr);
 
 	// appends a Widget representing the Alpha property to the provided Array
 	bool CreateAlphaWidget(FProperty* AlphaProperty, UObject* PropListOwner, TArray<FPropertyWidget>& WidgetsToAdd,
@@ -110,11 +114,13 @@ namespace UE::MeshTerrain
 
 	// appends a Widget representing the Strength property to the provided Array
 	bool CreateStrengthWidget(FProperty* StrengthProperty, UObject* PropListOwner, TArray<FPropertyWidget>& WidgetsToAdd,
-		UInteractiveTool* Tool, EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetAndLabel);
+		UInteractiveTool* Tool, EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetAndLabel,
+		FIsActionButtonVisible PressureButtonVisible = nullptr);
 	
 	// appends a Widget representing the BrushSize property to the provided Array - only including slider and pressure sensitivity toggle
 	bool CreateBrushSizeWidget(FProperty* Prop, UObject* PropListOwner, TArray<FPropertyWidget>& WidgetsToAdd,
-		UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetAndLabel);
+		UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetAndLabel,
+		FIsActionButtonVisible PressureButtonVisible = nullptr);
 
 	// appends a Widget representing the BrushRadius property to the provided Array - only including slider
 	bool CreateBrushRadiusWidget(FProperty* Prop, UObject* PropListOwner, TArray<FPropertyWidget>& WidgetsToAdd,
