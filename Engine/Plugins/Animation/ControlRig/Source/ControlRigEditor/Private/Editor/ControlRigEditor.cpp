@@ -2859,7 +2859,7 @@ void FControlRigBaseEditor::HandleViewportCreated(const TSharedRef<class IPerson
 		ChangeShapeTransformNotificationOptions
 	);
 
-	UE::ControlRigEditor::PopulateControlRigViewportToolbarControlRigSubmenu("AnimationEditor.ViewportToolbar");
+	UE::ControlRigEditor::PopulateControlRigViewportToolbarControlRigSubmenu();
 
 	auto GetBorderColorAndOpacity = [this]()
 	{

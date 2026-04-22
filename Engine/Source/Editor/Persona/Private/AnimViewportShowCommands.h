@@ -12,10 +12,12 @@
 
 class FUICommandInfo;
 
+#define UE_API PERSONA_API
+
 /**
  * Class containing commands for persona viewport show actions
  */
-class FAnimViewportShowCommands : public TCommands<FAnimViewportShowCommands>
+class UE_API FAnimViewportShowCommands : public TCommands<FAnimViewportShowCommands>
 {
 public:
 	FAnimViewportShowCommands() 
@@ -175,3 +177,5 @@ public:
 	/** Registers our commands with the binding system */
 	virtual void RegisterCommands() override;
 };
+
+#undef UE_API

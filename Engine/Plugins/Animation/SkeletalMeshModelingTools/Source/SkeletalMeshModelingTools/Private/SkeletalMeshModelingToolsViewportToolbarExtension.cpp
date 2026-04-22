@@ -2,6 +2,8 @@
 
 #include "SkeletalMeshModelingToolsViewportToolbarExtension.h"
 
+#include "Editor/Persona/Private/AnimViewportShowCommands.h"
+#include "Editor/Persona/Private/ViewportToolbar/AnimationEditorMakeShowBonesMenuSection.h"
 #include "ISkeletalMeshEditor.h"
 #include "ModelingToolsEditorModeStyle.h"
 #include "ModelingToolsManagerActions.h"
@@ -98,7 +100,7 @@ namespace UE::SkeletalMeshModelingTools
 		}
 
 		/** Adds the skeletal mesh menu to the toolbar */
-		void CreateSkeletalMeshEditorMenu(
+		void CreateSkeletalMeshEditorViewportToolbarMenu(
 			const TSharedRef<FUICommandList>& InCommandList, 
 			UToolMenu& InOutPersonaViewportToolbar)
 		{
@@ -111,24 +113,38 @@ namespace UE::SkeletalMeshModelingTools
 					{
 						if (const TSharedPtr<FUICommandList> CommandList = WeakCommandList.Pin())
 						{
-							FToolMenuSection& SkeletalMeshEditorSection =
-								SubMenu->FindOrAddSection(
-									"SkeletalMeshEditor",
-									LOCTEXT("SkeletalMeshEditorLabel", "Local Rotation Axes"));
+							// Local Rotation Axes section
+							{
+								FToolMenuSection& SkeletalMeshEditorSection =
+									SubMenu->FindOrAddSection(
+										"SkeletalMeshEditor",
+										LOCTEXT("SkeletalMeshEditorLabel", "Local Rotation Axes"));
 
-							const FSkeletalMeshModelingToolsCommands& Commands = FSkeletalMeshModelingToolsCommands::Get();
+								const FSkeletalMeshModelingToolsCommands& Commands = FSkeletalMeshModelingToolsCommands::Get();
 
-							SkeletalMeshEditorSection.AddMenuEntryWithCommandList(Commands.ToggleShowAllLocalRotationAxes, WeakCommandList.Pin());
+								SkeletalMeshEditorSection.AddMenuEntryWithCommandList(Commands.ToggleShowAllLocalRotationAxes, WeakCommandList.Pin());
 
-							SkeletalMeshEditorSection.AddEntry(FToolMenuEntry::InitWidget(
-								"AxisLength",
-								MakeAxisLengthWidget(),
-								LOCTEXT("SkeletalMeshEditorLocalRotationAxesLength", "Axes Length")));
-								
-							SkeletalMeshEditorSection.AddEntry(FToolMenuEntry::InitWidget(
-								"AxisThickness",
-								MakeAxisThicknessWidget(),
-								LOCTEXT("SkeletalMeshEditorLocalRotationAxesThickness", "Axes Thickness")));
+								SkeletalMeshEditorSection.AddEntry(FToolMenuEntry::InitWidget(
+									"AxisLength",
+									MakeAxisLengthWidget(),
+									LOCTEXT("SkeletalMeshEditorLocalRotationAxesLength", "Axes Length")));
+
+								SkeletalMeshEditorSection.AddEntry(FToolMenuEntry::InitWidget(
+									"AxisThickness",
+									MakeAxisThicknessWidget(),
+									LOCTEXT("SkeletalMeshEditorLocalRotationAxesThickness", "Axes Thickness")));
+							}
+
+							// Show bones section
+							{
+								using namespace UE::Persona::ViewportToolbar;
+
+								const EShowBonesMenuEntryFlags ShowFlags =
+									EShowBonesMenuEntryFlags::DrawAll |
+									EShowBonesMenuEntryFlags::DrawNone;
+
+								MakeShowBonesMenuSection(SubMenu, ShowFlags);
+							}
 						}
 					})
 				);
@@ -347,7 +363,7 @@ namespace UE::SkeletalMeshModelingTools
 		UToolMenu* const PersonaViewportToolbar = UToolMenus::Get()->ExtendMenu("AnimationEditor.ViewportToolbar");
 		if (ensureMsgf(PersonaViewportToolbar, TEXT("Cannot find the the persona viewport toolbar, cannot extend menus")))
 		{
-			SkeletalMeshEditorMenu::CreateSkeletalMeshEditorMenu(CommandList, *PersonaViewportToolbar);
+			SkeletalMeshEditorMenu::CreateSkeletalMeshEditorViewportToolbarMenu(CommandList, *PersonaViewportToolbar);
 			TransformMenuExtension::ExtendTransformMenu(EdMode, CommandList, *PersonaViewportToolbar);
 		}
 	}
