@@ -216,7 +216,7 @@ bool FWebMMediaTextureSample::Convert(FRHICommandListImmediate& RHICmdList, FTex
 			ImagePlanes.VpxColorSpace == 5 ? (ImagePlanes.VpxFullRange ? MediaShaders::YuvToRgbRec2020Unscaled : MediaShaders::YuvToRgbRec2020Scaled) :
 				ImagePlanes.VpxColorSpace == 1 ? (ImagePlanes.VpxFullRange ? MediaShaders::YuvToRgbRec601Unscaled : MediaShaders::YuvToRgbRec601Scaled) :
 				(ImagePlanes.VpxFullRange ? MediaShaders::YuvToRgbRec709Unscaled : MediaShaders::YuvToRgbRec709Scaled),
-			ImagePlanes.BytesPerPixel[0] == 1 ? MediaShaders::YUVOffset8bits : MediaShaders::YUVOffset10bits,
+			ImagePlanes.BytesPerPixel[0] == 1 ? (ImagePlanes.VpxFullRange ? MediaShaders::YUVOffsetNoScale8bits : MediaShaders::YUVOffset8bits) : (ImagePlanes.VpxFullRange ? MediaShaders::YUVOffsetNoScale10bits : MediaShaders::YUVOffset10bits),
 			true,
 			ImagePlanes.BytesPerPixel[0] == 1 ? 1.0f : 64.0f);
 
