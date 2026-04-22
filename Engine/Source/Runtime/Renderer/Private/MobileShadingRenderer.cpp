@@ -262,9 +262,12 @@ static void RenderOpaqueFX(
 	TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> MobileSceneTexturesUniformBuffer)
 {
 	// Notify the FX system that opaque primitives have been rendered and we now have a valid depth buffer.
-	if (FXSystem && Views.Num() > 0)
+	if (FXSystem)
 	{
-		FXSystem->PostRenderOpaque(GraphBuilder, Views, SceneUniformBuffer, true /*bAllowGPUParticleUpdate*/);
+		if (Views.Num() > 0)
+		{
+			FXSystem->PostRenderOpaque(GraphBuilder, Views, SceneUniformBuffer, true /*bAllowGPUParticleUpdate*/);
+		}
 
 		if (FGPUSortManager* GPUSortManager = FXSystem->GetGPUSortManager())
 		{
@@ -1873,6 +1876,17 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 						}
 					}
 				}
+			}
+		}
+	}
+	else // !bRendererOutputFinalSceneColor
+	{
+		// We need to call the GPU sort manager to reset the indirect draw buffers, etc, that were used in the depth only pass
+		if (FXSystem)
+		{
+			if (FGPUSortManager* GPUSortManager = FXSystem->GetGPUSortManager())
+			{
+				GPUSortManager->OnPostRenderOpaque(GraphBuilder);
 			}
 		}
 	}
