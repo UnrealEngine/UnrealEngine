@@ -499,6 +499,19 @@ namespace uba
 				conn.m_server.PushWorker(worker);
 				return false;
 			}
+
+			// If the connection is being shut down, don't dispatch new work. A client can
+			// drop connection at any time, so the local lifecycle must already tolerate
+			// un-drained bytes. Recycling the worker (instead of bumping m_activeWorkerCount)
+			// lets EndStop() unblock as soon as already-running workers finish, rather than
+			// waiting on every late message — typically SendFileToServer pushes for processes
+			// we just cancelled.
+			if (conn.m_shouldDisconnect)
+			{
+				conn.m_server.PushWorker(worker);
+				return true;
+			}
+
 			auto& wc = *worker->m_context;
 
 			conn.m_client->sendBytes += wc.dataSize;

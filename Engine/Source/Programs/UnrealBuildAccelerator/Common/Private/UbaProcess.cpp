@@ -2835,8 +2835,39 @@ namespace uba
 
 		if (cancel)
 		{
-			if (m_nativeProcessId)
-				kill((pid_t)m_nativeProcessId, -1);
+			// Grandchildren are not our direct OS child; waitpid would return ECHILD.
+			// Their teardown is driven by their own parent process via the detour cancel event.
+			// PR_SET_CHILD_SUBREAPER means reparented orphans land on the Session's final drain.
+			if (m_nativeProcessId && m_parentProcess == nullptr)
+			{
+				kill((pid_t)m_nativeProcessId, SIGTERM);
+
+				int status = 0;
+				bool reaped = false;
+				for (int i = 0; i < 50 && !reaped; ++i) // poll ~500ms for graceful exit
+				{
+					pid_t r = waitpid((pid_t)m_nativeProcessId, &status, WNOHANG);
+					if (r == (pid_t)m_nativeProcessId)
+						reaped = true;
+					else if (r == -1)
+						break; // ECHILD or error: nothing for us to reap
+					else
+						Sleep(10);
+				}
+				if (!reaped)
+				{
+					kill((pid_t)m_nativeProcessId, SIGKILL);
+					if (waitpid((pid_t)m_nativeProcessId, &status, 0) == (pid_t)m_nativeProcessId)
+						reaped = true;
+				}
+				if (reaped)
+				{
+					if (WIFEXITED(status))
+						m_nativeProcessExitCode = WEXITSTATUS(status);
+					else if (WIFSIGNALED(status))
+						m_nativeProcessExitCode = WTERMSIG(status);
+				}
+			}
 			return m_nativeProcessExitCode;
 		}
 

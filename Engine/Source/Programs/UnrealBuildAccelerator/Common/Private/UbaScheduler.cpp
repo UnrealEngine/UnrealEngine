@@ -299,7 +299,7 @@ namespace uba
 		m_updateThread.Start([this]() { ThreadLoop(); return 0; }, TC("UbaSchedLoop"));
 	}
 
-	void Scheduler::Stop()
+	void Scheduler::Stop(bool leakMemory)
 	{
 		m_loop = false;
 		m_cancelled = true;
@@ -342,8 +342,11 @@ namespace uba
 			for (auto& entry : m_processEntries)
 			{
 				UBA_ASSERTF(entry.runStatus > RunStatus_Running, TC("Found process in queue/running state when stopping scheduler. (%u)"), u32(entry.runStatus));
-				ProcessLink::DeleteAll(entry.firstDependent);
-				delete entry.info;
+				if (!leakMemory)
+				{
+					ProcessLink::DeleteAll(entry.firstDependent);
+					delete entry.info;
+				}
 			}
 			m_processEntries.clear();
 			m_session.SetOuterScheduler(nullptr);
