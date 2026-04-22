@@ -1959,7 +1959,7 @@ const IssuePanelNew: React.FC = () => {
       backend.getJobArtifactsV2(undefined, [`issue:${issueId}`])
          .then(resp => {
             if (cancelled) return;
-            const rca = (resp.artifacts ?? []).find(a => a.type === "build-health-rca");
+            const rca = (resp.artifacts ?? []).filter(a => a.type === "build-health-rca").sort((a, b) => b.id.localeCompare(a.id))[0];
             if (rca) setRcaArtifactId(rca.id);
          })
          .catch(() => { /* best-effort probe; absence just hides the tab */ });
