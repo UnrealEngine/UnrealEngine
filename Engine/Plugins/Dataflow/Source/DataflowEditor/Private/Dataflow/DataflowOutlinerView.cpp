@@ -1,17 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowOutlinerView.h"
+
+#include "Compatibility/SceneOutlinerTedsBridge.h"
 #include "Dataflow/DataflowEditorPreviewSceneBase.h"
 #include "Dataflow/DataflowOutlinerMode.h"
-#include "TedsOutlinerImpl.h"
-#include "TedsOutlinerFilter.h"
-#include "Compatibility/SceneOutlinerTedsBridge.h"
 #include "Dataflow/DataflowContent.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/Queries/Description.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "TedsOutlinerImpl.h"
+#include "TedsOutlinerItem.h"
+#include "TedsOutlinerFilter.h"
 
 #define LOCTEXT_NAMESPACE "DataflowOutlinerView"
 
@@ -54,6 +57,28 @@ TSharedPtr<ISceneOutliner> FDataflowOutlinerView::CreateWidget()
 	InitOptions.FilterBarOptions.bHasFilterBar = true;
 	InitOptions.bShowTransient = false;
 	InitOptions.OutlinerIdentifier = "DataflowOutliner";
+
+	// Make sure we hide component that have the Hidden flag set ( ie: UCLASS(Hidden) )
+	InitOptions.Filters->AddFilterPredicate<UE::Editor::Outliner::FTedsOutlinerTreeItem>(
+		UE::Editor::Outliner::FTedsOutlinerTreeItem::FFilterPredicate::CreateLambda(
+			[](const UE::Editor::DataStorage::RowHandle RowHandle)
+			{
+				using namespace UE::Editor::DataStorage;
+				if (const ICoreProvider* Storage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName))
+				{
+					if (const FTypedElementUObjectColumn* Col = Storage->GetColumn<FTypedElementUObjectColumn>(RowHandle))
+					{
+						if (const UObject* Obj = Col->Object.Get())
+						{
+							return !Obj->GetClass()->HasAnyClassFlags(CLASS_Hidden);
+						}
+					}
+				}
+				return true;
+			}),
+		FSceneOutlinerFilter::EDefaultBehaviour::Pass
+	);
+
 	
 	UE::Editor::Outliner::FTedsOutlinerParams Params(nullptr);
 	Params.QueryDescription = RowQueryDescription;
