@@ -1614,10 +1614,12 @@ namespace Audio
 				{
 					WetLevelMod.ProcessControl(WetModBaseDb);
 					TargetWetLevel = WetLevelMod.GetValue();
+					CachedWetLevelModValue = TargetWetLevel;
 				}
 				else
 				{
 					TargetWetLevel = Audio::ConvertToLinear(WetModBaseDb);
+					CachedWetLevelModValue = TargetWetLevel;
 				}
 
 				TargetWetLevel *= WetLevelModifier;
@@ -1731,10 +1733,12 @@ namespace Audio
 		{
 			VolumeMod.ProcessControl(VolumeModBaseDb);
 			TargetOutputVolume = VolumeMod.GetValue();
+			CachedVolumeModValue = TargetOutputVolume;
 		}
 		else
 		{
 			TargetOutputVolume = Audio::ConvertToLinear(VolumeModBaseDb);
+			CachedVolumeModValue = TargetOutputVolume;
 		}
 
 		TargetOutputVolume *= VolumeModifier;
@@ -2696,14 +2700,14 @@ namespace Audio
 		DryModBaseDb = InDryModBaseDb;
 	}
 
-	FModulationDestination* FMixerSubmix::GetOutputVolumeDestination()
+	float FMixerSubmix::GetOutputVolumeModulationValueThreadSafe() const
 	{
-		return &VolumeMod;
+		return CachedVolumeModValue;
 	}
 
-	FModulationDestination* FMixerSubmix::GetWetVolumeDestination()
+	float FMixerSubmix::GetWetVolumeModulationValueThreadSafe() const
 	{
-		return &WetLevelMod;
+		return CachedWetLevelModValue;
 	}
 
 	void FMixerSubmix::BroadcastDelegates()
