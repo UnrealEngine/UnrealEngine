@@ -10,7 +10,6 @@
 
 #if PLATFORM_WINDOWS
 #include <windows.h>
-#pragma comment(lib, "onecore.lib")
 #endif
 
 namespace uba
