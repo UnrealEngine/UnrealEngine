@@ -1296,7 +1296,7 @@ bool FGDKPlatformDLC::Uninstall( FName DLCName )
 	{
 		if (Package->DLCHandle == nullptr)
 		{
-			// we must release the license before uninstaliling. if we hold this and the DLC is uninstalled & reinstalled, we may get device I/O errors
+			// we must release the license before uninstalling. if we hold this and the DLC is uninstalled & reinstalled, we may get device I/O errors
 			if (Package->DLCLicense != nullptr)
 			{
 				XStoreUnregisterPackageLicenseLost( Package->DLCLicense, Package->PackageLicenseLostToken, true);
@@ -1350,6 +1350,11 @@ bool FGDKPlatformDLC::Download( FName DLCName )
 
 	if (Package->DownloadState == EDownloadState::Downloading)
 	{
+		// attempt to prioritize this DLC (no way to do this without using the chunk selector. All DLCs we generate have this chunk)
+		XPackageChunkSelector Selector { .type = XPackageChunkSelectorType::Chunk, .chunkId = 2 };
+		HRESULT hResult = XPackageChangeChunkInstallOrder(Package->PackageIdentifier, 1, &Selector);
+		UE_CLOG(FAILED(hResult), LogPlatformDLC, Warning, TEXT("Cannot change DLC install order 0x%X"), hResult);
+
 		return true;
 	}
 
