@@ -278,6 +278,11 @@ unw_save_loc_t;
 #define unw_regname		UNW_ARCH_OBJ(regname)
 #define unw_flush_cache		UNW_ARCH_OBJ(flush_cache)
 #define unw_strerror		UNW_ARCH_OBJ(strerror)
+/* ===== BEGIN UE MODIFICATION: validate_mem public API (macros) ===== */
+#define unw_set_validate		UNW_OBJ(set_validate)
+#define unw_check_validate_fault	UNW_OBJ(check_validate_fault)
+#define unw_get_validate_fault_addr	UNW_OBJ(get_validate_fault_addr)
+/* ===== END UE MODIFICATION ===== */
 
 extern unw_addr_space_t unw_create_addr_space (unw_accessors_t *, int);
 extern void unw_destroy_addr_space (unw_addr_space_t);
@@ -309,5 +314,10 @@ extern int unw_get_proc_name_by_ip (unw_addr_space_t, unw_word_t, char *,
 				    size_t, unw_word_t *, void *);
 extern const char *unw_strerror (int);
 extern int unw_backtrace (void **, int);
+/* ===== BEGIN UE MODIFICATION: validate_mem public API (declarations) ===== */
+extern void unw_set_validate (unw_cursor_t *, int);
+extern int unw_check_validate_fault (unw_cursor_t *);
+extern unw_word_t unw_get_validate_fault_addr (unw_cursor_t *);
+/* ===== END UE MODIFICATION ===== */
 
 extern unw_addr_space_t unw_local_addr_space;
