@@ -440,16 +440,16 @@ namespace SelectiveTessellateLocals
 		 * FRing edge is a collection of vertices that includes two corner vertices (marked + below) plus all the 
 		 * vertices in between (marked O below).
 		 * 
-		 *                 +  
-		 *                / \ 
-		 *               O   \  
-		 *              /     \  
+		 *                 +
+		 *                / \
+		 *               O   \
+		 *              /     \
 		 * ring edge 3 /       O  ring edge 1
-		 *            /         \ 
-		 *           O           \  
-		 *          /             \  
-		 *         /               \ 
-		 *        +---O----O----O---+  
+		 *            /         \
+		 *           O           \
+		 *          /             \
+		 *         /               \
+		 *        +---O----O----O---+
 		 * 			  ring edge 2
 		 
 		*/

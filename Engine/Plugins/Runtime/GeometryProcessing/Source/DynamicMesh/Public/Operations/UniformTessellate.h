@@ -25,16 +25,16 @@ class FDynamicMesh3;
  * 
  * Note: Currently does not support interpolation of the GenericAttributes besides Skin Weights.
  *   
- *            o                                 o         
- *           / \     TessellationNum = 2       / \        
- *          /   \                             /   \       
- *         /     \                           x-----x      
- *        /       \    FUniformTessellate   / \   / \     
- *       /         \    ------------->     /   \ /   \    
- *      /           \                     x-----*-----x   
- *     /             \                   / \   / \   / \  
- *    /               \                 /   \ /   \ /   \ 
- *   o-----------------o               o-----x-----x-----o 
+ *            o                                 o
+ *           / \     TessellationNum = 2       / \
+ *          /   \                             /   \
+ *         /     \                           x-----x
+ *        /       \    FUniformTessellate   / \   / \
+ *       /         \    ------------->     /   \ /   \
+ *      /           \                     x-----*-----x
+ *     /             \                   / \   / \   / \
+ *    /               \                 /   \ /   \ /   \
+ *   o-----------------o               o-----x-----x-----o
  */
 
 class FUniformTessellate
