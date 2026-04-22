@@ -1472,6 +1472,13 @@ namespace UnrealBuildTool
 				}
 			}
 
+			// RadLink can never link LTCG targets using msvc compiler (custom obj file format)
+			if (Target.bAllowLTCG && Target.WindowsPlatform.Compiler.IsMSVC())
+			{
+				Target.WindowsPlatform.bAllowRadLinker = false;
+			}
+
+
 			Target.bCompileISPC = true;
 
 			if (OperatingSystem.IsWindows())
