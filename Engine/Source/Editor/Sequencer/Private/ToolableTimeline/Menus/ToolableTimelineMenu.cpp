@@ -525,8 +525,8 @@ void FToolableTimelineMenu::AddGeneralSection(UToolMenu* const InMenu)
 
 	TimelineOptionsSection.AddSeparator(NAME_None);
 
-	FToolMenuEntry& FocusAllKeysEntry = TimelineOptionsSection.AddMenuEntry(TimelineEditorCommands.FocusAllKeys);
-	FocusAllKeysEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.SimpleView.FrameAllKeys"));
+	FToolMenuEntry& ZoomToFitEntry = TimelineOptionsSection.AddMenuEntry(TimelineEditorCommands.ZoomToFit);
+	ZoomToFitEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.SimpleView.FrameAllKeys"));
 
 	FToolMenuEntry& FocusPlaybackRangeEntry = TimelineOptionsSection.AddMenuEntryWithCommandList(SequencerCommands.ResetViewRange, SequencerCommandList);
 	FocusPlaybackRangeEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.SimpleView.ResetViewRange"));

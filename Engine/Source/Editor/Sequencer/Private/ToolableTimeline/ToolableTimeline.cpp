@@ -14,6 +14,7 @@
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "Sequencer.h"
+#include "SequencerSelectedKey.h"
 #include "SequencerSettings.h"
 #include "ToolableTimeline/Menus/ToolableTimelineMenu.h"
 #include "ToolableTimeline/ToolableTimelineCommands.h"
@@ -156,8 +157,8 @@ void FToolableTimeline::BindCommands()
 		, FCanExecuteAction()
 		, FIsActionChecked::CreateSP(this, &FToolableTimeline::IsKeyDisplay, ETimelineKeyDisplay::All));
 
-	CommandList->MapAction(TimelineEditorCommands.FocusAllKeys
-		, FExecuteAction::CreateSP(this, &FToolableTimeline::FrameAllKeys));
+	CommandList->MapAction(TimelineEditorCommands.ZoomToFit
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::ZoomToFit));
 
 	CommandList->MapAction(TimelineEditorCommands.GoToFrame
 		, FExecuteAction::CreateSP(this, &FToolableTimeline::ScrubToFrame));
@@ -190,7 +191,7 @@ void FToolableTimeline::UnbindCommands()
 	CommandList->UnmapAction(TimelineEditorCommands.SetKeyDisplay_Selected);
 	CommandList->UnmapAction(TimelineEditorCommands.SetKeyDisplay_All);
 
-	CommandList->UnmapAction(TimelineEditorCommands.FocusAllKeys);
+	CommandList->UnmapAction(TimelineEditorCommands.ZoomToFit);
 	CommandList->UnmapAction(TimelineEditorCommands.GoToFrame);
 
 	CommandList->UnmapAction(TimelineEditorCommands.DeactivateActiveTool);
@@ -412,7 +413,7 @@ TArray<FFrameNumber> FToolableTimeline::GetAllChannelKeyTimes() const
 	return OutKeyTimes;
 }
 
-void FToolableTimeline::FrameAllKeys()
+void FToolableTimeline::ZoomToFit()
 {
 	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
 	if (!Sequencer.IsValid())
@@ -420,14 +421,27 @@ void FToolableTimeline::FrameAllKeys()
 		return;
 	}
 
-	const TArray<FFrameNumber> AllKeyTimes = GetAllChannelKeyTimes();
-	if (AllKeyTimes.IsEmpty())
+	TArray<FFrameNumber> KeyTimes;
+
+	const TSet<FSequencerSelectedKey>& SelectedKeys = KeySelection.GetSelectedKeys();
+	if (!SelectedKeys.IsEmpty())
+	{
+		const TArray<FSequencerSelectedKey> SelectedKeysArray = SelectedKeys.Array();
+		KeyTimes.SetNumUninitialized(SelectedKeysArray.Num());
+		GetKeyTimes(SelectedKeysArray, KeyTimes);
+	}
+	else
+	{
+		KeyTimes = GetAllChannelKeyTimes();
+	}
+
+	if (KeyTimes.IsEmpty())
 	{
 		return;
 	}
 
 	TRange<FFrameNumber> MinMaxRange;
-	if (!Utils::GetMinMaxKeyRange(AllKeyTimes, MinMaxRange))
+	if (!Utils::GetMinMaxKeyRange(KeyTimes, MinMaxRange))
 	{
 		return;
 	}
