@@ -31,11 +31,26 @@ public:
     ArrayView<float> getOutputBuffer(std::uint16_t mlTypeIndex,
                                      std::uint16_t mlOperationSetIndex,
                                      std::uint16_t mlOperationIndex);
+
+    ConstArrayView<float*> getWorkBufferPtrs(std::uint16_t mlTypeIndex) const {
+        return workBufferPtrs[mlTypeIndex];
+    }
+    ConstArrayView<std::uint16_t> getWorkBufferHalfSizes(std::uint16_t mlTypeIndex) const {
+        return workBufferHalfSizes[mlTypeIndex];
+    }
+
+    ConstArrayView<std::uint16_t> getWorkBufferOffsetsPerOperationSet(std::uint16_t mlTypeIndex) const {
+        return workBufferOffsetsPerOperationSet[mlTypeIndex];
+    }
+
     std::uint16_t getMLOperationSetCount(std::uint16_t mlTypeIndex) const override;
     std::uint16_t getMLOperationCount(std::uint16_t mlTypeIndex, std::uint16_t mlOperationSetIndex) const override;
 
 private:
-    Vector<Matrix<AlignedVector<float>>> outputBuffers;
+    AlignedVector<float> workBuffer;
+    Matrix<float*> workBufferPtrs;
+    Matrix<std::uint16_t> workBufferHalfSizes;
+    Matrix<std::uint16_t> workBufferOffsetsPerOperationSet;
     Vector<float> maskBuffer;
 };
 

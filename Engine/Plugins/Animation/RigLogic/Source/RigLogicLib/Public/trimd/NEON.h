@@ -49,36 +49,29 @@ struct F128 {
     }
 
     #ifdef TRIMD_ENABLE_NEON_FP16
-    static F128 fromAlignedSource(const std::uint16_t* source) {
-        return F128{vcvt_f32_f16(vld1_f16(reinterpret_cast<const float16_t*>(source)))};
-    }
-
-    static F128 fromUnalignedSource(const std::uint16_t* source) {
-        return F128{vcvt_f32_f16(vld1_f16(reinterpret_cast<const float16_t*>(source)))};
-    }
-
-    static F128 loadSingleValue(const std::uint16_t* source) {
-        float16_t value;
-        std::memcpy(&value, source, sizeof(float16_t));
-        return F128{vcvt_f32_f16(vset_lane_f16(value, vdup_n_f16(0), 0))};
-    }
-
+    static F128 fromAlignedSource(const std::uint16_t* source);
+    static F128 fromUnalignedSource(const std::uint16_t* source);
+    static F128 loadSingleValue(const std::uint16_t* source);
     #endif  // TRIMD_ENABLE_NEON_FP16
 
     template<typename T>
-    static void prefetchT0(const T* /*unused*/) {
+    static void prefetchT0(const T* source) {
+        __builtin_prefetch(source, 0, 3);
     }
 
     template<typename T>
-    static void prefetchT1(const T* /*unused*/) {
+    static void prefetchT1(const T* source) {
+        __builtin_prefetch(source, 0, 2);
     }
 
     template<typename T>
-    static void prefetchT2(const T* /*unused*/) {
+    static void prefetchT2(const T* source) {
+        __builtin_prefetch(source, 0, 1);
     }
 
     template<typename T>
-    static void prefetchNTA(const T* /*unused*/) {
+    static void prefetchNTA(const T* source) {
+        __builtin_prefetch(source, 0, 0);
     }
 
     void alignedLoad(const float* source) {
@@ -98,21 +91,10 @@ struct F128 {
     }
 
     #ifdef TRIMD_ENABLE_NEON_FP16
-    void alignedLoad(const std::uint16_t* source) {
-        data = vcvt_f32_f16(vld1_f16(reinterpret_cast<const float16_t*>(source)));
-    }
-
-    void unalignedLoad(const std::uint16_t* source) {
-        data = vcvt_f32_f16(vld1_f16(reinterpret_cast<const float16_t*>(source)));
-    }
-
-    void alignedStore(std::uint16_t* dest) const {
-        vst1_f16(reinterpret_cast<float16_t*>(dest), vcvt_f16_f32(data));
-    }
-
-    void unalignedStore(std::uint16_t* dest) const {
-        vst1_f16(reinterpret_cast<float16_t*>(dest), vcvt_f16_f32(data));
-    }
+    void alignedLoad(const std::uint16_t* source);
+    void unalignedLoad(const std::uint16_t* source);
+    void alignedStore(std::uint16_t* dest) const;
+    void unalignedStore(std::uint16_t* dest) const;
     #endif  // TRIMD_ENABLE_NEON_FP16
 
     float sum() const {
@@ -171,6 +153,40 @@ struct F128 {
         return alignof(decltype(data));
     }
 };
+
+    #ifdef TRIMD_ENABLE_NEON_FP16
+
+TRIMD_TARGET_NEON_FP16 inline F128 F128::fromAlignedSource(const std::uint16_t* source) {
+    return F128{vcvt_f32_f16(vld1_f16(reinterpret_cast<const float16_t*>(source)))};
+}
+
+TRIMD_TARGET_NEON_FP16 inline F128 F128::fromUnalignedSource(const std::uint16_t* source) {
+    return F128{vcvt_f32_f16(vld1_f16(reinterpret_cast<const float16_t*>(source)))};
+}
+
+TRIMD_TARGET_NEON_FP16 inline F128 F128::loadSingleValue(const std::uint16_t* source) {
+    float16_t value;
+    std::memcpy(&value, source, sizeof(float16_t));
+    return F128{vcvt_f32_f16(vset_lane_f16(value, vdup_n_f16(0), 0))};
+}
+
+TRIMD_TARGET_NEON_FP16 inline void F128::alignedLoad(const std::uint16_t* source) {
+    data = vcvt_f32_f16(vld1_f16(reinterpret_cast<const float16_t*>(source)));
+}
+
+TRIMD_TARGET_NEON_FP16 inline void F128::unalignedLoad(const std::uint16_t* source) {
+    data = vcvt_f32_f16(vld1_f16(reinterpret_cast<const float16_t*>(source)));
+}
+
+TRIMD_TARGET_NEON_FP16 inline void F128::alignedStore(std::uint16_t* dest) const {
+    vst1_f16(reinterpret_cast<float16_t*>(dest), vcvt_f16_f32(data));
+}
+
+TRIMD_TARGET_NEON_FP16 inline void F128::unalignedStore(std::uint16_t* dest) const {
+    vst1_f16(reinterpret_cast<float16_t*>(dest), vcvt_f16_f32(data));
+}
+
+    #endif  // TRIMD_ENABLE_NEON_FP16
 
 inline F128 operator==(const F128& lhs, const F128& rhs) {
     return F128{vreinterpretq_f32_u32(vceqq_f32(lhs.data, rhs.data))};

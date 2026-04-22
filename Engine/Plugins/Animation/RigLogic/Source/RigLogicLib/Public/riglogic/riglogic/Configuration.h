@@ -51,6 +51,7 @@ enum class ScaleType : std::uint8_t {
 
 struct Configuration {
     CalculationType calculationType = CalculationType::AnyVector;
+    FloatingPointType floatingPointType = FloatingPointType::HalfFloat;
     bool loadJoints = true;
     bool loadBlendShapes = true;
     bool loadAnimatedMaps = true;

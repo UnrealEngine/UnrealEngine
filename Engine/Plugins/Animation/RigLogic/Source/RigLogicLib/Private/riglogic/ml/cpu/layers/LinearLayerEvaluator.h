@@ -22,17 +22,6 @@ struct LinearActivationFunction {
     }
 };
 
-template<typename T, typename TF256, typename TF128>
-class LinearLayerEvaluator : public LayerEvaluator<T> {
-public:
-    void calculate(const NeuralNetLayer& layer,
-                   ConstArrayView<float> inputs,
-                   ArrayView<float> outputs,
-                   std::uint16_t lod) const override {
-        calculateBlock4<T, TF256, TF128, LinearActivationFunction>(layer, inputs, outputs, lod);
-    }
-};
-
 }  // namespace cpu
 
 }  // namespace ml
