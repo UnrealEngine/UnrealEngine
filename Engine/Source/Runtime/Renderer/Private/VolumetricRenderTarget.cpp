@@ -844,7 +844,7 @@ void ReconstructVolumetricRenderTarget(
 		PermutationVector.Set<FReconstructVolumetricRenderTargetPS::FHistoryAvailable>(VolumetricCloudRT.GetHistoryValid());
 		PermutationVector.Set<FReconstructVolumetricRenderTargetPS::FReprojectionBoxConstraint>(CVarVolumetricRenderTargetReprojectionBoxConstraint.GetValueOnAnyThread() > 0);
 		PermutationVector.Set<FReconstructVolumetricRenderTargetPS::FCloudMinAndMaxDepth>(bMinMaxDepth);
-		PermutationVector.Set<FReconstructVolumetricRenderTargetPS::FApplyFog>(bShouldVolumetricCloudsApplyFogDuringUpsamplingForCloudOnTranslucent && (ViewInfo.Family->Scene->HasAnyExponentialHeightFog() || ViewInfo.LocalFogVolumeViewData.GPUInstanceCount > 0) && ShouldRenderFog(*ViewInfo.Family));
+		PermutationVector.Set<FReconstructVolumetricRenderTargetPS::FApplyFog>(bShouldVolumetricCloudsApplyFogDuringUpsamplingForCloudOnTranslucent && ShouldRenderFog(*ViewInfo.Family));
 		PermutationVector.Set<FReconstructVolumetricRenderTargetPS::FApplyLocalFogVolume>(bShouldVolumetricCloudsApplyFogDuringUpsamplingForCloudOnTranslucent && ViewInfo.LocalFogVolumeViewData.GPUInstanceCount > 0);
 		TShaderMapRef<FReconstructVolumetricRenderTargetPS> PixelShader(ViewInfo.ShaderMap, PermutationVector);
 
