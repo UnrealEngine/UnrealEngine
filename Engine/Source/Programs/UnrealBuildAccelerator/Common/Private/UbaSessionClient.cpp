@@ -509,7 +509,7 @@ namespace uba
 				return false;
 		}
 
-		#if PLATFORM_LINUX
+		#if !PLATFORM_WINDOWS
 		outIsShebang = reader.ReadBool();
 		#endif
 
