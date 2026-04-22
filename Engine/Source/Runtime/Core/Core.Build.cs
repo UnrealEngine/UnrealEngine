@@ -3,6 +3,7 @@
 using UnrealBuildTool;
 using System;
 using System.IO;
+using System.Linq;
 
 public class Core : ModuleRules
 {
@@ -227,6 +228,15 @@ public class Core : ModuleRules
 			PrivateDefinitions.Add("UE_MB3_MAX_SMALL_POOL_SIZE=14336");
 			PrivateDefinitions.Add("UE_MBC_MAX_LISTED_SMALL_POOL_SIZE=14336");
 			PrivateDefinitions.Add("UE_MBC_NUM_LISTED_SMALL_POOLS=48");
+		}
+
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
+		{
+			// Support for Linux Kernel tools
+			if (Target.GlobalDefinitions.Contains("ENABLE_LINUX_UE_KERNEL_TOOLS=1"))
+			{
+				PrivateIncludePaths.Add(Path.Combine(EngineDirectory, "Source", "Programs", "LinuxUEKernelTools"));
+			}
 		}
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.IOS) || Target.IsInPlatformGroup(UnrealPlatformGroup.Android))

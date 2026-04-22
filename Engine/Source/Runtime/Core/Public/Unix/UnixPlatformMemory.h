@@ -46,6 +46,9 @@ struct FExtendedPlatformMemoryStats
 
 	/** */
 	bool bIs_KSM_Enabled;
+
+	/** How many bytes have been copied from shared to private as a result of copy-on-write */
+	SIZE_T Shared_Memory_COW_Bytes;
 };
 
 /**
@@ -149,6 +152,8 @@ struct FUnixPlatformMemory : public FGenericPlatformMemory
 	static CORE_API bool HasForkPageProtectorEnabled();
 
 	static CORE_API bool CanOverallocateVirtualMemory();
+
+	static CORE_API void IncSharedMemoryCOWBytes(size_t Bytes);
 };
 
 typedef FUnixPlatformMemory FPlatformMemory;
