@@ -27,6 +27,11 @@ FChaosVDSettingsManager& FChaosVDSettingsManager::Get()
 	return TLazySingleton<FChaosVDSettingsManager>::Get();
 }
 
+FChaosVDSettingsManager* FChaosVDSettingsManager::TryGet()
+{
+	return TLazySingleton<FChaosVDSettingsManager>::TryGet();
+}
+
 void FChaosVDSettingsManager::TearDown()
 {
 	TLazySingleton<FChaosVDSettingsManager>::TearDown();
