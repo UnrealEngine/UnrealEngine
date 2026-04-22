@@ -2524,13 +2524,13 @@ class FOnDemandInstallCache final
 
 		static FChunkRequest* Get(FIoRequestImpl& Request)
 		{
-			return reinterpret_cast<FChunkRequest*>(Request.BackendData);
+			return static_cast<FChunkRequest*>(Request.BackendData);
 		}
 
 		static FChunkRequest& GetRef(FIoRequestImpl& Request)
 		{
 			check(Request.BackendData);
-			return *reinterpret_cast<FChunkRequest*>(Request.BackendData);
+			return *static_cast<FChunkRequest*>(Request.BackendData);
 		}
 
 		static FChunkRequest& Attach(FIoRequestImpl& Request, FChunkRequest* ChunkRequest)
@@ -3306,11 +3306,16 @@ bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 
 	// The internal request parameters are attached/owned by the I/O request via
 	// the backend data parameter. The chunk request is deleted in CompleteRequest
-	FChunkRequest::Attach(*Request, new FChunkRequest(
-		Request,
-		MoveTemp(ChunkInfo),
-		ChunkRange.ConsumeValueOrDie(),
-		RequestSize));
+	{
+		FChunkRequest* ChunkRequest = new FChunkRequest(
+			Request,
+			MoveTemp(ChunkInfo),
+			ChunkRange.ConsumeValueOrDie(),
+			RequestSize);
+
+		UE::TUniqueLock Lock(Mutex);
+		FChunkRequest::Attach(*Request, ChunkRequest);
+	}
 
 	bool bFoundInCas = false;
 	for (FCacheState& CacheState : CacheStates)
@@ -3481,18 +3486,34 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 		});
 	};
 
-	ChunkRequest.FileReadRequest.Reset(ChunkRequest.SharedFileHandle->ReadRequest(
+	TUniquePtr<IAsyncReadRequest> ReadRequest(ChunkRequest.SharedFileHandle->ReadRequest(
 		CasLoc.BlockOffset + ChunkRequest.ChunkRange.GetOffset(),
 		ChunkRequest.ChunkRange.GetLength(),
 		EAsyncIOPriorityAndFlags::AIOP_BelowNormal,
 		&Callback,
 		ChunkRequest.EncodedChunk.GetData()));
 
-	if (ChunkRequest.FileReadRequest.IsValid() == false)
+	if (ReadRequest.IsValid() == false)
 	{
 		TRACE_IOSTORE_BACKEND_REQUEST_FAILED(Request);
 		CompleteRequest(Request, EIoErrorCode::ReadError);
 		return true;
+	}
+
+	// WARNING!! : ChunkRequest may now reference deleted data. Do not use it past this point. 
+
+	// The handles a rare race condition where CompleteRequest() may be called from the FAsyncFileCallBack
+	// while ChunkRequest is still on the stack.
+	UE::TUniqueLock Lock(Mutex);
+	if (FChunkRequest* MaybeChunkRequest = FChunkRequest::Get(*Request))
+	{
+		MaybeChunkRequest->FileReadRequest = MoveTemp(ReadRequest);
+
+		if (Request->IsCancelled())
+		{
+			// Handle CancelIoRequest possibly be called before the Mutex is locked
+			MaybeChunkRequest->FileReadRequest->Cancel();
+		}
 	}
 
 	return true;
@@ -5395,14 +5416,15 @@ void FOnDemandInstallCache::CompleteRequest(FIoRequestImpl* Request, EIoErrorCod
 		TRACE_IOSTORE_BACKEND_REQUEST_COMPLETED(Request, Request->GetBuffer().GetSize());
 	}
 
-	const TUniquePtr<FChunkRequest> ChunkRequest = FChunkRequest::Detach(*Request);
-	const EOnDemandInstallCasType CasType = ChunkRequest ? ChunkRequest->CasType : EOnDemandInstallCasType::None;
-
+	TUniquePtr<FChunkRequest> ChunkRequest;
 	{
 		UE::TUniqueLock Lock(Mutex);
+		ChunkRequest = FChunkRequest::Detach(*Request);
 		CompletedRequests.AddTail(Request);
-		FOnDemandInstallCacheStats::OnReadCompleted(CasType, Status, EncodedSize);
 	}
+
+	const EOnDemandInstallCasType CasType = ChunkRequest ? ChunkRequest->CasType : EOnDemandInstallCasType::None;
+	FOnDemandInstallCacheStats::OnReadCompleted(CasType, Status, EncodedSize);
 
 	BackendContext->WakeUpDispatcherThreadDelegate.Execute();
 }
