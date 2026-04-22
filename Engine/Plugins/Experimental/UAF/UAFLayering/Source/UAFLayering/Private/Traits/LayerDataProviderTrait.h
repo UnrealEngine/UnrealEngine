@@ -35,32 +35,28 @@ struct FLayerDataProviderTrait : FAdditiveTrait, IUpdate, IContinuousBlend, IHie
 		// Trait handle to execute cache only parts of the graph
 		FTraitPtr CacheOnlyInput;
 		
-		// This updated the discrete blend when a layer blends in or out 
+		// This updates the discrete blend when a layer blends in or out 
 		FAlphaBlend AlphaBlend;
 		
-		// This layer data is likely not going to live here once bindings are implemented
-		// This contains all the bound / desired layer properties versus the rest of the instance data containing the currently used data based on
-		// any blending between properties and to check if data has changed between frames 
-		FUAFLayerProperties LayerProperties;
+		// Cached owning asset instance, used to resolve bindings
+		FAnimNextGraphInstance* OwningAssetInstance = nullptr;
 		
 		void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
 	};
 
 	using FSharedData = FUAFLayerDataProviderTraitSharedData;
 	
-	// IUpdate imp
+	// IUpdate impl
 	virtual void PostUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override;
 	
-	// IContinuousBlend impl - this allows us to override the weight for any lower blend trait 
+	// IContinuousBlend impl - this allows us to override the weight and blend mask for any lower blend trait 
 	virtual float GetBlendWeight(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const override;
-
-	// Event Handling
-	ETraitStackPropagation OnLayerEvent(const FExecutionContext& Context, FTraitBinding& Binding, Layering::FLayerStack_LayerEvent& Event) const;
+	virtual const UUAFBlendMask* GetBlendMask(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const override;
 	
 	// IHierarchy Impl
 	virtual uint32 GetNumChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const override;
 	virtual void GetChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding, FChildrenArray& Children) const override;
-	
+
 #if WITH_EDITOR
 	virtual bool IsHidden() const override { return true; };
 #endif

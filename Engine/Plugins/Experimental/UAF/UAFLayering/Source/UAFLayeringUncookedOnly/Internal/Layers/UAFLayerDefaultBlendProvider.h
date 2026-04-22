@@ -6,8 +6,11 @@
 #include "CoreMinimal.h"
 #include "UAFLayerBlendProviderBase.h"
 #include "IStructureDataProvider.h"
-#include "UAFLayeringTypes.h"
+#include "BindableValue/UAFBindableTypes.h"
+#include "Curves/CurveFloat.h"
 #include "StructUtils/InstancedStruct.h"
+#include "UAF/BlendMask/UAFBlendMask.h"
+#include "UAF/BlendProfile/UAFBlendProfile.h"
 
 #include "UAFLayerDefaultBlendProvider.generated.h"
 
@@ -18,7 +21,7 @@ class UUAFBlendProfile;
 class UUAFLayer;
 class FUAFDefaultLayerBlendStructureDataProvider;
 
-USTRUCT()
+USTRUCT(DisplayName="Default Blend")
 struct FUAFDefaultBlendProvider : public FUAFLayerBlendProviderBase
 {
 	GENERATED_BODY()
@@ -33,55 +36,49 @@ public:
 	virtual bool GetOverrideIndicatorColor(FSlateColor& OutSlateColor) const override;
 	// End FUAFLayerBlendProvider
 
+
 public:
-	// TODO: This should be a binding
-	// If the layer is currently enabled at all 
-	UPROPERTY(EditAnywhere, Category = "Layer|BlendSettings")
-	bool bLayerEnabled = true;
-	
 	// The blend mode this layer uses to blend its result with the pose result of the previous layer 
 	UPROPERTY(EditAnywhere, Category = "Layer")
 	EUAFLayerBlendMode BlendMode = EUAFLayerBlendMode::Blend;
 	
-	// If not custom curve is used, which easing method should be used when this layer is blending in or out  
-	UPROPERTY(EditAnywhere, Category = "Layer|BlendSettings", meta = (EditCondition = "BlendCurve == nullptr", EditConditionHides))
-	EAlphaBlendOption BlendOption = EAlphaBlendOption::Linear;
+	// TODO: In the future we should be able to read this out of the blend mask 
+	// If a blend mask is applied, this is the named set for abstract hierarchies that mask relates to
+	UPROPERTY(EditAnywhere, Category = "Layer")
+	FName SetName = NAME_None;
 	
-	// TODO: This should be a binding
+	// If the layer is currently enabled at all 
+	UPROPERTY(EditAnywhere, Category = "Layer|BlendSettings", meta =(DisplayName = "Layer Enabled"))
+	FBindableBool bLayerEnabled = true;
+	
+	// If no custom curve is used, which easing method should be used when this layer is blending in or out  
+	UPROPERTY(EditAnywhere, Category = "Layer|BlendSettings")
+	FBindableEnum BlendOption = FBindableEnum(EAlphaBlendOption::Linear);
+	
 	// The weight to use when blending this layer in. 0 == this layer won't get blended in at all, 1 == 100% of the layer gets blended in 
 	UPROPERTY(EditAnywhere, Category = "Layer", meta=(ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0", Delta=0.1))
-	float LayerWeight = 1.0f;
+	FBindableFloat LayerWeight = 1.0f;
 	
-	// TODO: This should be a binding
 	// How long it should take to blend this layer in if it has been disabled previously 
 	UPROPERTY(EditAnywhere, Category = "Layer|BlendSettings", meta=(Delta=0.1))
-	float LayerBlendInTime = 0.5f;
-
-	// TODO: This should be a binding
+	FBindableFloat LayerBlendInTime = 0.5f;
+	
 	// How long it should take to blend this layer out 
 	UPROPERTY(EditAnywhere, Category = "Layer|BlendSettings", meta=(Delta=0.1))
-	float LayerBlendOutTime = 0.5f;
+	FBindableFloat LayerBlendOutTime = 0.5f;
 	
-	// TODO: This should be a binding
 	// An optional blend mask to apply when blending this layers pose result with the previous layer result 
 	UPROPERTY(EditAnywhere, Category = "Layer")
-	TObjectPtr<UUAFBlendMask> BlendMask = nullptr;
+	FBindableObject BlendMask = FBindableObject(UUAFBlendMask::StaticClass());
 	
-	// TODO: This should be a binding
 	// The custom blend curve to use when blending this layer in or out 
 	UPROPERTY(EditAnywhere, Category = "Layer|BlendSettings")
-	TObjectPtr<class UCurveFloat> BlendCurve = nullptr;
+	FBindableObject BlendCurve = FBindableObject(UCurveFloat::StaticClass());
 	
-	// TODO: This should be a binding
 	// The blend profile to use to add more fine grain control over how certain bones should blend in or out 
 	// This can be used additionally to the blend mask that is used to apply this layer 
 	UPROPERTY(EditAnywhere, Category = "Layer|BlendSettings")
-	TObjectPtr<UUAFBlendProfile> BlendProfile = nullptr;
-	
-	// TODO: In the future we should be able to read this out of the blend mask 
-	// If a blend mask is applied, this is the named set for abstract hierarchies that mask relates to
-	UPROPERTY(EditAnywhere, Category = "Layer", meta=(EditCondition="BlendMask != nullptr"))
-	FName SetName = NAME_None;
+	FBindableObject BlendProfile = FBindableObject(UUAFBlendProfile::StaticClass());
 };
 
 namespace UE::UAF::Layering
@@ -101,6 +98,5 @@ protected:
 	TInstancedStruct<FUAFLayerBlendProviderBase>* BlendProvider = nullptr;
 };
 }
-
 
 

@@ -2,119 +2,138 @@
 
 #include "CoreMinimal.h"
 #include "TestHarness.h"
+#include "UAFAssetInstance.h"
+#include "UAFTestVars.h"
 
 #include "Traits/LayerDataProviderTraitData.h"
 
 namespace UE::UAF::Tests
 {
-	TEST_CASE("FUAFLayerProperties::EnableLayerViaEvent", "[UAF][UAFLayering][unit][MustPass]")
+	struct FUAFBindingTestFixture
 	{
-		FUAFLayerProperties LayerProperties;
-		LayerProperties.bLayerEnabled = false;
+		static void InitFromStruct(FUAFAssetInstance& InInstance, const UScriptStruct* InStruct)
+		{
+			InInstance.Variables.AddVariablesContainerForStruct(InStruct, InInstance, nullptr);
+			InInstance.Variables.RebuildNameMaps();
+		}
+	};
+}
 
-		Layering::FLayerStack_LayerEvent Event("TestLayer", FSoftObjectPath());
-		Event.Action = Layering::ELayerEventAction::EnableLayer;
-		
-		LayerProperties.AddEvent(Event);
-		LayerProperties.ProcessEvents();
-
-		REQUIRE(LayerProperties.bLayerEnabled == true);
-	}
-
-	TEST_CASE("FUAFLayerProperties::DisableLayerViaEvent", "[UAF][UAFLayering][unit][MustPass]")
+namespace UE::UAF::Tests::LayeringHelpers
+{
+	void CreateAssetInstanceAndVariableReference(FUAFAssetInstance& OutAssetInstance, FAnimNextVariableReference& OutVariableReference, FName InPropertyName)
 	{
-		FUAFLayerProperties LayerProperties;
-		
-		Layering::FLayerStack_LayerEvent Event("TestLayer", FSoftObjectPath());
-		Event.Action = Layering::ELayerEventAction::DisableLayer;
-		
-		LayerProperties.AddEvent(Event);
-		LayerProperties.ProcessEvents();
-
-		REQUIRE(LayerProperties.bLayerEnabled == false);
-	}
-
-	TEST_CASE("FUAFLayerProperties::UpdateLayerWeightViaEvent", "[UAF][UAFLayering][unit][MustPass]")
-	{
-		FUAFLayerProperties LayerProperties;
-		
-		Layering::FLayerStack_LayerEvent Event("TestLayer", FSoftObjectPath());
-		Event.Action = Layering::ELayerEventAction::SetFloatValue;
-		Event.PropertyToSet = Layering::FLayerStack_LayerEvent::LayerWeightProperty;
-		Event.FloatValue = 0.5f;
-		
-		LayerProperties.AddEvent(Event);
-		LayerProperties.ProcessEvents();
-
-		REQUIRE(LayerProperties.DesiredLayerWeight == 0.5f);
+		UE::UAF::Tests::FUAFBindingTestFixture::InitFromStruct(OutAssetInstance, FUAFTestVars::StaticStruct());
+		const FProperty* Property = FUAFTestVars::StaticStruct()->FindPropertyByName(InPropertyName);
+		check(Property);
+		OutVariableReference = FAnimNextVariableReference::FromProperty(Property, FUAFTestVars::StaticStruct());
 	}
 	
-	TEST_CASE("FUAFLayerProperties::UpdateBlendInTimeViaEvent", "[UAF][UAFLayering][unit][MustPass]")
+	FUAFPropertyBinding MakeVariableBinding(const FAnimNextVariableReference& InVariableReference)
+	{
+		FUAFPropertyBinding Binding;
+		Binding.SourceType = EUAFBindingSourceType::Variable;
+		Binding.SourceVariable = InVariableReference;
+		return MoveTemp(Binding);
+	}
+}
+
+namespace UE::UAF::Tests
+{
+	TEST_CASE("FUAFLayerProperties::LayerEnabled.SetConstantValue", "[UAF][UAFLayering][unit][MustPass]")
 	{
 		FUAFLayerProperties LayerProperties;
+		LayerProperties.LayerEnabled.SetConstantValue(true);
 
-		Layering::FLayerStack_LayerEvent Event("TestLayer", FSoftObjectPath());
-		Event.Action = Layering::ELayerEventAction::SetFloatValue;
-		Event.PropertyToSet = Layering::FLayerStack_LayerEvent::BlendInTimeProperty;
-		Event.FloatValue = 0.5f;
+		REQUIRE(LayerProperties.LayerEnabled.GetValue(nullptr) == true);
 		
-		LayerProperties.AddEvent(Event);
-		LayerProperties.ProcessEvents();
+		LayerProperties.LayerEnabled.SetConstantValue(false);
+		
+		REQUIRE(LayerProperties.LayerEnabled.GetValue(nullptr) == false);
+	}
 
-		REQUIRE(LayerProperties.BlendInTime == 0.5f);
+	TEST_CASE("FUAFLayerProperties::DesiredLayerWeight.SetConstantValue", "[UAF][UAFLayering][unit][MustPass]")
+	{
+		FUAFLayerProperties LayerProperties;
+		LayerProperties.DesiredLayerWeight.SetConstantValue(0.75f);
+
+		REQUIRE(LayerProperties.DesiredLayerWeight.GetValue(nullptr) == 0.75f);
+	}
+
+	TEST_CASE("FUAFLayerProperties::BlendInTime.SetConstantValue", "[UAF][UAFLayering][unit][MustPass]")
+	{
+		FUAFLayerProperties LayerProperties;
+		LayerProperties.BlendInTime.SetConstantValue(0.3f);
+		
+		REQUIRE(LayerProperties.BlendInTime.GetValue(nullptr) == 0.3f);
 	}
 	
-	TEST_CASE("FUAFLayerProperties::UpdateBlendOutTimeViaEvent", "[UAF][UAFLayering][unit][MustPass]")
+	TEST_CASE("FUAFLayerProperties::BlendOutTime.SetConstantValue", "[UAF][UAFLayering][unit][MustPass]")
 	{
 		FUAFLayerProperties LayerProperties;
-
-		Layering::FLayerStack_LayerEvent Event("TestLayer", FSoftObjectPath());
-		Event.Action = Layering::ELayerEventAction::SetFloatValue;
-		Event.PropertyToSet = Layering::FLayerStack_LayerEvent::BlendOutTimeProperty;
-		Event.FloatValue = 0.5f;
+		LayerProperties.BlendOutTime.SetConstantValue(0.3f);
 		
-		LayerProperties.AddEvent(Event);
-		LayerProperties.ProcessEvents();
-
-		REQUIRE(LayerProperties.BlendOutTime == 0.5f);
+		REQUIRE(LayerProperties.BlendOutTime.GetValue(nullptr) == 0.3f);
 	}
 	
-	TEST_CASE("FUAFLayerProperties::ProcessingEventsEmptiesEventQueue", "[UAF][UAFLayering][unit][MustPass]")
+	TEST_CASE("FUAFLayerProperties::LayerEnabled.VariableBinding", "[UAF][UAFLayering][unit][MustPass]")
 	{
-		FUAFLayerProperties LayerProperties;
-		LayerProperties.bLayerEnabled = false;
-
-		Layering::FLayerStack_LayerEvent Event("TestLayer", FSoftObjectPath());
-		Event.Action = Layering::ELayerEventAction::EnableLayer;
+		FUAFAssetInstance AssetInstance;
+		FAnimNextVariableReference Reference;
+		LayeringHelpers::CreateAssetInstanceAndVariableReference(AssetInstance, Reference, "bBool");
 		
-		LayerProperties.AddEvent(Event);
-		LayerProperties.ProcessEvents();
+		REQUIRE(AssetInstance.SetVariable(Reference, true) == EPropertyBagResult::Success);
 
-		// Second call must not re-apply the event
-		LayerProperties.bLayerEnabled = false;
-		LayerProperties.ProcessEvents();
+		FUAFLayerProperties LayerProperties;
+		LayerProperties.LayerEnabled.SetBinding(LayeringHelpers::MakeVariableBinding(Reference));
 
-		REQUIRE(LayerProperties.bLayerEnabled == false);
+		REQUIRE(LayerProperties.LayerEnabled.GetValue(&AssetInstance) == true);
 	}
 	
-	TEST_CASE("FUAFLayerProperties::CheckEventsAreProcessedInOrder", "[UAF][UAFLayering][unit][MustPass]")
+	TEST_CASE("FUAFLayerProperties::LayerEnabled.VariableBindingUpdate", "[UAF][UAFLayering][unit][MustPass]")
 	{
-		FUAFLayerProperties LayerProperties;
+		FUAFAssetInstance AssetInstance;
+		FAnimNextVariableReference Reference;
+		LayeringHelpers::CreateAssetInstanceAndVariableReference(AssetInstance, Reference, "bBool");
 		
-		Layering::FLayerStack_LayerEvent SetWeightEventA("TestLayer", FSoftObjectPath()); 
-		SetWeightEventA.Action = Layering::ELayerEventAction::SetFloatValue;
-		SetWeightEventA.PropertyToSet = Layering::FLayerStack_LayerEvent::LayerWeightProperty;
-		SetWeightEventA.FloatValue = 0.0f;
-		
-		Layering::FLayerStack_LayerEvent SetWeightEventB("TestLayer", FSoftObjectPath()); 
-		SetWeightEventB.Action = Layering::ELayerEventAction::SetFloatValue;
-		SetWeightEventB.PropertyToSet = Layering::FLayerStack_LayerEvent::LayerWeightProperty;
-		SetWeightEventB.FloatValue = 0.5f;
-		
-		LayerProperties.AddEvent(SetWeightEventA);
-		LayerProperties.AddEvent(SetWeightEventB);
-		LayerProperties.ProcessEvents();
+		REQUIRE(AssetInstance.SetVariable(Reference, true) == EPropertyBagResult::Success);
 
-		REQUIRE(LayerProperties.DesiredLayerWeight == 0.5f);
+		FUAFLayerProperties LayerProperties;
+		LayerProperties.LayerEnabled.SetBinding(LayeringHelpers::MakeVariableBinding(Reference));
+
+		REQUIRE(LayerProperties.LayerEnabled.GetValue(&AssetInstance) == true);
+
+		REQUIRE(AssetInstance.SetVariable(Reference, false) == EPropertyBagResult::Success);
+		REQUIRE(LayerProperties.LayerEnabled.GetValue(&AssetInstance) == false);
+	}
+	
+	TEST_CASE("FUAFLayerProperties::DesiredLayerWeight.VariableBinding", "[UAF][UAFLayering][unit][MustPass]")
+	{
+		FUAFAssetInstance AssetInstance;
+		FAnimNextVariableReference Reference;
+		LayeringHelpers::CreateAssetInstanceAndVariableReference(AssetInstance, Reference, "FloatVal");
+		
+		REQUIRE(AssetInstance.SetVariable(Reference, 0.5f) == EPropertyBagResult::Success);
+
+		FUAFLayerProperties LayerProperties;
+		LayerProperties.DesiredLayerWeight.SetBinding(LayeringHelpers::MakeVariableBinding(Reference));
+
+		REQUIRE(LayerProperties.DesiredLayerWeight.GetValue(&AssetInstance) == 0.5f);
+	}
+
+	TEST_CASE("FUAFLayerProperties::BlendTimes.VariableBinding", "[UAF][UAFLayering][unit][MustPass]")
+	{
+		FUAFAssetInstance AssetInstance;
+		FAnimNextVariableReference Reference;
+		LayeringHelpers::CreateAssetInstanceAndVariableReference(AssetInstance, Reference, "FloatVal");
+		
+		REQUIRE(AssetInstance.SetVariable(Reference, 0.25f) == EPropertyBagResult::Success);
+
+		FUAFLayerProperties LayerProperties;
+		LayerProperties.BlendInTime.SetBinding(LayeringHelpers::MakeVariableBinding(Reference));
+		REQUIRE(LayerProperties.BlendInTime.GetValue(&AssetInstance) == 0.25f);
+
+		LayerProperties.BlendOutTime.SetBinding(LayeringHelpers::MakeVariableBinding(Reference));
+		REQUIRE(LayerProperties.BlendOutTime.GetValue(&AssetInstance) == 0.25f);
 	}
 }

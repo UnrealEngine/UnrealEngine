@@ -4,6 +4,7 @@
 
 #include "UAFLayerStack.h"
 #include "UAFLogging.h"
+#include "TraitCore/NodeInstance.h"
 
 namespace UE::UAF
 {
@@ -13,33 +14,36 @@ namespace UE::UAF
 	GeneratorMacro(IContinuousBlend) \
 	GeneratorMacro(IUpdate) \
 	GeneratorMacro(IHierarchy) \
-
-	#define TRAIT_EVENT_ENUMERATOR(GeneratorMacro) \
-	GeneratorMacro(FLayerDataProviderTrait::OnLayerEvent) \
-
-	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FLayerDataProviderTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, TRAIT_EVENT_ENUMERATOR)
+	
+	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FLayerDataProviderTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 	#undef TRAIT_INTERFACE_ENUMERATOR
-	#undef TRAIT_EVENT_ENUMERATOR
 	
 	void FLayerDataProviderTrait::FInstanceData::Construct(const FExecutionContext& Context, const FTraitBinding& Binding)
 	{
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
-		LayerProperties = SharedData->GetLayerProperties(Binding);
+		const FUAFLayerProperties& LayerProperties = SharedData->LayerProperties;
 		
-		bLayerEnabled = LayerProperties.bLayerEnabled;
-		TargetLayerWeight = LayerProperties.DesiredLayerWeight;
-		EffectiveLayerWeight = LayerProperties.DesiredLayerWeight;
-		LayerBlendInTime = LayerProperties.BlendInTime;
-		LayerBlendOutTime = LayerProperties.BlendOutTime;
+		// Cached the asset instance to resolve bindings 
+		if (const FNodeInstance* NodeInstance = Binding.GetTraitPtr().GetNodeInstance())
+		{
+			OwningAssetInstance = &NodeInstance->GetOwner();
+		}
 		
-		if (LayerProperties.BlendCurve)
+		// Resolve bindings to be setup with our starting values
+		bLayerEnabled = LayerProperties.LayerEnabled.GetValue(OwningAssetInstance);
+		TargetLayerWeight = LayerProperties.DesiredLayerWeight.GetValue(OwningAssetInstance);
+		EffectiveLayerWeight = LayerProperties.DesiredLayerWeight.GetValue(OwningAssetInstance);
+		LayerBlendInTime = LayerProperties.BlendInTime.GetValue(OwningAssetInstance);
+		LayerBlendOutTime = LayerProperties.BlendOutTime.GetValue(OwningAssetInstance);
+		
+		if (UCurveFloat* BoundCurve = LayerProperties.BlendCurve.GetValue<UCurveFloat>(OwningAssetInstance))
 		{
 			AlphaBlend.SetBlendOption(EAlphaBlendOption::Custom);
-			AlphaBlend.SetCustomCurve(LayerProperties.BlendCurve);
+			AlphaBlend.SetCustomCurve(BoundCurve);
 		}
 		else
 		{
-			AlphaBlend.SetBlendOption(LayerProperties.BlendOption);
+			AlphaBlend.SetBlendOption(LayerProperties.BlendOption.GetValue<EAlphaBlendOption>(OwningAssetInstance));
 		}
 
 		if (bLayerEnabled)
@@ -67,16 +71,13 @@ namespace UE::UAF
 	
 	void FLayerDataProviderTrait::PostUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 	{
+		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		
-		// This currently mimics executing bindings, once bindings are implemented where this data lives is likely going to change
-		// We only have to ensure that bindings will get executed after any child traits have finished updating, but before they are evaluating - so likely in PostUpdate or PreEval 
-		FUAFLayerProperties& LayerData = InstanceData->LayerProperties;
-		LayerData.ProcessEvents();
-		
-		// Once Bindings/Event have been processed and the desired data has been updated, we can now check if any of them have changed and handle it accordingly
-		// (e.g. override existing data or blend them) 
+		// Check if any data has changed and handle it accordingly (e.g. override existing data or blend them) 
 		{
+			const FUAFLayerProperties& LayerData = SharedData->LayerProperties;
+			
 			// Update desired layer weight if it has changed 
 			UpdateTargetLayerWeight(InstanceData, LayerData);
 		
@@ -98,9 +99,17 @@ namespace UE::UAF
 	
 	void FLayerDataProviderTrait::UpdateTargetLayerWeight(FInstanceData* InstanceData, const FUAFLayerProperties& LayerData) const
 	{
-		if (LayerData.DesiredLayerWeight != InstanceData->TargetLayerWeight)
+		if (InstanceData == nullptr)
 		{
-			InstanceData->TargetLayerWeight = LayerData.DesiredLayerWeight;
+			UE_LOGF(LogAnimation, Error, "Layer Weight could not be resolved - Instance Data was null.");
+			return;
+		}
+		
+		// Get the desired layer weight from the layer weight binding
+		const float DesiredLayerWeight = LayerData.DesiredLayerWeight.GetValue(InstanceData->OwningAssetInstance);
+		if (DesiredLayerWeight != InstanceData->TargetLayerWeight)
+		{
+			InstanceData->TargetLayerWeight = DesiredLayerWeight;
 			
 			// Update the layer weight blend to take into account the changed layer weight 
 			if (InstanceData->AlphaBlend.IsComplete())
@@ -129,10 +138,17 @@ namespace UE::UAF
 	
 	void FLayerDataProviderTrait::UpdateLayerBlendTimes(FInstanceData* InstanceData, const FUAFLayerProperties& LayerData) const
 	{
-		// Update Layer Blend In Time 
-		if (LayerData.BlendInTime != InstanceData->LayerBlendInTime)
+		if (InstanceData == nullptr)
 		{
-			InstanceData->LayerBlendInTime = LayerData.BlendInTime;
+			UE_LOGF(LogAnimation, Error, "Layer blend times could not be resolved - Instance Data was null.");
+			return;
+		}
+		
+		// Update Layer Blend In Time 
+		const float DesiredBlendInTime = LayerData.BlendInTime.GetValue(InstanceData->OwningAssetInstance);
+		if (DesiredBlendInTime != InstanceData->LayerBlendInTime)
+		{
+			InstanceData->LayerBlendInTime = DesiredBlendInTime;
 			
 			// If we are currently blending in, we have to update the blend time
 			if (!InstanceData->AlphaBlend.IsComplete() && InstanceData->AlphaBlend.GetDesiredValue() > 0.0f)
@@ -142,9 +158,10 @@ namespace UE::UAF
 		}
 
 		// Update Layer Blend Out Time
-		if (LayerData.BlendOutTime != InstanceData->LayerBlendOutTime)
+		const float DesiredBlendOutTime = LayerData.BlendOutTime.GetValue(InstanceData->OwningAssetInstance);
+		if (DesiredBlendOutTime != InstanceData->LayerBlendOutTime)
 		{
-			InstanceData->LayerBlendOutTime = LayerData.BlendOutTime;
+			InstanceData->LayerBlendOutTime = DesiredBlendOutTime;
 			if (!InstanceData->AlphaBlend.IsComplete() && InstanceData->AlphaBlend.GetDesiredValue() <= 0.0f)
 			{
 				InstanceData->AlphaBlend.SetBlendTime(InstanceData->LayerBlendOutTime);
@@ -154,14 +171,20 @@ namespace UE::UAF
 	
 	void FLayerDataProviderTrait::HandleLayerActivation(FInstanceData* InstanceData, const FUAFLayerProperties& LayerData) const
 	{
-		if (LayerData.bLayerEnabled != InstanceData->bLayerEnabled)
+		if (InstanceData == nullptr)
 		{
-			InstanceData->bLayerEnabled = LayerData.bLayerEnabled;
+			UE_LOGF(LogAnimation, Error, "Layer enabled status could not be resolved - Instance Data was null.");
+			return;
+		}
+		
+		const bool bDesiredLayerActivation = LayerData.LayerEnabled.GetValue(InstanceData->OwningAssetInstance);
+		if (bDesiredLayerActivation != InstanceData->bLayerEnabled)
+		{
+			InstanceData->bLayerEnabled = bDesiredLayerActivation;
 			
 			// If the layer is now enabled, we are blending in. 
-			const bool bBlendingIn = InstanceData->bLayerEnabled;
-			InstanceData->AlphaBlend.SetBlendTime(bBlendingIn ? InstanceData->LayerBlendInTime : InstanceData->LayerBlendOutTime); 
-			InstanceData->AlphaBlend.SetValueRange(InstanceData->EffectiveLayerWeight, bBlendingIn ? LayerData.DesiredLayerWeight : 0.0f);
+			InstanceData->AlphaBlend.SetBlendTime(bDesiredLayerActivation ? InstanceData->LayerBlendInTime : InstanceData->LayerBlendOutTime); 
+			InstanceData->AlphaBlend.SetValueRange(InstanceData->EffectiveLayerWeight, bDesiredLayerActivation ? InstanceData->TargetLayerWeight : 0.0f);
 		}
 	}
 
@@ -182,29 +205,20 @@ namespace UE::UAF
 		return -1.0f; // Invalid Child Index 
 	}
 
-	ETraitStackPropagation FLayerDataProviderTrait::OnLayerEvent(const FExecutionContext& Context, FTraitBinding& Binding, Layering::FLayerStack_LayerEvent& Event) const
+	const UUAFBlendMask* FLayerDataProviderTrait::GetBlendMask(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const
 	{
-		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
+		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		
-		const FName LayerName = SharedData->LayerName;
-		const int32 LayerIndex = SharedData->LayerIndex;
-		const FSoftObjectPath& LayerStackPath = SharedData->LayerStackPath;
-		if ( (LayerName == Event.LayerName || LayerIndex == Event.LayerIndex) && LayerStackPath == Event.LayerStackAssetPath)
-		{
-			InstanceData->LayerProperties.AddEvent(Event);
-			Event.bAutoConsumeEvent ? Event.MarkConsumed() : Event.MarkHandled();
-		}
-		
-		return ETraitStackPropagation::Continue;
+		return SharedData->LayerProperties.BlendMask.GetValue<UUAFBlendMask>(InstanceData->OwningAssetInstance);
 	}
-
+	
 	uint32 FLayerDataProviderTrait::GetNumChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		return InstanceData->CacheOnlyInput.IsValid() ? 1 : 0;
 	}
-
+	
 	void FLayerDataProviderTrait::GetChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding, FChildrenArray& Children) const
 	{
 		// Only do this if cache only mode 

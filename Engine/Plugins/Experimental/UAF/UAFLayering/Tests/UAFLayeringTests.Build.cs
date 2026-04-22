@@ -19,7 +19,8 @@ public class UAFLayeringTests : TestModuleRules
 			new string[] {
 				"UAFLayering",
 				"UAF",
-				"UAFAnimGraph"
+				"UAFAnimGraph",
+				"UAFTestData"
 			}			
 		);
 	}

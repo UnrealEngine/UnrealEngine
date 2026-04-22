@@ -34,8 +34,11 @@ URigVMPin* FUAFDefaultBlendProvider::CreateBlendGraphTrait(UE::UAF::Layering::FL
 	// Case 1: Adding a named set to only evaluate what a layer needs, this needs to happen in between child trait evals (applies not to base but needs to apply to layer input) 
 	// Case 2: Cache Only Layers - We need to be able to pop the layer content keyframe and cache it at the right point to ensure the keyframe stack is in an expected state 
 	
+	// If we have a binding set-up it is likely that we expect a blend mask to be present at runtime at some point, otherwise check for the constant value
+	const bool bUsesBlendMask = BlendMask.HasBinding() || BlendMask.GetConstantValue() != nullptr;
+	
 	// Create pre blend trait stack if needed (e.g. Cache Only or to provide name set optimization) 
-	if (BlendMask || BlendMode == EUAFLayerBlendMode::CacheOnly)
+	if ( bUsesBlendMask || BlendMode == EUAFLayerBlendMode::CacheOnly)
 	{
 		// Create Pre-Blend trait stack 
 		LayerCreationContext.LastNodeLocation += FVector2D(500.0f, 150.0f);
@@ -49,11 +52,12 @@ URigVMPin* FUAFDefaultBlendProvider::CreateBlendGraphTrait(UE::UAF::Layering::FL
 		// The input pin for the pre-blend trait stack. This will depend on which traits are created
 		URigVMPin* PreBlendInput = nullptr;
 
-		if (BlendMask)
+		if (bUsesBlendMask)
 		{
 			// Create Apply Named Set Trait - this is a base trait, so no need to create an additional pass through trait 
 			UE::UAF::FApplyNamedSetSharedData DefaultData;
 			DefaultData.SetName = SetName;
+			
 			const FName ApplyNamedSetTraitName = LayerCreationContext.GraphController->AddTraitStruct(PreBlendTraitStack, TInstancedStruct<UE::UAF::FApplyNamedSetSharedData>::Make(DefaultData), INDEX_NONE, false, false);
 			if (ApplyNamedSetTraitName == NAME_None)
 			{
@@ -115,17 +119,12 @@ URigVMPin* FUAFDefaultBlendProvider::CreateBlendGraphTrait(UE::UAF::Layering::FL
 	}
 	
 	FName BlendBaseTraitName = NAME_None;
-	const bool bUsesPerBoneData = BlendMask || BlendProfile;
 	if (BlendMode == EUAFLayerBlendMode::Additive)
 	{
-		if (bUsesPerBoneData)
+		if (bUsesBlendMask)
 		{
-			UE::UAF::FApplyAdditivePerBoneTraitSharedData DefaultAdditiveTraitData;
-			DefaultAdditiveTraitData.Alpha = LayerWeight;
-			DefaultAdditiveTraitData.BlendMask = BlendMask;
-			
 			// Create trait 
-			BlendBaseTraitName = LayerCreationContext.GraphController->AddTraitStruct(BlendTraitStackNode, TInstancedStruct<UE::UAF::FApplyAdditivePerBoneTraitSharedData>::Make(DefaultAdditiveTraitData), INDEX_NONE, false, false);
+			BlendBaseTraitName = LayerCreationContext.GraphController->AddTraitStruct(BlendTraitStackNode, TInstancedStruct<UE::UAF::FApplyAdditivePerBoneTraitSharedData>::Make(), INDEX_NONE, false, false);
 
 			// Set Input Pins so links to this trait stack can be generated 
 			ChildAInputPin = BlendTraitStackNode->FindTrait(BlendBaseTraitName, GET_MEMBER_NAME_STRING_CHECKED(UE::UAF::FApplyAdditivePerBoneTraitSharedData, Base));
@@ -133,11 +132,8 @@ URigVMPin* FUAFDefaultBlendProvider::CreateBlendGraphTrait(UE::UAF::Layering::FL
 		}
 		else
 		{
-			FAnimNextApplyAdditiveTraitSharedData DefaultAdditiveTraitData;
-			DefaultAdditiveTraitData.Alpha = LayerWeight;
-		
 			// Create trait 
-			BlendBaseTraitName = LayerCreationContext.GraphController->AddTraitStruct(BlendTraitStackNode, TInstancedStruct<FAnimNextApplyAdditiveTraitSharedData>::Make(DefaultAdditiveTraitData), INDEX_NONE, false, false);
+			BlendBaseTraitName = LayerCreationContext.GraphController->AddTraitStruct(BlendTraitStackNode, TInstancedStruct<FAnimNextApplyAdditiveTraitSharedData>::Make(), INDEX_NONE, false, false);
 
 			// Set Input Pins so links to this trait stack can be generated 
 			ChildAInputPin = BlendTraitStackNode->FindTrait(BlendBaseTraitName, GET_MEMBER_NAME_STRING_CHECKED(FAnimNextApplyAdditiveTraitSharedData, Base));
@@ -146,12 +142,10 @@ URigVMPin* FUAFDefaultBlendProvider::CreateBlendGraphTrait(UE::UAF::Layering::FL
 	}
 	else if (BlendMode == EUAFLayerBlendMode::Blend)
 	{
-		if (bUsesPerBoneData)
+		if (bUsesBlendMask)
 		{
 			// Setup default trait values 
 			FUAFBlendLayerTraitSharedData DefaultTraitData; 
-			DefaultTraitData.BlendWeight = LayerWeight;
-			DefaultTraitData.BlendMask = BlendMask;
 			DefaultTraitData.bAlwaysUpdateChildBlend = GetAlwaysUpdateChildren();
 			
 			// Create trait 
@@ -165,7 +159,6 @@ URigVMPin* FUAFDefaultBlendProvider::CreateBlendGraphTrait(UE::UAF::Layering::FL
 		{
 			// Setup default trait values 
 			FAnimNextBlendTwoWayTraitSharedData DefaultTraitData; 
-			DefaultTraitData.BlendWeight = LayerWeight;
 			DefaultTraitData.bAlwaysUpdateChildren = GetAlwaysUpdateChildren();
 			
 			// Create two-way blend trait 
@@ -202,14 +195,14 @@ URigVMPin* FUAFDefaultBlendProvider::CreateBlendGraphTrait(UE::UAF::Layering::FL
 		UUAFLayerStack_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFLayerStack_EditorData>(LayerCreationContext.LayerStack.Get());
 		const int32 LayerIndex = EditorData->GetIndexForLayer(LayerCreationContext.Layer);
 		
-		// TODO: This data, which contains the default/bound properties of a layer will likely not live on the trait itself like this in the future once bindings are implemented
 		FUAFLayerProperties LayerProperties; 
-		LayerProperties.bLayerEnabled = bLayerEnabled;
+		LayerProperties.LayerEnabled = bLayerEnabled;
 		LayerProperties.DesiredLayerWeight = LayerWeight;
 		LayerProperties.BlendInTime = LayerBlendInTime;
 		LayerProperties.BlendOutTime = LayerBlendOutTime;
 		LayerProperties.BlendCurve = BlendCurve;
 		LayerProperties.BlendOption = BlendOption;
+		LayerProperties.BlendMask = BlendMask;
 		
 		// Setup default trait values 
 		FUAFLayerDataProviderTraitSharedData DefaultTraitData; 
@@ -282,19 +275,20 @@ bool FUAFDefaultBlendProvider::GetOverrideIndicatorColor(FSlateColor& OutSlateCo
 	switch (BlendMode)
 	{
 	case EUAFLayerBlendMode::Blend:
-		OutSlateColor = FUAFLayeringStyle::Get().GetSlateColor("Layer.Colors.BlendIndictor");
+		OutSlateColor = FUAFLayeringStyle::Get().GetSlateColor("Layer.Colors.BlendIndicator");
 		return true;
 	case EUAFLayerBlendMode::Additive:
-		OutSlateColor = FUAFLayeringStyle::Get().GetSlateColor("Layer.Colors.AdditiveIndictor");
+		OutSlateColor = FUAFLayeringStyle::Get().GetSlateColor("Layer.Colors.AdditiveIndicator");
 		return true;
 	case EUAFLayerBlendMode::CacheOnly:
-		OutSlateColor = FUAFLayeringStyle::Get().GetSlateColor("Layer.Colors.CacheOnlyIndictor");
+		OutSlateColor = FUAFLayeringStyle::Get().GetSlateColor("Layer.Colors.CacheOnlyIndicator");
 		return true;
 	case EUAFLayerBlendMode::MAX:
 	default:
 		return false;
 	}
 }
+
 
 namespace UE::UAF::Layering
 {

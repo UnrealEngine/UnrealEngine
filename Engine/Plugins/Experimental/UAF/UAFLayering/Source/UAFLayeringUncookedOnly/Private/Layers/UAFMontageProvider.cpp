@@ -4,16 +4,12 @@
 #include "Layers/UAFMontageProvider.h"
 
 #include "AnimNextController.h"
-#include "IDetailTreeNode.h"
-#include "UAFLayerStack.h"
 #include "UAFLayerStack_EditorData.h"
 #include "Components/HorizontalBox.h"
 #include "Graph/RigUnit_AnimNextTraitStack.h"
 #include "Injection/MontageTrait.h"
 #include "Layers/UAFLayer.h"
-#include "Traits/MontageLayerTraitData.h"
 #include "Widgets/Input/SEditableTextBox.h"
-#include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "UAFMontageProvider"
 
@@ -42,39 +38,15 @@ URigVMPin* FUAFMontageProvider::CreateLayerContentTrait(UE::UAF::Layering::FLaye
 		return nullptr;
 	}
 	
-	// Create additive montage trait if required
-	if (bAutoEnableLayerWithMontage || bAutoSetBlendTimesFromMontage)
-	{
-		FUAFMontageLayerTraitSharedData LayerDataDefaults;
-		LayerDataDefaults.bAutoEnableLayer = bAutoEnableLayerWithMontage;
-		LayerDataDefaults.bAutoSetBlendTimes = bAutoSetBlendTimesFromMontage;
-		LayerDataDefaults.SlotName = SlotName;
-		LayerDataDefaults.LayerName = LayerCreationContext.Layer->GetLayerName();
-		LayerDataDefaults.LayerStackPath = FSoftObjectPath::ConstructFromObject(LayerCreationContext.LayerStack.Get()).ToString();
-	
-		const FName MontageLayerTraitName = LayerCreationContext.GraphController->AddTraitStruct(MontageTraitStackNode, TInstancedStruct<FUAFMontageLayerTraitSharedData>::Make(LayerDataDefaults), INDEX_NONE, false, false);
-		if (MontageLayerTraitName.IsNone())
-		{
-			LayerCreationContext.CompileSettings.ReportError(TEXT("Failed to create Montage Layer Trait."));
-			return nullptr;
-		}
-
-		if (bAutoEnableLayerWithMontage && LayerCreationContext.Layer->IsLayerBlendProviderValid())
-		{
-			// if we want to be able to modify the layers behavior even if it is currently not enabled (e.g. to auto enable it) we have to always update it
-			LayerCreationContext.Layer->GetLayerBlendProvider().GetMutablePtr()->SetAlwaysUpdateChildren(true);
-		}
-	}
-	
 	// return result pin to connect to the rest of the graph 
-	URigVMPin* BlendTraitStackResult = MontageTraitStackNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_AnimNextTraitStack, Result));
-	if (BlendTraitStackResult == nullptr)
+	URigVMPin* MontageTraitStackResult = MontageTraitStackNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_AnimNextTraitStack, Result));
+	if (MontageTraitStackResult == nullptr)
 	{
 		LayerCreationContext.CompileSettings.ReportError(TEXT("Failed to retrieve Result pin from trait stack"));
 		return nullptr;
 	}
 	
-	return BlendTraitStackResult;
+	return MontageTraitStackResult;
 }
 
 TSharedRef<SWidget> FUAFMontageProvider::CreateLayerContentWidget(UUAFLayer* InLayer)

@@ -20,9 +20,9 @@ FUAFLayeringStyle::FUAFLayeringStyle()
 	SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
-	Set("Layer.Colors.BlendIndictor", FSlateColor(FColor(112, 214, 255)));
-	Set("Layer.Colors.AdditiveIndictor", FSlateColor(FColor(255, 112, 166)));
-	Set("Layer.Colors.CacheOnlyIndictor", FSlateColor(FLinearColor(0.1f, 0.1f, 0.1f)));
+	Set("Layer.Colors.BlendIndicator", FSlateColor(FColor(112, 214, 255)));
+	Set("Layer.Colors.AdditiveIndicator", FSlateColor(FColor(255, 112, 166)));
+	Set("Layer.Colors.CacheOnlyIndicator", FSlateColor(FLinearColor(0.1f, 0.1f, 0.1f)));
 	
 	Set("LayerStack.OuterBorder", new FSlateRoundedBoxBrush(FStyleColors::Panel.GetSpecifiedColor(), 25.0f));
 	Set("LayerStack.InnerBorder", new FSlateRoundedBoxBrush(FStyleColors::Background.GetSpecifiedColor(), 10.0f));

@@ -3,9 +3,11 @@
 #pragma once
 
 #include "AlphaBlend.h"
-#include "UAFLayeringTypes.h"
+#include "BindableValue/UAFBindableTypes.h"
+#include "Curves/CurveFloat.h"
 #include "TraitCore/TraitBinding.h"
 #include "TraitCore/TraitSharedData.h"
+#include "UAF/BlendMask/UAFBlendMask.h"
 
 #include "LayerDataProviderTraitData.generated.h"
 
@@ -17,36 +19,26 @@ struct FUAFLayerProperties
 	GENERATED_BODY()
 
 public:
-	void AddEvent(const UE::UAF::Layering::FLayerStack_LayerEvent& Event);
-	void ProcessEvents();
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
+	FBindableBool LayerEnabled = true;
 	
-public:
-	// TODO: this should be a binding 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
-	bool bLayerEnabled = true;
-		
-	// TODO: this should be a binding 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
-	float DesiredLayerWeight = 1.0f;
-		
-	// TODO: this should be a binding 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
-	float BlendInTime = 0.0f;
-		
-	// TODO: this should be a binding 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
-	float BlendOutTime = 0.0f;
+	FBindableFloat DesiredLayerWeight = 1.0f;
 	
-	// TODO: this should be a binding 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
-	TObjectPtr<UCurveFloat> BlendCurve = nullptr;
+	FBindableFloat BlendInTime = 0.0f;
 	
-	// TODO: this should be a binding 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
-	EAlphaBlendOption BlendOption = EAlphaBlendOption::Linear;
-
-private:
-	TArray<UE::UAF::Layering::FLayerStack_LayerEvent> EventsToProcess;
+	FBindableFloat BlendOutTime = 0.0f;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
+	FBindableObject BlendMask = FBindableObject(UUAFBlendMask::StaticClass());
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
+	FBindableObject BlendCurve = FBindableObject(UCurveFloat::StaticClass());
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
+	FBindableEnum BlendOption = FBindableEnum(EAlphaBlendOption::Linear);
 };
 
 /** A trait that provides blend data based the outer layer stack */
@@ -55,9 +47,9 @@ struct FUAFLayerDataProviderTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Layer")
+	UPROPERTY(EditAnywhere, Category = "Layer", meta = (Inline))
 	FUAFLayerProperties LayerProperties;
-
+	
 	// The index of this layer in its owning layer stack
 	UPROPERTY(EditAnywhere, Category = "Layer", meta = (Inline))
 	int32 LayerIndex = INDEX_NONE;
@@ -76,12 +68,5 @@ struct FUAFLayerDataProviderTraitSharedData : public FAnimNextTraitSharedData
 	// This is only used to enqueue Cache Only layers to the graph update without actually blending them in in-place 
 	UPROPERTY()
 	FAnimNextTraitHandle CacheOnlyInput;
-
-	// Latent pin support boilerplate
-	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
-	GeneratorMacro(LayerProperties)
-
-	GENERATE_TRAIT_LATENT_PROPERTIES(FUAFLayerDataProviderTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
-	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 
 };
