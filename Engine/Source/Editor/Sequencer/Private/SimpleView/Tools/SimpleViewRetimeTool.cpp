@@ -2,6 +2,7 @@
 
 #include "SimpleViewRetimeTool.h"
 #include "EditorFontGlyphs.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Sequencer.h"
 #include "SequencerCommands.h"
@@ -431,7 +432,16 @@ FReply FSimpleViewRetimeTool::OnMouseButtonUp(SWidget& OwnerWidget
 	const FFrameTime Start0 = bWasInitialRangeMode ? AnchorStartTimes[0] : FFrameTime();
 	const FFrameTime Start1 = bWasInitialRangeMode ? AnchorStartTimes[1] : FFrameTime();
 
-	StopDragIfPossible();
+	const FVector2D AccumulatedDelta = MouseDownOp->GetAccumulatedLocalDelta();
+	const bool bDidActuallyDrag = !FMath::IsNearlyZero(AccumulatedDelta.X) || !FMath::IsNearlyZero(AccumulatedDelta.Y);
+	if (bDidActuallyDrag)
+	{
+		OnDragEnd(/*bInCommit=*/true);
+	}
+	else
+	{
+		StopDragIfPossible();
+	}
 
 	bool bRangeChanged = false;
 
@@ -574,8 +584,6 @@ void FSimpleViewRetimeTool::OnDrag(const FMouseInputData& InMouseInput)
 	const TSharedRef<FToolableTimeSliderController> TimeSliderController = Timeline->GetTimeSliderController();
 	const bool bSnapEnabled = TimeSliderController->IsSnapEnabled();
 
-	//const TRange<FFrameNumber> OldToolRange = GetToolRange();
-
 	switch (MouseDownOp->GetCurrentDragMode())
 	{
 	case FSimpleViewRetimeDragOperation::EDragMode::None:
@@ -710,7 +718,7 @@ void FSimpleViewRetimeTool::OnDrag_LatticeMoveAnchors(const FMouseInputData& InM
 	}
 
 	ApplyAnchorTimes(InMouseInput.Timeline, NewAnchorTimes);
-	OnDrag_RetimeKeysFromAnchorTimes(InMouseInput, AnchorStartTimes, NewAnchorTimes, bInSnapToFrame);
+	OnDrag_RetimeKeys(InMouseInput, /*bInIgnoreAnchorInfluences=*/true, bInSnapToFrame);
 }
 
 void FSimpleViewRetimeTool::OnDrag_RetimeKeysFromAnchorTimes(const FMouseInputData& InMouseInput
@@ -773,7 +781,9 @@ void FSimpleViewRetimeTool::StopDragIfPossible(const bool bInCommit)
 		return;
 	}
 
-	if (MouseDownOp->IsDragging())
+	const FVector2D AccumulatedDelta = MouseDownOp->GetAccumulatedLocalDelta();
+	const bool bDidActuallyDrag = !FMath::IsNearlyZero(AccumulatedDelta.X) || !FMath::IsNearlyZero(AccumulatedDelta.Y);
+	if (MouseDownOp->IsDragging() || bDidActuallyDrag)
 	{
 		OnDragEnd(bInCommit);
 		return;
@@ -914,14 +924,14 @@ bool FSimpleViewRetimeTool::HitTestRange(const FMouseInputData& InMouseInput
 		&& bPassLowerBoundsY && bPassUpperBoundsY;
 }
 
-void FSimpleViewRetimeTool::UpdateKeyTimes(const TSharedRef<FToolableTimeline>& InTimeline)
+void FSimpleViewRetimeTool::UpdateKeyTimes(const TSharedRef<FToolableTimeline>& InTimeline, const bool bInNotifyMovieSceneDataChanged)
 {
 	if (!HasDraggedCacheKeys())
 	{
 		return;
 	}
 
-	MouseDownOp->GetChannelCache().ApplyKeyTimes(InTimeline);
+	MouseDownOp->GetChannelCache().ApplyKeyTimes(InTimeline, bInNotifyMovieSceneDataChanged);
 }
 
 void FSimpleViewRetimeTool::CreateMouseDragOperation(const FMouseInputData& InMouseInput, const FResolvedDragTarget& InTarget)
@@ -1439,17 +1449,18 @@ void FSimpleViewRetimeTool::ApplyAnchorTimes(const TSharedRef<FToolableTimeline>
 
 void FSimpleViewRetimeTool::ApplyDragResultsIfThrottleOpen(const TSharedRef<FToolableTimeline>& InTimeline, const bool bInForceApply)
 {
+	const bool bUseThrottledUpdates = InTimeline->GetTimelineSettings().Settings.bUseThrottledUpdates;
+	const bool bShouldApplyNow = !bUseThrottledUpdates || bInForceApply || UpdateKeyTimeThrottle.ShouldApply();
+
 	// Throttle the expensive "apply" stage: Modify + SetKeyTime + Notify + Recache
-	if (InTimeline->GetTimelineSettings().Settings.bUseThrottledUpdates
-		&& !bInForceApply
-		&& !UpdateKeyTimeThrottle.ShouldApply())
+	if (!bShouldApplyNow)
 	{
 		return;
 	}
 
 	UpdateKeyTimeThrottle.NotifyActivity();
 
-	UpdateKeyTimes(InTimeline);
+	UpdateKeyTimes(InTimeline, /*bInNotifyMovieSceneDataChanged=*/bInForceApply);
 }
 
 void FSimpleViewRetimeTool::RestoreInitialDragState(const TSharedRef<FToolableTimeline>& InTimeline)
@@ -1469,7 +1480,7 @@ void FSimpleViewRetimeTool::RestoreInitialDragState(const TSharedRef<FToolableTi
 	}
 
 	MouseDownOp->RestoreInitialKeyTimes();
-	
+
 	UpdateKeyTimes(InTimeline);
 }
 

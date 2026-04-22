@@ -82,7 +82,7 @@ protected:
 		, const FFrameTime& InEndExclusiveTick
 		, const FLinearColor& InIndicatorColor) const;
 
-	void UpdateKeyTimes(const TSharedRef<FToolableTimeline>& InTimeline);
+	void UpdateKeyTimes(const TSharedRef<FToolableTimeline>& InTimeline, const bool bInNotifyMovieSceneDataChanged = true);
 
 	void ApplyDragResultsIfThrottleOpen(const TSharedRef<FToolableTimeline>& InTimeline, const bool bInForceApply = false);
 

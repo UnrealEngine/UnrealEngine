@@ -192,7 +192,7 @@ private:
 	bool HitTestRange(const FMouseInputData& InMouseInput
 		, const TRange<FFrameNumber>& InRange, const bool bInTestVertical) const;
 
-	void UpdateKeyTimes(const TSharedRef<FToolableTimeline>& InTimeline);
+	void UpdateKeyTimes(const TSharedRef<FToolableTimeline>& InTimeline, const bool bInNotifyMovieSceneDataChanged = true);
 
 	void ResetDragOperation();
 	bool HasMouseDownOp() const;
