@@ -24,8 +24,12 @@
 	<resourceCopies>
 		<isArch arch="arm64-v8a">
 			<log text="Copying Steamworks libsteam_api.so"/>
-			<copyFile src="$S(EngineDir)/Source/ThirdParty/Steamworks/Steamv163/sdk/redistributable_bin/androidarm64/libsteam_api.so"
+			<copyFile src="$S(EngineDir)/Source/ThirdParty/Steamworks/Steamv164/sdk/redistributable_bin/android/arm64/libsteam_api.so"
             			dst="$S(BuildDir)/libs/arm64-v8a/libsteam_api.so" />
+			<!-- Steam SDK for Android requires shared libc++ runtime -->
+			<log text="Copying libc++_shared.so for Steamworks"/>
+			<copyFile src="$S(NDKRoot)/toolchains/llvm/prebuilt/$S(HostPlatform)/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
+            			dst="$S(BuildDir)/libs/arm64-v8a/libc++_shared.so" />
 		</isArch>
 	</resourceCopies>
 </root>
