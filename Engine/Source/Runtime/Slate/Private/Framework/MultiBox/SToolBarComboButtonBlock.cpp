@@ -173,39 +173,47 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 		|| MultiBox->GetType() == EMultiBoxType::SlimHorizontalUniformToolBar
 		|| MultiBox->GetType() == EMultiBoxType::SlimWrappingToolBar)
 	{
-		// clang-format off
-		ButtonContent =
-			SNew(SHorizontalBox)
-			// Icon image
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Center)
-			[
-				// A split button or custom widget will have the icon or content handled in its own widget
-				bIsSplitButtonOrHasCustomWidget ? SNullWidget::NullWidget : IconWidget
-			]
-			// Label text
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.MinWidth(ToolBarStyle.ComboContentMinWidth)
-			.MaxWidth(ToolBarStyle.ComboContentMaxWidth)
-			.Padding(TAttribute<FMargin>::CreateLambda(
-				[bIsSplitButtonOrHasCustomWidget, Label, ToolBarStyle]() -> FMargin
-				{
-					return bIsSplitButtonOrHasCustomWidget || Label.Get().IsEmpty() ? FMargin(0) : ToolBarStyle.LabelPadding;
-				}
-			))
-			.HAlign(ToolBarStyle.ComboContentHorizontalAlignment)
-			.VAlign(VAlign_Center)	// Center the label text horizontally
-			[
-				SNew(STextBlock)
-				.Visibility(ToolBarComboButtonBlock->bSimpleComboBox ? EVisibility::Collapsed : LabelVisibility)
-				.Text(Label)
-				// Smaller font for tool tip labels
-				.TextStyle(&ToolBarStyle.LabelStyle)
-			];
-		// clang-format on
+		if (bIsSplitButton && Label.Get().IsEmpty())
+		{
+			// A split button with an empty label just needs to show the combo carat
+			ButtonContent = SNullWidget::NullWidget;
+		}
+		else
+		{
+			// clang-format off
+			ButtonContent =
+				SNew(SHorizontalBox)
+				// Icon image
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Center)
+				[
+					// A split button or custom widget will have the icon or content handled in its own widget
+					bIsSplitButtonOrHasCustomWidget ? SNullWidget::NullWidget : IconWidget
+				]
+				// Label text
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.MinWidth(ToolBarStyle.ComboContentMinWidth)
+				.MaxWidth(ToolBarStyle.ComboContentMaxWidth)
+				.Padding(TAttribute<FMargin>::CreateLambda(
+					[bIsSplitButtonOrHasCustomWidget, Label, ToolBarStyle]() -> FMargin
+					{
+						return bIsSplitButtonOrHasCustomWidget || Label.Get().IsEmpty() ? FMargin(0) : ToolBarStyle.LabelPadding;
+					}
+				))
+				.HAlign(ToolBarStyle.ComboContentHorizontalAlignment)
+				.VAlign(VAlign_Center)	// Center the label text horizontally
+				[
+					SNew(STextBlock)
+					.Visibility(ToolBarComboButtonBlock->bSimpleComboBox ? EVisibility::Collapsed : LabelVisibility)
+					.Text(Label)
+					// Smaller font for tool tip labels
+					.TextStyle(&ToolBarStyle.LabelStyle)
+				];
+			// clang-format on
+		}
 	}
 	else
 	{
