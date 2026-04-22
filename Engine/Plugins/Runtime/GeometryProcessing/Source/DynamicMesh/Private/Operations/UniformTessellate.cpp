@@ -474,7 +474,7 @@ namespace UniformTessellateLocals
 		 *         / a \       b - TriangleOffset == 1
 		 *        x-----x      c - TriangleOffset == 2
 		 *       / \ c / \     d - TriangleOffset == 3
-		 *      / d \ / b \       
+		 *      / d \ / b \
 		 *     x-----*-----x      
 		 *    v3           v2
 		 *
@@ -518,8 +518,8 @@ namespace UniformTessellateLocals
 		 * 
 		 *          <---------
 		 *     x-----*-----*-----x  Level 2 (top level)
-		 *    / \   / \   / \   / \  
-		 *   /   \ /   \ /   \ /   \ 
+		 *    / \   / \   / \   / \
+		 *   /   \ /   \ /   \ /   \
 		 *  x-----*-----*-----*-----x  Level 3 (bottom level)
 		 *  
 		 * @param TopLevel Only provide the top level index since bottom index is simply TopLevel + 1.
