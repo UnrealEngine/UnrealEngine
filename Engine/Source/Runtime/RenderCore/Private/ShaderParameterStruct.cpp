@@ -478,6 +478,19 @@ void EmitNullShaderParameterFatalError(const TShaderRef<FShader>& Shader, const 
 		*MemberName);
 }
 
+void EmitIncompatibleShaderParameterFatalError(const TShaderRef<FShader>& Shader, const FShaderParametersMetadata* ParametersMetadata, uint16 MemberOffset)
+{
+	const FString MemberName = ParametersMetadata->GetFullMemberCodeName(MemberOffset);
+
+	const TCHAR* ShaderClassName = Shader.GetType()->GetName();
+
+	UE_LOG(LogShaders, Fatal,
+		TEXT("%s's required shader parameter %s::%s is not compatible with shader stage."),
+		ShaderClassName,
+		ParametersMetadata->GetStructTypeName(),
+		*MemberName);
+}
+
 /// Utility class for reading shader parameters out of the data blob passed in.
 struct FShaderParameterReader
 {
@@ -549,6 +562,20 @@ void ValidateShaderParameters(const TShaderRef<FShader>& Shader, const FShaderPa
 				break;
 			}
 			case UBMT_RDG_TEXTURE_SRV:
+			{
+				const FRDGResource* GraphResource = Reader.Read<const FRDGResource*>(Parameter);
+
+				if (GRHIGlobals.SupportsDedicatedSRVGraphicsNonPixelAccess && IsValidPreRasterizationFrequency(Shader->GetFrequency()))
+				{
+					EmitIncompatibleShaderParameterFatalError(Shader, ParametersMetadata, Parameter.ByteOffset);
+				}
+
+				if (!GraphResource && !ExclusionList.Contains(Parameter.BaseIndex))
+				{
+					EmitNullShaderParameterFatalError(Shader, ParametersMetadata, Parameter.ByteOffset);
+				}
+				break;
+			}
 			case UBMT_RDG_TEXTURE_NON_PIXEL_SRV:
 			case UBMT_RDG_BUFFER_SRV:
 			case UBMT_RDG_TEXTURE_UAV:

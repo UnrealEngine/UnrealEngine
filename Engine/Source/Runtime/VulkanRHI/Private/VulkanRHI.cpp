@@ -116,6 +116,12 @@ static FAutoConsoleVariableRef GCVarVulkanAMDCompatibilityMode(
 	ECVF_ReadOnly
 );
 
+static TAutoConsoleVariable<bool> GCVarVulkanSupportsDedicatedSRVGraphicsNonPixelAccess(
+	TEXT("r.Vulkan.SupportsDedicatedSRVGraphicsNonPixelAccess"),
+	false,
+	TEXT("Enable to use dedicated SRVGraphicsPixel/SRVGraphicsNonPixel access for texture srv parameters instead of using the SRVGraphics mask everywhere. (default:0)"),
+	ECVF_ReadOnly
+);
 
 extern TAutoConsoleVariable<int32> GVulkanRayTracingCVar;
 
@@ -872,7 +878,8 @@ void FVulkanDynamicRHI::InitInstance()
 		const FVulkanPhysicalDeviceFeatures& Features = Device->GetPhysicalDeviceFeatures();
 
 		// Initialize the RHI capabilities.
-		GRHINeedsSRVGraphicsNonPixelWorkaround = true;
+		GRHIGlobals.SupportsDedicatedSRVGraphicsNonPixelAccess = GCVarVulkanSupportsDedicatedSRVGraphicsNonPixelAccess.GetValueOnAnyThread();
+		GRHINeedsSRVGraphicsNonPixelWorkaround = !GRHIGlobals.SupportsDedicatedSRVGraphicsNonPixelAccess;
 		GRHISupportsFirstInstance = true;
 		GRHISupportsDynamicResolution = FVulkanPlatform::SupportsDynamicResolution();
 		GRHISupportsFrameCyclesBubblesRemoval = true;
