@@ -81,6 +81,18 @@ struct FEntityLedger
 	 */
 	MOVIESCENE_API void Invalidate();
 
+	/**
+	 * Invalidate all imported entities owned by a specific source object (e.g. a UMovieSceneSection).
+	 * Adds FinishedMask to the existing entities and clears their ledger entries so the next
+	 * UpdateEntities call re-imports them. This uses the same pattern that UpdateConditionalEntities
+	 * uses when a condition flips from passing to failing; because the NeedsUnlink tag is added
+	 * outside any Instantiation phase, it cooperates correctly with systems that consume the
+	 * Instantiation-phase lifecycle (e.g. UMovieSceneEntityGroupingSystem).
+	 *
+	 * Must be called on the game thread, outside any ECS phase.
+	 */
+	MOVIESCENE_API void InvalidateImportedEntities(UMovieSceneEntitySystemLinker* Linker, TWeakObjectPtr<UObject> EntityOwner);
+
 	/*
 	* Check whether the ledger has been invalidated.
 	*/
