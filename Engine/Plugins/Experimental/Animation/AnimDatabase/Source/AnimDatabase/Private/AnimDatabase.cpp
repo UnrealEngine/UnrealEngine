@@ -2404,14 +2404,11 @@ bool UAnimDatabaseQuery::Update()
 
 		// Check if ActiveFrameRanges is out-of-date
 
-		bQueryUpdateRequired = bQueryUpdateRequired || ActiveFrameRanges != FrameRanges;
-
 		if (bQueryUpdateRequired)
 		{
 			FScopedSlowTask SlowTask(0.0f, LOCTEXT("RebuildingQueryRanges", "Rebuilding Query Frame Ranges"));
 			SlowTask.MakeDialog();
 
-			ActiveFrameRanges = FrameRanges;
 			if (FrameRanges)
 			{
 				QueryRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromDatabase(Database), FrameRanges);
@@ -2430,12 +2427,11 @@ bool UAnimDatabaseQuery::Update()
 
 		// Update Debug Drawer
 
-		if (bQueryUpdateRequired || DebugDrawer != ActiveDebugDrawer)
+		if (bQueryUpdateRequired)
 		{
 			FScopedSlowTask SlowTask(0.0f, LOCTEXT("ReinitializingDebugDrawData", "Reinitializing Debug Draw"));
 			SlowTask.MakeDialog();
 
-			ActiveDebugDrawer = DebugDrawer;
 			if (DebugDrawer)
 			{
 				DebugDrawer->InitializeDrawDebug(Database, QueryRanges);
@@ -2464,49 +2460,28 @@ bool UAnimDatabaseQuery::Update()
 
 		// Update Additional Frames/FrameRanges/FrameAttributes
 
-		const int32 FramesNum = AdditionalTimelineFrames.Num();
-		const int32 FrameRangesNum = AdditionalTimelineFrameRanges.Num();
-		const int32 FrameAttributeNum = AdditionalTimelineFrameAttributes.Num();
-
-		bQueryUpdateRequired = bQueryUpdateRequired ||
-			ActiveAdditionalTimelineFrames.Num() != FramesNum ||
-			ActiveAdditionalTimelineFrameRanges.Num() != FrameRangesNum ||
-			ActiveAdditionalTimelineFrameAttributes.Num() != FrameAttributeNum;
-
-		AdditionalTimelineFramesObjects.SetNum(FramesNum);
-		AdditionalTimelineFrameRangesObjects.SetNum(FrameRangesNum);
-		AdditionalTimelineFrameAttributeObjects.SetNum(FrameAttributeNum);
-
-		ActiveAdditionalTimelineFrames.SetNum(FramesNum);
-		ActiveAdditionalTimelineFrameRanges.SetNum(FrameRangesNum);
-		ActiveAdditionalTimelineFrameAttributes.SetNum(FrameAttributeNum);
-
-		for (int32 FramesIdx = 0; FramesIdx < FramesNum; FramesIdx++)
+		if (bQueryUpdateRequired)
 		{
-			if (bQueryUpdateRequired || ActiveAdditionalTimelineFrames[FramesIdx] != AdditionalTimelineFrames[FramesIdx])
+			const int32 FramesNum = AdditionalTimelineFrames.Num();
+			const int32 FrameRangesNum = AdditionalTimelineFrameRanges.Num();
+			const int32 FrameAttributeNum = AdditionalTimelineFrameAttributes.Num();
+
+			AdditionalTimelineFramesObjects.SetNum(FramesNum);
+			AdditionalTimelineFrameRangesObjects.SetNum(FrameRangesNum);
+			AdditionalTimelineFrameAttributeObjects.SetNum(FrameAttributeNum);
+
+			for (int32 FramesIdx = 0; FramesIdx < FramesNum; FramesIdx++)
 			{
-				bQueryUpdateRequired = true;
-				ActiveAdditionalTimelineFrames[FramesIdx] = AdditionalTimelineFrames[FramesIdx];
 				AdditionalTimelineFramesObjects[FramesIdx] = UAnimDatabaseFramesLibrary::MakeFramesFromFunction(Database, QueryRanges, AdditionalTimelineFrames[FramesIdx]);
 			}
-		}
 
-		for (int32 FrameRangesIdx = 0; FrameRangesIdx < FrameRangesNum; FrameRangesIdx++)
-		{
-			if (bQueryUpdateRequired || ActiveAdditionalTimelineFrameRanges[FrameRangesIdx] != AdditionalTimelineFrameRanges[FrameRangesIdx])
+			for (int32 FrameRangesIdx = 0; FrameRangesIdx < FrameRangesNum; FrameRangesIdx++)
 			{
-				bQueryUpdateRequired = true;
-				ActiveAdditionalTimelineFrameRanges[FrameRangesIdx] = AdditionalTimelineFrameRanges[FrameRangesIdx];
 				AdditionalTimelineFrameRangesObjects[FrameRangesIdx] = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, QueryRanges, AdditionalTimelineFrameRanges[FrameRangesIdx]);
 			}
-		}
 
-		for (int32 FrameAttributeIdx = 0; FrameAttributeIdx < FrameAttributeNum; FrameAttributeIdx++)
-		{
-			if (bQueryUpdateRequired || ActiveAdditionalTimelineFrameAttributes[FrameAttributeIdx] != AdditionalTimelineFrameAttributes[FrameAttributeIdx])
+			for (int32 FrameAttributeIdx = 0; FrameAttributeIdx < FrameAttributeNum; FrameAttributeIdx++)
 			{
-				bQueryUpdateRequired = true;
-				ActiveAdditionalTimelineFrameAttributes[FrameAttributeIdx] = AdditionalTimelineFrameAttributes[FrameAttributeIdx];
 				AdditionalTimelineFrameAttributeObjects[FrameAttributeIdx] = UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributeFromFunction(Database, QueryRanges, AdditionalTimelineFrameAttributes[FrameAttributeIdx]);
 			}
 		}

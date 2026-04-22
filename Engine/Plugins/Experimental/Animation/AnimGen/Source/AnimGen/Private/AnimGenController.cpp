@@ -155,8 +155,6 @@ bool UAnimGenControllerTrainingSettings::Update()
 
 		// Check if FrameRanges Class is out-of-date and the class has been regenerated
 
-		bControlSetsUpdateRequired = bControlSetsUpdateRequired || FrameRanges != ActiveFrameRanges || Behavior != ActiveBehavior;
-
 		if (bControlSetsUpdateRequired)
 		{
 			FScopedSlowTask SlowTask(0.0f, LOCTEXT("RebuildingControlSets", "Rebuilding Control Sets"));
@@ -166,12 +164,10 @@ bool UAnimGenControllerTrainingSettings::Update()
 
 			if (!FrameRanges)
 			{
-				ActiveFrameRanges = nullptr;
 				QueryRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromDatabase(DatabaseObject);
 			}
 			else
 			{
-				ActiveFrameRanges = FrameRanges;
 				if (FrameRanges)
 				{
 					QueryRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(DatabaseObject, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromDatabase(DatabaseObject), FrameRanges);
@@ -189,8 +185,6 @@ bool UAnimGenControllerTrainingSettings::Update()
 
 			if (Behavior)
 			{
-				ActiveBehavior = Behavior;
-
 				ControlSchema = UAnimGenControls::MakeControlSchema();
 				ControlObject = UAnimGenControls::MakeControlObject();
 				ControlSchemaElement = FAnimGenControlSchemaElement();
@@ -216,7 +210,6 @@ bool UAnimGenControllerTrainingSettings::Update()
 			}
 			else
 			{
-				ActiveBehavior = nullptr;
 				ControlSets.Empty();
 			}
 
@@ -244,9 +237,7 @@ bool UAnimGenControllerTrainingSettings::Update()
 	{
 		bForceRefresh = false;
 		DatabaseContentHash = 0;
-		ActiveFrameRanges = nullptr;
 		QueryRanges = UAnimDatabaseFrameRangesLibrary::MakeEmptyFrameRanges();
-		ActiveBehavior = nullptr;
 		ControlSets.Reset();
 		UpdateQueryEntries();
 		SelectedRanges.Reset();

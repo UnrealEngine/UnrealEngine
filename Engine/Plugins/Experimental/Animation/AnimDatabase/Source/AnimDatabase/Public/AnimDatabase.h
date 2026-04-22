@@ -321,10 +321,6 @@ public:
 	UPROPERTY(EditAnywhere, Instanced, Category = "Query")
 	TObjectPtr<UAnimDatabaseFrameRangesFunction> FrameRanges;
 
-	/** Current Active Frame Ranges Object */
-	UPROPERTY(Transient)
-	TObjectPtr<UAnimDatabaseFrameRangesFunction> ActiveFrameRanges;
-
 	/** Query Ranges object for the current query */
 	FAnimDatabaseFrameRanges QueryRanges;
 
@@ -379,23 +375,11 @@ public:
 	UPROPERTY(EditAnywhere, Instanced, Category = "Timeline")
 	TArray<TObjectPtr<UAnimDatabaseFrameAttributeFunction>> AdditionalTimelineFrameAttributes;
 
-	/** Active objects for the given AdditionalTimelineFrames. */
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UAnimDatabaseFramesFunction>> ActiveAdditionalTimelineFrames;
-
 	/** Cached frames objects for AdditionalTimelineFrames */
 	TArray<FAnimDatabaseFrames> AdditionalTimelineFramesObjects;
 
-	/** Active objects for the given AdditionalTimelineFrameRanges. */
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UAnimDatabaseFrameRangesFunction>> ActiveAdditionalTimelineFrameRanges;
-
 	/** Cached frame ranges objects for AdditionalTimelineFrameRanges */
 	TArray<FAnimDatabaseFrameRanges> AdditionalTimelineFrameRangesObjects;
-
-	/** Active objects for the given AdditionalTimelineFrameAttributes. */
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UAnimDatabaseFrameAttributeFunction>> ActiveAdditionalTimelineFrameAttributes;
 
 	/** Cached frame attribute objects for AdditionalTimelineFrameAttributes */
 	TArray<FAnimDatabaseFrameAttribute> AdditionalTimelineFrameAttributeObjects;
@@ -405,10 +389,6 @@ public:
 	/** Custom debug draw object that can be used to add additional debug draw behavior */
 	UPROPERTY(EditAnywhere, Instanced, Category = "Debug Draw")
 	TObjectPtr<UAnimDatabaseDebugDraw> DebugDrawer;
-
-	/** Current active Debug Draw object */
-	UPROPERTY(Transient)
-	TObjectPtr<UAnimDatabaseDebugDraw> ActiveDebugDrawer = nullptr;
 
 public:
 

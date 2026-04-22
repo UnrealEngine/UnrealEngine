@@ -264,14 +264,6 @@ public:
 	/** This hash is used to detect when the database might have changed and re-generate the control sets */
 	int32 DatabaseContentHash = 0;
 
-	/** Current Active Frame Ranges Object */
-	UPROPERTY(Transient)
-	TObjectPtr<UAnimDatabaseFrameRangesFunction> ActiveFrameRanges;
-
-	/** Current Active Behavior Object */
-	UPROPERTY(Transient)
-	TObjectPtr<UAnimGenBehavior> ActiveBehavior;
-
 	/** Query Ranges object for the current query */
 	FAnimDatabaseFrameRanges QueryRanges;
 
