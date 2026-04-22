@@ -6,6 +6,7 @@
 #include "DNAReader.h"
 #include "FMemoryResource.h"
 #include "RigInstance.h"
+#include "RigLogic.h"
 #include "RigLogicModule.h"
 #include "Stats/Stats.h"
 #include "Stats/StatsHierarchical.h"
@@ -38,6 +39,21 @@ DEFINE_STAT(STAT_RigLogic_CalculateAnimatedMapsTime);
 
 #endif  // STATS
 
+void FRigLogicConfiguration::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			// Migrate old plain enum to per-platform if the new field is still at default
+			// and the old field has a non-default value
+			if (CalculationTypePerPlatform.GetDefault() == static_cast<int32>(ERigLogicCalculationType::AnyVector) && CalculationType_DEPRECATED != ERigLogicCalculationType::AnyVector)
+			{
+				CalculationTypePerPlatform = FPerPlatformERigLogicCalculationType(CalculationType_DEPRECATED);
+			}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+}
+
 void FRigLogic::FRigLogicDeleter::operator()(rl4::RigLogic* Pointer)
 {
 	if (Pointer != nullptr)
@@ -46,10 +62,25 @@ void FRigLogic::FRigLogicDeleter::operator()(rl4::RigLogic* Pointer)
 	}
 }
 
-static rl4::Configuration AdaptToRigLogicConfig(const FRigLogicConfiguration& Config)
+static ERigLogicFloatingPointType ResolveFloatingPointType(ERigLogicFloatingPointType InType)
+{
+	if (InType != ERigLogicFloatingPointType::Auto)
+	{
+		return InType;
+	}
+
+#ifdef RIGLOGIC_DEFAULT_HALF_FLOATS
+	return ERigLogicFloatingPointType::HalfFloat;
+#else
+	return ERigLogicFloatingPointType::Float;
+#endif
+}
+
+static rl4::Configuration ConvertToRigLogicConfig(const FRigLogicConfiguration& Config)
 {
 	rl4::Configuration Copy = {};
-	Copy.calculationType = static_cast<rl4::CalculationType>(Config.CalculationType);
+	Copy.calculationType = static_cast<rl4::CalculationType>(Config.CalculationTypePerPlatform.GetEnumValue());
+	Copy.floatingPointType = static_cast<rl4::FloatingPointType>(ResolveFloatingPointType(Config.FloatingPointTypePerPlatform.GetEnumValue()));
 	Copy.loadJoints = Config.LoadJoints;
 	Copy.loadBlendShapes = Config.LoadBlendShapes;
 	Copy.loadAnimatedMaps = Config.LoadAnimatedMaps;
@@ -65,40 +96,43 @@ static rl4::Configuration AdaptToRigLogicConfig(const FRigLogicConfiguration& Co
 	return Copy;
 }
 
-static FRigLogicConfiguration AdaptFromRigLogicConfig(const rl4::Configuration& Config)
+static void UpdateAppliedRigLogicConfig(FRigLogicConfiguration& Config, const rl4::RigLogic* RigLogic)
 {
-	FRigLogicConfiguration Copy = {};
-	Copy.CalculationType = static_cast<ERigLogicCalculationType>(Config.calculationType);
-	Copy.LoadJoints = Config.loadJoints;
-	Copy.LoadBlendShapes = Config.loadBlendShapes;
-	Copy.LoadAnimatedMaps = Config.loadAnimatedMaps;
-	Copy.LoadMachineLearnedBehavior = Config.loadMachineLearnedBehavior;
-	Copy.LoadRBFBehavior = Config.loadRBFBehavior;
-	Copy.LoadTwistSwingBehavior = Config.loadTwistSwingBehavior;
-	Copy.TranslationType = static_cast<ERigLogicTranslationType>(Config.translationType);
-	Copy.RotationType = static_cast<ERigLogicRotationType>(Config.rotationType);
-	Copy.ScaleType = static_cast<ERigLogicScaleType>(Config.scaleType);
-	Copy.TranslationPruningThreshold = Config.translationPruningThreshold;
-	Copy.RotationPruningThreshold = Config.rotationPruningThreshold;
-	Copy.ScalePruningThreshold = Config.scalePruningThreshold;
-	return Copy;
+	const rl4::Configuration& AppliedConfig = RigLogic->getConfiguration();
+	Config.CalculationTypePerPlatform = FPerPlatformERigLogicCalculationType(static_cast<ERigLogicCalculationType>(AppliedConfig.calculationType));
+	Config.FloatingPointTypePerPlatform = FPerPlatformERigLogicFloatingPointType(static_cast<ERigLogicFloatingPointType>(AppliedConfig.floatingPointType));
+	Config.LoadJoints = AppliedConfig.loadJoints;
+	Config.LoadBlendShapes = AppliedConfig.loadBlendShapes;
+	Config.LoadAnimatedMaps = AppliedConfig.loadAnimatedMaps;
+	Config.LoadMachineLearnedBehavior = AppliedConfig.loadMachineLearnedBehavior;
+	Config.LoadRBFBehavior = AppliedConfig.loadRBFBehavior;
+	Config.LoadTwistSwingBehavior = AppliedConfig.loadTwistSwingBehavior;
+	Config.TranslationType = static_cast<ERigLogicTranslationType>(AppliedConfig.translationType);
+	Config.RotationType = static_cast<ERigLogicRotationType>(AppliedConfig.rotationType);
+	Config.ScaleType = static_cast<ERigLogicScaleType>(AppliedConfig.scaleType);
+	Config.TranslationPruningThreshold = AppliedConfig.translationPruningThreshold;
+	Config.RotationPruningThreshold = AppliedConfig.rotationPruningThreshold;
+	Config.ScalePruningThreshold = AppliedConfig.scalePruningThreshold;
 }
 
 FRigLogic::FRigLogic(const IDNAReader* Reader, const FRigLogicConfiguration& Config) :
 	MemoryResource{FMemoryResource::SharedInstance()},
-	RigLogic{rl4::RigLogic::create(Reader->Unwrap(), AdaptToRigLogicConfig(Config), FMemoryResource::Instance())},
-	Configuration{AdaptFromRigLogicConfig(RigLogic->getConfiguration())}
+	RigLogic{rl4::RigLogic::create(Reader->Unwrap(), ConvertToRigLogicConfig(Config), MemoryResource.Get())},
+	Configuration{Config},
+	CachedEnableMultiThreadMLCompute{Configuration.EnableMultiThreadMLComputePerPlatform.GetValue()}
 {
+	UpdateAppliedRigLogicConfig(Configuration, RigLogic.Get());
 }
 
-FRigLogic::FRigLogic(FArchive* Archive) :
+FRigLogic::FRigLogic(FArchive* Archive, const FRigLogicConfiguration& Config) :
 	MemoryResource{FMemoryResource::SharedInstance()},
 	RigLogic{nullptr},
-	Configuration{}
+	Configuration{Config},
+	CachedEnableMultiThreadMLCompute{Configuration.EnableMultiThreadMLComputePerPlatform.GetValue()}
 {
 	FArchiveMemoryStream Stream(Archive);
 	RigLogic.Reset(rl4::RigLogic::restore(&Stream, FMemoryResource::Instance()));
-	Configuration = AdaptFromRigLogicConfig(RigLogic->getConfiguration());
+	UpdateAppliedRigLogicConfig(Configuration, RigLogic.Get());
 }
 
 FRigLogic::~FRigLogic() = default;
@@ -241,19 +275,26 @@ void FRigLogic::CalculateMLControls(FRigInstance* Instance) const
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateMLControls");
 #endif  // CPUPROFILERTRACE_ENABLED
 
-	const uint16 MLTypeCount = RigLogic->getMLTypeCount();
-	const uint16 LOD = Instance->GetLOD();
-	for (uint16 MLTypeIndex = {}; MLTypeIndex < MLTypeCount; ++MLTypeIndex)
+	if (CachedEnableMultiThreadMLCompute)
 	{
-		const uint16 MLOperationSetCount = RigLogic->getMLOperationSetCount(MLTypeIndex);
-		for (uint16 MLOperationSetIndex = {}; MLOperationSetIndex < MLOperationSetCount; ++MLOperationSetIndex)
+		const uint16 MLTypeCount = RigLogic->getMLTypeCount();
+		const uint16 LOD = Instance->GetLOD();
+		for (uint16 MLTypeIndex = {}; MLTypeIndex < MLTypeCount; ++MLTypeIndex)
 		{
-			rl4::ConstArrayView<uint16> MLOperationIndices = RigLogic->getMLOperationIndicesForLOD(LOD, MLTypeIndex, MLOperationSetIndex);
-			ParallelFor(MLOperationIndices.size(), [this, Instance, MLTypeIndex, MLOperationSetIndex, MLOperationIndices](int32 i)
+			const uint16 MLOperationSetCount = RigLogic->getMLOperationSetCount(MLTypeIndex);
+			for (uint16 MLOperationSetIndex = {}; MLOperationSetIndex < MLOperationSetCount; ++MLOperationSetIndex)
 			{
-				RigLogic->calculateMLControls(Instance->Unwrap(), MLTypeIndex, MLOperationSetIndex, MLOperationIndices[i]);
-			});
+				rl4::ConstArrayView<uint16> MLOperationIndices = RigLogic->getMLOperationIndicesForLOD(LOD, MLTypeIndex, MLOperationSetIndex);
+				ParallelFor(MLOperationIndices.size(), [this, Instance, MLTypeIndex, MLOperationSetIndex, MLOperationIndices](int32 i)
+					{
+						RigLogic->calculateMLControls(Instance->Unwrap(), MLTypeIndex, MLOperationSetIndex, MLOperationIndices[i]);
+					});
+			}
 		}
+	}
+	else
+	{
+		RigLogic->calculateMLControls(Instance->Unwrap());
 	}
 }
 

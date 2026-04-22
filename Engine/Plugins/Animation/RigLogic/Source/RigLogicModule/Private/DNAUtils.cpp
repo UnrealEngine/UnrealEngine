@@ -44,8 +44,8 @@ dna::Configuration GetDNAConfiguration(const FDNAConfig& DNAConfig)
 	}
 	else
 	{
-		OutConfig.maxLOD = DNAConfig.MaxLOD;
-		OutConfig.minLOD = DNAConfig.MinLOD;
+		OutConfig.maxLOD = static_cast<std::uint16_t>(DNAConfig.MaxLODPerPlatform.GetValue());
+		OutConfig.minLOD = static_cast<std::uint16_t>(DNAConfig.MinLODPerPlatform.GetValue());
 	}
 	const auto ConvertRotationDir = [](ERotationDirection RotationDir)
 	{
@@ -123,7 +123,7 @@ TSharedPtr<IDNAReader> ReadDNAFromFile(const FString& Path, EDNADataLayer Layer,
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 	FDNAConfig DNAConfig;
 	DNAConfig.Layers = static_cast<int32>(Layer);
-	DNAConfig.MaxLOD = MaxLOD;
+	DNAConfig.MaxLODPerPlatform = FPerPlatformInt(static_cast<int32>(MaxLOD));
 	return LoadDNAFromFileImpl<FLegacyDNAReader<dna::BinaryStreamReader>>(Path, DNAConfig);
 }
 
@@ -143,7 +143,7 @@ TSharedPtr<IDNAReader> ReadDNAFromBuffer(TArray<uint8>* DNABuffer, EDNADataLayer
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 	FDNAConfig DNAConfig;
 	DNAConfig.Layers = static_cast<int32>(Layer);
-	DNAConfig.MaxLOD = MaxLOD;
+	DNAConfig.MaxLODPerPlatform = FPerPlatformInt(static_cast<int32>(MaxLOD));
 	return LoadDNAFromBufferImpl<FLegacyDNAReader<dna::BinaryStreamReader>>(DNABuffer, DNAConfig);
 }
 
