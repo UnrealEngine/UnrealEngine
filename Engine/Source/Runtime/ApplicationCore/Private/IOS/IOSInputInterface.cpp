@@ -240,28 +240,53 @@ void FIOSInputInterface::ProcessGestures(uint32 ControllerId, const TArray<Gestu
 	// frame so EvaluateKeyMapState had one full tick to read the non-zero press value.
 	for (const GestureInput& Release : PendingDiscreteGestureReleases)
 	{
-		MessageHandler->OnNativeGestureEnd(Release.Type, Release.Delta, Release.Value, false, UserId, DeviceId);
+		MessageHandler->OnNativeGestureEnd(Release.Type, Release.Delta, 0.0f, false, UserId, DeviceId);
 	}
 	PendingDiscreteGestureReleases.Reset();
 
 	for (const GestureInput& Gesture : InGestureInputStack)
 	{
+		// Convert gesture values to match software gesture output.
+		FVector2D ConvertedDelta = Gesture.Delta;
+
+		switch (Gesture.Type)
+		{
+		case EGestureEvent::Magnify:
+			if (Gesture.bIsStart)
+			{
+				CumulativePinchScale = static_cast<float>(Gesture.Delta.X);
+			}
+			else
+			{
+				CumulativePinchScale *= static_cast<float>(Gesture.Delta.X);
+			}
+			ConvertedDelta = FVector2D(CumulativePinchScale, 0.0);
+			if (Gesture.bIsEnd)
+			{
+				CumulativePinchScale = 1.0f;
+			}
+			break;
+
+		default:
+			break;
+		}
+
 		if (Gesture.bIsStart)
 		{
 			if (Gesture.bIsEnd)
 			{
 				NSLog(@"Warning: Gesture event (type %d) has both bIsStart and bIsEnd set; treating as Begin.", (int)Gesture.Type);
 			}
-			MessageHandler->OnNativeGestureBegin(Gesture.Type, Gesture.Delta, Gesture.Value, false, UserId, DeviceId);
+			MessageHandler->OnNativeGestureBegin(Gesture.Type, ConvertedDelta, 0.0f, false, UserId, DeviceId);
 		}
 		else if (Gesture.bIsEnd)
 		{
-			MessageHandler->OnNativeGestureEnd(Gesture.Type, Gesture.Delta, Gesture.Value, false, UserId, DeviceId);
+			MessageHandler->OnNativeGestureEnd(Gesture.Type, ConvertedDelta, 0.0f, false, UserId, DeviceId);
 		}
 		else
 		{
 			// Treat gesture events with false values of bIsStart and bIsEnd as Update.
-			MessageHandler->OnNativeGestureUpdate(Gesture.Type, Gesture.Delta, Gesture.Value, false, UserId, DeviceId);
+			MessageHandler->OnNativeGestureUpdate(Gesture.Type, ConvertedDelta, 0.0f, false, UserId, DeviceId);
 		}
 
 		// For discrete (one-shot) gestures, defer the release to next frame.
@@ -273,7 +298,6 @@ void FIOSInputInterface::ProcessGestures(uint32 ControllerId, const TArray<Gestu
 			GestureInput DeferredRelease;
 			DeferredRelease.Type = Gesture.Type;
 			DeferredRelease.Delta = FVector2D::ZeroVector;
-			DeferredRelease.Value = 0.0f;
 			DeferredRelease.bIsStart = false;
 			DeferredRelease.bIsEnd = true;
 			PendingDiscreteGestureReleases.Add(DeferredRelease);

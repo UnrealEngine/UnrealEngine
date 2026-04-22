@@ -78,7 +78,6 @@ struct GestureInput
 {
     EGestureEvent Type;
     FVector2D     Delta;       // gesture delta (pan offset, swipe direction)
-    float         Value;       // scalar value (pinch scale, rotation radians)
     bool          bIsStart;    // UIGestureRecognizerStateBegan
     bool          bIsEnd;      // UIGestureRecognizerStateEnded/Cancelled
 };
@@ -234,7 +233,10 @@ private:
 
 	/** Last value sent to mobile haptics */
 	float LastHapticValue;
-	
+
+	// Cumulative pinch scale ratio for native gesture value conversion.
+	float CumulativePinchScale = 1.0f;
+
 	int HapticFeedbackSupportLevel;
 	
 	static FName InputClassName_DefaultMobileTouch;
