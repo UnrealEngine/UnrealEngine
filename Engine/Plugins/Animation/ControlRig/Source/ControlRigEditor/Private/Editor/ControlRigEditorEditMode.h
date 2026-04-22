@@ -9,6 +9,7 @@ class UPersonaOptions;
 class FControlRigEditorEditMode : public FControlRigEditMode
 {
 public:
+	FControlRigEditorEditMode();
 	static inline const FLazyName ModeName = FLazyName(TEXT("EditMode.ControlRigEditor"));
 	
 	virtual bool IsInLevelEditor() const override { return false; }

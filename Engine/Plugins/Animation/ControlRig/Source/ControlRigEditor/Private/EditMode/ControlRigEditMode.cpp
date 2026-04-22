@@ -215,8 +215,8 @@ FControlRigEditMode::FControlRigEditMode()
 	, bSuspendHierarchyNotifs(false)
 	, CurrentViewportClient(nullptr)
 	, bIsChangingCoordSystem(false)
-	, InteractionType((uint8)EControlRigInteractionType::None)
 	, bShowControlsAsOverlay(false)
+	, InteractionType((uint8)EControlRigInteractionType::None)
 	, bIsConstructionEventRunning(false)
 {
 	StoredPose = NewObject<UControlRigPoseAsset>(GetTransientPackage(), NAME_None);
@@ -4798,7 +4798,7 @@ bool FControlRigEditMode::TryUpdatingControlsShapes(UControlRig* InControlRig)
 		ComponentTransform = GetHostingSceneComponentTransform(InControlRig);
 	}
 		
-	const FShapeUpdateParams Params(InControlRig, ComponentTransform, IsControlRigSkelMeshVisible(InControlRig), IsInLevelEditor());
+	const FShapeUpdateParams Params(InControlRig, ComponentTransform, IsControlRigSkelMeshVisible(InControlRig), IsInLevelEditor(), !IsDisplayControlsEnabled());
 	for (int32 ShapeActorIndex = 0; ShapeActorIndex < NumShapes; ShapeActorIndex++)
 	{
 		AControlRigShapeActor* ShapeActor = Shapes[ShapeActorIndex].Get();
@@ -6750,7 +6750,7 @@ void FControlRigEditMode::PostPoseUpdate(const FEditorViewportClient* InViewport
 		{
 			const FTransform ComponentTransform = bAreEditingControlRigDirectly ? FTransform::Identity : GetHostingSceneComponentTransform(ControlRig.Get()); 
 
-			FShapeUpdateParams Params(ControlRig.Get(), ComponentTransform, IsControlRigSkelMeshVisible(ControlRig.Get()), IsInLevelEditor());
+			FShapeUpdateParams Params(ControlRig.Get(), ComponentTransform, IsControlRigSkelMeshVisible(ControlRig.Get()), IsInLevelEditor(), !IsDisplayControlsEnabled());
 			for (AControlRigShapeActor* ShapeActor : ShapeActors)
 			{
 				UpdateControlShape(ShapeActor, ControlRig->FindControl(ShapeActor->ControlName), Params);
