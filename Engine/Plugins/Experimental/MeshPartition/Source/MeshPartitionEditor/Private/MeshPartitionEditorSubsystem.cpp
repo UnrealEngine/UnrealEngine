@@ -24,7 +24,7 @@ extern UNREALED_API UEditorEngine* GEditor;
 namespace UE::MeshPartition
 {
 TAutoConsoleVariable<bool> CVarMeshPartitionPIECreateMissing(TEXT("MeshPartition.PIE.CreateMissingSections"),
-	false,
+	true,
 	TEXT("Whether to create any missing (or stripped) compiled sections when playing in editor."));
 
 TAutoConsoleVariable<int32> CVarGCThresholdMB(TEXT("MeshPartition.Preview.GCThresholdMB"),
@@ -271,55 +271,51 @@ void UMeshPartitionEditorSubsystem::OnPostGC()
 void UMeshPartitionEditorSubsystem::OnPrepareEditorGameWorldForPIE(UWorldPartition* WorldPartition)
 {
 	UWorld* World = WorldPartition->GetWorld();
-	UE_LOGF(LogMegaMeshEditor, Verbose, "OnPrepareEditorGameWorldForPIE (World: %p %ls, PIE: %d)", World, *World->GetName(), World->IsPlayInEditor());
+	UE_LOGF(LogMegaMeshEditor, Verbose, "OnPrepareEditorGameWorldForPIE (World: %p %ls, PIE: %d, ExistingPIE: %p)", World, *World->GetPathName(), World->IsPlayInEditor(), PIEWorldUpdater ? PIEWorldUpdater->GetPlaceholderWorld() : nullptr);
 
 	// Check if we have any Mesh Partitions
 	if (CountMeshPartitions(World) > 0)
 	{
-		// create a new PIE session info -- but first check if we already have a stale one
-		if (!ensure(!PIEWorldUpdater.IsValid()))
+		// create a new PIE session info -- but first check if we already have one
+		// NOTE: since the separate builder world is also a PIE world, we will get calls here when world partition initializes streaming in it.  We avoid doing anything in that case because there should already be a PIE World Updater present for the PIE world.
+		if (!PIEWorldUpdater.IsValid())
 		{
-			int32 RemovedCount = PIEWorldUpdater->RemovePlaceholderActors();
-			UE_LOGF(LogMegaMeshEditor, Warning, "OnPrepareEditorGameWorldForPIE -- Stale or Duplicate PIEWorldUpdater detected -- Removed %d placeholders that were not cleaned up properly", RemovedCount);
-			PIEWorldUpdater.Reset();
-		}
+			SeparateWorldBuilder.ClearRequests();
+			PIEPathFixer.Reset();
+			PIEWorldUpdater = MakeShared<FMeshPartitionWorldUpdater>(World, FMeshPartitionWorldUpdater::EUpdateMode::ForPIE);
+			PIEOriginalEditorWorldPath = FSoftObjectPath(World);
 
-		PIEPathFixer.Reset();
-		PIEWorldUpdater = MakeShared<FMeshPartitionWorldUpdater>(World, FMeshPartitionWorldUpdater::EUpdateMode::ForPIE);
-		PIEOriginalEditorWorldPath = FSoftObjectPath(World);
-
-		if (!bCancelPIE)
-		{
-			// create placeholders INTO EDITOR WORLD, so they get duplicated into PIE world(s)
-			const bool bCreatePlaceholders = CVarMeshPartitionPIECreateMissing.GetValueOnGameThread();
-			if (bCreatePlaceholders)
+			if (!bCancelPIE)
 			{
-				FMeshPartitionWorldUpdater* PIEUpdater = PIEWorldUpdater.Get();
-				int32 CreatedCount = PIEUpdater->CreatePlaceholderActors(World);
-				UE_LOGF(LogMegaMeshEditor, Verbose, "OnPrepareEditorGameWorldForPIE -- Created %d placeholders", CreatedCount);
-			}
-
-			// Check and warn if there are any in-memory changes to Mesh Partition components, as these will not show up in PIE
-			// TODO [chris.tchou] : (until we build the code to copy changes to the separate builder world)
-			{
-				int32 PotentiallyDirtyModifiersCount = 0;
-				int32 ModifiersNotSpatiallyLoaded = 0;
-				int32 ModifiersEditorOnly = 0;
-				for (TActorIterator<AActor> It(World); It; ++It)
+				// create placeholders INTO EDITOR WORLD, so they get duplicated into PIE world(s)
+				const bool bCreatePlaceholders = CVarMeshPartitionPIECreateMissing.GetValueOnGameThread();
+				if (bCreatePlaceholders)
 				{
-					AActor* Actor = *It;
-					TInlineComponentArray<MeshPartition::UModifierComponent*> Modifiers(Actor, false);
-					if (Modifiers.Num() > 0)
+					FMeshPartitionWorldUpdater* PIEUpdater = PIEWorldUpdater.Get();
+					int32 CreatedCount = PIEUpdater->CreatePlaceholderActors(World);
+					UE_LOGF(LogMegaMeshEditor, Verbose, "OnPrepareEditorGameWorldForPIE -- Created %d placeholders", CreatedCount);
+				}
+
+				// Check and warn if there are any in-memory changes to Mesh Partition components, as these will not show up in PIE
+				// TODO [chris.tchou] : (until we build the code to copy changes to the separate builder world)
+				{
+					int32 PotentiallyDirtyModifiersCount = 0;
+					for (TActorIterator<AActor> It(World); It; ++It)
 					{
-						if (Actor->GetPackage()->IsDirty())
+						AActor* Actor = *It;
+						TInlineComponentArray<MeshPartition::UModifierComponent*> Modifiers(Actor, false);
+						if (Modifiers.Num() > 0)
 						{
-							PotentiallyDirtyModifiersCount += Modifiers.Num();
+							if (Actor->GetPackage()->IsDirty())
+							{
+								PotentiallyDirtyModifiersCount += Modifiers.Num();
+							}
 						}
 					}
-				}
-				if (PotentiallyDirtyModifiersCount > 0)
-				{
-					UE_LOGF(LogMegaMeshEditor, Warning, "Your editor world contains %d dirty Mesh Partition modifiers.  Any changes will not be reflected in PIE until you save them.", PotentiallyDirtyModifiersCount);
+					if (PotentiallyDirtyModifiersCount > 0)
+					{
+						UE_LOGF(LogMegaMeshEditor, Warning, "Your editor world contains %d dirty Mesh Partition modifiers.  Any changes will not be reflected in PIE until you save them.", PotentiallyDirtyModifiersCount);
+					}
 				}
 			}
 		}
@@ -329,8 +325,7 @@ void UMeshPartitionEditorSubsystem::OnPrepareEditorGameWorldForPIE(UWorldPartiti
 void UMeshPartitionEditorSubsystem::OnShutdownEditorGameWorldForPIE(UWorldPartition* WorldPartition)
 {
 	UWorld* World = WorldPartition->GetWorld();
-	UE_LOGF(LogMegaMeshEditor, Verbose, "OnShutdownEditorGameWorldForPIE (World: %p %ls, PIE: %d)", World, *World->GetName(), World->IsPlayInEditor());
-
+	UE_LOGF(LogMegaMeshEditor, Verbose, "OnShutdownEditorGameWorldForPIE (World: %p %ls, PIE: %d, ExistingPIE: %p)", World, *World->GetPathName(), World->IsPlayInEditor(), PIEWorldUpdater ? PIEWorldUpdater->GetPlaceholderWorld() : nullptr);
 	if (PIEWorldUpdater.IsValid())
 	{
 		int32 RemovedCount = PIEWorldUpdater->RemovePlaceholderActors();
@@ -351,6 +346,7 @@ void UMeshPartitionEditorSubsystem::OnStartPIE(const bool bIsSimulating)
 
 	bCancelPIE = false;
 
+	SeparateWorldBuilder.ClearRequests();
 	PIEPathFixer.Reset();
 
 	// Check if we have any Mesh Partitions
@@ -401,6 +397,7 @@ void UMeshPartitionEditorSubsystem::EndPIE(const bool bIsSimulating)
 	{
 		int32 RemovedCount = PIEWorldUpdater->RemovePlaceholderActors();
 		UE_LOGF(LogMegaMeshEditor, Verbose, "EndPIE -- Removed %d placeholders", RemovedCount);
+		SeparateWorldBuilder.ClearRequests();
 		PIEWorldUpdater.Reset();
 		PIEPathFixer.Reset();
 	}
@@ -414,6 +411,7 @@ void UMeshPartitionEditorSubsystem::ShutdownPIE(const bool bIsSimulating)
 	{
 		int32 RemovedCount = PIEWorldUpdater->RemovePlaceholderActors();
 		UE_LOGF(LogMegaMeshEditor, Warning, "ShutdownPIE -- Removed %d placeholders that were not cleaned up properly", RemovedCount);
+		SeparateWorldBuilder.ClearRequests();
 		PIEWorldUpdater.Reset();
 		PIEPathFixer.Reset();
 	}
@@ -427,6 +425,7 @@ void UMeshPartitionEditorSubsystem::CancelPIE()
 	{
 		int32 RemovedCount = PIEWorldUpdater->RemovePlaceholderActors();
 		UE_LOGF(LogMegaMeshEditor, Warning, "CancelPIE -- Removed %d placeholders that were not cleaned up properly", RemovedCount);
+		SeparateWorldBuilder.ClearRequests();
 		PIEWorldUpdater.Reset();
 		PIEPathFixer.Reset();
 	}
