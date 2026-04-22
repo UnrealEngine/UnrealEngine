@@ -26,6 +26,12 @@
 	#define  UE_TRACEAUX_CON_CMDS WITH_UNREAL_TRACE_CONSOLE_CMDS
 #endif
 
+#if !defined(WITH_UNREAL_TRACE_AUTOSTART)
+	#define UE_TRACEAUX_AUTOSTART UE_TRACE_ENABLED
+#else
+	#define UE_TRACEAUX_AUTOSTART WITH_UNREAL_TRACE_AUTOSTART
+#endif
+
 #if !defined(UE_TRACEAUX_FULL)
 	#define UE_TRACEAUX_FULL UE_TRACE_ENABLED
 #endif
@@ -254,10 +260,15 @@ static UE::Trace::FInitializeDesc GInitializeDesc;
 static EWorkerThreadConfig GWorkerThreadConfig = EWorkerThreadConfig::Unset;
 static FDelegateHandle GEndFrameDelegateHandle;
 static FDelegateHandle GOnPostForkHandle;
+static bool GTraceFileTimestamps = false;
+
+#if UE_TRACEAUX_AUTOSTART
 // Whether to start tracing automatically at start or wait to initiate via Console Command.
 // This value can also be set by passing '-traceautostart=[0|1]' on command line.
 static bool GTraceAutoStart = UE_TRACE_AUTOSTART ? true : false;
-static bool GTraceFileTimestamps = false;
+#else
+constexpr bool GTraceAutoStart = false;
+#endif
 
 ////////////////////////////////////////////////////////////////////////////////
 bool FTraceAuxiliaryImpl::IsParentProcessAndPreFork()
@@ -2342,8 +2353,10 @@ void FTraceAuxiliary::Initialize(const TCHAR* CommandLine)
 	// Setup message callback so we get feedback from TraceLog
 	UE::Trace::SetMessageCallback(&TraceAuxiliaryOnMessageCallback);
 
+#if UE_TRACEAUX_AUTOSTART
 	FParse::Bool(CommandLine, TEXT("-traceautostart="), GTraceAutoStart);
 	UE_LOGF(LogTrace, Verbose, "Trace auto start = %d.", GTraceAutoStart);
+#endif
 
 	if (GTraceAuxiliary.IsParentProcessAndPreFork())
 	{
@@ -2705,7 +2718,7 @@ FTraceAuxiliary::ETraceSystemStatus FTraceAuxiliary::GetTraceSystemStatus()
 ////////////////////////////////////////////////////////////////////////////////
 void FTraceAuxiliary::TryAutoConnect()
 {
-#if UE_TRACE_ENABLED
+#if UE_TRACEAUX_AUTOSTART
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_TryAutoConnect);
 #if PLATFORM_WINDOWS
 	if (GTraceAutoStart && !IsConnected() && !GTraceAuxiliary.IsParentProcessAndPreFork())
@@ -2733,7 +2746,7 @@ void FTraceAuxiliary::TryAutoConnect()
 		}
 	}
 #endif // PLATFORMS
-#endif // UE_TRACE_ENABLED
+#endif // UE_TRACEAUX_AUTOSTART
 }
 
 ////////////////////////////////////////////////////////////////////////////////
