@@ -1599,9 +1599,12 @@ void FTimerManager::MaybeRegisterTransactionalCallbacks()
 
 			if (TransactionalTimer.NewData)
 			{
-				// Timer was created during the transaction
-				FTimerData& TimerData = *TransactionalTimer.NewData;
+				// Timer was created during the transaction.
+				// Move the transactional timer to the non-transactional Timers array.
+				FTimerData& TimerData = Timers[Handle.GetIndex()];
 				check(Handle == TimerData.Handle);
+				check(Handle == TransactionalTimer.NewData->Handle);
+				TimerData = MoveTemp(*TransactionalTimer.NewData);
 
 				switch (TransactionalTimer.Status)
 				{
@@ -1634,11 +1637,6 @@ void FTimerManager::MaybeRegisterTransactionalCallbacks()
 					TimerData.TimerIndicesByObjectKey = TimerIndicesByObjectKey;
 					AddObjectToTimers(Handle, TimerIndicesByObjectKey);
 				}
-
-				// Move the transactional timer to the non-transactional Timers array.
-				FTimerData& NonTransactionalTimer = Timers[Handle.GetIndex()];
-				check(Handle == NonTransactionalTimer.Handle);
-				NonTransactionalTimer = MoveTemp(TimerData);
 			}
 			else
 			{
