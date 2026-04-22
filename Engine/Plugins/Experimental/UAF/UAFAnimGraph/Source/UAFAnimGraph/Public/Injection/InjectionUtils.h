@@ -31,17 +31,6 @@ namespace UE::UAF
 	// A collection of wrapper functions for common injection operations
 	struct FInjectionUtils
 	{
-		UE_DEPRECATED(5.6, "Use PlayAnim that takes FPlayAnimArgs")
-		UAFANIMGRAPH_API static FInjectionRequestPtr PlayAnim(
-			UUAFComponent* InComponent,
-			const FInjectionSite& InSite,
-			UAnimSequence* InAnimSequence,
-			float InPlayRate = 1.0f,
-			float InStartPosition = 0.0f,
-			const FInjectionBlendSettings& InBlendInSettings = FInjectionBlendSettings(),
-			const FInjectionBlendSettings& InBlendOutSettings = FInjectionBlendSettings(),
-			FInjectionLifetimeEvents&& InLifetimeEvents = FInjectionLifetimeEvents());
-
 		// Injects an animation sequence into a running AnimNext module
 		// @param InComponent          The UAnimNextComponent that hosts the module being played on
 		// @param InHost               The object that hosts the module (e.g. UAnimNextComponent) being played on
