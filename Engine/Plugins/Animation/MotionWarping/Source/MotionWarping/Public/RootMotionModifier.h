@@ -146,10 +146,6 @@ public:
 	/** Returns a pointer to the actor that owns the component that owns this modifier */
 	UE_API AActor* GetActorOwner() const;
 	
-	/** Returns a pointer to the Character that owns the component using this modifier. Returns null if not owned by a Character actor. */
-	UE_DEPRECATED(5.5, "Motion Warping is no longer limited to Character actors. Use GetActorOwner instead.")
-	UE_API ACharacter* GetCharacterOwner() const;
-
 	/** Returns a snapshot of the current state of this modifier */
 	UE_API virtual TSharedPtr<FRootMotionModifierSwapState> GetSwapState() const;
 
