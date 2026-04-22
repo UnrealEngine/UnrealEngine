@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc.All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -45,6 +45,9 @@ public:
 
 	TSharedRef<SWidget> MakeContextMenu() const;
 
+private:
+	FReply HandleButtonClicked();
+
 	TSharedPtr<FStateTreeViewModel> StateTreeViewModel;
 	TWeakObjectPtr<UStateTreeState> OwnerStateWeak;
 	FGuid NodeID;
@@ -52,6 +55,8 @@ public:
 	uint8 bIsTransition : 1;
 	// We have State Transition, Task Transition and Default Transition back to root
 	uint8 bIsStateTransition : 1;
+
+	uint8 bSkipDefaultClickAction : 1 = false;
 
 private:
 	TSharedPtr<SMenuAnchor> MenuAnchor;
