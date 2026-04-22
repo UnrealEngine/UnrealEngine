@@ -1277,7 +1277,7 @@ namespace uba
 		}
 		#endif
 
-		#if PLATFORM_LINUX
+		#if !PLATFORM_WINDOWS
 		writer.WriteBool(binaryAndDeps.isShebang);
 		#endif
 
