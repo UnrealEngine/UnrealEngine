@@ -12,8 +12,8 @@
 #include "UObject/ScriptMacros.h"
 #include "VerseVM/VVMPersistence.h"
 #include "VerseVM/VVMVerseClassFlags.h"
-#include "VerseVM/VVMVersePropertyMetadata.h"
 #include "VerseVM/VVMVerseEffectSet.h"
+#include "VerseVM/VVMVersePropertyMetadata.h"
 #include "VerseVM/VVMVerseStruct.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMClass.h"
