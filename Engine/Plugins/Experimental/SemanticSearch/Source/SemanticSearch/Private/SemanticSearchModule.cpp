@@ -141,7 +141,7 @@ FSemanticSearchModule& FSemanticSearchModule::Get()
 
 void FSemanticSearchModule::StartupModule()
 {
-	UE_LOGF(LogSemanticSearch, Log, "SemanticSearch module starting up");
+	UE_LOGF(LogSemanticSearch, Verbose, "SemanticSearch module starting up");
 	RegisteredEmbeddingProvider = MakeShared<FRemoteEmbeddingProvider>();
 	RegisterDefaultAssetProcessors();
 
@@ -178,7 +178,7 @@ void FSemanticSearchModule::StartupModule()
 
 void FSemanticSearchModule::ShutdownModule()
 {
-	UE_LOGF(LogSemanticSearch, Log, "SemanticSearch module shutting down");
+	UE_LOGF(LogSemanticSearch, Verbose, "SemanticSearch module shutting down");
 
 	CancelIndexing();
 
@@ -239,7 +239,7 @@ void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bB
 					// Only mark failed when we have a classified reason. None = cancel / cache miss — not a failure.
 					if (Reason != EAssetIndexFailureReason::None)
 					{
-						UE_LOGF(LogSemanticSearch, Warning, "Failed to get quantized codes for %ls: %ls",
+						UE_LOGF(LogSemanticSearch, Verbose, "Failed to get quantized codes for %ls: %ls",
 							*Asset.GetObjectPathString(), Error.IsEmpty() ? TEXT("empty result") : *Error);
 						FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset), Reason, CurIndexId);
 					}
@@ -265,7 +265,7 @@ void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bB
 					{
 						if (bBuildOnMiss)
 						{
-							UE_LOGF(LogSemanticSearch, Warning, "Indexing failed for %ls: %ls",
+							UE_LOGF(LogSemanticSearch, Verbose, "Indexing failed for %ls: %ls",
 								*Asset.GetObjectPathString(),
 								Error.IsEmpty() ? TEXT("empty embedding") : *Error);
 						}
@@ -308,7 +308,7 @@ void FSemanticSearchModule::OnAssetAdded(const FAssetData& AssetData)
 			if (LoadedPackageHashes.IsEmpty())
 			{
 				const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
-				UE_LOGF(LogSemanticSearch, Log, "OnAssetAdded: %ls", *AssetData.GetObjectPathString());
+				UE_LOGF(LogSemanticSearch, Verbose, "OnAssetAdded: %ls", *AssetData.GetObjectPathString());
 				TriggerIndexing(AssetData, Settings && Settings->bBuildUncachedOnStartup);
 				return;
 			}
@@ -332,7 +332,7 @@ void FSemanticSearchModule::OnAssetAdded(const FAssetData& AssetData)
 					}
 
 					const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
-					UE_LOGF(LogSemanticSearch, Log, "OnAssetAdded: %ls", *AssetData.GetObjectPathString());
+					UE_LOGF(LogSemanticSearch, Verbose, "OnAssetAdded: %ls", *AssetData.GetObjectPathString());
 					TriggerIndexing(AssetData, Settings && Settings->bBuildUncachedOnStartup);
 				});
 		});
@@ -353,7 +353,7 @@ void FSemanticSearchModule::OnPackageSaved(const FString& PackageFileName, UPack
 
 	FName PackageName = Package->GetFName();
 	FIoHash SavedHash = Package->GetSavedHash();
-	UE_LOGF(LogSemanticSearch, Log, "OnPackageSaved: %ls (deferring until AR matches hash)", *PackageName.ToString());
+	UE_LOGF(LogSemanticSearch, Verbose, "OnPackageSaved: %ls (deferring until AR matches hash)", *PackageName.ToString());
 
 	// Defer so the AssetRegistry has time to update its data for the saved package.
 	// Timer callbacks run on the game thread via FTimerManager::Tick.
@@ -393,7 +393,7 @@ void FSemanticSearchModule::OnPackageSavedDeferred(FName PackageName, FIoHash Ex
 		}
 		else
 		{
-			UE_LOGF(LogSemanticSearch, Warning, "OnPackageSavedDeferred: AR hash never matched for %ls after %d retries, giving up",
+			UE_LOGF(LogSemanticSearch, Verbose, "OnPackageSavedDeferred: AR hash never matched for %ls after %d retries, giving up",
 				*PackageName.ToString(), MaxRetries);
 			PendingPackageSavedTimers.Remove(PackageName);
 		}
@@ -409,7 +409,7 @@ void FSemanticSearchModule::OnPackageSavedDeferred(FName PackageName, FIoHash Ex
 	{
 		if (IsInIndexedFolder(AssetData))
 		{
-			UE_LOGF(LogSemanticSearch, Log, "OnPackageSavedDeferred: indexing %ls", *AssetData.GetObjectPathString());
+			UE_LOGF(LogSemanticSearch, Verbose, "OnPackageSavedDeferred: indexing %ls", *AssetData.GetObjectPathString());
 			TriggerIndexing(AssetData, /*bBuildOnMiss=*/true);
 		}
 	}
@@ -421,7 +421,7 @@ void FSemanticSearchModule::OnAssetRenamed(const FAssetData& NewAssetData, const
 	const bool bOldInFolder = IsInIndexedFolder(OldObjectPath);
 	const bool bNewInFolder = IsInIndexedFolder(NewAssetData);
 
-	UE_LOGF(LogSemanticSearch, Log, "OnAssetRenamed: %ls -> %ls (OldInFolder=%d, NewInFolder=%d)",
+	UE_LOGF(LogSemanticSearch, Verbose, "OnAssetRenamed: %ls -> %ls (OldInFolder=%d, NewInFolder=%d)",
 		*OldObjectPath, *NewAssetData.GetObjectPathString(), bOldInFolder, bNewInFolder);
 
 	if (!bOldInFolder && !bNewInFolder)
@@ -433,20 +433,20 @@ void FSemanticSearchModule::OnAssetRenamed(const FAssetData& NewAssetData, const
 	{
 		// Update via the queue; the consumer thread will handle it as a no-op if not in index.
 		// Also trigger indexing as a fallback for assets not yet indexed.
-		UE_LOGF(LogSemanticSearch, Log, "OnAssetRenamed: enqueuing update for %ls -> %ls",
+		UE_LOGF(LogSemanticSearch, Verbose, "OnAssetRenamed: enqueuing update for %ls -> %ls",
 			*OldObjectPath, *NewAssetData.GetObjectPathString());
 		FHybridSearchIndex::Get().RemoveByPath(FString(OldObjectPath));
 		TriggerIndexing(NewAssetData, Settings && Settings->bAutoIndexOnSave);
 	}
 	else if (bOldInFolder)
 	{
-		UE_LOGF(LogSemanticSearch, Log, "OnAssetRenamed: removed %ls from index (moved out of indexed folder)",
+		UE_LOGF(LogSemanticSearch, Verbose, "OnAssetRenamed: removed %ls from index (moved out of indexed folder)",
 			*OldObjectPath);
 		FHybridSearchIndex::Get().RemoveByPath(FString(OldObjectPath));
 	}
 	else
 	{
-		UE_LOGF(LogSemanticSearch, Log, "OnAssetRenamed: moved into indexed folder, indexing %ls",
+		UE_LOGF(LogSemanticSearch, Verbose, "OnAssetRenamed: moved into indexed folder, indexing %ls",
 			*NewAssetData.GetObjectPathString());
 		TriggerIndexing(NewAssetData, Settings && Settings->bAutoIndexOnSave);
 	}
@@ -514,7 +514,7 @@ void FSemanticSearchModule::IndexAssets(TConstArrayView<FAssetData> Assets)
 				{
 					if (Reason != EAssetIndexFailureReason::None)
 					{
-						UE_LOGF(LogSemanticSearch, Warning, "Failed to get quantized codes for %ls: %ls",
+						UE_LOGF(LogSemanticSearch, Verbose, "Failed to get quantized codes for %ls: %ls",
 							*Asset.GetObjectPathString(), Error.IsEmpty() ? TEXT("empty result") : *Error);
 						FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset), Reason, CurIndexId);
 					}
@@ -537,7 +537,7 @@ void FSemanticSearchModule::IndexAssets(TConstArrayView<FAssetData> Assets)
 				{
 					if (Reason != EAssetIndexFailureReason::None)
 					{
-						UE_LOGF(LogSemanticSearch, Warning, "Indexing failed for %ls: %ls",
+						UE_LOGF(LogSemanticSearch, Verbose, "Indexing failed for %ls: %ls",
 							*Asset.GetObjectPathString(),
 							Error.IsEmpty() ? TEXT("empty embedding") : *Error);
 						FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset), Reason, CurIndexId);

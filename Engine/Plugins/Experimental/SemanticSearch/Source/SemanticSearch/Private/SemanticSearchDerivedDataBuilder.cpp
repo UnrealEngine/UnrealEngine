@@ -514,11 +514,11 @@ void FSemanticSearchBuildCacheTask::BuildDerivedData()
 														TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BuildDerivedData::DDCPutResponse");
 														if (Response.Status == EStatus::Ok)
 														{
-															UE_LOGF(LogSemanticSearch, Log, "Successfully stored semantic data in DDC for: %ls", *AssetPtr->GetObjectPathString());
+															UE_LOGF(LogSemanticSearch, Verbose, "Successfully stored semantic data in DDC for: %ls", *AssetPtr->GetObjectPathString());
 														}
 														else
 														{
-															UE_LOGF(LogSemanticSearch, Warning, "Failed to store data in DDC for: %ls (%ls)", *AssetPtr->GetObjectPathString(), *WriteToString<256>(Response.Status));
+															UE_LOGF(LogSemanticSearch, Verbose, "Failed to store data in DDC for: %ls (%ls)", *AssetPtr->GetObjectPathString(), *WriteToString<256>(Response.Status));
 														}
 													});
 
@@ -526,7 +526,7 @@ void FSemanticSearchBuildCacheTask::BuildDerivedData()
 											}
 											else
 											{
-												UE_LOGF(LogSemanticSearch, Log, "Data used to generate the semantic data changed while building it for: %ls, Result won't be saved to DDC since they might be inaccurate", *Asset->GetObjectPathString());
+												UE_LOGF(LogSemanticSearch, Verbose, "Data used to generate the semantic data changed while building it for: %ls, Result won't be saved to DDC since they might be inaccurate", *Asset->GetObjectPathString());
 												BroadcastQueuedRequests(MoveTemp(EmbeddingDerivedData), MoveTemp(CaptionDerivedData), FString(), EAssetIndexFailureReason::None);
 											}
 										}
@@ -871,7 +871,7 @@ void FSemanticSearchBuildCacheTask::BuildQuantizedDerivedData(const FIoHash& Cod
 						{
 							if (Response.Status != DerivedData::EStatus::Ok)
 							{
-								UE_LOGF(LogSemanticSearch, Warning, "Failed to store quantized codes in DDC for: %ls", *AssetPtr->GetObjectPathString());
+								UE_LOGF(LogSemanticSearch, Verbose, "Failed to store quantized codes in DDC for: %ls", *AssetPtr->GetObjectPathString());
 							}
 						});
 
