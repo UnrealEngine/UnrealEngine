@@ -30,6 +30,8 @@
 //   FRHIDescriptorRangeDesc Desc{ Count, TypeMask };
 //   TArray<FRHIDescriptorResource> Resources = ...;
 //   FDescriptorRangeRHIRef DescriptorRange = RHICmdList.CreateDescriptorRange(Desc, Resources);
+//   // Creation can fail if the platform descriptor heap is exhausted. Always check IsValid() before use.
+//   if (DescriptorRange && DescriptorRange->IsValid()) { ... }
 // 
 // Updating:
 //   TArray<FRHIDescriptorResource> Resources = ...;
@@ -42,6 +44,7 @@
 //   Texture2D MyTexture = GetDescriptorRangeSRV(Texture2D, DescriptorRange, Offset);
 // 
 
+// Stores info about the descriptor range. Also used to create one.
 struct FRHIDescriptorRangeDesc
 {
 	// Number of descriptors in the range.
@@ -54,13 +57,17 @@ struct FRHIDescriptorRangeDesc
 // The data that is bound in the shaders.
 struct FRHIDescriptorRangeShaderData
 {
+	// Offset into the platform's bindless descriptor heap where this range begins.
 	uint32 StartIndex;
+
+	// Number of descriptors in the range. Mirrors FRHIDescriptorRangeDesc::Count.
 	uint32 Count;
 };
 static_assert(sizeof(FRHIDescriptorRangeShaderData) == sizeof(void*), "FRHIDescriptorRangeShaderData must be exactly the same size as a pointer");
 
-// Container for descriptor sources. Sources are Textures, SRVs and UAVs.
-// Samplers may be added in the future.
+// Wraps a single resource (Texture, SRV, or UAV) for use as an entry in an FRHIDescriptorRange.
+// Construct directly from an FRHITexture*, FRHIShaderResourceView*, or FRHIUnorderedAccessView*
+// using the provided implicit constructors.
 struct FRHIDescriptorResource
 {
 	enum class EType : uint8
@@ -140,8 +147,11 @@ protected:
 	FRHIDescriptorRange(const FRHIDescriptorRange&) = delete;
 	FRHIDescriptorRange& operator=(const FRHIDescriptorRange&) = delete;
 
-	// Updates a single resource slot. Handles AddRef/Release for the old and new resource.
+	// Updates a single resource slot. The base class manages AddRef/Release on the old and new resource —
+	// subclasses should call this rather than writing to Resources/ResourceTypes directly.
 	RHI_API void UpdateResource(int32 Index, FRHIDescriptorResource InResource);
+
+	// Batch variant of UpdateResource. Applies InResources starting at StartIndex.
 	RHI_API void UpdateResources(int32 StartIndex, TConstArrayView<FRHIDescriptorResource> InResources);
 
 	const FRHIDescriptorRangeDesc Desc;
