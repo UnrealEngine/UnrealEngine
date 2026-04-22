@@ -428,7 +428,7 @@ void URevisionControlDataStorageFactory::RegisterApplyOverlays(UE::Editor::DataS
 		// Query:
 		// For all actors having a package reference:
 		//	Determine if a color should be applied based on SCC status tags
-		//		If so, either add the OverlayColorColumn to the actor row or remove and re-add it to update it
+		//		If so, either add the OverlayColorColumn to the actor row or update its value and mark it dirty to update it
 		//		If not, remove the OverlayColorColumn from the actor row
 		UpdateSCCForActors = DataStorage.RegisterQuery(
 			Select(
@@ -456,9 +456,9 @@ void URevisionControlDataStorageFactory::RegisterApplyOverlays(UE::Editor::DataS
 							{
 								if (Color != OverlayColorColumn->OverlayColor)
 								{
-									// Remove and re-add to trigger the observer
-									ActorQueryContext.RemoveColumns<FTypedElementViewportOverlayColorColumn>(ObjectRow);
+									// Update color and add dirty flag to trigger rendering update
 									ActorQueryContext.AddColumn<FTypedElementViewportOverlayColorColumn>(ObjectRow, { .OverlayColor = Color });
+									ActorQueryContext.AddColumns<FTypedElementViewportOverlayColorDirtyFlag>(ObjectRow);
 								}
 							}
 							// If we don't have the color column, add it
@@ -589,9 +589,9 @@ void URevisionControlDataStorageFactory::RegisterApplyOverlays(UE::Editor::DataS
 							
 								if (Color != OverlayColorColumn.OverlayColor)
 								{
-									// Remove and re-add to trigger the observer
-									ActorQueryContext.RemoveColumns<FTypedElementViewportOverlayColorColumn>(ObjectRow);
-									ActorQueryContext.AddColumn<FTypedElementViewportOverlayColorColumn>(ObjectRow, { .OverlayColor = Color });
+									// Update color and add dirty flag to trigger rendering update
+									OverlayColorColumn.OverlayColor = Color;
+									ActorQueryContext.AddColumns<FTypedElementViewportOverlayColorDirtyFlag>(ObjectRow);
 								}
 							})
 						);
