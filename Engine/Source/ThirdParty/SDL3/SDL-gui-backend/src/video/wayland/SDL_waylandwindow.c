@@ -750,6 +750,18 @@ static void handle_configure_xdg_shell_surface(void *data, struct xdg_surface *x
     SDL_WindowData *wind = (SDL_WindowData *)data;
     SDL_Window *window = wind->sdlwindow;
 
+    /* EG BEGIN */
+    /* Epic Games: A Vulkan window keeps its xdg_surface alive across Hide
+     * (see Wayland_HideWindow's early return), so configure events can still
+     * be dispatched for a window that is mid-destroy. Touching the geometry
+     * path in that state racing with Wayland_DestroyWindow's teardown
+     * roundtrip crashes in wl_proxy_marshal_flags. Bail out.
+     */
+    if (window->is_destroying) {
+        return;
+    }
+    /* EG END */
+
     if (ConfigureWindowGeometry(window)) {
         xdg_surface_ack_configure(xdg, serial);
     }
@@ -769,6 +781,15 @@ static void handle_configure_xdg_toplevel(void *data,
 {
     SDL_WindowData *wind = (SDL_WindowData *)data;
     SDL_Window *window = wind->sdlwindow;
+
+    /* EG BEGIN */
+    /* Epic Games: Companion guard to handle_configure_xdg_shell_surface for
+     * the toplevel-state half of a configure. See note there.
+     */
+    if (window->is_destroying) {
+        return;
+    }
+    /* EG END */
 
     enum xdg_toplevel_state *state;
     bool fullscreen = false;
@@ -1036,6 +1057,17 @@ static void handle_configure_xdg_popup(void *data,
                                        int32_t height)
 {
     SDL_WindowData *wind = (SDL_WindowData *)data;
+
+    /* EG BEGIN */
+    /* Epic Games: Companion guard — tooltips and menus are Vulkan popups
+     * whose xdg_popup is kept alive across Hide, so a mid-destroy configure
+     * would touch a window whose state is being torn down.
+     */
+    if (wind->sdlwindow->is_destroying) {
+        return;
+    }
+    /* EG END */
+
     int offset_x = 0, offset_y = 0;
 
     // Adjust the position if it was offset for libdecor
@@ -1827,7 +1859,29 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
         WAYLAND_wl_display_roundtrip(c->display);
     }
 
-    data->shell_surface_status = WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE;
+    /* EG BEGIN */
+    /* Epic Games: the early xdg role block in Wayland_CreateWindow (for Vulkan
+     * toplevels) advances shell_surface_status before ShowWindow runs, so only
+     * initialize it here from pre-show states. On a SHOW_PENDING retry, if the
+     * xdg role already exists and the initial configure has been acked, resume
+     * as WAITING_FOR_FRAME — a new configure is not coming, so jumping back to
+     * WAITING_FOR_CONFIGURE would strand the surface. Leave any state past
+     * WAITING_FOR_CONFIGURE alone so the event handlers retain control of the
+     * state machine. */
+    if (data->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_HIDDEN)
+    {
+        data->shell_surface_status = WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE;
+    }
+    else if (data->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_SHOW_PENDING)
+    {
+        const bool role_assigned_and_acked =
+            data->shell_surface.xdg.surface != NULL &&
+            data->shell_surface.xdg.initial_configure_seen;
+        data->shell_surface_status = role_assigned_and_acked
+            ? WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_FRAME
+            : WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE;
+    }
+    /* EG END */
 
     /* Detach any previous buffers before resetting everything, otherwise when
      * calling this a second time you'll get an annoying protocol error!
@@ -2837,6 +2891,14 @@ bool Wayland_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Proper
             xdg_toplevel_add_listener(data->shell_surface.xdg.toplevel.xdg_toplevel, &toplevel_listener_xdg, data);
             SDL_SetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WAYLAND_XDG_TOPLEVEL_POINTER, data->shell_surface.xdg.toplevel.xdg_toplevel);
 
+            /* The commit below triggers the compositor to send the initial configure. That
+             * event may dispatch before Wayland_ShowWindow runs (for child toplevels whose
+             * first show is deferred until the parent's show iterates its children). The
+             * toplevel configure handler only transitions the status when it is already
+             * WAITING_FOR_CONFIGURE, so set that state here rather than let the configure
+             * race against ShowWindow. */
+            data->shell_surface_status = WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE;
+
             wl_surface_commit(data->surface);
         }
         /* Popups get their role during ShowWindow — early assignment causes sizing issues
@@ -3177,6 +3239,39 @@ void Wayland_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
     SDL_WindowData *wind = window->internal;
 
     if (data && wind) {
+        /* EG BEGIN */
+        /* Epic Games: Wayland_HideWindow's Vulkan early-return preserves xdg_popup,
+         * xdg_toplevel, and xdg_surface so that a subsequent Show can reuse them
+         * without destroying role objects the RHI-thread swapchain still references.
+         * By the time Wayland_DestroyWindow runs, UE has deferred destruction long
+         * enough for the RHI thread to drain (see
+         * FLinuxPlatformApplicationMisc::PumpMessages's GWindowsPendingDestroy), so
+         * releasing the roles here is safe. If we don't, the proxies are leaked and
+         * their event listeners keep pointing at the SDL_WindowData we are about to
+         * SDL_free below, so any compositor-queued event (e.g. a late xdg_popup
+         * configure after tooltip dismissal) dispatched by the roundtrip on the
+         * next line lands in freed memory.
+         */
+        if (wind->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL ||
+            wind->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_POPUP) {
+            if (wind->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_POPUP) {
+                Wayland_ReleasePopup(_this, window);
+            } else if (wind->shell_surface.xdg.toplevel.xdg_toplevel) {
+                xdg_toplevel_destroy(wind->shell_surface.xdg.toplevel.xdg_toplevel);
+                wind->shell_surface.xdg.toplevel.xdg_toplevel = NULL;
+                SDL_SetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WAYLAND_XDG_TOPLEVEL_POINTER, NULL);
+            }
+            if (wind->shell_surface.xdg.surface) {
+                xdg_surface_destroy(wind->shell_surface.xdg.surface);
+                wind->shell_surface.xdg.surface = NULL;
+                SDL_SetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WAYLAND_XDG_SURFACE_POINTER, NULL);
+            }
+        }
+        /* libdecor frames and CUSTOM surface types are handled by the normal hide-path
+         * teardown and have no xdg roles for us to release here — leaving them alone
+         * also avoids misreading the shell_surface union. */
+        /* EG END */
+
         /* Roundtrip before destroying the window to make sure that it has received input leave events, so that
          * no internal structures are left pointing to the destroyed window.
          */
