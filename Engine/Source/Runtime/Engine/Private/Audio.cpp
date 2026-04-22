@@ -1948,12 +1948,36 @@ bool FWaveModInfo::ReadWaveInfo( const uint8* WaveData, int32 WaveDataSize, FStr
 	{
 		FRiffCueChunk* CueChunk = (FRiffCueChunk*)((uint8*)RiffChunk);
 
-		WaveCues.Reset(CueChunk->NumCuePoints);
+		// Guard against a crafted NumCuePoints that would trigger integer overflow in TArray allocation.
+		// ChunkDataSize covers the NumCuePoints field (4 bytes) plus the cue point array entries.
+		const uint8* CuePointDataStart = (uint8*)RiffChunk + sizeof(FRiffCueChunk);
+
+		// Number of bytes for cue section reported by the wave file
+		const uint32 NumCueDataBytes = CueChunk->ChunkDataSize >= sizeof(uint32) ? CueChunk->ChunkDataSize - sizeof(uint32) : 0;
+
+		// Maximum number of cue points that could fit in the reported number of bytes.
+		const uint32 MaxCuePointsByChunk = NumCueDataBytes / sizeof(FRiffCuePointChunk);
+
+		// Maximum number of cue points that could fit before the end of the file
+		const uint32 MaxCuePointsByFile = CuePointDataStart < (const uint8*)WaveDataEnd
+			? static_cast<uint32>(((const uint8*)WaveDataEnd - CuePointDataStart) / sizeof(FRiffCuePointChunk))
+			: 0;
+
+		// Take the min of all these to make sure the reported number of cue points can't break out of the RIFF cue chunk or the file as a whole
+		const uint32 SafeNumCuePoints = FMath::Min(FMath::Min(CueChunk->NumCuePoints, MaxCuePointsByChunk), MaxCuePointsByFile);
+
+		if (SafeNumCuePoints != CueChunk->NumCuePoints)
+		{
+			UE_LOG(LogAudio, Warning, TEXT("FWaveModInfo::ReadWaveInfo: WAV cue chunk NumCuePoints (%u) exceeds available data; clamping to %u. File may be malformed."),
+				CueChunk->NumCuePoints, SafeNumCuePoints);
+		}
+
+		WaveCues.Reset(SafeNumCuePoints);
 
 		// Get to the first cue point chunk
-		FRiffCuePointChunk* CuePointChunks = (FRiffCuePointChunk*)((uint8*)RiffChunk + sizeof(FRiffCueChunk));
-		for (uint32 CuePointId = 0; CuePointId < CueChunk->NumCuePoints; ++CuePointId)
-		{		
+		FRiffCuePointChunk* CuePointChunks = (FRiffCuePointChunk*)CuePointDataStart;
+		for (uint32 CuePointId = 0; CuePointId < SafeNumCuePoints; ++CuePointId)
+		{
 			FWaveCue NewCue;
 			NewCue.CuePointID = CuePointChunks[CuePointId].CueID;
 			NewCue.Position = CuePointChunks[CuePointId].Position;
