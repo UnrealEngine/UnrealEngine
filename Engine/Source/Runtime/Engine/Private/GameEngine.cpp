@@ -784,7 +784,7 @@ void UGameEngine::SwitchGameWindowToUseGameViewport()
 
 void UGameEngine::OnGameWindowClosed(const TSharedRef<SWindow>& WindowBeingClosed)
 {
-#if !UE_BUILD_SHIPPING
+#if !UE_BUILD_SHIPPING && !WITH_EDITOR
 #if PLATFORM_CPU_X86_FAMILY
 	if (FPlatformMisc::GetHostArchitecture() != TEXT("arm64"))
 #endif
@@ -795,7 +795,10 @@ void UGameEngine::OnGameWindowClosed(const TSharedRef<SWindow>& WindowBeingClose
 	}
 #endif
 	FSlateApplication::Get().UnregisterGameViewport();
+#if UE_BUILD_SHIPPING || WITH_EDITOR
+	// Hide crash for users but not developers.
 	if (ensure(SceneViewport.IsValid()))
+#endif
 	{
 		// This will shutdown the game
 		GameViewport->CloseRequested(SceneViewport.Get());
