@@ -832,12 +832,13 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 
 		if (TimeSliderArgs.ScrubPositionText.IsSet())
 		{
-			FrameString = TimeSliderArgs.ScrubPositionText.Get();
-			Utils::RemoveFrameStringLeadingZeros(*Sequencer, FrameString);
+			FrameString = Utils::CleanTickFrameString(*Sequencer
+				, TimeSliderArgs.ScrubPositionText.Get(), /*bInRemoveLeadingZeros=*/true, false);
 		}
 		else
 		{
-			FrameString = Utils::TickFrameToString(*Sequencer, ScrubFrame.Value, /*bInRemoveLeadingZeros=*/true, false);
+			FrameString = Utils::TickFrameToString(*Sequencer
+				, ScrubFrame.Value, /*bInRemoveLeadingZeros=*/true, false);
 		}
 
 		return FrameString;
@@ -982,6 +983,7 @@ int32 DrawDragRangeIndicator(FMouseDrawInputData& MouseDrawInput)
 	const TSharedPtr<FToolableTimelineBaseTool> ActiveTool = TimeSliderController->GetActiveTool();
 
 	bool bDrawToolIndicator = false;
+	const bool bDrawControllerIndicator = TimeSliderController->IsDragging() && FSlateApplication::Get().GetModifierKeys().IsAltDown();
 	bool bDrawIndicator = false;
 
 	if (ActiveTool.IsValid())
@@ -989,11 +991,11 @@ int32 DrawDragRangeIndicator(FMouseDrawInputData& MouseDrawInput)
 		bDrawToolIndicator = ActiveTool.IsValid()
 			&& ActiveTool->IsDragging()
 			&& ActiveTool->ShouldShowDragRangeIndicator();
-		bDrawIndicator = bDrawToolIndicator;
+		bDrawIndicator = bDrawToolIndicator || bDrawControllerIndicator;
 	}
 	else
 	{
-		bDrawIndicator = TimeSliderController->IsDragging() && FSlateApplication::Get().GetModifierKeys().IsAltDown();
+		bDrawIndicator = bDrawControllerIndicator;
 	}
 
 	if (!bDrawIndicator)

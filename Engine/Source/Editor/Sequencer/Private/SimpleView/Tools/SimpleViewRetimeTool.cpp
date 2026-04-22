@@ -1222,7 +1222,7 @@ bool FSimpleViewRetimeTool::ShouldPassThroughToScrub(const FMouseInputData& InMo
 		|| MouseDownOp.IsSet()
 		|| InTarget.IsLatticeTarget()
 		|| InTarget.IsAnchorTarget()
-		|| !InTarget.IsToolRangeHit()
+		|| !HitTestRange(InMouseInput, GetToolRange(), /*bInTestVertical=*/false)
 		|| WantsInputPrepass(InMouseInput)
 		|| ToolFactoryWantsToActivate(InMouseInput))
 	{
