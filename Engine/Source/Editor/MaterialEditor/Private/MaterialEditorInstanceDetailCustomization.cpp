@@ -389,7 +389,11 @@ void FMaterialInstanceParameterDetails::CreateGroupsWidget(TSharedRef<IPropertyH
 		TArray<int32> AffectedGroupsIndices;
 	};
 	TMap<FName, FGroupData> GroupNameToData;
-	
+
+	// When "Show Inactive" is toggled on, every parameter should be considered visible
+	bool bShowHidden = false;
+	ShowHiddenDelegate.ExecuteIfBound(bShowHidden);
+
 	for (int32 GroupIdx = 0; GroupIdx < MaterialEditorInstance->ParameterGroups.Num(); ++GroupIdx)
 	{
 		FEditorParameterGroup& ParameterGroup = MaterialEditorInstance->ParameterGroups[GroupIdx];
@@ -404,7 +408,7 @@ void FMaterialInstanceParameterDetails::CreateGroupsWidget(TSharedRef<IPropertyH
 		for (int32 ParamIdx = 0; ParamIdx < ParameterGroup.Parameters.Num() && !bCreateGroup; ++ParamIdx)
 		{
 			UDEditorParameterValue* Parameter = ParameterGroup.Parameters[ParamIdx];
-			const bool bIsVisible = MaterialEditorInstance->VisibleExpressions.Contains(Parameter->ParameterInfo) && FMaterialPropertyHelpers::ShouldCreatePropertyRowForParameter(Parameter);
+			const bool bIsVisible = (bShowHidden || MaterialEditorInstance->VisibleExpressions.Contains(Parameter->ParameterInfo)) && FMaterialPropertyHelpers::ShouldCreatePropertyRowForParameter(Parameter);
 			bCreateGroup = bIsVisible && (!MaterialEditorInstance->bShowOnlyOverrides || FMaterialPropertyHelpers::IsOverriddenExpression(Parameter));
 		}
 
