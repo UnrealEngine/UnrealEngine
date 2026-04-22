@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "API.h"
+
 #include "AutoRTFM.h"
-#include "AutoRTFM/Defines.h"
 #include "AutoRTFMTestUtils.h"
 #include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"
@@ -87,6 +88,32 @@ TEST_CASE("API.autortfm_open")
     }));
 
     REQUIRE(84 == Answer);
+}
+
+TEST_CASE("API.autortfm_register_open_to_closed_functions")
+{
+    static autortfm_open_to_closed_mapping Mappings[] = 
+    {
+        {
+            reinterpret_cast<void*>(NoAutoRTFM::DoSomethingC),
+            reinterpret_cast<void*>(NoAutoRTFM::DoSomethingInTransactionC),
+        },
+        { nullptr, nullptr },
+    };
+    
+    static autortfm_open_to_closed_table Table;
+    Table.Mappings = Mappings;
+
+    autortfm_register_open_to_closed_functions(&Table);
+
+    int I = -42;
+
+    AutoRTFM::Testing::Commit([&]
+    {
+        I = NoAutoRTFM::DoSomethingC(I);
+    });
+
+    REQUIRE(0 == I);
 }
 
 TEST_CASE("API.autortfm_on_commit")

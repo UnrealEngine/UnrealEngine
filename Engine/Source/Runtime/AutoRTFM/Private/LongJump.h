@@ -36,8 +36,8 @@ public:
 
 private:
 #if AUTORTFM_USE_SAVE_RESTORE_CONTEXT
-	AUTORTFM_DISABLE static bool SaveContext(void* Buffer);
-	AUTORTFM_DISABLE [[noreturn]] static void RestoreContext(void* Context);
+	static bool SaveContext(void* Buffer);
+	[[noreturn]] static void RestoreContext(void* Context);
 	static constexpr size_t ContextSize = 256;
 	static constexpr size_t ContextAlignment = 16;
 	alignas(ContextAlignment) std::byte Context[ContextSize];

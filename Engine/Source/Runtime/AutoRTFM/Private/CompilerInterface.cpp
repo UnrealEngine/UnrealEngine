@@ -431,6 +431,11 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_llvm_missing_function
 	Context->AbortTransactionAndThrow(ETransactionStatus::AbortedByLanguage);
 }
 
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_API void autortfm_called_no_autortfm() noexcept
+{
+	AUTORTFM_FATAL("inlined UE_AUTORTFM_NOAUTORTFM function called from the closed");
+}
+
 }  // namespace AutoRTFM
 
 #endif  // defined(__AUTORTFM) && __AUTORTFM
