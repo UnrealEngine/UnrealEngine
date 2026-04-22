@@ -36,13 +36,13 @@ void FSimpleViewCommands::RegisterCommands()
 
 	UI_COMMAND(ScaleKeyDivide
 		, "Transform Key(s) Divide"
-		, "Scale selected keys by dividing their time offset from the first selected key"
+		, "Scale selected keys by dividing their time offset from the current scrub time pivot point"
 		, EUserInterfaceActionType::Button
 		, FInputChord())
 
 	UI_COMMAND(ScaleKeyMultiply
 		, "Transform Key(s) Multiply"
-		, "Scale selected keys by multiplying their time offset from the first selected key"
+		, "Scale selected keys by multiplying their time offset from the current scrub time pivot point"
 		, EUserInterfaceActionType::Button
 		, FInputChord())
 }
