@@ -56,6 +56,10 @@ namespace UE::Flesh::Private
 		virtual void GetPrimitiveComponents(const UE::Dataflow::FRenderableTypeInstance& Instance, UE::Dataflow::FRenderableComponents& OutComponents) const override
 		{
 			const UDataflowFleshTetrahedronRenderSettings* Settings = Instance.GetTypedRenderSettings<UDataflowFleshTetrahedronRenderSettings>();
+			if (!Settings || !Settings->bShowWireframe)
+			{
+				return;
+			}
 
 			if (Settings)
 			{
