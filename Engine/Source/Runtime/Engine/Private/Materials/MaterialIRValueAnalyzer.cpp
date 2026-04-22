@@ -496,38 +496,27 @@ static void TextureUniform_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MI
 	);
 }
 
-static void RecurseMarkPreshaderTemp(MIR::FValue* Value)
+// Returns whether Value is a preshader candidate: uniform and non-constant. Pure constants are
+// emitted as HLSL literals directly and do not need preshader bytecode; non-uniform values are
+// evaluated per-invocation on the GPU and thus are not preshaders either.
+static bool IsPreshaderCandidate(const MIR::FValue* Value)
 {
-	for (MIR::FValue* Use : Value->GetUses())
-	{
-		// Check if this value has already been marked as preshader (either Out or Temp).
-		// If so, we can also assume its children have already been marked.
-		if (Use &&
-			!Use->HasSubgraphProperties(MIR::EGraphProperties::PreshaderOut) &&
-			!Use->HasSubgraphProperties(MIR::EGraphProperties::PreshaderTemp) &&
-			Use->HasSubgraphProperties(MIR::EGraphProperties::HasParameter))
-		{
-			Use->SetSubgraphProperties(MIR::EGraphProperties::PreshaderTemp);
-
-			// TODO: the builder already performs analysis graph crawling. We should avoid doing further ad-hoc crawls 
-			// and instead integrate this logic inside the existing behavior.
-			RecurseMarkPreshaderTemp(Use);
-		}
-	}
+	return Value && Value->HasFlags(MIR::EValueFlags::Uniform) && !Value->IsConstant();
 }
 
-// Marks the given value as PreshaderOut, if the value's properties allow it, and it's not already marked.
+// Marks the given value as PreshaderOut: it is a uniform value directly consumed by at least one
+// non-uniform value, so its result must be visible to the GPU through a uniform buffer slot.
+// PreshaderOut is additive with Preshader (it does not clear it): every PreshaderOut is also a
+// Preshader since it is evaluated on the CPU-side preshader. Called for uniform uses of a non-uniform
+// value, i.e. on the fringe of the uniform subgraph.
 static void MarkPreshaderOut(FMaterialIRValueAnalyzer& Analyzer, MIR::FValue* Value)
 {
-	// Check if this is the first time we're marking the value as a preshader output.
-	if (!Value->HasSubgraphProperties(MIR::EGraphProperties::Uniform | MIR::EGraphProperties::HasParameter) || Value->HasSubgraphProperties(MIR::EGraphProperties::PreshaderOut))
+	if (!IsPreshaderCandidate(Value) || Value->HasFlags(MIR::EValueFlags::PreshaderOut))
 	{
 		return;
 	}
 
-	// Both Uniform and HasParameter are set, mark it as PreshaderOut, and its children as PreshaderTemp if not already marked.
-	Value->SetSubgraphProperties(MIR::EGraphProperties::PreshaderOut);
-	Value->GraphProperties &= ~MIR::EGraphProperties::PreshaderTemp;
+	Value->SetFlags(MIR::EValueFlags::PreshaderOut);
 
 	// If this is an alias, mark the underlying value as PreshaderOut as well.  This may waste some space in the output buffer
 	// if there is a mix of used and unused components, but this is assumed to be rare, and we want to err on the side of avoiding
@@ -537,12 +526,9 @@ static void MarkPreshaderOut(FMaterialIRValueAnalyzer& Analyzer, MIR::FValue* Va
 		MIR::FValue* Alias = Analyzer.Preshader->ValueInfos[Value->Analysis_PreshaderOffset].Alias;
 		if (Alias)
 		{
-			Alias->SetSubgraphProperties(MIR::EGraphProperties::PreshaderOut);
-			Alias->GraphProperties &= ~MIR::EGraphProperties::PreshaderTemp;
+			Alias->SetFlags(MIR::EValueFlags::PreshaderOut);
 		}
 	}
-
-	RecurseMarkPreshaderTemp(Value);
 
 	// Composite is emitted here, as their emission is deferred, assuming composites will often be folded into operators or
 	// dead stripped by the trivial tail swizzle optimization, unless there is a case where the final result actually needs
@@ -647,7 +633,7 @@ static bool ApplyTrivialTailSwizzle(FMaterialIRValueAnalyzer& Analyzer, MIR::FVa
 			MarkPreshaderOut(Analyzer, FirstValue);
 		}
 
-		Use->SetSubgraphProperties(MIR::EGraphProperties::TrivialTailSwizzle);
+		Use->SetFlags(MIR::EValueFlags::TrivialTailSwizzle);
 	}
 
 	return bTrivialTailSwizzle;
@@ -686,9 +672,10 @@ static void AnalyzeUses(FMaterialIRValueAnalyzer& Analyzer, MIR::FValue* Value)
 			}
 		}
 		
-		// If this graph node is not Uniform, attempt to mark any of its children as PreshaderOut where necessary.
-		if (!(Value->GraphProperties & MIR::EGraphProperties::Uniform))
-		{	
+		// If this value is not Uniform, each of its uniform uses is on the fringe of the uniform subgraph
+		// and must be materialized for the GPU as PreshaderOut.
+		if (!Value->HasFlags(MIR::EValueFlags::Uniform))
+		{
 			if (!ApplyTrivialTailSwizzle(Analyzer, Use))
 			{
 				MarkPreshaderOut(Analyzer, Use);
@@ -715,19 +702,14 @@ void FMaterialIRValueAnalyzer::Setup(UMaterialInterface* InMaterialInterface, FM
 
 void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 {
-	// Flow the graph properties downstream from the value's uses into this value.
+	// Flow the graph properties upward from the value's uses into this value (OR-union).
+	// Note that we don't put this UnionMask of flags in the enum class, because it breaks Natvis flag display.
+	const MIR::EGraphProperties UnionMask = MIR::EGraphProperties::PixelStageOnly | MIR::EGraphProperties::ReadsPixelNormal;
 	for (MIR::FValue* Use : Value->GetUses())
 	{
 		if (Use)
 		{
-			// Note that we don't put this UnionMask of flags in the enum class, because it breaks Natvis flag display.
-			const MIR::EGraphProperties UnionMask = MIR::EGraphProperties::PixelStageOnly | MIR::EGraphProperties::ReadsPixelNormal | MIR::EGraphProperties::HasParameter;
-
 			Value->GraphProperties |= Use->GraphProperties & UnionMask;
-
-			// Uniform property is a logical intersection (AND) rather than union (OR), but we also need to make sure we don't
-			// clear any of the unioned properties, so always include those in the AND mask.
-			Value->GraphProperties &= (Use->GraphProperties & MIR::EGraphProperties::Uniform) | UnionMask;
 		}
 	}
 
@@ -761,11 +743,12 @@ void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 
 	#undef EXPAND_CASE
 
-	// After analyzing the value, check if this is a preshader value (Uniform with a Parameter in its subtree),
-	// and if so, emit preshader code for it.  Note that the emitter only sets Uniform for operators that are
-	// supported, so we don't have to worry about hitting this code for unsupported operators.
-	if (Value->HasSubgraphProperties(MIR::EGraphProperties::Uniform | MIR::EGraphProperties::HasParameter))
+	// Every preshader candidate (uniform non-constant value) is evaluated on the CPU-side preshader and
+	// receives the Preshader flag. Values on the fringe also get PreshaderOut additively (set earlier in
+	// AnalyzeUses via MarkPreshaderOut). Pure constants are emitted as HLSL literals and need no preshader.
+	if (IsPreshaderCandidate(Value))
 	{
+		Value->SetFlags(MIR::EValueFlags::Preshader);
 		Preshader->EmitValue(Value);
 	}
 }

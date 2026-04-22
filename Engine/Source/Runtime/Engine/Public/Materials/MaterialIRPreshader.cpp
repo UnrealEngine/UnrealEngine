@@ -377,12 +377,13 @@ void FMaterialIRPreshader::EmitValue(MIR::FValue* Value)
 		check(Operator->AArg);
 
 		// Check if any composite children of this operator need to be expanded.  We defer this so we don't generate opcodes
-		// if it's not actually used (common for trivial tail swizzles that have been dead stripped).
-		if (!Operator->AArg->Analysis_PreshaderOffset && Operator->AArg->HasSubgraphProperties(MIR::EGraphProperties::HasParameter) && Operator->AArg->IsA(MIR::VK_Composite))
+		// if it's not actually used (common for trivial tail swizzles that have been dead stripped). Pure-constant
+		// composites are not expanded here; they are emitted as HLSL literals by the GPU-side translator.
+		if (!Operator->AArg->Analysis_PreshaderOffset && !Operator->AArg->IsConstant() && Operator->AArg->IsA(MIR::VK_Composite))
 		{
 			EmitComposite(Operator->AArg->As<MIR::FComposite>());
 		}
-		if (Operator->BArg && !Operator->BArg->Analysis_PreshaderOffset && Operator->BArg->HasSubgraphProperties(MIR::EGraphProperties::HasParameter) && Operator->BArg->IsA(MIR::VK_Composite))
+		if (Operator->BArg && !Operator->BArg->Analysis_PreshaderOffset && !Operator->BArg->IsConstant() && Operator->BArg->IsA(MIR::VK_Composite))
 		{
 			EmitComposite(Operator->BArg->As<MIR::FComposite>());
 		}
@@ -964,7 +965,7 @@ void FMaterialIRPreshader::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderO
 			return;
 		}
 
-		if (Value->HasSubgraphProperties(MIR::EGraphProperties::PreshaderOut) && !ValueInfo.Alias)
+		if (Value->HasFlags(MIR::EValueFlags::PreshaderOut) && !ValueInfo.Alias)
 		{
 			MIR::FPrimitive PrimitiveType = GetPrimitive(this, UniformComponentCounts, PreshaderIndex);
 
@@ -984,7 +985,7 @@ void FMaterialIRPreshader::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderO
 		}
 	};
 
-	// Allocate all PreshaderOut values first, so we know the starting offset for PreshaderTemp.
+	// Allocate all PreshaderOut values first, so we know the starting offset for Preshader temporaries.
 	// We don't have to worry about lifetime tracking for these, since they are permanent.
 	// When UseMaterialVSUniformBuffer() is enabled, VS-frequency outputs must be allocated first
 	// so they occupy a contiguous prefix of the PreshaderBuffer that the compact MaterialVS UB can reference.

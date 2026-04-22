@@ -22,14 +22,15 @@
 // are unable to produce integer based uniform expressions at all, and uniform math on double values is exceedingly rare.  We do need to
 // treat operations on double parameters as non-uniform in the meantime.  See MarkUniformIfSupportedPreshaderOperator in MaterialIREmitter.cpp.
 //
-// The MIR value analyzer step tracks subtrees where any child is a parameter (EGraphProperties::HasParameter), and subtrees where all
-// children are uniform (EGraphProperties::Uniform).  Any value with both flags set is a Preshader.  The value analyzer further must
-// differentiate between values that are visible to the GPU (EGraphProperties::PreshaderOut), and temporaries which are only used by other
-// uniform calculations (EGraphProperties::PreshaderTemp).  We want to avoid wasting GPU buffer space for values not actually used on the GPU,
-// while on the CPU, we can allocate a larger buffer with space at the end for temporaries.  It's possible for PreshaderOut values to also be
-// an intermediate value to other calculations, but only the PreshaderOut flag will be set on such values.  To figure out whether a value is
-// visible to the GPU requires checking its parent to see if it's non-uniform, handled by having non-uniform nodes flag their Uniform children
-// with PreshaderOut.  Children of PreshaderOut are then recursively marked as PreshaderTemp, if not already marked as PreshaderOut.
+// The MIR emitter flags each value with EValueFlags::Uniform when its result is invariant across shader invocations: leaves
+// (parameters, constants, textures) set it directly, pass-throughs and preshader-supported operators set it when all their
+// operands are uniform. The analyzer then identifies, among uniform values, those that are actually preshaders: any non-constant
+// uniform value is a Preshader. Pure constants need no preshader; they are emitted as HLSL literals.
+// The analyzer further differentiates between values visible to the GPU (EValueFlags::PreshaderOut) and interior temporaries used
+// only by other uniforms (EValueFlags::Preshader). We want to avoid wasting GPU buffer space for values not actually used on the GPU,
+// while on the CPU, we can allocate a larger buffer with space at the end for temporaries. To figure out whether a value is visible
+// to the GPU requires checking its parent to see if it's non-uniform: non-uniform nodes flag their uniform uses as PreshaderOut, and
+// the interior uniform dependencies of those PreshaderOuts are recursively marked as Preshader.
 //
 // There's a special case optimization in the value analyzer where trivial tail swizzles (swizzles of components of a single source value,
 // plus any number of constants) are NOT executed as Preshaders.  Such swizzles and constant loads are "free" on all modern scalar op GPUs,
@@ -46,7 +47,7 @@
 // Preshaders.  That's why it's worthwhile to add this complexity.
 // 
 // It's necessary to separately mark up these composites as "TrivialTailSwizzle", to inform the GPU backend that it's OK to emit them, even
-// if they are also marked as PreshaderTemp, which otherwise prevents emitting instructions to the GPU.  Put in a different way,
+// if they are also marked as Preshader, which otherwise prevents emitting instructions to the GPU.  Put in a different way,
 // "TrivialTailSwizzle" is similar to "PreshaderOut", in that both imply a value accessible on the GPU, just with the former involving the
 // final Composite step being handled by the GPU backend.
 //

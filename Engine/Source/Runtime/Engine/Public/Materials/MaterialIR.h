@@ -35,6 +35,24 @@ enum class EValueFlags : uint8
 
 	// Mask that includes all the analyzed flag in all stages.
 	AnalyzedInAllStagesMask = AnalyzedForStageVertex | AnalyzedForStagePixel | AnalyzedForStageCompute,
+
+	// This value is intrinsically uniform, its result does not vary across shader invocations.
+	// It is set by the emitter on leaf uniform values (e.g. Parameters) and on other supported instructions when
+	// their operands are all uniform.
+	Uniform = 1 << 3,
+
+	// This value is evaluated on the CPU-side by the preshader. An exception is if TrivialTailSwizzle below is also set.
+	Preshader = 1 << 4,
+
+	// This preshader value is additionally consumed by at least one non-uniform value, i.e. it is an exit
+	// value of the preshader subgraph. Its result gets a GPU-visible uniform buffer slot which the GPU
+	// reads at the reference site.
+	PreshaderOut = 1 << 5,
+
+	// This value is a trivial tail swizzle, meaning a subscript or composite of elements from a single source vector
+	// (and optionally any number of constant elements) at the root of a subexpression tree that can be expanded on the
+	// GPU for "free".  Forces the code required to expand the value to be emitted to the GPU, even if also a Preshader.
+	TrivialTailSwizzle = 1 << 6,
 };
 
 ENUM_CLASS_FLAGS(EValueFlags);

@@ -364,13 +364,17 @@ struct FDebugDumpIRState
 			Extern->EmitDebugInfo(Out);
 		}
 
-		if (Instr->HasSubgraphProperties(MIR::EGraphProperties::PreshaderOut))
+		if (Instr->HasFlags(MIR::EValueFlags::PreshaderOut))
 		{
 			Out.Appendf(TEXT(" PreshaderOut"));
 		}
-		else if (Instr->HasSubgraphProperties(MIR::EGraphProperties::PreshaderTemp))
+		else if (Instr->HasFlags(MIR::EValueFlags::Preshader))
 		{
-			Out.Appendf(TEXT(" PreshaderTemp"));
+			Out.Appendf(TEXT(" Preshader"));
+		}
+		if (Instr->HasFlags(MIR::EValueFlags::TrivialTailSwizzle))
+		{
+			Out.Appendf(TEXT(" TrivialTailSwizzle"));
 		}
 	}
 
@@ -418,13 +422,13 @@ struct FDebugDumpIRState
 		else if (const FPrimitiveUniform* PrimitiveUniform = Value->As<FPrimitiveUniform>())
 		{
 			const TCHAR* PreshaderText = TEXT("");
-			if (Value->HasSubgraphProperties(MIR::EGraphProperties::PreshaderOut))
+			if (Value->HasFlags(MIR::EValueFlags::PreshaderOut))
 			{
 				PreshaderText = TEXT(" PreshaderOut");
 			}
-			else if (Value->HasSubgraphProperties(MIR::EGraphProperties::PreshaderTemp))
+			else if (Value->HasFlags(MIR::EValueFlags::Preshader))
 			{
-				PreshaderText = TEXT(" PreshaderTemp");
+				PreshaderText = TEXT(" Preshader");
 			}
 
 			Out.Appendf(TEXT("[Parameter #%d \"%s\"%s]"), PrimitiveUniform->Analysis_UniformIndex, *PrimitiveUniform->Name.ToString(), PreshaderText);

@@ -361,14 +361,13 @@ struct FEntryPointCodeGen
 			// in the Step_LinkInstructions (skip them) that do not satisfy this condition. Only instructions that truly need
 			// evaluation in the various stages should be linked so that here we never skip any.
 
-			// PreshaderTemp values don't need to be lowered to HLSL, since they are only used by other preshaders, and can
-			// just be skipped.  TrivialTailSwizzle values are an exception, and should be lowered, even if also marked as
-			// PreshaderTemp.  TrivialTailSwizzle indicates this value is used by HLSL, but isn't a full fledged PreshaderOut
-			// written to an explicit buffer location, and is instead cobbled together with HLSL swizzles from an underlying
-			// value that will have been marked as PreshaderOut.  PreshaderOut values never need to be emitted, since those
-			// just become uniform buffer fetches.
-			if ((Instr->HasSubgraphProperties(MIR::EGraphProperties::PreshaderTemp) && !Instr->HasSubgraphProperties(MIR::EGraphProperties::TrivialTailSwizzle))
-				|| Instr->HasSubgraphProperties(MIR::EGraphProperties::PreshaderOut))
+			// Preshader values are evaluated on the CPU-side preshader, so they aren't lowered to HLSL here: interior
+			// preshaders are consumed only by other preshaders (nothing GPU-side references them), and PreshaderOut
+			// values are read from a uniform buffer slot at their reference site. TrivialTailSwizzle is the exception:
+			// the value is used from HLSL but is cobbled together via swizzles from an underlying PreshaderOut source,
+			// so we still want to emit the GPU-side expansion. Note that PreshaderOut implies Preshader, so a single
+			// Preshader check covers both.
+			if (Instr->HasFlags(MIR::EValueFlags::Preshader) && !Instr->HasFlags(MIR::EValueFlags::TrivialTailSwizzle))
 			{
 				continue;
 			}
@@ -470,7 +469,7 @@ struct FEntryPointCodeGen
 	ENoOp LowerValue(const MIR::FValue* Value)
 	{
 		// @jason.hoerner this is okay as this is simply emitting the instruction that reads the preshader result.  
-		if (Value->Analysis_PreshaderOffset && Value->HasSubgraphProperties(MIR::EGraphProperties::PreshaderOut))
+		if (Value->Analysis_PreshaderOffset && Value->HasFlags(MIR::EValueFlags::PreshaderOut))
 		{
 			EmitPreshaderBufferRead(Value);
 			return NoOp;

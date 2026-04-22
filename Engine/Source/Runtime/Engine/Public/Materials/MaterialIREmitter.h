@@ -955,8 +955,8 @@ private:
 	// Initializes the emitter, called by the friend builder.
 	void Initialize();
 
-	//
-	FValueRef EmitPrototype_Internal(const FValue& Value);
+	// For internal use.
+	FValueRef EmitPrototype_Internal(FValue& Value);
 
 private:
 	// Pointer to the builder internal implementation.

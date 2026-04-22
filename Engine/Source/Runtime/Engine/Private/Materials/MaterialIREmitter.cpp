@@ -177,10 +177,6 @@ static FComposite* MakeCompositePrototype(FEmitter& Emitter, FType Type, int Num
 	FMemory::Memzero(Value, SizeInBytes);
 	Value->Kind = VK_Composite;
 	Value->Type = Type;
-	if (Type.IsPrimitive() && !Type.IsDouble())
-	{
-		Value->SetSubgraphProperties(EGraphProperties::Uniform);
-	}
 
 	return Value;
 }
@@ -204,9 +200,31 @@ static T* EmitNew(FEmitter& Emitter, FType Type)
 	return Value;
 }
 
-// Emits a prototype value into the module, deduplicating if an identical value was already emitted.
-static FValueRef EmitPrototype(FEmitter& Emitter, const FValue& Prototype)
+// Flags the composite as uniform if all its components are uniform and its type is preshader-representable.
+static void TryMarkCompositeAsUniform(FComposite& Composite)
 {
+	if (!Composite.Type.IsPrimitive() || Composite.Type.IsDouble())
+	{
+		return;
+	}
+	for (const FValue* Component : Composite.GetComponents())
+	{
+		if (!Component || !Component->HasFlags(EValueFlags::Uniform))
+		{
+			return;
+		}
+	}
+	Composite.SetFlags(EValueFlags::Uniform);
+}
+
+// Emits a prototype value into the module, deduplicating if an identical value was already emitted.
+static FValueRef EmitPrototype(FEmitter& Emitter, FValue& Prototype)
+{
+	if (FComposite* Composite = Prototype.As<FComposite>())
+	{
+		TryMarkCompositeAsUniform(*Composite);
+	}
+
 	// Optimization: See if we emitted this value before, and if so, since MIR is SSA, with
 	// instructions having being the equivalent of "pure functions" with no side effects,
 	// simply return the existing value which holds the already computed result.
@@ -1048,6 +1066,7 @@ FValueRef FEmitter::ConstantInt(TInteger InX)
 {
 	FConstant Scalar = MakePrototype<FConstant>(FType::MakeScalar(EScalarKind::Integer));
 	Scalar.Integer = InX;
+	Scalar.SetFlags(EValueFlags::Uniform);
 	return EmitPrototype(*this, Scalar);
 }
 
@@ -1079,7 +1098,7 @@ FValueRef FEmitter::ConstantFloat(TFloat InX)
 {
 	FConstant Scalar = MakePrototype<FConstant>(FType::MakeScalar(EScalarKind::Float));
 	Scalar.Float = InX;
-	Scalar.SetSubgraphProperties(EGraphProperties::Uniform);
+	Scalar.SetFlags(EValueFlags::Uniform);
 	return EmitPrototype(*this, Scalar);
 }
 
@@ -1111,6 +1130,7 @@ FValueRef FEmitter::ConstantDouble(TDouble InX)
 {
 	FConstant Scalar = MakePrototype<FConstant>(FType::MakeDoubleScalar());
 	Scalar.Double = InX;
+	Scalar.SetFlags(EValueFlags::Uniform);
 	return EmitPrototype(*this, Scalar);
 }
 
@@ -1195,9 +1215,9 @@ FValueRef FEmitter::NamedPrimitiveUniform(FName Name, FValueRef DefaultConstant)
 
 	FPrimitiveUniform Proto = MakePrototype<FPrimitiveUniform>(DefaultConstant->Type);
 	Proto.Name = FScriptName{ Name };
-	Proto.DefaultConstant = DefaultConstant; 
+	Proto.DefaultConstant = DefaultConstant;
 	Proto.Analysis_UniformIndex = -1;
-	Proto.SetSubgraphProperties(EGraphProperties::HasParameter | EGraphProperties::Uniform);
+	Proto.SetFlags(EValueFlags::Uniform);
 
 	return EmitPrototype(*this, Proto);
 }
@@ -1226,11 +1246,7 @@ FValueRef FEmitter::TextureUniform(FName Name, UTexture* Texture, EMaterialSampl
 	Proto.Texture = Texture;
 	Proto.SamplerType = SamplerType;
 	Proto.Analysis_UniformIndex = INDEX_NONE;
-	
-	// This needs to flagged as Uniform, because it may be referenced as a child of FPreshaderParameter, which we want to be Uniform.
-	// Uniform status on a graph node requires all children of the node to also be Uniformn.
-	Proto.SetSubgraphProperties(EGraphProperties::Uniform);
-	
+
 	return EmitPrototype(*this, Proto);
 }
 
@@ -1279,10 +1295,6 @@ FValueRef FEmitter::VirtualTextureUniform(FName Name, URuntimeVirtualTexture* Vi
 	Proto.VTPageTableIndex = VTPageTableIndex;
 	Proto.Analysis_UniformIndex = INDEX_NONE;
 
-	// This needs to flagged as Uniform, because it may be referenced as a child of FPreshaderParameter, which we want to be Uniform.
-	// Uniform status on a graph node requires all children of the node to also be Uniformn.
-	Proto.SetSubgraphProperties(EGraphProperties::Uniform);
-
 	return EmitPrototype(*this, Proto);
 }
 
@@ -1308,7 +1320,7 @@ FValueRef FEmitter::PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FVa
 	Prototype.Opcode = Opcode;
 	Prototype.TextureIndex = MaterialInterface->GetDefaultTextureIdx(SourceParameterTexture);
 	Prototype.Payload = MoveTemp(Payload);
-	Prototype.SetSubgraphProperties(EGraphProperties::HasParameter | EGraphProperties::Uniform);
+	Prototype.SetFlags(EValueFlags::Uniform);
 
 	return EmitPrototype(*this, Prototype);
 }
@@ -1600,7 +1612,7 @@ FValueRef FEmitter::Vector(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
 	{
 		Result->GetMutableComponents()[ComponentIndex++] = Subscript(A, i);
 	}
-	
+
 	for (int32 i = 0; i < BPrimType.NumComponents(); ++i)
 	{
 		Result->GetMutableComponents()[ComponentIndex++] = Subscript(B, i);
@@ -1619,7 +1631,6 @@ FValueRef FEmitter::Vector(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
 				Result->GetMutableComponents()[ComponentIndex++] = Subscript(D, i);
 			}
 		}
-
 	}
 
 	FValueRef ResultRef = EmitPrototype(*this, *Result);
@@ -2822,17 +2833,37 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 	UE_MIR_UNREACHABLE();
 }
 
-// Conditionally mark the given operator as uniform if it's supported in preshaders.
+// Conditionally mark the given operator as uniform if it's supported in preshaders and all operands are uniform.
 static void MarkUniformIfSupportedPreshaderOperator(FOperator& Proto)
 {
 	// Only allow operators on float types now -- need to implement casting logic for other types to work, but it's low priority,
 	// given that 99.9% of preshaders use purely float math.  There is currently no user facing integer parameter type, and math
 	// on doubles is rarely uniform, because interesting double typed values (such as camera, world, or object position) are all
 	// non-uniform.
-	if (GAllowPreshaderOperators && GetOperatorSignature(Proto.Op)->Uniform && Proto.AArg->Type.IsFloat() && (!Proto.BArg || Proto.BArg->Type.IsFloat()))
+	if (!GAllowPreshaderOperators || !GetOperatorSignature(Proto.Op)->Uniform)
 	{
-		Proto.SetSubgraphProperties(EGraphProperties::Uniform);
+		return;
 	}
+	if (!Proto.AArg->Type.IsFloat() || (Proto.BArg && !Proto.BArg->Type.IsFloat()))
+	{
+		return;
+	}
+
+	// All operands must be uniform for the operator result to be uniform.
+	if (!Proto.AArg->HasFlags(EValueFlags::Uniform))
+	{
+		return;
+	}
+	if (Proto.BArg && !Proto.BArg->HasFlags(EValueFlags::Uniform))
+	{
+		return;
+	}
+	if (Proto.CArg && !Proto.CArg->HasFlags(EValueFlags::Uniform))
+	{
+		return;
+	}
+
+	Proto.SetFlags(EValueFlags::Uniform);
 }
 
 // Returns whether the operator supports componentwise application. In other words, if the following is true:
@@ -2949,7 +2980,7 @@ static FValue* TryFoldComponentwiseOperator(FEmitter& Emitter, EOperator Op, FVa
 				ResultComponents[i] = EmitPrototype(Emitter, Proto);
 			}
 		}
-		
+
 		return EmitPrototype(Emitter, *Result);
 	}
 
@@ -3369,15 +3400,12 @@ FValueRef FEmitter::Subscript(FValueRef Value, int32 Index)
 	Prototype.Arg = Value;
 	Prototype.Index = Index;
 
-	// Don't allow preshader code to be generated for subscripts of double types.  These must be accessed from the original
-	// full source vector, and subscripted on the GPU, since the data format is Structure of Arrays.  High and low components
-	// of values are not interleaved, and thus there's no way to encode an offset to a specific component without the full
-	// context of the size of vector it came from, which adds major complexity.  We currently don't support Preshader math
-	// on doubles anyway, so this works fine, but if we do want to support it, we will need to change the new translator to
-	// use AoS, so subsets or components of a vector can be trivially addressed.
-	if (!Value->Type.IsDouble())
+	// Subscripts of double values cannot participate in preshader computation. Doubles are stored structure-of-arrays
+	// (high and low halves kept in separate vectors) so addressing a single component requires context we don't have
+	// at preshader encoding time.
+	if (Value->HasFlags(EValueFlags::Uniform) && !Value->Type.IsDouble())
 	{
-		Prototype.SetSubgraphProperties(EGraphProperties::Uniform);
+		Prototype.SetFlags(EValueFlags::Uniform);
 	}
 
 	return Value.To(EmitPrototype(*this, Prototype));
@@ -3459,7 +3487,6 @@ FValueRef FEmitter::Swizzle(FValueRef Value, FSwizzleMask Mask)
 	{
 		Result->GetMutableComponents()[i] = Subscript(Value, (int32)Mask.Components[i]);
 	}
-
 	return Value.To(EmitPrototype(*this, *Result));
 }
 
@@ -3507,7 +3534,6 @@ FValueRef FEmitter::Transpose(FValueRef Value)
 		int32 OrigColumn = i / OrigRows;
 		Components[i] = Subscript(Value, OrigRow * OrigColumns + OrigColumn);
 	}
-
 	return EmitPrototype(*this, *Prototype);
 }
 
@@ -3603,9 +3629,9 @@ static FValueRef CastToPrimitive(FEmitter& Emitter, FValueRef Value, FType Targe
 		else
 		{
 			// Otherwise emit a cast instruction of the subscript value to the target type.
+			// MIR_TODO Scalar casts are not currently treated as Uniform; FMaterialIRPreshader support for generating cast ops has not been implemented.
 			FScalar Prototype = MakePrototype<FScalar>(TargetType);
 			Prototype.Arg = Value;
-			// Prototype.SetSubgraphProperties(EGraphProperties::Uniform);		// TODO:  Add preshader cast support
 			return EmitPrototype(Emitter, Prototype);
 		}
 	}
@@ -3629,7 +3655,7 @@ static FValueRef CastToPrimitive(FEmitter& Emitter, FValueRef Value, FType Targe
 		{
 			ResultComponents[i] = Component;
 		}
-		
+
 		return EmitPrototype(Emitter, *Result);
 	}
 
@@ -3652,7 +3678,7 @@ static FValueRef CastToPrimitive(FEmitter& Emitter, FValueRef Value, FType Targe
 
 		// For iterating over the components of the result composite value.
 		int32 Index = 0;
-		
+
 		// Convert components from the initializer vector.
 		const int32 MinNumComponents = FMath::Min(TargetNumComponents, InitializerNumComponents);
 		for (; Index < MinNumComponents; ++Index)
@@ -3668,7 +3694,7 @@ static FValueRef CastToPrimitive(FEmitter& Emitter, FValueRef Value, FType Targe
 
 		return EmitPrototype(Emitter, *Result);
 	}
-	
+
 	// The two primitive types are identical matrices that differ only by their scalar type.
 	if (TargetPrimitiveType.NumRows == ValuePrimitiveType.NumRows &&
 		TargetPrimitiveType.NumColumns == ValuePrimitiveType.NumColumns)
@@ -3678,7 +3704,7 @@ static FValueRef CastToPrimitive(FEmitter& Emitter, FValueRef Value, FType Targe
 		// Create the result composite value.
 		FComposite* Result = MakeCompositePrototype(Emitter, TargetType, TargetPrimitiveType.NumComponents());
 		TArrayView<FValue*> ResultComponents = Result->GetMutableComponents();
-			
+
 		// Determine the result component type (scalar).
 		FType ResultComponentType = TargetPrimitiveType.ToScalar();
 
@@ -4426,7 +4452,6 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 			{
 				DerivativeComponents[i] = AnalyticalPartialDerivative(ValueComponents[i], Axis);
 			}
-
 			return EmitPrototype(*this, *Derivative);
 		}
 
@@ -4989,6 +5014,7 @@ void FEmitter::Initialize()
 {
 	// Create and reference the true/false constants.
 	FConstant Temp = MakePrototype<FConstant>(FType::MakeBoolScalar());
+	Temp.SetFlags(EValueFlags::Uniform);
 
 	Temp.Boolean = true;
 	TrueConstant = EmitPrototype(*this, Temp);
@@ -4997,7 +5023,7 @@ void FEmitter::Initialize()
 	FalseConstant = EmitPrototype(*this, Temp);
 }
 
-FValueRef FEmitter::EmitPrototype_Internal(const FValue& Value)
+FValueRef FEmitter::EmitPrototype_Internal(FValue& Value)
 {
 	return EmitPrototype(*this, Value);
 }
