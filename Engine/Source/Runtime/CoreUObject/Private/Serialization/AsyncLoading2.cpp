@@ -4875,8 +4875,13 @@ private:
 	TArray<FCompletedPackageRequest> FailedPackageRequests;
 	FCriticalSection FailedPackageRequestsCritical;
 
-	/** Packages in active loading with GetAsyncPackageId() as key */
-	TStripedMap<32, FPackageId, FAsyncPackage2*> AsyncPackageLookup;
+	/** 
+	* Packages in active loading with GetAsyncPackageId() as key. 
+	* Using a FSharedMutexStripedMapLockingPolicy as we don't need transaction support since the loader
+	* always runs in the open, and the loader requires shared recursive locking when flushing.
+	*/
+	TStripedMap<32, FPackageId, FAsyncPackage2*, FDefaultSetAllocator, 
+		TDefaultMapHashableKeyFuncs<FPackageId, FAsyncPackage2*, false>, FSharedMutexStripedMapLockingPolicy> AsyncPackageLookup;
 
 	TMpscQueue<FAsyncPackage2*> ExternalReadQueue;
 	TAsyncAtomic<int32> PendingIoRequestsCounter{ 0 };
@@ -13063,7 +13068,8 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 							}
 							else
 							{
-								AsyncPackageLookup.ForEach(
+								// as_const to allow us to take the a shared lock when calling ForEach as DumpState will also take a shared lock
+								std::as_const(AsyncPackageLookup).ForEach(
 									[](auto& Pair)
 									{
 										if (FAsyncPackage2* Package = Pair.Value)
@@ -13406,7 +13412,8 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 	{
 		MappedNodes = &LocalMappedNode;
 
-		AsyncLoadingThread.AsyncPackageLookup.ForEach(
+		// as_const to allow us to take the a shared lock as we might be already in a shared lock
+		std::as_const(AsyncLoadingThread).AsyncPackageLookup.ForEach(
 			[&](auto& Pair)
 			{
 				if (FAsyncPackage2* Package = Pair.Value)
@@ -13422,7 +13429,8 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 	}
 
 	{
-		AsyncLoadingThread.AsyncPackageLookup.ForEach(
+		// as_const to allow us to take the a shared lock as we might be already in a shared lock
+		std::as_const(AsyncLoadingThread).AsyncPackageLookup.ForEach(
 			[&](auto& Pair)
 			{
 				if (FAsyncPackage2* Package = Pair.Value)
