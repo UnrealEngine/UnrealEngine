@@ -461,12 +461,45 @@ static void ComputeSceneViewportHDRMetaData(FHDRMetaData& OutHDRMetaData, const 
 		OSWindow);
 }
 
-void FSceneViewport::OnDrawViewport( const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled )
+namespace UE::Private
 {
+	namespace
+	{
+		class FSceneViewportPaintScope final : public Slate::FPaintScope
+		{
+		public:
+			explicit FSceneViewportPaintScope(FViewportClient* Client)
+				: PreviousSceneIndex(FSlateApplication::Get().GetRenderer()->GetCurrentSceneIndex())
+			{
+				// To get material parameter collections to function properly, we need the current world's Scene properly propagated
+				// through to any widgets that depend on that functionality.  The SceneViewport and RetainerWidget are the only
+				// locations where this information exists in Slate, so we push the current scene onto the current Slate application
+				// so that we can leverage it in later calls.  We capture the previous scene index here and restore it in the
+				// returned scope's destructor, so nested viewports don't clobber the outer viewport's index.
+				const UWorld* const World = Client ? Client->GetWorld() : nullptr;
+				FSlateApplication::Get().GetRenderer()->RegisterCurrentScene(World ? World->Scene : nullptr);
+			}
+
+			virtual ~FSceneViewportPaintScope() override
+			{
+				FSlateApplication::Get().GetRenderer()->SetCurrentSceneIndex(PreviousSceneIndex);
+			}
+
+		private:
+			int32 PreviousSceneIndex;
+		};
+	}
+}
+
+TUniquePtr<UE::Slate::FPaintScope> FSceneViewport::Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, const int32 LayerId, const FWidgetStyle& InWidgetStyle, const bool bParentEnabled)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* const ClientPtr = ViewportClient;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Switch to the viewport clients world before resizing
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FScopedConditionalWorldSwitcher WorldSwitcher(ViewportClient);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
+
+	TUniquePtr PaintScope = MakeUnique<UE::Private::FSceneViewportPaintScope>(ClientPtr);
 
 	/** Check to see if the viewport should be resized */
 	if (!bForceViewportSize)
@@ -539,7 +572,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 	}
-	
+
+	return PaintScope;
 }
 
 bool FSceneViewport::IsForegroundWindow() const
@@ -2271,25 +2305,6 @@ void FSceneViewport::Tick( const FGeometry& AllottedGeometry, double InCurrentTi
 {
 	UpdateCachedGeometry(AllottedGeometry);
 	ProcessInput( DeltaTime );
-
-	// In order to get material parameter collections to function properly, we need the current world's Scene
-	// properly propagated through to any widgets that depend on that functionality. The SceneViewport and RetainerWidget are the 
-	// only locations where this information exists in Slate, so we push the current scene onto the current
-	// Slate application so that we can leverage it in later calls.
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (FViewportClient* ClientPtr = ViewportClient)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	{
-		if (UWorld* const World = ClientPtr->GetWorld())
-		{
-			if (World->Scene)
-			{
-				FSlateApplication::Get().GetRenderer()->RegisterCurrentScene(World->Scene);
-				return;
-			}
-		}
-	}
-	FSlateApplication::Get().GetRenderer()->RegisterCurrentScene(nullptr);
 }
 
 void FSceneViewport::OnPlayWorldViewportSwapped( const FSceneViewport& OtherViewport )

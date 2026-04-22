@@ -110,6 +110,8 @@ EActiveTimerReturnType SViewport::EnsureTick(double InCurrentTime, float InDelta
 
 int32 SViewport::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
 {
+	using namespace UE::Slate;
+
 	SCOPED_NAMED_EVENT(SViewport_OnPaint, FColor::Purple);
 	SCOPE_CYCLE_COUNTER(STAT_ViewportPaintTime);
 
@@ -149,10 +151,14 @@ int32 SViewport::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeome
 
 	TSharedPtr<ISlateViewport> ViewportInterfacePin = ViewportInterface.Pin();
 
-	// Tell the interface that we are drawing.
+	TUniquePtr<FPaintScope> PaintScope;
 	if (ViewportInterfacePin.IsValid())
 	{
+		PaintScope = ViewportInterfacePin->Paint(AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		ViewportInterfacePin->OnDrawViewport( AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled );
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	// Only draw a quad if not rendering directly to the backbuffer
