@@ -38,30 +38,6 @@ namespace UE::UAF
 		UUAFComponent* InComponent,
 		const FInjectionSite& InSite,
 		UAnimSequence* InAnimSequence,
-		float InPlayRate,
-		float InStartPosition,
-		const FInjectionBlendSettings& InBlendInSettings,
-		const FInjectionBlendSettings& InBlendOutSettings,
-		FInjectionLifetimeEvents&& InLifetimeEvents)
-	{
-		return PlayAnimHandle(
-			InComponent,
-			InComponent->GetSystemReference(),
-			InSite,
-			InAnimSequence,
-			{
-				.PlayRate = InPlayRate,
-				.StartPosition = InStartPosition
-			},
-			InBlendInSettings,
-			InBlendOutSettings,
-			MoveTemp(InLifetimeEvents));
-	}
-
-	FInjectionRequestPtr FInjectionUtils::PlayAnim(
-		UUAFComponent* InComponent,
-		const FInjectionSite& InSite,
-		UAnimSequence* InAnimSequence,
 		FPlayAnimArgs&& InArgs,
 		const FInjectionBlendSettings& InBlendInSettings,
 		const FInjectionBlendSettings& InBlendOutSettings,
