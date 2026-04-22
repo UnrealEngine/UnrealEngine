@@ -359,7 +359,7 @@ void FPCGGraphCompilerGPU::ExpandGPUNodeKernelsToTasks(
 
 		NodeKernels.Reset();
 		NodeKernelEdges.Reset();
-		Settings->CreateKernels(InOutContext, GetTransientPackage(), NodeKernels, NodeKernelEdges);
+		Settings->CreateKernels(InOutContext, GetTransientPackage(), InOutCompiledTasks[TaskId].Node, NodeKernels, NodeKernelEdges);
 
 		PCGGraphCompilerGPU::ValidateNodeKernels(Settings, NodeKernels, NodeKernelEdges);
 

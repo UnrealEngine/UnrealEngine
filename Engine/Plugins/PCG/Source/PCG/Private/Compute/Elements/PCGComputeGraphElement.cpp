@@ -8,6 +8,7 @@
 #include "PCGModule.h"
 #include "Components/PCGProceduralISMComponent.h"
 #include "Compute/PCGComputeCommon.h"
+#include "Compute/PCGComputeKernel.h"
 #include "Data/PCGTexture2DArrayData.h"
 #include "Data/PCGTextureData.h"
 #include "Compute/PCGPinPropertiesGPU.h"
@@ -1037,7 +1038,27 @@ void FPCGComputeGraphElement::StoreDataForInspection(FPCGComputeGraphContext* In
 		// Required by inspection code.
 		SettingsAndData.Value.ComputeCrcs(/*bFullDataCrc=*/false);
 
-		const UPCGNode* Node = Cast<UPCGNode>(SettingsAndData.Key->GetOuter());
+		// Look up node from compute graph's kernel-to-node mapping.
+		const UPCGNode* Node = nullptr;
+		if (const UPCGComputeGraph* ComputeGraph = InContext->ComputeGraph.Get())
+		{
+			for (int32 KernelIndex = 0; KernelIndex < ComputeGraph->GetNumKernels(); ++KernelIndex)
+			{
+				if (const UPCGComputeKernel* Kernel = Cast<UPCGComputeKernel>(ComputeGraph->GetKernel(KernelIndex)))
+				{
+					if (Kernel->GetSettings() == SettingsAndData.Key)
+					{
+						Node = Kernel->GetNode();
+						break;
+					}
+				}
+			}
+		}
+
+		if (!Node)
+		{
+			Node = Cast<UPCGNode>(SettingsAndData.Key->GetOuter());
+		}
 
 		// TODO: Input data not yet supported.
 		InContext->ExecutionSource->GetExecutionState().GetInspection().StoreInspectionData(InContext->GetStack(), Node, /*InTimer=*/nullptr, /*InInputData=*/{}, SettingsAndData.Get<1>(), /*bUsedCache*/false);

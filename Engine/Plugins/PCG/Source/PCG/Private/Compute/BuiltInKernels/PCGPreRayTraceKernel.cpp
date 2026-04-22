@@ -279,7 +279,7 @@ bool UPCGPreRayTraceKernel::PerformStaticValidation()
 
 	if (Settings->RaycastMode == EPCGWorldRaycastMode::Segments)
 	{
-		const UPCGNode* Node = Settings->GetTypedOuter<UPCGNode>();
+		const UPCGNode* Node = GetNode();
 		check(Node);
 
 		if (!Node->IsInputPinConnected(PCGWorldRaycastElement::Constants::Labels::EndPointsInput))

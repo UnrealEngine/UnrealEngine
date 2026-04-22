@@ -135,7 +135,7 @@ UPCGStaticMeshSpawnerSettings::UPCGStaticMeshSpawnerSettings(const FObjectInitia
 }
 
 #if WITH_EDITOR
-void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
+void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
 	const UPCGMeshSelectorPrimitiveData* SelectorPrimitiveData = Cast<UPCGMeshSelectorPrimitiveData>(MeshSelectorParameters);
 
@@ -147,7 +147,7 @@ void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InO
 
 	// Create spawner kernel.
 	{
-		PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this);
+		PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this, InNode);
 
 		// If spawning by-primitive-data, wire up the primitive data.
 		if (const UPCGMeshSelectorPrimitiveData* Selector = Cast<UPCGMeshSelectorPrimitiveData>(MeshSelectorParameters))
@@ -155,8 +155,7 @@ void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InO
 			CreateParams.NodeInputPinsToWire.Add(PCGStaticMeshSpawner::PrimitiveTablePinLabel);
 		}
 
-		const UPCGNode* Node = Cast<UPCGNode>(GetOuter());
-		const bool bProduceOutputPoints = !Node || Node->IsOutputPinConnected(PCGPinConstants::DefaultOutputLabel) || bIsInspecting || bDebug;
+		const bool bProduceOutputPoints = !InNode || InNode->IsOutputPinConnected(PCGPinConstants::DefaultOutputLabel) || bIsInspecting || bDebug;
 
 		if (!bProduceOutputPoints)
 		{
@@ -173,7 +172,7 @@ void UPCGStaticMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InO
 	const UPCGMeshSelectorByAttribute* SelectorByAttribute = Cast<UPCGMeshSelectorByAttribute>(MeshSelectorParameters);
 	if (SelectorByAttribute || SelectorPrimitiveData)
 	{
-		PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this);
+		PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this, InNode);
 
 		// Don't wire count kernel to node output pin, wire manually to the spawner kernel below.
 		CreateParams.NodeOutputPinsToWire.Empty();
