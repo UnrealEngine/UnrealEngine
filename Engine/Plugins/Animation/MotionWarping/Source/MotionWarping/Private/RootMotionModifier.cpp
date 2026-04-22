@@ -233,11 +233,6 @@ AActor* URootMotionModifier::GetActorOwner() const
 	return nullptr;
 }
 
-ACharacter* URootMotionModifier::GetCharacterOwner() const
-{
-	return Cast<ACharacter>(GetActorOwner());
-}
-
 TSharedPtr<FRootMotionModifierSwapState> URootMotionModifier::GetSwapState() const
 {
 	TSharedPtr<FRootMotionModifierSwapState> Result = MakeShared<FRootMotionModifierSwapState>();
