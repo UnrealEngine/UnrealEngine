@@ -17,9 +17,11 @@
 #include "Styling/AppStyle.h"
 #include "Styling/SlateTypes.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "UObject/Stack.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SHyperlink.h"
+#include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -769,12 +771,15 @@ void SPlayerInputEventsTab::OnPlayerInputFlushed(const UPlayerInput* PlayerInput
 		Record->PlayerControllerName = OwningPC->GetName();
 	}
 
+	// Capture the BP VM callstack so we can show what triggered the flush.
+	Record->ScriptCallstack = FFrame::GetScriptCallstack(/*bReturnEmpty*/ true);
+
 	AppendRecord(MoveTemp(Record));
 }
 
 #endif  // UE_PLAYER_INPUT_INCLUDE_DEBUG
 
-// ── Details panel ─────────────────────────────────────────────────────────────
+// ── Details panel ────────────────────────────────────────────────────────────
 
 void SPlayerInputEventsTab::RebuildDetails()
 {
@@ -793,8 +798,10 @@ void SPlayerInputEventsTab::RebuildDetails()
 
 	if (SelectedItem->Source == EInputEventSource::PlayerFlush)
 	{
-		DetailsBox->SetContent(
-			SNew(SBox).Padding(FMargin(8.f))
+		TSharedRef<SVerticalBox> FlushBox = SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(FMargin(8.f, 8.f, 8.f, 4.f))
 			[
 				SNew(STextBlock)
 				.Text(FText::Format(
@@ -802,8 +809,43 @@ void SPlayerInputEventsTab::RebuildDetails()
 					FText::AsNumber(SelectedItem->FrameNumber),
 					FText::FromString(SelectedItem->PlayerControllerName)))
 				.ColorAndOpacity(FLinearColor(0.9f, 0.2f, 0.2f))
-			]
-		);
+			];
+
+		if (!SelectedItem->ScriptCallstack.IsEmpty())
+		{
+			FlushBox->AddSlot()
+			.AutoHeight()
+			.Padding(FMargin(8.f, 4.f, 8.f, 2.f))
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("FlushScriptCallstackLabel", "Script Callstack:"))
+				.ColorAndOpacity(FLinearColor(0.6f, 0.6f, 0.6f))
+			];
+
+			FlushBox->AddSlot()
+			.FillHeight(1.f)
+			.Padding(FMargin(8.f, 0.f, 8.f, 8.f))
+			[
+				SNew(SMultiLineEditableTextBox)
+				.IsReadOnly(true)
+				.AllowMultiLine(true)
+				.AlwaysShowScrollbars(true)
+				.Text(FText::FromString(SelectedItem->ScriptCallstack))
+			];
+		}
+		else
+		{
+			FlushBox->AddSlot()
+			.AutoHeight()
+			.Padding(FMargin(8.f, 4.f, 8.f, 8.f))
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("FlushNoScriptCallstack", "(Flush was not invoked from script.)"))
+				.ColorAndOpacity(FLinearColor(0.5f, 0.5f, 0.5f))
+			];
+		}
+
+		DetailsBox->SetContent(FlushBox);
 		return;
 	}
 
