@@ -49,6 +49,7 @@ namespace UnrealBuildTool.Rules
 						"DataflowEditor",
 						"UnrealEd",
 						"SkeletalMeshUtilitiesCommon", // for skeletal mesh conversion
+						"ModelingComponentsEditorOnly", // for FSubdividePoly (OpenSubdiv)
 					}
 					);
 			}
