@@ -11,8 +11,11 @@
 #include "Graph/PCGGraphExecutor.h"
 
 #include "ComputeWorkerInterface.h"
+#include "CustomResourcePool.h"
 #include "EngineUtils.h"
+#include "RenderGraphBuilder.h"
 #include "RenderingThread.h"
+#include "RenderTargetPool.h"
 #include "Components/BoxComponent.h"
 #include "ComputeFramework/ComputeFramework.h"
 #include "Containers/Ticker.h"
@@ -20,6 +23,7 @@
 #include "Engine/World.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/UObjectGlobals.h"
 
 bool PCGGPUTestCommon::RunCPUGPUParityTest(FAutomationTestBase* Test, FBuildGraphFunc BuildGraph, FValidateFunc Validate, const FPCGGPUGraphTestRunnerConfig& RunnerConfig)
 {
@@ -110,6 +114,26 @@ FPCGGPUGraphTestRunner::~FPCGGPUGraphTestRunner()
 		GEngine->DestroyWorldContext(TestWorld);
 		TestWorld->RemoveFromRoot();
 		TestWorld = nullptr;
+
+		// UWorld::DestroyWorld does not release the FScene -- only UWorld::FinishDestroy() does, and that only runs during GC. Collect garbage now so FinishDestroy fires synchronously,
+		// which calls Scene->Release() and enqueues the FScene deletion on the render thread. The pool tick below is enqueued after it, so the deletion runs first (FIFO), dropping
+		// FGPUScene's TRefCountPtrs on the reserved-resource RDG buffers (refcount 2->1) before the pool tick sees them.
+		CollectGarbage(RF_NoFlags, true);
+
+		// Tick render resource pools to release reserved-resource allocations (e.g. GPUScene buffers, render targets). Without a real frame pump these pools never tick, so reserved VA builds up
+		// across test runs and trips the rhi.ReservedResources.VirtualSizeWarningGB budget. FRDGBufferPool::kFramesUntilRelease = 30, so 31 ticks are required to release GPUScene's
+		// 4 x 2 GB reserved buffers that are allocated per-scene. GRenderTargetPool only needs 3 (releases when UnusedForNFrames > 2).
+		ENQUEUE_RENDER_COMMAND(PCGGPUTest_TickRenderPools)([](FRHICommandListImmediate& RHICmdList)
+		{
+			for (int32 i = 0; i < 31; ++i)
+			{
+				GRenderTargetPool.TickPoolElements();
+				FRDGBuilder::TickPoolElements();
+			}
+
+			ICustomResourcePool::TickPoolElements(RHICmdList);
+		});
+		FlushRenderingCommands();
 	}
 }
 
