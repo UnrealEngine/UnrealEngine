@@ -2,7 +2,6 @@
 
 #pragma once
 
-// *INDENT-OFF*
 #ifdef TRIMD_ENABLE_SSE
     #include "trimd/Fallback.h"
     #include "trimd/Polyfill.h"
@@ -321,4 +320,3 @@ using fallback::transpose;
 }  // namespace trimd
 
 #endif  // TRIMD_ENABLE_SSE
-// *INDENT-ON*

@@ -228,7 +228,6 @@ inline T256<T128> operator~(const T256<T128>& rhs) {
     return T256<T128>{~rhs.data1, ~rhs.data2};
 }
 
-// *INDENT-OFF*
 template<typename T128>
 inline void transpose(T256<T128>& row0,
                       T256<T128>& row1,
@@ -247,7 +246,6 @@ inline void transpose(T256<T128>& row0,
     std::swap(row2.data2, row6.data1);
     std::swap(row3.data2, row7.data1);
 }
-// *INDENT-ON*
 
 template<typename T128>
 inline T256<T128> abs(const T256<T128>& rhs) {
