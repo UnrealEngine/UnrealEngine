@@ -1151,6 +1151,9 @@ struct BodyShapeEditor::State::Private
     //! face blend amount (0 = no face deformation, 1 = full face deformation)
     float faceBlend = 1.0f;
 
+    //! pose blend amount (0 = full pose, 1 = rest pose)
+    float poseBlend = 0.0f;
+
     float ScaleFactor = 1.0f;
 };
 
@@ -1204,6 +1207,9 @@ const PatchBlendModel<float>::State* BodyShapeEditor::State::GetFaceState() cons
 
 float BodyShapeEditor::State::GetFaceBlend() const { return m->faceBlend; }
 void BodyShapeEditor::State::SetFaceBlend(float blend) { m->faceBlend = std::clamp(blend, 0.0f, 1.0f); }
+
+float BodyShapeEditor::State::GetPoseBlend() const { return m->poseBlend; }
+void BodyShapeEditor::State::SetPoseBlend(float blend) { m->poseBlend = std::clamp(blend, 0.0f, 1.0f); }
 
 const Eigen::Matrix<float, 3, -1>& BodyShapeEditor::State::GetVertexDeltas() const { return m->VertexDeltas; }
 void BodyShapeEditor::State::SetVertexDeltas(const Eigen::Matrix<float, 3, -1>& vertexDeltas) { m->VertexDeltas = vertexDeltas; }
@@ -1775,19 +1781,31 @@ void BodyShapeEditor::EvaluateState(State& State) const
 {
     State.m->CustomSkinning.resize(0, 0);
     Eigen::VectorXf GuiControls = State.m->GuiControls;
-    if (!State.m->EvaluatePose)
+    const bool isEvaluatingPose = State.m->EvaluatePose;
+    if (!isEvaluatingPose)
     {
         for (int poseIndex : m->poseIndices)
         {
             if (poseIndex < GuiControls.size())
             {
-                GuiControls[poseIndex] = 0.0;    
+                GuiControls[poseIndex] = 0.0;
             }
         }
-    }	
+    }
+    else if (State.m->poseBlend > 0.0f)
+    {
+        // Blend pose toward rest (0 = full pose, 1 = rest pose)
+        const float factor = 1.0f - State.m->poseBlend;
+        for (int poseIndex : m->poseIndices)
+        {
+            if (poseIndex < GuiControls.size())
+            {
+                GuiControls[poseIndex] *= factor;
+            }
+        }
+    }
     State.m->RawControls = m->poseLogic->EvaluateRawControls(GuiControls).Value();
     Eigen::Matrix3Xf vertices;
-    bool isInPose = State.m->RawControls(m->rawPoseIndices).squaredNorm() > 0;
 
     // Compute face offset if face PatchBlendModel is present and has state
     Eigen::Matrix<float, 3, -1> faceOffset;
@@ -1800,7 +1818,7 @@ void BodyShapeEditor::EvaluateState(State& State) const
         hasFaceOffset = true;
     }
 
-    if (isInPose)
+    if (isEvaluatingPose)
     {
         // evaluate using riglogic when poses are activated
         BodyGeometry<float>::State geometryState;
@@ -1873,8 +1891,12 @@ void BodyShapeEditor::EvaluateState(State& State) const
             vertices += State.m->faceBlend * State.m->BodySeamDelta;
         }
     }
+    // Derive the root joint offset from evaluating joints
+    const DiffData<float> joints = m->poseLogic->EvaluateJoints(0, State.m->RawControls);
+    Eigen::Vector3f rootJointOffset = joints.Value().segment<3>(0);
+
     Eigen::VectorXf jointDeltas = m->identityJointEvaluationMatrix *  State.m->RawControls(m->rawLocalIndices);
-    
+
     for(int ji : m->jointEstimator.CoreJoints())
     {
         State.m->JointBindMatrices[ji].translation() = jointDeltas.segment(3 * ji, 3) + m->rigGeometry->GetBindMatrices()[ji].translation();
@@ -1883,6 +1905,14 @@ void BodyShapeEditor::EvaluateState(State& State) const
             State.m->JointBindMatrices[ji].translation() += State.m->VertexDeltaScale * State.m->JointDeltas.col(ji);
         }
     }
+
+    // Apply the root joint offset to core joints before computing dependent joints
+    // This way dependent joints will inherit the offset through the joint-joint matrix
+    for(int ji : m->jointEstimator.CoreJoints())
+    {
+        State.m->JointBindMatrices[ji].translation() += rootJointOffset;
+    }
+
     Eigen::Matrix<float, 3, -1> jointBindPose;
     jointBindPose.resize(3, State.m->JointBindMatrices.size());
     for(int ji = 0; ji < jointBindPose.cols(); ji++)
@@ -1902,7 +1932,7 @@ void BodyShapeEditor::EvaluateState(State& State) const
     {
         State.m->JointBindMatrices[ji].translation() = surfaceJoints.col(ji) + State.m->VertexDeltaScale * State.m->JointDeltas.col(ji);
     }
-    if (!isInPose)
+    if (!isEvaluatingPose)
     {
         State.m->WorldMatrices = State.m->JointBindMatrices;
     }
@@ -1911,7 +1941,7 @@ void BodyShapeEditor::EvaluateState(State& State) const
     
     ScaleJointMatrices( State.m->JointBindMatrices, State.m->ScaleFactor);
     ScaleJointMatrices( State.m->WorldMatrices, State.m->ScaleFactor);
-    
+
     if (State.m->FloorOffsetApplied)
     {
         // get floor position (using index or lowest vertex in the mesh) and move vertices and joints
@@ -1930,9 +1960,11 @@ void BodyShapeEditor::EvaluateState(State& State) const
         for (int i = 1; i < (int)State.m->JointBindMatrices.size(); i++)
         {
             State.m->JointBindMatrices[i].translation() -= offsetTranslation;
+            State.m->WorldMatrices[i].translation() -= offsetTranslation;
         }
     }
     State.m->JointBindMatrices[0].translation() = Eigen::Vector3f::Zero();
+    State.m->WorldMatrices[0].translation() = Eigen::Vector3f::Zero();
     // make sure the rig meshes have the right triangulation
     State.m->RigMeshes.resize(m->meshTriangles.size());
     for (size_t i = 0; i < m->meshTriangles.size(); ++i)
@@ -2064,7 +2096,7 @@ void BodyShapeEditor::UpdateSkinningAndRBF(const Eigen::VectorXf& rawControls, c
     poseLogic->GetRbfJointMatrix(0) = m->rbfPCA.calculateResult(m->rawToGlobalGuiControlsSolveMatrix * rawControls);
 }
 
-Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& TargetMesh,  const FitToTargetOptions& options, ConstArrayView<float> inJointRotations, Eigen::VectorXf vertexWeightOverride, IterationFunc iterationFunc)
+Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> TargetMesh,  const FitToTargetOptions& options, ConstArrayView<float> inJointRotations, Eigen::VectorXf vertexWeightOverride, IterationFunc iterationFunc)
 {
     auto poseGeometry = m->rigGeometry->Clone();
     auto poseLogic = m->poseLogic->Clone();
@@ -2145,7 +2177,10 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
         poseGeometry->EvaluateBodyGeometry(0, twistedJoints, rawControls, *geometryState);
     }
 
-    State.m->VertexDeltas = poseGeometry->EvaluateInverseSkinning(0, *geometryState, TargetMeshCombined) - poseGeometry->EvaluateInverseSkinning(0, *geometryState, geometryState->Vertices().Matrix());
+    // Vertex deltas are stored in unscaled space
+    const float invScale = (State.m->ScaleFactor != 0.0f) ? 1.0f / State.m->ScaleFactor : 1.0f;
+    Eigen::Matrix<float, 3, -1> unscaledTarget = invScale * TargetMeshCombined;
+    State.m->VertexDeltas = poseGeometry->EvaluateInverseSkinning(0, *geometryState, unscaledTarget) - poseGeometry->EvaluateInverseSkinning(0, *geometryState, geometryState->Vertices().Matrix());
 
     if (TargetMesh.cols() != TargetMeshCombined.cols())
     {
@@ -2193,6 +2228,7 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
         State.m->VertexDeltas = defModelVertex.DeformedVertices() - vertices;
     }
 
+    EvaluateState(State);
     return result;
 }
 
@@ -2271,7 +2307,7 @@ void BodyShapeEditor::AdaptNeckSeam(State& state, float laplacianWeight, int rin
 
     if (!m->facePatchBlendModel || !state.m->faceState)
     {
-        LOG_WARNING("AdaptNeckSeam: no face state available, skipping");
+        LOG_INFO("AdaptNeckSeam: no face state available, skipping");
         return;
     }
 
@@ -3797,14 +3833,20 @@ void BodyShapeEditor::RefineVertices(
     }
 }
 
-void BodyShapeEditor::SetNeutralJointsTranslations(State& state, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints)
+void BodyShapeEditor::SetNeutralJointsTranslations(State& state, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InJoints)
 {
-    Eigen::Matrix<float, 3, -1> jointPositions(3, (int)state.GetJointBindMatrices().size());
-    for (size_t i = 0; i < m->rigGeometry->GetBindMatrices().size(); ++i)
+    // JointDeltas are in unscaled space
+    const float invScale = (state.m->ScaleFactor != 0.0f) ? 1.0f / state.m->ScaleFactor : 1.0f;
+    Eigen::Matrix<float, 3, -1> unscaledInJoints = invScale * InJoints;
+
+    const size_t numJoints = state.GetJointBindMatrices().size();
+    Eigen::Matrix<float, 3, -1> jointPositions(3, (int)numJoints);
+    for (size_t i = 0; i < numJoints; ++i)
     {
-        jointPositions.col(i) = state.GetJointBindMatrices()[i].translation();
+        jointPositions.col(i) = invScale * state.GetJointBindMatrices()[i].translation();
     }
-    state.m->JointDeltas = InJoints - (jointPositions - state.m->JointDeltas);
+    state.m->JointDeltas = unscaledInJoints - (jointPositions - state.m->JointDeltas);
+
     EvaluateState(state);
 }
 
@@ -3896,19 +3938,32 @@ void BodyShapeEditor::VolumetricallyFitHandAndFeetJoints(State& State)
     
 }
 
-void BodyShapeEditor::SetNeutralMesh(State& state, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& inMesh)
+void BodyShapeEditor::SetNeutralMesh(State& state, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> inMesh)
 {
-    const auto baseMesh = state.GetMesh(0).Vertices() - state.m->VertexDeltas;
-    const auto& mapping = m->bodyToCombinedMapping[0]; 
-    if(inMesh.cols() == static_cast<int>(mapping.size()))
+    // VertexDeltas are stored in unscaled space
+    const float invScale = (state.m->ScaleFactor != 0.0f) ? 1.0f / state.m->ScaleFactor : 1.0f;
+    Eigen::Matrix<float, 3, -1> unscaledInMesh = invScale * inMesh;
+  
+    const Eigen::Matrix<float, 3, -1> unscaledCurrentMesh = invScale * state.GetMesh(0).Vertices();    
+    const Eigen::Matrix<float, 3, -1> baseMesh = unscaledCurrentMesh - state.m->VertexDeltas;
+
+    const auto& mapping = m->bodyToCombinedMapping[0];
+    if(unscaledInMesh.cols() == static_cast<int>(mapping.size()))
     {
         for (size_t i = 0; i < mapping.size(); ++i)
         {
             int targetCol = mapping[i];
-            state.m->VertexDeltas.col(targetCol) = inMesh.col(i) - baseMesh.col(targetCol);
+            state.m->VertexDeltas.col(targetCol) = unscaledInMesh.col(i) - baseMesh.col(targetCol);
         }
-    } else {
-        state.m->VertexDeltas = inMesh - baseMesh; 
+    } 
+    else if (unscaledInMesh.cols() == baseMesh.cols()) 
+    {
+        state.m->VertexDeltas = unscaledInMesh - baseMesh;
+    }
+    else 
+    {
+        CARBON_CRITICAL("SetNeutralMesh: Input mesh has {} vertices but expected {} (mapping size) or {} (base mesh size)",
+                        unscaledInMesh.cols(), mapping.size(), baseMesh.cols());
     }
     EvaluateState(state);
 }
@@ -4033,9 +4088,14 @@ void BodyShapeEditor::Init(std::shared_ptr<BodyLogic<float>> bodyLogic,
             {
                 m->rawLocalIndices.emplace_back(i);
             }
-            else if (name.find("pose_") != name.npos)
+            else if (name.find("pose_driver_") != name.npos)
             {
                 m->rawPoseIndices.emplace_back(i);
+            }
+            else if (name.find("pose_rigid_") != name.npos) 
+            {
+                // ignore rigid controls
+                continue;
             }
             else
             {
@@ -4842,7 +4902,19 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
         {
             FitToTargetOptions options;
             auto previousPCA = state->m->GuiControls;
+            
+            // lock to a pose before solving
+            const auto& guiControlNames = m->poseLogic->GuiControlNames();
+            std::vector<int> poseIndices;
+            for (int i = 0; i < static_cast<int>(guiControlNames.size()); ++i)
+            {
+                if (guiControlNames[i].find("pose_driver") == 0)
+                    poseIndices.push_back(i);
+            }
+            state->SetLockedControlIndices(poseIndices);           
             SolveForTemplateMesh(*state, vertices, options);
+            state->ClearLockedControls();
+
             SetNeutralMesh(*state, vertices);
             SetNeutralJointsTranslations(*state, jointPositions);
             if(m->skinningModels.contains(state->m->ModelVersion))
@@ -5263,7 +5335,6 @@ void BodyShapeEditor::ComputePosedRBFJointGroups(const State& State, dna::Writer
     };
 
     // compute finite-difference Jacobian
-    // J[numJointDOFs x numRBFControls] = ∂(localDeltaDOFs)/∂(rbfControls) at c0
     Eigen::MatrixXf jacobian = Eigen::MatrixXf::Zero(numJointDOFs, numRBFControls);
 
     constexpr float epsilon = 0.01f;
@@ -5421,7 +5492,7 @@ void BodyShapeEditor::StateToDna(const State& State, dna::Writer* InOutDnaWriter
         return jointHierarchy[jointIndex];
     };
 
-    const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& jointMatrices = usePosedJoints ? State.GetWorldMatrices() : State.GetJointBindMatrices();
+	const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& jointMatrices = usePosedJoints ? State.GetWorldMatrices() : State.GetJointBindMatrices();
 
     for (std::uint16_t jointIndex = 0; jointIndex < numJoints; jointIndex++)
     {
@@ -5446,45 +5517,55 @@ void BodyShapeEditor::StateToDna(const State& State, dna::Writer* InOutDnaWriter
 
     if (m->rbfPCA.mods.size() > 0)
     {
-        if (usePosedJoints)
-        {
-            ComputePosedRBFJointGroups(State, InOutDnaWriter);
-        }
-        else
-        {
-            auto rbfMatrix = m->rbfPCA.calculateResult(State.m->GuiControls(m->globalIndices));
-            for (std::uint16_t jg = 0; jg < m->jointGroupInputIndices.size(); ++jg)
-			{
-				assert(jg < m->jointGroupOutputIndices.size());
-				assert(jg < m->jointGroupLODs.size());
-				const auto& inputIndices = m->jointGroupInputIndices[jg];
-				const auto& outputIndices = m->jointGroupOutputIndices[jg];
-				const auto& lods = m->jointGroupLODs[jg];
-				std::vector<float> values;
-				values.reserve(inputIndices.size() * outputIndices.size());
-				for (const auto oi : outputIndices)
-				{
-					float multiplier = 1.0f;
-					if (oi % 9 > 2 && oi % 9 < 6){
-						multiplier = rad2deg;
-					}
-					for (const auto ii : inputIndices)
-					{
-						values.push_back(rbfMatrix.coeff(oi, ii - m->rbfControlOffset) * multiplier);
-					}
-				}
-				InOutDnaWriter->setJointGroupValues(jg, values.data(), static_cast<std::uint32_t>(values.size()));
-				InOutDnaWriter->setJointGroupInputIndices(jg, inputIndices.data(), static_cast<std::uint16_t>(inputIndices.size()));
-				InOutDnaWriter->setJointGroupOutputIndices(jg, outputIndices.data(), static_cast<std::uint16_t>(outputIndices.size()));
-				InOutDnaWriter->setJointGroupLODs(jg, lods.data(), static_cast<std::uint16_t>(lods.size()));
-			}
-        }
+    	if (usePosedJoints)
+    	{
+    		ComputePosedRBFJointGroups(State, InOutDnaWriter);
+    	}
+    	else
+    	{
+    		auto rbfMatrix = m->rbfPCA.calculateResult(State.m->GuiControls(m->globalIndices));
+    		for (std::uint16_t jg = 0; jg < m->jointGroupInputIndices.size(); ++jg)
+    		{
+    			assert(jg < m->jointGroupOutputIndices.size());
+    			assert(jg < m->jointGroupLODs.size());
+    			const auto& inputIndices = m->jointGroupInputIndices[jg];
+    			const auto& outputIndices = m->jointGroupOutputIndices[jg];
+    			const auto& lods = m->jointGroupLODs[jg];
+    			std::vector<float> values;
+    			values.reserve(inputIndices.size() * outputIndices.size());
+    			for (const auto oi : outputIndices)
+    			{
+    				float multiplier = 1.0f;
+    				if (oi % 9 > 2 && oi % 9 < 6){
+    					multiplier = rad2deg;
+    				}
+    				for (const auto ii : inputIndices)
+    				{
+    					values.push_back(rbfMatrix.coeff(oi, ii - m->rbfControlOffset) * multiplier);
+    				}
+    			}
+    			InOutDnaWriter->setJointGroupValues(jg, values.data(), static_cast<std::uint32_t>(values.size()));
+    			InOutDnaWriter->setJointGroupInputIndices(jg, inputIndices.data(), static_cast<std::uint16_t>(inputIndices.size()));
+    			InOutDnaWriter->setJointGroupOutputIndices(jg, outputIndices.data(), static_cast<std::uint16_t>(outputIndices.size()));
+    			InOutDnaWriter->setJointGroupLODs(jg, lods.data(), static_cast<std::uint16_t>(lods.size()));
+    		}
+    	}
     }
 }
 
 int BodyShapeEditor::NumJoints() const
 {
     return m->rigGeometry->NumJoints();
+}
+
+const std::vector<std::string>& BodyShapeEditor::GetJointNames() const
+{
+    return m->rigGeometry->GetJointNames();
+}
+
+const std::vector<int>& BodyShapeEditor::GetJointParentIndices() const
+{
+    return m->rigGeometry->GetJointParentIndices();
 }
 
 void BodyShapeEditor::GetNeutralJointTransform(const State& State,
