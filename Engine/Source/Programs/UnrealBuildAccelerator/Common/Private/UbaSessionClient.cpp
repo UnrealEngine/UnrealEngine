@@ -376,6 +376,16 @@ namespace uba
 		if (!appEnv.realApplication.empty())
 		{
 			outRealApplication.Append(appEnv.realApplication);
+#if PLATFORM_LINUX
+			if (appEnv.isShebang)
+			{
+				startInfo.applicationStr = appEnv.virtualApplication;
+				startInfo.application = startInfo.applicationStr.c_str();
+				startInfo.argumentsStr = startInfo.applicationStr + " " + startInfo.argumentsStr;
+				startInfo.arguments = startInfo.argumentsStr.c_str();
+				return true;
+			}
+#endif
 			if (!isAbsolute)
 			{
 				startInfo.applicationStr = appEnv.virtualApplication;
@@ -393,6 +403,7 @@ namespace uba
 #if PLATFORM_LINUX
 		if (isShebang)
 		{
+			appEnv.isShebang = true;
 			appEnv.virtualApplication = virtualApplication.ToString();
 			startInfo.applicationStr = appEnv.virtualApplication;
 			startInfo.application = startInfo.applicationStr.c_str();

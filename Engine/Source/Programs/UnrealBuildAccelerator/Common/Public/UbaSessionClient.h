@@ -150,7 +150,7 @@ namespace uba
 		Atomic<u32> m_desiredConnectionCount = 0;
 		Atomic<float> m_cpuUsage = 0.0f;
 
-		struct ApplicationEnvironment { Futex lock; TString virtualApplication; TString realApplication; };
+		struct ApplicationEnvironment { Futex lock; TString virtualApplication; TString realApplication; bool isShebang = false; };
 		Futex m_handledApplicationEnvironmentsLock;
 		UnorderedMap<TString, ApplicationEnvironment> m_handledApplicationEnvironments;
 
