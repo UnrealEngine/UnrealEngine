@@ -1490,16 +1490,8 @@ namespace Audio
 				break;
 			}
 
-			FModulationDestination* SubmixOutVolDest = CurrSubmixPtr->GetOutputVolumeDestination();
-			FModulationDestination* SubmixWetVolDest = CurrSubmixPtr->GetWetVolumeDestination();
-			if (SubmixOutVolDest)
-			{
-				SubmixModVolume *= SubmixOutVolDest->GetValue();
-			}
-			if (SubmixWetVolDest)
-			{
-				SubmixModVolume *= SubmixWetVolDest->GetValue();
-			}
+			SubmixModVolume *= CurrSubmixPtr->GetOutputVolumeModulationValueThreadSafe();
+			SubmixModVolume *= CurrSubmixPtr->GetWetVolumeModulationValueThreadSafe();
 
 			CurrSubmixWeakPtr = CurrSubmixPtr->GetParent();
 			CurrSubmixPtr = CurrSubmixWeakPtr.Pin();
