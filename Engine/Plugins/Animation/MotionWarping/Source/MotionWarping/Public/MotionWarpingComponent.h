@@ -133,10 +133,6 @@ public:
 	/** Get the current adapter to the owner */
 	UMotionWarpingBaseAdapter* GetOwnerAdapter() const { return OwnerAdapter; }
 
-	/** Gets the Character this component belongs to. Returns null if not owned by a Character actor. */
-	UE_DEPRECATED(5.5, "Motion Warping is no longer limited to Character actors. Use GetOwnerAdapter()->GetActor() instead.")
-	UE_API ACharacter* GetCharacterOwner() const;
-
 	/** Returns the list of root motion modifiers */
 	inline const TArray<URootMotionModifier*>& GetModifiers() const { return Modifiers; }
 

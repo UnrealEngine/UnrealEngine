@@ -323,16 +323,6 @@ UMotionWarpingBaseAdapter* UMotionWarpingComponent::CreateOwnerAdapter(TSubclass
 	return OwnerAdapter;
 }
 
-ACharacter* UMotionWarpingComponent::GetCharacterOwner() const
-{ 
-	if (OwnerAdapter)
-	{
-		return Cast<ACharacter>(OwnerAdapter->GetActor());
-	}
-
-	return nullptr; 
-}
-
 bool UMotionWarpingComponent::ContainsModifier(const UAnimSequenceBase* Animation, float StartTime, float EndTime) const
 {
 	return Modifiers.ContainsByPredicate([=](const URootMotionModifier* Modifier)
