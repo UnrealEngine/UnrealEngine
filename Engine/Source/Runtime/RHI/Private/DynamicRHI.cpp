@@ -10,6 +10,7 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
+#include "ProfilingDebugging/BootProfiling.h"
 #include "Misc/CommandLine.h"
 #include "Modules/ModuleManager.h"
 #include "GenericPlatform/GenericPlatformDriver.h"
@@ -229,7 +230,9 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 
 
 			FText Title = NSLOCTEXT("MessageDialog", "TitleVideoCardDriverIssue", "WARNING: Known issues with graphics driver");
+			const double DialogStartTime = FPlatformTime::Seconds();
 			EAppReturnType::Type Response = FMessageDialog::Open(EAppMsgType::YesNo, LocalizedMsg, Title);
+			FBootProfiling::AddBlockingDialogDuration(FPlatformTime::Seconds() - DialogStartTime);
 			if (Response == EAppReturnType::Yes)
 			{
 				FPlatformProcess::LaunchURL(*HyperlinkText.ToString(), nullptr, nullptr);

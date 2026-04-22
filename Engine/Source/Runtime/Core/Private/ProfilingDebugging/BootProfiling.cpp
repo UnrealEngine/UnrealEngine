@@ -12,6 +12,7 @@ static bool GEngineInitializing = true;
 static bool GCurrentlyInBackground = true;
 static int GAppSuspendedCounter[2] = { 0,0 };
 static int GAppActivatedCounter[2] = { 0,0 };
+static double GBlockingDialogDuration = 0.0;
 
 double FBootProfiling::GetBootDuration()
 {
@@ -87,4 +88,14 @@ int FBootProfiling::GetAppSuspendedCounter(ECounterPhase phase)
 int FBootProfiling::GetAppActivatedCounter(ECounterPhase phase)
 {
 	return GetPhaseCounter(phase, GAppActivatedCounter);
+}
+
+void FBootProfiling::AddBlockingDialogDuration(double Seconds)
+{
+	GBlockingDialogDuration += Seconds;
+}
+
+double FBootProfiling::GetBlockingDialogDuration()
+{
+	return GBlockingDialogDuration;
 }
