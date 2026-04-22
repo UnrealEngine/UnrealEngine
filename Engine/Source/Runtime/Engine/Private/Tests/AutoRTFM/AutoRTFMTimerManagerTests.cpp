@@ -972,6 +972,32 @@ bool FAutoRTFMTimerManagerTest::RunTest(const FString & Parameters)
 		return true;
 	});
 
+	Section(TEXT("SetTimer(Early) Transact(SetTimer(Late))"), [&] (FTimerManager& TimerManager)
+	{
+		TimerManager.Tick(1000.0f);
+
+		FTimer EarlyTimer{};
+		TimerManager.SetTimer(EarlyTimer.Handle, EarlyTimer.Callback(), /* InRate */ 1.0f, FTimerManagerTimerParameters{});
+		// EarlyTimer.ExpireTime = InternalTime(1000.0f) + InRate(1.0)
+		
+		FTimer LateTimer{};
+		AutoRTFM::Testing::Commit([&]
+		{
+			TimerManager.SetTimer(LateTimer.Handle, LateTimer.Callback(), /* InRate */ 1000.0f, FTimerManagerTimerParameters{});
+			// LateTimer.ExpireTime = InternalTime(1000.0f) + InRate(1000.0)
+		});
+
+		// LateTimer has a much larger ExpireTime, but was inserted with a InRate less than EarlyTimer.ExpireTime.
+		// If ExpireTime was not increased by InternalTime before the call to ActiveTimerHeap.HeapPush()
+		// then LateTimer will block EarlyTimer from running.
+		Tick(TimerManager);
+
+		check(EarlyTimer.bCalled);
+		check(!LateTimer.bCalled);
+
+		return true;
+	});
+
 	return true;
 }
 
