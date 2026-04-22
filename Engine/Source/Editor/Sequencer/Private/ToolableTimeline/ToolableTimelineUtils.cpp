@@ -172,7 +172,15 @@ FString TickFrameToString(const ISequencer& InSequencer
 		return FString();
 	}
 
-	FString OutString = NumericTypeInterface->ToString(InFrame.Value);
+	const FString TickFrameString = NumericTypeInterface->ToString(InFrame.Value);
+
+	return CleanTickFrameString(InSequencer, TickFrameString, bInRemoveLeadingZeros, bInUnsigned);
+}
+
+FString CleanTickFrameString(const ISequencer& InSequencer
+	, const FString& InString, const bool bInRemoveLeadingZeros, const bool bInUnsigned)
+{
+	FString OutString = InString;
 
 	const bool bIsNegative = !bInUnsigned && OutString.StartsWith(TEXT("-"));
 

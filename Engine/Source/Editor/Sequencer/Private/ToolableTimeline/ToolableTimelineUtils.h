@@ -60,6 +60,19 @@ FString TickFrameToString(const ISequencer& InSequencer
 	, const FFrameNumber& InFrame, const bool bInRemoveLeadingZeros, const bool bInUnsigned);
 
 /**
+ * Cleans and modifies a tick frame string by removing unwanted characters and optionally removing leading zeros.
+ * 
+ * @param InSequencer A reference to the sequencer instance that provides settings for formatting the string.
+ * @param InString The input string representing a tick frame.
+ * @param bInRemoveLeadingZeros A boolean indicating whether to remove leading zeros from the string.
+ * @param bInUnsigned A boolean specifying whether the number should be treated as unsigned.
+ * 
+ * @return The cleaned and formatted tick frame string.
+ */
+FString CleanTickFrameString(const ISequencer& InSequencer
+	, const FString& InString, const bool bInRemoveLeadingZeros, const bool bInUnsigned);
+
+/**
  * Removes leading zeros from a string representation of a frame, based on the sequencer's time display format settings.
  * 
  * @param InSequencer Reference to the sequencer containing settings and numeric type interfaces.
