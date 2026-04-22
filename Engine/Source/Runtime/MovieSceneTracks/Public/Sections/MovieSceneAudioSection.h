@@ -95,13 +95,31 @@ public:
 
 	/**
 	 * @return Whether to allow looping if the section length is greater than the sound duration
+	 * Note: Prefer IsRepeating(). This accessor will be deprecated once the
+	 * Sequencer.Audio.UseRepeating CVar is removed and bRepeating becomes the sole property.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Sequencer|Section")
 	bool GetLooping() const { return bLooping; }
 
-	/** Set whether the sound should be looped */
+	/** Set whether the sound should be looped.
+	 * Note: Prefer SetRepeating(). Will be deprecated once the Sequencer.Audio.UseRepeating CVar is removed.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
-	void SetLooping(bool bInLooping) { bLooping = bInLooping; }
+	MOVIESCENETRACKS_API void SetLooping(bool bInLooping);
+
+	/** Set whether the sound should repeat */
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
+	MOVIESCENETRACKS_API void SetRepeating(bool bInRepeating);
+
+	/** Returns true if this section should repeat: reads bRepeating when CVAR is on, bLooping when off */
+	MOVIESCENETRACKS_API bool IsRepeating() const;
+
+	/** True if current sound is a natively looping asset (not one-shot) */
+	MOVIESCENETRACKS_API bool IsSoundLoopingAsset() const;
+
+	/** True if playback should continue past the sound's natural duration (repeating one-shot or natively looping asset).
+	 * Handles CVar legacy fallback: returns bLooping when Sequencer.Audio.UseRepeating is off. */
+	MOVIESCENETRACKS_API bool IsLoopingOrRepeating() const;
 
 	/**
 	 * @return Whether subtitles should be suppressed
@@ -144,6 +162,7 @@ public:
 	MOVIESCENETRACKS_API USceneComponent* GetAttachComponent(const AActor* InParentActor, const FMovieSceneActorReferenceKey& Key) const;
 
 	/** ~UObject interface */
+	MOVIESCENETRACKS_API virtual void Serialize(FArchive& Ar) override;
 	MOVIESCENETRACKS_API virtual void PostLoad() override;
 #if WITH_EDITOR
 	MOVIESCENETRACKS_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -209,22 +228,30 @@ public:
 	MOVIESCENETRACKS_API virtual void PopulateInitialAnchors(TMap<FGuid, FMovieSceneScalingAnchor>& OutAnchors) override;
 	MOVIESCENETRACKS_API virtual void PopulateAnchors(TMap<FGuid, FMovieSceneScalingAnchor>& OutAnchors) override;
 
+	/** CVar change callback -- updates all existing audio sections when Sequencer.Audio.UseRepeating changes. */
+	static void OnUseRepeatingCVarChanged(IConsoleVariable* Variable);
+
 private:
 
 	template<typename ChannelType, typename ForEachFunction>
-	inline static void ForEachInternal(ForEachFunction InFunction, const TMap<FName, ChannelType>& InMapToIterate) 
+	inline static void ForEachInternal(ForEachFunction InFunction, const TMap<FName, ChannelType>& InMapToIterate)
 	{
 		for (auto& Item : InMapToIterate)
 		{
 			InFunction(Item.Key, Item.Value);
-		}	
+		}
 	}
 
 	MOVIESCENETRACKS_API void SetupSoundInputParameters(USoundBase* InSoundBase);
 
-	MOVIESCENETRACKS_API void SetCompletionMode();
+	/** Reflects Sequencer.Audio.UseRepeating for EditCondition visibility of bLooping/bRepeating. */
+	UFUNCTION()
+	static bool IsRepeatingCVarEnabled();
 
-	void SetSoundInternal(class USoundBase* InSound, bool bInvalidateChannelProxy);
+	/** Updates completion mode in response to looping state changes. */
+	void UpdateCompletionMode();
+
+	void SetSoundInternal(class USoundBase* InSound, const bool bInvalidateChannelProxy, const bool bSoundChanged);
 
 	// Cache the users intended CompletionMode. 
 	// Used to revert the CompletionMode back to the users intent when not looping (when looping, completion mode is always RestoreState)
@@ -279,8 +306,13 @@ private:
 	FMovieSceneActorReferenceChannel AttachActorData;
 
 	/* Allow looping if the section length is greater than the sound duration */
-	UPROPERTY(EditAnywhere, Category = "Audio")
+	UPROPERTY(EditAnywhere, Category = "Audio", meta = (EditCondition = "!IsRepeatingCVarEnabled()"))
 	bool bLooping;
+
+	/** Restart a one-shot sound at frame boundaries when section length exceeds sound duration.
+	  * Active when Sequencer.Audio.UseRepeating CVAR is enabled. */
+	UPROPERTY(EditAnywhere, Category = "Audio", meta = (EditCondition = "IsRepeatingCVarEnabled()"))
+	bool bRepeating;
 
 	UPROPERTY(EditAnywhere, Category = "Audio")
 	bool bSuppressSubtitles;
