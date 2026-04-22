@@ -548,14 +548,10 @@ struct FMutableSurfaceMetadata
 	GENERATED_USTRUCT_BODY()
 	
 	UPROPERTY()
-	FName MaterialSlotName = FName{};
-	
-	UPROPERTY()
 	bool bCastShadow = true;
 
 	friend FArchive& operator<<(FArchive& Ar, FMutableSurfaceMetadata& Elem)
 	{
-		Ar << Elem.MaterialSlotName;
 		Ar << Elem.bCastShadow;
 
 		return Ar;
@@ -1458,6 +1454,8 @@ enum class ECustomizableObjectVersions : int32
 	GenerateSkeletalMesh,
 
 	SourceImageNoMipmapsSettingPreserve,
+	
+	MaterialSlotNameToCore,
 	
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
