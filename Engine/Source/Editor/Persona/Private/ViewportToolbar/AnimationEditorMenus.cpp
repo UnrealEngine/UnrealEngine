@@ -10,6 +10,7 @@
 #include "AnimViewportShowCommands.h"
 #include "Animation/MirrorDataTable.h"
 #include "AnimationEditorWidgets.h"
+#include "AnimationEditorMakeShowBonesMenuSection.h"
 #include "BoneSelectionWidget.h"
 #include "BufferVisualizationMenuCommands.h"
 #include "NaniteVisualizationMenuCommands.h"
@@ -1347,22 +1348,7 @@ void UE::AnimationEditor::AddSceneElementsSection(UToolMenu* InMenu)
 				}
 
 				{
-					FToolMenuSection& Section = InSubMenu->AddSection(
-						"AnimViewportPreviewHierarchyBoneDraw", LOCTEXT("CharacterMenu_Actions_BoneDrawing", "Bone Drawing")
-					);
-
-					TSharedPtr<SWidget> BoneSizeWidget =
-						SNew(UE::AnimationEditor::SBoneDrawSizeSetting).AnimEditorViewport(AnimEditorViewportTab);
-					Section.AddEntry(FToolMenuEntry::InitWidget(
-						"BoneDrawSize", BoneSizeWidget.ToSharedRef(), LOCTEXT("CharacterMenu_Actions_BoneDrawSize", "Bone Draw Size:")
-					));
-
-					Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowBoneDrawAll);
-					Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowBoneDrawSelected);
-					Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowBoneDrawSelectedAndParents);
-					Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowBoneDrawSelectedAndChildren);
-					Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowBoneDrawSelectedAndParentsAndChildren);
-					Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowBoneDrawNone);
+					UE::Persona::ViewportToolbar::MakeShowBonesMenuSection(InSubMenu);
 				}
 			}
 		)
