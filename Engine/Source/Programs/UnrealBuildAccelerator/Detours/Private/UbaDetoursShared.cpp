@@ -16,7 +16,7 @@ namespace uba
 	VARIABLE_MEM(ProcessStats, g_stats);
 	VARIABLE_MEM(KernelStats, g_kernelStats);
 	VARIABLE_MEM(Futex, g_communicationLock);
-	VARIABLE_MEM(StringBuffer<256>, g_logName);
+	VARIABLE_MEM(StringBuffer<512>, g_logName);
 	VARIABLE_MEM(StringBuffer<512>, g_virtualWorkingDir);
 	VARIABLE_MEM(StringBuffer<256>, g_exeDir);
 	VARIABLE_MEM(StringBuffer<128>, g_systemRoot);
@@ -87,6 +87,38 @@ namespace uba
 	thread_local u32 t_logScopeCount;
 	Futex g_logScopeLock;
 
+	// Returns true if the current OS thread has a proper glibc TLS block.
+	//
+	// Go goroutine worker threads are created via clone() and set the FS segment base
+	// register to Go's own goroutine data (not a glibc TCB).  Accessing thread_local
+	// variables (which use __tls_get_addr via the local-dynamic TLS model) on such
+	// threads causes a crash because the glibc dynamic thread vector (dtv) is absent.
+	//
+	// Detection: the glibc TCB ABI guarantees that the first word at the FS base is a
+	// self-pointer (i.e. *fs_base == fs_base).  Go goroutine threads store the goroutine
+	// 'g' pointer there instead, so the self-pointer test fails for them.
+	//
+	// Uses SYS_arch_prctl(ARCH_GET_FS) to read the FS base without touching TLS.
+	static bool HasGlibcTls()
+	{
+#if UBA_SUPPORTS_GO
+		uintptr_t fs_base = 0;
+		long result;
+		// SYS_arch_prctl = 158, ARCH_GET_FS = 0x1003 (x86-64 Linux, stable ABI)
+		asm volatile(
+			"syscall"
+			: "=a"(result)
+			: "0"(158L), "D"(0x1003L), "S"(&fs_base)
+			: "rcx", "r11", "memory"
+		);
+		if (result != 0 || !fs_base)
+			return true; // syscall failed — conservatively assume glibc thread
+		return *(volatile uintptr_t*)fs_base == fs_base;
+#else
+		return true;
+#endif
+	}
+
 	void GetPrefixExtra(StringBufferBase& out)
 	{
 		#if 0
@@ -109,6 +141,9 @@ namespace uba
 	}
 	void WriteDebugLogWithPrefix(const char* prefix, LogScope& scope, const tchar* command, const tchar* format, ...)
 	{
+		if (!HasGlibcTls())
+			return;
+
 		#if PLATFORM_MAC
 		static locale_t safeLocale = newlocale(LC_NUMERIC_MASK, "C", duplocale(LC_GLOBAL_LOCALE));
 		locale_t oldLocale = uselocale(safeLocale);
@@ -144,6 +179,9 @@ namespace uba
 
 	void WriteDebugLog(const tchar* format, ...)
 	{
+		if (!HasGlibcTls())
+			return;
+
 		t_a.Clear();
 		if (*format)
 		{
@@ -165,12 +203,16 @@ namespace uba
 	}
 	LogScope::LogScope()
 	{
+		if (!HasGlibcTls())
+			return;
 		if (++t_logScopeCount > 1)
 			return;
 		//g_logScopeLock.Enter(); // Deadlocks in a few places
 	}
 	LogScope::~LogScope()
 	{
+		if (!HasGlibcTls())
+			return;
 		if (--t_logScopeCount)
 			return;
 		if (t_b_size)
@@ -561,14 +603,12 @@ namespace uba
 
 		memset(&outAttr.data, 0, sizeof(outAttr.data));
 
-		bool foundMapping = false;
 		u64 fileSize = InvalidValue;
 
 		#if PLATFORM_WINDOWS
 		if (fileName[1] == ':' && fileName[3] == 0 && (ToLower(fileName[0]) == ToLower(g_virtualWorkingDir[0]) || ToLower(fileName[0]) == g_systemRoot[0]))
 		{
 			// This is the root of the drive.. let's just return it as a directory
-			outAttr.useCache = true;
 			outAttr.exists = true;
 			outAttr.lastError = ErrorSuccess;
 			outAttr.data.dwFileAttributes = FILE_ATTRIBUTE_DIRECTORY;
@@ -579,34 +619,16 @@ namespace uba
 		// This is an optimization where we populate directory table and use that to figure out if file exists or not..
 		// .. in msvc's case it doesn't matter much because these tables are already up to date when msvc use CreateFile.
 		// .. clang otoh is using CreateFile with tooons of different paths trying to open files.. in remote worker case this becomes super expensive
-		DirTableOffset dirTableOffset;
-
-		if (!Rpc_GetEntryOffset(dirTableOffset, fileNameKey, fileName, checkIfDir))
-		{
-			if (foundMapping)
-				return fileName.data;
-			outAttr.useCache = true;
-			outAttr.exists = false;
-			outAttr.lastError = ErrorFileNotFound;
-			return fileName.data;
-		}
-
 		DirectoryTable::EntryInformation info;
-		g_directoryTable.GetEntryInformation(info, dirTableOffset);
-
-		if (!info.attributes)
+		if (!Rpc_GetEntryInformation(info, fileNameKey, fileName, checkIfDir))
 		{
-			if (foundMapping)
-				return fileName.data;
-			// File used to exist but was deleted
-			outAttr.useCache = true;
 			outAttr.exists = false;
 			outAttr.lastError = ErrorFileNotFound;
 			return fileName.data;
 		}
 
 		if (fileSize == InvalidValue)
-			fileSize = info.size;
+			fileSize = info.size; // This can also be InvalidValue if file is open for write (Used in posix path)
 
 		// Could be compressed and then directory table size is wrong
 		if (CouldBeCompressedFile(fileName))
@@ -621,7 +643,6 @@ namespace uba
 			}
 		}
 
-		outAttr.useCache = true;
 		outAttr.exists = true;
 		outAttr.lastError = ErrorSuccess;
 

@@ -44,6 +44,7 @@ namespace uba
 		{
 			table->GetValueAsU32(maxProcessCount, TC("MaxProcessCount"));
 			table->GetValueAsBool(useDependencyCrawler, TC("UseDependencyCrawler"));
+			table->GetValueAsBool(useKnownLocalBinaries, TC("UseKnownLocalBinaries"));
 			table->GetValueAsU32(pingTimeoutSecondsPrintCallstacks, TC("PingTimeoutSecondsPrintCallstacks"));
 			table->GetValueAsU32(maxIdleSeconds, TC("MaxIdleSeconds"));
 			table->GetValueAsBool(killRandom, TC("KillRandom"));
@@ -100,6 +101,7 @@ namespace uba
 		#endif
 
 		m_useDependencyCrawler = info.useDependencyCrawler;
+		m_useKnownLocalBinaries = info.useKnownLocalBinaries;
 
 		m_processIdCounter = 1'000'000; // We set this value to a very high value.. because it will be used by child processes and we don't want id from server and child process id to collide
 
@@ -383,9 +385,51 @@ namespace uba
 		}
 
 		List<ModuleInfo> modules;
+		bool isShebang = false;
 		StringBuffer<512> virtualApplication;
-		if (!ReadModules(modules, virtualApplication, process.GetId(), application, startInfo.workingDirStr))
-			return false;
+		if (!ReadModules(modules, isShebang, virtualApplication, process.GetId(), application, startInfo.workingDirStr))
+			return m_logger.Warning(TC("Failed to get modules from server for %s"), application);
+		
+#if PLATFORM_LINUX
+		if (isShebang)
+		{
+			appEnv.virtualApplication = virtualApplication.ToString();
+			startInfo.applicationStr = appEnv.virtualApplication;
+			startInfo.application = startInfo.applicationStr.c_str();
+			startInfo.argumentsStr = startInfo.applicationStr + " " + startInfo.argumentsStr;
+			startInfo.arguments = startInfo.argumentsStr.c_str();
+			application = modules.begin()->name;
+		}
+
+		if (m_useKnownLocalBinaries)
+		{
+			// Some applications we allow using local binaries
+			constexpr StringView knownBinaries[] = { TCV("git"), TCV("cp"), TCV("rm"), TCV("ln"), TCV("sh"), TCV("bash"), TCV("env") };
+			const StringView knownFolders[] = { TCV("/usr/bin/"), TCV("/bin/") };
+			for (auto knownFolder : knownFolders)
+			{
+				if (!virtualApplication.StartsWith(knownFolder))
+					continue;
+				StringView appName(ToView(virtualApplication).Skip(knownFolder.count));
+				for (auto knownBinary : knownBinaries)
+				{
+					if (!appName.Equals(knownBinary))
+						continue;
+					if (FileExists(m_logger, virtualApplication.data))
+					{
+						appEnv.virtualApplication = virtualApplication.ToString();
+						appEnv.realApplication = appEnv.virtualApplication;
+						outRealApplication.Append(virtualApplication);
+						startInfo.applicationStr = appEnv.virtualApplication;
+						startInfo.application = startInfo.applicationStr.c_str();
+						//m_logger.Info(TC("USING LOCAL BINARY %s"), outRealApplication.data);
+						return true;
+					}
+				}
+			}
+		}
+#endif
+
 
 		StringBuffer<MaxPath> applicationDir;
 		applicationDir.AppendDir(modules.begin()->name.c_str());
@@ -432,7 +476,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionClient::ReadModules(List<ModuleInfo>& outModules, StringBufferBase& outVirtualApplication, u32 processId, StringView application, StringView workingDir)
+	bool SessionClient::ReadModules(List<ModuleInfo>& outModules, bool& outIsShebang, StringBufferBase& outVirtualApplication, u32 processId, StringView application, StringView workingDir)
 	{
 		TrackWorkScope tws(m_client, AsView(TC("ReadModules")), ColorWork);
 
@@ -453,6 +497,10 @@ namespace uba
 			if (!msg.Send(reader, m_stats.getApplicationMsg))
 				return false;
 		}
+
+		#if PLATFORM_LINUX
+		outIsShebang = reader.ReadBool();
+		#endif
 
 		u32 serverSystemPathLen = reader.ReadU32();
 		u32 moduleCount = reader.ReadU32();
@@ -541,7 +589,7 @@ namespace uba
 		}
 
 		// Special hack to prevent two identical dlls from pointing to the same file (dlls are deduplicated if they are the same file in the backend)
-		bool allowHardlink = !binaryName.GetFileName().StartsWith(TC("c2"));
+		bool allowHardlink = !IsWindows || !binaryName.GetFileName().StartsWith(TC("c2"));
 
 		constexpr bool writeCompressed = false;
 		constexpr bool isTemp = true;
@@ -565,6 +613,23 @@ namespace uba
 
 	bool SessionClient::CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, const StringView& fileName, const StringKey& fileNameKey, ProcessImpl& process, const ApplicationRules& rules)
 	{
+		auto g = MakeGuard([&]()
+			{
+				out.directoryTableSize = GetDirectoryTableSize(&process.m_shared.overlay);
+				out.mappedFileTableSize = GetFileMappingSize();
+			});
+
+		{
+			SCOPED_FUTEX(process.m_shared.writtenFilesLock, lock);
+			auto findIt = process.m_shared.writtenFiles.find(fileNameKey);
+			if (findIt != process.m_shared.writtenFiles.end())
+			{
+				UBA_ASSERT(findIt->second.memoryWritten != InvalidValue);
+				out.fileName.Append(findIt->second.backedName);
+				return true;
+			}
+		}
+
 		CasKey casKey;
 		if (!GetCasKeyForFile(casKey, process.GetId(), fileName, fileNameKey))
 			return false;
@@ -573,15 +638,7 @@ namespace uba
 		if (casKey == CasKeyZero)
 		{
 			//m_logger.Warning(TC("No casfile found for %s"), fileName.data);
-			out.directoryTableSize = GetDirectoryTableSize(&process.m_shared.overlay);
-			out.mappedFileTableSize = GetFileMappingSize();
-
-			SCOPED_FUTEX(process.m_shared.writtenFilesLock, lock);
-			auto findIt = process.m_shared.writtenFiles.find(fileNameKey);
-			if (findIt != process.m_shared.writtenFiles.end())
-				out.fileName.Append(findIt->second.backedName);
-			else
-				out.fileName.Append(fileName);
+			out.fileName.Append(fileName);
 			return true;
 		}
 
@@ -719,8 +776,6 @@ namespace uba
 				}
 			}
 
-			out.directoryTableSize = GetDirectoryTableSize(&process.m_shared.overlay);
-			out.mappedFileTableSize = GetFileMappingSize();
 			out.fileName.Append(newName);
 			out.size = fileSize;
 			return true;
@@ -898,48 +953,6 @@ namespace uba
 		return true;
 	}
 
-	bool SessionClient::CopyFile(CopyFileResponse& out, const CopyFileMessage& msg)
-	{
-		StringView fromName = msg.fromName;
-		StringView toName = msg.toName;
-		auto& process = msg.process;
-		auto& shared = process.m_shared;
-		//auto& overlay = shared.overlay;
-		auto& writtenFiles = shared.writtenFiles;(void)writtenFiles;
-
-		{
-			SCOPED_FUTEX(shared.writtenFilesLock, lock);
-			UBA_ASSERTF(writtenFiles.find(msg.toKey) == writtenFiles.end(), TC("Not implemented, please fix"));
-			auto findIt = writtenFiles.find(msg.fromKey);
-			if (findIt != writtenFiles.end())
-				out.fromName.Clear().Append(findIt->second.backedName);
-		}
-		if (!out.fromName.count)
-		{
-			CreateFileMessage readMsg { msg.process };
-			readMsg.fileName.Append(msg.fromName);
-			readMsg.fileNameKey = msg.fromKey;
-			readMsg.access = FileAccess_Read;
-			CreateFileResponse readOut;
-			if (!CreateFile(readOut, readMsg))
-				return false;
-			out.fromName.Append(readOut.fileName);
-		}
-
-		CreateFileMessage writeMsg { msg.process };
-		writeMsg.fileName.Append(msg.toName);
-		writeMsg.fileNameKey = msg.toKey;
-		writeMsg.access = FileAccess_Write;
-		CreateFileResponse writeOut;
-		if (!CreateFile(writeOut, writeMsg))
-			return false;
-
-		out.directoryTableSize = writeOut.directoryTableSize;
-		out.toName.Append(writeOut.fileName);
-		out.closeId = writeOut.closeId;
-		return true;
-	}
-
 	bool SessionClient::MoveFile(MoveFileResponse& out, const MoveFileMessage& msg)
 	{
 		StringView fromName = msg.fromName;
@@ -951,19 +964,12 @@ namespace uba
 
 		{
 			SCOPED_FUTEX(shared.writtenFilesLock, lock);
-			UBA_ASSERTF(writtenFiles.find(msg.toKey) == writtenFiles.end(), TC("Not implemented, please fix"));
 			auto findIt = writtenFiles.find(msg.fromKey);
 			if (findIt != writtenFiles.end())
 			{
 				UBA_ASSERT(msg.toKey != StringKeyZero);
 				auto insres = writtenFiles.try_emplace(msg.toKey);
 				WrittenFile& toFile = insres.first->second;
-				
-				if (!insres.second)
-				{
-					UBA_ASSERTF(!toFile.memoryHandle.IsValid(), TC("This should be cleaned up"));
-				}
-
 				toFile = findIt->second; // Copy all state first and then fixup
 				toFile.key = msg.toKey;
 				toFile.name = toName.ToString();
@@ -986,11 +992,8 @@ namespace uba
 			auto findIt = m_outputFiles.find(fromName.data);
 			if (findIt != m_outputFiles.end())
 			{
-				if (!toName.StartsWith(m_tempPath.data))
-				{
-					auto insres = m_outputFiles.try_emplace(toName.ToString());
-					insres.first->second = findIt->second;
-				}
+				auto insres = m_outputFiles.try_emplace(toName.ToString());
+				insres.first->second = findIt->second;
 				m_outputFiles.erase(findIt);
 			}
 		}
@@ -1024,7 +1027,9 @@ namespace uba
 			}
 		}
 
-		UBA_ASSERTF(false, TC("NotImplemented - chmod on non-written file %s (should be sent message to server"), msg.fileName.data);
+		m_logger.Warning(TC("NotImplemented - chmod on non-written file %s (should be sent message to server)"), msg.fileName.data);
+		out.errorCode = 0;
+		//UBA_ASSERTF(false, TC("NotImplemented - chmod on non-written file %s (should be sent message to server"), msg.fileName.data);
 		return true;
 	}
 

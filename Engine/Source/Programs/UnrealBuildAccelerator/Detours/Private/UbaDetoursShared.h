@@ -56,7 +56,7 @@ namespace uba
 	extern StringBuffer<512>& g_virtualApplication;
 	extern StringBuffer<512>& g_virtualApplicationDir;
 	extern StringBuffer<256>& g_exeDir;
-	extern StringBuffer<256>& g_logName;
+	extern StringBuffer<512>& g_logName;
 
 	extern StringBuffer<512>& g_virtualWorkingDir;
 	extern StringBuffer<256>& g_systemTemp;
@@ -123,7 +123,6 @@ namespace uba
 		u64 fileIndex;
 		u32 volumeSerial;
 		u8 exists;
-		u8 useCache;
 		u32 lastError;
 	};
 

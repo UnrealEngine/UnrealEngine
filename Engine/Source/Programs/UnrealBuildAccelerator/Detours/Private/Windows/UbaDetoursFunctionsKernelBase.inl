@@ -693,7 +693,13 @@ BOOL Detoured_SetFileTime(HANDLE hFile, const FILETIME* lpCreationTime, const FI
 		}
 		DetouredHandle& dh = asDetouredHandle(hFile);
 		trueHandle = dh.trueHandle;
-		UBA_ASSERTF(trueHandle != INVALID_HANDLE_VALUE, L"Want to SetFileTime on %ls which has no true file handle set", HandleToName(hFile));
+		if (trueHandle == INVALID_HANDLE_VALUE)
+		{
+			// TODO: THIS NEED TO BE TRANSFERRED TO HOST
+			Rpc_WriteLogf(L"SetFileTime called for %s. Must implement", dh.fileObject->fileInfo->originalName);
+			DEBUG_LOG_DETOURED(L"SetFileTime", L"%llu MUSTIMPLEMENT (%ls)", uintptr_t(hFile), HandleToName(hFile));
+			return true;
+		}
 	}
 	DEBUG_LOG_TRUE(L"SetFileTime", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
 	return True_SetFileTime(trueHandle, lpCreationTime, lpLastAccessTime, lpLastWriteTime);
@@ -735,19 +741,9 @@ DWORD Detoured_GetFileType(HANDLE hFile)
 BOOL Shared_GetFileAttributesExW(const tchar* caller, StringView fileName, GET_FILEEX_INFO_LEVELS fInfoLevelId, LPVOID lpFileInformation, LPCWSTR originalName)
 {
 	FileAttributes attr;
-	const wchar_t* realName = Shared_GetFileAttributes(attr, fileName);
-
-	if (!attr.useCache)
-	{
-		DEBUG_LOG_TRUE(L"GetFileAttributesExW", L"(%s) (%s)", caller, originalName);
-		TimerScope ts(g_kernelStats.getFileInfo);
-		return True_GetFileAttributesExW(realName, fInfoLevelId, lpFileInformation);
-	}
-
+	Shared_GetFileAttributes(attr, fileName);
 	SetLastError(attr.lastError);
-
 	memcpy(lpFileInformation, &attr.data, sizeof(WIN32_FILE_ATTRIBUTE_DATA));
-
 	DEBUG_LOG_DETOURED(caller, L"(%ls) -> %s", originalName, (attr.exists ? L"Exists" : L"NotFound"));
 	return attr.exists;
 }
@@ -1231,6 +1227,14 @@ BOOL Shared_CopyFileExW(const tchar* func, bool isHardlink, LPCWSTR lpExistingFi
 		return lastError == ERROR_SUCCESS;
 	}
 
+	UBA_ASSERT(newFromPath[0] != MemoryHandleChar);
+	UBA_ASSERT(newFromPath[0] != FreeableMemoryHandleChar);
+	UBA_ASSERT(newFromPath[0] != WrittenMemoryHandleChar);
+
+	if (newFromPath[0] == '#')
+		newFromPath.Clear().Append(fromPath);
+
+
 	// TODO: This copy should probably be moved to session process instead.. to handle failing to copy better
 
 	bool keepToFileInMemory = g_allowKeepFilesInMemory && g_rules->KeepInMemory(newToPath, g_systemTemp, g_runningRemote, true);
@@ -1250,7 +1254,7 @@ BOOL Shared_CopyFileExW(const tchar* func, bool isHardlink, LPCWSTR lpExistingFi
 		else
 			res = True_CopyFileExW(newFromPath.data, newToPath.data, lpProgressRoutine, lpData, pbCancel, dwCopyFlags);
 	}
-	DEBUG_LOG_TRUE(func, L"%ls to %ls flags: %u (%ls to %ls) -> %ls", lpExistingFileName, lpNewFileName, dwCopyFlags, newFromPath.data, newToPath.data, ToString(res));
+	DEBUG_LOG_TRUE(func, L"%ls to %ls flags: %u (%ls to %ls) -> %s (%s)", lpExistingFileName, lpNewFileName, dwCopyFlags, newFromPath.data, newToPath.data, ToString(res), LastErrorToText().data);
 
 	// We need to report the new file that has been added (and we must do it _after_ it has been copied
 	if (!closeId)
@@ -2060,73 +2064,70 @@ BOOL Detoured_GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMAT
 			FileAttributes attr;
 			Shared_GetFileAttributes(attr, fixedName);
 
-			if (attr.useCache)
+			if (!attr.exists)
 			{
-				if (!attr.exists)
+				// this could be a file that was created locally and is not propagated to directory table
+
+
+				SetLastError(ERROR_FILE_NOT_FOUND);
+				DEBUG_LOG_DETOURED(L"GetFileInformationByHandle", L"(remote) %llu (%ls) -> NotFound", uintptr_t(hFile), HandleToName(hFile));
+				return false;
+			}
+
+			if (attr.fileIndex || dh.trueHandle == INVALID_HANDLE_VALUE)
+			{
+				UBA_ASSERTF(attr.fileIndex, TC("No file index set for %s"), HandleToName(hFile));
+
+				// TODO: This scenario can happen in very complicated python scripts.. might need more investigation
+				LARGE_INTEGER test;
+				test.LowPart = attr.data.nFileSizeLow;
+				test.HighPart = attr.data.nFileSizeHigh;
+				if (test.QuadPart == InvalidValue)
 				{
-					// this could be a file that was created locally and is not propagated to directory table
+					//auto findIt = g_mappedFileTable.m_lookup.find(fi.fileNameKey);
+					//UBA_ASSERT(findIt != g_mappedFileTable.m_lookup.end());
 
-
-					SetLastError(ERROR_FILE_NOT_FOUND);
-					DEBUG_LOG_DETOURED(L"GetFileInformationByHandle", L"(remote) %llu (%ls) -> NotFound", uintptr_t(hFile), HandleToName(hFile));
-					return false;
+					UBA_ASSERT(!fi.isFileMap && dh.trueHandle != INVALID_HANDLE_VALUE);
+					TimerScope ts(g_kernelStats.getFileInfo);
+					auto res = True_GetFileInformationByHandle(dh.trueHandle, lpFileInformation); // Calls NtQueryInformationFile
+					DEBUG_LOG_TRUE(L"GetFileInformationByHandle", L"(SPECIAL) %llu (%ls) -> %u (Size: %llu)", uintptr_t(hFile), HandleToName(hFile), res, ToLargeInteger(lpFileInformation->nFileSizeHigh, lpFileInformation->nFileSizeLow).QuadPart);
+					return res;
 				}
 
-				if (attr.fileIndex || dh.trueHandle == INVALID_HANDLE_VALUE)
+				LARGE_INTEGER li = ToLargeInteger(attr.fileIndex);
+				/*
+				#if UBA_DEBUG_VALIDATE
+				if (g_validateFileAccess)
 				{
-					UBA_ASSERTF(attr.fileIndex, TC("No file index set for %s"), HandleToName(hFile));
+					HANDLE h = True_CreateFileW(fileName, 0, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+					auto res = True_GetFileInformationByHandle(h, lpFileInformation);
+					True_CloseHandle(h);
 
-					// TODO: This scenario can happen in very complicated python scripts.. might need more investigation
-					LARGE_INTEGER test;
-					test.LowPart = attr.data.nFileSizeLow;
-					test.HighPart = attr.data.nFileSizeHigh;
-					if (test.QuadPart == InvalidValue)
-					{
-						//auto findIt = g_mappedFileTable.m_lookup.find(fi.fileNameKey);
-						//UBA_ASSERT(findIt != g_mappedFileTable.m_lookup.end());
-
-						UBA_ASSERT(!fi.isFileMap && dh.trueHandle != INVALID_HANDLE_VALUE);
-						TimerScope ts(g_kernelStats.getFileInfo);
-						auto res = True_GetFileInformationByHandle(dh.trueHandle, lpFileInformation); // Calls NtQueryInformationFile
-						DEBUG_LOG_TRUE(L"GetFileInformationByHandle", L"(SPECIAL) %llu (%ls) -> %u (Size: %llu)", uintptr_t(hFile), HandleToName(hFile), res, ToLargeInteger(lpFileInformation->nFileSizeHigh, lpFileInformation->nFileSizeLow).QuadPart);
-						return res;
-					}
-
-					LARGE_INTEGER li = ToLargeInteger(attr.fileIndex);
-					/*
-					#if UBA_DEBUG_VALIDATE
-					if (g_validateFileAccess)
-					{
-						HANDLE h = True_CreateFileW(fileName, 0, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_FLAG_BACKUP_SEMANTICS, NULL);
-						auto res = True_GetFileInformationByHandle(h, lpFileInformation);
-						True_CloseHandle(h);
-
-						UBA_ASSERT(attr.data.dwFileAttributes == lpFileInformation->dwFileAttributes);
-						UBA_ASSERT(attr.volumeSerial == lpFileInformation->dwVolumeSerialNumber);
-						UBA_ASSERT(li.HighPart == lpFileInformation->nFileIndexHigh);
-						UBA_ASSERT(li.LowPart == lpFileInformation->nFileIndexLow);
-						//return res;
-					}
-					#endif
-					*/
-					SetLastError(ERROR_SUCCESS);
-
-					UBA_ASSERTF(attr.volumeSerial, TC("No volume serial set for %s"), HandleToName(hFile));
-
-					lpFileInformation->dwFileAttributes = attr.data.dwFileAttributes;
-					lpFileInformation->ftCreationTime = attr.data.ftCreationTime;
-					lpFileInformation->ftCreationTime = attr.data.ftCreationTime;
-					lpFileInformation->ftLastAccessTime = attr.data.ftLastAccessTime;
-					lpFileInformation->ftLastWriteTime = attr.data.ftLastWriteTime;
-					lpFileInformation->dwVolumeSerialNumber = attr.volumeSerial;
-					lpFileInformation->nFileIndexHigh = li.HighPart;
-					lpFileInformation->nFileIndexLow = li.LowPart;
-					lpFileInformation->nNumberOfLinks = 1;//~u32(0); // TODO
-					lpFileInformation->nFileSizeHigh = attr.data.nFileSizeHigh;
-					lpFileInformation->nFileSizeLow = attr.data.nFileSizeLow;
-					DEBUG_LOG_DETOURED(L"GetFileInformationByHandle", L"(remote) %llu (%ls) -> Success", uintptr_t(hFile), HandleToName(hFile));
-					return TRUE;
+					UBA_ASSERT(attr.data.dwFileAttributes == lpFileInformation->dwFileAttributes);
+					UBA_ASSERT(attr.volumeSerial == lpFileInformation->dwVolumeSerialNumber);
+					UBA_ASSERT(li.HighPart == lpFileInformation->nFileIndexHigh);
+					UBA_ASSERT(li.LowPart == lpFileInformation->nFileIndexLow);
+					//return res;
 				}
+				#endif
+				*/
+				SetLastError(ERROR_SUCCESS);
+
+				UBA_ASSERTF(attr.volumeSerial, TC("No volume serial set for %s"), HandleToName(hFile));
+
+				lpFileInformation->dwFileAttributes = attr.data.dwFileAttributes;
+				lpFileInformation->ftCreationTime = attr.data.ftCreationTime;
+				lpFileInformation->ftCreationTime = attr.data.ftCreationTime;
+				lpFileInformation->ftLastAccessTime = attr.data.ftLastAccessTime;
+				lpFileInformation->ftLastWriteTime = attr.data.ftLastWriteTime;
+				lpFileInformation->dwVolumeSerialNumber = attr.volumeSerial;
+				lpFileInformation->nFileIndexHigh = li.HighPart;
+				lpFileInformation->nFileIndexLow = li.LowPart;
+				lpFileInformation->nNumberOfLinks = 1;//~u32(0); // TODO
+				lpFileInformation->nFileSizeHigh = attr.data.nFileSizeHigh;
+				lpFileInformation->nFileSizeLow = attr.data.nFileSizeLow;
+				DEBUG_LOG_DETOURED(L"GetFileInformationByHandle", L"(remote) %llu (%ls) -> Success", uintptr_t(hFile), HandleToName(hFile));
+				return TRUE;
 			}
 		}
 		UBA_ASSERTF(dh.trueHandle != INVALID_HANDLE_VALUE, TC("GetFileInformationByHandle needs true handle for %ls"), HandleToName(hFile));
@@ -3248,7 +3249,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	Vector<tchar> tempEnvironment;
 	if (lpEnvironment)
 	{
-		u32 reserveSize = 1;
+		u32 reserveSize = g_systemTemp.count*2 + 4 + 5 + 3; // Two paths plus TEMP=/TMP= and 3 terminators
 		for(StringView env = ToView((tchar*)lpEnvironment); env.count; env = ToView(env.data + env.count + 1))
 			reserveSize += env.count+1;
 		tempEnvironment.reserve(reserveSize);
@@ -3261,20 +3262,43 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 				memcpy(dest, text.data, text.count*sizeof(tchar));
 			};
 		UBA_ASSERT(dwCreationFlags & CREATE_UNICODE_ENVIRONMENT);
-		for(StringView env = ToView((tchar*)lpEnvironment); env.count; env = ToView(env.data + env.count + 1))
+
+		int addTempIndex = 0;
+		for(StringView env = ToView((tchar*)lpEnvironment); env.count;)
 		{
 			u32 equalPos;
 			env.Contains('=', &equalPos);
-			StringView name = env.SubStr(0, equalPos);
-			if (name.Equals(TCV("TEMP")) || name.Equals(TCV("TMP")))
+			StringView nameAndEquals = env.SubStr(0, equalPos+1);
+			if (nameAndEquals.Equals(TCV("TEMP=")) || nameAndEquals.Equals(TCV("TMP="))) // We skip the already existing ones
 			{
-				addChars({name.data, name.count+1});
-				addChars({g_systemTemp.data, g_systemTemp.count+1});
+				env = ToView(env.data + env.count + 1);
+				continue;
 			}
-			else
+			if (addTempIndex == 2) // Both TEMP and TMP are added, just add the rest
 			{
 				addChars({env.data, env.count+1});
+				env = ToView(env.data + env.count + 1);
+				continue;
 			}
+			StringView toAdd = addTempIndex == 0 ? TCV("TEMP=") : TCV("TMP=");
+			int diff = _wcsnicmp(env.data, toAdd.data, toAdd.count); // Add them sorted, TEMP first and TMP second
+			if (diff < 0)
+			{
+				addChars({env.data, env.count+1});
+				env = ToView(env.data + env.count + 1);
+				continue;
+			}
+			UBA_ASSERT(diff != 0);
+			addChars({toAdd.data, toAdd.count});
+			addChars({g_systemTemp.data, g_systemTemp.count+1});
+			++addTempIndex;
+		}
+		while (addTempIndex < 2)
+		{
+			StringView toAdd = addTempIndex == 0 ? TCV("TEMP=") : TCV("TMP=");
+			addChars({toAdd.data, toAdd.count});
+			addChars({g_systemTemp.data, g_systemTemp.count+1});
+			++addTempIndex;
 		}
 
 		#if UBA_DEBUG

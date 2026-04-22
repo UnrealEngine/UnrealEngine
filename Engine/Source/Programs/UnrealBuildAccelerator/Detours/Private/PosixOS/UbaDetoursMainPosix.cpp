@@ -159,7 +159,9 @@ static void __attribute__((constructor(102))) PreInitCtor()
 	AddExceptionHandler();
 	InitMemory();
 
-	g_sessionPid = atoi(getenv("UBA_SESSION_PROCESS"));
+	const char* sessionPidStr = getenv("UBA_SESSION_PROCESS");
+	UBA_ASSERT(sessionPidStr);
+	g_sessionPid = atoi(sessionPidStr);
 
 	g_rulesIndex = strtoul(getenv("UBA_RULES"), nullptr, 10);
 	g_rules = GetApplicationRules()[g_rulesIndex].rules;

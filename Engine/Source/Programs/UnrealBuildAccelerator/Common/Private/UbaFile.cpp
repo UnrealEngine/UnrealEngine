@@ -511,23 +511,22 @@ namespace uba
 		return false;
 	}
 
-	bool SearchPathForFile(Logger& logger, StringBufferBase& out, const tchar* file, StringView workingDir, StringView applicationDir)
+	bool SearchPathForFile(Logger& logger, StringBufferBase& out, StringView file, StringView workingDir, StringView applicationDir)
 	{
 		UBA_ASSERT(!IsAbsolutePath(file));
 
 		StringBuffer<MaxPath> fullPath;
 
-		StringView fileView = ToView(file);
 		StringView ext;
 
 		#if PLATFORM_WINDOWS
-		if (fileView.count < 4 || fileView[fileView.count - 4] != '.')
+		if (file.count < 4 || file[file.count - 4] != '.')
 			ext = TCV(".exe");
 		#endif
 
 		auto TestFileExists = [&](const tchar* extraInfo)
 			{
-				fullPath.EnsureEndsWithSlash().Append(fileView).Append(ext);
+				fullPath.EnsureEndsWithSlash().Append(file).Append(ext);
 
 				if (GetFileAttributesW(fullPath.data) != INVALID_FILE_ATTRIBUTES)
 				{
@@ -595,7 +594,7 @@ namespace uba
 		if (createDisp == CREATE_ALWAYS)
 			flags |= O_CREAT | O_TRUNC;
 		else if (createDisp == OPEN_EXISTING)
-			flags = O_NONBLOCK;
+			;
 		else if (createDisp == CREATE_NEW)
 			flags |= O_CREAT | O_EXCL;
 		else
@@ -608,13 +607,17 @@ namespace uba
 		else if (desiredAccess & GENERIC_READ)
 			flags |= O_RDONLY;
 		else if (!desiredAccess)
-			flags = O_RDONLY;
+			flags |= O_RDONLY;
 		else
 			UBA_ASSERTF(false, TC("CreateFileW desired access %u not supported"), desiredAccess);
 		int mode = flagsAndAttributes;
 		int fd = open(fileName, flags, mode);
-		if (fd != -1)
+
+		if (fd != -1) // We want to give ERROR_ACCESS_DENIED on directories. writing fails automatically but read can succeed
 		{
+			if ((flags & O_ACCMODE) != O_RDONLY)
+				return (FileHandle)fd;
+
 			struct stat attr;
 			int res = fstat(fd, &attr);
 			if (res != 0)
@@ -646,7 +649,7 @@ namespace uba
 			return InvalidFileHandle;
 		}
 
-		if (errno == EACCES)
+		if (errno == EACCES || errno == EISDIR)
 		{
 			SetLastError(ERROR_ACCESS_DENIED);
 			return InvalidFileHandle;

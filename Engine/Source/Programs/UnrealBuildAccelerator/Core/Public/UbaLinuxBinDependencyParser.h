@@ -34,48 +34,100 @@ namespace uba
 	};
 	#endif
 
-	constexpr StringView g_systemFiles[] =
+	// Libraries with hard kernel / glibc / host-daemon ABI coupling.
+	// These MUST NOT be transferred from coordinator to helper — shipping them
+	// across hosts will break when the two sides have different kernel, glibc,
+	// or host-service versions (e.g. libutil from glibc 2.39 on a 2.34 helper).
+	constexpr StringView g_kernelBoundFiles[] =
+	{
+		// glibc family (syscall ABI, vDSO, NPTL, NSS — all coupled to the running kernel/glibc)
+		TCV("ld-linux-x86-64.so"),
+		TCV("libc.so"),
+		TCV("libpthread.so"),
+		TCV("libdl.so"),
+		TCV("libm.so"),
+		TCV("libresolv.so"),
+		TCV("librt.so"),
+		TCV("libutil.so"),
+		TCV("libanl.so"),
+		TCV("libnsl.so"),
+		TCV("libthread_db.so"),
+		TCV("libmvec.so"),
+		TCV("libBrokenLocale.so"),
+		TCV("libnss_"),           // prefix: libnss_files.so.2, libnss_dns.so.2, libnss_systemd.so.2, ...
+		TCV("libcrypt.so"),
+		// Kernel-policy / syscall coupled
+		TCV("libselinux.so"),
+		TCV("libcap.so"),
+		TCV("libacl.so"),
+		TCV("libattr.so"),
+		// Host device / daemon coupled
+		TCV("libudev.so"),
+		TCV("libdbus-1.so"),
+		TCV("libsystemd.so"),
+	};
+
+	// Libraries that are expected to exist on the helper and are skipped for
+	// efficiency, but would not be inherently broken by transfer. If you hit an
+	// ABI mismatch on one of these, consider either shipping it bundled with
+	// your binary or moving it to g_kernelBoundFiles.
+	constexpr StringView g_commonSystemFiles[] =
 	{
 		TCV("libstdc++.so"),
-		TCV("libpthread.so"),
-		TCV("ld-linux-x86-64.so"),
-		TCV("librt.so"),
-		TCV("libdl.so"),
-		TCV("libc.so"),
-		TCV("libdbus-1.so"),
 		TCV("libgcc_s.so"),
-		TCV("libm.so"),
-		TCV("libdxil.so"),
-		TCV("libX11.so"),
-		TCV("libXext.so"),
-		TCV("libXcursor.so"),
-		TCV("libXi.so"),
-		TCV("libXfixes.so"),
-		TCV("libXrandr.so"),
-		TCV("libXss.so"),
-		TCV("libudev.so"),
 		TCV("libz.so"),
 		TCV("libzstd.so"),
+		TCV("libexpat.so"),
 		TCV("libtinfo.so"),
+		TCV("libdxil.so"),
+		//TCV("libX11.so"),
+		//TCV("libXext.so"),
+		//TCV("libXcursor.so"),
+		//TCV("libXi.so"),
+		//TCV("libXfixes.so"),
+		//TCV("libXrandr.so"),
+		//TCV("libXss.so"),
+
+		TCV("libglib-2.0.so"),
+		TCV("libgobject-2.0.so"),
+		TCV("libgio-2.0.so"),
+		TCV("libgmodule-2.0.so"),
+		TCV("libgthread-2.0.so"),
+		TCV("libpcre.so"),
+		TCV("libpcre2-"),
+
+		TCV("libnspr4.so"),
+		TCV("libplc4.so"),      // NSPR companion
+		TCV("libplds4.so"),     // NSPR companion
+
+		TCV("libnss3.so"),
+		TCV("libsmime3.so"),
+		TCV("libssl3.so"),
+		TCV("libnssutil3.so"),
 	};
 
 	inline bool IsKnownSystemFile(const tchar* fileName)
 	{
 		StringView file = ToView(fileName);
-		for (auto systemFile : g_systemFiles)
+		for (auto systemFile : g_kernelBoundFiles)
+			if (file.StartsWith(systemFile.data))
+				return true;
+		for (auto systemFile : g_commonSystemFiles)
 			if (file.StartsWith(systemFile.data))
 				return true;
 		return false;
 	}
 
-	inline bool ParseBinary(const StringView& filePath, const StringView& originalPath, BinaryInfo& outInfo, const Function<void(const tchar* import, bool isKnown, const tchar* const* loaderPaths)>& func, StringBufferBase& outError)
+	inline bool ParseBinary(StringView filePath, StringView originalPath, BinaryInfo& outInfo, const Function<void(const tchar* import, bool isKnown, const tchar* const* loaderPaths)>& func, StringBufferBase& outError)
 	{
 		#if UBA_FINDIMPORTS_DEBUG
 		printf("FINDIMPORTS: %s\n", filePath.data);
 		#endif
 
+		UBA_ASSERT(filePath.IsTerminated());
+
 		#if !PLATFORM_WINDOWS
-		int fd = TRUE_WRAPPER(open)(filePath.data, O_RDONLY);
+		int fd = TRUE_WRAPPER(open)(filePath.data, O_RDONLY | O_CLOEXEC);
 		if (fd == -1)
 			return outError.Appendf("Open failed for file %s", filePath.data).ToFalse();
 
@@ -233,7 +285,9 @@ namespace uba
 				#endif
 
 				if (loaderPath.StartsWith(TCV("${ORIGIN}")))
-					loaderPaths[loaderPathsCount++] = fixedLoaderPaths.emplace_back(originalPath.ToString() + loaderPath.Skip(9).ToString()).c_str();
+					loaderPaths[loaderPathsCount++] = fixedLoaderPaths.emplace_back(loaderPath.Skip(9).ToString()).c_str();
+				else if (loaderPath.StartsWith(TCV("$ORIGIN")))
+					loaderPaths[loaderPathsCount++] = fixedLoaderPaths.emplace_back(loaderPath.Skip(7).ToString()).c_str();
 				else
 					loaderPaths[loaderPathsCount++] = fixedLoaderPaths.emplace_back(loaderPath.ToString()).c_str();
 
@@ -269,10 +323,7 @@ namespace uba
 #else
 				StringView file = ToView(strtab + needed[i]);
 #endif
-				bool isSystem = false;
-				for (auto systemFile : g_systemFiles)
-					isSystem |= file.StartsWith(systemFile.data);
-				if (isSystem)
+				if (IsKnownSystemFile(file.data))
 					continue;
 
 				#if UBA_FINDIMPORTS_DEBUG
@@ -284,7 +335,7 @@ namespace uba
 			else
 			{
 				#if UBA_FINDIMPORTS_DEBUG
-				printf("  [offset %lu out of bounds]\n", needed[i]);
+				printf("  [offset %llu out of bounds]\n", needed[i]);
 				#endif
 			}
 		}		

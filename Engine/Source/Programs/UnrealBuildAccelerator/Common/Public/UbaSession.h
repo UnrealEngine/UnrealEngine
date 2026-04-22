@@ -137,8 +137,9 @@ namespace uba
 		SessionStats& Stats();
 
 		struct BinaryModule { TString name; TString path; u32 fileAttributes = 0; bool isSystem = false; u32 minOsVersion = 0; };
-		bool GetBinaryModules(Vector<BinaryModule>& out, const tchar* application, bool isLinuxBinary);
-		void Free(Vector<BinaryModule>& v);
+		struct BinaryAndDeps { Vector<BinaryModule> modules; bool isShebang = false; };
+		bool GetBinaryModules(BinaryAndDeps& out, const tchar* application, bool isLinuxBinary);
+		void Free(BinaryAndDeps& v);
 		bool IsRarelyRead(ProcessImpl& process, const StringView& fileName) const;
 		bool IsMaybeReadAfterWritten(ProcessImpl& process, const StringView& fileName) const;
 		bool IsKnownSystemFile(const tchar* applicationName);
@@ -204,7 +205,7 @@ namespace uba
 		bool WriteMemoryToDisk(FileAccessor& destinationFile, const void* fileMem, u64 fileSize, StringBufferBase* outWriteMode);
 		bool GetFileMemory(const Function<bool(const void*, u64)>& func, const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping);
 		void AddEnvironmentVariableNoLock(StringView key, StringView value);
-		bool CopyImports(Vector<BinaryModule>& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const tchar* const* loaderPaths, bool isLinuxBinary, const tchar* hint);
+		bool CopyImports(BinaryAndDeps& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const tchar* const* loaderPaths, bool isLinuxBinary, const tchar* hint);
 		bool CreateProcessJobObject();
 		void GetSessionInfo(StringBufferBase& out);
 
@@ -218,7 +219,7 @@ namespace uba
 		void PushTempDirectory(u32 id);
 		void ClearTempDirectory(u32 id);
 
-		bool ExtractSymbolsFromObjectFile(const CloseFileMessage& msg, const tchar* fileName, u64 fileSize);
+		bool ExtractSymbolsFromObjectFile(ProcessImpl& process, const CloseFileMessage& msg, const tchar* fileName, u64 fileSize);
 		bool DevirtualizeDepsFile(RootsHandle rootsHandle, MemoryBlock& destData, const void* sourceData, u64 sourceSize, bool escapeSpaces, const tchar* hint);
 		
 		void TraceWrittenFile(u32 processId, const StringView& file, u64 size = 0);
