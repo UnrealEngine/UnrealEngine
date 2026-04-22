@@ -6,7 +6,9 @@
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolServer.h"
 
+#include "AnalyticsEventAttribute.h"
 #include "HAL/IConsoleManager.h"
+#include "IAnalyticsProviderET.h"
 
 namespace UE::ModelContextProtocol::Private
 {
@@ -160,6 +162,52 @@ bool FModelContextProtocolModule::RemoveResourceProvider(const TSharedRef<IModel
 	return ResourceProviders.RemoveSingleSwap(ResourceProvider) > 0;
 }
 
+void FModelContextProtocolModule::SetAnalyticsProvider(const TSharedPtr<IAnalyticsProviderET>& InAnalyticsProvider)
+{
+	FScopeLock Lock(&AnalyticsMutex);
+	AnalyticsProvider = InAnalyticsProvider;
+}
+
+TSharedPtr<IAnalyticsProviderET> FModelContextProtocolModule::GetAnalyticsProvider() const
+{
+	FScopeLock Lock(&AnalyticsMutex);
+	return AnalyticsProvider;
+}
+
+void FModelContextProtocolModule::SetAnalyticsEventNamespace(const FString& InNamespace)
+{
+	FScopeLock Lock(&AnalyticsMutex);
+	AnalyticsEventNamespace = InNamespace;
+}
+
+FString FModelContextProtocolModule::GetAnalyticsEventNamespace() const
+{
+	FScopeLock Lock(&AnalyticsMutex);
+	return AnalyticsEventNamespace;
+}
+
+void FModelContextProtocolModule::RecordAnalyticsEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
+{
+	// Copy the provider and namespace under lock, then release before invoking the provider.
+	// Holding the copy keeps the provider alive for the duration of RecordEvent even if another
+	// thread calls SetAnalyticsProvider(nullptr) concurrently.
+	TSharedPtr<IAnalyticsProviderET> Provider;
+	FString Namespace;
+	{
+		FScopeLock Lock(&AnalyticsMutex);
+		Provider = AnalyticsProvider;
+		Namespace = AnalyticsEventNamespace;
+	}
+
+	if (!Provider.IsValid())
+	{
+		return;
+	}
+
+	FString NamespacedEventName = Namespace.IsEmpty() ? EventName : Namespace + TEXT(".") + EventName;
+	Provider->RecordEvent(MoveTemp(NamespacedEventName), Attributes);
+}
+
 FModelContextProtocolServer* FModelContextProtocolModule::GetServer()
 {
 	return Server.Get();
@@ -197,4 +245,8 @@ void FModelContextProtocolModule::ShutdownModule()
 	StopServer();
 	Tools.Reset();
 	ResourceProviders.Reset();
+	{
+		FScopeLock Lock(&AnalyticsMutex);
+		AnalyticsProvider.Reset();
+	}
 }
