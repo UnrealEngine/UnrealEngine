@@ -777,6 +777,14 @@ public:
 	static UE_API void MakeBoneGlobalLocationFrameAttributesFromNames(TArray<FAnimDatabaseFrameAttribute>& OutLocationFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FName>& BoneNames, const float RelativeTime = 0.0f);
 	static UE_API void MakeBoneGlobalLocationFrameAttributesFromNamesArrayView(const TArrayView<FAnimDatabaseFrameAttribute> OutLocationFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> BoneNames, const float RelativeTime = 0.0f);
 
+	/** Makes a rotation frame attribute from the global rotation of a bone */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 3))
+	static UE_API FAnimDatabaseFrameAttribute MakeBoneGlobalRotationFrameAttribute(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 BoneIndex, const float RelativeTime = 0.0f);
+
+	/** Makes a rotation frame attribute from the global rotation of a bone, provided by name */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 3))
+	static UE_API FAnimDatabaseFrameAttribute MakeBoneGlobalRotationFrameAttributeFromName(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName BoneName, const float RelativeTime = 0.0f);
+
 	/** Makes a direction frame attribute from the global direction of a bone */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 4))
 	static UE_API FAnimDatabaseFrameAttribute MakeBoneGlobalDirectionFrameAttribute(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 BoneIndex, const FVector LocalDirection = FVector::ForwardVector, const float RelativeTime = 0.0f);
@@ -802,6 +810,14 @@ public:
 	/** Makes a linear velocity frame attribute from the global linear velocity of a bone, provided by name */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 3))
 	static UE_API FAnimDatabaseFrameAttribute MakeBoneGlobalLinearVelocityFrameAttributeFromName(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName BoneName, const float RelativeTime = 0.0f);
+
+	/** Makes a angular velocity frame attribute from the global angular velocity of a bone */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 3))
+	static UE_API FAnimDatabaseFrameAttribute MakeBoneGlobalAngularVelocityFrameAttribute(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 BoneIndex, const float RelativeTime = 0.0f);
+
+	/** Makes a angular velocity frame attribute from the global angular velocity of a bone, provided by name */
+	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 3))
+	static UE_API FAnimDatabaseFrameAttribute MakeBoneGlobalAngularVelocityFrameAttributeFromName(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName BoneName, const float RelativeTime = 0.0f);
 
 	/** Makes a transform frame attribute from the global transform of a bone */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 3))
@@ -1399,6 +1415,7 @@ public:
 	/** Applies a transformation to a constant direction vector. Assumes types are compatible */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeApplyTransformDirection(const FAnimDatabaseFrameAttribute& A, const FVector B);
+
 
 	/** Adds a constant angle value in degrees to an angle frame attribute. */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "+"))
@@ -2304,6 +2321,27 @@ public:
 	FName BoneName = NAME_None;
 
 	/** Name of the bone to compute the transform relative to */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName RelativeBoneName = NAME_None;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameAttribute MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Computes a bone global angular velocity attribute relative to another  */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Relative Angular Velocity Frame Attribute"))
+class UAnimDatabaseFrameAttributeFunction_BoneRelativeAngularVelocity : public UAnimDatabaseFrameAttributeFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Name of the bone to compute the angular velocity of */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName BoneName = NAME_None;
+
+	/** Name of the bone to compute the angular velocity relative to */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	FName RelativeBoneName = NAME_None;
 
