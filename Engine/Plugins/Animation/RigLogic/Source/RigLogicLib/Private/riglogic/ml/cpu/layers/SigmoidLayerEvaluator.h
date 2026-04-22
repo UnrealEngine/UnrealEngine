@@ -57,17 +57,6 @@ struct SigmoidActivationFunction<TF128, typename std::enable_if<HasSize<TF128, 4
     }
 };
 
-template<typename T, typename TF256, typename TF128>
-class SigmoidLayerEvaluator : public LayerEvaluator<T> {
-public:
-    void calculate(const NeuralNetLayer& layer,
-                   ConstArrayView<float> inputs,
-                   ArrayView<float> outputs,
-                   std::uint16_t lod) const override {
-        calculateBlock4<T, TF256, TF128, SigmoidActivationFunction>(layer, inputs, outputs, lod);
-    }
-};
-
 }  // namespace cpu
 
 }  // namespace ml

@@ -9,7 +9,15 @@
 #include "riglogic/system/simd/Utils.h"
 #include "riglogic/types/LODSpec.h"
 
+#ifdef _MSC_VER
+    #pragma warning(push)
+    #pragma warning(disable : 4365 4987)
+#endif
+#include <cassert>
 #include <cstddef>
+#ifdef _MSC_VER
+    #pragma warning(pop)
+#endif
 
 namespace rl4 {
 
@@ -19,7 +27,7 @@ namespace cpu {
 
 Evaluator::Evaluator(const Configuration& config_,
                      Matrix<LODSpec<std::uint16_t>>&& lods_,
-                     Vector<Matrix<Operation::Pointer>>&& mlOperations_,
+                     Matrix<OperationSet::Pointer>&& mlOperations_,
                      Vector<Matrix<std::uint16_t>>&& bufferSizes_,
                      std::uint32_t meshRegionCount_,
                      OutputInstance::Factory instanceFactory_) :
@@ -40,7 +48,9 @@ std::uint16_t Evaluator::getMLOperationSetCount(std::uint16_t mlTypeIndex) const
 }
 
 std::uint16_t Evaluator::getMLOperationCount(std::uint16_t mlTypeIndex, std::uint16_t mlOperationSetIndex) const {
-    return static_cast<std::uint16_t>(mlOperations[mlTypeIndex][mlOperationSetIndex].size());
+    assert(mlTypeIndex < lods.size());
+    assert(mlOperationSetIndex < lods[mlTypeIndex].size());
+    return static_cast<std::uint16_t>(lods[mlTypeIndex][mlOperationSetIndex].count);
 }
 
 ConstArrayView<std::uint16_t> Evaluator::getMLOperationIndicesForLOD(std::uint16_t lod,
@@ -58,25 +68,41 @@ void Evaluator::calculate(ControlsInputInstance* inputs,
                           std::uint16_t mlTypeIndex,
                           std::uint16_t mlOperationSetIndex,
                           std::uint16_t mlOperationIndex) const {
-    const auto& operation = mlOperations[mlTypeIndex][mlOperationSetIndex][mlOperationIndex];
-    operation->execute(mlTypeIndex,
-                       mlOperationSetIndex,
-                       mlOperationIndex,
-                       lod,
-                       inputs,
-                       static_cast<OutputInstance*>(intermediateOutputs));
+    auto* out = static_cast<OutputInstance*>(intermediateOutputs);
+    const auto masks = out->getMaskBuffer();
+    auto inputBuffer = inputs->getInputBuffer();
+    const auto allWorkPtrs = out->getWorkBufferPtrs(mlTypeIndex);
+    const auto allWorkHalfSizes = out->getWorkBufferHalfSizes(mlTypeIndex);
+    const auto setOffsets = out->getWorkBufferOffsetsPerOperationSet(mlTypeIndex);
+    const auto opSetWorkBufferOffset = setOffsets[mlOperationSetIndex];
+    mlOperations[mlTypeIndex][mlOperationSetIndex]->execute(ConstArrayView<std::uint16_t>(&mlOperationIndex, 1ul),
+                                                            lod,
+                                                            masks,
+                                                            inputBuffer,
+                                                            opSetWorkBufferOffset,
+                                                            allWorkPtrs,
+                                                            allWorkHalfSizes,
+                                                            setOffsets);
 }
 
 void Evaluator::calculate(ControlsInputInstance* inputs,
                           MachineLearnedBehaviorOutputInstance* intermediateOutputs,
                           std::uint16_t lod) const {
-    for (std::uint16_t mlTypeIndex = {}; mlTypeIndex < static_cast<std::uint16_t>(lods.size()); ++mlTypeIndex) {
-        for (std::uint16_t mlOperationSetIndex = {}; mlOperationSetIndex < mlOperations[mlTypeIndex].size();
-             ++mlOperationSetIndex) {
-            const auto& mlOperationIndices = lods[mlTypeIndex][mlOperationSetIndex].indicesPerLOD[lod];
-            for (auto mlOperationIndex : mlOperationIndices) {
-                calculate(inputs, intermediateOutputs, lod, mlTypeIndex, mlOperationSetIndex, mlOperationIndex);
-            }
+    auto* out = static_cast<OutputInstance*>(intermediateOutputs);
+    const auto masks = out->getMaskBuffer();
+    auto inputBuffer = inputs->getInputBuffer();
+    for (std::uint16_t typeIdx = {}; typeIdx < static_cast<std::uint16_t>(mlOperations.size()); ++typeIdx) {
+        const auto& lodsPerType = lods[typeIdx];
+        const auto& opsPerType = mlOperations[typeIdx];
+        const auto allWorkPtrs = out->getWorkBufferPtrs(typeIdx);
+        const auto allWorkHalfSizes = out->getWorkBufferHalfSizes(typeIdx);
+        const auto setOffsets = out->getWorkBufferOffsetsPerOperationSet(typeIdx);
+        const auto opSetCount = static_cast<std::uint16_t>(mlOperations[typeIdx].size());
+        for (std::uint16_t opSetIdx = {}; opSetIdx < opSetCount; ++opSetIdx) {
+            const auto& activeOpIndices = lodsPerType[opSetIdx].indicesPerLOD[lod];
+            const auto opSetWorkBufferOffset = setOffsets[opSetIdx];
+            opsPerType[opSetIdx]
+                ->execute(activeOpIndices, lod, masks, inputBuffer, opSetWorkBufferOffset, allWorkPtrs, allWorkHalfSizes, setOffsets);
         }
     }
 }
@@ -90,68 +116,23 @@ void Evaluator::load(terse::BinaryInputArchive<BoundedIOStream>& archive) {
     archive(mlTypeCount);
     mlOperations.resize(mlTypeCount);
 
-    for (std::uint32_t mlTypeIndex = {}; mlTypeIndex < mlTypeCount; ++mlTypeIndex) {
+    using BasePointer = UniqueInstance<OperationSet>::PointerType;
+    RuntimeTemplateInstantiator instantiator{config};
 
-        std::uint32_t mlOperationSetCount = {};
-        archive(mlOperationSetCount);
-        mlOperations[mlTypeIndex].resize(mlOperationSetCount);
+    for (std::uint32_t typeIdx = {}; typeIdx < mlTypeCount; ++typeIdx) {
+        std::uint32_t mlSetCount = {};
+        archive(mlSetCount);
+        mlOperations[typeIdx].resize(mlSetCount);
 
-        for (std::uint32_t mlOperationSetIndex = {}; mlOperationSetIndex < mlOperationSetCount; ++mlOperationSetIndex) {
-            std::uint32_t mlOperationCount = {};
-            archive(mlOperationCount);
-            mlOperations[mlTypeIndex][mlOperationSetIndex].resize(mlOperationCount);
+        for (std::uint32_t opSetIdx = {}; opSetIdx < mlSetCount; ++opSetIdx) {
+            OperationSetType setType = {};
+            archive(setType);
 
-            for (std::uint32_t mlOperationIndex = {}; mlOperationIndex < mlOperationCount; ++mlOperationIndex) {
-                Operation::Pointer operation;
-
-                OperationType operationType = {};
-                archive(operationType);
-
-                using BasePointer = UniqueInstance<Operation>::PointerType;
-                RuntimeTemplateInstantiator instantiator{config};
-
-                switch (operationType) {
-                case OperationType::MLP: {
-                    operation = instantiator.invoke<MLPFactoryTemplate, BasePointer>(memRes);
-                    break;
-                }
-                case OperationType::WeightedSum8: {
-                    operation = instantiator.invoke<WeightedSumFactoryTemplate<8>::Inner, BasePointer>(memRes);
-                    break;
-                }
-                case OperationType::WeightedSum16: {
-                    operation = instantiator.invoke<WeightedSumFactoryTemplate<16>::Inner, BasePointer>(memRes);
-                    break;
-                }
-                case OperationType::WeightedSum24: {
-                    operation = instantiator.invoke<WeightedSumFactoryTemplate<24>::Inner, BasePointer>(memRes);
-                    break;
-                }
-                case OperationType::WeightedSum32: {
-                    operation = instantiator.invoke<WeightedSumFactoryTemplate<32>::Inner, BasePointer>(memRes);
-                    break;
-                }
-                case OperationType::WeightedSum40: {
-                    operation = instantiator.invoke<WeightedSumFactoryTemplate<40>::Inner, BasePointer>(memRes);
-                    break;
-                }
-                case OperationType::WeightedSum48: {
-                    operation = instantiator.invoke<WeightedSumFactoryTemplate<48>::Inner, BasePointer>(memRes);
-                    break;
-                }
-                case OperationType::WeightedSum56: {
-                    operation = instantiator.invoke<WeightedSumFactoryTemplate<56>::Inner, BasePointer>(memRes);
-                    break;
-                }
-                case OperationType::WeightedSum64: {
-                    operation = instantiator.invoke<WeightedSumFactoryTemplate<64>::Inner, BasePointer>(memRes);
-                    break;
-                }
-                }
-
-                operation->load(archive);
-                mlOperations[mlTypeIndex][mlOperationSetIndex][mlOperationIndex] = std::move(operation);
-            }
+            OperationSetData opSetData{memRes};
+            opSetData.type = setType;
+            auto opSet = instantiator.invoke<OperationSetFactory, BasePointer>(std::move(opSetData), memRes);
+            opSet->load(archive);
+            mlOperations[typeIdx][opSetIdx] = std::move(opSet);
         }
     }
 
@@ -162,21 +143,13 @@ void Evaluator::load(terse::BinaryInputArchive<BoundedIOStream>& archive) {
 void Evaluator::save(terse::BinaryOutputArchive<BoundedIOStream>& archive) {
     archive(lods);
 
-    const std::uint32_t mlTypeCount = static_cast<std::uint32_t>(mlOperations.size());
-    archive(mlTypeCount);
-    for (std::uint32_t mlTypeIndex = {}; mlTypeIndex < mlTypeCount; ++mlTypeIndex) {
-        const std::uint32_t mlOperationSetCount = static_cast<std::uint32_t>(mlOperations[mlTypeIndex].size());
-        archive(mlOperationSetCount);
-        for (std::uint32_t mlOperationSetIndex = {}; mlOperationSetIndex < mlOperationSetCount; ++mlOperationSetIndex) {
-            const std::uint32_t mlOperationCount =
-                static_cast<std::uint32_t>(mlOperations[mlTypeIndex][mlOperationSetIndex].size());
-            archive(mlOperationCount);
-            for (std::uint32_t mlOperationIndex = {}; mlOperationIndex < mlOperationCount; ++mlOperationIndex) {
-                auto& operation = mlOperations[mlTypeIndex][mlOperationSetIndex][mlOperationIndex];
-                OperationType operationType = operation->getOperationType();
-                archive(operationType);
-                operation->save(archive);
-            }
+    archive(static_cast<std::uint32_t>(mlOperations.size()));
+    for (auto& mlTypeSets : mlOperations) {
+        archive(static_cast<std::uint32_t>(mlTypeSets.size()));
+        for (auto& opSet : mlTypeSets) {
+            OperationSetType setType = opSet->getType();
+            archive(setType);
+            opSet->save(archive);
         }
     }
 
