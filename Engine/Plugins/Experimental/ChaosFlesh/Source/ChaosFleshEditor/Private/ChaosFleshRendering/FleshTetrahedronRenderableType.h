@@ -12,10 +12,14 @@ class UDataflowFleshTetrahedronRenderSettings : public UDataflowRenderableTypeSe
 {
 	GENERATED_BODY()
 public:
+	/** When off (default), only the surface renders. Tick to overlay the tetrahedron wireframe. */
 	UPROPERTY(EditAnywhere, Category = "Tetrahedron")
+	bool bShowWireframe = false;
+
+	UPROPERTY(EditAnywhere, Category = "Tetrahedron", meta = (EditCondition = "bShowWireframe"))
 	float LineThickness = 2.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Tetrahedron")
+	UPROPERTY(EditAnywhere, Category = "Tetrahedron", meta = (EditCondition = "bShowWireframe"))
 	FColor LineColor = FColor::Yellow;
 };
 
