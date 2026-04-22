@@ -151,7 +151,7 @@ void URejoinCheck::ProcessRejoinCheck(bool bWasSuccessful, const TArray<FOnlineS
 {
 	if (LastKnownStatus == ERejoinStatus::UpdatingStatus)
 	{
-		ERejoinStatus NewStatus = ERejoinStatus::NeedsRecheck;
+		ERejoinStatus NewStatus = bShouldRecheckIfRejoinCheckUnsuccessful ? ERejoinStatus::NeedsRecheck : ERejoinStatus::NoMatchToRejoin;
 		if (bWasSuccessful)
 		{
 			NewStatus = ERejoinStatus::NoMatchToRejoin;
