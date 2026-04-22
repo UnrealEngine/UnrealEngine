@@ -552,6 +552,13 @@ namespace MegaLights
 		return IsRequested(ViewFamily) && HasRequiredTracingData(ViewFamily);
 	}
 
+	bool IsEnabledInProject(EShaderPlatform ShaderPlatform)
+	{
+		return ShouldCompileMegaLightsShaders(ShaderPlatform)
+			&& CVarMegaLightsAllowed.GetValueOnRenderThread() != 0
+			&& CVarMegaLightsProjectSetting.GetValueOnRenderThread() != 0;
+	}
+
 	EPixelFormat GetLightingDataFormat()
 	{
 		if (CVarMegaLightsLightingDataFormat.GetValueOnRenderThread() == 2)
