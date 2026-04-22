@@ -69,6 +69,9 @@ struct FCreateBrowserWindowSettings
 	TOptional<FString> ContentsToLoad;
 	TOptional<FString> UserAgentApplication;
 	TArray<FString> AltRetryDomains;
+
+	/** Whether to enable the W3C PaymentRequest API in this WebView. */
+	bool bEnablePaymentRequest = false;
 };
 
 /**

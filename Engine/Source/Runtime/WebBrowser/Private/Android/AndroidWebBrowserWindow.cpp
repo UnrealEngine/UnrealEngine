@@ -23,11 +23,12 @@ namespace {
 
 }
 
-FAndroidWebBrowserWindow::FAndroidWebBrowserWindow(FString InUrl, TOptional<FString> InContentsToLoad, bool InShowErrorMessage, bool InThumbMouseButtonNavigation, bool InUseTransparency, bool bInJSBindingToLoweringEnabled, const FString& InUserAgentApplication, bool bMobileJSReturnInDict)
+FAndroidWebBrowserWindow::FAndroidWebBrowserWindow(FString InUrl, TOptional<FString> InContentsToLoad, bool InShowErrorMessage, bool InThumbMouseButtonNavigation, bool InUseTransparency, bool bInJSBindingToLoweringEnabled, const FString& InUserAgentApplication, bool bMobileJSReturnInDict, bool bInEnablePaymentRequest)
 	: CurrentUrl(MoveTemp(InUrl))
 	, ContentsToLoad(MoveTemp(InContentsToLoad))
 	, UserAgentApplication(InUserAgentApplication)
 	, bUseTransparency(InUseTransparency)
+	, bEnablePaymentRequest(bInEnablePaymentRequest)
 	, DocumentState(EWebBrowserDocumentState::NoDocument)
 	, ErrorCode(0)
 	, AndroidWindowSize(FIntPoint(1024, 768))
@@ -79,7 +80,8 @@ TSharedRef<SWidget> FAndroidWebBrowserWindow::CreateWidget()
 		.UseTransparency(bUseTransparency)
 		.InitialURL(CurrentUrl)
 		.UserAgentApplication(UserAgentApplication)
-		.WebBrowserWindow(SharedThis(this));
+		.WebBrowserWindow(SharedThis(this))
+		.EnablePaymentRequest(bEnablePaymentRequest);
 
 	BrowserWidget = BrowserWidgetRef;
 
