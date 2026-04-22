@@ -32,6 +32,7 @@ FTakeRecorderProjectParameters::FTakeRecorderProjectParameters()
 	, bRecordSourcesIntoSubSequences(false)
 	, bRecordToPossessable(false)
 	, SpawnableOverwriteBehavior(ETakeRecorderSpawnableOverwriteBehavior::CreateNew)
+	, AttachRecordBehaviour(ETakeRecorderAttachRecordBehaviour::Hierarchy)
 	, bShowNotifications(true)
 {
 }

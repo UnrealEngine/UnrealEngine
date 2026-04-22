@@ -16,6 +16,7 @@
 #include "Animation/AnimData/IAnimationDataModel.h"
 #include "Evaluation/MovieSceneEvaluationState.h"
 #include "TakeTrackRecordersUtils.h"
+#include "ActorSequenceInformation.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScene3DTransformTrackRecorder)
 
@@ -420,6 +421,21 @@ bool UMovieScene3DTransformTrackRecorder::ResolveTransformToRecord(FTransform& O
  
  		USceneComponent* RootComponent = Actor->GetRootComponent();
  		USceneComponent* AttachParent = RootComponent ? RootComponent->GetAttachParent() : nullptr;
+
+		// if the attach parent has changed, recache its sequence information
+		if (AttachParent != ActiveAttachParent)
+		{
+			if (AttachParent != nullptr && OwningTakeRecorderSource != nullptr)
+			{
+				ActiveAttachParent = AttachParent;
+				AttachParentSequenceInformation = MakeShared<UE::TakesCore::FActorSequenceInformation>(OwningTakeRecorderSource->GetRootLevelSequence(), AttachParent->GetOwner());
+			}
+			else
+			{
+				ActiveAttachParent = nullptr;
+				AttachParentSequenceInformation.Reset();
+			}
+		}
  
 		// Only track if this attachment turns true so that we can compensate on Finalize
 		if (!bWasAttached)
@@ -429,14 +445,28 @@ bool UMovieScene3DTransformTrackRecorder::ResolveTransformToRecord(FTransform& O
 
 		if (AttachParent && OwningTakeRecorderSource)
  		{
- 			// We capture world space transforms for actors if they're attached, but we're not recording the attachment parent
-			bCaptureWorldSpaceTransform = !OwningTakeRecorderSource->IsOtherActorBeingRecorded(AttachParent->GetOwner());
+			const bool bIsAttachParentControlledBySequence = AttachParentSequenceInformation.IsValid()
+				? AttachParentSequenceInformation->IsControlledBySequence()
+				: false;
+			const bool bIsAttachParentBeingRecorded = OwningTakeRecorderSource->IsOtherActorBeingRecorded(AttachParent->GetOwner());
 
-			// Except when recording to possessable because the possessable will still be attached to the parent
+ 			// We capture world space transforms for actors if they're attached, but we're not recording the attachment parent or the parent being controlled by a sequence.
 			FTrackRecorderSettings TrackRecorderSettings = OwningTakeRecorderSource->GetTrackRecorderSettings();
-			if (TrackRecorderSettings.bRecordToPossessable)
+			ETakeRecorderAttachRecordBehaviour AttachRecordBehaviour = TrackRecorderSettings.AttachRecordBehaviour;
+
+			switch (AttachRecordBehaviour)
 			{
-				bCaptureWorldSpaceTransform = false;
+				case ETakeRecorderAttachRecordBehaviour::None:
+				{
+					bCaptureWorldSpaceTransform = bIsAttachParentBeingRecorded || bIsAttachParentControlledBySequence
+						? !TrackRecorderSettings.bRecordToPossessable
+						: true;
+				} break;
+				case ETakeRecorderAttachRecordBehaviour::Attachments:
+				{
+					bCaptureWorldSpaceTransform = !bIsAttachParentBeingRecorded && !bIsAttachParentControlledBySequence;
+				} break;
+				default: bCaptureWorldSpaceTransform = false; break;
 			}
  		}
 

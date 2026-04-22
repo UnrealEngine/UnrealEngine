@@ -7,6 +7,7 @@
 #include "MovieScene.h"
 #include "LevelSequence.h"
 #include "TakeTrackRecordersUtils.h"
+#include "ActorSequenceInformation.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScene3DAttachTrackRecorder)
 
@@ -18,6 +19,54 @@ bool FMovieScene3DAttachTrackRecorderFactory::CanRecordObject(UObject* InObjectT
 UMovieSceneTrackRecorder* FMovieScene3DAttachTrackRecorderFactory::CreateTrackRecorderForObject() const
 {
 	return NewObject<UMovieScene3DAttachTrackRecorder>();
+}
+
+bool FMovieScene3DAttachTrackRecorderFactory::CanCreateTrackRecorderForHost(const IMovieSceneTrackRecorderHost* Host, UObject* ObjectToRecord) const
+{
+	if (Host == nullptr)
+	{
+		return IMovieSceneTrackRecorderFactory::CanCreateTrackRecorderForHost(Host, ObjectToRecord);
+	}
+
+	switch (Host->GetTrackRecorderSettings().AttachRecordBehaviour)
+	{
+		case ETakeRecorderAttachRecordBehaviour::Attachments:
+		{
+			if (AActor* TargetActor = Cast<AActor>(ObjectToRecord))
+			{
+				AActor* ParentActor = TargetActor->GetAttachParentActor();
+
+				if (ParentActor == nullptr)
+				{
+					return false;
+				}
+
+				// Is the parent controlled by a sequence? If it is, return true now
+				if (UE::TakesCore::FActorSequenceInformation ParentSeqInfo(Host->GetRootLevelSequence(), ParentActor);
+					ParentSeqInfo.IsControlledBySequence())
+				{
+					return true;
+				}
+				// Attachment behaviour will not add any parents automatically, so they should already be in the record source if they are being recorded.
+				return Host->IsOtherActorBeingRecorded(ParentActor);
+			}
+			return false;
+		}
+		case ETakeRecorderAttachRecordBehaviour::Hierarchy:
+		{
+			if (AActor* TargetActor = Cast<AActor>(ObjectToRecord))
+			{
+				// If we have a valid parent, then we will also be recording it in this mode.
+				return TargetActor->GetAttachParentActor() != nullptr;
+			}
+			return false;
+		}
+		case ETakeRecorderAttachRecordBehaviour::ProjectDefault:
+		case ETakeRecorderAttachRecordBehaviour::None:
+			return false;
+		default: checkNoEntry();
+	}
+	return false;
 }
 
 void UMovieScene3DAttachTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& CurrentTime)
@@ -38,10 +87,34 @@ void UMovieScene3DAttachTrackRecorder::RecordSampleImpl(const FQualifiedFrameTim
 		FName ComponentName;
 		AActor* AttachedToActor = UE::TakeTrackRecordersUtils::Private::GetAttachment(ActorToRecord, SocketName, ComponentName);
 
-		if (AttachedToActor && OwningTakeRecorderSource->IsOtherActorBeingRecorded(AttachedToActor))
+		// We need a target Guid for the parent. If the parent is being recorded, this needs to be the recording binding guid.
+		// If it is not being recorded but it already exists within the sequence, then we need to get that guid.
+		// If neither of the above is true, we can't record an attachment as the attachment relies on their being a binding.
+		bool bIsControlledBySequence = false;
+		const bool bTargetActorChanged = AttachedToActor == nullptr || AttachedToActor != ActorAttachedTo.Get();
+		if (bTargetActorChanged)
 		{
-			Guid = OwningTakeRecorderSource->GetRecordedActorGuid(AttachedToActor);
+			Guid.Invalidate();
+			CachedTargetSequenceID.Reset();
+			if (AttachedToActor)
+			{
+				UE::TakesCore::FActorSequenceInformation SeqInfo(OwningTakeRecorderSource->GetRootLevelSequence(), AttachedToActor);
+				if (SeqInfo.IsControlledBySequence())
+				{
+					bIsControlledBySequence = true;
+					Guid = SeqInfo.GetCachedObjectBindingGuid();
+					CachedTargetSequenceID = SeqInfo.GetControllingSequenceID();
+				}
+				else if (OwningTakeRecorderSource->IsOtherActorBeingRecorded(AttachedToActor))
+				{
+					Guid = OwningTakeRecorderSource->GetRecordedActorGuid(AttachedToActor);
+					CachedTargetSequenceID = OwningTakeRecorderSource->GetLevelSequenceID(AttachedToActor);
+				}
+			}
+		}
 
+		if (Guid.IsValid())
+		{
 			// create the Section if we haven't already
 			if (!AttachTrack.IsValid())
 			{
@@ -49,7 +122,7 @@ void UMovieScene3DAttachTrackRecorder::RecordSampleImpl(const FQualifiedFrameTim
 			}
 
 			// check if we need a section or if the actor we are attached to has changed
-			if (!MovieSceneSection.IsValid() || AttachedToActor != ActorAttachedTo.Get())
+			if (!MovieSceneSection.IsValid() || bTargetActorChanged)
 			{
 				MovieSceneSection = Cast<UMovieScene3DAttachSection>(AttachTrack->CreateNewSection());
 				AttachTrack->AddSection(*MovieSceneSection);
@@ -60,7 +133,9 @@ void UMovieScene3DAttachTrackRecorder::RecordSampleImpl(const FQualifiedFrameTim
 				MovieSceneSection->TimecodeSource = MovieScene->GetEarliestTimecodeSource();
 				MovieSceneSection->SetRange(TRange<FFrameNumber>(CurrentFrame, CurrentFrame));
 
-				FMovieSceneSequenceID TargetSequenceID = OwningTakeRecorderSource->GetLevelSequenceID(AttachedToActor);
+				FMovieSceneSequenceID TargetSequenceID = CachedTargetSequenceID
+					? *CachedTargetSequenceID
+					: OwningTakeRecorderSource->GetLevelSequenceID(AttachedToActor);
 				FMovieSceneSequenceID ThisSequenceID   = OwningTakeRecorderSource->GetSequenceID();
 
 				FMovieSceneObjectBindingID NewBinding = UE::MovieScene::FRelativeObjectBindingID(ThisSequenceID, TargetSequenceID, Guid, OwningTakeRecorderSource->GetRootLevelSequence());
@@ -101,8 +176,10 @@ void UMovieScene3DAttachTrackRecorder::FinalizeTrackImpl()
 				UE_LOGF(LogTemp, Warning, "Could not find binding to attach (%ls) to its parent (%ls), perhaps (%ls) was not recorded?", *ActorId, *ActorId, *ActorId);
 			}
 
-			FMovieSceneSequenceID TargetSequenceID = OwningTakeRecorderSource->GetLevelSequenceID(AttachedToActor);
-			FMovieSceneSequenceID ThisSequenceID   = OwningTakeRecorderSource->GetSequenceID();
+			FMovieSceneSequenceID TargetSequenceID = CachedTargetSequenceID
+				? *CachedTargetSequenceID
+				: OwningTakeRecorderSource->GetLevelSequenceID(AttachedToActor);
+			FMovieSceneSequenceID ThisSequenceID = OwningTakeRecorderSource->GetSequenceID();
 
 			FMovieSceneObjectBindingID NewBinding = UE::MovieScene::FRelativeObjectBindingID(ThisSequenceID, TargetSequenceID, Guid, OwningTakeRecorderSource->GetRootLevelSequence());
 			MovieSceneSection->SetConstraintBindingID(NewBinding);

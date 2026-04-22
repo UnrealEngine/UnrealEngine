@@ -8,6 +8,7 @@
 #include "Tracks/MovieSceneSpawnTrack.h"
 #include "Channels/MovieSceneChannelProxy.h"
 #include "MovieSceneSequence.h"
+#include "MovieSceneSpawnableAnnotation.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSpawnTrackRecorder)
 
@@ -41,8 +42,17 @@ void UMovieSceneSpawnTrackRecorder::CreateTrackImpl()
 	{
 		SpawnTrack = MovieScene->AddTrack<UMovieSceneSpawnTrack>(ObjectGuid);
 	}
-	else
+	else if (!SpawnTrack->GetAllSections().IsEmpty())
 	{
+		// For Sequencer-managed actors, existing sections are inherited
+		// from the source sequence (CleanExistingDataFromSequence was intentionally skipped for them).
+		// Removing them would cause Sequencer to destroy the spawnable on the next evaluation tick,
+		// so preserve them and skip adding a new section.
+		// For normal actors, fall through to RemoveAllAnimationData() and add a fresh section.
+		if (TOptional<FMovieSceneSpawnableAnnotation> SpawnableAnnotation = FMovieSceneSpawnableAnnotation::Find(ObjectToRecord.Get()))
+		{
+			return;
+		}
 		SpawnTrack->RemoveAllAnimationData();
 	}
 
