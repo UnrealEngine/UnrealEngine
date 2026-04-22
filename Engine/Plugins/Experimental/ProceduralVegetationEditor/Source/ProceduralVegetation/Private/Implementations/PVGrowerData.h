@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "PVGrowerData.generated.h"
 
+struct FPVLeafTransform;
+
 USTRUCT()
 struct FPVBudDevelopment
 {
@@ -358,6 +360,10 @@ public:
 	int32 MaxBranchNumber = 25;
 
 	int32 MaxBudNumber = 0;
+
+	// Leaf transforms produced by the last growth cycle; written to the output
+	// collection by FillCollection for viewport visualization.
+	TArray<FPVLeafTransform> LastLeafTransforms;
 
 public:
 	/*

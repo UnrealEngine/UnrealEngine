@@ -24,11 +24,13 @@ public:
 	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor::Yellow; }
 
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::PointData }; }
+	virtual TArray<EPVRenderType> GetSupportedRenderTypes() const override { return TArray{ EPVRenderType::PointData, EPVRenderType::Leaf }; }
 	virtual TMap<UObject*, FTransform> GetViewportObjects() const override;
 #endif
 
 	virtual bool CanCullTaskIfUnwired() const override { return false; }
-	
+	virtual void PostInitProperties() override;
+
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual FPCGDataTypeIdentifier GetInputPinTypeIdentifier() const override;

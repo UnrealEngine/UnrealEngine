@@ -6,7 +6,7 @@
 #include "PVRenderSettings.generated.h"
 
 struct FPVDebugSettings;
-enum class EPVRenderType : uint8;
+enum class EPVRenderType : uint16;
 
 UINTERFACE(MinimalAPI)
 class UPVRenderSettings : public UInterface

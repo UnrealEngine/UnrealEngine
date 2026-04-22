@@ -22,6 +22,7 @@ enum class EPVVisualizationMode : uint8
 	Mesh							UMETA(DisplayName = "Mesh"),
 	FoliageGrid						UMETA(DisplayName = "Foliage grid"),
 	Bones							UMETA(DisplayName = "Bones"),
+	PointDataLeafProxy				UMETA(DisplayName = "Point data + Leaf Proxy"),
 	PointDataMesh					UMETA(DisplayName = "Point data + Mesh"),
 	PointDataFoliageAttachment		UMETA(DisplayName = "Point data + Foliage attachments"),
 	FoliageMesh						UMETA(DisplayName = "Foliage + Mesh"),
@@ -41,7 +42,7 @@ class UPVBaseSettings;
 class UPVEditorSettings;
 class UPVScaleVisualizationComponent;
 struct FToolMenuEntry;
-enum class EPVRenderType : uint8;
+enum class EPVRenderType : uint16;
 
 UCLASS(MinimalAPI)
 class UPVMannequinWidgetContext : public UObject

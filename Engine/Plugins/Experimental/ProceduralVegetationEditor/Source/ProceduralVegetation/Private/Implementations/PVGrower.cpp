@@ -5,7 +5,9 @@
 #include <random>
 #include "ProceduralVegetationModule.h"
 #include "Algo/Accumulate.h"
+#include "Algo/Reverse.h"
 #include "Facades/PVAttributesNames.h"
+#include "Utils/PVAttributes.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVMetaInfoFacade.h"
 #include "Facades/PVPointFacade.h"
@@ -14,6 +16,8 @@
 #include "Implementations/PVSeedGenerator.h"
 #include "Implementations/PVLightDetection.h"
 #include "UObject/Package.h"
+#include "Engine/StaticMesh.h"
+
 #define LOCTEXT_NAMESPACE "Grower"
 
 struct FPVPointGravityAttribute
@@ -263,6 +267,33 @@ void FPVGrower::FillCollection(FManagedArrayCollection& Collection, UPVGrowerDat
 		GrowerParams.GravityParams.CellDensityInput
 	};
 	MetaInfoFacade.SetLateralElongation(LateralElongationData);
+
+	// Embed the final-cycle leaf spawn data so the viewport visualizer can render
+	// leaf instances without needing access to FPVGrowerParams.
+	if (!GrowerParams.LeafMesh.IsNull() && Skeleton->LastLeafTransforms.Num() > 0)
+	{
+		const int32 NumLeaves = Skeleton->LastLeafTransforms.Num();
+
+		// Single-element group carrying the leaf mesh soft-object path.
+		auto MeshPaths = PV::FLeafMeshPathAttribute::AddAttribute(Collection);
+		Collection.AddElements(1, PV::GroupNames::LeafMetaGroup);
+		MeshPaths[0] = GrowerParams.LeafMesh.ToSoftObjectPath().ToString();
+
+		// Per-leaf transform data (position cm, rotation as XYZW float4, uniform scale).
+		auto Positions = PV::FLeafPositionAttribute::AddAttribute(Collection);
+		auto Rotations = PV::FLeafRotationAttribute::AddAttribute(Collection);
+		auto Scales    = PV::FLeafScaleAttribute::AddAttribute(Collection);
+		Collection.AddElements(NumLeaves, PV::GroupNames::LeavesGroup);
+
+		for (int32 i = 0; i < NumLeaves; ++i)
+		{
+			const FTransform& T = Skeleton->LastLeafTransforms[i].Transform;
+			const FQuat Q = T.GetRotation();
+			Positions[i] = FVector3f(T.GetLocation());
+			Rotations[i] = FVector4f(Q.X, Q.Y, Q.Z, Q.W);
+			Scales[i]    = static_cast<float>(T.GetScale3D().X);
+		}
+	}
 }
 
 void FPVGrower::FillFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton, bool bAgeReset, bool bUseSplitPoints)
@@ -481,12 +512,21 @@ void FPVGrower::IterateGrowthCycles(const FPVGrowerParams& InGrowerParams, UPVGr
 {
 	FPVColliderMeshData ColliderMeshData;
 	FPVLightDetection::BuildPVCollisionData(InGrowerParams.ColliderSettings, ColliderMeshData);
-	
+
+	// Ensure leaf mesh geometry is pre-calculated.
+	// Normally built in PostEditChangeProperty; this is the fallback for the first run after load.
+	if (InGrowerParams.LeafMesh.IsValid() && !InGrowerParams.CachedLeafMeshGeometry.IsValid())
+	{
+		FPVLightDetection::BuildLeafMeshGeometry(
+			InGrowerParams.LeafMesh.LoadSynchronous(),
+			InGrowerParams.CachedLeafMeshGeometry);
+	}
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(PV::Grower::IterateGrowthCycles);
-	
+
 	for (uint32 Cycle = 0; Cycle < InGrowerParams.GrowthCycles; Cycle++)
 	{
-		ExecuteGrowthCycle(InGrowerParams, Skeleton, Cycle, ColliderMeshData );
+		ExecuteGrowthCycle(InGrowerParams, Skeleton, Cycle, ColliderMeshData);
 	}
 }
 
@@ -589,14 +629,26 @@ UPVGrowerPrimitive* FPVGrower::InitializePrimitiveFromSeed(const FPVSeedPoint& S
 
 void FPVGrower::ExecuteGrowthCycle(const FPVGrowerParams& InGrowerParams, UPVGrowerData* Skeleton, const int InCycle, const FPVColliderMeshData& InColliderMeshData)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(PV::Grower::ExecuteGrowthCycle);
+	const FString GrowthCycleScopeName = FString::Printf(TEXT("PV::Grower::ExecuteGrowthCycle [%d]"), InCycle);
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*GrowthCycleScopeName);
 	UpdateAge(Skeleton);
-	DetectLight(Skeleton, InColliderMeshData);
+
+	// Use leaf transforms cached at the end of the previous cycle for light occlusion.
+	// On the first cycle LastLeafTransforms is empty — correct, no leaves exist yet.
+	DetectLight(Skeleton, InColliderMeshData, InGrowerParams.CachedLeafMeshGeometry, Skeleton->LastLeafTransforms, InCycle);
+
 	if (InGrowerParams.bSenescence)
 	{
 		AbscissionSenescence(InGrowerParams, Skeleton, InCycle);
 	}
 	CreateSprout(InGrowerParams, Skeleton, InCycle);
+
+	// Cache leaf transforms from the surviving branches at the end of this cycle.
+	// Used by the next cycle's light detection pass and by FillCollection for visualization.
+	if (InGrowerParams.CachedLeafMeshGeometry.IsValid())
+	{
+		GenerateLeaves(InGrowerParams, Skeleton, InCycle, Skeleton->LastLeafTransforms);
+	}
 }
 
 void FPVGrower::UpdateAge(UPVGrowerData* Skeleton)
@@ -609,14 +661,245 @@ void FPVGrower::UpdateAge(UPVGrowerData* Skeleton)
 	}
 }
 
-void FPVGrower::DetectLight(UPVGrowerData* Skeleton, const FPVColliderMeshData& ColliderMeshData)
+void FPVGrower::DetectLight(UPVGrowerData* Skeleton, const FPVColliderMeshData& StaticColliderData,
+	const FPVLeafMeshGeometry& LeafGeometry, const TArray<FPVLeafTransform>& LeafTransforms, int32 InCycle)
 {
-	TArray<FPVPointLightVectorData> PointLightData = FPVLightDetection::ExecuteLightDetection(FPVLightDetection::BuildPVCollisionDataSkeleton(Skeleton),
-		FPVLightDetection::BuildPVRayOriginData(Skeleton), ColliderMeshData);
+	const FString DetectLightScopeName = FString::Printf(TEXT("PV::Grower::DetectLight [%d]"), InCycle);
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*DetectLightScopeName);
+	// Build a per-cycle combined data set: static external colliders + this cycle's leaf instances.
+	// Leaf instances go into a separate buffer (CombinedData.LeafInstances) so the shader can
+	// apply self-branch exclusion — a leaf on the same branch as the ray origin is not an occluder.
+	FPVColliderMeshData CombinedData = StaticColliderData;
+	FPVLightDetection::BuildPVLeafInstanceData(LeafGeometry, LeafTransforms, CombinedData);
+
+	TArray<FPVPointLightVectorData> PointLightData = FPVLightDetection::ExecuteLightDetection(
+		FPVLightDetection::BuildPVCollisionDataSkeleton(Skeleton),
+		FPVLightDetection::BuildPVRayOriginData(Skeleton), CombinedData);
 
 	if (!PointLightData.IsEmpty())
 	{
 		ProcessPointLightData(Skeleton, PointLightData);
+	}
+}
+
+void FPVGrower::GenerateLeaves(const FPVGrowerParams& InGrowerParams, UPVGrowerData* Skeleton, int32 Cycle, TArray<FPVLeafTransform>& OutLeafTransforms)
+{
+	OutLeafTransforms.Empty();
+	
+	const FPVLeafGrowthParams& LeafGrowth = InGrowerParams.LeafGrowth;
+
+	FPVGrowerPhyllotaxyParams LeafPhyllotaxy = InGrowerParams.LeafPhyllotaxy;
+
+	if (InGrowerParams.bLeafPhyllotaxySameAsBranch)
+	{
+		InGrowerParams.GetPhyllotaxy(LeafPhyllotaxy, 1);
+	}
+
+	// GetPhyllotaxyAngle already returns radians — do NOT wrap in DegreesToRadians again.
+	const float PhyllotaxyAngleRad = InGrowerParams.GetPhyllotaxyAngle(LeafPhyllotaxy);
+	const float AxilAngleRad       = FMath::DegreesToRadians(LeafPhyllotaxy.AxilAngle);
+	const float OffsetRad          = FMath::DegreesToRadians(LeafPhyllotaxy.Offset);
+	// Flatten is stored as a normalised [0,1] value;
+	const float FlattenRad         = FMath::DegreesToRadians(LeafPhyllotaxy.Flatten * 90.0f);
+	const uint32 MinBuds           = GetPhyllotaxyMin(LeafPhyllotaxy);
+	const uint32 MaxBuds           = GetPhyllotaxyMax(LeafPhyllotaxy);
+
+	// Sapling age: ramps from 0 to 1 as cycles progress (controls leaf scale)
+	const float SaplingAge = FMath::Clamp(
+		FMath::GetRangePct(0.0f, 100.0f * LeafGrowth.SaplingTime + 1.0f, (float)Cycle), 0.0f, 1.0f);
+
+	for (UPVGrowerPrimitive* Primitive : Skeleton->Primitives)
+	{
+		if (Primitive->BranchBuds.Num() < 2) continue;
+
+		const int32 BranchNumber = Primitive->BranchNumber;
+
+		// Collect live points for this branch
+		TArray<UPVGrowerPoint*> BranchPoints;
+		BranchPoints.Reserve(Primitive->BranchBuds.Num());
+		for (const int32 BudNum : Primitive->BranchBuds)
+		{
+			if (UPVGrowerPoint* Pt = Skeleton->GetPoint(BudNum))
+				BranchPoints.Add(Pt);
+		}
+		if (BranchPoints.Num() < 2) continue;
+
+		// ---- getPointArrays: iterate tip-to-root, filter by ethylene, collect data ----
+		struct FLeafPointData
+		{
+			float   Ethylene;
+			float   PScale;
+			bool    bTriggered;
+			FVector Apical;
+			FVector Axillary;
+			FVector Up;
+			FVector Pos;   // cm (light-detection space)
+		};
+		TArray<FLeafPointData> PointData;
+		PointData.Reserve(BranchPoints.Num());
+
+		for (int32 i = BranchPoints.Num() - 1; i >= 0; --i)
+		{
+			const UPVGrowerPoint* Pt = BranchPoints[i];
+			float Ethylene       = Pt->Bud.HormoneLevels.Ethylene;
+			const float Auxin    = Pt->Bud.HormoneLevels.Apical;
+			const float LeafRet  = FMath::Lerp(Ethylene, 0.0f, Auxin);
+			Ethylene             = FMath::Lerp(Ethylene, LeafRet, LeafGrowth.LeafAuxinRetention);
+
+			// Break when two consecutive tip-side points both exceed the threshold
+			if (PointData.Num() > 0
+				&& Ethylene > LeafGrowth.EthyleneThreshold
+				&& PointData.Last().Ethylene > LeafGrowth.EthyleneThreshold)
+			{
+				break;
+			}
+
+			const float T      = FMath::Clamp(FMath::GetRangePct(0.0f, LeafGrowth.EthyleneThreshold, Ethylene), 0.0f, 1.0f);
+			const float PScale = FMath::Lerp(LeafGrowth.StartScale * SaplingAge, LeafGrowth.EndScale * SaplingAge, T);
+
+			FLeafPointData Data;
+			Data.Ethylene   = Ethylene;
+			Data.PScale     = PScale;
+			Data.bTriggered = (Pt->Bud.Status.Triggered > 0);
+			Data.Apical     = Pt->Bud.Direction.Apical;
+			Data.Axillary   = Pt->Bud.Direction.Axillary;
+			Data.Up         = Pt->Bud.Direction.UpVector;
+			Data.Pos        = Pt->Position * 100.0;  // grower meters -> cm for collision system
+			PointData.Add(Data);
+		}
+
+		// Restore root-to-tip order
+		Algo::Reverse(PointData);
+		if (PointData.Num() < 2) continue;
+
+		// ---- interpolateValues: resample segment pairs by leaf density ----
+		TArray<FLeafPointData> Resampled;
+		const int32 Density = FMath::Max(LeafGrowth.Density, 1);
+
+		if (Density == 1)
+		{
+			for (int32 i = 1; i < PointData.Num(); ++i)
+			{
+				if (!PointData[i].bTriggered)
+					Resampled.Add(PointData[i]);
+			}
+		}
+		else
+		{
+			for (int32 i = 1; i < PointData.Num(); ++i)
+			{
+				for (int32 j = 0; j < Density; ++j)
+				{
+					const float Blend = (float)j / (float)(Density - 1);
+					const float BlendEth = FMath::Lerp(PointData[i-1].Ethylene, PointData[i].Ethylene, Blend);
+					if (BlendEth > LeafGrowth.EthyleneThreshold) continue;
+
+					const float BlendTriggered = FMath::Lerp(
+						PointData[i-1].bTriggered ? 1.f : 0.f,
+						PointData[i].bTriggered   ? 1.f : 0.f, Blend);
+					if (BlendTriggered > 0.8f) continue;
+
+					FLeafPointData R;
+					R.Ethylene   = BlendEth;
+					R.PScale     = FMath::Lerp(PointData[i-1].PScale,   PointData[i].PScale,   Blend);
+					R.bTriggered = false;
+					R.Apical     = FMath::Lerp(PointData[i-1].Apical,   PointData[i].Apical,   Blend).GetSafeNormal();
+					R.Axillary   = FMath::Lerp(PointData[i-1].Axillary, PointData[i].Axillary, Blend).GetSafeNormal();
+					// Matches Houdini line 86: lerp(axillary[i-1], up[i], blend)
+					R.Up         = FMath::Lerp(PointData[i-1].Axillary, PointData[i].Up,        Blend).GetSafeNormal();
+					R.Pos        = FMath::Lerp(PointData[i-1].Pos,      PointData[i].Pos,       Blend);
+					Resampled.Add(R);
+				}
+			}
+		}
+		if (Resampled.Num() == 0) continue;
+
+		// ---- initializePhyllotaxy: accumulate phyllotaxy angle per resampled point ----
+		{
+			const FVector InitApical = Resampled[0].Apical.GetSafeNormal();
+			const FVector InitUp     = Resampled[0].Up.GetSafeNormal();
+
+			FVector CurrAxillary = LeafPhyllotaxy.bReset
+				? FVector::CrossProduct(InitApical, InitUp).GetSafeNormal()
+				: Resampled[0].Axillary.GetSafeNormal();
+
+			if (FMath::Abs(OffsetRad) > 0.01f)
+				CurrAxillary = FQuat(InitApical, OffsetRad).RotateVector(CurrAxillary);
+
+			for (int32 i = 0; i < Resampled.Num(); ++i)
+			{
+				const FVector Apical = Resampled[i].Apical.GetSafeNormal();
+
+				// Phyllotaxy rotation accumulates around the initial apical axis
+				FVector AxillaryCurr = FQuat(InitApical, PhyllotaxyAngleRad * i).RotateVector(CurrAxillary);
+
+				// Dihedral: align from initial apical frame to the current point's apical frame
+				AxillaryCurr = FQuat::FindBetweenNormals(InitApical, Apical).RotateVector(AxillaryCurr);
+				AxillaryCurr.Normalize();
+
+				Resampled[i].Axillary = AxillaryCurr;
+			}
+		}
+
+		// ---- generateSpawnPoints: emit one FTransform per leaf ----
+		int32 LeafIdx = 0;
+
+		for (int32 i = 0; i < Resampled.Num(); ++i)
+		{
+			const FLeafPointData& Data = Resampled[i];
+			if (Data.PScale <= SMALL_NUMBER) continue;
+
+			const FVector Apical   = Data.Apical.GetSafeNormal();
+			const FVector Axillary = Data.Axillary.GetSafeNormal();
+			const FVector Up       = Data.Up.GetSafeNormal();
+			const FVector CrossVec = FVector::CrossProduct(Apical, Up);
+
+			// Number of leaves at this position (whorled count or 1-2 for alternate/opposite)
+			const int32 NumLeaves = FMath::Max(
+				FMath::RoundToInt(FMath::Lerp((float)MinBuds, (float)MaxBuds, RandomValue((uint32)(BranchNumber + i)))), 1);
+			const float AxillaryDegRad = FMath::DegreesToRadians(360.0f / (float)NumLeaves);
+
+			for (int32 j = 0; j < NumLeaves; ++j)
+			{
+				// Abscisic acid randomly suppresses individual leaf buds
+				if (RandomValue((uint32)(LeafIdx + BranchNumber + InGrowerParams.RandomSeed + 276)) < LeafGrowth.AbscisicAcid)
+				{
+					++LeafIdx;
+					continue;
+				}
+				++LeafIdx;
+
+				// Rotate axillary around apical for each whorl position
+				FVector AxillaryCurr = FQuat(Apical, AxillaryDegRad * j).RotateVector(Axillary).GetSafeNormal();
+
+				// Axil axis: perpendicular to axillary and apical (controls the tilt direction)
+				const FVector AxilAxis = FVector::CrossProduct(AxillaryCurr, Apical).GetSafeNormal();
+
+				// Tilt leaf outward towards the axillary direction (negative angle = towards axillary)
+				FVector ApicalCurr = FQuat(AxilAxis, -AxilAngleRad).RotateVector(Apical).GetSafeNormal();
+
+				// Leaf up/normal: derived from axil axis for up_type=0 (cross product),
+				// or from the branch up vector for up_type=1 (non-zero flatten)
+				FVector UpCurr = (LeafPhyllotaxy.Flatten < 0.001f)
+					? FVector::CrossProduct(AxilAxis, ApicalCurr).GetSafeNormal()
+					: Up;
+
+				// Flatten: bias the leaf toward the branch's up plane
+				if (FlattenRad > 0.001f)
+				{
+					float FlattenDot = FVector::DotProduct(AxillaryCurr, Up);
+					if (FVector::DotProduct(AxillaryCurr, CrossVec) < 0.f) FlattenDot = -FlattenDot;
+					const FQuat FlattenQuat(Apical, FlattenRad * FlattenDot);
+					ApicalCurr = FlattenQuat.RotateVector(ApicalCurr).GetSafeNormal();
+					UpCurr     = FlattenQuat.RotateVector(UpCurr).GetSafeNormal();
+				}
+
+				// Build rotation from X=leaf-forward (ApicalCurr) and Z=leaf-normal (UpCurr)
+				// MakeFromXZ also handles re-orthogonalization internally
+				const FQuat LeafRot = FRotationMatrix::MakeFromXZ(ApicalCurr, UpCurr).ToQuat();
+				OutLeafTransforms.Add({ FTransform(LeafRot, Data.Pos, FVector(Data.PScale)), BranchNumber });
+			}
+		}
 	}
 }
 

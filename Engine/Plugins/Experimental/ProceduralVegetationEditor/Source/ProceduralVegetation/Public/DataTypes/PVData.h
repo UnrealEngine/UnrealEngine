@@ -15,7 +15,7 @@ class FGeometryCollection;
 class FTransformCollection;
 
 UENUM()
-enum class EPVRenderType : uint8
+enum class EPVRenderType : uint16
 {
 	None 				= 0,
 	PointData 			= 1 << 0,
@@ -26,9 +26,10 @@ enum class EPVRenderType : uint8
 	FoliageAttachments	= 1 << 5,
 	Seed				= 1 << 6,
 	Textures			= 1 << 7,
+	Leaf 				= 1 << 8,
 
 	// Add new renter type above
-	Count	
+	Count
 };
 
 ENUM_CLASS_FLAGS(EPVRenderType)
