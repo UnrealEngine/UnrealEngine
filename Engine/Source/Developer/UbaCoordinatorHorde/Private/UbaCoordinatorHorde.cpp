@@ -47,31 +47,53 @@ public:
 		m_manager.SetTargetCoreCount(count);
 	}
 
+#if !PLATFORM_WINDOWS
+	static void StatusCallback(void* UserData, const TCHAR* Status)
+	{
+		CoordinatorHorde* CH = (CoordinatorHorde*)UserData;
+		FTCHARToUTF8 Converter(Status);
+		CH->StatusCallbackFunc(CH->StatusUserData, Converter.Get());
+	}
+#endif
+
 	virtual void SetUpdateStatusCallback(UpdateStatusCallback* callback, void* userData) override
 	{
-		#if PLATFORM_WINDOWS
+#if PLATFORM_WINDOWS
 		m_manager.SetUpdateStatusCallback(callback, userData);
-		#else
-		// TODO: Callback is char*  while unreal is wchar_t*
-		#endif
+#else
+		m_manager.SetUpdateStatusCallback(StatusCallback, this);
+		StatusUserData = userData;
+		StatusCallbackFunc = callback;
+#endif
 	}
 
 	virtual bool RequestCacheServer(uba::tchar* outEndpoint, uba::u32 outEndpointCapacity, uba::Guid& outSessionKey, bool& outWriteAccess) override
 	{
-		#if PLATFORM_WINDOWS
 		FString Endpoint;
 		FString SessionKey;
 		bool bWriteAccess;
 		if (!m_manager.RequestCacheServer(Endpoint, SessionKey, bWriteAccess))
 			return false;
-		memcpy(outEndpoint, *Endpoint, (Endpoint.Len()+1)*sizeof(uba::tchar));
 		FString::ToHexBlob(SessionKey, (uint8*)&outSessionKey, sizeof(uba::Guid));
 		outWriteAccess = bWriteAccess;
+#if PLATFORM_WINDOWS
+		const uba::tchar* Mem = *Endpoint;
+		uint64 ToCopy = Endpoint.Len() + 1;
+#else
+		FTCHARToUTF8 Converter(Endpoint);
+		const uba::tchar* Mem = Converter.Get();
+		uint64 ToCopy = Converter.Length() + 1;
+#endif
+		if (ToCopy > outEndpointCapacity)
+			return false;
+		memcpy(outEndpoint, Mem, ToCopy * sizeof(uba::tchar));
 		return true;
-		#else
-		return false;
-		#endif
 	}
+
+#if !PLATFORM_WINDOWS
+	void* StatusUserData = nullptr;
+	UpdateStatusCallback* StatusCallbackFunc = nullptr;
+#endif
 
 	FUbaHordeAgentManager m_manager;
 };
