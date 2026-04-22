@@ -35,7 +35,6 @@ static FAutoConsoleVariableRef CVarStripSkeletalMeshLodsBelowMinLod(
 );
 
 
-
 namespace
 {
 	struct FReverseOrderBitArraysBySetBits
@@ -836,6 +835,10 @@ namespace SkeletalMeshResourceNames
 
 void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, USkinnedAsset* Owner, int32 LODIdx, uint8 ClassDataStripFlags, bool bNeedsCPUAccess, bool bForceKeepCPUResources)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE::TScopeLock Lock(RenderDataMutex);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
 	Ar.UsingCustomVersion(FUE5SpecialProjectStreamObjectVersion::GUID);
 	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
