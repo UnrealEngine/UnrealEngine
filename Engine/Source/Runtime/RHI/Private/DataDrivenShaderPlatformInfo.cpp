@@ -570,11 +570,11 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(bSupportsMeshShadersTier1);
 				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(bStripNaniteVertexShaders);
 				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(bSupportsMobileMultiView);
-				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(bSupportsSpecializationConstants);
 				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(SupportsBarycentricsIntrinsics);
 				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(SupportsBarycentricsSemantic);
 
 				// Settings that need to match the runtime
+				PREVIEW_USE_RUNTIME_VALUE(bSupportsSpecializationConstants);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsGPUScene);
 				PREVIEW_USE_RUNTIME_VALUE(MaxMeshShaderThreadGroupSize);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsSceneDataCompressedTransforms);
