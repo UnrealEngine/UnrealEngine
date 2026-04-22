@@ -195,5 +195,8 @@ UE5_RELEASE_VERSION(AddSimulationPropertySupportToClothUSDImportNodeV2, 61)
 // Audio section: add bRepeating property alongside legacy bLooping
 UE5_RELEASE_VERSION(AudioSectionRepeating, 62)
 
+// mesh_part: Serialize body/shape associations separately, new Verse interface serialization, enforce unique shape names
+UE5_RELEASE_VERSION(MeshPartAssetUserDataBodyShapeSeparateAndInterfaceFNameAndUniqueShapeNames, 63)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_RELEASE_VERSION
