@@ -34,6 +34,7 @@ namespace uba
 
 			UBA_ASSERTF(!m_initialized, "Can't create already created Event");
 			m_resetType.value = rt;
+			m_shared = shared;
 
 			pthread_mutexattr_t attrmutex;
 			if (pthread_mutexattr_init(&attrmutex) != 0)
@@ -114,10 +115,49 @@ namespace uba
 
 			LockEventMutex();
 			m_initialized = false;
-			while (m_waitingThreads)
+
+			if (m_shared)
 			{
-				UnlockEventMutex();
-				LockEventMutex();
+				// Bound the wait for in-flight waiters to exit pthread_cond_wait. For
+				// process-shared events m_waitingThreads lives in shared memory and the
+				// peer process may have been SIGKILL'd while inside cond_wait — in that
+				// case the counter will never drop to 0 and a naive spin loop hangs.
+				const int kMaxSpinMs = 100;
+				for (int elapsedMs = 0; m_waitingThreads && elapsedMs < kMaxSpinMs; ++elapsedMs)
+				{
+					UnlockEventMutex();
+					struct timespec ts = { 0, 1'000'000 }; // 1ms
+					nanosleep(&ts, nullptr);
+					LockEventMutex();
+				}
+
+				// If a waiter is still registered (cross-process peer SIGKILL'd inside
+				// pthread_cond_wait), pthread_cond_destroy would also hang — glibc waits
+				// on the condvar's internal wrefs futex which the dead process can never
+				// decrement. Skip the pthread destroys and zero the state so the next
+				// Create() reinitializes cleanly. Kernel-side resources are released
+				// when the shared memory is unmapped.
+				if (m_waitingThreads)
+				{
+					UnlockEventMutex();
+					memset(&m_condition, 0, sizeof(m_condition));
+					memset(&m_mutex, 0, sizeof(m_mutex));
+					m_waitingThreads = 0;
+					return;
+				}
+			}
+			else
+			{
+				// Local event: all waiters are threads in this process. They can still
+				// decrement m_waitingThreads, so spin until they drain. A non-zero count
+				// here indicates a caller bug (destroying an event with a live waiter) —
+				// don't zero the memory, a live thread is still blocked on the kernel
+				// futex that references m_mutex/m_condition.
+				while (m_waitingThreads)
+				{
+					UnlockEventMutex();
+					LockEventMutex();
+				}
 			}
 
 			pthread_cond_destroy(&m_condition);
@@ -253,6 +293,8 @@ namespace uba
 
 		Atomic<bool> m_initialized;
 		Atomic<TriggerType> m_triggered;
+		bool m_shared = false;
+		// 1 byte of padding here (m_waitingThreads is u32-aligned)
 		Atomic<u32> m_waitingThreads;
 		pthread_mutex_t m_mutex;
 		pthread_cond_t m_condition;

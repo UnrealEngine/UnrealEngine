@@ -123,7 +123,7 @@ namespace uba
 		~Scheduler();
 
 		void Start(); // Start scheduler thread. Should be called before server starts listen to connections if using remote help
-		void Stop(); // Will wait on all active processes and then exit.
+		void Stop(bool leakMemory = false); // Will wait on all active processes and then exit.
 		void Cancel(); // Cancel and wait
 		void SetMaxLocalProcessors(u32 maxLocalProcessors); // Set max local processes
 		void SetAllowDisableRemoteExecution(bool allow); // Allow scheduler to tell clients to disconnect early if running out of processes
