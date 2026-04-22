@@ -13,10 +13,24 @@
 #include "DataTypes/PVGrowerSettingsData.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Implementations/PVSeedGenerator.h"
+#include "Implementations/PVLightDetection.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Engine/StaticMesh.h"
+#include "Helpers/PCGHelpers.h"
 
 #define LOCTEXT_NAMESPACE "PVGrowerSettings"
+
+void UPVGrowerSettings::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (PCGHelpers::IsNewObjectAndNotDefault(this))
+	{
+		GrowerParams.LeafMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(
+			TEXT("/ProceduralVegetationEditor/DefaultAssets/Visualization/SM_SM_LeafScaled.SM_SM_LeafScaled")));
+		GrowerParams.LeafMesh.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([](const FSoftObjectPath& Path, UObject* Object){}));
+	}
+}
 
 #if WITH_EDITOR
 FText UPVGrowerSettings::GetDefaultNodeTitle() const
@@ -53,7 +67,18 @@ void UPVGrowerSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 			GrowerParams = Preset->GrowthParams;
 		}
 	}
-	
+
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPVGrowerSettings, GrowerParams)
+		&& PropertyChangedEvent.Property
+		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FPVGrowerParams, LeafMesh))
+	{
+		GrowerParams.CachedLeafMeshGeometry.Reset();
+		if (UStaticMesh* Mesh = GrowerParams.LeafMesh.LoadSynchronous())
+		{
+			FPVLightDetection::BuildLeafMeshGeometry(Mesh, GrowerParams.CachedLeafMeshGeometry);
+		}
+	}
+
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 

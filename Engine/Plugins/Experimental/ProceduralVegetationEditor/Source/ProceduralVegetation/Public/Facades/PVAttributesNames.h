@@ -23,6 +23,12 @@ namespace PV::GroupNames
 	inline static const FName PlantProfilesGroup = FName(PlantProfilesGroupStr);
 	inline static const FName BonesGroup = FName(BonesGroupStr);
 	inline static const FName VerticesGroup = FName(VerticesGroupStr);
+
+	// Leaf instance groups (final-cycle spawn data written by FPVGrower::FillCollection)
+	inline constexpr TCHAR LeafProxyMetaGroupStr[] = TEXT("LeafProxyMeta");
+	inline constexpr TCHAR LeafProxyGroupStr[] = TEXT("LeafProxy");
+	inline static const FName LeafMetaGroup = FName(LeafProxyMetaGroupStr);
+	inline static const FName LeavesGroup = FName(LeafProxyGroupStr);
 }
 
 namespace PV::AttributeNames
@@ -179,5 +185,13 @@ namespace PV::AttributeNames
 	inline static const FName NjordPixelId = FName(NjordPixelIdStr);
 	inline static const FName VertexPointIds = FName(VertexPointIdsStr);
 	inline static const FName BoneId = FName(BoneIdStr);
+
+	// Leaf Meta Attributes
+	inline constexpr TCHAR LeafMeshPathStr[] = TEXT("MeshPath");
+	inline static const FName LeafMeshPath = FName(LeafMeshPathStr);
+
+	// Leaves Attributes (per-leaf transform; Position reuses PointPositionStr, Scale reuses PointScaleStr)
+	inline constexpr TCHAR LeafRotationStr[] = TEXT("Rotation");
+	inline static const FName LeafRotation = FName(LeafRotationStr);
 }
 

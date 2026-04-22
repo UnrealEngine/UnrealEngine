@@ -667,32 +667,6 @@ FToolMenuEntry SPVEditorViewport::CreateSettingsToolbarMenu()
 		}));
 }
 
-EPVVisualizationMode PVRenderModesToVisualizationMode(const TArray<EPVRenderType>& InRenderType)
-{
-	if (InRenderType.Contains(EPVRenderType::Foliage) && InRenderType.Contains(EPVRenderType::Mesh))
-	{
-		return EPVVisualizationMode::FoliageMesh;
-	}
-	if (InRenderType.Contains(EPVRenderType::FoliageGrid))
-	{
-		return EPVVisualizationMode::FoliageGrid;
-	}
-	if (InRenderType.Contains(EPVRenderType::Mesh))
-	{
-		return EPVVisualizationMode::Mesh;
-	}
-	if (InRenderType.Contains(EPVRenderType::Bones))
-	{
-		return EPVVisualizationMode::Bones;
-	}
-	if (InRenderType.Contains(EPVRenderType::PointData))
-	{
-		return EPVVisualizationMode::PointData;
-	}
-
-	return EPVVisualizationMode::PointData;
-}
-
 TArray<EPVRenderType> VisualizationModeToRenderModes(EPVVisualizationMode InMode, TArray<EPVRenderType> DefautlSettings = TArray<EPVRenderType>{})
 {
 	switch (InMode)
@@ -717,6 +691,9 @@ TArray<EPVRenderType> VisualizationModeToRenderModes(EPVVisualizationMode InMode
 
 	case EPVVisualizationMode::PointData:
 		return {EPVRenderType::PointData};
+
+	case EPVVisualizationMode::PointDataLeafProxy:
+		return {EPVRenderType::PointData, EPVRenderType::Leaf};
 
 	case EPVVisualizationMode::BonesMesh:
 		return {EPVRenderType::Bones, EPVRenderType::Mesh};

@@ -765,4 +765,12 @@ PV_DEFINE_ATTRIBUTE(BoneId, int32, AttributeNames::BoneIdStr, GroupNames::BonesG
 // VerticesGroup
 PV_DEFINE_ATTRIBUTE(VerticesPointIds, int32, AttributeNames::VertexPointIdsStr, GroupNames::VerticesGroupStr);
 
+// Leaf Meta Attributes (one element per plant; carries the leaf static mesh soft-object path)
+PV_DEFINE_ATTRIBUTE(LeafMeshPath, FString, AttributeNames::LeafMeshPathStr, GroupNames::LeafProxyMetaGroupStr);
+
+// Leaves Attributes (one element per leaf instance; stores the final-cycle spawn transform)
+PV_DEFINE_ATTRIBUTE(LeafPosition, FVector3f, AttributeNames::PointPositionStr, GroupNames::LeafProxyGroupStr);
+PV_DEFINE_ATTRIBUTE(LeafRotation, FVector4f, AttributeNames::LeafRotationStr, GroupNames::LeafProxyGroupStr);
+PV_DEFINE_ATTRIBUTE(LeafScale, float, AttributeNames::PointScaleStr, GroupNames::LeafProxyGroupStr);
+
 };
