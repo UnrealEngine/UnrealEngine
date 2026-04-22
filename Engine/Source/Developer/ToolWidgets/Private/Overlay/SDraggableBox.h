@@ -25,7 +25,7 @@ class SDraggableBox : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SDraggableBox)
-		: _IsDraggable(true)
+		: _Draggable(true)
 		, _DragOverridesCenterAlignment(false)
 		, _Resizable(EResizeEdges::None)
 		, _ResizeHandleThickness(5.f)
@@ -34,7 +34,7 @@ public:
 	SLATE_DEFAULT_SLOT(FArguments, Content)
 
 	/** Whether this widget should be allowed to be dragged. */
-	SLATE_ATTRIBUTE(bool, IsDraggable)
+	SLATE_ATTRIBUTE(bool, Draggable)
 
 	/** Whether this widget can override center alignment when dragged. */
 	SLATE_ATTRIBUTE(bool, DragOverridesCenterAlignment)
@@ -85,7 +85,7 @@ protected:
 private:
 
 	/** Whether this widget should be allowed to be dragged. */
-	TAttribute<bool> IsDraggableAttr;
+	TAttribute<bool> DraggableAttr;
 
 	/** Whether this widget can override center alignment when dragged. */
 	TAttribute<bool> DragOverridesCenterAlignmentAttr;
