@@ -40,13 +40,6 @@ void UMLDeformerGeomCacheModel::PostLoad()
 	#endif
 }
 
-void UMLDeformerGeomCacheModel::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UMLDeformerGeomCacheModel::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
@@ -136,33 +129,7 @@ void UMLDeformerGeomCacheModel::SampleGroundTruthPositionsAtFrame(int32 FrameInd
 
 void UMLDeformerGeomCacheModel::SampleGroundTruthPositions(float SampleTime, TArray<FVector3f>& OutPositions)
 {
-	const UMLDeformerGeomCacheVizSettings* GeomCacheVizSettings = GetGeomCacheVizSettings();
-	check(GeomCacheVizSettings);
-
-	UGeometryCache* GeomCache = GeomCacheVizSettings->GetTestGroundTruth();
-	if (GeomCache == nullptr)
-	{
-		OutPositions.Reset();
-		return;
-	}
-
-	if (MeshMappings.IsEmpty())
-	{
-		TArray<FString> FailedImportedMeshNames;
-		TArray<FString> VertexMisMatchNames;
-		UE::MLDeformer::GenerateGeomCacheMeshMappings(GetSkeletalMesh(), GeomCache, MeshMappings, FailedImportedMeshNames, VertexMisMatchNames, /**bSuppressLog*/true);
-	}
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	UE::MLDeformer::SampleGeomCachePositions(
-		0,
-		SampleTime,
-		MeshMappings,
-		GetSkeletalMesh(),
-		GeomCache,
-		GetAlignmentTransform(),
-		OutPositions);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+	OutPositions.Reset();
 }
 
 #endif

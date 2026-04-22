@@ -652,20 +652,6 @@ int32 UNeuralMorphNetwork::GetNumOutputs() const
 	return GetNumMainOutputs() + GetNumGroupOutputs();
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-UNeuralMorphMLP* UNeuralMorphNetwork::GetMainMLP() const
-{
-	return nullptr;
-}
-
-UNeuralMorphMLP* UNeuralMorphNetwork::GetGroupMLP() const
-{
-	return nullptr;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 UE::NNE::IModelCPU* UNeuralMorphNetwork::GetMainModel() const
 {
 	return MainModel.Get();

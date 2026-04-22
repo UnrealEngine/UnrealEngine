@@ -199,12 +199,6 @@ bool UMLDeformerTrainingModel::SampleNextFrame()
 	return false;
 }
 
-bool UMLDeformerTrainingModel::SampleFrame(int32 Index)
-{
-	UE_LOGF(LogMLDeformer, Warning, "Please use UMLDeformerTrainingModel::NextSample() instead.");
-	return false;
-}
-
 void UMLDeformerTrainingModel::SetDeviceList(const TArray<FString>& DeviceNames, int32 PreferredDeviceIndex)
 {
 	UMLDeformerModel* Model = EditorModel->GetModel();

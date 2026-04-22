@@ -82,9 +82,6 @@ namespace UE::MLDeformer
 		 */
 		UE_API void ApplyBoneToMask(int32 SkeletonBoneIndex, TArrayView<float> MaskBuffer);
 
-		UE_DEPRECATED(5.4, "Please use the RecursiveAddBoneToMaskUpwards that doesn't take the VirtualParentTable as parameter.")
-		UE_API void RecursiveAddBoneToMaskUpwards(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, int32 MaxHierarchyDepth, const TArray<int32>& VirtualParentTable, TArray<int32>& OutBonesAdded, int32 CurHierarchyDepth = 0);
-
 		/**
 		 * Recursively add bone masks for this bone and its parents.
 		 * The number of parents is controlled by the MaxHierarchyDepth.
@@ -96,9 +93,6 @@ namespace UE::MLDeformer
 		 */
 		UE_API void RecursiveAddBoneToMaskUpwards(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, int32 MaxHierarchyDepth, TArray<int32>& OutBonesAdded, int32 CurHierarchyDepth = 0);
 
-		UE_DEPRECATED(5.4, "Please use the RecursiveAddBoneToMaskDownwards that doesn't take the VirtualParentTable as parameter.")
-		UE_API void RecursiveAddBoneToMaskDownwards(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, int32 MaxHierarchyDepth, const TArray<int32>& VirtualParentTable, TArray<int32>& OutBonesAdded, int32 CurHierarchyDepth = 0);
-
 		/**
 		 * Recursively add bone masks for this bone and its children.
 		 * The number of child steps down the hierarchy is controlled by the MaxHierarchyDepth.
@@ -109,43 +103,6 @@ namespace UE::MLDeformer
 		 * @param CurHierarchyDepth The current recursive hierarchy depth. This is used to track how deep we are when moving down the hierarchy. A value of 1 means we are currently adding a child node of the initial bone.
 		 */
 		UE_API void RecursiveAddBoneToMaskDownwards(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, int32 MaxHierarchyDepth, TArray<int32>& OutBonesAdded, int32 CurHierarchyDepth = 0);
-
-		/**
-		 * Add any required bone to the mask.
-		 * For example when we have finger bones that are not included in the bone inputs to the ML model, we still have to add those to the mask of the closest bone that is included (likely the hand or lower arm).
-		 * With closest we mean the closest up the hierarchy chain (traversing to the parent and the parent's parent, etc). We call those virtual parents in this context.
-		 * @param RefSkel The reference skeleton used for indexing and to get the hierarchy information from.
-		 * @param SkeletonBoneIndex The bone index to fill the mask for.
-		 * @param VirtualParentTable The table of virtual parents. This lets us know that we also have to add say the finger bone vertices to the mask of the hand in our example described above.
-		 * @param OutBonesAdded The list of bones we added to the mask. This list can contain items already. Bones that are already in the list won't be added to the mask again.
-		 */
-		UE_DEPRECATED(5.4, "This method will be removed.")
-		UE_API void AddRequiredBones(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, const TArray<int32>& VirtualParentTable, TArray<int32>& OutBonesAdded);
-
-		/**
-		 * Find the virtual parent for a given bone.
-		 * For more information see the BuildVirtualParentTable method.
-		 * @param RefSkel The reference skeleton.
-		 * @param BoneIndex The index of the bone in the reference skeleton to get the virtual parent for.
-		 * @param IncludedBoneNames The list of bones that the ML Deformer model uses as inputs.
-		 * @return The bone index that is the virtual parent for the specified bone. This can point to itself in case it is in the included bone names list.
-		 * @see BuildVirtualParentTable.
-		 */
-		UE_DEPRECATED(5.4, "This method will be removed.")
-		UE_API int32 FindVirtualParentIndex(const FReferenceSkeleton& RefSkel, int32 BoneIndex, const TArray<FName>& IncludedBoneNames) const;
-
-		/**
-		 * Build a mapping table that tells us the virtual parent for each bone in the ref skeleton.
-		 * For example if we have finger bones that are not in the ML Deformer inputs, we try to find the closest parent bone in the hierarchy.
-		 * So for the fingers this might be the hand bone. The vertices touched by the fingers will then be added to the mask of the hand bone.
-		 * The table works like this: "Table[FingerBoneIndex] == HandBoneIndex". When the bone is inside the bone input list of the ML Deformer, it will
-		 * just return itself, and not its parent bone. Basically it just tells us to which bone's mask to write to for this specific bone.
-		 * @param RefSkel The reference skeleton.
-		 * @param IncludedBoneNames The names of the bones that are inputs to the ML model.
-		 * @return Returns a mapping array with the length of number of bones in the reference skeleton. Each array element contains a bone index inside the reference skeleton as well.
-		 */
-		UE_DEPRECATED(5.4, "This method will be removed.")
-		UE_API TArray<int32> BuildVirtualParentTable(const FReferenceSkeleton& RefSkel, const TArray<FName>& IncludedBoneNames) const;
 
 		/**
 		 * Apply the mask info to the mask buffer of floats.
@@ -194,33 +151,6 @@ namespace UE::MLDeformer
 		 * @param MorphTargets The morph targets to calculate the errors and order for.
 		 */
 		UE_API void UpdateMorphErrorValues(TArrayView<UMorphTarget*> MorphTargets);
-
-		/**
-		 * Calculate the normals for a given morph target.
-		 * This method is deprecated, please use the one that takes more parameters instead.
-		 * @param LOD The LOD level.
-		 * @param SkelMesh The skeletal mesh to get the mesh data from.
-		 * @param Deltas The per vertex deltas. The number of elements in this array is NumMorphTargets * NumImportedVertices.
-		 * @param BaseVertexPositions The positions of the base/neutral mesh, basically the unskinned vertices.
-		 * @param BaseNormals The normals of the base mesh.
-		 * @param OutDeltaNormals The array that we will write the generated normals to. This will automatically be resized by this method.
-		 */
-		UE_DEPRECATED(5.3, "Please use the CalcMorphTargetNormals method that takes more parameters.")
-		UE_API virtual void CalcMorphTargetNormals(int32 LOD, USkeletalMesh* SkelMesh, int32 MorphTargetIndex, TArrayView<const FVector3f> Deltas, TArrayView<const FVector3f> BaseVertexPositions, TArrayView<FVector3f> BaseNormals, TArray<FVector3f>& OutDeltaNormals);
-
-		UE_DEPRECATED(5.5, "Please use the CalcMorphTaretNormals that takes an array named GlobalMaskWeights.")
-		UE_API virtual void CalcMorphTargetNormals(
-			int32 LOD,
-			const USkeletalMesh* SkelMesh,
-			int32 MorphTargetIndex,
-			const TArrayView<const FVector3f> Deltas,
-			const TArrayView<const FVector3f> BaseVertexPositions,
-			const TArrayView<const FVector3f> BaseNormals,
-			const TArrayView<const int32> ImportedVertexToRenderVertexMapping,
-			const FColorVertexBuffer& ColorBuffer,
-			EMLDeformerMaskChannel MaskChannel,
-			bool bInvertGlobalMaskChannel,
-			TArray<FVector3f>& OutDeltaNormals);
 
 		/**
 		 * Calculate the delta normals for a given morph target.
@@ -322,9 +252,6 @@ namespace UE::MLDeformer
 		 * @return Returns true if this vertex should be included in the morph target, or false if it has been filtered out based on the provided delta threshold.
 		 */
 		UE_API bool ProcessVertexDelta(FVector3f& OutScaledDelta, FVector3f& OutScaledDeltaNormal, const FVector3f RawDelta, const FVector3f RawDeltaNormal, float DeltaThreshold, float MorphMaskWeight, float GlobalMaskWeight) const;
-
-		UE_DEPRECATED(5.5, "Please use the CalcGlobalMaskWeights method instead")
-		UE_API float CalcGlobalMaskWeight(int32 RenderVertexIndex, const FColorVertexBuffer& ColorBuffer, EMLDeformerMaskChannel MaskChannel, bool bInvertMaskChannel) const;
 
 		/**
 		 * Calculate the global mask weight for a specific render vertex, using a color buffer and specified mask channel settings.

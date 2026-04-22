@@ -78,16 +78,6 @@ namespace UE::MLDeformer
 	 */
 	MLDEFORMERFRAMEWORK_API void GenerateGeomCacheMeshMappings(USkeletalMesh* SkelMesh, UGeometryCache* GeomCache, TArray<FMLDeformerGeomCacheMeshMapping>& OutMeshMappings, TArray<FString>& OutFailedImportedMeshNames, TArray<FString>& OutVertexMisMatchNames, bool bSuppressLog = false);
 
-	UE_DEPRECATED(5.5, "Please use SampleGeomCachePositionsAtFrame instead.")
-	MLDEFORMERFRAMEWORK_API void SampleGeomCachePositions(
-		int32 InLODIndex,
-		float InSampleTime,
-		const TArray<FMLDeformerGeomCacheMeshMapping>& InMeshMappings,
-		const USkeletalMesh* InSkelMesh,
-		const UGeometryCache* InGeometryCache,
-		const FTransform& InAlignmentTransform,
-		TArray<FVector3f>& OutPositions);
-
 	/**
 	 * Sample the vertex position data of a geometry cache, at a given time stamp.
 	 * This basically allows you to sample ground truth or training target vertex positions.

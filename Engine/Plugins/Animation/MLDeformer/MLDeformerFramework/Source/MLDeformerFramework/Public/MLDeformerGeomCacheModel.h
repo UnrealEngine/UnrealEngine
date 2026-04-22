@@ -32,8 +32,6 @@ public:
 	// UObject overrides.
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	// ~END UObject overrides.
 
 	// UMLDeformerModel overrides.
@@ -54,30 +52,6 @@ public:
 #endif
 
 #if WITH_EDITORONLY_DATA
-	/** 
-	 * Get the geometry cache that represents the target deformation.
-	 * This is our training target.
-	 * @return A pointer to the geometry cache, in read-only mode.
-	 */
-	UE_DEPRECATED(5.4, "This method will be removed. Please use GetTrainingInputAnims() instead.")
-	const UGeometryCache* GetGeometryCache() const			{ return nullptr; }
-
-	/** 
-	 * Get the geometry cache that represents the target deformation.
-	 * This is our training target.
-	 * @return A pointer to the geometry cache.
-	 */
-	UE_DEPRECATED(5.4, "This method will be removed. Please use GetTrainingInputAnims() instead.")
-	UGeometryCache* GetGeometryCache()						{ return nullptr; }
-
-	/**
-	 * Set the geometry cache object to use for training.
-	 * Keep in mind that the editor still needs to handle a change of this property for things to be initialized correctly.
-	 * @param GeomCache The geometry cache to use for training.
-	 */
-	UE_DEPRECATED(5.4, "This method will be removed. Please use GetTrainingInputAnims() instead.")
-	void SetGeometryCache(UGeometryCache* GeomCache)		{}
-
 	/**
 	 * Get the mapping between geometry cache tracks and meshes inside the skeletal mesh.
 	 * This lets us know what parts of the skeletal mesh are related to what geometry cache tracks.
@@ -89,10 +63,6 @@ public:
 
 	TArray<FMLDeformerGeomCacheTrainingInputAnim>& GetTrainingInputAnims()							{ return TrainingInputAnims; }
 	const TArray<FMLDeformerGeomCacheTrainingInputAnim>& GetTrainingInputAnims() const				{ return TrainingInputAnims; }
-
-	// Get property names.
-	UE_DEPRECATED(5.4, "This method will be removed.")
-	static FName GetGeometryCachePropertyName()				{ return GET_MEMBER_NAME_CHECKED(UMLDeformerGeomCacheModel, GeometryCache_DEPRECATED); }
 
 	static FName GetTrainingInputAnimsPropertyName()		{ return GET_MEMBER_NAME_CHECKED(UMLDeformerGeomCacheModel, TrainingInputAnims); }
 

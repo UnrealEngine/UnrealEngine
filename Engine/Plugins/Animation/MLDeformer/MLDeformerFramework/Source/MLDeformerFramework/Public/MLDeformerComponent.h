@@ -168,9 +168,6 @@ public:
 	static FName GetDeformerAssetPropertyName()					{ return GET_MEMBER_NAME_CHECKED(UMLDeformerComponent, DeformerAsset); }
 	static FName GetWeightPropertyName()						{ return GET_MEMBER_NAME_CHECKED(UMLDeformerComponent, Weight); }
 
-	UE_DEPRECATED(5.4, "This function will be removed.")
-	static FName GetQualityLevelPropertyName()					{ return GET_MEMBER_NAME_CHECKED(UMLDeformerComponent, QualityLevel_DEPRECATED); }
-
 protected:
 	// AActorComponent overrides.
 	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
@@ -190,21 +187,9 @@ protected:
 	 */
 	UE_API void Init();
 
-	UE_DEPRECATED(5.3, "This method will be removed.")
-	void AddReleaseModelInstancesDelegate() {}
-	
-	UE_DEPRECATED(5.3, "This method will be removed.")
-	void RemoveReleaseModelInstancesDelegate() {}
-
 	UE_API void BindDelegates();
 	UE_API void UnbindDelegates();
 	UE_API void ReleaseModelInstance();
-	
-#if WITH_EDITOR
-	/** Reset the tick cycle counters. */
-	UE_DEPRECATED(5.4, "This method will be removed")
-	void ResetTickCycleCounters() {}
-#endif
 
 protected:
 #if WITH_EDITOR
@@ -227,10 +212,6 @@ protected:
 	 * You can see this as an override. You can specify this override through the SetupComponent function.
 	 */
 	TObjectPtr<USkeletalMeshComponent> SkelMeshComponent;
-
-	/** DelegateHandle for NeuralNetwork modification. This has been deprecated. */
-	UE_DEPRECATED(5.3, "This member has been deprecated.")
-	FDelegateHandle NeuralNetworkModifyDelegateHandle_DEPRECATED;
 
 	/** The delegate handle used to bind to the reinit model instance delegate handle. */
 	FDelegateHandle ReinitModelInstanceDelegateHandle;

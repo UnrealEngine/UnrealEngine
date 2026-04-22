@@ -150,10 +150,6 @@ public:
 	UE_API void UpdateAvailableDevices() const;
 
 protected:
-	/** This updates the sample deltas, curves, and bone rotations. */
-	UE_DEPRECATED(5.4, "Please use UMLDeformerTrainingModel::SampleNextFrame() instead.")
-    UE_API virtual bool SampleFrame(int32 Index);
-
 	/** Sample the next frame in the sequence of samples. */
 	UE_API virtual bool SampleNextFrame();
 

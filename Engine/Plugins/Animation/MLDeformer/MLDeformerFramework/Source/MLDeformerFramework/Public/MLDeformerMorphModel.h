@@ -45,12 +45,8 @@ public:
 	UE_API virtual bool IsReadyForFinishDestroy() override;
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	// ~END UObject overrides.
 
-	UE_DEPRECATED(5.4, "Please use the GetNumMorphTargets(LOD) instead.")
-	int32 GetNumMorphTargets() const								{ return GetNumMorphTargets(0); }
 	UE_API int32 GetNumMorphTargets(int32 LOD) const;
 	uint64 GetCompressedMorphDataSizeInBytes() const				{ return CompressedMorphDataSizeInBytes; }
 	uint64 GetUncompressedMorphDataSizeInBytes() const				{ return UncompressedMorphDataSizeInBytes; }
@@ -74,23 +70,6 @@ public:
 	void SetClampMorphTargetsWeights(bool bEnabled)					{ bClampMorphWeights = bEnabled; }
 	void SetHasOnlyEmptyMorphs(bool bOnlyEmpty)						{ bHasOnlyEmptyMorphs = bOnlyEmpty; }
 
-	UE_DEPRECATED(5.5, "Please use SetMorphCompressionLevel, with upper case L for Level.")
-	void SetMorphCompressionlevel(float Tolerance)					{ MorphCompressionLevel = Tolerance; }
-
-	UE_DEPRECATED(5.3, "Use SetMaskChannel instead.")
-	void SetWeightMask(EMLDeformerMaskChannel Channel)				{ MaskChannel = Channel; }
-
-	UE_DEPRECATED(5.2, "Please use GetMorphDeltaZeroThreshold instead.")
-	float GetMorphTargetDeltaThreshold() const						{ return MorphDeltaZeroThreshold; }
-
-	UE_DEPRECATED(5.2, "Please use SetMorphDeltaZeroThreshold instead.")
-	void SetMorphTargetDeltaThreshold(float Threshold)				{ MorphDeltaZeroThreshold = Threshold; }
-
-	UE_DEPRECATED(5.2, "Please use GetMorphCompressionLevel instead.")
-	float GetMorphTargetErrorTolerance() const						{ return MorphCompressionLevel; }
-
-	UE_DEPRECATED(5.2, "Please use SetMorphCompressionLevel instead.")
-	void SetMorphTargetErrorTolerance(float Tolerance)				{ MorphCompressionLevel = Tolerance; }
 
 	// Get property names.
 	static FName GetMorphDeltaZeroThresholdPropertyName()			{ return GET_MEMBER_NAME_CHECKED(UMLDeformerMorphModel, MorphDeltaZeroThreshold); }
@@ -106,17 +85,6 @@ public:
 	static FName GetGlobalMaskAttributePropertyName()				{ return GET_MEMBER_NAME_CHECKED(UMLDeformerMorphModel, VertexAttributeName); }
 #endif
 
-	UE_DEPRECATED(5.4, "This method will be removed.")
-	static FName GetQualityLevelsPropertyName()						{ return GET_MEMBER_NAME_CHECKED(UMLDeformerMorphModel, QualityLevels_DEPRECATED); }
-
-	UE_DEPRECATED(5.4, "This method will be removed.")
-	static FName GetNumMorphTargetsPropertyName()					{ return GET_MEMBER_NAME_CHECKED(UMLDeformerMorphModel, NumMorphTargets_DEPRECATED); }
-
-	UE_DEPRECATED(5.2, "Please use GetMorphDeltaZeroThresholdPropertyName instead.")
-	static FName GetMorphTargetDeltaThresholdPropertyName()			{ return GET_MEMBER_NAME_CHECKED(UMLDeformerMorphModel, MorphDeltaZeroThreshold); }
-
-	UE_DEPRECATED(5.2, "Please use GetMorphCompressionLevelPropertyName instead.")
-	static FName GetMorphTargetErrorTolerancePropertyName()			{ return GET_MEMBER_NAME_CHECKED(UMLDeformerMorphModel, MorphCompressionLevel); }
 
 	/** Update the statistics properties of this model. */
 	UE_API virtual void UpdateStatistics();
@@ -192,8 +160,6 @@ public:
 	 * These values are used to estimate the importance levels of the morph targets.
 	 * @see SetMorphTargetsMaxWeights.
 	 */
-	UE_DEPRECATED(5.4, "This method will be removed, use GetMorphTargetsMinMaxWeights instead, and take the max of the absolute value of both min and max.")
-	TArrayView<const float> GetMorphTargetMaxWeights() const { return TArrayView<const float>(); }
 
 	/**
 	 * Get the min and max morph target weight values that we seen on the output of the training data set.
@@ -230,8 +196,6 @@ public:
 	/**
 	 * Get the morph target set.
 	 */
-	UE_DEPRECATED(5.4, "This method has been deprecated, please use the GetMorphTargetSet that takes a LOD level parameter.")
-	TSharedPtr<FExternalMorphSet> GetMorphTargetSet() const				{ return MorphTargetSet_DEPRECATED; }
 	TSharedPtr<FExternalMorphSet> GetMorphTargetSet(int32 LOD) const	{ return MorphTargetSets.IsValidIndex(LOD) ? MorphTargetSets[LOD] : TSharedPtr<FExternalMorphSet>(); }
 
 	/** Get the number of LOD levels that we have deltas for. */
@@ -264,20 +228,6 @@ public:
 	UE_API TArrayView<const int32> GetMorphTargetErrorOrder() const;
 
 	/**
-	 * Get the quality levels.
-	 * @return An array view of the quality levels.
-	 */
-	UE_DEPRECATED(5.4, "This method will be removed.")
-	UE_API TArrayView<const FMLDeformerMorphModelQualityLevel> GetQualityLevels() const;
-
-	/**
-	 * Get the quality levels, with access to modify the quality levels.
-	 * @return The array containing the quality levels.
-	 */
-	UE_DEPRECATED(5.4, "This method will be removed.")
-	UE_API TArray<FMLDeformerMorphModelQualityLevel>& GetQualityLevelsArray();
-	
-	/**
 	 * Get the estimated error that disabling a specific morph target would introduce.
 	 * This error is represented in units, so in cm.
 	 * @param MorphIndex The morph target index to get the error for.
@@ -293,18 +243,12 @@ public:
 	 */
 	UE_API void SetMorphTargetError(int32 MorphIndex, float Error);
 
-	UE_DEPRECATED(5.4, "Please use the GetNumActiveMorphsForLOD.")
-	UE_API int32 GetNumActiveMorphs(int32 QualityLevel) const;
-
 #if WITH_EDITORONLY_DATA
 	/** Get the name of the attribute used for the global mask. */
 	UE_API FName GetGlobalMaskAttributeName() const;
 #endif
 
 private:
-	/** The compressed morph target data, ready for the GPU. */
-	TSharedPtr<FExternalMorphSet> MorphTargetSet_DEPRECATED;
-
 	/** A morph target set for each LOD. The number of LODs that have a morph target set can be smaller than the number of LOD levels in the Skeletal Mesh, but should never be larger. */
 	TArray<TSharedPtr<FExternalMorphSet>> MorphTargetSets;
 
