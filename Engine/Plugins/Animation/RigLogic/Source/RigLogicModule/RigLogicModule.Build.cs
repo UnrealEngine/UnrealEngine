@@ -45,7 +45,7 @@ namespace UnrealBuildTool.Rules
 				|| Target.Platform == UnrealTargetPlatform.Mac)
 			{
 				// Desktop x86/x64 - Float by default, everything else defaults to half-floats
-				if (Target.Architecture != UnrealArch.Arm64)
+				if (!Target.Architectures.Contains(UnrealArch.Arm64))
 				{
 					bDefaultHalfFloats = false;
 				}
