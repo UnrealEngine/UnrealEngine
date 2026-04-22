@@ -169,6 +169,7 @@ protected:
 
 	bool ShouldBeginPendingToolActivation(const FPointerEvent& InPointerEvent) const;
 	void ResetPendingToolActivation();
+	void ResetControllerDragTargetForToolOwnership();
 
 	void UpdateScrubHoveredKeys();
 

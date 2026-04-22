@@ -633,7 +633,9 @@ void FToolableTimelineKeySelection::SyncKeySelectionToCurveEditor()
 			continue;
 		}
 
-		CurveEditorSelection.Add(Pair.Key, ECurvePointType::Key, *SelectedHandles);
+		// The selection was just cleared, so "Toggle" behaves like "Add" here while still
+		// bumping the selection serial / change broadcast under suppression.
+		CurveEditorSelection.Toggle(Pair.Key, ECurvePointType::Key, *SelectedHandles);
 	}
 }
 
