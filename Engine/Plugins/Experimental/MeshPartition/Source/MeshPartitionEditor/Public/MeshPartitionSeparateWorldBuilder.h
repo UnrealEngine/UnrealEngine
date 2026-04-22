@@ -24,17 +24,20 @@ struct FSeparateWorldBuilder
 	// Execute queued compiled section builds
 	void Tick();
 
+	// Clears all pending compiled section builds requests.
+	void ClearRequests();
+
 private:
 	void InitializeToBuildOutOfWorldPackage(const FString& InWorldPackageName);
 	void BuildCompiledSectionMesh(MeshPartition::ACompiledSection* InCompiledSection, FName InBuildVariantName);
+	void TeardownBuilderWorld();
 
 	// Current package used as a container for the separate world
 	UPROPERTY()
 	TObjectPtr<UPackage> BuilderPackage;
 
-	// Currently loaded world
 	UPROPERTY()
-	TObjectPtr<UWorld> World;
+	TObjectPtr<UWorld> BuilderWorld;
 
 	UPROPERTY()
 	TArray<TWeakObjectPtr<MeshPartition::ACompiledSection>> CompiledSectionsToBuild;

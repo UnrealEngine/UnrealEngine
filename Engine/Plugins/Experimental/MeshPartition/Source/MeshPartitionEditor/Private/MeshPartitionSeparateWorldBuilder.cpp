@@ -18,9 +18,23 @@
 #include "MaterialCache/MaterialCache.h"
 #include "UObject/Package.h"
 #include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "WorldPartition/WorldPartitionHandle.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
+#include "WorldPartition/WorldPartitionLevelHelper.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
+#include "Misc/PackagePath.h"
+#include "Editor/EditorEngine.h"
+#include "WorldPartition/DataLayer/WorldDataLayers.h"
+#include "WorldPartition/ContentBundle/ContentBundlePaths.h"
+#include "UObject/UObjectGlobalsInternal.h"
+#include "LevelInstance/LevelInstanceActor.h"
+#include "LevelInstance/LevelInstanceSubsystem.h"
+#include "Engine/LevelStreaming.h"
+#include "WorldPartition/ActorDescContainerInstance.h"
+#include "WorldPartition/WorldPartitionRuntimeCell.h"
+
+extern UNREALED_API UEditorEngine* GEditor;
 
 static TAutoConsoleVariable<bool> CVarFillModifiersToProcess(
 	TEXT("MeshPartition.SeparateWorldBuilder.FillModifiersToProcess"),
@@ -69,12 +83,38 @@ struct FCachedModifierGroupBuild
 	TMap<FIntVector, TSharedPtr<const FMeshData>> CellMeshes;		// Keyed by absolute world-space grid coordinate
 	FModifierGroup ModifierGroup;
 	FGuid ModifiersHash;										// Computed once on cache miss, reused for subsequent siblings
-	TSet<FWorldPartitionReference> ActorRefs;			// Keeps modifier actors loaded while cache is alive
 };
 
 struct FModifierGroupBuildCache
 {
 	TMap<FModifierGroupBuildCacheKey, FCachedModifierGroupBuild> Entries;
+};
+
+// Resolver that remaps modifier paths from the editor world package to the transient
+// BuilderPackage so that ResolveModifierPtrs finds the instanced actors loaded there.
+class FBuilderPackageModifierResolver : public MeshPartition::IModifierResolver
+{
+public:
+	FBuilderPackageModifierResolver(FName InOriginalPackageName, FName InBuilderPackageName)
+		: OriginalPackageName(InOriginalPackageName)
+		, BuilderPackageName(InBuilderPackageName)
+	{}
+
+	virtual MeshPartition::UModifierComponent* ResolveModifier(const MeshPartition::FModifierDesc& ModifierDesc) override
+	{
+		FSoftObjectPath RemappedPath = ModifierDesc.ModifierPath;
+		FName OldPackageName = RemappedPath.GetAssetPath().GetPackageName();
+		if (OldPackageName == OriginalPackageName)
+		{
+			RemappedPath.RemapPackage(OldPackageName, BuilderPackageName);
+		}
+		UObject* Resolved = RemappedPath.ResolveObject();
+		return Cast<MeshPartition::UModifierComponent>(Resolved);
+	}
+
+private:
+	FName OriginalPackageName;
+	FName BuilderPackageName;
 };
 
 namespace MeshPartitionSeparateWorldBuilderLocals
@@ -117,7 +157,6 @@ void ApplyGridCellToSection(ACompiledSection*					InCompiledSection,
 FCachedModifierGroupBuild* SplitAndCacheGridBuild(const FCompiledSectionBuildInfo&				InBuildInfo,
 												  const FBuildTaskHandle&						InTaskHandle,
 												  FModifierGroup&&								InModifierGroup,
-												  TSet<FWorldPartitionReference>&&				InActorRefs,
 												  FModifierGroupBuildCache&						InCache)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::SeparateWorldBuilder::SplitAndCacheGridBuild);
@@ -160,10 +199,315 @@ FCachedModifierGroupBuild* SplitAndCacheGridBuild(const FCompiledSectionBuildInf
 
 	NewCache.ModifierGroup = MoveTemp(InModifierGroup);
 	NewCache.ModifiersHash = InBuildInfo.ModifiersHash;
-	NewCache.ActorRefs = MoveTemp(InActorRefs);
 
 	FModifierGroupBuildCacheKey CacheKey{InBuildInfo.MegaMeshGUID, InBuildInfo.BuildVariantName, InBuildInfo.BaseModifierPaths};
 	return &InCache.Entries.Add(CacheKey, MoveTemp(NewCache));
+}
+
+// Walks every level-instance child container under InEditorWorldPartition and appends an
+// FWorldPartitionRuntimeCellObjectMapping for each non-ALevelInstance actor desc.
+static void GatherLevelInstanceActorMappings(
+	UWorldPartition*                                 InEditorWorldPartition,
+	FName                                            InOriginalPackageName,
+	TArray<FWorldPartitionRuntimeCellObjectMapping>& InOutActorPackagesToLoad)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::SeparateWorldBuilder::GatherLevelInstanceActorMappings);
+
+	if (InEditorWorldPartition == nullptr)
+	{
+		return;
+	}
+
+	UActorDescContainerInstance* RootContainer = InEditorWorldPartition->GetActorDescContainerInstance();
+	if (RootContainer == nullptr)
+	{
+		return;
+	}
+
+	TFunction<void(UActorDescContainerInstance*)> VisitContainer = [&](UActorDescContainerInstance* Container)
+	{
+		TSet<FGuid> ChildContainerActorGuids;
+		for (const TPair<FGuid, TObjectPtr<UActorDescContainerInstance>>& Child : Container->GetChildContainerInstances())
+		{
+			ChildContainerActorGuids.Add(Child.Key);
+			if (UActorDescContainerInstance* ChildContainer = Child.Value.Get())
+			{
+				VisitContainer(ChildContainer);
+			}
+		}
+
+		// Skip the root — its actors are the parent world's own actors; the caller handles those
+		// directly through AddActorToLoad.
+		if (Container == RootContainer)
+		{
+			return;
+		}
+
+		const FActorContainerID& ContainerID = Container->GetContainerID();
+		const FTransform ContainerTransform = Container->GetTransform();
+		const FName ContainerPackage = Container->GetContainerPackage();
+
+		for (UActorDescContainerInstance::TIterator<> It(Container); It; ++It)
+		{
+			FWorldPartitionActorDescInstance* DescInstance = *It;
+			if (DescInstance == nullptr)
+			{
+				continue;
+			}
+
+			if (ChildContainerActorGuids.Contains(DescInstance->GetGuid()))
+			{
+				continue;
+			}
+
+			// Skip nested level instances. We don't need to handle them here as they will be
+			// included in their parent's container map.
+			UClass* NativeClass = DescInstance->GetActorNativeClass();
+			if (NativeClass && NativeClass->IsChildOf(ALevelInstance::StaticClass()))
+			{
+				continue;
+			}
+			
+			// Only consider actor descs inside level instances which have modifier components:
+			bool bHasModifierComponent = false;
+			const FWorldPartitionActorDesc* ActorDesc = DescInstance->GetActorDesc();
+			for (const TUniquePtr<FWorldPartitionComponentDesc>& ComponentDesc : ActorDesc->GetComponentDescs())
+			{
+				if (!ensure(ComponentDesc.IsValid()))
+				{
+					continue;
+				}
+
+				UClass* ComponentDescClass = ComponentDesc->GetComponentNativeClass();
+				if (ComponentDescClass->IsChildOf<MeshPartition::UModifierComponent>())
+				{
+					bHasModifierComponent = true;
+					break;
+				}
+			}
+			
+			if (!bHasModifierComponent)
+			{
+				continue;
+			}
+
+			FWorldPartitionRuntimeCellObjectMapping Mapping(
+				DescInstance->GetActorPackage(),
+				FName(DescInstance->GetActorSoftPath().ToString()),
+				DescInstance->GetBaseClass(),
+				DescInstance->GetNativeClass(),
+				ContainerID,
+				ContainerTransform,
+				FTransform::Identity,
+				ContainerPackage,
+				InOriginalPackageName,
+				ContainerID.GetActorGuid(DescInstance->GetGuid()),
+				false);
+
+			TArray<FWorldPartitionRuntimeCellPropertyOverride> PropertyOverrides;
+			Container->GetPropertyOverridesForActor(ContainerID, DescInstance->GetGuid(), PropertyOverrides);
+			if (PropertyOverrides.Num())
+			{
+				Mapping.PropertyOverrides = MoveTemp(PropertyOverrides);
+			}
+
+			InOutActorPackagesToLoad.Add(MoveTemp(Mapping));
+		}
+	};
+
+	VisitContainer(RootContainer);
+}
+
+static bool LoadAndInitializeModifiers(
+	MeshPartition::FModifierGroup& InOutModifierGroup,
+	const FGuid& MeshPartitionGuid,
+	UPackage* InBuilderPackage,
+	UWorld* InBuilderWorld)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FSeparateWorldBuilder::LoadAndInitializeModifiers);
+
+	UWorld* EditorWorld = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	check(EditorWorld);
+
+	const FName OriginalPackageName = EditorWorld->GetPackage()->GetFName();
+	const FName BuilderPackageName = InBuilderPackage->GetFName();
+
+	UWorldPartition* WorldPartition = EditorWorld->GetWorldPartition();
+	if (!WorldPartition)
+	{
+		return false;
+	}
+	
+
+	// Gather actor packages for each unique modifier owner from the editor world's WorldPartition.
+	TArray<FWorldPartitionRuntimeCellObjectMapping> ActorPackagesToLoad;
+
+	auto AddActorToLoad = [WorldPartition, &OriginalPackageName, &ActorPackagesToLoad](const FGuid& ActorGuid)
+	{
+		const FWorldPartitionActorDescInstance* ActorDescInstance = WorldPartition->GetActorDescInstance(ActorGuid);
+		if (ActorDescInstance == nullptr)
+		{
+			UE_LOGF(LogMegaMeshEditor, Warning, "No actor descriptor found for modifier owner guid: %ls", *ActorGuid.ToString());
+			return;
+		}
+
+		const UActorDescContainerInstance* Container = ActorDescInstance->GetContainerInstance();
+		if (!Container)
+		{
+			UE_LOGF(LogMegaMeshEditor, Warning, "No actor descriptor container found for modifier owner guid: %ls", *ActorGuid.ToString());
+			return;
+		}
+		const FActorContainerID& ContainerID = Container->GetContainerID();
+
+		FWorldPartitionRuntimeCellObjectMapping Mapping = FWorldPartitionRuntimeCellObjectMapping(
+			ActorDescInstance->GetActorPackage(),
+			FName(ActorDescInstance->GetActorSoftPath().ToString()),
+			ActorDescInstance->GetBaseClass(),
+			ActorDescInstance->GetNativeClass(),
+			ContainerID,
+			Container->GetTransform(),
+			FTransform::Identity,
+			Container->GetPackage()->GetFName(),
+			OriginalPackageName,
+			ContainerID.GetActorGuid(ActorDescInstance->GetGuid()),
+			false
+		);
+
+		// Note: We do not need to set up any property overrides on the FWPRuntimeCellObjectMapping for actors not inside of level instances.
+
+		ActorPackagesToLoad.Add(MoveTemp(Mapping));
+	};
+
+	AddActorToLoad(MeshPartitionGuid);
+
+	TSet<FGuid> SeenOwnerGuids;
+	SeenOwnerGuids.Add(MeshPartitionGuid);
+	for (const MeshPartition::FModifierDesc& ModifierDesc : InOutModifierGroup.AllModifierDescs())
+	{
+		bool bAlreadyAdded = false;
+		SeenOwnerGuids.Add(ModifierDesc.OwnerGuid, &bAlreadyAdded);
+		if (bAlreadyAdded)
+		{
+			continue;
+		}
+
+		AddActorToLoad(ModifierDesc.OwnerGuid);
+	}
+
+	// Remap the package and into the BuilderPackage so they are instanced and loaded actors resolve under our transient world.
+	FLinkerInstancingContext InstancingContext;
+	InstancingContext.SetSoftObjectPathRemappingEnabled(false);
+	InstancingContext.AddPackageMapping(OriginalPackageName, BuilderPackageName);
+
+	GatherLevelInstanceActorMappings(WorldPartition, OriginalPackageName, ActorPackagesToLoad);
+
+	for (const FWorldPartitionRuntimeCellObjectMapping& Mapping : ActorPackagesToLoad)
+	{
+		if (ContentBundlePaths::IsAContentBundlePath(Mapping.ContainerPackage.ToString()) ||
+			FExternalDataLayerHelper::IsExternalDataLayerPath(Mapping.ContainerPackage.ToString()))
+		{
+			check(Mapping.ContainerPackage != Mapping.WorldPackage);
+			if (InstancingContext.RemapPackage(Mapping.ContainerPackage) == Mapping.ContainerPackage)
+			{
+				InstancingContext.AddPackageMapping(Mapping.ContainerPackage, BuilderPackageName);
+			}
+		}
+	}
+
+	// Load actors with DestLevel=nullptr so the helper leaves each actor in its instanced external package.
+	// Without this, the actors would load into the main world package and end up getting trashed on subsequent loads.
+	// This mirrors what happens during streaming generation.
+	TArray<int32> AsyncLoadIDs;
+	FWorldPartitionLevelHelper::FPackageReferencer PackageReferencer;
+
+	FWorldPartitionLevelHelper::LoadActors(
+		FWorldPartitionLevelHelper::FLoadActorsParams()
+			.SetOuterWorld(InBuilderWorld)
+			.SetDestLevel(nullptr)
+			.SetActorPackages(ActorPackagesToLoad)
+			.SetPackageReferencer(&PackageReferencer)
+			.SetLoadAsync(true, &AsyncLoadIDs)
+			.SetCompletionCallback([](bool) {})
+			.SetInstancingContext(MoveTemp(InstancingContext)));
+
+	FlushAsyncLoading(AsyncLoadIDs);
+
+	// Migrate loaded actors from their instanced external packages into the builder world's persistent level.
+	// Collapses the external packages and trashes them when empty.
+	TArray<UPackage*> ModifiedPackages;
+	FWorldPartitionLevelHelper::MoveExternalActorsToLevel(ActorPackagesToLoad, InBuilderWorld->PersistentLevel, ModifiedPackages);
+
+	// UpdateWorldComponents allows component registration which is required to initialize modifier components to a valid state (eg. ComponentToWorld transform).
+	InBuilderWorld->UpdateWorldComponents(false, true);
+
+	AMeshPartition* BuilderMeshPartition = nullptr;
+	for (AMeshPartition* MeshPartition : TActorRange<AMeshPartition>(InBuilderWorld))
+	{
+		if (MeshPartition->GetActorGuid() == MeshPartitionGuid)
+		{
+			BuilderMeshPartition = MeshPartition;
+			break;
+		}
+	}
+	
+	if (!ensure(BuilderMeshPartition && InBuilderWorld->PersistentLevel))
+	{
+		return false;
+	}
+
+	// Discover modifiers that came in from level-instance actors.
+	// Those actors are now in BuilderWorld->PersistentLevel because GatherLevelInstanceActorMappings added them to
+	// ActorPackagesToLoad above. Walk them here and add their modifiers into the group.
+	{
+		TConstArrayView<FName> ModifierTypePriorities = BuilderMeshPartition->GetMeshPartitionDefinition()
+			? BuilderMeshPartition->GetMeshPartitionDefinition()->GetModifierTypePriorities()
+			: TConstArrayView<FName>();
+
+		const FBox BaseBounds = InOutModifierGroup.ComputeBaseBounds();
+
+		for (AActor* Actor : InBuilderWorld->PersistentLevel->Actors)
+		{
+			if (Actor == nullptr)
+			{
+				continue;
+			}
+			
+			TInlineComponentArray<MeshPartition::UModifierComponent*> ActorModifiers(Actor);
+			for (MeshPartition::UModifierComponent* Modifier : ActorModifiers)
+			{
+				// All modifiers must point to the same affected mesh partition, otherwise they would not have been loaded.
+				// Since their affected mesh partition pointer is currently assigned to the mesh partition in the PIE world,
+				// (or null in the case of modifiers in level instances), reassign it here so we are in a consistent world state.
+				Modifier->SetAffectedMeshPartition(BuilderMeshPartition);
+				
+				if (!Modifier->IntersectsAnyBounds({ BaseBounds }))
+				{
+					continue;
+				}
+
+				// Skip any actors which were seen in the initial loading pass. This filters the loop down to only those actors which were not in the modifier group initially.
+				// These can only be the ones loaded from level instances.
+				if (!SeenOwnerGuids.Contains(Actor->GetActorGuid()))
+				{
+					if (Modifier->IsBase())
+					{
+						UE_LOGF(LogMegaMeshEditor, Warning, "Modifier %ls on actor %ls is a BaseModifier and will be ignored; base modifiers are not supported inside level instances.",
+							*Modifier->GetName(), *Actor->GetName());
+						continue;
+					}
+					InOutModifierGroup.AddModifierSorted(ModifierTypePriorities, *Modifier);
+				}
+			}
+		}
+	}
+
+	CastChecked<UMeshPartitionEditorComponent>(BuilderMeshPartition->GetMeshPartitionComponent())->UpdateModifierList();
+
+	InOutModifierGroup.SetModifierResolver(MakeShared<FBuilderPackageModifierResolver>(OriginalPackageName, BuilderPackageName));
+	InOutModifierGroup.RemoveDisabledModifiers();
+	InOutModifierGroup.ProgressToState(MeshPartition::FModifierGroup::EState::ModifiersResolved);
+
+	return true;
 }
 
 } // namespace MeshPartitionSeparateWorldBuilderLocals
@@ -176,62 +520,45 @@ void FSeparateWorldBuilder::InitializeToBuildOutOfWorldPackage(const FString& In
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::SeparateWorldBuilder::InitializeToBuildOutOfWorldPackage);
 
-	// unload existing world if necessary
-	if (World != nullptr)
-	{
-		FString ExistingWorldPackageName = World->GetPackage()->GetPathName();
+	ensure(BuilderPackage == nullptr);
+	ensure(BuilderWorld == nullptr);
+	check(GEditor);
 
-		if (ExistingWorldPackageName != InWorldPackageName)
-		{
-			UE_LOGF(LogMegaMeshEditor, Verbose, "InitializeToBuildOutOfWorldPackage: Changing Worlds '%ls' ==> '%ls'", *ExistingWorldPackageName, *InWorldPackageName);
+	BuilderPackage = CreatePackage(TEXT("/Temp/MeshPartitionBuilderPackage"));
 
-			// delete existing world
-			World->MarkObjectsPendingKill();
-			World->DestroyWorld(false);
-			World->RemoveFromRoot();
-			World = nullptr;
+	UWorld* EditorWorld = GEditor->GetEditorWorldContext().World();
+		
+	// Create a World + PersistentLevel inside the BuilderPackage so the actor outer
+	// chain (Package.WorldName:PersistentLevel.ActorName) resolves during loading.
+	UWorld::InitializationValues IVS;
+	IVS.InitializeScenes(false)
+		.CreateWorldPartition(true)
+		.AllowAudioPlayback(false)
+		.RequiresHitProxies(false)
+		.CreatePhysicsScene(false)
+		.CreateNavigation(false)
+		.CreateAISystem(false)
+		.ShouldSimulatePhysics(false)
+		.EnableTraceCollision(false)
+		.CreateFXSystem(false);
+	BuilderWorld = UWorld::CreateWorld(EWorldType::Inactive, /*bInformEngineOfWorld*/false, *InWorldPackageName, BuilderPackage, /*bAddToRoot*/false, EditorWorld->GetFeatureLevel(), &IVS, /*bInSkipInitWorld*/false);
+	BuilderWorld->SetFlags(RF_Public | RF_Transient);
 
-			// ensure it will be garbage collected when we are done...
-			// TODO: we might want to run our own GC as by default GC only runs at PIE transition / save / load in editor
-			check(!BuilderPackage->HasAllFlags(EObjectFlags::RF_MarkAsRootSet));
-		}
-		else
-		{
-			UE_LOGF(LogMegaMeshEditor, Verbose, "InitializeToBuildOutOfWorldPackage: Using Existing World '%ls' == '%ls'", *ExistingWorldPackageName, *InWorldPackageName);
-		}
-	}
-	else
-	{
-		UE_LOGF(LogMegaMeshEditor, Verbose, "InitializeToBuildOutOfWorldPackage: Loading New World '%ls'", *InWorldPackageName);
-	}
+	FWorldContext& WorldContext = GEngine->CreateNewWorldContext(EWorldType::Inactive);
+	WorldContext.SetCurrentWorld(BuilderWorld);
+}
 
-	if (BuilderPackage == nullptr)
-	{
-		BuilderPackage = CreatePackage(TEXT("/Temp/MeshPartitionBuilderPackage"));
-	}
+void FSeparateWorldBuilder::TeardownBuilderWorld()
+{
+	BuilderWorld->DestroyWorld(false /*bBroadcastWorldDestroyedEvent*/);
+	GEngine->DestroyWorldContext(BuilderWorld);
 
-	ensure(BuilderPackage);
+	TrashObject(BuilderPackage);
 
-	if (World == nullptr)
-	{
-		const TCHAR* LongPackageName = *InWorldPackageName;
-		ELoadFlags LoadFlags = (ELoadFlags)
-				( ELoadFlags::LOAD_None
-				| ELoadFlags::LOAD_NoWarn
-				| ELoadFlags::LOAD_EditorOnly
-				| ELoadFlags::LOAD_DisableCompileOnLoad);
-		FArchive* ReaderArchive = nullptr;
-		FLinkerInstancingContext* LinkerInstancingContext = nullptr;
-		UPackage* MapPackage = LoadPackage(BuilderPackage, LongPackageName, LoadFlags, ReaderArchive, LinkerInstancingContext);
+	BuilderPackage = nullptr;
+	BuilderWorld = nullptr;
 
-		check(MapPackage);
-
-		World = UWorld::FindWorldInPackage(MapPackage);
-
-		check(!World->IsPlayInEditor());
-	}
-
-	ensure(World);
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 }
 
 void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSection* InCompiledSection, FName InBuildVariantName)
@@ -253,10 +580,11 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 
 	MeshPartition::FCompiledSectionBuildInfo BuildInfo = InCompiledSection->GetBuildInfo();
 
-	// Fix PIE paths early so that all downstream uses (cache keys, modifier group building)
-	// operate on consistent editor-world paths.
+	// Fix PIE paths early so that all downstream uses (cache keys, modifier group building,
+	// and world naming) operate on consistent editor-world paths.
 	{
 		MeshPartition::EditorUtils::FPIEPathFixer& PIEPathFixer = UMeshPartitionEditorSubsystem::GetPIEPathFixer();
+		PIEPathFixer.FixInPlace(BuildInfo.MegaMeshPath);
 		for (FSoftObjectPath& ModifierPath : BuildInfo.BaseModifierPaths)
 		{
 			PIEPathFixer.FixInPlace(ModifierPath);
@@ -352,22 +680,15 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 
 	MeshPartition::FModifierGroup ModifierGroup = Descriptors->BuildModifierGroupForBaseModifierPaths(BuildInfo.BaseModifierPaths);
 
-	auto OnActorLoaded = [](AActor* InActor, bool bInIsInLevelInstance)
-		{
-			// In the commandlet build path we just record the actor refs to ensure they are not GCed while we are working.
-			// As this path is synchronous currently, it's not necessary,
-		};
-
-	auto OnModifierLoaded = [](MeshPartition::UModifierComponent* InModifier, bool bInIsInLevelInstance)
-		{
-			InModifier->InitializeModifier();
-		};
-
-	TSet<FWorldPartitionReference> ActorRefs;
-
+	if (!ensure(BuildInfo.MegaMeshPath.IsValid()))
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::SeparateWorldBuilder::LoadModifiers);
-		WorldPartitionHelpers::LoadAllRelevantMegaMeshActors(ModifierGroup, MeshPartitionActor, ActorRefs, OnActorLoaded, OnModifierLoaded);
+		return;
+	}
+
+	bool bAllModifiersLoaded = MeshPartitionSeparateWorldBuilderLocals::LoadAndInitializeModifiers(ModifierGroup, BuildInfo.MegaMeshGUID, BuilderPackage, BuilderWorld);
+	if (!bAllModifiersLoaded)
+	{
+		return;
 	}
 
 	FGuid GroupHash = ModifierGroup.UpdateAndComputeModifierGroupHash();
@@ -380,7 +701,7 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 	MeshPartition::FBuilderSettings BuilderSettings;
 	{
 		BuilderSettings.BuildType = MeshPartition::EBuildType::CompiledSection;
-		BuilderSettings.Transform = FTransform::Identity;
+		BuilderSettings.Transform = MeshPartitionActor->GetActorTransform();
 
 		// Fill out modifiers to process
 		BuilderSettings.ModifiersToProcess.Empty();
@@ -406,8 +727,8 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 		BuilderSettings.bRecomputeTangents = false;		// not yet supported
 		BuilderSettings.bCacheResult = true;
 		BuilderSettings.bBuildSpatial = false;
-		BuilderSettings.bAllowDDCRead = true;			// Should builds with these settings be allowed to use the DDC cache to avoid processing.
-		BuilderSettings.bAllowDDCWrite = true;			// Should builds produced with these settings be allowed to store their results in DDC.
+		BuilderSettings.bAllowDDCRead = false;			// Should builds with these settings be allowed to use the DDC cache to avoid processing.
+		BuilderSettings.bAllowDDCWrite = false;			// Should builds produced with these settings be allowed to store their results in DDC.
 		BuilderSettings.TexcoordGenerationOptions = FChannelCollectionUVLayoutOptions::GetFromDefinition(Definition);
 		// Choose the higher quality layout method for compiled sections
 		BuilderSettings.TexcoordGenerationOptions->UVLayoutMethod = EChannelCollectionUVLayoutMethod::ReferenceBoxProject;
@@ -418,12 +739,10 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 		BuilderSettings.ChannelRenderSettings.Emplace(MoveTemp(ChannelRenderSettings));
 	}
 
-	const bool bAllowDDC = false;
-	MeshPartition::FBuildTaskHandle TaskHandle;
-
+	constexpr bool bShouldEverAllowDDC = true;
+	MeshPartition::FBuildTaskHandle TaskHandle = Builder->Build(BuilderSettings, ModifierGroup, bShouldEverAllowDDC); 
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::SeparateWorldBuilder::BuildMesh);
-		TaskHandle = Builder->Build(BuilderSettings, ModifierGroup, bAllowDDC);
+		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::SeparateWorldBuilder::BlockOnBuild);
 		TaskHandle.Wait();
 	}
 
@@ -432,7 +751,7 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 	// --- Grid-split: split mesh, cache, and apply the requested cell ---
 	if (BuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid)
 	{
-		FCachedModifierGroupBuild* CachedBuild = MeshPartitionSeparateWorldBuilderLocals::SplitAndCacheGridBuild(BuildInfo, TaskHandle, MoveTemp(ModifierGroup), MoveTemp(ActorRefs), *GroupBuildCache);
+		FCachedModifierGroupBuild* CachedBuild = MeshPartitionSeparateWorldBuilderLocals::SplitAndCacheGridBuild(BuildInfo, TaskHandle, MoveTemp(ModifierGroup), *GroupBuildCache);
 
 		if (CachedBuild != nullptr)
 		{
@@ -502,10 +821,12 @@ void FSeparateWorldBuilder::Tick()
 				// TODO: we should ideally sort requests to avoid changing worlds as much as possible..
 				// this could be terrible if requests are coming from multiple worlds simultaneously.
 				// For now it should be ok as we generally work on one world at a time.
-				InitializeToBuildOutOfWorldPackage(MeshPartitionPath.GetAssetPath().ToString());
+				InitializeToBuildOutOfWorldPackage(MeshPartitionPath.GetAssetPath().GetAssetName().ToString());
 
 				FName BuildVariantName = CompiledSection->GetBuildInfo().BuildVariantName;
 				BuildCompiledSectionMesh(CompiledSection, BuildVariantName);
+
+				TeardownBuilderWorld();
 			}
 		}
 
@@ -519,6 +840,11 @@ void FSeparateWorldBuilder::Tick()
 	{
 		GroupBuildCache->Entries.Empty();
 	}
+}
+
+void FSeparateWorldBuilder::ClearRequests()
+{
+	CompiledSectionsToBuild.Empty();
 }
 
 FSeparateWorldBuilder::~FSeparateWorldBuilder()
