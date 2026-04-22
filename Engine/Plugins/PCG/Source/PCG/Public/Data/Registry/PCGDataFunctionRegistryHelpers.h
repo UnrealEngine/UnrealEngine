@@ -25,6 +25,7 @@ struct FPCGActorMeshParsingContext
 
 	// Attribute pointers - null means that attribute will not be written
 	FPCGMetadataAttribute<FSoftObjectPath>* MeshAttribute = nullptr;
+	FPCGMetadataAttribute<FSoftObjectPath>* SkeletalMeshAttribute = nullptr;
 	FPCGMetadataAttribute<FSoftObjectPath>* MaterialAttribute = nullptr;
 	FPCGMetadataAttribute<int64>* ActorIndexAttribute = nullptr;
 	FPCGMetadataAttribute<int64>* ParentIndexAttribute = nullptr;
@@ -45,7 +46,7 @@ struct FPCGActorMeshParsingContext
 	TSet<FName>* SanitizedAttributeNames = nullptr;
 
 	// Processing flags
-	bool bOnlyStaticMeshComponents = false; // restricts to SMC/ISMC only when true (LevelToAsset behavior)
+	bool bOnlyMeshComponents = false; // restricts to SMC/ISMC/SKMC/ISKMC only when true (LevelToAsset behavior)
 	bool bIgnorePCGCreatedComponents = false;
 
 	/**
@@ -57,8 +58,8 @@ struct FPCGActorMeshParsingContext
 
 	/**
 	 * Parses the primitive components of InActor and writes points into PointData.
-	 * For UStaticMeshComponent/UInstancedStaticMeshComponent, creates one point per mesh instance.
-	 * For other UPrimitiveComponent types (when bOnlyStaticMeshComponents is false), creates a single
+	 * For UStaticMeshComponent/UInstancedStaticMeshComponent/USkinnedMeshComponent/UInstancedSkinnedMeshComponent, creates one point per mesh instance.
+	 * For other UPrimitiveComponent types (when bOnlyMeshComponents is false), creates a single
 	 * point at the component transform using the component's local bounds.
 	 * Returns the number of points added.
 	 */
