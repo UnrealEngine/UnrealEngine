@@ -1,0 +1,33 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DeveloperSettings.h"
+#include "DNACommon.h"
+#include "DNAImportSettings.generated.h"
+
+/**
+ * Project-level settings for DNA asset import defaults.
+ * Allows teams to configure default MaxLOD and MinLOD per-platform values
+ * that will be applied to every newly imported DNA asset.
+ */
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, defaultconfig, meta=(DisplayName="RigLogic DNA Import"))
+class UDNAImportSettings : public UDeveloperSettings
+{
+	GENERATED_BODY()
+
+public:
+	RIGLOGICEDITOR_API UDNAImportSettings();
+
+	/**
+	 * Default LOD configuration applied to every newly imported DNA asset.
+	 * Set MaxLODPerPlatform / MinLODPerPlatform here to pre-fill those fields
+	 * for each platform (e.g., Android, PS5, XSX) without touching existing assets.
+	 *
+	 * Reimporting existing assets will preserve their current LOD settings.
+	 * Only affects new imports going forward.
+	 */
+	UPROPERTY(EditAnywhere, config, Category="Import Defaults")
+	FDNAConfig DefaultDNAConfig;
+};
