@@ -874,8 +874,16 @@ int32 FKeyRenderer::Draw(const FKeyBatchParameters& Params, const FGeometry& All
 		}
 		else if (bHovered)
 		{
-			KeyDrawParams.BorderTint = PaintArgs.HoveredKeyFillColor;
-			KeyDrawParams.FillTint = PaintArgs.HoveredKeyFillColor;
+			FLinearColor HoveredKeyFillColor = PaintArgs.HoveredKeyFillColor;
+
+			if (PaintArgs.bBlendHoveredKeyColorWithBaseKeyColor)
+			{
+				const float ClampedBlendFactor = FMath::Clamp(PaintArgs.HoveredKeyBlendFactor, 0.f, 1.f);
+				HoveredKeyFillColor = FLinearColor::LerpUsingHSV(KeyDrawParams.FillTint, PaintArgs.HoveredKeyFillColor, ClampedBlendFactor);
+			}
+
+			KeyDrawParams.BorderTint = HoveredKeyFillColor;
+			KeyDrawParams.FillTint = HoveredKeyFillColor;
 		}
 
 		// Color keys with overlaps with a red border
