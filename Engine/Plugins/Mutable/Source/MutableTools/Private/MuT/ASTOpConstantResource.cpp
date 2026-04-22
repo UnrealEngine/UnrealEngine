@@ -292,7 +292,7 @@ namespace UE::Mutable::Private
 		}   
 
 		/** Adds a constant image data to a Program and returns its constant index. */
-		uint32 AddConstantImage(FProgram& Program, const TManagedPtr<const FImage>& Image, FLinkerOptions& Options)
+		uint32 AddConstantImage(FProgram& Program, const TManagedPtr<const FImage>& Image, const FSourceDataDescriptor& SourceDataDescriptor, FLinkerOptions& Options)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(AddConstantImage);
 
@@ -337,13 +337,19 @@ namespace UE::Mutable::Private
 				}
 			};
 
-			
 			// Compute number of LODs to store.
-			const int32 LODsToStore = Image->Flags & FImage::IF_CANNOT_BE_SCALED 
-					? Image->GetLODCount()
-					: FImage::GetMipmapCount(Image->GetSizeX(), Image->GetSizeY());
-
-			// If the image cannot be scaled prevent from storing LODs that are not present.
+			int32 LODsToStore = Image->GetLODCount();
+			if (SourceDataDescriptor.bNoMipmaps)
+			{
+				LODsToStore = FMath::Min(LODsToStore, 1);
+			}
+			else if (!(Image->Flags & FImage::IF_CANNOT_BE_SCALED))
+			{
+				LODsToStore = FImage::GetMipmapCount(Image->GetSizeX(), Image->GetSizeY());
+			}
+			
+			// If the image cannot be scaled or the image does not need to generate mips, 
+			// prevent from storing LODs that are not present.
 			const int32 FirstLODToStoreInTail = 
 					FMath::Min(LODsToStore, Image->DataStorage.ComputeFirstCompactedTailLOD());
 
@@ -491,7 +497,7 @@ namespace UE::Mutable::Private
 				{
 					check(!pTyped->PassthroughObject);
 
-					Args.value = AddConstantImage( Program, pTyped, *Options);
+					Args.value = AddConstantImage(Program, pTyped, SourceDataDescriptor, *Options);
 					
 					int32 DataDescIndex = Options->AdditionalData.SourceImagePerConstant.Add(SourceDataDescriptor);
 					check(DataDescIndex == Args.value);

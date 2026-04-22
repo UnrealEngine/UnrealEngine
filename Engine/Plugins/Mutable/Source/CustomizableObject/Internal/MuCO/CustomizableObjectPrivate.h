@@ -1456,6 +1456,8 @@ enum class ECustomizableObjectVersions : int32
 	SkeletalMeshConditionalSwitch,
 
 	GenerateSkeletalMesh,
+
+	SourceImageNoMipmapsSettingPreserve,
 	
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
