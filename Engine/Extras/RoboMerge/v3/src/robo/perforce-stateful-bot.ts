@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-import { ContextualLogger, NpmLogLevel } from "../common/logger";
+import { ContextualLogger, NpmLogLevel, sanitizeError } from "../common/logger";
 import { Change, PerforceContext } from "../common/perforce";
 import { BotIPC, ReconsiderArgs } from "./bot-interfaces";
 import { BlockagePauseInfo, BlockagePauseInfoMinimal } from "./status-types";
@@ -58,7 +58,7 @@ export abstract class PerforceStatefulBot implements BotIPC {
 		this.pauseState.block(blockageInfo, pauseDurationSeconds)
 
 		const info = this.pauseState.infoStr.replace(/\n/g, ' / ')
-		this.logger.info(`Blocking ${this.fullName}. ${info}. Ends ${(blockageInfo as BlockagePauseInfo).endsAt || 'never'}`)
+		this.logger.info(sanitizeError(`Blocking ${this.fullName}. ${info}. Ends ${(blockageInfo as BlockagePauseInfo).endsAt || 'never'}`))
 	}
 	unblock(reason: string) {
 		if (!this.isBlocked) {
