@@ -212,6 +212,9 @@ public:
 
 	/** Store static destruction info for the replicated object. */
 	IRISCORE_API FNetRefHandle StoreDestructionInfo(FNetRefHandle Handle, const UE::Net::FDestructionParameters& Parameters);
+
+	/** Remove static destruction info for the replicated object. */
+	IRISCORE_API void RemoveDestructionInfo(FNetRefHandle Handle);
 	
 	/** PIE package name remapping support. */
 	virtual bool RemapPathForPIE(uint32 ConnectionId, FString& Path, bool bReading) const { return false; }
@@ -679,6 +682,7 @@ private:
 
 	// Track the static objects that are destroyed so clients can be told to delete them after loading the container
 	TMap<FNetRefHandle, UE::Net::Private::FStaticDestructionInfo> StaticObjectsPendingDestroy;
+	TMap<FNetRefHandle, FNetRefHandle> DestroyedStaticObjectToDestructionInfoHandleMap;
 
 	// Objects which has object references and could be affected by garbage collection.
 	UE::Net::FNetBitArray ObjectsWithObjectReferences;
