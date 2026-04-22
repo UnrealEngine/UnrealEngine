@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Delegates/Delegate.h"
 #include "SandboxedEditingSettings.generated.h"
 
 /**
@@ -37,6 +38,13 @@ public:
 
 	static USandboxedEditingSettings* Get() { return GetMutableDefault<USandboxedEditingSettings>(); }
 
+	DECLARE_MULTICAST_DELEGATE(FOnCustomDirectoryChanged);
+	static FOnCustomDirectoryChanged OnCustomDirectoryChanged;
+
+	//~ Begin UObject Interface
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	//~ End UObject Interface
+
 	/** Should we always ask the user to persist sandbox contents when leaving a sandbox? */
 	UPROPERTY(config, EditAnywhere, Category = "Actions", meta = (DisplayName="Ask to persist when leaving the sandbox"))
 	bool bAskToPersistWhenLeavingSandbox = true;
@@ -57,8 +65,8 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Cleanup", meta = (DisplayName = "Delete Empty Sandboxes on Exit", ToolTip = "Automatically delete sandboxes with no file changes when the editor shuts down"))
 	bool bDeleteEmptySandboxesOnExit = false;
 
-	/** Optional custom directory where sandboxes are stored. Leave empty to use default location: {Project}/Intermediate/Sandboxes/. Requires editor restart to take effect. Can be overridden with -DEFAULTSANDBOXDIRECTORY command line argument. */
-	UPROPERTY(config, EditAnywhere, Category = "Storage", meta = (DisplayName = "Custom Sandbox Storage Directory", ToolTip = "Optional custom directory where sandboxes are stored. Leave empty to use default location: {Project}/Intermediate/Sandboxes/. Requires editor restart to take effect. Can be overridden with -DEFAULTSANDBOXDIRECTORY command line argument."))
+	/** Optional custom directory where sandboxes are stored. Leave empty to use default location: {Project}/Intermediate/Sandboxes/. Can be overridden with -DEFAULTSANDBOXDIRECTORY command line argument. */
+	UPROPERTY(config, EditAnywhere, Category = "Storage", meta = (DisplayName = "Custom Sandbox Storage Directory", ToolTip = "Optional custom directory where sandboxes are stored. Leave empty to use default location: {Project}/Intermediate/Sandboxes/. Can be overridden with -DEFAULTSANDBOXDIRECTORY command line argument."))
 	FDirectoryPath CustomSandboxStorageDirectory;
 };
 

@@ -47,6 +47,8 @@ FSandboxSystemModel::FSandboxSystemModel()
 	ISandboxRepository& Repository = Module.GetDefaultSandboxRepository();
 	Repository.OnSandboxesChanged().AddRaw(this, &FSandboxSystemModel::HandleSandboxesChanged);
 	Repository.OnSandboxMetaDataChanged().AddRaw(this, &FSandboxSystemModel::HandleMetaDataChanged);
+
+	USandboxedEditingSettings::OnCustomDirectoryChanged.AddRaw(this, &FSandboxSystemModel::HandleCustomDirectoryChanged);
 }
 
 FSandboxSystemModel::~FSandboxSystemModel()
@@ -69,6 +71,8 @@ FSandboxSystemModel::~FSandboxSystemModel()
 		Repository.OnSandboxesChanged().RemoveAll(this);
 		Repository.OnSandboxMetaDataChanged().RemoveAll(this);
 	}
+
+	USandboxedEditingSettings::OnCustomDirectoryChanged.RemoveAll(this);
 }
 
 bool FSandboxSystemModel::CreateNewSandbox(const FCreateSandboxArgs& InArgs)
