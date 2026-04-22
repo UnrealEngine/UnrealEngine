@@ -345,7 +345,6 @@ struct FRemoteObjectReferenceInfo
 	UObject* Object = nullptr;
 	FRemoteObjectId Id;
 	ERemoteReferenceType Type = ERemoteReferenceType::None;
-	bool bIsSubobject = false;
 };
 
 /**
@@ -565,16 +564,14 @@ public:
 			if (ObjPtr.GetResidence() == EResidence::Local)
 			{
 				Info.Object = ObjPtr.Get();
-				Info.bIsSubobject = Info.Object->IsIn(InRootObject);
 
-				if (Info.Object == InRootObject || Info.bIsSubobject || (Info.Id.GetServerId().IsValid() && Info.Id.GetServerId() != FRemoteServerId::GetLocalServerId() && !Info.Id.IsAsset()))
+				if (Info.Id.IsAsset())
 				{
-					Info.Type = ERemoteReferenceType::IdOnly;
+					Info.Type = ERemoteReferenceType::PathName;
 				}
 				else
 				{
-
-					Info.Type = ERemoteReferenceType::PathName;
+					Info.Type = ERemoteReferenceType::IdOnly;
 				}
 			}
 			else
@@ -667,10 +664,12 @@ protected:
 				}
 			}
 
-			if (Info.Type == ERemoteReferenceType::IdOnly && Info.bIsSubobject && !EnumHasAnyFlags(RemoteSerializationFlags, ERemoteObjectSerializationFlags::Resetting))
+#if DO_CHECK
+			if (Info.Type == ERemoteReferenceType::IdOnly && Object->IsIn(RootObject) && !EnumHasAnyFlags(RemoteSerializationFlags, ERemoteObjectSerializationFlags::Resetting))
 			{
 				checkf(ObjectsToSerialize.Contains(Object), TEXT("Serializing an object reference (%s) that is not in the ObjectsToSerialize list for root %s"), *GetPathNameSafe(Object), *GetPathNameSafe(RootObject));
 			}
+#endif
 		}
 	}
 
@@ -956,12 +955,14 @@ class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader
 		using namespace UE::RemoteObject::Private;
 		using namespace UE::RemoteObject::Handle;
 
+		// See FArchiveRemoteObjectWriter::GetReferenceInfo and WriteObjectReference to see what gets serialized when serializing references to objects
 		FObjectPtr NewValue;
 		ERemoteReferenceType Type;		
 		*this << Type;
 
 		if (Type != ERemoteReferenceType::None)
 		{
+			// Load serialized data first
 			FRemoteObjectId ObjId;
 			{
 				FNameIndexType IdIndex;
@@ -969,42 +970,45 @@ class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader
 				ObjId = RemoteIds[IdIndex];
 			}
 
-			bool bNeedsResolvingWithId = true;
+			FNameIndexType PathNameIndex = TNumericLimits<FNameIndexType>::Max(); // deliberatly setting to the max value to assert if something goes wrong
 			if (Type == ERemoteReferenceType::PathName)
 			{
-				FNameIndexType PathNameIndex = TNumericLimits<FNameIndexType>::Max();
 				*this << PathNameIndex;
+			}
 
-				// In some situations (like resetting an object to its archetype state) we might want to preserve
-				// references to remote objects because we might end up migrating them mid-deserialization 
-				// Overwriting them could also potentially discard any changes made to them on another server
-				if (EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::PreserveRemoteReferences) && Value.GetResidence() != EResidence::Local)
+			// In some situations (like resetting an object to its archetype state) we might want to preserve
+			// references to remote objects because we might end up migrating them mid-deserialization 
+			// Overwriting them could also potentially discard any changes made to them on another server
+			const bool bPreserveRemoteReference = (EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::PreserveRemoteReferences) && Value.GetResidence() != EResidence::Local);
+			if (!bPreserveRemoteReference)
+			{	
+				// Always try to resolve with ID first unless we explicitly don't want that or the id represents an asset
+				// otherwise we might just find an identically named object on the receiving server which has nothing to do
+				// with the referenced object from the server this object was migrated from.
+				if (!ObjId.IsAsset())
 				{
-					bNeedsResolvingWithId = false;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+					FObjectHandle Handle = FObjectHandle::FromIdNoResolve(ObjId);
+					NewValue = FObjectPtr(Handle);
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 				}
 				else
 				{
+					checkf(Type == ERemoteReferenceType::PathName, TEXT("Received an asset reference %ls without a serialized pathname"), *ObjId.ToString(ERemoteIdToStringVerbosity::Id));
+
 					// Try to resolve path name immediately as we expect the object to exist in memory.
 					UObject* Obj = ResolvedPathNameObjects[PathNameIndex];
 					if (Obj)
 					{
 						MarkAsRemoteReference(Obj);
 						NewValue = FObjectPtr(Obj);
-						bNeedsResolvingWithId = false;
+					}
+					else
+					{
+						// ResolvePathNames() should have loaded the referenced asset even if it was not present on this server so something went wrong
+						UE_LOGF(LogRemoteSerialization, Warning, "Received an asset reference %ls (%ls) but it's not currently loaded.", *ObjectData.GetPathName(PathNameIndex), *ObjId.ToString(ERemoteIdToStringVerbosity::Id));
 					}
 				}
-			}
-			if (bNeedsResolvingWithId)
-			{
-				// If the serialized reference was not found in memory or if the reference was serialized as id-only 
-				// keep it as an unresolved ObjectPtr and store a pointer to it so that we can try to resolve it after all objects have been deserialize
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-				if (!EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::PreserveRemoteReferences) || Value.GetResidence() == EResidence::Local)
-				{
-					FObjectHandle Handle = FObjectHandle::FromIdNoResolve(ObjId);
-					NewValue = FObjectPtr(Handle);
-				}
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 			}
 		}
 

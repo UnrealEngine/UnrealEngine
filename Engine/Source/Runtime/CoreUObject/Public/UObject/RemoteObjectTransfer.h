@@ -169,6 +169,14 @@ struct FRemoteObjectData
 		return FName();
 	}
 
+	/**
+	* Returns an FString representing a unique pathname based on its index the PathNames table
+	*/
+	inline FString GetPathName(FRemoteObjectTables::FNameIndexType PathNameIndex) const
+	{
+		return PathNames[PathNameIndex].ToString(Tables);
+	}
+
 	// Support for iterating over serialized object ids:
 	// 
 	// FRemoteObjectData Data;
