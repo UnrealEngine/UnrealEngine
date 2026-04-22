@@ -2,6 +2,7 @@
 
 #include "SandboxSystemModel.h"
 
+#include "AssetRegistry/IAssetRegistry.h"
 #include "AssetViewUtils.h"
 #include "Editor.h"
 #include "Containers/UnrealString.h"
@@ -16,6 +17,7 @@
 #include "ISandboxRepository.h"
 #include "Interface/ISandboxLock.h"
 #include "Misc/EngineVersion.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "SandboxedEditingSettings.h"
 #include "SandboxTagging.h"
@@ -261,9 +263,40 @@ TArray<UPackage*> FSandboxSystemModel::GetInMemoryChanges() const
 
 bool FSandboxSystemModel::RevertDirtyPackages()
 {
-	return HasActiveSandbox() && FileSandboxCore::HotReloadPackages(
-		FileSandboxCore::GetDirtyPackages()
-		);
+	TArray<UPackage*> DirtyPackages = FileSandboxCore::GetDirtyPackages();
+	if (DirtyPackages.IsEmpty())
+	{
+		return true;
+	}
+
+	TArray<UPackage*> PackagesToReload;
+	TArray<FName> PackagesToPurge;
+	IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+	for (UPackage* Package : DirtyPackages)
+	{
+		if (FPackageName::DoesPackageExist(Package->GetName()))
+		{
+			PackagesToReload.Add(Package);
+		}
+		else
+		{
+			PackagesToPurge.Add(Package->GetFName());
+			if (AssetRegistry)
+			{
+				ForEachObjectWithPackage(Package, [AssetRegistry](UObject* Object)
+				{
+					if (Object->IsAsset())
+					{
+						AssetRegistry->AssetDeleted(Object);
+					}
+					return true;
+				});
+			}
+		}
+	}
+
+	FileSandboxCore::PurgePackages(PackagesToPurge);
+	return FileSandboxCore::HotReloadPackages(PackagesToReload);
 }
 
 bool FSandboxSystemModel::SaveDirtyPackages()
