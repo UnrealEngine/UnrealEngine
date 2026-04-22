@@ -326,6 +326,9 @@ struct FWrapLayer
 	static void GetPhysicalDeviceDescriptorSizeEXT(VkDeviceSize OutSize, VkPhysicalDevice PhysicalDevice, VkDescriptorType DescriptorType) VULKAN_LAYER_BODY
 	static void WriteResourceDescriptorsEXT(VkResult Result, VkDevice Device, uint32_t ResourceCount, const VkResourceDescriptorInfoEXT* Resources, const VkHostAddressRangeEXT* Descriptors) VULKAN_LAYER_BODY
 	static void WriteSamplerDescriptorsEXT(VkResult Result, VkDevice Device, uint32_t SamplerCount, const VkSamplerCreateInfo* Samplers, const VkHostAddressRangeEXT* Descriptors) VULKAN_LAYER_BODY
+
+	static void CmdSetRenderingAttachmentLocationsKHR(VkResult Result, VkCommandBuffer CommandBuffer, const VkRenderingAttachmentLocationInfo* LocationInfo) VULKAN_LAYER_BODY
+	static void CmdSetRenderingInputAttachmentIndicesKHR(VkResult Result, VkCommandBuffer CommandBuffer, const VkRenderingInputAttachmentIndexInfo* InputAttachmentIndexInfo) VULKAN_LAYER_BODY
 };
 
 
@@ -2316,6 +2319,19 @@ namespace VulkanRHI
 		return Result;
 	}
 
+	static FORCEINLINE_DEBUGGABLE void vkCmdSetRenderingAttachmentLocationsKHR(VkCommandBuffer CommandBuffer, const VkRenderingAttachmentLocationInfo* LocationInfo)
+	{
+		FWrapLayer::CmdSetRenderingAttachmentLocationsKHR(VK_RESULT_MAX_ENUM, CommandBuffer, LocationInfo);
+		VULKANAPINAMESPACE::vkCmdSetRenderingAttachmentLocationsKHR(CommandBuffer, LocationInfo);
+		FWrapLayer::CmdSetRenderingAttachmentLocationsKHR(VK_SUCCESS, CommandBuffer, LocationInfo);
+	}
+
+	static FORCEINLINE_DEBUGGABLE void vkCmdSetRenderingInputAttachmentIndicesKHR(VkCommandBuffer CommandBuffer, const VkRenderingInputAttachmentIndexInfo* InputAttachmentIndexInfo)
+	{
+		FWrapLayer::CmdSetRenderingInputAttachmentIndicesKHR(VK_RESULT_MAX_ENUM, CommandBuffer, InputAttachmentIndexInfo);
+		VULKANAPINAMESPACE::vkCmdSetRenderingInputAttachmentIndicesKHR(CommandBuffer, InputAttachmentIndexInfo);
+		FWrapLayer::CmdSetRenderingInputAttachmentIndicesKHR(VK_SUCCESS, CommandBuffer, InputAttachmentIndexInfo);
+	}
 
 
 
