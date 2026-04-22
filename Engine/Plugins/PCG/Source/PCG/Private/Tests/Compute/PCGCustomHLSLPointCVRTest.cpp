@@ -73,7 +73,7 @@ bool FPCGCustomHLSLConditionalConstantCVRForwardingTest::RunTest(const FString& 
 	Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 	TArray<FPCGDataCollection> OutNodeData;
-	if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
 	{
 		return false;
 	}
@@ -234,7 +234,7 @@ bool FPCGCustomHLSLConstantValueRangeTest::RunTest(const FString& Parameters)
 	Runner.Graph->AddEdge(EmptyProcNode, PCGPinConstants::DefaultOutputLabel, GatherNode2, PCGPinConstants::DefaultInputLabel);
 
 	TArray<FPCGDataCollection> OutNodeData;
-	if (!Runner.Execute({ this, { GatherNode1, GatherNode2 } }, OutNodeData))
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode1, GatherNode2 } }, /*OutNodeData=*/OutNodeData))
 	{
 		return false;
 	}
@@ -431,7 +431,7 @@ bool FPCGCustomHLSLUseCVRTest::RunTest(const FString& Parameters)
 		Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 		TArray<FPCGDataCollection> OutNodeData;
-		bool bSubPassed = Runner.Execute({ this, { GatherNode } }, OutNodeData);
+		bool bSubPassed = Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData);
 		if (bSubPassed)
 		{
 			bSubPassed &= PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
@@ -476,7 +476,7 @@ bool FPCGCustomHLSLUseCVRTest::RunTest(const FString& Parameters)
 		Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 		TArray<FPCGDataCollection> OutNodeData;
-		bool bSubPassed = Runner.Execute({ this, { GatherNode } }, OutNodeData);
+		bool bSubPassed = Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData);
 		if (bSubPassed)
 		{
 			bSubPassed &= PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
@@ -522,7 +522,7 @@ bool FPCGCustomHLSLUseCVRTest::RunTest(const FString& Parameters)
 		Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 		TArray<FPCGDataCollection> OutNodeData;
-		bool bSubPassed = Runner.Execute({ this, { GatherNode } }, OutNodeData);
+		bool bSubPassed = Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData);
 		if (bSubPassed)
 		{
 			bSubPassed &= PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
@@ -580,7 +580,7 @@ bool FPCGCustomHLSLUseCVRTest::RunTest(const FString& Parameters)
 		Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 		TArray<FPCGDataCollection> OutNodeData;
-		bool bSubPassed = Runner.Execute({ this, { GatherNode } }, OutNodeData);
+		bool bSubPassed = Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData);
 		if (bSubPassed)
 		{
 			bSubPassed &= PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
@@ -628,7 +628,7 @@ bool FPCGCustomHLSLUseCVRTest::RunTest(const FString& Parameters)
 		Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 		TArray<FPCGDataCollection> OutNodeData;
-		bool bSubPassed = Runner.Execute({ this, { GatherNode } }, OutNodeData);
+		bool bSubPassed = Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData);
 		if (bSubPassed)
 		{
 			bSubPassed &= PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
@@ -676,7 +676,7 @@ bool FPCGCustomHLSLUseCVRTest::RunTest(const FString& Parameters)
 		Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 		TArray<FPCGDataCollection> OutNodeData;
-		bool bSubPassed = Runner.Execute({ this, { GatherNode } }, OutNodeData);
+		bool bSubPassed = Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData);
 		if (bSubPassed)
 		{
 			bSubPassed &= PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
@@ -713,7 +713,7 @@ bool FPCGCustomHLSLUseCVRTest::RunTest(const FString& Parameters)
 		Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 		TArray<FPCGDataCollection> OutNodeData;
-		bool bSubPassed = Runner.Execute({ this, { GatherNode } }, OutNodeData);
+		bool bSubPassed = Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData);
 		if (bSubPassed)
 		{
 			bSubPassed &= PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
@@ -767,7 +767,7 @@ bool FPCGCustomHLSLUseCVRTest::RunTest(const FString& Parameters)
 		Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 		TArray<FPCGDataCollection> OutNodeData;
-		bool bSubPassed = Runner.Execute({ this, { GatherNode } }, OutNodeData);
+		bool bSubPassed = Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData);
 		if (bSubPassed)
 		{
 			bSubPassed &= PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
@@ -813,7 +813,7 @@ bool FPCGCustomHLSLUseCVRTest::RunTest(const FString& Parameters)
 		Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 		TArray<FPCGDataCollection> OutNodeData;
-		bool bSubPassed = Runner.Execute({ this, { GatherNode } }, OutNodeData);
+		bool bSubPassed = Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData);
 		if (bSubPassed)
 		{
 			bSubPassed &= PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
@@ -870,7 +870,7 @@ bool FPCGCustomHLSLUseCVRTest::RunTest(const FString& Parameters)
 		Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 		TArray<FPCGDataCollection> OutNodeData;
-		bool bSubPassed = Runner.Execute({ this, { GatherNode } }, OutNodeData);
+		bool bSubPassed = Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData);
 		if (bSubPassed)
 		{
 			bSubPassed &= PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
@@ -924,7 +924,7 @@ bool FPCGCustomHLSLUseCVRTest::RunTest(const FString& Parameters)
 		Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 		TArray<FPCGDataCollection> OutNodeData;
-		bool bSubPassed = Runner.Execute({ this, { GatherNode } }, OutNodeData);
+		bool bSubPassed = Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData);
 		if (bSubPassed)
 		{
 			bSubPassed &= PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
@@ -989,7 +989,7 @@ bool FPCGCustomHLSLUseCVRTest::RunTest(const FString& Parameters)
 		Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 		TArray<FPCGDataCollection> OutNodeData;
-		bool bSubPassed = Runner.Execute({ this, { GatherNode } }, OutNodeData);
+		bool bSubPassed = Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData);
 		if (bSubPassed)
 		{
 			bSubPassed &= PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)

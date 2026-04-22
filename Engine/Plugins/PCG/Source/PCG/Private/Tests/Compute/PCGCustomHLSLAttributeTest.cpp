@@ -56,7 +56,7 @@ bool FPCGCustomHLSLAttributeSetDoubleValueTest::RunTest(const FString& Parameter
     Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
     TArray<FPCGDataCollection> OutNodeData;
-    if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+    if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
     {
         return false;
     }
@@ -127,7 +127,7 @@ bool FPCGCustomHLSLAttributeSetStringAttributeTest::RunTest(const FString& Param
     Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
     TArray<FPCGDataCollection> OutNodeData;
-    if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+    if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
     {
         return false;
     }
@@ -210,7 +210,7 @@ bool FPCGCustomHLSLInferredAttributeTypesTest::RunTest(const FString& Parameters
     Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
     TArray<FPCGDataCollection> OutNodeData;
-    if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+    if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
     {
         return false;
     }
@@ -292,7 +292,7 @@ bool FPCGCustomHLSLPerPinAttributeSettingsEnabledTest::RunTest(const FString& Pa
     Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
     TArray<FPCGDataCollection> OutNodeData;
-    if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+    if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
     {
         return false;
     }
@@ -369,7 +369,7 @@ bool FPCGCustomHLSLPerPinAttributeSettingsDisabledTest::RunTest(const FString& P
     Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
     TArray<FPCGDataCollection> OutNodeData;
-    if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+    if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
     {
         return false;
     }
@@ -447,7 +447,7 @@ bool FPCGCustomHLSLAttributeCreationOverlapTest::RunTest(const FString& Paramete
     Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
     TArray<FPCGDataCollection> OutNodeData;
-    if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+    if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
     {
         return false;
     }
@@ -524,7 +524,7 @@ bool FPCGCustomHLSLAuthoredAndInferredCoexistTest::RunTest(const FString& Parame
     Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
     TArray<FPCGDataCollection> OutNodeData;
-    if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+    if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
     {
         return false;
     }

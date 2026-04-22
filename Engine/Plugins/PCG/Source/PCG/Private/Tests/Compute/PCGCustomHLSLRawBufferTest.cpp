@@ -88,7 +88,7 @@ bool FPCGCustomHLSLRawBufferStoreTest::RunTest(const FString& Parameters)
 	Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 	TArray<FPCGDataCollection> OutNodeData;
-	if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
 	{
 		return false;
 	}
@@ -140,7 +140,7 @@ bool FPCGCustomHLSLRawBufferStore4Test::RunTest(const FString& Parameters)
 	Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 	TArray<FPCGDataCollection> OutNodeData;
-	if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
 	{
 		return false;
 	}
@@ -205,7 +205,7 @@ bool FPCGCustomHLSLRawBufferChainTest::RunTest(const FString& Parameters)
 	Runner.Graph->AddEdge(NodeB, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
 
 	TArray<FPCGDataCollection> OutNodeData;
-	if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
 	{
 		return false;
 	}
