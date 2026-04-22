@@ -219,7 +219,7 @@ void FMeshTerrainModeToolkit::MakeSectionedDetailsOverlayWidget()
 		];
 	
 	SAssignNew(DetailsOverlayWidget, UE::ToolWidgets::SDraggableBoxOverlay)
-		.IsDraggable(true)
+		.Draggable(true)
 		.Cursor(EMouseCursor::Default)
 		.HAlign(OverlayPosition.HAlign)
 		.VAlign(OverlayPosition.VAlign)

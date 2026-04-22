@@ -20,7 +20,7 @@ void SDraggableBoxOverlay::Construct(const FArguments& InArgs)
 	HorizontalAlignment = InArgs._HAlign;
 	VerticalAlignment = InArgs._VAlign;
 	MinimumBoxSize = InArgs._MinimumBoxSize;
-
+	
 	ChildSlot
 	[
 		SAssignNew(Container, SBox)
@@ -28,7 +28,7 @@ void SDraggableBoxOverlay::Construct(const FArguments& InArgs)
 		.VAlign(VerticalAlignment)
 		[
 			SAssignNew(DraggableBox, SDraggableBox, SharedThis(this))
-			.IsDraggable(InArgs._IsDraggable)
+			.Draggable(InArgs._Draggable)
 			.DragOverridesCenterAlignment(InArgs._DragOverridesCenterAlignment)
 			.OnUserDraggedToNewPosition(InArgs._OnUserDraggedToNewPosition)
 			.Resizable(InArgs._Resizable)

@@ -44,7 +44,7 @@ public:
 		: _HAlign(HAlign_Left)
 		, _VAlign(VAlign_Bottom)
 		, _InitialAlignmentOffset(FVector2f::ZeroVector)
-		, _IsDraggable(true)
+		, _Draggable(true)
 		, _Resizable(EResizeEdges::None)
 		, _ResizeHandleThickness(5.f)
 		, _MinimumBoxSize(FVector2f(20.f, 20.f))
@@ -57,7 +57,9 @@ public:
 	/** The initial offset this widget should have relative to HAlign and VAlign. */
 	SLATE_ARGUMENT(FVector2f, InitialAlignmentOffset)
 	/** Whether this widget should be allowed to be dragged. */
-	SLATE_ATTRIBUTE(bool, IsDraggable)
+	SLATE_ATTRIBUTE_DEPRECATED(bool, IsDraggable, 5.8, "Use Draggable instead.")
+	/** Whether this widget should be allowed to be dragged. */
+	SLATE_ATTRIBUTE(bool, Draggable)
 	/** Whether this widget can override center alignment when dragged. */
 	SLATE_ATTRIBUTE(bool, DragOverridesCenterAlignment)
 
@@ -102,9 +104,10 @@ public:
 
 	/** Gets information to restore this content's position. This is useful for saving in config files. */
 	UE_API FToolWidget_DragBoxPosition GetDragBoxPosition() const;
-	/** Sets the content's position. */
+	/** Sets the content's position. This is useful for loading a widget position saved in a config file.*/
 	UE_API void SetDragBoxPosition(const FToolWidget_DragBoxPosition& InPosition);
 	/** Restores the content position. This is useful for loading a widget position saved in a config file. */
+	UE_DEPRECATED(5.8, "Use SetDragBoxPosition instead.")
 	UE_API void RestoreFromDragBoxPosition(const FToolWidget_DragBoxPosition& InWidgetPosition);
 
 	/**

@@ -352,7 +352,7 @@ TSharedRef<SWidget> SPCGManualEditPanel::CreateOverlayWidget()
    .HAlign(HAlign_Right)
    .VAlign(VAlign_Top)
    .InitialAlignmentOffset(FVector2f(20.0f, 60.0f))
-   .IsDraggable(true)
+   .Draggable(true)
 	[
 		SNew(SBackgroundBlur)
 	   .BlurStrength(8.0f)
