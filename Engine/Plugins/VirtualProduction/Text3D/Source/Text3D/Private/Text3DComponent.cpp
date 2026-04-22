@@ -1013,6 +1013,11 @@ void UText3DComponent::OnTextRendererClassChanged()
 		return;
 	}
 
+	if (TextRenderer && TextRenderer->GetClass() == TextRendererClass && TextRenderer->GetOuter() == this)
+	{
+		return;
+	}
+
 	if (!TextRendererClass)
 	{
 		if (TextRenderer)
@@ -1049,11 +1054,6 @@ void UText3DComponent::OnTextRendererClassChanged()
 
 	if (TextRenderer)
 	{
-		if (TextRendererClass == TextRenderer->GetClass())
-		{
-			return;
-		}
-
 		OldRendererName = TextRenderer->GetFriendlyName();
 
 		TextRenderer->Clear();
@@ -1200,7 +1200,7 @@ bool UText3DComponent::BeginBuild(TNotNull<EText3DRendererFlags*> InOutFlags)
 		return true;
 	}
 
-	if (!TextRenderer || TextRenderer->GetClass() != TextRendererClass)
+	if (!TextRenderer || TextRenderer->GetClass() != TextRendererClass || TextRenderer->GetOuter() != this)
 	{
 		OnTextRendererClassChanged();
 		if (!TextRenderer)
