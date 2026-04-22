@@ -15,6 +15,11 @@
 
 #define LOCTEXT_NAMESPACE "AnimNode_PoseSearchHistoryCollector"
 
+#if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
+static bool GVarAnimPoseHistoryDebugDrawBeforeCollection = false;
+static FAutoConsoleVariableRef CVarAnimPoseHistoryDebugDrawBeforeCollection(TEXT("a.AnimNode.PoseHistory.DebugDrawBeforeCollection"), GVarAnimPoseHistoryDebugDrawBeforeCollection, TEXT("Debug Draw Pose History before collection"));
+#endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
+
 /////////////////////////////////////////////////////
 // FAnimNode_PoseSearchHistoryCollector_Base
 
@@ -60,30 +65,30 @@ void FAnimNode_PoseSearchHistoryCollector_Base::Initialize_AnyThread(const FAnim
 TArray<FBoneIndexType> FAnimNode_PoseSearchHistoryCollector_Base::GetRequiredBones(const FAnimInstanceProxy* AnimInstanceProxy) const
 {
 	check(AnimInstanceProxy);
+	return GetRequiredBones(AnimInstanceProxy->GetSkelMeshComponent());
+}
 
+TArray<FBoneIndexType> FAnimNode_PoseSearchHistoryCollector_Base::GetRequiredBones(const USkeletalMeshComponent* SkeletalMeshComponent) const
+{
 	TArray<FBoneIndexType> RequiredBones;
-	if (!CollectedBones.IsEmpty())
+	if (!CollectedBones.IsEmpty() && SkeletalMeshComponent)
 	{
-		if (const USkeletalMeshComponent* SkeletalMeshComponent = AnimInstanceProxy->GetSkelMeshComponent())
+		if (const USkinnedAsset* SkinnedAsset = SkeletalMeshComponent->GetSkinnedAsset())
 		{
-			if (const USkinnedAsset* SkinnedAsset = SkeletalMeshComponent->GetSkinnedAsset())
+			if (const USkeleton* Skeleton = SkinnedAsset->GetSkeleton())
 			{
-				if (const USkeleton* Skeleton = SkinnedAsset->GetSkeleton())
+				RequiredBones.Reserve(CollectedBones.Num());
+				for (const FBoneReference& BoneReference : CollectedBones)
 				{
-					RequiredBones.Reserve(CollectedBones.Num());
-					for (const FBoneReference& BoneReference : CollectedBones)
+					FBoneReference BoneReferenceCopy = BoneReference;
+					if (BoneReferenceCopy.Initialize(Skeleton))
 					{
-						FBoneReference BoneReferenceCopy = BoneReference;
-						if (BoneReferenceCopy.Initialize(Skeleton))
-						{
-							RequiredBones.AddUnique(BoneReferenceCopy.BoneIndex);
-						}
+						RequiredBones.AddUnique(BoneReferenceCopy.BoneIndex);
 					}
 				}
 			}
 		}
 	}
-
 	return RequiredBones;
 }
 
@@ -173,6 +178,19 @@ void FAnimNode_PoseSearchHistoryCollector::Evaluate_AnyThread(FPoseContext& Outp
 
 	if (FPoseHistory* PoseHistory = GetPoseHistoryPtr())
 	{
+#if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
+		if (GVarAnimPoseHistoryDebugDrawBeforeCollection)
+		{
+			FColor Color;
+#if WITH_EDITORONLY_DATA
+			Color = DebugColor.ToFColor(true);
+#else // WITH_EDITORONLY_DATA
+			Color = FColor::Red;
+#endif // WITH_EDITORONLY_DATA
+			PoseHistory->DebugDraw(*Output.AnimInstanceProxy, Color);
+		}
+#endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
+
 		UE::PoseSearch::FComponentSpacePoseProvider ComponentSpacePoseProvider(ComponentSpacePose);
 		PoseHistory->EvaluateComponentSpace_AnyThread(Output.AnimInstanceProxy->GetDeltaSeconds(), ComponentSpacePoseProvider, bStoreScales,
 			RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio, bNeedsReset, bCacheBones,
@@ -190,13 +208,16 @@ void FAnimNode_PoseSearchHistoryCollector::Evaluate_AnyThread(FPoseContext& Outp
 		}
 
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-		FColor Color;
+		if (!GVarAnimPoseHistoryDebugDrawBeforeCollection)
+		{
+			FColor Color;
 #if WITH_EDITORONLY_DATA
-		Color = DebugColor.ToFColor(true);
+			Color = DebugColor.ToFColor(true);
 #else // WITH_EDITORONLY_DATA
-		Color = FColor::Red;
+			Color = FColor::Red;
 #endif // WITH_EDITORONLY_DATA
-		PoseHistory->DebugDraw(*Output.AnimInstanceProxy, Color);
+			PoseHistory->DebugDraw(*Output.AnimInstanceProxy, Color);
+		}
 #endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 	}
 
@@ -252,6 +273,19 @@ void FAnimNode_PoseSearchComponentSpaceHistoryCollector::EvaluateComponentSpace_
 
 	if (FPoseHistory* PoseHistory = GetPoseHistoryPtr())
 	{
+#if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
+		if (GVarAnimPoseHistoryDebugDrawBeforeCollection)
+		{
+			FColor Color;
+#if WITH_EDITORONLY_DATA
+			Color = DebugColor.ToFColor(true);
+#else // WITH_EDITORONLY_DATA
+			Color = FColor::Red;
+#endif // WITH_EDITORONLY_DATA
+			PoseHistory->DebugDraw(*Output.AnimInstanceProxy, Color);
+		}
+#endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
+
 		UE::PoseSearch::FComponentSpacePoseProvider ComponentSpacePoseProvider(Output.Pose);
 		PoseHistory->EvaluateComponentSpace_AnyThread(Output.AnimInstanceProxy->GetDeltaSeconds(), ComponentSpacePoseProvider, bStoreScales,
 			RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio, bNeedsReset, bCacheBones,
@@ -269,13 +303,16 @@ void FAnimNode_PoseSearchComponentSpaceHistoryCollector::EvaluateComponentSpace_
 		}
 
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-		FColor Color;
+		if (!GVarAnimPoseHistoryDebugDrawBeforeCollection)
+		{
+			FColor Color;
 #if WITH_EDITORONLY_DATA
-		Color = DebugColor.ToFColor(true);
+			Color = DebugColor.ToFColor(true);
 #else // WITH_EDITORONLY_DATA
-		Color = FColor::Red;
+			Color = FColor::Red;
 #endif // WITH_EDITORONLY_DATA
-		PoseHistory->DebugDraw(*Output.AnimInstanceProxy, Color);
+			PoseHistory->DebugDraw(*Output.AnimInstanceProxy, Color);
+		}
 #endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 	}
 
