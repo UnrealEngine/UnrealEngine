@@ -15,6 +15,7 @@
 #include "HAL/PlatformMath.h"
 #include "Internationalization/Text.h"
 #include "Math/Color.h"
+#include "Misc/NotNull.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/NameTypes.h"
@@ -319,11 +320,18 @@ public:
 	/** Return true if adding/removing this node requires calling MarkBlueprintAsStructurallyModified on the Blueprint */
 	virtual bool NodeCausesStructuralBlueprintChange() const { return false; }
 
-	/** Return true if this node has a valid blueprint outer, or false otherwise.  Useful for checking validity of the node for UI list refreshes, which may operate on stale nodes for a frame until the list is refreshed */
+	/** 
+	 * Return true if this node has a valid blueprint outer, or false otherwise.
+	 * This is useful for checking validity of the node for UI list refreshes, 
+	 * which may operate on stale nodes for a frame until the list is refreshed.
+	 */
 	BLUEPRINTGRAPH_API bool HasValidBlueprint() const;
 
-	/** Get the Blueprint object to which this node belongs */
+	/** Get the Blueprint object to which this node belongs. This will return null if HasValidBlueprint is false */
 	BLUEPRINTGRAPH_API UBlueprint* GetBlueprint() const;
+
+	/** Get the Blueprint object to which this node belongs. This will assert if HasValidBlueprint is false */
+	BLUEPRINTGRAPH_API TNotNull<UBlueprint*> GetBlueprintChecked() const;
 
 	/** Get the input execution pin of this node (if one exists)*/
 	BLUEPRINTGRAPH_API UEdGraphPin* GetExecPin() const;

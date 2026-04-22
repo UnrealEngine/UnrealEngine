@@ -1653,11 +1653,16 @@ void UK2Node::ExpandSplitPins(FKismetCompilerContext& CompilerContext, UEdGraph*
 
 bool UK2Node::HasValidBlueprint() const
 {
-	// Perform an unchecked search here, so we don't crash if this is a transient node from a list refresh without a valid outer blueprint
-	return (FBlueprintEditorUtils::FindBlueprintForNode(this) != NULL);
+	// Perform an unchecked search here, so we don't crash if this is a transient node without a valid outer blueprint
+	return (FBlueprintEditorUtils::FindBlueprintForNode(this) != nullptr);
 }
 
 UBlueprint* UK2Node::GetBlueprint() const
+{
+	return FBlueprintEditorUtils::FindBlueprintForNode(this);
+}
+
+TNotNull<UBlueprint*> UK2Node::GetBlueprintChecked() const
 {
 	return FBlueprintEditorUtils::FindBlueprintForNodeChecked(this);
 }
