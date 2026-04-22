@@ -69,6 +69,18 @@ namespace Horde.Commands.Compute
 		[Description("Path to a JSON file describing the workload to execute. See ComputeRun.JsonComputeTask for structure of this document.")]
 		FileReference TaskFile { get; set; } = null!;
 
+		[CommandLine("-ContainerEngineExecutablePath=")]
+		[Description("Path to a container engine executable (e.g. /usr/bin/docker) to forward to the spawned compute worker. Only used with -Loopback.")]
+		public string? ContainerEngineExecutablePath { get; set; }
+
+		[CommandLine("-WineExecutablePath=")]
+		[Description("Path to a Wine executable to forward to the spawned compute worker. Only used with -Loopback.")]
+		public string? WineExecutablePath { get; set; }
+
+		[CommandLine("-InactivityTimeoutMs=")]
+		[Description("Maximum duration in milliseconds that the compute connection can be inactive before the agent cancels the lease. Useful for raising the watchdog when the first step of a task is a slow container image pull. Ignored with -Local and -Loopback.")]
+		public int? InactivityTimeoutMs { get; set; }
+
 		readonly IHordeClient _hordeClient;
 
 		/// <summary>
@@ -89,7 +101,12 @@ namespace Horde.Commands.Compute
 			}
 			else if (Loopback)
 			{
-				AgentComputeClient client = new AgentComputeClient(Assembly.GetExecutingAssembly().Location, 2000, logger);
+				ComputeWorkerOptions workerOptions = new()
+				{
+					ContainerEngineExecutablePath = ContainerEngineExecutablePath,
+					WineExecutablePath = WineExecutablePath,
+				};
+				AgentComputeClient client = new AgentComputeClient(Assembly.GetExecutingAssembly().Location, 2000, logger, workerOptions);
 				return await ExecuteAsync(client, logger);
 			}
 			else
@@ -120,6 +137,7 @@ namespace Horde.Commands.Compute
 				case "AES": cmr.Encryption = EpicGames.Horde.Compute.Encryption.Aes; break;
 				case "NONE": cmr.Encryption = EpicGames.Horde.Compute.Encryption.None; break;
 			}
+			cmr.InactivityTimeoutMs = InactivityTimeoutMs;
 
 			await using IComputeLease? lease = await client.TryAssignWorkerAsync(new ClusterId(ClusterId), requirements, null, cmr, null, logger, CancellationToken.None);
 			if (lease == null)

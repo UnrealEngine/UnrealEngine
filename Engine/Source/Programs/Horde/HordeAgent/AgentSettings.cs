@@ -186,7 +186,10 @@ namespace HordeAgent
 		public string? WineExecutablePath { get; set; }
 
 		/// <summary>
-		/// Path to container engine executable, such as /usr/bin/podman. If null, execution of compute workloads inside a container is disabled
+		/// Path to the container engine executable (such as /usr/bin/docker or /usr/bin/podman) used to run compute workloads inside containers.
+		/// Linux only; the configured path must be executable by the agent user.
+		/// Images referenced by tasks are auto-pulled by the engine on first use, and registry authentication is handled by the engine (not Horde).
+		/// If null, container execution of compute workloads is disabled.
 		/// </summary>
 		public string? ContainerEngineExecutablePath { get; set; }
 

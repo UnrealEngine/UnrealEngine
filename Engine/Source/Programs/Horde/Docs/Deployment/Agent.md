@@ -281,3 +281,44 @@ fi
 
 /usr/local/bin/wine64 "$@"
 ```
+
+### Linux and Containers
+
+Linux agents can execute compute tasks inside OCI containers using Docker or Podman, providing per-task
+isolation of the filesystem, PIDs, and network namespace without the overhead of a full virtual machine.
+
+To enable container execution, set the path to a container engine binary (typically `/usr/bin/docker` or
+`/usr/bin/podman`) in the [containerEngineExecutablePath](../Deployment/AgentSettings.md) configuration option.
+The path must be executable by the user that runs the agent service; for Docker, that user must usually be a
+member of the `docker` group. Images referenced by tasks are auto-pulled by the engine on first use, and
+registry authentication is the engine's concern (`docker login`, `podman login`, credential helpers, or
+equivalent). Horde does not proxy credentials.
+
+> **NOTE:** Agent capability advertisement for container execution is not yet implemented. Until that
+> follow-up lands, clients submitting container tasks must pin to a known-configured agent via `-Pool=` or an
+> explicit `-Requirements=` expression; the scheduler will not otherwise route container tasks to
+> container-capable agents.
+
+#### Reserved Environment Variables
+
+Regardless of the values a client supplies in the task's `envVars`, the agent always injects the following
+four environment variables using agent-side values:
+
+- `UE_HORDE_SHARED_DIR` - host-side shared scratch directory for the lease. When container execution is
+  enabled, this directory is bind-mounted into the container at the same path.
+- `UE_HORDE_TERMINATION_SIGNAL_FILE` - path to a file whose appearance signals the workload to shut down.
+- `UE_HORDE_CPU_COUNT` - logical CPU budget for the lease.
+- `UE_HORDE_CPU_MULTIPLIER` - CPU core multiplier applied to `UE_HORDE_CPU_COUNT`.
+
+If a client-supplied `envVars` entry collides with one of these keys, the agent's value takes precedence and
+the collision is logged at Information level (key name only, never the values). This guarantee applies to all
+compute leases, not only container leases, but is most relevant in the container context because
+`UE_HORDE_SHARED_DIR` also drives the shared-dir bind-mount into the container.
+
+#### Output Buffering
+
+Container stdout and stderr are streamed over a regular pipe rather than a pseudo-TTY. Standard
+block-buffering rules therefore apply, and long-running workloads that appear silent between flushes should
+either set a language-specific line-buffering flag (for example `PYTHONUNBUFFERED=1` for Python) or wrap their
+entrypoint with `stdbuf -oL -eL` or `unbuffer` to force line-buffered output.
+

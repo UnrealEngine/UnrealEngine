@@ -17,7 +17,7 @@ Name | Description
 `shareMountingEnabled` | `boolean`<br>Whether to mount the specified list of network shares
 `shares` | [MountNetworkShare](#mountnetworkshare)`[]`<br>List of network shares to mount
 `wineExecutablePath` | `string`<br>Path to Wine executable. If null, execution under Wine is disabled
-`containerEngineExecutablePath` | `string`<br>Path to container engine executable, such as /usr/bin/podman. If null, execution of compute workloads inside a container is disabled
+`containerEngineExecutablePath` | `string`<br>Path to the container engine executable (such as /usr/bin/docker or /usr/bin/podman) used to run compute workloads inside containers. Linux only; the configured path must be executable by the agent user. Images referenced by tasks are auto-pulled by the engine on first use, and registry authentication is handled by the engine (not Horde). If null, container execution of compute workloads is disabled.
 `writeStepOutputToLogger` | `boolean`<br>Whether to write step output to the logging device
 `enableAwsEc2Support` | `boolean`<br>Queries information about the current agent through the AWS EC2 interface
 `useLocalStorageClient` | `boolean`<br>Option to use a local storage client rather than connecting through the server. Primarily for convenience when debugging / iterating locally.
