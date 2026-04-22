@@ -192,5 +192,8 @@ UE5_RELEASE_VERSION(SplineComponentReparameterizeOnLoad, 60)
 // Add solver and fabric property support to the schema based Cloth USD importer
 UE5_RELEASE_VERSION(AddSimulationPropertySupportToClothUSDImportNodeV2, 61)
 
+// Audio section: add bRepeating property alongside legacy bLooping
+UE5_RELEASE_VERSION(AudioSectionRepeating, 62)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_RELEASE_VERSION

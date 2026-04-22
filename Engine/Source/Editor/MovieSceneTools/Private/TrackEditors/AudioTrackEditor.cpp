@@ -534,7 +534,9 @@ void FAudioThumbnail::GenerateWaveformPreview(TArray<uint8>& OutData, TRange<flo
 		float NextLookupFractionLooping = FMath::Fmod(NextLookupFraction, 1.f);
 		int32 NextLookupIndex = FMath::TruncToInt(NextLookupFractionLooping * LookupSize);
 		
-		if (!AudioSection->GetLooping() && LookupFraction > 1.f)
+		// Draw looped waveform if section is repeating or asset is natively looping
+		const bool bDrawLoopedWaveform = AudioSection->IsLoopingOrRepeating();
+		if (!bDrawLoopedWaveform && LookupFraction > 1.f)
 		{
 			break;
 		}
@@ -791,7 +793,7 @@ FAudioSection::FAudioSection( UMovieSceneSection& InSection, TWeakPtr<ISequencer
 	: Section( InSection )
 	, StoredDrawRange(TRange<float>::Empty())
 	, StoredSectionHeight(0.f)
-	, bStoredLooping(true)
+	, bStoredRepeating(true)
 	, Sequencer(InSequencer)
 	, InitialStartOffsetDuringResize(0)
 	, InitialStartTimeDuringResize(0)
@@ -891,9 +893,9 @@ FText FAudioSection::GetSectionToolTip() const
 		
 		FText BaseToolTip;
 
-		if (AudioSection->GetLooping())
+		if (AudioSection->IsRepeating())
 		{
-			BaseToolTip = FText::Format(LOCTEXT("ToolTipContentFormatLooping", "Start: {0}s\nDuration: {1}s\nLooping"),
+			BaseToolTip = FText::Format(LOCTEXT("ToolTipContentFormatRepeating", "Start: {0}s\nDuration: {1}s\nRepeating"),
 				AudioStartTime,
 				SectionDuration);
 		}
@@ -925,16 +927,16 @@ FText FAudioSection::GetSectionToolTip() const
 		}
 
 		FText LoopStateDivergenceToolTip;
-		if (AudioSection->GetLooping() == Sound->IsOneShot())
+		if (AudioSection->IsRepeating() && !AudioSection->IsSoundLoopingAsset())
 		{
-			// Section loop state does not match the underlying Sound.
-			LoopStateDivergenceToolTip = LOCTEXT("ToolTipLoopStateDivergence", "\nOverriding loop state from source content");
+			// Section repeat state does not match the underlying Sound.
+			LoopStateDivergenceToolTip = LOCTEXT("ToolTipRepeatStateDivergence", "\nRepeating non-looping content");
 		}
 
 		FText DurationDivergenceToolTip;
 		check(AudioSection->HasStartFrame());
 		check(AudioSection->HasEndFrame());
-		if (!AudioSection->GetLooping() && !Sound->IsProcedurallyGenerated())
+		if (!AudioSection->IsLoopingOrRepeating() && !Sound->IsProcedurallyGenerated())
 		{
 			const float SoundDurationInSeconds = DeriveUnloopedDuration(AudioSection);
 			if (!FMath::IsNearlyEqual(SectionDuration, SoundDurationInSeconds, SectionToSoundDurationToleranceInSeconds))
@@ -1008,7 +1010,7 @@ int32 FAudioSection::OnPaintSection( FSequencerSectionPainter& Painter ) const
 		float OffsetTime = AudioDuration - StartOffsetTime;
 		while (OffsetTime < MaxOffset)
 		{
-			float OffsetPixel = TimeToPixel->SecondsToPixel(OffsetTime);
+			float OffsetPixel = TimeToPixel->SecondsToPixel(SectionStartTime + OffsetTime);
 
 			FSlateDrawElement::MakeBox(
 				Painter.DrawElements,
@@ -1023,7 +1025,7 @@ int32 FAudioSection::OnPaintSection( FSequencerSectionPainter& Painter ) const
 
 			OffsetTime += AudioDuration;
 
-			if (!AudioSection->GetLooping())
+			if (!AudioSection->IsLoopingOrRepeating())
 			{
 				break;
 			}
@@ -1085,7 +1087,7 @@ void FAudioSection::Tick( const FGeometry& AllottedGeometry, const FGeometry& Pa
 			StoredSoundWave != SoundWave ||
 			StoredSectionHeight != GetSectionHeight(SequencerPin->GetViewModel()->GetViewDensity()) ||
 			StoredStartOffset != AudioSection->GetStartOffset() ||
-			bStoredLooping != AudioSection->GetLooping())
+			bStoredRepeating != AudioSection->IsRepeating())
 		{
 			float DisplayScale = XSize / DrawRange.Size<float>();
 
@@ -1206,7 +1208,7 @@ void FAudioSection::RegenerateWaveforms(TRange<float> DrawRange, int32 XOffset, 
 	StoredColor = ColorTint;
 	StoredStartOffset = AudioSection->GetStartOffset();
 	StoredSectionHeight = GetSectionHeight(SequencerPin->GetViewModel()->GetViewDensity());
-	bStoredLooping = AudioSection->GetLooping();
+	bStoredRepeating = AudioSection->IsRepeating();
 
 	if (DrawRange.IsDegenerate() || DrawRange.IsEmpty() || AudioSection->GetPlaybackSound() == NULL)
 	{
