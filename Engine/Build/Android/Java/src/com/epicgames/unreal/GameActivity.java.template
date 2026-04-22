@@ -3581,13 +3581,6 @@ Trace.endSection();  // WriteCache
 //$${gameActivityPostConfigRulesAdditions}$$
 //$${gameActivityFinalizeConfigRulesAdditions}$$
 
-		return !bForceGameEndWithError;
-	}
-
-	private void applyConfigRules(Map<String, String> variables, String ProjectName, String PackageName)
-	{
-		SystemInfo_DumpLog();
-
 		// check for commandline requests (non-cached!) if not Shipping
 		if (!IS_SHIPPING_CONFIG && CommandLineFlags.containsKey("crvars"))
 		{
@@ -3617,6 +3610,13 @@ Trace.endSection();  // WriteCache
 				Log.debug("crvars ignoring malformed parameter: " + pair);
 			}
 		}
+
+		return !bForceGameEndWithError;
+	}
+
+	private void applyConfigRules(Map<String, String> variables, String ProjectName, String PackageName)
+	{
+		SystemInfo_DumpLog();
 
 		boolean bUseAffinity = variables.get("useAffinity").equals("true");
 		int littleCoreMask = Integer.decode(variables.get("littleCoreMask"));
