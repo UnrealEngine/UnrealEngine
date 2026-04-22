@@ -441,7 +441,7 @@ struct FParticleOrderAsUint
 	{
 		const uint32 SortKeySignBit = 0x8000;
 		uint32 InOrderAsUint = InOrder.Encoded;
-		InOrderAsUint = (bStrictlyPositive || InOrder.IsNegative()) ? (InOrderAsUint | SortKeySignBit) : ~InOrderAsUint;
+		InOrderAsUint = (bStrictlyPositive || !InOrder.IsNegative()) ? (InOrderAsUint | SortKeySignBit) : ~InOrderAsUint;
 		OrderAsUint = bAscending ? InOrderAsUint : ~InOrderAsUint;
 		OrderAsUint &= 0xFFFF;
 		Index = InIndex;
@@ -850,7 +850,7 @@ private:
 public:
 	static int32 BuildParticleOrder(const FNiagaraGPUSortInfo& SortInfo, const FNiagaraDataBuffer& Buffer, FParticleOrderAsUint* RESTRICT ParticleOrder)
 	{
-		const uint32 SortVariableOffset = SortInfo.SortAttributeOffset & ~(1 << 31);
+		const uint32 SortVariableOffset = SortInfo.SortAttributeOffset & ~(1u << 31u);
 		const bool bSortIsHalf = SortVariableOffset != SortInfo.SortAttributeOffset;
 		const int32 NumInstances = Buffer.GetNumInstances();
 

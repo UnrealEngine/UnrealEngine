@@ -2123,8 +2123,8 @@ void UNiagaraDataInterfaceParticleRead::SetShaderParameters(const FNiagaraDataIn
 			ShaderParameters->InputIntBuffer			= FNiagaraRenderer::GetDummyIntBuffer();
 			ShaderParameters->InputHalfBuffer			= FNiagaraRenderer::GetDummyHalfBuffer();
 
-			FMemory::Memset(AttributeIndices.GetData(), 0xFF, AttributeIndices.GetTypeSize());
-			FMemory::Memset(AttributeCompressed.GetData(), 0x00, AttributeCompressed.GetTypeSize());
+			FMemory::Memset(AttributeIndices.GetData(), 0xFF, AttributeIndices.Num() * AttributeIndices.GetTypeSize());
+			FMemory::Memset(AttributeCompressed.GetData(), 0x00, AttributeCompressed.Num() * AttributeCompressed.GetTypeSize());
 		};
 
 	FNDIParticleRead_RenderInstanceData* InstanceData = DIProxy.GetRenderDataForSystem(Context.GetSystemInstanceID());

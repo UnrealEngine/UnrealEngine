@@ -70,7 +70,8 @@ namespace FNiagaraComponentSettings
 		{
 			OutSet.Emplace(Name);
 		}
-		return ExistingSet.Difference(OutSet).Num() > 0;
+
+		return ExistingSet.SymmetricDifference(OutSet).Num() > 0;
 	}
 
 	static bool ParseIntoSet(const FString& StringList, TSet<FNiagaraEmitterNameSettingsRef>& OutSet)
@@ -88,7 +89,7 @@ namespace FNiagaraComponentSettings
 				OutSet.Emplace(EmitterRef);
 			}
 		}
-		return ExistingSet.Difference(OutSet).Num() > 0;
+		return ExistingSet.SymmetricDifference(OutSet).Num() > 0;
 	}
 
 	static void UpdateScalabilityForSystems()

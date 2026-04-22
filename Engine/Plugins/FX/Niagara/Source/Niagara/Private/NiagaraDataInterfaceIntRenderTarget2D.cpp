@@ -132,8 +132,8 @@ struct FNDIIntRenderTarget2DProxy : public FNiagaraDataInterfaceProxyRW
 			Context.GetComputeDispatchInterface().MultiGPUResourceModified(Context.GetGraphBuilder(), InstanceData.TextureRHI, InstanceData.bReadThisFrame, true);
 		}
 
-		InstanceData.bWroteThisFrame = true;
-		InstanceData.bReadThisFrame = true;
+		InstanceData.bWroteThisFrame = false;
+		InstanceData.bReadThisFrame = false;
 
 #if NIAGARA_COMPUTEDEBUG_ENABLED && WITH_EDITORONLY_DATA
 		if (InstanceData.bPreviewRenderTarget && InstanceData.TransientRDGTexture)

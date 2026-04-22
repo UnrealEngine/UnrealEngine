@@ -801,7 +801,7 @@ FNiagaraVariable UNiagaraParameterCollection::CollectionParameterFromFriendlyPar
 
 FNiagaraVariable UNiagaraParameterCollection::FriendlyParameterFromCollectionParameter(const FNiagaraVariable& CollectionParameter)const
 {
-	return FNiagaraVariable(CollectionParameter.GetType(), ConditionalAddFullNamespace(CollectionParameter.GetName()));
+	return FNiagaraVariable(CollectionParameter.GetType(), FriendlyNameFromParameterName(CollectionParameter.GetName()));
 }
 
 FString UNiagaraParameterCollection::GetFullNamespace() const

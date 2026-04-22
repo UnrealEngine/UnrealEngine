@@ -144,7 +144,7 @@ void RebaseEmitters(const FVector3f& TileShift, TArrayView<FNiagaraEmitterInstan
 void RebaseDataSet(const FVector3f& TileShift, FNiagaraDataSet& DataSet, uint32 iInstance)
 {
 	FNiagaraDataBuffer* CurrentData = DataSet.GetCurrentData();
-	if (CurrentData == nullptr || iInstance < CurrentData->GetNumInstances())
+	if (CurrentData == nullptr || iInstance >= CurrentData->GetNumInstances())
 	{
 		return;
 	}

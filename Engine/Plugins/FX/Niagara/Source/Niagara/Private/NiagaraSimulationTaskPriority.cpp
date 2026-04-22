@@ -190,7 +190,7 @@ namespace NiagaraSimulationTaskPriority
 		else
 	#endif
 		{
-			const int32 TickGroupIndex = FMath::Clamp(int32(Priority), 0, (int32)UE_ARRAY_COUNT(GTickGroupPriorities) - 1);
+			const int32 TickGroupIndex = FMath::Clamp(int32(TickGroup), 0, (int32)UE_ARRAY_COUNT(GTickGroupPriorities) - 1);
 			Priority = GTickGroupPriorities[TickGroupIndex];
 		}
 		Priority = bCanOverlapTickGroups || GNoneOverlappingPriority < 0 ? Priority : GNoneOverlappingPriority;
