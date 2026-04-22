@@ -188,12 +188,11 @@ void FChaosVDMetricsViewerState::GetHistogramFilter(double& OutMin, double& OutM
 
 void FChaosVDMetricsViewerState::UpdateDataFromSettings()
 {
-	HeatmapCellMin = UChaosVDMetricsViewSettings::GetHeatmapCellMinThreshold(SelectedComplexity, SelectedMetric);
-	HeatmapCellMax = UChaosVDMetricsViewSettings::GetHeatmapCellMaxThreshold(SelectedComplexity, SelectedMetric);
-	HeatmapCellSize = UChaosVDMetricsViewSettings::GetHeatmapCellSize();
-
 	if (UChaosVDMetricsViewSettings* MetricsSettings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDMetricsViewSettings>())
 	{
+		HeatmapCellMin = MetricsSettings->GetHeatmapCellMinThreshold(SelectedComplexity, SelectedMetric);
+		HeatmapCellMax = MetricsSettings->GetHeatmapCellMaxThreshold(SelectedComplexity, SelectedMetric);
+		HeatmapCellSize = MetricsSettings->GetHeatmapCellSize();
 		HeatmapColorSettings = MetricsSettings->HeatmapColorSettings;
 	}
 }

@@ -53,8 +53,6 @@ constexpr float ThresholdPositionRatio = 0.75f;
 constexpr float MinOffsetPositionRatio = 0.2f;
 
 constexpr float ZoomDeltaScalingFactor = 8.0f;
-constexpr float HeatmapMinScale = 0.0016f;
-constexpr float HeatmapMaxScale = 0.05f;
 
 template<typename T>
 static UE::Math::TBox2<T> TransformBox2D(const UE::Math::TBox2<T>& Box, const TTransform2<T>& Transform)
@@ -282,12 +280,18 @@ void SCVDMetricsHeatmapView::BindCommands()
 
 	FUIAction FocusBoundsAction;
 	FocusBoundsAction.ExecuteAction = FExecuteAction::CreateSP(this, &SCVDMetricsHeatmapView::FocusSampleBounds);
-	FocusBoundsAction.CanExecuteAction = FCanExecuteAction::CreateSPLambda(this, [this] { return ParticleEntries && ParticleEntries->Num() > 0; });
+	FocusBoundsAction.CanExecuteAction = FCanExecuteAction::CreateSPLambda(this, [this]
+	{ 
+		return ParticleEntries && ParticleEntries->Num() > 0;
+	});
 	CommandList->MapAction(Commands.FocusBounds, FocusBoundsAction);
 
 	FUIAction TrackEditorViewAction;
 	TrackEditorViewAction.ExecuteAction = FExecuteAction::CreateSP(this, &SCVDMetricsHeatmapView::FocusEditorView);
-	TrackEditorViewAction.CanExecuteAction = FCanExecuteAction::CreateSPLambda(this, [this] { return true; });
+	TrackEditorViewAction.CanExecuteAction = FCanExecuteAction::CreateSPLambda(this, [this]
+	{ 
+		return ParticleEntries && ParticleEntries->Num() > 0;
+	});
 	CommandList->MapAction(Commands.TrackEditorView, TrackEditorViewAction);
 }
 
@@ -450,8 +454,8 @@ FReply SCVDMetricsHeatmapView::OnMouseWheel(const FGeometry& MyGeometry, const F
 		const FVector2D Position0 = State.ScreenToWorld.TransformVector(CursorLocalPosition);
 		const float Delta = 1.0f + FMath::Abs(MouseEvent.GetWheelDelta() / Private::ZoomDeltaScalingFactor);
 		State.Scale = FMath::Clamp(
-			State.Scale * (MouseEvent.GetWheelDelta() > 0 ? Delta : (1.0f / Delta)), Private::HeatmapMinScale,
-			Private::HeatmapMaxScale);
+			State.Scale * (MouseEvent.GetWheelDelta() > 0 ? Delta : (1.0f / Delta)), SCVDMetricsHeatmapState::HeatmapMinScale,
+			SCVDMetricsHeatmapState::HeatmapMaxScale);
 		UpdateTransform();
 
 		const FVector2D Position1 = State.ScreenToWorld.TransformVector(CursorLocalPosition);
@@ -569,8 +573,8 @@ int32 SCVDMetricsHeatmapView::PaintSpatialCell(
 	const int32 CellSizeW = ViewerState->GetHeatmapCellSize();
 	const float CellSizeS = State.Scale * CellSizeW;
 
-	double Top = FParticleMetricEntry::GetMetricDefaultPerAreaMax(ViewerState->GetSelectedComplexity(), ViewerState->GetSelectedMetric()) * CellSizeW * CellSizeW;
-	double Bottom = FParticleMetricEntry::GetMetricDefaultPerAreaMin(ViewerState->GetSelectedComplexity(), ViewerState->GetSelectedMetric()) * CellSizeW * CellSizeW;
+	double Top = ViewerState->GetHeatmapCellMaxThreshold() * CellSizeW * CellSizeW;
+	double Bottom = ViewerState->GetHeatmapCellMinThreshold() * CellSizeW * CellSizeW;
 
 	float Factor = FMath::Min(FMath::Max(Cell.CalculatedMetric - Bottom, 0.0) / (Top - Bottom), 1.0f);
 
@@ -605,10 +609,10 @@ int32 SCVDMetricsHeatmapView::PaintEditorView(const FGeometry& AllottedGeometry,
 
 		float FarPlane = ViewportClient->GetFarClipPlaneOverride();
 		FarPlane = FarPlane > 0 ? FarPlane : 20000;
-		float FarWidth = 2 * FarPlane * FMath::Tan(FMath::DegreesToRadians(ViewportClient->ViewFOV/2));
+		float FarWidth = 2 * FarPlane * FMath::Tan(FMath::DegreesToRadians(ViewportClient->ViewFOV / 2));
 		float FarHeight = FarWidth / ViewportClient->AspectRatio;
 
-		float VerticalFOV = FMath::Atan2(FarHeight/2,FarPlane) * 2;
+		float VerticalFOV = FMath::Atan2(FarHeight / 2,FarPlane) * 2;
 
 		FVector FarCenter = WorldLocation + Forward * FarPlane;
 
@@ -638,32 +642,27 @@ int32 SCVDMetricsHeatmapView::PaintEditorView(const FGeometry& AllottedGeometry,
 		const FSlateBrush* WhiteBrush = FAppStyle::GetBrush(TEXT("WhiteTexture"));
 
 		const FPaintGeometry SamplePointGeometry =
-			AllottedGeometry.ToPaintGeometry(PointExtents * 2.0f, FSlateLayoutTransform(EditorViewS));
+			AllottedGeometry.ToPaintGeometry(PointExtents * 2.0f, FSlateLayoutTransform(EditorViewS - PointExtents / 2));
 		FSlateDrawElement::MakeBox(
 			OutDrawElements, ++LayerId, SamplePointGeometry, WhiteBrush, ESlateDrawEffect::None, PointColor);
 
 		const FPaintGeometry PaintGeometry = AllottedGeometry.ToPaintGeometry();
 
-		const float SinH = FMath::Sin(FMath::DegreesToRadians(ViewportClient->ViewFOV/2));
-		const float CosH = FMath::Cos(FMath::DegreesToRadians(ViewportClient->ViewFOV/2));
-		const float SinV = FMath::Sin(VerticalFOV/2);
-		const float CosV = FMath::Cos(VerticalFOV/2);
-
 		const float HalfFOV = ViewportClient->ViewFOV/2;
+		const float HalfVFOV = FMath::RadiansToDegrees(VerticalFOV) / 2;
 
 		FVector LeftNorm = Forward.RotateAngleAxis((90 + HalfFOV), Up);
 		FVector RightNorm = Forward.RotateAngleAxis(-(90 + HalfFOV), Up);
 
-		FVector TopNorm = Forward.RotateAngleAxis(-(90 + VerticalFOV/2), Right);
-		FVector BottomNorm = Forward.RotateAngleAxis((90 + VerticalFOV/2), Right);
-
-		FSlateDrawElement::MakeLines(OutDrawElements, ++LayerId, PaintGeometry, { EditorViewS, FVector2f(EditorViewS.X + LeftNorm.X, EditorViewS.Y + LeftNorm.Y)}, ESlateDrawEffect::None, PointColor, false, 1.5);
+		FVector TopNorm = Forward.RotateAngleAxis(-(90 + HalfVFOV), Right);
+		FVector BottomNorm = Forward.RotateAngleAxis((90 + HalfVFOV), Right);
 
 		// Cull an edge if the two faces it is connected to both face the overhead camera or both don't face the overhead camera.
 		if ((LeftNorm.Z >= 0) != (TopNorm.Z >= 0))
 		{
 			FSlateDrawElement::MakeLines(OutDrawElements, ++LayerId, PaintGeometry, { EditorViewS, TopLeftS }, ESlateDrawEffect::None, PointColor, false, 1.5);
 		}
+
 		if ((RightNorm.Z >= 0) != (TopNorm.Z >= 0))
 		{
 			FSlateDrawElement::MakeLines(OutDrawElements, ++LayerId, PaintGeometry, { EditorViewS, TopRightS }, ESlateDrawEffect::None, PointColor, false, 1.5);
