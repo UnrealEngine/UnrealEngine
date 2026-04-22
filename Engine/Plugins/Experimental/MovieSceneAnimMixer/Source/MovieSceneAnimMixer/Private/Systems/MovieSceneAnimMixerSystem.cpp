@@ -547,8 +547,23 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 
 		if (MixerEntry->RootMotionSettings.IsSet() && !MixerEntry->bIsTransition)
 		{
-			Program->AppendTask(FAnimNextExtractRootMotionTask::Make(
-				MixerEntry->RootMotionSettings->RootMotionSource));
+			// Two reasons to skip extraction here:
+			//   (a) A legacy root motion override (SwapRootBone on the track/section) has the eval task
+			//       populate the RootTransformAttribute directly and zero the root bone, so running extract
+			//       would overwrite the correct attribute value with identity.
+			//   (b) Entries without a mixer layer are on the backwards-compat path (Animation track +
+			//       Control Rig track with the plugin enabled but no Animation Mixer track). In that
+			//       configuration, no downstream layer consumes the RootTransformAttribute, and a
+			//       subsequent pose producer like a Control Rig layer peeks the top-of-stack pose to
+			//       drive its hierarchy -- if we zero bone 0 here, the Control Rig sees an identity root
+			//       and its controls stop following the mesh.
+			const bool bEvalTaskHandledExtraction = MixerEntry->RootMotionSettings->bHasRootMotionOverride;
+			const bool bBackwardsCompat = !MixerEntry->MixerLayer.IsValid();
+			if (!bEvalTaskHandledExtraction && !bBackwardsCompat)
+			{
+				Program->AppendTask(FAnimNextExtractRootMotionTask::Make(
+					MixerEntry->RootMotionSettings->RootMotionSource));
+			}
 		}
 
 		if (!Filter.bSkipRootMotionConversion && !MixerEntry->bIsTransition)

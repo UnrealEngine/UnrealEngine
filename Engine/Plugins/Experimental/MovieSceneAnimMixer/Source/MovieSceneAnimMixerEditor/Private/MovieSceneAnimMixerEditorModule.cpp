@@ -358,8 +358,15 @@ namespace UE::MovieScene
 			}
 		}
 
-		// No layer resolved (non-mixer CR or resolver not available) -- return total offset
-		return RootMotionData->AppliedRootMotionOffset;
+		// No layer resolved. This happens for pose producers like Control Rigs running
+		// alongside an Animation track with the mixer plugin enabled but no Animation Mixer
+		// track (backwards-compat path -- no UMovieSceneAnimationMixerLayer objects exist).
+		// The Control Rig in that configuration isn't the source of the root motion -- the
+		// Animation track is -- so returning the total applied offset would cause the caller
+		// (e.g. gizmo drawing) to wrongly subtract the Animation track's offset from the
+		// Control Rig's HostingSceneComponentTransform, leaving the gizmos at the anim origin
+		// while the skeleton and actor move forward.
+		return FTransform::Identity;
 	}
 
 	void FAnimMixerBakeScope::BeginBakeScope()
