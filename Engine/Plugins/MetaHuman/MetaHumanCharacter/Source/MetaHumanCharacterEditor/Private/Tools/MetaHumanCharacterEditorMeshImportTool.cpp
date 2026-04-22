@@ -1090,8 +1090,15 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 			return FInputRayHit(OutHit.Distance);
 		}
 
-		constexpr bool bTestTarget = true;   
-		constexpr bool bTestChar = false;   
+		// Mesh hit is only used for Ctrl+RMB keypoint operations; without Ctrl let the
+		// viewport handle RMB for zooming even when the cursor is over the mesh
+		if (!FSlateApplication::Get().GetModifierKeys().IsControlDown())
+		{
+			return FInputRayHit();
+		}
+
+		constexpr bool bTestTarget = true;
+		constexpr bool bTestChar = false;
 		constexpr bool bSelectVertexId = true;
 
 		FMetaHumanTargetHitResult HitResult;
@@ -1289,24 +1296,30 @@ FInputRayHit UMetaHumanCharacterEditorMeshImportTool::CanBeginClickDragSequence(
 {
 	FHitResult OutHit;
 
-      // Check manipulators first
-      if (KeyPointsMechanic3D->HitTest(PressPos.WorldRay, OutHit))
-      {
-          return FInputRayHit(OutHit.Distance);
-      }
+	if (KeyPointsMechanic3D->HitTest(PressPos.WorldRay, OutHit))
+	{
+		return FInputRayHit(OutHit.Distance);
+	}
 
-      constexpr bool bTestTarget = false;  
-      constexpr bool bTestChar = true;
-      constexpr bool bSelectVertexId = true;
+	// Mesh hit is only used for Ctrl+LMB keypoint operations; without Ctrl let the
+	// viewport handle LMB for orbiting even when the cursor is over the mesh
+	if (!FSlateApplication::Get().GetModifierKeys().IsControlDown())
+	{
+		return FInputRayHit();
+	}
 
-      FMetaHumanTargetHitResult HitResult;
-      if (MeshTargetScene->HitTestMesh(PressPos.WorldRay, bTestTarget, bTestChar, bSelectVertexId, HitResult))
-      {
-          LastHitResult = HitResult;
-          return FInputRayHit(HitResult.HitResult.Distance);
-      }
+	constexpr bool bTestTarget = false;
+	constexpr bool bTestChar = true;
+	constexpr bool bSelectVertexId = true;
 
-      return FInputRayHit();
+	FMetaHumanTargetHitResult HitResult;
+	if (MeshTargetScene->HitTestMesh(PressPos.WorldRay, bTestTarget, bTestChar, bSelectVertexId, HitResult))
+	{
+		LastHitResult = HitResult;
+		return FInputRayHit(HitResult.HitResult.Distance);
+	}
+
+	return FInputRayHit();
 }
 
 void UMetaHumanCharacterEditorMeshImportTool::OnBeginDrag(const FRay& InRay)
