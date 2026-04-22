@@ -3882,7 +3882,9 @@ URigVMNode* URigVMController::EjectNodeFromPin(URigVMPin* InPin, bool bSetupUndo
 	URigVMNode* NodeToEject = Injection->Node;
 	URigVMPin* InputPin = Injection->InputPin;
 	URigVMPin* OutputPin = Injection->OutputPin;
-	Notify(ERigVMGraphNotifType::NodeRemoved, NodeToEject);
+	
+	URigVMLink* LinkToRemove = nullptr;
+	
 	if (Injection->bInjectedAsInput)
 	{
 		if (InputPin)
@@ -3890,7 +3892,8 @@ URigVMNode* URigVMController::EjectNodeFromPin(URigVMPin* InPin, bool bSetupUndo
 			TArray<URigVMLink*> SourceLinks = InputPin->GetSourceLinks(true);
 			if (SourceLinks.Num() > 0)
 			{
-				Notify(ERigVMGraphNotifType::LinkRemoved, SourceLinks[0]);
+				LinkToRemove = SourceLinks[0];
+				
 			}
 		}
 	}
@@ -3899,7 +3902,7 @@ URigVMNode* URigVMController::EjectNodeFromPin(URigVMPin* InPin, bool bSetupUndo
 		TArray<URigVMLink*> TargetLinks = OutputPin->GetTargetLinks(true);
 		if (TargetLinks.Num() > 0)
 		{
-			Notify(ERigVMGraphNotifType::LinkRemoved, TargetLinks[0]);
+			LinkToRemove = TargetLinks[0];
 		}
 	}
 	
@@ -3909,6 +3912,12 @@ URigVMNode* URigVMController::EjectNodeFromPin(URigVMPin* InPin, bool bSetupUndo
 	InPin->InjectionInfos.Remove(Injection);
 	InPin->IncrementVersion();
 	DestroyObject(Injection);
+	
+	Notify(ERigVMGraphNotifType::NodeRemoved, NodeToEject);
+	if (LinkToRemove)
+	{
+		Notify(ERigVMGraphNotifType::LinkRemoved, LinkToRemove);
+	}
 
 	Notify(ERigVMGraphNotifType::NodeAdded, NodeToEject);
 	if (InputPin)
@@ -19895,7 +19904,7 @@ void URigVMController::GenerateRepopulatePinLists(const FRigVMRegistry& Registry
 					{
 						RootIndex = Index;
 					}
-					if (!Pin->GetLinks().IsEmpty())
+					if (!Pin->GetLinks().IsEmpty() || !Pin->InjectionInfos.IsEmpty())
 					{
 						NodeData.bRequireRecreateLinks = true;
 						NodeData.bRequirePinStates = true;
@@ -19959,6 +19968,14 @@ void URigVMController::GenerateRepopulatePinLists(const FRigVMRegistry& Registry
 				// we also need to setup orphan pins if a pin CPP type has changed
 				if (URigVMPin* Pin = InNode->FindPin(PinPath))
 				{
+					// Preserve pin state when the pin is being recreated rather
+					// than updated in-place - injection infos are owned by the
+					// old pin UObject and would otherwise be lost.
+					if (!Pin->InjectionInfos.IsEmpty())
+					{
+						NodeData.bRequirePinStates = true;
+					}
+
 					if (!Pin->GetLinks().IsEmpty())
 					{
 						if (NodeData.bSetupOrphanPinsForThisNode)
@@ -23604,10 +23621,10 @@ bool URigVMController::RestoreLinkedPaths(
 		URigVMPin* TargetPin = Graph->FindPin(TargetPath);
 
 		URigVMLink* ExistingLink = FindLinkFromPinPathRepresentation(OriginalPinPathRepresentation, true);
-		auto OnFailedToRestoreLink = [this, Graph, ExistingLink, LinkedPath, &bSuccess](const FString& InFailureReason)
+		auto OnFailedToRestoreLink = [this, Graph, ExistingLink, LinkedPath, bSetupUndoRedo, &bSuccess](const FString& InFailureReason)
 		{
-			const URigVMPin* SourcePin = LinkedPath.GetSourcePin(Graph);
-			const URigVMPin* TargetPin = LinkedPath.GetTargetPin(Graph);
+			URigVMPin* SourcePin = LinkedPath.GetSourcePin(Graph);
+			URigVMPin* TargetPin = LinkedPath.GetTargetPin(Graph);
 
 			bool bNotify = true;
 
@@ -23628,6 +23645,39 @@ bool URigVMController::RestoreLinkedPaths(
 			if(bNotify)
 			{
 				ReportRemovedLink(LinkedPath.SourcePinPath, LinkedPath.TargetPinPath, InFailureReason);
+			}
+
+			// Capture the link's source/target node pointers before destroying it, so
+			// we can match any injection whose node was connected through this link.
+			URigVMNode* LinkSourceNode = ExistingLink ? ExistingLink->GetSourceNode() : nullptr;
+			URigVMNode* LinkTargetNode = ExistingLink ? ExistingLink->GetTargetNode() : nullptr;
+				
+			// If the failed link connected an injected node to its host pin,
+			// the injection is now orphaned - remove it (and the injected node
+			// along with it) so the graph doesn't claim a broken binding.
+			// Match by node identity: if ExistingLink was linked to Injection->Node,
+			// that injection owns the failed link and must go.
+			if(LinkedPath.bSourceNodeIsInjected && TargetPin && LinkSourceNode)
+			{
+				for(URigVMInjectionInfo* Injection : TargetPin->GetInjectedNodes())
+				{
+					if(Injection && Injection->Node == LinkSourceNode)
+					{
+						RemoveInjectedNode(TargetPin->GetPinPath(), Injection->bInjectedAsInput, bSetupUndoRedo);
+						break;
+					}
+				}
+			}
+			else if(LinkedPath.bTargetNodeIsInjected && SourcePin && LinkTargetNode)
+			{
+				for(URigVMInjectionInfo* Injection : SourcePin->GetInjectedNodes())
+				{
+					if(Injection && Injection->Node == LinkTargetNode)
+					{
+						RemoveInjectedNode(SourcePin->GetPinPath(), Injection->bInjectedAsInput, bSetupUndoRedo);
+						break;
+					}
+				}
 			}
 
 			if(ExistingLink)
