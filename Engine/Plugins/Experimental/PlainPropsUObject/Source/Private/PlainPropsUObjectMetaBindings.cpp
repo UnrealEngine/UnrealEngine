@@ -26,11 +26,6 @@ UE_DEFINE_PRIVATE_MEMBER_PTR(TObjectPtr<UStruct>, GSuperStruct, UStruct, SuperSt
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(UClass_Private)
 PP_DEFINE_PRIVATE_MEMBER_PTR(UClass, ClassDefaultObject, TObjectPtr<UObject>);
-#if PP_OVERRIDE_OBJECT_LOADING
-#if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY
-PP_DEFINE_PRIVATE_MEMBER_PTR(UStruct, ReinitializeBaseChainArray, void());
-#endif
-#endif
 PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
 
 PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FProperty_Private)
@@ -501,10 +496,8 @@ void UStructBinding::Load(UStruct& Dst, FStructLoadView Src, ECustomLoadMethod M
 
 	FMemberLoader Members(Src);
 	LoadStruct(&(Dst.*GSuperStruct), Members.GrabStruct());
-#if PP_OVERRIDE_OBJECT_LOADING
 #if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY
-	(Dst.*_ReinitializeBaseChainArray)();
-#endif
+	((FStructBaseChain*)&Dst)->ReinitializeBaseChainArray();
 #endif
 	if (Members.HasMore())
 	{
