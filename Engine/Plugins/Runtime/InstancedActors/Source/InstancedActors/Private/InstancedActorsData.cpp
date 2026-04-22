@@ -380,8 +380,9 @@ void UInstancedActorsData::CreateEntityTemplate(const AActor& ExemplarActor)
 
 	UMassSpawnerSubsystem* MassSpawnerSubsystem = UWorld::GetSubsystem<UMassSpawnerSubsystem>(GetWorld());
 	FMassEntityTemplateRegistry& TemplateRegistry = MassSpawnerSubsystem->GetMutableTemplateRegistryInstance();
-	// @todo we should have GUID per IAD and use it here.
-	const TSharedRef<FMassEntityTemplate>& FinalizedTemplate = TemplateRegistry.FindOrAddTemplate(FMassEntityTemplateIDFactory::Make(FGuid::NewGuid()), MoveTemp(ModifiedTemplate));
+	// Use the IAD's path to create the Guid, allowing reuse
+	const FGuid IADGuid = FGuid::NewDeterministicGuid(GetPathName());
+	const TSharedRef<FMassEntityTemplate>& FinalizedTemplate = TemplateRegistry.FindOrAddTemplate(FMassEntityTemplateIDFactory::Make(IADGuid), MoveTemp(ModifiedTemplate));
 	EntityTemplateID = FinalizedTemplate->GetTemplateID();
 }
 
