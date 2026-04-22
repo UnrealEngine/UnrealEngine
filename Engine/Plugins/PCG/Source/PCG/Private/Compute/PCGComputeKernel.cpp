@@ -54,6 +54,9 @@ void UPCGComputeKernel::Initialize(const FPCGComputeKernelParams& InParams)
 	ResolvedSettings = InParams.Settings;
 	SettingsPath = ResolvedSettings;
 
+	ResolvedNode = InParams.Node;
+	NodePath = ResolvedNode;
+
 	if (InParams.bLogDescriptions)
 	{
 		PCGKernelFlags |= EPCGComputeKernelFlags::LogDataDescriptions;
@@ -98,6 +101,17 @@ const UPCGSettings* UPCGComputeKernel::GetSettings() const
 	return ResolvedSettings;
 }
 
+const UPCGNode* UPCGComputeKernel::GetNode() const
+{
+	if (!ResolvedNode)
+	{
+		FGCScopeGuard Guard;
+		ResolvedNode = NodePath.Get();
+	}
+
+	return ResolvedNode;
+}
+
 bool UPCGComputeKernel::RequiresPostTLASBuildExecutionGroup() const
 {
 	return false;
@@ -109,6 +123,7 @@ void UPCGComputeKernel::AddReferencedObjects(UObject* InThis, FReferenceCollecto
 
 	UPCGComputeKernel* This = CastChecked<UPCGComputeKernel>(InThis);
 	Collector.AddReferencedObject(This->ResolvedSettings);
+	Collector.AddReferencedObject(This->ResolvedNode);
 }
 
 bool UPCGComputeKernel::AreKernelSettingsValid(FPCGContext* InContext) const
@@ -152,7 +167,7 @@ bool UPCGComputeKernel::IsKernelDataValid(FPCGContext* InContext) const
 	}
 
 	const UPCGSettings* Settings = CastChecked<UPCGSettings>(GetSettings());
-	const UPCGNode* Node = Cast<UPCGNode>(Settings->GetOuter());
+	const UPCGNode* Node = GetNode();
 	const FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext);
 	const UPCGDataBinding* DataBinding = Context->DataBinding.Get();
 
@@ -707,7 +722,7 @@ bool UPCGComputeKernel::ValidatePCGNode(TArray<FPCGKernelLogEntry>& OutLogEntrie
 		// They would require compiling two versions of the kernel graph and branching dynamically at execution time.
 		// Note, nothing currently validates that params of this nature are not overridden, so implement new overrides with caution.
 
-		const UPCGNode* Node = Cast<UPCGNode>(Settings->GetOuter());
+		const UPCGNode* Node = GetNode();
 		const UPCGPin* Pin = Node ? Node->GetInputPin(PCGPinConstants::DefaultParamsLabel) : nullptr;
 
 		if (Pin && Pin->IsConnected())
@@ -740,7 +755,7 @@ bool UPCGComputeKernel::AreInputEdgesValid(TArray<FPCGKernelLogEntry>& OutLogEnt
 {
 	bool bAllEdgesValid = true;
 
-	if (const UPCGNode* Node = Cast<UPCGNode>(GetOuter()))
+	if (const UPCGNode* Node = GetNode())
 	{
 		for (const UPCGPin* InputPin : Node->GetInputPins())
 		{
@@ -752,7 +767,7 @@ bool UPCGComputeKernel::AreInputEdgesValid(TArray<FPCGKernelLogEntry>& OutLogEnt
 			for (const UPCGEdge* InputEdge : InputPin->Edges)
 			{
 				const UPCGPin* UpstreamPin = InputEdge ? InputEdge->GetOtherPin(InputPin) : nullptr;
-				if (UpstreamPin && InputPin->GetCompatibilityWithOtherPin(UpstreamPin) != EPCGDataTypeCompatibilityResult::Compatible)
+				if (UpstreamPin && !InputPin->IsCompatible(UpstreamPin))
 				{
 #if PCG_KERNEL_LOGGING_ENABLED
 					OutLogEntries.Emplace(FText::Format(

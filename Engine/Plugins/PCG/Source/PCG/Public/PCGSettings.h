@@ -622,7 +622,11 @@ public:
 	void SetExecuteOnGPU(bool bValue) { bExecuteOnGPU = bValue; }
 
 	/** Create the GPU kernels and kernel edges that should execute for this node. */
-	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const {};
+	UE_DEPRECATED(5.8, "Override the overload that takes a UPCGNode.")
+	UE_API virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const;
+
+	/** Create the GPU kernels and kernel edges that should execute for this node. */
+	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const {}
 
 	/** Whether to display GPU execution option in node settings UI. */
 	virtual bool DisplayExecuteOnGPUSetting() const { return false; }

@@ -11,6 +11,7 @@
 #include "PCGComputeKernel.generated.h"
 
 class UPCGDataBinding;
+class UPCGNode;
 class UPCGSettings;
 struct FPCGContext;
 struct FPCGDataCollectionDesc;
@@ -65,6 +66,7 @@ struct FPCGKernelLogEntry
 struct FPCGComputeKernelParams
 {
 	const UPCGSettings* Settings = nullptr;
+	const UPCGNode* Node = nullptr;
 	bool bLogDescriptions = false;
 	/** When true, discovers GPU-overridable params and exposes them as wireable pins via an auto-created UPCGKernelParamsDataInterface. */
 	bool bRequiresOverridableParams = true;
@@ -112,6 +114,9 @@ public:
 
 	/** Gets settings for node associated with this kernel, if any. */
 	PCG_API virtual const UPCGSettings* GetSettings() const;
+
+	/** Gets the PCG node associated with this kernel, if any. Stored during compilation to avoid relying on Settings->GetOuter() which fails for settings instances. */
+	PCG_API const UPCGNode* GetNode() const;
 
 	/** Performs settings validation and returns true if this node is suitable for execution. */
 	PCG_API virtual bool AreKernelSettingsValid(FPCGContext* InContext) const;
@@ -254,6 +259,9 @@ private:
 	TSoftObjectPtr<const UPCGSettings> SettingsPath;
 
 	UPROPERTY()
+	TSoftObjectPtr<const UPCGNode> NodePath;
+
+	UPROPERTY()
 	bool bInitialized = false;
 
 	// @todo_pcg: These are a bit of a hack to avoid supporting static/compilation logging in PCGNodeVisualLogs.h
@@ -270,6 +278,7 @@ private:
 #endif
 
 	mutable TObjectPtr<const UPCGSettings> ResolvedSettings = nullptr;
+	mutable TObjectPtr<const UPCGNode> ResolvedNode = nullptr;
 };
 
 namespace PCGComputeKernel

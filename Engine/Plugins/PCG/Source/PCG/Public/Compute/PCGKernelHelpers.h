@@ -8,6 +8,7 @@
 #include "Compute/PCGComputeKernel.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 
+class UPCGNode;
 class UPCGSettings;
 
 namespace PCGKernelHelpers
@@ -15,10 +16,17 @@ namespace PCGKernelHelpers
 #if WITH_EDITOR
 	struct FCreateKernelParams
 	{
-		FCreateKernelParams(UObject* InObjectOuter, const UPCGSettings* InSettings = nullptr)
+		FCreateKernelParams(UObject* InObjectOuter, const UPCGSettings* InSettings, const UPCGNode* InNode)
 			: ObjectOuter(InObjectOuter)
 			, OwnerSettings(InSettings)
+			, OwnerNode(InNode)
 			, bDumpDataDescriptions(InSettings && InSettings->bDumpDataDescriptions)
+		{
+		}
+
+		UE_DEPRECATED(5.8, "Use the overload that takes a UPCGNode.")
+		FCreateKernelParams(UObject* InObjectOuter, const UPCGSettings* InSettings = nullptr)
+			: FCreateKernelParams(InObjectOuter, InSettings, nullptr)
 		{
 		}
 
@@ -28,6 +36,8 @@ namespace PCGKernelHelpers
 		bool bRequiresOverridableParams = true;
 
 		const UPCGSettings* OwnerSettings = nullptr;
+
+		const UPCGNode* OwnerNode = nullptr;
 
 		bool bDumpDataDescriptions = false;
 
@@ -43,6 +53,7 @@ namespace PCGKernelHelpers
 	{
 		FPCGComputeKernelParams KernelParams;
 		KernelParams.Settings = InParams.OwnerSettings;
+		KernelParams.Node = InParams.OwnerNode;
 		KernelParams.bLogDescriptions = InParams.bDumpDataDescriptions;
 		KernelParams.bRequiresOverridableParams = InParams.bRequiresOverridableParams;
 

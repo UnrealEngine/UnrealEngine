@@ -113,9 +113,9 @@ EPCGChangeType UPCGWorldRaycastElementSettings::GetChangeTypeForProperty(FProper
 	return Result;
 }
 
-void UPCGWorldRaycastElementSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
+void UPCGWorldRaycastElementSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
-	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this);
+	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this, InNode);
 
 	// Wiring is complex enough to just wire it out manually below (and node input label is not "In").
 	CreateParams.NodeInputPinsToWire.Empty();
