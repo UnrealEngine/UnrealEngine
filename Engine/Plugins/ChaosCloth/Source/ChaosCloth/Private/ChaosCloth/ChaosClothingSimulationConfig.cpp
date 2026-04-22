@@ -291,23 +291,11 @@ namespace Chaos
 
 	const Softs::FCollectionPropertyConstFacade& FClothingSimulationConfig::GetProperties(int32 LODIndex) const
 	{
-		if (bIsLegacySingleLOD)
-		{
-			return *Properties[0];
-		}
-		ensureMsgf(Properties.IsValidIndex(LODIndex), TEXT("LODIndex %d out of range [0, %d], reusing last LOD."), LODIndex, Properties.Num());
-		const int32 ClampedLODIndex = FMath::Min(LODIndex, Properties.Num() - 1);
-		return *Properties[ClampedLODIndex];
+		return bIsLegacySingleLOD ? *Properties[0] : *Properties[LODIndex];
 	}
 
 	Softs::FCollectionPropertyFacade& FClothingSimulationConfig::GetProperties(int32 LODIndex)
 	{
-		if (bIsLegacySingleLOD)
-		{
-			return *Properties[0];
-		}
-		ensureMsgf(Properties.IsValidIndex(LODIndex), TEXT("LODIndex %d out of range [0, %d], reusing last LOD."), LODIndex, Properties.Num());
-		const int32 ClampedLODIndex = FMath::Min(LODIndex, Properties.Num() - 1);
-		return *Properties[ClampedLODIndex];
+		return bIsLegacySingleLOD ? *Properties[0] : *Properties[LODIndex];
 	}
 }  // End namespace Chaos
