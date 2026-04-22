@@ -733,21 +733,24 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 	const FTimeWarpTrackModel* const ActiveTimeWarpTrack = TimeWarpExtension
 		? TimeWarpExtension->GetActiveTimeWarpTrack() : nullptr;
 
+	const bool bIsEvaluating = TimeSliderController->IsEvaluating();
 	const bool bIsWarped = SequencerSettings->GetTimeWarpDisplayMode() == ESequencerTimeWarpDisplay::WarpedTime
 		&& ActiveTimeWarpTrack != nullptr;
+	const bool bIsNonEvaluatingOrWarped = !bIsEvaluating || bIsWarped;
 
 	FLinearColor ScrubColor = TimelineSettings.Settings.ScrubColor;
-	if (!TimeSliderController->IsEvaluating())
+	if (!bIsEvaluating)
 	{
-		ScrubColor = FStyleColors::AccentYellow.GetSpecifiedColor().CopyWithNewOpacity(.7f);
+		ScrubColor = FStyleColors::AccentYellow.GetSpecifiedColor();
 	}
 	else if (bIsWarped)
 	{
 		ScrubColor = FStyleColors::AccentOrange.GetSpecifiedColor();
 	}
 
-	const FLinearColor TextColor = (TimeSliderArgs.ScrubPositionParent.Get() != MovieSceneSequenceID::Invalid)
-		? FLinearColor::Yellow : TimelineSettings.Settings.ScrubTextColor;
+	const bool bValidScrubPosition = (TimeSliderArgs.ScrubPositionParent.Get() != MovieSceneSequenceID::Invalid);
+	const FLinearColor TextColor = bValidScrubPosition ? FLinearColor::Yellow : TimelineSettings.Settings.ScrubTextColor;
+	const FLinearColor ScrubColorToDraw = bIsNonEvaluatingOrWarped ? ScrubColor : TimelineSettings.Settings.ScrubTextBackgroundColor;
 
 	const FSlateBrush* const Brush = ScrubMetrics.Style == ESequencerScrubberStyle::Vanilla
 		? FAppStyle::GetBrush(TEXT("Sequencer.Timeline.ScrubHandle"))
@@ -766,7 +769,7 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 		ScrubHandleGeometry,
 		Brush,
 		MouseDrawInput.DrawEffects,
-		ScrubColor
+		ScrubColor.CopyWithNewOpacity(TimelineSettings.Settings.ScrubColor.A)
 	);
 
 	// Draw top and bottom horizontal line accents
@@ -782,7 +785,7 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 		),
 		FAppStyle::GetBrush(TEXT("WhiteBrush")),
 		MouseDrawInput.DrawEffects,
-		TimelineSettings.Settings.ScrubTextBackgroundColor
+		ScrubColorToDraw
 	);
 
 	FSlateDrawElement::MakeBox(
@@ -794,7 +797,7 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 		),
 		FAppStyle::GetBrush(TEXT("WhiteBrush")),
 		MouseDrawInput.DrawEffects,
-		TimelineSettings.Settings.ScrubTextBackgroundColor
+		ScrubColorToDraw
 	);
 
 	// Draw vertical sub frame line if we are not snapping to frame
@@ -811,71 +814,151 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 			),
 			FAppStyle::GetBrush(TEXT("WhiteBrush")),
 			MouseDrawInput.DrawEffects,
-			TimelineSettings.Settings.ScrubTextBackgroundColor
+			ScrubColorToDraw
 		);
 	}
 
-	// Draw current scrub time and handle
-	if (TimelineSettings.Settings.bDrawScrubFrameNumberBubble)
-	{
-		const TRange<FFrameNumber> ScrubRange = TRange<FFrameNumber>{ ScrubFrame, ScrubFrame };
+	const FSlateFontInfo TickFrameFont = FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), TimelineSettings.Settings.ScrubFontSize);
 
-		FDrawFrameNumberBubbleArgs DrawArgs;
-		DrawArgs.LabelAlignment = TimelineSettings.Settings.LabelVerticalAlignment;
-		DrawArgs.BubbleFontSize = TimelineSettings.Settings.ScrubFontSize;
-		DrawArgs.BubblePadding = FMargin(5.f, 2.f);
-		DrawArgs.BubbleColor = TimelineSettings.Settings.ScrubTextBackgroundColor;
-		DrawArgs.BubbleTextColor = TextColor;
-		DrawArgs.bPreventLeadingZeros = true;
-		DrawArgs.bTryKeepOnScreen = true;
-		DrawArgs.bAlignToWholeFrame = TimelineSettings.Settings.bDrawWholeFrameScrubber;
-
-		FFrameRangeBubbleDrawer FrameBubbleDrawer(DrawArgs);
-		MouseDrawInput.LayerId = FrameBubbleDrawer.Draw(ScrubRange, MouseDrawInput.IncrementDrawLayer());
-	}
-	else
+	auto MeasureText = [&TickFrameFont](const FStringView& InText) -> FVector2D
 	{
-		const FString FrameString = TimeSliderArgs.ScrubPositionText.IsSet()
-			? TimeSliderArgs.ScrubPositionText.Get()
-			: Utils::TickFrameToString(*Sequencer, ScrubFrame.Value, /*bInRemoveLeadingZeros=*/true, false);
-	
-		const FSlateFontInfo TickFrameFont = FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), TimelineSettings.Settings.ScrubFontSize);
 		const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-		const FVector2D TextSize = FontMeasureService->Measure(FrameString, TickFrameFont);
+		return FontMeasureService->Measure(InText, TickFrameFont);
+	};
 
-		// Flip the text position if getting near the end of the view range
-		const double DistanceFromRight = MouseDrawInput.Geometry.GetLocalSize().X - HandleEnd;
-		const double TextSizePlusPad = (TextSize.X + 14.f) - Constants::ScrubTextPad.X;
-		const bool bDrawLeftInsteadOfRight = DistanceFromRight < TextSizePlusPad;
+	auto GetFrameString = [&Sequencer, &TimeSliderArgs, &ScrubFrame]() -> FString
+	{
+		FString FrameString;
 
-		FVector2D NormalTextOffset = FVector2D::ZeroVector;
-
-		NormalTextOffset.X = bDrawLeftInsteadOfRight
-			? HandleStart - TextSize.X - Constants::ScrubTextPad.X
-			: HandleEnd + Constants::ScrubTextPad.X;
-
-		switch (TimelineSettings.Settings.LabelVerticalAlignment)
+		if (TimeSliderArgs.ScrubPositionText.IsSet())
 		{
-		default:
-		case VAlign_Fill:
-		case VAlign_Top:
-		case VAlign_Center:
-			NormalTextOffset.Y = MouseDrawInput.Geometry.GetLocalSize().Y - TextSize.Y - Constants::ScrubTextPad.Y;
-			break;
-		case VAlign_Bottom:
-			NormalTextOffset.Y = Constants::ScrubTextPad.Y;
-			break;
+			FrameString = TimeSliderArgs.ScrubPositionText.Get();
+			Utils::RemoveFrameStringLeadingZeros(*Sequencer, FrameString);
+		}
+		else
+		{
+			FrameString = Utils::TickFrameToString(*Sequencer, ScrubFrame.Value, /*bInRemoveLeadingZeros=*/true, false);
 		}
 
-		FSlateDrawElement::MakeText(
-			MouseDrawInput.DrawElements,
-			MouseDrawInput.IncrementDrawLayer().LayerId,
-			MouseDrawInput.Geometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(NormalTextOffset)), 
-			FrameString, 
-			TickFrameFont,
-			MouseDrawInput.DrawEffects,
-			TextColor
-		);
+		return FrameString;
+	};
+
+	// Draw current scrub time and handle
+	switch (TimelineSettings.Settings.ScrubHeadStyle)
+	{
+	default:
+	case EToolableTimelineScrubHeadStyle::NewCenteredBlock:
+		{
+			const FString FrameString = GetFrameString();
+			const FVector2D TextSize = MeasureText(FrameString);
+
+			// Center the text on the scrub handle
+			const float HandleCenter = (HandleStart + HandleEnd) * 0.5f;
+			const float TickSize = CalculateTickSize(MouseDrawInput);
+			FVector2D NormalTextOffset = FVector2D::ZeroVector;
+			
+			NormalTextOffset.X = HandleCenter - (TextSize.X * 0.5f);
+
+			switch (TimelineSettings.Settings.LabelVerticalAlignment)
+			{
+			default:
+			case VAlign_Fill:
+			case VAlign_Center:
+				NormalTextOffset.Y = MouseDrawInput.Geometry.GetLocalSize().Y - TextSize.Y - Constants::ScrubTextPad.Y;
+				break;
+			case VAlign_Top:
+				NormalTextOffset.Y = Constants::FrameLabelOffset.Y;
+				break;
+			case VAlign_Bottom:
+				NormalTextOffset.Y = MouseDrawInput.Geometry.GetLocalSize().Y - TickSize;
+				break;
+			}
+
+			// Draw white box behind text
+			const FVector2D BoxPadding(4.0, 2.0);
+			const FVector2D BoxSize = TextSize + (BoxPadding * 2.0);
+			const FVector2D BoxPosition = NormalTextOffset - BoxPadding;
+
+			FSlateDrawElement::MakeBox(
+				MouseDrawInput.DrawElements,
+				MouseDrawInput.IncrementDrawLayer().LayerId,
+				MouseDrawInput.Geometry.ToPaintGeometry(BoxSize, FSlateLayoutTransform(BoxPosition)),
+				FAppStyle::GetBrush(TEXT("WhiteBrush")),
+				MouseDrawInput.DrawEffects,
+				ScrubColorToDraw
+			);
+
+			FSlateDrawElement::MakeText(
+				MouseDrawInput.DrawElements,
+				MouseDrawInput.IncrementDrawLayer().LayerId,
+				MouseDrawInput.Geometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(NormalTextOffset)), 
+				FrameString, 
+				TickFrameFont,
+				MouseDrawInput.DrawEffects,
+				TextColor
+			);
+		}
+		break;
+
+	case EToolableTimelineScrubHeadStyle::FrameBubble:
+		{
+			const TRange<FFrameNumber> ScrubRange = TRange<FFrameNumber>{ ScrubFrame, ScrubFrame };
+
+			FDrawFrameNumberBubbleArgs DrawArgs;
+			DrawArgs.LabelAlignment = TimelineSettings.Settings.LabelVerticalAlignment;
+			DrawArgs.BubbleFontSize = TimelineSettings.Settings.ScrubFontSize;
+			DrawArgs.BubblePadding = FMargin(5.f, 2.f);
+			DrawArgs.BubbleColor = ScrubColorToDraw;
+			DrawArgs.BubbleTextColor = TextColor;
+			DrawArgs.bPreventLeadingZeros = true;
+			DrawArgs.bTryKeepOnScreen = true;
+			DrawArgs.bAlignToWholeFrame = TimelineSettings.Settings.bDrawWholeFrameScrubber;
+
+			FFrameRangeBubbleDrawer FrameBubbleDrawer(DrawArgs);
+			MouseDrawInput.LayerId = FrameBubbleDrawer.Draw(ScrubRange, MouseDrawInput.IncrementDrawLayer());
+		}
+		break;
+
+	case EToolableTimelineScrubHeadStyle::OldTextOnly:
+		{
+			const FString FrameString = GetFrameString();
+			const FVector2D TextSize = MeasureText(FrameString);
+
+			// Flip the text position if getting near the end of the view range
+			const double DistanceFromRight = MouseDrawInput.Geometry.GetLocalSize().X - HandleEnd;
+			const double TextSizePlusPad = (TextSize.X + 14.0) - Constants::ScrubTextPad.X;
+			const bool bDrawLeftInsteadOfRight = DistanceFromRight < TextSizePlusPad;
+
+			FVector2D NormalTextOffset = FVector2D::ZeroVector;
+
+			NormalTextOffset.X = bDrawLeftInsteadOfRight
+				? HandleStart - TextSize.X - Constants::ScrubTextPad.X
+				: HandleEnd + Constants::ScrubTextPad.X;
+
+			switch (TimelineSettings.Settings.LabelVerticalAlignment)
+			{
+			default:
+			case VAlign_Fill:
+			case VAlign_Top:
+			case VAlign_Center:
+				NormalTextOffset.Y = MouseDrawInput.Geometry.GetLocalSize().Y - TextSize.Y - Constants::ScrubTextPad.Y;
+				break;
+			case VAlign_Bottom:
+				NormalTextOffset.Y = Constants::ScrubTextPad.Y;
+				break;
+			}
+
+			FSlateDrawElement::MakeText(
+				MouseDrawInput.DrawElements,
+				MouseDrawInput.IncrementDrawLayer().LayerId,
+				MouseDrawInput.Geometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(NormalTextOffset)), 
+				FrameString, 
+				TickFrameFont,
+				MouseDrawInput.DrawEffects,
+				TextColor
+			);
+		}
+		break;
 	}
 
 	return MouseDrawInput.LayerId;
@@ -928,19 +1011,14 @@ int32 DrawDragRangeIndicator(FMouseDrawInputData& MouseDrawInput)
 	FFrameTime StartTickTime;
 	FFrameTime EndTickTime;
 
-	if (bDrawToolIndicator)
+	const TRange<FFrameTime> DragIndicatorTickRange = ActiveTool.IsValid()
+		? ActiveTool->GetDragIndicatorTickRange(MouseInput) : TRange<FFrameTime>();
+	if (bDrawToolIndicator
+		&& DragIndicatorTickRange.GetLowerBound().IsClosed()
+		&& DragIndicatorTickRange.GetUpperBound().IsClosed())
 	{
-		const TRange<FFrameNumber> ToolRange = ActiveTool->GetToolRange();
-		if (!ActiveTool->IsValidToolRange(ToolRange))
-		{
-			return MouseDrawInput.LayerId;
-		}
-
-		const FFrameNumber StartDisplayFrame = ToolRange.GetLowerBoundValue();
-		const FFrameNumber EndExclusiveDisplayFrame = ToolRange.GetUpperBoundValue();
-
-		StartTickTime = FFrameRate::TransformTime(FFrameTime(StartDisplayFrame), DisplayRate, TickResolution);
-		EndTickTime = FFrameRate::TransformTime(FFrameTime(EndExclusiveDisplayFrame), DisplayRate, TickResolution);
+		StartTickTime = DragIndicatorTickRange.GetLowerBoundValue();
+		EndTickTime = DragIndicatorTickRange.GetUpperBoundValue();
 	}
 	else
 	{

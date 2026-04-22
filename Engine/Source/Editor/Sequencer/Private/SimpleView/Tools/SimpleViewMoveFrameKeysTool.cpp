@@ -96,6 +96,49 @@ TRange<FFrameNumber> FSimpleViewMoveFrameKeysTool::GetToolRange() const
 	return TRange<FFrameNumber>(StartTick.FloorToFrame(), EndExclusiveTick.CeilToFrame());
 }
 
+TRange<FFrameTime> FSimpleViewMoveFrameKeysTool::GetDragIndicatorTickRange(const FMouseInputData& InMouseInput) const
+{
+	if (!IsDragging())
+	{
+		return TRange<FFrameTime>();
+	}
+
+	int32 DraggedKeyCount = 0;
+	FFrameTime SingleDraggedKeyTickTime;
+
+	MouseDownOp->GetChannelCache().ForEachChannelKey([&DraggedKeyCount, &SingleDraggedKeyTickTime]
+		(const FChannelKeyRangeCache<FChannelKeyCache>& InChannelCache
+			, const TViewModelPtr<FChannelModel>& InChannelModel
+			, const int32 InKeyIndex
+			, const FChannelKeyCache& InKeyCache)
+		{
+			++DraggedKeyCount;
+			SingleDraggedKeyTickTime = InKeyCache.LastDraggedFrameTime;
+
+			return DraggedKeyCount < 2;
+		});
+
+	if (DraggedKeyCount == 1)
+	{
+		return TRange<FFrameTime>(
+			TRangeBound<FFrameTime>::Inclusive(SingleDraggedKeyTickTime),
+			TRangeBound<FFrameTime>::Inclusive(SingleDraggedKeyTickTime)
+		);
+	}
+
+	const TSharedRef<FToolableTimeSliderController> TimeSliderController = GetTimelineChecked()->GetTimeSliderController();
+	const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
+	const FFrameRate DisplayRate = TimeSliderController->GetDisplayRate();
+
+	const FFrameTime StartTickTime = MouseDownOp->GetInitialDisplayFrameTickRange().GetLowerBoundValue();
+	const FFrameTime EndTickTime = MouseDownOp->ComputeDraggedTickTime(TickResolution, DisplayRate, /*bInSnapToDisplayFrame=*/false);
+
+	return TRange<FFrameTime>(
+		TRangeBound<FFrameTime>::Inclusive(StartTickTime),
+		TRangeBound<FFrameTime>::Inclusive(EndTickTime)
+	);
+}
+
 bool FSimpleViewMoveFrameKeysTool::IsDragging() const
 {
 	return MouseDownOp.IsSet()
