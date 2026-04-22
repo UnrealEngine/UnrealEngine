@@ -4523,7 +4523,7 @@ void FWindowsApplication::QueryConnectedMice()
 		WName.ReplaceInline(TEXT("#"), TEXT("\\"), ESearchCase::CaseSensitive);
 
 		/*
-		 * Name XP starts with \??\, vista+ starts \\?\ 
+		 * Name XP starts with \??\, vista+ starts \\?\
 		 * In the device list exists a fake Mouse device with the device name of RDP_MOU
 		 * This is used for Remote Desktop so ignore it.
 		 */

@@ -89,8 +89,8 @@ namespace UE::CADKernel
 		 * Two adjacent sides can be separated by a small chain of segments slightly too far to another side be considered as thin side. If this kind of chain is find, the three chains are merged.
 		 * E.g. Side(n-1) and Side(n) are close from Side(k)
 		 *                           _
-		 *                          / \ <-- a small chain of segments slightly too far                          / \ 
-		 *                         /   \												                       /   \                 
+		 *                          / \ <-- a small chain of segments slightly too far                          / \
+		 *                         /   \												                       /   \
 		 *    #-------------------#     #-----------------#              ====>		      #-------------------/     \-----------------#
 		 *          Side(n-1)                  Side(n)									                      Side(n)                  
 		 *    #-------------------------------------------#								  #-------------------------------------------#
