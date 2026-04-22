@@ -469,6 +469,17 @@ public:
 	//   this expression's output, resolution redirects to the mapped inner expression in the subgraph scope.
 	UE_API void Subgraph(int32 NumInputs, TArrayView<FSubgraphOutputMapping> Outputs);
 
+	// Subgraph overload that also sets the layer/blend parameter owner scope for disambiguating
+	// material parameters inside the subgraph (e.g. from a layer or blend function call).
+	// We aim to remove this when we decouple the emitter from FMaterialParameterInfo.
+	UE_DEPRECATED(5.9, "Only use this for initial Material Layer implementation.")
+	void Subgraph(int32 NumInputs, TArrayView<FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner);
+
+	// Returns the parameter info based on the nearest enclosing subgraph that has 
+	// a non-global association, or a default GlobalParameter info if none is active.
+	UE_DEPRECATED(5.9, "Only use this for initial Material Layer implementation.")
+	FMaterialParameterInfo MakeParameterInfo(FName ParameterName);
+
 	// Retrieves the value from the subgraph expression's input pin at the given index, if present.
 	// A null reference otherwise. Does not report an error if the value is missing.
 	// If the expression is marked MIR_OnDemandInputRequest and the dependency hasn't been
@@ -483,7 +494,7 @@ public:
 
 	// Returns the expression that declared the current subgraph scope, or null if at root level.
 	UE_API UMaterialExpression* GetSubgraphExpression();
-	
+
 	/*------------------------------- Constants emission -------------------------------*/
 
 	// Converts the given UE::Shader::FValue to a MIR constant value and returns it.

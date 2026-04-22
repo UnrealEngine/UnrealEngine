@@ -386,6 +386,13 @@ struct FPrimitiveUniform : TValue<VK_PrimitiveUniform>
 	// A *constant* value this uniform is initialized to if left unassigned at runtime.
 	FValue* DefaultConstant;
 
+	// Whether this parameter belongs to a layer, blend, or is global. Used to disambiguate
+	// parameters with the same name that appear in different layers of a material layers stack.
+	TEnumAsByte<EMaterialParameterAssociation> Association;
+
+	// Layer or blend index this parameter belongs to. INDEX_NONE for global parameters.
+	int32 LayerIndex;
+
 	// Index of this uniform in the uniform expression set generated during analysis.
 	int16 Analysis_UniformIndex;
 
@@ -408,6 +415,12 @@ struct FTextureUniform : TValue<VK_TextureUniform>
 	// The sampler type associated to this texture object.
 	EMaterialSamplerType SamplerType : 16;
 
+	// Whether this parameter belongs to a layer, blend, or is global.
+	TEnumAsByte<EMaterialParameterAssociation> Association;
+
+	// Layer or blend index this parameter belongs to. INDEX_NONE for global parameters.
+	int32 LayerIndex;
+
 	// Index of this uniform in the uniform expression set generated during analysis.
 	int16 Analysis_UniformIndex;
 };
@@ -427,6 +440,12 @@ struct FVirtualTextureUniform : TValue<VK_VirtualTextureUniform>
 
 	// Field to explicitly assign a VT page table index. Regular VTs are assigned these indices automatically.
 	uint16 VTPageTableIndex;
+
+	// Whether this parameter belongs to a layer, blend, or is global.
+	TEnumAsByte<EMaterialParameterAssociation> Association;
+
+	// Layer or blend index this parameter belongs to. INDEX_NONE for global parameters.
+	int32 LayerIndex;
 
 	// Index of this parameter in the uniform expression set generated during analysis.
 	int16 Analysis_UniformIndex;

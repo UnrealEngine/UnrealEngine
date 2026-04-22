@@ -345,7 +345,57 @@ void UMaterialExpressionMaterialFunctionCall::Build(MIR::FEmitter& Em)
 		OutputMappings[i].Expression  = FunctionOutputs[i].ExpressionOutput.Get();
 		OutputMappings[i].OutputIndex = 0; // Note: UMaterialExpressionFunctionOutput have a single bypass expression output
 	}
-	Em.Subgraph(FunctionInputs.Num(), OutputMappings);
+	// Use the deprecated API to pass FunctionParameterInfo 
+	// Then material parameters inside layer/blend functions are correctly scoped with {Name, LayerParameter/BlendParameter, Index}.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Em.Subgraph(FunctionInputs.Num(), OutputMappings, FunctionParameterInfo);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void UMaterialExpressionMaterialAttributeLayers::Build(MIR::FEmitter& Em)
+{
+#if WITH_EDITOR
+	if (!bIsLayerGraphBuilt)
+	{
+		Em.Error(TEXT("MaterialAttributeLayers: layer graph has not been built."));
+		return;
+	}
+
+	// Walk backwards through blend callers to find the last one with an actual blend function.
+	// Null blend callers represent opaque layers (the caller is wired but the function is empty).
+	UMaterialExpressionMaterialFunctionCall* TerminalCaller = nullptr;
+	for (int32 i = NumActiveBlendCallers - 1; i >= 0; --i)
+	{
+		if (BlendCallers[i]->MaterialFunction)
+		{
+			TerminalCaller = BlendCallers[i];
+			break;
+		}
+	}
+
+	// If no blend has a function, the last active layer is the output.
+	if (!TerminalCaller && NumActiveLayerCallers > 0)
+	{
+		TerminalCaller = LayerCallers[NumActiveLayerCallers - 1];
+	}
+
+	if (!TerminalCaller)
+	{
+		// When there are no active layers, pass through the Input pin.
+		FValueRef InputValue = Em.TryInput(&Input);
+		UE_MIR_CHECKPOINT(Em);
+		Em.Output(0, InputValue ? InputValue : Em.Aggregate(MaterialAttributesAggregate::Get()));
+		return;
+	}
+
+	// Declare this as a subgraph whose single output maps to the terminal caller's first output.
+	// The terminal caller is connected to the rest of the layer/blend chain via RebuildLayerGraph.
+	// NumInputs = 0 because the Input pin is already wired into LayerCallers[0] by RebuildLayerGraph.
+	MIR::TTemporaryArray<MIR::FSubgraphOutputMapping> OutputMappings{ 1 };
+	OutputMappings[0].Expression  = TerminalCaller;
+	OutputMappings[0].OutputIndex = 0;
+	Em.Subgraph(0, OutputMappings);
+#endif // WITH_EDITOR
 }
 
 void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
@@ -499,6 +549,10 @@ static FMaterialParameterMetadata GetMaterialExpressionParameterMetadata(MIR::FE
 	}
 
 	const FName ParameterName = Expr->GetParameterName();
+	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const FMaterialParameterInfo ParameterInfo = Em.MakeParameterInfo(ParameterName);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Apply eventual parameter overrides
 	switch (ParameterMetadata.Value.Type)
@@ -506,7 +560,7 @@ static FMaterialParameterMetadata GetMaterialExpressionParameterMetadata(MIR::FE
 		case EMaterialParameterType::StaticSwitch:
 			for (const FStaticSwitchParameter& Param : Em.GetStaticParameterSet()->GetRuntime().StaticSwitchParameters)
 			{
-				if (Param.IsOverride() && Param.ParameterInfo.Name == ParameterName)
+				if (Param.IsOverride() && Param.ParameterInfo == ParameterInfo)
 				{
 					ParameterMetadata.Value.Bool[0] = Param.Value;
 					break;
@@ -514,11 +568,10 @@ static FMaterialParameterMetadata GetMaterialExpressionParameterMetadata(MIR::FE
 			}
 			break;
 
-		
 		case EMaterialParameterType::StaticComponentMask:
 			for (const FStaticComponentMaskParameter& Param : Em.GetStaticParameterSet()->EditorOnly.StaticComponentMaskParameters)
 			{
-				if (Param.IsOverride() && Param.ParameterInfo.Name == ParameterName)
+				if (Param.IsOverride() && Param.ParameterInfo == ParameterInfo)
 				{
 					ParameterMetadata.Value.Bool[0] = Param.R;
 					ParameterMetadata.Value.Bool[1] = Param.G;
@@ -2174,7 +2227,7 @@ void UMaterialExpressionCurveAtlasRowParameter::Build(MIR::FEmitter& Em)
 	{
 		// Retrieve the curve index directly from the atlas rather than relying on the scalar parameter defaults
 		Slot = Em.NamedPrimitiveUniform(ParameterName, Em.ConstantFloat((float)CurveIndex));
-	} 
+	}
 
 	UE_MIR_CHECKPOINT(Em);
 

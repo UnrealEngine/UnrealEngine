@@ -274,7 +274,7 @@ static void PrimitiveUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FP
 	//    - With the change above, the Material runtime would "push" values to the uniform buffer, rather than the latter "pulling" from the Material, in a sort of backwards direction. (Things should always go one direction, from higher level to lower level).
 	//    - UE::Shader::FValue isn't great either. It encompasses ALL possible values, coupling together primitive and "objects" for no reason. FindOrAddNumericParameter should take a "PrimitiveValue" as the default as it makes no sense to specify
 	//      a non primitive Value here, or, even better, take no default value at all, and delegate it to the Material runtime to provide some value, default or overriden by the user. Another example of "backwards" dependency.
-	PrimitiveUniform->Analysis_UniformIndex = UniformExpressionSet.FindOrAddNumericParameter(MaterialParameterType, { FName(PrimitiveUniform->Name) }, DefaultValueOffset);
+	PrimitiveUniform->Analysis_UniformIndex = UniformExpressionSet.FindOrAddNumericParameter(MaterialParameterType, { FName(PrimitiveUniform->Name), PrimitiveUniform->Association, PrimitiveUniform->LayerIndex }, DefaultValueOffset);
 
 	// Allocate the space for the parameter on the uniform buffer.
 	int32 PreshaderIndex = Analyzer.Preshader->AddValueInfo(PrimitiveUniform);
@@ -285,7 +285,13 @@ static void PrimitiveUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FP
 	UniformExpressionSet.AddNumericParameterEvaluation(PrimitiveUniform->Analysis_UniformIndex, PreshaderIndex, ComponentCount);
 }
 
-static int32 RegisterTextureUniform(FMaterialIRValueAnalyzer& Analyzer, FName Name, UObject* TextureObject, EMaterialValueType TextureValueType, int32 VTLayerIndex)
+static int32 RegisterTextureUniform(
+	FMaterialIRValueAnalyzer& Analyzer, 
+	FName Name, 
+	UObject* TextureObject, 
+	EMaterialValueType TextureValueType, 
+	int32 VTLayerIndex,
+	EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter, int32 LayerIndex = INDEX_NONE)
 {
 	check(VTLayerIndex <= UINT8_MAX);
 
@@ -293,7 +299,7 @@ static int32 RegisterTextureUniform(FMaterialIRValueAnalyzer& Analyzer, FName Na
 	//       should be removed entirely. Instead, we should investigate what this TextureIndex is, and instead determine it here directly.
 	const FMaterialTextureParameterInfo TextureParameterInfo
 	{
-		.ParameterInfo            = { Name },
+		.ParameterInfo            = { Name, Association, LayerIndex },
 		.TextureIndex             = Analyzer.MaterialInterface->GetDefaultTextureIdx(TextureObject),
 		.SamplerSource            = SSM_FromTextureAsset,
 		.VirtualTextureLayerIndex = (uint8)VTLayerIndex,
@@ -333,13 +339,13 @@ static void TextureUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FTex
 	}
 	else
 	{
-		TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(Analyzer, FName(TextureUniform->Name), TextureUniform->Texture, TextureValueType, UINT8_MAX);
+		TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(Analyzer, FName(TextureUniform->Name), TextureUniform->Texture, TextureValueType, UINT8_MAX, TextureUniform->Association, TextureUniform->LayerIndex);
 	}
 }
 
 static void VirtualTextureUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FVirtualTextureUniform* VirtualTextureUniform)
 {
-	VirtualTextureUniform->Analysis_UniformIndex = RegisterTextureUniform(Analyzer, FName(VirtualTextureUniform->Name), VirtualTextureUniform->VirtualTexture, MCT_TextureVirtual, VirtualTextureUniform->VTLayerIndex);
+	VirtualTextureUniform->Analysis_UniformIndex = RegisterTextureUniform(Analyzer, FName(VirtualTextureUniform->Name), VirtualTextureUniform->VirtualTexture, MCT_TextureVirtual, VirtualTextureUniform->VTLayerIndex, VirtualTextureUniform->Association, VirtualTextureUniform->LayerIndex);
 }
 
 static void PreshaderParameter_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FPreshaderParameter* Parameter)
@@ -348,13 +354,19 @@ static void PreshaderParameter_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::
 
 	// Get parameter name from source parameter
 	FName SourceParameterName;
+	EMaterialParameterAssociation SourceAssociation = EMaterialParameterAssociation::GlobalParameter;
+	int32 SourceLayerIndex = INDEX_NONE;
 	if (MIR::FTextureUniform* TextureUniform = Parameter->SourceParameter->As<MIR::FTextureUniform>())
 	{
 		SourceParameterName = FName{ TextureUniform->Name };
+		SourceAssociation = TextureUniform->Association;
+		SourceLayerIndex = TextureUniform->LayerIndex;
 	}
 	else if (MIR::FVirtualTextureUniform* VirtualTextureUniform = Parameter->SourceParameter->As<MIR::FVirtualTextureUniform>())
 	{
 		SourceParameterName = FName{ VirtualTextureUniform->Name };
+		SourceAssociation = VirtualTextureUniform->Association;
+		SourceLayerIndex = VirtualTextureUniform->LayerIndex;
 	}
 	else
 	{
@@ -378,7 +390,7 @@ static void PreshaderParameter_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::
 
 	int32 PreshaderIndex = Analyzer.Preshader->AddValueInfo(Parameter);
 
-	const FHashedMaterialParameterInfo HashedSourceParameterInfo{ SourceParameterName, EMaterialParameterAssociation::GlobalParameter, INDEX_NONE };
+	const FHashedMaterialParameterInfo HashedSourceParameterInfo{ SourceParameterName, SourceAssociation, SourceLayerIndex };
 
 	// UniformIndex argument only applies for RuntimeVirtualTextureUniform, but it's harmless to pass it in regardless.
 	UE::Preshader2::EmitTextureOp(Analyzer.Preshader->Data, Parameter->Opcode,
@@ -499,9 +511,14 @@ static void TextureUniform_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MI
 // Returns whether Value is a preshader candidate: uniform and non-constant. Pure constants are
 // emitted as HLSL literals directly and do not need preshader bytecode; non-uniform values are
 // evaluated per-invocation on the GPU and thus are not preshaders either.
+// Texture uniforms are excluded because they are bound through texture parameter slots, not the preshader scalar buffer.
 static bool IsPreshaderCandidate(const MIR::FValue* Value)
 {
-	return Value && Value->HasFlags(MIR::EValueFlags::Uniform) && !Value->IsConstant();
+	return Value
+		&& Value->HasFlags(MIR::EValueFlags::Uniform)
+		&& !Value->IsConstant()
+		&& !Value->IsA(MIR::VK_TextureUniform)
+		&& !Value->IsA(MIR::VK_VirtualTextureUniform);
 }
 
 // Marks the given value as PreshaderOut: it is a uniform value directly consumed by at least one

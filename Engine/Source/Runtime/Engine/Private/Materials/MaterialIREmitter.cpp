@@ -902,6 +902,11 @@ void FEmitter::Subgraph(int32 NumInputs, TArrayView<FSubgraphOutputMapping> Outp
 	Internal::DeclareSubgraph(BuilderImpl, NumInputs, Outputs);
 }
 
+void FEmitter::Subgraph(int32 NumInputs, TArrayView<FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner)
+{
+	Internal::DeclareSubgraph(BuilderImpl, NumInputs, Outputs, ParameterOwner);
+}
+
 FValueRef FEmitter::TrySubgraphInput(int32 InputIndex)
 {
 	TOptional<FValue*> Result = Internal::RequestSubgraphInputValue(BuilderImpl, InputIndex);
@@ -928,6 +933,13 @@ FValueRef FEmitter::SubgraphInput(int32 InputIndex)
 UMaterialExpression* FEmitter::GetSubgraphExpression()
 {
 	return Internal::GetSubgraphExpression(BuilderImpl);
+}
+
+FMaterialParameterInfo FEmitter::MakeParameterInfo(FName ParameterName)
+{
+	FMaterialParameterInfo  Info = Internal::GetCurrentParameterOwner(BuilderImpl);
+	Info.Name = ParameterName;
+	return Info;
 }
 
 /*------------------------------- Constants emission -------------------------------*/
@@ -1213,9 +1225,15 @@ FValueRef FEmitter::NamedPrimitiveUniform(FName Name, FValueRef DefaultConstant)
 		return Poison();
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const FMaterialParameterInfo ParameterInfo = MakeParameterInfo(Name);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	FPrimitiveUniform Proto = MakePrototype<FPrimitiveUniform>(DefaultConstant->Type);
-	Proto.Name = FScriptName{ Name };
+	Proto.Name = FScriptName{ ParameterInfo.Name };
 	Proto.DefaultConstant = DefaultConstant;
+	Proto.Association = ParameterInfo.Association;
+	Proto.LayerIndex = ParameterInfo.Index;
 	Proto.Analysis_UniformIndex = -1;
 	Proto.SetFlags(EValueFlags::Uniform);
 
@@ -1241,11 +1259,18 @@ FValueRef FEmitter::TextureUniform(FName Name, UTexture* Texture, EMaterialSampl
 		TextureType = FType::MakeTexture2D();
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const FMaterialParameterInfo ParameterInfo = MakeParameterInfo(Name);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	FTextureUniform Proto = MakePrototype<FTextureUniform>(TextureType);
-	Proto.Name = FScriptName{ Name };
+	Proto.Name = FScriptName{ ParameterInfo.Name };
 	Proto.Texture = Texture;
 	Proto.SamplerType = SamplerType;
+	Proto.Association = ParameterInfo.Association;
+	Proto.LayerIndex = ParameterInfo.Index;
 	Proto.Analysis_UniformIndex = INDEX_NONE;
+	Proto.SetFlags(EValueFlags::Uniform);
 
 	return EmitPrototype(*this, Proto);
 }
@@ -1288,12 +1313,19 @@ FValueRef FEmitter::VirtualTextureUniform(FName Name, URuntimeVirtualTexture* Vi
 	check(VTLayerIndex >= INT16_MIN && VTLayerIndex <= INT16_MAX);
 	check(VTPageTableIndex >= 0 && VTPageTableIndex <= UINT16_MAX);
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const FMaterialParameterInfo ParameterInfo = MakeParameterInfo(Name);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	FVirtualTextureUniform Proto = MakePrototype<FVirtualTextureUniform>(FType::MakeRuntimeVirtualTexture());
-	Proto.Name = FScriptName{ Name };
+	Proto.Name = FScriptName{ ParameterInfo.Name };
 	Proto.VirtualTexture = VirtualTexture;
 	Proto.VTLayerIndex = VTLayerIndex;
 	Proto.VTPageTableIndex = VTPageTableIndex;
+	Proto.Association = ParameterInfo.Association;
+	Proto.LayerIndex = ParameterInfo.Index;
 	Proto.Analysis_UniformIndex = INDEX_NONE;
+	Proto.SetFlags(EValueFlags::Uniform);
 
 	return EmitPrototype(*this, Proto);
 }

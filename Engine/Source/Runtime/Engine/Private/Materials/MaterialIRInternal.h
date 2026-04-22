@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Materials/MaterialIRCommon.h"
+#include "Materials/MaterialParameters.h"
 #include "MaterialShared.h"
 
 #if WITH_EDITOR
@@ -23,6 +24,13 @@ void BindValueToExpressionOutput(FMaterialIRModuleBuilderImpl* Builder, const FE
 // NumInputs is the number of input expressions in this subgraph.
 // Outputs[i] is the inner expression that produces output i.
 void DeclareSubgraph(FMaterialIRModuleBuilderImpl* Builder, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs);
+
+// DeclareSubgraph overload that also sets the layer/blend parameter owner scope for parameter disambiguation.
+void DeclareSubgraph(FMaterialIRModuleBuilderImpl* Builder, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner);
+
+// Returns the parameter owner of the nearest enclosing subgraph with a non-global association,
+// or a default GlobalParameter FMaterialParameterInfo if no layer/blend scope is active.
+FMaterialParameterInfo GetCurrentParameterOwner(FMaterialIRModuleBuilderImpl* Builder);
 
 // Fetches the value from the subgraph expression's input pin at the given index, resolving in the parent scope.
 // Returns an empty TOptional if a dependency was pushed (caller should defer).

@@ -14,6 +14,7 @@
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionAbsorptionMediumMaterialOutput.h"
+#include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialExpressionSingleLayerWaterMaterialOutput.h"
@@ -23,6 +24,7 @@
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInterface.h"
 #include "MaterialDomain.h"
 #include "MaterialExpressionIO.h"
 #include "MaterialShared.h"
@@ -71,11 +73,16 @@ struct FSubgraphContext
 	// Length of 'Outputs[]'.
 	int32 NumOutputs;
 
+	// Parameter owner scope for this subgraph. When a material parameter expression builds inside
+	// this subgraph, it looks up the context chain for the nearest non-global owner to form the
+	// full {Name, Association, LayerIndex} parameter identity (matching old translator's ParameterOwnerStack).
+	FMaterialParameterInfo ParameterOwner;
+
 	// The expressions and their output indices generating this subgraph outputs.
 	MIR::FSubgraphOutputMapping Outputs[];
 
 	// Allocates a context into the given allocator.
-	static FSubgraphContext* Create(FMemStackBase& Allocator, UMaterialExpression* InSubgraphExpression, FSubgraphContext* InParent, int32 NumInputs, TConstArrayView<MIR::FSubgraphOutputMapping> Outputs)
+	static FSubgraphContext* Create(FMemStackBase& Allocator, UMaterialExpression* InSubgraphExpression, FSubgraphContext* InParent, int32 NumInputs, TConstArrayView<MIR::FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& InParameterOwner = FMaterialParameterInfo{})
 	{
 		const int32 NumInputBitFieldPages = (NumInputs + 63) / 64;
 
@@ -86,6 +93,7 @@ struct FSubgraphContext
 		Ctx->InputInsightsBitField = NumInputs ? (uint64*) Allocator.Alloc(sizeof(uint64) * NumInputBitFieldPages, alignof(uint64)) : nullptr;
 		FMemory::Memzero(Ctx->InputInsightsBitField, sizeof(uint64) * NumInputBitFieldPages);
 		Ctx->NumOutputs = Outputs.Num();
+		Ctx->ParameterOwner = InParameterOwner;
 		FMemory::Memcpy(Ctx->Outputs, Outputs.GetData(), Outputs.NumBytes());
 		return Ctx;
 	}
@@ -138,6 +146,13 @@ struct FMaterialIRModuleBuilderImpl
 
 	// Substrate material system translator data.
 	Substrate::FSubstrateTranslatorData SubstrateTranslatorData;
+
+	// Stable storage for the instance-overridden material layer functions. The pointer passed to
+	// OverrideLayerGraph() must remain valid for the entire duration of the build.
+	TOptional<FMaterialLayersFunctions> CachedLayerOverride;
+
+	// The layers expression whose graph was overridden by CachedLayerOverride; restored after build.
+	UMaterialExpressionMaterialAttributeLayers* CachedLayersExpression{};
 
 	// Sets up everything needed before expression graph traversal can begin.
 	void Step_Initialize(FMaterialIRModuleBuilder* InBuilder, FMaterialIRModule* InModule)
@@ -216,9 +231,66 @@ struct FMaterialIRModuleBuilderImpl
 		SubstrateTranslatorData.ProcessSubstrateTreeAndTopology(MaterialShadingModels, MaterialGraphNodePreviewExpression, bDoClearFunctionStack);
 	}
 
+	// If the static parameter set contains material layer overrides (i.e. a material instance has
+	// replaced the layer stack), apply them to the MaterialAttributeLayers expression so that
+	// Build() on those expressions sees the instanced layer functions, not the base defaults.
+	void Step_OverrideMaterialLayers()
+	{
+		if (!Emitter.StaticParameterSet)
+		{
+			return;
+		}
+
+		FMaterialLayersFunctions Layers;
+		if (!Emitter.StaticParameterSet->GetMaterialLayers(Layers))
+		{
+			return;
+		}
+
+		CachedLayerOverride.Emplace(MoveTemp(Layers));
+
+		for (UMaterialExpression* Expr : Emitter.BaseMaterial->GetExpressions())
+		{
+			if (UMaterialExpressionMaterialAttributeLayers* LayersExpr = Cast<UMaterialExpressionMaterialAttributeLayers>(Expr))
+			{
+				if (CachedLayersExpression)
+				{
+					// Only one MaterialAttributeLayers node is supported per material.
+					Emitter.Error(TEXT("Material has more than one MaterialAttributeLayers expression. Only one is allowed."));
+					return;
+				}
+				LayersExpr->OverrideLayerGraph(&CachedLayerOverride.GetValue());
+				CachedLayersExpression = LayersExpr;
+			}
+		}
+	}
+
+	// Restores the MaterialAttributeLayers expression to its default graph after the build and
+	// provides feedback to the material resource for editor display.
+	void Step_RestoreMaterialLayers()
+	{
+		if (CachedLayersExpression)
+		{
+			CachedLayersExpression->OverrideLayerGraph(nullptr);
+			CachedLayersExpression = nullptr;
+		}
+		if (CachedLayerOverride.IsSet())
+		{
+			if (FMaterialResource* Resource = Builder->MaterialInterface->GetMaterialResource(Module->ShaderPlatform))
+			{
+				Resource->FeedbackMaterialLayersInstancedGraphFromCompilation(&CachedLayerOverride.GetValue());
+			}
+			CachedLayerOverride.Reset();
+		}
+	}
+
 	// Main build loop, converts the material expression graph into IR values.
 	bool Step_BuildMaterialExpressionsToIRGraph()
 	{
+		// Apply instance layer overrides before traversal so that the layers expression
+		// sees the correct layer/blend functions for this material instance.
+		Step_OverrideMaterialLayers();
+
 		// Identify the material property output pins and push their value-producing
 		// expressions onto the expression stack to start crawling from them.
 		PushRootExpressionDependencies();
@@ -237,6 +309,9 @@ struct FMaterialIRModuleBuilderImpl
 			PushRootExpressionDependencies();
 		}
 		while (Module->IsValid() && !ExpressionStack.IsEmpty());
+
+		// Restore the layer graph to its default state and provide editor feedback regardless of success.
+		Step_RestoreMaterialLayers();
 
 		return Module->IsValid();
 	}
@@ -568,25 +643,27 @@ struct FMaterialIRModuleBuilderImpl
 		FExpressionOutput* Output = Input->GetConnectedOutput();
 		FSubgraphContext* Context = CurrentContext;
 
-		// If this expression has a registered subgraph scope, resolve to the mapped inner expression.
+		// Resolve through possible chain of registered subgraph scopes. A single expression may be the entry point of a nested subgraph.
+		// Without iteratation here the second level would appear as a built expression with no output value. That would cause the build loop to stop too early.
+		int32 CurrentOutputIndex = Input->OutputIndex;
 		FSubgraphContext* SubgraphCtx;
-		if (MIR::Find(SubgraphContexts, { Expression, Context }, SubgraphCtx))
+		while (MIR::Find(SubgraphContexts, { Expression, Context }, SubgraphCtx))
 		{
-			if (Input->OutputIndex < SubgraphCtx->NumOutputs)
-			{
-				const MIR::FSubgraphOutputMapping& OutputMapping = SubgraphCtx->Outputs[Input->OutputIndex];
-				if (OutputMapping.Expression)
-				{
-					Expression = OutputMapping.Expression;
-					Output     = OutputMapping.Expression->GetOutput(OutputMapping.OutputIndex);
-					Context    = SubgraphCtx;
-				}
-			}
-			else
+			if (CurrentOutputIndex >= SubgraphCtx->NumOutputs)
 			{
 				// Subgraph scope exists but output index is out of range, stale connection.
-				Emitter.Errorf(TEXT("Subgraph expression '%s': invalid output index %d."), *Expression->GetName(), Input->OutputIndex);
+				Emitter.Errorf(TEXT("Subgraph expression '%s': invalid output index %d."), *Expression->GetName(), CurrentOutputIndex);
+				break;
 			}
+			const MIR::FSubgraphOutputMapping& OutputMapping = SubgraphCtx->Outputs[CurrentOutputIndex];
+			if (!OutputMapping.Expression)
+			{
+				break;
+			}
+			Expression         = OutputMapping.Expression;
+			Output             = OutputMapping.Expression->GetOutput(OutputMapping.OutputIndex);
+			Context            = SubgraphCtx;
+			CurrentOutputIndex = OutputMapping.OutputIndex;
 		}
 
 		// If the dependency hasn't been built yet, push it and defer.
@@ -602,10 +679,24 @@ struct FMaterialIRModuleBuilderImpl
 	}
 	
 	// Registers the current expression as a subgraph with its own scope.
-	void DeclareSubgraph(int32 NumInputs, TConstArrayView<MIR::FSubgraphOutputMapping> Outputs)
+	void DeclareSubgraph(int32 NumInputs, TConstArrayView<MIR::FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner = FMaterialParameterInfo{})
 	{
-		FSubgraphContext* Ctx = FSubgraphContext::Create(ContextAllocator, Emitter.Expression, CurrentContext, NumInputs, Outputs);
+		FSubgraphContext* Ctx = FSubgraphContext::Create(ContextAllocator, Emitter.Expression, CurrentContext, NumInputs, Outputs, ParameterOwner);
 		SubgraphContexts.Add({Emitter.Expression, CurrentContext}, Ctx);
+	}
+
+	// Returns the parameter owner of the nearest ancestor subgraph context with a non-global association,
+	// or a default GlobalParameter FMaterialParameterInfo if no layer/blend scope is active.
+	FMaterialParameterInfo GetCurrentParameterOwner() const
+	{
+		for (FSubgraphContext const* Ctx = CurrentContext; Ctx; Ctx = Ctx->Parent)
+		{
+			if (Ctx->ParameterOwner.Association != EMaterialParameterAssociation::GlobalParameter)
+			{
+				return Ctx->ParameterOwner;
+			}
+		}
+		return FMaterialParameterInfo{};
 	}
 
 	// Fetches the value from the subgraph expression's input pin at the given index, resolving in the parent scope.
@@ -1488,7 +1579,17 @@ namespace MIR::Internal {
 	{
 		Builder->DeclareSubgraph(NumInputs, Outputs);
 	}
-	
+
+	void DeclareSubgraph(FMaterialIRModuleBuilderImpl* Builder, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner)
+	{
+		Builder->DeclareSubgraph(NumInputs, Outputs, ParameterOwner);
+	}
+
+	FMaterialParameterInfo GetCurrentParameterOwner(FMaterialIRModuleBuilderImpl* Builder)
+	{
+		return Builder->GetCurrentParameterOwner();
+	}
+
 	TOptional<FValue*> RequestSubgraphInputValue(FMaterialIRModuleBuilderImpl* Builder, int32 InputIndex)
 	{
 		return Builder->RequestSubgraphInputValue(InputIndex);
