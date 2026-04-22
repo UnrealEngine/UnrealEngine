@@ -73,7 +73,7 @@ TArray<UDataflowRenderableTypeSettings*> FDataflowConstructionScene::GetRenderab
 	{
 		for (const UE::Dataflow::FRenderableTypeInstance& RenderableInstance : RenderableTypeInstances)
 		{
-			if (UDataflowRenderableTypeSettings* RenderSettings = RenderableInstance.GetRenderSettings())
+			for (UDataflowRenderableTypeSettings* RenderSettings : RenderableInstance.GetAllRenderSettings())
 			{
 				RenderSettingsArray.AddUnique(RenderSettings);
 			}

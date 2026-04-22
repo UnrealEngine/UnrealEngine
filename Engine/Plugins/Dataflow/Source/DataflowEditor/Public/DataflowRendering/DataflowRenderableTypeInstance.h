@@ -88,12 +88,13 @@ namespace UE::Dataflow
 
 		const void GetSelectionToVisualize(FDataflowSelection& OutSelection) const;
 
-		UE_API UDataflowRenderableTypeSettings* GetRenderSettings() const;
+		UE_API TArray<UDataflowRenderableTypeSettings*> GetAllRenderSettings() const;
+		UE_API UDataflowRenderableTypeSettings* GetRenderSettings(const UClass* SettingsClass) const;
 
 		template <typename T UE_REQUIRES(std::is_base_of_v<UDataflowRenderableTypeSettings, T>)>
 		const T* GetTypedRenderSettings() const
 		{
-			return Cast<T>(GetRenderSettings());
+			return Cast<T>(GetRenderSettings(T::StaticClass()));
 		}
 
 		template <typename T>
