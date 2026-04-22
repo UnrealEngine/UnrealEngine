@@ -81,7 +81,6 @@ namespace UE::RivermaxMedia
 				SampleConversionFence->Clear();
 			}
 
-			LockedMemory = nullptr;
 			MarkRenderingComplete();
 		};
 
@@ -131,7 +130,10 @@ namespace UE::RivermaxMedia
 		}
 
 	public:
-		/** Locked memory of gpu buffer when uploading */
+		/** 
+		 *  Locked memory of gpu buffer when uploading. Set only for non-GPU-direct Dynamic buffers: locked once at InitializeGPUBuffer and unlocked in the
+		 *  destructor. ProcessSRD writes directly here via GetVideoBufferRawPtr, eliminating any intermediate CPU copy. Null for GPU-direct buffers. 
+		*/
 		std::atomic<void*> LockedMemory = nullptr;
 
 		/** Write fence enqueued after sample conversion to know when it's ready to be reused */

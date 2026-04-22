@@ -600,7 +600,7 @@ namespace UE::RivermaxMedia
 		SampleUploadSetupTaskThreadMode(SamplePtr, ConverterSetup);
 
 		// If no input data was provided, no need to render
-		if (ConverterSetup.GetGPUBufferFunc == nullptr && ConverterSetup.GetSystemBufferFunc == nullptr)
+		if (ConverterSetup.GetGPUBufferFunc == nullptr)
 		{
 			ensureMsgf(false, TEXT("Rivermax player late update succeeded but didn't provide any source data."));
 			return false;
@@ -624,31 +624,7 @@ namespace UE::RivermaxMedia
 
 			FRDGTextureRef OutputResource = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(InDestinationTexture, TEXT("RivermaxMediaTextureOutputResource")));
 
-			// If we have a valid GPUBuffer, i.e GPUDirect is involved, use that one. Otherwise, take the system buffer and upload it in a new structured buffer.
-			if (ConverterSetup.GetGPUBufferFunc)
-			{
-				InputBuffer = GraphBuilder.RegisterExternalBuffer(ConverterSetup.GetGPUBufferFunc(), TEXT("RMaxGPUBuffer"));
-			}
-			else if (ConverterSetup.GetSystemBufferFunc)
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(RivermaxSampleConverter::CreateStructuredBuffer);
-				FRDGBufferNumElementsCallback NumElementCallback = [NumElements = SourceBufferDesc.NumberOfElements]()
-					{
-						return NumElements;
-					};
-
-				FRDGBufferInitialDataCallback GetDataCallback = ConverterSetup.GetSystemBufferFunc;
-				FRDGBufferInitialDataSizeCallback TotalSizeCallback = [TotalSize = SourceBufferDesc.BytesPerElement * SourceBufferDesc.NumberOfElements]()
-					{
-						return TotalSize;
-					};
-
-				InputBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("RivermaxInputBuffer"), SourceBufferDesc.BytesPerElement, MoveTemp(NumElementCallback), MoveTemp(GetDataCallback), MoveTemp(TotalSizeCallback));
-			}
-			else
-			{
-				return false;
-			}
+			InputBuffer = GraphBuilder.RegisterExternalBuffer(ConverterSetup.GetGPUBufferFunc(), TEXT("RMaxGPUBuffer"));
 
 			const FIntPoint ProcessedOutputDimension = { (int32)SourceBufferDesc.NumberOfElements, 1 };
 			const FIntVector GroupCount = UE::RivermaxMediaUtils::Private::GetComputeShaderGroupCount(SourceBufferDesc.NumberOfElements);
@@ -983,7 +959,7 @@ namespace UE::RivermaxMedia
 
 	void FRivermaxMediaPlayer::SampleUploadSetupTaskThreadMode(TSharedPtr<FRivermaxMediaTextureSample> Sample, FSampleConverterOperationSetup& OutConverterSetup)
 	{
-		// We will always be providing a buffer already located on the GPU even when not using gpudirect
+		// We will always be providing a buffer already available to the GPU even when not using gpudirect
 		// Once a frame has arrived on system, we will upload it to the allocated gpu buffer.
 		OutConverterSetup.GetGPUBufferFunc = [SamplePtr = Sample]() { return SamplePtr->GetGPUBuffer(); };
 
@@ -1002,12 +978,6 @@ namespace UE::RivermaxMedia
 					constexpr uint32 Offset = 0;
 					const uint32 Size = SamplePtr->GetGPUBuffer()->GetSize();
 
-
-					// Todo: Find a way to keep the buffer permanently locked.
-					if (SamplePtr->LockedMemory == nullptr)
-					{
-						SamplePtr->LockedMemory = GraphBuilder.RHICmdList.LockBuffer(SamplePtr->GetGPUBuffer()->GetRHI(), Offset, Size, EResourceLockMode::RLM_WriteOnly_NoOverwrite);
-					}
 
 					++TasksInFlight;
 					UE::Tasks::Launch(UE_SOURCE_LOCATION,
@@ -1058,12 +1028,7 @@ namespace UE::RivermaxMedia
 							}
 
 							// In case reception failed mid way.
-							if (bStreamReceptionStarted && SamplePtr->GetReceptionState() != IRivermaxSample::ESampleState::ReceptionError)
-							{
-								TRACE_CPUPROFILER_EVENT_SCOPE(CopyBufferToGPU);
-								FMemory::Memcpy(SamplePtr->LockedMemory, SamplePtr->GetOrRequestBuffer(Size), Size);
-							}
-							else
+							if (!bStreamReceptionStarted || SamplePtr->GetReceptionState() == IRivermaxSample::ESampleState::ReceptionError)
 							{
 								UE_LOGF(LogRivermaxMedia, Warning, "Incomplete or failed pixels will be rendered for frame %u", NextFrameExpectations);
 							}
@@ -1173,11 +1138,6 @@ namespace UE::RivermaxMedia
 					}
 				);
 
-				// Final step, if the memory was locked (non gpu direct), enqueue unlock after the wait for sample in order to render it
-				if (SamplePtr->LockedMemory && ensure(!bStreamSupportsGPUDirect))
-				{
-					GraphBuilder.RHICmdList.UnlockBuffer(SamplePtr->GetGPUBuffer()->GetRHI());
-				}
 			};
 
 		// Setup post sample usage pass 
