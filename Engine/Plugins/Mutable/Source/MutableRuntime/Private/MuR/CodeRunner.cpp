@@ -7169,6 +7169,7 @@ namespace UE::Mutable::Private
 				const bool bIsNumStreamedLODs = (Item.ExecutionOptions & FOperation::ESkeletalMeshFlags::NumStreamedLODs) != 0;
 				
 				const int32 NumLODs = FMath::Clamp(LODs.Num() + MutableMeshesLODBias, 0, LODs.Num());
+				check(NumLODs);
 				
 				uint8 LOD;
 				if (bIsNumStreamedLODs)
@@ -7182,6 +7183,7 @@ namespace UE::Mutable::Private
 				}
 				
 				const uint8 FirstLODAvailable = LODs.IndexOfByPredicate([](const FOperation::ADDRESS& LOD){ return LOD != 0; });
+				check(FirstLODAvailable != INDEX_NONE);
 
 				switch (Item.Stage)
 				{

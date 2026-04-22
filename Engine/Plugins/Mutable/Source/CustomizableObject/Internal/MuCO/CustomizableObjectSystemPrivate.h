@@ -131,6 +131,8 @@ struct FInstanceUpdateData
 		/** Id of the metadata associated with this surface. */ 
 		uint32 SurfaceMetadataId = 0;
 
+		FName MaterialSlotName;
+		
 		uint32 MaterialIndex = INDEX_NONE;
 	};
 
