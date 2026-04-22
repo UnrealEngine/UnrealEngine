@@ -168,7 +168,7 @@ FPreviewViewport::~FPreviewViewport()
 	);
 }
 
-void FPreviewViewport::OnDrawViewport( const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, class FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled )
+TUniquePtr<UE::Slate::FPaintScope> FPreviewViewport::Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, const int32 LayerId, const FWidgetStyle& InWidgetStyle, const bool bParentEnabled)
 {
 	FSlateRect SlateCanvasRect = AllottedGeometry.GetLayoutBoundingRect();
 	FSlateRect ClippedCanvasRect = SlateCanvasRect.IntersectionWith(MyCullingRect);
@@ -193,6 +193,8 @@ void FPreviewViewport::OnDrawViewport( const FGeometry& AllottedGeometry, const 
 		uint32 PreviewLayer = LayerId+1;
 		FSlateDrawElement::MakeCustom( OutDrawElements, PreviewLayer, PreviewElement );
 	}
+
+	return nullptr;
 }
 
 FIntPoint FPreviewViewport::GetSize() const
