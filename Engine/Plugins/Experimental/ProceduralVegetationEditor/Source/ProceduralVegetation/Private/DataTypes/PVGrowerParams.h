@@ -7,6 +7,7 @@
 #include "PVGrowerParams.generated.h"
 
 struct FPVColliderParams;
+class UStaticMesh;
 
 USTRUCT()
 struct FPVBranchingParams
@@ -149,6 +150,9 @@ struct FPVLeafGrowthParams
 
 	UPROPERTY(EditAnywhere, Category = "Leaf Growth" , meta=(UIMin=0.0f, UIMax=1.0f))
 	float LeafAuxinRetention = 0.0;
+
+	UPROPERTY(EditAnywhere, Category = "Leaf Growth", meta=(UIMin=0.0f, UIMax=1.0f, ToolTip="Fraction of growth cycles until the tree reaches full leaf scale. 0 = instant full scale, 1 = full scale after 100 cycles."))
+	float SaplingTime = 0.1f;
 };
 
 USTRUCT()
@@ -522,6 +526,29 @@ enum class EPVPresetTarget : uint8
 	Branch
 };
 
+/**
+ * Pre-calculated geometry for a single leaf mesh.
+ * Built once when LeafMesh is selected in the editor; vertices/indices are
+ * reused every growth cycle without re-extracting from the render data.
+ */
+struct FPVLeafMeshGeometry
+{
+	TArray<FVector3f> Vertices;  // object-space vertex positions (cm)
+	TArray<uint32>    Indices;   // triangle index buffer
+	FVector3f         ObjMin = FVector3f(0.f);  // object-space AABB min
+	FVector3f         ObjMax = FVector3f(0.f);  // object-space AABB max
+
+	bool IsValid() const { return Vertices.Num() > 0 && Indices.Num() > 0; }
+	void Reset()         { Vertices.Empty(); Indices.Empty(); ObjMin = ObjMax = FVector3f(0.f); }
+};
+
+/** A single leaf placement: world-space transform and the branch it belongs to. */
+struct FPVLeafTransform
+{
+	FTransform Transform;
+	int32      BranchNumber = 0;
+};
+
 USTRUCT()
 struct FPVGrowerParams
 {
@@ -542,6 +569,9 @@ public:
 	
 	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta =(PCG_NotOverridable))
 	bool bLeafPhyllotaxySameAsBranch = true;
+
+	UPROPERTY(EditAnywhere , Category = "Phyllotaxy" , meta = (EditCondition = "bLeafPhyllotaxySameAsBranch == false" , EditConditionHides, PCG_NotOverridable))
+	FPVGrowerPhyllotaxyParams LeafPhyllotaxy;
 
 	UPROPERTY(EditAnywhere , Category = "Axial", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
 	FPVAxialParams AxialParams;
@@ -598,7 +628,17 @@ public:
 	FPVGuideParams GuideSettings;
 
 	UPROPERTY(EditAnywhere , Category = "Collider", meta =(PCG_NotOverridable))
-	TArray<FPVColliderParams> ColliderSettings; 
+	TArray<FPVColliderParams> ColliderSettings;
+
+	/** Leaf mesh used as a light occluder during each growth cycle.
+	 *  Geometry is pre-calculated when this is set; only per-leaf instance
+	 *  transforms are computed at runtime. */
+	UPROPERTY(EditAnywhere, Category = "Leaf Growth", meta=(PCG_NotOverridable))
+	TSoftObjectPtr<UStaticMesh> LeafMesh;
+
+	/** Pre-calculated vertex/index data for LeafMesh.
+	 *  Populated by PostEditChangeProperty or lazily on first growth cycle. */
+	mutable FPVLeafMeshGeometry CachedLeafMeshGeometry;
 
 	UPROPERTY(EditAnywhere , Category = "Basic", meta =(PCG_NotOverridable))
 	uint32 RandomSeed = 0;

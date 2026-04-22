@@ -40,14 +40,14 @@ TArray<FVector3f> FPVLightDetection::GetApicalRayArray()
 TArray<FPVCollisionData> FPVLightDetection::BuildPVCollisionDataSkeleton(const UPVGrowerData* Skeleton)
 {
 	TArray<FPVCollisionData> CollisionData;
-	
+
 	for (auto Primitive : Skeleton->Primitives)
 	{
 		for (int i = 0 ; i < Primitive->BranchBuds.Num() -1; i++)
 		{
 			auto Point = Skeleton->GetPoint(Primitive->BranchBuds[i]);
 			auto Point2 = Skeleton->GetPoint(Primitive->BranchBuds[i + 1]);
-			
+
 			FPVCollisionData Data;
 			Data.Type = 1;
 			Data.ApicalRay = 1;
@@ -73,7 +73,7 @@ TArray<FPVRaycastOrigin> FPVLightDetection::BuildPVRayOriginData(const UPVGrower
 		for (int i = 0 ; i < Primitive->BranchBuds.Num(); i++)
 		{
 			auto Point = Skeleton->GetPoint(Primitive->BranchBuds[i]);
-			
+
 			FPVRaycastOrigin RaycastOrigin;
 			RaycastOrigin.PointNumber = Point->Bud.BudNumber;
 			RaycastOrigin.BranchNumber = Primitive->BranchNumber;
@@ -85,42 +85,185 @@ TArray<FPVRaycastOrigin> FPVLightDetection::BuildPVRayOriginData(const UPVGrower
 	return RayOriginData;
 }
 
-void FPVLightDetection::BuildPVCollisionData(const TArray<FPVColliderParams>& Colliders, FPVColliderMeshData& MeshColliderData)
+void FPVLightDetection::BuildLeafMeshGeometry(const UStaticMesh* Mesh, FPVLeafMeshGeometry& OutGeometry)
 {
-	for (auto& Collider : Colliders)
+	OutGeometry.Reset();
+	if (!Mesh) return;
+	if (!Mesh->GetRenderData() || !Mesh->GetRenderData()->LODResources.IsValidIndex(0)) return;
+
+	const FStaticMeshLODResources& Lod = Mesh->GetRenderData()->LODResources[0];
+	const int32 NumVerts   = Lod.GetNumVertices();
+	const int32 NumIndices = Lod.IndexBuffer.GetNumIndices();
+
+	OutGeometry.Vertices.Reserve(NumVerts);
+	OutGeometry.Indices.Reserve(NumIndices);
+
+	FVector3f ObjMin( TNumericLimits<float>::Max(),  TNumericLimits<float>::Max(),  TNumericLimits<float>::Max());
+	FVector3f ObjMax(-TNumericLimits<float>::Max(), -TNumericLimits<float>::Max(), -TNumericLimits<float>::Max());
+
+	for (int32 i = 0; i < NumVerts; ++i)
 	{
-		const UStaticMesh* ColliderMesh = Collider.Mesh.LoadSynchronous();
-		if (!ColliderMesh)
+		const FVector3f V = Lod.VertexBuffers.PositionVertexBuffer.VertexPosition(i);
+		OutGeometry.Vertices.Add(V);
+		ObjMin.X = FMath::Min(ObjMin.X, V.X); ObjMin.Y = FMath::Min(ObjMin.Y, V.Y); ObjMin.Z = FMath::Min(ObjMin.Z, V.Z);
+		ObjMax.X = FMath::Max(ObjMax.X, V.X); ObjMax.Y = FMath::Max(ObjMax.Y, V.Y); ObjMax.Z = FMath::Max(ObjMax.Z, V.Z);
+	}
+
+	for (int32 i = 0; i < NumIndices; ++i)
+	{
+		OutGeometry.Indices.Add(Lod.IndexBuffer.GetIndex(i));
+	}
+
+	OutGeometry.ObjMin = ObjMin;
+	OutGeometry.ObjMax = ObjMax;
+}
+
+void FPVLightDetection::BuildPVLeafInstanceData(const FPVLeafMeshGeometry& LeafGeometry, const TArray<FPVLeafTransform>& LeafTransforms, FPVColliderMeshData& OutMeshColliderData)
+{
+	if (!LeafGeometry.IsValid() || LeafTransforms.Num() == 0)
+		return;
+
+	FPVMeshGeometryRange LeafGeomRange;
+	LeafGeomRange.StartVertex = OutMeshColliderData.Vertices.Num();
+	LeafGeomRange.StartIndex  = OutMeshColliderData.Indices.Num();
+	OutMeshColliderData.Vertices.Append(LeafGeometry.Vertices);
+	OutMeshColliderData.Indices.Append(LeafGeometry.Indices);
+	LeafGeomRange.EndVertex = OutMeshColliderData.Vertices.Num();
+	LeafGeomRange.EndIndex  = OutMeshColliderData.Indices.Num();
+	const int32 LeafGeomIndex = OutMeshColliderData.Geometries.Add(LeafGeomRange);
+
+	const FVector3f ObjMin = LeafGeometry.ObjMin;
+	const FVector3f ObjMax = LeafGeometry.ObjMax;
+
+	const FVector3f ObjCorners[8] = {
+		{ObjMin.X, ObjMin.Y, ObjMin.Z}, {ObjMax.X, ObjMin.Y, ObjMin.Z},
+		{ObjMin.X, ObjMax.Y, ObjMin.Z}, {ObjMax.X, ObjMax.Y, ObjMin.Z},
+		{ObjMin.X, ObjMin.Y, ObjMax.Z}, {ObjMax.X, ObjMin.Y, ObjMax.Z},
+		{ObjMin.X, ObjMax.Y, ObjMax.Z}, {ObjMax.X, ObjMax.Y, ObjMax.Z},
+	};
+
+	for (const FPVLeafTransform& Leaf : LeafTransforms)
+	{
+		const FMatrix44f M(Leaf.Transform.ToMatrixWithScale());
+
+		FVector3f WMin( TNumericLimits<float>::Max(),  TNumericLimits<float>::Max(),  TNumericLimits<float>::Max());
+		FVector3f WMax(-TNumericLimits<float>::Max(), -TNumericLimits<float>::Max(), -TNumericLimits<float>::Max());
+		for (const FVector3f& C : ObjCorners)
 		{
-			continue;
+			const FVector3f W = M.TransformPosition(C);
+			WMin.X = FMath::Min(WMin.X, W.X); WMin.Y = FMath::Min(WMin.Y, W.Y); WMin.Z = FMath::Min(WMin.Z, W.Z);
+			WMax.X = FMath::Max(WMax.X, W.X); WMax.Y = FMath::Max(WMax.Y, W.Y); WMax.Z = FMath::Max(WMax.Z, W.Z);
 		}
 
-		if (ColliderMesh->GetRenderData() && ColliderMesh->GetRenderData()->LODResources.IsValidIndex(0))
-		{
-			const FStaticMeshLODResources& Lod= ColliderMesh->GetRenderData()->LODResources[0];
+		FPVLeafMeshInstanceData Instance;
+		Instance.Transform     = M;
+		Instance.AABBMin       = FVector4f(WMin.X, WMin.Y, WMin.Z, 0.f);
+		Instance.AABBMax       = FVector4f(WMax.X, WMax.Y, WMax.Z, 0.f);
+		Instance.GeometryIndex = LeafGeomIndex;
+		Instance.BranchNumber  = Leaf.BranchNumber;
+		Instance._Pad[0] = Instance._Pad[1] = 0;
+		OutMeshColliderData.LeafInstances.Add(Instance);
+	}
+}
 
-			FPVMeshTransformData TransformData = FPVMeshTransformData();
-			TransformData.Transform = FMatrix44f(Collider.Transform.ToMatrixWithScale());
-			TransformData.StartVertex = MeshColliderData.Vertices.Num();
-			TransformData.StartIndex = MeshColliderData.Indices.Num();
-		
-			MeshColliderData.Vertices.Reserve(MeshColliderData.Vertices.Num() + Lod.GetNumVertices());
-			MeshColliderData.Indices.Reserve(MeshColliderData.Indices.Num() + Lod.IndexBuffer.GetNumIndices());
-		
-			for (int i=0; i< Lod.GetNumVertices(); i++)
+void FPVLightDetection::BuildPVCollisionData(const TArray<FPVColliderParams>& Colliders, FPVColliderMeshData& MeshColliderData)
+{
+	// Cache entry used to deduplicate geometry across instances of the same UStaticMesh
+	struct FGeometryCacheEntry
+	{
+		int32     GeometryIndex;
+		FVector3f ObjMin;
+		FVector3f ObjMax;
+	};
+	TMap<const UStaticMesh*, FGeometryCacheEntry> GeometryCache;
+
+	for (const FPVColliderParams& Collider : Colliders)
+	{
+		const UStaticMesh* ColliderMesh = Collider.Mesh.LoadSynchronous();
+		if (!ColliderMesh) continue;
+		if (!ColliderMesh->GetRenderData() || !ColliderMesh->GetRenderData()->LODResources.IsValidIndex(0)) continue;
+
+		const FStaticMeshLODResources& Lod = ColliderMesh->GetRenderData()->LODResources[0];
+
+		// Find or register shared geometry for this unique mesh
+		FGeometryCacheEntry* CacheEntry = GeometryCache.Find(ColliderMesh);
+		if (!CacheEntry)
+		{
+			const int32 NumVerts   = Lod.GetNumVertices();
+			const int32 NumIndices = Lod.IndexBuffer.GetNumIndices();
+
+			FPVMeshGeometryRange GeomRange;
+			GeomRange.StartVertex = MeshColliderData.Vertices.Num();
+			GeomRange.StartIndex  = MeshColliderData.Indices.Num();
+
+			MeshColliderData.Vertices.Reserve(MeshColliderData.Vertices.Num() + NumVerts);
+			MeshColliderData.Indices.Reserve(MeshColliderData.Indices.Num()   + NumIndices);
+
+			FVector3f ObjMin( TNumericLimits<float>::Max(),  TNumericLimits<float>::Max(),  TNumericLimits<float>::Max());
+			FVector3f ObjMax(-TNumericLimits<float>::Max(), -TNumericLimits<float>::Max(), -TNumericLimits<float>::Max());
+
+			for (int32 i = 0; i < NumVerts; ++i)
 			{
-				MeshColliderData.Vertices.Add(Lod.VertexBuffers.PositionVertexBuffer.VertexPosition(i));
+				const FVector3f V = Lod.VertexBuffers.PositionVertexBuffer.VertexPosition(i);
+				MeshColliderData.Vertices.Add(V);
+				ObjMin.X = FMath::Min(ObjMin.X, V.X);
+				ObjMin.Y = FMath::Min(ObjMin.Y, V.Y);
+				ObjMin.Z = FMath::Min(ObjMin.Z, V.Z);
+				ObjMax.X = FMath::Max(ObjMax.X, V.X);
+				ObjMax.Y = FMath::Max(ObjMax.Y, V.Y);
+				ObjMax.Z = FMath::Max(ObjMax.Z, V.Z);
 			}
 
-			for (int i=0; i< Lod.IndexBuffer.GetNumIndices(); i++)
+			for (int32 i = 0; i < NumIndices; ++i)
 			{
 				MeshColliderData.Indices.Add(Lod.IndexBuffer.GetIndex(i));
 			}
 
-			TransformData.EndVertex = MeshColliderData.Vertices.Num();
-			TransformData.EndIndex = MeshColliderData.Indices.Num();
-			MeshColliderData.Transforms.Add(TransformData);
+			GeomRange.EndVertex = MeshColliderData.Vertices.Num();
+			GeomRange.EndIndex  = MeshColliderData.Indices.Num();
+
+			FGeometryCacheEntry NewEntry;
+			NewEntry.GeometryIndex = MeshColliderData.Geometries.Add(GeomRange);
+			NewEntry.ObjMin        = ObjMin;
+			NewEntry.ObjMax        = ObjMax;
+			CacheEntry = &GeometryCache.Add(ColliderMesh, NewEntry);
 		}
+
+		// Build world-space AABB by transforming all 8 corners of the object-space AABB
+		const FMatrix44f  M(Collider.Transform.ToMatrixWithScale());
+		const FVector3f   ObjMin = CacheEntry->ObjMin;
+		const FVector3f   ObjMax = CacheEntry->ObjMax;
+
+		const FVector3f ObjCorners[8] = {
+			{ObjMin.X, ObjMin.Y, ObjMin.Z}, {ObjMax.X, ObjMin.Y, ObjMin.Z},
+			{ObjMin.X, ObjMax.Y, ObjMin.Z}, {ObjMax.X, ObjMax.Y, ObjMin.Z},
+			{ObjMin.X, ObjMin.Y, ObjMax.Z}, {ObjMax.X, ObjMin.Y, ObjMax.Z},
+			{ObjMin.X, ObjMax.Y, ObjMax.Z}, {ObjMax.X, ObjMax.Y, ObjMax.Z},
+		};
+
+		FVector3f WMin( TNumericLimits<float>::Max(),  TNumericLimits<float>::Max(),  TNumericLimits<float>::Max());
+		FVector3f WMax(-TNumericLimits<float>::Max(), -TNumericLimits<float>::Max(), -TNumericLimits<float>::Max());
+
+		for (const FVector3f& Corner : ObjCorners)
+		{
+			const FVector3f W = M.TransformPosition(Corner);
+			WMin.X = FMath::Min(WMin.X, W.X);
+			WMin.Y = FMath::Min(WMin.Y, W.Y);
+			WMin.Z = FMath::Min(WMin.Z, W.Z);
+			WMax.X = FMath::Max(WMax.X, W.X);
+			WMax.Y = FMath::Max(WMax.Y, W.Y);
+			WMax.Z = FMath::Max(WMax.Z, W.Z);
+		}
+
+		FPVMeshInstanceData Instance;
+		Instance.Transform     = M;
+		Instance.AABBMin       = FVector4f(WMin.X, WMin.Y, WMin.Z, 0.0f);
+		Instance.AABBMax       = FVector4f(WMax.X, WMax.Y, WMax.Z, 0.0f);
+		Instance.GeometryIndex = CacheEntry->GeometryIndex;
+		Instance._Pad[0]       = 0;
+		Instance._Pad[1]       = 0;
+		Instance._Pad[2]       = 0;
+		MeshColliderData.Instances.Add(Instance);
 	}
 }
 
@@ -130,15 +273,17 @@ TArray<FPVPointLightVectorData> FPVLightDetection::ExecuteLightDetection(TArray<
 	{
 		return TArray<FPVPointLightVectorData>();
 	}
-	
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(PV::LightDetection::ExecuteLightDetection);
+
 	TArray<FVector3f> Rays = GetApicalRayArray();
-	
+
 	TArray<FPVLightDetectionData> LightDetectionData;
 	LightDetectionData.Init({0,0, FVector3f(), 0, 0, 0},RaycastOrigins.Num() * 64);
 
 	TArray<FPVPointLightVectorData> PointLightVectorData;
 	PointLightVectorData.Init({0,0, FVector3f(), FVector3f()},RaycastOrigins.Num());
-	
+
 	FEvent* Signal = FGenericPlatformProcess::GetSynchEventFromPool(true);
 
 	ENQUEUE_RENDER_COMMAND(RunNeuralNetwork)
@@ -155,58 +300,89 @@ TArray<FPVPointLightVectorData> FPVLightDetection::ExecuteLightDetection(TArray<
 		FRDGBufferRef RDGRaysBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("Rays"), sizeof(FVector3f),
 			Rays.Num(), Rays.GetData(), sizeof(FVector3f)* Rays.Num());
 
+		// Vertex and index buffers — provide a 1-element dummy when no external meshes are present
+		static const FVector3f             DummyVertex(0.0f, 0.0f, 0.0f);
+		static const uint32                DummyIndex        = 0u;
+		static const FPVMeshGeometryRange  DummyGeomRange    = {};
+		static const FPVMeshInstanceData   DummyInstance     = { FMatrix44f(ForceInit), FVector4f(ForceInit), FVector4f(ForceInit), 0, {0, 0, 0} };
+		static const FPVLeafMeshInstanceData DummyLeafInstance = { FMatrix44f(ForceInit), FVector4f(ForceInit), FVector4f(ForceInit), 0, 0, {0, 0} };
+
 		FRDGBufferRef RDGVerticesBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("Vertices"), sizeof(FVector3f),
-			MeshColliderData.Vertices.Num(), MeshColliderData.Vertices.GetData(), sizeof(FVector3f)* MeshColliderData.Vertices.Num());
+			FMath::Max(MeshColliderData.Vertices.Num(), 1),
+			MeshColliderData.Vertices.Num() > 0 ? MeshColliderData.Vertices.GetData() : &DummyVertex,
+			sizeof(FVector3f) * FMath::Max(MeshColliderData.Vertices.Num(), 1));
 
 		FRDGBufferRef RDGIndicesBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("Indices"), sizeof(uint32),
-			MeshColliderData.Indices.Num(), MeshColliderData.Indices.GetData(), sizeof(uint32)* MeshColliderData.Indices.Num());
+			FMath::Max(MeshColliderData.Indices.Num(), 1),
+			MeshColliderData.Indices.Num() > 0 ? MeshColliderData.Indices.GetData() : &DummyIndex,
+			sizeof(uint32) * FMath::Max(MeshColliderData.Indices.Num(), 1));
 
-		FRDGBufferRef RDGTransformsBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("Transforms"), sizeof(FPVMeshTransformData),
-			MeshColliderData.Transforms.Num(), MeshColliderData.Transforms.GetData(), sizeof(FPVMeshTransformData)* MeshColliderData.Transforms.Num());
-			
+		FRDGBufferRef RDGGeometriesBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("MeshGeometries"), sizeof(FPVMeshGeometryRange),
+			FMath::Max(MeshColliderData.Geometries.Num(), 1),
+			MeshColliderData.Geometries.Num() > 0 ? MeshColliderData.Geometries.GetData() : &DummyGeomRange,
+			sizeof(FPVMeshGeometryRange) * FMath::Max(MeshColliderData.Geometries.Num(), 1));
+
+		FRDGBufferRef RDGInstancesBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("MeshInstances"), sizeof(FPVMeshInstanceData),
+			FMath::Max(MeshColliderData.Instances.Num(), 1),
+			MeshColliderData.Instances.Num() > 0 ? MeshColliderData.Instances.GetData() : &DummyInstance,
+			sizeof(FPVMeshInstanceData) * FMath::Max(MeshColliderData.Instances.Num(), 1));
+
+		FRDGBufferRef RDGLeafInstancesBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("LeafInstances"), sizeof(FPVLeafMeshInstanceData),
+			FMath::Max(MeshColliderData.LeafInstances.Num(), 1),
+			MeshColliderData.LeafInstances.Num() > 0 ? MeshColliderData.LeafInstances.GetData() : &DummyLeafInstance,
+			sizeof(FPVLeafMeshInstanceData) * FMath::Max(MeshColliderData.LeafInstances.Num(), 1));
+
 		FRDGBufferRef RDGLightDetectionData = CreateStructuredBuffer(GraphBuilder, TEXT("LightDetectionData"), sizeof(FPVLightDetectionData),
 			LightDetectionData.Num(), LightDetectionData.GetData(), sizeof(FPVLightDetectionData)* LightDetectionData.Num());
 
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(RDGLightDetectionData), 0u);
 
 		constexpr int MaxBounce = 3;
-			
+
+		// Pass 1: fire 64 rays per skeleton point
 		FPVLightDetectionCS::FParameters* Params = GraphBuilder.AllocParameters<FPVLightDetectionCS::FParameters>();
-		Params->NumCollisionData = CollisionData.Num();
-		Params->MaxBounce = MaxBounce;
-		Params->NumIndices = MeshColliderData.Indices.Num();
-		Params->NumVertices = MeshColliderData.Vertices.Num();
-		Params->NumMeshTransforms = MeshColliderData.Transforms.Num();
+		Params->NumCollisionData     = CollisionData.Num();
+		Params->MaxBounce            = MaxBounce;
+		Params->NumRaycastOrigins    = RaycastOrigins.Num();
+		Params->NumInstances         = MeshColliderData.Instances.Num();
+		Params->NumGeometries        = MeshColliderData.Geometries.Num();
+		Params->NumLeafInstances     = MeshColliderData.LeafInstances.Num();
+		Params->CollisionData        = GraphBuilder.CreateSRV(RDGCollisionDataBuffer);
+		Params->RaycastOrigins       = GraphBuilder.CreateSRV(RDGRaycastOriginsBuffer);
+		Params->Rays                 = GraphBuilder.CreateSRV(RDGRaysBuffer);
 		Params->ColliderMeshVertices = GraphBuilder.CreateSRV(RDGVerticesBuffer);
-		Params->ColliderMeshIndices = GraphBuilder.CreateSRV(RDGIndicesBuffer);
-		Params->MeshTransforms = GraphBuilder.CreateSRV(RDGTransformsBuffer);
-		Params->CollisionData = GraphBuilder.CreateSRV(RDGCollisionDataBuffer);
-		Params->RaycastOrigins = GraphBuilder.CreateSRV(RDGRaycastOriginsBuffer);
-		Params->Rays = GraphBuilder.CreateSRV(RDGRaysBuffer);
-		Params->LightDetectionData = GraphBuilder.CreateUAV(RDGLightDetectionData);
+		Params->ColliderMeshIndices  = GraphBuilder.CreateSRV(RDGIndicesBuffer);
+		Params->MeshGeometries       = GraphBuilder.CreateSRV(RDGGeometriesBuffer);
+		Params->MeshInstances        = GraphBuilder.CreateSRV(RDGInstancesBuffer);
+		Params->LeafInstances        = GraphBuilder.CreateSRV(RDGLeafInstancesBuffer);
+		Params->LightDetectionData   = GraphBuilder.CreateUAV(RDGLightDetectionData);
 
 		TShaderMapRef<FPVLightDetectionCS> LightDetectionCS(GetGlobalShaderMap(GMaxRHIFeatureLevel));
 
-		//FIntVector DispatchCount(FMath::DivideAndRoundDown(CollisionData.Num(), 64),1,1);
-		FIntVector DispatchCount(RaycastOrigins.Num(),1,1);
-		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("PVLightDetection"), LightDetectionCS, Params, DispatchCount);
-			
+		// 2D dispatch: one group of 64 threads per skeleton point, capped to avoid D3D12 X-dim limit
+		const int32 NumPoints  = RaycastOrigins.Num();
+		const int32 DispatchX  = FMath::Min(NumPoints, 65535);
+		const int32 DispatchY  = FMath::DivideAndRoundUp(NumPoints, 65535);
+		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("PVLightDetection"), LightDetectionCS, Params, FIntVector(DispatchX, DispatchY, 1));
+
+		// Pass 2: collapse 64 ray results per point into a single light vector
 		FRDGBufferRef RDGPointLightVectorData = CreateStructuredBuffer(GraphBuilder, TEXT("PointLightVectorData"), sizeof(FPVPointLightVectorData),
 			PointLightVectorData.Num(), PointLightVectorData.GetData(), sizeof(FPVPointLightVectorData)* PointLightVectorData.Num());
 
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(RDGPointLightVectorData), 0u);
-			
+
 		FPVLightVectorCalculationCS::FParameters* Params2 = GraphBuilder.AllocParameters<FPVLightVectorCalculationCS::FParameters>();
-		Params2->MaxBounce = MaxBounce;
-		Params2->NumRays = Rays.Num();
-		Params2->LightDetectionData = GraphBuilder.CreateSRV(RDGLightDetectionData);
-		Params2->Rays = GraphBuilder.CreateSRV(RDGRaysBuffer);
+		Params2->MaxBounce            = MaxBounce;
+		Params2->NumRays              = Rays.Num();
+		Params2->NumPoints            = NumPoints;
+		Params2->LightDetectionData   = GraphBuilder.CreateSRV(RDGLightDetectionData);
+		Params2->Rays                 = GraphBuilder.CreateSRV(RDGRaysBuffer);
 		Params2->PointLightVectorData = GraphBuilder.CreateUAV(RDGPointLightVectorData);
+
 		TShaderMapRef<FPVLightVectorCalculationCS> LightVectorCalculationCS(GetGlobalShaderMap(GMaxRHIFeatureLevel));
 
-		//FIntVector DispatchCount(FMath::DivideAndRoundDown(CollisionData.Num(), 64),1,1);
-		FIntVector DispatchCount2(PointLightVectorData.Num(),1,1);
-		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("PVightVectorCalculation"), LightVectorCalculationCS, Params2, DispatchCount2);
+		// Same 2D dispatch — one thread per skeleton point
+		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("PVLightVectorCalculation"), LightVectorCalculationCS, Params2, FIntVector(DispatchX, DispatchY, 1));
 
 		FRHIGPUBufferReadback* Readback = new FRHIGPUBufferReadback(TEXT("ReadBackPointLightVectorData"));
 		AddEnqueueCopyPass(GraphBuilder, Readback, RDGPointLightVectorData, sizeof(FPVPointLightVectorData)* PointLightVectorData.Num());
@@ -215,12 +391,12 @@ TArray<FPVPointLightVectorData> FPVLightDetection::ExecuteLightDetection(TArray<
 		RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 		Readback->Wait(RHICmdList, RHICmdList.GetGPUMask());
-			
+
 		const FPVPointLightVectorData* Src = static_cast<FPVPointLightVectorData*>(Readback->Lock(sizeof(FPVPointLightVectorData) * PointLightVectorData.Num()));
 		FMemory::Memcpy(PointLightVectorData.GetData(), Src, sizeof(FPVPointLightVectorData) * PointLightVectorData.Num());
-			
+
 		Readback->Unlock();
-			
+
 		delete Readback;
 
 		Signal->Trigger();
@@ -228,7 +404,7 @@ TArray<FPVPointLightVectorData> FPVLightDetection::ExecuteLightDetection(TArray<
 
 	Signal->Wait();
 	FPlatformProcess::ReturnSynchEventToPool(Signal);
-	
+
 	//PrintLightDetectionData(LightDetectionData);
 	//PrintPointLightVectorData(PointLightVectorData);
 

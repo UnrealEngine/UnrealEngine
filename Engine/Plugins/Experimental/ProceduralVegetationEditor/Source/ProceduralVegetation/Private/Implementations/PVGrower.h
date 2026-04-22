@@ -49,7 +49,13 @@ struct FPVGrower
 	
 	static void UpdateAge(UPVGrowerData* Skeleton);
 	
-	static void DetectLight(UPVGrowerData* Skeleton, const FPVColliderMeshData& ColliderMeshData);
+	/** Generates leaf spawn transforms for all branches in the current skeleton state.
+	 *  Translates the Houdini generateLeaves() logic using ethylene levels, phyllotaxy,
+	 *  and axil angle to produce one FTransform per leaf (position in cm, scale = pscale). */
+	static void GenerateLeaves(const FPVGrowerParams& InGrowerParams, UPVGrowerData* Skeleton, int32 Cycle, TArray<FPVLeafTransform>& OutLeafTransforms);
+
+	static void DetectLight(UPVGrowerData* Skeleton, const FPVColliderMeshData& StaticColliderData,
+		const FPVLeafMeshGeometry& LeafGeometry, const TArray<FPVLeafTransform>& LeafTransforms, int32 InCycle);
 	
 	static void ProcessPointLightData(UPVGrowerData* Skeleton, const TArray<FPVPointLightVectorData>& PointLightData);
 

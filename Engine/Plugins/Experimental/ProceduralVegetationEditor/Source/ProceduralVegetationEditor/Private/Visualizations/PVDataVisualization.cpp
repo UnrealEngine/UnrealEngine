@@ -41,6 +41,7 @@
 #include "Nodes/PVBaseSettings.h"
 #include "Nodes/PVObjectInteractionSettings.h"
 #include "ProceduralVegetation/Private/Helpers/PVFoliageHelper.h"
+#include "ProceduralVegetation/Private/Utils/PVAttributes.h"
 
 #include "Rendering/SkeletalMeshRenderData.h"
  
@@ -67,6 +68,7 @@ void FPVDataVisualization::RegisterVisualizations()
 	RenderMap.Add(EPVRenderType::FoliageGrid, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::FoliageGridRenderer));
 	RenderMap.Add(EPVRenderType::FoliageAttachments, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::FoliageAttachmentPointsRenderer));
 	RenderMap.Add(EPVRenderType::Seed, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::SeedRenderer));
+	RenderMap.Add(EPVRenderType::Leaf, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::GrowerLeavesRenderer));
 	
 	RenderMap.Add(EPVRenderType::Textures, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::TexturesRenderer));
 }
@@ -647,5 +649,52 @@ void FPVDataVisualization::TexturesRenderer(const UPVData* Data, const FManagedA
 	
 	OutBounds = OutBounds + Bounds;
 }
- 
+
+void FPVDataVisualization::GrowerLeavesRenderer(const UPVData* Data, const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams, FBoxSphereBounds& OutBounds) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPVDataVisualization::GrowerLeavesRenderer);
+
+	if (!PV::FLeafMeshPathAttribute::HasAttribute(InCollection) || !PV::FLeafPositionAttribute::HasAttribute(InCollection))
+	{
+		return;
+	}
+
+	const auto MeshPaths = PV::FLeafMeshPathAttribute::GetAttribute(InCollection);
+	if (MeshPaths.Num() == 0 || MeshPaths[0].IsEmpty())
+	{
+		return;
+	}
+
+	UStaticMesh* LeafMesh = LoadObject<UStaticMesh>(nullptr, *MeshPaths[0]);
+	if (!LeafMesh)
+	{
+		return;
+	}
+
+	const auto Positions = PV::FLeafPositionAttribute::GetAttribute(InCollection);
+	const auto Rotations = PV::FLeafRotationAttribute::GetAttribute(InCollection);
+	const auto Scales    = PV::FLeafScaleAttribute::GetAttribute(InCollection);
+
+	if (Positions.Num() == 0)
+	{
+		return;
+	}
+
+	UInstancedStaticMeshComponent* ISMC = NewObject<UInstancedStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+	ISMC->SetStaticMesh(LeafMesh);
+
+	FBox Bounds(EForceInit::ForceInit);
+	for (int32 i = 0; i < Positions.Num(); ++i)
+	{
+		const FVector Pos(Positions[i]);
+		const FVector4f& R = Rotations[i];
+		Bounds += Pos;
+		ISMC->AddInstance(FTransform(FQuat(R.X, R.Y, R.Z, R.W), Pos, FVector(Scales[i])));
+	}
+
+	InOutParams.ManagedResources.Add(ISMC);
+	InOutParams.Scene->AddComponent(ISMC, FTransform::Identity);
+	OutBounds = OutBounds + FBoxSphereBounds(Bounds);
+}
+
 #undef LOCTEXT_NAMESPACE
