@@ -17680,6 +17680,12 @@ private:
         {
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
+        SEffectSet RequiredEffects = (EffectSets::Transacts | EffectSets::Suspends) & ~EffectSets::Dictates;
+        if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
+        {
+            RequiredEffects |= EffectSets::NoRollback;
+        }
+        RequireEffects(MacroCallAst, RequiredEffects, ExprCtx.AllowedEffects, "'branch' macro");
         TSRef<CExprBranch> ResultAst = TSRef<CExprBranch>::New();
         ResultAst->SetResultType(&_Program->_anyType);
         uLang::CScope* Scope;
@@ -17694,11 +17700,6 @@ private:
             Scope = _Context._Scope;
         }
         TGuardValue<uLang::CScope*> ScopeGuard(_Context._Scope, Scope);
-        // Ensure `branch` is used within an async context - it can still be immediate though it must be within a coroutine (or in a `spawn` body when that is supported)
-        if ((_Context._Function == nullptr) || !_Context._Function->_Signature.GetEffects()[EEffect::suspends])
-        {
-            AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_ExpectedCoroutine);
-        }
         AnalyzeConcurrentExpr(MacroCallAst, ResultAst, ExprCtx.With(ExprCtx.AllowedEffects | EEffect::suspends));
         return ReplaceMapping(MacroCallAst, Move(ResultAst));
     }
