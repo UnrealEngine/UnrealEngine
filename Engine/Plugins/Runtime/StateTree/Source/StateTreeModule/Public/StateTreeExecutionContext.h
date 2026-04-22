@@ -44,6 +44,10 @@ namespace UE::StateTree::ExecutionContext
 	UE_API EStateTreeRunStatus CastToRunStatus(EStateTreeFinishTaskType FinishTask);
 	UE_API UE::StateTree::ETaskCompletionStatus CastToTaskStatus(EStateTreeRunStatus InStatus);
 	UE_API EStateTreeRunStatus CastToRunStatus(UE::StateTree::ETaskCompletionStatus InStatus);
+
+	using FTaskCompletionDelegateDispatcherContainer = TArray<FStateTreeDelegateDispatcher, TInlineAllocator<3>>;
+	/** Find the dispatcher for a task completion if one matches the task node and condition. */
+	UE_API FTaskCompletionDelegateDispatcherContainer GetTaskCompletionDispatcher(TNotNull<const UStateTree*> StateTree, int32 NodeIndex, UE::StateTree::ETaskCompletionStatus TaskStatus);
 }
 
 /**
@@ -1129,8 +1133,12 @@ protected:
 	/** Handles transition triggering part of the tick. */
 	UE_API void TickTriggerTransitionsInternal();
 
+	/** Broadcasts task completion dispatchers when a task completes. */
+	void BroadcastTaskCompletionDispatchers(TNotNull<const UStateTree*> StateTree, int32 NodeIndex, UE::StateTree::ETaskCompletionStatus TaskStatus);
+
 	/** Gives Execution Extension a chance to react. */
 	UE_API void BeginApplyTransition(const FStateTreeTransitionResult& InTransitionResult);
+
 protected:
 	using FMemoryRequirement = UE::StateTree::InstanceData::FEvaluationScopeInstanceContainer::FMemoryRequirement;
 

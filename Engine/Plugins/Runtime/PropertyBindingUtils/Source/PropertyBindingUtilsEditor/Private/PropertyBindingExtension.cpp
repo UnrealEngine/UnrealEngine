@@ -964,6 +964,11 @@ bool FCachedBindingData::CanCreateParameter(const FPropertyBindingBindableStruct
 
 bool FCachedBindingData::ArePropertyAndContextStructCompatible(const UStruct* SourceStruct, const FProperty* TargetProperty) const
 {
+	return DeterminePropertyAndContextStructCompatibleInternal(SourceStruct, TargetProperty);
+}
+
+bool FCachedBindingData::DeterminePropertyAndContextStructCompatibleInternal(const UStruct* SourceStruct, const FProperty* TargetProperty) const
+{
 	if (const FStructProperty* TargetStructProperty = CastField<FStructProperty>(TargetProperty))
 	{
 		return TargetStructProperty->Struct == SourceStruct;

@@ -296,6 +296,12 @@ public:
 		return Extensions;
 	}
 
+	/** @return View of all task completion dispatchers. */
+	TConstArrayView<UE::StateTree::FTaskCompletionDispatcher> GetTaskCompletionDispatchers() const
+	{
+		return TaskCompletionDispatchers;
+	}
+
 	/** Find the first extension of the requested type. */
 	template<typename ExtensionType>
 	const ExtensionType* GetExtension() const
@@ -489,6 +495,10 @@ private:
 	using FMemoryRequirement = UE::StateTree::InstanceData::FEvaluationScopeInstanceContainer::FMemoryRequirement;
 	/** The amount of memory used by property binding copy info batch for property function. */
 	TArray<FMemoryRequirement> PropertyFunctionEvaluationScopeMemoryRequirements;
+
+	/** Task completion dispatchers. */
+	UPROPERTY()
+	TArray<UE::StateTree::FTaskCompletionDispatcher> TaskCompletionDispatchers;
 
 	/** The asset extensions. A place to add extra information for plugins. */
 	UPROPERTY()

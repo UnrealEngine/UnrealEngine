@@ -17,6 +17,7 @@
  * StateTree's delegates are composed of a sender (dispatcher) and a receiver (listener).
  * The listener is linked to a simple callback at execution with FStateTreeExecutionContext.BindDelegate.
  * You can only bind a listener to a dispatcher. (Cannot bind listener to listener or dispatcher to dispatcher).
+ * When binding to a task, a dispatcher is automatically created. The dispatcher is broadcast when the task completes (succeeded or failed).
  *
  * See StateTreeDelegateTests.cpp for examples.
  */
@@ -83,3 +84,46 @@ private:
 
 	friend struct FStateTreePropertyBindingCompiler;
 };
+
+namespace UE::StateTree
+{
+
+/**
+ * Task completion event condition.
+ * Used to control when a task completion dispatcher is broadcast.
+ */
+UENUM()
+enum class ETaskCompletionCondition : uint8
+{
+	Succeeds,    // Broadcast only when task Succeeded
+	Fails,       // Broadcast only when task Failed (or Stopped for backward compatibility)
+	Completes,   // Broadcast on either Succeeded or Failed (or Stopped for backward compatibility)
+};
+
+/**
+ * Task completion dispatcher entry compiled into the state tree asset.
+ * Maps a task node to a dispatcher that is broadcast when the task completes.
+ */
+USTRUCT()
+struct FTaskCompletionDispatcher
+{
+	GENERATED_BODY()
+
+public:
+	/** The dispatcher GUID to broadcast (auto-generated at compile time) */
+	UPROPERTY()
+	FStateTreeDelegateDispatcher Dispatcher;
+
+	/** Index of the task node in UStateTree::Nodes[] */
+	UPROPERTY()
+	FStateTreeIndex16 TaskNodeIndex;
+
+	/** Condition for when to broadcast (Succeeds/Fails/Completes) */
+	UPROPERTY()
+	ETaskCompletionCondition Condition = ETaskCompletionCondition::Completes;
+
+	bool operator==(const UE::StateTree::FTaskCompletionDispatcher&) const = default;
+	bool operator!=(const UE::StateTree::FTaskCompletionDispatcher&) const = default;
+};
+
+} // namespace UE::StateTree

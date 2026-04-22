@@ -29,6 +29,7 @@ struct FStateTreeTaskBase : public FStateTreeNodeBase
 		, bShouldAffectTransitions(false)
 		, bConsideredForScheduling(true)
 		, bTaskEnabled(true)
+		, bHasTaskCompletionDelegateDispatcher(false)
 #if WITH_EDITORONLY_DATA
 		, bConsideredForCompletion(true)
 		, bCanEditConsideredForCompletion(true)
@@ -134,6 +135,10 @@ struct FStateTreeTaskBase : public FStateTreeNodeBase
 	/** True if the node is Enabled (i.e. not explicitly disabled in the asset). */
 	UPROPERTY()
 	uint8 bTaskEnabled : 1;
+
+	/** True if the node is bound to a task completion delegate listener. */
+	UPROPERTY()
+	uint8 bHasTaskCompletionDelegateDispatcher : 1;
 
 	UPROPERTY()
 	EStateTreeTransitionPriority TransitionHandlingPriority = EStateTreeTransitionPriority::Normal;

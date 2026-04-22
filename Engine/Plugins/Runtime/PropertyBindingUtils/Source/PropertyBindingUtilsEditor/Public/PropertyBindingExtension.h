@@ -159,6 +159,7 @@ struct FCachedBindingData
 		const void* InSourcePropertyValue,
 		const void* InTargetPropertyValue,
 		bool& bOutAreCompatible) const;
+	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual bool DeterminePropertyAndContextStructCompatibleInternal(const UStruct* SourceStruct, const FProperty* TargetProperty) const;
 
 	PROPERTYBINDINGUTILSEDITOR_API void UpdateData();
 
