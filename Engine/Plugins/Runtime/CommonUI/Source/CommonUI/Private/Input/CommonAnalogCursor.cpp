@@ -167,7 +167,7 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 	RefreshCursorVisibility();
 
 	// Don't bother trying to do anything while the game viewport has capture
-	if (IsUsingGamepad() && IsGameViewportInFocusPathWithoutCapture())
+	if ((IsUsingGamepad() || IsUsingVirtualPointer()) && IsGameViewportInFocusPathWithoutCapture())
 	{
 		// The game viewport can't have been focused without a user, so we're quite safe to assume/enforce validity of the user here
 		const TSharedRef<FSlateUser> SlateUser = SlateApp.GetUser(GetOwnerUserIndex()).ToSharedRef();
@@ -594,12 +594,12 @@ EOrientation FCommonAnalogCursor::DetermineScrollOrientation(const UWidget& Widg
 
 bool FCommonAnalogCursor::IsRelevantInput(const FKeyEvent& KeyEvent) const
 {
-	return IsUsingGamepad() && FAnalogCursor::IsRelevantInput(KeyEvent) && (IsGameViewportInFocusPathWithoutCapture() || (KeyEvent.GetKey() == EKeys::Virtual_Gamepad_Accept.GetVirtualKey() && CanReleaseMouseCapture()));
+	return (IsUsingGamepad() || IsUsingVirtualPointer()) && FAnalogCursor::IsRelevantInput(KeyEvent) && (IsGameViewportInFocusPathWithoutCapture() || (KeyEvent.GetKey() == EKeys::Virtual_Gamepad_Accept.GetVirtualKey() && CanReleaseMouseCapture()));
 }
 
 bool FCommonAnalogCursor::IsRelevantInput(const FAnalogInputEvent& AnalogInputEvent) const
 {
-	return IsUsingGamepad() && FAnalogCursor::IsRelevantInput(AnalogInputEvent) && IsGameViewportInFocusPathWithoutCapture();
+	return (IsUsingGamepad() || IsUsingVirtualPointer()) && FAnalogCursor::IsRelevantInput(AnalogInputEvent) && IsGameViewportInFocusPathWithoutCapture();
 }
 
 //EAnalogStick FCommonAnalogCursor::GetScrollStick() const
@@ -638,7 +638,7 @@ bool FCommonAnalogCursor::IsGameViewportInFocusPathWithoutCapture() const
 void FCommonAnalogCursor::HandleInputMethodChanged(ECommonInputType NewInputMethod)
 {
 	ActiveInputMethod = NewInputMethod;
-	if (IsUsingGamepad())
+	if (IsUsingGamepad() && !IsUsingVirtualPointer())
 	{
 		LastCursorTarget.Reset();
 	}
@@ -684,12 +684,17 @@ void FCommonAnalogCursor::RefreshCursorVisibility()
 
 bool FCommonAnalogCursor::IsUsingGamepad() const
 {
-	return ActiveInputMethod == ECommonInputType::Gamepad || (FSlateApplication::Get().IsFakingTouchEvents() && ActiveInputMethod == ECommonInputType::Touch);
+	return ActiveInputMethod == ECommonInputType::Gamepad;
+}
+
+bool FCommonAnalogCursor::IsUsingFakeTouch() const
+{
+	return FSlateApplication::Get().IsFakingTouchEvents() && ActiveInputMethod == ECommonInputType::Touch;
 }
 
 bool FCommonAnalogCursor::IsUsingVirtualPointer() const
 {
-	return IsUsingGamepad() && bEnableCommonUIVirtualPointer && bShowVirtualPointer;
+	return (IsUsingGamepad() || IsUsingFakeTouch()) && bEnableCommonUIVirtualPointer && bShowVirtualPointer;
 }
 
 void FCommonAnalogCursor::SetVirtualPointerVisibility(bool bVisible)

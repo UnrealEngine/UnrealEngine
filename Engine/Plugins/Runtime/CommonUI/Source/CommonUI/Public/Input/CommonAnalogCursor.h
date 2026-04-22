@@ -66,6 +66,7 @@ public:
 	
 	UE_API TWeakPtr<SWidget> GetLastCursorTarget() const;
 
+	UE_API bool IsUsingFakeTouch() const;
 	UE_API bool IsUsingVirtualPointer() const;
 	UE_API void SetVirtualPointerVisibility(bool bVisible);
 
