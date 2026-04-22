@@ -622,6 +622,30 @@ TSharedPtr<ICEClonerSceneTreeCustomResolver> UCEClonerSubsystem::FindCustomLevel
 	return Resolver;
 }
 
+const UNiagaraSystem* UCEClonerSubsystem::FindOrLoadTemplateNiagaraSystem(const UCEClonerLayoutBase* InLayout)
+{
+	if (!InLayout)
+	{
+		return nullptr;
+	}
+
+	TObjectPtr<UNiagaraSystem>& TemplateNiagaraSystem = TemplateNiagaraSystems.FindOrAdd(InLayout->GetLayoutName());
+	if (!TemplateNiagaraSystem)
+	{
+		TemplateNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, *InLayout->GetLayoutAssetPath());
+	}
+	return TemplateNiagaraSystem;
+}
+
+const UNiagaraSystem* UCEClonerSubsystem::FindOrLoadBaseNiagaraSystem()
+{
+	if (!BaseNiagaraSystem)
+	{
+		BaseNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, UCEClonerLayoutBase::LayoutBaseAssetPath);
+	}
+	return BaseNiagaraSystem;
+}
+
 TSet<FName> UCEClonerSubsystem::GetLayoutNames() const
 {
 	TArray<FName> LayoutNames;

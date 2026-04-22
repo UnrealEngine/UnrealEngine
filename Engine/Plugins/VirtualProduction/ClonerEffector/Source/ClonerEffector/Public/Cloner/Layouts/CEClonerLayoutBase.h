@@ -45,7 +45,7 @@ public:
 		return LayoutName;
 	}
 
-	FString GetLayoutAssetPath() const
+	const FString& GetLayoutAssetPath() const
 	{
 		return LayoutAssetPath;
 	}
@@ -177,14 +177,6 @@ private:
 	/** Niagara system used for this layout, cached to save some time */
 	UPROPERTY(DuplicateTransient, TextExportTransient)
 	TObjectPtr<UNiagaraSystem> NiagaraSystem;
-
-	/** Template niagara system asset used for this layout */
-	UPROPERTY(Transient)
-	mutable TObjectPtr<UNiagaraSystem> TemplateNiagaraSystem;
-
-	/** Base niagara system asset used for this layout */
-	UPROPERTY(Transient)
-	mutable TObjectPtr<UNiagaraSystem> BaseNiagaraSystem;
 
 	/** Mesh renderer in this niagara system */
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
