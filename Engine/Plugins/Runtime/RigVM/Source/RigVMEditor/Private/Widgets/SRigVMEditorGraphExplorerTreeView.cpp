@@ -1357,19 +1357,6 @@ TSharedPtr<FRigVMEditorGraphExplorerTreeElement> SRigVMEditorGraphExplorerTreeVi
 
 void SRigVMEditorGraphExplorerTreeView::OnItemClicked(TSharedPtr<FRigVMEditorGraphExplorerTreeElement> InElement)
 {
-	if (GetSelectedItems().Contains(InElement))
-	{
-		if (bEditOnClick)
-		{
-			InElement->RequestRename();
-		}
-		bEditOnClick = !bEditOnClick;
-	}
-	else
-	{
-		bEditOnClick = true;
-	}
-	
 	switch(InElement->Key.Type)
 	{
 		case ERigVMExplorerElementType::Section:
