@@ -42,6 +42,7 @@
 #include "Dataflow/MeshMedialSkeletonConversionNodes.h"
 #include "Dataflow/MeshToSkeletalMeshTerminalNode.h"
 #include "Dataflow/MeshWeightEditingNodes.h"
+#include "Dataflow/SubdivideMeshDataflowNodes.h"
 #include "Dataflow/DataflowNodeAndPinTypeColors.h"
 #include "Dataflow/DataflowCategoryRegistry.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
@@ -78,6 +79,7 @@ void IGeometryCollectionNodesPlugin::StartupModule()
 	UE::Dataflow::RegisterMeshMedialSkeletonConversionNodes();
 	UE::Dataflow::RegisterMeshToSkeletalMeshTerminalNode();
 	UE::Dataflow::RegisterMeshWeightEditingNodes();
+	UE::Dataflow::RegisterSubdivideMeshDataflowNodes();
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCreateColorArrayFromFloatArrayDataflowNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGeometryCollectionVertexScalarToVertexIndicesNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSetVertexColorFromFloatArrayDataflowNode);
