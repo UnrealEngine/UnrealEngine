@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "API.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"

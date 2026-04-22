@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM/AutoRTFMUE.h"
+#include "AutoRTFM/Defines.h"
 #include "HAL/Platform.h"
 #include <cstdint>
 
@@ -255,7 +256,7 @@ bool AutoRTFMIsSeverityActive(autortfm_log_severity Severity)
 	}
 }
 
-UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
+AUTORTFM_OPEN_NO_VALIDATION
 TStringConversion<TStringConvert<UTF8CHAR, TCHAR>, 128> FmtToTChar(const char* Format, va_list Args)
 {
 	static constexpr size_t InlineBufferLength = 256;
@@ -279,7 +280,7 @@ TStringConversion<TStringConvert<UTF8CHAR, TCHAR>, 128> FmtToTChar(const char* F
 	}
 }
 
-UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
+AUTORTFM_OPEN_NO_VALIDATION
 void AutoRTFMLogV(const char* File, int Line, void* ProgramCounter, autortfm_log_severity Severity, const char* Format, va_list Args)
 {
 #if !NO_LOGGING
@@ -345,7 +346,7 @@ void AutoRTFMLogCallstack(autortfm_log_severity Severity, size_t Count, autortfm
 #endif
 }
 
-UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
+AUTORTFM_OPEN_NO_VALIDATION
 void AutoRTFMLogWithCallstack(void* ProgramCounter, autortfm_log_severity Severity, const char* Format, va_list Args)
 {
 #if !NO_LOGGING
@@ -378,7 +379,7 @@ void AutoRTFMLogWithCallstack(void* ProgramCounter, autortfm_log_severity Severi
 #endif
 }
 
-UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
+AUTORTFM_OPEN_NO_VALIDATION
 void AutoRTFMEnsureFailure(const char* File, int Line, void* ProgramCounter, const char* Condition, const char* Format, va_list Args)
 {
 #if DO_ENSURE

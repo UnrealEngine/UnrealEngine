@@ -40,7 +40,7 @@ public:
 	FCaptureWarningContext() : OldContext(GWarn) { GWarn = this; }
 	~FCaptureWarningContext() { GWarn = OldContext; }
 
-	UE_AUTORTFM_ALWAYS_OPEN
+	AUTORTFM_OPEN
 	void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override
 	{
 		if (Verbosity == ELogVerbosity::Warning)
@@ -53,7 +53,7 @@ public:
 		}
 	}
 
-	UE_AUTORTFM_ALWAYS_OPEN
+	AUTORTFM_OPEN
 	void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category, double Time) override
 	{
 		if (Verbosity == ELogVerbosity::Warning)
@@ -66,7 +66,7 @@ public:
 		}
 	}
 
-	UE_AUTORTFM_ALWAYS_OPEN
+	AUTORTFM_OPEN
 	void SerializeRecord(const UE::FLogRecord& Record) override
 	{
 		if (Record.GetVerbosity() == ELogVerbosity::Warning)
@@ -80,13 +80,13 @@ public:
 		}
 	}
 
-	UE_AUTORTFM_ALWAYS_OPEN
+	AUTORTFM_OPEN
 	const std::vector<std::string>& GetWarnings() const
 	{
 		return Warnings;
 	}
 
-	UE_AUTORTFM_ALWAYS_OPEN
+	AUTORTFM_OPEN
 	bool HasWarning(std::string_view Expected) const
 	{
 		return std::any_of(Warnings.begin(), Warnings.end(), [&](std::string_view Warning)
@@ -95,7 +95,7 @@ public:
 		});
 	}
 
-	UE_AUTORTFM_ALWAYS_OPEN
+	AUTORTFM_OPEN
 	bool HasWarningSubstring(std::string_view Substr) const
 	{
 		return std::any_of(Warnings.begin(), Warnings.end(), [&](std::string_view Warning)

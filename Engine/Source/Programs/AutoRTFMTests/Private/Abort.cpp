@@ -508,16 +508,6 @@ TEST_CASE("Abort.CascadeWithOnCompleteThroughFunctionAttribute")
 			CallCloseTransactCascadingAbort();
 		}
 
-		UE_AUTORTFM_ALWAYS_OPEN void UEAutoRTFMAlwaysOpen()
-		{
-			CallCloseTransactCascadingAbort();
-		}
-
-		UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION void UEAutoRTFMAlwaysOpenNoMemoryValidation()
-		{
-			CallCloseTransactCascadingAbort();
-		}
-
 		void CallCloseTransactCascadingAbort()
 		{
 			const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
@@ -557,24 +547,6 @@ TEST_CASE("Abort.CascadeWithOnCompleteThroughFunctionAttribute")
 			State.bTouched = true;
 			State.AutoRTFMOpenNoValidation();
 			FAIL("AUTORTFM_OPEN_NO_VALIDATION function failed to throw after an abort");
-		});
-	}
-	SECTION("UE_AUTORTFM_ALWAYS_OPEN")
-	{
-		Result = AutoRTFM::Transact([&]
-		{
-			State.bTouched = true;
-			State.UEAutoRTFMAlwaysOpen();
-			FAIL("UE_AUTORTFM_ALWAYS_OPEN function failed to throw after an abort");
-		});
-	}
-	SECTION("UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION")
-	{
-		Result = AutoRTFM::Transact([&]
-		{
-			State.bTouched = true;
-			State.UEAutoRTFMAlwaysOpenNoMemoryValidation();
-			FAIL("UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION function failed to throw after an abort");
 		});
 	}
 	REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByCascadingAbort);
