@@ -5,10 +5,10 @@
 #include "VEUVCharting.h"
 
 static void SplitFacesInternal(
-	const VEUV::FVoxelGrid& Grid,
+	VEUV::FVoxelGrid& Grid,
 	const VEUV::FEigenMesh& InMesh,
 	VEUV::FEigenMesh& OutMesh,
-	bool bOnlyChartSeams,
+	bool bIsVoxelSplit,
 	const VEUV::FGlobalSolveContext* SolveContext,
 	TArray<int32>* OutVertexVoxelIndices,
 	TArray<VEUV::FVertexSource>* OutVertexSources)
@@ -76,6 +76,13 @@ static void SplitFacesInternal(
 			// Just for safety, lack of association shouldn't erase it
 			int32 VoxelIndex = OverlappingVoxels.Num() == 1 ? OverlappingVoxels[0] : INDEX_NONE;
 			
+			// Create association
+			if (bIsVoxelSplit && VoxelIndex != INDEX_NONE)
+			{
+				VEUV::FVoxelData& Voxel = Grid.Voxels[VoxelIndex];
+				Voxel.Faces.Add(OutMesh.Faces.Num());
+			}
+			
 			// Pull in relevant attributes by its face
 			OutMesh.Faces.Add(Eigen::Vector3i(
 				PullVertex(Face.x(), VoxelIndex),
@@ -87,7 +94,7 @@ static void SplitFacesInternal(
 		}
 
 		// Just because we have multiple voxels doesn't mean they aren't a single chart
-		if (bOnlyChartSeams && SolveContext)
+		if (!bIsVoxelSplit && SolveContext)
 		{
 			bool bSameChart = true;
 			
@@ -108,13 +115,13 @@ static void SplitFacesInternal(
 			// If the same, accept as is
 			if (bSameChart)
 			{
-				int32 VoxIdx = OverlappingVoxels[0];
-				
+				int32 VoxelIndex = OverlappingVoxels[0];
+			
 				// Pull in relevant attributes by its face
 				OutMesh.Faces.Add(Eigen::Vector3i(
-					PullVertex(Face.x(), VoxIdx),
-					PullVertex(Face.y(), VoxIdx),
-					PullVertex(Face.z(), VoxIdx)
+					PullVertex(Face.x(), VoxelIndex),
+					PullVertex(Face.y(), VoxelIndex),
+					PullVertex(Face.z(), VoxelIndex)
 				));
 				
 				continue;
@@ -124,7 +131,9 @@ static void SplitFacesInternal(
 		// TODO: We need to split on the seam voxel, not blindly on all voxels...
 		for (int32 VoxelIndex : OverlappingVoxels)
 		{
-			const VEUV::FVoxelData& Voxel = Grid.Voxels[VoxelIndex];
+			VEUV::FVoxelData& Voxel = Grid.Voxels[VoxelIndex];
+
+			int32 BaseFaceCount = OutMesh.Faces.Num();
 			int32 BaseVertexCount = OutMesh.Vertices.Num();
 			
 			// Triangulate the clipped vertex
@@ -143,19 +152,27 @@ static void SplitFacesInternal(
 				OutVertexSources->SetNum(OutMesh.Vertices.Num());
 			}
 			
-			for (int32 VertexIndex = BaseVertexCount; VertexIndex < OutMesh.Vertices.Num(); VertexIndex++)
+			if (bIsVoxelSplit)
+			{
+				for (int32 AppendFaceIndex = BaseFaceCount; AppendFaceIndex < OutMesh.Faces.Num(); AppendFaceIndex++)
+				{
+					Voxel.Faces.Add(AppendFaceIndex);
+				}
+			}
+			
+			for (int32 AppendVertexIndex = BaseVertexCount; AppendVertexIndex < OutMesh.Vertices.Num(); AppendVertexIndex++)
 			{
 				// Append associations for new triangles
 				if (OutVertexVoxelIndices)
 				{
-					(*OutVertexVoxelIndices)[VertexIndex] = VoxelIndex;
+					(*OutVertexVoxelIndices)[AppendVertexIndex] = VoxelIndex;
 				}
 
 				// Append sources for new triangles
 				if (OutVertexSources)
 				{
-					Eigen::Vector3f Bary = VEUV::Geometry::GetBarycentrics(OutMesh.Vertices[VertexIndex], P0, P1, P2);
-					VEUV::FVertexSource& Src = (*OutVertexSources)[VertexIndex];
+					Eigen::Vector3f Bary = VEUV::Geometry::GetBarycentrics(OutMesh.Vertices[AppendVertexIndex], P0, P1, P2);
+					VEUV::FVertexSource& Src = (*OutVertexSources)[AppendVertexIndex];
 					Src.Vertices[0] = Face.x();
 					Src.Vertices[1] = Face.y();
 					Src.Vertices[2] = Face.z();
@@ -169,7 +186,7 @@ static void SplitFacesInternal(
 }
 
 void VEUV::FSplitMesh::SplitByVoxels(
-	const FVoxelGrid& Grid,
+	FVoxelGrid& Grid,
 	const FEigenMesh& InMesh,
 	FEigenMesh& OutMesh,
 	TArray<int32>& OutVertexVoxelIndices,
@@ -178,13 +195,13 @@ void VEUV::FSplitMesh::SplitByVoxels(
 	SplitFacesInternal(
 		Grid, 
 		InMesh, OutMesh,
-		false, nullptr,
+		true, nullptr,
 		&OutVertexVoxelIndices, &OutVertexSources
 	);
 }
 
 void VEUV::FSplitMesh::SplitByChartSeams(
-	const FVoxelGrid& Grid,
+	FVoxelGrid& Grid,
 	const FGlobalSolveContext& SolveContext,
 	const FEigenMesh& InMesh,
 	FEigenMesh& OutMesh,
@@ -194,7 +211,7 @@ void VEUV::FSplitMesh::SplitByChartSeams(
 	SplitFacesInternal(
 		Grid, 
 		InMesh, OutMesh,
-		true, &SolveContext,
+		false, &SolveContext,
 		&OutVertexVoxelIndices, &OutVertexSources
 	);
 }

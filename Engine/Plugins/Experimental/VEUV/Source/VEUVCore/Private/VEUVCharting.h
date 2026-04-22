@@ -7,6 +7,12 @@
 
 namespace VEUV
 {
+	struct FAABounds
+	{
+		Eigen::Vector2f Min = Eigen::Vector2f::Constant(FLT_MAX);
+		Eigen::Vector2f Max = Eigen::Vector2f::Constant(-FLT_MAX);
+	};
+	
 	struct FEVBounds
 	{
 		Eigen::VectorXf Mean = Eigen::Vector2f::Zero();
@@ -16,11 +22,8 @@ namespace VEUV
 
 	struct FChartContext : FSolveRegion
 	{
-		Eigen::Vector2f AAMin = Eigen::Vector2f::Constant(FLT_MAX);
-		Eigen::Vector2f AAMax = Eigen::Vector2f::Constant(-FLT_MAX);
-		
-		Eigen::Vector2f PackedMin = Eigen::Vector2f::Zero();
-		Eigen::Vector2f PackedMax = Eigen::Vector2f::Zero();
+		FAABounds AABounds;
+		FAABounds PackedAABounds;
 
 		FEVBounds EVBounds;
 		FEVBounds PackedEVBounds;

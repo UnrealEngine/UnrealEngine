@@ -24,7 +24,7 @@ namespace VEUV
 		 * @param OutVertexSources Optional, sources for interpolation
 		 */
 		static void SplitByVoxels(
-			const FVoxelGrid& Grid,
+			FVoxelGrid& Grid,
 			const FEigenMesh& InMesh,
 			FEigenMesh& OutMesh,
 			TArray<int32>& OutVertexVoxelIndices,
@@ -40,7 +40,7 @@ namespace VEUV
 		 * @param OutVertexSources Optional, sources for interpolation
 		 */
 		static void SplitByChartSeams(
-			const FVoxelGrid& Grid,
+			FVoxelGrid& Grid,
 			const FGlobalSolveContext& SolveContext,
 			const FEigenMesh& InMesh,
 			FEigenMesh& OutMesh,
