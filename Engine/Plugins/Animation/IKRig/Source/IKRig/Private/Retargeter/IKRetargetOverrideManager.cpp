@@ -322,7 +322,8 @@ void FIKRetargetRuntimeOverrideManager::UpdateCachedValues(FIKRetargetProcessor&
 		for (const FRetargetOpOverrides& OpOverrides : OverrideSet->OpOverrides)
 		{
 			FOpOverridesKey OpOverrideKey(OverrideSetName, OpOverrides.OpName);
-			if (CachedVersionPerOp[OpOverrideKey] == OpOverrides.GetValueVersion())
+			const int32* CachedVersion = CachedVersionPerOp.Find(OpOverrideKey);
+			if (!CachedVersion || *CachedVersion == OpOverrides.GetValueVersion())
 			{
 				continue;
 			}
