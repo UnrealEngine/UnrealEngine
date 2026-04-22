@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Containers/Ticker.h"
-#include "LiveLinkDevice.h"
+#include "BaseIngestLiveLinkDevice.h"
 #include "LiveLinkDeviceCapability_Connection.h"
 #include "LiveLinkDeviceCapability_Recording.h"
 #include "LiveLinkOBSDevice.generated.h"
@@ -44,8 +44,14 @@ public:
     /**
      * Format string for the OBS recording filename.
      * Uses NamingTokens syntax; wrap token names in curly braces.
+     *
      * LLH tokens (namespace "llh"): {slate}, {take}, {session}, {config}
      * Global tokens: {project}, {user}, {yyyy}, {mm}, {Ddd}, etc.
+     *
+     * This format is also used to identify and parse takes when browsing the OBS recording
+     * directory. For example, {slate}-{take} will correctly extract the slate name and take
+     * number from "MySlate-01.mp4". Recordings that don't match the current format are still
+     * discovered, using the full filename as the slate name.
      */
     UPROPERTY(EditAnywhere, Category="OBS Device", meta=(NamingTokens))
     FString FilenameFormat = TEXT("{slate}-{take}");
@@ -62,9 +68,10 @@ public:
  * Supports:
  *   - Start / Stop recording (driven by the Live Link Hub recording session)
  *   - Setting the recording filename (driven by the Hub slate name)
+ *   - Ingest of recorded video files as mono takes into Capture Manager
  */
 UCLASS(BlueprintType, meta=(DisplayName="OBS Studio"))
-class ULiveLinkOBSDevice : public ULiveLinkDevice
+class ULiveLinkOBSDevice : public UBaseIngestLiveLinkDevice
     , public ILiveLinkDeviceCapability_Connection
     , public ILiveLinkDeviceCapability_Recording
 {
@@ -101,6 +108,12 @@ public:
     //~ End ILiveLinkDeviceCapability_Recording interface
 
 private:
+    //~ Begin UBaseIngestLiveLinkDevice interface
+    virtual FString GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const override;
+    virtual void RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions) override;
+    virtual void RunUpdateTakeList(UIngestCapability_UpdateTakeListCallback* InCallback) override;
+    //~ End UBaseIngestLiveLinkDevice interface
+
     // ----------------------------------------------------------------
     // WebSocket lifecycle
     // ----------------------------------------------------------------
@@ -140,6 +153,9 @@ private:
     /** Op 5 (Event): OBS pushed an event (e.g. RecordStateChanged). */
     void HandleEvent(const TSharedRef<FJsonObject>& InPayload);
 
+    /** Op 7 (Response): OBS is responding to a request we sent. */
+    void HandleResponse(const TSharedRef<FJsonObject>& InPayload);
+
     // ----------------------------------------------------------------
     // OBS WebSocket request helpers
     // ----------------------------------------------------------------
@@ -147,8 +163,14 @@ private:
     /** Send an Identify (op 1) message. Pass the computed auth response, or empty string if auth is not required. */
     void SendIdentify(const FString& InAuthResponse);
 
-    /** Send a request (op 6) to OBS. Returns the request ID used. */
-    FString SendRequest(const FString& InRequestType, TSharedPtr<FJsonObject> InRequestData = nullptr);
+    /** Callback type for handling async OBS request responses. */
+    using FResponseCallback = TFunction<void(const TSharedRef<FJsonObject>& ResponseData, bool bSuccess)>;
+
+    /**
+     * Send a request (op 6) to OBS. Returns the request ID used.
+     * If a callback is provided, it will be invoked when the response arrives.
+     */
+    FString SendRequest(const FString& InRequestType, TSharedPtr<FJsonObject> InRequestData = nullptr, FResponseCallback InCallback = nullptr);
 
     /** Build and send a raw JSON string over the WebSocket. */
     void SendRaw(const FString& InJson);
@@ -161,6 +183,28 @@ private:
 
     /** Evaluate the FilenameFormat naming-tokens template and push the result to OBS as the recording filename. */
     void SendFilenameToOBS();
+
+    // ----------------------------------------------------------------
+    // Ingest helpers
+    // ----------------------------------------------------------------
+
+    /** Query OBS for its configured record directory and cache the result. */
+    void QueryRecordDirectory();
+
+    /** Build a take from a completed recording (real-time path, known slate/take). */
+    void AddTakeFromRecording(const FString& InOutputPath);
+
+    /** Build a take from a discovered video file (directory scan path, parsed naming). */
+    TOptional<FTakeMetadata> ReadTakeFromFile(const FString& InVideoFilePath, const FString& InDiscoveryExpression) const;
+
+    /** Returns true if the file extension is a video format OBS can produce. */
+    static bool IsOBSVideoFile(const FString& InFilePath);
+
+    /**
+     * Convert a FilenameFormat (NamingTokens syntax) to a TakeDiscoveryExpression.
+     * E.g. "{slate}-{take}" -> "<Slate>-<Take>", "{slate}_{take}_{yyyy}" -> "<Slate>_<Take>_<Any>"
+     */
+    static FString DeriveDiscoveryExpression(const FString& InFilenameFormat);
 
     // ----------------------------------------------------------------
     // Auth helpers
@@ -203,4 +247,22 @@ private:
 
     /** Seconds to wait before attempting to reconnect after an unexpected disconnect. */
     static constexpr float ReconnectDelay = 5.f;
+
+    /** Pending response callbacks keyed by request ID. */
+    TMap<FString, FResponseCallback> PendingCallbacks;
+
+    /** Cached OBS record directory, queried via GetRecordDirectory after identification. */
+    FString CachedRecordDirectory;
+
+    /** Maps TakeId -> full file path on disk. Guarded by FullTakePathsMutex. */
+    TMap<int32, FString> FullTakePaths;
+
+    /** Protects FullTakePaths — accessed from game thread and background ingest tasks. */
+    mutable FCriticalSection FullTakePathsMutex;
+
+    /** Slate name captured at StartRecording time (for accurate auto-add). */
+    FString RecordingSlateName;
+
+    /** Take number captured at StartRecording time (for accurate auto-add). */
+    int32 RecordingTakeNumber = INDEX_NONE;
 };
