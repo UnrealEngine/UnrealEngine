@@ -9,7 +9,13 @@
 #include "ControlRigGizmoActor.h"
 #include "Preferences/PersonaOptions.h"
 #include "Settings/ControlRigSettings.h"
+#include "EditMode/ControlRigEditModeSettings.h"
 #include "SkeletalDebugRendering.h"
+
+FControlRigEditorEditMode::FControlRigEditorEditMode()
+{
+	bShowControlsAsOverlay = IsControlsAsOverlayEnabled();
+}
 
 void FControlRigEditorEditMode::Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI)
 {
@@ -312,6 +318,7 @@ void FControlRigEditorEditMode::ToggleControlsAsOverlay()
 	UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
 	Settings->bShowControlsAsOverlay = !Settings->bShowControlsAsOverlay;
 	Settings->SaveConfig();
+	UControlRigEditModeSettings::OnSettingsChange.Broadcast(GetDefault<UControlRigEditModeSettings>());
 }
 
 bool FControlRigEditorEditMode::IsDisplayNullsEnabled() const

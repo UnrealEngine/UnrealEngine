@@ -736,6 +736,7 @@ private:
 
 protected:
 	TArray<TWeakObjectPtr<UControlRig>> RuntimeControlRigs;
+	bool bShowControlsAsOverlay;
 
 	//if selection flag is set, get control rigs with selected controls, if not get all control rigs if there are none selected
 	TArray<UControlRig*> GetControlRigsBasedOnSelection(bool bSelectionOnly) const;
@@ -748,7 +749,6 @@ private:
 	/** Computes the current interaction types based on the widget mode */
 	static UE_API uint8 GetInteractionType(const FEditorViewportClient* InViewportClient);
 	uint8 InteractionType;
-	bool bShowControlsAsOverlay;
 
 	bool bPivotsNeedUpdate = true;
 
