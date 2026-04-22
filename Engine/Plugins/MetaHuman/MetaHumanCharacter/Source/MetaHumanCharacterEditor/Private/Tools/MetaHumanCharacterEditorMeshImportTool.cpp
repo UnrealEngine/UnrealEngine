@@ -271,21 +271,11 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::PostEditChangeProperty(F
 	const bool bRebuildDynamicMeshes = PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive;
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, BodyDelta))
 	{
-		Subsystem->SetBodyGlobalDeltaScale(MetaHumanCharacter, BodyDelta);
-
-		constexpr bool bRebuildKeyPoints = false;
-		OwnerTool->OnCharacterStateChanged(bRebuildKeyPoints, bRebuildDynamicMeshes);
+		OwnerTool->SetBodyDelta(BodyDelta, bRebuildDynamicMeshes);
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, HeadDelta))
 	{
-		TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
-		FMetaHumanCharacterIdentity::FSettings FaceStateSettings = FaceState->GetSettings();
-		FaceStateSettings.SetGlobalVertexDeltaScale(HeadDelta);
-		FaceState->SetSettings(FaceStateSettings);
-		Subsystem->ApplyFaceState(MetaHumanCharacter, FaceState);
-
-		constexpr bool bRebuildKeyPoints = false;
-		OwnerTool->OnCharacterStateChanged(bRebuildKeyPoints, bRebuildDynamicMeshes);
+		OwnerTool->SetHeadDelta(HeadDelta, bRebuildDynamicMeshes);
 	}
 }
 
@@ -1563,6 +1553,26 @@ void UMetaHumanCharacterEditorMeshImportTool::UpdateSelectedPointFromMechanic()
 	}
 }
 
+void UMetaHumanCharacterEditorMeshImportTool::SetBodyDelta(float InBodyDelta, bool bRebuildDynamicMeshes)
+{
+	UMetaHumanCharacterEditorSubsystem::Get()->SetBodyGlobalDeltaScale(MetaHumanCharacter, InBodyDelta);
+
+	constexpr bool bRebuildKeyPoints = false;
+	OnCharacterStateChanged(bRebuildKeyPoints, bRebuildDynamicMeshes);
+}
+
+void UMetaHumanCharacterEditorMeshImportTool::SetHeadDelta(float InHeadDelta, bool bRebuildDynamicMeshes)
+{
+	TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = UMetaHumanCharacterEditorSubsystem::Get()->CopyFaceState(MetaHumanCharacter);
+	FMetaHumanCharacterIdentity::FSettings FaceStateSettings = FaceState->GetSettings();
+	FaceStateSettings.SetGlobalVertexDeltaScale(InHeadDelta);
+	FaceState->SetSettings(FaceStateSettings);
+	UMetaHumanCharacterEditorSubsystem::Get()->ApplyFaceState(MetaHumanCharacter, FaceState);
+
+	constexpr bool bRebuildKeyPoints = false;
+	OnCharacterStateChanged(bRebuildKeyPoints, bRebuildDynamicMeshes);
+}
+
 void UMetaHumanCharacterEditorMeshImportTool::DeselectAllKeyPoints()
 {
 	if (KeyPointsMechanic3D)
@@ -1857,6 +1867,9 @@ void UMetaHumanCharacterEditorMeshImportTool::OnTargetMeshLoaded()
 				This->Initialize3DKeyPoints();
 
 				UMetaHumanCharacterEditorSubsystem::Get()->SetToTargetPosedState(This->MetaHumanCharacter, TargetMeshKey);
+				constexpr bool bRebuildDynamicMeshes = true;
+				This->SetBodyDelta(This->MeshImportProperties->BodyDelta, bRebuildDynamicMeshes);
+				This->SetHeadDelta(This->MeshImportProperties->HeadDelta, bRebuildDynamicMeshes);
 				
 				This->OnUpdateFacialTrackingCurvesDelegate.Broadcast();
 			}

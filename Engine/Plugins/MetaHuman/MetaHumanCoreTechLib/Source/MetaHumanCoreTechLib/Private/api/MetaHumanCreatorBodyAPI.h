@@ -131,14 +131,14 @@ public:
     TITAN_API void GetNeutralJointTransform(const State& State, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const;
     TITAN_API void GetNeutralJointTransform(const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& BindPoseMatrices, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const;
    
-    TITAN_API void SetNeutralJointsTranslations(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints) const;
+    TITAN_API void SetNeutralJointsTranslations(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InJoints) const;
 
     TITAN_API void SetNeutralJointRotations(State& State, av::ConstArrayView<float> inJointRotations) const;
 
     TITAN_API void ResetPose(State& State) const;
     TITAN_API void UpdateEvaluatePoseAndFloorOffset(State& State, bool bEvaluatePose) const;
 
-    TITAN_API void SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& inMesh) const;
+    TITAN_API void SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> inMesh) const;
 
     TITAN_API av::ConstArrayView<int> CoreJoints() const;
     TITAN_API av::ConstArrayView<int> HelperJoints() const;
@@ -195,13 +195,13 @@ public:
     using IterationFunc = std::function<bool(const av::ConstArrayView<float> /*vertices*/, const av::ConstArrayView<float> /*normals*/, av::ConstArrayView<float> /*bindpose*/, int, ESolveStepType)>;
 
     TITAN_API bool SetTargetScaleAndRigidSolve(State& state,
-        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
+        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
         const ArbitraryFitSolveOptions& options,
         const std::string& overrideVertexMaskName) const;
 
     TITAN_API bool FitToTarget(State& state,
         const FitToTargetOptions& options,
-        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, av::ConstArrayView<float> jointRotations = {}, IterationFunc iterationFunc = {}) const;
+        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices, av::ConstArrayView<float> jointRotations = {}, IterationFunc iterationFunc = {}) const;
 
     TITAN_API bool FitToTarget(State& state,
         const FitToTargetOptions& options,
@@ -209,8 +209,8 @@ public:
     
     TITAN_API bool FitToArbitraryTarget(State& state,
        const ArbitraryFitSolveOptions& options,
-       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, 
-       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices, 
+       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
+       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> InTriangleIndices,
        av::ConstArrayView<float> jointRotations = {},
        const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences = {},
        const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks = {}, 
@@ -218,16 +218,16 @@ public:
        IterationFunc iterationFunc = {}) const;
 
     TITAN_API bool AlignToTargetMesh(State& state,
-       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
-       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices,
+       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
+       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> InTriangleIndices,
        const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences = {},
        const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks = {},
        const TITAN_NAMESPACE::MetaShapeCamera<float>& cameraView = {}) const;
     
     TITAN_API bool FitFaceToArbitraryTarget(State& state,
       const ArbitraryFitSolveOptions& options,
-      const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, 
-      const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices, 
+      const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
+      const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> InTriangleIndices,
       const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences = {},
       const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks = {},
 	  const TITAN_NAMESPACE::MetaShapeCamera<float>& cameraView = {},
@@ -235,8 +235,8 @@ public:
 	
     TITAN_API bool RefineVertices(State& state,
         const TITAN_NAMESPACE::BodySolveConfiguration& options,
-        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, 
-        const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices,
+        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
+        const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> InTriangleIndices,
         const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks = {},
 		const TITAN_NAMESPACE::MetaShapeCamera<float>& cameraView = {},
         const std::string& overrideVertexMaskName = "") const;
@@ -244,8 +244,8 @@ public:
     TITAN_API bool PipelineFitToArbitraryTarget(State& state,
          const std::string& pipelineName,
          const ArbitraryFitSolveOptions& options,
-         const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, 
-         const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices,
+         const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
+         const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> InTriangleIndices,
          const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences = {},
          const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks = {},
 	     const TITAN_NAMESPACE::MetaShapeCamera<float>& cameraView = {},

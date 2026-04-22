@@ -135,7 +135,7 @@ public:
     };
 
     using IterationFunc = std::function<void(const Eigen::Matrix<float, 3, -1>&, const Eigen::Matrix<float, 3, -1>&, int, float, std::vector<Eigen::Transform<float, 3, Eigen::Affine>>)>;
-    Vector<float> SolveForTemplateMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, const FitToTargetOptions& fitToTargetOptions, av::ConstArrayView<float> inJointRotations = {}, Eigen::VectorXf vertexWeightsOverride = {}, 
+    Vector<float> SolveForTemplateMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices, const FitToTargetOptions& fitToTargetOptions, av::ConstArrayView<float> inJointRotations = {}, Eigen::VectorXf vertexWeightsOverride = {}, 
     IterationFunc func = [](const Eigen::Matrix<float, 3, -1>&,
 						const Eigen::Matrix<float, 3, -1>&,
                         int,
@@ -223,8 +223,8 @@ public:
 
     void VolumetricallyFitHandAndFeetJoints(State& state);
 
-    void SetNeutralJointsTranslations(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints);
-    void SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& inMesh);
+    void SetNeutralJointsTranslations(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InJoints);
+    void SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> inMesh);
     
     void ResetPoseGuiControls(State& State);
 
@@ -237,6 +237,8 @@ public:
     void StateToDna(const State& State, dna::Writer* InOutDnaWriter, bool combinedBodyAndFace = false, bool usePosedJoints = false) const;
 
     int NumJoints() const;
+    const std::vector<std::string>& GetJointNames() const;
+    const std::vector<int>& GetJointParentIndices() const;
     void GetNeutralJointTransform(const State& State, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const;
     void GetNeutralJointTransform(const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& BindPoseMatrices, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const;
 
@@ -281,11 +283,11 @@ public:
 
 private:
     void UpdateSkinningAndRBF(const Eigen::VectorXf& rawControls, const Eigen::VectorXf& joints, std::shared_ptr<BodyGeometry<float>> poseLogic, std::shared_ptr<BodyLogic<float>> poseGeometry) const;
-
-    //! Compute re-linearized RBF joint group values for posed DNA export.
-    //! Evaluates the Jacobian of WorldMatrices w.r.t. RBF controls at the current pose operating point
-    //! using central finite differences, then writes the result to the DNA writer.
-    void ComputePosedRBFJointGroups(const State& State, dna::Writer* InOutDnaWriter) const;
+	
+	//! Compute re-linearized RBF joint group values for posed DNA export.
+	//! Evaluates the Jacobian of WorldMatrices w.r.t. RBF controls at the current pose operating point
+	//! using central finite differences, then writes the result to the DNA writer.
+	void ComputePosedRBFJointGroups(const State& State, dna::Writer* InOutDnaWriter) const;
 
 private:
     struct Private;
@@ -356,6 +358,9 @@ public:
 
     float GetFaceBlend() const;
     void SetFaceBlend(float blend);
+
+    float GetPoseBlend() const;
+    void SetPoseBlend(float blend);
 
 public:
     State(State&&) = delete;
