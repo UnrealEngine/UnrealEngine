@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DataHierarchyViewModelBase.h"
+#include "PropertyEditorArchetypePolicy.h"
 #include "Math/UnitConversion.h"
 #include "StructUtils/InstancedStructContainer.h"
 #include "StructUtils/PropertyBag.h"
@@ -122,13 +123,15 @@ class UPropertyBagHierarchyProperty : public UHierarchyItem
 public:
 	void Initialize(const FPropertyBagPropertyDesc& PropertyDesc);
 	
+	UPropertyBagHierarchyProperty* GetArchetype() const;
+	
 	static FHierarchyElementIdentity ConstructIdentity(const FPropertyBagPropertyDesc& PropertyDesc);
 	
 	FGuid GetPropertyId() const;
 
-	FInstancedStruct* FindOrAddPropertyMetaData(UScriptStruct* InScriptStruct);
+	FInstancedStruct* FindOrAddPropertyMetaData(const UScriptStruct* InScriptStruct);
 	
-	bool ContainsPropertyMetaDataOfType(UScriptStruct* InScriptStruct);
+	bool ContainsPropertyMetaDataOfType(const UScriptStruct* InScriptStruct);
 	
 	template<typename T>
 	bool ContainsPropertyMetaDataOfType()
@@ -137,9 +140,9 @@ public:
 		return ContainsPropertyMetaDataOfType(T::StaticStruct);
 	}
 	
-	const FInstancedStruct* FindPropertyMetaDataOfType(UScriptStruct* InScriptStruct) const;
+	const FInstancedStruct* FindPropertyMetaDataOfType(const UScriptStruct* InScriptStruct) const;
 	
-	FInstancedStruct* FindPropertyMetaDataOfTypeMutable(UScriptStruct* InScriptStruct);
+	FInstancedStruct* FindPropertyMetaDataOfTypeMutable(const UScriptStruct* InScriptStruct);
 	
 	template<typename T>
 	const T* FindPropertyMetaDataOfType() const
@@ -267,4 +270,14 @@ private:
 	uint64 LastHash = 0;
 	
 	TSharedPtr<IPropertyHandle> GeneratedPropertyBagHandle;
+};
+
+class FPropertyBagHierarchyViewModelPropertyEditorPolicy : public PropertyEditorPolicy::IArchetypePolicy
+{
+public:
+	FPropertyBagHierarchyViewModelPropertyEditorPolicy();
+
+	virtual ~FPropertyBagHierarchyViewModelPropertyEditorPolicy();
+
+	virtual UObject* GetArchetypeForObject(const UObject* Object) const override;
 };
