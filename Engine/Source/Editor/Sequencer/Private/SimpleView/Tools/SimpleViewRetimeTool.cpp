@@ -200,17 +200,28 @@ int32 FSimpleViewRetimeTool::Paint(FMouseDrawInputData& MouseDrawInput) const
 		const TRange<FFrameNumber> StartToolRange(StartFrame, StartFrame);
 		const TRange<FFrameNumber> EndToolRange(EndFrameInclusive, EndFrameInclusive);
 
+		bool bShowStartBubble = false;
+		bool bShowEndBubble = false;
+		bool bShowCenterBubble = false;
+		GetVisibleFrameBubbles(bShowStartBubble, bShowEndBubble, bShowCenterBubble);
+
 		FFrameRangeBubbleDrawer FrameBubbleDrawer(DrawArgs);
 
-		// Start Frame
-		MouseDrawInput.LayerId = FrameBubbleDrawer.Draw(StartToolRange, MouseDrawInput.IncrementDrawLayer());
+		if (bShowStartBubble)
+		{
+			MouseDrawInput.LayerId = FrameBubbleDrawer.Draw(StartToolRange, MouseDrawInput.IncrementDrawLayer());
+		}
 
-		// End Frame
-		MouseDrawInput.LayerId = FrameBubbleDrawer.Draw(EndToolRange, MouseDrawInput);
+		if (bShowEndBubble)
+		{
+			MouseDrawInput.LayerId = FrameBubbleDrawer.Draw(EndToolRange, MouseDrawInput);
+		}
 
-		// Full Range (start and end frames drawn in the center of the full range)
-		// Draw on top of start and end frame bubbles
-		MouseDrawInput.LayerId = FrameBubbleDrawer.Draw(ToolRange, MouseDrawInput.IncrementDrawLayer());
+		if (bShowCenterBubble)
+		{
+			// Draw on top of start and end frame bubbles.
+			MouseDrawInput.LayerId = FrameBubbleDrawer.Draw(ToolRange, MouseDrawInput.IncrementDrawLayer());
+		}
 
 		return MouseDrawInput.LayerId;
 	}
@@ -754,10 +765,10 @@ void FSimpleViewRetimeTool::OnDrag_RetimeKeysFromAnchorTimes(const FMouseInputDa
 
 void FSimpleViewRetimeTool::OnDragEnd(const bool bInCommit)
 {
-	const TSharedRef<FToolableTimeline> Timeline = GetTimelineChecked();
-
 	if (MouseDownOp.IsSet())
 	{
+		const TSharedRef<FToolableTimeline> Timeline = GetTimelineChecked();
+
 		// Because we are throttling and may have missed an update, make sure the key times get updated
 		if (bInCommit)
 		{
@@ -1351,8 +1362,7 @@ void FSimpleViewRetimeTool::SetHoveringBasedOnDragging(const FMouseInputData& In
 		return;
 	}
 
-	const bool bShowHovering = HoverTarget.IsSet()
-		&& (HoverTarget->IsToolRangeHit() || HoverTarget->IsAnchorTarget() || HoverTarget->IsLatticeTarget());
+	const bool bShowHovering = HoverTarget.IsSet() && ShouldShowFrameBubbleForHoverTarget();
 	SetFrameBubbleVisibility(bShowHovering);
 }
 
@@ -1613,6 +1623,133 @@ void FSimpleViewRetimeTool::SetFrameBubbleVisibility(const bool bInVisible)
 
 	bFrameBubblesVisible = bInVisible;
 	PlayFadeInOutAnimation(!bInVisible);
+}
+
+bool FSimpleViewRetimeTool::ShouldShowFrameBubbleForHoverTarget() const
+{
+	if (!HoverTarget.IsSet())
+	{
+		return false;
+	}
+
+	if (HoverTarget->IsLatticeTarget())
+	{
+		return true;
+	}
+
+	if (!HoverTarget->IsAnchorTarget() || !RetimeData)
+	{
+		return false;
+	}
+
+	const int32 AnchorCount = RetimeData->GetAnchorCount();
+	if (AnchorCount <= 0)
+	{
+		return false;
+	}
+
+	return HoverTarget->AnchorIndex == 0 || HoverTarget->AnchorIndex == AnchorCount - 1;
+}
+
+void FSimpleViewRetimeTool::GetVisibleFrameBubbles(bool& bOutShowStartBubble, bool& bOutShowEndBubble, bool& bOutShowCenterBubble) const
+{
+	bOutShowStartBubble = false;
+	bOutShowEndBubble = false;
+	bOutShowCenterBubble = false;
+
+	if (IsDragging())
+	{
+		bOutShowCenterBubble = true;
+		return;
+	}
+
+	const FSimpleViewRetimeToolLattice::ELatticeButtonType PressedButton = Lattice.GetPressedButton();
+	if (PressedButton != FSimpleViewRetimeToolLattice::ELatticeButtonType::None)
+	{
+		switch (PressedButton)
+		{
+		case FSimpleViewRetimeToolLattice::ELatticeButtonType::LeftScale:
+			bOutShowStartBubble = true;
+			return;
+
+		case FSimpleViewRetimeToolLattice::ELatticeButtonType::CenterMove:
+			bOutShowCenterBubble = true;
+			return;
+
+		case FSimpleViewRetimeToolLattice::ELatticeButtonType::RightScale:
+			bOutShowEndBubble = true;
+			return;
+
+		case FSimpleViewRetimeToolLattice::ELatticeButtonType::None:
+		default:
+			break;
+		}
+	}
+
+	const FSimpleViewRetimeToolLattice::ELatticeButtonType HoveredButton = Lattice.GetHoveredButton();
+	if (HoveredButton != FSimpleViewRetimeToolLattice::ELatticeButtonType::None)
+	{
+		switch (HoveredButton)
+		{
+		case FSimpleViewRetimeToolLattice::ELatticeButtonType::LeftScale:
+			bOutShowStartBubble = true;
+			return;
+
+		case FSimpleViewRetimeToolLattice::ELatticeButtonType::CenterMove:
+			bOutShowCenterBubble = true;
+			return;
+
+		case FSimpleViewRetimeToolLattice::ELatticeButtonType::RightScale:
+			bOutShowEndBubble = true;
+			return;
+
+		case FSimpleViewRetimeToolLattice::ELatticeButtonType::None:
+		default:
+			break;
+		}
+	}
+
+	if (HoverTarget.IsSet())
+	{
+		switch (HoverTarget->HitType)
+		{
+		case EResolvedMouseHit::LatticeLeftScale:
+			bOutShowStartBubble = true;
+			return;
+
+		case EResolvedMouseHit::LatticeCenterMove:
+			bOutShowCenterBubble = true;
+			return;
+
+		case EResolvedMouseHit::LatticeRightScale:
+			bOutShowEndBubble = true;
+			return;
+
+		case EResolvedMouseHit::AnchorBar:
+		case EResolvedMouseHit::SelectedAnchorBar:
+			if (RetimeData && HoverTarget->AnchorIndex == 0)
+			{
+				bOutShowStartBubble = true;
+				return;
+			}
+
+			if (RetimeData && HoverTarget->AnchorIndex == RetimeData->GetAnchorCount() - 1)
+			{
+				bOutShowEndBubble = true;
+			}
+			return;
+
+		case EResolvedMouseHit::ToolRange:
+		case EResolvedMouseHit::None:
+		default:
+			break;
+		}
+	}
+
+	if (bFrameBubblesVisible)
+	{
+		bOutShowCenterBubble = true;
+	}
 }
 
 void FSimpleViewRetimeTool::UpdateSelectionFromToolRange()
