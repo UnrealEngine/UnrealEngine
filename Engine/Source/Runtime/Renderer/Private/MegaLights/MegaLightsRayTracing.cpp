@@ -1989,10 +1989,7 @@ void MegaLights::RayTraceLightSamples(
 			(int32)MegaLights::ECompactedTraceIndirectArgs::NumTracesDiv64);
 	}
 
-	const bool bHairVoxelTraces = HairStrands::HasViewHairStrandsData(View)
-		&& InputType != EMegaLightsInput::HairStrands
-		&& HairStrands::HasViewHairStrandsVoxelData(View)
-		&& CVarMegaLightsHairVoxelTraces.GetValueOnRenderThread() != 0;
+	const bool bHairVoxelTraces = UseHairVoxelTraces(View) && InputType != EMegaLightsInput::HairStrands;
 
 	FHairVoxelTraceParameters HairVoxelTraceParameters;
 	if (bHairVoxelTraces)
