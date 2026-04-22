@@ -143,17 +143,35 @@ namespace UE::Dataflow
 		return false;
 	}
 
-	UDataflowRenderableTypeSettings* FRenderableTypeInstance::GetRenderSettings() const
+	TArray<UDataflowRenderableTypeSettings*> FRenderableTypeInstance::GetAllRenderSettings() const
 	{
-		if (RenderableType && Node)
+		TArray<UDataflowRenderableTypeSettings*> OutSettings;
+		if (RenderableType)
 		{
-			if (const UClass* SettingsClass = RenderableType->GetSettingsClass())
+			TArray<const UClass*> SettingsClasses;
+			RenderableType->GetSettingsClasses(SettingsClasses);
+			for (const UClass* SettingsClass : SettingsClasses)
+			{
+				if (UDataflowRenderableTypeSettings* Settings = GetRenderSettings(SettingsClass))
+				{
+					OutSettings.AddUnique(Settings);
+				}
+			}
+		}
+		return OutSettings;
+	}
+
+	UDataflowRenderableTypeSettings* FRenderableTypeInstance::GetRenderSettings(const UClass* SettingsClass) const
+	{
+		if (SettingsClass)
+		{
+			if (SettingsClass->IsChildOf<UDataflowRenderableTypeSettings>())
 			{
 				const FContextCacheKey RenderSettingsKey = ::GetTypeHash(SettingsClass);
 				if (!EvaluationContext.HasData(RenderSettingsKey))
 				{
 					TObjectPtr<UDataflowRenderableTypeSettings> NewRenderSettings = NewObject<UDataflowRenderableTypeSettings>(GetTransientPackageAsObject(), SettingsClass);
-					EvaluationContext.SetData(RenderSettingsKey, nullptr, NewRenderSettings, Node->GetGuid(), /*Node->GetValueHash()*/0, Node->GetTimestamp());
+					EvaluationContext.SetData(RenderSettingsKey, nullptr, NewRenderSettings, FGuid(), /*ValueHash*/0, UE::Dataflow::FTimestamp::Current());
 				}
 				return EvaluationContext.GetData<TObjectPtr<UDataflowRenderableTypeSettings>>(RenderSettingsKey, nullptr, {}).Get();
 			}

@@ -24,7 +24,7 @@ namespace UE::Dataflow
 		virtual FName GetRenderGroup() const { return NAME_None; }
 
 		/** returns the class of the settings object if any */
-		virtual const UClass* GetSettingsClass() const { return nullptr; }
+		virtual void GetSettingsClasses(TArray<const UClass*>& OutArray) const { }
 
 		/** return true if the ViewMode is supported for rendering this */
 		virtual bool IsViewModeSupported(const IDataflowConstructionViewMode& ViewMode) const = 0;
@@ -56,6 +56,6 @@ namespace UE::Dataflow
 		{ return (InViewMode.GetName() == ViewModeClass::Name); }
 
 #define UE_DATAFLOW_IRENDERABLE_SETTINGS(RenderSettingsClass) \
-	virtual const UClass* GetSettingsClass() const override \
-		{ return RenderSettingsClass::StaticClass(); }
+	virtual void GetSettingsClasses(TArray<const UClass*>& OutArray) const \
+		{ OutArray.Add(RenderSettingsClass::StaticClass()); }
 
