@@ -27,6 +27,10 @@ namespace UE::StateTree::Delegates::Private
 	DECLARE_DELEGATE_OneParam(FOnCompileIfChanged, TNotNull<UStateTree*> /*StateTree*/);
 	extern UE_API FOnCompileIfChanged OnCompileIfChanged;
 
+	/** A callback for UStateTree::MarkAsModified to notify that a tree was marked dirty. */
+	DECLARE_DELEGATE_OneParam(FOnStateTreeMarkedDirty, TNotNull<UStateTree*> /*StateTree*/);
+	extern UE_API FOnStateTreeMarkedDirty OnStateTreeMarkedAsModified;
+
 	/** A callback for UStateTree::GetAssetRegistryTags. */
 	using FOnStateTreeRequestAssetRegistryTags = TTSDelegate<void(TNotNull<const UStateTree*> /*StateTree*/, FAssetRegistryTagsContext& /*Context*/)>;
 	extern UE_API FOnStateTreeRequestAssetRegistryTags OnRequestAssetRegistryTags;

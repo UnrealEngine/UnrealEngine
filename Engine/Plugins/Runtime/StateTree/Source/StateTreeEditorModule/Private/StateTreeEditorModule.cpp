@@ -185,6 +185,7 @@ void FStateTreeEditorModule::StartupModule()
 
 	UE::StateTree::Delegates::OnRequestEditorHash.BindRaw(this, &FStateTreeEditorModule::HandleRequestEditorHash);
 	UE::StateTree::Delegates::Private::OnCompileIfChanged.BindRaw(this, &FStateTreeEditorModule::HandleCompileIfChanged);
+	UE::StateTree::Delegates::Private::OnStateTreeMarkedAsModified.BindStatic(&UE::StateTree::Compiler::FCompilerManager::MarkAsModified);
 	UE::StateTree::Delegates::Private::OnRequestAssetRegistryTags.BindRaw(this, &FStateTreeEditorModule::HandleRequestAssetRegistryTags);
 	UE::StateTree::Delegates::Private::OnStateTreeAssetLoaded.BindRaw(this, &FStateTreeEditorModule::HandleStateTreeAssetLoaded);
 	UE::StateTree::Delegates::Private::OnStateTreeEditorBindingUpdated.BindRaw(this, &FStateTreeEditorModule::HandleStateTreeEditorBindingUpdated);
@@ -331,6 +332,7 @@ void FStateTreeEditorModule::ShutdownModule()
 	UE::StateTree::Delegates::Private::OnAppendToClassSchema.Unbind();
 	UE::StateTree::Delegates::Private::OnStateTreeAssetLoaded.Unbind();
 	UE::StateTree::Delegates::Private::OnRequestAssetRegistryTags.Unbind();
+	UE::StateTree::Delegates::Private::OnStateTreeMarkedAsModified.Unbind();
 	UE::StateTree::Delegates::Private::OnCompileIfChanged.Unbind();
 	UE::StateTree::Delegates::OnRequestEditorHash.Unbind();
 	UE::StateTree::Delegates::Private::OnStateTreeEditorBindingUpdated.Unbind();
