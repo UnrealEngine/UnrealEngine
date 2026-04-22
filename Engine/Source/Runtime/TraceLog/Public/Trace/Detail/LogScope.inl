@@ -23,14 +23,12 @@ extern TRACELOG_API uint64			GStartCycle;
 extern TRACELOG_API uint32 volatile	GLogSerial;
 
 ////////////////////////////////////////////////////////////////////////////////
-UE_AUTORTFM_ALWAYS_OPEN
 inline void FLogScope::Commit() const
 {
 	AtomicStoreRelease((uint8**) &(Buffer->Committed), Buffer->ReadCursor());
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-UE_AUTORTFM_ALWAYS_OPEN
 inline void FLogScope::Commit(FWriteBuffer* __restrict LatestBuffer) const
 {
 	if (LatestBuffer != Buffer)
@@ -43,7 +41,6 @@ inline void FLogScope::Commit(FWriteBuffer* __restrict LatestBuffer) const
 
 ////////////////////////////////////////////////////////////////////////////////
 template <uint32 Flags>
-UE_AUTORTFM_ALWAYS_OPEN
 inline auto FLogScope::EnterImpl(uint32 Uid, uint32 Size)
 {
 	constexpr bool bMaybeHasAux = (Flags & FEventInfo::Flag_MaybeHasAux) != 0;
@@ -85,7 +82,6 @@ inline auto FLogScope::EnterImpl(uint32 Uid, uint32 Size)
 
 ////////////////////////////////////////////////////////////////////////////////
 template <class HeaderType>
-UE_AUTORTFM_ALWAYS_OPEN
 inline void FLogScope::EnterPrelude(uint32 Size)
 {
 	uint32 AllocSize = sizeof(HeaderType) + Size;
@@ -111,7 +107,6 @@ inline void FLogScope::EnterPrelude(uint32 Size)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-UE_AUTORTFM_ALWAYS_OPEN
 inline void FLogScope::Enter(uint32 Uid, uint32 Size, bool bSetSerial /* = true */)
 {
 	EnterPrelude<FEventHeaderSync>(Size);
@@ -125,7 +120,6 @@ inline void FLogScope::Enter(uint32 Uid, uint32 Size, bool bSetSerial /* = true 
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-UE_AUTORTFM_ALWAYS_OPEN
 inline void FLogScope::EnterNoSync(uint32 Uid, uint32 Size)
 {
 	EnterPrelude<FEventHeader>(Size);
@@ -139,7 +133,6 @@ inline void FLogScope::EnterNoSync(uint32 Uid, uint32 Size)
 
 ////////////////////////////////////////////////////////////////////////////////
 template <bool bMaybeHasAux>
-UE_AUTORTFM_ALWAYS_OPEN
 inline void TLogScope<bMaybeHasAux>::operator += (const FLogScope&) const
 {
 	if constexpr (bMaybeHasAux)
@@ -280,7 +273,6 @@ inline void FScopedStampedLogScope::SetActive()
 
 ////////////////////////////////////////////////////////////////////////////////
 template <class EventType>
-UE_AUTORTFM_ALWAYS_OPEN
 FORCENOINLINE auto FLogScope::Enter()
 {
 	uint32 Size = EventType::GetSize();
@@ -290,7 +282,6 @@ FORCENOINLINE auto FLogScope::Enter()
 
 ////////////////////////////////////////////////////////////////////////////////
 template <class EventType>
-UE_AUTORTFM_ALWAYS_OPEN
 FORCENOINLINE auto FLogScope::ScopedEnter()
 {
 	uint8 EnterUid = uint8(EKnownEventUids::EnterScope << EKnownEventUids::_UidShift);
@@ -313,7 +304,6 @@ FORCENOINLINE auto FLogScope::ScopedEnter()
 
 ////////////////////////////////////////////////////////////////////////////////
 template <class EventType>
-UE_AUTORTFM_ALWAYS_OPEN
 FORCENOINLINE auto FLogScope::ScopedStampedEnter()
 {
 	uint64 Stamp;
@@ -343,7 +333,7 @@ FORCENOINLINE auto FLogScope::ScopedStampedEnter()
 template <typename FieldMeta, typename Type>
 struct FLogScope::FFieldSet
 {
-	UE_AUTORTFM_ALWAYS_OPEN
+	AUTORTFM_OPEN
 	static void Impl(FLogScope* Scope, const Type& Value)
 	{
 		uint8* Dest = (uint8*)(Scope->Ptr) + FieldMeta::Offset;
@@ -355,7 +345,7 @@ struct FLogScope::FFieldSet
 template <typename FieldMeta, typename Type>
 struct FLogScope::FFieldSet<FieldMeta, Type[]>
 {
-	UE_AUTORTFM_ALWAYS_OPEN
+	AUTORTFM_OPEN
 	static void Impl(FLogScope*, Type const* Data, int32 Num)
 	{
 		static const uint32 Index = FieldMeta::Index & int32(EIndexPack::NumFieldsMask);
@@ -377,7 +367,7 @@ struct FLogScope::FFieldSet<FieldMeta, Type[Count]>
 template <typename FieldMeta>
 struct FLogScope::FFieldSet<FieldMeta, AnsiString>
 {
-	UE_AUTORTFM_ALWAYS_OPEN
+	AUTORTFM_OPEN
 	static void Impl(FLogScope*, const ANSICHAR* String, int32 Length=-1)
 	{
 		if (Length < 0)
@@ -389,7 +379,7 @@ struct FLogScope::FFieldSet<FieldMeta, AnsiString>
 		Field_WriteStringAnsi(Index, String, Length);
 	}
 	
-	UE_AUTORTFM_ALWAYS_OPEN
+	AUTORTFM_OPEN
 	static void Impl(FLogScope*, const WIDECHAR* String, int32 Length=-1)
 	{
 		if (Length < 0)
@@ -407,7 +397,7 @@ struct FLogScope::FFieldSet<FieldMeta, AnsiString>
 template <typename FieldMeta>
 struct FLogScope::FFieldSet<FieldMeta, WideString>
 {
-	UE_AUTORTFM_ALWAYS_OPEN
+	AUTORTFM_OPEN
 	static void Impl(FLogScope*, const WIDECHAR* String, int32 Length=-1)
 	{
 		if (Length < 0)
@@ -425,7 +415,7 @@ struct FLogScope::FFieldSet<FieldMeta, WideString>
 template <typename FieldMeta, typename DefinitionType>
 struct FLogScope::FFieldSet<FieldMeta, TEventRef<DefinitionType>>
 {
-	UE_AUTORTFM_ALWAYS_OPEN
+	AUTORTFM_OPEN
 	static void Impl(FLogScope* Scope, const TEventRef<DefinitionType>& Reference)
 	{
 		FFieldSet<FieldMeta, DefinitionType>::Impl(Scope, Reference.Id);
