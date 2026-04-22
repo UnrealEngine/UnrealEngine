@@ -37,6 +37,10 @@ public:
 
 	TSharedPtr<FUICommandInfo> FlipEditingMorphTarget;
 
+	TSharedPtr<FUICommandInfo> MergeSelectedMorphTargets;
+
+	TSharedPtr<FUICommandInfo> ApplyCurrentWeightToMorphTarget;
+
 	// Geometry Isolation commands
 	TSharedPtr<FUICommandInfo> IsolateSelection;
 	TSharedPtr<FUICommandInfo> HideSelection;

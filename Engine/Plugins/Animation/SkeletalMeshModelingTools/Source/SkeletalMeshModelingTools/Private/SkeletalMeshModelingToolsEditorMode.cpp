@@ -636,7 +636,7 @@ USkeletalMeshModelingToolsEditorMode::FToolReactivateScope::~FToolReactivateScop
 	}
 }
 
-void USkeletalMeshModelingToolsEditorMode::HandleSetEditingMorphTarget(FName InMorphTarget)
+void USkeletalMeshModelingToolsEditorMode::SetEditingMorphTarget(FName InMorphTarget)
 {
 	FToolReactivateScope ReactivateScope(this);
 
@@ -666,19 +666,19 @@ float USkeletalMeshModelingToolsEditorMode::GetMorphTargetWeight(FName MorphTarg
 	return GetCurrentEditingCache()->GetMorphTargetWeight(MorphTarget);
 }
 
-FName USkeletalMeshModelingToolsEditorMode::HandleAddMorphTarget(FName InName)
+FName USkeletalMeshModelingToolsEditorMode::AddMorphTarget(FName InName)
 {
 	FToolReactivateScope ReactivateScope(this);
 
 	FName NewMorphTarget = GetCurrentEditingCache()->AddMorphTarget(InName);
 	GetCurrentEditingCache()->OverrideMorphTargetWeight(NewMorphTarget, 1.0f);
 	
-	HandleSetEditingMorphTarget(NewMorphTarget);
+	SetEditingMorphTarget(NewMorphTarget);
 	
 	return NewMorphTarget;
 }
 
-FName USkeletalMeshModelingToolsEditorMode::HandleRenameMorphTarget(FName OldName, FName NewName)
+FName USkeletalMeshModelingToolsEditorMode::RenameMorphTarget(FName OldName, FName NewName)
 {
 	FToolReactivateScope ReactivateScope(this);
 
@@ -688,13 +688,13 @@ FName USkeletalMeshModelingToolsEditorMode::HandleRenameMorphTarget(FName OldNam
 
 	if (bIsRenamingEditingMorphTarget)
 	{
-		HandleSetEditingMorphTarget(FinalNewName);
+		SetEditingMorphTarget(FinalNewName);
 	}
 	
 	return FinalNewName;
 }
 
-void USkeletalMeshModelingToolsEditorMode::HandleRemoveMorphTargets(const TArray<FName>& Names)
+void USkeletalMeshModelingToolsEditorMode::RemoveMorphTargets(const TArray<FName>& Names)
 {
 	FToolReactivateScope ReactivateScope(this);
 
@@ -704,29 +704,41 @@ void USkeletalMeshModelingToolsEditorMode::HandleRemoveMorphTargets(const TArray
 
 	if (bIsRemovingEditingMorphTarget)
 	{
-		HandleSetEditingMorphTarget(NAME_None);
+		SetEditingMorphTarget(NAME_None);
 	}
 }
 
-TArray<FName> USkeletalMeshModelingToolsEditorMode::HandleDuplicateMorphTargets(const TArray<FName>& Names)
+TArray<FName> USkeletalMeshModelingToolsEditorMode::DuplicateMorphTargets(const TArray<FName>& Names)
 {
 	FToolReactivateScope ReactivateScope(this);
 	return GetCurrentEditingCache()->DuplicateMorphTargets(Names);
 }
 
-void USkeletalMeshModelingToolsEditorMode::HandleMirrorMorphTarget(FName Name)
+void USkeletalMeshModelingToolsEditorMode::MirrorMorphTarget(FName Name)
 {
 	FToolReactivateScope ReactivateScope(this);
 	GetCurrentEditingCache()->MirrorMorphTargets({Name});
 }
 
-void USkeletalMeshModelingToolsEditorMode::HandleFlipMorphTarget(FName Name)
+void USkeletalMeshModelingToolsEditorMode::FlipMorphTarget(FName Name)
 {
 	FToolReactivateScope ReactivateScope(this);
 	GetCurrentEditingCache()->FlipMorphTargets({Name});
 }
 
-void USkeletalMeshModelingToolsEditorMode::HandleSetMorphTargetWeight(FName MorphTarget, float Weight)
+FName USkeletalMeshModelingToolsEditorMode::MergeMorphTargets(const TArray<FName>& Names)
+{
+	FToolReactivateScope ReactivateScope(this);
+	return GetCurrentEditingCache()->MergeMorphTargets(Names);
+}
+
+void USkeletalMeshModelingToolsEditorMode::ApplyCurrentWeightToMorphTarget(FName Name)
+{
+	FToolReactivateScope ReactivateScope(this);
+	GetCurrentEditingCache()->ApplyCurrentWeightToMorphTarget(Name);
+}
+
+void USkeletalMeshModelingToolsEditorMode::SetMorphTargetWeight(FName MorphTarget, float Weight)
 {
 	return GetCurrentEditingCache()->HandleSetMorphTargetWeight(MorphTarget, Weight);
 }
@@ -741,7 +753,7 @@ bool USkeletalMeshModelingToolsEditorMode::GetMorphTargetAutoFill(FName MorphTar
 	return GetCurrentEditingCache()->GetMorphTargetAutoFill(MorphTarget);
 }
 
-void USkeletalMeshModelingToolsEditorMode::HandleSetMorphTargetAutoFill(FName MorphTarget, bool bAutoFill, float PreviousOverrideWeight)
+void USkeletalMeshModelingToolsEditorMode::SetMorphTargetAutoFill(FName MorphTarget, bool bAutoFill, float PreviousOverrideWeight)
 {
 	return GetCurrentEditingCache()->HandleSetMorphTargetAutoFill(MorphTarget, bAutoFill, PreviousOverrideWeight);
 }
@@ -908,7 +920,7 @@ void USkeletalMeshModelingToolsEditorMode::FlushPendingEvents()
 
 void USkeletalMeshModelingToolsEditorMode::HandleEditingCacheComponentChanged()
 {
-	TypedToolkit.Pin()->RefreshMorphTargetManager();
+	OnMorphTargetDataChangedDelegate.Broadcast();
 }
 
 void USkeletalMeshModelingToolsEditorMode::HandleEditingCacheSkeletonChanged()
@@ -1138,7 +1150,7 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 			IToolsContextTransactionsAPI* TransactionsAPI = WeakThis->GetToolManager()->GetContextTransactionsAPI();
 			TransactionsAPI->BeginUndoTransaction(Title);
 				
-			WeakThis->HandleMirrorMorphTarget(MorphTargetName);
+			WeakThis->MirrorMorphTarget(MorphTargetName);
 				
 			TransactionsAPI->EndUndoTransaction();
 		}),
@@ -1166,7 +1178,7 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 			IToolsContextTransactionsAPI* TransactionsAPI = WeakThis->GetToolManager()->GetContextTransactionsAPI();
 			TransactionsAPI->BeginUndoTransaction(Title);
 
-			WeakThis->HandleFlipMorphTarget(MorphTargetName);
+			WeakThis->FlipMorphTarget(MorphTargetName);
 
 			TransactionsAPI->EndUndoTransaction();
 		}),
