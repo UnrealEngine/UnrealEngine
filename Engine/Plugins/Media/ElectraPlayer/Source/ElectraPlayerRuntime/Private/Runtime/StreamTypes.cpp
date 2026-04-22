@@ -104,6 +104,7 @@ namespace Electra
 				{
 					fmt.FourCC = ElectraDecodersUtil::Make4CC('h','v','c','1');
 				}
+				ElectraDecodersUtil::PrepareCodecTypeFormat(fmt);
 				break;
 			}
 			case EStreamType::Audio:
@@ -119,6 +120,7 @@ namespace Electra
 				{
 					fmt.FourCC = ElectraDecodersUtil::Make4CC('m','p','4','a');
 				}
+				ElectraDecodersUtil::PrepareCodecTypeFormat(fmt);
 				break;
 			}
 		}
