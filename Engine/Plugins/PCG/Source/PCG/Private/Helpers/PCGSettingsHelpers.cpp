@@ -192,6 +192,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					FPCGGetAllOverridableParamsConfig RecurseConfig = InConfig;
 					InAlreadySeenProperties.Add(ContainerProperty ? ContainerProperty : Property);
 					RecurseConfig.bUseSeed = true;
+
+					// Also check if we have some filtering on the child properties. HasMetaData/GetMetaData are editor-only, so
+					// this stays empty in non-editor builds, which disables the filter instead of breaking it.
+					TArray<FString> ChildPropertiesFiltering;
 #if WITH_EDITOR
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					RecurseConfig.IncludeMetadataValues.Remove(PCGObjectMetadata::Overridable);
@@ -199,8 +203,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					RecurseConfig.IncludeMetadataValues.Remove(PCGObjectMetadata::OverridableCPUAndGPUWithReadback);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-					// Also check if we have some filtering on the child properties
-					TArray<FString> ChildPropertiesFiltering;
 					if (Property->HasMetaData(PCGObjectMetadata::OverridableChildProperties))
 					{
 						const FString& ChildPropertiesMetadata = Property->GetMetaData(PCGObjectMetadata::OverridableChildProperties);
@@ -222,8 +224,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					{
 						FName Label = ChildParam.Label;
 						bool bHasNameClash = false;
-#if WITH_EDITOR
-						// Don't check for label clash, as they would all be equal to None in non-editor build
 						const int32 CachedLabelIndex = LabelCache.IndexOfByKey(Label);
 						if (CachedLabelIndex != INDEX_NONE)
 						{
@@ -240,7 +240,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						{
 							continue;
 						}
-#endif // WITH_EDITOR
 
 						FPCGSettingsOverridableParam& Param = Res.Emplace_GetRef();
 						Param.PropertiesNames.Add(*Property->GetAuthoredName());
@@ -265,12 +264,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						}
 						else
 						{
-#if WITH_EDITOR
 							Param.Label = FName(Param.GetPropertyPath());
-#endif // WITH_EDITOR
 							Param.bHasNameClash = true;
 						}
-
 #if WITH_EDITOR
 						Param.bSupportsGPU = ChildParam.bSupportsGPU;
 						Param.bRequiresGPUReadback = ChildParam.bRequiresGPUReadback;
@@ -307,7 +303,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
 					FName Label = NAME_None;
 					bool bHasNameClash = false;
-#if WITH_EDITOR
+
 					Label = *Property->GetAuthoredName();
 					const int32 CachedLabelIndex = LabelCache.IndexOfByKey(Label);
 					if (CachedLabelIndex != INDEX_NONE)
@@ -319,7 +315,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 
 					LabelCache.AddUnique(Label);
-#endif // WITH_EDITOR
 
 					FPCGSettingsOverridableParam& Param = Res.Emplace_GetRef();
 					Param.PropertiesNames.Add(*Property->GetAuthoredName());
@@ -332,8 +327,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					Param.Properties.Add(Property);
 					Param.PropertyClass = InClass;
 					Param.bHasNameClash = bHasNameClash;
-#if WITH_EDITOR
 					Param.Label = bHasNameClash ? FName(Param.GetPropertyPath()) : Label;
+#if WITH_EDITOR
 					Param.bSupportsGPU = OriginalProperty->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPU) || Property->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPUWithReadback);
 					Param.bRequiresGPUReadback = OriginalProperty->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPUWithReadback);
 					GatherAliases(OriginalProperty, Param);

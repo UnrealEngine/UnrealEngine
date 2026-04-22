@@ -13,6 +13,7 @@
 #include "Algo/Find.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Helpers/PCGPropertyHelpers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSubgraph)
 
@@ -611,6 +612,34 @@ void FPCGSubgraphContext::UpdateOverridesWithOverriddenGraph()
 	InitializeUserParametersStruct();
 	if (GraphInstanceParametersOverride.IsValid())
 	{
+		// In the case of subgraph override, and the subgraph override is different from the one setup on the node, the settings might not have 
+		// all the overrides. If the "Overrides" pin is also connected, first make a pass on it to setup the graph overrides.
+		// This will be super-seeded by pin overrides connected. 
+		const UPCGSubgraphSettings* SubgraphSettings = GetInputSettings<UPCGSubgraphSettings>();
+		const bool bHasSubgraphOverride = SubgraphSettings && SubgraphSettings->SubgraphOverride;
+		const UPCGGraph* RootSubgraph = SubgraphSettings && SubgraphSettings->SubgraphInstance ? SubgraphSettings->SubgraphInstance->GetGraph() : nullptr;
+		const bool bHasDifferentSubgraphOverride = bHasSubgraphOverride && SubgraphSettings->SubgraphOverride->GetGraph() != RootSubgraph;
+		
+		if (bHasDifferentSubgraphOverride && Node && Node->IsInputPinConnected(PCGPinConstants::DefaultParamsLabel))
+		{
+			const TArray<FPCGTaggedData> OverrideData = InputData.GetParamsByPin(PCGPinConstants::DefaultParamsLabel);
+			if (OverrideData.Num() > 1)
+			{
+				PCGLog::InputOutput::LogFirstInputOnlyWarning(PCGPinConstants::DefaultParamsLabel, this);
+			}
+			
+			if (!OverrideData.IsEmpty())
+			{
+				void* ParametersPtr = GraphInstanceParametersOverride.GetMutableMemory();
+				PCGPropertyHelpers::ExtractAttributeSetToContainers(
+					CastChecked<UPCGParamData>(OverrideData[0].Data),
+					GraphInstanceParametersOverride.GetScriptStruct(),
+					MakeArrayView<void*>(&ParametersPtr, 1),
+					/*OptionalNameMapping=*/nullptr,
+					this);
+			}
+		}
+
 		OverrideSettings();
 	}
 }
