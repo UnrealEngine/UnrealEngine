@@ -30,7 +30,8 @@ public class EditorPerformance : ModuleRules
 				"DerivedDataCache",
 				"Virtualization",
 				"StudioTelemetry",
-				"StallLogSubsystem"
+				"StallLogSubsystem",
+				"TypedElementFramework"
 			});
 
 		PrivateIncludePathModuleNames.AddRange

@@ -9,12 +9,14 @@
 #include "SEditorCrashesPanel.h"
 #include "TedsEditorCrashDataStorageFactory.h"
 #include "Columns/TedsCrashColumns.h"
+#include "Diagnostics/EditorDiagnosticsColumns.h"
 #include "DataStorage/Features.h"
 #include "Editor/EditorPerformanceSettings.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "Widgets/Images/SLayeredImage.h"
 
@@ -25,7 +27,7 @@ namespace UE::Editor::CrashDiagnostics::Private
 	static FAutoConsoleCommand AddCrashesToDataStorageCommand
 		(
 			TEXT("Editor.CrashDiagnostics.AddCrashesToDataStorage"),
-			TEXT("Retrieve the crashes in the Saved/Crashes folder and add them to the Data Storage"),
+			TEXT("Clear all existing crash rows and reload them from the Saved/Crashes folder into the Data Storage"),
 			FConsoleCommandDelegate::CreateLambda([]()
 			{
 				using namespace UE::Editor::DataStorage;
@@ -33,6 +35,9 @@ namespace UE::Editor::CrashDiagnostics::Private
 				{
 					if (FCrashDiagnosticsModule* Module = FCrashDiagnosticsModule::Get())
 					{
+						DataStorage->RemoveAllRowsWith<FEditorCrashGUIDColumn>();
+						GConfig->LoadFile(UCrashDiagnosticsSettings::StaticClass()->GetConfigName());
+						Module->LoadCrashDiagnosticsSettings(); // Forces a reset of PreviousSessionStartTime, useful for testing
 						Module->AddCrashesToDataStorage(*DataStorage);
 					}
 				}
@@ -216,6 +221,10 @@ void FCrashDiagnosticsModule::AddCrashesToDataStorage(UE::Editor::DataStorage::I
 		if (bHadCrashLastSession && !DataStorage.HasColumns<FEditorCrashLastSessionTag>(StateRow))
 		{
 			DataStorage.AddColumn<FEditorCrashLastSessionTag>(StateRow);
+			DataStorage.AddColumn<FEditorPerformanceWarningColumn>(StateRow, {
+				.Instigator = FName("CrashDiagnostics"),
+				.Message = LOCTEXT("LastSessionCrashWarning", "The editor crashed in the previous session.")
+			});
 		}
 	}
 }
@@ -259,7 +268,9 @@ void FCrashDiagnosticsModule::AddCrashesToDataStorageAsync()
 
 void FCrashDiagnosticsModule::LoadCrashDiagnosticsSettings()
 {
-	GetMutableDefault<UCrashDiagnosticsSettings>()->LoadConfig();
+	UCrashDiagnosticsSettings* Settings = GetMutableDefault<UCrashDiagnosticsSettings>();
+	Settings->LoadConfig();
+	PreviousSessionStartTime = Settings->LastSessionStartTime;
 }
 
 void FCrashDiagnosticsModule::SaveCrashDiagnosticsSettings()
@@ -355,7 +366,6 @@ void FCrashDiagnosticsModule::OnEditorInitialized(double TimeToInitializeEditor)
 	LoadCrashDiagnosticsSettings();
 	{
 		UCrashDiagnosticsSettings* Settings = GetMutableDefault<UCrashDiagnosticsSettings>();
-		PreviousSessionStartTime = Settings->LastSessionStartTime;
 		Settings->LastSessionStartTime = FDateTime::UtcNow();
 		Settings->SaveConfig();
 	}
