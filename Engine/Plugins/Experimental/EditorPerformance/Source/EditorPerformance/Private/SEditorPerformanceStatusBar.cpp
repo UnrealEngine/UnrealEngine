@@ -42,10 +42,15 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SBoxPanel.h"
-#include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Settings/EditorProjectSettings.h"
 #include "Editor/EditorPerformanceSettings.h"
+#include "DataStorage/Features.h"
+#include "Diagnostics/EditorDiagnosticsColumns.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "TedsEditorPerformanceFactory.h"
+#include "Widgets/Images/SLayeredImage.h"
 
 class SWidget;
 struct FSlateBrush;
@@ -70,6 +75,12 @@ FReply SEditorPerformanceStatusBarWidget::ViewPerformanceReport_Clicked()
 
 void SEditorPerformanceStatusBarWidget::Construct(const FArguments& InArgs)
 {
+	TSharedRef<SLayeredImage> StatusIcon = SNew(SLayeredImage)
+		.ColorAndOpacity(FSlateColor::UseForeground())
+		.Image_Raw(this, &SEditorPerformanceStatusBarWidget::GetStatusIcon)
+		.ToolTipText_Raw(this, &SEditorPerformanceStatusBarWidget::GetStatusToolTipText);
+	StatusIcon->AddLayer(TAttribute<const FSlateBrush*>::CreateRaw(this, &SEditorPerformanceStatusBarWidget::GetStatusBadgeIcon));
+
 	this->ChildSlot
 		[
 			SAssignNew(StatusBarButton, SButton)
@@ -86,24 +97,7 @@ void SEditorPerformanceStatusBarWidget::Construct(const FArguments& InArgs)
 					.VAlign(VAlign_Center)
 					.Padding(0.f, 0.f, 3.f, 0.f)
 					[
-						SNew(SOverlay)
-						+SOverlay::Slot()
-						.HAlign(HAlign_Center)
-						.VAlign(VAlign_Center)
-						[
-							SNew(SImage)
-							.ColorAndOpacity(FSlateColor::UseForeground())
-							.Image_Lambda([this] { return GetStatusIcon(); })
-							.ToolTipText_Lambda([this] { return GetStatusToolTipText(); })
-						]
-						+ SOverlay::Slot()
-						.HAlign(HAlign_Center)
-						.VAlign(VAlign_Center)
-						[
-							SNew(SImage)
-							.ColorAndOpacity(FSlateColor::UseForeground())
-							.Image_Lambda([this] { return GetStatusBadgeIcon(); })
-						]
+						MoveTemp(StatusIcon)
 					]
 					+SHorizontalBox::Slot()
 					.FillWidth(1.f)
@@ -124,7 +118,7 @@ void SEditorPerformanceStatusBarWidget::Construct(const FArguments& InArgs)
 void SEditorPerformanceStatusBarWidget::UpdateState()
 {
 	EditorPerformanceState = EEditorPerformanceState::Good;
-	EditorPerformanceStateMessage = LOCTEXT("ToolTipMessageGood", "Nothing to report.");
+	EditorPerformanceStateMessage = LOCTEXT("ToolTipMessageGood", "Editor Diagnostics: Nothing to report.");
 
 	FEditorPerformanceModule& EditorPerfModule = FModuleManager::LoadModuleChecked<FEditorPerformanceModule>("EditorPerformance");
 
@@ -199,7 +193,64 @@ void SEditorPerformanceStatusBarWidget::UpdateState()
 
 	if (WarningCount > 0)
 	{
-		EditorPerformanceStateMessage = LOCTEXT("ToolTipWarning", "Warning. View report for details.");
+		EditorPerformanceStateMessage = LOCTEXT("ToolTipWarning", "Editor Diagnostics: Warning. View report for details.");
+	}
+
+	// Check TEDS diagnostic columns - these override the KPI-derived state if more severe
+	if (EditorPerformanceState < EEditorPerformanceState::Critical)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::DataStorage::Queries;
+
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		const UTedsEditorPerformanceFactory* Factory = DataStorage ? DataStorage->FindFactory<UTedsEditorPerformanceFactory>() : nullptr;
+		if (Factory)
+		{
+			FText DiagnosticMessage;
+			bool bOverrideMessage = false;
+
+			DataStorage->RunQuery(Factory->GetDiagnosticCriticalQueryHandle(), CreateDirectQueryCallbackBinding(
+				[this, &bOverrideMessage, &DiagnosticMessage](IDirectQueryContext& Context, const FEditorPerformanceCriticalColumn& ErrorColumn)
+				{
+					if (DiagnosticMessage.IsEmpty())
+					{
+						EditorPerformanceState = EEditorPerformanceState::Critical;
+						DiagnosticMessage = FText::Format(LOCTEXT("EditorErrorColumnMessage", "{0}: {1}"),
+							FText::FromString(FName::NameToDisplayString(ErrorColumn.Instigator.ToString(), false)), ErrorColumn.Message);
+						bOverrideMessage = true;
+					}
+					else if (bOverrideMessage)
+					{
+						bOverrideMessage = false; // Keep the generic message as there are multiple issues
+					}
+				}));
+
+			// Only check for warnings if we do not have critical performance issues
+			if (EditorPerformanceState < EEditorPerformanceState::Warnings)
+			{
+				DataStorage->RunQuery(Factory->GetDiagnosticWarningQueryHandle(), CreateDirectQueryCallbackBinding(
+					[this, &bOverrideMessage, &DiagnosticMessage](IDirectQueryContext& Context, const FEditorPerformanceWarningColumn& WarningColumn)
+					{
+						if (DiagnosticMessage.IsEmpty())
+						{
+							EditorPerformanceState = EEditorPerformanceState::Warnings;
+							DiagnosticMessage = FText::Format(LOCTEXT("EditorWarningColumnMessage", "{0}: {1}"),
+								FText::FromString(FName::NameToDisplayString(WarningColumn.Instigator.ToString(), false)), WarningColumn.Message);
+							bOverrideMessage = true;
+						}
+						else if (bOverrideMessage)
+						{
+							bOverrideMessage = false; // Keep the generic message as there are multiple issues
+						}
+					}));
+			}
+
+			// We only override the message if we have one issue
+			if (bOverrideMessage)
+			{
+				EditorPerformanceStateMessage = DiagnosticMessage;
+			}
+		}
 	}
 
 	// Only show a notification if this widget is part of a window
@@ -342,7 +393,7 @@ const FSlateBrush* SEditorPerformanceStatusBarWidget::GetStatusBadgeIcon() const
 
 FText SEditorPerformanceStatusBarWidget::GetStatusToolTipText() const
 {
-	return FText::Format(LOCTEXT("ToolTipFormat", "Editor Diagnostics: {0}"), EditorPerformanceStateMessage);
+	return EditorPerformanceStateMessage;
 }
 
 const FButtonStyle* SEditorPerformanceStatusBarWidget::GetButtonStyle() const

@@ -24,6 +24,11 @@
 #include "StudioTelemetry.h"
 #include "HAL/PlatformFileManager.h"
 #include "ProfilingDebugging/StallDetector.h"
+#include "DataStorage/Features.h"
+#include "Diagnostics/EditorDiagnosticsColumns.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "TedsEditorPerformanceFactory.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
 
 #define LOCTEXT_NAMESPACE "EditorPerformance"
  
@@ -747,7 +752,40 @@ void FEditorPerformanceModule::UpdateKPIsHighFrequency()
 		}
 	}
 
-	if (RecordedKPIEventsBefore != RecordedKPIEvents)
+	// Check TEDS diagnostic columns separately so that additions and removals both trigger a broadcast.
+	bool bTedsColumnsChanged;
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::DataStorage::Queries;
+
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		const UTedsEditorPerformanceFactory* Factory = DataStorage ? DataStorage->FindFactory<UTedsEditorPerformanceFactory>() : nullptr;
+
+		static TSet<FGuid> PreviousTedsColumnIds;
+		TSet<FGuid> CurrentTedsColumnIds;
+
+		if (Factory)
+		{
+			DataStorage->RunQuery(Factory->GetDiagnosticCriticalQueryHandle(), CreateDirectQueryCallbackBinding(
+				[&CurrentTedsColumnIds](IDirectQueryContext& Context, const FEditorPerformanceCriticalColumn& Column)
+				{
+					CurrentTedsColumnIds.Add(Column.Id);
+				}));
+
+			DataStorage->RunQuery(Factory->GetDiagnosticWarningQueryHandle(), CreateDirectQueryCallbackBinding(
+				[&CurrentTedsColumnIds](IDirectQueryContext& Context, const FEditorPerformanceWarningColumn& Column)
+				{
+					CurrentTedsColumnIds.Add(Column.Id);
+				}));
+		}
+
+		bTedsColumnsChanged = PreviousTedsColumnIds.Num() != CurrentTedsColumnIds.Num()
+			|| CurrentTedsColumnIds.Difference(PreviousTedsColumnIds).Num() > 0;
+
+		PreviousTedsColumnIds = MoveTemp(CurrentTedsColumnIds);
+	}
+
+	if (RecordedKPIEventsBefore != RecordedKPIEvents || bTedsColumnsChanged)
 	{
 		OnPerformanceStateChanged.Broadcast();
 	}
