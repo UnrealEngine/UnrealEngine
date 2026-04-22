@@ -539,6 +539,8 @@ namespace PCG
 			constexpr void Unroll(TypeHolder<InputType, InputTypes...> InTypeHolder)
 			{
 				ElementSize[MetadataTypes<InputType>::Id] = sizeof(InputType);
+				AlignmentSize[MetadataTypes<InputType>::Id] = alignof(InputType);
+				CanBeMemcpy[MetadataTypes<InputType>::Id] = std::is_trivially_copyable_v<InputType>;
 				if constexpr (!std::is_trivially_constructible_v<InputType> || !std::is_trivially_destructible_v<InputType>)
 				{
 					ConstructFuncs[MetadataTypes<InputType>::Id] = &ConstructMemory<InputType>;
@@ -553,6 +555,8 @@ namespace PCG
 		public:
 			constexpr FTypesFundamental()
 				: ElementSize{{}}
+				, AlignmentSize{{}}
+				, CanBeMemcpy{{}}
 				, ConstructFuncs{{}}
 				, DestroyFuncs{{}}
 			{
@@ -560,6 +564,8 @@ namespace PCG
 			}
 
 			size_t ElementSize[(uint8)EPCGMetadataTypes::Count];
+			size_t AlignmentSize[(uint8)EPCGMetadataTypes::Count];
+			bool CanBeMemcpy[(uint8)EPCGMetadataTypes::Count];
 			FConstructMemoryFunc ConstructFuncs[(uint8)EPCGMetadataTypes::Count];
 			FDestroyMemoryFunc DestroyFuncs[(uint8)EPCGMetadataTypes::Count];
 		};
@@ -586,9 +592,15 @@ namespace PCG
 			{
 				return true;
 			}
+			
+			// Cross container is not allowed.
+			if (FirstType.ContainerTypes != SecondType.ContainerTypes)
+			{
+				return false;
+			}
 
-			// Containers are not broadcastable if the types are not matching
-			if (!FirstType.ContainerTypes.IsEmpty() || !SecondType.ContainerTypes.IsEmpty())
+			// Set/Map are not broadcastable if the types are not matching
+			if (FirstType.IsSet() || FirstType.IsMap())
 			{
 				return false;
 			}
@@ -621,8 +633,14 @@ namespace PCG
 				return true;
 			}
 
-			// Containers are not constructible if the types are not matching
-			if (!FirstType.ContainerTypes.IsEmpty() || !SecondType.ContainerTypes.IsEmpty())
+			// Cross container is not allowed.
+			if (FirstType.ContainerTypes != SecondType.ContainerTypes)
+			{
+				return false;
+			}
+
+			// Set/Map are not constructible if the types are not matching
+			if (FirstType.IsSet() || FirstType.IsMap())
 			{
 				return false;
 			}
@@ -652,20 +670,7 @@ namespace PCG
 		// ie. Accessor is an int, Accessor->Get<float>(...). First type is int, second type is float.
 		inline bool IsBroadcastableOrConstructible(const FPCGMetadataAttributeDesc& FirstType, const FPCGMetadataAttributeDesc& SecondType)
 		{
-			// If it is the same type, it is always possible
-			if (FirstType.IsSameType(SecondType))
-			{
-				return true;
-			}
-
-			// Containers are not broadcastable nor constructible if the types are not matching
-			if (!FirstType.ContainerTypes.IsEmpty() || !SecondType.ContainerTypes.IsEmpty())
-			{
-				return false;
-			}
-
-			return IsBroadcastable(static_cast<int16>(FirstType.ValueType), static_cast<int16>(SecondType.ValueType))
-				|| IsConstructible(static_cast<int16>(SecondType.ValueType), static_cast<int16>(FirstType.ValueType));
+			return IsBroadcastable(FirstType, SecondType) || IsConstructible(SecondType, FirstType);
 		}
 
 		/**
@@ -695,6 +700,26 @@ namespace PCG
 			}
 
 			return TypesFundamental.ElementSize[TypeId];
+		}
+		
+		inline size_t GetAlignmentSize(uint16 TypeId)
+		{
+			if (TypeId >= static_cast<uint16>(EPCGMetadataTypes::Count))
+			{
+				return static_cast<size_t>(-1);
+			}
+
+			return TypesFundamental.AlignmentSize[TypeId];
+		}
+		
+		inline bool CanBeMemcpy(uint16 TypeId)
+		{
+			if (TypeId >= static_cast<uint16>(EPCGMetadataTypes::Count))
+			{
+				return false;
+			}
+
+			return TypesFundamental.CanBeMemcpy[TypeId];
 		}
 
 		inline FConstructMemoryFunc GetConstructMemoryFunc(uint16 TypeId)

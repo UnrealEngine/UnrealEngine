@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
+#include "PCGMetadataContainerTypes.h"
 #include "Misc/TVariant.h"
 
 #include "PCGMetadataCommon.generated.h"
@@ -375,6 +377,12 @@ namespace PCG::Private
 	struct FInValuesAsArray
 	{
 		TArrayView<TTuple<const void*, int32>> InValues;
+
+		/**
+		 * In order to support conversion when we have mismatched types, this array contains the memory needed to store the temporary values. 
+		 * Note that there is not a 1:1 mapping with the InValues and that the data can and will be stolen for performance reasons
+		 */
+		TArray<FPCGArrayAccessorSetter> OwnMemory;
 	};
 
 	struct FInValuesAsSet

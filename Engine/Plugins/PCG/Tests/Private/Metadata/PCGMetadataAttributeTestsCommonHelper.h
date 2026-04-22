@@ -150,9 +150,9 @@ namespace PCGAttributeTestsCommonHelper
 		
 		return TypedAttributeTester<FPCGPoint, const FPCGPoint*>(GenerateRandom, Verify, MoveTemp(DefaultValue), MoveTemp(ExpectedDesc));
 	}
-	
+
 	inline TypedAttributeTester<TArray<double>, TConstArrayView<double>> ArrayDoubleTester()
-	{		
+	{
 		auto GenerateRandom = [](FRandomStream& RandomStream, TArray<double>& OutValue)
 		{
 			const int32 RandomCount = RandomStream.RandRange(1, 4);
@@ -191,37 +191,78 @@ namespace PCGAttributeTestsCommonHelper
 		
 		return TypedAttributeTester<TArray<double>, TConstArrayView<double>>(GenerateRandom, Verify, MoveTemp(DefaultValue), MoveTemp(ExpectedDesc));
 	}
-	
-	inline TypedAttributeTester<TArray<FPCGPoint>, TConstArrayView<FPCGPoint>> ArrayFPCGPointTester()
-	{	
-		auto GenerateRandom = [](FRandomStream& RandomStream, TArray<FPCGPoint>& OutValue)
+
+	inline TypedAttributeTester<TArray<double>, PCG::TPCGArrayAccessorWrapper<double>> ArrayAccessorDoubleTester()
+	{
+		auto GenerateRandom = [](FRandomStream& RandomStream, TArray<double>& OutValue)
+		{
+			const int32 RandomCount = RandomStream.RandRange(1, 4);
+			for (int j = 0; j < RandomCount; ++j)
 			{
-				const int32 RandomCount = RandomStream.RandRange(1, 4);
-				for (int j = 0; j < RandomCount; ++j)
-				{
-					FPCGPoint& Value = OutValue.Emplace_GetRef();
-					Value.Density = RandomStream.FRand();
-					Value.Transform.SetLocation(RandomStream.VRand());
-				}
-			};
-		
-		auto Verify = [](const TArray<FPCGPoint>& LHS, const TConstArrayView<FPCGPoint>& RHS)
+				OutValue.Add(RandomStream.FRand());
+			}
+		};
+
+		auto Verify = [](const TArray<double>& LHS, const PCG::TPCGArrayAccessorWrapper<double>& RHS)
+		{
+			if (LHS.Num() != RHS.GetView().Num())
 			{
-				if (LHS.Num() != RHS.Num())
+				return false;
+			}
+
+			for (int i = 0; i < LHS.Num(); ++i)
+			{
+				if (LHS[i] != RHS.GetView()[i])
 				{
 					return false;
 				}
-				
-				for (int i = 0; i < LHS.Num(); ++i)
+			}
+
+			return true;
+		};
+
+		TArray<double> DefaultValue = {1, 2, 3, 4, 5};
+
+		FPCGMetadataAttributeDesc ExpectedDesc
+		{
+			.Name = AttributeName,
+			.ValueType = EPCGMetadataTypes::Double,
+			.ContainerTypes = {EPCGMetadataAttributeContainerTypes::Array}
+		};
+
+		return TypedAttributeTester<TArray<double>, PCG::TPCGArrayAccessorWrapper<double>>(GenerateRandom, Verify, MoveTemp(DefaultValue), MoveTemp(ExpectedDesc));
+	}
+
+	inline TypedAttributeTester<TArray<FPCGPoint>, TConstArrayView<FPCGPoint>> ArrayFPCGPointTester()
+	{
+		auto GenerateRandom = [](FRandomStream& RandomStream, TArray<FPCGPoint>& OutValue)
+		{
+			const int32 RandomCount = RandomStream.RandRange(1, 4);
+			for (int j = 0; j < RandomCount; ++j)
+			{
+				FPCGPoint& Value = OutValue.Emplace_GetRef();
+				Value.Density = RandomStream.FRand();
+				Value.Transform.SetLocation(RandomStream.VRand());
+			}
+		};
+		
+		auto Verify = [](const TArray<FPCGPoint>& LHS, const TConstArrayView<FPCGPoint>& RHS)
+		{
+			if (LHS.Num() != RHS.Num())
+			{
+				return false;
+			}
+			
+			for (int i = 0; i < LHS.Num(); ++i)
+			{
+				if (LHS[i].Density != RHS[i].Density || LHS[i].Transform.GetLocation() != RHS[i].Transform.GetLocation())
 				{
-					if (LHS[i].Density != RHS[i].Density || LHS[i].Transform.GetLocation() != RHS[i].Transform.GetLocation())
-					{
-						return false;
-					}
+					return false;
 				}
-				
-				return true;
-			};
+			}
+			
+			return true;
+		};
 		
 		TArray<FPCGPoint> DefaultValue = {
 			{FTransform{5.0 * FVector::OneVector}, 0.4f, 42},
@@ -238,6 +279,54 @@ namespace PCGAttributeTestsCommonHelper
 		};
 		
 		return TypedAttributeTester<TArray<FPCGPoint>, TConstArrayView<FPCGPoint>>(GenerateRandom, Verify, MoveTemp(DefaultValue), MoveTemp(ExpectedDesc));
+	}
+
+	inline TypedAttributeTester<TArray<FPCGPoint>, PCG::TPCGArrayAccessorWrapper<FPCGPoint>> ArrayAccessorFPCGPointTester()
+	{
+		auto GenerateRandom = [](FRandomStream& RandomStream, TArray<FPCGPoint>& OutValue)
+		{
+			const int32 RandomCount = RandomStream.RandRange(1, 4);
+			for (int j = 0; j < RandomCount; ++j)
+			{
+				FPCGPoint& Value = OutValue.Emplace_GetRef();
+				Value.Density = RandomStream.FRand();
+				Value.Transform.SetLocation(RandomStream.VRand());
+			}
+		};
+
+		auto Verify = [](const TArray<FPCGPoint>& LHS, const PCG::TPCGArrayAccessorWrapper<FPCGPoint>& RHS)
+		{
+			if (LHS.Num() != RHS.GetView().Num())
+			{
+				return false;
+			}
+
+			for (int i = 0; i < LHS.Num(); ++i)
+			{
+				if (LHS[i].Density != RHS.GetView()[i].Density || LHS[i].Transform.GetLocation() != RHS.GetView()[i].Transform.GetLocation())
+				{
+					return false;
+				}
+			}
+
+			return true;
+		};
+
+		TArray<FPCGPoint> DefaultValue = {
+			{FTransform{5.0 * FVector::OneVector}, 0.4f, 42},
+			{FTransform{6.0 * FVector::OneVector}, 0.5f, 43},
+			{FTransform{7.0 * FVector::OneVector}, 0.6f, 44},
+		};
+
+		FPCGMetadataAttributeDesc ExpectedDesc
+		{
+			.Name = AttributeName,
+			.ValueType = EPCGMetadataTypes::Struct,
+			.ContainerTypes = {EPCGMetadataAttributeContainerTypes::Array},
+			.ValueTypeObject = FPCGPoint::StaticStruct()
+		};
+
+		return TypedAttributeTester<TArray<FPCGPoint>, PCG::TPCGArrayAccessorWrapper<FPCGPoint>>(GenerateRandom, Verify, MoveTemp(DefaultValue), MoveTemp(ExpectedDesc));
 	}
 	
 	inline TypedAttributeTester<TSet<double>, PCG::TScriptSetWrapper<double>> SetDoubleTester()
