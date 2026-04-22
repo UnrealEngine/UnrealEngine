@@ -8,7 +8,7 @@
 #include "InterchangeTextureNode.h"
 #include "InterchangeShaderGraphNode.h"
 #include "InterchangeMaterialInstanceNode.h"
-#include "InterchangeShaderGraphNode.h"
+#include "InterchangeImportModule.h"
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeImportLog.h"
 
@@ -431,6 +431,9 @@ namespace UE::Interchange::GLTFMaterials
 		////////////////////////////////////////////////////////////////////////////////////
 		void ParseMaterialValues()
 		{
+			// The M_GLTF material disable all static switches, to avoid having all the samplers at once, otherwise platforms like Android fail to compile
+			const bool bDefaultValueConfiguration = IInterchangeImportModule::Get().IsSubstrateEnabled() ? false : true;
+
 			// AlphaMode used now by Substrate to handle every case
 			SetScalar(Inputs::AlphaMode, float(GltfMaterial.AlphaMode), 0.f);
 
@@ -448,7 +451,7 @@ namespace UE::Interchange::GLTFMaterials
 				SetColor(Inputs::BaseColorFactor, GltfMaterial.BaseColorFactor, FVector4f(1, 1, 1, 1));
 
 				//Configuration
-				SetBool(Inputs::Configuration::bHasBaseColorTexture, bHasBaseColorTexture);
+				SetBool(Inputs::Configuration::bHasBaseColorTexture, bHasBaseColorTexture, bDefaultValueConfiguration);
 				return;
 			}
 
@@ -464,7 +467,7 @@ namespace UE::Interchange::GLTFMaterials
 				SetScalar(Inputs::NormalScale, GltfMaterial.NormalScale, 1.f);
 
 				//Configuration
-				SetBool(Inputs::Configuration::bHasNormalTexture, bHasNormalTexture);
+				SetBool(Inputs::Configuration::bHasNormalTexture, bHasNormalTexture, bDefaultValueConfiguration);
 			}
 
 			if (!GltfMaterial.bHasTransmission)
@@ -483,7 +486,7 @@ namespace UE::Interchange::GLTFMaterials
 				SetScalar(Inputs::EmissiveStrength, GltfMaterial.bHasEmissiveStrength ? GltfMaterial.EmissiveStrength : 1.f, 1.f);
 
 				//Configuration
-				SetBool(Inputs::Configuration::bHasEmissiveTexture, bHasEmissiveTexture);
+				SetBool(Inputs::Configuration::bHasEmissiveTexture, bHasEmissiveTexture, bDefaultValueConfiguration);
 			}
 			else
 			{
@@ -503,7 +506,7 @@ namespace UE::Interchange::GLTFMaterials
 				SetScalar(Inputs::OcclusionStrength, GltfMaterial.OcclusionStrength, 1.f);
 
 				//Configuration
-				SetBool(Inputs::Configuration::bHasOcclusionTexture, bHasOcclusionTexture);
+				SetBool(Inputs::Configuration::bHasOcclusionTexture, bHasOcclusionTexture, bDefaultValueConfiguration);
 			}
 
 			if (GltfMaterial.ShadingModel == GLTF::FMaterial::EShadingModel::SpecularGlossiness)
@@ -542,7 +545,7 @@ namespace UE::Interchange::GLTFMaterials
 				}
 
 				//Configuration
-				SetBool(Inputs::Configuration::bHasDiffuseSpecGlossTexture, bHasDiffuseSpecGlossTexture);
+				SetBool(Inputs::Configuration::bHasDiffuseSpecGlossTexture, bHasDiffuseSpecGlossTexture, bDefaultValueConfiguration);
 
 				return;
 			}
@@ -560,7 +563,7 @@ namespace UE::Interchange::GLTFMaterials
 					SetColor(Inputs::BaseColorFactor, GltfMaterial.BaseColorFactor, FVector4f(1, 1, 1, 1));
 
 					//Configuration
-					SetBool(Inputs::Configuration::bHasBaseColorTexture, bHasBaseColorTexture);
+					SetBool(Inputs::Configuration::bHasBaseColorTexture, bHasBaseColorTexture, bDefaultValueConfiguration);
 				}
 
 				{
@@ -578,7 +581,7 @@ namespace UE::Interchange::GLTFMaterials
 					SetScalar(Inputs::RoughnessFactor, GltfMaterial.MetallicRoughness.RoughnessFactor, 1.f);
 
 					//Configuration
-					SetBool(Inputs::Configuration::bHasMetallicRoughnessTexture, bHasMetallicRoughnessTexture);
+					SetBool(Inputs::Configuration::bHasMetallicRoughnessTexture, bHasMetallicRoughnessTexture, bDefaultValueConfiguration);
 				}
 
 				if (GltfMaterial.bHasSpecular)
@@ -594,7 +597,7 @@ namespace UE::Interchange::GLTFMaterials
 					SetScalar(Inputs::SpecularFactor, GltfMaterial.Specular.SpecularFactor, 0.5); //(UE Specular default is 0.5).
 
 					//Configuration
-					SetBool(Inputs::Configuration::bHasSpecularTexture, bHasSpecularTexture);
+					SetBool(Inputs::Configuration::bHasSpecularTexture, bHasSpecularTexture, bDefaultValueConfiguration);
 
 					//SpecularColorTexture
 					//SpecularColorTexture_OffsetScale
@@ -608,7 +611,7 @@ namespace UE::Interchange::GLTFMaterials
 					SetVec3(Inputs::SpecularColorFactor, SpecularColorFactor, { 1, 1, 1});
 
 					//Configuration
-					SetBool(Inputs::Configuration::bHasSpecularColorTexture, bHasSpecularColorTexture);
+					SetBool(Inputs::Configuration::bHasSpecularColorTexture, bHasSpecularColorTexture, bDefaultValueConfiguration);
 				}
 				else
 				{
@@ -645,7 +648,7 @@ namespace UE::Interchange::GLTFMaterials
 					SetScalar(Inputs::IridescenceThicknessMaximum, GltfMaterial.Iridescence.Thickness.Maximum, 400.0f);
 
 					//Configuration
-					SetBool(Inputs::Configuration::bHasIridescence, true);
+					SetBool(Inputs::Configuration::bHasIridescence, bDefaultValueConfiguration);
 				}
 				else
 				{
@@ -670,7 +673,7 @@ namespace UE::Interchange::GLTFMaterials
 					bHasAnisotropyTextureAndOrRotation |= GltfMaterial.Anisotropy.Rotation != 0;
 
 					//Configuration
-					SetBool(Inputs::Configuration::bHasAnisotropyTextureAndOrRotation, bHasAnisotropyTextureAndOrRotation);
+					SetBool(Inputs::Configuration::bHasAnisotropyTextureAndOrRotation, bHasAnisotropyTextureAndOrRotation, bDefaultValueConfiguration);
 				}
 				else
 				{
@@ -709,12 +712,7 @@ namespace UE::Interchange::GLTFMaterials
 				SetVec3(Inputs::AttenuationColor, AttenuationColor, FVector3f::OneVector);
 
 				//Configuration
-				SetBool(Inputs::Configuration::bHasThicknessTexture, bHasThicknessTexture);
-			}
-			else
-			{
-				//Configuration
-				SetBool(Inputs::Configuration::bHasThicknessTexture, false);
+				SetBool(Inputs::Configuration::bHasThicknessTexture, bHasThicknessTexture, bDefaultValueConfiguration);
 			}
 
 			//Transmission ClearCoat and Sheen are Model specific
@@ -736,7 +734,7 @@ namespace UE::Interchange::GLTFMaterials
 					SetScalar(Inputs::AlphaMode, AlphaMode, EAlphaMode::Blend);
 
 					//Configuration
-					SetBool(Inputs::Configuration::bHasTransmissionTexture, bHasTransmissionTexture);
+					SetBool(Inputs::Configuration::bHasTransmissionTexture, bHasTransmissionTexture, bDefaultValueConfiguration);
 				}
 			}
 			else if (GltfMaterial.bHasClearCoat)
@@ -779,7 +777,7 @@ namespace UE::Interchange::GLTFMaterials
 				}
 
 				//Configuration
-				SetBool(Inputs::Configuration::bHasClearCoatTexture, bHasClearCoatTexture);
+				SetBool(Inputs::Configuration::bHasClearCoatTexture, bHasClearCoatTexture, bDefaultValueConfiguration);
 			}
 			else if (GltfMaterial.bHasSheen)
 			{
@@ -806,7 +804,7 @@ namespace UE::Interchange::GLTFMaterials
 					SetScalar(Inputs::SheenRoughnessFactor, GltfMaterial.Sheen.SheenRoughnessFactor, 0.f);
 
 					//Configuration
-					SetBool(Inputs::Configuration::bHasSheenTexture, bHasSheenTexture);
+					SetBool(Inputs::Configuration::bHasSheenTexture, bHasSheenTexture, bDefaultValueConfiguration);
 				}
 			}
 		}
