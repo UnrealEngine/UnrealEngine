@@ -5275,6 +5275,25 @@ void FWrapLayer::WriteSamplerDescriptorsEXT(VkResult Result, VkDevice Device, ui
 	}
 }
 
+void FWrapLayer::CmdSetRenderingAttachmentLocationsKHR(VkResult Result, VkCommandBuffer CommandBuffer, const VkRenderingAttachmentLocationInfo* LocationInfo)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("CmdSetRenderingAttachmentLocationsKHR()")));
+#endif
+	}
+}
+
+void FWrapLayer::CmdSetRenderingInputAttachmentIndicesKHR(VkResult Result, VkCommandBuffer CommandBuffer, const VkRenderingInputAttachmentIndexInfo* InputAttachmentIndexInfo)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("CmdSetRenderingInputAttachmentIndicesKHR()")));
+#endif
+	}
+}
 
 
 
