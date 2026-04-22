@@ -4,6 +4,7 @@
 
 #include "Settings/ChaosVDCoreSettings.h"
 #include "PerformanceMetrics/ChaosVDMetrics.h"
+#include "UObject/StrongObjectPtr.h"
 #include "ChaosVDMetricsViewSettings.generated.h"
 
 USTRUCT()
@@ -52,7 +53,7 @@ struct FChaosVDHeatmapColorSettings
 	float MidpointRatio = 0.5f;
 };
 
-UCLASS(config = Engine)
+UCLASS(config = ChaosVD)
 class UChaosVDMetricsViewSettings : public UChaosVDSettingsObjectBase
 {
 	GENERATED_BODY()
@@ -67,16 +68,21 @@ public:
 
 	virtual void PostInitProperties() override;
 
-	static uint32 GetHeatmapCellSize();
+	uint32 GetHeatmapCellSize() const;
 	static void SetHeatmapCellSize(uint32 InValue);
 
 	static void SetHeatmapCellMinThreshold(ChaosVDCollisionComplexityFilteringOptions Complexity, ChaosVDParticleMetricsType Metrics, double InMin);
-	static double GetHeatmapCellMinThreshold(ChaosVDCollisionComplexityFilteringOptions Complexity, ChaosVDParticleMetricsType Metrics);
+	double GetHeatmapCellMinThreshold(ChaosVDCollisionComplexityFilteringOptions Complexity, ChaosVDParticleMetricsType Metrics) const;
 
 	static void SetHeatmapCellMaxThreshold(ChaosVDCollisionComplexityFilteringOptions Complexity, ChaosVDParticleMetricsType Metrics, double InMax);
-	static double GetHeatmapCellMaxThreshold(ChaosVDCollisionComplexityFilteringOptions Complexity, ChaosVDParticleMetricsType Metrics);
+	double GetHeatmapCellMaxThreshold(ChaosVDCollisionComplexityFilteringOptions Complexity, ChaosVDParticleMetricsType Metrics) const;
 
 	static void SetHeatmapColorSettings(FChaosVDHeatmapColorSettings& InSettings);
+
+	static const UChaosVDMetricsViewSettings* GetDefaultSettings();
+	void SetDefaults();
+
+	static TStrongObjectPtr<UChaosVDMetricsViewSettings> DefaultSettings;
 private:
 	UPROPERTY(Config)
 	TMap<ChaosVDParticleMetricsType, FChaosVDMetricsSettings> MetricSettings;
