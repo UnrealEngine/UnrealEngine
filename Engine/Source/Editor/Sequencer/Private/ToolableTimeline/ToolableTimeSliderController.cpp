@@ -442,6 +442,14 @@ FReply FToolableTimeSliderController::OnMouseButtonDown(SWidget& OwnerWidget
 				return OutReply;
 			}
 		}
+		else if (ActiveDragTarget->IsScrubber())
+		{
+			OutReply = TryBeginScrub(MouseInput);
+			if (OutReply.IsEventHandled())
+			{
+				return OutReply;
+			}
+		}
 		else if (EffectingButton == EKeys::LeftMouseButton
 			&& (ActiveDragTarget->IsSelectionRange() || ActiveDragTarget->IsPlaybackRange()))
 		{
@@ -1167,6 +1175,9 @@ void FToolableTimeSliderController::ResetInput()
 {
 	ResetMouseInput();
 
+	MouseDragType = DRAG_NONE;
+	DistanceDragged = 0.f;
+
 	ScrubDragOperation.Reset();
 	MarkDragOperation.Reset();
 
@@ -1341,11 +1352,86 @@ void FToolableTimeSliderController::GetKeysUnderMouse(const FMouseInputData& InM
 		return;
 	}
 
-	const float HalfHeightPx = InMouseInput.Geometry.GetLocalSize().Y * .5f;
+	const UToolableTimelineSettings& TimelineSettings = Timeline.GetTimelineSettings();
 	const FVector2D MousePixel = InMouseInput.Geometry.AbsoluteToLocal(InMousePosition);
+	const float LocalHeight = InMouseInput.Geometry.GetLocalSize().Y;
 
-	// Keys always render in the middle of the geometry so do a quick vertical test first
-	if (FMath::Abs(MousePixel.Y - HalfHeightPx) <= KeyRendererCache->KeySizePx.Y * .5f)
+	float KeyTop = 0.f;
+	float KeyBottom = LocalHeight;
+
+	switch (TimelineSettings.Settings.KeyDrawStyle)
+	{
+	case EKeyRendererStyleConfig::Line:
+		switch (TimelineSettings.Settings.LabelVerticalAlignment)
+		{
+		case VAlign_Fill:
+			KeyTop = 0.f;
+			break;
+		case VAlign_Center:
+			KeyTop = (LocalHeight - KeyRendererCache->KeySizePx.Y) * .5f;
+			break;
+		default:
+		case VAlign_Top:
+			KeyTop = LocalHeight - KeyRendererCache->KeySizePx.Y;
+			break;
+		case VAlign_Bottom:
+			KeyTop = 0.f;
+			break;
+		}
+		KeyBottom = KeyTop + KeyRendererCache->KeySizePx.Y;
+		break;
+
+	case EKeyRendererStyleConfig::FrameBlock:
+		{
+			static constexpr float BlockPadding = 1.f;
+
+			switch (TimelineSettings.Settings.LabelVerticalAlignment)
+			{
+			default:
+			case VAlign_Fill:
+			case VAlign_Center:
+				KeyTop = BlockPadding;
+				break;
+			case VAlign_Top:
+				KeyTop = GetMajorTickDrawSize() + BlockPadding;
+				break;
+			case VAlign_Bottom:
+				KeyTop = BlockPadding;
+				break;
+			}
+
+			KeyBottom = KeyTop + KeyRendererCache->KeySizePx.Y;
+			break;
+		}
+
+	default:
+	case EKeyRendererStyleConfig::Circle:
+	case EKeyRendererStyleConfig::Diamond:
+		{
+			float KeyCenterY = LocalHeight * .5f;
+
+			switch (TimelineSettings.Settings.LabelVerticalAlignment)
+			{
+			default:
+			case VAlign_Fill:
+			case VAlign_Center:
+				break;
+			case VAlign_Top:
+				KeyCenterY += GetMajorTickDrawSize() * .5f;
+				break;
+			case VAlign_Bottom:
+				KeyCenterY -= GetMajorTickDrawSize() * .5f;
+				break;
+			}
+
+			const float HalfKeyHeight = KeyRendererCache->KeySizePx.Y * .5f;
+			KeyTop = KeyCenterY - HalfKeyHeight;
+			KeyBottom = KeyCenterY + HalfKeyHeight;
+			break;
+		}
+	}
+
+	if (MousePixel.Y >= KeyTop && MousePixel.Y <= KeyBottom)
 	{
 		GetKeysAtPixelX(InMouseInput, MousePixel.X, OutKeys);
 	}
