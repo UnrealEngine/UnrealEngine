@@ -522,48 +522,11 @@ FReply FToolableTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget
 	const bool bMiddleMouseUp = EffectingButton == EKeys::MiddleMouseButton && bHasMouseCapture;
 	const bool bAnyMouseButtonUp = bLeftMouseUp || bMiddleMouseUp || bRightMouseUp;
 
-	// 3) Key selection handling
-	if (EffectingButton == EKeys::LeftMouseButton)
+	// 3) Key click/selection handling
+	if (HandleScrubReleaseKeySelection(MouseInput))
 	{
-		TSet<FSequencerSelectedKey> KeysUnderMouse;
-		GetKeysUnderMouse(MouseInput, MouseInput.PointerEvent.GetScreenSpacePosition(), KeysUnderMouse);
-
-		if (!KeysUnderMouse.IsEmpty())
-		{
-			FToolableTimelineKeySelection& KeySelection = Timeline.GetKeySelection();
-			const TSet<FSequencerSelectedKey> SelectedKeys = KeySelection.GetSelectedKeys();
-			const bool bShiftDown = MouseInput.PointerEvent.IsShiftDown();
-
-			const TSet<FSequencerSelectedKey> SelectedKeysUnderMouse = KeysUnderMouse.Intersect(SelectedKeys);
-
-			// Shift + click already-selected key(s): deselect and do NOT scrub
-			if (bShiftDown && !SelectedKeysUnderMouse.IsEmpty())
-			{
-				TSet<FSequencerSelectedKey> NewSelectedKeys = SelectedKeys;
-
-				for (const FSequencerSelectedKey& Key : SelectedKeysUnderMouse)
-				{
-					NewSelectedKeys.Remove(Key);
-				}
-
-				KeySelection.SetSelectedAndHoveredKeys(NewSelectedKeys, /*bInSync=*/true);
-
-				ResetInput();
-				return FReply::Handled().ReleaseMouseCapture();
-			}
-
-			// Any other key click: select keys and scrub to their frame
-			if (KeySelection.SelectKeysUnderMouse(MouseInput, bShiftDown))
-			{
-				if (const TOptional<FFrameTime> FirstKeyTime = Utils::GetFirstKeyTime(KeysUnderMouse))
-				{
-					CommitScrubPosition(FirstKeyTime.GetValue(), /*bIsScrubbing=*/false, /*bEvaluate=*/true);
-				}
-
-				ResetInput();
-				return FReply::Handled().ReleaseMouseCapture();
-			}
-		}
+		ResetInput();
+		return FReply::Handled().ReleaseMouseCapture();
 	}
 
 	// 4) Base class fall through for state management and event broadcasting
@@ -1649,36 +1612,60 @@ bool FToolableTimeSliderController::HandleScrubReleaseKeySelection(const FMouseI
 		return false;
 	}
 
-	FToolableTimelineKeySelection& KeySelection = Timeline.GetKeySelection();
-	const TSet<FSequencerSelectedKey> SelectedKeys = KeySelection.GetSelectedKeys();
 	const bool bShiftDown = InMouseInput.PointerEvent.IsShiftDown();
-
-	if (bShiftDown)
+	const bool bControlDown = InMouseInput.PointerEvent.IsControlDown();
+	const bool bShiftOrControlDown = bShiftDown || bControlDown;
+	if (bShiftOrControlDown && InMouseInput.PointerEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
-		// Shift + already-selected hovered key(s): toggle selection and suppress scrub
+		FToolableTimelineKeySelection& KeySelection = Timeline.GetKeySelection();
+		const TSet<FSequencerSelectedKey> SelectedKeys = KeySelection.GetSelectedKeys();
 		const TSet<FSequencerSelectedKey> SelectedKeysUnderMouse = KeysUnderMouse.Intersect(SelectedKeys);
-		if (!SelectedKeysUnderMouse.IsEmpty())
+
+		if (bShiftDown)
 		{
-			TSet<FSequencerSelectedKey> NewSelectedKeys = SelectedKeys;
-
-			for (const FSequencerSelectedKey& Key : SelectedKeysUnderMouse)
+			if (!SelectedKeysUnderMouse.IsEmpty())
 			{
-				NewSelectedKeys.Remove(Key);
-			}
+				TSet<FSequencerSelectedKey> NewSelectedKeys = SelectedKeys;
 
-			KeySelection.SetSelectedKeys(NewSelectedKeys, /*bInSync=*/true);
+				for (const FSequencerSelectedKey& Key : SelectedKeysUnderMouse)
+				{
+					NewSelectedKeys.Remove(Key);
+				}
+
+				KeySelection.SetSelectedKeys(NewSelectedKeys, /*bInSync=*/true);
+			}
+			else
+			{
+				KeySelection.SelectKeys(KeysUnderMouse, /*bInAddToSelection=*/true);
+			}
 
 			return true;
 		}
 
-		// Shift + unselected hovered key(s): add selection, but allow scrub to continue
-		Timeline.KeySelection.SelectKeysUnderMouse(InMouseInput, /*bInAddToSelection=*/true);
+		if (bControlDown)
+		{
+			if (SelectedKeysUnderMouse.IsEmpty())
+			{
+				KeySelection.SelectKeys(KeysUnderMouse, /*bInAddToSelection=*/true);
+			}
 
-		return false;
+			return true;
+		}
 	}
 
-	// Non-shift left click over keys: preserve normal selection behavior, but allow scrub to continue
-	Timeline.KeySelection.SelectKeysUnderMouse(InMouseInput, /*bInAddToSelection=*/false);
+	// Plain click over a key should scrub to it and not change selection
+	if (const TOptional<FFrameTime> FirstKeyTime = Utils::GetFirstKeyTime(KeysUnderMouse))
+	{
+		if (Timeline.GetTimelineSettings().Settings.bSelectScrubFrameKeys)
+		{
+			Timeline.KeySelection.SetSelectedKeys(KeysUnderMouse, /*bInSync=*/true);
+		}
+
+		const bool bEvaluate = !InMouseInput.PointerEvent.IsMouseButtonDown(EKeys::MiddleMouseButton);
+		CommitScrubPosition(FirstKeyTime.GetValue(), /*bIsScrubbing=*/false, /*bEvaluate=*/bEvaluate);
+
+		return true;
+	}
 
 	return false;
 }
