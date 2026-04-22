@@ -74401,6 +74401,14 @@
     <File Name="Engine/Plugins/ChaosClothAssetEditorCore/Content/Icons/SkinTransfer.svg" Hash="d9895e395497966e14e0938d5f70db4acbf2b617" />
     <File Name="Engine/Plugins/ChaosClothAssetEditorCore/Resources/Icon128.png" Hash="7a12b97a0ce061499a29f055c7a4434c1abf637a" />
     <File Name="Engine/Plugins/ChaosClothAssetUsdDataflowNodes/Resources/Icon128.png" Hash="4f99809ce537bb45ed1f73419affb6fee338cdf6" />
+    <File Name="Engine/Plugins/ChaosOutfitAsset/Content/BP_OutfitPreview.uasset" Hash="e9572fdb7ff81324995a66e37bcf4a78cc384eee" />
+    <File Name="Engine/Plugins/ChaosOutfitAsset/Content/EmptyOutfitAssetTemplate.uasset" Hash="1336475363aabffc448f59cec755514255efbbaf" />
+    <File Name="Engine/Plugins/ChaosOutfitAsset/Content/MakeResizableOutfitTemplate.uasset" Hash="6306452278e1cb6faeab11385e5b8cc2cb278f84" />
+    <File Name="Engine/Plugins/ChaosOutfitAsset/Content/OutfitAssetTemplate.uasset" Hash="f6ea8f610590602437042992b9c8da989d53e6c5" />
+    <File Name="Engine/Plugins/ChaosOutfitAsset/Content/ResizeOutfitTemplate.uasset" Hash="e7b5402e754ae500cc0ace5a693d4aaec9a3f111" />
+    <File Name="Engine/Plugins/ChaosOutfitAsset/Resources/Icon128.png" Hash="7a12b97a0ce061499a29f055c7a4434c1abf637a" />
+    <File Name="Engine/Plugins/ChaosOutfitAsset/Resources/OutfitAsset_16.svg" Hash="6bcfbc004de1fdd5f68b8782b8b8544fe3eabd68" />
+    <File Name="Engine/Plugins/ChaosOutfitAsset/Resources/OutfitAsset_64.svg" Hash="fa63a7cc139bcb47551f121217416308e5862e30" />
     <File Name="Engine/Plugins/ChaosVD/Content/BP_CVD_SkySphere.uasset" Hash="2fa589ae4688cfa47d7cca977dbba6983388a9e6" />
     <File Name="Engine/Plugins/ChaosVD/Content/Materials/ChaosVDInstanced.uasset" Hash="e3dfb225d94fab00db6659765477999233720efa" />
     <File Name="Engine/Plugins/ChaosVD/Content/Materials/ChaosVDInstancedQueryOnly.uasset" Hash="79b3b5c420b66c588c6f8fdccb2a95df38e8e201" />
@@ -76095,14 +76103,6 @@
     <File Name="Engine/Plugins/Experimental/ChaosNiagara/Content/Modules/SetGeometryCollectionTransform.uasset" Hash="1d58d65190f48668649f2b365f094f5d0b9da9c5" />
     <File Name="Engine/Plugins/Experimental/ChaosNiagara/Content/Modules/SpawnFromChaos.uasset" Hash="94e4cab7a7176b114a7afeb84b75d85ada98dfb9" />
     <File Name="Engine/Plugins/Experimental/ChaosNiagara/Resources/Icon128.png" Hash="d77c572b66b158204f284cc6a58a5b1c7910f88c" />
-    <File Name="Engine/Plugins/Experimental/ChaosOutfitAsset/Content/BP_OutfitPreview.uasset" Hash="e9572fdb7ff81324995a66e37bcf4a78cc384eee" />
-    <File Name="Engine/Plugins/Experimental/ChaosOutfitAsset/Content/EmptyOutfitAssetTemplate.uasset" Hash="1336475363aabffc448f59cec755514255efbbaf" />
-    <File Name="Engine/Plugins/Experimental/ChaosOutfitAsset/Content/MakeResizableOutfitTemplate.uasset" Hash="6306452278e1cb6faeab11385e5b8cc2cb278f84" />
-    <File Name="Engine/Plugins/Experimental/ChaosOutfitAsset/Content/OutfitAssetTemplate.uasset" Hash="f6ea8f610590602437042992b9c8da989d53e6c5" />
-    <File Name="Engine/Plugins/Experimental/ChaosOutfitAsset/Content/ResizeOutfitTemplate.uasset" Hash="e7b5402e754ae500cc0ace5a693d4aaec9a3f111" />
-    <File Name="Engine/Plugins/Experimental/ChaosOutfitAsset/Resources/Icon128.png" Hash="7a12b97a0ce061499a29f055c7a4434c1abf637a" />
-    <File Name="Engine/Plugins/Experimental/ChaosOutfitAsset/Resources/OutfitAsset_16.svg" Hash="6bcfbc004de1fdd5f68b8782b8b8544fe3eabd68" />
-    <File Name="Engine/Plugins/Experimental/ChaosOutfitAsset/Resources/OutfitAsset_64.svg" Hash="fa63a7cc139bcb47551f121217416308e5862e30" />
     <File Name="Engine/Plugins/Experimental/ChaosRigidAsset/Content/BP_PhysicsAssetPreview.uasset" Hash="d5106068af18ab91f5519fe0c3884a729bfda095" />
     <File Name="Engine/Plugins/Experimental/ChaosRigidPhysicsAsync/Resources/Icon128.png" Hash="0f5649772e3e3c6e3185c9bde9f806da500a3899" />
     <File Name="Engine/Plugins/Experimental/ChaosRigidPhysicsAsync/Source/ChaosRigidPhysicsAsync/ChaosRigidPhysicsAsync.natvis" Hash="f7f7c9f12bf3b0ddf5d31080088b929d2b5349e2" />
