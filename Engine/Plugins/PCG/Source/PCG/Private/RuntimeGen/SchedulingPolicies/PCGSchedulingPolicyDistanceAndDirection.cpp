@@ -138,14 +138,14 @@ bool UPCGSchedulingPolicyDistanceAndDirection::ShouldCull(const IPCGGenSourceBas
 
 bool UPCGSchedulingPolicyDistanceAndDirection::IsEquivalent(const UPCGSchedulingPolicyBase* OtherSchedulingPolicy) const
 {
-	if (!OtherSchedulingPolicy)
-	{
-		return false;
-	}
-
 	if (this == OtherSchedulingPolicy)
 	{
 		return true;
+	}
+
+	if (!Super::IsEquivalent(OtherSchedulingPolicy))
+	{
+		return false;
 	}
 
 	if (const UPCGSchedulingPolicyDistanceAndDirection* Other = Cast<UPCGSchedulingPolicyDistanceAndDirection>(OtherSchedulingPolicy))
@@ -158,8 +158,6 @@ bool UPCGSchedulingPolicyDistanceAndDirection::IsEquivalent(const UPCGScheduling
 			&& CleanupBoundsModifier == Other->CleanupBoundsModifier
 			&& NetworkMode == Other->NetworkMode;
 	}
-	else
-	{
-		return false;
-	}
+
+	return false;
 }
