@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "DNAImporter.h"
+#include "DNAImportSettings.h"
 #include "AssetToolsModule.h"
 #include "AssetImportTask.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -46,7 +47,8 @@ static FDNAConfig AutoDetectDNAConfig(const FString& Path)
 		return (DBName == FNDB || DBName == FNDB_V2);
 	}();
 
-	FDNAConfig DNAConfig;
+	// Start from project default settings so all user-configured fields (LODs, layers, etc.) are preserved
+	FDNAConfig DNAConfig = GetDefault<UDNAImportSettings>()->DefaultDNAConfig;
 	if (IsLegacyDNAAsset && !HasGeometry)
 	{
 		// FN DNAs are loaded into the legacy UE coordinate system to match the existing SkeletalMeshes that were
@@ -55,7 +57,11 @@ static FDNAConfig AutoDetectDNAConfig(const FString& Path)
 		// will be generated from the DNA.
 		// The interchange module that handles SkeletalMesh generation from DNA relies on the DNA data being loaded
 		// into the proper UE coordinate system.
-		DNAConfig = FDNAConfig::Legacy();
+		// Only copy the fields that Legacy() explicitly sets - everything else (LODs, layers, etc.) stays from the project defaults.
+		const FDNAConfig LegacyConfig = FDNAConfig::Legacy();
+		DNAConfig.CoordinateSystem = LegacyConfig.CoordinateSystem;
+		DNAConfig.RotationSign = LegacyConfig.RotationSign;
+		DNAConfig.RotationSequence = LegacyConfig.RotationSequence;
 	}
 	DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
 	return DNAConfig;

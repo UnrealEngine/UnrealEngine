@@ -23,6 +23,7 @@
 #include "UObject/Package.h"
 
 #include "DNAImporter.h"
+#include "DNAImportSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DNAAssetImportFactory)
 
@@ -89,7 +90,8 @@ EReimportResult::Type UDNAAssetImportFactory::Reimport(UObject* Obj)
 
 UObject* UDNAAssetImportFactory::FactoryCreateFile(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, const FString& Filename, const TCHAR* Parms, FFeedbackContext* Warn, bool& bOutOperationCanceled)
 {
-	FDNAConfig DNAConfig;
+	// Seed from project default settings so per-platform MaxLOD/MinLOD are pre-filled on new assets
+	FDNAConfig DNAConfig = GetDefault<UDNAImportSettings>()->DefaultDNAConfig;
 	DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
 	if (UDNAConfigHolder* DNAConfigHolder = AssetImportTask ? Cast<UDNAConfigHolder>(AssetImportTask->Options) : nullptr)
 	{
