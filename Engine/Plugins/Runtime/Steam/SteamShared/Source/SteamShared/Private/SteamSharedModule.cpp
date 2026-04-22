@@ -88,7 +88,7 @@ static bool WriteSteamAppIdToDisk()
 
 	if (!GConfig->GetInt(TEXT("OnlineSubsystemSteam"), TEXT("SteamDevAppId"), SteamDevAppId, GEngineIni))
 	{
-		UE_LOGF(LogSteamShared, Warning, "Missing SteamDevAppId key in OnlineSubsystemSteam configuration in .ini file.");
+		UE_LOG(LogSteamShared, Warning, TEXT("Missing SteamDevAppId key in OnlineSubsystemSteam configuration in .ini file."));
 		return false;
 	}
 
@@ -99,7 +99,7 @@ static bool WriteSteamAppIdToDisk()
 		TUniquePtr<IFileHandle> Handle(IPlatformFile::GetPlatformPhysical().OpenWrite(*SteamAppIdFilename, false, false));
 		if (!Handle)
 		{
-			UE_LOGF(LogSteamShared, Warning, "Failed to create file: %ls", *SteamAppIdFilename);
+			UE_LOG(LogSteamShared, Warning, TEXT("Failed to create file: %s"), *SteamAppIdFilename);
 			return false;
 		}
 		else
@@ -110,7 +110,7 @@ static bool WriteSteamAppIdToDisk()
 		}
 	}
 
-	UE_LOGF(LogSteamShared, Warning, "Steam App Id provided (%d) is invalid, must be greater than 0!", SteamDevAppId);
+	UE_LOG(LogSteamShared, Warning, TEXT("Steam App Id provided (%d) is invalid, must be greater than 0!"), SteamDevAppId);
 	return false;
 }
 
@@ -147,7 +147,7 @@ void FSteamSharedModule::ShutdownModule()
 			uint32 NumSharedReferences = SteamClientObserver.Pin().GetSharedReferenceCount();
 			// Make sure to subtract 1 here as we just created a new sharedptr in order to get the reference count
 			// (this sharedptr is out of scope so it does not matter)
-			UE_LOGF(LogSteamShared, Warning, "There are still %d additional Steam instances in use. These must be shutdown before unloading the module!", NumSharedReferences - 1);
+			UE_LOG(LogSteamShared, Warning, TEXT("There are still %d additional Steam instances in use. These must be shutdown before unloading the module!"), NumSharedReferences - 1);
 		}
 		SteamClientObserver.Reset(); // Force the clearing of our weakptr.
 
@@ -155,7 +155,7 @@ void FSteamSharedModule::ShutdownModule()
 		if (SteamServerObserver.IsValid())
 		{
 			uint32 NumSharedReferences = SteamServerObserver.Pin().GetSharedReferenceCount();
-			UE_LOGF(LogSteamShared, Warning, "There are still %d additional Steam server instances in use. These must be shutdown before unloading the module!", NumSharedReferences - 1);
+			UE_LOG(LogSteamShared, Warning, TEXT("There are still %d additional Steam server instances in use. These must be shutdown before unloading the module!"), NumSharedReferences - 1);
 		}
 		SteamServerObserver.Reset();
 	}
@@ -244,7 +244,7 @@ void FSteamSharedModule::LoadSteamModules()
 		return;
 	}
 
-	UE_LOGF(LogSteamShared, Display, "Loading Steam SDK %ls", STEAM_SDK_VER);
+	UE_LOG(LogSteamShared, Display, TEXT("Loading Steam SDK %s"), STEAM_SDK_VER);
 
 #if PLATFORM_WINDOWS
 
@@ -257,12 +257,12 @@ void FSteamSharedModule::LoadSteamModules()
 			SteamTierDLL("tier0_s64.dll"),
 			SteamVSTDDLL("vstdlib_s64.dll");
 
-		UE_LOGF(LogSteamShared, Log, "Attempting to force linking the steam client dlls.");
+		UE_LOG(LogSteamShared, Log, TEXT("Attempting to force linking the steam client dlls."));
 		bForceLoadSteamClientDll = true;
 		SteamServerDLLHandle = FPlatformProcess::GetDllHandle(*(RootSteamPath + SteamClientDLL));
 		if(!SteamServerDLLHandle)
 		{
-			UE_LOGF(LogSteamShared, Error, "Could not find the %ls, %ls and %ls DLLs, make sure they are all located at %ls! These dlls can be located in your Steam install directory.",
+			UE_LOG(LogSteamShared, Error, TEXT("Could not find the %s, %s and %s DLLs, make sure they are all located at %s! These dlls can be located in your Steam install directory."),
 				*SteamClientDLL, *SteamTierDLL, *SteamVSTDDLL, *RootSteamPath);
 		}
 	}
@@ -272,7 +272,7 @@ void FSteamSharedModule::LoadSteamModules()
 #if PLATFORM_MAC
 	FString SteamModuleFileName("libsteam_api.dylib");
 #else
-	UE_LOGF(LogSteamShared, Verbose, "Loading libsteam_api.so");
+	UE_LOG(LogSteamShared, Warning, TEXT("Loading libsteam_api.so"));
 	FString SteamModuleFileName("libsteam_api.so");
 #endif // PLATFORM_MAC
 
@@ -284,7 +284,7 @@ void FSteamSharedModule::LoadSteamModules()
 		if (FParse::Param(FCommandLine::Get(), TEXT("dllerrors")))
 #endif // PLATFORM_MAC
 		{
-			UE_LOGF(LogSteamShared, Warning, "Could not find system one, loading bundled %ls.", *SteamModuleFileName);
+			UE_LOG(LogSteamShared, Warning, TEXT("Could not find system one, loading bundled %s."), *SteamModuleFileName);
 		}
 		FString RootSteamPath = GetSteamModulePath();
 		SteamDLLHandle = FPlatformProcess::GetDllHandle(*(RootSteamPath + SteamModuleFileName));
@@ -292,20 +292,20 @@ void FSteamSharedModule::LoadSteamModules()
 
 	if (SteamDLLHandle)
 	{
-		UE_LOGF(LogSteamShared, Display, "Loaded %ls at %p", *SteamModuleFileName, SteamDLLHandle);
+		UE_LOG(LogSteamShared, Display, TEXT("Loaded %s at %p"), *SteamModuleFileName, SteamDLLHandle);
 	}
 	else
 	{
-		UE_LOGF(LogSteamShared, Warning, "Unable to load %ls, Steam functionality will not work", *SteamModuleFileName);
+		UE_LOG(LogSteamShared, Warning, TEXT("Unable to load %s, Steam functionality will not work"), *SteamModuleFileName);
 		return;
 	}
 
 
 #elif PLATFORM_LINUX
-	UE_LOGF(LogSteamShared, Log, "libsteam_api.so is linked explicitly and should be already loaded.");
+	UE_LOG(LogSteamShared, Log, TEXT("libsteam_api.so is linked explicitly and should be already loaded."));
 	return;
 #endif // PLATFORM_WINDOWS
-	UE_LOGF(LogSteamShared, Log, "Steam SDK Loaded!");
+	UE_LOG(LogSteamShared, Log, TEXT("Steam SDK Loaded!"));
 }
 
 void FSteamSharedModule::UnloadSteamModules()
@@ -315,7 +315,7 @@ void FSteamSharedModule::UnloadSteamModules()
 	if (!SteamClientObserver.IsValid() && !SteamServerObserver.IsValid())
 	{
 #if LOADING_STEAM_LIBRARIES_DYNAMICALLY
-		UE_LOGF(LogSteamShared, Log, "Freeing the Steam Loaded Modules...");
+		UE_LOG(LogSteamShared, Log, TEXT("Freeing the Steam Loaded Modules..."));
 
 		if (SteamDLLHandle != nullptr)
 		{
@@ -345,33 +345,40 @@ FSteamInstanceHandlerBase::FSteamInstanceHandlerBase() :
 FSteamClientInstanceHandler::FSteamClientInstanceHandler(FSteamSharedModule* SteamInitializer) :
 	FSteamInstanceHandlerBase()
 {
+#if !STEAM_UNSUPPORTED_ANDROID_PLATFORMS
 	// A module must be loaded in order for us to initialize the Steam API.
 	if (SteamInitializer != nullptr && SteamInitializer->AreSteamDllsLoaded())
 	{
 #if !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR
 		if (!WriteSteamAppIdToDisk())
 		{
-			UE_LOGF(LogSteamShared, Warning, "Failed to create steam_appid.txt. If the file doesn't exist, SteamAPI_Init will fail.");
+			UE_LOG(LogSteamShared, Warning, TEXT("Failed to create steam_appid.txt. If the file doesn't exist, SteamAPI_Init will fail."));
 		}
 #endif // !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR 
 		SteamErrMsg InitServerErrorMsg;
 		if (SteamAPI_InitEx(&InitServerErrorMsg) == k_ESteamAPIInitResult_OK)
 		{
-			UE_LOGF(LogSteamShared, Verbose, "SteamAPI initialized");
+			UE_LOG(LogSteamShared, Verbose, TEXT("SteamAPI initialized"));
 			bInitialized = true;
 			return;
 		}
 
 		// The conditions mentioned in this print can be found at https://partner.steamgames.com/doc/sdk/api#initialization_and_shutdown
-		UE_LOGF(LogSteamShared, Warning, "SteamAPI failed to initialize: %ls", StringCast<TCHAR>(InitServerErrorMsg).Get());
+		UE_LOG(LogSteamShared, Warning, TEXT("SteamAPI failed to initialize: %s"), StringCast<TCHAR>(InitServerErrorMsg).Get());
 		return;
 	}
-	UE_LOGF(LogSteamShared, Warning, "SteamAPI failed to initialize as the Dlls are not loaded.");
+	UE_LOG(LogSteamShared, Warning, TEXT("SteamAPI failed to initialize as the Dlls are not loaded."));
+#else
+	// The Steam SDK is unsupported on these platforms, but for binary builds of the engine, we may have to bail here to avoid initializing
+	UE_LOG(LogSteamShared, Warning, TEXT("SteamAPI failed to initialize.  On Android, only Arm64 platforms are supported."));
+	bInitialized = false;
+	return;
+#endif //!STEAM_UNSUPPORTED_ANDROID_PLATFORMS
 }
 
 void FSteamClientInstanceHandler::InternalShutdown()
 {
-	UE_LOGF(LogSteamShared, Log, "Unloading the Steam API...");
+	UE_LOG(LogSteamShared, Log, TEXT("Unloading the Steam API..."));
 	SteamAPI_Shutdown();
 }
 
@@ -379,9 +386,10 @@ void FSteamClientInstanceHandler::InternalShutdown()
 FSteamServerInstanceHandler::FSteamServerInstanceHandler(FSteamSharedModule* SteamInitializer) :
 	FSteamInstanceHandlerBase()
 {
+#if !STEAM_UNSUPPORTED_ANDROID_PLATFORMS
 	if (SteamInitializer == nullptr || !SteamInitializer->AreSteamDllsLoaded())
 	{
-		UE_LOGF(LogSteamShared, Warning, "Steam Server API failed to initialize as the Dlls are not loaded.");
+		UE_LOG(LogSteamShared, Warning, TEXT("Steam Server API failed to initialize as the Dlls are not loaded."));
 		return;
 	}
 
@@ -415,15 +423,15 @@ FSteamServerInstanceHandler::FSteamServerInstanceHandler(FSteamSharedModule* Ste
 	GConfig->GetString(TEXT("OnlineSubsystemSteam"), TEXT("GameVersion"), GameVersion, GEngineIni);
 	if (GameVersion.Len() == 0)
 	{
-		UE_LOGF(LogSteamShared, Warning, "[OnlineSubsystemSteam].GameVersion is not set. Server advertising will fail");
+		UE_LOG(LogSteamShared, Warning, TEXT("[OnlineSubsystemSteam].GameVersion is not set. Server advertising will fail"));
 	}
 
-	UE_LOGF(LogSteamShared, Verbose, "Initializing Steam Game Server IP: 0x%08X Port: %d QueryPort: %d", LocalServerIP, GamePort, QueryPort);
+	UE_LOG(LogSteamShared, Verbose, TEXT("Initializing Steam Game Server IP: 0x%08X Port: %d QueryPort: %d"), LocalServerIP, GamePort, QueryPort);
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR
 	if (!WriteSteamAppIdToDisk())
 	{
-		UE_LOGF(LogSteamShared, Warning, "Failed to create steam_appid.txt. If the file doesn't exist, SteamAPI_Init will fail.");
+		UE_LOG(LogSteamShared, Warning, TEXT("Failed to create steam_appid.txt. If the file doesn't exist, SteamAPI_Init will fail."));
 	}
 #endif // !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR 
 	
@@ -433,13 +441,19 @@ FSteamServerInstanceHandler::FSteamServerInstanceHandler(FSteamSharedModule* Ste
 		TCHAR_TO_UTF8(*GameVersion), &InitServerErrorMsg);
 	if (InitStatus == k_ESteamAPIInitResult_OK)
 	{
-		UE_LOGF(LogSteamShared, Verbose, "Steam Dedicated Server API initialized.");
+		UE_LOG(LogSteamShared, Verbose, TEXT("Steam Dedicated Server API initialized."));
 		bInitialized = true;
 	}
 	else
 	{
-		UE_LOGF(LogSteamShared, Warning, "Steam Dedicated Server API failed to initialize: %ls", StringCast<TCHAR>(InitServerErrorMsg).Get());
+		UE_LOG(LogSteamShared, Warning, TEXT("Steam Dedicated Server API failed to initialize: %s"), StringCast<TCHAR>(InitServerErrorMsg).Get());
 	}
+#else
+	// The Steam SDK is unsupported on these platforms, but for binary builds of the engine, we may have to bail here to avoid initializing
+	UE_LOG(LogSteamShared, Warning, TEXT("SteamAPI failed to initialize.  On Android, only Arm64 platforms are supported."));
+	bInitialized = false;
+	return;
+#endif //!STEAM_UNSUPPORTED_ANDROID_PLATFORMS
 }
 
 void FSteamServerInstanceHandler::InternalShutdown()
@@ -452,7 +466,7 @@ void FSteamServerInstanceHandler::InternalShutdown()
 
 	// By getting here, we must be the last instance of the object, thus we should be deleted.
 	// If no one is using the API, we can shut it down.
-	UE_LOGF(LogSteamShared, Log, "Unloading the Steam server API...");
+	UE_LOG(LogSteamShared, Log, TEXT("Unloading the Steam server API..."));
 	SteamGameServer_Shutdown();
 }
 
@@ -469,3 +483,62 @@ void FSteamInstanceHandlerBase::Destroy()
 	}
 }
 
+#if STEAM_UNSUPPORTED_ANDROID_PLATFORMS
+// These stubs make it safe to work with unsupported Android platforms by stubbing out these API functions that are called, so that they
+// don't try to link against an actual library where there is none.
+
+S_API bool S_CALLTYPE SteamAPI_RestartAppIfNecessary(uint32 unOwnAppID)
+{
+	return false;
+}
+
+S_API void* S_CALLTYPE SteamInternal_ContextInit(void* pContextInitData)
+{
+	return nullptr;
+}
+
+S_API void S_CALLTYPE SteamAPI_RegisterCallback(class CCallbackBase* pCallback, int iCallback)
+{
+}
+
+S_API void S_CALLTYPE SteamAPI_RunCallbacks()
+{
+}
+
+S_API void S_CALLTYPE SteamGameServer_RunCallbacks()
+{
+}
+
+S_API void S_CALLTYPE SteamAPI_UnregisterCallback(class CCallbackBase* pCallback)
+{
+}
+
+S_API HSteamUser S_CALLTYPE SteamAPI_GetHSteamUser()
+{
+	return (HSteamUser)0;
+}
+
+S_API void* S_CALLTYPE SteamInternal_FindOrCreateUserInterface(HSteamUser hSteamUser, const char* pszVersion)
+{
+	return nullptr;
+}
+
+S_API HSteamUser S_CALLTYPE SteamGameServer_GetHSteamUser()
+{
+	return (HSteamUser)0;
+}
+
+S_API void* S_CALLTYPE SteamInternal_FindOrCreateGameServerInterface(HSteamUser hSteamUser, const char* pszVersion)
+{
+	return nullptr;
+}
+
+S_API void S_CALLTYPE SteamAPI_Shutdown()
+{
+}
+
+S_API void SteamGameServer_Shutdown()
+{
+}
+
+#endif //STEAM_UNSUPPORTED_ANDROID_PLATFORMS

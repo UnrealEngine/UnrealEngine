@@ -10,7 +10,7 @@ public class Steamworks : ModuleRules
 	public Steamworks(ReadOnlyTargetRules Target) : base(Target)
 	{
         // The current SDK version number.
-        double SteamVersionNumber = 1.63;
+        double SteamVersionNumber = 1.64;
 
         // Mark the current version of the Steam SDK
         string SteamVersion = String.Format(CultureInfo.InvariantCulture, "v{0}", SteamVersionNumber).Replace(".", "");
@@ -96,7 +96,7 @@ public class Steamworks : ModuleRules
 		else if (Target.Platform == UnrealTargetPlatform.Android)
 		{
 			SteamBinariesDir += "androidarm64";
-			LibraryPath = LibraryPath + "androidarm64/libsteam_api.so";
+			LibraryPath = LibraryPath + "android/arm64/libsteam_api.so";
 
 			if (!Directory.Exists(SteamBinariesDir))
 			{
@@ -112,10 +112,7 @@ public class Steamworks : ModuleRules
 				throw new BuildException(Err);
 			}
 
-
-			PrivateRuntimeLibraryPaths.Add(SteamBinariesDir);
 			PublicAdditionalLibraries.Add(LibraryPath);
-			RuntimeDependencies.Add(LibraryPath);
 
 			string PluginPath = Utils.MakePathRelativeTo(ModuleDirectory, Target.RelativeEnginePath);
 			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(PluginPath, "Steamworks_APL.xml"));
