@@ -79,6 +79,12 @@ struct FKeyRendererPaintArgs
 	/** The fill color to use to display hovered keys on the timeline */
 	FLinearColor HoveredKeyFillColor = FLinearColor::White;
 
+	/** If true, hovered keys blend between their base fill color and HoveredKeyFillColor. */
+	bool bBlendHoveredKeyColorWithBaseKeyColor = false;
+
+	/** Blend amount used when bBlendHoveredKeyColorWithBaseKeyColor is true. */
+	float HoveredKeyBlendFactor = .5f;
+
 	/** The fill color to use to display selected keys on the timeline */
 	FLinearColor KeySelectionFillColor = HoveredKeyFillColor;
 

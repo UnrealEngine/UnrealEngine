@@ -562,6 +562,7 @@ int32 DrawKeys(FMouseDrawInputData& MouseDrawInput
 	PaintArgs.KeySelectionFillColor = TimelineSettings.Settings.KeySelectionColor;
 	PaintArgs.PartialKeyFillColor = TimelineSettings.Settings.PartialKeyColor;
 	PaintArgs.PartialKeySelectionFillColor = TimelineSettings.Settings.PartialKeySelectionColor;
+	PaintArgs.bBlendHoveredKeyColorWithBaseKeyColor = true;
 
 	const FVector2D LocalSize = MouseDrawInput.Geometry.GetLocalSize();
 	const FVector2D TopLeft = MouseDrawInput.Geometry.AbsoluteToLocal(MouseDrawInput.CullingRect.GetTopLeft());
