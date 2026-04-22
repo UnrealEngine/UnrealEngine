@@ -2,7 +2,6 @@
 
 #pragma once
 
-// *INDENT-OFF*
 #if defined(__arm__) || defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
     #define TRIMD_PLATFORM_ARM 1
 #elif defined(i386) || defined(__i386) || defined(__i386__) || defined(__IA32__) || defined(_M_IX86) || defined(__X86__) ||      \
@@ -185,4 +184,3 @@ inline CPUFeatures getCPUFeatures() {
 }  // namespace trimd
 
 #endif  // TRIMD_ENABLE_RUNTIME_FEATURE_DETECTION
-// *INDENT-ON*
