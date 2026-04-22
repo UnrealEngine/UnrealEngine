@@ -66,9 +66,8 @@ namespace uba
 		virtual const Vector<u8>& GetTrackedOutputs() const override { return m_trackedOutputs; };
 		virtual bool Cancel() override
 		{
-			if (m_cancelled)
+			if (m_cancelled.exchange(true))
 				return true;
-			m_cancelled = true;
 			m_exitCode = ProcessCancelExitCode;
 			if (auto s = m_server)
 				s->OnCancelled(this);
