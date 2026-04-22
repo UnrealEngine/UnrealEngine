@@ -639,11 +639,9 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportMaterials(UMetaHumanCharac
 
 	// Step 0: Generate character assets with VT support based on MHC editor settings
 	ExportTask.EnterProgressFrame(0, LOCTEXT("MaterialsExport_Step0", "Generating character assets..."));
-	FMetaHumanCharacterGeneratedAssetOptions GenerateOptions;
-	GenerateOptions.bEnableVirtualTextureSupport = GetDefault<UMetaHumanCharacterEditorSettings>()->ShouldUseVirtualTextures();
 
 	FMetaHumanCharacterGeneratedAssets GeneratedAssets;
-	if (!UMetaHumanCharacterEditorSubsystem::Get()->TryGenerateCharacterAssets(InCharacter, GetTransientPackage(), GenerateOptions, GeneratedAssets))
+	if (!UMetaHumanCharacterEditorSubsystem::Get()->TryGenerateCharacterAssets(InCharacter, GetTransientPackage(), GeneratedAssets))
 	{
 		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("MaterialsExportFailure_GenerateAssets", "Failed to generate character assets for materials export."));
 		FMessageLog(UE::MetaHuman::MessageLogName).Open(EMessageSeverity::Error, /*bForce=*/ false);

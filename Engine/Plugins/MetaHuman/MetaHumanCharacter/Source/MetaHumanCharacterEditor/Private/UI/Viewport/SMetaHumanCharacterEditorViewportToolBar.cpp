@@ -47,7 +47,6 @@
 #include "BufferVisualizationMenuCommands.h"
 #include "GroomVisualizationData.h"
 #include "RenderUtils.h"
-#include "VirtualTextureVisualizationMenuCommands.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorViewportToolBar"
 
@@ -2118,31 +2117,6 @@ void PopulateMetaHumanViewModesMenu(UToolMenu* InMenu)
 		/* bInOpenSubMenuOnClick = */ false,
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeVirtualShadowMapMode")
 	);
-
-	if (GetDefault<UMetaHumanCharacterEditorSettings>()->ShouldUseVirtualTextures())
-	{
-		Section.AddSubMenu(
-			"VirtualTextureSubMenu",
-			LOCTEXT("VirtualTexture_SubMenu", "Virtual Texture"),
-			LOCTEXT("VirtualTexture_ToolTip", "Select virtual texture visualization view modes"),
-			FNewMenuDelegate::CreateStatic(&FVirtualTextureVisualizationMenuCommands::BuildVisualisationSubMenu),
-			FUIAction(
-				FExecuteAction(),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateLambda([WeakClient]()
-				{
-					if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
-					{
-						return Client->IsViewModeEnabled(VMI_VisualizeVirtualTexture);
-					}
-					return false;
-				})
-			),
-			EUserInterfaceActionType::RadioButton,
-			/* bInOpenSubMenuOnClick = */ false,
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeVirtualTextureMode")
-		);
-	}
 }
 
 FToolMenuEntry CreateViewModesSubmenu()
@@ -2182,7 +2156,7 @@ FToolMenuEntry CreateViewModesSubmenu()
 							// Populates the base view modes (Lit, Unlit, Wireframe, etc.) via
 							// UE::UnrealEd::PopulateViewModesMenu, then appends additional
 							// visualization submenus (Buffer, Nanite, Lumen, Substrate, Groom,
-							// Virtual Shadow Map, Virtual Texture) that are not included in the
+							// Virtual Shadow Map) that are not included in the
 							// default PopulateViewModesMenu but are available in the level editor.
 							PopulateMetaHumanViewModesMenu(Submenu);
 						}
