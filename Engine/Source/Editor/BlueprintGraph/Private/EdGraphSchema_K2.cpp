@@ -571,15 +571,18 @@ const FText& UEdGraphSchema_K2::FPinTypeTreeInfo::GetDescription() const
 
 FText UEdGraphSchema_K2::FPinTypeTreeInfo::GenerateDescription()
 {
-	check(PinType.PinSubCategoryObject.IsValid());
 	FText DisplayName;
-	if (UField* SubCategoryField = Cast<UField>(PinType.PinSubCategoryObject.Get()))
+
+	if (UObject* SubCategoryObject = PinType.PinSubCategoryObject.Get(); ensure(SubCategoryObject))
 	{
-		DisplayName = SubCategoryField->GetDisplayNameText();
-	}
-	else
-	{
-		DisplayName = FText::FromString(FName::NameToDisplayString(PinType.PinSubCategoryObject->GetName(), PinType.PinCategory == PC_Boolean));
+		if (UField* SubCategoryField = Cast<UField>(SubCategoryObject))
+		{
+			DisplayName = SubCategoryField->GetDisplayNameText();
+		}
+		else
+		{
+			DisplayName = FText::FromString(FName::NameToDisplayString(SubCategoryObject->GetName(), PinType.PinCategory == PC_Boolean));
+		}
 	}
 
 	return DisplayName;
