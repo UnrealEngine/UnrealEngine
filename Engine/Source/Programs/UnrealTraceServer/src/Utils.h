@@ -195,4 +195,22 @@ inline uint32 QuickStoreHash(FStringView View)
 	return Value;
 }
 
+////////////////////////////////////////////////////////////////////////////////
+
+#if defined(_MSC_VER)
+#   define DEBUG_BREAK() do { __debugbreak(); } while (0)
+#else
+#   define DEBUG_BREAK() do { __builtin_trap(); exit(-1); } while (0)
+#endif
+
+#define REQUIRE(x) \
+	do { \
+		if (!(x)) { \
+			fprintf(stderr, "Test failed %s:%u (%s): \"%s\"", __FILE__, __LINE__, __func__, #x); \
+			DEBUG_BREAK(); \
+		} \
+	} while (false)
+
+
+
 /* vim: set noexpandtab : */
