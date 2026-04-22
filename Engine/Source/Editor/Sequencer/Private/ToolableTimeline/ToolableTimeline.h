@@ -199,7 +199,7 @@ public:
 	bool IsKeyDisplay(const ETimelineKeyDisplay InKeyDisplay) const;
 	void SetKeyDisplay(const ETimelineKeyDisplay InKeyDisplay);
 
-	void FrameAllKeys();
+	void ZoomToFit();
 	void ScrubToFrame();
 	void DeactivateActiveTool();
 
