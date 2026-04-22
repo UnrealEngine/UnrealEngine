@@ -4,6 +4,7 @@
 
 #include "IModelContextProtocolModule.h"
 
+#include "HAL/CriticalSection.h"
 #include "UObject/GCObject.h"
 
 class FModelContextProtocolServer;
@@ -24,6 +25,12 @@ public:
 	[[nodiscard]] virtual FModelContextProtocolServer* GetServer() override;
 	virtual void StartServer(uint32 Port = UE::ModelContextProtocol::DefaultServerPort, const FString& UrlPath = UE::ModelContextProtocol::DefaultServerUrlPath) override;
 	virtual void StopServer() override;
+
+	virtual void SetAnalyticsProvider(const TSharedPtr<IAnalyticsProviderET>& InAnalyticsProvider) override;
+	[[nodiscard]] virtual TSharedPtr<IAnalyticsProviderET> GetAnalyticsProvider() const override;
+	virtual void SetAnalyticsEventNamespace(const FString& InNamespace) override;
+	[[nodiscard]] virtual FString GetAnalyticsEventNamespace() const override;
+	virtual void RecordAnalyticsEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes) override;
 
 	virtual const TArray<TSharedRef<IModelContextProtocolResourceProvider>>& GetResourceProviders() const override;
 	virtual void AddResourceProvider(const TSharedRef<IModelContextProtocolResourceProvider>& ResourceProvider) override;
@@ -46,4 +53,11 @@ protected:
 	TArray<TSharedRef<IModelContextProtocolResourceProvider>> ResourceProviders;
 	TUniquePtr<FModelContextProtocolServer> Server;
 	FDelegateHandle OnRefreshToolsDelegateHandle;
+
+	/** Guards AnalyticsProvider and AnalyticsEventNamespace. Reads (RecordAnalyticsEvent)
+	 *  may occur from any thread via tool-completion callbacks; writes come from setter
+	 *  calls which are typically main-thread but not guaranteed. */
+	mutable FCriticalSection AnalyticsMutex;
+	TSharedPtr<IAnalyticsProviderET> AnalyticsProvider;
+	FString AnalyticsEventNamespace = TEXT("ModelContextProtocol");
 };

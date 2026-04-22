@@ -5,6 +5,7 @@
 #include "IModelContextProtocolResourceProvider.h"
 #include "IModelContextProtocolTool.h"
 #include "ModelContextProtocol.h"
+#include "ModelContextProtocolAnalytics.h"
 
 #include "Dom/JsonObject.h"
 #include "Misc/Base64.h"
@@ -419,6 +420,16 @@ void FModelContextProtocolServer::StartServer(uint32 Port, const FString& UrlPat
 
 void FModelContextProtocolServer::StopServer()
 {
+	for (const TSharedPtr<FModelContextProtocolSession>& Session : Sessions)
+	{
+		// Only emit SessionEnd for sessions that reached Initialized — SessionStart is emitted from
+		// ProcessInitializedNotificationJsonRpcCall, so an Initializing session has no paired Start.
+		if (Session.IsValid() && Session->Status == EModelContextProtocolSessionStatus::Initialized)
+		{
+			UE::ModelContextProtocol::Analytics::RecordSessionEndEvent(Session->ID);
+		}
+	}
+
 	if (TickerHandle.IsValid())
 	{
 		FTSTicker::RemoveTicker(TickerHandle);
@@ -663,6 +674,8 @@ bool FModelContextProtocolServer::ProcessInitializedNotificationJsonRpcCall(cons
 	Session->Status = EModelContextProtocolSessionStatus::Initialized;
 	UE_LOGF(LogModelContextProtocol, Log, "Session initialized: %ls", *Session->ID);
 
+	UE::ModelContextProtocol::Analytics::RecordSessionStartEvent(Session->ID, Session->NegotiatedProtocolVersion);
+
 	// Accept notification
 	UE::ModelContextProtocol::Private::CompleteWithResponseCode(OnComplete, EHttpServerResponseCodes::Accepted);
 	return true;
@@ -856,8 +869,9 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 	OnComplete(MoveTemp(Response));
 
 	TWeakPtr<bool> WeakAlive = AliveGuard;
+	const double ToolCallStartTime = FPlatformTime::Seconds();
 	Tool->RunAsync(ToolRequestId, ToolArguments,
-		/*OnComplete*/[this, WeakAlive, RequestId, SessionId, ToolRequestId, OnComplete](const FModelContextProtocolToolResult& Result)
+		/*OnComplete*/[this, WeakAlive, RequestId, SessionId, ToolRequestId, ToolName, ToolCallStartTime, OnComplete](const FModelContextProtocolToolResult& Result)
 		{
 			if (!WeakAlive.IsValid())
 			{
@@ -873,8 +887,13 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 			if (!Session.IsValid() || !Session->ActiveRequests.Contains(ToolRequestId))
 			{
 				// Request was cancelled or session was destroyed — silently discard per MCP spec.
+				// Skip analytics too: a cancelled request should not report a Success/Error outcome.
 				return;
 			}
+
+			const double ToolCallDuration = FPlatformTime::Seconds() - ToolCallStartTime;
+			const bool bSuccess = UE::ModelContextProtocol::Analytics::IsToolResultSuccess(Result.JsonObject);
+			UE::ModelContextProtocol::Analytics::RecordToolCallEvent(SessionId, ToolName, ToolCallDuration, bSuccess);
 
 			TSharedPtr<FJsonValue> ResultValue = MakeShared<FJsonValueObject>(Result.JsonObject);
 			ResponseObject.Set(TEXT("result"), ResultValue);
@@ -1037,13 +1056,23 @@ bool FModelContextProtocolServer::ProcessDeleteRequest(const FHttpServerRequest&
 	FString SessionId;
 	if (UE::ModelContextProtocol::Private::GetSessionIdFromRequestHeaders(Request, SessionId))
 	{
-		const int32 RemovedCount = Sessions.RemoveAll([&SessionId](const TSharedPtr<FModelContextProtocolSession>& Session)
+		// Snapshot whether the session reached Initialized before removal so we emit SessionEnd only
+		// for sessions that actually had a paired SessionStart. Prevents phantom events for
+		// client-supplied garbage session ids or sessions that dropped mid-initialize.
+		const TSharedPtr<FModelContextProtocolSession> Session = FindSession(SessionId);
+		const bool bWasInitialized = Session.IsValid() && Session->Status == EModelContextProtocolSessionStatus::Initialized;
+
+		const int32 RemovedCount = Sessions.RemoveAll([&SessionId](const TSharedPtr<FModelContextProtocolSession>& InSession)
 			{
-				return Session.IsValid() && (Session->ID == SessionId);
+				return InSession.IsValid() && (InSession->ID == SessionId);
 			});
 
 		if (RemovedCount > 0)
 		{
+			if (bWasInitialized)
+			{
+				UE::ModelContextProtocol::Analytics::RecordSessionEndEvent(SessionId);
+			}
 			UE::ModelContextProtocol::Private::CompleteWithResponseCode(OnComplete, EHttpServerResponseCodes::Accepted);
 		}
 		else
