@@ -69,6 +69,9 @@ protected:
 		UPCGTextureData* TextureData = NewObject<UPCGTextureData>();
 		while (!TextureData->Initialize(Texture, /*InTextureIndex*/0, FTransform())) {}
 
+		// CPU readback is deferred; poll until ColorData is populated before sampling.
+		while (!TextureData->RequestCPUReadback()) {}
+
 		if (ensure(TextureData->IsSuccessfullyInitialized()))
 		{
 			return TextureData;
