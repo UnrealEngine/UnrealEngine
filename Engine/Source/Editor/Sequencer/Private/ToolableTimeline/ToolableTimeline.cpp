@@ -199,6 +199,13 @@ void FToolableTimeline::UnbindCommands()
 
 void FToolableTimeline::RecacheChannelModels()
 {
+	KeySelection.ClearSelectedAndHoveredKeys();
+
+	if (TimeSliderController->GetActiveTool().IsValid())
+	{
+		TimeSliderController->DeactivateTool();
+	}
+
 	ChannelCache = MakeShared<FToolableTimelineChannelCache>(*this);
 
 	const TSet<TWeakViewModelPtr<FChannelModel>> WeakChannelModels = ChannelCache->GetChannelModels();
