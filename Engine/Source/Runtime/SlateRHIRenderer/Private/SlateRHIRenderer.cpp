@@ -275,6 +275,7 @@ struct FSlateViewportInfo final : public FRenderResource, public ISlateViewportP
 	FRHITexture* GetBackBufferResource(TOptional<int32> LayerIndex) const;
 	FRHITexture* GetBackBufferResource() const override;
 	void SetCustomPresent(FRHICustomPresent* CustomPresent) override;
+	void SetWindowCropSize(FIntRect& NewCropWindow) override;
 
 	void CreateNativeLayer(int32 NativeLayer, void* NativeViewHandle);
 	void DeleteNativeLayer(int32 NativeLayer);
@@ -488,6 +489,19 @@ void FSlateViewportInfo::SetCustomPresent(FRHICustomPresent* CustomPresent)
 			[ViewportRHI = GetViewportRHI(), CustomPresent](FRHICommandListImmediate&)
 			{
 				ViewportRHI->SetCustomPresent(CustomPresent);
+			});
+	}
+}
+
+void FSlateViewportInfo::SetWindowCropSize(FIntRect& NewCropWindow)
+{
+	check(IsInRenderingThread());
+	if (IsViewportRHI())
+	{
+		FRHICommandListImmediate::Get().EnqueueLambda(TEXT("SetWindowCropSize"),
+			[ViewportRHI = GetViewportRHI(), RHINewCropWindow = NewCropWindow](FRHICommandListImmediate&)
+			{
+				ViewportRHI->SetWindowCropSize(RHINewCropWindow);
 			});
 	}
 }
@@ -946,9 +960,17 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 	// The output texture is what we ultimately render or composite slate elements into.
 	*OutputTextureRHI = bCompositeStereoToSwapChain ? *ViewportTextureRHI : SwapChainTextureRHI;
 	
-	FString OutputTextureString = NativeLayer.IsSet() ? FString::Printf(TEXT("SlateOutputTexture-%d"), NativeLayer.GetValue()) : FString("SlateOutputTexture");
-	
-	FRDGTexture* OutputTexture = RegisterExternalTexture(GraphBuilder, *OutputTextureRHI, *OutputTextureString);
+	const TCHAR* OutputTextureName;
+	if (NativeLayer.IsSet())
+	{
+		OutputTextureName = GraphBuilder.AllocObject<FString>(FString::Printf(TEXT("SlateOutputTexture-%d"), NativeLayer.GetValue()))->GetCharArray().GetData();
+	}
+	else
+	{
+		OutputTextureName = TEXT("SlateOutputTexture");
+	}
+
+	FRDGTexture* OutputTexture = RegisterExternalTexture(GraphBuilder, *OutputTextureRHI, OutputTextureName);
 
 	// The elements texture contains UI elements. It can be the same as the output or allocated separately and composited.
 	FRDGTexture* ElementsTexture = OutputTexture;

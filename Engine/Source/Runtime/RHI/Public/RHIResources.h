@@ -2603,6 +2603,11 @@ public:
 	virtual void SetDefaultNativeLayer(int32 NativeLayer) {}
 
 	/**
+	* Some platforms can specify a Crop rectangle for the Viewport
+	*/
+	virtual void SetWindowCropSize( const FIntRect& NewCropWindow ) {}
+
+	/**
 	 * Returns currently set custom present handler.
 	 */
 	virtual class FRHICustomPresent* GetCustomPresent() const { return nullptr; }
