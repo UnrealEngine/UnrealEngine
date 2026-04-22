@@ -67,6 +67,13 @@ UMetaHumanIdentity::UMetaHumanIdentity()
 	bMetaHumanAuthoringObjectsPresent = FMetaHumanAuthoringObjects::ArePresent();
 }
 
+void UMetaHumanIdentity::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	TrackPipeline = MakeUnique<UE::MetaHuman::Pipeline::FPipeline>();
+}
+
 void UMetaHumanIdentity::PostLoad()
 {
 	Super::PostLoad();
@@ -325,8 +332,8 @@ void UMetaHumanIdentity::StartPipeline(const TArray<FColor>& InImageData, int32 
 	const TArray<FCameraCalibration> & InCalibrations, const FString & InCamera,
 	UMetaHumanIdentityPromotedFrame* InPromotedFrame, bool bInShowProgress, bool bInSkipDiagnostics)
 {
-	const TSharedPtr<UE::MetaHuman::Pipeline::FFColorToUEImageNode> UEImage = TrackPipeline.MakeNode<UE::MetaHuman::Pipeline::FFColorToUEImageNode>("RenderTarget");
-	const TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseNode> GenericTracker = TrackPipeline.MakeNode<UE::MetaHuman::Pipeline::FHyprsenseNode>("GenericTracker");
+	const TSharedPtr<UE::MetaHuman::Pipeline::FFColorToUEImageNode> UEImage = TrackPipeline->MakeNode<UE::MetaHuman::Pipeline::FFColorToUEImageNode>("RenderTarget");
+	const TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseNode> GenericTracker = TrackPipeline->MakeNode<UE::MetaHuman::Pipeline::FHyprsenseNode>("GenericTracker");
 
 	UEImage->Samples = InImageData;
 	UEImage->Width = InWidth;
@@ -374,21 +381,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	const FString TrackingResultsPinName = GenericTracker->Name + ".Contours Out";
 	FString DepthMapDiagnosticsResultsPinName;
 
-	TrackPipeline.MakeConnection(UEImage, GenericTracker);
+	TrackPipeline->MakeConnection(UEImage, GenericTracker);
 
 	// only run diagnostics if the flag is set, there is a depth frame path (ie this is a footage 2 MetaHuman case)
 	// and depth processing plugin is enabled
 	if (!bInSkipDiagnostics && !InDepthFramePath.IsEmpty())
 	{
-		TSharedPtr<UE::MetaHuman::Pipeline::FDepthLoadNode> Depth = TrackPipeline.MakeNode<UE::MetaHuman::Pipeline::FDepthLoadNode>("LoadDepth");
+		TSharedPtr<UE::MetaHuman::Pipeline::FDepthLoadNode> Depth = TrackPipeline->MakeNode<UE::MetaHuman::Pipeline::FDepthLoadNode>("LoadDepth");
 		Depth->FramePathResolver = MakeUnique<UE::MetaHuman::FFramePathResolverSingleFile>(InDepthFramePath);
 
-		TSharedPtr<UE::MetaHuman::Pipeline::FDepthMapDiagnosticsNode> DepthMapDiagnostics = TrackPipeline.MakeNode<UE::MetaHuman::Pipeline::FDepthMapDiagnosticsNode>("DepthMapDiagnostics");
+		TSharedPtr<UE::MetaHuman::Pipeline::FDepthMapDiagnosticsNode> DepthMapDiagnostics = TrackPipeline->MakeNode<UE::MetaHuman::Pipeline::FDepthMapDiagnosticsNode>("DepthMapDiagnostics");
 		DepthMapDiagnostics->Calibrations = InCalibrations;
 		DepthMapDiagnostics->Camera = InCamera;
 		DepthMapDiagnosticsResultsPinName = DepthMapDiagnostics->Name + ".DepthMap Diagnostics Out";
-		TrackPipeline.MakeConnection(GenericTracker, DepthMapDiagnostics);
-		TrackPipeline.MakeConnection(Depth, DepthMapDiagnostics);
+		TrackPipeline->MakeConnection(GenericTracker, DepthMapDiagnostics);
+		TrackPipeline->MakeConnection(Depth, DepthMapDiagnostics);
 	}
 
 	UE::MetaHuman::Pipeline::FFrameComplete OnFrameComplete;
@@ -426,7 +433,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 
-		TrackPipeline.Reset();
+		TrackPipeline->Reset();
 	});
 
 	UE::MetaHuman::Pipeline::FPipelineRunParameters PipelineRunParameters;
@@ -440,7 +447,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		PipelineRunParameters.SetMode(UE::MetaHuman::Pipeline::EPipelineMode::PushSyncNodes);
 	}
 
-	TrackPipeline.Run(PipelineRunParameters);
+	TrackPipeline->Run(PipelineRunParameters);
 }
 
 void UMetaHumanIdentity::SetBlockingProcessing(bool bInBlockingProcessing)
@@ -450,7 +457,7 @@ void UMetaHumanIdentity::SetBlockingProcessing(bool bInBlockingProcessing)
 
 bool UMetaHumanIdentity::IsFrameTrackingPipelineProcessing() const
 {
-	return TrackPipeline.IsRunning();
+	return TrackPipeline->IsRunning();
 }
 
 void UMetaHumanIdentity::LogInToAutoRigService()

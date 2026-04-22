@@ -14,6 +14,8 @@ void UMetaHumanCharacterEditorLandmarkTracker::PostInitProperties()
 {
 	Super::PostInitProperties();
 
+	TrackPipeline = MakeUnique<UE::MetaHuman::Pipeline::FPipeline>();
+
 	if (!FaceContourTracker)
 	{
 		FaceContourTracker = UMetaHumanFaceContourTrackerAsset::LoadDefaultTracker();
@@ -47,9 +49,9 @@ FFrameTrackingContourData UMetaHumanCharacterEditorLandmarkTracker::TrackImage(c
 		return TrackingDataResult;
 	}
 	
-	TrackPipeline.Reset();
-	const TSharedPtr<UE::MetaHuman::Pipeline::FFColorToUEImageNode> UEImage = TrackPipeline.MakeNode<UE::MetaHuman::Pipeline::FFColorToUEImageNode>("RenderTarget");
-	const TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseNode> GenericTracker = TrackPipeline.MakeNode<UE::MetaHuman::Pipeline::FHyprsenseNode>("GenericTracker");
+	TrackPipeline->Reset();
+	const TSharedPtr<UE::MetaHuman::Pipeline::FFColorToUEImageNode> UEImage = TrackPipeline->MakeNode<UE::MetaHuman::Pipeline::FFColorToUEImageNode>("RenderTarget");
+	const TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseNode> GenericTracker = TrackPipeline->MakeNode<UE::MetaHuman::Pipeline::FHyprsenseNode>("GenericTracker");
 
 	UEImage->Samples = InImageData;
 	UEImage->Width = InWidth;
@@ -92,7 +94,7 @@ FFrameTrackingContourData UMetaHumanCharacterEditorLandmarkTracker::TrackImage(c
 		UE_LOGF(LogMetaHumanCharacterEditor, Error, "%ls", *GenericTracker->GetErrorMessage());
 	}
 	
-	TrackPipeline.MakeConnection(UEImage, GenericTracker);
+	TrackPipeline->MakeConnection(UEImage, GenericTracker);
 	
 	UE::MetaHuman::Pipeline::FFrameComplete OnFrameComplete;
 	UE::MetaHuman::Pipeline::FProcessComplete OnProcessComplete;
@@ -111,7 +113,7 @@ FFrameTrackingContourData UMetaHumanCharacterEditorLandmarkTracker::TrackImage(c
 			UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Tracking process failed");
 		}
 		
-		TrackPipeline.Reset();
+		TrackPipeline->Reset();
 	});
 
 	UE::MetaHuman::Pipeline::FPipelineRunParameters PipelineRunParameters;
@@ -122,7 +124,7 @@ FFrameTrackingContourData UMetaHumanCharacterEditorLandmarkTracker::TrackImage(c
 	PipelineRunParameters.SetGpuToUse(UE::MetaHuman::Pipeline::FPipeline::PickPhysicalDevice());
 	PipelineRunParameters.SetMode(UE::MetaHuman::Pipeline::EPipelineMode::PushSyncNodes);
 
-	TrackPipeline.Run(PipelineRunParameters);
+	TrackPipeline->Run(PipelineRunParameters);
 
 	return TrackingDataResult;
 }
