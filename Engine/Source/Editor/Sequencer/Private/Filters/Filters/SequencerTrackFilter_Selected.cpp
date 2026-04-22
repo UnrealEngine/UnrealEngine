@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Filters/Filters/SequencerTrackFilter_Selected.h"
 
@@ -123,10 +123,7 @@ void FSequencerTrackFilter_Selected::OnPreFilter()
 	
 	const auto ProcessSelected = [this](const FViewModelPtr& ViewModel)
 	{
-		if (!FilterCache.Contains(ViewModel))
-		{
-			IncludeTree(FilterCache, ViewModel);
-		}
+		IncludeTree(FilterCache, ViewModel);
 	};
 
 	for (const FViewModelPtr& ViewModel : SequencerSelection->Outliner)
