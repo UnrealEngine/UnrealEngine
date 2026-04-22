@@ -1791,9 +1791,9 @@ void UNiagaraDataInterfaceSkeletalMesh::VMGetSkinnedTriangleVertexData(FVectorVM
 				TransformHandler.TransformUnitVector(TangentX, Transform);
 				TransformHandler.TransformUnitVector(TangentY, Transform);
 				TransformHandler.TransformUnitVector(TangentZ, Transform);
-				VertexOutput[Index].OutNormal.SetAndAdvance(TangentX);
+				VertexOutput[Index].OutNormal.SetAndAdvance(TangentZ);
 				VertexOutput[Index].OutBinormal.SetAndAdvance(TangentY);
-				VertexOutput[Index].OutTangent.SetAndAdvance(TangentZ);
+				VertexOutput[Index].OutTangent.SetAndAdvance(TangentX);
 			}
 		}
 	}

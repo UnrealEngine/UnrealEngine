@@ -620,14 +620,23 @@ int32 FNiagaraDataBuffer::TransferInstance(FNiagaraDataBuffer& SourceBuffer, int
 		SetNumInstances(OldNumInstances + 1);
 
 		/** Copy the instance data. */
-		int32 FloatComponents = Owner->GetNumFloatComponents();
+		const int32 FloatComponents = Owner->GetNumFloatComponents();
 		for (int32 CompIdx = FloatComponents - 1; CompIdx >= 0; --CompIdx)
 		{
 			float* Src = SourceBuffer.GetInstancePtrFloat(CompIdx, InstanceIndex);
 			float* Dst = GetInstancePtrFloat(CompIdx, OldNumInstances);
 			*Dst = *Src;
 		}
-		int32 IntComponents = Owner->GetNumInt32Components();
+
+		const int32 HalfComponents = Owner->GetNumHalfComponents();
+		for (int32 CompIdx = HalfComponents - 1; CompIdx >= 0; --CompIdx)
+		{
+			FFloat16* Src = SourceBuffer.GetInstancePtrHalf(CompIdx, InstanceIndex);
+			FFloat16* Dst = GetInstancePtrHalf(CompIdx, OldNumInstances);
+			*Dst = *Src;
+		}
+
+		const int32 IntComponents = Owner->GetNumInt32Components();
 		for (int32 CompIdx = IntComponents - 1; CompIdx >= 0; --CompIdx)
 		{
 			int32* Src = SourceBuffer.GetInstancePtrInt32(CompIdx, InstanceIndex);

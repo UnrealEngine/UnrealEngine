@@ -628,7 +628,7 @@ void UNiagaraDataInterfaceSkeletalMesh::GetVertexColor(FVectorVMExternalFunction
 			for (int32 i = 0; i < Context.GetNumInstances(); ++i)
 			{
 				int32 Vertex = VertParam.GetAndAdvance();
-				Vertex = FMath::Clamp(VertMax, 0, Vertex);
+				Vertex = FMath::Clamp(Vertex, 0, VertMax);
 
 				OutColor.SetAndAdvance(Colors.VertexColor(Vertex).ReinterpretAsLinear());
 			}

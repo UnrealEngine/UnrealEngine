@@ -95,7 +95,7 @@ namespace NiagaraStateless
 		const uint32 ActiveParticles = EmitterData->CalculateActiveParticles(InEmitterRandomSeed, SpawnInfos, EmitterAge, &SpawnParameters);
 		if (ActiveParticles > 0)
 		{
-			check(DestinationData->GetNumInstancesAllocated() <= ActiveParticles);
+			check(DestinationData->GetNumInstancesAllocated() >= ActiveParticles);
 
 			FRWBuffer& FloatBuffer = DestinationData->GetGPUBufferFloat();
 			FRWBuffer& Int32Buffer = DestinationData->GetGPUBufferInt();

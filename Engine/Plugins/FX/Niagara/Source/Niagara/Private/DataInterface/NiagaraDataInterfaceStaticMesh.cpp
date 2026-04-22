@@ -1521,7 +1521,11 @@ namespace NDIStaticMeshLocal
 
 		FORCEINLINE FNDITangentBasis GetTangentBasisInterpolated(int32 Vertex, float Interp) const
 		{
-			FNDITangentBasis TangentBasisCurr = GetTangentBasis(Vertex);
+			FNDITangentBasis TangentBasisCurr;
+			TangentBasisCurr.TangentX = LODResource->VertexBuffers.StaticMeshVertexBuffer.VertexTangentX(Vertex);
+			TangentBasisCurr.TangentY = LODResource->VertexBuffers.StaticMeshVertexBuffer.VertexTangentY(Vertex);
+			TangentBasisCurr.TangentZ = LODResource->VertexBuffers.StaticMeshVertexBuffer.VertexTangentZ(Vertex);
+
 			FNDITangentBasis TangentBasisPrev = TangentBasisCurr;
 			TangentBasisCurr.TransformAndEnsureValid(TransformHandler, FMatrix44f(InstanceData->TransformInverseTransposed));		// LWC_TODO: Precision loss?
 			TangentBasisPrev.TransformAndEnsureValid(TransformHandler, FMatrix44f(InstanceData->PrevTransformInverseTransposed));	// LWC_TODO: Precision loss?

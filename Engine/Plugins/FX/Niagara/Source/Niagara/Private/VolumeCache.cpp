@@ -230,7 +230,7 @@ bool FOpenVDBCacheData::LoadFile(FString Path, int frame)
 
 				OpenVDBGrids.Add(frame, ColorGrid);
 
-				// add total memory usage reported in bytes
+				// add total memory usage in MB
 				TotalMemoryUsage += ColorGrid->memUsage() / 1000000;
 
 				// enqueue 
@@ -271,7 +271,7 @@ bool FOpenVDBCacheData::UnloadFile(int frame)
 {
 	if (OpenVDBGrids.Contains(frame) && OpenVDBGrids[frame] != nullptr)
 	{
-		TotalMemoryUsage -= OpenVDBGrids[frame]->memUsage() / 100000;
+		TotalMemoryUsage -= OpenVDBGrids[frame]->memUsage() / 1000000;
 		OpenVDBGrids[frame] = nullptr;
 		OpenVDBGrids.Remove(frame);
 
