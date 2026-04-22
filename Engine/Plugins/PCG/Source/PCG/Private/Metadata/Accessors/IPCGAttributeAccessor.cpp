@@ -192,17 +192,52 @@ bool IPCGAttributeAccessor::SetRange_Internal(PCG::Private::FInValues InValues, 
 	case EPCGAttributeAccessorOperation::Construct: // Fall-through
 	case EPCGAttributeAccessorOperation::Broadcast:
 	{
-		check(InValues.IsType<FInValuesByValue>() && IsPCGType(static_cast<uint16>(UnderlyingDesc.ValueType)));
+		check((InValues.IsType<FInValuesByValue>() || InValues.IsType<FInValuesAsArray>()) && IsPCGType(static_cast<uint16>(UnderlyingDesc.ValueType)));
 
-		auto Callback = [this, &InValues, Count, Index, &Keys, Flags](PCGAttributeAccessorPrivate::FRawBuffer& Buffer, FTransformFunc TransformFunc)
+		if (InValues.IsType<FInValuesByValue>())
 		{
+			auto Callback = [this, &InValues, Count, Index, &Keys, Flags](PCGAttributeAccessorPrivate::FRawBuffer& Buffer, FTransformFunc TransformFunc)
+			{
+				check(TransformFunc);
+				(*TransformFunc)(Buffer.GetData(), InValues.Get<FInValuesByValue>().InValues, Count);
+
+				return SetRangeVirtual(FInValues{TInPlaceType<FInValuesByValue>{}, Buffer.GetData(), Count}, Count, Index, Keys, Flags);
+			};
+
+			return PCGAttributeAccessorPrivate::CallbackWithTempBuffer(UnderlyingDesc, ReadDesc, UnderlyingDesc, OpType, Count, Callback);
+		}
+		else // if (InValues.IsType<FInValuesAsArray>())
+		{
+			const int16 ReadType = static_cast<int16>(ReadDesc.ValueType);
+			const int16 WriteType = static_cast<int16>(UnderlyingDesc.ValueType);
+
+			FTransformFunc TransformFunc = OpType == EPCGAttributeAccessorOperation::Broadcast
+				? GetBroadcastTransformFunc(ReadType, WriteType)
+				: GetConstructibleTransformFunc(WriteType, ReadType);
+
 			check(TransformFunc);
-			(*TransformFunc)(Buffer.GetData(), InValues.Get<FInValuesByValue>().InValues, Count);
 
-			return SetRangeVirtual(FInValues{TInPlaceType<FInValuesByValue>{}, Buffer.GetData(), Count}, Count, Index, Keys, Flags);
-		};
+			FInValuesAsArray& InValuesAsArray = InValues.Get<FInValuesAsArray>();
+			check(InValuesAsArray.InValues.Num() == Count);
+			InValuesAsArray.OwnMemory.Reserve(Count);
 
-		return PCGAttributeAccessorPrivate::CallbackWithTempBuffer(UnderlyingDesc, ReadDesc, UnderlyingDesc, OpType, Count, Callback);
+			for (auto& [DataPtr, ArrayNum] : InValuesAsArray.InValues)
+			{
+				if (ArrayNum == 0)
+				{
+					continue;
+				}
+
+				PCG::FPCGArrayAccessorSetter& AccessorSetterMemory = InValuesAsArray.OwnMemory.Emplace_GetRef();
+				AccessorSetterMemory.SetupAndAllocate(ArrayNum, WriteType);
+				check(AccessorSetterMemory.GetOwnedMemoryPtr() != nullptr);
+				TransformFunc(AccessorSetterMemory.GetOwnedMemoryPtr(), DataPtr, ArrayNum);
+				// The DataPtr in the values now point to the own memory
+				DataPtr = AccessorSetterMemory.GetOwnedMemoryPtr();
+			}
+
+			return SetRangeVirtual(MoveTemp(InValues), Count, Index, Keys, Flags);
+		}
 	}
 	default:
 		checkNoEntry();

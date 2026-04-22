@@ -710,6 +710,93 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribu
 	}
 }
 
+// Tests Get/Set with constructible type conversion in arrays (double->float).
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::GetWithConstructibleType::Array", "[PCG][Accessor][Attribute]")
+{
+	UPCGBasePointData* PointData = CreatePointData();
+	static const FName FloatArrayAttributeName = "FloatArrayAttribute";
+	// float -> double is constructible (std::is_constructible_v<double, float>)
+	FPCGMetadataAttributeBase* FloatArrayAttribute = PointData->Metadata->CreateAttribute<TArray<float>>(FloatArrayAttributeName, {}, true, false);
+	TUniquePtr<IPCGAttributeAccessor> FloatArrayAccessor = PCGAttributeAccessorHelpers::CreateAccessor(PointData, FPCGAttributePropertySelector::CreateAttributeSelector(FloatArrayAttributeName));
+	REQUIRE(FloatArrayAttribute);
+	REQUIRE(FloatArrayAccessor);
+
+	SECTION("GetRange double from float accessor with AllowConstructible succeeds")
+	{
+		constexpr int32 NumElements = 128;
+		FRandomStream RandomStream(42);
+
+		PointData->SetNumPoints(NumElements);
+		TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
+		TArray<float> LocalValues;
+		
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			MetadataEntryRange[i] = PointData->Metadata->AddEntry();
+			const int32 ArrayNum = RandomStream.RandRange(2, 5);
+			LocalValues.SetNumUninitialized(ArrayNum);
+			for (int j = 0; j < ArrayNum; ++j)
+			{
+				LocalValues[j] = RandomStream.FRand();
+			}
+			
+			FloatArrayAttribute->SetValue(MetadataEntryRange[i], LocalValues);
+		}
+
+		TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(PointData, FPCGAttributePropertySelector::CreateAttributeSelector(FloatArrayAttributeName));
+		REQUIRE(Keys);
+		REQUIRE_EQUAL(Keys->GetNum(), NumElements);
+
+		TArray<PCG::TPCGArrayAccessorWrapper<double>> OutDoubles;
+		OutDoubles.SetNum(NumElements);
+
+		REQUIRE(FloatArrayAccessor->GetRange(TArrayView<PCG::TPCGArrayAccessorWrapper<double>>(OutDoubles), 0, *Keys, EPCGAttributeAccessorFlags::AllowConstructible));
+
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			REQUIRE(OutDoubles[i].IsOwningMemory());
+			TConstArrayView<float> AttributeValues = FloatArrayAttribute->GetValueFromItemKey<TConstArrayView<float>>(MetadataEntryRange[i]);
+			REQUIRE(AttributeValues.Num() == OutDoubles[i].GetView().Num());
+			CHECK_THAT(AttributeValues, Catch::Matchers::RangeEquals(OutDoubles[i].GetView(), [](const float a, const double b) { return static_cast<double>(a) == b; }));
+		}
+	}
+
+	SECTION("SetRange double into float accessor with AllowConstructible succeeds")
+	{
+		constexpr int32 NumElements = 128;
+		FRandomStream RandomStream(42);
+
+		PointData->SetNumPoints(NumElements);
+		TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
+		TArray<TArray<double>> LocalValues;
+		LocalValues.SetNum(NumElements);
+		
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			MetadataEntryRange[i] = PointData->Metadata->AddEntry();
+			const int32 ArrayNum = RandomStream.RandRange(2, 5);
+			LocalValues[i].SetNumUninitialized(ArrayNum);
+			for (int j = 0; j < ArrayNum; ++j)
+			{
+				LocalValues[i][j] = static_cast<double>(RandomStream.FRand());
+			}
+		}
+
+		TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(PointData, FPCGAttributePropertySelector::CreateAttributeSelector(FloatArrayAttributeName));
+		REQUIRE(Keys);
+		REQUIRE_EQUAL(Keys->GetNum(), NumElements);
+
+		REQUIRE(FloatArrayAccessor->SetRange<TArray<double>>(LocalValues, 0, *Keys, EPCGAttributeAccessorFlags::AllowConstructible));
+
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			TConstArrayView<float> AttributeValues = FloatArrayAttribute->GetValueFromItemKey<TConstArrayView<float>>(MetadataEntryRange[i]);
+			REQUIRE(AttributeValues.Num() == LocalValues[i].Num());
+			CHECK_THAT(AttributeValues, Catch::Matchers::RangeEquals(LocalValues[i], [](const float a, const double b) { return static_cast<double>(a) == b; }));
+		}
+	}
+}
+
 // Tests Get/Set with broadcastable type conversion (float->FVector, float->FString). Verifies that conversion fails without AllowBroadcast and succeeds with it, for both single and range operations.
 TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::GetWithBroadcastableType", "[PCG][Accessor][Attribute]")
 {
@@ -927,16 +1014,16 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribu
 
 		REQUIRE(ArrayAccessor->SetRange(TArrayView<const float>(InFloats), 0, *Keys, EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer));
 
-		// Read back via GetRange with TConstArrayView<float>
-		TConstArrayView<float> OutArrayView;
+		// Read back via GetRange using the array wrapper — GetDefaultAttributeDesc has no specialization for TConstArrayView.
+		PCG::TPCGArrayAccessorWrapper<float> OutWrapper;
 		TUniquePtr<const IPCGAttributeAccessorKeys> ConstKeys = PCGAttributeAccessorHelpers::CreateConstKeys(PointData, FPCGAttributePropertySelector());
 		REQUIRE(ConstKeys);
-		REQUIRE(ArrayAccessor->GetRange(MakeArrayView(&OutArrayView, 1), 0, *ConstKeys));
+		REQUIRE(ArrayAccessor->GetRange(MakeArrayView(&OutWrapper, 1), 0, *ConstKeys));
 
-		REQUIRE_EQUAL(OutArrayView.Num(), NumValues);
+		REQUIRE_EQUAL(OutWrapper.GetView().Num(), NumValues);
 		for (int32 i = 0; i < NumValues; ++i)
 		{
-			REQUIRE_EQUAL(OutArrayView[i], InFloats[i]);
+			REQUIRE_EQUAL(OutWrapper.GetView()[i], InFloats[i]);
 		}
 	}
 
