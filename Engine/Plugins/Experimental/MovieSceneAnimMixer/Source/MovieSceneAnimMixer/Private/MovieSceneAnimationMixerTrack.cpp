@@ -1437,6 +1437,25 @@ void UMovieSceneAnimationMixerTrack::RemoveChildTrack(UMovieSceneTrack* Track)
 	}
 }
 
+void UMovieSceneAnimationMixerTrack::OnRemovedFromMovieSceneImpl()
+{
+	// Child tracks (e.g. Control Rig tracks on mixer layers) are registered on
+	// the same object binding as the mixer. Deleting the mixer alone would leave
+	// them on the binding and they'd keep driving the character. Cascade through
+	// RemoveChildTrack so layer/map/decoration/movie-scene cleanup stays shared
+	// with single-layer deletion. Copy keys first since RemoveChildTrack mutates
+	// ChildTracks.
+	TArray<TObjectPtr<UMovieSceneTrack>> TracksToRemove;
+	ChildTracks.GenerateKeyArray(TracksToRemove);
+	for (const TObjectPtr<UMovieSceneTrack>& ChildTrack : TracksToRemove)
+	{
+		if (ChildTrack)
+		{
+			RemoveChildTrack(ChildTrack);
+		}
+	}
+}
+
 UMovieSceneTrack* UMovieSceneAnimationMixerTrack::GetChildTrackAtRow(int32 RowIndex) const
 {
 	for (const auto& Pair : ChildTracks)
