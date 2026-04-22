@@ -87,6 +87,33 @@ struct FManagedService
 	FOnBandwidthUpdate&& OnBandwidthUpdate; 
 };
 
+// Telemetry snapshot for analytics reporting
+struct FBandwidthAllocatorTelemetry
+{
+	bool bEnabled = false;
+	bool bEnforcing = false;
+	int32 MeasuredBandwidthKbps = 0;
+	float MeasurementDurationSec = 0.f;
+	int32 MeasurementRequestCount = 0;
+	int32 MeasurementCompletedCount = 0;
+	int32 MeasurementHistoryCount = 0;
+	int32 MeasurementAverageKbps = 0;
+	int32 EffectiveBandwidthKbps = 0;
+	float BandwidthPercentage = 0.f;
+	int32 MinGameplayReserveKbps = 0;
+	int32 NumRegisteredSystems = 0;
+	int32 DecisionCount = 0;
+	int32 ReallocationCount = 0;
+	int32 AllocatorErrors = 0;
+	bool bMeasurementSuccess = false;
+	FString MeasurementResult; // "Success", "Failed", "NotAttempted"
+	// Measurement quality
+	float MeasurementVariancePercent = 0.f;
+	int32 MeasurementMinKbps = 0;
+	int32 MeasurementMaxKbps = 0;
+	float MeasurementWarmupSec = 0.f;
+};
+
 class FDownlinkBandwidthManager
 {
 
@@ -132,6 +159,15 @@ public:
 
 	// Sets the Gameplay bandwidth for the Manager to reserve during the gameplay state
 	void SetGameplayBandwidthCap(int32 InKbps) { ReservedGameplayBandwidthKbps = InKbps; };
+
+	// Returns the number of registered services (for telemetry A/B population flags)
+	UE_API int32 GetNumRegisteredServices() const;
+
+	// Returns a snapshot of telemetry state for analytics reporting
+	UE_API FBandwidthAllocatorTelemetry GetTelemetrySnapshot() const;
+
+	// Resets accumulated telemetry counters (called after analytics flush)
+	UE_API void ResetTelemetryCounters();
 
 	// Allows for logging output of FDownlinkBandwidthManager, enabled via CVarDLBWEnableBandwidthLogging
 	void Log();
@@ -180,6 +216,16 @@ private:
 
 	// Randomized chance roll at initialization to determine if the manager should rollout for this client's launch
 	float RolloutPercentage = 0.0f;
+
+	// Telemetry counters (accumulated between analytics flushes)
+	int32 TelemetryDecisionCount = 0;
+	int32 TelemetryReallocationCount = 0;
+	int32 TelemetryAllocatorErrors = 0;
+	bool bTelemetryMeasurementCompleted = false;
+	bool bTelemetryMeasurementSuccess = false;
+
+	// Previous per-service bandwidth allocations (in Kbps), used to detect reallocations between ticks for telemetry
+	TMap<UE::BandwidthManager::FServiceHandleID, int32> PreviousAllocations;
 };
 
 #undef UE_API
