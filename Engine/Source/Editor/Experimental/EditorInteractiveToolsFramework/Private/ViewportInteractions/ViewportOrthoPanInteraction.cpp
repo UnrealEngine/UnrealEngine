@@ -8,10 +8,15 @@
 
 UViewportOrthoPanInteraction::UViewportOrthoPanInteraction()
 {
-	InteractionName = UE::Editor::ViewportInteractions::OrthographicPan;
-	Groups = { UE::Editor::ViewportInteractions::CameraDrag };
+	using namespace UE::Editor::ViewportInteractions;
 
-	ViewportClickDragBehavior->SetBindings({ EKeys::RightMouseButton });
+	InteractionName = OrthographicPan;
+	Groups = { CameraDrag };
+
+	ViewportClickDragBehavior->SetBindings({
+		FButtonBinding(EKeys::RightMouseButton),
+		FButtonBinding(EKeys::LeftShift).Required(false)
+	});
 }
 
 bool UViewportOrthoPanInteraction::CanBeActivated() const
@@ -82,7 +87,7 @@ void UViewportOrthoPanInteraction::OnDragDelta(float InMouseDeltaX, float InMous
 		}
 
 		// Invert when Alt or Shift are down
-		if (IsAltDown() || IsShiftDown())
+		if (IsShiftDown())
 		{
 			LocationDelta *= -1.0f;
 		}

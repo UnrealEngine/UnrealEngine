@@ -1417,6 +1417,10 @@ bool UModeManagerInteractiveToolsContext::GetCursorVisibilityOverride(bool& bOut
 					bOutSoftwareCursorVisible = true;
 					return true;
 				}
+				
+				bOutHardwareCursorVisible = true;
+				bOutSoftwareCursorVisible = false;
+				return true;
 			}
 		}
 	}
