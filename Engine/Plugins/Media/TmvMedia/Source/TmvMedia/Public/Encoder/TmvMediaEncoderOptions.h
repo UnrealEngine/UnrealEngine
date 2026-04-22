@@ -18,9 +18,9 @@ enum class ETmvMediaEncoderEncoding : uint8
 	/** Linear encoding */
 	Linear = 1,
 	/** sRGB encoding */
-	sRGB = 2,
-	/** ST2084/PQ encoding */
-	ST2084 = 3 UMETA(DisplayName="PQ (ST2084)"),
+	sRGB = 2 UMETA(DisplayName="sRGB"),
+	/** ST 2084/PQ encoding */
+	ST2084 = 3 UMETA(DisplayName="ST 2084/PQ"),
 	/** SLog3 encoding */
 	SLog3 = 12,
 	/** Hybrid Log Gamma encoding - Rec. ITU-R BT.2100-3 */
@@ -39,11 +39,11 @@ enum class ETmvMediaEncoderColorMatrix : uint8
 	/** Identity, i.e. no yuv conversion (rgb color model). */
 	Identity = 1,
 	/** Rec. ITU-R BT.601-7 525 (Kr = 0.299, Kb = 0.114) */
-	Rec601 = 2,
+	Rec601 = 2 UMETA(DisplayName="Rec601"),
 	/** Rec. ITU-R BT.709-6 (Kr = 0.2126, Kb = 0.0722) */
-	Rec709 = 3,
+	Rec709 = 3 UMETA(DisplayName="Rec709"),
 	/** Rec. ITU-R BT.2020-2 (Kr = 0.2627, Kb = 0.0593) */
-	Rec2020 = 4
+	Rec2020 = 4 UMETA(DisplayName="Rec2020"),
 };
 
 /**

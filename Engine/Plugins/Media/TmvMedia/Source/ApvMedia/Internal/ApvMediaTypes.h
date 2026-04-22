@@ -39,13 +39,13 @@ enum class EApvMediaPreset : uint8
 UENUM()
 enum class EApvMediaProfile : uint8
 {
-	YCbCr400_10 UMETA(DisplayName = "400-10: YCbCr400 (monochrome) 10 bits"),
-	YCbCr422_10 UMETA(DisplayName = "422-10: YCbCr422 10 bits (default)"),
-	YCbCr422_12 UMETA(DisplayName = "422-12: YCbCr422 12 bits"),
-	YCbCr444_10 UMETA(DisplayName = "444-10: YCbCr444 10 bits"),
-	YCbCr444_12 UMETA(DisplayName = "444-12: YCbCr444 12 bits"),
-	YCbCr4444_10 UMETA(DisplayName = "4444-10: YCbCrA4444 10 bits"),
-	YCbCr4444_12 UMETA(DisplayName = "4444-12: YCbCrA4444 12 bits"),
+	YCbCr422_10 UMETA(DisplayName = "4:2:2 10 bits", ToolTip = "422-10: YCbCr422 10 bits"),
+	YCbCr422_12 UMETA(DisplayName = "4:2:2 12 bits", ToolTip = "422-12: YCbCr422 12 bits"),
+	YCbCr444_10 UMETA(DisplayName = "4:4:4 10 bits", ToolTip = "444-10: YCbCr444 10 bits"),
+	YCbCr444_12 UMETA(DisplayName = "4:4:4 12 bits", ToolTip = "444-12: YCbCr444 12 bits"),
+	YCbCr4444_10 UMETA(DisplayName = "4:4:4:4 10 bits", ToolTip = "4444-10: YCbCrA4444 10 bits"),
+	YCbCr4444_12 UMETA(DisplayName = "4:4:4:4 12 bits", ToolTip = "4444-12: YCbCrA4444 12 bits"),
+	YCbCr400_10 UMETA(DisplayName = "4:0:0 10 bits Monochrome", ToolTip = "400-10: YCbCr400 (monochrome) 10 bits"),
 };
 
 /**

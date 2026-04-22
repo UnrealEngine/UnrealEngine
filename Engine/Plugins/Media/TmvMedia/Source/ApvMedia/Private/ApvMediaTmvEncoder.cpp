@@ -116,11 +116,11 @@ ETmvMediaEncoderResult FApvMediaTmvEncoder::RequestMipInfos(
 		MipInfo.Height = MipHeight;
 		MipInfo.NumComponents = GetNumComponents(ChromaFormat);
 		MipInfo.ColorModel = ETmvMediaFrameColorModel::YUV;
-		// Setup the default color management for this encoder (Rec709, sRGB)
-		MipInfo.ColorInfo.Encoding = UE::Color::EEncoding::sRGB;
-		MipInfo.ColorInfo.ColorSpace = UE::Color::EColorSpace::sRGB;
+		// Setup a neutral color transform, then we will apply the converter options.
+		MipInfo.ColorInfo.Encoding = UE::Color::EEncoding::None;
+		MipInfo.ColorInfo.ColorSpace = UE::Color::EColorSpace::None;
 		MipInfo.ColorInfo.YuvMatrix = ETmvMediaFrameColorMatrix::Rec709;
-		MipInfo.ColorInfo.YuvMatrixRange = ETmvMediaFrameColorMatrixRange::Limited;
+		MipInfo.ColorInfo.YuvMatrixRange = ETmvMediaFrameColorMatrixRange::Full;
 		// Apply overrides from encoder settings
 		MipInfo.ColorInfo.ApplyOverrides(InFrameInfo.ColorInfo);
 		MipInfo.TileWidth = EncoderOptions.TileSize.X;
