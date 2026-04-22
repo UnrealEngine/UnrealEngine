@@ -5,11 +5,14 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Engine/Engine.h"
+#include "HAL/FileManager.h"
 #include "IWebSocket.h"
 
 #if LLOBS_WITH_OPENSSL
 #include <openssl/sha.h>
 #endif
+#include "CaptureManagerTakeMetadata.h"
+#include "Ingest/IngestCapability_Events.h"
 #include "LiveLinkHub/ILiveLinkRecordingSession.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/Base64.h"
@@ -17,6 +20,8 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "Utils/TakeDiscoveryExpressionParser.h"
+#include "Utils/VideoDeviceThumbnailExtractor.h"
 #include "WebSocketsModule.h"
 
 
@@ -31,12 +36,29 @@ DEFINE_LOG_CATEGORY(LogLiveLinkOBSDevice);
 // -----------------------------------------------------------------------
 namespace OBSWebSocketOpCode
 {
-    static constexpr int32 Hello      = 0;  // OBS → Client
-    static constexpr int32 Identify   = 1;  // Client → OBS
-    static constexpr int32 Identified = 2;  // OBS → Client
-    static constexpr int32 Event      = 5;  // OBS → Client
-    static constexpr int32 Request    = 6;  // Client → OBS
-    static constexpr int32 Response   = 7;  // OBS → Client
+    static constexpr int32 Hello      = 0;  // OBS -> Client
+    static constexpr int32 Identify   = 1;  // Client -> OBS
+    static constexpr int32 Identified = 2;  // OBS -> Client
+    static constexpr int32 Event      = 5;  // OBS -> Client
+    static constexpr int32 Request    = 6;  // Client -> OBS
+    static constexpr int32 Response   = 7;  // OBS -> Client
+}
+
+namespace OBSSupportedVideoFormats
+{
+    static const TArray<FStringView> Extensions =
+    {
+        TEXTVIEW("mp4"),
+        TEXTVIEW("mkv"),
+        TEXTVIEW("mov"),
+    };
+
+    static const TArray<FString::ElementType> Delimiters =
+    {
+        '-',
+        '_',
+        '.',
+    };
 }
 
 
@@ -59,7 +81,7 @@ EDeviceHealth ULiveLinkOBSDevice::GetDeviceHealth() const
         case ELiveLinkDeviceConnectionStatus::Connected:    return bIdentified ? EDeviceHealth::Good : EDeviceHealth::Info;
         case ELiveLinkDeviceConnectionStatus::Connecting:    return EDeviceHealth::Warning;
         case ELiveLinkDeviceConnectionStatus::Disconnecting: return EDeviceHealth::Warning;
-        case ELiveLinkDeviceConnectionStatus::Disconnected: return EDeviceHealth::Warning;
+        case ELiveLinkDeviceConnectionStatus::Disconnected:  return EDeviceHealth::Warning;
         default:                                             return EDeviceHealth::Error;
     }
 }
@@ -92,6 +114,8 @@ FText ULiveLinkOBSDevice::GetHealthText() const
 
 void ULiveLinkOBSDevice::OnDeviceAdded()
 {
+    Super::OnDeviceAdded();
+
     if (IModularFeatures::Get().IsModularFeatureAvailable(ILiveLinkRecordingSession::GetModularFeatureName()))
     {
         ILiveLinkRecordingSession& Session = ILiveLinkRecordingSession::Get();
@@ -110,6 +134,8 @@ void ULiveLinkOBSDevice::OnDeviceRemoved()
         Session.OnTakeNumberChanged().RemoveAll(this);
     }
     Disconnect();
+
+    Super::OnDeviceRemoved();
 }
 
 void ULiveLinkOBSDevice::OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
@@ -189,6 +215,14 @@ bool ULiveLinkOBSDevice::StartRecording_Implementation()
         return false;
     }
 
+    // Capture current session slate/take for accurate metadata when recording stops.
+    if (IModularFeatures::Get().IsModularFeatureAvailable(ILiveLinkRecordingSession::GetModularFeatureName()))
+    {
+        ILiveLinkRecordingSession& Session = ILiveLinkRecordingSession::Get();
+        RecordingSlateName = Session.GetSlateName();
+        RecordingTakeNumber = Session.GetTakeNumber();
+    }
+
     SendFilenameToOBS();
 
     if (SendRequest(TEXT("StartRecord")).IsEmpty())
@@ -203,10 +237,15 @@ bool ULiveLinkOBSDevice::StartRecording_Implementation()
 
 bool ULiveLinkOBSDevice::StopRecording_Implementation()
 {
-    if (!bIsRecording || !bIdentified)
+    if (!bIdentified)
     {
         return false;
     }
+
+    // Intentionally not guarding on bIsRecording. The recording state is updated
+    // asynchronously via the RecordStateChanged event, so a rapid start/stop sequence
+    // can reach here before OBS has confirmed the start. Always send StopRecord and
+    // let OBS reject it if nothing is recording.
 
     if (SendRequest(TEXT("StopRecord")).IsEmpty())
     {
@@ -221,6 +260,137 @@ bool ULiveLinkOBSDevice::StopRecording_Implementation()
 bool ULiveLinkOBSDevice::IsRecording_Implementation() const
 {
     return bIsRecording;
+}
+
+
+// -----------------------------------------------------------------------
+// UBaseIngestLiveLinkDevice interface (Ingest)
+// -----------------------------------------------------------------------
+
+FString ULiveLinkOBSDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const
+{
+    FScopeLock Lock(&FullTakePathsMutex);
+
+    if (const FString* TakePath = FullTakePaths.Find(InTakeId))
+    {
+        return *TakePath;
+    }
+
+    return FString();
+}
+
+void ULiveLinkOBSDevice::RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions)
+{
+    auto Task = [WeakThis = TWeakObjectPtr<ULiveLinkOBSDevice>(this),
+        ProcessHandle = TStrongObjectPtr<const UIngestCapability_ProcessHandle>(InProcessHandle),
+        IngestOptions = TStrongObjectPtr<const UIngestCapability_Options>(InIngestOptions)]()
+        {
+            TStrongObjectPtr<ULiveLinkOBSDevice> This = WeakThis.Pin();
+
+            if (!This.IsValid())
+            {
+                UE_LOG(LogLiveLinkOBSDevice, Warning, TEXT("Failed to ingest take, the device has been destroyed"));
+                return;
+            }
+
+            static constexpr uint32 NumberOfTasks = 2; // Convert, Upload
+
+            using namespace UE::CaptureManager;
+            TSharedPtr<FTaskProgress> TaskProgress
+                = MakeShared<FTaskProgress>(NumberOfTasks, FTaskProgress::FProgressReporter::CreateLambda([WeakThis, ProcessHandle](double InProgress)
+                    {
+                        TStrongObjectPtr<ULiveLinkOBSDevice> PinnedThis = WeakThis.Pin();
+
+                        if (!PinnedThis.IsValid())
+                        {
+                            return;
+                        }
+
+                        PinnedThis->ExecuteProcessProgressReporter(ProcessHandle.Get(), InProgress);
+                    }));
+
+            This->Super::IngestTake(ProcessHandle.Get(), IngestOptions.Get(), MoveTemp(TaskProgress));
+        };
+
+    UE::Tasks::Launch(UE_SOURCE_LOCATION, MoveTemp(Task), UE::Tasks::ETaskPriority::BackgroundNormal);
+}
+
+void ULiveLinkOBSDevice::RunUpdateTakeList(UIngestCapability_UpdateTakeListCallback* InCallback)
+{
+    RemoveAllTakes();
+
+    {
+        FScopeLock Lock(&FullTakePathsMutex);
+        FullTakePaths.Empty();
+    }
+
+    if (CachedRecordDirectory.IsEmpty())
+    {
+        UE_LOGFMT(LogLiveLinkOBSDevice, Warning, "{DeviceName}: No OBS record directory cached. Connect to OBS first.",
+            GetSettings()->DisplayName);
+        ExecuteUpdateTakeListCallback(InCallback, TArray<int32>());
+        return;
+    }
+
+    if (!FPaths::DirectoryExists(CachedRecordDirectory))
+    {
+        UE_LOGFMT(LogLiveLinkOBSDevice, Warning, "{DeviceName}: OBS record directory does not exist: {Dir}",
+            GetSettings()->DisplayName, CachedRecordDirectory);
+        ExecuteUpdateTakeListCallback(InCallback, TArray<int32>());
+        return;
+    }
+
+    TArray<FString> VideoFiles;
+    IFileManager::Get().IterateDirectoryRecursively(*CachedRecordDirectory, [&](const TCHAR* InFileNameOrDirectory, bool bInIsDirectory)
+        {
+            if (IsUpdateTakeListAbortRequested())
+            {
+                return false;
+            }
+
+            if (!bInIsDirectory && IsOBSVideoFile(InFileNameOrDirectory))
+            {
+                VideoFiles.Add(InFileNameOrDirectory);
+            }
+
+            return true;
+        });
+
+    // Derive a discovery expression from the current FilenameFormat for primary parsing.
+    const FString DerivedExpression = DeriveDiscoveryExpression(GetSettings()->FilenameFormat);
+    static const FString FallbackExpression = TEXT("<Auto>");
+
+    for (const FString& VideoFile : VideoFiles)
+    {
+        if (IsUpdateTakeListAbortRequested())
+        {
+            ExecuteUpdateTakeListCallback(InCallback, TArray<int32>());
+            return;
+        }
+
+        // Two-tier parsing: try derived expression from current FilenameFormat first,
+        // then fall back to <Auto> (full filename as slate) for files that don't match.
+        TOptional<FTakeMetadata> TakeInfoResult = ReadTakeFromFile(VideoFile, DerivedExpression);
+
+        if (!TakeInfoResult.IsSet() && FallbackExpression != DerivedExpression)
+        {
+            TakeInfoResult = ReadTakeFromFile(VideoFile, FallbackExpression);
+        }
+
+        if (TakeInfoResult.IsSet())
+        {
+            int32 TakeId = AddTake(MoveTemp(TakeInfoResult.GetValue()));
+
+            {
+                FScopeLock Lock(&FullTakePathsMutex);
+                FullTakePaths.Add(TakeId, VideoFile);
+            }
+
+            PublishEvent<FIngestCapability_TakeAddedEvent>(TakeId);
+        }
+    }
+
+    ExecuteUpdateTakeListCallback(InCallback, Execute_GetTakeIdentifiers(this));
 }
 
 
@@ -273,6 +443,8 @@ void ULiveLinkOBSDevice::OnDisconnect()
     bIdentified    = false;
     bIsRecording   = false;
     RequestCounter = 0;
+    PendingCallbacks.Empty();
+    CachedRecordDirectory.Empty();
 
     if (WebSocket)
     {
@@ -325,8 +497,9 @@ void ULiveLinkOBSDevice::OnDisconnect()
 void ULiveLinkOBSDevice::HandleConnected()
 {
     // OBS sends Hello (op 0) immediately after connection; wait for it before doing anything.
+    // Stay in Connecting state until fully identified and the record directory is cached.
+    // This ensures Capture Manager's auto-refresh fires only when we're ready to serve takes.
     UE_LOGFMT(LogLiveLinkOBSDevice, Log, "{DeviceName}: WebSocket connected; waiting for Hello.", GetSettings()->DisplayName);
-    SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Connected);
 }
 
 void ULiveLinkOBSDevice::HandleMessage(const FString& InMessage)
@@ -361,6 +534,9 @@ void ULiveLinkOBSDevice::HandleMessage(const FString& InMessage)
             UE_LOGFMT(LogLiveLinkOBSDevice, Log, "{DeviceName}: Identified. Device ready.", GetSettings()->DisplayName);
             bIdentified = true;
             SendFilenameToOBS();
+            QueryRecordDirectory();
+            // SetConnectionStatus(Connected) is deferred to QueryRecordDirectory's response
+            // callback to ensure the take list is not refreshed before the record directory is cached.
             break;
 
         case OBSWebSocketOpCode::Event:
@@ -368,25 +544,8 @@ void ULiveLinkOBSDevice::HandleMessage(const FString& InMessage)
             break;
 
         case OBSWebSocketOpCode::Response:
-        {
-            // Fire-and-forget requests: just log failures.
-            const TSharedPtr<FJsonObject>* StatusObj = nullptr;
-            if (Data->TryGetObjectField(TEXT("requestStatus"), StatusObj))
-            {
-                bool bResult = false;
-                if ((*StatusObj)->TryGetBoolField(TEXT("result"), bResult) && !bResult)
-                {
-                    FString RequestType;
-                    int32   StatusCode = 0;
-                    Data->TryGetStringField(TEXT("requestType"), RequestType);
-                    (*StatusObj)->TryGetNumberField(TEXT("code"), StatusCode);
-                    UE_LOGFMT(LogLiveLinkOBSDevice, Warning,
-                        "{DeviceName}: Request '{RequestType}' failed with OBS status code {StatusCode}.",
-                        GetSettings()->DisplayName, RequestType, StatusCode);
-                }
-            }
+            HandleResponse(Data);
             break;
-        }
 
         default:
             break;
@@ -486,12 +645,62 @@ void ULiveLinkOBSDevice::HandleEvent(const TSharedRef<FJsonObject>& InPayload)
         (*EventData)->TryGetStringField(TEXT("outputState"), OutputState);
 
         const bool bNowRecording = (OutputState == TEXT("OBS_WEBSOCKET_OUTPUT_STARTED"));
+        const bool bStopped = (OutputState == TEXT("OBS_WEBSOCKET_OUTPUT_STOPPED"));
+
         if (bIsRecording != bNowRecording)
         {
             bIsRecording = bNowRecording;
-            UE_LOGFMT(LogLiveLinkOBSDevice, Log, "{DeviceName}: Recording state → {State}.",
+            UE_LOGFMT(LogLiveLinkOBSDevice, Log, "{DeviceName}: Recording state -> {State}.",
                 GetSettings()->DisplayName, bIsRecording ? TEXT("Recording") : TEXT("Stopped"));
         }
+
+        // When recording stops, OBS includes the output file path. Auto-add it as a take.
+        if (bStopped)
+        {
+            FString OutputPath;
+            if ((*EventData)->TryGetStringField(TEXT("outputPath"), OutputPath) && !OutputPath.IsEmpty())
+            {
+                AddTakeFromRecording(OutputPath);
+            }
+        }
+    }
+}
+
+void ULiveLinkOBSDevice::HandleResponse(const TSharedRef<FJsonObject>& InPayload)
+{
+    // Route response to pending callback if one exists.
+    FString RequestId;
+    InPayload->TryGetStringField(TEXT("requestId"), RequestId);
+
+    // Check request status.
+    bool bSuccess = false;
+    const TSharedPtr<FJsonObject>* StatusObj = nullptr;
+    if (InPayload->TryGetObjectField(TEXT("requestStatus"), StatusObj))
+    {
+        (*StatusObj)->TryGetBoolField(TEXT("result"), bSuccess);
+
+        if (!bSuccess)
+        {
+            FString RequestType;
+            int32 StatusCode = 0;
+            InPayload->TryGetStringField(TEXT("requestType"), RequestType);
+            (*StatusObj)->TryGetNumberField(TEXT("code"), StatusCode);
+            UE_LOGFMT(LogLiveLinkOBSDevice, Warning,
+                "{DeviceName}: Request '{RequestType}' failed with OBS status code {StatusCode}.",
+                GetSettings()->DisplayName, RequestType, StatusCode);
+        }
+    }
+
+    // Extract response data (may be absent for void responses).
+    const TSharedPtr<FJsonObject>* ResponseDataObj = nullptr;
+    InPayload->TryGetObjectField(TEXT("responseData"), ResponseDataObj);
+    TSharedRef<FJsonObject> ResponseData = ResponseDataObj ? ResponseDataObj->ToSharedRef() : MakeShared<FJsonObject>();
+
+    // Fire callback if registered.
+    FResponseCallback Callback;
+    if (!RequestId.IsEmpty() && PendingCallbacks.RemoveAndCopyValue(RequestId, Callback))
+    {
+        Callback(ResponseData, bSuccess);
     }
 }
 
@@ -520,7 +729,7 @@ void ULiveLinkOBSDevice::SendIdentify(const FString& InAuthResponse)
     SendRaw(Out);
 }
 
-FString ULiveLinkOBSDevice::SendRequest(const FString& InRequestType, TSharedPtr<FJsonObject> InRequestData)
+FString ULiveLinkOBSDevice::SendRequest(const FString& InRequestType, TSharedPtr<FJsonObject> InRequestData, FResponseCallback InCallback)
 {
     if (!WebSocket || !WebSocket->IsConnected())
     {
@@ -545,6 +754,11 @@ FString ULiveLinkOBSDevice::SendRequest(const FString& InRequestType, TSharedPtr
     TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Out);
     FJsonSerializer::Serialize(Root, Writer);
     SendRaw(Out);
+
+    if (InCallback)
+    {
+        PendingCallbacks.Add(RequestId, MoveTemp(InCallback));
+    }
 
     return RequestId;
 }
@@ -604,6 +818,224 @@ void ULiveLinkOBSDevice::SendFilenameToOBS()
     RequestData->SetStringField(TEXT("parameterValue"),    Filename);
 
     SendRequest(TEXT("SetProfileParameter"), RequestData);
+}
+
+
+// -----------------------------------------------------------------------
+// Ingest helpers
+// -----------------------------------------------------------------------
+
+void ULiveLinkOBSDevice::QueryRecordDirectory()
+{
+    SendRequest(TEXT("GetRecordDirectory"), nullptr,
+        [WeakThis = TWeakObjectPtr<ULiveLinkOBSDevice>(this)](const TSharedRef<FJsonObject>& ResponseData, bool bSuccess)
+        {
+            TStrongObjectPtr<ULiveLinkOBSDevice> This = WeakThis.Pin();
+            if (!This.IsValid())
+            {
+                return;
+            }
+
+            if (bSuccess)
+            {
+                FString Directory;
+                if (ResponseData->TryGetStringField(TEXT("recordDirectory"), Directory))
+                {
+                    This->CachedRecordDirectory = MoveTemp(Directory);
+                    UE_LOGFMT(LogLiveLinkOBSDevice, Log, "{DeviceName}: OBS record directory: {Dir}",
+                        This->GetSettings()->DisplayName, This->CachedRecordDirectory);
+                }
+            }
+
+            // Now that we have the record directory (or failed trying), transition to Connected.
+            // This triggers Capture Manager's auto-refresh of the take list.
+            This->SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Connected);
+        });
+}
+
+void ULiveLinkOBSDevice::AddTakeFromRecording(const FString& InOutputPath)
+{
+    UE_LOGFMT(LogLiveLinkOBSDevice, Log, "{DeviceName}: Recording completed: {Path}",
+        GetSettings()->DisplayName, InOutputPath);
+
+    FTakeMetadata TakeMetadata;
+    TakeMetadata.Version.Major = 4;
+    TakeMetadata.Version.Minor = 1;
+    TakeMetadata.UniqueId = FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensLower);
+    TakeMetadata.DateTime = FDateTime::Now();
+    TakeMetadata.Device.Model = TEXT("OBSStudio");
+
+    // Use the slate/take captured at StartRecording time for accurate metadata.
+    if (!RecordingSlateName.IsEmpty())
+    {
+        TakeMetadata.Slate = RecordingSlateName;
+        TakeMetadata.TakeNumber = (RecordingTakeNumber != INDEX_NONE) ? RecordingTakeNumber : 1;
+    }
+    else
+    {
+        // Fallback: use filename as slate.
+        TakeMetadata.Slate = FPaths::GetBaseFilename(InOutputPath);
+        TakeMetadata.TakeNumber = 1;
+    }
+
+    FTakeMetadata::FVideo Video;
+    Video.Name = TEXT("video");
+    Video.Path = InOutputPath;
+    Video.PathType = FTakeMetadata::FVideo::EPathType::File;
+    Video.Format = FPaths::GetExtension(InOutputPath);
+    Video.Orientation = FTakeMetadata::FVideo::EOrientation::Original;
+
+    TakeMetadata.Video.Add(MoveTemp(Video));
+
+    // Extract a thumbnail frame from the recorded video.
+    using namespace UE::CaptureManager;
+    FVideoDeviceThumbnailExtractor ThumbnailExtractor;
+    TOptional<FTakeThumbnailData::FRawImage> RawImageOpt = ThumbnailExtractor.ExtractThumbnail(InOutputPath);
+    if (RawImageOpt.IsSet())
+    {
+        TakeMetadata.Thumbnail = MoveTemp(RawImageOpt.GetValue());
+    }
+
+    int32 TakeId = AddTake(MoveTemp(TakeMetadata));
+
+    {
+        FScopeLock Lock(&FullTakePathsMutex);
+        FullTakePaths.Add(TakeId, InOutputPath);
+    }
+
+    PublishEvent<FIngestCapability_TakeAddedEvent>(TakeId);
+
+    // Clear the captured recording session state.
+    RecordingSlateName.Empty();
+    RecordingTakeNumber = INDEX_NONE;
+}
+
+TOptional<FTakeMetadata> ULiveLinkOBSDevice::ReadTakeFromFile(const FString& InVideoFilePath, const FString& InDiscoveryExpression) const
+{
+    FTakeMetadata TakeMetadata;
+
+    FFileStatData FileData = IFileManager::Get().GetStatData(*InVideoFilePath);
+
+    FString FileName = FPaths::GetBaseFilename(InVideoFilePath);
+
+    FString SlateName;
+    FString Name;
+    int32 TakeNumber = INDEX_NONE;
+
+    if (InDiscoveryExpression != TEXT("<Auto>"))
+    {
+        FTakeDiscoveryExpressionParser TokenParser(InDiscoveryExpression, FileName, OBSSupportedVideoFormats::Delimiters);
+        bool bParse = TokenParser.Parse();
+
+        if (!bParse)
+        {
+            return {};
+        }
+
+        SlateName = TokenParser.GetSlateName();
+        TakeNumber = TokenParser.GetTakeNumber();
+        Name = TokenParser.GetName();
+    }
+
+    if (SlateName.IsEmpty())
+    {
+        SlateName = MoveTemp(FileName);
+    }
+
+    if (TakeNumber == INDEX_NONE)
+    {
+        TakeNumber = 1;
+    }
+
+    if (Name.IsEmpty())
+    {
+        Name = TEXT("video");
+    }
+
+    TakeMetadata.Version.Major = 4;
+    TakeMetadata.Version.Minor = 1;
+
+    TakeMetadata.Slate = MoveTemp(SlateName);
+    TakeMetadata.TakeNumber = TakeNumber;
+    TakeMetadata.UniqueId = FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensLower);
+    TakeMetadata.DateTime = FileData.bIsValid ? FileData.CreationTime : FDateTime::Now();
+    TakeMetadata.Device.Model = TEXT("OBSStudio");
+
+    FTakeMetadata::FVideo Video;
+    Video.Name = MoveTemp(Name);
+    Video.Format = FPaths::GetExtension(InVideoFilePath);
+    Video.Path = InVideoFilePath;
+    Video.PathType = FTakeMetadata::FVideo::EPathType::File;
+    Video.Orientation = FTakeMetadata::FVideo::EOrientation::Original;
+
+    TakeMetadata.Video.Add(MoveTemp(Video));
+
+    // Extract a thumbnail frame from the video file.
+    using namespace UE::CaptureManager;
+    FVideoDeviceThumbnailExtractor ThumbnailExtractor;
+    TOptional<FTakeThumbnailData::FRawImage> RawImageOpt = ThumbnailExtractor.ExtractThumbnail(InVideoFilePath);
+    if (RawImageOpt.IsSet())
+    {
+        TakeMetadata.Thumbnail = MoveTemp(RawImageOpt.GetValue());
+    }
+
+    return TakeMetadata;
+}
+
+bool ULiveLinkOBSDevice::IsOBSVideoFile(const FString& InFilePath)
+{
+    FString Extension = FPaths::GetExtension(InFilePath);
+    return OBSSupportedVideoFormats::Extensions.Contains(Extension);
+}
+
+FString ULiveLinkOBSDevice::DeriveDiscoveryExpression(const FString& InFilenameFormat)
+{
+    // Convert NamingTokens syntax to TakeDiscoveryExpression syntax.
+    // {slate} -> <Slate>, {take} -> <Take>, any other {token} -> <Any>, literals pass through.
+
+    FString Result;
+    Result.Reserve(InFilenameFormat.Len());
+
+    int32 Index = 0;
+    while (Index < InFilenameFormat.Len())
+    {
+        if (InFilenameFormat[Index] == '{')
+        {
+            int32 CloseIndex = InFilenameFormat.Find(TEXT("}"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Index + 1);
+            if (CloseIndex != INDEX_NONE)
+            {
+                FString TokenName = InFilenameFormat.Mid(Index + 1, CloseIndex - Index - 1).ToLower();
+
+                if (TokenName == TEXT("slate"))
+                {
+                    Result += TEXT("<Slate>");
+                }
+                else if (TokenName == TEXT("take"))
+                {
+                    Result += TEXT("<Take>");
+                }
+                else
+                {
+                    Result += TEXT("<Any>");
+                }
+
+                Index = CloseIndex + 1;
+            }
+            else
+            {
+                // Malformed token — pass through literally.
+                Result += InFilenameFormat[Index];
+                ++Index;
+            }
+        }
+        else
+        {
+            Result += InFilenameFormat[Index];
+            ++Index;
+        }
+    }
+
+    return Result;
 }
 
 

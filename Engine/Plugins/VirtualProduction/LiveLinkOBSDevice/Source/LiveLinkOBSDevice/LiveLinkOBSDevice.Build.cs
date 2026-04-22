@@ -9,10 +9,15 @@ public class LiveLinkOBSDevice : ModuleRules
         PrivateDependencyModuleNames.AddRange(
             new string[]
             {
+                "CaptureManagerSettings",
+                "CaptureManagerTakeMetadata",
+                "CaptureUtils",
                 "Core",
                 "CoreUObject",
                 "Engine",
+                "IngestLiveLinkDevice",
                 "Json",
+                "LiveLinkCapabilities",
                 "LiveLinkDevice",
                 "LiveLinkHub",
                 "LiveLinkInterface",
@@ -21,6 +26,7 @@ public class LiveLinkOBSDevice : ModuleRules
                 "PropertyEditor",
                 "Slate",
                 "SlateCore",
+                "VideoLiveLinkDeviceCommon",
                 "WebSockets",
             }
         );
