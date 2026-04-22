@@ -2,6 +2,7 @@
 
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceImage.h"
 
+#include "Engine/TextureDefines.h"
 #include "GenerateMutableSourceExternal.h"
 #include "Engine/TextureLODSettings.h"
 #include "Modules/ModuleManager.h"
@@ -144,6 +145,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 				const UTextureLODSettings& TextureLODSettings = GenerationContext.CompilationContext->Options.TargetPlatform->GetTextureLODSettings();
 				const FTextureLODGroup& LODGroupInfo = TextureLODSettings.GetTextureLODGroup(BaseTexture->LODGroup);
 
+				ConstantImageNode->SourceDataDescriptor.bNoMipmaps = BaseTexture->MipGenSettings == TextureMipGenSettings::TMGS_NoMipmaps;
 				ConstantImageNode->SourceDataDescriptor.OptionalMaxLODSize = LODGroupInfo.OptionalMaxLODSize;
 				ConstantImageNode->SourceDataDescriptor.OptionalLODBias = LODGroupInfo.OptionalLODBias;
 				ConstantImageNode->SourceDataDescriptor.NumNonOptionalLODs = CompilationOptions.MinDiskMips;
