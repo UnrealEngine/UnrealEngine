@@ -4,16 +4,21 @@
 
 #include "Brushes/SlateNoResource.h"
 #include "BufferVisualizationMenuCommands.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "EditorModeManager.h"
 #include "EditorViewportCommands.h"
 #include "Engine/TextureRenderTarget2D.h"
-#include "LumenVisualizationMenuCommands.h"
 #include "GroomVisualizationMenuCommands.h"
 #include "GroomVisualizationData.h"
+#include "InteractiveToolManager.h"
+#include "Kismet/KismetRenderingLibrary.h"
+#include "LumenVisualizationMenuCommands.h"
 #include "MetaHumanCharacterEditorViewportClient.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEditorCommands.h"
+#include "MetaHumanCharacterEditorMode.h"
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorStyle.h"
 #include "NaniteVisualizationMenuCommands.h"
@@ -40,6 +45,7 @@ void SMetaHumanCharacterEditorViewport::Construct(const FArguments& InArgs, cons
 	TSharedPtr<FMetaHumanCharacterViewportClient> ViewportClient = StaticCastSharedPtr<FMetaHumanCharacterViewportClient>(InArgs._EditorViewportClient);
 	check(ViewportClient.IsValid());
 
+	CurrentViewportBrush = MakeShared<FSlateBrush>();
 	TrackerImageViewerBrush = MakeShared<FSlateBrush>();
 
 	// Needs to be created before the call to SetEditorViewportWidget
@@ -82,12 +88,24 @@ void SMetaHumanCharacterEditorViewport::SetTrackerImageTexture(UTexture* InTextu
 {
 	if (TrackerImageViewer.IsValid() && TrackerImageViewerBrush.IsValid() && InTexture)
 	{
-		TrackerImageViewerBrush->SetResourceObject(InTexture);
-		TrackerImageViewerBrush->ImageSize = InImageSize;
-		TrackerImageViewerBrush->DrawAs = ESlateBrushDrawType::Image;
+		UpdateTrackerImageBrush(InTexture, InImageSize);
 
 		TrackerImageViewer->SetTextures(InTexture, nullptr);
 		TrackerImageViewer->SetTrackerImageSize(InImageSize);
+	}
+}
+
+void SMetaHumanCharacterEditorViewport::Update2DViewportOverlay(bool bEnable2DView)
+{
+	if (bEnable2DView)
+	{
+		CaptureCurrentView();
+		
+		if(UTextureRenderTarget2D* RenderTarget = SceneCaptureComponent ? SceneCaptureComponent->TextureTarget : nullptr)
+		{
+			const FIntPoint ImageSize = FIntPoint(RenderTarget->SizeX, RenderTarget->SizeY);
+			UpdateCurrentViewportImageBrush(RenderTarget, ImageSize);
+		}
 	}
 }
 
@@ -127,7 +145,8 @@ void SMetaHumanCharacterEditorViewport::PopulateViewportOverlays(TSharedRef<SOve
 		.Padding(32.f)
 		[
 			SNew(SMetaHumanCharacterEditor2DViewportOverlay)
-			.ImageBrush(this, &SMetaHumanCharacterEditorViewport::GetTrackerImageBrush)
+			.Label(this, &SMetaHumanCharacterEditorViewport::Get2DViewportModeOverlayLabelText)
+			.ImageBrush(this, &SMetaHumanCharacterEditorViewport::Get2DViewportModeOverlayImageBrush)
 			.OnMouseButtonDown(this, &SMetaHumanCharacterEditorViewport::On2DViewportModeOverlayClicked)
 			.Visibility(this, &SMetaHumanCharacterEditorViewport::Get2DViewportModeOverlayVisibility)
 		];
@@ -245,9 +264,137 @@ void SMetaHumanCharacterEditorViewport::BindCommands()
 	}
 }
 
-const FSlateBrush* SMetaHumanCharacterEditorViewport::GetTrackerImageBrush() const
+void SMetaHumanCharacterEditorViewport::InitializeSceneCaptureComponent()
 {
-	return TrackerImageViewerBrush.Get();
+	if (SceneCaptureComponent)
+	{
+		return;
+	}
+
+	UWorld* TargetWorld = nullptr;
+	if (UInteractiveToolManager* ToolManager = GetToolManager())
+	{
+		if (IToolsContextQueriesAPI* QueriesAPI = ToolManager->GetContextQueriesAPI())
+		{
+			TargetWorld = QueriesAPI->GetCurrentEditingWorld();
+		}
+	}
+
+	if (TargetWorld)
+	{
+		UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), NAME_None, RF_Transient);
+
+		const FVector2D& ViewportSize = CurrentViewportGeometry.GetLocalSize();
+		if (RenderTarget && ViewportSize.X > 0 && ViewportSize.Y > 0)
+		{
+			RenderTarget->InitAutoFormat(ViewportSize.X, ViewportSize.Y);
+			RenderTarget->UpdateResourceImmediate(false);
+		}
+
+		SceneCaptureComponent = NewObject<USceneCaptureComponent2D>(GetTransientPackage(), NAME_None, RF_Transient);
+		SceneCaptureComponent->TextureTarget = RenderTarget;
+		SceneCaptureComponent->CaptureSource = ESceneCaptureSource::SCS_FinalToneCurveHDR;
+		SceneCaptureComponent->bCaptureEveryFrame = false;
+		SceneCaptureComponent->bCaptureOnMovement = false;
+		SceneCaptureComponent->bAlwaysPersistRenderingState = true;
+
+		SceneCaptureComponent->RegisterComponentWithWorld(TargetWorld);
+	}
+}
+
+void SMetaHumanCharacterEditorViewport::CaptureCurrentView()
+{
+	UInteractiveToolManager* ToolManager = GetToolManager();
+	if (!ToolManager)
+	{
+		return;
+	}
+
+	InitializeSceneCaptureComponent();
+	if (!SceneCaptureComponent)
+	{
+		return;
+	}
+
+	FViewCameraState ViewState;
+	if (const IToolsContextQueriesAPI* QueriesAPI = ToolManager->GetContextQueriesAPI())
+	{
+		QueriesAPI->GetCurrentViewState(ViewState);
+	}
+
+	SceneCaptureComponent->SetWorldRotation(ViewState.Orientation.Rotator());
+	if (ViewState.bIsOrthographic)
+	{
+		SceneCaptureComponent->ProjectionType = ECameraProjectionMode::Orthographic;
+		SceneCaptureComponent->OrthoWidth = ViewState.OrthoWorldCoordinateWidth;
+
+		constexpr float BackUpDist = 1000.0f;
+		SceneCaptureComponent->SetWorldLocation(ViewState.Position - SceneCaptureComponent->GetForwardVector() * BackUpDist);
+	}
+	else
+	{
+		SceneCaptureComponent->ProjectionType = ECameraProjectionMode::Perspective;
+		SceneCaptureComponent->FOVAngle = ViewState.HorizontalFOVDegrees;
+		SceneCaptureComponent->SetWorldLocation(ViewState.Position);
+	}
+
+	const FVector2D& ViewportSize = CurrentViewportGeometry.GetLocalSize();
+	UTextureRenderTarget2D* RenderTarget = SceneCaptureComponent->TextureTarget;
+	if (RenderTarget && ViewportSize.X > 0 && ViewportSize.Y > 0)
+	{
+		RenderTarget->InitAutoFormat(ViewportSize.X, ViewportSize.Y);
+		RenderTarget->UpdateResourceImmediate(true);
+	}
+
+	SceneCaptureComponent->CaptureScene();
+}
+
+UInteractiveToolManager* SMetaHumanCharacterEditorViewport::GetToolManager() const
+{
+	FEditorModeTools* ModeTools = Client.IsValid() ? Client->GetModeTools() : nullptr;	
+	UEdMode* ActiveMode = ModeTools ? ModeTools->GetActiveScriptableMode(UMetaHumanCharacterEditorMode::EM_MetaHumanCharacterEditorModeId) : nullptr;
+	if(ActiveMode)
+	{
+		return ActiveMode->GetToolManager();
+	}
+
+	return nullptr;
+}
+
+void SMetaHumanCharacterEditorViewport::UpdateCurrentViewportImageBrush(UTexture* InTexture, const FIntPoint& InImageSize)
+{
+	if (CurrentViewportBrush.IsValid() && InTexture)
+	{
+		CurrentViewportBrush->SetResourceObject(InTexture);
+		CurrentViewportBrush->ImageSize = InImageSize;
+		CurrentViewportBrush->DrawAs = ESlateBrushDrawType::Image;
+	}
+}
+
+void SMetaHumanCharacterEditorViewport::UpdateTrackerImageBrush(UTexture* InTexture, const FIntPoint& InImageSize)
+{
+	if (TrackerImageViewerBrush.IsValid() && InTexture)
+	{
+		TrackerImageViewerBrush->SetResourceObject(InTexture);
+		TrackerImageViewerBrush->ImageSize = InImageSize;
+		TrackerImageViewerBrush->DrawAs = ESlateBrushDrawType::Image;
+	}
+}
+
+FText SMetaHumanCharacterEditorViewport::Get2DViewportModeOverlayLabelText() const
+{
+	return
+		TrackerImageViewer.IsValid() && TrackerImageViewer->GetVisibility() == EVisibility::Visible ?
+		LOCTEXT("3DViewportOverlayLabel", "Viewport") :
+		LOCTEXT("2DViewportOverlayLabel", "Facial Tracing");
+}
+
+const FSlateBrush* SMetaHumanCharacterEditorViewport::Get2DViewportModeOverlayImageBrush() const
+{
+	return 
+		TrackerImageViewer.IsValid() && TrackerImageViewer->GetVisibility() == EVisibility::Visible ? 
+		CurrentViewportBrush.Get() : 
+		TrackerImageViewerBrush.Get();
 }
 
 EVisibility SMetaHumanCharacterEditorViewport::Get2DViewportModeOverlayVisibility() const
@@ -255,20 +402,20 @@ EVisibility SMetaHumanCharacterEditorViewport::Get2DViewportModeOverlayVisibilit
 	const bool bIsVisible = 
 		bIs2DViewOverlayEnabled &&
 		TrackerImageViewer.IsValid() && 
-		TrackerImageViewer->ContainsData() &&
-		TrackerImageViewer->GetVisibility() == EVisibility::Hidden;
+		TrackerImageViewer->ContainsData();
 
 	return bIsVisible ? EVisibility::Visible : EVisibility::Hidden;
 }
 
-FReply SMetaHumanCharacterEditorViewport::On2DViewportModeOverlayClicked(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) const
+FReply SMetaHumanCharacterEditorViewport::On2DViewportModeOverlayClicked(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	if (TrackerImageViewer.IsValid() && TrackerImageViewer->GetVisibility() == EVisibility::Hidden)
+	if (TrackerImageViewer.IsValid())
 	{
-		TrackerImageViewer->SetVisibility(EVisibility::Visible);
-		TrackerImageViewer->ResetView();
+		const EVisibility NewVisibility = TrackerImageViewer->GetVisibility() == EVisibility::Visible ? EVisibility::Hidden : EVisibility::Visible;
+		TrackerImageViewer->SetVisibility(NewVisibility);
 
-		constexpr bool bIsTrackerVisible = true;
+		const bool bIsTrackerVisible = NewVisibility == EVisibility::Visible;
+		Update2DViewportOverlay(bIsTrackerVisible);
 		OnTrackerImageVisibilityChangedDelegate.ExecuteIfBound(bIsTrackerVisible);
 	}
 

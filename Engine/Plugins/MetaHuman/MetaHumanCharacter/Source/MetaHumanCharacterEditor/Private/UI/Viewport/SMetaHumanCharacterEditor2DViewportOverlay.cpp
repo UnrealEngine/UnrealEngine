@@ -79,7 +79,7 @@ void SMetaHumanCharacterEditor2DViewportOverlay::Construct(const FArguments& InA
 						.AutoWidth()
 						[
 							SNew(STextBlock)
-							.Text(LOCTEXT("2DViewportOverlayLabel", "Facial Tracing"))
+							.Text(InArgs._Label)
 							.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 						]
 					]

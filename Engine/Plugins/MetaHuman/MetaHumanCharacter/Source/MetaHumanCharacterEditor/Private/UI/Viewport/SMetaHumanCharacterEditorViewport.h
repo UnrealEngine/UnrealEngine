@@ -11,6 +11,7 @@
 #include "STrackerImageViewer.h"
 
 struct FSlateBrush;
+class UInteractiveToolManager;
 
 class SMetaHumanCharacterEditorViewport : public SAssetEditorViewport
 {
@@ -43,6 +44,9 @@ public:
 	/** Gets the visibility state of the 2D View Overlay widget */
 	bool Is2DViewOverlayEnabled() const { return bIs2DViewOverlayEnabled; }
 
+	/** Updates the 2D View Overlay widget based on the current state of the viewport */
+	void Update2DViewportOverlay(bool bEnable2DView);
+
 	//~Begin SAssetEditorViewport interface
 	virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime);
 	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> InOverlay) override;
@@ -63,23 +67,53 @@ public:
 
 private:
 
-	const FSlateBrush* GetTrackerImageBrush() const;
+	/** Initializes the scene capture component used to track the viewport for the 2D View Overlay widget */
+	void InitializeSceneCaptureComponent();
 
+	/** Captures the current view of the viewport */
+	void CaptureCurrentView();
+
+	/* Returns a pointer to the InteractiveToolManager from the current ToolsContext, or nullptr if it is not available */
+	UInteractiveToolManager* GetToolManager() const;
+
+	/** Updates the brush used to draw the current viewport capture in the 2D View Overlay widget */
+	void UpdateCurrentViewportImageBrush(UTexture* InTexture, const FIntPoint& InImageSize);
+
+	/** Updates the brush used to draw the tracker image viewer overlay with the given texture and image size */
+	void UpdateTrackerImageBrush(UTexture* InTexture, const FIntPoint& InImageSize);
+
+	/** Gets the label text for the 2D View Overlay widget based on the current state of the viewport */
+	FText Get2DViewportModeOverlayLabelText() const;
+
+	/** Gets the brush used to draw the current viewport capture in the 2D View Overlay widget */
+	const FSlateBrush* Get2DViewportModeOverlayImageBrush() const;
+
+	/** Gets the visibility of the 2D View Overlay widget */
 	EVisibility	Get2DViewportModeOverlayVisibility() const;
 
-	FReply On2DViewportModeOverlayClicked(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) const;
+	/** Called when the 2D View Overlay widget is clicked, toggles the visibility of the overlay */
+	FReply On2DViewportModeOverlayClicked(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
+	/** Focuses the camera on the given frame */
 	void FocusOnFrame(EMetaHumanCharacterCameraFrame FrameToFocus);
 
+	/** Returns true if the given camera frame is currently selected in the viewport */
 	bool IsCameraFrameChecked(EMetaHumanCharacterCameraFrame Frame) const;
 
+	/** Returns true if the tracking points overlay should be drawn */
 	bool ShouldDrawTrackingPoints() const;
 
 	/** A reference to the tracker image viewer overlay */
 	TSharedPtr<SMetaHumanOverlayWidget<STrackerImageViewer>> TrackerImageViewer;
 
+	/** The brush used to draw the current viewport capture in the 2D View Overlay widget */
+	TSharedPtr<FSlateBrush> CurrentViewportBrush;
+
 	/** The brush used to draw the tracker image viewer overlay */
 	TSharedPtr<FSlateBrush> TrackerImageViewerBrush;
+
+	/** A pointer to the scene capture component used for tracking the viewport */
+	TObjectPtr<class USceneCaptureComponent2D> SceneCaptureComponent;
 
 	/** An attribute used to determine the visibility of the viewport mode toolbar buttons */
 	TAttribute<bool> IsViewportModeVisibleAttribute;

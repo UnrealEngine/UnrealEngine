@@ -16,6 +16,9 @@ public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditor2DViewportOverlay)
 		{}
 
+		/** The text to be displayed as the label for the overlay. */
+		SLATE_ATTRIBUTE(FText, Label)
+
 		/** The image brush to be used as the overlay. */
 		SLATE_ATTRIBUTE(const FSlateBrush*, ImageBrush)
 

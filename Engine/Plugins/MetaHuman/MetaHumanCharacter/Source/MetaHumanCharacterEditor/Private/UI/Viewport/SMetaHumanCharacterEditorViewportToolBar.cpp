@@ -513,6 +513,7 @@ FToolMenuEntry Create3DViewToggle()
 								{
 									constexpr bool bIsTrackingVisible = false;
 									MetaHumanCharacterEditorViewport->OnTrackerImageVisibilityChangedDelegate.ExecuteIfBound(bIsTrackingVisible);
+									MetaHumanCharacterEditorViewport->Update2DViewportOverlay(bIsTrackingVisible);
 								}
 							}),
 						FCanExecuteAction(),
@@ -560,6 +561,7 @@ FToolMenuEntry Create2DViewFacialTracingToggle()
 								{
 									constexpr bool bIsTrackingVisible = true;
 									MetaHumanCharacterEditorViewport->OnTrackerImageVisibilityChangedDelegate.ExecuteIfBound(bIsTrackingVisible);
+									MetaHumanCharacterEditorViewport->Update2DViewportOverlay(bIsTrackingVisible);
 								}
 							}),
 						FCanExecuteAction::CreateLambda([WeakMetaHumanCharacterEditorViewport]()
@@ -631,7 +633,6 @@ FToolMenuEntry Create2DViewOverlayVisibilityToggle()
 									const TSharedRef<STrackerImageViewer> TrackerImageViewer = MetaHumanCharacterEditorViewport->GetTrackerImageViewer();
 									return 
 										MetaHumanCharacterEditorViewport->IsViewportModeVisible() && 
-										TrackerImageViewer->GetVisibility() == EVisibility::Hidden && 
 										TrackerImageViewer->ContainsData();
 								}
 								return false;
