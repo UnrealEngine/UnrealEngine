@@ -964,17 +964,20 @@ void DrawFlatArrow(class FPrimitiveDrawInterface* PDI,const FVector& Base,const 
 
 	//Draw lines
 	{
+		const bool bThickLines = Thickness != 0.0f;
+		const bool bDepthBiased = false;
+		PDI->AddReserveLines(DepthPriority, 7, bDepthBiased, bThickLines);
 		//base
-		PDI->DrawLine(ArrowPoints[0], ArrowPoints[1], Color, DepthPriority);
+		PDI->DrawLine(ArrowPoints[0], ArrowPoints[1], Color, DepthPriority, Thickness);
 		//base sides
-		PDI->DrawLine(ArrowPoints[0], ArrowPoints[2], Color, DepthPriority);
-		PDI->DrawLine(ArrowPoints[1], ArrowPoints[3], Color, DepthPriority);
+		PDI->DrawLine(ArrowPoints[0], ArrowPoints[2], Color, DepthPriority, Thickness);
+		PDI->DrawLine(ArrowPoints[1], ArrowPoints[3], Color, DepthPriority, Thickness);
 		//head base
-		PDI->DrawLine(ArrowPoints[2], ArrowPoints[4], Color, DepthPriority);
-		PDI->DrawLine(ArrowPoints[3], ArrowPoints[5], Color, DepthPriority);
+		PDI->DrawLine(ArrowPoints[2], ArrowPoints[4], Color, DepthPriority, Thickness);
+		PDI->DrawLine(ArrowPoints[3], ArrowPoints[5], Color, DepthPriority, Thickness);
 		//head sides
-		PDI->DrawLine(ArrowPoints[4], ArrowPoints[6], Color, DepthPriority);
-		PDI->DrawLine(ArrowPoints[5], ArrowPoints[6], Color, DepthPriority);
+		PDI->DrawLine(ArrowPoints[4], ArrowPoints[6], Color, DepthPriority, Thickness);
+		PDI->DrawLine(ArrowPoints[5], ArrowPoints[6], Color, DepthPriority, Thickness);
 
 	}
 
