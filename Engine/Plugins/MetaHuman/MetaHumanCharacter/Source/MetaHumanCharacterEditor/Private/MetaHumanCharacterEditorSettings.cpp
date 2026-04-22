@@ -314,7 +314,9 @@ bool UMetaHumanCharacterEditorSettings::CanEditChange(const FProperty* InPropert
 {
 	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(ThisClass, bUseVirtualTextures))
 	{
-		return  UTexture::IsVirtualTexturingEnabled();
+		static const auto* AllowStaticLightingCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AllowStaticLighting"));
+		const bool bStaticLightingAllowed = AllowStaticLightingCVar && AllowStaticLightingCVar->GetValueOnGameThread() != 0;
+		return UTexture::IsVirtualTexturingEnabled() && !bStaticLightingAllowed;
 	}
 
 	return Super::CanEditChange(InProperty);
@@ -337,7 +339,11 @@ const bool UMetaHumanCharacterEditorSettings::ShouldUseVirtualTextures() const
 	const TArray<ITargetPlatform*>& TargetPlatforms = TargetPlatformManagerModule.GetActiveTargetPlatforms();
 	const bool bAllEnabledPlatformsSupportVTs = Algo::AllOf(TargetPlatforms, UTexture::IsVirtualTexturingEnabled);
 
-	return bAllEnabledPlatformsSupportVTs && bUseVirtualTextures;
+	// Static lighting adds extra SRVs that push VT-enabled skin materials over the shader resource limit
+	static const auto* AllowStaticLightingCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AllowStaticLighting"));
+	const bool bStaticLightingAllowed = AllowStaticLightingCVar && AllowStaticLightingCVar->GetValueOnGameThread() != 0;
+
+	return bAllEnabledPlatformsSupportVTs && bUseVirtualTextures && !bStaticLightingAllowed;
 }
 
 FString UMetaHumanCharacterEditorSettings::MakeUniqueKey(const FString& InDesiredKey, TFunctionRef<bool(const FString&)> KeyExists)
