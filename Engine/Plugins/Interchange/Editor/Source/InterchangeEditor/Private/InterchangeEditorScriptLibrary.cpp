@@ -637,4 +637,28 @@ const TArray<AActor*> UInterchangeEditorScriptLibrary::LevelInstanceGetEditableA
 	return TArray<AActor*>();
 }
 
+TArray<AActor*> UInterchangeEditorScriptLibrary::LevelInstanceGetActors(ALevelInstance* LevelInstance)
+{
+	if (!LevelInstance)
+	{
+		return TArray<AActor*>();
+	}
+
+	if (ULevelInstanceSubsystem* LevelInstanceSubsystem = UWorld::GetSubsystem<ULevelInstanceSubsystem>(LevelInstance->GetWorld()))
+	{
+		TArray<AActor*> Actors;
+		LevelInstanceSubsystem->ForEachActorInLevelInstance(LevelInstance, [&Actors](AActor* Actor)
+		{
+			if (Actor)
+			{
+				Actors.Add(Actor);
+			}
+			return true;
+		});
+		return Actors;
+	}
+
+	return TArray<AActor*>();
+}
+
 #undef LOCTEXT_NAMESPACE // "InterchangeResetEditorSubsystem"
