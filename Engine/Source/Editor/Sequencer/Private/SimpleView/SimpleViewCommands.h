@@ -35,9 +35,9 @@ public:
 	/** Translate selected keys to the right by the frame offset */
 	TSharedPtr<FUICommandInfo> TranslateKeyRight;
 
-	/** Scale selected keys by dividing their time offset from the first selected key */
+	/** Scale selected keys by dividing their time offset from the current scrub time pivot point */
 	TSharedPtr<FUICommandInfo> ScaleKeyDivide;
 
-	/** Scale selected keys by multiplying their time offset from the first selected key */
+	/** Scale selected keys by multiplying their time offset from the current scrub time pivot point */
 	TSharedPtr<FUICommandInfo> ScaleKeyMultiply;
 };
