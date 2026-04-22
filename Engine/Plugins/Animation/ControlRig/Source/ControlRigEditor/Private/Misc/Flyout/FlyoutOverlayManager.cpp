@@ -119,7 +119,7 @@ void FFlyoutOverlayManager::ShowWidget()
 	{
 		DragWidget = SNew(ToolWidgets::SDraggableBoxOverlay)
 			.OnUserDraggedToNewPosition_Raw(this, &FFlyoutOverlayManager::SaveWidgetState)
-			.IsDraggable_Raw(this, &FFlyoutOverlayManager::CanDragWidget)
+			.Draggable_Raw(this, &FFlyoutOverlayManager::CanDragWidget)
 			.Visibility_Lambda([this]
 			{
 				// Don't show the widget while in PIE because it prevents interaction with UMG widgets.
@@ -139,7 +139,7 @@ void FFlyoutOverlayManager::ShowWidget()
 
 		if (Args.StateToRestoreFrom)
 		{
-			DragWidget->RestoreFromDragBoxPosition(Args.StateToRestoreFrom->Position);
+			DragWidget->SetDragBoxPosition(Args.StateToRestoreFrom->Position);
 		}
 
 		TrySubdueContent();
@@ -291,7 +291,7 @@ void FFlyoutOverlayManager::StopTemporaryWidgetPosition(bool bSkipHideEvenIfRequ
 {
 	if (TemporaryMoveOperation)
 	{
-		DragWidget->RestoreFromDragBoxPosition(TemporaryMoveOperation->RestorePosition);
+		DragWidget->SetDragBoxPosition(TemporaryMoveOperation->RestorePosition);
 
 		const bool bHide = TemporaryMoveOperation->bHideWidgetAtEnd; 
 		TemporaryMoveOperation.Reset();

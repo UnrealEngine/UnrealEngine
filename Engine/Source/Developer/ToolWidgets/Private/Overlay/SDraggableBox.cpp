@@ -56,7 +56,7 @@ void SDraggableBox::Construct(const FArguments& InArgs, const TSharedRef<SDragga
 {
 	DraggableOverlayWeak = InDraggableOverlay;
 	InnerWidget = InArgs._Content.Widget;
-	IsDraggableAttr = InArgs._IsDraggable;
+	DraggableAttr = InArgs._Draggable;
 	DragOverridesCenterAlignmentAttr = InArgs._DragOverridesCenterAlignment;
 	OnUserDraggedToNewPositionDelegate = InArgs._OnUserDraggedToNewPosition;
 
@@ -81,7 +81,7 @@ void SDraggableBox::Construct(const FArguments& InArgs, const TSharedRef<SDragga
 void SDraggableBox::OnDragUpdate(const FPointerEvent& InMouseEvent, const FDragInfo& InDragInfo, bool bInDropped)
 {
 	const TSharedPtr<SDraggableBoxOverlay> DraggableOverlay = DraggableOverlayWeak.Pin();
-	if (!DraggableOverlay.IsValid() || !IsDraggableAttr.Get())
+	if (!DraggableOverlay.IsValid() || !DraggableAttr.Get())
 	{
 		return;
 	}
@@ -377,7 +377,7 @@ FCursorReply SDraggableBox::OnCursorQuery(const FGeometry& /*MyGeometry*/, const
 FReply SDraggableBox::OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	const TSharedPtr<SDraggableBoxOverlay> DraggableOverlay = DraggableOverlayWeak.Pin();
-	if (DraggableOverlay && IsDraggableAttr.Get())
+	if (DraggableOverlay && DraggableAttr.Get())
 	{
 		const FDragInfo DragInfo
 		{
@@ -398,7 +398,7 @@ FReply SDraggableBox::OnDragDetected(const FGeometry& InGeometry, const FPointer
 FVector2f SDraggableBox::GetCenterBoxAlignmentOffset() const
 {
 	const TSharedPtr<SDraggableBoxOverlay> DraggableOverlay = DraggableOverlayWeak.Pin();
-	if (!DraggableOverlay.IsValid() || !IsDraggableAttr.Get())
+	if (!DraggableOverlay.IsValid() || !DraggableAttr.Get())
 	{
 		return FVector2f::ZeroVector;
 	}
