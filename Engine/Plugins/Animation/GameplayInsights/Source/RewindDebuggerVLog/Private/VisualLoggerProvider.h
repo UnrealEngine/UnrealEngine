@@ -6,6 +6,7 @@
 #include "Common/ProviderLock.h"
 #include "Model/PointTimeline.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Templates/SharedPointer.h"
 #include "VisualLogger/VisualLoggerTypes.h"
 
@@ -31,7 +32,6 @@ struct FVLogEntry
 	double RecordingTime = 0;
 	double RecordingWorldTime = 0;
 	TArray<uint8> Data;
-	uint16 ChunkNum = 0;
 };
 
 class FVisualLoggerProvider : public IVisualLoggerProvider
@@ -86,5 +86,8 @@ private:
 	TArray<FVLogEntry> LogEntries;
 	TMap<uint64, uint32> ObjectIdToLogEntryTimelines;
 	TArray<TSharedRef<TraceServices::TPointTimeline<FVisualLogEntry, FVLogTimelineSettings>>> LogEntryTimelines;
+	/** Ordered list of categories for deterministic menu iteration. Mirrors CategorySet. */
 	TArray<FName> Categories;
+	/** Fast-path uniqueness check for category insertion; replaces TArray::AddUnique linear scan per line/shape. */
+	TSet<FName> CategorySet;
 };

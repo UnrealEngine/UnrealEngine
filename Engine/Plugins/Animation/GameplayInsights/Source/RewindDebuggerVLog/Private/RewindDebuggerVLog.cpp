@@ -9,6 +9,7 @@
 #include "IVisualLoggerProvider.h"
 #include "LogVisualizerSettings.h"
 #include "ObjectTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RewindDebuggerVLogSettings.h"
 #include "SceneView.h"
 #include "ToolMenus.h"
@@ -34,6 +35,7 @@ TAutoConsoleVariable<int32> CVarRewindDebuggerVLogUseActor(TEXT("a.RewindDebugge
 
 void FRewindDebuggerVLog::OnShowDebugInfo(UCanvas* Canvas, APlayerController* Player)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_OnShowDebugInfo);
 	ScreenTextY = 60;
 	if (IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
 	{
@@ -149,12 +151,13 @@ void FRewindDebuggerVLog::Initialize()
 
 bool MatchCategoryFilters(const FName& CategoryName, ELogVerbosity::Type Verbosity)
 {
-	URewindDebuggerVLogSettings& Settings = URewindDebuggerVLogSettings::Get();
+	const URewindDebuggerVLogSettings& Settings = URewindDebuggerVLogSettings::Get();
 	return Settings.DisplayCategories.Contains(CategoryName) && Verbosity <= Settings.DisplayVerbosity;
 }
 
 void FRewindDebuggerVLog::RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* Canvas)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_RenderLogEntry);
 	if (UE::RewindDebugger::VLog::CVarRewindDebuggerVLogUseActor.GetValueOnAnyThread())
 	{
 		// old actor based code path
@@ -268,6 +271,7 @@ void FRewindDebuggerVLog::MakeCategoriesMenu(UToolMenu* Menu) const
 
 void FRewindDebuggerVLog::AddLogEntries(const TArray<TSharedPtr<FDebugObjectInfo>>& Components, float StartTime, float EndTime, const IVisualLoggerProvider* VisualLoggerProvider, UCanvas* Canvas)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_AddLogEntries);
 	for (const TSharedPtr<FDebugObjectInfo>& ComponentInfo : Components)
 	{
 		const uint64 ObjectId = ComponentInfo->GetUObjectId();

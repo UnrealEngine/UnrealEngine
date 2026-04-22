@@ -732,6 +732,21 @@ public:
 	/** Check if log category can be recorded, verify before using GetEntryToWrite! */
 	UE_API bool IsCategoryLogged(const FLogCategoryBase& Category) const;
 
+	/**
+	 * Runtime category filter check used on the record path.
+	 * Returns true when the category passes the current allow-list (category allow-list when blocked, otherwise allowed).
+	 * Shared by CheckVisualLogInputInternal and IsCategoryLogged so the rule is defined in one place.
+	 * Not intended for the analyzer / playback side: that filter is driven by the capture being analyzed, not by the live recorder's state.
+	 */
+	bool PassesCategoryFilter(const FName& Name) const
+	{
+		if (bBlockedAllCategories && !IsCategoryAllowed(Name))
+		{
+			return false;
+		}
+		return true;
+	}
+
 	/** Returns current entry for given TimeStamp or creates another one, but first it serialize previous 
 	 *	entry as completed to vislog devices. Use VisualLogger::DontCreate to get current entry without serialization
 	 *	@note this function can return null */

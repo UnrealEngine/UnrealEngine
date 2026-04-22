@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VisualLoggerProvider.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/MemoryReader.h"
 
 namespace TraceServices
@@ -46,6 +47,7 @@ void FVisualLoggerProvider::EnumerateCategories(TFunctionRef<void(const FName&)>
 
 void  FVisualLoggerProvider::AppendVisualLogEntry(uint64 InObjectId, double InTime, const FVisualLogEntry& Entry)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_AppendLogEntry);
 	EditAccessCheck();
 
 	TSharedPtr<TraceServices::TPointTimeline<FVisualLogEntry, FVLogTimelineSettings>> Timeline;
@@ -65,12 +67,22 @@ void  FVisualLoggerProvider::AppendVisualLogEntry(uint64 InObjectId, double InTi
 
 	for (const FVisualLogLine& Line : Entry.LogLines)
 	{
-		Categories.AddUnique(Line.Category);
+		bool bAlreadyInSet = false;
+		CategorySet.Add(Line.Category, &bAlreadyInSet);
+		if (!bAlreadyInSet)
+		{
+			Categories.Add(Line.Category);
+		}
 	}
 
 	for (const FVisualLogShapeElement& Shape : Entry.ElementsToDraw)
 	{
-		Categories.AddUnique(Shape.Category);
+		bool bAlreadyInSet = false;
+		CategorySet.Add(Shape.Category, &bAlreadyInSet);
+		if (!bAlreadyInSet)
+		{
+			Categories.Add(Shape.Category);
+		}
 	}
 }
 
@@ -83,6 +95,7 @@ FVLogEntry& FVisualLoggerProvider::AddLogEntry()
 
 void FVisualLoggerProvider::AddLogEntryChunk(const uint32 ID, const uint32 ChunkNum, const uint16 Size, const TArrayView<const uint8>& ChunkData)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_AddLogEntryChunk);
 	EditAccessCheck();
 
 	const int32 Index = LogEntries.IndexOfByPredicate([ID](const FVLogEntry& Entry) { return Entry.EntryID == ID; });

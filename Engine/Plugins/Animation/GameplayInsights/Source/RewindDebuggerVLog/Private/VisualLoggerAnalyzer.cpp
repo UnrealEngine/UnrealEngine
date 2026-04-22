@@ -4,6 +4,7 @@
 
 #include "Common/ProviderLock.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/MemoryReader.h"
 #include "VisualLoggerProvider.h"
 
@@ -27,6 +28,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FVisualLoggerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_AnalyzerOnEvent);
 	LLM_SCOPE_BYNAME(TEXT("Insights/FVisualLoggerAnalyzer"));
 
 	TraceServices::FProviderEditScopeLock ProviderEditScope(Provider);
@@ -42,7 +44,6 @@ bool FVisualLoggerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 			LogEntry.RecordingTime = Context.EventTime.AsSeconds(Cycle);
 			LogEntry.RecordingWorldTime = EventData.GetValue<double>("RecordingTime");
 			LogEntry.OwnerID = EventData.GetValue<uint64>("OwnerID");
-			LogEntry.ChunkNum = EventData.GetValue<uint16>("TotalChunkNum");
 			LogEntry.Size = EventData.GetValue<uint32>("Size");
 			LogEntry.Data.Reserve(LogEntry.Size);
 

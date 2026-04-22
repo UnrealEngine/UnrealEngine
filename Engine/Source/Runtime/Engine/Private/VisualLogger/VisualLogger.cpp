@@ -10,6 +10,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/ScopeRWLock.h"
 #include "Modules/ModuleManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UnrealEngine.h"
 #include "VisualLogger/VisualLoggerBinaryFileDevice.h"
 #include "VisualLogger/VisualLoggerCustomVersion.h"
@@ -261,13 +262,15 @@ TMap<const UWorld*, FVisualLogger::FOwnerToChildrenRedirectionMap> FVisualLogger
 
 bool FVisualLogger::CheckVisualLogInputInternal(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type, UWorld** OutWorld, FVisualLogEntry** OutCurrentEntry)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_CheckInput);
 	if (IsRecording() == false || !Object || !GEngine || GEngine->bDisableAILogging || Object->HasAnyFlags(RF_ClassDefaultObject))
 	{
 		return false;
 	}
 
 	FVisualLogger& VisualLogger = Get();
-	if (VisualLogger.IsBlockedForAllCategories() && VisualLogger.IsCategoryAllowed(CategoryName) == false)
+
+	if (!VisualLogger.PassesCategoryFilter(CategoryName))
 	{
 		return false;
 	}
@@ -711,6 +714,7 @@ void FVisualLogger::FlushThreadsEntries()
 
 void FVisualLogger::Flush()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_Flush);
 	UE::TWriteScopeLock Lock(EntryRWLock);
 
 	FlushThreadsEntries();
@@ -728,6 +732,7 @@ void FVisualLogger::Flush()
 
 void FVisualLogger::FlushEntry(FVisualLogEntry& Entry, const FObjectKey& ObjectKey)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_FlushEntry);
 	ensureMsgf(Entry.bIsInitialized, TEXT("FlushEntry should only be called with an initialized entry."));
 
 	const UObject* OwnerObject = ObjectKey.ResolveObjectPtrEvenIfGarbage();
@@ -1349,13 +1354,7 @@ bool FVisualLogger::IsCategoryLogged(const FLogCategoryBase& Category) const
 		return false;
 	}
 
-	const FName CategoryName = Category.GetCategoryName();
-	if (IsBlockedForAllCategories() && IsCategoryAllowed(CategoryName) == false)
-	{
-		return false;
-	}
-
-	return true;
+	return PassesCategoryFilter(Category.GetCategoryName());
 }
 
 #endif // UE_DEBUG_RECORDING_USING_VLOG

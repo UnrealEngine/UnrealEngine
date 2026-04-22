@@ -16,7 +16,6 @@ UE_TRACE_MINIMAL_EVENT_BEGIN(VisualLogger, VisualLogEntryHeader)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycle)
 	UE_TRACE_MINIMAL_EVENT_FIELD(double, RecordingTime)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, OwnerID)
-	UE_TRACE_MINIMAL_EVENT_FIELD(uint16, TotalChunkNum)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Size)
 UE_TRACE_MINIMAL_EVENT_END()
 
@@ -92,7 +91,6 @@ void FVisualLoggerTraceDevice::Serialize(const UObject* InLogOwner, const FName&
 			<< VisualLogEntryHeader.Cycle(FPlatformTime::Cycles64())
 			<< VisualLogEntryHeader.RecordingTime(FObjectTrace::GetWorldElapsedTime(InLogOwner->GetWorld()))
 			<< VisualLogEntryHeader.OwnerID(FObjectTrace::GetObjectId(InLogOwner))
-			<< VisualLogEntryHeader.TotalChunkNum(ChunkNum)
 			<< VisualLogEntryHeader.Size(DataSize);
 
 		uint32 RemainingSize = DataSize;
