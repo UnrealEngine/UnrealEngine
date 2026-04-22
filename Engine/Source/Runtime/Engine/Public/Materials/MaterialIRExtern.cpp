@@ -62,42 +62,12 @@ FExternFromMaterialDecl::FExternFromMaterialDecl(FName InName)
 MIR::FExternInfo FExternFromMaterialDecl::GetInfo() const
 {
 	MIR::FExternInfo Info = { .Name = TEXTVIEW("ExternFromMaterialDecl") };
-	if (!Declaration)
+	if (Declaration)
 	{
-		return Info;
-	}
-
-	Info.Type 			= FType::FromMaterialValueType(Declaration->GetReturnTypeValue());
-	Info.DifferentialType	= Info.Type; // FExternFromMaterialDecl does not support specifying a different derivative type
-	Info.Flags 			= Declaration->bIsInlined ? MIR::EExternFlags::Inline : MIR::EExternFlags::None;
-
-	switch (Declaration->Derivative)
-	{
-		case EDerivativeStatus::Zero:
-			Info.Flags |= MIR::EExternFlags::ZeroDifferentials;
-			break;
-		case EDerivativeStatus::NotValid:
-			Info.Flags |= MIR::EExternFlags::NoDifferentials;
-			break;
-		case EDerivativeStatus::Valid:
-			if (Declaration->DefinitionDDX.IsEmpty() || Declaration->DefinitionDDY.IsEmpty())
-			{
-				UE_LOG(LogMaterial, Warning, TEXT("Extern '%s' declared Derivative=Valid but DDX/DDY definitions are empty or mismatched. Falling back to NoDifferentials."), *Name.ToString());
-				Info.Flags |= MIR::EExternFlags::NoDifferentials;
-			}
-			break;
-		case EDerivativeStatus::NotAware:
-			if (Declaration->DefinitionDDX.IsEmpty() || Declaration->DefinitionDDY.IsEmpty())
-			{
-				if (Declaration->DefinitionDDX.IsEmpty() != Declaration->DefinitionDDY.IsEmpty())
-				{
-					UE_LOG(LogMaterial, Warning, TEXT("Extern '%s' has mismatched DDX/DDY (one empty, one not). Falling back to NoDifferentials."), *Name.ToString());
-				}
-				Info.Flags |= MIR::EExternFlags::NoDifferentials;
-			}
-			break;
-	}
-
+		Info.Type 			= FType::FromMaterialValueType(Declaration->GetReturnTypeValue());
+		Info.DifferentialType	= Info.Type; // FExternFromMaterialDecl does not support specifying a different derivative type
+		Info.Flags 			= Declaration->bIsInlined ? MIR::EExternFlags::Inline : MIR::EExternFlags::None;
+	};
 	return Info;
 }
 
