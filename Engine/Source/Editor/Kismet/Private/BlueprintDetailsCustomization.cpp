@@ -5748,7 +5748,11 @@ bool FBaseBlueprintGraphActionDetails::OnPinRenamed(UK2Node_EditablePinBase* Tar
 		// However, if we changed the function inputs at all, then we need to update any getter nodes that referenced the old name.
 		if (bHasFunctionEntryNode)
 		{
-			check(Graph);
+			if (!Graph)
+			{
+				// Function graph could be in the middle of being deleted
+				return false;
+			}
 
 			TArray<UK2Node_VariableGet*> GetterNodes;
 			Graph->GetNodesOfClass<UK2Node_VariableGet>(GetterNodes);
