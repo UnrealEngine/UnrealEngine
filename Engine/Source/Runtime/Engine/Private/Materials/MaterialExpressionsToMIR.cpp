@@ -166,6 +166,7 @@
 #include "Materials/MaterialExpressionSphericalParticleOpacity.h"
 #include "Materials/MaterialExpressionQualitySwitch.h"
 #include "Materials/MaterialExpressionRayTracingQualitySwitch.h"
+#include "Materials/MaterialExpressionRecordTextureStreamingInfo.h"
 #include "Materials/MaterialExpressionReflectionCapturePassSwitch.h"
 #include "Materials/MaterialExpressionReflectionVectorWS.h"
 #include "Materials/MaterialExpressionRequiredSamplersSwitch.h"
@@ -2708,6 +2709,36 @@ void UMaterialExpressionRuntimeVirtualTextureOutput::Build(MIR::FEmitter& Em)
 			Out.RuntimeVirtualTextureOutputAttributeMask |= AttributeMask;
 		}
 	);
+}
+
+void UMaterialExpressionRecordTextureStreamingInfo::Build(MIR::FEmitter& Em)
+{
+	/** Extern type for adding function that outputs texture coordinate info. */
+	struct FStoreTexCoordScaleExtern
+	{
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name  = TEXT("StoreTexCoordScale"),
+				.Type  = MIR::FType::MakeVoid(),
+				.Flags = MIR::EExternFlags::ZeroDifferentials,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			MIR::FTextureUniform const* TexUniform = Printer.Arg(1)->As<MIR::FTextureUniform>();
+			check(TexUniform && TexUniform->Analysis_UniformIndex != INDEX_NONE);
+			Printer << TEXT("MaterialStoreTexCoordScale(Parameters, ") << Printer.Arg(0) << TEXT(", ") << (int32)TexUniform->Analysis_UniformIndex << TEXT(")");
+		}
+	};
+
+	const FValueRef TextureValue = Em.CheckIsTexture(Em.Input(&TextureObject));
+	const FValueRef CoordinatesValue = Em.CastToFloat(Em.Input(&Coordinates), 2);
+	const FValueRef StoreScaleValue = Em.Extern<FStoreTexCoordScaleExtern>({}, CoordinatesValue, TextureValue);
+
+	// Emit a side-effect node to forward the texture object while keeping StoreScaleValue live.
+	Em.Output(0, Em.SideEffect(TextureValue, StoreScaleValue));
 }
 
 void UMaterialExpressionTime::Build(MIR::FEmitter& Em)

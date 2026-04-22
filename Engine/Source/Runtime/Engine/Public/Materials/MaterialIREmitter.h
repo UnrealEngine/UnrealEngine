@@ -699,6 +699,10 @@ public:
 	// on the module), but not evaluated. 
 	UE_API FValueRef Nop(FValueRef Arg);
 
+	// Emits a side-effect instruction that forwards Passthrough as its result while keeping SideEffect live in the block.
+	// SideEffect should be a void instruction that would otherwise be eliminated by DCE.
+	FValueRef SideEffect(FValueRef Passthrough, FValueRef SideEffect);
+
 	// Emits a texture gather instruction.
 	// 
 	// @param Texture The texture to sample. Must be a texture or virtual texture uniform value.

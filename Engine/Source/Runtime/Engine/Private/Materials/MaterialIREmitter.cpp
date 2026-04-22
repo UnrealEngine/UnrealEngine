@@ -3852,6 +3852,22 @@ FValueRef FEmitter::Nop(FValueRef Arg)
 	return EmitPrototype(*this, Prototype);
 }
 
+FValueRef FEmitter::SideEffect(FValueRef InPassthroughValue, FValueRef InSideEffectValue)
+{
+	if (IsAnyNotValid(InPassthroughValue, InSideEffectValue))
+	{
+		return InPassthroughValue;
+	}
+	
+	// Only accept void side effects.
+	CheckTypeIsKind(InSideEffectValue, ETypeKind::Void);
+
+	MIR::FSideEffect Prototype = MakePrototype<MIR::FSideEffect>(InPassthroughValue->Type);
+	Prototype.PassthroughValue = InPassthroughValue;
+	Prototype.SideEffectValue = InSideEffectValue;
+	return EmitPrototype(*this, Prototype);
+}
+
 static EMaterialSamplerType MapSamplerTypeForTexture(FValueRef TextureValue, EMaterialSamplerType InSamplerType, EShaderPlatform ShaderPlatform)
 {
 	// Can't sample with virtual texturing if input texture is not a virtual texture
@@ -3864,6 +3880,10 @@ static EMaterialSamplerType MapSamplerTypeForTexture(FValueRef TextureValue, EMa
 		else if (MIR::As<MIR::FVirtualTextureUniform>(TextureValue))
 		{
 			InSamplerType = SAMPLERTYPE_VirtualMasks;
+		}
+		else if (MIR::FSideEffect* SideEffect = MIR::As<MIR::FSideEffect>(TextureValue))
+		{
+			return MapSamplerTypeForTexture(SideEffect->PassthroughValue, InSamplerType, ShaderPlatform);
 		}
 	}
 

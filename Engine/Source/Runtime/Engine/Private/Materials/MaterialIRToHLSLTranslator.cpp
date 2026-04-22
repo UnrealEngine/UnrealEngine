@@ -436,6 +436,7 @@ struct FEntryPointCodeGen
 		switch (Instr->Kind)
 		{
 			case MIR::VK_Nop: LowerNop(static_cast<const MIR::FNop*>(Instr)); break;
+			case MIR::VK_SideEffect: LowerSideEffect(static_cast<const MIR::FSideEffect*>(Instr)); break;
 			case MIR::VK_Composite: LowerComposite(static_cast<const MIR::FComposite*>(Instr)); break;
 			case MIR::VK_SetMaterialOutput: LowerSetMaterialOutput(static_cast<const MIR::FSetMaterialOutput*>(Instr)); break;
 			case MIR::VK_Operator: LowerOperator(static_cast<const MIR::FOperator*>(Instr)); break;
@@ -907,6 +908,11 @@ struct FEntryPointCodeGen
 		// value based on its type.
 		checkf(!Nop->Type.IsDouble(), TEXT("NOPs do not support LWC primitive type yet"));
 		Printer << TEXTVIEW("((") << Nop->Type << TEXTVIEW(")0)");
+	}
+
+	void LowerSideEffect(const MIR::FSideEffect* SideEffect)
+	{
+		LowerValue(SideEffect->PassthroughValue);
 	}
 
 	void LowerComposite(const MIR::FComposite* Composite)
@@ -2165,7 +2171,8 @@ struct FEntryPointCodeGen
 			return (static_cast<const MIR::FExtern*>(Instr)->GetInfo().Flags & MIR::EExternFlags::Inline) != MIR::EExternFlags::None;
 		}
 		return Instr->Kind == MIR::VK_Subscript
-			|| Instr->Kind == MIR::VK_StageSwitch;
+			|| Instr->Kind == MIR::VK_StageSwitch
+			|| Instr->Kind == MIR::VK_SideEffect;
 	}
 
 	static bool InstructionNeedsLocal(const MIR::FInstruction* Instr)

@@ -29,6 +29,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_VirtualTextureUniform: return TEXT("VirtualTextureUniform");
 		case VK_GetVertexInterpolator: return TEXT("GetVertexInterpolator");
 		case VK_Nop: return TEXT("Nop");
+		case VK_SideEffect: return TEXT("SideEffect");
 		case VK_Composite: return TEXT("Composite");
 		case VK_SetMaterialOutput: return TEXT("SetMaterialOutput");
 		case VK_Operator: return TEXT("Operator");
@@ -108,6 +109,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_VirtualTextureUniform: return sizeof(FVirtualTextureUniform);
 		case VK_GetVertexInterpolator: return sizeof(FGetVertexInterpolator);
 		case VK_Nop: return sizeof(FNop);
+		case VK_SideEffect: return sizeof(FSideEffect);
 		case VK_Composite: return sizeof(FComposite) + sizeof(FValue*) * static_cast<const FComposite*>(this)->GetComponents().Num();
 		case VK_SetMaterialOutput: return sizeof(FSetMaterialOutput);
 		case VK_Operator: return sizeof(FOperator);
@@ -156,6 +158,12 @@ TConstArrayView<FValue*> FValue::GetUses() const
 		{
 			auto This = static_cast<const FNop*>(this);
 			return { &This->Arg, FNop::NumStaticUses };
+		}
+
+		case VK_SideEffect:
+		{
+			auto This = static_cast<const FSideEffect*>(this);
+			return { &This->PassthroughValue, FSideEffect::NumStaticUses };
 		}
 
 		case VK_Composite:
@@ -549,6 +557,10 @@ UObject* FValue::GetTextureObject() const
 	{
 		return RVTextureObject->VirtualTexture;
 	}
+	if (const FSideEffect* SideEffect = As<FSideEffect>())
+	{
+		return SideEffect->PassthroughValue->GetTextureObject();
+	}
 	return nullptr;
 }
 
@@ -565,6 +577,10 @@ int32 FValue::GetUniformIndex() const
 	if (const MIR::FVirtualTextureUniform* Uniform = As<MIR::FVirtualTextureUniform>())
 	{
 		return Uniform->Analysis_UniformIndex;
+	}
+	if (const MIR::FSideEffect* SideEffect = As<MIR::FSideEffect>())
+	{
+		return SideEffect->PassthroughValue->GetUniformIndex();
 	}
 	return INDEX_NONE;
 }

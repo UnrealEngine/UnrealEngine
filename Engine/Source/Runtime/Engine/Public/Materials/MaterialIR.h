@@ -78,6 +78,7 @@ enum EValueKind
 	VK_InstructionBegin,
 
 	VK_Nop,
+	VK_SideEffect,
 	VK_SetMaterialOutput,
 	VK_Composite,
 	VK_Operator,
@@ -539,6 +540,17 @@ struct TInstruction : FInstruction
 struct FNop : TInstruction<VK_Nop, 1>
 {
 	FValue* Arg;
+};
+
+// Forward a value while keeping a side effect instruction live in the block.
+// The PassthroughValue field is emitted in place of this instruction. The SideEffectValue field is present to prevent DCE.
+struct FSideEffect : TInstruction<VK_SideEffect, 2>
+{
+	// The value being forwarded.
+	FValue* PassthroughValue;
+
+	// A side effect dependency kept alive by this instruction.
+	FValue* SideEffectValue;
 };
 
 // An aggregate of other values.
