@@ -10,8 +10,10 @@
 #include "Metadata/PCGMetadataAttribute.h"
 
 #include "Components/BillboardComponent.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/SkinnedMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Actor.h"
@@ -125,7 +127,24 @@ int FPCGActorMeshParsingContext::ParseActorComponents(AActor* InActor)
 					++NumPointsToAdd;
 				}
 			}
-			else if (!bOnlyStaticMeshComponents)
+			else if (USkinnedMeshComponent* SKMC = Cast<USkinnedMeshComponent>(PrimComp))
+			{
+				USkinnedAsset* SkinnedAsset = SKMC->GetSkinnedAsset();
+				if (!SkinnedAsset)
+				{
+					continue;
+				}
+
+				if (UInstancedSkinnedMeshComponent* ISKMC = Cast<UInstancedSkinnedMeshComponent>(SKMC))
+				{
+					NumPointsToAdd += ISKMC->GetInstanceCount();
+				}
+				else
+				{
+					++NumPointsToAdd;
+				}
+			}
+			else if (!bOnlyMeshComponents)
 			{
 				++NumPointsToAdd;
 			}
@@ -152,7 +171,7 @@ int FPCGActorMeshParsingContext::ParseActorComponents(AActor* InActor)
 	PCGMetadataValueKey ActorReferenceValueKey = ActorReferenceAttribute ? ActorReferenceAttribute->AddValue(ActorPath) : PCGNotFoundValueKey;
 
 	// Lambda to write all attributes on a newly-allocated point slot.
-	auto WritePointAttributes = [this, Metadata, &Tags, &TransformRange, &SeedRange, &BoundsMinRange, &BoundsMaxRange, &MetadataRange, ActorReferenceValueKey](int32 PointIndex, const FTransform& Transform, const PCGMetadataValueKey ComponentReferenceValueKey, const PCGMetadataValueKey MeshPathValueKey, const FBox& Bounds, const PCGMetadataValueKey MaterialPathValueKey)
+	auto WritePointAttributes = [this, Metadata, &Tags, &TransformRange, &SeedRange, &BoundsMinRange, &BoundsMaxRange, &MetadataRange, ActorReferenceValueKey](int32 PointIndex, const FTransform& Transform, const PCGMetadataValueKey ComponentReferenceValueKey, const PCGMetadataValueKey MeshPathValueKey, const PCGMetadataValueKey SkeletalMeshPathValueKey, const FBox& Bounds, const PCGMetadataValueKey MaterialPathValueKey)
 	{
 		TransformRange[PointIndex] = Transform;
 		SeedRange[PointIndex] = PCGHelpers::ComputeSeedFromPosition(Transform.GetLocation());
@@ -165,6 +184,11 @@ int FPCGActorMeshParsingContext::ParseActorComponents(AActor* InActor)
 		if (MeshAttribute && MeshPathValueKey != PCGNotFoundValueKey)
 		{
 			MeshAttribute->SetValueFromValueKey(MetadataEntry, MeshPathValueKey);
+		}
+
+		if (SkeletalMeshAttribute && SkeletalMeshPathValueKey != PCGNotFoundValueKey)
+		{
+			SkeletalMeshAttribute->SetValueFromValueKey(MetadataEntry, SkeletalMeshPathValueKey);
 		}
 
 		if (MaterialAttribute && MaterialPathValueKey != PCGNotFoundValueKey)
@@ -242,8 +266,9 @@ int FPCGActorMeshParsingContext::ParseActorComponents(AActor* InActor)
 			}
 
 			// Prepare value keys.
-			PCGMetadataValueKey ComponentReferenceValueKey = ComponentReferenceAttribute ? ComponentReferenceAttribute->AddValue(ComponentPath) : PCGNotFoundValueKey;
-			PCGMetadataValueKey MeshPathValueKey = MeshAttribute ? MeshAttribute->AddValue(FSoftObjectPath(StaticMesh)) : PCGNotFoundValueKey;
+			const PCGMetadataValueKey ComponentReferenceValueKey = ComponentReferenceAttribute ? ComponentReferenceAttribute->AddValue(ComponentPath) : PCGNotFoundValueKey;
+			const PCGMetadataValueKey MeshPathValueKey = MeshAttribute ? MeshAttribute->AddValue(FSoftObjectPath(StaticMesh)) : PCGNotFoundValueKey;
+			const PCGMetadataValueKey SkeletalMeshPathValueKey = PCGNotFoundValueKey;
 			PCGMetadataValueKey MaterialPathValueKey = PCGNotFoundValueKey;
 
 			if(MaterialAttribute)
@@ -273,23 +298,76 @@ int FPCGActorMeshParsingContext::ParseActorComponents(AActor* InActor)
 				{
 					FTransform InstanceTransform;
 					ISMC->GetInstanceTransform(I, InstanceTransform, /*bWorldSpace=*/true);
-					WritePointAttributes(PointWriteIndex + I, InstanceTransform, ComponentReferenceValueKey, MeshPathValueKey, MeshBounds, MaterialPathValueKey);
+					WritePointAttributes(PointWriteIndex + I, InstanceTransform, ComponentReferenceValueKey, MeshPathValueKey, SkeletalMeshPathValueKey, MeshBounds, MaterialPathValueKey);
 				}
 
 				PointWriteIndex += InstanceCount;
 			}
 			else
 			{
-				WritePointAttributes(PointWriteIndex, SMC->GetComponentTransform(), ComponentReferenceValueKey, MeshPathValueKey, MeshBounds, MaterialPathValueKey);
+				WritePointAttributes(PointWriteIndex, SMC->GetComponentTransform(), ComponentReferenceValueKey, MeshPathValueKey, SkeletalMeshPathValueKey, MeshBounds, MaterialPathValueKey);
 				++PointWriteIndex;
 			}
 		}
-		else if (!bOnlyStaticMeshComponents)
+		else if (USkinnedMeshComponent* SKMC = Cast<USkinnedMeshComponent>(PrimComp))
+		{
+			USkinnedAsset* SkinnedAsset = SKMC->GetSkinnedAsset();
+			if (!SkinnedAsset)
+			{
+				continue;
+			}
+
+			// Prepare value keys.
+			const PCGMetadataValueKey ComponentReferenceValueKey = ComponentReferenceAttribute ? ComponentReferenceAttribute->AddValue(ComponentPath) : PCGNotFoundValueKey;
+			const PCGMetadataValueKey MeshPathValueKey = PCGNotFoundValueKey;
+			const PCGMetadataValueKey SkeletalMeshPathValueKey = SkeletalMeshAttribute ? SkeletalMeshAttribute->AddValue(FSoftObjectPath(SkinnedAsset)) : PCGNotFoundValueKey;
+			PCGMetadataValueKey MaterialPathValueKey = PCGNotFoundValueKey;
+			
+			if(MaterialAttribute)
+			{
+				TArray<UMaterialInterface*> Materials = SKMC->GetMaterials();
+				if (!Materials.IsEmpty())
+				{
+					// Walk up the material instance chain to find the nearest public asset
+					UMaterialInterface* Material = Materials[0];
+					UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(Material);
+					while (MaterialInstance && !MaterialInstance->IsAsset())
+					{
+						Material = MaterialInstance->Parent;
+						MaterialInstance = Cast<UMaterialInstance>(Material);
+					}
+
+					MaterialPathValueKey = MaterialAttribute->AddValue(FSoftObjectPath(Material));
+				}
+			}
+			
+			// @todo_pcg: SkinnedAsset doesn't have GetBoundsExtended (as StaticMesh) but SkeletalMesh does have Positive/Negative. Should we use one of those?
+			const FBox MeshBounds = SkinnedAsset->GetBounds().GetBox();
+
+			if (UInstancedSkinnedMeshComponent* ISKMC = Cast<UInstancedSkinnedMeshComponent>(SKMC))
+			{
+				const int32 InstanceCount = ISKMC->GetInstanceCount();
+				for (int32 I = 0; I < InstanceCount; ++I)
+				{
+					FTransform InstanceTransform;
+					ISKMC->GetInstanceTransform(ISKMC->GetInstanceId(I), InstanceTransform, /*bWorldSpace=*/true);
+					WritePointAttributes(PointWriteIndex + I, InstanceTransform, ComponentReferenceValueKey, MeshPathValueKey, SkeletalMeshPathValueKey, MeshBounds, MaterialPathValueKey);
+				}
+
+				PointWriteIndex += InstanceCount;
+			}
+			else
+			{
+				WritePointAttributes(PointWriteIndex, SKMC->GetComponentTransform(), ComponentReferenceValueKey, MeshPathValueKey, SkeletalMeshPathValueKey, MeshBounds, MaterialPathValueKey);
+				++PointWriteIndex;
+			}
+		}
+		else if (!bOnlyMeshComponents)
 		{
 			// Non-SM primitive: single point at the component transform with component-local bounds
 			const FBoxSphereBounds LocalBounds = PrimComp->CalcLocalBounds();
 			PCGMetadataValueKey ComponentReferenceValueKey = ComponentReferenceAttribute ? ComponentReferenceAttribute->AddValue(ComponentPath) : PCGNotFoundValueKey;
-			WritePointAttributes(PointWriteIndex, PrimComp->GetComponentTransform(), ComponentReferenceValueKey, PCGNotFoundValueKey, LocalBounds.GetBox(), PCGNotFoundValueKey);
+			WritePointAttributes(PointWriteIndex, PrimComp->GetComponentTransform(), ComponentReferenceValueKey, PCGNotFoundValueKey, PCGNotFoundValueKey, LocalBounds.GetBox(), PCGNotFoundValueKey);
 			++PointWriteIndex;
 		}
 	}
