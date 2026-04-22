@@ -2998,6 +2998,13 @@ LD_HWASAN=1 exec $cmd";
 
 			Text.AppendLine(String.Format("\t\t<meta-data android:name=\"android.max_aspect\" android:value=\"{0}\" />", MaxAspectRatioString));
 
+			if (TargetSDKVersion >= 36)
+			{
+				// Opt out of Android 16+ restricted resizability so min/maxAspectRatio are honored on large-screen devices.
+				// Note: this is ignored on API 37+
+				Text.AppendLine("\t\t<property android:name=\"android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY\" android:value=\"true\" />");
+			}
+
 			Text.AppendLine("\t</application>");
 
 			Text.AppendLine("");
