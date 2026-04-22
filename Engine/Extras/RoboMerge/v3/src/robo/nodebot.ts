@@ -1497,7 +1497,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				mrkdwn: true
 			}
 			
-			this.slackMessages.postDM(this.findEmail(event.change.owner!), event.change.cl, this.branch, dm)			
+			this.slackMessages.postDM(this.findEmail(event.change.owner!), event.change.cl, this.branch, dm, false)
 		}
 	}
 
@@ -1568,7 +1568,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			}
 			
 			let emailAddress = await this.findEmail(owner)
-			this.slackMessages.postDM(emailAddress, pendingChange.newCl, this.branch, dm)
+			this.slackMessages.postDM(emailAddress, pendingChange.newCl, this.branch, dm, false)
 		}
 		else
 	 	{
@@ -1594,7 +1594,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			}
 
 			let emailAddress = await this.findEmail(who)
-			this.slackMessages.postDM(emailAddress, cl, this.branch, dm)
+			this.slackMessages.postDM(emailAddress, cl, this.branch, dm, false)
 		}
 		else {
 			this.sendErrorEmail(
@@ -2321,7 +2321,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				}
 				
 				let emailAddress = await this.findEmail(owner)
-				this.slackMessages.postDM(emailAddress, change.cl, this.branch, dm)				
+				this.slackMessages.postDM(emailAddress, change.cl, this.branch, dm, false)
 			}
 			else {
 				this.sendErrorEmail(new Recipients(owner), shortMessage, message + '\nFull CL description:\n\n' + originalCommitMessage)
@@ -2382,7 +2382,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				}
 				
 				let emailAddress = await this.findEmail(owner)
-				await this.slackMessages.postDM(emailAddress, pending.newCl, this.branch, dm)
+				await this.slackMessages.postDM(emailAddress, pending.newCl, this.branch, dm, false)
 
 				if (failure.details) {
 					let file: SlackFile = {

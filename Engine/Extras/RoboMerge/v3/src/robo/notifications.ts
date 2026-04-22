@@ -232,7 +232,8 @@ export class SlackMessages {
 				return
 			}
 
-			// Used for messages we don't care to keep, currently the /api/test/directmessage endpoint
+			// Used for messages we don't care to keep, currently the /api/test/directmessage endpoint and
+			// informational DMs (shelf created, reconsider errors, "nothing to do") are fire-and-forget.
 			if (persistMessage) {
 				this.persistedMessages.add(message, timestamp, permalink)
 			}
