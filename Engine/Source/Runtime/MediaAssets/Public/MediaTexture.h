@@ -263,6 +263,7 @@ public:
 	MEDIAASSETS_API void SetRenderedExternalTextureGuid(const FGuid& InNewGuid);
 	virtual ETextureClass GetTextureClass() const override { return ETextureClass::Other2DNoSource; }
 	MEDIAASSETS_API virtual uint32 CalcTextureMemorySizeEnum(ETextureMipCount Enum) const override;
+	virtual bool HasRuntimeVariableSRGB() const override { return true; }
 
 public:
 

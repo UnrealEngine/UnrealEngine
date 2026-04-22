@@ -1752,6 +1752,18 @@ public:
 		return false;
 	}
 
+	/**
+	 * Returns true when the texture's SRGB state is determined at runtime rather than
+	 * being authored on the asset (e.g. UMediaTexture, which adopts the currently playing
+	 * sample's sRGB flag). When true, material sampler type validation should accept
+	 * Color and LinearColor variants interchangeably, since the asset's serialized SRGB
+	 * may not reflect what will be sampled at runtime.
+	 */
+	virtual bool HasRuntimeVariableSRGB() const
+	{
+		return false;
+	}
+
 	/** Returns the type of streaming the texture is currently using on the current platform. (None/Streamed/Virtual) **/	
 	UFUNCTION(BlueprintCallable, Category = Texture)
 	ENGINE_API ETextureStreamingMethod GetTextureStreamingMethod() const;
