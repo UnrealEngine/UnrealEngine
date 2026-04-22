@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Math/IntRect.h"
+
 // Interface to expose the native backbuffer of a slate SWindow to FSceneViewport
 class ISlateViewportProvider
 {
@@ -15,4 +17,7 @@ public:
 
 	// Hooks the platform RHI present call with the given custom present object.
 	virtual void SetCustomPresent(class FRHICustomPresent* CustomPresent) = 0;
+
+	// Ability to crop viewport window size on supported platforms
+	virtual void SetWindowCropSize(FIntRect& NewCropWindow) = 0;
 };
