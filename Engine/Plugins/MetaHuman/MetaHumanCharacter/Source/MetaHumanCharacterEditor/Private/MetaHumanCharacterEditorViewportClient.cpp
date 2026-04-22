@@ -161,9 +161,18 @@ bool FMetaHumanCharacterViewportClient::InputAxis(const FInputKeyEventArgs& Args
 	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
 	check(Settings);
 
-	const float AdjustedMoveDelta = Args.AmountDepressed * Settings->MouseSensitivityModifier;
+	float Multiplier = Settings->MouseSensitivityModifier;
+	const bool bIsMouseAxis = Args.Key == EKeys::MouseX || Args.Key == EKeys::MouseY;
+	
+	// Panning with default mouse sensitivity is too fast. By default, we reduce it, and reduce it further with shift.
+	if (bIsMouseAxis && Viewport->KeyState(EKeys::MiddleMouseButton))
+	{
+		const bool bShift = Viewport->KeyState(EKeys::LeftShift) || Viewport->KeyState(EKeys::RightShift);
+		Multiplier *= bShift ? 0.25f : 0.5f;
+	}
+
 	FInputKeyEventArgs ModifiedArgs = Args;
-	ModifiedArgs.AmountDepressed = AdjustedMoveDelta;
+	ModifiedArgs.AmountDepressed = Args.AmountDepressed * Multiplier;
 
 	return FEditorViewportClient::InputAxis(ModifiedArgs);
 }
@@ -176,24 +185,32 @@ bool FMetaHumanCharacterViewportClient::InputKey(const FInputKeyEventArgs& InEve
 		if (UMetaHumanCharacter* Character = WeakCharacter.Get())
 		{
 			EMetaHumanCharacterCameraFrame NextFrame;
-			switch (Character->ViewportSettings.CameraFrame)
+			if (OverrideNextFocusFrame.IsSet())
 			{
-				case EMetaHumanCharacterCameraFrame::Face:
-					NextFrame = EMetaHumanCharacterCameraFrame::Body;          break;
-				case EMetaHumanCharacterCameraFrame::Body:
-					if (SelectedPointFocusTarget.IsSet())
-					{
-						NextFrame = EMetaHumanCharacterCameraFrame::SelectedPoint;
-					}
-					else
-					{
-						NextFrame = EMetaHumanCharacterCameraFrame::Face;
-					}
-				break;
-				case EMetaHumanCharacterCameraFrame::SelectedPoint:
-					NextFrame = EMetaHumanCharacterCameraFrame::Face;          break;
-				default:
-					NextFrame = EMetaHumanCharacterCameraFrame::Face;          break;
+				NextFrame = OverrideNextFocusFrame.GetValue();
+				OverrideNextFocusFrame.Reset();
+			}
+			else
+			{
+				switch (Character->ViewportSettings.CameraFrame)
+				{
+					case EMetaHumanCharacterCameraFrame::Face:
+						NextFrame = EMetaHumanCharacterCameraFrame::Body;          break;
+					case EMetaHumanCharacterCameraFrame::Body:
+						if (SelectedPointFocusTarget.IsSet())
+						{
+							NextFrame = EMetaHumanCharacterCameraFrame::SelectedPoint;
+						}
+						else
+						{
+							NextFrame = EMetaHumanCharacterCameraFrame::Face;
+						}
+					break;
+					case EMetaHumanCharacterCameraFrame::SelectedPoint:
+						NextFrame = EMetaHumanCharacterCameraFrame::Face;          break;
+					default:
+						NextFrame = EMetaHumanCharacterCameraFrame::Face;          break;
+				}
 			}
 			FocusOnSelectedFrame(NextFrame, /*bInRotate*/ true);
 			return true;
@@ -923,6 +940,7 @@ void FMetaHumanCharacterViewportClient::ShowBodyBinormalsOnCharacter(const bool 
 void FMetaHumanCharacterViewportClient::SetSelectedPoint(const FVector& InPoint)
 {
 	SelectedPointFocusTarget = InPoint;
+	OverrideNextFocusFrame = EMetaHumanCharacterCameraFrame::SelectedPoint;
 	if (UMetaHumanCharacter* Character = WeakCharacter.Get())
 	{
 		Character->ViewportSettings.CameraFrame = EMetaHumanCharacterCameraFrame::SelectedPoint;

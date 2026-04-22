@@ -689,14 +689,20 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnBeginDrag(const FRay& InRay)
 	const FVector CameraRight = CameraRot.GetTransposed().GetUnitAxis(EAxis::Y);
 	const FVector CameraUp = CameraRot.GetTransposed().GetUnitAxis(EAxis::Z);
 	
+	// Derive the item placement radius from the actual circle mesh world scale so items always
+	// sit on the visual ring edge. SM_BlendTool_AncestryCircle has a natural radius of 150 units,
+	// which at the base scale (GizmoScale * 10) produces the calibrated 3.f world-unit radius.
+	constexpr float CircleMeshNaturalRadius = 150.f;
+	const float ItemPlacementRadius = CircleMeshNaturalRadius * GizmoScale * MeshEditingToolProperties->Size * 10.f;
+
 	// We just use three meshes around the circle here, can be adjusted for multiple
 	const float StartingAngleDegrees = 90.f;
 	const int32 NumOfPresets = 3;
 	for(uint16 i = 0 ; i < NumOfPresets ; i++)
 	{
 		float AngleRad = FMath::DegreesToRadians(StartingAngleDegrees + 120.f * i); // Instead of 120.f it would be 360.f / NumberOfPresetItems if we wanted more that three
-		FVector OffsetForMesh = (CameraRight * FMath::Cos(AngleRad) + CameraUp * FMath::Sin(AngleRad)) * GetAncestryCircleRadius();
-		
+		FVector OffsetForMesh = (CameraRight * FMath::Cos(AngleRad) + CameraUp * FMath::Sin(AngleRad)) * ItemPlacementRadius;
+
 		CreatePresetItem(ItemMesh, GizmoScale, OriginalPosition + OffsetForMesh, ItemMaterial);
 	}
 

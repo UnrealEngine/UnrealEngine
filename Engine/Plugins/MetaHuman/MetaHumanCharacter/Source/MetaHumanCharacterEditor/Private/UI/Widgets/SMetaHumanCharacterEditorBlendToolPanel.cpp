@@ -941,7 +941,7 @@ FReply SMetaHumanCharacterEditorBlendToolPanel::OnSavePresetButtonClicked()
 	FString OutPackageName;
 	FString OutAssetName;
 	AssetTools.CreateUniqueAssetName(
-		FPackageName::GetLongPackagePath(Character->GetPackage()->GetPathName()) / Character->GetName() + TEXT("_Preset"),
+		FPackageName::GetLongPackagePath(Character->GetPackage()->GetPathName()) / Character->GetName(),
 		TEXT(""), OutPackageName, OutAssetName);
 
 	FSaveAssetDialogConfig SaveAssetDialogConfig;
@@ -989,6 +989,16 @@ FReply SMetaHumanCharacterEditorBlendToolPanel::OnSavePresetButtonClicked()
 	{
 		return FReply::Handled();
 	}
+	
+	// Save the parent character's package so the CharacterIndividualAssets map persists
+	{
+		UPackage* CharacterPackage = Character->GetPackage();
+		const FString PackageFilename = FPackageName::LongPackageNameToFilename(
+			CharacterPackage->GetName(), FPackageName::GetAssetPackageExtension());
+		FSavePackageArgs SaveArgs;
+		SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
+		UPackage::SavePackage(CharacterPackage, Character, *PackageFilename, SaveArgs);
+	}
 
 	// Copy thumbnails from the source character to the new character's package.
 	// MetaHuman stores thumbnails at custom paths per camera position; DuplicateAsset
@@ -1032,19 +1042,28 @@ FReply SMetaHumanCharacterEditorBlendToolPanel::OnSavePresetButtonClicked()
 		IndividualAssets.Characters.Insert(TNotNull<UMetaHumanCharacter*>(NewCharacter), 0);
 	}
 
-	// Save the parent character's package so the CharacterIndividualAssets map persists
-	{
-		UPackage* CharacterPackage = Character->GetPackage();
-		const FString PackageFilename = FPackageName::LongPackageNameToFilename(
-			CharacterPackage->GetName(), FPackageName::GetAssetPackageExtension());
-		FSavePackageArgs SaveArgs;
-		SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
-		UPackage::SavePackage(CharacterPackage, Character, *PackageFilename, SaveArgs);
-	}
-
-	// Refresh the asset views panel to show the new preset
+	// Refresh the asset views panel to show individual assets on top
 	if (AssetViewsPanel.IsValid())
 	{
+		FMetaHumanCharacterAssetViewsPanelStatus PanelStatus = AssetViewsPanel->GetAssetViewsPanelStatus();
+		PanelStatus.bShowFolders = true;
+		AssetViewsPanel->UpdateAssetViewsPanelStatus(PanelStatus);
+
+		// Ensure the individual assets section is expanded so the newly saved preset is visible.
+		// The section label is "Individual Assets" when folders are shown separately, or
+		// "My Presets" when all sections are combined into a single view.
+		TArray<FMetaHumanCharacterAssetViewStatus> ViewStatusArray = AssetViewsPanel->GetAssetViewsStatusArray();
+		for (FMetaHumanCharacterAssetViewStatus& ViewStatus : ViewStatusArray)
+		{
+			if (ViewStatus.Label == TEXT("Individual Assets") || ViewStatus.Label == TEXT("My Presets"))
+			{
+				ViewStatus.bIsExpanded = true;
+			}
+		}
+		AssetViewsPanel->UpdateAssetViewsStatus(ViewStatusArray);
+
+		// Always force a rebuild so the new preset appears even when bShowFolders
+		// was already true (UpdateAssetViewsPanelStatus only rebuilds on a change).
 		AssetViewsPanel->RequestRefresh();
 	}
 
