@@ -15,6 +15,11 @@
 #include "Tracks/MovieSceneCameraCutTrack.h"
 #include "UObject/SavePackage.h"
 #include "ITakeRecorderSourcesManager.h"
+#include "MovieSceneCommonHelpers.h"
+#include "Bindings/MovieSceneSpawnableBinding.h"
+#include "MovieSceneBindingReferences.h"
+#include "EntitySystem/MovieSceneSharedPlaybackState.h"
+#include "ActorSequenceInformation.h"
 
 #include "Serialization/ArchiveReplaceOrClearExternalReferences.h"
 
@@ -75,6 +80,18 @@ public:
 		{
 			if (const AActor* Actor = Cast<AActor>(Obj))
 			{
+				// Actors that already have a possessable binding anywhere in the sequence hierarchy
+				// (e.g. non-recorded actors driven by the source sequence whose bindings were
+				// duplicated into the take) must always have their binding references preserved.
+				// Using the global bRecordToPossessable fallback in IsActorPossessable would clear
+				// these bindings when recording as spawnable, leaving them red/unresolvable.
+				UE::TakesCore::FActorSequenceInformation SeqInfo(
+					const_cast<ULevelSequence*>(LevelSequence), const_cast<AActor*>(Actor));
+				if (SeqInfo.IsPossessable())
+				{
+					return true;
+				}
+
 				if (const UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindSources(LevelSequence))
 				{
 					return Sources->IsActorPossessable(Actor);
@@ -395,6 +412,25 @@ FQualifiedFrameTime GetRecordTime(TSharedPtr<ISequencer> Sequencer, ULevelSequen
 
 	return RecordTime;
 }
+
+TSharedPtr<const UE::MovieScene::FSharedPlaybackState> FindSequencerSharedPlaybackState(ULevelSequence* LevelSequence)
+{
+	if (GEditor != nullptr)
+	{
+		if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+		{
+			IAssetEditorInstance* AssetEditor = AssetEditorSubsystem->FindEditorForAsset(LevelSequence, false);
+			if (ILevelSequenceEditorToolkit* Toolkit = static_cast<ILevelSequenceEditorToolkit*>(AssetEditor))
+			{
+				if (TSharedPtr<ISequencer> Sequencer = Toolkit->GetSequencer())
+				{
+					return Sequencer->FindSharedPlaybackState();
+				}
+			}
+		}
+	}
+	return nullptr;
+}
 #endif // WITH_EDITOR
 
 FQualifiedFrameTime GetRecordTime(ULevelSequence* SequenceAsset,
@@ -454,6 +490,53 @@ FGuid ResolveActorFromSequence(const AActor* InActor, const ULevelSequence* Curr
 
 	// There's no Possessable with the same name as the actor, so this actor hasn't been added
 	// to the sequence yet.
+	return FGuid();
+}
+
+FGuid ResolveActorFromSequence(const AActor* InActor, const ULevelSequence* CurrentSequence, TSharedPtr<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState)
+{
+	if (InActor == nullptr || CurrentSequence == nullptr)
+	{
+		return FGuid();
+	}
+
+	UMovieScene* MovieScene = CurrentSequence->GetMovieScene();
+	const FMovieSceneBindingReferences* BindingRefs = CurrentSequence->GetBindingReferences();
+	if (!BindingRefs)
+	{
+		return FGuid();
+	}
+
+	FMovieSceneBindingResolveParams BindingResolveParams;
+	BindingResolveParams.Sequence = const_cast<ULevelSequence*>(CurrentSequence);
+	BindingResolveParams.SequenceID = MovieSceneSequenceID::Root;
+
+	UE::UniversalObjectLocator::FResolveParams LocatorResolveParams(InActor->GetWorld());
+
+	for (int32 i = 0; i < MovieScene->GetPossessableCount(); ++i)
+	{
+		const FGuid Guid = MovieScene->GetPossessable(i).GetGuid();
+
+		// Skip spawnables stored as possessables with a custom binding (modern style)
+		if (const UMovieSceneCustomBinding* CustomBinding = BindingRefs->GetCustomBinding(Guid, 0))
+		{
+			if (CustomBinding->IsA<UMovieSceneSpawnableBindingBase>())
+			{
+				continue;
+			}
+		}
+
+		BindingResolveParams.ObjectBindingID = Guid;
+
+		TArray<UObject*, TInlineAllocator<1>> BoundObjects;
+		BindingRefs->ResolveBinding(BindingResolveParams, LocatorResolveParams, SharedPlaybackState, BoundObjects);
+
+		if (BoundObjects.Contains(const_cast<AActor*>(InActor)))
+		{
+			return Guid;
+		}
+	}
+
 	return FGuid();
 }
 

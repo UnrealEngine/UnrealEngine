@@ -3,6 +3,7 @@
 #include "TakeRecorderActorSource.h"
 #include "Styling/SlateIconFinder.h"
 #include "MovieScene.h"
+#include "MovieSceneBindingReferences.h"
 #include "LevelSequence.h"
 #include "Features/IModularFeatures.h"
 #include "Misc/ScopedSlowTask.h"
@@ -15,7 +16,12 @@
 #include "TakeMetaData.h"
 #include "MovieSceneFolder.h"
 #include "Serializers/MovieSceneManifestSerialization.h"
+#include "Bindings/MovieSceneSpawnableBinding.h"
+#include "ActorSequenceInformation.h"
+#include "Templates/Function.h"
+#include "MovieSceneSpawnableAnnotation.h"
 
+#include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/MovementComponent.h"
@@ -25,6 +31,7 @@
 #include "TrackRecorders/IMovieSceneTrackRecorderFactory.h"
 #include "TrackRecorders/MovieSceneTrackRecorder.h"
 #include "TrackRecorders/MovieScenePropertyTrackRecorder.h"
+#include "TrackRecorders/MovieScene3DAttachTrackRecorder.h"
 #include "TrackRecorders/MovieSceneAnimationTrackRecorder.h"
 #include "TrackRecorders/MovieSceneAnimationTrackRecorderSettings.h"
 #include "TrackRecorders/MovieScene3DTransformTrackRecorder.h"
@@ -32,15 +39,21 @@
 
 #include "MovieSceneTakeTrack.h"
 #include "MovieSceneTakeSettings.h"
+#include "Tracks/MovieSceneSpawnTrack.h"
+#include "Sections/MovieSceneSpawnSection.h"
 
 #include "NamingTokens/TakeRecorderNamingTokensContext.h"
 #include "Recorder/TakeRecorderSubsystem.h"
+#include "Containers/Ticker.h"
 #include "TakeRecorderSourcesModule.h"
 #include "TakeRecorderTimeProcessing.h"
+#include "Compilation/MovieSceneCompiledDataManager.h"
 
 #if WITH_EDITOR
 #include "AnimationRecorder.h"
 #include "SequencerUtilities.h"
+#include "ILevelSequenceEditorToolkit.h"
+#include "ISequencer.h"
 #endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderActorSource)
@@ -57,6 +70,109 @@ static TAutoConsoleVariable<bool> CVarTakeRecorderAllowPossessablePIEObjects(
 	0,
 	TEXT("0: Don't allow recording PIE objects as possessable\n1: Override to allow recording PIE Objects as possessable (note the bindings will be broken!)"),
 	ECVF_Default);
+
+namespace UE::TakeRecorderActorSource::Private
+{
+#if WITH_EDITOR
+
+static AActor* TryLocateBoundActorByGuid(UAssetEditorSubsystem* AssetEditorSubsystem, const ULevelSequence* SequenceToSkip, const ULevelSequence* RootSequenceToSkip, const FGuid& BindingGuid)
+{
+	for (ULevelSequence* OpenSequence : TObjectRange<ULevelSequence>())
+	{
+		if (!OpenSequence || OpenSequence == SequenceToSkip || OpenSequence == RootSequenceToSkip)
+		{
+			continue;
+		}
+		IAssetEditorInstance* EditorInstance = AssetEditorSubsystem->FindEditorForAsset(OpenSequence, false);
+		if (const ILevelSequenceEditorToolkit* Toolkit = static_cast<ILevelSequenceEditorToolkit*>(EditorInstance))
+		{
+			if (const TSharedPtr<ISequencer> FoundSequencer = Toolkit->GetSequencer())
+			{
+				for (TWeakObjectPtr<> WeakObj : FoundSequencer->FindBoundObjects(BindingGuid, MovieSceneSequenceID::Root))
+				{
+					if (AActor* BoundActor = Cast<AActor>(WeakObj.Get()))
+					{
+						return BoundActor;
+					}
+				}
+			}
+		}
+	}
+	return nullptr;
+}
+
+static AActor* TryLocateBoundActorBySpawnableLabel(UAssetEditorSubsystem* AssetEditorSubsystem, const ULevelSequence* SequenceToSkip, const ULevelSequence* RootSequenceToSkip, const FString& ActorLabel)
+{
+	for (ULevelSequence* OpenSequence : TObjectRange<ULevelSequence>())
+	{
+		if (!OpenSequence || OpenSequence == SequenceToSkip || OpenSequence == RootSequenceToSkip)
+		{
+			continue;
+		}
+		IAssetEditorInstance* EditorInstance = AssetEditorSubsystem->FindEditorForAsset(OpenSequence, false);
+		if (const ILevelSequenceEditorToolkit* Toolkit = static_cast<ILevelSequenceEditorToolkit*>(EditorInstance))
+		{
+			if (const TSharedPtr<ISequencer> FoundSequencer = Toolkit->GetSequencer())
+			{
+				UMovieScene* MovieScene = OpenSequence->GetMovieScene();
+				for (int32 Idx = 0; Idx < MovieScene->GetSpawnableCount(); ++Idx)
+				{
+					const FMovieSceneSpawnable& Spawnable = MovieScene->GetSpawnable(Idx);
+					if (Spawnable.GetName() != ActorLabel)
+					{
+						continue;
+					}
+					for (TWeakObjectPtr<> WeakObj : FoundSequencer->FindBoundObjects(Spawnable.GetGuid(), MovieSceneSequenceID::Root))
+					{
+						if (AActor* BoundActor = Cast<AActor>(WeakObj.Get()))
+						{
+							return BoundActor;
+						}
+					}
+				}
+			}
+		}
+	}
+	return nullptr;
+}
+
+static AActor* TryLocateBoundActorByWorldLabel(const FString& ActorLabel)
+{
+	if (const UWorld* World = GEditor->GetEditorWorldContext().World())
+	{
+		for (TActorIterator<AActor> ActorIt(World); ActorIt; ++ActorIt)
+		{
+			if (ActorIt->GetActorLabel() == ActorLabel)
+			{
+				return *ActorIt;
+			}
+		}
+	}
+	return nullptr;
+}
+
+static AActor* TryLocateBoundActorInSequencerAndWorld(const ULevelSequence* SequenceToSkip, const ULevelSequence* RootSequenceToSkip, const FGuid& BindingGuid, const FString& ActorLabel)
+{
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	if (BindingGuid.IsValid())
+	{
+		if (AActor* Found = TryLocateBoundActorByGuid(AssetEditorSubsystem, SequenceToSkip, RootSequenceToSkip, BindingGuid))
+		{
+			return Found;
+		}
+	}
+
+	if (AActor* Found = TryLocateBoundActorBySpawnableLabel(AssetEditorSubsystem, SequenceToSkip, RootSequenceToSkip, ActorLabel))
+	{
+		return Found;
+	}
+
+	return TryLocateBoundActorByWorldLabel(ActorLabel);
+}
+
+#endif // WITH_EDITOR
+
+} // namespace UE::TakeRecorderActorSource::Private
 
 UTakeRecorderSource* UTakeRecorderActorSource::AddSourceForActor(AActor* InActor, UTakeRecorderSources* InSources)
 {
@@ -204,7 +320,7 @@ UTakeRecorderActorSource::UTakeRecorderActorSource(const FObjectInitializer& Obj
 {
 	RecordType = ETakeRecorderActorRecordType::ProjectDefault;
 	bReduceKeys = true;
-	bRecordParentHierarchy = true;
+	AttachRecordBehaviour = ETakeRecorderAttachRecordBehaviour::ProjectDefault;
 	bShowProgressDialog = true;
 
 	TargetSequenceID = MovieSceneSequenceID::Invalid;
@@ -213,18 +329,64 @@ UTakeRecorderActorSource::UTakeRecorderActorSource(const FObjectInitializer& Obj
 	RebuildRecordedPropertyMap();
 }
 
+bool UTakeRecorderActorSource::TickRecovery(float /*DeltaTime*/)
+{
+#if WITH_EDITOR
+	if (!Target.IsValid() && !CachedActorLabel.IsEmpty() && bTargetIsSequencerActor)
+	{
+		TryRecoverTarget();
+	}
+#endif
+	return true;
+}
+
+void UTakeRecorderActorSource::TryRecoverTarget(const ULevelSequence* InSequenceToSkip, const ULevelSequence* InRootSequenceToSkip)
+{
+#if WITH_EDITOR
+	if (CachedActorLabel.IsEmpty() || !GEditor)
+	{
+		return;
+	}
+
+	if (AActor* RecoveredActor = UE::TakeRecorderActorSource::Private::TryLocateBoundActorInSequencerAndWorld(
+		InSequenceToSkip, InRootSequenceToSkip, CachedObjectBindingGuid, CachedActorLabel))
+	{
+		Target = RecoveredActor;
+		if (UTakeRecorderActorSource* Original = WeakOriginalSource.Get())
+		{
+			Original->Target = RecoveredActor;
+		}
+	}
+#endif
+}
+
 bool UTakeRecorderActorSource::IsValid() const
 {
 	return (Target.IsValid());
 }
-
 
 TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer)
 {
 	// Don't bother doing anything if we don't have a valid actor to record.
 	if (!Target.IsValid())
 	{
-		return TArray<UTakeRecorderSource*>();
+		// Only attempt target recovery for Sequencer-managed spawnables.
+		if (CachedActorLabel.IsEmpty() || !bTargetIsSequencerActor)
+		{
+			return TArray<UTakeRecorderSource*>();
+		}
+		
+		TryRecoverTarget(InSequence, InRootSequence);
+
+		if (Target.IsValid())
+		{
+			UE_LOG(LogTakesCore, Warning, TEXT("Take Recorder: Actor source target '%s' was invalid (likely a Sequencer spawnable replaced when the recording sequence was opened). Recovered successfully."), *CachedActorLabel);
+		}
+		else
+		{
+			UE_LOG(LogTakesCore, Warning, TEXT("Take Recorder: Actor source target '%s' was invalid and could not be recovered. This source will be skipped."), *CachedActorLabel);
+			return TArray<UTakeRecorderSource*>();
+		}
 	}
 	// We used to do this at the PostRecording but other Actor sources may need to check you recorded an animation so we keep it around
 	TrackRecorders.Empty();
@@ -235,20 +397,82 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequen
 	RootLevelSequence = InRootSequence;
 	TargetSequenceID = InSequenceID;
 
-	FString ObjectBindingName = ActorToRecord->GetName();
+	if (ResolveAttachRecordBehaviour() != ETakeRecorderAttachRecordBehaviour::None)
+	{
+		// Ensure our sequence is compiled so that we can find any potential parent bindings that exist.
+		if (UMovieSceneCompiledDataManager* CompiledDataManager = UMovieSceneCompiledDataManager::GetPrecompiledData())
+		{
+			// This will take a fast exit if it is already compiled and not dirty.
+			CompiledDataManager->Compile(InRootSequence);
+		}
+	}
 
 	// Resolve which movie scene our data should go into
 	UMovieScene* MovieScene = TargetLevelSequence->GetMovieScene();
 
+	FString ObjectBindingName = ActorToRecord->GetName();
+
+	UE::TakesCore::FActorSequenceInformation SequenceInfo(RootLevelSequence, ActorToRecord);
+	bTargetIsSequencerActor = SequenceInfo.IsControlledBySequence();
+
 	// Look to see if the movie scene already has our object binding in it (which is common if we're recording a new take) so we can
 	// replace the data that was already there...
-	CachedObjectBindingGuid = ResolveActorFromSequence(ActorToRecord, TargetLevelSequence);
-	
-	// ... but don't clear existing data if we're recording into an existing take as a spawnable. We want the original object, and its recorded data,
-	// to persist throughout this new recording.
-	if (OverwriteExistingTrackData())
+	CachedObjectBindingGuid = SequenceInfo.GetCachedObjectBindingGuid();
+
+	// Fallback as a last attempt to find binding guid if not found and we are trying to record a spawnable.
+	if (!CachedObjectBindingGuid.IsValid() && !GetRecordToPossessable())
+	{
+	#if WITH_EDITOR
+		const FString ActorLabel = ActorToRecord->GetActorLabel();
+	#else
+		const FString ActorLabel = ActorToRecord->GetName();
+	#endif
+		for (int32 i = 0; i < MovieScene->GetPossessableCount(); ++i)
+		{
+			const FMovieScenePossessable& Possessable = MovieScene->GetPossessable(i);
+			if (Possessable.GetName() == ActorLabel)
+			{
+				CachedObjectBindingGuid = Possessable.GetGuid();
+				break;
+			}
+		}
+	}
+
+	// Recording operates on a DuplicateObject copy of each source; the Take Recorder panel
+	// shows the original. Store a weak pointer to the original now so FinalizeRecording can
+	// update its Target after recording ends. The original is identified by matching
+	// CachedActorLabel and living in a different level sequence than the recording copy
+	// (TargetLevelSequence). We cannot use Target validity as a filter because the per-tick
+	// recovery check may have already restored the original's Target before PreRecording runs.
+	if (bTargetIsSequencerActor)
+	{
+		for (UTakeRecorderActorSource* OtherSource : TObjectRange<UTakeRecorderActorSource>())
+		{
+			if (OtherSource != this &&
+				OtherSource->CachedActorLabel == CachedActorLabel &&
+				OtherSource->GetTypedOuter<ULevelSequence>() != TargetLevelSequence)
+			{
+				WeakOriginalSource = OtherSource;
+				break;
+			}
+		}
+		// Also update the original immediately so the panel shows the correct actor
+		// during the window between initialization and when recording starts.
+		if (UTakeRecorderActorSource* Original = WeakOriginalSource.Get())
+		{
+			Original->Target = ActorToRecord;
+			Original->CachedObjectBindingGuid = CachedObjectBindingGuid;
+		}
+	}
+	// Don't clear existing data if we're recording into an existing take as a spawnable. We want the original object, and its recorded data,
+	// to persist throughout this new recording. Sequencer actors also need to have their data preserved.
+	if (!bTargetIsSequencerActor && OverwriteExistingTrackData())
 	{
 		CleanExistingDataFromSequence(CachedObjectBindingGuid, *TargetLevelSequence);
+		// CleanExistingDataFromSequence removed the binding that CachedObjectBindingGuid referred to.
+		// Reset it so the possessable/spawnable paths below always create a fresh binding rather than
+		// treating a stale (now-removed) possessable GUID as valid.
+		CachedObjectBindingGuid.Invalidate();
 	}
 	
 	// Initialize the header for this actor in the Manifest Serializer for streaming data capture.
@@ -277,25 +501,65 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequen
 		else
 		{
 			// Create a Possessable object binding in the Sequence and then bind it to our actor
-			CachedObjectBindingGuid = MovieScene->AddPossessable(ActorId, ActorToRecord->GetClass());
-			TargetLevelSequence->BindPossessableObject(CachedObjectBindingGuid, *ActorToRecord, ActorToRecord->GetWorld());
+			if (!bTargetIsSequencerActor)
+			{
+			#if WITH_EDITOR
+				const FString ActorID = ActorToRecord->GetActorLabel();
+			#else // WITH_EDITOR
+				const FString ActorID = ActorToRecord->GetName();
+			#endif // WITH_EDITOR
+				CachedObjectBindingGuid = MovieScene->AddPossessable(ActorID, ActorToRecord->GetClass());
+				check(CachedObjectBindingGuid.IsValid());
+				TargetLevelSequence->BindPossessableObject(CachedObjectBindingGuid, *ActorToRecord, ActorToRecord->GetWorld());
+			}
+			else
+			{
+				// The binding already exists in the recording sequence, inherited from the source sequence
+				// via duplication, or owned by Sequencer for spawnable actors.
+				ULevelSequence* TemplateSequence = InRootSequence ? InRootSequence : InSequence;
+				CachedObjectTemplate = Cast<AActor>(MovieSceneHelpers::GetObjectTemplate(TemplateSequence, CachedObjectBindingGuid, MovieSceneHelpers::CreateTransientSharedPlaybackState(ActorToRecord, TemplateSequence)));
+			}
+
 			Header.bRecordToPossessable = true;
 		}
 	}
 	
 	if (!GetRecordToPossessable())
 	{
-	#if WITH_EDITOR
 		// We need to store the object template in the Movie Scene (because it's a complex UObject)
 		// instead of trying to place this data into the non-UObject safe data stream.
-		UE::Sequencer::FCreateBindingParams CreateBindingParams;
-		CreateBindingParams.bSpawnable = true;
-		CreateBindingParams.bAllowCustomBinding = true;
-		CreateBindingParams.BindingNameOverride = ActorToRecord->GetActorLabel();
-		CachedObjectBindingGuid = FSequencerUtilities::CreateOrReplaceBinding(nullptr, InSequence, ActorToRecord, CreateBindingParams);
-	#else // WITH_EDITOR
-		CachedObjectBindingGuid = MovieSceneHelpers::TryCreateCustomSpawnableBinding(InSequence, ActorToRecord);
-	#endif // WITH_EDITOR
+		// Note: Sequencer-managed actors (bTargetIsSequencerActor) are handled via the possessable path
+		// above, with their inherited spawnable GUID already resolved before we reach this block.
+
+		// Always create or replace binding when not dealing with a sequencer actor (normal use).
+		// Otherwise when recording over a spawnable base we lose the original spawnable.
+		if (!bTargetIsSequencerActor || !CachedObjectBindingGuid.IsValid())
+		{
+		#if WITH_EDITOR
+			UE::Sequencer::FCreateBindingParams CreateBindingParams;
+			CreateBindingParams.bSpawnable = true;
+			CreateBindingParams.bAllowCustomBinding = true;
+			CreateBindingParams.BindingNameOverride = ActorToRecord->GetActorLabel();
+			CachedObjectBindingGuid = FSequencerUtilities::CreateOrReplaceBinding(nullptr, InSequence, ActorToRecord, CreateBindingParams);
+		#else // WITH_EDITOR
+			CachedObjectBindingGuid = MovieSceneHelpers::TryCreateCustomSpawnableBinding(InSequence, ActorToRecord);
+		#endif // WITH_EDITOR
+
+			// SetupDefaults (called inside CreateOrReplaceBinding) adds a spawn track so the
+			// actor is immediately spawned when the recording sequence is evaluated by the
+			// open Sequencer. This produces a duplicate instance alongside the original level
+			// actor. Remove the spawn track now (before Sequencer's RefreshTree evaluates it).
+			// We re-add it in FinalizeRecording so the saved take plays back correctly.
+			if (UMovieScene* RecordingMovieScene = InSequence->GetMovieScene())
+			{
+				if (UMovieSceneTrack* SpawnTrack = RecordingMovieScene->FindTrack(
+					UMovieSceneSpawnTrack::StaticClass(), CachedObjectBindingGuid))
+				{
+					RecordingMovieScene->RemoveTrack(*SpawnTrack);
+					bRemovedSpawnTrack = true;
+				}
+			}
+		}
 
 		CachedObjectTemplate = Cast<AActor>(MovieSceneHelpers::GetObjectTemplate(InSequence, CachedObjectBindingGuid, MovieSceneHelpers::CreateTransientSharedPlaybackState(ActorToRecord, InSequence)));
 		
@@ -341,18 +605,42 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequen
 	}
 	// Now we need to create the section recorders for each of the enabled properties based on the property map.
 	// Any components spawned at runtime will get picked up on Tick and have section recorders created for them mid-recording.
-	TArray<UObject*> TraversedObjects;
-	CreateSectionRecordersRecursive(ActorToRecord, RecordedProperties, TraversedObjects);
+	// For Sequencer-managed actors in preserve mode, skip section recorder creation only when the binding already
+	// has existing tracks in the recording sequence. If there are no tracks yet, we still need to record them.
+	bool bSkipSectionRecorders = false;
+	if (bTargetIsSequencerActor && !OverwriteExistingTrackData())
+	{
+		const UMovieScene* RecordingMovieScene = TargetLevelSequence ? TargetLevelSequence->GetMovieScene() : nullptr;
+		const FMovieSceneBinding* ExistingBinding = RecordingMovieScene ? RecordingMovieScene->FindBinding(CachedObjectBindingGuid) : nullptr;
+
+		// if the existing binding is null, check in the originating controlling sequence from the Sequence Information
+		if (ExistingBinding == nullptr)
+		{
+			if (TStrongObjectPtr<UMovieSceneSequence> StrongControllingSequence = SequenceInfo.GetControllingSequence().Pin())
+			{
+				RecordingMovieScene = StrongControllingSequence->GetMovieScene();
+				ExistingBinding = RecordingMovieScene ? RecordingMovieScene->FindBinding(CachedObjectBindingGuid) : nullptr;
+			}
+		}
+
+		bSkipSectionRecorders = ExistingBinding && ExistingBinding->GetTracks().Num() > 0;
+	}
 
 	// Update our cached list of components so that we don't detect them all as new components on the first Tick
 	GetAllComponents(CachedComponentList, false);
 
 	// Walk our parent chain until we get to the root and make sure all of our parent actors are recorded. This allows our transforms
 	// to always be in local space (conversion to world space can be done in Sequencer via baking transforms) and attach tracks
-	EnsureParentHierarchyIsReferenced();
+	EnsureParentHierarchyIsReferenced(TargetLevelSequence);
 
 	// Create any new Actor Sources for Actors that we reference (either parents or attached components that belong to other actors)
 	CreateNewActorSourceForReferencedActors();
+
+	if (!bSkipSectionRecorders)
+	{
+		TArray<UObject*> TraversedObjects;
+		CreateSectionRecordersRecursive(ActorToRecord, RecordedProperties, TraversedObjects);
+	}
 
 	// We might have generated new Actors to be recorded so that the current actor can be recorded.
 	// We may have added our parents (so that transforms work) or we might have added an actor who
@@ -367,7 +655,12 @@ void UTakeRecorderActorSource::OnAllSourcesPreRecordingFinished()
 
 void UTakeRecorderActorSource::EnsureParentHierarchyIsReferenced()
 {
-	if (!bRecordParentHierarchy)
+	EnsureParentHierarchyIsReferenced(TargetLevelSequence);
+}
+
+void UTakeRecorderActorSource::EnsureParentHierarchyIsReferenced(ULevelSequence* InLevelSequence)
+{
+	if (ResolveAttachRecordBehaviour() != ETakeRecorderAttachRecordBehaviour::Hierarchy || InLevelSequence == nullptr)
 	{
 		return;
 	}
@@ -384,12 +677,14 @@ void UTakeRecorderActorSource::EnsureParentHierarchyIsReferenced()
 
 	// We need to start with our parent so that we don't try to add another recording for ourself
 	// as we're already in the process of creating a recording for ourself!
-	USceneComponent* CurrentComponent = Target->GetRootComponent()->GetAttachParent();
+	USceneComponent* CurrentComponent = Target.IsValid()
+		? Target->GetRootComponent()->GetAttachParent()
+		: nullptr;
+
 	while (CurrentComponent)
 	{
 		AActor* Owner = CurrentComponent->GetOwner();
 		NewReferencedActors.Add(Owner);
-
 		// We can skip forward to the root component for that Actor as it'll end up adding all of its children
 		// which will include the component we may be attached to.
 		CurrentComponent = Owner->GetRootComponent()->GetAttachParent();
@@ -519,8 +814,9 @@ void UTakeRecorderActorSource::CreateSectionRecordersRecursive(UObject* ObjectTo
 		bool bFoundRecorder = false;
 		for (IMovieSceneTrackRecorderFactory* Factory : ModularFactories)
 		{
+			// Check this is the right factory for the property, and that it can be created with the current settings.
 			// cbb: Can't FText == FText?
-			if (Factory->GetDisplayName().ToString() == Property.RecorderName.ToString())
+			if (Factory->GetDisplayName().ToString() == Property.RecorderName.ToString() && Factory->CanCreateTrackRecorderForHost(this, Target.Get()))
 			{
 				if (UMovieSceneTrackRecorder* SectionRecorder = Factory->CreateTrackRecorderForObject())
 				{
@@ -933,7 +1229,10 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PostRecording(ULevelSeque
 	}
 
 	// No longer need to track the Object Template that was created inside the level sequence.
-	CachedObjectBindingGuid = FGuid();
+	if (!bTargetIsSequencerActor)
+	{
+		CachedObjectBindingGuid.Invalidate();
+	}
 	CachedObjectTemplate = nullptr;
 	CachedComponentList.Empty();
 
@@ -949,6 +1248,150 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PostRecording(ULevelSeque
 
 void UTakeRecorderActorSource::FinalizeRecording()
 {
+#if WITH_EDITOR
+
+	// For Sequencer-managed actors the recording instance is destroyed when the recording
+	// sequence closes. Re-point Target at the new live instance so this source remains
+	// usable (e.g. for display in the Take Recorder panel or the next recording).
+	// We defer the lookup by a configurable number of ticks so that the source sequence's
+	// Sequencer has time to evaluate and respawn the actor before we search for it.
+	if (!CachedActorLabel.IsEmpty() && bTargetIsSequencerActor)
+	{
+		// Number of ticks to wait before resolving the new Target. Increase if the source
+		// sequence's Sequencer needs more evaluation cycles to respawn the actor.
+		static const int32 RetargetTickDelay = 2;
+
+		// Clear the original's Target so the per-tick recovery check fires on the original.
+		// Without this, Target still points at the live recording-time actor and the check's
+		// !Target.IsValid() condition is false, leaving the panel pointing at a soon-to-be-
+		// destroyed actor rather than triggering a fresh search.
+		if (UTakeRecorderActorSource* Original = WeakOriginalSource.Get())
+		{
+			Original->Target = nullptr;
+		}
+
+		TWeakObjectPtr<UTakeRecorderActorSource> WeakThis(this);
+		TWeakObjectPtr<UTakeRecorderActorSource> WeakOriginal = WeakOriginalSource;
+		FString LabelToFind = CachedActorLabel;
+		FGuid GuidToFind = CachedObjectBindingGuid;
+		int32 TicksRemaining = RetargetTickDelay;
+
+		FTSTicker::GetCoreTicker().AddTicker(
+			FTickerDelegate::CreateLambda([WeakThis, WeakOriginal, LabelToFind, GuidToFind, TicksRemaining](float) mutable -> bool
+			{
+				if (--TicksRemaining >= 0)
+				{
+					return true; // Keep ticking until delay has elapsed
+				}
+
+				UTakeRecorderActorSource* This = WeakThis.Get();
+				if (!This || !GEditor)
+				{
+					return false;
+				}
+
+				AActor* NewTarget = nullptr;
+
+				// Primary: ISequencer binding cache - authoritative once the source sequence
+				// has completed at least one evaluation cycle after the recording closed.
+				UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+				for (ULevelSequence* OpenSequence : TObjectRange<ULevelSequence>())
+				{
+					if (!OpenSequence)
+					{
+						continue;
+					}
+					IAssetEditorInstance* EditorInstance = AssetEditorSubsystem->FindEditorForAsset(OpenSequence, false);
+					if (ILevelSequenceEditorToolkit* LevelSequenceToolkit = static_cast<ILevelSequenceEditorToolkit*>(EditorInstance))
+					{
+						if (TSharedPtr<ISequencer> FoundSequencer = LevelSequenceToolkit->GetSequencer())
+						{
+							for (TWeakObjectPtr<> WeakObj : FoundSequencer->FindBoundObjects(GuidToFind, MovieSceneSequenceID::Root))
+							{
+								if (AActor* BoundActor = Cast<AActor>(WeakObj.Get()))
+								{
+									NewTarget = BoundActor;
+									break;
+								}
+							}
+						}
+					}
+					if (NewTarget)
+					{
+						break;
+					}
+				}
+
+				// Fallback: world label search.
+				if (!NewTarget)
+				{
+					if (UWorld* World = GEditor->GetEditorWorldContext().World())
+					{
+						for (TActorIterator<AActor> ActorIt(World); ActorIt; ++ActorIt)
+						{
+							if (ActorIt->GetActorLabel() == LabelToFind)
+							{
+								NewTarget = *ActorIt;
+								break;
+							}
+						}
+					}
+				}
+
+				if (NewTarget)
+				{
+					// Update the copy (this source) and also the original source that the Take
+					// Recorder panel is displaying - recording runs on a DuplicateObject copy, so
+					// only the original is visible to the user after recording completes.
+					// Also cache the GUID on the original so TryRecoverTarget()'s GUID-based
+					// path can use it when the per-tick recovery check fires.
+					This->Target = NewTarget;
+					if (UTakeRecorderActorSource* Original = WeakOriginal.Get())
+					{
+						Original->Target = NewTarget;
+						Original->CachedObjectBindingGuid = GuidToFind;
+					}
+				}
+
+				return false; // Done - remove this ticker
+			})
+		);
+		WeakOriginalSource = nullptr;
+	}
+
+	// Re-add the spawn track that was removed in PreRecording to prevent a duplicate actor
+	// during recording. Without it the take would have a spawnable with no spawn track and
+	// would never spawn during playback.
+	if (bRemovedSpawnTrack && CachedObjectBindingGuid.IsValid() && TargetLevelSequence)
+	{
+		if (UMovieScene* RecordingMovieScene = TargetLevelSequence->GetMovieScene())
+		{
+			UMovieSceneSpawnTrack* SpawnTrack = Cast<UMovieSceneSpawnTrack>(
+				RecordingMovieScene->FindTrack(UMovieSceneSpawnTrack::StaticClass(), CachedObjectBindingGuid));
+			if (!SpawnTrack)
+			{
+				SpawnTrack = Cast<UMovieSceneSpawnTrack>(
+					RecordingMovieScene->AddTrack(UMovieSceneSpawnTrack::StaticClass(), CachedObjectBindingGuid));
+			}
+			if (SpawnTrack && SpawnTrack->GetAllSections().IsEmpty())
+			{
+				SpawnTrack->Modify();
+				if (UMovieSceneSpawnSection* SpawnSection = Cast<UMovieSceneSpawnSection>(SpawnTrack->CreateNewSection()))
+				{
+					SpawnSection->GetChannel().SetDefault(true);
+					SpawnSection->SetRange(TRange<FFrameNumber>::All());
+					SpawnTrack->AddSection(*SpawnSection);
+					SpawnTrack->SetObjectId(CachedObjectBindingGuid);
+				}
+			}
+		}
+		bRemovedSpawnTrack = false;
+	}
+
+	CachedObjectBindingGuid.Invalidate();
+
+#endif
+	
 	// Null these out there and NOT in PostRecording because they are used for cross sequence object binding via GetLevelSequenceID in PostRecording
 	TargetLevelSequence = nullptr;
 	RootLevelSequence = nullptr;
@@ -958,7 +1401,7 @@ void UTakeRecorderActorSource::FinalizeRecording()
 
 namespace UE::TakeRecorderActorSource::Private
 {
-#if WITH_EDITOR
+
 FProcessRecordedTimeParams GetTimecodeRecordingParameters()
 {
 	FString HoursName = GetDefault<UMovieSceneTakeSettings>()->HoursName;
@@ -979,7 +1422,7 @@ FProcessRecordedTimeParams GetTimecodeRecordingParameters()
 		.SlateName = SlateName
 	};
 }
-#endif // WITH_EDITOR
+
 }
 void UTakeRecorderActorSource::PostProcessTrackRecorders(ULevelSequence* InSequence)
 {
@@ -987,8 +1430,8 @@ void UTakeRecorderActorSource::PostProcessTrackRecorders(ULevelSequence* InSeque
 	Parameters.User = GetDefault<UTakeRecorderUserSettings>()->Settings;
 	Parameters.Project = GetDefault<UTakeRecorderProjectSettings>()->Settings;
 
-#if WITH_EDITOR
 	FProcessRecordedTimeParams RecordedTimeParams = UE::TakeRecorderActorSource::Private::GetTimecodeRecordingParameters();
+#if WITH_EDITOR
 	if (UTakeMetaData* TakeMetaData = InSequence->FindMetaData<UTakeMetaData>())
 	{
 		RecordedTimeParams.Slate = FString::Printf(TEXT("%s_%d"), *TakeMetaData->GetSlate(), TakeMetaData->GetTakeNumber());
@@ -1058,9 +1501,7 @@ void UTakeRecorderActorSource::PostProcessTrackRecorders(ULevelSequence* InSeque
 			
 			if (Parameters.Project.bRecordTimecode)
 			{
-			#if WITH_EDITOR
 				AnimationTrackRecorder->ProcessRecordedTimes(RecordedTimeParams);
-			#endif // WITH_EDITOR
 			}
 		}
 	}
@@ -1112,7 +1553,10 @@ bool UTakeRecorderActorSource::EnsureObjectTemplateHasComponent(UActorComponent*
 	// is added and removed multiple times at runtime if they don't all end up with unique names but is pretty straightforward logic for now.
 	FString NewComponentRelativePath = InComponent->GetFullName(InComponent->GetTypedOuter<AActor>());
 
-	AActor* DestinationActor = GetRecordToPossessable() ? Target->GetClass()->GetDefaultObject<AActor>() : CachedObjectTemplate.Get();
+	// Sequencer actors are recorded via the possessable path (bTargetIsSequencerActor), so treat them
+	// the same as true possessables: compare against the CDO rather than the spawnable template.
+	// The spawnable template lives in the source sequence and must not be modified during recording.
+	AActor* DestinationActor = (GetRecordToPossessable()) ? Target->GetClass()->GetDefaultObject<AActor>() : CachedObjectTemplate.Get();
 	check(DestinationActor);
 
 	TInlineComponentArray<UActorComponent*> AllChildren;
@@ -1142,7 +1586,8 @@ bool UTakeRecorderActorSource::EnsureObjectTemplateHasComponent(UActorComponent*
 		return false;
 	}
 
-	// Possessables can't have objects dynamically added so if this is a new object and they don't have them, warn the user.
+	// Possessables (and sequencer actors on the possessable path) can't have objects dynamically
+	// added so if this is a new object and they don't have them, warn the user.
 	if (GetRecordToPossessable())
 	{
 		UE_LOGF(LogTakesCore, Warning, "Actor %ls had dynamically added component at runtime (%ls) but this cannot be saved because we are recording to a possessable, component binding will be broken!",
@@ -1220,17 +1665,29 @@ void UTakeRecorderActorSource::PostEditChangeProperty(FPropertyChangedEvent& Pro
 
 	if (PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UTakeRecorderActorSource, Target))
 	{
-		TrackTint = FColor(67, 148, 135);
-		AActor* TargetActor = Target.Get();
-		if (TargetActor && TargetActor->GetComponentByClass(UCameraComponent::StaticClass()))
-		{
-			TrackTint = FColor(148, 67, 108);
-		}
-
-		// Whenever the actor to record changes we need to rebuild the recorded property map as it
-		// displays all possible properties/components to record for the current actor class.
-		RebuildRecordedPropertyMap();
+		SetSourceActor(Target);
 	}
+}
+
+void UTakeRecorderActorSource::PostEditUndo()
+{
+	Super::PostEditUndo();
+	UpdateCachedNumberOfRecordedProperties();
+}
+#endif // WITH_EDITOR
+
+void UTakeRecorderActorSource::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (bRecordParentHierarchy)
+	{
+		SetAttachRecordBehaviour(ETakeRecorderAttachRecordBehaviour::Hierarchy);
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
 }
 
 void UTakeRecorderActorSource::PostDuplicate(bool bDuplicateForPIE)
@@ -1241,14 +1698,33 @@ void UTakeRecorderActorSource::PostDuplicate(bool bDuplicateForPIE)
 	// This has to be done after the constructor as the Property Map hasn't been deserialized
 	// by that point.
 	UpdateCachedNumberOfRecordedProperties();
+
+	// NOTE: No ticker registration here. DuplicateObject calls PostInitProperties before
+	// PostDuplicate, so the recovery ticker is already registered by the time we reach this
+	// function. Registering again would leak the first handle and create a double-tick.
 }
 
-void UTakeRecorderActorSource::PostEditUndo()
+void UTakeRecorderActorSource::PostInitProperties()
 {
-	Super::PostEditUndo();
-	UpdateCachedNumberOfRecordedProperties();
-}
+	Super::PostInitProperties();
+#if WITH_EDITOR
+	if (!IsTemplate())
+	{
+		// Start a per-tick recovery check as a robust way to handle actor source recovery.
+		RecoveryTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+			FTickerDelegate::CreateUObject(this, &UTakeRecorderActorSource::TickRecovery)
+		);
+	}
 #endif // WITH_EDITOR
+}
+
+void UTakeRecorderActorSource::BeginDestroy()
+{
+#if WITH_EDITOR
+	FTSTicker::GetCoreTicker().RemoveTicker(RecoveryTickerHandle);
+#endif
+	Super::BeginDestroy();
+}
 
 void UTakeRecorderActorSource::RebuildRecordedPropertyMap()
 {
@@ -1455,6 +1931,20 @@ void UTakeRecorderActorSource::UpdateCachedNumberOfRecordedProperties()
 	}
 }
 
+ETakeRecorderAttachRecordBehaviour UTakeRecorderActorSource::ResolveAttachRecordBehaviour() const
+{
+	return AttachRecordBehaviour == ETakeRecorderAttachRecordBehaviour::ProjectDefault
+		? GetDefault<UTakeRecorderProjectSettings>()->Settings.AttachRecordBehaviour
+		: AttachRecordBehaviour;
+}
+
+ETakeRecorderSpawnableOverwriteBehavior UTakeRecorderActorSource::ResolveSpawnableOverwriteBehaviour() const
+{
+	return SpawnableOverwriteBehavior == ETakeRecorderSpawnableOverwriteBehavior::ProjectDefault
+		? GetDefault<UTakeRecorderProjectSettings>()->Settings.SpawnableOverwriteBehavior
+		: SpawnableOverwriteBehavior;
+}
+
 const FSlateBrush* UTakeRecorderActorSource::GetDisplayIconImpl() const
 {
 	AActor* TargetActor = Target.Get();
@@ -1575,6 +2065,18 @@ void UTakeRecorderActorSource::CleanExistingDataFromSequence(const FGuid& ForGui
 		// Check to see if there is a Possessable in this sequence with the specified Guid and remove their old data if needed.
 		// Removing the Possessable will remove their bindings which will remove the associated tracks and their data as well.
 		UMovieScene* MovieScene = InSequence.GetMovieScene();
+
+	#if WITH_EDITOR
+		// Remove the binding for any folder if found to prevent invalid bindings left in folders
+		for (UMovieSceneFolder* RootFolder : MovieScene->GetRootFolders())
+		{
+			if (UMovieSceneFolder* ContainingFolder = RootFolder->FindFolderContaining(ForGuid))
+			{
+				ContainingFolder->RemoveChildObjectBinding(ForGuid);
+				break;
+			}
+		}
+	#endif // WITH_EDITOR
 
 		TArray<FGuid> OutChildGuids;
 		GetChildBindings(MovieScene, ForGuid, OutChildGuids);
@@ -1884,6 +2386,7 @@ FTrackRecorderSettings UTakeRecorderActorSource::GetTrackRecorderSettings() cons
 	TrackRecorderSettings.bRemoveRedundantTracks = Parameters.User.bRemoveRedundantTracks;
 	TrackRecorderSettings.bSaveRecordedAssets = bShouldSavedRecordedAssets;
 	TrackRecorderSettings.ReduceKeysTolerance = Parameters.User.ReduceKeysTolerance;
+	TrackRecorderSettings.AttachRecordBehaviour = ResolveAttachRecordBehaviour();
 
 	TrackRecorderSettings.DefaultTracks = Parameters.Project.DefaultTracks;
 	TrackRecorderSettings.IncludeAnimationNames = IncludeAnimationNames;
@@ -1913,13 +2416,17 @@ bool UTakeRecorderActorSource::OverwriteExistingTrackData() const
 {
 	const UTakeRecorderSubsystem* TakeRecorderSubsystem = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>();
 	check(TakeRecorderSubsystem);
-	if (!TakeRecorderSubsystem->IsRecordingUsingExistingSequence() || GetRecordToPossessable())
+
+	// Sequencer-managed actors (spawnables or possessables with the SequencerActor tag) are
+	// recorded via the possessable path, but should respect SpawnableOverwriteBehavior rather
+	// than always overwriting. Only short-circuit to true for true (non-Sequencer) possessables.
+	const bool bIsTruePossessable = GetRecordToPossessable() && !bTargetIsSequencerActor;
+	if ((!TakeRecorderSubsystem->IsRecordingUsingExistingSequence() || bIsTruePossessable) && !bTargetIsSequencerActor)
 	{
 		// If we're creating a completely new recording or using possessables we always want to overwrite.
-		
 		return true;
 	}
-	
+
 	switch (SpawnableOverwriteBehavior)
 	{
 	case ETakeRecorderSpawnableOverwriteBehavior::OverwriteLegacy:
@@ -1929,6 +2436,12 @@ bool UTakeRecorderActorSource::OverwriteExistingTrackData() const
 		return false;
 
 	case ETakeRecorderSpawnableOverwriteBehavior::ProjectDefault:
+		if (bTargetIsSequencerActor)
+		{
+			// For Sequencer-managed actors, the default behavior is to preserve existing track
+			// data. The user must explicitly set OverwriteLegacy to re-record over it.
+			return false;
+		}
 		if (const UTakeRecorderSources* SourcesList = GetTypedOuter<UTakeRecorderSources>())
 		{
 			return SourcesList->GetSettings().SpawnableOverwriteBehavior == ETakeRecorderSpawnableOverwriteBehavior::OverwriteLegacy;
@@ -1942,9 +2455,49 @@ bool UTakeRecorderActorSource::OverwriteExistingTrackData() const
 	return Super::OverwriteExistingTrackData();
 }
 
+bool UTakeRecorderActorSource::SupportsSubsceneForTarget(ULevelSequence* InLevelSequence) const
+{
+	if (!Target.IsValid())
+	{
+		return false;
+	}
+
+	return !UE::TakesCore::FActorSequenceInformation(InLevelSequence, Target.Get()).IsControlledBySequence();
+}
+
+void UTakeRecorderActorSource::SetAttachRecordBehaviour(ETakeRecorderAttachRecordBehaviour InAttachRecordBehaviour)
+{
+	AttachRecordBehaviour = InAttachRecordBehaviour;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	bRecordParentHierarchy = (AttachRecordBehaviour == ETakeRecorderAttachRecordBehaviour::Hierarchy);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void UTakeRecorderActorSource::SetRecordParentHierarchy(bool bValue)
+{
+	SetAttachRecordBehaviour(bValue
+		? ETakeRecorderAttachRecordBehaviour::Hierarchy
+		: ETakeRecorderAttachRecordBehaviour::None);
+}
+
 void UTakeRecorderActorSource::SetSourceActor(TSoftObjectPtr<AActor> InTarget)
 {
 	Target = InTarget;
+
+	TrackTint = FColor(67, 148, 135);
+	if (AActor* Actor = InTarget.Get())
+	{
+	#if WITH_EDITOR
+		CachedActorLabel = Actor->GetActorLabel();
+	#else // WITH_EDITOR
+		CachedActorLabel = Actor->GetName();
+	#endif // WITH_EDITOR
+		bTargetIsSequencerActor = FMovieSceneSpawnableAnnotation::Find(Actor).IsSet();
+		if (Actor->GetComponentByClass(UCameraComponent::StaticClass()))
+		{
+			TrackTint = FColor(148, 67, 108);
+		}
+	}
 
 	// Whenever the actor to record changes we need to rebuild the recorded property map as it
 	// displays all possible properties/components to record for the current actor class.
@@ -1953,6 +2506,12 @@ void UTakeRecorderActorSource::SetSourceActor(TSoftObjectPtr<AActor> InTarget)
 
 bool UTakeRecorderActorSource::GetRecordToPossessable() const
 {
+	// We treat sequencer spawnables as possessables, since sequencer is already managing the spawn.
+	if (bTargetIsSequencerActor)
+	{
+		return true;
+	}
+	
 	if (TargetLevelSequence && !TargetLevelSequence->AllowsSpawnableObjects())
 	{
 		return true;
@@ -2072,6 +2631,12 @@ FString UTakeRecorderActorSource::GetSubsceneAssetName(ULevelSequence* InSequenc
 void UTakeRecorderActorSource::AddContentsToFolder(UMovieSceneFolder* InFolder)
 {
 	InFolder->AddChildObjectBinding(CachedObjectBindingGuid);
+}
+
+bool UTakeRecorderActorSource::ShouldCreateFolderForContents() const
+{
+	// If our target is already driven by a sequence, we dont want to create new folders. Otherwise yes.
+	return !UE::TakesCore::FActorSequenceInformation(GetRootLevelSequence(), Target.Get()).IsControlledBySequence();
 }
 
 UActorRecorderPropertyMap* UTakeRecorderActorSource::GetPropertyMapForComponentRecursive(UActorComponent* InComponent, UActorRecorderPropertyMap* CurrentPropertyMap)

@@ -236,7 +236,7 @@ void UTakeRecorderSources::PreRecordingRecursive(TArray<UTakeRecorderSource*> In
 			// The Sequencer Take system is built around swapping out sub-sequences. If they want to use this system, we create a sub-sequence
 			// for the Source and tell it to write into this sub-sequence instead of the root sequence. We then keep track of which Source
 			// is using which sub-sequence so that we can push the correct sequence for all points of the Source's recording lifecycle.
-			if (Settings.bRecordSourcesIntoSubSequences && Source->SupportsSubscenes())
+			if (Settings.bRecordSourcesIntoSubSequences && Source->SupportsSubscenes() && Source->SupportsSubsceneForTarget(InRootSequence))
 			{
 				const FString BaseSubSequenceTrackName = TakesUtils::SanitizeObjectName(Source->GetSubsceneTrackName(InRootSequence));
 				FString SubSequenceTrackName = BaseSubSequenceTrackName;
@@ -384,11 +384,12 @@ void UTakeRecorderSources::PreRecordingRecursive(TArray<UTakeRecorderSource*> In
 			// so that the Source has had a chance to create any required sections that will go in the folder.
 			if (!Settings.bRecordSourcesIntoSubSequences && bCreateSequencerFolders)
 			{
-				UMovieSceneFolder* Folder = AddFolderForSource(Source, InRootSequence->GetMovieScene());
-
-				// Different sources can create different kinds of tracks so we allow each source to decide how it gets
-				// represented inside the folder.
-				Source->AddContentsToFolder(Folder);
+				if (UMovieSceneFolder* Folder = AddFolderForSource(Source, InRootSequence->GetMovieScene()))
+				{
+					// Different sources can create different kinds of tracks so we allow each source to decide how it gets
+					// represented inside the folder.
+					Source->AddContentsToFolder(Folder);
+				}
 			}
 		}
 	}
@@ -817,6 +818,11 @@ UMovieSceneFolder* UTakeRecorderSources::AddFolderForSource(const UTakeRecorderS
 {
 	check(InSource);
 	check(InMovieScene);
+
+	if (!InSource->ShouldCreateFolderForContents())
+	{
+		return nullptr;
+	}
 
 	// The TakeRecorderSources needs to create Sequencer UI folders to put each Source into so that Sources are not creating
 	// their own folder structures inside of sub-sequences. This folder structure is designed to match the structure in

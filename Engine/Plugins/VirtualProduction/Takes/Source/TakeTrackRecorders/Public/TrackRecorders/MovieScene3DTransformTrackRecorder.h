@@ -22,6 +22,11 @@ struct FActorRecordingSettings;
 
 DECLARE_LOG_CATEGORY_EXTERN(TransformSerialization, Verbose, All);
 
+namespace UE::TakesCore
+{
+class FActorSequenceInformation;
+} // namespace UE::TakesCore
+
 
 class FMovieScene3DTransformTrackRecorderFactory : public IMovieSceneTrackRecorderFactory
 {
@@ -335,6 +340,12 @@ private:
 
 	/**Serializer */
 	FTransformSerializer TransformSerializer;
+
+	/** Active attach parent. Can be nullptr */
+	TWeakObjectPtr<USceneComponent> ActiveAttachParent;
+
+	/** Cached sequence information about the attach parent. */
+	TSharedPtr<class UE::TakesCore::FActorSequenceInformation> AttachParentSequenceInformation;
 };
 
 #undef UE_API

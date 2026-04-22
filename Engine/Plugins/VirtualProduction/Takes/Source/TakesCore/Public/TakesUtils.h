@@ -21,6 +21,11 @@ class UTakeRecorderSource;
 class UWorld;
 class ULevelSequence;
 
+namespace UE::MovieScene
+{
+struct FSharedPlaybackState;
+} // namespace UE::MovieScene
+
 namespace TakesUtils
 {
 	/**
@@ -209,7 +214,11 @@ namespace TakesUtils
 	/* The time at which to record. Taken from the Sequencer global time, otherwise based on timecode */
 	TAKESCORE_API FQualifiedFrameTime GetRecordTime(TSharedPtr<ISequencer> Sequencer, ULevelSequence* SequenceAsset,
 		const FTimecode& TimecodeAtStart, bool bStartAtCurrentTimecode, float TimeDilation = 1.f);
+
+	/** Find the shared playback state from the current Sequencer. This can return nullptr. */
+	TAKESCORE_API TSharedPtr<const UE::MovieScene::FSharedPlaybackState> FindSequencerSharedPlaybackState(ULevelSequence* LevelSequence);
 #endif // WITH_EDITOR
+
 
 	/* The time at which to record, based on timecode */
 	TAKESCORE_API FQualifiedFrameTime GetRecordTime(ULevelSequence* SequenceAsset,
@@ -217,6 +226,9 @@ namespace TakesUtils
 	
 	/** Retrieve an actor guid for moviescene. */
 	TAKESCORE_API FGuid ResolveActorFromSequence(const AActor* InActor, const ULevelSequence* CurrentSequence);
+
+	/** Retrieve an actor guid for the given sequence, providing a shared playback state. This uses the shared playback state as the lookup context for the binding. */
+	TAKESCORE_API FGuid ResolveActorFromSequence(const AActor* InActor, const ULevelSequence* CurrentSequence, TSharedPtr<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState);
 	
 	/** Checks if a source is considered possessable. */
 	TAKESCORE_API bool IsSourcePossessable(const UTakeRecorderSource* InSource);
