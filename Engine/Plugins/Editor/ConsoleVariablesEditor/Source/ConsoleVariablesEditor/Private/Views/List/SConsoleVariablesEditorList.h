@@ -36,6 +36,8 @@ public:
 
 	virtual ~SConsoleVariablesEditorList() override;
 
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
 	TWeakPtr<FConsoleVariablesEditorList> GetListModelPtr()
 	{
 		return ListModelPtr;
@@ -147,6 +149,15 @@ private:
 	
 	TSharedPtr<SCheckBox> RemoveGlobalSearchesButtonPtr;
 	TSharedPtr<SBox> ListBoxContainerPtr;
+
+	// Copy/Paste
+
+	void CopySelectedVariableNames();
+	void CopySelectedNamesAndValues();
+	void CopySelectedValues();
+	void PasteValueToSelectedVariable();
+	void PasteNameAndValue();
+	TSharedPtr<SWidget> OnTreeViewContextMenuOpening();
 
 	//  Tree View Implementation
 
