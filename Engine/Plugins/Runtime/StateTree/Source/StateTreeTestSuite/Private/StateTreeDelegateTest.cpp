@@ -4,8 +4,10 @@
 #include "StateTreeTestBase.h"
 #include "StateTreeTestTypes.h"
 
+#include "StateTreeAsyncExecutionContext.h"
 #include "StateTreeCompilerLog.h"
 #include "StateTreeEditorData.h"
+#include "StateTreeExecutionTypes.h"
 #include "StateTreeCompiler.h"
 #include "Conditions/StateTreeCommonConditions.h"
 
@@ -687,6 +689,587 @@ struct FStateTreeTest_Delegate_DispatcherOnNodeListenerOnTransition : FStateTree
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_Delegate_DispatcherOnNodeListenerOnTransition, "System.StateTree.Delegate.DispatcherOnNodeListenerOnTransition");
+
+
+struct FStateTreeTest_Delegate_CompilerValidation_InvalidSourceType : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+		UStateTreeState& Root = EditorData.AddSubTree(FName("Root"));
+
+		TStateTreeEditorNode<FTestTask_BroadcastDelegate>& SourceTask = Root.AddTask<FTestTask_BroadcastDelegate>(FName("Source"));
+		TStateTreeEditorNode<FTestTask_IntegersOutput>& TargetTask = Root.AddTask<FTestTask_IntegersOutput>(FName("Target"));
+
+		EditorData.AddPropertyBinding(SourceTask, GET_MEMBER_NAME_STRING_CHECKED(FTestTask_BroadcastDelegate_InstanceData, OnTickDelegate), TargetTask, GET_MEMBER_NAME_STRING_CHECKED(FTestTask_IntegersOutput_InstanceData, IntA));
+
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		const bool bResult = Compiler.Compile(StateTree);
+
+		AITEST_FALSE("Compilation should fail for invalid binding type", bResult);
+		AITEST_TRUE("Compiler log should contain errors", Log.ToTokenizedMessages().Num() > 0);
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Delegate_CompilerValidation_InvalidSourceType, "System.StateTree.Delegate.CompilerValidation.InvalidSourceType");
+
+struct FStateTreeTest_Delegate_SelfReferential : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+		UStateTreeState& Root = EditorData.AddSubTree(FName("Root"));
+
+		TStateTreeEditorNode<FTestTask_BroadcastDelegate>& Source = Root.AddTask<FTestTask_BroadcastDelegate>(FName("Source"));
+		TStateTreeEditorNode<FTestTask_RebroadcastDelegate>& Relay = Root.AddTask<FTestTask_RebroadcastDelegate>(FName("Relay"));
+		TStateTreeEditorNode<FTestTask_ListenDelegate>& Listener = Root.AddTask<FTestTask_ListenDelegate>(FName("Listener"));
+
+		EditorData.AddPropertyBinding(Source, GET_MEMBER_NAME_STRING_CHECKED(FTestTask_BroadcastDelegate_InstanceData, OnTickDelegate), Relay, GET_MEMBER_NAME_STRING_CHECKED(FTestTask_RebroadcastDelegate_InstanceData, Listener));
+		EditorData.AddPropertyBinding(Relay, TEXT("Dispatcher"), Listener, GET_MEMBER_NAME_STRING_CHECKED(FTestTask_ListenDelegate_InstanceData, Listener));
+
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		const bool bResult = Compiler.Compile(StateTree);
+		AITEST_TRUE("Self-referential relay should compile", bResult);
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		AITEST_TRUE("Should initialize", Exec.IsValid());
+
+		Exec.Start();
+		Exec.Tick(0.1f);
+		AITEST_TRUE("Listener should be triggered through relay", Exec.Expect(Listener.GetName()));
+		Exec.Stop();
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Delegate_SelfReferential, "System.StateTree.Delegate.SelfReferential");
+
+struct FStateTreeTest_Delegate_CircularBinding : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+		UStateTreeState& Root = EditorData.AddSubTree(FName("Root"));
+
+		TStateTreeEditorNode<FTestTask_BroadcastDelegate>& TaskA = Root.AddTask<FTestTask_BroadcastDelegate>(FName("TaskA"));
+		TStateTreeEditorNode<FTestTask_RebroadcastDelegate>& TaskB = Root.AddTask<FTestTask_RebroadcastDelegate>(FName("TaskB"));
+		TStateTreeEditorNode<FTestTask_RebroadcastDelegate>& TaskC = Root.AddTask<FTestTask_RebroadcastDelegate>(FName("TaskC"));
+
+		EditorData.AddPropertyBinding(TaskA, TEXT("OnTickDelegate"), TaskB, TEXT("Listener"));
+		EditorData.AddPropertyBinding(TaskB, TEXT("Dispatcher"), TaskC, TEXT("Listener"));
+
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		const bool bResult = Compiler.Compile(StateTree);
+		AITEST_TRUE("Circular binding should compile", bResult);
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		AITEST_TRUE("Should execute without infinite loop", Exec.IsValid());
+
+		Exec.Start();
+		Exec.Tick(0.1f);
+		Exec.Tick(0.1f);
+		Exec.Stop();
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Delegate_CircularBinding, "System.StateTree.Delegate.CircularBinding");
+
+struct FStateTreeTest_Delegate_DanglingListener : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+		UStateTreeState& Root = EditorData.AddSubTree(FName("Root"));
+
+		TStateTreeEditorNode<FTestTask_ListenDelegate>& ListenerTask = Root.AddTask<FTestTask_ListenDelegate>(FName("Listener"));
+
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		const bool bResult = Compiler.Compile(StateTree);
+		AITEST_TRUE("Dangling listener should compile (not an error)", bResult);
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		AITEST_TRUE("Should initialize", Exec.IsValid());
+
+		Exec.Start();
+		Exec.Tick(0.1f);
+		AITEST_FALSE("Dangling listener should not trigger", Exec.Expect(ListenerTask.GetName()));
+		Exec.Stop();
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Delegate_DanglingListener, "System.StateTree.Delegate.DanglingListener");
+
+struct FStateTreeTest_Delegate_ManyToMany : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+		UStateTreeState& Root = EditorData.AddSubTree(FName("Root"));
+
+		TArray<TStateTreeEditorNode<FTestTask_BroadcastDelegate>*> Dispatchers;
+		for (int32 i = 0; i < 5; ++i)
+		{
+			Dispatchers.Add(&Root.AddTask<FTestTask_BroadcastDelegate>(*FString::Printf(TEXT("Dispatcher%d"), i)));
+		}
+
+		TArray<TStateTreeEditorNode<FTestTask_ListenDelegate>*> Listeners;
+		for (int32 i = 0; i < 5; ++i)
+		{
+			Listeners.Add(&Root.AddTask<FTestTask_ListenDelegate>(*FString::Printf(TEXT("Listener%d"), i)));
+		}
+
+		for (TStateTreeEditorNode<FTestTask_BroadcastDelegate>* Dispatcher : Dispatchers)
+		{
+			for (TStateTreeEditorNode<FTestTask_ListenDelegate>* Listener : Listeners)
+			{
+				EditorData.AddPropertyBinding(*Dispatcher, GET_MEMBER_NAME_STRING_CHECKED(FTestTask_BroadcastDelegate_InstanceData, OnTickDelegate), *Listener, GET_MEMBER_NAME_STRING_CHECKED(FTestTask_ListenDelegate_InstanceData, Listener));
+			}
+		}
+
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		const bool bResult = Compiler.Compile(StateTree);
+		AITEST_TRUE("Many-to-many binding should compile", bResult);
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		AITEST_TRUE("Should initialize", Exec.IsValid());
+
+		Exec.Start();
+		Exec.Tick(0.1f);
+
+		for (int32 i = 0; i < 5; ++i)
+		{
+			AITEST_TRUE(*FString::Printf(TEXT("Listener%d should be triggered"), i), Exec.Expect(*FString::Printf(TEXT("Listener%d"), i)));
+		}
+
+		Exec.Stop();
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Delegate_ManyToMany, "System.StateTree.Delegate.ManyToMany");
+
+struct FStateTreeTest_Delegate_StressTest_ManyListeners : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+		UStateTreeState& Root = EditorData.AddSubTree(FName("Root"));
+
+		TStateTreeEditorNode<FTestTask_BroadcastDelegate>& Dispatcher = Root.AddTask<FTestTask_BroadcastDelegate>(FName("Dispatcher"));
+
+		const int32 NumListeners = 31;
+		TArray<TStateTreeEditorNode<FTestTask_ListenDelegate>*> Listeners;
+		Listeners.Reserve(NumListeners);
+
+		for (int32 i = 0; i < NumListeners; ++i)
+		{
+			Listeners.Add(&Root.AddTask<FTestTask_ListenDelegate>(*FString::Printf(TEXT("Listener%d"), i)));
+		}
+
+		for (TStateTreeEditorNode<FTestTask_ListenDelegate>* Listener : Listeners)
+		{
+			EditorData.AddPropertyBinding(Dispatcher, GET_MEMBER_NAME_STRING_CHECKED(FTestTask_BroadcastDelegate_InstanceData, OnTickDelegate), *Listener, GET_MEMBER_NAME_STRING_CHECKED(FTestTask_ListenDelegate_InstanceData, Listener));
+		}
+
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		const bool bResult = Compiler.Compile(StateTree);
+		AITEST_TRUE("Stress test: compilation with 31 listeners should succeed", bResult);
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		AITEST_TRUE("Should initialize with 31 listeners", Exec.IsValid());
+
+		Exec.Start();
+		Exec.Tick(0.1f);
+
+		AITEST_TRUE("First listener should be triggered", Exec.Expect(FName("Listener0")));
+		AITEST_TRUE("Last listener should be triggered", Exec.Expect(*FString::Printf(TEXT("Listener%d"), NumListeners - 1)));
+
+		Exec.Stop();
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Delegate_StressTest_ManyListeners, "System.StateTree.Delegate.StressTest.ManyListeners");
+
+struct FStateTreeTest_TaskCompletionDispatcher_Compilation : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+		UStateTreeState& Root = EditorData.AddSubTree(FName("Root"));
+
+		// Add two tasks: one broadcasts on completion, one listens for completion
+		TStateTreeEditorNode<FTestTask_BroadcastDelegate>& ProducerTask = Root.AddTask<FTestTask_BroadcastDelegate>(FName("ProducerTask"));
+		TStateTreeEditorNode<FTestTask_ListenDelegate>& ConsumerTask = Root.AddTask<FTestTask_ListenDelegate>(FName("ConsumerTask"));
+
+		// Compile the state tree
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree);
+			AITEST_TRUE("StateTree should compile successfully", bResult);
+
+			// Verify TaskCompletionDispatchers array was initially empty
+			AITEST_TRUE("TaskCompletionDispatchers should initially be empty", StateTree.GetTaskCompletionDispatchers().Num() == 0);
+		}
+
+		// Add task completion binding from ProducerTask to ConsumerTask.Listener
+		EditorData.EditorBindings.AddTaskCompletionBinding(ProducerTask.GetNodeID(), FPropertyBindingPath(ConsumerTask.GetNodeID(), GET_MEMBER_NAME_CHECKED(FTestTask_ListenDelegate_InstanceData, Listener)), UE::StateTree::ETaskCompletionCondition::Completes);
+
+		// Compile again with the task completion binding
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree);
+			AITEST_TRUE("StateTree should compile successfully with task completion binding", bResult);
+
+			// Test that there is exactly 1 task completion dispatcher
+			AITEST_TRUE("TaskCompletionDispatchers should have exactly 1 dispatcher", StateTree.GetTaskCompletionDispatchers().Num() == 1);
+		}
+
+		// Add a delegate transition
+		FStateTreeTransition& Transition = Root.AddTransition(EStateTreeTransitionTrigger::OnDelegate, EStateTreeTransitionType::GotoState, &Root);
+
+		// Add task completion binding from ProducerTask to the transition's DelegateListener with Succeeds condition
+		// Different condition means a different dispatcher entry
+		EditorData.EditorBindings.AddTaskCompletionBinding(ProducerTask.GetNodeID(), FPropertyBindingPath(Transition.ID, GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelegateListener)), UE::StateTree::ETaskCompletionCondition::Succeeds);
+
+		// Compile again with the additional transition delegate binding (different condition)
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree);
+			AITEST_TRUE("StateTree should compile successfully with transition delegate binding", bResult);
+
+			// Test that there are now 2 task completion dispatchers (one for Completes, one for Succeeds)
+			AITEST_TRUE("TaskCompletionDispatchers should have exactly 2 dispatchers (different conditions)", StateTree.GetTaskCompletionDispatchers().Num() == 2);
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TaskCompletionDispatcher_Compilation, "System.StateTree.TaskCompletionDispatcher.Compilation");
+
+struct FStateTreeTest_TaskCompletionDispatcher_DeterministicGUID : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// Test that the same task + condition produces the same GUID across recompiles
+		UStateTree& StateTree = NewStateTree();
+		TArray<FStateTreeDelegateDispatcher> Dispatchers;
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+			UStateTreeState& Root = EditorData.AddSubTree(FName("Root"));
+			UStateTreeState& State = Root.AddChildState(FName("State1"));
+			TStateTreeEditorNode<FTestTask_BroadcastDelegate>& ProducerTask = State.AddTask<FTestTask_BroadcastDelegate>(FName("ProducerTask"));
+			TStateTreeEditorNode<FTestTask_ListenDelegate>& ConsumerTask = State.AddTask<FTestTask_ListenDelegate>(FName("ConsumerTask"));
+
+			// Add task completion binding from ProducerTask to ConsumerTask.Listener
+			EditorData.EditorBindings.AddTaskCompletionBinding(ProducerTask.GetNodeID(), FPropertyBindingPath(ConsumerTask.GetNodeID(), GET_MEMBER_NAME_CHECKED(FTestTask_ListenDelegate_InstanceData, Listener)), UE::StateTree::ETaskCompletionCondition::Completes);
+
+			// Add a delegate transition
+			FStateTreeTransition& DelegateTransition = State.AddTransition(EStateTreeTransitionTrigger::OnDelegate, EStateTreeTransitionType::GotoState, &Root);
+
+			// Add task completion binding from ProducerTask to the transition's DelegateListener
+			EditorData.EditorBindings.AddTaskCompletionBinding(ProducerTask.GetNodeID(), FPropertyBindingPath(DelegateTransition.ID, GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelegateListener)), UE::StateTree::ETaskCompletionCondition::Completes);
+		}
+
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			Compiler.Compile(StateTree);
+
+			// Fill DispatcherIDs from the first compile
+			for (const UE::StateTree::FTaskCompletionDispatcher& TaskCompletionDispatcher : StateTree.GetTaskCompletionDispatchers())
+			{
+				Dispatchers.Add(TaskCompletionDispatcher.Dispatcher);
+			}
+		}
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			Compiler.Compile(StateTree);
+
+			// Test that DispatcherIDs match across recompiles (deterministic GUIDs)
+			const TConstArrayView<UE::StateTree::FTaskCompletionDispatcher> RecompiledDispatchers = StateTree.GetTaskCompletionDispatchers();
+			AITEST_TRUE("Dispatcher count should match", Dispatchers.Num() == RecompiledDispatchers.Num());
+			for (int32 Index = 0; Index < Dispatchers.Num() && Index < RecompiledDispatchers.Num(); ++Index)
+			{
+				AITEST_TRUE(FString::Printf(TEXT("Dispatcher %d GUID should be deterministic"), Index), Dispatchers[Index] == RecompiledDispatchers[Index].Dispatcher);
+			}
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TaskCompletionDispatcher_DeterministicGUID, "System.StateTree.TaskCompletionDispatcher.DeterministicGUID");
+
+struct FStateTreeTest_TaskCompletionDispatcher_MultipleListeners : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+		UStateTreeState& Root = EditorData.AddSubTree(FName("Root"));
+
+		// Add producer and multiple consumers
+		TStateTreeEditorNode<FTestTask_BroadcastDelegate>& ProducerTask = Root.AddTask<FTestTask_BroadcastDelegate>(FName("ProducerTask"));
+		TStateTreeEditorNode<FTestTask_ListenDelegate>& ConsumerTask1 = Root.AddTask<FTestTask_ListenDelegate>(FName("ConsumerTask1"));
+		TStateTreeEditorNode<FTestTask_ListenDelegate>& ConsumerTask2 = Root.AddTask<FTestTask_ListenDelegate>(FName("ConsumerTask2"));
+		TStateTreeEditorNode<FTestTask_ListenDelegate>& ConsumerTask3 = Root.AddTask<FTestTask_ListenDelegate>(FName("ConsumerTask3"));
+
+		// Add task completion bindings from ProducerTask to consumers with same condition
+		// This tests that multiple binding targets to the same task share the same dispatcher
+		EditorData.EditorBindings.AddTaskCompletionBinding(ProducerTask.GetNodeID(), FPropertyBindingPath(ConsumerTask1.ID, GET_MEMBER_NAME_CHECKED(FTestTask_ListenDelegate_InstanceData, Listener)), UE::StateTree::ETaskCompletionCondition::Completes);
+		EditorData.EditorBindings.AddTaskCompletionBinding(ProducerTask.GetNodeID(), FPropertyBindingPath(ConsumerTask2.ID, GET_MEMBER_NAME_CHECKED(FTestTask_ListenDelegate_InstanceData, Listener)), UE::StateTree::ETaskCompletionCondition::Completes);
+
+		// Add binding with different condition
+		EditorData.EditorBindings.AddTaskCompletionBinding(ProducerTask.GetNodeID(), FPropertyBindingPath(ConsumerTask3.ID, GET_MEMBER_NAME_CHECKED(FTestTask_ListenDelegate_InstanceData, Listener)), UE::StateTree::ETaskCompletionCondition::Fails);
+
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		const bool bResult = Compiler.Compile(StateTree);
+		AITEST_TRUE("StateTree should compile with multiple listeners", bResult);
+
+		// Should have exactly 2 TaskCompletionDispatchers (one for Completes, one for Fails)
+		AITEST_TRUE("TaskCompletionDispatchers should have exactly 2 dispatchers (different conditions)", StateTree.GetTaskCompletionDispatchers().Num() == 2);
+		
+		// Find the compiled FTestTask_ListenDelegate. There should be 3 of them, one for each consumer task.
+		TArray<FStateTreeDelegateDispatcher, TInlineAllocator<3>> CompiledDispatchers;
+		TArray<FStateTreeDelegateListener, TInlineAllocator<3>> CompiledListeners;
+		for (const FConstStructView Node : StateTree.GetNodes())
+		{
+			if (const FTestTask_ListenDelegate* ListenDelegate = Node.GetPtr<const FTestTask_ListenDelegate>())
+			{
+				if (ListenDelegate->InstanceTemplateIndex.IsValid())
+				{
+					const FConstStructView InstanceDataView = StateTree.GetDefaultInstanceData().GetStruct(ListenDelegate->InstanceTemplateIndex.Get());
+					if (const FTestTask_ListenDelegate_InstanceData* InstanceData = InstanceDataView.GetPtr<const FTestTask_ListenDelegate_InstanceData>())
+					{
+						CompiledListeners.Add(InstanceData->Listener);
+						CompiledDispatchers.AddUnique(InstanceData->Listener.GetDispatcher());
+					}
+				}
+			}
+		}
+
+		for (const FCompactStateTreeState& State : StateTree.GetStates())
+		{
+			const int32 TransitionEnd = State.TransitionsBegin + State.TransitionsNum;
+			for (int32 TransitionIndex = State.TransitionsBegin; TransitionIndex < TransitionEnd; ++TransitionIndex)
+			{
+				if (const FCompactStateTransition* Transition = StateTree.GetTransitionFromIndex(FStateTreeIndex16(TransitionIndex)))
+				{
+					if (Transition->Trigger == EStateTreeTransitionTrigger::OnDelegate
+						&& Transition->RequiredDelegateDispatcher.IsValid())
+					{
+						CompiledDispatchers.AddUnique(Transition->RequiredDelegateDispatcher);
+					}
+				}
+			}
+		}
+
+		AITEST_EQUAL(TEXT("Incorrect number of compiled FStateTreeDelegateDispatcher."), CompiledDispatchers.Num(), 2);
+		AITEST_EQUAL(TEXT("Incorrect number of compiled FStateTreeDelegateListener."), CompiledListeners.Num(), 3);
+
+		for (const UE::StateTree::FTaskCompletionDispatcher& CompletionDispatcher : StateTree.GetTaskCompletionDispatchers())
+		{
+			CompiledDispatchers.RemoveSingleSwap(CompletionDispatcher.Dispatcher);
+		}
+		AITEST_EQUAL(TEXT("GetTaskCompletionDispatchers do not matches with the discovered FStateTreeDelegateDispatcher."), CompiledDispatchers.Num(), 0);
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TaskCompletionDispatcher_MultipleListeners, "System.StateTree.TaskCompletionDispatcher.MultipleListeners");
+
+/**
+ * Test that listener bound to a producer task's completion dispatcher is correctly triggered when the producer task completes during execution.
+ * and that the listener's completion callback is executed properly.
+ */ 
+struct FStateTreeTest_TaskCompletionDispatcher_ExecutionOnCompletion : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// Integration test: Verify task completion dispatcher broadcasts listener when task completes
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+		UStateTreeState& Root = EditorData.AddSubTree("Root");
+		UStateTreeState& State1 = Root.AddChildState("State1");
+		UStateTreeState& State2 = Root.AddChildState("State2");
+		UStateTreeState& State3 = Root.AddChildState("State3");
+
+		bool bState1ConsumerTriggered = false;
+
+		// Add tasks
+		TStateTreeEditorNode<FTestTask_Stand>& State1ProducerTask = State1.AddTask<FTestTask_Stand>("State1Producer");
+		TStateTreeEditorNode<FTestTask_CustomFuncOnDelegate>& State1ConsumerTask = State1.AddTask<FTestTask_CustomFuncOnDelegate>("State1Consumer");
+		State1ConsumerTask.GetNode().CustomFunc = [&bState1ConsumerTriggered](const FStateTreeWeakExecutionContext& WeakContext, FStateTreeDelegateListener Listener)
+			{
+				bState1ConsumerTriggered = true;
+				WeakContext.FinishTask(EStateTreeFinishTaskType::Succeeded);
+			};
+		TStateTreeEditorNode<FTestTask_Stand>& State2ProducerTask = State2.AddTask<FTestTask_Stand>("State2Producer");
+		TStateTreeEditorNode<FTestTask_PrintValue>& State3Task1 = State3.AddTask<FTestTask_PrintValue>("State3Task1");
+
+		// Bind consumer listener to producer task's completion event via task completion dispatcher
+		FStateTreeTransition& State1Transition = State1.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &State2);
+		EditorData.EditorBindings.AddTaskCompletionBinding(State1ProducerTask.GetNodeID(), FPropertyBindingPath(State1ConsumerTask.ID, GET_MEMBER_NAME_CHECKED(FTestTask_ListenDelegate_InstanceData, Listener)), UE::StateTree::ETaskCompletionCondition::Completes);
+
+		FStateTreeTransition& State2Transition = State2.AddTransition(EStateTreeTransitionTrigger::OnDelegate, EStateTreeTransitionType::GotoState, &State3);
+		EditorData.EditorBindings.AddTaskCompletionBinding(State2ProducerTask.GetNodeID(), FPropertyBindingPath(State2Transition.ID, GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelegateListener)), UE::StateTree::ETaskCompletionCondition::Completes);
+
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		const bool bResult = Compiler.Compile(StateTree);
+		AITEST_TRUE("StateTree should compile successfully", bResult);
+
+		// Verify task completion dispatcher was created
+		AITEST_TRUE("Task completion dispatcher should be created", StateTree.GetTaskCompletionDispatchers().Num() == 2);
+
+		// Execute the state tree
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		const bool bInitSucceeded = Exec.IsValid();
+		AITEST_TRUE("StateTree should initialize", bInitSucceeded);
+
+		// Start execution - should be in Root and State1
+		Exec.Start();
+		AITEST_TRUE("Expected [Root, State1] to be active", Exec.ExpectInActiveStates("Root", "State1"));
+		AITEST_FALSE("bState1ConsumerTriggered should be false before tick", bState1ConsumerTriggered);
+		Exec.LogClear();
+
+		// Tick once - State1 producer completes, triggers consumer, should transition to State2
+		Exec.Tick(0.1f);
+		AITEST_TRUE("Expected [Root, State2] to be active", Exec.ExpectInActiveStates("Root", "State2"));
+		AITEST_TRUE("bState1ConsumerTriggered should be true after tick", bState1ConsumerTriggered);
+		bState1ConsumerTriggered = false;
+		Exec.LogClear();
+
+		// Tick again - should transition to State3
+		Exec.Tick(0.1f);
+		AITEST_TRUE("Expected [Root, State3] to be active", Exec.ExpectInActiveStates("Root", "State3"));
+		AITEST_FALSE("bState1ConsumerTriggered should be false", bState1ConsumerTriggered);
+		Exec.LogClear();
+
+		Exec.Stop();
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TaskCompletionDispatcher_ExecutionOnCompletion, "System.StateTree.TaskCompletionDispatcher.ExecutionOnCompletion");
+
+struct FStateTreeTest_TaskCompletionDispatcher_SucceedsCondition : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+		UStateTreeState& Root = EditorData.AddSubTree(FName("Root"));
+
+		TStateTreeEditorNode<FTestTask_Stand>& ProducerTask = Root.AddTask<FTestTask_Stand>(FName("ProducerTask"));
+		ProducerTask.GetNode().TickCompletionResult = EStateTreeRunStatus::Succeeded;
+
+		TStateTreeEditorNode<FTestTask_ListenDelegate>& ConsumerSucceeds = Root.AddTask<FTestTask_ListenDelegate>(FName("ConsumerSucceeds"));
+		TStateTreeEditorNode<FTestTask_ListenDelegate>& ConsumerFails = Root.AddTask<FTestTask_ListenDelegate>(FName("ConsumerFails"));
+		TStateTreeEditorNode<FTestTask_ListenDelegate>& ConsumerFailsSecond = Root.AddTask<FTestTask_ListenDelegate>(FName("ConsumerFailsSecond"));
+
+		EditorData.EditorBindings.AddTaskCompletionBinding(ProducerTask.GetNodeID(), FPropertyBindingPath(ConsumerSucceeds.ID, GET_MEMBER_NAME_CHECKED(FTestTask_ListenDelegate_InstanceData, Listener)), UE::StateTree::ETaskCompletionCondition::Succeeds);
+		EditorData.EditorBindings.AddTaskCompletionBinding(ProducerTask.GetNodeID(), FPropertyBindingPath(ConsumerFails.ID, GET_MEMBER_NAME_CHECKED(FTestTask_ListenDelegate_InstanceData, Listener)), UE::StateTree::ETaskCompletionCondition::Fails);
+		EditorData.EditorBindings.AddTaskCompletionBinding(ProducerTask.GetNodeID(), FPropertyBindingPath(ConsumerFailsSecond.ID, GET_MEMBER_NAME_CHECKED(FTestTask_ListenDelegate_InstanceData, Listener)), UE::StateTree::ETaskCompletionCondition::Fails);
+
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		const bool bResult = Compiler.Compile(StateTree);
+		AITEST_TRUE("StateTree should compile with Succeeds and Fails conditions", bResult);
+
+		AITEST_TRUE("TaskCompletionDispatchers should have exactly 2 dispatchers (Succeeds and Fails)", StateTree.GetTaskCompletionDispatchers().Num() == 2);
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		AITEST_TRUE("StateTree should initialize", Exec.IsValid());
+
+		Exec.Start();
+		Exec.LogClear();
+
+		Exec.Tick(0.1f);
+		AITEST_TRUE(TEXT("ConsumerSucceeds should be triggered once."), Exec.Expect(ConsumerSucceeds.GetName(), *FString::Printf(TEXT("OnDelegate%d"), 1)));
+		AITEST_FALSE(TEXT("ConsumerFails shouldn't be triggered."), Exec.Expect(ConsumerFails.GetName(), *FString::Printf(TEXT("OnDelegate%d"), 1)));
+		AITEST_FALSE(TEXT("ConsumerFailsSecond shouldn't be triggered."), Exec.Expect(ConsumerFailsSecond.GetName(), *FString::Printf(TEXT("OnDelegate%d"), 1)));
+		Exec.LogClear();
+
+		Exec.Stop();
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TaskCompletionDispatcher_SucceedsCondition, "System.StateTree.TaskCompletionDispatcher.SucceedsCondition");
+
+struct FStateTreeTest_TaskCompletionDispatcher_FailsCondition : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+		UStateTreeState& Root = EditorData.AddSubTree(FName("Root"));
+
+		TStateTreeEditorNode<FTestTask_Stand>& ProducerTask = Root.AddTask<FTestTask_Stand>(FName("ProducerTask"));
+		ProducerTask.GetNode().TickCompletionResult = EStateTreeRunStatus::Failed;
+
+		TStateTreeEditorNode<FTestTask_ListenDelegate>& ConsumerSucceeds = Root.AddTask<FTestTask_ListenDelegate>(FName("ConsumerSucceeds"));
+		TStateTreeEditorNode<FTestTask_ListenDelegate>& ConsumerFails = Root.AddTask<FTestTask_ListenDelegate>(FName("ConsumerFails"));
+		TStateTreeEditorNode<FTestTask_ListenDelegate>& ConsumerFailsSecond = Root.AddTask<FTestTask_ListenDelegate>(FName("ConsumerFailsSecond"));
+
+		EditorData.EditorBindings.AddTaskCompletionBinding(ProducerTask.GetNodeID(), FPropertyBindingPath(ConsumerSucceeds.ID, GET_MEMBER_NAME_CHECKED(FTestTask_ListenDelegate_InstanceData, Listener)), UE::StateTree::ETaskCompletionCondition::Succeeds);
+		EditorData.EditorBindings.AddTaskCompletionBinding(ProducerTask.GetNodeID(), FPropertyBindingPath(ConsumerFails.ID, GET_MEMBER_NAME_CHECKED(FTestTask_ListenDelegate_InstanceData, Listener)), UE::StateTree::ETaskCompletionCondition::Fails);
+		EditorData.EditorBindings.AddTaskCompletionBinding(ProducerTask.GetNodeID(), FPropertyBindingPath(ConsumerFailsSecond.ID, GET_MEMBER_NAME_CHECKED(FTestTask_ListenDelegate_InstanceData, Listener)), UE::StateTree::ETaskCompletionCondition::Fails);
+
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		const bool bResult = Compiler.Compile(StateTree);
+		AITEST_TRUE("StateTree should compile with Succeeds and Fails conditions", bResult);
+
+		AITEST_TRUE("TaskCompletionDispatchers should have exactly 2 dispatchers (Succeeds and Fails)", StateTree.GetTaskCompletionDispatchers().Num() == 2);
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		AITEST_TRUE("StateTree should initialize", Exec.IsValid());
+
+		Exec.Start();
+		Exec.LogClear();
+
+		Exec.Tick(0.1f);
+		AITEST_FALSE(TEXT("ConsumerSucceeds shouldn't be triggered."), Exec.Expect(ConsumerSucceeds.GetName(), *FString::Printf(TEXT("OnDelegate%d"), 1)));
+		AITEST_TRUE(TEXT("ConsumerFails should be triggered once."), Exec.Expect(ConsumerFails.GetName(), *FString::Printf(TEXT("OnDelegate%d"), 1)));
+		AITEST_TRUE(TEXT("ConsumerFailsSecond should be triggered once."), Exec.Expect(ConsumerFailsSecond.GetName(), *FString::Printf(TEXT("OnDelegate%d"), 1)));
+		Exec.LogClear();
+
+		Exec.Stop();
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TaskCompletionDispatcher_FailsCondition, "System.StateTree.TaskCompletionDispatcher.FailsCondition");
+
 } // namespace UE::StateTree::Tests
 
 UE_ENABLE_OPTIMIZATION_SHIP

@@ -60,6 +60,22 @@ const FStateTreePropertyPathBinding* FStateTreeEditorPropertyBindings::AddOutput
 	return nullptr;
 }
 
+const FStateTreePropertyPathBinding* FStateTreeEditorPropertyBindings::AddTaskCompletionBinding(const FGuid& InSourceTask
+	, const FPropertyBindingPath& InTargetPath
+	, const UE::StateTree::ETaskCompletionCondition Completion)
+{
+	if (FStateTreePropertyPathBinding* AddedBinding = static_cast<FStateTreePropertyPathBinding*>(AddBindingInternal(FPropertyBindingPath(InSourceTask), InTargetPath)))
+	{
+		AddedBinding->SetCompletionBinding(Completion);
+
+		UpdateSegmentsForNewlyAddedBinding(*AddedBinding);
+
+		return AddedBinding;
+	}
+
+	return nullptr;
+}
+
 bool FStateTreeEditorPropertyBindings::IsDependentOn(TConstArrayView<UStruct*> InStructsDependedOn) const
 {
 	for (const UStruct* Struct : InStructsDependedOn)

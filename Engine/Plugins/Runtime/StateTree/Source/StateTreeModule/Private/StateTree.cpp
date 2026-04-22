@@ -322,6 +322,7 @@ void UStateTree::ResetCompiled()
 	ContextDataDescs.Reset();
 	PropertyBindings.Reset();
 	PropertyFunctionEvaluationScopeMemoryRequirements.Reset();
+	TaskCompletionDispatchers.Reset();
 	Extensions.Reset();
 	Parameters.Reset();
 	ParameterDataType = EStateTreeParameterDataType::GlobalParameterData;
@@ -1658,6 +1659,22 @@ FString UStateTree::DebugInternalLayoutAsString() const
 #if WITH_PROPERTYBINDINGUTILS_DEBUG
 	DebugString << PropertyBindings.DebugAsString();
 #endif
+
+	// Task Completion Dispatchers
+	DebugString.Appendf(TEXT("\nTask Completion Dispatchers(%d)\n"), TaskCompletionDispatchers.Num());
+	if (TaskCompletionDispatchers.Num())
+	{
+		DebugString.Appendf(TEXT("  [ (Idx) | %15s | %-30s ]\n"),
+			TEXT("Task Node Idx"), TEXT("Condition"));
+		for (int32 Index = 0; Index < TaskCompletionDispatchers.Num(); ++Index)
+		{
+			const UE::StateTree::FTaskCompletionDispatcher& Dispatcher = TaskCompletionDispatchers[Index];
+			DebugString.Appendf(TEXT("  | (%3d) | %15d | %-30s |\n"),
+				Index,
+				Dispatcher.TaskNodeIndex.Get(),
+				*UEnum::GetDisplayValueAsText(Dispatcher.Condition).ToString());
+		}
+	}
 
 	// Frames
 	DebugString.Appendf(TEXT("\nFrames(%d)\n"), Frames.Num());

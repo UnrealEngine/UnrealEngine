@@ -569,6 +569,8 @@ bool FStateTreeCompiler::CompileInternalImpl()
 	}
 	StateTree->NumContextData = static_cast<uint16>(ContextDataIndex);
 
+	GatherBindingSources();
+
 	if (!CreateStates())
 	{
 		return FailCompilation(UStateTree::ECompileStatus::Internal);
@@ -615,6 +617,11 @@ bool FStateTreeCompiler::CompileInternalImpl()
 	StateTree->SharedInstanceData.Init(*StateTree, SharedInstanceStructs, FStateTreeInstanceData::FAddArgs{ .bDuplicateWrappedObject = false });
 	StateTree->DefaultEvaluationScopeInstanceData.Init(StateTree, EvaluationScopeStructs, UE::StateTree::InstanceData::FInstanceContainer::FAddArgs{ .bDuplicateWrappedObject = false });
 	StateTree->DefaultExecutionRuntimeData.Init(StateTree, ExecutionRuntimeStructs, UE::StateTree::InstanceData::FInstanceContainer::FAddArgs{ .bDuplicateWrappedObject = false });
+
+	if (!CreateTaskCompletionDispatchers())
+	{
+		return FailCompilation(UStateTree::ECompileStatus::Internal);
+	}
 
 	// Store the new compiled dispatchers.
 	EditorData->CompiledDispatchers = BindingsCompiler.GetCompiledDelegateDispatchers();
@@ -724,6 +731,22 @@ UStateTreeState* FStateTreeCompiler::GetState(const FGuid& StateID) const
 	}
 
 	return SourceStates[*Idx];
+}
+
+void FStateTreeCompiler::GatherBindingSources()
+{
+	check(EditorData);
+
+	// Build the list of all the binding sources. Allow the compiler to know if a struct is used when compiling it by a child state (not yet fully compiled).
+	for (const FPropertyBindingBinding& BindingIt : EditorData->EditorBindings.GetBindings())
+	{
+		const FStateTreePropertyPathBinding& Binding = static_cast<const FStateTreePropertyPathBinding&>(BindingIt);
+		const FGuid SourceStructID = Binding.GetSourcePath().GetStructID();
+		if (Binding.IsTaskCompletionBinding())
+		{
+			TaskCompletionDispatcherIDs.Add(SourceStructID);
+		}
+	}
 }
 
 bool FStateTreeCompiler::CreateParameters()
@@ -1577,7 +1600,7 @@ bool FStateTreeCompiler::CreateStateTransitions()
 			{
 				FPropertyBindingPath DelegateBindingPath(Transition.ID, GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelegateListener));
 
-				const FPropertyBindingBinding* Binding = EditorData->EditorBindings.FindBinding(DelegateBindingPath);
+				const FStateTreePropertyPathBinding* Binding = static_cast<const FStateTreePropertyPathBinding*>(EditorData->EditorBindings.FindBinding(DelegateBindingPath));
 
 				if (Binding == nullptr)
 				{
@@ -1588,7 +1611,7 @@ bool FStateTreeCompiler::CreateStateTransitions()
 					continue;
 				}
 
-				CompactTransition.RequiredDelegateDispatcher = BindingsCompiler.GetDispatcherFromPath(Binding->GetSourcePath());
+				CompactTransition.RequiredDelegateDispatcher = BindingsCompiler.GetDispatcherFromBinding(*Binding);
 				if (!CompactTransition.RequiredDelegateDispatcher.IsValid())
 				{
 					bTransitionSucceeded = false;
@@ -1875,6 +1898,16 @@ bool FStateTreeCompiler::CreateBindingsForNodes(TConstArrayView<FStateTreeEditor
 					{
 						bSucceeded = false;
 						continue;
+					}
+				}
+
+				// CreateBindingsForStruct Compile the regular FStateTreeDelegateDispatcher. Task completion delegate dispatchers need to be processed separately.
+				if (TaskCompletionDispatcherIDs.Contains(EditorNode.GetNodeID()))
+				{
+					const FStateTreeBindableStructDesc& TargetStruct = *BindableNodeStruct;
+					if (!BindingsCompiler.CompileTaskCompletionDelegateDispatchers(TargetStruct, EditorData->EditorBindings.GetBindings()))
+					{
+						return false;
 					}
 				}
 			}
@@ -2216,6 +2249,53 @@ TOptional<FStateTreeDataView> FStateTreeCompiler::CreateNodeInstanceData(const F
 	return TOptional<FStateTreeDataView>(InstanceDataView);
 }
 
+bool FStateTreeCompiler::CreateTaskCompletionDispatchers()
+{
+	// Transform the compiled version into the asset version.
+	bool bTransitionSucceeded = true;
+	for (const FStateTreePropertyBindingCompiler::FTaskCompletionDispatcher& Info : BindingsCompiler.GetCompiledTaskCompletionDispatchers())
+	{
+		if (const int32* NodeIndexPtr = IDToNode.Find(Info.TaskNodeID))
+		{
+			const int32 TaskIndex = *NodeIndexPtr;
+			if (!StateTree->Nodes.IsValidIndex(TaskIndex))
+			{
+				Log.Reportf(EMessageSeverity::Error, TEXT("Internal error. A task completion delegate dispatcher index is invalid. (%d)"), TaskIndex);
+				bTransitionSucceeded = false;
+				continue;
+			}
+
+			FStateTreeTaskBase* Task = StateTree->Nodes[TaskIndex].GetPtr<FStateTreeTaskBase>();
+			if (Task == nullptr)
+			{
+				Log.Reportf(EMessageSeverity::Error, TEXT("Internal error. A task completion delegate dispatcher index is not a task. (%d)"), TaskIndex);
+				bTransitionSucceeded = false;
+				continue;
+			}
+			Task->bHasTaskCompletionDelegateDispatcher = true;
+
+			if (!Info.Dispatcher.IsValid())
+			{
+				Log.Reportf(EMessageSeverity::Error, TEXT("Internal error. A task completion delegate dispatcher is invalid. (%d)"), TaskIndex);
+				bTransitionSucceeded = false;
+				continue;
+			}
+
+			UE::StateTree::FTaskCompletionDispatcher CompiledDispatcher;
+			CompiledDispatcher.TaskNodeIndex = FStateTreeIndex16(TaskIndex);
+			CompiledDispatcher.Condition = Info.Condition;
+			CompiledDispatcher.Dispatcher = Info.Dispatcher;
+			StateTree->TaskCompletionDispatchers.Add(CompiledDispatcher);
+		}
+		else
+		{
+			Log.Reportf(EMessageSeverity::Error, TEXT("Internal error. Failed to resolve task node GUID for task completion dispatcher."));
+			bTransitionSucceeded = false;
+		}
+	}
+	return bTransitionSucceeded;
+}
+
 bool FStateTreeCompiler::ResolveTransitionStateAndFallback(const UStateTreeState* SourceState, const FStateTreeStateLink& Link, FStateTreeStateHandle& OutTransitionHandle, EStateTreeSelectionFallback& OutFallback) const 
 {
 	if (Link.LinkType == EStateTreeTransitionType::GotoState)
@@ -2535,7 +2615,12 @@ bool FStateTreeCompiler::CreateTask(UStateTreeState* State, const FStateTreeEdit
 	}
 
 	// Copy the task
-	IDToNode.Add(TaskNode.ID, Nodes.Num());
+	const int32 NewNodeIndex = Nodes.Num();
+	IDToNode.Add(TaskNode.ID, NewNodeIndex);	// for the instance data
+	if (TaskCompletionDispatcherIDs.Contains(TaskNode.GetNodeID()))
+	{
+		IDToNode.Add(TaskNode.GetNodeID(), NewNodeIndex); // for the template data
+	}
 	FInstancedStruct& Node = Nodes.Add_GetRef(FInstancedStruct(TaskNode.GetNode()));
 	InstantiateStructSubobjects(Node);
 	
@@ -3184,7 +3269,9 @@ void FStateTreeCompiler::CreateBindingSourceStructsForNode(const FStateTreeEdito
 
 	BindingsCompiler.AddSourceStruct(InstanceDesc);
 
-	if (IsNodeStructEligibleForBinding(EditorNode.GetNode()))
+	const bool bIsTaskCompletionNode = TaskCompletionDispatcherIDs.Contains(EditorNode.GetNodeID())
+		&& EditorNode.GetNode().GetScriptStruct()->IsChildOf(FStateTreeTaskBase::StaticStruct());
+	if (bIsTaskCompletionNode || IsNodeStructEligibleForBinding(EditorNode.GetNode()))
 	{
 		FStateTreeBindableStructDesc NodeDesc = InstanceDesc;
 		NodeDesc.ID = EditorNode.GetNodeID();

@@ -85,6 +85,8 @@ private:
 	FStateTreeStateHandle GetStateHandle(const FGuid& StateID) const;
 	UStateTreeState* GetState(const FGuid& StateID) const;
 
+	void GatherBindingSources();
+
 	bool CreateParameters();
 	bool CreateStates();
 	bool CreateStateRecursive(UStateTreeState& State, const FStateTreeStateHandle Parent);
@@ -106,6 +108,8 @@ private:
 	bool CreateConsideration(UStateTreeState& State, const FString& StatePath, const FStateTreeEditorNode& ConsiderationNode, const EStateTreeExpressionOperand Operand, const int8 DeltaIndent);
 	bool CreateTask(UStateTreeState* State, const FStateTreeEditorNode& TaskNode, const FStateTreeDataHandle TaskDataHandle);
 	bool CreateEvaluator(const FStateTreeEditorNode& EvalNode, const FStateTreeDataHandle EvalDataHandle);
+
+	bool CreateTaskCompletionDispatchers();
 
 	FInstancedStruct* CreateNode(UStateTreeState* State, const FStateTreeEditorNode& EditorNode, FStateTreeBindableStructDesc& InstanceDesc, const FStateTreeDataHandle DataHandle, TArray<FInstancedStruct>& InstancedStructContainer);
 	FInstancedStruct* CreateNodeWithSharedInstanceData(UStateTreeState* State, const FStateTreeEditorNode& EditorNode, FStateTreeBindableStructDesc& InstanceDesc);
@@ -163,6 +167,9 @@ private:
 	int32 GlobalTaskEndBit = 0;
 
 	FStateTreePropertyBindingCompiler BindingsCompiler;
+
+	/** All struct IDs that are used as task completion delegate dispatcher (from all bindings). */
+	TSet<FGuid> TaskCompletionDispatcherIDs;
 
 	/** The state tree hash. */
 	TOptional<uint32> EditorDataHash;
