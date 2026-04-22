@@ -31,6 +31,15 @@ public:
 	{
 	}
 
+	// Silence clang deprecation warnings for implicit default copy operator and constructor
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	~FAnimViewportShowCommands() = default;
+	FAnimViewportShowCommands(const FAnimViewportShowCommands&) = delete;
+	FAnimViewportShowCommands& operator=(const FAnimViewportShowCommands&) = delete;
+	FAnimViewportShowCommands(FAnimViewportShowCommands&&) = delete;
+	FAnimViewportShowCommands& operator=(FAnimViewportShowCommands&&) = delete;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	/** Option to align floor to Mesh */
 	TSharedPtr< FUICommandInfo > AutoAlignFloorToMesh;
 
