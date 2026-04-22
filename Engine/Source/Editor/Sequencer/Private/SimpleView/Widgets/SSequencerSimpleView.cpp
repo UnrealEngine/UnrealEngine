@@ -232,9 +232,12 @@ TSharedRef<SBox> SSequencerSimpleView::ConstructTransportControls(const TSharedR
 
 FReply SSequencerSimpleView::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) 
 {
-	if (InKeyEvent.GetKey() == EKeys::Escape)
+	if (InKeyEvent.GetKey() == EKeys::Escape && !Timeline->GetActiveTool().IsValid())
 	{
-		// @TODO: deselect all visibibly selected keys?
+		if (Timeline->GetKeySelection().ClearSelectedKeys())
+		{
+			return FReply::Handled();
+		}
 	}
 
 	if (Timeline->GetCommandList()->ProcessCommandBindings(InKeyEvent))
