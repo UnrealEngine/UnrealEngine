@@ -3,7 +3,6 @@
 
 #include "MorphTargetManagerDataSource.h"
 #include "SkeletalMeshNotifier.h"
-#include "UObject/ScriptInterface.h"
 #include "UObject/WeakInterfacePtr.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
@@ -28,7 +27,7 @@ class SMorphTargetManager : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS( SMorphTargetManager ) {}
-		SLATE_ARGUMENT(TScriptInterface<IMorphTargetManagerDataSource>, DataSource)
+		SLATE_ARGUMENT(TWeakInterfacePtr<IMorphTargetManagerDataSource>, DataSource)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
