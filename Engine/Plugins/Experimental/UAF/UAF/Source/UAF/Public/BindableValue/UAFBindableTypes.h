@@ -142,7 +142,20 @@ namespace UE::UAF::Private
  */
 #define DECLARE_BINDABLE_IDENTICAL(StructType) \
 	bool Identical(const StructType* Other, uint32 PortFlags) const;
+	
 
+/* Only compiled in editor runtime at the moment, in case we need it for save/runtime serialization this should be removed */
+#ifndef WITH_SERIALIZE_FROM_MISMATCHED_TAG
+#define WITH_SERIALIZE_FROM_MISMATCHED_TAG WITH_EDITOR
+#endif //  WITH_SERIALIZE_FROM_MISMATCHED_TAG
+
+#ifdef WITH_SERIALIZE_FROM_MISMATCHED_TAG
+	#define DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG() \
+	bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
+#else
+	#define DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
+#endif // WITH_SERIALIZE_FROM_MISMATCHED_TAG
+	
 /**
  * Declares TStructOpsTypeTraits for a concrete FBindableXxx type.
  * UE does not inherit traits from base structs, so each subclass must declare its own.
@@ -158,6 +171,7 @@ namespace UE::UAF::Private
 			WithIdentical = true, \
 			WithExportTextItem = true, \
 			WithImportTextItem = true, \
+			WithStructuredSerializeFromMismatchedTag = WITH_SERIALIZE_FROM_MISMATCHED_TAG \
 		}; \
 	};
 
@@ -183,6 +197,7 @@ struct FBindableBool : public FBindableValueBase
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableBool)
 	DECLARE_BINDABLE_IDENTICAL(FBindableBool)
+	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableBool() = default;
 	FBindableBool(bool InValue) : ConstantValue(InValue) {}
@@ -210,6 +225,7 @@ struct FBindableFloat : public FBindableValueBase
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableFloat)
 	DECLARE_BINDABLE_IDENTICAL(FBindableFloat)
+	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableFloat() = default;
 	FBindableFloat(float InValue) : ConstantValue(InValue) {}
@@ -236,6 +252,7 @@ struct FBindableDouble : public FBindableValueBase
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableDouble)
 	DECLARE_BINDABLE_IDENTICAL(FBindableDouble)
+	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableDouble() = default;
 	FBindableDouble(double InValue) : ConstantValue(InValue) {}
@@ -262,6 +279,7 @@ struct FBindableInt32 : public FBindableValueBase
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableInt32)
 	DECLARE_BINDABLE_IDENTICAL(FBindableInt32)
+	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableInt32() = default;
 	FBindableInt32(int32 InValue) : ConstantValue(InValue) {}
@@ -288,6 +306,7 @@ struct FBindableInt64 : public FBindableValueBase
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableInt64)
 	DECLARE_BINDABLE_IDENTICAL(FBindableInt64)
+	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableInt64() = default;
 	FBindableInt64(int64 InValue) : ConstantValue(InValue) {}
@@ -314,6 +333,7 @@ struct FBindableByte : public FBindableValueBase
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableByte)
 	DECLARE_BINDABLE_IDENTICAL(FBindableByte)
+	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableByte() = default;
 	FBindableByte(uint8 InValue) : ConstantValue(InValue) {}
@@ -340,6 +360,7 @@ struct FBindableName : public FBindableValueBase
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableName)
 	DECLARE_BINDABLE_IDENTICAL(FBindableName)
+	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableName() = default;
 	FBindableName(FName InValue) : ConstantValue(InValue) {}
@@ -366,6 +387,7 @@ struct FBindableVector : public FBindableValueBase
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableVector)
 	DECLARE_BINDABLE_IDENTICAL(FBindableVector)
+	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableVector() = default;
 	FBindableVector(const FVector& InValue) : ConstantValue(InValue) {}
@@ -392,6 +414,7 @@ struct FBindableQuat : public FBindableValueBase
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableQuat)
 	DECLARE_BINDABLE_IDENTICAL(FBindableQuat)
+	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableQuat() = default;
 	FBindableQuat(const FQuat& InValue) : ConstantValue(InValue) {}
@@ -418,6 +441,7 @@ struct FBindableTransform : public FBindableValueBase
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableTransform)
 	DECLARE_BINDABLE_IDENTICAL(FBindableTransform)
+	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableTransform() = default;
 	FBindableTransform(const FTransform& InValue) : ConstantValue(InValue) {}
@@ -456,6 +480,7 @@ struct FBindableEnum : public FBindableValueBase
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableEnum)
 	DECLARE_BINDABLE_IDENTICAL(FBindableEnum)
+	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableEnum() = default;
 	explicit FBindableEnum(UEnum* InEnumClass) : EnumClass(InEnumClass) {}
@@ -538,6 +563,7 @@ struct FBindableStruct : public FBindableValueBase
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableStruct)
 	DECLARE_BINDABLE_IDENTICAL(FBindableStruct)
+	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableStruct() = default;
 	explicit FBindableStruct(UScriptStruct* InStructClass) : StructClass(InStructClass) {}
@@ -598,6 +624,7 @@ struct FBindableObject : public FBindableValueBase
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableObject)
 	DECLARE_BINDABLE_IDENTICAL(FBindableObject)
+	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableObject() = default;
 	explicit FBindableObject(UObject* InValue) : ConstantValue(InValue) {}

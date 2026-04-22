@@ -253,6 +253,20 @@ namespace UE::UAF::Private
 		
 		return ConstantValue;
 	}
+	
+#if WITH_SERIALIZE_FROM_MISMATCHED_TAG
+	/** Resolve a UObject-derived type (UEnum, UScriptStruct, UClass) from a FPropertyTag type parameter. */
+	template<typename T>
+	T* ResolveTypeFromPropertyTag(const FPropertyTag& Tag)
+	{
+		const FName TypeName = Tag.GetType().GetParameterName(0);
+		if (TypeName.IsNone())
+		{
+			return nullptr;
+		}
+		return FindFirstObject<T>(*WriteToString<64>(TypeName), EFindFirstObjectOptions::NativeFirst);
+	}
+#endif //  WITH_SERIALIZE_FROM_MISMATCHED_TAG
 
 } // namespace UE::UAF::Private
 
@@ -940,3 +954,303 @@ IMPLEMENT_BINDABLE_IDENTICAL(FBindableStruct)
 IMPLEMENT_BINDABLE_IDENTICAL(FBindableObject)
 
 #undef IMPLEMENT_BINDABLE_IDENTICAL
+
+#if WITH_SERIALIZE_FROM_MISMATCHED_TAG
+/**
+* Implements SerializeFromMismatchedTag for bindable types wrapping a POD value.
+* Reads the old property value and assigns it to ConstantValue. Binding stays null.
+*/
+#define IMPLEMENT_BINDABLE_POD_SERIALIZE_FROM_MISMATCHED_TAG(BindableType, ValueType, PropertyTypeName) \
+	bool BindableType::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot) \
+	{ \
+		if (Tag.Type == PropertyTypeName) \
+		{ \
+			ValueType OldValue{}; \
+			Slot << OldValue; \
+			ConstantValue = OldValue; \
+			return true; \
+		} \
+	return false; \
+	}
+
+IMPLEMENT_BINDABLE_POD_SERIALIZE_FROM_MISMATCHED_TAG(FBindableFloat, float, NAME_FloatProperty)
+IMPLEMENT_BINDABLE_POD_SERIALIZE_FROM_MISMATCHED_TAG(FBindableDouble, double, NAME_DoubleProperty)
+IMPLEMENT_BINDABLE_POD_SERIALIZE_FROM_MISMATCHED_TAG(FBindableInt32, int32, NAME_IntProperty)
+IMPLEMENT_BINDABLE_POD_SERIALIZE_FROM_MISMATCHED_TAG(FBindableInt64, int64, NAME_Int64Property)
+IMPLEMENT_BINDABLE_POD_SERIALIZE_FROM_MISMATCHED_TAG(FBindableByte, uint8, NAME_ByteProperty)
+IMPLEMENT_BINDABLE_POD_SERIALIZE_FROM_MISMATCHED_TAG(FBindableName, FName, NAME_NameProperty)
+
+bool FBindableBool::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
+{
+	if (Tag.Type == NAME_BoolProperty)
+	{
+		ConstantValue = Tag.BoolVal != 0;
+		return true;
+	}
+	return false;
+}
+
+bool FBindableVector::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
+{
+    if (Tag.GetType().IsStruct(NAME_Vector) || 
+        Tag.GetType().IsStruct(NAME_Vector3f) || 
+        Tag.GetType().IsStruct(NAME_Vector3d))
+    {
+        UScriptStruct* OldStruct = UE::UAF::Private::ResolveTypeFromPropertyTag<UScriptStruct>(Tag);
+        if (!OldStruct)
+        {
+            UE_LOG(LogAnimation, Warning,
+                TEXT("FBindableVector: could not resolve struct type for property '%s'"),
+                *Tag.Name.ToString());
+            return false;
+        }
+
+        UScriptStruct* CurrentStruct = TBaseStructure<FVector>::Get();
+        if (OldStruct == CurrentStruct)
+        {
+            Slot << ConstantValue;
+        }
+        else if (OldStruct->GetFName() == NAME_Vector3f)
+        {
+            FVector3f Temp;
+            Slot << Temp;
+            ConstantValue = FVector(Temp);
+            if constexpr (!std::is_same_v<FVector::FReal, float>)
+            {
+                UE_LOG(LogAnimation, Verbose, TEXT("FBindableVector: float→double promotion for property '%s'"), *Tag.Name.ToString());
+            }
+        }
+        else if (OldStruct->GetFName() == NAME_Vector3d)
+        {
+            FVector3d Temp;
+            Slot << Temp;
+            ConstantValue = FVector(Temp);
+            if constexpr (!std::is_same_v<FVector::FReal, double>)
+            {
+                UE_LOG(LogAnimation, Verbose, TEXT("FBindableVector: double→float narrowing for property '%s'"), *Tag.Name.ToString());
+            }
+        }
+        else
+        {
+            UE_LOG(LogAnimation, Warning,
+                TEXT("FBindableVector: unsupported vector variant '%s' for property '%s'"),
+                *OldStruct->GetName(), *Tag.Name.ToString());
+            return false;
+        }
+        return true;
+    }
+    return false;
+}
+
+bool FBindableQuat::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
+{
+    if (Tag.GetType().IsStruct(NAME_Quat) || 
+        Tag.GetType().IsStruct(NAME_Quat4f) || 
+        Tag.GetType().IsStruct(NAME_Quat4d))
+    {
+        UScriptStruct* OldStruct = UE::UAF::Private::ResolveTypeFromPropertyTag<UScriptStruct>(Tag);
+        if (!OldStruct)
+        {
+            UE_LOG(LogAnimation, Warning,
+                TEXT("FBindableQuat: could not resolve struct type for property '%s'"),
+                *Tag.Name.ToString());
+            return false;
+        }
+
+        UScriptStruct* CurrentStruct = TBaseStructure<FQuat>::Get();
+        if (OldStruct == CurrentStruct)
+        {
+            Slot << ConstantValue;
+        }
+        else if (OldStruct->GetFName() == NAME_Quat4f)
+        {
+            FQuat4f Temp;
+            Slot << Temp;
+            ConstantValue = FQuat(Temp);
+            if constexpr (!std::is_same_v<FQuat::FReal, float>)
+            {
+                UE_LOG(LogAnimation, Verbose, TEXT("FBindableQuat: float→double promotion for property '%s'"), *Tag.Name.ToString());
+            }
+        }
+        else if (OldStruct->GetFName() == NAME_Quat4d)
+        {
+            FQuat4d Temp;
+            Slot << Temp;
+            ConstantValue = FQuat(Temp);
+            if constexpr (!std::is_same_v<FQuat::FReal, double>)
+            {
+                UE_LOG(LogAnimation, Verbose, TEXT("FBindableQuat: double→float narrowing for property '%s'"), *Tag.Name.ToString());
+            }
+        }
+        else
+        {
+            UE_LOG(LogAnimation, Warning,
+                TEXT("FBindableQuat: unsupported quat variant '%s' for property '%s'"),
+                *OldStruct->GetName(), *Tag.Name.ToString());
+            return false;
+        }
+        return true;
+    }
+    return false;
+}
+
+bool FBindableTransform::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
+{
+    if (Tag.GetType().IsStruct(NAME_Transform) || 
+        Tag.GetType().IsStruct(NAME_Transform3f) || 
+        Tag.GetType().IsStruct(NAME_Transform3d))
+    {
+        UScriptStruct* OldStruct = UE::UAF::Private::ResolveTypeFromPropertyTag<UScriptStruct>(Tag);
+        if (!OldStruct)
+        {
+            UE_LOG(LogAnimation, Warning,
+                TEXT("FBindableTransform: could not resolve struct type for property '%s'"),
+                *Tag.Name.ToString());
+            return false;
+        }
+
+        UScriptStruct* CurrentStruct = TBaseStructure<FTransform>::Get();
+        if (OldStruct == CurrentStruct)
+        {
+            CurrentStruct->SerializeItem(Slot, &ConstantValue, nullptr);
+        }
+        else if (OldStruct->GetFName() == NAME_Transform3f)
+        {
+            FTransform3f Temp;
+            Slot << Temp;
+            ConstantValue = FTransform(Temp);
+            if constexpr (!std::is_same_v<FTransform::FReal, float>)
+            {
+                UE_LOG(LogAnimation, Verbose, TEXT("FBindableTransform: float→double promotion for property '%s'"), *Tag.Name.ToString());
+            }
+        }
+        else if (OldStruct->GetFName() == NAME_Transform3d)
+        {
+            FTransform3d Temp;
+            Slot << Temp;
+            ConstantValue = FTransform(Temp);
+            if constexpr (!std::is_same_v<FTransform::FReal, double>)
+            {
+                UE_LOG(LogAnimation, Verbose, TEXT("FBindableTransform: double→float narrowing for property '%s'"), *Tag.Name.ToString());
+            }
+        }
+        else
+        {
+            UE_LOG(LogAnimation, Warning,
+                TEXT("FBindableTransform: unsupported transform variant '%s' for property '%s'"),
+                *OldStruct->GetName(), *Tag.Name.ToString());
+            return false;
+        }
+        return true;
+    }
+    return false;
+}
+
+bool FBindableEnum::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
+{
+	FArchive& Ar = Slot.GetUnderlyingArchive();
+
+	// UE5 enum class: EnumProperty(EnumName(/Script/Module), ByteProperty)
+	if (Tag.Type == NAME_EnumProperty)
+	{
+		FName EnumValueName;
+		Slot << EnumValueName;
+		EnumClass = UE::UAF::Private::ResolveTypeFromPropertyTag<UEnum>(Tag);
+		if (EnumClass)
+		{
+			const int64 EnumValue = EnumClass->GetValueByName(EnumValueName);
+			ConstantValue = (EnumValue != INDEX_NONE) ? static_cast<int32>(EnumValue) : 0;
+		}
+		else
+		{
+			UE_LOG(LogAnimation, Error,
+				TEXT("FBindableEnum::SerializeFromMismatchedTag: could not resolve enum '%s' for property '%s'"),
+				*WriteToString<64>(Tag.GetType().GetParameterName(0)), *Tag.Name.ToString());
+		}
+		
+		return true;
+	}
+
+	// UE4-style byte enum: ByteProperty(EnumName(/Script/Module)), we check Parameter count here to only catch Enum byte properties (regular byte properties have a zero parameter count)
+	if (Tag.Type == NAME_ByteProperty && Tag.GetType().GetParameterCount() > 0)
+	{
+		FName EnumValueName;
+		Slot << EnumValueName;
+		EnumClass = UE::UAF::Private::ResolveTypeFromPropertyTag<UEnum>(Tag);
+		
+		if (EnumClass)
+		{
+			const int64 EnumValue = EnumClass->GetValueByName(EnumValueName);
+			ConstantValue = (EnumValue != INDEX_NONE) ? static_cast<int32>(EnumValue) : 0;
+		}
+		else
+		{
+			UE_LOG(LogAnimation, Error,
+				TEXT("FBindableEnum::SerializeFromMismatchedTag: could not resolve enum '%s' for property '%s'"),
+				*WriteToString<64>(Tag.GetType().GetParameterName(0)), *Tag.Name.ToString());
+		}
+		
+		return true;
+	}
+
+	return false;
+}
+
+bool FBindableStruct::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
+{
+	if (Tag.Type == NAME_StructProperty)
+	{
+		UScriptStruct* OldStructType = UE::UAF::Private::ResolveTypeFromPropertyTag<UScriptStruct>(Tag);
+		if (!OldStructType)
+		{
+			UE_LOG(LogAnimation, Error,
+				TEXT("FBindableStruct::SerializeFromMismatchedTag: could not resolve struct '%s' for property '%s'"),
+				*WriteToString<64>(Tag.GetType().GetParameterName(0)), *Tag.Name.ToString());
+			return false;
+		}
+		
+		if (StructClass && StructClass != OldStructType)
+		{
+			UE_LOG(LogAnimation, Warning,
+				TEXT("FBindableStruct::SerializeFromMismatchedTag: StructClass changed from '%s' to '%s' for property '%s'"),
+				*StructClass->GetName(), *OldStructType->GetName(), *Tag.Name.ToString());
+		}
+
+		ConstantValue.InitializeAs(OldStructType);
+		OldStructType->SerializeItem(Slot, ConstantValue.GetMutableMemory(), nullptr);
+		StructClass = OldStructType;
+		return true;
+	}
+
+	return false;
+}
+
+bool FBindableObject::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
+{
+	if (Tag.Type == NAME_ObjectProperty)
+	{
+		UObject* OldValue = nullptr;
+		Slot << OldValue;
+		ConstantValue = OldValue;
+
+		ObjectClass = UE::UAF::Private::ResolveTypeFromPropertyTag<UClass>(Tag);
+		if (!ObjectClass && OldValue)
+		{
+			ObjectClass = OldValue->GetClass();
+		}
+		
+		if (!ObjectClass)
+		{
+			UE_LOG(LogAnimation, Error,
+				TEXT("FBindableObject::SerializeFromMismatchedTag: could not resolve object class '%s' for property '%s'"),
+				*WriteToString<64>(Tag.GetType().GetParameterName(0)), *Tag.Name.ToString());
+		}
+		
+		return true;
+	}
+	
+	return false;
+}
+
+#undef IMPLEMENT_BINDABLE_POD_SERIALIZE_FROM_MISMATCHED_TAG
+#endif // WITH_SERIALIZE_FROM_MISMATCHED_TAG
