@@ -20,7 +20,7 @@ class UNearestNeighborModelInputInfo
 
 public:
     // UMLDeformerInputInfo overrides
-    UE_API virtual int32 CalcNumNeuralNetInputs() const override;
+    UE_API virtual int32 CalcNumNeuralNetInputs(int32 NumFloatsPerBone, int32 NumFloatsPerCurve) const override;
     UE_API virtual void ExtractBoneRotations(USkeletalMeshComponent* SkelMeshComponent, TArray<float>& OutRotations) const override;
     // ~END UMLDeformerInputInfo overrides
 

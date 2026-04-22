@@ -221,23 +221,13 @@ public:
 	 */
 	UE_API int32 GetNumFloatsPerCurve() const;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-	UE_DEPRECATED(5.4, "MLP Object no longer available. Please use GetMainNeuralNetwork instead.")
-	UE_API UNeuralMorphMLP* GetMainMLP() const;
-
-	UE_DEPRECATED(5.4, "MLP Object no longer available. Please use GetGroupNeuralNetwork instead.")
-	UE_API UNeuralMorphMLP* GetGroupMLP() const;
-
-	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	/**
 	 * Get the main Model.
 	 * This is the Model (or actually a Multi-Model) that contains a small network for every bone or curve.
 	 * Each small network will output a set of morph target weights.
 	 * @return A pointer to the main Model.
 	 */
-	UE::NNE::IModelCPU* GetMainModel() const;
+	UE_API UE::NNE::IModelCPU* GetMainModel() const;
 
 	/**
 	 * Get the Model used for group of bones and curves.

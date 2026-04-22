@@ -196,11 +196,6 @@ UMLDeformerComponent* UMLDeformerModelInstance::GetMLDeformerComponent() const
 	return Cast<UMLDeformerComponent>(GetOuter());
 }
 
-int32 UMLDeformerModelInstance::GetNeuralNetworkInferenceHandle() const
-{ 
-	return -1;
-}
-
 void UMLDeformerModelInstance::SetHasPostInitialized(bool bHasInitialized)
 { 
 	bHasPostInitialized = bHasInitialized;

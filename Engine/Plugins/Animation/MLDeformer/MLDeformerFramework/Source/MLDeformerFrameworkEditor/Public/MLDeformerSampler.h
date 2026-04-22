@@ -42,9 +42,6 @@ namespace UE::MLDeformer
 		UE_API virtual ~FMLDeformerSampler();
 
 		/** Call Init whenever assets or other relevant settings change. */
-		UE_DEPRECATED(5.4, "Please switch to using Init(Model, AnimIndex) instead.")
-		UE_API virtual void Init(FMLDeformerEditorModel* Model);
-
 		UE_API virtual void Init(FMLDeformerEditorModel* Model, int32 AnimIndex);
 
 		/** Call this every time the frame changes. This will update all buffer contents. */
@@ -113,10 +110,6 @@ namespace UE::MLDeformer
 	protected:
 		/** Create the actors used for sampling. This creates two actors, one for the base skeletal mesh and one for the target mesh. */
 		UE_API virtual void CreateActors();
-
-		/** Register the target mesh components. */
-		UE_DEPRECATED(5.4, "Please create your target component inside the overloaded Init method instead.")
-		virtual void RegisterTargetComponents() {}
 
 		/** Extract the skinned vertex positions, of the skeletal mesh. */
 		UE_API void ExtractSkinnedPositions(int32 LODIndex, TArray<FMatrix44f>& InBoneMatrices, TArray<FVector3f>& TempPositions, TArray<FVector3f>& OutPositions) const;
