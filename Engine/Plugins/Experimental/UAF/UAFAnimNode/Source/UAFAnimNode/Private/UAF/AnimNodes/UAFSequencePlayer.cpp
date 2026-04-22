@@ -122,7 +122,8 @@ namespace UE::UAF
 	{
 		return FUAFSequencePlayerData::StaticStruct();
 	}
-
+#endif
+	
 	void FUAFSequencePlayer::GetState(FUAFAnimNodeTimelineState& OutTimelineState) const
 	{
 		OutTimelineState.CurrentTime = DecompressAnimOp.GetCurrentTime();
@@ -131,7 +132,6 @@ namespace UE::UAF
 		OutTimelineState.bHasLooped = DecompressAnimOp.GetTimeAdvanceResult() == ETAA_Looped;
 		OutTimelineState.bHasFinished = DecompressAnimOp.GetTimeAdvanceResult() == ETAA_Finished;
 	}
-#endif
 
 	void FUAFSequencePlayer::SetCurrentTime(float InCurrentTime)
 	{
