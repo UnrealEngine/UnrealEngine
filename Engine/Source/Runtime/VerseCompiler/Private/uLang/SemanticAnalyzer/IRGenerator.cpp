@@ -27,6 +27,8 @@
 #include "uLang/Semantics/UnknownType.h"
 #include "uLang/Syntax/VstNode.h"
 
+#include "Hash/Fnv.h"
+
 #include <stdexcept>
 
 namespace uLang
@@ -2538,26 +2540,6 @@ private:
         return nullptr;
     }
 
-    // There is one in Misc/FCrc but I fail to use it here due to SOL-8743
-    // This is not a proper Crc but it mash together a string into a number
-    // Written to satisfy BugHawk.
-    const unsigned int StrCrc32Len(const char* String, int32_t Len) {
-        unsigned int Crc = 0;
-        while (Len > sizeof(unsigned int))
-        {
-            unsigned int Data;
-            memcpy(&Data, String, sizeof(unsigned int));
-            Crc ^= Data;
-            String += sizeof(unsigned int);
-            Len -= sizeof(unsigned int);
-        }
-        while (Len > 0) {
-            Crc ^= *String++;
-            Len--;
-        }
-        return Crc;
-    }
-
     TSRef<CExprInterfaceDefinition> GenInterfaceDefinition(CExprInterfaceDefinition& AstNode)
     {
         ULANG_ASSERTF(AstNode._Interface.GetAstNode() == &AstNode, "Not this node!");
@@ -2615,9 +2597,9 @@ private:
                     // Create IR for the function that creates the default value
                     // V_defun_XXXXXX():t = e
                     // where e is the default value of the data member
-                    CUTF8String CrcName = GetQualifiedNameString(*DataMember);
-                    const unsigned int Crc = StrCrc32Len(CrcName.AsCString(), CrcName.ByteLen());
-                    CSymbol NewName = _SemanticProgram->GetSymbols()->AddChecked(CUTF8String("%s_defun_%x", DataMember->GetName().AsCString(), Crc), true);
+                    CUTF8String HashName = GetQualifiedNameString(*DataMember);
+                    const uint32 Hash = UE::HashStringFNV1a32(FUtf8StringView(HashName.AsCString(), HashName.ByteLen()));
+                    CSymbol NewName = _SemanticProgram->GetSymbols()->AddChecked(CUTF8String("%s_defun_%x", DataMember->GetName().AsCString(), Hash), true);
 
                     // V_defun_XXXXX()
                     TSRef<CExprIdentifierUnresolved> ElementCallee = TSRef<CExprIdentifierUnresolved>::New(NewName);
@@ -2638,9 +2620,9 @@ private:
                     TSPtr<CExpressionBase> Value = DataMember->GetIrNode()->Value();
                     TSRef<CFunction> Function = EnclosingScope->CreateFunction(NewName);
                     Function->SetTrackLinkDependecies(true);
-                    // Make the function internal. This prevents it from beeing included in digests
+                    // Make the function internal. This prevents it from being included in digests
                     // (only packages with EVersePackageType::Assets includes internal, and there are no interfaces there),
-                    // and the code that uses the function is created after verification of valid scope. Wxternal
+                    // and the code that uses the function is created after verification of valid scope.
                     Function->SetAccessLevel({ SAccessLevel::EKind::Internal });
                     Function->MapSignature(*FunctionType, _SemanticProgram->GetRevision()); // Or should it be GetNextRevision?
                     TSRef<CExprFunctionDefinition> DefaultFunction = TSRef<CExprFunctionDefinition>::New(Function, Move(Element), Move(ValueDomain), Move(Value), EVstMappingType::Ir);
