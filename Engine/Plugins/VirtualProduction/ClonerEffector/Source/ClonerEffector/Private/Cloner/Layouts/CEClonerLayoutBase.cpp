@@ -39,17 +39,14 @@ bool UCEClonerLayoutBase::IsLayoutValid() const
 		return false;
 	}
 
-	// Get the template niagara asset
-	if (!TemplateNiagaraSystem)
+	UCEClonerSubsystem* const ClonerSubsystem = UCEClonerSubsystem::Get();
+	if (!ClonerSubsystem)
 	{
-		TemplateNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, *LayoutAssetPath);
+		return false;
 	}
 
-	// Get the base niagara asset
-	if (!BaseNiagaraSystem)
-	{
-		BaseNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, LayoutBaseAssetPath);
-	}
+	const UNiagaraSystem* const TemplateNiagaraSystem = ClonerSubsystem->FindOrLoadTemplateNiagaraSystem(this);
+	const UNiagaraSystem* const BaseNiagaraSystem = ClonerSubsystem->FindOrLoadBaseNiagaraSystem();
 
 	if (!TemplateNiagaraSystem || !BaseNiagaraSystem)
 	{
@@ -525,20 +522,18 @@ void UCEClonerLayoutBase::CleanOwnedSystem() const
 FString UCEClonerLayoutBase::GetLayoutHash() const
 {
 	FString LayoutHash;
-	
-	if (!TemplateNiagaraSystem)
-	{
-		TemplateNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, *LayoutAssetPath);
-	}
 
-	if (TemplateNiagaraSystem)
+	if (UCEClonerSubsystem* const ClonerSubsystem = UCEClonerSubsystem::Get())
 	{
-		if (UPackage* Package = TemplateNiagaraSystem->GetPackage())
-		{ 
-			BytesToHex(Package->GetSavedHash().GetBytes(), sizeof(FIoHash::ByteArray), LayoutHash);
+		if (const UNiagaraSystem* const TemplateNiagaraSystem = ClonerSubsystem->FindOrLoadTemplateNiagaraSystem(this))
+		{
+			if (UPackage* Package = TemplateNiagaraSystem->GetPackage())
+			{ 
+				BytesToHex(Package->GetSavedHash().GetBytes(), sizeof(FIoHash::ByteArray), LayoutHash);
+			}
 		}
 	}
-	
+
 	return LayoutHash;
 }
 #endif
