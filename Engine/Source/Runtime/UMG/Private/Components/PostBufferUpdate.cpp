@@ -2,6 +2,8 @@
 
 #include "Components/PostBufferUpdate.h"
 
+#include "Engine/World.h"
+#include "Engine/GameInstance.h"
 #include "Slate/SPostBufferUpdate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PostBufferUpdate)
@@ -23,8 +25,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 TSharedRef<SWidget> UPostBufferUpdate::RebuildWidget()
 {
+	UGameInstance* OwningGameInstance = nullptr;
+	if (UWorld* World = GetWorld())
+	{
+		OwningGameInstance = World->GetGameInstance();
+	}
+
 	MyPostBufferUpdate = SNew(SPostBufferUpdate)
-		.bUsePaintGeometry(true);
+		.bUsePaintGeometry(true)
+		.GameInstance(OwningGameInstance);
 
 	bool bSetBuffersToUpdate = true;
 
@@ -145,4 +154,3 @@ UMG_API bool UPostBufferUpdate::DoesUpdateSlatePostRT(ESlatePostRT SlateBufferBi
 /////////////////////////////////////////////////////
 
 #undef LOCTEXT_NAMESPACE
-

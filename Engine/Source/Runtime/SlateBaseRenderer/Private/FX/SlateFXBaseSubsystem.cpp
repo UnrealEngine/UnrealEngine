@@ -3,23 +3,29 @@
 #include "FX/SlateFXBaseSubsystem.h"
 
 #include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SlateFXBaseSubsystem)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 USlatePostBufferProcessor* USlateFXBaseSubsystem::GetPostProcessor(ESlatePostRT InSlatePostBufferBit)
 {
-	USlatePostBufferProcessor* Result = nullptr;
+	return GetPostProcessor(InSlatePostBufferBit, nullptr);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+USlatePostBufferProcessor* USlateFXBaseSubsystem::GetPostProcessor(ESlatePostRT InSlatePostBufferBit, UGameInstance* InGameInstance)
+{
 	if (GEngine)
 	{
 		if (USlateFXBaseSubsystem* SlateFXSubsystem = GEngine->GetEngineSubsystem<USlateFXBaseSubsystem>())
 		{
-			Result = SlateFXSubsystem->GetSlatePostProcessor(InSlatePostBufferBit);
+			return SlateFXSubsystem->GetSlatePostProcessor(InSlatePostBufferBit, InGameInstance);
 		}
 	}
 
-	return Result;
+	return nullptr;
 }
 
 bool USlateFXBaseSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -49,11 +55,27 @@ void USlateFXBaseSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-USlatePostBufferProcessor* USlateFXBaseSubsystem::GetSlatePostProcessor(ESlatePostRT InPostBufferBit)
+USlatePostBufferProcessor* USlateFXBaseSubsystem::GetSlatePostProcessor(ESlatePostRT InPostBufferBit, UGameInstance* InGameInstance)
 {
-	if (TObjectPtr<USlatePostBufferProcessor>* Processor = SlatePostBufferProcessors.Find(InPostBufferBit))
+	if (InGameInstance)
 	{
-		return *Processor;
+		if (FSlatePostBufferProcessorSet* Set = SlatePostBufferProcessors.Find(InGameInstance))
+		{
+			if (TObjectPtr<USlatePostBufferProcessor>* Processor = Set->Processors.Find(InPostBufferBit))
+			{
+				return *Processor;
+			}
+		}
+	}
+	else
+	{
+		for (auto& [Key, Set] : SlatePostBufferProcessors)
+		{
+			if (TObjectPtr<USlatePostBufferProcessor>* Processor = Set.Processors.Find(InPostBufferBit))
+			{
+				return *Processor;
+			}
+		}
 	}
 
 	return nullptr;
@@ -66,8 +88,9 @@ void USlateFXBaseSubsystem::OnPreWorldInitialization(UWorld* World, const UWorld
 		return;
 	}
 
-	SlatePostBufferProcessors.Empty();
-	OnInitProcessors();
+	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+	SlatePostBufferProcessors.Remove(GameInstance);
+	OnInitProcessors(GameInstance);
 }
 
 void USlateFXBaseSubsystem::OnPostWorldCleanup(UWorld* World, bool SessionEnded, bool bCleanupResources)
@@ -77,6 +100,7 @@ void USlateFXBaseSubsystem::OnPostWorldCleanup(UWorld* World, bool SessionEnded,
 		return;
 	}
 
-	SlatePostBufferProcessors.Empty();
-	OnCleanupProcessors();
+	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+	SlatePostBufferProcessors.Remove(GameInstance);
+	OnCleanupProcessors(GameInstance);
 }
