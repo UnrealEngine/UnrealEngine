@@ -46,7 +46,7 @@ class UClothingSimulationFactory : public UObject
 
 public:
 	UE_DEPRECATED(5.7, "Use GetClothingSimulationFactory() instead.")
-	static UE_API TSubclassOf<class UClothingSimulationFactory> GetDefaultClothingSimulationFactoryClass();
+	AUTORTFM_OPEN static UE_API TSubclassOf<class UClothingSimulationFactory> GetDefaultClothingSimulationFactoryClass();
 
 	// Return the clothing simulation factory for the specified asset.
 	// Calls SupportsAsset() internally.

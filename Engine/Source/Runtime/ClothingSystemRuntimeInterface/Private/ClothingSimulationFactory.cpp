@@ -22,7 +22,6 @@ namespace ClothingSimulationFactoryConsoleVariables
 }
 
 // UE_DEPRECATED(5.7, "Use GetClothingSimulationFactory() instead.")
-UE_AUTORTFM_ALWAYS_OPEN
 TSubclassOf<class UClothingSimulationFactory> UClothingSimulationFactory::GetDefaultClothingSimulationFactoryClass()
 {
 	TSubclassOf<UClothingSimulationFactory> DefaultClothingSimulationFactoryClass = nullptr;
