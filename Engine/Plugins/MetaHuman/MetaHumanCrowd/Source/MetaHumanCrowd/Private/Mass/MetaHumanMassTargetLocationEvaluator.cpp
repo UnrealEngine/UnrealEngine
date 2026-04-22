@@ -2,6 +2,7 @@
 
 #include "MetaHumanMassTargetLocationEvaluator.h"
 
+#include "MassEntityManager.h"
 #include "MassStateTreeExecutionContext.h"
 #include "MetaHumanMassFragments.h"
 

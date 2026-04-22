@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
+#include "MassEntityQuery.h"
 #include "MassProcessor.h"
 
 #include "MassCharacterTrajectoryGenerationProcessors.generated.h"

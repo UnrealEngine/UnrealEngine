@@ -3,6 +3,7 @@
 #include "Tasks/MassClaimSmartObjectTask.h"
 #include "Engine/World.h"
 #include "MassAIBehaviorTypes.h"
+#include "MassCommandBuffer.h"
 #include "MassCommonFragments.h"
 #include "MassNavigationFragments.h"
 #include "MassSignalSubsystem.h"

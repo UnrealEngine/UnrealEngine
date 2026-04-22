@@ -4,6 +4,7 @@
 #include "GameFramework/Pawn.h"
 #include "MassActorSubsystem.h"
 #include "MassAIBehaviorTypes.h"
+#include "MassCommandBuffer.h"
 #include "MassEntitySubsystem.h"
 #include "MassEntityView.h"
 #include "MassSignalSubsystem.h"
