@@ -7,7 +7,7 @@
 #pragma once
 
 // Update this GUID to invalidate shader recompilation for only Metal shaders
-#pragma message("UESHADERMETADATA_VERSION CA6E1A53-235E-41C3-8187-DB8C965911E9")
+#pragma message("UESHADERMETADATA_VERSION 50E468A9-2487-491D-8F7A-0A72002236FF")
 
 #if VERTEXSHADER && HULLSHADER
 #ifndef TESSELLATIONSHADER
@@ -190,6 +190,15 @@ SamplerState MetalStaticTrilinearClampedSampler   : register(s5, space1000);
 
 // Specialization constant support
 #if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS && ENABLE_SPECIALIZATION_CONSTANTS
-#define UE_DECL(Name) [[vk::constant_id(Name##_INDEX)]] const int Name = 0
-#define UE_EVAL(Name) Name
+	#if UE_BINDLESS_ENABLED
+		// MSC path: function constants via Metal Shader Converter
+		// MTL_FUNCTION_CONSTANT_SPACE is injected as a compiler define from ModifyShaderCompilerInput (MetalShaderFormat.cpp), defined in MetalBackend.h.
+		#include "/ThirdParty/Apple/MetalShaderConverter/Metal_HLSL.inc"
+		#define UE_DECL(Name) MTL_FUNCTION_CONSTANT(int, Name, Name##_INDEX)
+		#define UE_EVAL(Name) Name
+	#else
+		// SPIRV path: Vulkan specialization constants
+		#define UE_DECL(Name) [[vk::constant_id(Name##_INDEX)]] const int Name = 0
+		#define UE_EVAL(Name) Name
+	#endif
 #endif

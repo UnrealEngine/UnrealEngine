@@ -16,32 +16,6 @@
 
 #include <regex>
 
-extern void BuildMetalShaderOutput(
-	FShaderCompilerOutput& ShaderOutput,
-	const FShaderCompilerInput& ShaderInput,
-	const FShaderParameterParser& ShaderParameterParser,
-	const ANSICHAR* InShaderSource,
-	uint32 SourceLen,
-	uint32 SourceCRCLen,
-	uint32 SourceCRC,
-	uint32 Version,
-	TCHAR const* Standard,
-	TCHAR const* MinOSVersion,
-	TArray<FShaderCompilerError>& OutErrors,
-	uint32 TypedBuffers,
-	uint32 InvariantBuffers,
-	uint32 TypedUAVs,
-	uint32 ConstantBuffers,
-	bool bAllowFastIntriniscs,
-	uint32 NumCBVs,
-	uint32 OutputSizeVS,
-	uint32 MaxInputPrimitivesPerMeshThreadgroupGS,
-	const bool bUsesDiscard,
-	char const* ShaderReflectionJSON,
-	FMetalShaderBytecode const& CompiledShaderBytecode,
-	FMetalBindlessShaderInfo* ShaderInfo,
-	FMetalSpecConstContext* SpecConstContext
-);
 
 static void Patch16bitInHlslSource(const FShaderCompilerInput& Input, FAnsiString& SourceData)
 {	
@@ -1377,11 +1351,11 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 			SpecConstContext.UnspecializedBindings = &SpecConstBindings;
 
 			Output.Target = Input.Target;
-			BuildMetalShaderOutput(Output,
-				Input,
+			BuildMetalShaderOutput(Output, Input,
+			{
 				ShaderParameterParser,
 				MetalSource.c_str(),
-				MetalSource.length(),
+				(uint32)MetalSource.length(),
 				CRCLen,
 				CRC,
 				VersionEnum,
@@ -1393,14 +1367,15 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 				OutputData.TypedUAVs,
 				OutputData.ConstantBuffers,
 				bAllowFastIntrinsics,
-				0,
-				0,
-				0,
-				false,
-				nullptr,
+				0,     // NumCBVs
+				0,     // OutputSizeVS
+				0,     // MaxInputPrimitivesPerMeshThreadgroupGS
+				false, // bUsesDiscard
+				nullptr, // ShaderReflectionJSON
 				FMetalShaderBytecode(),
-				nullptr,
-				&SpecConstContext);
+				nullptr, // ShaderInfo
+				&SpecConstContext
+			});
 		}
 		else
 		{

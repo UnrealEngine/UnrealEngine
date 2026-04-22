@@ -73,6 +73,9 @@ struct FMetalShaderData
     
     // Compiled MTLFunctions keyed by spec const hash (0 = unspecialized).
     TMap<uint32, MTLFunctionPtr> Functions;
+
+    // Guards concurrent access to Functions.
+    mutable FRWLock FunctionsLock;
     // This is the MTLLibrary for the shader so we can dynamically refine the MTLFunction
     MTLLibraryPtr Library;
 
@@ -109,6 +112,7 @@ public:
 	 *  while the FRHIShader may still be alive (held by materials, PSO cache, etc.). */
 	virtual void ReleaseMetalObjects()
 	{
+		FWriteScopeLock WriteLock(FunctionsLock);
 		for (const auto& Entry : Functions)
 		{
 			FMetalCompiledShaderKey Key(SourceLen, SourceCRC, bIsExtendedBytecode, LibrarySeed, Entry.Key);
@@ -492,12 +496,23 @@ MTLFunctionPtr TMetalBaseShader<BaseResourceType, ShaderType>::GetCompiledFuncti
 		TEXT("Shader expects %d specialization constants but %d were provided."), NumSpecializationConstants, SpecConstants.Num());
 
 	const uint32 SpecConstHash = SpecConstants.IsEmpty() ? 0 : GetTypeHash(SpecConstants);
-	const FMetalCompiledShaderKey Key(SourceLen, SourceCRC, bIsExtendedBytecode, LibrarySeed, SpecConstHash);
 
-	// FunctionIndex is only used by the MSC path for geometry emulation, where the library contains
-	// multiple entry points selected by index. Spec constants are SPIRV-only and always use a single
-	// named entry point, so the two are mutually exclusive.
+	// FunctionIndex selects an entry point by index, used by the MSC path for geometry emulation.
+	// Only relevant when there are no spec constants — if the requested index has changed, evict
+	// the cached function so a new entry point is compiled.
 	const bool bNeedToRecreateFunction = SpecConstants.IsEmpty() && (LibraryFunctionIndex != FunctionIndex);
+
+	// Fast path: read lock — covers the common case where the function is already compiled.
+	if (!bNeedToRecreateFunction)
+	{
+		FReadScopeLock ReadLock(FunctionsLock);
+		if (MTLFunctionPtr* Cached = Functions.Find(SpecConstHash))
+		{
+			return *Cached;
+		}
+	}
+
+	FWriteScopeLock WriteLock(FunctionsLock);
 
 	if (bNeedToRecreateFunction)
 	{
@@ -508,9 +523,13 @@ MTLFunctionPtr TMetalBaseShader<BaseResourceType, ShaderType>::GetCompiledFuncti
 	}
 	else if (MTLFunctionPtr* Cached = Functions.Find(SpecConstHash))
 	{
+		// Another thread won the write lock first and populated Functions after we dropped the read lock.
 		return *Cached;
 	}
-	else if (MTLFunctionPtr GlobalCached = GetMetalCompiledShaderCache().Find(Key).Function)
+
+	const FMetalCompiledShaderKey Key(SourceLen, SourceCRC, bIsExtendedBytecode, LibrarySeed, SpecConstHash);
+
+	if (MTLFunctionPtr GlobalCached = GetMetalCompiledShaderCache().Find(Key).Function)
 	{
 		Functions.Add(SpecConstHash, GlobalCached);
 		return GlobalCached;
@@ -531,10 +550,25 @@ MTLFunctionPtr TMetalBaseShader<BaseResourceType, ShaderType>::GetCompiledFuncti
 	if (!SpecConstants.IsEmpty())
 	{
 		ConstantValues = MTL::FunctionConstantValues::alloc()->init();
+#if METAL_USE_METAL_SHADER_CONVERTER
+		const bool bUseMSC = EnumHasAnyFlags(Bindings.Flags, EMetalBindingsFlags::UseMetalShaderConverter);
+#endif
 		for (int32 i = 0; i < SpecConstants.Num(); ++i)
 		{
-			int32 Value = SpecConstants[i];
-			ConstantValues->setConstantValue(&Value, MTL::DataTypeInt, NS::UInteger(i));
+#if METAL_USE_METAL_SHADER_CONVERTER
+			if (bUseMSC)
+			{
+				// MSC function constants require MTLDataTypeUInt4 (16 bytes per constant)
+				IRRuntimeFunctionConstantValue FCValue = {};
+				FCValue.i0 = SpecConstants[i];
+				IRRuntimeSetFunctionConstantValue(ConstantValues, (uint16_t)i, &FCValue);
+			}
+			else
+#endif
+			{
+				int32 Value = SpecConstants[i];
+				ConstantValues->setConstantValue(&Value, MTL::DataTypeInt, NS::UInteger(i));
+			}
 		}
 		Descriptor->setConstantValues(ConstantValues);
 	}

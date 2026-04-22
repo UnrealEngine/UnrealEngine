@@ -8,12 +8,6 @@
 #include "SpirvReflectCommon.h"
 #include "ShaderConductorContext.h"
 
-struct FMetalSpecConstContext
-{
-	CrossCompiler::FShaderConductorContext* CompilerContext = nullptr;
-	spv_reflect::ShaderModule* Reflection = nullptr;
-	const FSpirvReflectBindings* UnspecializedBindings = nullptr;
-};
 
 class FMetalCompileShaderSPIRV
 {

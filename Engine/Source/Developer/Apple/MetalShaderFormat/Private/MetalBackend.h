@@ -16,6 +16,9 @@ enum EMetalGPUSemantics
 // Metal supports 16 across all HW
 static const int32 MaxMetalSamplers = 16;
 
+// Reserved MSC register space for function constants — injected as MTL_FUNCTION_CONSTANT_SPACE shader define and used by the cook-time cbuffer parser.
+static constexpr uint32 GMSCFunctionConstantSpace = 2147420894;
+
 struct FShaderCompilerEnvironment;
 
 struct SDMARange

@@ -1,8 +1,10 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+	// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "Apple/ApplePlatform.h"
+#include "GenericPlatform/GenericPlatform.h"
+#include <stddef.h> // for size_t and NULL in Non-Unity builds
 
 #define PLATFORM_MAC_USE_CHAR16 1 UE_DEPRECATED_MACRO(5.7, "PLATFORM_MAC_USE_CHAR16 has been deprecated and should be replaced with 1.")
 
@@ -52,6 +54,7 @@ typedef FMacPlatformTypes FPlatformTypes;
 #define PLATFORM_SUPPORTS_MESH_SHADERS					1
 #define PLATFORM_SUPPORTS_BINDLESS_RENDERING			1
 #define PLATFORM_SUPPORTS_GEOMETRY_SHADERS				1
+#define PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS		1
 
 #define PLATFORM_GLOBAL_LOG_CATEGORY					LogMac
 
