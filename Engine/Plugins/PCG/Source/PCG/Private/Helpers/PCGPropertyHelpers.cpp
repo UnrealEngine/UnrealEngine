@@ -634,6 +634,146 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 	return bValidOperation ? ParamData : nullptr;
 }
 
+TArray<FInstancedStruct> PCGPropertyHelpers::ExtractAttributeSetAsArrayOfStructs(const UPCGParamData* InParamData, const UScriptStruct* InStruct, const TMap<FName, TTuple<FName, bool>>* OptionalNameMapping, FPCGContext* OptionalContext)
+{
+	if (!ensure(InParamData && InStruct))
+	{
+		return {};
+	}
+	
+	const int32 NumElements = InParamData->ConstMetadata()->GetItemCountForChild();
+	
+	if (NumElements == 0)
+	{
+		return {};
+	}
+	
+	TArray<FInstancedStruct> Result;
+	TArray<void*> ResultContainers;
+	Result.Reserve(NumElements);
+	ResultContainers.Reserve(NumElements);
+	for (int32 i = 0; i < NumElements; i++)
+	{
+		FInstancedStruct& InstancedStruct = Result.Emplace_GetRef(InStruct);
+		ResultContainers.Add(InstancedStruct.GetMutableMemory());
+	}
+	
+	return ExtractAttributeSetToContainers(InParamData, InStruct, ResultContainers, OptionalNameMapping, OptionalContext) ? Result : TArray<FInstancedStruct>{};
+}
+
+bool PCGPropertyHelpers::ExtractAttributeSetToContainers(const UPCGParamData* InParamData, const UStruct* InStruct, TArrayView<void*> InContainers, const TMap<FName, TTuple<FName, bool>>* OptionalNameMapping, FPCGContext* OptionalContext)
+{
+	if (!ensure(InParamData && InStruct))
+	{
+		return false;
+	}
+	
+	if (InContainers.IsEmpty() || InParamData->ConstMetadata()->GetItemCountForChild() != InContainers.Num())
+	{
+		return false;
+	}
+	
+	PCGSettingsHelpers::FPCGGetAllOverridableParamsConfig Config;
+	Config.bExcludeSuperProperties = false;
+	Config.ShouldKeepPropertyFunc = [](const FProperty* InProperty, int32) { return InProperty && InProperty->HasAnyPropertyFlags(CPF_Edit); };
+	// @todo_pcg: Support arrays
+	Config.bExtractArrays = false;
+	Config.MaxContainersNum = 1; // Do not support more than 1 container deep.
+	TArray<FPCGSettingsOverridableParam> AllProperties = PCGSettingsHelpers::GetAllOverridableParams(InStruct, Config);
+	
+	for (FPCGSettingsOverridableParam& OverridableProperty : AllProperties)
+	{
+		const FProperty* CurrProperty = !OverridableProperty.Properties.IsEmpty() ? OverridableProperty.Properties.Last() : nullptr;
+		
+		if (!CurrProperty || !PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(CurrProperty))
+		{
+			continue;
+		}
+		
+		FString PropertyPath = OverridableProperty.GetPropertyPath();
+		const FName SimplePropertyName = OverridableProperty.PropertiesNames.Last();
+		// Property can be the full path, or the last property name
+		// In case of a name clash, if the last property name matches, we'll throw a warning as there is ambiguity.
+		TStaticArray<FName, 2> TentativePropertyNames = {*PropertyPath, SimplePropertyName};
+
+		
+		TUniquePtr<const IPCGAttributeAccessor> Accessor;
+		TUniquePtr<const IPCGAttributeAccessorKeys> Keys;
+		bool bCanBeDefaulted = true;
+		bool bAmbiguityDetected = false;
+		
+		// Pass as ref to modify the values and have the real value we checked for the error message.
+		for (FName& PropertyName: TentativePropertyNames)
+		{
+			const TTuple<FName, bool>* It = OptionalNameMapping ? OptionalNameMapping->Find(PropertyName) : nullptr;
+			const bool bHasNameMapping = It != nullptr;
+			if (bHasNameMapping)
+			{
+				PropertyName = It->Get<0>();
+				bCanBeDefaulted = It->Get<1>();
+			}
+
+			FPCGAttributePropertySelector Selector = FPCGAttributePropertySelector::CreateAttributeSelector(PropertyName);
+			Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InParamData, Selector);
+			Keys = PCGAttributeAccessorHelpers::CreateConstKeys(InParamData, Selector);
+
+			if (Accessor && Keys)
+			{
+				// Throw a warning if there is a name clash and we matched the simple property name.
+				if (OverridableProperty.bHasNameClash && !bHasNameMapping && PropertyName == SimplePropertyName)
+				{
+					PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("AmbiguityProperty", "Found attribute {0} in param data for overrides, but the property {1} need to be specified with the full path as there are multiple properties that are named {0}."), 
+						FText::FromName(SimplePropertyName), FText::FromString(PropertyPath)), OptionalContext);
+					bAmbiguityDetected = true;
+				}
+
+				break;
+			}
+		}
+
+		if (bAmbiguityDetected)
+		{
+			continue;
+		}
+
+		if (!Accessor || !Keys)
+		{
+			if (!bCanBeDefaulted)
+			{
+				TArray<FText> TentativePropertyNamesAsText;
+				TentativePropertyNamesAsText.Reserve(TentativePropertyNames.Num());
+				Algo::Transform(TentativePropertyNames, TentativePropertyNamesAsText, FText::FromName);
+				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("FailToFindProperty", "Failed to find attribute in param data for overrides. Tested {0}"), FText::Join(INVTEXT(","), TentativePropertyNamesAsText)), OptionalContext);
+				return false;
+			}
+			else
+			{
+				continue;
+			}
+		}
+		
+		TUniquePtr<IPCGAttributeAccessor> StructAccessor = PCGAttributeAccessorHelpers::CreatePropertyChainAccessor(MoveTemp(OverridableProperty.Properties));
+		FPCGAttributeAccessorKeysGenericPtrs StructKeys(InContainers);
+
+		PCGMetadataElementCommon::FCopyFromAccessorToAccessorParams Params =
+		{
+			.IterationCount = PCGMetadataElementCommon::FCopyFromAccessorToAccessorParams::In,
+			.InAccessor = Accessor.Get(),
+			.InKeys = Keys.Get(),
+			.OutAccessor = StructAccessor.Get(),
+			.OutKeys = &StructKeys,
+			.Flags = EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible,
+		};
+		
+		if (!PCGMetadataElementCommon::CopyFromAccessorToAccessor(Params))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 const FProperty* PCGPropertyHelpers::FindPropertyByName(const UStruct* InStruct, const FName InName)
 {
 	if (!InStruct)
