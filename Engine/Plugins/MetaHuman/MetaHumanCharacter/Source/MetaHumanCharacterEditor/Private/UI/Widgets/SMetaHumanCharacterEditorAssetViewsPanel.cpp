@@ -1657,13 +1657,13 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetViews
 	const FName FullSlotName = OnOverrideSlotNameDelegate.IsBound() ? OnOverrideSlotNameDelegate.Execute(SlotName) : *GenericSlotText.ToString();
 	TArray<FMetaHumanCharacterAssetsSection> Sections = GetSectionsBySlotName(SlotName);
 
-	// Add individual assets section
+	// Add individual assets section at the top
 	FMetaHumanCharacterAssetsSection IndividualAssetsSection;
 	IndividualAssetsSection.SlotName = SlotName;
 	IndividualAssetsSection.ContentDirectoryToMonitor.Path = VirtualFolderText.ToString();
 	IndividualAssetsSection.ClassesToFilter = VirtualFolderClassesToFilter;
 	IndividualAssetsSection.bPureVirtual = true;
-	Sections.Add(IndividualAssetsSection);
+	Sections.Insert(IndividualAssetsSection, 0);
 
 	const TSharedRef<SVerticalBox> AssetViewsBox = SNew(SVerticalBox);
 	TSharedPtr<SWidget> AssetViewsSlotWidget = AssetViewsBox;

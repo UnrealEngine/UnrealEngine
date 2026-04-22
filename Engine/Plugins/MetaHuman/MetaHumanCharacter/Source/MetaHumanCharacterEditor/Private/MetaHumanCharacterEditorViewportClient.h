@@ -146,6 +146,9 @@ private:
 	/** Target point for the SelectedPoint camera frame, set via SetSelectedPoint */
 	TOptional<FVector> SelectedPointFocusTarget;
 
+	/** When set, the next F press focuses on this frame instead of following the normal cycle, then resets to empty */
+	TOptional<EMetaHumanCharacterCameraFrame> OverrideNextFocusFrame;
+
 	/** Saved camera state for a numbered bookmark slot */
 	struct FCameraBookmark
 	{
