@@ -19,6 +19,7 @@ void SStateTreeContextMenuButton::Construct(const FArguments& InArgs, const TSha
 
 	bIsStateTransition = false;
 	bIsTransition = InbIsTransition;
+	bSkipDefaultClickAction = false;
 	if (bIsTransition)
 	{
 		if (UStateTreeState* OwnerState = OwnerStateWeak.Get())
@@ -62,11 +63,7 @@ void SStateTreeContextMenuButton::Construct(const FArguments& InArgs, const TSha
 	SButton::FArguments ButtonArgs;
 	ButtonArgs
 	.AllowDragDrop(InArgs._bAllowDragAndDrop)
-	.OnClicked_Lambda([this]()
-	{
-		StateTreeViewModel->BringNodeToFocus(OwnerStateWeak.Get(), NodeID);
-		return FReply::Handled();
-	})
+	.OnClicked(this, &SStateTreeContextMenuButton::HandleButtonClicked)
 	.ButtonStyle(InArgs._ButtonStyle)
 	.ContentPadding(InArgs._ContentPadding)
 	[
@@ -83,34 +80,45 @@ void SStateTreeContextMenuButton::Construct(const FArguments& InArgs, const TSha
 
 FReply SStateTreeContextMenuButton::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	UStateTreeState* OwnerState = OwnerStateWeak.Get();
-	StateTreeViewModel->BringNodeToFocus(OwnerState, NodeID);
+	const bool bDoStateTransition = IsEnabled()
+		&& bIsStateTransition
+		&& MouseEvent.GetModifierKeys().IsAltDown()
+		&& (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton || MouseEvent.IsTouchEvent());
 
-	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
+	bSkipDefaultClickAction = bDoStateTransition;
+
+	// SButton::OnMouseButtonUp is needed to do extra work
+	FReply Reply = SButton::OnMouseButtonUp(MyGeometry, MouseEvent);
+
+	if (IsEnabled() && !Reply.IsEventHandled())
 	{
-		if (MenuAnchor.IsValid())
+		if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 		{
-			if (MenuAnchor->ShouldOpenDueToClick())
+			if (MenuAnchor.IsValid())
 			{
-				MenuAnchor->SetIsOpen(true);
+				if (MenuAnchor->ShouldOpenDueToClick())
+				{
+					MenuAnchor->SetIsOpen(true);
+				}
+				else
+				{
+					MenuAnchor->SetIsOpen(false);
+				}
+				Reply = FReply::Handled();
 			}
-			else
-			{
-				MenuAnchor->SetIsOpen(false);
-			}
-
-			return FReply::Handled();
 		}
 	}
-	// Go to transition target with Alt-Click
-	else if (bIsStateTransition && MouseEvent.GetModifierKeys().IsAltDown())
+	else if (bDoStateTransition && Reply.IsEventHandled())
 	{
+		UStateTreeState* OwnerState = OwnerStateWeak.Get();
 		UStateTreeState* GotoState = OwnerState ? StateTreeViewModel->GetTransitionToState(OwnerState, NodeID) : nullptr;
 		StateTreeViewModel->SetSelection(GotoState);
-		return FReply::Handled();
+		//Reply = FReply::Handled(); The Reply from SButton have more infos
 	}
 
-	return SButton::OnMouseButtonUp(MyGeometry, MouseEvent);
+	bSkipDefaultClickAction = false;
+
+	return Reply;
 }
 
 FReply SStateTreeContextMenuButton::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -254,6 +262,16 @@ TSharedRef<SWidget> SStateTreeContextMenuButton::MakeContextMenu() const
 	}
 
 	return MenuBuilder.MakeWidget();
+}
+
+FReply SStateTreeContextMenuButton::HandleButtonClicked()
+{
+	if (!bSkipDefaultClickAction)
+	{
+		StateTreeViewModel->BringNodeToFocus(OwnerStateWeak.Get(), NodeID);
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
 }
 
 #undef LOCTEXT_NAMESPACE
