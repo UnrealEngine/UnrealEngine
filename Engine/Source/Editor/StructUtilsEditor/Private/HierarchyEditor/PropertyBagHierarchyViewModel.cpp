@@ -209,6 +209,18 @@ void UPropertyBagHierarchyProperty::Initialize(const FPropertyBagPropertyDesc& I
 	SetIdentity(ConstructIdentity(InPropertyDesc));
 }
 
+UPropertyBagHierarchyProperty* UPropertyBagHierarchyProperty::GetArchetype() const
+{
+	// TODO: We could hold a cache of the archetype, but it would need to make PropertyMetadata private to be consistent.
+	UPropertyBagHierarchyProperty* PropertyBagHierarchyProperty = NewObject<UPropertyBagHierarchyProperty>(GetTransientPackageAsObject(), NAME_None, RF_ArchetypeObject);
+	
+	for (const FInstancedStruct& MetaDataElement : PropertyMetadata.Values)
+	{
+		PropertyBagHierarchyProperty->FindOrAddPropertyMetaData(MetaDataElement.GetScriptStruct());
+	}
+	return PropertyBagHierarchyProperty;
+}
+
 FHierarchyElementIdentity UPropertyBagHierarchyProperty::ConstructIdentity(const FPropertyBagPropertyDesc& PropertyDesc)
 {
 	return FHierarchyElementIdentity({PropertyDesc.ID}, {});
@@ -224,7 +236,7 @@ FGuid UPropertyBagHierarchyProperty::GetPropertyId() const
 	return FGuid();
 }
 
-FInstancedStruct* UPropertyBagHierarchyProperty::FindOrAddPropertyMetaData(UScriptStruct* InScriptStruct)
+FInstancedStruct* UPropertyBagHierarchyProperty::FindOrAddPropertyMetaData(const UScriptStruct* InScriptStruct)
 {
 	if (!ContainsPropertyMetaDataOfType(InScriptStruct))
 	{
@@ -234,7 +246,7 @@ FInstancedStruct* UPropertyBagHierarchyProperty::FindOrAddPropertyMetaData(UScri
 	return FindPropertyMetaDataOfTypeMutable(InScriptStruct);
 }
 
-bool UPropertyBagHierarchyProperty::ContainsPropertyMetaDataOfType(UScriptStruct* InScriptStruct)
+bool UPropertyBagHierarchyProperty::ContainsPropertyMetaDataOfType(const UScriptStruct* InScriptStruct)
 {		
 	FInstancedStruct* FoundStruct = PropertyMetadata.Values.FindByPredicate([InScriptStruct](const FInstancedStruct& Candidate)
 	{
@@ -244,7 +256,7 @@ bool UPropertyBagHierarchyProperty::ContainsPropertyMetaDataOfType(UScriptStruct
 	return FoundStruct ? true : false;
 }
 
-const FInstancedStruct* UPropertyBagHierarchyProperty::FindPropertyMetaDataOfType(UScriptStruct* InScriptStruct) const
+const FInstancedStruct* UPropertyBagHierarchyProperty::FindPropertyMetaDataOfType(const UScriptStruct* InScriptStruct) const
 {		
 	const FInstancedStruct* FoundStruct = PropertyMetadata.Values.FindByPredicate([InScriptStruct](const FInstancedStruct& Candidate)
 	{
@@ -259,7 +271,7 @@ const FInstancedStruct* UPropertyBagHierarchyProperty::FindPropertyMetaDataOfTyp
 	return nullptr;
 }
 
-FInstancedStruct* UPropertyBagHierarchyProperty::FindPropertyMetaDataOfTypeMutable(UScriptStruct* InScriptStruct)
+FInstancedStruct* UPropertyBagHierarchyProperty::FindPropertyMetaDataOfTypeMutable(const UScriptStruct* InScriptStruct)
 {
 	FInstancedStruct* FoundStruct = PropertyMetadata.Values.FindByPredicate([InScriptStruct](const FInstancedStruct& Candidate)
 	{
@@ -687,6 +699,25 @@ TSharedPtr<IDetailTreeNode> UPropertyBagHierarchyViewModel::FindNode(const TArra
 	}
 
 	return nullptr;
+}
+
+FPropertyBagHierarchyViewModelPropertyEditorPolicy::FPropertyBagHierarchyViewModelPropertyEditorPolicy()
+{
+	PropertyEditorPolicy::RegisterArchetypePolicy(this);
+}
+
+FPropertyBagHierarchyViewModelPropertyEditorPolicy::~FPropertyBagHierarchyViewModelPropertyEditorPolicy()
+{
+	PropertyEditorPolicy::UnregisterArchetypePolicy(this);
+}
+
+UObject* FPropertyBagHierarchyViewModelPropertyEditorPolicy::GetArchetypeForObject(const UObject* Object) const
+{
+	if (const UPropertyBagHierarchyProperty* PropertyBagProperty = Cast<UPropertyBagHierarchyProperty>(Object))
+	{
+		return PropertyBagProperty->GetArchetype();
+	}
+	return {};
 }
 
 #undef LOCTEXT_NAMESPACE
