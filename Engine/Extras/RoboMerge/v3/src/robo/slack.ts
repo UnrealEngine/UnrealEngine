@@ -50,7 +50,7 @@ export interface SlackInteractivePayload {
 	type: 'block_actions' | 'view_submission'
 	user: { id: string; name: string }
 	channel?: { id: string }
-	message?: { ts: string }
+	message?: { ts: string; thread_ts?: string }
 	response_url?: string
 	// block_actions
 	actions?: SlackInteractiveAction[]

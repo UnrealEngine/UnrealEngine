@@ -2,7 +2,6 @@
 
 import { ContextualLogger } from '../common/logger';
 import * as request from '../common/request';
-import { OperationReturnType } from './ipc';
 import { Slack, SlackInteractivePayload } from './slack';
 import { BlockageNodeOpParams } from './roboserver';
 
@@ -66,7 +65,10 @@ async function _handleSlackBlockAction(payload: SlackInteractivePayload, dispatc
 			const result = edge
 				? await dispatchContext.sendMessage('doEdgeOp', [bot, branch, edge, 'acknowledge', { who, cl: clStr }])
 				: await dispatchContext.sendMessage('doNodeOp', [bot, branch, 'acknowledge', { who, cl: clStr }])
-			return _slackActionResult(result, payload, `Acknowledged by ${who}`, dispatchContext)
+			if (result && result.statusCode !== 200) {
+				dispatchContext.logger.warn(`Acknowledge failed (CL ${cl}): ${result.message}`)
+			}
+			return { statusCode: 200, message: '' }
 		}
 
 		case 'skip': {
@@ -86,7 +88,7 @@ async function _handleSlackBlockAction(payload: SlackInteractivePayload, dispatc
 			if (!payload.trigger_id) {
 				return { statusCode: 400, message: 'Missing trigger_id for modal' }
 			}
-			return _openStompConfirmModal(payload.trigger_id, params, dispatchContext)
+			return _openStompConfirmModal(payload.trigger_id, params, dispatchContext, payload.channel?.id, payload.message?.thread_ts)
 		}
 
 		case 'unlockchanges': {
@@ -94,7 +96,10 @@ async function _handleSlackBlockAction(payload: SlackInteractivePayload, dispatc
 				return { statusCode: 400, message: 'unlockchanges requires target param' }
 			}
 			const result = await dispatchContext.sendMessage('doNodeOp', [bot, branch, 'unlockchanges', { who, cl: clStr, target }])
-			return _slackActionResult(result, payload, `Unlock started by ${who}`, dispatchContext)
+			if (result && result.statusCode !== 200) {
+				dispatchContext.logger.warn(`Unlock failed (CL ${cl} → ${target}): ${result.message}`)
+			}
+			return { statusCode: 200, message: '' }
 		}
 
 		case 'create_shelf': {
@@ -213,13 +218,6 @@ async function _handleSkipReasonSubmit(payload: SlackInteractivePayload, view: N
 	}])
 
 	if (result && result.statusCode === 200) {
-		if (payload.response_url && dispatchContext.botToken) {
-			request.post({
-				url: payload.response_url,
-				body: JSON.stringify({ replace_original: false, text: `✓ Skipped by ${who} (${reasonText})` }),
-				contentType: 'application/json'
-			}).catch(() => { /* best-effort */ })
-		}
 		return { statusCode: 200, message: JSON.stringify({ response_action: 'clear' }), headers: [['Content-Type', 'application/json']] }
 	}
 	return { statusCode: 200, message: JSON.stringify({ response_action: 'errors', errors: { reason_block: result?.message || 'Error performing skip' } }), headers: [['Content-Type', 'application/json']] }
@@ -234,35 +232,40 @@ async function _handleStompConfirmSubmit(payload: SlackInteractivePayload, view:
 		return { statusCode: 400, message: 'Invalid private_metadata JSON' }
 	}
 
-	const { bot, branch, cl, target } = params
+	const { bot, branch, cl, target, channelId, threadTs } = params
 	const who = payload.user.name
+	const userId = payload.user.id
 
-	const result = await dispatchContext.sendMessage('doNodeOp', [bot, branch, 'stompchanges', { who, cl: String(cl), target }])
-
-	if (result && result.statusCode === 200) {
-		return { statusCode: 200, message: JSON.stringify({ response_action: 'clear' }), headers: [['Content-Type', 'application/json']] }
+	// Stomping a large changelist does a full verify (p4 resolve + per-file
+	// metadata lookups) which can exceed Slack's 3-second view_submission ACK
+	// deadline. Dispatch the op in the background and ACK the modal immediately;
+	// surface the outcome via chat.postEphemeral so only the clicker sees it,
+	// pinned to the exact thread where the button was clicked.
+	const postFollowup = (text: string) => {
+		if (!channelId || !dispatchContext.botToken || !dispatchContext.slackDomain) return
+		const slack = new Slack({ id: channelId, botToken: dispatchContext.botToken, userToken: '' }, dispatchContext.slackDomain, dispatchContext.logger)
+		const args: any = { channel: channelId, user: userId, text }
+		if (threadTs) args.thread_ts = threadTs
+		slack.post('chat.postEphemeral', args, true).catch((err: any) => dispatchContext.logger.warn(`Stomp follow-up post failed: ${err}`))
 	}
 
-	// Stomp failed — update the modal to show the error so the user sees it
-	const errorText = result?.message || 'Unknown error performing stomp'
-	const errorModal = {
-		type: 'modal',
-		callback_id: 'stomp_confirm_modal',
-		title: { type: 'plain_text', text: 'Stomp Failed' },
-		close: { type: 'plain_text', text: 'Close' },
-		private_metadata: view.private_metadata,
-		blocks: [
-			{
-				type: 'section',
-				text: { type: 'mrkdwn', text: `:x: *Stomp failed*\n\n${errorText}` }
+	postFollowup(`Verifying stomp of CL ${cl} → ${target}...`)
+
+	dispatchContext.sendMessage('doNodeOp', [bot, branch, 'stompchanges', { who, cl: String(cl), target }])
+		.then((result: any) => {
+			if (result && result.statusCode === 200) {
+				postFollowup(`:white_check_mark: Stomp of CL ${cl} → ${target} validated and queued for merge.`)
 			}
-		]
-	}
-	return {
-		statusCode: 200,
-		message: JSON.stringify({ response_action: 'update', view: errorModal }),
-		headers: [['Content-Type', 'application/json']]
-	}
+			else {
+				postFollowup(`:x: Stomp of CL ${cl} → ${target} failed: ${result?.message || 'unknown error'}`)
+			}
+		})
+		.catch((err: any) => {
+			dispatchContext.logger.error(`Stomp dispatch error for CL ${cl} → ${target}: ${err}`)
+			postFollowup(`:x: Stomp of CL ${cl} → ${target} errored: ${err?.toString?.() || err}`)
+		})
+
+	return { statusCode: 200, message: JSON.stringify({ response_action: 'clear' }), headers: [['Content-Type', 'application/json']] }
 }
 
 async function _openSkipReasonModal(triggerId: string, params: BlockageNodeOpParams, dispatchContext: SlackDispatchContext) {
@@ -302,17 +305,21 @@ async function _openSkipReasonModal(triggerId: string, params: BlockageNodeOpPar
 	return result?.ok ? { statusCode: 200, message: '' } : { statusCode: 500, message: `Failed to open modal: ${result?.error}` }
 }
 
-async function _openStompConfirmModal(triggerId: string, params: BlockageNodeOpParams, dispatchContext: SlackDispatchContext) {
+async function _openStompConfirmModal(triggerId: string, params: BlockageNodeOpParams, dispatchContext: SlackDispatchContext, channelId?: string, threadTs?: string) {
 	if (!dispatchContext.botToken || !dispatchContext.slackDomain) {
 		return { statusCode: 500, message: 'Slack not configured for modal' }
 	}
+	// Stash channelId and threadTs in private_metadata so the view_submission
+	// handler can post an ephemeral follow-up in the same channel/thread where
+	// the button was clicked via chat.postEphemeral.
+	const modalParams = { ...params, channelId, threadTs }
 	const modal = {
 		type: 'modal',
 		callback_id: 'stomp_confirm_modal',
 		title: { type: 'plain_text', text: 'Stomp Changes' },
 		submit: { type: 'plain_text', text: 'Confirm Stomp' },
 		close: { type: 'plain_text', text: 'Cancel' },
-		private_metadata: JSON.stringify(params),
+		private_metadata: JSON.stringify(modalParams),
 		blocks: [
 			{
 				type: 'section',
@@ -496,18 +503,4 @@ async function _openCreateShelfModal(triggerId: string, params: any, who: string
 		request.post({ url: responseUrl, body: JSON.stringify({ replace_original: false, response_type: 'ephemeral', text: `:x: Failed to open Create Shelf dialog: ${errDetail}` }), contentType: 'application/json' }).catch(() => { /* best-effort */ })
 	}
 	return { statusCode: 500, message: `Failed to open modal: ${errDetail}` }
-}
-
-async function _slackActionResult(result: OperationReturnType, payload: SlackInteractivePayload, successText: string, dispatchContext: SlackDispatchContext) {
-	if (result && result.statusCode === 200) {
-		if (payload.response_url && dispatchContext.botToken) {
-			request.post({
-				url: payload.response_url,
-				body: JSON.stringify({ replace_original: false, text: successText }),
-				contentType: 'application/json'
-			}).catch(() => { /* best-effort */ })
-		}
-		return { statusCode: 200, message: '' }
-	}
-	return { statusCode: 200, message: JSON.stringify({ text: `Error: ${result && result.message}` }), headers: [['Content-Type', 'application/json']] }
 }
