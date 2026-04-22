@@ -13,7 +13,6 @@
 #include "Sequencer.h"
 #include "SequencerSelectedKey.h"
 #include "ToolableTimeline/ToolableTimeline.h"
-#include "ToolableTimeline/ToolableTimeSliderController.h"
 
 #define LOCTEXT_NAMESPACE "ToolableTimelineUtils"
 
@@ -184,37 +183,7 @@ FString TickFrameToString(const ISequencer& InSequencer
 	const USequencerSettings* const SequencerSettings = InSequencer.GetSequencerSettings();
 	if (SequencerSettings && bInRemoveLeadingZeros)
 	{
-		switch (SequencerSettings->GetTimeDisplayFormat())
-		{
-		case EFrameNumberDisplayFormats::DropFrameTimecode:
-		case EFrameNumberDisplayFormats::NonDropFrameTimecode:
-			{
-				FString Stripped = OutString;
-				Stripped.ReplaceInline(TEXT("["), TEXT(""));
-				Stripped.ReplaceInline(TEXT("]"), TEXT(""));
-
-				TArray<FString> Parts;
-				Stripped.ParseIntoArray(Parts, TEXT(":"), false);
-
-				while (Parts.Num() > 1 && Parts[0] == TEXT("00"))
-				{
-					Parts.RemoveAt(0);
-				}
-
-				Stripped = FString::Join(Parts, TEXT(":"));
-				OutString = TEXT("[") + Stripped + TEXT("]");
-			}
-			break;
-		default:
-		case EFrameNumberDisplayFormats::Frames:
-			while (OutString.StartsWith(TEXT("0")) && OutString.Len() > 1)
-			{
-				OutString.RemoveFromStart(TEXT("0"));
-			}
-			break;
-		case EFrameNumberDisplayFormats::Seconds:
-			break;
-		}
+		RemoveFrameStringLeadingZeros(InSequencer, OutString);
 	}
 
 	if (bIsNegative)
@@ -223,6 +192,58 @@ FString TickFrameToString(const ISequencer& InSequencer
 	}
 
 	return OutString;
+}
+
+bool RemoveFrameStringLeadingZeros(const ISequencer& InSequencer, FString& InOutString)
+{
+	const TSharedPtr<INumericTypeInterface<double>> NumericTypeInterface = InSequencer.GetNumericTypeInterface();
+	if (!NumericTypeInterface.IsValid())
+	{
+		return false;
+	}
+
+	const USequencerSettings* const SequencerSettings = InSequencer.GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return false;
+	}
+
+	bool bChanged = false;
+
+	switch (SequencerSettings->GetTimeDisplayFormat())
+	{
+	case EFrameNumberDisplayFormats::DropFrameTimecode:
+	case EFrameNumberDisplayFormats::NonDropFrameTimecode:
+		{
+			FString Stripped = InOutString;
+			bChanged |= Stripped.ReplaceInline(TEXT("["), TEXT("")) > 0;
+			bChanged |= Stripped.ReplaceInline(TEXT("]"), TEXT("")) > 0;
+
+			TArray<FString> Parts;
+			Stripped.ParseIntoArray(Parts, TEXT(":"), false);
+
+			while (Parts.Num() > 1 && Parts[0] == TEXT("00"))
+			{
+				Parts.RemoveAt(0);
+				bChanged = true;
+			}
+
+			Stripped = FString::Join(Parts, TEXT(":"));
+			InOutString = TEXT("[") + Stripped + TEXT("]");
+		}
+		break;
+	default:
+	case EFrameNumberDisplayFormats::Frames:
+		while (InOutString.StartsWith(TEXT("0")) && InOutString.Len() > 1)
+		{
+			bChanged |= InOutString.RemoveFromStart(TEXT("0"));
+		}
+		break;
+	case EFrameNumberDisplayFormats::Seconds:
+		break;
+	}
+
+	return bChanged;
 }
 
 TRange<FFrameNumber> MakeTickRangeFromDisplayFrame(const FFrameNumber InDisplayFrame

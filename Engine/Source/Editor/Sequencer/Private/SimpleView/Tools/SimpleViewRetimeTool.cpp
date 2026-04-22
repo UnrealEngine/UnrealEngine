@@ -108,9 +108,50 @@ bool FSimpleViewRetimeTool::WantsPriorityOverControllerHit(const FMouseInputData
 
 bool FSimpleViewRetimeTool::ShouldShowDragRangeIndicator() const
 {
-	return MouseDownOp.IsSet()
-		&& MouseDownOp->IsDragging()
-		&& ActiveDragTarget.IsSet();
+	if (!MouseDownOp.IsSet()
+		|| !MouseDownOp->HasDragOp()
+		|| MouseDownOp->GetAccumulatedLocalDelta().IsNearlyZero())
+	{
+		return false;
+	}
+
+	switch (MouseDownOp->GetCurrentDragMode())
+	{
+	case FSimpleViewRetimeDragOperation::EDragMode::MoveAnchor:
+	case FSimpleViewRetimeDragOperation::EDragMode::LatticeScaleLeft:
+	case FSimpleViewRetimeDragOperation::EDragMode::LatticeScaleRight:
+		return true;
+
+	case FSimpleViewRetimeDragOperation::EDragMode::MoveAllAnchors:
+		return FSlateApplication::Get().GetModifierKeys().IsControlDown();
+
+	case FSimpleViewRetimeDragOperation::EDragMode::LatticeMoveAnchors:
+	case FSimpleViewRetimeDragOperation::EDragMode::None:
+	default:
+		return false;
+	}
+}
+
+TRange<FFrameTime> FSimpleViewRetimeTool::GetDragIndicatorTickRange(const FMouseInputData& InMouseInput) const
+{
+	(void)InMouseInput;
+
+	if (!ShouldShowDragRangeIndicator())
+	{
+		return TRange<FFrameTime>();
+	}
+
+	const TSharedRef<FToolableTimeSliderController> TimeSliderController = GetTimelineChecked()->GetTimeSliderController();
+	const FFrameTime StartTickTime = MouseDownOp->GetInitialDisplayFrameTickRange().GetLowerBoundValue();
+	const FFrameTime EndTickTime = MouseDownOp->ComputeDraggedTickTime(
+		TimeSliderController->GetTickResolution(),
+		TimeSliderController->GetDisplayRate(),
+		/*bInSnapToDisplayFrame=*/false);
+
+	return TRange<FFrameTime>(
+		TRangeBound<FFrameTime>::Inclusive(StartTickTime),
+		TRangeBound<FFrameTime>::Inclusive(EndTickTime)
+	);
 }
 
 TRange<FFrameNumber> FSimpleViewRetimeTool::GetToolRange() const
