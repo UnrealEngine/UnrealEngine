@@ -124,6 +124,7 @@ void SText3DEditorFontSelector::Construct(const FArguments& InArgs, const TShare
 					.OnGenerateRow(this, &SText3DEditorFontSelector::GenerateMenuItemRow)
 					.OnSelectionChanged(this, &SText3DEditorFontSelector::OnFavoriteFontItemSelectionChanged)
 					.SelectionMode(ESelectionMode::Single)
+					.ConsumeMouseWheel(EConsumeMouseWheel::Always)
 				]
 			]
 
@@ -152,6 +153,7 @@ void SText3DEditorFontSelector::Construct(const FArguments& InArgs, const TShare
 					.OnGenerateRow(this, &SText3DEditorFontSelector::GenerateMenuItemRow)
 					.OnSelectionChanged(this, &SText3DEditorFontSelector::OnProjectFontItemSelectionChanged)
 					.SelectionMode(ESelectionMode::Single)
+					.ConsumeMouseWheel(EConsumeMouseWheel::Always)
 				]
 			]
 
@@ -180,6 +182,7 @@ void SText3DEditorFontSelector::Construct(const FArguments& InArgs, const TShare
 					.OnGenerateRow(this, &SText3DEditorFontSelector::GenerateMenuItemRow)
 					.OnSelectionChanged(this, &SText3DEditorFontSelector::OnSystemFontItemSelectionChanged)
 					.SelectionMode(ESelectionMode::Single)
+					.ConsumeMouseWheel(EConsumeMouseWheel::Always)
 				]
 			]
 		];
