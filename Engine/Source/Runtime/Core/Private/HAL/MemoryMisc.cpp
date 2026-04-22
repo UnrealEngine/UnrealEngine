@@ -35,23 +35,27 @@ namespace MemoryMiscInternal
 	{
 		if (EndStats.bIs_KSM_Enabled)
 		{
-			UE_LOGF(LogMemory, Log, "SharedMemoryTracker[%ls] Unique: %.02fMB (%+.02fMB), Shared: %.02fMB (%+.02fMB), KSM Profit: %.02fMB (%+.02fMB)",
+			UE_LOGF(LogMemory, Log, "SharedMemoryTracker[%ls] Unique: %.02fMB (%+.02fMB), Shared: %.02fMB (%+.02fMB), KSM Profit: %.02fMB (%+.02fMB), Shared To Unique: %.02fMB (%+.02fMB)",
 				   Context,
 				   BytesToMB(EndStats.Private_Clean + EndStats.Private_Dirty),
 				   MemDeltaInMB(EndStats.Private_Clean + EndStats.Private_Dirty, StartStats.Private_Clean + StartStats.Private_Dirty),
 				   BytesToMB(EndStats.Shared_Clean + EndStats.Shared_Dirty),
 				   MemDeltaInMB(EndStats.Shared_Clean + EndStats.Shared_Dirty, StartStats.Shared_Clean + StartStats.Shared_Dirty),
 				   BytesToMB(EndStats.KSM_Process_Profit),
-				   MemDeltaInMB(EndStats.KSM_Process_Profit, StartStats.KSM_Process_Profit));
+				   MemDeltaInMB(EndStats.KSM_Process_Profit, StartStats.KSM_Process_Profit),
+				   BytesToMB(EndStats.Shared_Memory_COW_Bytes),
+				   MemDeltaInMB(EndStats.Shared_Memory_COW_Bytes, StartStats.Shared_Memory_COW_Bytes));
 		}
 		else
 		{
-			UE_LOGF(LogMemory, Log, "SharedMemoryTracker[%ls] Unique: %.02fMB (%+.02fMB), Shared: %.02fMB (%+.02fMB)",
+			UE_LOGF(LogMemory, Log, "SharedMemoryTracker[%ls] Unique: %.02fMB (%+.02fMB), Shared: %.02fMB (%+.02fMB), Shared To Unique: %.02fMB (%+.02fMB)",
 				   Context,
 				   BytesToMB(EndStats.Private_Clean + EndStats.Private_Dirty),
 				   MemDeltaInMB(EndStats.Private_Clean + EndStats.Private_Dirty, StartStats.Private_Clean + StartStats.Private_Dirty),
 				   BytesToMB(EndStats.Shared_Clean + EndStats.Shared_Dirty),
-				   MemDeltaInMB(EndStats.Shared_Clean + EndStats.Shared_Dirty, StartStats.Shared_Clean + StartStats.Shared_Dirty));
+				   MemDeltaInMB(EndStats.Shared_Clean + EndStats.Shared_Dirty, StartStats.Shared_Clean + StartStats.Shared_Dirty),
+				   BytesToMB(EndStats.Shared_Memory_COW_Bytes),
+				   MemDeltaInMB(EndStats.Shared_Memory_COW_Bytes, StartStats.Shared_Memory_COW_Bytes));
 		}
 	}
 #endif //PLATFORM_UNIX
