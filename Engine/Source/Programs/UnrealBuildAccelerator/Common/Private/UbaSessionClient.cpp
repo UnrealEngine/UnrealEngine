@@ -801,6 +801,7 @@ namespace uba
 		auto shouldSend = [&](StringView path) { return !path.StartsWith(m_tempPath) || rules.KeepTempOutputFile(StringView(path)); };
 
 		StackBinaryWriter<1024> writer;
+		StackBinaryReader<64> reader;
 
 		SCOPED_READ_LOCK(overlay.lock, lock);
 
@@ -818,8 +819,7 @@ namespace uba
 			NetworkMessage msg(m_client, ServiceId, SessionMessageType_CreateDirectory, writer.Reset());
 			writer.WriteU32(process.m_id);
 			writer.WriteString(createdDir);
-			StackBinaryReader<128> reader;
-			if (!msg.Send(reader, Stats().createDirMsg))
+			if (!msg.Send(reader.Reset(), Stats().createDirMsg))
 				return false;
 			if (!reader.ReadBool())
 				return m_logger.Warning(TC("Failed to create directory %s on server side"), createdDir.c_str());
@@ -832,8 +832,7 @@ namespace uba
 			NetworkMessage networkMsg(m_client, ServiceId, SessionMessageType_DeleteFile, writer.Reset());
 			writer.WriteU32(process.m_id);
 			writer.WriteString(deletedFile);
-			StackBinaryReader<SendMaxSize> reader;
-			if (!networkMsg.Send(reader, Stats().deleteFileMsg))
+			if (!networkMsg.Send(reader.Reset(), Stats().deleteFileMsg))
 				return false;
 			if (!reader.ReadBool())
 				return m_logger.Warning(TC("Failed to delete file %s on server side"), deletedFile.c_str());
@@ -845,8 +844,7 @@ namespace uba
 			writer.WriteU32(process.m_id);
 			writer.WriteString(symlink.first); // File
 			writer.WriteString(symlink.second); // Content
-			StackBinaryReader<SendMaxSize> reader;
-			if (!networkMsg.Send(reader, Stats().copyFileMsg))
+			if (!networkMsg.Send(reader.Reset(), Stats().copyFileMsg))
 				return false;
 			if (!reader.ReadBool())
 				return m_logger.Warning(TC("Failed to create symlink %s->%s on server side"), symlink.first.c_str(), symlink.second.c_str());

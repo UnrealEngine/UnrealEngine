@@ -2034,9 +2034,10 @@ UBA_EXPORT int UBA_WRAPPER(fstat)(int fd, struct stat* buf)
 UBA_EXPORT int UBA_WRAPPER(fstatat)(int dirfd, const char* pathname, struct stat* statbuf, int flags)
 {
 	UBA_INIT_DETOUR(fstatat, dirfd, pathname, statbuf, flags);
-	if (dirfd == AT_FDCWD)
-		return Shared_stat("fstatat", pathname, statbuf, [](const char* file, struct stat* attr) { return TRUE_WRAPPER(stat)(file, attr); });
-	UBA_ASSERT(!g_runningRemote);
+
+	StringBuffer<> temp;
+	if (const char* resolvedPath = ResolvePath(dirfd, pathname, temp))
+		return Shared_stat("fstatat", resolvedPath, statbuf, [](const char* file, struct stat* attr) { return TRUE_WRAPPER(stat)(file, attr); });
 	DEBUG_LOG_TRUE("fstatat", "%s", pathname);
 	TimerScope ts(g_kernelStats.getFileInfo);
 	return TRUE_WRAPPER(fstatat)(dirfd, pathname, statbuf, flags);
