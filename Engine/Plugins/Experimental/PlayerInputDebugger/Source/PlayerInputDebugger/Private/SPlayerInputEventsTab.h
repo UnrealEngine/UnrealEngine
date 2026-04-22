@@ -46,6 +46,12 @@ struct FUnifiedInputEventRecord
 	FString ListeningObjectName;
 	TWeakObjectPtr<UObject> ListeningObjectBlueprint;
 	FVector InputValue = FVector::ZeroVector;
+
+	// ── Flush fields ──────────────────────────────────────────────────────────
+	// Script (Blueprint VM) callstack captured at the moment the flush happened,
+	// so the user can see what actually triggered it. Empty if the flush wasn't
+	// invoked from script.
+	FString ScriptCallstack;
 };
 
 // Combined Input Events tab: Slate input events (FSlateDebugging::InputEvent) and
