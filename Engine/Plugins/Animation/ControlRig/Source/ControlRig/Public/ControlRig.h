@@ -285,6 +285,18 @@ public:
 	CONTROLRIG_API virtual bool Execute_Internal(const FName& InEventName) override;
 	CONTROLRIG_API virtual void RequestInit() override;
 	virtual void RequestInitVMs()  { Super::RequestInit(); }
+
+	/**
+	 * Returns true if this rig instance needs the sequencer to re-run its instance-level
+	 * initialization (re-binding, re-transferring bones from the skeletal mesh, etc.) on
+	 * the next bind. Set by InitializeFromCDO when the rig is backed by a Runtime Asset —
+	 * since those re-initialize the same UObject in place, the sequencer's track-map check
+	 * (which is keyed by GetUniqueID()) would otherwise skip the refresh. BP rigs don't
+	 * need this flag because BP reinstancing produces a new UObject with a new UniqueID.
+	 */
+	bool NeedsInstanceInitialization() const { return bNeedsInstanceInitialization; }
+	void ClearInstanceInitializationPending() { bNeedsInstanceInitialization = false; }
+
 	virtual bool SupportsEvent(const FName& InEventName) const override { return Super::SupportsEvent(InEventName); }
 	virtual const TArray<FName>& GetSupportedEvents() const override{ return Super::GetSupportedEvents(); }
 
@@ -575,6 +587,13 @@ protected:
 	
 	CONTROLRIG_API virtual void EmitPostConstructionEventFinished();
 	CONTROLRIG_API void SendSelectionBeforeInitNotifications();
+
+	/**
+	 * Session-local flag set by InitializeFromCDO when the rig is backed by a Runtime Asset.
+	 * Consumed by BindToSequencerInstance (and similar paths) to force a re-bind/refresh
+	 * even though the rig's UniqueID is unchanged. Cleared after the refresh completes.
+	 */
+	bool bNeedsInstanceInitialization = false;
 
 #if RIGVM_TRACE_ENABLED
 public:
