@@ -6,6 +6,7 @@
 #include "Tracks/MovieSceneAudioTrack.h"
 #include "Sound/SoundBase.h"
 #include "UObject/SequencerObjectVersion.h"
+#include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "Channels/MovieSceneChannelProxy.h"
 #include "GameFramework/Actor.h"
 #include "MovieScene.h"
@@ -17,6 +18,25 @@
 #include "MovieSceneTracksComponentTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAudioSection)
+
+static bool bUseRepeatingForAudioSectionsCVar = true;
+
+void UMovieSceneAudioSection::OnUseRepeatingCVarChanged(IConsoleVariable* /*Variable*/)
+{
+	check(IsInGameThread());
+	
+	ForEachObjectOfClass(UMovieSceneAudioSection::StaticClass(), [](UObject* Object)
+	{
+		CastChecked<UMovieSceneAudioSection>(Object)->UpdateCompletionMode();
+	});
+}
+
+FAutoConsoleVariableRef CVarUseRepeatingForAudioSections(
+	TEXT("Sequencer.Audio.UseRepeating"),
+	bUseRepeatingForAudioSectionsCVar,
+	TEXT("When enabled, audio sections use 'Repeating' instead of legacy 'Looping'."),
+	FConsoleVariableDelegate::CreateStatic(&UMovieSceneAudioSection::OnUseRepeatingCVarChanged),
+	ECVF_Default);
 
 #if WITH_EDITOR
 
@@ -78,6 +98,7 @@ UMovieSceneAudioSection::UMovieSceneAudioSection( const FObjectInitializer& Obje
 	AudioDilationFactor_DEPRECATED = AudioDeprecatedMagicNumber;
 	AudioVolume_DEPRECATED = AudioDeprecatedMagicNumber;
 	bLooping = true; // for legacy compatibility, this must default to true, updated only for new content or edits via SetSoundInternal()
+	bRepeating = false;
 	bSuppressSubtitles = false;
 	bOverrideAttenuation = false;
 	BlendType = EMovieSceneBlendType::Absolute;
@@ -90,6 +111,8 @@ UMovieSceneAudioSection::UMovieSceneAudioSection( const FObjectInitializer& Obje
 
 	SoundVolume.SetDefault(1.f);
 	PitchMultiplier.SetDefault(1.f);
+
+	UpdateCompletionMode();
 }
 
 namespace MovieSceneAudioSectionPrivate
@@ -291,15 +314,47 @@ void UMovieSceneAudioSection::SetupSoundInputParameters(USoundBase* InSoundBase)
 	}
 }
 
-void UMovieSceneAudioSection::SetCompletionMode()
+void UMovieSceneAudioSection::SetLooping(bool bInLooping)
 {
-	bool bSoundIsLooping = false;
-	if (Sound)
+	bLooping = bInLooping;
+	UpdateCompletionMode();
+}
+
+void UMovieSceneAudioSection::SetRepeating(bool bInRepeating)
+{
+	bRepeating = bInRepeating;
+	UpdateCompletionMode();
+}
+
+bool UMovieSceneAudioSection::IsRepeating() const
+{
+	return bUseRepeatingForAudioSectionsCVar ? bRepeating : bLooping;
+}
+
+bool UMovieSceneAudioSection::IsSoundLoopingAsset() const
+{
+	return Sound && !Sound->IsOneShot();
+}
+
+bool UMovieSceneAudioSection::IsLoopingOrRepeating() const
+{
+	if (IsSoundLoopingAsset())
 	{
-		bSoundIsLooping = !Sound->IsOneShot();
+		return true;
 	}
-	
-	if (bLooping || bSoundIsLooping) // All looping sounds are set to restore state to prevent "stuck on" sounds
+
+	return IsRepeating();
+}
+
+bool UMovieSceneAudioSection::IsRepeatingCVarEnabled()
+{
+	return bUseRepeatingForAudioSectionsCVar;
+}
+
+void UMovieSceneAudioSection::UpdateCompletionMode()
+{
+	// All looping/repeating sounds are set to restore state to prevent "stuck on" sounds
+	if (IsLoopingOrRepeating())
 	{
 		EvalOptions.CompletionMode = EMovieSceneCompletionMode::RestoreState;
 	}
@@ -321,6 +376,12 @@ void UMovieSceneAudioSection::MigrateFrameTimes(FFrameRate SourceRate, FFrameRat
 		FFrameNumber NewStartFrameOffset = ConvertFrameTime(FFrameTime(StartFrameOffset), SourceRate, DestinationRate).FloorToFrame();
 		StartFrameOffset = NewStartFrameOffset;
 	}
+}
+
+void UMovieSceneAudioSection::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
+	Super::Serialize(Ar);
 }
 
 void UMovieSceneAudioSection::PostLoad()
@@ -369,6 +430,15 @@ void UMovieSceneAudioSection::PostLoad()
 
 		StartFrameOffset = ConvertFrameTime(FFrameTime::FromDecimal(DisplayRate.AsDecimal() * StartOffsetToUpgrade.GetValue()), DisplayRate, TickResolution).FrameNumber;
 	}
+
+	if (GetLinkerCustomVersion(FUE5ReleaseStreamObjectVersion::GUID) 
+		< FUE5ReleaseStreamObjectVersion::AudioSectionRepeating)
+	{
+		// bLooping = true was using "repeating" behavior - transfer intent
+		bRepeating = bLooping;
+	}
+
+	UpdateCompletionMode();
 
 #if WITH_EDITOR
 	if (Sound)
@@ -424,15 +494,16 @@ void UMovieSceneAudioSection::PostEditChangeProperty(FPropertyChangedEvent& Prop
 	// Also, if the sound is changed, invalidate channel proxy to regenerate input tracks.
 	// This needs to be done even if Sound is nullptr.
 	// Also called for undo via UMovieSceneSignedObject::PostEditUndo, where PropertyChangedEvent.MemberProperty is nullptr.
-	const bool bInvalidateChannelProxy = ( !PropertyChangedEvent.MemberProperty || PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMovieSceneAudioSection, Sound) );
-	SetSoundInternal(Sound, bInvalidateChannelProxy); // calls SetCompletionMode() to prevent the user from setting a looping sound to Keep State
+	const bool bIsSoundProperty = PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMovieSceneAudioSection, Sound);
+	const bool bInvalidateChannelProxy = ( !PropertyChangedEvent.MemberProperty || bIsSoundProperty );
+	SetSoundInternal(Sound, bInvalidateChannelProxy, bIsSoundProperty); // calls UpdateCompletionMode() to prevent looping sounds from using Keep State
 
 	if (Sound)
 	{
 		// Clamp the StartOffset to the length of the SoundWave when not looping
 		// Setting the StartOffset to the size of the SoundWave will result in silence, irrespective of the size of the section
 		UMovieScene* MovieScene = GetTypedOuter<UMovieScene>();
-		const bool bHasDeterministicDuration = !bLooping && !Sound->IsProcedurallyGenerated() && Sound->IsOneShot() && MovieScene;
+		const bool bHasDeterministicDuration = !IsRepeating() && !Sound->IsProcedurallyGenerated() && Sound->IsOneShot() && MovieScene;
 		if (bHasDeterministicDuration)
 		{
 			// SoundDuration is local-specifc, meaning it can vary based on the value of GetCurrentLanguage()
@@ -513,10 +584,10 @@ UMovieSceneSection* UMovieSceneAudioSection::SplitSection(FQualifiedFrameTime Sp
 
 void UMovieSceneAudioSection::SetSound(USoundBase* InSound)
 {
-	SetSoundInternal(InSound, true); // For new sections, it's called from UMovieSceneAudioTrack::AddNewSoundOnRow().
+	SetSoundInternal(InSound, true, true); // For new sections, it's called from UMovieSceneAudioTrack::AddNewSoundOnRow().
 }
 
-void UMovieSceneAudioSection::SetSoundInternal(USoundBase* InSound, bool bInvalidateChannelProxy)
+void UMovieSceneAudioSection::SetSoundInternal(USoundBase* InSound, const bool bInvalidateChannelProxy, const bool bSoundChanged)
 {
 	// Sound is a UPROPERTY and can be set directly via FObjectPropertyBase::SetObjectPtrPropertyValue
 	// This function is called after that fact via PostEditChangeProperty().
@@ -532,16 +603,23 @@ void UMovieSceneAudioSection::SetSoundInternal(USoundBase* InSound, bool bInvali
 #endif
 
 	Sound = InSound;
-	if (InSound)
+
+	if (bSoundChanged && InSound)
 	{
+		// Derive looping/repeating state from the new sound asset.
+		// Only do this when the sound itself changes to prevent user edits to bLooping/bRepeating
+		// from being overwritten (e.g. on undo of unrelated properties like StartFrameOffset).
 		bLooping = !Sound->IsOneShot();
+		
+		// We don't alter bRepeating here to preserve existing intent for the track
 	}
-	SetCompletionMode();
 
 	if (bInvalidateChannelProxy)
 	{
 		InvalidateChannelProxy();
 	}
+
+	UpdateCompletionMode();
 }
 
 USceneComponent* UMovieSceneAudioSection::GetAttachComponent(const AActor* InParentActor, const FMovieSceneActorReferenceKey& Key) const

@@ -740,10 +740,10 @@ private:
 			{
 				if (Context.GetStatus() == EMovieScenePlayerStatus::Playing)
 				{
-					if (EvaluationData.bAudioComponentHasBeenPlayed && !AudioSection.GetLooping())
+					if (EvaluationData.bAudioComponentHasBeenPlayed && !AudioSection.IsRepeating())
 					{
-						// If we're not a looping section and the AC is done, return
-						// otherwise a looping section will restart the sound if it's not playing
+						// If we're not a repeating section and the AC is done, return
+						// otherwise a repeating section will restart the sound if it's not playing
 						if (!AudioComponent.IsPlaying()) // !IsPlaying() == not playing, fading, or paused
 						{
 							UE_LOGF(LogMovieScene, Verbose, "Procedural sound Audio Component reached end of playback. Component: %ls Sound: %ls", *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
@@ -761,9 +761,9 @@ private:
 				const float Duration = MovieSceneHelpers::GetSoundDuration(Sound);
 				check(Duration >= 0.f);
 
-				if (!AudioSection.GetLooping() && AudioTime >= Duration && Duration != 0.f)
+				if (!AudioSection.IsLoopingOrRepeating() && AudioTime >= Duration && Duration != 0.f)
 				{
-					// If this is Non-ProcedurallyGenerated audio, and it's not looping then check to see if it needs to be stopped
+					// If this is non-procedurally generated audio, and it's not looping or repeating, check if it needs to be stopped
 					if (AudioComponent.IsPlaying()) // IsPlaying() == playing, fading, or paused
 					{
 						UE_LOGF(LogMovieScene, Verbose, "Audio Component reached end of playback. Component: %ls Sound: %ls", *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
@@ -774,7 +774,7 @@ private:
 				}
 				else
 				{
-					// Wrap AudioTime according to duration for Non-ProcedurallyGenerated audio that is looping
+					// Wrap AudioTime according to duration for non-procedural audio that is looping or repeating
 					AudioTime = Duration > 0.f ? FMath::Fmod(AudioTime, Duration) : AudioTime;
 				}
 			}
