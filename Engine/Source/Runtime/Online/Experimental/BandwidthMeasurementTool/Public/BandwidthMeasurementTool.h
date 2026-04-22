@@ -125,6 +125,17 @@ public:
 	// Returns Telemetry Data for reporting
 	const FBandwidthSnapshotData& GetTelemetryData() const { return TelemetryData; };
 
+	// Measurement quality stats
+	struct FMeasurementQualityStats
+	{
+		float VariancePercent = 0.f; // Coefficient of variation as percentage
+		uint64 MinBps = 0;
+		uint64 MaxBps = 0;
+	};
+
+	// Computes quality stats from recent measurement history. Returns empty if insufficient data.
+	UE_API TOptional<FMeasurementQualityStats> ComputeMeasurementQuality() const;
+
 private:
 	// Storage structure for telemetry reporting
 	FBandwidthSnapshotData TelemetryData;

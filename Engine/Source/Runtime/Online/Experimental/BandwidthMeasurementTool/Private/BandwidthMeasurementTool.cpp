@@ -385,3 +385,37 @@ void FBandwidthMeasurementTool::ClearHistory()
 {
 	RequestMemoryThroughputHistory.Empty(BWMT::GMaxThroughputHistory);
 }
+
+TOptional<FBandwidthMeasurementTool::FMeasurementQualityStats> FBandwidthMeasurementTool::ComputeMeasurementQuality() const
+{
+	const TArray<uint64>& History = TelemetryData.RecentHistory;
+	if (History.Num() < 2)
+	{
+		return {};
+	}
+
+	FMeasurementQualityStats Stats;
+	Stats.MinBps = TNumericLimits<uint64>::Max();
+	Stats.MaxBps = 0;
+	double Sum = 0.0;
+	for (uint64 Val : History)
+	{
+		Sum += static_cast<double>(Val);
+		Stats.MinBps = FMath::Min(Stats.MinBps, Val);
+		Stats.MaxBps = FMath::Max(Stats.MaxBps, Val);
+	}
+
+	const double Mean = Sum / History.Num();
+	if (Mean > 0.0)
+	{
+		double SumSqDiff = 0.0;
+		for (uint64 Val : History)
+		{
+			SumSqDiff += FMath::Square(static_cast<double>(Val) - Mean);
+		}
+		const double StdDev = FMath::Sqrt(SumSqDiff / (History.Num() - 1));
+		Stats.VariancePercent = static_cast<float>((StdDev / Mean) * 100.0);
+	}
+
+	return Stats;
+}
