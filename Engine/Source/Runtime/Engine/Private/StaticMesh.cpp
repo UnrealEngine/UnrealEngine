@@ -6340,6 +6340,17 @@ void UStaticMesh::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 	Context.AddTag(FAssetRegistryTag("BuildRequiredMemoryEstimate", FString::Printf(TEXT("%llu"), GetBuildRequiredMemoryEstimate()), FAssetRegistryTag::TT_Numerical, FAssetRegistryTag::TD_Memory));
 #endif
 
+#if WITH_EDITORONLY_DATA
+	// Allow asset user data to output tags
+	for (const UAssetUserData* AssetUserDataItem : *GetAssetUserDataArray())
+	{
+		if (AssetUserDataItem)
+		{
+			AssetUserDataItem->GetAssetRegistryTags(Context);
+		}
+	}
+#endif
+
 	Super::GetAssetRegistryTags(Context);
 }
 
