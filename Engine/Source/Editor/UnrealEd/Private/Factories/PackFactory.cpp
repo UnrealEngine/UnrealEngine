@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Factories/PackFactory.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "Math/GuardedInt.h"
 #include "Misc/MessageDialog.h"
@@ -63,6 +64,16 @@ UPackFactory::UPackFactory(const FObjectInitializer& PCIP)
 
 namespace PackFactoryHelper
 {
+	// Gate for extracting C++ source from a .upack into the user's project.
+	// When true, the user is still prompted with a security warning before any file is
+	// written, and no auto-compile is performed.
+	static bool GAllowSourceCodeImport = false;
+	static FAutoConsoleVariableRef CVarAllowSourceCodeImport(
+		TEXT("PackFactory.AllowSourceCodeImport"),
+		GAllowSourceCodeImport,
+		TEXT("If true, .upack imports may extract C++ source into the project."),
+		ECVF_Default);
+
 	// Utility function to copy a single pak entry out of the Source archive and in to the Destination archive using Buffer as temporary space
 	bool BufferedCopyFile(FArchive& DestAr, FArchive& Source, const FPakEntry& Entry, TArray<uint8>& Buffer, const FPakFile& PakFile)
 	{	
@@ -254,7 +265,7 @@ namespace PackFactoryHelper
 	{
 		FPackConfigParameters()
 			: bContainsSource(false)
-			, bCompileSource(true)
+			, bCompileSource(false)
 		{
 		}
 
@@ -364,25 +375,11 @@ namespace PackFactoryHelper
 						TArray<FString> FoundFiles;
 						IFileManager::Get().FindFilesRecursive(FoundFiles, *Directory, *Filename, true, false);
 						ConfigParameters.AdditionalFilesToAdd.Append(FoundFiles);
-						if (!ConfigParameters.bContainsSource)
-						{
-							for (const FString& FoundFile : FoundFiles)
-							{
-								if (FoundFile.StartsWith(TEXT("Source/")) || FoundFile.Contains(TEXT("/Source/")))
-								{
-									ConfigParameters.bContainsSource = true;
-									break;
-								}
-							}
-						}
+						
 					}
 					else
 					{
 						ConfigParameters.AdditionalFilesToAdd.Add(Directory / Filename);
-						if (!ConfigParameters.bContainsSource && (ConfigParameters.AdditionalFilesToAdd.Last().StartsWith(TEXT("Source/")) || ConfigParameters.AdditionalFilesToAdd.Last().Contains(TEXT("/Source/"))))
-						{
-							ConfigParameters.bContainsSource = true;
-						}
 					}
 				}
 			}
@@ -393,7 +390,7 @@ namespace PackFactoryHelper
 		{
 			if (const FConfigValue* CompileSource = FeaturePackSettingsSection->Find("CompileSource"))
 			{
-				ConfigParameters.bCompileSource = FCString::ToBool(*CompileSource->GetValue());
+				UE_LOGF(LogPackFactory, Warning, "Modifying CompileSource setting directly from the pack import is deprecated");
 			}
 			if (const FConfigValue* InstallMessage = FeaturePackSettingsSection->Find("InstallMessage"))
 			{
@@ -450,6 +447,7 @@ UObject* UPackFactory::FactoryCreateBinary
 		CopyBuffer.AddUninitialized(8 * 1024 * 1024); // 8MB buffer for extracting
 		int32 ErrorCount = 0;
 		int32 FileCount = 0;
+		int32 SkipCount = 0;
 
 		FModuleContextInfo SourceModuleInfo;
 		PackFactoryHelper::FPackConfigParameters ConfigParameters;
@@ -458,7 +456,7 @@ UObject* UPackFactory::FactoryCreateBinary
 		TArray<FString> WrittenSourceFiles;
 
 		// Process the config files and identify if we have source files
-		for (FPakFile::FPakEntryIterator It(PakFile); It; ++It, ++FileCount)
+		for (FPakFile::FPakEntryIterator It(PakFile); It; ++It)
 		{
 			const FString* EntryFilename = It.TryGetFilename();
 			check(EntryFilename);
@@ -481,10 +479,61 @@ UObject* UPackFactory::FactoryCreateBinary
 					ErrorCount++;
 				}
 			}
-			else if (!ConfigParameters.bContainsSource && (EntryFilename ->StartsWith(TEXT("Source/")) || EntryFilename->Contains(TEXT("/Source/"))))
+			else if (EntryFilename->StartsWith(TEXT("Source/")) || EntryFilename->Contains(TEXT("/Source/")))
 			{
 				ConfigParameters.bContainsSource = true;
+				// Use written source file list to present to information to user prior to actually writing the files
+				WrittenSourceFiles.Add(*EntryFilename);
 			}
+		}
+		for (const FString& File : ConfigParameters.AdditionalFilesToAdd)
+		{
+			if (File.StartsWith(TEXT("Source/")) || File.Contains(TEXT("/Source/")))
+			{
+				ConfigParameters.bContainsSource = true;
+				WrittenSourceFiles.Add(File);
+			}
+		}
+
+		if (ConfigParameters.bContainsSource)
+		{
+			if (!PackFactoryHelper::GAllowSourceCodeImport)
+			{
+				UE_LOGF(LogPackFactory, Warning,
+					"Pack \"%ls\" contains C++ source files, but PackFactory.AllowSourceCodeImport is disabled. Source entries will be skipped.",
+					*Name.ToString());
+				ConfigParameters.bContainsSource = false;
+			}
+			else
+			{
+				constexpr int32 MaxListed = 10;
+				TStringBuilder<512> SourceList;
+				const int32 NumToList = FMath::Min(WrittenSourceFiles.Num(), MaxListed);
+				for (int32 Index = 0; Index < NumToList; ++Index)
+				{
+					SourceList.Appendf(TEXT("\n    %s"), *WrittenSourceFiles[Index]);
+				}
+				if (WrittenSourceFiles.Num() > MaxListed)
+				{
+					SourceList.Appendf(TEXT("\n    ... and %d more"), WrittenSourceFiles.Num() - MaxListed);
+				}
+
+				const FText WarningText = FText::Format(
+					NSLOCTEXT("PackFactory", "SourceImportConfirmPrompt",
+						"The .upack \"{0}\" contains {1} C++ source file(s) that will be written into your project. Only proceed if you trust the origin of this pack.\n\nFiles to be written:{2}\n\nAllow these source files to be written into the project?"),
+					FText::FromName(Name),
+					FText::AsNumber(WrittenSourceFiles.Num()),
+					FText::FromString(SourceList.ToString()));
+
+				if (FMessageDialog::Open(EAppMsgType::YesNo, EAppReturnType::No, WarningText) != EAppReturnType::Yes)
+				{
+					UE_LOGF(LogPackFactory, Warning,
+						"User declined source-code import for pack \"%ls\". Source entries skipped.",
+						*Name.ToString());
+					ConfigParameters.bContainsSource = false;
+				}
+			}
+			WrittenSourceFiles.Empty();
 		}
 
 		bool bProjectHadSourceFiles = false;
@@ -586,6 +635,14 @@ UObject* UPackFactory::FactoryCreateBinary
 			{
 				if (EntryFilename->StartsWith(TEXT("Source/")) || EntryFilename->Contains(TEXT("/Source/")))
 				{
+					// if config parameter "contains source" flag is off at this point, source extraction has been denied, so skip entry
+					if (!ConfigParameters.bContainsSource)
+					{
+						UE_LOGF(LogPackFactory, Log, "Skipping source entry \"%ls\": source extraction disabled.", **EntryFilename);
+						++SkipCount;
+						continue;
+					}
+
 					if (NormalizedSourceRoot.IsEmpty())
 					{
 						UE_LOGF(LogPackFactory, Error, "Skipping source entry \"%ls\": no Runtime module source path available.", **EntryFilename);
@@ -598,7 +655,7 @@ UObject* UPackFactory::FactoryCreateBinary
 					{
 						DestFilename.RightChopInline(7, EAllowShrinking::No);
 					}
-					else 
+					else
 					{
 						const int32 SourceIndex = DestFilename.Find(TEXT("/Source/"));
 						if (SourceIndex != INDEX_NONE)
@@ -672,8 +729,6 @@ UObject* UPackFactory::FactoryCreateBinary
 			}
 		}
 
-		UE_LOGF(LogPackFactory, Log, "Finished extracting %d files (including %d errors).", FileCount, ErrorCount);
-
 		if (ConfigParameters.AdditionalFilesToAdd.Num() > 0)
 		{
 			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -682,6 +737,14 @@ UObject* UPackFactory::FactoryCreateBinary
 			{
 				if (FileToCopy.StartsWith(TEXT("Source/")) || FileToCopy.Contains(TEXT("/Source/")))
 				{
+					// if config parameter "contains source" flag is off at this point, source extraction has been denied, so skip entry
+					if (!ConfigParameters.bContainsSource)
+					{
+						UE_LOGF(LogPackFactory, Log, "Skipping source file \"%ls\": source extraction disabled.", *FileToCopy);
+						++SkipCount;
+						continue;
+					}
+
 					if (NormalizedSourceRoot.IsEmpty())
 					{
 						UE_LOGF(LogPackFactory, Error, "Skipping source file \"%ls\": no Runtime module source path available.", *FileToCopy);
@@ -777,13 +840,13 @@ UObject* UPackFactory::FactoryCreateBinary
 				}
 			}
 		}
+		UE_LOGF(LogPackFactory, Log, "Finished extracting %d files (including %d skipped, %d errors).", FileCount, SkipCount, ErrorCount);
 
 		if (WrittenFiles.Num() > 0)
 		{
-			// If we wrote out source files, kick off the hot reload process
 			if (WrittenSourceFiles.Num() > 0)
 			{
-				// Update the game projects before we attempt to build
+				// Update the game projects so the user's IDE reflects the new files.
 				FGameProjectGenerationModule& GameProjectModule = FModuleManager::LoadModuleChecked<FGameProjectGenerationModule>(TEXT("GameProjectGeneration"));
 				FText FailReason, FailLog;
 				if (!GameProjectModule.UpdateCodeProject(FailReason, FailLog))
@@ -791,61 +854,25 @@ UObject* UPackFactory::FactoryCreateBinary
 					SOutputLogDialog::Open(NSLOCTEXT("PackFactory", "CreateBinary", "Create binary"), FailReason, FailLog, FText::GetEmpty());
 				}
 
-				bool bCompileSource = ConfigParameters.bCompileSource;
-#if WITH_LIVE_CODING
-				if (bCompileSource)
+				// If the project had no prior code, configure the UBT target so a future user-initiated
+				// recompile (editor toolbar button, IDE build) builds the correct target.
+				if (!bProjectHadSourceFiles)
 				{
-					ILiveCodingModule* LiveCoding = FModuleManager::GetModulePtr<ILiveCodingModule>(LIVE_CODING_MODULE_NAME);
-					if (LiveCoding != nullptr && LiveCoding->IsEnabledForSession())
-					{
-						if (bProjectHadSourceFiles)
-						{
-							if (!LiveCoding->Compile(ELiveCodingCompileFlags::WaitForCompletion, nullptr))
-							{
-								FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("PackFactory", "LiveCodingFailedToCompile", "Failed to compile sources, please close the editor and build from your IDE."));
-							}
-						}
-						else
-						{
-							FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("PackFactory", "LiveCodingNoSources", "Project now includes sources, please close the editor and build from your IDE."));
-						}
-
-						// Don't allow hot-reload to try to compile
-						bCompileSource = false;
-					}
+					FPlatformMisc::SetUBTTargetName(*(FString(FApp::GetProjectName()) + TEXT("Editor")));
 				}
-#endif
-				if (bCompileSource)
-				{
-					// Compile the new code, either using the in editor hot-reload (if an existing module), or as a brand new module (if no existing code)
-					IHotReloadInterface& HotReloadSupport = FModuleManager::LoadModuleChecked<IHotReloadInterface>("HotReload");
-					if (bProjectHadSourceFiles)
-					{
-						// We can only hot-reload via DoHotReloadFromEditor when we already had code in our project
-						if (!HotReloadSupport.IsCurrentlyCompiling())
-						{
-							HotReloadSupport.DoHotReloadFromEditor(EHotReloadFlags::WaitForCompletion);
-						}
-					}
-					else
-					{
-						// We didn't previously have source, so the UBT target name will be UnrealEditor, and attempts to recompile will end up building the wrong target. Now that we have source,
-						// we need to change the UBT target to be the newly created editor module
-						FPlatformMisc::SetUBTTargetName(*(FString(FApp::GetProjectName()) + TEXT("Editor")));
 
-						if (!HotReloadSupport.RecompileModule(FApp::GetProjectName(), *GWarn, ERecompileModuleFlags::ReloadAfterRecompile | ERecompileModuleFlags::ForceCodeProject))
-						{
-							FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("PackFactory", "FailedToCompileNewGameModule", "Failed to compile newly created game module."));
-						}
-					}
-				}
+				// Intentionally do NOT invoke hot-reload, live-coding, or RecompileModule from here.
+				// Auto-compiling unstrusted C++ extracted from an imported .upack is an attack vector
+				FMessageDialog::Open(EAppMsgType::Ok,
+					NSLOCTEXT("PackFactory", "SourceAddedBuildManually",
+						"Source files from the pack have been written to your project. Close the editor and build from your IDE to complete installation."));
 
 				// Ask about editing code where applicable
-				if (FSlateApplication::Get().SupportsSourceAccess() )
+				if (FSlateApplication::Get().SupportsSourceAccess())
 				{
 					// Code successfully added, notify the user and ask about opening the IDE now
 					const FText Message = NSLOCTEXT("PackFactory", "CodeAdded", "Added source file(s). Would you like to edit the code now?");
-					if ( FMessageDialog::Open(EAppMsgType::YesNo, Message) == EAppReturnType::Yes )
+					if (FMessageDialog::Open(EAppMsgType::YesNo, Message) == EAppReturnType::Yes)
 					{
 						FSourceCodeNavigation::OpenSourceFilesAsync(WrittenSourceFiles);
 					}
