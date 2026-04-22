@@ -1,20 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PoseSearch/PoseSearchHistory.h"
-#include "AnimationRuntime.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimNodeBase.h"
 #include "Animation/AnimRootMotionProvider.h"
 #include "Animation/SkeletonRemapping.h"
 #include "Animation/SkeletonRemappingRegistry.h"
-#include "BonePose.h"
-#include "DrawDebugHelpers.h"
 #include "Animation/TrajectoryTypes.h"
+#include "AnimationRuntime.h"
+#include "BonePose.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
 #include "PoseSearch/PoseSearchCustomVersion.h"
-#include "PoseSearch/PoseSearchResult.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchDefines.h"
+#include "PoseSearch/PoseSearchResult.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchHistory)
 
@@ -339,6 +340,50 @@ const USkeleton* FAIPComponentSpacePoseProvider::GetSkeletonAsset() const
 		return ComponentSpacePose.GetPose().GetBoneContainer().GetSkeletonAsset();
 	}
 	return nullptr;
+}
+
+//////////////////////////////////////////////////////////////////////////
+// FSKMCComponentSpacePoseProvider
+FSKMCComponentSpacePoseProvider::FSKMCComponentSpacePoseProvider(const USkeletalMeshComponent* InSkeletalMeshComponent)
+	: SkeletalMeshComponent(InSkeletalMeshComponent)
+{
+	if (ensure(SkeletalMeshComponent))
+	{
+		USkeletalMesh* SkeletalMeshAsset = SkeletalMeshComponent->GetSkeletalMeshAsset();
+		if (ensure(SkeletalMeshAsset))
+		{
+			Skeleton = SkeletalMeshAsset->GetSkeleton();
+			if (ensure(Skeleton))
+			{
+				const FSkeletonToMeshLinkup& SkeletonToMeshLinkupTable = Skeleton->FindOrAddMeshLinkupData(SkeletalMeshAsset);
+				SkeletonToMeshTable = &SkeletonToMeshLinkupTable.SkeletonToMeshTable;
+			}
+		}
+	}
+}
+
+FTransform FSKMCComponentSpacePoseProvider::CalculateComponentSpaceTransform(const FSkeletonPoseBoneIndex SkeletonBoneIdx)
+{
+	if (ensure(SkeletonToMeshTable))
+	{
+		check(SkeletalMeshComponent);
+
+		if (SkeletonToMeshTable->IsValidIndex(SkeletonBoneIdx.GetInt()))
+		{
+			const int32 MeshIndex = (*SkeletonToMeshTable)[SkeletonBoneIdx.GetInt()];
+			const TArray<FTransform>& ComponentSpaceTMs = SkeletalMeshComponent->GetComponentSpaceTransforms();
+			if (ComponentSpaceTMs.IsValidIndex(MeshIndex))
+			{
+				return ComponentSpaceTMs[MeshIndex];
+			}
+		}
+	}
+	return FTransform::Identity;
+}
+
+const USkeleton* FSKMCComponentSpacePoseProvider::GetSkeletonAsset() const
+{
+	return Skeleton;
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -812,6 +857,12 @@ float FPoseHistory::GetSamplingInterval() const
 {
 	UE_MT_SCOPED_READ_ACCESS(PoseDataThreadSafeCounter);
 	return PoseSearchHistory.GetSamplingInterval();
+}
+
+void FPoseHistory::SetSamplingInterval(float InSamplingInterval)
+{
+	UE_MT_SCOPED_WRITE_ACCESS(PoseDataThreadSafeCounter);
+	return PoseSearchHistory.SetSamplingInterval(InSamplingInterval);
 }
 
 const FPoseSearchHistory& FPoseHistory::GetPoseSearchHistory() const
