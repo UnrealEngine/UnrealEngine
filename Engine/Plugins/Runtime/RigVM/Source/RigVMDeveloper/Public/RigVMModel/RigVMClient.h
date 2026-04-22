@@ -231,8 +231,6 @@ public:
 	{
 	}
 
-	UE_DEPRECATED(5.5, "Please use SetDefaultSchemaClass or set a schema per controller/graph.")
-	void SetSchemaClass(TSubclassOf<URigVMSchema> InSchemaClass) { SetDefaultSchemaClass(InSchemaClass); }
 	UE_API void SetDefaultSchemaClass(TSubclassOf<URigVMSchema> InSchemaClass);
 	UE_API void SetControllerClass(TSubclassOf<URigVMController> InControllerClass);
 	UE_API void SetOuterClientHost(UObject* InOuterClientHost, const FName& InOuterClientHostPropertyName);
@@ -243,12 +241,8 @@ public:
 
 	UE_API void Reset();
 	int32 Num() const { return GetModels().Num(); }
-	UE_DEPRECATED(5.5, "Please use GetDefaultSchema or get a schema per controller/graph.")
-	URigVMSchema* GetSchema() { return GetDefaultSchema(); }
 	UE_API URigVMSchema* GetDefaultSchema() const;
 	TSubclassOf<URigVMSchema> GetDefaultSchemaClass() const { return DefaultSchemaClass; }
-	UE_DEPRECATED(5.5, "Please use GetSchema or get a schema per controller/graph.")
-	URigVMSchema* GetOrCreateSchema() { return GetDefaultSchema(); }
 	UE_API URigVMGraph* GetDefaultModel() const;
 	UE_API URigVMGraph* GetModel(int32 InIndex) const;
 	UE_API URigVMGraph* GetModel(const UEdGraph* InEdGraph = nullptr) const;
@@ -274,11 +268,7 @@ public:
 	UE_API URigVMFunctionLibrary* GetOrCreateFunctionLibrary(bool bSetupUndoRedo, const FObjectInitializer* ObjectInitializer = nullptr, bool bCreateController = true);
 	UE_API URigVMFunctionLibrary* GetOrCreateFunctionLibrary(TSubclassOf<URigVMSchema> InSchemaClass, bool bSetupUndoRedo, const FObjectInitializer* ObjectInitializer = nullptr, bool bCreateController = true);
 	UE_API TArray<FName> GetEntryNames(UScriptStruct* InUnitScriptStructFilter = nullptr) const;
-	UE_DEPRECATED(5.5, "Please use GetDefaultExecuteContextStruct or get an execute context from a graph/controller schema.")
-	UScriptStruct* GetExecuteContextStruct() const { return GetDefaultExecuteContextStruct(); }
 	UE_API UScriptStruct* GetDefaultExecuteContextStruct() const;
-	UE_DEPRECATED(5.5, "Please use SetDefaultExecuteContextStruct or set an execute context on a graph/controller schema.")
-	void SetExecuteContextStruct(UScriptStruct* InExecuteContextStruct) { SetDefaultExecuteContextStruct(InExecuteContextStruct); }
 	UE_API void SetDefaultExecuteContextStruct(UScriptStruct* InExecuteContextStruct);
 
 	FRigVMGetFocusedGraph& OnGetFocusedGraph() { return OnGetFocusedGraphDelegate;}
