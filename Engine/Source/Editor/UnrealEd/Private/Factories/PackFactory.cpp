@@ -425,14 +425,25 @@ UObject* UPackFactory::FactoryCreateBinary
 	if (PakFile.IsValid() && PakFile.HasFilenames())
 	{
 		static FString ContentFolder(TEXT("/Content/"));
-		FString ContentDestinationRoot = FPaths::ProjectContentDir();
+		FString ContentDestinationRoot = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir());
 
 		const int32 ChopIndex = PakFile.GetMountPoint().Find(ContentFolder);
 		if (ChopIndex != INDEX_NONE)
 		{
-			ContentDestinationRoot /= PakFile.GetMountPoint().RightChop(ChopIndex + ContentFolder.Len());
+			FString RelativeRoot = PakFile.GetMountPoint().RightChop(ChopIndex + ContentFolder.Len());
+			FString NewDestinationRoot = FPaths::ConvertRelativePathToFull(ContentDestinationRoot / RelativeRoot);
+			if (FPaths::IsUnderDirectory(NewDestinationRoot, ContentDestinationRoot))
+			{
+				ContentDestinationRoot = MoveTemp(NewDestinationRoot);
+			}
+			else
+			{
+				ContentDestinationRoot /= TEXT("Quarantined");
+				FMessageLog("AssetTools").Error(FText::Format(
+					NSLOCTEXT("PackFactory", "PathTraversalDetected", "Path traversal detected for mount point \"{0}\": \"{1}\" is outside the content folder. Quarantined to \"{2}\"."),
+					FText::FromString(PakFile.GetMountPoint()), FText::FromString(NewDestinationRoot), FText::FromString(ContentDestinationRoot)));
+			}
 		}
-		ContentDestinationRoot = FPaths::ConvertRelativePathToFull(ContentDestinationRoot);
 
 		TArray<uint8> CopyBuffer;
 		TArray<uint8> PersistentCompressionBuffer;
