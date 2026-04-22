@@ -40,6 +40,8 @@ void FStructUtilsEditorModule::StartupModule()
 	PropertyModule.RegisterCustomPropertyTypeLayout(FInstancedPropertyBagTypeName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPropertyBagDetails::MakeInstance));
 	PropertyModule.RegisterCustomPropertyTypeLayout(FInstancedStructArrayTypeName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FInstancedStructArrayDetails::MakeInstance));
 	PropertyModule.NotifyCustomizationModuleChanged();
+	
+	HierarchyViewModelPropertyEditorPolicy = MakeUnique<FPropertyBagHierarchyViewModelPropertyEditorPolicy>();
 
 	PostGarbageCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddRaw(this, &FStructUtilsEditorModule::OnPostGarbageCollect);
 }
@@ -51,6 +53,8 @@ void FStructUtilsEditorModule::ShutdownModule()
 	FCoreUObjectDelegates::GetPostGarbageCollect().Remove(PostGarbageCollectHandle);
 	HierarchyViewModelMap.Empty();
 
+	HierarchyViewModelPropertyEditorPolicy.Reset();
+	
 	// Unregister the details customization
 	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 	{

@@ -8,6 +8,7 @@
 
 #define UE_API STRUCTUTILSEDITOR_API
 
+class FPropertyBagHierarchyViewModelPropertyEditorPolicy;
 class IStructUtilsEditor;
 struct FGraphPanelNodeFactory;
 class UUserDefinedStruct;
@@ -45,6 +46,8 @@ private:
 
 	/** View model lookup by hierarchy root. Both keys and values are weak — consumers hold strong refs to the values. */
 	TMap<TWeakObjectPtr<UPropertyBagHierarchyRoot>, TWeakObjectPtr<UPropertyBagHierarchyViewModel>> HierarchyViewModelMap;
+	
+	TUniquePtr<FPropertyBagHierarchyViewModelPropertyEditorPolicy> HierarchyViewModelPropertyEditorPolicy;
 
 	FDelegateHandle PostGarbageCollectHandle;
 };
