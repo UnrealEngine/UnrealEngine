@@ -606,7 +606,11 @@ bool FControlRigBindingHelper::BindToSequencerInstance(UControlRig* ControlRig)
 			bool bWasCreated = false;
 			if (UControlRigLayerInstance* AnimInstance = FAnimCustomInstanceHelper::BindToSkeletalMeshComponent<UControlRigLayerInstance>(SkeletalMeshComponent, bWasCreated))
 			{
-				if (bWasCreated || !AnimInstance->HasControlRigTrack(ControlRig->GetUniqueID()))
+				// Enter the refresh block when: this is a fresh AnimInstance, OR the rig is not
+				// yet tracked, OR the rig has been re-initialized in place (Runtime Asset recompile).
+				// The last case is specific to Runtime Asset-backed rigs — BP rigs get a new
+				// UniqueID from reinstancing, so !HasControlRigTrack handles them naturally.
+				if (bWasCreated || !AnimInstance->HasControlRigTrack(ControlRig->GetUniqueID()) || ControlRig->NeedsInstanceInitialization())
 				{
 					AnimInstance->RecalcRequiredBones();
 					AnimInstance->AddControlRigTrack(ControlRig->GetUniqueID(), ControlRig);
@@ -616,6 +620,7 @@ bool FControlRigBindingHelper::BindToSequencerInstance(UControlRig* ControlRig)
 					ControlRig->RequestInit();
 					ControlRig->SetBoneInitialTransformsFromSkeletalMeshComponent(SkeletalMeshComponent, true);
 					ControlRig->Evaluate_AnyThread();
+					ControlRig->ClearInstanceInitializationPending();
 					TArray<FName> NewSelectedControls = ControlRig->CurrentControlSelection();
 					if (SelectedControls != NewSelectedControls)
 					{

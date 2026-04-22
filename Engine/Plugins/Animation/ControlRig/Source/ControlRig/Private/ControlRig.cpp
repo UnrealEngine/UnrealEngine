@@ -766,6 +766,15 @@ TArray<FRigControlElement*> UControlRig::InvertInputPose(const TArray<FRigElemen
 
 void UControlRig::InitializeFromCDO()
 {
+	// Flag the rig as needing sequencer re-initialization. Scoped to Runtime Asset-backed
+	// rigs because they re-initialize the same UObject in place (same GetUniqueID()), so
+	// sequencer's HasControlRigTrack(UniqueID) check would otherwise skip the refresh.
+	// BP rigs get a new UObject via FBlueprintCompileReinstancer, so they don't need this.
+	if (!HasAnyFlags(RF_ClassDefaultObject) && GetGeneratedByAsset().GetObject() != nullptr)
+	{
+		bNeedsInstanceInitialization = true;
+	}
+
 	InitializeVMsFromCDO();
 	
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
