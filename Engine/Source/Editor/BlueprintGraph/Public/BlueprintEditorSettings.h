@@ -246,8 +246,8 @@ class UBlueprintEditorSettings : public UDeveloperSettings
 	UPROPERTY(EditAnywhere, config, Category = Compiler)
 	bool bJumpToNodeErrors;
 
-	/** If enabled, nodes can be explicitly disabled via context menu when right-clicking on impure nodes in the Blueprint editor. Disabled nodes will not be compiled, but also will not break existing connections. */
-	UPROPERTY(EditAnywhere, config, Category = Experimental, AdvancedDisplay)
+	/** If enabled, nodes with execution pins can be disabled via context menu. Disabled nodes will not be compiled, but also will not break existing connections. */
+	UPROPERTY(EditAnywhere, config, Category = Compiler, meta = (DisplayName = "Show Node Enable/Disable Options"))
 	bool bAllowExplicitImpureNodeDisabling;
 
 	// Developer Settings
