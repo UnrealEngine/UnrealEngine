@@ -5888,15 +5888,17 @@ void UMaterialExpressionVertexInterpolator::Build(MIR::FEmitter& Em)
 
 using namespace Substrate;
 
-struct FSubstrateRegisteredSharedLocalBasisSearchResult
+namespace MIR {
+
+struct FSubstrateSharedLocalBasisLookupResult
 {
 	bool bFound = false;
 	FSubstrateSharedLocalBasesInfo BasisInfo;
 };
 
-FSubstrateRegisteredSharedLocalBasisSearchResult SubstrateCompilationFindExistingSharedLocalBasis(Substrate::FSubstrateTranslatorData* SubstrateTranslatorData, uint32 NormalCodeChunkHash, uint32 TangentCodeChunkHash)
+static FSubstrateSharedLocalBasisLookupResult FindSubstrateSharedLocalBasis(Substrate::FSubstrateTranslatorData* SubstrateTranslatorData, uint32 NormalCodeChunkHash, uint32 TangentCodeChunkHash)
 {
-	FSubstrateRegisteredSharedLocalBasisSearchResult Result;
+	FSubstrateSharedLocalBasisLookupResult Result;
 
 	FSubstrateCompilationContext& SubstrateCtx = SubstrateTranslatorData->SubstrateCompilationContext[SubstrateTranslatorData->CurrentSubstrateCompilationContext];
 
@@ -5917,7 +5919,7 @@ FSubstrateRegisteredSharedLocalBasisSearchResult SubstrateCompilationFindExistin
 	return Result;
 }
 
-FSubstrateRegisteredSharedLocalBasis MIRSubstrateCompilationInfoCreateSharedLocalBasis2(Substrate::FSubstrateTranslatorData* SubstrateTranslatorData, FValueRef* NormalArg, FValueRef* TangentArg)
+FSubstrateRegisteredSharedLocalBasis RegisterSubstrateSharedLocalBasis(Substrate::FSubstrateTranslatorData* SubstrateTranslatorData, FValueRef* NormalArg, FValueRef* TangentArg)
 {
 	// Specific implementation for IR emitter on the common FSubstrateTranslatorData
 	// Note that:
@@ -5925,7 +5927,7 @@ FSubstrateRegisteredSharedLocalBasis MIRSubstrateCompilationInfoCreateSharedLoca
 	//  - And we do not have any unique hash for the generated IR tree.
 	//  - So there is no local basis deduplication right now with the new translator based on IR.
 
-	MIR::FEmitter* Em = SubstrateTranslatorData->GetCompilerNew();
+	FEmitter* Em = SubstrateTranslatorData->GetCompilerNew();
 	check(Em); // This function is meant to be used with the new translator only.
 
 	FString SubstrateSharedNormalParamCode;
@@ -5937,14 +5939,14 @@ FSubstrateRegisteredSharedLocalBasis MIRSubstrateCompilationInfoCreateSharedLoca
 
 	SubstrateSharedNormalParamName = FString(TEXT("SubstrateNormal"));
 	SubstrateSharedNormalParamName.AppendInt(FinalSharedLocalBasisIndex);
-	Em->SetCustomOutputs(SubstrateSharedNormalParamName, { NormalArg, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
+	Em->SetCustomOutputs(SubstrateSharedNormalParamName, { NormalArg, 1 }, EMaterialOutputFrequency::PerPixel);
 	SubstrateSharedNormalParamCode = FString::Printf(TEXT("Parameters.%s0"), *SubstrateSharedNormalParamName);
 
 	// Always write tangent even if not used later for now.
 	SubstrateSharedTangentParamName = FString(TEXT("SubstrateTangent"));
 	SubstrateSharedTangentParamName.AppendInt(FinalSharedLocalBasisIndex);
 	FValueRef DefaultTangent = MaterialToMIR::EmitVertexTangent(*Em);
-	Em->SetCustomOutputs(SubstrateSharedTangentParamName, { TangentArg ? TangentArg : &DefaultTangent, 1}, MIR::EMaterialOutputFrequency::PerPixel);
+	Em->SetCustomOutputs(SubstrateSharedTangentParamName, { TangentArg ? TangentArg : &DefaultTangent, 1}, EMaterialOutputFrequency::PerPixel);
 	SubstrateSharedTangentParamCode = FString::Printf(TEXT("Parameters.%s0"), *SubstrateSharedTangentParamName);
 
 	FSubstrateCompilationContext& SubstrateCtx = SubstrateTranslatorData->SubstrateCompilationContext[SubstrateTranslatorData->CurrentSubstrateCompilationContext];
@@ -5976,15 +5978,17 @@ FSubstrateRegisteredSharedLocalBasis MIRSubstrateCompilationInfoCreateSharedLoca
 			NormalInfo->SharedData.TangentCodeChunk = FinalSharedLocalBasisIndex;
 			NormalInfo->SharedData.TangentCodeChunkHash = SubstrateRegisteredSharedLocalBasis.TangentCodeChunkHash;
 			NormalInfo->TangentCode = SubstrateSharedTangentParamCode;
-			NormalInfo->TangentArg = TangentArg != nullptr ? *TangentArg : MIR::FValueRef();
+			NormalInfo->TangentArg = TangentArg != nullptr ? *TangentArg : FValueRef();
 			return NormalInfo->SharedData;
 		}
 	}
 
 	// Allocate a new slot for a new shared local basis
-	SubstrateCtx.CodeChunkToSubstrateSharedLocalBasis.Add(SubstrateRegisteredSharedLocalBasis.NormalCodeChunkHash, { SubstrateRegisteredSharedLocalBasis, *SubstrateSharedNormalParamCode, *SubstrateSharedTangentParamCode, *NormalArg, TangentArg != nullptr ? *TangentArg : MIR::FValueRef()});
+	SubstrateCtx.CodeChunkToSubstrateSharedLocalBasis.Add(SubstrateRegisteredSharedLocalBasis.NormalCodeChunkHash, { SubstrateRegisteredSharedLocalBasis, *SubstrateSharedNormalParamCode, *SubstrateSharedTangentParamCode, *NormalArg, TangentArg != nullptr ? *TangentArg : FValueRef()});
 	return SubstrateRegisteredSharedLocalBasis;
 }
+
+} // namespace MIR
 
 static bool IsTangentSpaceNormal(const MIR::FEmitter& Em)
 {
@@ -6215,7 +6219,7 @@ void UMaterialExpressionSubstrateSlabBSDF::Build(MIR::FEmitter& Em)
 	FValueRef TangentArg = CompileWithDefaultTangentWS(Em, Tangent);
 	const bool bHasValidTangent = bHasAnisotropy && TangentArg.IsValid();
 
-	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, bHasValidTangent ? &TangentArg : nullptr);
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NormalArg, bHasValidTangent ? &TangentArg : nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 
 	FValueRef ThicknessArg;
@@ -6374,7 +6378,7 @@ MIR::FValueRef UMaterialExpressionSubstrateShadingModels::BuildCommon(MIR::FEmit
 	FValueRef TangentArg = CompileWithDefaultTangentWS(Em, Tangent);
 	const bool bHasValidTangent = bHasAnisotropy && TangentArg.IsValid();
 
-	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, bHasValidTangent ? &TangentArg : nullptr);
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NormalArg, bHasValidTangent ? &TangentArg : nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef BasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
@@ -6405,7 +6409,7 @@ MIR::FValueRef UMaterialExpressionSubstrateShadingModels::BuildCommon(MIR::FEmit
 	if (bHasCoatNormal)
 	{
 		ClearCoatNormalArg = CompileWithDefaultNormalWS(Em, ClearCoatNormal);
-		ClearCoat_NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &ClearCoatNormalArg, bHasValidTangent ? &ClearCoatTangentArg : nullptr);
+		ClearCoat_NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &ClearCoatNormalArg, bHasValidTangent ? &ClearCoatTangentArg : nullptr);
 		//SubstrateCompilationInfoCreateSharedLocalBasis(Compiler, ClearCoat_NormalCodeChunk, ClearCoat_TangentCodeChunk);
 		ClearCoat_BasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, ClearCoat_NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 	}
@@ -6548,7 +6552,7 @@ void UMaterialExpressionSubstrateConvertMaterialAttributes::Build(MIR::FEmitter&
 	TangentArg = TransformNormalFromRequestedBasisToWorld(Em, TangentArg);
 	const bool bHasValidTangent = bHasAnisotropy && TangentArg.IsValid();
 
-	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, bHasValidTangent ? &TangentArg : nullptr);
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NormalArg, bHasValidTangent ? &TangentArg : nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef BasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
@@ -6651,7 +6655,7 @@ void UMaterialExpressionSubstrateSimpleClearCoatBSDF::Build(MIR::FEmitter& Em)
 	float ClearCoatUseSecondNormal = 0.0f; // Constant(ClearCoatBottomNormal != Normal ? 1.0f : 0.0f);SUBSTRATE_TODO
 
 	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Normal);
-	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, nullptr);
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NormalArg, nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
@@ -6707,7 +6711,7 @@ void UMaterialExpressionSubstrateEyeBSDF::Build(MIR::FEmitter& Em)
 	FValueRef SubsurfaceProfileArg	= Em.ConstantFloat(0.0f);	// SUBSTRATE_TODO when profile is supported with NMT
 
 	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, CorneaNormal);
-	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, nullptr);
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NormalArg, nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
@@ -6744,7 +6748,7 @@ void UMaterialExpressionSubstrateHairBSDF::Build(MIR::FEmitter& Em)
 	FValueRef BacklitArg		= CompileWithDefaultFloat1(Em, Backlit,			0.0f);
 
 	FValueRef TangentArg		= CompileWithDefaultTangentWS(Em, Tangent);
-	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &TangentArg, nullptr);
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &TangentArg, nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
@@ -6832,7 +6836,7 @@ void UMaterialExpressionSubstrateSingleLayerWaterBSDF::Build(MIR::FEmitter& Em)
 	}
 
 	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Normal);
-	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, nullptr);
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NormalArg, nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
@@ -6898,7 +6902,7 @@ void UMaterialExpressionSubstrateToonBSDF::Build(MIR::FEmitter& Em)
 	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
 
 	FValueRef NormalArg = CompileWithDefaultNormalWS(Em, Normal);
-	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NormalArg, nullptr);
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NormalArg, nullptr);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 	FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
@@ -7118,8 +7122,8 @@ void UMaterialExpressionSubstrateHorizontalMixing::Build(MIR::FEmitter& Em)
 			return Em.Errorf(TEXT("Missing input on Horizontal blending node."));
 		}
 
-		FSubstrateRegisteredSharedLocalBasisSearchResult ForegroundBasis = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, ForegroundBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, ForegroundBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
-		FSubstrateRegisteredSharedLocalBasisSearchResult BackgroundBasis = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, BackgroundBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, BackgroundBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
+		MIR::FSubstrateSharedLocalBasisLookupResult ForegroundBasis = MIR::FindSubstrateSharedLocalBasis(SubstrateTranslatorData, ForegroundBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, ForegroundBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
+		MIR::FSubstrateSharedLocalBasisLookupResult BackgroundBasis = MIR::FindSubstrateSharedLocalBasis(SubstrateTranslatorData, BackgroundBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, BackgroundBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
 
 		if (!ForegroundBasis.bFound || !BackgroundBasis.bFound)
 		{
@@ -7144,7 +7148,7 @@ void UMaterialExpressionSubstrateHorizontalMixing::Build(MIR::FEmitter& Em)
 		{
 			NewTangentArg = BackgroundBasis.BasisInfo.TangentArg;
 		}
-		const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NewNormalArg, NewTangentArg.IsValid() ? &NewTangentArg : nullptr);
+		const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NewNormalArg, NewTangentArg.IsValid() ? &NewTangentArg : nullptr);
 
 		FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
@@ -7258,8 +7262,8 @@ void UMaterialExpressionSubstrateVerticalLayering::Build(MIR::FEmitter& Em)
 			return Em.Errorf(TEXT("Missing input on Vertical blending node."));
 		}
 
-		FSubstrateRegisteredSharedLocalBasisSearchResult BaseBasis = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, BaseBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, BaseBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
-		FSubstrateRegisteredSharedLocalBasisSearchResult TopBasis  = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, TopBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash,  TopBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
+		MIR::FSubstrateSharedLocalBasisLookupResult BaseBasis = MIR::FindSubstrateSharedLocalBasis(SubstrateTranslatorData, BaseBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, BaseBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
+		MIR::FSubstrateSharedLocalBasisLookupResult TopBasis  = MIR::FindSubstrateSharedLocalBasis(SubstrateTranslatorData, TopBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash,  TopBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
 
 		if (!BaseBasis.bFound || !TopBasis.bFound)
 		{
@@ -7284,7 +7288,7 @@ void UMaterialExpressionSubstrateVerticalLayering::Build(MIR::FEmitter& Em)
 		{
 			NewTangentArg = BaseBasis.BasisInfo.TangentArg;
 		}
-		const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NewNormalArg, NewTangentArg.IsValid() ? &NewTangentArg : nullptr);
+		const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NewNormalArg, NewTangentArg.IsValid() ? &NewTangentArg : nullptr);
 
 		FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
@@ -7462,8 +7466,8 @@ void UMaterialExpressionSubstrateAdd::Build(MIR::FEmitter& Em)
 			return Em.Errorf(TEXT("Missing input on Add blending node."));
 		}
 
-		FSubstrateRegisteredSharedLocalBasisSearchResult ABasis = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, ABSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, ABSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
-		FSubstrateRegisteredSharedLocalBasisSearchResult BBasis = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, BBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, BBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
+		MIR::FSubstrateSharedLocalBasisLookupResult ABasis = MIR::FindSubstrateSharedLocalBasis(SubstrateTranslatorData, ABSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, ABSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
+		MIR::FSubstrateSharedLocalBasisLookupResult BBasis = MIR::FindSubstrateSharedLocalBasis(SubstrateTranslatorData, BBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, BBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
 
 		if (!ABasis.bFound || !BBasis.bFound)
 		{
@@ -7488,7 +7492,7 @@ void UMaterialExpressionSubstrateAdd::Build(MIR::FEmitter& Em)
 		{
 			NewTangentArg = BBasis.BasisInfo.TangentArg;
 		}
-		const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NewNormalArg, NewTangentArg.IsValid() ? &NewTangentArg : nullptr);
+		const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NewNormalArg, NewTangentArg.IsValid() ? &NewTangentArg : nullptr);
 
 		FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
@@ -7608,8 +7612,8 @@ void UMaterialExpressionSubstrateSelect::Build(MIR::FEmitter& Em)
 			return Em.Errorf(TEXT("Missing input on Select node."));
 		}
 
-		FSubstrateRegisteredSharedLocalBasisSearchResult ABasis = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, ABSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, ABSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
-		FSubstrateRegisteredSharedLocalBasisSearchResult BBasis = SubstrateCompilationFindExistingSharedLocalBasis(SubstrateTranslatorData, BBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, BBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
+		MIR::FSubstrateSharedLocalBasisLookupResult ABasis = MIR::FindSubstrateSharedLocalBasis(SubstrateTranslatorData, ABSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, ABSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
+		MIR::FSubstrateSharedLocalBasisLookupResult BBasis = MIR::FindSubstrateSharedLocalBasis(SubstrateTranslatorData, BBSDFOperator->BSDFRegisteredSharedLocalBasis.NormalCodeChunkHash, BBSDFOperator->BSDFRegisteredSharedLocalBasis.TangentCodeChunkHash);
 
 		if (!ABasis.bFound || !BBasis.bFound)
 		{
@@ -7634,7 +7638,7 @@ void UMaterialExpressionSubstrateSelect::Build(MIR::FEmitter& Em)
 		{
 			NewTangentArg = BBasis.BasisInfo.TangentArg;
 		}
-		const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIRSubstrateCompilationInfoCreateSharedLocalBasis2(SubstrateTranslatorData, &NewNormalArg, NewTangentArg.IsValid() ? &NewTangentArg : nullptr);
+		const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NewNormalArg, NewTangentArg.IsValid() ? &NewTangentArg : nullptr);
 
 		FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 

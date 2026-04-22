@@ -2277,8 +2277,8 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const FM
 
 			Printer << EndOfStatement << CloseBlock << NewLine;
 
-			// Print the LWC get function.
-			if (!Output.Type.IsSubstrateData())
+			// Print the LWC get function (only valid for primitive float/double types).
+			if (Output.Type.IsPrimitive())
 			{
 				MIR::FType ReturnType = Output.Type.GetPrimitive().ToScalarKind(MIR::EScalarKind::Double);
 				Printer << ReturnType << TEXTVIEW(" Get") << Output.Name << TEXTVIEW("_LWC") << Signature << OpenBlock << TEXTVIEW("return ");

@@ -4,6 +4,7 @@
 
 #include "SubstrateTranslatorCommon.h"
 #include "HLSLMaterialTranslator.h"
+#include "Materials/MaterialExpressionsToMIRCommon.h"
 #include "Materials/MaterialIREmitter.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
@@ -15,6 +16,11 @@
 #include "Materials/MaterialExpressionStaticSwitchParameter.h"
 
 #include <functional>
+
+namespace MIR
+{
+	FSubstrateRegisteredSharedLocalBasis RegisterSubstrateSharedLocalBasis(Substrate::FSubstrateTranslatorData* SubstrateTranslatorData, FValueRef* NormalArg, FValueRef* TangentArg);
+}
 
 namespace Substrate
 {
@@ -2466,7 +2472,8 @@ FSubstrateOperator& FSubstrateTranslatorData::SubstrateGetDefaultBSDFOperator(FG
 	}
 	else
 	{
-		check(false); // Missing NewRegisteredSharedLocalBasis for CompilerNew
+		MIR::FValueRef NormalArg = MaterialToMIR::EmitVertexNormal(*CompilerNew);
+		NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(this, &NormalArg, nullptr);
 	}
 
 	FSubstrateOperator& SlabOperator = SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTreeStackGetPathUniqueId(), MaterialExpressionGuid, Parent, SubstrateTreeStackGetParentPathUniqueId());
