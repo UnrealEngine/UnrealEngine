@@ -23,6 +23,9 @@ void ShowIncompatibleVersionError(const FString& InSandboxName, const FString& I
 /** Shows notification that the user left a sandbox. */
 void ShowLeftSandbox(const FString& InSandboxName);
 
+/** Shows notification that the user cannot leave the sandbox while a play session is active. */
+void ShowCannotLeaveDuringPlayMode();
+
 /**
  * Shows a notification warning the user about in-memory changes before loading a sandbox.
  * @param InSandboxName The name of the sandbox being loaded

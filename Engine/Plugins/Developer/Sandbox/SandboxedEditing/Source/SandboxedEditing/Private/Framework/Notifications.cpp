@@ -105,6 +105,22 @@ void ShowLeftSandbox(const FString& InSandboxName)
 	NotificationManager.AddNotification(Args);
 }
 
+void ShowCannotLeaveDuringPlayMode()
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		return;
+	}
+
+	FSlateNotificationManager& NotificationManager = FSlateNotificationManager::Get();
+	FNotificationInfo Args(LOCTEXT("CannotLeaveDuringPlay.Title", "Cannot leave sandbox during Play in Editor"));
+	Args.bFireAndForget = true;
+	Args.ExpireDuration = 3.f;
+
+	const TSharedPtr<SNotificationItem> Item = NotificationManager.AddNotification(Args);
+	Item->SetSubText(LOCTEXT("CannotLeaveDuringPlay.Description", "Please stop the current play session first."));
+}
+
 TSharedPtr<SNotificationItem> ShowInMemoryChangesWarning(const FString& InSandboxName, TFunction<void()> OnDiscard, TFunction<void()> OnCancel)
 {
 	if (!FSlateApplication::IsInitialized())
