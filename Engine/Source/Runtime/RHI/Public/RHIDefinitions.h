@@ -227,6 +227,12 @@ inline bool IsValidGraphicsFrequency(EShaderFrequency InShaderFrequency)
 	return false;
 }
 
+inline bool IsValidPreRasterizationFrequency(EShaderFrequency InShaderFrequency)
+{
+	// Any graphics frequency that isn't pixel
+	return IsValidGraphicsFrequency(InShaderFrequency) && (InShaderFrequency != SF_Pixel);
+}
+
 inline bool IsComputeShaderFrequency(EShaderFrequency ShaderFrequency)
 {
 	switch (ShaderFrequency)
