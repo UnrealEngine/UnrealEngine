@@ -366,7 +366,7 @@ void FBatchedElements::AddReserveLines(int32 NumLines, bool bDepthBiased, bool b
 	}
 	else
 	{
-		ThickLines.Reserve(ThickLines.Num() + NumLines * 2);
+		ThickLines.Reserve(ThickLines.Num() + NumLines);
 	}
 }
 
