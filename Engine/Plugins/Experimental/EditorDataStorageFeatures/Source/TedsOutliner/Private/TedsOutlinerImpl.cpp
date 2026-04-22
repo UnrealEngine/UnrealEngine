@@ -53,7 +53,6 @@ namespace UE::Editor::Outliner
 namespace Private
 {
 	static bool bShowTedsColumnFilters = false;
-	static constexpr int32 MaxHierarchyWalkIterations = 10000;
 } // namespace Private
 
 static FAutoConsoleVariableRef CVarShowTedsColumnFilters(
@@ -911,15 +910,6 @@ void FTedsOutlinerImpl::IncludeExcludeColumns(const TConstArrayView<TWeakObjectP
 	}
 }
 
-int32 FTedsOutlinerImpl::GetTotalRowCount() const
-{
-	if (FinalCombinedRowNode)
-	{
-		return FinalCombinedRowNode->GetRows().Num() + ForceShownParentRows.Num();
-	}
-	return 0;
-}
-
 void FTedsOutlinerImpl::CreateItemsFromQuery(TArray<FSceneOutlinerTreeItemPtr>& OutItems, ISceneOutlinerMode* InMode)
 {
 	using namespace UE::Editor::DataStorage::Queries;
@@ -930,39 +920,6 @@ void FTedsOutlinerImpl::CreateItemsFromQuery(TArray<FSceneOutlinerTreeItemPtr>& 
 	// to do a full clean refresh at this point anyways
 	
 	RefreshQueries();
-
-	// Compute force-shown parents upfront from the full FinalCombinedRowNode, before any text search touches the tree. 
-	// Doing it here (rather than lazily in GetParentRow) ensures the set is stable and unaffected by which items the text filter later hides.
-	ForceShownParentRows.Empty();
-	if (bForceShowParents && HierarchyData)
-	{
-		InitialQueryResultsSortedNodeExecutor->Update();
-		const DataStorage::FRowHandleArrayView InitialRows = InitialQueryResultsSortedNode->GetRows();
-		const DataStorage::FRowHandleArrayView FinalRows = RowHandleSortNode->GetRows(); // sorted — Contains is O(log n)
-
-		for (RowHandle Row : FinalCombinedRowNode->GetRows())
-		{
-			RowHandle Parent = HierarchyData->GetParent(*Storage, Row);
-			int32 MaxIterations = Private::MaxHierarchyWalkIterations;
-			while (Storage->IsRowAvailable(Parent))
-			{
-				--MaxIterations;
-				if (!ensureMsgf(MaxIterations > 0,
-					TEXT("Reached max iterations walking parents for ForceShownParentRows, row %llu"), Row))
-				{
-					break;
-				}
-				if (!FinalRows.Contains(Parent) && InitialRows.Contains(Parent))
-				{
-					ForceShownParentRows.Add(Parent);
-				}
-				Parent = HierarchyData->GetParent(*Storage, Parent);
-			}
-		}
-
-		ForceShownParentRows.MakeUnique();
-	}
-
 	for (RowHandle Row : FinalCombinedRowNode->GetRows())
 	{
 		if (FSceneOutlinerTreeItemPtr TreeItem = InMode->CreateItemFor<FTedsOutlinerTreeItem>(FTedsOutlinerTreeItem(Row, AsShared()), false))
@@ -1065,11 +1022,10 @@ DataStorage::RowHandle FTedsOutlinerImpl::GetParentRow(DataStorage::RowHandle In
 	RowHandle ParentRowHandle = InRowHandle;
 
 	// Sanity check in case there are loops in the hierarchy
-	int32 MaxIterations = Private::MaxHierarchyWalkIterations;
+	int32 MaxIterations = 10000;
 	do
 	{
-		--MaxIterations;
-		if (!ensureMsgf(MaxIterations > 0, TEXT("Reached max iterations when looking for parent of row %llu"), InRowHandle))
+		if (!ensureMsgf(MaxIterations-- > 0, TEXT("Reached max iterations when looking for parent of row %llu"), InRowHandle))
 		{
 			ParentRowHandle = InvalidRowHandle;
 			break;
