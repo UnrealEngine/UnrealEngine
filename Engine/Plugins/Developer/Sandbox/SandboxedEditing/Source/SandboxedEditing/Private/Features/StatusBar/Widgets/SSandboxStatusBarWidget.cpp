@@ -2,6 +2,7 @@
 
 #include "SSandboxStatusBarWidget.h"
 
+#include "Editor.h"
 #include "Features/StatusBar/Commands/StatusBarCommands.h"
 #include "Framework/Models/SandboxInfo.h"
 #include "Framework/Models/SandboxSystemModel.h"
@@ -78,6 +79,11 @@ TSharedRef<SWidget> SSandboxStatusBarWidget::CreateStatusBarMenu()
 		{
 			if (!Model->CanCreateNewSandbox())
 			{
+				if (GEditor && GEditor->IsPlaySessionInProgress())
+				{
+					return LOCTEXT("SandboxEditing.CannotCreateSandboxDuringPlay",
+								   "Cannot create a new sandbox while a play session is active.");
+				}
 				return LOCTEXT("SandboxEditing.CannotCreateSandbox",
 							   "Cannot create a new sandbox because some another tool is using the sandbox and has locked access.");
 			}

@@ -3,6 +3,7 @@
 #include "SandboxSystemModel.h"
 
 #include "AssetViewUtils.h"
+#include "Editor.h"
 #include "Containers/UnrealString.h"
 #include "Data/SandboxMetaData.h"
 #include "Data/VersionInfo.h"
@@ -101,8 +102,12 @@ bool FSandboxSystemModel::CreateNewSandbox(const FCreateSandboxArgs& InArgs)
 
 bool FSandboxSystemModel::CanCreateNewSandbox() const
 {
+	if (GEditor && GEditor->IsPlaySessionInProgress())
+	{
+		return false;
+	}
 	// If there is a leave lock in place it means that some other plugin has established a sandbox which would prevent us from
-	// creating a new one. 
+	// creating a new one.
 	return !HasLeaveLock();
 }
 	
@@ -168,6 +173,10 @@ bool FSandboxSystemModel::LoadSandbox(const FString& InRootDirectory)
 
 bool FSandboxSystemModel::CanLoadSandbox(const FString& InRootDirectory)
 {
+	if (GEditor && GEditor->IsPlaySessionInProgress())
+	{
+		return false;
+	}
 	return !IsActiveSandbox(InRootDirectory) && !HasLeaveLock();
 }
 
@@ -205,10 +214,16 @@ bool FSandboxSystemModel::IsAllowedToLeaveSandbox(FText* OutReason) const
 	using namespace FileSandboxCore;
 	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
 	ISandboxManager& SandboxManager = Module.GetSandboxManager();
-	
+
 	if (SandboxManager.GetActiveSandboxInstance() == nullptr)
 	{
 		SET_REASON(LOCTEXT("LeaveReason.NoSandbox", "No sandbox is active."));
+		return false;
+	}
+
+	if (GEditor && GEditor->IsPlaySessionInProgress())
+	{
+		SET_REASON(LOCTEXT("LeaveReason.PlaySessionActive", "Cannot leave sandbox while a play session is active."));
 		return false;
 	}
 
@@ -217,7 +232,7 @@ bool FSandboxSystemModel::IsAllowedToLeaveSandbox(FText* OutReason) const
 		SET_REASON(LOCTEXT("LeaveReason.Locked", "The engine is locked to be sandboxed."));
 		return false;
 	}
-	
+
 	const ELeaveSandboxErrorCode LeaveReason = SandboxManager.CanLeaveSandboxWithReason();
 	return LeaveReason == ELeaveSandboxErrorCode::Success;
 }

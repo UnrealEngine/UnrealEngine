@@ -2,9 +2,11 @@
 
 #include "LeaveSandboxViewModel.h"
 
+#include "Editor.h"
 #include "Features/Browser/ViewModels/Persist/PersistWorkflowUserChoice.h"
 #include "Features/Browser/ViewModels/Persist/PersistSandboxViewModel.h"
 #include "Framework/Models/SandboxSystemModel.h"
+#include "Framework/Notifications.h"
 #include "Types/GatheredFileChanges.h"
 
 namespace UE::SandboxedEditing
@@ -24,6 +26,12 @@ FLeaveSandboxViewModel::~FLeaveSandboxViewModel()
 
 void FLeaveSandboxViewModel::LeaveSandbox()
 {
+	if (GEditor && GEditor->IsPlaySessionInProgress())
+	{
+		ShowCannotLeaveDuringPlayMode();
+		return;
+	}
+
 	if (!CanLeaveSandbox())
 	{
 		return;

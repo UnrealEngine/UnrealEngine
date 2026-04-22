@@ -2,6 +2,7 @@
 
 #include "StatusBarCommandMappings.h"
 
+#include "Editor.h"
 #include "Features/StatusBar/Widgets/SCreateNewSandbox.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/Models/SandboxSystemModel.h"
@@ -50,6 +51,12 @@ FStatusBarCommandMappings::~FStatusBarCommandMappings()
 
 void FStatusBarCommandMappings::HandleLeaveSandbox()
 {
+	if (GEditor && GEditor->IsPlaySessionInProgress())
+	{
+		ShowCannotLeaveDuringPlayMode();
+		return;
+	}
+
 	const FString SandboxName = SandboxViewModel->GetActiveSandboxName();
 	SandboxViewModel->LeaveSandbox();
 
