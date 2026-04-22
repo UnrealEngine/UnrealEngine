@@ -49,9 +49,6 @@ export class EdgeIntegrationDetails {
 export class EdgeMergeResults {
 	addIntegrationResult(action: MergeAction, result: EdgeIntegrationDetails) {
 		this.edges.set(action.branch.upperName, result)
-		if (result.result === 'error') {
-			this.errors.push(result.message || 'no error message!')
-		}
 	}
 
 	allChanges() {
@@ -798,6 +795,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 					kind: 'Integration error',
 					description: operationResult.message
 				}
+				await this.sourceNode.handleMergeFailure(failure, pending, true)
 				return new EdgeIntegrationDetails('error', `${failure.kind}: ${failure.description}`)
 			}
 			result = await this.p4.resolve(

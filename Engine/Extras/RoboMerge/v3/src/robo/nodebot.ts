@@ -512,6 +512,14 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		// process just this change
 		const mergeResult = await this._processAndMergeCl(new Map<string, EdgeBot>(this.edges), change, true, fromQueue.who, fromQueue.workspace, specifiedTargetBranch)
+
+		// mergeResult.errors only carries pre-dispatch failures — "Nothing to do
+		// for CL X" (no targets resolved) and the workspace-override-multi-target
+		// precondition. Per-edge integration errors (merge conflict, exclusive
+		// checkout, commit failure, …) are reported to the user by handleMergeFailure
+		// inside the edge's performMerge path and deliberately not added here (see
+		// EdgeMergeResults.addIntegrationResult). So any error that does appear here
+		// is genuinely one that only this fallback can surface.
 		if (mergeResult.errors.length > 0 && change.isUserRequest) {
 			await this.sendErrorNotificationToUser(
 				fromQueue.who,
