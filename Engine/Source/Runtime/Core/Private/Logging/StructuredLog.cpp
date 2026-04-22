@@ -1443,7 +1443,6 @@ inline static void DispatchStaticLogRecord(const StaticLogRecordType& Log, const
 	DispatchLogRecord(Record);
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void LogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
 {
 	DispatchStaticLogRecord(Log, CreateLogRecord(Category, Log, Fields, FieldCount));
@@ -1456,7 +1455,6 @@ void LogWithNoFields(const FLogCategoryBase& Category, const FStaticLogRecord& L
 	LogWithFieldArray(Category, Log, &EmptyField, 0);
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void LogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
 {
 	FLogRecord Record = CreateLogRecord(Category, Log, Fields, FieldCount);
@@ -1474,7 +1472,6 @@ void LogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLog
 
 #endif // !NO_LOGGING
 
-UE_AUTORTFM_ALWAYS_OPEN
 [[noreturn]] void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
 {
 	FLogRecord Record = CreateLogRecord(Category, Log, Fields, FieldCount);
@@ -1496,7 +1493,6 @@ void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLogReco
 	FatalLogWithFieldArray(Category, Log, &EmptyField, 0);
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 [[noreturn]] void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
 {
 	FLogRecord Record = CreateLogRecord(Category, Log, Fields, FieldCount);
@@ -1580,7 +1576,7 @@ FORCENOINLINE static FCbObject SerializeBasicLogMessage(TStaticBasicLogRecordPar
 	return Writer.Save().AsObject();
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
+AUTORTFM_OPEN
 static void BasicLogV(TStaticBasicLogRecordParam<TCHAR> Log, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, va_list Args)
 {
 #if !NO_LOGGING
@@ -1625,7 +1621,7 @@ static void BasicLogV(TStaticBasicLogRecordParam<TCHAR> Log, const FLogCategoryB
 
 template <UE::CCharType FormatCharType>
 	requires TIsCharEncodingCompatibleWith_V<FormatCharType, UTF8CHAR>
-UE_AUTORTFM_ALWAYS_OPEN
+AUTORTFM_OPEN
 static void BasicLogV(TStaticBasicLogRecordParam<FormatCharType> Log, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, va_list Args)
 {
 #if !NO_LOGGING
@@ -1688,7 +1684,7 @@ template CORE_API void BasicLog<ELogVerbosity::VeryVerbose>(TStaticBasicLogRecor
 template CORE_API void BasicLog<ELogVerbosity::SetColor>(TStaticBasicLogRecordParam<UTF8CHAR> Log, const FLogCategoryBase* Category, ...);
 
 template <UE::CCharType FormatCharType>
-UE_AUTORTFM_ALWAYS_OPEN
+AUTORTFM_OPEN
 static void BasicFatalLogV(TStaticBasicLogRecordParam<FormatCharType> Log, void* ProgramCounter, va_list Args)
 {
 #if !NO_LOGGING
@@ -1756,7 +1752,6 @@ FORCENOINLINE static FCbObject SerializeDebugLogMessage(const TCHAR* Prefix, con
 }
 #endif // !NO_LOGGING
 
-UE_AUTORTFM_ALWAYS_OPEN
 void LogDebugMessageLine(const ANSICHAR* File, int32 Line, const FName& InLogName, ELogVerbosity::Type Verbosity, const TCHAR* Message, const TCHAR* Prefix)
 {
 #if !NO_LOGGING

@@ -45,7 +45,7 @@ public:
 	CORE_API ~FLogScopedCategoryAndVerbosityOverride();
 
 	/** Manages a TLS slot with the current overrides for category and verbosity. **/
-	static CORE_API FOverride* GetTLSCurrent();
+	AUTORTFM_OPEN static CORE_API FOverride* GetTLSCurrent();
 };
 
 typedef FLogScopedCategoryAndVerbosityOverride FScopedCategoryAndVerbosityOverride;

@@ -29,7 +29,6 @@ uint32 GetOverrideTLSID()
 	return OverrrideTLSID;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 FLogScopedCategoryAndVerbosityOverride::FOverride* FLogScopedCategoryAndVerbosityOverride::GetTLSCurrent()
 {
 	FOverride* TLS = (FOverride*)FPlatformTLS::GetTlsValue(GetOverrideTLSID());
