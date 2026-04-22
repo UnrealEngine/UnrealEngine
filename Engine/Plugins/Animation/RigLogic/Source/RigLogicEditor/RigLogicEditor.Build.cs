@@ -29,7 +29,8 @@ namespace UnrealBuildTool.Rules
 					"InputCore",
 					"EditorWidgets",
 					"DesktopPlatform",
-					"AssetTools"
+					"AssetTools",
+					"DetailCustomizations"
 				}
 			);
 

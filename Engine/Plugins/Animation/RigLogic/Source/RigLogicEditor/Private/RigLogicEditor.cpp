@@ -10,12 +10,12 @@
 #include "DNAAssetUserData.h"
 #include "DNA.h"
 #include "CoordinateSystemCustomization.h"
+#include "RigLogicPerPlatformCustomization.h"
 #include "PropertyEditorModule.h"
 #include "Misc/Paths.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetData.h"
 #include "UObject/AssetRegistryTagsContext.h"
-
 
 IMPLEMENT_MODULE(FRigLogicEditor, RigLogicEditor)
 
@@ -31,6 +31,16 @@ void FRigLogicEditor::StartupModule()
 	PropertyModule.RegisterCustomPropertyTypeLayout(
 		TEXT("CoordinateSystem"),
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCoordinateSystemCustomization::MakeInstance)
+	);
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		TEXT("PerPlatformERigLogicCalculationType"),
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPerPlatformEnumCustomization::MakeInstanceCalculationType)
+	);
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		TEXT("PerPlatformERigLogicFloatingPointType"),
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPerPlatformEnumCustomization::MakeInstanceFloatingPointType)
 	);
 }
 
@@ -86,6 +96,8 @@ void FRigLogicEditor::ShutdownModule()
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.UnregisterCustomPropertyTypeLayout(TEXT("CoordinateSystem"));
+		PropertyModule.UnregisterCustomPropertyTypeLayout(TEXT("PerPlatformERigLogicCalculationType"));
+		PropertyModule.UnregisterCustomPropertyTypeLayout(TEXT("PerPlatformERigLogicFloatingPointType"));
 	}
 }
 
