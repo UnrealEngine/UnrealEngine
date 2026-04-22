@@ -34,7 +34,7 @@ void UE::MeshTerrain::CollectTaggedWidgetsRecursive(
 	UInteractiveTool* ActiveTool,
 	TMap<int, TArray<FPropertyWidget>>& PriorityToWidgets,
 	const TFunction<void(FProperty* Prop, UObject* PropListOwner, TArray<FPropertyWidget>& Widgets)>& HandlePropsFunc,
-	TMap<UClass*, TFunction<bool(FProperty*, UObject*, TArray<FPropertyWidget>&, UInteractiveTool*, EQuickPropertyDisplay)>> Customizations,
+	TMap<UClass*, FGetQuickPropertyCustomization> Customizations,
 	const EQuickPropertyDisplay CustomizationDisplayType)
 {
 	
@@ -61,8 +61,11 @@ void UE::MeshTerrain::CollectTaggedWidgetsRecursive(
 			if (Customizations.Contains(ActiveTool->GetClass()))
 			{
 				// add any widgets found for struct customizations to the main Priority:WidgetArr map
-				bStructHandled = (*Customizations.Find(ActiveTool->GetClass()))
-				(StructProperty, PropListOwner, PriorityToWidgets.FindOrAdd(Priority), ActiveTool, CustomizationDisplayType);
+				FGetQuickPropertyCustomization CustomizationDelegate = *Customizations.Find(ActiveTool->GetClass());
+				if (CustomizationDelegate.IsBound())
+				{
+					bStructHandled = CustomizationDelegate.Execute(StructProperty, PropListOwner, PriorityToWidgets.FindOrAdd(Priority), ActiveTool, CustomizationDisplayType);
+				}
 			}
 
 			// if no customization for the struct is found
@@ -83,8 +86,9 @@ void UE::MeshTerrain::CollectTaggedWidgetsRecursive(
 			if (Customizations.Contains(ActiveTool->GetClass()))
 			{
 				// if overrides are found for the current property, callback to their functions, otherwise handle the property as normal
-				if (!(*Customizations.Find(ActiveTool->GetClass()))
-					(Property, PropListOwner, PriorityToWidgets.FindOrAdd(Priority), ActiveTool, CustomizationDisplayType))
+				FGetQuickPropertyCustomization CustomizationDelegate = *Customizations.Find(ActiveTool->GetClass());
+				if (CustomizationDelegate.IsBound() && 
+					!CustomizationDelegate.Execute(Property, PropListOwner, PriorityToWidgets.FindOrAdd(Priority), ActiveTool, CustomizationDisplayType))
 				{
 					HandlePropsFunc(Property, PropListOwner, PriorityToWidgets.FindOrAdd(Priority));
 				}
@@ -643,7 +647,8 @@ bool UE::MeshTerrain::CreateAlphaWidget(FProperty* AlphaProperty, UObject* PropL
 }
 
 bool UE::MeshTerrain::CreateBrushSizeToggleWidget(FProperty* BrushSizeProperty, UObject* PropListOwner,
-	TArray<FPropertyWidget>& WidgetsToAdd, UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType)
+	TArray<FPropertyWidget>& WidgetsToAdd, UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType,
+	FIsActionButtonVisible PressureButtonVisible)
 {
 	// retrieves the current BrushSize property (represented as FBrushToolRadius
 	TFunction<FBrushToolRadius()> GetCurBrushSizeProp = [BrushSizeProperty, PropListOwner]()
@@ -823,6 +828,14 @@ bool UE::MeshTerrain::CreateBrushSizeToggleWidget(FProperty* BrushSizeProperty, 
 					.HAlign(HAlign_Center)
 					.Padding(0.f)
 					.ToolTipText( LOCTEXT("PressureSensitivityToggleTooltip", "Toggle Pressure Sensitivity") )
+					.Visibility_Lambda([PressureButtonVisible]()
+						{
+							if (PressureButtonVisible.IsBound())
+							{
+								return PressureButtonVisible.Execute() ? EVisibility::Visible : EVisibility::Collapsed;
+							}
+							return EVisibility::Collapsed; 
+						})
 					.OnCheckStateChanged_Lambda([TogglePressureSensitivity](ECheckBoxState State) {
 						TogglePressureSensitivity( State == ECheckBoxState::Checked );
 					})
@@ -864,7 +877,8 @@ bool UE::MeshTerrain::CreateBrushSizeToggleWidget(FProperty* BrushSizeProperty, 
 }
 
 bool UE::MeshTerrain::CreateBrushSizeWidget(FProperty* BrushSizeProperty, UObject* PropListOwner,
-	TArray<FPropertyWidget>& WidgetsToAdd, UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType)
+	TArray<FPropertyWidget>& WidgetsToAdd, UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType,
+	FIsActionButtonVisible PressureButtonVisible)
 {
 	UBaseBrushTool* BrushTool = Cast<UBaseBrushTool>(Tool);
 	if (!BrushTool || !BrushTool->BrushProperties->bToolSupportsPressureSensitivity)
@@ -991,6 +1005,14 @@ bool UE::MeshTerrain::CreateBrushSizeWidget(FProperty* BrushSizeProperty, UObjec
 				.HAlign(HAlign_Center)
 				.Padding(0.f)
 				.ToolTipText( LOCTEXT("PressureSensitivityToggleTooltip", "Toggle Pressure Sensitivity") )
+				.Visibility_Lambda([PressureButtonVisible]()
+					{
+						if (PressureButtonVisible.IsBound())
+						{
+							return PressureButtonVisible.Execute() ? EVisibility::Visible : EVisibility::Collapsed;
+						}
+						return EVisibility::Collapsed; 
+					})
 				.OnCheckStateChanged_Lambda([TogglePressureSensitivity](ECheckBoxState State) {
 					TogglePressureSensitivity( State == ECheckBoxState::Checked );
 				})
@@ -1176,7 +1198,8 @@ bool UE::MeshTerrain::CreateBrushRadiusWidget(FProperty* BrushRadiusProperty, UO
 }
 
 bool UE::MeshTerrain::CreateStrengthWidget(FProperty* StrengthProperty, UObject* PropListOwner,
-	TArray<FPropertyWidget>& WidgetsToAdd, UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType)
+	TArray<FPropertyWidget>& WidgetsToAdd, UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType,
+	FIsActionButtonVisible PressureButtonVisible)
 {
 	UMeshVertexSculptTool* VSculptTool = Cast<UMeshVertexSculptTool>(Tool);
 	if (!VSculptTool)
@@ -1303,6 +1326,14 @@ bool UE::MeshTerrain::CreateStrengthWidget(FProperty* StrengthProperty, UObject*
 				.HAlign(HAlign_Center)
 				.Padding(0.f)
 				.ToolTipText( LOCTEXT("PressureSensitivityToggleTooltip", "Toggle Pressure Sensitivity") )
+				.Visibility_Lambda([PressureButtonVisible]()
+					{
+						if (PressureButtonVisible.IsBound())
+						{
+							return PressureButtonVisible.Execute() ? EVisibility::Visible : EVisibility::Collapsed;
+						}
+						return EVisibility::Collapsed; 
+					})
 				.OnCheckStateChanged_Lambda([TogglePressureSensitivity](ECheckBoxState State) {
 					TogglePressureSensitivity( State == ECheckBoxState::Checked );
 				})

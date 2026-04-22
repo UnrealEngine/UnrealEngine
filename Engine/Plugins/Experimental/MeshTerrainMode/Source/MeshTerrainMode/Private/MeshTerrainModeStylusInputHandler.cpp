@@ -60,6 +60,11 @@ void FStylusInputHandler::OnPacket(const FStylusInputPacket& Packet, IStylusInpu
 	{
 		ProcessPacket(Packet, Instance);
 	}
+	else if(Packet.Type == EPacketType::AboveDigitizer)
+	{
+		// Force instantiate the tablet context on hover for device supporting pressure detection.
+		GetTabletContext(Instance, Packet.TabletContextID);
+	}
 }
 
 void FStylusInputHandler::ProcessPacket(const FStylusInputPacket& Packet, IStylusInputInstance* Instance)
@@ -88,6 +93,23 @@ const IStylusInputTabletContext* FStylusInputHandler::GetTabletContext(IStylusIn
 	}
 
 	return TabletContext ? TabletContext->Get() : nullptr;
+}
+
+bool FStylusInputHandler::AnyContextSupportsPressure() const
+{
+	for (const TPair<uint32, TSharedPtr<IStylusInputTabletContext>>& Entry : TabletContexts)
+	{
+		if (!Entry.Value)
+		{
+			continue;
+		}
+		const ETabletSupportedProperties SupportedProperties = Entry.Value->GetSupportedProperties();
+		if ((SupportedProperties & ETabletSupportedProperties::NormalPressure) != ETabletSupportedProperties::None)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 #endif // ENABLE_STYLUS_SUPPORT

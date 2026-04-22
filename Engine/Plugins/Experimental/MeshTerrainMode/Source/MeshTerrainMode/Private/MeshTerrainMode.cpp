@@ -173,6 +173,7 @@
 #include "MeshPartitionPlaceModifierTool.h"
 #include "MeshPartitionSplitTool.h"
 #include "MeshPartitionStitchTool.h"
+#include "MeshTerrainModeStylusInputHandler.h"
 #include "Modifiers/MeshPartitionEditableModifierBase.h"
 #include "SingleSelectionTool.h"
 #include "Submodes/Submode.h"
@@ -851,14 +852,14 @@ void UMeshTerrainMode::Enter()
 
 	// Register Quick Settings customizations
 	TSharedPtr<UE::MeshTerrain::FModelingQuickPropertyCustomizations> QuickSettingsCustomizations = static_cast<FMeshTerrainModeToolkit*>(Toolkit.Get())->GetQuickSettingsCustomizations();
-	QuickSettingsCustomizations->RegisterQuickPropertyCustomization(UMeshVertexSculptTool::StaticClass(), &CreateVSculptToolWidgets);
-	QuickSettingsCustomizations->RegisterQuickPropertyCustomization(UE::MeshPartition::UHeightSculptTool::StaticClass(), &CreateVSculptToolWidgets);
-	QuickSettingsCustomizations->RegisterQuickPropertyCustomization(UE::MeshPartition::UAttributePaintTool::StaticClass(), &CreatePaintWeightsToolWidgets);
+	QuickSettingsCustomizations->RegisterQuickPropertyCustomization(UMeshVertexSculptTool::StaticClass(), FGetQuickPropertyCustomization::CreateUObject(this, &UMeshTerrainMode::CreateVSculptToolWidgets));
+	QuickSettingsCustomizations->RegisterQuickPropertyCustomization(UE::MeshPartition::UHeightSculptTool::StaticClass(), FGetQuickPropertyCustomization::CreateUObject(this, &UMeshTerrainMode::CreateVSculptToolWidgets));
+	QuickSettingsCustomizations->RegisterQuickPropertyCustomization(UE::MeshPartition::UAttributePaintTool::StaticClass(), FGetQuickPropertyCustomization::CreateUObject(this, &UMeshTerrainMode::CreatePaintWeightsToolWidgets));
 
 	// Register Quick Edit customizations
 	TSharedPtr<UE::MeshTerrain::FModelingQuickPropertyCustomizations> QuickEditCustomizations = static_cast<FMeshTerrainModeToolkit*>(Toolkit.Get())->GetQuickEditCustomizations();
-	QuickEditCustomizations->RegisterQuickPropertyCustomization(UMeshVertexSculptTool::StaticClass(), &CreateVSculptToolWidgets);
-	QuickEditCustomizations->RegisterQuickPropertyCustomization(UE::MeshPartition::UHeightSculptTool::StaticClass(), &CreateVSculptToolWidgets);
+	QuickEditCustomizations->RegisterQuickPropertyCustomization(UMeshVertexSculptTool::StaticClass(), FGetQuickPropertyCustomization::CreateUObject(this, &UMeshTerrainMode::CreateVSculptToolWidgets));
+	QuickEditCustomizations->RegisterQuickPropertyCustomization(UE::MeshPartition::UHeightSculptTool::StaticClass(), FGetQuickPropertyCustomization::CreateUObject(this, &UMeshTerrainMode::CreateVSculptToolWidgets));
 
 	UPatternToolBuilder* PatternToolBuilder = NewObject<UPatternToolBuilder>();
 	PatternToolBuilder->bEnableCreateISMCs = true;
@@ -1923,12 +1924,25 @@ void UMeshTerrainMode::RemoveModelingModeViewportToolbarExtensions()
 	UToolMenus::Get()->UnregisterOwnerByName(MeshTerrainModeLocals::MeshTerrainModeOwnerName);
 }
 
+bool UMeshTerrainMode::ShowPressureSensitivityControls() const
+{
+	if (const FMeshTerrainModeToolkit* const ModeToolkit = static_cast<FMeshTerrainModeToolkit*>(Toolkit.Get()))
+	{
+		if (ModeToolkit->StylusInputHandler)
+		{
+			return ModeToolkit->StylusInputHandler->AnyContextSupportsPressure();
+		}
+	}
+	return false;
+}
+
 bool UMeshTerrainMode::CreateVSculptToolWidgets(FProperty* Prop, UObject* PropListOwner, TArray<UE::MeshTerrain::FPropertyWidget>& WidgetsToAdd,
 	UInteractiveTool* Tool, const UE::MeshTerrain::EQuickPropertyDisplay DisplayType)
 {
 	if (Prop->GetFName() == FName("BrushSize"))
 	{
-		return UE::MeshTerrain::CreateBrushSizeToggleWidget(Prop, PropListOwner, WidgetsToAdd, Tool, DisplayType);
+		return UE::MeshTerrain::CreateBrushSizeToggleWidget(Prop, PropListOwner, WidgetsToAdd, Tool, DisplayType,
+			FIsActionButtonVisible::CreateUObject(this, &UMeshTerrainMode::ShowPressureSensitivityControls));
 	}
 	if (Prop->GetFName() == FName("PrimaryFalloffType"))
 	{
@@ -1940,7 +1954,8 @@ bool UMeshTerrainMode::CreateVSculptToolWidgets(FProperty* Prop, UObject* PropLi
 	}
 	if (Prop->GetFName() == FName("Strength"))
 	{
-		return UE::MeshTerrain::CreateStrengthWidget(Prop, PropListOwner, WidgetsToAdd, Tool, DisplayType);
+		return UE::MeshTerrain::CreateStrengthWidget(Prop, PropListOwner, WidgetsToAdd, Tool, DisplayType,
+			FIsActionButtonVisible::CreateUObject(this, &UMeshTerrainMode::ShowPressureSensitivityControls));
 	}
 	return false;
 }
@@ -1954,7 +1969,8 @@ bool UMeshTerrainMode::CreatePaintWeightsToolWidgets(FProperty* Prop, UObject* P
 	}
 	if (Prop->GetFName() == FName("BrushSize"))
 	{
-		return UE::MeshTerrain::CreateBrushSizeWidget(Prop, PropListOwner, WidgetsToAdd, Tool, DisplayType);
+		return UE::MeshTerrain::CreateBrushSizeWidget(Prop, PropListOwner, WidgetsToAdd, Tool, DisplayType,
+			FIsActionButtonVisible::CreateUObject(this, &UMeshTerrainMode::ShowPressureSensitivityControls));
 	}
 	return false;
 }
