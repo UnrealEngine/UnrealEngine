@@ -1108,28 +1108,6 @@ TArray<FName> UNearestNeighborModelSection::GetVertexAttributeNames() const
 }
 #endif
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS 
-#if WITH_EDITORONLY_DATA
-void UNearestNeighborModelSection::InitFromClothPartData(FClothPartData& InPart)
-{
-	using UE::NearestNeighborModel::Private::ConvertArray;
-	VertexMap = ConvertArray<uint32, int32>(MoveTemp(InPart.VertexMap));
-	VertexWeights.Init(1, VertexMap.Num());
-	using UE::NearestNeighborModel::Private::IntegersToFormattedString;
-	VertexMapString = IntegersToFormattedString(VertexMap);
-	MeshIndex = INDEX_NONE;
-	NumPCACoeffs = InPart.PCACoeffNum;
-	Basis = MoveTemp(InPart.PCABasis);
-	VertexMean = MoveTemp(InPart.VertexMean);
-	NumVertices = VertexMap.Num();
-	RuntimeNumNeighbors = InPart.NumNeighbors;
-	// When loading from older versions, set RuntimeNeighborCoeffs to AssetNeighborCoeffs
-	AssetNeighborCoeffs = MoveTemp(InPart.NeighborCoeffs);
-	RuntimeNeighborCoeffs = AssetNeighborCoeffs;
-}
-#endif
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 // ================================== UNearestNeighborModel ==================================
 UNearestNeighborModel::UNearestNeighborModel(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -1141,13 +1119,6 @@ UNearestNeighborModel::UNearestNeighborModel(const FObjectInitializer& ObjectIni
 	HiddenLayerDims.Add(128);
 	HiddenLayerDims.Add(128);
 #endif
-}
-
-void UNearestNeighborModel::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 }
 
 void UNearestNeighborModel::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
@@ -1334,24 +1305,6 @@ void UNearestNeighborModel::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITORONLY_DATA
-
-	// Apply any upgrades
-	if (IsBeforeCustomVersionWasAdded())
-	{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS 
-		const int32 NumSections = ClothPartData_DEPRECATED.Num();
-		Sections.SetNumZeroed(NumSections);
-		for (int32 Index = 0; Index < NumSections; ++Index)
-		{
-			FSection* Section = OnSectionAdded(Index);
-			check(Section);
-			Section->InitFromClothPartData(ClothPartData_DEPRECATED[Index]);
-		}
-		bUsePCA = true;
-		UpdateForTraining();
-		UpdateForInference();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
 
 	if (IsBeforeTrainedBasisAdded())
 	{

@@ -291,13 +291,6 @@ bool UNeuralMorphModel::IsTrained() const
 	return (NeuralMorphNetwork && NeuralMorphNetwork->GetMainModel() != nullptr);
 }
 
-void UNeuralMorphModel::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UNeuralMorphModel::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);

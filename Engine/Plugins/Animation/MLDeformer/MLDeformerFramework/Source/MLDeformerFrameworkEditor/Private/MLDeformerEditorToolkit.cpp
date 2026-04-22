@@ -282,18 +282,6 @@ namespace UE::MLDeformer
 		OnSwitchedVisualizationMode();
 	}
 
-	// Deprecated, use SwitchVizMode.
-	void FMLDeformerEditorToolkit::OnVizModeChanged(EMLDeformerVizMode Mode)
-	{
-		SwitchVizMode(Mode);
-	}
-
-	// Deprecated, use OnModelChanged with two parameters.
-	void FMLDeformerEditorToolkit::OnModelChanged(int Index)
-	{
-		OnModelChanged(Index, true);
-	}
-
 	void FMLDeformerEditorToolkit::OnModelChanged(int Index, bool bForceChange)
 	{
 		if (ActiveModel && !bForceChange)

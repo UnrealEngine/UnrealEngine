@@ -32,11 +32,11 @@ void UNearestNeighborModelInputInfo::ExtractBoneRotations(USkeletalMeshComponent
     ComputeNetworkInput(BoneRotations, OutRotations);
 }
 
-int32 UNearestNeighborModelInputInfo::CalcNumNeuralNetInputs() const
+int32 UNearestNeighborModelInputInfo::CalcNumNeuralNetInputs(int32 NumFloatsPerBone, int32 NumFloatsPerCurve) const
 {
-    return 
-        BoneNames.Num() * 3 + // Three floats per bone.
-        CurveNames.Num();     // One float per curve.
+    return
+        BoneNames.Num() * NumFloatsPerBone +
+        CurveNames.Num() * NumFloatsPerCurve;
 }
 
 void UNearestNeighborModelInputInfo::InitRefBoneRotations(const USkeletalMesh* SkelMesh)

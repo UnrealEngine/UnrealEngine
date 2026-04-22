@@ -33,11 +33,6 @@ namespace UE::MLDeformer
 		}
 	}
 
-	void FMLDeformerSampler::Init(FMLDeformerEditorModel* InEditorModel)
-	{
-		Init(InEditorModel, 0);
-	}
-
 	// Initializer a sampler item.
 	void FMLDeformerSampler::Init(FMLDeformerEditorModel* InEditorModel, int32 InAnimIndex)
 	{

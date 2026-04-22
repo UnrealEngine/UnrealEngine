@@ -164,13 +164,6 @@ void UMLDeformerMorphModel::PostLoad()
 #endif
 }
 
-void UMLDeformerMorphModel::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UMLDeformerMorphModel::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
@@ -337,29 +330,14 @@ TArrayView<const int32> UMLDeformerMorphModel::GetMorphTargetErrorOrder() const
 	return MorphTargetErrorOrder;
 }
 
-TArrayView<const FMLDeformerMorphModelQualityLevel> UMLDeformerMorphModel::GetQualityLevels() const
-{
-	return QualityLevels_DEPRECATED;
-}
-
-TArray<FMLDeformerMorphModelQualityLevel>& UMLDeformerMorphModel::GetQualityLevelsArray()
-{
-	return QualityLevels_DEPRECATED;
-}
-
 float UMLDeformerMorphModel::GetMorphTargetError(int32 MorphIndex) const
-{ 
+{
 	return MorphTargetErrors[MorphIndex];
 }
 
 void UMLDeformerMorphModel::SetMorphTargetError(int32 MorphIndex, float Error)
-{ 
-	MorphTargetErrors[MorphIndex] = Error;
-}
-
-int32 UMLDeformerMorphModel::GetNumActiveMorphs(int32 QualityLevel) const
 {
-	return 0;
+	MorphTargetErrors[MorphIndex] = Error;
 }
 
 #if WITH_EDITORONLY_DATA

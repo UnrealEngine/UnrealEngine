@@ -61,13 +61,6 @@ public:
 	virtual void PostMLDeformerComponentInit() {}
 
 	/**
-	 * Release all built lookup tables etc.
-	 * Also call this base class method if you override this method.
-	 */
-	UE_DEPRECATED(5.3, "This functionality was moved to BeginDestroy() and IsReadyForFinishDestroy(). Most probably you don't need to call this method anymore. If you've been overriding it, please move the logic to BeginDestroy() and IsReadyForFinishDestroy() in a similar manner.")
-	virtual void Release() {}
-
-	/**
 	 * Update the deformer instance.
 	 * If you use a neural network, this should provide inputs to the neural network.
 	 * @param DeltaTime The delta time since the last frame, in seconds.
@@ -158,13 +151,6 @@ public:
 
 	/** Set the deformer model that this is an instance of. */
 	UE_API void SetModel(UMLDeformerModel* InModel);
-
-	/**
-	 * Get the neural network inference handle.
-	 * @return Returns the handle. This is -1 for an invalid handle.
-	 */
-	UE_DEPRECATED(5.3, "The NNI API has been removed - please use NNE instead")
-	UE_API int32 GetNeuralNetworkInferenceHandle() const;
 
 	/** Set whether we had a successful call to UMLDeformerModel::PostMLDeformerComponentInit. */
 	UE_API void SetHasPostInitialized(bool bHasInitialized);
