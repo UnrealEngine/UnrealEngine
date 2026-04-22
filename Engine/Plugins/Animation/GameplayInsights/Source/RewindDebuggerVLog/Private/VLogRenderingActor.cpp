@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VLogRenderingActor.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RewindDebuggerVLogSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VLogRenderingActor)
@@ -27,6 +28,8 @@ void AVLogRenderingActor::AddLogEntry(const FVisualLogEntry& Entry)
 
 void AVLogRenderingActor::IterateDebugShapes(TFunction<void(const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes)> Callback)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_RewindDebugger_IterateDebugShapes);
+
 	Callback(DebugShapes);
  	DebugShapes.Reset();
 }

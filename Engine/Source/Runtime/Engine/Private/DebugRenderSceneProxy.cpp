@@ -15,7 +15,10 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "MeshElementCollector.h"
+#include "ProfilingDebugging/CountersTrace.h"
 #include "SceneInterface.h"
+
+TRACE_DECLARE_INT_COUNTER(DbgDraw_Base_TextCount, TEXT("DbgDraw/Base/TextCount"));
 
 static TAutoConsoleVariable<bool> CVarDebugRenderAllowFrustumCulling(
 	TEXT("r.DebugRender.AllowFrustumCulling"), true,
@@ -75,7 +78,9 @@ FDebugRenderSceneProxy::~FDebugRenderSceneProxy() = default;
 
 void FDebugDrawDelegateHelper::RegisterDebugDrawDelegateInternal()
 {
-	// note that it's possible at this point for State == RegisteredState since RegisterDebugDrawDelegateInternal can get 
+	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_RegisterDelegate);
+
+	// note that it's possible at this point for State == RegisteredState since RegisterDebugDrawDelegateInternal can get
 	// called in multiple scenarios, most notably blueprint recompilation or changing level visibility in the editor.
 	if (State == InitializedState)
 	{
@@ -87,6 +92,8 @@ void FDebugDrawDelegateHelper::RegisterDebugDrawDelegateInternal()
 
 void FDebugDrawDelegateHelper::InitDelegateHelper(const FDebugRenderSceneProxy* InSceneProxy)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_InitDelegateHelper);
+
 	check(IsInParallelGameThread() || IsInGameThread());
 
 	Texts.Reset();
@@ -157,7 +164,7 @@ uint32 FDebugRenderSceneProxy::GetAllocatedSize(void) const
 
 void FDebugDrawDelegateHelper::HandleDrawDebugLabels(UCanvas* Canvas, APlayerController* PlayerController)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FDebugDrawDelegateHelper::OnDrawDebugLabels);
+	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_HandleDrawDebugLabels);
 
 	check (Canvas);
 
@@ -173,6 +180,9 @@ void FDebugDrawDelegateHelper::HandleDrawDebugLabels(UCanvas* Canvas, APlayerCon
 
 void FDebugDrawDelegateHelper::DrawDebugLabels(UCanvas* Canvas, APlayerController*)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_Base_DrawDebugLabels);
+	TRACE_COUNTER_SET(DbgDraw_Base_TextCount, Texts.Num());
+
 	const FColor OldDrawColor = Canvas->DrawColor;
 	const FFontRenderInfo FontRenderInfo = Canvas->CreateFontRenderInfo(true, false);
 	const FFontRenderInfo FontRenderInfoWithShadow = Canvas->CreateFontRenderInfo(true, true);

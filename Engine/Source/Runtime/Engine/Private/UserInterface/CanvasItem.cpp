@@ -16,6 +16,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "EngineFontServices.h"
 #include "Math/RotationMatrix.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "TextureResource.h"
 
 #if WITH_EDITOR
@@ -854,8 +855,9 @@ FCanvasTextItemBase::FCanvasTextItemBase( const FVector2D& InPosition, const FLi
 FCanvasTextItemBase::~FCanvasTextItemBase() = default;
 
 void FCanvasTextItemBase::Draw( class FCanvas* InCanvas )
-{	
+{
 	SCOPE_CYCLE_COUNTER(STAT_Canvas_TextItemTime);
+	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_Canvas_TextItem_Draw);
 
 	if (InCanvas == nullptr || !HasValidText())
 	{
@@ -1173,6 +1175,7 @@ void FCanvasSimpleTextItem::DrawStringInternal_OfflineCache(FCanvas* InCanvas, F
 void FCanvasSimpleTextItem::DrawStringInternal_RuntimeCache(FCanvas* InCanvas, FStringView Text, const FVector2D& DrawPos, const FLinearColor& InColor, TArrayView<FTextEffect> TextEffects)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(DrawStringInternal_RuntimeCache);
+	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_Canvas_TextItem_RuntimeCache);
 
 	const float DPIScale = InCanvas->GetDPIScale();
 
