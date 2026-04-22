@@ -8,6 +8,7 @@
 #include "PCGEdge.h"
 #include "PCGGraph.h"
 #include "PCGModule.h"
+#include "PCGNode.h"
 #include "PCGPin.h"
 #include "PCGSubgraph.h"
 #include "PCGSubsystem.h"
@@ -1106,6 +1107,11 @@ TArray<FPCGSettingsOverridableParam> UPCGSettings::GatherOverridableParams() con
 	};
 
 	return PCGSettingsHelpers::GetAllOverridableParams(GetClass(), Config);
+}
+
+void UPCGSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
+{
+	CreateKernels(InOutContext, InObjectOuter, GetTypedOuter<UPCGNode>(), OutKernels, OutEdges);
 }
 
 bool UPCGSettings::DisplayExecuteOnGPUSettingCondition() const

@@ -1150,7 +1150,7 @@ void UPCGCustomHLSLKernel::InitEntryPoint()
 	check(Settings);
 
 	// Record the node title - used to name the kernel and shows up in profiling.
-	const UPCGNode* Node = Cast<UPCGNode>(Settings->GetOuter());
+	const UPCGNode* Node = GetNode();
 	if (Node && Node->HasAuthoredTitle())
 	{
 		EntryPoint = Node->GetAuthoredTitleName().ToString();
