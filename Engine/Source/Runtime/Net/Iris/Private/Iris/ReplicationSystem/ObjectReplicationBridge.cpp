@@ -108,6 +108,13 @@ static FAutoConsoleVariableRef CVarIgnoreProtocolMismatchClasses(
 	TEXT("Array of class names that when wildcard matched will disable the protocol validation between the server and client. Should be only used temporarely to unblock replication while trying to fix the source of the protocol mismatch.")
 );
 
+static bool bRemoveDestructionInfoIfRestartingReplication = false;
+static FAutoConsoleVariableRef CVarRemoveDestructionInfoIfRestartingReplication(
+	TEXT("net.Iris.RemoveDestructionInfoIfRestartingReplication"),
+	bRemoveDestructionInfoIfRestartingReplication,
+	TEXT("When true the we remove all static destructioninfos when starting replication for a given object.")
+	);
+
 #if UE_BUILD_SHIPPING
 static int32 GInvalidLocationWarnings = 0; // don't check OOB locations in Shipping
 #else
@@ -419,6 +426,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StoreDestructionInfo(FNetRefHan
 	};
 
 	StaticObjectsPendingDestroy.Add(DestructionInfoHandle, PersistentDestructionInfo);
+	DestroyedStaticObjectToDestructionInfoHandleMap.Add(Handle, DestructionInfoHandle);
 
 	// If we use distance based Prioritization for destruction infos we need to populate the quantized state used for prioritization.
 	const bool bUseDynamicPrioritization = Parameters.bUseDistanceBasedPrioritization;
@@ -442,6 +450,30 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StoreDestructionInfo(FNetRefHan
 	return DestructionInfoHandle;
 }
 
+void UObjectReplicationBridge::RemoveDestructionInfo(FNetRefHandle Handle)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	if (FNetRefHandle* DestructionInfoHandlePtr = DestroyedStaticObjectToDestructionInfoHandleMap.Find(Handle))
+	{
+		const FNetRefHandle DestructionInfoHandle = *DestructionInfoHandlePtr;
+		if (const UE::Net::Private::FStaticDestructionInfo* Info = StaticObjectsPendingDestroy.Find(DestructionInfoHandle))
+		{
+			const FInternalNetRefIndex InternalObjectIndex = Info->InternalReplicationIndex;
+
+			if (NetRefHandleManager->IsDestroyedStartupObject(InternalObjectIndex))
+			{
+				// Remove destruction info tracking and info.
+				NetRefHandleManager->ResetDestroyedStartupObject(InternalObjectIndex);
+				RemoveDestructionInfo(InternalObjectIndex);
+
+				UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("RemoveDestructionInfo %s (InternalIndex: %u ) for handle %s"), *DestructionInfoHandle.ToString(), InternalObjectIndex, *Handle.ToString());
+			}
+		}
+	}
+}
+
 void UObjectReplicationBridge::RemoveDestructionInfosForGroup(UE::Net::FNetObjectGroupHandle GroupHandle)
 {
 	using namespace UE::Net;
@@ -462,8 +494,10 @@ void UObjectReplicationBridge::RemoveDestructionInfosForGroup(UE::Net::FNetObjec
 			if (NetRefHandleManager->IsDestroyedStartupObject(InternalObjectIndex))
 			{
 				const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalObjectIndex);
-				if (StaticObjectsPendingDestroy.Remove(ObjectData.RefHandle))
+				FStaticDestructionInfo RemovedDestructionInfo;
+				if (StaticObjectsPendingDestroy.RemoveAndCopyValue(ObjectData.RefHandle, RemovedDestructionInfo))
 				{
+					DestroyedStaticObjectToDestructionInfoHandleMap.Remove(RemovedDestructionInfo.StaticRef.GetRefHandle());
 					ObjectIndicesToRemove.Add(InternalObjectIndex);
 				}
 			}
@@ -487,6 +521,7 @@ void UObjectReplicationBridge::RemoveDestructionInfosForGroup(UE::Net::FNetObjec
 		}
 
 		StaticObjectsPendingDestroy.Empty();
+		DestroyedStaticObjectToDestructionInfoHandleMap.Empty();
 	}
 }
 
@@ -501,8 +536,11 @@ void UObjectReplicationBridge::RemoveDestructionInfo(UE::Net::FInternalNetRefInd
 	}
 
 	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalObjectIndex);
-	if (StaticObjectsPendingDestroy.Remove(ObjectData.RefHandle))
+	FStaticDestructionInfo RemovedDestructionInfo;
+	if (StaticObjectsPendingDestroy.RemoveAndCopyValue(ObjectData.RefHandle, RemovedDestructionInfo))
 	{
+		DestroyedStaticObjectToDestructionInfoHandleMap.Remove(RemovedDestructionInfo.StaticRef.GetRefHandle());
+
 		FWorldLocations& WorldLocations = GetReplicationSystem()->GetReplicationSystemInternal()->GetWorldLocations();
 
 		NetRefHandleManager->DestroyNetObjectByIndex(InternalObjectIndex);
@@ -642,6 +680,11 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObje
 	{
 		ensureMsgf(bForceNewHandle == false, TEXT("bForceNewHandle was requested for %s but it is already replicating. The object must stop replicating first or use async stop replication."), *PrintObjectFromNetRefHandle(AllocatedRefHandle));
 		return AllocatedRefHandle;
+	}
+
+	if (bRemoveDestructionInfoIfRestartingReplication)
+	{
+		RemoveDestructionInfo(AllocatedRefHandle);
 	}
 
 	//TODO: We could decide to automatically assign a new handle to objects that changed from Stable to Dynamic
