@@ -7,9 +7,7 @@
 
 namespace
 {
-    using namespace uLang;
-
-    const CUTF8String* GetIdentifierString(const Verse::Vst::Node* Node)
+    const uLang::CUTF8String* GetIdentifierString(const Verse::Vst::Node* Node)
     {
         if (Node != nullptr)
         {
@@ -29,7 +27,7 @@ namespace
         {
             if (const Verse::Vst::Definition* ChildDef = ChildNode->AsNullable<Verse::Vst::Definition>())
             {
-                const CUTF8String* IdentStr = GetIdentifierString(ChildDef->GetOperandLeft());
+                const uLang::CUTF8String* IdentStr = GetIdentifierString(ChildDef->GetOperandLeft());
                 if (IdentStr && IdentStr->ToStringView() == TargetIdentifier)
                 {
                     if (const Verse::Vst::Node* ValueNode = ChildDef->GetOperandRight())
@@ -51,7 +49,7 @@ namespace
         return uLang::TOptional<int64_t>();
     }
 
-    bool ExtractAvailableAttribute(Verse::Vst::TNodePtr<Verse::Vst::Node> DefinitionVstNode, const SBuildVersionInfo& BuildVersion)
+    bool ExtractAvailableAttribute(Verse::Vst::TNodePtr<Verse::Vst::Node> DefinitionVstNode, const uLang::SBuildVersionInfo& BuildVersion)
     {
         // Prepended @attributes are in the Aux data
         if (Verse::Vst::TNodePtr<Verse::Vst::Clause> Aux = DefinitionVstNode->GetAux())
@@ -75,7 +73,7 @@ namespace
                         // Check that name == "available"
                         if (const Verse::Vst::Macro* VersionAttribMacro = ChildClause->GetChildren()[0]->AsNullable<Verse::Vst::Macro>())
                         {
-                            const CUTF8String* VersionIdentStr = GetIdentifierString(VersionAttribMacro->GetName());
+                            const uLang::CUTF8String* VersionIdentStr = GetIdentifierString(VersionAttribMacro->GetName());
                             if (VersionIdentStr && VersionIdentStr->ToStringView() == "available")
                             {
                                 if (Verse::Vst::Clause* VersionBodyClause = VersionAttribMacro->GetClause(0))
