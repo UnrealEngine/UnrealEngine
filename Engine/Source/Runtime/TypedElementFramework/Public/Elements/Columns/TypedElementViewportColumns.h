@@ -29,3 +29,12 @@ struct FTypedElementViewportOverlayColorColumn final : public FEditorDataStorage
 	UPROPERTY()
 	FColor OverlayColor = FColor(EForceInit::ForceInitToZero);
 };
+
+/**
+* Flag to mark current color dirty and trigger a rendering refresh
+*/
+USTRUCT(meta = (DisplayName = "Viewport Overlay Color Dirty Flag"))
+struct FTypedElementViewportOverlayColorDirtyFlag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};

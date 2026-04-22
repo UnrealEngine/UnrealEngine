@@ -122,8 +122,8 @@ namespace UE::Editor::DataStorage::Private
 
 					for (RowHandle Row : RowHandles)
 					{
-						DataStorage->RemoveColumn<FTypedElementViewportOverlayColorColumn>(Row);
 						DataStorage->AddColumn(Row, FTypedElementViewportOverlayColorColumn{ .OverlayColor = Color });
+						DataStorage->AddColumns<FTypedElementViewportOverlayColorDirtyFlag>(Row);
 					}
 				}
 			}));
@@ -205,25 +205,53 @@ void UActorViewportDataStorageFactory::RegisterOverlayColorColumnToActor(UE::Edi
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	
+	auto RefreshActorOverlayColor = [](FTypedElementUObjectColumn& Actor, const FTypedElementViewportOverlayColorColumn& ViewportColor)
+		{
+			if (AActor* ActorInstance = Cast<AActor>(Actor.Object); ActorInstance != nullptr)
+			{
+				bool bIncludeFromChildActors = true;
+				ActorInstance->ForEachComponent<UPrimitiveComponent>(bIncludeFromChildActors, [&ViewportColor](UPrimitiveComponent* PrimitiveComponent)
+					{
+						PrimitiveComponent->SetOverlayColor(ViewportColor.OverlayColor);
+						PrimitiveComponent->MarkRenderStateDirty();
+					});
+			}
+		};
+
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Sync viewport overlay color column to actor"),
 			FObserver::OnAdd<FTypedElementViewportOverlayColorColumn>()
 				.SetExecutionMode(EExecutionMode::GameThread),
-			[](FTypedElementUObjectColumn& Actor, const FTypedElementViewportOverlayColorColumn& ViewportColor)
-			{
-				if (AActor* ActorInstance = Cast<AActor>(Actor.Object); ActorInstance != nullptr)
-				{
-					bool bIncludeFromChildActors = true;
-					ActorInstance->ForEachComponent<UPrimitiveComponent>(bIncludeFromChildActors, [&ViewportColor](UPrimitiveComponent* PrimitiveComponent)
-					{
-						PrimitiveComponent->SetOverlayColor(ViewportColor.OverlayColor);
-						PrimitiveComponent->MarkRenderStateDirty();
-					});
-				}
-			})
+				RefreshActorOverlayColor
+			)
 		.Where()
 			.All<FTypedElementActorTag>()
+		.Compile());
+
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Refresh viewport overlay color column to actor"),
+			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Update))
+				.SetExecutionMode(EExecutionMode::GameThread),
+				RefreshActorOverlayColor
+			)
+		.Where()
+			.All<FTypedElementActorTag, FTypedElementViewportOverlayColorDirtyFlag>()
+		.Compile());
+
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Remove viewport overlay dirty flag to actor"),
+			FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Update))
+				.SetExecutionMode(EExecutionMode::GameThread),
+				[](IQueryContext& ActorQueryContext, RowHandle ObjectRow)
+				{
+					ActorQueryContext.RemoveColumns<FTypedElementViewportOverlayColorDirtyFlag>(ObjectRow);
+				}
+			)
+		.Where()
+			.All<FTypedElementActorTag, FTypedElementViewportOverlayColorDirtyFlag>()
 		.Compile());
 
 	DataStorage.RegisterQuery(
