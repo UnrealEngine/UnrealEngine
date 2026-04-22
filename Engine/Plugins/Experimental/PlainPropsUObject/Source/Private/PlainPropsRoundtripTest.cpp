@@ -1521,6 +1521,7 @@ struct FPlainPropsLinkerSandbox
 		}
 	};
 
+	static bool bAllAssets;
 	static TMap<FName, FSavedPackage> SavedPackages;
 	static TMap<FName, TUniquePtr<FMountedLinker>> MountedBaselinePackages;
 	static TMap<FName, TUniquePtr<FMountedLinkerBatch>> MountedPlainpropsPackages;
@@ -1646,8 +1647,9 @@ struct FPlainPropsLinkerSandbox
 		return nullptr;
 	}
 
-	static void Initialize(uint32 NumPackages)
+	static void Initialize(uint32 NumPackages, bool bInAllAssets)
 	{
+		bAllAssets = bInAllAssets;
 		SavedPackages.Reserve(NumPackages);
 		MountedBaselinePackages.Reserve(NumPackages);
 		MountedPlainpropsPackages.Reserve(NumPackages);
@@ -1749,7 +1751,12 @@ struct FPlainPropsLinkerSandbox
 		}
 		FName PackageName = Object->GetPackage()->GetFName();
 		TUniquePtr<FMountedLinkerBatch>* LinkerBatchPtr = MountedPlainpropsPackages.Find(PackageName);
-		check(LinkerBatchPtr);
+		checkf(LinkerBatchPtr || !bAllAssets,
+			TEXT("Missing package '%s' when roundtripping all assets"), *PackageName.ToString());
+		if (!LinkerBatchPtr)
+		{
+			return nullptr;
+		}
 		FMountedLinkerBatch& LinkerBatch = **LinkerBatchPtr;
 
 		FPersistentBatchLoader& BatchLoader = LinkerBatch.BatchLoader;
@@ -1835,6 +1842,7 @@ struct FPlainPropsLinkerSandbox
 	}
 };
 
+bool FPlainPropsLinkerSandbox::bAllAssets;
 TMap<FName, FPlainPropsLinkerSandbox::FSavedPackage> FPlainPropsLinkerSandbox::SavedPackages;
 TMap<FName, TUniquePtr<FPlainPropsLinkerSandbox::FMountedLinkerBatch>> FPlainPropsLinkerSandbox::MountedPlainpropsPackages;
 TMap<FName, TUniquePtr<FPlainPropsLinkerSandbox::FMountedLinker>> FPlainPropsLinkerSandbox::MountedBaselinePackages;
@@ -2267,8 +2275,59 @@ static FName GenerateDroppedPackageName(FName Name, int32 NewNumber = 0)
 	return FName(Name, NewNumber);
 }
 
+// Always drop all loaded blueprints even when roundtripping single assets,
+// else they can hold stale references to blueprint generated classes inside the dropped packages.
+static void CollectLoadedBlueprintsToDrop(TArray<UPackage*>& Packages)
+{
+	TSet<UPackage*> ExistingSet;
+	ExistingSet.Reserve(Packages.Num());
+	for (UPackage* Pkg : Packages)
+	{
+		ExistingSet.Add(Pkg);
+	}
+
+	TArray<UObject*> AllPackages;
+	GetObjectsOfClass(UPackage::StaticClass(), AllPackages);
+
+	for (UObject* PackageObj : AllPackages)
+	{
+		if (!PackageObj->HasAnyFlags(RF_WasLoaded) || PackageObj->HasAnyFlags(RF_NewerVersionExists))
+		{
+			continue;
+		}
+		UPackage* Package = Cast<UPackage>(PackageObj);
+		if (Package->HasAnyPackageFlags(PKG_CompiledIn))
+		{
+			continue;
+		}
+		if (ExistingSet.Contains(Package))
+		{
+			continue;
+		}
+
+		bool bShouldDrop = false;
+		ForEachObjectWithPackage(Package, [&bShouldDrop](UObject* Object)
+		{
+			UClass* Class = Object->GetClass();
+			if (Class->HasAnyClassFlags(CLASS_CompiledFromBlueprint))
+			{
+				bShouldDrop = true;
+				return false;
+			}
+			return true;
+		});
+		if (bShouldDrop)
+		{
+			Packages.Add(Package);
+		}
+	}
+}
+
 static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPackagesFunc, int32 NewNumber = INDEX_NONE)
 {
+	CollectLoadedBlueprintsToDrop(Packages);
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Dropping {Num} packages...", Packages.Num());
+
 	for (UPackage* Package : Packages)
 	{
 		ForEachObjectWithPackage(Package, [](UObject* Object)
@@ -2339,7 +2398,7 @@ int32 RoundtripViaLinkerBatch(
 	}
 	int32 NumPackages = SavedPackages.Num();
 
-	FPlainPropsLinkerSandbox::Initialize(NumPackages);
+	FPlainPropsLinkerSandbox::Initialize(NumPackages, /* bAllAssets*/ !Objects.Num());
 
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Saving {SaveNum} packages...", NumPackages);
 
@@ -2403,7 +2462,6 @@ int32 RoundtripViaLinkerBatch(
 		InstancedSet.Reserve(NumPackages);
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(DropSavedPackages);
-			UE_LOGFMT(LogPlainPropsUObject, Display, "Dropping {Num} saved packages...", NumPackages);
 			DropPackages(CopyTemp(SavedPackages), DropPackagesFunc);
 			// Some packages may have been reloaded as a result of the drop package callbacks,
 			// mark that these should be loaded as instanced packages, i.e. with new unique in-memory package names
@@ -2437,7 +2495,6 @@ int32 RoundtripViaLinkerBatch(
 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(DropPlainPropsPackages);
-			UE_LOGFMT(LogPlainPropsUObject, Display, "Dropping {Num} plain props packages...", NumPackages);
 			DropPackages(CopyTemp(PlainPropsPackages), DropPackagesFunc, 8849);
 		}
 
@@ -2464,7 +2521,6 @@ int32 RoundtripViaLinkerBatch(
 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(DropBaselinePackages);
-			UE_LOGFMT(LogPlainPropsUObject, Display, "Dropping {Num} baseline packages...", NumPackages);
 			DropPackages(CopyTemp(BaselinePackages), DropPackagesFunc, 8848);
 		}
 
