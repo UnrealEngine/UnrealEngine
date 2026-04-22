@@ -41,13 +41,23 @@ struct FIKRetargetRuntimeOverrideManager
 	   Byte
 	};
 
+	// coercion type for variable bindings when PropertyBag type differs from op settings type
+	enum class EVariableCoercionType : uint8
+	{
+	   None,          // no variable bound
+	   Direct,        // same size, raw memcpy
+	   FloatToDouble, // PropertyBag float (4 bytes) -> op settings double (8 bytes)
+	   DoubleToFloat, // PropertyBag double (8 bytes) -> op settings float (4 bytes)
+	};
+
 	struct FCompiledPropertyOverride
 	{
 	   int32 SourcePoolOffset = INDEX_NONE; // offset into CachedValuePool (if hardcoded)
 	   int32 BagMemoryOffset = INDEX_NONE;  // offset into FInstancedPropertyBag memory (if bound to var)
-	   
+
 	   FName BoundCurveName = NAME_None;    // name of the curve (if bound to curve)
 	   ECurveCoercionType CurveCoercionType = ECurveCoercionType::None; // the target type for curve casting
+	   EVariableCoercionType VarCoercionType = EVariableCoercionType::None; // coercion for variable binding
 
 	   void* DestPtr = nullptr;             // pointer to processor op settings memory
 	   int32 Size = 0;                      // size of the property data
