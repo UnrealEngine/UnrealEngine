@@ -1943,7 +1943,9 @@ const IssuePanelNew: React.FC = () => {
       return () => { details.clear(); };
    }, []);
 
-   const [activeTab, setActiveTab] = useState("summary");
+   const location = useLocation();
+   const issueTab = new URLSearchParams(location.search).get("issueTab");
+   const [activeTab, setActiveTab] = useState(issueTab ?? "summary");
    const [rcaArtifactId, setRcaArtifactId] = useState<string>();
    const [rcaEnvelope, setRcaEnvelope] = useState<RcaEnvelope>();
    const [rcaRaw, setRcaRaw] = useState<string>();
@@ -1965,6 +1967,19 @@ const IssuePanelNew: React.FC = () => {
          .catch(() => { /* best-effort probe; absence just hides the tab */ });
       return () => { cancelled = true; };
    }, [issueId]);
+
+   // Auto-load RCA data when navigated via ?issueTab=autorca
+   useEffect(() => {
+      if (activeTab !== "autorca" || !rcaArtifactId || rcaEnvelope !== undefined || rcaLoading || rcaError) return;
+      setRcaLoading(true);
+      backend.getArtifactV2(rcaArtifactId, "result.json")
+         .then(data => {
+            setRcaEnvelope(data as RcaEnvelope);
+            setRcaRaw(JSON.stringify(data, null, 2));
+         })
+         .catch(e => setRcaError(String(e)))
+         .finally(() => setRcaLoading(false));
+   }, [activeTab, rcaArtifactId]);
 
    if (!issue) {
       return null;
@@ -1994,7 +2009,7 @@ const IssuePanelNew: React.FC = () => {
    return <Stack style={{ paddingLeft: 12 + 8, paddingRight: 12 + 8, paddingTop: 8, height: "100%" }} tokens={{ childrenGap: 12 }}>
       <Pivot onLinkClick={onTabClick} selectedKey={activeTab}>
          <PivotItem headerText="Summary" itemKey="summary" />
-         {!!rcaArtifactId && <PivotItem headerText="AutoRCA" itemKey="autorca" />}
+         {(!!rcaArtifactId || issueTab === "autorca") && <PivotItem headerText="AutoRCA" itemKey="autorca" />}
       </Pivot>
       <Stack style={{ display: summaryVis, flexGrow: 0, flexShrink: 0 }}>
          <IssueSummaryPanel />
@@ -2003,8 +2018,9 @@ const IssuePanelNew: React.FC = () => {
          <StreamCanvas />
       </Stack>
       {activeTab === "autorca" && <Stack>
-         {rcaLoading && <Spinner size={SpinnerSize.small} label="Loading RCA envelope..." />}
-         {!!rcaError && <Text>Error loading RCA artifact: {rcaError}</Text>}
+         {(rcaLoading || (!rcaArtifactId && !rcaError)) && <Spinner size={SpinnerSize.large} label="Loading AutoRCA analysis..." />}
+         {!!rcaError && <MessageBar messageBarType={MessageBarType.error}>Error loading RCA artifact: {rcaError}</MessageBar>}
+         {!rcaLoading && !rcaError && rcaArtifactId && !rcaEnvelope && !rcaRaw && <MessageBar messageBarType={MessageBarType.info}>No AutoRCA analysis available for this issue.</MessageBar>}
          {!!rcaEnvelope && !!rcaRaw && <AutoRcaSubPivot env={rcaEnvelope} raw={rcaRaw} />}
       </Stack>}
    </Stack>;
