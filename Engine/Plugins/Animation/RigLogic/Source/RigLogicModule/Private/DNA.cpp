@@ -16,6 +16,9 @@
 #if WITH_EDITORONLY_DATA
 #include "EditorFramework/AssetImportData.h"
 #endif
+#if WITH_EDITOR
+#include "Interfaces/ITargetPlatform.h"
+#endif
 #include "Engine/AssetUserData.h"
 #include "Serialization/BufferArchive.h"
 #include "Serialization/MemoryReader.h"
@@ -135,8 +138,25 @@ namespace DNA_Helpers
 	}
 }
 
+#if WITH_EDITOR
+static ERigLogicFloatingPointType ResolveFloatingPointTypeForPlatform(ERigLogicFloatingPointType InType, const ITargetPlatform* TargetPlatform)
+{
+	if (InType != ERigLogicFloatingPointType::Auto)
+	{
+		return InType;
+	}
 
-UDNA::UDNA() : RigRuntimeContext{nullptr}
+	// Desktop platforms default to Float, everything else to HalfFloat
+	const FString PlatformGroup = TargetPlatform->GetPlatformInfo().PlatformGroupName.ToString();
+	if (PlatformGroup == TEXT("Desktop"))
+	{
+		return ERigLogicFloatingPointType::Float;
+	}
+	return ERigLogicFloatingPointType::HalfFloat;
+}
+#endif // WITH_EDITOR
+
+UDNA::UDNA() : MemoryResource(FMemoryResource::SharedInstance()), RigRuntimeContext(nullptr)
 {
 }
 
@@ -396,9 +416,6 @@ void UDNA::Serialize(FArchive& Ar)
 					);
 				DNAConfig = FDNAConfig::Legacy();
 				DNAConfig.Layers = static_cast<int32>(BehaviorLayers);
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				DNAConfig.MaxLOD = MaxLOD_DEPRECATED;
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				TSharedPtr<IDNAReader> BehaviorReader = LoadDNAFromStream(&BehaviorStream, DNAConfig);
 				// Geometry data is always present (even if only as an empty placeholder), just so the uasset
 				// format remains consistent between editor and non-editor builds
@@ -428,15 +445,12 @@ void UDNA::Serialize(FArchive& Ar)
 				Ar << IsValid;
 				if (IsValid)
 				{
-					FArchiveMemoryStream DNAStream{ &Ar };
-					PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					DNAConfig.MaxLOD = MaxLOD_DEPRECATED;
-					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+					FArchiveMemoryStream DNAStream(&Ar);
 					DNAReader = LoadDNAFromStream(&DNAStream, DNAConfig);
-					TSharedPtr<FRigLogic> RigLogic = MakeShared<FRigLogic>(&Ar);
+					TSharedPtr<FRigLogic> RigLogic = MakeShared<FRigLogic>(&Ar, RigLogicConfiguration);
 					TSharedPtr<FSharedRigRuntimeContext> NewContext = MakeShared<FSharedRigRuntimeContext>(DNAReader, RigLogic);
 					{
-						UE::TWriteScopeLock ContextScopeLock{ RigRuntimeContextUpdateLock };
+						UE::TWriteScopeLock ContextScopeLock(RigRuntimeContextUpdateLock);
 						RigRuntimeContext = NewContext;
 					}
 				}
@@ -461,9 +475,6 @@ void UDNA::Serialize(FArchive& Ar)
 					DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
 				}
 				DNAConfig.Layers = static_cast<int32>(DNALayers);
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				DNAConfig.MaxLOD = MaxLOD_DEPRECATED;
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				DNAReader = LoadDNAFromStream(&DNAStream, DNAConfig);
 				// For future asset reimports, this must migrate to Transform
 				DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
@@ -487,9 +498,6 @@ void UDNA::Serialize(FArchive& Ar)
 						DNAConfig = FDNAConfig::Legacy();
 						DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
 						DNAConfig.Layers = static_cast<int32>(DNALayers);
-						PRAGMA_DISABLE_DEPRECATION_WARNINGS
-						DNAConfig.MaxLOD = MaxLOD_DEPRECATED;
-						PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						DNAReader = DNA_Helpers::ReloadDNAReaderAs(DNAReader, DNAConfig);
 					}
 				}
@@ -514,10 +522,43 @@ void UDNA::Serialize(FArchive& Ar)
 				Ar << IsValid;
 				if (IsValid)
 				{
-					FArchiveMemoryStream DNAStream{ &Ar };
+					FArchiveMemoryStream DNAStream(&Ar);
 					TSharedPtr<IDNAReader> MinRuntimeDNA = DNA_Helpers::CopyMinimumRuntimeDNA(DNAReader.Get());
 					SaveDNAToStream(MinRuntimeDNA.Get(), EDNADataLayer::All, &DNAStream);
-					RigRuntimeContext->RigLogic->Dump(&Ar);
+					TSharedPtr<FRigLogic> RigLogic = RigRuntimeContext->RigLogic;
+
+#if WITH_EDITOR
+					const ITargetPlatform* CookPlatform = Ar.CookingTarget();
+					const FName PlatformName = *CookPlatform->IniPlatformName();
+					const int32 CookMaxLOD = DNAConfig.MaxLODPerPlatform.GetValueForPlatform(PlatformName);
+					const int32 CookMinLOD = DNAConfig.MinLODPerPlatform.GetValueForPlatform(PlatformName);
+					const ERigLogicCalculationType CookCalcType = RigLogicConfiguration.CalculationTypePerPlatform.GetEnumValueForPlatform(PlatformName);
+					const ERigLogicFloatingPointType CookFPType = ResolveFloatingPointTypeForPlatform(RigLogicConfiguration.FloatingPointTypePerPlatform.GetEnumValueForPlatform(PlatformName), CookPlatform);
+
+					// Compare against what the current RigLogic instance was built with
+					const FRigLogicConfiguration& CurrentConfig = RigLogic->GetConfiguration();
+					const bool bNeedsRebuild =
+						CookMaxLOD != DNAConfig.MaxLODPerPlatform.GetDefault()
+						|| CookMinLOD != DNAConfig.MinLODPerPlatform.GetDefault()
+						|| CookCalcType != CurrentConfig.CalculationTypePerPlatform.GetEnumValue()
+						|| CookFPType != CurrentConfig.FloatingPointTypePerPlatform.GetEnumValue();
+
+					if (bNeedsRebuild)
+					{
+						// This platform has overridden LOD values, build config with resolved values
+						FDNAConfig CookTargetDNAConfig = DNAConfig;
+						CookTargetDNAConfig.MaxLODPerPlatform = FPerPlatformInt(CookMaxLOD);
+						CookTargetDNAConfig.MinLODPerPlatform = FPerPlatformInt(CookMinLOD);
+
+						FRigLogicConfiguration CookTargetRigLogicConfig = RigLogicConfiguration;
+						CookTargetRigLogicConfig.CalculationTypePerPlatform = FPerPlatformERigLogicCalculationType(CookCalcType);
+						CookTargetRigLogicConfig.FloatingPointTypePerPlatform = FPerPlatformERigLogicFloatingPointType(CookFPType);
+
+						TSharedPtr<IDNAReader> CookedDNA = DNA_Helpers::ReloadDNAReaderAs(DNAReader, CookTargetDNAConfig);
+						RigLogic = MakeShared<FRigLogic>(DNAReader.Get(), CookTargetRigLogicConfig);
+					}
+#endif  // WITH_EDITOR
+					RigLogic->Dump(&Ar);
 				}
 			}
 			else
@@ -529,6 +570,35 @@ void UDNA::Serialize(FArchive& Ar)
 			}
 		}
 	}
+}
+
+void UDNA::PreSave(FObjectPreSaveContext SaveContext)
+{
+	Super::PreSave(SaveContext);
+
+#if WITH_EDITOR
+	if (SaveContext.IsCooking())
+	{
+		const ITargetPlatform* Platform = SaveContext.GetTargetPlatform();
+		if (Platform)
+		{
+			const FName PlatformName = *Platform->IniPlatformName();
+
+			// Flatten per-platform values into Default for the cooked build.
+			// The PerPlatform map is WITH_EDITORONLY_DATA and will be stripped,
+			// so Default must hold the resolved value for this platform.
+
+			// DNAConfig
+			DNAConfig.MaxLODPerPlatform.Default = DNAConfig.MaxLODPerPlatform.GetValueForPlatform(PlatformName);
+			DNAConfig.MinLODPerPlatform.Default = DNAConfig.MinLODPerPlatform.GetValueForPlatform(PlatformName);
+
+			// RigLogicConfiguration
+			RigLogicConfiguration.CalculationTypePerPlatform.Default = RigLogicConfiguration.CalculationTypePerPlatform.GetValueForPlatform(PlatformName);
+			RigLogicConfiguration.FloatingPointTypePerPlatform.Default = static_cast<int32>(ResolveFloatingPointTypeForPlatform(RigLogicConfiguration.FloatingPointTypePerPlatform.GetEnumValueForPlatform(PlatformName), Platform));
+			RigLogicConfiguration.EnableMultiThreadMLComputePerPlatform.Default = RigLogicConfiguration.EnableMultiThreadMLComputePerPlatform.GetValueForPlatform(PlatformName);
+		}
+	}
+#endif
 }
 
 #if WITH_EDITOR

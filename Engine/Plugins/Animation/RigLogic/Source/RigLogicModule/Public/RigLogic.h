@@ -7,6 +7,7 @@
 #include "Math/Vector.h"
 #include "UObject/NoExportTypes.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/PerPlatformProperties.h"
 
 #include "FMemoryResource.h"
 
@@ -32,6 +33,14 @@ enum class ERigLogicCalculationType: uint8
 	AVX,
 	NEON,
 	AnyVector
+};
+
+UENUM(BlueprintType)
+enum class ERigLogicFloatingPointType : uint8
+{
+	Float,
+	HalfFloat,
+	Auto
 };
 
 UENUM(BlueprintType)
@@ -63,13 +72,95 @@ enum class ERigLogicScaleType : uint8 {
 	Vector = 3
 };
 
+/**
+ * Per-platform wrapper for ERigLogicCalculationType.
+ * Serializes as FPerPlatformInt but renders as enum dropdown in the editor.
+ */
+USTRUCT(BlueprintType, meta = (DisplayName = "Per Platform Calculation Type"))
+struct FPerPlatformERigLogicCalculationType : public FPerPlatformInt
+{
+	GENERATED_BODY()
+
+	FPerPlatformERigLogicCalculationType() : FPerPlatformInt(static_cast<int32>(ERigLogicCalculationType::AnyVector))
+	{
+	}
+
+	explicit FPerPlatformERigLogicCalculationType(ERigLogicCalculationType InValue) : FPerPlatformInt(static_cast<int32>(InValue))
+	{
+	}
+
+	ERigLogicCalculationType GetEnumValue() const
+	{
+		return static_cast<ERigLogicCalculationType>(GetValue());
+	}
+
+#if WITH_EDITOR
+	ERigLogicCalculationType GetEnumValueForPlatform(FName PlatformName) const
+	{
+		return static_cast<ERigLogicCalculationType>(GetValueForPlatform(PlatformName));
+	}
+#endif  // WITH_EDITOR
+};
+
+template<>
+struct TStructOpsTypeTraits<FPerPlatformERigLogicCalculationType> : public TStructOpsTypeTraitsBase2<FPerPlatformERigLogicCalculationType>
+{
+	enum
+	{
+		WithSerializer = true
+	};
+	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
+};
+
+/**
+ * Per-platform wrapper for ERigLogicFloatingPointType.
+ * Serializes as FPerPlatformInt but renders as enum dropdown in the editor.
+ */
+USTRUCT(BlueprintType, meta = (DisplayName = "Per Platform Floating Point Type"))
+struct FPerPlatformERigLogicFloatingPointType : public FPerPlatformInt
+{
+	GENERATED_BODY()
+
+	FPerPlatformERigLogicFloatingPointType() : FPerPlatformInt(static_cast<int32>(ERigLogicFloatingPointType::Float))
+	{
+	}
+
+	explicit FPerPlatformERigLogicFloatingPointType(ERigLogicFloatingPointType InValue) : FPerPlatformInt(static_cast<int32>(InValue))
+	{
+	}
+
+	ERigLogicFloatingPointType GetEnumValue() const
+	{
+		return static_cast<ERigLogicFloatingPointType>(GetValue());
+	}
+
+#if WITH_EDITOR
+	ERigLogicFloatingPointType GetEnumValueForPlatform(FName PlatformName) const
+	{
+		return static_cast<ERigLogicFloatingPointType>(GetValueForPlatform(PlatformName));
+	}
+#endif  // WITH_EDITOR
+};
+
+template<>
+struct TStructOpsTypeTraits<FPerPlatformERigLogicFloatingPointType> : public TStructOpsTypeTraitsBase2<FPerPlatformERigLogicFloatingPointType>
+{
+	enum
+	{
+		WithSerializer = true
+	};
+	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
+};
+
 USTRUCT(BlueprintType)
 struct FRigLogicConfiguration
 {
 	GENERATED_BODY()
 
 	FRigLogicConfiguration() :
-		CalculationType(ERigLogicCalculationType::AnyVector),
+		CalculationTypePerPlatform(ERigLogicCalculationType::AnyVector),
+		FloatingPointTypePerPlatform(ERigLogicFloatingPointType::Auto),
+		EnableMultiThreadMLComputePerPlatform(true),
 		LoadJoints(true),
 		LoadBlendShapes(true),
 		LoadAnimatedMaps(true),
@@ -100,7 +191,9 @@ struct FRigLogicConfiguration
 							float TranslationPruningThreshold,
 							float RotationPruningThreshold,
 							float ScalePruningThreshold) :
-		CalculationType(CalculationType),
+		CalculationTypePerPlatform(CalculationType),
+		FloatingPointTypePerPlatform(ERigLogicFloatingPointType::Auto),
+		EnableMultiThreadMLComputePerPlatform(true),
 		LoadJoints(LoadJoints),
 		LoadBlendShapes(LoadBlendShapes),
 		LoadAnimatedMaps(LoadAnimatedMaps),
@@ -117,6 +210,8 @@ struct FRigLogicConfiguration
 	}
 
 	FRigLogicConfiguration(ERigLogicCalculationType CalculationType,
+							ERigLogicFloatingPointType FloatingPointType,
+							bool EnableMultiThreadMLCompute,
 							bool LoadJoints,
 							bool LoadBlendShapes,
 							bool LoadAnimatedMaps,
@@ -129,7 +224,9 @@ struct FRigLogicConfiguration
 							float TranslationPruningThreshold,
 							float RotationPruningThreshold,
 							float ScalePruningThreshold) :
-		CalculationType(CalculationType),
+		CalculationTypePerPlatform(CalculationType),
+		FloatingPointTypePerPlatform(FloatingPointType),
+		EnableMultiThreadMLComputePerPlatform(EnableMultiThreadMLCompute),
 		LoadJoints(LoadJoints),
 		LoadBlendShapes(LoadBlendShapes),
 		LoadAnimatedMaps(LoadAnimatedMaps),
@@ -152,8 +249,22 @@ struct FRigLogicConfiguration
 	FRigLogicConfiguration& operator=(const FRigLogicConfiguration&) = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
-	ERigLogicCalculationType CalculationType;
+	void PostSerialize(const FArchive& Ar);
+
+	// --- Deprecated: plain enum, migrated to per-platform ---
+	UE_DEPRECATED(5.8, "Use CalculationTypePerPlatform instead")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use CalculationTypePerPlatform instead"))
+	ERigLogicCalculationType CalculationType_DEPRECATED = ERigLogicCalculationType::AnyVector;
+
+	// --- New per-platform properties ---
+	UPROPERTY(EditAnywhere, Category = "RigLogic", meta = (DisplayName = "Calculation Type"))
+	FPerPlatformERigLogicCalculationType CalculationTypePerPlatform;
+
+	UPROPERTY(EditAnywhere, Category = "RigLogic", meta = (DisplayName = "Floating Point Type"))
+	FPerPlatformERigLogicFloatingPointType FloatingPointTypePerPlatform;
+
+	UPROPERTY(EditAnywhere, Category = "RigLogic", meta = (DisplayName = "Enable multi-thread ML Compute"))
+	FPerPlatformBool EnableMultiThreadMLComputePerPlatform;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RigLogic")
 	bool LoadJoints;
@@ -214,11 +325,20 @@ struct FRigLogicConfiguration
 	float ScalePruningThreshold;
 };
 
+template<>
+struct TStructOpsTypeTraits<FRigLogicConfiguration> : public TStructOpsTypeTraitsBase2<FRigLogicConfiguration>
+{
+	enum
+	{
+		WithPostSerialize = true
+	};
+};
+
 class FRigLogic
 {
 public:
 	UE_API explicit FRigLogic(const IDNAReader* Reader, const FRigLogicConfiguration& Config = FRigLogicConfiguration());
-	UE_API explicit FRigLogic(FArchive* Archive);
+	UE_API explicit FRigLogic(FArchive* Archive, const FRigLogicConfiguration& Config);
 	UE_API ~FRigLogic();
 
 	FRigLogic(const FRigLogic&) = delete;
@@ -266,7 +386,7 @@ private:
 	UE_API rl4::RigLogic* Unwrap() const;
 
 private:
-	TSharedPtr<FMemoryResource> MemoryResource;
+	TSharedPtr<rl4::MemoryResource> MemoryResource;
 
 	struct FRigLogicDeleter
 	{
@@ -274,6 +394,7 @@ private:
 	};
 	TUniquePtr<rl4::RigLogic, FRigLogicDeleter> RigLogic;
 	FRigLogicConfiguration Configuration;
+	bool CachedEnableMultiThreadMLCompute;
 };
 
 #undef UE_API

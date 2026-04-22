@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/ObjectSaveContext.h"
 
 #include "Misc/TransactionallySafeRWLock.h"
 
@@ -64,14 +65,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = RuntimeSettings)
 	bool bKeepDNAAfterInitialization;
 
+	/** Instead of serializing the DNA data and initialize RigLogic from it in runtime, dump the RigLogic
+	  * state directly into the cooked asset, skipping the expensive initialization at runtime entirely.
+	 **/
 	UPROPERTY(EditAnywhere, Category = RuntimeSettings)
 	bool bUseOptimizedCooking = true;
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.8, "Use DNAConfig.MaxLOD instead")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use DNAConfig.MaxLOD instead"))
-	uint16 MaxLOD_DEPRECATED = 0u;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Collection of runtime metadata related to a specific character.
 	  * The value field is a FString and requires casting for a derived types.
@@ -90,6 +88,7 @@ public:
 	UE_API bool Init(const FString& Filename);
 	UE_API bool Init(const FString& Filename, const FDNAConfig& InDNAConfig);
 	UE_API void Serialize(FArchive& Ar) override;
+	UE_API void PreSave(FObjectPreSaveContext SaveContext);
 
 	/** Used when importing behavior into archetype SkelMesh in the editor,
 	* and when updating SkeletalMesh runtime with GeneSplicer
@@ -154,6 +153,9 @@ private:
 
 	// Synchronize DNA Index Mapping updates
 	FTransactionallySafeRWLock DNAIndexMappingUpdateLock;
+
+	// Keep ref-count to shared memory resource alive in case the DNA asset is GCed during engine shutdown
+	TSharedPtr<rl4::MemoryResource> MemoryResource;
 
 	/**
 	*	Unified DNA Reader used for run-time execution of RigLogic and updating of SkeletalMesh geometry

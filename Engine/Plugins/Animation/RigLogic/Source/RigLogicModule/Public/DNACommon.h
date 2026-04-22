@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/NoExportTypes.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/PerPlatformProperties.h"
 #include "RBF/RBFSolver.h"
 
 #include "DNACommon.generated.h"
@@ -262,10 +263,10 @@ struct FDNAConfig
 
 	FDNAConfig() = default;
 
-	FDNAConfig(EDNADataLayer Layers, uint16 MaxLOD, uint16 MinLOD, TArrayView<const uint16> ExactLODs, ECoordinateSystemTransformPolicy CoordinateSystemTransformPolicy, FCoordinateSystem CoordinateSystem, FRotationSign RotationSign, ERotationSequence RotationSequence) :
+	FDNAConfig(EDNADataLayer Layers, FPerPlatformInt MaxLOD, FPerPlatformInt MinLOD, TArrayView<const uint16> ExactLODs, ECoordinateSystemTransformPolicy CoordinateSystemTransformPolicy, FCoordinateSystem CoordinateSystem, FRotationSign RotationSign, ERotationSequence RotationSequence) :
 		Layers(static_cast<int32>(Layers)),
-		MaxLOD(MaxLOD),
-		MinLOD(MinLOD),
+		MaxLODPerPlatform(MaxLOD),
+		MinLODPerPlatform(MinLOD),
 		ExactLODs(ExactLODs),
 		CoordinateSystemTransformPolicy(CoordinateSystemTransformPolicy),
 		CoordinateSystem(CoordinateSystem),
@@ -287,11 +288,11 @@ struct FDNAConfig
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DNA", meta = (Bitmask, BitmaskEnum = "/Script/RigLogicModule.EDNADataLayerUIProxy"))
 	int32 Layers = static_cast<int32>(EDNADataLayer::All);
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DNA")
-	uint8 MaxLOD = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DNA", meta = (DisplayName = "Max LOD"))
+	FPerPlatformInt MaxLODPerPlatform;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DNA")
-	uint8 MinLOD = static_cast<uint8>(-1);
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DNA", meta = (DisplayName = "Min LOD"))
+	FPerPlatformInt MinLODPerPlatform = {static_cast<int32>(-1)};
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DNA")
 	TArray<uint8> ExactLODs;
