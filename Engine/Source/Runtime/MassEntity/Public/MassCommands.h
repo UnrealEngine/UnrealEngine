@@ -227,7 +227,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	
 	template<typename T>
-	UE_AUTORTFM_ALWAYS_OPEN
+	AUTORTFM_OPEN
 	static uint32 GetCommandIndex()
 	{
 		static const uint32 ThisTypesStaticIndex = CommandsCounter++;

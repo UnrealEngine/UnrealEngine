@@ -182,7 +182,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		std::atomic<int32> NextSerialNumber = 0;
 
-		UE_AUTORTFM_ALWAYS_OPEN
+		AUTORTFM_OPEN
 		int32 GenerateSerialNumber()
 		{
 			// The serial number only needs to be unique; it doesn't need to be rolled back if an AutoRTFM transaction fails.
