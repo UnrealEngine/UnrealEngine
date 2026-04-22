@@ -379,14 +379,6 @@ public:
 		return DummyContext;
 	};
 
-	/** Provide access to the ExtendedExecuteContext */
-	UE_DEPRECATED(5.4, "Please, use GetRigVMExtendedExecuteContext")
-	virtual const FRigVMExtendedExecuteContext& GetExtendedExecuteContext() const
-	{
-		static FRigVMExtendedExecuteContext DummyContext;
-		return DummyContext;
-	};
-
 	UE_API void SetRigVMExtendedExecuteContext(FRigVMExtendedExecuteContext* InRigVMExtendedExecuteContext);
 
 	inline FRigVMExtendedExecuteContext& GetRigVMExtendedExecuteContext()

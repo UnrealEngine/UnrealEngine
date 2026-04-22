@@ -300,22 +300,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
 	FName GetPreviousFName() const { return PreviousName; }
 
-	UE_DEPRECATED(5.3, "Please, use GetInstructionsForVM with Context param")
-	const TArray<int32>& GetInstructionsForVM(URigVM* InVM, const FRigVMASTProxy& InProxy = FRigVMASTProxy()) const	{ static TArray<int32> Dummy; return Dummy;	}
-
 	// Returns the indices of associated instructions for this node
 	UE_API const TArray<int32>& GetInstructionsForVM(const FRigVMExtendedExecuteContext& Context, URigVM* InVM, const FRigVMASTProxy& InProxy = FRigVMASTProxy()) const;
-
-	UE_DEPRECATED(5.3, "Please, use GetInstructionVisitedCount with Context param")
-	virtual int32 GetInstructionVisitedCount(URigVM* InVM, const FRigVMASTProxy& InProxy = FRigVMASTProxy()) const { return 0; }
 
 	// Returns the number of visited / run instructions for this node
 	UE_API virtual int32 GetInstructionVisitedCount(const FRigVMExtendedExecuteContext& Context, URigVM* InVM, const FRigVMASTProxy& InProxy = FRigVMASTProxy()) const;
 
-	UE_DEPRECATED(5.3, "Please, use GetInstructionMicroSeconds with Context param")
-	double GetInstructionMicroSeconds(URigVM* InVM, const FRigVMASTProxy& InProxy = FRigVMASTProxy()) const { return 0.0; }
-
-	// Returns the accumulated duration of all of instructions for this node 
+	// Returns the accumulated duration of all of instructions for this node
 	UE_API double GetInstructionMicroSeconds(const FRigVMExtendedExecuteContext& Context, URigVM* InVM, const FRigVMASTProxy& InProxy = FRigVMASTProxy()) const;
 
 	// return true if this node is a loop node

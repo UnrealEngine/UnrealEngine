@@ -428,8 +428,6 @@ protected:
 #endif
 
 	UE_API virtual void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject) override;
-	UE_DEPRECATED(5.4, "Please use HandleVMCompiledEvent with ExtendedExecuteContext param.")
-	virtual void HandleVMCompiledEvent(UObject* InCompiledObject, URigVM* InVM) {}
 	UE_API virtual void HandleVMCompiledEvent(UObject* InCompiledObject, URigVM* InVM, FRigVMExtendedExecuteContext& InContext);
 	UE_API virtual void HandleVMExecutedEvent(URigVMHost* InHost, const FName& InEventName);
 	
