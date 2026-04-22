@@ -207,8 +207,8 @@ static bool LoadPipelinePresetsJson(
 	return false;
 }
 	
-static bool BuildSolveTarget(const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& vertices,
-									const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& triangleIndices,
+static bool BuildSolveTarget(const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> vertices,
+									const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> triangleIndices,
 									const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
 									const std::shared_ptr<LandmarkConstraints2D<float>>& landmarkConstraints2D,
 									SolveTarget& outSolveTarget,
@@ -726,7 +726,7 @@ void MetaHumanCreatorBodyAPI::GetNeutralJointTransform(const std::vector<Eigen::
     m->ptr.GetNeutralJointTransform(BindPoseMatrices, JointIndex, OutJointTranslation, OutJointRotation);
 }
 
-void MetaHumanCreatorBodyAPI::SetNeutralJointsTranslations(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints) const
+void MetaHumanCreatorBodyAPI::SetNeutralJointsTranslations(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InJoints) const
 {
     m->ptr.SetNeutralJointsTranslations(*State.m->ptr, InJoints);
 }
@@ -759,7 +759,7 @@ void MetaHumanCreatorBodyAPI::UpdateEvaluatePoseAndFloorOffset(State& State, boo
     }
 }
 
-void MetaHumanCreatorBodyAPI::SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& inMesh) const
+void MetaHumanCreatorBodyAPI::SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> inMesh) const
 {
     m->ptr.SetNeutralMesh(*State.m->ptr, inMesh);
 }
@@ -952,7 +952,7 @@ bool MetaHumanCreatorBodyAPI::SetVertexDeltaScale(State& state, float VertexDelt
     }
 }
 
-bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions& options, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, av::ConstArrayView<float> jointRotations, IterationFunc iterationFunc) const
+bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions& options, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices, av::ConstArrayView<float> jointRotations, IterationFunc iterationFunc) const
 {
 	struct FCancelled {};
     try
@@ -962,6 +962,8 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
         BodyShapeEditor::FitToTargetOptions bseOptions;
         bseOptions.iterations = options.iterations;
 
+
+        newState->ClearLockedControls();
         if (options.isAPose)
         {
             const auto& controlNames = m->ptr.GetGuiControlNames();
@@ -986,6 +988,7 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
             }	
         };
         m->ptr.SolveForTemplateMesh(*newState, InVertices, bseOptions, jointRotations, {}, iterationCallback);
+        
 
         for (int constraintIndex = 0; constraintIndex < newState->GetConstraintNum(); constraintIndex++)
         {
@@ -1102,7 +1105,7 @@ std::shared_ptr<LandmarkConstraints2D<float>> CreateLandmarkConstraints2D(const 
 }
 
 bool MetaHumanCreatorBodyAPI::SetTargetScaleAndRigidSolve(State& state,
-       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
+       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
        const ArbitraryFitSolveOptions& options,
        const std::string& overrideVertexMaskName) const
 {
@@ -1137,8 +1140,8 @@ bool MetaHumanCreatorBodyAPI::SetTargetScaleAndRigidSolve(State& state,
 
 bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
        const ArbitraryFitSolveOptions& options,
-       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
-       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices,
+       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
+       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> InTriangleIndices,
        av::ConstArrayView<float> jointRotations,
        const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
        const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks,
@@ -1228,8 +1231,8 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
 }
 
 bool MetaHumanCreatorBodyAPI::AlignToTargetMesh(State& state,
-       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
-       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices,
+       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
+       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> InTriangleIndices,
        const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
        const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks,
        const MetaShapeCamera<float>& cameraView) const
@@ -1259,8 +1262,8 @@ bool MetaHumanCreatorBodyAPI::AlignToTargetMesh(State& state,
 
 bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
        const ArbitraryFitSolveOptions& options,
-       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
-       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices,
+       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
+       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> InTriangleIndices,
        const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
        const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks,
 	   const MetaShapeCamera<float>& cameraView,
@@ -1346,10 +1349,10 @@ bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
     }
 }
 
-bool MetaHumanCreatorBodyAPI::RefineVertices(State& state, 
+bool MetaHumanCreatorBodyAPI::RefineVertices(State& state,
     const TITAN_NAMESPACE::BodySolveConfiguration& options,
-    const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, 
-    const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices,
+    const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
+    const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> InTriangleIndices,
     const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks,
 	const MetaShapeCamera<float>& cameraView,
     const std::string& overrideVertexMaskName) const
@@ -1397,8 +1400,8 @@ bool MetaHumanCreatorBodyAPI::RefineVertices(State& state,
 bool MetaHumanCreatorBodyAPI::PipelineFitToArbitraryTarget(State& state,
        const std::string& pipelineName,
        const ArbitraryFitSolveOptions& options,
-       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
-       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices,
+       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
+       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> InTriangleIndices,
        const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
        const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks,
 	   const MetaShapeCamera<float>& cameraView,

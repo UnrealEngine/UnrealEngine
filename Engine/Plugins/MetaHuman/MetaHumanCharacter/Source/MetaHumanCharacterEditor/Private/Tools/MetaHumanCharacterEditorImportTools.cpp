@@ -404,7 +404,7 @@ void UMetaHumanCharacterImportFromDNAProperties::Conform()
 	bool bIsConforming = false;
 	if (BodyDNAReader.IsValid())
 	{
-		if (BodyErrorCode == EImportErrorCode::Success && HeadErrorCode == EImportErrorCode::Success)
+		if (BodyErrorCode == EImportErrorCode::Success)
 		{
 			BodyErrorCode = Subsystem->GetMeshForBodyConforming(Character, BodyDNAReader.ToSharedRef(), HeadDNAReader, OutVertices);
 		}
@@ -413,7 +413,7 @@ void UMetaHumanCharacterImportFromDNAProperties::Conform()
 			BodyErrorCode = EImportErrorCode::InvalidInputData;
 		}
 		
-		if (BodyErrorCode == EImportErrorCode::Success && HeadErrorCode == EImportErrorCode::Success)
+		if (BodyErrorCode == EImportErrorCode::Success)
 		{
 			TArray<FVector3f> JointTranslations;
 			BodyErrorCode = Subsystem->GetJointsForBodyConforming(BodyDNAReader.ToSharedRef(), JointTranslations, JointRotations);
