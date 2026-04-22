@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "PCGParamData.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
@@ -118,8 +119,27 @@ namespace PCGPropertyHelpers
 	* @param OptionalNameMapping - Optional mapping for the name in the structure and the name in the attribute set. Can also say if this property is required, or not and should be defaulted. By default all are defaulted if not found.
 	* @param OptionalContext - Optional context if the extraction is done in a PCG Node, so errors are using the context to log.
 	*/
-	template <typename T>
+	template <typename T> requires TModels_V<CStaticStructProvider, T>
 	TArray<T> ExtractAttributeSetAsArrayOfStructs(const UPCGParamData* InParamData, const TMap<FName, TTuple<FName, bool>>* OptionalNameMapping = nullptr, FPCGContext* OptionalContext = nullptr);
+	
+	/**
+	* Extract an attribute set in a array of structures. Also, it must only contain supported types (so no arrays nor other structures)
+	* @param InParamData - Attribute set that contains the data.
+	* @param InStruct - Structure to extract the param to.
+	* @param OptionalNameMapping - Optional mapping for the name in the structure and the name in the attribute set. Can also say if this property is required, or not and should be defaulted. By default all are defaulted if not found.
+	* @param OptionalContext - Optional context if the extraction is done in a PCG Node, so errors are using the context to log.
+	*/
+	PCG_API TArray<FInstancedStruct> ExtractAttributeSetAsArrayOfStructs(const UPCGParamData* InParamData, const UScriptStruct* InStruct, const TMap<FName, TTuple<FName, bool>>* OptionalNameMapping = nullptr, FPCGContext* OptionalContext = nullptr);
+	
+	/**
+	* Extract an attribute set in a array of structures. Also, it must only contain supported types (so no arrays nor other structures)
+	* @param InParamData - Attribute set that contains the data.
+	* @param InStruct - Structure to extract the param to.
+	* @param InContainers - Containers of the given structs. The number MUST match the number of entries in the ParamData.
+	* @param OptionalNameMapping - Optional mapping for the name in the structure and the name in the attribute set. Can also say if this property is required, or not and should be defaulted. By default all are defaulted if not found.
+	* @param OptionalContext - Optional context if the extraction is done in a PCG Node, so errors are using the context to log.
+	*/
+	PCG_API bool ExtractAttributeSetToContainers(const UPCGParamData* InParamData, const UStruct* InStruct, TArrayView<void*> InContainers, const TMap<FName, TTuple<FName, bool>>* OptionalNameMapping = nullptr, FPCGContext* OptionalContext = nullptr);
 
 	/**
 	* More permissive search for a property name if the InStruct is a UserDefinedStruct.
@@ -225,90 +245,29 @@ inline bool PCGPropertyHelpers::SetPropertyValueFromCallback(ObjectType* InObjec
 	return PCGMetadataAttribute::CallbackWithRightType(PropertyAccessor->GetUnderlyingType(), Setter);
 }
 
-template <typename T>
+template <typename T> requires TModels_V<CStaticStructProvider, T>
 TArray<T> PCGPropertyHelpers::ExtractAttributeSetAsArrayOfStructs(const UPCGParamData* InParamData, const TMap<FName, TTuple<FName, bool>>* OptionalNameMapping, FPCGContext* OptionalContext)
 {
 	if (!ensure(InParamData))
 	{
 		return {};
 	}
-
-	TArray<T> OutResult;
-	for (TFieldIterator<const FProperty> PropIt(T::StaticStruct(), EFieldIterationFlags::IncludeSuper); PropIt; ++PropIt)
+	
+	const int32 NumElements = InParamData->ConstMetadata()->GetItemCountForChild();
+	
+	if (NumElements == 0)
 	{
-		if (!PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(*PropIt))
-		{
-			continue;
-		}
-
-		FName PropertyName = *T::StaticStruct()->GetAuthoredNameForField(*PropIt);
-		bool bCanBeDefaulted = true;
-		const TTuple<FName, bool>* It = OptionalNameMapping ? OptionalNameMapping->Find(PropertyName) : nullptr;
-		if (It)
-		{
-			PropertyName = It->Get<0>();
-			bCanBeDefaulted = It->Get<1>();
-		}
-
-		FPCGAttributePropertySelector Selector = FPCGAttributePropertySelector::CreateAttributeSelector(PropertyName);
-		const TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(CastChecked<UPCGData>(InParamData), Selector);
-		const TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(CastChecked<UPCGData>(InParamData), Selector);
-
-		if (!Accessor || !Keys)
-		{
-			if (!bCanBeDefaulted)
-			{
-				PCGLog::Metadata::LogFailToCreateAccessorError(Selector, OptionalContext);
-				return {};
-			}
-			else
-			{
-				continue;
-			}
-		}
-
-		const int32 NumElements = Keys->GetNum();
-
-		if (OutResult.IsEmpty())
-		{
-			OutResult.SetNum(NumElements);
-		}
-
-		if (NumElements == 0 || NumElements != OutResult.Num())
-		{
-			return {};
-		}
-
-		TUniquePtr<IPCGAttributeAccessor> StructAccessor = PCGAttributeAccessorHelpers::CreatePropertyAccessor(*PropIt);
-		TArrayView<T> StructData(OutResult.GetData(), OutResult.Num());
-		FPCGAttributeAccessorKeysGeneric<T> StructKeys(StructData);
-
-		auto GetSetRange = [OptionalContext, &Keys, &Accessor, &StructAccessor, &StructKeys, NumElements, PropertyName]<typename PropertyType>(PropertyType Dummy) -> bool
-		{
-			TArray<PropertyType> Temp;
-			if constexpr (std::is_trivially_copyable_v<PropertyType>)
-			{
-				Temp.SetNumUninitialized(NumElements);
-			}
-			else
-			{
-				Temp.SetNum(NumElements);
-			}
-
-			if (!Accessor->GetRange<PropertyType>(Temp, 0, *Keys, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
-			{
-				PCGLog::Metadata::LogFailToGetAttributeError<PropertyType>(FText::FromName(PropertyName), Accessor.Get(), OptionalContext);
-				return false;
-			}
-
-			return StructAccessor->SetRange<PropertyType>(Temp, 0, StructKeys);
-		};
-
-		if (!PCGMetadataAttribute::CallbackWithRightType(StructAccessor->GetUnderlyingType(), GetSetRange))
-		{
-			return {};
-		}
+		return {};
 	}
-
-	return OutResult;
+	
+	TArray<T> Result;
+	TArray<void*> ResultContainers;
+	Result.SetNum(NumElements);
+	ResultContainers.Reserve(NumElements);
+	for (int32 i = 0; i < NumElements; i++)
+	{
+		ResultContainers.Add(&Result[i]);
+	}
+	
+	return ExtractAttributeSetToContainers(InParamData, T::StaticStruct(), ResultContainers, OptionalNameMapping, OptionalContext) ? Result : TArray<T>{};
 }
