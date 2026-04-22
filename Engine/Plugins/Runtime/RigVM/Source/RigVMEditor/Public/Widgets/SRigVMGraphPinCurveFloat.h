@@ -20,8 +20,9 @@ public:
 	UE_API void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
 
 	/** FCurveOwnerInterface interface */
-	UE_DEPRECATED(5.6, "Use version taking a TAdderReserverRef")
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_API virtual TArray<FRichCurveEditInfoConst> GetCurves() const override;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API virtual void GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const override;
 	UE_API virtual TArray<FRichCurveEditInfo> GetCurves() override;
 	UE_API virtual void ModifyOwner() override;

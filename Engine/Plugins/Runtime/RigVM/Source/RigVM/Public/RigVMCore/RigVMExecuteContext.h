@@ -799,11 +799,6 @@ public:
 
 	UE_API void CopyMemoryStorage(const FRigVMExtendedExecuteContext& Other);
 
-	UE_DEPRECATED(5.4, "This function has been deprecated. Please, use CopyMemoryStorage with Context param.")
-	void CopyMemoryStorage(const FRigVMExtendedExecuteContext& Other, UObject* Outer) {}
-	UE_DEPRECATED(5.4, "This function has been deprecated. Please, use CopyMemoryStorage with Context param.")
-	static void CopyMemoryStorage(TObjectPtr<URigVMMemoryStorage>& TargetMemory, const TObjectPtr <URigVMMemoryStorage>& SourceMemory, UObject* Outer) {}
-
 	UE_API FRigVMExtendedExecuteContext& operator =(const FRigVMExtendedExecuteContext& Other);
 
 	UE_API virtual void Initialize(const UScriptStruct* InScriptStruct);
@@ -1088,28 +1083,7 @@ public:
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "CachedMemoryHandles has been deprecated.")
 	TArray<FRigVMMemoryHandle> CachedMemoryHandles;
-	// changes to the layout of cached memory array should be reflected in GetContainerIndex()
-	UE_DEPRECATED(5.4, "CachedMemory has been deprecated.")
-	TArray<URigVMMemoryStorage*> CachedMemory;
-	UE_DEPRECATED(5.4, "CurrentMemory has been deprecated, please use CurrentVMMemory with FRigVMMemoryStorageStruct.")
-	TArrayView<URigVMMemoryStorage*> CurrentMemory;
-	UE_DEPRECATED(5.4, "DeferredVMToCopy has been deprecated.")
-	TObjectPtr<URigVM> DeferredVMToCopy = nullptr;
-	UE_DEPRECATED(5.4, "DeferredVMContextToCopy has been deprecated.")
-	const FRigVMExtendedExecuteContext* DeferredVMContextToCopy = nullptr;
 #endif
-
-	/** Bindable event for external objects to be notified when the VM reaches an Exit Operation */
-	DECLARE_EVENT_OneParam(URigVM, FExecutionReachedExitEvent, const FName&);
-	UE_DEPRECATED(5.6, "OnExecutionReachedExit has been deprecated, please use OnExecutionReachedExitCallback.")
-	FExecutionReachedExitEvent OnExecutionReachedExit;
-	UE_DEPRECATED(5.6, "OnExecutionReachedExit has been deprecated, please use OnExecutionReachedExitCallback.")
-	FExecutionReachedExitEvent& ExecutionReachedExit() 
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return OnExecutionReachedExit; 
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
 
 	/** Callback for external objects to be notified when the VM reaches an Exit Operation */
 	TFunction<void(const FName& EventName)> OnExecutionReachedExitCallback;
