@@ -4264,9 +4264,6 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 					{
 						FLinkerLoad* DynamicImportLinker = ObjImport.SourceLinker;
 						
-						// Prevents any other serialization function from modifying this linker while we're reading from it
-						UE::TUniqueLock DynImportLinkerUniqueLock(DynamicImportLinker->Mutex);
-
 						// go through exports to find a matching object 
 						for (int32 j= DynamicImportLinker->ExportHash[ObjectHash]; j!=INDEX_NONE; j=DynamicImportLinker->ExportMap[j].HashNext )
 						{
