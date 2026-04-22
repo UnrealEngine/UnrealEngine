@@ -252,6 +252,20 @@ void FEntityLedger::Invalidate()
 	bInvalidated = true;
 }
 
+void FEntityLedger::InvalidateImportedEntities(UMovieSceneEntitySystemLinker* Linker, TWeakObjectPtr<UObject> EntityOwner)
+{
+	FComponentMask FinishedMask = FBuiltInComponentTypes::Get()->FinishedMask;
+	for (TPair<FMovieSceneEvaluationFieldEntityKey, FImportedEntityData>& Pair : ImportedEntities)
+	{
+		if (Pair.Key.EntityOwner == EntityOwner && Pair.Value.EntityID)
+		{
+			Linker->EntityManager.AddComponents(Pair.Value.EntityID, FinishedMask, EEntityRecursion::Full);
+			Pair.Value.EntityID = FMovieSceneEntityID();
+			Pair.Value.MetaDataIndex = INDEX_NONE;
+		}
+	}
+}
+
 bool FEntityLedger::IsEmpty() const
 {
 	return ImportedEntities.Num() == 0;
