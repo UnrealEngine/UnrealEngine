@@ -24,6 +24,10 @@ public:
 
 	// Begin UObject
 	UMG_API virtual UWorld* GetWorld() const override;
+
+#if WITH_EDITOR
+	UMG_API virtual bool IsCapturingAsRootObjectForTransaction() const override;
+#endif //WITH_EDITOR
 	// End UObject
 
 	/** Finds the widget in the tree by name. */
