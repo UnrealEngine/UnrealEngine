@@ -1,8 +1,22 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+// =============================================================================
+// PCG Metadata Container Types Tests
+//
+// Tests for the container wrapper types used by PCG generic metadata attributes
+// and by the accessor system to pass typed array data through a type-erased API.
+//
+// Test summary:
+//  - PCG::MetadataContainers:                                  Read-only API of TScriptSetWrapper and TScriptMapWrapper on top of TSet/TMap generic attributes
+//  - PCG::MetadataContainers::TPCGArrayAccessorWrapper:        Allocation, steal, copy and move semantics of the templated array wrapper (owned memory vs external view)
+//  - PCG::MetadataContainers::FPCGArrayAccessorSetter:         Type-erased setter lifecycle: setup/allocate, reset, copy, move, steal (matching / mismatched type)
+// =============================================================================
+
 #include "PCGTestsCommon.h"
 
 #include "Data/PCGPointArrayData.h"
+#include "Metadata/Accessors/IPCGAttributeAccessor.h"
+#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/benchmark/catch_benchmark.hpp>
@@ -10,6 +24,8 @@
 
 #include "TestHarness.h"
 
+// Verifies that the script-helper-backed wrappers (TScriptSetWrapper, TScriptMapWrapper) expose the expected
+// read-only API on top of TSet/TMap attributes populated via the generic metadata path.
 TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::MetadataContainers", "[PCG][MetadataContainers]")
 {
 	// Since the containers are meant to be created by the generic attributes, we'll use the generic attributes
@@ -166,5 +182,414 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::MetadataContainer
 			REQUIRE_EQUAL(SumString, TEXT("HeyHo"));
 			REQUIRE_EQUAL(Sum, 7.0);
 		}
+	}
+}
+
+// Verifies the allocation, ownership, steal and copy/move semantics of TPCGArrayAccessorWrapper in both
+// its owned-memory mode (converted array reads) and its external-view mode (same-type reads into attribute memory).
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::MetadataContainers::TPCGArrayAccessorWrapper", "[PCG][MetadataContainers]")
+{
+	SECTION("AllocateOwnMemory sized")
+	{
+		PCG::TPCGArrayAccessorWrapper<double> Wrapper;
+		TArrayView<double> Writable = Wrapper.AllocateOwnMemory(4);
+		REQUIRE(Wrapper.IsOwningMemory());
+		REQUIRE_EQUAL(Writable.Num(), 4);
+		REQUIRE_EQUAL(Wrapper.GetView().Num(), 4);
+
+		Writable[0] = 1.0;
+		Writable[1] = 2.0;
+		Writable[2] = 3.0;
+		Writable[3] = 4.0;
+		REQUIRE_EQUAL(Wrapper.GetView()[0], 1.0);
+		REQUIRE_EQUAL(Wrapper.GetView()[3], 4.0);
+	}
+
+	SECTION("AllocateOwnMemory zero resets state")
+	{
+		PCG::TPCGArrayAccessorWrapper<double> Wrapper;
+		Wrapper.AllocateOwnMemory(4);
+		REQUIRE(Wrapper.IsOwningMemory());
+
+		TArrayView<double> Writable = Wrapper.AllocateOwnMemory(0);
+		REQUIRE_FALSE(Wrapper.IsOwningMemory());
+		REQUIRE_EQUAL(Writable.Num(), 0);
+		REQUIRE_EQUAL(Wrapper.GetView().Num(), 0);
+	}
+
+	SECTION("StealMemory transfers TArray and clears state")
+	{
+		PCG::TPCGArrayAccessorWrapper<double> Wrapper;
+		TArrayView<double> Writable = Wrapper.AllocateOwnMemory(3);
+		Writable[0] = 10.0;
+		Writable[1] = 20.0;
+		Writable[2] = 30.0;
+
+		TArray<double> Stolen = Wrapper.StealMemory();
+		REQUIRE_FALSE(Wrapper.IsOwningMemory());
+		REQUIRE_EQUAL(Wrapper.GetView().Num(), 0);
+		REQUIRE_EQUAL(Stolen.Num(), 3);
+		REQUIRE_EQUAL(Stolen[0], 10.0);
+		REQUIRE_EQUAL(Stolen[1], 20.0);
+		REQUIRE_EQUAL(Stolen[2], 30.0);
+	}
+
+	SECTION("Copy ctor (owned) deep-copies memory and repoints View")
+	{
+		PCG::TPCGArrayAccessorWrapper<double> Source;
+		TArrayView<double> Writable = Source.AllocateOwnMemory(3);
+		Writable[0] = 1.0;
+		Writable[1] = 2.0;
+		Writable[2] = 3.0;
+
+		PCG::TPCGArrayAccessorWrapper<double> Copy{Source};
+		REQUIRE(Copy.IsOwningMemory());
+		REQUIRE_EQUAL(Copy.GetView().Num(), 3);
+		REQUIRE_NOT_EQUAL(Copy.GetView().GetData(), Source.GetView().GetData());
+		REQUIRE_EQUAL(Copy.GetView()[0], 1.0);
+		REQUIRE_EQUAL(Copy.GetView()[1], 2.0);
+		REQUIRE_EQUAL(Copy.GetView()[2], 3.0);
+	}
+
+	SECTION("Copy ctor (external view) preserves external pointer")
+	{
+		const TArray<double> External = {100.0, 200.0, 300.0};
+		PCG::TPCGArrayAccessorWrapper<double> Source;
+		Source.SetupView(MakeConstArrayView(External));
+
+		PCG::TPCGArrayAccessorWrapper<double> Copy{Source};
+		REQUIRE_FALSE(Copy.IsOwningMemory());
+		REQUIRE_EQUAL(Copy.GetView().Num(), 3);
+		REQUIRE_EQUAL(Copy.GetView().GetData(), External.GetData());
+	}
+
+	SECTION("Copy assignment (owned) replaces prior state")
+	{
+		PCG::TPCGArrayAccessorWrapper<double> Source;
+		TArrayView<double> Writable = Source.AllocateOwnMemory(2);
+		Writable[0] = 5.0;
+		Writable[1] = 6.0;
+
+		PCG::TPCGArrayAccessorWrapper<double> Dest;
+		Dest.AllocateOwnMemory(4);
+		Dest = Source;
+
+		REQUIRE(Dest.IsOwningMemory());
+		REQUIRE_EQUAL(Dest.GetView().Num(), 2);
+		REQUIRE_NOT_EQUAL(Dest.GetView().GetData(), Source.GetView().GetData());
+		REQUIRE_EQUAL(Dest.GetView()[0], 5.0);
+		REQUIRE_EQUAL(Dest.GetView()[1], 6.0);
+	}
+
+	SECTION("Copy assignment (external view) replaces prior owned state")
+	{
+		const TArray<double> External = {7.0, 8.0};
+		PCG::TPCGArrayAccessorWrapper<double> Source;
+		Source.SetupView(MakeConstArrayView(External));
+
+		PCG::TPCGArrayAccessorWrapper<double> Dest;
+		Dest.AllocateOwnMemory(3);
+		Dest = Source;
+
+		REQUIRE_FALSE(Dest.IsOwningMemory());
+		REQUIRE_EQUAL(Dest.GetView().Num(), 2);
+		REQUIRE_EQUAL(Dest.GetView().GetData(), External.GetData());
+	}
+
+	SECTION("Move ctor (owned)")
+	{
+		PCG::TPCGArrayAccessorWrapper<double> Source;
+		TArrayView<double> Writable = Source.AllocateOwnMemory(3);
+		Writable[0] = 1.0;
+		Writable[1] = 2.0;
+		Writable[2] = 3.0;
+
+		PCG::TPCGArrayAccessorWrapper<double> Moved{MoveTemp(Source)};
+		REQUIRE(Moved.IsOwningMemory());
+		REQUIRE_FALSE(Source.IsOwningMemory());
+		REQUIRE_EQUAL(Moved.GetView().Num(), 3);
+		REQUIRE_EQUAL(Source.GetView().Num(), 0);
+		REQUIRE_EQUAL(Moved.GetView()[0], 1.0);
+		REQUIRE_EQUAL(Moved.GetView()[2], 3.0);
+	}
+
+	SECTION("Move ctor (external view)")
+	{
+		const TArray<double> External = {9.0, 10.0};
+		PCG::TPCGArrayAccessorWrapper<double> Source;
+		Source.SetupView(MakeConstArrayView(External));
+
+		PCG::TPCGArrayAccessorWrapper<double> Moved{MoveTemp(Source)};
+		REQUIRE_FALSE(Moved.IsOwningMemory());
+		REQUIRE_EQUAL(Moved.GetView().Num(), 2);
+		REQUIRE_EQUAL(Moved.GetView().GetData(), External.GetData());
+		REQUIRE_EQUAL(Source.GetView().Num(), 0);
+	}
+
+	SECTION("Move assignment (owned)")
+	{
+		PCG::TPCGArrayAccessorWrapper<double> Source;
+		TArrayView<double> Writable = Source.AllocateOwnMemory(2);
+		Writable[0] = 11.0;
+		Writable[1] = 22.0;
+
+		PCG::TPCGArrayAccessorWrapper<double> Dest;
+		Dest.AllocateOwnMemory(5);
+		Dest = MoveTemp(Source);
+
+		REQUIRE(Dest.IsOwningMemory());
+		REQUIRE_FALSE(Source.IsOwningMemory());
+		REQUIRE_EQUAL(Dest.GetView().Num(), 2);
+		REQUIRE_EQUAL(Dest.GetView()[0], 11.0);
+		REQUIRE_EQUAL(Dest.GetView()[1], 22.0);
+	}
+
+	SECTION("Move assignment (external view)")
+	{
+		const TArray<double> External = {33.0};
+		PCG::TPCGArrayAccessorWrapper<double> Source;
+		Source.SetupView(MakeConstArrayView(External));
+
+		PCG::TPCGArrayAccessorWrapper<double> Dest;
+		Dest.AllocateOwnMemory(3);
+		Dest = MoveTemp(Source);
+
+		REQUIRE_FALSE(Dest.IsOwningMemory());
+		REQUIRE_EQUAL(Dest.GetView().Num(), 1);
+		REQUIRE_EQUAL(Dest.GetView().GetData(), External.GetData());
+		REQUIRE_EQUAL(Source.GetView().Num(), 0);
+	}
+}
+
+// Verifies the type-erased FPCGArrayAccessorSetter lifecycle — allocation, ownership transfer, copy and move
+// semantics (including self-assignment guards) and StealMemory's type-match safeguard.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::MetadataContainers::FPCGArrayAccessorSetter", "[PCG][MetadataContainers]")
+{
+	SECTION("Default construction is empty")
+	{
+		PCG::FPCGArrayAccessorSetter Setter;
+		REQUIRE_FALSE(Setter.IsOwningMemory());
+		REQUIRE_EQUAL(Setter.GetOwnedMemoryPtr(), nullptr);
+		REQUIRE_EQUAL(Setter.GetPCGType(), static_cast<int16>(-1));
+	}
+
+	SECTION("SetupAndAllocate trivially-copyable (double)")
+	{
+		PCG::FPCGArrayAccessorSetter Setter;
+		Setter.SetupAndAllocate(4, PCG::Private::MetadataTypes<double>::Id);
+		REQUIRE(Setter.IsOwningMemory());
+		REQUIRE_EQUAL(Setter.GetPCGType(), PCG::Private::MetadataTypes<double>::Id);
+		REQUIRE_NOT_EQUAL(Setter.GetOwnedMemoryPtr(), nullptr);
+
+		double* Values = static_cast<double*>(Setter.GetOwnedMemoryPtr());
+		Values[0] = 1.0;
+		Values[1] = 2.0;
+		Values[2] = 3.0;
+		Values[3] = 4.0;
+		REQUIRE_EQUAL(Values[0], 1.0);
+		REQUIRE_EQUAL(Values[3], 4.0);
+	}
+
+	SECTION("SetupAndAllocate non-trivial (FString)")
+	{
+		PCG::FPCGArrayAccessorSetter Setter;
+		Setter.SetupAndAllocate(3, PCG::Private::MetadataTypes<FString>::Id);
+		REQUIRE(Setter.IsOwningMemory());
+		REQUIRE_EQUAL(Setter.GetPCGType(), PCG::Private::MetadataTypes<FString>::Id);
+
+		FString* Values = static_cast<FString*>(Setter.GetOwnedMemoryPtr());
+		Values[0] = TEXT("Hello");
+		Values[1] = TEXT("World");
+		Values[2] = TEXT("Test");
+		REQUIRE_EQUAL(Values[0], TEXT("Hello"));
+		REQUIRE_EQUAL(Values[2], TEXT("Test"));
+
+		// Exercise the destructor path.
+		Setter.Reset();
+		REQUIRE_FALSE(Setter.IsOwningMemory());
+	}
+
+	SECTION("SetupAndAllocate with invalid type is a no-op")
+	{
+		PCG::FPCGArrayAccessorSetter Setter;
+		Setter.SetupAndAllocate(4, static_cast<int16>(EPCGMetadataTypes::Count));
+		REQUIRE_FALSE(Setter.IsOwningMemory());
+		REQUIRE_EQUAL(Setter.GetOwnedMemoryPtr(), nullptr);
+	}
+
+	SECTION("Reset clears state")
+	{
+		PCG::FPCGArrayAccessorSetter Setter;
+		Setter.SetupAndAllocate(3, PCG::Private::MetadataTypes<double>::Id);
+		REQUIRE(Setter.IsOwningMemory());
+
+		Setter.Reset();
+		REQUIRE_FALSE(Setter.IsOwningMemory());
+		REQUIRE_EQUAL(Setter.GetOwnedMemoryPtr(), nullptr);
+	}
+
+	// Uses FSoftObjectPath (non-trivially copyable) to exercise the construct + copy paths on the underlying memory.
+	SECTION("Copy ctor deep-copies memory")
+	{
+		PCG::FPCGArrayAccessorSetter Source;
+		Source.SetupAndAllocate(3, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+		FSoftObjectPath* SourceValues = static_cast<FSoftObjectPath*>(Source.GetOwnedMemoryPtr());
+		SourceValues[0] = FSoftObjectPath(TEXT("/Game/Path/Zero.Zero"));
+		SourceValues[1] = FSoftObjectPath(TEXT("/Game/Path/One.One"));
+		SourceValues[2] = FSoftObjectPath(TEXT("/Game/Path/Two.Two"));
+
+		PCG::FPCGArrayAccessorSetter Copy{Source};
+		REQUIRE(Copy.IsOwningMemory());
+		REQUIRE(Source.IsOwningMemory());
+		REQUIRE_NOT_EQUAL(Copy.GetOwnedMemoryPtr(), Source.GetOwnedMemoryPtr());
+
+		const FSoftObjectPath* CopyValues = static_cast<const FSoftObjectPath*>(Copy.GetOwnedMemoryPtr());
+		REQUIRE_EQUAL(CopyValues[0], FSoftObjectPath(TEXT("/Game/Path/Zero.Zero")));
+		REQUIRE_EQUAL(CopyValues[1], FSoftObjectPath(TEXT("/Game/Path/One.One")));
+		REQUIRE_EQUAL(CopyValues[2], FSoftObjectPath(TEXT("/Game/Path/Two.Two")));
+
+		// Source mutation must not leak into the copy.
+		SourceValues[0] = FSoftObjectPath(TEXT("/Game/Path/Other.Other"));
+		REQUIRE_EQUAL(CopyValues[0], FSoftObjectPath(TEXT("/Game/Path/Zero.Zero")));
+	}
+
+	// Uses FSoftObjectPath so Dest's prior owned state is destructed before being replaced by Source's copied state.
+	SECTION("Copy assignment replaces existing state")
+	{
+		PCG::FPCGArrayAccessorSetter Source;
+		Source.SetupAndAllocate(2, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+		static_cast<FSoftObjectPath*>(Source.GetOwnedMemoryPtr())[0] = FSoftObjectPath(TEXT("/Game/Src/A.A"));
+		static_cast<FSoftObjectPath*>(Source.GetOwnedMemoryPtr())[1] = FSoftObjectPath(TEXT("/Game/Src/B.B"));
+
+		PCG::FPCGArrayAccessorSetter Dest;
+		Dest.SetupAndAllocate(5, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+		static_cast<FSoftObjectPath*>(Dest.GetOwnedMemoryPtr())[0] = FSoftObjectPath(TEXT("/Game/Prior/X.X"));
+		Dest = Source;
+
+		REQUIRE(Dest.IsOwningMemory());
+		REQUIRE_EQUAL(Dest.GetPCGType(), PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+
+		const FSoftObjectPath* DestValues = static_cast<const FSoftObjectPath*>(Dest.GetOwnedMemoryPtr());
+		REQUIRE_EQUAL(DestValues[0], FSoftObjectPath(TEXT("/Game/Src/A.A")));
+		REQUIRE_EQUAL(DestValues[1], FSoftObjectPath(TEXT("/Game/Src/B.B")));
+	}
+
+	// Uses FSoftObjectPath so a faulty self-assign would destruct-then-copy-from-self, leaving corrupted paths.
+	SECTION("Copy self-assignment is a no-op")
+	{
+		PCG::FPCGArrayAccessorSetter Setter;
+		Setter.SetupAndAllocate(3, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+		FSoftObjectPath* Values = static_cast<FSoftObjectPath*>(Setter.GetOwnedMemoryPtr());
+		Values[0] = FSoftObjectPath(TEXT("/Game/Self/A.A"));
+		Values[1] = FSoftObjectPath(TEXT("/Game/Self/B.B"));
+		Values[2] = FSoftObjectPath(TEXT("/Game/Self/C.C"));
+
+		void* PriorPtr = Setter.GetOwnedMemoryPtr();
+		Setter = Setter;
+
+		REQUIRE(Setter.IsOwningMemory());
+		REQUIRE_EQUAL(Setter.GetOwnedMemoryPtr(), PriorPtr);
+		REQUIRE_EQUAL(static_cast<const FSoftObjectPath*>(Setter.GetOwnedMemoryPtr())[0], FSoftObjectPath(TEXT("/Game/Self/A.A")));
+		REQUIRE_EQUAL(static_cast<const FSoftObjectPath*>(Setter.GetOwnedMemoryPtr())[2], FSoftObjectPath(TEXT("/Game/Self/C.C")));
+	}
+
+	// Uses FSoftObjectPath so the transferred memory carries non-POD state that must remain valid after the move.
+	SECTION("Move ctor transfers memory")
+	{
+		PCG::FPCGArrayAccessorSetter Source;
+		Source.SetupAndAllocate(3, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+		static_cast<FSoftObjectPath*>(Source.GetOwnedMemoryPtr())[0] = FSoftObjectPath(TEXT("/Game/Move/A.A"));
+		static_cast<FSoftObjectPath*>(Source.GetOwnedMemoryPtr())[1] = FSoftObjectPath(TEXT("/Game/Move/B.B"));
+		static_cast<FSoftObjectPath*>(Source.GetOwnedMemoryPtr())[2] = FSoftObjectPath(TEXT("/Game/Move/C.C"));
+
+		PCG::FPCGArrayAccessorSetter Moved{MoveTemp(Source)};
+		REQUIRE(Moved.IsOwningMemory());
+		REQUIRE_FALSE(Source.IsOwningMemory());
+		REQUIRE_EQUAL(Moved.GetPCGType(), PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+
+		const FSoftObjectPath* MovedValues = static_cast<const FSoftObjectPath*>(Moved.GetOwnedMemoryPtr());
+		REQUIRE_EQUAL(MovedValues[0], FSoftObjectPath(TEXT("/Game/Move/A.A")));
+		REQUIRE_EQUAL(MovedValues[2], FSoftObjectPath(TEXT("/Game/Move/C.C")));
+	}
+
+	// Uses FSoftObjectPath so Dest's prior owned state must be destructed before the move transfer, catching leaks.
+	SECTION("Move assignment transfers memory")
+	{
+		PCG::FPCGArrayAccessorSetter Source;
+		Source.SetupAndAllocate(2, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+		static_cast<FSoftObjectPath*>(Source.GetOwnedMemoryPtr())[0] = FSoftObjectPath(TEXT("/Game/Move/One.One"));
+		static_cast<FSoftObjectPath*>(Source.GetOwnedMemoryPtr())[1] = FSoftObjectPath(TEXT("/Game/Move/Two.Two"));
+
+		PCG::FPCGArrayAccessorSetter Dest;
+		Dest.SetupAndAllocate(4, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+		static_cast<FSoftObjectPath*>(Dest.GetOwnedMemoryPtr())[0] = FSoftObjectPath(TEXT("/Game/Move/Prior.Prior"));
+		Dest = MoveTemp(Source);
+
+		REQUIRE(Dest.IsOwningMemory());
+		REQUIRE_FALSE(Source.IsOwningMemory());
+
+		const FSoftObjectPath* DestValues = static_cast<const FSoftObjectPath*>(Dest.GetOwnedMemoryPtr());
+		REQUIRE_EQUAL(DestValues[0], FSoftObjectPath(TEXT("/Game/Move/One.One")));
+		REQUIRE_EQUAL(DestValues[1], FSoftObjectPath(TEXT("/Game/Move/Two.Two")));
+	}
+
+	// Uses FSoftObjectPath so a faulty self-move would destruct-then-move-from-self, zeroing out the paths.
+	SECTION("Move self-assignment is a no-op")
+	{
+		PCG::FPCGArrayAccessorSetter Setter;
+		Setter.SetupAndAllocate(3, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+		FSoftObjectPath* Values = static_cast<FSoftObjectPath*>(Setter.GetOwnedMemoryPtr());
+		Values[0] = FSoftObjectPath(TEXT("/Game/SelfMove/A.A"));
+		Values[1] = FSoftObjectPath(TEXT("/Game/SelfMove/B.B"));
+		Values[2] = FSoftObjectPath(TEXT("/Game/SelfMove/C.C"));
+
+		void* PriorPtr = Setter.GetOwnedMemoryPtr();
+		Setter = MoveTemp(Setter);
+
+		REQUIRE(Setter.IsOwningMemory());
+		REQUIRE_EQUAL(Setter.GetOwnedMemoryPtr(), PriorPtr);
+		REQUIRE_EQUAL(static_cast<const FSoftObjectPath*>(Setter.GetOwnedMemoryPtr())[0], FSoftObjectPath(TEXT("/Game/SelfMove/A.A")));
+		REQUIRE_EQUAL(static_cast<const FSoftObjectPath*>(Setter.GetOwnedMemoryPtr())[2], FSoftObjectPath(TEXT("/Game/SelfMove/C.C")));
+	}
+
+	// Uses FSoftObjectPath so the underlying memory carries non-POD state that must survive the StealMemory transfer.
+	SECTION("StealMemory with matching type transfers to FScriptArray")
+	{
+		PCG::FPCGArrayAccessorSetter Setter;
+		Setter.SetupAndAllocate(3, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+		static_cast<FSoftObjectPath*>(Setter.GetOwnedMemoryPtr())[0] = FSoftObjectPath(TEXT("/Game/Steal/A.A"));
+		static_cast<FSoftObjectPath*>(Setter.GetOwnedMemoryPtr())[1] = FSoftObjectPath(TEXT("/Game/Steal/B.B"));
+		static_cast<FSoftObjectPath*>(Setter.GetOwnedMemoryPtr())[2] = FSoftObjectPath(TEXT("/Game/Steal/C.C"));
+
+		FScriptArray DestArray;
+		Setter.MoveMemoryTo(DestArray, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+
+		REQUIRE_FALSE(Setter.IsOwningMemory());
+		REQUIRE_EQUAL(DestArray.Num(), 3);
+
+		FSoftObjectPath* DestValues = static_cast<FSoftObjectPath*>(DestArray.GetData());
+		REQUIRE_EQUAL(DestValues[0], FSoftObjectPath(TEXT("/Game/Steal/A.A")));
+		REQUIRE_EQUAL(DestValues[1], FSoftObjectPath(TEXT("/Game/Steal/B.B")));
+		REQUIRE_EQUAL(DestValues[2], FSoftObjectPath(TEXT("/Game/Steal/C.C")));
+
+		// FScriptArray is type-erased: destruct each element manually, then free the raw buffer.
+		DestructItems(DestValues, DestArray.Num());
+		DestArray.Empty(0, sizeof(FSoftObjectPath), alignof(FSoftObjectPath));
+	}
+
+	SECTION("StealMemory with mismatched type is a no-op")
+	{
+		PCG::FPCGArrayAccessorSetter Setter;
+		Setter.SetupAndAllocate(3, PCG::Private::MetadataTypes<FSoftObjectPath>::Id);
+
+		PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bSuppressErrors=*/true);
+		
+		FScriptArray DestArray;
+		Setter.MoveMemoryTo(DestArray, PCG::Private::MetadataTypes<FString>::Id);
+		
+		REQUIRE(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Error));
+
+		REQUIRE(Setter.IsOwningMemory());
+		REQUIRE_EQUAL(DestArray.Num(), 0);
 	}
 }

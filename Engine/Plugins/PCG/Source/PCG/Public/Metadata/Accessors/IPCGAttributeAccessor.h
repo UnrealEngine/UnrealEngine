@@ -6,6 +6,8 @@
 #include "Metadata/PCGMetadataContainerTypes.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
+#include "Misc/Zip.h"
+
 #include "IPCGAttributeAccessor.generated.h"
 
 class IPCGAttributeAccessorKeys;
@@ -295,16 +297,17 @@ protected:
 	
 	// Array version
 	template <typename T> 
-	bool GetRange_Internal(TArrayView<TConstArrayView<T>> OutValues, int32 Index, const IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) const
+	bool GetRange_Internal(TArrayView<PCG::TPCGArrayAccessorWrapper<T>> OutValues, int32 Index, const IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) const
 	{
 		const FPCGMetadataAttributeDesc& WriteDesc = PCG::Private::GetDefaultAttributeDesc<TArray<T>>();
 		PCG::Private::EPCGAttributeAccessorOperation OpType = PCG::Private::GetOpType(UnderlyingDesc, WriteDesc, Flags);
 		
-		if (OpType != PCG::Private::EPCGAttributeAccessorOperation::SameType)
+		if (OpType == PCG::Private::EPCGAttributeAccessorOperation::Invalid)
 		{
 			return false;
 		}
 		
+		// Get the values as if it is exactly the same type
 		TArray<TTuple<const void*, int32>, TInlineAllocator<256>> Temp;
 		Temp.SetNumUninitialized(OutValues.Num());
 		const bool bSuccess = GetRange_Internal(
@@ -314,14 +317,41 @@ protected:
 			Index,
 			Keys,
 			Flags,
-			OpType
+			PCG::Private::EPCGAttributeAccessorOperation::SameType
 		);
 		
 		if (bSuccess)
 		{
-			for (int32 i = 0; i < OutValues.Num(); ++i)
+			// Then if it is the same type, just copy the pointers
+			if (OpType == PCG::Private::EPCGAttributeAccessorOperation::SameType)
 			{
-				OutValues[i] = MakeConstArrayView<T>(static_cast<const T*>(Temp[i].Get<0>()), Temp[i].Get<1>());
+				// Note that OutValue and PulledValue are both references here and are not copied by Zip nor the loop.
+				for (auto [OutValue, PulledValue] : UE::Zip(OutValues, Temp))
+				{
+					auto [DataPtr, ArrayNum] = PulledValue;
+					OutValue.SetupView(MakeConstArrayView<T>(static_cast<const T*>(DataPtr), ArrayNum));
+				}
+			}
+			else
+			{
+				// Otherwise allocate the data to hold the converted value, and convert it.
+				PCG::Private::FTransformFunc TransformFunc = OpType == PCG::Private::EPCGAttributeAccessorOperation::Broadcast
+					? PCG::Private::GetBroadcastTransformFunc(static_cast<int16>(UnderlyingDesc.ValueType), static_cast<int16>(WriteDesc.ValueType))
+					: PCG::Private::GetConstructibleTransformFunc(static_cast<int16>(WriteDesc.ValueType), static_cast<int16>(UnderlyingDesc.ValueType));
+				
+				check(TransformFunc);
+				
+				for (int32 i = 0; i < OutValues.Num(); ++i)
+				{
+					auto [DataPtr, ArrayNum] = Temp[i];
+					TArrayView<T> MutableView = OutValues[i].AllocateOwnMemory(ArrayNum);
+					check(MutableView.Num() == ArrayNum);
+					
+					if (!MutableView.IsEmpty())
+					{
+						TransformFunc(MutableView.GetData(), DataPtr, ArrayNum);
+					}
+				}
 			}
 		}
 		
@@ -403,36 +433,35 @@ protected:
 				ReadDescAsContainer.ContainerTypes = UnderlyingDesc.ContainerTypes;
 				OpType = PCG::Private::GetOpType(ReadDescAsContainer, UnderlyingDesc, Flags);
 
-				if (OpType == PCG::Private::EPCGAttributeAccessorOperation::SameType)
+				// Supports conversion for arrays
+				if (OpType != PCG::Private::EPCGAttributeAccessorOperation::Invalid && UnderlyingDesc.IsArray())
 				{
-					if (UnderlyingDesc.IsArray())
-					{
-						TTuple<const void*, int32> InValuesAsArray = {InValues.GetData(), InValues.Num()};
-						return SetRange_Internal(
-							PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsArray>{}, MakeArrayView(&InValuesAsArray, 1)},
-							ReadDescAsContainer,
-							1,
-							Index,
-							Keys,
-							Flags,
-							OpType
-						);
-					}
-					else // if (UnderlyingDesc.IsSet())
-					{
-						TArray<const void*> SetValues;
-						SetValues.Reserve(InValues.Num());
-						Algo::Transform(InValues, SetValues, [](const T& Value) -> const T* { return &Value;});
-						return SetRange_Internal(
-							PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsSet>{}, MakeArrayView(&SetValues, 1)},
-							ReadDescAsContainer,
-							1,
-							Index,
-							Keys,
-							Flags,
-							OpType
-						);
-					}
+					TTuple<const void*, int32> InValuesAsArray = {InValues.GetData(), InValues.Num()};
+					return SetRange_Internal(
+						PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsArray>{}, MakeArrayView(&InValuesAsArray, 1)},
+						ReadDescAsContainer,
+						1,
+						Index,
+						Keys,
+						Flags,
+						OpType
+					);
+				}
+				// @todo_pcg: Add support for conversion for sets
+				else if (OpType == PCG::Private::EPCGAttributeAccessorOperation::SameType && UnderlyingDesc.IsSet())
+				{
+					TArray<const void*> SetValues;
+					SetValues.Reserve(InValues.Num());
+					Algo::Transform(InValues, SetValues, [](const T& Value) -> const T* { return &Value;});
+					return SetRange_Internal(
+						PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsSet>{}, MakeArrayView(&SetValues, 1)},
+						ReadDescAsContainer,
+						1,
+						Index,
+						Keys,
+						Flags,
+						OpType
+					);
 				}
 			}
 
@@ -461,7 +490,7 @@ protected:
 		const FPCGMetadataAttributeDesc& ReadDesc = PCG::Private::GetDefaultAttributeDesc<TArray<T>>();
 		PCG::Private::EPCGAttributeAccessorOperation OpType = PCG::Private::GetOpType(ReadDesc, UnderlyingDesc, Flags);
 		
-		if (OpType != PCG::Private::EPCGAttributeAccessorOperation::SameType)
+		if (OpType == PCG::Private::EPCGAttributeAccessorOperation::Invalid)
 		{
 			return false;
 		}

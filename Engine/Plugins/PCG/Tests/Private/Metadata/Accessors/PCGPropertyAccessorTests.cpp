@@ -225,12 +225,12 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Accesso
 	
 	SECTION("Array of Double Attribute")
 	{		
-		Tester(PCGAttributeTestsCommonHelper::ArrayDoubleTester());
+		Tester(PCGAttributeTestsCommonHelper::ArrayAccessorDoubleTester());
 	}
 	
 	SECTION("Array of FPCGPoint Attribute")
 	{	
-		Tester(PCGAttributeTestsCommonHelper::ArrayFPCGPointTester());
+		Tester(PCGAttributeTestsCommonHelper::ArrayAccessorFPCGPointTester());
 	}
 	
 	SECTION("Set of Double Attribute")
