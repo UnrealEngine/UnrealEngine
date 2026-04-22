@@ -12,6 +12,8 @@ public class ModelContextProtocol : ModuleRules
 			new string[]
 			{
 				"Core",
+				"Analytics",
+				"AnalyticsET",
 				"HTTPServer",
 				"JsonUtilities",
 				"Json"
