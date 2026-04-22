@@ -1341,11 +1341,15 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	bool bTexturesHaveBeenRegenerated = false;
 	ApplySkinSettings(CharacterData.ToSharedRef(), InCharacter->SkinSettings, bForceUseExistingTextures, FinalSkinTextureSet, OutSynthesizedFaceTextures, bTexturesHaveBeenRegenerated);
 
-	// Apply the rest of the material settings
-	ApplyMakeupSettings(CharacterData.ToSharedRef(), InCharacter->MakeupSettings);
-	ApplyEyesSettings(CharacterData.ToSharedRef(), InCharacter->EyesSettings);
-	FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes, InCharacter->ViewportSettings.bAlwaysUseHairCards);
-	FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Teeth);
+	if (InCharacter->SkinSettings.TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
+	{
+		// Apply the rest of the material settings
+		ApplyMakeupSettings(CharacterData.ToSharedRef(), InCharacter->MakeupSettings);
+		ApplyEyesSettings(CharacterData.ToSharedRef(), InCharacter->EyesSettings);
+		FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes, InCharacter->ViewportSettings.bAlwaysUseHairCards);
+		FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Teeth);
+	}
+
 	// If there were existing textures, they should not have been regenerated
 	ensure(!bForceUseExistingTextures || !bTexturesHaveBeenRegenerated);
 
@@ -4428,30 +4432,30 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 		}
 	}
 
-	if (InSkinSettings.TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
+	// If the properties that affect texture synthesis have changed, re-run TS now. Any high
+	// res textures that have been downloaded will be discarded.
+	//
+	// Callers should detect when high res textures will be discarded and prompt the user to
+	// confirm before calling this function.
+	if (bInForceUseExistingTextures
+		|| (InCharacterData->SkinSettings.IsSet()
+			&& InCharacterData->SkinSettings.GetValue().Skin.EqualForTextureSynthesis(InSkinSettings.Skin)))
 	{
-		// If the properties that affect texture synthesis have changed, re-run TS now. Any high
-		// res textures that have been downloaded will be discarded.
-		//
-		// Callers should detect when high res textures will be discarded and prompt the user to
-		// confirm before calling this function.
-		if (bInForceUseExistingTextures
-			|| (InCharacterData->SkinSettings.IsSet()
-				&& InCharacterData->SkinSettings.GetValue().Skin.EqualForTextureSynthesis(InSkinSettings.Skin)))
+		if (InSkinSettings.TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
 		{
 			UpdateSkinTextures(InCharacterData, InSkinSettings.Skin, InFinalSkinTextureSet);
 		}
-		else if (FaceTextureSynthesizer.IsValid())
-		{
-			ApplySkinProperties(InCharacterData, InSkinSettings.Skin, InOutSynthesizedFaceTextures, InFinalSkinTextureSet.Body);
-			bOutTexturesHaveBeenRegenerated = true;
-		}
+	}
+	else if (FaceTextureSynthesizer.IsValid())
+	{
+		ApplySkinProperties(InCharacterData, InSkinSettings.Skin, InOutSynthesizedFaceTextures, InFinalSkinTextureSet.Body);
+		bOutTexturesHaveBeenRegenerated = true;
+	}
 
-		// Apply the skin material parameters to the face and body materials
-		if (/*InCharacterData->HeadMaterials && */InCharacterData->BodyMaterial)
-		{
-			FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(InCharacterData->HeadMaterials, InCharacterData->BodyMaterial, InSkinSettings);
-		}
+	// Apply the skin material parameters to the face and body materials
+	if (/*InCharacterData->HeadMaterials && */InCharacterData->BodyMaterial && InSkinSettings.TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
+	{
+		FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(InCharacterData->HeadMaterials, InCharacterData->BodyMaterial, InSkinSettings);
 	}
 
 	InCharacterData->SkinSettings = InSkinSettings;
@@ -4485,12 +4489,6 @@ void UMetaHumanCharacterEditorSubsystem::ApplyEyesSettings(TSharedRef<FMetaHuman
 {
 	// Store the eye settings in the character data
 	InCharacterData->EyesSettings = InEyesSettings;
-
-	if (InCharacterData->SkinSettings.IsSet()
-		&& !InCharacterData->SkinSettings.GetValue().TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
-	{
-		return;
-	}
 
 	if (!InCharacterData->HeadMaterials.Skin.IsEmpty())
 	{
@@ -4542,12 +4540,6 @@ void UMetaHumanCharacterEditorSubsystem::ApplyMakeupSettings(TNotNull<UMetaHuman
 void UMetaHumanCharacterEditorSubsystem::ApplyMakeupSettings(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterMakeupSettings& InMakeupSettings)
 {
 	InCharacterData->MakeupSettings = InMakeupSettings;
-
-	if (InCharacterData->SkinSettings.IsSet()
-		&& !InCharacterData->SkinSettings.GetValue().TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
-	{
-		return;
-	}
 
 	if (!InCharacterData->HeadMaterials.Skin.IsEmpty())
 	{
