@@ -195,19 +195,17 @@ private:
 		unsigned WriteLockCount = 0;
 		
 		// Constructor is always open because FRWAccessDetector is not transactionally safe.
-		UE_AUTORTFM_ALWAYS_OPEN
-		FState() = default;
+		AUTORTFM_OPEN FState() = default;
 		
 		// Destructor is always open because FRWAccessDetector is not transactionally safe.
-		UE_AUTORTFM_ALWAYS_OPEN
-		~FState()
+		AUTORTFM_OPEN ~FState()
 		{
 			ensure(0 == ReadLockCount);
 			ensure(0 == WriteLockCount);
 		}
 	};
 
-	UE_AUTORTFM_NOAUTORTFM static void ReleaseAccess(TSharedPtr<FState> State)
+	AUTORTFM_DISABLE static void ReleaseAccess(TSharedPtr<FState> State)
 	{
 		if (0 < State->ReadLockCount)
 		{

@@ -1772,7 +1772,6 @@ void FAutomationTestBase::ClearExecutionInfo()
 	ExecutionInfo.Clear();
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FAutomationTestBase::AddError(const FString& InError, int32 StackOffset)
 {
 	if( !IsExpectedMessage(InError, ELogVerbosity::Warning))
@@ -1782,7 +1781,6 @@ void FAutomationTestBase::AddError(const FString& InError, int32 StackOffset)
 	}
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 bool FAutomationTestBase::AddErrorIfFalse(bool bCondition, const FString& InError, int32 StackOffset)
 {
 	if (!bCondition)
@@ -1792,7 +1790,6 @@ bool FAutomationTestBase::AddErrorIfFalse(bool bCondition, const FString& InErro
 	return bCondition;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FAutomationTestBase::AddWarning( const FString& InWarning, int32 StackOffset )
 {
 	if ( !IsExpectedMessage(InWarning, ELogVerbosity::Warning))
@@ -1802,7 +1799,6 @@ void FAutomationTestBase::AddWarning( const FString& InWarning, int32 StackOffse
 	}
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FAutomationTestBase::AddInfo( const FString& InLogItem, int32 StackOffset, bool bCaptureStack )
 {
 	if ( !IsExpectedMessage(InLogItem, ELogVerbosity::Display))
@@ -1812,21 +1808,18 @@ void FAutomationTestBase::AddInfo( const FString& InLogItem, int32 StackOffset, 
 	}
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FAutomationTestBase::AddAnalyticsItem(const FString& InAnalyticsItem)
 {
 	UE::TWriteScopeLock Lock(ActionCS);
 	ExecutionInfo.AnalyticsItems.Add(InAnalyticsItem);
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FAutomationTestBase::AddTelemetryData(const FString& DataPoint, double Measurement, const FString& Context)
 {
 	UE::TWriteScopeLock Lock(ActionCS);
 	ExecutionInfo.TelemetryItems.Add(FAutomationTelemetryData(DataPoint, Measurement, Context));
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FAutomationTestBase::AddTelemetryData(const TMap <FString, double>& ValuePairs, const FString& Context)
 {
 	UE::TWriteScopeLock Lock(ActionCS);
@@ -1841,7 +1834,6 @@ void FAutomationTestBase::SetTelemetryStorage(const FString& StorageName)
 	ExecutionInfo.TelemetryStorage = StorageName;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FAutomationTestBase::AddEvent(const FAutomationEvent& InEvent, int32 StackOffset, bool bCaptureStack)
 {
 	ELogVerbosity::Type LogType = ELogVerbosity::Display;

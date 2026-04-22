@@ -789,7 +789,7 @@ private:
 
 	/** Delete all of the inner ConfigFiles, for destruction or preparing to re-read
 	 */
-	void Cleanup();
+	AUTORTFM_OPEN void Cleanup();
 
 	void Shrink();
 

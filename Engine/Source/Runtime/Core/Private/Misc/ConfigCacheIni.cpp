@@ -1500,7 +1500,7 @@ FConfigFile& FConfigFile::operator=(FConfigFile&& Other)
 	return *this;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN void FConfigFile::Cleanup()
+void FConfigFile::Cleanup()
 {
 	Empty();
 }

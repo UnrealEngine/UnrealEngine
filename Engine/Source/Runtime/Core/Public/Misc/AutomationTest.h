@@ -1693,7 +1693,7 @@ public:
 	 *
 	 * @param	InError	Error message to add to this test
 	 */
-	CORE_API virtual void AddError( const FString& InError, int32 StackOffset = 0 );
+	AUTORTFM_OPEN CORE_API virtual void AddError( const FString& InError, int32 StackOffset = 0 );
 
 	/**
 	 * Adds an error message to this test if the condition is false
@@ -1702,35 +1702,35 @@ public:
 	 * @param   InError	   Error message to add to this test
 	 * @return	False if there was an error
 	 */
-	CORE_API virtual bool AddErrorIfFalse( bool bCondition, const FString& InError, int32 StackOffset = 0 );
+	AUTORTFM_OPEN CORE_API virtual bool AddErrorIfFalse( bool bCondition, const FString& InError, int32 StackOffset = 0 );
 
 	/**
 	 * Adds a warning to this test
 	 *
 	 * @param	InWarning	Warning message to add to this test
 	 */
-	CORE_API virtual void AddWarning( const FString& InWarning, int32 StackOffset = 0);
+	AUTORTFM_OPEN CORE_API virtual void AddWarning( const FString& InWarning, int32 StackOffset = 0);
 
 	/**
 	 * Adds a log item to this test
 	 *
 	 * @param	InLogItem	Log item to add to this test
 	 */
-	CORE_API virtual void AddInfo( const FString& InLogItem, int32 StackOffset = 0, bool bCaptureStack = false);
+	AUTORTFM_OPEN CORE_API virtual void AddInfo( const FString& InLogItem, int32 StackOffset = 0, bool bCaptureStack = false);
 
 	/**
 	 * Adds an automation event directly into the execution log.
 	 *
 	 * @param	InLogItem	Log item to add to this test
 	 */
-	CORE_API virtual void AddEvent(const FAutomationEvent& InEvent, int32 StackOffset = 0, bool bCaptureStack = false);
+	AUTORTFM_OPEN CORE_API virtual void AddEvent(const FAutomationEvent& InEvent, int32 StackOffset = 0, bool bCaptureStack = false);
 
 	/**
 	 * Adds a analytics string to parse later
 	 *
 	 * @param	InLogItem	Log item to add to this test
 	 */
-	CORE_API virtual void AddAnalyticsItem(const FString& InAnalyticsItem);
+	AUTORTFM_OPEN CORE_API virtual void AddAnalyticsItem(const FString& InAnalyticsItem);
 
 	/**
 	 * Adds a telemetry data point measurement
@@ -1739,7 +1739,7 @@ public:
 	 * @param	Measurement	Value to associate to the data point
 	 * @param	Context		optional context associated with the data point
 	 */
-	CORE_API virtual void AddTelemetryData(const FString& DataPoint, double Measurement, const FString& Context = TEXT(""));
+	AUTORTFM_OPEN CORE_API virtual void AddTelemetryData(const FString& DataPoint, double Measurement, const FString& Context = TEXT(""));
 
 	/**
 	 * Adds several telemetry data point measurements
@@ -1747,7 +1747,7 @@ public:
 	 * @param	ValuePairs	value pair of Name and Measurement of several Data points
 	 * @param	Context		optional context associated with the data point
 	 */
-	CORE_API virtual void AddTelemetryData(const TMap<FString, double>& ValuePairs, const FString& Context = TEXT(""));
+	AUTORTFM_OPEN CORE_API virtual void AddTelemetryData(const TMap<FString, double>& ValuePairs, const FString& Context = TEXT(""));
 
 	/**
 	 * Set telemetry storage name
