@@ -3308,6 +3308,40 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalLocationFrameAttributesFr
 		RelativeTime);
 }
 
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalRotationFrameAttribute(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 BoneIndex, const float RelativeTime)
+{
+	FAnimDatabaseFrameAttribute OutFrameAttribute;
+
+	MakeBoneGlobalFrameAttributesFromArrayViews(
+		{}, MakeArrayView(&OutFrameAttribute, 1), {},
+		{}, {}, {},
+		Database,
+		FrameRanges,
+		{}, { BoneIndex }, {},
+		{}, {}, {},
+		RelativeTime);
+
+	return OutFrameAttribute;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalRotationFrameAttributeFromName(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName BoneName, const float RelativeTime)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeBoneGlobalRotationFrameAttributeFromName: Database is nullptr.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	const int32 BoneIdx = Database->FindBoneIndex(BoneName);
+	if (BoneIdx == INDEX_NONE)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeBoneGlobalRotationFrameAttributeFromName: Bone {Name} not found.", *BoneName.ToString());
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	return MakeBoneGlobalRotationFrameAttribute(Database, FrameRanges, BoneIdx, RelativeTime);
+}
+
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalDirectionFrameAttribute(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 BoneIndex, const FVector LocalDirection, const float RelativeTime)
 {
 	FAnimDatabaseFrameAttribute OutFrameAttribute;
@@ -3435,6 +3469,40 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalLi
 	}
 
 	return MakeBoneGlobalLinearVelocityFrameAttribute(Database, FrameRanges, BoneIdx, RelativeTime);
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalAngularVelocityFrameAttribute(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 BoneIndex, const float RelativeTime)
+{
+	FAnimDatabaseFrameAttribute OutFrameAttribute;
+
+	MakeBoneGlobalFrameAttributesFromArrayViews(
+		{}, {}, {},
+		{}, MakeArrayView(&OutFrameAttribute, 1), {},
+		Database,
+		FrameRanges,
+		{}, {}, {},
+		{}, { BoneIndex }, {},
+		RelativeTime);
+
+	return OutFrameAttribute;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalAngularVelocityFrameAttributeFromName(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName BoneName, const float RelativeTime)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeBoneGlobalAngularVelocityFrameAttributeFromName: Database is nullptr.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	const int32 BoneIdx = Database->FindBoneIndex(BoneName);
+	if (BoneIdx == INDEX_NONE)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeBoneGlobalAngularVelocityFrameAttributeFromName: Bone {Name} not found.", *BoneName.ToString());
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	return MakeBoneGlobalAngularVelocityFrameAttribute(Database, FrameRanges, BoneIdx, RelativeTime);
 }
 
 void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalLocationAndLinearVelocityFrameAttribute(FAnimDatabaseFrameAttribute& OutLocationFrameAttribute, FAnimDatabaseFrameAttribute& OutLinearVelocityFrameAttribute, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 BoneIndex, const float RelativeTime)
@@ -10466,6 +10534,13 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_BoneRelativeTran
 	TArray<FAnimDatabaseFrameAttribute, TInlineAllocator<2>> BoneTransforms; BoneTransforms.SetNum(2);
 	UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalTransformFrameAttributesFromNamesArrayView(BoneTransforms, Database, FrameRanges, { BoneName, RelativeBoneName });
 	return UAnimDatabaseFrameAttributeLibrary::FrameAttributeDivide(BoneTransforms[0], BoneTransforms[1]);
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_BoneRelativeAngularVelocity::MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	const FAnimDatabaseFrameAttribute RelativeRotation = UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalRotationFrameAttributeFromName(Database, FrameRanges, RelativeBoneName);
+	const FAnimDatabaseFrameAttribute AngularVelocity = UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalAngularVelocityFrameAttributeFromName(Database, FrameRanges, BoneName);
+	return UAnimDatabaseFrameAttributeLibrary::FrameAttributeUnrotate(RelativeRotation, AngularVelocity);
 }
 
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_BoneGlobalLocation::MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
