@@ -39,6 +39,7 @@ namespace UE::StateTree::Delegates::Private
 	FOnStateTreeAssetLoaded OnStateTreeAssetLoaded;
 #if WITH_EDITOR
 	FOnCompileIfChanged OnCompileIfChanged;
+	FOnStateTreeMarkedDirty OnStateTreeMarkedAsModified;
 	FOnStateTreeRequestAssetRegistryTags OnRequestAssetRegistryTags;
 	FOnAppendToClassSchema OnAppendToClassSchema;
 	FOnStateTreeAssetLoaded OnPreCookStateTreeAsset;

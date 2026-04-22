@@ -44,11 +44,12 @@ FAutoConsoleVariableRef CVarEnableCompileSynchronouslyInPIESession(
 	TEXT("Any new asset will be compile synchronously event is async was requested.")
 );
 
-bool bEnableCompileAllIfChangedOnBeginPIE = true;
+bool bEnableCompileAllIfChangedOnBeginPIE = false;
 FAutoConsoleVariableRef CVarEnableCompileAllIfChangedOnBeginPIE(
 	TEXT("StateTree.Compiler.EnableCompileAllIfChangedOnBeginPIE"),
 	bEnableCompileAllIfChangedOnBeginPIE,
-	TEXT("When PIE starts, compile all state tree asset (if needed).\n")
+	TEXT("When PIE starts, compile all state tree asset (if needed).")
+	TEXT(" They should be added automatically. Use this setting for backward compatibility.\n")
 );
 
 int32 NumberOfQueuedCompilationPerBatch = 1;
@@ -219,6 +220,7 @@ public:
 	FCompilerManagerImpl(const FCompilerManagerImpl&) = delete;
 	FCompilerManagerImpl& operator=(const FCompilerManagerImpl&) = delete;
 
+	void MarkAsModified(TNotNull<UStateTree*> InStateTree);
 	void QueueForCompilation(TNotNull<UStateTree*> InStateTree);
 	void FlushCompilationQueue();
 
@@ -288,6 +290,7 @@ private:
 	using FDirtyAssetArray = TArray<TObjectKey<UStateTree>, TInlineAllocator<4>>;
 	FCriticalSection QueueLock;
 	FDirtyAssetArray DirtyAssets_AnyThread;
+	TSet<TObjectKey<UStateTree>> DirtyStateTrees_AnyThread;
 	bool bPushedBatchOnGameThread_AnyThread = false;
 	std::atomic<bool> bCompileWithQueueInProgress_AnyThread = false;
 
@@ -605,7 +608,7 @@ void FCompilerManagerImpl::CompileStateTree_AnyThread(TNotNull<UStateTree*> Stat
 		Log.DumpToLog(StateTree, LogStateTreeEditor);
 	}
 
-
+	DirtyStateTrees_AnyThread.Remove(TObjectKey<UStateTree>(StateTree));
 	if (IsInGameThread())
 	{
 		UE::StateTree::Delegates::OnPostCompile.Broadcast(*StateTree);
@@ -742,19 +745,56 @@ void FCompilerManagerImpl::HandleStateTreeCooking(TNotNull<UStateTree*> StateTre
 	}
 }
 
+void FCompilerManagerImpl::MarkAsModified(TNotNull<UStateTree*> InStateTree)
+{
+	check(IsInGameThread());
+
+	UE::TScopeLock _(QueueLock);
+	DirtyStateTrees_AnyThread.Add(TObjectKey<UStateTree>(InStateTree));
+}
+
 void FCompilerManagerImpl::HandlePreBeginPIE(const bool bIsSimulating)
 {
-	bCanQueueCompilation = !Private::bEnableForceCompileSynchronouslyInPIESession;
-	FlushCompilationQueue();
+	check(IsInGameThread());
+
+	TArray<TNotNull<UStateTree*>> DirtyStateTrees;
+	{
+		UE::TScopeLock _(QueueLock);
+		if (Private::bEnableCompileAllIfChangedOnBeginPIE)
+		{
+			DirtyStateTrees.Reserve(DirtyStateTrees_AnyThread.Num());
+			for (const TObjectKey<UStateTree>& StateTreeKey : DirtyStateTrees_AnyThread)
+			{
+				if (UStateTree* StateTree = StateTreeKey.ResolveObjectPtr())
+				{
+					check(!StateTree->HasAnyFlags(RF_ClassDefaultObject));
+					DirtyStateTrees.Add(StateTree);
+				}
+			}
+		}
+		DirtyStateTrees_AnyThread.Reset();
+	}
 
 	if (Private::bEnableCompileAllIfChangedOnBeginPIE)
 	{
 		for (TObjectIterator<UStateTree> It; It; ++It)
 		{
 			check(!It->HasAnyFlags(RF_ClassDefaultObject));
-			CompileIfNeededSynchronously(*It);
+			if (It->IsEditorDataDirty())
+			{
+				DirtyStateTrees.Add(*It);
+			}
 		}
 	}
+
+	// Add all dirty StateTrees to the compilation queue. It will respect the compilation order base on the dependencies between StateTree assets.
+	for (TNotNull<UStateTree*> StateTree : DirtyStateTrees)
+	{
+		QueueForCompilation(StateTree);
+	}
+
+	bCanQueueCompilation = !Private::bEnableForceCompileSynchronouslyInPIESession;
+	FlushCompilationQueue();
 }
 
 void FCompilerManagerImpl::HandleEndPIE(const bool bIsSimulating)
@@ -764,6 +804,21 @@ void FCompilerManagerImpl::HandleEndPIE(const bool bIsSimulating)
 
 void FCompilerManagerImpl::HandleObjectsReinstanced(const FReplacementObjectMap& ObjectMap)
 {
+	// When a Blueprint used by a StateTree is recompiled, the object is reinstanced. All instances including the one in the compiled StateTree asset.
+	// There are three scenarios to handle:
+	//
+	// 1. Blueprint Graph changed: If the StateTree is not running, then there is nothing to do.
+	//    If there is a running StateTree instance that use the Blueprint, the runtime behavior is undefined depending on
+	//    what was modified but usually fine. This will be fixed the next time the StateTree starts.
+	//
+	// 2. Memory layout changed:The bindings may have sources or targets that are no longer valid, or their memory locations have changed.
+	//    We must link to get the latest memory locations.
+	//
+	// 3. Special flags changed: Some Blueprint flags are checked during Link(), and some are checked on node PostLoad()
+	//    or Compile() overrides. If a special flag changed on a StateTree node or a Tick event was added to a
+	//    StateTreeBlueprintTask, there is currently no way to detect that. The StateTree will have undefined behavior:
+	//    it may not tick or may tick incorrectly. This will be fixed the next time the asset is loaded.
+
 	if (ObjectMap.IsEmpty())
 	{
 		return;
@@ -892,6 +947,8 @@ void FCompilerManagerImpl::HandleObjectsReinstanced(const FReplacementObjectMap&
 
 void FCompilerManagerImpl::HandleUserDefinedStructReinstanced(const UUserDefinedStruct& UserDefinedStruct)
 {
+	// UserDefinedStructs don't significantly affect StateTree compilation semantics. We only need to relink
+	// if the memory layout changed to update binding memory locations.
 	TSet<const UStruct*> Structs;
 	Structs.Add(&UserDefinedStruct);
 
@@ -1217,6 +1274,14 @@ void FCompilerManager::CacheEditorBindingExternalDependencies(TNotNull<UStateTre
 	if (ensureMsgf(Private::CompilerManagerImpl.IsValid(), TEXT("Can't compile the asset when the module is not available.")))
 	{
 		return Private::CompilerManagerImpl->CacheEditorBindingExternalDependencies(EditorData);
+	}
+}
+
+void FCompilerManager::MarkAsModified(TNotNull<UStateTree*> StateTree)
+{
+	if (Private::CompilerManagerImpl.IsValid())
+	{
+		Private::CompilerManagerImpl->MarkAsModified(StateTree);
 	}
 }
 } // UE::StateTree::Compiler
