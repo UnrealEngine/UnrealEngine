@@ -152,6 +152,7 @@ private:
 	
 	void HandleSandboxesChanged(const FileSandboxCore::FRepositoryChangedEvent&) const { OnKnownSandboxesChangedDelegate.Broadcast(); }
 	void HandleMetaDataChanged(const FString&) const { OnKnownSandboxesChangedDelegate.Broadcast(); }
+	void HandleCustomDirectoryChanged() const { OnKnownSandboxesChangedDelegate.Broadcast(); }
 
 	void HandleLoadSandbox(FileSandboxCore::ISandboxInstance& InInstance);
 	void HandleLeaveSandbox();
