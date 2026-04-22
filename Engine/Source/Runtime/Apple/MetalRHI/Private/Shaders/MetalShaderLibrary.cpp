@@ -33,9 +33,9 @@ static void ReleaseLibraryMemory(FMetalShaderLibrary::FShaderLibDataOwner* Libra
 }
 
 FMetalShaderLibrary::FLazyMetalLib::FLazyMetalLib(FString FilePath, TUniquePtr<FShaderLibDataOwner> Data)
-	: FilePath(MoveTemp(FilePath))
-	, Data(MoveTemp(Data))
-{
+	: Data(MoveTemp(Data))
+	, FilePath(MoveTemp(FilePath))
+:
 }
 
 FMetalShaderLibrary::FLazyMetalLib::~FLazyMetalLib()
