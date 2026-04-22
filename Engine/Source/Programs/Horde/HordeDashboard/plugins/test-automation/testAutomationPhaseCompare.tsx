@@ -36,11 +36,12 @@ export const PhaseComparisonPane: React.FC<{ test: TestNameRef, meta?: MetadataR
     handler.subscribeToPhaseQueryLoading();
     handler.subscribeToSubPhaseQueryLoading();
     handler.subscribeToSubQueryLoading();
+    handler.subscribeToQueryLoading();
 
     comparisonContext.setStreamId(comparisonContext.streamId ?? streamId);
     const streamStatus = useMemo(
         () => !!comparisonContext.streamId? handler.getStatusStream(comparisonContext.streamId) : undefined
-        , [comparisonContext.streamId, handler.subQueryLoading]);
+        , [comparisonContext.streamId, handler.subQueryLoading, handler.queryLoading]);
     const phaseSessionMetaStatus = useMemo(
         () => new Map(streamStatus?.tests.get(test)?.sessions.entries().filter(([_, status]) => status.phaseHistories.get(phaseKey)?.length ?? 0 > 0))
         , [test, phaseKey, handler.phaseQueryLoading, handler.subPhaseQueryLoading, streamStatus]);
@@ -320,11 +321,11 @@ export const PhaseComparisonPane: React.FC<{ test: TestNameRef, meta?: MetadataR
                 {!!comparisonContext.testSessionId && !!comparisonContext.phaseStatus &&
                     <PhaseEventsPane phase={comparisonContext.phaseStatus}/>
                 }
-                {!comparisonContext.phaseStatus && comparisonContext.isLoadingPhase &&
+                {!comparisonContext.phaseStatus && (comparisonContext.isLoadingPhase || handler.queryLoading) &&
                     <Stack horizontalAlign='center' style={{ padding: 12}} grow>
                         <Spinner size={SpinnerSize.medium} />
                     </Stack>
                 }
-                {!comparisonContext.isLoadingPhase && !options.length &&  <Stack horizontalAlign='center' style={{ padding: 12}} grow><Text>No phase matched in session history</Text></Stack>}
+                {!comparisonContext.isLoadingPhase && !handler.queryLoading && !options.length &&  <Stack horizontalAlign='center' style={{ padding: 12}} grow><Text>No phase matched in session history</Text></Stack>}
             </Stack>
 });

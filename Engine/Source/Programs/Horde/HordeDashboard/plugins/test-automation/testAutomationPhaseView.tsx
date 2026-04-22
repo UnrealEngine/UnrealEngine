@@ -28,7 +28,7 @@ const PhaseHistoryPane: React.FC<{ test: TestNameRef, meta?: MetadataRef, phaseK
                     <FontIcon style={{ fontSize: 15 }} iconName="Timeline" />
                 </Stack>
                 {(!metaStatus || !sessionId) &&
-                    <Stack style={{ marginLeft: 10,marginBottom: 21}}>
+                    <Stack style={{ marginLeft: 10, marginBottom: 21 }}>
                         {handler.queryLoading ?
                             <Stack horizontal verticalAlign="center" tokens={{childrenGap: 6}}><Spinner size={SpinnerSize.small} /><Text>Loading...</Text></Stack>
                             : <Text>No history available for this phase (for preflight, open the compare view)</Text>
@@ -60,49 +60,48 @@ const PhaseHistoryPane: React.FC<{ test: TestNameRef, meta?: MetadataRef, phaseK
 }));
 
 const TestPhaseExpandPane: React.FC<{ phase: TestPhaseStatus, onEventsLoaded?: (events: EventEntry[]) => void, handler: TestDataHandler }> = memo(observer(({ phase, onEventsLoaded, handler }) => {
-    const [sessionId, setSessionId] = useState<string | undefined>();
+    const [loadingPhaseSession, setLoadingPhaseSession] = useState<boolean>(false);
     const [comparison, setComparison] = useState<boolean>(comparisonContext.isEnable);
 
     useEffect(() => {
         // query phase data
-        setSessionId(undefined);
-        handler.queryPhaseSessions([phase], phase.testSession?.streamId ?? handler.stream!).then(() => {
-            if (!comparisonContext.isEnable) {
-                // if no phase session associated with this phase in history, it should be a preflight.
-                // we are going to prefill the commitId in the comparison context with the preflight base commit id.
-                comparisonContext.commitId = !phase.session ? phase.commitId : undefined;
-            }
-            setComparison(comparisonContext.isEnable);
-            setSessionId(phase.session?.id ?? "");
-        });
-    }, [phase, phase.testSession]);
+        if (!handler.queryLoading) {
+            setLoadingPhaseSession(true);
+            handler.queryPhaseSessions([phase], phase.testSession?.streamId ?? handler.stream!).then(() => {
+                if (!comparisonContext.isEnable) {
+                    // if no phase session associated with this phase in history, it should be a preflight.
+                    // we are going to prefill the commitId in the comparison context with the preflight base commit id.
+                    comparisonContext.commitId = !phase.session ? phase.commitId : undefined;
+                }
+                setComparison(comparisonContext.isEnable);
+                setLoadingPhaseSession(false);
+            });
+        }
+    }, [phase, phase.testSession, handler.queryLoading]);
 
     return <Stack style={{overflow: 'hidden'}} grow>
-                {sessionId === undefined &&
-                    <Stack horizontalAlign='center' style={{ padding: 12}} tokens={{ childrenGap: 10 }}>
-                        <Text style={styles.textSmall}>Loading Data</Text>
-                        <Spinner size={SpinnerSize.medium} />
-                    </Stack>
-                }
-                {sessionId !== undefined &&
-                    <Stack style={{margin: 3, overflow: 'hidden', height: comparison? '47%' : 'auto'}} grow>
-                        { !!phase.test && <PhaseHistoryPane
-                                                test={phase.test}
-                                                streamId={phase.testSession?.streamId ?? handler.stream}
-                                                meta={phase.testMetadata}
-                                                sessionId={phase.session?.id}
-                                                phaseKey={phase.key}
-                                                handler={handler}
-                                                onClickCompare={() => {
-                                                    if (comparison) { comparisonContext.reset() }
-                                                        else { comparisonContext.setEnable() }
-                                                    setComparison(!comparison)
-                                                }}
-                                            /> }
-                        <PhaseEventsPane phase={phase} onEventsLoaded={onEventsLoaded}/>
-                    </Stack>
-                }
-                {comparison && sessionId !== undefined && !!phase.test && 
+                <Stack style={{margin: 3, overflow: 'hidden', height: comparison? '47%' : 'auto'}} grow>
+                    { (loadingPhaseSession || handler.queryLoading) &&
+                        <Stack horizontal verticalAlign='center' style={{ marginLeft: 53, paddingBottom: 21, height: 50 }} tokens={{ childrenGap: 6 }}>
+                            <Spinner size={SpinnerSize.small} /><Text>Loading...</Text>
+                        </Stack>
+                    }
+                    { !loadingPhaseSession && !handler.queryLoading && !!phase.test && <PhaseHistoryPane
+                            test={phase.test}
+                            streamId={phase.testSession?.streamId ?? handler.stream}
+                            meta={phase.testMetadata}
+                            sessionId={phase.session?.id}
+                            phaseKey={phase.key}
+                            handler={handler}
+                            onClickCompare={() => {
+                                if (comparison) { comparisonContext.reset() }
+                                    else { comparisonContext.setEnable() }
+                                setComparison(!comparison)
+                            }}
+                        /> }
+                    <PhaseEventsPane phase={phase} onEventsLoaded={onEventsLoaded}/>
+                </Stack>
+                {comparison && !!phase.test && 
                     <Stack style={{margin: 3, overflow: 'hidden', height: '53%'}} grow>
                         <PhaseComparisonPane
                             test={phase.test}
