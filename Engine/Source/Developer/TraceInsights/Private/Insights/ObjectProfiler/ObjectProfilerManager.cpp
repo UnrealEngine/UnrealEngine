@@ -2,6 +2,7 @@
 
 #include "ObjectProfilerManager.h"
 
+#include "Framework/Docking/TabManager.h"
 #include "HAL/IConsoleManager.h"
 #include "MessageLogModule.h"
 #include "Modules/ModuleManager.h"
@@ -159,6 +160,14 @@ void FObjectProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsMo
 	if (!bIsTabRegistered && bShouldRegister)
 	{
 		bIsTabRegistered = true;
+		ETabSpawnerMenuType::Type MenuType = ETabSpawnerMenuType::Enabled;
+		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Insights.EnableUEFNMode")))
+		{
+			if (CVar->GetBool())
+			{
+				MenuType = ETabSpawnerMenuType::Hidden;
+			}
+		}
 		const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(MajorTabId);
 		if (Config.bIsAvailable)
 		{
@@ -168,10 +177,14 @@ void FObjectProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsMo
 					FCanSpawnTab::CreateRaw(this, &FObjectProfilerManager::CanSpawnTab))
 				.SetDisplayName(Config.TabLabel.IsSet() ? Config.TabLabel.GetValue() : LOCTEXT("ObjectProfilerTabTitle", "Object Insights"))
 				.SetTooltipText(Config.TabTooltip.IsSet() ? Config.TabTooltip.GetValue() : LOCTEXT("ObjectProfilerTooltipText", "Open the Object Insights tab."))
-				.SetIcon(Config.TabIcon.IsSet() ? Config.TabIcon.GetValue() : FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ObjectProfiler"));
+				.SetIcon(Config.TabIcon.IsSet() ? Config.TabIcon.GetValue() : FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ObjectProfiler"))
+				.SetMenuType(MenuType);
 
-			TSharedRef<FWorkspaceItem> Group = Config.WorkspaceGroup.IsValid() ? Config.WorkspaceGroup.ToSharedRef() : FInsightsManager::Get()->GetInsightsMenuBuilder()->GetInsightsToolsGroup();
-			TabSpawnerEntry.SetGroup(Group);
+			if (MenuType != ETabSpawnerMenuType::Hidden)
+			{
+				TSharedRef<FWorkspaceItem> Group = Config.WorkspaceGroup.IsValid() ? Config.WorkspaceGroup.ToSharedRef() : FInsightsManager::Get()->GetInsightsMenuBuilder()->GetInsightsToolsGroup();
+				TabSpawnerEntry.SetGroup(Group);
+			}
 		}
 	}
 }
