@@ -244,7 +244,7 @@ void SMorphTargetManager::Construct(const FArguments& InArgs)
 {
 	using namespace MorphTargetManagerLocal;
 
-	WeakDataSource = InArgs._DataSource.GetInterface();
+	WeakDataSource = InArgs._DataSource;
 
 	BindCommands();
 	
