@@ -652,13 +652,13 @@ FTAAOutputs AddTemporalAAPass(
 
 		if (Inputs.bDownsample)
 		{
+			check(bIsComputePass);
 			if (Inputs.DownsampleRenderTarget)
 			{
 				Outputs.DownsampledSceneColor = Inputs.DownsampleRenderTarget;
 			}
 			else
 			{
-				check(bIsComputePass);
 				const FRDGTextureDesc HalfResSceneColorDesc = FRDGTextureDesc::Create2D(
 					SceneColorDesc.Extent / 2,
 					Inputs.DownsampleOverrideFormat != PF_Unknown ? Inputs.DownsampleOverrideFormat : Inputs.SceneColorInput->Desc.Format,
