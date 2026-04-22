@@ -2,9 +2,7 @@
 
 #include "MetaHumanCharacterEditorMeshTargetContourMechanic.h"
 
-#include "ContextObjectStore.h"
 #include "InteractiveToolManager.h"
-#include "InteractiveToolObjects.h"
 #include "LandmarkConfigIdentityHelper.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
@@ -383,31 +381,43 @@ bool UMeshTargetContourMechanic::TrackFaceFromSceneComponent(const FVector& InMe
 	
 	const FIntPoint ImageSize = GetImageSize();
 	UTextureRenderTarget2D* RenderTarget = SceneCaptureComponent->TextureTarget;
-	if (RenderTarget)
+	if (RenderTarget && ImageSize.X > 0 && ImageSize.Y > 0)
 	{
 		RenderTarget->InitAutoFormat(ImageSize.X, ImageSize.Y);
 		RenderTarget->UpdateResourceImmediate(false);
 	}
 	
 	// Hide character from scene capture
+	TScriptInterface<IMetaHumanCharacterEditorActorInterface> MetaHumanCharacterActor = nullptr;
 	if (const TSharedRef<FMetaHumanCharacterEditorData>* EditorData = UMetaHumanCharacterEditorSubsystem::Get()->GetMetaHumanCharacterEditorData(MetaHumanCharacter))
 	{
 		for (TWeakInterfacePtr<IMetaHumanCharacterEditorActorInterface> CharacterActor : (*EditorData)->CharacterActorList)
 		{
 			if (CharacterActor.IsValid())
 			{
-				TScriptInterface<IMetaHumanCharacterEditorActorInterface> MetaHumanCharacterActor = CharacterActor.ToScriptInterface();
-				const USkeletalMeshComponent* FaceSkelMeshComponent = MetaHumanCharacterActor->GetFaceComponent();
-				const USkeletalMeshComponent* BodySkelMeshComponent = MetaHumanCharacterActor->GetBodyComponent();
-
-				SceneCaptureComponent->HideComponent(const_cast<USkeletalMeshComponent*>(FaceSkelMeshComponent));
-				SceneCaptureComponent->HideComponent(const_cast<USkeletalMeshComponent*>(BodySkelMeshComponent));
+				MetaHumanCharacterActor = CharacterActor.ToScriptInterface();
 			}
 		}
 	}
 
-	// Capture the scene
+	if (MetaHumanCharacterActor)
+	{
+		const USkeletalMeshComponent* FaceSkelMeshComponent = MetaHumanCharacterActor->GetFaceComponent();
+		const USkeletalMeshComponent* BodySkelMeshComponent = MetaHumanCharacterActor->GetBodyComponent();
+
+		SceneCaptureComponent->HideComponent(const_cast<USkeletalMeshComponent*>(FaceSkelMeshComponent));
+		SceneCaptureComponent->HideComponent(const_cast<USkeletalMeshComponent*>(BodySkelMeshComponent));
+		MetaHumanCharacterActor->SetHairVisibilityState(EMetaHumanHairVisibilityState::Hidden);
+		MetaHumanCharacterActor->SetClothingVisibilityState(EMetaHumanClothingVisibilityState::Hidden);
+	}
+
 	SceneCaptureComponent->CaptureScene();
+
+	if (MetaHumanCharacterActor)
+	{
+		MetaHumanCharacterActor->SetHairVisibilityState(EMetaHumanHairVisibilityState::Shown);
+		MetaHumanCharacterActor->SetClothingVisibilityState(EMetaHumanClothingVisibilityState::Shown);
+	}
 
 	// Read render target and track landmarks
 	TArray<FColor> ImageToTrack;
@@ -479,7 +489,7 @@ void UMeshTargetContourMechanic::ProjectTo3DPoints()
 	UGameplayStatics::GetViewProjectionMatrix(CapturedViewInfo, ViewMatrix, ProjectionMatrix, ViewProjectionMatrix);
 	FMatrix InvViewProjMatrix = ViewProjectionMatrix.Inverse();
 
-	const FIntPoint ImageSize = RestoredTrackerImage ? RestoredTrackerImageSize: GetImageSize();
+	const FIntPoint ImageSize = RestoredTrackerImage ? RestoredTrackerImageSize : GetImageSize();
 	
 	for (TPair<FString, TArray<FVector2D>> TrackingContour : TrackingContours)
 	{
