@@ -6,6 +6,14 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCharacterSkin)
 
+bool FMetaHumanCharacterSkinProperties::EqualForTextureSynthesis(const FMetaHumanCharacterSkinProperties& InOther) const
+{
+	return U == InOther.U &&
+		V == InOther.V &&
+		FaceTextureIndex == InOther.FaceTextureIndex &&
+		BodyTextureIndex == InOther.BodyTextureIndex;
+}
+
 bool FMetaHumanCharacterSkinProperties::operator==(const FMetaHumanCharacterSkinProperties& InOther) const
 {
 	return U == InOther.U &&
