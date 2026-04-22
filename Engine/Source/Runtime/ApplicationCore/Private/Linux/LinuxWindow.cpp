@@ -175,7 +175,6 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 	{
 		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_UTILITY_BOOLEAN, true );
 		SDL_SetPointerProperty( Props, SDL_PROP_WINDOW_CREATE_PARENT_POINTER, InParent->GetHWnd() );
-		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_FOCUSABLE_BOOLEAN, false );
 		bIsNotificationWindow = true;
 		UE_LOGF(LogLinuxWindowType, Verbose, "*** New Window is a Notification Window ***");
 	}
@@ -591,13 +590,28 @@ void FLinuxWindow::GetParentRelativeOffset(SDL_PropertiesID Props, SDL_Window* S
 /** Native windows should implement MoveWindowTo by relocating the platform-specific window to (X,Y). */
 void FLinuxWindow::MoveWindowTo( int32 X, int32 Y )
 {
-	// On Wayland, toplevel windows are positioned by the compositor — force position to (0,0)
-	// so that SDL's cached position matches the parent-relative coordinate system that
-	// popup positioners expect.
+	// Wayland: the compositor owns toplevel placement and the client cannot honor
+	// the requested coordinates. Force SDL's origin to (0,0) and sync Slate's
+	// cached screen position to match — Slate and SDL must agree on the origin
+	// for two reasons: child popup positioners compute offsets relative to their
+	// parent toplevel's origin, and pointer hit-testing compares cursor coords
+	// (which SDL reports as surface-local + origin) against the cached window
+	// rect in IsScreenspaceMouseWithin.
 	if (FLinuxPlatformApplicationMisc::IsUsingWayland() &&
 		!(SDL_GetWindowFlags(HWnd) & (SDL_WINDOW_POPUP_MENU | SDL_WINDOW_TOOLTIP)))
 	{
 		SDL_SetWindowPosition(HWnd, 0, 0);
+
+		// SWindow::MoveWindowTo already speculatively cached the caller's
+		// requested coordinates. Replace that with (0,0) to match SDL; without
+		// this, IsScreenspaceMouseWithin rejects every pointer event that lands
+		// on the window and widgets never receive clicks, hover, or cursor
+		// updates. Popup parent-relative math is consistent for the same reason.
+		TSharedPtr<FLinuxWindow> LinuxWindow = OwningApplication->FindWindowBySDLWindow(HWnd);
+		if (LinuxWindow)
+		{
+			OwningApplication->GetMessageHandler()->OnMovedWindow(LinuxWindow.ToSharedRef(), 0, 0);
+		}
 		return;
 	}
 
@@ -817,10 +831,23 @@ void FLinuxWindow::ReshapeWindow( int32 NewX, int32 NewY, int32 NewWidth, int32 
 			}
 			// On Wayland, don't set position for toplevel windows — the compositor manages placement.
 			// Setting it would poison SDL's cached position used for popup offset calculations.
-			if (!FLinuxPlatformApplicationMisc::IsUsingWayland() ||
-				(SDL_GetWindowFlags(HWnd) & (SDL_WINDOW_POPUP_MENU | SDL_WINDOW_TOOLTIP)))
+			const bool bIsWaylandToplevel = FLinuxPlatformApplicationMisc::IsUsingWayland() &&
+				!(SDL_GetWindowFlags(HWnd) & (SDL_WINDOW_POPUP_MENU | SDL_WINDOW_TOOLTIP));
+			if (!bIsWaylandToplevel)
 			{
 				SDL_SetWindowPosition( HWnd, NewX, NewY );
+			}
+			else
+			{
+				// SWindow::ReshapeWindow speculatively set Slate's cached screen position to
+				// NewX/NewY, but on Wayland the compositor owns toplevel placement and SDL's
+				// global-mouse implementation returns surface-local coords plus window origin
+				// (which is (0,0) here). Slate's cache must match or IsScreenspaceMouseWithin
+				// will reject every pointer event that lands on the window.
+				if (LinuxWindow)
+				{
+					OwningApplication->GetMessageHandler()->OnMovedWindow(LinuxWindow.ToSharedRef(), 0, 0);
+				}
 			}
 			SDL_SetWindowSize( HWnd, NewWidth, NewHeight );
 			SDL_SetWindowFullscreen(HWnd, false);
