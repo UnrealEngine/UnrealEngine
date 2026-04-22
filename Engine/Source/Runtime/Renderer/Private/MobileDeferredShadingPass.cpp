@@ -41,10 +41,18 @@ static FAutoConsoleVariableRef CVarMobileUseClusteredDeferredShading(
 	ECVF_RenderThreadSafe
 );
 
+int32 GMobileEnableClusteredDeferredShadingPermutations = 0;
+static FAutoConsoleVariableRef CVarMobileEnableClusteredDeferredShadingPermutations(
+	TEXT("r.Mobile.EnableClusteredDeferredShadingPermutations"),
+	GMobileEnableClusteredDeferredShadingPermutations,
+	TEXT("Enable permutations for clustered shading and compile and cook them."),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly
+);
+
 static bool UseClusteredDeferredShading(const FStaticShaderPlatform Platform)
 {
 	// Needs LightGrid to function
-	return GMobileUseClusteredDeferredShading != 0 && MobileForwardEnableLocalLights(Platform);
+	return GMobileUseClusteredDeferredShading != 0 && GMobileEnableClusteredDeferredShadingPermutations != 0 && MobileForwardEnableLocalLights(Platform);
 }
 
 static bool MobileDeferredEnableAmbientOcclusion(const FStaticShaderPlatform Platform)
@@ -151,6 +159,11 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 		if (!IsMobileDistanceFieldAOEnabled(Platform))
 		{
 			PermutationVector.Set<FSkyShadowing>(false);
+		}
+
+		if (GMobileEnableClusteredDeferredShadingPermutations == 0)
+		{
+			PermutationVector.Set<FEnableClustredLights>(false);
 		}
 		
 		return PermutationVector;

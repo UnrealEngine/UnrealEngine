@@ -1988,6 +1988,16 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 				KeyGen.Append(TEXT("NoVFog"));
 			}
 		}
+
+		{
+			static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.EnableClusteredDeferredShadingPermutations"));
+			if (CVar)
+			{
+				KeyGen.AppendSeparator();
+				KeyGen.Append(TEXT("Clust"));
+				KeyGen.Append(CVar->GetInt());
+			}
+		}
 		
 		{
 			static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.FloatPrecisionMode"));
