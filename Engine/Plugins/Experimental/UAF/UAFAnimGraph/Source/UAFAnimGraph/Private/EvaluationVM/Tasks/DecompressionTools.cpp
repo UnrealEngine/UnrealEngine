@@ -120,6 +120,7 @@ namespace Private
 		const bool bDisableRetargeting = false;// ExtractionContext.bDisableRetargeting;
 
 		FGetBonePoseScratchArea& ScratchArea = FGetBonePoseScratchArea::Get();
+		BoneTrackArray& SkeletonPairs = ScratchArea.SkeletonPairs;
 		BoneTrackArray& RotationScalePairs = ScratchArea.RotationScalePairs;
 		BoneTrackArray& TranslationPairs = ScratchArea.TranslationPairs;
 		BoneTrackArray& AnimScaleRetargetingPairs = ScratchArea.AnimScaleRetargetingPairs;
@@ -127,6 +128,7 @@ namespace Private
 		BoneTrackArray& OrientAndScaleRetargetingPairs = ScratchArea.OrientAndScaleRetargetingPairs;
 
 		// build a list of desired bones
+		SkeletonPairs.Reset();
 		RotationScalePairs.Reset();
 		TranslationPairs.Reset();
 		AnimScaleRetargetingPairs.Reset();
@@ -177,6 +179,9 @@ namespace Private
 						// Skip extracting translation component for EBoneTranslationRetargetingMode::Skeleton.
 						switch (RetargetMode)
 						{
+						case EBoneTranslationRetargetingMode::Skeleton:
+							SkeletonPairs.Add(BoneTrackPair(BoneSetIndex.GetInt(), SourceSkeletonBoneIndex));
+							break;
 						case EBoneTranslationRetargetingMode::Animation:
 							TranslationPairs.Add(BoneTrackPair(BoneSetIndex.GetInt(), TrackIndex));
 							break;
@@ -284,20 +289,21 @@ namespace Private
 			}
 		}
 
-		if (bIsFirstBoneRoot)
+		// Fetch the target mesh reference pose.
+		// This is the SkeletalMesh's ref pose (not the USkeleton's), which reflects actual mesh proportions.
+		const FAttributeNamedSetPtr& NamedSet = OutBoneTransforms.GetTypedSet()->GetNamedSet();
+		const FValueBundlePtr& MeshReferenceValues = NamedSet->GetDefaultAttributeValues();
+		const TBoundValueMap<FBoneTransformAnimationAttribute>* MeshRefBoneTransforms = MeshReferenceValues.IsValid()
+			? MeshReferenceValues->GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(OutBoneTransforms.GetMappingKey())
+			: nullptr;
+		const bool bHasMeshRefPose = MeshRefBoneTransforms != nullptr && !MeshRefBoneTransforms->IsEmpty();
+
+		if (bIsFirstBoneRoot && bHasMeshRefPose)
 		{
 			// Once pose has been extracted, snap root bone back to first frame if we are extracting root motion.
 			if ((ExtractionContext.bExtractRootMotion && RootMotionReset.bEnableRootMotion) || RootMotionReset.bForceRootLock)
 			{
-				// TODO: Speculatively fetching the reference pose isn't ideal, it might not even be needed
-				// It also doesn't make sense if the animation is additive, the reference root transform isn't in additive space
-				// and we have nothing to subtract it from, we should probably use the additive identity
-				const FAttributeNamedSetPtr& NamedSet = OutBoneTransforms.GetTypedSet()->GetNamedSet();
-				const FValueBundlePtr& ReferenceValues = NamedSet->GetDefaultAttributeValues();
-				const TBoundValueMap<FBoneTransformAnimationAttribute>* ReferenceBoneTransforms = ReferenceValues->GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(OutBoneTransforms.GetMappingKey());
-				check(ReferenceBoneTransforms != nullptr && !ReferenceBoneTransforms->IsEmpty());
-
-				const FTransform& RootRefTransform = ReferenceBoneTransforms->GetData()->Value;
+				const FTransform& RootRefTransform = MeshRefBoneTransforms->GetData()->Value;
 
 				FTransform RootTransform = OutBoneTransforms.GetData()->Value;
 				RootMotionReset.ResetRootBoneForRootMotion(RootTransform, RootRefTransform);
@@ -305,110 +311,118 @@ namespace Private
 			}
 		}
 
-		// Anim Scale Retargeting
-		if (!AnimScaleRetargetingPairs.IsEmpty())
+		// Translation retargeting requires the mesh reference pose. Skip if unavailable.
+		if (bHasMeshRefPose)
 		{
-			const TArray<FTransform>& AuthoredOnRefSkeleton = RetargetTransforms;
-			const TArray<FTransform>& TargetRefSkeleton = TargetSkeleton->GetRefLocalPoses();
-
-			for (const BoneTrackPair& BonePair : AnimScaleRetargetingPairs)
+			// Anim Scale Retargeting
+			if (!AnimScaleRetargetingPairs.IsEmpty())
 			{
-				const int32 SourceSkeletonBoneIndex = BonePair.TrackIndex;
-				if (!AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex))
-				{
-					continue;
-				}
+				const TArray<FTransform>& AuthoredOnRefSkeleton = RetargetTransforms;
 
-				// @todo - precache that in FBoneContainer when we have SkeletonIndex->TrackIndex mapping. So we can just apply scale right away.
-				const double SourceTranslationLengthSq = AuthoredOnRefSkeleton[SourceSkeletonBoneIndex].GetTranslation().SizeSquared();
-				if (SourceTranslationLengthSq > (UE_KINDA_SMALL_NUMBER * UE_KINDA_SMALL_NUMBER))
+				for (const BoneTrackPair& BonePair : AnimScaleRetargetingPairs)
+				{
+					const int32 SourceSkeletonBoneIndex = BonePair.TrackIndex;
+					if (!AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex))
+					{
+						continue;
+					}
+
+					// @todo - precache that in FBoneContainer when we have SkeletonIndex->TrackIndex mapping. So we can just apply scale right away.
+					const double SourceTranslationLengthSq = AuthoredOnRefSkeleton[SourceSkeletonBoneIndex].GetTranslation().SizeSquared();
+					if (SourceTranslationLengthSq > (UE_KINDA_SMALL_NUMBER * UE_KINDA_SMALL_NUMBER))
+					{
+						const FAttributeSetIndex BoneSetIndex(BonePair.AtomIndex);
+						const double TargetTranslationLength = (*MeshRefBoneTransforms)[BoneSetIndex].Value.GetTranslation().Size();
+						OutBoneTransforms[BoneSetIndex].Value.ScaleTranslation(TargetTranslationLength / FMath::Sqrt(SourceTranslationLengthSq));
+					}
+				}
+			}
+
+			// Anim Relative Retargeting
+			if (!AnimRelativeRetargetingPairs.IsEmpty())
+			{
+				const TArray<FTransform>& AuthoredOnRefSkeleton = RetargetTransforms;
+
+				for (const BoneTrackPair& BonePair : AnimRelativeRetargetingPairs)
+				{
+					const int32 SourceSkeletonBoneIndex = BonePair.TrackIndex;
+					if (!AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex))
+					{
+						continue;
+					}
+
+					// Remap the base pose onto the target skeleton so that we are working entirely in target space
+					FTransform BaseTransform = AuthoredOnRefSkeleton[SourceSkeletonBoneIndex];
+					if (SkeletonRemapping.RequiresReferencePoseRetarget())
+					{
+						const int32 TargetSkeletonBoneIndex = SkeletonRemapping.GetTargetSkeletonBoneIndex(SourceSkeletonBoneIndex);
+						BaseTransform = SkeletonRemapping.RetargetBoneTransformToTargetSkeleton(TargetSkeletonBoneIndex, BaseTransform);
+					}
+
+					const FAttributeSetIndex BoneSetIndex(BonePair.AtomIndex);
+					const FTransform& RefPoseTransform = (*MeshRefBoneTransforms)[BoneSetIndex].Value;
+
+					// Apply the retargeting as if it were an additive difference between the current skeleton and the retarget skeleton. 
+					OutBoneTransforms[BoneSetIndex].Value.SetRotation(OutBoneTransforms[BoneSetIndex].Value.GetRotation() * BaseTransform.GetRotation().Inverse() * RefPoseTransform.GetRotation());
+					OutBoneTransforms[BoneSetIndex].Value.SetTranslation(OutBoneTransforms[BoneSetIndex].Value.GetTranslation() + (RefPoseTransform.GetTranslation() - BaseTransform.GetTranslation()));
+					OutBoneTransforms[BoneSetIndex].Value.SetScale3D(OutBoneTransforms[BoneSetIndex].Value.GetScale3D() * (RefPoseTransform.GetScale3D() * BaseTransform.GetSafeScaleReciprocal(BaseTransform.GetScale3D())));
+					OutBoneTransforms[BoneSetIndex].Value.NormalizeRotation();
+				}
+			}
+
+			// TODO : Have to recreate GetRetargetSourceCachedData for optimization
+			const int32 NumBonesToOrientAndScaleRetarget = OrientAndScaleRetargetingPairs.Num();
+			if (NumBonesToOrientAndScaleRetarget > 0)
+			{
+				const TArray<FTransform>& AuthoredOnRefSkeleton = RetargetTransforms;
+
+				for (const BoneTrackPair& BonePair : OrientAndScaleRetargetingPairs)
 				{
 					const FAttributeSetIndex BoneSetIndex(BonePair.AtomIndex);
-					const FAttributeBindingIndex BindingIndex = BoneSet->GetBindingIndex(BoneSetIndex);
-					const double TargetTranslationLength = TargetRefSkeleton[BindingIndex.GetInt()].GetTranslation().Size();
-					OutBoneTransforms[BoneSetIndex].Value.ScaleTranslation(TargetTranslationLength / FMath::Sqrt(SourceTranslationLengthSq));
-				}
-			}
-		}
-
-		// Anim Relative Retargeting
-		if (!AnimRelativeRetargetingPairs.IsEmpty())
-		{
-			const TArray<FTransform>& AuthoredOnRefSkeleton = RetargetTransforms;
-			const TArray<FTransform>& TargetRefSkeleton = TargetSkeleton->GetRefLocalPoses();
-
-			for (const BoneTrackPair& BonePair : AnimRelativeRetargetingPairs)
-			{
-				const int32 SourceSkeletonBoneIndex = BonePair.TrackIndex;
-				if (!AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex))
-				{
-					continue;
-				}
-
-				// Remap the base pose onto the target skeleton so that we are working entirely in target space
-				FTransform BaseTransform = AuthoredOnRefSkeleton[SourceSkeletonBoneIndex];
-				if (SkeletonRemapping.RequiresReferencePoseRetarget())
-				{
-					const int32 TargetSkeletonBoneIndex = SkeletonRemapping.GetTargetSkeletonBoneIndex(SourceSkeletonBoneIndex);
-					BaseTransform = SkeletonRemapping.RetargetBoneTransformToTargetSkeleton(TargetSkeletonBoneIndex, BaseTransform);
-				}
-
-				const FAttributeSetIndex BoneSetIndex(BonePair.AtomIndex);
-				const FAttributeBindingIndex BindingIndex = BoneSet->GetBindingIndex(BoneSetIndex);
-				const FTransform& RefPoseTransform = TargetRefSkeleton[BindingIndex.GetInt()];
-
-				// Apply the retargeting as if it were an additive difference between the current skeleton and the retarget skeleton. 
-				OutBoneTransforms[BoneSetIndex].Value.SetRotation(OutBoneTransforms[BoneSetIndex].Value.GetRotation() * BaseTransform.GetRotation().Inverse() * RefPoseTransform.GetRotation());
-				OutBoneTransforms[BoneSetIndex].Value.SetTranslation(OutBoneTransforms[BoneSetIndex].Value.GetTranslation() + (RefPoseTransform.GetTranslation() - BaseTransform.GetTranslation()));
-				OutBoneTransforms[BoneSetIndex].Value.SetScale3D(OutBoneTransforms[BoneSetIndex].Value.GetScale3D() * (RefPoseTransform.GetScale3D() * BaseTransform.GetSafeScaleReciprocal(BaseTransform.GetScale3D())));
-				OutBoneTransforms[BoneSetIndex].Value.NormalizeRotation();
-			}
-		}
-
-		// TODO : Have to recreate GetRetargetSourceCachedData for optimization
-		const int32 NumBonesToOrientAndScaleRetarget = OrientAndScaleRetargetingPairs.Num();
-		if (NumBonesToOrientAndScaleRetarget > 0)
-		{
-			const TArray<FTransform>& AuthoredOnRefSkeleton = RetargetTransforms;
-			
-			// TODO need to use Reference pose from SkeletalMesh its ref-skeleton (when available) to prevent incorrect proportion changes
-			const TArray<FTransform>& TargetRefSkeleton = TargetSkeleton->GetRefLocalPoses();
-			
-			for (const BoneTrackPair& BonePair : OrientAndScaleRetargetingPairs)
-			{
-				const FAttributeSetIndex BoneSetIndex(BonePair.AtomIndex);
-				const int32 SourceSkeletonBoneIndex = BonePair.TrackIndex;
-				const int32 TargetSkeletonBoneIndex = bIsSkeletonRemappingValid ? SkeletonRemapping.GetTargetSkeletonBoneIndex(SourceSkeletonBoneIndex) : SourceSkeletonBoneIndex;
-				if(AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex) && TargetRefSkeleton.IsValidIndex(TargetSkeletonBoneIndex))
-				{
-					const FVector SourceSkelTrans = AuthoredOnRefSkeleton[SourceSkeletonBoneIndex].GetTranslation();
-					const FVector TargetSkelTrans = TargetRefSkeleton[TargetSkeletonBoneIndex].GetTranslation();
-					
-					// If translations are identical, we don't need to do any retargeting
-					if (!SourceSkelTrans.Equals(TargetSkelTrans, BONE_TRANS_RT_ORIENT_AND_SCALE_PRECISION))
+					const int32 SourceSkeletonBoneIndex = BonePair.TrackIndex;
+					if(AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex))
 					{
-						const float SourceSkelTransLength = SourceSkelTrans.Size();
-						const float TargetSkelTransLength = TargetSkelTrans.Size();
-
-						// this only works on non zero vectors.
-						if (!FMath::IsNearlyZero(SourceSkelTransLength * TargetSkelTransLength))
+						const FVector SourceSkelTrans = AuthoredOnRefSkeleton[SourceSkeletonBoneIndex].GetTranslation();
+						const FVector TargetSkelTrans = (*MeshRefBoneTransforms)[BoneSetIndex].Value.GetTranslation();
+						
+						// If translations are identical, we don't need to do any retargeting
+						if (!SourceSkelTrans.Equals(TargetSkelTrans, BONE_TRANS_RT_ORIENT_AND_SCALE_PRECISION))
 						{
-							const FVector SourceSkelTransDir = SourceSkelTrans / SourceSkelTransLength;
-							const FVector TargetSkelTransDir = TargetSkelTrans / TargetSkelTransLength;
+							const float SourceSkelTransLength = SourceSkelTrans.Size();
+							const float TargetSkelTransLength = TargetSkelTrans.Size();
 
-							const FQuat DeltaRotation = FQuat::FindBetweenNormals(SourceSkelTransDir, TargetSkelTransDir);
-							const float Scale = TargetSkelTransLength / SourceSkelTransLength;
+							// this only works on non zero vectors.
+							if (!FMath::IsNearlyZero(SourceSkelTransLength * TargetSkelTransLength))
+							{
+								const FVector SourceSkelTransDir = SourceSkelTrans / SourceSkelTransLength;
+								const FVector TargetSkelTransDir = TargetSkelTrans / TargetSkelTransLength;
 
-							FTransform& BoneTransform = OutBoneTransforms[BoneSetIndex].Value;
-							const FVector AnimatedTranslation = BoneTransform.GetTranslation();
-							// If Translation is not animated, we can just copy the TargetTranslation. No retargeting needs to be done.
-							const FVector NewTranslation = (AnimatedTranslation - SourceSkelTrans).IsNearlyZero(BONE_TRANS_RT_ORIENT_AND_SCALE_PRECISION) ?
-								TargetSkelTrans :
-								DeltaRotation.RotateVector(AnimatedTranslation) * Scale;
+								const FQuat DeltaRotation = FQuat::FindBetweenNormals(SourceSkelTransDir, TargetSkelTransDir);
+								const float Scale = TargetSkelTransLength / SourceSkelTransLength;
 
-							BoneTransform.SetTranslation(NewTranslation);
+								FTransform& BoneTransform = OutBoneTransforms[BoneSetIndex].Value;
+								const FVector AnimatedTranslation = BoneTransform.GetTranslation();
+								// If Translation is not animated, we can just copy the TargetTranslation. No retargeting needs to be done.
+								const FVector NewTranslation = (AnimatedTranslation - SourceSkelTrans).IsNearlyZero(BONE_TRANS_RT_ORIENT_AND_SCALE_PRECISION) ?
+									TargetSkelTrans :
+									DeltaRotation.RotateVector(AnimatedTranslation) * Scale;
+
+								BoneTransform.SetTranslation(NewTranslation);
+							}
 						}
 					}
+				}
+			}
+
+			// Skeleton Retargeting, set translation from the target mesh's reference pose.
+			if (!SkeletonPairs.IsEmpty())
+			{
+				const bool bIsBakedAdditive = DecompressionContext.IsAdditiveAnimation();
+
+				for (const BoneTrackPair& BonePair : SkeletonPairs)
+				{
+					const FAttributeSetIndex BoneSetIndex(BonePair.AtomIndex);
+					OutBoneTransforms[BoneSetIndex].Value.SetTranslation(bIsBakedAdditive ? FVector::ZeroVector : (*MeshRefBoneTransforms)[BoneSetIndex].Value.GetTranslation());
 				}
 			}
 		}
