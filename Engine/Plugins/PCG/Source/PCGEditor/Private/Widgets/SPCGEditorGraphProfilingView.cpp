@@ -865,6 +865,36 @@ FReply SPCGEditorGraphProfilingView::Refresh()
 		Algo::Sort(ListViewItems, [this](const PCGProfilingListViewItemPtr& A, const PCGProfilingListViewItemPtr& B)
 			{
 				bool isLess = false;
+
+				// N/A always sorts to the bottom.
+				auto IsNA = [](const PCGProfilingListViewItemPtr& Item, FName Column) -> bool
+				{
+					if (Column == PCGEditorGraphProfilingView::NAME_CPUMemoryInMB)
+					{
+						return !Item->CallTime.OutputCPUMemorySize.IsSet();
+					}
+					else if (Column == PCGEditorGraphProfilingView::NAME_GPUMemoryInMB)
+					{
+						return !Item->CallTime.OutputGPUMemorySize.IsSet();
+					}
+					else if (Column == PCGEditorGraphProfilingView::NAME_GPUTimeMs)
+					{
+						return !Item->CallTime.GPUTime.IsSet();
+					}
+					else if (Column != PCGEditorGraphProfilingView::NAME_Node && Column != PCGEditorGraphProfilingView::NAME_NumberOfTasks)
+					{
+						return !Item->bHasCPUTimingData;
+					}
+					return false;
+				};
+
+				// Early out if one or both are N/A.
+				const bool bAIsNA = IsNA(A, SortingColumn);
+				if (bAIsNA != IsNA(B, SortingColumn) || bAIsNA)
+				{
+					return !bAIsNA;
+				}
+
 				if (SortingColumn == PCGEditorGraphProfilingView::NAME_Node)
 				{
 					isLess = A->Name < B->Name;
@@ -916,6 +946,10 @@ FReply SPCGEditorGraphProfilingView::Refresh()
 				else if (SortingColumn == PCGEditorGraphProfilingView::NAME_GPUMemoryInMB)
 				{
 					isLess = A->CallTime.OutputGPUMemorySize.Get(0) < B->CallTime.OutputGPUMemorySize.Get(0);
+				}
+				else if (SortingColumn == PCGEditorGraphProfilingView::NAME_GPUTimeMs)
+				{
+					isLess = A->CallTime.GPUTime.Get(0.0) < B->CallTime.GPUTime.Get(0.0);
 				}
 				else if (SortingColumn == PCGEditorGraphProfilingView::NAME_NumberOfTasks)
 				{
