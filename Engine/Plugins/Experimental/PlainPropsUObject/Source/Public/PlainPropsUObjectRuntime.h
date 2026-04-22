@@ -8,15 +8,12 @@
 #include "PlainPropsTypes.h"
 #include "PlainPropsUeCoreBindings.h"
 #include "Containers/Map.h"
-#include "UObject/DynamicallyTypedValue.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/ScriptDelegateFwd.h"
 
 struct FFieldPath;
 struct FInstancedStruct;
-struct FReferencePropertyValue;
-struct FVerseFunction;
 
 namespace PlainProps::UE
 {
@@ -53,6 +50,7 @@ struct FCommonScopeIds
 	
 	FScopeId					CoreUObject;
 	FScopeId					Engine; // Move out?
+	FScopeId					VerseNative;
 };
 
 struct FCommonTypenameIds
@@ -124,7 +122,6 @@ struct FCommonStructIds
 	FDeclId						MulticastDelegate;
 	FBindId						MulticastInlineDelegate;
 	FDualStructId				MulticastSparseDelegate;
-	FDualStructId				VerseFunction;
 	FDualStructId				DynamicallyTypedValue;
 	FDualStructId				ReferencePropertyValue;
 	FDualStructId				PropertyBag;
@@ -147,6 +144,19 @@ struct FCommonMemberIds
 	FMemberId					Invocations;
 	FMemberId					Path;
 	FMemberId					Owner;
+};
+
+struct FVerseTypenameIds
+{
+	explicit FVerseTypenameIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names);
+
+	FDualStructId Null;       // Null
+	FDualStructId Logic;      // bool
+	FDualStructId Int64;      // int64
+	FDualStructId Float;      // double
+	FDualStructId Char8;      // verse::char8
+	FDualStructId Char32;     // verse::char32
+	FDualStructId Function;	  // FVerseFunction
 };
 
 // temporary non-intrusive mapping from UEnum->FEnumId and UStruct->FBindId,
@@ -212,6 +222,7 @@ struct FGlobals
 	FCommonMemberIds			Members;
 	FDynamicIds					DynamicIds;
 	FNumeralGenerator			Numerals;
+	FVerseTypenameIds			VerseTypenames;
 	//Upgrade::FHistory			Upgrades;
 	FDebugIds					Debug;
 };
@@ -354,42 +365,6 @@ struct FMulticastInlineDelegateBinding : ICustomBinding
 
 //////////////////////////////////////////////////////////////////////////
 
-struct FVerseFunctionBinding : ICustomBinding
-{
-	using Type =  FVerseFunction;
-	const FMemberId MemberIds[1];
-
-	FVerseFunctionBinding(TPropertySpecifier<1>& Spec);
-	
-	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
-	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
-};
-
-struct FDynamicallyTypedValueBinding : ICustomBinding
-{
-	using Type = ::UE::FDynamicallyTypedValue;
-	const FMemberId MemberIds[1];
-
-	FDynamicallyTypedValueBinding(TPropertySpecifier<1>& Spec);
-	
-	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
-	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
-};
-
-struct FReferencePropertyBinding : ICustomBinding
-{
-	using Type = FReferencePropertyValue;
-	const FMemberId MemberIds[1];
-
-	FReferencePropertyBinding(TPropertySpecifier<1>& Spec);
-	
-	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
-	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
-};
-
 struct FInstancedStructBinding : ICustomBinding
 {
 	using Type = FInstancedStruct;
@@ -425,9 +400,6 @@ template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<TObjectPtr<U
 template<> struct TCustomBind<FFieldPath> { using Type = UE::FFieldPathBinding; };
 template<> struct TCustomBind<FScriptDelegate> { using Type = UE::FDelegateBinding; };
 template<> struct TCustomBind<FMulticastScriptDelegate> { using Type = UE::FMulticastInlineDelegateBinding; };
-template<> struct TCustomBind<::UE::FDynamicallyTypedValue> { using Type = UE::FDynamicallyTypedValueBinding; };
-template<> struct TCustomBind<FReferencePropertyValue> { using Type = UE::FReferencePropertyBinding; };
-template<> struct TCustomBind<FVerseFunction> { using Type = UE::FVerseFunctionBinding; };
 template<> struct TCustomBind<FInstancedStruct> { using Type = UE::FInstancedStructBinding; };
 
 // Temporary way to tie certain Core types to /Script/CoreUObject scope

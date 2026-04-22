@@ -282,6 +282,7 @@ const void* FDefaultStructs::Get(FBindId Id)
 FCommonScopeIds::FCommonScopeIds(TIdIndexer<FSensitiveName>& Names)
 : CoreUObject(				Names.MakeScope("/Script/CoreUObject"))
 , Engine(					Names.MakeScope("/Script/Engine"))
+, VerseNative(				Names.MakeScope("/Script/VerseNative"))
 {}
 
 FCommonTypenameIds::FCommonTypenameIds(TIdIndexer<FSensitiveName>& Names)
@@ -341,7 +342,6 @@ FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSe
 , MulticastDelegate(		Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("MulticastDelegate")}))
 , MulticastInlineDelegate(	Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("MulticastInlineDelegate")}))
 , MulticastSparseDelegate(	Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("MulticastSparseDelegate")}))
-, VerseFunction(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("VerseFunction")}))
 , DynamicallyTypedValue(	Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("DynamicallyTypedValue")}))
 , ReferencePropertyValue(	Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("ReferencePropertyValue")}))
 , PropertyBag(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("PropertyBag")}))
@@ -363,6 +363,16 @@ FCommonMemberIds::FCommonMemberIds(TIdIndexer<FSensitiveName>& Names)
 , Owner(					Names.NameMember("Owner"))
 {}
 
+FVerseTypenameIds::FVerseTypenameIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)
+: Null(						Names.IndexStruct({ Scopes.VerseNative, Names.MakeTypename("Null") }))
+, Logic(					Names.IndexStruct({ Scopes.VerseNative, Names.MakeTypename("Logic") }))
+, Int64(					Names.IndexStruct({ Scopes.VerseNative, Names.MakeTypename("Int64") }))
+, Float(					Names.IndexStruct({ Scopes.VerseNative, Names.MakeTypename("Float") }))
+, Char8(					Names.IndexStruct({ Scopes.VerseNative, Names.MakeTypename("Char8") }))
+, Char32(					Names.IndexStruct({ Scopes.VerseNative, Names.MakeTypename("Char32") }))
+, Function(					Names.IndexStruct({ Scopes.CoreUObject, Names.MakeTypename("VerseFunction") }))
+{}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FGlobals::FGlobals() 
@@ -377,6 +387,7 @@ FGlobals::FGlobals()
 , Typenames(Names)
 , Members(Names)
 , Numerals(Names)
+, VerseTypenames(Scopes, Names)
 , Debug(Names)
 {}
 
@@ -878,79 +889,7 @@ static FOverriddenPropertyNode* RestoreOverriddenOperation(FOverriddenPropertySe
 
 	return OverriddenNode;
 }
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-FVerseFunctionBinding::FVerseFunctionBinding(TPropertySpecifier<1>& Spec)
-: MemberIds{GUE.Members.Value}
-{
-	Spec.Members[0] = SpecDynamicStruct;
-}
-
-void FVerseFunctionBinding::Save(FMemberBuilder& Dst, const FVerseFunction& Src, const FVerseFunction* Default, const FSaveContext& Ctx) const
-{
-	unimplemented();
-}
-
-void FVerseFunctionBinding::Load(FVerseFunction& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-{
-	unimplemented();
-}
-
-bool FVerseFunctionBinding::Diff(const FVerseFunction& A, const FVerseFunction& B, const FBindContext&)
-{
-	//return !(A == B);
-	return false;
-}
 	
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-FDynamicallyTypedValueBinding::FDynamicallyTypedValueBinding(TPropertySpecifier<1>& Spec)
-: MemberIds{GUE.Members.Value}
-{
-	Spec.Members[0] = SpecDynamicStruct;
-}
-
-void FDynamicallyTypedValueBinding::Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const
-{
-	unimplemented();
-}
-
-void FDynamicallyTypedValueBinding::Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-{
-	unimplemented();
-}
-
-bool FDynamicallyTypedValueBinding::Diff(const ::UE::FDynamicallyTypedValue& A, const ::UE::FDynamicallyTypedValue& B, const FBindContext&)
-{
-	//return !UE::Verse::FRuntimeTypeDynamic::Get().AreIdentical(&A, &B);
-	return false;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-FReferencePropertyBinding::FReferencePropertyBinding(TPropertySpecifier<1>& Spec)
-: MemberIds{GUE.Members.Value}
-{
-	Spec.Members[0] = SpecDynamicStruct;
-}
-
-void FReferencePropertyBinding::Save(FMemberBuilder& Dst, const FReferencePropertyValue& Src, const FReferencePropertyValue* Default, const FSaveContext& Ctx) const
-{
-	unimplemented();
-}
-
-void FReferencePropertyBinding::Load(FReferencePropertyValue& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-{
-	unimplemented();
-}
-
-bool FReferencePropertyBinding::Diff(const FReferencePropertyValue& A, const FReferencePropertyValue& B, const FBindContext&)
-{
-	unimplemented();
-	return false;
-}
-
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FInstancedStructBinding::FInstancedStructBinding(TPropertySpecifier<2>& Spec)
@@ -4311,7 +4250,7 @@ private:
 		{
 			if (PropertyTypename == VerseFunctionProperty) // FVerseFunctionProperty
 			{
-				return BindAsStruct(Property, GUE.Structs.VerseFunction);
+				return BindAsStruct(Property, GUE.VerseTypenames.Function);
 			}
 			else if (PropertyTypename == VerseDynamicProperty) // FVerseDynamicProperty
 			{
@@ -4595,8 +4534,7 @@ static TArray<FBindId> GetStructsToSkip(EBatchType BatchType)
 {
 	switch (BatchType)
 	{
-	case EBatchType::Plain:		return { GUE.Structs.VerseFunction };
-	case EBatchType::Linker:	return { GUE.Structs.VerseFunction, GUE.Structs.SoftObjectPath, GUE.Structs.PropertyBag };
+	case EBatchType::Linker:	return { GUE.Structs.SoftObjectPath, GUE.Structs.PropertyBag };
 	default:					return {};
 	}
 }
@@ -4698,9 +4636,6 @@ struct FPlainPropsBindingScope
 		, Delegate(GUE.Structs.Delegate)
 		, InstancedStruct(GUE.Structs.InstancedStruct)
 		, InlineMulticast({ GUE.Structs.MulticastInlineDelegate, GUE.Structs.MulticastDelegate })
-		, VerseFunction(GUE.Structs.VerseFunction)
-		, DynamicallyTypedValue(GUE.Structs.DynamicallyTypedValue)
-		, ReferencePropertyValue(GUE.Structs.ReferencePropertyValue)
 #if PP_OVERRIDE_OBJECT_LOADING
 		, ClassFlags()
 		, FunctionFlags()
@@ -4749,10 +4684,6 @@ struct FPlainPropsBindingScope
 	TScopedStructBinding<FInstancedStruct, FDefaultRuntime> InstancedStruct;
 	// MulticastDelegate declaration is shared with MulticastSparseDelegate
 	TScopedStructBinding<FMulticastScriptDelegate, FDefaultRuntime> InlineMulticast;
-	// Verse
-	TScopedStructBinding<FVerseFunction, FDefaultRuntime> VerseFunction;
-	TScopedStructBinding<::UE::FDynamicallyTypedValue, FDefaultRuntime> DynamicallyTypedValue;
-	TScopedStructBinding<FReferencePropertyValue, FDefaultRuntime> ReferencePropertyValue;
 
 #if PP_OVERRIDE_OBJECT_LOADING
 	TScopedEnumDeclaration<EClassFlags, EEnumMode::Flag, FDefaultRuntime> ClassFlags;
