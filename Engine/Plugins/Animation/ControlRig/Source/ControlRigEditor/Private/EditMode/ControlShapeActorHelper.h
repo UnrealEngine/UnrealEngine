@@ -30,7 +30,13 @@ namespace ControlRigEditMode::Shapes
 	// Parameters used to update shape actors (transform, visibility, etc.)
 	struct FShapeUpdateParams
 	{
-		FShapeUpdateParams(const UControlRig* InControlRig, const FTransform& InComponentTransform, const bool InSkeletalMeshVisible, const bool IsInLevelEditor);
+		FShapeUpdateParams(
+			const UControlRig* InControlRig, 
+			const FTransform& InComponentTransform, 
+			const bool InSkeletalMeshVisible, 
+			const bool IsInLevelEditor, 
+			const bool bInHideControlShapes);
+
 		const UControlRig* ControlRig = nullptr;
 		const URigHierarchy* Hierarchy = nullptr;
 		const UControlRigEditModeSettings* Settings = nullptr;
@@ -38,6 +44,7 @@ namespace ControlRigEditMode::Shapes
 		const bool bIsSkeletalMeshVisible = false;
 		const bool bIsInLevelEditor = false;
 		bool bControlsHiddenInViewport = false;
+		bool bHideControlShapes = false;
 		bool bIsGameView = false;
 		bool IsValid() const;
 	};

@@ -3028,7 +3028,7 @@ void FControlRigBaseEditor::HandleToggleControlVisibility()
 {
 	if (FControlRigEditMode* EditMode = GetEditMode())
 	{
-		EditMode->ToggleAllManipulators();
+		EditMode->ToggleDisplayControlsEnabled();
 	}
 }
 
@@ -3036,7 +3036,7 @@ bool FControlRigBaseEditor::AreControlsVisible() const
 {
 	if (FControlRigEditMode* EditMode = GetEditMode())
 	{
-		return EditMode->AreControlsVisible();
+		return EditMode->IsDisplayControlsEnabled();
 	}
 	return false;
 }
@@ -3053,7 +3053,7 @@ bool FControlRigBaseEditor::AreControlsAsOverlay() const
 {
 	if (FControlRigEditMode* EditMode = GetEditMode())
 	{
-		return EditMode->bShowControlsAsOverlay;
+		return EditMode->IsControlsAsOverlayEnabled();
 	}
 	return false;
 }
