@@ -36,6 +36,6 @@ private:
 	TObjectPtr<UMetaHumanContourData> ContourData;
 	
 	TSharedPtr<FMetaHumanCurveDataController> CurveDataController;
-	UE::MetaHuman::Pipeline::FPipeline TrackPipeline;
+	TUniquePtr<UE::MetaHuman::Pipeline::FPipeline> TrackPipeline;
 	FVector2D TrackingImageSize = FVector2D::ZeroVector;
 };

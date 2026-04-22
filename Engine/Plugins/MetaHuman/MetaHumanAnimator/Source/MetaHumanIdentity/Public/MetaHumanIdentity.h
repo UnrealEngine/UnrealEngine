@@ -74,6 +74,7 @@ public:
 
 	//~Begin UObject interface
 	METAHUMANIDENTITY_API virtual void PostLoad() override;
+	METAHUMANIDENTITY_API virtual void PostInitProperties() override;
 	METAHUMANIDENTITY_API virtual FPrimaryAssetId GetPrimaryAssetId() const override;
 	//~End UObject interface
 
@@ -218,7 +219,7 @@ private:
 								   bool bInLogOnly);
 	
 	/** Pipeline for tracking Promoted Frames */
-	UE::MetaHuman::Pipeline::FPipeline TrackPipeline;
+	TUniquePtr<UE::MetaHuman::Pipeline::FPipeline> TrackPipeline;
 
 	bool bBlockingProcessing = false;
 
