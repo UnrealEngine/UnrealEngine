@@ -521,14 +521,6 @@ void FLiveLinkSubject::AddFrameData(FLiveLinkFrameDataStruct&& InFrameData)
 	LastPushTime = Time.CurrentTime;
 }
 
-void FLiveLinkSubject::PreprocessFrame(FLiveLinkFrameDataStruct& InOutFrameData)
-{
-	for (ULiveLinkFramePreProcessor::FWorkerSharedPtr PreProcessor : FramePreProcessors)
-	{
-		PreProcessor->PreProcessFrame(InOutFrameData);
-	}
-}
-
 bool FLiveLinkSubject::IsPaused() const
 {
 	return bPaused;
