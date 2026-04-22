@@ -267,50 +267,48 @@ namespace Audio
 		return FMath::Lerp(Yn, YnPrev, Fraction);
 	}
 
-	void FDelay::WriteDelayAndInc(const float InDelayInput)
+	void FDelay::WriteToBuffer(const float InInput)
 	{
-		// update input gain
 		InputAttenuation = FMath::Min(InputAttenuation + InputFadeGainStep, 1.f); // Ceil to 1.0
-		float InputAttenuationTemp = FMath::Max(InputAttenuation, 0.f); // Floor to 0.0
-		
-		// write to the delay line
-		AudioBuffer[WriteIndex] = InDelayInput * InputAttenuationTemp; // external feedback sample
-		
-		// increment the pointers and wrap if necessary
-		WriteIndex++;
-		if (WriteIndex >= AudioBufferSize)
+		AudioBuffer[WriteIndex] = InInput * FMath::Max(InputAttenuation, 0.f);   // Floor to 0.0
+	}
+
+	void FDelay::AdvanceIndices()
+	{
+		if (++WriteIndex >= AudioBufferSize)
 		{
 			WriteIndex = 0;
 		}
-
-		ReadIndex++;
-		if (ReadIndex >= AudioBufferSize)
+		
+		if (++ReadIndex  >= AudioBufferSize)
 		{
-			ReadIndex = 0;
+			ReadIndex  = 0;
 		}
+	}
+
+	void FDelay::WriteDelayAndInc(const float InDelayInput)
+	{
+		WriteToBuffer(InDelayInput);
+		AdvanceIndices();
 	}
 
 	float FDelay::ProcessAudioSample(const float InAudio)
 	{
 		Update();
-
-		const float Yn = DelayInSamples == 0 ? InAudio : Read();
-		WriteDelayAndInc(InAudio);
+		WriteToBuffer(InAudio);
+		const float Yn = Read();
+		AdvanceIndices();
 		return OutputAttenuation * Yn;
 	}
 
 	void FDelay::ProcessAudioBuffer(const float* InAudio, int32 InNumSamples, float* OutAudio)
 	{
-		// Note: There is probably some optization that could be done here with 
-		// memcpys or someting, but for now we will do the simple version. Obviously
-		// it could get very complicated when the delay buffer is smaller than the
-		// number of samples being requested. 
 		for (int32 SampleIndex = 0; SampleIndex < InNumSamples; ++SampleIndex)
 		{
 			Update();
-			const float Yn = DelayInSamples == 0 ? InAudio[SampleIndex] : Read();
-			WriteDelayAndInc(InAudio[SampleIndex]);
-			OutAudio[SampleIndex] = OutputAttenuation * Yn;
+			WriteToBuffer(InAudio[SampleIndex]);
+			OutAudio[SampleIndex] = OutputAttenuation * Read();
+			AdvanceIndices();
 		}
 	}
 
