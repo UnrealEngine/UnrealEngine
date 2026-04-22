@@ -18,7 +18,7 @@ FNiagaraEmitterSection::FNiagaraEmitterSection(UMovieSceneNiagaraEmitterSection 
 
 UMovieSceneSection* FNiagaraEmitterSection::GetSectionObject(void)
 {
-	return EmitterSection;
+	return EmitterSection.Get();
 }
 
 float FNiagaraEmitterSection::GetSectionHeight(const UE::Sequencer::FViewDensityInfo& ViewDensity) const
@@ -71,10 +71,13 @@ int32 FNiagaraEmitterSection::OnPaintSection(FSequencerSectionPainter& InPainter
 
 FText FNiagaraEmitterSection::GetSectionTitle(void) const
 {
-	TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleviewModel = EmitterSection->GetEmitterHandleViewModel();
-	if (EmitterHandleviewModel.IsValid())
+	if (UMovieSceneNiagaraEmitterSection* SectionObj = EmitterSection.Get())
 	{
-		return EmitterHandleviewModel->GetNameText();
+		TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleviewModel = SectionObj->GetEmitterHandleViewModel();
+		if (EmitterHandleviewModel.IsValid())
+		{
+			return EmitterHandleviewModel->GetNameText();
+		}
 	}
 	return FText();
 }
