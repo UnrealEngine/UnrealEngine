@@ -71,8 +71,8 @@ protected:
 	/** Used when focusing the data viewport to the visualization. */
 	FBoxSphereBounds FocusBounds = FBoxSphereBounds(EForceInit::ForceInit);
 
-	/** Used when focusing the data viewport to the visualization for orthographic views. */
-	float FocusOrthoZoom = DEFAULT_ORTHOZOOM;
+	/** Used when focusing the data viewport to the visualization for orthographic views. If not set then FocusBounds is used to determin zoom. */
+	TOptional<float> FocusOrthoZoom;
 
 private:
 	/** Set by OnNewNodeInspected(); consumed by ResetScene() to restore viewport type and trigger auto-focus. */

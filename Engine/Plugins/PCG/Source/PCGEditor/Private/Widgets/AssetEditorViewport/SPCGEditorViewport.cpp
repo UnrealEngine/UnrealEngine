@@ -249,7 +249,7 @@ void SPCGEditorViewport::ResetScene()
 	ReleaseManagedResources();
 
 	FocusBounds = FBoxSphereBounds(EForceInit::ForceInit);
-	FocusOrthoZoom = DEFAULT_ORTHOZOOM;
+	FocusOrthoZoom.Reset();
 
 	if (IsAutoFocusViewportChecked())
 	{
@@ -341,9 +341,9 @@ void SPCGEditorViewport::OnFocusViewportToSelection()
 		const FBoxSphereBounds ExpandedFocusBounds = FocusBounds.ExpandBy(FocusBounds.SphereRadius * 0.1f);
 		EditorViewportClient->FocusViewportOnBox(ExpandedFocusBounds.GetBox());
 
-		if (EditorViewportClient->IsOrtho())
+		if (FocusOrthoZoom.IsSet() && EditorViewportClient->IsOrtho())
 		{
-			EditorViewportClient->SetOrthoZoom(FocusOrthoZoom);
+			EditorViewportClient->SetOrthoZoom(FocusOrthoZoom.GetValue());
 		}
 	}
 }

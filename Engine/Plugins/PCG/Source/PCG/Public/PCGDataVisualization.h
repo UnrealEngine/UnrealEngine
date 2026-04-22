@@ -35,8 +35,8 @@ struct FPCGSceneSetupParams
 	/** Used when focusing the data viewport to the visualization. */
 	FBoxSphereBounds FocusBounds = FBoxSphereBounds(EForceInit::ForceInit);
 
-	/** Used when focusing the data viewport to the visualization for orthographic views. */
-	float FocusOrthoZoom = DEFAULT_ORTHOZOOM;
+	/** Used when focusing the data viewport to the visualization for orthographic views. If not set then FocusBounds is used to determin zoom. */
+	TOptional<float> FocusOrthoZoom;
 
 	/** Preferred viewport type for this data (e.g. orthographic for 2D data). Applied on first inspection of a node. */
 	TOptional<ELevelViewportType> PreferredViewportType;
