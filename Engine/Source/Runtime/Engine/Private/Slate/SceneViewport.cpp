@@ -96,7 +96,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FSceneViewport::~FSceneViewport()
 {
-#if !UE_BUILD_SHIPPING
+#if !UE_BUILD_SHIPPING && !WITH_EDITOR
 #if PLATFORM_CPU_X86_FAMILY
 	if (FPlatformMisc::GetHostArchitecture() != TEXT("arm64"))
 #endif
