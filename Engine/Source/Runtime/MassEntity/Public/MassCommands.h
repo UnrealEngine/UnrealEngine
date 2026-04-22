@@ -332,10 +332,13 @@ struct FMassCommandDestroyEntities : public FMassBatchedEntityCommand
 	}
 
 #if WITH_MASSENTITY_DEBUG
+	// T is deduced from the PushCommand call site and can be FMassEntityHandle, TConstArrayView<FMassEntityHandle>, or TArray<FMassEntityHandle>
+	// (the last via Defer().DestroyEntities(MoveTemp(Arr))).
+	// FBreakpoint::CheckDestroyEntityBreakpoints has overloads matching each shape.
 	template<typename T>
-	static bool CheckBreakpoints(T Entity)
+	static bool CheckBreakpoints(const T& Target)
 	{
-		return UE::Mass::Debug::FBreakpoint::CheckDestroyEntityBreakpoints(Entity);
+		return UE::Mass::Debug::FBreakpoint::CheckDestroyEntityBreakpoints(Target);
 	}
 #endif // WITH_MASSENTITY_DEBUG
 
@@ -1301,71 +1304,12 @@ private:
 };
 
 //-----------------------------------------------------------------------------
-// Simple fragment composition change
+// Simple fragment composition change (aliases to FMassCommandAddElements / RemoveElements;
+// the underlying deprecated FMassCommand{Add,Remove}FragmentsInternal types live in the
+// deprecation block at the bottom of this file.)
 //-----------------------------------------------------------------------------
-template<EMassCommandCheckTime CheckTime, typename... TTypes>
-struct UE_DEPRECATED(5.8, "Use FMassCommandAddElements instead — supports any mix of element types in a single operation.") FMassCommandAddFragmentsInternal : public FMassBatchedEntityCommand
-{
-	static_assert((TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassFragment>::Value && ...), "All types passed to FMassCommandAddFragments must derive from FMassFragment.");
-	static_assert((!UE::Mass::CSparse<UE::Mass::Clean<TTypes>> && ...), "Sparse elements cannot be used with FMassCommandAddFragments. Use FMassCommandAddElements instead.");
-
-	using Super = FMassBatchedEntityCommand;
-	FMassCommandAddFragmentsInternal()
-		: Super(EMassCommandOperationType::Add DEBUG_NAME("AddFragments"))
-		, FragmentsAffected(UE::Mass::Utils::ConstructFragmentBitSet<CheckTime, TTypes...>())
-	{}
-
-#if WITH_MASSENTITY_DEBUG
-	template<typename T>
-	static bool CheckBreakpoints(T Entity, TTypes... InFragments)
-	{
-		return UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, Forward<TTypes>(InFragments)...);
-	}
-#endif // WITH_MASSENTITY_DEBUG
-
-protected:
-	virtual void Run(FMassEntityManager& EntityManager) override
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandAddFragments_Execute);
-		TArray<FMassArchetypeEntityCollection> EntityCollections;
-		UE::Mass::Utils::CreateEntityCollections(EntityManager, TargetEntities, FMassArchetypeEntityCollection::FoldDuplicates, EntityCollections);
-		EntityManager.BatchChangeFragmentCompositionForEntities(EntityCollections, FragmentsAffected, FMassFragmentBitSet());
-	}
-	FMassFragmentBitSet FragmentsAffected;
-};
-
 template<typename... TTypes>
 using FMassCommandAddFragments = FMassCommandAddElements<TTypes...>;
-
-template<EMassCommandCheckTime CheckTime, typename... TTypes>
-struct UE_DEPRECATED(5.8, "Use FMassCommandRemoveElements instead — supports any mix of element types and performs a single entity move.") FMassCommandRemoveFragmentsInternal : public FMassBatchedEntityCommand
-{
-	static_assert((TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassFragment>::Value && ...), "All types passed to FMassCommandRemoveFragments must derive from FMassFragment.");
-
-	using Super = FMassBatchedEntityCommand;
-	FMassCommandRemoveFragmentsInternal()
-		: Super(EMassCommandOperationType::Remove DEBUG_NAME("RemoveFragments"))
-		, FragmentsAffected(UE::Mass::Utils::ConstructFragmentBitSet<CheckTime, TTypes...>())
-	{}
-
-#if WITH_MASSENTITY_DEBUG
-	template<typename T>
-	static bool CheckBreakpoints(T Entity, TTypes... InFragments)
-	{
-		return UE::Mass::Debug::FBreakpoint::CheckElementRemoveBreakpoints(Entity, Forward<TTypes>(InFragments)...);
-	}
-#endif // WITH_MASSENTITY_DEBUG
-
-protected:
-	virtual void Run(FMassEntityManager& EntityManager) override
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandRemoveFragments_Execute);
-		TArray<FMassArchetypeEntityCollection> EntityCollections;
-		UE::Mass::Utils::CreateEntityCollections(EntityManager, TargetEntities, FMassArchetypeEntityCollection::FoldDuplicates, EntityCollections);
-		EntityManager.BatchChangeFragmentCompositionForEntities(EntityCollections, FMassFragmentBitSet(), FragmentsAffected);
-	}
-	FMassFragmentBitSet FragmentsAffected;
-};
 
 template<typename... TTypes>
 using FMassCommandRemoveFragments = FMassCommandRemoveElements<TTypes...>;
@@ -1405,50 +1349,13 @@ protected:
 	FMassTagBitSet TagsToRemove;
 };
 
-template<EMassCommandCheckTime CheckTime, typename... TTypes>
-struct UE_DEPRECATED(5.8, "Use FMassCommandAddElements instead — supports any mix of element types in a single operation.") FMassCommandAddTagsInternal : public FMassCommandChangeTags
-{
-	static_assert((TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassTag>::Value && ...), "All types passed to FMassCommandAddTags must derive from FMassTag.");
-	static_assert((!UE::Mass::CSparse<UE::Mass::Clean<TTypes>> && ...), "Sparse elements cannot be used with FMassCommandAddTags. Use FMassCommandAddElements instead.");
-
-	using Super = FMassCommandChangeTags;
-	FMassCommandAddTagsInternal()
-		: Super(
-			EMassCommandOperationType::Add,
-			UE::Mass::Utils::ConstructTagBitSet<CheckTime, TTypes...>(),
-			{}
-			DEBUG_NAME("AddTags"))
-	{}
-};
-
+// Tag composition aliases (the underlying deprecated FMassCommand{Add,Remove}TagsInternal
+// types live in the deprecation block at the bottom of this file.)
 template<typename T>
 using FMassCommandAddTag = FMassCommandAddElements<T>;
 
 template<typename... TTypes>
 using FMassCommandAddTags = FMassCommandAddElements<TTypes...>;
-
-template<EMassCommandCheckTime CheckTime, typename... TTypes>
-struct UE_DEPRECATED(5.8, "Use FMassCommandRemoveElements instead — supports any mix of element types and performs a single entity move.") FMassCommandRemoveTagsInternal : public FMassCommandChangeTags
-{
-	static_assert((TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassTag>::Value && ...), "All types passed to FMassCommandRemoveTags must derive from FMassTag.");
-
-	using Super = FMassCommandChangeTags;
-	FMassCommandRemoveTagsInternal()
-		: Super(
-			EMassCommandOperationType::Remove,
-			{},
-			UE::Mass::Utils::ConstructTagBitSet<CheckTime, TTypes...>()
-			DEBUG_NAME("RemoveTags"))
-	{}
-
-#if WITH_MASSENTITY_DEBUG
-	template<typename T>
-	static bool CheckBreakpoints(T Entity, TTypes... InFragments)
-	{
-		return UE::Mass::Debug::FBreakpoint::CheckElementRemoveBreakpoints(Entity, Forward<TTypes>(InFragments)...);
-	}
-#endif // WITH_MASSENTITY_DEBUG
-};
 
 template<typename T>
 using FMassCommandRemoveTag = FMassCommandRemoveElements<T>;
@@ -1561,7 +1468,9 @@ struct FMassCommandAddFragmentInstances : public FMassBatchedEntityCommand
 	}
 
 #if WITH_MASSENTITY_DEBUG
-	static bool CheckBreakpoints(const FMassEntityHandle Entity, TOthers... InFragments)
+	// type-only; instances are not read (hence the unnamed pack).
+	// Asymmetric with Add(FMassEntityHandle, TInstances... InFragments) which consumes the values.
+	static bool CheckBreakpoints(const FMassEntityHandle Entity, const TOthers&... /*InFragments*/)
 	{
 		return (UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, UE::Mass::Clean<TOthers>::StaticStruct()) || ...);
 	}
@@ -1744,11 +1653,6 @@ struct FMassCommandBuildEntityWithSharedFragments : public FMassCommandAddFragme
 	}
 
 #if WITH_MASSENTITY_DEBUG
-	static bool CheckBreakpoints(TOthers... InFragments)
-	{
-		return UE::Mass::Debug::FBreakpoint::CheckCreateEntityBreakpoints(Forward<TOthers>(InFragments)...);
-	}
-
 	void Add(FMassEntityHandle Entity, FMassArchetypeSharedFragmentValues&& InSharedFragments, TOthers... InFragments)
 	{
 		if (UNLIKELY(UE::Mass::Debug::FBreakpoint::HasBreakpoint()))
@@ -1917,6 +1821,116 @@ using FMassDeferredRemoveCommand = FMassDeferredCommand<EMassCommandOperationTyp
 using FMassDeferredChangeCompositionCommand = FMassDeferredCommand<EMassCommandOperationType::ChangeComposition>;
 using FMassDeferredSetCommand = FMassDeferredCommand<EMassCommandOperationType::Set>;
 using FMassDeferredDestroyCommand = FMassDeferredCommand<EMassCommandOperationType::Destroy>;
+
+//-----------------------------------------------------------------------------
+// Deprecated command types scheduled for removal in 6.0.
+// The public-facing names are aliased to FMassCommandAddElements / RemoveElements earlier in this file;
+// only the underlying _Internal struct definitions live here.
+// Delete this whole block alongside the matching UE_DEPRECATED(x.y) block in MassDebuggerBreakpoints.h when retiring these types.
+//-----------------------------------------------------------------------------
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+template<EMassCommandCheckTime CheckTime, typename... TTypes>
+struct UE_DEPRECATED(5.8, "Use FMassCommandAddElements instead -- supports any mix of element types in a single operation.") FMassCommandAddFragmentsInternal : public FMassBatchedEntityCommand
+{
+	static_assert((TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassFragment>::Value && ...), "All types passed to FMassCommandAddFragments must derive from FMassFragment.");
+	static_assert((!UE::Mass::CSparse<UE::Mass::Clean<TTypes>> && ...), "Sparse elements cannot be used with FMassCommandAddFragments. Use FMassCommandAddElements instead.");
+
+	using Super = FMassBatchedEntityCommand;
+	FMassCommandAddFragmentsInternal()
+		: Super(EMassCommandOperationType::Add DEBUG_NAME("AddFragments"))
+		, FragmentsAffected(UE::Mass::Utils::ConstructFragmentBitSet<CheckTime, TTypes...>())
+	{}
+
+#if WITH_MASSENTITY_DEBUG
+	template<typename T>
+	static bool CheckBreakpoints(T Entity, TTypes... InFragments)
+	{
+		return UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, Forward<TTypes>(InFragments)...);
+	}
+#endif // WITH_MASSENTITY_DEBUG
+
+protected:
+	virtual void Run(FMassEntityManager& EntityManager) override
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandAddFragments_Execute);
+		TArray<FMassArchetypeEntityCollection> EntityCollections;
+		UE::Mass::Utils::CreateEntityCollections(EntityManager, TargetEntities, FMassArchetypeEntityCollection::FoldDuplicates, EntityCollections);
+		EntityManager.BatchChangeFragmentCompositionForEntities(EntityCollections, FragmentsAffected, FMassFragmentBitSet());
+	}
+	FMassFragmentBitSet FragmentsAffected;
+};
+
+template<EMassCommandCheckTime CheckTime, typename... TTypes>
+struct UE_DEPRECATED(5.8, "Use FMassCommandRemoveElements instead -- supports any mix of element types and performs a single entity move.") FMassCommandRemoveFragmentsInternal : public FMassBatchedEntityCommand
+{
+	static_assert((TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassFragment>::Value && ...), "All types passed to FMassCommandRemoveFragments must derive from FMassFragment.");
+
+	using Super = FMassBatchedEntityCommand;
+	FMassCommandRemoveFragmentsInternal()
+		: Super(EMassCommandOperationType::Remove DEBUG_NAME("RemoveFragments"))
+		, FragmentsAffected(UE::Mass::Utils::ConstructFragmentBitSet<CheckTime, TTypes...>())
+	{}
+
+#if WITH_MASSENTITY_DEBUG
+	template<typename T>
+	static bool CheckBreakpoints(T Entity, TTypes... InFragments)
+	{
+		return UE::Mass::Debug::FBreakpoint::CheckElementRemoveBreakpoints(Entity, Forward<TTypes>(InFragments)...);
+	}
+#endif // WITH_MASSENTITY_DEBUG
+
+protected:
+	virtual void Run(FMassEntityManager& EntityManager) override
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandRemoveFragments_Execute);
+		TArray<FMassArchetypeEntityCollection> EntityCollections;
+		UE::Mass::Utils::CreateEntityCollections(EntityManager, TargetEntities, FMassArchetypeEntityCollection::FoldDuplicates, EntityCollections);
+		EntityManager.BatchChangeFragmentCompositionForEntities(EntityCollections, FMassFragmentBitSet(), FragmentsAffected);
+	}
+	FMassFragmentBitSet FragmentsAffected;
+};
+
+template<EMassCommandCheckTime CheckTime, typename... TTypes>
+struct UE_DEPRECATED(5.8, "Use FMassCommandAddElements instead -- supports any mix of element types in a single operation.") FMassCommandAddTagsInternal : public FMassCommandChangeTags
+{
+	static_assert((TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassTag>::Value && ...), "All types passed to FMassCommandAddTags must derive from FMassTag.");
+	static_assert((!UE::Mass::CSparse<UE::Mass::Clean<TTypes>> && ...), "Sparse elements cannot be used with FMassCommandAddTags. Use FMassCommandAddElements instead.");
+
+	using Super = FMassCommandChangeTags;
+	FMassCommandAddTagsInternal()
+		: Super(
+			EMassCommandOperationType::Add,
+			UE::Mass::Utils::ConstructTagBitSet<CheckTime, TTypes...>(),
+			{}
+			DEBUG_NAME("AddTags"))
+	{}
+};
+
+template<EMassCommandCheckTime CheckTime, typename... TTypes>
+struct UE_DEPRECATED(5.8, "Use FMassCommandRemoveElements instead -- supports any mix of element types and performs a single entity move.") FMassCommandRemoveTagsInternal : public FMassCommandChangeTags
+{
+	static_assert((TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassTag>::Value && ...), "All types passed to FMassCommandRemoveTags must derive from FMassTag.");
+
+	using Super = FMassCommandChangeTags;
+	FMassCommandRemoveTagsInternal()
+		: Super(
+			EMassCommandOperationType::Remove,
+			{},
+			UE::Mass::Utils::ConstructTagBitSet<CheckTime, TTypes...>()
+			DEBUG_NAME("RemoveTags"))
+	{}
+
+#if WITH_MASSENTITY_DEBUG
+	template<typename T>
+	static bool CheckBreakpoints(T Entity, TTypes... InFragments)
+	{
+		return UE::Mass::Debug::FBreakpoint::CheckElementRemoveBreakpoints(Entity, Forward<TTypes>(InFragments)...);
+	}
+#endif // WITH_MASSENTITY_DEBUG
+};
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef DEBUG_NAME
 #undef DEBUG_NAME_PARAM

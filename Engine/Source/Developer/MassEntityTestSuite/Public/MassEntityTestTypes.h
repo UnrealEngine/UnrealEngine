@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include "MassProcessor.h"
 #include "MassObserverProcessor.h"
 #include "MassEntityQuery.h"
@@ -129,6 +131,70 @@ struct FTestFragment_Array : public FMassFragment
 
 template<>
 struct TMassFragmentTraits<FTestFragment_Array> final
+{
+	enum
+	{
+		AuthorAcceptsItsNotTriviallyCopyable = true
+	};
+};
+
+/**
+ * Fragment instrumented to count copy- and move-constructions / assignments.
+ * Copy ctor/assign bump CopyCount; move ctor/assign bump MoveCount. Intended
+ * for tests that need to verify no layer silently copies or moves fragment
+ * instances -- e.g. breakpoint evaluation pipelines.
+ */
+USTRUCT()
+struct FTestFragment_CopyProbe : public FMassFragment
+{
+	GENERATED_BODY()
+
+	static std::atomic<int32> CopyCount;
+	static std::atomic<int32> MoveCount;
+
+	FTestFragment_CopyProbe() = default;
+
+	FTestFragment_CopyProbe(const FTestFragment_CopyProbe&)
+	{
+		CopyCount.fetch_add(1, std::memory_order_relaxed);
+	}
+
+	FTestFragment_CopyProbe(FTestFragment_CopyProbe&&) noexcept
+	{
+		MoveCount.fetch_add(1, std::memory_order_relaxed);
+	}
+
+	FTestFragment_CopyProbe& operator=(const FTestFragment_CopyProbe&)
+	{
+		CopyCount.fetch_add(1, std::memory_order_relaxed);
+		return *this;
+	}
+
+	FTestFragment_CopyProbe& operator=(FTestFragment_CopyProbe&&) noexcept
+	{
+		MoveCount.fetch_add(1, std::memory_order_relaxed);
+		return *this;
+	}
+
+	static void ResetCounts()
+	{
+		CopyCount.store(0, std::memory_order_relaxed);
+		MoveCount.store(0, std::memory_order_relaxed);
+	}
+
+	static int32 GetCopyCount()
+	{
+		return CopyCount.load(std::memory_order_relaxed);
+	}
+
+	static int32 GetMoveCount()
+	{
+		return MoveCount.load(std::memory_order_relaxed);
+	}
+};
+
+template<>
+struct TMassFragmentTraits<FTestFragment_CopyProbe> final
 {
 	enum
 	{

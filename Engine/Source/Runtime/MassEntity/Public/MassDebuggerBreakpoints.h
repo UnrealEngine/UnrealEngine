@@ -156,25 +156,6 @@ namespace UE::Mass::Debug
 		static UE_API bool CheckElementAddBreakpoints(const FMassEntityHandle& Handle, const UScriptStruct* ElementType);
 
 		/**
-		 * Checks if an element add on a given entity should trigger a breakpoint (templated version)
-		 *
-		 * @param Handle		The entity being modified
-		 * @param InElements	Variadic list of element types being added
-		 *
-		 * @return True if any breakpoints are set and enabled that match this event
-		 */
-		template<typename... TElements>
-		requires ((!std::is_pointer_v<TElements>) && ...)
-		static bool CheckElementAddBreakpoints(const FMassEntityHandle& Handle, TElements... InElements)
-		{
-			if (LIKELY(!bHasBreakpoint))
-			{
-				return false;
-			}
-			return (... || CheckElementAddBreakpoints(Handle, TElements::StaticStruct()));
-		}
-
-		/**
 		 * Checks if an element add on a group of entities should trigger a breakpoint
 		 *
 		 * @param Entities		The list of entities being modified
@@ -183,63 +164,6 @@ namespace UE::Mass::Debug
 		 * @return True if any breakpoints are set and enabled that match this event
 		 */
 		static UE_API bool CheckElementAddBreakpoints(TConstArrayView<FMassEntityHandle> Entities, const UScriptStruct* ElementType);
-
-		/**
-		 * Checks if an element add on a group of entities should trigger a breakpoint (templated version)
-		 *
-		 * @param Entities		The list of entities being modified
-		 * @param InElements	Variadic list of element types being added
-		 *
-		 * @return True if any breakpoints are set and enabled that match this event
-		 */
-		template<typename... TElements>
-		requires ((!std::is_pointer_v<TElements>) && ...)
-		static bool CheckElementAddBreakpoints(TConstArrayView<FMassEntityHandle> Entities, TElements... InElements)
-		{
-			if (LIKELY(!bHasBreakpoint))
-			{
-				return false;
-			}
-
-			return (... || CheckElementAddBreakpoints(Entities, TElements::StaticStruct()));
-		}
-
-		/**
-		 * Checks if an element add on a given entity should trigger a breakpoint (element instance version)
-		 *
-		 * @param Handle		The entity being modified
-		 * @param InElements	Variadic list of element instance references being added
-		 *
-		 * @return True if any breakpoints are set and enabled that match this event
-		 */
-		template<typename... TElements>
-		static bool CheckElementAddBreakpointsByInstances(const FMassEntityHandle& Handle, TElements... InElements)
-		{
-			if (LIKELY(!bHasBreakpoint))
-			{
-				return false;
-			}
-			return (... || CheckElementAddBreakpoints(Handle, std::remove_reference_t<decltype(InElements)>::StaticStruct()));
-		}
-
-		/**
-		 * Checks if an element add on a group of entities should trigger a breakpoint (element instance version)
-		 *
-		 * @param Entities		The list of entities being modified
-		 * @param InElements	Variadic list of element instance references being added
-		 *
-		 * @return True if any breakpoints are set and enabled that match this event
-		 */
-		template<typename... TElements>
-		static bool CheckElementAddBreakpointsByInstances(TConstArrayView<FMassEntityHandle> Entities, TElements... InElements)
-		{
-			if (LIKELY(!bHasBreakpoint))
-			{
-				return false;
-			}
-
-			return (... || CheckElementAddBreakpoints(Entities, std::remove_reference_t<decltype(InElements)>::StaticStruct()));
-		}
 
 		/**
 		 * Checks if an element remove on a given entity should trigger a breakpoint.
@@ -253,25 +177,6 @@ namespace UE::Mass::Debug
 		static UE_API bool CheckElementRemoveBreakpoints(const FMassEntityHandle& Handle, const UScriptStruct* ElementType);
 
 		/**
-		 * Checks if an element remove on a given entity should trigger a breakpoint (templated version)
-		 *
-		 * @param Handle		The entity being modified
-		 * @param InElements	Variadic list of element types being removed
-		 *
-		 * @return True if any breakpoints are set and enabled that match this event
-		 */
-		template<typename... TElements>
-		requires ((!std::is_pointer_v<TElements>) && ...)
-		static bool CheckElementRemoveBreakpoints(const FMassEntityHandle& Handle, TElements... InElements)
-		{
-			if (LIKELY(!bHasBreakpoint))
-			{
-				return false;
-			}
-			return (... || CheckElementRemoveBreakpoints(Handle, TElements::StaticStruct()));
-		}
-
-		/**
 		 * Checks if an element remove on a group of entities should trigger a breakpoint
 		 *
 		 * @param Entities		The list of entities being modified
@@ -282,25 +187,6 @@ namespace UE::Mass::Debug
 		static UE_API bool CheckElementRemoveBreakpoints(TConstArrayView<FMassEntityHandle> Entities, const UScriptStruct* ElementType);
 
 		/**
-		 * Checks if an element remove on a group of entities should trigger a breakpoint (templated version)
-		 *
-		 * @param Entities		The list of entities being modified
-		 * @param InElements	Variadic list of element types being removed
-		 *
-		 * @return True if any breakpoints are set and enabled that match this event
-		 */
-		template<typename... TElements>
-		requires ((!std::is_pointer_v<TElements>) && ...)
-		static bool CheckElementRemoveBreakpoints(TConstArrayView<FMassEntityHandle> Entities, TElements... InElements)
-		{
-			if (LIKELY(!bHasBreakpoint))
-			{
-				return false;
-			}
-			return (... || CheckElementRemoveBreakpoints(Entities, TElements::StaticStruct()));
-		}
-
-		/**
 		 * Checks if an entity creation event should trigger a breakpoint
 		 *
 		 * @param Fragments	array of fragment types that compose the entity being created
@@ -308,24 +194,6 @@ namespace UE::Mass::Debug
 		 * @return True if any breakpoints are set and enabled that match this event
 		 */
 		static MASSENTITY_API bool CheckCreateEntityBreakpoints(TArray<const UScriptStruct*> Fragments);
-
-		/**
-		 * Checks if an entity creation event should trigger a breakpoint (templated version)
-		 *
-		 * @param InFragments	variadic list of fragment types that compose the entity being created
-		 *
-		 * @return True if any breakpoints are set and enabled that match this event
-		 */
-		template<typename... TFragments>
-		static bool CheckCreateEntityBreakpoints(TFragments... InFragments)
-		{
-			if (LIKELY(!bHasBreakpoint))
-			{
-				return false;
-			}
-
-			return CheckCreateEntityBreakpoints({ TFragments::StaticStruct()... });
-		}
 
 		/**
 		 * Checks if an entity creation event should trigger a breakpoint (archetype version)
@@ -373,6 +241,101 @@ namespace UE::Mass::Debug
 		 * Triggers a breakpoint in the attached debugger (if present)
 		 */
 		static UE_API void DebugBreak();
+
+		//---------------------------------------------------------------------
+		// Deprecated in 5.9, scheduled for removal in 6.0 alongside FMassCommandAddFragmentsInternal,
+		// FMassCommandRemoveFragmentsInternal, and FMassCommandRemoveTagsInternal.
+		// Those deprecated _Internal command types are the only callers of the handle+instances variadic overloads below,
+		// and the view-instance / ByInstances / variadic-create variants have zero callers anywhere.
+		// Remove this whole block together with the _Internal commands.
+		//---------------------------------------------------------------------
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+		template<typename... TElements>
+		requires ((!std::is_pointer_v<TElements>) && ...)
+		UE_DEPRECATED(5.9, "Unused; will be removed alongside FMassCommand*Internal in 6.0. Pass types directly to CheckElementAddBreakpoints(Handle, UScriptStruct*).")
+		static bool CheckElementAddBreakpoints(const FMassEntityHandle& Handle, TElements... InElements)
+		{
+			if (LIKELY(!bHasBreakpoint))
+			{
+				return false;
+			}
+			return (... || CheckElementAddBreakpoints(Handle, TElements::StaticStruct()));
+		}
+
+		template<typename... TElements>
+		requires ((!std::is_pointer_v<TElements>) && ...)
+		UE_DEPRECATED(5.9, "Unused; will be removed in 6.0. Pass types directly to CheckElementAddBreakpoints(Entities, UScriptStruct*).")
+		static bool CheckElementAddBreakpoints(TConstArrayView<FMassEntityHandle> Entities, TElements... InElements)
+		{
+			if (LIKELY(!bHasBreakpoint))
+			{
+				return false;
+			}
+
+			return (... || CheckElementAddBreakpoints(Entities, TElements::StaticStruct()));
+		}
+
+		template<typename... TElements>
+		UE_DEPRECATED(5.9, "Unused; will be removed in 6.0. Pass types directly to CheckElementAddBreakpoints(Handle, UScriptStruct*).")
+		static bool CheckElementAddBreakpointsByInstances(const FMassEntityHandle& Handle, TElements... InElements)
+		{
+			if (LIKELY(!bHasBreakpoint))
+			{
+				return false;
+			}
+			return (... || CheckElementAddBreakpoints(Handle, std::remove_reference_t<decltype(InElements)>::StaticStruct()));
+		}
+
+		template<typename... TElements>
+		UE_DEPRECATED(5.9, "Unused; will be removed in 6.0. Pass types directly to CheckElementAddBreakpoints(Entities, UScriptStruct*).")
+		static bool CheckElementAddBreakpointsByInstances(TConstArrayView<FMassEntityHandle> Entities, TElements... InElements)
+		{
+			if (LIKELY(!bHasBreakpoint))
+			{
+				return false;
+			}
+
+			return (... || CheckElementAddBreakpoints(Entities, std::remove_reference_t<decltype(InElements)>::StaticStruct()));
+		}
+
+		template<typename... TElements>
+		requires ((!std::is_pointer_v<TElements>) && ...)
+		UE_DEPRECATED(5.9, "Unused; will be removed alongside FMassCommand*Internal in 6.0. Pass types directly to CheckElementRemoveBreakpoints(Handle, UScriptStruct*).")
+		static bool CheckElementRemoveBreakpoints(const FMassEntityHandle& Handle, TElements... InElements)
+		{
+			if (LIKELY(!bHasBreakpoint))
+			{
+				return false;
+			}
+			return (... || CheckElementRemoveBreakpoints(Handle, TElements::StaticStruct()));
+		}
+
+		template<typename... TElements>
+		requires ((!std::is_pointer_v<TElements>) && ...)
+		UE_DEPRECATED(5.9, "Unused; will be removed in 6.0. Pass types directly to CheckElementRemoveBreakpoints(Entities, UScriptStruct*).")
+		static bool CheckElementRemoveBreakpoints(TConstArrayView<FMassEntityHandle> Entities, TElements... InElements)
+		{
+			if (LIKELY(!bHasBreakpoint))
+			{
+				return false;
+			}
+			return (... || CheckElementRemoveBreakpoints(Entities, TElements::StaticStruct()));
+		}
+
+		template<typename... TFragments>
+		UE_DEPRECATED(5.9, "Unused; will be removed in 6.0. Pass a TArray<const UScriptStruct*> to CheckCreateEntityBreakpoints(TArray<const UScriptStruct*>) instead.")
+		static bool CheckCreateEntityBreakpoints(TFragments... InFragments)
+		{
+			if (LIKELY(!bHasBreakpoint))
+			{
+				return false;
+			}
+
+			return CheckCreateEntityBreakpoints({ TFragments::StaticStruct()... });
+		}
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	private:
 		static UE_API bool bHasBreakpoint;

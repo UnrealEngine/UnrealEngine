@@ -8,6 +8,8 @@
 #include "Engine/World.h"
 #include "MassProcessingContext.h"
 
+std::atomic<int32> FTestFragment_CopyProbe::CopyCount{0};
+std::atomic<int32> FTestFragment_CopyProbe::MoveCount{0};
 
 UE_DISABLE_OPTIMIZATION_SHIP
 
