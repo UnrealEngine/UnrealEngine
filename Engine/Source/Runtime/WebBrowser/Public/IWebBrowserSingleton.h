@@ -65,13 +65,12 @@ struct FCreateBrowserWindowSettings
 	bool bThumbMouseButtonNavigation = false;
 	bool bShowErrorMessage = true;
 	bool bMobileJSReturnInDict = true;
+    /** Whether to enable the W3C PaymentRequest API in this WebView. */
+    bool bEnablePaymentRequest = false;
 	TOptional<FBrowserContextSettings> Context;
 	TOptional<FString> ContentsToLoad;
 	TOptional<FString> UserAgentApplication;
 	TArray<FString> AltRetryDomains;
-
-	/** Whether to enable the W3C PaymentRequest API in this WebView. */
-	bool bEnablePaymentRequest = false;
 };
 
 /**
