@@ -2846,5 +2846,67 @@ namespace ChaosTest
 		}
 	}
 
+	// Make sure any particle whose sleep type is NeverSleep will keep levels above awake.
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_NeverSleepFlag)
+	{
+		FGraphEvolutionTest Test(5, GetParam());
+
+		Test.MakeChain();
+		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[4], EObjectStateType::Kinematic);
+
+		// Tick once to create constraint graph and set the nodes' sleep settings
+		Test.Advance();
+
+		// Update the sleep type
+		// Node sleep threshold won't be updated automatically
+		Test.ParticleHandles[1]->SetSleepType(Chaos::ESleepType::NeverSleep);
+
+		for (int32 Tick = 0; Tick < 200; ++Tick)
+		{
+			Test.Advance();
+		}
+
+		EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+		EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsSleeping());
+		EXPECT_TRUE(Test.ParticleHandles[0]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ParticleHandles[1]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ParticleHandles[2]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ParticleHandles[3]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ParticleHandles[3]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ConstraintHandles[0]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ConstraintHandles[1]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ConstraintHandles[2]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ConstraintHandles[3]->IsInConstraintGraph());
+
+		if (Test.CVarPartialSleeping->GetBool())
+		{
+			// All particles farther away from the kinematic than the never sleeping one should be awake (ParticleHandles[0]).
+			// Level-based partial island wake will also wake up one level closer to the kinematic (ParticleHandles[2]). 
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[4])->IsKinematic());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[0])->Sleeping());
+
+			EXPECT_TRUE(Test.ConstraintHandles[3]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[2]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[1]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[0]->IsSleeping());
+		}
+		else
+		{
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[4])->IsKinematic());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[0])->Sleeping());
+
+			EXPECT_FALSE(Test.ConstraintHandles[3]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[2]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[1]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[0]->IsSleeping());
+		}
+	}
+
 	INSTANTIATE_TEST_SUITE_P(, GraphEvolutionTests,	testing::Bool());
 }
