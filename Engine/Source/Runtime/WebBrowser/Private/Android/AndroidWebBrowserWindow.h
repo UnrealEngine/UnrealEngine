@@ -37,8 +37,9 @@ private:
 	 * @param bUseTransparency Whether to enable transparency.
 	 * @param bJSBindingToLoweringEnabled Whether we ToLower all JavaScript member names.
 	 * @param bMobileJSReturnInDict Whether to pass a UObject wrapper function's return value in a dictionary with the property's name or not.
+	 * @param bInEnablePaymentRequest Whether to enable the W3C PaymentRequest API on this window
 	 */
-	FAndroidWebBrowserWindow(FString Url, TOptional<FString> ContentsToLoad, bool bShowErrorMessage, bool bThumbMouseButtonNavigation, bool bUseTransparency, bool bJSBindingToLoweringEnabled, const FString& InUserAgentApplication, bool bMobileJSReturnInDict);
+	FAndroidWebBrowserWindow(FString Url, TOptional<FString> ContentsToLoad, bool bShowErrorMessage, bool bThumbMouseButtonNavigation, bool bUseTransparency, bool bJSBindingToLoweringEnabled, const FString& InUserAgentApplication, bool bMobileJSReturnInDict, bool bInEnablePaymentRequest);
 
 	/**
 	 * Create the SWidget for this WebBrowserWindow
@@ -279,6 +280,9 @@ private:
 
 	/** Whether to enable background transparency */
 	bool bUseTransparency;
+
+	/** Whether to enable the W3C PaymentRequest API on this window. */
+	bool bEnablePaymentRequest;
 
 	/** Delegate for broadcasting load state changes. */
 	FOnDocumentStateChanged DocumentStateChangedEvent;

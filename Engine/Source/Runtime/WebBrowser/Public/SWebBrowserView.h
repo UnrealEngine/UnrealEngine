@@ -60,6 +60,7 @@ public:
 		, _PopupMenuMethod(TOptional<EPopupMethod>())
 		, _ContextSettings()
 		, _AltRetryDomains(TArray<FString>())
+		, _EnablePaymentRequest(false)
 		, _ViewportSize(FVector2D::ZeroVector)
 	{ }
 
@@ -101,6 +102,9 @@ public:
 
 		/** Domains to retry if original domain cannot connect. */
 		SLATE_ARGUMENT(TArray<FString>, AltRetryDomains)
+
+		/** Opt in the W3C PaymentRequest API for this browser. */
+		SLATE_ARGUMENT(bool, EnablePaymentRequest)
 
 		/** Desired size of the web browser viewport. */
 		SLATE_ATTRIBUTE(FVector2D, ViewportSize);

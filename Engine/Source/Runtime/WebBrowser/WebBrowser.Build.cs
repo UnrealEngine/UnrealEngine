@@ -74,6 +74,8 @@ public class WebBrowser : ModuleRules
 		if (Target.Platform == UnrealTargetPlatform.Android)
 		{
 			PublicSystemLibraries.Add("libjnigraphics");
+
+			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "WebBrowser_UPL.xml"));
 		}
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
