@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ISequencerInputHandler.h"
+#include "Misc/FrameTime.h"
 #include "Templates/SharedPointer.h"
 
 class FUICommandList;
@@ -106,6 +107,12 @@ public:
 
 	/** @return Array of keys that the tool is currently operating on. */
 	virtual TSet<FSequencerSelectedKey> GetToolRangeKeys() const = 0;
+
+	/** @return Tick range of the drag indicator based on the provided mouse input data. */
+	virtual TRange<FFrameTime> GetDragIndicatorTickRange(const FMouseInputData& InMouseInput) const
+	{
+		return TRange<FFrameTime>();
+	}
 
 	/** @return True if the scrubber should be hidden on activation. */
 	virtual bool ShouldHideScrubberOnActivation() const { return true; }

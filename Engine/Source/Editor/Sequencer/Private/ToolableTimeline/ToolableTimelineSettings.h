@@ -18,6 +18,15 @@ enum class EKeyRendererStyleConfig : uint8
 	FrameBlock
 };
 
+/** Style to draw the scrubber head */
+UENUM()
+enum class EToolableTimelineScrubHeadStyle : uint8
+{
+	OldTextOnly,
+	FrameBubble,
+	NewCenteredBlock
+};
+
 USTRUCT()
 struct FToolableTimelineInstanceSettings 
 {
@@ -35,9 +44,9 @@ struct FToolableTimelineInstanceSettings
 	UPROPERTY(Config, EditAnywhere, Category = "General")
 	bool bDrawWholeFrameScrubber = true;
 
-	/** Draws a frame number bubble of the current scrubber frame instead of the default scrub text */
+	/** Style to draw the scrubber head */
 	UPROPERTY(Config, EditAnywhere, Category = "General")
-	bool bDrawScrubFrameNumberBubble = true;
+	EToolableTimelineScrubHeadStyle ScrubHeadStyle = EToolableTimelineScrubHeadStyle::NewCenteredBlock;
 
 	/** Style to draw the timeline keys */
 	UPROPERTY(Config, EditAnywhere, Category = "General")
@@ -99,7 +108,7 @@ struct FToolableTimelineInstanceSettings
 
 	/** Font size to use for the current scrubbing frame */
 	UPROPERTY(Config, EditAnywhere, Category = "Sizes", meta = (ClampMin = "5", ClampMax = "16", UIMin = "5", UIMax = "16"))
-	float ScrubFontSize = 11.f;
+	float ScrubFontSize = 9.f;
 
 	/** Font size to use for the frame number bubble text */
 	UPROPERTY(Config, EditAnywhere, Category = "Sizes", meta = (ClampMin = "5", ClampMax = "16", UIMin = "5", UIMax = "16"))
