@@ -214,12 +214,14 @@ private:
 	static void RemoveModelingModeViewportToolbarExtensions();
 
 	// appends all customized Widgets connected to the MeshVertexSculptTool to the provided Array
-	static bool CreateVSculptToolWidgets(FProperty* Prop, UObject* PropListOwner, TArray<UE::MeshTerrain::FPropertyWidget>& WidgetsToAdd,
+	bool CreateVSculptToolWidgets(FProperty* Prop, UObject* PropListOwner, TArray<UE::MeshTerrain::FPropertyWidget>& WidgetsToAdd,
 		UInteractiveTool* Tool, const UE::MeshTerrain::EQuickPropertyDisplay DisplayType = UE::MeshTerrain::EQuickPropertyDisplay::WidgetAndLabel);
 
 	// appends all customized Widgets connected to the AttributePaintTool to the provided Array
-	static bool CreatePaintWeightsToolWidgets(FProperty* Prop, UObject* PropListOwner, TArray<UE::MeshTerrain::FPropertyWidget>& WidgetsToAdd,
+	bool CreatePaintWeightsToolWidgets(FProperty* Prop, UObject* PropListOwner, TArray<UE::MeshTerrain::FPropertyWidget>& WidgetsToAdd,
 	UInteractiveTool* Tool, const UE::MeshTerrain::EQuickPropertyDisplay DisplayType = UE::MeshTerrain::EQuickPropertyDisplay::WidgetAndLabel);
+	
+	bool ShowPressureSensitivityControls() const;
 	
 	void RegisterCustomTool(
 		TSharedPtr<FUICommandInfo> UICommand,

@@ -50,6 +50,12 @@ public:
 		return ActivePressure;
 	}
 
+	/**
+	 * Query if any active contexts supports pressure
+	 * @return True if an active contexts supports pressure
+	 */
+	bool AnyContextSupportsPressure() const;
+
 private:
 	void ProcessPacket(const UE::StylusInput::FStylusInputPacket& Packet, UE::StylusInput::IStylusInputInstance* Instance);
 	const UE::StylusInput::IStylusInputTabletContext* GetTabletContext(UE::StylusInput::IStylusInputInstance* Instance, uint32 TabletContextID);
