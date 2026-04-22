@@ -1811,6 +1811,7 @@ namespace impl
 
 					Surface->SurfaceId = SurfaceId;
 					Surface->SurfaceMetadataId = Component->SkeletalMesh->MaterialSlotExternalIds[MaterialSlotIndex];
+					Surface->MaterialSlotName = Component->SkeletalMesh->MaterialSlotNames[MaterialSlotIndex];
 
 					const UE::Mutable::Private::FOperation::ADDRESS Address = Component->SkeletalMesh->MaterialSlotMaterials[MaterialSlotIndex].Get<UE::Mutable::Private::FOperation::ADDRESS>();
 					const UE::Mutable::Private::FMaterialId MaterialId = UE::Mutable::Private::FSystem::GetMaterialId(OperationData->LiveInstance->MaterialIdRegistry, *OperationData->Model.Get(), *OperationData->Parameters.Get(), Address);

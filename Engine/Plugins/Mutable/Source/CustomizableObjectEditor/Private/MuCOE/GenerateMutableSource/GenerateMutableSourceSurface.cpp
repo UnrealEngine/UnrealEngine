@@ -195,6 +195,12 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 		Options.SurfaceNode = SurfNode;
 		SurfNode->Material = GenerateMutableSourceMaterial(Pin, GenerationContext, Options);
 
+		USkeletalMesh* MetadataBaseMesh = Cast<USkeletalMesh>(UE::Mutable::Private::LoadObject(MeshData.Metadata.Mesh));
+		if (const FSkeletalMaterial* SkeletalMaterial = GetSkeletalMaterial(MetadataBaseMesh, MeshData.Metadata.LODIndex, MeshData.Metadata.SectionIndex))
+		{
+			SurfNode->Name =  SkeletalMaterial->MaterialSlotName;
+		}
+		
 		// Add the tags that this mesh section enables.
 		for (const FString& Tag : TypedNodeMat->GetEnableTags(&GenerationContext.MacroNodesStack))
 		{

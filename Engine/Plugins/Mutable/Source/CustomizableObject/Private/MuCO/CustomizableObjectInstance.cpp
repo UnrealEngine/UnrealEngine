@@ -4649,18 +4649,13 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 					}
 				}
 
-				const FMutableSurfaceMetadata* FoundSurfaceMetadata = ModelResources.SurfaceMetadata.Find(UsedSurfaceMetadataId);
 				
-				if (FoundSurfaceMetadata)
-				{
-					MaterialSlot.MaterialSlotName = FoundSurfaceMetadata->MaterialSlotName;
+				MaterialSlot.MaterialSlotName = Surface->MaterialSlotName;
 
 #if WITH_EDITOR
-					// Unique to avoid automatic merge of sections using same name when building the mesh in the editor.
-					FString ImportedMaterialSlotName = FoundSurfaceMetadata->MaterialSlotName.ToString() + FString::FromInt(MaterialSlotIndex);
-					MaterialSlot.ImportedMaterialSlotName = *ImportedMaterialSlotName;
+				// Unique to avoid automatic merge of sections using same name when building the mesh in the editor.
+				MaterialSlot.ImportedMaterialSlotName = FName(FString::Printf(TEXT("%s%i"), *MaterialSlot.MaterialSlotName.ToString(), MaterialSlotIndex));
 #endif
-				}
 
 				if (RefSkeletalMeshData)
 				{
