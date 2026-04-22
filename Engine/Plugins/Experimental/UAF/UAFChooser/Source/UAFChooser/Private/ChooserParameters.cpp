@@ -234,3 +234,87 @@ void FNameAnimProperty::GetDisplayName(FText& OutName) const
 	
 	OutName = FText::FromString(DisplayName);
 }
+
+bool FObjectAnimProperty::GetValue(FChooserEvaluationContext& Context, FSoftObjectPath& OutResult) const
+{
+	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
+	{
+		UObject* Result = nullptr;
+		if (UE::UAF::Private::GetVariableValue(Instance, Variable, Result) == EPropertyBagResult::Success)
+		{
+			if (Result)
+			{
+				// todo: support reading soft object reference variables
+				OutResult = Result;
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FObjectAnimProperty::GetValue(FChooserEvaluationContext& Context, UObject*& OutResult) const
+{
+	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
+	{
+		return UE::UAF::Private::GetVariableValue(Instance, Variable, OutResult) == EPropertyBagResult::Success;
+	}
+	return false;
+}
+
+bool FObjectAnimProperty::SetValue(FChooserEvaluationContext& Context, const FSoftObjectPath& InValue) const
+{
+	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
+	{
+		// todo: support writing to a Soft Object Ptr property without loading the asset
+		UObject* Value = InValue.ResolveObject();
+		return UE::UAF::Private::SetVariableValue(Instance, Variable, Value) == EPropertyBagResult::Success;
+	}
+	return false;
+}
+
+bool FObjectAnimProperty::SetValue(FChooserEvaluationContext& Context, UObject* InValue) const
+{
+	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
+	{
+		return UE::UAF::Private::SetVariableValue(Instance, Variable, InValue) == EPropertyBagResult::Success;
+	}
+	return false;
+}
+
+void FObjectAnimProperty::GetDisplayName(FText& OutName) const
+{
+	FString DisplayName = Variable.GetName().ToString();
+	int Index = -1;
+	DisplayName.FindLastChar(':', Index);
+	if (Index>=0)
+	{
+		DisplayName = DisplayName.RightChop(Index + 1);
+	}
+	
+	OutName = FText::FromString(DisplayName);
+}
+
+#if WITH_EDITOR
+UClass* FObjectAnimProperty::GetAllowedClass() const
+{
+	if (Variable.IsValid())
+	{
+		if (const UUAFSharedVariables* Asset = Cast<UUAFSharedVariables>(Variable.GetObject()))
+		{
+			const FInstancedPropertyBag& PropertyBag = Asset->GetVariableDefaults();
+			
+			if (const FPropertyBagPropertyDesc* Desc = PropertyBag.FindPropertyDescByName(Variable.GetName()))
+			{
+				if (const UClass* VariableClass = Cast<UClass>(Desc->ValueTypeObject))
+				{
+					return const_cast<UClass*>(VariableClass);
+				}
+			}
+			
+		}
+	}
+	
+	return FChooserParameterObjectBase::GetAllowedClass();
+}
+#endif

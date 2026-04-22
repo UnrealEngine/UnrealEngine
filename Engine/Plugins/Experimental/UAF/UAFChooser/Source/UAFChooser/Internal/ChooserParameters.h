@@ -6,6 +6,7 @@
 #include "IChooserParameterFloat.h"
 #include "IChooserParameterEnum.h"
 #include "ChooserParameterName.h"
+#include "IChooserParameterObject.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/AnimNextSharedVariables.h"
 #include "ChooserParameters.generated.h"
@@ -33,6 +34,28 @@ public:
 	void PostSerialize(const FArchive& Ar);
 #endif
 };
+
+
+USTRUCT(DisplayName = "Bool Anim Param")
+struct FObjectAnimProperty :  public FChooserParameterObjectBase
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(DisplayName = "Variable", EditAnywhere, Category="Variable", meta = (AllowedType = "Object"))
+	FAnimNextVariableReference Variable;
+
+	virtual bool GetValue(FChooserEvaluationContext& Context, FSoftObjectPath& OutResult) const override;
+	virtual bool GetValue(FChooserEvaluationContext& Context, UObject*& OutResult) const override;
+	virtual bool SetValue(FChooserEvaluationContext& Context, const FSoftObjectPath& OutResult) const override;
+	virtual bool SetValue(FChooserEvaluationContext& Context, UObject* OutResult) const override;
+	
+	virtual void GetDisplayName(FText& OutName) const override;
+	
+#if WITH_EDITOR
+	virtual UClass* GetAllowedClass() const;
+#endif
+};
+
 
 template<>
 struct TStructOpsTypeTraits<FBoolAnimProperty> : public TStructOpsTypeTraitsBase2<FBoolAnimProperty>
