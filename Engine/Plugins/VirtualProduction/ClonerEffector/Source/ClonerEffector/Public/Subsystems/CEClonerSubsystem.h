@@ -127,6 +127,12 @@ public:
 	/** Finds a custom scene tree resolver for a specific level if available */
 	TSharedPtr<ICEClonerSceneTreeCustomResolver> FindCustomLevelSceneTreeResolver(ULevel* InLevel);
 
+	/** Finds or loads the template niagara system to be used by the layout */
+	const UNiagaraSystem* FindOrLoadTemplateNiagaraSystem(const UCEClonerLayoutBase* InLayout);
+
+	/** Finds or loads the base niagara system all layouts use */
+	const UNiagaraSystem* FindOrLoadBaseNiagaraSystem();
+
 protected:
 	CLONEREFFECTOR_API static FOnSubsystemInitialized OnSubsystemInitializedDelegate;
 
@@ -148,6 +154,14 @@ protected:
 	/** Linking name to the layout class */
 	UPROPERTY()
 	TMap<FName, TSubclassOf<UCEClonerLayoutBase>> LayoutClasses;
+
+	/** Layout name to their template niagara systems */
+	UPROPERTY()
+	TMap<FName, TObjectPtr<UNiagaraSystem>> TemplateNiagaraSystems;
+
+	/** Parent niagara system that all layouts are based from to validate user parameters */
+	UPROPERTY()
+	TObjectPtr<UNiagaraSystem> BaseNiagaraSystem;
 
 	/** Linking name to the extension class */
 	UPROPERTY()
