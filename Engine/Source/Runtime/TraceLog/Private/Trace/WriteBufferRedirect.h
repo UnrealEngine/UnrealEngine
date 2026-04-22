@@ -230,8 +230,9 @@ inline TBoundedRedirectScope<BufferSize>::~TBoundedRedirectScope()
 template <uint16 BufferSize>
 inline void TBoundedRedirectScope<BufferSize>::Close()
 {
-	if (Prev.WriteBuffer != nullptr)
+	if (Buffer.ThreadId == ActiveRedirection)
 	{
+		Buffer.ThreadId = 0;
 		GTlsState = Prev;
 		Prev = {nullptr, nullptr};
 	}
@@ -241,7 +242,7 @@ inline void TBoundedRedirectScope<BufferSize>::Close()
 template <uint16 BufferSize>
 inline void TBoundedRedirectScope<BufferSize>::Abandon()
 {
-	Prev = {nullptr, nullptr};
+	Close();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
