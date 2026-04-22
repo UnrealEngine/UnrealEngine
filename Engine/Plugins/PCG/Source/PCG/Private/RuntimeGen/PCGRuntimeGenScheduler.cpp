@@ -549,9 +549,10 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 		bCheckStreaming = true;
 	}
 
-	auto IsWorldStreamingComplete = [WorldPartitionSubsystem=WorldPartitionSubsystem, &StreamingQuerySources, &CachedStreamingQueryResults=CachedStreamingQueryResults](const FVector& InLocation, float InGridSize)
+	auto IsWorldStreamingComplete = [WorldPartitionSubsystem=WorldPartitionSubsystem, &StreamingQuerySources, &CachedStreamingQueryResults=CachedStreamingQueryResults](const FVector& InLocation, float InGridSize, const TSet<FName>& InTargetGrids, uint64 InTargetGridsHash)
 	{
-		FStreamingCompleteQueryKey Key{ InLocation, InGridSize };
+		FStreamingCompleteQueryKey Key{ InLocation, InGridSize, InTargetGridsHash };
+
 		if (bool* FoundResult = CachedStreamingQueryResults.Find(Key))
 		{
 			return *FoundResult;
@@ -563,6 +564,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 		// dilating the streaming query radius to circumscribe the volume, which could induce significantly more generation latency.
 		StreamingQuerySources[0].Radius = InGridSize / 2.0f;
 		StreamingQuerySources[0].Location = InLocation;
+		StreamingQuerySources[0].TargetGrids = InTargetGrids;
 
 		const bool bIsLoaded = WorldPartitionSubsystem->IsStreamingCompleted(EWorldPartitionRuntimeCellState::Activated, StreamingQuerySources, /*bExactState*/ false);
 
@@ -610,6 +612,10 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 		// todo_pcg: All this stuff can be hoisted - whether valid, has graph, active, managed by runtime gen..
 		if (OriginalExecutionState.IsManagedByRuntimeGenSystem() && ensure(Policy))
 		{
+			// Policy's target grid set is used by every streaming query below; its cached hash keys the cache.
+			const TSet<FName>& PolicyTargetGrids = Policy->GetWorldPartitionTargetGrids();
+			const uint64 PolicyTargetGridsHash = Policy->GetWorldPartitionTargetGridsHash();
+
 			bool bHasUnbounded = false;
 			PCGHiGenGrid::FSizeArray GridSizes;
 			PCGHelpers::GetGenerationGridSizes(OriginalExecutionState.GetGraph(), Inputs.PCGWorldActor, GridSizes, bHasUnbounded);
@@ -738,7 +744,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 						const FVector StreamingLocation = OriginalSourceBounds.GetCenter();
 						const FVector StreamingSize = OriginalSourceBounds.GetSize();
 
-						if (!IsWorldStreamingComplete(StreamingLocation, FMath::Max(StreamingSize.X, StreamingSize.Y)))
+						if (!IsWorldStreamingComplete(StreamingLocation, FMath::Max(StreamingSize.X, StreamingSize.Y), PolicyTargetGrids, PolicyTargetGridsHash))
 						{
 							UE_LOGF(LogPCG, VeryVerbose, "Partitioned original component '%ls' rejected as world is not fully loaded.", *OriginalExecutionState.GetDebugName());
 							continue;
@@ -818,7 +824,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 
 									if (WorldStreamingQueryGridSizes[GridIndex] == GridSize)
 									{
-										bStreamingComplete = IsWorldStreamingComplete(Center, GridSize);
+										bStreamingComplete = IsWorldStreamingComplete(Center, GridSize, PolicyTargetGrids, PolicyTargetGridsHash);
 
 										if (!bStreamingComplete)
 										{
@@ -832,7 +838,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 										const uint32 ParentGridSize = WorldStreamingQueryGridSizes[GridIndex];
 										const FVector ParentCenter = UPCGActorHelpers::GetCellCenter(Center, ParentGridSize, Key.GetGridDescriptor().Is2DGrid());
 
-										bStreamingComplete = IsWorldStreamingComplete(ParentCenter, ParentGridSize);
+										bStreamingComplete = IsWorldStreamingComplete(ParentCenter, ParentGridSize, PolicyTargetGrids, PolicyTargetGridsHash);
 
 										if (!bStreamingComplete)
 										{
@@ -913,10 +919,13 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 			// Poll for streaming to complete.
 			if (bCheckStreaming && Policy->DoesGridDependOnWorldStreaming(PCGHiGenGrid::UnboundedGridSize()))
 			{
+				const TSet<FName>& PolicyTargetGrids = Policy->GetWorldPartitionTargetGrids();
+				const uint64 PolicyTargetGridsHash = Policy->GetWorldPartitionTargetGridsHash();
+
 				const FVector StreamingLocation = OriginalSourceBounds.GetCenter();
 				const FVector StreamingSize = OriginalSourceBounds.GetSize();
 
-				if (!IsWorldStreamingComplete(StreamingLocation, FMath::Max(StreamingSize.X, StreamingSize.Y)))
+				if (!IsWorldStreamingComplete(StreamingLocation, FMath::Max(StreamingSize.X, StreamingSize.Y), PolicyTargetGrids, PolicyTargetGridsHash))
 				{
 					UE_LOGF(LogPCG, VeryVerbose, "Non-partitioned original component '%ls' rejected as world is not fully loaded.", *OriginalExecutionState.GetDebugName());
 					continue;

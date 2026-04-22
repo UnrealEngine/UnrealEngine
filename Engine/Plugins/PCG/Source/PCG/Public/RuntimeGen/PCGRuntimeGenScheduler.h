@@ -305,7 +305,25 @@ private:
 	int32 FramesUntilGeneration = 0;
 
 	// Local to TickQueueSourcesForGeneration, cached here for efficiency.
-	using FStreamingCompleteQueryKey = TPair<FVector, float>;
+	struct FStreamingCompleteQueryKey
+	{
+		FVector Location = FVector::ZeroVector;
+		float GridSize = 0.0f;
+
+		// Collision safety: TargetGridsHash is a 64-bit hash of the policy's WorldPartitionTargetGrids. A collision would return a false cache hit for a
+		// different grid set, but with the expected cardinality (a handful of policies x a handful of grid names) 64-bit collisions are astronomically unlikely.
+		uint64 TargetGridsHash = 0;
+
+		bool operator==(const FStreamingCompleteQueryKey& Other) const = default;
+
+		friend uint32 GetTypeHash(const FStreamingCompleteQueryKey& Key)
+		{
+			// Bucket-selection hash only needs to spread well; collapse the 64-bit grid hash down.
+			// Correctness comes from operator==, which retains the full 64 bits.
+			const uint32 GridsHash32 = uint32(Key.TargetGridsHash) ^ uint32(Key.TargetGridsHash >> 32);
+			return HashCombine(HashCombine(GetTypeHash(Key.Location), GetTypeHash(Key.GridSize)), GridsHash32);
+		}
+	};
 	TMap<FStreamingCompleteQueryKey, bool> CachedStreamingQueryResults;
 
 	/** We should hold back generation until the non-spatial cell is done streaming, which happens once when the level loads. */
