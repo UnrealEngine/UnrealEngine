@@ -1419,69 +1419,84 @@ bool FStateTreeCompiler::CreateStateTasksAndParameters()
 	return bSucceeded;
 }
 
+bool FStateTreeCompiler::CreateStateEnterConditions(int32 StateIndex)
+{
+	FCompactStateTreeState& CompactState = StateTree->States[StateIndex];
+	UStateTreeState* SourceState = SourceStates[StateIndex];
+	check(SourceState != nullptr);
+
+	const FString& StatePath = GetStatePath(StateIndex);
+
+	// Enter conditions.
+	const int32 EnterConditionsBegin = Nodes.Num();
+	if (const auto Validation = UE::StateTree::Compiler::IsValidCount16(EnterConditionsBegin); Validation.DidFail())
+	{
+		Validation.Log(Log, TEXT("EnterConditionsBegin"));
+		return false;
+	}
+	CompactState.EnterConditionsBegin = uint16(EnterConditionsBegin);
+
+	const FString StatePathWithConditions = StatePath + TEXT("/EnterConditions");
+	if (!CreateConditions(*SourceState, StatePathWithConditions, SourceState->EnterConditions))
+	{
+		Log.Reportf(EMessageSeverity::Error,
+			TEXT("Failed to create state enter condition."));
+		return false;
+	}
+
+	const int32 EnterConditionsNum = Nodes.Num() - EnterConditionsBegin;
+	if (const auto Validation = UE::StateTree::Compiler::IsValidCount8(EnterConditionsNum); Validation.DidFail())
+	{
+		Validation.Log(Log, TEXT("EnterConditionsNum"));
+		return false;
+	}
+	CompactState.EnterConditionsNum = uint8(EnterConditionsNum);
+
+	const bool bUseEvaluationScopeInstanceData = UE::StateTree::Compiler::bEnableConditionWithEvaluationScopeInstanceData;
+	TArray<FInstancedStruct>& InstancedStructContainer = bUseEvaluationScopeInstanceData ? EvaluationScopeStructs : SharedInstanceStructs;
+	if (!CreateBindingsForNodes(SourceState->EnterConditions, FStateTreeIndex16(EnterConditionsBegin), InstancedStructContainer))
+	{
+		return false;
+	}
+
+	// Check if any of the enter conditions require state completion events, and cache that.
+	for (int32 ConditionIndex = EnterConditionsBegin; ConditionIndex < EnterConditionsBegin + EnterConditionsNum; ConditionIndex++)
+	{
+		if (const FStateTreeConditionBase* Cond = Nodes[ConditionIndex].GetPtr<const FStateTreeConditionBase>())
+		{
+			if (Cond->bHasShouldCallStateChangeEvents)
+			{
+				CompactState.bHasStateChangeConditions = true;
+				break;
+			}
+		}
+	}
+
+	return true;
+}
+
 bool FStateTreeCompiler::CreateStateTransitions()
 {
 	check(StateTree);
 
 	bool bSucceeded = true;
 
-	for (int32 i = 0; i < StateTree->States.Num(); i++)
+	for (int32 StateIndex = 0; StateIndex < StateTree->States.Num(); ++StateIndex)
 	{
-		FCompactStateTreeState& CompactState = StateTree->States[i];
-		UStateTreeState* SourceState = SourceStates[i];
+		FCompactStateTreeState& CompactState = StateTree->States[StateIndex];
+		UStateTreeState* SourceState = SourceStates[StateIndex];
 		check(SourceState != nullptr);
 
 		FStateTreeCompilerLogStateScope LogStateScope(SourceState, Log);
 
-		const FString& StatePath = GetStatePath(i);
-
-		// Enter conditions.
-		const int32 EnterConditionsBegin = Nodes.Num();
-		if (const auto Validation = UE::StateTree::Compiler::IsValidCount16(EnterConditionsBegin); Validation.DidFail())
-		{
-			Validation.Log(Log, TEXT("EnterConditionsBegin"));
-			return false;
-		}
-		CompactState.EnterConditionsBegin = uint16(EnterConditionsBegin);
-
-		const FString StatePathWithConditions = StatePath + TEXT("/EnterConditions");
-		if (!CreateConditions(*SourceState, StatePathWithConditions, SourceState->EnterConditions))
-		{
-			Log.Reportf(EMessageSeverity::Error,
-				TEXT("Failed to create state enter condition."));
-			bSucceeded = false;
-			continue;
-		}
-		
-		const int32 EnterConditionsNum = Nodes.Num() - EnterConditionsBegin;
-		if (const auto Validation = UE::StateTree::Compiler::IsValidCount8(EnterConditionsNum); Validation.DidFail())
-		{
-			Validation.Log(Log, TEXT("EnterConditionsNum"));
-			return false;
-		}
-		CompactState.EnterConditionsNum = uint8(EnterConditionsNum);
-
-		const bool bUseEvaluationScopeInstanceData = UE::StateTree::Compiler::bEnableConditionWithEvaluationScopeInstanceData;
-		TArray<FInstancedStruct>& InstancedStructContainer = bUseEvaluationScopeInstanceData ? EvaluationScopeStructs : SharedInstanceStructs;
-		if (!CreateBindingsForNodes(SourceState->EnterConditions, FStateTreeIndex16(EnterConditionsBegin), InstancedStructContainer))
+		if (!CreateStateEnterConditions(StateIndex))
 		{
 			bSucceeded = false;
 			continue;
 		}
 
-		// Check if any of the enter conditions require state completion events, and cache that.
-		for (int32 ConditionIndex = (int32)CompactState.EnterConditionsBegin; ConditionIndex < Nodes.Num(); ConditionIndex++)
-		{
-			if (const FStateTreeConditionBase* Cond = Nodes[ConditionIndex].GetPtr<const FStateTreeConditionBase>())
-			{
-				if (Cond->bHasShouldCallStateChangeEvents)
-				{
-					CompactState.bHasStateChangeConditions = true;
-					break;
-				}
-			}
-		}
-		
+		const FString& StatePath = GetStatePath(StateIndex);
+
 		// Linked state
 		if (SourceState->Type == EStateTreeStateType::Linked)
 		{
@@ -1495,7 +1510,7 @@ bool FStateTreeCompiler::CreateStateTransitions()
 					break;
 				}
 			}
-			
+
 			if (LinkedParentState != nullptr)
 			{
 				Log.Reportf(EMessageSeverity::Error,
@@ -1515,7 +1530,7 @@ bool FStateTreeCompiler::CreateStateTransitions()
 				bSucceeded = false;
 				continue;
 			}
-			
+
 			if (TargetState->Type != EStateTreeStateType::Subtree)
 			{
 				Log.Reportf(EMessageSeverity::Error,
@@ -1524,9 +1539,9 @@ bool FStateTreeCompiler::CreateStateTransitions()
 				bSucceeded = false;
 				continue;
 			}
-			
+
 			CompactState.LinkedState = GetStateHandle(SourceState->LinkedSubtree.ID);
-			
+
 			if (!CompactState.LinkedState.IsValid())
 			{
 				Log.Reportf(EMessageSeverity::Error,
@@ -1559,7 +1574,7 @@ bool FStateTreeCompiler::CreateStateTransitions()
 					bSucceeded = false;
 					continue;
 				}
-			
+
 				check(StateTree->Schema);
 				if (LinkedAssetSchema->GetClass() != StateTree->Schema->GetClass())
 				{
@@ -1573,7 +1588,7 @@ bool FStateTreeCompiler::CreateStateTransitions()
 					continue;
 				}
 			}
-			
+
 			CompactState.LinkedAsset = SourceState->LinkedAsset;
 		}
 
@@ -1629,7 +1644,7 @@ bool FStateTreeCompiler::CreateStateTransitions()
 			{
 				CompactTransition.Delay.Set(Transition.DelayDuration, Transition.DelayRandomVariance);
 			}
-			
+
 			if (CompactState.SelectionBehavior == EStateTreeStateSelectionBehavior::TryFollowTransitions
 				&& Transition.bDelayTransition)
 			{
@@ -1642,7 +1657,7 @@ bool FStateTreeCompiler::CreateStateTransitions()
 			{
 				// Completion transitions dont have priority.
 				CompactTransition.Priority = EStateTreeTransitionPriority::None;
-				
+
 				// Completion transitions cannot have delay.
 				CompactTransition.Delay.Reset();
 
@@ -1656,7 +1671,7 @@ bool FStateTreeCompiler::CreateStateTransitions()
 					continue;
 				}
 			}
-			
+
 			CompactTransition.State = FStateTreeStateHandle::Invalid;
 			if (!ResolveTransitionStateAndFallback(SourceState, Transition.State, CompactTransition.State, CompactTransition.Fallback))
 			{
@@ -1677,7 +1692,7 @@ bool FStateTreeCompiler::CreateStateTransitions()
 			}
 
 			const FString StatePathWithTransition = StatePath + FString::Printf(TEXT("/Transition[%d]"), TransitionIndex - TransitionsBegin);
-			
+
 			if (Transition.Trigger == EStateTreeTransitionTrigger::OnEvent)
 			{
 				CompactTransition.RequiredEvent.Tag = Transition.RequiredEvent.Tag;
@@ -1734,7 +1749,7 @@ bool FStateTreeCompiler::CreateStateTransitions()
 				return false;
 			}
 			CompactTransition.ConditionsBegin = uint16(ConditionsBegin);
-			
+
 			if (!CreateConditions(*SourceState, StatePathWithTransition, Transition.Conditions))
 			{
 				Log.Reportf(EMessageSeverity::Error,
@@ -1752,6 +1767,8 @@ bool FStateTreeCompiler::CreateStateTransitions()
 			}
 			CompactTransition.ConditionsNum = uint8(ConditionsNum);
 
+			const bool bUseEvaluationScopeInstanceData = UE::StateTree::Compiler::bEnableConditionWithEvaluationScopeInstanceData;
+			TArray<FInstancedStruct>& InstancedStructContainer = bUseEvaluationScopeInstanceData ? EvaluationScopeStructs : SharedInstanceStructs;
 			if (!CreateBindingsForNodes(Transition.Conditions, FStateTreeIndex16(ConditionsBegin), InstancedStructContainer))
 			{
 				bTransitionSucceeded = false;
@@ -1764,7 +1781,7 @@ bool FStateTreeCompiler::CreateStateTransitions()
 			bSucceeded = false;
 			continue;
 		}
-		
+
 		const int32 TransitionsNum = StateTree->Transitions.Num() - TransitionsBegin;
 		if (const auto Validation = UE::StateTree::Compiler::IsValidCount8(TransitionsNum); Validation.DidFail())
 		{
@@ -1775,8 +1792,50 @@ bool FStateTreeCompiler::CreateStateTransitions()
 	}
 
 	// @todo: Add test to check that all success/failure transition is possible (see editor).
-	
+
 	return bSucceeded;
+}
+
+bool FStateTreeCompiler::CreateStateConsideration(int32 StateIndex)
+{
+	FCompactStateTreeState& CompactState = StateTree->States[StateIndex];
+	UStateTreeState* SourceState = SourceStates[StateIndex];
+	check(SourceState != nullptr);
+
+	const FString& StatePath = GetStatePath(StateIndex);
+
+	const int32 UtilityConsiderationsBegin = Nodes.Num();
+	if (const auto Validation = UE::StateTree::Compiler::IsValidCount16(UtilityConsiderationsBegin); Validation.DidFail())
+	{
+		Validation.Log(Log, TEXT("UtilityConsiderationsBegin"));
+		return false;
+	}
+	CompactState.UtilityConsiderationsBegin = uint16(UtilityConsiderationsBegin);
+
+	const FString StatePathWithConsiderations = StatePath + TEXT("/Considerations");
+	if (!CreateConsiderations(*SourceState, StatePathWithConsiderations, SourceState->Considerations))
+	{
+		Log.Reportf(EMessageSeverity::Error,
+			TEXT("Failed to create state utility considerations."));
+		return false;
+	}
+
+	const int32 UtilityConsiderationsNum = Nodes.Num() - UtilityConsiderationsBegin;
+	if (const auto Validation = UE::StateTree::Compiler::IsValidCount8(UtilityConsiderationsNum); Validation.DidFail())
+	{
+		Validation.Log(Log, TEXT("UtilityConsiderationsNum"));
+		return false;
+	}
+	CompactState.UtilityConsiderationsNum = uint8(UtilityConsiderationsNum);
+
+	const bool bUseEvaluationScopeInstanceData = UE::StateTree::Compiler::bEnableUtilityConsiderationWithEvaluationScopeInstanceData;
+	TArray<FInstancedStruct>& InstancedStructContainer = bUseEvaluationScopeInstanceData ? EvaluationScopeStructs : SharedInstanceStructs;
+	if (!CreateBindingsForNodes(SourceState->Considerations, FStateTreeIndex16(UtilityConsiderationsBegin), InstancedStructContainer))
+	{
+		return false;
+	}
+
+	return true;
 }
 
 bool FStateTreeCompiler::CreateStateConsiderations()
@@ -1785,46 +1844,14 @@ bool FStateTreeCompiler::CreateStateConsiderations()
 
 	bool bSucceeded = true;
 
-	for (int32 i = 0; i < StateTree->States.Num(); i++)
+	for (int32 StateIndex = 0; StateIndex < StateTree->States.Num(); ++StateIndex)
 	{
-		FCompactStateTreeState& CompactState = StateTree->States[i];
-		UStateTreeState* SourceState = SourceStates[i];
+		UStateTreeState* SourceState = SourceStates[StateIndex];
 		check(SourceState != nullptr);
 
 		FStateTreeCompilerLogStateScope LogStateScope(SourceState, Log);
 
-		const FString& StatePath = GetStatePath(i);
-
-		const int32 UtilityConsiderationsBegin = Nodes.Num();
-		if (const auto Validation = UE::StateTree::Compiler::IsValidCount16(UtilityConsiderationsBegin); Validation.DidFail())
-		{
-			Validation.Log(Log, TEXT("UtilityConsiderationsBegin"));
-			bSucceeded = false;
-			continue;
-		}
-		CompactState.UtilityConsiderationsBegin = uint16(UtilityConsiderationsBegin);
-
-		const FString StatePathWithConsiderations = StatePath + TEXT("/Considerations");
-		if (!CreateConsiderations(*SourceState, StatePathWithConsiderations, SourceState->Considerations))
-		{
-			Log.Reportf(EMessageSeverity::Error,
-				TEXT("Failed to create state utility considerations."));
-			bSucceeded = false;
-			continue;
-		}
-
-		const int32 UtilityConsiderationsNum = Nodes.Num() - UtilityConsiderationsBegin;
-		if (const auto Validation = UE::StateTree::Compiler::IsValidCount8(UtilityConsiderationsNum); Validation.DidFail())
-		{
-			Validation.Log(Log, TEXT("UtilityConsiderationsNum"));
-			bSucceeded = false;
-			continue;
-		}
-		CompactState.UtilityConsiderationsNum = uint8(UtilityConsiderationsNum);
-
-		const bool bUseEvaluationScopeInstanceData = UE::StateTree::Compiler::bEnableUtilityConsiderationWithEvaluationScopeInstanceData;
-		TArray<FInstancedStruct>& InstancedStructContainer = bUseEvaluationScopeInstanceData ? EvaluationScopeStructs : SharedInstanceStructs;
-		if (!CreateBindingsForNodes(SourceState->Considerations, FStateTreeIndex16(UtilityConsiderationsBegin), InstancedStructContainer))
+		if (!CreateStateConsideration(StateIndex))
 		{
 			bSucceeded = false;
 			continue;
