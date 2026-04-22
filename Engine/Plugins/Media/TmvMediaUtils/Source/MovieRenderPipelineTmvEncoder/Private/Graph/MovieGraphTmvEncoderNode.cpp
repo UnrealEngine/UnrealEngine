@@ -29,6 +29,18 @@
 
 namespace UE::TmvMediaUtils::Encoder
 {
+	ETmvMediaTranscodeOutputFormat GetTranscodeOutputFormat(ETmvEncoderNodeOutputType InNodeOutputFormat)
+	{
+		switch (InNodeOutputFormat)
+		{
+		case ETmvEncoderNodeOutputType::Apv1ImageSequence:
+			return ETmvMediaTranscodeOutputFormat::FileSequence;
+		case ETmvEncoderNodeOutputType::TmvVideoFile:
+		default:
+			return ETmvMediaTranscodeOutputFormat::Container;
+		}
+	}
+
 	bool InitFrameMips(FTmvMediaFrameMips& InFrameMips, TUniquePtr<FImagePixelData>&& InMip0, bool bInGenerateMips)
 	{
 		if (!InMip0.IsValid())
@@ -126,15 +138,33 @@ FSlateIcon UMovieGraphTmvEncoderNode::GetIconAndTint(FLinearColor& OutColor) con
 	return Icon;
 }
 
+bool UMovieGraphTmvEncoderNode::CanEditChange( const FProperty* InProperty ) const
+{
+	if (!Super::CanEditChange(InProperty))
+	{
+		return false;
+	}
+
+	// Special logic to prevent editing color transform properties if ocio config is enabled.
+	const FName PropertyName = InProperty ? InProperty->GetFName() : NAME_None;
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMovieGraphTmvEncoderNode, DestinationColorSpace)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMovieGraphTmvEncoderNode, DestinationEncoding))
+	{
+		return !IsOcioEnabledEditor();
+	}
+
+	return true;
+}
+
 void UMovieGraphTmvEncoderNode::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMovieGraphTmvEncoderNode, OutputFormat))
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMovieGraphTmvEncoderNode, OutputType))
 	{
 		static const FString FrameNumberToken = TEXT("{frame_number}");
 
-		if (OutputFormat == ETmvMediaTranscodeOutputFormat::Container)
+		if (OutputType == ETmvEncoderNodeOutputType::TmvVideoFile)
 		{
 			// Remove {frame_number} and its preceding separator (., -, _) if present anywhere in the format.
 			const int32 TokenIndex = FileNameFormat.Find(FrameNumberToken);
@@ -188,7 +218,7 @@ TUniquePtr<MovieRenderGraph::IVideoCodecWriter> UMovieGraphTmvEncoderNode::Initi
 
 	JobSettings.OutputPath.Path = FPaths::GetPath(InInitializationContext.FileName);
 
-	if (EvaluatedNode->OutputFormat == ETmvMediaTranscodeOutputFormat::FileSequence)
+	if (EvaluatedNode->OutputType == ETmvEncoderNodeOutputType::Apv1ImageSequence)
 	{
 		// For file sequence, resolve the filename format ourselves, preserving {frame_number} as a literal token
 		// so the transcode pipeline's MakeFrameFilename can resolve it with the correct separator and placement.
@@ -217,10 +247,10 @@ TUniquePtr<MovieRenderGraph::IVideoCodecWriter> UMovieGraphTmvEncoderNode::Initi
 
 	JobSettings.ZeroPadFrameNumbers = OutputSetting->ZeroPadFrameNumbers;
 	JobSettings.FrameRate = EffectiveFrameRate;
-	JobSettings.bEnableMipMapping = true;
-	JobSettings.OutputFormat = EvaluatedNode->OutputFormat;
+	JobSettings.bEnableMipMapping = EvaluatedNode->bEnableMipMapping;
+	JobSettings.OutputFormat = UE::TmvMediaUtils::Encoder::GetTranscodeOutputFormat(EvaluatedNode->OutputType);
 
-	if (EvaluatedNode->OutputFormat == ETmvMediaTranscodeOutputFormat::Container)
+	if (EvaluatedNode->OutputType == ETmvEncoderNodeOutputType::TmvVideoFile)
 	{
 		JobSettings.Muxer.Name = TEXT("Tmv");
 		static const FTimecode TimeCodeZero = FTimecode();
@@ -241,9 +271,11 @@ TUniquePtr<MovieRenderGraph::IVideoCodecWriter> UMovieGraphTmvEncoderNode::Initi
 	Options.Band = EvaluatedNode->Band;
 	Options.Preset = EvaluatedNode->Preset;
 	Options.NumThreads = EvaluatedNode->NumThreads;
-	Options.bEnableColorManagement = EvaluatedNode->bEnableColorManagement;
-	Options.DestinationColorSpace = EvaluatedNode->DestinationColorSpace;
-	Options.DestinationEncoding = EvaluatedNode->DestinationEncoding;
+	// With Apv encoder, "color management" is always enabled because we need YuvMatrix and YuvMatrixRange.
+	Options.bEnableColorManagement = true;
+	// If ocio is enabled, we disable the builtin color transform
+	Options.DestinationColorSpace = !EvaluatedNode->IsOcioEnabledRuntime() ? EvaluatedNode->DestinationColorSpace : ETextureColorSpace::TCS_None;
+	Options.DestinationEncoding = !EvaluatedNode->IsOcioEnabledRuntime() ? EvaluatedNode->DestinationEncoding :  ETmvMediaEncoderEncoding::None;
 	Options.YuvMatrix = EvaluatedNode->YuvMatrix;
 	Options.YuvMatrixRange = EvaluatedNode->YuvMatrixRange;
 
@@ -260,7 +292,7 @@ TUniquePtr<MovieRenderGraph::IVideoCodecWriter> UMovieGraphTmvEncoderNode::Initi
 	NewWriter->TranscodeJob->AddStage(NewObject<UTmvMediaFrameConverter>(NewWriter->TranscodeJob.Get(), NAME_None));
 	NewWriter->TranscodeJob->AddStage(NewObject<UTmvMediaTmvFrameEncoder>(NewWriter->TranscodeJob.Get(), NAME_None));
 
-	if (EvaluatedNode->OutputFormat == ETmvMediaTranscodeOutputFormat::Container)
+	if (EvaluatedNode->OutputType == ETmvEncoderNodeOutputType::TmvVideoFile)
 	{
 		NewWriter->TranscodeJob->AddStage(NewObject<UTmvMediaContainerTranscodeMuxer>(NewWriter->TranscodeJob.Get(), NAME_None));
 	}
@@ -386,7 +418,7 @@ void UMovieGraphTmvEncoderNode::Finalize_EncodeThread(MovieRenderGraph::IVideoCo
 
 const TCHAR* UMovieGraphTmvEncoderNode::GetFilenameExtension() const
 {
-	if (OutputFormat == ETmvMediaTranscodeOutputFormat::Container)
+	if (OutputType == ETmvEncoderNodeOutputType::TmvVideoFile)
 	{
 		return TEXT("tmv");
 	}
@@ -426,3 +458,30 @@ void UMovieGraphTmvEncoderNode::InjectNodesPostEvaluation(const FName& InBranchN
 		OutInjectedNodes.Add(BurnInNode);
 	}
 }
+
+bool UMovieGraphTmvEncoderNode::IsOcioEnabledRuntime() const
+{
+	return OCIOConfiguration.bIsEnabled;
+}
+
+#if WITH_EDITOR
+bool UMovieGraphTmvEncoderNode::IsOcioEnabledEditor() const
+{
+	// If OCIOConfiguration is connected via a pin, we can't resolve its value at editor time.
+	// Allow editing and let the runtime evaluation handle the actual OCIO state.
+	if (const UMovieGraphPin* Pin = GetInputPin(GET_MEMBER_NAME_CHECKED(UMovieGraphTmvEncoderNode, OCIOConfiguration)))
+	{
+		if (Pin->IsConnected())
+		{
+			return false;
+		}
+	}
+
+	if (bOverride_OCIOConfiguration)
+	{
+		return OCIOConfiguration.bIsEnabled;
+	}
+	// Default when not overriden should be false.
+	return false;
+}
+#endif

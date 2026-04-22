@@ -12,49 +12,75 @@
 
 class UTmvMediaTranscodeJob;
 
-#define UE_API MOVIERENDERPIPELINETMVENCODER_API
+/**
+ * Selection of the output types, defined as the extension (apv1, tmv). 
+ * @remark This enum is different conceptually then the internal tmv output format which is 
+ * a muxer enum (container, file sequence) not directly related to file extensions.
+ */
+UENUM(BlueprintType)
+enum class ETmvEncoderNodeOutputType : uint8
+{
+	/** Output each frame as a separate file in Apv1 format. */
+	Apv1ImageSequence UMETA(DisplayName="APV1 Image Sequence"),
+	/** Mux freams into a single tmv container file. */
+	TmvVideoFile UMETA(DisplayName="TMV Video File"),
+};
 
 /** A node which can output TMV (Tiled-Mipmap Video) files using the APV encoder. */
-UCLASS(MinimalAPI, BlueprintType)
+UCLASS(BlueprintType)
 class UMovieGraphTmvEncoderNode final : public UMovieGraphVideoOutputNode, public IMovieGraphEvaluationNodeInjector
 {
 	GENERATED_BODY()
 
 public:
-	UE_API UMovieGraphTmvEncoderNode();
+	UMovieGraphTmvEncoderNode();
 
 #if WITH_EDITOR
-	UE_API virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
-	UE_API virtual FText GetMenuCategory() const override;
-	UE_API virtual FText GetKeywords() const override;
-	UE_API virtual FLinearColor GetNodeTitleColor() const override;
-	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
+	virtual FText GetMenuCategory() const override;
+	virtual FText GetKeywords() const override;
+	virtual FLinearColor GetNodeTitleColor() const override;
+	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 
 	//~ Begin UObject interface
-	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual bool CanEditChange(const FProperty* InProperty) const override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject interface
 #endif
 
 protected:
-	// UMovieGraphVideoOutputNode Interface
-	UE_API virtual TUniquePtr<MovieRenderGraph::IVideoCodecWriter> Initialize_GameThread(const FMovieGraphVideoNodeInitializationContext& InInitializationContext) override;
-	UE_API virtual bool Initialize_EncodeThread(MovieRenderGraph::IVideoCodecWriter* InWriter) override;
-	UE_API virtual void WriteFrame_EncodeThread(MovieRenderGraph::IVideoCodecWriter* InWriter, FImagePixelData* InPixelData, TArray<FMovieGraphPassData>&& InCompositePasses, TObjectPtr<UMovieGraphEvaluatedConfig> InEvaluatedConfig, const FString& InBranchName) override;
-	UE_API virtual void BeginFinalize_EncodeThread(MovieRenderGraph::IVideoCodecWriter* InWriter) override;
-	UE_API virtual void Finalize_EncodeThread(MovieRenderGraph::IVideoCodecWriter* InWriter) override;
-	UE_API virtual const TCHAR* GetFilenameExtension() const override;
-	UE_API virtual bool IsAudioSupported() const override;
-	// ~UMovieGraphVideoOutputNode Interface
+	//~ Begin UMovieGraphVideoOutputNode
+	virtual TUniquePtr<MovieRenderGraph::IVideoCodecWriter> Initialize_GameThread(const FMovieGraphVideoNodeInitializationContext& InInitializationContext) override;
+	virtual bool Initialize_EncodeThread(MovieRenderGraph::IVideoCodecWriter* InWriter) override;
+	virtual void WriteFrame_EncodeThread(MovieRenderGraph::IVideoCodecWriter* InWriter, FImagePixelData* InPixelData, TArray<FMovieGraphPassData>&& InCompositePasses, TObjectPtr<UMovieGraphEvaluatedConfig> InEvaluatedConfig, const FString& InBranchName) override;
+	virtual void BeginFinalize_EncodeThread(MovieRenderGraph::IVideoCodecWriter* InWriter) override;
+	virtual void Finalize_EncodeThread(MovieRenderGraph::IVideoCodecWriter* InWriter) override;
+	virtual const TCHAR* GetFilenameExtension() const override;
+	virtual bool IsAudioSupported() const override;
+	//~ End UMovieGraphVideoOutputNode
 
-	// UMovieGraphSettingNode Interface
-	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
-	// ~UMovieGraphSettingNode Interface
+public:
+	//~ Begin UMovieGraphSettingNode
+	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	//~ End UMovieGraphSettingNode
 
-	// IMovieGraphEvaluationNodeInjector Interface
+	//~ Begin IMovieGraphEvaluationNodeInjector
 	virtual void InjectNodesPostEvaluation(const FName& InBranchName, UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<UMovieGraphSettingNode*>& OutInjectedNodes) override;
-	// ~IMovieGraphEvaluationNodeInjector Interface
+	//~ End IMovieGraphEvaluationNodeInjector
 
 protected:
+	/** 
+	 * Returns true if the OCIO configuration is enabled in the runtime (evaluated) context.
+	 */
+	bool IsOcioEnabledRuntime() const;
+	
+#if WITH_EDITOR
+	/** 
+	 * Returns true if the OCIO configuration is enabled in the editor context (i.e. called on the edited node, not evaluated).
+	 */
+	bool IsOcioEnabledEditor() const;
+#endif
+	
 	struct FTmvCodecWriter : public MovieRenderGraph::IVideoCodecWriter
 	{
 		/** Transcode job that will convert and encode the produced frames. */
@@ -68,8 +94,11 @@ public:
 	// --- Override bits ---
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
-	uint8 bOverride_OutputFormat : 1;
+	uint8 bOverride_OutputType : 1;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bEnableMipMapping : 1;
+	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_TileSize : 1;
 
@@ -84,9 +113,6 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_NumThreads : 1;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
-	uint8 bOverride_bEnableColorManagement : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_DestinationColorSpace : 1;
@@ -121,12 +147,23 @@ public:
 	// --- Output Format ---
 
 	/** Select whether to output a single TMV container file or individual files per frame. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "File Output", meta = (EditCondition = "bOverride_OutputFormat"))
-	ETmvMediaTranscodeOutputFormat OutputFormat = ETmvMediaTranscodeOutputFormat::Container;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "File Output", meta = (EditCondition = "bOverride_OutputType", DisplayPriority = 100))
+	ETmvEncoderNodeOutputType OutputType = ETmvEncoderNodeOutputType::TmvVideoFile;
 
 	// --- APV Encoder Settings ---
 
-	/** Dimensions of a tile in pixels. */
+	/**
+	 * If checked, mip maps will be generated and encoded in the final destination.
+	 * The encoder may restrict the generated mip chain depending on the format requirements.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "APV", meta = (EditCondition = "bOverride_bEnableMipMapping"))
+	bool bEnableMipMapping = true;
+	
+	/** 
+	 * Dimensions of a tile in pixels.
+	 * The tile size determines parallelism and performance. Frames are divided into rectangular tiles that 
+	 * can be encoded and decoded simultaneously, enabling high throughput on multicore processors.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "APV", meta = (EditCondition = "bOverride_TileSize", ClampMin = "0.0"))
 	FIntPoint TileSize = FIntPoint(256, 256);
 
@@ -154,10 +191,6 @@ public:
 
 	// --- Color Management ---
 
-	/** Enables the color management specification for the encoder. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Color Management", meta = (EditCondition = "bOverride_bEnableColorManagement"))
-	bool bEnableColorManagement = true;
-
 	/** Specify the destination color space. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Color Management", meta = (EditCondition = "bOverride_DestinationColorSpace"))
 	ETextureColorSpace DestinationColorSpace = ETextureColorSpace::TCS_sRGB;
@@ -178,6 +211,8 @@ public:
 
 	/**
 	* OCIO configuration/transform settings.
+	*
+	* If OCIO transform is enabled, the builtin color transform in Color Management will be ignored.
 	*
 	* Note: There are differences from the previous implementation in MRQ given that we are now doing CPU-side processing.
 	* 1) This feature only works on desktop platforms when the OpenColorIO library is available.
@@ -215,5 +250,3 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Burn In", meta = (EditCondition = "bOverride_BurnInFileNameFormat", MrgTokenAutocomplete))
 	FString BurnInFileNameFormat = TEXT("{sequence_name}.{layer_name}.{renderer_name}.{frame_number}");
 };
-
-#undef UE_API

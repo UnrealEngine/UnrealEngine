@@ -25,7 +25,7 @@ struct FApvMediaTmvEncoderOptions : public FTmvMediaEncoderOptions
 		DestinationColorSpace = ETextureColorSpace::TCS_sRGB;
 		DestinationEncoding = ETmvMediaEncoderEncoding::sRGB;
 		YuvMatrix = ETmvMediaEncoderColorMatrix::Rec709;
-		YuvMatrixRange = ETmvMediaEncoderColorMatrixRange::Limited;
+		YuvMatrixRange = ETmvMediaEncoderColorMatrixRange::Full;
 	}
 
 	virtual ~FApvMediaTmvEncoderOptions() override = default;
@@ -48,7 +48,11 @@ struct FApvMediaTmvEncoderOptions : public FTmvMediaEncoderOptions
 		return  UE::ApvMedia::GetBitDepth(Profile);
 	}
 
-	/** Dimensions of a tile in pixels. */
+	/** 
+	 * Dimensions of a tile in pixels.
+	 * The tile size determines parallelism and performance. Frames are divided into rectangular tiles that 
+	 * can be encoded and decoded simultaneously, enabling high throughput on multicore processors.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0.0"))
 	FIntPoint TileSize = FIntPoint(256, 256);
 
