@@ -212,7 +212,7 @@ static void TickObjectTraceWorldSubsystem(UWorld* InWorld, ELevelTick InTickType
 // Returns true if the object ID was added to the traced set.
 // Returns false if the object ID already existed in the set.
 // If the object ID was already in the set, we don't need to log it again.
-UE_AUTORTFM_ALWAYS_OPEN static bool AddObjectToTracedSet(const UE::ObjectTrace::FObjectId& ObjectId)
+AUTORTFM_OPEN static bool AddObjectToTracedSet(const UE::ObjectTrace::FObjectId& ObjectId)
 {
 	{
 		FRWScopeLock ScopeLock(GObjectTracedSetLock, SLT_ReadOnly);

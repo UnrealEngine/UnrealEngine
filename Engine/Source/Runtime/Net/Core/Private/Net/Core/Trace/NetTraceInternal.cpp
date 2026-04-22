@@ -86,9 +86,9 @@ struct FNetTraceInternal
 	};
 
 	// Get next NameId used to track what we already have traced
-	static UE::Net::FNetDebugNameId GetNextNameId();
+	AUTORTFM_OPEN static UE::Net::FNetDebugNameId GetNextNameId();
 
-	static uint32 GetCurrentTraceId();
+	AUTORTFM_OPEN static uint32 GetCurrentTraceId();
 
 	static TUniquePtr<FNetTraceInternal::FThreadBuffer>& GetThreadBufferUniquePtr();
 	static inline FThreadBuffer& GetThreadBuffer();
@@ -157,12 +157,12 @@ FNetTraceInternal::FThreadBuffer& FNetTraceInternal::GetThreadBuffer()
 	return *ThreadBufferPtr;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN UE::Net::FNetDebugNameId FNetTraceInternal::GetNextNameId()
+UE::Net::FNetDebugNameId FNetTraceInternal::GetNextNameId()
 {
 	return NextNameId++;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN uint32 FNetTraceInternal::GetCurrentTraceId()
+uint32 FNetTraceInternal::GetCurrentTraceId()
 {
 	return CurrentTraceId;
 }

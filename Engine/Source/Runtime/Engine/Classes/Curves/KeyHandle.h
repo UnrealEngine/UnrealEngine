@@ -13,7 +13,7 @@
  */
 struct FKeyHandle
 {
-	ENGINE_API FKeyHandle();
+	AUTORTFM_OPEN ENGINE_API FKeyHandle();
 
 	static ENGINE_API FKeyHandle Invalid();
 

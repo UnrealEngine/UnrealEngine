@@ -256,7 +256,7 @@ public:
 #endif	// UE_TYPED_ELEMENT_HAS_REFTRACKING
 	}
 
-	UE_AUTORTFM_ALWAYS_OPEN 
+	AUTORTFM_OPEN 
 	inline FTypedElementRefCount GetRefCount() const
 	{
 #if UE_TYPED_ELEMENT_HAS_REFCOUNTING

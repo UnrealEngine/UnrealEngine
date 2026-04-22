@@ -184,7 +184,7 @@ const UStateTreeExtension* UStateTree::K2_GetExtension(TSubclassOf<UStateTreeExt
 	return nullptr;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
+AUTORTFM_OPEN
 static int32 GetThreadIndexForSharedInstanceData()
 {
 	// Create a unique index for each thread.

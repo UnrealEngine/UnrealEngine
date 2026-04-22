@@ -1192,7 +1192,7 @@ bool UGameplayTagsManager::ImportSingleGameplayTag(FGameplayTag& Tag, FName Impo
 	return bRetVal;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN void UGameplayTagsManager::InitializeManager()
+void UGameplayTagsManager::InitializeManager()
 {
 	// This should never be called during shutdown, use GetIfAllocated
 	check(!IsEngineExitRequested());

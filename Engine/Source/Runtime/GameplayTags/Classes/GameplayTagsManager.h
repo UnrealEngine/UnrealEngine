@@ -829,7 +829,7 @@ public:
 private:
 
 	/** Initializes the manager */
-	static GAMEPLAYTAGS_API void InitializeManager();
+	AUTORTFM_OPEN static GAMEPLAYTAGS_API void InitializeManager();
 
 	/** finished loading/adding native tags */
 	static GAMEPLAYTAGS_API FSimpleMulticastDelegate& OnDoneAddingNativeTagsDelegate();

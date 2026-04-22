@@ -998,7 +998,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 	struct FPhysSceneLockTransactionallySafe final
 	{
 		// Always open because the constructor arguments will create the underlying lock.
-		UE_AUTORTFM_ALWAYS_OPEN
+		AUTORTFM_OPEN
 		FPhysSceneLockTransactionallySafe() : State(MakeShared<FState>())
 		{
 			if (AutoRTFM::IsTransactional())
