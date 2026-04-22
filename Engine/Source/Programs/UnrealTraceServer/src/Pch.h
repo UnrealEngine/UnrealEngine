@@ -67,6 +67,8 @@
 #include <filesystem>
 #include <string_view>
 #include <string>
+#include <ios>
+#include <sstream>
 #include <vector>
 
 #if TS_USING(TS_PLATFORM_WINDOWS)
