@@ -68,10 +68,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AutoCreateRefTerm = "Metadata", AdvancedDisplay = "ExternalSequencePreference"))
 	static UCineAssembly* DuplicateAssembly(UCineAssembly* SourceAssembly, const FString& DuplicatePath, const TMap<FString, FString>& Metadata, bool bDuplicateSubsequences = true, bool bDuplicateAssociatedAssets = true, const FString& NameOverride = FString(), EDuplicateExternalSequencePreference ExternalSequencePreference = EDuplicateExternalSequencePreference::DuplicateIntoAssemblyFolder);
 
-	/** Applies each metadata key/value pair in the input map to the input Assembly */
-	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AutoCreateRefTerm = "Metadata"))
-	static void AddMetadataToAssembly(UCineAssembly* Assembly, const TMap<FString, FString>& Metadata);
-
 	/**
 	 * Creates a new CineAssemblySchema asset at the specified path.
 	 *

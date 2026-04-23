@@ -226,6 +226,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools", meta = (ReturnDisplayName = "FoundKey"))
 	CINEASSEMBLYTOOLS_API bool GetMetadataAsFloat(FString InKey, float& OutValue) const;
 
+	/**
+	 * Apply a map of metadata key-value pairs to this assembly.
+	 * Keys matching the schema's AssemblyMetadata are applied with type-awareness based on each field's defined type.
+	 * Keys not found in the schema are stored as InstanceMetadata.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AutoCreateRefTerm = "InMetadata"))
+	CINEASSEMBLYTOOLS_API void ApplyMetadata(const TMap<FString, FString>& InMetadata);
+
 	/** Adds a new metadata key to the list of supported naming tokens for assemblies */
 	CINEASSEMBLYTOOLS_API void AddMetadataNamingToken(const FString& InKey);
 
