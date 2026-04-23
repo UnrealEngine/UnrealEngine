@@ -3842,11 +3842,6 @@ void UMaterialExpressionRuntimeVirtualTextureReplace::GetCaption(TArray<FString>
 
 #if WITH_EDITOR
 
-int32 UMaterialExpressionRuntimeVirtualTextureCustomData::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	return Compiler->VirtualTextureCustomData();
-}
-
 void UMaterialExpressionRuntimeVirtualTextureCustomData::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("RuntimeVirtualTextureCustomData"));
