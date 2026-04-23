@@ -45,11 +45,12 @@ namespace PVTexture2DImporterSettings
 		TipVisualization.bShowAnchorPoints = false;
 		TipVisualization.bDrawPointAsMesh = false;
 		TipVisualization.bUsePivotAsPosition = false;
-		TipVisualization.AttributeToFilter = PVImportNames::TipVisualizationAttribute;
+		TipVisualization.AttributeToFilter = PVImportNames::TipVisualizationSizeAttribute;
+		TipVisualization.CustomPivotPositionAttributeName = PVImportNames::TipVisualizationPositionAttribute;
 		TipVisualization.CustomGroupToFilter = PVImportNames::TipVisualizationGroup;
-		TipVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Point;
+		TipVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Sphere;
 		TipVisualization.Color = FColor::Red;
-		TipVisualization.GizmoScale = 6.5f;
+		TipVisualization.GizmoScale = 0.2f;
 
 		FPVVisualizationSettings& LabelVisualization = OutVisualizationSettings.AddDefaulted_GetRef();
 		LabelVisualization.DebugType = EPVDebugType::Custom;
@@ -212,10 +213,12 @@ namespace PVTexture2DImporterSettings
 		{
 			InOutCollection.AddGroup(PVImportNames::TipVisualizationGroup);
 			InOutCollection.AddElements(TipPositions.Num(), PVImportNames::TipVisualizationGroup);
-			auto& TipAttribute = InOutCollection.AddAttribute<FVector3f>(PVImportNames::TipVisualizationAttribute, PVImportNames::TipVisualizationGroup);
+			auto& TipPositionAttribute = InOutCollection.AddAttribute<FVector3f>(PVImportNames::TipVisualizationPositionAttribute, PVImportNames::TipVisualizationGroup);
+			auto& TipSizeAttribute = InOutCollection.AddAttribute<float>(PVImportNames::TipVisualizationSizeAttribute, PVImportNames::TipVisualizationGroup);
 			for (int32 i = 0; i < TipPositions.Num(); ++i)
 			{
-				TipAttribute[i] = TipPositions[i];
+				TipPositionAttribute[i] = TipPositions[i];
+				TipSizeAttribute[i] = 1.f;
 			}
 		}
 	}

@@ -13,7 +13,8 @@ namespace PVImportNames
 	inline static const FName LabelScaleAttribute = TEXT("Scale");
 	inline static const FName LabelTextAttribute = TEXT("Text");
 	inline static const FName TipVisualizationGroup = TEXT("EndPoints");
-	inline static const FName TipVisualizationAttribute = TEXT("Vertex");
+	inline static const FName TipVisualizationSizeAttribute = TEXT("Size");
+	inline static const FName TipVisualizationPositionAttribute = TEXT("Vertex");
 
 	// 2D specific
 	inline static const FName PixelsDebugGroup = TEXT("PixelDebug");
