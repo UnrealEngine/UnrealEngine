@@ -5,7 +5,6 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Toolkits/AssetEditorToolkit.h"
-#include "Misc/MessageDialog.h"
 #include "PhysicsEngine/ShapeElem.h"
 
 class UStaticMesh;
@@ -33,8 +32,7 @@ public:
 
 		FPrimData(EAggCollisionShape::Type InPrimType, int32 InPrimIndex) :
 			PrimType(InPrimType),
-			PrimIndex(InPrimIndex) {
-		}
+			PrimIndex(InPrimIndex) {}
 
 		bool operator==(const FPrimData& Other) const
 		{
@@ -43,7 +41,7 @@ public:
 	};
 
 	/** Called after an undo is performed to give child widgets a chance to refresh. */
-	DECLARE_MULTICAST_DELEGATE(FOnPostUndoMulticaster);
+	DECLARE_MULTICAST_DELEGATE( FOnPostUndoMulticaster );
 
 	// Post undo
 	typedef FOnPostUndoMulticaster::FDelegate FOnPostUndo;
@@ -56,8 +54,8 @@ public:
 
 	/** Retrieves the first currently selected socket from the Socket Manager. */
 	UE_DEPRECATED(5.6, "GetSelectedSocket is deprecated, use GetSelectedSockets instead.")
-		virtual UStaticMeshSocket* GetSelectedSocket() const = 0;
-
+	virtual UStaticMeshSocket* GetSelectedSocket() const = 0;
+	
 	/** Retrieves the currently selected sockets from the Socket Manager. */
 	virtual TArray<UStaticMeshSocket*> GetSelectedSockets() const = 0;
 
@@ -84,11 +82,11 @@ public:
 	*	@param	InSelectedSocket		The socket to removed from the current selection in the Socket Manager.
 	*/
 	virtual void RemoveSelectedSocket(const UStaticMeshSocket* InSelectedSocket) = 0;
-
+	
 	/** Duplicate the first selected socket */
 	UE_DEPRECATED(5.6, "DuplicateSelectedSocket is deprecated, use DuplicateSelectedSockets instead.")
-		virtual void DuplicateSelectedSocket() = 0;
-
+	virtual void DuplicateSelectedSocket() = 0;
+	
 	/** Duplicate the selected sockets */
 	virtual void DuplicateSelectedSockets() = 0;
 
@@ -104,9 +102,6 @@ public:
 
 	/** Checks to see if any prims are selected */
 	virtual bool HasSelectedPrims() const = 0;
-
-	/** Get selected prims */
-	virtual const TArray<FPrimData>& GetSelectedPrims() const = 0;
 
 	/**
 	 *  Adds primitive information to the selected prims list
@@ -181,7 +176,7 @@ public:
 	 *  @param  OutBox				The bounding data for our selection
 	 *  @returns					True, if there are any prims selected
 	 */
-	virtual bool CalcSelectedPrimsAABB(FBox& OutBox) const = 0;
+	virtual bool CalcSelectedPrimsAABB(FBox &OutBox) const = 0;
 
 	/**
 	 *  Fetches the transform of the last primitive to be selected
@@ -242,7 +237,7 @@ public:
 
 	/* Retrieve editor custom data. Return INDEX_NONE if the key is invalid */
 	virtual int32 GetCustomData(const int32 Key) const { return INDEX_NONE; }
-
+	
 	/*
 	 * Store the custom data using the key.
 	 * Remark:
@@ -253,12 +248,6 @@ public:
 
 	/** Refreshes the Static Mesh Editor's viewport. */
 	virtual void RefreshViewport() = 0;
-
-	/** Returns whether simple collision is currently shown in the viewport. */
-	virtual bool IsShowSimpleCollisionChecked() const = 0;
-
-	/** Toggles simple collision visibility in the viewport. */
-	virtual void ToggleShowSimpleCollision() = 0;
 
 	/** Refreshes everything in the Static Mesh Editor. */
 	virtual void RefreshTool() = 0;
@@ -277,16 +266,16 @@ public:
 	virtual TSet< int32 >& GetSelectedEdges() = 0;
 
 	/** Registers a delegate to be called after an Undo operation */
-	virtual void RegisterOnPostUndo(const FOnPostUndo& Delegate) = 0;
+	virtual void RegisterOnPostUndo( const FOnPostUndo& Delegate ) = 0;
 
 	/** Unregisters a delegate to be called after an Undo operation */
-	virtual void UnregisterOnPostUndo(SWidget* Widget) = 0;
+	virtual void UnregisterOnPostUndo( SWidget* Widget ) = 0;
 
 	/** Get the active view mode */
 	virtual EViewModeIndex GetViewMode() const = 0;
 
 	/* Register callback to be able to be notify when the select LOD is change */
-	virtual void RegisterOnSelectedLODChanged(const FOnSelectedLODChanged& Delegate, bool UnregisterOnRefresh) = 0;
+	virtual void RegisterOnSelectedLODChanged(const FOnSelectedLODChanged &Delegate, bool UnregisterOnRefresh) = 0;
 	/* Unregister callback to free up the ressources */
 	virtual void UnRegisterOnSelectedLODChanged(FDelegateUserObject Thing) = 0;
 
@@ -313,53 +302,11 @@ public:
 	DECLARE_EVENT_OneParam(IStaticMeshEditor, FUnregisterTabSpawnersEvent, const TSharedRef<class FTabManager>&);
 	virtual FUnregisterTabSpawnersEvent& OnUnregisterTabSpawners() { return UnregisterTabSpawnersEvent; };
 
-	DECLARE_DELEGATE_RetVal_OneParam(bool, FAddSaveAssetValidator, FString&);
-	virtual FDelegateHandle AddSaveAssetValidator(const FAddSaveAssetValidator& Validator)
-	{
-		check(Validator.IsBound());
-		const FDelegateHandle ValidatorHandle = Validator.GetHandle();
-		SaveAssetValidators.Add(ValidatorHandle, Validator);
-		return ValidatorHandle;
-	};
-	virtual bool RemoveSaveAssetValidator(const FDelegateHandle& ValidatorHandle)
-	{
-		return SaveAssetValidators.Remove(ValidatorHandle) > 0;
-	};
-
-protected:
-
-	virtual void SaveAsset_Execute() override
-	{
-		TArray<FDelegateHandle> ValidatorHandles;
-		SaveAssetValidators.GetKeys(ValidatorHandles);
-
-		for (const FDelegateHandle& Handle : ValidatorHandles)
-		{
-			const FAddSaveAssetValidator* Validator = SaveAssetValidators.Find(Handle);
-			if (Validator && Validator->IsBound())
-			{
-				FString Err;
-				if (!Validator->Execute(Err))
-				{
-					FMessageDialog::Open(
-						EAppMsgType::Ok,
-						FText::FromString(Err)
-					);
-					return;
-				}
-			}
-		}
-
-		FAssetEditorToolkit::SaveAsset_Execute();
-	};
-
 private:
 	FStaticMeshEditorDockingExtentionTabsEvent StaticMeshEditorDockingExtentionTabsEvent;
 	FStaticMeshEditorClosedEvent StaticMeshEditorClosedEvent;
 	FRegisterTabSpawnersEvent RegisterTabSpawnersEvent;
 	FUnregisterTabSpawnersEvent UnregisterTabSpawnersEvent;
-
-	TMap<FDelegateHandle, FAddSaveAssetValidator> SaveAssetValidators;
 };
 
 
