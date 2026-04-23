@@ -501,7 +501,11 @@ void USoundSubmixBase::PostLoad()
 	// Do not support auto-registration for submixes in the temp directory
 	// (to avoid issues with validation & automatically rooting objects on load).
 	const bool bIsTemp = PathName.StartsWith(TEXT("/Temp/"));
-	if (AudioDeviceManager && !bIsTemp)
+
+	// Dynamic submixes register via DynamicConnect, skip them on asset load.
+	const bool bIsDynamicSubmix = IsDynamic(true /* bIncludeAncestors */);
+
+	if (AudioDeviceManager && !bIsTemp && !bIsDynamicSubmix)
 	{
 		AudioDeviceManager->RegisterSoundSubmix(this);
 	}
