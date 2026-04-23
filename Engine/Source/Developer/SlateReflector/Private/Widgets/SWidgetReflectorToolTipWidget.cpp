@@ -142,7 +142,7 @@ FText SReflectorToolTipWidget::GetWidgetsSourceName() const
 
 		return FText::Format(
 			LOCTEXT("WidgetTypeInAsset", "{0} in {1}"),
-			FText::FromString(SourceClass->ClassGeneratedBy->GetName()),
+			FText::FromString(SourceClass->ClassGeneratedBy ? SourceClass->ClassGeneratedBy->GetName() : SourceClass->GetName()),
 			WidgetInfo->GetWidgetReadableLocation()
 		);
 	}
