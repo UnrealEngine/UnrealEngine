@@ -421,7 +421,8 @@ public:
 		return MakeConstArrayView(InstanceInfos);
 	}
 
-	void ForAllModifiers(TFunctionRef<bool(MeshPartition::UModifierComponent*)> InFunc) const;
+	// @param bSkipInvalidModifiers If true, silently skip null modifiers. (Otherwise, we will still skip them but will trigger an ensure)
+	void ForAllModifiers(TFunctionRef<bool(MeshPartition::UModifierComponent*)> InFunc, bool bSkipInvalidModifiers = false) const;
 
 	void ForEachBase(TFunctionRef<bool(MeshPartition::UModifierComponent*)> InFunc) const;
 
@@ -430,7 +431,7 @@ public:
 	UE_API TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>> AllResolvedModifierPtrs() const;
 
 private:
-	void ForEachModifier_Internal(TConstArrayView<TSoftObjectPtr<MeshPartition::UModifierComponent>> InModifierPtrs, TFunctionRef<bool(MeshPartition::UModifierComponent*)> InFunc) const;
+	void ForEachModifier_Internal(TConstArrayView<TSoftObjectPtr<MeshPartition::UModifierComponent>> InModifierPtrs, TFunctionRef<bool(MeshPartition::UModifierComponent*)> InFunc, bool bSkipInvalidModifiers = false) const;
 
 	TConstArrayView<TSoftObjectPtr<MeshPartition::UModifierComponent>> AllModifierPtrs() const
 	{
