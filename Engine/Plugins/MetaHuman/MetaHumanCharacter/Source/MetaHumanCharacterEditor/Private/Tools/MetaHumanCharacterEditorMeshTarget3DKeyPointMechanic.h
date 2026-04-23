@@ -98,6 +98,7 @@ public:
 	EHitMeshType GetDraggingManipulatorHitMeshType() const;
 	void UpdateDraggingManipulatorPosition(const FMetaHumanTargetHitResult& InHitResult);
 	bool GetSelectedManipulatorWorldPosition(FVector& OutPosition) const;
+	int32 GetSelectedManipulator() const { return SelectedManipulator; }
 
 	void UpdateComponentTransform();
 	void UpdateCharacterManipulatorPositions(const TArray<FVector3f>& InBodyVertices,
