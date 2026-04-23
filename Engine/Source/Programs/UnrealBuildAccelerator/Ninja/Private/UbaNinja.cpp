@@ -61,10 +61,13 @@ namespace uba
 		logger.Info(TC(""));
 		logger.Info(TC("  Options:"));
 		logger.Info(TC("   -C <dir>                    Change to directory before reading build.ninja"));
+		logger.Info(TC("   -f <file>                   Specify input build file (default: build.ninja)"));
 		logger.Info(TC("   -targets=<target1,target2>  Build specific targets (comma separated)"));
 		logger.Info(TC("   -clean                      Delete all output files without building"));
 		logger.Info(TC("   -dry-run                    Parse and enqueue but don't execute processes"));
 		logger.Info(TC("   -rebuild                    Clean all outputs before building"));
+		logger.Info(TC("   -no-up-to-date              Skip the up-to-date check (enqueue every needed edge)"));
+		logger.Info(TC("   -v                          Verbose: print the fully-expanded command for each edge"));
 		logger.Info(TC("   -show-includes              Do not strip /showIncludes from compiler commands"));
 		logger.Info(TC("   -write-yaml=<path>          Write all build commands to a YAML file"));
 		logger.Info(TC(""));
@@ -92,6 +95,8 @@ namespace uba
 		bool dryRun = false;
 		TString yamlFile;
 		bool rebuild = false;
+		bool noUpToDate = true; // TEMPORARY OFF FOR NOW.. NOT WORKING FULLY false;
+		bool verbose = false;
 		bool noShowIncludes = true;
 		Vector<TString> targets;
 
@@ -111,6 +116,12 @@ namespace uba
 				if (i + 1 >= argc)
 					return PrintHelp(TC("-C requires a directory argument"));
 				buildDir = argv[++i];
+			}
+			else if (TStrcmp(argStr, TC("-f")) == 0)
+			{
+				if (i + 1 >= argc)
+					return PrintHelp(TC("-f requires a file argument"));
+				ninjaFile = argv[++i];
 			}
 			else if (arg.StartsWith(TCV("-targets=")))
 			{
@@ -144,6 +155,14 @@ namespace uba
 			else if (TStrcmp(argStr, TC("-rebuild")) == 0)
 			{
 				rebuild = true;
+			}
+			else if (TStrcmp(argStr, TC("-no-up-to-date")) == 0)
+			{
+				noUpToDate = true;
+			}
+			else if (TStrcmp(argStr, TC("-v")) == 0)
+			{
+				verbose = true;
 			}
 			else if (TStrcmp(argStr, TC("-show-includes")) == 0)
 			{
@@ -266,27 +285,35 @@ namespace uba
 
 		Atomic<bool> parserSuccess = true;
 
+		// NinjaParseState holds primaryOutByProcessIdx which the process-finished
+		// callback reads after the process completes. That can be AFTER the parser
+		// thread returns, so we own the state in WrappedMain's scope (which outlives
+		// the scheduler) rather than inside the parser lambda.
+		NinjaParseState parseState;
+
 		Thread parserThread([&]()
 			{
 				u32 taskId = 1234567;
 				trace.TaskBegin(taskId, TCV("Parse"), {}, ColorWork);
 				auto fail = [&](bool dummy = false) { parserSuccess = false; g_processStateChanged.Set(); return 0u; };
 
-				StringBuffer<> buildWorkingDir(ninjaFile.c_str());
-				const tchar* lastSep = TStrrchr(buildWorkingDir.data, PathSeparator);
-				if (lastSep)
+				// Build working dir = the directory that relative paths inside
+				// the ninja file are resolved against. Ninja convention: this
+				// is the cwd where the tool was invoked, or the `-C dir` if
+				// specified. It is NOT necessarily the directory of the ninja
+				// file (e.g. Android: `-f out/combined.ninja` from android root
+				// — the file is in out/ but paths inside it are relative to
+				// the android root).
+				StringBuffer<> buildWorkingDir;
+				if (!buildDir.empty())
 				{
-					// Shrink to just the directory portion (including trailing separator).
-					// Assumes Resize does not clear the preserved prefix data — it only
-					// updates count and writes the null terminator at the new end.
-					buildWorkingDir.Resize(u32(lastSep - buildWorkingDir.data + 1));
+					buildWorkingDir.Append(buildDir);
 				}
-				else
+				else if (!GetCurrentDirectoryW(buildWorkingDir))
 				{
-					if (!GetCurrentDirectoryW(buildWorkingDir))
-						return fail(logger.Error(TC("Failed to get current directory")));
-					buildWorkingDir.EnsureEndsWithSlash();
+					return fail(logger.Error(TC("Failed to get current directory")));
 				}
+				buildWorkingDir.EnsureEndsWithSlash();
 
 				// Create shared MemoryBlock for all parsing (main + includes/subninjas)
 				// Parser will be created and parsing will happen after scheduler starts
@@ -297,9 +324,10 @@ namespace uba
 				NinjaParser parser(ninjaMemory);
 
 				u64 enqueueStartTime = GetTime();
-				NinjaParseState parseState;
-				if (!ParseNinjaFile(logger, parser, ninjaFile.c_str(), targets, parseState))
+				u64 parseStartTime = GetTime();
+				if (!ParseNinjaFile(logger, parser, ninjaFile.c_str(), targets, parseState, buildWorkingDir.data))
 					return fail();
+				u64 parseTime = GetTime() - parseStartTime;
 
 				trace.TaskEnd(taskId, true);
 
@@ -307,11 +335,14 @@ namespace uba
 				if (!schedulerPtr)
 					return fail();
 
-				if (!EnqueueCommands(logger, parser, *schedulerPtr, parseState, buildWorkingDir, rebuild, cleanOnly, noShowIncludes, dryRun, yamlFile.empty() ? nullptr : yamlFile.c_str(), cacheBucketId, forceRemote))
+				u64 enqueueOnlyStart = GetTime();
+				if (!EnqueueCommands(logger, parser, *schedulerPtr, parseState, buildWorkingDir, rebuild, cleanOnly, noShowIncludes, noUpToDate, verbose, dryRun, yamlFile.empty() ? nullptr : yamlFile.c_str(), cacheBucketId, forceRemote))
 					return fail();
+				u64 enqueueOnlyTime = GetTime() - enqueueOnlyStart;
 
 				u64 enqueueTime = GetTime() - enqueueStartTime;
-				logger.Info(TC("Parse and Enqueue completed in %s"), TimeToText(enqueueTime).str);
+				logger.Info(TC("Parse and Enqueue completed in %s (parse=%s, enqueue=%s)"),
+					TimeToText(enqueueTime).str, TimeToText(parseTime).str, TimeToText(enqueueOnlyTime).str);
 				g_processStateChanged.Set();
 				return 0u;
 
@@ -582,7 +613,35 @@ namespace uba
 					for (const auto& logLine : logLines)
 						if (logLine.type <= LogEntryType_Warning)
 							logger.Logf(logLine.type, TC("%s"), logLine.text.c_str());
-					//depsLog.RecordResult(logger, handle);
+
+					// Parse the callback payload: breadcrumbs is
+					//   "<flag:1><16-hex-cmd-hash><path>"
+					// where flag is 'R' for restat/phony_output edges, 'N'
+					// otherwise. Hash is hex-encoded so the breadcrumbs stays a
+					// plain C string and round-trips through any text tooling.
+					const tchar* bc = handle.GetStartInfo().breadcrumbs;
+					bool restat = false;
+					const tchar* primaryOut = nullptr;
+					u64 cmdHash = 0;
+					if (bc && *bc)
+					{
+						restat = (bc[0] == TC('R'));
+						// Require the full 16 hex chars; anything shorter is
+						// malformed — treat as "no hash" and let RecordResult
+						// fall back to hashing si.arguments.
+						bool haveHash = true;
+						for (u32 k = 0; k < 16 && haveHash; ++k)
+						{
+							tchar c = bc[1 + k];
+							if      (c >= TC('0') && c <= TC('9')) cmdHash = (cmdHash << 4) | u64(c - TC('0'));
+							else if (c >= TC('a') && c <= TC('f')) cmdHash = (cmdHash << 4) | u64(10 + (c - TC('a')));
+							else if (c >= TC('A') && c <= TC('F')) cmdHash = (cmdHash << 4) | u64(10 + (c - TC('A')));
+							else { haveHash = false; cmdHash = 0; }
+						}
+						primaryOut = haveHash ? (bc + 17) : (bc + 1);
+					}
+					depsLog.RecordResult(logger, handle,
+						(primaryOut && *primaryOut) ? primaryOut : nullptr, restat, cmdHash);
 				}
 				g_processStateChanged.Set();
 			});
@@ -608,18 +667,19 @@ namespace uba
 
 		u32 queued, activeLocal, activeRemote, finished;
 		scheduler.GetStats(queued, activeLocal, activeRemote, finished);
-		u32 totalQueued = queued;
 
-		if (cleanOnly)
+		if (cleanOnly || dryRun)
 		{
+			// Wait for the parser thread to finish its enqueue work. Cancelling
+			// the scheduler mid-enqueue trips an assert on EnqueueSuspendedProcess.
+			parserThread.Wait();
+			scheduler.GetStats(queued, activeLocal, activeRemote, finished);
 			scheduler.Cancel();
-			return true;
-		}
-		if (dryRun)
-		{
-			scheduler.Cancel();
-			logger.Info(TC(""));
-			logger.Info(TC("Dry-run mode: Would build %u processes"), totalQueued);
+			if (dryRun)
+			{
+				logger.Info(TC(""));
+				logger.Info(TC("Dry-run mode: Would build %u processes"), queued);
+			}
 			return true;
 		}
 

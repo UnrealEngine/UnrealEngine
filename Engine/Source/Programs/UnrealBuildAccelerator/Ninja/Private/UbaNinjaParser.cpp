@@ -31,59 +31,118 @@ namespace uba
 		0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0   // 240-255
 	};
 
-	// Strip leading "./" sequences from a path token (matches ninja's CanonicalizePath).
-	// e.g. "./src/foo.cc" -> "src/foo.cc", "././src/foo.cc" -> "src/foo.cc"
+	// Separator lookup (Windows only - POSIX needs just '/').
+#if PLATFORM_WINDOWS
+	alignas(64) static const bool g_isSep[256] = {
+		0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,  // 0-15
+		0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,  // 16-31
+		0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,  // 32-47: '/' = 47
+		0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,  // 48-63
+		0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,  // 64-79
+		0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,  // 80-95: '\\' = 92
+		0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,  // 96-111
+		0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,  // 112-127
+		0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+		0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+		0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+		0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+	};
+#define UBA_IS_SEP(c) g_isSep[(u8)(c)]
+#else
+#define UBA_IS_SEP(c) ((c) == '/')
+#endif
+
+	// Strip leading "./" sequences and collapse mid-path "<sep>.<sep>" from a path token.
+	// Matches ninja's CanonicalizePath behavior for these specific patterns.
+	// POSIX: only '/' is a separator. Windows: both '/' and '\\'.
 	static u32 StripDotSlash(char* data, u32 len)
 	{
-		u32 src = 0;
+		if (len < 2) return len;
 
-		// Strip leading ./ or '.\'
-		while (src + 2 <= len && data[src] == '.' && (data[src + 1] == '/' || data[src + 1] == '\\'))
+		// Phase 1: strip leading "./"
+		u32 src = 0;
+		while (src + 2 <= len && data[src] == '.' && UBA_IS_SEP(data[src + 1]))
 			src += 2;
 
-		// Scan for first mid-path <sep>.<sep> segment (e.g. dir\.\file or dir/./file)
-		u32 midSrc = src;
-		for (; midSrc + 1 < len; ++midSrc)
+		// Phase 2: find first mid-path "<sep>.<sep>".
+		// Use memchr (SIMD-accelerated on glibc/msvcrt) to jump from '.' to '.',
+		// then verify neighbors. Most tokens have no '.' at all, or '.' only in
+		// filenames (like "foo.cc"), so memchr eats the span cheaply and returns
+		// without a boundary match.
+		u32 midSrc = len; // sentinel: not found
 		{
-			if (data[midSrc] == '.'
-				&& (data[midSrc + 1] == '/' || data[midSrc + 1] == '\\')
-				&& (midSrc == 0 || data[midSrc - 1] == '/' || data[midSrc - 1] == '\\'))
-				break;
+			const char* scan = data + src;
+			const char* end  = data + len;
+			while (scan + 1 < end)
+			{
+				const char* dot = (const char*)memchr(scan, '.', size_t(end - scan) - 1);
+				if (!dot) break;
+				u32 pos = u32(dot - data);
+				// Short-circuit: data[pos+1] is always valid (memchr length -1).
+				// data[pos-1] only accessed when pos > 0. After phase 1, a match with
+				// pos == 0 is impossible (phase 1 would have stripped it), so the
+				// `pos > 0` check is pure defense.
+				if (UBA_IS_SEP(data[pos + 1]) && pos > 0 && UBA_IS_SEP(data[pos - 1]))
+				{
+					midSrc = pos;
+					break;
+				}
+				scan = dot + 1;
+			}
 		}
 
-		const bool hasMid = (midSrc + 1 < len);
+		if (midSrc == len && src == 0)
+			return len; // common fast path: nothing to strip
 
-		if (!hasMid && src == 0)
-			return len; // fast path: nothing to strip
-
-		if (!hasMid)
+		if (midSrc == len)
 		{
-			// Only a leading strip needed
+			// Only leading strip needed.
 			len -= src;
 			memmove(data, data + src, len);
 			return len;
 		}
 
-		// Copy the clean prefix (src..midSrc exclusive, which includes the separator before the dot)
+		// Copy clean prefix [src..midSrc).
 		u32 dst = midSrc - src;
 		if (src > 0)
 			memmove(data, data + src, dst);
 
-		// Skip the dot and its following separator
+		// Skip the found "./" and any consecutive ones.
 		u32 s = midSrc + 2;
-
-		// Skip any further consecutive .<sep> at this position (e.g. dir\.\.\file)
-		while (s + 1 < len && data[s] == '.' && (data[s + 1] == '/' || data[s + 1] == '\\'))
+		while (s + 1 < len && data[s] == '.' && UBA_IS_SEP(data[s + 1]))
 			s += 2;
 
-		// Two-pointer: copy the rest, collapsing any remaining <sep>.<sep> segments
+		// Bulk-copy the remainder, collapsing any further "<sep>.<sep>".
+#if !PLATFORM_WINDOWS
+		// POSIX: memchr to the next '/', memmove the span, peek for "./" after.
+		while (s < len)
+		{
+			const char* nextSep = (const char*)memchr(data + s, '/', len - s);
+			if (!nextSep)
+			{
+				memmove(data + dst, data + s, len - s);
+				dst += len - s;
+				break;
+			}
+			u32 sepPos = u32(nextSep - data);
+			u32 span = sepPos - s + 1; // include the separator
+			memmove(data + dst, data + s, span);
+			dst += span;
+			s = sepPos + 1;
+			while (s + 1 < len && data[s] == '.' && data[s + 1] == '/')
+				s += 2;
+		}
+#else
+		// Windows: two-pointer byte loop; the dual-sep set makes memchr less clean.
+		// Still benefits from the g_isSep lookup vs the old compound compare.
 		while (s < len)
 		{
 			char c = data[s++];
 			data[dst++] = c;
-			if ((c == '/' || c == '\\') && s + 1 < len && data[s] == '.' && (data[s + 1] == '/' || data[s + 1] == '\\'))
+			if (UBA_IS_SEP(c) && s + 1 < len && data[s] == '.' && UBA_IS_SEP(data[s + 1]))
 				s += 2;
 		}
+#endif
 
 		return dst;
 	}
@@ -91,6 +150,7 @@ namespace uba
 	NinjaParser::NinjaParser(MemoryBlock& memoryBlock)
 		: m_memoryBlock(memoryBlock)
 		, m_stringPool(memoryBlock)
+		, m_tokenArena(TC("NinjaTokens"))
 		, m_commandId(StringId_Empty)
 		, m_descriptionId(StringId_Empty)
 		, m_depfileId(StringId_Empty)
@@ -103,7 +163,13 @@ namespace uba
 		, m_depthId(StringId_Empty)
 		, m_inId(StringId_Empty)
 		, m_outId(StringId_Empty)
+		, m_phonyOutputId(StringId_Empty)
 	{
+		// Reserve 1 GB of virtual address space for the token arena. Pages
+		// commit on demand as edges are parsed. Android scale is ~5M u32
+		// tokens = 20 MB, well inside the reserve and one actual commit walk.
+		m_tokenArena.Init(1ull * 1024 * 1024 * 1024);
+
 		// Pre-allocate capacity for large builds (e.g., Chromium: 10k rules, 180k edges, 100k vars)
 		m_edges.reserve(200000);
 		m_rules.reserve(12000);
@@ -126,14 +192,31 @@ namespace uba
 		m_depthId            = m_stringPool.Intern("depth", 5);
 		m_inId               = m_stringPool.Intern("in", 2);
 		m_outId              = m_stringPool.Intern("out", 3);
+		m_phonyOutputId      = m_stringPool.Intern("phony_output", 12);
 
 		// Pre-allocate token scratch buffer so ParseBuild/SplitPaths never alloc on startup
 		m_tokenBuffer.resize(2048);
 	}
 
-	bool NinjaParser::Parse(Logger& logger, const tchar* filename)
+	bool NinjaParser::Parse(Logger& logger, const tchar* filename, const tchar* buildRoot)
 	{
 		u64 startTime = GetTime();
+
+		// Set the build root BEFORE ParseFile so its first-call "default to
+		// ninja file's dir" is skipped. Ensure trailing separator so
+		// append-filename path concatenation just works.
+		if (buildRoot && *buildRoot)
+		{
+			StringBuffer<> root;
+			root.Append(buildRoot);
+			root.EnsureEndsWithSlash();
+			Vector<char> rootUtf8;
+			rootUtf8.reserve(root.count);
+			for (u32 i = 0; i < root.count; ++i)
+				rootUtf8.push_back((char)(u8)root.data[i]);
+			m_buildRootDirId = m_stringPool.Intern(rootUtf8.data(), u32(rootUtf8.size()));
+		}
+
 		bool success = ParseFile(logger, filename, 0);  // Main file uses global scope
 		m_parseTimeMs = TimeToMs(GetTime() - startTime);
 		return success;
@@ -312,9 +395,21 @@ namespace uba
 		// Parse "build <outputs>: <rule> <inputs> [| <implicit>] [|| <order-only>]" line
 		NinjaBuildEdge edge;
 
-		// Reserve capacity for vectors (Deque types don't need this)
-		edge.outputs.reserve(4);          // Typically 1-2 outputs (obj + pdb)
-		edge.inputs.reserve(16);          // Typically 1-10, but can be more for links
+		// Helpers for the token arena. Each edge's token lists (outputs,
+		// implicitOutputs, inputs, implicitDeps, orderOnlyDeps) get populated
+		// sequentially — so they end up as contiguous slices in the arena.
+		// We never allocate per-push heap blocks; commits happen lazily as
+		// writtenSize advances past the committed tail.
+		auto arenaTop = [&]() -> u32* {
+			return reinterpret_cast<u32*>(m_tokenArena.memory + m_tokenArena.writtenSize);
+		};
+		auto pushTokenToArena = [&](u32 tokenId) {
+			u32* slot = (u32*)m_tokenArena.AllocateNoLock(sizeof(u32), alignof(u32), TC(""));
+			*slot = tokenId;
+		};
+		auto makeSpan = [](u32* start, u32* stop) -> TokenSpan {
+			return { start, u32(stop - start) };
+		};
 
 		const char* p = line + 6; // Skip "build "
 		const char* end = line + lineLen;
@@ -347,15 +442,34 @@ namespace uba
 			}
 		}
 
+		// SplitPaths still pushes tokens into a Vector<u32> scratch; we then
+		// copy the result into the arena as one contiguous span per list.
+		// The scratch is the instance-level m_tokenBuffer recycled as a u32
+		// staging area via a thread_local Vector<u32> would be messier — a
+		// small local vector is fine since counts per edge are small.
+		Vector<u32> stage;
 		if (pipePosInOutputs)
 		{
-			SplitPaths(p, u32(pipePosInOutputs - p), edge.outputs);
+			stage.clear();
+			SplitPaths(p, u32(pipePosInOutputs - p), stage);
+			u32* s = arenaTop();
+			for (u32 id : stage) pushTokenToArena(id);
+			edge.outputs = makeSpan(s, arenaTop());
+
 			const char* implStart = pipePosInOutputs + 1;
-			SplitPaths(implStart, u32(colonPos - implStart), edge.implicitOutputs);
+			stage.clear();
+			SplitPaths(implStart, u32(colonPos - implStart), stage);
+			s = arenaTop();
+			for (u32 id : stage) pushTokenToArena(id);
+			edge.implicitOutputs = makeSpan(s, arenaTop());
 		}
 		else
 		{
-			SplitPaths(p, u32(colonPos - p), edge.outputs);
+			stage.clear();
+			SplitPaths(p, u32(colonPos - p), stage);
+			u32* s = arenaTop();
+			for (u32 id : stage) pushTokenToArena(id);
+			edge.outputs = makeSpan(s, arenaTop());
 		}
 		p = colonPos + 1;
 
@@ -370,11 +484,26 @@ namespace uba
 
 		edge.ruleName = m_stringPool.Intern(ruleStart, u32(p - ruleStart));
 
-		// Parse inputs and dependencies with escape sequence support
-		enum { INPUTS, IMPLICIT, ORDER_ONLY } state = INPUTS;
+		// Parse inputs and dependencies with escape sequence support.
+		// Each section's tokens are pushed directly to the token arena; we
+		// record (start, current top) per section so the resulting TokenSpans
+		// point at the right slice. Within a single edge these sections are
+		// filled sequentially so each slice is contiguous.
+		//
+		// Delimiters: `|`  -> implicit deps
+		//             `||` -> order-only deps
+		//             `|@` -> validations (AOSP extension; stock ninja doesn't
+		//                      emit this so the section stays empty for
+		//                      upstream manifests — backward compatible)
+		enum { INPUTS, IMPLICIT, ORDER_ONLY, VALIDATIONS, NUM_SECTIONS } state = INPUTS;
+		u32* sectionStart[NUM_SECTIONS] = { nullptr, nullptr, nullptr, nullptr };
+		u32* sectionEnd  [NUM_SECTIONS] = { nullptr, nullptr, nullptr, nullptr };
+		sectionStart[INPUTS] = arenaTop();
 
 		// Use instance token buffer - pre-allocated in ctor, avoids alloc/memset per edge
 		u32 tokenSize = 0;
+		// Track whether the current token contains any '.'. Dot-free tokens skip StripDotSlash entirely.
+		bool tokenHasDot = false;
 
 		while (p < end)
 		{
@@ -410,18 +539,15 @@ namespace uba
 				// Space/tab separates tokens (unless escaped)
 				if (tokenSize > 0)
 				{
-					tokenSize = StripDotSlash(m_tokenBuffer.data(), tokenSize);
+					if (tokenHasDot)
+						tokenSize = StripDotSlash(m_tokenBuffer.data(), tokenSize);
 					if (tokenSize > 0)
 					{
 						u32 tokenId = m_stringPool.Intern(m_tokenBuffer.data(), tokenSize);
-						switch (state)
-						{
-						case INPUTS:       edge.inputs.push_back(tokenId); break;
-						case IMPLICIT:     edge.implicitDeps.push_back(tokenId); break;
-						case ORDER_ONLY:   edge.orderOnlyDeps.push_back(tokenId); break;
-						}
+						pushTokenToArena(tokenId);
 					}
 					tokenSize = 0;
+					tokenHasDot = false;
 				}
 				++p;
 			}
@@ -429,24 +555,30 @@ namespace uba
 			{
 				if (tokenSize > 0)
 				{
-					tokenSize = StripDotSlash(m_tokenBuffer.data(), tokenSize);
+					if (tokenHasDot)
+						tokenSize = StripDotSlash(m_tokenBuffer.data(), tokenSize);
 					if (tokenSize > 0)
 					{
 						u32 tokenId = m_stringPool.Intern(m_tokenBuffer.data(), tokenSize);
-						switch (state)
-						{
-						case INPUTS:       edge.inputs.push_back(tokenId); break;
-						case IMPLICIT:     edge.implicitDeps.push_back(tokenId); break;
-						case ORDER_ONLY:   edge.orderOnlyDeps.push_back(tokenId); break;
-						}
+						pushTokenToArena(tokenId);
 					}
 					tokenSize = 0;
+					tokenHasDot = false;
 				}
 
-				// Check for || vs |
+				// Close out the previous section and open the next, both at
+				// the current arena top (contiguous — no token gaps).
+				sectionEnd[state] = arenaTop();
+
+				// Disambiguate `|`, `||`, and `|@` (AOSP validations).
 				if (p + 1 < end && p[1] == '|')
 				{
 					state = ORDER_ONLY;
+					p += 2;
+				}
+				else if (p + 1 < end && p[1] == '@')
+				{
+					state = VALIDATIONS;
 					p += 2;
 				}
 				else
@@ -454,6 +586,7 @@ namespace uba
 					state = IMPLICIT;
 					++p;
 				}
+				sectionStart[state] = arenaTop();
 
 				// Skip whitespace
 				while (p < end && (*p == ' ' || *p == '\t'))
@@ -461,10 +594,14 @@ namespace uba
 			}
 			else
 			{
-				// Bulk scan using delimiter lookup table (replaces 7 comparisons per char with 1 lookup)
+				// Bulk scan using delimiter lookup table (replaces 7 comparisons per char with 1 lookup).
+				// One branchless OR per byte to flag any '.' — lets the flush path skip StripDotSlash.
 				const char* tokenStart = p;
 				while (p < end && !g_isDelimiter[(u8)*p])
+				{
+					tokenHasDot |= (*p == '.');
 					++p;
+				}
 
 				u32 len = u32(p - tokenStart);
 				if (len > 0)
@@ -485,18 +622,21 @@ namespace uba
 		// Final token
 		if (tokenSize > 0)
 		{
-			tokenSize = StripDotSlash(m_tokenBuffer.data(), tokenSize);
+			if (tokenHasDot)
+				tokenSize = StripDotSlash(m_tokenBuffer.data(), tokenSize);
 			if (tokenSize > 0)
 			{
 				u32 tokenId = m_stringPool.Intern(m_tokenBuffer.data(), tokenSize);
-				switch (state)
-				{
-				case INPUTS:       edge.inputs.push_back(tokenId); break;
-				case IMPLICIT:     edge.implicitDeps.push_back(tokenId); break;
-				case ORDER_ONLY:   edge.orderOnlyDeps.push_back(tokenId); break;
-				}
+				pushTokenToArena(tokenId);
 			}
 		}
+
+		// Close the active section and build the TokenSpans.
+		sectionEnd[state] = arenaTop();
+		edge.inputs        = makeSpan(sectionStart[INPUTS],      sectionEnd[INPUTS]);
+		edge.implicitDeps  = makeSpan(sectionStart[IMPLICIT],    sectionEnd[IMPLICIT]);
+		edge.orderOnlyDeps = makeSpan(sectionStart[ORDER_ONLY],  sectionEnd[ORDER_ONLY]);
+		edge.validations   = makeSpan(sectionStart[VALIDATIONS], sectionEnd[VALIDATIONS]);
 
 		// Read indented variables
 		if (!ReadIndentedLines(ctx, edge.variables))
@@ -504,6 +644,17 @@ namespace uba
 
 		// Store scope ID for variable lookup
 		edge.scopeId = ctx.scopeId;
+
+		// AOSP extension: `phony_output = true` marks virtual outputs.
+		// Lookup via the pre-interned id is O(1); stock-ninja edges just miss.
+		{
+			auto it = edge.variables.find(m_phonyOutputId);
+			if (it != edge.variables.end())
+			{
+				const char* v = m_stringPool.GetCStr(it->second);
+				edge.phonyOutput = (strcmp(v, "1") == 0 || strcmp(v, "true") == 0);
+			}
+		}
 
 		u32 edgeIndex = u32(m_edges.size());
 		m_edges.emplace_back(std::move(edge));
@@ -649,9 +800,12 @@ namespace uba
 		for (u32 i = 0; i < fullPath.count; ++i)
 			fullPathW.Append((tchar)(u8)fullPath.data[i]);
 
-		// Create new scope for subninja file (file-scoped variables are isolated)
+		// Create new scope for subninja file. Variables defined here don't
+		// leak into the parent, but the subninja CAN read the parent's
+		// variables — record the parent so ExpandVariables can walk up.
 		u32 newScopeId = u32(m_scopeVars.size()) + 1;
-		m_scopeVars.emplace_back();  // Create new scope map
+		m_scopeVars.emplace_back();
+		m_scopeParents.push_back(ctx.scopeId); // parent: the scope that issued the subninja
 
 		return ParseFile(ctx.logger, fullPathW.data, newScopeId);
 	}
@@ -844,6 +998,7 @@ namespace uba
 		const char* end = str + len;
 		// Use instance buffer with logical-size tracking (same pattern as ParseBuild)
 		u32 tokenSize = 0;
+		bool tokenHasDot = false;
 
 		while (p < end)
 		{
@@ -873,10 +1028,12 @@ namespace uba
 			{
 				if (tokenSize > 0)
 				{
-					tokenSize = StripDotSlash(m_tokenBuffer.data(), tokenSize);
+					if (tokenHasDot)
+						tokenSize = StripDotSlash(m_tokenBuffer.data(), tokenSize);
 					if (tokenSize > 0)
 						out.push_back(m_stringPool.Intern(m_tokenBuffer.data(), tokenSize));
 					tokenSize = 0;
+					tokenHasDot = false;
 				}
 				++p;
 			}
@@ -885,7 +1042,10 @@ namespace uba
 				// Bulk scan using delimiter lookup table + memcpy (same as ParseBuild hot path)
 				const char* tokenStart = p;
 				while (p < end && !g_isDelimiter[(u8)*p])
+				{
+					tokenHasDot |= (*p == '.');
 					++p;
+				}
 				u32 scanLen = u32(p - tokenStart);
 				if (scanLen > 0)
 				{
@@ -903,7 +1063,8 @@ namespace uba
 
 		if (tokenSize > 0)
 		{
-			tokenSize = StripDotSlash(m_tokenBuffer.data(), tokenSize);
+			if (tokenHasDot)
+				tokenSize = StripDotSlash(m_tokenBuffer.data(), tokenSize);
 			if (tokenSize > 0)
 				out.push_back(m_stringPool.Intern(m_tokenBuffer.data(), tokenSize));
 		}
@@ -1083,12 +1244,23 @@ namespace uba
 						valueId = it->second;
 				}
 
-				// 2. Check file-scoped variables if we have a scope
-				if (valueId == StringId_Empty && scopeId > 0)
+				// 2. Walk up the scope chain: current subninja -> parent -> ...
+				//    Ninja semantics: a subninja inherits its parent's variables.
+				//    Android's Soong generates multi-level subninjas where common
+				//    variables (e.g. `g.bpf.relPwd = PWD=/proc/self/cwd`) live in
+				//    a middle scope and are consumed by edges deeper down the tree.
 				{
-					auto it = m_scopeVars[scopeId - 1].find(varNameId);
-					if (it != m_scopeVars[scopeId - 1].end())
-						valueId = it->second;
+					u32 s = scopeId;
+					while (valueId == StringId_Empty && s > 0)
+					{
+						auto it = m_scopeVars[s - 1].find(varNameId);
+						if (it != m_scopeVars[s - 1].end())
+						{
+							valueId = it->second;
+							break;
+						}
+						s = (s - 1) < m_scopeParents.size() ? m_scopeParents[s - 1] : 0;
+					}
 				}
 
 				// 3. Check global variables
