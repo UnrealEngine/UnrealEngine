@@ -3,6 +3,7 @@
 
 #include "Algo/Find.h"
 #include "AudioDefines.h"
+#include "AudioInsightsComponent.h"
 #include "AudioInsightsModule.h"
 #include "AudioInsightsSettings.h"
 #include "AudioInsightsStyle.h"
@@ -107,6 +108,17 @@ namespace UE::Audio::Insights
 			.OnResetButtonClicked = FOnClicked::CreateSP(this, &FOutputMeterDashboardViewFactory::HandleResetButtonClicked),
 			.bIsVisible = true
 		};
+
+		TimerPanelParams.bIsResetButtonEnabled.BindLambda([]()
+		{
+#if WITH_EDITOR
+			IAudioInsightsTraceModule& TraceModule = FAudioInsightsModule::GetChecked().GetTraceModule();
+			return TraceModule.IsTraceAnalysisActive();
+#else
+			const TSharedPtr<FAudioInsightsComponent> Component = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
+			return Component.IsValid() && Component->GetIsLiveSession();
+#endif // WITH_EDITOR
+		});
 
 		TimerPanelParams.bIsVisible.BindLambda([this]() { return GetLoudnessMeterSettings().bDisplayAnalysisTimer; });
 		TimerPanelParams.OnVisibilityToggleRequested.BindLambda([this, SaveSettings]()

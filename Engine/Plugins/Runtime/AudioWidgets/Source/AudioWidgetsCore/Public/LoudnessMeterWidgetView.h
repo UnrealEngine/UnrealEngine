@@ -57,6 +57,7 @@ namespace AudioWidgetsCore
 		{
 			TAttribute<FTimespan> AnalysisTime = FTimespan::Zero();
 			FOnClicked OnResetButtonClicked;
+			TAttribute<bool> bIsResetButtonEnabled = true;
 			TAttribute<bool> bIsVisible = false;
 			FSimpleDelegate OnVisibilityToggleRequested;
 		};
