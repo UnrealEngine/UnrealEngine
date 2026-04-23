@@ -150,6 +150,11 @@ struct FRigUnit_SpawnDynamicsChains : public FRigUnit_DynamicsBaseMutable
 		ParticleProperties.GravityMultiplier = 0.0f;
 	}
 
+	// Optional solver - if valid then particles (etc) that are created will be added to this solver component
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
 	// An array of root bones. Each one of these will start a chain, which includes all its
 	// children/descendants. If a bone is reachable from more than one root (e.g. one root is an
 	// ancestor of another), it will only have a single particle created for it.
@@ -166,7 +171,14 @@ struct FRigUnit_SpawnDynamicsChains : public FRigUnit_DynamicsBaseMutable
 	UPROPERTY(meta = (Input))
 	TArray<FRigElementKey> ExtraBones;
 
-	// Particle properties
+	// The name to give each particle component created by this node. The same base name is used on
+	// every owner bone, so the hierarchy will append unique suffixes whenever a clash occurs.
+	// ParticleComponentKeys is the authoritative list of actual names.
+	UPROPERTY(meta = (Input))
+	FName ParticleComponentName = FRigDynamicsParticleComponent::GetDefaultName();
+
+	// Basic properties for all the particles that are created. Note that the curves can be used to
+	// vary these properties along the chains.
 	UPROPERTY(meta = (Input))
 	FRigDynamicsParticleProperties ParticleProperties;
 
@@ -175,25 +187,15 @@ struct FRigUnit_SpawnDynamicsChains : public FRigUnit_DynamicsBaseMutable
 	UPROPERTY(meta = (Input))
 	FParticleChainCurves ChainCurves;
 
-	// Additional Colliders that track the incoming animation
+	// The name to give each collider component created by this node. The same base name is used on
+	// every owner bone, so the hierarchy will append unique suffixes whenever a clash occurs.
+	// ColliderComponentKeys is the authoritative list of actual names.
+	UPROPERTY(meta = (Input))
+	FName ColliderComponentName = FRigDynamicsColliderComponent::GetDefaultName();
+
+	// Additional Colliders that are attached to bones and track the incoming animation
 	UPROPERTY(meta = (Input))
 	TArray<FRigDynamicsShapeCollectionWithKey> Colliders;
-
-	// The element that stores the solver. If this doesn't exist, the components will be created,
-	// but not be assigned to any solver
-	UPROPERTY(meta = (Input))
-	FRigElementKey SolverElementKey = FRigElementKey(TEXT("Root"), ERigElementType::Bone);
-
-	// The name of the solver component. If this refers to a solver component that already exists,
-	// it will be used. Otherwise, a new solver component will be created, using SolverCreationSettings.
-	UPROPERTY(meta = (Input))
-	FName SolverComponentName = FRigDynamicsSolverComponent::GetDefaultName();
-
-	// Settings applied only when this node creates a new solver component. Ignored when
-	// SolverElementKey/SolverComponentName resolves to an existing solver - that solver keeps its
-	// current settings.
-	UPROPERTY(meta = (Input))
-	FRigDynamicsSolverCreationSettings SolverCreationSettings;
 
 	// The particle component keys that were created
 	UPROPERTY(meta = (Output))
@@ -202,10 +204,6 @@ struct FRigUnit_SpawnDynamicsChains : public FRigUnit_DynamicsBaseMutable
 	// The collider component keys that were created
 	UPROPERTY(meta = (Output))
 	TArray<FRigComponentKey> ColliderComponentKeys;
-
-	// The solver component key that was used or created
-	UPROPERTY(meta = (Output))
-	FRigComponentKey SolverComponentKey;
 };
 
 //======================================================================================================================
@@ -219,9 +217,15 @@ struct FRigUnit_HierarchyImportDynamicsCollidersFromPhysicsAsset : public FRigUn
 	UE_API virtual void Execute() override;
 
 	// Solver to add the colliders to
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The name to give each collider component created by this node. The same base name is used
+	// for every imported body, so the hierarchy will append unique suffixes whenever a clash
+	// occurs. DynamicsColliderComponentKeys is the authoritative list of actual names.
+	UPROPERTY(meta = (Input))
+	FName ColliderComponentName = FRigDynamicsColliderComponent::GetDefaultName();
 
 	// The physics asset to import colliders from
 	UPROPERTY(meta = (Input))
@@ -233,7 +237,7 @@ struct FRigUnit_HierarchyImportDynamicsCollidersFromPhysicsAsset : public FRigUn
 	TArray<FName> BoneMask;
 
 	// The dynamics collider component keys that were created
-	UPROPERTY(meta = (Output))
+	UPROPERTY(meta = (Output, DisplayName = "Collider Component Keys"))
 	TArray<FRigComponentKey> DynamicsColliderComponentKeys;
 };
 

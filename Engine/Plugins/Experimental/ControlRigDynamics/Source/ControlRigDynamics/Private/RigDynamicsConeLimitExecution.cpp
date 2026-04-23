@@ -56,7 +56,7 @@ FRigUnit_SpawnDynamicsConeLimit_Execute()
 		FRigHierarchyControllerInstructionBracket InstructionBracket(
 			Controller, ExecuteContext.GetInstructionIndex());
 		DynamicsConeLimitComponentKey = Controller->AddComponent(
-			FRigDynamicsConeLimitComponent::StaticStruct(), FRigDynamicsConeLimitComponent::GetDefaultName(), Owner);
+			FRigDynamicsConeLimitComponent::StaticStruct(), ConeLimitComponentName, Owner);
 		if (DynamicsConeLimitComponentKey.IsValid())
 		{
 			if (FRigDynamicsConeLimitComponent* Component =

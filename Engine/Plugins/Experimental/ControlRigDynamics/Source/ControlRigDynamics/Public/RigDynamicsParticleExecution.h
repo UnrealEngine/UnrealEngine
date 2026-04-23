@@ -28,16 +28,22 @@ struct FRigUnit_SpawnDynamicsParticle : public FRigUnit_DynamicsBaseMutable
 	FRigElementKey Owner = FRigElementKey(TEXT(""), ERigElementType::Bone);
 
 	// Optional solver - if set, it will be added to this solver component
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The name to give the new particle component. Only used as a starting point - if another
+	// component with this name already exists on the owner element, the hierarchy will append a
+	// unique suffix. Read DynamicsParticleComponentKey to find the name that was actually assigned.
+	UPROPERTY(meta = (Input))
+	FName ParticleComponentName = FRigDynamicsParticleComponent::GetDefaultName();
 
 	// Particle properties
 	UPROPERTY(meta = (Input))
 	FRigDynamicsParticleProperties ParticleProperties;
 
 	// The Dynamics Particle component key that was created
-	UPROPERTY(meta = (Output))
+	UPROPERTY(meta = (Output, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey;
 };
 
@@ -52,13 +58,13 @@ struct FRigUnit_HierarchyDisableDynamicsCollisionWithCollider : public FRigUnit_
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to be updated (which must exist)
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
 
 	// The Collider to not collide with (which doesn't have to exist yet)
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
 	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
 };
@@ -77,13 +83,13 @@ struct FRigUnit_HierarchyAllowDynamicsCollisionWithCollider : public FRigUnit_Dy
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to be updated (which must exist)
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
 
 	// The Collider to re-enable collision with (which doesn't have to exist yet)
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
 	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
 };
@@ -99,7 +105,7 @@ struct FRigUnit_HierarchySetDynamicsParticleNoCollisionColliders : public FRigUn
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to be updated (which must exist)
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -119,7 +125,7 @@ struct FRigUnit_HierarchyGetDynamicsParticleNoCollisionColliders : public FRigUn
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to query (which must exist)
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -142,7 +148,7 @@ struct FRigUnit_HierarchyEnableDynamicsCollisionWithParticle : public FRigUnit_D
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to be updated (which must exist)
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -150,7 +156,7 @@ struct FRigUnit_HierarchyEnableDynamicsCollisionWithParticle : public FRigUnit_D
 	// The other particle to collide with (which doesn't have to exist yet). Collision will be
 	// handled between segments going from each particle to its parent (if it has one). TODO Note
 	// that implementation isn't yet complete, so currently it IS only sphere-sphere.
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Other Particle Component Key"))
 	FRigComponentKey OtherDynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 };
@@ -168,13 +174,13 @@ struct FRigUnit_HierarchyDisableDynamicsCollisionWithParticle : public FRigUnit_
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
 
 	// The other particle to stop colliding with
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Other Particle Component Key"))
 	FRigComponentKey OtherDynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 };
@@ -191,12 +197,12 @@ struct FRigUnit_HierarchyEnableDynamicsConfinementWithConfiner : public FRigUnit
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to be updated (which must exist)
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
 	// The Confiner that should confine the particle (it doesn't have to exist yet)
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
 	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
 };
@@ -212,12 +218,12 @@ struct FRigUnit_HierarchyDisableDynamicsConfinementWithConfiner : public FRigUni
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to be updated (which must exist)
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
 	// The Confiner to remove from this particle's confinement list
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
 	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
 };
@@ -233,7 +239,7 @@ struct FRigUnit_HierarchySetDynamicsParticleMass : public FRigUnit_DynamicsBaseM
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -253,7 +259,7 @@ struct FRigUnit_HierarchyGetDynamicsParticleMass : public FRigUnit_DynamicsBase
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -273,7 +279,7 @@ struct FRigUnit_HierarchySetDynamicsParticleRadius : public FRigUnit_DynamicsBas
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -293,7 +299,7 @@ struct FRigUnit_HierarchyGetDynamicsParticleRadius : public FRigUnit_DynamicsBas
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -313,7 +319,7 @@ struct FRigUnit_HierarchySetDynamicsParticleMovementType : public FRigUnit_Dynam
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -333,7 +339,7 @@ struct FRigUnit_HierarchyGetDynamicsParticleMovementType : public FRigUnit_Dynam
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -353,7 +359,7 @@ struct FRigUnit_HierarchySetDynamicsParticleGravityMultiplier : public FRigUnit_
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -373,7 +379,7 @@ struct FRigUnit_HierarchyGetDynamicsParticleGravityMultiplier : public FRigUnit_
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -393,7 +399,7 @@ struct FRigUnit_HierarchySetDynamicsParticleStrength : public FRigUnit_DynamicsB
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -413,7 +419,7 @@ struct FRigUnit_HierarchyGetDynamicsParticleStrength : public FRigUnit_DynamicsB
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -433,7 +439,7 @@ struct FRigUnit_HierarchySetDynamicsParticleDampingRatio : public FRigUnit_Dynam
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -453,7 +459,7 @@ struct FRigUnit_HierarchyGetDynamicsParticleDampingRatio : public FRigUnit_Dynam
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -473,7 +479,7 @@ struct FRigUnit_HierarchySetDynamicsParticleExtraDamping : public FRigUnit_Dynam
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -493,7 +499,7 @@ struct FRigUnit_HierarchyGetDynamicsParticleExtraDamping : public FRigUnit_Dynam
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -513,7 +519,7 @@ struct FRigUnit_HierarchySetDynamicsParticleDrag : public FRigUnit_DynamicsBaseM
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -533,7 +539,7 @@ struct FRigUnit_HierarchyGetDynamicsParticleDrag : public FRigUnit_DynamicsBase
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -553,7 +559,7 @@ struct FRigUnit_HierarchySetDynamicsParticleTargetVelocityInfluence : public FRi
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -573,7 +579,7 @@ struct FRigUnit_HierarchyGetDynamicsParticleTargetVelocityInfluence : public FRi
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -593,7 +599,7 @@ struct FRigUnit_HierarchySetDynamicsParticleTargetMode : public FRigUnit_Dynamic
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -613,7 +619,7 @@ struct FRigUnit_HierarchyGetDynamicsParticleTargetMode : public FRigUnit_Dynamic
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -633,7 +639,7 @@ struct FRigUnit_HierarchySetDynamicsParticleAngleLimit : public FRigUnit_Dynamic
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -655,7 +661,7 @@ struct FRigUnit_HierarchyGetDynamicsParticleAngleLimit : public FRigUnit_Dynamic
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -677,7 +683,7 @@ struct FRigUnit_HierarchySetDynamicsParticleAngleLimitStrength : public FRigUnit
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -699,7 +705,7 @@ struct FRigUnit_HierarchyGetDynamicsParticleAngleLimitStrength : public FRigUnit
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -721,7 +727,7 @@ struct FRigUnit_HierarchySetDynamicsParticleCollideWithColliders : public FRigUn
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
@@ -741,7 +747,7 @@ struct FRigUnit_HierarchyGetDynamicsParticleCollideWithColliders : public FRigUn
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Particle to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Particle Component Key"))
 	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 

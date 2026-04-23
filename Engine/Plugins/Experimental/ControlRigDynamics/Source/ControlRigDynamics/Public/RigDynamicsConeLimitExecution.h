@@ -30,9 +30,15 @@ struct FRigUnit_SpawnDynamicsConeLimit : public FRigUnit_DynamicsBaseMutable
 	FRigElementKey Owner = FRigElementKey(TEXT(""), ERigElementType::Bone);
 
 	// Optional solver - if set, it will be added to this solver component
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The name to give the new cone limit component. Only used as a starting point - if another
+	// component with this name already exists on the owner element, the hierarchy will append a
+	// unique suffix. Read DynamicsConeLimitComponentKey to find the name that was actually assigned.
+	UPROPERTY(meta = (Input))
+	FName ConeLimitComponentName = FRigDynamicsConeLimitComponent::GetDefaultName();
 
 	// The grandparent particle for the cone limit
 	UPROPERTY(meta = (Input))
@@ -64,7 +70,7 @@ struct FRigUnit_SpawnDynamicsConeLimit : public FRigUnit_DynamicsBaseMutable
 	float Angle = 0.0f;
 
 	// The Dynamics Cone Limit component key that was created
-	UPROPERTY(meta = (Output))
+	UPROPERTY(meta = (Output, DisplayName = "Cone Limit Component Key"))
 	FRigComponentKey DynamicsConeLimitComponentKey;
 };
 
@@ -79,7 +85,7 @@ struct FRigUnit_HierarchySetDynamicsConeLimitStrength : public FRigUnit_Dynamics
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Cone Limit to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Cone Limit Component Key"))
 	FRigComponentKey DynamicsConeLimitComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConeLimitComponent::GetDefaultName());
 
@@ -99,7 +105,7 @@ struct FRigUnit_HierarchyGetDynamicsConeLimitStrength : public FRigUnit_Dynamics
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Cone Limit to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Cone Limit Component Key"))
 	FRigComponentKey DynamicsConeLimitComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConeLimitComponent::GetDefaultName());
 
@@ -119,7 +125,7 @@ struct FRigUnit_HierarchySetDynamicsConeLimitDampingRatio : public FRigUnit_Dyna
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Cone Limit to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Cone Limit Component Key"))
 	FRigComponentKey DynamicsConeLimitComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConeLimitComponent::GetDefaultName());
 
@@ -139,7 +145,7 @@ struct FRigUnit_HierarchyGetDynamicsConeLimitDampingRatio : public FRigUnit_Dyna
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Cone Limit to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Cone Limit Component Key"))
 	FRigComponentKey DynamicsConeLimitComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConeLimitComponent::GetDefaultName());
 
@@ -159,7 +165,7 @@ struct FRigUnit_HierarchySetDynamicsConeLimitAngle : public FRigUnit_DynamicsBas
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Cone Limit to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Cone Limit Component Key"))
 	FRigComponentKey DynamicsConeLimitComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConeLimitComponent::GetDefaultName());
 
@@ -179,7 +185,7 @@ struct FRigUnit_HierarchyGetDynamicsConeLimitAngle : public FRigUnit_DynamicsBas
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Cone Limit to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Cone Limit Component Key"))
 	FRigComponentKey DynamicsConeLimitComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConeLimitComponent::GetDefaultName());
 
