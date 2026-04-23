@@ -2,7 +2,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { ContextualLogger } from "../common/logger";
+import { ContextualLogger, sanitizeError } from "../common/logger";
 import { P4_FORCE, Change, PerforceContext, Workspace } from "../common/perforce";
 import { gatesSame, GateEventContext, GateInfo } from "./branch-interfaces"
 import { DAYS_OF_THE_WEEK, CommonOptionFields, IntegrationWindowPane } from "./branchdefs"
@@ -81,7 +81,7 @@ async function getRequestedGateCl(context: GateContext, previousGateInfo?: GateI
 			}
 		}
 		catch (err) {
-			console.log('error getting gate CL description', err)
+			context.logger.warn(sanitizeError(`Could not describe gate CL ${cl}: ${err}`))
 		}
 	}
 
