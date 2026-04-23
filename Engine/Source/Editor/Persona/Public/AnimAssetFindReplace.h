@@ -89,9 +89,6 @@ public:
 	virtual void RefreshCachedData() {}
 
 protected:
-	UE_DEPRECATED(5.4, "Please use RequestRefreshUI.")
-	void RequestUIRefresh() { RequestRefreshUI(); }
-
 	/** Requests the entire find UI to be refreshed */
 	UE_API void RequestRefreshUI();
 

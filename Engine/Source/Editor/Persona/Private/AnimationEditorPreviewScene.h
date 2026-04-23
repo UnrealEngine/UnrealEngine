@@ -140,18 +140,6 @@ public:
 		OnMeshClick.RemoveAll(Thing);
 	}
 
-	UE_DEPRECATED(5.6, "Use RegisterOnSelectedBonesChanged delegate instead.")	
-	virtual FDelegateHandle RegisterOnSelectedBoneChanged(const FOnSelectedBoneChanged& Delegate) override
-	{
-		return OnSelectedBoneChanged_DEPRECATED.Add(Delegate);
-	}
-	
-	UE_DEPRECATED(5.6, "Use UnregisterOnSelectedBonesChanged delegate instead.")
-	virtual void UnregisterOnSelectedBoneChanged(FDelegateHandle InHandle) override
-	{
-		OnSelectedBoneChanged_DEPRECATED.Remove(InHandle);
-	}
-	
 	virtual FDelegateHandle RegisterOnSelectedBonesChanged(const FOnSelectedBonesChanged& InDelegate) override
 	{
 		return OnSelectedBonesChanged.Add(InDelegate);
@@ -526,9 +514,6 @@ private:
 	/** The last time we were flagged for ticking */
 	double LastTickTime;
 	
-	/** Bone selection changed delegate */
-	FOnSelectedBoneChangedMulticaster OnSelectedBoneChanged_DEPRECATED;
-
 	/** Bone selection changed delegate */
 	FOnSelectedBonesChangedMulticaster OnSelectedBonesChanged;
 

@@ -888,10 +888,6 @@ void FAnimationEditorPreviewScene::ClearSelectedBone()
 		SkeletalMeshComponent->BonesOfInterest.Empty();
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	OnSelectedBoneChanged_DEPRECATED.Broadcast({NAME_None}, ESelectInfo::Direct);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
 	OnSelectedBonesChanged.Broadcast({NAME_None}, ESelectInfo::Direct);
 
 	InvalidateViews();
@@ -904,10 +900,6 @@ void FAnimationEditorPreviewScene::SetSelectedBone(const FName& BoneName, ESelec
 	if (BoneIndex != INDEX_NONE)
 	{
 		SetSelectedBones({BoneName}, InSelectInfo);
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-        OnSelectedBoneChanged_DEPRECATED.Broadcast(BoneName, InSelectInfo);
-        PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
