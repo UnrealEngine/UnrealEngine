@@ -240,12 +240,11 @@ void FRHICommandDispatchComputeShaderBundle::Execute(FRHICommandListBase& CmdLis
 	for (int32 DispatchIndex = 0; DispatchIndex < Dispatches.Num(); ++DispatchIndex)
 	{
 		FRHIShaderBundleComputeDispatch& Dispatch = Dispatches[DispatchIndex];
-#if !PLATFORM_USE_FALLBACK_PSO
 		if (Dispatch.RecordIndex != ~uint32(0u) && Dispatch.PipelineState)
 		{
+			// Must run on fallback-PSO too: pairs Verify_DecUse with GetComputePipelineState's Verify_IncUse.
 			Dispatch.RHIPipeline = ExecuteSetComputePipelineState(Dispatch.PipelineState);
 		}
-#endif
 	}
 	INTERNAL_DECORATOR_COMPUTE(RHIDispatchComputeShaderBundle)(ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches, Method);
 }
