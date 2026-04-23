@@ -153,6 +153,7 @@ namespace UE::Audio::Insights
 
 		void CalcXPositions(const TSharedPtr<ISignalFlowNode>& GraphRootNode);
 		void CalcXPositionsForRows(const TArray<TArray<int32>>& NodeIndexRows, const EOrientation GraphOrientation, int32& OutGraphWidth);
+		void CompactRealNodeXPositions();
 		void MaintainFocusedNodeXPos(const TSharedPtr<ISignalFlowNode>& FallbackNode);
 		void PositionRowEquidistant(const TArray<int32>& NodeIndexRow);
 		

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Views/SignalFlowDashboardViewFactory.h"
 
+#include "Algo/BinarySearch.h"
 #include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
 #include "AudioInsightsTimingViewExtender.h"
@@ -50,6 +51,10 @@ namespace UE::Audio::Insights
 		constexpr float ToolbarButtonHeight = 20.0f;
 		constexpr float ToolbarButtonPaddingX = 8.0f;
 		constexpr float ToolbarButtonPaddingY = 8.0f;
+
+		// Maximum allowed gap between consecutive real-node X positions across the graph.
+		// Gaps exceeding this are compressed in the post-layout compaction step.
+		constexpr float MaxRealNodeGap = 1.0f;
 
 		FText GetParamFilterName(const ESignalFlowNodeDetailParam Param)
 		{
@@ -2548,6 +2553,9 @@ namespace UE::Audio::Insights
 		// Do one final positioning process for the final row
 		CalcXPositionsForRows(ProcessedNodeRows, GraphOrientation, GraphWidth);
 
+		// Compact gaps between real nodes that were inflated by dummy node spacing
+		CompactRealNodeXPositions();
+
 		// Now shift the whole graph so the root focused node remains at X position 0
 		MaintainFocusedNodeXPos(GraphRootNode);
 		
@@ -2602,6 +2610,88 @@ namespace UE::Audio::Insights
 					CalcXPositionForNode(Node, Node->FilteredOutputs, NodeIndexInRow, PrevPositionedNodesInRow);
 					PrevPositionedNodesInRow.Add(Node);
 				}
+			}
+		}
+	}
+
+	void FSignalFlowDashboardViewFactory::CompactRealNodeXPositions()
+	{
+		using namespace FSignalFlowDashboardViewFactoryPrivate;
+
+		// Phase 1: Collect all unique real-node X positions, sorted ascending.
+		TArray<float> RealXPositions;
+		RealXPositions.Reserve(FilteredGraphNodes.Num());
+
+		for (const TSharedPtr<ISignalFlowNode>& Node : FilteredGraphNodes)
+		{
+			if (Node.IsValid() && Node->IsRealNode())
+			{
+				RealXPositions.Add(Node->XPos);
+			}
+		}
+
+		RealXPositions.Sort();
+
+		// Remove duplicates (multiple real nodes on different rows can share the same X).
+		if (RealXPositions.Num() > 1)
+		{
+			int32 WriteIndex = 0;
+			for (int32 ReadIndex = 1; ReadIndex < RealXPositions.Num(); ++ReadIndex)
+			{
+				if (RealXPositions[ReadIndex] != RealXPositions[WriteIndex])
+				{
+					++WriteIndex;
+					RealXPositions[WriteIndex] = RealXPositions[ReadIndex];
+				}
+			}
+			RealXPositions.SetNum(WriteIndex + 1);
+		}
+
+		// Nothing to compact with fewer than 2 unique positions.
+		if (RealXPositions.Num() < 2)
+		{
+			return;
+		}
+
+		// Phase 2: Build compacted position array, capping consecutive gaps to MaxRealNodeGap.
+		const int32 NumPositions = RealXPositions.Num();
+		TArray<float> CompactedPositions;
+		CompactedPositions.SetNum(NumPositions);
+		CompactedPositions[0] = RealXPositions[0];
+
+		bool bAnyCompaction = false;
+
+		for (int32 Index = 1; Index < NumPositions; ++Index)
+		{
+			const float OriginalGap = RealXPositions[Index] - RealXPositions[Index - 1];
+			const float ClampedGap = FMath::Min(OriginalGap, MaxRealNodeGap);
+			CompactedPositions[Index] = CompactedPositions[Index - 1] + ClampedGap;
+
+			if (OriginalGap > MaxRealNodeGap)
+			{
+				bAnyCompaction = true;
+			}
+		}
+
+		// All gaps already within threshold, nothing to do.
+		if (!bAnyCompaction)
+		{
+			return;
+		}
+
+		// Phase 3: Remap real nodes only. Dummy nodes are left untouched
+		// as their XPos is not used after CalcXPositions returns.
+		for (const TSharedPtr<ISignalFlowNode>& Node : FilteredGraphNodes)
+		{
+			if (!Node.IsValid() || !Node->IsRealNode())
+			{
+				continue;
+			}
+
+			const int32 FoundIndex = Algo::LowerBound(RealXPositions, Node->XPos);
+			if (RealXPositions.IsValidIndex(FoundIndex))
+			{
+				Node->XPos = CompactedPositions[FoundIndex];
 			}
 		}
 	}
