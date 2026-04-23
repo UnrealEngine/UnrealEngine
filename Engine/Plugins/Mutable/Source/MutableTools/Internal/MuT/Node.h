@@ -139,6 +139,7 @@ namespace UE::Mutable::Private
 			SkeletalMesh,
 			SkeletalMeshNew,
 			SkeletalMeshMerge,
+			SkeletalMeshModify,
 			SkeletalMeshParameter,
 			
 			Component,

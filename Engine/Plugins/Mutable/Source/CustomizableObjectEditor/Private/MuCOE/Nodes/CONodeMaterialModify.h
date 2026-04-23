@@ -9,8 +9,6 @@
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "CONodeMaterialModify.generated.h"
 
-#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
-
 class UCustomizableObjectNodeRemapPinsByName;
 
 
@@ -140,14 +138,18 @@ public:
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FText GetTooltipText() const override;
 
+protected:
 	// UCustomizableObjectNode interface
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
+	
+public:
+	// UCustomizableObjectNode interface
 	virtual TSharedPtr<IDetailsView> CustomizePinDetails(const UEdGraphPin& Pin) const override;
 	virtual bool HasPinViewer() const override;
 	virtual EAddPinNodeButtonLocation GetAddPinButtonNodeSide() const override;
 	virtual void AddPinFromUI() override;
 	virtual bool CanPinBeRemoved(const UEdGraphPin& Pin) const override;
-	virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
 	virtual TArray<FName> GetAllowedPinViewerCreationTypes() const override;
 	virtual TArray<FName> GetPinAllowedTypes(const UEdGraphPin& Pin) const override;
 	virtual bool IsExperimental() const override;
@@ -168,5 +170,3 @@ public:
 	UPROPERTY()
 	FEdGraphPinReference MaterialPinRef;
 };
-
-#undef UE_API

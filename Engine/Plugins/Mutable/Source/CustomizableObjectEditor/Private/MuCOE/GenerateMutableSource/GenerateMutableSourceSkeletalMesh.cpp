@@ -3,13 +3,16 @@
 #include "GenerateMutableSourceSkeletalMesh.h"
 
 #include "GenerateMutableSource.h"
+#include "GenerateMutableSourceMaterial.h"
 #include "GenerateMutableSourceSurface.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CONodeMutableSkeletalMeshMerge.h"
+#include "MuCOE/Nodes/CONodeMutableSkeletalMeshModify.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentPassthroughMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierBase.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuR/MutableTrace.h"
+#include "MuT/NodeSkeletalMeshModify.h"
 #include "MuT/NodeSkeletalMeshParameter.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -202,6 +205,56 @@ namespace UE::Mutable::Private
 		return Result;
 	}
 
+	
+	Ptr<NodeSkeletalMeshModify> GenerateMutableSkeletalMeshModify(const UCONodeMutableSkeletalMeshModify& Node, FMutableGraphGenerationContext& GenerationContext)
+	{
+		Ptr<NodeSkeletalMeshModify> Result = new NodeSkeletalMeshModify();
+				
+		const UEdGraphPin* BaseSkeletalMeshPin = Node.MutableSkeletalMeshPin.Get();
+		check(BaseSkeletalMeshPin);
+		if (const UEdGraphPin* ConnectedBaseSkeletalMeshPin = FollowInputPin(*BaseSkeletalMeshPin))
+		{
+			Result->SkeletalMesh = GenerateMutableSourceSkeletalMesh(ConnectedBaseSkeletalMeshPin, GenerationContext);
+		}
+		else
+		{
+			const FText Message = LOCTEXT("MutableSkeletalMeshModify_MissingSkeletalMeshConnection","Missing Skeletal Mesh Connection. Modify Skeletal Mesh Nodes requires a Skeletal Mesh.");
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+			return Result;
+		}
+		
+		// Now iterate over the slot pins to set up the CoreNode Material overrides
+		for (const UEdGraphPin* NodePin : Node.GetAllNonOrphanPins())
+		{
+			check(NodePin);
+			
+			if (!Node.IsSlotPin(*NodePin))
+			{
+				continue;
+			}
+						
+			// Generate the material to be sued for the target slot
+			if (const UEdGraphPin* MaterialPin = FollowInputPin(*NodePin))
+			{
+				// Get the name of the slot we want to set the material onto
+				const FName TargetSlotName = Node.GetTargetSlotName(*NodePin);
+			
+				if (Result->SlotMaterials.Contains(TargetSlotName))
+				{
+					const FText Message = FText::Format(LOCTEXT("MutableSkeletalMeshModify_SlotNameAlreadyDefined","Target Slot Name '{0}' was defined multiple times. Only one of the entries will be used."), FText::FromName(TargetSlotName));
+					GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+				}
+				
+				// Generate the provided material
+				Ptr<NodeMaterial> MaterialNode = GenerateMutableSourceMaterial(MaterialPin, GenerationContext, FGenerationMaterialOptions());
+				
+				Result->SlotMaterials.Add(TargetSlotName, MaterialNode);
+			}
+		}
+		
+		return Result;
+	}
+
 
 	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMesh(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)
 	{
@@ -237,6 +290,11 @@ namespace UE::Mutable::Private
 		else if (const UCONodeMutableSkeletalMeshMerge* SkeletalMeshMergeNode = Cast<UCONodeMutableSkeletalMeshMerge>(Node))
 		{
 			Result = GenerateMutableSkeletalMeshMerge(Pin, GenerationContext);
+		}
+		
+		else if (const UCONodeMutableSkeletalMeshModify* SkeletalMeshModifyNode = Cast<UCONodeMutableSkeletalMeshModify>(Node))
+		{
+			Result = GenerateMutableSkeletalMeshModify(*SkeletalMeshModifyNode, GenerationContext);
 		}
 		
 		else if (const UCustomizableObjectNodeComponentPassthroughMesh* ComponentPassthroughMesh = Cast<UCustomizableObjectNodeComponentPassthroughMesh>(Node))
