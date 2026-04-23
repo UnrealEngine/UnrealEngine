@@ -69,7 +69,7 @@ void FDisplayClusterShadersOverlay::AddOverlayBlendingPass(FRDGBuilder& GraphBui
 	}
 
 	// Initialize shaders
-	const FGlobalShaderMap* const GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	const FGlobalShaderMap* const GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	const TShaderMapRef<FScreenPassVS>  VertexShader(GlobalShaderMap);
 	const TShaderMapRef<FDrawOverlayPS> PixelShader(GlobalShaderMap);
 

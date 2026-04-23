@@ -62,8 +62,9 @@ void FGLTFSimpleTexture2DPreview::BindShaders(
 	const FMatrix& ColorWeights,
 	const FTexture* Texture)
 {
-	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(InFeatureLevel));
-	TShaderMapRef<FGLTFSimpleTexture2DPS> PixelShader(GetGlobalShaderMap(InFeatureLevel));
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
+	TShaderMapRef<FGLTFSimpleTexture2DPS> PixelShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
 
 	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GSimpleElementVertexDeclaration.VertexDeclarationRHI;
 	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();

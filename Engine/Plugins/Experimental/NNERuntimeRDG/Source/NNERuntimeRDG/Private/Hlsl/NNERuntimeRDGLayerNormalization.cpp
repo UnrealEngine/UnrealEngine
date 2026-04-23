@@ -235,7 +235,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			PermutationVector.Set<TLayerNormalizationCS::FLayerNormalizationNumDimensions>(InputShape.Rank());
 			PermutationVector.Set<TLayerNormalizationCS::FLayerNormalizationHasB>(bHasBias);
 
-			TShaderMapRef<TLayerNormalizationCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+			TShaderMapRef<TLayerNormalizationCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,

@@ -384,7 +384,7 @@ namespace PCGGenerateLandscapeTextures
 			}
 			Parameters->InOutputIndexToExportIndex = GraphBuilder.CreateSRV(OutputIndexToExportIndexBuffer);
 
-			TShaderMapRef<FPCGGrassMapUnpackerCS> Shader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+			TShaderMapRef<FPCGGrassMapUnpackerCS> Shader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 			const int GroupCountX = FMath::DivideAndRoundUp<int>(DispatchSize.X, FPCGGrassMapUnpackerCS::ThreadGroupDim);
 			const int GroupCountY = FMath::DivideAndRoundUp<int>(DispatchSize.Y, FPCGGrassMapUnpackerCS::ThreadGroupDim);
 			const int GroupCountZ = NumOutputSlices;

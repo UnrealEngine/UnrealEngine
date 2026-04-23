@@ -441,7 +441,7 @@ static void	ApplyNeuralNetworks_RenderingThread(
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, NeuralPostProcessing, "NeuralPostProcessing");
 
 	FIntPoint TextureSize = NeuralTexture->Desc.Extent;
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	float Scale = 1.0;
 
 	UE::NNE::FTensorShape InputShape = Model->GetResolvedInputTensorShape();

@@ -122,7 +122,7 @@ void FPVTextureSetupImplementation::DilationPass(FRDGBuilder& GraphBuilder, floa
 	Params->SourceSampler = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap>::GetRHI();
 	Params->Target = RWOutputTextureUAV;
 	Params->TargetSize = FIntPoint(OutputTexture->GetSurfaceWidth(), OutputTexture->GetSurfaceHeight());
-	TShaderMapRef<FPVTextureSetupDilationCS> PVTextureSetupDilationCS(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FPVTextureSetupDilationCS> PVTextureSetupDilationCS(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(Params->TargetSize, FIntPoint(8,8));
 	//FIntVector DispatchCount(FMath::DivideAndRoundUp(Params->TargetSize.X, 8),FMath::DivideAndRoundUp(Params->TargetSize.Y, 8),1);
@@ -144,7 +144,7 @@ void FPVTextureSetupImplementation::ScaleAndCombineTexturePass(FRDGBuilder& Grap
 	Params->SourceSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 	Params->Target = RWOutputTextureUAV;
 	Params->TargetSize = FIntPoint(TargetTexture->GetSurfaceWidth(), TargetTexture->GetSurfaceHeight());
-	TShaderMapRef<FPVTextureSetupScaleCS> PVTextureSetupScaleCS(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FPVTextureSetupScaleCS> PVTextureSetupScaleCS(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(Params->TargetSize, FIntPoint(8,8));
 	//FIntVector DispatchCount(FMath::DivideAndRoundUp(Params->TargetSize.X, 8),FMath::DivideAndRoundUp(Params->TargetSize.Y, 8),1);

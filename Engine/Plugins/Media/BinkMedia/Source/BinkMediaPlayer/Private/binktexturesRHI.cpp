@@ -312,7 +312,7 @@ BINKMEDIAPLAYER_API void FBinkTextures::Draw()
 	FBinkDrawYCbCrPS::FParameters* ycbcr_params = BinkGraphBuilder.AllocParameters<FBinkDrawYCbCrPS::FParameters>();
 	ycbcr_params->BinkParameters = *consts;
 
-	auto* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	auto* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FBinkDrawVS> DrawVS(ShaderMap);
 
 	FBinkDrawICtCpPS::FPermutationDomain ictcp_pv;

@@ -269,7 +269,7 @@ namespace UE::TmvMedia::Converter
 
 		Parameters.InPlaneTextureSampler = TStaticSamplerState<SF_Point>::GetRHI();
 
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		TShaderMapRef<FTmvSwizzleVS> SwizzleShaderVS(ShaderMap);
 		TShaderMapRef<FTmvTextureBufferSwizzlePS> SwizzleShaderPS(ShaderMap, PermutationVector);
@@ -397,7 +397,7 @@ namespace UE::TmvMedia::Converter
 
 		Parameters.UnswizzledBuffer = BufferData->GetShaderResourceView(0);
 
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		TShaderMapRef<FTmvSwizzleVS> SwizzleShaderVS(ShaderMap);
 		TShaderMapRef<FTmvStructuredBufferSwizzlePS> SwizzleShaderPS(ShaderMap, PermutationVector);

@@ -122,7 +122,7 @@ static void MergeWaterInfoAndDepth(
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "WaterInfoDepthMerge");
 
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetFeatureLevel());
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
 
 	FGraphicsPipelineStateInitializer GraphicsPSOInit;
 	GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
@@ -237,7 +237,7 @@ static void FinalizeWaterInfo(
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "WaterInfoFinalize");
 
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetFeatureLevel());
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
 
 	FGraphicsPipelineStateInitializer GraphicsPSOInit;
 	GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();

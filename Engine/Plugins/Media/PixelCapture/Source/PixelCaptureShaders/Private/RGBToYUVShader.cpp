@@ -51,7 +51,7 @@ void FRGBToYUVShader::Dispatch(FRHICommandListImmediate& RHICmdList, const FRGBT
 	PassParametersY.OutputU = InParameters.DestPlaneU;
 	PassParametersY.OutputV = InParameters.DestPlaneV;
 
-	TShaderMapRef<FExtractI420CS> ComputeShaderY(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FExtractI420CS> ComputeShaderY(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 	FComputeShaderUtils::Dispatch(RHICmdList, ComputeShaderY, PassParametersY,
 		FIntVector(FMath::DivideAndRoundUp(InParameters.DestPlaneYDimensions.X, NUM_THREADS_PER_GROUP_DIMENSION),
 			FMath::DivideAndRoundUp(InParameters.DestPlaneYDimensions.Y, NUM_THREADS_PER_GROUP_DIMENSION), 1));

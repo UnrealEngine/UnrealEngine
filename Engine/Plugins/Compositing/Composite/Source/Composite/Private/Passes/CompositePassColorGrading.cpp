@@ -80,7 +80,7 @@ namespace UE::Composite::Private
 			Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Input.Texture->Desc, TEXT("ColorGradingCompositePass"));
 		}
 
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
 		FCompositePassColorGradingShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassColorGradingShader::FParameters>();
 		FRHISamplerState* InputSampler = Metadata.GetSamplerState();
 		Parameters->Input = GetScreenPassTextureInput(Input, InputSampler);

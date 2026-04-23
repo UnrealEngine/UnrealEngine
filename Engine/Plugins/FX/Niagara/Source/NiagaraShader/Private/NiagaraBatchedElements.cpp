@@ -53,8 +53,9 @@ void FBatchedElementNiagara2DArrayAttribute::BindShaders(FRHICommandList& RHICmd
 		RHISamplerState = Texture->SamplerStateRHI;
 	}
 
-	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(InFeatureLevel));
-	TShaderMapRef<FNiagaraSimpleElement2DArrayAttribute> PixelShader(GetGlobalShaderMap(InFeatureLevel));
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
+	TShaderMapRef<FNiagaraSimpleElement2DArrayAttribute> PixelShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
 
 	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GSimpleElementVertexDeclaration.VertexDeclarationRHI;
 	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
@@ -123,8 +124,9 @@ void FBatchedElementNiagaraVolumeAttribute::BindShaders(FRHICommandList& RHICmdL
 		RHISamplerState = Texture->SamplerStateRHI;
 	}
 
-	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(InFeatureLevel));
-	TShaderMapRef<FNiagaraSimpleElementVolumeAttribute> PixelShader(GetGlobalShaderMap(InFeatureLevel));
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
+	TShaderMapRef<FNiagaraSimpleElementVolumeAttribute> PixelShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
 
 	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GSimpleElementVertexDeclaration.VertexDeclarationRHI;
 	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
@@ -186,8 +188,9 @@ IMPLEMENT_GLOBAL_SHADER(FNiagaraSimpleElementPS, "/Plugin/FX/Niagara/Private/Nia
 
 void FBatchedElementNiagaraInvertColorChannel::BindShaders(FRHICommandList& RHICmdList, FGraphicsPipelineStateInitializer& GraphicsPSOInit, ERHIFeatureLevel::Type InFeatureLevel, const FMatrix& InTransform, const float InGamma, const FMatrix& ColorWeights, const FTexture* Texture)
 {
-	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(InFeatureLevel));
-	TShaderMapRef<FNiagaraSimpleElementPS> PixelShader(GetGlobalShaderMap(InFeatureLevel));
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
+	TShaderMapRef<FNiagaraSimpleElementPS> PixelShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
 
 	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GSimpleElementVertexDeclaration.VertexDeclarationRHI;
 	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
@@ -210,8 +213,9 @@ void FBatchedElementNiagaraInvertColorChannel::BindShaders(FRHICommandList& RHIC
 
 void FBatchedElementNiagaraSimple::BindShaders(FRHICommandList& RHICmdList, FGraphicsPipelineStateInitializer& GraphicsPSOInit, ERHIFeatureLevel::Type InFeatureLevel, const FMatrix& InTransform, const float InGamma, const FMatrix& ColorWeights, const FTexture* Texture)
 {
-	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(InFeatureLevel));
-	TShaderMapRef<FNiagaraSimpleElementPS> PixelShader(GetGlobalShaderMap(InFeatureLevel));
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
+	TShaderMapRef<FNiagaraSimpleElementPS> PixelShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
 
 	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GSimpleElementVertexDeclaration.VertexDeclarationRHI;
 	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();

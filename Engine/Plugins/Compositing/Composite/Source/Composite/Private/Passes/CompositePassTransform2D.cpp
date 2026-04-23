@@ -56,7 +56,7 @@ namespace UE::Composite::Private
 			Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Input.Texture->Desc, TEXT("Transform2DCompositePass"));
 		}
 
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
 		FCompositePassTransform2DShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassTransform2DShader::FParameters>();
 		FRHISamplerState* InputSampler = Metadata.GetSamplerState();
 		Parameters->Input = GetScreenPassTextureInput(Input, InputSampler);

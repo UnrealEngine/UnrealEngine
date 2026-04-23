@@ -357,7 +357,7 @@ TArray<FPVPointLightVectorData> FPVLightDetection::ExecuteLightDetection(TArray<
 		Params->LeafInstances        = GraphBuilder.CreateSRV(RDGLeafInstancesBuffer);
 		Params->LightDetectionData   = GraphBuilder.CreateUAV(RDGLightDetectionData);
 
-		TShaderMapRef<FPVLightDetectionCS> LightDetectionCS(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FPVLightDetectionCS> LightDetectionCS(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 		// 2D dispatch: one group of 64 threads per skeleton point, capped to avoid D3D12 X-dim limit
 		const int32 NumPoints  = RaycastOrigins.Num();
@@ -379,7 +379,7 @@ TArray<FPVPointLightVectorData> FPVLightDetection::ExecuteLightDetection(TArray<
 		Params2->Rays                 = GraphBuilder.CreateSRV(RDGRaysBuffer);
 		Params2->PointLightVectorData = GraphBuilder.CreateUAV(RDGPointLightVectorData);
 
-		TShaderMapRef<FPVLightVectorCalculationCS> LightVectorCalculationCS(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FPVLightVectorCalculationCS> LightVectorCalculationCS(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 		// Same 2D dispatch — one thread per skeleton point
 		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("PVLightVectorCalculation"), LightVectorCalculationCS, Params2, FIntVector(DispatchX, DispatchY, 1));

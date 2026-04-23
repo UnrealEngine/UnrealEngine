@@ -83,7 +83,7 @@ namespace UE::MediaCapture::Resample
 
 		FMediaCaptureResamplePS::FParameters* PassParameters = FMediaCaptureResamplePS::AllocateAndSetParameters(GraphBuilder, InputTexture.Texture, OutputTexture);
 		
-		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		const TShaderMapRef<FMediaCaptureResamplePS> PixelShader(GlobalShaderMap);
 		FPixelShaderUtils::AddFullscreenPass(
 			GraphBuilder,
@@ -483,7 +483,7 @@ namespace UE::MediaCapture
 			//At some point we should support color conversion (ocio) but for now we push incoming texture as is
 			const bool bDoLinearToSRGB = Args.MediaCapture->GetDesiredCaptureOptions().bApplyLinearToSRGBConversion;
 
-			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 			TShaderMapRef<FScreenPassVS> VertexShader(GlobalShaderMap);
 
 			const FMatrix& ConversionMatrix = Args.MediaCapture->GetRGBToYUVConversionMatrix();
@@ -549,7 +549,7 @@ namespace UE::MediaCapture
 		FRDGTexture* OutputTexture =  static_cast<FRDGTexture*>(OutputResource);
 
 		// Very basic uncompression that draws the compressed texture into a PF_FloatRGBA texture
-		AddDrawTexturePass(Args.GraphBuilder, GetGlobalShaderMap(GMaxRHIFeatureLevel), UncompressionPassArgs.SourceRGBTexture, OutputTexture, FRDGDrawTextureInfo());
+		AddDrawTexturePass(Args.GraphBuilder, GetGlobalShaderMap(GMaxRHIShaderPlatform), UncompressionPassArgs.SourceRGBTexture, OutputTexture, FRDGDrawTextureInfo());
 	}
 
 	void FRenderPass::AddTextureResamplePass(const  UE::MediaCaptureData::FCaptureFrameArgs& Args, const FBaseRenderPassArgs& ConversionPassArgs, FRDGViewableResource* OutputTexture)

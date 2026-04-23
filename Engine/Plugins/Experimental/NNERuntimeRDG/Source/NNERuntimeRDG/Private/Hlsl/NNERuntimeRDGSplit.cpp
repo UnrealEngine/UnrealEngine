@@ -177,7 +177,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			PermutationVector.Set<FSplitCS::FSplitNumSplits>(Splits.Num());
 			
 
-			TShaderMapRef<FSplitCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+			TShaderMapRef<FSplitCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
         
             RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorSplit, "NNE.Operator.Hlsl.Split");
 

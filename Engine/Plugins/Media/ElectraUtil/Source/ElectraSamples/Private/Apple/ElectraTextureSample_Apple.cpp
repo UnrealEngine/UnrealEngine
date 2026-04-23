@@ -107,7 +107,7 @@ void FElectraMediaTexConvApple::ConvertTexture(FTextureRHIRef& InDstTexture, CVI
 
 			{
 				// configure media shaders
-				auto GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+				auto GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 				RHICmdList.Transition(FRHITransitionInfo(InDstTexture, ERHIAccess::SRVMask, ERHIAccess::RTV));
 				FRHIRenderPassInfo RPInfo(InDstTexture, ERenderTargetActions::DontLoad_Store);

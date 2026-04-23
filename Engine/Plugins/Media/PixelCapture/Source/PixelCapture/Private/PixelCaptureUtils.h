@@ -38,7 +38,7 @@ inline void CopyTexture(FRHICommandList& RHICmdList, FTextureRHIRef SourceTextur
         FRHIRenderPassInfo RPInfo(DestTexture, ERenderTargetActions::Load_Store);
         RHICmdList.BeginRenderPass(RPInfo, TEXT("PixelCapture::CopyTexture"));
         {
-            FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+            FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
             TShaderMapRef<FScreenVS> VertexShader(ShaderMap);
             TShaderMapRef<FScreenPS> PixelShader(ShaderMap);
 
@@ -97,7 +97,7 @@ inline void CopyTextureRDG(FRHICommandListImmediate& RHICmdList, FTextureRHIRef 
 		// The formats are the same and size are the same. simple copy
 		AddDrawTexturePass(
 			GraphBuilder,
-			GetGlobalShaderMap(GMaxRHIFeatureLevel),
+			GetGlobalShaderMap(GMaxRHIShaderPlatform),
 			InputTexture,
 			OutputTexture,
 			FRDGDrawTextureInfo()
@@ -126,7 +126,7 @@ inline void CopyTextureRDG(FRHICommandListImmediate& RHICmdList, FTextureRHIRef 
 		FScreenPassTextureViewport InputViewport(InputTexture);
 		FScreenPassTextureViewport OutputViewport(OutputTexture);
 
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		TShaderMapRef<FScreenPassVS> VertexShader(GlobalShaderMap);
 
 		// In cases where texture is converted from a format that doesn't have A channel, we want to force set it to 1.
@@ -170,7 +170,7 @@ inline void CopyTextureRDG(FRHICommandListImmediate& RHICmdList, FTextureRHIRef 
 		// Now we can be certain the formats are the same and size are the same. simple copy
 		AddDrawTexturePass(
 			GraphBuilder,
-			GetGlobalShaderMap(GMaxRHIFeatureLevel),
+			GetGlobalShaderMap(GMaxRHIShaderPlatform),
 			StagingTexture,
 			OutputTexture,
 			FRDGDrawTextureInfo()

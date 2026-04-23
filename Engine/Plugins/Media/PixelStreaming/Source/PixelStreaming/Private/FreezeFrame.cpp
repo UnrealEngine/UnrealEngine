@@ -78,7 +78,7 @@ namespace UE::PixelStreaming
 			FRHIRenderPassInfo RPInfo(DestTexture, ERenderTargetActions::Load_Store);
 			RHICmdList.BeginRenderPass(RPInfo, TEXT("PixelStreaming::CopyTexture"));
 			{
-				FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+				FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 				TShaderMapRef<FScreenVS> VertexShader(ShaderMap);
 				TShaderMapRef<FScreenPS> PixelShader(ShaderMap);
 

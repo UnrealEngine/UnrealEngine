@@ -189,7 +189,7 @@ bool FWebMMediaTextureSample::Convert(FRHICommandListImmediate& RHICmdList, FTex
 	RHICmdList.BeginRenderPass(RPInfo, TEXT("ConvertYUVtoRGBA"));
 	{
 		// configure media shaders
-		auto ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		auto ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		TShaderMapRef<FYUVScaledConvertPS> PixelShader(ShaderMap);
 		TShaderMapRef<FMediaShadersVS> VertexShader(ShaderMap);

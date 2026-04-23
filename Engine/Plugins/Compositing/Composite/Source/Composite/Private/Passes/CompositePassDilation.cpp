@@ -58,7 +58,7 @@ FPassTexture FCompositePassDilationProxy::Add(FRDGBuilder& GraphBuilder, const F
 	const UE::CompositeCore::FResourceMetadata& Metadata = Inputs[0].Metadata;
 	const FScreenPassTexture& InputTexture = Inputs[0].Texture;
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
 
 	FScreenPassRenderTarget Output = Inputs.OverrideOutput;
 	if (Output.IsValid())

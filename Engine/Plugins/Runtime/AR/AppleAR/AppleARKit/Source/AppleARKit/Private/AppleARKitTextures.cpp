@@ -929,7 +929,7 @@ public:
 			PassParameters->InputTextureCbCr = VideoTextureCbCr;
 			PassParameters->InputTextureCbCrSize = FVector2f(CapturedCbCrImageSize);
 
-			TShaderMapRef<FComputeShaderYCbCrToRGB> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+			TShaderMapRef<FComputeShaderYCbCrToRGB> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 			
 			const auto GroupSize = FComputeShaderUtils::kGolden2DGroupSize;
 			check(GroupSize * GroupSize <= GetMaxWorkGroupInvocations());

@@ -145,7 +145,7 @@ public:
 
 		// Same as the standard FxMaterial_Compute<> blit but adjusted so we do as many  passes as tiles
 		{
-			TShaderMapRef<CSH_HistogramPerTile> computeShaderPerTile(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationDomain);
+			TShaderMapRef<CSH_HistogramPerTile> computeShaderPerTile(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationDomain);
 			FIntVector groupSize = computeShaderPerTile->ThreadGroupSize();
 			
 			PerTileParams.InvocationDim.X = TextureTiles.Num();
@@ -179,7 +179,7 @@ public:
 			RHI.Transition(FRHITransitionInfo(TilesHistogramBuffer.UAV, ERHIAccess::UAVMask, ERHIAccess::SRVMask));
 
 			// Last pass
-			TShaderMapRef<CSH_Histogram> computeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationDomain);
+			TShaderMapRef<CSH_Histogram> computeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationDomain);
 			groupSize = computeShader->ThreadGroupSize();
 
 			FinalParams.InvocationDim.X = TextureTiles.Num();

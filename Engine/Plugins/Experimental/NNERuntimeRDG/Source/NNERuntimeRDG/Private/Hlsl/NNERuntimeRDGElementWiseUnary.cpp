@@ -136,7 +136,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 				}
 			}
 
-			TShaderMapRef<TElementWiseUnaryCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+			TShaderMapRef<TElementWiseUnaryCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorElementWiseUnary, "NNE.Operator.Hlsl.ElementWise.Unary");
 		

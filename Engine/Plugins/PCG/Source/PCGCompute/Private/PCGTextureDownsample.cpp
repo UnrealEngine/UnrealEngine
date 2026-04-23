@@ -44,7 +44,7 @@ namespace PCGTextureDownsample
 		check(Texture);
 		check(Sampler);
 
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		const FRDGTextureDesc& TextureDesc = Texture->Desc;
 

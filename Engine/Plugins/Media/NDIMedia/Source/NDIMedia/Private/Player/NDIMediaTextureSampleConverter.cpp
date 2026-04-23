@@ -89,7 +89,7 @@ bool FNDIMediaTextureSampleConverter::Convert(FRHICommandListImmediate& InRHICmd
 		GraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
 
 		// Configure media shaders
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		TShaderMapRef<FMediaShadersVS> VertexShader(ShaderMap);
 		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GMediaVertexDeclaration.VertexDeclarationRHI;
 		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();

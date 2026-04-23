@@ -85,7 +85,7 @@ namespace UE
 				// The shadow map texture size
 				const FIntVector ShadowMapSize = ShadowMap.Texture->Desc.GetSize();
 
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
+				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
 				FScreenPassTextureViewport Viewport = FScreenPassTextureViewport(Output);
 
 				FCompositeSingleLightShadowShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositeSingleLightShadowShader::FParameters>();

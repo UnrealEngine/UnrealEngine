@@ -39,7 +39,8 @@ void FOpenColorIORendering::AddPass_RenderThread(
 	const FScreenPassTextureViewport InputViewport(Input);
 	const FScreenPassTextureViewport OutputViewport(Output);
 
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(FeatureLevel);
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
 	TShaderMapRef<FScreenPassVS> VertexShader(ShaderMap);
 
 	TArray<FTextureResource*> TextureResources;

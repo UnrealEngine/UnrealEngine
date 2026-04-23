@@ -237,7 +237,7 @@ void FAvfMediaVideoSampler::ProcessFrame(CVPixelBufferRef Frame, FTimespan Sampl
 			// render video frame into sink texture
 			{
 				// configure media shaders
-				auto ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+				auto ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 				TShaderMapRef<FMediaShadersVS> VertexShader(ShaderMap);
 				TShaderMapRef<FYCbCrConvertPS> PixelShader(ShaderMap);
 				

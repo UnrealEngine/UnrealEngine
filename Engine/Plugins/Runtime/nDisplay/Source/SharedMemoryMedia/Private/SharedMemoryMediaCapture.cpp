@@ -365,7 +365,7 @@ void USharedMemoryMediaCapture::OnCustomCapture_RenderingThread(
 
 void USharedMemoryMediaCapture::AddInvertAlphaConversionPass(FRDGBuilder& GraphBuilder, const FRDGTextureRef& SourceTexture, FRDGTextureRef DestTexture, const FRHICopyTextureInfo& CopyInfo)
 {
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FScreenPassVS> VertexShader(GlobalShaderMap);
 
 	// Configure source/output viewport to get the right UV scaling from source texture to output texture

@@ -189,7 +189,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 				TInitCumSumCS::FPermutationDomain PermutationVector;
 
-				TShaderMapRef<TInitCumSumCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+				TShaderMapRef<TInitCumSumCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
@@ -229,7 +229,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 				TCumSumCS::FPermutationDomain PermutationVector;
 
-				TShaderMapRef<TCumSumCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+				TShaderMapRef<TCumSumCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,

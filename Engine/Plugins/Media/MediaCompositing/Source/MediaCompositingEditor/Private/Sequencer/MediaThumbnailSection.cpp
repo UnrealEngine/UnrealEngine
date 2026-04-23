@@ -777,7 +777,7 @@ void FMediaThumbnailSection::CopyTexture(FSlateTextureRenderTarget2DResource* Re
 					GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
 					GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 
-					FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+					FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 					TShaderMapRef<FScreenVS> VertexShader(ShaderMap);
 					TShaderMapRef<FScreenPS> PixelShader(ShaderMap);
 

@@ -114,8 +114,8 @@ bool FRHIGraphicsUAVTests::Test_GraphicsUAV_PixelShader(FRHICommandListImmediate
 		return true;
 	}
 
-	TShaderMapRef<FTestGraphicsUAVTrivialVS> VertexShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
-	TShaderMapRef<FTestGraphicsUAVWritePS> PixelShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FTestGraphicsUAVTrivialVS> VertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+	TShaderMapRef<FTestGraphicsUAVWritePS> PixelShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	static constexpr uint32 MaxInstances = 8;
 	static constexpr uint32 OutputBufferStride = sizeof(uint32);
@@ -166,7 +166,7 @@ bool FRHIGraphicsUAVTests::Test_GraphicsUAV_VertexShader(FRHICommandListImmediat
 		return true;
 	}
 
-	TShaderMapRef<FTestGraphicsUAVWriteVS> VertexShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FTestGraphicsUAVWriteVS> VertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	static const uint32 MaxVertices = 3;
 	static constexpr uint32 OutputBufferStride = sizeof(uint32);

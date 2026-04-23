@@ -271,7 +271,7 @@ const FShaderParametersMetadata* UNiagaraStatelessEmitterDefault::GetShaderParam
 TShaderRef<NiagaraStateless::FSimulationShader> UNiagaraStatelessEmitterDefault::GetSimulationShader() const
 {
 	using namespace NiagaraStateless;
-	return TShaderMapRef<FSimulationShaderDefaultCS>(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	return TShaderMapRef<FSimulationShaderDefaultCS>(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 }
 
 //-TODO: Add a way to set them directly, we should know that the final struct is a series of ints in the order of the provided variables

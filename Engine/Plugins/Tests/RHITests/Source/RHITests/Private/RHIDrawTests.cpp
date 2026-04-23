@@ -45,8 +45,8 @@ namespace
 struct FDrawTestResources
 {
 	FDrawTestResources(FRHICommandListImmediate& RHICmdList)
-		: VertexShader(GetGlobalShaderMap(GMaxRHIFeatureLevel))
-		, PixelShader(GetGlobalShaderMap(GMaxRHIFeatureLevel))
+		: VertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform))
+		, PixelShader(GetGlobalShaderMap(GMaxRHIShaderPlatform))
 	{		
 		FRHITextureDesc RenderTargetTextureDesc(ETextureDimension::Texture2D, ETextureCreateFlags::RenderTargetable, PF_B8G8R8A8, FClearValueBinding(), RenderTargetSize, 1, 1, 1, 1, 0);
 		FRHITextureCreateDesc RenderTargetCreateDesc(RenderTargetTextureDesc, ERHIAccess::RTV, TEXT("DrawTest_RenderTarget"));

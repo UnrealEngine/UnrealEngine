@@ -22,7 +22,7 @@ void FLandscapeCircleHeightPatchPS::ModifyCompilationEnvironment(const FGlobalSh
 
 void FLandscapeCircleHeightPatchPS::AddToRenderGraph(FRDGEventName&& InRDGEventName, FRDGBuilder& GraphBuilder, FParameters* Parameters, const FIntRect& DestinationBounds)
 {
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FLandscapeCircleHeightPatchPS> PixelShader(ShaderMap);
 
 	FPixelShaderUtils::AddFullscreenPass(
@@ -42,7 +42,7 @@ void FLandscapeCircleVisibilityPatchPS::ModifyCompilationEnvironment(const FGlob
 
 void FLandscapeCircleVisibilityPatchPS::AddToRenderGraph(FRDGEventName&& InRDGEventName, FRDGBuilder& GraphBuilder, FParameters* Parameters, const FIntRect& DestinationBounds)
 {
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FLandscapeCircleVisibilityPatchPS> PixelShader(ShaderMap);
 
 	FPixelShaderUtils::AddFullscreenPass(

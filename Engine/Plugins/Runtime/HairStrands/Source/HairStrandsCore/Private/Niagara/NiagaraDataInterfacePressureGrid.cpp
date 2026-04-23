@@ -405,7 +405,7 @@ inline void ClearBuffer(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type Featur
 		FMath::DivideAndRoundUp((uint32)ExtendedSize.Z, ThreadGroupSize)
 	);
 
-	TShaderMapRef<FClearPressureGridCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FClearPressureGridCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	FClearPressureGridCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FClearPressureGridCS::FParameters>();
 	PassParameters->GridSize = ExtendedSize;

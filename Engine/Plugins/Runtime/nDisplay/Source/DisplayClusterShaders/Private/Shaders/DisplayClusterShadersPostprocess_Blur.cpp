@@ -139,8 +139,7 @@ static void PicpBlurPostProcess_RenderThread(
 {
 	check(IsInRenderingThread());
 
-	const ERHIFeatureLevel::Type RenderFeatureLevel = GMaxRHIFeatureLevel;
-	const auto GlobalShaderMap = GetGlobalShaderMap(RenderFeatureLevel);
+	const auto GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 	const FIntPoint TargetSizeXY = InShaderTexture->GetSizeXY();
 

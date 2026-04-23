@@ -145,8 +145,8 @@ bool RHIRootConstantsTests::Test_GraphicsShaderRootConstants(FRHICommandListImme
 		.SetInitialState(ERHIAccess::RTV);
 	FTextureRHIRef RenderTarget = RHICmdList.CreateTexture(RTDesc);
 
-	TShaderMapRef<FRootConstantsTestVS> VertexShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
-	TShaderMapRef<FRootConstantsTestPS> PixelShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FRootConstantsTestVS> VertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+	TShaderMapRef<FRootConstantsTestPS> PixelShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	FGraphicsPipelineStateInitializer GraphicsPSOInit;
 	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
@@ -209,7 +209,7 @@ bool RHIRootConstantsTests::Test_ComputeShaderRootConstants(FRHICommandListImmed
 	);
 
 	{
-		TShaderMapRef<FRootConstantsTestCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FRootConstantsTestCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 		RHICmdList.SetComputeShaderRootConstants(ComputeValue);
 

@@ -138,7 +138,7 @@ namespace UE
 
 			UE_LOGF(LogCompositeCore, VeryVerbose, "CompositeCore.Merge: %ls", ParentName);
 
-			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
+			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
 			const FSceneViewFamily* Family = InView.Family;
 			FResourceMetadata OutMetadata = {};
 

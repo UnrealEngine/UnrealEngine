@@ -1187,7 +1187,7 @@ void FNiagaraRendererMeshes::SetupElementForGPUScene(
 				FNiagaraGPUSceneUtils::AddUpdateMeshParticleInstancesPass(
 					GraphBuilder,
 					GPUSceneRes.GPUWriteParams,
-					GPUSceneRes.FeatureLevel,
+					Params.View->GetShaderPlatform(),
 					GPUSceneRes.bPreciseMotionVectors
 				);
 			}

@@ -351,7 +351,13 @@ public:
 		return *DestinationData;
 	}
 
-	NIAGARA_API void AllocateGPUFreeIDs(uint32 InNumInstances, FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel, const TCHAR* DebugSimName);
+	NIAGARA_API void AllocateGPUFreeIDs(uint32 InNumInstances, FRHICommandList& RHICmdList, EShaderPlatform ShaderPlatform, const TCHAR* DebugSimName);
+
+	UE_DEPRECATED(5.9, "Use the EShaderPlatform overload instead.")
+	void AllocateGPUFreeIDs(uint32 InNumInstances, FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel, const TCHAR* DebugSimName)
+	{
+		AllocateGPUFreeIDs(InNumInstances, RHICmdList, GShaderPlatformForFeatureLevel[FeatureLevel], DebugSimName);
+	}
 
 	void SetMaxInstanceCount(uint32 InMaxInstanceCount) { MaxInstanceCount = InMaxInstanceCount; }
 	void SetMaxAllocationCount(uint32 InMaxAllocationCount) { MaxAllocationCount = InMaxAllocationCount; }

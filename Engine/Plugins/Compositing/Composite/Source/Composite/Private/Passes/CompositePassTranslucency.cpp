@@ -50,7 +50,7 @@ namespace UE
 				}
 
 				FRHISamplerState* InputSampler = Metadata.GetSamplerState();
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
+				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
 				FCompositePassTranslucencyShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassTranslucencyShader::FParameters>();
 				Parameters->Input = GetScreenPassTextureInput(InputTexture, InputSampler);
 				Parameters->SvPositionToInputTextureUV = (

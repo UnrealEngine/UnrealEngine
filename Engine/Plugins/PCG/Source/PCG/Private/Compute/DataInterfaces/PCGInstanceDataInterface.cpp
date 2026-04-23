@@ -486,7 +486,7 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 					Parameters->InNumInstancesAllocatedInGPUScene);
 #endif
 
-				TShaderMapRef<FPCGSceneWriterCS> Shader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+				TShaderMapRef<FPCGSceneWriterCS> Shader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 				const FIntVector WrappedGroupCount = FComputeShaderUtils::GetGroupCountWrapped(FMath::DivideAndRoundUp<int>(PrimitiveNumInstances, FPCGSceneWriterCS::NumThreadsPerGroup));
 

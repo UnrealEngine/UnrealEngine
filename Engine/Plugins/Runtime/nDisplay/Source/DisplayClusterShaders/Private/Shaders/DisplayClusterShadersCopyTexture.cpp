@@ -404,7 +404,7 @@ namespace UE::DisplayClusterShaders::Private
 			}
 			PixelShaderParameters.InputTexture = SrcTexture;
 
-			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 			TShaderMapRef<FScreenVS> VertexShader(ShaderMap);
 			TShaderMapRef<FColorEncodingCopyRectPS> PixelShader(ShaderMap, PermutationVector);
 			if (!VertexShader.IsValid() || !PixelShader.IsValid())

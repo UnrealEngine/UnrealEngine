@@ -112,7 +112,7 @@ void PCGRayTrace::RenderPCGRayTraceInline(FRDGBuilder& GraphBuilder, const FPCGR
 
 	const FScene* RenderScene = InParams.Scene->GetRenderScene();
 
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FPCGRayTraceCS> ComputeShader(ShaderMap);
 
 	// Populate UV collection members and indirection data.

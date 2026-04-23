@@ -124,7 +124,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			PermutationVector.Set<TGemmCS::FGemmCScalar>(EGemmCScalar::NoBias);
 			PermutationVector.Set<TGemmCS::FGemmAlgorithm>(Algorithm);
 			PermutationVector.Set<TGemmCS::FGemmNumStackDimensions>(NumStackDimensions);
-			TShaderMapRef<TGemmCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+			TShaderMapRef<TGemmCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 			FIntVector ThreadGroupCount = TGemmCS::GetGroupCount(*Parameters, Algorithm, NumStackDimensions);
 

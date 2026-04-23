@@ -303,7 +303,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			FSliceCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FSliceCS::FSliceNumDimensions>(Output.GetShape().Rank());
 
-			TShaderMapRef<FSliceCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+			TShaderMapRef<FSliceCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorSlice, "NNE.Operator.Hlsl.Slice");
 

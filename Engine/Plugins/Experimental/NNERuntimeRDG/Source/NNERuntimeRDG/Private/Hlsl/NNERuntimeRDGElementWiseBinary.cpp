@@ -115,7 +115,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			PermutationVector.Set<TElementWiseBinaryCS::FOperatorType>(OpType);
 			PermutationVector.Set<TElementWiseBinaryCS::FBinaryNumDimensions>(Output.GetShape().Rank());
 
-			TShaderMapRef<TElementWiseBinaryCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+			TShaderMapRef<TElementWiseBinaryCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 		
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorElementWiseBinary, "NNE.Operator.Hlsl.ElementWise.Binary");
 

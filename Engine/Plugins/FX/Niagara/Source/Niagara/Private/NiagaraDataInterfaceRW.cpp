@@ -155,7 +155,7 @@ void FNDIGpuComputeDispatchArgsGenContext::FlushPass() const
 			{
 				RHICmdList.Transition(TransitionsBefore);
 
-				TShaderMapRef<FNiagaraDispatchIndirectArgsGenCS> DispatchIndirectArgsGenCS(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+				TShaderMapRef<FNiagaraDispatchIndirectArgsGenCS> DispatchIndirectArgsGenCS(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 				FComputeShaderUtils::Dispatch(RHICmdList, DispatchIndirectArgsGenCS, *IndirectArgsGenParameters, FIntVector(1, 1, 1));
 
 				RHICmdList.Transition(TransitionsAfter);

@@ -765,7 +765,7 @@ bool UNiagaraDataInterfaceRenderTargetVolume::SimCacheReadFrame(const FNiagaraSi
 			(
 				[RT_Proxy, RT_InstanceID = SystemInstance->GetId(), RT_Format = InstanceData_GT->Format,
 				RT_VolumeResolution = VolumeResolution, RT_SVTRenderResources = SVTFrame ? SVTFrame->GetTextureRenderResources() : nullptr,
-				FeatureLevel = SystemInstance->GetFeatureLevel()](FRHICommandListImmediate& RHICmdList)
+				ShaderPlatform = GetFeatureLevelShaderPlatform(SystemInstance->GetFeatureLevel())](FRHICommandListImmediate& RHICmdList)
 				{
 					if (RT_SVTRenderResources == nullptr)
 					{
@@ -782,7 +782,7 @@ bool UNiagaraDataInterfaceRenderTargetVolume::SimCacheReadFrame(const FNiagaraSi
 
 						FIntVector ThreadGroupSize = FNiagaraShader::GetDefaultThreadGroupSize(ENiagaraGpuDispatchType::ThreeD);
 
-						TShaderMapRef<FNiagaraCopySVTToDenseBufferCS> ComputeShader(GetGlobalShaderMap(FeatureLevel));						
+						TShaderMapRef<FNiagaraCopySVTToDenseBufferCS> ComputeShader(GetGlobalShaderMap(ShaderPlatform));						
 
 						const FIntVector NumThreadGroups(
 							FMath::DivideAndRoundUp(RT_VolumeResolution.X, ThreadGroupSize.X),

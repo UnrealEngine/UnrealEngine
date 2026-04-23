@@ -69,11 +69,11 @@ class FCompositePassColorKeyerShader : public FGlobalShader
 IMPLEMENT_GLOBAL_SHADER(FCompositePassDenoiseShader, "/Plugin/Composite/Private/CompositeDenoise.usf", "MainCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FCompositePassColorKeyerShader, "/Plugin/Composite/Private/CompositeColorKeyer.usf", "MainPS", SF_Pixel);
 
-static FScreenPassTexture AddColorKeyerDenoisePass(FRDGBuilder& GraphBuilder, const FScreenPassTexture& Input, ERHIFeatureLevel::Type FeatureLevel)
+static FScreenPassTexture AddColorKeyerDenoisePass(FRDGBuilder& GraphBuilder, const FScreenPassTexture& Input, EShaderPlatform InShaderPlatform)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeDenoise, "Composite.Denoise");
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InShaderPlatform);
 	const FIntPoint TextureSize = Input.ViewRect.Size();
 
 	const FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2D(TextureSize, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_UAV | TexCreate_ShaderResource);
@@ -113,7 +113,7 @@ namespace UE::Composite::Private
 
 		if (DenoiseMethod != ECompositeDenoiseMethod::None)
 		{
-			Input = AddColorKeyerDenoisePass(GraphBuilder, Input, InView.GetFeatureLevel());
+			Input = AddColorKeyerDenoisePass(GraphBuilder, Input, InView.GetShaderPlatform());
 		}
 
 		// If the override output is provided, it means that this is the last pass in post processing.
@@ -122,7 +122,7 @@ namespace UE::Composite::Private
 			Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Input.Texture->Desc, TEXT("ColorKeyerCompositePass"));
 		}
 
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
 		const FIntPoint OutputSize = Output.ViewRect.Size();
 
 		FRHISamplerState* InputSampler = Metadata.GetSamplerState();

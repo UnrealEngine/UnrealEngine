@@ -158,7 +158,7 @@ void NiagaraNeighborQuerySort::Histogram(FRDGBuilder& GraphBuilder, FRDGBufferSR
 		return;
 	}
 
-	TShaderMapRef<FNiagaraNeighborQueryHistogramCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FNiagaraNeighborQueryHistogramCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 	const uint32 NumThreadGroups = FMath::DivideAndRoundUp(NumSlots, FNiagaraNeighborQueryHistogramCS::ThreadGroupSize);
 	const FIntVector DispatchSize = GetDispatchSize(NumThreadGroups);
 
@@ -195,7 +195,7 @@ static void PrefixSumRecursive(FRDGBuilder& GraphBuilder, FRDGBufferRef InputBuf
 	// Single tile — scan directly, no block sums needed
 	if (NumGroups == 1)
 	{
-		TShaderMapRef<FNiagaraNeighborQueryPrefixSumLocalScanCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FNiagaraNeighborQueryPrefixSumLocalScanCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 		// Create a dummy 1-element block sums buffer (required by shader signature)
 		FRDGBufferRef DummyBlockSums = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(int32), 1), TEXT("NiagaraNeighborQuerySort::DummyBlockSums"));
@@ -226,7 +226,7 @@ static void PrefixSumRecursive(FRDGBuilder& GraphBuilder, FRDGBufferRef InputBuf
 
 	// LocalScan — each group scans its tile, writes tile total to BlockSumsBuffer
 	{
-		TShaderMapRef<FNiagaraNeighborQueryPrefixSumLocalScanCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FNiagaraNeighborQueryPrefixSumLocalScanCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 		auto* Parameters = GraphBuilder.AllocParameters<FNiagaraNeighborQueryPrefixSumLocalScanCS::FParameters>();
 		Parameters->InputBuffer = GraphBuilder.CreateSRV(InputBuffer, PF_R32_SINT);
@@ -253,7 +253,7 @@ static void PrefixSumRecursive(FRDGBuilder& GraphBuilder, FRDGBufferRef InputBuf
 
 	// Propagate — each group adds its scanned block prefix to local results
 	{
-		TShaderMapRef<FNiagaraNeighborQueryPrefixSumPropagateCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FNiagaraNeighborQueryPrefixSumPropagateCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 		const FIntVector PropagateDispatch = GetDispatchSize(NumGroups);
 
 		auto* Parameters = GraphBuilder.AllocParameters<FNiagaraNeighborQueryPrefixSumPropagateCS::FParameters>();
@@ -286,7 +286,7 @@ void NiagaraNeighborQuerySort::Scatter(FRDGBuilder& GraphBuilder, FRDGBufferSRVR
 		return;
 	}
 
-	TShaderMapRef<FNiagaraNeighborQueryScatterCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FNiagaraNeighborQueryScatterCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 	const uint32 NumThreadGroups = FMath::DivideAndRoundUp(NumSlots, FNiagaraNeighborQueryScatterCS::ThreadGroupSize);
 	const FIntVector DispatchSize = GetDispatchSize(NumThreadGroups);
 

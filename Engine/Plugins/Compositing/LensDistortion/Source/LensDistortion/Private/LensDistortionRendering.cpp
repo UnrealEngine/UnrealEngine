@@ -159,7 +159,7 @@ static void DrawUVDisplacementToRenderTarget_RenderThread(
 	const FCompiledCameraModel& CompiledCameraModel,
 	const FName& TextureRenderTargetName,
 	FTextureRenderTargetResource* OutTextureRenderTargetResource,
-	ERHIFeatureLevel::Type FeatureLevel)
+	EShaderPlatform ShaderPlatform)
 {
 	check(IsInRenderingThread());
 
@@ -180,7 +180,7 @@ static void DrawUVDisplacementToRenderTarget_RenderThread(
 			DisplacementMapResolution.X, DisplacementMapResolution.Y, 1.f);
 
 		// Get shaders.
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
 		TShaderMapRef< FLensDistortionUVGenerationVS > VertexShader(GlobalShaderMap);
 		TShaderMapRef< FLensDistortionUVGenerationPS > PixelShader(GlobalShaderMap);
 
@@ -347,6 +347,7 @@ void FLensDistortionCameraModel::DrawUVDisplacementToRenderTarget(
 	FTextureRenderTargetResource* TextureRenderTargetResource = OutputRenderTarget->GameThread_GetRenderTargetResource();
 
 	ERHIFeatureLevel::Type FeatureLevel = World->Scene->GetFeatureLevel();
+	EShaderPlatform ShaderPlatform = World->Scene->GetShaderPlatform();
 
 	if (FeatureLevel < ERHIFeatureLevel::SM5)
 	{
@@ -355,14 +356,14 @@ void FLensDistortionCameraModel::DrawUVDisplacementToRenderTarget(
 	}
 
 	ENQUEUE_RENDER_COMMAND(CaptureCommand)(
-		[CompiledCameraModel, TextureRenderTargetResource, TextureRenderTargetName, FeatureLevel](FRHICommandListImmediate& RHICmdList)
+		[CompiledCameraModel, TextureRenderTargetResource, TextureRenderTargetName, ShaderPlatform](FRHICommandListImmediate& RHICmdList)
 		{
 			DrawUVDisplacementToRenderTarget_RenderThread(
 				RHICmdList,
 				CompiledCameraModel,
 				TextureRenderTargetName,
 				TextureRenderTargetResource,
-				FeatureLevel);
+				ShaderPlatform);
 		}
 	);
 }

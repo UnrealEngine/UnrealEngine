@@ -642,7 +642,7 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 			TRACE_CPUPROFILER_EVENT_MANUAL_END();
 
 			// Pass Shaders
-			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 			// Shader with Permutation : auto VertexShader = GlobalShaderMap->GetShader<FRasterizeToRectsVS>(PermutationVector);
 			auto VertexShader = ShaderMap->GetShader<FMeshPartition_DrawUVDomainVS>();
 			auto PixelShader = ShaderMap->GetShader<FMeshPartition_DrawUVDomainPS>();

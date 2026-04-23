@@ -64,7 +64,7 @@ namespace OverlayRendering
 				PassParameters->GapSizeInPixels = CrosshairParams.GapSizeInPixels;
 				PassParameters->OutputColor = CrosshairParams.CrosshairColor;
 
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 				const TShaderMapRef<FCrosshairOverlayPS> PixelShader(GlobalShaderMap);
 
 				FScreenPassRenderTarget SceneColorRenderTarget(OutputTexture, ERenderTargetLoadAction::ELoad);

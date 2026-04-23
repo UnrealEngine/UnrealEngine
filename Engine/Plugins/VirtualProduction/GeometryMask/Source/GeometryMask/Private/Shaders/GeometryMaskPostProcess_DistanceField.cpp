@@ -217,7 +217,7 @@ void FGeometryMaskPostProcess_DistanceField::Execute_RenderThread(
 		const FIntPoint BufferSize = InputSize;
 		const uint32 BufferLength = BufferSize.X * BufferSize.Y;
 
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		TShaderRef<FGeometryMaskJFInitCSBase> InitComputeShader;
 		TShaderRef<FGeometryMaskJFStepCSBase> StepComputeShader;

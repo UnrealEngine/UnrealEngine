@@ -296,7 +296,7 @@ void FMediaSourceEditorToolkit::GenerateThumbnail()
 			FRDGTextureRef RDGSourceTexture = RegisterExternalTexture(GraphBuilder, SourceTexture, TEXT("MediaSourceThumnbailSourceTexture"));
 			FRDGTextureRef RDGDestTexture = RegisterExternalTexture(GraphBuilder, DestTexture, TEXT("MediaSourceThumnbailDestTexture"));
 
-			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 			TShaderMapRef<FScreenPassVS> VertexShader(ShaderMap);
 			TShaderMapRef<FCopyRectPS> PixelShader(ShaderMap);

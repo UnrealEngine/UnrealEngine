@@ -446,7 +446,7 @@ void FDirectionalLightRenderState::RenderStaticShadowDepthMap(FRHICommandListImm
 
 	FStaticShadowDepthMapTracingRGS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FStaticShadowDepthMapTracingRGS::FLightType>(0);
-	auto RayGenShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FStaticShadowDepthMapTracingRGS>(PermutationVector);
+	auto RayGenShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FStaticShadowDepthMapTracingRGS>(PermutationVector);
 	ClearUnusedGraphResources(RayGenShader, PassParameters);
 	
 	GraphBuilder.AddPass(
@@ -558,7 +558,7 @@ void FSpotLightRenderState::RenderStaticShadowDepthMap(FRHICommandListImmediate&
 
 	FStaticShadowDepthMapTracingRGS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FStaticShadowDepthMapTracingRGS::FLightType>(1);
-	auto RayGenShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FStaticShadowDepthMapTracingRGS>(PermutationVector);
+	auto RayGenShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FStaticShadowDepthMapTracingRGS>(PermutationVector);
 	ClearUnusedGraphResources(RayGenShader, PassParameters);
 	
 	GraphBuilder.AddPass(
@@ -661,7 +661,7 @@ void FPointLightRenderState::RenderStaticShadowDepthMap(FRHICommandListImmediate
 
 	FStaticShadowDepthMapTracingRGS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FStaticShadowDepthMapTracingRGS::FLightType>(2);
-	auto RayGenShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FStaticShadowDepthMapTracingRGS>(PermutationVector);
+	auto RayGenShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FStaticShadowDepthMapTracingRGS>(PermutationVector);
 	ClearUnusedGraphResources(RayGenShader, PassParameters);
 	
 	GraphBuilder.AddPass(
@@ -755,7 +755,7 @@ void FRectLightRenderState::RenderStaticShadowDepthMap(FRHICommandListImmediate&
 
 	FStaticShadowDepthMapTracingRGS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FStaticShadowDepthMapTracingRGS::FLightType>(2);
-	auto RayGenShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FStaticShadowDepthMapTracingRGS>(PermutationVector);
+	auto RayGenShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FStaticShadowDepthMapTracingRGS>(PermutationVector);
 	ClearUnusedGraphResources(RayGenShader, PassParameters);
 	
 	GraphBuilder.AddPass(

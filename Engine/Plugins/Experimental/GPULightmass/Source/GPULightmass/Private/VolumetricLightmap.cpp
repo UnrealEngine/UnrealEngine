@@ -133,7 +133,7 @@ END_SHADER_PARAMETER_STRUCT()
 	
 void FVolumetricLightmapRenderer::VoxelizeScene(FRHICommandListImmediate& RHICmdList)
 {
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Scene->FeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevelShaderPlatform(Scene->FeatureLevel));
 
 	for (int32 MipLevel = 0; MipLevel < VoxelizationVolumeMips.Num(); MipLevel++)
 	{
@@ -750,7 +750,7 @@ void FVolumetricLightmapRenderer::BackgroundTick(FRHICommandListImmediate& RHICm
 	RectLightAtlas::UpdateAtlasTexture(GraphBuilder, Scene->FeatureLevel);
 	IESAtlas::UpdateAtlasTexture(GraphBuilder, GetFeatureLevelShaderPlatform(Scene->FeatureLevel));
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Scene->FeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevelShaderPlatform(Scene->FeatureLevel));
 
 	const bool bIsViewportNonRealtime = !FGPULightmassModule::IsRealtimeOn();
 	const int32 NumSamplesPerFrame = bIsViewportNonRealtime ? Scene->Settings->TilePassesInFullSpeedMode : Scene->Settings->TilePassesInSlowMode;

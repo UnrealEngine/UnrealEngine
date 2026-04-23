@@ -40,7 +40,7 @@ public:
 		: FCustomRenderPassBase(TEXT("CompositeCoreCustomRenderPass"), ERenderMode::DepthAndBasePass, ERenderOutput::SceneColorAndAlpha, InRenderTargetSize)
 		, ParentExtension(InParentExtension)
 		, ViewId(InView.GetViewKey())
-		, ViewFeatureLevel(InView.GetFeatureLevel())
+		, ViewShaderPlatform(InView.GetShaderPlatform())
 		, Inputs({ InOptions.DilationSize, InOptions.bOpacifyOutput })
 	{
 		bSceneColorWithTranslucent = true;
@@ -58,7 +58,7 @@ public:
 		const FRDGTextureDesc TextureDesc = FRDGTextureDesc::Create2D(RenderTargetTexture->Desc.Extent, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_UAV | TexCreate_ShaderResource | TexCreate_RenderTargetable);
 		FRDGTextureRef Output = GraphBuilder.CreateTexture(TextureDesc, TEXT("CompositeCoreProcessedTexture"));
 
-		UE::CompositeCore::Private::AddDilatePass(GraphBuilder, RenderTargetTexture, Output, ViewFeatureLevel, Inputs);
+		UE::CompositeCore::Private::AddDilatePass(GraphBuilder, RenderTargetTexture, Output, ViewShaderPlatform, Inputs);
 
 		ParentExtension->CollectCustomRenderTarget(ViewId, GraphBuilder.ConvertToExternalTexture(Output));
 	}
@@ -67,7 +67,7 @@ private:
 
 	FCompositeCoreSceneViewExtension* ParentExtension;
 	const uint32 ViewId;
-	const ERHIFeatureLevel::Type ViewFeatureLevel;
+	const EShaderPlatform ViewShaderPlatform;
 	const UE::CompositeCore::Private::FDilateInputs Inputs;
 };
 

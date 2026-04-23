@@ -40,7 +40,7 @@ namespace UE
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCoreDisplayTransform, "CompositeCore.DisplayTransform");
 
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ViewInfo.FeatureLevel);
+				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ViewInfo.ShaderPlatform);
 
 				FScreenPassRenderTarget Output = OverrideOutput;
 

@@ -307,7 +307,7 @@ void UAnamorphicLensDistortionModelHandler::ExecuteDistortionShader(FRDGBuilder&
 	}
 
 
-	TShaderMapRef<FAnamorphicDistortionCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FAnamorphicDistortionCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
 		RDG_EVENT_NAME("AnamorphicDistortionDisplacementMap"),

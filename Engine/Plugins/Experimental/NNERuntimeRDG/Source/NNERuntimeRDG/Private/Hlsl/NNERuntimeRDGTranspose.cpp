@@ -115,7 +115,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			FTransposeCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FTransposeCS::FTransposeNumDimensions>(Output.GetShape().Rank());
 
-			TShaderMapRef<FTransposeCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+			TShaderMapRef<FTransposeCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorTranspose, "NNE.Operator.Hlsl.Transpose");
 

@@ -109,7 +109,7 @@ namespace DisplayClusterMediaHelpers
 			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 
 
-			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 			TShaderMapRef<FScreenVS> VertexShader(ShaderMap);
 			TShaderMapRef<TScreenPixelShader> PixelShader(ShaderMap);
 			if (!VertexShader.IsValid() || !PixelShader.IsValid())

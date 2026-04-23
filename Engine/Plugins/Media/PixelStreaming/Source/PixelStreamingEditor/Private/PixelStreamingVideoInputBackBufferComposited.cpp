@@ -199,7 +199,7 @@ void FPixelStreamingVideoInputBackBufferComposited::CompositeWindows()
 	}
 
 	// Shader globals used in the conversion pass
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FScreenPassVS> VertexShader(GlobalShaderMap);
 
 	// In cases where texture is converted from a format that doesn't have A channel, we want to force set it to 1.

@@ -1279,7 +1279,7 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 
 			PSOInitializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::GPULightmass);
 
-			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
+			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
 
 			TArray<FRHIRayTracingShader*> RayGenShaderTable;
 			{
@@ -1662,7 +1662,7 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 		return *GraphBuilder.AllocObject<FShaderResourceViewRHIRef>(View);
 	};
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Scene->FeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevelShaderPlatform(Scene->FeatureLevel));
 
 	// Upload & copy converged tiles directly
 	{
@@ -3972,7 +3972,7 @@ void FLightmapRenderer::RenderIrradianceCacheVisualization(FPostOpaqueRenderPara
 	}
 	
 	FRDGBuilder& GraphBuilder = *Parameters.GraphBuilder;
-	const ERHIFeatureLevel::Type FeatureLevel = Scene->FeatureLevel;
+	const EShaderPlatform ShaderPlatform = Parameters.View->GetShaderPlatform();
 
 	auto* PassParameters = GraphBuilder.AllocParameters<FVisualizeIrradianceCachePS::FParameters>();
 	PassParameters->View = Parameters.View->ViewUniformBuffer;
@@ -3987,12 +3987,12 @@ void FLightmapRenderer::RenderIrradianceCacheVisualization(FPostOpaqueRenderPara
 		RDG_EVENT_NAME("ClearIrradiance"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[ViewportRect, PassParameters, TextureExtent, FeatureLevel] (FRHICommandList& RHICmdList)
+		[ViewportRect, PassParameters, TextureExtent, ShaderPlatform] (FRHICommandList& RHICmdList)
 	{
 		RHICmdList.SetViewport(0, 0, 0.0f, ViewportRect.Width(), ViewportRect.Height(), 1.0f);
 
-		TShaderMapRef<FPostProcessVS> VertexShader(GetGlobalShaderMap(FeatureLevel));
-		TShaderMapRef<FVisualizeIrradianceCachePS> PixelShader(GetGlobalShaderMap(FeatureLevel));
+		TShaderMapRef<FPostProcessVS> VertexShader(GetGlobalShaderMap(ShaderPlatform));
+		TShaderMapRef<FVisualizeIrradianceCachePS> PixelShader(GetGlobalShaderMap(ShaderPlatform));
 
 		FGraphicsPipelineStateInitializer GraphicsPSOInit;
 		RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);

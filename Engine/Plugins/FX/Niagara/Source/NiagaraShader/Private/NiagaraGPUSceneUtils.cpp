@@ -38,14 +38,14 @@ IMPLEMENT_GLOBAL_SHADER(FNiagaraUpdateMeshGPUSceneInstancesCS, "/Plugin/FX/Niaga
 void FNiagaraGPUSceneUtils::AddUpdateMeshParticleInstancesPass(
 	FRDGBuilder& GraphBuilder, 
 	FUpdateMeshParticleInstancesParams& Params,
-	ERHIFeatureLevel::Type FeatureLevel,
+	EShaderPlatform ShaderPlatform,
 	bool bPreciseMotionVectors
 )
 {
 	FNiagaraUpdateMeshGPUSceneInstancesCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FNiagaraUpdateMeshGPUSceneInstancesCS::FPreciseMotionVectors>(bPreciseMotionVectors);
 
-	TShaderMapRef<FNiagaraUpdateMeshGPUSceneInstancesCS> UpdateMeshInstancesCS(GetGlobalShaderMap(FeatureLevel), PermutationVector);
+	TShaderMapRef<FNiagaraUpdateMeshGPUSceneInstancesCS> UpdateMeshInstancesCS(GetGlobalShaderMap(ShaderPlatform), PermutationVector);
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,

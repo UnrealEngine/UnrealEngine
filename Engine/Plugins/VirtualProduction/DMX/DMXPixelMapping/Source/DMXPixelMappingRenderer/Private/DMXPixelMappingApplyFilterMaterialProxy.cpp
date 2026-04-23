@@ -272,7 +272,7 @@ namespace UE::DMXPixelMapping::Rendering::Preprocess::Private
 					GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
 					GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 
-					FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+					FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 					TShaderMapRef<FScreenVS> VertexShader(ShaderMap);
 					TShaderMapRef<FScreenPS> PixelShader(ShaderMap);
 

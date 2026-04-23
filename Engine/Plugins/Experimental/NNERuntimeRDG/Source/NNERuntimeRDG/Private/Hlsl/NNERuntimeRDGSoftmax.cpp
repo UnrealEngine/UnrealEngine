@@ -135,7 +135,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			TSoftmaxCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<TSoftmaxCS::FSoftmaxType>(SoftmaxOperatorType);
 			PermutationVector.Set<TSoftmaxCS::FSingleDimension>(Version >= 13);
-			TShaderMapRef<TSoftmaxCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+			TShaderMapRef<TSoftmaxCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,

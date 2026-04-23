@@ -666,7 +666,7 @@ namespace UE::MediaCapture::Private
 					MediaTextureCapture::FMediaTextureTransformPS::FParameters* PassParameters =
 						MediaTextureCapture::FMediaTextureTransformPS::AllocateAndSetParameters(Args.GraphBuilder, InputTexture, OutputTexture, FitRotScale);
 					
-					const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+					const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 					const TShaderMapRef<MediaTextureCapture::FMediaTextureTransformPS> PixelShader(GlobalShaderMap);
 					FPixelShaderUtils::AddFullscreenPass(
 						Args.GraphBuilder,

@@ -717,7 +717,7 @@ void FColorCorrectRegionsSceneViewExtension::PrePostProcessPass_RenderThread(FRD
 
 	{
 		// Getting material data for the current view.
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		// Reusing the same output description for our back buffer as SceneColor
 		FRDGTextureDesc ColorCorrectRegionsOutputDesc = SceneColor.Texture->Desc;

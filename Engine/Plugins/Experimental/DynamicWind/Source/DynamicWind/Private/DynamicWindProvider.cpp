@@ -527,7 +527,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		FDynamicWindEvalCS::FPermutationDomain PermutationVectorCS;
 		PermutationVectorCS.Set<FDynamicWindEvalCS::FUseSinFunctionDim>(CVarDynamicWindUseSine.GetValueOnAnyThread());
 
-		auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FDynamicWindEvalCS>(PermutationVectorCS);
+		auto ComputeShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FDynamicWindEvalCS>(PermutationVectorCS);
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("DynamicWind Simulate [BlockCount: %d]", BlockCount),

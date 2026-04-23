@@ -105,7 +105,7 @@ namespace DistortionRenderingUtils
 				Parameters.UndistortedPoints = UndistortedPointsBuffer.UAV;
 
 				// Dispatch compute shader
-				TShaderMapRef<FUndistortImagePointsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+				TShaderMapRef<FUndistortImagePointsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 				FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, FIntVector(NumPoints, 1, 1));
 
 				// Copy the undistorted points buffer to a staging buffer to read it back on the CPU

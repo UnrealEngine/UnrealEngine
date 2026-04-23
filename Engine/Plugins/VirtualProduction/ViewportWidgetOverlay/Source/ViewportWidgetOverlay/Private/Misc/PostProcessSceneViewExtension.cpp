@@ -78,7 +78,7 @@ void FPostProcessSceneViewExtension::RenderMaterial_RenderThread(FRDGBuilder& Gr
 	const FTextureRHIRef WidgetRenderTarget_RHI = WidgetRenderTarget->GetRenderTargetResource()->GetTexture2DRHI();
 	const FRDGTextureRef WidgetRenderTarget_RDG = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(WidgetRenderTarget_RHI, TEXT("WidgetRenderTarget")));
 
-	const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	const TShaderMapRef<FScreenPassVS> VertexShader(GlobalShaderMap);
 	const TShaderMapRef<FDrawTextureInShaderPS> PixelShader(GlobalShaderMap);
 	

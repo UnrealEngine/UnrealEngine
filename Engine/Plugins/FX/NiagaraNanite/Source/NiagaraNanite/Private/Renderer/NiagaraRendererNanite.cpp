@@ -233,7 +233,7 @@ namespace NiagaraRendererNaniteLocal
 			Parameters->SimulationLWCTile			= SimulationLWCTile;
 			Parameters->PrimitiveId					= GpuSceneParams.PersistentPrimitiveId;
 
-			TShaderMapRef<FNiagaraNaniteGPUSceneCS> Shader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+			TShaderMapRef<FNiagaraNaniteGPUSceneCS> Shader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("NiagaraNanite"),

@@ -120,7 +120,7 @@ bool FRHIReadbackTests::Test_BufferReadback(FRHICommandListImmediate& RHICmdList
 	// Fill the buffers with data.
 	//
 	{
-		TShaderMapRef<FFillBufferCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FFillBufferCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 		const uint32 NumThreadGroups = FMath::DivideAndRoundUp(NumElements, FFillBufferCS::ThreadGroupSizeX);
 
 		FFillBufferCS::FParameters Parameters;
@@ -295,7 +295,7 @@ bool FRHIReadbackTests::Test_TextureReadback(FRHICommandListImmediate& RHICmdLis
 	// Fill the textures with data.
 	//
 	{
-		TShaderMapRef<FFillTexturesCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FFillTexturesCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 		const uint32 NumThreadGroupsX = FMath::DivideAndRoundUp(TextureSize.X, FFillTexturesCS::ThreadGroupSizeX);
 		const uint32 NumThreadGroupsY = FMath::DivideAndRoundUp(TextureSize.Y, FFillTexturesCS::ThreadGroupSizeY);
 

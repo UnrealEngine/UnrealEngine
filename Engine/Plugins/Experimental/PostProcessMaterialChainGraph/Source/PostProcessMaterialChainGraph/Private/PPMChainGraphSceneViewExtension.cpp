@@ -53,7 +53,7 @@ namespace
 		bool bCopyBackTexture = false;
 
 		FRHIBlendState* DefaultBlendState = FScreenPassPipelineState::FDefaultBlendState::GetRHI();
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		for (const TSharedPtr<FPPMChainGraphProxy>& Graph : ChainGraphProxy)
 		{

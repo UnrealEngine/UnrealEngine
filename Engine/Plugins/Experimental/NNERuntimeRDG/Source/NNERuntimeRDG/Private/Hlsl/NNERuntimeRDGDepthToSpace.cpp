@@ -162,7 +162,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			FTransposeCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FTransposeCS::FTransposeNumDimensions>(PostTransposeShape.Num());
 
-			TShaderMapRef<FTransposeCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+			TShaderMapRef<FTransposeCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorDepthToSpace, "NNE.Operator.Hlsl.DepthToSpace");
 

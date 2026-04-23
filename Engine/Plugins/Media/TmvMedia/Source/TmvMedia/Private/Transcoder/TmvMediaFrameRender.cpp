@@ -20,7 +20,7 @@ namespace UE::TmvMedia
 			return;
 		}
 
-		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		// Note: this also deals with differing formats.
 		FRDGDrawTextureInfo DrawInfo;
@@ -68,7 +68,7 @@ namespace UE::TmvMedia
 			return;
 		}
 
-		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		FRDGDrawTextureInfo DrawInfo;
 		DrawInfo.NumMips = FMath::Min(InSourceTexture->Desc.NumMips, InDestTarget->Desc.NumMips); // Convert all the mips.

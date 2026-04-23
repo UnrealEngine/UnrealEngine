@@ -92,7 +92,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			PermutationVector.Set<TCastCS::FInputType>(TensorToShaderDataType(Input.GetDataType()));
 			PermutationVector.Set<TCastCS::FOutputType>(TensorToShaderDataType(Output.GetDataType()));
 
-			TShaderMapRef<TCastCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+			TShaderMapRef<TCastCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorCast, "NNE.Operator.Hlsl.Cast");
 

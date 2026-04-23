@@ -37,7 +37,7 @@ void UE::AvaBroadcastRenderTargetMediaUtils::CopyTexture(FRHICommandListImmediat
 
 	FRDGTexture* InputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(InSourceTexture, TEXT("SourceTexture")));
 	FRDGTexture* OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(InDestTarget, TEXT("DestTarget")));
-	const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	
 	if (InputTexture->Desc.Format == OutputTexture->Desc.Format &&
 		InputTexture->Desc.Extent.X == OutputTexture->Desc.Extent.X &&
@@ -126,7 +126,7 @@ void UE::AvaBroadcastRenderTargetMediaUtils::ConvertTextureRGBGamma(FRHICommandL
 
 	FRDGTexture* InputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(InSourceTexture, TEXT("SourceTexture")));
 	FRDGTexture* OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(InDestTarget, TEXT("DestTarget")));
-	const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	
 	// The formats or sizes differ to pixel shader stuff
 	// Configure source/output viewport to get the right UV scaling from source texture to output texture

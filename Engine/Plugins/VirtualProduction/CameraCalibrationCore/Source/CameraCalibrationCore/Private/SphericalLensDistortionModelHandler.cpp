@@ -232,7 +232,7 @@ void USphericalLensDistortionModelHandler::ExecuteDistortionShader(FRDGBuilder& 
 		ShaderParams->SphericalDistortionParams.P2 = 0.0f;
 	}
 
-	TShaderMapRef<FSphericalDistortionCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FSphericalDistortionCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
 		RDG_EVENT_NAME("SphericalDistortionDisplacementMap"),

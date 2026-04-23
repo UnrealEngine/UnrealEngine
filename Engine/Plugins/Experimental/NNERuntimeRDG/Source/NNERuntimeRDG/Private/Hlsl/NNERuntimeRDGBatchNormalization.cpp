@@ -109,7 +109,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			Params->Epsilon = Epsilon;
 
 			TBatchNormalizationCS::FPermutationDomain PermutationVector;
-			TShaderMapRef<TBatchNormalizationCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+			TShaderMapRef<TBatchNormalizationCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorBatchNormalization, "NNE.Operator.Hlsl.BatchNormalization");
 

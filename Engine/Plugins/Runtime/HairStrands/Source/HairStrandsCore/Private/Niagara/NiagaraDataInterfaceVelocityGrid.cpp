@@ -616,7 +616,7 @@ inline void ClearTexture(FRDGBuilder& GraphBuilder, FNDIVelocityGridBuffer* Dest
 		FMath::DivideAndRoundUp((uint32)GridSize.Z, ThreadGroupSize)
 	);
 
-	TShaderMapRef<FClearVelocityGridCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FClearVelocityGridCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	FClearVelocityGridCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FClearVelocityGridCS::FParameters>();
 	PassParameters->GridSize = GridSize;
@@ -654,14 +654,14 @@ class FCopyVelocityGridCS : public FGlobalShader
 
 IMPLEMENT_SHADER_TYPE(, FCopyVelocityGridCS, TEXT("/Plugin/Runtime/HairStrands/Private/NiagaraCopyVelocityGrid.usf"), TEXT("MainCS"), SF_Compute);
 
-inline void CopyTexture(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FNDIVelocityGridBuffer* CurrentGridBuffer, FNDIVelocityGridBuffer* DestinationGridBuffer, const FIntVector& InGridSize)
+inline void CopyTexture(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, FNDIVelocityGridBuffer* CurrentGridBuffer, FNDIVelocityGridBuffer* DestinationGridBuffer, const FIntVector& InGridSize)
 {
 	if (DestinationGridBuffer->GridDataBuffer.IsValid() == false || CurrentGridBuffer->GridDataBuffer.IsValid() == false)
 	{
 		return;
 	}
 
-	TShaderMapRef<FCopyVelocityGridCS> ComputeShader(GetGlobalShaderMap(FeatureLevel));
+	TShaderMapRef<FCopyVelocityGridCS> ComputeShader(GetGlobalShaderMap(ShaderPlatform));
 
 	const FIntVector GridSize((InGridSize.X + 1) * DestinationGridBuffer->NumAttributes, InGridSize.Y + 1, InGridSize.Z + 1);
 	const uint32 ThreadGroupSize = NIAGARA_HAIR_STRANDS_THREAD_COUNT_VELOCITY;
@@ -704,7 +704,7 @@ void FNDIVelocityGridProxy::PostStage(const FNDIGpuComputePostStageContext& Cont
 	if (ProxyData != nullptr)
 	{
 		//ProxyData->Swap();
-		CopyTexture(Context.GetGraphBuilder(), Context.GetComputeDispatchInterface().GetFeatureLevel(), ProxyData->DestinationGridBuffer, ProxyData->CurrentGridBuffer, ProxyData->GridSize);
+		CopyTexture(Context.GetGraphBuilder(), Context.GetComputeDispatchInterface().GetShaderPlatform(), ProxyData->DestinationGridBuffer, ProxyData->CurrentGridBuffer, ProxyData->GridSize);
 		//FRHICopyTextureInfo CopyInfo;
 		//RHICmdList.CopyTexture(ProxyData->DestinationGridBuffer->GridDataBuffer.Buffer,
 		//	ProxyData->CurrentGridBuffer->GridDataBuffer.Buffer, CopyInfo);

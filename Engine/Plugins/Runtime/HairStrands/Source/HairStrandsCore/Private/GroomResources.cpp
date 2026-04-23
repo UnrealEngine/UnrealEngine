@@ -328,7 +328,7 @@ static void AddTranscodePass(
 	FRDGBufferRef Out,
 	const FHairTranscoding& InTranscoding)
 {
-	const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 	FHairTranscodeCS::FParameters* Parameters = GraphBuilder.AllocParameters<FHairTranscodeCS::FParameters>();
 	Parameters->TotalSizeInBytes = InTotalSizeInBytes;

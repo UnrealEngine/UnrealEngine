@@ -1056,7 +1056,7 @@ void FDisplayClusterMeshProjectionRenderer::RenderColorOutput(FRDGBuilder& Graph
 		ScreenPassParameters->InputSampler = TStaticSamplerState<>::GetRHI();
 		ScreenPassParameters->RenderTargets[0] = OutputRenderTargetBinding;
 
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->FeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->GetShaderPlatform());
 		TShaderMapRef<FScreenPassVS> ScreenPassVS(GlobalShaderMap);
 		TShaderMapRef<FCopyRectPS> CopyPixelShader(GlobalShaderMap);
 		if (!ScreenPassVS.IsValid() || !CopyPixelShader.IsValid())
@@ -1113,7 +1113,7 @@ void FDisplayClusterMeshProjectionRenderer::RenderHitProxyOutput(FRDGBuilder& Gr
 		ScreenPassParameters->InputSampler = TStaticSamplerState<>::GetRHI();
 		ScreenPassParameters->RenderTargets[0] = OutputRenderTargetBinding;
 
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->FeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->GetShaderPlatform());
 		TShaderMapRef<FScreenPassVS> ScreenPassVS(GlobalShaderMap);
 		TShaderMapRef<FCopyRectPS> CopyPixelShader(GlobalShaderMap);
 		if (!ScreenPassVS.IsValid() || !CopyPixelShader.IsValid())
@@ -1435,7 +1435,7 @@ void FDisplayClusterMeshProjectionRenderer::AddNormalsFilterPass(FRDGBuilder& Gr
 	RWBlurStencil.CreateTexture(GraphBuilder, RWStencilDesc, TEXTURE_NAME_PAIR(NormalsRWBlurStencil));
 	RWBlurStencil.CreateUAV(GraphBuilder);
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->FeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->GetShaderPlatform());
 
 	// Copy the scene color and depth to RW buffers
 	{
@@ -1578,7 +1578,7 @@ void FDisplayClusterMeshProjectionRenderer::AddSelectionOutlineScreenPass(FRDGBu
 	ScreenPassParameters->OutlineColor = FVector3f(View->SelectionOutlineColor);
 	ScreenPassParameters->SelectionHighlightIntensity = GEngine->SelectionHighlightIntensity;
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->FeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->GetShaderPlatform());
 
 	TShaderMapRef<FScreenPassVS> ScreenPassVS(GlobalShaderMap);
 	TShaderMapRef<FMeshProjectionSelectionOutlinePS> SelectionOutlinePS(GlobalShaderMap);
@@ -2006,7 +2006,7 @@ void FDisplayClusterMeshProjectionRenderer::RenderColorOutputs(FRDGBuilder& Grap
 		ScreenPassParameters->InputSampler = TStaticSamplerState<>::GetRHI();
 		ScreenPassParameters->RenderTargets[0] = OutputRenderTargetBinding;
 
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Views[0]->FeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Views[0]->GetShaderPlatform());
 		TShaderMapRef<FScreenPassVS> ScreenPassVS(GlobalShaderMap);
 		TShaderMapRef<FCopyRectPS> CopyPixelShader(GlobalShaderMap);
 		if (!ScreenPassVS.IsValid() || !CopyPixelShader.IsValid())

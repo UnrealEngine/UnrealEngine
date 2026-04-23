@@ -48,7 +48,7 @@ namespace UE::NNEHlslShaders::Internal
 		TReduceCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<TReduceCS::FReduceType>(OperatorType);
 
-		TShaderMapRef<TReduceCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+		TShaderMapRef<TReduceCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 		FIntVector3 NumDispatches (
 			1,

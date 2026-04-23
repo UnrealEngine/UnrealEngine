@@ -720,7 +720,7 @@ namespace NFORDenoise
 		bool bForceMultiply, FIntPoint SourcePosition, FIntPoint TargetPosition, FIntPoint Size)
 	{
 		Size = Size == FIntPoint::ZeroValue ? SourceTexture->Desc.Extent : Size;
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		typedef FTextureMultiplyCS SHADER;
 		SHADER::FParameters* PassParameters = GraphBuilder.AllocParameters<SHADER::FParameters>();
@@ -756,7 +756,7 @@ namespace NFORDenoise
 		bool bForceDivide, FIntPoint SourcePosition, FIntPoint TargetPosition, FIntPoint Size)
 	{
 		Size = Size == FIntPoint::ZeroValue ? SourceTexture->Desc.Extent : Size;
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		typedef FTextureDivideCS SHADER;
 		SHADER::FParameters* PassParameters = GraphBuilder.AllocParameters<SHADER::FParameters>();
@@ -792,7 +792,7 @@ namespace NFORDenoise
 		FIntPoint SourcePosition, FIntPoint TargetPosition, FIntPoint Size)
 	{
 		Size = Size == FIntPoint::ZeroValue ? SourceTexture->Desc.Extent : Size;
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		{
 			typedef FTextureAccumulateCS SHADER;
@@ -829,7 +829,7 @@ namespace NFORDenoise
 		FIntPoint SourcePosition, FIntPoint TargetPosition, FIntPoint Size)
 	{
 		Size = Size == FIntPoint::ZeroValue ? TargetTexture->Desc.Extent : Size;
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		const bool bUseMask = Mask != nullptr;
 
 		typedef FTextureAccumulateConstantCS SHADER;
@@ -882,7 +882,7 @@ namespace NFORDenoise
 
 		const FIntRect ViewRect(TargetPosition, TargetPosition + CopySize);
 
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		TShaderMapRef<FCopyTexturePS> PixelShader(ShaderMap);
 
 		FRHIBlendState* BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_Zero, BO_Add, BF_One, BF_Zero>::GetRHI();
@@ -910,7 +910,7 @@ namespace NFORDenoise
 	{
 		const FIntPoint CopySize = Size == FIntPoint::ZeroValue ? TargetTexture->Desc.Extent : Size;
 
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		typedef FCopyTextureSingleChannelCS SHADER;
 		SHADER::FParameters* PassParameters = GraphBuilder.AllocParameters<SHADER::FParameters>();
@@ -960,7 +960,7 @@ namespace NFORDenoise
 			PassParameters->Size = Size;
 		}
 
-		TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -992,7 +992,7 @@ namespace NFORDenoise
 				PassParameters->RWMask = GraphBuilder.CreateUAV(MaskTexture);
 			}
 
-			TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+			TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -1034,7 +1034,7 @@ namespace NFORDenoise
 			ComputeShaderPermutationVector.Set<SHADER::FDimensionVarianceType>(FeatureDesc.VarianceType);
 		}
 
-		TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), ComputeShaderPermutationVector);
+		TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), ComputeShaderPermutationVector);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -1089,7 +1089,7 @@ namespace NFORDenoise
 		const FRDGTextureRef& FilteredTexture,
 		const FNonLocalMeanWeightDesc& WeightBufferDesc)
 	{
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		FIntPoint TextureSize = Texture.Image->Desc.Extent;
 		const FRDGTextureRef VarianceTexture = Variance.Image ? Variance.Image : GSystemTextures.GetBlackDummy(GraphBuilder);
 		bool bUseWeightBuffer = WeightBufferDesc.WeightBuffer && WeightBufferDesc.WeightLayout != ENonLocalMeanWeightLayout::None;
@@ -1286,7 +1286,7 @@ namespace NFORDenoise
 					ComputeShaderPermutationVector.Set<SHADER::FDimPreAlbedoDivide>(GetPreAlbedoDivideRecoverPhase());
 				}
 
-				TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), ComputeShaderPermutationVector);
+				TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), ComputeShaderPermutationVector);
 				
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
@@ -1341,7 +1341,7 @@ namespace NFORDenoise
 					ComputeShaderPermutationVector.Set<SHADER::FDimBufferPassThrough>(!bShouldUseLocalBuffer);
 				}
 
-				TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), ComputeShaderPermutationVector);
+				TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), ComputeShaderPermutationVector);
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
@@ -1375,7 +1375,7 @@ namespace NFORDenoise
 				ComputeShaderPermutationVector.Set<SHADER::FDimensionTargetWeightLayout>(NonLocalMeanWeightDesc.WeightLayout);
 			}
 
-			TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), ComputeShaderPermutationVector);
+			TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), ComputeShaderPermutationVector);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -1545,7 +1545,7 @@ namespace NFORDenoise
 				ComputeShaderPermutationVector.Set<SHADER::FDimTargetWeightLayout>(NonLocalMeanWeightDesc.WeightLayout);
 			}
 
-			TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), ComputeShaderPermutationVector);
+			TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), ComputeShaderPermutationVector);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -1578,7 +1578,7 @@ namespace NFORDenoise
 		int32 BufferChannelSize,
 		FIntRect CopyRegion)
 	{
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		const int SourceChannelCount = NumberOfSourceChannel;
 		FIntPoint TextureSize = Source->Desc.Extent;
 
@@ -1640,7 +1640,7 @@ namespace NFORDenoise
 	void AddNormalizeTexturePass( FRDGBuilder& GraphBuilder, const FRDGTextureRef& InputTexture)
 	{
 		FIntPoint TextureSize = InputTexture->Desc.Extent;
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		{
 			typedef FNormalizeTextureCS SHADER;
@@ -1746,7 +1746,7 @@ namespace NFORDenoise
 				ComputeShaderPermutationVector.Set<SHADER::FDimensionWeightLayout>(NonLocalMeanWeightLayout);
 			}
 
-			TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), ComputeShaderPermutationVector);
+			TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), ComputeShaderPermutationVector);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -1842,7 +1842,7 @@ namespace NFORDenoise
 				ComputeShaderPermutationVector.Set<SHADER::FDimensionWeightLayout>(NonLocalMeanWeightLayout);
 			}
 
-			TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), ComputeShaderPermutationVector);
+			TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), ComputeShaderPermutationVector);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -1871,7 +1871,7 @@ namespace NFORDenoise
 				ComputeShaderPermutationVector.Set<SHADER::FDimPreAlbedoDivide>(GetPreAlbedoDivideRecoverPhase());
 			}
 
-			TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), ComputeShaderPermutationVector);
+			TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), ComputeShaderPermutationVector);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -1975,7 +1975,7 @@ namespace NFORDenoise
 				ComputeShaderPermutationVector.Set<SHADER::FDimOutputIndices>(bApproximateGroundTruthSolver);
 			}
 
-			TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), ComputeShaderPermutationVector);
+			TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), ComputeShaderPermutationVector);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -2012,7 +2012,7 @@ namespace NFORDenoise
 					ComputeShaderPermutationVector.Set<SHADER::FDimInputMatrixType>(RegressionKernel::EInputMatrixType::Fail);
 				}
 
-				TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), ComputeShaderPermutationVector);
+				TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), ComputeShaderPermutationVector);
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
@@ -2049,7 +2049,7 @@ namespace NFORDenoise
 				ComputeShaderPermutationVector.Set<SHADER::FDimOutputIndices>(bApproximateGroundTruthSolver);
 			}
 
-			TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), ComputeShaderPermutationVector);
+			TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), ComputeShaderPermutationVector);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -2085,7 +2085,7 @@ namespace NFORDenoise
 					ComputeShaderPermutationVector.Set<SHADER::FDimInputMatrixType>(RegressionKernel::EInputMatrixType::Fail);
 				}
 
-				TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), ComputeShaderPermutationVector);
+				TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), ComputeShaderPermutationVector);
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
@@ -2115,7 +2115,7 @@ namespace NFORDenoise
 				ComputeShaderPermutationVector.Set<SHADER::FDimOutputIndices>(false);
 			}
 
-			TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), ComputeShaderPermutationVector);
+			TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), ComputeShaderPermutationVector);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -2145,7 +2145,7 @@ namespace NFORDenoise
 					ComputeShaderPermutationVector.Set<SHADER::FDimInputMatrixType>(RegressionKernel::EInputMatrixType::Success);
 				}
 
-				TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), ComputeShaderPermutationVector);
+				TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), ComputeShaderPermutationVector);
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
@@ -2176,7 +2176,7 @@ namespace NFORDenoise
 				ComputeShaderPermutationVector.Set<SHADER::FDimOutputIndices>(false);
 			}
 
-			TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), ComputeShaderPermutationVector);
+			TShaderMapRef<SHADER> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), ComputeShaderPermutationVector);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -2611,7 +2611,7 @@ namespace NFORDenoise
 
 		SHADER::FPermutationDomain ComputeShaderPermutationVector;
 		ComputeShaderPermutationVector.Set<SHADER::FDimensionVarianceType>(Radiance.VarianceType);
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		TShaderMapRef<SHADER> ComputeShader(GlobalShaderMap, ComputeShaderPermutationVector);
 
 		FComputeShaderUtils::AddPass(
@@ -2797,7 +2797,7 @@ namespace NFORDenoise
 		{
 			RDG_EVENT_SCOPE(GraphBuilder, "BandwidthSelection");
 
-			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 			FRDGTextureDesc Desc = FilteredMSEs[0].Image->Desc;
 			FNFORTextureDesc NFORSelectionMap = FilteredMSEs[0];
 			NFORSelectionMap.Image = GraphBuilder.CreateTexture(Desc, TEXT("NFOR.SelectionMap"));

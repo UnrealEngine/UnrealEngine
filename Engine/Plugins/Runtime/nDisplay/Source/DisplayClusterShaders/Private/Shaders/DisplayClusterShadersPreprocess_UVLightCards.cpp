@@ -348,7 +348,7 @@ bool FDisplayClusterShadersPreprocess_UVLightCards::RenderPreprocess_UVLightCard
 	GammaCorrectionParameters->InputSampler = TStaticSamplerState<>::GetRHI();
 	GammaCorrectionParameters->RenderTargets[0] = OutputRenderTargetBinding;
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->FeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->GetShaderPlatform());
 	TShaderMapRef<FScreenPassVS> ScreenPassVS(GlobalShaderMap);
 	TShaderMapRef<FGammaCorrectionPS> GammaCorrectionPS(GlobalShaderMap);
 	if (!ScreenPassVS.IsValid() || !GammaCorrectionPS.IsValid())

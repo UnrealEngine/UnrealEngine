@@ -123,7 +123,7 @@ void FMediaFoundationMovieStreamer::ConvertSample(FRHICommandList& RHICmdList)
 		GraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
 
 		// configure media shaders
-		auto ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		auto ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		TShaderMapRef<FMediaShadersVS> VertexShader(ShaderMap);
 
 		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GMediaVertexDeclaration.VertexDeclarationRHI;
