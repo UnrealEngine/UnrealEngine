@@ -273,14 +273,5 @@ public class Launch : ModuleRules
 			}
 		}
 
-		if (Target.Configuration != UnrealTargetConfiguration.Shipping && Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
-		{
-			PrivateDependencyModuleNames.Add("DumpPackageToJson");
-			PrivateDefinitions.Add("UE_WITH_DUMP_PACKAGE_TO_JSON=1");
-		}
-		else
-		{
-			PrivateDefinitions.Add("UE_WITH_DUMP_PACKAGE_TO_JSON=0");
-		}
 	}
 }
