@@ -153,6 +153,7 @@ class FRenderLightingCacheWithPreshadingCS : public FGlobalShader
 		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 
 		OutEnvironment.SetDefine(TEXT("GET_PRIMITIVE_DATA_OVERRIDE"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_INSTANCE_CULLING"), 0);
 	}
 
 	static int32 GetThreadGroupSize1D() { return GetThreadGroupSize2D() * GetThreadGroupSize2D(); }
@@ -302,6 +303,7 @@ class FRenderSingleScatteringWithPreshadingCS : public FGlobalShader
 		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 
 		OutEnvironment.SetDefine(TEXT("GET_PRIMITIVE_DATA_OVERRIDE"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_INSTANCE_CULLING"), 0);
 	}
 
 	static int32 GetThreadGroupSize1D() { return GetThreadGroupSize2D() * GetThreadGroupSize2D(); }
