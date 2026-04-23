@@ -677,6 +677,7 @@ namespace UE::Audio::Insights
 						SNew(SSpinBox<uint32>)
 						.MinValue(8u)
 						.MaxValue(512u)
+						.BroadcastValueChangesPerKey(true)
 						.Value_Lambda([]() -> uint32
 						{
 							if (const TObjectPtr<const UAudioInsightsSettings> Settings = GetDefault<UAudioInsightsSettings>())
@@ -686,11 +687,18 @@ namespace UE::Audio::Insights
 
 							return FCacheSettings::DefaultCacheSizeMB;
 						})
-						.OnValueCommitted_Lambda([](uint32 NewValue, ETextCommit::Type)
+						.OnValueChanged_Lambda([](uint32 NewValue)
 						{
 							if (TObjectPtr<UAudioInsightsSettings> Settings = GetMutableDefault<UAudioInsightsSettings>())
 							{
 								Settings->CacheSettings.CacheSizeMB = NewValue;
+							}
+						})
+						.OnValueCommitted_Lambda([](uint32 /*NewValue*/, ETextCommit::Type)
+						{
+							// In-memory value is already updated per keystroke; persist to .ini on commit.
+							if (TObjectPtr<UAudioInsightsSettings> Settings = GetMutableDefault<UAudioInsightsSettings>())
+							{
 								Settings->SaveCacheSettings();
 							}
 						})
@@ -715,6 +723,17 @@ namespace UE::Audio::Insights
 			.OnGetMenuContent_Lambda([this]()
 			{
 				return MakeSettingsMenuContent();
+			})
+			.OnMenuOpenChanged_Lambda([](bool bIsOpen)
+			{
+				// Flush in-memory changes to .ini when the menu closes (covers click-outside where commit may not fire).
+				if (!bIsOpen)
+				{
+					if (TObjectPtr<UAudioInsightsSettings> Settings = GetMutableDefault<UAudioInsightsSettings>())
+					{
+						Settings->SaveCacheSettings();
+					}
+				}
 			})
 			.MenuPlacement(EMenuPlacement::MenuPlacement_ComboBoxRight)
 			.HasDownArrow(false)

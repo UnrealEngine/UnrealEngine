@@ -2591,6 +2591,7 @@ namespace UE::Audio::Insights
 					.AllowWheel(true)
 					.WheelStep(0.1f)
 					.AllowSpin(true)
+					.BroadcastValueChangesPerKey(true)
 					.Value_Lambda([this]()
 					{
 						return RecentlyStoppedSoundTimeout;
@@ -2600,16 +2601,21 @@ namespace UE::Audio::Insights
 						RecentlyStoppedSoundTimeout = Value;
 						UpdateMaxStoppedSoundTimeout();
 
-#if WITH_EDITOR
-						FSoundDashboardSettings::OnRequestWriteSettings.Broadcast();
-#else
+#if !WITH_EDITOR
 						const TSharedPtr<FSoundTraceProvider> Provider = FindProvider<FSoundTraceProvider>();
 						if (Provider.IsValid())
 						{
 							Provider->SetDashboardTimeoutTime(RecentlyStoppedSoundTimeout);
 						}
-#endif // WITH_EDITOR
+#endif // !WITH_EDITOR
 					})
+#if WITH_EDITOR
+					.OnValueCommitted_Lambda([](float /*Value*/, ETextCommit::Type)
+					{
+						// Persist the in-memory value (already updated per keystroke) to .ini on commit.
+						FSoundDashboardSettings::OnRequestWriteSettings.Broadcast();
+					})
+#endif // WITH_EDITOR
 				],
 				NAME_None /*InExtensionHook*/,
 				LOCTEXT("SoundsDashboard_RecentlyStoppedSoundTimeoutTooltip", "How long recently stopped sounds stay greyed out in the Sounds Dashboard before being removed (in seconds)")
@@ -2626,6 +2632,16 @@ namespace UE::Audio::Insights
 		return SNew(SComboButton)
 			.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
 			.OnGetMenuContent(this, &FSoundDashboardViewFactory::OnGetSettingsMenuContent)
+#if WITH_EDITOR
+			.OnMenuOpenChanged_Lambda([](bool bIsOpen)
+			{
+				// Flush in-memory changes to .ini when the menu closes (covers click-outside where commit may not fire).
+				if (!bIsOpen)
+				{
+					FSoundDashboardSettings::OnRequestWriteSettings.Broadcast();
+				}
+			})
+#endif // WITH_EDITOR
 			.MenuPlacement(EMenuPlacement::MenuPlacement_ComboBoxRight)
 			.HasDownArrow(false)
 			.ToolTipText(LOCTEXT("SoundsDashboard_Settings_TooltipText", "Sound dashboard settings"))
