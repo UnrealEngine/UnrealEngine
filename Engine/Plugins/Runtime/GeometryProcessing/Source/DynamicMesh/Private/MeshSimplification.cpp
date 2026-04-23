@@ -26,6 +26,25 @@ inline bool CanAddVertexQuadric<FAttrBasedQuadricErrorV2d>()
 	return false;
 }
 
+
+// Helper to get seam quadric scale correction from QuadricOptions
+template <typename OptionsType>
+inline double GetSeamQuadricScaleCorrection(const OptionsType& Options)
+{
+	return 1.0;
+}
+
+template <>
+inline double GetSeamQuadricScaleCorrection<FAttrBasedQuadricErrorV2d::FOptions>(const FAttrBasedQuadricErrorV2d::FOptions& Options)
+{
+	// Edge is h
+	// PlaneQuadric is ~h^2
+	// TriangleQuadric is ~h^4
+	return (Options.QuadricVariant == FAttrBasedQuadricErrorV2d::EQuadricVariant::PlaneQuadric) ?
+		Options.ScaleCorrection :  
+		Options.ScaleCorrection * Options.ScaleCorrection * Options.ScaleCorrection;
+}
+
 template <typename QuadricErrorType>
 QuadricErrorType TMeshSimplification<QuadricErrorType>::ComputeFaceQuadric(const int tid, FVector3d& nface, FVector3d& c, double& Area) const
 {
@@ -88,7 +107,7 @@ FAttrBasedQuadricErrorV2d TMeshSimplification<FAttrBasedQuadricErrorV2d>::Comput
 
 	FAttrBasedQuadricErrorV2d Q(P0, P1, P2, QuadricOptions);
 
-	FAttrBasedQuadricErrorV2d::FScopedAttributeDataBuilder ScopedAttributeDataBuilder(Q, P0, P1, P2, Nface);
+	FAttrBasedQuadricErrorV2d::FScopedAttributeDataBuilder ScopedAttributeDataBuilder(Q, P0, P1, P2, Nface, QuadricOptions.ScaleCorrection);
 
 	FDynamicMeshAttributeSet* Attributes = Mesh->Attributes();
 
@@ -268,7 +287,6 @@ void TMeshSimplification<QuadricErrorType>::InitializeSeamQuadrics()
 		// this constrains the point to a plane aligned with the edge and normal to the face
 		FSeamQuadricType& seamQuadric = seamQuadrics.Add(eid, CreateSeamQuadric<double>(p0, p1, nA));
 
-
 		// add the other side - this constrains the point to the line where the two planes intersect.
 		if (edge.Tri.B != FDynamicMesh3::InvalidID)
 		{
@@ -276,7 +294,7 @@ void TMeshSimplification<QuadricErrorType>::InitializeSeamQuadrics()
 			seamQuadric.Add(CreateSeamQuadric<double>(p0, p1, nB));
 		}
 
-		seamQuadric.Scale(EdgeWeight);
+		seamQuadric.Scale(EdgeWeight * GetSeamQuadricScaleCorrection(this->QuadricOptions));
 	};
 
 	if (Constraints) // The edge constraints an entry for each seam, boundary, group boundary and material boundary
@@ -582,9 +600,6 @@ void TMeshSimplification<QuadricErrorType>::InitializeQueue()
 	TArray<FEdgeError> EdgeErrors;
 	EdgeErrors.Init(FEdgeError{MAX_FLT, -1}, MaxEID);
 
-	// @todo vertex quadrics can be computed in parallel
-	//gParallel.BlockStartEnd(0, MaxEID - 1, (start_eid, end_eid) = > {
-	//for (int eid = start_eid; eid <= end_eid; eid++) {
 	for (int eid : Mesh->EdgeIndicesItr())
 	{
 		FDynamicMesh3::FEdge edge = Mesh->GetEdge(eid);
@@ -844,7 +859,7 @@ void TMeshSimplification<QuadricErrorType>::UpdateNeighborhood(const FDynamicMes
 					seamQuadric->Add(CreateSeamQuadric<double>(p0, p1, nB));
 				}
 
-				seamQuadric->Scale(EdgeWeight);
+				seamQuadric->Scale(EdgeWeight * GetSeamQuadricScaleCorrection(this->QuadricOptions));
 			}
 		}
 	}
