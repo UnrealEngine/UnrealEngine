@@ -1275,6 +1275,19 @@ void FGenericCrashContext::AddPlatformSpecificProperties() const
 	// @see FWindowsPlatformCrashContext::AddPlatformSpecificProperties
 }
 
+bool FGenericCrashContext::ShouldIncludeInPortableCallStackHash(const FCrashStackFrame& Frame) const
+{
+	// This may allocate if its the first time calling into this function
+	static const TCHAR* ExeName = FPlatformProcess::ExecutableName();
+
+	// We dont want this to be thrown into an FString as it will alloc memory
+	const TCHAR* UEEditorName = TEXT("UnrealEditor");
+
+	// If we are our own module or our module contains UnrealEditor we assume we own these. We cannot depend on offsets of system libs
+	// as they may have different versions
+	return Frame.ModuleName == ExeName || Frame.ModuleName.Contains(UEEditorName);
+}
+
 void FGenericCrashContext::AddPortableCallStackHash() const
 {
 	if (CallStack.Num() == 0)
@@ -1283,20 +1296,12 @@ void FGenericCrashContext::AddPortableCallStackHash() const
 		return;
 	}
 
-	// This may allocate if its the first time calling into this function
-	const TCHAR* ExeName = FPlatformProcess::ExecutableName();
-
-	// We dont want this to be thrown into an FString as it will alloc memory
-	const TCHAR* UEEditorName = TEXT("UnrealEditor");
-
 	FSHA1 Sha;
 	FSHAHash Hash;
 
 	for (TArray<FCrashStackFrame>::TConstIterator It(CallStack); It; ++It)
 	{
-		// If we are our own module or our module contains UnrealEditor we assume we own these. We cannot depend on offsets of system libs
-		// as they may have different versions
-		if (It->ModuleName == ExeName || It->ModuleName.Contains(UEEditorName))
+		if (ShouldIncludeInPortableCallStackHash(*It))
 		{
 			Sha.Update(reinterpret_cast<const uint8*>(&It->Offset), sizeof(It->Offset));
 		}

@@ -482,6 +482,12 @@ void FAndroidCrashContext::AddPlatformSpecificProperties() const
 	}
 }
 
+bool FAndroidCrashContext::ShouldIncludeInPortableCallStackHash(const FCrashStackFrame& Frame) const
+{
+	// Match against libUnreal since GetPortableCallStack puts the .so name in the callstack
+	return Frame.ModuleName == TEXT("libUnreal");
+}
+
 void FAndroidCrashContext::GetPortableCallStack(const uint64* StackFrames, int32 NumStackFrames, TArray<FCrashStackFrame>& OutCallStack) const
 {
 	// Update the callstack with offsets from each module
