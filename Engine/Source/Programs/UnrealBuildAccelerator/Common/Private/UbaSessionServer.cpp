@@ -1202,7 +1202,7 @@ namespace uba
 			}
 			#endif
 		}
-		else if (SearchPathForFile(m_logger, absoluteFile, fileName, workingDir, applicationDir))
+		else if (m_searchPathCache.SearchPathForFile(m_logger, absoluteFile, fileName, workingDir, applicationDir))
 		{
 
 			if (!absoluteFile.StartsWith(m_systemPath.data) || !IsKnownSystemFile(fileName.data))
@@ -1241,7 +1241,7 @@ namespace uba
 		if (!IsAbsolutePath(applicationName.data))
 		{
 			StringBuffer<> temp;
-			if (!SearchPathForFile(m_logger, temp, applicationName, workingDir, {}))
+			if (!m_searchPathCache.SearchPathForFile(m_logger, temp, applicationName, workingDir, {}))
 				return false;
 			applicationName.Clear().Append(temp);
 		}
@@ -1767,7 +1767,7 @@ namespace uba
 			if (!IsAbsolutePath(startInfo.application) && !Equals(startInfo.application, TC("speedtest")))
 			{
 				StringBuffer<> temp;
-				if (!SearchPathForFile(m_logger, temp, startInfo.applicationStr, startInfo.workingDirStr, {}))
+				if (!m_searchPathCache.SearchPathForFile(m_logger, temp, startInfo.applicationStr, startInfo.workingDirStr, {}))
 				{
 					// TODO: This should be seen as a failed process
 					m_logger.Error(TC("BAD PATH TO APPLICATION %s"), startInfo.application);

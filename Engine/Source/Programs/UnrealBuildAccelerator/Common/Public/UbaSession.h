@@ -93,6 +93,7 @@ namespace uba
 		LogWriter& GetLogWriter(); // LogWriter used by logger
 		WorkManager& GetWorkManager();
 		Trace& GetTrace(); // Trace written to be session
+		SearchPathCache& GetSearchPathCache();
 		const ApplicationRules* GetRules(const ProcessStartInfo& si); // Get application rules used for process
 		const tchar* GetTempPath(); // Path for temp files used for current session
 		const tchar* GetRootDir(); // Root dir for session files
@@ -386,6 +387,8 @@ namespace uba
 		u32 m_availableTempDirectoriesMax = 0;
 
 		DependencyCrawler m_dependencyCrawler;
+
+		SearchPathCache m_searchPathCache;
 
 		friend class ProcessImpl;
 		friend struct WrittenFile;

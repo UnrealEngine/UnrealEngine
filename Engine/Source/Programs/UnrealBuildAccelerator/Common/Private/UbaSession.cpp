@@ -1202,7 +1202,7 @@ namespace uba
 							shebang = shebang.Skip(13).Trim();
 						out.modules.clear();
 						out.isShebang = true;
-						if (!SearchPathForFile(m_logger, temp3.Clear(), shebang, StringView(applicationDir, u32(applicationDirEnd - applicationDir)), {}))
+						if (!m_searchPathCache.SearchPathForFile(m_logger, temp3.Clear(), shebang, StringView(applicationDir, u32(applicationDirEnd - applicationDir)), {}))
 							return m_logger.Error(TC("Failed to find binary for shebang %.*s"), shebang.count, shebang.data);
 						readFile.Close();
 						handledImports.clear();
@@ -1754,6 +1754,8 @@ namespace uba
 	LogWriter& Session::GetLogWriter() { return m_logger.m_writer; }
 	WorkManager& Session::GetWorkManager() { return m_workManager; }
 	Trace& Session::GetTrace() { return m_trace; }
+	SearchPathCache& Session::GetSearchPathCache() { return m_searchPathCache; } 
+
 
 	const ApplicationRules* Session::GetRules(const ProcessStartInfo& si)
 	{
@@ -2325,7 +2327,7 @@ namespace uba
 
 		if (!IsAbsolutePath(startInfo.application))
 		{
-			if (!SearchPathForFile(m_logger, outRealApplication.Clear(), ToView(startInfo.application), ToView(startInfo.workingDir), {}))
+			if (!m_searchPathCache.SearchPathForFile(m_logger, outRealApplication.Clear(), ToView(startInfo.application), ToView(startInfo.workingDir), {}))
 				return m_logger.Error(TC("Failed to find path to application %s"), startInfo.application);
 			startInfo.applicationStr = outRealApplication.data;
 			startInfo.application = startInfo.applicationStr.c_str();
