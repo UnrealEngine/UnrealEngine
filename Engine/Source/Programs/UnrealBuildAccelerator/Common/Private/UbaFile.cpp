@@ -511,7 +511,8 @@ namespace uba
 		return false;
 	}
 
-	bool SearchPathForFile(Logger& logger, StringBufferBase& out, StringView file, StringView workingDir, StringView applicationDir)
+	// 1=found, 0=not found, -1=hard error
+	static int InternalSearchPathForFile(Logger& logger, StringBufferBase& out, StringView file, StringView workingDir, StringView applicationDir)
 	{
 		UBA_ASSERT(!IsAbsolutePath(file));
 
@@ -543,23 +544,23 @@ namespace uba
 		{
 			fullPath.Append(applicationDir);
 			if (TestFileExists(TC("")))
-				return true;
+				return 1;
 		}
 
 		if (workingDir.count)
 		{
 			fullPath.Clear().Append(workingDir);
 			if (TestFileExists(TC("")))
-				return true;
+				return 1;
 		}
 
 		char varSeparator = IsWindows ? ';' : ':';
 		tchar buff[32 * 1024] = { 0 };
 		u32 len = GetEnvironmentVariableW(TC("PATH"), buff, sizeof_array(buff));
 		if (!len || len == sizeof_array(buff))
-			return logger.Error(TC("Failed to get PATH environment variable"));
+			{ logger.Error(TC("Failed to get PATH environment variable")); return -1; }
 		if (len >= sizeof_array(buff))
-			return logger.Error(TC("Failed to get PATH variable, buffer too small (need %u)"), len);
+			{ logger.Error(TC("Failed to get PATH variable, buffer too small (need %u)"), len); return -1; }
 
 		tchar* lastStart = buff;
 		tchar* it = buff;
@@ -576,11 +577,48 @@ namespace uba
 			{
 				fullPath.Clear().Append(lastStart, varLen);
 				if (TestFileExists(TC(" using PATH environment variable")))
-					return true;
+					return 1;
 			}
 			lastStart = ++it;
 		}
-		return false;
+		return 0;
+	}
+
+	bool SearchPathForFile(Logger& logger, StringBufferBase& out, StringView file, StringView workingDir, StringView applicationDir)
+	{
+		return InternalSearchPathForFile(logger, out, file, workingDir, applicationDir) == 1;
+	}
+
+	bool SearchPathCache::SearchPathForFile(Logger& logger, StringBufferBase& out, StringView file, StringView workingDir, StringView applicationDir)
+	{
+		UBA_ASSERT(!IsAbsolutePath(file));
+
+		TString cacheKey;
+		cacheKey.reserve(file.count + workingDir.count + applicationDir.count + 4);
+		cacheKey.append(file.data, file.count);
+		cacheKey.push_back(TC('\x1f'));
+		cacheKey.append(workingDir.data, workingDir.count);
+		cacheKey.push_back(TC('\x1f'));
+		cacheKey.append(applicationDir.data, applicationDir.count);
+
+		SCOPED_FUTEX_READ(m_lock, lock);
+		auto it = m_map.find(cacheKey);
+		if (it != m_map.end())
+		{
+			if (it->second.empty())
+				return false;
+			out.Append(it->second.c_str(), u32(it->second.size()));
+			return true;
+		}
+		lock.Leave();
+
+		int result = InternalSearchPathForFile(logger, out, file, workingDir, applicationDir);
+		if (result == -1)
+			return false; // don't cache hard errors
+
+		lock.Enter();
+		m_map.emplace(std::move(cacheKey), result == 1 ? out.ToString() : TString());
+		return result == 1;
 	}
 
 	FileHandle CreateFileW(const tchar* fileName, u32 desiredAccess, u32 shareMode, u32 createDisp, u32 flagsAndAttributes)
