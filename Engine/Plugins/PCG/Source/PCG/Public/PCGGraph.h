@@ -345,6 +345,9 @@ public:
 	UE_API UPCGGraph(const FObjectInitializer& ObjectInitializer);
 	/** ~Begin UObject interface */
 	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual void PostEditImport() override;
 	UE_API virtual bool IsEditorOnly() const override;
 	UE_API virtual bool NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const override;
 	UE_API virtual void Serialize(FArchive& Ar) override;
