@@ -382,9 +382,9 @@ namespace Private
 	}
 } // namespace Private
 
-void FModifierGroup::ForAllModifiers(TFunctionRef<bool(MeshPartition::UModifierComponent*)> InFunc) const
+void FModifierGroup::ForAllModifiers(TFunctionRef<bool(MeshPartition::UModifierComponent*)> InFunc, bool bSkipInvalidModifiers) const
 {
-	ForEachModifier_Internal(AllModifierPtrs(), InFunc);
+	ForEachModifier_Internal(AllModifierPtrs(), InFunc, bSkipInvalidModifiers);
 }
 
 void FModifierGroup::ForEachBase(TFunctionRef<bool(MeshPartition::UModifierComponent*)> InFunc) const
@@ -412,7 +412,7 @@ TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>> FModifierGroup::AllRes
 	return ModifierPtrs;
 }
 
-void FModifierGroup::ForEachModifier_Internal(TConstArrayView<TSoftObjectPtr<MeshPartition::UModifierComponent>> InModifierPtrs, TFunctionRef<bool(MeshPartition::UModifierComponent*)> InFunc) const
+void FModifierGroup::ForEachModifier_Internal(TConstArrayView<TSoftObjectPtr<MeshPartition::UModifierComponent>> InModifierPtrs, TFunctionRef<bool(MeshPartition::UModifierComponent*)> InFunc, bool bSkipInvalidModifiers) const
 {
 	check(IsInGameThread());
 	ensure(CurrentState >= EState::ModifiersResolved);
@@ -421,8 +421,9 @@ void FModifierGroup::ForEachModifier_Internal(TConstArrayView<TSoftObjectPtr<Mes
 	{
 		UModifierComponent* Modifier = ModifierPtr.Get();
 
-		if (!ensure(Modifier != nullptr))
+		if (Modifier == nullptr)
 		{
+			ensure(bSkipInvalidModifiers);
 			continue;
 		}
 
