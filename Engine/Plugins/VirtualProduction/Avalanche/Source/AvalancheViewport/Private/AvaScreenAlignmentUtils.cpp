@@ -292,6 +292,8 @@ namespace UE::AvaViewport::Private
 
 		float ScreenCenterCoordinate;
 
+		constexpr uint8 MaxIterations = 100;
+		uint8 Iterations = 0;
 		do
 		{
 			ActorWorldTransform.SetLocation(NewWorldCenter - ActorCenterLocationOffset);
@@ -322,8 +324,9 @@ namespace UE::AvaViewport::Private
 			AddToScreenAxis(InAxis, ScreenCoordinate, Distance, DistanceFromTarget);
 
 			NewWorldCenter = InCoordinateConverter->ViewportPositionToWorldPosition(ScreenCoordinate, Distance);
+			++Iterations;
 		}
-		while (!FMath::IsNearlyEqual(ScreenCenterCoordinate, InCoordinate, ValueTolerance));
+		while (!FMath::IsNearlyEqual(ScreenCenterCoordinate, InCoordinate, ValueTolerance) && Iterations < MaxIterations);
 
 		const FVector WorldCenterOffset = NewWorldCenter - InActorInfo.World.Center;
 
