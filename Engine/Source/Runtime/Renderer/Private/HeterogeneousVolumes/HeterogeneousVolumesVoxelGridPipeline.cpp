@@ -770,6 +770,7 @@ class FRasterizeBottomLevelFrustumGridCS : public FMeshMaterialShader
 		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 
 		OutEnvironment.SetDefine(TEXT("GET_PRIMITIVE_DATA_OVERRIDE"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_INSTANCE_CULLING"), 0);
 	}
 #if 0
 	void SetParameters(
@@ -1086,6 +1087,7 @@ class FRasterizeBottomLevelOrthoGridCS : public FMeshMaterialShader
 		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 
 		OutEnvironment.SetDefine(TEXT("GET_PRIMITIVE_DATA_OVERRIDE"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_INSTANCE_CULLING"), 0);
 	}
 #if 0
 	void SetParameters(
