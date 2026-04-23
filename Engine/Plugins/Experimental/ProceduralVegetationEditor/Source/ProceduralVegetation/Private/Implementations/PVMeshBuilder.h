@@ -58,6 +58,41 @@ struct FPVSkeletonNoiseEntry
 	int32 NoiseSeed = 0;
 };
 
+/** Per-generation ramp entry for FPVMeshBuilderParams::BranchGenerationRamps.
+ *  Default-constructed with a linear (0,0)→(1,1) curve so new array elements
+ *  are immediately usable without manual key setup. */
+USTRUCT()
+struct FPVGenerationRamp
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "NoCategory", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
+	FPVFloatRamp Ramp;
+
+	FPVGenerationRamp()
+	{
+		if (FRichCurve* RichCurve = Ramp.GetRichCurve())
+		{
+			RichCurve->Reset();
+			const FKeyHandle Handle0 = RichCurve->AddKey(0.0f, 0.0f);
+			const FKeyHandle Handle1 = RichCurve->AddKey(1.0f, 1.0f);
+			RichCurve->SetKeyInterpMode(Handle0, RCIM_Linear);
+			RichCurve->SetKeyInterpMode(Handle1, RCIM_Linear);
+		}
+	}
+};
+
+/** Per-generation scale entry for FPVMeshBuilderParams::BranchGenerationScales.
+ *  Default-constructed with Scale = 1.0 so new array elements are a no-op multiplier. */
+USTRUCT()
+struct FPVGenerationScale
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "NoCategory", meta=(ClampMin=0.0f, UIMin=0.0f, Tooltip="Uniform scale multiplier applied to branch radius for this generation."))
+	float Scale = 1.0f;
+};
+
 USTRUCT()
 struct FPVMeshBuilderParams
 {
@@ -196,6 +231,18 @@ struct FPVMeshBuilderParams
 			"Influence of the DaVinci branching rule on branch radii.\n\nAt 0 the existing radius distribution is unchanged. Higher values blend each branch radius toward a value derived from the cross-sectional area conservation law, producing more physically plausible branch tapering."
 		))
 	float DaVinciRuleStrength = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category="Branch Radius Settings", DisplayName="Branch Generation Ramps",
+		meta=(Tooltip=
+			"Per-generation ramp curves that remap branch radii within each generation.\n\nArray index 0 targets generation 1 (trunk), index 1 targets generation 2 (first lateral branches), etc. X axis: normalized radius within the generation (0 = thinnest, 1 = thickest). Y axis: output radius as a fraction of the generation maximum. The last entry also governs all higher generations with no dedicated entry. Applied after the DaVinci Rule, before Min Radius."
+		))
+	TArray<FPVGenerationRamp> BranchGenerationRamps;
+
+	UPROPERTY(EditAnywhere, Category="Branch Radius Settings", DisplayName="Branch Generation Scales",
+		meta=(Tooltip=
+			"Per-generation uniform scale multipliers applied to branch radius.\n\nArray index 0 targets generation 1 (trunk), index 1 targets generation 2 (first lateral branches), etc. The last entry also governs all higher generations with no dedicated entry."
+		))
+	TArray<FPVGenerationScale> BranchGenerationScales;
 
 	UPROPERTY(EditAnywhere, Category="Branch Radius Settings", DisplayName="Min Radius",
 		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip=
@@ -417,6 +464,10 @@ private:
 	                                    TArray<FLocalDynamicMeshData>& MeshesData);
 
 	static void ApplyDaVinciRule(FManagedArrayCollection& OutCollection, const FPVMeshBuilderParams& MeshBuilderParams);
+
+	static void ApplyBranchGenerationRamps(FManagedArrayCollection& OutCollection, const FPVMeshBuilderParams& MeshBuilderParams);
+
+	static void ApplyBranchGenerationScales(FManagedArrayCollection& OutCollection, const FPVMeshBuilderParams& MeshBuilderParams);
 
 	static void ApplyMinRadius(FManagedArrayCollection& OutCollection, const FPVMeshBuilderParams& MeshBuilderParams);
 };
