@@ -267,8 +267,7 @@ namespace UE::Audio::Insights
 #else
 	void FSoundPlotsWidgetView::OnAudioInsightsComponentTabSpawn()
 	{
-		const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
-		if (AudioInsightsComponent.IsValid() && AudioInsightsComponent->GetIsLiveSession())
+		if (IAudioInsightsModule::IsLiveSession())
 		{
 			GameState = EGameState::Running;
 		}
@@ -312,8 +311,7 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 		GameState = bIsTraceActive && !bIsPIEPaused ? EGameState::Running : EGameState::Paused;
 #else
-		const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
-		if (AudioInsightsComponent.IsValid() && AudioInsightsComponent->GetIsLiveSession())
+		if (IAudioInsightsModule::IsLiveSession())
 		{
 			GameState = EGameState::Running;
 		}
@@ -893,8 +891,7 @@ namespace UE::Audio::Insights
 		constexpr double RangeAlignmentOffset = 0.2;
 		RangeUpperBound = FinalCurrentTime - BeginTimestamp + TimestampsDiff - RangeAlignmentOffset;
 #else
-		const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
-		if (GameState == EGameState::ControlledByTimemarker || (AudioInsightsComponent.IsValid() && !AudioInsightsComponent->GetIsLiveSession()))
+		if (GameState == EGameState::ControlledByTimemarker || !IAudioInsightsModule::IsLiveSession())
 		{
 			CurrentRange = TRange<double>(CurrentTimestamp - FAudioInsightsTimingViewExtender::MaxPlottingHistorySeconds, CurrentTimestamp);
 			return CurrentRange;

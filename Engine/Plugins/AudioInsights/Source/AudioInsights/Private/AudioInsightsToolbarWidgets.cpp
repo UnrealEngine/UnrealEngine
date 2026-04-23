@@ -119,7 +119,7 @@ namespace UE::Audio::Insights
 			return PausedTimeMarker - BeginTimestamp;
 		}
 
-		if (!IAudioInsightsModule::IsLiveMonitoringSession())
+		if (!IAudioInsightsModule::IsLiveSession())
 		{
 			return 0.0;
 		}
@@ -177,7 +177,7 @@ namespace UE::Audio::Insights
 			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
 			.IsEnabled_Lambda([]()
 			{
-				return IAudioInsightsModule::IsLiveMonitoringSession();
+				return IAudioInsightsModule::IsLiveSession();
 			})
 			.ToolTipText_Lambda([this]()
 			{
@@ -227,7 +227,7 @@ namespace UE::Audio::Insights
 			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
 			.IsEnabled_Lambda([]()
 			{
-				return IAudioInsightsModule::IsLiveMonitoringSession();
+				return IAudioInsightsModule::IsLiveSession();
 			})
 			.ToolTipText_Lambda([this]()
 			{
@@ -268,7 +268,7 @@ namespace UE::Audio::Insights
 			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
 			.IsEnabled_Lambda([]()
 			{
-				return IAudioInsightsModule::IsLiveMonitoringSession();
+				return IAudioInsightsModule::IsLiveSession();
 			})
 			.ToolTipText(ResumeCacheTooltipText)
 			.OnClicked_Lambda([]()
@@ -305,7 +305,7 @@ namespace UE::Audio::Insights
 			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
 			.Visibility_Lambda([]()
 			{
-				return IAudioInsightsModule::IsLiveMonitoringSession() ? EVisibility::Visible : EVisibility::Collapsed;
+				return IAudioInsightsModule::IsLiveSession() ? EVisibility::Visible : EVisibility::Collapsed;
 			})
 			.ToolTipText_Lambda([this]()
 			{
@@ -426,7 +426,7 @@ namespace UE::Audio::Insights
 
 		const auto CacheStatsVisibilityLambda = []()
 		{
-			if (!IAudioInsightsModule::IsLiveMonitoringSession())
+			if (!IAudioInsightsModule::IsLiveSession())
 			{
 				return EVisibility::Collapsed;
 			}
@@ -575,7 +575,7 @@ namespace UE::Audio::Insights
 					{
 						if (bTimelineAutoScroll && !bIsPaused)
 						{
-							if (!IAudioInsightsModule::IsLiveMonitoringSession())
+							if (!IAudioInsightsModule::IsLiveSession())
 							{
 								const double TraceDuration = IAudioInsightsModule::GetChecked().GetTimingViewExtender().GetCurrentTraceDurationSeconds();
 								return TRange<double>(0.0, FMath::Max(TraceDuration, 1.0));
@@ -593,7 +593,7 @@ namespace UE::Audio::Insights
 					})
 					.ClampRange_Lambda([this]() -> TRange<double>
 					{
-						if (!IAudioInsightsModule::IsLiveMonitoringSession())
+						if (!IAudioInsightsModule::IsLiveSession())
 						{
 							const double TraceDuration = IAudioInsightsModule::GetChecked().GetTimingViewExtender().GetCurrentTraceDurationSeconds();
 							return TRange<double>(0.0, FMath::Max(TraceDuration, 1.0));
@@ -636,7 +636,7 @@ namespace UE::Audio::Insights
 
 		FMenuBuilder MenuBuilder(false /*bShouldCloseWindowAfterMenuSelection*/, TSharedPtr<FUICommandList>());
 
-		if (IAudioInsightsModule::IsLiveMonitoringSession())
+		if (IAudioInsightsModule::IsLiveSession())
 		{
 			MenuBuilder.BeginSection("AudioInsightsToolbarSettingActions", CacheSettingsHeaderText);
 			{

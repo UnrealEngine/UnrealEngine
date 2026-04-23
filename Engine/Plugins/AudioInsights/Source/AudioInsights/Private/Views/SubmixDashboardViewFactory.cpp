@@ -135,8 +135,7 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 						return SubmixProvider && SubmixProvider->GetMessageCacheAndProcessingStatus() == ECacheAndProcess::Latest;
 #else
-						const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
-						return AudioInsightsComponent.IsValid() && AudioInsightsComponent->GetIsLiveSession();
+						return IAudioInsightsModule::IsLiveSession();
 #endif // WITH_EDITOR
 					})
 					.IsChecked_Lambda([this, InRowData]()
@@ -156,7 +155,7 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 						if (SubmixProvider->GetMessageCacheAndProcessingStatus() == ECacheAndProcess::Latest)
 #else
-						if (AudioInsightsComponent->GetIsLiveSession())
+						if (IAudioInsightsModule::IsLiveSession())
 #endif // WITH_EDITOR
 						{
 							return CheckedSubmixes.Contains(SubmixDashboardEntry.SubmixId) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
