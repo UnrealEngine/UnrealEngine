@@ -1031,7 +1031,7 @@ void UpdateDynamicsStep(
 
 	// Time-corrected Verlet: scale the implicit velocity by dt_current / dt_prev
 	const float DtRatio =
-		(SimulationState.PrevStepTime > KINDA_SMALL_NUMBER) ? (DeltaTime / SimulationState.PrevStepTime) : 1.0f;
+		(SimulationState.PrevStepTime > SMALL_NUMBER) ? (DeltaTime / SimulationState.PrevStepTime) : 1.0f;
 
 	// These array sizes are invariant across this step; hoist so the compiler sees that.
 	const int32 NumParticles           = SimulationState.Particles.Num();
@@ -1230,18 +1230,38 @@ void Simulate(
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigParticleSimulation_Simulate);
 
-	if (SolverSettings.MaxNumSteps < 1)
+	if (SolverSettings.MaxNumSteps < 1 || SolverSettings.MaxTimeStep <= SMALL_NUMBER)
 	{
+		// Solver is effectively disabled (e.g. for debugging). StepShapeCollection is what would
+		// otherwise advance Collider.TM / Confiner.TM to TargetTM via substep interpolation, so
+		// snap them here so debug visualization reads the latest hierarchy-driven positions rather
+		// than stale blends from the previous successful step. Real pass-through would never reach
+		// this stage, so we're not introducing real cost by doing this.
+		for (FShapeCollection& Collider : SimulationState.Colliders)
+		{
+			Collider.TM = Collider.TargetTM;
+		}
+		for (FShapeCollection& Confiner : SimulationState.Confiners)
+		{
+			Confiner.TM = Confiner.TargetTM;
+		}
 		return;
 	}
 
-	int32 NumSteps = FMath::TruncToInt(DeltaTime / FMath::Max(SolverSettings.MaxTimeStep, KINDA_SMALL_NUMBER));
-	NumSteps = FMath::Clamp(NumSteps + 1, 1, SolverSettings.MaxNumSteps);
+	const float MaxStep = FMath::Max(SolverSettings.MaxTimeStep, SMALL_NUMBER);
+	const int32 NumSteps = FMath::Clamp(FMath::CeilToInt(DeltaTime / MaxStep), 1, SolverSettings.MaxNumSteps);
 
-	float StepTime = DeltaTime / NumSteps; // Safe as we clamp above
+	// When MaxNumSteps clamped NumSteps down, DeltaTime / NumSteps may exceed MaxStep. Capping
+	// here means the simulation runs slow (sim time advances by NumSteps * MaxStep < DeltaTime)
+	// rather than taking a too-large step that would explode.
+	const float StepTime = FMath::Min(DeltaTime / NumSteps, MaxStep);
 	for (int32 StepIndex = 0; StepIndex != NumSteps; ++StepIndex)
 	{
 		UpdateDynamicsStep(SimulationState, SolverSettings, SimulationSpaceForces, StepTime, StepIndex, NumSteps);
+		// Must be set inside the loop: UpdateDynamicsStep reads PrevStepTime to scale the implicit
+		// Verlet velocity. Substeps 1..N-1 of this call need it to equal the preceding substep's
+		// StepTime (so DtRatio = 1 and no correction is applied). Hoisting out would leave them
+		// reading the previous Simulate call's PrevStepTime, mis-scaling the Verlet velocity.
 		SimulationState.PrevStepTime = StepTime;
 	}
 }

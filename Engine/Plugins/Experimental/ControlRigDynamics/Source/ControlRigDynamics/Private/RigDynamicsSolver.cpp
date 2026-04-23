@@ -9,6 +9,14 @@
 #include "Units/RigUnitContext.h"
 #include "RigVMCore/RigVMExecuteContext.h"
 
+TAutoConsoleVariable<float> CVarControlRigDynamicsMaxTimeStepOverride(
+	TEXT("ControlRig.Dynamics.MaxTimeStepOverride"), -1,
+	TEXT("-1 disables the override, so the max timestep authored in the simulation settings will be used. A +ve value is used to specify the maximum timestep."));
+
+TAutoConsoleVariable<int> CVarControlRigDynamicsMaxNumStepsOverride(
+	TEXT("ControlRig.Dynamics.MaxNumStepsOverride"), -1,
+	TEXT("-1 disables the override, so the max number of steps authored in the simulation settings will be used. A +ve value is used to specify the maximum number of timesteps."));
+
 //======================================================================================================================
 FRigDynamicsSolver::FRigDynamicsSolver(const FName InOwnerName) : OwnerName(InOwnerName)
 {
@@ -993,6 +1001,7 @@ void FRigDynamicsSolver::StepSimulation(
 	const FRigDynamicsSolverComponent& SolverComponent,
 	const AActor*                      OwningActorPtr,
 	const float                        DeltaTimeOverride,
+	const float                        SimulationSpaceDeltaTimeOverride,
 	const float                        Alpha,
 	const bool                         bTrackVelocitiesDuringPassThrough)
 {
@@ -1006,6 +1015,12 @@ void FRigDynamicsSolver::StepSimulation(
 	else if (DeltaTimeOverride < 0.0f)
 	{
 		DeltaTime = 0.0f;
+	}
+
+	float SimulationSpaceDeltaTime = DeltaTime;
+	if (SimulationSpaceDeltaTimeOverride > 0.0f)
+	{
+		SimulationSpaceDeltaTime = SimulationSpaceDeltaTimeOverride;
 	}
 
 	// Pass-through when alpha is zero: bypass the full simulation
@@ -1026,7 +1041,7 @@ void FRigDynamicsSolver::StepSimulation(
 					Instantiate(ExecuteContext, Hierarchy, SolverComponent);
 				}
 				UpdateSimulationSpaceStateTransforms(
-					ExecuteContext, Hierarchy, SolverComponent, DeltaTime, SimulationSpaceState);
+					ExecuteContext, Hierarchy, SolverComponent, SimulationSpaceDeltaTime, SimulationSpaceState);
 				SimulationSpaceMotion = SimulationSpaceState.CalculateMotion(
 					SolverComponent.SimulationSpaceSettings, SolverComponent.DragSettings,
 					ExecuteContext.GetAbsoluteTime());
@@ -1065,7 +1080,8 @@ void FRigDynamicsSolver::StepSimulation(
 		bNeedToResetPose = false;
 	}
 
-	UpdateSimulationSpaceStateTransforms(ExecuteContext, Hierarchy, SolverComponent, DeltaTime, SimulationSpaceState);
+	UpdateSimulationSpaceStateTransforms(
+		ExecuteContext, Hierarchy, SolverComponent, SimulationSpaceDeltaTime, SimulationSpaceState);
 
 	SimulationSpaceMotion = SimulationSpaceState.CalculateMotion(
 		SolverComponent.SimulationSpaceSettings, SolverComponent.DragSettings,
@@ -1076,8 +1092,10 @@ void FRigDynamicsSolver::StepSimulation(
 	ParticleSolverSettings.Gravity = SimulationSpaceState.ConvertWorldVectorToSimSpace(SolverSettings.Gravity);
 	ParticleSolverSettings.NumIterations = SolverSettings.NumIterations;
 	ParticleSolverSettings.NumConstraintSubIterations = SolverSettings.NumConstraintSubIterations;
-	ParticleSolverSettings.MaxTimeStep = SolverSettings.MaxTimeStep;
-	ParticleSolverSettings.MaxNumSteps = SolverSettings.MaxNumSteps;
+	ParticleSolverSettings.MaxTimeStep = CVarControlRigDynamicsMaxTimeStepOverride.GetValueOnAnyThread() < 0
+		? SolverSettings.MaxTimeStep : CVarControlRigDynamicsMaxTimeStepOverride.GetValueOnAnyThread();
+	ParticleSolverSettings.MaxNumSteps = CVarControlRigDynamicsMaxNumStepsOverride.GetValueOnAnyThread() < 0
+		? SolverSettings.MaxNumSteps : CVarControlRigDynamicsMaxNumStepsOverride.GetValueOnAnyThread();
 
 	if (DeltaTime > 0.0f)
 	{
@@ -1105,5 +1123,6 @@ void FRigDynamicsSolver::StepSimulation(
 		}
 	}
 
+	// Always do a read back, even if DeltaTime is zero
 	UpdatePostDynamics(Hierarchy, SolverComponent, Alpha);
 }

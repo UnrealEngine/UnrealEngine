@@ -8,6 +8,40 @@
 
 #include "Math/Color.h"
 
+TAutoConsoleVariable<int> CVarControlRigDynamicsShowParticlesOverride(
+	TEXT("ControlRig.Dynamics.ShowParticlesOverride"), -1,
+	TEXT("Whether to draw particles (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
+
+TAutoConsoleVariable<int> CVarControlRigDynamicsShowCollidersOverride(
+	TEXT("ControlRig.Dynamics.ShowCollidersOverride"), -1,
+	TEXT("Whether to draw colliders (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
+
+TAutoConsoleVariable<int> CVarControlRigDynamicsShowConfinersOverride(
+	TEXT("ControlRig.Dynamics.ShowConfinersOverride"), -1,
+	TEXT("Whether to draw confiners (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
+
+TAutoConsoleVariable<int> CVarControlRigDynamicsShowSkeletalConstraintsOverride(
+	TEXT("ControlRig.Dynamics.ShowSkeletalConstraintsOverride"), -1,
+	TEXT("Whether to draw skeletal distance constraints (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
+
+TAutoConsoleVariable<int> CVarControlRigDynamicsShowHardConstraintsOverride(
+	TEXT("ControlRig.Dynamics.ShowHardConstraintsOverride"), -1,
+	TEXT("Whether to draw hard distance constraints (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
+
+TAutoConsoleVariable<int> CVarControlRigDynamicsShowSoftConstraintsOverride(
+	TEXT("ControlRig.Dynamics.ShowSoftConstraintsOverride"), -1,
+	TEXT("Whether to draw soft distance constraints (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
+
+TAutoConsoleVariable<int> CVarControlRigDynamicsShowAngleLimitsOverride(
+	TEXT("ControlRig.Dynamics.ShowAngleLimitsOverride"), -1,
+	TEXT("Whether to draw per-particle angle limits (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
+
+inline bool GetControlRigDynamicsShow(const bool SettingsValue, const TAutoConsoleVariable<int>& CVar)
+{
+	const int32 ShowOverride = CVar.GetValueOnAnyThread();
+	return ShowOverride < 0 ? SettingsValue : (ShowOverride != 0);
+}
+
 namespace RigDynamicsSolverDraw
 {
 	const FLinearColor SimulatedParticleColor = FColor::Yellow;
@@ -181,7 +215,7 @@ void FRigDynamicsSolver::Draw(
 	}
 
 	// Draw colliders at their current positions, converting from simulation space to component space
-	if (VisualizationSettings.bShowColliders)
+	if (GetControlRigDynamicsShow(VisualizationSettings.bShowColliders, CVarControlRigDynamicsShowCollidersOverride))
 	{
 		for (const RigParticleSimulation::FShapeCollection& Collider : SimulationState.Colliders)
 		{
@@ -230,7 +264,7 @@ void FRigDynamicsSolver::Draw(
 
 	// Draw confiners. Shape layout mirrors colliders; the distinct colour marks them as
 	// containment volumes (particles are pushed inside them rather than outside).
-	if (VisualizationSettings.bShowConfiners)
+	if (GetControlRigDynamicsShow(VisualizationSettings.bShowConfiners, CVarControlRigDynamicsShowConfinersOverride))
 	{
 		for (const RigParticleSimulation::FShapeCollection& Confiner : SimulationState.Confiners)
 		{
@@ -278,26 +312,30 @@ void FRigDynamicsSolver::Draw(
 	}
 
 	// Distance constraints (skeletal/hard/soft).
-	if (VisualizationSettings.bShowSkeletalConstraints)
+	if (GetControlRigDynamicsShow(
+		VisualizationSettings.bShowSkeletalConstraints, CVarControlRigDynamicsShowSkeletalConstraintsOverride))
 	{
 		RigDynamicsSolverDraw::DrawConstraintSet(
-			DI, SimulationState, SimulationSpaceState, SimulationState.SkeletalConstraintInfos, 
+			DI, SimulationState, SimulationSpaceState, SimulationState.SkeletalConstraintInfos,
 			SimulationState.SkeletalConstraints, VisualizationSettings.LineThickness);
 	}
-	if (VisualizationSettings.bShowHardConstraints)
+	if (GetControlRigDynamicsShow(
+		VisualizationSettings.bShowHardConstraints, CVarControlRigDynamicsShowHardConstraintsOverride))
 	{
 		RigDynamicsSolverDraw::DrawConstraintSet(
-			DI, SimulationState, SimulationSpaceState, SimulationState.HardDistanceConstraintInfos, 
+			DI, SimulationState, SimulationSpaceState, SimulationState.HardDistanceConstraintInfos,
 			SimulationState.HardDistanceConstraints, VisualizationSettings.LineThickness);
 	}
-	if (VisualizationSettings.bShowSoftConstraints)
+	if (GetControlRigDynamicsShow(
+		VisualizationSettings.bShowSoftConstraints, CVarControlRigDynamicsShowSoftConstraintsOverride))
 	{
 		RigDynamicsSolverDraw::DrawConstraintSet(
 			DI, SimulationState, SimulationSpaceState, SimulationState.SoftDistanceConstraintInfos,
 			SimulationState.SoftDistanceConstraints, VisualizationSettings.LineThickness);
 	}
 
-	if (VisualizationSettings.bShowAngleLimits)
+	if (GetControlRigDynamicsShow(
+		VisualizationSettings.bShowAngleLimits, CVarControlRigDynamicsShowAngleLimitsOverride))
 	{
 		const int32 NumParticles = SimulationState.Particles.Num();
 		for (int32 Index = 0; Index < NumParticles; ++Index)
@@ -332,7 +370,7 @@ void FRigDynamicsSolver::Draw(
 		}
 	}
 
-	if (VisualizationSettings.bShowParticles)
+	if (GetControlRigDynamicsShow(VisualizationSettings.bShowParticles, CVarControlRigDynamicsShowParticlesOverride))
 	{
 		const int32 NumParticles = SimulationState.Particles.Num();
 		for (int32 Index = 0; Index != NumParticles; ++Index)
