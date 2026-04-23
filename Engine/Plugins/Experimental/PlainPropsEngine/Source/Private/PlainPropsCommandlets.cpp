@@ -140,11 +140,17 @@ static TArray<UObject*> LoadObjects(FStringView Params)
 	TArray<UObject*> Objects;
 
 	// E.g.
-	// -load=/BRRoot/BRRoot.BRRoot,/Game/Maps/FrontEnd
-	// -load=maps
-	// -load=all
+	// -assets=/BRRoot/BRRoot.BRRoot,/Game/Maps/FrontEnd
+	// -assets=maps
+	// -assets=all
 
-	if (int32 Index = Params.Find(TEXT("-load=")); Index == INDEX_NONE)
+	if (int32 Index = Params.Find(TEXT("-load=")); Index != INDEX_NONE)
+	{
+		check(!TEXT("'-load=...' is now '-assets=...'"));
+		return Objects;
+	}
+
+	if (int32 Index = Params.Find(TEXT("-assets=")); Index == INDEX_NONE)
 	{
 		return Objects;
 	}
