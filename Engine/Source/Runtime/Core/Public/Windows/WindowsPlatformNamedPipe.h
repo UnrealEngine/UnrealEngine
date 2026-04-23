@@ -41,9 +41,10 @@ public:
 
 private:
 
+	void LogInternals(const char* Context) const;
+
 	void*		Pipe;
 	Windows::OVERLAPPED	Overlapped;
-	double		LastWaitingTime;
 	bool		bUseOverlapped : 1;
 	bool		bIsServer : 1;
 
