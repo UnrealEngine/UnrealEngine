@@ -195,6 +195,163 @@ struct FNiagaraExt_UserVariables
 * 3. Values: The current values of properties and module inputs. Changes frequently. 
 */
 
+//////////////////////////////////////////////////////////////////////////
+// Diagnostics Layer - Compile state and stack issues.
+
+/** Mirror of ENiagaraScriptCompileStatus for external/AI use. */
+UENUM(BlueprintType)
+enum class ENiagaraExt_ScriptCompileStatus : uint8
+{
+	Unknown,
+	Dirty,
+	Error,
+	UpToDate,
+	BeingCreated,
+	UpToDateWithWarnings,
+	ComputeUpToDateWithWarnings,
+};
+
+/** Mirror of FNiagaraCompileEventSeverity for external/AI use. */
+UENUM(BlueprintType)
+enum class ENiagaraExt_CompileEventSeverity : uint8
+{
+	Log,
+	Display,
+	Warning,
+	Error,
+};
+
+/** Mirror of EStackIssueSeverity for external/AI use. */
+UENUM(BlueprintType)
+enum class ENiagaraExt_StackIssueSeverity : uint8
+{
+	Error,
+	Warning,
+	Info,
+	None,
+};
+
+/** Mirror of EStackIssueFixStyle for external/AI use. */
+UENUM(BlueprintType)
+enum class ENiagaraExt_StackIssueFixStyle : uint8
+{
+	Fix,
+	Link,
+};
+
+/** A single compile event produced during Niagara script translation/compilation. */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_CompileEvent
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Compile")
+	ENiagaraExt_CompileEventSeverity Severity = ENiagaraExt_CompileEventSeverity::Log;
+
+	/** The compile event message. */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Compile")
+	FString Message;
+
+	/** Optional short description for the event. */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Compile")
+	FString ShortDescription;
+
+	/** Guid of the node that produced this event (may be zero if not associated with a node). */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Compile")
+	FGuid NodeGuid;
+
+	/** Guid of the pin that produced this event (may be zero). */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Compile")
+	FGuid PinGuid;
+
+	/**
+	 * True if this event originated on a dependency script and propagated to this one, rather
+	 * than being raised directly by this script's own compile. When true, the fix for the
+	 * underlying problem is typically in a different script — inspect the referenced scripts
+	 * before editing this one.
+	 */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Compile")
+	bool bFromScriptDependency = false;
+};
+
+/**
+ * Compile information for a single script (e.g. SystemSpawn, EmitterUpdate, etc.) within a Niagara System.
+ */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_ScriptCompileInfo
+{
+	GENERATED_BODY()
+
+	/** Name of the emitter that owns this script, or NAME_None for system-level scripts. */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Compile")
+	FName EmitterName;
+
+	/**
+	 * Script role name from ENiagaraScriptUsage (e.g. SystemSpawnScript, ParticleUpdateScript).
+	 * Matches the ScriptName carried on FNiagaraExt_StackIssue::Location so compile events and
+	 * stack issues can be cross-referenced by script. NAME_None if the usage could not be named.
+	 */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Compile")
+	FName ScriptName;
+
+	/** Last known compile status of this script. */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Compile")
+	ENiagaraExt_ScriptCompileStatus LastCompileStatus = ENiagaraExt_ScriptCompileStatus::Unknown;
+
+	/** Error message string from the last compile attempt (empty if no error). */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Compile")
+	FString ErrorSummary;
+
+	/** All compile events (errors, warnings, log messages) from the last compile of this script. */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Compile")
+	TArray<FNiagaraExt_CompileEvent> CompileEvents;
+};
+
+/**
+ * Aggregate compile state for a Niagara System, including per-script breakdown.
+ * bIsCompiling and bIsStale may both be true simultaneously when a compile is in flight.
+ * When bIsCompiling is true, the returned data reflects the last completed compile and may be stale.
+ */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_SystemCompileState
+{
+	GENERATED_BODY()
+
+	/** Aggregate compile status across all scripts (worst-case union). */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Compile")
+	ENiagaraExt_ScriptCompileStatus AggregateStatus = ENiagaraExt_ScriptCompileStatus::Unknown;
+
+	/** True if the system currently has active or pending compile requests. */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Compile")
+	bool bIsCompiling = false;
+
+	/** True if bIsCompiling is true or any per-script status is Dirty. */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Compile")
+	bool bIsStale = false;
+
+	/** True if any script status is Error or any CompileEvent has Severity == Error. */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Compile")
+	bool bHasErrors = false;
+
+	/** True if any CompileEvent has Severity == Warning. */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Compile")
+	bool bHasWarnings = false;
+
+	/**
+	 * Per-script compile info. Order: SystemSpawn, SystemUpdate, then each emitter's scripts
+	 * in handle order (ParticleSpawn, ParticleUpdate, ParticleGPUCompute, event handlers,
+	 * simulation stages — whatever the emitter has). EmitterSpawn/EmitterUpdate scripts are
+	 * intentionally omitted because their bodies are inlined into SystemSpawn/SystemUpdate at
+	 * compile time and they never carry their own compile status; any errors from their
+	 * contents appear on the corresponding system-level script.
+	 */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Compile")
+	TArray<FNiagaraExt_ScriptCompileInfo> Scripts;
+};
+
+// Note: FNiagaraExt_StackIssueFix, FNiagaraExt_StackIssue, and FNiagaraExt_StackIssues are declared
+// after FNiagaraExt_StackItemReference below (they reference it as a UPROPERTY field type).
+
 /** Schema describing a Niagara System asset's top level properties. */
 USTRUCT(BlueprintInternalUseOnly)
 struct FNiagaraExt_SystemSchema
@@ -634,6 +791,139 @@ private:
 	mutable TWeakObjectPtr<UNiagaraStackFunctionInput> CachedInput = nullptr;
 };
 
+//////////////////////////////////////////////////////////////////////////
+// Diagnostics Layer (Stack) - declared here because they reference FNiagaraExt_StackItemReference.
+
+/**
+ * A single auto-fix action associated with a stack issue.
+ * Style == Fix means the action can be applied programmatically via ApplyStackIssueFix.
+ * Style == Link is a navigation hint for a human user (e.g. "open this asset") and cannot
+ * be triggered by tool calls; ApplyStackIssueFix will refuse and return bApplied == false.
+ */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_StackIssueFix
+{
+	GENERATED_BODY()
+
+	/** Unique identifier for this fix, used as the FixId parameter in ApplyStackIssueFix. */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Stack")
+	FString FixId;
+
+	/** Human-readable description of what this fix does. */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Stack")
+	FString Description;
+
+	/**
+	 * Fix = can be applied programmatically via ApplyStackIssueFix. You should prefer acting on
+	 *     Fix-style entries yourself rather than surfacing them to a human.
+	 * Link = navigation hint intended for a human user. Cannot be applied by tool calls —
+	 *     ApplyStackIssueFix will reject Link-style fixes.
+	 */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Stack")
+	ENiagaraExt_StackIssueFixStyle Style = ENiagaraExt_StackIssueFixStyle::Fix;
+};
+
+/**
+ * A single warning or error issue on a Niagara stack entry, as reported by the stack validator.
+ * Location and StackDisplayPath help the AI identify where the issue is in the stack.
+ */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_StackIssue
+{
+	GENERATED_BODY()
+
+	/** Unique identifier for this issue, used as the IssueId parameter in ApplyStackIssueFix. */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Stack")
+	FString IssueId;
+
+	/** Severity of this issue. */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Stack")
+	ENiagaraExt_StackIssueSeverity Severity = ENiagaraExt_StackIssueSeverity::None;
+
+	/** Short description of the issue (e.g. "Missing required input"). */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Stack")
+	FString ShortDescription;
+
+	/** Detailed description of the issue with context. */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Stack")
+	FString LongDescription;
+
+	/** True if the user is able to dismiss this issue in the UI. */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Stack")
+	bool bCanBeDismissed = false;
+
+	/** True if this issue has been dismissed by the user and is hidden in the UI. */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Stack")
+	bool bIsDismissed = false;
+
+	/**
+	 * Structured reference to the emitter/script/module that owns this issue.
+	 * EmitterName, ScriptName, and ModuleName may be NAME_None if the issue is above that level.
+	 */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Stack")
+	FNiagaraExt_StackItemReference Location;
+
+	/**
+	 * Human-readable breadcrumb path from the stack root to the entry that owns this issue,
+	 * joined with '/'. Example: "FireEmitter/ParticleUpdate/AddVelocity".
+	 */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Stack")
+	FString StackDisplayPath;
+
+	/** Available auto-fix actions for this issue. May be empty. */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Stack")
+	TArray<FNiagaraExt_StackIssueFix> Fixes;
+};
+
+/**
+ * Container for all stack issues across a Niagara System.
+ * Counter invariant: NumErrors + NumWarnings + NumInfos <= Issues.Num()
+ * (issues with Severity == None are not counted in any counter).
+ */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_StackIssues
+{
+	GENERATED_BODY()
+
+	/** Count of issues with Severity == Error. */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Stack")
+	int32 NumErrors = 0;
+
+	/** Count of issues with Severity == Warning. */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Stack")
+	int32 NumWarnings = 0;
+
+	/** Count of issues with Severity == Info. */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Stack")
+	int32 NumInfos = 0;
+
+	/** All stack issues across the system (both dismissed and undismissed). */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Stack")
+	TArray<FNiagaraExt_StackIssue> Issues;
+};
+
+/** Return value for ApplyStackIssueFix: bApplied + AppliedFixDescription report what ran. */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_ApplyStackIssueFixResult
+{
+	GENERATED_BODY()
+
+	/**
+	 * True if the fix delegate executed. False on any error path (system null, IssueId or FixId
+	 * not found, ambiguous match, Link-style fix, or unbound delegate). When false, inspect the
+	 * toolset context's error list for the specific reason.
+	 */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Stack")
+	bool bApplied = false;
+
+	/**
+	 * Human-readable description of the fix that ran, copied from FNiagaraExt_StackIssueFix::Description.
+	 * Empty when bApplied is false.
+	 */
+	UPROPERTY(EditAnywhere, Category="Diagnostics|Stack")
+	FString AppliedFixDescription;
+};
+
 USTRUCT(BlueprintInternalUseOnly)
 struct FNiagaraExternalEditContext
 {
@@ -644,9 +934,17 @@ struct FNiagaraExternalEditContext
 
 	FNiagaraExternalEditContext() = default;
 	UE_API FNiagaraExternalEditContext(UNiagaraSystem* InSystem);
-	UE_API FNiagaraExternalEditContext(const FNiagaraExt_StackItemReference& ItemRef); 
+	UE_API FNiagaraExternalEditContext(const FNiagaraExt_StackItemReference& ItemRef);
 		UNiagaraSystem* GetSystem();
 	TSharedPtr<FNiagaraSystemViewModel> GetSystemViewModel();
+
+	/**
+	 * Returns a lazily-created non-data-only VM for diagnostic reads (stack issues). Distinct from
+	 * the primary SystemViewModel because data-only VMs intentionally clear their stack-issue arrays.
+	 * The two VMs coexist for the context's lifetime so items resolved through the primary VM
+	 * (e.g. cached UNiagaraStackModuleItem pointers on FNiagaraExt_StackItemReference) remain valid.
+	 */
+	UE_API TSharedPtr<FNiagaraSystemViewModel> GetDiagnosticsSystemViewModel();
 
 	TSet<TSubclassOf<UNiagaraRendererProperties>> UsedRenderers;
 	TSet<TSubclassOf<UNiagaraDataInterface>> UsedDataInterfaces;
@@ -663,9 +961,10 @@ struct FNiagaraExternalEditContext
 	bool CheckSystem(const UNiagaraSystem* System);
 	bool CheckScriptAsset(const UNiagaraScript* ScriptAsset);
 	
-private:	
+private:
 
 	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel;
+	TSharedPtr<FNiagaraSystemViewModel> DiagnosticsSystemViewModel;
 };
 
 /** A complete set of information about a Niagara System. */
@@ -754,6 +1053,48 @@ public:
 	UE_API static void GetRendererData(const FNiagaraExt_StackItemReference& RendererRef, FNiagaraExt_RendererData& OutData, FNiagaraExternalEditContext& Context);
 	UE_API static void GetStackInputData(const FNiagaraExt_StackItemReference& StackInputRef, FNiagaraExt_StackInputValue& OutData, FNiagaraExternalEditContext& Context);
 
+	// Diagnostics Layer - Read compile state and stack issues.
+
+	/**
+	 * Reads the aggregate and per-script compile state of a Niagara System without triggering a
+	 * recompile. When bIsCompiling is true in OutState, the data reflects the last completed compile.
+	 * Never blocks or flushes compile requests.
+	 */
+	UE_API static void GetSystemCompileState(
+		UNiagaraSystem* System,
+		FNiagaraExt_SystemCompileState& OutState,
+		FNiagaraExternalEditContext& Context);
+
+	/**
+	 * Collects all stack issues (errors, warnings, info) from the system and emitter stacks.
+	 * Includes dismissed issues.
+	 *
+	 * Preconditions: System is non-null and no compile is in flight. Errors on Context if either
+	 * precondition is violated.
+	 */
+	UE_API static void GetStackIssues(
+		UNiagaraSystem* System,
+		FNiagaraExt_StackIssues& OutIssues,
+		FNiagaraExternalEditContext& Context);
+
+	/**
+	 * Re-locates a live stack issue/fix pair by IssueId+FixId and executes the Fix-style delegate
+	 * inside a scoped transaction.
+	 *
+	 * Preconditions: System is non-null and no compile is in flight. Errors on Context (without
+	 * applying) if either precondition is violated, if IssueId is not found, if FixId is not
+	 * found, if the pair is ambiguous, or if the fix style is Link.
+	 *
+	 * Fills OutResult.bApplied and OutResult.AppliedFixDescription on success.
+	 */
+	UE_API static void ApplyStackIssueFix(
+		UNiagaraSystem* System,
+		const FString& IssueId,
+		const FString& FixId,
+		FNiagaraExt_ApplyStackIssueFixResult& OutResult,
+		FNiagaraExternalEditContext& Context);
+
+	// Diagnostics Layer END
 
 	//Edit Operations
 	UE_API static void AddUserVariable(UNiagaraSystem* System, const FNiagaraExt_UserVariable& Variable, FNiagaraExternalEditContext& Context);
@@ -780,6 +1121,17 @@ public:
 private:
 	static void GetEmitterDataInternal(UNiagaraSystem* System, FNiagaraEmitterHandle& Emitter, FNiagaraExt_EmitterData& OutData, FNiagaraExternalEditContext& Context);
 	static void GetRendererDataInternal(FNiagaraEmitterHandle& Emitter, UNiagaraRendererProperties* Renderer, FNiagaraExt_RendererData& OutData, FNiagaraExternalEditContext& Context);
+
+	/** Enumerates all compilable scripts in the system in canonical order and populates OutScripts. */
+	static void EnumerateSystemScripts(
+		UNiagaraSystem* System,
+		TArray<FNiagaraExt_ScriptCompileInfo>& OutScripts);
+
+	/** Walks all stack view models and collects issues into OutIssues, including dismissed ones. */
+	static void CollectStackIssues(
+		FNiagaraSystemViewModel& SystemVM,
+		UNiagaraSystem* System,
+		FNiagaraExt_StackIssues& OutIssues);
 
 	// Builds parameter map histories for a script allowing some inspection of script schemas without needing an owning system.
 	static bool BuildParameterMapHistoriesFromScript(const UNiagaraScript* Script, TArray<FNiagaraParameterMapHistory>& OutHistories, FNiagaraExternalEditContext& Context);

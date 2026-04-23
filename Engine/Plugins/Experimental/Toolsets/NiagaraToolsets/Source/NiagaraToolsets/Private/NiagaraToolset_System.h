@@ -4,7 +4,71 @@
 
 #include "NiagaraToolset.h"
 #include "NiagaraExternalSystemEditorUtilities.h"
+#include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "NiagaraToolset_System.generated.h"
+
+UCLASS(BlueprintType)
+class UNiagaraToolset_AsyncSystemCompileState : public UToolCallAsyncResult
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "NiagaraToolset")
+	bool SetValue(const FNiagaraExt_SystemCompileState& InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(FNiagaraExt_SystemCompileState(InValue), Value);
+	}
+
+	UPROPERTY(BlueprintReadOnly, Category = "NiagaraToolset")
+	FNiagaraExt_SystemCompileState Value;
+};
+
+UCLASS(BlueprintType)
+class UNiagaraToolset_AsyncStackIssues : public UToolCallAsyncResult
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "NiagaraToolset")
+	bool SetValue(const FNiagaraExt_StackIssues& InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(FNiagaraExt_StackIssues(InValue), Value);
+	}
+
+	UPROPERTY(BlueprintReadOnly, Category = "NiagaraToolset")
+	FNiagaraExt_StackIssues Value;
+};
+
+USTRUCT(BlueprintType)
+struct FNiagaraToolset_ApplyStackIssueFixResult
+{
+	GENERATED_BODY()
+
+	/** Direct outcome of the fix application (bApplied + AppliedFixDescription). */
+	UPROPERTY(BlueprintReadOnly, Category = "NiagaraToolset")
+	FNiagaraExt_ApplyStackIssueFixResult ApplyResult;
+
+	/** Stack-issue state observed after the fix's compile completed. */
+	UPROPERTY(BlueprintReadOnly, Category = "NiagaraToolset")
+	FNiagaraExt_StackIssues PostFixIssues;
+};
+
+UCLASS(BlueprintType)
+class UNiagaraToolset_AsyncApplyStackIssueFixResult : public UToolCallAsyncResult
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "NiagaraToolset")
+	bool SetValue(const FNiagaraToolset_ApplyStackIssueFixResult& InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(FNiagaraToolset_ApplyStackIssueFixResult(InValue), Value);
+	}
+
+	UPROPERTY(BlueprintReadOnly, Category = "NiagaraToolset")
+	FNiagaraToolset_ApplyStackIssueFixResult Value;
+};
+
 
 /**
  * Niagara Toolset for Niagara System operations.
@@ -432,6 +496,39 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable), Category = "Edit")
 	static void SetStackInputData(const FNiagaraExt_StackItemReference& StackInputRef, const FNiagaraExt_StackInputValue& InputData);
+
+	//////////////////////////////////////////////////////////////////////////
+	// Diagnostics Layer - Read compile state and stack issues
+
+	/*
+	 * Returns the current compile state of a Niagara System: aggregate status, per-script compile
+	 * events, and summary flags. Waits for any in-flight compile to complete before collecting.
+	 * @param System The Niagara System to query.
+	 * @return Async result whose Value carries aggregate and per-script compile state.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "Status")
+	static UNiagaraToolset_AsyncSystemCompileState* GetSystemCompileState(UNiagaraSystem* System);
+
+	/*
+	 * Returns all stack issues (errors, warnings, info) from the Niagara module stack, including
+	 * dismissed ones. Waits for any in-flight compile to complete before collecting.
+	 * @param System The Niagara System to query.
+	 * @return Async result whose Value carries all stack issues across the system and its emitters.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "Status")
+	static UNiagaraToolset_AsyncStackIssues* GetStackIssues(UNiagaraSystem* System);
+
+	/*
+	 * Applies a Fix-style stack issue fix identified by IssueId and FixId. Link-style fixes are
+	 * rejected. The fix is undoable via the editor undo stack. Applying a fix may trigger a
+	 * recompile; the result waits for that compile to complete so post-fix state is valid.
+	 * @param System  The Niagara System to apply the fix to.
+	 * @param IssueId IssueId from a prior FNiagaraExt_StackIssue.
+	 * @param FixId   FixId from a prior FNiagaraExt_StackIssueFix.
+	 * @return Async result carrying the fix outcome and a post-fix stack-issues snapshot.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "Status")
+	static UNiagaraToolset_AsyncApplyStackIssueFixResult* ApplyStackIssueFix(UNiagaraSystem* System, FString IssueId, FString FixId);
 
 	//////////////////////////////////////////////////////////////////////////
 };
