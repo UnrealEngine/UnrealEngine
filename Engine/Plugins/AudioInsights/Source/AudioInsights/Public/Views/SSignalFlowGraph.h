@@ -164,6 +164,8 @@ namespace UE::Audio::Insights
 		FVector2D ComputeNodePositionInGraph(const SSignalFlowGraphNode& Node) const;
 
 		void UpdateContentPadding(const FGraphLimits& GraphWidthLimits, const TArray<struct TreeDepthPair>& TreeDepthOrder);
+		void ApplyContentPaddingAndCompensateScroll(const TSharedPtr<SSignalFlowScrollBox>& InHorizontalScrollBox, const TSharedPtr<SSignalFlowScrollBox>& InVerticalScrollBox);
+		void DetectAndHandleViewportResize();
 		FVector2D GetRawContentSize(const FGraphLimits& GraphWidthLimits, const TArray<struct TreeDepthPair>& TreeDepthOrder) const;
 
 		void CreateGraphNode(const TSharedPtr<ISignalFlowNode>& Node, const float MinXPos, const float MaxXPos, const int32 DepthTracker, TArray<FSignalFlowEntryKey>& OutRemainingNodeKeys);
@@ -246,6 +248,11 @@ namespace UE::Audio::Insights
 		// so there is always enough scroll range for MaintainOldViewportPosition to work
 		// even when the graph content is smaller than the viewport.
 		FVector2D ContentPadding = FVector2D::ZeroVector;
+
+		// Last-seen viewport size of the wrapping scroll box. Compared each tick so we can
+		// react to splitter drags / window resizes and keep padding in sync with the viewport.
+		// Unset until the first tick where the scroll box reports a non-zero size.
+		TOptional<FVector2D> CachedViewportSize;
 
 		bool bNeedsRefresh = false;
 		bool bAnimateZoom = false;

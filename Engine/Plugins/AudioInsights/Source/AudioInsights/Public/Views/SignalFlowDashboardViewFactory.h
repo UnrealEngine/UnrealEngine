@@ -7,6 +7,7 @@
 #include "Views/SSignalFlowGraph.h"
 #include "Views/TableDashboardViewFactory.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Views/SListView.h"
 
 #if WITH_EDITOR
@@ -101,6 +102,8 @@ namespace UE::Audio::Insights
 		TSharedRef<SWidget> CreateSelectionPanel();
 		TSharedRef<SWidget> CreateGraphSection();
 
+		void OnMainSplitterFinishedResizing();
+
 		TSharedRef<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> CreateSelectableList(const FText& HeadingText, const TArray<TSharedPtr<FSignalFlowDashboardEntry>>& ListSource, const ESignalFlowEntryType EntryType);
 		bool GetSelectableListIsExpanded(const ESignalFlowEntryType EntryType) const;
 		void SetSelectableListIsExpanded(const ESignalFlowEntryType EntryType, const bool bIsExpanded);
@@ -194,6 +197,7 @@ namespace UE::Audio::Insights
 
 		TSortedMap<FSignalFlowEntryKey, TSharedPtr<ISignalFlowNode>> FilteredEntries;
 		TArray<TSharedPtr<ISignalFlowNode>> FilteredGraphNodes;
+		TSharedPtr<SSplitter> MainSplitter;
 		TSharedPtr<SSignalFlowGraph> GraphWidgetContents;
 
 		TSharedPtr<SSignalFlowScrollBox> GraphHorizontalScrollBox;
@@ -209,6 +213,10 @@ namespace UE::Audio::Insights
 
 		ESignalFlowJustification GraphJustification = ESignalFlowJustification::Edge;
 		TOptional<FSignalFlowEntryKey> XPosFocusNodeEntryKey;
+
+		static constexpr int32 MainSplitterSelectionPanelSlotIndex = 0;
+		static constexpr int32 MainSplitterGraphSectionSlotIndex = 1;
+		float GraphWidthRatio = 0.8f;
 
 		bool bGraphRequiresRefresh = false;
 		bool bAutoFocusAfterGraphRefresh = false;
