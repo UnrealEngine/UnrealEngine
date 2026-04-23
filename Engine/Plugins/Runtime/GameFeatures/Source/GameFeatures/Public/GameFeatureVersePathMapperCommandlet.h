@@ -9,7 +9,32 @@
 #include "UObject/NameTypes.h"
 #include "GameFeatureVersePathMapperCommandlet.generated.h"
 
+class FArchive;
 class FAssetRegistryState;
+
+USTRUCT()
+struct FGameFeaturePluginInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString GfpUri;
+
+	UPROPERTY()
+	TArray<FName> Dependencies;
+
+	UPROPERTY()
+	TArray<FName> ImplicitDependencies;
+
+	/** Serialize natively */
+	bool Serialize(FArchive& Ar);
+
+	friend FArchive& operator<<(FArchive& Ar, FGameFeaturePluginInfo& GameFeaturePluginInfo)
+	{
+		GameFeaturePluginInfo.Serialize(Ar);
+		return Ar;
+	}
+};
 
 namespace GameFeatureVersePathMapper
 {
@@ -29,13 +54,6 @@ namespace GameFeatureVersePathMapper
 		{
 			return FCrc::StrCrc32(*Key);
 		}
-	};
-
-	struct FGameFeaturePluginInfo
-	{
-		FString GfpUri;
-		TArray<FName> Dependencies;
-		TArray<FName> ImplicitDependencies;
 	};
 
 	struct FGameFeatureVersePathLookup
@@ -135,6 +153,19 @@ namespace GameFeatureVersePathMapper
 		const FAssetRegistryState* DevAR = nullptr,
 		EBuildLookupOptions Options = EBuildLookupOptions::None,
 		const TSet<FName>* ReferencedPackageNames = nullptr);
+
+	/**
+	 * Returns the path where GameFeatureVersePaths.bin is written (commandlet) or read (runtime).
+	 * Pass the target platform name at cook time to get Saved/Cooked/<Platform>/<Project>/GameFeatureVersePaths.bin.
+	 * Pass empty (default) at runtime to get FPaths::ProjectDir()/GameFeatureVersePaths.bin (same level as AssetRegistry.bin).
+	 */
+	GAMEFEATURES_API FString GetVerseLookupBinaryPath(FStringView PlatformName = FStringView());
+
+	/**
+	 * Binary serialize or deserialize a FGameFeatureVersePathLookup.
+	 * Direction is determined by Ar.IsLoading(). Returns false on magic/version mismatch or archive error.
+	 */
+	GAMEFEATURES_API bool SerializeLookupBinary(FArchive& Ar, FGameFeatureVersePathLookup& Lookup);
 }
 
 UCLASS(config = Editor)

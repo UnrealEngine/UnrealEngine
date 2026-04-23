@@ -10,12 +10,15 @@
 #include "GameFeatureData.h"
 #include "GameFeaturesSubsystem.h"
 #include "GameFeaturesSubsystemSettings.h"
+#include "IO/IoDispatcherInternal.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/TVariant.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "String/Split.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -632,6 +635,43 @@ namespace GameFeatureVersePathMapper
 			});
 	}
 
+	static constexpr uint32 VerseLookupBinaryMagic   = 0x50564647; // 'G','F','V','P'
+	static constexpr uint32 VerseLookupBinaryVersion = 1;
+
+	FString GetVerseLookupBinaryPath(FStringView PlatformName)
+	{
+		if (PlatformName.IsEmpty())
+		{
+			return FPaths::Combine(FPaths::ProjectDir(), TEXT("GameFeatureVersePaths.bin"));
+		}
+		return FPaths::Combine(
+			FPaths::ProjectSavedDir(), TEXT("Cooked"), PlatformName,
+			FApp::GetProjectName(), TEXT("GameFeatureVersePaths.bin"));
+	}
+
+	bool SerializeLookupBinary(FArchive& Ar, FGameFeatureVersePathLookup& Lookup)
+	{
+		uint32 Magic = VerseLookupBinaryMagic;
+		Ar << Magic;
+		if (Ar.IsLoading() && Magic != VerseLookupBinaryMagic)
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Binary lookup: unexpected magic {Magic}", Magic);
+			return false;
+		}
+
+		uint32 Version = VerseLookupBinaryVersion;
+		Ar << Version;
+		if (Ar.IsLoading() && Version != VerseLookupBinaryVersion)
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Binary lookup: unsupported version {Version}", Version);
+			return false;
+		}
+
+		Ar << Lookup.VersePathToGfpMap;
+		Ar << Lookup.GfpInfoMap;
+		return !Ar.IsError();
+	}
+
 	TOptional<FGameFeatureVersePathLookup> BuildLookup(
 		const ITargetPlatform* TargetPlatform /*= nullptr*/,
 		const FAssetRegistryState* DevAR /*= nullptr*/,
@@ -639,6 +679,27 @@ namespace GameFeatureVersePathMapper
 		const TSet<FName>* ReferencedPackageNames /*= nullptr*/)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("GameFeatureVersePathMapper::BuildLookup");
+
+		// At runtime in a cooked build (no cook target platform), prefer the pre-built binary produced by the commandlet.
+		// The binary provides a stable mapping that does not depend on the AR being loaded or mounted,
+		// which is not guaranteed in cooked builds after map load and AR unmounting.
+		if (TargetPlatform == nullptr && FIoDispatcherInternal::HasPackageData())
+		{
+			const FString BinaryPath = GetVerseLookupBinaryPath();
+			TArray<uint8> FileData;
+			if (FFileHelper::LoadFileToArray(FileData, *BinaryPath))
+			{
+				FMemoryReader MemoryReader(FileData, true);
+				FGameFeatureVersePathLookup BinaryLookup;
+				if (SerializeLookupBinary(MemoryReader, BinaryLookup))
+				{
+					UE_LOGFMT(LogGameFeatureVersePathMapper, Log, "BuildLookup: loaded from binary '{Path}'", BinaryPath);
+					return BinaryLookup;
+				}
+				UE_LOGFMT(LogGameFeatureVersePathMapper, Warning, "BuildLookup: failed to deserialize binary '{Path}', falling back to AR scan", BinaryPath);
+			}
+		}
+
 		const TMap<FString, int32> GFPChunks = DevAR ? FindGFPChunks(*DevAR, ReferencedPackageNames) : FindGFPChunks();
 		const TArray<FDLCInfo> DLCInfos = FindGFPToDLC(TargetPlatform);
 		IPluginManager& PluginMan = IPluginManager::Get();
@@ -963,6 +1024,27 @@ int32 UGameFeatureVersePathMapperCommandlet::Main(const FString& CmdLineParams)
 	}
 	GameFeatureVersePathMapper::FGameFeatureVersePathLookup& Lookup = *MaybeLookup;
 
+	// Write the binary before building the JSON: the JSON builder MoveTemps GfpUri out of each entry.
+	if (Args.TargetPlatform)
+	{
+		const FString BinaryOutputPath = GameFeatureVersePathMapper::GetVerseLookupBinaryPath(Args.TargetPlatform->PlatformName());
+		IFileManager::Get().MakeDirectory(*FPaths::GetPath(BinaryOutputPath));
+
+		TArray<uint8> Data;
+		FMemoryWriter MemoryWriter(Data, true);
+		if (!GameFeatureVersePathMapper::SerializeLookupBinary(MemoryWriter, Lookup))
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Failed to serialize binary lookup to {Path}", BinaryOutputPath);
+			return 1;
+		}
+		if (!FFileHelper::SaveArrayToFile(Data, *BinaryOutputPath))
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Failed to write binary lookup to {Path}", BinaryOutputPath);
+			return 1;
+		}
+		UE_LOGFMT(LogGameFeatureVersePathMapper, Display, "Wrote binary lookup to {Path}", BinaryOutputPath);
+	}
+
 	TSharedRef<FJsonObject> OutJsonObject = MakeShared<FJsonObject>();
 	{
 		{
@@ -999,7 +1081,7 @@ int32 UGameFeatureVersePathMapperCommandlet::Main(const FString& CmdLineParams)
 
 		{
 			TSharedRef<FJsonObject> GfpInfoMap = MakeShared<FJsonObject>();
-			for (TPair<FName, GameFeatureVersePathMapper::FGameFeaturePluginInfo>& Pair : Lookup.GfpInfoMap)
+			for (TPair<FName, FGameFeaturePluginInfo>& Pair : Lookup.GfpInfoMap)
 			{
 				TSharedRef<FJsonObject> GfpInfo = MakeShared<FJsonObject>();
 				GfpInfo->SetField(TEXT("GfpUri"), MakeShared<FJsonValueString>(MoveTemp(Pair.Value.GfpUri)));
@@ -1037,4 +1119,11 @@ int32 UGameFeatureVersePathMapperCommandlet::Main(const FString& CmdLineParams)
 /*static*/ FString UGameFeatureVersePathMapperCommandlet::GetGameFeatureRootVersePath()
 {
 	return FPaths::Combine(GameFeatureVersePathMapper::GetVerseAppDomain(), TEXTVIEW("GameFeatures"));
+}
+
+bool FGameFeaturePluginInfo::Serialize(FArchive& Ar)
+{
+	UScriptStruct* Struct = FGameFeaturePluginInfo::StaticStruct();
+	Struct->SerializeTaggedProperties(Ar, reinterpret_cast<uint8*>(this), Struct, nullptr);
+	return true;
 }
