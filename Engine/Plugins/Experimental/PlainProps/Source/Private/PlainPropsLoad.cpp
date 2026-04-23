@@ -701,7 +701,7 @@ private:
 		int32 InnerIdx = 0;
 		int32 NameIdx;
 		FInnerStructSchemaIterator SchemaIt(Schema);
-		for (FOptionalStructSchemaId ReadId = SchemaIt.GrabMemberStruct(NameIdx); ReadId; ReadId = SchemaIt.GrabMemberStruct(NameIdx))
+		while (FOptionalStructSchemaId ReadId = SchemaIt.GrabMemberStruct(NameIdx))
 		{
 			bool bLowered = InnerIdx < Inners.Num() && Names[NameIdx] == Inners[InnerIdx].Name;
 			Out.Add(bLowered ? LoadIds.BindLoadId(ReadId.Get(), Inners[InnerIdx].Id) : ReadId.Get());
