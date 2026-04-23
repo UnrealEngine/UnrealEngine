@@ -27,19 +27,33 @@ void FHttpConnectionResponseWriteContext::ResetContext(TUniquePtr<FHttpServerRes
 
 	if (Response)
 	{
-		const bool bResponseIsStream = EnumHasAnyFlags(Response->Flags, EHttpServerResponseFlags::MultipleWriteStream);
+		const bool bSkipHeaders = EnumHasAnyFlags(Response->Flags, EHttpServerResponseFlags::SkipHeaderWrite);
+		const bool bMultipleWriteStream = EnumHasAnyFlags(Response->Flags, EHttpServerResponseFlags::MultipleWriteStream);
+		const bool bHasStreamingQueue = Response->StreamingBodyQueue.IsValid();
 
-		if (!bResponseIsStream && !Response->StreamingBodyQueue.IsValid())
+		if (bSkipHeaders)
 		{
-			// Affix Content-Length Header
-			TArray<FString> ContentLengthValue = { FString::FromInt(Response->Body.Num()) };
-			Response->Headers.Add(UE_HTTP_SERVER_HEADER_KEYS_CONTENT_LENGTH, MoveTemp(ContentLengthValue));
+			// Mid-stream or continuation write: body only. HeaderBytes stays empty so
+			// IsWriteHeaderComplete() returns true immediately and WriteStream proceeds to the body.
+		}
+		else if (bHasStreamingQueue)
+		{
+			// Queue-based streaming: defer header serialization until the first chunk arrives
+			// (or the producer signals completion with an empty queue) to avoid premature close.
+			bStreamingHeadersPending = true;
+		}
+		else if (bMultipleWriteStream)
+		{
+			// Callback re-invocation streaming: serialize headers now, omit Content-Length since
+			// the total stream size is unknown. The connection stays open across writes via HAW.
 			HeaderBytes.Append(SerializeHeadersUtf8(Response->HttpVersion, Response->Code, Response->Headers));
 		}
 		else
 		{
-			// For streaming responses, defer headers until first chunk arrives to avoid premature connection closure
-			bStreamingHeadersPending = true;
+			// Non-streaming response: include Content-Length and serialize headers now.
+			TArray<FString> ContentLengthValue = { FString::FromInt(Response->Body.Num()) };
+			Response->Headers.Add(UE_HTTP_SERVER_HEADER_KEYS_CONTENT_LENGTH, MoveTemp(ContentLengthValue));
+			HeaderBytes.Append(SerializeHeadersUtf8(Response->HttpVersion, Response->Code, Response->Headers));
 		}
 	}
 }
