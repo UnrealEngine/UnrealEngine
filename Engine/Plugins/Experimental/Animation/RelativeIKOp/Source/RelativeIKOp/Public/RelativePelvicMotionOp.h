@@ -87,7 +87,7 @@ struct FIKRetargetPelvicMotionOpSettings : public FIKRetargetOpSettingsBase
 	bool bDebugDrawBodyPairs = false;
 
 	// Draw full retarget space (quad) pair relationships
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug", meta=(NotOverrideable))
 	TArray<FName> DebugFullRetargetPairBones;
 
 	// Draw each pair's goal contribution (white) and show weighted final goal location (yellow)
