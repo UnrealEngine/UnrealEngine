@@ -946,6 +946,7 @@ bool MetaHumanCreatorBodyAPI::SetVertexDeltaScale(State& state, float VertexDelt
         TITAN_RESET_ERROR;
         auto newState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
         newState->SetVertexDeltaScale(VertexDeltaScale);
+    	newState->SetSeamBlend(VertexDeltaScale);
         m->ptr.EvaluateState(*newState);
         state.m->ptr = newState;
         return true;
