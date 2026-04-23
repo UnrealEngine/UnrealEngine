@@ -148,7 +148,8 @@ bool UMovieGraphTmvEncoderNode::CanEditChange( const FProperty* InProperty ) con
 	// Special logic to prevent editing color transform properties if ocio config is enabled.
 	const FName PropertyName = InProperty ? InProperty->GetFName() : NAME_None;
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMovieGraphTmvEncoderNode, DestinationColorSpace)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMovieGraphTmvEncoderNode, DestinationEncoding))
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMovieGraphTmvEncoderNode, DestinationEncoding)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMovieGraphTmvEncoderNode, ReferenceWhite))
 	{
 		return !IsOcioEnabledEditor();
 	}
@@ -276,6 +277,7 @@ TUniquePtr<MovieRenderGraph::IVideoCodecWriter> UMovieGraphTmvEncoderNode::Initi
 	// If ocio is enabled, we disable the builtin color transform
 	Options.DestinationColorSpace = !EvaluatedNode->IsOcioEnabledRuntime() ? EvaluatedNode->DestinationColorSpace : ETextureColorSpace::TCS_None;
 	Options.DestinationEncoding = !EvaluatedNode->IsOcioEnabledRuntime() ? EvaluatedNode->DestinationEncoding :  ETmvMediaEncoderEncoding::None;
+	Options.ReferenceWhite = !EvaluatedNode->IsOcioEnabledRuntime() ? EvaluatedNode->ReferenceWhite : ETmvMediaEncoderReferenceWhite::None;
 	Options.YuvMatrix = EvaluatedNode->YuvMatrix;
 	Options.YuvMatrixRange = EvaluatedNode->YuvMatrixRange;
 

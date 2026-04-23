@@ -9,6 +9,7 @@
 #include "Containers/UnrealString.h"
 #include "Containers/Map.h"
 #include "ColorManagement/ColorSpace.h"
+#include "ColorManagement/TransferFunctions.h"
 #include "Engine/TextureDefines.h"
 #include "ImageCore.h"
 #include "ImageParallelFor.h"
@@ -663,11 +664,14 @@ FOpenColorIOWrapperProcessor FOpenColorIOWrapperProcessor::CreateTransformToWork
 		break;
 		case EEncoding::ST2084:
 		{
+			/**
+			 * Spec-literal ST2084 / PQ: output is display-referred linear light in cd/m2 (nits).
+			 * OCIO's built-in CURVE emits nits/100, so we rescale by 100 to recover full nits.
+			 */
 			BuiltinTransformRcPtr ChildTransform = BuiltinTransform::Create();
 			ChildTransform->setStyle("CURVE - ST-2084_to_LINEAR");
 			TransformToWCS->appendTransform(ChildTransform);
 
-			// By default ocio returns nits/100
 			MatrixTransformRcPtr RescaleTransform = MatrixTransform::Create();
 			FMatrix44d ScaleMatrix = FMatrix44d::Identity.ApplyScale(100.0);
 			RescaleTransform->setMatrix(&ScaleMatrix.M[0][0]);
@@ -921,9 +925,9 @@ FOpenColorIOWrapperProcessor FOpenColorIOWrapperProcessor::CreateTransformToWork
 		case EEncoding::HLG:
 		{
 			/**
-			 * OCIO's built-in CURVE - HLG-OETF expects input scaled to [0, 3] (or equivalently computes
-			 * standard_OETF(E/3)). Post-multiplying by 1/3 via a MatrixTransform after the inverse OETF
-			 * gives an exact match to the ITU-R BT.2100 standard.
+			 * Spec-literal BT.2100 inverse OETF via OCIO's built-in CURVE - HLG-OETF-INVERSE,
+			 * which emits values in [0, 3] (i.e. 3 * BT.2100 literal). Post-multiply by 1/3
+			 * to land at the BT.2100 literal [0, 1] form.
 			 */
 			BuiltinTransformRcPtr ChildTransform = BuiltinTransform::Create();
 			ChildTransform->setStyle("CURVE - HLG-OETF-INVERSE");

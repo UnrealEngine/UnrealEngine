@@ -3,6 +3,7 @@
 #include "MediaIOCoreTextureSampleBase.h"
 
 #include "Async/Async.h"
+#include "ColorManagement/TransferFunctions.h"
 #include "MediaIOCoreTextureSampleConverter.h"
 
 #include "OpenColorIOConfiguration.h"
@@ -467,12 +468,32 @@ UE::Color::EChromaticAdaptationMethod FMediaIOCoreTextureSampleBase::GetChromati
 
 float FMediaIOCoreTextureSampleBase::GetHDRNitsNormalizationFactor() const
 {
+	// OCIO handles color conversion itself.
 	if (ColorConversionSettings && ColorConversionSettings->IsValid())
-    {
-    	return 1.0f;
-    }
-	
-	return IMediaTextureSample::GetHDRNitsNormalizationFactor();
+	{
+		return 1.0f;
+	}
+
+	const UE::Color::EEncoding CurrentEncoding = GetEncodingType();
+
+	// User override
+	// Note that None encodings automatically reset the reference white to None upstream.
+	if (SourceColorSettings.IsValid())
+	{
+		const UE::Color::EReferenceWhite UserReferenceWhite = SourceColorSettings->GetReferenceWhiteOverride();
+		if (UserReferenceWhite != UE::Color::EReferenceWhite::None)
+		{
+			return UE::Color::GetReferenceWhiteLinearScale(CurrentEncoding, UserReferenceWhite);
+		}
+	}
+
+	// MediaIO default: HDR streams follow BT.2408.
+	if (CurrentEncoding == UE::Color::EEncoding::ST2084 || CurrentEncoding == UE::Color::EEncoding::HLG)
+	{
+		return UE::Color::GetReferenceWhiteLinearScale(CurrentEncoding, UE::Color::EReferenceWhite::BT2408);
+	}
+
+	return 1.0f;
 }
 
 // Deprecated

@@ -524,10 +524,15 @@ namespace HLG
 
 /**
  * HLG reference OETF (Opto-Electronic Transfer Function) per ITU-R BT.2100-3.
- * Maps a scene-referred linear value E in [0,1] to a non-linear signal E' in [0,1].
- * Negative values are supported via sign mirroring.
+ * Maps a scene-referred linear value E in [0, 1] (BT.2100 literal) to a non-linear
+ * signal E' in [0, 1]. Negative values are supported via sign mirroring.
  *
- * @param Value Scene-referred linear value.
+ * BT.2100 is scene-referred on this side of the transfer. For UE scene-linear
+ * semantics (diffuse white = 1.0 rather than BT.2100 scene peak = 1.0), callers
+ * should pair this with EReferenceWhite::BT2408 and GetReferenceWhiteLinearScale
+ * to convert between conventions.
+ *
+ * @param Value Scene-referred linear value (BT.2100 literal, [0, 1]).
  * @return Non-linear HLG signal.
  */
 inline float EncodeHLG(float Value)
@@ -549,11 +554,16 @@ inline float EncodeHLG(float Value)
 
 /**
  * HLG reference inverse OETF per ITU-R BT.2100-3.
- * Maps a non-linear HLG signal E' in [0,1] back to a scene-referred linear value E in [0,1].
- * Negative values are supported via sign mirroring.
+ * Maps a non-linear HLG signal E' in [0, 1] back to a scene-referred linear value
+ * E in [0, 1] (BT.2100 literal). Negative values are supported via sign mirroring.
+ *
+ * BT.2100 is scene-referred on this side of the transfer. For UE scene-linear
+ * semantics (diffuse white = 1.0 rather than BT.2100 scene peak = 1.0), callers
+ * should pair this with EReferenceWhite::BT2408 and GetReferenceWhiteLinearScale
+ * to convert between conventions.
  *
  * @param Value Non-linear HLG signal.
- * @return Scene-referred linear value.
+ * @return Scene-referred linear value (BT.2100 literal, [0, 1]).
  */
 inline float DecodeHLG(float Value)
 {
@@ -588,7 +598,8 @@ CORE_API FLinearColor EncodeHLG_2100(const FLinearColor& LinearDisplayReferred, 
  * Full BT.2100-3 HLG decoding (EOTF): black lift, inverse OETF, then OOTF.
  * Converts a non-linear HLG signal to display-referred linear light (cd/m2).
  * The shader equivalent (HLGToLinearWithOOTF in GammaCorrectionCommon.ush) is a
- * reference-display specialization of this function with PeakLuminance=1000 and no black lift.
+ * reference-display specialization of this function with PeakLuminance=1000 and
+ * no black lift.
  *
  * @param EncodedSceneReferred Encoded HLG signal.
  * @param PeakLuminance Display peak luminance in cd/m2 (default 1000).
@@ -596,6 +607,30 @@ CORE_API FLinearColor EncodeHLG_2100(const FLinearColor& LinearDisplayReferred, 
  * @return Display-referred linear color in cd/m2.
  */
 CORE_API FLinearColor DecodeHLG_2100(const FLinearColor& EncodedSceneReferred, const float PeakLuminance = 1000.0f, const float BlackLuminance = 0.0f);
+
+/**
+ * Direction in which a reference-white normalization scale is applied relative to a
+ * transfer function. Selects between the decode scale (transfer-function linear
+ * -> UE scene-linear) and the encode scale (UE scene-linear -> transfer-function
+ * linear).
+ */
+enum class EReferenceWhiteDirection : uint8
+{
+	/** Apply to the output of the inverse transfer function: transfer_linear * scale = UE_scene_linear. */
+	Decode = 0,
+	/** Apply to the input of the transfer function: UE_scene_linear * scale = transfer_linear. */
+	Encode = 1,
+};
+
+/**
+ * Resolve an (EEncoding, EReferenceWhite, Direction) triple to the linear-side scalar
+ * that normalizes between UE scene-linear (diffuse white = 1.0) and the transfer
+ * function's native linear space.
+ *
+ * Reference-white normalization only applies to the HDR transfer functions (ST2084, HLG);
+ * any other encoding returns 1.0 regardless of direction.
+ */
+CORE_API float GetReferenceWhiteLinearScale(EEncoding Encoding, EReferenceWhite ReferenceWhite, EReferenceWhiteDirection Direction = EReferenceWhiteDirection::Decode);
 
 /** Get the encode function that matches the encoding type. */
 CORE_API TFunction<float(float)> GetEncodeFunction(EEncoding Encoding);

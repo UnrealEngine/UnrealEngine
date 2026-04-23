@@ -263,4 +263,69 @@ FLinearColor Decode(EEncoding SourceEncoding, const FLinearColor& Color)
 	}
 }
 
+float GetReferenceWhiteLinearScale(EEncoding Encoding, EReferenceWhite ReferenceWhite, EReferenceWhiteDirection Direction)
+{
+	if (ReferenceWhite == EReferenceWhite::None)
+	{
+		return 1.0f;
+	}
+
+	// Compute the encode-direction scale (UE scene-linear -> transfer-function linear).
+	// The decode direction is its inverse.
+	float EncodeScale = 1.0f;
+	switch (ReferenceWhite)
+	{
+	case EReferenceWhite::BT2408:
+		switch (Encoding)
+		{
+		case EEncoding::ST2084:
+			// PQ EOTF takes absolute cd/m2; BT.2408 diffuse white is 203 nits.
+			EncodeScale = 203.0f;
+			break;
+		case EEncoding::HLG:
+		{
+			// HLG OETF takes BT.2100 scene-linear [0, 1]; BT.2408 diffuse white lands
+			// at 75% HLG signal, i.e. DecodeHLG(0.75) (~0.265) in BT.2100 linear.
+			// Scaling UE scene-linear 1.0 by DecodeHLG(0.75) maps diffuse white to
+			// the 75% HLG signal on encode. See ITU-R BT.2408 table 1. Cached
+			// on first call so the log/exp in DecodeHLG does not run per frame.
+			static const float Scale = DecodeHLG(0.75f);
+			EncodeScale = Scale;
+			break;
+		}
+		default:
+			return 1.0f;
+		}
+		break;
+	case EReferenceWhite::BT1886:
+		// ITU-R BT.1886 SDR reference white (100 cd/m2).
+		switch (Encoding)
+		{
+		case EEncoding::ST2084:
+			EncodeScale = 100.0f;
+			break;
+		case EEncoding::HLG:
+		{
+			// In-house convention: mirror BT.2408's formula structure but target 100 cd/m2
+			// paper white instead of 203 cd/m2 on a 1000 cd/m2 BT.2100 reference display.
+			// BT.2100 linear = (display_nits / peak_nits)^(1/gamma), with gamma = 1.2 and
+			// peak = 1000 cd/m2. (0.1)^(1/1.2) ~= 0.1468; cf. DecodeHLG(0.75) ~= (0.203)^(1/1.2)
+			// ~= 0.265 for BT.2408. Cached on first call.
+			static const float Scale = FMath::Pow(100.0f / 1000.0f, 1.0f / 1.2f);
+			EncodeScale = Scale;
+			break;
+		}
+		default:
+			return 1.0f;
+		}
+		break;
+	case EReferenceWhite::DisableNormalization:
+		return 1.0f;
+	default:
+		return 1.0f;
+	}
+
+	return (Direction == EReferenceWhiteDirection::Decode) ? (1.0f / EncodeScale) : EncodeScale;
+}
+
 } } // end namespace UE::Color

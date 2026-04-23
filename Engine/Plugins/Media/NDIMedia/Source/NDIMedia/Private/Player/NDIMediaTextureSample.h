@@ -40,7 +40,6 @@ public:
 
 	//~ Begin IMediaTextureSample
 	virtual FMatrix44f GetSampleToRGBMatrix() const override;
-	virtual float GetHDRNitsNormalizationFactor() const override;
 #if WITH_ENGINE
 	virtual IMediaTextureSampleConverter* GetMediaTextureSampleConverter() override;
 #endif

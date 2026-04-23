@@ -17,6 +17,7 @@ void FMediaSourceColorSettings::UpdateColorSpaceChromaticities()
 
 FNativeMediaSourceColorSettings::FNativeMediaSourceColorSettings()
 	: EncodingOverride(UE::Color::EEncoding::None)
+	, ReferenceWhiteOverride(UE::Color::EReferenceWhite::None)
 	, ColorSpaceOverride()
 	, ChromaticAdaptationMethod(UE::Color::DEFAULT_CHROMATIC_ADAPTATION_METHOD)
 {}
@@ -26,6 +27,7 @@ FNativeMediaSourceColorSettings::~FNativeMediaSourceColorSettings() = default;
 FNativeMediaSourceColorSettings::FNativeMediaSourceColorSettings(const FNativeMediaSourceColorSettings& Other)
 {
 	EncodingOverride.store(Other.EncodingOverride);
+	ReferenceWhiteOverride.store(Other.ReferenceWhiteOverride);
 	ChromaticAdaptationMethod.store(Other.ChromaticAdaptationMethod);
 
 	FScopeLock Lock(&Other.ColorSpaceCriticalSection);
@@ -37,6 +39,7 @@ FNativeMediaSourceColorSettings& FNativeMediaSourceColorSettings::operator=(cons
 	if (this != &Other)
 	{
 		EncodingOverride.store(Other.EncodingOverride);
+		ReferenceWhiteOverride.store(Other.ReferenceWhiteOverride);
 		ChromaticAdaptationMethod.store(Other.ChromaticAdaptationMethod);
 
 		FScopeLock Lock(&ColorSpaceCriticalSection);
@@ -49,6 +52,7 @@ FNativeMediaSourceColorSettings& FNativeMediaSourceColorSettings::operator=(cons
 void FNativeMediaSourceColorSettings::Update(const FMediaSourceColorSettings& InSettings)
 {
 	EncodingOverride = static_cast<UE::Color::EEncoding>(InSettings.EncodingOverride);
+	ReferenceWhiteOverride = static_cast<UE::Color::EReferenceWhite>(InSettings.ReferenceWhiteOverride);
 	ChromaticAdaptationMethod = static_cast<UE::Color::EChromaticAdaptationMethod>(InSettings.ChromaticAdaptationMethod);
 
 	FScopeLock Lock(&ColorSpaceCriticalSection);
@@ -69,30 +73,6 @@ void FNativeMediaSourceColorSettings::Update(const FMediaSourceColorSettings& In
 	else
 	{
 		ColorSpaceOverride.Reset();
-	}
-}
-
-void FNativeMediaSourceColorSettings::Update(const FNativeMediaSourceColorSettings& InSettings)
-{
-	const UE::Color::EEncoding SourceEncoding = InSettings.GetEncodingOverride();
-	if (SourceEncoding != UE::Color::EEncoding::None)
-	{
-		SetEncodingOverride(SourceEncoding);
-	}
-
-	{
-		FScopeLock Lock(&ColorSpaceCriticalSection);
-		FScopeLock LockOther(&InSettings.ColorSpaceCriticalSection);
-		if (InSettings.ColorSpaceOverride.IsSet())
-		{
-			ColorSpaceOverride = InSettings.ColorSpaceOverride;
-		}
-	}
-
-	const UE::Color::EChromaticAdaptationMethod OtherChromaticAdaptationMethod = InSettings.GetChromaticAdaptationMethod();
-	if (OtherChromaticAdaptationMethod != UE::Color::EChromaticAdaptationMethod::None)
-	{
-		ChromaticAdaptationMethod = OtherChromaticAdaptationMethod;
 	}
 }
 

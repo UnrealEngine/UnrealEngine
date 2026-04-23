@@ -735,10 +735,17 @@ void FNDIMediaStreamPlayer::UpdateNdiColorSettings()
 		NdiColorSettings = MakeShared<FNativeMediaSourceColorSettings>();
 	}
 
-	// Start off with default NDI/SDR assumptions.
+	// First, we default to SDR as a fallback
 	NdiColorSettings->SetEncodingOverride(UE::Color::EEncoding::sRGB);
 	NdiColorSettings->SetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB());
+	NdiColorSettings->SetReferenceWhiteOverride(UE::Color::EReferenceWhite::None);
 
+#if NDI_MEDIA_HDR_VALIDATION_TEST
+	const UE::Color::EEncoding PreSourceEncoding = NdiColorSettings->GetEncodingOverride();
+	const UE::Color::FColorSpace PreSourceColorSpace = NdiColorSettings->GetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB());
+#endif
+
+	// Next, we apply metadata read from the NDI stream
 	{
 		FScopeLock Lock(&MetadataColorSyncContext);
 
@@ -753,15 +760,19 @@ void FNDIMediaStreamPlayer::UpdateNdiColorSettings()
 		}
 	}
 
-#if NDI_MEDIA_HDR_VALIDATION_TEST
-	const UE::Color::EEncoding PreSourceEncoding = NdiColorSettings->GetEncodingOverride();
-	const UE::Color::FColorSpace PreSourceColorSpace = NdiColorSettings->GetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB());
-#endif
-
-	// Apply source overrides.
+	// Finally, we optionally apply user overrides
 	if (SourceColorSettings)
 	{
-		NdiColorSettings->Update(*SourceColorSettings);
+		if (SourceColorSettings->HasEncodingOverride())
+		{
+			NdiColorSettings->SetEncodingOverride(SourceColorSettings->GetEncodingOverride());
+			// Reference white is only meaningful paired with an explicit encoding override.
+			NdiColorSettings->SetReferenceWhiteOverride(SourceColorSettings->GetReferenceWhiteOverride());
+		}
+		if (SourceColorSettings->HasColorSpaceOverride())
+		{
+			NdiColorSettings->SetColorSpaceOverride(SourceColorSettings->GetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB()));
+		}
 	}
 
 #if NDI_MEDIA_HDR_VALIDATION_TEST

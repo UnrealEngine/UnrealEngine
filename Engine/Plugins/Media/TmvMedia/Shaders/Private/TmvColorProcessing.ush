@@ -7,8 +7,7 @@
 #define UE_Color_EEncoding_sRGB			2u
 #define UE_Color_EEncoding_ST2084		3u
 #define UE_Color_EEncoding_SLog3		12u
-#define UE_Color_EEncoding_HLG			17u
-#define UE_Color_EEncoding_HLG_OOTF	128u // Sentinel, deliberately outside EEncoding range
+#define UE_Color_EEncoding_HLG				17u
 
 // Simplified version of ApplyColorProcessingRGB, removed tonemapping.
 float3 ApplyColorTransformRGB(float3 InColor, float4x4 InColorSpaceMatrix, uint InEOTF)
@@ -16,11 +15,10 @@ float3 ApplyColorTransformRGB(float3 InColor, float4x4 InColorSpaceMatrix, uint 
 	// Go linear
 	switch(InEOTF)
 	{
-	case UE_Color_EEncoding_sRGB:	InColor = sRGBToLinear(InColor); break;
-	case UE_Color_EEncoding_ST2084: InColor = ST2084ToLinear(InColor); break;
-	case UE_Color_EEncoding_SLog3:	InColor = SLog3ToLinear(InColor); break;
-	case UE_Color_EEncoding_HLG:      InColor = HLGToLinear(InColor); break;
-	case UE_Color_EEncoding_HLG_OOTF: InColor = HLGToLinearWithOOTF(InColor); break;
+	case UE_Color_EEncoding_sRGB:				InColor = sRGBToLinear(InColor); break;
+	case UE_Color_EEncoding_ST2084:				InColor = ST2084ToLinear(InColor); break;
+	case UE_Color_EEncoding_SLog3:				InColor = SLog3ToLinear(InColor); break;
+	case UE_Color_EEncoding_HLG:				InColor = HLGToLinear(InColor); break;
 	default: break;
 	}
 

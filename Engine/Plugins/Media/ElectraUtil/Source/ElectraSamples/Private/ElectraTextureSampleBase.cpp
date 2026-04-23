@@ -2,6 +2,7 @@
 
 #include "Misc/Build.h"
 
+#include "ColorManagement/TransferFunctions.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/Platform.h"
 #include "ElectraTextureSample.h"
@@ -38,12 +39,14 @@ static TOptional<FTimecode> CreateTimecodeFromMPEGDefinition(TOptional<FFrameRat
 
 }
 
-static TAutoConsoleVariable<float> CVarElectraHdrWhiteLevel(
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+static TAutoConsoleVariableDeprecated_NoReplace<float> CVarElectraHdrWhiteLevel(
 	TEXT("Electra.HDR.WhiteLevel"),
 	MediaTextureSample::kLinearToNitsScale_BT2408,
-	TEXT("White level as a linear to nits scale factor.\n")
-	TEXT("(default: 203.0)"),
-	ECVF_Default);
+	TEXT("5.8"),
+	EShadowCVarBehavior::Ensure,
+	TEXT("Electra.HDR.WhiteLevel has no effect: Electra HDR media normalizes BT.2408 Reference White (203 nits) to scene-linear 1.0. Any additional white-level adjustment should be applied in the consuming material."));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 static TAutoConsoleVariable<int32> CVarElectraHdrToneMapMethod(
 	TEXT("Electra.HDR.ToneMapMethod"),
@@ -411,14 +414,9 @@ UE::Color::EEncoding IElectraTextureSampleBase::GetEncodingType() const
 
 float IElectraTextureSampleBase::GetHDRNitsNormalizationFactor() const
 {
-	if (GetEncodingType() == UE::Color::EEncoding::sRGB || GetEncodingType() == UE::Color::EEncoding::Linear)
-	{
-		return 1.0f;
-	}
-	else
-	{
-		return 1.0f / CVarElectraHdrWhiteLevel->GetFloat();
-	}
+	// Electra HDR samples follow BT.2408 per MPEG transfer-characteristics conventions.
+	// Non-HDR encodings resolve to 1.0 (pass-through) via the helper.
+	return UE::Color::GetReferenceWhiteLinearScale(GetEncodingType(), UE::Color::EReferenceWhite::BT2408);
 }
 
 bool IElectraTextureSampleBase::GetDisplayMasteringLuminance(float& OutMin, float& OutMax) const
