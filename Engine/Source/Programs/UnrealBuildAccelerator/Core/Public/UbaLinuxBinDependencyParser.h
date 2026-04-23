@@ -3,6 +3,8 @@
 #pragma once
 
 #include "UbaElf.h"
+#include "UbaFunctional.h"
+#include "UbaList.h"
 #include "UbaStringBuffer.h"
 
 #if PLATFORM_MAC

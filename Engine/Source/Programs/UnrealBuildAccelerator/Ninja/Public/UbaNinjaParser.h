@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "UbaMemory.h"
 #include "UbaNinjaStringPool.h"
+#include "UbaUnorderedMap.h"
 
 namespace uba
 {

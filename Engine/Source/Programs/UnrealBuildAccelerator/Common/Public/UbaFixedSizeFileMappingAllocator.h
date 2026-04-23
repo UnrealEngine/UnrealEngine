@@ -3,7 +3,7 @@
 #pragma once
 
 #include "UbaFileMappingHandle.h"
-#include "UbaMemory.h"
+#include "UbaMap.h"
 
 namespace uba
 {

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "UbaFunctional.h"
 #include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
 #include <algorithm>

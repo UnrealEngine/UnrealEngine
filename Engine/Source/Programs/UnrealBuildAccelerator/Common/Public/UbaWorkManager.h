@@ -3,6 +3,8 @@
 #pragma once
 
 #include "UbaEvent.h"
+#include "UbaFunctional.h"
+#include "UbaList.h"
 #include "UbaStringBuffer.h"
 #include "UbaTimer.h"
 

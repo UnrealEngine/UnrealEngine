@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "UbaMemory.h"
 #include "UbaSynchronization.h"
+#include "UbaVector.h"
 
 namespace uba
 {

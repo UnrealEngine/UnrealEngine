@@ -8,6 +8,7 @@
 #include "UbaLogger.h"
 #include "UbaPathUtils.h"
 #include "UbaProcessUtils.h"
+#include "UbaUnorderedMap.h"
 #include "UbaWorkManager.h"
 
 #if UBA_DEBUG

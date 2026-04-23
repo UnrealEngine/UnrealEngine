@@ -3567,7 +3567,7 @@ UBA_EXPORT pid_t UBA_WRAPPER(wait4)(pid_t pid, int* status, int options, struct 
 	return res;
 }
 
-Set<TString> g_handledLibraries;
+UnorderedSet<TString> g_handledLibraries;
 
 void Shared_LoadLibrary(const char*& path, const char* const* loaderPaths, StringBufferBase& tempBuf)
 {

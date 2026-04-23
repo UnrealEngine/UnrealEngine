@@ -4,6 +4,7 @@
 
 #include "UbaFileMappingHandle.h"
 #include "UbaMemory.h"
+#include "UbaVector.h"
 
 namespace uba
 {

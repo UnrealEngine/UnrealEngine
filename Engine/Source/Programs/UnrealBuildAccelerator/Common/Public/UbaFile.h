@@ -6,6 +6,7 @@
 #include "UbaLogger.h"
 #include "UbaMemory.h"
 #include "UbaPlatform.h"
+#include "UbaUnorderedMap.h"
 
 namespace uba
 {

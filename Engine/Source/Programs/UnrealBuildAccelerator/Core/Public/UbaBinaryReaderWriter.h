@@ -4,6 +4,7 @@
 
 #include "UbaHash.h"
 #include "UbaStringBuffer.h"
+#include "UbaVector.h"
 
 namespace uba
 {

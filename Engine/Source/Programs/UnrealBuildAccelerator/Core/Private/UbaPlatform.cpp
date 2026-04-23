@@ -4,6 +4,7 @@
 #include "UbaDefinitions.h"
 #include "UbaProcessStats.h"
 #include <oodle2.h>
+#include <map> // Only for windows
 
 #if PLATFORM_WINDOWS
 #include <conio.h>
@@ -350,7 +351,7 @@ namespace uba
 		out.WriteBool(IsRunningWine());
 
 		struct ModuleRec { u64 start; u64 size; HMODULE handle; u32 index; };
-		Map<u64, ModuleRec> moduleEndAddresses;
+		std::map<u64, ModuleRec> moduleEndAddresses;
 
 		Vector<HMODULE> loadedModules(128);
 		DWORD needed = 0;
@@ -425,12 +426,12 @@ namespace uba
 #else
 
 		struct ModuleRec { u64 start; u64 size; TString name; u32 index; };
-		Map<u64, ModuleRec> moduleEndAddresses;
+		std::map<u64, ModuleRec> moduleEndAddresses;
 
 		#if PLATFORM_LINUX
 		dl_iterate_phdr([](struct dl_phdr_info* info, size_t size, void* data)
 			{
-				auto& moduleEndAddresses = *(Map<u64, ModuleRec>*)data;
+				auto& moduleEndAddresses = *(std::map<u64, ModuleRec>*)data;
 				if (!info->dlpi_name)
 					return 0;
 				u64 base = info->dlpi_addr;
@@ -452,7 +453,7 @@ namespace uba
 			}, &moduleEndAddresses);
 		#else
 		{
-			Map<u64, ModuleRec> modules;
+			std::map<u64, ModuleRec> modules;
 			for (u32 i = 0, e = _dyld_image_count(); i < e; i++)
 			{
 				const char* name = _dyld_get_image_name(i);
