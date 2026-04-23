@@ -446,6 +446,7 @@ bool UCookCommandlet::CookByTheBook(const TArray<ITargetPlatform*>& Platforms)
 	CookOptions |= Switches.Contains(TEXT("CookAgainstFixedBase")) ? ECookByTheBookOptions::CookAgainstFixedBase : ECookByTheBookOptions::None;
 	CookOptions |= (Switches.Contains(TEXT("DlcLoadMainAssetRegistry")) || !bErrorOnEngineContentUse) ? ECookByTheBookOptions::DlcLoadMainAssetRegistry : ECookByTheBookOptions::None;
 	CookOptions |= Switches.Contains(TEXT("DlcReevaluateUncookedAssets")) ? ECookByTheBookOptions::DlcReevaluateUncookedAssets : ECookByTheBookOptions::None;
+	CookOptions |= Switches.Contains(TEXT("ForceDisableSaveGlobalShaders")) ? ECookByTheBookOptions::ForceDisableSaveGlobalShaders : ECookByTheBookOptions::None;
 	bool bCookList = Switches.Contains(TEXT("CookList"));
 
 	if (UE::Cook::bAllowContentValidation)
