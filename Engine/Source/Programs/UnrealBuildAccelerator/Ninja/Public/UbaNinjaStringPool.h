@@ -58,6 +58,10 @@ namespace uba
 		// Reserve capacity for expected number of unique strings
 		void Reserve(u32 capacity);
 
+		// Number of interned strings (including ID 0 = empty).
+		// Useful for sizing flat arrays indexed by stringId.
+		inline u32 Size() const { return u32(m_strings.size()); }
+
 	private:
 		struct StringEntry
 		{
