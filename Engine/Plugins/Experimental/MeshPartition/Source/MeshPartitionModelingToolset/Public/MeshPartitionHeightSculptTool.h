@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MeshVertexSculptTool.h"
+#include "InteractiveToolQueryInterfaces.h"
 
 #include "MeshPartitionHeightSculptTool.generated.h"
 
@@ -45,6 +46,16 @@ public:
 	EHeightSculptReferenceSurface ReferenceSurface = EHeightSculptReferenceSurface::Plane;
 };
 
+UCLASS(MinimalAPI)
+class UHeightSculptToolSettingsProperties : public UInteractiveToolPropertySet
+{
+	GENERATED_BODY()
+public:
+	/** When true, the standard editor transform gizmo is shown when selecting other actors,
+	 *  allowing you to reposition reference objects without leaving the tool */
+	UPROPERTY(EditAnywhere, Category = ToolSettings, Meta = (ModelingQuickSettings))
+	bool bAllowEditorGizmo = true;
+};
 
 UCLASS(MinimalAPI)
 class UHeightSculptToolBuilder : public UMeshVertexSculptToolBuilder
@@ -56,11 +67,15 @@ public:
 };
 
 UCLASS(MinimalAPI)
-class UHeightSculptTool : public UMeshVertexSculptTool
+class UHeightSculptTool : public UMeshVertexSculptTool, public IInteractiveToolEditorGizmoAPI
 {
 	GENERATED_BODY()
 
 public:
+	// IInteractiveToolEditorGizmoAPI - allow standard editor gizmo while this tool is active,
+	// so users can reposition reference objects without leaving the tool
+	virtual bool GetAllowStandardEditorGizmos() override;
+
 	// BrushIDs that can be used by SetActiveBrushType
 	enum class EBrushType
 	{
@@ -88,6 +103,9 @@ protected:
 private:
 	UPROPERTY()
 	TObjectPtr<MeshPartition::UHeightSculptToolProperties> HeightSculptProperties = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<MeshPartition::UHeightSculptToolSettingsProperties> ToolSettingsProperties = nullptr;
 
 	// True when the active brush is one that we added in the subclass
 	bool bHaveHeightBrushActive = false;

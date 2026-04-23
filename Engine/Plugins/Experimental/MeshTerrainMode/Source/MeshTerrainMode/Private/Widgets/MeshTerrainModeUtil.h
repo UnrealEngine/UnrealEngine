@@ -125,4 +125,8 @@ namespace UE::MeshTerrain
 	// appends a Widget representing the BrushRadius property to the provided Array - only including slider
 	bool CreateBrushRadiusWidget(FProperty* Prop, UObject* PropListOwner, TArray<FPropertyWidget>& WidgetsToAdd,
 		UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetAndLabel);
+
+	// appends a toggle Widget for the bAllowEditorGizmo property to the provided Array
+	bool CreateEditorGizmoToggleWidget(FProperty* Prop, UObject* PropListOwner, TArray<FPropertyWidget>& WidgetsToAdd,
+		UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetAndLabel);
 }

@@ -21,12 +21,21 @@ UMeshSurfacePointTool* UHeightSculptToolBuilder::CreateNewTool(const FToolBuilde
 	return SculptTool;
 }
 
+bool UHeightSculptTool::GetAllowStandardEditorGizmos()
+{
+	return ToolSettingsProperties && ToolSettingsProperties->bAllowEditorGizmo;
+}
+
 void UHeightSculptTool::Setup()
 {
 	// Add our extra properties before the Super call, to have them up top.
 	HeightSculptProperties = NewObject<MeshPartition::UHeightSculptToolProperties>(this);
 	HeightSculptProperties->RestoreProperties(this, GetPropertyCacheIdentifier());
 	AddToolPropertySource(HeightSculptProperties);
+
+	ToolSettingsProperties = NewObject<MeshPartition::UHeightSculptToolSettingsProperties>(this);
+	ToolSettingsProperties->RestoreProperties(this, GetPropertyCacheIdentifier());
+	AddToolPropertySource(ToolSettingsProperties);
 
 	Super::Setup();
 
@@ -73,6 +82,9 @@ void UHeightSculptTool::Shutdown(EToolShutdownType ShutdownType)
 {
 	HeightSculptProperties->SaveProperties(this, GetPropertyCacheIdentifier());
 	HeightSculptProperties = nullptr;
+
+	ToolSettingsProperties->SaveProperties(this, GetPropertyCacheIdentifier());
+	ToolSettingsProperties = nullptr;
 
 	Super::Shutdown(ShutdownType);
 }
