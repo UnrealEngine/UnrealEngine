@@ -415,7 +415,7 @@ namespace uba
 		if (m_useKnownLocalBinaries)
 		{
 			// Some applications we allow using local binaries
-			constexpr StringView knownBinaries[] = { TCV("git"), TCV("cp"), TCV("rm"), TCV("ln"), TCV("sh"), TCV("bash"), TCV("env") };
+			constexpr StringView knownBinaries[] = { TCV("git"), TCV("cp"), TCV("rm"), TCV("ln"), TCV("sh"), TCV("bash"), TCV("env"), TCV("cmp") };
 			const StringView knownFolders[] = { TCV("/usr/bin/"), TCV("/bin/") };
 			for (auto knownFolder : knownFolders)
 			{
@@ -793,12 +793,19 @@ namespace uba
 		}
 	}
 
-	bool SessionClient::SendFileSystemOperations(ProcessImpl& process)
+	bool SessionClient::ShouldSend(ProcessImpl& process, StringView path)
 	{
 		auto& rules = *process.m_startInfo.rules;
-		auto& overlay = process.m_shared.overlay;
+		if (path.StartsWith(m_tempPath) && !rules.KeepTempOutputFile(StringView(path)))
+			return false;
+		if (rules.IsThrowAway(path, true))
+			return false;
+		return true;
+	}
 
-		auto shouldSend = [&](StringView path) { return !path.StartsWith(m_tempPath) || rules.KeepTempOutputFile(StringView(path)); };
+	bool SessionClient::SendFileSystemOperations(ProcessImpl& process)
+	{
+		auto& overlay = process.m_shared.overlay;
 
 		StackBinaryWriter<1024> writer;
 		StackBinaryReader<64> reader;
@@ -807,14 +814,14 @@ namespace uba
 
 		for (auto& removedDir : overlay.removedDirectories)
 		{
-			if (!shouldSend(removedDir))
+			if (!ShouldSend(process, removedDir))
 				continue;
 			//UBA_ASSERTF(false, TC("Removing directories from remote not implemented. (%s)"), removedDir.c_str());
 		}
 
 		for (auto& createdDir : overlay.createdDirectories)
 		{
-			if (!shouldSend(createdDir))
+			if (!ShouldSend(process, createdDir))
 				continue;
 			NetworkMessage msg(m_client, ServiceId, SessionMessageType_CreateDirectory, writer.Reset());
 			writer.WriteU32(process.m_id);
@@ -827,7 +834,7 @@ namespace uba
 
 		for (auto& deletedFile : overlay.deletedFiles)
 		{
-			if (!shouldSend(deletedFile))
+			if (!ShouldSend(process, deletedFile))
 				continue;
 			NetworkMessage networkMsg(m_client, ServiceId, SessionMessageType_DeleteFile, writer.Reset());
 			writer.WriteU32(process.m_id);
@@ -861,14 +868,12 @@ namespace uba
 		auto& writtenFiles = shared.writtenFiles;
 		TimerScope timer(process.m_processStats.sendFiles);
 
-		auto shouldSend = [&](StringView path) { return !path.StartsWith(m_tempPath) || rules.KeepTempOutputFile(StringView(path)); };
-
 		m_client.ParallelFor(u32(writtenFiles.size()), writtenFiles, [&](const WorkContext&, auto& it)
 			{
 				StorageStatsScope storageStatsScope(process.m_storageStats);
 				WrittenFile& file = it->second;
 
-				if (!shouldSend(file.name))
+				if (!ShouldSend(process, file.name))
 				{
 					m_sharedMemory.CloseHandle(m_logger, file.memoryHandle, file.backedName.c_str());
 					file.memoryHandle = {};

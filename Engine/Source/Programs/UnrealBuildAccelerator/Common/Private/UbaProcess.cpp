@@ -1934,6 +1934,8 @@ namespace uba
 
 	bool ProcessImpl::WriteFilesToDisk()
 	{
+		auto& rules = *m_startInfo.rules;
+
 		Vector<WrittenFile*> files;
 		TimerScope ts(m_processStats.writeFiles);
 		SCOPED_FUTEX(m_shared.writtenFilesLock, lock);
@@ -1952,9 +1954,11 @@ namespace uba
 			if (m_runningRemote)
 				continue;
 			StringView file(kv.second.name);
-			if (file.StartsWith(m_shared.m_tempPath) && !m_startInfo.rules->KeepTempOutputFile(file))
+			if (file.StartsWith(m_shared.m_tempPath) && !rules.KeepTempOutputFile(file))
 				continue;
-			if (m_startInfo.rules->IsInvisible(file))
+			if (rules.IsInvisible(file))
+				continue;
+			if (rules.IsThrowAway(file, m_runningRemote))
 				continue;
 			m_session.RegisterCreateFileForWrite(StringKeyZero, file, kv.second.memoryWritten, kv.second.lastWriteTime, kv.second.attributes, true, true); // Files that were written directly to disk like Default.rc2.res.obj
 		}
