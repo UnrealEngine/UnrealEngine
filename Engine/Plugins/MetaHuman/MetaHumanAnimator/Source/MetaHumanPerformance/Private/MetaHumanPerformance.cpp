@@ -922,6 +922,7 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 	PipelineFrameRangesIndex = 0;
 	PipelineFrameRanges.Reset();
 	PipelineExcludedFrames.Reset();
+	RateMatchingExcludedFrames.Reset();
 	PipelineStage = 0;
 
 	if (!CanProcess())
