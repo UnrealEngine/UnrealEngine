@@ -186,7 +186,7 @@ public:
 			Queue->Enqueue(ChunkData);
 		}
 
-		// Signal that all chunks have been enqueued
+		// Signal that all chunks have been enqueued (Release pairs with Acquire load in consumer)
 		Complete->Store(true, EMemoryOrder::Relaxed);
 		return 0;
 	}
