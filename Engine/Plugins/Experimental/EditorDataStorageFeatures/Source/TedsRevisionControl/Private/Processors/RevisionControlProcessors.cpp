@@ -268,6 +268,12 @@ void URevisionControlDataStorageFactory::RegisterQueries(UE::Editor::DataStorage
 				
 				DataStorage.UnregisterQuery(StopFetchUpdates);
 				StopFetchUpdates = InvalidQueryHandle;
+
+				DataStorage.UnregisterQuery(RemoveStatusUpdateEndedTagQuery);
+				RemoveStatusUpdateEndedTagQuery = InvalidQueryHandle;
+
+				DataStorage.UnregisterQuery(RemoveStatusUpdateRequiredTagQuery);
+				RemoveStatusUpdateRequiredTagQuery = InvalidQueryHandle;
 			}
 		}
 	);
@@ -403,6 +409,39 @@ void URevisionControlDataStorageFactory::RegisterFetchUpdates(UE::Editor::DataSt
 						);
 					}
 				})
+			.Compile());
+	}
+
+	if (RemoveStatusUpdateEndedTagQuery == InvalidQueryHandle)
+	{
+		// remove at start of tick phase.
+		RemoveStatusUpdateEndedTagQuery = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Remove FSCCStatusUpdateEndedTag after observers have processed it"),
+				FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Update))
+				.SetExecutionMode(EExecutionMode::GameThread),
+				[](IQueryContext& Context, RowHandle Row)
+				{
+					Context.RemoveColumns<FSCCStatusUpdateEndedTag>(Row);
+				})
+			.Where()
+			.All<FSCCStatusUpdateEndedTag>()
+			.Compile());
+	}
+
+	if (RemoveStatusUpdateRequiredTagQuery == InvalidQueryHandle)
+	{
+		RemoveStatusUpdateRequiredTagQuery = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Remove FSCCStatusUpdateRequiredTag after observers have processed it"),
+				FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::PostUpdate))
+				.SetExecutionMode(EExecutionMode::GameThread),
+				[](IQueryContext& Context, RowHandle Row)
+				{
+					Context.RemoveColumns<FSCCStatusUpdateRequiredTag>(Row);
+				})
+			.Where()
+			.All<FSCCStatusUpdateRequiredTag>()
 			.Compile());
 	}
 }
