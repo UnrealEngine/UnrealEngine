@@ -469,13 +469,61 @@ namespace uba
 		}
 	};
 
+	class ApplicationRulesISPCExe : public ApplicationRules
+	{
+		using Super = ApplicationRules;
+
+		virtual bool AllowDetach() const override
+		{
+			return true;
+		}
+
+		virtual bool IsOutputFile(StringView fileName, StringView systemTemp) const override
+		{
+			return fileName.Contains(TCV(".generated.dummy"))
+				|| fileName.EndsWith(TCV(".ispc.bc"))
+				|| fileName.EndsWith(TCV(".ispc.txt"))
+				|| fileName.EndsWith(TCV(".obj"))
+				|| fileName.EndsWith(TCV(".o")); // Used when compiling for linux
+		}
+
+		virtual u64 FileTypeMaxSize(const StringView& file, bool isSystemOrTempFile) const override
+		{
+			if (file.Contains(TCV(".generated.dummy")) || file.EndsWith(TCV(".ispc.txt")))
+				return 32ull * 1024 * 1024;
+			if (file.EndsWith(TCV(".obj")) || file.EndsWith(TCV(".o")))
+				return 128ull * 1024 * 1024;
+			return Super::FileTypeMaxSize(file, isSystemOrTempFile);
+		}
+
+		virtual bool ShouldExtractSymbols(const StringView& fileName) const override
+		{
+			return fileName.EndsWith(TCV(".obj")) || fileName.EndsWith(TCV(".o"));
+		}
+
+		virtual bool ShouldDevirtualizeFile(const StringView& fileName, bool& outEscapeSpaces) const override
+		{
+			return fileName.EndsWith(TCV(".ispc.txt"));
+		}
+
+		virtual bool SupportsRacing() const override
+		{
+			return true;
+		}
+	};
+
+	static bool IsPlatform12ThrowAway(StringView fileName)
+	{
+		return fileName.EndsWith(TCV("-telemetry.json")) || fileName.EndsWith(TCV(".crash.json"));
+	}
+
 	class ApplicationRulesClangPlusPlusExePlatform1 : public ApplicationRulesClangPlusPlusExe
 	{
 		using Super = ApplicationRulesClangPlusPlusExe;
 
 		virtual bool IsThrowAway(StringView fileName, bool isRunningRemote) const override
 		{
-			return fileName.EndsWith(TCV("-telemetry.json")) || Super::IsThrowAway(fileName, isRunningRemote);
+			return IsPlatform12ThrowAway(fileName) || Super::IsThrowAway(fileName, isRunningRemote);
 		}
 	};
 
@@ -524,7 +572,7 @@ namespace uba
 		virtual bool IsThrowAway(StringView fileName, bool isRunningRemote) const override
 		{
 			return Super::IsThrowAway(fileName, isRunningRemote)
-				|| (fileName.EndsWith(TCV("-telemetry.json"))); // Seems like these can collide when running distributed thinlto
+				|| IsPlatform12ThrowAway(fileName); // Seems like these can collide when running distributed thinlto
 		}
 	};
 
@@ -540,7 +588,7 @@ namespace uba
 		virtual bool IsThrowAway(StringView fileName, bool isRunningRemote) const override
 		{
 			return Super::IsThrowAway(fileName, isRunningRemote)
-				|| (fileName.EndsWith(TCV("-telemetry.json"))); // Seems like these can collide when running distributed thinlto
+				|| IsPlatform12ThrowAway(fileName); // Seems like these can collide when running distributed thinlto
 		}
 
 		virtual bool CanDependOnCompressedFiles() override
@@ -554,6 +602,16 @@ namespace uba
 		}
 
 		virtual bool SupportsPlaceholder(StringView fileName) const override { return fileName.EndsWith(TCV(".self")); }
+	};
+
+	class ApplicationRulesISPCExePlatform2 : public ApplicationRulesISPCExe
+	{
+		using Super = ApplicationRulesISPCExe;
+		virtual bool IsThrowAway(StringView fileName, bool isRunningRemote) const override
+		{
+			return Super::IsThrowAway(fileName, isRunningRemote)
+				|| IsPlatform12ThrowAway(fileName); // Seems like these can collide when running distributed thinlto
+		}
 	};
 
 	class ApplicationRulesStageSplitMergeApplication : public ApplicationRules
@@ -596,49 +654,6 @@ namespace uba
 	};
 
 	// ====
-
-	class ApplicationRulesISPCExe : public ApplicationRules
-	{
-		using Super = ApplicationRules;
-
-		virtual bool AllowDetach() const override
-		{
-			return true;
-		}
-
-		virtual bool IsOutputFile(StringView fileName, StringView systemTemp) const override
-		{
-			return fileName.Contains(TCV(".generated.dummy"))
-				|| fileName.EndsWith(TCV(".ispc.bc"))
-				|| fileName.EndsWith(TCV(".ispc.txt"))
-				|| fileName.EndsWith(TCV(".obj"))
-				|| fileName.EndsWith(TCV(".o")); // Used when compiling for linux
-		}
-
-		virtual u64 FileTypeMaxSize(const StringView& file, bool isSystemOrTempFile) const override
-		{
-			if (file.Contains(TCV(".generated.dummy")) || file.EndsWith(TCV(".ispc.txt")))
-				return 32ull * 1024 * 1024;
-			if (file.EndsWith(TCV(".obj")) || file.EndsWith(TCV(".o")))
-				return 128ull * 1024 * 1024;
-			return Super::FileTypeMaxSize(file, isSystemOrTempFile);
-		}
-
-		virtual bool ShouldExtractSymbols(const StringView& fileName) const override
-		{
-			return fileName.EndsWith(TCV(".obj")) || fileName.EndsWith(TCV(".o"));
-		}
-
-		virtual bool ShouldDevirtualizeFile(const StringView& fileName, bool& outEscapeSpaces) const override
-		{
-			return fileName.EndsWith(TCV(".ispc.txt"));
-		}
-
-		virtual bool SupportsRacing() const override
-		{
-			return true;
-		}
-	};
 
 	class ApplicationRulesUBTDll : public ApplicationRules
 	{
@@ -818,7 +833,7 @@ namespace uba
 			{ 1752955744,										new ApplicationRulesLdExePlatform1() },
 			{ 238360161,										new ApplicationRulesClangPlusPlusExePlatform2() },
 			{ 2119756440,										new ApplicationRulesLldExePlatform2() },
-			{ 3206998955,										new ApplicationRulesISPCExe() },
+			{ 3206998955,										new ApplicationRulesISPCExePlatform2() },
 			{ 2898035017,										new ApplicationRulesStageSplitMergeApplication() },
 			{ ApplicationHash(TC("dump_syms.exe")),				new ApplicationRulesDumpSymsExe() },
 			{ ApplicationHash(TC("ld.lld.exe")),				new ApplicationRulesLdLLdExe() },
