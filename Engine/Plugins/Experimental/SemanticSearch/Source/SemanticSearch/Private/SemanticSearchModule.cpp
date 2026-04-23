@@ -309,7 +309,7 @@ void FSemanticSearchModule::OnAssetAdded(const FAssetData& AssetData)
 			{
 				const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
 				UE_LOGF(LogSemanticSearch, Verbose, "OnAssetAdded: %ls", *AssetData.GetObjectPathString());
-				TriggerIndexing(AssetData, Settings && Settings->bBuildUncachedOnStartup);
+				TriggerIndexing(AssetData, Settings && Settings->bAutoIndexUncachedOnStartup);
 				return;
 			}
 
@@ -333,7 +333,7 @@ void FSemanticSearchModule::OnAssetAdded(const FAssetData& AssetData)
 
 					const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
 					UE_LOGF(LogSemanticSearch, Verbose, "OnAssetAdded: %ls", *AssetData.GetObjectPathString());
-					TriggerIndexing(AssetData, Settings && Settings->bBuildUncachedOnStartup);
+					TriggerIndexing(AssetData, Settings && Settings->bAutoIndexUncachedOnStartup);
 				});
 		});
 }
@@ -757,6 +757,14 @@ void FSemanticSearchModule::OnFilesLoaded()
 			FTimerDelegate::CreateRaw(this, &FSemanticSearchModule::SaveIndex),
 			PeriodicSaveIntervalSeconds, /*bLoop=*/true);
 	}
+
+	// Auto-index on startup if enabled
+	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+	if (Settings && Settings->bAutoIndexCachedOnStartup)
+	{
+		UE_LOGF(LogSemanticSearch, Log, "Auto-indexing on startup (bBuildUncached=%d)", Settings->bAutoIndexUncachedOnStartup);
+		IndexAllAssets(/*bForceBuild=*/false);
+	}
 }
 
 FSemanticSearchIndexStats FSemanticSearchModule::GetIndexStats() const
@@ -1074,7 +1082,7 @@ void FSemanticSearchModule::IndexAllAssets(bool bForceBuild)
 	AssetRegistry.GetAllAssets(AllAssets, /*bIncludeOnlyOnDiskAssets=*/true);
 
 	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
-	const bool bBuildOnMiss = bForceBuild || (Settings && Settings->bBuildUncachedOnStartup);
+	const bool bBuildOnMiss = bForceBuild || (Settings && Settings->bAutoIndexUncachedOnStartup);
 
 	// Filter to supported, indexed assets
 	TArray<FAssetData> AssetsToIndex;
