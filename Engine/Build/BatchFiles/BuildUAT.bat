@@ -21,7 +21,8 @@ call "%~dp0GetDotnetPath.bat"
 if errorlevel 1 goto Error_NoDotnetSDK
 
 rem Ensure UnrealBuildTool is up to date as it is a prereq
-call "%~dp0\BuildUBT.bat"
+rem Forward the arguments when building UBT
+call "%~dp0\BuildUBT.bat" %*
 if errorlevel 1 goto Error_UBTCompileFailed
 
 rem ## Properties
