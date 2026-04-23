@@ -354,8 +354,7 @@ TAutoConsoleVariable<float> CVarTSRThinGeometryCoverageMaxRelaxationWeight(
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<float> CVarTSRThinGeometryCoverageMinKeepLineIntensity(
-	TEXT("r.TSR.ThinGeometryDetection.Coverage.MinKeepLineIntensity"),
-	0.30,
+	TEXT("r.TSR.ThinGeometryDetection.Coverage.MinKeepLineIntensity"), 0.30,
 	TEXT("The value at which pixels are regarded as intensity lines after Normalization [0,1]. Do not reject on high intensity lines"),
 	ECVF_RenderThreadSafe);
 
@@ -370,8 +369,7 @@ TAutoConsoleVariable<float> CVarTSRThinGeometryHighContrastLineFadeRateInsideReg
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<float> CVarTSRThinGeometryHighContrastLineWeight(
-	TEXT("r.TSR.ThinGeometryDetection.HighContrastLineWeight"),
-	0.6f,
+	TEXT("r.TSR.ThinGeometryDetection.HighContrastLineWeight"), 0.6f,
 	TEXT("Set the detected high contrast line weight to smooth flickering."),
 	ECVF_RenderThreadSafe);
 
@@ -389,6 +387,11 @@ TAutoConsoleVariable<float> CVarTSRThinGeometryDetectionErrorMultiplier(
 TAutoConsoleVariable<int32> CVarTSRThinGeometryDetectionAntiFlickering(
 	TEXT("r.TSR.ThinGeometryDetection.AntiFlickering"), 1,
 	TEXT("Thin geometry detection can sometimes fail. Whether the anti-flickering logic considers the thin geometry detection pass."),
+	ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<float> CVarTSRThinGeometryDetectionRejectTranslucency(
+	TEXT("r.TSR.ThinGeometryDetection.RejectTranslucency"), 0.6,
+	TEXT("Reject all thin geometry detection when previous frame contribution has major translucency contribution no less than this value (0 to disable it).\n"),
 	ECVF_RenderThreadSafe);
 
 #if !UE_BUILD_OPTIMIZED_SHOWFLAGS
@@ -1078,7 +1081,8 @@ class FTSRDetectThinGeometryCS : public FTSRConvolutionNetworkShader
 
 	class FVaryingRangeDetectionDim : SHADER_PERMUTATION_BOOL("DIM_VARYING_RANGE_DETECTION");
 	class FIntensityLineDetectionDim : SHADER_PERMUTATION_BOOL("DIM_INTENSITY_LINE_DETECTION");
-	using FPermutationDomain = TShaderPermutationDomain<FTSRConvolutionNetworkShader::FPermutationDomain, FVaryingRangeDetectionDim, FIntensityLineDetectionDim>;
+	class FRejectTranslucencyDim : SHADER_PERMUTATION_BOOL("DIM_REJECT_TRANSLUCENCY_DETECTION");
+	using FPermutationDomain = TShaderPermutationDomain<FTSRConvolutionNetworkShader::FPermutationDomain, FVaryingRangeDetectionDim, FIntensityLineDetectionDim, FRejectTranslucencyDim>;
 
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -1156,22 +1160,26 @@ class FTSRDetectThinGeometryCS : public FTSRConvolutionNetworkShader
 	}
 }; // class FTSRDetectThinGeometryCS 
 
-class FTSRTSRWeightRelaxationCS :  public FTSRConvolutionNetworkShader
+class FTSRWeightRelaxationCS : public FTSRConvolutionNetworkShader
 {
-	DECLARE_GLOBAL_SHADER(FTSRTSRWeightRelaxationCS);
-	SHADER_USE_PARAMETER_STRUCT(FTSRTSRWeightRelaxationCS, FTSRConvolutionNetworkShader);
+	DECLARE_GLOBAL_SHADER(FTSRWeightRelaxationCS);
+	SHADER_USE_PARAMETER_STRUCT(FTSRWeightRelaxationCS, FTSRConvolutionNetworkShader);
 
-	using FPermutationDomain = TShaderPermutationDomain<FTSRConvolutionNetworkShader::FPermutationDomain>;
+	class FRejectTranslucencyDim : SHADER_PERMUTATION_BOOL("DIM_REJECT_TRANSLUCENCY_DETECTION");
+	using FPermutationDomain = TShaderPermutationDomain<FTSRConvolutionNetworkShader::FPermutationDomain, FRejectTranslucencyDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters,)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FTSRCommonParameters, CommonParameters)
 		SHADER_PARAMETER(int32, TileOverscan)
 		SHADER_PARAMETER(int32, ThinGeometryTextureIndex)
 		SHADER_PARAMETER(float, MaxRelaxationWeight)
+		SHADER_PARAMETER(float, TranslucencyRejectionThreshold)
+		SHADER_PARAMETER(int32, bIntensityLineDetectionEnabled)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)                  // Scene with
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputSceneTranslucencyTexture) // Translucency texture
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, R8Output)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, HistoryCoverageOutput)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, DebugOutput)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -1217,7 +1225,7 @@ class FTSRTSRWeightRelaxationCS :  public FTSRConvolutionNetworkShader
 		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
 	}
 
-}; // class FTSRTSRWeightRelaxationCS
+}; // class FTSRWeightRelaxationCS
 
 class FTSRSpatialAntiAliasingCS : public FTSRShader
 {
@@ -1497,7 +1505,7 @@ IMPLEMENT_GLOBAL_SHADER(FTSRMeasureThinGeometryCoverageCS, "/Engine/Private/Temp
 IMPLEMENT_GLOBAL_SHADER(FTSRClearPrevTexturesCS,     "/Engine/Private/TemporalSuperResolution/TSRClearPrevTextures.usf",     "ClearPrevTexturesCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FTSRDilateVelocityCS,        "/Engine/Private/TemporalSuperResolution/TSRDilateVelocity.usf",        "DilateVelocityCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FTSRDetectThinGeometryCS,	 "/Engine/Private/TemporalSuperResolution/TSRDetectThinGeometry.usf",	 "DetectThinGeometryCS", SF_Compute);
-IMPLEMENT_GLOBAL_SHADER(FTSRTSRWeightRelaxationCS,	 "/Engine/Private/TemporalSuperResolution/TSRWeightRelaxation.usf",		 "WeightRelaxationCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FTSRWeightRelaxationCS, 	 "/Engine/Private/TemporalSuperResolution/TSRWeightRelaxation.usf",		 "WeightRelaxationCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FTSRDecimateHistoryCS,       "/Engine/Private/TemporalSuperResolution/TSRDecimateHistory.usf",       "DecimateHistoryCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FTSRRejectShadingCS,         "/Engine/Private/TemporalSuperResolution/TSRRejectShading.usf",         "RejectShadingCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FTSRSpatialAntiAliasingCS,   "/Engine/Private/TemporalSuperResolution/TSRSpatialAntiAliasing.usf",   "SpatialAntiAliasingCS", SF_Compute);
@@ -2732,6 +2740,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 	if (PassConfig.ThinGeometryDetectionEnable)
 	{
 		const float MinKeepLineIntensity = FMath::Clamp(CVarTSRThinGeometryCoverageMinKeepLineIntensity.GetValueOnRenderThread(), 0.0f, 1.0f);
+		const float TranslucencyRejectionThreshold = FMath::Clamp(CVarTSRThinGeometryDetectionRejectTranslucency.GetValueOnRenderThread(), 0.0f, 1.0f); 
 		const bool EnableVaryingRangeDetection = (GetShadingRange() == EThinGeometryShadingRange::VaryingRange)
 			&& ((FlickeringFramePeriod > 0.0f) || MinKeepLineIntensity != 0.0f);
 		{
@@ -2744,6 +2753,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			PermutationVector.Set<FTSRDetectThinGeometryCS::FVaryingRangeDetectionDim>(EnableVaryingRangeDetection);
 			PermutationVector.Set<FTSRConvolutionNetworkShader::FPermutationDomain>(ConvolutionNetworkPermutationVector);
 			PermutationVector.Set<FTSRDetectThinGeometryCS::FIntensityLineDetectionDim>(MinKeepLineIntensity != 0.0f);
+			PermutationVector.Set<FTSRDetectThinGeometryCS::FRejectTranslucencyDim>(TranslucencyRejectionThreshold != 0.0f);
 			PermutationVector = FTSRDetectThinGeometryCS::RemapPermutation(PermutationVector);
 
 			const int32 GroupTileSize = 32;
@@ -2841,26 +2851,39 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			ConvolutionNetworkPermutationVector.Set<FTSRShader::F16BitVALUDim>(bUse16BitVALU);
 			ConvolutionNetworkPermutationVector.Set<FTSRShader::FAlphaChannelDim>(bSupportsAlpha);
 
-			FTSRTSRWeightRelaxationCS::FPermutationDomain PermutationVector;
+			FTSRWeightRelaxationCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FTSRConvolutionNetworkShader::FPermutationDomain>(ConvolutionNetworkPermutationVector);
-			PermutationVector = FTSRTSRWeightRelaxationCS::RemapPermutation(PermutationVector);
+			PermutationVector.Set<FTSRWeightRelaxationCS::FRejectTranslucencyDim>(TranslucencyRejectionThreshold != 0.0f);
+			PermutationVector = FTSRWeightRelaxationCS::RemapPermutation(PermutationVector);
 
 			const int32 GroupTileSize = 32;
 			const int32 TileOverscan = 0;//FMath::Clamp(CVarTSRShadingTileOverscan.GetValueOnRenderThread(), 3, GroupTileSize / 2 - 1);
 			const int32 TileSize = GroupTileSize - 2 * TileOverscan;
 
-			FTSRTSRWeightRelaxationCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FTSRTSRWeightRelaxationCS::FParameters>();
+			FTSRWeightRelaxationCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FTSRWeightRelaxationCS::FParameters>();
 			PassParameters->CommonParameters = CommonParameters;
 			PassParameters->TileOverscan = TileOverscan;
 			PassParameters->ThinGeometryTextureIndex = ThinGeometryTextureIndex;
 			PassParameters->MaxRelaxationWeight = FMath::Clamp(CVarTSRThinGeometryCoverageMaxRelaxationWeight.GetValueOnRenderThread(), 0.0f, 1.0f);
+			PassParameters->TranslucencyRejectionThreshold = TranslucencyRejectionThreshold;
+			PassParameters->bIntensityLineDetectionEnabled = MinKeepLineIntensity != 0.0f;
 
 			PassParameters->InputTexture = PassInputs.SceneColor.Texture;
 			PassParameters->InputSceneTranslucencyTexture = SeparateTranslucencyTexture;
 			PassParameters->R8Output = GraphBuilder.CreateUAV(R8OutputTexture);
 			PassParameters->DebugOutput = CreateDebugUAV(InputExtent, TEXT("Debug.TSR.WeightRelaxation"));
 
-			TShaderMapRef<FTSRTSRWeightRelaxationCS> ComputeShader(View.ShaderMap, PermutationVector);
+			if (View.bStatePrevViewInfoIsReadOnly)
+			{
+				PassParameters->HistoryCoverageOutput = CreateDummyUAVArray(GraphBuilder, History.CoverageArray->Desc.Format);
+			}
+			else
+			{
+				FRDGTextureUAVDesc CoverageUAVDesc(History.CoverageArray);
+				PassParameters->HistoryCoverageOutput = GraphBuilder.CreateUAV(CoverageUAVDesc);
+			}
+
+			TShaderMapRef<FTSRWeightRelaxationCS> ComputeShader(View.ShaderMap, PermutationVector);
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("TSR WeightRelaxation(#%d TileSize=%d PaddingCostMultiplier=%1.1f WaveSize=%d VALU=%s%s) %dx%d",
