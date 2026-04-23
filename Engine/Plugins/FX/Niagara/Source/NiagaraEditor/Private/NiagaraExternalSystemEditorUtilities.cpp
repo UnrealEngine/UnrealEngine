@@ -12,6 +12,7 @@
 #include "AssetBuildUtilities/NiagaraAssetBuilder.h"
 #include "NiagaraStackQuery.h"
 #include "NiagaraStackEntryEnumerable.h"
+#include "NiagaraShared.h"
 #include "PropertyHandle.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraEmitterViewModel.h"
@@ -23,6 +24,7 @@
 #include "ViewModels/Stack/NiagaraStackModuleItem.h"
 #include "ViewModels/Stack/NiagaraStackObject.h"
 #include "ViewModels/Stack/NiagaraStackPropertyRow.h"
+#include "ViewModels/Stack/NiagaraStackRendererItem.h"
 #include "ViewModels/Stack/NiagaraStackRoot.h"
 #include "ViewModels/Stack/NiagaraStackScriptItemGroup.h"
 #include "ViewModels/Stack/NiagaraStackViewModel.h"
@@ -368,19 +370,31 @@ void ForEachFunctionInput(UNiagaraStackEntry* Entry, TFunction<bool(UNiagaraStac
 
 //////////////////////////////////////////////////////////////////////////
 
+namespace
+{
+	// Builds a FNiagaraSystemViewModel for external edit work. bForDataProcessingOnly selects
+	// the lightweight VM (the default for bulk edit paths); set it false for stack-issue reads,
+	// which require the full VM because data-only VMs clear their issue arrays.
+	TSharedPtr<FNiagaraSystemViewModel> CreateSystemViewModel(UNiagaraSystem& System, bool bForDataProcessingOnly)
+	{
+		TSharedPtr<FNiagaraSystemViewModel> VM = MakeShared<FNiagaraSystemViewModel>();
+		FNiagaraSystemViewModelOptions Options;
+		Options.bCanModifyEmittersFromTimeline = false;
+		Options.bCompileForEdit                = true;
+		Options.bCanSimulate                   = false;
+		Options.bCanAutoCompile                = false;
+		Options.bIsForDataProcessingOnly       = bForDataProcessingOnly;
+		Options.MessageLogGuid                 = System.GetAssetGuid();
+		VM->Initialize(System, Options);
+		return VM;
+	}
+}
+
 FNiagaraExternalEditContext::FNiagaraExternalEditContext(UNiagaraSystem* System)
 {
 	if (System)
 	{
-		SystemViewModel = MakeShared<FNiagaraSystemViewModel>();
-		FNiagaraSystemViewModelOptions SystemOptions;
-		SystemOptions.bCanModifyEmittersFromTimeline = false;
-		SystemOptions.bCompileForEdit = true;
-		SystemOptions.bCanSimulate = false;
-		SystemOptions.bCanAutoCompile = false;
-		SystemOptions.bIsForDataProcessingOnly = true;
-		SystemOptions.MessageLogGuid = System->GetAssetGuid();
-		SystemViewModel->Initialize(*System, SystemOptions);
+		SystemViewModel = CreateSystemViewModel(*System, /*bForDataProcessingOnly=*/true);
 	}
 }
 
@@ -389,15 +403,7 @@ FNiagaraExternalEditContext::FNiagaraExternalEditContext(const FNiagaraExt_Stack
 	UNiagaraSystem* System = ItemRef.GetSystem(*this);
 	if (System)
 	{
-		SystemViewModel = MakeShared<FNiagaraSystemViewModel>();
-		FNiagaraSystemViewModelOptions SystemOptions;
-		SystemOptions.bCanModifyEmittersFromTimeline = false;
-		SystemOptions.bCompileForEdit = true;
-		SystemOptions.bCanSimulate = false;
-		SystemOptions.bCanAutoCompile = false;
-		SystemOptions.bIsForDataProcessingOnly = true;
-		SystemOptions.MessageLogGuid = System->GetAssetGuid();
-		SystemViewModel->Initialize(*System, SystemOptions);
+		SystemViewModel = CreateSystemViewModel(*System, /*bForDataProcessingOnly=*/true);
 	}
 }
 
@@ -431,6 +437,22 @@ TSharedPtr<FNiagaraSystemViewModel> FNiagaraExternalEditContext::GetSystemViewMo
 	}
 
 	return SystemViewModel;
+}
+
+TSharedPtr<FNiagaraSystemViewModel> FNiagaraExternalEditContext::GetDiagnosticsSystemViewModel()
+{
+	if (!SystemViewModel.IsValid())
+	{
+		Errors.Add(NSLOCTEXT("NiagaraExternalEdit", "SystemViewModel_Invalid", "System view model is invalid. The system may have failed to initialize properly."));
+		return nullptr;
+	}
+
+	if (!DiagnosticsSystemViewModel.IsValid())
+	{
+		DiagnosticsSystemViewModel = CreateSystemViewModel(SystemViewModel->GetSystem(), /*bForDataProcessingOnly=*/false);
+	}
+
+	return DiagnosticsSystemViewModel;
 }
 
 UNiagaraSystem* FNiagaraExternalEditContext::GetSystem()
@@ -2344,5 +2366,554 @@ FNiagaraExt_StackInputTopology& FNiagaraExt_DynamicInputTopology::GetMutable()
 {
 	return FInstancedStruct::GetMutable<FNiagaraExt_StackInputTopology>();
 }
+
+//////////////////////////////////////////////////////////////////////////
+// Diagnostics Layer - Compile state and stack issues.
+
+namespace
+{
+	ENiagaraExt_ScriptCompileStatus MapScriptCompileStatus(ENiagaraScriptCompileStatus Status)
+	{
+		switch (Status)
+		{
+		case ENiagaraScriptCompileStatus::NCS_Unknown:               return ENiagaraExt_ScriptCompileStatus::Unknown;
+		case ENiagaraScriptCompileStatus::NCS_Dirty:                 return ENiagaraExt_ScriptCompileStatus::Dirty;
+		case ENiagaraScriptCompileStatus::NCS_Error:                 return ENiagaraExt_ScriptCompileStatus::Error;
+		case ENiagaraScriptCompileStatus::NCS_UpToDate:              return ENiagaraExt_ScriptCompileStatus::UpToDate;
+		case ENiagaraScriptCompileStatus::NCS_BeingCreated:          return ENiagaraExt_ScriptCompileStatus::BeingCreated;
+		case ENiagaraScriptCompileStatus::NCS_UpToDateWithWarnings:  return ENiagaraExt_ScriptCompileStatus::UpToDateWithWarnings;
+		case ENiagaraScriptCompileStatus::NCS_ComputeUpToDateWithWarnings: return ENiagaraExt_ScriptCompileStatus::ComputeUpToDateWithWarnings;
+		default:                                                     return ENiagaraExt_ScriptCompileStatus::Unknown;
+		}
+	}
+
+	ENiagaraExt_CompileEventSeverity MapCompileEventSeverity(FNiagaraCompileEventSeverity Severity)
+	{
+		switch (Severity)
+		{
+		case FNiagaraCompileEventSeverity::Log:     return ENiagaraExt_CompileEventSeverity::Log;
+		case FNiagaraCompileEventSeverity::Display: return ENiagaraExt_CompileEventSeverity::Display;
+		case FNiagaraCompileEventSeverity::Warning: return ENiagaraExt_CompileEventSeverity::Warning;
+		case FNiagaraCompileEventSeverity::Error:   return ENiagaraExt_CompileEventSeverity::Error;
+		default:                                    return ENiagaraExt_CompileEventSeverity::Log;
+		}
+	}
+
+	ENiagaraExt_StackIssueSeverity MapStackIssueSeverity(EStackIssueSeverity Severity)
+	{
+		switch (Severity)
+		{
+		case EStackIssueSeverity::Error:   return ENiagaraExt_StackIssueSeverity::Error;
+		case EStackIssueSeverity::Warning: return ENiagaraExt_StackIssueSeverity::Warning;
+		case EStackIssueSeverity::Info:    return ENiagaraExt_StackIssueSeverity::Info;
+		default:                           return ENiagaraExt_StackIssueSeverity::None;
+		}
+	}
+
+	ENiagaraExt_StackIssueFixStyle MapStackIssueFixStyle(UNiagaraStackEntry::EStackIssueFixStyle Style)
+	{
+		switch (Style)
+		{
+		case UNiagaraStackEntry::EStackIssueFixStyle::Fix:  return ENiagaraExt_StackIssueFixStyle::Fix;
+		case UNiagaraStackEntry::EStackIssueFixStyle::Link: return ENiagaraExt_StackIssueFixStyle::Link;
+		default:                                            return ENiagaraExt_StackIssueFixStyle::Link;
+		}
+	}
+
+	FNiagaraExt_ScriptCompileInfo BuildScriptCompileInfo(UNiagaraScript* Script, FName EmitterName)
+	{
+		FNiagaraExt_ScriptCompileInfo Info;
+		Info.EmitterName = EmitterName;
+		// NameFromScriptUsage leaves ScriptName at NAME_None on unknown usages; that is the
+		// intended fallback (the field's default) and keeps this helper consistent with the
+		// stack-walk's usage of NameFromScriptUsage in WalkEntryForIssues.
+		NameFromScriptUsage(Script->GetUsage(), Info.ScriptName);
+
+		const FNiagaraVMExecutableData& VMData = Script->GetVMExecutableData();
+		Info.LastCompileStatus = MapScriptCompileStatus(VMData.LastCompileStatus);
+
+#if WITH_EDITORONLY_DATA
+		Info.ErrorSummary = VMData.ErrorMsg;
+		Info.CompileEvents.Reserve(VMData.LastCompileEvents.Num());
+		for (const FNiagaraCompileEvent& SrcEvent : VMData.LastCompileEvents)
+		{
+			FNiagaraExt_CompileEvent& DstEvent = Info.CompileEvents.AddDefaulted_GetRef();
+			DstEvent.Severity              = MapCompileEventSeverity(SrcEvent.Severity);
+			DstEvent.Message               = SrcEvent.Message;
+			DstEvent.ShortDescription      = SrcEvent.ShortDescription;
+			DstEvent.NodeGuid              = SrcEvent.NodeGuid;
+			DstEvent.PinGuid               = SrcEvent.PinGuid;
+			DstEvent.bFromScriptDependency = (SrcEvent.Source == FNiagaraCompileEventSource::ScriptDependency);
+		}
+#endif
+
+		return Info;
+	}
+
+} // anonymous namespace
+
+void UNiagaraExternalEditUtilities::EnumerateSystemScripts(
+	UNiagaraSystem* System,
+	TArray<FNiagaraExt_ScriptCompileInfo>& OutScripts)
+{
+	// System-level scripts first.
+	if (UNiagaraScript* SpawnScript = System->GetSystemSpawnScript())
+	{
+		OutScripts.Add(BuildScriptCompileInfo(SpawnScript, NAME_None));
+	}
+	if (UNiagaraScript* UpdateScript = System->GetSystemUpdateScript())
+	{
+		OutScripts.Add(BuildScriptCompileInfo(UpdateScript, NAME_None));
+	}
+
+	// Then each emitter's scripts, in handle order.
+	//
+	// Note: EmitterSpawnScript and EmitterUpdateScript are intentionally filtered out. Their
+	// bodies are inlined into the system's SystemSpawnScript / SystemUpdateScript during
+	// compile, and they don't carry their own compile status — LastCompileStatus is always
+	// Unknown and LastCompileEvents is always empty, which is just noise in the output.
+	// Any real compile errors from their contents surface on the system-level scripts above.
+	for (const FNiagaraEmitterHandle& Handle : System->GetEmitterHandles())
+	{
+		const FVersionedNiagaraEmitterData* EmitterData = Handle.GetEmitterData();
+		if (!EmitterData)
+		{
+			continue;
+		}
+
+		TArray<UNiagaraScript*> EmitterScripts;
+		EmitterData->GetScripts(EmitterScripts, /*bCompilableOnly=*/false, /*bEnabledOnly=*/false);
+
+		for (UNiagaraScript* Script : EmitterScripts)
+		{
+			if (!Script)
+			{
+				continue;
+			}
+
+			const ENiagaraScriptUsage Usage = Script->GetUsage();
+			if (Usage == ENiagaraScriptUsage::EmitterSpawnScript
+				|| Usage == ENiagaraScriptUsage::EmitterUpdateScript)
+			{
+				continue;
+			}
+
+			OutScripts.Add(BuildScriptCompileInfo(Script, Handle.GetName()));
+		}
+	}
+}
+
+void UNiagaraExternalEditUtilities::GetSystemCompileState(
+	UNiagaraSystem* System,
+	FNiagaraExt_SystemCompileState& OutState,
+	FNiagaraExternalEditContext& Context)
+{
+	if (!Context.CheckSystem(System)) return;
+
+	EnumerateSystemScripts(System, OutState.Scripts);
+
+	TSharedPtr<FNiagaraSystemViewModel> SystemVM = Context.GetSystemViewModel();
+	if (SystemVM.IsValid())
+	{
+		OutState.AggregateStatus = MapScriptCompileStatus(SystemVM->GetLatestCompileStatus());
+	}
+
+	// bIsCompiling never blocks — it reports whether a compile is active or queued.
+	OutState.bIsCompiling = System->HasActiveCompilations()
+		|| System->HasOutstandingCompilationRequests(/*bIncludingGPUShaders=*/false);
+
+	// Stale when compiling or when any script is dirty.
+	OutState.bIsStale = OutState.bIsCompiling;
+
+	for (const FNiagaraExt_ScriptCompileInfo& ScriptInfo : OutState.Scripts)
+	{
+		if (ScriptInfo.LastCompileStatus == ENiagaraExt_ScriptCompileStatus::Dirty)
+		{
+			OutState.bIsStale = true;
+		}
+		if (ScriptInfo.LastCompileStatus == ENiagaraExt_ScriptCompileStatus::Error)
+		{
+			OutState.bHasErrors = true;
+		}
+		for (const FNiagaraExt_CompileEvent& Event : ScriptInfo.CompileEvents)
+		{
+			if (Event.Severity == ENiagaraExt_CompileEventSeverity::Error)
+			{
+				OutState.bHasErrors = true;
+			}
+			else if (Event.Severity == ENiagaraExt_CompileEventSeverity::Warning)
+			{
+				OutState.bHasWarnings = true;
+			}
+		}
+	}
+}
+
+namespace
+{
+	// State carried down the stack walk so each issue can be populated with its location.
+	struct FStackIssueWalkState
+	{
+		TArray<FString> DisplayPath;
+		FName CurrentEmitterName = NAME_None;
+		FName CurrentScriptName = NAME_None;
+		FName CurrentModuleName = NAME_None;
+		int32 CurrentRendererIndex = INDEX_NONE;
+		TArray<FName> CurrentInputNameStack;
+		TArray<FString> DismissedIds;
+	};
+
+	// Find the index of a UNiagaraStackRendererItem's renderer within its owning emitter's renderer list.
+	// Returns INDEX_NONE if the owning emitter can't be located or the renderer isn't in the list.
+	int32 FindRendererIndexForStackItem(UNiagaraSystem* System, FName EmitterName, UNiagaraStackRendererItem* RendererItem)
+	{
+		if (!System || !RendererItem || EmitterName == NAME_None)
+		{
+			return INDEX_NONE;
+		}
+
+		UNiagaraRendererProperties* Props = RendererItem->GetRendererProperties();
+		if (!Props)
+		{
+			return INDEX_NONE;
+		}
+
+		for (const FNiagaraEmitterHandle& Handle : System->GetEmitterHandles())
+		{
+			if (Handle.GetName() != EmitterName)
+			{
+				continue;
+			}
+			if (const FVersionedNiagaraEmitterData* EmitterData = Handle.GetEmitterData())
+			{
+				return EmitterData->GetRenderers().IndexOfByKey(Props);
+			}
+			break;
+		}
+		return INDEX_NONE;
+	}
+
+	// Recursive helper: DFS over all unfiltered children, appending issues in document order.
+	void WalkEntryForIssues(
+		UNiagaraStackEntry* Entry,
+		UNiagaraSystem* System,
+		FStackIssueWalkState& State,
+		FNiagaraExt_StackIssues& OutIssues)
+	{
+		if (!Entry) return;
+
+		// Update the location context when we enter a script group, module item, renderer item, or
+		// function input. Saved values are restored on unwind so the state tracks our current
+		// position in the tree.
+		const FName SavedScriptName    = State.CurrentScriptName;
+		const FName SavedModuleName    = State.CurrentModuleName;
+		const int32 SavedRendererIndex = State.CurrentRendererIndex;
+		bool bPushedInputName = false;
+
+		if (UNiagaraStackScriptItemGroup* ScriptGroup = Cast<UNiagaraStackScriptItemGroup>(Entry))
+		{
+			FName ScriptName;
+			if (NameFromScriptUsage(ScriptGroup->GetScriptUsage(), ScriptName))
+			{
+				State.CurrentScriptName = ScriptName;
+				State.CurrentModuleName = NAME_None;
+			}
+		}
+		else if (UNiagaraStackModuleItem* ModuleItem = Cast<UNiagaraStackModuleItem>(Entry))
+		{
+			State.CurrentModuleName = *ModuleItem->GetModuleNode().GetFunctionName();
+		}
+		else if (UNiagaraStackRendererItem* RendererItem = Cast<UNiagaraStackRendererItem>(Entry))
+		{
+			State.CurrentRendererIndex = FindRendererIndexForStackItem(System, State.CurrentEmitterName, RendererItem);
+		}
+		else if (UNiagaraStackFunctionInput* InputItem = Cast<UNiagaraStackFunctionInput>(Entry))
+		{
+			// Function inputs nest — a dynamic input exposes its own children that are also
+			// UNiagaraStackFunctionInput entries. Push onto the stack so issues on any depth
+			// carry the full parameter handle chain.
+			State.CurrentInputNameStack.Add(InputItem->GetInputParameterHandle().GetName());
+			bPushedInputName = true;
+		}
+
+		State.DisplayPath.Add(Entry->GetDisplayName().ToString());
+
+		for (const UNiagaraStackEntry::FStackIssue& Issue : Entry->GetIssues())
+		{
+			FNiagaraExt_StackIssue& OutIssue = OutIssues.Issues.AddDefaulted_GetRef();
+			OutIssue.IssueId          = Issue.GetUniqueIdentifier();
+			OutIssue.Severity         = MapStackIssueSeverity(Issue.GetSeverity());
+			OutIssue.ShortDescription = Issue.GetShortDescription().ToString();
+			OutIssue.LongDescription  = Issue.GetLongDescription().ToString();
+			OutIssue.bCanBeDismissed  = Issue.GetCanBeDismissed();
+			OutIssue.bIsDismissed     = State.DismissedIds.Contains(OutIssue.IssueId);
+			OutIssue.StackDisplayPath = FString::Join(State.DisplayPath, TEXT("/"));
+
+			FNiagaraExt_StackItemReference Location(
+				System,
+				State.CurrentEmitterName,
+				State.CurrentScriptName,
+				State.CurrentModuleName);
+			Location.RendererIndex   = State.CurrentRendererIndex;
+			Location.InputNameStack  = State.CurrentInputNameStack;
+			OutIssue.Location        = MoveTemp(Location);
+
+			for (const UNiagaraStackEntry::FStackIssueFix& Fix : Issue.GetFixes())
+			{
+				FNiagaraExt_StackIssueFix& OutFix = OutIssue.Fixes.AddDefaulted_GetRef();
+				OutFix.FixId       = Fix.GetUniqueIdentifier();
+				OutFix.Description = Fix.GetDescription().ToString();
+				OutFix.Style       = MapStackIssueFixStyle(Fix.GetStyle());
+			}
+
+			switch (OutIssue.Severity)
+			{
+			case ENiagaraExt_StackIssueSeverity::Error:   ++OutIssues.NumErrors;   break;
+			case ENiagaraExt_StackIssueSeverity::Warning: ++OutIssues.NumWarnings; break;
+			case ENiagaraExt_StackIssueSeverity::Info:    ++OutIssues.NumInfos;    break;
+			default: break;
+			}
+		}
+
+		TArray<UNiagaraStackEntry*> Children;
+		Entry->GetUnfilteredChildren(Children);
+		for (UNiagaraStackEntry* Child : Children)
+		{
+			WalkEntryForIssues(Child, System, State, OutIssues);
+		}
+
+		State.DisplayPath.RemoveAt(State.DisplayPath.Num() - 1);
+		State.CurrentScriptName    = SavedScriptName;
+		State.CurrentModuleName    = SavedModuleName;
+		State.CurrentRendererIndex = SavedRendererIndex;
+		if (bPushedInputName)
+		{
+			State.CurrentInputNameStack.Pop(EAllowShrinking::No);
+		}
+	}
+} // anonymous namespace
+
+void UNiagaraExternalEditUtilities::CollectStackIssues(
+	FNiagaraSystemViewModel& SystemVM,
+	UNiagaraSystem* System,
+	FNiagaraExt_StackIssues& OutIssues)
+{
+	if (UNiagaraStackViewModel* SysStack = SystemVM.GetSystemStackViewModel())
+	{
+		if (UNiagaraStackEntry* Root = SysStack->GetRootEntry())
+		{
+			FStackIssueWalkState State;
+			State.DismissedIds = Root->GetStackEditorData().GetDismissedStackIssueIds();
+			WalkEntryForIssues(Root, System, State, OutIssues);
+		}
+	}
+
+	for (const TSharedRef<FNiagaraEmitterHandleViewModel>& EmitterVM : SystemVM.GetEmitterHandleViewModels())
+	{
+		if (UNiagaraStackViewModel* EmitterStack = EmitterVM->GetEmitterStackViewModel())
+		{
+			if (UNiagaraStackEntry* Root = EmitterStack->GetRootEntry())
+			{
+				FStackIssueWalkState State;
+				State.CurrentEmitterName = EmitterVM->GetName();
+				State.DismissedIds = Root->GetStackEditorData().GetDismissedStackIssueIds();
+				WalkEntryForIssues(Root, System, State, OutIssues);
+			}
+		}
+	}
+}
+
+void UNiagaraExternalEditUtilities::GetStackIssues(
+	UNiagaraSystem* System,
+	FNiagaraExt_StackIssues& OutIssues,
+	FNiagaraExternalEditContext& Context)
+{
+	if (!Context.CheckSystem(System)) return;
+
+	// Stack issues depend on fresh compile output; a snapshot taken mid-compile would mix
+	// pre-compile issues with post-compile state. Refuse rather than return something misleading.
+	if (System->HasActiveCompilations()
+		|| System->HasOutstandingCompilationRequests(/*bIncludingGPUShaders=*/false))
+	{
+		Context.Error(NSLOCTEXT("NiagaraExternalEdit", "GetStackIssues_CompileInFlight",
+			"Cannot collect stack issues while a compile is in flight. Wait for compilation "
+			"to complete (UNiagaraSystem::OnSystemCompiled) before calling."));
+		return;
+	}
+
+	// Diagnostics need a non-data-only VM (see GetDiagnosticsSystemViewModel for why).
+	// Stack entries clear their issue arrays under a data-only VM, so we'd read empty results.
+	// Errors already appended to Context.Errors by the getter if the VM isn't available.
+	TSharedPtr<FNiagaraSystemViewModel> SystemVM = Context.GetDiagnosticsSystemViewModel();
+	if (!SystemVM.IsValid()) return;
+
+	CollectStackIssues(*SystemVM, System, OutIssues);
+}
+
+namespace
+{
+	// Result of a DFS lookup for a (IssueId, FixId) pair across all stack roots.
+	struct FMatchResult
+	{
+		UNiagaraStackEntry* Entry = nullptr;
+		int32 IssueIndex = INDEX_NONE;
+		int32 FixIndex   = INDEX_NONE;
+		bool  bCollision = false;
+	};
+
+	// Populates OutResult with the first (Entry, IssueIndex, FixIndex) triple whose identifiers
+	// match; sets bCollision if a second match is found.
+	void FindIssueFixMatch(
+		UNiagaraStackEntry* Entry,
+		const FString& IssueId,
+		const FString& FixId,
+		FMatchResult& OutResult)
+	{
+		if (!Entry) return;
+
+		const TArray<UNiagaraStackEntry::FStackIssue>& EntryIssues = Entry->GetIssues();
+		for (int32 i = 0; i < EntryIssues.Num(); ++i)
+		{
+			const UNiagaraStackEntry::FStackIssue& Issue = EntryIssues[i];
+			if (Issue.GetUniqueIdentifier() != IssueId) continue;
+
+			const TArray<UNiagaraStackEntry::FStackIssueFix>& Fixes = Issue.GetFixes();
+			for (int32 j = 0; j < Fixes.Num(); ++j)
+			{
+				if (Fixes[j].GetUniqueIdentifier() != FixId) continue;
+
+				if (OutResult.Entry == nullptr)
+				{
+					OutResult.Entry      = Entry;
+					OutResult.IssueIndex = i;
+					OutResult.FixIndex   = j;
+				}
+				else
+				{
+					OutResult.bCollision = true;
+				}
+			}
+		}
+
+		TArray<UNiagaraStackEntry*> Children;
+		Entry->GetUnfilteredChildren(Children);
+		for (UNiagaraStackEntry* Child : Children)
+		{
+			FindIssueFixMatch(Child, IssueId, FixId, OutResult);
+		}
+	}
+} // anonymous namespace
+
+void UNiagaraExternalEditUtilities::ApplyStackIssueFix(
+	UNiagaraSystem* System,
+	const FString& IssueId,
+	const FString& FixId,
+	FNiagaraExt_ApplyStackIssueFixResult& OutResult,
+	FNiagaraExternalEditContext& Context)
+{
+	OutResult = FNiagaraExt_ApplyStackIssueFixResult{};
+
+	if (!Context.CheckSystem(System)) return;
+
+	// The IssueId/FixId pair must refer to the current state of the system. Refuse to operate
+	// mid-compile so we never apply a fix against a stale issue that has already been resolved
+	// or invalidated by an in-flight compile.
+	if (System->HasActiveCompilations()
+		|| System->HasOutstandingCompilationRequests(/*bIncludingGPUShaders=*/false))
+	{
+		Context.Error(NSLOCTEXT("NiagaraExternalEdit", "ApplyFix_CompileInFlight",
+			"Cannot apply a stack issue fix while a compile is in flight. Wait for compilation "
+			"to complete (UNiagaraSystem::OnSystemCompiled) before calling."));
+		return;
+	}
+
+	// Diagnostics need a non-data-only VM. Errors already appended to Context.Errors by the
+	// getter if the VM isn't available.
+	TSharedPtr<FNiagaraSystemViewModel> SystemVM = Context.GetDiagnosticsSystemViewModel();
+	if (!SystemVM.IsValid()) return;
+
+	// Re-walk to locate the live issue/fix pair. Never use cached pointers — we need to
+	// work with the live UNiagaraStackEntry objects, not the plain-value copies.
+	FMatchResult Match;
+	if (UNiagaraStackViewModel* SysStack = SystemVM->GetSystemStackViewModel())
+	{
+		FindIssueFixMatch(SysStack->GetRootEntry(), IssueId, FixId, Match);
+	}
+	for (const TSharedRef<FNiagaraEmitterHandleViewModel>& EmitterVM : SystemVM->GetEmitterHandleViewModels())
+	{
+		if (UNiagaraStackViewModel* EmitterStack = EmitterVM->GetEmitterStackViewModel())
+		{
+			FindIssueFixMatch(EmitterStack->GetRootEntry(), IssueId, FixId, Match);
+		}
+	}
+
+	if (Match.bCollision)
+	{
+		Context.Error(FText::Format(
+			NSLOCTEXT("NiagaraExternalEdit", "ApplyFix_Collision",
+				"IssueId '{0}' with FixId '{1}' matched more than one stack entry. Refusing to apply — "
+				"call GetStackIssues to refresh and disambiguate before retrying."),
+			FText::FromString(IssueId),
+			FText::FromString(FixId)));
+		return;
+	}
+
+	if (Match.Entry == nullptr)
+	{
+		Context.Error(FText::Format(
+			NSLOCTEXT("NiagaraExternalEdit", "ApplyFix_IssueNotFound",
+				"No stack issue with IssueId '{0}' was found. Use GetStackIssues to obtain current IssueIds."),
+			FText::FromString(IssueId)));
+		return;
+	}
+
+	if (Match.FixIndex == INDEX_NONE)
+	{
+		Context.Error(FText::Format(
+			NSLOCTEXT("NiagaraExternalEdit", "ApplyFix_FixNotFound",
+				"Issue '{0}' was found but it has no fix with FixId '{1}'. Use GetStackIssues to obtain current FixIds."),
+			FText::FromString(IssueId),
+			FText::FromString(FixId)));
+		return;
+	}
+
+	// Re-read the fix from the live entry (indexes are still valid — we haven't mutated yet).
+	const UNiagaraStackEntry::FStackIssueFix& MatchedFix =
+		Match.Entry->GetIssues()[Match.IssueIndex].GetFixes()[Match.FixIndex];
+
+	if (MatchedFix.GetStyle() == UNiagaraStackEntry::EStackIssueFixStyle::Link)
+	{
+		Context.Error(FText::Format(
+			NSLOCTEXT("NiagaraExternalEdit", "ApplyFix_LinkStyle",
+				"Fix '{0}' (on issue '{1}') is a Link-style fix. Link-style fixes are navigation hints for "
+				"humans and cannot be triggered programmatically. Only Fix-style fixes can be applied."),
+			FText::FromString(FixId),
+			FText::FromString(IssueId)));
+		return;
+	}
+
+	if (!MatchedFix.GetFixDelegate().IsBound())
+	{
+		Context.Error(FText::Format(
+			NSLOCTEXT("NiagaraExternalEdit", "ApplyFix_Unbound",
+				"Fix '{0}' has an unbound delegate and cannot be executed. This may indicate the fix "
+				"is only valid while the Niagara System editor is open."),
+			FText::FromString(FixId)));
+		return;
+	}
+
+	// Snapshot the description before execute — the fix may finalize the entry it came from.
+	const FString FixDescription = MatchedFix.GetDescription().ToString();
+
+	// Execute the fix inside a scoped transaction so it is undoable.
+	{
+		FScopedTransaction Transaction(LOCTEXT("ApplyNiagaraStackIssueFix", "Apply Niagara stack issue fix"));
+		MatchedFix.GetFixDelegate().ExecuteIfBound();
+	}
+
+	OutResult.bApplied = true;
+	OutResult.AppliedFixDescription = FixDescription;
+}
+
 #undef LOCTEXT_NAMESPACE
 
