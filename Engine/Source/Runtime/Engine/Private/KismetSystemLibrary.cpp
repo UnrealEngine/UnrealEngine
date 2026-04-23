@@ -133,7 +133,7 @@ void UKismetSystemLibrary::StackTraceImpl(const FFrame& StackFrame)
 
 void UKismetSystemLibrary::RaiseScriptError(const FString& ErrorMessage)
 {
-#if !(UE_BUILD_TEST || UE_BUILD_SHIPPING)
+#if !(UE_BUILD_TEST || UE_BUILD_SHIPPING) || WITH_EDITOR
 	FFrame* TopFrame = FFrame::GetThreadLocalTopStackFrame();
 	if (TopFrame)
 	{
@@ -144,7 +144,7 @@ void UKismetSystemLibrary::RaiseScriptError(const FString& ErrorMessage)
 		UE_LOGF(LogBlueprintUserMessages, Error, "%ls:\n%ls", *ErrorMessage, *TopFrame->GetStackTrace());
 	#endif	// WITH_EDITOR
 	}
-#endif	// !(UE_BUILD_TEST || UE_BUILD_SHIPPING)
+#endif	// !(UE_BUILD_TEST || UE_BUILD_SHIPPING) || WITH_EDITOR
 }
 
 FString UKismetSystemLibrary::GetObjectName(const UObject* Object)
