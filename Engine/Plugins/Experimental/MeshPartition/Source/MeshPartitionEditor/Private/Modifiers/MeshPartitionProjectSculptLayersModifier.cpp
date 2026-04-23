@@ -401,11 +401,14 @@ void UProjectMeshLayersModifier::SetSculptLayerMesh(const Geometry::FDynamicMesh
 
 	TSharedPtr<Geometry::FDynamicMesh3> PreviousMeshForTransaction;
 	TSharedPtr<Geometry::FDynamicMesh3> NewMeshForTransaction;
+	TOptional<FScopedTransaction> Transaction;
 
 	if (bTransact)
 	{
 		PreviousMeshForTransaction = MakeShared<Geometry::FDynamicMesh3>();
 		NewMeshForTransaction = MakeShared<Geometry::FDynamicMesh3>();
+		Transaction.Emplace(LOCTEXT("MegaMeshProjectMeshLayerModifier_CommitMeshChange", "Update Mesh Layer Modifier"));
+		Modify();
 	}
 
 	MeshObject->EditMesh([this, &UpdatedMesh, &PreviousMeshForTransaction, &NewMeshForTransaction, bTransact](Geometry::FDynamicMesh3& Mesh)
@@ -487,7 +490,6 @@ void UProjectMeshLayersModifier::SetSculptLayerMesh(const Geometry::FDynamicMesh
 	
 	if (bTransact)
 	{
-		FScopedTransaction Transaction(LOCTEXT("MegaMeshProjectMeshLayerModifier_CommitMeshChange", "Update Mesh Layer Modifier"));
 		TUniquePtr<FMeshReplacementChange> ReplaceChange = MakeUnique<FMeshReplacementChange>(PreviousMeshForTransaction, NewMeshForTransaction);
 		check(GUndo != nullptr);
 		MeshObject->Modify();
@@ -1029,11 +1031,12 @@ void MegaMeshProjectSculptLayersModifierLocals::FBackgroundOp::ApplyModification
 	}
 
 	const FDynamicMeshSculptLayers* SculptLayers = Mesh.Attributes()->GetSculptLayers();
+	const int32 NumLayers = FMath::Min(LayerWeights.Num(), SculptLayers->NumLayers() - 1);
 
-	auto GetBaryOffset = [SculptLayers, this](const FIndex3i& Tri, const FVector3d& BaryCoords) -> FVector3d
+	auto GetBaryOffset = [SculptLayers, NumLayers, this](const FIndex3i& Tri, const FVector3d& BaryCoords) -> FVector3d
 		{
 			FVector3d OffsetsSum(0);
-			for (int32 LayerWtIdx = 0; LayerWtIdx < LayerWeights.Num(); ++LayerWtIdx)
+			for (int32 LayerWtIdx = 0; LayerWtIdx < NumLayers; ++LayerWtIdx)
 			{
 				const FDynamicMeshSculptLayerAttribute* Layer = SculptLayers->GetLayer(LayerWtIdx + 1);
 				double LayerWt = LayerWeights[LayerWtIdx];
