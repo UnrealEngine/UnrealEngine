@@ -394,6 +394,15 @@ public:
 	{
 	}
 
+	/**
+	 * Called during AllocateRenderTargetTextures (render thread) to allow the plugin to override the color swapchain pixel format.
+	 * Return PF_Unknown (0) to indicate no preference and use the engine's default format selection.
+	 */
+	virtual const uint8 GetPreferredSwapchainFormat(uint8 RequestedFormat)
+	{
+		return PF_Unknown;
+	}
+
 	// OpenXRHMD::OnBeginRendering_RHIThread
 	virtual const void* OnBeginFrame_RHIThread(XrSession InSession, XrTime DisplayTime, const void* InNext)	
 	{
