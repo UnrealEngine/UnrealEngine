@@ -272,7 +272,7 @@ protected:
 	bool bDirtyVertexStreams;
 	bool bDirtyDynamicVertexInput;
 
-	void UpdateInputAttachments(FVulkanFramebuffer* Framebuffer);
+	void UpdateInputAttachments(FVulkanCommandListContext& Context);
 
 	FVulkanDevice& Device;
 

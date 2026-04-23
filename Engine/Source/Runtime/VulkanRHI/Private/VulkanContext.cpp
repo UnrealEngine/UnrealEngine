@@ -283,6 +283,11 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, ER
 	PendingComputeState = new FVulkanPendingComputeState(Device);
 
 	StaticUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
+
+	if (InDevice.GetOptionalExtensions().HasKHRDynamicRendering)
+	{
+		CurrentDynamicRenderingInfo = new FVulkanDynamicRenderingInfo;
+	}
 }
 
 FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, FVulkanParallelRenderPassInfo* InParallelRenderPassInfo)
@@ -316,6 +321,12 @@ void FVulkanCommandListContext::ReleasePendingState()
 
 	delete PendingComputeState;
 	PendingComputeState = nullptr;
+
+	if (CurrentDynamicRenderingInfo)
+	{
+		delete CurrentDynamicRenderingInfo;
+		CurrentDynamicRenderingInfo = nullptr;
+	}
 }
 
 FVulkanCommandListContext::~FVulkanCommandListContext()
@@ -336,6 +347,9 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 	uint32 NumSamples = 0;
 	uint32 MipIndex = 0;
 	uint32 NumLayers = 0;
+
+	FMemory::Memzero(OutRenderingInfo.ColorAttachmentViews);
+	OutRenderingInfo.PartialDepthAttachmentView = nullptr;
 
 	// CustomResolveSubpass can have targets with a different NumSamples
 	// Also with a CustomResolveSubpass last color attachment is a resolve target
@@ -400,6 +414,8 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 					AttachmentInfo.resolveImageView = ResolveView->GetTextureView().View;
 				}
 			}
+
+			OutRenderingInfo.ColorAttachmentViews[Index] = View;
 		}
 	}
 
@@ -413,6 +429,8 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 		check(Texture);
 		const FRHITextureDesc& TextureDesc = Texture->GetDesc();
 		check(IsDepthOrStencilFormat(TextureDesc.Format));
+
+		OutRenderingInfo.PartialDepthAttachmentView = Texture->PartialView;
 
 		VkExtent2D& Extent = RenderingInfo.renderArea.extent;
 		Extent.width = (Extent.width == 0) ? TextureDesc.Extent.X : FMath::Min<int32>(Extent.width, TextureDesc.Extent.X);
