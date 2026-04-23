@@ -1192,12 +1192,14 @@ namespace MenuExtension_MetaSoundTemplate
 					TArray<TWeakObjectPtr<UObject>> SelectedAssets;
 					for (const FAssetData& AssetData : CBContext->SelectedAssets)
 					{
+						const UClass* AssetClass = AssetData.GetClass();
+						if (!AssetClass || !Metasound::IMetasoundUObjectRegistry::Get().IsRegisteredClass(*AssetClass))
+						{
+							continue;
+						}
 						if (UObject* Asset = AssetData.GetAsset())
 						{
-							if (Cast<IMetaSoundDocumentInterface>(Asset))
-							{
-								SelectedAssets.Add(Asset);
-							}
+							SelectedAssets.Add(Asset);
 						}
 					}
 
@@ -1233,12 +1235,10 @@ namespace MenuExtension_MetaSoundTemplate
 							}
 							for (const FAssetData& AssetData : CBContext->SelectedAssets)
 							{
-								if (UObject* Asset = AssetData.GetAsset())
+								const UClass* AssetClass = AssetData.GetClass();
+								if (AssetClass && Metasound::IMetasoundUObjectRegistry::Get().IsRegisteredClass(*AssetClass))
 								{
-									if (Cast<IMetaSoundDocumentInterface>(Asset))
-									{
-										return true;
-									}
+									return true;
 								}
 							}
 							return false;
