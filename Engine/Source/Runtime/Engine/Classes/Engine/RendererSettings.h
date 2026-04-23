@@ -328,6 +328,13 @@ class URendererSettings : public UDeveloperSettings
 	TEnumAsByte<EMobileShadingPath::Type> MobileShadingPath;
 
 	UPROPERTY(config, EditAnywhere, Category = Mobile, meta = (
+		EditCondition = "MobileShadingPath == EMobileShadingPath::Deferred",
+		ConsoleVariable = "r.Mobile.ExtendedGBuffer", DisplayName = "Extended GBuffer",
+		ToolTip = "Whether to enable 'Extended GBuffer' for mobile deferred shading.\nAdds support for non-default shading models with static lighting, additionally improves normal encoding and blending in projects without static lighting.\nUses 160 bits per pixel vs. the default 128",
+		ConfigRestartRequired = true))
+	bool bMobileExtendedGBuffer;
+
+	UPROPERTY(config, EditAnywhere, Category = Mobile, meta = (
 		ConsoleVariable = "r.Mobile.AntiAliasing", DisplayName = "Anti-Aliasing Method",
 		ToolTip = "The mobile default anti-aliasing method."))
 	TEnumAsByte<EMobileAntiAliasingMethod::Type> MobileAntiAliasing;
