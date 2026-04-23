@@ -540,7 +540,7 @@ public:
 		Singleton = new FMetalShaderFormat(FShaderConductorModuleWrapper::GetModuleVersionHash());
 
 		// Register Metal Shader Converter third-party headers for shader includes (e.g. Metal_HLSL.inc)
-		const FString MSCIncludeDir = FPaths::Combine(FPaths::EngineSourceDir(), TEXT("ThirdParty/Apple/MetalShaderConverter/include/metal_irconverter_ext"));
+		const FString MSCIncludeDir = FPaths::Combine(FPaths::EnginePlatformExtensionDir(TEXT("Apple")), TEXT("Shaders/ThirdParty/MetalShaderConverter/include/metal_irconverter_ext"));
 		if (FPaths::DirectoryExists(MSCIncludeDir))
 		{
 			AddShaderSourceDirectoryMapping(TEXT("/ThirdParty/Apple/MetalShaderConverter"), MSCIncludeDir);
