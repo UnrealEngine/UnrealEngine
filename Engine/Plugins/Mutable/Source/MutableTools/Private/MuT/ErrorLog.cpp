@@ -307,6 +307,7 @@ namespace UE::Mutable::Private
     	TEXT("SK_NEW"),
 		TEXT("SK_PARAMETER"),
 		TEXT("SK_MORPH"),
+		TEXT("SK_MATERIALMODIFY"),
 
 		TEXT("IN_CONDITIONAL"),
 		TEXT("IN_SWITCH"),

@@ -1458,7 +1458,9 @@ enum class ECustomizableObjectVersions : int32
 	MaterialSlotNameToCore,
 
 	GenerateMutableSourceSkeletalMesh,
-	
+
+	AddSkeletalMeshMorphAndSkeletalMaterialModifyOps,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

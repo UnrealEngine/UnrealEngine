@@ -59,6 +59,7 @@ namespace UE::Mutable::Private
 	class NodeSkeletalMesh;
 // TODO SKM
 //	class NodeSkeletalMeshMorph;
+//	class NodeSkeletalMeshModify;
 	class NodeMaterialExternal;
 	class NodeScalarExternal;
 	class NodeMaterialSkeletalMeshBreak;
@@ -207,15 +208,15 @@ namespace UE::Mutable::Private
 			Ptr<ASTOp> BaseInstance;
 		};
 
-    	struct FSkeletalMeshGenerationOptions : public FGenericGenerationOptions
+    	struct FSkeletalMeshGenerationOptions
     	{
     		FSkeletalMeshGenerationOptions(const FGenericGenerationOptions& BaseOptions, const NodeComponentNew* InComponent)
+				: GenericOptions(BaseOptions)
+				, Component(InComponent)
     		{
-    			Component = InComponent;
-    			State = BaseOptions.State;
-    			ActiveTags = BaseOptions.ActiveTags;
     		}
 
+			FGenericGenerationOptions GenericOptions;
     		const NodeComponentNew* Component = nullptr;
     	};
     	
@@ -935,12 +936,14 @@ namespace UE::Mutable::Private
     		FGeneratedSkeletalMeshObjectsMap Map;
     	};
     	FGeneratedSkeletalMeshObjects GeneratedSkeletalMeshObjects;
-    	
     	void GenerateSkeletalMeshObject(FSkeletalMeshObjectGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const Ptr<const NodeSkeletalMeshObject>&);
     	void GenerateSkeletalMeshObject_Convert(FSkeletalMeshObjectGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectConvert*);
     	void GenerateSkeletalMeshObject_Parameter(FSkeletalMeshObjectGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectParameter*);
 // TODO SKM
 //		void GenerateSkeletalMesh_Morph(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshMorph*);
+
+// TODO SKM
+//		void GenerateSkeletalMesh_Modify(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshModify*);
 
     	//-----------------------------------------------------------------------------------------
     	
