@@ -47,6 +47,7 @@
 #include "Engine/LevelScriptActor.h"
 #include "Engine/NetworkSettings.h"
 #include "Net/NetEmulationHelper.h"
+#include "Net/RPCParameterHelper.h"
 #include "Net/NetworkMetricsDatabase.h"
 #include "Net/NetworkMetricsDefs.h"
 #include "Net/NetworkMetricsConfig.h"
@@ -219,78 +220,6 @@ namespace UE::Net::Private
 		UNetConnection* NetConnection = nullptr;
 		FConnectionTickTaskData& ConnectionTickTaskData;
 	};
-
-	struct FAutoDestructProperty
-	{
-		FProperty* Property = nullptr;
-		void* LocalParameters = nullptr;
-
-		FAutoDestructProperty(FProperty* InProp, void* InLocalParams) 
-			: Property(InProp)
-			, LocalParameters(InLocalParams)
-		{
-			check(Property->HasAnyPropertyFlags(CPF_OutParm));
-		}
-
-		FAutoDestructProperty(FAutoDestructProperty&& rhs)
-			: Property(rhs.Property)
-			, LocalParameters(rhs.LocalParameters)
-		{
-			rhs.Property = nullptr;
-			rhs.LocalParameters = nullptr;
-		}
-
-		~FAutoDestructProperty()
-		{
-			if (Property)
-			{
-				Property->DestroyValue_InContainer(LocalParameters);
-			}
-		}
-	};
-
-	TArray<UE::Net::Private::FAutoDestructProperty> CopyOutParametersToLocalParameters(UFunction* Function, FOutParmRec* OutParms, void* LocalParms, UObject* TargetObj)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(CopyOutParametersToLocalParameters);
-		TArray<UE::Net::Private::FAutoDestructProperty> CopiedProperties;
-
-		// Look for CPF_OutParm's, we'll need to copy these into the local parameter memory manually
-		// The receiving side will pull these back out when needed
-		for (TFieldIterator<FProperty> It(Function); It && (It->PropertyFlags & (CPF_Parm | CPF_ReturnParm)) == CPF_Parm; ++It)
-		{
-			if (It->HasAnyPropertyFlags(CPF_OutParm))
-			{
-				if (OutParms == nullptr)
-				{
-					UE_LOGF(LogNet, Warning, "Missing OutParms. Property: %ls, Function: %ls, Actor: %ls", *It->GetName(), *GetNameSafe(Function), *GetFullNameSafe(TargetObj));
-					continue;
-				}
-
-				FOutParmRec* Out = OutParms;
-
-				checkSlow(Out);
-
-				while (Out->Property != *It)
-				{
-					Out = Out->NextOutParm;
-					checkSlow(Out);
-				}
-
-				void* Dest = It->ContainerPtrToValuePtr<void>(LocalParms);
-
-				const int32 CopySize = It->GetElementSize() * It->ArrayDim;
-
-				check(((uint8*)Dest - (uint8*)LocalParms) + CopySize <= Function->ParmsSize);
-
-				It->InitializeValue(Dest);
-				It->CopyCompleteValue(Dest, Out->PropAddr);
-
-				CopiedProperties.Emplace(*It, LocalParms);
-			}
-		}
-
-		return CopiedProperties;
-	}
 
 	static bool bIgnoreStaticActorDestruction = false;
 

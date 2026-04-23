@@ -32,6 +32,7 @@
 #include "Engine/ChildConnection.h"
 #include "Net/ReplayPlaylistTracker.h"
 #include "Net/NetworkGranularMemoryLogging.h"
+#include "Net/RPCParameterHelper.h"
 #include "HAL/LowLevelMemStats.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -1530,6 +1531,16 @@ void UDemoNetDriver::ProcessRemoteFunction(AActor* Actor, UFunction* Function, v
 				{
 					// Handle role swapping if this is a client-recorded replay.
 					FScopedActorRoleSwap RoleSwap(Actor);
+
+					// Copy out-params to local storage so they remain valid even if
+					// another net driver's ProcessRemoteFunction destroys the originals
+					// before we finish reading them.
+					TArray<UE::Net::Private::FAutoDestructProperty> LocalOutParms;
+					if (Stack == nullptr)
+					{
+						UObject* TargetObj = SubObject ? SubObject : Actor;
+						LocalOutParms = UE::Net::Private::CopyOutParametersToLocalParameters(Function, OutParms, Parameters, TargetObj);
+					}
 
 					InternalProcessRemoteFunction(Actor, SubObject, ClientConnections[0], Function, Parameters, OutParms, Stack, IsServer());
 				}
