@@ -1195,9 +1195,13 @@ int32 UResavePackagesCommandlet::Main( const FString& Params )
 	// Ensure source control is initialized and shut down properly
 	FScopedSourceControl SourceControl;
 
-	// We load the User Asset Tags Editor module to ensure UPackage::OnMetaDataTransferRequestedDelegate is caught and handled for User Asset Tags
-	// By default FMetaData gets thrown out, the callback re-adds it to the new package.
-	FModuleManager::Get().LoadModule(TEXT("UserAssetTagsEditor"));
+	// We load the default editor modules to ensure UPackage::OnMetaDataTransferRequestedDelegate is bound and handled
+	// By default FMetaData gets thrown out, the callback re-adds it to the new packages.
+	// One such example is the UserAssetTagsEditor, which needs to be loaded so the tags aren't lost during Resave.
+	if (!GEditor->IsInitialized())
+	{
+		GEditor->LoadDefaultEditorModules();
+	}
 	
 	// strip editor only content
 	bStripEditorOnlyContent = Switches.Contains(TEXT("STRIPEDITORONLY"));
