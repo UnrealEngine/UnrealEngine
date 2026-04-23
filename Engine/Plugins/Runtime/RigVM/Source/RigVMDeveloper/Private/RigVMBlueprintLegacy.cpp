@@ -612,8 +612,42 @@ bool URigVMBlueprint::CopyBlueprintToAsset(URigVMBlueprint* InBlueprint, URigVMR
 					BuildData->RegisterFunctionReference(FunctionReferenceNode->GetFunctionIdentifier(), FunctionReferenceNode);
 				}
 			}
-			
+		}
+
+		// Only create top-level EdGraphs via CreateEdGraph (which adds to RootEdGraphs).
+		// Nested collapse/aggregate sub-graphs are created as SubGraphs on their parent
+		// EdGraph via CreateEdGraphForCollapseNodeIfNeeded below. This matches how a
+		// freshly authored (non-converted) asset is built. Iterating GetAllModels(true, true)
+		// with CreateEdGraph would incorrectly add nested graphs to RootEdGraphs and surface
+		// them through GetUberGraphs(), causing the editor to focus an aggregate sub-graph
+		// on open.
+		for (URigVMGraph* Graph : TargetClient->Models)
+		{
 			EditorAsset->CreateEdGraph(Graph);
+		}
+
+		// Create sub-graph EdGraphs so the LastEditedDocuments remapping below can resolve
+		// entries that point at aggregate/collapse/function sub-graphs. Iteration order from
+		// GetAllModels(true, true) is top-level first, then contained graphs depth-first, so
+		// each parent EdGraph already exists by the time we process its children.
+		//
+		// CreateEdGraphForCollapseNodeIfNeeded calls ResendAllNotifications on the contained
+		// graph's controller, which drives the RigVM change cascade through
+		// RequestAutoVMRecompilation and would re-compile the asset once per collapse node
+		// while bAutoRecompileVM is on. Suppress it for the duration of the creation loop so
+		// we compile exactly once at the end via CompileBlueprint().
+		{
+			TGuardValue<bool> DisableAutoCompile(EditorAsset->bAutoRecompileVM, false);
+			for (URigVMGraph* Graph : TargetClient->GetAllModels(true, true))
+			{
+				for (URigVMNode* Node : Graph->GetNodes())
+				{
+					if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Node))
+					{
+						EditorAsset->CreateEdGraphForCollapseNodeIfNeeded(CollapseNode);
+					}
+				}
+			}
 		}
 
 		// Copy LastEditedDocuments from source blueprint, remapping to new EdGraphs

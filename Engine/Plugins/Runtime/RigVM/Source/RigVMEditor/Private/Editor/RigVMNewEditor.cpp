@@ -372,13 +372,49 @@ void FRigVMNewEditor::OnBlueprintChanged(UObject* InBlueprint)
 
 void FRigVMNewEditor::SaveEditedObjectState()
 {
-	check(IsEditingSingleBlueprint());
+	if (!IsEditingSingleBlueprint())
+	{
+		return;
+	}
 
-	// Clear currently edited documents
-	GetRigVMAssetInterface()->GetLastEditedDocuments().Empty();
+	// Save graph tabs in the order they were originally spawned (a stable proxy for the
+	// user-visible tab strip in typical sessions) rather than via DocumentManager->SaveAllState().
+	// SaveAllState saves background tabs first and foreground tabs last, which actively scrambles
+	// any restore order. Spawn order is imperfect when the user has reordered tabs since spawn
+	// but is strictly better than the foreground/background split.
+	TArray<FEditedDocumentInfo>& Docs = GetRigVMAssetInterface()->GetLastEditedDocuments();
 
-	// Ask all open documents to save their state, which will update LastEditedDocuments
-	DocumentManager->SaveAllState();
+	// Snapshot the prior list so we can restore it if we fail to capture anything new - e.g.
+	// the editor is tearing down without graph tabs, or FindAllTabsForFactory returns empty
+	// because of a partially-torn-down state. We'd rather keep the old state than wipe it
+	// to empty and lose the user's persisted tab set.
+	TArray<FEditedDocumentInfo> PriorDocs = Docs;
+	Docs.Empty();
+
+	TSharedPtr<FDocumentTabFactory> GraphFactory = GraphEditorTabFactoryPtr.Pin();
+	if (GraphFactory.IsValid())
+	{
+		TArray<TSharedPtr<SDockTab>> GraphTabs;
+		DocumentManager->FindAllTabsForFactory(GraphEditorTabFactoryPtr, GraphTabs);
+		for (const TSharedPtr<SDockTab>& Tab : GraphTabs)
+		{
+			if (!Tab.IsValid())
+			{
+				continue;
+			}
+			TSharedRef<SGraphEditor> GraphEditor = StaticCastSharedRef<SGraphEditor>(Tab->GetContent());
+			if (UEdGraph* Graph = GraphEditor->GetCurrentGraph())
+			{
+				TSharedRef<FTabPayload_UObject> Payload = FTabPayload_UObject::Make(Graph);
+				GraphFactory->SaveState(Tab, Payload);
+			}
+		}
+	}
+
+	if (Docs.IsEmpty())
+	{
+		Docs = MoveTemp(PriorDocs);
+	}
 }
 
 void FRigVMNewEditor::SetCurrentMode(FName NewMode)
@@ -850,9 +886,14 @@ void FRigVMNewEditor::RestoreEditedObjectState()
 
 						for (UObject* OuterObject = InGraph->GetOuter(); OuterObject; OuterObject = OuterObject->GetOuter())
 						{
-							if (OuterObject->IsA<UBlueprint>())
+							// A UBlueprint terminates the walk for BP-backed assets; for non-BP runtime
+							// assets the graphs live under a URigVMEditorAsset (implements
+							// IRigVMEditorAssetInterface), which serves the same role - treat it the same
+							// way so we use RestorePreviousDocument (which spawns a fresh tab per graph)
+							// instead of QuickNavigateCurrentDocument (which reuses the current tab and
+							// collapses all restored tabs into one).
+							if (OuterObject->IsA<UBlueprint>() || OuterObject->Implements<URigVMEditorAssetInterface>())
 							{
-								// reached up to the blueprint for the graph, we are done climbing the tree
 								OpenCause = FDocumentTracker::RestorePreviousDocument;
 								break;
 							}
