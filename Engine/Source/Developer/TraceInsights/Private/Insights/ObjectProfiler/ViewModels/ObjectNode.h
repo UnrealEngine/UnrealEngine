@@ -73,6 +73,8 @@ public:
 	TSharedPtr<FObjectNode> GetClass() const { return Class.Pin(); }
 	TSharedPtr<FObjectNode> GetOuter() const { return Outer.Pin(); }
 
+	FName GetClassName() const { return ClassName; }
+
 	TSharedPtr<FObjectNode> GetPackage() const;
 
 	const TCHAR* GetObjectName() const { return ObjectName; }
@@ -119,11 +121,27 @@ public:
 	static TSharedRef<FObjectNode> Clone(FObjectNode& InNode);
 
 protected:
-	void SetIsMissing() { InternalFlags = EInternalFlags(uint32(InternalFlags) | uint32(EInternalFlags::IsMissing)); }
-	void ResetIsMissing() { InternalFlags = EInternalFlags(uint32(InternalFlags) & ~uint32(EInternalFlags::IsMissing)); }
+	void SetIsMissing()
+	{
+		InternalFlags = EInternalFlags(uint32(InternalFlags) | uint32(EInternalFlags::IsMissing));
+	}
 
-	void SetClass(TWeakPtr<FObjectNode> InClass) { Class = InClass; }
-	void SetOuter(TWeakPtr<FObjectNode> InOuter) { Outer = InOuter; }
+	void ResetIsMissing()
+	{
+		InternalFlags = EInternalFlags(uint32(InternalFlags) & ~uint32(EInternalFlags::IsMissing));
+	}
+
+	void SetClass(TWeakPtr<FObjectNode> InClass)
+	{
+		Class = InClass;
+		TSharedPtr<FObjectNode> ClassPtr = InClass.Pin();
+		ClassName = ClassPtr ? FName(ClassPtr->GetObjectName()) : NAME_None;
+	}
+
+	void SetOuter(TWeakPtr<FObjectNode> InOuter)
+	{
+		Outer = InOuter;
+	}
 
 public:
 	static constexpr uint32 InvalidObjectId = uint32(-1);
@@ -136,6 +154,7 @@ private:
 
 	uint32 ObjectFlags = 0;
 
+	FName ClassName;
 	TWeakPtr<FObjectNode> Class;
 	TWeakPtr<FObjectNode> Outer;
 

@@ -46,6 +46,7 @@ FObjectNode::FObjectNode(const FObjectNode& Clone)
 	, ClassId(Clone.ClassId)
 	, OuterId(Clone.OuterId)
 	, ObjectFlags(Clone.ObjectFlags)
+	, ClassName(Clone.ClassName)
 	, Class(Clone.Class)
 	, Outer(Clone.Outer)
 	, ObjectName(Clone.ObjectName)
@@ -56,6 +57,8 @@ FObjectNode::FObjectNode(const FObjectNode& Clone)
 	, InclSystemMemorySize(Clone.InclSystemMemorySize)
 	, InclVideoMemorySize(Clone.InclVideoMemorySize)
 	, InternalFlags(Clone.InternalFlags)
+	, MatchedAsset(Clone.MatchedAsset)
+	, MatchedActors(Clone.MatchedActors)
 {
 }
 
@@ -142,21 +145,59 @@ TSharedPtr<FObjectNode> FObjectNode::GetPackage() const
 
 void FObjectNode::InitObjectPath()
 {
-	TArray<const TCHAR*> Names;
-	for (FObjectNode* Obj = this; Obj != nullptr; Obj = Obj->GetOuter().Get())
+	if (!ObjectPath.IsEmpty())
 	{
-		Names.Add(Obj->GetObjectName());
+		return;
 	}
-	TStringBuilder<1024> Str;
-	for (int32 Index = Names.Num() - 1; Index >= 0; --Index)
+
+	TSharedPtr<FObjectNode> ObjectOuter = GetOuter();
+
+	// Fast path: Current object is a package
+	if (!ObjectOuter)
 	{
-		Str.Append(Names[Index]);
-		if (Index != 0)
-		{
-			Str.AppendChar('/');
-		}
+		check(Is<FPackageObjectNode>());
+		ObjectPath = GetObjectName();
+		return;
 	}
-	ObjectPath = Str.ToView();
+
+	// Fast path: Current object is a top-level asset
+	if (!ObjectOuter->GetOuter())
+	{
+		check(ObjectOuter->Is<FPackageObjectNode>());
+		TStringBuilder<1024> Path;
+		Path.Append(ObjectOuter->GetObjectName());
+		Path.AppendChar(TEXT('.'));
+		Path.Append(GetObjectName());
+		ObjectPath = Path.ToView();
+		return;
+	}
+
+	// Slow path: walk the outer chain and construct the soft object path parts
+	TArray<const TCHAR*, TInlineAllocator<64>> SubObjectPath;
+
+	const FObjectNode* CurrentObject = this;
+	const FObjectNode* CurrentObjectOuter = ObjectOuter.Get();
+
+	while (CurrentObjectOuter->GetOuter())
+	{
+		SubObjectPath.Push(CurrentObject->GetObjectName());
+		CurrentObject = CurrentObjectOuter;
+		CurrentObjectOuter = CurrentObject->GetOuter().Get();
+	}
+
+	TStringBuilder<1024> Path;
+	Path.Append(CurrentObjectOuter->GetObjectName());
+	Path.AppendChar(TEXT('.'));
+	Path.Append(CurrentObject->GetObjectName());
+	Path.AppendChar(TEXT(':'));
+	while (!SubObjectPath.IsEmpty())
+	{
+		const TCHAR* ObjName = SubObjectPath.Pop(EAllowShrinking::No);
+		Path.Append(ObjName);
+		Path.AppendChar(TEXT('.'));
+	}
+	Path.RemoveSuffix(1);
+	ObjectPath = Path.ToView();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
