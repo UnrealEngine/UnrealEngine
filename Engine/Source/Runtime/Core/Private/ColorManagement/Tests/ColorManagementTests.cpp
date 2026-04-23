@@ -297,6 +297,46 @@ TEST_CASE_NAMED(FHLG2100TransferFunctionsTest, "System::ColorManagement::HLG2100
 		CHECK_MESSAGE(TEXT("HLG OETF negative value should mirror positive"), FMath::IsNearlyEqual(Negative, -Positive, UE_SMALL_NUMBER));
 	}
 
+	SECTION("Reference White scaling via GetReferenceWhiteLinearScale")
+	{
+		// BT.2408 + HLG decode: 75% HLG signal (BT.2100 linear = DecodeHLG(0.75)) should map to UE scene-linear 1.0.
+		const float HLGDecodeScale = GetReferenceWhiteLinearScale(EEncoding::HLG, EReferenceWhite::BT2408, EReferenceWhiteDirection::Decode);
+		CHECK_MESSAGE(TEXT("HLG + BT2408 decode-scale times DecodeHLG(0.75) should equal 1.0"),
+			FMath::IsNearlyEqual(HLGDecodeScale * DecodeHLG(0.75f), 1.0f, 1e-4f));
+		// The encode scale is the inverse.
+		const float HLGEncodeScale = GetReferenceWhiteLinearScale(EEncoding::HLG, EReferenceWhite::BT2408, EReferenceWhiteDirection::Encode);
+		CHECK_MESSAGE(TEXT("HLG + BT2408 encode-scale should equal 1 / decode-scale"),
+			FMath::IsNearlyEqual(HLGEncodeScale, 1.0f / HLGDecodeScale, 1e-4f));
+		// BT.2408 + PQ: 203 nits <-> UE scene-linear 1.0.
+		CHECK_MESSAGE(TEXT("ST2084 + BT2408 decode-scale should equal 1/203"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::ST2084, EReferenceWhite::BT2408, EReferenceWhiteDirection::Decode), 1.0f / 203.0f, 1e-6f));
+		CHECK_MESSAGE(TEXT("ST2084 + BT2408 encode-scale should equal 203"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::ST2084, EReferenceWhite::BT2408, EReferenceWhiteDirection::Encode), 203.0f, 1e-6f));
+		// None passes through unchanged in either direction.
+		CHECK_MESSAGE(TEXT("None + ST2084 decode-scale should equal 1.0"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::ST2084, EReferenceWhite::None, EReferenceWhiteDirection::Decode), 1.0f, 1e-6f));
+		CHECK_MESSAGE(TEXT("None + HLG encode-scale should equal 1.0"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::HLG, EReferenceWhite::None, EReferenceWhiteDirection::Encode), 1.0f, 1e-6f));
+		// BT1886 reproduces the pre-BT.2408 media pipeline convention.
+		CHECK_MESSAGE(TEXT("BT1886 + ST2084 decode-scale should equal 1/100"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::ST2084, EReferenceWhite::BT1886, EReferenceWhiteDirection::Decode), 1.0f / 100.0f, 1e-6f));
+		// BT1886 + HLG uses an in-house 100-nit convention: BT.2100 linear = (100/1000)^(1/1.2).
+		const float ExpectedBT1886HlgEncodeScale = FMath::Pow(100.0f / 1000.0f, 1.0f / 1.2f);
+		CHECK_MESSAGE(TEXT("BT1886 + HLG encode-scale should equal (100/1000)^(1/1.2)"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::HLG, EReferenceWhite::BT1886, EReferenceWhiteDirection::Encode), ExpectedBT1886HlgEncodeScale, 1e-6f));
+		CHECK_MESSAGE(TEXT("BT1886 + HLG decode-scale should equal its inverse"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::HLG, EReferenceWhite::BT1886, EReferenceWhiteDirection::Decode), 1.0f / ExpectedBT1886HlgEncodeScale, 1e-4f));
+		CHECK_MESSAGE(TEXT("BT1886 + ST2084 encode-scale should equal 100"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::ST2084, EReferenceWhite::BT1886, EReferenceWhiteDirection::Encode), 100.0f, 1e-6f));
+		// DisableNormalization always resolves to 1.0 regardless of encoding or direction.
+		CHECK_MESSAGE(TEXT("DisableNormalization + ST2084 decode-scale should equal 1.0"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::ST2084, EReferenceWhite::DisableNormalization, EReferenceWhiteDirection::Decode), 1.0f, 1e-6f));
+		CHECK_MESSAGE(TEXT("DisableNormalization + HLG encode-scale should equal 1.0"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::HLG, EReferenceWhite::DisableNormalization, EReferenceWhiteDirection::Encode), 1.0f, 1e-6f));
+		CHECK_MESSAGE(TEXT("DisableNormalization + Linear decode-scale should equal 1.0"),
+			FMath::IsNearlyEqual(GetReferenceWhiteLinearScale(EEncoding::Linear, EReferenceWhite::DisableNormalization, EReferenceWhiteDirection::Decode), 1.0f, 1e-6f));
+	}
+
 	SECTION("BT.2100 round-trip at default luminance")
 	{
 		// Encode then decode should produce identity for display-referred colors.

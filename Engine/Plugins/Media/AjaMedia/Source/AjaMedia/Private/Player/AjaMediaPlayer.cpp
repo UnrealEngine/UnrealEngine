@@ -619,7 +619,10 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 		const UE::Color::EEncoding SourceEncoding = SourceColorSettings.IsValid() ? SourceColorSettings->GetEncodingOverride() : UE::Color::EEncoding::None;
 		if (SourceEncoding != UE::Color::EEncoding::None)
 		{
+			// Explicit user encoding override: propagate both encoding and its scoped
+			// reference white so the user's UI selection reaches the sample.
 			AjaColorSettings->SetEncodingOverride(SourceEncoding);
+			AjaColorSettings->SetReferenceWhiteOverride(SourceColorSettings->GetReferenceWhiteOverride());
 		}
 		else
 		{
@@ -639,6 +642,9 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 			default:
 				checkNoEntry();
 			}
+			// User left encoding at None: reset any leftover reference white so the
+			// plugin default (BT.2408 fallback in the sample for HDR) applies cleanly.
+			AjaColorSettings->SetReferenceWhiteOverride(UE::Color::EReferenceWhite::None);
 		}
 
 		if (SourceColorSettings.IsValid() && SourceColorSettings->HasColorSpaceOverride())

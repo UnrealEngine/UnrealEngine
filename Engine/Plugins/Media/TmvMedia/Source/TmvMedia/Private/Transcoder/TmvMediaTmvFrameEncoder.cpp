@@ -239,6 +239,7 @@ bool UTmvMediaTmvFrameEncoder::RequestMipInfos(UTmvMediaTranscodeJob* InParentJo
 	if (EncoderOptions.IsValid() && EncoderOptions.Get().bEnableColorManagement)
 	{
 		EncoderMipInfo.ColorInfo.Encoding = static_cast<UE::Color::EEncoding>(EncoderOptions.Get().DestinationEncoding);
+		EncoderMipInfo.ColorInfo.ReferenceWhiteOverride = static_cast<UE::Color::EReferenceWhite>(EncoderOptions.Get().ReferenceWhite);
 
 		if (EncoderOptions.Get().DestinationColorSpace != ETextureColorSpace::TCS_Custom)
 		{

@@ -123,6 +123,9 @@ ETmvMediaDecoderResult FApvMediaParser::ParseMipInfos(ITmvMediaDecoderAccessUnit
 		MipInfo.NumComponents = FrameInfo.GetNumComponents();
 		MipInfo.ColorModel = ETmvMediaFrameColorModel::YUV;
 		MipInfo.ColorInfo.Encoding = GetColorEncoding(static_cast<EApvMediaColorTransfer>(FrameHeader.FrameHeader.ColorDescription.TransferCharacteristic));
+		// APV header's transfer characteristic follows ITU-T H.273, we default to BT.2408 reference white.
+		const bool bIsHDR = MipInfo.ColorInfo.Encoding == UE::Color::EEncoding::ST2084 || MipInfo.ColorInfo.Encoding == UE::Color::EEncoding::HLG;
+		MipInfo.ColorInfo.ReferenceWhiteOverride = bIsHDR ? UE::Color::EReferenceWhite::BT2408 : UE::Color::EReferenceWhite::None;
 		MipInfo.ColorInfo.ColorSpace = GetColorSpace(static_cast<EApvMediaColorSpace>(FrameHeader.FrameHeader.ColorDescription.ColorPrimaries));
 		MipInfo.ColorInfo.YuvMatrix = GetColorMatrix(static_cast<EApvMediaColorMatrix>(FrameHeader.FrameHeader.ColorDescription.MatrixCoefficients));
 		MipInfo.ColorInfo.YuvMatrixRange = GetColorMatrixRange(static_cast<EApvMediaColorMatrixRange>(FrameHeader.FrameHeader.ColorDescription.FullRangeFlag));

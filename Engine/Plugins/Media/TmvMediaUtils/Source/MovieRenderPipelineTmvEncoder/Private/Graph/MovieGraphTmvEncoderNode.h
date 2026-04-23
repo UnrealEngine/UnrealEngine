@@ -121,6 +121,9 @@ public:
 	uint8 bOverride_DestinationEncoding : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_ReferenceWhite : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_YuvMatrix : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
@@ -198,6 +201,10 @@ public:
 	/** Specify the destination color encoding. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Color Management", meta = (EditCondition = "bOverride_DestinationEncoding"))
 	ETmvMediaEncoderEncoding DestinationEncoding = ETmvMediaEncoderEncoding::sRGB;
+
+	/** Reference-white standard used to scale UE scene-linear 1.0 to diffuse white. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Color Management", meta = (EditCondition = "bOverride_ReferenceWhite && (DestinationEncoding == ETmvMediaEncoderEncoding::ST2084 || DestinationEncoding == ETmvMediaEncoderEncoding::HLG)", EditConditionHides))
+	ETmvMediaEncoderReferenceWhite ReferenceWhite = ETmvMediaEncoderReferenceWhite::BT2408;
 
 	/** Specify the YUV encoding color matrix. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Color Management", meta = (EditCondition = "bOverride_YuvMatrix"))

@@ -33,7 +33,7 @@ void FNDIMediaShaderUYVAtoBGRAPS::SetParameters(FRHIBatchedShaderParameters& InB
 		UB.OutputHeight = InParameters.OutputSize.Y;
 		UB.ColorTransform = InParameters.ColorTransform;
 		UB.CSTransform = InParameters.CSTransform;
-		UB.EOTF = MediaShaders::GetMediaShaderEOTF_RenderThread(InParameters.Encoding);
+		UB.EOTF = static_cast<uint32>(InParameters.Encoding);
 		UB.ToneMapMethod = static_cast<uint32>(InParameters.ToneMapMethod);
 		UB.YUVTexture = InParameters.YUVTexture;
 		UB.AlphaTexture = InParameters.AlphaTexture;
@@ -69,7 +69,7 @@ void FNDIMediaShaderP216toBGRAPS::SetParameters(FRHIBatchedShaderParameters& InB
 		UB.OutputHeight = InParameters.OutputSize.Y;
 		UB.ColorTransform = InParameters.ColorTransform;
 		UB.CSTransform = InParameters.CSTransform;
-		UB.EOTF = MediaShaders::GetMediaShaderEOTF_RenderThread(InParameters.Encoding);
+		UB.EOTF = static_cast<uint32>(InParameters.Encoding);
 		UB.ToneMapMethod = static_cast<uint32>(InParameters.ToneMapMethod);
 		UB.YTexture = InParameters.YTexture;
 		UB.UVTexture = InParameters.UVTexture;
@@ -105,7 +105,7 @@ void FNDIMediaShaderPA16toBGRAPS::SetParameters(FRHIBatchedShaderParameters& InB
 		UB.OutputHeight = InParameters.OutputSize.Y;
 		UB.ColorTransform = InParameters.ColorTransform;
 		UB.CSTransform = InParameters.CSTransform;
-		UB.EOTF = MediaShaders::GetMediaShaderEOTF_RenderThread(InParameters.Encoding);
+		UB.EOTF = static_cast<uint32>(InParameters.Encoding);
 		UB.ToneMapMethod = static_cast<uint32>(InParameters.ToneMapMethod);
 		UB.YTexture = InParameters.YTexture;
 		UB.UVTexture = InParameters.UVTexture;

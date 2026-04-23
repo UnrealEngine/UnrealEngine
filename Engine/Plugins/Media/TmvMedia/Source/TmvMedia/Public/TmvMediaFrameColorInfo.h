@@ -55,26 +55,29 @@ struct FTmvMediaFrameColorInfo
 	 */
 	UE::Color::EColorSpace ColorSpace = UE::Color::EColorSpace::None;
 
+	/** Reference-white standard used to scale UE scene-linear 1.0 to diffuse white. */
+	UE::Color::EReferenceWhite ReferenceWhiteOverride = UE::Color::EReferenceWhite::None;
+
 	/** Information about the YUV color matrix of the corresponding frame buffer. */
 	ETmvMediaFrameColorMatrix YuvMatrix = ETmvMediaFrameColorMatrix::Rec709;
-	
+
 	/** Information about the YUV color matrix range of the corresponding frame buffer. */
 	ETmvMediaFrameColorMatrixRange YuvMatrixRange = ETmvMediaFrameColorMatrixRange::Limited;
 
 	/**
 	 * Make a neutral "no-overrides" color info that leaves everything unspecified.
-	 * This is used when requesting the desired format of the encoder in case there are no overrides. 
+	 * This is used when requesting the desired format of the encoder in case there are no overrides.
 	 */
 	static FTmvMediaFrameColorInfo MakeNeutral()
 	{
 		using namespace UE::Color;
-		return{EEncoding::None, EColorSpace::None, ETmvMediaFrameColorMatrix::None, ETmvMediaFrameColorMatrixRange::Full};
+		return{EEncoding::None, EColorSpace::None, EReferenceWhite::None, ETmvMediaFrameColorMatrix::None, ETmvMediaFrameColorMatrixRange::Full};
 	}
 
 	/**
 	 * Apply the color info overrides, i.e. everything that has a value set.
-	 * 
-	 * @param InOverrides Specify the overrides to apply to current color settings. 
+	 *
+	 * @param InOverrides Specify the overrides to apply to current color settings.
 	 */
 	void ApplyOverrides(const FTmvMediaFrameColorInfo& InOverrides)
 	{
@@ -85,6 +88,10 @@ struct FTmvMediaFrameColorInfo
 		if (InOverrides.ColorSpace != UE::Color::EColorSpace::None)
 		{
 			ColorSpace = InOverrides.ColorSpace;
+		}
+		if (InOverrides.ReferenceWhiteOverride != UE::Color::EReferenceWhite::None)
+		{
+			ReferenceWhiteOverride = InOverrides.ReferenceWhiteOverride;
 		}
 		if (InOverrides.YuvMatrix != ETmvMediaFrameColorMatrix::None)
 		{

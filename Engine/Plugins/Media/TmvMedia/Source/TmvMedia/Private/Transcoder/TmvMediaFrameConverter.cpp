@@ -119,7 +119,7 @@ namespace UE::TmvMedia::FrameConverter
 		}
 	};
 
-	/** Implements St2084 transfer function */
+	/** Spec-literal PQ: input is absolute nits, output is the non-linear PQ signal. */
 	struct FSt2084Encoder
 	{
 		static float Encode(float InValue)
@@ -143,17 +143,19 @@ namespace UE::TmvMedia::FrameConverter
 		}
 	};
 
-	/** Implements HLG transfer function */
+	/** Spec-literal HLG: input is BT.2100 literal [0, 1], output is the HLG signal. */
 	struct FHLGEncoder
 	{
 		static float Encode(float InValue)
 		{
-			return Color::EncodeHLG(InValue);
+			// HLG signal is spec-bounded to [0, 1]; clamp to peak so per-channel saturation is
+			// consistent regardless of which YUV plane the max magnitude lands on.
+			return FMath::Min(Color::EncodeHLG(InValue), 1.0f);
 		}
 
 		static VectorRegister4Float EncodeVector(VectorRegister4Float InVec)
 		{
-			// HLG OETF is piecewise (sqrt + log), no simple SIMD form — fall back to scalar.
+			// HLG OETF is piecewise (sqrt + log), no simple SIMD form -- fall back to scalar.
 			alignas(16) float Values[4];
 			VectorStoreAligned(InVec, Values);
 			Values[0] = Encode(Values[0]);
@@ -188,8 +190,10 @@ namespace UE::TmvMedia::FrameConverter
 #define TMV_MEDIA_USE_VECTOR_PATH 1
 
 	template<typename EncoderType>
-	void ConvertYUVInPlaceImpl(FImageView& InImage, const FMatrix44f& RGB2YUVMatrix)
+	void ConvertYUVInPlaceImpl(FImageView& InImage, const FMatrix44f& RGB2YUVMatrix, float LinearPreScale)
 	{
+		const bool bApplyPreScale = !FMath::IsNearlyEqual(LinearPreScale, 1.0f);
+		const VectorRegister4Float vPreScale = VectorSetFloat1(LinearPreScale);
 		for (int32 PixY = 0; PixY < InImage.SizeY; ++PixY)
 		{
 			FFloat16Color* Row = static_cast<FFloat16Color*>(InImage.GetPixelPointer(0, PixY));
@@ -200,6 +204,12 @@ namespace UE::TmvMedia::FrameConverter
 
 #if TMV_MEDIA_USE_VECTOR_PATH
 				VectorRegister4Float vRGBA = VectorLoad(&RGBA.R);
+				if (bApplyPreScale)
+				{
+					// Scale UE scene-linear input into the encoder's native linear space
+					// (e.g. nits for PQ, BT.2100 scene-linear for HLG) before the transfer function.
+					vRGBA = VectorMultiply(vRGBA, vPreScale);
+				}
 				VectorRegister4Float vRGBAEnc = VectorMax(EncoderType::EncodeVector(vRGBA), VectorZeroFloat());
 				VectorRegister4Float vYUVA = VectorMax(VectorTransformVector(VectorSet_W1(vRGBAEnc), &RGB2YUVMatrix), VectorZeroFloat());
 				vYUVA = VectorMergeVecXYZ_VecW(vYUVA, vRGBAEnc);	// Set encoded alpha back in W of the vector.
@@ -207,6 +217,13 @@ namespace UE::TmvMedia::FrameConverter
 				FLinearColor YUVA;
 				VectorStore(vYUVA, &YUVA.R);
 #else
+				if (bApplyPreScale)
+				{
+					RGBA.R *= LinearPreScale;
+					RGBA.G *= LinearPreScale;
+					RGBA.B *= LinearPreScale;
+				}
+
 				// Apply gamma prior to conversion (we need to know the encoder's transfer function curve here)
 				RGBA.R = FMath::Max(EncoderType::Encode(RGBA.R), 0.0f);
 				RGBA.G = FMath::Max(EncoderType::Encode(RGBA.G), 0.0f);
@@ -225,19 +242,19 @@ namespace UE::TmvMedia::FrameConverter
 	}
 
 	template<typename EncoderType>
-	void ConvertYUVInPlaceParallelForImpl(FImageView& InImage, const FMatrix44f& InRGB2YUVMatrix)
+	void ConvertYUVInPlaceParallelForImpl(FImageView& InImage, const FMatrix44f& InRGB2YUVMatrix, float InLinearPreScale)
 	{
-		FImageCore::ImageParallelFor(TEXT("TmvMediaFrameConverter::ConvertYUVInPlace"), InImage, [&InRGB2YUVMatrix](FImageView& InImagePart, int64 InRowY)
+		FImageCore::ImageParallelFor(TEXT("TmvMediaFrameConverter::ConvertYUVInPlace"), InImage, [&InRGB2YUVMatrix, InLinearPreScale](FImageView& InImagePart, int64 InRowY)
 		{
-			ConvertYUVInPlaceImpl<EncoderType>(InImagePart, InRGB2YUVMatrix);
+			ConvertYUVInPlaceImpl<EncoderType>(InImagePart, InRGB2YUVMatrix, InLinearPreScale);
 		});
 	}
 
 	template<typename EncoderType>
-	void ConvertYUVInPlace(FImageView& InImage, const FMatrix44f& InRGB2YUVMatrix)
+	void ConvertYUVInPlace(FImageView& InImage, const FMatrix44f& InRGB2YUVMatrix, float InLinearPreScale = 1.0f)
 	{
-		ConvertYUVInPlaceParallelForImpl<EncoderType>(InImage, InRGB2YUVMatrix);
-	}	 
+		ConvertYUVInPlaceParallelForImpl<EncoderType>(InImage, InRGB2YUVMatrix, InLinearPreScale);
+	}
 
 	void ConvertYuvInPlace(FImageView& InImage, const FTmvMediaFrameMipInfo& MipInfo)
 	{
@@ -256,7 +273,10 @@ namespace UE::TmvMedia::FrameConverter
 		// We have to transpose in order to use TransformVector.
 		Rgb2YuvMatrix = Rgb2YuvMatrix.GetTransposed();
 
-		// We have implemented the same encodings then the media shader.
+		// Reference white applied as a pre-scale on the encoder input
+		const float LinearPreScale = Color::GetReferenceWhiteLinearScale(MipInfo.ColorInfo.Encoding, MipInfo.ColorInfo.ReferenceWhiteOverride, Color::EReferenceWhiteDirection::Encode);
+
+		// We have implemented the same encodings as the media shader.
 		switch (MipInfo.ColorInfo.Encoding)
 		{
 		case Color::EEncoding::sRGB:
@@ -268,7 +288,7 @@ namespace UE::TmvMedia::FrameConverter
 			break;
 
 		case Color::EEncoding::ST2084:
-			ConvertYUVInPlace<FSt2084Encoder>(InImage, Rgb2YuvMatrix);
+			ConvertYUVInPlace<FSt2084Encoder>(InImage, Rgb2YuvMatrix, LinearPreScale);
 			break;
 
 		case Color::EEncoding::SLog3:
@@ -276,7 +296,7 @@ namespace UE::TmvMedia::FrameConverter
 			break;
 
 		case Color::EEncoding::HLG:
-			ConvertYUVInPlace<FHLGEncoder>(InImage, Rgb2YuvMatrix);
+			ConvertYUVInPlace<FHLGEncoder>(InImage, Rgb2YuvMatrix, LinearPreScale);
 			break;
 
 		default:
