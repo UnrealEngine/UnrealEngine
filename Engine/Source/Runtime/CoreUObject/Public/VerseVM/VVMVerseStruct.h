@@ -9,8 +9,8 @@
 #include "UObject/Package.h"
 #include "UObject/ScriptMacros.h"
 #include "VerseVM/VVMVerseClassFlags.h"
-#include "VerseVM/VVMVersePropertyMetadata.h"
 #include "VerseVM/VVMVerseEffectSet.h"
+#include "VerseVM/VVMVersePropertyMetadata.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "UObject/GarbageCollection.h"
 #include "UObject/VerseValueProperty.h"
