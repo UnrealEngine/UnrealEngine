@@ -67,7 +67,8 @@ enum class EMaterialExpressionOperatorKind
 	Subtract,
 	Multiply,
 	MatrixMultiply,
-	Divide,
+	Divide,				// MIR::BO_DivideFast -- recommended default for end users
+	DividePrecise,		// MIR::BO_Divide
 	Modulo,
 	BitwiseAnd,
 	BitwiseOr,

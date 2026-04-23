@@ -1274,7 +1274,8 @@ void UMaterialExpressionMultiply::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionDivide::Build(MIR::FEmitter& Em)
 {
-	BuildBinaryOperatorWithDefaults(Em, MIR::BO_Divide, &A, ConstA, &B, ConstB);
+	// Fast divide is the default behavior of the legacy translator, for all divides
+	BuildBinaryOperatorWithDefaults(Em, MIR::BO_DivideFast, &A, ConstA, &B, ConstB);
 }
 
 void UMaterialExpressionMax::Build(MIR::FEmitter& Em)

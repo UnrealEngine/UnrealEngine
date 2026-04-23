@@ -223,7 +223,13 @@ struct FValue
 
 	//
 	bool IsConstant() const;
-	
+
+	// Returns whether this value is an integer or float with integral value.
+	bool IsIntegralConstant() const;
+
+	// Returns whether this value is a composite with identical components.
+	bool IsSplat() const;
+
 	// Returns whether this value exactly equals Other.
 	bool Equals(const FValue* Other) const;
 
@@ -585,6 +591,9 @@ struct FComposite : TInstruction<VK_Composite, 0>
 
 	// Returns whether all components are constant (i.e., they're instances of FConstant).
 	bool AreComponentsConstant() const;
+
+	// Returns whether all components are identical (point to the same underlying value).
+	bool AreComponentsIdentical() const;
 };
 
 template <int TSize>
@@ -740,6 +749,7 @@ enum EOperator
 	BO_Subtract,
 	BO_Multiply,
 	BO_MatrixMultiply,
+	BO_DivideFast,			// Converted to Divide or Multiply by Reciprocal in TrySimplifyOperator, depending on arguments.
 	BO_Divide,
 	BO_Modulo,
 	BO_BitwiseAnd,

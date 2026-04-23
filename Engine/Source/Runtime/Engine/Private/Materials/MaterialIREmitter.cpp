@@ -2030,7 +2030,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 		case BO_GreaterThan:
 		case BO_LessThan:
 		case BO_NotEquals:
-			if (A->Equals(B))
+			if (A == B)
 			{
 				return Emitter.ConstantFalse();
 			}
@@ -2039,7 +2039,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 		case BO_GreaterThanOrEquals:
 		case BO_LessThanOrEquals:
 		case BO_Equals:
-			if (A->Equals(B))
+			if (A == B)
 			{
 				return Emitter.ConstantTrue();
 			}
@@ -2104,6 +2104,18 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 				return Emitter.Reciprocal(B);
 			}
 			break;
+
+		case BO_DivideFast:
+			if (A->Type.IsFloat() && B->Type.IsFloat() &&
+				!A->HasFlags(EValueFlags::Uniform) &&
+				B->HasFlags(EValueFlags::Uniform) && (!B->IsConstant() || !B->IsIntegralConstant()))
+			{
+				return Emitter.Multiply(A, Emitter.Reciprocal(B));
+			}
+			else
+			{
+				return Emitter.Operator(BO_Divide, A, B);
+			}
 
 		case BO_Modulo:
 			if (A->AreAllNearlyZero() || B->AreAllNearlyOne())
@@ -2171,6 +2183,13 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 				check(B->Type.IsScalar());
 				return Emitter.Multiply(A, B);
 			}
+			if (A->AreAllNearlyZero() || B->AreAllNearlyZero())
+			{
+				return Emitter.ConstantZero(ResultType.GetPrimitive().ScalarKind);
+			}
+			break;
+
+		case BO_Cross:
 			if (A->AreAllNearlyZero() || B->AreAllNearlyZero())
 			{
 				return Emitter.ConstantZero(ResultType.GetPrimitive().ScalarKind);
@@ -2525,6 +2544,7 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[BO_Subtract] 					= BinaryArithmeticAllowDouble;
 		S[BO_Multiply] 					= BinaryArithmeticAllowDouble;
 		S[BO_MatrixMultiply]			= { { OPF_CheckIsArithmetic | OPF_CastToCommonScalarKind, OPF_CheckIsArithmetic | OPF_CastToCommonScalarKind }, OR_MatrixMultiplyResult };
+		S[BO_DivideFast]				= BinaryArithmeticAllowDouble;
 		S[BO_Divide] 					= BinaryArithmeticAllowDouble;
 		S[BO_Modulo] 					= BinaryArithmetic;
 		S[BO_BitwiseAnd]				= BinaryInteger;
@@ -2922,6 +2942,27 @@ static bool IsComponentwiseOperator(EOperator Op)
 // If no folding is carried out, this function simply returns nullptr.
 static FValue* TryFoldComponentwiseOperator(FEmitter& Emitter, EOperator Op, FValue* A, FValue* B, FValue* C, FType ResultType)
 {
+	// If all inputs are composites with identical components, generate an operator for a single underlying component,
+	// then cast the result to the desired output type.  This is a significant advantage for math that ends up as a
+	// preshader, as it takes extra memory and work to repeat identical math for several components, which a shader
+	// compiler would optimize out.  If the scalarization proceeds far enough (all the way to a PreshaderOut), then
+	// trivial tail swizzle optimization will eliminate the composite entirely, and also allow the shader compiler to
+	// further optimize the HLSL.
+	// 
+	// In sample materials, this optimization is required to achieve results on par with the legacy translator, which
+	// tends to be less strict in terms of promoting types, inadvertently keeping math as scalar for a longer period
+	// of time.  One major example is material function boundaries, where MIR upgrades scalar inputs to vectors, while
+	// the legacy translator lets them flow through as scalars.
+	//
+	if (!ResultType.IsScalar() &&
+		A->IsSplat() &&
+		(IsUnaryOperator(Op) || (IsBinaryOperator(Op) && B->IsSplat())))
+	{
+		FValueRef SingleComponentResult = Emitter.Operator(Op, A->As<FComposite>()->GetComponents()[0], B ? B->As<FComposite>()->GetComponents()[0] : nullptr, nullptr);
+
+		return Emitter.Cast(SingleComponentResult, ResultType);
+	}
+
 	// Check that at least one component of the resulting composite value would folded.
 	// If all components of resulting composite value are not folded, then instead of emitting
 	// an individual operator instruction for each component, simply emit a single binary operator
@@ -4219,9 +4260,24 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 
 	// Considering an operator acting on f(x), g(x) and h(x) arguments (e.g. "f(x) + g(x)"),
 	// calculate base terms and their partial derivatives.
+	EOperator OpOp = Op->Op;
 	FValue* F = Op->AArg;
 	FValue* G = Op->BArg;
 	FValue* H = Op->CArg;
+
+	if (OpOp == BO_Multiply && Op->BArg->IsA(VK_Operator) && Op->BArg->As<FOperator>()->Op == UO_Reciprocal)
+	{
+		// Special case for a multiply by a reciprocal:  differentiate it as a divide, which is more efficient
+		// than chaining the differentiations.  This case is expected frequently, as Divide by a uniform automatically
+		// emits this pattern of ops to allow the reciprocal to be computed in a preshader.
+		FOperator* BOp = Op->BArg->As<FOperator>();
+
+		OpOp = EOperator::BO_Divide;
+		F = Op->AArg;
+		G = BOp->AArg;
+		H = nullptr;
+	}
+
 	FValue* dF = F && !F->Type.IsBoolean() ? E.AnalyticalPartialDerivative(F, Axis).Value : nullptr; // Note: select's first argument is a boolean, avoid making the derivative then
 	FValue* dG = E.AnalyticalPartialDerivative(G, Axis);
 	FValue* dH = E.AnalyticalPartialDerivative(H, Axis);
@@ -4235,7 +4291,7 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 	constexpr TDouble Ln2 = 0.69314718055994530941723212145818;
 	constexpr TDouble Ln10 = 2.3025850929940456840179914546844;
 	
-	switch (Op->Op)
+	switch (OpOp)
 	{
 		// d/dx -f(x) = -f'(x)
 		case UO_Negate:
@@ -4376,7 +4432,17 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 
 		// d/dx (f(x) / g(x)) = (f'(x) * g(x) - f(x) * g'(x)) / g(x)^2
 		case BO_Divide:
-			return E.Divide(E.Subtract(E.Multiply(dF, G), E.Multiply(F, dG)), E.Multiply(G, G));
+			if (dG->AreAllNearlyZero())
+			{
+				// If the denominator is constant or uniform (fairly common), g'(x) will be zero, simplifying the above to
+				// f'(x) / g(x), saving a couple math ops.  Implement this as a multiply by reciprocal, as the reciprocal
+				// can be computed outside the shader.
+				return E.Multiply(dF, E.Reciprocal(G));
+			}
+			else
+			{
+				return E.Divide(E.Subtract(E.Multiply(dF, G), E.Multiply(F, dG)), E.Multiply(G, G));
+			}
 
 		// fmod(f(x), g(x)) = f(x) - g(x) * floor(f(x) / g(x)).
 		// Thus:

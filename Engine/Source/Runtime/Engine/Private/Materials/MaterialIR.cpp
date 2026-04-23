@@ -485,6 +485,49 @@ bool FValue::IsConstant() const
 	return false;
 }
 
+bool FValue::IsIntegralConstant() const
+{
+	if (const FConstant* Constant = As<FConstant>())
+	{
+		return
+			Constant->Type.IsInteger() ||
+			(Constant->Type.IsFloat() && FMath::RoundToFloat(Constant->Float) == Constant->Float) ||
+			(Constant->Type.IsDouble() && FMath::RoundToFloat(Constant->Double) == Constant->Double);
+	}
+	if (const FComposite* Composite = As<FComposite>())
+	{
+		for (FValue const* Component : Composite->GetComponents())
+		{
+			if (!Component->IsIntegralConstant())
+			{
+				return false;
+			}
+		}
+
+		// All components of the composite were integral constants
+		return true;
+	}
+	return false;
+}
+
+bool FValue::IsSplat() const
+{
+	if (const FComposite* Composite = this->As<FComposite>())
+	{
+		TConstArrayView<FValue*> Components = Composite->GetComponents();
+
+		for (int32 ComponentIndex = 1; ComponentIndex < Components.Num(); ++ComponentIndex)
+		{
+			if (Components[ComponentIndex] != Components[0])
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+	return false;
+}
+
 bool FValue::Equals(const FValue* Other) const
 {
 	if (this == Other)
@@ -805,6 +848,7 @@ const TCHAR* LexToString(EOperator Op)
 		case BO_Cross: return TEXT("Cross");
 		case BO_Distance: return TEXT("Distance");
 		case BO_Divide: return TEXT("Divide");
+		case BO_DivideFast: return TEXT("DivideFast");
 		case BO_Dot: return TEXT("Dot");
 		case BO_Equals: return TEXT("Equals");
 		case BO_Fmod: return TEXT("Fmod");
