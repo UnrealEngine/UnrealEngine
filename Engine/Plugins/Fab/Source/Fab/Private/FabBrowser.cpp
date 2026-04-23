@@ -77,7 +77,7 @@ static const FName HostTabId(TEXT("FabBrowser.Host"));
 class FFabWindowMoveMessageHandler final : public IWindowsMessageHandler
 {
 public:
-	virtual ~FFabWindowMoveMessageHandler() = default;
+	~FFabWindowMoveMessageHandler() = default;
 
 	TFunction<void()> OnMoveEnded;
 
