@@ -847,13 +847,16 @@ void FVulkanPendingGfxState::UpdateInputAttachments(FVulkanCommandListContext& C
 		const FVulkanShaderHeader& Header = PixelShader->GetCodeHeader();
 		const TArray<FVulkanShaderHeader::FInputAttachmentInfo>& InputAttachmentData = Header.InputAttachmentInfos;
 	
-		FVulkanDynamicRenderingInfo* DynamicRenderingInfo = Context.CurrentDynamicRenderingInfo ? Context.CurrentDynamicRenderingInfo :
-			Context.GetParallelRenderPassInfo() ? Context.GetParallelRenderPassInfo()->DynamicRenderingInfo : nullptr;
-		FVulkanFramebuffer* Framebuffer = Context.GetCurrentFramebuffer();
+		auto GetDynamicRenderingInfo = [&Context]() {
 
-		checkf((InputAttachmentData.Num() == 0) || (bHasDynamicRendering && DynamicRenderingInfo) || (!bHasDynamicRendering && Framebuffer),
-			TEXT("Texture views can't be accessed for input attachments used %s dynamic rendering."), 
-			bHasDynamicRendering ? TEXT("with") : TEXT("without"));
+			FVulkanDynamicRenderingInfo* DynamicRenderingInfo = Context.CurrentDynamicRenderingInfo;
+			if (!DynamicRenderingInfo && Context.GetParallelRenderPassInfo())
+			{
+				DynamicRenderingInfo = Context.GetParallelRenderPassInfo()->DynamicRenderingInfo;
+			}
+			checkf(DynamicRenderingInfo, TEXT("Missing DynamicRenderingInfo fo input attachments!"));
+			return DynamicRenderingInfo;
+		};
 
 		for (int32 Index = 0; Index < InputAttachmentData.Num(); ++Index)
 		{
@@ -874,24 +877,33 @@ void FVulkanPendingGfxState::UpdateInputAttachments(FVulkanCommandListContext& C
 				const FVulkanView* ColorView = nullptr;
 				if (bHasDynamicRendering)
 				{
-					ColorView = DynamicRenderingInfo->ColorAttachmentViews[ColorIndex];
+					ColorView = GetDynamicRenderingInfo()->ColorAttachmentViews[ColorIndex];
 				}
 				else
 				{
-					check((ColorIndex >= 0) && (ColorIndex < (int32)Framebuffer->GetNumColorAttachments()));
-					ColorView = Framebuffer->AttachmentTextureViews[ColorIndex];
+					check((ColorIndex >= 0) && (ColorIndex < (int32)Context.GetCurrentFramebuffer()->GetNumColorAttachments()));
+					ColorView = Context.GetCurrentFramebuffer()->AttachmentTextureViews[ColorIndex];
 				}
 
+				checkf(ColorView, TEXT("Missing view pointer for color attachment %d."), ColorIndex);
 				CurrentState->SetInputAttachment(ShaderStage::Pixel, AttachmentData.BindingIndex, ColorView->GetTextureView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 			}
 			break;
 			case FVulkanShaderHeader::EAttachmentType::Depth:
 			{
-				const FVulkanView::FTextureView& PartialDepthView = bHasDynamicRendering ?
-					DynamicRenderingInfo->PartialDepthAttachmentView->GetTextureView() :
-					Framebuffer->GetPartialDepthTextureView();
+				const FVulkanView::FTextureView* PartialDepthView = nullptr;
+				if (bHasDynamicRendering)
+				{
+					FVulkanDynamicRenderingInfo* DynamicRenderingInfo = GetDynamicRenderingInfo();
+					checkf(DynamicRenderingInfo->PartialDepthAttachmentView, TEXT("Missing PartialDepthAttachmentView for input attachments!"))
+					PartialDepthView = &DynamicRenderingInfo->PartialDepthAttachmentView->GetTextureView();
+				}
+				else
+				{
+					PartialDepthView = &Context.GetCurrentFramebuffer()->GetPartialDepthTextureView();
+				}
 
-				CurrentState->SetInputAttachment(ShaderStage::Pixel, AttachmentData.BindingIndex, PartialDepthView, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+				CurrentState->SetInputAttachment(ShaderStage::Pixel, AttachmentData.BindingIndex, *PartialDepthView, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
 			}
 			break;
 			default:
