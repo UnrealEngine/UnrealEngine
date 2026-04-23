@@ -108,6 +108,7 @@ namespace PCGPropertyAccessor
 
 	void LogErrorForInvalidObjectWrite(const UClass* PropertyClass, const UClass* ObjectClass, const FSoftObjectPath& Value);
 	void LogErrorForInvalidClassWrite(const UClass* MetaClass, const UClass* ObjectMetaClass, const FSoftClassPath& Value);
+	void LogErrorNotGameThread(const FSoftObjectPath& Value);
 }
 
 /**
@@ -449,10 +450,27 @@ public:
 	bool SetRangeImpl(TArrayView<const Type> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags)
 	{
 		bool bWriteOK = true;
+		
+		// When resolving paths, we need to be sure that we are not in a GC.
+		FGCScopeGuard GCScopeGuard{};
 
 		const bool bIterateOK = PCGPropertyAccessor::IterateSet(GetPropertyChain(), InValues, Index, Keys, [this, &bWriteOK](void* PropertyAddressData, const Type& Value) -> void
 		{
-			UObject* Object = Value.TryLoad();
+			UObject* Object = Value.ResolveObject();
+			if (!Value.IsNull() && !Object)
+			{
+				if (!IsInGameThread())
+				{
+					PCGPropertyAccessor::LogErrorNotGameThread(Value);
+					bWriteOK = false;
+					return;
+				}
+				else
+				{
+					Object = Value.TryLoad();
+				}
+			}
+
 			if (Object && Property->PropertyClass && !Object->IsA(Property->PropertyClass))
 			{
 				PCGPropertyAccessor::LogErrorForInvalidObjectWrite(Property->PropertyClass, Object->GetClass(), Value);

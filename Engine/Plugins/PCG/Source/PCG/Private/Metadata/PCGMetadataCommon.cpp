@@ -34,9 +34,7 @@ bool FPCGMetadataAttributeDesc::IsValid() const
 			return false;
 		}
 		
-		if ((InType == EPCGMetadataTypes::Struct || InType == EPCGMetadataTypes::SoftObject || InType == EPCGMetadataTypes::Enum ||
-			InType == EPCGMetadataTypes::Object || InType == EPCGMetadataTypes::SoftClass || InType == EPCGMetadataTypes::Class) &&
-			InTypeObject == nullptr)
+		if ((InType == EPCGMetadataTypes::Struct || InType == EPCGMetadataTypes::Enum) && InTypeObject == nullptr)
 		{
 			return false;
 		}
@@ -149,9 +147,7 @@ FString FPCGMetadataAttributeDesc::GetTypeString() const
 	{
 		Builder += TypeEnum->GetNameStringByValue(static_cast<int64>(InType));
 
-		if (InType == EPCGMetadataTypes::Struct || InType == EPCGMetadataTypes::Enum
-			|| InType == EPCGMetadataTypes::Object || InType == EPCGMetadataTypes::SoftObject 
-			|| InType == EPCGMetadataTypes::Class || InType == EPCGMetadataTypes::SoftClass)
+		if (InType == EPCGMetadataTypes::Struct || InType == EPCGMetadataTypes::Enum)
 		{
 			Builder += TEXT("<");
 			Builder += InTypeObject ? InTypeObject->GetName() : TEXT("UNKNOWN");
@@ -246,23 +242,19 @@ FPCGMetadataAttributeDesc FPCGMetadataAttributeDesc::CreateFromProperty(const FP
 		}
 		else if (const FSoftClassProperty* SoftClassProperty = CastField<FSoftClassProperty>(InProperty))
 		{
-			OutType = EPCGMetadataTypes::SoftClass;
-			OutTypeObject = SoftClassProperty->MetaClass;
+			OutType = EPCGMetadataTypes::SoftClassPath;
 		}
 		else if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(InProperty))
 		{
-			OutType = EPCGMetadataTypes::SoftObject;
-			OutTypeObject = SoftObjectProperty->PropertyClass;
+			OutType = EPCGMetadataTypes::SoftObjectPath;
 		}
 		else if (const FClassProperty* ClassProperty = CastField<FClassProperty>(InProperty))
 		{
-			OutType = EPCGMetadataTypes::Class;
-			OutTypeObject = ClassProperty->MetaClass;
+			OutType = EPCGMetadataTypes::SoftClassPath;
 		}
 		else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InProperty))
 		{
-			OutType = EPCGMetadataTypes::Object;
-			OutTypeObject = ObjectProperty->PropertyClass;
+			OutType = EPCGMetadataTypes::SoftObjectPath;
 		}
 		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(InProperty))
 		{
