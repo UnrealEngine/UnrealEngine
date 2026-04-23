@@ -262,7 +262,7 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	bool bDebugDrawBodyPairs = false;
 
 	// Draw full retarget space (quad) pair relationships
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug", meta=(NotOverrideable))
 	TArray<FName> DebugFullRetargetPairBones;
 
 	// Draw each pair's goal contribution (white) and show weighted final goal location (yellow)
@@ -351,7 +351,7 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	
 	// Bone names with attached physics bodies to do trivial intersection against
 	// **NOTE: Only Sphere, Capsule and Box bodies currently supported**
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(NotOverrideable))
 	TArray<FName> IntersectBodies;
 	
 	// Distance blend body pairs towards each contact position if both can move
