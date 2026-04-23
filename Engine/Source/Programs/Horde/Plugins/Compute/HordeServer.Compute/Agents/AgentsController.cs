@@ -473,18 +473,24 @@ namespace HordeServer.Agents
 		/// </summary>
 		/// <param name="agentId">Unique id of the agent to find</param>
 		/// <param name="sessionId">The session to query</param>
-		/// <param name="startTime">Start of the time window to consider</param>
+		/// <param name="startTime">Start of the time window to consider. Defaults to 14 days ago when not specified.</param>
 		/// <param name="finishTime">End of the time window to consider</param>
 		/// <param name="index">Index of the first result to return</param>
-		/// <param name="count">Number of results to return</param>
+		/// <param name="count">Number of results to return. Defaults to 50.</param>
 		/// <param name="filter">Filter to apply to the properties</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Sessions </returns>
 		[HttpGet]
 		[Route("/api/v1/agents/{agentId}/leases")]
 		[ProducesResponseType(200, Type = typeof(List<GetAgentLeaseResponse>))]
-		public async Task<ActionResult<List<object>>> FindLeasesAsync(AgentId agentId, [FromQuery] SessionId? sessionId, [FromQuery] DateTimeOffset? startTime, [FromQuery] DateTimeOffset? finishTime, [FromQuery] int index = 0, [FromQuery] int count = 1000, [FromQuery] PropertyFilter? filter = null, CancellationToken cancellationToken = default)
+		public async Task<ActionResult<List<object>>> FindLeasesAsync(AgentId agentId, [FromQuery] SessionId? sessionId, [FromQuery] DateTimeOffset? startTime, [FromQuery] DateTimeOffset? finishTime, [FromQuery] int index = 0, [FromQuery] int count = 50, [FromQuery] PropertyFilter? filter = null, CancellationToken cancellationToken = default)
 		{
+			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(AgentsController)}.{nameof(FindLeasesAsync)}");
+			span.SetAttribute("horde.agent.id", agentId.ToString());
+			span.SetAttribute("horde.session.id", sessionId?.ToString());
+			span.SetAttribute("horde.leases.index", index);
+			span.SetAttribute("horde.leases.count", count);
+
 			if (!_computeConfig.Value.Authorize(LeaseAclAction.ViewLeases, User))
 			{
 				return Forbid(LeaseAclAction.ViewLeases, agentId);
@@ -495,6 +501,13 @@ namespace HordeServer.Agents
 			{
 				return NotFound(agentId);
 			}
+
+			bool startTimeDefaulted = startTime == null;
+			startTime ??= new DateTimeOffset(DateTime.UtcNow - TimeSpan.FromDays(14));
+
+			span.SetAttribute("horde.leases.start_time", startTime?.ToString());
+			span.SetAttribute("horde.leases.finish_time", finishTime?.ToString());
+			span.SetAttribute("horde.leases.start_time_defaulted", startTimeDefaulted);
 
 			IReadOnlyList<ILease> leases = await _agentService.FindLeasesAsync(agentId, sessionId, startTime?.UtcDateTime, finishTime?.UtcDateTime, index, count, cancellationToken);
 
@@ -510,6 +523,8 @@ namespace HordeServer.Agents
 				Dictionary<string, string>? details = await _agentService.GetPayloadDetailsAsync(lease.Payload, cancellationToken);
 				responses.Add(PropertyFilter.Apply(CreateGetAgentLeaseResponse(lease, details, agentRate), filter));
 			}
+
+			span.SetAttribute("horde.leases.num_results", responses.Count);
 
 			return responses;
 		}
