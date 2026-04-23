@@ -21,6 +21,7 @@
 #include "Logging/StructuredLog.h"
 #include "CommonRenderResources.h"
 #include "BaseMediaSourceColorSettings.h"
+#include "ColorManagement/TransferFunctions.h"
 #include "Loader/ImgMediaLoader.h"
 #include "PostProcess/DrawRectangle.h"
 #include "RHIStaticStates.h"
@@ -527,11 +528,12 @@ void FExrImgMediaReaderGpu::CreateSampleConverterCallback(TSharedPtr<FExrMediaTe
 			if (ConverterParams.SourceColorSettings.IsValid())
 			{
 				Parameters.bApplyColorTransform = 1u;
-				Parameters.EOTF = MediaShaders::GetMediaShaderEOTF_RenderThread(ConverterParams.SourceColorSettings->GetEncodingOverride());
+				const UE::Color::EEncoding EncodingOverride = ConverterParams.SourceColorSettings->GetEncodingOverride();
+				Parameters.EOTF = static_cast<uint32>(EncodingOverride);
 
 				const UE::Color::FColorSpace& DestinationCS = UE::Color::FColorSpace::GetWorking();
 				const UE::Color::FColorSpace& SourceCS = ConverterParams.SourceColorSettings->GetColorSpaceOverride(DestinationCS);
-				
+
 				if (SourceCS.Equals(DestinationCS))
 				{
 					Parameters.ColorSpaceMatrix = FMatrix44f::Identity;
@@ -540,6 +542,13 @@ void FExrImgMediaReaderGpu::CreateSampleConverterCallback(TSharedPtr<FExrMediaTe
 				{
 					const UE::Color::EChromaticAdaptationMethod Method = ConverterParams.SourceColorSettings->GetChromaticAdaptationMethod();
 					Parameters.ColorSpaceMatrix = UE::Color::Transpose<float>(UE::Color::FColorSpaceTransform(SourceCS, DestinationCS, Method));
+				}
+
+				const UE::Color::EReferenceWhite ReferenceWhite = ConverterParams.SourceColorSettings->GetReferenceWhiteOverride();
+				const float NormalizationFactor = UE::Color::GetReferenceWhiteLinearScale(EncodingOverride, ReferenceWhite);
+				if (!FMath::IsNearlyEqual(NormalizationFactor, 1.0f))
+				{
+					Parameters.ColorSpaceMatrix = Parameters.ColorSpaceMatrix.ApplyScale(NormalizationFactor);
 				}
 			}
 			else

@@ -217,28 +217,6 @@ FMatrix44f FNDIMediaTextureSample::GetSampleToRGBMatrix() const
 		MediaShaders::YUVOffset8bits);
 }
 
-float FNDIMediaTextureSample::GetHDRNitsNormalizationFactor() const
-{
-	const UE::Color::EEncoding CurrentEncoding = GetEncodingType();
-
-	if (CurrentEncoding == UE::Color::EEncoding::HLG)
-	{
-		// Scene-referred HLG: normalize BT.2408 reference white (75% HLG signal) to UE
-		// scene-linear 1.0 ("1.0 = diffuse white" convention). See ITU-R BT.2408-8 Section 7.13.
-		static const float SceneLinearScale = 1.0f / UE::Color::DecodeHLG(0.75f);
-		
-		return SceneLinearScale;
-	}
-	else if (CurrentEncoding == UE::Color::EEncoding::ST2084)
-	{
-		// Display-referred path for other HDR encodings (PQ): normalize BT.2408 reference white
-		// nits to UE scene-linear range.
-		return 1.0f / MediaTextureSample::kLinearToNitsScale_BT2408;
-	}
-	
-	return 1.0f;
-}
-
 IMediaTextureSampleConverter* FNDIMediaTextureSample::GetMediaTextureSampleConverter()
 {
 	if (bIsCustomFormat)

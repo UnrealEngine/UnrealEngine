@@ -3,6 +3,7 @@
 #include "SampleConverter/TmvMediaTextureSampleConverter.h"
 
 #include "ColorManagement/ColorSpace.h"
+#include "ColorManagement/TransferFunctions.h"
 #include "MediaShaders.h"
 #include "PostProcess/DrawRectangle.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
@@ -195,6 +196,7 @@ namespace UE::TmvMedia::Converter
 	{
 		// Color settings from the decoded media (if available).
 		Color::EEncoding SourceEncoding = InMipInfo.ColorInfo.Encoding;
+		Color::EReferenceWhite ReferenceWhite = InMipInfo.ColorInfo.ReferenceWhiteOverride;
 		Color::FColorSpace SourceColorSpace = Color::FColorSpace(InMipInfo.ColorInfo.ColorSpace);
 		Color::EChromaticAdaptationMethod Method = Color::DEFAULT_CHROMATIC_ADAPTATION_METHOD;
 
@@ -205,26 +207,31 @@ namespace UE::TmvMedia::Converter
 			{
 				SourceEncoding = InConverterParams.SourceColorSettings->GetEncodingOverride();
 			}
+			const Color::EReferenceWhite UserReferenceWhite = InConverterParams.SourceColorSettings->GetReferenceWhiteOverride();
+			if (UserReferenceWhite != Color::EReferenceWhite::None)
+			{
+				ReferenceWhite = UserReferenceWhite;
+			}
 			SourceColorSpace = InConverterParams.SourceColorSettings->GetColorSpaceOverride(SourceColorSpace);
 			Method = InConverterParams.SourceColorSettings->GetChromaticAdaptationMethod();
 		}
-		
+
 		OutColorParams.bApplyColorTransform = 0u;
 
 		// Note: we always decode to linear, if the destination RT is sRGB, it will encode to that automatically.
 		if (SourceEncoding != Color::EEncoding::Linear && SourceEncoding != Color::EEncoding::None)
 		{
 			OutColorParams.bApplyColorTransform = 1u;
-			OutColorParams.EOTF = MediaShaders::GetMediaShaderEOTF_RenderThread(SourceEncoding);
+			OutColorParams.EOTF = static_cast<uint32>(SourceEncoding);
 		}
 		else
 		{
 			OutColorParams.EOTF = static_cast<uint32>(Color::EEncoding::None);
 		}
-		
+
 		// Destination color space is the "working" color space (should be sRGB primaries).
 		const UE::Color::FColorSpace& DestinationCS = UE::Color::FColorSpace::GetWorking();
-			
+
 		if (SourceColorSpace.Equals(DestinationCS))
 		{
 			OutColorParams.ColorSpaceMatrix = FMatrix44f::Identity;
@@ -233,6 +240,17 @@ namespace UE::TmvMedia::Converter
 		{
 			OutColorParams.bApplyColorTransform = 1u;
 			OutColorParams.ColorSpaceMatrix = UE::Color::Transpose<float>(UE::Color::FColorSpaceTransform(SourceColorSpace, DestinationCS, Method));
+		}
+
+		// Apply reference-white normalization as a pre-scale on the color-space transform,
+		// so the shader's spec-literal transfer-function output (nits for PQ, BT.2100 linear
+		// for HLG) is normalized to UE scene-linear. Non-unity factor also forces the color
+		// conversion pass to run.
+		const float NormalizationFactor = Color::GetReferenceWhiteLinearScale(SourceEncoding, ReferenceWhite);
+		if (!FMath::IsNearlyEqual(NormalizationFactor, 1.0f))
+		{
+			OutColorParams.bApplyColorTransform = 1u;
+			OutColorParams.ColorSpaceMatrix = OutColorParams.ColorSpaceMatrix.ApplyScale(NormalizationFactor);
 		}
 	}
 

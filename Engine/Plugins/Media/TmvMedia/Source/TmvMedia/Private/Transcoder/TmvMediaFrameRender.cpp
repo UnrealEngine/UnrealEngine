@@ -2,6 +2,7 @@
 
 #include "TmvMediaFrameRender.h"
 
+#include "ColorManagement/TransferFunctions.h"
 #include "MediaShaders.h"
 #include "PixelShaderUtils.h"
 #include "RenderGraphUtils.h"
@@ -107,7 +108,8 @@ namespace UE::TmvMedia
 
 				const Color::FColorSpace& SourceCS = Color::FColorSpace::GetWorking();
 				Color::FColorSpace DestCS = Color::FColorSpace(InTargetMipInfo.ColorInfo.ColorSpace);
-				if (SourceCS.Equals(DestCS))
+				const float LinearPreScale = Color::GetReferenceWhiteLinearScale(InTargetMipInfo.ColorInfo.Encoding, InTargetMipInfo.ColorInfo.ReferenceWhiteOverride, Color::EReferenceWhiteDirection::Encode);
+				if (SourceCS.Equals(DestCS) && LinearPreScale == 1.0f)
 				{
 					PassParameters->ColorParams.bApplyColorTransform = 0u;
 					PassParameters->ColorParams.ColorSpaceMatrix = FMatrix44f::Identity;
@@ -115,7 +117,10 @@ namespace UE::TmvMedia
 				else
 				{
 					Color::EChromaticAdaptationMethod Method = Color::DEFAULT_CHROMATIC_ADAPTATION_METHOD;
-					PassParameters->ColorParams.ColorSpaceMatrix = Color::Transpose<float>(Color::FColorSpaceTransform(SourceCS, DestCS, Method));
+					FMatrix44f ColorSpaceMatrix = SourceCS.Equals(DestCS)
+						? FMatrix44f::Identity
+						: Color::Transpose<float>(Color::FColorSpaceTransform(SourceCS, DestCS, Method));
+					PassParameters->ColorParams.ColorSpaceMatrix = ColorSpaceMatrix * LinearPreScale;
 					PassParameters->ColorParams.bApplyColorTransform = 1u;
 				}
 

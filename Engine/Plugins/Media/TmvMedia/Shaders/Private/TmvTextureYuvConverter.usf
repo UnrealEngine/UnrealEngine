@@ -69,7 +69,9 @@ float3 EncodeTransferFunction(float3 InColor, uint InEOTF)
 		break;
 
 	case UE_Color_EEncoding_HLG:
-		InColor = LinearToHLG(InColor);
+		// HLG signal is spec-bounded to [0, 1]; clamp to peak so per-channel saturation is
+		// consistent regardless of which YUV plane the max magnitude lands on.
+		InColor = min(LinearToHLG(InColor), 1.0f);
 		break;
 
 	default:

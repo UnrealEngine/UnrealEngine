@@ -304,7 +304,10 @@ namespace BlackmagicMediaPlayerHelpers
 					const UE::Color::EEncoding SourceEncoding = MediaPlayer->SourceColorSettings.IsValid() ? MediaPlayer->SourceColorSettings->GetEncodingOverride() : UE::Color::EEncoding::None;
 					if (SourceEncoding != UE::Color::EEncoding::None)
 					{
+						// Explicit user encoding override: propagate both encoding and its scoped
+						// reference white so the user's UI selection reaches the sample.
 						MediaPlayer->BlackmagicColorSettings->SetEncodingOverride(SourceEncoding);
+						MediaPlayer->BlackmagicColorSettings->SetReferenceWhiteOverride(MediaPlayer->SourceColorSettings->GetReferenceWhiteOverride());
 					}
 					else
 					{
@@ -324,6 +327,9 @@ namespace BlackmagicMediaPlayerHelpers
 						default:
 							checkNoEntry();
 						}
+						// User left encoding at None: reset any leftover reference white so the
+						// plugin default (BT.2408 fallback in the sample for HDR) applies cleanly.
+						MediaPlayer->BlackmagicColorSettings->SetReferenceWhiteOverride(UE::Color::EReferenceWhite::None);
 					}
 
 					if (MediaPlayer->SourceColorSettings.IsValid() && MediaPlayer->SourceColorSettings->HasColorSpaceOverride())

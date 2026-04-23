@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "ColorManagement/ColorManagementDefines.h"
 #include "ColorManagement/ColorSpace.h"
 #include "Engine/TextureDefines.h"
 #include "IMediaOptions.h"
@@ -18,9 +19,24 @@ enum class EMediaSourceEncoding : uint8
 	MSE_sRGB	= 2 UMETA(DisplayName = "sRGB", ToolTip = "sRGB source encoding to be linearized"),
 	MSE_ST2084	= 3 UMETA(DisplayName = "ST 2084/PQ", ToolTip = "SMPTE ST 2084/PQ source encoding to be linearized"),
 	MSE_SLog3	= 12 UMETA(DisplayName = "SLog3", ToolTip = "Sony SLog3 source encoding to be linearized"),
-	MSE_HLG		= 17 UMETA(DisplayName = "HLG", ToolTip = "HLG (OETF) source encoding to be linearized."),
+	MSE_HLG		= 17 UMETA(DisplayName = "HLG", ToolTip = "HLG (BT.2100): linearized to the [0, 1] range."),
 
-	MSE_MAX,
+	MSE_MAX		= 18,
+};
+
+/**
+ * Reference-white standards to scale HDR media sources so diffuse
+ * white lands at UE scene-linear 1.0, and vice-versa.
+ */
+UENUM()
+enum class EMediaReferenceWhite : uint8
+{
+	MRW_None					= 0 UMETA(DisplayName = "None", ToolTip = "The source reference white is not overridden, defer to system/default behavior."),
+	MRW_DisableNormalization	= 1 UMETA(DisplayName = "Disable Normalization", ToolTip = "Explicitly preserve input/native scaling."),
+	MRW_BT2408					= 2 UMETA(DisplayName = "BT.2408 (203 nits)", ToolTip = "ITU-R BT.2408 Reference White. 203 cd/m2 for PQ (ST2084), 75% signal for HLG scale to scene linear white (1.0)."),
+	MRW_BT1886					= 3 UMETA(DisplayName = "BT.1886 (100 nits)", ToolTip = "ITU-R BT.1886 SDR reference white (100 cd/m2). Scales PQ (100-nit paper white) and HLG (in-house 100-nit convention on a 1000 cd/m2 BT.2100 reference display) to scene linear white (1.0)."),
+
+	MRW_MAX						= 4 UMETA(Hidden),
 };
 
 /* Manual definition of media source color space & encoding. */
@@ -37,6 +53,7 @@ struct FMediaSourceColorSettings
 		, BlueChromaticityCoordinate(FVector2D::ZeroVector)
 		, WhiteChromaticityCoordinate(FVector2D::ZeroVector)
 		, ChromaticAdaptationMethod(static_cast<ETextureChromaticAdaptationMethod>(UE::Color::DEFAULT_CHROMATIC_ADAPTATION_METHOD))
+		, ReferenceWhiteOverride(EMediaReferenceWhite::MRW_None)
 	{}
 
 	/** Source encoding of the media. */
@@ -67,6 +84,11 @@ struct FMediaSourceColorSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ColorManagement, meta = (EditCondition = "ColorSpaceOverride != ETextureColorSpace::TCS_None"))
 	ETextureChromaticAdaptationMethod ChromaticAdaptationMethod;
 
+	// TODO: Unify with FTextureSourceColorSettings.
+	/** Reference HDR white standard used to scale input signals to scene linear white (1.0). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ColorManagement, meta = (EditCondition = "EncodingOverride == EMediaSourceEncoding::MSE_ST2084 || EncodingOverride == EMediaSourceEncoding::MSE_HLG", EditConditionHides))
+	EMediaReferenceWhite ReferenceWhiteOverride;
+
 #if WITH_EDITOR
 	/** Update the chromaticity coordinates member variables based on the color space choice (unless custom). */
 	MEDIAASSETS_API void UpdateColorSpaceChromaticities();
@@ -91,9 +113,6 @@ struct FNativeMediaSourceColorSettings : public IMediaOptions::FDataContainer
 	/** Updates the native settings from user-controlled settings. */
 	MEDIAASSETS_API void Update(const FMediaSourceColorSettings& InSettings);
 
-	/** Updates the native settings from the overrides of another native settings. */
-	MEDIAASSETS_API void Update(const FNativeMediaSourceColorSettings& InSettings);
-
 	/** Has encoding override. */
 	inline bool HasEncodingOverride() const { return EncodingOverride != UE::Color::EEncoding::None; }
 
@@ -102,6 +121,12 @@ struct FNativeMediaSourceColorSettings : public IMediaOptions::FDataContainer
 
 	/** Color encoding override setter. */
 	inline void SetEncodingOverride(UE::Color::EEncoding InEncodingOverride) { EncodingOverride = InEncodingOverride; }
+
+	/** Reference-white override getter. See FMediaSourceColorSettings::ReferenceWhiteOverride for semantics. */
+	inline UE::Color::EReferenceWhite GetReferenceWhiteOverride() const { return ReferenceWhiteOverride; }
+
+	/** Reference-white override setter. */
+	inline void SetReferenceWhiteOverride(UE::Color::EReferenceWhite InReferenceWhiteOverride) { ReferenceWhiteOverride = InReferenceWhiteOverride; }
 
 	/** Has color space override. */
 	MEDIAASSETS_API bool HasColorSpaceOverride() const;
@@ -118,6 +143,9 @@ struct FNativeMediaSourceColorSettings : public IMediaOptions::FDataContainer
 private:
 	/** Manual source encoding override. */
 	std::atomic<UE::Color::EEncoding> EncodingOverride;
+
+	/** Companion reference-white override. EReferenceWhite::None means no normalization. */
+	std::atomic<UE::Color::EReferenceWhite> ReferenceWhiteOverride;
 
 	/** Manual source color space override. */
 	TOptional<UE::Color::FColorSpace> ColorSpaceOverride;

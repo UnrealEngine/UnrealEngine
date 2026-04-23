@@ -80,9 +80,9 @@ namespace ElectraColorimetryUtils
 			{
 				return UE::Color::EEncoding::sRGB;	// using sRGB in place of HLG for now
 			}
-			case 18: // Rec. ITU-R BT.2100-2
+			case 18: // Rec. ITU-R BT.2100-2 (HLG)
 			{
-				return UE::Color::EEncoding::sRGB;	// using sRGB in place of HLG for now
+				return UE::Color::EEncoding::HLG;
 			}
 			case 2:				// unknown
 			{

@@ -13,18 +13,36 @@
 UENUM()
 enum class ETmvMediaEncoderEncoding : uint8
 {
-	/** Unspecified. */
+	/** Unspecified (no override). */
 	None = 0,
-	/** Linear encoding */
+	/** Linear encoding. */
 	Linear = 1,
-	/** sRGB encoding */
+	/** sRGB encoding. */
 	sRGB = 2 UMETA(DisplayName="sRGB"),
-	/** ST 2084/PQ encoding */
-	ST2084 = 3 UMETA(DisplayName="ST 2084/PQ"),
-	/** SLog3 encoding */
+	/** SMPTE ST 2084/PQ: input is absolute nits. Paired with ReferenceWhite BT.2408 by default. */
+	ST2084 = 3  UMETA(DisplayName="ST 2084/PQ"),
+	/** Sony S-Log3 encoding. */
 	SLog3 = 12,
-	/** Hybrid Log Gamma encoding - Rec. ITU-R BT.2100-3 */
-	HLG	= 17,
+	/** HLG (BT.2100): input is normalized in the [0, 1] range. Paired with ReferenceWhite BT.2408 by default. */
+	HLG = 17,
+};
+
+/**
+ * Reference-white standards for HDR encoder input. Integer values match UE::Color::EReferenceWhite.
+ */
+UENUM()
+enum class ETmvMediaEncoderReferenceWhite : uint8
+{
+	/** The source reference white is not overridden, defer to system/default behavior. */
+	None                 = 0,
+	/** Explicitly preserve input/native scaling. */
+	DisableNormalization = 1 UMETA(DisplayName = "Disable Normalization"),
+	/** ITU-R BT.2408 Reference White. 203 cd/m2 for PQ (ST2084), 75% signal for HLG scale to scene linear white (1.0). */
+	BT2408               = 2 UMETA(DisplayName = "BT.2408 (203 nits)"),
+	/** ITU-R BT.1886 SDR reference white (100 cd/m2). Scales PQ (100-nit paper white) and HLG (in-house 100-nit convention on a 1000 cd/m2 BT.2100 reference display) to scene linear white (1.0). */
+	BT1886               = 3 UMETA(DisplayName = "BT.1886 (100 nits)"),
+
+	Max                  = 4 UMETA(Hidden),
 };
 
 /**
@@ -34,7 +52,7 @@ enum class ETmvMediaEncoderEncoding : uint8
 UENUM()
 enum class ETmvMediaEncoderColorMatrix : uint8
 {
-	/** Unspecified. */
+	/** Unspecified (no override). */
 	None = 0,
 	/** Identity, i.e. no yuv conversion (rgb color model). */
 	Identity = 1,
@@ -96,6 +114,10 @@ struct FTmvMediaEncoderOptions
 	/** Specify the destination color encoding. */
 	UPROPERTY(EditAnywhere, Category = "Color Management", meta = (EditCondition = "bEnableColorManagement", EditConditionHides))
 	ETmvMediaEncoderEncoding DestinationEncoding = ETmvMediaEncoderEncoding::Linear;
+
+	/** Reference-white standard used to scale UE scene-linear 1.0 to diffuse white. */
+	UPROPERTY(EditAnywhere, Category = "Color Management", meta = (EditCondition = "bEnableColorManagement && (DestinationEncoding == ETmvMediaEncoderEncoding::ST2084 || DestinationEncoding == ETmvMediaEncoderEncoding::HLG)", EditConditionHides))
+	ETmvMediaEncoderReferenceWhite ReferenceWhite = ETmvMediaEncoderReferenceWhite::BT2408;
 
 	/** Specify the YUV encoding color matrix. */
 	UPROPERTY(EditAnywhere, Category = "Color Management", meta = (EditCondition = "bEnableColorManagement", EditConditionHides))
