@@ -1711,18 +1711,6 @@ namespace Audio
 
 				FMemory::Memcpy(EnvelopeValues, EnvValues.GetData(), sizeof(float) * NumChannels);
 				Audio::ArrayClampInPlace(MakeArrayView(EnvelopeValues, NumChannels), 0.f, 1.f);
-
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-				const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
-				if (bChannelEnabled)
-				{
-					UE_TRACE_LOG(Audio, SubmixEnvelopeValues, AudioMixerChannel)
-						<< SubmixEnvelopeValues.DeviceId(MixerDevice->DeviceID)
-						<< SubmixEnvelopeValues.SubmixId(GetTypeHash(OwningSubmixObject->GetPathName()))
-						<< SubmixEnvelopeValues.Timestamp(FPlatformTime::Cycles64())
-						<< SubmixEnvelopeValues.EnvelopeValues(EnvelopeValues, NumChannels);
-				}
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 			}
 
 			EnvelopeNumChannels = NumChannels;
@@ -1759,6 +1747,14 @@ namespace Audio
 				CurrentOutputVolume = TargetOutputVolume;
 			}
 		}
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		// Trace envelope values scaled by the final output volume so Audio Insights reflects the audible signal (and not raw pre-volume envelope).
+		if (bIsEnvelopeFollowing)
+		{
+			TraceSubmixEnvelopeValues(NumChannels, TargetOutputVolume);
+		}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		SendAudioToSubmixBufferListeners(InputBuffer);
 		SendAudioToRegisteredAudioBuses(InputBuffer);
@@ -2811,4 +2807,27 @@ namespace Audio
 		return SoundfieldStreams.Factory;
 	}
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	void FMixerSubmix::TraceSubmixEnvelopeValues(int32 InNumChannels, float InOutputVolume)
+	{
+		if (!UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel) || !OwningSubmixObject.IsValid() || InNumChannels <= 0)
+		{
+			return;
+		}
+
+		check(InNumChannels <= AUDIO_MIXER_MAX_OUTPUT_CHANNELS);
+
+		float ScaledEnvelopeValues[AUDIO_MIXER_MAX_OUTPUT_CHANNELS];
+		FMemory::Memcpy(ScaledEnvelopeValues, EnvelopeValues, sizeof(float) * InNumChannels);
+
+		Audio::ArrayMultiplyByConstantInPlace(MakeArrayView(ScaledEnvelopeValues, InNumChannels), InOutputVolume);
+		Audio::ArrayClampInPlace(MakeArrayView(ScaledEnvelopeValues, InNumChannels), 0.0f, 1.0f);
+
+		UE_TRACE_LOG(Audio, SubmixEnvelopeValues, AudioMixerChannel)
+			<< SubmixEnvelopeValues.DeviceId(MixerDevice->DeviceID)
+			<< SubmixEnvelopeValues.SubmixId(GetTypeHash(OwningSubmixObject->GetPathName()))
+			<< SubmixEnvelopeValues.Timestamp(FPlatformTime::Cycles64())
+			<< SubmixEnvelopeValues.EnvelopeValues(ScaledEnvelopeValues, InNumChannels);
+	}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 }
