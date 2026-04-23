@@ -51,7 +51,8 @@ struct FPVGrafter
 		const FHormoneSettings::FDistributionSettings& DistributionSettings,
 		const FHormoneSettings::FPhyllotaxySettings& PhyllotaxySettings,
 		const FHormoneSettings::FScaleSettings& ScaleSettings,
-		const FHormoneSettings::FVectorSettings& VectorSettings,
+		const FHormoneSettings::FAxilSettings& AxilSettings,
+		const FPVFoliageDistributionVectorSettings& VectorSettings,
 		int32 RandomSeed,
 		const FPVFoliageDistributionConditions& DistributionConditions);
 
@@ -62,6 +63,7 @@ struct FPVGrafter
 		const FParametricSettings::FPhyllotaxySettings& PhyllotaxySettings,
 		const FParametricSettings::FAngleSettings& AngleSettings,
 		const FParametricSettings::FScaleSettings& ScaleSettings,
+		const FPVFoliageDistributionVectorSettings& VectorSettings,
 		int32 RandomSeed,
 		const FPVFoliageDistributionConditions& DistributionConditions);
 };

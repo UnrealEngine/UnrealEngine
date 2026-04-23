@@ -486,3 +486,219 @@ FString FPVFoliageAttributes::ToString() const
 {
 	return FString::Printf(TEXT("Light = %f, Scale = %f, UpAlignment = %f, Health = %f, Tip = %s"), Light, Scale, UpAlignment, Health, Tip ? TEXT("True") : TEXT("False"));
 }
+
+static FQuat4f AlignVectorToPlane(const FVector3f& InputVec, const FVector3f& FlatAxis)
+{
+	const FVector3f InputNormal = InputVec.GetSafeNormal();
+	const FVector3f PlaneNormal = FlatAxis.GetSafeNormal();
+
+	if (InputNormal.IsNearlyZero() || PlaneNormal.IsNearlyZero())
+	{
+		return FQuat4f::Identity;
+	}
+
+	const FVector3f FlatVec = FVector3f::VectorPlaneProject(InputNormal, PlaneNormal).GetSafeNormal();
+
+	if (FlatVec.IsNearlyZero())
+	{
+		return FQuat4f::Identity;
+	}
+
+	return FQuat4f::FindBetweenNormals(InputNormal, FlatVec);
+}
+
+static FQuat4f MakeRotationBetweenVectors(const FVector3f& From, const FVector3f& To)
+{
+	return FQuat4f::FindBetweenNormals(
+		From.GetSafeNormal(),
+		To.GetSafeNormal()
+	);
+}
+
+FQuat4f PV::DistributionVectorUtils::FetchAimTarget(const EPVAimVectorType Type, const FVector3f& InputVector, const FPointVectorData& Point, const FVector3f VectorAxis, const float BlendAmount)
+{
+	const FQuat4f BaseQuat = FQuat4f::Identity;
+	FQuat4f AimQuat = FQuat4f::Identity;
+	
+	switch (Type)
+	{
+	case EPVAimVectorType::BranchUpFlatten:
+		AimQuat = AlignVectorToPlane(InputVector, Point.UpVector);
+		break;
+	case EPVAimVectorType::AxisFlatten:
+		AimQuat = AlignVectorToPlane(InputVector, VectorAxis);
+		break;
+	case EPVAimVectorType::AxisAim:
+		AimQuat = MakeRotationBetweenVectors(InputVector, VectorAxis);
+		break;
+	case EPVAimVectorType::LightOptimal:
+		AimQuat = MakeRotationBetweenVectors(InputVector, Point.LightOptimal);
+		break;
+	case EPVAimVectorType::LightAvoid:
+		AimQuat = MakeRotationBetweenVectors(InputVector, Point.LightSubOptimal);
+		break;
+	default:
+		AimQuat = FQuat4f::Identity;
+	}
+	
+	return FQuat4f::Slerp(BaseQuat, AimQuat, BlendAmount).GetNormalized();
+}
+
+FQuat4f PV::DistributionVectorUtils::FetchFaceTarget(const EPVFaceVectorType Type, const FVector3f& InputVector, const FPointVectorData& Point, const FVector3f VectorAxis, const float BlendAmount)
+{
+	const FQuat4f BaseQuat = FQuat4f::Identity;
+	FQuat4f AimQuat = FQuat4f::Identity;
+	
+	switch (Type)
+	{
+	case EPVFaceVectorType::Apical:
+		AimQuat = MakeRotationBetweenVectors(InputVector, Point.ApicalDirection);
+		break;
+	case EPVFaceVectorType::Branch:
+		AimQuat = MakeRotationBetweenVectors(InputVector, Point.UpVector);
+		break;
+	case EPVFaceVectorType::AxisFlatten:
+		AimQuat = AlignVectorToPlane(InputVector, VectorAxis);
+		break;
+	case EPVFaceVectorType::AxisAim:
+		AimQuat = MakeRotationBetweenVectors(InputVector, VectorAxis);
+		break;
+	case EPVFaceVectorType::LightOptimal:
+		AimQuat = MakeRotationBetweenVectors(InputVector, Point.LightOptimal);
+		break;
+	case EPVFaceVectorType::LightAvoid:
+		AimQuat = MakeRotationBetweenVectors(InputVector, Point.LightSubOptimal);
+		break;
+	default:
+		AimQuat = FQuat4f::Identity;
+	}
+	
+	return FQuat4f::Slerp(BaseQuat, AimQuat, BlendAmount).GetNormalized();
+}
+
+float PV::DistributionVectorUtils::GetBlendPosition(const EPVAimVectorBlendAttribute BlendAttr, const FPointVectorData& Point, const FVector3f InputVector)                                                                                                          
+{                                                                                                                                          
+  switch (BlendAttr)                                                                                                                      
+  {                                                                                                                                       
+  case EPVAimVectorBlendAttribute::PlantGradient:                                                                                         
+	  return Point.PlantGradient;                                                                                                         
+  case EPVAimVectorBlendAttribute::BranchGradient:                                                                                        
+	  return Point.BranchGradient;                                                                                                        
+  case EPVAimVectorBlendAttribute::BranchGradientNormalized:                                                                              
+	  return Point.BranchGradientNormalized;                                                                                              
+  case EPVAimVectorBlendAttribute::WorldUpDot:                                                                                            
+	  return FMath::GetMappedRangeValueClamped(FVector2f(-1.f, 1.f), FVector2f(0.f, 1.f),FVector3f::DotProduct(InputVector, FVector3f::UpVector));                                                                   
+  default:                                                                                                                                
+	  return 0.f;                                                                                                                         
+  }                                                                                                                                       
+}  
+
+void PV::DistributionVectorUtils::AdjustAimVectors(const FPVFoliageDistributionAimVectorSettings& InAimVectors, const FPointVectorData& InPointData, const FVector3f InputVector, FVector3f& OutUpVector, FVector3f& OutNormalVector)
+{
+	for (const FPVFoliageAimVectorSettings& Settings : InAimVectors.AimVectors)
+	{
+		if (InPointData.bIsTip && !Settings.bAffectTip)
+		{
+			continue;
+		}	
+		
+		FQuat4f Vector1AimQuat = FQuat4f::Identity;
+		FQuat4f Vector2AimQuat = FQuat4f::Identity;
+		
+		if (Settings.bDualVectors)
+		{
+			Vector1AimQuat = FetchAimTarget(Settings.Vector1, InputVector, InPointData, Settings.Vector1Axis, Settings.Vector1Strength);
+		}
+		
+		Vector2AimQuat = FetchAimTarget(Settings.Vector2, InputVector, InPointData, Settings.Vector2Axis, Settings.Vector2Strength);
+		
+		const float RampValue = GetBlendPosition(Settings.BlendAttribute, InPointData, InputVector);
+		const float BlendValue = Settings.VectorRamp.GetRichCurveConst()->Eval(RampValue);
+		auto Rotation = FQuat4f::Slerp(Vector1AimQuat, Vector2AimQuat, BlendValue);
+		
+		OutUpVector  = Rotation.RotateVector(OutUpVector);                                                                                                             
+	 	OutNormalVector = Rotation.RotateVector(OutNormalVector); 
+	}
+}
+
+void PV::DistributionVectorUtils::AdjustFaceVectors(const FPVFoliageDistributionFaceVectorSettings& InFaceVectors, const FPointVectorData& InPointData, const FVector3f InputVector, FVector3f& OutNormalVector)
+{
+	for (const FPVFoliageFaceVectorSettings& Settings : InFaceVectors.FaceVectors)
+	{
+		if (InPointData.bIsTip && !Settings.bAffectTip)
+		{
+			continue;
+		}	
+		
+		FQuat4f Vector1AimQuat = FQuat4f::Identity;
+		FQuat4f Vector2AimQuat = FQuat4f::Identity;
+		
+		if (Settings.bDualVectors)
+		{
+			Vector1AimQuat = FetchFaceTarget(Settings.Vector1, InputVector, InPointData, Settings.Vector1Axis, Settings.Vector1Strength);
+		}
+		
+		Vector2AimQuat = FetchFaceTarget(Settings.Vector2, InputVector, InPointData, Settings.Vector2Axis, Settings.Vector2Strength);
+		
+		const float RampValue = GetBlendPosition(Settings.BlendAttribute, InPointData, InputVector);
+		const float BlendValue = Settings.VectorRamp.GetRichCurveConst()->Eval(RampValue);
+		auto Rotation = FQuat4f::Slerp(Vector1AimQuat, Vector2AimQuat, BlendValue);
+		
+	 	OutNormalVector = Rotation.RotateVector(OutNormalVector); 
+	}
+}
+
+void PV::DistributionVectorUtils::ApplyRollPitchYaw(const FPVFoliageDistributionRollPitchYawSettings& InSettings, const int32 FoliageInstanceIndex, FVector3f& InOutUpVector, FVector3f& InOutNormalVector)
+{
+	for (const FPVFoliageRollPitchYawSettings& Entry : InSettings.RollPitchYaw)
+	{
+		FRandomStream Stream(FoliageInstanceIndex + 255 + Entry.RandomSeed);
+		const float Random01 = Stream.FRand();
+		
+		float RotationAngle = FMath::Lerp(Entry.MinStrength, Entry.MaxStrength, Random01) * UE_PI;
+		
+		FVector3f RotationAxis;
+		switch (Entry.Mode)
+		{
+			case EPVRollPitchYawMode::Roll:
+				RotationAxis = InOutUpVector.GetSafeNormal();
+				break;
+			case EPVRollPitchYawMode::Pitch:
+				RotationAxis = FVector3f::CrossProduct(InOutUpVector, InOutNormalVector).GetSafeNormal();
+				break;
+			case EPVRollPitchYawMode::Yaw:
+			default:
+				{
+					const FVector3f CrossDir = FVector3f::CrossProduct(InOutUpVector, InOutNormalVector).GetSafeNormal();
+					RotationAxis = FVector3f::CrossProduct(CrossDir, InOutUpVector).GetSafeNormal();
+				}
+				break;
+		}
+
+		if (RotationAxis.IsNearlyZero())
+		{
+			continue;
+		}
+
+		const FQuat4f RotQuat(RotationAxis, RotationAngle);
+		InOutUpVector  = RotQuat.RotateVector(InOutUpVector);
+		InOutNormalVector = RotQuat.RotateVector(InOutNormalVector);
+	}
+}
+
+void PV::DistributionVectorUtils::ApplyVectorSettings(const FPVFoliageDistributionVectorSettings& InVectorSettings, const FPointVectorData& InPointData, const int32 InstanceIndex, FVector3f& InOutUpVector, FVector3f& InOutNormalVector)
+{
+	if (InVectorSettings.AimVectorSettings.bAutoAlignEnd && InPointData.bIsTip)
+	{
+		InOutUpVector = InPointData.ApicalDirection;	
+	}
+	
+	if (InVectorSettings.FaceVectorSettings.bAutoAlignEnd && InPointData.bIsTip)
+	{
+		InOutNormalVector = InPointData.UpVector;	
+	}
+	
+	AdjustAimVectors(InVectorSettings.AimVectorSettings, InPointData, InOutUpVector, InOutUpVector, InOutNormalVector);
+	AdjustFaceVectors(InVectorSettings.FaceVectorSettings, InPointData, InOutNormalVector, InOutNormalVector);
+	ApplyRollPitchYaw(InVectorSettings.RollPitchYawSettings, InstanceIndex, InOutUpVector, InOutNormalVector);
+}

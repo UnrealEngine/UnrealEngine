@@ -202,7 +202,7 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 			.ScaleRamp = &Settings->HormoneBasedSettings.ScaleRamp
 		};
 
-		const FHormoneSettings::FVectorSettings VectorSettings = {
+		const FHormoneSettings::FAxilSettings AxilSettings = {
 			.OverrideAxilAngle = Settings->HormoneBasedSettings.OverrideAxilAngle,
 			.AxilAngle = Settings->HormoneBasedSettings.AxilAngle,
 			.AxilAngleRamp = &Settings->HormoneBasedSettings.AxilAngleRamp,
@@ -216,7 +216,8 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 			DistributionSettings,
 			PhyllotaxySettings,
 			ScaleSettings,
-			VectorSettings,
+			AxilSettings,
+			Settings->VectorSettings,
 			Settings->RandomSeed,
 			Settings->Conditions);
 	}
@@ -274,6 +275,7 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 			PhyllotaxySettings,
 			AngleSettings,
 			ScaleSettings,
+			Settings->VectorSettings,
 			Settings->RandomSeed,
 			Settings->Conditions);
 	}

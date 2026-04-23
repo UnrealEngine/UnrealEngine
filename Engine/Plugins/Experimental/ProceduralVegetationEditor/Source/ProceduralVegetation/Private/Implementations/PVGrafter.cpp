@@ -724,13 +724,14 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 	const FHormoneSettings::FDistributionSettings& DistributionSettings,
 	const FHormoneSettings::FPhyllotaxySettings& PhyllotaxySettings,
 	const FHormoneSettings::FScaleSettings& ScaleSettings,
-	const FHormoneSettings::FVectorSettings& VectorSettings,
+	const FHormoneSettings::FAxilSettings& AxilSettings,
+	const FPVFoliageDistributionVectorSettings& VectorSettings,
 	const int32 RandomSeed,
 	const FPVFoliageDistributionConditions& DistributionConditions)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PVGrafter::DistributeGraftWithHormoneBasedSettings);
 
-	if (!(DistributionSettings.InstanceSpacingRamp && ScaleSettings.ScaleRamp && VectorSettings.AxilAngleRamp))
+	if (!(DistributionSettings.InstanceSpacingRamp && ScaleSettings.ScaleRamp && AxilSettings.AxilAngleRamp))
 	{
 		return;
 	}
@@ -787,8 +788,9 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 		NormalizedPointCaches,
 		DistributionSettings,
 		ScaleSettings,
-		VectorSettings,
+		AxilSettings,
 		PhyllotaxySettings,
+		VectorSettings,
 		RandomStream,
 		AttachmentPoints);
 
@@ -883,6 +885,7 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
                                                        const FParametricSettings::FPhyllotaxySettings& PhyllotaxySettings,
                                                        const FParametricSettings::FAngleSettings& AngleSettings,
                                                        const FParametricSettings::FScaleSettings& ScaleSettings,
+                                                       const FPVFoliageDistributionVectorSettings& VectorSettings,
                                                        const int32 RandomSeed,
                                                        const FPVFoliageDistributionConditions& DistributionConditions)
 {
@@ -928,6 +931,7 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 		PhyllotaxySettings,
 		AngleSettings,
 		ScaleSettings,
+		VectorSettings,
 		RandomSeed,
 		AttachmentPoints);
 
