@@ -214,6 +214,7 @@ private:
 	UPROPERTY(NonTransactional)
 	TObjectPtr<USkeletalMeshEditingCache> CurrentEditingCache = nullptr;
 
+	bool bExternalChangeDetected = false;
 	void RecreateEditingCache(EMeshLODIdentifier InLOD);
 
 	TUniquePtr<FSkeletalMeshNotifierBindScope> EditingCacheNotifierBindScope;
