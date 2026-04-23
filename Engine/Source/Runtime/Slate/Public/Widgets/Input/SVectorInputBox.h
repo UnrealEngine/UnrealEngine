@@ -707,7 +707,7 @@ private:
 							ConstrainVector.Execute(ComponentIndex, OptionalVectorValue.GetValue(), VectorValue);
 						}
 
-						OnVectorValueCommitted.Execute(VectorValue, CommitType);
+						OnVectorValueCommitted.ExecuteIfBound(VectorValue, CommitType);
 					}
 					else
 					{
