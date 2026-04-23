@@ -1895,6 +1895,23 @@ protected:
 	UE_API void UpdateTagMapSingle_Internal(const FGameplayTag& Tag, int32 CountDelta, EGameplayTagReplicationState TagRepState);
 	UE_API void UpdateTagMap_Internal(const FGameplayTagContainer& Container, int32 CountDelta, EGameplayTagReplicationState TagRepState);
 
+	/** Re-entrancy depth counter for UpdateTagMap_Internal. When > 0, nested calls are deferred. */
+	int32 TagMapUpdateDepth = 0;
+
+	struct FDeferredTagMapUpdate
+	{
+		/** Copy of the input tag container — must be copied because the const reference
+		 *  passed to UpdateTagMap_Internal may point to data on an object that is modified
+		 *  or destroyed before the deferred call is drained. This is the INPUT (tags to
+		 *  apply), not the tag map being mutated. */
+		FGameplayTagContainer Container;
+		int32 CountDelta;
+		EGameplayTagReplicationState TagRepState;
+	};
+
+	TArray<FDeferredTagMapUpdate> DeferredTagMapUpdates;
+
+	friend struct FScopedTagMapUpdateLock;
 	friend struct FActiveGameplayEffect;
 	friend struct FActiveGameplayEffectAction;
 	friend struct FActiveGameplayEffectsContainer;
@@ -1987,5 +2004,22 @@ protected:
 	UE_API virtual void PrePredictionActivation(const UGameplayAbility* Ability);
 	
 };
+
+/**
+ *	FScopedTagMapUpdateLock
+ *	Provides a mechanism for locking the tag map update while invoking callbacks into gamecode.
+ *	Tag change delegates can trigger nested UpdateTagMap_Internal calls that reallocate the
+ *	tag map while the outer call still iterates the old buffer. This scope lock defers nested
+ *	calls until after the outermost scope exits.
+ */
+struct FScopedTagMapUpdateLock
+{
+	FScopedTagMapUpdateLock(UAbilitySystemComponent& InASC) : ASC(InASC) { ++ASC.TagMapUpdateDepth; }
+	GAMEPLAYABILITIES_API ~FScopedTagMapUpdateLock();
+private:
+	UAbilitySystemComponent& ASC;
+};
+
+#define TAGMAPUPDATE_SCOPE_LOCK()	FScopedTagMapUpdateLock TagMapUpdateScopeLock(*this);
 
 #undef UE_API

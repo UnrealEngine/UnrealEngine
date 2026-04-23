@@ -785,8 +785,32 @@ void UAbilitySystemComponent::UpdateTagMapSingle_Internal(const FGameplayTag& Ta
 	}
 }
 
+FScopedTagMapUpdateLock::~FScopedTagMapUpdateLock()
+{
+	--ASC.TagMapUpdateDepth;
+	check(ASC.TagMapUpdateDepth >= 0);
+	if (ASC.TagMapUpdateDepth == 0)
+	{
+		while (ASC.DeferredTagMapUpdates.Num() > 0)
+		{
+			UAbilitySystemComponent::FDeferredTagMapUpdate Deferred = MoveTemp(ASC.DeferredTagMapUpdates[0]);
+			ASC.DeferredTagMapUpdates.RemoveAt(0);
+			ASC.UpdateTagMap_Internal(Deferred.Container, Deferred.CountDelta, Deferred.TagRepState);
+		}
+	}
+}
+
 void UAbilitySystemComponent::UpdateTagMap_Internal(const FGameplayTagContainer& Container, const int32 CountDelta, EGameplayTagReplicationState TagRepState)
 {
+	// Defer nested calls to avoid reallocating tag maps while an outer call iterates them.
+	if (TagMapUpdateDepth > 0)
+	{
+		DeferredTagMapUpdates.Add({Container, CountDelta, TagRepState});
+		return;
+	}
+
+	TAGMAPUPDATE_SCOPE_LOCK();
+
 	if (UE::Net::ShouldUseIrisReplication() && !CVarReplicateTagCountContainerWithIris.GetValueOnAnyThread())
 	{
 		// Iris replication doesn't work the same so we're falling back to using the Minimal and replicated loose tags until it's fixed.
