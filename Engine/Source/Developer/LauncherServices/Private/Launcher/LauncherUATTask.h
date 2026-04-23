@@ -94,7 +94,7 @@ protected:
 			++WarningCounter;
 		}
 
-		EndTextFound.store(EndTextFound.load(std::memory_order_relaxed) | InMessage.Contains(CommandText), std::memory_order_relaxed);
+		EndTextFound.store(EndTextFound.load(std::memory_order_relaxed) || InMessage.Contains(CommandText), std::memory_order_relaxed);
 	}
 
 private:
