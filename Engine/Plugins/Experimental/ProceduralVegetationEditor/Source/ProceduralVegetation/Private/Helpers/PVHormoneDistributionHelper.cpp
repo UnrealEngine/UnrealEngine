@@ -4,12 +4,13 @@
 #include "Helpers/PVAttributesHelper.h"
 
 void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
-	const FManagedArrayCollection& OutCollection,
+	FManagedArrayCollection& OutCollection,
 	const DistributionConditionUtils::FNormalizedPointCaches& NormalizedPointCaches,
 	const FHormoneSettings::FDistributionSettings& DistributionSettings,
 	const FHormoneSettings::FScaleSettings& ScaleSettings,
-	const FHormoneSettings::FVectorSettings& VectorSettings,
+	const FHormoneSettings::FAxilSettings& AxilSettings,
 	const FHormoneSettings::FPhyllotaxySettings& PhyllotaxySettings,
+	const FPVFoliageDistributionVectorSettings& VectorSettings,
 	FRandomStream& RandomStream, TArray<DistributionHelper::FAttachmentPoint>& OutAttachmentPoints)
 {
 	auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(OutCollection);
@@ -19,7 +20,9 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 	auto PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::GetAttribute(OutCollection);
 	auto PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(OutCollection);
 	auto PointPositionAttribute = PV::FPointPositionAttribute::GetAttribute(OutCollection);
-
+	auto BranchChildrenAttribute = FBranchChildrenAttribute::GetAttribute(OutCollection);
+	auto BranchNumberAttribute = FBranchNumberAttribute::GetAttribute(OutCollection);
+	
 	if (!ValidateAttributeCollection(
 		BranchPointsAttribute,
 		BranchParentNumberAttribute,
@@ -27,12 +30,24 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 		BudHormoneLevels,
 		PointLengthFromRootAttribute,
 		PointScaleAttribute,
-		PointPositionAttribute
+		PointPositionAttribute,
+		BranchChildrenAttribute,
+		BranchNumberAttribute
 	))
 	{
 		return;
 	}
 
+	auto PointPlantGradientAttribute = FPointPlantGradientAttribute::AddAttribute(OutCollection);
+	AttributesHelper::ComputePointPlantGradient(
+		{
+			PointPlantGradientAttribute,
+			BranchPointsAttribute,
+			BranchParentNumberAttribute,
+			BranchNumberAttribute,
+			BranchChildrenAttribute
+		});
+	
 	const int32 NumBranches = BranchPointsAttribute.Num();
 
 	const auto [
@@ -43,6 +58,8 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 			PhyllotaxyOffsetLeaf] =
 		PhyllotaxySettingsHelper::ResolvePhyllotaxy(PhyllotaxySettings);
 
+	int32 FoliageInstanceIndex = 0;
+	
 	for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
 	{
 		const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
@@ -62,7 +79,10 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 		const float BranchLength = LastPointLengthFromRoot - FirstPointLengthFromRoot;
 
 		if (BranchLength <= KINDA_SMALL_NUMBER) continue;
-		
+
+		// TODO: Fix this when enabling BranchGradientNormalized
+		// const FVector2f BranchGradientRange = PV::AttributesHelper::GetBranchGradientRange(PointLengthFromRootAttribute, BranchPointsAttribute, BranchIndex);
+
 		// Precompute resolved bud directions for each branch point
 		TArray<TArray<FVector3f>> BranchBudDirPerPoint;
 		
@@ -121,6 +141,7 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 
 		int32 AxillaryRotationIteration = 0;
 
+		// Tip to Root
 		for (int32 Idx = 0; Idx < NormalizedAttachmentPoints.Num(); ++Idx)
 		{
 			for (int32 BranchPointIndex = 0; BranchPointIndex < BranchPoints.Num() - 1; ++BranchPointIndex)
@@ -156,8 +177,7 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 					// Scale Calculation
 					const float CurrentPointBranchGradient = PV::AttributesHelper::GetBranchPointBranchGradient(PointLengthFromRootAttribute, BranchPointsAttribute, BranchIndex, BranchPointIndex);
 					const float NextPointBranchGradient = PV::AttributesHelper::GetBranchPointBranchGradient(PointLengthFromRootAttribute, BranchPointsAttribute, BranchIndex, BranchPointIndex + 1);
-					const float BranchGradient = FMath::Clamp(FMath::Lerp(CurrentPointBranchGradient, NextPointBranchGradient, DistanceAlpha), 0.0f,
-						1.0f);
+					const float BranchGradient = FMath::Clamp(FMath::Lerp(CurrentPointBranchGradient, NextPointBranchGradient, DistanceAlpha), 0.0f, 1.0f);
 					float BranchGradientRampValue = ScaleSettings.ScaleRamp
 						? ScaleSettings.ScaleRamp->GetRichCurveConst()->Eval(1.0f - BranchGradient)
 						: 1.0f;
@@ -173,11 +193,18 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 					float Scale = FMath::GetMappedRangeValueClamped(FVector2f(0.0f, 1.0f), FVector2f(ScaleSettings.MinScale, ScaleSettings.MaxScale),
 						BranchGradientRampValue) * ScaleSettings.BaseScale;
 					Scale *= RandomStream.FRandRange(ScaleSettings.RandomScaleMin, ScaleSettings.RandomScaleMax);
-
+					
+					// Plant gradient
+					const float CurrentPlantGradient = 1 - PointPlantGradientAttribute[CurrentPointIndex];
+					const float NextPlantGradient = 1 - PointPlantGradientAttribute[NextPointIndex];
+					const float PlantGradient = FMath::Lerp(CurrentPlantGradient, NextPlantGradient, DistanceAlpha);
+					
 					// Conditions
 					const FBudDirectionConstView CurrentBudDir(BranchBudDirPerPoint[BranchPointIndex]);
 					const FBudDirectionConstView NextBudDir(BranchBudDirPerPoint[BranchPointIndex + 1]);
 					const FVector3f BudApicalDirectionVector = FMath::Lerp(CurrentBudDir.Apical, NextBudDir.Apical, DistanceAlpha);
+					
+					const FVector3f BudUpVector = FMath::Lerp(CurrentBudDir.UpVector, NextBudDir.UpVector, DistanceAlpha);
 					
 					const bool bIsTip = (BranchPointIndex == BranchPoints.Num() - 2) && FMath::IsNearlyEqual(DistanceAlpha, 1.0f, 1e-3f);
 
@@ -200,60 +227,73 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 					TArray<FVector3f> ComputedNormalVectors;
 
 					const FVector3f BudLightOptimalVector = FMath::Lerp(CurrentBudDir.LightOptimal, NextBudDir.LightOptimal, DistanceAlpha);
+					const FVector3f BudLightSubOptimalVector = FMath::Lerp(CurrentBudDir.LightSubOptimal, NextBudDir.LightSubOptimal, DistanceAlpha);
+					
 					const FQuat4f QuatRotation = FQuat4f::FindBetweenNormals(BudApicalDirectionVector.GetSafeNormal(),
 						BudLightOptimalVector.GetSafeNormal());
 					const FVector3f BaseNormalVector = QuatRotation.RotateVector(BudApicalDirectionVector);
 
-					if (Idx == 0)
-					{
-						ComputedUpVectors.Add(BudApicalDirectionVector);
-						ComputedNormalVectors.Add(BaseNormalVector);
-					}
-					else [[likely]]
-					{
-						float AxillaryRotationDegree = FMath::DegreesToRadians(PhyllotaxyFormationLeaf * AxillaryRotationIteration);
-						const FQuat4f RotationQuat(InitialApicalDirection.GetSafeNormal(), AxillaryRotationDegree);
-						FVector3f NewAxillaryDirection = RotationQuat.RotateVector(InitialAxillaryDirection.GetSafeNormal());
-						
-						FQuat4f ApicalCorrection = FQuat4f::FindBetweenNormals(InitialApicalDirection.GetSafeNormal(),
-							BudApicalDirectionVector.GetSafeNormal());
-						
-						NewAxillaryDirection = ApicalCorrection.RotateVector(NewAxillaryDirection).GetSafeNormal();
+					FVector3f UpVector = BudApicalDirectionVector;
+					FVector3f NormalVector = BaseNormalVector;
+					
+					float AxillaryRotationDegree = FMath::DegreesToRadians(PhyllotaxyFormationLeaf * AxillaryRotationIteration);
+					const FQuat4f RotationQuat(InitialApicalDirection.GetSafeNormal(), AxillaryRotationDegree);
+					FVector3f NewAxillaryDirection = RotationQuat.RotateVector(InitialAxillaryDirection.GetSafeNormal());
+					
+					FQuat4f ApicalCorrection = FQuat4f::FindBetweenNormals(InitialApicalDirection.GetSafeNormal(),
+						BudApicalDirectionVector.GetSafeNormal());
+					
+					NewAxillaryDirection = ApicalCorrection.RotateVector(NewAxillaryDirection).GetSafeNormal();
 
-						NumBuds = RandomStream.RandRange(MinBudsLeaf, MaxBudsLeaf);
-						float RotationPerBud = 360.0f / static_cast<float>(NumBuds);
+					NumBuds = bIsTipInstance ? 1 : RandomStream.RandRange(MinBudsLeaf, MaxBudsLeaf);
+					float RotationPerBud = 360.0f / static_cast<float>(NumBuds);
 
-						for (int32 i = 0; i < NumBuds; ++i)
+					for (int32 i = 0; i < NumBuds; ++i)
+					{
+						float RotationAngle = FMath::DegreesToRadians(RotationPerBud * i);
+						const FQuat4f AxillaryRotation(InitialApicalDirection.GetSafeNormal(), RotationAngle);
+						
+						// Reset vectors for each bud.
+						UpVector = AxillaryRotation.RotateVector(NewAxillaryDirection.GetSafeNormal());
+						NormalVector = BaseNormalVector;
+
+						if (AxilSettings.OverrideAxilAngle)
 						{
-							float RotationAngle = FMath::DegreesToRadians(RotationPerBud * i);
-							const FQuat4f AxillaryRotation(InitialApicalDirection.GetSafeNormal(), RotationAngle);
-							FVector3f AxillaryDirectionModified = AxillaryRotation.RotateVector(NewAxillaryDirection.GetSafeNormal());
+							float AxilAngleRampValue = AxilSettings.AxilAngleRamp
+								? FMath::Clamp(AxilSettings.AxilAngleRamp->GetRichCurveConst()->Eval(1.0f - BranchGradient), 0.0f, 1.0f)
+								: 1.0f;
+							
+							AxilAngleRampValue *= AxilSettings.AxilAngleRampUpperValue;
+							
+							const float AxilAngleBlended = FMath::Lerp(AxilSettings.AxilAngle, AxilAngleRampValue,
+								AxilSettings.AxilAngleRampEffect);
 
-							if (VectorSettings.OverrideAxilAngle)
-							{
-								float AxilAngleRampValue = VectorSettings.AxilAngleRamp
-									? FMath::Clamp(VectorSettings.AxilAngleRamp->GetRichCurveConst()->Eval(1.0f - BranchGradient), 0.0f, 1.0f)
-									: 1.0f;
-								
-								AxilAngleRampValue *= VectorSettings.AxilAngleRampUpperValue;
-								
-								const float AxilAngleBlended = FMath::Lerp(VectorSettings.AxilAngle, AxilAngleRampValue,
-									VectorSettings.AxilAngleRampEffect);
-
-								const FVector3f RotationAxis = FVector3f::CrossProduct(BudApicalDirectionVector.GetSafeNormal(),
-									AxillaryDirectionModified.GetSafeNormal());
-								
-								const FQuat4f Rotation(RotationAxis.GetSafeNormal(), FMath::DegreesToRadians(AxilAngleBlended));
-								ComputedUpVectors.Add(Rotation.RotateVector(BudApicalDirectionVector.GetSafeNormal()));
-							}
-							else
-							{
-								ComputedUpVectors.Add(AxillaryDirectionModified);
-							}
-							ComputedNormalVectors.Add(BaseNormalVector);
+							const FVector3f RotationAxis = FVector3f::CrossProduct(BudApicalDirectionVector.GetSafeNormal(),
+								UpVector.GetSafeNormal());
+							
+							const FQuat4f Rotation(RotationAxis.GetSafeNormal(), FMath::DegreesToRadians(AxilAngleBlended));
+							UpVector = Rotation.RotateVector(BudApicalDirectionVector.GetSafeNormal()); 
 						}
-						AxillaryRotationIteration++;
+						
+						// Call UpdateVectors here 
+						DistributionVectorUtils::FPointVectorData PointVectorData;
+						PointVectorData.ApicalDirection = BudApicalDirectionVector;
+						PointVectorData.UpVector = BudUpVector;
+						PointVectorData.bIsTip = bIsTipInstance;
+						PointVectorData.LightOptimal = BudLightOptimalVector;
+						PointVectorData.LightSubOptimal = BudLightSubOptimalVector;
+						PointVectorData.BranchGradient = BranchGradient; 
+						PointVectorData.BranchGradientNormalized = 0; //FMath::GetMappedRangeValueClamped(BranchGradientRange, FVector2f(0.f, 1.f), BranchGradient); // TODO: Enable this after fixing BranchGradientNormalized
+						PointVectorData.PlantGradient = PlantGradient;
+						
+						DistributionVectorUtils::ApplyVectorSettings(VectorSettings, PointVectorData, FoliageInstanceIndex, UpVector, NormalVector);
+						
+						ComputedUpVectors.Add(UpVector);
+						ComputedNormalVectors.Add(NormalVector);
+						
+						++FoliageInstanceIndex;
 					}
+					AxillaryRotationIteration++;
 
 					// Create FAttachmentPoint for each generated bud
 					for (int32 BudIdx = 0; BudIdx < NumBuds; ++BudIdx)

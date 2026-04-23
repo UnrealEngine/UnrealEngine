@@ -19,8 +19,9 @@ struct FPVFoliage
 		const FManagedArrayCollection& FoliageCollection,
 		const FHormoneSettings::FDistributionSettings& DistributionSettings,
 		const FHormoneSettings::FScaleSettings& ScaleSettings,
-		const FHormoneSettings::FVectorSettings& VectorSettings,
+		const FHormoneSettings::FAxilSettings& AxilSettings,
 		const FHormoneSettings::FPhyllotaxySettings& PhyllotaxySettings,
+		const FPVFoliageDistributionVectorSettings& VectorSettings,
 		const int32 RandomSeed,
 		const FPVFoliageDistributionConditions& DistributionConditions);
 
@@ -31,6 +32,7 @@ struct FPVFoliage
 		const FParametricSettings::FPhyllotaxySettings& PhyllotaxySettings,
 		const FParametricSettings::FAngleSettings& AngleSettings,
 		const FParametricSettings::FScaleSettings& ScaleSettings,
+		const FPVFoliageDistributionVectorSettings& VectorSettings,
 		const int32 RandomSeed,
 		const FPVFoliageDistributionConditions& DistributionConditions);
 };
