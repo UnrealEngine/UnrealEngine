@@ -14,4 +14,6 @@ public:
 	const static FEditorModeID EM_UAFLayeringMode;
 	
 	UUAFLayeringEditorMode();
+	virtual void Exit() override;
+	virtual void CreateToolkit() override;
 };
