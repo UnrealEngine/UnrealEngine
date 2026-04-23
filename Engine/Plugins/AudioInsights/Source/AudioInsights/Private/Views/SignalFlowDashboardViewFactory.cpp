@@ -325,7 +325,15 @@ namespace UE::Audio::Insights
 		CommandList->MapAction(
 			Commands.GetPauseOnSelectCommand(),
 			FExecuteAction::CreateLambda([this]() { TogglePauseGraphEnabled(); }),
+#if WITH_EDITOR
 			FCanExecuteAction(),
+#else
+			FCanExecuteAction::CreateLambda([this]()
+			{
+				return !IsReadingTraceFile();
+			}),
+#endif // WITH_EDITOR
+			
 			FIsActionChecked::CreateLambda([this]() { return bPauseGraphOnSelect; }));
 
 		CommandList->MapAction(
@@ -340,7 +348,16 @@ namespace UE::Audio::Insights
 
 		CommandList->MapAction(
 			Commands.GetResetTimestampPauseCommand(),
-			FExecuteAction::CreateLambda([this]() { ResetPauseTimestamp(); }));
+			FExecuteAction::CreateLambda([this]() { ResetPauseTimestamp(); }),
+#if WITH_EDITOR
+			FCanExecuteAction()
+#else
+			FCanExecuteAction::CreateLambda([this]()
+			{
+				return !IsReadingTraceFile();
+			})
+#endif // WITH_EDITOR
+		);
 	}
 
 	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::CreateToolbar()
@@ -510,6 +527,12 @@ namespace UE::Audio::Insights
 			SNew(SButton)
 			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>(ButtonStyleName))
 			.ToolTipText(LOCTEXT("AudioDashboard_SignalFlow_PauseTimestampTooltip", "Toggles pausing the graph at the current timestamp when selecting a node. (Ctrl + p)"))
+#if !WITH_EDITOR
+			.Visibility_Lambda([this]()
+			{
+				return IsReadingTraceFile() ? EVisibility::Collapsed : EVisibility::Visible;
+			})
+#endif // !WITH_EDITOR
 			.OnClicked_Lambda([this]()
 			{
 				TogglePauseGraphEnabled();
@@ -1123,7 +1146,19 @@ namespace UE::Audio::Insights
 			SNew(SBorder)
 			.BorderImage(&GetRoundedBoxBrush())
 			.BorderBackgroundColor(FStyleColors::AccentRed.GetSpecifiedColor())
-			.Visibility_Lambda([this]() { return IsTimestampPaused() ? EVisibility::Visible : EVisibility::Collapsed; })
+			.Visibility_Lambda([this]()
+			{
+#if WITH_EDITOR
+				return IsTimestampPaused() ? EVisibility::Visible : EVisibility::Collapsed;
+#else
+				if (IsTimestampPaused())
+				{
+					return IsReadingTraceFile() ? EVisibility::Collapsed : EVisibility::Visible;
+				}
+
+				return EVisibility::Collapsed;
+#endif // WITH_EDITOR
+			})
 			.Padding(8.0f)
 			.Content()
 			[
@@ -2895,6 +2930,16 @@ namespace UE::Audio::Insights
 		return AssetContextMenuHelper.ContructContextMenuOptions();
 	}
 #endif // WITH_EDITOR
+
+#if !WITH_EDITOR
+	bool FSignalFlowDashboardViewFactory::IsReadingTraceFile() const
+	{
+		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
+		const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = AudioInsightsModule.GetAudioInsightsComponent();
+		const bool bIsReadingTraceFile = AudioInsightsComponent.IsValid() && !AudioInsightsComponent->GetIsLiveSession();
+		return bIsReadingTraceFile;
+	}
+#endif // !WITH_EDITOR
 } // namespace UE::Audio::Insights
 
 #undef LOCTEXT_NAMESPACE
