@@ -772,7 +772,7 @@ namespace UE
 		/// <param name="JsonTestPassResults"></param>
 		private void UpdateTestStateOnCriticalFailure(UnrealAutomatedTestPassResults JsonTestPassResults)
 		{
-			bool HasTimeout = GetTestResult() == TestResult.TimedOut || (RoleResults != null && RoleResults.Where(R => R.ProcessResult == UnrealProcessResult.TimeOut).Any());
+			bool HasSessionTimeout = RoleResults != null && RoleResults.Where(R => R.ProcessResult == UnrealProcessResult.TimeOut).Any();
 			string HordeArtifactPath = GetCachedConfiguration().HordeArtifactPath;
 			var MainRole = GetCachedConfiguration().GetMainRequiredRole();
 			// Get any critical error and push it to json report and resave it.
@@ -799,16 +799,14 @@ namespace UE
 				if (!String.IsNullOrEmpty(LastTestInProgress.TestDisplayName))
 				{
 					string ErrorMessage = null;
-					if (HasTimeout)
+					if (HasSessionTimeout)
 					{
-						if (RoleResults != null && RoleResults.Where(R => R.ProcessResult == UnrealProcessResult.TimeOut).Any())
-						{
-							ErrorMessage = String.Format("Session reached timeout after {0:0.00} minutes.", MaxDuration / 60);
-						}
-						else
-						{
-							ErrorMessage = String.Format("No activity observed in last {0:0.00} minutes. Test aborted.", IdleTimeoutSec / 60);
-						}
+						ErrorMessage = String.Format("Session reached timeout after {0:0.00} minutes.", MaxDuration / 60);
+					}
+					else if (GetTestResult() == TestResult.TimedOut)
+					{
+						// No log acitivity observer, but we might have still unrun tests.
+						ErrorMessage = String.Format("No activity observed in last {0:0.00} minutes. Test aborted.", IdleTimeoutSec / 60);
 					}
 					else
 					{
@@ -873,7 +871,7 @@ namespace UE
 					{
 						if (!String.IsNullOrEmpty(ErrorMessage))
 						{
-							LastTestInProgress.AddError(ErrorMessage, !HasTimeout && FatalError != null);
+							LastTestInProgress.AddError(ErrorMessage, !HasSessionTimeout && FatalError != null);
 						}
 						if (!CanRetry() || JsonTestPassResults.NotRun == 0)
 						{
@@ -922,7 +920,7 @@ namespace UE
 			{
 				// The test pass did not run at all
 				Log.Verbose("Found not-run tests: {Count}", JsonTestPassResults.NotRun);
-				if ((GetCachedConfiguration() is AutomationTestConfig Config) && Config.ResumeOnCriticalFailure && !HasTimeout)
+				if ((GetCachedConfiguration() is AutomationTestConfig Config) && Config.ResumeOnCriticalFailure && !HasSessionTimeout)
 				{
 					// Reschedule test to resume from last 'in-process' test.
 					if (SetToRetryIfPossible())
@@ -963,7 +961,7 @@ namespace UE
 						JsonTestPassResults.WriteToJson();
 					}
 				}
-				else if (HasTimeout)
+				else if (HasSessionTimeout)
 				{
 					// Adding a note to the report about why the not-run are not going to be run
 					string Message = string.Format("Session reached timeout after {0} seconds.", MaxDuration);
