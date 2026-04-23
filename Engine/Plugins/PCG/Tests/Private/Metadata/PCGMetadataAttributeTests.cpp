@@ -1261,3 +1261,246 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeTyped::R
 	REQUIRE_EQUAL(RenamedAttr->GetValueFromItemKey(PCGInvalidEntryKey), 7);
 	REQUIRE_EQUAL(RenamedAttr->GetValueFromItemKey(EntryKey), 42);
 }
+
+/**
+ * Compressed-array attribute type matrix.
+ * Verifies that DoesCompressData()/UsesValueKeys() is enabled for TArray attributes of
+ * string-like types, and stays disabled for Set/Map containers and numeric arrays.
+ */
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeTyped::CompressedArray::TypeMatrix", "[PCG][AttributeTyped]")
+{
+	UPCGParamData* ParamData = CreateData<UPCGParamData>();
+	FPCGMetadataDomain* Domain = ParamData->MutableMetadata()->GetDefaultMetadataDomain();
+
+	SECTION("TArray<FString> compresses")
+	{
+		FPCGMetadataAttributeBase* Attr = Domain->CreateAttribute<TArray<FString>>(TEXT("StringArr"), TArray<FString>{}, true, false);
+		REQUIRE_NOT_EQUAL(Attr, nullptr);
+		REQUIRE(Attr->DoesCompressData());
+		REQUIRE(Attr->UsesValueKeys());
+	}
+
+	SECTION("TArray<FSoftObjectPath> compresses")
+	{
+		FPCGMetadataAttributeBase* Attr = Domain->CreateAttribute<TArray<FSoftObjectPath>>(TEXT("PathArr"), TArray<FSoftObjectPath>{}, true, false);
+		REQUIRE_NOT_EQUAL(Attr, nullptr);
+		REQUIRE(Attr->DoesCompressData());
+	}
+
+	SECTION("TArray<FSoftClassPath> compresses")
+	{
+		FPCGMetadataAttributeBase* Attr = Domain->CreateAttribute<TArray<FSoftClassPath>>(TEXT("ClassPathArr"), TArray<FSoftClassPath>{}, true, false);
+		REQUIRE_NOT_EQUAL(Attr, nullptr);
+		REQUIRE(Attr->DoesCompressData());
+	}
+
+	SECTION("TArray<float> does not compress")
+	{
+		FPCGMetadataAttributeBase* Attr = Domain->CreateAttribute<TArray<float>>(TEXT("FloatArr"), TArray<float>{}, true, false);
+		REQUIRE_NOT_EQUAL(Attr, nullptr);
+		REQUIRE_FALSE(Attr->DoesCompressData());
+	}
+
+	SECTION("TSet<FString> does not compress")
+	{
+		FPCGMetadataAttributeBase* Attr = Domain->CreateAttribute<TSet<FString>>(TEXT("StringSet"), TSet<FString>{}, false, false);
+		REQUIRE_NOT_EQUAL(Attr, nullptr);
+		REQUIRE_FALSE(Attr->DoesCompressData());
+	}
+
+	SECTION("TMap<int32, FString> does not compress")
+	{
+		FPCGMetadataAttributeBase* Attr = Domain->CreateAttribute<TMap<int32, FString>>(TEXT("StringMap"), TMap<int32, FString>{}, false, false);
+		REQUIRE_NOT_EQUAL(Attr, nullptr);
+		REQUIRE_FALSE(Attr->DoesCompressData());
+	}
+}
+
+/**
+ * Compressed-array deduplication within a single bulk SetValues call.
+ * Duplicate array payloads submitted in one call should collapse into a single value key,
+ * distinct payloads should produce distinct keys, and values must round-trip correctly.
+ */
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeTyped::CompressedArray::BulkSetDeduplicates", "[PCG][AttributeTyped]")
+{
+	UPCGParamData* ParamData = CreateData<UPCGParamData>();
+	FPCGMetadataDomain* Domain = ParamData->MutableMetadata()->GetDefaultMetadataDomain();
+	FPCGMetadataAttributeBase* Attr = Domain->CreateAttribute<TArray<FString>>(TEXT("StringArr"), TArray<FString>{}, true, false);
+	REQUIRE_NOT_EQUAL(Attr, nullptr);
+	REQUIRE(Attr->DoesCompressData());
+
+	constexpr int32 NumEntries = 10;
+	TArray<PCGMetadataEntryKey> EntryKeys;
+	EntryKeys.Reserve(NumEntries);
+	for (int32 i = 0; i < NumEntries; ++i)
+	{
+		EntryKeys.Add(Domain->AddEntry());
+	}
+
+	TArray<TArray<FString>> InValues;
+	InValues.Add({TEXT("hello"), TEXT("world")}); // 0
+	InValues.Add({TEXT("unique")});               // 1
+	InValues.Add({TEXT("hello"), TEXT("world")}); // 2 -> same as 0
+	InValues.Add({TEXT("solo")});                 // 3
+	InValues.Add({TEXT("unique")});               // 4 -> same as 1
+	InValues.Add({TEXT("hello"), TEXT("world")}); // 5 -> same as 0
+	InValues.Add({TEXT("world"), TEXT("hello")}); // 6 -> reverse order, should be different
+	InValues.Add({});                             // 7 -> empty
+	InValues.Add({});                             // 8 -> same as 7
+	InValues.Add({TEXT("world"), TEXT("hello")}); // 9 -> same as 6
+
+	Attr->SetValues<TArray<FString>>(MakeConstArrayView(EntryKeys), MakeConstArrayView(InValues));
+	
+	// Attribute should have 8 entries since default values are not added to the entry key map.
+	// It should also just have 4 values, the 5th one is the default value (empty array)
+	REQUIRE_EQUAL(Attr->GetNumberOfEntries(), 8);
+	REQUIRE_EQUAL(Attr->GetValueKeyOffsetForChild(), 4);
+
+	const PCGMetadataValueKey K0 = Attr->GetValueKey(EntryKeys[0]);
+	const PCGMetadataValueKey K1 = Attr->GetValueKey(EntryKeys[1]);
+	const PCGMetadataValueKey K3 = Attr->GetValueKey(EntryKeys[3]);
+	const PCGMetadataValueKey K6 = Attr->GetValueKey(EntryKeys[6]);
+	const PCGMetadataValueKey K7 = Attr->GetValueKey(EntryKeys[7]);
+	
+	// Empty array is the default key
+	REQUIRE_EQUAL(K7, PCGDefaultValueKey);
+
+	// Duplicates share a key
+	REQUIRE_EQUAL(Attr->GetValueKey(EntryKeys[2]), K0);
+	REQUIRE_EQUAL(Attr->GetValueKey(EntryKeys[5]), K0);
+	REQUIRE_EQUAL(Attr->GetValueKey(EntryKeys[4]), K1);
+	REQUIRE_EQUAL(Attr->GetValueKey(EntryKeys[8]), K7);
+	REQUIRE_EQUAL(Attr->GetValueKey(EntryKeys[9]), K6);
+
+	// Distinct values get distinct keys
+	REQUIRE_NOT_EQUAL(K0, K1);
+	REQUIRE_NOT_EQUAL(K0, K3);
+	REQUIRE_NOT_EQUAL(K0, K6);
+	REQUIRE_NOT_EQUAL(K0, K7);
+	REQUIRE_NOT_EQUAL(K1, K3);
+	REQUIRE_NOT_EQUAL(K1, K6);
+	REQUIRE_NOT_EQUAL(K1, K7);
+	REQUIRE_NOT_EQUAL(K3, K6);
+	REQUIRE_NOT_EQUAL(K3, K7);
+	REQUIRE_NOT_EQUAL(K6, K7);
+
+	// AreValuesEqual reports the expected pairs
+	REQUIRE(Attr->AreValuesEqualForEntryKeys(EntryKeys[0], EntryKeys[2]));
+	REQUIRE(Attr->AreValuesEqualForEntryKeys(EntryKeys[1], EntryKeys[4]));
+	REQUIRE(Attr->AreValuesEqualForEntryKeys(EntryKeys[8], EntryKeys[7]));
+	REQUIRE(Attr->AreValuesEqualForEntryKeys(EntryKeys[9], EntryKeys[6]));
+	REQUIRE_FALSE(Attr->AreValuesEqualForEntryKeys(EntryKeys[0], EntryKeys[1]));
+	REQUIRE_FALSE(Attr->AreValuesEqualForEntryKeys(EntryKeys[0], EntryKeys[3]));
+	REQUIRE_FALSE(Attr->AreValuesEqualForEntryKeys(EntryKeys[1], EntryKeys[6]));
+
+	// Values round-trip through GetValuesFromItemKeys
+	TArray<TConstArrayView<FString>> Out;
+	Out.SetNum(NumEntries);
+	Attr->GetValuesFromItemKeys<TConstArrayView<FString>>(MakeConstArrayView(EntryKeys), MakeArrayView(Out));
+	for (int32 i = 0; i < NumEntries; ++i)
+	{
+		REQUIRE_EQUAL(Out[i].Num(), InValues[i].Num());
+		for (int32 j = 0; j < Out[i].Num(); ++j)
+		{
+			REQUIRE_EQUAL(Out[i][j], InValues[i][j]);
+		}
+	}
+}
+
+/**
+ * Compressed-array deduplication across successive SetValue calls.
+ * A value already present in the attribute's storage should be reused on a subsequent
+ * SetValue call rather than allocating a new value key. Exercises the FindValues path
+ * against stored (non-default) array payloads.
+ */
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeTyped::CompressedArray::CrossCallDeduplicates", "[PCG][AttributeTyped]")
+{
+	UPCGParamData* ParamData = CreateData<UPCGParamData>();
+	FPCGMetadataDomain* Domain = ParamData->MutableMetadata()->GetDefaultMetadataDomain();
+	FPCGMetadataAttributeBase* Attr = Domain->CreateAttribute<TArray<FString>>(TEXT("StringArr"), TArray<FString>{}, true, false);
+	REQUIRE_NOT_EQUAL(Attr, nullptr);
+
+	const TArray<FString> A = { TEXT("alpha"), TEXT("beta") };
+	const TArray<FString> B = { TEXT("gamma") };
+
+	// First call seeds the attribute with A and B
+	const PCGMetadataEntryKey EntryA0 = Domain->AddEntry();
+	const PCGMetadataEntryKey EntryB0 = Domain->AddEntry();
+	Attr->SetValue(EntryA0, A);
+	Attr->SetValue(EntryB0, B);
+
+	const PCGMetadataValueKey KeyA = Attr->GetValueKey(EntryA0);
+	const PCGMetadataValueKey KeyB = Attr->GetValueKey(EntryB0);
+	REQUIRE_NOT_EQUAL(KeyA, KeyB);
+
+	// Second call with the same array contents should reuse the existing value keys
+	const PCGMetadataEntryKey EntryA1 = Domain->AddEntry();
+	const PCGMetadataEntryKey EntryB1 = Domain->AddEntry();
+	const TArray<FString> ASecond = { TEXT("alpha"), TEXT("beta") };
+	const TArray<FString> BSecond = { TEXT("gamma") };
+	Attr->SetValue(EntryA1, ASecond);
+	Attr->SetValue(EntryB1, BSecond);
+
+	REQUIRE_EQUAL(Attr->GetValueKey(EntryA1), KeyA);
+	REQUIRE_EQUAL(Attr->GetValueKey(EntryB1), KeyB);
+
+	// A brand-new value in a third call still allocates a new key
+	const PCGMetadataEntryKey EntryC = Domain->AddEntry();
+	const TArray<FString> C = { TEXT("delta"), TEXT("epsilon") };
+	Attr->SetValue(EntryC, C);
+	const PCGMetadataValueKey KeyC = Attr->GetValueKey(EntryC);
+	REQUIRE_NOT_EQUAL(KeyC, KeyA);
+	REQUIRE_NOT_EQUAL(KeyC, KeyB);
+}
+
+/**
+ * Compressed-array deduplication against the attribute's default value.
+ * Setting an entry to an array equal to the default should resolve to PCGDefaultValueKey
+ * rather than allocating a new storage slot.
+ */
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeTyped::CompressedArray::DefaultValueMatch", "[PCG][AttributeTyped]")
+{
+	UPCGParamData* ParamData = CreateData<UPCGParamData>();
+	FPCGMetadataDomain* Domain = ParamData->MutableMetadata()->GetDefaultMetadataDomain();
+	const TArray<FString> Default = { TEXT("default-0"), TEXT("default-1") };
+	FPCGMetadataAttributeBase* Attr = Domain->CreateAttribute<TArray<FString>>(TEXT("StringArr"), Default, true, false);
+	REQUIRE_NOT_EQUAL(Attr, nullptr);
+
+	const PCGMetadataEntryKey EntrySameAsDefault = Domain->AddEntry();
+	const PCGMetadataEntryKey EntryDifferent = Domain->AddEntry();
+
+	Attr->SetValue(EntrySameAsDefault, Default);
+	Attr->SetValue(EntryDifferent, TArray<FString>{TEXT("other")});
+
+	REQUIRE_EQUAL(Attr->GetValueKey(EntrySameAsDefault), PCGDefaultValueKey);
+	REQUIRE_NOT_EQUAL(Attr->GetValueKey(EntryDifferent), PCGDefaultValueKey);
+}
+
+/**
+ * Compressed-array behavior for TArray<FSoftObjectPath>.
+ * Verifies that dedup applies identically to path containers: duplicate path arrays
+ * collapse to one value key, distinct ones get distinct keys.
+ */
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeTyped::CompressedArray::SoftObjectPathArrayDedup", "[PCG][AttributeTyped]")
+{
+	UPCGParamData* ParamData = CreateData<UPCGParamData>();
+	FPCGMetadataDomain* Domain = ParamData->MutableMetadata()->GetDefaultMetadataDomain();
+	FPCGMetadataAttributeBase* Attr = Domain->CreateAttribute<TArray<FSoftObjectPath>>(TEXT("PathArr"), TArray<FSoftObjectPath>{}, true, false);
+	REQUIRE_NOT_EQUAL(Attr, nullptr);
+	REQUIRE(Attr->DoesCompressData());
+
+	const TArray<FSoftObjectPath> A = { FSoftObjectPath(TEXT("/Game/Foo")), FSoftObjectPath(TEXT("/Game/Bar")) };
+	const TArray<FSoftObjectPath> ACopy = { FSoftObjectPath(TEXT("/Game/Foo")), FSoftObjectPath(TEXT("/Game/Bar")) };
+	const TArray<FSoftObjectPath> B = { FSoftObjectPath(TEXT("/Game/Baz")) };
+
+	const PCGMetadataEntryKey E0 = Domain->AddEntry();
+	const PCGMetadataEntryKey E1 = Domain->AddEntry();
+	const PCGMetadataEntryKey E2 = Domain->AddEntry();
+
+	Attr->SetValue(E0, A);
+	Attr->SetValue(E1, ACopy);
+	Attr->SetValue(E2, B);
+
+	REQUIRE_EQUAL(Attr->GetValueKey(E0), Attr->GetValueKey(E1));
+	REQUIRE_NOT_EQUAL(Attr->GetValueKey(E0), Attr->GetValueKey(E2));
+}

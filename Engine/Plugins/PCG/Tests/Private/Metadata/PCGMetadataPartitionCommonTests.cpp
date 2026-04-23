@@ -521,6 +521,28 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributePartitio
 			CHECK(OutParam->Metadata->GetLocalItemCount() == 1);
 		}
 	}
+	
+	SECTION("Partition on TArray<FString> attribute groups matching arrays")
+	{
+		// A TArray<FString> attribute uses the compressed-data storage path, so this also
+		// verifies that partition works correctly when the attribute deduplicates array
+		// payloads into shared value keys.
+		UPCGParamData* Data = CreateData<UPCGParamData>();
+		FPCGMetadataAttributeBase* Attr = Data->Metadata->CreateAttribute<TArray<FString>>(AttrA, TArray<FString>{}, false, false);
+		check(Attr);
+		REQUIRE(Attr->DoesCompressData());
+
+		Attr->SetValue(Data->Metadata->AddEntry(), TArray<FString>{TEXT("Alpha"), TEXT("Beta")});  // 0
+		Attr->SetValue(Data->Metadata->AddEntry(), TArray<FString>{TEXT("Gamma")});                // 1
+		Attr->SetValue(Data->Metadata->AddEntry(), TArray<FString>{TEXT("Alpha"), TEXT("Beta")});  // 2 -> same as 0
+		Attr->SetValue(Data->Metadata->AddEntry(), TArray<FString>{TEXT("Delta")});                // 3
+		Attr->SetValue(Data->Metadata->AddEntry(), TArray<FString>{TEXT("Gamma")});                // 4 -> same as 1
+
+		const FPCGAttributePropertySelector Selector = FPCGAttributePropertySelector::CreateAttributeSelector(AttrA);
+		TArray<TArray<int32>> Result = PCGMetadataPartitionCommon::AttributeGenericPartition(Data, Selector, &Context);
+		VerifyGenericPartition(Result, {{0, 2}, {1, 4}, {3}});
+	}
+
 }
 
 /** RemoveDuplicates API tests. */
