@@ -2,9 +2,12 @@
 
 #pragma once
 
+#include "UbaList.h"
+#include "UbaMap.h"
 #include "UbaMemory.h"
 #include "UbaProcessStartInfo.h"
 #include "UbaThread.h"
+#include "UbaUnorderedMap.h"
 
 namespace uba
 {

@@ -37,6 +37,9 @@ extern char **environ;
 
 namespace uba
 {
+	template<typename Key, typename Value, typename Less = std::less<Key>>
+	using MultiMap = std::multimap<Key, Value, Less, Allocator<std::pair<const Key, Value>>>;
+
 	bool g_dummy;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

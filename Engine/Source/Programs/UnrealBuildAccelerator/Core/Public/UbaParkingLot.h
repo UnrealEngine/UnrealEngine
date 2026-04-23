@@ -3,7 +3,7 @@
 #pragma once
 
 #include "UbaBase.h"
-#include "UbaMemory.h"
+#include "UbaFunctional.h"
 
 #if UBA_USE_PARKINGLOT
 

@@ -3,8 +3,10 @@
 #pragma once
 
 #include "UbaBinaryReaderWriter.h"
+#include "UbaList.h"
 #include "UbaLogger.h"
-#include "UbaProcessHandle.h"
+#include "UbaMap.h"
+#include "UbaUnorderedMap.h"
 
 namespace uba
 {

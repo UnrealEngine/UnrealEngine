@@ -5,6 +5,7 @@
 #include "UbaDefinitions.h"
 #include "UbaFileHandle.h"
 #include "UbaHash.h"
+#include "UbaMap.h"
 #include "UbaSharedMemoryView.h"
 
 // Track shared memory allocations to be able to trace biggest allocations

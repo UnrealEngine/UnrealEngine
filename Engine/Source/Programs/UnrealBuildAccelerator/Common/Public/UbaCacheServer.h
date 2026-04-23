@@ -4,7 +4,9 @@
 
 #include "UbaHash.h"
 #include "UbaLogger.h"
+#include "UbaMap.h"
 #include "UbaStringBuffer.h"
+#include "UbaUnorderedMap.h"
 
 namespace uba
 {

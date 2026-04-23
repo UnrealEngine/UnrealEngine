@@ -2,6 +2,7 @@
 
 #include "UbaImportLibWriter.h"
 #include "UbaFileAccessor.h"
+#include "UbaMap.h"
 #include "UbaObjectFile.h"
 
 #if PLATFORM_WINDOWS
