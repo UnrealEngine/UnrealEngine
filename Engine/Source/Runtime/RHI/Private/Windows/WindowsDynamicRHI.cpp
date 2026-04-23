@@ -127,16 +127,28 @@ static TAutoConsoleVariable<bool> CVarIgnorePerformanceModeCheck(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<bool> CVarForceSM5Support(
-	TEXT("r.ForceSM5Support"),
+static TAutoConsoleVariable<bool> CVarForcePreferredRHISupport(
+	TEXT("r.ForcePreferredRHISupport"),
 	false,
-	TEXT("Whether to force SM5 support even if disabled in config"),
+	TEXT("Whether to force PreferredRHI support even if disabled in config"),
 	ECVF_ReadOnly
 );
 
+static bool IsPreferredRHIAllowed()
+{
+	bool bAllowPreferredRHI = GIsEditor || CVarForcePreferredRHISupport.GetValueOnGameThread();
+	if (!bAllowPreferredRHI)
+	{
+		bAllowPreferredRHI = true;
+		GConfig->GetBool(TEXT("RHI"), TEXT("bUsePreferredRHI"), bAllowPreferredRHI, GEngineIni);
+	}
+
+	return bAllowPreferredRHI;
+}
+
 static bool IsSM5Allowed()
 {
-	bool bAllowSM5 = GIsEditor || CVarForceSM5Support.GetValueOnGameThread();
+	bool bAllowSM5 = GIsEditor;
 	if (!bAllowSM5)
 	{
 		bool bBlockSM5 = false;
@@ -449,7 +461,7 @@ static bool IsGPUInHardwareListForRHI(const FWindowsGPUInfo& BestGPUInfo, const 
 			{
 				if (RHIName.Compare(MatchingRHIName, ESearchCase::IgnoreCase) == 0)
 				{
-					UE_LOGF(LogRHI, Log, "%ls: Found RHIName %ls with DeviceName %ls, VendorId %ls, and DeviceId %ls", ConfigKey, *RHIName, *DeviceName, *VendorId, *DeviceId);
+					UE_LOGF(LogRHI, Log, "%ls: Found RHIName %ls with VendorId %ls, and DeviceId %ls", ConfigKey, *RHIName, *VendorId, *DeviceId);
 					return true;
 				}
 			}
@@ -810,8 +822,8 @@ static TOptional<ERHIFeatureLevel::Type> GetPreferredFeatureLevel(EWindowsRHI Ch
 
 		if (bSetD3D11_ES31)
 		{
-			GConfig->SetBool(TEXT("D3DRHIPreference"), TEXT("bPreferFeatureLevelES31"), true, GGameUserSettingsIni);
-			if (bOutForceD3D11)
+			GConfig->SetString(TEXT("D3DRHIPreference"), TEXT("PreferredFeatureLevel"), TEXT("es31"), GGameUserSettingsIni);
+			if (bOutForceD3D11 && IsPreferredRHIAllowed())
 			{
 				GConfig->SetString(TEXT("D3DRHIPreference"), TEXT("PreferredRHI"), TEXT("dx11"), GGameUserSettingsIni);
 			}
@@ -959,44 +971,52 @@ static TOptional<EWindowsRHI> ChoosePreferredRHI(EWindowsRHI InDefaultRHI)
 		FString PreferredRHIName;
 		if (GConfig->GetString(TEXT("D3DRHIPreference"), TEXT("PreferredRHI"), PreferredRHIName, GGameUserSettingsIni))
 		{
-			bool bBlockSM5 = !IsSM5Allowed();
-			if (bBlockSM5)
+			if (IsPreferredRHIAllowed())
 			{
-				FString PreferredFeatureLevelName;
-				bBlockSM5 =
-					GConfig->GetString(TEXT("D3DRHIPreference"), TEXT("PreferredFeatureLevel"), PreferredFeatureLevelName, GGameUserSettingsIni) &&
-					(PreferredFeatureLevelName == TEXT("sm5"));
-			}
+				bool bBlockSM5 = !IsSM5Allowed();
+				if (bBlockSM5)
+				{
+					FString PreferredFeatureLevelName;
+					bBlockSM5 =
+						GConfig->GetString(TEXT("D3DRHIPreference"), TEXT("PreferredFeatureLevel"), PreferredFeatureLevelName, GGameUserSettingsIni) &&
+						(PreferredFeatureLevelName == TEXT("sm5"));
+				}
 
-			if (bBlockSM5)
-			{
-				UE_LOGF(LogRHI, Log, "Ignoring PreferredRHI \"%ls\" because PreferredFeatureLevel specifies SM5, which is not allowed", *PreferredRHIName);
-				GDynamicRHIIgnoredSM5Preference = true;
-			}
-			else
-			{
-				UE_LOGF(LogRHI, Log, "Found D3DRHIPreference PreferredRHI: %ls", *PreferredRHIName);
-
-				if (PreferredRHIName == TEXT("dx12"))
+				if (bBlockSM5)
 				{
-					RHIPreference = EWindowsRHI::D3D12;
-				}
-				else if (PreferredRHIName == TEXT("dx11"))
-				{
-					RHIPreference = EWindowsRHI::D3D11;
-				}
-				else if (PreferredRHIName == TEXT("vulkan"))
-				{
-					RHIPreference = EWindowsRHI::Vulkan;
-				}
-				else if (PreferredRHIName == TEXT("opengl"))
-				{
-					RHIPreference = EWindowsRHI::OpenGL;
+					UE_LOGF(LogRHI, Log, "Ignoring PreferredRHI \"%ls\" because PreferredFeatureLevel specifies SM5, which is not allowed", *PreferredRHIName);
+					GDynamicRHIIgnoredSM5Preference = true;
 				}
 				else
 				{
-					UE_LOGF(LogRHI, Error, "unknown RHI name \"%ls\" in game user settings, using default", *PreferredRHIName);
+					UE_LOGF(LogRHI, Log, "Found D3DRHIPreference PreferredRHI: %ls", *PreferredRHIName);
+
+					if (PreferredRHIName == TEXT("dx12"))
+					{
+						RHIPreference = EWindowsRHI::D3D12;
+					}
+					else if (PreferredRHIName == TEXT("dx11"))
+					{
+						RHIPreference = EWindowsRHI::D3D11;
+					}
+					else if (PreferredRHIName == TEXT("vulkan"))
+					{
+						RHIPreference = EWindowsRHI::Vulkan;
+					}
+					else if (PreferredRHIName == TEXT("opengl"))
+					{
+						RHIPreference = EWindowsRHI::OpenGL;
+					}
+					else
+					{
+						UE_LOGF(LogRHI, Error, "unknown RHI name \"%ls\" in game user settings, using default", *PreferredRHIName);
+					}
 				}
+			}
+			else
+			{
+				UE_LOGF(LogRHI, Log, "Ignoring PreferredRHI %ls, which is not used", *PreferredRHIName);
+				GDynamicRHIIgnoredPreferredRHI = PreferredRHIName;
 			}
 		}
 		else if (GConfig->GetBool(TEXT("D3DRHIPreference"), TEXT("bUseD3D12InGame"), bUseD3D12InGame, GGameUserSettingsIni) &&
