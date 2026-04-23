@@ -1,24 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NiagaraAIAssistantToolset.h"
+#include "NiagaraToolset.h"
 
 #include "Kismet/KismetSystemLibrary.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraAIAssistantToolset)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraToolset)
 
-#define LOCTEXT_NAMESPACE "UNiagaraAIAssistantToolset"
+#define LOCTEXT_NAMESPACE "UNiagaraToolset"
 
-void UNiagaraAIAssistantToolset::Error(FText Error)
+void UNiagaraToolset::Error(FText Error)
 {
 	UKismetSystemLibrary::RaiseScriptError(Error.ToString());
 }
 
-void UNiagaraAIAssistantToolset::Error(FString Error)
+void UNiagaraToolset::Error(FString Error)
 {
 	UKismetSystemLibrary::RaiseScriptError(Error);
 }
 
-void UNiagaraAIAssistantToolset::Error(TArrayView<FText> Errors)
+void UNiagaraToolset::Error(TArrayView<FText> Errors)
 {
 	for (FText& Err : Errors)
 	{
@@ -26,7 +26,7 @@ void UNiagaraAIAssistantToolset::Error(TArrayView<FText> Errors)
 	}
 }
 
-bool UNiagaraAIAssistantToolset::ValidateSystem(UNiagaraSystem* System)
+bool UNiagaraToolset::ValidateSystem(UNiagaraSystem* System)
 {
 	if (System == nullptr)
 	{
@@ -36,7 +36,7 @@ bool UNiagaraAIAssistantToolset::ValidateSystem(UNiagaraSystem* System)
 	return true;
 }
 
-bool UNiagaraAIAssistantToolset::ValidateComponent(UNiagaraComponent* Component)
+bool UNiagaraToolset::ValidateComponent(UNiagaraComponent* Component)
 {
 	if (Component == nullptr)
 	{

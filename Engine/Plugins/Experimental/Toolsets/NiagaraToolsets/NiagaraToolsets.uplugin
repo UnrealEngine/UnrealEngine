@@ -2,7 +2,7 @@
 	"FileVersion": 3,
 	"Version": 1,
 	"VersionName": "1.0",
-	"FriendlyName": "Niagara AI Assistant Tools",
+	"FriendlyName": "Niagara Toolsets",
 	"Description": "A collection of tool calls allowing an AI assistant the ability to interact with Niagara.",
 	"Category": "FX",
 	"CreatedBy": "Epic Games, Inc.",
@@ -18,7 +18,7 @@
 	"Installed": false,
 	"Modules": [
 		{
-			"Name": "NiagaraAIAssistantTools",
+			"Name": "NiagaraToolsets",
 			"Type": "Editor",
 			"LoadingPhase": "PostEngineInit",
 			"TargetAllowList": ["Editor"]

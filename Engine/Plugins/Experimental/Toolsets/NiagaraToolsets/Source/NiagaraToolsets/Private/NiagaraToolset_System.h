@@ -2,12 +2,12 @@
 
 #pragma once
 
-#include "NiagaraAIAssistantToolset.h"
+#include "NiagaraToolset.h"
 #include "NiagaraExternalSystemEditorUtilities.h"
-#include "NiagaraAIAssistantTools_System.generated.h"
+#include "NiagaraToolset_System.generated.h"
 
 /**
- * AI Assistant Toolset for Niagara System operations.
+ * Niagara Toolset for Niagara System operations.
  *
  * Provides comprehensive access to Niagara System editing, including:
  * - System, emitter, and module creation and modification
@@ -18,7 +18,7 @@
  * This is the primary toolset for working with Niagara Systems in the editor.
  */
 UCLASS(Blueprintable)
-class UNiagaraAIAssistantToolset_System : public UNiagaraAIAssistantToolset
+class UNiagaraToolset_System : public UNiagaraToolset
 {
 	GENERATED_BODY()
 
