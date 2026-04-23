@@ -5,6 +5,7 @@
 #include "MuR/ComponentId.h"
 #include "MuR/Ptr.h"
 #include "MuT/NodeSkeletalMeshNew.h"
+#include "MuT/NodeSkeletalMeshObject.h"
 #include "MuT/Node.h"
 #include "MuT/NodeComponent.h"
 #include "MuT/NodeMaterial.h"
@@ -24,6 +25,8 @@ namespace UE::Mutable::Private
 		Ptr<NodeMaterial> OverlayMaterial;
 
 		Ptr<NodeSkeletalMesh> SkeletalMesh;
+		
+		Ptr<NodeSkeletalMeshObject> SkeletalMeshObject;
 
 		/** Map where the key is the target Material slot and the value the replacement material to be used in the target material slot*/
 		TMap<const FName, Ptr<NodeMaterial>> OverrideMaterials;

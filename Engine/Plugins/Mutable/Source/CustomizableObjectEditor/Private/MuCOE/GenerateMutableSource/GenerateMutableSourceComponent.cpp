@@ -3,6 +3,7 @@
 #include "GenerateMutableSourceComponent.h"
 
 #include "GenerateMutableSourceSkeletalMesh.h"
+#include "GenerateMutableSourceSkeletalMeshObject.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
 
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
@@ -221,7 +222,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 		
 		if (UEdGraphPin* ConnectedPin = FollowInputPin(*TypedComponentPassthroughMesh->SkeletalMeshPin.Get()))
 		{
-			ComponentNode->SkeletalMesh = UE::Mutable::Private::GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext);
+			ComponentNode->SkeletalMeshObject = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObject(ConnectedPin, GenerationContext);
 		}
 
 		// Overlay material (applied to the whole component)
