@@ -1551,7 +1551,7 @@ namespace ProgramCacheInternals
 		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::SkeletalMesh);
 
 		TManagedPtr<const FSkeletalMesh> Value;
-		GetInternals()->SkeletalMeshCache.GetValue(Address, Value);
+		GetInternals()->SkeletalMeshCache.MoveValueIfPossible(Address, Value);
 
 		return Value;
 	}
@@ -1608,7 +1608,7 @@ namespace ProgramCacheInternals
 	}
 
 	void FProgramCache::LoadVoid(FCacheAddress Address)
-	{	
+	{
 		check(Address.Type != FScheduledOp::EType::Full);
 
 		ProgramCacheInternals::FVoidType Result;

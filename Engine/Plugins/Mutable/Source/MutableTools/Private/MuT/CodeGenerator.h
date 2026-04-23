@@ -57,6 +57,8 @@ namespace UE::Mutable::Private
 	class NodeExternalOperation;
 	class NodeSkeletalMeshObjectParameter;
 	class NodeSkeletalMesh;
+// TODO SKM
+//	class NodeSkeletalMeshMorph;
 	class NodeMaterialExternal;
 	class NodeScalarExternal;
 	class NodeMaterialSkeletalMeshBreak;
@@ -937,7 +939,9 @@ namespace UE::Mutable::Private
     	void GenerateSkeletalMeshObject(FSkeletalMeshObjectGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const Ptr<const NodeSkeletalMeshObject>&);
     	void GenerateSkeletalMeshObject_Convert(FSkeletalMeshObjectGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectConvert*);
     	void GenerateSkeletalMeshObject_Parameter(FSkeletalMeshObjectGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectParameter*);
-    	
+// TODO SKM
+//		void GenerateSkeletalMesh_Morph(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshMorph*);
+
     	//-----------------------------------------------------------------------------------------
     	
     	struct FExternalGenerationOptions 

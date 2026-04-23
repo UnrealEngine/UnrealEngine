@@ -1,10 +1,15 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CodeGenerator.h"
 
 #include "ASTOpSkeletalMeshNew.h"
+#include "ASTOpSkeletalMeshMorph.h"
+
 #include "MuT/NodeSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshConvert.h"
+// TODO SKM
+// #include "MuT/NodeSkeletalMeshMorph.h"
+
 
 
 namespace UE::Mutable::Private
@@ -41,7 +46,11 @@ namespace UE::Mutable::Private
 		case Node::EType::SkeletalMeshConvert:
 			GenerateSkeletalMesh_Convert(Result, Options, static_cast<const NodeSkeletalMeshConvert*>(Node.get()));
 			break;
-			
+// TODO SKM	
+//		case Node::EType::SkeletalMeshMorph:
+//			GenerateSkeletalMesh_Morph(Result, Options, static_cast<const NodeSkeletalMeshMorph*>(Node.get()));
+//			break;
+
 		default:
 			unimplemented();
 		}
@@ -101,9 +110,27 @@ namespace UE::Mutable::Private
     	Result.SkeletalMeshOp = SkeletalMeshOp;
     }
 
-
     void CodeGenerator::GenerateSkeletalMesh_Convert(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshConvert*)
     {
     	// TODO SKMPIN
     }
+
+// TODO SKM
+//	void CodeGenerator::GenerateSkeletalMesh_Morph(FSkeletalMeshGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshMorph* Node)
+//	{
+//		Ptr<ASTOpSkeletalMeshMorph> SkeletalMeshMorphOp = new ASTOpSkeletalMeshMorph();
+//		
+//		FSkeletalMeshGenerationResult SkeletalMeshGenerationResult;
+//		GenerateSkeletalMesh(SkeletalMeshGenerationResult, Options, Node->BaseSkeletalMesh);
+//		SkeletalMeshMorphOp->Base = SkeletalMeshGenerationResult.SkeletalMeshOp;
+//		
+//		FScalarGenerationResult ScalarGenerationResult;
+//		GenerateScalar(ScalarGenerationResult, Options, Node->Factor);
+//		SkeletalMeshMorphOp->Factor = ScalarGenerationResult.op;
+//
+//		SkeletalMeshMorphOp->MorphName = Node->MorphName;
+//
+//		Result.SkeletalMeshOp = SkeletalMeshMorphOp;
+//	}
+
 }
