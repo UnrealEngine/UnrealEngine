@@ -93,6 +93,13 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "Cine Assembly Tools")
 	FString NewSequencePath;
 
+	/**
+	 * Metadata key-value pairs, used to override the default values of a SubAssembly created for this section.
+	 * Keys should match metadata field keys defined by this section's template schema.
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Cine Assembly Tools")
+	TMap<FString, FString> MetadataOverrides;
+
 	/** Semantic label for identifying the SubAssembly created from this section. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sequence", meta = (EditCondition = "SectionType == ESubAssemblySectionType::Template", EditConditionHides))
 	FName Label;

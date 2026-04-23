@@ -35,6 +35,7 @@ float FSubAssemblySection::GetSectionHeight(const UE::Sequencer::FViewDensityInf
 
 TSharedRef<SWidget> FSubAssemblySection::GenerateSectionWidget()
 {
+	const FMargin WarningIconPadding = (MovieSceneSubAssemblySection->IsCinematicShotSection()) ? FMargin(8.0f, 6.0f, 4.0f, 0.0f) : FMargin(8.0f, 2.0f, 4.0f, 0.0f);
 	const FMargin SectionTextPadding = (MovieSceneSubAssemblySection->IsCinematicShotSection()) ? FMargin(0.0f, 12.0f, 0.0f, 0.0f) : FMargin(0.0f, 2.0f, 0.0f, 0.0f);
 	const FMargin OriginTextPadding = (MovieSceneSubAssemblySection->IsCinematicShotSection()) ? FMargin(0.0f, 15.0f, 0.0f, 0.0f) : FMargin(0.0f, 5.0f, 0.0f, 0.0f);
 
@@ -44,6 +45,18 @@ TSharedRef<SWidget> FSubAssemblySection::GenerateSectionWidget()
 		.AutoHeight()
 		[
 			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(WarningIconPadding)
+				[
+					SNew(SImage)
+						.Image(FAppStyle::GetBrush("Icons.Warning"))
+						.ColorAndOpacity(FStyleColors::Warning)
+						.ToolTipText(LOCTEXT("DuplicateNameWarning", "Another SubAssembly section in this schema would resolve to the same name. Set different Metadata Overrides or rename the section to differentiate them."))
+						.Visibility_Lambda([this]() { return HasDuplicateName() ? EVisibility::Visible : EVisibility::Collapsed; })
+				]
 
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
@@ -173,6 +186,48 @@ EVisibility FSubAssemblySection::GetLabelVisibility() const
 {
 	const bool bHasTemplateLabel = MovieSceneSubAssemblySection && MovieSceneSubAssemblySection->IsTemplateSection() && !MovieSceneSubAssemblySection->Label.IsNone();
 	return bHasTemplateLabel ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+bool FSubAssemblySection::HasDuplicateName() const
+{
+	if (!MovieSceneSubAssemblySection || !MovieSceneSubAssemblySection->IsTemplateSection())
+	{
+		return false;
+	}
+
+	UMovieScene* MovieScene = MovieSceneSubAssemblySection->GetTypedOuter<UMovieScene>();
+	if (!MovieScene)
+	{
+		return false;
+	}
+
+	// Cache the template name and overrides for this section, to compared against other sections in the MovieScene
+	const FString TemplateName = MovieSceneSubAssemblySection->GetSequenceName().ToString();
+	const TMap<FString, FString>& MetadataOverrides = MovieSceneSubAssemblySection->MetadataOverrides;
+
+	// Find any other template section with the same name template and equivalent metadata overrides
+	for (UMovieSceneSection* Section : MovieScene->GetAllSections())
+	{
+		UMovieSceneSubAssemblySection* OtherSection = Cast<UMovieSceneSubAssemblySection>(Section);
+		if (!OtherSection || OtherSection == MovieSceneSubAssemblySection || !OtherSection->IsTemplateSection())
+		{
+			continue;
+		}
+
+		// Warning is only valid if the sections share the same name
+		if (OtherSection->GetSequenceName().ToString() != TemplateName)
+		{
+			continue;
+		}
+
+		// If the names match and the metadata overrides are the same, then it is likely that these sections would end up with a naming conflict
+		if (OtherSection->MetadataOverrides.OrderIndependentCompareEqual(MetadataOverrides))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void FSubAssemblySection::CustomizePropertiesDetailsView(TSharedRef<IDetailsView> DetailsView, const FSequencerSectionPropertyDetailsViewCustomizationParams& InParams) const
