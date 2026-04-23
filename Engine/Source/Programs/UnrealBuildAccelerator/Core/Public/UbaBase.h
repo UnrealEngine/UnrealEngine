@@ -76,4 +76,4 @@ namespace uba
 	#define UBA_LIFETIMEBOUND
 #endif
 
-#define UBA_USE_PARKINGLOT 1
+#define UBA_USE_PARKINGLOT !PLATFORM_MAC
