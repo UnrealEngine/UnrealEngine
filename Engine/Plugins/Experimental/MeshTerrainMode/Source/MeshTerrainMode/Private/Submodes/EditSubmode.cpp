@@ -12,6 +12,9 @@ using namespace UE::MeshTerrain;
 FEditSubmode::FEditSubmode(const TSharedPtr<FModeToolkit>& InToolkit)
 : FSubmode(InToolkit)
 {
+	const FMeshTerrainModeToolkit* const ModeToolkit = static_cast<FMeshTerrainModeToolkit*>(Toolkit.Pin().Get());
+	const bool bShowExperimentalTools = ModeToolkit ? ModeToolkit->ExperimentalToolsEnabled() : false;
+
 	const FMeshTerrainModeManagerCommands& Commands = FMeshTerrainModeManagerCommands::Get();
 	const TArray<TSharedPtr<FUICommandInfo>> EditCommands =
 	{
@@ -22,14 +25,17 @@ FEditSubmode::FEditSubmode(const TSharedPtr<FModeToolkit>& InToolkit)
 		Commands.BeginMergeMegaMeshTool,
 		Commands.BeginResectionMeshTool
 	};
-	const TArray<TSharedPtr<FUICommandInfo>> GeneralCommands =
+	TArray<TSharedPtr<FUICommandInfo>> GeneralCommands =
 	{
-		Commands.BeginDuplicateMeshesTool,
 		Commands.BeginEditPivotTool,
 		Commands.BeginBakeTransformTool,
 		Commands.BeginAttributeEditorTool,
 		Commands.BeginMeshInspectorTool
 	};
+	if (bShowExperimentalTools)
+	{
+		GeneralCommands.Insert(Commands.BeginDuplicateMeshesTool, 0);
+	}
 	ToolPalettes.Emplace(LOCTEXT("EditPaletteLabel", "Edit"), EditCommands);
 	ToolPalettes.Emplace(LOCTEXT("GeneralPaletteLabel", "General"), GeneralCommands);
 	EnterSubmodeAction = GetStaticEnterSubmodeAction();
