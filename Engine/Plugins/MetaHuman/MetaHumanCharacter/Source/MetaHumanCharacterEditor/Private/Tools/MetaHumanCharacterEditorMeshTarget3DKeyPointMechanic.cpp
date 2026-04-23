@@ -1162,6 +1162,13 @@ bool UMeshTarget3DKeyPointMechanic::OnEndDrag(const FMetaHumanTargetHitResult& I
 			bCommitCommandChange = true;
 		}
 	}
+	// Handle deselection on empty click without modifiers
+	else if (!bCtrlToggledOnBeginDrag && !bShiftToggledOnBeginDrag &&
+	         InHitResult.HitMeshType == EHitMeshType::None && SelectedManipulator != INDEX_NONE)
+	{
+		// Clicked empty space without modifiers - deselect
+		DeselectAll();
+	}
 
 	if (bCommitCommandChange)
 	{

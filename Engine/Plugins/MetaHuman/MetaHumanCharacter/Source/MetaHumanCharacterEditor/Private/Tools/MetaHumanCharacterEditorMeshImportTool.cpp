@@ -1341,6 +1341,12 @@ FInputRayHit UMetaHumanCharacterEditorMeshImportTool::CanBeginClickDragSequence(
 	// viewport handle LMB for orbiting even when the cursor is over the mesh
 	if (!FSlateApplication::Get().GetModifierKeys().IsControlDown())
 	{
+		// If a keypoint is selected, claim input so we can deselect on empty click
+		if (KeyPointsMechanic3D && KeyPointsMechanic3D->GetSelectedManipulator() != INDEX_NONE)
+		{
+			return FInputRayHit(TNumericLimits<float>::Max());  // Claim with low priority
+		}
+
 		return FInputRayHit();
 	}
 
