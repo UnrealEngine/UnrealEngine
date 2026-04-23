@@ -24,6 +24,6 @@ namespace UE::Mutable::Private
 
 	Ptr<NodeSkeletalMeshMerge> GenerateMutableSkeletalMeshMerge(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext);
 	
-	Ptr<NodeSkeletalMeshModify> GenerateMutableSkeletalMeshModify(const UCONodeMutableSkeletalMeshModify* Node, FMutableGraphGenerationContext& GenerationContext);
+	Ptr<NodeSkeletalMeshModify> GenerateMutableSkeletalMeshModify(const UCONodeMutableSkeletalMeshModify& Node, FMutableGraphGenerationContext& GenerationContext);
 	
 }
