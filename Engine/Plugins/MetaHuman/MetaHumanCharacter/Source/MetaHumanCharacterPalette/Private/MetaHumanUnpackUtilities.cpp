@@ -72,9 +72,8 @@ bool TryMoveObjectToAssetPackage(TNotNull<UObject*> Object, FStringView NewAsset
 // Based on the implementation FPackageReferenceFinder and FImportExportCollector
 struct FObjectDependencyFinder : public FArchiveUObject
 {
-	FObjectDependencyFinder(TNotNull<const UObject*> InTopLevelAsset, const FTopLevelAssetPath& InTopLevelAssetPath)
-		: TopLevelAsset(InTopLevelAsset)
-		, TopLevelAssetPath(InTopLevelAssetPath)
+	FObjectDependencyFinder(TNotNull<const UObject*> InOwnerObject)
+		: OwnerObject(InOwnerObject)
 	{
 		// Skip transient references, as these won't be duplicated.
 		SetIsPersistent(true);
@@ -109,16 +108,11 @@ struct FObjectDependencyFinder : public FArchiveUObject
 
 	virtual FArchive& operator<<(FSoftObjectPath& Value) override
 	{
-		if (Value.GetAssetPath() == TopLevelAssetPath)
+		if (UObject* Obj = Value.TryLoad())
 		{
-			if (UObject* Obj = Value.TryLoad())
+			if (IsValidObject(Obj))
 			{
-				// Call IsValidObject even though Obj should be under the TopLevelAsset, in 
-				// case the load was redirected to another object.
-				if (IsValidObject(Obj))
-				{
-					References.Add(Obj);
-				}
+				References.Add(Obj);
 			}
 		}
 
@@ -128,35 +122,26 @@ struct FObjectDependencyFinder : public FArchiveUObject
 	bool IsValidObject(const UObject* InObject)
 	{
 		return InObject != nullptr
-			&& InObject->IsInOuter(TopLevelAsset);
+			&& InObject->IsInOuter(OwnerObject);
 	}
 
 	TArray<UObject*> References;
-	TNotNull<const UObject*> TopLevelAsset;
-	const FTopLevelAssetPath& TopLevelAssetPath;
+	TNotNull<const UObject*> OwnerObject;
 };
 
-// Shared implementation for GetDirectSubobjectsOfTopLevelAssetFromRoots and
-// GetAllSubobjectsOfTopLevelAssetFromRoots. The AddToResult callback controls
+// Shared implementation for GetDirectSubobjectsOfOwnerFromRoots and
+// GetAllSubobjectsOfOwnerFromRoots. The AddToResult callback controls
 // whether the outer chain is walked to find the direct subobject, or the
 // object is added as-is.
-TSet<UObject*> GetSubobjectsOfTopLevelAssetFromRootsImpl(
+//
+// OwnerObject does not need to be a top level asset.
+TSet<UObject*> GetSubobjectsOfOwnerFromRootsImpl(
 	const TArray<UObject*>& RootObjects,
-	TNotNull<const UObject*> TopLevelAsset,
+	TNotNull<const UObject*> OwnerObject,
 	bool bRecursive,
-	TFunctionRef<void(TSet<UObject*>& Result, UObject* Obj, TNotNull<const UObject*> TopLevelAsset)> AddToResult)
+	TFunctionRef<void(TSet<UObject*>& Result, UObject* Obj, TNotNull<const UObject*> OwnerObject)> AddToResult)
 {
 	TSet<UObject*> Result;
-
-	// TopLevelAsset should be an asset in a package, where the package is its direct outer
-	if (!TopLevelAsset->GetOuter()->IsA<UPackage>())
-	{
-		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Can't get subobjects of {TopLevelAsset}, as it's not a top level asset", TopLevelAsset->GetFullName());
-
-		return Result;
-	}
-
-	const FTopLevelAssetPath TopLevelAssetPath(TopLevelAsset);
 
 	// Initialize with the root object
 	TArray<UObject*> PendingRefs;
@@ -171,7 +156,7 @@ TSet<UObject*> GetSubobjectsOfTopLevelAssetFromRootsImpl(
 		UObject* Iter = PendingRefs.Pop();
 		RefsProcessed.Add(Iter);
 
-		FObjectDependencyFinder DependencyFinder(TopLevelAsset, TopLevelAssetPath);
+		FObjectDependencyFinder DependencyFinder(OwnerObject);
 		Iter->Serialize(DependencyFinder);
 		for (UObject* Obj : DependencyFinder.References)
 		{
@@ -182,7 +167,7 @@ TSet<UObject*> GetSubobjectsOfTopLevelAssetFromRootsImpl(
 					PendingRefs.Add(Obj);
 				}
 
-				AddToResult(Result, Obj, TopLevelAsset);
+				AddToResult(Result, Obj, OwnerObject);
 			}
 		}
 	}
@@ -192,15 +177,13 @@ TSet<UObject*> GetSubobjectsOfTopLevelAssetFromRootsImpl(
 
 } // namespace Private
 
-TSet<UObject*> GetDirectSubobjectsOfTopLevelAssetFromStruct(
+TSet<UObject*> GetDirectSubobjectsOfOwnerFromStruct(
 	TNotNull<const UScriptStruct*> StructType, 
 	TNotNull<const void*> StructMemory, 
-	TNotNull<const UObject*> TopLevelAsset, 
+	TNotNull<const UObject*> OwnerObject, 
 	bool bRecursive)
 {
-	const FTopLevelAssetPath TopLevelAssetPath(TopLevelAsset);
-
-	Private::FObjectDependencyFinder DependencyFinder(TopLevelAsset, TopLevelAssetPath);
+	Private::FObjectDependencyFinder DependencyFinder(OwnerObject);
 	
 	// Const cast needed because SerializeItem is non-const. 
 	//
@@ -211,7 +194,7 @@ TSet<UObject*> GetDirectSubobjectsOfTopLevelAssetFromStruct(
 
 	if (bRecursive)
 	{
-		return GetDirectSubobjectsOfTopLevelAssetFromRoots(DependencyFinder.References, TopLevelAsset, bRecursive);
+		return GetDirectSubobjectsOfOwnerFromRoots(DependencyFinder.References, OwnerObject, bRecursive);
 	}
 
 	TSet<UObject*> Result;
@@ -222,7 +205,7 @@ TSet<UObject*> GetDirectSubobjectsOfTopLevelAssetFromStruct(
 	{
 		check(Obj);
 		
-		if (Obj->GetOuter() == TopLevelAsset)
+		if (Obj->GetOuter() == OwnerObject)
 		{
 			Result.Add(Obj);
 		}
@@ -231,73 +214,54 @@ TSet<UObject*> GetDirectSubobjectsOfTopLevelAssetFromStruct(
 	return Result;
 }
 
-TSet<UObject*> GetDirectSubobjectsOfTopLevelAssetFromRoots(const TArray<UObject*>& RootObjects, TNotNull<const UObject*> TopLevelAsset, bool bRecursive)
+TSet<UObject*> GetDirectSubobjectsOfOwnerFromRoots(const TArray<UObject*>& RootObjects, TNotNull<const UObject*> OwnerObject, bool bRecursive)
 {
-	return Private::GetSubobjectsOfTopLevelAssetFromRootsImpl(RootObjects, TopLevelAsset, bRecursive,
-		[](TSet<UObject*>& Result, UObject* Obj, TNotNull<const UObject*> TopLevelAsset)
+	return Private::GetSubobjectsOfOwnerFromRootsImpl(RootObjects, OwnerObject, bRecursive,
+		[](TSet<UObject*>& Result, UObject* Obj, TNotNull<const UObject*> OwnerObject)
 		{
-			UObject* DirectSubobjectOfAsset = Obj;
-			// Walk up the outer chain to find the object that is the direct subobject of TopLevelAsset
-			while (DirectSubobjectOfAsset && DirectSubobjectOfAsset->GetOuter() != TopLevelAsset)
+			UObject* DirectSubobjectOfOwner = Obj;
+			// Walk up the outer chain to find the object that is the direct subobject of OwnerObject
+			while (DirectSubobjectOfOwner && DirectSubobjectOfOwner->GetOuter() != OwnerObject)
 			{
-				DirectSubobjectOfAsset = DirectSubobjectOfAsset->GetOuter();
+				DirectSubobjectOfOwner = DirectSubobjectOfOwner->GetOuter();
 			}
 
-			if (DirectSubobjectOfAsset)
+			if (DirectSubobjectOfOwner)
 			{
-				Result.Add(DirectSubobjectOfAsset);
+				Result.Add(DirectSubobjectOfOwner);
 			}
 		});
 }
 
-TSet<UObject*> GetAllSubobjectsOfTopLevelAssetFromRoots(const TArray<UObject*>& RootObjects, TNotNull<const UObject*> TopLevelAsset, bool bRecursive)
+TSet<UObject*> GetAllSubobjectsOfOwnerFromRoots(const TArray<UObject*>& RootObjects, TNotNull<const UObject*> OwnerObject, bool bRecursive)
 {
-	return Private::GetSubobjectsOfTopLevelAssetFromRootsImpl(RootObjects, TopLevelAsset, bRecursive,
-		[](TSet<UObject*>& Result, UObject* Obj, TNotNull<const UObject*> TopLevelAsset)
+	return Private::GetSubobjectsOfOwnerFromRootsImpl(RootObjects, OwnerObject, bRecursive,
+		[](TSet<UObject*>& Result, UObject* Obj, TNotNull<const UObject*> OwnerObject)
 		{
 			Result.Add(Obj);
 		});
 }
 
-TSet<UObject*> GetUnreferencedObjectsInPackage(TNotNull<const UObject*> TopLevelAsset)
+void MarkUnreferencedSubobjectsAsTransient(TNotNull<UObject*> OwnerObject)
 {
-	TSet<UObject*> Result;
+	UObject* Owner = OwnerObject;
 
-	// TopLevelAsset should be an asset in a package, where the package is its direct outer
-	if (!TopLevelAsset->GetOuter()->IsA<UPackage>())
+	// Collect all objects in OwnerObject's outer chain (i.e. all nested subobjects at any depth).
+	// This doesn't include OwnerObject itself.
+	TSet<UObject*> AllSubobjects;
+	ForEachObjectWithOuter(Owner, [&AllSubobjects](UObject* Object)
 	{
-		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Can't get unreferenced objects for {TopLevelAsset}, as it's not a top level asset", TopLevelAsset->GetFullName());
-
-		return Result;
-	}
-
-	UPackage* Package = TopLevelAsset->GetPackage();
-
-	// Collect all objects in the package (excluding the package itself and the top level asset)
-	TSet<UObject*> AllObjectsInPackage;
-	ForEachObjectWithPackage(Package, [&AllObjectsInPackage, TopLevelAsset](UObject* Object)
-	{
-		if (Object != TopLevelAsset)
-		{
-			AllObjectsInPackage.Add(Object);
-		}
-		return true;
+		AllSubobjects.Add(Object);
 	}, EGetObjectsFlags::IncludeNestedObjects);
 
-	// Find all objects referenced from the top level asset
+	// Find all objects referenced, directly or indirectly, from OwnerObject itself.
 	TArray<UObject*> Roots;
-	Roots.Add(const_cast<UObject*>(static_cast<const UObject*>(TopLevelAsset)));
-	TSet<UObject*> ReferencedObjects = GetAllSubobjectsOfTopLevelAssetFromRoots(Roots, TopLevelAsset, /*bRecursive=*/ true);
+	Roots.Add(Owner);
+	const TSet<UObject*> ReferencedObjects = GetAllSubobjectsOfOwnerFromRoots(Roots, OwnerObject, /*bRecursive=*/ true);
 
-	// Return the objects in the package that are not referenced from the top level asset
-	Result = AllObjectsInPackage.Difference(ReferencedObjects);
-
-	return Result;
-}
-
-void MarkUnreferencedObjectsInPackageAsTransient(TNotNull<const UObject*> TopLevelAsset)
-{
-	TSet<UObject*> UnreferencedObjects = GetUnreferencedObjectsInPackage(TopLevelAsset);
+	// Anything nested under OwnerObject but not referenced from it is orphaned and shouldn't
+	// be saved with the package.
+	const TSet<UObject*> UnreferencedObjects = AllSubobjects.Difference(ReferencedObjects);
 
 	for (UObject* Object : UnreferencedObjects)
 	{
