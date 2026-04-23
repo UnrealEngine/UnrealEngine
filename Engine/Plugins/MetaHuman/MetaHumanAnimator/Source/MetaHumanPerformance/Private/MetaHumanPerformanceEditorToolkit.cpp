@@ -2127,6 +2127,18 @@ void FMetaHumanPerformanceEditorToolkit::HandleExportAnimationClicked()
 
 	UMetaHumanPerformanceExportAnimationSettings* ExportSettings = UMetaHumanPerformanceExportUtils::GetExportAnimationSequenceSettings(Performance);
 	ExportSettings->bShowExportDialog = true;
+	
+	// The body driver actor is created by the body tracker plugin inside the transient package
+	// (see MakeBodyDriverActor), so it can't be discovered from UMetaHumanPerformance alone.
+	// The toolkit is currently the only code path with a live reference, so we populate the
+	// export settings here rather than inside GetExportAnimationSequenceSettings.
+	//
+	// TODO: Expose the solved body mesh on UMetaHumanPerformance (mirror of GetHeadMesh) so
+	// scripted/headless exports don't need to go through the toolkit.
+	if (BodyDriverActor && BodyDriverActor->MHSkeletalMeshSizedBare)
+	{
+		ExportSettings->SourceSkeletalMesh = BodyDriverActor->MHSkeletalMeshSizedBare;
+	}
 
 	UMetaHumanPerformanceExportUtils::ExportAnimationSequence(Performance, ExportSettings);
 

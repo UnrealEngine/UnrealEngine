@@ -82,6 +82,11 @@
 #include "SequencerUtilities.h"
 #include "ImageSequenceTimecodeUtils.h"
 
+#include "Retargeter/IKRetargeter.h"
+#include "Retargeter/IKRetargetProcessor.h"
+#include "FileHelpers.h"
+#include "MetaHumanBodyAnimRetargeter.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanPerformanceExportUtils)
 
 #define LOCTEXT_NAMESPACE "MetaHumanPerformanceExportUtils"
@@ -364,6 +369,14 @@ public:
 
 	bool CanExport() const
 	{
+		if (UMetaHumanPerformanceExportAnimationSettings* ExportAnimationSettings = Cast<UMetaHumanPerformanceExportAnimationSettings>(SettingsObject))
+		{
+			if (!ExportAnimationSettings->bExportBody && !ExportAnimationSettings->bExportFace)
+			{
+				return false;
+			}
+		}
+
 		return !ConditionalCreate.IsBound() || ConditionalCreate.Get();
 	}
 
@@ -374,25 +387,40 @@ public:
 			TArray<FString> MissingCurves;
 			if (!ExportAnimationSettings->IsTargetSkeletonCompatible(AnimationCurves, MissingCurves))
 			{
-				FString MissingCurvesString;
-				for (const FString& Curve : MissingCurves)
+				if (ExportAnimationSettings->bExportBody && ExportAnimationSettings->bExportFace)
 				{
-					MissingCurvesString += Curve + TEXT("\n");
+					MissingCurves.RemoveAll([](const FString& InMissingCurveName)
+					{
+						return InMissingCurveName.Contains(TEXT("CTRL_expressions_"));
+					});
 				}
 
-				FSuppressableWarningDialog::FSetupInfo Info(
-					FText::Format(LOCTEXT("IncompatibleSkeletonsMessage", "The Animation Sequence that will be exported may not work with the selected target Skeleton due to the following missing curves:\n\n"
-																		  "{0}"
-																		  "\nDo you want to continue ?"), { FText::FromString(MissingCurvesString) }),
-					LOCTEXT("IncompatibleSkeletonsTitle", "Target Skeleton may be incompatible"),
-					TEXT("SuppressIncompatibleSkeletons"));
-				Info.ConfirmText = LOCTEXT("ShouldContinue_ConfirmText", "Yes");
-				Info.CancelText = LOCTEXT("ShouldContinue_CancelText", "No");
+				if (!MissingCurves.IsEmpty())
+				{
+					FString MissingCurvesString;
+					for (const FString& Curve : MissingCurves)
+					{
+						MissingCurvesString += Curve + TEXT("\n");
+					}
 
-				FSuppressableWarningDialog ShouldContinueWithExport{ Info };
-				FSuppressableWarningDialog::EResult UserInput = ShouldContinueWithExport.ShowModal();
+					FSuppressableWarningDialog::FSetupInfo Info(
+						FText::Format(LOCTEXT("IncompatibleSkeletonsMessage", "The Animation Sequence that will be exported may not work with the selected target Skeleton due to the following missing curves:\n\n"
+											  "{0}"
+											  "\nDo you want to continue ?"), { FText::FromString(MissingCurvesString) }),
+						LOCTEXT("IncompatibleSkeletonsTitle", "Target Skeleton may be incompatible"),
+						TEXT("SuppressIncompatibleSkeletons"));
+					Info.ConfirmText = LOCTEXT("ShouldContinue_ConfirmText", "Yes");
+					Info.CancelText = LOCTEXT("ShouldContinue_CancelText", "No");
 
-				if (UserInput == FSuppressableWarningDialog::Confirm || UserInput == FSuppressableWarningDialog::Suppressed)
+					FSuppressableWarningDialog ShouldContinueWithExport { Info };
+					FSuppressableWarningDialog::EResult UserInput = ShouldContinueWithExport.ShowModal();
+
+					if (UserInput == FSuppressableWarningDialog::Confirm || UserInput == FSuppressableWarningDialog::Suppressed)
+					{
+						bExportClicked = true;
+					}
+				}
+				else
 				{
 					bExportClicked = true;
 				}
@@ -465,6 +493,14 @@ public:
 		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformanceExportLevelSequenceSettings, bApplyLensDistortion))
 		{
 			return !UMetaHumanPerformanceExportUtils::CanExportLensDistortion(Performance);
+		}
+		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformanceExportAnimationSettings, bExportFace))
+		{
+			return !UMetaHumanPerformanceExportUtils::CanExportFaceAnimation(Performance);
+		} 
+		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformanceExportAnimationSettings, bExportBody))
+		{
+			return !UMetaHumanPerformanceExportUtils::CanExportBodyAnimation(Performance);
 		}
 
 		return false;
@@ -551,6 +587,11 @@ bool UMetaHumanPerformanceExportAnimationSettings::IsTargetSkeletonCompatible(co
 	return true;
 }
 
+bool UMetaHumanPerformanceExportAnimationSettings::IsBodyTrackerEnabled() const
+{
+	return IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
+}
+
 /////////////////////////////////////////////////////
 // UMetaHumanPerformanceExportUtils
 
@@ -566,6 +607,8 @@ UMetaHumanPerformanceExportAnimationSettings* UMetaHumanPerformanceExportUtils::
 	ExportAnimationSettings->bFortniteCompatibility = true;
 	ExportAnimationSettings->ExportRange = EPerformanceExportRange::ProcessingRange;
 	ExportAnimationSettings->bEnableHeadMovement = CanExportHeadMovement(InPerformance) && InPerformance->HeadMovementMode != EPerformanceHeadMovementMode::Disabled;
+	ExportAnimationSettings->bExportFace = CanExportFaceAnimation(InPerformance);
+	ExportAnimationSettings->bExportBody = CanExportBodyAnimation(InPerformance);
 
 	// Try to use a MetaHuman as sensible default target skeleton to use when exporting the animation sequence.
 	// If not present, force the user to manually select.
@@ -685,6 +728,40 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 
 	if (NewAnimSequence != nullptr)
 	{
+		InExportSettings->PackagePath = FPackageName::GetLongPackagePath(NewAnimSequence->GetOutermost()->GetName());
+		InExportSettings->AssetName = NewAnimSequence->GetName();
+
+		if (InExportSettings->bExportBody && InExportSettings->ExportBodyAnimationType == EPerformanceExportBodyAnimationType::ActorCompatible)
+		{
+			if (!InExportSettings->SourceSkeletalMesh)
+			{
+				UE_LOGF(LogMetaHumanPerformance, Error, 
+						"Cannot export ActorCompatible body animation: SourceSkeletalMesh is null. "
+						"Populate InExportSettings->SourceSkeletalMesh before calling ExportAnimationSequence "
+						"(the editor toolkit does this automatically from the body tracker actor).");
+				return nullptr;
+			}
+
+			FString SourceSkelMeshName = InExportSettings->AssetName;
+			SourceSkelMeshName.RemoveFromStart(TEXT("AS_"));
+			SourceSkelMeshName = TEXT("SK_") + SourceSkelMeshName;
+
+			UPackage* Package = CreatePackage(*(InExportSettings->PackagePath + TEXT("/") + SourceSkelMeshName));
+
+			USkeletalMesh* SourceSkeletalMeshCopy = DuplicateObject<USkeletalMesh>(InExportSettings->SourceSkeletalMesh, Package, *SourceSkelMeshName);
+			SourceSkeletalMeshCopy->SetFlags(RF_Public | RF_Standalone);
+			SourceSkeletalMeshCopy->Modify();
+
+			SourceSkeletalMeshCopy->MarkPackageDirty();
+
+			if (InExportSettings->bAutoSaveAnimSequence)
+			{
+				UEditorLoadingAndSavingUtils::SavePackages({ Package }, false);
+			}
+
+			InExportSettings->TargetSkeletonOrSkeletalMesh = SourceSkeletalMeshCopy;
+		}
+
 		USkeletalMesh* TargetSkeletalMesh = Cast<USkeletalMesh>(InExportSettings->TargetSkeletonOrSkeletalMesh);
 		USkeleton* TargetSkeleton = InExportSettings->GetTargetSkeleton();
 
@@ -2178,197 +2255,249 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 		TMap<FAnimationCurveIdentifier, TArray<FRichCurveKey>> AnimationCurveKeys;
 
 		// Add animation curves
-		TSet<FString> AddedCurves;
-		for (int32 FrameIndex = ExportFrameRange.GetLowerBoundValue().Value; FrameIndex < ExportFrameRange.GetUpperBoundValue().Value; ++FrameIndex, ++TimecodeFrame)
+		if (InExportSettings->bExportFace)
 		{
-			const ERichCurveInterpMode CurveInterpolation = InPerformance->GetExcludedFrame(FrameIndex + 1) == EFrameRangeType::None ? InExportSettings->CurveInterpolation.GetValue() : ERichCurveInterpMode::RCIM_Linear;
-
-			RecordAnimationTask.EnterProgressFrame();
-
-			const float FrameTime = (FrameIndex - ExportFrameRange.GetLowerBoundValue().Value) / FrameRate.AsDecimal();
-
-			FTimecode Timecode = FTimecode::FromFrameNumber(TimecodeFrame, TimecodeRate);
-
-			AnimationController.SetAttributeKey(TimecodeAttributeIdentifiers[0], FrameTime, &Timecode.Hours, IntScriptStruct, bShouldTransact);
-			AnimationController.SetAttributeKey(TimecodeAttributeIdentifiers[1], FrameTime, &Timecode.Minutes, IntScriptStruct, bShouldTransact);
-			AnimationController.SetAttributeKey(TimecodeAttributeIdentifiers[2], FrameTime, &Timecode.Seconds, IntScriptStruct, bShouldTransact);
-			AnimationController.SetAttributeKey(TimecodeAttributeIdentifiers[3], FrameTime, &Timecode.Frames, IntScriptStruct, bShouldTransact);
-			AnimationController.SetAttributeKey(TimecodeAttributeIdentifiers[4], FrameTime, &TimecodeRateDecimal, FloatScriptStruct, bShouldTransact);
-
-			FFrameAnimationData FrameAnimData = InPerformance->AnimationData[FrameIndex - InPerformance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value];
-			if (!FrameAnimData.ContainsData(EFrameAnimationDataType::Face))
+			TSet<FString> AddedCurves;
+			for (int32 FrameIndex = ExportFrameRange.GetLowerBoundValue().Value; FrameIndex < ExportFrameRange.GetUpperBoundValue().Value; ++FrameIndex, ++TimecodeFrame)
 			{
-				continue;
-			}
+				const ERichCurveInterpMode CurveInterpolation = InPerformance->GetExcludedFrame(FrameIndex + 1) == EFrameRangeType::None ? InExportSettings->CurveInterpolation.GetValue() : ERichCurveInterpMode::RCIM_Linear;
 
-			if (!ApplyNeutralPoseCalibration(InPerformance, FrameIndex, FrameAnimData))
-			{
-				return false;
-			}
+				RecordAnimationTask.EnterProgressFrame();
 
-			for (const TPair<FString, float>& Sample : FrameAnimData.AnimationData)
-			{
-				FName SampleCurveName{ Sample.Key };
+				const float FrameTime = (FrameIndex - ExportFrameRange.GetLowerBoundValue().Value) / FrameRate.AsDecimal();
 
-				const FAnimationCurveIdentifier CurveId{ SampleCurveName, ERawCurveTrackTypes::RCT_Float };
+				FTimecode Timecode = FTimecode::FromFrameNumber(TimecodeFrame, TimecodeRate);
 
-				if (!AddedCurves.Contains(Sample.Key))
+				AnimationController.SetAttributeKey(TimecodeAttributeIdentifiers[0], FrameTime, &Timecode.Hours, IntScriptStruct, bShouldTransact);
+				AnimationController.SetAttributeKey(TimecodeAttributeIdentifiers[1], FrameTime, &Timecode.Minutes, IntScriptStruct, bShouldTransact);
+				AnimationController.SetAttributeKey(TimecodeAttributeIdentifiers[2], FrameTime, &Timecode.Seconds, IntScriptStruct, bShouldTransact);
+				AnimationController.SetAttributeKey(TimecodeAttributeIdentifiers[3], FrameTime, &Timecode.Frames, IntScriptStruct, bShouldTransact);
+				AnimationController.SetAttributeKey(TimecodeAttributeIdentifiers[4], FrameTime, &TimecodeRateDecimal, FloatScriptStruct, bShouldTransact);
+
+				FFrameAnimationData FrameAnimData = InPerformance->AnimationData[FrameIndex - InPerformance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value];
+				if (!FrameAnimData.ContainsData(EFrameAnimationDataType::Face))
 				{
-					if (!AnimationController.AddCurve(CurveId, AACF_Editable, bShouldTransact))
-					{
-						UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to add animation curve '%ls' into '%ls'", *Sample.Key, *AnimSequence->GetName());
-						continue;
-					}
-
-					AddedCurves.Add(Sample.Key);
+					continue;
 				}
 
-				AnimationCurveKeys.FindOrAdd(CurveId).Add(FRichCurveKey{ FrameTime, Sample.Value, 0, 0, CurveInterpolation });
+				if (!ApplyNeutralPoseCalibration(InPerformance, FrameIndex, FrameAnimData))
+				{
+					AnimationController.CloseBracket(bShouldTransact);
+
+					return false;
+				}
+
+				for (const TPair<FString, float>& Sample : FrameAnimData.AnimationData)
+				{
+					FName SampleCurveName { Sample.Key };
+
+					const FAnimationCurveIdentifier CurveId { SampleCurveName, ERawCurveTrackTypes::RCT_Float };
+
+					if (!AddedCurves.Contains(Sample.Key))
+					{
+						if (!AnimationController.AddCurve(CurveId, AACF_Editable, bShouldTransact))
+						{
+							UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to add animation curve '%ls' into '%ls'", *Sample.Key, *AnimSequence->GetName());
+							continue;
+						}
+
+						AddedCurves.Add(Sample.Key);
+					}
+
+					AnimationCurveKeys.FindOrAdd(CurveId).Add(FRichCurveKey { FrameTime, Sample.Value, 0, 0, CurveInterpolation });
+				}
+
+				// Always export the head movement curves but disable the switch that triggers the movement if the user request to do so
+
+				FTransform HeadPose;
+
+				if (InPerformance->InputType == EDataInputType::Audio && !InPerformance->bRealtimeAudio)
+				{
+					HeadPose = InPerformance->AudioDrivenHeadPoseTransformInverse(FrameAnimData.Pose);
+				}
+				else
+				{
+					// Apply the pose offset to the Pose of the current animation frame
+					FTransform RootTransform = FrameAnimData.Pose;
+
+					// Make the head pose relative to the neutral frame head pose so we get a delta transform
+					// that can be used for the head control curves in Control Rig
+					RootTransform.SetToRelativeTransform(ReferenceFrameRootPose);
+
+					// Finally make animation pose relative to the head bone
+					HeadPose = HeadBoneInitialTransform * RootTransform * HeadBoneInitialTransformInverse;
+				}
+
+				// Retrieve the names of all the curves in the skeleton
+				TArray<FName> SkeletonCurveNames;
+				AnimSequence->GetSkeleton()->GetCurveMetaDataNames(SkeletonCurveNames);
+				const bool bHasHeadYawCurve = SkeletonCurveNames.Contains(HeadYawCurveName);
+
+				// Store which curves exist in the skeleton in temp booleans
+				const bool bHasHeadPitchCurve = SkeletonCurveNames.Contains(HeadPitchCurveName);
+				const bool bHasHeadRollCurve = SkeletonCurveNames.Contains(HeadRollCurveName);
+				const bool bHasHeadLocationXCurve = SkeletonCurveNames.Contains(HeadTranslationXCurveName);
+				const bool bHasHeadLocationYCurve = SkeletonCurveNames.Contains(HeadTranslationYCurveName);
+				const bool bHasHeadLocationZCurve = SkeletonCurveNames.Contains(HeadTranslationZCurveName);
+				const bool bHasHeadIKControlSwitchCurve = SkeletonCurveNames.Contains(HeadIKCurveSwitchName);
+
+				const FAnimationCurveIdentifier HeadYawCurveId { HeadYawCurveName, ERawCurveTrackTypes::RCT_Float };
+				const FAnimationCurveIdentifier HeadPitchCurveId { HeadPitchCurveName, ERawCurveTrackTypes::RCT_Float };
+				const FAnimationCurveIdentifier HeadRollCurveId { HeadRollCurveName, ERawCurveTrackTypes::RCT_Float };
+				const FAnimationCurveIdentifier HeadLocationXCurveId { HeadTranslationXCurveName, ERawCurveTrackTypes::RCT_Float };
+				const FAnimationCurveIdentifier HeadLocationYCurveId { HeadTranslationYCurveName, ERawCurveTrackTypes::RCT_Float };
+				const FAnimationCurveIdentifier HeadLocationZCurveId { HeadTranslationZCurveName, ERawCurveTrackTypes::RCT_Float };
+				const FAnimationCurveIdentifier HeadIKControlCurveId { HeadIKCurveSwitchName, ERawCurveTrackTypes::RCT_Float };
+
+				if (!AddedCurves.Contains(HeadYawCurveName.ToString()) && bHasHeadYawCurve)
+				{
+					AddedCurves.Add(HeadYawCurveName.ToString());
+					AnimationController.AddCurve(HeadYawCurveId, AACF_Editable, bShouldTransact);
+				}
+				if (!AddedCurves.Contains(HeadPitchCurveName.ToString()) && bHasHeadPitchCurve)
+				{
+					AddedCurves.Add(HeadPitchCurveName.ToString());
+					AnimationController.AddCurve(HeadPitchCurveId, AACF_Editable, bShouldTransact);
+				}
+				if (!AddedCurves.Contains(HeadRollCurveName.ToString()) && bHasHeadRollCurve)
+				{
+					AddedCurves.Add(HeadRollCurveName.ToString());
+					AnimationController.AddCurve(HeadRollCurveId, AACF_Editable, bShouldTransact);
+				}
+				if (!AddedCurves.Contains(HeadTranslationXCurveName.ToString()) && bHasHeadLocationXCurve)
+				{
+					AddedCurves.Add(HeadTranslationXCurveName.ToString());
+					AnimationController.AddCurve(HeadLocationXCurveId, AACF_Editable, bShouldTransact);
+				}
+				if (!AddedCurves.Contains(HeadTranslationYCurveName.ToString()) && bHasHeadLocationYCurve)
+				{
+					AddedCurves.Add(HeadTranslationYCurveName.ToString());
+					AnimationController.AddCurve(HeadLocationYCurveId, AACF_Editable, bShouldTransact);
+				}
+				if (!AddedCurves.Contains(HeadTranslationZCurveName.ToString()) && bHasHeadLocationZCurve)
+				{
+					AddedCurves.Add(HeadTranslationZCurveName.ToString());
+					AnimationController.AddCurve(HeadLocationZCurveId, AACF_Editable, bShouldTransact);
+				}
+				if (!AddedCurves.Contains(HeadIKCurveSwitchName.ToString()) && bHasHeadIKControlSwitchCurve)
+				{
+					AddedCurves.Add(HeadIKCurveSwitchName.ToString());
+					AnimationController.AddCurve(HeadIKControlCurveId, AACF_Editable, bShouldTransact);
+				}
+
+				if (bHasHeadYawCurve && bHasHeadPitchCurve && bHasHeadRollCurve)
+				{
+					AnimationCurveKeys.FindOrAdd(HeadYawCurveId).Add(FRichCurveKey(FrameTime, HeadPose.Rotator().Yaw, 0, 0, CurveInterpolation));
+					AnimationCurveKeys.FindOrAdd(HeadPitchCurveId).Add(FRichCurveKey(FrameTime, HeadPose.Rotator().Pitch, 0, 0, CurveInterpolation));
+					AnimationCurveKeys.FindOrAdd(HeadRollCurveId).Add(FRichCurveKey(FrameTime, HeadPose.Rotator().Roll, 0, 0, CurveInterpolation));
+				}
+
+				if (bHasHeadLocationXCurve && bHasHeadLocationYCurve && bHasHeadLocationZCurve)
+				{
+					AnimationCurveKeys.FindOrAdd(HeadLocationXCurveId).Add(FRichCurveKey(FrameTime, HeadPose.GetLocation().X, 0, 0, CurveInterpolation));
+					AnimationCurveKeys.FindOrAdd(HeadLocationYCurveId).Add(FRichCurveKey(FrameTime, HeadPose.GetLocation().Y, 0, 0, CurveInterpolation));
+					AnimationCurveKeys.FindOrAdd(HeadLocationZCurveId).Add(FRichCurveKey(FrameTime, HeadPose.GetLocation().Z, 0, 0, CurveInterpolation));
+				}
+
+				if (bHasHeadIKControlSwitchCurve)
+				{
+					bool bExportHeadMovement = InExportSettings->bEnableHeadMovement && CanExportHeadMovement(InPerformance);
+					AnimationCurveKeys.FindOrAdd(HeadIKControlCurveId).Add(FRichCurveKey(FrameTime, bExportHeadMovement ? 1.0f : 0.0f, 0, 0, CurveInterpolation));
+				}
 			}
 
-			// Always export the head movement curves but disable the switch that triggers the movement if the user request to do so
-
-			FTransform HeadPose;
-
-			if (InPerformance->InputType == EDataInputType::Audio && !InPerformance->bRealtimeAudio)
+			for (TPair<FAnimationCurveIdentifier, TArray<FRichCurveKey>>& CurveKeysPair : AnimationCurveKeys)
 			{
-				HeadPose = InPerformance->AudioDrivenHeadPoseTransformInverse(FrameAnimData.Pose);
+				AnimationController.SetCurveKeys(CurveKeysPair.Key, CurveKeysPair.Value, bShouldTransact);
 			}
-			else
-			{
-				// Apply the pose offset to the Pose of the current animation frame
-				FTransform RootTransform = FrameAnimData.Pose;
-
-				// Make the head pose relative to the neutral frame head pose so we get a delta transform
-				// that can be used for the head control curves in Control Rig
-				RootTransform.SetToRelativeTransform(ReferenceFrameRootPose);
-
-				// Finally make animation pose relative to the head bone
-				HeadPose = HeadBoneInitialTransform * RootTransform * HeadBoneInitialTransformInverse;
-			}
-
-			// Retrieve the names of all the curves in the skeleton
-			TArray<FName> SkeletonCurveNames;
-			AnimSequence->GetSkeleton()->GetCurveMetaDataNames(SkeletonCurveNames);
-			const bool bHasHeadYawCurve = SkeletonCurveNames.Contains(HeadYawCurveName);
-
-			// Store which curves exist in the skeleton in temp booleans
-			const bool bHasHeadPitchCurve = SkeletonCurveNames.Contains(HeadPitchCurveName);
-			const bool bHasHeadRollCurve = SkeletonCurveNames.Contains(HeadRollCurveName);
-			const bool bHasHeadLocationXCurve = SkeletonCurveNames.Contains(HeadTranslationXCurveName);
-			const bool bHasHeadLocationYCurve = SkeletonCurveNames.Contains(HeadTranslationYCurveName);
-			const bool bHasHeadLocationZCurve = SkeletonCurveNames.Contains(HeadTranslationZCurveName);
-			const bool bHasHeadIKControlSwitchCurve = SkeletonCurveNames.Contains(HeadIKCurveSwitchName);
-
-			const FAnimationCurveIdentifier HeadYawCurveId{ HeadYawCurveName, ERawCurveTrackTypes::RCT_Float };
-			const FAnimationCurveIdentifier HeadPitchCurveId{ HeadPitchCurveName, ERawCurveTrackTypes::RCT_Float };
-			const FAnimationCurveIdentifier HeadRollCurveId{ HeadRollCurveName, ERawCurveTrackTypes::RCT_Float };
-			const FAnimationCurveIdentifier HeadLocationXCurveId{ HeadTranslationXCurveName, ERawCurveTrackTypes::RCT_Float };
-			const FAnimationCurveIdentifier HeadLocationYCurveId{ HeadTranslationYCurveName, ERawCurveTrackTypes::RCT_Float };
-			const FAnimationCurveIdentifier HeadLocationZCurveId{ HeadTranslationZCurveName, ERawCurveTrackTypes::RCT_Float };
-			const FAnimationCurveIdentifier HeadIKControlCurveId{ HeadIKCurveSwitchName, ERawCurveTrackTypes::RCT_Float };
-
-			if (!AddedCurves.Contains(HeadYawCurveName.ToString()) && bHasHeadYawCurve)
-			{
-				AddedCurves.Add(HeadYawCurveName.ToString());
-				AnimationController.AddCurve(HeadYawCurveId, AACF_Editable, bShouldTransact);
-			}
-			if (!AddedCurves.Contains(HeadPitchCurveName.ToString()) && bHasHeadPitchCurve)
-			{
-				AddedCurves.Add(HeadPitchCurveName.ToString());
-				AnimationController.AddCurve(HeadPitchCurveId, AACF_Editable, bShouldTransact);
-			}
-			if (!AddedCurves.Contains(HeadRollCurveName.ToString()) && bHasHeadRollCurve)
-			{
-				AddedCurves.Add(HeadRollCurveName.ToString());
-				AnimationController.AddCurve(HeadRollCurveId, AACF_Editable, bShouldTransact);
-			}
-			if (!AddedCurves.Contains(HeadTranslationXCurveName.ToString()) && bHasHeadLocationXCurve)
-			{
-				AddedCurves.Add(HeadTranslationXCurveName.ToString());
-				AnimationController.AddCurve(HeadLocationXCurveId, AACF_Editable, bShouldTransact);
-			}
-			if (!AddedCurves.Contains(HeadTranslationYCurveName.ToString()) && bHasHeadLocationYCurve)
-			{
-				AddedCurves.Add(HeadTranslationYCurveName.ToString());
-				AnimationController.AddCurve(HeadLocationYCurveId, AACF_Editable, bShouldTransact);
-			}
-			if (!AddedCurves.Contains(HeadTranslationZCurveName.ToString()) && bHasHeadLocationZCurve)
-			{
-				AddedCurves.Add(HeadTranslationZCurveName.ToString());
-				AnimationController.AddCurve(HeadLocationZCurveId, AACF_Editable, bShouldTransact);
-			}
-			if (!AddedCurves.Contains(HeadIKCurveSwitchName.ToString()) && bHasHeadIKControlSwitchCurve)
-			{
-				AddedCurves.Add(HeadIKCurveSwitchName.ToString());
-				AnimationController.AddCurve(HeadIKControlCurveId, AACF_Editable, bShouldTransact);
-			}
-
-			if (bHasHeadYawCurve && bHasHeadPitchCurve && bHasHeadRollCurve)
-			{
-				AnimationCurveKeys.FindOrAdd(HeadYawCurveId).Add(FRichCurveKey(FrameTime, HeadPose.Rotator().Yaw, 0, 0, CurveInterpolation));
-				AnimationCurveKeys.FindOrAdd(HeadPitchCurveId).Add(FRichCurveKey(FrameTime, HeadPose.Rotator().Pitch, 0, 0, CurveInterpolation));
-				AnimationCurveKeys.FindOrAdd(HeadRollCurveId).Add(FRichCurveKey(FrameTime, HeadPose.Rotator().Roll, 0, 0, CurveInterpolation));
-			}
-
-			if (bHasHeadLocationXCurve && bHasHeadLocationYCurve && bHasHeadLocationZCurve)
-			{
-				AnimationCurveKeys.FindOrAdd(HeadLocationXCurveId).Add(FRichCurveKey(FrameTime, HeadPose.GetLocation().X, 0, 0, CurveInterpolation));
-				AnimationCurveKeys.FindOrAdd(HeadLocationYCurveId).Add(FRichCurveKey(FrameTime, HeadPose.GetLocation().Y, 0, 0, CurveInterpolation));
-				AnimationCurveKeys.FindOrAdd(HeadLocationZCurveId).Add(FRichCurveKey(FrameTime, HeadPose.GetLocation().Z, 0, 0, CurveInterpolation));
-			}
-
-			if (bHasHeadIKControlSwitchCurve)
-			{
-				bool bExportHeadMovement = InExportSettings->bEnableHeadMovement && CanExportHeadMovement(InPerformance);
-				AnimationCurveKeys.FindOrAdd(HeadIKControlCurveId).Add(FRichCurveKey(FrameTime, bExportHeadMovement ? 1.0f : 0.0f, 0, 0, CurveInterpolation));
-			}
-		}
-
-		for (TPair<FAnimationCurveIdentifier, TArray<FRichCurveKey>>& CurveKeysPair : AnimationCurveKeys)
-		{
-			AnimationController.SetCurveKeys(CurveKeysPair.Key, CurveKeysPair.Value, bShouldTransact);
 		}
 
 		// Flush the bone tracks that were unnecessarily added to avoid animation mismatch for meshes with different ref poses
 		AnimationController.RemoveAllBoneTracks(bShouldTransact);
 		// Add the root bone track back to avoid timecode attributes to be ignored
 		AnimationController.AddBoneCurve(RootBoneName, bShouldTransact);
-
+		
 		// Body anim
-		TMap<FString, TArray<FTransform>> BoneTransform;
-		for (int32 FrameIndex = ExportFrameRange.GetLowerBoundValue().Value; FrameIndex < ExportFrameRange.GetUpperBoundValue().Value; ++FrameIndex)
+		if (InExportSettings->SourceSkeletalMesh && InExportSettings->bExportBody)
 		{
-			const FFrameAnimationData& FrameAnimData = InPerformance->AnimationData[FrameIndex - InPerformance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value];
+			const bool bUseBodyRetarget = InExportSettings->ExportBodyAnimationType == EPerformanceExportBodyAnimationType::TargetCompatible;
 
-			for (const TPair<FString, FTransform>& BoneTransformPair : FrameAnimData.BodyAnimationData) // JGC Need other export options here like retargeted anim to the given MH and exporting out RawBodyAnimationSMPLXData instead
+			TMap<FString, TArray<FTransform>> BoneTransform;
+			if (bUseBodyRetarget)
 			{
-				if (!BoneTransform.Contains(BoneTransformPair.Key))
+				// Retarget body animation from source body proportions to target
+				UIKRetargeter* BodyRetargeter = LoadObject<UIKRetargeter>(nullptr, TEXT("/MetaHumanCharacter/Animation/Retargeting/RTG_MH_IKRig.RTG_MH_IKRig"));
+
+				USkeletalMesh* TargetBodyMesh = Cast<USkeletalMesh>(InExportSettings->TargetSkeletonOrSkeletalMesh);
+
+				FMetaHumanBodyAnimRetargeter Retargeter;
+
+				if (BodyRetargeter && TargetBodyMesh &&
+					Retargeter.Initialize(InExportSettings->SourceSkeletalMesh, TargetBodyMesh, BodyRetargeter))
 				{
-					BoneTransform.Add(BoneTransformPair.Key);
+					for (int32 FrameIndex = ExportFrameRange.GetLowerBoundValue().Value; FrameIndex < ExportFrameRange.GetUpperBoundValue().Value; ++FrameIndex)
+					{
+						const FFrameAnimationData& FrameAnimData = InPerformance->AnimationData[FrameIndex - InPerformance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value];
+
+						if (!FrameAnimData.ContainsData(EFrameAnimationDataType::Body))
+						{
+							continue;
+						}
+
+						TMap<FString, FTransform> RetargetedFrame;
+						Retargeter.RetargetFrame(FrameAnimData.BodyAnimationData, RetargetedFrame);
+
+						for (const TPair<FString, FTransform>& BonePair : RetargetedFrame)
+						{
+							BoneTransform.FindOrAdd(BonePair.Key).Add(BonePair.Value);
+						}
+					}
+				}
+				else
+				{
+					UE_LOGF(LogMetaHumanPerformance, Warning, "Body retargeter failed to initialize.");
+					AnimationController.CloseBracket(bShouldTransact);
+
+					return false;
+				}
+			}
+			else
+			{
+				// Direct bone track write (no retargeting) - original path
+				for (int32 FrameIndex = ExportFrameRange.GetLowerBoundValue().Value; FrameIndex < ExportFrameRange.GetUpperBoundValue().Value; ++FrameIndex)
+				{
+					const FFrameAnimationData& FrameAnimData = InPerformance->AnimationData[FrameIndex - InPerformance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value];
+
+					if (!FrameAnimData.ContainsData(EFrameAnimationDataType::Body))
+					{
+						continue;
+					}
+
+					for (const TPair<FString, FTransform>& BoneTransformPair : FrameAnimData.BodyAnimationData)
+					{
+						BoneTransform.FindOrAdd(BoneTransformPair.Key).Add(BoneTransformPair.Value);
+					}
+				}
+			}
+
+			for (const TPair<FString, TArray<FTransform>>& BoneTransformPair : BoneTransform)
+			{
+				RecordAnimationTask.EnterProgressFrame();
+
+				TArray<FVector3f> Position;
+				TArray<FQuat4f> Rotation;
+				TArray<FVector3f> Scale;
+
+				for (const FTransform& Transform : BoneTransformPair.Value)
+				{
+					Position.Add(FVector3f(Transform.GetLocation()));
+					Rotation.Add(FQuat4f(Transform.Rotator().Quaternion()));
+					Scale.Add(FVector3f::OneVector);
 				}
 
-				BoneTransform[BoneTransformPair.Key].Add(BoneTransformPair.Value);
+				AnimationController.AddBoneCurve(FName(BoneTransformPair.Key), bShouldTransact);
+				AnimationController.SetBoneTrackKeys(FName(BoneTransformPair.Key), Position, Rotation, Scale, bShouldTransact);
 			}
-		}
-
-		for (const TPair<FString, TArray<FTransform>>& BoneTransformPair : BoneTransform)
-		{
-			RecordAnimationTask.EnterProgressFrame();
-
-			TArray<FVector3f> Position;
-			TArray<FQuat4f> Rotation;
-			TArray<FVector3f> Scale;
-
-			for (const FTransform& Transform : BoneTransformPair.Value)
-			{
-				Position.Add(FVector3f(Transform.GetLocation()));
-				Rotation.Add(FQuat4f(Transform.Rotator().Quaternion()));
-				Scale.Add(FVector3f::OneVector);
-			}
-
-			AnimationController.AddBoneCurve(FName(BoneTransformPair.Key), bShouldTransact);
-			AnimationController.SetBoneTrackKeys(FName(BoneTransformPair.Key), Position, Rotation, Scale, bShouldTransact); // JGC This needs to be key'd on time/frame not as a continuous array!
 		}
 
 		// Add metadata tags to enable animation to be played on Fortnite characters
@@ -2402,6 +2531,13 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 		// Updates the AnimationSequence asset with new information from the controller
 		AnimationController.NotifyPopulated();
 		AnimationController.CloseBracket(bShouldTransact);
+
+		if (InExportSettings->bExportBody && InExportSettings->ExportBodyAnimationType == EPerformanceExportBodyAnimationType::TargetCompatible)
+		{
+			USkeletalMesh* TargetBodyMesh = Cast<USkeletalMesh>(InExportSettings->TargetSkeletonOrSkeletalMesh);
+			AnimSequence->RetargetSource = NAME_None;
+			AnimSequence->SetRetargetSourceAsset(TargetBodyMesh);
+		}
 
 		AnimSequence->MarkPackageDirty();
 
@@ -2448,6 +2584,16 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 	}
 
 	return false;
+}
+
+bool UMetaHumanPerformanceExportUtils::CanExportFaceAnimation(const class UMetaHumanPerformance* InPerformance)
+{
+	return InPerformance->ContainsAnimationDataType(EFrameAnimationDataType::Face);
+}
+
+bool UMetaHumanPerformanceExportUtils::CanExportBodyAnimation(const class UMetaHumanPerformance* InPerformance)
+{
+	return InPerformance->ContainsAnimationDataType(EFrameAnimationDataType::Body);
 }
 
 bool UMetaHumanPerformanceExportUtils::CanExportHeadMovement(const class UMetaHumanPerformance* InPerformance)
