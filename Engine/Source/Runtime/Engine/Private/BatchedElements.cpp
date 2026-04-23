@@ -653,7 +653,8 @@ void FBatchedElements::PrepareShaders(
 	}
 	else
 	{
-		TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(View->GetShaderPlatform()));
+		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
 			
 		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GSimpleElementVertexDeclaration.VertexDeclarationRHI;
 		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
@@ -662,7 +663,8 @@ void FBatchedElements::PrepareShaders(
 		{
 			SetHitTestingBlendState(RHICmdList, GraphicsPSOInit, BlendMode);
 
-			TShaderMapRef<FSimpleElementHitProxyPS> HitTestingPixelShader(GetGlobalShaderMap(View->GetShaderPlatform()));
+			//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+			TShaderMapRef<FSimpleElementHitProxyPS> HitTestingPixelShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
 			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = HitTestingPixelShader.GetPixelShader();
 
 			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
@@ -717,7 +719,8 @@ void FBatchedElements::PrepareShaders(
 					GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
 				}
 				
-				TShaderMapRef<FSimpleElementDistanceFieldGammaPS> DistanceFieldPixelShader(GetGlobalShaderMap(View->GetShaderPlatform()));
+				//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+				TShaderMapRef<FSimpleElementDistanceFieldGammaPS> DistanceFieldPixelShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
 				GraphicsPSOInit.BoundShaderState.PixelShaderRHI = DistanceFieldPixelShader.GetPixelShader();
 
 				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
@@ -772,7 +775,8 @@ void FBatchedElements::PrepareShaders(
 			}
 			else if(BlendMode >= SE_BLEND_RGBA_MASK_START && BlendMode <= SE_BLEND_RGBA_MASK_END)
 			{
-				TShaderMapRef<FSimpleElementColorChannelMaskPS> ColorChannelMaskPixelShader(GetGlobalShaderMap(View->GetShaderPlatform()));
+				//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+				TShaderMapRef<FSimpleElementColorChannelMaskPS> ColorChannelMaskPixelShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
 				GraphicsPSOInit.BoundShaderState.PixelShaderRHI = ColorChannelMaskPixelShader.GetPixelShader();
 
 				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
@@ -786,7 +790,8 @@ void FBatchedElements::PrepareShaders(
 				if (FMath::Abs(Gamma - 1.0f) < UE_KINDA_SMALL_NUMBER)
 				{
 					// runs "Main"
-					TShaderMapRef<FSimpleElementPS> PixelShader(GetGlobalShaderMap(View->GetShaderPlatform()));
+					//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+					TShaderMapRef<FSimpleElementPS> PixelShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
 					GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
 
 					SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
@@ -802,12 +807,14 @@ void FBatchedElements::PrepareShaders(
 					//  so they are in fact the same
 					if (Texture->bSRGB)
 					{
-						TShaderMapRef<FSimpleElementGammaPS_SRGB> PixelShader_SRGB(GetGlobalShaderMap(View->GetShaderPlatform()));
+						//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+						TShaderMapRef<FSimpleElementGammaPS_SRGB> PixelShader_SRGB(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
 						BasePixelShader = PixelShader_SRGB;
 					}
 					else
 					{
-						TShaderMapRef<FSimpleElementGammaPS_Linear> PixelShader_Linear(GetGlobalShaderMap(View->GetShaderPlatform()));
+						//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+						TShaderMapRef<FSimpleElementGammaPS_Linear> PixelShader_Linear(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
 						BasePixelShader = PixelShader_Linear;
 					}
 
