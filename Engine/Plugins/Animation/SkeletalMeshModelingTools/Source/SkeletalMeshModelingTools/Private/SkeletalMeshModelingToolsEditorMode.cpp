@@ -1938,7 +1938,16 @@ void USkeletalMeshModelingToolsEditorMode::HandleSkeletalMeshPreChange()
 {
 	if (GetCurrentEditingCache())
 	{
-		GetCurrentEditingCache()->ApplyChanges();
+		// External change detected
+		if (!GetCurrentEditingCache()->GetEditingMeshComponent()->IsExpectingAssetChange())
+		{
+			// Apply pending changes before applying external changes on top
+			if (GetCurrentEditingCache()->GetEditingMeshComponent()->GetChangeCount() > 0)
+			{
+				bExternalChangeDetected = true;
+				GetCurrentEditingCache()->ApplyChanges();
+			}
+		}
 	}
 }
 
@@ -1954,24 +1963,38 @@ void USkeletalMeshModelingToolsEditorMode::HandleSkeletalMeshChanged()
 	{
 		EditingMeshComponent->ClearExpectAssetChange();
 		
-		// Refresh Skeletal Mesh Skeleton Tree
-		GetEditorBinding()->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
-		GetEditorBinding()->GetNotifier()->HandleNotification(GetSelectedBones(), ESkeletalMeshNotifyType::BonesSelected);
-		
-		return;
+		// If cache change is not part of an external change, no need to recreate the cache
+		if (!bExternalChangeDetected)
+		{
+			// Simply refresh Skeletal Mesh Skeleton Tree
+			GetEditorBinding()->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
+			GetEditorBinding()->GetNotifier()->HandleNotification(GetSelectedBones(), ESkeletalMeshNotifyType::BonesSelected);
+			return;
+		}
 	}
-
-	// Unexpected external change, need to sync editing cache to 
-	// the changed asset
+	
+	// Recreating Cache, undo history will be invalidated
 	int32 ChangeCount = EditingMeshComponent->GetChangeCount();
-	if (ChangeCount > 0)
+	if (bExternalChangeDetected)
 	{
-		FText Message = FText::Format(LOCTEXT("ExternalAssetChangeDiscardPendingToolChanges", "{0} change(s) discarded due to untracked external asset change"), ChangeCount);
-		GetToolManager()->DisplayMessage(Message, EToolMessageLevel::UserWarning);
-		ShowEditorMessage(ELogVerbosity::Type::Warning, Message);
+		// Changes should have been applied during PreChange
+		ensure(ChangeCount == 0);
+	}
+	else
+	{
+		// Unexpected external change, need to sync editing cache to 
+		// the changed asset
+		if (ChangeCount > 0)
+		{
+			FText Message = FText::Format(LOCTEXT("ExternalAssetChangeDiscardPendingToolChanges", "{0} change(s) discarded due to untracked external asset change"), ChangeCount);
+			GetToolManager()->DisplayMessage(Message, EToolMessageLevel::UserWarning);
+			ShowEditorMessage(ELogVerbosity::Type::Warning, Message);
+		}
 	}
 	
 	RecreateEditingCache(GetEditingLOD());
+	
+	bExternalChangeDetected = false;
 }
 
 bool USkeletalMeshModelingToolsEditorMode::CanSetEditingLOD()
@@ -2061,6 +2084,8 @@ void USkeletalMeshModelingToolsEditorMode::RecreateEditingCache(EMeshLODIdentifi
 
 	CurrentEditingCache->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
 	CurrentEditingCache->GetNotifier()->HandleNotification(GetSelectedBones(), ESkeletalMeshNotifyType::BonesSelected);
+	
+	
 	
 	SelectionManager->AddActiveTarget(FGeometryIdentifier::PrimitiveComponent(CurrentEditingCache->GetEditingMeshComponent(), FGeometryIdentifier::EObjectType::DynamicMeshComponent));
 }
