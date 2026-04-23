@@ -15019,7 +15019,7 @@ URigVMFunctionReferenceNode* URigVMController::AddFunctionReferenceNodeFromDescr
 		(void)SetPinCategoryExpansion(FunctionRefNode, Category.Path, Category.bExpandedByDefault, bSetupUndoRedo);
 	}
 
-	if (bSetupUndoRedo)
+	if (bSetupUndoRedo && !bIsRunningUnitTest)
 	{
 		FRigVMImportFromTextAction Action(this, FunctionRefNode);
 		Action.SetTitle(TEXT("Add function node"));
