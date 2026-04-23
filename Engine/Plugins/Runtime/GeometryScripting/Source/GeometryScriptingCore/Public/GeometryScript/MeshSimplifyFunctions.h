@@ -49,10 +49,10 @@ enum class EGeometryScriptRemoveMeshSimplificationType : uint8
 	/** classic quadric error metric with volume preservation */
 	VolumePreserving = 1 UMETA(DisplayName = "Volume Preserving"), 
 
-	/** QEM with volume preservation, account for vertex normals in optimization. This used to be called Attribute Aware. */
+	/** QEM with volume preservation, account for vertex normals in optimization. This used to be called Attribute Aware prior to 5.8. */
 	AttributeAware = 2 UMETA(DisplayName = "Normals Aware, Volume Preserving"),   
 
-	/** QEM with volume preservation, accounting for normals/tangents/bitangents/color/texture coordinates and weight channels with attribute seams */
+	/** QEM with volume preservation, accounting for normals/tangents/bitangents/color/texture coordinates and weight channels with attribute seams. */
 	AttributeAwareV2 = 3 UMETA(DisplayName = "Attribute Aware, Volume Preserving") 
 };
 
@@ -129,17 +129,29 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	EGeometryScriptMeshSimplificationQuadricVariant QuadricVariant = EGeometryScriptMeshSimplificationQuadricVariant::PlaneQuadric;
 
+	/** Control the influence of the normals to the simplification metric (for attribute-aware quadrics) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	float NormalAttributeWeight = 16.f;
 
+	/** Control the influence of tangents and bitangents to the simplification metric (for attribute-aware quadrics) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	float TangentAttributeWeight = 0.1f;
 
+	/** Control the influence of color channels to the simplification metric. alpha is ignored but preserved. (for attribute-aware quadrics) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	float ColorAttributeWeight = 0.1f;
 
+	/** Control the influence of texture coordinates the simplification metric (all available channels). (for attribute-aware quadrics) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	float TexCoordAttributeWeight = 0.5f;
+
+	/** The behavior of the simplifier is not scale invariant: scaling an object by X will impact the geometry terms X^2 times more than
+	 *  it will impact the attributes and change the relative impact. To facilitate rebalancing, while working with the same attribute weights,
+	 *  this setting can be used. Its meaning corresponds to the scale of the object relative to the scale at which the attribute weights
+	 *  were initially calibrated for. This means, setting this value to X results in the same behavior as if the object was scaled down 
+	 *  by a factor of X and rescaled back up after simplification. Only supported for attribute aware method. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	float ScaleCorrection = 1.f;
 
 };
 

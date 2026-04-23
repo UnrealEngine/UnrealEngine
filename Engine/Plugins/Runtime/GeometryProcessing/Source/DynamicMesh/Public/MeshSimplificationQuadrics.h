@@ -17,6 +17,85 @@ namespace Geometry
 
 using namespace UE::Math;
 
+// Corresponds to the additional, attribute-related terms added to the main quadrics (A, b, c)
+// Tracking this allows computing the geometry quadric separately from the attribute quadric.
+//
+template <typename RealType>
+struct TQuadricAttributeData
+{
+	RealType Axx{0}, Axy{0}, Axz{0}, Ayy{0}, Ayz{0}, Azz{0};
+	RealType bx{0}, by{0}, bz{0};
+	RealType c{0};
+
+	void Add(RealType Weight, const TQuadricAttributeData& Other)
+	{
+		Axx += Weight * Other.Axx;
+		Axy += Weight * Other.Axy;
+		Axz += Weight * Other.Axz;
+		Ayy += Weight * Other.Ayy;
+		Ayz += Weight * Other.Ayz;
+		Azz += Weight * Other.Azz;
+		bx += Weight * Other.bx;
+		by += Weight * Other.by;
+		bz += Weight * Other.bz;
+		c += Weight * Other.c;
+	}
+
+	// Accumulate from wedge data during position quadric construction
+	void AccumulateFromWedge(RealType AreaTerm, const TVector<RealType>& G, RealType D)
+	{
+		Axx += AreaTerm * G.X * G.X;
+		Axy += AreaTerm * G.X * G.Y;
+		Axz += AreaTerm * G.X * G.Z;
+		Ayy += AreaTerm * G.Y * G.Y;
+		Ayz += AreaTerm * G.Y * G.Z;
+		Azz += AreaTerm * G.Z * G.Z;
+		bx += AreaTerm * G.X * D;
+		by += AreaTerm * G.Y * D;
+		bz += AreaTerm * G.Z * D;
+		c += AreaTerm * D * D;
+	}
+
+	// Compute the debug quadric correction term (to be subtracted from base evaluation)
+	RealType ComputeCorrection(const TVector<RealType>& P) const
+	{
+		TVector<RealType> AxP(
+			Axx * P.X + Axy * P.Y + Axz * P.Z, 
+			Axy * P.X + Ayy * P.Y + Ayz * P.Z, 
+			Axz * P.X + Ayz * P.Y + Azz * P.Z);
+
+		RealType QuadraticTerm = P.Dot(AxP);
+		RealType LinearTerm = RealType(2.) * (bx * P.X + by * P.Y + bz * P.Z);
+		RealType ConstantTerm = c;
+
+		return QuadraticTerm + LinearTerm + ConstantTerm;
+	}
+};
+
+// Empty policy for release builds - all operations compile away to nothing
+template <typename RealType>
+struct TQuadricNoAttributeData
+{
+	void Add(RealType, const TQuadricNoAttributeData&) { }
+	void AccumulateFromWedge(RealType, const TVector<RealType>&, RealType) { }
+
+	RealType ComputeCorrection(const TVector<RealType>&) const 
+	{ 
+		ensureMsgf(false, TEXT("No attribute quadric data available. Correction term not available."));
+		return RealType(0); 
+	}
+};
+
+// This needs to be enabled to allow computing the geometry quadric separately from the attribute quadric.
+// Functionally not required for the simplification, so disabled by default.
+// #define UE_GEOMETRY_QEM_EXTRA_ATTRIBUTE_DATA
+#ifdef UE_GEOMETRY_QEM_EXTRA_ATTRIBUTE_DATA
+	template<typename RealType>
+	using TQuadricAttributePolicy = TQuadricAttributeData<RealType>;
+#else
+	template<typename RealType>
+	using TQuadricAttributePolicy = TQuadricNoAttributeData<RealType>;
+#endif
 
 // Configurable attributes with separate topology (wedges)
 // Volume preservation
@@ -28,11 +107,17 @@ class TAttrBasedQuadricErrorV2 : public TQuadricError<RealType>
 protected:
 	using BaseStruct = TQuadricError<RealType>;
 
+	TQuadricAttributePolicy<RealType> AttributeData; // compiles away if UE_GEOMETRY_QEM_EXTRA_ATTRIBUTE_DATA isn't defined
+
 	struct FAttrWedgeQuadricData
 	{
+		// g and d terms, as described in http://hhoppe.com/newqem.pdf
+		// NOTE: they are scaled by the area term for face quadrics and accumulated accordingly
+		// for vertex and edge quadrics.
 		TVector<RealType> G[3]; 
 		TVector<RealType> D;
-		FIndex3i          AttrTri;
+
+		FIndex3i          AttrTri;              // attribute layer topology
 		RealType          TotalAreaTerm { 0. }; // sum of triangles contributing to wedge, or sum squared
 		RealType          AttrWeight    { 0. };
 
@@ -91,6 +176,9 @@ protected:
 				FaceQuadric.bz  += AreaTerm * G[i].Z * D[i];
 
 				FaceQuadric.c   += AreaTerm * D[i] * D[i];
+
+				// Accumulate debug data
+				FaceQuadric.AttributeData.AccumulateFromWedge(AreaTerm, G[i], D[i]);
 			}
 		}
 	};
@@ -104,6 +192,12 @@ protected:
 public:
 
 	using FAttrArray = TArray<TVector<RealType>, TInlineAllocator<InlineAttrElements>>;
+
+	enum class EQuadricVariant
+	{
+		PlaneQuadric,      // classic Garland-Heckbert squared distance to plane
+		TriangleQuadric    // Lindstrom-Turk volumetric error 
+	};
 
 	// Helper class to register attributes to the quadric on construction
 	class FScopedAttributeDataBuilder
@@ -137,9 +231,16 @@ public:
 			const TVector<RealType>& InP0, 
 		    const TVector<RealType>& InP1, 
 			const TVector<RealType>& InP2,
-			const TVector<RealType>& InN)
+			const TVector<RealType>& InN,
+			const RealType ScaleCorrection)
 			: Quadric(InQuadric), P0(InP0)
 		{
+			// position quadric scales with TotalAreaTerm * GeomerticError^2
+			// attribute scales with TotalAreaTerm only
+			// GeometricError scales squared in both cases, the attribute term also scales quadratically.
+
+			AttributeScaling = ScaleCorrection;
+
 			const TMatrix3<RealType> BasisMatrix(InP2-InP0, InP1-InP0, InN, true);
 			const RealType Det = BasisMatrix.Determinant();
 			if (FMath::Abs(Det) > 1.e-8)
@@ -155,12 +256,12 @@ public:
 			CalcGandD(W0, W1, W2, AttrWedgeQuadricData.G, AttrWedgeQuadricData.D);
 
 			AttrWedgeQuadricData.TotalAreaTerm = Quadric.TotalAreaTerm;
-			AttrWedgeQuadricData.AttrWeight = AttrWeight;
+			AttrWedgeQuadricData.AttrWeight = AttrWeight * AttributeScaling;
 
-			AttrWedgeQuadricData.G[0] *= AttrWeight;
-			AttrWedgeQuadricData.G[1] *= AttrWeight;
-			AttrWedgeQuadricData.G[2] *= AttrWeight;
-			AttrWedgeQuadricData.D    *= AttrWeight;
+			AttrWedgeQuadricData.G[0] *= AttrWeight * AttributeScaling;
+			AttrWedgeQuadricData.G[1] *= AttrWeight * AttributeScaling;
+			AttrWedgeQuadricData.G[2] *= AttrWeight * AttributeScaling;
+			AttrWedgeQuadricData.D    *= AttrWeight * AttributeScaling;
 
 			AttrWedgeQuadricData.AttrWeight = AttrWeight;
 
@@ -186,28 +287,37 @@ public:
 		const TVector<RealType>& P0; 
 		FMatrix3d CoBasisMatrix;
 		bool IsValid { false };
-	};
-
-	enum class EQuadricVariant
-	{
-		PlaneQuadric,      // classic Garland-Heckbert squared distance to plane
-		TriangleQuadric    // Lindstrom-Turk volumetric error 
+		RealType AttributeScaling { 1. };
 	};
 
 	struct FOptions
 	{
 		EQuadricVariant QuadricVariant { EQuadricVariant::PlaneQuadric };
+
+		// When positive, will trigger the probabilistic quadrics, leading to regularized
+		// results that are less sensitive to local noise and improve behavior in flat regions.
+		//
 		RealType SigmaN                { 0. }; 
 
-		// currently mimicking FQuadricSimplifierMeshReduction, see ReduceMeshDescription.
-		// consider scaling behaviour (geometry error scales with AreaTerm * ObjectScale^2),
-		// attribute term scales with AreaTerm only.
+		// Used to rebalance the optimization weight for geometry and attributes
+		// when scaling objects. The behavior of the simplifier is not scale
+		// invariant. Scaling an object by X will impact the geometry terms
+		// X^2 times more than it will impact the attributes.
+		// 
+		// Setting this value to X, should then give the same behavior as if the
+		// the object was scaled down by a factor of X and rescaled back up after simplification.
 		//
-		double NormalAttributeWeight   { 16.0 };
-		double TangentAttributeWeight  { 0.1 };
-		double ColorAttributeWeight    { 0.1 };
-		double TexCoordAttributeWeight { 0.5 };
-		double WeightLayerWeight       { 0.0 };
+		// It is also applied to edge quadric scaling which is weighted by edge-length instead of area. 
+		// 
+		RealType ScaleCorrection { 1. };
+
+		// currently mimicking FQuadricSimplifierMeshReduction, see ReduceMeshDescription.
+		//
+		RealType NormalAttributeWeight   { 16.0 };
+		RealType TangentAttributeWeight  { 0.1 };
+		RealType ColorAttributeWeight    { 0.1 };
+		RealType TexCoordAttributeWeight { 0.5 };
+		RealType WeightLayerWeight       { 0.0 };
 	};
 
 	// empty quadric
@@ -275,6 +385,9 @@ public:
 
 		bCanCollapse = MergeVertexQuadricsToEdgeQuadric(VertexQuadric0, VertexQuadric1, TriangleQuadricA, TriangleQuadricB, LocalEdgeIndexA, LocalEdgeIndexB, RemoveScale);
 		checkSlow(!bCanCollapse || (WedgeCount.Num() == VertexQuadric0.WedgeCount.Num()));
+
+		AttributeData.Add(1.0, VertexQuadric0.AttributeData);
+		AttributeData.Add(1.0, VertexQuadric1.AttributeData);
 	}
 
 	inline static TAttrBasedQuadricErrorV2 Zero() { return TAttrBasedQuadricErrorV2(); };
@@ -307,12 +420,16 @@ public:
 	// Scale-correct attributes 
 	FAttrArray ComputeAttributes(const TVector<RealType>& P) const;
 
+	// combination of geometry and attribute quadrics
 	RealType Evaluate(const TVector<RealType>& P) const
 	{
 		FAttrArray WedgeAttr = ComputeScaledAttributes(P);
 		return Evaluate(P, WedgeAttr);
 	}
 
+	// geometry quadrics only
+	RealType EvaluateGeometryOnly(const TVector<RealType>& P) const;
+	
 	// For each attribute, checks whether the area of all wedges adds up to the total area of the quadric.
 	bool ValidateArea() const;
 
@@ -575,6 +692,7 @@ inline void TAttrBasedQuadricErrorV2<RealType>::AccumulateFaceQuadric(
 	TotalAreaTerm += FaceQuadric.TotalAreaTerm;
 
 	BaseStruct::Add(Weight, FaceQuadric);
+	AttributeData.Add(Weight, FaceQuadric.AttributeData);
 
 	if (WedgeCount.IsEmpty())
 	{
@@ -672,6 +790,7 @@ inline void TAttrBasedQuadricErrorV2<RealType>::RemoveFaceQuadric(
 	// the face quadric contains the position and the attribute terms in A, b, c. These correspond to the 
 	// accumulation of all the wedges. The B and d terms are per-wedge and aggregated below.
 	BaseStruct::Add(-RemoveScale, FaceQuadric);
+	AttributeData.Add(-RemoveScale, FaceQuadric.AttributeData);
 
 	int SrcWedgeBegin = 0;
 	int DstWedgeBegin = 0;
@@ -743,7 +862,7 @@ inline void TAttrBasedQuadricErrorV2<RealType>::MakeProbabilisticPlaneQuadric(
 
 	BaseStruct::c  = TotalAreaTerm * dotNP * dotNP;
 
-	const double SigmaN2 = SigmaN * SigmaN;
+	const RealType SigmaN2 = SigmaN * SigmaN;
 	if (SigmaN > 0.)
 	{
 		BaseStruct::Axx += TotalAreaTerm * SigmaN2;
@@ -913,18 +1032,35 @@ inline RealType TAttrBasedQuadricErrorV2<RealType>::Evaluate(
 	RealType PBS = P.Dot(BS);
 	
 	const RealType QuadraticTerm = ptCp + 2.0 * PBS + attrDotAttr;
-	RealType LinearTerm = 2.0 * (BaseStruct::bx * P.X + BaseStruct::by * P.Y + BaseStruct::bz * P.Z);
+	RealType LinearTerm = RealType(2.) * (BaseStruct::bx * P.X + BaseStruct::by * P.Y + BaseStruct::bz * P.Z);
 	RealType ConstantTerm = BaseStruct::c;
 
 	AttrIdx = 0;
 	for (const FAttrWedgeQuadricData& AttrWedgeQuadricData : AttrWedgeQuadricDatas)
 	{
 		const TVector<RealType>& D = AttrWedgeQuadricData.D;
-		LinearTerm -= 2. * D.Dot(ScaledWedgeAttrs[AttrIdx]);
+		LinearTerm -= RealType(2.) * D.Dot(ScaledWedgeAttrs[AttrIdx]);
 		++AttrIdx;
 	}
 
 	return QuadraticTerm + LinearTerm + ConstantTerm;
+}
+
+
+template <typename RealType>
+inline RealType TAttrBasedQuadricErrorV2<RealType>::EvaluateGeometryOnly(
+	const TVector<RealType>& P) const
+{
+	// Anew = A + \sum g_i g_i^T
+	// bnew = b + \sum d_i g_i
+	// cnew = c + \sum d_i^2
+
+	RealType QuadraticTerm = P.Dot(BaseStruct::MultiplyA(P));
+	RealType LinearTerm = RealType(2.) * (BaseStruct::bx * P.X + BaseStruct::by * P.Y + BaseStruct::bz * P.Z);
+	RealType ConstantTerm = BaseStruct::c;
+
+	// Subtract the extra, attribute-related contributions to recover the pure geometry quadric.
+	return QuadraticTerm + LinearTerm + ConstantTerm - AttributeData.ComputeCorrection(P);
 }
 
 template <typename RealType>
