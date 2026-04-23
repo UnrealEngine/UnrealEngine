@@ -40,7 +40,8 @@ void UDataflowEditor::Initialize(const TArray<TObjectPtr<UObject>>& InObjects, c
 		
 		if(!EditorContent)
 		{
-			if(UDataflow* DataflowAsset = Cast<UDataflow>(ContentOwner))
+			UDataflow* DataflowAsset = Cast<UDataflow>(ContentOwner);
+			if(DataflowAsset)
 			{
 				EditorContent = UE::DataflowContextHelpers::CreateNewDataflowContent<UDataflowBaseContent>(ContentOwner);
 				EditorContent->SetDataflowOwner(DataflowAsset);
@@ -60,7 +61,15 @@ void UDataflowEditor::Initialize(const TArray<TObjectPtr<UObject>>& InObjects, c
 							FAssetRegistryModule::AssetCreated(EditorContent);
 						}
 
-						RequiredObjects.Add(EditorContent->GetDataflowAsset());
+						// Only register standalone Dataflow assets in OpenedAssets. Embedded sub-objects (no RF_Standalone, outer is not the package) 
+						// must not be registered here: during package reload HandlePackageReloaded would add their repainted counterpart to PendingAssetsToOpen,
+						// which triggers OpenAssets() → ShowModal() and blocks the gamethread while Tab A's deferred RequestCloseTab() is pending,
+						// causing the editor to freeze and two tabs to remain visible simultaneously.
+						DataflowAsset = EditorContent->GetDataflowAsset();
+						if (DataflowAsset && DataflowAsset->IsAsset())
+						{
+							RequiredObjects.Add(DataflowAsset);
+						}
 					}
 				}
 			}
