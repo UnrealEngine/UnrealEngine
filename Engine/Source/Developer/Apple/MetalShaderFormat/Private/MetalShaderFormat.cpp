@@ -541,7 +541,10 @@ public:
 
 		// Register Metal Shader Converter third-party headers for shader includes (e.g. Metal_HLSL.inc)
 		const FString MSCIncludeDir = FPaths::Combine(FPaths::EngineSourceDir(), TEXT("ThirdParty/Apple/MetalShaderConverter/include/metal_irconverter_ext"));
-		AddShaderSourceDirectoryMapping(TEXT("/ThirdParty/Apple/MetalShaderConverter"), MSCIncludeDir);
+		if (FPaths::DirectoryExists(MSCIncludeDir))
+		{
+			AddShaderSourceDirectoryMapping(TEXT("/ThirdParty/Apple/MetalShaderConverter"), MSCIncludeDir);
+		}
 	}
 
 	virtual void ShutdownModule() override
