@@ -462,8 +462,9 @@ protected:
 	TEXT3D_API virtual void OnRegister() override;
 	TEXT3D_API virtual void OnUnregister() override;
 	TEXT3D_API virtual void PostApplyToComponent() override;
+	TEXT3D_API virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
 	//~ End UActorComponent
-	
+
 	//~ Begin UObject
 	TEXT3D_API virtual void Serialize(FArchive& InArchive) override;
 	TEXT3D_API virtual void PostLoad() override;
@@ -574,15 +575,7 @@ protected:
 	TObjectPtr<UText3DRenderingExtensionBase> RenderingExtension;
 
 private:
-	/** 
-	 * SkipUCSModifiedProperties is used for TextRenderer because it gets incorrectly marked as 'UCS Modified'
-	 * When reconstructing an actor bp, DuplicatedObject first gets renamed to TransientPackage, 
-	 * and FComponentPropertyReader should 'patch in' the new duplicate object.
-	 * However, this reader ignores properties that are marked 'UCS Modified'. This metadata skips this property from being added to that UCS Modified list.
-	 * @see FActorComponentInstanceData::ApplyToComponent
-	 */
-	/** Active renderer in charge of generating text geometry */
-	UPROPERTY(VisibleAnywhere, Instanced, NoClear, Category="Text", meta=(AllowPrivateAccess="true", NoResetToDefault, SkipUCSModifiedProperties))
+	UPROPERTY(VisibleAnywhere, Instanced, NoClear, Category="Text", meta=(AllowPrivateAccess="true", NoResetToDefault))
 	TObjectPtr<UText3DRendererBase> TextRenderer;
 
 	UPROPERTY(BlueprintAssignable, Category=Events, meta=(AllowPrivateAccess="true", DisplayName="On Text Generated"))
@@ -707,4 +700,5 @@ private:
 #endif
 
 	friend class UE::Text3D::FTextBuilder;
+	friend struct FText3DComponentInstanceData;
 };

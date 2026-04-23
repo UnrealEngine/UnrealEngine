@@ -92,4 +92,6 @@ protected:
 private:
 	TOptional<FBox> CachedBounds;
 	bool bInitialized = false;
+
+	friend struct FText3DComponentInstanceData;
 };

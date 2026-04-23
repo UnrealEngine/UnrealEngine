@@ -24,6 +24,7 @@
 #include "Renderers/Text3DRendererBase.h"
 #include "Settings/Text3DProjectSettings.h"
 #include "Subsystems/Text3DBuildSystem.h"
+#include "Text3DComponentInstanceData.h"
 #include "Text3DComponentVersion.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/Package.h"
@@ -298,6 +299,11 @@ void UText3DComponent::PostApplyToComponent()
 {
 	Super::PostApplyToComponent();
 	RequestUpdate(EText3DRendererFlags::All);
+}
+
+TStructOnScope<FActorComponentInstanceData> UText3DComponent::GetComponentInstanceData() const
+{
+	return MakeStructOnScope<FActorComponentInstanceData, FText3DComponentInstanceData>(this);
 }
 
 void UText3DComponent::Serialize(FArchive& InArchive)
