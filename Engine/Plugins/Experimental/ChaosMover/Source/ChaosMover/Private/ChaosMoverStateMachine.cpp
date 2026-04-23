@@ -545,21 +545,7 @@ namespace UE::ChaosMover
 			// Apply any instant effects that were queued up between ticks
 			if (ApplyInstantEffects(WorkingSubstepStartData, SubTimeStep, OutputState.SyncState))
 			{
-				// Copying over our sync state collection to SubstepStartData so it is effectively the input sync state later for the movement mode. Doing this makes sure state modification from Instant Effects isn't overridden later by the movement mode
-				for (auto SyncDataIt = OutputState.SyncState.SyncStateCollection.GetCollectionDataIterator(); SyncDataIt; ++SyncDataIt)
-				{
-					if (SyncDataIt->Get())
-					{
-						WorkingSubstepStartData.SyncState.SyncStateCollection.AddDataByCopy(SyncDataIt->Get());
-					}
-				}
-
-				if (CurrentModeName != OutputState.SyncState.MovementMode)
-				{
-					bModeSetFromInstantEffect = true;
-					SetModeImmediately(SubTimeStep, OutputState.SyncState.MovementMode);
-					WorkingSubstepStartData.SyncState.MovementMode = CurrentModeName;
-				}
+				bModeSetFromInstantEffect = UpdateWorkingStateFromSyncState(SubTimeStep, OutputState.SyncState);
 			}
 
 			FMovementModifierParams_Async ModifierParams(Simulation.Get(), &WorkingSubstepStartData.SyncState, &SubTimeStep);
@@ -567,7 +553,7 @@ namespace UE::ChaosMover
 			FMovementModifierGroup& CurrentModifiers = OutputState.SyncState.MovementModifiers;
 			FlushModifierCancellationsToGroup(CurrentModifiers);
 			TArray<TSharedPtr<FMovementModifierBase>> ActiveModifiers = CurrentModifiers.GenerateActiveModifiers_Async(ModifierParams);
-
+			
 			for (TSharedPtr<FMovementModifierBase> Modifier : ActiveModifiers)
 			{
 				Modifier->OnPreMovement_Async(ModifierParams);
@@ -603,7 +589,19 @@ namespace UE::ChaosMover
 					MovementMixer->MixLayeredMove(*ActiveMove, MoveStep, CombinedLayeredMove);
 				}
 			}
-
+			
+			if (const FChaosNetInstantMovementEffectsQueue* LocalInstantMovementEffectsQueue = Simulation->GetLocalSimInput().FindDataByType<FChaosNetInstantMovementEffectsQueue>())
+			{
+				ReceiveInstantMovementEffects(TimeStep, LocalInstantMovementEffectsQueue);
+			}
+			
+			// Apply any instant effects that were queued from various movement effects - Modifiers, layered moves, etc.
+			// Note: This won't apply any instant effects an extra time since we keep track of ID's we've already seen
+			if (ApplyInstantEffects(WorkingSubstepStartData, SubTimeStep, OutputState.SyncState))
+			{
+				bModeSetFromInstantEffect = UpdateWorkingStateFromSyncState(SubTimeStep, OutputState.SyncState);
+			}
+			
 			if (bHasLayeredMoveContributions && !CombinedLayeredMove.PreferredMode.IsNone() && !bModeSetFromInstantEffect)
 			{
 				SetModeImmediately(SubTimeStep, CombinedLayeredMove.PreferredMode);
@@ -765,6 +763,24 @@ namespace UE::ChaosMover
 				LastKnownGameplayTags = MoveTemp(NewSimTags);
 			}
 
+			if (const FChaosNetInstantMovementEffectsQueue* LocalInstantMovementEffectsQueue = Simulation->GetLocalSimInput().FindDataByType<FChaosNetInstantMovementEffectsQueue>())
+			{
+				ReceiveInstantMovementEffects(TimeStep, LocalInstantMovementEffectsQueue);
+			}
+			
+			if (HasAnyInstantEffectsQueued(TimeStep))
+			{
+				// Apply any instant effects that were queued up during this tick and didn't get handled in a substep
+				// Note: This won't apply any instant effects an extra time since we keep track of ID's we've already seen
+				if (ApplyInstantEffects(WorkingSubstepStartData, TimeStep, OutputState.SyncState))
+				{
+					if (CurrentModeName != OutputState.SyncState.MovementMode)
+					{
+						SetModeImmediately(TimeStep, OutputState.SyncState.MovementMode);
+					}
+				}
+			}
+			
 			const float RemainingMs = FMath::Clamp(OutputState.MovementEndState.RemainingMs, 0.0f, SubTimeStep.StepMs);
 			const float SubstepUsedMs = (SubTimeStep.StepMs - RemainingMs);
 			SubTimeStep.BaseSimTimeMs += SubstepUsedMs;
@@ -776,25 +792,6 @@ namespace UE::ChaosMover
 		}
 
 		InternalSimTime.BaseSimTimeMs = TimeStep.BaseSimTimeMs + TotalUsedMs;
-
-		if (HasAnyInstantEffectsQueued(TimeStep))
-		{
-			if (!bIsWorkingStartStateReady)
-			{
-				WorkingSubstepStartData.SyncState = OutputState.SyncState;
-				WorkingSubstepStartData.AuxState = OutputState.AuxState;
-				bIsWorkingStartStateReady = true;
-			}
-
-			// Apply any instant effects that were queued up during this tick and didn't get handled in a substep
-			if (ApplyInstantEffects(WorkingSubstepStartData, TimeStep, OutputState.SyncState))
-			{
-				if (CurrentModeName != OutputState.SyncState.MovementMode)
-				{
-					SetModeImmediately(TimeStep, OutputState.SyncState.MovementMode);
-				}
-			}
-		}
 
 		// We verify no effects are left that should have been applied
 #if !UE_BUILD_SHIPPING
@@ -1197,6 +1194,29 @@ namespace UE::ChaosMover
 		return bInstantMovementEffectApplied;
 	}
 
+	bool FMoverStateMachine::UpdateWorkingStateFromSyncState(const FMoverTimeStep& TimeStep, FMoverSyncState& OutputState)
+	{
+		bool bModeSetFromInstantEffect = false;
+	
+		// Copying over our sync state collection to SubstepStartData so it is effectively the input sync state later for the movement mode. Doing this makes sure state modification from Instant Effects isn't overridden later by the movement mode
+		for (auto SyncDataIt = OutputState.SyncStateCollection.GetCollectionDataIterator(); SyncDataIt; ++SyncDataIt)
+		{
+			if (SyncDataIt->Get())
+			{
+				WorkingSubstepStartData.SyncState.SyncStateCollection.AddDataByCopy(SyncDataIt->Get());
+			}
+		}
+	
+		if (CurrentModeName != OutputState.MovementMode)
+		{
+			bModeSetFromInstantEffect = true;
+			SetModeImmediately(TimeStep, OutputState.MovementMode);
+			WorkingSubstepStartData.SyncState.MovementMode = CurrentModeName;
+		}
+	
+		return bModeSetFromInstantEffect;
+	}
+	
 	void FMoverStateMachine::SetOwnerActorName(const FString& InOwnerActorName)
 	{
 		OwnerActorName = InOwnerActorName;

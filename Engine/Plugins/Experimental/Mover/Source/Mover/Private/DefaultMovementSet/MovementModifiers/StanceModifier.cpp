@@ -206,7 +206,7 @@ void FStanceModifier::AdjustCapsule(UMoverComponent* MoverComp, float OldHalfHei
 			return;
 		}
 		
-		CapsuleComponent->SetCapsuleSize(CapsuleComponent->GetUnscaledCapsuleRadius(), NewHalfHeight);
+		CapsuleComponent->SetCapsuleSize(CapsuleComponent->GetUnscaledCapsuleRadius(), NewHalfHeight, false);
 	}
 
 	// update eye height on pawn
@@ -220,17 +220,16 @@ void FStanceModifier::AdjustCapsule(UMoverComponent* MoverComp, float OldHalfHei
 	const FVector VisualOffset = FVector::UpVector * (bExpanding ? -HalfHeightDifference : HalfHeightDifference);
 	
 	// Adjust location of capsule as setting it's size left it floating
-	if (!bExpanding || MoverComp->GetVelocity().Length() <= 0)
-	{
-		TSharedPtr<FTeleportEffect> TeleportEffect = MakeShared<FTeleportEffect>();
-		TeleportEffect->TargetLocation = MoverComp->GetUpdatedComponentTransform().GetLocation() + (CapsuleOffset);
-		MoverComp->QueueInstantMovementEffect(TeleportEffect);
-	}
+	TSharedPtr<FTeleportEffect> TeleportEffect = MakeShared<FTeleportEffect>();
+	TeleportEffect->TargetLocation = MoverComp->GetUpdatedComponentTransform().GetLocation() + (CapsuleOffset);
+	MoverComp->QueueInstantMovementEffect(TeleportEffect);
 	
 	// Add offset to visual component as the base location has changed
 	FTransform MoverVisualComponentOffset = MoverComp->GetBaseVisualComponentTransform();
 	MoverVisualComponentOffset.SetLocation(MoverVisualComponentOffset.GetLocation() + VisualOffset);
 	MoverComp->SetBaseVisualComponentTransform(MoverVisualComponentOffset);
+	
+	MoverComp->GetPrimaryVisualComponent()->SetRelativeLocation(MoverVisualComponentOffset.GetLocation(), false, nullptr, ETeleportType::TeleportPhysics);
 }
 
 void FStanceModifier::ApplyMovementSettings(UMoverComponent* MoverComp)
