@@ -232,9 +232,9 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category="Cloner", meta=(DeterminesOutputType="InExtensionClass"))
-	UCEClonerExtensionBase* GetExtension(TSubclassOf<UCEClonerExtensionBase> InExtensionClass) const;
+	CLONEREFFECTOR_API UCEClonerExtensionBase* GetExtension(TSubclassOf<UCEClonerExtensionBase> InExtensionClass) const;
 
-	UCEClonerExtensionBase* GetExtension(FName InExtensionName) const;
+	CLONEREFFECTOR_API UCEClonerExtensionBase* GetExtension(FName InExtensionName) const;
 
 	TConstArrayView<TObjectPtr<UCEClonerExtensionBase>> GetActiveExtensions() const
 	{

@@ -67,12 +67,21 @@ ACEClonerActor::ACEClonerActor()
 		if (GEditor)
 		{
 			GEditor->GetSelectedActors()->SelectionChangedEvent.AddUObject(this, &ACEClonerActor::OnEditorSelectionChanged);
+			UCEClonerComponent::OnClonerLayoutLoaded().AddUObject(this, &ACEClonerActor::SpawnDefaultActorAttached);
 		}
-
-		UCEClonerComponent::OnClonerMeshUpdated().AddUObject(this, &ACEClonerActor::SpawnDefaultActorAttached);
 #endif
 	}
 }
+
+#if WITH_EDITOR
+void ACEClonerActor::SetSpawnDefaultActorAttached()
+{
+	if (GEditor && !bSpawnDefaultActorAttached.IsSet())
+	{
+		bSpawnDefaultActorAttached = true;
+	}
+}
+#endif
 
 void ACEClonerActor::Serialize(FArchive& InArchive)
 {
@@ -100,15 +109,6 @@ void ACEClonerActor::PostLoad()
 	Super::PostLoad();
 
 	MigrateDeprecatedProperties();
-}
-
-void ACEClonerActor::PostActorCreated()
-{
-	Super::PostActorCreated();
-
-#if WITH_EDITOR
-	bSpawnDefaultActorAttached = true;
-#endif
 }
 
 void ACEClonerActor::MigrateDeprecatedProperties()
@@ -358,11 +358,9 @@ void ACEClonerActor::MigrateDeprecatedProperties()
 }
 
 #if WITH_EDITOR
-void ACEClonerActor::SpawnDefaultActorAttached(UCEClonerComponent* InComponent)
+void ACEClonerActor::SpawnDefaultActorAttached(UCEClonerComponent* InComponent, UCEClonerLayoutBase* InLayout)
 {
-	if (InComponent
-		&& InComponent == ClonerComponent
-		&& bSpawnDefaultActorAttached)
+	if (InComponent && InComponent == ClonerComponent && bSpawnDefaultActorAttached.Get(false))
 	{
 		bSpawnDefaultActorAttached = false;
 
@@ -371,6 +369,8 @@ void ACEClonerActor::SpawnDefaultActorAttached(UCEClonerComponent* InComponent)
 			ClonerComponent->CreateDefaultActorAttached();
 		}
 	}
+
+	UCEClonerComponent::OnClonerLayoutLoaded().RemoveAll(this);
 }
 
 void ACEClonerActor::OnEditorSelectionChanged(UObject* InSelection)
