@@ -66,11 +66,6 @@ void PurgePackages(const TConstArrayView<FName>& InPackageNames)
 	TArray<UObject*> ObjectsToPurge;
 	auto CollectObjectToPurge = [&ObjectsToPurge](UObject* InObject)
 	{
-		if (InObject->IsAsset() && GIsEditor)
-		{
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(InObject);
-			GEditor->GetSelectedObjects()->Deselect(InObject);
-		}
 		ObjectsToPurge.Add(InObject);
 	};
 
@@ -96,6 +91,18 @@ void PurgePackages(const TConstArrayView<FName>& InPackageNames)
 			});
 
 			bEditedMapPurged |= EditedMapPackage == ExistingPackage;
+		}
+	}
+
+	// Close editors and deselect after iteration is complete — doing this inside
+	// ForEachObjectWithPackage can create new UObjects (toolbar rebuild) which
+	// crashes because the UObject hash map is still being iterated.
+	for (UObject* Object : ObjectsToPurge)
+	{
+		if (Object->IsAsset() && GIsEditor)
+		{
+			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(Object);
+			GEditor->GetSelectedObjects()->Deselect(Object);
 		}
 	}
 
