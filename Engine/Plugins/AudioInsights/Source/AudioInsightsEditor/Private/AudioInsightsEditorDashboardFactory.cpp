@@ -830,14 +830,6 @@ namespace UE::Audio::Insights
 					[
 						CreateEditorPreferencesButtonWidget()
 					]
-
-					// Settings
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.HAlign(HAlign_Right)
-					[
-						ToolbarWidgets->MakeSettingsButtonWidget()
-					]
 				]
 				// Bottom row: Cache controls
 				+ SVerticalBox::Slot()
@@ -943,6 +935,14 @@ namespace UE::Audio::Insights
 					.Padding(8.0f, 0.0f, 8.0f, 0.0f)
 					[
 						ToolbarWidgets->MakeCacheSizeAndDurationWidget()
+					]
+					// Cache settings
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.HAlign(HAlign_Right)
+					[
+						ToolbarWidgets->MakeCacheSettingsButtonWidget()
 					]
 				]
 			];

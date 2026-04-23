@@ -212,7 +212,7 @@ namespace UE::Audio::Insights
 	TSharedRef<SWidget> FDashboardFactory::MakeMainToolbarWidget()
 	{
 		return SNew(SVerticalBox)
-			// Top row: Snapshot, bookmark, settings
+			// Top row: Snapshot, bookmark
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
@@ -234,13 +234,6 @@ namespace UE::Audio::Insights
 				.Padding(5.0f, 0.0f, 0.0f, 0.0f)
 				[
 					MakeBookmarkButtonWidget()
-				]
-				// Settings
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.HAlign(HAlign_Right)
-				[
-					ToolbarWidgets->MakeSettingsButtonWidget()
 				]
 			]
 			// Bottom row: Cache controls
@@ -346,6 +339,14 @@ namespace UE::Audio::Insights
 				.Padding(8.0f, 0.0f, 8.0f, 0.0f)
 				[
 					ToolbarWidgets->MakeCacheSizeAndDurationWidget()
+				]
+				// Cache settings
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.HAlign(HAlign_Right)
+				[
+					ToolbarWidgets->MakeCacheSettingsButtonWidget()
 				]
 			];
 	}
