@@ -4,23 +4,21 @@
 #include "PVImportCommon.h"
 #include "Helpers/PVImportHelpers.h"
 #include "Helpers/PVDynamicMeshHelpers.h"
+#include "Helpers/PVPlantTraversalHelper.h"
 #include "Utils/PVDynamicMeshVertexAttribute.h"
 
 #include "IntVectorTypes.h"
 #include "PCGSettings.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
-#include "Helpers/PVPlantTraversalHelper.h"
+#include "GeometryCollection/GeometryCollection.h"
 
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
-#include "Polygon2.h"
 
 #include "Materials/MaterialInterface.h"
 
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
-#include "GeometryCollection/GeometryCollection.h"
-#include "GeometryCollection/GeometryCollectionUtility.h"
 #include "SpatialAlgo/PCGMarchingSquares.h"
 #include "CompGeom/Delaunay2.h"
 #include "Selections/MeshConnectedComponents.h"
@@ -54,177 +52,6 @@ namespace PV::Texture2DImport::Internal
 		return FVector2f(U, V);
 	}
 	
-	static void AddPlantSettingsToCollection(FManagedArrayCollection& InOutCollection, const TArray<FPVImportTexture2DPlantSettings>& InPlantSettings, float Scale, const FVector& Offset = FVector::ZeroVector)
-	{
-		InOutCollection.AddGroup(PVImportNames::UserRootPositionsGroup);
-		InOutCollection.AddElements(InPlantSettings.Num(), PVImportNames::UserRootPositionsGroup);
-		
-		TArray<PV::ImportHelper::FLabel> Labels;
-		Labels.Reserve(InPlantSettings.Num());
-
-		auto& InputRootPointAttribute = InOutCollection.AddAttribute<FVector3f>(PVImportNames::UserRootPositionsAttribute, PVImportNames::UserRootPositionsGroup);
-		for (int32 i = 0; i < InPlantSettings.Num(); ++i)
-		{
-			const FVector3f PointPosition = UVToWorld(InPlantSettings[i].RootPosition, Scale) + FVector3f(Offset);
-			InputRootPointAttribute[i] = PointPosition;
-			Labels.Emplace(PointPosition, FString::Printf(TEXT("%d"), i), 1.f);
-		}
-
-		PV::ImportHelper::AddLabelsToCollection(Labels, InOutCollection);
-	}
-	
-	static void AddDebugPixelValuesToCollection(FManagedArrayCollection& InOutCollection, const TArray<bool>& ImageData, const FVector2i& ImageSize, float Scale)
-	{
-		check(ImageData.Num() == ImageSize.X * ImageSize.Y);
-		
-		InOutCollection.AddGroup(PVImportNames::PixelsDebugGroup);
-		InOutCollection.AddElements(ImageData.Num(), PVImportNames::PixelsDebugGroup);
-		auto& PixelPositionsAttribute = InOutCollection.AddAttribute<FVector3f>(PVImportNames::PixelPositionsAttribute, PVImportNames::PixelsDebugGroup);
-		auto& PixelValueAttribute = InOutCollection.AddAttribute<bool>(PVImportNames::PixelValueAttribute, PVImportNames::PixelsDebugGroup);
-
-		for (int32 x = 0; x < ImageSize.X; x++)
-		{
-			for (int32 y = 0; y < ImageSize.Y; y++)
-			{
-				const FVector2i PixelCoords = FVector2i(x, y);
-				const FVector2f UV = PixelCoordToUV(PixelCoords, ImageSize);
-				
-				const int32 PixelIndex = GetPixelIndex(PixelCoords, ImageSize.X);
-				PixelPositionsAttribute[PixelIndex] = UVToWorld(UV, Scale);
-				PixelValueAttribute[PixelIndex] = ImageData[PixelIndex];
-			}
-		}
-	}
-
-	static void AddPerimeterCurvesToCollection(
-		FManagedArrayCollection& InOutCollection, 
-		const TArray<FPolygon2f>& InPerimeterCurves,
-		float Scale, 
-		const FVector& Offset = FVector::ZeroVector
-	)
-	{
-		InOutCollection.AddGroup(PVImportNames::PerimeterCurveGroup);
-		InOutCollection.AddElements(InPerimeterCurves.Num(), PVImportNames::PerimeterCurveGroup);
-    	
-		auto& PerimeterCurveAttribute = InOutCollection.AddAttribute<TArray<FVector3f>>(PVImportNames::PerimeterCurveAttribute, PVImportNames::PerimeterCurveGroup);
-		for (int32 i = 0; i < InPerimeterCurves.Num(); i++)
-		{
-			const TArray<FVector2f>& Curve = InPerimeterCurves[i].GetVertices();
-			for (const FVector2f& CurvePos : Curve)
-			{
-				PerimeterCurveAttribute[i].Add(UVToWorld(CurvePos, Scale) + FVector3f(Offset));
-			}
-		}
-	}
-
-	static void AddTextureQuadToCollection(
-		FManagedArrayCollection& InOutCollection,
-		UTexture2D& Texture2D,
-		const UMaterialInterface* TextureVisualizationMaterial,
-		float Scale,
-		const FVector& Offset = FVector::ZeroVector
-	)
-	{
-		const TArray<FVector> Points = {
-			FVector(0, 0, 1),
-			FVector(0, 1, 1),
-			FVector(0, 1, 0),
-			FVector(0, 0, 0)
-		};
-		const TArray<FVector3f> Normals = {
-			FVector3f(-1, 0, 0),
-			FVector3f(-1, 0, 0),
-			FVector3f(-1, 0, 0),
-			FVector3f(-1, 0, 0)
-		};
-		const TArray<UE::Geometry::FVector3i> Triangles = {
-			{ 0, 1, 2 },
-			{ 2, 3, 0 }
-		};
-		const TArray<FVector2f> UVs = {
-			FVector2f(0, 0),
-			FVector2f(1, 0),
-			FVector2f(1, 1),
-			FVector2f(0, 1),
-		};
-		const TSharedPtr<FGeometryCollection> MeshGeomCollection = GeometryCollection::MakeMeshElement(
-			Points,
-			Normals,
-			Triangles,
-			UVs,
-			FTransform(FRotator::ZeroRotator, Offset, FVector(Scale)),
-			FTransform::Identity,
-			1
-		);
-
-		const static FName MaterialPathAttributeName("MaterialPath");
-		auto& MaterialArray = MeshGeomCollection->AddAttribute<FString>(MaterialPathAttributeName, FGeometryCollection::MaterialGroup);
-		MaterialArray[0] = TextureVisualizationMaterial ? TextureVisualizationMaterial->GetPathName() : TEXT("None");
-
-		MeshGeomCollection->CopyTo(&InOutCollection);
-	}
-
-	static void ArrangePlantsInGrid(
-		FManagedArrayCollection& InCollection, 
-		const TArray<int32>& PlantNumberToPlantIndices,
-		const FVector& InOffset = FVector::ZeroVector
-	)
-	{
-		using namespace PV::PlantTraversalHelper;
-
-		TArray<PV::ImportHelper::FLabel> Labels;
-		Labels.Reserve(PlantNumberToPlantIndices.Num());
-
-		struct FPlantOffsetInfo
-		{
-			int32 PlantNumber;
-			FBox3f Bounds;
-		};
-		TArray<FPlantOffsetInfo> PlantsOffsetInfo;
-
-		PV::FPointPositionAttributeView PointPositionAttribute = PV::FPointPositionAttribute::FindAttribute(InCollection);
-		if (!ensure(PointPositionAttribute.IsValid()))
-		{
-			return;
-		}
-
-		ForEachPlant(InCollection, [&](int32 PlantNumber)
-		{
-			FPlantOffsetInfo& PlantOffsetInfo = PlantsOffsetInfo.AddDefaulted_GetRef();
-			PlantOffsetInfo.PlantNumber = PlantNumber;
-
-			ForEachPlantPoint(InCollection, PlantNumber, [&](int32 BranchIndex, int32 PointIndex)
-			{
-				PlantOffsetInfo.Bounds += PointPositionAttribute[PointIndex];
-				return EForEachResult::Continue;
-			});
-			return EForEachResult::Continue;
-		});
-
-		FVector3f Offset = FVector3f(InOffset);
-		for (int32 i = 0; i < PlantsOffsetInfo.Num(); ++i)
-		{
-			Offset.Y -= PlantsOffsetInfo[i].Bounds.Max.Y + 10.f;
-
-			ForEachPlantPoint(InCollection, PlantsOffsetInfo[i].PlantNumber, [&](int32 BranchIndex, int32 PointIndex)
-			{
-				FVector3f& PointPosition = PointPositionAttribute[PointIndex];
-				PointPosition += Offset;
-				return EForEachResult::Continue;
-			});
-
-			const int32 PlantIndex = PlantNumberToPlantIndices.IsValidIndex(PlantsOffsetInfo[i].PlantNumber)
-				? PlantNumberToPlantIndices[PlantsOffsetInfo[i].PlantNumber]
-				: INDEX_NONE;
-
-			Labels.Emplace(Offset + FVector3f(0, 0, -10.f), FString::Printf(TEXT("%d"), PlantIndex), 1.0);
-
-			Offset.Y += PlantsOffsetInfo[i].Bounds.Min.Y;
-		}
-
-		PV::ImportHelper::AddLabelsToCollection(Labels, InCollection);
-	}
-
 	static bool SampleImage(UTexture2D& InTexture2D, FVector2i& InOutSampleSize, TArray<bool>& OutBlackAndWhiteImageData, bool bInvertImage, float WhiteLevel)
 	{
 #if WITH_EDITOR
@@ -369,8 +196,10 @@ namespace PV::Texture2DImport::Internal
 		}
 	}
 	
-	static void TriangulateCurvesAndSplitEdges(const TArray<FPolygon2f>& InPerimeterCurves, UE::Geometry::FDynamicMesh3& OutMesh)
+	static void TriangulateCurvesAndSplitEdges(const TArray<FPolygon2f>& InPerimeterCurves, UE::Geometry::FDynamicMesh3& OutMesh, const TArray<TArray<bool>>& InTips)
 	{
+		using namespace PV::ImportHelper;
+
 		/*
 		* This function convertes the perimeter curves into a DynamicMesh and adds a vertex at the center of each edge spanning two perimeter points.
 		* 
@@ -390,6 +219,7 @@ namespace PV::Texture2DImport::Internal
 		*/
 
 		PerimeterAttributeDefinition.AttachAttribute(OutMesh);
+		PV::ImportHelper::EndPointAttributeDefinition.AttachAttribute(OutMesh);
 
 		for (int32 CurveIndex = 0; CurveIndex < InPerimeterCurves.Num(); CurveIndex++)
 		{
@@ -477,8 +307,11 @@ namespace PV::Texture2DImport::Internal
 			
 			UE::Geometry::FDynamicMesh3 NewDynamicMesh;
 			PerimeterAttributeDefinition.AttachAttribute(NewDynamicMesh);
+			PV::ImportHelper::EndPointAttributeDefinition.AttachAttribute(NewDynamicMesh);
+
 			auto& PerimeterAttribute = PerimeterAttributeDefinition.GetAttributeChecked(NewDynamicMesh);
-			
+			auto* EndPointAttribute = &PV::ImportHelper::EndPointAttributeDefinition.GetAttributeChecked(NewDynamicMesh);
+
 			const TArray<FVector2f>& Vertices = SubdividedMeshPoints;
 			TArray<FIndex3i> Triangles;
 			Delaunay.GetFilledTrianglesGeneralizedWinding(Triangles, Vertices, OriginalCurveEdges, FillMode);
@@ -486,9 +319,13 @@ namespace PV::Texture2DImport::Internal
 			for (int32 i = 0; i < Vertices.Num(); ++i)
 			{
 				const FVector2f& Vertex = Vertices[i];
-				const UE::Geometry::FVertexInfo VertexInfo(UVToWorld<double>(Vertex), FVector3f(-1, 0, 0));
+				const UE::Geometry::FVertexInfo VertexInfo(FVector(Vertex.X, Vertex.Y, 0), FVector3f(-1, 0, 0));
 				const int32 VertexID = NewDynamicMesh.AppendVertex(VertexInfo);
 				PerimeterAttribute.SetValue(VertexID, i < CurveVertices.Num());
+				if (EndPointAttribute && i < CurveVertices.Num())
+				{
+					EndPointAttribute->SetValue(VertexID, InTips[CurveIndex][i]);
+				}
 			}
 			
 			for (const FIndex3i& Triangle : Triangles)
@@ -554,188 +391,6 @@ namespace PV::Texture2DImport::Internal
 		}
 	}
 
-	static void FindEndPoints2D(
-		const UE::Geometry::FDynamicMesh3& DynamicMesh,
-		float MaxTipAngleSearchDist,
-		float TipAngleThresholdDeg,
-		FBooleanVertexAttribute& EndPointAttribute,
-		const FBooleanVertexAttribute& PerimeterAttribute
-	)
-	{
-		/*
-		* This function finds the end points (or "tips") on a 2D mesh by walking the perimeter vertices and checking the angle between itself and its nearest 
-		* two neighbours on the perimeter. To allow for curved (or flat-tipped) end points to be detected, the function takes a second pass where it walks outwards along the
-		* perimited (limited by MaxTipAngleSearchDist), and checks the angle of the current vertex towards the subsequent neighbours. (see diagram a for example if flat-tipped end point)
-		* 
-		*     a: ___     b:
-		*       /   \      /\
-		*       |   |     |  |
-		*       |   |     |  |
-		*/
-
-		const static auto ComputeAngleDeg = [](
-			const UE::Geometry::FDynamicMesh3& Mesh,
-			const TArray<int32>& PerimeterVertices, 
-			int32 PerimeterIndex, 
-			int32 LeftPerimeterIndex, 
-			int32 RightPerimeterIndex)->float
-		{
-			check(PerimeterVertices.IsValidIndex(PerimeterIndex));
-			check(Mesh.IsVertex(PerimeterVertices[PerimeterIndex]));
-
-			LeftPerimeterIndex = FMath::WrapExclusive(LeftPerimeterIndex, 0, PerimeterVertices.Num());
-			RightPerimeterIndex = FMath::WrapExclusive(RightPerimeterIndex, 0, PerimeterVertices.Num());
-
-			const int32 VertexIndex = PerimeterVertices[PerimeterIndex];
-			const int32 NeighbourVertexIndex1 = PerimeterVertices[LeftPerimeterIndex];
-			const int32 NeighbourVertexIndex2 = PerimeterVertices[RightPerimeterIndex];
-
-			const FVector3d& PointPos = Mesh.GetVertex(VertexIndex);
-			const FVector3d& PerimeterNeighbour1Pos = Mesh.GetVertex(NeighbourVertexIndex1);
-			const FVector3d& PerimeterNeighbour2Pos = Mesh.GetVertex(NeighbourVertexIndex2);
-
-			const FVector3d Normal1 = (PointPos - PerimeterNeighbour1Pos).GetSafeNormal();
-			const FVector3d Normal2 = (PointPos - PerimeterNeighbour2Pos).GetSafeNormal();
-
-			const double ClampedDot = FMath::Clamp(FVector3d::DotProduct(Normal1, Normal2), -1.0, 1.0); // Clamp to ensure range does not exceed [-1, 1] due to floating point imprecision
-			const double AngleRadians = FMath::Acos(ClampedDot);
-			return 180.f - FMath::RadiansToDegrees(AngleRadians);
-		};
-
-		UE::Geometry::FMeshConnectedComponents ConnectedComponents(&DynamicMesh);
-		ConnectedComponents.FindConnectedVertices();
-
-		for (const auto& Component : ConnectedComponents)
-		{
-			const TArray<int32> PerimeterVertices = PerimeterAttribute.FindAllNonZero(Component.Indices);
-			 	
-			TArray<int32> ExcludedPerimeterVertices;
-			ExcludedPerimeterVertices.Reserve(PerimeterVertices.Num());
-			 	
-			TArray<float> PerimeterAngles;
-			PerimeterAngles.SetNumZeroed(PerimeterVertices.Num());
-			 	
-			for (int32 PerimeterIndex = 0; PerimeterIndex < PerimeterVertices.Num(); ++PerimeterIndex)
-			{
-				const int32 PointIndex = PerimeterVertices[PerimeterIndex];
-			 	check(DynamicMesh.IsVertex(PointIndex));
-			 		
-			 	int32 NumInternalNeighbours = 0;
-				const PV::DynamicMeshHelper::FFindMeshElemsResult PointNeighbours = PV::DynamicMeshHelper::GetVertexNeighbours(DynamicMesh, PointIndex);
-			 	for (int32 NeighbourIndex : PointNeighbours)
-			 	{
-			 		if (!PerimeterAttribute.GetValue(NeighbourIndex))
-			 		{
-			 			NumInternalNeighbours += 1;
-			 		}
-			 	}
-			 	
-				// TODO: Since we do not know whether the tip is pointing inwards or outwards, we use the fact that most outward pointing tips only have one
-				// internal connection (e.g. a connection to a vertec which is not a perimeter vertex). This is however not a very reliable method of
-				// determining the direction of the tip. A better alternative would be to calculate the normal for each vertex in the perimeter curve
-				// and use said normal to determine whether the tip is pointing outwads.
-			 	if (NumInternalNeighbours == 1)
-			 	{
-			 		const double TipAngle = ComputeAngleDeg(DynamicMesh, PerimeterVertices, PerimeterIndex, PerimeterIndex - 1, PerimeterIndex + 1);
-			 		if (TipAngle >= TipAngleThresholdDeg)
-			 		{
-						EndPointAttribute.SetValue(PointIndex, true);
-						PerimeterAngles[PerimeterIndex] = TipAngle;
-			 		}
-			 		else 
-			 		{
-						ExcludedPerimeterVertices.Add(PerimeterIndex);
-			 		}
-			 	}
-			}
-			 	
-			const float MaxTipAngleSearchDistSqr = MaxTipAngleSearchDist * MaxTipAngleSearchDist;
-			for (int32 PerimeterIndex : ExcludedPerimeterVertices)
-			{
-				const int32 PointIndex = PerimeterVertices[PerimeterIndex];
-
-			 	float LeftDistSqr = 0.f;
-			 	float RightDistSqr = 0.f;
-			 		
-			 	int32 LeftPerimeterIndex = PerimeterIndex;
-			 	int32 RightPerimeterIndex = PerimeterIndex;
-			 		
-			 	while (LeftDistSqr < MaxTipAngleSearchDistSqr || RightDistSqr < MaxTipAngleSearchDistSqr)
-			 	{
-			 		if (LeftDistSqr < MaxTipAngleSearchDistSqr)
-			 		{
-						LeftPerimeterIndex = FMath::WrapExclusive(LeftPerimeterIndex - 1, 0, PerimeterVertices.Num());
-			 				
-			 			if (LeftPerimeterIndex == PerimeterIndex)
-			 			{
-			 				break;
-			 			}
-			 			
-						const int32 LeftVertexIndex = PerimeterVertices[LeftPerimeterIndex];
-
-			 			if (EndPointAttribute.GetValue(LeftVertexIndex))
-			 			{
-			 				LeftDistSqr = MaxTipAngleSearchDistSqr;
-			 			}
-			 			else
-			 			{
-			 				LeftDistSqr = (DynamicMesh.GetVertex(PointIndex) - DynamicMesh.GetVertex(LeftVertexIndex)).SizeSquared();
-			 			}
-			 		}
-			 			
-			 		if (RightDistSqr < MaxTipAngleSearchDistSqr)
-			 		{
-						RightPerimeterIndex = FMath::WrapExclusive(RightPerimeterIndex + 1, 0, PerimeterVertices.Num());
-			 			
-			 			if (RightPerimeterIndex == PerimeterIndex)
-			 			{
-			 				break;
-			 			}
-
-						const int32 RightPointIndex = PerimeterVertices[RightPerimeterIndex];
-			 				
-			 			if (EndPointAttribute.GetValue(RightPointIndex))
-			 			{
-			 				RightDistSqr = MaxTipAngleSearchDistSqr;
-			 			}
-			 			else
-			 			{
-							RightDistSqr = (DynamicMesh.GetVertex(PointIndex) - DynamicMesh.GetVertex(RightPointIndex)).SizeSquared();
-			 			}
-			 		}
-			 			
-			 		const float TipAngle = ComputeAngleDeg(DynamicMesh, PerimeterVertices, PerimeterIndex, LeftPerimeterIndex, RightPerimeterIndex);
-			 		if (TipAngle >= TipAngleThresholdDeg)
-			 		{
-						EndPointAttribute.SetValue(PointIndex, true);
-						PerimeterAngles[PerimeterIndex] = TipAngle;
-			 			break;
-			 		}
-			 	}
-			}
-			 	
-			// When we have 2 neighbouring end points (e.g. when the tip is a plane with 2 45* corners that can both be considered end points),
-			// then select the one with the steepest angle
-			for (int32 PerimeterIndex = 0; PerimeterIndex < PerimeterVertices.Num(); ++PerimeterIndex)
-			{
-				const int32 PointIndex = PerimeterVertices[PerimeterIndex];
-				if (!EndPointAttribute.GetValue(PointIndex))
-				{
-					continue;
-				}
-
-			 	const int32 NextPerimeterIndex = FMath::WrapExclusive(PerimeterIndex + 1, 0, PerimeterVertices.Num());
-				const int32 NextPointIndex = PerimeterVertices[NextPerimeterIndex];
-
-			 	if (EndPointAttribute.GetValue(NextPointIndex))
-			 	{
-			 		const int32 EndPointToRemove = PerimeterAngles[NextPerimeterIndex] >= PerimeterAngles[PerimeterIndex] ? PointIndex : NextPointIndex;
-					EndPointAttribute.SetValue(EndPointToRemove, false);
-			 	}
-			}
-		}
-	}
-
 	struct FPlantMesh
 	{
 		FMeshConnectedComponents::FComponent MeshComponent;
@@ -749,6 +404,7 @@ namespace PV::Texture2DImport::Internal
 	)
 	{
 		using namespace PV::DynamicMeshHelper;
+		using namespace PV::ImportHelper;
 
 		/*
 		* 1. Compute the distance to the closest mesh component for each InputPlantSettings
@@ -789,7 +445,7 @@ namespace PV::Texture2DImport::Internal
 				const FDynamicMeshAABBTree3& AABBTree = AABBTrees[ComponentIndex];
 
 				double DistSqr = 0;
-				const FVector3d RootPoint = UVToWorld<double>(PlantSettings.RootPosition);
+				const FVector3d RootPoint = FVector(PlantSettings.RootPosition.X, PlantSettings.RootPosition.Y, 0);
 				const int32 NearTriID = AABBTree.FindNearestTriangle(RootPoint, DistSqr);
 				if (NearTriID != INDEX_NONE)
 				{
@@ -840,7 +496,7 @@ namespace PV::Texture2DImport::Internal
 			const int32 PlantIndex = ComponentToPlantDist[ComponentIndex].PlantIndex;
 			const FPVImportTexture2DPlantSettings& PlantSettings = InputPlantSettings[PlantIndex];
 
-			const FVector3d& RootPosition = UVToWorld<double>(PlantSettings.RootPosition);
+			const FVector3d& RootPosition = FVector(PlantSettings.RootPosition.X, PlantSettings.RootPosition.Y, 0);
 			const int32 TriangleID = PlantSettingsClosestTriangle[PlantIndex].ClosestTriangle;
 			const FIndex3i& Triangle = DynamicMesh.GetTriangle(TriangleID);
 			const int32 ClosestTriangleVertex = FMath::Min3Index(
@@ -913,68 +569,257 @@ namespace PV::Texture2DImport::Internal
 			EndPointAttribute.SetValue(RootVertexID, false);
 
 			const FVector VertexTranslation = DynamicMesh.GetVertex(RootVertexID);
-			const FQuat VertexRotation = FQuat(FVector::ForwardVector, FMath::DegreesToRadians(PlantSettings.Rotation));
+			const FQuat VertexRotation = FQuat(FVector::UpVector, FMath::DegreesToRadians(PlantSettings.Rotation));
 
 			for (int32 VertexIndex : PV::DynamicMeshHelper::GetUniqueVertexIndices(DynamicMesh, PlantMesh.MeshComponent.Indices))
 			{
 				FVector Vertex = DynamicMesh.GetVertex(VertexIndex);
 				Vertex -= VertexTranslation;
-				Vertex = VertexRotation.UnrotateVector(Vertex);
+				Vertex = VertexRotation.RotateVector(Vertex);
 				Vertex *= PlantSettings.Scale;
+				Vertex = FVector(0, Vertex.X, 1.0 - Vertex.Y); // Convert from UV space to world space
 				DynamicMesh.SetVertex(VertexIndex, Vertex);
 			}
 		}
 	}
 };
 
-PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromTexture2D(const FPVImportTexture2DParams& InParams, const FPVImportTexture2DDebugParams& InDebugParams, const UMaterialInterface* TextureVisualizationMaterial, FPVImportTexture2DOutput& Output)
+PV::Texture2DImport::ETracePerimeterCurvesResult PV::Texture2DImport::TracePerimeterCurves(
+	TObjectPtr<UTexture2D> Texture2DAsset,
+	int32 SampleWidth,
+	int32 SampleHeight,
+	bool bInvertImage,
+	float WhiteLevel,
+	float MinBoundsArea,
+	int32 SmoothingIterations,
+	float SimplificationAmount,
+	TArray<UE::Geometry::FPolygon2f>& OutPerimeterCurves
+)
 {
-	using namespace PV::ImportHelper;
 	using namespace Internal;
-	
-	if (!InParams.Texture2DAsset)
+
+	if (!Texture2DAsset)
 	{
-		return EImportResult::InvalidSourceTexture;
+		return ETracePerimeterCurvesResult::InvalidSourceTexture;
 	}
 
-	FVector2i SampleSize = FVector2i(InParams.SampleWidth, InParams.SampleHeight);
+	FVector2i SampleSize = FVector2i(SampleWidth, SampleHeight);
 	if (SampleSize.X <= 1 || SampleSize.Y <= 1)
 	{
-		return EImportResult::InvalidSampleSize;
+		return ETracePerimeterCurvesResult::InvalidSampleSize;
 	}
-	
+
 	TArray<bool> BlackAndWhiteImageData;
 
-	if (!SampleImage(*InParams.Texture2DAsset.Get(), SampleSize, BlackAndWhiteImageData, InParams.bInvertImage, InParams.WhiteLevel))
+	if (!SampleImage(*Texture2DAsset, SampleSize, BlackAndWhiteImageData, bInvertImage, WhiteLevel))
 	{
-		return EImportResult::InvalidSourceTexture;
+		return ETracePerimeterCurvesResult::InvalidSourceTexture;
 	}
 
 	if (SampleSize.X <= 1 || SampleSize.Y <= 1)
 	{
-		return EImportResult::InvalidTextureSize;
-	}
-	
-	if (InDebugParams.DebugState == EPVImportTexture2DDebugState::SampleImage)
-	{
-		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
-		AddDebugPixelValuesToCollection(DebugCollection, BlackAndWhiteImageData, SampleSize, VisualizationScale);
-		AddTextureQuadToCollection(DebugCollection, *InParams.Texture2DAsset, TextureVisualizationMaterial, VisualizationScale);
+		return ETracePerimeterCurvesResult::InvalidTextureSize;
 	}
 
-	TArray<FPolygon2f> PerimeterCurves;
-	TraceImage(BlackAndWhiteImageData, SampleSize, PerimeterCurves);
-	RemoveSmallCurves(PerimeterCurves, InParams.MinBoundsArea);
-	SmoothCurves(PerimeterCurves, InParams.SmoothingIterations);
-	SimplifyCurves(PerimeterCurves, InParams.SimplificationAmount);
+	TraceImage(BlackAndWhiteImageData, SampleSize, OutPerimeterCurves);
+	RemoveSmallCurves(OutPerimeterCurves, MinBoundsArea);
+	SmoothCurves(OutPerimeterCurves, SmoothingIterations);
+	SimplifyCurves(OutPerimeterCurves, SimplificationAmount);
+
+	return ETracePerimeterCurvesResult::Success;
+}
+
+PV::Texture2DImport::EFindTipsResult PV::Texture2DImport::FindTips(
+	const TArray<UE::Geometry::FPolygon2f>& PerimeterCurves,
+	float TipAngleThresholdInDegrees,
+	float MaxTipAngleSearchDist,
+	TArray<TArray<bool>>& OutTips
+)
+{
+	using namespace Internal;
+
+	/*
+	* This function finds the end points (or "tips") on a 2D poly-curve by walking the perimeter vertices and checking the angle between itself and its nearest
+	* two neighbours on the perimeter. To allow for curved (or flat-tipped) end points to be detected, the function takes a second pass where it walks outwards along the
+	* perimited (limited by MaxTipAngleSearchDist), and checks the angle of the current vertex towards the subsequent neighbours. (see diagram a for example of flat-tipped end point)
+	*
+	*     a: ___     b:
+	*       /   \      /\
+	*       |   |     |  |
+	*       |   |     |  |
+	*/
+
+	OutTips.SetNum(PerimeterCurves.Num());
+
+	bool bAnyTipsFound = false;
+	const float MaxTipAngleSearchDistSqr = MaxTipAngleSearchDist * MaxTipAngleSearchDist;
+
+	for (int32 CurveIndex = 0; CurveIndex < PerimeterCurves.Num(); ++CurveIndex)
+	{
+		const FPolygon2f PolyCurve = PerimeterCurves[CurveIndex];
+		const TArray<FVector2f>& Vertices = PolyCurve.GetVertices();
+		const int32 NumVerts = Vertices.Num();
+
+		TArray<bool>& TipFlags = OutTips[CurveIndex];
+		TipFlags.SetNumZeroed(NumVerts);
+
+		if (NumVerts < 3)
+		{
+			continue;
+		}
+
+		const bool bIsClockwise = PolyCurve.IsClockwise();
+
+		// Returns the angle in degrees, positive for convex (tip) vertices and negative for concave (crevice) vertices.
+		const auto ComputeSignedAngleDeg = [&](int32 Center, int32 Left, int32 Right) -> float
+		{
+			Left  = FMath::WrapExclusive(Left,  0, NumVerts);
+			Right = FMath::WrapExclusive(Right, 0, NumVerts);
+
+			const FVector2f N1 = (Vertices[Center] - Vertices[Left]).GetSafeNormal();
+			const FVector2f N2 = (Vertices[Center] - Vertices[Right]).GetSafeNormal();
+
+			const float Cross = FVector2f::CrossProduct(N1, N2);
+			const float Sign = FMath::Sign(bIsClockwise ? Cross : -Cross);
+
+			const float ClampedDot = FMath::Clamp(FVector2f::DotProduct(N1, N2), -1.f, 1.f);
+			return Sign * (180.f - FMath::RadiansToDegrees(FMath::Acos(ClampedDot)));
+		};
+
+		TArray<float> PerimeterAngles;
+		PerimeterAngles.SetNumZeroed(NumVerts);
+
+		TArray<int32> ExcludedIndices;
+
+		for (int32 i = 0; i < NumVerts; ++i)
+		{
+			const float Angle = ComputeSignedAngleDeg(i, i - 1, i + 1);
+
+			if (Angle >= TipAngleThresholdInDegrees)
+			{
+				TipFlags[i] = true;
+				PerimeterAngles[i] = Angle;
+				bAnyTipsFound = true;
+			}
+			else
+			{
+				ExcludedIndices.Add(i);
+			}
+		}
+
+		for (int32 i : ExcludedIndices)
+		{
+			float LeftDistSqr  = 0.f;
+			float RightDistSqr = 0.f;
+
+			int32 LeftIdx  = i;
+			int32 RightIdx = i;
+
+			while (LeftDistSqr < MaxTipAngleSearchDistSqr || RightDistSqr < MaxTipAngleSearchDistSqr)
+			{
+				if (LeftDistSqr < MaxTipAngleSearchDistSqr)
+				{
+					LeftIdx = FMath::WrapExclusive(LeftIdx - 1, 0, NumVerts);
+					if (LeftIdx == i)
+					{
+						break;
+					}
+
+					if (TipFlags[LeftIdx])
+					{
+						LeftDistSqr = MaxTipAngleSearchDistSqr;
+					}
+					else
+					{
+						LeftDistSqr = (Vertices[i] - Vertices[LeftIdx]).SizeSquared();
+					}
+				}
+
+				if (RightDistSqr < MaxTipAngleSearchDistSqr)
+				{
+					RightIdx = FMath::WrapExclusive(RightIdx + 1, 0, NumVerts);
+					if (RightIdx == i)
+					{
+						break;
+					}
+
+					if (TipFlags[RightIdx])
+					{
+						RightDistSqr = MaxTipAngleSearchDistSqr;
+					}
+					else
+					{
+						RightDistSqr = (Vertices[i] - Vertices[RightIdx]).SizeSquared();
+					}
+				}
+
+				const float Angle = ComputeSignedAngleDeg(i, LeftIdx, RightIdx);
+				if (Angle >= TipAngleThresholdInDegrees)
+				{
+					TipFlags[i] = true;
+					PerimeterAngles[i] = Angle;
+					bAnyTipsFound = true;
+					break;
+				}
+			}
+		}
+
+		// When two adjacent vertices are both tips, keep the one with the steeper angle
+		for (int32 i = 0; i < NumVerts; ++i)
+		{
+			if (!TipFlags[i])
+			{
+				continue;
+			}
+
+			const int32 Next = FMath::WrapExclusive(i + 1, 0, NumVerts);
+			if (TipFlags[Next])
+			{
+				const int32 ToRemove = PerimeterAngles[Next] >= PerimeterAngles[i] ? i : Next;
+				TipFlags[ToRemove] = false;
+			}
+		}
+	}
+
+	return bAnyTipsFound ? EFindTipsResult::Success : EFindTipsResult::NoTipsFound;
+}
+
+PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromPerimeterCurves(
+	const TArray<UE::Geometry::FPolygon2f>& PerimeterCurves,
+	const TArray<TArray<bool>>& Tips,
+	const TArray<FPVImportTexture2DPlantSettings>& PlantSettings,
+	EPVImportTexture2DDebugState DebugState,
+	FPVImportTexture2DOutput& Output
+)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ImportGrowthDataFromPerimeterCurves);
+
+	using namespace PV::ImportHelper;
+	using namespace Internal;
+
+	if (PerimeterCurves.Num() == 0)
+	{
+		return EImportResult::InvalidPerimeterCurves;
+	}
+
+	for (int32 i = 0; i < PerimeterCurves.Num(); ++i)
+	{
+		if (!Tips.IsValidIndex(i) || Tips[i].Num() != PerimeterCurves[i].VertexCount())
+		{
+			return EImportResult::InvalidTipsAttribute;
+		}
+	}
 
 	UE::Geometry::FDynamicMesh3 DynamicMesh;
-	TriangulateCurvesAndSplitEdges(PerimeterCurves, DynamicMesh);
+	TriangulateCurvesAndSplitEdges(PerimeterCurves, DynamicMesh, Tips);
 
-	if (InDebugParams.DebugState == EPVImportTexture2DDebugState::TriangulateCurves)
+	if (DebugState == EPVImportTexture2DDebugState::TriangulateCurves)
 	{
 		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
-		AddDynamicMeshToCollection(DynamicMesh, DebugCollection, FTransform(FRotator::ZeroRotator, FVector::ZeroVector, FVector(VisualizationScale)));
+
+		const FMatrix44f UVToWorldMatrix = PVTexture2DImporterVisualization::GetUVToWorldMatrix();
+		const FTransform3f DynamicMeshTransform = FTransform3f(UVToWorldMatrix);
+		AddDynamicMeshToCollection(DynamicMesh, DebugCollection, FTransform(DynamicMeshTransform));
 		PerimeterAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
 	}
 
@@ -984,41 +829,23 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 		VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
 	);
 
-	if (InDebugParams.DebugState == EPVImportTexture2DDebugState::ComputeVertexScale)
+	if (DebugState == EPVImportTexture2DDebugState::ComputeVertexScale)
 	{
 		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
 		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
 		VertexScaleAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
 	}
 
-	FindEndPoints2D(
-		DynamicMesh,
-		InParams.MaxTipAngleSearchDist,
-		InParams.TipAngleThresholdInDegrees,
-		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-		PerimeterAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
-	);
-
-	// Add end points visualization before applying root points as that transforms the DynamicMesh
-	AddDynamicMeshVerticesToCollection(
-		DynamicMesh, 
-		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh), 
-		FTransform(FRotator::ZeroRotator, VisualizationOffset, FVector(VisualizationScale)),
-		Output.VisualizationCollection,
-		PVImportNames::TipVisualizationGroup,
-		PVImportNames::TipVisualizationAttribute
-	);
-
 	TArray<FPlantMesh> PlantMapping;
 	MapPlantSettingsToMeshComponents(
 		DynamicMesh,
-		InParams.PlantSettings,
+		PlantSettings,
 		PlantMapping
 	);
 
 	ApplyPlantMappingToDynamicMesh(
 		DynamicMesh,
-		InParams.PlantSettings,
+		PlantSettings,
 		PlantMapping,
 		RootPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
 		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
@@ -1049,7 +876,7 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 
 	check(DynamicMeshBranchHierarchies.Num() == BranchHierarchyDescriptions.Num());
 
-	if (InDebugParams.DebugState == EPVImportTexture2DDebugState::ComputeBranchHierarchies)
+	if (DebugState == EPVImportTexture2DDebugState::ComputeBranchHierarchies)
 	{
 		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
 		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
@@ -1064,13 +891,7 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 	TArray<int32> BranchHierarchiesToPlantIndices;
 	MapPlantIndicesToBranchHierarchies(PlantMapping, DynamicMeshBranchHierarchies, BranchHierarchiesToPlantIndices);
 
-	// TODO: It would probably be faster to combine all the outputs of the PlantCollections
-	if (!PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(Output.CombinedPlantCollection, BranchHierarchyDescriptions))
-	{
-		return EImportResult::FailedToGenerateGrowthData;
-	}
-
-	Output.PlantCollections.SetNum(InParams.PlantSettings.Num());
+	Output.PlantCollections.SetNum(PlantSettings.Num());
 	for (int32 i = 0; i < BranchHierarchyDescriptions.Num(); ++i)
 	{
 		const int32 PlantIndex = BranchHierarchiesToPlantIndices[i];
@@ -1083,15 +904,6 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 		{
 			return EImportResult::FailedToGenerateGrowthData;
 		}
-	}
-
-	// Build visualization output
-	{
-		Output.CombinedPlantCollection.CopyTo(&Output.VisualizationCollection);
-		ArrangePlantsInGrid(Output.VisualizationCollection, BranchHierarchiesToPlantIndices, VisualizationOffset);
-		AddTextureQuadToCollection(Output.VisualizationCollection, *InParams.Texture2DAsset, TextureVisualizationMaterial, VisualizationScale, VisualizationOffset);
-		AddPerimeterCurvesToCollection(Output.VisualizationCollection, PerimeterCurves, VisualizationScale, VisualizationOffset);
-		AddPlantSettingsToCollection(Output.VisualizationCollection, InParams.PlantSettings, VisualizationScale, VisualizationOffset);
 	}
 
 	return EImportResult::Success;

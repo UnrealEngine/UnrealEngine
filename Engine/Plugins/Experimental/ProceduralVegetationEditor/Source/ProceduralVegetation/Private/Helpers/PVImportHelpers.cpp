@@ -9,6 +9,7 @@
 #include "Helpers/PVAttributesHelper.h"
 #include "Helpers/PVPlantTraversalHelper.h"
 #include "Helpers/PVDynamicMeshHelpers.h"
+#include "Helpers/PVUtilities.h"
 
 #include "Engine/StaticMesh.h"
 
@@ -806,11 +807,170 @@ FPVBranchHierarchyDescription::EValidateHierarchyResult FPVBranchHierarchyDescri
 	return EValidateHierarchyResult::Success;
 }
 
-void PV::ImportHelper::CreateEmptyGrowthData(FManagedArrayCollection& OutCollection, int32 NumBranchPoints, int32 NumFoliagePoints, int32 NumBranches, int32 NumFoliageMeshes)
+PV::ImportHelper::EAppendGrowthDataResult PV::ImportHelper::AppendGrowthData(FManagedArrayCollection& Target, const FManagedArrayCollection& Source)
+{
+	if (!PV::Utilities::IsValidGrowthData(Target))
+	{
+		return EAppendGrowthDataResult::InvalidTarget;
+	}
+
+	if (!PV::Utilities::IsValidGrowthData(Source))
+	{
+		return EAppendGrowthDataResult::InvalidSource;
+	}
+
+	const int32 TargetPointOffset  = Target.NumElements(PV::GroupNames::PointGroup);
+	const int32 TargetBranchOffset = Target.NumElements(PV::GroupNames::BranchGroup);
+	const int32 SourcePointCount   = Source.NumElements(PV::GroupNames::PointGroup);
+	const int32 SourceBranchCount  = Source.NumElements(PV::GroupNames::BranchGroup);
+
+	int32 PlantNumberOffset = 0;
+	if (TargetBranchOffset > 0)
+	{
+		auto TargetPlantNumbers = FBranchPlantNumberAttribute::GetAttribute(Target);
+		for (int32 i = 0; i < TargetBranchOffset; ++i)
+		{
+			PlantNumberOffset = FMath::Max(PlantNumberOffset, TargetPlantNumbers[i] + 1);
+		}
+	}
+
+	Target.AddElements(SourcePointCount,  PV::GroupNames::PointGroup);
+	Target.AddElements(SourceBranchCount, PV::GroupNames::BranchGroup);
+
+	// PointGroup — direct copy (no index references)
+	{
+		auto SrcPos           = FPointPositionAttribute::GetAttribute(Source);
+		auto SrcLenRoot       = FPointLengthFromRootAttribute::GetAttribute(Source);
+		auto SrcLenSeed       = FPointLengthFromSeedAttribute::GetAttribute(Source);
+		auto SrcHullGrad      = FPointHullGradientAttribute::GetAttribute(Source);
+		auto SrcTrunkGrad     = FPointMainTrunkGradientAttribute::GetAttribute(Source);
+		auto SrcScale         = FPointScaleAttribute::GetAttribute(Source);
+		auto SrcBudDir        = FBudDirectionAttribute::GetAttribute(Source);
+		auto SrcBudStatus     = FBudStatusAttribute::GetAttribute(Source);
+		auto SrcBudLateral    = FBudLateralMeristemAttribute::GetAttribute(Source);
+		auto SrcBudHormone    = FBudHormoneLevelsAttribute::GetAttribute(Source);
+		auto SrcPlantGrad     = FPointPlantGradientAttribute::GetAttribute(Source);
+		auto SrcBudLight      = FBudLightDetectedAttribute::GetAttribute(Source);
+		auto SrcBudDev        = FBudDevelopmentAttribute::GetAttribute(Source);
+
+		auto DstPos           = FPointPositionAttribute::GetAttribute(Target);
+		auto DstLenRoot       = FPointLengthFromRootAttribute::GetAttribute(Target);
+		auto DstLenSeed       = FPointLengthFromSeedAttribute::GetAttribute(Target);
+		auto DstHullGrad      = FPointHullGradientAttribute::GetAttribute(Target);
+		auto DstTrunkGrad     = FPointMainTrunkGradientAttribute::GetAttribute(Target);
+		auto DstScale         = FPointScaleAttribute::GetAttribute(Target);
+		auto DstBudDir        = FBudDirectionAttribute::GetAttribute(Target);
+		auto DstBudStatus     = FBudStatusAttribute::GetAttribute(Target);
+		auto DstBudLateral    = FBudLateralMeristemAttribute::GetAttribute(Target);
+		auto DstBudHormone    = FBudHormoneLevelsAttribute::GetAttribute(Target);
+		auto DstPlantGrad     = FPointPlantGradientAttribute::GetAttribute(Target);
+		auto DstBudLight      = FBudLightDetectedAttribute::GetAttribute(Target);
+		auto DstBudDev        = FBudDevelopmentAttribute::GetAttribute(Target);
+
+		for (int32 i = 0; i < SourcePointCount; ++i)
+		{
+			const int32 Dst = TargetPointOffset + i;
+			DstPos[Dst]              = SrcPos[i];
+			DstLenRoot[Dst]          = SrcLenRoot[i];
+			DstLenSeed[Dst]          = SrcLenSeed[i];
+			DstHullGrad[Dst]         = SrcHullGrad[i];
+			DstTrunkGrad[Dst]        = SrcTrunkGrad[i];
+			DstScale[Dst]            = SrcScale[i];
+			DstPlantGrad[Dst]        = SrcPlantGrad[i];
+			DstBudDir[Dst].Array     = SrcBudDir[i].Array;
+			DstBudStatus[Dst].Array  = SrcBudStatus[i].Array;
+			DstBudLateral[Dst].Array = SrcBudLateral[i].Array;
+			DstBudHormone[Dst].Array = SrcBudHormone[i].Array;
+			DstBudLight[Dst].Array   = SrcBudLight[i].Array;
+			DstBudDev[Dst].Array     = SrcBudDev[i].Array;
+		}
+	}
+
+	// PointGroup — bud numbers are 1-based sequential indices global to the collection
+	// NjordPixelIndex - BudNumber + intra-bud fraction; offset matches the bud number offset.
+	{
+		auto SrcBudNum = FPointBudNumberAttribute::GetAttribute(Source);
+		auto DstBudNum = FPointBudNumberAttribute::GetAttribute(Target);
+		auto SrcNjord = FPointNjordPixelIndexAttribute::GetAttribute(Source);
+		auto DstNjord = FPointNjordPixelIndexAttribute::GetAttribute(Target);
+		for (int32 i = 0; i < SourcePointCount; ++i)
+		{
+			DstBudNum[TargetPointOffset + i] = SrcBudNum[i] + TargetPointOffset;
+			DstNjord[TargetPointOffset + i] = SrcNjord[i] + TargetPointOffset;
+		}
+	}
+
+	// BranchGroup
+	{
+		auto SrcBranchNum       = FBranchNumberAttribute::GetAttribute(Source);
+		auto SrcParentNum       = FBranchParentNumberAttribute::GetAttribute(Source);
+		auto SrcHierarchyNum    = FBranchHierarchyNumberAttribute::GetAttribute(Source);
+		auto SrcPlantNum        = FBranchPlantNumberAttribute::GetAttribute(Source);
+		auto SrcSourceBudNum    = FBranchSourceBudNumberAttribute::GetAttribute(Source);
+		auto SrcParents         = FBranchParentsAttribute::GetAttribute(Source);
+		auto SrcChildren        = FBranchChildrenAttribute::GetAttribute(Source);
+		auto SrcPoints          = FBranchPointsAttribute::GetAttribute(Source);
+		auto SrcFoliageIDs      = FBranchFoliageIDsAttribute::GetAttribute(Source);
+
+		auto DstBranchNum       = FBranchNumberAttribute::GetAttribute(Target);
+		auto DstParentNum       = FBranchParentNumberAttribute::GetAttribute(Target);
+		auto DstHierarchyNum    = FBranchHierarchyNumberAttribute::GetAttribute(Target);
+		auto DstPlantNum        = FBranchPlantNumberAttribute::GetAttribute(Target);
+		auto DstSourceBudNum    = FBranchSourceBudNumberAttribute::GetAttribute(Target);
+		auto DstParents         = FBranchParentsAttribute::GetAttribute(Target);
+		auto DstChildren        = FBranchChildrenAttribute::GetAttribute(Target);
+		auto DstPoints          = FBranchPointsAttribute::GetAttribute(Target);
+		auto DstFoliageIDs      = FBranchFoliageIDsAttribute::GetAttribute(Target);
+
+		for (int32 i = 0; i < SourceBranchCount; ++i)
+		{
+			const int32 Dst = TargetBranchOffset + i;
+
+			DstBranchNum[Dst]    = SrcBranchNum[i] + TargetBranchOffset;
+			// 0 is the root sentinel meaning "no parent"; preserve it without offset.
+			DstParentNum[Dst]    = SrcParentNum[i] != 0 ? SrcParentNum[i] + TargetBranchOffset : 0;
+			DstHierarchyNum[Dst] = SrcHierarchyNum[i];
+			DstPlantNum[Dst]     = SrcPlantNum[i] + PlantNumberOffset;
+			DstSourceBudNum[Dst] = SrcSourceBudNum[i] + TargetPointOffset;
+
+			// BranchParents stores the ancestor chain as branch numbers; 0 is the root sentinel.
+			TArray<int32> Parents = SrcParents[i];
+			for (int32& BranchNum : Parents)
+			{
+				if (BranchNum != 0)
+				{
+					BranchNum += TargetBranchOffset;
+				}
+			}
+			DstParents[Dst] = MoveTemp(Parents);
+
+			TArray<int32> Children = SrcChildren[i];
+			for (int32& BranchNum : Children)
+			{
+				BranchNum += TargetBranchOffset;
+			}
+			DstChildren[Dst] = MoveTemp(Children);
+
+			TArray<int32> Points = SrcPoints[i];
+			for (int32& PointIdx : Points)
+			{
+				PointIdx += TargetPointOffset;
+			}
+			DstPoints[Dst] = MoveTemp(Points);
+
+			// FoliageIDs reference the DetailsGroup which is not appended; copy as-is.
+			DstFoliageIDs[Dst] = SrcFoliageIDs[i];
+		}
+	}
+
+	return EAppendGrowthDataResult::Success;
+}
+
+void PV::ImportHelper::CreateEmptyGrowthData(FManagedArrayCollection& OutCollection, int32 NumPoints, int32 NumBranches)
 {
 	// PointGroup
 	OutCollection.AddGroup(PV::GroupNames::PointGroup);
-	OutCollection.AddElements(NumBranchPoints, PV::GroupNames::PointGroup);
+	OutCollection.AddElements(NumPoints, PV::GroupNames::PointGroup);
 	FPointPositionAttribute::AddAttribute(OutCollection, FVector3f::ZeroVector);
 	FPointLengthFromRootAttribute::AddAttribute(OutCollection, 0);
 	FPointLengthFromSeedAttribute::AddAttribute(OutCollection, 0);
@@ -839,23 +999,6 @@ void PV::ImportHelper::CreateEmptyGrowthData(FManagedArrayCollection& OutCollect
 	FBranchParentNumberAttribute::AddAttribute(OutCollection, 0);
 	FBranchPlantNumberAttribute::AddAttribute(OutCollection, 0);
 	FBranchFoliageIDsAttribute::AddAttribute(OutCollection);
-
-	// FoliageNamesGroup
-	OutCollection.AddGroup(PV::GroupNames::FoliageNamesGroup);
-	OutCollection.AddElements(NumFoliageMeshes, PV::GroupNames::FoliageNamesGroup);
-	FFoliageNameAttribute::AddAttribute(OutCollection, TEXT(""));
-	
-	// FoliageGroup
-	OutCollection.AddGroup(PV::GroupNames::FoliageGroup);
-	OutCollection.AddElements(NumFoliagePoints, PV::GroupNames::FoliageGroup);
-	FFoliageNameIDAttribute::AddAttribute(OutCollection, 0);
-	FFoliageBranchIDAttribute::AddAttribute(OutCollection, 0);
-	FFoliagePivotPointAttribute::AddAttribute(OutCollection, FVector3f::ZeroVector);
-	FFoliageUpVectorAttribute::AddAttribute(OutCollection, FVector3f::ZeroVector);
-	FFoliageNormalVectorAttribute::AddAttribute(OutCollection, FVector3f::ZeroVector);
-	FFoliageScaleAttribute::AddAttribute(OutCollection, 0);
-	FFoliageLengthFromRootAttribute::AddAttribute(OutCollection, 0);
-	FFoliageParentBoneIDAttribute::AddAttribute(OutCollection, 0);
 
 	// DetailsGroup
 	OutCollection.AddGroup(PV::GroupNames::DetailsGroup);
@@ -1350,12 +1493,12 @@ bool PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(FManagedArrayColl
 		return false;
 	}
 
-	int32 NumBranchPoints = 0;
+	int32 NumPoints = 0;
 	int32 NumBranches = 0;
 
 	for (const FPVBranchHierarchyDescription& BranchHierarchy : InBranchHierarchies)
 	{
-		NumBranchPoints += BranchHierarchy.GetNumBranchPoints();
+		NumPoints += BranchHierarchy.GetNumPoints();
 		NumBranches += BranchHierarchy.GetNumBranches();
 
 		if (BranchHierarchy.ValidateHierarchy() != FPVBranchHierarchyDescription::EValidateHierarchyResult::Success)
@@ -1364,7 +1507,7 @@ bool PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(FManagedArrayColl
 		}
 	}
 
-	CreateEmptyGrowthData(OutCollection, NumBranchPoints, 0, NumBranches, 0);
+	CreateEmptyGrowthData(OutCollection, NumPoints, NumBranches);
 	
 	auto PointPositionAttribute = FPointPositionAttribute::GetAttribute(OutCollection);
 	auto PointScaleAttribute = FPointScaleAttribute::GetAttribute(OutCollection);
