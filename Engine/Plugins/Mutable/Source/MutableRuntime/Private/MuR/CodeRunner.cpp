@@ -551,20 +551,21 @@ namespace UE::Mutable::Private
 					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(Base));
 				}
 
-                if ( Args.Value )
+            	TManagedPtr<const FInstance> Instance;
+                if (Args.Value)
                 {
-                    TManagedPtr<const FInstance> pComp = LoadInstance( FCacheAddress(Args.Value,Item) );
-
-                    int32 NewComponentIndex = Result->AddComponent();
-
-                    if ( !pComp->Components.IsEmpty() )
-                    {
-                        Result->Components[NewComponentIndex] = pComp->Components[0];
-
-						// Id
-                    	Result->Components[NewComponentIndex].Id = Args.ExternalId;
-                    }
+                    Instance = LoadInstance(FCacheAddress(Args.Value,Item));
                 }
+            		
+            	int32 NewComponentIndex = Result->AddComponent();
+
+            	if (!Instance->Components.IsEmpty())
+            	{
+            		Result->Components[NewComponentIndex] = Instance->Components[0];
+            	}
+            		
+            	Result->Components[NewComponentIndex].Id = Args.ExternalId;
+            		
                 StoreInstance( Item, Result );
                 break;
             }

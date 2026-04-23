@@ -59,14 +59,7 @@ public:
 	 * @param MacroContext The current macro stack
 	 * @return A valid pointer if the node is connected, a null pointer otherwise.
 	 */
-	const UCONodeSkeletalMeshMake* GetConnectedSkeletalMeshMakeNode(TArray<const UCustomizableObjectNodeMacroInstance*>& MacroContext) const;
-	
-	/**
-	 * Get a pointer to the connected UCONodeMutableSkeletalMeshMake node.
-	 * @param MacroContext The current macro stack
-	 * @return A valid pointer if the node is connected, a null pointer otherwise.
-	 */
-	const UCONodeMutableSkeletalMeshMake* GetConnectedMutableSkeletalMeshMakeNode(TArray<const UCustomizableObjectNodeMacroInstance*>& MacroContext) const;
+	const UCONodeSkeletalMeshMake* GetConnectedSkeletalMeshMakeNode(TArray<const UCustomizableObjectNodeMacroInstance*>& MacroContext) const; // TODO SKMPIN Remove
 	
 	/** All the Skeletal Meshes generated for this component will use the Reference Skeletal Mesh properties
 	 * for everything Mutable doesn't create or modify. This includes data like LOD distances, Physics
