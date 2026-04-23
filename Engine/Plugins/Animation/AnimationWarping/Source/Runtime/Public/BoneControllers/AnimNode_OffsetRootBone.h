@@ -176,6 +176,12 @@ public:
 		OutTransform.SetTranslation(SimulatedTranslation);
 	}
 
+	const FVector& GetOffsetRootTranslation() const { return SimulatedTranslation; }
+	void SetOffsetRootTranslation(const FVector& InTranslation) { SimulatedTranslation = InTranslation; }
+	
+	const FQuat& GetOffsetRootRotation() const { return SimulatedRotation; };
+	void SetOffsetRootRotation(const FQuat& InRotation) { SimulatedRotation = InRotation; }
+
 private:
 
 	UE_API void Reset(const FAnimationBaseContext& Context);
