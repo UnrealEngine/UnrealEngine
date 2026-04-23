@@ -12,6 +12,7 @@
 #include "Iris/Serialization/NetSerializerDelegates.h"
 #include "Iris/Serialization/NetSerializers.h"
 #include "Iris/Serialization/PackedIntNetSerializers.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopeRWLock.h"
 #include "Net/Core/Trace/NetTrace.h"
 #include "Physics/NetworkPhysicsComponent.h"
@@ -96,7 +97,7 @@ struct FNetworkPhysicsActionCollectionQuantized
 namespace UE::Net
 {
 
-// Forward-declared helpers — definitions are below with the collection serializers.
+// Forward-declared helpers - definitions are below with the collection serializers.
 static void WritePackedUint32(FNetSerializationContext& Context, const FNetSerializeArgs& BaseArgs, uint32 Value);
 static void WritePackedUint32(FNetSerializationContext& Context, const FNetSerializeDeltaArgs& BaseArgs, uint32 Value);
 static uint32 ReadPackedUint32(FNetSerializationContext& Context, const FNetDeserializeArgs& BaseArgs);
@@ -109,7 +110,7 @@ static uint32 ReadPackedUint32(FNetSerializationContext& Context, const FNetDese
 // Caches replication state descriptors, struct type hashes, UScriptStruct* pointers, and custom serializer lookups.
 // Replaces FInstancedStructDescriptorCache (IrisCore-internal, not exported) using the
 // IRISCORE_API FReplicationStateDescriptorBuilder::CreateDescriptorForStruct.
-// Thread-safe via FRWLock — reads are concurrent, writes are exclusive and rare (only on first encounter of a new type).
+// Thread-safe via FRWLock - reads are concurrent, writes are exclusive and rare (only on first encounter of a new type).
 // Each collection serializer (DataCollection, ActionCollection) has its own static instance.
 struct FNetworkPhysicsDescriptorCache
 {
@@ -130,7 +131,7 @@ struct FNetworkPhysicsDescriptorCache
 				return *Found;
 			}
 		}
-		// Build outside the lock — CreateDescriptorForStruct may perform UObject reflection work
+		// Build outside the lock - CreateDescriptorForStruct may perform UObject reflection work
 		TRefCountPtr<const FReplicationStateDescriptor> NewDescriptor =
 			FReplicationStateDescriptorBuilder::CreateDescriptorForStruct(Struct);
 		if (NewDescriptor.IsValid())
@@ -236,7 +237,7 @@ struct FNetworkPhysicsDescriptorCache
 		return FName();
 	}
 
-	// Cached UScriptStruct* lookup — avoids repeated FindObject on hot paths.
+	// Cached UScriptStruct* lookup - avoids repeated FindObject on hot paths.
 	const UScriptStruct* FindOrCacheStruct(FName StructPath)
 	{
 		{
@@ -256,7 +257,7 @@ struct FNetworkPhysicsDescriptorCache
 		return Struct;
 	}
 
-	// Cached custom serializer lookup by path name — avoids per-element string ops.
+	// Cached custom serializer lookup by path name - avoids per-element string ops.
 	// Returns nullptr if no custom serializer is registered (caller should use FStructNetSerializer).
 	const FNetSerializer* FindCustomSerializer(FName StructPath)
 	{
@@ -274,6 +275,28 @@ struct FNetworkPhysicsDescriptorCache
 		return Result;
 	}
 
+	// Cached UScriptStruct* -> path FName lookup - avoids per-element GetPathName FString alloc + FName construction.
+	// First call per type pays the same cost as today; all subsequent calls are a TMap hit.
+	FName GetCachedPathName(const UScriptStruct* Struct)
+	{
+		if (!Struct)
+		{
+			return FName();
+		}
+		{
+			FReadScopeLock ReadLock(Lock);
+			if (const FName* Found = PathNameByStruct.Find(Struct))
+			{
+				return *Found;
+			}
+		}
+		const FName PathFName(Struct->GetPathName());
+		FWriteScopeLock WriteLock(Lock);
+		// RegisterPath populates PathNameByStruct alongside HashToPath / PathToHash / StructCache.
+		RegisterPath(PathFName, Struct);
+		return PathFName;
+	}
+
 private:
 	// Must be called under write lock
 	void RegisterPath(FName PathFName, const UScriptStruct* Struct)
@@ -282,6 +305,7 @@ private:
 		RegisterHash(Hash, PathFName);
 		PathToHash.Add(PathFName, Hash);
 		StructCache.Add(PathFName, Struct);
+		PathNameByStruct.Add(Struct, PathFName);
 	}
 
 	// Must be called under write lock
@@ -318,6 +342,7 @@ private:
 	TMap<FName, uint32> PathToHash;
 	TMap<FName, const UScriptStruct*> StructCache;
 	TMap<FName, const FNetSerializer*> CustomSerializerCache;
+	TMap<const UScriptStruct*, FName> PathNameByStruct;
 	bool bDidFullScan = false;
 };
 
@@ -369,7 +394,7 @@ static FName ReadStructNameHash(FNetBitStreamReader& Reader, FNetworkPhysicsDesc
 	return Cache.FindNameByHash(Hash);
 }
 
-// Cached reference to the packed uint32 serializer — used by all count/frame write/read helpers.
+// Cached reference to the packed uint32 serializer - used by all count/frame write/read helpers.
 static const FNetSerializer& GetPackedUint32Serializer()
 {
 	return UE_NET_GET_SERIALIZER(FPackedUint32NetSerializer);
@@ -900,14 +925,17 @@ struct FNetworkPhysicsDataCollectionNetSerializer
 private:
 	// Serialize one element's struct data with delta compression.
 	// Uses Prev as the delta source if available and type-matching, otherwise a zero-initialized default.
-	// Type identification is handled at the collection level — this only writes bValid + struct data.
+	// Type identification is handled at the collection level - this only writes bValid + struct data.
+	// SharedZeroStorage is grown in place per element; the owning top-level function frees it once at scope end.
 	static void SerializeElementDelta(FNetSerializationContext& Context, const FNetSerializeDeltaArgs& BaseArgs,
 		const FNetworkPhysicsElementQuantized& Curr, const FNetworkPhysicsElementQuantized* Prev,
+		FNetSerializerAlignedStorage& SharedZeroStorage,
 		FNetworkPhysicsDescriptorCache& Cache);
 
 	// Deserialize one element's struct data with delta decompression (mirrors SerializeElementDelta).
 	static void DeserializeElementDelta(FNetSerializationContext& Context, const FNetDeserializeDeltaArgs& BaseArgs,
 		FNetworkPhysicsElementQuantized& Target, const FNetworkPhysicsElementQuantized* Prev,
+		FNetSerializerAlignedStorage& SharedZeroStorage,
 		FNetworkPhysicsDescriptorCache& Cache);
 
 	// Set up an element's storage for a given struct type if it doesn't match already.
@@ -949,7 +977,7 @@ void FNetworkPhysicsDataCollectionNetSerializer::EnsureElementType(
 	}
 	else
 	{
-		// No custom serializer — build a replication descriptor from UStruct reflection and use its sizing
+		// No custom serializer - build a replication descriptor from UStruct reflection and use its sizing
 		TRefCountPtr<const FReplicationStateDescriptor> Descriptor = Cache.FindOrAddDescriptor(Struct);
 		if (ensureMsgf(Descriptor.IsValid(), TEXT("FNetworkPhysicsDataCollectionNetSerializer: failed to build descriptor for %s"), ToCStr(TypeName.ToString())))
 		{
@@ -962,15 +990,16 @@ void FNetworkPhysicsDataCollectionNetSerializer::EnsureElementType(
 
 // Serialize one element's data to the bit stream.
 // Writes: [1 bit bValid] [struct data (always delta-compressed)]
-// The concrete struct type is NOT written here — it is written once at the collection level.
+// The concrete struct type is NOT written here - it is written once at the collection level.
 // Delta source: the previous element if available and type-matching, otherwise a zero-initialized default.
-// This avoids full serialization entirely — Iris's baseline acks rarely arrive in time for per-frame
+// This avoids full serialization entirely - Iris's baseline acks rarely arrive in time for per-frame
 // physics data, so always using delta (even against zero) gives better compression for element[0].
 void FNetworkPhysicsDataCollectionNetSerializer::SerializeElementDelta(
 	FNetSerializationContext& Context,
 	const FNetSerializeDeltaArgs& BaseArgs,
 	const FNetworkPhysicsElementQuantized& Curr,
 	const FNetworkPhysicsElementQuantized* Prev,
+	FNetSerializerAlignedStorage& SharedZeroStorage,
 	FNetworkPhysicsDescriptorCache& Cache)
 {
 	FNetBitStreamWriter* Writer = Context.GetBitStreamWriter();
@@ -991,14 +1020,14 @@ void FNetworkPhysicsDataCollectionNetSerializer::SerializeElementDelta(
 	// Resolve the serializer for this struct type (custom if registered, otherwise FStructNetSerializer)
 	const FNetSerializer* CustomSerializer = Cache.FindCustomSerializer(Curr.StructName);
 
-	// When no real previous element is available, allocate a zero-initialized temporary.
-	// AdjustSize zero-fills via FMemory::Memzero — Iris guarantees "zero constructed state is valid".
-	FNetSerializerAlignedStorage ZeroStorage;
+	// When no real previous element is available, grow the shared zero-buffer in place.
+	// AdjustSize zero-fills via FMemory::Memzero - Iris guarantees "zero constructed state is valid".
+	// Lifetime is owned by the calling top-level function via ON_SCOPE_EXIT.
 	if (!bHasRealPrev)
 	{
 		if (CustomSerializer)
 		{
-			ZeroStorage.AdjustSize(Context, CustomSerializer->QuantizedTypeSize, CustomSerializer->QuantizedTypeAlignment);
+			SharedZeroStorage.AdjustSize(Context, CustomSerializer->QuantizedTypeSize, CustomSerializer->QuantizedTypeAlignment);
 		}
 		else
 		{
@@ -1008,11 +1037,11 @@ void FNetworkPhysicsDataCollectionNetSerializer::SerializeElementDelta(
 				Context.SetError(GNetError_InvalidValue);
 				return;
 			}
-			ZeroStorage.AdjustSize(Context, Descriptor->InternalSize, Descriptor->InternalAlignment);
+			SharedZeroStorage.AdjustSize(Context, Descriptor->InternalSize, Descriptor->InternalAlignment);
 		}
 	}
 
-	const uint8* PrevData = bHasRealPrev ? Prev->StructData.GetData() : ZeroStorage.GetData();
+	const uint8* PrevData = bHasRealPrev ? Prev->StructData.GetData() : SharedZeroStorage.GetData();
 
 	// Always delta-serialize
 	if (CustomSerializer)
@@ -1030,7 +1059,6 @@ void FNetworkPhysicsDataCollectionNetSerializer::SerializeElementDelta(
 		if (!StructConfig.StateDescriptor.IsValid())
 		{
 			Context.SetError(GNetError_InvalidValue);
-			ZeroStorage.Free(Context);
 			return;
 		}
 		FNetSerializeDeltaArgs DeltaArgs = BaseArgs;
@@ -1038,11 +1066,6 @@ void FNetworkPhysicsDataCollectionNetSerializer::SerializeElementDelta(
 		DeltaArgs.Prev = NetSerializerValuePointer(PrevData);
 		DeltaArgs.NetSerializerConfig = NetSerializerConfigParam(&StructConfig);
 		UE_NET_GET_SERIALIZER(FStructNetSerializer).SerializeDelta(Context, DeltaArgs);
-	}
-
-	if (!bHasRealPrev)
-	{
-		ZeroStorage.Free(Context);
 	}
 }
 
@@ -1056,6 +1079,7 @@ void FNetworkPhysicsDataCollectionNetSerializer::DeserializeElementDelta(
 	const FNetDeserializeDeltaArgs& BaseArgs,
 	FNetworkPhysicsElementQuantized& Target,
 	const FNetworkPhysicsElementQuantized* Prev,
+	FNetSerializerAlignedStorage& SharedZeroStorage,
 	FNetworkPhysicsDescriptorCache& Cache)
 {
 	FNetBitStreamReader* Reader = Context.GetBitStreamReader();
@@ -1079,13 +1103,13 @@ void FNetworkPhysicsDataCollectionNetSerializer::DeserializeElementDelta(
 
 	const FNetSerializer* CustomSerializer = Cache.FindCustomSerializer(Target.StructName);
 
-	// When no real previous element is available, allocate a zero-initialized temporary.
-	FNetSerializerAlignedStorage ZeroStorage;
+	// When no real previous element is available, grow the shared zero-buffer in place.
+	// Lifetime is owned by the calling top-level function via ON_SCOPE_EXIT.
 	if (!bHasRealPrev)
 	{
 		if (CustomSerializer)
 		{
-			ZeroStorage.AdjustSize(Context, CustomSerializer->QuantizedTypeSize, CustomSerializer->QuantizedTypeAlignment);
+			SharedZeroStorage.AdjustSize(Context, CustomSerializer->QuantizedTypeSize, CustomSerializer->QuantizedTypeAlignment);
 		}
 		else
 		{
@@ -1095,11 +1119,11 @@ void FNetworkPhysicsDataCollectionNetSerializer::DeserializeElementDelta(
 				Context.SetError(GNetError_InvalidValue);
 				return;
 			}
-			ZeroStorage.AdjustSize(Context, Descriptor->InternalSize, Descriptor->InternalAlignment);
+			SharedZeroStorage.AdjustSize(Context, Descriptor->InternalSize, Descriptor->InternalAlignment);
 		}
 	}
 
-	const uint8* PrevData = bHasRealPrev ? Prev->StructData.GetData() : ZeroStorage.GetData();
+	const uint8* PrevData = bHasRealPrev ? Prev->StructData.GetData() : SharedZeroStorage.GetData();
 
 	// Always delta-deserialize
 	if (CustomSerializer)
@@ -1117,7 +1141,6 @@ void FNetworkPhysicsDataCollectionNetSerializer::DeserializeElementDelta(
 		if (!StructConfig.StateDescriptor.IsValid())
 		{
 			Context.SetError(GNetError_InvalidValue);
-			ZeroStorage.Free(Context);
 			return;
 		}
 		FNetDeserializeDeltaArgs DeltaArgs = BaseArgs;
@@ -1126,22 +1149,17 @@ void FNetworkPhysicsDataCollectionNetSerializer::DeserializeElementDelta(
 		DeltaArgs.NetSerializerConfig = NetSerializerConfigParam(&StructConfig);
 		UE_NET_GET_SERIALIZER(FStructNetSerializer).DeserializeDelta(Context, DeltaArgs);
 	}
-
-	if (!bHasRealPrev)
-	{
-		ZeroStorage.Free(Context);
-	}
 }
 
 // ----- Top-Level Collection Functions -----
-// Iris NetSerializer pipeline: Quantize → Serialize/SerializeDelta → (wire) → Deserialize/DeserializeDelta → Dequantize
+// Iris NetSerializer pipeline: Quantize -> Serialize/SerializeDelta -> (wire) -> Deserialize/DeserializeDelta -> Dequantize
 // Quantize: converts game-thread source data (FNetworkPhysicsDataCollection) into quantized form.
 // Serialize: writes the quantized form to the bit stream (called when no Iris baseline is available).
 // SerializeDelta: writes the quantized form as a delta against an Iris-managed previous state.
-// Deserialize/DeserializeDelta: inverse of Serialize/SerializeDelta — reads from bit stream into quantized form.
+// Deserialize/DeserializeDelta: inverse of Serialize/SerializeDelta - reads from bit stream into quantized form.
 // Dequantize: converts quantized form back into game-thread data.
 
-// --- Quantize: game-thread data → quantized form ---
+// --- Quantize: game-thread data -> quantized form ---
 // Converts each TInstancedStruct element into a type-tagged quantized blob.
 void FNetworkPhysicsDataCollectionNetSerializer::Quantize(FNetSerializationContext& Context, const FNetQuantizeArgs& Args)
 {
@@ -1158,13 +1176,21 @@ void FNetworkPhysicsDataCollectionNetSerializer::Quantize(FNetSerializationConte
 	}
 	Target.Elements.AdjustSize(Context, static_cast<uint32>(NewCount));
 
+	// Memoize descriptor + custom serializer across elements so consecutive same-type elements pay
+	// one FindOrAddDescriptor / FindCustomSerializer / GetCachedPathName per unique type, not per element.
+	// Keyed on UScriptStruct* (singleton per type) so same-type runs skip the path-name TMap lookup entirely.
+	const UScriptStruct* LastStruct = nullptr;
+	FName LastStructName;
+	TRefCountPtr<const FReplicationStateDescriptor> LastDescriptor;
+	const FNetSerializer* LastCustomSerializer = nullptr;
+
 	FNetworkPhysicsElementQuantized* Elements = Target.Elements.GetData();
 	for (int32 Idx = 0; Idx < NewCount; ++Idx)
 	{
 		FNetworkPhysicsElementQuantized& El = Elements[Idx];
 		const TInstancedStruct<FNetworkPhysicsPayload>& SrcEl = Source.DataArray[Idx];
 
-		// Empty source element — clear the quantized slot
+		// Empty source element - clear the quantized slot
 		if (!SrcEl.IsValid())
 		{
 			FreeElement(Context, El, DescriptorCache);
@@ -1172,47 +1198,51 @@ void FNetworkPhysicsDataCollectionNetSerializer::Quantize(FNetSerializationConte
 			continue;
 		}
 
-		// Identify the concrete struct type (e.g. FNetworkPawnInputIris)
+		// Identify the concrete struct type (e.g. FNetworkPawnInputIris) and resolve descriptor /
+		// custom serializer / path-name only when the struct pointer changes between elements.
 		const UScriptStruct* Struct = SrcEl.GetScriptStruct();
-		const FName PathFName(Struct->GetPathName());
-
-		// Resolve the serializer for this type once (cached) — reused for both type setup and quantize below
-		const FNetSerializer* CustomSerializer = DescriptorCache.FindCustomSerializer(PathFName);
+		if (Struct != LastStruct)
+		{
+			LastStruct = Struct;
+			LastStructName = DescriptorCache.GetCachedPathName(Struct);
+			LastCustomSerializer = DescriptorCache.FindCustomSerializer(LastStructName);
+			LastDescriptor = LastCustomSerializer ? TRefCountPtr<const FReplicationStateDescriptor>{} : DescriptorCache.FindOrAddDescriptor(Struct);
+		}
+		const FName& PathFName = LastStructName;
 
 		// If the type changed from what this slot previously held, re-allocate storage
 		if (PathFName != El.StructName)
 		{
 			FreeElement(Context, El, DescriptorCache);
 
-			if (CustomSerializer)
+			if (LastCustomSerializer)
 			{
-				El.StructData.AdjustSize(Context, CustomSerializer->QuantizedTypeSize, CustomSerializer->QuantizedTypeAlignment);
-				El.StructDescriptorTraits = EnumHasAnyFlags(CustomSerializer->Traits, ENetSerializerTraits::HasDynamicState)
+				El.StructData.AdjustSize(Context, LastCustomSerializer->QuantizedTypeSize, LastCustomSerializer->QuantizedTypeAlignment);
+				El.StructDescriptorTraits = EnumHasAnyFlags(LastCustomSerializer->Traits, ENetSerializerTraits::HasDynamicState)
 					? EReplicationStateTraits::HasDynamicState : EReplicationStateTraits::None;
 			}
 			else
 			{
-				TRefCountPtr<const FReplicationStateDescriptor> Descriptor = DescriptorCache.FindOrAddDescriptor(Struct);
-				checkf(Descriptor.IsValid(), TEXT("FNetworkPhysicsDataCollectionNetSerializer::Quantize: failed to build descriptor for %s"), ToCStr(PathFName.ToString()));
-				El.StructData.AdjustSize(Context, Descriptor->InternalSize, Descriptor->InternalAlignment);
-				El.StructDescriptorTraits = Descriptor->Traits;
+				checkf(LastDescriptor.IsValid(), TEXT("FNetworkPhysicsDataCollectionNetSerializer::Quantize: failed to build descriptor for %s"), ToCStr(PathFName.ToString()));
+				El.StructData.AdjustSize(Context, LastDescriptor->InternalSize, LastDescriptor->InternalAlignment);
+				El.StructDescriptorTraits = LastDescriptor->Traits;
 			}
 
 			El.StructName = PathFName;
 		}
 
-		if (CustomSerializer)
+		if (LastCustomSerializer)
 		{
 			FNetQuantizeArgs StructArgs = Args;
 			StructArgs.Source = NetSerializerValuePointer(SrcEl.GetMemory());
 			StructArgs.Target = NetSerializerValuePointer(El.StructData.GetData());
-			StructArgs.NetSerializerConfig = CustomSerializer->DefaultConfig;
-			CustomSerializer->Quantize(Context, StructArgs);
+			StructArgs.NetSerializerConfig = LastCustomSerializer->DefaultConfig;
+			LastCustomSerializer->Quantize(Context, StructArgs);
 		}
 		else
 		{
 			FStructNetSerializerConfig StructConfig;
-			StructConfig.StateDescriptor = DescriptorCache.FindOrAddDescriptor(Struct);
+			StructConfig.StateDescriptor = LastDescriptor;
 			FNetQuantizeArgs StructArgs = Args;
 			StructArgs.Source = NetSerializerValuePointer(SrcEl.GetMemory());
 			StructArgs.Target = NetSerializerValuePointer(El.StructData.GetData());
@@ -1242,7 +1272,7 @@ void FNetworkPhysicsDataCollectionNetSerializer::Dequantize(FNetSerializationCon
 			continue;
 		}
 
-		const UScriptStruct* Struct = FindObject<UScriptStruct>(nullptr, *El.StructName.ToString());
+		const UScriptStruct* Struct = DescriptorCache.FindOrCacheStruct(El.StructName);
 		if (!ensureMsgf(Struct != nullptr, TEXT("FNetworkPhysicsDataCollectionNetSerializer::Dequantize: unknown struct type '%s'"), ToCStr(El.StructName.ToString())))
 		{
 			continue;
@@ -1282,7 +1312,7 @@ void FNetworkPhysicsDataCollectionNetSerializer::Dequantize(FNetSerializationCon
 	}
 }
 
-// --- Serialize: quantized form → bit stream (full, no Iris baseline) ---
+// --- Serialize: quantized form -> bit stream (full, no Iris baseline) ---
 // Wire format: [packed count] [1 bit bHasValidType] [optional 32-bit type hash] [elements with intra-array delta]
 // Called by Iris when no acknowledged baseline exists (first send, or baseline expired).
 // Uses intra-array delta chaining so consecutive elements still get efficient encoding.
@@ -1300,7 +1330,12 @@ void FNetworkPhysicsDataCollectionNetSerializer::Serialize(FNetSerializationCont
 		return;
 	}
 
-	// Find the first valid element — invalid slots have StructName == None after Quantize clears them.
+	// Zero-baseline buffer shared across elements; grown in place by the element helper,
+	// freed once here regardless of early-return via SetError.
+	FNetSerializerAlignedStorage SharedZeroStorage;
+	ON_SCOPE_EXIT{ SharedZeroStorage.Free(Context); };
+
+	// Find the first valid element - invalid slots have StructName == None after Quantize clears them.
 	const FNetworkPhysicsElementQuantized* Elements = Value.Elements.GetData();
 	FName CollectionTypeName;
 	for (uint32 Idx = 0u; Idx < Count; ++Idx)
@@ -1313,7 +1348,7 @@ void FNetworkPhysicsDataCollectionNetSerializer::Serialize(FNetSerializationCont
 	}
 
 	// Write 1 bit indicating whether a valid type exists, then the 32-bit CRC hash if so.
-	// All elements invalid is a representable state — the per-element bValid bits handle it.
+	// All elements invalid is a representable state - the per-element bValid bits handle it.
 	const bool bHasValidType = !CollectionTypeName.IsNone();
 	Writer->WriteBool(bHasValidType);
 	if (bHasValidType)
@@ -1323,17 +1358,17 @@ void FNetworkPhysicsDataCollectionNetSerializer::Serialize(FNetSerializationCont
 
 	// Serialize each element with intra-array delta chaining:
 	// Element[0]: delta against zero-initialized default (no previous element available)
-	// Element[i>0]: delta against element[i-1] → consecutive ServerFrames compress to 1 bit
+	// Element[i>0]: delta against element[i-1] -> consecutive ServerFrames compress to 1 bit
 	FNetSerializeDeltaArgs DeltaArgs = {};
 	DeltaArgs.NetSerializerConfig = Args.NetSerializerConfig;
 	for (uint32 Idx = 0u; Idx < Count; ++Idx)
 	{
 		const FNetworkPhysicsElementQuantized* Prev = (Idx > 0u) ? &Elements[Idx - 1u] : nullptr;
-		SerializeElementDelta(Context, DeltaArgs, Elements[Idx], Prev, DescriptorCache);
+		SerializeElementDelta(Context, DeltaArgs, Elements[Idx], Prev, SharedZeroStorage, DescriptorCache);
 	}
 }
 
-// --- Deserialize: bit stream → quantized form (full, no Iris baseline) ---
+// --- Deserialize: bit stream -> quantized form (full, no Iris baseline) ---
 // Inverse of Serialize. Reads: [packed count] [1 bit bHasValidType] [optional 32-bit type hash] [elements with intra-array delta]
 void FNetworkPhysicsDataCollectionNetSerializer::Deserialize(FNetSerializationContext& Context, const FNetDeserializeArgs& Args)
 {
@@ -1381,6 +1416,10 @@ void FNetworkPhysicsDataCollectionNetSerializer::Deserialize(FNetSerializationCo
 		}
 	}
 
+	// Shared zero-baseline buffer, lifetime owned at this scope.
+	FNetSerializerAlignedStorage SharedZeroStorage;
+	ON_SCOPE_EXIT{ SharedZeroStorage.Free(Context); };
+
 	// Read each element with intra-array delta (mirrors the sender's chaining)
 	FNetDeserializeDeltaArgs DeltaArgs = {};
 	DeltaArgs.NetSerializerConfig = Args.NetSerializerConfig;
@@ -1388,11 +1427,11 @@ void FNetworkPhysicsDataCollectionNetSerializer::Deserialize(FNetSerializationCo
 	for (uint32 Idx = 0u; Idx < NewCount; ++Idx)
 	{
 		const FNetworkPhysicsElementQuantized* Prev = (Idx > 0u) ? &Elements[Idx - 1u] : nullptr;
-		DeserializeElementDelta(Context, DeltaArgs, Elements[Idx], Prev, DescriptorCache);
+		DeserializeElementDelta(Context, DeltaArgs, Elements[Idx], Prev, SharedZeroStorage, DescriptorCache);
 	}
 }
 
-// --- SerializeDelta: quantized form → bit stream (delta against Iris-managed baseline) ---
+// --- SerializeDelta: quantized form -> bit stream (delta against Iris-managed baseline) ---
 // Wire format: [1 bit bSameCount] [optional count] [1 bit bTypeChanged] [optional type hash] [elements with delta chaining]
 // Called by Iris when an acknowledged baseline exists to delta against.
 void FNetworkPhysicsDataCollectionNetSerializer::SerializeDelta(FNetSerializationContext& Context, const FNetSerializeDeltaArgs& Args)
@@ -1421,7 +1460,7 @@ void FNetworkPhysicsDataCollectionNetSerializer::SerializeDelta(FNetSerializatio
 	const FNetworkPhysicsElementQuantized* PrevElements = IrisPrev.Elements.GetData();
 
 	// Delta-encode the collection type: 1 bit if unchanged, otherwise write 32-bit hash.
-	// Find the first valid element in each array — invalid slots have StructName == None.
+	// Find the first valid element in each array - invalid slots have StructName == None.
 	FName CurrTypeName;
 	for (uint32 Idx = 0u; Idx < CurrCount; ++Idx)
 	{
@@ -1452,9 +1491,13 @@ void FNetworkPhysicsDataCollectionNetSerializer::SerializeDelta(FNetSerializatio
 		}
 	}
 
+	// Shared zero-baseline buffer, lifetime owned at this scope.
+	FNetSerializerAlignedStorage SharedZeroStorage;
+	ON_SCOPE_EXIT{ SharedZeroStorage.Free(Context); };
+
 	// Intra-array delta chaining:
-	// Element[0] → delta against IrisPrev[0] (Iris-managed baseline from acknowledged state)
-	// Element[i>0] → delta against Curr[i-1] (preceding element in the current array)
+	// Element[0] -> delta against IrisPrev[0] (Iris-managed baseline from acknowledged state)
+	// Element[i>0] -> delta against Curr[i-1] (preceding element in the current array)
 	// This gives consecutive ServerFrames a 1-bit encoding even within the Iris delta path.
 	auto GetDeltaSource = [&](const uint32 Idx) -> const FNetworkPhysicsElementQuantized*
 	{
@@ -1467,11 +1510,11 @@ void FNetworkPhysicsDataCollectionNetSerializer::SerializeDelta(FNetSerializatio
 
 	for (uint32 Idx = 0u; Idx < CurrCount; ++Idx)
 	{
-		SerializeElementDelta(Context, Args, CurrElements[Idx], GetDeltaSource(Idx), DescriptorCache);
+		SerializeElementDelta(Context, Args, CurrElements[Idx], GetDeltaSource(Idx), SharedZeroStorage, DescriptorCache);
 	}
 }
 
-// --- DeserializeDelta: bit stream → quantized form (delta against Iris-managed baseline) ---
+// --- DeserializeDelta: bit stream -> quantized form (delta against Iris-managed baseline) ---
 // Inverse of SerializeDelta. Reads: [1 bit bSameCount] [optional count] [1 bit bTypeChanged] [optional hash] [elements]
 void FNetworkPhysicsDataCollectionNetSerializer::DeserializeDelta(FNetSerializationContext& Context, const FNetDeserializeDeltaArgs& Args)
 {
@@ -1524,7 +1567,7 @@ void FNetworkPhysicsDataCollectionNetSerializer::DeserializeDelta(FNetSerializat
 	}
 	else if (PrevCount > 0u)
 	{
-		// Type unchanged — reuse from the baseline's first valid element
+		// Type unchanged - reuse from the baseline's first valid element
 		for (uint32 Idx = 0u; Idx < PrevCount; ++Idx)
 		{
 			if (!PrevElements[Idx].StructName.IsNone())
@@ -1546,9 +1589,13 @@ void FNetworkPhysicsDataCollectionNetSerializer::DeserializeDelta(FNetSerializat
 		}
 	}
 
+	// Shared zero-baseline buffer, lifetime owned at this scope.
+	FNetSerializerAlignedStorage SharedZeroStorage;
+	ON_SCOPE_EXIT{ SharedZeroStorage.Free(Context); };
+
 	// Read each element, mirroring the sender's delta chaining:
-	// Element[0] → delta against IrisPrev[0] (baseline)
-	// Element[i>0] → delta against just-decoded element[i-1]
+	// Element[0] -> delta against IrisPrev[0] (baseline)
+	// Element[i>0] -> delta against just-decoded element[i-1]
 	auto GetDeltaSource = [&](const uint32 Idx) -> const FNetworkPhysicsElementQuantized*
 	{
 		if (Idx == 0u)
@@ -1561,7 +1608,7 @@ void FNetworkPhysicsDataCollectionNetSerializer::DeserializeDelta(FNetSerializat
 	FNetworkPhysicsElementQuantized* Elements = Target.Elements.GetData();
 	for (uint32 Idx = 0u; Idx < NewCount; ++Idx)
 	{
-		DeserializeElementDelta(Context, Args, Elements[Idx], GetDeltaSource(Idx), DescriptorCache);
+		DeserializeElementDelta(Context, Args, Elements[Idx], GetDeltaSource(Idx), SharedZeroStorage, DescriptorCache);
 	}
 }
 
@@ -1623,7 +1670,7 @@ UE_NET_IMPLEMENT_FORWARDING_NETSERIALIZER_AND_REGISTRY_DELEGATES(NetworkPhysicsD
 //	Same-type adjacent elements delta-chain; type changes delta against a zero-initialized default.
 // 3. Per-element type flag: each element writes a 1-bit bSameType flag vs the collection-level type.
 // 4. Element data always goes through FStructNetSerializer (no custom serializer dispatch).
-//	This is intentional — action payload types do not register custom Iris serializers.
+//	This is intentional - action payload types do not register custom Iris serializers.
 
 struct FNetworkPhysicsActionCollectionNetSerializer
 {
@@ -1659,11 +1706,15 @@ private:
 	static void SerializeElementDelta(FNetSerializationContext&, const FNetSerializeDeltaArgs&,
 		const FNetworkPhysicsActionElementQuantized& Curr,
 		const FNetworkPhysicsActionElementQuantized* Prev,
-		FName CollectionTypeName, FNetworkPhysicsDescriptorCache&);
+		FName CollectionTypeName,
+		FNetSerializerAlignedStorage& SharedZeroStorage,
+		FNetworkPhysicsDescriptorCache&);
 	static void DeserializeElementDelta(FNetSerializationContext&, const FNetDeserializeDeltaArgs&,
 		FNetworkPhysicsActionElementQuantized& Target,
 		const FNetworkPhysicsActionElementQuantized* Prev,
-		FName CollectionTypeName, FNetworkPhysicsDescriptorCache&);
+		FName CollectionTypeName,
+		FNetSerializerAlignedStorage& SharedZeroStorage,
+		FNetworkPhysicsDescriptorCache&);
 	static void EnsureElementType(FNetSerializationContext&, FNetworkPhysicsActionElementQuantized&,
 		FName TypeName, const UScriptStruct*, FNetworkPhysicsDescriptorCache&);
 
@@ -1702,7 +1753,9 @@ void FNetworkPhysicsActionCollectionNetSerializer::SerializeElementDelta(
 	FNetSerializationContext& Context, const FNetSerializeDeltaArgs& BaseArgs,
 	const FNetworkPhysicsActionElementQuantized& Curr,
 	const FNetworkPhysicsActionElementQuantized* Prev,
-	FName CollectionTypeName, FNetworkPhysicsDescriptorCache& Cache)
+	FName CollectionTypeName,
+	FNetSerializerAlignedStorage& SharedZeroStorage,
+	FNetworkPhysicsDescriptorCache& Cache)
 {
 	FNetBitStreamWriter* Writer = Context.GetBitStreamWriter();
 	Writer->WriteBool(!Curr.StructName.IsNone());
@@ -1731,13 +1784,12 @@ void FNetworkPhysicsActionCollectionNetSerializer::SerializeElementDelta(
 	const bool bHasRealPrev = Prev && !Prev->StructName.IsNone()
 		&& Prev->StructData.Num() > 0 && (Curr.StructName == Prev->StructName);
 
-	FNetSerializerAlignedStorage ZeroStorage;
 	if (!bHasRealPrev)
 	{
-		ZeroStorage.AdjustSize(Context, StructConfig.StateDescriptor->InternalSize, StructConfig.StateDescriptor->InternalAlignment);
+		SharedZeroStorage.AdjustSize(Context, StructConfig.StateDescriptor->InternalSize, StructConfig.StateDescriptor->InternalAlignment);
 	}
 
-	const uint8* PrevData = bHasRealPrev ? Prev->StructData.GetData() : ZeroStorage.GetData();
+	const uint8* PrevData = bHasRealPrev ? Prev->StructData.GetData() : SharedZeroStorage.GetData();
 
 	// Always delta-serialize
 	FNetSerializeDeltaArgs DeltaArgs = BaseArgs;
@@ -1745,11 +1797,6 @@ void FNetworkPhysicsActionCollectionNetSerializer::SerializeElementDelta(
 	DeltaArgs.Prev = NetSerializerValuePointer(PrevData);
 	DeltaArgs.NetSerializerConfig = NetSerializerConfigParam(&StructConfig);
 	UE_NET_GET_SERIALIZER(FStructNetSerializer).SerializeDelta(Context, DeltaArgs);
-
-	if (!bHasRealPrev)
-	{
-		ZeroStorage.Free(Context);
-	}
 }
 
 // Deserialize one action element: bValid + bSameType flag + optional per-element type name + struct data (always delta).
@@ -1758,7 +1805,9 @@ void FNetworkPhysicsActionCollectionNetSerializer::DeserializeElementDelta(
 	FNetSerializationContext& Context, const FNetDeserializeDeltaArgs& BaseArgs,
 	FNetworkPhysicsActionElementQuantized& Target,
 	const FNetworkPhysicsActionElementQuantized* Prev,
-	FName CollectionTypeName, FNetworkPhysicsDescriptorCache& Cache)
+	FName CollectionTypeName,
+	FNetSerializerAlignedStorage& SharedZeroStorage,
+	FNetworkPhysicsDescriptorCache& Cache)
 {
 	FNetBitStreamReader* Reader = Context.GetBitStreamReader();
 	const bool bValid = Reader->ReadBool();
@@ -1802,13 +1851,12 @@ void FNetworkPhysicsActionCollectionNetSerializer::DeserializeElementDelta(
 	const bool bHasRealPrev = Prev && !Prev->StructName.IsNone()
 		&& Prev->StructData.Num() > 0 && (Target.StructName == Prev->StructName);
 
-	FNetSerializerAlignedStorage ZeroStorage;
 	if (!bHasRealPrev)
 	{
-		ZeroStorage.AdjustSize(Context, StructConfig.StateDescriptor->InternalSize, StructConfig.StateDescriptor->InternalAlignment);
+		SharedZeroStorage.AdjustSize(Context, StructConfig.StateDescriptor->InternalSize, StructConfig.StateDescriptor->InternalAlignment);
 	}
 
-	const uint8* PrevData = bHasRealPrev ? Prev->StructData.GetData() : ZeroStorage.GetData();
+	const uint8* PrevData = bHasRealPrev ? Prev->StructData.GetData() : SharedZeroStorage.GetData();
 
 	// Always delta-deserialize
 	FNetDeserializeDeltaArgs DeltaArgs = BaseArgs;
@@ -1816,11 +1864,6 @@ void FNetworkPhysicsActionCollectionNetSerializer::DeserializeElementDelta(
 	DeltaArgs.Prev = NetSerializerValuePointer(PrevData);
 	DeltaArgs.NetSerializerConfig = NetSerializerConfigParam(&StructConfig);
 	UE_NET_GET_SERIALIZER(FStructNetSerializer).DeserializeDelta(Context, DeltaArgs);
-
-	if (!bHasRealPrev)
-	{
-		ZeroStorage.Free(Context);
-	}
 }
 
 // ----- top-level functions -----
@@ -1839,6 +1882,12 @@ void FNetworkPhysicsActionCollectionNetSerializer::Quantize(FNetSerializationCon
 	}
 	Target.Elements.AdjustSize(Context, static_cast<uint32>(NewCount));
 
+	// ActionCollection is explicitly heterogeneous, but runs of same-type actions still benefit from memoization.
+	// Keyed on UScriptStruct* (singleton per type) so same-type runs skip the path-name TMap lookup entirely.
+	const UScriptStruct* LastStruct = nullptr;
+	FName LastStructName;
+	TRefCountPtr<const FReplicationStateDescriptor> LastDescriptor;
+
 	FNetworkPhysicsActionElementQuantized* Elements = Target.Elements.GetData();
 	for (int32 Idx = 0; Idx < NewCount; ++Idx)
 	{
@@ -1852,20 +1901,28 @@ void FNetworkPhysicsActionCollectionNetSerializer::Quantize(FNetSerializationCon
 			continue;
 		}
 
+		// Identify the concrete struct type and resolve descriptor / path-name only when the
+		// struct pointer changes between elements.
 		const UScriptStruct* Struct = SrcEl.GetScriptStruct();
-		const FName PathFName(Struct->GetPathName());
+		if (Struct != LastStruct)
+		{
+			LastStruct = Struct;
+			LastStructName = DescriptorCache.GetCachedPathName(Struct);
+			LastDescriptor = DescriptorCache.FindOrAddDescriptor(Struct);
+		}
+		const FName& PathFName = LastStructName;
+
 		if (PathFName != El.StructName)
 		{
 			FreeElement(Context, El, DescriptorCache);
-			TRefCountPtr<const FReplicationStateDescriptor> Descriptor = DescriptorCache.FindOrAddDescriptor(Struct);
-			checkf(Descriptor.IsValid(), TEXT("FNetworkPhysicsActionCollectionNetSerializer: failed to build descriptor for %s"), ToCStr(PathFName.ToString()));
-			El.StructData.AdjustSize(Context, Descriptor->InternalSize, Descriptor->InternalAlignment);
-			El.StructDescriptorTraits = Descriptor->Traits;
+			checkf(LastDescriptor.IsValid(), TEXT("FNetworkPhysicsActionCollectionNetSerializer: failed to build descriptor for %s"), ToCStr(PathFName.ToString()));
+			El.StructData.AdjustSize(Context, LastDescriptor->InternalSize, LastDescriptor->InternalAlignment);
+			El.StructDescriptorTraits = LastDescriptor->Traits;
 			El.StructName = PathFName;
 		}
 
 		FStructNetSerializerConfig StructConfig;
-		StructConfig.StateDescriptor = DescriptorCache.FindOrAddDescriptor(Struct);
+		StructConfig.StateDescriptor = LastDescriptor;
 		FNetQuantizeArgs StructArgs = Args;
 		StructArgs.Source = NetSerializerValuePointer(SrcEl.GetMemory());
 		StructArgs.Target = NetSerializerValuePointer(El.StructData.GetData());
@@ -1894,7 +1951,7 @@ void FNetworkPhysicsActionCollectionNetSerializer::Dequantize(FNetSerializationC
 			continue;
 		}
 
-		const UScriptStruct* Struct = FindObject<UScriptStruct>(nullptr, *El.StructName.ToString());
+		const UScriptStruct* Struct = DescriptorCache.FindOrCacheStruct(El.StructName);
 		if (!ensureMsgf(Struct, TEXT("FNetworkPhysicsActionCollectionNetSerializer::Dequantize: unknown struct type '%s'"), ToCStr(El.StructName.ToString())))
 		{
 			continue;
@@ -1947,6 +2004,10 @@ void FNetworkPhysicsActionCollectionNetSerializer::Serialize(FNetSerializationCo
 		WriteStructNameHash(*Writer, CollectionTypeName, DescriptorCache);
 	}
 
+	// Shared zero-baseline buffer, lifetime owned at this scope.
+	FNetSerializerAlignedStorage SharedZeroStorage;
+	ON_SCOPE_EXIT{ SharedZeroStorage.Free(Context); };
+
 	// Intra-array delta: element[i>0] deltas against element[i-1] if same type.
 	FNetSerializeDeltaArgs DeltaArgs = {};
 	DeltaArgs.NetSerializerConfig = Args.NetSerializerConfig;
@@ -1954,7 +2015,7 @@ void FNetworkPhysicsActionCollectionNetSerializer::Serialize(FNetSerializationCo
 	{
 		const FNetworkPhysicsActionElementQuantized* Prev = (Idx > 0u && Elements[Idx].StructName == Elements[Idx - 1u].StructName)
 			? &Elements[Idx - 1u] : nullptr;
-		SerializeElementDelta(Context, DeltaArgs, Elements[Idx], Prev, CollectionTypeName, DescriptorCache);
+		SerializeElementDelta(Context, DeltaArgs, Elements[Idx], Prev, CollectionTypeName, SharedZeroStorage, DescriptorCache);
 	}
 }
 
@@ -1985,6 +2046,10 @@ void FNetworkPhysicsActionCollectionNetSerializer::Deserialize(FNetSerialization
 		CollectionTypeName = ReadStructNameHash(*Reader, DescriptorCache);
 	}
 
+	// Shared zero-baseline buffer, lifetime owned at this scope.
+	FNetSerializerAlignedStorage SharedZeroStorage;
+	ON_SCOPE_EXIT{ SharedZeroStorage.Free(Context); };
+
 	// Intra-array delta: receiver passes element[i-1] as potential delta source.
 	// DeserializeElementDelta determines whether to use it based on type matching (same logic as sender).
 	FNetDeserializeDeltaArgs DeltaArgs = {};
@@ -1993,7 +2058,7 @@ void FNetworkPhysicsActionCollectionNetSerializer::Deserialize(FNetSerialization
 	for (uint32 Idx = 0u; Idx < NewCount; ++Idx)
 	{
 		const FNetworkPhysicsActionElementQuantized* Prev = (Idx > 0u) ? &Elements[Idx - 1u] : nullptr;
-		DeserializeElementDelta(Context, DeltaArgs, Elements[Idx], Prev, CollectionTypeName, DescriptorCache);
+		DeserializeElementDelta(Context, DeltaArgs, Elements[Idx], Prev, CollectionTypeName, SharedZeroStorage, DescriptorCache);
 	}
 }
 
@@ -2022,7 +2087,7 @@ void FNetworkPhysicsActionCollectionNetSerializer::SerializeDelta(FNetSerializat
 	const FNetworkPhysicsActionElementQuantized* PrevElements = IrisPrev.Elements.GetData();
 
 	// Write collection-level type change flag + optional type name.
-	// Find the first valid element in each array — invalid slots have StructName == None.
+	// Find the first valid element in each array - invalid slots have StructName == None.
 	FName CurrTypeName;
 	for (uint32 Idx = 0u; Idx < CurrCount; ++Idx)
 	{
@@ -2053,6 +2118,10 @@ void FNetworkPhysicsActionCollectionNetSerializer::SerializeDelta(FNetSerializat
 		}
 	}
 
+	// Shared zero-baseline buffer, lifetime owned at this scope.
+	FNetSerializerAlignedStorage SharedZeroStorage;
+	ON_SCOPE_EXIT{ SharedZeroStorage.Free(Context); };
+
 	// Chaining: same-type adjacent elements use element[i-1] as delta source.
 	auto GetDeltaSource = [&](const uint32 Idx) -> const FNetworkPhysicsActionElementQuantized*
 	{
@@ -2065,7 +2134,7 @@ void FNetworkPhysicsActionCollectionNetSerializer::SerializeDelta(FNetSerializat
 
 	for (uint32 Idx = 0u; Idx < CurrCount; ++Idx)
 	{
-		SerializeElementDelta(Context, Args, CurrElements[Idx], GetDeltaSource(Idx), CurrTypeName, DescriptorCache);
+		SerializeElementDelta(Context, Args, CurrElements[Idx], GetDeltaSource(Idx), CurrTypeName, SharedZeroStorage, DescriptorCache);
 	}
 }
 
@@ -2110,7 +2179,7 @@ void FNetworkPhysicsActionCollectionNetSerializer::DeserializeDelta(FNetSerializ
 	}
 	else if (PrevCount > 0u)
 	{
-		// Type unchanged — reuse from the baseline's first valid element
+		// Type unchanged - reuse from the baseline's first valid element
 		for (uint32 Idx = 0u; Idx < PrevCount; ++Idx)
 		{
 			if (!PrevElements[Idx].StructName.IsNone())
@@ -2123,7 +2192,11 @@ void FNetworkPhysicsActionCollectionNetSerializer::DeserializeDelta(FNetSerializ
 
 	FNetworkPhysicsActionElementQuantized* Elements = Target.Elements.GetData();
 
-	// Pass the previous element as a candidate delta source — DeserializeElementDelta evaluates
+	// Shared zero-baseline buffer, lifetime owned at this scope.
+	FNetSerializerAlignedStorage SharedZeroStorage;
+	ON_SCOPE_EXIT{ SharedZeroStorage.Free(Context); };
+
+	// Pass the previous element as a candidate delta source - DeserializeElementDelta evaluates
 	// type compatibility internally (same logic as sender) to decide whether to use Prev or a
 	// zero-initialized default. We cannot check Elements[Idx].StructName here because it
 	// hasn't been assigned yet (it is set inside DeserializeElementDelta via EnsureElementType).
@@ -2138,7 +2211,7 @@ void FNetworkPhysicsActionCollectionNetSerializer::DeserializeDelta(FNetSerializ
 		{
 			Prev = &Elements[Idx - 1u];
 		}
-		DeserializeElementDelta(Context, Args, Elements[Idx], Prev, CollectionTypeName, DescriptorCache);
+		DeserializeElementDelta(Context, Args, Elements[Idx], Prev, CollectionTypeName, SharedZeroStorage, DescriptorCache);
 	}
 }
 
