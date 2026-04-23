@@ -2243,7 +2243,7 @@ bool FShadowDepthPassMeshProcessor::Process(
 
 	const FMeshDrawCommandSortKey SortKey = CalculateMeshStaticSortKey(ShadowDepthPassShaders.VertexShader, ShadowDepthPassShaders.PixelShader);
 
-	const bool bUseGpuSceneInstancing = UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]) && VertexFactory->SupportsGPUScene(FeatureLevel);
+	const bool bUseGpuSceneInstancing = VertexFactory->SupportsGPUScene(FeatureLevel);
 
 	const bool bUsePositionOnlyVS =
 		VertexFactory->SupportsPositionAndNormalOnlyStream()
@@ -2349,7 +2349,7 @@ void FShadowDepthPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesC
 		!Material.ShouldCastDynamicShadows() ||
 		Material.GetMaterialDomain() != MD_Surface ||
 		!ShouldIncludeMaterialInDefaultOpaquePass(Material) ||
-		!EnumHasAnyFlags(MeshSelectionMask, VertexFactoryData.VertexFactoryType->SupportsPrimitiveIdStream() ? EShadowMeshSelection::VSM : EShadowMeshSelection::SM)))
+		!EnumHasAnyFlags(MeshSelectionMask, VertexFactoryData.VertexFactoryType->SupportsGPUScene(SceneTexturesConfig.FeatureLevel) ? EShadowMeshSelection::VSM : EShadowMeshSelection::SM)))
 	{
 		return;
 	}

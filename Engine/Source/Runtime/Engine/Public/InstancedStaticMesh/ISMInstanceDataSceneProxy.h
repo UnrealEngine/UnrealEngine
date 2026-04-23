@@ -8,7 +8,6 @@
 #include "RHIFeatureLevel.h"
 
 class FOpaqueHitProxyContainer;
-class FStaticMeshInstanceBuffer;
 class FStaticMeshInstanceData;
 class FISMInstanceUpdateChangeSet;
 class HHitProxy;
@@ -86,7 +85,6 @@ protected:
 
 	FStaticShaderPlatform ShaderPlatform;
 	ERHIFeatureLevel::Type FeatureLevel;
-	bool bUseLegacyRenderingPath = false;
 
 
 	// Id allocation tracking
@@ -131,33 +129,3 @@ protected:
 	TUniquePtr<FStaticMeshInstanceData> ExternalLegacyData;
 };
 
-
-/**
- * Proxy that supports legacy NoGPUScene data management (and HISM).
- */
-class FISMCInstanceDataSceneProxyNoGPUScene : public FISMCInstanceDataSceneProxyLegacyReordered
-{
-public:
-	FISMCInstanceDataSceneProxyNoGPUScene(FStaticShaderPlatform InShaderPlatform, ERHIFeatureLevel::Type InFeatureLevel, bool bInLegacyReordered);
-	~FISMCInstanceDataSceneProxyNoGPUScene();
-
-	/**
-	 * Helper to pass the unique reference to LegacyInstanceBuffer to the render thread and call ReleaseResource() to clean up vertex buffers.
-	 */
-	void ReleaseStaticMeshInstanceBuffer();
-
-	virtual void Update(FISMInstanceUpdateChangeSet&& ChangeSet) override;
-	virtual void Build(FISMInstanceUpdateChangeSet&& ChangeSet) override;
-	virtual void BuildFromLegacyData(TUniquePtr<FStaticMeshInstanceData> &&ExternalLegacyData, const FRenderBounds &InstanceLocalBounds, TArray<int32> &&InLegacyInstanceReorderTable) override;
-	virtual void UpdatePrimitiveTransform(FISMInstanceUpdateChangeSet&& ChangeSet) override;
-
-	template <typename IndexRemapType>
-	void ApplyDataChanges(FISMInstanceUpdateChangeSet &ChangeSet, const IndexRemapType &IndexRemap, int32 PostUpdateNumInstances, FInstanceSceneDataBuffers::FWriteView &ProxyData, FStaticMeshInstanceData &LegacyInstanceData);
-
-	/**
-	 */
-	virtual ENGINE_API FStaticMeshInstanceBuffer* GetLegacyInstanceBuffer() override;
-
-
-	TUniquePtr<FStaticMeshInstanceBuffer> LegacyInstanceBuffer;
-};

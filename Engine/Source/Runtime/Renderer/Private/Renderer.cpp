@@ -291,7 +291,7 @@ FSceneUniformBuffer* FRendererModule::CreateSinglePrimitiveSceneUniformBuffer(FR
 {
 	FSceneUniformBuffer& SceneUniforms = *GraphBuilder.AllocObject<FSceneUniformBuffer>();
 
-	if (Mesh.VertexFactory->GetPrimitiveIdStreamIndex(FeatureLevel, EVertexInputStreamType::PositionOnly) >= 0)
+	if (Mesh.VertexFactory->SupportsGPUScene(FeatureLevel))
 	{
 		FMeshBatchElement& MeshElement = Mesh.Elements[0];
 
@@ -411,7 +411,7 @@ TRDGUniformBufferRef<FBatchedPrimitiveParameters> FRendererModule::CreateSingleP
 	PrimitiveDataBufferDesc.Usage |= EBufferUsageFlags::UniformBuffer;
 	FRDGBufferRef PrimitiveDataBuffer = nullptr;
 	
-	if (Mesh.VertexFactory->GetPrimitiveIdStreamIndex(FeatureLevel, EVertexInputStreamType::PositionOnly) >= 0)
+	if (Mesh.VertexFactory->SupportsGPUScene(FeatureLevel))
 	{
 		FMeshBatchElement& MeshElement = Mesh.Elements[0];
 		checkf(Mesh.Elements.Num() == 1, TEXT("Only 1 batch element currently supported by CreateSinglePrimitiveUniformView"));

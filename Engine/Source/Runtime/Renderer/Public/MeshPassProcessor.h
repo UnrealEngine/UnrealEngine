@@ -858,10 +858,6 @@ struct FMeshDrawCommandDebugData
 	// sorted from larger to smaller to minimize padding
 	TShaderRef<FShader> VertexShader;
 	TShaderRef<FShader> PixelShader;
-	// Warning: the following members may not be valid if state buckets are being used (ie if GPUScene is enabled); they can point to invalid or even deleted resources
-	// This is because multiple proxies can share the same MDC. In the case of MaterialRenderProxies, it's rare for them to differ, but it can happen
-	const FPrimitiveSceneProxy* PrimitiveSceneProxyIfNotUsingStateBuckets;
-	const FMaterialRenderProxy* MaterialRenderProxyIfNotUsingStateBuckets;
 
 	// This could in theory be inaccurate when bucketing is active, but it should be correct the vast majority of the time (even if the Proxy ptr changes), so it's good enough for draw events
 	FString MaterialRenderProxyName;
@@ -1497,11 +1493,6 @@ public:
 	}
 
 #if MESH_DRAW_COMMAND_DEBUG_DATA
-	void ClearDebugPrimitiveSceneProxy() const
-	{
-		DebugData.PrimitiveSceneProxyIfNotUsingStateBuckets = nullptr;
-	}
-
 	const FMeshDrawCommandDebugData& GetDebugData() const
 	{
 		return DebugData;
@@ -1927,7 +1918,6 @@ public:
 
 	explicit FCachedMeshDrawCommandInfo(EMeshPass::Type InMeshPass) :
 		SortKey(FMeshDrawCommandSortKey::Default),
-		CommandIndex(INDEX_NONE),
 		StateBucketId(INDEX_NONE),
 		MeshPass(InMeshPass),
 		MeshFillMode(ERasterizerFillMode_Num),
@@ -1936,9 +1926,6 @@ public:
 	{}
 
 	FMeshDrawCommandSortKey SortKey;
-
-	// Stores the index into FScene::CachedDrawLists of the corresponding FMeshDrawCommand, or -1 if not stored there
-	int32 CommandIndex;
 
 	// Stores the index into FScene::CachedMeshDrawCommandStateBuckets of the corresponding FMeshDrawCommand, or -1 if not stored there
 	int32 StateBucketId;
@@ -1959,19 +1946,6 @@ public:
 #if PLATFORM_SUPPORTS_PRAGMA_PACK
 	#pragma pack (pop)
 #endif
-
-class FCachedPassMeshDrawList
-{
-public:
-
-	FCachedPassMeshDrawList() :
-		LowestFreeIndexSearchStart(0)
-	{}
-
-	/** Indices held by FStaticMeshBatch::CachedMeshDrawCommands must be stable */
-	TSparseArray<FMeshDrawCommand> MeshDrawCommands;
-	int32 LowestFreeIndexSearchStart;
-};
 
 struct FMeshDrawCommandCount 
 {
@@ -2063,7 +2037,6 @@ protected:
 	FMeshDrawCommand MeshDrawCommandForStateBucketing;
 	FCachedMeshDrawCommandInfo CommandInfo;
 	EMeshPass::Type CurrMeshPass = EMeshPass::Num;
-	bool bUseGPUScene = false;
 	bool bAnyLooseParameterBuffers = false;
 };
 
@@ -2095,10 +2068,7 @@ public:
 		if (LIKELY(MaxCommandsExpected))
 		{
 			DeferredCommands.Reserve(MaxCommandsExpected);
-			if (LIKELY(bUseGPUScene))
-			{
-				DeferredCommandHashes.Reserve(DeferredCommands.Max());
-			}
+			DeferredCommandHashes.Reserve(DeferredCommands.Max());
 		}
 	}
 

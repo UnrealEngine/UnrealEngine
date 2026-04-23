@@ -985,9 +985,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/**
 	 * Returns true if all meshes drawn by this proxy support GPU scene. 
 	 */
-	inline bool SupportsGPUScene() const
+	inline bool AllVertexFactoriesSupportGPUScene() const
 	{
-		return bSupportsGPUScene;
+		return bAllVertexFactoriesSupportGPUScene;
 	}
 
 	/**
@@ -1538,7 +1538,7 @@ protected:
 	uint8 bIsLandscapeGrass : 1;
 
 	/** True if all meshes (AKA all vertex factories) drawn by this proxy support GPU scene (default is false). */
-	uint8 bSupportsGPUScene : 1;
+	uint8 bAllVertexFactoriesSupportGPUScene : 1;
 
 	/** True if the mesh representation is deformable (see HasDeformableMesh() above for more details). Defaults to true to be conservative. */
 	uint8 bHasDeformableMesh : 1;
@@ -1832,7 +1832,7 @@ protected:
 	 * @param InBounds - Primitive world space bounds.
 	 * @param InLocalBounds - Primitive local space bounds.
 	 */
-	ENGINE_API virtual void UpdateInstances_RenderThread(FRHICommandListBase& RHICmdList, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds);
+	ENGINE_API virtual void UpdateInstances_RenderThread(FRHICommandListBase& RHICmdList, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds) final;
 
 	/** Updates selection for the primitive proxy. This is called in the rendering thread by SetSelection_GameThread. */
 	void SetSelection_RenderThread(const bool bInParentSelected, const bool bInIndividuallySelected);

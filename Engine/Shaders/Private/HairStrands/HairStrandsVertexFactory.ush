@@ -19,10 +19,7 @@
 
 #define ENABLE_HAIRSTRANDS_TRIANGLE_INTERSECTOR !(ENABLE_HAIRSTRANDS_LINEAR_SWEPT_SPHERE_INTERSECTOR || ENABLE_HAIRSTRANDS_PROCEDURAL_INTERSECTOR)
 
-#if MANUAL_VERTEX_FETCH
-	Buffer<float4> VertexFetch_InstanceOriginBuffer;
-	Buffer<float4> VertexFetch_InstanceTransformBuffer;
-#endif
+
 
 // Enable cluster culling by default as the output of the strands interpolation output culled data, 
 // and this allows to support other rendered (e.g., hit proxy, shadow rendering), for which it is not 

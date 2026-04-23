@@ -381,7 +381,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 ,	bIsHeterogeneousVolume(false)
 ,	bIsHierarchicalInstancedStaticMesh(false)
 ,	bIsLandscapeGrass(false)
-,	bSupportsGPUScene(false)
+,	bAllVertexFactoriesSupportGPUScene(false)
 ,	bHasDeformableMesh(true)
 ,	bEvaluateWorldPositionOffset(true)
 ,	bHasWorldPositionOffsetVelocity(false)
@@ -1326,13 +1326,11 @@ bool FPrimitiveSceneProxy::DrawInRuntimeVirtualTextureOnly(bool bEditor) const
 void FPrimitiveSceneProxy::EnableGPUSceneSupportFlags()
 {
 	const EShaderPlatform ShaderPlatform = GetScene().GetShaderPlatform();
-	const bool bUseGPUScene = UseGPUScene(ShaderPlatform);
-	const bool bMobilePath = IsMobilePlatform(ShaderPlatform);
 
 	// Skip primitive uniform buffer if we will be using local vertex factory which gets it's data from GPUScene.
-	bVFRequiresPrimitiveUniformBuffer = !bUseGPUScene;
+	bVFRequiresPrimitiveUniformBuffer = false;
 	// For mobile we always assume that proxy does not support GPUScene, as it depends on vertex factory setup which happens later
-	bSupportsGPUScene = bMobilePath ? false : bUseGPUScene;
+	bAllVertexFactoriesSupportGPUScene = !IsMobilePlatform(ShaderPlatform);
 }
 
 /**

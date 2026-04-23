@@ -895,12 +895,7 @@ TSharedPtr<FISMCInstanceDataSceneProxy, ESPMode::ThreadSafe> FPrimitiveInstanceD
 
 	if (!Proxy)
 	{
-		if (!UseGPUScene(ShaderPlatform))
-		{
-			// Catch all proxy for both ISM / HISM in mobile mode.
-			Proxy = MakeShared<FISMCInstanceDataSceneProxyNoGPUScene>(ShaderPlatform, InFeatureLevel, Mode == EMode::Legacy);
-		}
-		else if (Mode == EMode::Legacy || Mode == EMode::ExternalLegacyData)
+		if (Mode == EMode::Legacy || Mode == EMode::ExternalLegacyData)
 		{
 			Proxy = MakeShared<FISMCInstanceDataSceneProxyLegacyReordered>(ShaderPlatform, InFeatureLevel, Mode != EMode::ExternalLegacyData);
 		}

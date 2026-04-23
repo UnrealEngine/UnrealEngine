@@ -1577,10 +1577,7 @@ namespace RuntimeVirtualTexture
 			Collector.Start(RHICmdList, DynamicVertexBuffer, DynamicIndexBuffer, RuntimeVirtualReadBuffer);
 
 			// Create a new primitive collector for this page set only
-			if (Scene->GPUScene.IsEnabled())
-			{
-				View->DynamicPrimitiveCollector = FGPUScenePrimitiveCollector(Scene->GPUScene.GetCurrentDynamicContext());
-			}
+			View->DynamicPrimitiveCollector = FGPUScenePrimitiveCollector(Scene->GPUScene.GetCurrentDynamicContext());
 
 			Collector.AddViewMeshArrays(
 				View,
@@ -1597,10 +1594,7 @@ namespace RuntimeVirtualTexture
 			DynamicVertexBuffer.Commit();
 			DynamicIndexBuffer.Commit();
 
-			if (Scene->GPUScene.IsEnabled())
-			{
-				View->DynamicPrimitiveCollector.Commit();
-			}
+			View->DynamicPrimitiveCollector.Commit();
 
 			// Avoid uploads on empty submissions
 			if (MeshBatchAndRelevances.IsEmpty())
@@ -1657,9 +1651,6 @@ namespace RuntimeVirtualTexture
 	/** Collect meshes to draw. */
 	void GatherMeshesToDraw(FDynamicPassMeshDrawListContext* DynamicMeshPassContext, FRDGBuilder& GraphBuilder, FScene* Scene, FViewInfo* View, ERuntimeVirtualTextureMaterialType MaterialType, int32 RuntimeVirtualTextureId, uint8 vLevel, uint8 MaxLevel, bool bAllowCachedMeshDrawCommands)
 	{
-		// Cached draw command collectors
-		const FCachedPassMeshDrawList& SceneDrawList = Scene->CachedDrawLists[EMeshPass::VirtualTexture];
-
 		// Uncached mesh processor
 		FRuntimeVirtualTextureMeshProcessor MeshProcessor(Scene, Scene->GetFeatureLevel(), View, DynamicMeshPassContext);
 
@@ -1733,14 +1724,11 @@ namespace RuntimeVirtualTexture
 						if (StaticMeshCommandInfoIndex >= 0)
 						{
 							FCachedMeshDrawCommandInfo& CachedMeshDrawCommand = PrimitiveSceneInfo->StaticMeshCommandInfos[StaticMeshCommandInfoIndex];
-
-							const FMeshDrawCommand* MeshDrawCommand = CachedMeshDrawCommand.StateBucketId >= 0
-								? &Scene->CachedMeshDrawCommandStateBuckets[EMeshPass::VirtualTexture].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key
-								: &SceneDrawList.MeshDrawCommands[CachedMeshDrawCommand.CommandIndex];
+							const FMeshDrawCommand& MeshDrawCommand = Scene->CachedMeshDrawCommandStateBuckets[EMeshPass::VirtualTexture].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key;
 
 							FVisibleMeshDrawCommand NewVisibleMeshDrawCommand;
 							NewVisibleMeshDrawCommand.Setup(
-								MeshDrawCommand,
+								&MeshDrawCommand,
 								IdInfo,
 								CachedMeshDrawCommand.StateBucketId,
 								CachedMeshDrawCommand.MeshFillMode,

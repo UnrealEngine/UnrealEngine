@@ -204,7 +204,6 @@ void FLoadTimeTracker::DumpRawLoadTimes() const
 	UE_LOGF(LogStreaming, Display, "FStreamableTextureResource_InitRHI: %f", FStreamableTextureResource_InitRHI);
 	UE_LOGF(LogStreaming, Display, "FShaderLibraryInstance_PreloadShader: %f", FShaderLibraryInstance_PreloadShader);
 	UE_LOGF(LogStreaming, Display, "FShaderMapResource_SharedCode_InitRHI: %f", FShaderMapResource_SharedCode_InitRHI);
-	UE_LOGF(LogStreaming, Display, "FStaticMeshInstanceBuffer_InitRHI: %f", FStaticMeshInstanceBuffer_InitRHI);
 	UE_LOGF(LogStreaming, Display, "FInstancedStaticMeshVertexFactory_InitRHI: %f", FInstancedStaticMeshVertexFactory_InitRHI);
 	UE_LOGF(LogStreaming, Display, "FLocalVertexFactory_InitRHI: %f", FLocalVertexFactory_InitRHI);
 	UE_LOGF(LogStreaming, Display, "FLocalVertexFactory_InitRHI_CreateLocalVFUniformBuffer: %f", FLocalVertexFactory_InitRHI_CreateLocalVFUniformBuffer);
@@ -355,7 +354,6 @@ void FLoadTimeTracker::ResetRawLoadTimes()
 	FStreamableTextureResource_InitRHI = 0.0;
 	FShaderLibraryInstance_PreloadShader = 0.0;
 	FShaderMapResource_SharedCode_InitRHI = 0.0;
-	FStaticMeshInstanceBuffer_InitRHI = 0.0;
 	FInstancedStaticMeshVertexFactory_InitRHI = 0.0;
 	FLocalVertexFactory_InitRHI = 0.0;
 	FLocalVertexFactory_InitRHI_CreateLocalVFUniformBuffer = 0.0;

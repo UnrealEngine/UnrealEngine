@@ -51,8 +51,6 @@ public:
 
 	~FInstanceCullingManager();
 
-	bool IsEnabled() const { return bIsEnabled; }
-
 	// Register a non-primary view for culling, returns integer ID of the view.
 	int32 RegisterView(const Nanite::FPackedViewParams& Params);
 
@@ -102,8 +100,6 @@ private:
 	const FGPUScene& GPUScene;
 	FSceneUniformBuffer& SceneUniforms;
 	FRendererViewDataManager& ViewDataManager;
-
-	bool bIsEnabled;
 
 	TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> DummyUniformBuffer;
 };

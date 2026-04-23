@@ -187,7 +187,7 @@ FPrimitiveFlagsCompact::FPrimitiveFlagsCompact(const FPrimitiveSceneProxy* Proxy
 	, bCastStaticShadow(Proxy->CastsStaticShadow())
 	, bIsNaniteMesh(Proxy->IsNaniteMesh())
 	, bIsAlwaysVisible(Proxy->IsAlwaysVisible())
-	, bSupportsGPUScene(Proxy->SupportsGPUScene())
+	, bAllVertexFactoriesSupportGPUScene(Proxy->AllVertexFactoriesSupportGPUScene())
 	, bIsForceHidden(Proxy->IsForceHidden())
 {}
 
@@ -661,7 +661,7 @@ void FPrimitiveSceneInfo::CacheMeshDrawCommands(FScene* Scene, TArrayView<FPrimi
 						PassMeshProcessor->AddMeshBatch(Mesh, BatchElementMask, SceneInfo->Proxy);
 
 						FCachedMeshDrawCommandInfo CommandInfo = DrawListContext.GetCommandInfoAndReset();
-						if (CommandInfo.CommandIndex != -1 || CommandInfo.StateBucketId != -1)
+						if (CommandInfo.StateBucketId != -1)
 						{
 							static_assert(sizeof(MeshRelevance.CommandInfosMask) * 8 >= EMeshPass::Num, "CommandInfosMask is too small to contain all mesh passes.");
 							MeshRelevance.CommandInfosMask.Set(PassType);
@@ -816,18 +816,6 @@ void FPrimitiveSceneInfo::RemoveCachedMeshDrawCommands()
 
 			FGraphicsMinimalPipelineStateId::RemovePersistentId(CachedPipelineId);
 		}
-		else if (CachedCommand.CommandIndex >= 0)
-		{
-			FCachedPassMeshDrawList& PassDrawList = Scene->CachedDrawLists[CachedCommand.MeshPass];
-			FGraphicsMinimalPipelineStateId CachedPipelineId = PassDrawList.MeshDrawCommands[CachedCommand.CommandIndex].CachedPipelineId;
-
-			PassDrawList.MeshDrawCommands.RemoveAt(CachedCommand.CommandIndex);
-			FGraphicsMinimalPipelineStateId::RemovePersistentId(CachedPipelineId);
-
-			// Track the lowest index that might be free for faster AddAtLowestFreeIndex
-			PassDrawList.LowestFreeIndexSearchStart = FMath::Min(PassDrawList.LowestFreeIndexSearchStart, CachedCommand.CommandIndex);
-		}
-
 	}
 
 	for (int32 MeshIndex = 0; MeshIndex < StaticMeshRelevances.Num(); ++MeshIndex)
@@ -1698,55 +1686,47 @@ int32 FPrimitiveSceneInfo::UpdateStaticLightingBuffer()
 
 void FPrimitiveSceneInfo::AllocateGPUSceneInstances(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos)
 {
-	if (Scene->GPUScene.IsEnabled())
+	SCOPE_CYCLE_COUNTER(STAT_UpdateGPUSceneTime);
+	for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
 	{
-		SCOPE_CYCLE_COUNTER(STAT_UpdateGPUSceneTime);
-		for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
-		{
-			check
-			(
-				SceneInfo->InstanceSceneDataOffset == INDEX_NONE &&
-				SceneInfo->NumInstanceSceneDataEntries == 0 &&
-				SceneInfo->InstancePayloadDataOffset == INDEX_NONE &&
-				SceneInfo->InstancePayloadDataStride == 0
-			);
+		check
+		(
+			SceneInfo->InstanceSceneDataOffset == INDEX_NONE &&
+			SceneInfo->NumInstanceSceneDataEntries == 0 &&
+			SceneInfo->InstancePayloadDataOffset == INDEX_NONE &&
+			SceneInfo->InstancePayloadDataStride == 0
+		);
 
-			// Note: this will return 1 instance for primitives without the instance data buffer.
-			FInstanceDataBufferHeader InstanceDataHeader = SceneInfo->GetInstanceDataHeader();
-			SceneInfo->NumInstanceSceneDataEntries = InstanceDataHeader.NumInstances;
-				if (SceneInfo->NumInstanceSceneDataEntries > 0)
-				{
-					SceneInfo->InstanceSceneDataOffset = Scene->GPUScene.AllocateInstanceSceneDataSlots(SceneInfo->GetPersistentIndex(), SceneInfo->NumInstanceSceneDataEntries);
-					SceneInfo->InstancePayloadDataStride = InstanceDataHeader.PayloadDataStride;
-					if (SceneInfo->InstancePayloadDataStride > 0)
-					{
-						const uint32 TotalFloat4Count = SceneInfo->NumInstanceSceneDataEntries * SceneInfo->InstancePayloadDataStride;
-						SceneInfo->InstancePayloadDataOffset = Scene->GPUScene.AllocateInstancePayloadDataSlots(TotalFloat4Count);
-					}
-				}
-				
-			// Force a primitive update in the GPU scene, 
-			// NOTE: does not set Added as this is handled elsewhere.
-			Scene->GPUScene.AddPrimitiveToUpdate(SceneInfo->GetPersistentIndex(), EPrimitiveDirtyState::ChangedAll);
-
-			// Force a primitive update in the Lumen scene(s)
-			for (FLumenSceneDataIterator LumenSceneData = Scene->GetLumenSceneDataIterator(); LumenSceneData; ++LumenSceneData)
+		// Note: this will return 1 instance for primitives without the instance data buffer.
+		FInstanceDataBufferHeader InstanceDataHeader = SceneInfo->GetInstanceDataHeader();
+		SceneInfo->NumInstanceSceneDataEntries = InstanceDataHeader.NumInstances;
+			if (SceneInfo->NumInstanceSceneDataEntries > 0)
 			{
-				LumenSceneData->UpdatePrimitiveInstanceOffset(SceneInfo->PackedIndex);
+				SceneInfo->InstanceSceneDataOffset = Scene->GPUScene.AllocateInstanceSceneDataSlots(SceneInfo->GetPersistentIndex(), SceneInfo->NumInstanceSceneDataEntries);
+				SceneInfo->InstancePayloadDataStride = InstanceDataHeader.PayloadDataStride;
+				if (SceneInfo->InstancePayloadDataStride > 0)
+				{
+					const uint32 TotalFloat4Count = SceneInfo->NumInstanceSceneDataEntries * SceneInfo->InstancePayloadDataStride;
+					SceneInfo->InstancePayloadDataOffset = Scene->GPUScene.AllocateInstancePayloadDataSlots(TotalFloat4Count);
+				}
 			}
-		}
+				
+		// Force a primitive update in the GPU scene, 
+		// NOTE: does not set Added as this is handled elsewhere.
+		Scene->GPUScene.AddPrimitiveToUpdate(SceneInfo->GetPersistentIndex(), EPrimitiveDirtyState::ChangedAll);
 
-		OnGPUSceneInstancesAllocated.Broadcast();
+		// Force a primitive update in the Lumen scene(s)
+		for (FLumenSceneDataIterator LumenSceneData = Scene->GetLumenSceneDataIterator(); LumenSceneData; ++LumenSceneData)
+		{
+			LumenSceneData->UpdatePrimitiveInstanceOffset(SceneInfo->PackedIndex);
+		}
 	}
+
+	OnGPUSceneInstancesAllocated.Broadcast();
 }
 
 void FPrimitiveSceneInfo::FreeGPUSceneInstances()
 {
-	if (!Scene->GPUScene.IsEnabled())
-	{
-		return;
-	}
-
 	// Release all instance data slots associated with this primitive.
 	if (InstanceSceneDataOffset != INDEX_NONE)
 	{
@@ -1880,7 +1860,7 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene, TArrayView<FPrimitiveSceneIn
 			if (bAllowStaticLighting)
 			{
 				SceneInfo->NumLightmapDataEntries = SceneInfo->UpdateStaticLightingBuffer();
-				if (SceneInfo->NumLightmapDataEntries > 0 && UseGPUScene(Scene->GetShaderPlatform()))
+				if (SceneInfo->NumLightmapDataEntries > 0)
 				{
 					SceneInfo->LightmapDataOffset = Scene->GPUScene.LightmapDataAllocator.Allocate(SceneInfo->NumLightmapDataEntries);
 				}
@@ -2055,7 +2035,7 @@ void FPrimitiveSceneInfo::RemoveFromScene(bool bUpdateStaticDrawLists)
 
 	OctreeId = FOctreeElementId2();
 
-	if (LightmapDataOffset != INDEX_NONE && UseGPUScene(Scene->GetShaderPlatform()))
+	if (LightmapDataOffset != INDEX_NONE)
 	{
 		Scene->GPUScene.LightmapDataAllocator.Free(LightmapDataOffset, NumLightmapDataEntries);
 	}

@@ -2670,10 +2670,8 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 
 		if (CardPagesToRender.Num() > 0)
 		{
-			FRHIBuffer* PrimitiveIdVertexBuffer = nullptr;
 			FInstanceCullingResult InstanceCullingResult;
 			FInstanceCullingContext* InstanceCullingContext = nullptr;
-			if (Scene->GPUScene.IsEnabled())
 			{
 				InstanceCullingContext = GraphBuilder.AllocObject<FInstanceCullingContext>(TEXT("LumenCardCapture"), Views[0].GetShaderPlatform(), nullptr, TArrayView<const int32>(&Views[0].SceneRendererPrimaryViewId, 1), nullptr);
 
@@ -2686,23 +2684,6 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 				ensure(VisibleMeshDrawCommandsNum == LumenCardRenderer.MeshDrawCommands.Num());
 
 				InstanceCullingContext->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, Views[0].DynamicPrimitiveCollector.GetInstanceSceneDataOffset(), Views[0].DynamicPrimitiveCollector.NumInstances(), InstanceCullingResult);
-			}
-			else
-			{
-				// Prepare primitive Id VB for rendering mesh draw commands.
-				if (LumenCardRenderer.MeshDrawPrimitiveIds.Num() > 0)
-				{
-					const uint32 PrimitiveIdBufferDataSize = LumenCardRenderer.MeshDrawPrimitiveIds.Num() * sizeof(int32);
-
-					FPrimitiveIdVertexBufferPoolEntry Entry = GPrimitiveIdVertexBufferPool.Allocate(GraphBuilder.RHICmdList, PrimitiveIdBufferDataSize);
-					PrimitiveIdVertexBuffer = Entry.BufferRHI;
-
-					void* RESTRICT Data = GraphBuilder.RHICmdList.LockBuffer(PrimitiveIdVertexBuffer, 0, PrimitiveIdBufferDataSize, RLM_WriteOnly);
-					FMemory::Memcpy(Data, LumenCardRenderer.MeshDrawPrimitiveIds.GetData(), PrimitiveIdBufferDataSize);
-					GraphBuilder.RHICmdList.UnlockBuffer(PrimitiveIdVertexBuffer);
-
-					GPrimitiveIdVertexBufferPool.ReturnToFreeList(Entry);
-				}
 			}
 
 			InstanceCullingResult.Parameters.Scene = GetSceneUniforms().GetBuffer(GraphBuilder);
@@ -2878,7 +2859,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 							RDG_EVENT_NAME("CardPage Commands:%u", CardPageRenderData.NumMeshDrawCommands),
 							PassParameters,
 							ERDGPassFlags::Raster,
-							[this, ShaderPlatform = Scene->GetShaderPlatform(), bGPUSceneEnabled = Scene->GPUScene.IsEnabled(), PrimitiveIdVertexBuffer, &CardPageRenderData, PassParameters, InstanceCullingContext](FRDGAsyncTask, FRHICommandList& RHICmdList)
+							[this, ShaderPlatform = Scene->GetShaderPlatform(), &CardPageRenderData, PassParameters, InstanceCullingContext](FRDGAsyncTask, FRHICommandList& RHICmdList)
 						{
 							QUICK_SCOPE_CYCLE_COUNTER(MeshPass);
 
@@ -2886,7 +2867,6 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 							RHICmdList.SetViewport(ViewRect.Min.X, ViewRect.Min.Y, 0.0f, ViewRect.Max.X, ViewRect.Max.Y, 1.0f);
 
 							FGraphicsMinimalPipelineStateSet GraphicsMinimalPipelineStateSet;
-							if (bGPUSceneEnabled)
 							{
 								FInstanceCullingDrawParams& InstanceCullingDrawParams = PassParameters->InstanceCullingDrawParams;
 
@@ -2894,22 +2874,6 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 									LumenCardRenderer.MeshDrawCommands,
 									GraphicsMinimalPipelineStateSet,
 									GetMeshDrawCommandOverrideArgs(PassParameters->InstanceCullingDrawParams),
-									CardPageRenderData.StartMeshDrawCommandIndex,
-									CardPageRenderData.NumMeshDrawCommands,
-									1,
-									RHICmdList);
-							}
-							else
-							{
-								FMeshDrawCommandSceneArgs SceneArgs;
-								SceneArgs.PrimitiveIdsBuffer = PrimitiveIdVertexBuffer;
-
-								SubmitMeshDrawCommandsRange(
-									LumenCardRenderer.MeshDrawCommands,
-									GraphicsMinimalPipelineStateSet,
-									SceneArgs,
-									FInstanceCullingContext::GetInstanceIdBufferStride(ShaderPlatform),
-									false,
 									CardPageRenderData.StartMeshDrawCommandIndex,
 									CardPageRenderData.NumMeshDrawCommands,
 									1,

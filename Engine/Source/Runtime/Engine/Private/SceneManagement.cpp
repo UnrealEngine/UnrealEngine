@@ -454,8 +454,7 @@ FMeshElementCollector::FMeshElementCollector(ERHIFeatureLevel::Type InFeatureLev
 	PrimitiveSceneProxy(NULL),
 	DynamicReadBuffer(nullptr),
 	FeatureLevel(InFeatureLevel),
-	CommitFlags(InCommitFlags),
-	bUseGPUScene(UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]))
+	CommitFlags(InCommitFlags)
 {
 }
 
@@ -642,7 +641,7 @@ void FMeshElementCollector::AddMesh(int32 ViewIndex, FMeshBatch& MeshBatch)
 
 	MeshBatch.PreparePrimitiveUniformBuffer(PrimitiveSceneProxy, FeatureLevel);
 
-	if (bUseGPUScene && MeshBatch.VertexFactory->GetPrimitiveIdStreamIndex(FeatureLevel, EVertexInputStreamType::Default) >= 0)
+	if (MeshBatch.VertexFactory->SupportsGPUScene(FeatureLevel))
 	{
 		if (EnumHasAnyFlags(CommitFlags, ECommitFlags::DeferGPUScene))
 		{
@@ -1423,7 +1422,7 @@ void InitializeSharedSamplerStates()
 
 void FLightCacheInterface::CreatePrecomputedLightingUniformBuffer_RenderingThread(ERHIFeatureLevel::Type FeatureLevel)
 {
-	const bool bPrecomputedLightingParametersFromGPUScene = UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]) && bCanUsePrecomputedLightingParametersFromGPUScene;
+	const bool bPrecomputedLightingParametersFromGPUScene = bCanUsePrecomputedLightingParametersFromGPUScene;
 
 	// Only create UB when GPUScene isn't available
 	if (!bPrecomputedLightingParametersFromGPUScene && (LightMap || ShadowMap))
@@ -1663,9 +1662,8 @@ ELightInteractionType FLightCacheInterface::GetStaticInteraction(const FLightSce
 
 void FMeshBatch::PreparePrimitiveUniformBuffer(const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIFeatureLevel::Type FeatureLevel)
 {
-	// Fallback to using the primitive uniform buffer if GPU scene is disabled.
-	// Vertex shaders on mobile may still use PrimitiveUB with GPUScene enabled
-	if (!UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]) || FeatureLevel == ERHIFeatureLevel::ES3_1)
+	// Vertex shaders on mobile may still use PrimitiveUB
+	if (FeatureLevel == ERHIFeatureLevel::ES3_1)
 	{
 		for (int32 ElementIndex = 0; ElementIndex < Elements.Num(); ElementIndex++)
 		{
@@ -1750,22 +1748,19 @@ bool FMeshBatch::Validate(const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIF
 		}
 	}
 
-	const bool bVFSupportsPrimitiveIdStream = VertexFactory->GetType()->SupportsPrimitiveIdStream();
+	const bool bVFSupportsGPUScene = VertexFactory->SupportsGPUScene(FeatureLevel);
 	const bool bVFRequiresPrimitiveUniformBuffer = PrimitiveSceneProxy->DoesVFRequirePrimitiveUniformBuffer();
 
-	if (!bVFRequiresPrimitiveUniformBuffer && !bVFSupportsPrimitiveIdStream)
+	if (!bVFRequiresPrimitiveUniformBuffer && !bVFSupportsGPUScene)
 	{
-		return LogMeshError(TEXT("PrimitiveSceneProxy has bVFRequiresPrimitiveUniformBuffer disabled yet tried to draw with a vertex factory that did not support PrimitiveIdStream"));
+		return LogMeshError(TEXT("PrimitiveSceneProxy has bVFRequiresPrimitiveUniformBuffer disabled yet tried to draw with a vertex factory that did not support GPUScene"));
 	}
 
 	// Some primitives may use several VFs with a mixed support for a GPUScene
-	if (PrimitiveSceneProxy->SupportsGPUScene() && !(VertexFactory->SupportsGPUScene(FeatureLevel) || bVFRequiresPrimitiveUniformBuffer))
+	if (PrimitiveSceneProxy->AllVertexFactoriesSupportGPUScene() && !(VertexFactory->SupportsGPUScene(FeatureLevel) || bVFRequiresPrimitiveUniformBuffer))
 	{
-		return LogMeshError(TEXT("PrimitiveSceneProxy has SupportsGPUScene() does not match VertexFactory->SupportsGPUScene() or bVFRequiresPrimitiveUniformBuffer"));
+		return LogMeshError(TEXT("PrimitiveSceneProxy->AllVertexFactoriesSupportGPUScene() does not match VertexFactory->SupportsGPUScene() or bVFRequiresPrimitiveUniformBuffer"));
 	}
-	const bool bUseGPUScene = UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]);
-	
-	const bool bPrimitiveShaderDataComesFromSceneBuffer = bUseGPUScene && VertexFactory->GetPrimitiveIdStreamIndex(FeatureLevel, EVertexInputStreamType::Default) >= 0;
 
 	const bool bPrimitiveHasUniformBuffer = PrimitiveSceneProxy->GetUniformBuffer() != nullptr;
 
@@ -1775,7 +1770,7 @@ bool FMeshBatch::Validate(const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIF
 
 		// Some primitives may use several VFs with a mixed support for a GPUScene 
 		// in this case all mesh batches get Primitive UB assigned regardless of VF type
-		if (bPrimitiveShaderDataComesFromSceneBuffer && Elements[ElementIndex].PrimitiveUniformBuffer && !bVFRequiresPrimitiveUniformBuffer)
+		if (bVFSupportsGPUScene && Elements[ElementIndex].PrimitiveUniformBuffer && !bVFRequiresPrimitiveUniformBuffer)
 		{
 			// on mobile VS has access to PrimitiveUniformBuffer
 			if (FeatureLevel > ERHIFeatureLevel::ES3_1)
@@ -1789,7 +1784,7 @@ bool FMeshBatch::Validate(const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIF
 		}
 
 		const bool bValidPrimitiveData =
-			   bPrimitiveShaderDataComesFromSceneBuffer
+			   bVFSupportsGPUScene
 			|| bPrimitiveHasUniformBuffer
 			|| Elements[ElementIndex].PrimitiveUniformBuffer
 			|| Elements[ElementIndex].PrimitiveUniformBufferResource;

@@ -1578,8 +1578,7 @@ public:
 
 	/** Instancing state buckets.  These are stored on the scene as they are precomputed at FPrimitiveSceneInfo::AddToScene time. */
 	FStateBucketMap CachedMeshDrawCommandStateBuckets[EMeshPass::Num];
-	FCachedPassMeshDrawList CachedDrawLists[EMeshPass::Num];
-
+	
 #if RHI_RAYTRACING
 	/** Force a refresh of all cached ray tracing data in the scene (when path tracing mode changes or coarse mesh streaming for example). */
 	void RefreshCachedRayTracingData();

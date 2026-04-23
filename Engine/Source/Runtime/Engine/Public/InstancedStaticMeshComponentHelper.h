@@ -32,19 +32,6 @@ public:
 	template<class T>
 	static FBox GetInstanceNavigationBounds(const T& Component);
 
-private:
-	// Dummy instance buffer used for PSO pre-caching
-	class FDummyStaticMeshInstanceBuffer : public FStaticMeshInstanceBuffer
-	{
-	public:
-		FDummyStaticMeshInstanceBuffer()
-			: FStaticMeshInstanceBuffer(GMaxRHIFeatureLevel, false /*InRequireCPUAccess*/)
-		{
-			InstanceData = MakeShared<FStaticMeshInstanceData, ESPMode::ThreadSafe>(GVertexElementTypeSupport.IsSupported(VET_Half2));
-		}
-	};
-
-	static TGlobalResource<FDummyStaticMeshInstanceBuffer> DummyStaticMeshInstanceBuffer;
 };
 
 template<class T>
@@ -57,21 +44,18 @@ void FInstancedStaticMeshComponentHelper::CollectPSOPrecacheData(const T& Compon
 			return;
 		}
 
-		const bool bCanUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform);
-		FStaticMeshInstanceBuffer* InstanceBuffer = bCanUseGPUScene ? nullptr : &FInstancedStaticMeshComponentHelper::DummyStaticMeshInstanceBuffer;
 		int32 LightMapCoordinateIndex = Component.GetStaticMesh()->GetLightMapCoordinateIndex();
 
-		auto ISMC_GetElements = [LightMapCoordinateIndex, InstanceBuffer, &Component](const FStaticMeshLODResources& LODRenderData, int32 LODIndex, bool bSupportsManualVertexFetch, FVertexDeclarationElementList& Elements)
+		auto ISMC_GetElements = [LightMapCoordinateIndex, &Component](const FStaticMeshLODResources& LODRenderData, int32 LODIndex, bool bSupportsManualVertexFetch, FVertexDeclarationElementList& Elements)
 		{
-			FInstancedStaticMeshDataType InstanceData;
 			FInstancedStaticMeshVertexFactory::FDataType Data;
 			const FColorVertexBuffer* ColorVertexBuffer = LODRenderData.bHasColorVertexData ? &(LODRenderData.VertexBuffers.ColorVertexBuffer) : nullptr;
 			if (Component.LODData.IsValidIndex(LODIndex) && Component.LODData[LODIndex].OverrideVertexColors)
 			{
 				ColorVertexBuffer = Component.LODData[LODIndex].OverrideVertexColors;
 			}
-			FInstancedStaticMeshVertexFactory::InitInstancedStaticMeshVertexFactoryComponents(LODRenderData.VertexBuffers, ColorVertexBuffer, InstanceBuffer, nullptr /*VertexFactory*/, LightMapCoordinateIndex, bSupportsManualVertexFetch, Data, InstanceData);
-			FInstancedStaticMeshVertexFactory::GetVertexElements(GMaxRHIFeatureLevel, EVertexInputStreamType::Default, bSupportsManualVertexFetch, Data, InstanceData, Elements);
+			FInstancedStaticMeshVertexFactory::InitInstancedStaticMeshVertexFactoryComponents(LODRenderData.VertexBuffers, ColorVertexBuffer, nullptr /*VertexFactory*/, LightMapCoordinateIndex, bSupportsManualVertexFetch, Data);
+			FInstancedStaticMeshVertexFactory::GetVertexElements(GMaxRHIFeatureLevel, EVertexInputStreamType::Default, bSupportsManualVertexFetch, Data, Elements);
 		};
 
 		Nanite::FMaterialAudit NaniteMaterials{};

@@ -124,8 +124,6 @@ public:
 	 */
 	void ResetCommands(int32 MaxNumCommands);
 
-	bool IsEnabled() const { return bIsEnabled; }
-
 	bool IsInstanceOrderPreservationEnabled() const;
 
 	/**
@@ -236,8 +234,6 @@ public:
 	EShaderPlatform ShaderPlatform = SP_NumPlatforms;
 	TArray<int32, TInlineAllocator<6, SceneRenderingAllocator>> ViewIds;
 	TRefCountPtr<IPooledRenderTarget> PrevHZB = nullptr;
-	// Note: bIsEnabled is immutable after construction and is accessed from multiple threads. To avoid false race detection, it should not be made into a bit-field.
-	bool bIsEnabled = false;
 	EInstanceCullingMode InstanceCullingMode = EInstanceCullingMode::Normal;
 	EInstanceCullingFlags Flags = EInstanceCullingFlags::None;
 

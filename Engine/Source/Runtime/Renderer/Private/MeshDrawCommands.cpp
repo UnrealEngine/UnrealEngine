@@ -994,7 +994,6 @@ FMeshDrawCommandPassSetupTaskContext::FMeshDrawCommandPassSetupTaskContext()
 	, Scene(nullptr)
 	, ShadingPath(EShadingPath::Num)
 	, PassType(EMeshPass::Num)
-	, bUseGPUScene(false)
 	, bDynamicInstancing(false)
 	, bReverseCulling(false)
 	, bRenderSceneTwoSided(false)
@@ -1163,18 +1162,15 @@ public:
 				Context.MeshDrawCommands.Sort(FCompareFMeshDrawCommands());
 			}
 
-			if (Context.bUseGPUScene)
-			{
-				Context.InstanceCullingContext.SetupDrawCommands(
-					Context.MeshDrawCommands, 
-					true, 
-					Context.Scene,
-					Context.MaxInstances, 
-					Context.VisibleMeshDrawCommandsNum, 
-					Context.NewPassVisibleMeshDrawCommandsNum);
+			Context.InstanceCullingContext.SetupDrawCommands(
+				Context.MeshDrawCommands, 
+				true, 
+				Context.Scene,
+				Context.MaxInstances, 
+				Context.VisibleMeshDrawCommandsNum, 
+				Context.NewPassVisibleMeshDrawCommandsNum);
 
-				CollectMeshDrawCommandPassStats(Context.MeshDrawCommands, Context.InstanceCullingContext);
-			}
+			CollectMeshDrawCommandPassStats(Context.MeshDrawCommands, Context.InstanceCullingContext);
 		}
 	}
 
@@ -1249,7 +1245,6 @@ void SortAndMergeDynamicPassMeshDrawCommands(
 	const FGPUScenePrimitiveCollector* DynamicPrimitiveCollector)
 {
 	const ERHIFeatureLevel::Type FeatureLevel = SceneView.GetFeatureLevel();
-	const bool bUseGPUScene = UseGPUScene(SceneView.GetShaderPlatform());
 
 	const int32 NumDrawCommands = VisibleMeshDrawCommands.Num();
 	if (NumDrawCommands > 0)
@@ -1260,8 +1255,6 @@ void SortAndMergeDynamicPassMeshDrawCommands(
 		int32 NewPassVisibleMeshDrawCommandsNum = 0;
 
 		VisibleMeshDrawCommands.Sort(FCompareFMeshDrawCommands());
-
-		if (bUseGPUScene)
 		{
 			// GPUCULL_TODO: workaround for the fact that DrawDynamicMeshPassPrivate et al. don't work with GPU-Scene instancing
 			//               we don't support dynamic instancing for this path since we require one primitive per draw command
@@ -1404,7 +1397,6 @@ void FParallelMeshDrawCommandPass::DispatchPassSetup(
 	TaskContext.ShadingPath = GetFeatureLevelShadingPath(View.GetFeatureLevel());
 	TaskContext.ShaderPlatform = Scene->GetShaderPlatform();
 	TaskContext.PassType = PassType;
-	TaskContext.bUseGPUScene = UseGPUScene(View.GetShaderPlatform());
 	TaskContext.bDynamicInstancing = IsDynamicInstancingEnabled(View.GetFeatureLevel());
 	TaskContext.bReverseCulling = View.bReverseCulling;
 	TaskContext.bRenderSceneTwoSided = View.bRenderSceneTwoSided;
@@ -1645,27 +1637,19 @@ void FParallelMeshDrawCommandPass::BuildRenderingCommands(
 	const FGPUScene& GPUScene,
 	FInstanceCullingDrawParams& OutInstanceCullingDrawParams)
 {
-	if (TaskContext.InstanceCullingContext.IsEnabled())
+	check(!bHasInstanceCullingDrawParameters);
+
+	if (CVarDeferredMeshPassSetupTaskSync.GetValueOnRenderThread() != 0)
 	{
-		check(!bHasInstanceCullingDrawParameters);
-
-		if (CVarDeferredMeshPassSetupTaskSync.GetValueOnRenderThread() != 0)
-		{
-			TaskContext.InstanceCullingContext.BuildRenderingCommands(GraphBuilder, GPUScene, &OutInstanceCullingDrawParams);
-		}
-		else
-		{
-			TaskContext.InstanceCullingContext.WaitForSetupTask();
-			TaskContext.InstanceCullingContext.BuildRenderingCommands(GraphBuilder, GPUScene, &OutInstanceCullingDrawParams);
-		}
-
-		bHasInstanceCullingDrawParameters = true;
-		return;
+		TaskContext.InstanceCullingContext.BuildRenderingCommands(GraphBuilder, GPUScene, &OutInstanceCullingDrawParams);
 	}
-	OutInstanceCullingDrawParams.DrawIndirectArgsBuffer = nullptr;
-	OutInstanceCullingDrawParams.InstanceIdOffsetBuffer = nullptr;
-	OutInstanceCullingDrawParams.InstanceDataByteOffset = 0U;
-	OutInstanceCullingDrawParams.IndirectArgsByteOffset = 0U;
+	else
+	{
+		TaskContext.InstanceCullingContext.WaitForSetupTask();
+		TaskContext.InstanceCullingContext.BuildRenderingCommands(GraphBuilder, GPUScene, &OutInstanceCullingDrawParams);
+	}
+
+	bHasInstanceCullingDrawParameters = true;
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1747,24 +1731,16 @@ void FParallelMeshDrawCommandPass::Draw(FRHICommandList& RHICmdList, const FInst
 
 	check(TaskEventRef == nullptr);
 
-	if (TaskContext.bUseGPUScene)
+	if (TaskContext.MeshDrawCommands.Num() > 0)
 	{
-		if (TaskContext.MeshDrawCommands.Num() > 0)
-		{
-			TaskContext.InstanceCullingContext.SubmitDrawCommands(
-				TaskContext.MeshDrawCommands,
-				TaskContext.MinimalPipelineStatePassSet,
-				OverrideArgs,
-				0,
-				TaskContext.MeshDrawCommands.Num(),
-				TaskContext.InstanceFactor,
-				RHICmdList);
-		}
-	}
-	else
-	{
-		FMeshDrawCommandSceneArgs SceneArgs;
-		SubmitMeshDrawCommandsRange(TaskContext.MeshDrawCommands, TaskContext.MinimalPipelineStatePassSet, SceneArgs, 0, TaskContext.bDynamicInstancing, 0, TaskContext.MeshDrawCommands.Num(), TaskContext.InstanceFactor, RHICmdList);
+		TaskContext.InstanceCullingContext.SubmitDrawCommands(
+			TaskContext.MeshDrawCommands,
+			TaskContext.MinimalPipelineStatePassSet,
+			OverrideArgs,
+			0,
+			TaskContext.MeshDrawCommands.Num(),
+			TaskContext.InstanceFactor,
+			RHICmdList);
 	}
 }
 

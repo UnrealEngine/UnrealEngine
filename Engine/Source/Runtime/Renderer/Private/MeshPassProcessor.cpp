@@ -1249,7 +1249,7 @@ bool FMeshDrawCommand::SubmitDrawBegin(
 #if PSO_PRECACHING_VALIDATE
 #if MESH_DRAW_COMMAND_DEBUG_DATA
 		PSOCollectorStats::CheckFullPipelineStateInCache(GraphicsPSOInit, PSOPrecacheResult, MeshDrawCommand.DebugData.Material,
-			MeshDrawCommand.DebugData.VertexFactoryType, MeshDrawCommand.DebugData.PrimitiveSceneProxyIfNotUsingStateBuckets, MeshDrawCommand.DebugData.PSOCollectorIndex);		
+			MeshDrawCommand.DebugData.VertexFactoryType, nullptr /* PrimitiveSceneProxy */, MeshDrawCommand.DebugData.PSOCollectorIndex);
 #else
 		PSOCollectorStats::CheckFullPipelineStateInCache(GraphicsPSOInit, PSOPrecacheResult, (const FMaterial*)nullptr, nullptr, nullptr, INDEX_NONE);
 #endif // MESH_DRAW_COMMAND_DEBUG_DATA
@@ -1561,10 +1561,6 @@ uint64 FMeshDrawCommand::GetPipelineStateSortingKey(const FGraphicsPipelineRende
 #if MESH_DRAW_COMMAND_DEBUG_DATA
 void FMeshDrawCommand::SetDebugData(const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FMaterial* Material, const FMaterialRenderProxy* MaterialRenderProxy, const FMeshProcessorShaders& UntypedShaders, const FVertexFactory* VertexFactory, const FMeshBatch& MeshBatch, int32 PSOCollectorIndex)
 {
-	// The following members are potentially invalid when using bucketing (since multiple proxies can share the same MDC, even in the case of materials)
-	DebugData.PrimitiveSceneProxyIfNotUsingStateBuckets = PrimitiveSceneProxy;
-	DebugData.MaterialRenderProxyIfNotUsingStateBuckets = MaterialRenderProxy;
-
 	DebugData.Material = Material;
 	DebugData.MaterialRenderProxyName = MaterialRenderProxy ? MaterialRenderProxy->GetMaterialName() : TEXT(""); 
 	DebugData.VertexShader = UntypedShaders.VertexShader;
@@ -1741,8 +1737,6 @@ void DrawDynamicMeshPassPrivate(
 		const bool bDynamicInstancing = false;
 		const ERHIFeatureLevel::Type FeatureLevel = View.GetFeatureLevel();
 		const EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
-		const bool bUseGPUScene = UseGPUScene(ShaderPlatform);
-		
 		ApplyViewOverridesToMeshDrawCommands(View, VisibleMeshDrawCommands, DynamicMeshDrawCommandStorage, GraphicsMinimalPipelineStateSet, InNeedsShaderInitialisation);
 
 		check(View.bIsViewInfo);
@@ -1751,7 +1745,7 @@ void DrawDynamicMeshPassPrivate(
 		FMeshDrawCommandSceneArgs SceneArgs;
 		SortAndMergeDynamicPassMeshDrawCommands(View, RHICmdList, VisibleMeshDrawCommands, DynamicMeshDrawCommandStorage, SceneArgs.PrimitiveIdsBuffer, InstanceFactor, &ViewInfo->DynamicPrimitiveCollector);
 
-		if (bUseGPUScene && PlatformGPUSceneUsesUniformBufferView(ShaderPlatform))
+		if (PlatformGPUSceneUsesUniformBufferView(ShaderPlatform))
 		{
 			FShaderResourceViewRHIRef BatchedPrimitiveSRV = RHICmdList.CreateShaderResourceView(SceneArgs.PrimitiveIdsBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(SceneArgs.PrimitiveIdsBuffer));
 			SceneArgs.PrimitiveIdsBuffer = nullptr;
@@ -1841,27 +1835,24 @@ FMeshDrawCommandPrimitiveIdInfo FMeshPassProcessor::GetDrawCommandPrimitiveId(
 {
 	FMeshDrawCommandPrimitiveIdInfo PrimitiveIdInfo = FMeshDrawCommandPrimitiveIdInfo(0, FPersistentPrimitiveIndex { 0 }, -1);
 
-	if (UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]))
+	if (BatchElement.PrimitiveIdMode == PrimID_FromPrimitiveSceneInfo)
 	{
-		if (BatchElement.PrimitiveIdMode == PrimID_FromPrimitiveSceneInfo)
-		{
-			ensureMsgf(BatchElement.PrimitiveUniformBufferResource == nullptr, TEXT("PrimitiveUniformBufferResource should not be setup when PrimitiveIdMode == PrimID_FromPrimitiveSceneInfo"));
-			check(PrimitiveSceneInfo);
-			PrimitiveIdInfo.DrawPrimitiveId = PrimitiveSceneInfo->GetPersistentIndex().Index;
-			PrimitiveIdInfo.InstanceSceneDataOffset = PrimitiveSceneInfo->GetInstanceSceneDataOffset();
-			PrimitiveIdInfo.bIsDynamicPrimitive = 0U;
-		}
-		else if (BatchElement.PrimitiveIdMode == PrimID_DynamicPrimitiveShaderData && ViewIfDynamicMeshCommand != nullptr)
-		{
-			// Mark using GPrimIDDynamicFlag (top bit) as we defer this to later.
-			PrimitiveIdInfo.DrawPrimitiveId = BatchElement.DynamicPrimitiveIndex | GPrimIDDynamicFlag;
-			PrimitiveIdInfo.InstanceSceneDataOffset = BatchElement.DynamicPrimitiveInstanceSceneDataOffset;
-			PrimitiveIdInfo.bIsDynamicPrimitive = 1U;
-		}
-		else
-		{
-			check(BatchElement.PrimitiveIdMode == PrimID_ForceZero);
-		}
+		ensureMsgf(BatchElement.PrimitiveUniformBufferResource == nullptr, TEXT("PrimitiveUniformBufferResource should not be setup when PrimitiveIdMode == PrimID_FromPrimitiveSceneInfo"));
+		check(PrimitiveSceneInfo);
+		PrimitiveIdInfo.DrawPrimitiveId = PrimitiveSceneInfo->GetPersistentIndex().Index;
+		PrimitiveIdInfo.InstanceSceneDataOffset = PrimitiveSceneInfo->GetInstanceSceneDataOffset();
+		PrimitiveIdInfo.bIsDynamicPrimitive = 0U;
+	}
+	else if (BatchElement.PrimitiveIdMode == PrimID_DynamicPrimitiveShaderData && ViewIfDynamicMeshCommand != nullptr)
+	{
+		// Mark using GPrimIDDynamicFlag (top bit) as we defer this to later.
+		PrimitiveIdInfo.DrawPrimitiveId = BatchElement.DynamicPrimitiveIndex | GPrimIDDynamicFlag;
+		PrimitiveIdInfo.InstanceSceneDataOffset = BatchElement.DynamicPrimitiveInstanceSceneDataOffset;
+		PrimitiveIdInfo.bIsDynamicPrimitive = 1U;
+	}
+	else
+	{
+		check(BatchElement.PrimitiveIdMode == PrimID_ForceZero);
 	}
 
 	PrimitiveIdInfo.ScenePrimitiveId = PrimitiveSceneInfo ? PrimitiveSceneInfo->GetIndex() : -1;
@@ -1920,14 +1911,13 @@ bool FMeshPassProcessor::HardwareVariableRateShadingSupportedByScene() const
 
 FCachedPassMeshDrawListContext::FCachedPassMeshDrawListContext(FScene& InScene)
 	: Scene(InScene)
-	, bUseGPUScene(UseGPUScene(GMaxRHIShaderPlatform))
 {
 }
 
 FMeshDrawCommand& FCachedPassMeshDrawListContext::AddCommand(FMeshDrawCommand& Initializer, uint32 NumElements)
 {
 	checkf(CurrMeshPass < EMeshPass::Num, TEXT("BeginMeshPass() must be called before adding commands to this context"));
-	ensureMsgf(CommandInfo.CommandIndex == -1 && CommandInfo.StateBucketId == -1, TEXT("GetCommandInfoAndReset() wasn't called since the last command was added"));
+	ensureMsgf(CommandInfo.StateBucketId == -1, TEXT("GetCommandInfoAndReset() wasn't called since the last command was added"));
 
 	if (NumElements == 1)
 	{
@@ -1956,7 +1946,6 @@ void FCachedPassMeshDrawListContext::EndMeshPass()
 FCachedMeshDrawCommandInfo FCachedPassMeshDrawListContext::GetCommandInfoAndReset()
 {
 	FCachedMeshDrawCommandInfo Ret = CommandInfo;
-	CommandInfo.CommandIndex = -1;
 	CommandInfo.StateBucketId = -1;
 	return Ret;
 }
@@ -1983,20 +1972,11 @@ void FCachedPassMeshDrawListContext::FinalizeCommandCommon(
 	CommandInfo.MeshCullMode = MeshCullMode;
 	CommandInfo.Flags = Flags;
 
-#if MESH_DRAW_COMMAND_DEBUG_DATA
-	if (bUseGPUScene)
-	{
-		MeshDrawCommand.ClearDebugPrimitiveSceneProxy(); //When using State Buckets multiple PrimitiveSceneProxies use the same MeshDrawCommand, so The PrimitiveSceneProxy pointer can't be stored.
-	}
-#endif
-
 #if DO_GUARD_SLOW
-	if (bUseGPUScene)
-	{
-		FMeshDrawCommand MeshDrawCommandDebug = FMeshDrawCommand(MeshDrawCommand);
-		check(MeshDrawCommandDebug.ShaderBindings.GetDynamicInstancingHash() == MeshDrawCommand.ShaderBindings.GetDynamicInstancingHash());
-		check(MeshDrawCommandDebug.GetDynamicInstancingHash() == MeshDrawCommand.GetDynamicInstancingHash());
-	}
+	FMeshDrawCommand MeshDrawCommandDebug = FMeshDrawCommand(MeshDrawCommand);
+	check(MeshDrawCommandDebug.ShaderBindings.GetDynamicInstancingHash() == MeshDrawCommand.ShaderBindings.GetDynamicInstancingHash());
+	check(MeshDrawCommandDebug.GetDynamicInstancingHash() == MeshDrawCommand.GetDynamicInstancingHash());
+
 	if (Scene.GetShadingPath() == EShadingPath::Deferred)
 	{
 		ensureMsgf(MeshDrawCommand.VertexStreams.GetAllocatedSize() == 0, TEXT("Cached Mesh Draw command overflows VertexStreams. VertexStream inline size should be tweaked."));
@@ -2054,26 +2034,16 @@ void FCachedPassMeshDrawListContextImmediate::FinalizeCommand(
 		MeshDrawCommand
 	);
 
-	if (bUseGPUScene)
+	Experimental::FHashElementId SetId;
+	FStateBucketMap& BucketMap = Scene.CachedMeshDrawCommandStateBuckets[CurrMeshPass];
+	auto hash = BucketMap.ComputeHash(MeshDrawCommand);
 	{
-		Experimental::FHashElementId SetId;
-		FStateBucketMap& BucketMap = Scene.CachedMeshDrawCommandStateBuckets[CurrMeshPass];
-		auto hash = BucketMap.ComputeHash(MeshDrawCommand);
-		{
-			SetId = BucketMap.FindOrAddIdByHash(hash, MeshDrawCommand, FMeshDrawCommandCount());
-			FMeshDrawCommandCount& DrawCount = BucketMap.GetByElementId(SetId).Value;
-			DrawCount.Num++;
-		}
-
-		CommandInfo.StateBucketId = SetId.GetIndex();
+		SetId = BucketMap.FindOrAddIdByHash(hash, MeshDrawCommand, FMeshDrawCommandCount());
+		FMeshDrawCommandCount& DrawCount = BucketMap.GetByElementId(SetId).Value;
+		DrawCount.Num++;
 	}
-	else
-	{
-		// Only one FMeshDrawCommand supported per FStaticMesh in a pass
-		// Allocate at lowest free index so that 'r.DoLazyStaticMeshUpdate' can shrink the TSparseArray more effectively
-		FCachedPassMeshDrawList& CachedDrawLists = Scene.CachedDrawLists[CurrMeshPass];
-		CommandInfo.CommandIndex = CachedDrawLists.MeshDrawCommands.EmplaceAtLowestFreeIndex(CachedDrawLists.LowestFreeIndexSearchStart, MeshDrawCommand);
-	}	
+
+	CommandInfo.StateBucketId = SetId.GetIndex();
 }
 
 void FCachedPassMeshDrawListContextDeferred::FinalizeCommand(
@@ -2104,62 +2074,32 @@ void FCachedPassMeshDrawListContextDeferred::FinalizeCommand(
 	);
 
 	const int32 Index = DeferredCommands.Add(MeshDrawCommand);
-
-	if (bUseGPUScene)
-	{
-		// Cache the hash here to make the deferred finalize less expensive
-		DeferredCommandHashes.Add(FStateBucketMap::ComputeHash(MeshDrawCommand));
-
-		CommandInfo.StateBucketId = Index;
-	}
-	else
-	{
-		CommandInfo.CommandIndex = Index;
-	}
+	
+	// Cache the hash here to make the deferred finalize less expensive
+	DeferredCommandHashes.Add(FStateBucketMap::ComputeHash(MeshDrawCommand));
+	CommandInfo.StateBucketId = Index;
 }
 
 void FCachedPassMeshDrawListContextDeferred::DeferredFinalizeMeshDrawCommands(const TArrayView<FPrimitiveSceneInfo*>& SceneInfos, int32 Start, int32 End)
 {
-	if (bUseGPUScene)
+	for (int32 SceneInfoIndex = Start; SceneInfoIndex < End; ++SceneInfoIndex)
 	{
-		for (int32 SceneInfoIndex = Start; SceneInfoIndex < End; ++SceneInfoIndex)
+		FPrimitiveSceneInfo* SceneInfo = SceneInfos[SceneInfoIndex];
+		for (auto& CmdInfo : SceneInfo->StaticMeshCommandInfos)
 		{
-			FPrimitiveSceneInfo* SceneInfo = SceneInfos[SceneInfoIndex];
-			for (auto& CmdInfo : SceneInfo->StaticMeshCommandInfos)
-			{
-				check(CmdInfo.MeshPass < EMeshPass::Num);
-				FStateBucketMap& BucketMap = Scene.CachedMeshDrawCommandStateBuckets[CmdInfo.MeshPass];
-				int32 DeferredIndex = CmdInfo.StateBucketId;
+			check(CmdInfo.MeshPass < EMeshPass::Num);
+			FStateBucketMap& BucketMap = Scene.CachedMeshDrawCommandStateBuckets[CmdInfo.MeshPass];
+			int32 DeferredIndex = CmdInfo.StateBucketId;
 
-				check(DeferredIndex >= 0 && DeferredIndex < DeferredCommands.Num());
-				check(CmdInfo.CommandIndex == -1);
-				FMeshDrawCommand& Command = DeferredCommands[DeferredIndex];
-				const Experimental::FHashType CommandHash = DeferredCommandHashes[DeferredIndex];
+			check(DeferredIndex >= 0 && DeferredIndex < DeferredCommands.Num());
+			FMeshDrawCommand& Command = DeferredCommands[DeferredIndex];
+			const Experimental::FHashType CommandHash = DeferredCommandHashes[DeferredIndex];
 
-				Experimental::FHashElementId SetId = BucketMap.FindOrAddIdByHash(CommandHash, MoveTemp(Command), FMeshDrawCommandCount());
-				FMeshDrawCommandCount& DrawCount = BucketMap.GetByElementId(SetId).Value;
-				DrawCount.Num++;
+			Experimental::FHashElementId SetId = BucketMap.FindOrAddIdByHash(CommandHash, MoveTemp(Command), FMeshDrawCommandCount());
+			FMeshDrawCommandCount& DrawCount = BucketMap.GetByElementId(SetId).Value;
+			DrawCount.Num++;
 
-				CmdInfo.StateBucketId = SetId.GetIndex();
-			}
-		}
-	}
-	else
-	{
-		for (int32 SceneInfoIndex = Start; SceneInfoIndex < End; ++SceneInfoIndex)
-		{
-			FPrimitiveSceneInfo* SceneInfo = SceneInfos[SceneInfoIndex];
-			for (auto& CmdInfo : SceneInfo->StaticMeshCommandInfos)
-			{				
-				check(CmdInfo.MeshPass < EMeshPass::Num);
-				FCachedPassMeshDrawList& CachedDrawLists = Scene.CachedDrawLists[CmdInfo.MeshPass];
-
-				check(CmdInfo.CommandIndex >= 0 && CmdInfo.CommandIndex < DeferredCommands.Num());
-				check(CmdInfo.StateBucketId == -1);
-				FMeshDrawCommand& Command = DeferredCommands[CmdInfo.CommandIndex];
-				
-				CmdInfo.CommandIndex = CachedDrawLists.MeshDrawCommands.EmplaceAtLowestFreeIndex(CachedDrawLists.LowestFreeIndexSearchStart, MoveTemp(Command));
-			}
+			CmdInfo.StateBucketId = SetId.GetIndex();
 		}
 	}
 

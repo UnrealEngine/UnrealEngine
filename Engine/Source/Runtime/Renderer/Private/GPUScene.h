@@ -223,8 +223,6 @@ public:
 
 	using FUpdateFromComputeCommands = FScenePrimitiveUpdates::TPayloadRangeView<FUpdateInstanceFromComputeCommand>;
 
-	void SetEnabled(EShaderPlatform InShaderPlatform);
-	bool IsEnabled() const { return bIsEnabled; }
 	/**
 	 * Call at start of rendering (but after scene primitives are updated) to let GPU-Scene record scene primitive count 
 	 * and prepare for dynamic primitive allocations.
@@ -416,7 +414,7 @@ private:
 
 	FORCEINLINE void ResizeDirtyState(int32 NewSizeIn)
 	{
-		if (IsEnabled() && NewSizeIn > PrimitiveDirtyState.Num())
+		if (NewSizeIn > PrimitiveDirtyState.Num())
 		{
 			const int32 NewSize = Align(NewSizeIn, 64);
 			static_assert(static_cast<uint32>(EPrimitiveDirtyState::None) == 0U, "Using AddZeroed to ensure efficent add, requires None == 0");
@@ -464,7 +462,6 @@ private:
 	int32 PrevDynamicPrimitivePayloadMaxSize = 0;
 	int32 PrevDynamicPrimitiveInstanceMaxSize = 0;
 
-	bool bIsEnabled = false;
 	bool bInBeginEndBlock = false;
 	FGPUSceneDynamicContext* CurrentDynamicContext = nullptr;
 

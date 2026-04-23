@@ -1053,7 +1053,7 @@ void FScene::AddGeometryInstanceFromComponent(UInstancedStaticMeshComponent* InC
 	{
 		if (InstanceRenderState.InstancedRenderData)
 		{
-			InstanceRenderState.InstancedRenderData->BindBuffersToVertexFactories(RHICmdList, nullptr);
+			InstanceRenderState.InstancedRenderData->BindBuffersToVertexFactories(RHICmdList);
 		}
 
 		if (FInstanceDataUpdateTaskInfo *TaskInfo = InstanceRenderState.InstanceDataSceneProxy->GetUpdateTaskInfo())

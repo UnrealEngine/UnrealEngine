@@ -132,11 +132,6 @@ FPrimitiveSceneProxy* UNiagaraStaticMeshComponent::CreateStaticMeshSceneProxy(Na
 		return nullptr;
 	}
 	
-	if (!UseGPUScene(GetWorld()->Scene->GetShaderPlatform()))
-	{
-		return nullptr;
-	}
-	
 	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 	{
 		return nullptr;

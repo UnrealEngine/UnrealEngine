@@ -33,7 +33,7 @@ struct FReadOnlyCVARCache
 		else
 		{
 			static FShaderPlatformCachedIniValue<bool> MobileMovablePointLightShadowsIniValue(TEXT("r.Mobile.EnableMovablePointLightsShadows"));
-			return MobileMovablePointLightShadowsIniValue.Get(Platform) && FReadOnlyCVARCache::MobileSupportsGPUScene();
+			return MobileMovablePointLightShadowsIniValue.Get(Platform);
 		}
 	}
 	
@@ -63,15 +63,6 @@ struct FReadOnlyCVARCache
 		#endif	
 	}
 
-	static inline bool MobileSupportsGPUScene()
-	{
-		checkSlow(bInitialized);
-		#ifdef PROJECT_CVAR_MOBILE_SUPPORTS_GPUSCENE
-			return PROJECT_CVAR_MOBILE_SUPPORTS_GPUSCENE;
-		#else
-			return bMobileSupportsGPUScene;
-		#endif
-	}
 
 	static inline bool MobileAllowDistanceFieldShadows()
 	{
@@ -176,7 +167,6 @@ private:
 	RENDERCORE_API static bool bMobileAllowDistanceFieldShadows;
 	RENDERCORE_API static bool bMobileEnableStaticAndCSMShadowReceivers;
 	RENDERCORE_API static bool bMobileEnableMovableLightCSMShaderCulling;
-	RENDERCORE_API static bool bMobileSupportsGPUScene;
 	RENDERCORE_API static int32 MobileEarlyZPassValue;
 	RENDERCORE_API static int32 MobileForwardLocalLightsValue;
 	RENDERCORE_API static bool bMobileForwardParticleLights;

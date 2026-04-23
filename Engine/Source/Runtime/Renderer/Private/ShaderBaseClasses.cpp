@@ -509,7 +509,7 @@ void FMeshMaterialShader::GetElementShaderBindings(
 		PlatformUsesPrimitiveUB = (BatchElement.bForceInstanceCulling || (PrimitiveSceneProxy && PrimitiveSceneProxy->DoesVFRequirePrimitiveUniformBuffer()));
 	}
 		
-	if (UseGPUScene(ShaderPlatform) && VertexFactory->GetPrimitiveIdStreamIndex(FeatureLevel, InputStreamType) >= 0 && !PlatformUsesPrimitiveUB)
+	if (VertexFactory->SupportsGPUScene(FeatureLevel) && !PlatformUsesPrimitiveUB)
 	{
 		const FShaderType* ShaderType = GetType(PointerTable);
 		ensureMsgf(!GetUniformBufferParameter<FPrimitiveUniformShaderParameters>().IsBound(), TEXT("Shader %s attempted to bind the Primitive uniform buffer even though Vertex Factory computes a PrimitiveId per-instance.  This will break auto-instancing.  Shaders should use GetPrimitiveData(PrimitiveId).Member instead of Primitive.Member."), ShaderType->GetName());

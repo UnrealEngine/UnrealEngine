@@ -247,7 +247,6 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsPathTracing);
 	GET_SECTION_BOOL_HELPER(bSupportsShaderExecutionReordering);
 	GET_SECTION_BOOL_HELPER(bSupportsUnrestrictedHalfFloatBuffers)
-	GET_SECTION_BOOL_HELPER(bSupportsGPUScene);
 	GET_SECTION_BOOL_HELPER(bSupportsPrimitiveShaders);
 	GET_SECTION_BOOL_HELPER(bSupportsUInt64ImageAtomics);
 	GET_SECTION_BOOL_HELPER(bRequiresVendorExtensionsForAtomics);
@@ -575,7 +574,6 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 
 				// Settings that need to match the runtime
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsSpecializationConstants);
-				PREVIEW_USE_RUNTIME_VALUE(bSupportsGPUScene);
 				PREVIEW_USE_RUNTIME_VALUE(MaxMeshShaderThreadGroupSize);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsSceneDataCompressedTransforms);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsVertexShaderSRVs);

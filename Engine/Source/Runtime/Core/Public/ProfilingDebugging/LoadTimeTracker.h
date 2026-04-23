@@ -217,7 +217,6 @@ public:
 	double FStreamableTextureResource_InitRHI;
 	double FShaderLibraryInstance_PreloadShader;
 	double FShaderMapResource_SharedCode_InitRHI;
-	double FStaticMeshInstanceBuffer_InitRHI;
 	double FInstancedStaticMeshVertexFactory_InitRHI;
 	double FLocalVertexFactory_InitRHI;
 	double FLocalVertexFactory_InitRHI_CreateLocalVFUniformBuffer;

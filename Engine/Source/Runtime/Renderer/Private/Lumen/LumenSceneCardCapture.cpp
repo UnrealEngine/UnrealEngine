@@ -885,22 +885,12 @@ void LumenScene::AddCardCaptureDraws(
 						if (StaticMeshCommandInfoIndex >= 0)
 						{
 							const FCachedMeshDrawCommandInfo& CachedMeshDrawCommand = PrimitiveSceneInfo->StaticMeshCommandInfos[StaticMeshCommandInfoIndex];
-							const FCachedPassMeshDrawList& SceneDrawList = Scene->CachedDrawLists[MeshPass];
-
-							const FMeshDrawCommand* MeshDrawCommand = nullptr;
-							if (CachedMeshDrawCommand.StateBucketId >= 0)
-							{
-								MeshDrawCommand = &Scene->CachedMeshDrawCommandStateBuckets[MeshPass].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key;
-							}
-							else
-							{
-								MeshDrawCommand = &SceneDrawList.MeshDrawCommands[CachedMeshDrawCommand.CommandIndex];
-							}
+							const FMeshDrawCommand& MeshDrawCommand = Scene->CachedMeshDrawCommandStateBuckets[MeshPass].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key;
 
 							const uint32* InstanceRunArray = nullptr;
 							uint32 NumInstanceRuns = 0;
 
-							if (MeshDrawCommand->NumInstances > 1 && PrimitiveGroup.PrimitiveInstanceIndex >= 0)
+							if (MeshDrawCommand.NumInstances > 1 && PrimitiveGroup.PrimitiveInstanceIndex >= 0)
 							{
 								// Render only a single specified instance, by specifying an inclusive [x;x] range
 
@@ -915,7 +905,7 @@ void LumenScene::AddCardCaptureDraws(
 							FVisibleMeshDrawCommand NewVisibleMeshDrawCommand;
 
 							NewVisibleMeshDrawCommand.Setup(
-								MeshDrawCommand,
+								&MeshDrawCommand,
 								IdInfo,								
 								CachedMeshDrawCommand.StateBucketId,
 								CachedMeshDrawCommand.MeshFillMode,

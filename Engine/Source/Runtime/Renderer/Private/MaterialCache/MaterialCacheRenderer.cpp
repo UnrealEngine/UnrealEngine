@@ -1085,8 +1085,6 @@ static void MaterialCacheRenderHardwarePages(FSceneRendererBase* Renderer, FRDGB
 	FInstanceCullingResult   InstanceCullingResult;
 	FInstanceCullingContext* InstanceCullingContext = nullptr;
 	FRHIBuffer* PrimitiveIdVertexBuffer = nullptr;
-
-	if (Renderer->Scene->GPUScene.IsEnabled())
 	{
 		InstanceCullingContext = GraphBuilder.AllocObject<FInstanceCullingContext>(
 			TEXT("FInstanceCullingContext"),
@@ -1116,20 +1114,6 @@ static void MaterialCacheRenderHardwarePages(FSceneRendererBase* Renderer, FRDGB
 			Renderer->Views[0].DynamicPrimitiveCollector.NumInstances(),
 			InstanceCullingResult
 		);
-	}
-	else
-	{
-		const uint32 PrimitiveIdBufferDataSize = LayerRenderData.Hardware.PrimitiveIds.Num() * sizeof(int32);
-
-		FPrimitiveIdVertexBufferPoolEntry Entry = GPrimitiveIdVertexBufferPool.Allocate(GraphBuilder.RHICmdList, PrimitiveIdBufferDataSize);
-		PrimitiveIdVertexBuffer = Entry.BufferRHI;
-
-		// Copy over primitive ids
-		void* RESTRICT PrimitiveData = GraphBuilder.RHICmdList.LockBuffer(PrimitiveIdVertexBuffer, 0, PrimitiveIdBufferDataSize, RLM_WriteOnly);
-		FMemory::Memcpy(PrimitiveData, LayerRenderData.Hardware.PrimitiveIds.GetData(), PrimitiveIdBufferDataSize);
-		GraphBuilder.RHICmdList.UnlockBuffer(PrimitiveIdVertexBuffer);
-
-		GPrimitiveIdVertexBufferPool.ReturnToFreeList(Entry);
 	}
 
 	FMaterialCacheRastShadeParameters* MeshPassParameters = GraphBuilder.AllocParameters<FMaterialCacheRastShadeParameters>();
@@ -1201,8 +1185,6 @@ static void MaterialCacheRenderHardwarePages(FSceneRendererBase* Renderer, FRDGB
 				);
 
 				SceneArgs.PrimitiveIdOffset = CommandIndex * FInstanceCullingContext::GetInstanceIdBufferStride(Renderer->Scene->GetShaderPlatform());
-
-				if (Renderer->Scene->GPUScene.IsEnabled())
 				{
 					const FInstanceCullingContext::FMeshDrawCommandInfo& DrawCommandInfo = InstanceCullingContext->MeshDrawCommandInfos[CommandIndex];
 
@@ -1217,19 +1199,6 @@ static void MaterialCacheRenderHardwarePages(FSceneRendererBase* Renderer, FRDGB
 
 					SceneArgs.PrimitiveIdOffset = OverrideArgs.InstanceDataByteOffset + DrawCommandInfo.InstanceDataByteOffset;
 					SceneArgs.PrimitiveIdsBuffer = OverrideArgs.InstanceBuffer;
-
-					FMeshDrawCommand::SubmitDraw(
-						*LayerRenderData.Hardware.VisibleMeshCommands[CommandIndex].MeshDrawCommand,
-						GraphicsMinimalPipelineStateSet,
-						SceneArgs,
-						1,
-						RHICmdList,
-						StateCache
-					);
-				}
-				else
-				{
-					SceneArgs.PrimitiveIdsBuffer = PrimitiveIdVertexBuffer;
 
 					FMeshDrawCommand::SubmitDraw(
 						*LayerRenderData.Hardware.VisibleMeshCommands[CommandIndex].MeshDrawCommand,

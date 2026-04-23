@@ -61,7 +61,6 @@ public:
 	EShadingPath ShadingPath;
 	EShaderPlatform ShaderPlatform;
 	EMeshPass::Type PassType;
-	bool bUseGPUScene;
 	bool bDynamicInstancing;
 	bool bReverseCulling;
 	bool bRenderSceneTwoSided;

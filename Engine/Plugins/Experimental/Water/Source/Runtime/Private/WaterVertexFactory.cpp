@@ -176,7 +176,7 @@ private:
 		EVertexFactoryFlags::UsedWithMaterials																									\
 		| EVertexFactoryFlags::SupportsDynamicLighting																							\
 		| EVertexFactoryFlags::SupportsPrecisePrevWorldPos																						\
-		| EVertexFactoryFlags::SupportsPrimitiveIdStream																						\
+		| (VF_WATER_SUPPORT_GPU_SCENE ? EVertexFactoryFlags::SupportsGPUSceneNonMobile : EVertexFactoryFlags::None)	/* TODO: support GPUScene on mobile */	\
 		| EVertexFactoryFlags::SupportsRayTracing																								\
 		| EVertexFactoryFlags::SupportsRayTracingDynamicGeometry																				\
 		| EVertexFactoryFlags::SupportsPSOPrecaching																							\

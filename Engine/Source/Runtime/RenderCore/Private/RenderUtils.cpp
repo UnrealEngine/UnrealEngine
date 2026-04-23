@@ -1286,13 +1286,10 @@ bool DoesPlatformSupportNanite(EShaderPlatform Platform, bool bCheckForProjectSe
 	// Make sure the current platform has DDPI definitions.
 	const bool bValidPlatform = FDataDrivenShaderPlatformInfo::IsValid(Platform);
 
-	// GPUScene is required for Nanite
-	const bool bSupportGPUScene = FDataDrivenShaderPlatformInfo::GetSupportsGPUScene(Platform);
-
 	// Nanite specific check
 	const bool bSupportNanite = FDataDrivenShaderPlatformInfo::GetSupportsNanite(Platform);
 
-	const bool bFullCheck = bValidPlatform && bSupportGPUScene && bSupportNanite;
+	const bool bFullCheck = bValidPlatform && bSupportNanite;
 	return bFullCheck;
 }
 
@@ -1746,21 +1743,13 @@ int32 GetMaterialShadingPathNodeOverride(const FStaticShaderPlatform Platform)
 // This is a deprecated version of the function in 5.8 and should not be used.
 bool UseGPUScene(const FStaticShaderPlatform Platform, const FStaticFeatureLevel FeatureLevel)
 {
-	if (FeatureLevel == ERHIFeatureLevel::ES3_1)
-	{
-		return MobileSupportsGPUScene();
-	}
-	return UseGPUScene(Platform);
+	return true;
 }
 
+// This is a deprecated version of the function in 5.8 and should not be used.
 bool UseGPUScene(const FStaticShaderPlatform Platform)
 {
-	if (IsMobilePlatform(Platform))
-	{
-		return MobileSupportsGPUScene();
-	}
-
-	return FDataDrivenShaderPlatformInfo::GetSupportsGPUScene(Platform);
+	return true;
 }
 
 bool ForceSimpleSkyDiffuse(const FStaticShaderPlatform Platform)
@@ -1940,9 +1929,8 @@ bool IsRayTracingEnableOnDemandSupported()
 
 bool UseSplineMeshSceneResources(const FStaticShaderPlatform Platform)
 {
-	// This feature currently requires GPU Scene to be supported and enabled.
 	// NOTE: Mobile GPU can't currently support this feature because it doesn't include the payload extension in its instance data
-	if (UseGPUScene(Platform) && !IsMobilePlatform(Platform))
+	if (!IsMobilePlatform(Platform))
 	{
 		static FShaderPlatformCachedIniValue<int32> CVar(TEXT("r.SplineMesh.SceneTextures"));
 		return CVar.Get(Platform) > 0;

@@ -216,7 +216,6 @@ protected:
 
 	const ERHIFeatureLevel::Type FeatureLevel;
 	const ECommitFlags CommitFlags;
-	const bool bUseGPUScene;
 
 	/** Tracks dynamic primitive data for upload to GPU Scene for every view, when enabled. */
 	TArray<FGPUScenePrimitiveCollector*, TInlineAllocator<2, SceneRenderingAllocator>> DynamicPrimitiveCollectorPerView;

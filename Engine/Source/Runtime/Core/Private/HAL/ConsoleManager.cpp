@@ -4056,13 +4056,6 @@ static TAutoConsoleVariable<int32> CVarMobileForwardEnableClusteredReflections(
 	TEXT("Whether to enable clustered reflections on mobile forward, it's always supported on mobile deferred."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarMobileSupportGPUScene(
-	TEXT("r.Mobile.SupportGPUScene"),
-	1,
-	TEXT("Whether to support GPU scene, required for auto-instancing (only Mobile feature level)"),
-	ECVF_ReadOnly | ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<int32> CVarSetClearSceneMethod(
 	TEXT("r.ClearSceneMethod"),
 	1,

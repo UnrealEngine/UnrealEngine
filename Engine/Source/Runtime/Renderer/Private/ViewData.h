@@ -68,8 +68,6 @@ public:
 	 */
 	FRendererViewDataManager(FRDGBuilder& GraphBuilder, const FScene& InScene, FSceneUniformBuffer& InSceneUniforms, TArray<FViewInfo*> &InOutSceneRendererPrimaryViews);
 
-	bool IsEnabled() const { return bIsEnabled; }
-
 	/**
 	 * Register a non-primary view for culling, returns integer ID of the view.
 	 * Note that these views are not accessible through the SceneUB and general ViewData.ush API as they are added later in the frame. 
@@ -117,7 +115,6 @@ private:
 
 	std::atomic_int32_t NumRegisteredViews = {0};
 	TArray<Nanite::FPackedView> CullingViews;
-	bool bIsEnabled;
 
 	FRDGBuffer* CullingViewsRDG = nullptr;
 	FRDGBuffer* PrimaryViewsRDG = nullptr;

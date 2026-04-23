@@ -968,11 +968,6 @@ void FScene::DumpMeshDrawCommandMemoryStats()
 					MeshDrawCommandPtr = &CachedMeshDrawCommandStateBuckets[PassIndex].GetByElementId(CachedCommand.StateBucketId).Key;
 				}
 			}
-			else if (CachedCommand.CommandIndex >= 0)
-			{
-				FCachedPassMeshDrawList& PassDrawList = CachedDrawLists[CachedCommand.MeshPass];
-				MeshDrawCommandPtr = &PassDrawList.MeshDrawCommands[CachedCommand.CommandIndex];
-			}
 
 			if (MeshDrawCommandPtr)
 			{
@@ -995,11 +990,6 @@ void FScene::DumpMeshDrawCommandMemoryStats()
 	for (int32 PassIndex = 0; PassIndex < EMeshPass::Num; PassIndex++)
 	{
 		TotalCachedMeshDrawCommands += CachedMeshDrawCommandStateBuckets[PassIndex].GetAllocatedSize();
-	}
-
-	for (int32 i = 0; i < EMeshPass::Num; i++)
-	{
-		TotalCachedMeshDrawCommands += CachedDrawLists[i].MeshDrawCommands.GetAllocatedSize();
 	}
 
 	for (int32 i = 0; i < EMeshPass::Num; i++)
@@ -1205,12 +1195,7 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 		NaniteShadingPipelines[NanitePass].Init(UseNaniteBindlessShading(ShaderPlatform) && bBasePass);
 	}
 
-	GPUScene.SetEnabled(ShaderPlatform);
-
-	if (GPUScene.IsEnabled())
-	{
-		InstanceCullingOcclusionQueryRenderer = new FInstanceCullingOcclusionQueryRenderer;
-	}
+	InstanceCullingOcclusionQueryRenderer = new FInstanceCullingOcclusionQueryRenderer;
 
 	if (World->FXSystem)
 	{
@@ -6226,9 +6211,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			const bool bInstanceDataAllocationChanged = PrimitiveSceneInfo->GetInstanceSceneDataOffset() == INDEX_NONE;
 			const bool bUpdateStaticDrawLists = !PrimitiveSceneProxy->StaticElementsAlwaysUseProxyPrimitiveUniformBuffer() 
 				// Re-cache if instance count changed & it is not promising to get instance count from the Scene OR it is Nanite (which does not have MDCs anyway and is GPU-Driven)
-				|| (bInstanceDataAllocationChanged && !PrimitiveSceneProxy->DoesMeshBatchesUseSceneInstanceCount() && !PrimitiveSceneProxy->IsNaniteMesh())
-				// In the mobile path, the call to UpdateInstances_RenderThread may/will update the vertex buffers, which leads to stale buffer references in the MDCs (TODO, make this not the case)
-				|| !GPUScene.IsEnabled();
+				|| (bInstanceDataAllocationChanged && !PrimitiveSceneProxy->DoesMeshBatchesUseSceneInstanceCount() && !PrimitiveSceneProxy->IsNaniteMesh());
 
 			if (QueueAddToScene(PrimitiveSceneInfo))
 			{

@@ -767,11 +767,7 @@ bool FLandscapeGrassMapsBuilder::CanCurrentlyRender() const
 {
 	if (FApp::CanEverRender())
 	{
-		check(World && World->Scene);
-		// GPU scene is required by landscape fixed grid vertex factory
-		EShaderPlatform ShaderPlatform = World->Scene->GetShaderPlatform();
-		ERHIFeatureLevel::Type FeatureLevel = World->GetFeatureLevel();
-		return UseGPUScene(ShaderPlatform);
+		return true;
 	}
 	return false;
 }

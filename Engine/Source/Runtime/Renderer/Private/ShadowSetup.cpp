@@ -1283,15 +1283,12 @@ void FProjectedShadowInfo::AddCachedMeshDrawCommandsForPass(
 		if (StaticMeshCommandInfoIndex >= 0)
 		{
 			const FCachedMeshDrawCommandInfo& CachedMeshDrawCommand = InPrimitiveSceneInfo->StaticMeshCommandInfos[StaticMeshCommandInfoIndex];
-			const FCachedPassMeshDrawList& SceneDrawList = Scene->CachedDrawLists[PassType];
-			const FMeshDrawCommand* MeshDrawCommand = CachedMeshDrawCommand.StateBucketId >= 0
-					? &Scene->CachedMeshDrawCommandStateBuckets[PassType].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key
-					: &SceneDrawList.MeshDrawCommands[CachedMeshDrawCommand.CommandIndex];
-
+			const FMeshDrawCommand& MeshDrawCommand = Scene->CachedMeshDrawCommandStateBuckets[PassType].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key;
+			
 			FVisibleMeshDrawCommand NewVisibleMeshDrawCommand;
 
 			NewVisibleMeshDrawCommand.Setup(
-				MeshDrawCommand,
+				&MeshDrawCommand,
 				PrimitiveIdInfo,
 				CachedMeshDrawCommand.StateBucketId,
 				CachedMeshDrawCommand.MeshFillMode,
@@ -2160,9 +2157,9 @@ bool FProjectedShadowInfo::AddSubjectPrimitive(FPrimitiveSceneInfo* PrimitiveSce
 				}
 				bWasAdded = true;
 			}
-			// EShadowMeshSelection::All is intentional because ProxySupportsGPUScene being false may indicate that some VFs (e.g., some LODs) support GPUScene while others don't
+			// EShadowMeshSelection::All is intentional because AllVertexFactoriesSupportGPUScene being false may indicate that some VFs (e.g., some LODs) support GPUScene while others don't
 			// thus we have to leave the final decision until the mesh batches are produced.
-			else if (bDynamicRelevance && EnumHasAnyFlags(MeshSelectionMask, Proxy->SupportsGPUScene() ? EShadowMeshSelection::VSM : EShadowMeshSelection::All))
+			else if (bDynamicRelevance && EnumHasAnyFlags(MeshSelectionMask, Proxy->AllVertexFactoriesSupportGPUScene() ? EShadowMeshSelection::VSM : EShadowMeshSelection::All))
 			{
 				// Add the primitive to the subject primitive list.
 				DynamicSubjectPrimitives.Add(PrimitiveSceneInfo);
@@ -2378,9 +2375,9 @@ uint64 FProjectedShadowInfo::AddSubjectPrimitive_AnyThread(
 				}
 			}
 
-			// EShadowMeshSelection::All is intentional because bSupportsGPUScene being false may indicate that some VFs (e.g., some LODs) support GPUScene while others don't
+			// EShadowMeshSelection::All is intentional because AllVertexFactoriesSupportGPUScene being false may indicate that some VFs (e.g., some LODs) support GPUScene while others don't
 			// thus we have to leave the final decision until the mesh batches are produced.
-			if (!bDrawingStaticMeshes && bDynamicRelevance && EnumHasAnyFlags(MeshSelectionMask, PrimitiveSceneInfoCompact.PrimitiveFlagsCompact.bSupportsGPUScene ? EShadowMeshSelection::VSM : EShadowMeshSelection::All))
+			if (!bDrawingStaticMeshes && bDynamicRelevance && EnumHasAnyFlags(MeshSelectionMask, PrimitiveSceneInfoCompact.PrimitiveFlagsCompact.bAllVertexFactoriesSupportGPUScene ? EShadowMeshSelection::VSM : EShadowMeshSelection::All))
 			{
 				Result.bDynamicSubjectPrimitive = true;
 				++OutStats.NumDynamicSubs;
@@ -2484,15 +2481,13 @@ void FProjectedShadowInfo::FinalizeAddSubjectPrimitive(
 			const int32 CmdIdx = (int32)MDCIndices[Idx] + IdxBias;
 			const FCachedMeshDrawCommandInfo& CmdInfo = PrimitiveSceneInfo->StaticMeshCommandInfos[CmdIdx];
 			const FScene* Scene = PrimitiveSceneInfo->Scene;
-			const FMeshDrawCommand* CachedCmd = CmdInfo.StateBucketId >= 0 ?
-				&Scene->CachedMeshDrawCommandStateBuckets[MeshPassType].GetByElementId(CmdInfo.StateBucketId).Key :
-				&Scene->CachedDrawLists[MeshPassType].MeshDrawCommands[CmdInfo.CommandIndex];
+			const FMeshDrawCommand& CachedCmd = Scene->CachedMeshDrawCommandStateBuckets[MeshPassType].GetByElementId(CmdInfo.StateBucketId).Key;
 			const EMeshDrawCommandCullingPayloadFlags CullingPayloadFlags = GetCullingPayloadFlags(Result.bIsLodRange, CmdInfo.CullingPayload.LodIndex == Result.LodRangeMin, CmdInfo.CullingPayload.LodIndex == Result.LodRangeMax);
 
 			const FMeshDrawCommandPrimitiveIdInfo PrimitiveIdInfo = PrimitiveSceneInfo->GetMDCIdInfo();
 			FVisibleMeshDrawCommand& VisibleCmd = ShadowDepthPassVisibleCommands[ShadowDepthPassVisibleCommands.AddUninitialized()];
 			VisibleCmd.Setup(
-				CachedCmd, 
+				&CachedCmd, 
 				PrimitiveIdInfo, 
 				CmdInfo.StateBucketId, 
 				CmdInfo.MeshFillMode, 

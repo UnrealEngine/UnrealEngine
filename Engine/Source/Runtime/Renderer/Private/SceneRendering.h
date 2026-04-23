@@ -1616,10 +1616,6 @@ public:
 
 	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> IndirectShadowPrimitives;
 
-	/** Only one of the resources(TextureBuffer or Texture2D) will be used depending on the Mobile.UseGPUSceneTexture cvar */
-
-	FTextureRHIRef PrimitiveSceneDataTextureOverrideRHI;
-
 	FLensDistortionLUT LensDistortionLUT;
 
 	FShaderPrintData ShaderPrintData;

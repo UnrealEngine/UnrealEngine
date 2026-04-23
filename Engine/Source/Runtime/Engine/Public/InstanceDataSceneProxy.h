@@ -9,7 +9,6 @@
 #include "Rendering/RenderingSpatialHash.h"
 
 class FPrimitiveDrawInterface;
-class FStaticMeshInstanceBuffer;
 
 class FInstanceIdIndexMap
 {
@@ -471,10 +470,6 @@ public:
 
 	virtual void DebugDrawInstanceChanges(FPrimitiveDrawInterface* DebugPDI, ESceneDepthPriorityGroup SceneDepthPriorityGroup) {};
 
-	/**
-	 * Workaround to support the ISMC non GPU scene rendering path.
-	 */
-	virtual FStaticMeshInstanceBuffer* GetLegacyInstanceBuffer() { return nullptr; }
 
 protected:
 	ENGINE_API void IncStatCounters();

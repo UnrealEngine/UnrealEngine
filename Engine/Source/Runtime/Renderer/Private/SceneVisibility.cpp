@@ -1294,18 +1294,14 @@ void FDrawCommandRelevancePacket::AddCommandsForMesh(
 		if (StaticMeshCommandInfoIndex >= 0)
 		{
 			const FCachedMeshDrawCommandInfo& CachedMeshDrawCommand = InPrimitiveSceneInfo->StaticMeshCommandInfos[StaticMeshCommandInfoIndex];
-			const FCachedPassMeshDrawList& SceneDrawList = Scene.CachedDrawLists[PassType];
-
+			
 			// AddUninitialized_GetRef()
 			VisibleCachedDrawCommands[(uint32)PassType].AddUninitialized();
 			FVisibleMeshDrawCommand& NewVisibleMeshDrawCommand = VisibleCachedDrawCommands[(uint32)PassType].Last();
-
-			const FMeshDrawCommand* MeshDrawCommand = CachedMeshDrawCommand.StateBucketId >= 0
-				? &Scene.CachedMeshDrawCommandStateBuckets[PassType].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key
-				: &SceneDrawList.MeshDrawCommands[CachedMeshDrawCommand.CommandIndex];
+			const FMeshDrawCommand& MeshDrawCommand = Scene.CachedMeshDrawCommandStateBuckets[PassType].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key;
 
 			NewVisibleMeshDrawCommand.Setup(
-				MeshDrawCommand,
+				&MeshDrawCommand,
 				InPrimitiveSceneInfo->GetMDCIdInfo(),
 				CachedMeshDrawCommand.StateBucketId,
 				CachedMeshDrawCommand.MeshFillMode,
@@ -6078,8 +6074,7 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 
 	FRHICommandListImmediate& RHICmdList = GraphBuilder.RHICmdList;
 
-	if (InstanceCullingManager.IsEnabled()
-		&& Scene->InstanceCullingOcclusionQueryRenderer
+	if (Scene->InstanceCullingOcclusionQueryRenderer
 		&& Scene->InstanceCullingOcclusionQueryRenderer->InstanceOcclusionQueryBuffer)
 	{
 		InstanceCullingManager.InstanceOcclusionQueryBuffer = GraphBuilder.RegisterExternalBuffer(Scene->InstanceCullingOcclusionQueryRenderer->InstanceOcclusionQueryBuffer);

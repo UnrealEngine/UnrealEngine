@@ -347,36 +347,28 @@ void FVertexFactory::ReleaseRHI()
 	PositionAndNormalStream.Empty();
 }
 
-bool FVertexFactory::AddPrimitiveIdStreamElement(EVertexInputStreamType InputStreamType, FVertexDeclarationElementList& Elements, uint8 AttributeIndex, uint8 AttributeIndex_Mobile)
+bool FVertexFactory::AddPrimitiveIdStreamElement(EVertexInputStreamType InputStreamType, FVertexDeclarationElementList& Elements, uint8 AttributeIndex)
 {
-	if (GetType()->SupportsPrimitiveIdStream() && UseGPUScene(GMaxRHIShaderPlatform))
+	if (GetType()->SupportsGPUScene(GMaxRHIFeatureLevel))
 	{
-		// mobile PrimitiveId stream should either disabled or same as desktop
-		check(AttributeIndex_Mobile == 0xff || AttributeIndex == AttributeIndex_Mobile);
-
-		if (GMaxRHIFeatureLevel > ERHIFeatureLevel::ES3_1 || AttributeIndex_Mobile != 0xff)
+		// UniformView path does not use PrimitiveId stream, we still need to set it to a non-negative index
+		int32 AddedStreamIndex = 0;
+		if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 		{
-			// UniformView path does not use PrimitiveId stream, we still need to set it to a non-negative index
-			int32 AddedStreamIndex = 0;
-			if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
-			{
-				// When the VF is used for rendering in normal mesh passes, this vertex buffer and offset will be overridden
-				Elements.Add(AccessStreamComponent(FVertexStreamComponent(&GPrimitiveIdDummy, 0, 0, 0u, VET_UInt, EVertexStreamUsage::Instancing), AttributeIndex, InputStreamType));
-				AddedStreamIndex = Elements.Last().StreamIndex;
-			}
-			
-			SetPrimitiveIdStreamIndex(GMaxRHIFeatureLevel, InputStreamType, AddedStreamIndex);
-			
-			if (GIsEditor && (AttributeIndex_Mobile != 0xff && GMaxRHIFeatureLevel != ERHIFeatureLevel::ES3_1))
-			{
-				SetPrimitiveIdStreamIndex(ERHIFeatureLevel::ES3_1, InputStreamType, AddedStreamIndex);
-			}
+			// When the VF is used for rendering in normal mesh passes, this vertex buffer and offset will be overridden
+			Elements.Add(AccessStreamComponent(FVertexStreamComponent(&GPrimitiveIdDummy, 0, 0, 0u, VET_UInt, EVertexStreamUsage::Instancing), AttributeIndex, InputStreamType));
+			AddedStreamIndex = Elements.Last().StreamIndex;
 		}
 
+		SetPrimitiveIdStreamIndex(InputStreamType, AddedStreamIndex);
 		return true;
 	}
-
 	return false;
+}
+
+bool FVertexFactory::AddPrimitiveIdStreamElement(EVertexInputStreamType InputStreamType, FVertexDeclarationElementList& Elements, uint8 AttributeIndex, uint8 AttributeIndex_Mobile)
+{
+	return AddPrimitiveIdStreamElement(InputStreamType, Elements, AttributeIndex);
 }
 
 FVertexElement FVertexFactory::AccessStreamComponent(const FVertexStreamComponent& Component, uint8 AttributeIndex, EVertexInputStreamType InputStreamType)

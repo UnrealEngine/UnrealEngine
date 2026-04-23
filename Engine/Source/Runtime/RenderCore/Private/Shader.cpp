@@ -2041,16 +2041,6 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		}
 		
 		{
-			// make it per shader platform ?
-			static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.SupportGPUScene"));
-			if (CVar && CVar->GetInt() != 0)
-			{
-				KeyGen.AppendSeparator();
-				KeyGen.Append(TEXT("MobGPUSc"));
-			}
-		}
-
-		{
 			bool bIsMobileDeferredShading = IsMobileDeferredShadingEnabled(Platform);
 
 			if (bIsMobileDeferredShading)
@@ -2660,18 +2650,6 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		{
 			KeyGen.AppendSeparator();
 			KeyGen.Append(TEXT("2bi"));
-		}
-	}
-	{
-		if(UseGPUScene(Platform))
-		{
-			KeyGen.AppendSeparator();
-			KeyGen.Append(TEXT("gs1"));
-		}
-		else
-		{
-			KeyGen.AppendSeparator();
-			KeyGen.Append(TEXT("gs0"));
 		}
 	}
 

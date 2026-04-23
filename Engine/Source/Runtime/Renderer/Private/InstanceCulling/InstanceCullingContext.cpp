@@ -189,7 +189,6 @@ FInstanceCullingContext::FInstanceCullingContext(
 	ShaderPlatform(InShaderPlatform),
 	ViewIds(InViewIds),
 	PrevHZB(InPrevHZB),
-	bIsEnabled(InInstanceCullingManager == nullptr || InInstanceCullingManager->IsEnabled()),
 	InstanceCullingMode(InInstanceCullingMode),
 	Flags(InFlags),
 	SingleInstanceProcessingMode(InSingleInstanceProcessingMode),
@@ -421,7 +420,7 @@ public:
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		// Currently compaction isn't supported on mobile
-		return UseGPUScene(Parameters.Platform) && GetMaxSupportedFeatureLevel(Parameters.Platform) > ERHIFeatureLevel::ES3_1;
+		return GetMaxSupportedFeatureLevel(Parameters.Platform) > ERHIFeatureLevel::ES3_1;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -510,11 +509,6 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		if (!UseGPUScene(Parameters.Platform))
-		{
-			return false;
-		}
-		
 		const FPermutationDomain PermutationVector(Parameters.PermutationId);
 		
 		// Currently, instance compaction is not supported on mobile platforms
@@ -1370,7 +1364,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return UseGPUScene(Parameters.Platform);
+		return true;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -1739,75 +1733,67 @@ void FInstanceCullingContext::SubmitDrawCommands(
 		return;
 	}
 	
-	if (IsEnabled())
-	{
-		check(MeshDrawCommandInfos.Num() >= (StartIndex + NumMeshDrawCommands));
+	check(MeshDrawCommandInfos.Num() >= (StartIndex + NumMeshDrawCommands));
 				
-		FMeshDrawCommandSceneArgs SceneArgs;
-		SceneArgs.PrimitiveIdsBuffer = OverrideArgs.InstanceBuffer;
-		SceneArgs.RootConstants = OverrideArgs.RootConstants;
+	FMeshDrawCommandSceneArgs SceneArgs;
+	SceneArgs.PrimitiveIdsBuffer = OverrideArgs.InstanceBuffer;
+	SceneArgs.RootConstants = OverrideArgs.RootConstants;
 		
-		if (IsUniformBufferStaticSlotValid(InstanceCullingStaticSlot))
+	if (IsUniformBufferStaticSlotValid(InstanceCullingStaticSlot))
+	{
+		if (bUsesUniformBufferView)
 		{
-			if (bUsesUniformBufferView)
-			{
-				SceneArgs.BatchedPrimitiveSlot = InstanceCullingStaticSlot;
-			}
-			// Only does anything when batching is disabled and each mesh pass has an unique InstanceCulling/BatchedPrimitive UB
-			// otherwise static UBs set once when we start render-pass
-			RHICmdList.SetStaticUniformBuffer(InstanceCullingStaticSlot, OverrideArgs.InstanceCullingStaticUB);
+			SceneArgs.BatchedPrimitiveSlot = InstanceCullingStaticSlot;
 		}
+		// Only does anything when batching is disabled and each mesh pass has an unique InstanceCulling/BatchedPrimitive UB
+		// otherwise static UBs set once when we start render-pass
+		RHICmdList.SetStaticUniformBuffer(InstanceCullingStaticSlot, OverrideArgs.InstanceCullingStaticUB);
+	}
 							
-		FMeshDrawCommandStateCache StateCache;
-		INC_DWORD_STAT_BY(STAT_MeshDrawCalls, NumMeshDrawCommands);
+	FMeshDrawCommandStateCache StateCache;
+	INC_DWORD_STAT_BY(STAT_MeshDrawCalls, NumMeshDrawCommands);
 
-		for (int32 DrawCommandIndex = StartIndex; DrawCommandIndex < StartIndex + NumMeshDrawCommands; DrawCommandIndex++)
+	for (int32 DrawCommandIndex = StartIndex; DrawCommandIndex < StartIndex + NumMeshDrawCommands; DrawCommandIndex++)
+	{
+		//SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, MeshEvent, GEmitMeshDrawEvent != 0, TEXT("Mesh Draw"));
+		const FVisibleMeshDrawCommand& VisibleMeshDrawCommand = VisibleMeshDrawCommands[DrawCommandIndex];
+		const FMeshDrawCommandInfo& DrawCommandInfo = MeshDrawCommandInfos[DrawCommandIndex];
+			
+		uint32 InstanceFactor = InInstanceFactor;
+		SceneArgs.IndirectArgsByteOffset = 0u;
+		SceneArgs.IndirectArgsBuffer = nullptr;
+		if (DrawCommandInfo.bUseIndirect)
 		{
-			//SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, MeshEvent, GEmitMeshDrawEvent != 0, TEXT("Mesh Draw"));
-			const FVisibleMeshDrawCommand& VisibleMeshDrawCommand = VisibleMeshDrawCommands[DrawCommandIndex];
-			const FMeshDrawCommandInfo& DrawCommandInfo = MeshDrawCommandInfos[DrawCommandIndex];
+			SceneArgs.IndirectArgsByteOffset = OverrideArgs.IndirectArgsByteOffset + DrawCommandInfo.IndirectArgsOffsetOrNumInstances;
+			SceneArgs.IndirectArgsBuffer = OverrideArgs.IndirectArgsBuffer;
+		}
+		else
+		{
+			// TODO: need a better way to override number of instances
+			InstanceFactor = InInstanceFactor * DrawCommandInfo.IndirectArgsOffsetOrNumInstances;
+		}
 			
-			uint32 InstanceFactor = InInstanceFactor;
-			SceneArgs.IndirectArgsByteOffset = 0u;
-			SceneArgs.IndirectArgsBuffer = nullptr;
-			if (DrawCommandInfo.bUseIndirect)
-			{
-				SceneArgs.IndirectArgsByteOffset = OverrideArgs.IndirectArgsByteOffset + DrawCommandInfo.IndirectArgsOffsetOrNumInstances;
-				SceneArgs.IndirectArgsBuffer = OverrideArgs.IndirectArgsBuffer;
-			}
-			else
-			{
-				// TODO: need a better way to override number of instances
-				InstanceFactor = InInstanceFactor * DrawCommandInfo.IndirectArgsOffsetOrNumInstances;
-			}
-			
-			SceneArgs.PrimitiveIdOffset = OverrideArgs.InstanceDataByteOffset + DrawCommandInfo.InstanceDataByteOffset;
+		SceneArgs.PrimitiveIdOffset = OverrideArgs.InstanceDataByteOffset + DrawCommandInfo.InstanceDataByteOffset;
 
 #if WANTS_DRAW_MESH_EVENTS
-			RHI_BREADCRUMB_EVENT_CONDITIONAL_F(RHICmdList, GShowMaterialDrawEvents != 0, "MaterialDrawEvent", "%s %s (%u instances)"
-				, VisibleMeshDrawCommand.MeshDrawCommand->GetDebugData().MaterialRenderProxyName
-				, VisibleMeshDrawCommand.MeshDrawCommand->GetDebugData().ResourceName
-				, VisibleMeshDrawCommand.MeshDrawCommand->NumInstances * InstanceFactor
-			);
+		RHI_BREADCRUMB_EVENT_CONDITIONAL_F(RHICmdList, GShowMaterialDrawEvents != 0, "MaterialDrawEvent", "%s %s (%u instances)"
+			, VisibleMeshDrawCommand.MeshDrawCommand->GetDebugData().MaterialRenderProxyName
+			, VisibleMeshDrawCommand.MeshDrawCommand->GetDebugData().ResourceName
+			, VisibleMeshDrawCommand.MeshDrawCommand->NumInstances * InstanceFactor
+		);
 #endif
-			const bool bAllowSkipDrawCommand = true;
-			if (FMeshDrawCommand::SubmitDrawBegin(*VisibleMeshDrawCommand.MeshDrawCommand, GraphicsMinimalPipelineStateSet, SceneArgs, InstanceFactor, RHICmdList, StateCache, bAllowSkipDrawCommand))
-			{
-				FMeshDrawCommand::SubmitDrawEnd(*VisibleMeshDrawCommand.MeshDrawCommand, SceneArgs, InstanceFactor, RHICmdList);
+		const bool bAllowSkipDrawCommand = true;
+		if (FMeshDrawCommand::SubmitDrawBegin(*VisibleMeshDrawCommand.MeshDrawCommand, GraphicsMinimalPipelineStateSet, SceneArgs, InstanceFactor, RHICmdList, StateCache, bAllowSkipDrawCommand))
+		{
+			FMeshDrawCommand::SubmitDrawEnd(*VisibleMeshDrawCommand.MeshDrawCommand, SceneArgs, InstanceFactor, RHICmdList);
 
-				// If MDC was split to a more than one batch, submit them without changing state
-				for (uint32 BatchIdx = 1; BatchIdx < DrawCommandInfo.NumBatches; ++BatchIdx)
-				{
-					SceneArgs.PrimitiveIdOffset += DrawCommandInfo.BatchDataStride;
-					SceneArgs.IndirectArgsByteOffset += sizeof(FRHIDrawIndexedIndirectParameters);
-					FMeshDrawCommand::SubmitDrawEnd(*VisibleMeshDrawCommand.MeshDrawCommand, SceneArgs, InstanceFactor, RHICmdList);
-				}
+			// If MDC was split to a more than one batch, submit them without changing state
+			for (uint32 BatchIdx = 1; BatchIdx < DrawCommandInfo.NumBatches; ++BatchIdx)
+			{
+				SceneArgs.PrimitiveIdOffset += DrawCommandInfo.BatchDataStride;
+				SceneArgs.IndirectArgsByteOffset += sizeof(FRHIDrawIndexedIndirectParameters);
+				FMeshDrawCommand::SubmitDrawEnd(*VisibleMeshDrawCommand.MeshDrawCommand, SceneArgs, InstanceFactor, RHICmdList);
 			}
 		}
-	}
-	else
-	{
-		FMeshDrawCommandSceneArgs SceneArgs;
-		SubmitMeshDrawCommandsRange(VisibleMeshDrawCommands, GraphicsMinimalPipelineStateSet, SceneArgs, 0, false, StartIndex, NumMeshDrawCommands, InInstanceFactor, RHICmdList);
 	}
 }

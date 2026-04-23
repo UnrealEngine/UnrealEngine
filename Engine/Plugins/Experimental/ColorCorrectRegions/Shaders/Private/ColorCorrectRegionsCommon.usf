@@ -154,8 +154,7 @@ struct FMaterialVertexParameters
 	// TangentToWorld[2] is WorldVertexNormal
 	half3x3 TangentToWorld;
 
-	// If either USE_INSTANCING or (IS_MESHPARTICLE_FACTORY && FEATURE_LEVEL >= FEATURE_LEVEL_SM4)
-	// is true, PrevFrameLocalToWorld is a per-instance transform
+	// If IS_MESHPARTICLE_FACTORY is true, PrevFrameLocalToWorld is a per-instance transform
 	MaterialFloat4x4 PrevFrameLocalToWorld;
 
 	MaterialFloat3 PreSkinnedPosition;

@@ -131,8 +131,14 @@ void FMeshPassProcessor::BuildMeshDrawCommands(
 	}
 #endif // PSO_PRECACHING_VALIDATE
 
-	SharedMeshDrawCommand.PrimitiveIdStreamIndex = static_cast<int8>(VertexFactory->GetPrimitiveIdStreamIndex(FeatureLevel, InputStreamType));
-
+	SharedMeshDrawCommand.PrimitiveIdStreamIndex = INDEX_NONE;
+	if (VertexFactory->SupportsGPUScene(FeatureLevel))
+	{
+		SharedMeshDrawCommand.PrimitiveIdStreamIndex = VertexFactory->GetPrimitiveIdStreamIndex(InputStreamType);
+		// Expected to be initialized when VF supports GPUScene. Make sure AddPrimitiveIdStreamElement is called in your VF
+		check(SharedMeshDrawCommand.PrimitiveIdStreamIndex != INDEX_NONE);
+	}
+		
 	if (SharedMeshDrawCommand.PrimitiveIdStreamIndex != INDEX_NONE)
 	{
 		SharedFlags |= EFVisibleMeshDrawCommandFlags::HasPrimitiveIdStreamIndex;

@@ -229,12 +229,6 @@ FPrimitiveSceneProxy* UPCGProceduralISMComponent::CreateStaticMeshSceneProxy(Nan
 		return nullptr;
 	}
 	
-	if (!UseGPUScene(GetWorld()->Scene->GetShaderPlatform()))
-	{
-		UE_LOGF(LogPCG, Warning, "PCGProceduralISMComponent depends on GPUScene functionality which is not available on this platform, component will not render.");
-		return nullptr;
-	}
-
 	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 	{
 		UE_LOGF(LogPCG, Verbose, "Skipping CreateSceneProxy for PCGProceduralISMComponent %ls (PCGProceduralISMComponent PSOs are still compiling)", *GetFullName());

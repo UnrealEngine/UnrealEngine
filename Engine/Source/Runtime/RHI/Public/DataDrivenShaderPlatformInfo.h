@@ -54,7 +54,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsRayTracingClusterOps : 1; // Accelerated building and ray tracing of Nanite clusters
 	uint32 bSupportsPathTracing : 1; // Whether real-time path tracer is supported on this platform (avoids compiling unnecessary shaders)
 	uint32 bSupportsShaderExecutionReordering : 1; // Does the platform support Shader Execution Reordering extensions?
-	uint32 bSupportsGPUScene : 1;
+
 	uint32 bSupportsUnrestrictedHalfFloatBuffers : 1;
 	uint32 bSupportsPrimitiveShaders : 1;
 	uint32 bSupportsUInt64ImageAtomics : 1;
@@ -492,12 +492,6 @@ public:
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsTemporalHistoryUpscale;
-	}
-
-	static inline const bool GetSupportsGPUScene(const FStaticShaderPlatform Platform)
-	{
-		check(IsValid(Platform));
-		return Infos[Platform].bSupportsGPUScene;
 	}
 
 	static inline const bool GetRequiresExplicit128bitRT(const FStaticShaderPlatform Platform)

@@ -304,8 +304,7 @@ FAutoConsoleVariableRef CVarEnableSceneCaptureLogging(
 
 bool IsDynamicInstancingEnabled(ERHIFeatureLevel::Type FeatureLevel)
 {
-	return CVarMeshDrawCommandsDynamicInstancing.GetValueOnRenderThread() > 0
-		&& UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]);
+	return CVarMeshDrawCommandsDynamicInstancing.GetValueOnRenderThread() > 0;
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1117,8 +1116,6 @@ void FViewInfo::Init()
 	{
 		bIsValidTextureGroupSamplerFilters = false;
 	}
-
-	PrimitiveSceneDataTextureOverrideRHI = nullptr;
 
 	DitherFadeInUniformBuffer = nullptr;
 	DitherFadeOutUniformBuffer = nullptr;
