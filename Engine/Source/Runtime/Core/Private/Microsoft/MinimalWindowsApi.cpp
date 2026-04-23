@@ -125,6 +125,11 @@ namespace Windows
 		return ::ReadFile(hFile, lpBuffer, nNumberOfBytesToRead, lpNumberOfBytesRead, lpOverlapped);
 	}
 
+	MINIMAL_WINDOWS_API BOOL WINAPI CancelIoEx(HANDLE hFile, LPOVERLAPPED lpOverlapped)
+	{
+		return ::CancelIoEx(hFile, lpOverlapped);
+	}
+
 	MINIMAL_WINDOWS_API BOOL WINAPI QueryPerformanceCounter(LPLARGE_INTEGER Cycles)
 	{
 		return ::QueryPerformanceCounter(Cycles);
