@@ -699,6 +699,30 @@ void UPCGGraph::PostLoad()
 #endif // WITH_EDITOR
 }
 
+void UPCGGraph::PostInitProperties()
+{
+	Super::PostInitProperties();
+#if WITH_EDITOR
+	SetupEditorData();
+#endif
+}
+
+void UPCGGraph::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+#if WITH_EDITOR
+	SetupEditorData();
+#endif
+}
+
+void UPCGGraph::PostEditImport()
+{
+	Super::PostEditImport();
+#if WITH_EDITOR
+	SetupEditorData();
+#endif
+}
+
 bool UPCGGraph::IsEditorOnly() const
 {
 #if WITH_EDITOR
