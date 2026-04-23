@@ -4,13 +4,13 @@
 
 #if UBA_USE_PARKINGLOT
 
+#include "UbaAlgorithm.h"
 #include "UbaPlatform.h"
 #include "UbaTimer.h"
 #include "UbaVector.h"
 
 #include "UbaStringBuffer.h" // for UBA_ASSERTF
 
-#include <algorithm>
 #include <atomic>
 
 #if PLATFORM_LINUX
@@ -1073,7 +1073,7 @@ namespace uba::ParkingLot::Private
 		}
 
 		// Lock the buckets in order by address to ensure consistent ordering regardless of the table being locked.
-		std::sort(outBuckets.begin(), outBuckets.end());
+		uba::Sort(outBuckets.begin(), outBuckets.end());
 		for (Bucket* bucket : outBuckets)
 		{
 			bucket->Lock();

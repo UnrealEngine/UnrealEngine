@@ -266,6 +266,6 @@ void PrintMapInfo(const char* name, const Map& map)
         c += map.bucket_size(map.bucket(kv.first));
     c /= map.size();
 
-    double quality = 1.0 - std::max(0.0, c / (1 + l) - 1);
+    double quality = 1.0 - uba::Max(0.0, c / (1 + l) - 1);
 	printf("%s Size: %llu Buckets: %llu Quality: %f\r\n", name, map.size(), map.bucket_count(), quality);
 }
