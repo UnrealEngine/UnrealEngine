@@ -890,16 +890,17 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bI
 			{
 				ConformTargetParams.BodyConformSolveSettings.PipelineName = "combined";
 			}
-			else if (TargetPartsType == ETargetPartsType::BodyOnly || TargetPartsType == ETargetPartsType::HeadAndBody)
+			else if (TargetPartsType == ETargetPartsType::BodyOnly)
 			{
 				ConformTargetParams.BodyConformSolveSettings.PipelineName = "body_only";
 			}
-		}
-		if (ConformTargetParams.BodyConformSolveSettings.HeadPipelineName.IsEmpty())
-		{
-			if (TargetPartsType == ETargetPartsType::HeadOnly || TargetPartsType == ETargetPartsType::HeadAndBody)
+			else if (TargetPartsType == ETargetPartsType::HeadOnly)
 			{
-				ConformTargetParams.BodyConformSolveSettings.HeadPipelineName = "head_only";
+				ConformTargetParams.BodyConformSolveSettings.PipelineName = "head_only";
+			}
+			else if (TargetPartsType == ETargetPartsType::HeadAndBody)
+			{
+				ConformTargetParams.BodyConformSolveSettings.PipelineName = "combined";
 			}
 		}
 	}
