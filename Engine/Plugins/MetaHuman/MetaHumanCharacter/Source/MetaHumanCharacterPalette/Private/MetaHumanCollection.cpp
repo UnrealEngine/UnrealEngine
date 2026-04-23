@@ -176,7 +176,7 @@ void UMetaHumanCollection::Build(
 				bIsUnpacked = false;
 
 				// Clear out any old built data objects by marking them transient
-				UE::MetaHuman::UnpackUtilities::MarkUnreferencedObjectsInPackageAsTransient(this);
+				UE::MetaHuman::UnpackUtilities::MarkUnreferencedSubobjectsAsTransient(this);
 
 				MarkPackageDirty();
 			}

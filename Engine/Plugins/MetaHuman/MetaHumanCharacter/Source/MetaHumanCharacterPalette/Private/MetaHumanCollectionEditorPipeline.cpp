@@ -7,6 +7,7 @@
 #include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanItemEditorPipeline.h"
 #include "MetaHumanItemPipeline.h"
+#include "MetaHumanWardrobeItem.h"
 #include "MetaHumanUnpackUtilities.h"
 
 #include "Engine/BlueprintGeneratedClass.h"
@@ -50,7 +51,7 @@ void UMetaHumanCollectionEditorPipeline::UnpackCollectionAssets(
 
 	check(Collection->GetOuter()->IsA<UPackage>());
 
-	TSet<UObject*> AllAssetsToUnpack = UE::MetaHuman::UnpackUtilities::GetDirectSubobjectsOfTopLevelAssetFromStruct(
+	TSet<UObject*> AllAssetsToUnpack = UE::MetaHuman::UnpackUtilities::GetDirectSubobjectsOfOwnerFromStruct(
 		FMetaHumanCollectionBuiltData::StaticStruct(), 
 		&CollectionBuiltData,
 		Collection,
@@ -61,10 +62,10 @@ void UMetaHumanCollectionEditorPipeline::UnpackCollectionAssets(
 	// The blueprints will handle updating their generated classes themselves.
 	for (TSet<UObject*>::TIterator It = AllAssetsToUnpack.CreateIterator(); It; ++It)
 	{
-		const UObject* DirectSubobjectOfAsset = *It;
+		const UObject* DirectSubobjectOfCollection = *It;
 
-		if (DirectSubobjectOfAsset->IsA<UBlueprintGeneratedClass>()
-			|| DirectSubobjectOfAsset->HasAnyFlags(RF_ClassDefaultObject))
+		if (DirectSubobjectOfCollection->IsA<UBlueprintGeneratedClass>()
+			|| DirectSubobjectOfCollection->HasAnyFlags(RF_ClassDefaultObject))
 		{
 			It.RemoveCurrent();
 		}
@@ -110,7 +111,7 @@ void UMetaHumanCollectionEditorPipeline::UnpackCollectionAssets(
 			}
 
 			// Get the non-recursive (direct) references from this item's built data.
-			TSet<UObject*> DirectRefs = UE::MetaHuman::UnpackUtilities::GetDirectSubobjectsOfTopLevelAssetFromStruct(
+			TSet<UObject*> DirectRefs = UE::MetaHuman::UnpackUtilities::GetDirectSubobjectsOfOwnerFromStruct(
 				BuildOutput.GetScriptStruct(),
 				BuildOutput.GetMemory(),
 				Collection,
@@ -132,7 +133,7 @@ void UMetaHumanCollectionEditorPipeline::UnpackCollectionAssets(
 			}
 
 			// Recursively expand from the unclaimed roots to discover transitive dependencies.
-			TSet<UObject*> ItemAssets = UE::MetaHuman::UnpackUtilities::GetDirectSubobjectsOfTopLevelAssetFromRoots(
+			TSet<UObject*> ItemAssets = UE::MetaHuman::UnpackUtilities::GetDirectSubobjectsOfOwnerFromRoots(
 				RootsToExpand,
 				Collection,
 				/* bRecursive */ true);
