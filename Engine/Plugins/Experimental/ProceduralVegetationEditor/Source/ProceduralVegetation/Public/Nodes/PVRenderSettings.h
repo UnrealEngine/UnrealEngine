@@ -3,6 +3,9 @@
 
 #include "CoreMinimal.h"
 #include "UObject/Interface.h"
+#if WITH_EDITOR
+#include "Editor/UnrealEdTypes.h"
+#endif
 #include "PVRenderSettings.generated.h"
 
 struct FPVDebugSettings;
@@ -27,6 +30,7 @@ public:
 	virtual TMap<UObject*, FTransform> GetViewportObjects() const = 0; 
 	virtual void SetCurrentRenderType(TArray<EPVRenderType> InRenderTypes) = 0;
 	virtual const FPVDebugSettings& GetDebugVisualizationSettings() const = 0;
+	virtual ELevelViewportType GetPreferredViewportType() const = 0;
 
 	virtual bool IsDebug() const = 0;
 	virtual bool IsCollectionRenderingEnabled() const = 0;
