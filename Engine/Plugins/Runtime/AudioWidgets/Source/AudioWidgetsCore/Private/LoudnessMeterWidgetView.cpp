@@ -69,10 +69,11 @@ namespace AudioWidgetsCore
 
 			void Construct(const SVariableDisplayRangeMeterWidget::FArguments& InArgs)
 			{
-				AudioMeterWidgetStyle->SetMeterSize({ 700.0, 25.0 });	// MaxLength, Width.
-				AudioMeterWidgetStyle->SetScaleHashHeight(4.0f);		// This is the tick mark length.
-				AudioMeterWidgetStyle->SetPeakValueWidth(1.0f);			// The width used for displaying the loudness target value 
-				
+				AudioMeterWidgetStyle->SetMeterSize({ 700.0, 25.0 });			// MaxLength, Width.
+				AudioMeterWidgetStyle->SetScaleHashHeight(4.0f);				// This is the tick mark length.
+				AudioMeterWidgetStyle->SetPeakValueWidth(1.0f);					// The width used for displaying the loudness target value
+				AudioMeterWidgetStyle->SetFont(FStyleDefaults::GetFontInfo(8));	// The font size for the meter dB value labels
+
 				DisplayRange = InArgs._DisplayRange;
 				Offset = InArgs._Offset;
 
@@ -84,7 +85,7 @@ namespace AudioWidgetsCore
 						.MeterPeakColor(InArgs._TargetValueColor)
 						.MeterClippingColor(FLinearColor::Transparent)
 						.MeterScaleColor(FLinearColor::White.CopyWithNewOpacity(0.25f))
-						.MeterScaleLabelColor(FLinearColor::White.CopyWithNewOpacity(0.25f))
+						.MeterScaleLabelColor(FLinearColor::White.CopyWithNewOpacity(1.0f))
 						.MeterValueColor(InArgs._MeterValueColor)
 						.MeterChannelInfo(InArgs._MeterChannelInfo)
 						.Style(AudioMeterWidgetStyle.Get())
