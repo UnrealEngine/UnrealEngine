@@ -163,10 +163,6 @@ private:
 	 */
 	ECommandResult::Type IssueCommand(FPerforceSourceControlCommand& InCommand, const bool bSynchronous);
 
-	void RegisterRemoveStatusUpdateEndedTagQuery();
-	void RegisterRemoveStatusUpdateRequiredTagQuery();
-	void UnregisterTedsQueries();
-
 private:
 
 	/** The settings for Perforce source control */
@@ -211,9 +207,6 @@ private:
 
 	/** Queue for commands given by the main thread */
 	TArray <FPerforceSourceControlCommand* > CommandQueue;
-
-	UE::Editor::DataStorage::QueryHandle RemoveStatusUpdateEndedTagQuery = UE::Editor::DataStorage::InvalidQueryHandle;
-	UE::Editor::DataStorage::QueryHandle RemoveStatusUpdateRequiredTagQuery = UE::Editor::DataStorage::InvalidQueryHandle;
 
 	/** For notifying when the source control states in the cache have changed */
 	FSourceControlStateChanged OnSourceControlStateChanged;
