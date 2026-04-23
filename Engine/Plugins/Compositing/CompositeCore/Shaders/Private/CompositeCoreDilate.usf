@@ -137,6 +137,7 @@ float4 Opacify(float4 InColor)
 // DILATION_USE_THRESHOLD dispatch to the helpers below. MORPHOLOGY_ERODE is a
 // compile-time permutation so each helper resolves to a single code path.
 // ============================================================================
+#if DILATION_SIZE > 0
 
 // Thresholded, alpha-coupled step: when the threshold is crossed, copy the *neighbor's full*
 // unpremultiplied RGBA into TexelColor - this is what carries fringe colour outward with an
@@ -297,6 +298,8 @@ float4 MinMaxKernelGeneral(float4 TexelColor, uint2 GroupThreadId)
 
     return TexelColor;
 }
+
+#endif // DILATION_SIZE > 0
 
 [numthreads(TILE_SIZE, TILE_SIZE, 1)]
 void MainCS(
