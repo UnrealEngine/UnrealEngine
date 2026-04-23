@@ -10,6 +10,7 @@
 #include "Concepts/SparseDynamicMulticastDelegate.h"
 #include "Concepts/UEnum.h"
 #include "Containers/ContainersFwd.h"
+#include "Containers/EnumAsByteFwd.h"
 #include "Misc/OptionalFwd.h"
 #include "UObject/UObjectHierarchyFwd.h"
 #include "UObject/WeakObjectPtrTemplatesFwd.h"
@@ -26,7 +27,6 @@ class FString;
 class FText;
 class FUtf8String;
 
-template <typename InEnumType> class TEnumAsByte;
 template <typename T> struct TFieldPath;
 template <typename T> struct TLazyObjectPtr;
 template <typename T> struct TObjectPtr;

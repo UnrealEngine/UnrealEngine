@@ -4,6 +4,7 @@
 
 #include "CoreFwd.h"
 #include "CoreTypes.h"
+#include "Containers/EnumAsByteFwd.h"
 #include "HAL/PlatformProperties.h"
 #include "Internationalization/TextNamespaceFwd.h"
 #include "Math/MathFwd.h"
@@ -38,7 +39,6 @@ namespace UE::Serialization{ class FEditorBulkData; }
 struct FArchiveSerializedPropertyChain;
 struct FBulkDataSerializationParams;
 struct FCompressedChunk;
-template <typename TEnum> class TEnumAsByte;
 template <typename FuncType> class TFunction;
 template <typename T> struct TObjectPtr;
 

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Containers/EnumAsByteFwd.h"
 #include "Templates/IsPODType.h"
 #include "Templates/TypeHash.h"
 
@@ -17,11 +18,9 @@
  *			{ One, Two };
  *		}
  */
-template <class InEnumType>
+template <UE::CUnscopedEnum InEnumType>
 class TEnumAsByte
 {
-	static_assert(std::is_enum_v<InEnumType> && std::is_convertible_v<InEnumType, int>, "TEnumAsByte is not intended for use with enum classes - please derive your enum class from uint8 instead.");
-
 public:
 	using EnumType = InEnumType;
 

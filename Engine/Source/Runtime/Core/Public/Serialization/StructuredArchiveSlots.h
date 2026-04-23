@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/EnumAsByteFwd.h"
 #include "CoreTypes.h"
 #include "Formatters/BinaryArchiveFormatter.h"
 #include "Misc/Build.h"
@@ -36,7 +37,6 @@ struct FObjectPtr;
 struct FSoftObjectPath;
 struct FSoftObjectPtr;
 struct FWeakObjectPtr;
-template <class TEnum> class TEnumAsByte;
 
 namespace UE::StructuredArchive::Private
 {

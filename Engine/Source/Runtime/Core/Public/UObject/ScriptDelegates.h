@@ -203,6 +203,23 @@ namespace UE::Core::Private
 	template <typename T>
 	concept CForceInitable = UE::CCompleteType<T> && std::is_constructible_v<T, EForceInit>;
 
+#if UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK
+	// This maps a type to a TEnumAsByte.  std::conditional_t can't be used because TEnumAsByte<NonEnumType>
+	// will fail to compile, even if the condition would reject it.
+	template <typename T, bool bIsUnscopedEnum = UE::CUnscopedEnum<T>>
+	struct TRemappedDynamicDelegatePayloadType
+	{
+		using Type = TEnumAsByte<T>;
+	};
+	template <typename T>
+	struct TRemappedDynamicDelegatePayloadType<T, false>
+	{
+		using Type = T;
+	};
+	template <typename T>
+	using TRemappedDynamicDelegatePayloadType_T = typename TRemappedDynamicDelegatePayloadType<T>::Type;
+#endif
+
 	// The code below effectively reimplements a minimal version of TTuple, tailored to the needs
 	// of delegates' param structs passed to ProcessEvent.
 	//
@@ -218,7 +235,7 @@ namespace UE::Core::Private
 		using MemberType = std::remove_cv_t<std::remove_reference_t<T>>;
 
 #if UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK
-		using RemappedMemberType = std::conditional_t<UE::CUnscopedEnum<MemberType>, TEnumAsByte<MemberType>, MemberType>;
+		using RemappedMemberType = TRemappedDynamicDelegatePayloadType_T<MemberType>;
 		RemappedMemberType ReturnValue = {};
 #else
 		MemberType ReturnValue = {};
@@ -230,7 +247,7 @@ namespace UE::Core::Private
 		using MemberType = std::remove_cv_t<std::remove_reference_t<T>>;
 
 #if UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK
-		using RemappedMemberType = std::conditional_t<UE::CUnscopedEnum<MemberType>, TEnumAsByte<MemberType>, MemberType>;
+		using RemappedMemberType = TRemappedDynamicDelegatePayloadType_T<MemberType>;
 		RemappedMemberType ReturnValue = T(ForceInit);
 #else
 		MemberType ReturnValue = T(ForceInit);
@@ -243,7 +260,7 @@ namespace UE::Core::Private
 		using MemberType = std::remove_cv_t<std::remove_reference_t<T>>;
 
 #if UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK
-		using RemappedMemberType = std::conditional_t<UE::CUnscopedEnum<MemberType>, TEnumAsByte<MemberType>, MemberType>;
+		using RemappedMemberType = TRemappedDynamicDelegatePayloadType_T<MemberType>;
 		RemappedMemberType Member;
 #else
 		MemberType Member;

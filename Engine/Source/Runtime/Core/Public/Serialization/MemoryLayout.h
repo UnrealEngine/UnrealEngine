@@ -792,7 +792,7 @@ DECLARE_INTRINSIC_TYPE_LAYOUT(void*);
 DECLARE_INTRINSIC_TYPE_LAYOUT(ETypeLayoutInterface::Type);
 
 DECLARE_INTRINSIC_TYPE_LAYOUT(FThreadSafeCounter);
-DECLARE_TEMPLATE_INTRINSIC_TYPE_LAYOUT(template<typename T>, TEnumAsByte<T>);
+DECLARE_TEMPLATE_INTRINSIC_TYPE_LAYOUT(template<UE::CUnscopedEnum T>, TEnumAsByte<T>);
 
 // Map 'const' types to non-const type
 ALIAS_TEMPLATE_TYPE_LAYOUT(template<typename T>, const T, T);
