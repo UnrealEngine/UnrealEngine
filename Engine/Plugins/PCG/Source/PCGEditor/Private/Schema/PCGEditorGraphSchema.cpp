@@ -1209,14 +1209,6 @@ FLinearColor UPCGEditorGraphSchema::GetMetadataTypeColor(const EPCGMetadataTypes
 			return GraphSettings->TextPinTypeColor;
 		case EPCGMetadataTypes::Struct:
 			return GraphSettings->StructPinTypeColor;
-		case EPCGMetadataTypes::Object:
-			return GraphSettings->ObjectPinTypeColor;
-		case EPCGMetadataTypes::SoftObject:
-			return GraphSettings->SoftObjectPinTypeColor;
-		case EPCGMetadataTypes::Class:
-			return GraphSettings->ClassPinTypeColor;
-		case EPCGMetadataTypes::SoftClass:
-			return GraphSettings->SoftClassPinTypeColor;
 		case EPCGMetadataTypes::Byte: // fall-through
 		case EPCGMetadataTypes::Enum:
 			return GraphSettings->BytePinTypeColor;
