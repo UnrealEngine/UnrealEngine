@@ -35,7 +35,6 @@ protected:
 	virtual void CreateEditorToolbar() override {}
 	UE_API virtual void CommonInitialization(const TArray<FRigVMEditorAssetInterfacePtr>& InitBlueprints, bool bShouldOpenInDefaultsMode) override;
 	UE_API void OnBlueprintChanged(UObject* InBlueprint);
-	UE_API void SaveEditedObjectState();
 	virtual TSharedPtr<FDocumentTracker> GetDocumentManager() const override { return DocumentManager; }
 	virtual void AddApplicationMode(FName ModeName, TSharedRef<FApplicationMode> Mode) override { FWorkflowCentricApplication::AddApplicationMode(ModeName, Mode); }
 	virtual void RegenerateMenusAndToolbars() override { FWorkflowCentricApplication::RegenerateMenusAndToolbars(); }
@@ -120,6 +119,7 @@ protected:
 	UE_API void FindInBlueprint_Clicked();
 public:
 	UE_API virtual void SummonSearchUI(bool bSetFindWithinBlueprint, FString NewSearchTerms, bool bSelectFirstResult) override;
+	UE_API void SaveEditedObjectState();
 	UE_API virtual void RestoreEditedObjectState() override;
 	UE_API virtual void SetupViewForBlueprintEditingMode() override;
 	UE_API virtual void OnGraphEditorFocused(const TSharedRef<SGraphEditor>& InGraphEditor);

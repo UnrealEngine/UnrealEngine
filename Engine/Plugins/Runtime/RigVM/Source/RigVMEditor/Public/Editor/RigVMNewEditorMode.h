@@ -31,6 +31,7 @@ public:
 	UE_API void RegisterToolbarTab(const TSharedRef<class FTabManager>& TabManager);
 
 	UE_API virtual void PostActivateMode() override;
+	UE_API virtual void PreDeactivateMode() override;
 
 protected:
 	// Set of spawnable tabs
