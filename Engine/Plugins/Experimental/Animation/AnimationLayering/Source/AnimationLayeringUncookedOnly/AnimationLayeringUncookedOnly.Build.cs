@@ -17,7 +17,8 @@ public class AnimationLayeringUncookedOnly : ModuleRules
 	            "AnimationLayering",
 	            "Core",
 	            "ToolMenus",
-            }
+				"AnimationModifierLibrary",
+			}
         );
 
         PrivateDependencyModuleNames.AddRange(
