@@ -61,7 +61,7 @@ void UText3DDynamicMeshRenderer::OnCreate()
 	AActor* Owner = TextComponent->GetOwner();
 	const FAttachmentTransformRules AttachRule = FAttachmentTransformRules::SnapToTargetIncludingScale;
 
-	if (!DynamicMeshComponent)
+	if (!IsValid(DynamicMeshComponent))
 	{
 		DynamicMeshComponent = NewObject<UDynamicMeshComponent>(this, TEXT("Text3DDynamicMesh"));
 		DynamicMeshComponent->CreationMethod = EComponentCreationMethod::Instance;
