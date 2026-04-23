@@ -134,17 +134,9 @@ struct FRigDynamicsSolverSettings
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings)
 	ERigDynamicsSimulationSpace SimulationSpace = ERigDynamicsSimulationSpace::Component;
 
-	// The space in which collision shapes are defined
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings)
-	ERigDynamicsSimulationSpace CollisionSpace = ERigDynamicsSimulationSpace::Component;
-
-	// The bone to use for the collision or simulation space (only relevant if one is set to SpaceBone)
+	// The bone to use for the simulation space (only relevant if SimulationSpace is set to SpaceBone)
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings)
 	FRigElementKey SpaceBone = FRigElementKey(TEXT(""), ERigElementType::Bone);
-
-	// The collider shapes defined in the collision space - e.g. for representing a ground etc
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings, meta = (ShowOnlyInnerProperties))
-	FRigDynamicsShapeCollection Colliders;
 
 	// Gravity in world space. This can be scaled by each particle.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings)
