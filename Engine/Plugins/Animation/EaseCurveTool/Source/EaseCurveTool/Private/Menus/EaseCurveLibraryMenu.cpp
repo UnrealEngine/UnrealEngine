@@ -1,11 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EaseCurveLibraryMenu.h"
 #include "AssetRegistry/AssetData.h"
+#include "ContentBrowserMenuContexts.h"
 #include "EaseCurveLibrary.h"
 #include "EaseCurveSerializer.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "Framework/MultiBox/MultiBoxExtender.h"
+#include "ToolMenus.h"
 #include "UObject/UObjectIterator.h"
 
 #define LOCTEXT_NAMESPACE "EaseCurveLibraryMenu"
@@ -13,37 +14,29 @@
 namespace UE::EaseCurveTool
 {
 
-TSharedRef<FExtender> FEaseCurveLibraryMenu::OnExtendContentBrowserAssetSelectionMenu(const TArray<FAssetData>& InSelectedAssets)
+void FEaseCurveLibraryMenu::RegisterMenus()
 {
-	using namespace UE::EaseCurveTool;
+	FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
 
-	const TSharedRef<FExtender> Extender = MakeShared<FExtender>();
-
-	TSet<TWeakObjectPtr<UEaseCurveLibrary>> WeakLibraryAssets;
-
-	for (const FAssetData& SelectedAsset : InSelectedAssets)
+	UToolMenu* const AssetContextMenu = ContentBrowser::ExtendToolMenu_AssetContextMenu(UEaseCurveLibrary::StaticClass());
+	if (!AssetContextMenu)
 	{
-		if(SelectedAsset.GetClass() == UEaseCurveLibrary::StaticClass())
+		return;
+	}
+
+	FToolMenuSection& Section = AssetContextMenu->FindOrAddSection(TEXT("GetAssetActions"));
+	Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 		{
-			if (UEaseCurveLibrary* const LibraryAsset = Cast<UEaseCurveLibrary>(SelectedAsset.GetAsset()))
-			{
-				WeakLibraryAssets.Add(LibraryAsset);
-			}
-		}
-	}
+			AddMenuImportExportSection(InSection);
+		}));
+}
 
-	if (WeakLibraryAssets.IsEmpty())
+void FEaseCurveLibraryMenu::UnregisterMenus()
+{
+	if (UToolMenus* const ToolMenus = UToolMenus::Get())
 	{
-		return Extender;
+		ToolMenus->UnregisterOwnerByName(UE_MODULE_NAME);
 	}
-
-	Extender->AddMenuExtension(TEXT("GetAssetActions"),
-		EExtensionHook::After,
-		nullptr,
-		FMenuExtensionDelegate::CreateStatic(&FEaseCurveLibraryMenu::AddMenuImportExportSection, WeakLibraryAssets)
-	);
-
-	return Extender;
 }
 
 void FEaseCurveLibraryMenu::AddMenuEntryForNoSerializers(FMenuBuilder& InMenuBuilder)
@@ -86,35 +79,60 @@ bool FEaseCurveLibraryMenu::AddMenuEntryForSerializer(FMenuBuilder& InMenuBuilde
 	return false;
 }
 
-void FEaseCurveLibraryMenu::AddMenuImportExportSection(FMenuBuilder& InMenuBuilder
-	, const TSet<TWeakObjectPtr<UEaseCurveLibrary>> InWeakLibraryAssets)
+void FEaseCurveLibraryMenu::AddMenuImportExportSection(FToolMenuSection& InSection)
 {
-	InMenuBuilder.BeginSection(TEXT("EaseCurveLibrary"), LOCTEXT("EaseCurveLibrary", "Ease Curve Library"));
+	const UContentBrowserAssetContextMenuContext* const Context = InSection.FindContext<UContentBrowserAssetContextMenuContext>();
+	if (!Context)
+	{
+		return;
+	}
 
-	InMenuBuilder.AddSubMenu(LOCTEXT("Import", "Import")
+	TSet<TWeakObjectPtr<UEaseCurveLibrary>> WeakLibraryAssets;
+
+	for (const FAssetData& SelectedAsset : Context->SelectedAssets)
+	{
+		if (SelectedAsset.GetClass() == UEaseCurveLibrary::StaticClass())
+		{
+			if (UEaseCurveLibrary* const LibraryAsset = Cast<UEaseCurveLibrary>(SelectedAsset.GetAsset()))
+			{
+				WeakLibraryAssets.Add(LibraryAsset);
+			}
+		}
+	}
+
+	if (WeakLibraryAssets.IsEmpty())
+	{
+		return;
+	}
+
+	InSection.AddSubMenu(TEXT("EaseCurveLibrary_Import")
+		, LOCTEXT("Import", "Import")
 		, LOCTEXT("ImportTooltip", "Import presets to this library from external file sources")
-		, FNewMenuDelegate::CreateStatic(&FEaseCurveLibraryMenu::PopulateImportMenu, InWeakLibraryAssets)
-		, FUIAction()
-		, NAME_None
-		, EUserInterfaceActionType::Button
+		, FNewMenuDelegate::CreateStatic(&FEaseCurveLibraryMenu::PopulateImportMenu, WeakLibraryAssets)
 		, false
 		, FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Toolbar.Import")));
 
-	InMenuBuilder.AddSubMenu(LOCTEXT("Export", "Export")
+	InSection.AddSubMenu(TEXT("EaseCurveLibrary_Export")
+		, LOCTEXT("Export", "Export")
 		, LOCTEXT("ExportTooltip", "Export presets from this library to external file sources")
-		, FNewMenuDelegate::CreateStatic(&FEaseCurveLibraryMenu::PopulateExportMenu, InWeakLibraryAssets)
-		, FUIAction()
-		, NAME_None
-		, EUserInterfaceActionType::Button
+		, FNewMenuDelegate::CreateStatic(&FEaseCurveLibraryMenu::PopulateExportMenu, WeakLibraryAssets)
 		, false
 		, FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Toolbar.Export")));
 
-	InMenuBuilder.AddMenuEntry(LOCTEXT("SetToDefaultPresets", "Set to Default Presets")
-		, LOCTEXT("SetToDefaultPresetsTooltip", "Removes all current presets and adds all default presets")
-		, FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Toolbar.Import"))
-		, FExecuteAction::CreateStatic(&FEaseCurveLibraryMenu::SetToDefaultPresets, InWeakLibraryAssets));
+	{
+		FToolUIAction SetToDefaultPresetsAction;
+		SetToDefaultPresetsAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda(
+			[WeakLibraryAssets](const FToolMenuContext& InContext)
+			{
+				SetToDefaultPresets(WeakLibraryAssets);
+			});
 
-	InMenuBuilder.EndSection();
+		InSection.AddMenuEntry(TEXT("EaseCurveLibrary_SetToDefaultPresets")
+			, LOCTEXT("SetToDefaultPresets", "Set to Default Presets")
+			, LOCTEXT("SetToDefaultPresetsTooltip", "Removes all current presets and adds all default presets")
+			, FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Toolbar.Import"))
+			, SetToDefaultPresetsAction);
+	}
 }
 
 void FEaseCurveLibraryMenu::PopulateImportMenu(FMenuBuilder& InMenuBuilder
