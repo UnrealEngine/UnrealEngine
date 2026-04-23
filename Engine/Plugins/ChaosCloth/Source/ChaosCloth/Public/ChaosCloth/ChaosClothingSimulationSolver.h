@@ -111,7 +111,7 @@ namespace Chaos
 		 */
 		CHAOSCLOTH_API void SetConfig(FClothingSimulationConfig* InConfig);
 
-		void SetSolverLOD(int32 LODIndex) { SolverLOD = LODIndex; }
+		CHAOSCLOTH_API void SetSolverLOD(int32 LODIndex);
 		int32 GetSolverLOD() const { return SolverLOD; }
 
 		/** Advance the simulation. */

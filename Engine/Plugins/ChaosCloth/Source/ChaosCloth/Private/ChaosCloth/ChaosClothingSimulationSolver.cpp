@@ -543,6 +543,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
+void FClothingSimulationSolver::SetSolverLOD(int32 LODIndex)
+{
+	checkfSlow(Config && Config->GetNumLODs(), TEXT("Config must be initialized first."));
+	SolverLOD = FMath::Min(LODIndex, Config->GetNumLODs() - 1);
+}
+
 void FClothingSimulationSolver::Reset()
 {
 	if (Evolution)
