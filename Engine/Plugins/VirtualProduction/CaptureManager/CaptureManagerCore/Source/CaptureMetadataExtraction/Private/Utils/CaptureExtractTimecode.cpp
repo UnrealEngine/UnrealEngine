@@ -398,32 +398,53 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUs
 						default:
 							VideoOrientation = EMediaOrientation::Original;
 					}
+					// Timecode
+					const TSharedPtr<FJsonObject>* TagsObject;
+					if (StreamObject->TryGetObjectField(TEXT("tags"), TagsObject))
+					{
+						FString TimecodeString;
+						if ((*TagsObject)->TryGetStringField(TEXT("timecode"), TimecodeString))
+						{
+							TOptional<FTimecode> TimecodeOpt = FTimecode::ParseTimecode(TimecodeString);
+							if (TimecodeOpt.IsSet())
+							{
+								TimecodeInfo.Timecode = TimecodeOpt.GetValue();
+							}
+							else
+							{
+								UE_LOGF(LogCaptureExtractTimecode, Error, "Failed to parse the timecode string %ls", *TimecodeString);
+								return MakeError(ECaptureExtractInfoError::UnableToParseTimecode);
+							}
+						}
+					}
 				}
 			}
 		}
 	}
 
-	// Timecode
-	const TSharedPtr<FJsonObject>* FormatObject;
-	if (JsonObject->TryGetObjectField(TEXT("format"), FormatObject)) 
+	// If we fail to obtain timecode from the video stream, we are searching in the format object
+	if (TimecodeInfo.Timecode == FTimecode())
 	{
-		const TSharedPtr<FJsonObject>* TagsObject;
-		if ((*FormatObject)->TryGetObjectField(TEXT("tags"), TagsObject)) 
+		// Timecode
+		const TSharedPtr<FJsonObject>* FormatObject;
+		if (JsonObject->TryGetObjectField(TEXT("format"), FormatObject))
 		{
-			FString TimecodeString;
-			if ((*TagsObject)->TryGetStringField(TEXT("timecode"), TimecodeString))
+			const TSharedPtr<FJsonObject>* TagsObject;
+			if ((*FormatObject)->TryGetObjectField(TEXT("tags"), TagsObject))
 			{
-				TArray<FString> TimecodeComponents;
-				TimecodeString.ParseIntoArray(TimecodeComponents, TEXT(":")); // We don't support DF timecode
-				if (TimecodeComponents.Num() == 4)
+				FString TimecodeString;
+				if ((*TagsObject)->TryGetStringField(TEXT("timecode"), TimecodeString))
 				{
-					int32 Hours = FCString::Atoi(*TimecodeComponents[0]);
-					int32 Minutes = FCString::Atoi(*TimecodeComponents[1]);
-					int32 Seconds = FCString::Atoi(*TimecodeComponents[2]);
-					int32 Frames = FCString::Atoi(*TimecodeComponents[3]);
-
-					constexpr bool bIsDropFrame = false;
-					TimecodeInfo.Timecode = FTimecode(Hours, Minutes, Seconds, Frames, bIsDropFrame);
+					TOptional<FTimecode> TimecodeOpt = FTimecode::ParseTimecode(TimecodeString);
+					if (TimecodeOpt.IsSet())
+					{
+						TimecodeInfo.Timecode = TimecodeOpt.GetValue();
+					}
+					else
+					{
+						UE_LOGF(LogCaptureExtractTimecode, Error, "Failed to parse the timecode string %ls", *TimecodeString);
+						return MakeError(ECaptureExtractInfoError::UnableToParseTimecode);
+					}
 				}
 			}
 		}
@@ -592,7 +613,7 @@ FFProbeCommand::FFProbeCommand(FString InFfmpegPath) :
 
 FProcessRunnerResult FFProbeCommand::Execute(const FString& InFilePath, int32 InTimeoutSeconds, const FStopToken* InStopToken) const
 {
-	static constexpr TCHAR ArgsFmt[] = TEXT("-v error -show_entries stream=codec_type,r_frame_rate,duration:format_tags=timecode:stream_side_data=rotation -of json \"{0}\"");
+	static constexpr TCHAR ArgsFmt[] = TEXT("-v error -show_entries stream=codec_type,r_frame_rate,duration:format_tags=timecode:stream_side_data=rotation:stream_tags=timecode -of json \"{0}\"");
 
 	if (!FPaths::FileExists(ProbePath))
 	{
