@@ -20,12 +20,16 @@ public:
 	virtual FLinearColor GetNodeTitleColor() const override;
 	
 	// UCustomizableObjectNode
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
 	virtual EAddPinNodeButtonLocation GetAddPinButtonNodeSide() const override;
 	virtual void AddPinFromUI() override;
 	virtual bool CanPinBeRemoved(const UEdGraphPin& Pin) const override;
 	virtual bool CustomRemovePin(UEdGraphPin& Pin) override;
+	
+protected:
+	
+	// UCustomizableObjectNode
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
 	
 private:
 	
