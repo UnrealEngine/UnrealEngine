@@ -16,6 +16,7 @@
 #include "IOS/IOSCommandLineHelper.h"
 #include "IOS/IOSInputDefinitions.h"
 #include "IOS/IOSInputUtils.h"
+#include "HAL/PlatformApplicationMisc.h"
 
 #if WITH_ACCESSIBILITY
 #include "IOS/Accessibility/IOSAccessibilityCache.h"
@@ -233,7 +234,12 @@ MTL::Device* GMetalDevice = nullptr;
 #endif
 
 #if !PLATFORM_TVOS
-	[self SetupGestureRecognizers];
+	bool bEnableGestureRecognizer = false;
+	GConfig->GetBool(TEXT("/Script/Engine.InputSettings"), TEXT("bEnableGestureRecognizer"), bEnableGestureRecognizer, GInputIni);
+	if (bEnableGestureRecognizer && FGenericPlatformApplicationMisc::AreNativeGesturesEnabled())
+	{
+		[self SetupGestureRecognizers];
+	}
 #endif
 
 	return self;
@@ -1176,7 +1182,6 @@ self.accessibilityElements = @[Window.accessibilityContainer];
     GestureInput G;
     G.Type = EGestureEvent::Pan;
     G.Delta = FVector2D(Translation.x * ViewSizeModifier.x, Translation.y * ViewSizeModifier.y);
-    G.Value = 0.0f;
     G.bIsStart = (Recognizer.state == UIGestureRecognizerStateBegan);
     G.bIsEnd   = (Recognizer.state == UIGestureRecognizerStateEnded ||
                   Recognizer.state == UIGestureRecognizerStateCancelled);
@@ -1192,11 +1197,11 @@ self.accessibilityElements = @[Window.accessibilityContainer];
         if (SpeedSq > FlickThresholdSq)
         {
             float Angle = (float)FRotator::ClampAxis(FMath::RadiansToDegrees(FMath::Atan2(-Velocity.y, Velocity.x)));
+            float VelocityMagnitude = (float)sqrt(SpeedSq);
 
             GestureInput Flick;
             Flick.Type = EGestureEvent::Flick;
-            Flick.Delta = FVector2D(Velocity.x * ViewSizeModifier.x, Velocity.y * ViewSizeModifier.y);
-            Flick.Value = Angle;
+            Flick.Delta = FVector2D(Angle, VelocityMagnitude);
             Flick.bIsStart = true;
             Flick.bIsEnd = false;
             Gestures.Add(Flick);
@@ -1214,9 +1219,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
     TArray<GestureInput> Gestures;
     GestureInput G;
     G.Type = EGestureEvent::Magnify;
-    float ScaleDelta = (float)(Recognizer.scale - 1.0);  // Convert from 1-centered scale to 0-centered delta to match Mac's magnification values
-    G.Delta = FVector2D(ScaleDelta, 0.0f);
-    G.Value = ScaleDelta;
+    G.Delta = FVector2D((float)Recognizer.scale, 0.0f);
     G.bIsStart = (Recognizer.state == UIGestureRecognizerStateBegan);
     G.bIsEnd   = (Recognizer.state == UIGestureRecognizerStateEnded ||
                   Recognizer.state == UIGestureRecognizerStateCancelled);
@@ -1232,16 +1235,12 @@ self.accessibilityElements = @[Window.accessibilityContainer];
     TArray<GestureInput> Gestures;
     GestureInput G;
     G.Type = EGestureEvent::Rotate;
-    G.Delta = FVector2D((float)Recognizer.rotation, 0.0f);  // Encode rotation in Delta.X so it survives Slate routing
-    G.Value = (float)Recognizer.rotation;  // radians, positive = counter-clockwise
+    G.Delta = FVector2D(FMath::RadiansToDegrees((float)Recognizer.rotation), 0.0f);
     G.bIsStart = (Recognizer.state == UIGestureRecognizerStateBegan);
     G.bIsEnd   = (Recognizer.state == UIGestureRecognizerStateEnded ||
                   Recognizer.state == UIGestureRecognizerStateCancelled);
     Gestures.Add(G);
     FIOSInputInterface::QueueGestureInput(Gestures);
-
-    // Reset rotation for delta-based reporting
-    Recognizer.rotation = 0.0;
 }
 
 - (void)HandleTapGesture:(UITapGestureRecognizer*)Recognizer
@@ -1262,7 +1261,6 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	GestureInput Tap;
 	Tap.Type = EGestureEvent::Tap;
 	Tap.Delta = ScreenLocation;
-	Tap.Value = 0.0f;
 	Tap.bIsStart = true;
 	Tap.bIsEnd = false;
 
@@ -1284,7 +1282,6 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	GestureInput G;
 	G.Type = EGestureEvent::LongPress;
 	G.Delta = bIsEnd ? FVector2D::ZeroVector : ScreenLocation;
-	G.Value = 0.0f;
 	G.bIsStart = (Recognizer.state == UIGestureRecognizerStateBegan);
 	G.bIsEnd = bIsEnd;
 
