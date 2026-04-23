@@ -85,14 +85,12 @@ FRigUnit_SpawnDynamicsSolver_Execute()
 		FRigHierarchyControllerInstructionBracket InstructionBracket(
 			Controller, ExecuteContext.GetInstructionIndex());
 		DynamicsSolverComponentKey = Controller->AddComponent(
-			FRigDynamicsSolverComponent::StaticStruct(), FRigDynamicsSolverComponent::GetDefaultName(), Owner);
+			FRigDynamicsSolverComponent::StaticStruct(), SolverComponentName, Owner);
 		if (DynamicsSolverComponentKey.IsValid())
 		{
 			if (FRigDynamicsSolverComponent* Component =
 				GetSolver(*ExecuteContext.Hierarchy, DynamicsSolverComponentKey))
 			{
-				Component->Particles = Particles;
-				Component->Colliders = Colliders;
 				Component->Settings = Settings;
 				Component->SimulationSpaceSettings = SimulationSpaceSettings;
 				Component->DragSettings = DragSettings;

@@ -145,29 +145,9 @@ FRigUnit_SpawnDynamicsChains_Execute()
 
 	FRigHierarchyControllerInstructionBracket InstructionBracket(Controller, ExecuteContext.GetInstructionIndex());
 
-	// Get or create the solver
-	FRigDynamicsSolverComponent* SolverComponent = GetSolver(Hierarchy, FRigComponentKey(SolverElementKey, SolverComponentName));
-	if (SolverComponent)
-	{
-		SolverComponentKey = SolverComponent->GetKey();
-	}
-	else
-	{
-		SolverComponentKey = Controller->AddComponent(
-			FRigDynamicsSolverComponent::StaticStruct(), SolverComponentName, SolverElementKey);
-		if (SolverComponentKey.IsValid())
-		{
-			SolverComponent = GetSolver(*ExecuteContext.Hierarchy, SolverComponentKey);
-			if (SolverComponent)
-			{
-				SolverComponent->Settings = SolverCreationSettings.SolverSettings;
-				SolverComponent->SimulationSpaceSettings = SolverCreationSettings.SimulationSpaceSettings;
-				SolverComponent->DragSettings = SolverCreationSettings.DragSettings;
-			}
-		}
-	}
-
-	// Note that the key here may not be valid - but that's OK (the user may be going to assign them later)
+	// Get the solver if it exists - it's OK to continue even if it exists (the user can assign
+	// components later).
+	FRigDynamicsSolverComponent* SolverComponent = GetSolver(*ExecuteContext.Hierarchy, DynamicsSolverComponentKey);
 
 	// The array of elements for which we want to create particles 
 	TArray<FRigElementKey> ParticleElementKeys;
@@ -222,7 +202,7 @@ FRigUnit_SpawnDynamicsChains_Execute()
 	{
 		const FRigElementKey& ElementKey = ParticleElementKeys[ParticleIndex];
 		FRigComponentKey DynamicsParticleComponentKey = Controller->AddComponent(
-			FRigDynamicsParticleComponent::StaticStruct(), FRigDynamicsParticleComponent::GetDefaultName(), ElementKey);
+			FRigDynamicsParticleComponent::StaticStruct(), ParticleComponentName, ElementKey);
 		if (DynamicsParticleComponentKey.IsValid())
 		{
 			if (FRigDynamicsParticleComponent* Component =
@@ -258,7 +238,7 @@ FRigUnit_SpawnDynamicsChains_Execute()
 		const FRigDynamicsShapeCollection& ShapeCollection = ShapeCollectionWithKey.Shapes;
 
 		FRigComponentKey ColliderComponentKey = Controller->AddComponent(
-			FRigDynamicsColliderComponent::StaticStruct(), FRigDynamicsColliderComponent::GetDefaultName(), OwnerKey);
+			FRigDynamicsColliderComponent::StaticStruct(), ColliderComponentName, OwnerKey);
 		if (ColliderComponentKey.IsValid())
 		{
 			if (FRigDynamicsColliderComponent* Component = GetCollider(*ExecuteContext.Hierarchy, ColliderComponentKey))
@@ -333,7 +313,7 @@ FRigUnit_HierarchyImportDynamicsCollidersFromPhysicsAsset_Execute()
 
 		FRigComponentKey DynamicsColliderComponentKey = Controller->AddComponent(
 			FRigDynamicsColliderComponent::StaticStruct(),
-			FRigDynamicsColliderComponent::GetDefaultName(),
+			ColliderComponentName,
 			OwnerElementKey);
 
 		if (DynamicsColliderComponentKey.IsValid())

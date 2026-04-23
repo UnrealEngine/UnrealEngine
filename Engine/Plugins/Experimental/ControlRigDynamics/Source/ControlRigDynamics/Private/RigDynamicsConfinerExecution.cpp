@@ -28,7 +28,7 @@ FRigUnit_SpawnDynamicsConfiner_Execute()
 		FRigHierarchyControllerInstructionBracket InstructionBracket(
 			Controller, ExecuteContext.GetInstructionIndex());
 		DynamicsConfinerComponentKey = Controller->AddComponent(
-			FRigDynamicsConfinerComponent::StaticStruct(), FRigDynamicsConfinerComponent::GetDefaultName(), Owner);
+			FRigDynamicsConfinerComponent::StaticStruct(), ConfinerComponentName, Owner);
 		if (DynamicsConfinerComponentKey.IsValid())
 		{
 			if (FRigDynamicsConfinerComponent* Component =

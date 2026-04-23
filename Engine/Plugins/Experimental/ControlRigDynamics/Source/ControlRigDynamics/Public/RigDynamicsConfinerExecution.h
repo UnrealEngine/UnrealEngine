@@ -29,9 +29,15 @@ struct FRigUnit_SpawnDynamicsConfiner : public FRigUnit_DynamicsBaseMutable
 	FRigElementKey Owner = FRigElementKey(TEXT(""), ERigElementType::Bone);
 
 	// Optional solver - if set (and valid), it will be added to this solver component
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The name to give the confiner component. Only used as a starting point - if another component
+	// with this name already exists on the owner element, the hierarchy will append a unique
+	// suffix. Read DynamicsConfinerComponentKey to find the name that was actually assigned.
+	UPROPERTY(meta = (Input))
+	FName ConfinerComponentName = FRigDynamicsConfinerComponent::GetDefaultName();
 
 	// The confiner shapes
 	UPROPERTY(meta = (Input))
@@ -48,7 +54,7 @@ struct FRigUnit_SpawnDynamicsConfiner : public FRigUnit_DynamicsBaseMutable
 	TArray<FRigComponentKey> ConfinedParticles;
 
 	// The Dynamics Confiner component key that was created
-	UPROPERTY(meta = (Output))
+	UPROPERTY(meta = (Output, DisplayName = "Confiner Component Key"))
 	FRigComponentKey DynamicsConfinerComponentKey;
 };
 
@@ -63,7 +69,7 @@ struct FRigUnit_HierarchySetDynamicsConfinerBox : public FRigUnit_DynamicsBaseMu
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Confiner to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
 	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
 
@@ -83,7 +89,7 @@ struct FRigUnit_HierarchySetDynamicsConfinerCapsule : public FRigUnit_DynamicsBa
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Confiner to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
 	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
 
@@ -103,7 +109,7 @@ struct FRigUnit_HierarchySetDynamicsConfinerPlane : public FRigUnit_DynamicsBase
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Confiner to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
 	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
 
@@ -123,7 +129,7 @@ struct FRigUnit_HierarchySetDynamicsConfinerBoxTM : public FRigUnit_DynamicsBase
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Confiner to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
 	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
 
@@ -147,7 +153,7 @@ struct FRigUnit_HierarchySetDynamicsConfinerBoxExtents : public FRigUnit_Dynamic
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Confiner to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
 	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
 
@@ -171,7 +177,7 @@ struct FRigUnit_HierarchySetDynamicsConfinerCapsuleTM : public FRigUnit_Dynamics
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Confiner to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
 	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
 
@@ -195,7 +201,7 @@ struct FRigUnit_HierarchySetDynamicsConfinerCapsuleRadius : public FRigUnit_Dyna
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Confiner to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
 	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
 
@@ -219,7 +225,7 @@ struct FRigUnit_HierarchySetDynamicsConfinerCapsuleLength : public FRigUnit_Dyna
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Confiner to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
 	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
 
@@ -244,7 +250,7 @@ struct FRigUnit_HierarchySetDynamicsConfinerPlaneTM : public FRigUnit_DynamicsBa
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Confiner to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
 	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
 
@@ -268,7 +274,7 @@ struct FRigUnit_HierarchySetDynamicsConfinerPlaneExtents : public FRigUnit_Dynam
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Confiner to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
 	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
 
@@ -292,7 +298,7 @@ struct FRigUnit_HierarchySetDynamicsConfinerStrength : public FRigUnit_DynamicsB
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Confiner to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
 	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
 
@@ -312,7 +318,7 @@ struct FRigUnit_HierarchyGetDynamicsConfinerStrength : public FRigUnit_DynamicsB
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Confiner to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
 	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
 

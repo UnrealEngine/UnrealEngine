@@ -28,16 +28,22 @@ struct FRigUnit_SpawnDynamicsCollider : public FRigUnit_DynamicsBaseMutable
 	FRigElementKey Owner = FRigElementKey(TEXT(""), ERigElementType::Bone);
 
 	// Optional solver - if set (and valid), it will be added to this solver component
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The name to give the new collider component. Only used as a starting point - if another
+	// component with this name already exists on the owner element, the hierarchy will append a
+	// unique suffix. Read DynamicsColliderComponentKey to find the name that was actually assigned.
+	UPROPERTY(meta = (Input))
+	FName ColliderComponentName = FRigDynamicsColliderComponent::GetDefaultName();
 
 	// The collider shapes
 	UPROPERTY(meta = (Input))
 	FRigDynamicsShapeCollection Shapes;
 
 	// The Dynamics Collider component key that was created
-	UPROPERTY(meta = (Output))
+	UPROPERTY(meta = (Output, DisplayName = "Collider Component Key"))
 	FRigComponentKey DynamicsColliderComponentKey;
 };
 
@@ -52,7 +58,7 @@ struct FRigUnit_HierarchySetDynamicsColliderBox : public FRigUnit_DynamicsBaseMu
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Collider to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
 	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
 
@@ -72,7 +78,7 @@ struct FRigUnit_HierarchySetDynamicsColliderCapsule : public FRigUnit_DynamicsBa
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Collider to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
 	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
 
@@ -92,7 +98,7 @@ struct FRigUnit_HierarchySetDynamicsColliderPlane : public FRigUnit_DynamicsBase
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Collider to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
 	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
 
@@ -112,7 +118,7 @@ struct FRigUnit_HierarchySetDynamicsColliderBoxTM : public FRigUnit_DynamicsBase
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Collider to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
 	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
 
@@ -136,7 +142,7 @@ struct FRigUnit_HierarchySetDynamicsColliderBoxExtents : public FRigUnit_Dynamic
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Collider to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
 	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
 
@@ -160,7 +166,7 @@ struct FRigUnit_HierarchySetDynamicsColliderCapsuleTM : public FRigUnit_Dynamics
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Collider to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
 	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
 
@@ -184,7 +190,7 @@ struct FRigUnit_HierarchySetDynamicsColliderCapsuleRadius : public FRigUnit_Dyna
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Collider to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
 	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
 
@@ -208,7 +214,7 @@ struct FRigUnit_HierarchySetDynamicsColliderCapsuleLength : public FRigUnit_Dyna
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Collider to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
 	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
 
@@ -232,7 +238,7 @@ struct FRigUnit_HierarchySetDynamicsColliderPlaneTM : public FRigUnit_DynamicsBa
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Collider to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
 	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
 
@@ -256,7 +262,7 @@ struct FRigUnit_HierarchySetDynamicsColliderPlaneExtents : public FRigUnit_Dynam
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Collider to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
 	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
 

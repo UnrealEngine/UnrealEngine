@@ -56,7 +56,7 @@ FRigUnit_SpawnDynamicsParticle_Execute()
 		FRigHierarchyControllerInstructionBracket InstructionBracket(
 			Controller, ExecuteContext.GetInstructionIndex());
 		DynamicsParticleComponentKey = Controller->AddComponent(
-			FRigDynamicsParticleComponent::StaticStruct(), FRigDynamicsParticleComponent::GetDefaultName(), Owner);
+			FRigDynamicsParticleComponent::StaticStruct(), ParticleComponentName, Owner);
 		if (DynamicsParticleComponentKey.IsValid())
 		{
 			if (FRigDynamicsParticleComponent* Component =

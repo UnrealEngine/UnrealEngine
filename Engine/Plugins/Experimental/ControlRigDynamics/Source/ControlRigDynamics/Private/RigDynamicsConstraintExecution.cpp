@@ -56,7 +56,7 @@ FRigUnit_SpawnDynamicsConstraint_Execute()
 		FRigHierarchyControllerInstructionBracket InstructionBracket(
 			Controller, ExecuteContext.GetInstructionIndex());
 		DynamicsConstraintComponentKey = Controller->AddComponent(
-			FRigDynamicsConstraintComponent::StaticStruct(), FRigDynamicsConstraintComponent::GetDefaultName(), Owner);
+			FRigDynamicsConstraintComponent::StaticStruct(), ConstraintComponentName, Owner);
 		if (DynamicsConstraintComponentKey.IsValid())
 		{
 			if (FRigDynamicsConstraintComponent* Component =

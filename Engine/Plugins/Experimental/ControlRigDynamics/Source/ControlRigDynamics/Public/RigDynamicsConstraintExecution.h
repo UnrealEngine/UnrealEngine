@@ -30,9 +30,15 @@ struct FRigUnit_SpawnDynamicsConstraint : public FRigUnit_DynamicsBaseMutable
 	FRigElementKey Owner = FRigElementKey(TEXT(""), ERigElementType::Bone);
 
 	// Optional solver - if set, it will be added to this solver component
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The name to give the new constraint component. Only used as a starting point - if another
+	// component with this name already exists on the owner element, the hierarchy will append a
+	// unique suffix. Read DynamicsConstraintComponentKey to find the name that was actually assigned.
+	UPROPERTY(meta = (Input))
+	FName ConstraintComponentName = FRigDynamicsConstraintComponent::GetDefaultName();
 
 	// The parent particle for the constraint
 	UPROPERTY(meta = (Input))
@@ -72,7 +78,7 @@ struct FRigUnit_SpawnDynamicsConstraint : public FRigUnit_DynamicsBaseMutable
 	float ExtraLength = 0.0f;
 
 	// The Dynamics Constraint component key that was created
-	UPROPERTY(meta = (Output))
+	UPROPERTY(meta = (Output, DisplayName = "Constraint Component Key"))
 	FRigComponentKey DynamicsConstraintComponentKey;
 };
 
@@ -87,7 +93,7 @@ struct FRigUnit_HierarchySetDynamicsConstraintStrength : public FRigUnit_Dynamic
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Constraint to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Constraint Component Key"))
 	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
 
@@ -107,7 +113,7 @@ struct FRigUnit_HierarchyGetDynamicsConstraintStrength : public FRigUnit_Dynamic
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Constraint to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Constraint Component Key"))
 	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
 
@@ -127,7 +133,7 @@ struct FRigUnit_HierarchySetDynamicsConstraintDampingRatio : public FRigUnit_Dyn
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Constraint to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Constraint Component Key"))
 	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
 
@@ -147,7 +153,7 @@ struct FRigUnit_HierarchyGetDynamicsConstraintDampingRatio : public FRigUnit_Dyn
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Constraint to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Constraint Component Key"))
 	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
 
@@ -167,7 +173,7 @@ struct FRigUnit_HierarchySetDynamicsConstraintExtraDamping : public FRigUnit_Dyn
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Constraint to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Constraint Component Key"))
 	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
 
@@ -187,7 +193,7 @@ struct FRigUnit_HierarchyGetDynamicsConstraintExtraDamping : public FRigUnit_Dyn
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Constraint to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Constraint Component Key"))
 	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
 
@@ -207,7 +213,7 @@ struct FRigUnit_HierarchySetDynamicsConstraintLengthMultiplier : public FRigUnit
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Constraint to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Constraint Component Key"))
 	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
 
@@ -227,7 +233,7 @@ struct FRigUnit_HierarchyGetDynamicsConstraintLengthMultiplier : public FRigUnit
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Constraint to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Constraint Component Key"))
 	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
 
@@ -247,7 +253,7 @@ struct FRigUnit_HierarchySetDynamicsConstraintExtraLength : public FRigUnit_Dyna
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Constraint to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Constraint Component Key"))
 	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
 
@@ -267,7 +273,7 @@ struct FRigUnit_HierarchyGetDynamicsConstraintExtraLength : public FRigUnit_Dyna
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Constraint to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Constraint Component Key"))
 	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
 
