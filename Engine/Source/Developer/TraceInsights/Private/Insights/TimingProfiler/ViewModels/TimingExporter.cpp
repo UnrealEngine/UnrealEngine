@@ -456,7 +456,7 @@ int32 FTimingExporter::ExportTimingEvents_WriteEvents(FExportTimingEventsInterna
 									else if (Column == ExportTimingEvents_TimerIdColumn)
 									{
 										uint32 TimerIndex = Event.TimerIndex;
-										if (int32(TimerIndex) < 0)
+										if (int32(TimerIndex) < 0) //-V547
 										{
 											TimerIndex = TimerReader.GetOriginalTimerIdFromMetadata(TimerIndex);
 										}

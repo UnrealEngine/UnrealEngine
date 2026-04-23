@@ -47,7 +47,7 @@ FStateTreeRunParallelStateTreeTask::FStateTreeRunParallelStateTreeTask()
 EStateTreeRunStatus FStateTreeRunParallelStateTreeTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transitions) const
 {
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-	const UStateTree* CurrentlyProcessedTree = Context.GetCurrentlyProcessedFrame() != nullptr ? Context.GetCurrentlyProcessedFrame()->StateTree : nullptr;
+	const UStateTree* CurrentlyProcessedTree = Context.GetCurrentlyProcessedFrame() != nullptr ? Context.GetCurrentlyProcessedFrame()->StateTree.Get() : nullptr;
 	if (CurrentlyProcessedTree == nullptr)
 	{
 		UE_LOGF(LogStateTree, Warning, "Trying to start a parallel tree from an invalid context.");
