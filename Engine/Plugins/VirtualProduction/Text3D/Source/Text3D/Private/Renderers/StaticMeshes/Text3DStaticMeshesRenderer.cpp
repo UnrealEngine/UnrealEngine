@@ -45,7 +45,7 @@ void UText3DStaticMeshesRenderer::OnCreate()
 	AActor* Owner = TextComponent->GetOwner();
 	const FAttachmentTransformRules AttachRule = FAttachmentTransformRules::SnapToTargetIncludingScale;
 	
-	if (!TextRoot)
+	if (!IsValid(TextRoot))
 	{
 		TextRoot = NewObject<USceneComponent>(this, TEXT("TextRoot"));
 		TextRoot->CreationMethod = EComponentCreationMethod::Instance;
