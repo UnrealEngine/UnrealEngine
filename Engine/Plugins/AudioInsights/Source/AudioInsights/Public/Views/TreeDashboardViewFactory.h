@@ -65,6 +65,7 @@ namespace UE::Audio::Insights
 			const bool bShowDisplayName = true;
 			const bool bDefaultHidden = false;
 			const float FillWidth = 1.0f;
+			const TOptional<float> FixedWidth;
 			const EHorizontalAlignment Alignment = HAlign_Left;
 		};
 
