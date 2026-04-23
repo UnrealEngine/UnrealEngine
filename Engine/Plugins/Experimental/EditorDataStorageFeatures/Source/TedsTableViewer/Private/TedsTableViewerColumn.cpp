@@ -184,7 +184,7 @@ namespace UE::Editor::DataStorage
 			.FillWidth(1)
 			.HeaderComboVisibility(EHeaderComboVisibility::OnHover)
 			.DefaultTooltip(TooltipFText)
-			.DefaultLabel(FText::FromName(ColumnName))
+			.DefaultLabel(DefaultHeaderText)
 			.SortMode_Raw(this, &FTedsTableViewerColumn::GetSortMode)
 			.SortPriority_Raw(this, &FTedsTableViewerColumn::GetSortPriority)
 			.IsSorting_Raw(this, &FTedsTableViewerColumn::IsSorting)
