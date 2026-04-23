@@ -790,6 +790,7 @@ namespace UE::Audio::Insights
 					.HAlign(HAlign_Left)
 					.VAlign(VAlign_Center)
 					.AutoWidth()
+					.MaxWidth(200.0f)
 					.Padding(2.0f, 0.0f)
 					[
 						SAssignNew(AudioDeviceComboBox, SComboBox<TSharedPtr<::Audio::FDeviceId>>)
