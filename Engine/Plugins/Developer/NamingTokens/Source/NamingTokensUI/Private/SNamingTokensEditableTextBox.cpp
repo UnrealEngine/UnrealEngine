@@ -73,6 +73,7 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 	bEnableSuggestionDropdown = InArgs._EnableSuggestionDropdown;
 	bFullyQualifyGlobalTokenSuggestions = InArgs._FullyQualifyGlobalTokenSuggestions;
 	bFullyQualifyFilteredNamespaces = InArgs._FullyQualifyFilteredNamespaces;
+	bShowUnresolvedTokenWarning = InArgs._ShowUnresolvedTokenWarning;
 	SetNamespaceSuggestionPriority(InArgs._NamespaceSuggestionPriority);
 	
 	SetFilterArgs(InArgs._FilterArgs);
@@ -184,6 +185,21 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 					.Orientation(Orient_Vertical)
 					.Thickness(ScrollBarThickness)
 				]
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(4, 0, 0, 0))
+			[
+				SNew(SImage)
+				.Image(FAppStyle::GetBrush("Icons.Warning"))
+				.ColorAndOpacity(FStyleColors::Warning)
+				.Visibility_Lambda([this]()
+				{
+					return (bShowUnresolvedTokenWarning && (!UnknownTokenKeys.IsEmpty() || !UnsetTokenKeys.IsEmpty())) ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				.ToolTipText(this, &SNamingTokensEditableTextBox::GetUnresolvedTokenWarningTooltip)
 			]
 
 			+ SHorizontalBox::Slot()
@@ -308,6 +324,25 @@ void SNamingTokensEditableTextBox::EvaluateNamingTokens()
 
 		ResolvedText.Set(EvaluationData.EvaluatedText);
 
+		// Refresh the list of unknown and unset token keys
+		if (bShowUnresolvedTokenWarning)
+		{
+			UnknownTokenKeys.Reset();
+			UnsetTokenKeys.Reset();
+
+			for (const FNamingTokenValueData& TokenValue : EvaluationData.TokenValues)
+			{
+				if (!TokenValue.bWasEvaluated)
+				{
+					UnknownTokenKeys.AddUnique(TokenValue.TokenKey);
+				}
+				else if (TokenValue.TokenValue.IsEmpty())
+				{
+					UnsetTokenKeys.AddUnique(TokenValue.TokenKey);
+				}
+			}
+		}
+
 		if (OnValidateResolvedText.IsBound())
 		{
 			FText ErrorMessage;
@@ -321,6 +356,33 @@ void SNamingTokensEditableTextBox::EvaluateNamingTokens()
 
 		OnTokenizedTextEvaluated.ExecuteIfBound(ResolvedText.Get());
 	}
+}
+
+FText SNamingTokensEditableTextBox::GetUnresolvedTokenWarningTooltip() const
+{
+	if (UnknownTokenKeys.IsEmpty() && UnsetTokenKeys.IsEmpty())
+	{
+		return FText::GetEmpty();
+	}
+
+	// Build one section per failure mode so the user sees exactly which tokens need attention and the specific reason each is unresolved.
+	TArray<FText> Sections;
+
+	if (!UnknownTokenKeys.IsEmpty())
+	{
+		Sections.Add(FText::Format(
+			LOCTEXT("UnknownTokenKeysWarning", "The following tokens are not recognized. Check the spelling and/or namespace, or consider removing:\n    {0}"),
+			FText::FromString(FString::Join(UnknownTokenKeys, TEXT(", ")))));
+	}
+
+	if (!UnsetTokenKeys.IsEmpty())
+	{
+		Sections.Add(FText::Format(
+			LOCTEXT("UnsetTokenKeysWarning", "The following tokens are recognized but currently evaluate to an empty value. Set the value, or consider removing:\n    {0}"),
+			FText::FromString(FString::Join(UnsetTokenKeys, TEXT(", ")))));
+	}
+
+	return FText::Join(FText::FromString(TEXT("\n\n")), Sections);
 }
 
 FText SNamingTokensEditableTextBox::GetText() const
