@@ -5,6 +5,7 @@
 #include "UbaProcessStats.h"
 #include "UbaThread.h"
 #include "UbaTraceChannel.h"
+#include "UbaUnorderedMap.h"
 #include "UbaWorkManager.h"
 
 namespace uba

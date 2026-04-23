@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "UbaFunctional.h"
 #include "UbaLogWriter.h"
-#include "UbaMemory.h"
+#include "UbaString.h"
+#include "UbaVector.h"
 #include <stdarg.h>
 
 #define UBA_DEBUG_LOGGER 0

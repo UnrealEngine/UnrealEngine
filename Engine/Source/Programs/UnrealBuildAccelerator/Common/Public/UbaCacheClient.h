@@ -5,9 +5,11 @@
 #include "UbaBufferCache.h"
 #include "UbaHash.h"
 #include "UbaLogger.h"
+#include "UbaMap.h"
 #include "UbaProcessHandle.h"
 #include "UbaRootPaths.h"
 #include "UbaStats.h"
+#include "UbaUnorderedMap.h"
 
 #define UBA_CACHE_USE_SEND_MAX_BUFFER_CACHE PLATFORM_MAC // To prevent stack overflow
 

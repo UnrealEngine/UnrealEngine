@@ -6,6 +6,7 @@
 
 #include "UbaPlatform.h"
 #include "UbaTimer.h"
+#include "UbaVector.h"
 
 #include "UbaStringBuffer.h" // for UBA_ASSERTF
 

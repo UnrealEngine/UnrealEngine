@@ -4,6 +4,7 @@
 #include "UbaDefinitions.h"
 #include "UbaEnvironment.h"
 #include "UbaPlatform.h"
+#include "UbaUnorderedMap.h"
 
 #if PLATFORM_WINDOWS
 #include <tlhelp32.h>

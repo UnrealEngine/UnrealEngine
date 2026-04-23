@@ -5,6 +5,7 @@
 #include "UbaDirectoryTable.h"
 #include "UbaFile.h"
 #include "UbaFileMappingHandle.h"
+#include "UbaMap.h"
 
 namespace uba
 {

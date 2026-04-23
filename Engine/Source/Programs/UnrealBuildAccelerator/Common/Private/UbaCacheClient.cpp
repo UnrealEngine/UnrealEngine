@@ -1169,7 +1169,7 @@ namespace uba
 			#endif
 
 			// TODO: Implement this.
-			if (false)
+			#if 0
 			{
 				StringKey fileNameKey = ToStringKeyLower(path);
 				CasKey existingCasKey;
@@ -1177,6 +1177,7 @@ namespace uba
 					if (existingCasKey == casKey)
 						return true;
 			}
+			#endif
 
 			DowngradedLogger logger(m_connected, m_logger.m_writer, TC("UbaCacheClientDownload"));
 			bool writeCompressed = m_session.ShouldStoreIntermediateFilesCompressed() && g_globalRules.FileCanBeCompressed(path);

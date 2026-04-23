@@ -4,6 +4,7 @@
 #include "UbaEnvironment.h"
 #include "UbaFile.h"
 #include "UbaImportLibWriter.h"
+#include "UbaMap.h"
 #include "UbaPathUtils.h"
 #include "UbaVersion.h"
 #include "UbaWorkManager.h"

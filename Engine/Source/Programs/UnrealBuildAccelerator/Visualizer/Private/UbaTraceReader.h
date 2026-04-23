@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "UbaMap.h"
 #include "UbaProcessHandle.h"
 #include "UbaStats.h"
 #include "UbaTrace.h"
