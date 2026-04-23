@@ -419,9 +419,10 @@ int32 UResavePlainPropsCommandlet::Main(const FString& Params)
 	using namespace PlainProps::UE;
 
 	InitWorlds();
-	BindCustoms(EBindMode::Source, EBatchType::Linker);
 
 	TArray<UObject*> Objects = LoadObjects(Params);
+
+	BindCustoms(EBindMode::Source, EBatchType::Linker);
 
 	return RoundtripSavePackages(MoveTemp(Objects));
 }
