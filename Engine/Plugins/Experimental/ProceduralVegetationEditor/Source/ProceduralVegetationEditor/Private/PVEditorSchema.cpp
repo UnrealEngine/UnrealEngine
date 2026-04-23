@@ -11,7 +11,7 @@
 
 EPCGElementType UPVEditorSchema::GetElementTypeFiltering() const
 {
-	return EPCGElementType::Native;
+	return EPCGElementType::Native | EPCGElementType::Other;
 }
 
 TSubclassOf<UPCGBaseSubgraphSettings> UPVEditorSchema::GetSubgraphSettingsClass() const
