@@ -40,6 +40,10 @@ struct FAssemblyAssociatedAssetDesc
 	/** Stable identifier for this definition */
 	UPROPERTY()
 	FGuid AssetID;
+
+	/** Semantic label for identifying this associated asset */
+	UPROPERTY()
+	FName Label;
 };
 
 /**
@@ -144,6 +148,14 @@ public:
 	/** Set the parent assembly of this assembly */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
 	CINEASSEMBLYTOOLS_API void SetParentAssembly(TSoftObjectPtr<UCineAssembly> InParent);
+
+	/** Get the semantic label for this assembly */
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API FName GetLabel() const;
+
+	/** Set the semantic label for this assembly */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API void SetLabel(FName InLabel);
 
 #if WITH_EDITOR
 	/** Gets the author of this assembly */
@@ -279,6 +291,10 @@ public:
 	/** User added metadata key/value pairs, which will be added as additional asset registry tags */
 	UPROPERTY(EditAnywhere, Category = "Instance Metadata")
 	TMap<FName, FString> InstanceMetadata;
+
+	/** Semantic label for identifying this assembly */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Default")
+	FName Label;
 
 	/** User-facing notes about this assembly asset */
 	UPROPERTY()

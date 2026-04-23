@@ -742,6 +742,10 @@ void SCineAssemblySchemaWindow::AddAssociatedAsset(const UClass* AssetClass)
 	NewAssetDesc.AssetName.Template = DefaultName;
 	NewAssetDesc.AssetID = FGuid::NewGuid();
 
+	const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(AssetClass);
+	const FText DisplayName = AssetDefinition ? AssetDefinition->GetAssetDisplayName() : AssetClass->GetDisplayNameText();
+	NewAssetDesc.Label = SchemaToConfigure->MakeUniqueAssetLabel(DisplayName.ToString());
+
 	SchemaToConfigure->TemplateSequence->Modify();
 	SchemaToConfigure->TemplateSequence->AssociatedAssets.Add(NewAssetDesc);
 	TreeView->Reinitialize();

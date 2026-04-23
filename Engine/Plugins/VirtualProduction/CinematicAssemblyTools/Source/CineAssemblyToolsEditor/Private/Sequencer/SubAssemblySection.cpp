@@ -38,28 +38,45 @@ TSharedRef<SWidget> FSubAssemblySection::GenerateSectionWidget()
 	const FMargin SectionTextPadding = (MovieSceneSubAssemblySection->IsCinematicShotSection()) ? FMargin(0.0f, 12.0f, 0.0f, 0.0f) : FMargin(0.0f, 2.0f, 0.0f, 0.0f);
 	const FMargin OriginTextPadding = (MovieSceneSubAssemblySection->IsCinematicShotSection()) ? FMargin(0.0f, 15.0f, 0.0f, 0.0f) : FMargin(0.0f, 5.0f, 0.0f, 0.0f);
 
-	return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Top)
-		.Padding(SectionTextPadding)
+	return SNew(SVerticalBox)
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
 		[
-			// TODO: Validate that the tokenized text could possibly be a valid asset name
-			SAssignNew(EditableTextBlock, SNamingTokensEditableTextBox)
-				.SupportInlineEdit(true)
-				.ShouldEvaluateTokens(false)
-				.DisplayTokenIcon(false)
-				.DisplayBorderImage(false)
-				.Text(this, &FSubAssemblySection::GetSectionText)
-				.OnTextCommitted(this, &FSubAssemblySection::SetSectionText)
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Top)
+			.Padding(SectionTextPadding)
+			[
+				// TODO: Validate that the tokenized text could possibly be a valid asset name
+				SAssignNew(EditableTextBlock, SNamingTokensEditableTextBox)
+					.SupportInlineEdit(true)
+					.ShouldEvaluateTokens(false)
+					.DisplayTokenIcon(false)
+					.DisplayBorderImage(false)
+					.Text(this, &FSubAssemblySection::GetSectionText)
+					.OnTextCommitted(this, &FSubAssemblySection::SetSectionText)
+			]
+
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.Padding(OriginTextPadding)
+			[
+				SNew(STextBlock)
+					.Text(this, &FSubAssemblySection::GetOriginText)
+					.Font(FCoreStyle::GetDefaultFontStyle("Italic", 10))
+			]
 		]
 
-		+ SHorizontalBox::Slot()
-		.FillWidth(1.0f)
-		.Padding(OriginTextPadding)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(FMargin(8.0f, 2.0f, 0.0f, 0.0f))
 		[
 			SNew(STextBlock)
-				.Text(this, &FSubAssemblySection::GetOriginText)
+				.Text(this, &FSubAssemblySection::GetLabelText)
+				.Visibility(this, &FSubAssemblySection::GetLabelVisibility)
 				.Font(FCoreStyle::GetDefaultFontStyle("Italic", 10))
 		];
 }
@@ -140,6 +157,22 @@ FText FSubAssemblySection::GetOriginText() const
 
 	// The origin text of a reference section simply indicates to the user that the sequence is a reference
 	return LOCTEXT("ReferenceText", "Reference");
+}
+
+FText FSubAssemblySection::GetLabelText() const
+{
+	// Labels are only meaningful for template sections (reference sections reuse an existing sequence).
+	if (MovieSceneSubAssemblySection && MovieSceneSubAssemblySection->IsTemplateSection() && !MovieSceneSubAssemblySection->Label.IsNone())
+	{
+		return FText::Format(LOCTEXT("LabelText", "[{0}]"), FText::FromName(MovieSceneSubAssemblySection->Label));
+	}
+	return FText::GetEmpty();
+}
+
+EVisibility FSubAssemblySection::GetLabelVisibility() const
+{
+	const bool bHasTemplateLabel = MovieSceneSubAssemblySection && MovieSceneSubAssemblySection->IsTemplateSection() && !MovieSceneSubAssemblySection->Label.IsNone();
+	return bHasTemplateLabel ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 void FSubAssemblySection::CustomizePropertiesDetailsView(TSharedRef<IDetailsView> DetailsView, const FSequencerSectionPropertyDetailsViewCustomizationParams& InParams) const

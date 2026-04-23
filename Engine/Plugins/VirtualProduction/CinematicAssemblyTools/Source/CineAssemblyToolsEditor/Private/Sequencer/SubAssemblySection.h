@@ -38,6 +38,12 @@ private:
 	/** If this is a template section, return the name of the template object. Otherwise, return text indicating that this is a reference section. */
 	FText GetOriginText() const;
 
+	/** Returns the section's label wrapped in square brackets for display, or empty text if no label is set */
+	FText GetLabelText() const;
+
+	/** Visibility for the label line (hidden when no label is set) */
+	EVisibility GetLabelVisibility() const;
+
 private:
 	/** MovieSceneSubAssemblySection handled by this sequencer section */
 	UMovieSceneSubAssemblySection* MovieSceneSubAssemblySection;

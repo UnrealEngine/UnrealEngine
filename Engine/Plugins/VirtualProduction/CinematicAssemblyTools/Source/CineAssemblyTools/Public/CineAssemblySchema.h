@@ -128,6 +128,18 @@ public:
 	/** Iterates over each metadata desc in AssemblyMetadata and AssemblyPropertyMetadata */
 	CINEASSEMBLYTOOLS_API void ForEachMetadataDesc(TFunctionRef<bool(const FAssemblyMetadataDesc&)> Visitor) const;
 
+	/**
+	 * Returns a unique Label of the form "{BaseName}{N}" for a new SubAssembly template section in this schema's TemplateSequence.
+	 * Uniqueness is enforced against existing UMovieSceneSubAssemblySection labels in this schema's TemplateSequence.
+	 */
+	CINEASSEMBLYTOOLS_API FName MakeUniqueAssemblyLabel(const FString& BaseName) const;
+
+	/**
+	 * Returns a unique Label of the form "{BaseName}{N}" for a new Associated Asset in this schema's TemplateSequence.
+	 * Uniqueness is enforced against existing Associated Asset labels in this schema's TemplateSequence.
+	 */
+	CINEASSEMBLYTOOLS_API FName MakeUniqueAssetLabel(const FString& BaseName) const;
+
 public:
 	/** The schema name, which will be used by assemblies made from this schema as their "assembly type" */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Default")

@@ -560,6 +560,9 @@ void UCineAssembly::ConvertSubAssemblyTracks()
 					NewSubAssembly->AssemblyName.Template = SubAssemblySection->GetSequenceName().ToString();
 					NewSubAssembly->PathRelativeToParent.Template = SubAssemblySection->GetSequencePath();
 
+					// Carry the semantic label from the section to the SubAssembly
+					NewSubAssembly->Label = SubAssemblySection->Label;
+
 					if (!Algo::ContainsBy(DefaultFolderNames, NewSubAssembly->PathRelativeToParent.Template, &FTemplateString::Template))
 					{
 						DefaultFolderNames.Add(NewSubAssembly->PathRelativeToParent);
@@ -800,6 +803,17 @@ TSoftObjectPtr<UCineAssembly> UCineAssembly::GetParentAssembly()
 void UCineAssembly::SetParentAssembly(TSoftObjectPtr<UCineAssembly> InParent)
 {
 	ParentAssembly = InParent.ToSoftObjectPath();
+}
+
+FName UCineAssembly::GetLabel() const
+{
+	return Label;
+}
+
+void UCineAssembly::SetLabel(FName InLabel)
+{
+	Modify();
+	Label = InLabel;
 }
 
 #if WITH_EDITOR
