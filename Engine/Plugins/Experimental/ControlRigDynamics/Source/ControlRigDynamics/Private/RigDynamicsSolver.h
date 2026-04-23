@@ -42,6 +42,7 @@ public:
 		const FRigDynamicsSolverComponent& SolverComponent,
 		const AActor*                      OwningActorPtr,
 		const float                        DeltaTimeOverride,
+		const float                        SimulationSpaceDeltaTimeOverride,
 		const float                        Alpha,
 		const bool                         bTrackVelocitiesDuringPassThrough);
 

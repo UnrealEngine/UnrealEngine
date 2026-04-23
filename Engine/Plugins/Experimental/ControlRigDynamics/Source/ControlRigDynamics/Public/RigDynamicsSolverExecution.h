@@ -89,6 +89,13 @@ struct FRigUnit_StepDynamicsSolver : public FRigUnit_DynamicsBaseMutable
 	UPROPERTY(meta = (Input, Units = "Seconds"))
 	float DeltaTimeOverride = 0.0f;
 
+	// If this is zero, then the simulation delta time will be used for evaluating movement of the
+	// simulation space. If this is positive then it will override. This may be needed if the
+	// component movement is being done in parallel, in which case you might need to pass in the
+	// previous time delta here.
+	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Seconds"))
+	float SimulationSpaceDeltaTimeOverride = 0.0f;
+
 	// How much of the simulation is combined with the input bone. This currently happens in
 	// component space. When alpha <= zero, the simulation is bypassed entirely (pass-through).
 	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
