@@ -560,6 +560,12 @@ void UCineAssembly::ConvertSubAssemblyTracks()
 					NewSubAssembly->AssemblyName.Template = SubAssemblySection->GetSequenceName().ToString();
 					NewSubAssembly->PathRelativeToParent.Template = SubAssemblySection->GetSequencePath();
 
+					// Apply section metadata overrides before name token resolution so tokens like {cat:shotNum} resolve correctly
+					if (!SubAssemblySection->MetadataOverrides.IsEmpty())
+					{
+						NewSubAssembly->ApplyMetadata(SubAssemblySection->MetadataOverrides);
+					}
+
 					// Carry the semantic label from the section to the SubAssembly
 					NewSubAssembly->Label = SubAssemblySection->Label;
 
