@@ -604,14 +604,11 @@ void FEdModeLandscape::Enter()
 	// It is cleared on exit so update here even if LandscapeInfo hasn't changed
 	UpdateTargetList();
 
-	FName ToolkitPalette = NAME_None;
-
 	// Initialize current tool prior to creating the landscape toolkit in case it has a dependency on it
 	if (LandscapeList.Num() == 0)
 	{
 		SetCurrentToolMode(Mode::Manage, /*bRestoreCurrentTool =*/false);
 		SetCurrentTool(Tool::NewLandscape);
-		ToolkitPalette = Mode::Manage;
 	}
 	else
 	{
@@ -622,12 +619,10 @@ void FEdModeLandscape::Enter()
 		{
 			SetCurrentToolMode(Mode::Sculpt, /*bRestoreCurrentTool =*/false);
 			SetCurrentTool(Tool::Sculpt);
-			ToolkitPalette = Mode::Sculpt;
 		}
 		else
 		{
 			SetCurrentTool(CurrentToolMode->CurrentToolName);
-			ToolkitPalette = CurrentToolMode->ToolModeName;
 		}
 	}
 
@@ -636,7 +631,7 @@ void FEdModeLandscape::Enter()
 	{
 		Toolkit = MakeShareable(new FLandscapeToolKit);
 		Toolkit->Init(Owner->GetToolkitHost());
-		Toolkit->SetCurrentPalette(ToolkitPalette);
+		Toolkit->SetCurrentPalette(CurrentToolMode->ToolModeName);
 	}
 
 	// Force real-time viewports.  We'll back up the current viewport state so we can restore it when the
@@ -2186,40 +2181,73 @@ void FEdModeLandscape::SetCurrentToolMode(const FName ToolModeName, const bool b
 
 void FEdModeLandscape::SetCurrentTool(const FName InToolName, const FName InTargetLayerName)
 {
-	// Several tools have identically named versions for sculpting and painting, find the tool compatible with the current edit mode
-	TUniquePtr<FLandscapeTool>* NewToolPtr = Algo::FindByPredicate(LandscapeTools, [this, &InToolName](TUniquePtr<FLandscapeTool>& ToolPtr)
-		{
-			FLandscapeTool* Tool = ToolPtr.Get();
-			return Tool && (Tool->GetToolName() == InToolName) && CurrentToolMode->ValidTools.Contains(Tool->GetToolName());
-		});
+	check(CurrentToolMode != nullptr);
 
 	FLandscapeTool* NewTool = nullptr;
 
-	// Continue if we found a valid tool for the current mode
-	if (NewToolPtr)
+	// Several tools have identically named versions for sculpting and painting, find the tool compatible with the current edit mode
+	FLandscapeTool* BestTool = nullptr;
+	FLandscapeTool* BackupTool = nullptr;
+	for (TUniquePtr<FLandscapeTool>& CandidateTool : LandscapeTools)
 	{
-		NewTool = NewToolPtr->Get();
+		if (CandidateTool->GetToolName() == InToolName)
+		{
+			ELandscapeToolTargetTypeFlags CandidateToolTargetTypes = UE::Landscape::GetLandscapeToolTargetTypeAsFlags(CandidateTool->GetSupportedTargetType());
+			if (CurrentToolMode->SupportedTargetTypes == ELandscapeToolTargetTypeFlags::None)
+			{
+				if (CandidateToolTargetTypes == ELandscapeToolTargetTypeFlags::None)
+				{
+					BestTool = CandidateTool.Get();
+					break;
+				}
+			}  
+			else if ((CandidateToolTargetTypes == ELandscapeToolTargetTypeFlags::None) || EnumHasAnyFlags(CandidateToolTargetTypes, CurrentToolMode->SupportedTargetTypes))
+			{
+				BestTool = CandidateTool.Get();
+				break;
+			}
+			// We've found a tool with the right name but not with the right tool mode : it may not the best tool, but it'll serve as a backup if we don't find anything better
+			if (BackupTool == nullptr)
+			{
+				BackupTool = CandidateTool.Get();
+			}
+		}
+	}
+
+
+	// If a best tool was found, that's because we've found a valid tool for the current mode so we just need to change it
+	if (BestTool)
+	{
+		NewTool = BestTool;
 	}
 	else
 	{
+		// Otherwise, we'll need to change the current tool mode first and then change the tool
+
+		checkf((BackupTool != nullptr), TEXT("Tool '%s' not found in any tool mode, please check the name is correct!"), *InToolName.ToString());
+
 		// Find the tool in another mode and switch tool modes
 		FLandscapeToolMode* BackupToolMode = LandscapeToolModes.FindByPredicate([&InToolName](const FLandscapeToolMode& ToolMode)
 			{
 				return ToolMode.ValidTools.Contains(InToolName);
 			});
 
-		const bool bFoundBackupTool = BackupToolMode != nullptr;
-		checkf(bFoundBackupTool, TEXT("Tool '%s' not found in any tool mode, please check name is correct!"), *InToolName.ToString());
+		checkf((BackupToolMode != nullptr), TEXT("Tool '%s' not found in any tool mode, check it's in the list of valid tools of at least one tool mode!"), *InToolName.ToString());
+		check(CurrentToolMode != BackupToolMode);
 	
-		// Activate the backup tool mode. If a backup tool is not found, RestoreCurrentTool will select the first valid tool 
-		SetCurrentToolMode(BackupToolMode->ToolModeName, /*bRestoreCurrentTool =*/!bFoundBackupTool);
-		if (bFoundBackupTool)
-		{
-			SetCurrentTool(InToolName, InTargetLayerName);
-		}
+		// Activate the backup tool mode and tool
+		SetCurrentToolMode(BackupToolMode->ToolModeName, /*bRestoreCurrentTool =*/false);
+		SetCurrentTool(InToolName, InTargetLayerName);
+
+		// prevent re-entrance 
 		return;
 	}
 	check(NewTool != nullptr);
+
+	if (NewTool == CurrentTool)
+	{
+		return;
+	}
 
 	// Save current tool name before changing
 	LastActiveToolName = CurrentTool ? CurrentTool->GetToolName() : UE::Landscape::Editor::Private::Tool::Sculpt;
