@@ -761,6 +761,13 @@ struct FMassFragmentRequirements
 	TConstArrayView<FMassFragmentRequirementDescription> GetLinkedEntityFragmentRequirements() const;
 
 	/**
+	 * Returns a 64-bit OR-folded signature of the RequiredAll composition bitsets.
+	 * Used as a fast conservative pre-filter: if (ArchSig & QuerySig) != QuerySig,
+	 * the archetype is guaranteed to NOT match. Lazily computed and cached.
+	 */
+	MASSENTITY_API uint64 GetCompositionSignature() const;
+
+	/**
 	 * Note that DoesArchetypeMatchRequirements functions do not check sparse elements. Sparse elements are not
 	 * a part of immutable composition of a given archetype and can change at runtime, and as such cannot be used
 	 * for filtering archetypes when the results of that filtering get cached (like in FMassEntityQuery)
@@ -857,16 +864,26 @@ private:
 	mutable uint16 bPropertiesCached : 1 = false;
 	mutable uint16 bHasPositiveRequirements : 1 = false;
 	mutable uint16 bHasNegativeRequirements : 1 = false;
-	/** 
-	 * Indicates that the requirements specify only optional elements, which means any composition having any one of 
-	 * the optional elements will be accepted. Note that RequiredNone* requirements are handled separately and if specified 
+	/**
+	 * Indicates that the requirements specify only optional elements, which means any composition having any one of
+	 * the optional elements will be accepted. Note that RequiredNone* requirements are handled separately and if specified
 	 * still need to be satisfied.
 	 */
 	mutable uint16 bHasOptionalRequirements : 1 = false;
 	mutable uint16 bHasSparseRequirements : 1 = false;
-	
+	mutable uint16 bSignatureDirty : 1 = true;
+
 	uint16 bInitialized : 1 = false;
 	uint16 IncrementalChangesCount = 0;
+
+	/**
+	 * OR-folded 64-bit signature of RequiredAll composition for fast archetype rejection.
+	 * Lazily computed behind bSignatureDirty. Thread-safety follows the same single-writer
+	 * assumption as bPropertiesCached: FMassFragmentRequirements instances are expected to be
+	 * constructed and mutated on a single thread before they're shared for read-only querying.
+	 * Concurrent first-read from multiple threads while bSignatureDirty is true is not safe.
+	 */
+	mutable uint64 CompositionSignature = 0;
 
 	bool bRequiresGameThreadExecution = false;
 
@@ -1228,9 +1245,10 @@ inline bool FMassFragmentRequirements::DoesRequireGameThreadExecution() const
 }
 
 inline void FMassFragmentRequirements::IncrementChangeCounter()
-{ 
-	++IncrementalChangesCount; 
+{
+	++IncrementalChangesCount;
 	bPropertiesCached = false;
+	bSignatureDirty = true;
 }
 
 inline void FMassFragmentRequirements::ConsumeIncrementalChangesCount()

@@ -2430,6 +2430,13 @@ FMassEntityHandle FMassEntityManager::CreateEntityIndexHandle(const int32 Entity
 
 void FMassEntityManager::GetMatchingArchetypes(const FMassFragmentRequirements& Requirements, TArray<FMassArchetypeHandle>& OutValidArchetypes, const uint32 FromArchetypeDataVersion) const
 {
+	const uint64 QuerySig = Requirements.GetCompositionSignature();
+	// QuerySig == 0 means no RequiredAll* bitset has any bits set (e.g. default-constructed
+	// requirements, or a query that specifies only RequiredAny*/RequiredNone*/RequiredOptional*/
+	// sparse/linked/indirect requirements). In that case the prefilter would unconditionally pass,
+	// so we skip it per-archetype.
+	const bool bUsePrefilter = (QuerySig != 0);
+
 	for (int32 ArchetypeIndex = FromArchetypeDataVersion; ArchetypeIndex < AllArchetypes.Num(); ++ArchetypeIndex)
 	{
 		checkf(AllArchetypes[ArchetypeIndex].IsValid(), TEXT("We never expect to get any invalid shared ptrs in AllArchetypes"));
@@ -2439,6 +2446,14 @@ void FMassEntityManager::GetMatchingArchetypes(const FMassFragmentRequirements& 
 		// Only return archetypes with a newer created version than the specified version, this is for incremental query updates
 		ensureMsgf(Archetype.GetCreatedArchetypeDataVersion() > FromArchetypeDataVersion
 			, TEXT("There's a stron assumption that archetype's data version corresponds to its index in AllArchetypes"));
+
+		// Fast rejection via OR-folded composition signature. If any required bit in the folded
+		// signature is missing from the archetype's signature, the full bitset match cannot succeed.
+		// This is conservative: false positives (passing) are OK, false negatives (rejecting) are not.
+		if (bUsePrefilter && (Archetype.GetCompositionSignature() & QuerySig) != QuerySig)
+		{
+			continue;
+		}
 
 		if (Requirements.DoesArchetypeMatchRequirements(Archetype.GetCompositionDescriptor()))
 		{

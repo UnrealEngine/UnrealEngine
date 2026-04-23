@@ -358,6 +358,9 @@ private:
 	// One-stop-shop variable describing composition of entities hosted by the archetype
 	FMassElementBitSet CompositionBitSet;
 	mutable FMassElementBitSet CachedSparseElementsBitSet;
+
+	/** OR-folded 64-bit signature of CompositionBitSet for fast pre-filtering in query matching. */
+	uint64 CompositionSignature = 0;
 	
 	// Pre-created default chunk fragment templates
 	TArray<FInstancedStruct> ChunkFragmentsTemplate;
@@ -448,6 +451,10 @@ public:
 		return FragmentConfigs;
 	}
 	const FMassElementBitSet& GetCompositionBitSet() const;
+	FORCEINLINE uint64 GetCompositionSignature() const
+	{
+		return CompositionSignature;
+	}
 	FMassArchetypeCompositionDescriptor GetCompositionDescriptor() const;
 
 #if UE_MASS_TRACE_ENABLED

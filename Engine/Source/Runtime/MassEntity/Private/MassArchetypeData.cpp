@@ -235,6 +235,7 @@ void FMassArchetypeData::Initialize(const FMassEntityManager& EntityManager, con
 	SparseElementsStorage = &InSparseElementsStorage;
 
 	CompositionBitSet = InCompositionBitSet;
+	CompositionSignature = CompositionBitSet.ComputeFoldedSignature();
 
 	ConfigureFragments(EntityManager);
 
@@ -274,6 +275,7 @@ void FMassArchetypeData::InitializeWithSimilar(const FMassEntityManager& EntityM
 	SparseElementsStorage = &InSparseElementsStorage;
 
 	CompositionBitSet = MoveTemp(InCompositionBitSet);
+	CompositionSignature = CompositionBitSet.ComputeFoldedSignature();
 	if (CompositionBitSet.Get<FMassFragmentBitSet>() != BaseArchetype.CompositionBitSet.Get<FMassFragmentBitSet>())
 	{
 		ConfigureFragments(EntityManager);

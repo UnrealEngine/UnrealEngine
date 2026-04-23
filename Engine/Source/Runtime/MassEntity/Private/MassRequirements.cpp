@@ -6,6 +6,7 @@
 #include "MassTypeManager.h"
 #include "MassEntityManager.h"
 #include "Misc/OutputDeviceNull.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassRequirements)
 
@@ -144,6 +145,7 @@ FMassFragmentRequirements& FMassFragmentRequirements::ClearTagRequirements(const
 	RequiredNoneTags.Remove(TagsToRemoveBitSet);
 	RequiredOptionalTags.Remove(TagsToRemoveBitSet);
 
+	IncrementChangeCounter();
 	return *this;
 }
 
@@ -263,6 +265,28 @@ bool FMassFragmentRequirements::DoesMatchAnyOptionals(const FMassElementBitSet& 
 		&& ArchetypeCompositionBitSet.HasAny(RequiredOptionalFragments | RequiredOptionalTags | RequiredOptionalChunkFragments | RequiredOptionalSharedFragments | RequiredOptionalConstSharedFragments);
 }
 
+uint64 FMassFragmentRequirements::GetCompositionSignature() const
+{
+	if (bSignatureDirty)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Mass_ComputeRequirementSignature);
+
+		// Only RequiredAll* participates in the signature. Including RequiredAny* would cause
+		// false negatives (any-of semantics mean a match needs only one bit from the set, not all),
+		// and RequiredNone* is irrelevant to fast-rejection (we prefilter on what must be present).
+		// OR-fold is linear - fold(A | B) == fold(A) | fold(B) - so we fold each source bitset
+		// separately and OR the 64-bit results, which avoids allocating intermediate merged bitsets.
+		CompositionSignature =
+			  RequiredAllFragments.ComputeFoldedSignature()
+			| RequiredAllTags.ComputeFoldedSignature()
+			| RequiredAllChunkFragments.ComputeFoldedSignature()
+			| RequiredAllSharedFragments.ComputeFoldedSignature()
+			| RequiredAllConstSharedFragments.ComputeFoldedSignature();
+		bSignatureDirty = false;
+	}
+	return CompositionSignature;
+}
+
 bool FMassFragmentRequirements::DoesArchetypeMatchRequirements(const FMassArchetypeHandle& ArchetypeHandle) const
 {
 	check(ArchetypeHandle.IsValid());
@@ -353,6 +377,8 @@ void FMassFragmentRequirements::Reset()
 	IncrementalChangesCount = 0;
 
 	bPropertiesCached = false;
+	bSignatureDirty = true;
+	CompositionSignature = 0;
 
 	// note that we're not resetting bInitialized nor CachedEntityManager, on purpose
 	// the point of this function is to just reset the contents while still being able
