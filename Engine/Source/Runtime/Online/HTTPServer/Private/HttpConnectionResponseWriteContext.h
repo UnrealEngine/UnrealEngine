@@ -100,4 +100,6 @@ private:
 	int32 HeaderBytesWritten = 0;
 	/** The total number of body bytes written */
 	int32 BodyBytesWritten = 0;
+	/** For streaming responses, defer sending headers until first chunk arrives */
+	bool bStreamingHeadersPending = false;
 };

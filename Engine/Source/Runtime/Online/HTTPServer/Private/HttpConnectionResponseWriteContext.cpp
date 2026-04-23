@@ -23,6 +23,7 @@ void FHttpConnectionResponseWriteContext::ResetContext(TUniquePtr<FHttpServerRes
 	HeaderBytesWritten = 0;
 	BodyBytesWritten = 0;
 	HeaderBytes.Empty();
+	bStreamingHeadersPending = false;
 
 	if (Response)
 	{
@@ -33,14 +34,12 @@ void FHttpConnectionResponseWriteContext::ResetContext(TUniquePtr<FHttpServerRes
 			// Affix Content-Length Header
 			TArray<FString> ContentLengthValue = { FString::FromInt(Response->Body.Num()) };
 			Response->Headers.Add(UE_HTTP_SERVER_HEADER_KEYS_CONTENT_LENGTH, MoveTemp(ContentLengthValue));
-		}
-
-		const bool bWriteHeaders = !EnumHasAnyFlags(Response->Flags, EHttpServerResponseFlags::SkipHeaderWrite);
-
-		if (bWriteHeaders)
-		{
-			// Serialize Headers
 			HeaderBytes.Append(SerializeHeadersUtf8(Response->HttpVersion, Response->Code, Response->Headers));
+		}
+		else
+		{
+			// For streaming responses, defer headers until first chunk arrives to avoid premature connection closure
+			bStreamingHeadersPending = true;
 		}
 	}
 }
@@ -51,6 +50,32 @@ EHttpConnectionContextState FHttpConnectionResponseWriteContext::WriteStream(flo
 
 	int32 BytesWritten = 0;
 
+	// -----------------------------------------------------------------------
+	// Streaming body: defer headers until first chunk, then send deferred headers
+	// -----------------------------------------------------------------------
+	if (bStreamingHeadersPending && Response->StreamingBodyQueue.IsValid())
+	{
+		TArray<uint8> Chunk;
+		if (Response->StreamingBodyQueue->Dequeue(Chunk))
+		{
+			// First chunk arrived - serialize and send headers now
+			HeaderBytes.Append(SerializeHeadersUtf8(Response->HttpVersion, Response->Code, Response->Headers));
+			bStreamingHeadersPending = false;
+			Response->Body.Append(Chunk);
+		}
+	}
+	else if (IsWriteHeaderComplete() && Response->StreamingBodyQueue.IsValid())
+	{
+		TArray<uint8> Chunk;
+		while (Response->StreamingBodyQueue->Dequeue(Chunk))
+		{
+			Response->Body.Append(Chunk);
+		}
+	}
+
+	// -----------------------------------------------------------------------
+	// Write headers
+	// -----------------------------------------------------------------------
 	if (!IsWriteHeaderComplete())
 	{
 		const uint8* DataOffset = HeaderBytes.GetData() + HeaderBytesWritten;
@@ -63,13 +88,18 @@ EHttpConnectionContextState FHttpConnectionResponseWriteContext::WriteStream(flo
 		HeaderBytesWritten += BytesWritten;
 	}
 
-	// If streaming queue is set, pull available chunks into Body before writing
-	if (IsWriteHeaderComplete() && Response->StreamingBodyQueue.IsValid())
+	// -----------------------------------------------------------------------
+	// Handle idle timeout for streaming responses
+	// -----------------------------------------------------------------------
+	if (!bStreamingHeadersPending && IsWriteHeaderComplete() && Response->StreamingBodyQueue.IsValid())
 	{
-		TArray<uint8> Chunk;
-		while (Response->StreamingBodyQueue->Dequeue(Chunk))
+		// While waiting for the next chunk the queue will be empty and WriteBytes won't fire,
+		// causing ElapsedIdleTime to accumulate and prematurely trigger the write-idle timeout.
+		// This is not truly idle — we are mid-stream waiting for the producer — so keep the
+		// timer from expiring by resetting it each tick as long as streaming is still in progress.
+		if (!Response->StreamingBodyComplete.IsValid() || !Response->StreamingBodyComplete->Load(EMemoryOrder::Relaxed))
 		{
-			Response->Body.Append(Chunk);
+			ElapsedIdleTime = 0.0f;
 		}
 	}
 
@@ -92,6 +122,19 @@ EHttpConnectionContextState FHttpConnectionResponseWriteContext::WriteStream(flo
 			(!Response->StreamingBodyComplete.IsValid() || !Response->StreamingBodyComplete->Load(EMemoryOrder::Relaxed)))
 		{
 			return EHttpConnectionContextState::Continue;
+		}
+		// Complete flag is set — do one final drain to catch any chunks enqueued just before the flag was stored
+		if (Response->StreamingBodyQueue.IsValid())
+		{
+			TArray<uint8> Chunk;
+			while (Response->StreamingBodyQueue->Dequeue(Chunk))
+			{
+				Response->Body.Append(Chunk);
+			}
+			if (!IsWriteBodyComplete())
+			{
+				return EHttpConnectionContextState::Continue;
+			}
 		}
 		ensure(BodyBytesWritten+HeaderBytesWritten == HeaderBytes.Num()+Response->Body.Num());
 		return EHttpConnectionContextState::Done;
@@ -131,6 +174,10 @@ bool FHttpConnectionResponseWriteContext::WriteBytes(const uint8* Bytes, int32 B
 
 bool FHttpConnectionResponseWriteContext::IsWriteHeaderComplete() const
 {
+	if (bStreamingHeadersPending)
+	{
+		return false;
+	}
 	return HeaderBytesWritten >= HeaderBytes.Num();
 }
 
@@ -162,4 +209,3 @@ TArray<uint8> FHttpConnectionResponseWriteContext::SerializeHeadersUtf8(HttpVers
 	HeaderRawBytes.Append(HeaderUtf8Bytes, HeaderUtf8.Length());
 	return HeaderRawBytes;
 }
-

@@ -6,6 +6,8 @@ public class WebTestsServerCpp : ModuleRules
 {
 	public WebTestsServerCpp(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bUseUnity = false;
+
 		PublicIncludePathModuleNames.Add("Launch");
 
 		PrivateDependencyModuleNames.AddRange(

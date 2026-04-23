@@ -4,6 +4,7 @@
 #include "Containers/Ticker.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/PlatformProcess.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/ScopeLock.h"
 #include "HttpServerModule.h"
@@ -37,10 +38,7 @@ void FlushDeferredResponses()
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Entry point
-// ---------------------------------------------------------------------------
-INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
+int32 RunWebTestsServer(int32 ArgC, TCHAR** ArgV)
 {
 	FTaskTagScope Scope(ETaskTag::EGameThread);
 	ON_SCOPE_EXIT
@@ -56,6 +54,9 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	{
 		return Ret;
 	}
+
+	// Bind to 0.0.0.0 so remote test devices can reach the server via LAN IP
+	GConfig->SetString(TEXT("HTTPServer.Listeners"), TEXT("DefaultBindAddress"), TEXT("any"), GEngineIni);
 
 	StartHttpServer(8000);
 	StartWebSocketServer(8001);
@@ -73,3 +74,10 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	return 0;
 }
+
+#if !PLATFORM_MAC
+INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
+{
+	return RunWebTestsServer(ArgC, ArgV);
+}
+#endif
