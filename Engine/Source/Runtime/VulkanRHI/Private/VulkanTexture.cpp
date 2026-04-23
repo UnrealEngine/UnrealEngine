@@ -171,6 +171,7 @@ static VkImageLayout GetInitialLayoutFromRHIAccess(ERHIAccess RHIAccess, bool bI
 	{
 	case ERHIAccess::Unknown:	return VK_IMAGE_LAYOUT_UNDEFINED;
 	case ERHIAccess::Discard:	return VK_IMAGE_LAYOUT_UNDEFINED;
+	case ERHIAccess::CPURead:	return VK_IMAGE_LAYOUT_UNDEFINED;
 	case ERHIAccess::CopySrc:	return VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
 	case ERHIAccess::CopyDest:	return VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
 	case ERHIAccess::ShadingRateSource:	return ChooseVRSLayout();
