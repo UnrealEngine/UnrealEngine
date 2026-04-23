@@ -394,6 +394,10 @@ UAnimSequence* BakeAnimation(
 	UAnimSequence* OutAnim = NewObject<UAnimSequence>(Outer, *AnimAssetName, RF_Public);
 	OutAnim->SetSkeleton(TargetMesh->GetSkeleton());
 	OutAnim->SetPreviewMesh(TargetMesh);
+	// Set the retarget source to the target mesh so the runtime knows the bone transforms
+	// were authored for this specific mesh's bone positions, not the skeleton ref pose.
+	OutAnim->RetargetSource = NAME_None;
+	OutAnim->SetRetargetSourceAsset(TargetMesh);
 
 	IAnimationDataController& Controller = OutAnim->GetController();
 	Controller.OpenBracket(NSLOCTEXT("MetaHumanCrowdEditorUtilities", "BakeAnim", "Bake Animation"));
@@ -472,19 +476,96 @@ UAnimSequence* MergeAnimations(
 	TMap<FName, TArray<FVector>> PositionKeys;
 	TMap<FName, TArray<FQuat>> RotationKeys;
 	TMap<FName, TArray<FVector>> ScaleKeys;
-	TSet<FName> FaceBoneNames;
+
+	// Body tracks are written first. Face tracks (below) write second and overwrite the body
+	// values for any shared bone. When FaceRootBoneName is set, the face track list is filtered
+	// to just that bone and its descendants, limiting which shared bones get overwritten. When
+	// FaceRootBoneName is NAME_None, ALL face tracks overwrite their body-track counterparts.
+	if (BodyAnim)
+	{
+		IAnimationDataModel* BodyModel = BodyAnim->GetDataModelInterface().GetInterface();
+		const int32 BodyNumFrames = BodyAnim->GetNumberOfSampledKeys();
+		const USkeleton* BodySkeleton = BodyAnim->GetSkeleton();
+
+		if (BodyNumFrames <= 0)
+		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "MergeAnimations: BodyAnim '{BodyAnimName}' has no sampled keys - skipping body tracks.", BodyAnim->GetName());
+		}
+		else if (!BodyModel)
+		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "MergeAnimations: BodyAnim '{BodyAnimName}' has no data model - skipping body tracks", BodyAnim->GetName());
+		}
+		else if (!BodySkeleton)
+		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "MergeAnimations: BodyAnim '{BodyAnimName}' has no skeleton - skipping body tracks", BodyAnim->GetName());
+		}
+		else
+		{
+			TArray<FName> BodyTrackNames;
+			BodyModel->GetBoneTrackNames(BodyTrackNames);
+
+			// If the body animation has a RetargetSourceAsset, its stored bone track data is
+			// encoded relative to that retarget source mesh's rest pose, not the skeleton's.
+			// Use it as the source rest reference so our change-of-basis matches what the
+			// runtime would do when evaluating the animation on the source skeleton.
+			const USkeletalMesh* BodyRetargetSourceMesh = BodyAnim->GetRetargetSourceAsset().LoadSynchronous();
+			const FReferenceSkeleton& SourceRefSkel = BodyRetargetSourceMesh
+				? BodyRetargetSourceMesh->GetRefSkeleton()
+				: BodySkeleton->GetReferenceSkeleton();
+			const FReferenceSkeleton& TargetRefSkel = TargetSkeleton->GetReferenceSkeleton();
+
+			for (const FName& BoneName : BodyTrackNames)
+			{
+				const int32 TargetBoneIdx = TargetRefSkel.FindBoneIndex(BoneName);
+				const int32 SourceBoneIdx = SourceRefSkel.FindBoneIndex(BoneName);
+
+				if (TargetBoneIdx == INDEX_NONE || SourceBoneIdx == INDEX_NONE)
+				{
+					continue;
+				}
+
+				TArray<FVector>& Positions = PositionKeys.Add(BoneName);
+				TArray<FQuat>& Rotations = RotationKeys.Add(BoneName);
+				TArray<FVector>& Scales = ScaleKeys.Add(BoneName);
+				Positions.Reserve(NumFrames);
+				Rotations.Reserve(NumFrames);
+				Scales.Reserve(NumFrames);
+
+				// Express the animated local transform as if it were authored on the target skeleton's rest pose.
+				// final = target_rest * (source_rest^-1 * anim_local).
+				const FTransform SourceRest = SourceRefSkel.GetRawRefBonePose()[SourceBoneIdx];
+				const FTransform TargetRest = TargetRefSkel.GetRawRefBonePose()[TargetBoneIdx];
+				const FTransform InvSourceRest = SourceRest.Inverse();
+
+				for (int32 Frame = 0; Frame < NumFrames; ++Frame)
+				{
+					const int32 BodyFrame = FMath::Min(Frame, BodyNumFrames - 1);
+					const FTransform LocalTransform = BodyModel->GetBoneTrackTransform(BoneName, FFrameNumber(BodyFrame));
+					const FTransform Rebased = TargetRest * (InvSourceRest * LocalTransform);
+
+					Positions.Add(Rebased.GetTranslation());
+					Rotations.Add(Rebased.GetRotation());
+					Scales.Add(Rebased.GetScale3D());
+				}
+			}
+		}
+	}
 
 	if (FaceAnim)
 	{
 		IAnimationDataModel* FaceModel = FaceAnim->GetDataModelInterface().GetInterface();
+		USkeleton* FaceSkeleton = FaceAnim->GetSkeleton();
 
 		if (!FaceModel)
 		{
 			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "MergeAnimations: FaceAnim '{FaceAnim}' has no data model - skipping face tracks", FaceAnim->GetName());
 		}
+		else if (!FaceSkeleton)
+		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "MergeAnimations: FaceAnim '{FaceAnim}' has no skeleton - skipping face tracks", FaceAnim->GetName());
+		}
 		else
 		{
-			// Use the non-deprecated API: GetBoneTrackNames() + GetBoneTrackTransform() per frame
 			TArray<FName> FaceTrackNames;
 			FaceModel->GetBoneTrackNames(FaceTrackNames);
 
@@ -493,7 +574,7 @@ UAnimSequence* MergeAnimations(
 			// (e.g. neck, spine) that the body animation should own.
 			if (FaceRootBoneName != NAME_None)
 			{
-				const FReferenceSkeleton& FaceRefSkel = FaceAnim->GetSkeleton()->GetReferenceSkeleton();
+				const FReferenceSkeleton& FaceRefSkel = FaceSkeleton->GetReferenceSkeleton();
 				const int32 FaceRootBoneIdx = FaceRefSkel.FindBoneIndex(FaceRootBoneName);
 
 				if (FaceRootBoneIdx != INDEX_NONE)
@@ -515,15 +596,25 @@ UAnimSequence* MergeAnimations(
 				}
 			}
 
+			// If the face animation has a RetargetSourceAsset, its stored bone track data is
+			// encoded relative to that retarget source mesh's rest pose, not the skeleton's.
+			// Use it as the source rest reference so our change-of-basis matches what the
+			// runtime would do when evaluating the animation on the source skeleton.
+			const USkeletalMesh* FaceRetargetSourceMesh = FaceAnim->GetRetargetSourceAsset().LoadSynchronous();
+			const FReferenceSkeleton& SourceRefSkel = FaceRetargetSourceMesh
+				? FaceRetargetSourceMesh->GetRefSkeleton()
+				: FaceSkeleton->GetReferenceSkeleton();
+			const FReferenceSkeleton& TargetRefSkel = TargetSkeleton->GetReferenceSkeleton();
+
 			for (const FName& BoneName : FaceTrackNames)
 			{
-				// Only write bones that exist in the merged target skeleton
-				if (TargetSkeleton->GetReferenceSkeleton().FindBoneIndex(BoneName) == INDEX_NONE)
+				const int32 TargetBoneIdx = TargetRefSkel.FindBoneIndex(BoneName);
+				const int32 SourceBoneIdx = SourceRefSkel.FindBoneIndex(BoneName);
+
+				if (TargetBoneIdx == INDEX_NONE || SourceBoneIdx == INDEX_NONE)
 				{
 					continue;
 				}
-
-				FaceBoneNames.Add(BoneName);
 
 				TArray<FVector>& Positions = PositionKeys.Add(BoneName);
 				TArray<FQuat>& Rotations = RotationKeys.Add(BoneName);
@@ -532,64 +623,18 @@ UAnimSequence* MergeAnimations(
 				Rotations.Reserve(NumFrames);
 				Scales.Reserve(NumFrames);
 
+				const FTransform SourceRest = SourceRefSkel.GetRawRefBonePose()[SourceBoneIdx];
+				const FTransform TargetRest = TargetRefSkel.GetRawRefBonePose()[TargetBoneIdx];
+				const FTransform InvSourceRest = SourceRest.Inverse();
+
 				for (int32 Frame = 0; Frame < NumFrames; ++Frame)
 				{
 					const FTransform LocalTransform = FaceModel->GetBoneTrackTransform(BoneName, FFrameNumber(Frame));
-					Positions.Add(LocalTransform.GetTranslation());
-					Rotations.Add(LocalTransform.GetRotation());
-					Scales.Add(LocalTransform.GetScale3D());
-				}
-			}
-		}
-	}
+					const FTransform Rebased = TargetRest * (InvSourceRest * LocalTransform);
 
-	// Sample body bone tracks from BodyAnim, skipping bones already covered by FaceAnim.
-	if (BodyAnim)
-	{
-		IAnimationDataModel* BodyModel = BodyAnim->GetDataModelInterface().GetInterface();
-		const int32 BodyNumFrames = BodyAnim->GetNumberOfSampledKeys();
-
-		if (BodyNumFrames <= 0)
-		{
-			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "MergeAnimations: BodyAnim '{BodyAnimName}' has no sampled keys - body tracks will be skipped.", BodyAnim->GetName());
-		}
-		else if (!BodyModel)
-		{
-			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "MergeAnimations: BodyAnim '{BodyAnimName}' has no data model - skipping body tracks", BodyAnim->GetName());
-		}
-		else
-		{
-			TArray<FName> BodyTrackNames;
-			BodyModel->GetBoneTrackNames(BodyTrackNames);
-
-			for (const FName& BoneName : BodyTrackNames)
-			{
-				// Face bone tracks win - skip body bones that already have a baked face track
-				if (FaceBoneNames.Contains(BoneName))
-				{
-					continue;
-				}
-
-				// Only write bones that exist in the merged target skeleton
-				if (TargetSkeleton->GetReferenceSkeleton().FindBoneIndex(BoneName) == INDEX_NONE)
-				{
-					continue;
-				}
-
-				TArray<FVector>& Positions = PositionKeys.Add(BoneName);
-				TArray<FQuat>&   Rotations = RotationKeys.Add(BoneName);
-				TArray<FVector>& Scales    = ScaleKeys.Add(BoneName);
-				Positions.Reserve(NumFrames);
-				Rotations.Reserve(NumFrames);
-				Scales.Reserve(NumFrames);
-
-				for (int32 Frame = 0; Frame < NumFrames; ++Frame)
-				{
-					const int32 BodyFrame = FMath::Min(Frame, BodyNumFrames - 1);
-					const FTransform LocalTransform = BodyModel->GetBoneTrackTransform(BoneName, FFrameNumber(BodyFrame));
-					Positions.Add(LocalTransform.GetTranslation());
-					Rotations.Add(LocalTransform.GetRotation());
-					Scales.Add(LocalTransform.GetScale3D());
+					Positions.Add(Rebased.GetTranslation());
+					Rotations.Add(Rebased.GetRotation());
+					Scales.Add(Rebased.GetScale3D());
 				}
 			}
 		}
