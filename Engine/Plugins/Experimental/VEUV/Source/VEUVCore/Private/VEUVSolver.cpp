@@ -629,9 +629,9 @@ static void SolveLLSLocal(
 				
 				// Bounds check
 				if ((ID.array() < 0).any() ||
-					ID.x() >= Grid.Config.VoxelCount.X ||
-					ID.y() >= Grid.Config.VoxelCount.Y ||
-					ID.z() >= Grid.Config.VoxelCount.Z)
+					ID.x() >= Grid.VoxelCount.X ||
+					ID.y() >= Grid.VoxelCount.Y ||
+					ID.z() >= Grid.VoxelCount.Z)
 				{
 					continue;
 				}
@@ -659,9 +659,9 @@ static void SolveLLSLocal(
 
 				// Bounds check
 				if ((NeighbourID.array() < 0).any() ||
-					NeighbourID.x() >= Grid.Config.VoxelCount.X ||
-					NeighbourID.y() >= Grid.Config.VoxelCount.Y ||
-					NeighbourID.z() >= Grid.Config.VoxelCount.Z)
+					NeighbourID.x() >= Grid.VoxelCount.X ||
+					NeighbourID.y() >= Grid.VoxelCount.Y ||
+					NeighbourID.z() >= Grid.VoxelCount.Z)
 				{
 					continue;
 				}
