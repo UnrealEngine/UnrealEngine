@@ -432,14 +432,8 @@ public:
 	};
 	
 	//Function to load an Anim Sequence into this section. It will automatically resize to the section size.
-	//Will return false if fails or is canceled	
+	//Will return false if fails or is canceled
 	UE_API virtual bool LoadAnimSequenceIntoThisSection(UAnimSequence* Sequence, const FFrameNumber& SequenceStart, UMovieScene* MovieScene, UObject* BoundObject, const FLoadAnimSequenceData& LoadData, EMovieSceneKeyInterpolation Interpolation);
-	
-	UE_DEPRECATED(5.6, "LoadAnimSequenceIntoThisSection without taking FLoadAnimSequenceData data is deprecated")
-	UE_API virtual bool LoadAnimSequenceIntoThisSection(UAnimSequence* Sequence, const FFrameNumber& SequenceStart, UMovieScene* MovieScene, UObject* BoundObject, bool bKeyReduce, float Tolerance, bool bResetControls, const FFrameNumber& InStartFrame, EMovieSceneKeyInterpolation InInterpolation);
-
-	UE_DEPRECATED(5.5, "LoadAnimSequenceIntoThisSection without taking FLoadAnimSequenceData data is deprecated")
-	UE_API virtual bool LoadAnimSequenceIntoThisSection(UAnimSequence* Sequence, UMovieScene* MovieScene, UObject* BoundObject, bool bKeyReduce, float Tolerance, bool bResetControls, FFrameNumber InStartFrame , EMovieSceneKeyInterpolation InInterpolation);
 #endif
 	
 	UE_API void FillControlNameMask(bool bValue);
@@ -448,60 +442,7 @@ public:
 
 	UE_API bool GetControlNameMask(const FName& Name) const;
 
-	UE_DEPRECATED(5.5, "Use GetControlNameMask")
-	const TArray<bool>& GetControlsMask() const
-	{
-		return ControlsMask;
-	}
-	
-	UE_DEPRECATED(5.5, "Use GetControlNameMask")
-	const TArray<bool>& GetControlsMask() 
-	{
-		if (ChannelProxy.IsValid() == false)
-		{
-			CacheChannelProxy();
-		}
-		return ControlsMask;
-	}
 
-	UE_DEPRECATED(5.5, "Use GetControlNameMask")
-	bool GetControlsMask(int32 Index)  
-	{
-		if (ChannelProxy.IsValid() == false)
-		{
-			CacheChannelProxy();
-		}
-		if (Index >= 0 && Index < ControlsMask.Num())
-		{
-			return ControlsMask[Index];
-		}
-		return false;
-	}
-
-	UE_DEPRECATED(5.5, "Use SetControlNameMask")
-	void SetControlsMask(const TArray<bool>& InMask)
-	{
-		ControlsMask = InMask;
-		ReconstructChannelProxy();
-	}
-
-	UE_DEPRECATED(5.5, "Use SetControlNameMask")
-	void SetControlsMask(int32 Index, bool Val)
-	{
-		if (Index >= 0 && Index < ControlsMask.Num())
-		{
-			ControlsMask[Index] = Val;
-		}
-		ReconstructChannelProxy();
-	}
-
-	UE_DEPRECATED(5.5, "Use FillControlNameMask")
-	void FillControlsMask(bool Val)
-	{
-		ControlsMask.Init(Val, ControlsMask.Num());
-		ReconstructChannelProxy();
-	}
-	
 	/**
 	* This function returns the active category index of the control, based upon what controls are active/masked or not
 	* If itself is masked it returns INDEX_NONE

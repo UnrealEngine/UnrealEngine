@@ -4233,30 +4233,8 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 	}
 }
 
-bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAnimSequence* AnimSequence, UMovieScene* MovieScene, UObject* BoundObject, bool bKeyReduce, float Tolerance, bool bResetControls, FFrameNumber InStartFrame, EMovieSceneKeyInterpolation InInterpolation)
-{
-	FFrameNumber SequenceStart = UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange());
-	UMovieSceneControlRigParameterSection::FLoadAnimSequenceData Data;
-	Data.bKeyReduce = bKeyReduce;
-	Data.Tolerance = Tolerance;
-	Data.bResetControls = bResetControls;
-	Data.StartFrame = InStartFrame;
-	return LoadAnimSequenceIntoThisSection(AnimSequence, SequenceStart, MovieScene, BoundObject, Data, InInterpolation);
-}
-
-bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAnimSequence* AnimSequence, const FFrameNumber& SequenceStart, UMovieScene* MovieScene, UObject* BoundObject, bool bKeyReduce, float Tolerance, bool bResetControls, const FFrameNumber& InStartFrame, EMovieSceneKeyInterpolation InInterpolation)
-{
-	UMovieSceneControlRigParameterSection::FLoadAnimSequenceData Data;
-	Data.bKeyReduce = bKeyReduce;
-	Data.Tolerance = Tolerance;
-	Data.bResetControls = bResetControls;
-	Data.StartFrame = InStartFrame;
-
-	return LoadAnimSequenceIntoThisSection(AnimSequence, SequenceStart, MovieScene, BoundObject, Data, InInterpolation);
-}
-
 //Function to load an Anim Sequence into this section. It will automatically resize to the section size.
-//Will return false if fails or is canceled	
+//Will return false if fails or is canceled
 bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAnimSequence* AnimSequence, const FFrameNumber& SequenceStart, UMovieScene* MovieScene, UObject* BoundObject, const FLoadAnimSequenceData& LoadData, EMovieSceneKeyInterpolation InInterpolation)
 {
 	USkeletalMeshComponent* SkelMeshComp = Cast<USkeletalMeshComponent>(BoundObject);
