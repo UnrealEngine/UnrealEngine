@@ -7,6 +7,7 @@
 #include "PropertyBindingPath.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "Serialization/CustomVersion.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/UObjectThreadContext.h"
 #include "WorldConditionContext.h"
 
@@ -73,7 +74,11 @@ FWorldConditionQueryState::~FWorldConditionQueryState()
 	{
 		if (AreConditionsActivated())
 		{
-			if (IsValid(Owner))
+			// During GC the Owner may already have been destroyed in the same purge pass,
+			// leaving a dangling pointer. IsValid() would dereference it and crash, so we
+			// can only inspect the Owner when we are not running inside garbage collection.
+			const bool bCanInspectOwner = !IsGarbageCollecting();
+			if (bCanInspectOwner && IsValid(Owner))
 			{
 				// We can call Deactivate(), but we don't know the context data, so some uninitialization can potentially be incomplete.
 				UE_LOGF(LogWorldCondition, Warning, "World Condition: State %p owned by %ls is still active on destructor, "
@@ -87,18 +92,19 @@ FWorldConditionQueryState::~FWorldConditionQueryState()
 			}
 			else
 			{
-				// The owner is not valid, so we cannot call Deactivate(), the best we can do is to clean up the memory properly, as the shared definition is valid. 
-				UE_LOGF(LogWorldCondition, Warning, "World Condition: State %p owned by %ls is still active on destructor, "
-					"failed to call Deactivate() due to invalid owner, calling Free(), might leak memory or resources.",
+				// Either the owner is not valid or we are inside GC and cannot safely inspect it.
+				// Fall back to Free() which only releases our own heap memory and is GC-safe.
+				UE_LOGF(LogWorldCondition, Warning, "World Condition: State %p is still active on destructor (%ls), "
+					"calling Free() without Deactivate(), might leak memory or resources.",
 					this,
-					*GetFullNameSafe(Owner));
+					bCanInspectOwner ? TEXT("invalid Owner") : TEXT("inside garbage collection"));
 
 				Free();
 			}
 		}
 		else
 		{
-			// Activate() was never (e.g. Lazy activated conditions) called so only need to call Free() 
+			// Activate() was never (e.g. Lazy activated conditions) called so only need to call Free()
 			Free();
 		}
 	}
