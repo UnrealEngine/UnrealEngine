@@ -447,6 +447,12 @@ void FGenericDataDrivenShaderPlatformInfo::Initialize()
 			{
 				const FString& SectionName = Section.Key;
 				const FConfigSection& SectionSettings = Section.Value;
+				const FName PreviewShaderPlatformName(*SectionName.Mid(22));
+				const TArray<FPreviewPlatformMenuItem>* Items = FDataDrivenPlatformInfoRegistry::GetMenuItemForShaderPlatformName(PreviewShaderPlatformName);
+				if (!Items)
+				{
+					continue;
+				}
 
 				// get enum value for the string name
 				const EShaderPlatform ShaderPlatform = EShaderPlatform(CustomShaderPlatform++);
@@ -464,8 +470,8 @@ void FGenericDataDrivenShaderPlatformInfo::Initialize()
 					}
 				}
 
-				Info.Name = *SectionName.Mid(22);
-				
+				Info.Name = PreviewShaderPlatformName;
+
 				ParseDataDrivenShaderInfo(SectionSettings, ShaderPlatform);
 				Info.bContainsValidPlatformInfo = true;
 				Info.bIsPreviewPlatform = true;
@@ -477,12 +483,6 @@ void FGenericDataDrivenShaderPlatformInfo::Initialize()
 				}
 
 				PlatformNameToShaderPlatformMap.FindOrAdd(Info.Name) = ShaderPlatform;
-
-				const TArray<FPreviewPlatformMenuItem>* Items = FDataDrivenPlatformInfoRegistry::GetMenuItemForShaderPlatformName(Info.Name);
-				if (!Items)
-				{
-					continue;
-				}
 
 				for (const FPreviewPlatformMenuItem & Item : *Items)
 				{
