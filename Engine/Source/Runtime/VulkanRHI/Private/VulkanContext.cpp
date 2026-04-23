@@ -717,7 +717,7 @@ bool FVulkanCommandListContext::AcquirePoolSetAndDescriptorsIfNeeded(const FVulk
 	return false;
 }
 
-void FVulkanCommandListContext::ApplyShaderBindingLayout(VkShaderStageFlags ShaderStageFlags)
+void FVulkanCommandListContext::ApplyShaderBindingLayout()
 {
 	if (ShaderBindingLayout && ShaderBindingLayout->GetNumUniformBufferEntries())
 	{
@@ -737,7 +737,7 @@ void FVulkanCommandListContext::ApplyShaderBindingLayout(VkShaderStageFlags Shad
 			UBBindlessIndices[Index] = BindlessHandle.GetIndex();
 		}
 
-		GetCommandBuffer().SetStaticUniformBufferPushConstants(ShaderStageFlags, UBBindlessIndices);
+		GetCommandBuffer().SetStaticUniformBufferPushConstants(UBBindlessIndices);
 	}
 }
 

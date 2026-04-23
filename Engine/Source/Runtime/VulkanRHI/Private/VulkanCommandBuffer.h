@@ -171,7 +171,7 @@ public:
 	void BindGraphicsShaderObjects(TArrayView<FVulkanShader*> VulkanShaders);
 	void BindComputeShaderObject(FVulkanShader* VulkanShader);
 
-	void SetStaticUniformBufferPushConstants(VkShaderStageFlags ShaderStageFlags, TConstArrayView<uint32> StaticUniformBuffers);
+	void SetStaticUniformBufferPushConstants(TConstArrayView<uint32> StaticUniformBuffers);
 	void SetBindingPushConstants(EShaderFrequency Frequency, uint64 GlobalsAddressOrFirstBinding, TConstArrayView<uint32> Bindings);
 
 private:
