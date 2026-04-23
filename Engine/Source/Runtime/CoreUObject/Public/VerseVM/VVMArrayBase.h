@@ -34,6 +34,23 @@ enum class EArrayType : uint8
 	Char32
 };
 
+inline const char* ArrayTypeToString(EArrayType ArrayType)
+{
+	switch (ArrayType)
+	{
+		case EArrayType::None:
+			return "None";
+		case EArrayType::VValue:
+			return "VValue";
+		case EArrayType::Int32:
+			return "Int32";
+		case EArrayType::Char8:
+			return "Char8";
+		case EArrayType::Char32:
+			return "Char32";
+	}
+}
+
 inline bool IsNullTerminatedString(EArrayType Type)
 {
 	return Type == EArrayType::Char8;
@@ -230,7 +247,22 @@ protected:
 		SetBufferWithoutStoreBarrier<WriteMode>(Context, NewBuffer);
 	}
 
-	EArrayType DetermineArrayType(VValue);
+	static EArrayType DetermineArrayType(VValue Value)
+	{
+		if (Value.IsInt32())
+		{
+			return EArrayType::Int32;
+		}
+		if (Value.IsChar())
+		{
+			return EArrayType::Char8;
+		}
+		if (Value.IsChar32())
+		{
+			return EArrayType::Char32;
+		}
+		return EArrayType::VValue;
+	}
 
 	static EArrayType DetermineCombinedType(EArrayType A, EArrayType B)
 	{
@@ -349,9 +381,6 @@ protected:
 		Buffer.Get().SetNullTerminator<WriteMode>();
 	}
 
-	template <EWriteMode WriteMode = EWriteMode::Default>
-	AUTORTFM_DISABLE void ConvertDataToVValues(FAllocationContext Context, uint32 NewCapacity);
-
 public:
 	uint32 Num() const { return Buffer.Get().Num(); }
 	uint32 Capacity() const { return Buffer.Get().Capacity(); }
@@ -359,6 +388,15 @@ public:
 	bool IsInBounds(const VInt& Index, const uint32 Bounds) const;
 	VValue GetValue(uint32 Index);
 	const VValue GetValue(uint32 Index) const;
+
+	template <EWriteMode WriteMode = EWriteMode::Default>
+	AUTORTFM_DISABLE void ConvertDataToVValues(FAllocationContext Context, uint32 NewCapacity);
+
+	template <EWriteMode WriteMode = EWriteMode::Default>
+	AUTORTFM_DISABLE void ConvertDataToVValues(FAllocationContext Context)
+	{
+		ConvertDataToVValues<WriteMode>(Context, Capacity() ? Capacity() : 4);
+	}
 
 	template <EWriteMode WriteMode = EWriteMode::NonTransactional>
 	AUTORTFM_DISABLE void SetValue(FAllocationContext, uint32 Index, VValue);

@@ -157,7 +157,7 @@ void VPackage::NotifyUsedImport(FAllocationContext Context, VNamedType* TypeWith
 {
 	if (!UsedImports)
 	{
-		UsedImports.Set(Context, &VMutableArray::New(Context, 0, 8));
+		UsedImports.Set(Context, &VMutableArray::New(Context, 0, 8, EArrayType::VValue));
 	}
 	UsedImports->AddValue(Context, *TypeWithImport);
 }

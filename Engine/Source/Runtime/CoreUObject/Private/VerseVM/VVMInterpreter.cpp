@@ -1808,8 +1808,17 @@ class AUTORTFM_DISABLE FInterpreter
 
 		VArrayBase* Right = RightSource.DynamicCast<VArrayBase>();
 		V_DIE_UNLESS(Right);
-		VMutableArray* MutableArray = LeftSource.DynamicCast<VMutableArray>();
-		V_DIE_UNLESS(MutableArray);
+		VMutableArray& MutableArray = LeftSource.StaticCast<VMutableArray>();
+		// This is needed for live variables to work. The very first write into an array in a transaction
+		// will upgrade it to be VValue backed. This is because when you do await{Array}, we non-transactionally
+		// upgrade the array to be VValue backed. Because it's non-transactional, this doesn't play well with
+		// transactional updates. There are situations where we could end up with a stale VBuffer in the array
+		// after the transaction aborts. Therefore, all transactional writes must see the same VValue backed
+		// array that the await sees.
+		//
+		// This isn't a fundamental limitation, and we should lift it at some point. But for now, this is the
+		// most expedient path to get to correctly working code.
+		MutableArray.ConvertDataToVValues<EWriteMode::NonTransactional>(Context);
 		for (uint32 Num = Right->Num(), I = 0; I < Num; ++I)
 		{
 			VValue MeltedValue = VValue::Melt(Context, Right->GetValue(I));
@@ -1818,11 +1827,11 @@ class AUTORTFM_DISABLE FInterpreter
 				AUTORTFM_SANITIZER_DISABLE_SCOPE();
 				// This doesn't need to be transactional because the first AddValueTransactionally will
 				// already have already changed the length transactionally.
-				MutableArray->Truncate(I);
+				MutableArray.Truncate(I);
 				REQUIRE_CONCRETE(MeltedValue);
 				VERSE_UNREACHABLE();
 			}
-			MutableArray->AddValueTransactionally(Context, MeltedValue);
+			MutableArray.AddValueTransactionally(Context, MeltedValue);
 		}
 		return {FOpResult::Return};
 	}
@@ -2383,6 +2392,7 @@ class AUTORTFM_DISABLE FInterpreter
 			{
 				FAIL();
 			}
+			Array->ConvertDataToVValues<EWriteMode::NonTransactional>(Context); // This is needed for live variables to work. See comment above in FastAppendToArrayImpl.
 			if (VRef* Ref = Array->GetValue(Index).ExtractTransparentRef())
 			{
 				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
@@ -2405,7 +2415,6 @@ class AUTORTFM_DISABLE FInterpreter
 			{
 				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
 			}
-
 			PMap->AddTransactionally(Context, Argument, ValueToSet);
 
 			if (ExistingValue.IsUninitialized())
@@ -2879,7 +2888,7 @@ class AUTORTFM_DISABLE FInterpreter
 		// capacity. The way to do this right in the future is to use profiling to
 		// guide what array type we pick. This opcode is currently only being
 		// used in our bytecode tests.
-		DEF(Op.Dest, VMutableArray::New(Context, 0, static_cast<uint32>(Size.AsInt32())));
+		DEF(Op.Dest, VMutableArray::New(Context, 0, static_cast<uint32>(Size.AsInt32()), EArrayType::None));
 
 		return {FOpResult::Return};
 	}

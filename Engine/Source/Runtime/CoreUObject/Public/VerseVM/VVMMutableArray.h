@@ -40,20 +40,22 @@ public:
 	AUTORTFM_DISABLE void AddValue(FAllocationContext, VValue);
 
 	/** Removes `Count` array elements, starting from `StartIndex`, keeping all other array elements in order. */
-	COREUOBJECT_API void RemoveRange(uint32 StartIndex, uint32 Count);
+	COREUOBJECT_API void RemoveRange(FAccessContext, uint32 StartIndex, uint32 Count);
 
 	/** Eliminates the array element at `RemoveIndex`, and moves the last array element into its place. */
-	COREUOBJECT_API void RemoveSwap(uint32 RemoveIndex);
+	COREUOBJECT_API void RemoveSwap(FAccessContext, uint32 RemoveIndex);
 
+	template <typename T>
+	AUTORTFM_DISABLE void Append(FAllocationContext Context, VArrayBase& Array);
 	AUTORTFM_DISABLE void Append(FAllocationContext Context, VArrayBase& Array);
 
 	static VMutableArray& Concat(FAllocationContext Context, VArrayBase& Lhs, VArrayBase& Rhs);
 
 	void InPlaceMakeImmutable(FAllocationContext);
 
-	AUTORTFM_DISABLE static VMutableArray& New(FAllocationContext Context, uint32 NumValues, uint32 InitialCapacity)
+	AUTORTFM_DISABLE static VMutableArray& New(FAllocationContext Context, uint32 NumValues, uint32 InitialCapacity, EArrayType ArrayType)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VMutableArray))) VMutableArray(Context, NumValues, InitialCapacity);
+		return *new (Context.AllocateFastCell(sizeof(VMutableArray))) VMutableArray(Context, NumValues, InitialCapacity, ArrayType);
 	}
 
 	AUTORTFM_DISABLE static VMutableArray& New(FAllocationContext Context, std::initializer_list<VValue> InitList)
@@ -69,14 +71,12 @@ public:
 
 	AUTORTFM_DISABLE static VMutableArray& New(FAllocationContext Context, FUtf8StringView String)
 	{
-		return New(Context, String.Len(), [&](uint32 Index) {
-			return VValue::Char(String[Index]);
-		});
+		return *new (Context.AllocateFastCell(sizeof(VMutableArray))) VMutableArray(Context, String);
 	}
 
 	AUTORTFM_DISABLE static VMutableArray& New(FAllocationContext Context)
 	{
-		return VMutableArray::New(Context, 0, 0);
+		return VMutableArray::New(Context, 0, 0, EArrayType::None);
 	}
 
 	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VMutableArray*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VMutableArray>(Context, This, Visitor); }
@@ -87,8 +87,8 @@ public:
 	void Truncate(uint32 ElementsToRemove);
 
 private:
-	AUTORTFM_DISABLE VMutableArray(FAllocationContext Context, uint32 NumValues, uint32 InitialCapacity)
-		: VArrayBase(Context, NumValues, InitialCapacity, EArrayType::VValue, &GlobalTrivialEmergentType.Get(Context))
+	AUTORTFM_DISABLE VMutableArray(FAllocationContext Context, uint32 NumValues, uint32 InitialCapacity, EArrayType ArrayType)
+		: VArrayBase(Context, NumValues, InitialCapacity, ArrayType, &GlobalTrivialEmergentType.Get(Context))
 	{
 		V_DIE_UNLESS(InitialCapacity >= NumValues);
 	}
@@ -110,7 +110,7 @@ private:
 	}
 
 	/** Copies `Count` array elements from `SrcIndex` to `DstIndex`. */
-	void CopyRange(uint32 SrcIndex, uint32 DstIndex, uint32 Count);
+	void CopyRange(FAccessContext, uint32 SrcIndex, uint32 DstIndex, uint32 Count);
 };
 
 } // namespace Verse
