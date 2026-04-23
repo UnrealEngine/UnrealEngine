@@ -151,6 +151,12 @@ UE_TRACE_EVENT_BEGIN(Audio, MainSubmixLoaded)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 UE_TRACE_EVENT_END()
 
+UE_TRACE_EVENT_BEGIN(Audio, MainSubmixAlivePing)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, SubmixId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+UE_TRACE_EVENT_END()
+
 UE_TRACE_EVENT_BEGIN(Audio, MainSubmixTruePeakMaxValue)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint32, SubmixId)
@@ -472,6 +478,7 @@ namespace Audio
 	void FMixerDevice::OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
 	{
 		SendSubmixesAlivePing();
+		SendMainSubmixAlivePingMessage();
 	}
 
 	void FMixerDevice::OnTraceStopped(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
@@ -545,6 +552,26 @@ namespace Audio
 			<< MainSubmixLoaded.DeviceId(DeviceID)
 			<< MainSubmixLoaded.SubmixId(GetTypeHash(MainSubmixPtr->GetPathName()))
 			<< MainSubmixLoaded.Timestamp(FPlatformTime::Cycles64());
+	}
+
+	void FMixerDevice::SendMainSubmixAlivePingMessage()
+	{
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+		if (!bChannelEnabled)
+		{
+			return;
+		}
+
+		const FMixerSubmixPtr MainSubmixPtr = GetMainSubmix().Pin();
+		if (!MainSubmixPtr.IsValid())
+		{
+			return;
+		}
+
+		UE_TRACE_LOG(Audio, MainSubmixAlivePing, AudioMixerChannel)
+			<< MainSubmixAlivePing.DeviceId(DeviceID)
+			<< MainSubmixAlivePing.SubmixId(GetTypeHash(MainSubmixPtr->GetPathName()))
+			<< MainSubmixAlivePing.Timestamp(FPlatformTime::Cycles64());
 	}
 
 	void FMixerDevice::UpdateAndSendMainSubmixTruePeakMaxValueMessage(const FAlignedFloatBuffer& InMainSubmixAudioBuffer)
@@ -669,6 +696,8 @@ namespace Audio
 		if (SubmixesAlivePingTimeSec > SubmixesAlivePingWaitTimeSec)
 		{
 			SendSubmixesAlivePing();
+			SendMainSubmixAlivePingMessage();
+
 			SubmixesAlivePingTimeSec = 0.0;
 		}
 	}
