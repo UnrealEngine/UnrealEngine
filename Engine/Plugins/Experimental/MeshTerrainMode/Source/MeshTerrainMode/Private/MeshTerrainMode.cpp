@@ -155,6 +155,7 @@
 
 // MegaMesh
 #include "MeshPartitionModifierToolTarget.h"
+#include "ModelingToolTargetUtil.h"
 #include "MeshPartitionMultiSectionToolTarget.h"
 #include "MeshPartitionSectionToolTarget.h"
 #include "MeshPartitionToolTarget.h"
@@ -174,6 +175,8 @@
 #include "MeshPartitionSplitTool.h"
 #include "MeshPartitionStitchTool.h"
 #include "MeshTerrainModeStylusInputHandler.h"
+#include "MeshPartitionModifierActor.h"
+#include "MeshPartitionModifierComponent.h"
 #include "Modifiers/MeshPartitionEditableModifierBase.h"
 #include "SingleSelectionTool.h"
 #include "Submodes/Submode.h"
@@ -289,7 +292,7 @@ bool UMeshTerrainMode::CanAutoSave() const
 }
 
 bool UMeshTerrainMode::ShouldDrawWidget() const
-{ 
+{
 	// hide standard xform gizmo if we have an active tool, unless it explicitly opts in via the IInteractiveToolEditorGizmoAPI
 	if (GetInteractiveToolsContext() != nullptr && GetToolManager()->HasAnyActiveTool())
 	{
@@ -297,6 +300,27 @@ bool UMeshTerrainMode::ShouldDrawWidget() const
 		if (!GizmoAPI || !GizmoAPI->GetAllowStandardEditorGizmos())
 		{
 			return false;
+		}
+
+		// Even if the tool opts in to editor gizmos, hide the widget when a modifier
+		// component or its parent actor is selected, so the user doesn't see a gizmo
+		// on the thing they're actively sculpting. The gizmo will appear when they
+		// select something else (e.g. a reference object).
+		if (GEditor)
+		{
+			TArray<UE::MeshPartition::UModifierComponent*> SelectedModifiers;
+			GEditor->GetSelectedComponents()->GetSelectedObjects<UE::MeshPartition::UModifierComponent>(SelectedModifiers);
+			if (SelectedModifiers.Num() > 0)
+			{
+				return false;
+			}
+
+			TArray<UE::MeshPartition::AModifierActor*> SelectedModifierActors;
+			GEditor->GetSelectedActors()->GetSelectedObjects<UE::MeshPartition::AModifierActor>(SelectedModifierActors);
+			if (SelectedModifierActors.Num() > 0)
+			{
+				return false;
+			}
 		}
 	}
 
@@ -306,7 +330,7 @@ bool UMeshTerrainMode::ShouldDrawWidget() const
 		return false;
 	}
 
-	return UBaseLegacyWidgetEdMode::ShouldDrawWidget(); 
+	return UBaseLegacyWidgetEdMode::ShouldDrawWidget();
 }
 
 bool UMeshTerrainMode::HandleClick(FEditorViewportClient* ViewportClient, HHitProxy* HitProxy, const FViewportClick& InClick)
@@ -1956,6 +1980,10 @@ bool UMeshTerrainMode::CreateVSculptToolWidgets(FProperty* Prop, UObject* PropLi
 	{
 		return UE::MeshTerrain::CreateStrengthWidget(Prop, PropListOwner, WidgetsToAdd, Tool, DisplayType,
 			FIsActionButtonVisible::CreateUObject(this, &UMeshTerrainMode::ShowPressureSensitivityControls));
+	}
+	if (Prop->GetFName() == FName("bAllowEditorGizmo"))
+	{
+		return UE::MeshTerrain::CreateEditorGizmoToggleWidget(Prop, PropListOwner, WidgetsToAdd, Tool, DisplayType);
 	}
 	return false;
 }

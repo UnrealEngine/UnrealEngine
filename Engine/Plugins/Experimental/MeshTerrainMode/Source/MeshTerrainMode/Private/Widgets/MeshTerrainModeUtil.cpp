@@ -1369,4 +1369,48 @@ bool UE::MeshTerrain::CreateStrengthWidget(FProperty* StrengthProperty, UObject*
 	return true;
 }
 
+bool UE::MeshTerrain::CreateEditorGizmoToggleWidget(FProperty* Prop, UObject* PropListOwner,
+	TArray<FPropertyWidget>& WidgetsToAdd, UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType)
+{
+	FBoolProperty* const BoolProp = CastField<FBoolProperty>(Prop);
+	if (!BoolProp)
+	{
+		return false;
+	}
+
+	WidgetsToAdd.Add(FPropertyWidget(
+		Prop->GetDisplayNameText(),
+		SNew(SBox)
+		[
+			SNew(SCheckBox)
+			.Style(FMeshTerrainModeStyle::Get().Get(), "QuickSettingsToggleButton")
+			.HAlign(HAlign_Center)
+			.Padding(0.f)
+			.ToolTipText(Prop->GetToolTipText())
+			.OnCheckStateChanged_Lambda([BoolProp, PropListOwner](const ECheckBoxState State) {
+				const bool bValue = (State == ECheckBoxState::Checked);
+				BoolProp->SetPropertyValue_InContainer(PropListOwner, bValue);
+				FPropertyChangedEvent PropertyChangedEvent(BoolProp, EPropertyChangeType::ValueSet);
+				PropListOwner->PostEditChangeProperty(PropertyChangedEvent);
+			})
+			.IsChecked_Lambda([BoolProp, PropListOwner]() {
+				return BoolProp->GetPropertyValue_InContainer(PropListOwner) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			})
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.Padding(4.0f)
+				.AutoWidth()
+				[
+					SNew(SImage)
+					.Image(FAppStyle::GetBrush("LevelEditor.SelectMode"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
+		]
+	));
+	return true;
+}
+
 #undef LOCTEXT_NAMESPACE
