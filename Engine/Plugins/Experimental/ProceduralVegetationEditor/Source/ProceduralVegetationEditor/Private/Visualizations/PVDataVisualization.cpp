@@ -108,6 +108,8 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 		InOutParams.EditorViewportClient->SetViewMode(InOutParams.EditorViewportClient->GetViewMode());
 		InOutParams.EditorViewportClient->SetRealtime(true);
 		
+		InOutParams.PreferredViewportType = RenderSettings->GetPreferredViewportType();
+
 		if (InOutParams.Scene->IsEnvironmentEnabled())
 		{
 			InOutParams.Scene->HandleToggleEnvironment();
