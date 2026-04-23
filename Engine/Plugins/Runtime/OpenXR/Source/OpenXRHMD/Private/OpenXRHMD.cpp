@@ -2839,10 +2839,45 @@ bool FOpenXRHMD::AllocateRenderTargetTextures(FRHICommandListBase& RHICmdList, u
 		AuxiliaryCreateFlags |= TexCreate_Foveation;
 	}
 
+	// Allow extension plugins to override the color swapchain format.
+	uint8 PluginFormat = PF_Unknown;
+	FString PluginFormatExtensionName;
+	for (IOpenXRExtensionPlugin* Plugin : ExtensionPlugins)
+	{
+		const uint8 CurrentPluginFormat = Plugin->GetPreferredSwapchainFormat(Format);
+
+		if (CurrentPluginFormat != PF_Unknown && CurrentPluginFormat < PF_MAX)
+		{
+			if (PluginFormat == PF_Unknown)
+			{
+				PluginFormat = CurrentPluginFormat;
+				PluginFormatExtensionName = Plugin->GetDisplayName();
+			}
+			else if (CurrentPluginFormat != PluginFormat)
+			{
+				UE_LOG(LogHMD, Warning, TEXT("Extension %s requested swapchain format %s via GetPreferredSwapchainFormat, but we are already using format %s requested by extension %s."), 
+					*Plugin->GetDisplayName(),
+					GetPixelFormatString(static_cast<EPixelFormat>(CurrentPluginFormat)),
+					GetPixelFormatString(static_cast<EPixelFormat>(PluginFormat)),
+					*PluginFormatExtensionName);
+			}
+		}
+
+		else if (CurrentPluginFormat >= PF_MAX)
+		{
+			UE_LOG(LogHMD, Warning, TEXT("Extension %s requested invalid swapchain format %d via GetPreferredSwapchainFormat."), *Plugin->GetDisplayName(), CurrentPluginFormat);
+		}
+	}
+
+	if (PluginFormat != PF_Unknown)
+	{
+		Format = PluginFormat;
+	}
+
 	// Temporary workaround to swapchain formats - OpenXR doesn't support 10-bit sRGB swapchains, so prefer 8-bit sRGB instead.
 	if (Format == PF_A2B10G10R10 && !RenderBridge->Support10BitSwapchain())
 	{
-		UE_LOGF(LogHMD, Warning, "Requesting 10 bit swapchain, but not supported: fall back to 8bpc");
+		UE_LOGF(LogHMD, Warning, "Requesting 10 bit swapchain, but not supported: fall back to 8bpc.");
 		// Match the default logic in GetDefaultMobileSceneColorLowPrecisionFormat() in SceneTexturesConfig.cpp
 		Format = IsStandaloneStereoOnlyDevice() ? PF_R8G8B8A8 : PF_B8G8R8A8;
 	}
