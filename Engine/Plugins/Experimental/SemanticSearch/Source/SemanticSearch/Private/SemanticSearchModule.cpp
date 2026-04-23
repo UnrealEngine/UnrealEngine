@@ -50,7 +50,7 @@ static void SetCVarInt(const TCHAR* Name, int32 Value)
 	}
 	else
 	{
-		UE_LOG(LogSemanticSearch, Warning, TEXT("  CVar %s not found"), Name);
+		UE_LOG(LogSemanticSearch, Log, TEXT("  CVar %s not found"), Name);
 	}
 }
 
