@@ -28,16 +28,9 @@ namespace UE::Audio::Insights
 		UE_API virtual TSharedPtr<const FUICommandInfo> GetOpenCommand() const;
 		UE_API virtual TSharedPtr<const FUICommandInfo> GetSaveCommand() const;
 		UE_API virtual TSharedPtr<const FUICommandInfo> GetSaveAllCommand() const;
-
-		UE_API virtual TSharedPtr<const FUICommandInfo> GetStartCommand() const;
-		UE_API virtual TSharedPtr<const FUICommandInfo> GetStopCommand() const;
-
 		UE_API virtual TSharedPtr<const FUICommandInfo> GetTraceBookmarkCommand() const;
 
 	private:
-		FSlateIcon GetStartIcon() const;
-		FSlateIcon GetStopIcon() const;
-
 		/** Selects the sound in the content browser. */
 		TSharedPtr<FUICommandInfo> BrowserSync;
 
@@ -49,12 +42,6 @@ namespace UE::Audio::Insights
 
 		/** Saves all dirty assets. */
 		TSharedPtr<FUICommandInfo> SaveAll;
-
-		/** Starts the trace session & enables the required audio channels on. */
-		TSharedPtr<FUICommandInfo> Start;
-
-		/** Stops the trace session & disables the required audio channels off. */
-		TSharedPtr<FUICommandInfo> Stop;
 
 		/** Places a bookmark inside a trace file. */
 		TSharedPtr<FUICommandInfo> CreateTraceBookmark;
