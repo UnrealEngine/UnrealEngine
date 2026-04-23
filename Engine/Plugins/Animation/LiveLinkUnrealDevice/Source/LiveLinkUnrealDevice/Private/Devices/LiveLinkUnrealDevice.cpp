@@ -191,6 +191,13 @@ void ULiveLinkUnrealDevice::HandleSlateNameChanged(FStringView InSlateName)
 		return;
 	}
 
+	// Authoritative editors own their take metadata; the Hub must not push
+	// slate changes back to them.
+	if (GetSettings()->bHasTakeMetadataAuthority)
+	{
+		return;
+	}
+
 	if (MessageEndpoint && DeviceAddress.IsValid())
 	{
 		FLiveLinkTakeRecorderCmd_SetSlateName* Message = FMessageEndpoint::MakeMessage<FLiveLinkTakeRecorderCmd_SetSlateName>();
@@ -203,6 +210,14 @@ void ULiveLinkUnrealDevice::HandleSlateNameChanged(FStringView InSlateName)
 void ULiveLinkUnrealDevice::HandleTakeNumberChanged(int32 InTakeNumber)
 {
 	if (bSuppressTakeNumberSend)
+	{
+		return;
+	}
+
+	// Authoritative editors own their take metadata; the Hub must not push
+	// take-number changes back to them (otherwise the Hub's post-stop
+	// auto-increment double-bumps the editor's already-incremented take).
+	if (GetSettings()->bHasTakeMetadataAuthority)
 	{
 		return;
 	}
