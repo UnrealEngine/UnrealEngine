@@ -226,7 +226,7 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_debug_dump_ir(void) AUTORTFM_NOEXCEPT 
 	// This function is handled specially in the compiler and will be constant
 	// folded as autortfm_status_on_track in closed code, or preserved as a
 	// function call in open code.
-	AUTORTFM_OPEN UE_AUTORTFM_API autortfm_context_status autortfm_get_context_status(void) AUTORTFM_NOEXCEPT;
+	UE_AUTORTFM_API autortfm_context_status autortfm_get_context_status(void) AUTORTFM_NOEXCEPT;
 #else
 UE_AUTORTFM_CRITICAL_INLINE autortfm_context_status autortfm_get_context_status(void) AUTORTFM_NOEXCEPT
 {
@@ -240,7 +240,7 @@ UE_AUTORTFM_CRITICAL_INLINE autortfm_context_status autortfm_get_context_status(
 	// as a constant-folding optimization for non-optimized builds.
 	// This function is handled specially in the compiler and will be constant
 	// folded if possible.
-	AUTORTFM_OPEN UE_AUTORTFM_API bool autortfm_is_context_status(autortfm_context_status Status) AUTORTFM_NOEXCEPT;
+	UE_AUTORTFM_API bool autortfm_is_context_status(autortfm_context_status Status) AUTORTFM_NOEXCEPT;
 #else
 UE_AUTORTFM_CRITICAL_INLINE bool autortfm_is_context_status(autortfm_context_status Status) AUTORTFM_NOEXCEPT
 {
@@ -394,10 +394,8 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_record_open_write_with_flags(
 	};
 
 #if UE_AUTORTFM_ENABLED
-	AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_register_open_to_closed_functions(
-		struct autortfm_open_to_closed_table* Table) AUTORTFM_NOEXCEPT;
-	AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_unregister_open_to_closed_functions(
-		struct autortfm_open_to_closed_table* Table) AUTORTFM_NOEXCEPT;
+	UE_AUTORTFM_API void autortfm_register_open_to_closed_functions(struct autortfm_open_to_closed_table* Table) AUTORTFM_NOEXCEPT;
+	UE_AUTORTFM_API void autortfm_unregister_open_to_closed_functions(struct autortfm_open_to_closed_table* Table) AUTORTFM_NOEXCEPT;
 #else
 UE_AUTORTFM_CRITICAL_INLINE void autortfm_register_open_to_closed_functions(autortfm_open_to_closed_table* Table) AUTORTFM_NOEXCEPT
 {
@@ -410,7 +408,7 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_unregister_open_to_closed_functions(au
 #endif
 
 #if UE_AUTORTFM_ENABLED
-	AUTORTFM_OPEN UE_AUTORTFM_API bool autortfm_is_on_current_transaction_stack(void* Ptr) AUTORTFM_NOEXCEPT;
+	UE_AUTORTFM_API bool autortfm_is_on_current_transaction_stack(void* Ptr) AUTORTFM_NOEXCEPT;
 #else
 UE_AUTORTFM_CRITICAL_INLINE bool autortfm_is_on_current_transaction_stack(void* Ptr) AUTORTFM_NOEXCEPT
 {
@@ -492,7 +490,7 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_did_free(void* ptr) AUTORTFM_NOEXCEPT
 // be injected by the compiler into a global constructor in the AutoRTFM compiled
 // code.
 #if UE_AUTORTFM_ENABLED
-	AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_check_abi(void* ptr, size_t size) AUTORTFM_NOEXCEPT;
+	UE_AUTORTFM_API void autortfm_check_abi(void* ptr, size_t size) AUTORTFM_NOEXCEPT;
 #else
 UE_AUTORTFM_CRITICAL_INLINE void autortfm_check_abi(void* ptr, size_t size) AUTORTFM_NOEXCEPT
 {

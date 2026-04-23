@@ -400,24 +400,24 @@ AUTORTFM_INTERNAL autortfm_transaction_status RTFM_autortfm_close(
 }
 
 #if AUTORTFM_SANITIZER
-extern "C" AUTORTFM_DISABLE UE_AUTORTFM_API Sanitizer::FDisableHandle autortfm_disable_sanitizer() noexcept
+extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API Sanitizer::FDisableHandle autortfm_disable_sanitizer() noexcept
 {
 	return Sanitizer::BeginDisable();
 }
 
-extern "C" AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_enable_sanitizer(Sanitizer::FDisableHandle Handle) noexcept
+extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_enable_sanitizer(Sanitizer::FDisableHandle Handle) noexcept
 {
 	Sanitizer::EndDisable(Handle);
 }
 #endif  // AUTORTFM_SANITIZER
 
-extern "C" AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_maybe_throw() noexcept
+extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_maybe_throw() noexcept
 {
 	FContext* const Context = FContext::Get();
 	Context->MaybeThrow();
 }
 
-extern "C" AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_pre_static_local_initializer() noexcept
+extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_pre_static_local_initializer() noexcept
 {
 	if (FContext* Context = FContext::Get())
 	{
@@ -425,7 +425,7 @@ extern "C" AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_pre_static_local_initi
 	}
 }
 
-extern "C" AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_post_static_local_initializer() noexcept
+extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_post_static_local_initializer() noexcept
 {
 	if (FContext* Context = FContext::Get())
 	{
@@ -604,7 +604,7 @@ extern "C" void autortfm_shutdown() noexcept
 	AUTORTFM_SANITIZER_ONLY(Sanitizer::Shutdown());
 }
 
-extern "C" autortfm_context_status autortfm_get_context_status() noexcept
+extern "C" UE_AUTORTFM_ALWAYS_OPEN autortfm_context_status autortfm_get_context_status() noexcept
 {
 	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
@@ -617,7 +617,7 @@ extern "C" autortfm_context_status autortfm_get_context_status() noexcept
 	return autortfm_status_idle;
 }
 
-extern "C" bool autortfm_is_context_status(autortfm_context_status Status) noexcept
+extern "C" UE_AUTORTFM_ALWAYS_OPEN bool autortfm_is_context_status(autortfm_context_status Status) noexcept
 {
 	return autortfm_get_context_status() == Status;
 }
@@ -846,7 +846,7 @@ extern "C" void autortfm_record_open_write_with_flags(void* Ptr, size_t Size, au
 	}
 }
 
-extern "C" void autortfm_register_open_to_closed_functions(autortfm_open_to_closed_table* Table) noexcept
+extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_register_open_to_closed_functions(autortfm_open_to_closed_table* Table) noexcept
 {
 	Table->Next = GPendingOpenToClosedRegistrations;
 	GPendingOpenToClosedRegistrations = Table;
@@ -857,7 +857,7 @@ extern "C" void autortfm_register_open_to_closed_functions(autortfm_open_to_clos
 	}
 }
 
-extern "C" void autortfm_unregister_open_to_closed_functions(autortfm_open_to_closed_table* Table) noexcept
+extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_unregister_open_to_closed_functions(autortfm_open_to_closed_table* Table) noexcept
 {
 	if (Table == GPendingOpenToClosedRegistrations)
 	{
@@ -886,7 +886,7 @@ extern "C" void autortfm_unregister_open_to_closed_functions(autortfm_open_to_cl
 	// then something will need to be done here.
 }
 
-extern "C" bool autortfm_is_on_current_transaction_stack(void* Ptr) noexcept
+extern "C" UE_AUTORTFM_ALWAYS_OPEN bool autortfm_is_on_current_transaction_stack(void* Ptr) noexcept
 {
 	if (FContext* Context = FContext::Get())
 	{
@@ -991,11 +991,13 @@ void ForTheRuntime::PopAllOnAbortHandlersInternal(const void* Key)
 	}
 }
 
+UE_AUTORTFM_NOAUTORTFM
 void ForTheRuntime::RegisterOnCommitFromTheOpen(TTask<void()>&& Work)
 {
 	RTFM_OnCommitInternal(std::move(Work));
 }
 
+UE_AUTORTFM_NOAUTORTFM
 void ForTheRuntime::RegisterOnAbortFromTheOpen(TTask<void()>&& Work)
 {
 	RTFM_OnAbortInternal(std::move(Work));
@@ -1199,7 +1201,7 @@ extern "C" void autortfm_did_free(void* Ptr) noexcept
 // compiler pass. Should not be called manually by the user, a call to this will
 // be injected by the compiler into a global constructor in the AutoRTFM compiled
 // code.
-extern "C" void autortfm_check_abi(void* const Ptr, const size_t Size) noexcept
+extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_check_abi(void* const Ptr, const size_t Size) noexcept
 {
 	struct FConstants final
 	{

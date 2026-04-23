@@ -4,6 +4,7 @@
 // header includes which is sometimes not so fine.
 #if !defined(AUTORTFMTESTS_NO_PEEKING_AT_PRIVATES)
 
+#include "API.h"
 #include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"
 #include "CoreTypes.h"
