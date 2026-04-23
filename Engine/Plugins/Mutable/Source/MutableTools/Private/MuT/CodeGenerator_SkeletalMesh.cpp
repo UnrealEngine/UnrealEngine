@@ -4,12 +4,14 @@
 
 #include "ASTOpSkeletalMeshNew.h"
 #include "ASTOpSkeletalMeshMorph.h"
+#include "ASTOpSkeletalMeshMaterialModify.h"
 
+#include "MuR/SkeletalMesh.h"
 #include "MuT/NodeSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshConvert.h"
 // TODO SKM
 // #include "MuT/NodeSkeletalMeshMorph.h"
-
+//#include "MuT/NodeSkeletalMeshModify.h"
 
 
 namespace UE::Mutable::Private
@@ -25,7 +27,7 @@ namespace UE::Mutable::Private
     	// See if it was already generated
     	FGeneratedCacheKey Key;
     	Key.Node = Node;
-    	Key.Options = Options;
+    	Key.Options = Options.GenericOptions;
 	    {
     		UE::TUniqueLock Lock(GeneratedSkeletalMeshes.Mutex);
     		FGeneratedSkeletalMeshesMap::ValueType* Found = GeneratedSkeletalMeshes.Map.Find(Key);
@@ -46,9 +48,14 @@ namespace UE::Mutable::Private
 		case Node::EType::SkeletalMeshConvert:
 			GenerateSkeletalMesh_Convert(Result, Options, static_cast<const NodeSkeletalMeshConvert*>(Node.get()));
 			break;
+			
 // TODO SKM	
 //		case Node::EType::SkeletalMeshMorph:
 //			GenerateSkeletalMesh_Morph(Result, Options, static_cast<const NodeSkeletalMeshMorph*>(Node.get()));
+
+// TODO SKM
+//		case Node::EType::SkeletalMeshModify:
+//			GenerateSkeletalMesh_Modify(Result, Options, static_cast<const NodeSkeletalMeshModify*>(Node.get()));
 //			break;
 
 		default:
@@ -74,7 +81,7 @@ namespace UE::Mutable::Private
     	{
     		if (const NodeLOD* LODNode = Node->LODs[LODIndex].get())
     		{
-    			FLODGenerationOptions LODOptions(Options, LODIndex, Options.Component);
+    			FLODGenerationOptions LODOptions(Options.GenericOptions, LODIndex, Options.Component);
 				
     			bool bWasEmpty = false;
     			LastLODTask = GenerateLOD(LODOptions, LODNode, LastLODTask);
@@ -131,6 +138,32 @@ namespace UE::Mutable::Private
 //		SkeletalMeshMorphOp->MorphName = Node->MorphName;
 //
 //		Result.SkeletalMeshOp = SkeletalMeshMorphOp;
+//	}
+
+
+// TODO SKM
+//	void CodeGenerator::GenerateSkeletalMesh_Modify(FSkeletalMeshGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshModify* Node)
+//	{
+//		GenerateSkeletalMesh(Result, Options, Node->SkeletalMesh);
+//		
+//		for (const TPair<FName, Ptr<NodeMaterial>>& MaterialModify : Node->SlotMaterials)
+//		{
+//			ASTOpSkeletalMeshMaterialModify* SkeletalMeshMaterialModifyOp = new ASTOpSkeletalMeshMaterialModify;
+//			
+//			SkeletalMeshMaterialModifyOp->MaterialSlotNameToModify = MaterialModify.Key;
+//			SkeletalMeshMaterialModifyOp->SkeletalMesh = Result.SkeletalMeshOp;
+//
+//			FMaterialGenerationResult MaterialResult;
+//			FMaterialGenerationOptions MaterialGenerationOptions
+//			{
+//				.GenericOptions = Options.GenericOptions
+//			};
+//
+//			GenerateMaterial(MaterialGenerationOptions, MaterialResult, MaterialModify.Value);
+//			SkeletalMeshMaterialModifyOp->NewMaterial = MaterialResult.op;
+//		
+//			Result.SkeletalMeshOp = SkeletalMeshMaterialModifyOp;
+//		}
 //	}
 
 }

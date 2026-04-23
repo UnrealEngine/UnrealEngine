@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CodeGenerator.h"
 
@@ -21,7 +21,7 @@ namespace UE::Mutable::Private
     	// See if it was already generated
     	FGeneratedCacheKey Key;
     	Key.Node = Node;
-    	Key.Options = Options;
+    	Key.Options = Options.GenericOptions;
 	    {
     		UE::TUniqueLock Lock(GeneratedSkeletalMeshObjects.Mutex);
     		FGeneratedSkeletalMeshObjectsMap::ValueType* Found = GeneratedSkeletalMeshObjects.Map.Find(Key);
@@ -94,7 +94,7 @@ namespace UE::Mutable::Private
 			for (int32 a = 0; a < Node->Ranges.Num(); ++a)
 			{
 				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, Options, Node->Ranges[a]);
+				GenerateRange(rangeResult, Options.GenericOptions, Node->Ranges[a]);
 				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 		}

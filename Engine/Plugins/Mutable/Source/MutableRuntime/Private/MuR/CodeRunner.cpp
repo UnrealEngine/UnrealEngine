@@ -7371,6 +7371,66 @@ namespace UE::Mutable::Private
 
 			break;
 		}
+
+		case EOpType::SK_MATERIALMODIFY:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(SK_MATERIALMODIFY);
+			
+			FOperation::FSkeletalMeshMaterialModifyArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshMaterialModifyArgs>(Item.At);
+	
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.SkeletalMesh, Item));
+				break;
+			}
+
+			case 1:
+			{
+				int32 FoundMaterialSlotIndex = INDEX_NONE;
+
+				TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMesh, Item));
+				if (SkeletalMesh)
+				{
+					FName MaterialSlotName;
+					if (Program.ConstantStrings.IsValidIndex(Args.MaterialSlotName))
+					{
+						MaterialSlotName = FName(Program.ConstantStrings[Args.MaterialSlotName]);
+					}
+					
+					FoundMaterialSlotIndex = SkeletalMesh->MaterialSlotNames.IndexOfByPredicate(
+					[MaterialSlotName](const FName& Name)
+					{
+						return MaterialSlotName == Name;
+					});
+				}
+
+				if (FoundMaterialSlotIndex != INDEX_NONE)
+				{
+					TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
+					
+					check(Result->MaterialSlotMaterials.IsValidIndex(FoundMaterialSlotIndex));
+					Result->MaterialSlotMaterials[FoundMaterialSlotIndex].Emplace<FOperation::ADDRESS>(Args.NewMaterial); 
+					
+					StoreSkeletalMesh(Item, Result);
+				}
+				else
+				{
+					StoreSkeletalMesh(Item, SkeletalMesh);
+				}
+				
+				break;
+			}
+
+			default:
+				check(false);
+			}
+
+			break;
+
+		}
 			
 		default:
 		{
