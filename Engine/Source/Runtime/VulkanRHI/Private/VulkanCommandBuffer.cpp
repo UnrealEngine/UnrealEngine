@@ -531,7 +531,7 @@ void FVulkanCommandBuffer::EndSplitBarrier(VkEvent BarrierEvent, const VkDepende
 	EndedBarrierEvents.Add(BarrierEvent);
 }
 
-void FVulkanCommandBuffer::SetStaticUniformBufferPushConstants(VkShaderStageFlags ShaderStageFlags, TConstArrayView<uint32> StaticUniformBuffers)
+void FVulkanCommandBuffer::SetStaticUniformBufferPushConstants(TConstArrayView<uint32> StaticUniformBuffers)
 {
 	check(StaticUniformBuffers.Num() <= FRHIShaderBindingLayout::MaxUniformBufferEntries);
 	if (StaticUniformBuffers.IsEmpty())
@@ -580,7 +580,7 @@ void FVulkanCommandBuffer::SetStaticUniformBufferPushConstants(VkShaderStageFlag
 			VulkanRHI::vkCmdPushConstants(
 				CommandBufferHandle, 
 				Device.GetBindlessDescriptorManager()->GetPipelineLayout(),
-				ShaderStageFlags, 
+				VK_SHADER_STAGE_ALL,
 				StartIndex * sizeof(uint32),
 				NumBytes,
 				&CurrentPushConstants[StartIndex]

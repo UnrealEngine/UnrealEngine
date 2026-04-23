@@ -1964,7 +1964,7 @@ void FVulkanRayTracingCompactionRequestHandler::Update(FVulkanCommandListContext
 static void SetRayGenResources(FVulkanDevice& Device, FVulkanCommandListContext& Context, const FRayTracingShaderBindings& InGlobalResourceBindings)
 {
 	// Static uniform buffers
-	Context.ApplyShaderBindingLayout(VK_SHADER_STAGE_RAYGEN_BIT_KHR);
+	Context.ApplyShaderBindingLayout();
 
 	const uint32 MaxUniformBuffers = UE_ARRAY_COUNT(InGlobalResourceBindings.UniformBuffers);
 
