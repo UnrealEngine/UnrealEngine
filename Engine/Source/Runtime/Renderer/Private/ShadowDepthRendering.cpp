@@ -1211,6 +1211,37 @@ void FProjectedShadowInfo::RenderDepth(
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RenderShadowDepth);
 
 	FScene* Scene = SceneRenderer->Scene;
+
+	if (CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0 && bDirectionalLight && CascadeSettings.ShadowSplitIndex >= 0)
+	{
+		FCSMSceneExtension& CSMExt = Scene->GetExtension<FCSMSceneExtension>();
+		int32 ShadowDepthReuseIndex = GetCSMShadowDepthReuseIndex();
+		const FCSMDepthReuse* CSMDepthReuse = CSMExt.GetCSMDepthReuse(GetLightSceneInfo().Id, ShadowDepthReuseIndex);
+
+		if (!ShouldCSMRenderDepthThisFrame(Scene, CSMDepthReuse))
+		{
+			if (CSMDepthReuse->bHasEverRendered)
+			{
+				// This cascade is reusing last frame's depth.
+				// Restore previous transforms from last time renderdepth was successful and skip rendering.
+				MaxSubjectZ = CSMDepthReuse->MaxSubjectZ;
+				MinSubjectZ = CSMDepthReuse->MinSubjectZ;
+				PreShadowTranslation = CSMDepthReuse->PreShadowTranslation;
+
+				TranslatedWorldToClipInnerMatrix = CSMDepthReuse->TranslatedWorldToClipInnerMatrix;
+				TranslatedWorldToClipOuterMatrix = CSMDepthReuse->TranslatedWorldToClipOuterMatrix;
+
+				X = CSMDepthReuse->X;
+				Y = CSMDepthReuse->Y;
+
+				// For directional lights, InvMaxSubjectDepth is always 1.0f
+				InvMaxSubjectDepth = 1.0f;
+
+				return;
+			}
+		}
+	}
+
 	const ERHIFeatureLevel::Type FeatureLevel = ShadowDepthView->FeatureLevel;
 	BeginRenderView(GraphBuilder, Scene);
 
@@ -1296,6 +1327,39 @@ void FProjectedShadowInfo::RenderDepth(
 		});
 	}
 #endif
+
+	// Successful renderdepth! Store CSM unified atlas for reuse
+	if (CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0 && bDirectionalLight && CascadeSettings.ShadowSplitIndex >= 0)
+	{
+		FShadowMapRenderTargetsRefCounted* AtlasRenderTarget = nullptr;
+		for (const FSortedShadowMapAtlas& ShadowMapAtlas : SceneRenderer->SortedShadowsForShadowDepthPass.ShadowMapAtlases)
+		{
+			if (ShadowMapAtlas.Shadows.Contains(this))
+			{
+				AtlasRenderTarget = const_cast<FShadowMapRenderTargetsRefCounted*>(&ShadowMapAtlas.RenderTargets);
+				break;
+			}
+		}
+
+		if (AtlasRenderTarget != nullptr && AtlasRenderTarget->IsValid())
+		{
+			FCSMSceneExtension& CSMExt = Scene->GetExtension<FCSMSceneExtension>();
+			int32 ShadowDepthReuseIndex = GetCSMShadowDepthReuseIndex();
+			FCSMDepthReuse& CSMDepthReuseRef = CSMExt.GetCSMDepthReuseRef(GetLightSceneInfo().Id, ShadowDepthReuseIndex);
+
+			CSMDepthReuseRef.PreviousAtlas = *AtlasRenderTarget;
+			CSMDepthReuseRef.bHasEverRendered = true;
+			CSMDepthReuseRef.PreviousRenderDepthFrameNumber = Scene->GetFrameNumberRenderThread();
+
+			CSMDepthReuseRef.MaxSubjectZ = MaxSubjectZ;
+			CSMDepthReuseRef.MinSubjectZ = MinSubjectZ;
+			CSMDepthReuseRef.PreShadowTranslation = PreShadowTranslation;
+			CSMDepthReuseRef.TranslatedWorldToClipInnerMatrix = TranslatedWorldToClipInnerMatrix;
+			CSMDepthReuseRef.TranslatedWorldToClipOuterMatrix = TranslatedWorldToClipOuterMatrix;
+			CSMDepthReuseRef.X = X;
+			CSMDepthReuseRef.Y = Y;
+		}
+	}
 }
 
 float FProjectedShadowInfo::GetLODDistanceFactor() const
@@ -1771,7 +1835,66 @@ void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 		#endif
 		};
 
-		AddClearShadowDepthPass(GraphBuilder, AtlasDepthTexture);
+		bool bNeedsFullClear = true;
+		if (CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0)
+		{
+			FCSMSceneExtension& CSMExt = Scene->GetExtension<FCSMSceneExtension>();
+
+			// Check if any cascades are being reused this frame
+			bool bNewAtlas = true;
+			bool bHasReusedCascades = false;
+			for (FProjectedShadowInfo* ProjectedShadowInfo : ShadowMapAtlas.Shadows)
+			{
+				if (ProjectedShadowInfo->bDirectionalLight)
+				{
+					const FCSMDepthReuse* CSMDepthReuse = CSMExt.GetCSMDepthReuse(ProjectedShadowInfo->GetLightSceneInfo().Id, ProjectedShadowInfo->GetCSMShadowDepthReuseIndex());
+
+					if (CSMDepthReuse != nullptr && CSMDepthReuse->PreviousAtlas.IsValid() && CSMDepthReuse->PreviousAtlas.DepthTarget == ShadowMapAtlas.RenderTargets.DepthTarget)
+					{
+						bNewAtlas = false;
+					}
+
+					const bool bIsActuallyReused = !ProjectedShadowInfo->ShouldCSMRenderDepthThisFrame(Scene, CSMDepthReuse)
+													&& CSMDepthReuse != nullptr && CSMDepthReuse->bHasEverRendered;
+					if (bIsActuallyReused)
+					{
+						bHasReusedCascades = true;
+					}
+				}
+			}
+
+			if (!bNewAtlas && bHasReusedCascades)
+			{
+				bNeedsFullClear = false;
+
+				for (FProjectedShadowInfo* ProjectedShadowInfo : ShadowMapAtlas.Shadows)
+				{
+					if (ProjectedShadowInfo->bDirectionalLight)
+					{
+						const FCSMDepthReuse* CSMDepthReuse = CSMExt.GetCSMDepthReuse(ProjectedShadowInfo->GetLightSceneInfo().Id, ProjectedShadowInfo->GetCSMShadowDepthReuseIndex());
+
+						const bool bIsActuallyReused =
+							!ProjectedShadowInfo->ShouldCSMRenderDepthThisFrame(Scene, CSMDepthReuse)
+							&& CSMDepthReuse != nullptr
+							&& CSMDepthReuse->bHasEverRendered;
+
+						if (!bIsActuallyReused)
+						{
+							AddClearShadowDepthPass(GraphBuilder, AtlasDepthTexture, ProjectedShadowInfo);
+						}
+					}
+					else
+					{
+						AddClearShadowDepthPass(GraphBuilder, AtlasDepthTexture, ProjectedShadowInfo);
+					}
+				}
+			}
+		}
+
+		if (bNeedsFullClear)
+		{
+			AddClearShadowDepthPass(GraphBuilder, AtlasDepthTexture);
+		}
 
 		if (ParallelShadowPasses.Num() > 0)
 		{

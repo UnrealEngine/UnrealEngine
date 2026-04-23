@@ -457,12 +457,107 @@ static TAutoConsoleVariable<int32> CVarCSMScrollingMaxExtraStaticShadowSubjects(
 	TEXT("The maximum number of extra static shadow subjects need to be drawed when scrolling CSM."),
 	ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<bool> CVarCSMShadowDepthReuse(
+	TEXT("r.Shadow.CSMShadowDepthReuse"),
+	false,
+	TEXT("0: Call CSM RenderDepth every frame. (default)\n")
+	TEXT("1: Enable CSM ShadowDepth Reuse. This is orthogonal to scrolling."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseInterval(
+	TEXT("r.Shadow.CSMShadowDepthReuse.Interval"),
+	1,
+	TEXT("Interval for any given cascade to call RenderDepth if reuse is on.\n"),
+	ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseSeparateDynamic(
+	TEXT("r.Shadow.CSMShadowDepthReuse.SeparateDynamic"),
+	0,
+	TEXT("0: Single atlas region per cascade (default)\n")
+	TEXT("1: Separate static and dynamic atlas regions per cascade"),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseDynamicInterval(
+	TEXT("r.Shadow.CSMShadowDepthReuse.DynamicInterval"),
+	1,
+	TEXT("Interval for any dynamic-only cascade to call RenderDepth if reuse is on.\n"),
+	ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseDynamicCascadeMask(
+	TEXT("r.Shadow.CSMShadowDepthReuse.DynamicCascadeMask"),
+	0,
+	TEXT("If splitting cascades for static and dynamic meshes, this is a bitmask of which cascades require split static and dynamic cascades.\n")
+	TEXT("0x0: None (default - combined static and dynamic)\n")
+	TEXT("0x1: Cascade 0 only\n")
+	TEXT("0x2: Cascades 1 only\n")
+	TEXT("etc. 0x(2^N) is cascade N only\n")
+	TEXT("-1: All cascades\n"),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<bool> CVarCSMScissorOptim(
 	TEXT("r.Shadow.CSMScissorOptim"),
 	false,
 	TEXT("Compute optimized scissor rect size to exclude portions of the CSM slices outside the view frustum"),
 	ECVF_RenderThreadSafe
 );
+
+/**
+ * Determines whether a given CSM cascade should be split into separate static and dynamic depth passes
+ * when CSM depth reuse is enabled with SeparateDynamic mode.
+ */
+static bool ShouldSplitCascadeStaticDynamic(int32 CascadeIndex)
+{
+	int32 CascadeMask = CVarCSMShadowDepthReuseDynamicCascadeMask.GetValueOnRenderThread();
+	return (CascadeMask == -1) || ((CascadeIndex >= 0) && (CascadeMask & (1 << CascadeIndex)));
+}
+
+/**
+ * Computes the densely-packed base index into the CSMDepthReuseData array for a given cascade,
+ * accounting for prior cascades that may each consume 1 or 2 slots depending on whether they are split.
+ */
+static int32 ComputeBaseDepthReuseIndex(int32 CascadeIndex)
+{
+	const int32 CascadeMask = CVarCSMShadowDepthReuseDynamicCascadeMask.GetValueOnRenderThread();
+	const bool bSeparateDynamic = CVarCSMShadowDepthReuseSeparateDynamic.GetValueOnRenderThread() != 0;
+	int32 BaseIndex = 0;
+	for (int32 i = 0; i < CascadeIndex; i++)
+	{
+		const bool bPriorCascadeHasSeparateDynamicPass = bSeparateDynamic && ((CascadeMask == -1) || (CascadeMask & (1 << i)));
+		BaseIndex += bPriorCascadeHasSeparateDynamicPass ? 2 : 1;
+	}
+	return BaseIndex;
+}
+
+/**
+ * Invalidates all cached shadow data for a light when the dynamic cascade mask changes at runtime.
+ */
+static void InvalidateCachedShadowsOnMaskChange(FCSMSceneExtension& CSMExt, FLightSceneId LightId, int32 CurrentMask)
+{
+	int32* PreviousMask = CSMExt.GetPreviousDynamicCascadeMask(LightId);
+
+	if (PreviousMask != nullptr && *PreviousMask != CurrentMask)
+	{
+		TArray<FCSMDepthReuse>* CSMDepthReuseDatas = CSMExt.GetCSMDepthReuseData(LightId);
+		if (CSMDepthReuseDatas != nullptr)
+		{
+			for (FCSMDepthReuse& DepthReuse : *CSMDepthReuseDatas)
+			{
+				DepthReuse.PreviousAtlas.Release();
+			}
+		}
+
+		TArray<FCachedShadowMapData>* CachedShadowMaps = CSMExt.GetCachedShadowMapDatas(LightId);
+		if (CachedShadowMaps != nullptr)
+		{
+			for (FCachedShadowMapData& CachedData : *CachedShadowMaps)
+			{
+				CachedData.InvalidateCachedShadow();
+			}
+		}
+	}
+
+	CSMExt.SetPreviousDynamicCascadeMask(LightId, CurrentMask);
+}
 
 static bool GDoesShadowFadeUseResolutionScale = 1;
 FAutoConsoleVariableRef CVarComputeShadowFadeUsingResolutionScale(
@@ -852,6 +947,8 @@ FProjectedShadowInfo::FProjectedShadowInfo()
 	, bContainsNaniteSubjects(false)
 	, bShouldRenderVSM(true)
 	, bVolumetricShadow(false)
+	, bIsDynamicOnly(false)
+	, CSMShadowDepthReuseIndex(-1)
 	, PerObjectShadowFadeStart(UE_OLD_WORLD_MAX)		// LWC_TODO: Upgrade to double? Should have been HALF_WORLD_MAX to match precision.
 	, InvPerObjectShadowFadeLength(0.0f)
 	, OverlappedUVOnCachedShadowMap(-1.0f, -1.0f, -1.0f, -1.0f)
@@ -3210,6 +3307,40 @@ void FProjectedShadowInfo::ComputeScissorRectOptim()
 	}
 }
 
+bool FProjectedShadowInfo::ShouldCSMRenderDepthThisFrame(
+	const FScene* Scene,
+	const FCSMDepthReuse* CSMDepthReuse) const
+{
+	if (CVarCSMShadowDepthReuse.GetValueOnRenderThread() == 0 || CSMDepthReuse == nullptr)
+	{
+		return true;
+	}
+
+	const int32 RawInterval = bIsDynamicOnly
+		? CVarCSMShadowDepthReuseDynamicInterval.GetValueOnRenderThread()
+		: CVarCSMShadowDepthReuseInterval.GetValueOnRenderThread();
+
+	const uint32 Interval = static_cast<uint32>(FMath::Max<int32>(RawInterval, 1));
+
+	uint32 CurrentFrame = Scene->GetFrameNumberRenderThread();
+	uint32 PreviousFrame = CSMDepthReuse->PreviousRenderDepthFrameNumber;
+
+	if (CascadeSettings.ShadowSplitIndex < 0)
+	{
+		return false;
+	}
+	uint32 CascadeOffset = static_cast<uint32>(CascadeSettings.ShadowSplitIndex) % Interval;
+	if (!CSMDepthReuse->bHasEverRendered)
+	{
+		return (CurrentFrame % Interval) == CascadeOffset; 
+	}
+
+	const uint32 FrameGap = CurrentFrame - PreviousFrame;
+	bool bShouldRender = (FrameGap >= Interval) && ((CurrentFrame % Interval) == CascadeOffset);
+
+	return bShouldRender;
+}
+
 FSceneViewState::FProjectedShadowKey::FProjectedShadowKey(const FProjectedShadowInfo& ProjectedShadowInfo)
 	: PrimitiveId(ProjectedShadowInfo.GetParentSceneInfo() ? ProjectedShadowInfo.GetParentSceneInfo()->PrimitiveComponentId : FPrimitiveComponentId())
 	, LightComponentId(ProjectedShadowInfo.GetLightSceneInfo().Proxy->GetLightComponentId())
@@ -4519,6 +4650,26 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 						ProjectedShadowInfo->CacheMode = CacheMode[CacheModeIndex];
 						ProjectedShadowInfo->FadeAlphas = FadeAlphas;
 
+						// Initialize depth reuse data structures upfront for CSM
+						if (CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0
+							&& LightSceneInfo->Proxy->GetLightType() == LightType_Directional
+							&& ProjectedShadowInitializer.CascadeSettings.ShadowSplitIndex >= 0)
+						{
+							const FCSMSceneExtension& CSMExt = TaskData.Scene->GetExtension<FCSMSceneExtension>();
+							int32 CascadeIndex = ProjectedShadowInitializer.CascadeSettings.ShadowSplitIndex;
+
+							// Ensure array exists and is sized for this cascade
+							TArray<FCSMDepthReuse>& CSMDepthReuseDatas = CSMExt.GetAllCSMDepthReuseData().FindOrAdd(LightSceneInfo->Id);
+							const bool bWillBeSplit = CVarCSMShadowDepthReuseSeparateDynamic.GetValueOnRenderThread() != 0
+								&& ShouldSplitCascadeStaticDynamic(CascadeIndex);
+							const int32 PackedBaseIndex = ComputeBaseDepthReuseIndex(CascadeIndex);
+							const int32 MaxSlotNeeded = PackedBaseIndex + (bWillBeSplit ? 2 : 1) - 1;
+							if (CSMDepthReuseDatas.Num() <= MaxSlotNeeded)
+							{
+								CSMDepthReuseDatas.SetNum(MaxSlotNeeded + 1);
+							}
+						}
+
 						bool bContainsNaniteSubjects = ShouldSkipNaniteLPIs(TaskData.Scene->GetShaderPlatform());
 
 						// Ray traced shadows use the GPU managed distance field object buffers, no CPU culling should be used
@@ -5183,8 +5334,6 @@ struct FGatherShadowPrimitivesPacket
 
 				if (ProjectedShadowInfo->CacheMode == SDCM_MovablePrimitivesOnly)
 				{
-					const FCachedShadowMapData& CachedShadowMapData = CSMShadowScene.GetCachedShadowMapDataRef(LightSceneInfo.Id, ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex);
-
 					// if the mesh is dynamic, it should cast csm.
 					bShadowRelevance = PrimitiveProxy->IsMeshShapeOftenMoving();
 				}
@@ -5206,6 +5355,21 @@ struct FGatherShadowPrimitivesPacket
 						{
 							const FPlane& CSMScrollingExtraCullingPlane = ProjectedShadowInfo->CSMScrollingExtraCullingPlanes[i];
 							bShadowRelevance |= FMath::PlaneAABBRelativePosition(CSMScrollingExtraCullingPlane, PrimitiveBounds.GetBox()) <= 0;
+						}
+					}
+				}
+				else if (CVarCSMShadowDepthReuseSeparateDynamic.GetValueOnRenderThread() != 0 && ProjectedShadowInfo->bDirectionalLight)
+				{
+					// Filter subjects based on mobility when this cascade is split into static/dynamic passes
+					if (ShouldSplitCascadeStaticDynamic(ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex))
+					{
+						if (ProjectedShadowInfo->bIsDynamicOnly)
+						{
+							bShadowRelevance = PrimitiveProxy->IsMovable();
+						}
+						else
+						{
+							bShadowRelevance = !PrimitiveProxy->IsMovable();
 						}
 					}
 				}
@@ -5283,9 +5447,8 @@ struct FGatherShadowPrimitivesPacket
 
 			if (ProjectedShadowInfo->CacheMode == SDCM_StaticPrimitivesOnly && ProjectedShadowInfo->IsWholeSceneDirectionalShadow())
 			{
-				FCachedShadowMapData* CachedShadowMapData = const_cast<FCachedShadowMapData*>(TaskData.Scene->GetExtension<FCSMSceneExtension>().GetCachedShadowMapData(ProjectedShadowInfo->GetLightSceneInfo().Id, ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex));
-				checkSlow(CachedShadowMapData != nullptr);
-				CachedShadowMapData->bCachedShadowMapHasPrimitives = ProjectedShadowInfo->HasSubjectPrims();
+				FCachedShadowMapData& CachedShadowMapData = TaskData.Scene->GetExtension<FCSMSceneExtension>().GetCachedShadowMapDataRef(ProjectedShadowInfo->GetLightSceneInfo().Id, ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex);
+				CachedShadowMapData.bCachedShadowMapHasPrimitives = ProjectedShadowInfo->HasSubjectPrims();
 			}
 		}
 	}
@@ -5763,121 +5926,158 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 								CacheMode);
 						}
 
-						for (int32 CacheModeIndex = 0; CacheModeIndex < NumShadowMaps; CacheModeIndex++)
+						// When depth reuse with separate dynamic is enabled, each cascade may be split
+						// into a static-only pass and a dynamic-only pass, allowing different reuse intervals.
+						const int32 CascadeIndex = ProjectedShadowInitializer.CascadeSettings.ShadowSplitIndex;
+						const bool bSplitStaticAndDynamic = CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0
+															&& CVarCSMShadowDepthReuseSeparateDynamic.GetValueOnRenderThread() != 0
+															&& ShouldSplitCascadeStaticDynamic(CascadeIndex);
+						const int32 BaseDepthReuseIndex = ComputeBaseDepthReuseIndex(CascadeIndex);
+						const int32 NumDepthReuseSplits = bSplitStaticAndDynamic ? 2 : 1;
+
+						for (int32 SplitIndex = 0; SplitIndex < NumDepthReuseSplits; SplitIndex++)
 						{
-							// Create the projected shadow info.
-							FProjectedShadowInfo* ProjectedShadowInfo = Allocator.Create<FProjectedShadowInfo>();
-							ProjectedShadowInfo->SetupWholeSceneProjection(
-								&LightSceneInfo,
-								&View,
-								ProjectedShadowInitializer,
-								ShadowBufferResolution.X,
-								ShadowBufferResolution.Y,
-								ShadowBufferResolution.X,
-								ShadowBufferResolution.Y,
-								ShadowBorder
-							);
-							ProjectedShadowInfo->FadeAlphas = FadeAlphas;
-							ProjectedShadowInfo->ProjectionIndex = Index;
-							ProjectedShadowInfo->CacheMode = CacheMode[CacheModeIndex];
-
-							VisibleLightInfo.AllProjectedShadows.Add(ProjectedShadowInfo);
-							ShadowInfos.Add(ProjectedShadowInfo);
-
-							// Ray traced shadows use the GPU managed distance field object buffers, no CPU culling needed
-							if (!ProjectedShadowInfo->bRayTracedDistanceField)
+							for (int32 CacheModeIndex = 0; CacheModeIndex < NumShadowMaps; CacheModeIndex++)
 							{
-								// If shadows are timesliced, we are reusing results from a previous frame, and shouldn't kick off expensive primitive culling work
-								if (!bTimesliced)
-								{
-									ProjectedShadowInfo->SetupCullingQuery(*this);
+								// Create the projected shadow info.
+								FProjectedShadowInfo* ProjectedShadowInfo = Allocator.Create<FProjectedShadowInfo>();
+								ProjectedShadowInfo->SetupWholeSceneProjection(
+									&LightSceneInfo,
+									&View,
+									ProjectedShadowInitializer,
+									ShadowBufferResolution.X,
+									ShadowBufferResolution.Y,
+									ShadowBufferResolution.X,
+									ShadowBufferResolution.Y,
+									ShadowBorder
+								);
+								ProjectedShadowInfo->FadeAlphas = FadeAlphas;
+								ProjectedShadowInfo->ProjectionIndex = Index;
+								ProjectedShadowInfo->CacheMode = CacheMode[CacheModeIndex];
 
-									ShadowInfosThatNeedCulling.Add(ProjectedShadowInfo);
+								ProjectedShadowInfo->bIsDynamicOnly = (SplitIndex == 1);
+								ProjectedShadowInfo->CSMShadowDepthReuseIndex = BaseDepthReuseIndex + SplitIndex;
+
+								// Initialize depth reuse data structures upfront for CSM
+								if (CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0
+									&& ProjectedShadowInfo->bDirectionalLight
+									&& ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex >= 0)
+								{
+									FCSMSceneExtension& CSMExt = Scene->GetExtension<FCSMSceneExtension>();
+									int32 ShadowDepthReuseIndex = ProjectedShadowInfo->GetCSMShadowDepthReuseIndex();
+
+									// Ensure array exists and is sized for this cascade
+									TArray<FCSMDepthReuse>& CSMDepthReuseDatas = CSMExt.GetAllCSMDepthReuseData().FindOrAdd(LightSceneInfo.Id);
+									if (CSMDepthReuseDatas.Num() <= ShadowDepthReuseIndex)
+									{
+										CSMDepthReuseDatas.SetNum(ShadowDepthReuseIndex + 1);
+									}
 								}
 
-								if (CacheMode[CacheModeIndex] != SDCM_Uncached)
+								VisibleLightInfo.AllProjectedShadows.Add(ProjectedShadowInfo);
+								ShadowInfos.Add(ProjectedShadowInfo);
+
+								// Ray traced shadows use the GPU managed distance field object buffers, no CPU culling needed
+								if (!ProjectedShadowInfo->bRayTracedDistanceField)
 								{
-									FCachedShadowMapData& CachedShadowMapData = Scene->GetExtension<FCSMSceneExtension>().GetCachedShadowMapDataRef(LightSceneInfo.Id, ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex);
-
-									CachedShadowMapData.LastFrameExtraStaticShadowSubjects = 0;
-
-									if (CacheMode[CacheModeIndex] == SDCM_StaticPrimitivesOnly)
+									// If shadows are timesliced, we are reusing results from a previous frame, and shouldn't kick off expensive primitive culling work
+									if (!bTimesliced)
 									{
-										CachedShadowMapData.MaxSubjectZ = ProjectedShadowInfo->MaxSubjectZ;
-										CachedShadowMapData.MinSubjectZ = ProjectedShadowInfo->MinSubjectZ;
-										CachedShadowMapData.PreShadowTranslation = ProjectedShadowInfo->PreShadowTranslation;
+										ProjectedShadowInfo->SetupCullingQuery(*this);
+
+										ShadowInfosThatNeedCulling.Add(ProjectedShadowInfo);
 									}
-									else if (CacheMode[CacheModeIndex] == SDCM_CSMScrolling)
+
+									if (CacheMode[CacheModeIndex] != SDCM_Uncached)
 									{
-										const FVector FaceDirection(1, 0, 0);
-										FVector	XAxis, YAxis;
-										FaceDirection.FindBestAxisVectors(XAxis, YAxis);
-										const FMatrix WorldToLight = ProjectedShadowInitializer.WorldToLight * FBasisVectorMatrix(-XAxis, YAxis, FaceDirection.GetSafeNormal(), FVector::ZeroVector);
-										const FMatrix LightToWorld = WorldToLight.InverseFast();
+										FCachedShadowMapData& CachedShadowMapData = Scene->GetExtension<FCSMSceneExtension>().GetCachedShadowMapDataRef(LightSceneInfo.Id, ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex);
 
-										FVector UpVector = LightToWorld.TransformVector(FVector(0.0f, 1.0f, 0.0f));
-										FVector RightVector = LightToWorld.TransformVector(FVector(1.0f, 0.0f, 0.0f));
+										CachedShadowMapData.LastFrameExtraStaticShadowSubjects = 0;
 
-										// Projected the centers to the light coordinate, recalculate the projected center because the ProjectedShadowInfo's PreShadowTranslation was modified
-										FVector ProjectedCurrentCenter = WorldToLight.TransformPosition(-ProjectedShadowInfo->PreShadowTranslation);
-										FVector ProjectedCachedCenter = WorldToLight.TransformPosition(-CachedShadowMapData.PreShadowTranslation);
-										FVector ProjectedCenterVector = ProjectedCachedCenter - ProjectedCurrentCenter;
-
-										ProjectedShadowInfo->CSMScrollingZOffset = ProjectedCenterVector.Z;
-
-										FVector2D BorderScale = FVector2D(float(ProjectedShadowInfo->ResolutionX + 2 * ProjectedShadowInfo->BorderSize) / ProjectedShadowInfo->ResolutionX, float(ProjectedShadowInfo->ResolutionY + 2 * ProjectedShadowInfo->BorderSize) / ProjectedShadowInfo->ResolutionY);
-										FVector2D CurrentRadius = ProjectedShadowInitializer.SubjectBounds.SphereRadius * BorderScale;
-										FVector2D CachedRadius = CachedShadowMapData.Initializer.SubjectBounds.SphereRadius * BorderScale;
-
-										FBox CurrentViewport = FBox(FVector(-CurrentRadius.X, -CurrentRadius.Y, 0.0f), FVector(CurrentRadius.X, CurrentRadius.Y, 0.0f));
-										FBox CachedViewport = FBox(FVector(ProjectedCenterVector.X - CachedRadius.X, ProjectedCenterVector.Y - CachedRadius.Y, 0.0f), FVector(ProjectedCenterVector.X + CachedRadius.X, ProjectedCenterVector.Y + CachedRadius.Y, 0.0f));
-
-										FBox OverlappedViewport = CurrentViewport.Overlap(CachedViewport);
-
-										float CachedViewportWidth = CachedViewport.Max.X - CachedViewport.Min.X;
-										float CachedViewportHeight = CachedViewport.Max.Y - CachedViewport.Min.Y;
-										ProjectedShadowInfo->OverlappedUVOnCachedShadowMap = FVector4f((OverlappedViewport.Min.X - CachedViewport.Min.X) / CachedViewportWidth
-											, (CachedViewport.Max.Y - OverlappedViewport.Max.Y) / CachedViewportHeight
-											, (OverlappedViewport.Max.X - CachedViewport.Min.X) / CachedViewportWidth
-											, (CachedViewport.Max.Y - OverlappedViewport.Min.Y) / CachedViewportHeight);
-
-										float CurrentViewportWidth = CurrentViewport.Max.X - CurrentViewport.Min.X;
-										float CurrentViewportHeight = CurrentViewport.Max.Y - CurrentViewport.Min.Y;
-										ProjectedShadowInfo->OverlappedUVOnCurrentShadowMap = FVector4f((OverlappedViewport.Min.X - CurrentViewport.Min.X) / CurrentViewportWidth
-											, (CurrentViewport.Max.Y - OverlappedViewport.Max.Y) / CurrentViewportHeight
-											, (OverlappedViewport.Max.X - CurrentViewport.Min.X) / CurrentViewportWidth
-											, (CurrentViewport.Max.Y - OverlappedViewport.Min.Y) / CurrentViewportHeight);
-
-										TArray<FPlane, TInlineAllocator<4>>& ExtraCullingPlanes = ProjectedShadowInfo->CSMScrollingExtraCullingPlanes;
-
-										ExtraCullingPlanes.Empty();
-
-										//Top
-										if (CurrentViewport.Max.Y > OverlappedViewport.Max.Y)
+										if (CacheMode[CacheModeIndex] == SDCM_StaticPrimitivesOnly)
 										{
-											ExtraCullingPlanes.Add(FPlane(LightToWorld.TransformPosition(ProjectedCurrentCenter + FVector(0.0f, OverlappedViewport.Max.Y, 0.0f)), -UpVector));
+											CachedShadowMapData.MaxSubjectZ = ProjectedShadowInfo->MaxSubjectZ;
+											CachedShadowMapData.MinSubjectZ = ProjectedShadowInfo->MinSubjectZ;
+											CachedShadowMapData.PreShadowTranslation = ProjectedShadowInfo->PreShadowTranslation;
 										}
-
-										//Bottom
-										if (CurrentViewport.Min.Y < OverlappedViewport.Min.Y)
+										else if (CacheMode[CacheModeIndex] == SDCM_CSMScrolling)
 										{
-											ExtraCullingPlanes.Add(FPlane(LightToWorld.TransformPosition(ProjectedCurrentCenter + FVector(0.0f, OverlappedViewport.Min.Y, 0.0f)), UpVector));
-										}
+											const FVector FaceDirection(1, 0, 0);
+											FVector	XAxis, YAxis;
+											FaceDirection.FindBestAxisVectors(XAxis, YAxis);
+											const FMatrix WorldToLight = ProjectedShadowInitializer.WorldToLight * FBasisVectorMatrix(-XAxis, YAxis, FaceDirection.GetSafeNormal(), FVector::ZeroVector);
+											const FMatrix LightToWorld = WorldToLight.InverseFast();
 
-										//Left
-										if (CurrentViewport.Min.X < OverlappedViewport.Min.X)
-										{
-											ExtraCullingPlanes.Add(FPlane(LightToWorld.TransformPosition(ProjectedCurrentCenter + FVector(OverlappedViewport.Min.X, 0.0f, 0.0f)), RightVector));
-										}
+											FVector UpVector = LightToWorld.TransformVector(FVector(0.0f, 1.0f, 0.0f));
+											FVector RightVector = LightToWorld.TransformVector(FVector(1.0f, 0.0f, 0.0f));
 
-										//Right
-										if (CurrentViewport.Max.X > OverlappedViewport.Max.X)
-										{
-											ExtraCullingPlanes.Add(FPlane(LightToWorld.TransformPosition(ProjectedCurrentCenter + FVector(OverlappedViewport.Max.X, 0.0f, 0.0f)), -RightVector));
+											// Projected the centers to the light coordinate, recalculate the projected center because the ProjectedShadowInfo's PreShadowTranslation was modified
+											FVector ProjectedCurrentCenter = WorldToLight.TransformPosition(-ProjectedShadowInfo->PreShadowTranslation);
+											FVector ProjectedCachedCenter = WorldToLight.TransformPosition(-CachedShadowMapData.PreShadowTranslation);
+											FVector ProjectedCenterVector = ProjectedCachedCenter - ProjectedCurrentCenter;
+
+											ProjectedShadowInfo->CSMScrollingZOffset = ProjectedCenterVector.Z;
+
+											FVector2D BorderScale = FVector2D(float(ProjectedShadowInfo->ResolutionX + 2 * ProjectedShadowInfo->BorderSize) / ProjectedShadowInfo->ResolutionX, float(ProjectedShadowInfo->ResolutionY + 2 * ProjectedShadowInfo->BorderSize) / ProjectedShadowInfo->ResolutionY);
+											FVector2D CurrentRadius = ProjectedShadowInitializer.SubjectBounds.SphereRadius * BorderScale;
+											FVector2D CachedRadius = CachedShadowMapData.Initializer.SubjectBounds.SphereRadius * BorderScale;
+
+											FBox CurrentViewport = FBox(FVector(-CurrentRadius.X, -CurrentRadius.Y, 0.0f), FVector(CurrentRadius.X, CurrentRadius.Y, 0.0f));
+											FBox CachedViewport = FBox(FVector(ProjectedCenterVector.X - CachedRadius.X, ProjectedCenterVector.Y - CachedRadius.Y, 0.0f), FVector(ProjectedCenterVector.X + CachedRadius.X, ProjectedCenterVector.Y + CachedRadius.Y, 0.0f));
+
+											FBox OverlappedViewport = CurrentViewport.Overlap(CachedViewport);
+
+											float CachedViewportWidth = CachedViewport.Max.X - CachedViewport.Min.X;
+											float CachedViewportHeight = CachedViewport.Max.Y - CachedViewport.Min.Y;
+											ProjectedShadowInfo->OverlappedUVOnCachedShadowMap = FVector4f((OverlappedViewport.Min.X - CachedViewport.Min.X) / CachedViewportWidth
+												, (CachedViewport.Max.Y - OverlappedViewport.Max.Y) / CachedViewportHeight
+												, (OverlappedViewport.Max.X - CachedViewport.Min.X) / CachedViewportWidth
+												, (CachedViewport.Max.Y - OverlappedViewport.Min.Y) / CachedViewportHeight);
+
+											float CurrentViewportWidth = CurrentViewport.Max.X - CurrentViewport.Min.X;
+											float CurrentViewportHeight = CurrentViewport.Max.Y - CurrentViewport.Min.Y;
+											ProjectedShadowInfo->OverlappedUVOnCurrentShadowMap = FVector4f((OverlappedViewport.Min.X - CurrentViewport.Min.X) / CurrentViewportWidth
+												, (CurrentViewport.Max.Y - OverlappedViewport.Max.Y) / CurrentViewportHeight
+												, (OverlappedViewport.Max.X - CurrentViewport.Min.X) / CurrentViewportWidth
+												, (CurrentViewport.Max.Y - OverlappedViewport.Min.Y) / CurrentViewportHeight);
+
+											TArray<FPlane, TInlineAllocator<4>>& ExtraCullingPlanes = ProjectedShadowInfo->CSMScrollingExtraCullingPlanes;
+
+											ExtraCullingPlanes.Empty();
+
+											//Top
+											if (CurrentViewport.Max.Y > OverlappedViewport.Max.Y)
+											{
+												ExtraCullingPlanes.Add(FPlane(LightToWorld.TransformPosition(ProjectedCurrentCenter + FVector(0.0f, OverlappedViewport.Max.Y, 0.0f)), -UpVector));
+											}
+
+											//Bottom
+											if (CurrentViewport.Min.Y < OverlappedViewport.Min.Y)
+											{
+												ExtraCullingPlanes.Add(FPlane(LightToWorld.TransformPosition(ProjectedCurrentCenter + FVector(0.0f, OverlappedViewport.Min.Y, 0.0f)), UpVector));
+											}
+
+											//Left
+											if (CurrentViewport.Min.X < OverlappedViewport.Min.X)
+											{
+												ExtraCullingPlanes.Add(FPlane(LightToWorld.TransformPosition(ProjectedCurrentCenter + FVector(OverlappedViewport.Min.X, 0.0f, 0.0f)), RightVector));
+											}
+
+											//Right
+											if (CurrentViewport.Max.X > OverlappedViewport.Max.X)
+											{
+												ExtraCullingPlanes.Add(FPlane(LightToWorld.TransformPosition(ProjectedCurrentCenter + FVector(OverlappedViewport.Max.X, 0.0f, 0.0f)), -RightVector));
+											}
 										}
 									}
 								}
 							}
+						}
+
+						if (CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0)
+						{
+							FCSMSceneExtension& CSMExt = Scene->GetExtension<FCSMSceneExtension>();
+							InvalidateCachedShadowsOnMaskChange(CSMExt, LightSceneInfo.Id, CVarCSMShadowDepthReuseDynamicCascadeMask.GetValueOnRenderThread());
 						}
 					}
 				}
@@ -6208,8 +6408,35 @@ void FSceneRenderer::AllocateCSMDepthTargets(
 			FIntPoint WholeSceneAtlasSize(CurrentLayout.TextureLayout.GetSizeX(), CurrentLayout.TextureLayout.GetSizeY());
 			FPooledRenderTargetDesc WholeSceneShadowMapDesc2D(FPooledRenderTargetDesc::Create2DDesc(WholeSceneAtlasSize, PF_ShadowDepth, FClearValueBinding::DepthOne, TexCreate_None, TexCreate_DepthStencilTargetable | TexCreate_ShaderResource, false));
 			WholeSceneShadowMapDesc2D.Flags |= GFastVRamConfig.ShadowCSM;
-			static RenderTargetNameSet CsmRtNames(TEXT("WholeSceneShadowmap"));
-			GRenderTargetPool.FindFreeElement(RHICmdList, WholeSceneShadowMapDesc2D, ShadowMapAtlas.RenderTargets.DepthTarget, CsmRtNames.Get(LayoutIndex));
+
+			// Try to reuse last frame's atlas if amortization is enabled
+			bool bReusedAtlas = false;
+			if (CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0 && CurrentLayout.Shadows.Num() > 0)
+			{
+				FCSMSceneExtension& CSMExt = Scene->GetExtension<FCSMSceneExtension>();
+				for (FProjectedShadowInfo* ProjectedShadowInfo : CurrentLayout.Shadows)
+				{
+					if (ProjectedShadowInfo->bDirectionalLight)
+					{
+						int32 ShadowDepthReuseIndex = ProjectedShadowInfo->GetCSMShadowDepthReuseIndex();
+						const FCSMDepthReuse* CSMDepthReuse = CSMExt.GetCSMDepthReuse(ProjectedShadowInfo->GetLightSceneInfo().Id, ShadowDepthReuseIndex);
+
+						if (CSMDepthReuse != nullptr && CSMDepthReuse->PreviousAtlas.IsValid()
+							&& CSMDepthReuse->PreviousAtlas.DepthTarget != nullptr && CSMDepthReuse->PreviousAtlas.DepthTarget->GetDesc().Extent == WholeSceneAtlasSize)
+						{
+							ShadowMapAtlas.RenderTargets = CSMDepthReuse->PreviousAtlas;
+							bReusedAtlas = true;
+							break;
+						}
+					}
+				}
+			}
+
+			if (!bReusedAtlas)
+			{
+				static RenderTargetNameSet CsmRtNames(TEXT("WholeSceneShadowmap"));
+				GRenderTargetPool.FindFreeElement(RHICmdList, WholeSceneShadowMapDesc2D, ShadowMapAtlas.RenderTargets.DepthTarget, CsmRtNames.Get(LayoutIndex));
+			}
 
 			for (FProjectedShadowInfo* ProjectedShadowInfo : CurrentLayout.Shadows)
 			{
@@ -7066,8 +7293,35 @@ void FSceneRenderer::AllocateMobileCSMAndSpotLightShadowDepthTargets(FRHICommand
 			{
 				FPooledRenderTargetDesc WholeSceneShadowMapDesc2D(FPooledRenderTargetDesc::Create2DDesc(WholeSceneAtlasSize, PF_ShadowDepth, FClearValueBinding::DepthOne, TexCreate_None, TexCreate_DepthStencilTargetable | TexCreate_ShaderResource, false));
 				WholeSceneShadowMapDesc2D.Flags |= GFastVRamConfig.ShadowCSM;
-				GRenderTargetPool.FindFreeElement(RHICmdList, WholeSceneShadowMapDesc2D, ShadowMapAtlas.RenderTargets.DepthTarget,
-					bRuntimeReflectionTimeslice ? TEXT("RuntimeCaptureShadowAtlas") : TEXT("MobileCSMAndSpotLightShadowmap"));
+
+				// Try to reuse last frame's atlas if amortization is enabled
+				bool bReusedMobileAtlas = false;
+				if (CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0 && MobileCSMAndSpotLightShadowLayout.Shadows.Num() > 0)
+				{
+					FCSMSceneExtension& CSMExt = Scene->GetExtension<FCSMSceneExtension>();
+					for (FProjectedShadowInfo* ProjectedShadowInfo : MobileCSMAndSpotLightShadowLayout.Shadows)
+					{
+						if (ProjectedShadowInfo->bDirectionalLight)
+						{
+							int32 ShadowDepthReuseIndex = ProjectedShadowInfo->GetCSMShadowDepthReuseIndex();
+							const FCSMDepthReuse* CSMDepthReuse = CSMExt.GetCSMDepthReuse(ProjectedShadowInfo->GetLightSceneInfo().Id, ShadowDepthReuseIndex);
+
+							if (CSMDepthReuse != nullptr && CSMDepthReuse->PreviousAtlas.IsValid()
+								&& CSMDepthReuse->PreviousAtlas.DepthTarget != nullptr && CSMDepthReuse->PreviousAtlas.DepthTarget->GetDesc().Extent == WholeSceneAtlasSize)
+							{
+								ShadowMapAtlas.RenderTargets = CSMDepthReuse->PreviousAtlas;
+								bReusedMobileAtlas = true;
+								break;
+							}
+						}
+					}
+				}
+
+				if (!bReusedMobileAtlas)
+				{
+					GRenderTargetPool.FindFreeElement(RHICmdList, WholeSceneShadowMapDesc2D, ShadowMapAtlas.RenderTargets.DepthTarget,
+						bRuntimeReflectionTimeslice ? TEXT("RuntimeCaptureShadowAtlas") : TEXT("MobileCSMAndSpotLightShadowmap"));
+				}
 
 				// Store off timesliced atlas information for subsequent frames
 				if (bRuntimeReflectionTimeslice)

@@ -81,6 +81,7 @@ class FVirtualShadowMapArrayCacheManager;
 class FVirtualShadowMapPerLightCacheEntry;
 class FLightTileIntersectionParameters;
 class FDistanceFieldCulledObjectBufferParameters;
+class FCSMDepthReuse;
 class FSimpleMeshDrawCommandPass;
 class FInstanceCullingDrawParams;
 struct FCullingVolume;
@@ -491,6 +492,12 @@ public:
 	/** Whether this shadow should support casting shadows from volumetric surfaces. */
 	uint32 bVolumetricShadow : 1;
 
+	/** Whether this shadow represents the dynamic-only region of a split cascade. */
+	uint32 bIsDynamicOnly : 1;
+
+	/** For split cascades, stores the densely-packed index into CSMDepthReuseData for interval calculations. */
+	int32 CSMShadowDepthReuseIndex;
+
 	EShadowMeshSelection MeshSelectionMask = EShadowMeshSelection::All;
 
 	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> VirtualShadowMapPerLightCacheEntry;
@@ -898,6 +905,19 @@ public:
 	 * The SceneCullingRendererCullingQuery may be null if the system is not enabled (or there are no primitives with hierarchical instance culling set up).
 	 */
 	void SetupCullingQuery(FSceneRenderer& SceneRenderer);
+
+	/** Get the densely-packed CSMShadowDepthReuse array index for this shadow. */
+	FORCEINLINE int32 GetCSMShadowDepthReuseIndex() const
+	{
+		if (CSMShadowDepthReuseIndex >= 0)
+		{
+			return CSMShadowDepthReuseIndex;
+		}
+		return CascadeSettings.ShadowSplitIndex;
+	}
+
+	/** Determine if a CSM cascade should call RenderDepth this frame based on heuristic. */
+	bool ShouldCSMRenderDepthThisFrame(const FScene* Scene, const FCSMDepthReuse* CSMDepthReuse) const;
 
 private:
 	// 0 if Setup...() wasn't called yet
@@ -1798,7 +1818,13 @@ struct FCompareFProjectedShadowInfoBySplitIndex
 
 				// Both A and B are CSMs
 				// Compare Split Indexes, to order them far to near.
-				return (B.CascadeSettings.ShadowSplitIndex < A.CascadeSettings.ShadowSplitIndex);
+				if (B.CascadeSettings.ShadowSplitIndex != A.CascadeSettings.ShadowSplitIndex)
+				{
+					return (B.CascadeSettings.ShadowSplitIndex < A.CascadeSettings.ShadowSplitIndex);
+				}
+
+				// Same cascade index: render static then dynamic
+				return (A.bIsDynamicOnly < B.bIsDynamicOnly);
 			}
 
 			// A is a CSM, B is per-object shadow etc.

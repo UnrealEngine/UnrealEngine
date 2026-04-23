@@ -14,6 +14,7 @@
 #include "ClearQuad.h"
 #include "HairStrands/HairStrandsRendering.h"
 #include "VirtualShadowMaps/VirtualShadowMapProjection.h"
+#include "Shadows/CSMSceneExtension.h"
 #include "Shadows/ShadowSceneRenderer.h"
 #include "Shadows/ScreenSpaceShadows.h"
 #include "Shadows/FirstPersonSelfShadow.h"
@@ -1532,7 +1533,24 @@ void FProjectedShadowInfo::RenderProjectionInternal(
 		}
 	}
 
-	GraphicsPSOInit.BlendState = GetBlendStateForProjection(bProjectingForForwardShading, bMobileModulatedProjections);
+	{
+		// When CSM depth reuse splits cascades into static and dynamic regions, the dynamic-only
+		// region must not use the fade plane blend mode. The fade plane blends between cascades
+		// using an overwrite mode, which would incorrectly discard the static region's contribution
+		// that was rendered into the same atlas from a previous frame.
+		const int32 CascadeMask = CVarCSMShadowDepthReuseDynamicCascadeMask.GetValueOnRenderThread();
+		bool bIsSplitDynamicCascade = (CVarCSMShadowDepthReuseSeparateDynamic.GetValueOnRenderThread() != 0)
+			&& bIsDynamicOnly
+			&& CSMShadowDepthReuseIndex >= 0
+			&& (CascadeMask == -1 || (CascadeMask & (1 << CascadeSettings.ShadowSplitIndex)));
+
+		GraphicsPSOInit.BlendState = FProjectedShadowInfo::GetBlendStateForProjection(
+			GetLightSceneInfo().GetDynamicShadowMapChannel(),
+			IsWholeSceneDirectionalShadow(),
+			CascadeSettings.FadePlaneLength > 0 && !bRayTracedDistanceField && !bIsSplitDynamicCascade,
+			bProjectingForForwardShading,
+			bMobileModulatedProjections);
+	}
 
 	GraphicsPSOInit.PrimitiveType = IsWholeSceneDirectionalShadow() ? PT_TriangleStrip : PT_TriangleList;
 
