@@ -4,14 +4,18 @@
 
 #include "GenerateMutableSource.h"
 #include "GenerateMutableSourceMaterial.h"
+#include "GenerateMutableSourceFloat.h"
+#include "GenerateMutableSourceMesh.h"
 #include "GenerateMutableSourceSurface.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CONodeMutableSkeletalMeshMerge.h"
 #include "MuCOE/Nodes/CONodeMutableSkeletalMeshModify.h"
+#include "MuCOE/Nodes/CONodeMutableSkeletalMeshMorph.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierBase.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuR/MutableTrace.h"
+#include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshModify.h"
+#include "MuT/NodeSkeletalMeshMorph.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -198,6 +202,33 @@ namespace UE::Mutable::Private
 	}
 
 
+	Ptr<NodeSkeletalMeshMorph> GenerateMutableSkeletalMeshMorph(const UCONodeMutableSkeletalMeshMorph& Node, FMutableGraphGenerationContext& GenerationContext)
+	{
+		Ptr<NodeSkeletalMeshMorph> Result = new NodeSkeletalMeshMorph();
+
+		// Base Skeletal Mesh
+		const UEdGraphPin* InputSkeletalMeshPin = Node.MeshPinReference.Get();
+		check(InputSkeletalMeshPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*InputSkeletalMeshPin))
+		{
+			Result->Base = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext);
+		}
+		
+		// Target morph name
+		Result->Name = Node.GetMorphTargetName(GenerationContext);
+		
+		// Target morph factor
+		const UEdGraphPin* MorphFactorPin = Node.MorphFactorPinReference.Get();
+		check(MorphFactorPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*MorphFactorPin))
+		{
+			Result->Factor = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
+		}
+		
+		return Result;
+	}
+
+
 	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMesh(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GenerateMutableSourceSkeletalMesh);
@@ -230,6 +261,10 @@ namespace UE::Mutable::Private
 		else if (const UCONodeMutableSkeletalMeshModify* SkeletalMeshModifyNode = Cast<UCONodeMutableSkeletalMeshModify>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshModify(*SkeletalMeshModifyNode, GenerationContext);
+		}
+		else if (const UCONodeMutableSkeletalMeshMorph* SkeletalMeshMorphNode = Cast<UCONodeMutableSkeletalMeshMorph>(Node))
+		{
+			Result = GenerateMutableSkeletalMeshMorph(*SkeletalMeshMorphNode, GenerationContext);
 		}
 		else
 		{

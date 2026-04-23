@@ -125,6 +125,7 @@
 #include "MuT/NodeSkeletalMeshModify.h"
 #include "MuT/NodeSkeletalMeshObject.h"
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
+#include "MuT/NodeSkeletalMeshMorph.h"
 
 
 namespace UE::Mutable::Private
@@ -177,6 +178,7 @@ namespace UE::Mutable::Private
 	FNodeType NodeSkeletalMeshMerge::StaticType = FNodeType(Node::EType::SkeletalMeshMerge, NodeSkeletalMesh::GetStaticType());
 	FNodeType NodeSkeletalMeshConvert::StaticType = FNodeType(Node::EType::SkeletalMeshConvert, NodeSkeletalMesh::GetStaticType());
 	FNodeType NodeSkeletalMeshModify::StaticType = FNodeType(Node::EType::SkeletalMeshModify, Node::GetStaticType());
+	FNodeType NodeSkeletalMeshMorph::StaticType = FNodeType(Node::EType::SkeletalMeshMorph, Node::GetStaticType());
 
 	FNodeType NodeSkeletalMeshObject::StaticType = FNodeType(Node::EType::SkeletalMeshObject, Node::GetStaticType());
 	FNodeType NodeSkeletalMeshObjectConvert::StaticType = FNodeType(Node::EType::SkeletalMeshObjectConvert, NodeSkeletalMeshObject::GetStaticType());

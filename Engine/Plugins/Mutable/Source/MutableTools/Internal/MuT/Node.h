@@ -143,6 +143,7 @@ namespace UE::Mutable::Private
 			SkeletalMeshMerge,
 			SkeletalMeshConvert,
 			SkeletalMeshModify,
+			SkeletalMeshMorph,
 
 			SkeletalMeshObject,
 			SkeletalMeshObjectConvert,
