@@ -91,6 +91,7 @@ namespace uba
 		bool ReadModules(List<ModuleInfo>& outModules, bool& outIsShebang, StringBufferBase& outVirtualApplication, u32 processId, StringView application, StringView workingDir);
 		bool EnsureBinaryFile(StringBufferBase& out, StringBufferBase& outVirtual, u32 processId, StringView fileName, const StringKey& fileNameKey, StringView applicationDir, StringView workingDir, const u8* loaderPaths, u32 loaderPathsSize);
 		bool WriteBinFile(StringBufferBase& out, const StringView& binaryName, const CasKey& casKey, const KeyToString& applicationDir, u32 fileAttributes);
+		bool ShouldSend(ProcessImpl& process, StringView path);
 		bool SendFileSystemOperations(ProcessImpl& process);
 		bool SendFiles(ProcessImpl& process);
 		bool SendFile(WrittenFile& file, u32 processId, bool keepMappingInMemory, bool compressed);
