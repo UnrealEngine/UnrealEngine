@@ -526,7 +526,7 @@ namespace UE::Mutable::Private
 
 		return FinalOp;
 	}
-
+	
 
 	//---------------------------------------------------------------------------------------------
 	void CodeGenerator::GenerateComponent(const FComponentGenerationOptions& InOptions, FGenericGenerationResult& OutResult, const NodeComponent* InUntypedNode)
@@ -1986,7 +1986,7 @@ namespace UE::Mutable::Private
 				}
 				else
 				{
-					check(OriginalMeshNode->GetType() == NodeMeshSkeletalMeshBreak::GetStaticType())
+					check(OriginalMeshNode->GetType() == NodeMeshSkeletalMeshObjectBreak::GetStaticType())
 					TargetMeshTask = UE::Tasks::MakeCompletedTask<void>();
 				}
 
@@ -2031,7 +2031,7 @@ namespace UE::Mutable::Private
 							}
 							else
 							{
-								check(OriginalMeshCopy->GetType() == NodeMeshSkeletalMeshBreak::GetStaticType());
+								check(OriginalMeshCopy->GetType() == NodeMeshSkeletalMeshObjectBreak::GetStaticType());
 
 								MorphOp = new ASTOpMeshMorph();
 								
@@ -2151,7 +2151,7 @@ namespace UE::Mutable::Private
 				}
 				else
 				{
-					check(OriginalMeshNode->GetType() == NodeMeshSkeletalMeshBreak::GetStaticType())
+					check(OriginalMeshNode->GetType() == NodeMeshSkeletalMeshObjectBreak::GetStaticType())
 					TargetMeshTask = UE::Tasks::MakeCompletedTask<void>();
 				}
 

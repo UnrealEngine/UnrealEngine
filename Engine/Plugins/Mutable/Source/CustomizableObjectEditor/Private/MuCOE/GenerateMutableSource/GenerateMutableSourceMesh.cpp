@@ -12,6 +12,7 @@
 #include "GenerateMutableSourceExternal.h"
 #include "GenerateMutableSourceImage.h"
 #include "GenerateMutableSourceSkeletalMesh.h"
+#include "GenerateMutableSourceSkeletalMeshObject.h"
 #include "GenerateMutableSourceTransform.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectSystem.h"
@@ -50,7 +51,7 @@
 #include "MuT/NodeMeshSwitch.h"
 #include "MuT/NodeMeshTable.h"
 #include "MuT/NodeMeshVariation.h"
-#include "MuT/NodeMeshSkeletalMeshBreak.h"
+#include "MuT/NodeMeshSkeletalMeshObjectBreak.h"
 #include "MuR/ConvertData.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
@@ -3548,10 +3549,10 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 	else if (const UCustomizableObjectNodeSkeletalMeshParameter* TypedNodeParam = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
 	{
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshParameter> ParameterNode = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshParameter(*TypedNodeParam, GenerationContext);
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshObjectParameter> ParameterNode = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObjectParameter(*TypedNodeParam, GenerationContext);
 		
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshSkeletalMeshBreak> BreakNode = new UE::Mutable::Private::NodeMeshSkeletalMeshBreak();
-		BreakNode->SkeletalMeshParameter = ParameterNode;
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshSkeletalMeshObjectBreak> BreakNode = new UE::Mutable::Private::NodeMeshSkeletalMeshObjectBreak();
+		BreakNode->SkeletalMeshObject = ParameterNode;
 		
 		int32 BaseLODIndex = 0;
 		int32 BaseSectionIndex = 0;

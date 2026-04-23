@@ -20,7 +20,7 @@
 #include "MuT/NodeExtensionDataConstant.h"
 #include "MuT/NodeImageConstant.h"
 #include "MuT/NodeImageTable.h"
-#include "MuT/NodeImageParameter.h"
+#include "MuT/NodeImageObjectParameter.h"
 #include "MuT/NodeImageFormat.h"
 #include "MuT/NodeImageBinarise.h"
 #include "MuT/NodeImageConditional.h"
@@ -68,7 +68,7 @@
 #include "MuT/NodeMeshClipMorphPlane.h"
 #include "MuT/NodeMeshClipDeform.h"
 #include "MuT/NodeMeshClipWithMesh.h"
-#include "MuT/NodeMeshSkeletalMeshBreak.h"
+#include "MuT/NodeMeshSkeletalMeshObjectBreak.h"
 #include "MuT/NodeMeshMakeMorph.h"
 #include "MuT/NodeMeshApplyPose.h"
 #include "MuT/NodeMeshTransform.h"
@@ -103,7 +103,7 @@
 #include "MuT/NodeRangeFromScalar.h"
 #include "MuT/NodeMaterial.h"
 #include "MuT/NodeImageMaterialBreak.h"
-#include "MuT/NodeImageParameterConvert.h"
+#include "MuT/NodeImageConvert.h"
 #include "MuT/NodeMaterialConstant.h"
 #include "MuT/NodeMaterialExternal.h"
 #include "MuT/NodeMaterialTable.h"
@@ -115,13 +115,16 @@
 #include "MuT/NodeScalarExternal.h"
 #include "MuT/NodeSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshNew.h"
-#include "MuT/NodeSkeletalMeshParameter.h"
+#include "MuT/NodeSkeletalMeshObjectParameter.h"
 #include "MuT/NodeMaterialModify.h"
 #include "MuT/NodeMeshRemoveMesh.h"
 #include "MuT/NodeMeshTransformInMesh.h"
 #include "MuT/NodeMeshTransformWithBone.h"
+#include "MuT/NodeSkeletalMeshConvert.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshModify.h"
+#include "MuT/NodeSkeletalMeshObject.h"
+#include "MuT/NodeSkeletalMeshObjectConvert.h"
 
 
 namespace UE::Mutable::Private
@@ -170,10 +173,14 @@ namespace UE::Mutable::Private
 	FNodeType NodeLOD::StaticType = FNodeType(Node::EType::LOD, Node::GetStaticType());
 
 	FNodeType NodeSkeletalMesh::StaticType = FNodeType(Node::EType::SkeletalMesh, Node::GetStaticType());
-	FNodeType NodeSkeletalMeshNew::StaticType = FNodeType(Node::EType::SkeletalMeshNew, Node::GetStaticType());
-	FNodeType NodeSkeletalMeshMerge::StaticType = FNodeType(Node::EType::SkeletalMeshMerge, Node::GetStaticType());
+	FNodeType NodeSkeletalMeshNew::StaticType = FNodeType(Node::EType::SkeletalMeshNew, NodeSkeletalMesh::GetStaticType());
+	FNodeType NodeSkeletalMeshMerge::StaticType = FNodeType(Node::EType::SkeletalMeshMerge, NodeSkeletalMesh::GetStaticType());
+	FNodeType NodeSkeletalMeshConvert::StaticType = FNodeType(Node::EType::SkeletalMeshConvert, NodeSkeletalMesh::GetStaticType());
 	FNodeType NodeSkeletalMeshModify::StaticType = FNodeType(Node::EType::SkeletalMeshModify, Node::GetStaticType());
-	FNodeType NodeSkeletalMeshParameter::StaticType = FNodeType(Node::EType::SkeletalMeshParameter, NodeSkeletalMesh::GetStaticType());
+
+	FNodeType NodeSkeletalMeshObject::StaticType = FNodeType(Node::EType::SkeletalMeshObject, Node::GetStaticType());
+	FNodeType NodeSkeletalMeshObjectConvert::StaticType = FNodeType(Node::EType::SkeletalMeshObjectConvert, NodeSkeletalMeshObject::GetStaticType());
+	FNodeType NodeSkeletalMeshObjectParameter::StaticType = FNodeType(Node::EType::SkeletalMeshObjectParameter, NodeSkeletalMeshObject::GetStaticType());
 
 	FNodeType NodeExtensionData::StaticType = FNodeType(Node::EType::ExtensionData, Node::GetStaticType());
 	FNodeType NodeExtensionDataConstant::StaticType = FNodeType(Node::EType::ExtensionDataConstant, NodeExtensionData::GetStaticType());
@@ -181,7 +188,6 @@ namespace UE::Mutable::Private
 	FNodeType NodeImage::StaticType = FNodeType(Node::EType::Image, Node::GetStaticType());
 	FNodeType NodeImageConstant::StaticType = FNodeType(Node::EType::ImageConstant, NodeImage::GetStaticType());
 	FNodeType NodeImageTable::StaticType = FNodeType(Node::EType::ImageTable, NodeImage::GetStaticType());
-	FNodeType NodeImageParameter::StaticType = FNodeType(Node::EType::ImageParameter, NodeImage::GetStaticType());
 	FNodeType NodeImageFormat::StaticType = FNodeType(Node::EType::ImageFormat, NodeImage::GetStaticType());
 	FNodeType NodeImageBinarise::StaticType = FNodeType(Node::EType::ImageBinarise, NodeImage::GetStaticType());
 	FNodeType NodeImageConditional::StaticType = FNodeType(Node::EType::ImageConditional, NodeImage::GetStaticType());
@@ -204,8 +210,11 @@ namespace UE::Mutable::Private
 	FNodeType NodeImageColourMap::StaticType = FNodeType(Node::EType::ImageColorMap, NodeImage::GetStaticType());
 	FNodeType NodeImageFromMaterialParameter::StaticType = FNodeType(Node::EType::ImageFromMaterialParameter, NodeImage::GetStaticType());
 	FNodeType NodeImageExternal::StaticType = FNodeType(Node::EType::ImageExternal, NodeImage::GetStaticType());
-	FNodeType NodeImageParameterConvert::StaticType = FNodeType(Node::EType::ImageParameterConvert, NodeImage::GetStaticType());
+	FNodeType NodeImageConvert::StaticType = FNodeType(Node::EType::ImageConvert, NodeImage::GetStaticType());
 
+	FNodeType NodeImageObject::StaticType = FNodeType(Node::EType::ImageObject, NodeImage::GetStaticType()); // TODO GMT It should not inherit forom NodeImage but Node.
+	FNodeType NodeImageObjectParameter::StaticType = FNodeType(Node::EType::ImageObjectParameter, NodeImage::GetStaticType());
+	
 	FNodeType NodeColour::StaticType = FNodeType(Node::EType::Color, Node::GetStaticType());
 	FNodeType NodeColourConstant::StaticType = FNodeType(Node::EType::ColorConstant, NodeColour::GetStaticType());
 	FNodeType NodeColourParameter::StaticType = FNodeType(Node::EType::ColorParameter, NodeColour::GetStaticType());
@@ -227,7 +236,7 @@ namespace UE::Mutable::Private
 	FNodeType NodeMeshRemoveMesh::StaticType = FNodeType(Node::EType::MeshRemoveMesh, NodeMesh::GetStaticType());
 	FNodeType NodeMeshTransformWithBone::StaticType = FNodeType(Node::EType::MeshTransformWithBone, NodeMesh::GetStaticType());
 	FNodeType NodeMeshTransformInMesh::StaticType = FNodeType(Node::EType::MeshTransformInMesh, NodeMesh::GetStaticType());
-	FNodeType NodeMeshSkeletalMeshBreak::StaticType = FNodeType(Node::EType::MeshSkeletalMeshBreak, NodeMesh::GetStaticType());
+	FNodeType NodeMeshSkeletalMeshObjectBreak::StaticType = FNodeType(Node::EType::MeshSkeletalMeshObjectBreak, NodeMesh::GetStaticType());
 	FNodeType NodeMeshMakeMorph::StaticType = FNodeType(Node::EType::MeshMakeMorph, NodeMesh::GetStaticType());
 	FNodeType NodeMeshApplyPose::StaticType = FNodeType(Node::EType::MeshApplyPose, NodeMesh::GetStaticType());
 	FNodeType NodeMeshTransform::StaticType = FNodeType(Node::EType::MeshTransform, NodeMesh::GetStaticType());

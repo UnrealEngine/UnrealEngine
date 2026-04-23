@@ -2,7 +2,9 @@
 
 #pragma once
 
-#include "NodeSkeletalMeshParameter.h"
+#include "NodeSkeletalMeshObject.h"
+
+#include "NodeSkeletalMeshObjectParameter.h"
 #include "MuR/Ptr.h"
 #include "MuT/Node.h"
 #include "MuT/NodeMesh.h"
@@ -12,7 +14,7 @@
 
 namespace UE::Mutable::Private
 {
-	class NodeMeshSkeletalMeshBreak : public NodeMesh
+	class NodeMeshSkeletalMeshObjectBreak : public NodeMesh
 	{
 	public:
 		TManagedPtr<FMesh> ReferenceMesh;
@@ -30,7 +32,7 @@ namespace UE::Mutable::Private
 		int8 BonePosePriority = 0;
 		int8 SocketPriority = 0;
 
-		Ptr<NodeSkeletalMeshParameter> SkeletalMeshParameter;
+		Ptr<NodeSkeletalMeshObject> SkeletalMeshObject;
 		
 		// Node Interface
 		virtual const FNodeType* GetType() const override { return &StaticType; }
@@ -38,7 +40,7 @@ namespace UE::Mutable::Private
 
 	protected:
 		/** Forbidden. Manage with the Ptr<> template. */
-		virtual ~NodeMeshSkeletalMeshBreak() override {}
+		virtual ~NodeMeshSkeletalMeshObjectBreak() override {}
 
 	private:
 		static UE_API FNodeType StaticType;

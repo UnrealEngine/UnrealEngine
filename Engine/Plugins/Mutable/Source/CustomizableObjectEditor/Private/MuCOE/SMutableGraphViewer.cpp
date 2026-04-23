@@ -71,6 +71,7 @@
 #include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshModify.h"
 #include "MuT/NodeSkeletalMeshNew.h"
+#include "MuT/NodeSkeletalMeshObjectParameter.h"
 #include "Widgets/MutableExpanderArrow.h"
 
 class FExtender;
@@ -115,8 +116,8 @@ static const char* MutableNodeNames[] =
 	"MeshVariation",
 	"MeshReshape",
 	"MeshClipDeform",
+	"MeshSkeletalMeshObjectBreak",
 	"MeshExternal",
-	"MeshSkeletalMeshBreak",
 
 	"Image",
 	"ImageConstant",
@@ -137,7 +138,6 @@ static const char* MutableNodeNames[] =
 	"ImageSwitch",
 	"ImageConditional",
 	"ImageFormat",
-	"ImageParameter",
 	"ImageMultiLayer",
 	"ImageInvert",
 	"ImageVariation",
@@ -145,8 +145,11 @@ static const char* MutableNodeNames[] =
 	"ImageTransform",
 	"ImageFromMaterialParameter",
 	"ImageExternal",
-	"ImageParameterConvert",
+	"ImageConvert",
 
+	"ImageObject",
+	"ImageObjectParameter",
+	
 	"Bool",
 	"BoolConstant",
 	"BoolParameter",
@@ -203,8 +206,12 @@ static const char* MutableNodeNames[] =
 	"SkeletalMesh",
 	"SkeletalMeshNew",
 	"SkeletalMeshMerge",
+	"SkeletalMeshConvert",
 	"SkeletalMeshModify",
-	"SkeletalMeshParameter",
+
+	"SkeletalMeshObject",
+	"SkeletalMeshObjectConvert",
+	"SkeletalMeshObjectParameter",
 
 	"Component",
 	"ComponentNew",
@@ -582,9 +589,9 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		}
 	}
 
-	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshParameter::GetStaticType())
+	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshObjectParameter::GetStaticType())
 	{
-		UE::Mutable::Private::NodeSkeletalMeshParameter* SkeletalMeshVar = StaticCast<UE::Mutable::Private::NodeSkeletalMeshParameter*>(ParentNode);
+		UE::Mutable::Private::NodeSkeletalMeshObjectParameter* SkeletalMeshVar = StaticCast<UE::Mutable::Private::NodeSkeletalMeshObjectParameter*>(ParentNode);
 		for (int32 RangeIndex = 0; RangeIndex < SkeletalMeshVar->Ranges.Num(); RangeIndex++)
 		{
 			AddChildFunc(SkeletalMeshVar->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
