@@ -4657,6 +4657,7 @@ struct FPlainPropsBindingScope
 		, Function(GUE.Structs.Function)
 		, ScriptStruct(GUE.Structs.ScriptStruct)
 		, ImplementedInterface()
+		, NameStringPair()
 #endif
 	{
 		GUE.Defaults.BindStatic(Transform.BindId, &DefaultTransform);
@@ -4706,6 +4707,7 @@ struct FPlainPropsBindingScope
 	TScopedStructBinding<UFunction, FDefaultRuntime> Function;
 	TScopedStructBinding<UScriptStruct, FDefaultRuntime> ScriptStruct;
 	TScopedStructBinding<FImplementedInterface, FDefaultRuntime> ImplementedInterface;
+	TScopedStructBinding<TPair<FName, FString>, FDefaultRuntime> NameStringPair;
 #endif
 };
 

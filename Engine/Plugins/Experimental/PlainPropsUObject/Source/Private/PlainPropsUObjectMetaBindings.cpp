@@ -28,6 +28,12 @@ PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(UClass_Private)
 PP_DEFINE_PRIVATE_MEMBER_PTR(UClass, ClassDefaultObject, TObjectPtr<UObject>);
 PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
 
+#if WITH_METADATA
+PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FField_Private)
+PP_DEFINE_PRIVATE_MEMBER_PTR(FField,	MetaDataMap,					(TMap<FName, FString>*));
+PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
+#endif
+
 PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FProperty_Private)
 PP_DEFINE_PRIVATE_MEMBER_PTR(FProperty, ElementSize,					int32);
 PP_DEFINE_PRIVATE_MEMBER_PTR(FProperty, BlueprintReplicationCondition,	TEnumAsByte<ELifetimeCondition>);
@@ -88,6 +94,9 @@ static void LoadSingleProperty(FMemberLoader& Members, FProperty*& Dst, const FP
 FPropertyBinding::FPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 	: PropertyFlagsId(GetEnumId<Ids, EPropertyFlags>())
 	, LifetimeConditionId(Ids::IndexEnum(GUE.Scopes.CoreUObject, "ELifetimeCondition")) // too early for GUE.DynamicIds.GetEnum
+#if WITH_METADATA
+	, MetaDataMapSerializer(Spec, MakeArrayView(&MemberIds[M::MetaDataMap], 1))
+#endif
 {
 	// All FFields are FProperties so we can fold all FField members here for simplicity and efficiency
 	Spec.Members[M::NamePrivate] = GUE.Structs.Name;
@@ -97,8 +106,9 @@ FPropertyBinding::FPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 	Spec.Members[M::RepIndex] = Specify<uint16>();
 	// Todo: Cleanup TEnumAsByte reflection, for now specify/save/load the same enum8 type as the schema version, see FPropertyBinder::BindByte
 	Spec.Members[M::BlueprintReplicationCondition] = FMemberSpec(ELeafType::Enum, ELeafWidth::B8, LifetimeConditionId);
-	// Todo: Save and load editor only FField::MetaDataMap
-	// TMap<FName, FString>* MetaDataMap;
+#if WITH_METADATA
+	Spec.Members[M::MetaDataMap] = MetaDataMapSerializer.SpecMember();
+#endif
 }
 
 void FPropertyBinding::Save(FMemberBuilder& Dst, const FProperty& Src, const FProperty*, const FSaveContext& Ctx) const
@@ -111,7 +121,13 @@ void FPropertyBinding::Save(FMemberBuilder& Dst, const FProperty& Src, const FPr
 	Dst.AddEnum(MemberIds[M::PropertyFlags], PropertyFlagsId, SaveFlags);
 	Dst.Add(MemberIds[M::RepIndex], Src.RepIndex);
 	Dst.AddEnum<uint8>(MemberIds[M::BlueprintReplicationCondition], LifetimeConditionId, (Src.*_BlueprintReplicationCondition).GetIntValue());
-	// TMap<FName, FString>* MetaDataMap;
+#if WITH_METADATA
+	using namespace FField_Private;
+	if (const TMap<FName, FString>* MetaDataMap = Src.*_MetaDataMap; MetaDataMap && MetaDataMap->Num())
+	{
+		Dst.Add(MemberIds[M::MetaDataMap], MetaDataMapSerializer.SaveMember(*MetaDataMap, Ctx));
+	}
+#endif
 }
 
 void FPropertyBinding::Load(FProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
@@ -125,7 +141,18 @@ void FPropertyBinding::Load(FProperty& Dst, FStructLoadView Src, ECustomLoadMeth
 	Dst.PropertyFlags = (LoadFlags & ~CPF_ComputedFlags) | (Dst.PropertyFlags & CPF_ComputedFlags);
 	Dst.RepIndex = Members.GrabLeaf().As<uint16>();
 	Dst.*_BlueprintReplicationCondition = TEnumAsByte<ELifetimeCondition>(Members.GrabLeaf().AsUnderlyingValue<uint8>());
-	// TMap<FName, FString>* MetaDataMap;
+#if WITH_METADATA
+	using namespace FField_Private;
+	if (Members.HasMore() && Members.PeekName() == MemberIds[M::MetaDataMap])
+	{
+		TMap<FName, FString>*& MetaDataMap = Dst.*_MetaDataMap;
+		if (!MetaDataMap)
+		{
+			MetaDataMap = new TMap<FName, FString>();
+		}
+		MetaDataMapSerializer.LoadMember(*MetaDataMap, Members);
+	}
+#endif
 	Dst.*_Offset_Internal = 0;
 	Dst.DestructorLinkNext = nullptr;
 	check(!Members.HasMore());

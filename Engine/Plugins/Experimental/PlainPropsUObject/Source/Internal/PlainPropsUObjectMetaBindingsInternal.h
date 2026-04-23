@@ -206,12 +206,20 @@ PLAINPROPSUOBJECT_API void BindStruct(FBindId Id, const UStruct* Struct);
 
 struct FPropertyBinding : ICustomBinding
 {
+#if WITH_METADATA
+	UE_CUSTOM_BIND_MEMBERS(FProperty,
+		NamePrivate, ArrayDim, ElementSize, PropertyFlags, RepIndex, BlueprintReplicationCondition, MetaDataMap);
+#else
 	UE_CUSTOM_BIND_MEMBERS(FProperty,
 		NamePrivate, ArrayDim, ElementSize, PropertyFlags, RepIndex, BlueprintReplicationCondition);
+#endif
 	FPropertyBinding(TPropertySpecifier<NumMembers>& Spec);
 
 	const FEnumId PropertyFlagsId;
 	const FEnumId LifetimeConditionId;
+#if WITH_METADATA
+	const TMemberSerializer<TMap<FName, FString>> MetaDataMapSerializer;
+#endif
 
 	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
 	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
