@@ -62,10 +62,12 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 #else
 Atomic<u64> g_mappingUidCounter = 0;
 static pthread_mutex_t g_mappingUidCounterLock = PTHREAD_MUTEX_INITIALIZER;
-void AppendPrefixAndValue(char* out, const char* prefix, u64 value)
+void AppendPrefixAndValue(char* out, const char* prefix, u64 value, bool addSeparatorAfterPrefix = false)
 {
 	strcpy(out, prefix);
 	out += strlen(prefix);
+	if (addSeparatorAfterPrefix)
+		*out++ = '/';
 	constexpr char hexChars[] = "0123456789abcdef";
 	for (int i=0;i!=8;++i)
 	{
@@ -102,14 +104,40 @@ u64 ParseMappingUid(const char* str)
 	return result;
 }
 
+// Per-user directory for shm lock files. Avoids /tmp's sticky bit (can't unlink others'
+// files), umask stripping mkdir(0777) down to 0700, and systemd PrivateTmp=yes isolating
+// /tmp per service. Prefers $XDG_RUNTIME_DIR (per-user tmpfs), then $TMPDIR, then /tmp.
+// Uses pthread_once rather than a function-local static so this compiles/links without
+// libstdc++ (e.g. winegcc, which doesn't pull in __cxa_guard_acquire/_release).
+char g_lockDirBuf[256];
+pthread_once_t g_lockDirOnce = PTHREAD_ONCE_INIT;
+void InitLockDir()
+{
+	const char* xdg = getenv("XDG_RUNTIME_DIR");
+	if (xdg && *xdg)
+		snprintf(g_lockDirBuf, sizeof(g_lockDirBuf), "%s/uba_shm_locks", xdg);
+	else
+	{
+		const char* tmp = getenv("TMPDIR");
+		if (!tmp || !*tmp)
+			tmp = "/tmp";
+		snprintf(g_lockDirBuf, sizeof(g_lockDirBuf), "%s/uba_shm_locks_%u", tmp, (unsigned)getuid());
+	}
+}
+const char* GetLockDir()
+{
+	pthread_once(&g_lockDirOnce, InitLockDir);
+	return g_lockDirBuf;
+}
+
 bool GarbageCollectFileMappings(Logger& logger)
 {
 	// Since we need to not leak file mappings we use files as a trick to know which ones are used and not
-	char filePath[128];
-	strcpy(filePath, "/tmp/uba_shm_locks");
+	char filePath[512];
+	strcpy(filePath, GetLockDir());
 
-	// Create dir
-	if (mkdir(filePath, 0777) == -1)
+	// Create dir (per-user, 0700 — also survives a strict umask unchanged)
+	if (mkdir(filePath, 0700) == -1)
 		if (errno != EEXIST)
 		{
 			logger.Error(TC("Failed to create %s for memory mapping (%s)"), filePath, strerror(errno));
@@ -187,14 +215,15 @@ FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize,
 
 	pthread_mutex_lock(&g_mappingUidCounterLock);
 	if (!g_mappingUidCounter)
-		GarbageCollectFileMappings(logger);
+		if (!GarbageCollectFileMappings(logger))
+			return {};
 	pthread_mutex_unlock(&g_mappingUidCounterLock);
 
 	// Let's find a free shm name
 	u64 uid;
 	int shmFd;
 	int lockFd;
-	char lockFilePath[128];
+	char lockFilePath[256];
 	char uidName[64];
 
 	int retryCount = 4;
@@ -202,7 +231,7 @@ FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize,
 	{
 		uid = ++g_mappingUidCounter;
 
-		AppendPrefixAndValue(lockFilePath, "/tmp/uba_shm_locks/", uid);
+		AppendPrefixAndValue(lockFilePath, GetLockDir(), uid, true);
 
 		lockFd = open(lockFilePath, O_CREAT | O_RDWR | O_NOFOLLOW | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR);
 		if (lockFd == -1)
@@ -433,8 +462,8 @@ bool FileMapping_Close(Logger& logger, FileMappingHandle h, const fmchar* hint)
 			return false;
 		}
 
-		char lockFile[128];
-		AppendPrefixAndValue(lockFile, "/tmp/uba_shm_locks/", h.internal);
+		char lockFile[256];
+		AppendPrefixAndValue(lockFile, GetLockDir(), h.internal, true);
 		remove(lockFile);
 	}
 	if (h.lockFd != -1)
