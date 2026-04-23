@@ -2071,9 +2071,9 @@ namespace uba
 
 			TString commandLine;
 			if (application.EndsWith(TCV(".bat")) && !IsRunningWine()) // If there are quotes around arguments used by batch file we need to quote the entire thing on windows
-				commandLine = TString(TC("\"\"")) + application.data + TC("\" ") + m_startInfo.arguments + TC("\"");
+				commandLine.append(TC("\"\"")).append(application.data).append(TC("\" ")).append(m_startInfo.arguments).append(TC("\""));
 			else
-				commandLine = TString(TC("\"")) + application.data + TC("\" ") + m_startInfo.arguments;
+				commandLine.append(TC("\"")).append(application.data).append(TC("\" ")).append(m_startInfo.arguments);
 
 			if (m_extractExports)
 			{

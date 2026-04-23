@@ -3,6 +3,7 @@
 #include "UbaVisualizer.h"
 #include "UbaLogger.h"
 #include <algorithm>
+#include <string>
 
 namespace uba
 {
@@ -1111,7 +1112,7 @@ namespace uba
 
 						StringBuffer<> str;
 						auto firstPar = -1;//process.description.find_first_of('(');
-						if (firstPar != -1 && *process.description.rbegin() == ')')
+						if (firstPar != -1 && process.description.back() == ')')
 						{
 							str.Append(process.description.c_str() + firstPar + 1).Resize(str.count-1);
 							str.Append(TCV("  ")).Append(process.description.c_str(), firstPar);
@@ -1999,7 +2000,7 @@ namespace uba
 							const tchar* segEnd = it;
 							if (it != segStart && it[-1] == '\r')
 								--segEnd;
-							TString str(segStart, u32(segEnd - segStart));
+							std::basic_string<tchar> str(segStart, u32(segEnd - segStart));
 							while (true)
 							{
 								auto escapeStart = str.find_first_of(TC("\x1b["));
@@ -2010,7 +2011,7 @@ namespace uba
 									break;
 								str.erase(escapeStart, escapeEnd + 1);
 							}
-							logger.Log(LogEntryType_Info, str);
+							logger.Log(LogEntryType_Info, str.data(), str.size());
 							if (!*it)
 								break;
 							segStart = it + 1;

@@ -7,6 +7,7 @@
 #include "UbaMemory.h"
 #include "UbaPlatform.h"
 #include "UbaUnorderedMap.h"
+#include <string> // TODO: Remove
 
 namespace uba
 {

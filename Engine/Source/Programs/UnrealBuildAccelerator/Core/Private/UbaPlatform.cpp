@@ -4,7 +4,6 @@
 #include "UbaDefinitions.h"
 #include "UbaProcessStats.h"
 #include <oodle2.h>
-#include <map> // Only for windows
 
 #if PLATFORM_WINDOWS
 #include <conio.h>
@@ -19,6 +18,13 @@
 #include <sys/sysctl.h>
 #include <mach-o/dyld.h>
 #endif
+#endif
+
+
+#define UBA_SUPPORT_CALLSTACKS 1 // TODO: should this be 0 for static linked linux target
+
+#if UBA_SUPPORT_CALLSTACKS
+#include <map>
 #endif
 
 
@@ -347,6 +353,7 @@ namespace uba
 
 	bool WriteCallstackInfo(BinaryWriter& out, void** callstack, u32 callstackCount)
 	{
+#if UBA_SUPPORT_CALLSTACKS
 #if PLATFORM_WINDOWS
 		out.WriteBool(IsRunningWine());
 
@@ -422,7 +429,6 @@ namespace uba
 				out.WriteString(TC(""));
 			}
 		}
-		return true;
 #else
 
 		struct ModuleRec { u64 start; u64 size; TString name; u32 index; };
@@ -514,8 +520,9 @@ namespace uba
 			out.Write7BitEncoded(rec->size);
 			out.WriteString(rec->name);
 		}
-		return true;
 #endif
+#endif // UBA_SUPPORT_CALLSTACKS
+		return true;
 	}
 
 	bool IsEscapePressed()
@@ -782,11 +789,12 @@ namespace uba
 		else
 		{
 			UBA_ASSERT(s == 1);
-			std::string temp;
-			temp.resize(stringLength);
-			OO_SINTa decompLen = OodleLZ_Decompress(data, (OO_SINTa)compressedSize, temp.data(), (OO_SINTa)uncompressedSize);
+			char* temp = new char[stringLength+1];
+			auto g = MakeGuard([temp] { delete[] temp; });
+			temp[stringLength] = 0;
+			OO_SINTa decompLen = OodleLZ_Decompress(data, (OO_SINTa)compressedSize, temp, (OO_SINTa)uncompressedSize);
 			UBA_ASSERT(decompLen == (OO_SINTa)uncompressedSize);(void)decompLen;
-			return TString(temp.begin(), temp.end());
+			return TString(temp, temp + stringLength);
 		}
 	}
 
