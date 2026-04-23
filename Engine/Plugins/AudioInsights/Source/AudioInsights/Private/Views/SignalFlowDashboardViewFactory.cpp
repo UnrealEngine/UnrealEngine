@@ -210,6 +210,10 @@ namespace UE::Audio::Insights
 			];
 
 			DashboardWidget->SetOnKeyDownHandler(FOnKeyDown::CreateSP(this, &FSignalFlowDashboardViewFactory::OnKeyDown));
+
+			// Update initial state of graph
+			OnRequestGraphRefresh();
+			RefreshFilteredEntriesListView();
 		}
 
 #if WITH_EDITOR
