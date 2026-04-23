@@ -9,6 +9,8 @@
 #include "ISettingsModule.h"
 #include "DNAAssetUserData.h"
 #include "DNA.h"
+#include "DNAAsset.h"
+#include "DNAReader.h"
 #include "CoordinateSystemCustomization.h"
 #include "RigLogicPerPlatformCustomization.h"
 #include "PropertyEditorModule.h"
@@ -50,42 +52,35 @@ void FRigLogicEditor::GetAssetRegistryTagsForDNA(FAssetRegistryTagsContext Conte
 	if (SkelMesh)
 	{
 		FString DNAName;
-		
-		const TArray<UAssetUserData*>* AssetUserDataArray = SkelMesh->GetAssetUserDataArray();
-		if (AssetUserDataArray->IsEmpty())
+
+		USkeletalMesh* MutableSkelMesh = const_cast<USkeletalMesh*>(SkelMesh);
+
+		if (const UDNAAssetUserData* DNAAssetUserData = MutableSkelMesh->GetAssetUserData<UDNAAssetUserData>())
 		{
-			return;
+			if (UDNA* DNA = DNAAssetUserData->DNAAsset)
+			{
+				DNAName = DNA->GetName();
+			}
 		}
 
-		for (const UAssetUserData* AssetUserData : *AssetUserDataArray)
+		// Fallback to deprecated UDNAAsset if UDNA not found
+		if (DNAName.IsEmpty())
 		{
-			if (const UDNAAssetUserData* DNAAssetUserData = Cast<UDNAAssetUserData>(AssetUserData))
+			if (UDNAAsset* DNAAsset = MutableSkelMesh->GetAssetUserData<UDNAAsset>())
 			{
-				if (UDNA* DNA = DNAAssetUserData->DNAAsset)
+				TSharedPtr<IDNAReader> DNAReader = DNAAsset->GetDNAReader();
+				if (DNAReader.IsValid())
 				{
-					DNAName = DNA->GetPackage()->GetName();
-					break;
-				}
-			}
-			else
-			{
-				if (const UDNAAsset* DNAAsset = Cast<UDNAAsset>(AssetUserData))
-				{
-					if (DNAAsset->AssetImportData)
-					{
-						DNAName = DNAAsset->AssetImportData->GetFirstFilename();
-						FPaths::NormalizeFilename(DNAName);
-						break;
-					}
+					DNAName = DNAReader->GetName();
 				}
 			}
 		}
 
 		if (DNAName.IsEmpty())
 		{
-			DNAName = (LOCTEXT("DnaNotOnSkeletalMesh", "No DNA Attached")).ToString();
+			DNAName = TEXT("No DNA");
 		}
-			
+
 		Context.AddTag(UObject::FAssetRegistryTag("DNA", DNAName, UObject::FAssetRegistryTag::TT_Alphabetical));
 	}
 }
