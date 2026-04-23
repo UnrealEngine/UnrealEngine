@@ -177,13 +177,17 @@ namespace MP4Utilities
 		FMP4BoxLocator() = default;
 		~FMP4BoxLocator() = default;
 
-		UE_API bool LocateAndReadRootBoxes(TArray<TSharedPtr<FMP4BoxData, ESPMode::ThreadSafe>>& OutBoxInfos, const TSharedPtr<IMP4DataReaderBase, ESPMode::ThreadSafe>& InDataReader, const TArray<uint32>& InFirstBoxes, const TArray<uint32>& InStopAfterBoxes, bool bStopWithMDAT, const TArray<uint32>& InReadDataOfBoxes, IMP4DataReaderBase::FCancellationCheckDelegate InCheckCancellationDelegate);
+		bool LocateAndReadRootBoxes(TArray<TSharedPtr<FMP4BoxData, ESPMode::ThreadSafe>>& OutBoxInfos, const TSharedPtr<IMP4DataReaderBase, ESPMode::ThreadSafe>& InDataReader, const TArray<uint32>& InFirstBoxes, const TArray<uint32>& InStopAfterBoxes, bool bStopWithMDAT, const TArray<uint32>& InReadDataOfBoxes, IMP4DataReaderBase::FCancellationCheckDelegate InCheckCancellationDelegate)
+		{ return LocateAndReadRootBoxesInternal(OutBoxInfos, InDataReader, InFirstBoxes, InStopAfterBoxes, bStopWithMDAT, true, InReadDataOfBoxes, InCheckCancellationDelegate); }
 		FString GetLastError() const
 		{ return LastError; }
 
 		static bool LocateAndReadRootBoxesFromBuffer(TArray<TSharedPtr<FMP4BoxData, ESPMode::ThreadSafe>>& OutBoxInfos, TConstArrayView<const uint8> InData)
-		{ return FMP4BoxLocator().LocateAndReadRootBoxes(OutBoxInfos, FMP4BufferDataReader::Create(InData), TArray<uint32>(), TArray<uint32>(), false, TArray<uint32>(), IMP4DataReaderBase::FCancellationCheckDelegate()); }
+		{ return FMP4BoxLocator().LocateAndReadRootBoxesInternal(OutBoxInfos, FMP4BufferDataReader::Create(InData), TArray<uint32>(), TArray<uint32>(), false, true, TArray<uint32>(), IMP4DataReaderBase::FCancellationCheckDelegate()); }
+		static bool LocateAndReadBoxesFromBuffer(TArray<TSharedPtr<FMP4BoxData, ESPMode::ThreadSafe>>& OutBoxInfos, TConstArrayView<const uint8> InData)
+		{ return FMP4BoxLocator().LocateAndReadRootBoxesInternal(OutBoxInfos, FMP4BufferDataReader::Create(InData), TArray<uint32>(), TArray<uint32>(), false, false, TArray<uint32>(), IMP4DataReaderBase::FCancellationCheckDelegate()); }
 	private:
+		UE_API bool LocateAndReadRootBoxesInternal(TArray<TSharedPtr<FMP4BoxData, ESPMode::ThreadSafe>>& OutBoxInfos, const TSharedPtr<IMP4DataReaderBase, ESPMode::ThreadSafe>& InDataReader, const TArray<uint32>& InFirstBoxes, const TArray<uint32>& InStopAfterBoxes, bool bStopWithMDAT, bool bCheckWellKnown, const TArray<uint32>& InReadDataOfBoxes, IMP4DataReaderBase::FCancellationCheckDelegate InCheckCancellationDelegate);
 		FString LastError;
 		int64 CurrentOffset = 0;
 	};
