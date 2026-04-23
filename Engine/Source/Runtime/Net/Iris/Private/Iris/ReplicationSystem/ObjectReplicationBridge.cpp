@@ -108,7 +108,7 @@ static FAutoConsoleVariableRef CVarIgnoreProtocolMismatchClasses(
 	TEXT("Array of class names that when wildcard matched will disable the protocol validation between the server and client. Should be only used temporarely to unblock replication while trying to fix the source of the protocol mismatch.")
 );
 
-static bool bRemoveDestructionInfoIfRestartingReplication = false;
+static bool bRemoveDestructionInfoIfRestartingReplication = true;
 static FAutoConsoleVariableRef CVarRemoveDestructionInfoIfRestartingReplication(
 	TEXT("net.Iris.RemoveDestructionInfoIfRestartingReplication"),
 	bRemoveDestructionInfoIfRestartingReplication,
