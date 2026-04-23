@@ -122,6 +122,15 @@ void UWorldPartitionRuntimeCell::DumpStateLog(FHierarchicalLogArchive& Ar) const
 	Ar.Printf(TEXT("Always Loaded: %s"), IsAlwaysLoaded() ? TEXT("True") : TEXT("False"));
 	Ar.Printf(TEXT("Spatially Loaded: %s"), IsSpatiallyLoaded() ? TEXT("True") : TEXT("False"));
 
+	if (TArray<const UDataLayerInstance*> DataLayerInstances = GetDataLayerInstances(); DataLayerInstances.Num() > 0)
+	{
+		UE_SCOPED_INDENT_LOG_ARCHIVE(Ar.PrintfIndent(TEXT("Data Layers:")));
+		for (const UDataLayerInstance* DataLayerInstance : DataLayerInstances)
+		{
+			Ar.Printf(TEXT("%s"), *DataLayerInstance->GetDataLayerFullName());
+		}
+	}
+
 	RuntimeCellData->DumpStateLog(Ar);
 }
 #endif
