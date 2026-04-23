@@ -3,7 +3,6 @@
 #include "CineAssemblyEditorFunctionLibrary.h"
 
 #include "CineAssembly.h"
-#include "CineAssemblyNamingTokens.h"
 #include "CineAssemblySchema.h"
 #include "CineAssemblySchemaFactory.h"
 #include "Editor.h"
@@ -142,7 +141,7 @@ UCineAssembly* UCineAssemblyEditorFunctionLibrary::DuplicateAssembly(UCineAssemb
 		return nullptr;
 	}
 
-	AddMetadataToAssembly(DuplicatedAssembly, Metadata);
+	DuplicatedAssembly->ApplyMetadata(Metadata);
 
 	// Override the assembly name (if an override was provided)
 	if (!NameOverride.IsEmpty())
@@ -176,76 +175,6 @@ UCineAssembly* UCineAssemblyEditorFunctionLibrary::DuplicateAssembly(UCineAssemb
 	}
 
 	return DuplicatedAssembly;
-}
-
-void UCineAssemblyEditorFunctionLibrary::AddMetadataToAssembly(UCineAssembly* Assembly, const TMap<FString, FString>& Metadata)
-{
-	if (!Assembly)
-	{
-		return;
-	}
-
-	const UCineAssemblySchema* Schema = Assembly->GetSchema();
-
-	for (const TPair<FString, FString>& Pair : Metadata)
-	{
-		if (Pair.Key.IsEmpty())
-		{
-			continue;
-		}
-
-		const FAssemblyMetadataDesc* MetadataDesc = Schema ? Algo::FindBy(Schema->AssemblyMetadata, Pair.Key, &FAssemblyMetadataDesc::Key) : nullptr;
-
-		if (MetadataDesc)
-		{
-			switch(MetadataDesc->Type)
-			{
-			case ECineAssemblyMetadataType::String:
-				if (MetadataDesc->bEvaluateTokens)
-				{
-					FTemplateString TemplateString;
-					TemplateString.Template = Pair.Value;
-					TemplateString.Resolved = UCineAssemblyNamingTokens::GetResolvedText(TemplateString.Template, Assembly);
-
-					Assembly->SetMetadataAsTokenString(Pair.Key, TemplateString);
-				}
-				else
-				{
-					Assembly->SetMetadataAsString(Pair.Key, Pair.Value);
-				}
-				break;
-
-			case ECineAssemblyMetadataType::Bool:
-				Assembly->SetMetadataAsBool(Pair.Key, Pair.Value.ToBool());
-				break;
-
-			case ECineAssemblyMetadataType::Integer:
-				Assembly->SetMetadataAsInteger(Pair.Key, FCString::Atoi(*Pair.Value));
-				break;
-
-			case ECineAssemblyMetadataType::Float:
-				Assembly->SetMetadataAsFloat(Pair.Key, FCString::Atof(*Pair.Value));
-				break;
-
-			case ECineAssemblyMetadataType::AssetPath:
-				Assembly->SetMetadataAsString(Pair.Key, Pair.Value);
-				break;
-
-			case ECineAssemblyMetadataType::CineAssembly:
-				Assembly->SetMetadataAsString(Pair.Key, Pair.Value);
-				break;
-
-			default:
-				checkNoEntry();
-			}
-		}
-		else
-		{
-			// If the metadata string does not match anything specified by the schema, simply add the metadata as a string.
-			Assembly->InstanceMetadata.Add(*Pair.Key, Pair.Value);
-			Assembly->SetMetadataAsString(Pair.Key, Pair.Value);
-		}
-	}
 }
 
 UCineAssemblySchema* UCineAssemblyEditorFunctionLibrary::CreateSchema(const FString& SchemaName, const FString& AssetPath, const FString& DefaultAssemblyName, const FString& RelativeAssemblyPath, const FString& Description, UCineAssemblySchema* ParentSchema, UTexture2D* ThumbnailImage, bool bIsDataOnly, bool bIsHidden)

@@ -983,6 +983,67 @@ bool UCineAssembly::GetMetadataAsFloat(FString InKey, float& OutValue) const
 	return true;
 }
 
+void UCineAssembly::ApplyMetadata(const TMap<FString, FString>& InMetadata)
+{
+	const UCineAssemblySchema* Schema = GetSchema();
+
+	for (const TPair<FString, FString>& Pair : InMetadata)
+	{
+		if (Pair.Key.IsEmpty())
+		{
+			continue;
+		}
+
+		const FAssemblyMetadataDesc* MetadataDesc = Schema ? Algo::FindBy(Schema->AssemblyMetadata, Pair.Key, &FAssemblyMetadataDesc::Key) : nullptr;
+		if (MetadataDesc)
+		{
+			switch (MetadataDesc->Type)
+			{
+			case ECineAssemblyMetadataType::String:
+				if (MetadataDesc->bEvaluateTokens)
+				{
+					FTemplateString TemplateString;
+					TemplateString.Template = Pair.Value;
+					TemplateString.Resolved = UCineAssemblyNamingTokens::GetResolvedText(TemplateString.Template, this);
+
+					SetMetadataAsTokenString(Pair.Key, TemplateString);
+				}
+				else
+				{
+					SetMetadataAsString(Pair.Key, Pair.Value);
+				}
+				break;
+
+			case ECineAssemblyMetadataType::Bool:
+				SetMetadataAsBool(Pair.Key, Pair.Value.ToBool());
+				break;
+
+			case ECineAssemblyMetadataType::Integer:
+				SetMetadataAsInteger(Pair.Key, FCString::Atoi(*Pair.Value));
+				break;
+
+			case ECineAssemblyMetadataType::Float:
+				SetMetadataAsFloat(Pair.Key, FCString::Atof(*Pair.Value));
+				break;
+
+			case ECineAssemblyMetadataType::AssetPath:
+			case ECineAssemblyMetadataType::CineAssembly:
+				SetMetadataAsString(Pair.Key, Pair.Value);
+				break;
+
+			default:
+				checkNoEntry();
+			}
+		}
+		else
+		{
+			// If the key does not match anything specified by the schema, store it as InstanceMetadata
+			InstanceMetadata.Add(*Pair.Key, Pair.Value);
+			SetMetadataAsString(Pair.Key, Pair.Value);
+		}
+	}
+}
+
 void UCineAssembly::UpdateInstanceMetadata()
 {
 	// Copy our metadata key list so that we can remove keys as we encounter them in the map non-destructively
