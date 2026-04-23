@@ -4,12 +4,18 @@
 
 #include "Cooker/CookArtifact.h"
 #include "IO/IoHash.h"
+#include "ProfilingDebugging/CookStats.h"
 
 struct FAssetData;
 class UCookOnTheFlyServer;
 
 namespace UE::Cook
 {
+
+/**
+ * Given a package, get all the external objects that should be validated alongside it.
+ */
+TArray<FAssetData> GetExternalObjectsForPackageValidation(const FName PackageName, const bool bIncludeActorPackages = true);
 
 /**
  * CookArtifact that stores information related to incremental source package validation during incremental cooking.
@@ -21,6 +27,7 @@ class FValidationCookArtifact : public ICookArtifact
 {
 public:
 	explicit FValidationCookArtifact(UCookOnTheFlyServer& InCOTFS);
+	virtual ~FValidationCookArtifact();
 
 	virtual FString GetArtifactName() const override;
 	virtual FConfigFile CalculateCurrentSettings(ICookInfo& CookInfo, const ITargetPlatform* TargetPlatform) override;
@@ -64,11 +71,25 @@ private:
 	bool LoadCookArtifactFile(UE::Cook::Artifact::FCompareSettingsContext& Context, FArtifactData& PlatformArtifactData);
 	bool SaveCookArtifactFile(FArtifactData& PlatformArtifactData);
 
+#if ENABLE_COOK_STATS
+	void LogCookStats(FCookStatsManager::AddStatFuncRef AddStat) const;
+#endif
+
 	UCookOnTheFlyServer& COTFS;
 	FString CurrentBuildVersion;
 	bool bIsIncrementalExternalPackageValidationEnabled = false;
 
 	TSortedMap<const ITargetPlatform*, FArtifactData> PerPlatformData;
+
+#if ENABLE_COOK_STATS
+	struct FPackageValidationMetrics
+	{
+		int32 NumTotalPackages = 0;
+		int32 NumPackagesSkipped = 0;
+		int32 NumPackagesModifiedOrUncached = 0;
+	};
+	TSortedMap<const ITargetPlatform*, FPackageValidationMetrics> PerPlatformMetrics;
+#endif
 };
 
 } // namespace UE::Cook

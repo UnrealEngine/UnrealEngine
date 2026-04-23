@@ -3517,17 +3517,7 @@ EDataValidationResult UCookOnTheFlyServer::ValidateSourcePackage(UE::Cook::FPack
 	{
 		FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 		
-		TArray<FAssetData> ExternalObjects;
-		if (World)
-		{
-			const FString ExternalActorsPathForWorld = ULevel::GetExternalActorsPath(Package);
-			AssetRegistry->GetAssetsByPath(*ExternalActorsPathForWorld, ExternalObjects, /*bRecursive*/true, /*bIncludeOnlyOnDiskAssets*/true);
-		}
-		if (TArray<FAssetData> AssetsWithPackageAsOuter = UAssetRegistryHelpers::GetAssetsWithOuterForPaths({ Package->GetFName() }, Package->GetFName(), EAssetsWithOuterForPathsFlags::RecursivePaths | EAssetsWithOuterForPathsFlags::IncludeOnlyOnDiskAsset);
-			!AssetsWithPackageAsOuter.IsEmpty())
-		{
-			ExternalObjects.Append(MoveTemp(AssetsWithPackageAsOuter));
-		}
+		TArray<FAssetData> ExternalObjects = UE::Cook::GetExternalObjectsForPackageValidation(Package->GetFName(), World != nullptr);
 		if (ValidationArtifact)
 		{
 			ValidationArtifact->FilterExternalPackagesToValidate(Package->GetFName(), ExternalObjects);
