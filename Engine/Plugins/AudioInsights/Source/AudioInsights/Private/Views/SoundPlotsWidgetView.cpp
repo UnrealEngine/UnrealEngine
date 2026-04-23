@@ -346,6 +346,8 @@ namespace UE::Audio::Insights
 				.ClampRangeHighlightSize(0.0f) // Hide clamp range
 				.ScrubPosition_Lambda([]() { return TNumericLimits<double>::Lowest(); }) // Hide scrub
 				.PixelSnappingMethod(EWidgetPixelSnapping::Disabled)
+				.OnFormatTickLabel_Lambda([](double InSeconds) { return FSlateStyle::Get().FormatTimestamp(InSeconds).ToString(); })
+				.MinPixelsPerDisplayTick(10)
 			]
 			+ SVerticalBox::Slot()
 			.AutoHeight()

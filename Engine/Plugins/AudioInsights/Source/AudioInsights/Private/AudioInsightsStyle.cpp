@@ -14,6 +14,18 @@ namespace UE::Audio::Insights
 		return InsightsStyle;
 	}
 
+	FText FSlateStyle::FormatTimestamp(const double InSeconds) const
+	{
+		const double AbsSeconds = FMath::Abs(InSeconds);
+		const int32 TotalSeconds = FMath::FloorToInt32(AbsSeconds);
+		const int32 Hours = TotalSeconds / 3600;
+		const int32 Minutes = (TotalSeconds / 60) % 60;
+		const int32 Seconds = TotalSeconds % 60;
+		const int32 Millis = FMath::FloorToInt32((AbsSeconds - static_cast<double>(TotalSeconds)) * 1000.0);
+		const TCHAR* const Sign = (InSeconds < 0.0) ? TEXT("-") : TEXT("");
+		return FText::FromString(FString::Printf(TEXT("%s%02d:%02d:%02d.%03d"), Sign, Hours, Minutes, Seconds, Millis));
+	}
+
 	TSharedRef<SBox> FSlateStyle::CreateButtonContentWidget(const FName& IconName /*= FName()*/, const FText& Label /*= FText::GetEmpty()*/, const FName& TextStyle /*= TEXT("ButtonText")*/, const float HeightOverride /*= 16.0f*/) const
 	{
 		TSharedRef<SHorizontalBox> ButtonContainerWidget = SNew(SHorizontalBox);

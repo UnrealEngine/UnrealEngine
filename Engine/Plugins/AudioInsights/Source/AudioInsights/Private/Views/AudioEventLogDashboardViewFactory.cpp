@@ -8,6 +8,7 @@
 #include "Features/IModularFeatures.h"
 #include "Messages/AudioEventLogTraceMessages.h"
 #include "Providers/AudioEventLogTraceProvider.h"
+#include "Widgets/Layout/SBox.h"
 
 #if !WITH_EDITOR
 #include "AudioInsightsComponent.h"
@@ -473,10 +474,10 @@ namespace UE::Audio::Insights
 					TimestampColumnID,
 					{
 						LOCTEXT("AudioEventLog_TimestampColumnDisplayName", "Timestamp"),
-						[this](const IDashboardDataViewEntry& InData) { return FText::AsNumber(GetTimestampRelativeToAnalysisStart(CastEntry(InData).Timestamp), FSlateStyle::Get().GetTimeFormat()); },
+						[this](const IDashboardDataViewEntry& InData) { return FSlateStyle::Get().FormatTimestamp(GetTimestampRelativeToAnalysisStart(CastEntry(InData).Timestamp)); },
 						nullptr /* GetIconName */,
 						!VisibleColumns.GetIsVisible(TimestampColumnID) /* bDefaultHidden */,
-						0.15f /* FillWidth */
+						0.2f /* FillWidth */
 					}
 				},
 				{
@@ -568,6 +569,18 @@ namespace UE::Audio::Insights
 
 		static const TMap<FName, FTraceTableDashboardViewFactory::FColumnData> ColumnData = CreateColumnData();
 		return ColumnData;
+	}
+
+	TSharedRef<SWidget> FAudioEventLogDashboardViewFactory::GenerateWidgetForColumn(TSharedRef<IDashboardDataViewEntry> InRowData, const FName& Column)
+	{
+		// Wrap each column in an SBox with a small margin on the right
+		// This helps distinguish between columns where the contents
+		// overflow the column width
+		return SNew(SBox)
+			.Padding(FMargin(0.0f, 0.0f, 4.0f, 0.0f))
+			[
+				FTraceObjectTableDashboardViewFactory::GenerateWidgetForColumn(InRowData, Column)
+			];
 	}
 
 	void FAudioEventLogDashboardViewFactory::SortTable()

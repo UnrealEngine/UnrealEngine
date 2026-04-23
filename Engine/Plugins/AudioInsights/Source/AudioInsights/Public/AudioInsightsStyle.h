@@ -136,6 +136,8 @@ namespace UE::Audio::Insights
 			return FText::Format(LOCTEXT("TimeInSecondsFormat", "{0}s"), FText::AsNumber(InTimeSec, GetTimeFormat()));
 		}
 
+		FText FormatTimestamp(const double InSeconds) const;
+
 		FText FormatMillisecondsAsTime(float InTimeMS) const
 		{
 			return FText::Format(LOCTEXT("TimeInMillisecondsFormat", "{0}ms"), FText::AsNumber(InTimeMS, GetTimeFormat()));
