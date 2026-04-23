@@ -866,6 +866,9 @@ private:
 	/** Produces a hash based on the offsets of the portable callstack and adds it to the xml */
 	void AddPortableCallStackHash() const;
 
+	/** Whether the given portable callstack frame should contribute to PCallStackHash. */
+	CORE_API virtual bool ShouldIncludeInPortableCallStackHash(const FCrashStackFrame& Frame) const;
+
 	/** Add GPU breadcrumbs information to the crash report xml */
 	void AddGPUBreadcrumbs() const;
 
