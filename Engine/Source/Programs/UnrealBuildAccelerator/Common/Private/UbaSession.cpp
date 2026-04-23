@@ -2459,7 +2459,7 @@ namespace uba
 					continue;
 				if (!paths.empty())
 					paths += ":";
-				paths.append(s, e);
+				paths.append(s, e - s);
 			}
 			AddEnvironmentVariableNoLock(TCV("PATH"), paths);
 		};
@@ -3650,15 +3650,16 @@ namespace uba
 		}
 		else
 		{
-			if constexpr (IsWindows)
-				return m_logger.Error(TC("Can't extract symbols from obj file that is written directly to disk (%s writing %s)"), msg.process.m_startInfo.application, fileName);
-			
+			#if PLATFORM_WINDOWS
+			return m_logger.Error(TC("Can't extract symbols from obj file that is written directly to disk (%s writing %s)"), msg.process.m_startInfo.application, fileName);
+			#else
 			if (!objFile.OpenMemoryRead())
 				return false;
 			mem = objFile.GetData();
 			fileSize = objFile.GetSize();
 			if (!fileSize)
 				return true;
+			#endif
 		}
 
 		ObjectFile* objectFile = ObjectFile::Parse(m_logger, ObjectFileParseMode_All, mem, fileSize, fileName);

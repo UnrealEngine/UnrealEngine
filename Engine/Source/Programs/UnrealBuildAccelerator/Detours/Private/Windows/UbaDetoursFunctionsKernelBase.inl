@@ -2562,7 +2562,7 @@ DWORD Detoured_SearchPathW(LPCWSTR lpPath, LPCWSTR lpFileName, LPCWSTR lpExtensi
 }
 
 using AdditionalLoads = Vector<HMODULE, GrowingAllocator<HMODULE>>;
-using VisitedModules = std::unordered_set<StringKey, std::hash<StringKey>, std::equal_to<StringKey>, GrowingAllocator<StringKey>>;
+using VisitedModules = UnorderedSet<StringKey, std::hash<StringKey>, std::equal_to<StringKey>, GrowingAllocator<StringKey>>;
 
 HMODULE Recursive_LoadLibraryExW(const StringView& filePath, LPCWSTR originalName, DWORD dwFlags, AdditionalLoads& additionalLoads, VisitedModules& visitedModules)
 {
@@ -2571,7 +2571,7 @@ HMODULE Recursive_LoadLibraryExW(const StringView& filePath, LPCWSTR originalNam
 
 	// Important that this code is not doing allocations.. it could cause a recursive stack overflow
 	struct Import { wchar_t name[128]; bool isKnown;  Import(const wchar_t* s, bool ik) : isKnown(ik) { wcscpy_s(name, sizeof_array(name), s); } };
-	std::vector<Import, GrowingAllocator<Import>> importedModules(g_memoryBlock);
+	Vector<Import, GrowingAllocator<Import>> importedModules(g_memoryBlock);
 	{
 		SuppressCreateFileDetourScope cfs;
 		StringBuffer<256> error;

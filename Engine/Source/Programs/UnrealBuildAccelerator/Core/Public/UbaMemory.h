@@ -3,7 +3,6 @@
 #pragma once
 
 #include "UbaSynchronization.h"
-#include <type_traits>
 
 #if UBA_USE_MIMALLOC
 #include <mimalloc.h>

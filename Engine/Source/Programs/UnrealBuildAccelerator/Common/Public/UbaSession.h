@@ -15,6 +15,7 @@
 #include "UbaStats.h"
 #include "UbaTrace.h"
 #include "UbaThread.h"
+#include <string>
 
 #define UBA_DEBUG_TRACK_MAPPING 0//UBA_DEBUG_LOGGER
 
