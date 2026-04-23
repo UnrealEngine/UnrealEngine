@@ -3131,10 +3131,6 @@ FReply FPropertyBagDetails::SummonHierarchyEditor(TSharedPtr<IPropertyHandle> In
 		return FReply::Unhandled();
 	}
 	
-	bool bNewWindow = false;
-	
-	TSharedPtr<SWindow> Window;
-
 	TArray<UObject*> OuterObjects;
 	InPropertyBagHandle->GetOuterObjects(OuterObjects);
 	
@@ -3142,7 +3138,35 @@ FReply FPropertyBagDetails::SummonHierarchyEditor(TSharedPtr<IPropertyHandle> In
 	{
 		return FReply::Unhandled();
 	}
-	
+
+	TSharedPtr<FPropertyPath> PropertyPath = InPropertyBagHandle->CreateFPropertyPath();
+	if (!PropertyPath.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	FStructUtilsEditorModule& Module = FModuleManager::GetModuleChecked<FStructUtilsEditorModule>("StructUtilsEditor");
+
+	// Fast path: if the editor is already summoned for the same UHierarchyRoot, don't rebuild the content.
+	if (PropertyBagHierarchyEditorWindow.IsValid()
+		&& PropertyBagHierarchyEditor.IsValid()
+		&& PropertyBagHierarchyEditor.Pin()->GetHierarchyRoot() == HierarchyRoot)
+	{
+		Module.FindOrCreateHierarchyViewModel(HierarchyRoot, OuterObjects[0], PropertyPath.ToSharedRef(), InPropertyUtilities.ToSharedRef());
+
+		TSharedPtr<SWindow> ExistingWindow = PropertyBagHierarchyEditorWindow.Pin();
+		FWindowDrawAttentionParameters Parameters;
+		Parameters.RequestType = EWindowDrawAttentionRequestType::UntilActivated;
+		ExistingWindow->DrawAttention(Parameters);
+		bool bForce = false;
+		ExistingWindow->BringToFront(bForce);
+		return FReply::Handled();
+	}
+
+	bool bNewWindow = false;
+
+	TSharedPtr<SWindow> Window;
+
 	FString OwnerName = OuterObjects[0]->GetName();
 	
 	FText Title = FText::FormatOrdered(INVTEXT("{0} - {1}"), FText::FromString(OwnerName), InPropertyBagHandle->GetPropertyDisplayName());
@@ -3162,14 +3186,7 @@ FReply FPropertyBagDetails::SummonHierarchyEditor(TSharedPtr<IPropertyHandle> In
 	}
 	
 	Window->SetTitle(Title);
-	
-	TSharedPtr<FPropertyPath> PropertyPath = InPropertyBagHandle->CreateFPropertyPath();
-	if (!PropertyPath.IsValid())
-	{
-		return FReply::Unhandled();
-	}
 
-	FStructUtilsEditorModule& Module = FModuleManager::GetModuleChecked<FStructUtilsEditorModule>("StructUtilsEditor");
 	TNotNull<UPropertyBagHierarchyViewModel*> ViewModel = Module.FindOrCreateHierarchyViewModel(HierarchyRoot, OuterObjects[0], PropertyPath.ToSharedRef(), InPropertyUtilities.ToSharedRef());
 
 	TSharedPtr<SPropertyBagHierarchyEditor> NewPropertyBagHierarchyEditor = SNew(SPropertyBagHierarchyEditor, ViewModel)
