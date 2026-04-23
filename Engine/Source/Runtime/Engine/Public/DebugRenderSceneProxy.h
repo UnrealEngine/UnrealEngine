@@ -318,7 +318,12 @@ public:
 		FText3d(const FString& InString, const FVector& InLocation, const FLinearColor& InColor)
 			: Text(InString)
 			, Location(InLocation)
-			, Color(InColor.ToFColor(true)) 
+			, Color(InColor.ToFColor(true))
+		{}
+		FText3d(FString&& InString, const FVector& InLocation, const FLinearColor& InColor)
+			: Text(MoveTemp(InString))
+			, Location(InLocation)
+			, Color(InColor.ToFColor(true))
 		{}
 
 		FString Text;

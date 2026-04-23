@@ -6,46 +6,69 @@
 #include "DebugRenderSceneProxy.h"
 #include "DrawDebugHelpers.h"
 #include "GeomTools.h"
+#include "HAL/IConsoleManager.h"
 #include "IndexTypes.h"
 #include "Engine/Canvas.h"
 #include "Engine/World.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "VisualLogger/VisualLogger.h"
 #include "UObject/Package.h"
 
 namespace
 {
-	static const int CircleSegments = 24;
-	
+	constexpr int CircleSegments = 24;
+
 	// utility wrapper for drawing shape descriptions
-	inline void RenderDescription(UWorld* World, UCanvas* Canvas, UFont* Font, const FVisualLogShapeElement* ElementToDraw, const FVector& Position, const FColor& Color, int Index, int Count)
+	void RenderDescription(UWorld* World, UCanvas* Canvas, const UFont* Font, const FVisualLogShapeElement* ElementToDraw, const FVector& Position, const FColor& Color, int Index, int Count)
 	{
-		if (Canvas)
+		if (Canvas == nullptr || ElementToDraw->Description.IsEmpty())
 		{
-			if (!ElementToDraw->Description.IsEmpty())
-			{
-				const FSceneView* View = Canvas->SceneView;
-				if (View->GetCullingFrustum().IntersectPoint(Position))
-				{
-					const FVector3f ScreenLoc = UE::DebugDrawHelper::GetScaleAdjustedScreenLocation(Canvas, Position);
-					Canvas->SetDrawColor(Color);
-					const FString PrintString = Count == 1 ? ElementToDraw->Description : FString::Printf(TEXT("%s_%d"), *ElementToDraw->Description, Index);
-					Canvas->Canvas->DrawShadowedString(ScreenLoc.X, ScreenLoc.Y, PrintString, Font, Color);
-				}
-			}
+			return;
+		}
+
+		// Honor the primary VisualLogger label switch owned by the LogVisualizer module.
+		static IConsoleVariable* CVarVLogDrawLabels = IConsoleManager::Get().FindConsoleVariable(UE::Debug::CVars::LabelsEnabledName);
+		if (CVarVLogDrawLabels != nullptr && CVarVLogDrawLabels->GetInt() == 0)
+		{
+			return;
+		}
+
+		const FSceneView* View = Canvas->SceneView;
+		if (!View->GetCullingFrustum().IntersectPoint(Position))
+		{
+			return;
+		}
+
+		const FVector3f ScreenLocation = UE::DebugDrawHelper::GetScaleAdjustedScreenLocation(Canvas, Position);
+		Canvas->SetDrawColor(Color);
+
+		// Build "Desc" or "Desc_N" into an inline stack buffer to avoid FString::Printf's format
+		// parsing plus its intermediate heap allocation. DrawShadowedString takes an FString, so the
+		// final value is materialized via FString(const TCHAR*) implicit conversion: one heap alloc.
+		if (Count == 1)
+		{
+			Canvas->Canvas->DrawShadowedString(ScreenLocation.X, ScreenLocation.Y, ElementToDraw->Description, Font, Color);
+		}
+		else
+		{
+			TStringBuilder<128> LabelBuilder;
+			LabelBuilder.Append(ElementToDraw->Description);
+			LabelBuilder.Appendf(TEXT("_%d"), Index);
+			Canvas->Canvas->DrawShadowedString(ScreenLocation.X, ScreenLocation.Y, LabelBuilder.ToString(), Font, Color);
 		}
 	}
 
 	// utility wrapper for circles
-	inline void RenderCircle(UWorld* World, const FVector& Center, const FVector& UpAxis, float Radius, float Thickness, const FColor& Color, uint8 DepthPriority)
+	void RenderCircle(UWorld* World, const FVector& Center, const FVector& UpAxis, float Radius, float Thickness, const FColor& Color, uint8 DepthPriority)
 	{
 		const FQuat Rotation = FQuat::FindBetweenNormals(FVector::UpVector, UpAxis);
 		const FVector XAxis = Rotation.RotateVector(FVector::XAxisVector);
 		const FVector YAxis = Rotation.RotateVector(FVector::YAxisVector);
-				
+
 		DrawCircle(World, Center, XAxis, YAxis, Color, Radius, CircleSegments, false, -1, DepthPriority, Thickness);
 	}
-		
-	static bool IsPolygonWindingCorrect(const TArray<FVector>& Verts)
+
+	bool IsPolygonWindingCorrect(const TArray<FVector>& Verts)
 	{
 		// this will work only for convex polys, but we're assuming that all logged polygons are convex in the first place
 		if (Verts.Num() >= 3)
@@ -57,7 +80,8 @@ namespace
 
 		return false;
 	}
-	static void GetPolygonMesh(const FVisualLogShapeElement* ElementToDraw, TArray<FVector>& Vertices, TArray<int32> Indices, const FVector& VertexOffset = FVector::ZeroVector)
+
+	void GetPolygonMesh(const FVisualLogShapeElement* ElementToDraw, TArray<FVector>& Vertices, TArray<int32> Indices, const FVector& VertexOffset = FVector::ZeroVector)
 	{
 		FClipSMPolygon InPoly(ElementToDraw->Points.Num());
 		InPoly.FaceNormal = FVector::UpVector;
@@ -68,7 +92,7 @@ namespace
 			for (int32 Index = 0; Index < ElementToDraw->Points.Num(); Index++)
 			{
 				FClipSMVertex v1;
-				v1.Pos = (FVector3f)ElementToDraw->Points[Index];
+				v1.Pos = static_cast<FVector3f>(ElementToDraw->Points[Index]);
 				InPoly.Vertices.Add(v1);
 			}
 		}
@@ -77,13 +101,13 @@ namespace
 			for (int32 Index = ElementToDraw->Points.Num() - 1; Index >= 0; Index--)
 			{
 				FClipSMVertex v1;
-				v1.Pos = (FVector3f)ElementToDraw->Points[Index];
+				v1.Pos = static_cast<FVector3f>(ElementToDraw->Points[Index]);
 				InPoly.Vertices.Add(v1);
 			}
 		}
 
 		TArray<FClipSMTriangle> OutTris;
-	
+
 		const bool bTriangulated = FGeomTools::TriangulatePoly(OutTris, InPoly, false);
 		if (bTriangulated)
 		{
@@ -108,16 +132,18 @@ namespace
 void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualLogEntry& Entry, TFunctionRef<bool (const FName&, ELogVerbosity::Type)> MatchCategoryFilters,
 	UCanvas* Canvas, UFont* Font, UFont* MonospaceFont, int32& ScreenTextY)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_VLog_RewindDebugger_RenderLogEntry);
+
 	const float InverseDPI = 1.f / Canvas->GetDPIScale();
-	
-	for(const FVisualLogLine& LogLine : Entry.LogLines)
+
+	for (const FVisualLogLine& LogLine : Entry.LogLines)
 	{
 		if (MatchCategoryFilters(LogLine.Category, LogLine.Verbosity))
 		{
 			ScreenTextY += Canvas->Canvas->DrawShadowedString(20, ScreenTextY, LogLine.Line, (LogLine.bMonospace && MonospaceFont) ? MonospaceFont : Font, LogLine.Color) * InverseDPI;
 		}
 	}
-	
+
 	const FVisualLogShapeElement* ElementToDraw = Entry.ElementsToDraw.GetData();
 	const int32 ElementsCount = Entry.ElementsToDraw.Num();
 
@@ -134,9 +160,9 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 		const FVector CorridorOffset = NavOffset * 1.25f;
 		const FColor Color = ElementToDraw->GetFColor();
 		const EVisualLoggerShapeElement ElementType = ElementToDraw->GetType();
-		// The wire elements force the draw type : 
+		// The wire elements force the draw type :
 		// const FDebugRenderSceneProxy::EDrawType DrawTypeOverride = (
-		// 	(ElementType == EVisualLoggerShapeElement::WireBox) 
+		// 	(ElementType == EVisualLoggerShapeElement::WireBox)
 		// 	|| (ElementType == EVisualLoggerShapeElement::WireSphere)
 		// 	|| (ElementType == EVisualLoggerShapeElement::WireCapsule)
 		// 	|| (ElementType == EVisualLoggerShapeElement::WireCone)
@@ -148,20 +174,19 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 		case EVisualLoggerShapeElement::Sphere:
 		case EVisualLoggerShapeElement::WireSphere:
 		{
-			const float Radius = float(ElementToDraw->Radius);
-			const bool bDrawLabel = (ElementToDraw->Description.IsEmpty() == false);
+			const float Radius = ElementToDraw->Radius;
 			const int32 NumPoints = ElementToDraw->Points.Num();
-		
+
 			for (int32 Index = 0; Index < NumPoints; ++Index)
 			{
 				const FVector& Point = ElementToDraw->Points[Index];
-				
+
 				if (ElementType == EVisualLoggerShapeElement::WireSphere)
 				{
 					// for "wireframe" draw some circles that are on the sphere
-					RenderCircle(World, Point, FVector(1,0,0), Radius, 1.5, Color, DepthPriority);
-					RenderCircle(World, Point, FVector(0,1,0), Radius, 1.5, Color, DepthPriority);
-					RenderCircle(World, Point, FVector(0,0,1), Radius, 1.5, Color, DepthPriority);
+					RenderCircle(World, Point, FVector(1, 0, 0), Radius, 1.5, Color, DepthPriority);
+					RenderCircle(World, Point, FVector(0, 1, 0), Radius, 1.5, Color, DepthPriority);
+					RenderCircle(World, Point, FVector(0, 0, 1), Radius, 1.5, Color, DepthPriority);
 				}
 				else
 				{
@@ -196,7 +221,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 				FHeaderData(const FVector& InVector) : VerticesNum(static_cast<int32>(InVector.X)), FacesNum(static_cast<int32>(InVector.Y)) {}
 			};
 			const FHeaderData HeaderData(ElementToDraw->Points[0]);
-		
+
 			TArray<FVector> Vertices;
 			TArray<int32> Indices;
 			int32 StartIndex = 1;
@@ -205,7 +230,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 			{
 				Vertices.Add(ElementToDraw->Points[VIdx]);
 			}
-		
+
 			StartIndex = EndIndex;
 			EndIndex = StartIndex + HeaderData.FacesNum;
 			for (int32 VIdx = StartIndex; VIdx < EndIndex; VIdx++)
@@ -217,10 +242,10 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 			}
 			DrawDebugMesh(World, Vertices, Indices, Color, false, -1, DepthPriority);
 		}
-			break;
+		break;
 		case EVisualLoggerShapeElement::Segment:
 		{
-			const float Thickness = float(ElementToDraw->Thickness);
+			const float Thickness = ElementToDraw->Thickness;
 			const bool bDrawLabel = (ElementToDraw->Description.IsEmpty() == false);
 			const FVector* Location = ElementToDraw->Points.GetData();
 			const int32 NumPoints = ElementToDraw->Points.Num();
@@ -234,7 +259,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 			break;
 		case EVisualLoggerShapeElement::Path:
 		{
-			const float Thickness = float(ElementToDraw->Thickness);
+			const float Thickness = ElementToDraw->Thickness;
 			FVector Location = ElementToDraw->Points[0];
 			for (int32 Index = 1; Index < ElementToDraw->Points.Num(); ++Index)
 			{
@@ -247,16 +272,16 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 		case EVisualLoggerShapeElement::Box:
 		case EVisualLoggerShapeElement::WireBox:
 		{
-			const float Thickness = float(ElementToDraw->Thickness);
+			const float Thickness = ElementToDraw->Thickness;
 			const bool bDrawLabel = (ElementToDraw->Description.IsEmpty() == false);
 			const FVector* BoxExtent = ElementToDraw->Points.GetData();
 			const int32 NumPoints = ElementToDraw->Points.Num();
-		
+
 			FTransform Transform(ElementToDraw->TransformationMatrix);
 			for (int32 Index = 0; Index + 1 < NumPoints; Index += 2, BoxExtent += 2)
 			{
 				const FBox Box = FBox(*BoxExtent, *(BoxExtent + 1));
-				// todo: wireframe, 
+				// todo: wireframe,
 				DrawDebugSolidBox(World, Box, Color, Transform, false, -1.f, DepthPriority);
 				RenderDescription(World, Canvas, Font, ElementToDraw, Transform.TransformPosition(Box.GetCenter()), Color, Index/2, NumPoints/2);
 			}
@@ -265,27 +290,27 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 		case EVisualLoggerShapeElement::Cone:
 		case EVisualLoggerShapeElement::WireCone:
 		{
-		 	const float Thickness = float(ElementToDraw->Thickness);
-		 	const bool bDrawLabel = ElementToDraw->Description.IsEmpty() == false;
-		 	for (int32 Index = 0; Index + 2 < ElementToDraw->Points.Num(); Index += 3)
-		 	{
-		 		const FVector Origin = ElementToDraw->Points[Index];
+			const float Thickness = ElementToDraw->Thickness;
+			const bool bDrawLabel = ElementToDraw->Description.IsEmpty() == false;
+			for (int32 Index = 0; Index + 2 < ElementToDraw->Points.Num(); Index += 3)
+			{
+				const FVector Origin = ElementToDraw->Points[Index];
 				const FVector Direction = ElementToDraw->Points[Index + 1].GetSafeNormal();
 				const FVector Angles = ElementToDraw->Points[Index + 2];
 				const double Length = Angles.X;
-		
+
 				FVector YAxis, ZAxis;
 				Direction.FindBestAxisVectors(YAxis, ZAxis);
 
 				DrawDebugCone(World, Origin, Direction, Length, Angles.Y, Angles.Z, CircleSegments, Color, false, -1.f, DepthPriority, Thickness);
-				RenderDescription(World, Canvas, Font, ElementToDraw, Origin, Color, Index/3, ElementToDraw->Points.Num()/3);
+				RenderDescription(World, Canvas, Font, ElementToDraw, Origin, Color, Index / 3, ElementToDraw->Points.Num() / 3);
 			}
 		}
-			break;
+		break;
 		case EVisualLoggerShapeElement::Cylinder:
 		case EVisualLoggerShapeElement::WireCylinder:
 		{
-			const float Thickness = float(ElementToDraw->Thickness);
+			const float Thickness = ElementToDraw->Thickness;
 			const bool bDrawLabel = ElementToDraw->Description.IsEmpty() == false;
 			for (int32 Index = 0; Index + 2 < ElementToDraw->Points.Num(); Index += 3)
 			{
@@ -302,7 +327,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 		case EVisualLoggerShapeElement::Capsule:
 		case EVisualLoggerShapeElement::WireCapsule:
 		{
-			const float Thickness = float(ElementToDraw->Thickness);
+			const float Thickness = ElementToDraw->Thickness;
 			const bool bDrawLabel = ElementToDraw->Description.IsEmpty() == false;
 			for (int32 Index = 0; Index + 2 < ElementToDraw->Points.Num(); Index += 3)
 			{
@@ -325,14 +350,14 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 			{
 				continue;
 			}
-		
+
 			struct FHeaderData
 			{
 				float MinZ, MaxZ;
-				FHeaderData(const FVector& InVector) : MinZ(FloatCastChecked<float>(InVector.X, UE::LWC::DefaultFloatPrecision)), MaxZ(FloatCastChecked<float>(InVector.Y, UE::LWC::DefaultFloatPrecision)) {}
+				explicit FHeaderData(const FVector& InVector) : MinZ(FloatCastChecked<float>(InVector.X, UE::LWC::DefaultFloatPrecision)), MaxZ(FloatCastChecked<float>(InVector.Y, UE::LWC::DefaultFloatPrecision)) {}
 			};
 			const FHeaderData HeaderData(ElementToDraw->Points[0]);
-		
+
 			TArray<FVector> AreaMeshPoints = ElementToDraw->Points;
 			AreaMeshPoints.RemoveAt(0, EAllowShrinking::No);
 			AreaMeshPoints.Add(ElementToDraw->Points[1]);
@@ -342,38 +367,38 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 			TArray<int> Indices;
 			Vertices.Reserve((AreaMeshPoints.Num() - 1) * 6);
 			Indices.Reserve((AreaMeshPoints.Num() - 1) * 6);
-		
+
 			for (int32 PointIndex = 0; PointIndex < AreaMeshPoints.Num() - 1; PointIndex++)
 			{
 				FVector Point = AreaMeshPoints[PointIndex];
 				FVector NextPoint = AreaMeshPoints[PointIndex + 1];
-		
-				
+
+
 				// LWC_TODO These won't work well with very large coordinates!
 				FVector P1(Point.X, Point.Y, HeaderData.MinZ);
 				FVector P2(Point.X, Point.Y, HeaderData.MaxZ);
 				FVector P3(NextPoint.X, NextPoint.Y, HeaderData.MinZ);
 				FVector P4(NextPoint.X, NextPoint.Y, HeaderData.MaxZ);
-		
-				Vertices.Add(P1); 
-				Vertices.Add(P2); 
+
+				Vertices.Add(P1);
+				Vertices.Add(P2);
 				Vertices.Add(P3);
-		
+
 				Indices.Add(CurrentIndex++);
 				Indices.Add(CurrentIndex++);
 				Indices.Add(CurrentIndex++);
-		
-				Vertices.Add(P3); 
-				Vertices.Add(P2); 
+
+				Vertices.Add(P3);
+				Vertices.Add(P2);
 				Vertices.Add(P4);
-		
+
 				Indices.Add(CurrentIndex++);
 				Indices.Add(CurrentIndex++);
 				Indices.Add(CurrentIndex++);
 			}
-				
+
 			DrawDebugMesh(World, Vertices, Indices, Color, false, -1, DepthPriority);
-		
+
 			for (int32 VIdx = 0; VIdx < AreaMeshPoints.Num(); VIdx++)
 			{
 				DrawDebugLine(World,
@@ -381,46 +406,42 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 					AreaMeshPoints[(VIdx + 1) % AreaMeshPoints.Num()] + FVector(0., 0., HeaderData.MaxZ),
 					Color, false, -1, DepthPriority, 1.5);
 			}
-		
+
 		}
 			break;
 		case EVisualLoggerShapeElement::Arrow:
 		{
-			const bool bDrawLabel = (ElementToDraw->Description.IsEmpty() == false);
 			const FVector* Location = ElementToDraw->Points.GetData();
 			const int32 NumPoints = ElementToDraw->Points.Num();
-		
+
 			for (int32 Index = 0; Index + 1 < NumPoints; Index += 2, Location += 2)
 			{
 				DrawDebugDirectionalArrow(World, Location[0], Location[1], 40, Color, false, -1, DepthPriority, 1.5);
-				RenderDescription(World, Canvas, Font, ElementToDraw, (Location[0] + Location[1]) / 2, Color, Index/2, ElementToDraw->Points.Num()/2);
+				RenderDescription(World, Canvas, Font, ElementToDraw, (Location[0] + Location[1]) / 2, Color, Index / 2, ElementToDraw->Points.Num() / 2);
 			}
 		}
 		break;
-		
+
 		case EVisualLoggerShapeElement::Circle:
 		case EVisualLoggerShapeElement::WireCircle:
 		{
-			const bool bDrawLabel = (ElementToDraw->Description.IsEmpty() == false);
-				
 			const int32 NumPoints = ElementToDraw->Points.Num();
-		
+
 			for (int32 Index = 0; Index + 2 < NumPoints; Index += 3)
 			{
 				const FVector Center = ElementToDraw->Points[Index + 0];
 				const FVector UpAxis = ElementToDraw->Points[Index + 1];
 				const double Radius = ElementToDraw->Points[Index + 2].X;
-				const float Thickness = float(ElementToDraw->Thickness);
+				const float Thickness = ElementToDraw->Thickness;
 
 				RenderCircle(World, Center, UpAxis, Radius, Thickness, Color, DepthPriority);
-				RenderDescription(World, Canvas, Font, ElementToDraw, Center, Color, Index/3, ElementToDraw->Points.Num()/3);
+				RenderDescription(World, Canvas, Font, ElementToDraw, Center, Color, Index / 3, ElementToDraw->Points.Num() / 3);
 			}
 		}
 			break;
 		case EVisualLoggerShapeElement::CoordinateSystem:
 		{
-			const float Thickness = float(ElementToDraw->Thickness);
-			const bool bDrawLabel = ElementToDraw->Description.IsEmpty() == false;
+			const float Thickness = ElementToDraw->Thickness;
 			const int32 NumPoints = ElementToDraw->Points.Num();
 
 			for (int32 Index = 0; Index + 2 < NumPoints; Index += 3)
@@ -430,7 +451,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 				const float Scale = ElementToDraw->Points[Index + 2].X;
 
 				DrawDebugCoordinateSystem(World, AxisLoc, AxisRot, Scale, /*bPersistentLines*/false, /*LifeTime*/-1, DepthPriority, Thickness);
-				RenderDescription(World, Canvas, Font, ElementToDraw, AxisLoc, Color, Index/3, ElementToDraw->Points.Num()/3);
+				RenderDescription(World, Canvas, Font, ElementToDraw, AxisLoc, Color, Index / 3, ElementToDraw->Points.Num() / 3);
 			}
 		}
 
@@ -438,7 +459,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 		case EVisualLoggerShapeElement::Invalid:
 			UE_LOGF(LogVisual, Warning, "Invalid element type");
 			break;
-		
+
 		default:
 			UE_LOGF(LogVisual, Warning, "Unhandled element type: %d", int(ElementToDraw->GetType()));
 		}

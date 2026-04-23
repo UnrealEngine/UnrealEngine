@@ -7,6 +7,7 @@
 =============================================================================*/
 
 #include "DebugRenderSceneProxy.h"
+#include "CanvasItem.h"
 #include "DynamicMeshBuilder.h"
 #include "PrimitiveDrawingUtils.h"
 #include "Engine/Engine.h"
@@ -28,6 +29,26 @@ static TAutoConsoleVariable<bool> CVarDebugRenderAllowFrustumCulling(
 static TAutoConsoleVariable<float> CVarDebugRenderOverrideFarClippingPlane(
 	TEXT("r.DebugRender.OverrideFarClippingPlane"), 0.0f,
 	TEXT("Allows to override the far clipping plane for debug shapes and text (in cm), only effective if > 0.0 and if r.DebugRender.AllowFrustumCulling is enabled"),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarDebugRenderLabelsEnabled(
+	TEXT("r.DebugRender.LabelsEnabled"),
+	1,
+	TEXT("Primary switch for FDebugDrawDelegateHelper label drawing.\n")
+	TEXT("  0 = skip the entire label dispatch before any per-helper work runs.\n")
+	TEXT("  1 = normal dispatch (default)."),
+	ECVF_RenderThreadSafe);
+
+// TEMP: A/B toggle for the WrappedPrint bypass in FDebugDrawDelegateHelper::DrawDebugLabels.
+// Remove once the bypass is validated in production captures.
+static TAutoConsoleVariable<int32> CVarDebugRenderSkipWrappedPrint(
+	TEXT("r.DebugRender.SkipWrappedPrint"),
+	1,
+	TEXT("TEMP A/B switch for the WrappedPrint bypass in FDebugDrawDelegateHelper::DrawDebugLabels.\n")
+	TEXT("  1 = new path (default): construct FCanvasTextStringViewItem directly and call FCanvas::DrawItem.\n")
+	TEXT("  0 = legacy path: UCanvas::DrawText, which runs WrappedPrint as a measurement-only pass\n")
+	TEXT("      before invoking the item draw.\n")
+	TEXT("Intended for profiling only; will be removed once the bypass is validated."),
 	ECVF_RenderThreadSafe);
 
 // UE::DebugDrawHelper
@@ -166,6 +187,11 @@ void FDebugDrawDelegateHelper::HandleDrawDebugLabels(UCanvas* Canvas, APlayerCon
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_HandleDrawDebugLabels);
 
+	if (CVarDebugRenderLabelsEnabled.GetValueOnGameThread() == 0)
+	{
+		return;
+	}
+
 	check (Canvas);
 
 	// Ignore if the helper's associated scene doesn't match the one associated to the canvas
@@ -183,29 +209,82 @@ void FDebugDrawDelegateHelper::DrawDebugLabels(UCanvas* Canvas, APlayerControlle
 	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_Base_DrawDebugLabels);
 	TRACE_COUNTER_SET(DbgDraw_Base_TextCount, Texts.Num());
 
-	const FColor OldDrawColor = Canvas->DrawColor;
-	const FFontRenderInfo FontRenderInfo = Canvas->CreateFontRenderInfo(true, false);
-	const FFontRenderInfo FontRenderInfoWithShadow = Canvas->CreateFontRenderInfo(true, true);
-
-	Canvas->SetDrawColor(FColor::White);
+	// Cached FFontRenderInfo instances.
+	// FFontRenderInfo is a small value-type (two bit-field bools plus a default-constructed FDepthFieldGlowInfo with bEnableGlow == false)
+	// and is immutable once populated, so caching it at first use avoids the per-call UCanvas::CreateFontRenderInfo construction.
+	// Matches what CreateFontRenderInfo(true, bShadow) produces.
+	// Invariant: bClipText must remain true.
+	// The bypass path unconditionally constructs and draws FCanvasTextStringViewItem;
+	// UCanvas::DrawText gates item construction on RenderInfo.bClipText (see Canvas.cpp UCanvas::DrawText).
+	// Flipping bClipText to false here without also guarding the bypass would silently diverge from the legacy path.
+	static const FFontRenderInfo PlainFontInfo = []()
+	{
+		FFontRenderInfo Info;
+		Info.bClipText = true;
+		Info.bEnableShadow = false;
+		return Info;
+	}();
+	static const FFontRenderInfo ShadowFontInfo = []()
+	{
+		FFontRenderInfo Info;
+		Info.bClipText = true;
+		Info.bEnableShadow = true;
+		return Info;
+	}();
 
 	UFont* RenderFont = GEngine->GetSmallFont();
 
 	const FSceneView* View = Canvas->SceneView;
 	const bool bAllowFrustumCulling = CVarDebugRenderAllowFrustumCulling.GetValueOnGameThread();
-	const FConvexVolume AdjustedFrustum = FDebugRenderSceneProxy::AdjustViewFrustumForFarClipping(View, FarClippingDistance); 
+	const FConvexVolume AdjustedFrustum = FDebugRenderSceneProxy::AdjustViewFrustumForFarClipping(View, FarClippingDistance);
+
+	FCanvas* RenderCanvas = Canvas->Canvas;
+	const float OrgX = Canvas->OrgX;
+	const float OrgY = Canvas->OrgY;
+
+	// TEMP: A/B toggle.
+	// The bypass path (==true, default) constructs FCanvasTextStringViewItem directly and skips UCanvas::DrawText's WrappedPrint measurement-only pass.
+	// The legacy path is preserved so captures can isolate the bypass's contribution and/or validate regression.
+	// To be removed once validated.
+	const bool bBypassWrappedPrint = CVarDebugRenderSkipWrappedPrint.GetValueOnGameThread() != 0;
+
+	// Only the legacy path mutates Canvas->DrawColor (via SetDrawColor per label);
+	// it must be restored to preserve the caller's state.
+	//  The bypass path never touches it.
+	const FColor OldDrawColor = bBypassWrappedPrint ? FColor() : Canvas->DrawColor;
+
 	for (auto It = Texts.CreateConstIterator(); It; ++It)
 	{
 		if (!bAllowFrustumCulling || FDebugRenderSceneProxy::PointInFrustum(It->Location, AdjustedFrustum))
 		{
 			const FVector3f ScreenLoc = UE::DebugDrawHelper::GetScaleAdjustedScreenLocation(Canvas, It->Location);
-			const FFontRenderInfo& FontInfo = TextWithoutShadowDistance >= 0 ? (FDebugRenderSceneProxy::PointInRange(It->Location, View, TextWithoutShadowDistance) ? FontRenderInfoWithShadow : FontRenderInfo) : FontRenderInfo;
-			Canvas->SetDrawColor(It->Color);
-			Canvas->DrawText(RenderFont, It->Text, ScreenLoc.X, ScreenLoc.Y, 1, 1, FontInfo);
+			const FFontRenderInfo& FontInfo = TextWithoutShadowDistance >= 0
+				? (FDebugRenderSceneProxy::PointInRange(It->Location, View, TextWithoutShadowDistance) ? ShadowFontInfo : PlainFontInfo)
+				: PlainFontInfo;
+
+			if (bBypassWrappedPrint)
+			{
+				FCanvasTextStringViewItem TextItem(
+					FVector2D(FMath::TruncToFloat(OrgX + ScreenLoc.X), FMath::TruncToFloat(OrgY + ScreenLoc.Y)),
+					It->Text,
+					RenderFont,
+					It->Color);
+				TextItem.BlendMode = SE_BLEND_Translucent;
+				TextItem.FontRenderInfo = FontInfo;
+				RenderCanvas->DrawItem(TextItem);
+			}
+			else
+			{
+				Canvas->SetDrawColor(It->Color);
+				Canvas->DrawText(RenderFont, It->Text, ScreenLoc.X, ScreenLoc.Y, 1, 1, FontInfo);
+			}
 		}
 	}
 
-	Canvas->SetDrawColor(OldDrawColor);
+	if (!bBypassWrappedPrint)
+	{
+		Canvas->SetDrawColor(OldDrawColor);
+	}
 }
 
 SIZE_T FDebugRenderSceneProxy::GetTypeHash() const

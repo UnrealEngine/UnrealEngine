@@ -2,12 +2,16 @@
 
 #include "VisualLoggerRenderingActor.h"
 #include "AI/NavigationSystemBase.h"
+#include "ProfilingDebugging/CountersTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "VisualLogger/VisualLogger.h"
 #include "VisualLoggerDatabase.h"
 #include "LogVisualizerSettings.h"
 #include "LogVisualizerPublic.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VisualLoggerRenderingActor)
+
+TRACE_DECLARE_INT_COUNTER(DbgDraw_VLog_RowCount, TEXT("DbgDraw/VLog/RowCount"));
 
 AVisualLoggerRenderingActor::AVisualLoggerRenderingActor(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -207,6 +211,9 @@ void AVisualLoggerRenderingActor::AddDebugRendering()
 
 void AVisualLoggerRenderingActor::IterateDebugShapes(const TFunction<void(const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes)> Callback)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_VLog_IterateDebugShapes);
+	TRACE_COUNTER_SET(DbgDraw_VLog_RowCount, DebugShapesPerRow.Num());
+
 	for (auto& CurrentShapes : DebugShapesPerRow)
 	{
 		Callback(CurrentShapes.Value);

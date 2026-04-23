@@ -7,11 +7,43 @@
 #if WITH_EDITOR
 #include "GeomTools.h"
 #endif // WITH_EDITOR
+#include "ProfilingDebugging/CountersTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "VisualLoggerRenderingComponent.h"
 #include "VisualLogger/VisualLogger.h"
 #include "AI/Navigation/NavigationTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VisualLoggerRenderingActorBase)
+
+TRACE_DECLARE_INT_COUNTER(DbgDraw_VLog_TextLabelCount, TEXT("DbgDraw/VLog/TextLabelCount"));
+
+namespace VisualLoggerPrivate
+{
+	static TAutoConsoleVariable<int32> CVarDrawLabels(
+		UE::Debug::CVars::LabelsEnabledName,
+		1,
+		TEXT("Primary switch for debug shape labels.\n")
+		TEXT("  0 = skip every DebugShapes.Texts.Add in GetDebugShapes (zero cost end-to-end).\n")
+		TEXT("  1 = emit labels (default)."),
+		ECVF_Default);
+
+	// Build an FText3d holding "Desc" (or "Desc_N" for multi-point elements) at Location with Color.
+	// SingleElementThreshold is the NumPoints value for a single-instance element (e.g. 1 for Sphere, 2 for Segment/Box/Arrow, 3 for Circle/CoordinateSystem).
+	// The FText3d is constructed as a prvalue via the move ctor, so with copy elision this performs exactly one heap allocation (the FString holding the label).
+	inline FDebugRenderSceneProxy::FText3d MakeIndexedLabelText(
+		FStringView Description, int32 Index, int32 NumPoints, int32 SingleElementThreshold,
+		const FVector& Location, const FLinearColor& Color)
+	{
+		TStringBuilder<128> LabelBuilder;
+		LabelBuilder.Append(Description);
+		if (NumPoints != SingleElementThreshold)
+		{
+			LabelBuilder.Appendf(TEXT("_%d"), Index);
+		}
+		FString Label(LabelBuilder.ToString());
+		return FDebugRenderSceneProxy::FText3d(MoveTemp(Label), Location, Color);
+	}
+}
 
 namespace FDebugDrawing
 {
@@ -68,6 +100,8 @@ void UVisualLoggerRenderingComponent::SetFarClippingDistance(double Distance)
 
 FDebugRenderSceneProxy* UVisualLoggerRenderingComponent::CreateDebugSceneProxy()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_VLog_CreateDebugSceneProxy);
+
 	AVisualLoggerRenderingActorBase* RenderingActor = Cast<AVisualLoggerRenderingActorBase>(GetOuter());
 	if (RenderingActor == nullptr)
 	{
@@ -80,6 +114,7 @@ FDebugRenderSceneProxy* UVisualLoggerRenderingComponent::CreateDebugSceneProxy()
 
 	RenderingActor->IterateDebugShapes([VLogSceneProxy] (const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_VLog_AggregateShapes);
 			VLogSceneProxy->Spheres.Append(Shapes.Points);
 			VLogSceneProxy->Lines.Append(Shapes.Lines);
 			VLogSceneProxy->Circles.Append(Shapes.Circles);
@@ -92,6 +127,8 @@ FDebugRenderSceneProxy* UVisualLoggerRenderingComponent::CreateDebugSceneProxy()
 			VLogSceneProxy->Capsules.Append(Shapes.Capsules);
 			VLogSceneProxy->CoordinateSystems.Append(Shapes.CoordinateSystems);
 		});
+
+	TRACE_COUNTER_SET(DbgDraw_VLog_TextLabelCount, VLogSceneProxy->Texts.Num());
 
 	return VLogSceneProxy;
 }
@@ -197,6 +234,10 @@ namespace
 
 void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEntry, bool bAddEntryLocationPointer, AVisualLoggerRenderingActorBase::FTimelineDebugShapes& DebugShapes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_VLog_GetDebugShapes);
+
+	const bool bEmitLabels = VisualLoggerPrivate::CVarDrawLabels.GetValueOnGameThread() != 0;
+
 	const FVisualLogEntry* Entry = &InEntry;
 	const FVisualLogShapeElement* ElementToDraw = Entry->ElementsToDraw.GetData();
 	const int32 ElementsCount = Entry->ElementsToDraw.Num();
@@ -254,10 +295,11 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 			{
 				const FVector& Point = ElementToDraw->Points[Index];
 				DebugShapes.Points.Add(FDebugRenderSceneProxy::FSphere(Radius, Point, Color, DrawTypeOverride));
-				if (bDrawLabel)
+				if (bDrawLabel && bEmitLabels)
 				{
-					const FString PrintString = NumPoints == 1 ? ElementToDraw->Description : FString::Printf(TEXT("%s_%d"), *ElementToDraw->Description, Index);
-					DebugShapes.Texts.Add(FDebugRenderSceneProxy::FText3d(PrintString, Point, Color.WithAlpha(255)));
+					DebugShapes.Texts.Add(VisualLoggerPrivate::MakeIndexedLabelText(
+						ElementToDraw->Description, Index, NumPoints, /*SingleElementThreshold=*/1,
+						Point, Color.WithAlpha(255)));
 				}
 			}
 		}
@@ -323,10 +365,11 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 			{
 				DebugShapes.Lines.Add(FDebugRenderSceneProxy::FDebugLine(*Location, *(Location + 1), Color, Thickness));
 
-				if (bDrawLabel)
+				if (bDrawLabel && bEmitLabels)
 				{
-					const FString PrintString = NumPoints == 2 ? ElementToDraw->Description : FString::Printf(TEXT("%s_%d"), *ElementToDraw->Description, Index / 2);
-					DebugShapes.Texts.Add(FDebugRenderSceneProxy::FText3d(PrintString, (*Location + (*(Location + 1) - *Location) / 2), Color.WithAlpha(255)));
+					DebugShapes.Texts.Add(VisualLoggerPrivate::MakeIndexedLabelText(
+						ElementToDraw->Description, Index / 2, NumPoints, /*SingleElementThreshold=*/2,
+						(*Location + (*(Location + 1) - *Location) / 2), Color.WithAlpha(255)));
 				}
 			}
 		}
@@ -357,10 +400,11 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 				const FBox Box = FBox(*BoxExtent, *(BoxExtent + 1));
 				DebugShapes.Boxes.Add(FDebugRenderSceneProxy::FDebugBox(Box, Color, Transform, DrawTypeOverride, Thickness));
 
-				if (bDrawLabel)
+				if (bDrawLabel && bEmitLabels)
 				{
-					const FString PrintString = NumPoints == 2 ? ElementToDraw->Description : FString::Printf(TEXT("%s_%d"), *ElementToDraw->Description, Index / 2);
-					DebugShapes.Texts.Add(FDebugRenderSceneProxy::FText3d(PrintString, Transform.TransformPosition(Box.GetCenter()), Color.WithAlpha(255)));
+					DebugShapes.Texts.Add(VisualLoggerPrivate::MakeIndexedLabelText(
+						ElementToDraw->Description, Index / 2, NumPoints, /*SingleElementThreshold=*/2,
+						Transform.TransformPosition(Box.GetCenter()), Color.WithAlpha(255)));
 				}
 			}
 		}
@@ -382,7 +426,7 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 				DebugShapes.Cones.Add(FDebugRenderSceneProxy::FCone(FScaleMatrix(FVector(Length)) * FMatrix(Direction, YAxis, ZAxis, Origin),
 					static_cast<float>(Angles.Y), static_cast<float>(Angles.Z), Color, DrawTypeOverride, Thickness));
 
-				if (bDrawLabel)
+				if (bDrawLabel && bEmitLabels)
 				{
 					DebugShapes.Texts.Add(FDebugRenderSceneProxy::FText3d(ElementToDraw->Description, Origin, Color.WithAlpha(255)));
 				}
@@ -405,7 +449,7 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 					, (End - Start).GetSafeNormal()
 					, static_cast<float>(OtherData.X)
 					, HalfHeight, Color, DrawTypeOverride, Thickness)); // Base parameter is the center of the cylinder
-				if (bDrawLabel)
+				if (bDrawLabel && bEmitLabels)
 				{
 					DebugShapes.Texts.Add(FDebugRenderSceneProxy::FText3d(ElementToDraw->Description, Center, Color.WithAlpha(255)));
 				}
@@ -432,7 +476,7 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 				const FVector ZAxis = Axes.GetScaledAxis(EAxis::Z);
 
 				DebugShapes.Capsules.Add(FDebugRenderSceneProxy::FCapsule(Base, Radius, XAxis, YAxis, ZAxis, HalfHeight, Color, DrawTypeOverride, Thickness));
-				if (bDrawLabel)
+				if (bDrawLabel && bEmitLabels)
 				{
 					DebugShapes.Texts.Add(FDebugRenderSceneProxy::FText3d(ElementToDraw->Description, Base + HalfHeight * FVector::UpVector, Color.WithAlpha(255)));
 				}
@@ -528,10 +572,11 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 			{
 				DebugShapes.Arrows.Add(FDebugRenderSceneProxy::FArrowLine(*Location, *(Location + 1), Color, Mag));
 
-				if (bDrawLabel)
+				if (bDrawLabel && bEmitLabels)
 				{
-					const FString PrintString = NumPoints == 2 ? ElementToDraw->Description : FString::Printf(TEXT("%s_%d"), *ElementToDraw->Description, Index / 2);
-					DebugShapes.Texts.Add(FDebugRenderSceneProxy::FText3d(PrintString, (*Location + (*(Location + 1) - *Location) / 2), Color.WithAlpha(255)));
+					DebugShapes.Texts.Add(VisualLoggerPrivate::MakeIndexedLabelText(
+						ElementToDraw->Description, Index / 2, NumPoints, /*SingleElementThreshold=*/2,
+						(*Location + (*(Location + 1) - *Location) / 2), Color.WithAlpha(255)));
 				}
 			}
 		}
@@ -551,10 +596,11 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 
 				DebugShapes.Circles.Add(FDebugRenderSceneProxy::FCircle(Center, UpAxis.GetSafeNormal(), Radius, Color, DrawTypeOverride, Thickness)); 
 				
-				if (bDrawLabel)
+				if (bDrawLabel && bEmitLabels)
 				{
-					const FString PrintString = NumPoints == 3 ? ElementToDraw->Description : FString::Printf(TEXT("%s_%d"), *ElementToDraw->Description, Index / 3);
-					DebugShapes.Texts.Add(FDebugRenderSceneProxy::FText3d(PrintString, Center, Color.WithAlpha(255)));
+					DebugShapes.Texts.Add(VisualLoggerPrivate::MakeIndexedLabelText(
+						ElementToDraw->Description, Index / 3, NumPoints, /*SingleElementThreshold=*/3,
+						Center, Color.WithAlpha(255)));
 				}
 			}
 		}
@@ -573,10 +619,11 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 
 				DebugShapes.CoordinateSystems.Add(FDebugRenderSceneProxy::FCoordinateSystem(AxisLoc, AxisRot, Scale, Color, Thickness));
 
-				if (bDrawLabel)
+				if (bDrawLabel && bEmitLabels)
 				{
-					const FString PrintString = NumPoints == 3 ? ElementToDraw->Description : FString::Printf(TEXT("%s_%d"), *ElementToDraw->Description, Index / 3);
-					DebugShapes.Texts.Add(FDebugRenderSceneProxy::FText3d(PrintString, AxisLoc, Color.WithAlpha(255)));
+					DebugShapes.Texts.Add(VisualLoggerPrivate::MakeIndexedLabelText(
+						ElementToDraw->Description, Index / 3, NumPoints, /*SingleElementThreshold=*/3,
+						AxisLoc, Color.WithAlpha(255)));
 				}
 			}
 		}
