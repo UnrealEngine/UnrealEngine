@@ -7,6 +7,7 @@
 #include <Common.h>
 
 #include <bodyshapeeditor/BodyShapeEditor.h>
+#include <bodyshapeeditor/PipelineBundle.h>
 #include <rig/BodyGeometry.h>
 #include <rig/RigGeometry.h>
 #include <rig/CombinedBodyJointLodMapping.h>
@@ -137,84 +138,12 @@ static bool LoadJsonMask(VertexWeights<float>& output, const JsonElement& masksJ
     return false;
 }
 	
-static bool LoadConfigPresetsFromJson(std::map<std::string, BodySolveConfiguration>& presets, const JsonElement& json);
-
-static bool LoadPipelinePresetsJson(
-	const JsonElement& pipelinePresetsJson, 
-	const std::vector<std::string>& partsNames,
-	const int numVertices,
-	std::map<std::string, BodySolveConfiguration>& outSolverConfigPresets,
-	std::map<std::string, std::vector<int>>& outControlGroups,
-	std::map<std::string, std::vector<SolveStep>>& outPipelines,
-	std::map<std::string, VertexWeights<float>>& outMaskPresets)
-{	
-	std::map<std::string, BodySolveConfiguration> solverConfigPresets;
-	std::map<std::string, std::vector<int>> controlGroups;
-	std::map<std::string, std::vector<SolveStep>> pipelines;
-	std::map<std::string, VertexWeights<float>> maskPresets;
-
-	bool bPresetsLoaded = false;
-	bool bControlGroupsLoaded = false;
-	bool bPipelinesLoaded = false;
-	bool bMasksLoaded = false;
-
-	if (pipelinePresetsJson.Contains("presets") && pipelinePresetsJson["presets"].IsObject())
-	{
-		LoadConfigPresetsFromJson(solverConfigPresets, pipelinePresetsJson["presets"]);
-		bPresetsLoaded = true;
-	}
-
-	if (pipelinePresetsJson.Contains("controlGroups") && pipelinePresetsJson["controlGroups"].IsObject())
-	{
-		ControlGroupsFromJson(controlGroups, pipelinePresetsJson["controlGroups"]);
-		bControlGroupsLoaded = true;
-	}
-	
-	if (pipelinePresetsJson.Contains("pipelines") && pipelinePresetsJson["pipelines"].IsObject())
-	{
-		const auto& pipelinesJson = pipelinePresetsJson["pipelines"];
-		if (pipelinesJson.Contains("presets") && pipelinesJson["presets"].IsObject())
-		{
-			PipelinePresetsFromJson(pipelines, pipelinesJson["presets"]);
-			bPipelinesLoaded = true;
-		}
-	}
-	
-	if (!partsNames.empty())
-	{
-		if (pipelinePresetsJson.Contains("externalMasks") && pipelinePresetsJson["externalMasks"].IsObject())
-		{
-			const auto& maskJson = pipelinePresetsJson["externalMasks"];
-			for (const auto& [name, _] : maskJson.Map())
-			{
-				VertexWeights<float> vw;
-				vw.Load(maskJson, name, numVertices);
-				maskPresets[name] = std::move(vw);
-			}
-			bMasksLoaded = true;
-		}
-	}
-
-	if (bPresetsLoaded && bControlGroupsLoaded && bPipelinesLoaded && bMasksLoaded)
-	{
-		outSolverConfigPresets = solverConfigPresets;
-		outControlGroups = controlGroups;
-		outPipelines = pipelines;
-		outMaskPresets = maskPresets;
-		return true;
-	}
-	
-	return false;
-}
-	
-static bool BuildSolveTarget(const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> vertices,
+static bool BuildSolveTargetMesh(
+									const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> vertices,
 									const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> triangleIndices,
-									const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
-									const std::shared_ptr<LandmarkConstraints2D<float>>& landmarkConstraints2D,
-									SolveTarget& outSolveTarget,
+									std::shared_ptr<Mesh<float>>& outMesh,
 									Eigen::VectorXf& outVertexWeights)
 {
-	// Validate triangle indices before constructing the mesh
 	const int numVertices = static_cast<int>(vertices.cols());
 	const int numTriangles = static_cast<int>(triangleIndices.cols());
 
@@ -236,7 +165,7 @@ static bool BuildSolveTarget(const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>
 	targetMesh->SetTriangles(triangleIndices);
 	targetMesh->SetVertices(vertices);
 	targetMesh->CalculateVertexNormals();
-	
+
 	bool bInvalidMeshTopology = false;
 	auto vertexWeights = geoutils::CalculateMaskBasedOnMeshTopology<float>(*targetMesh, bInvalidMeshTopology);
 
@@ -246,11 +175,88 @@ static bool BuildSolveTarget(const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>
 		return false;
 	}
 
-	outSolveTarget.targetMesh = targetMesh;
-	outSolveTarget.keypointCorrespondences = keyPointCorrespondences;
-	outSolveTarget.landmarkConstraints2D = landmarkConstraints2D;
+	outMesh = targetMesh;
 	outVertexWeights = vertexWeights;
-	
+	return true;
+}
+
+bool MetaHumanCreatorBodyAPI::BuildCombinedSolveTarget(const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> vertices,
+											const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> triangleIndices,
+											const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
+											const std::shared_ptr<LandmarkConstraints2D<float>>& landmarkConstraints2D,
+											BodyShapeEditorTarget& outSolveTarget,
+											Eigen::VectorXf& outVertexWeights)
+{
+	std::shared_ptr<Mesh<float>> mesh;
+	if (!BuildSolveTargetMesh(vertices, triangleIndices, mesh, outVertexWeights))
+		return false;
+
+	outSolveTarget.SetMesh(BodyShapeEditorTarget::MeshSlot::Combined, mesh);
+	for (const auto& [vIdx, pos] : keyPointCorrespondences)
+		outSolveTarget.AddKeypoint(vIdx, pos);
+	outSolveTarget.SetLandmarks2D(landmarkConstraints2D);
+	return true;
+}
+
+bool MetaHumanCreatorBodyAPI::BuildHeadOnlySolveTarget(const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> vertices,
+											const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> triangleIndices,
+											const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
+											const std::shared_ptr<LandmarkConstraints2D<float>>& landmarkConstraints2D,
+											BodyShapeEditorTarget& outSolveTarget,
+											Eigen::VectorXf& outVertexWeights)
+{
+	std::shared_ptr<Mesh<float>> mesh;
+	if (!BuildSolveTargetMesh(vertices, triangleIndices, mesh, outVertexWeights))
+		return false;
+
+	outSolveTarget.SetMesh(BodyShapeEditorTarget::MeshSlot::Head, mesh);
+	for (const auto& [vIdx, pos] : keyPointCorrespondences)
+		outSolveTarget.AddKeypoint(vIdx, pos);
+	outSolveTarget.SetLandmarks2D(landmarkConstraints2D);
+	return true;
+}
+
+bool MetaHumanCreatorBodyAPI::BuildBodyOnlySolveTarget(const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> vertices,
+											const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> triangleIndices,
+											const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
+											const std::shared_ptr<LandmarkConstraints2D<float>>& landmarkConstraints2D,
+											BodyShapeEditorTarget& outSolveTarget,
+											Eigen::VectorXf& outVertexWeights)
+{
+	std::shared_ptr<Mesh<float>> mesh;
+	if (!BuildSolveTargetMesh(vertices, triangleIndices, mesh, outVertexWeights))
+		return false;
+
+	outSolveTarget.SetMesh(BodyShapeEditorTarget::MeshSlot::Body, mesh);
+	for (const auto& [vIdx, pos] : keyPointCorrespondences)
+		outSolveTarget.AddKeypoint(vIdx, pos);
+	outSolveTarget.SetLandmarks2D(landmarkConstraints2D);
+	return true;
+}
+
+bool MetaHumanCreatorBodyAPI::BuildHeadAndBodySolveTarget(const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> headVertices,
+											const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> headTriangleIndices,
+											const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> bodyVertices,
+											const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> bodyTriangleIndices,
+											const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
+											const std::shared_ptr<LandmarkConstraints2D<float>>& landmarkConstraints2D,
+											BodyShapeEditorTarget& outSolveTarget,
+											Eigen::VectorXf& outHeadVertexWeights,
+											Eigen::VectorXf& outBodyVertexWeights)
+{
+	std::shared_ptr<Mesh<float>> headMesh;
+	if (!BuildSolveTargetMesh(headVertices, headTriangleIndices, headMesh, outHeadVertexWeights))
+		return false;
+
+	std::shared_ptr<Mesh<float>> bodyMesh;
+	if (!BuildSolveTargetMesh(bodyVertices, bodyTriangleIndices, bodyMesh, outBodyVertexWeights))
+		return false;
+
+	outSolveTarget.SetMesh(BodyShapeEditorTarget::MeshSlot::Head, headMesh);
+	outSolveTarget.SetMesh(BodyShapeEditorTarget::MeshSlot::Body, bodyMesh);
+	for (const auto& [vIdx, pos] : keyPointCorrespondences)
+		outSolveTarget.AddKeypoint(vIdx, pos);
+	outSolveTarget.SetLandmarks2D(landmarkConstraints2D);
 	return true;
 }
 
@@ -388,18 +394,16 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
     	APIInstance->m->faceTrackingLandmarks = FaceTrackingLandmarks;
     	
     	APIInstance->m->pipelinePresetsJsonFilepath = PipelinePresetsPath;
-    	const JsonElement pipelinePresetsJson = FMetaHumanFileResourceLoader::GetJsonElementForFile(PipelinePresetsPath);
-    	if (!LoadPipelinePresetsJson(pipelinePresetsJson, 
-			APIInstance->m->ptr.GetPartWeightNames(),
-			APIInstance->m->ptr.GetNumLOD0MeshVertices(true),
-			APIInstance->m->solverConfigPresets,
-			APIInstance->m->controlGroups,
-			APIInstance->m->pipelines,
-			APIInstance->m->maskPresets
-			))
     	{
-    		LOG_ERROR("Failed to parse pipeline presets config for body solve");
-    		return nullptr;
+    		PipelineBundle bundle;
+    		if (!LoadPipelineBundle(PipelinePresetsPath, &APIInstance->m->ptr, bundle))
+    		{
+    			LOG_ERROR("Failed to parse pipeline bundle '{}' for body solve", PipelinePresetsPath);
+    			return nullptr;
+    		}
+    		APIInstance->m->pipelines     = std::move(bundle.pipelines);
+    		APIInstance->m->controlGroups = std::move(bundle.controlGroups);
+    		APIInstance->m->maskPresets   = std::move(bundle.masks);
     	}
 
 
@@ -1034,61 +1038,9 @@ TITAN_API bool MetaHumanCreatorBodyAPI::FitToTarget(State& state,
     }
 }
 
-// Loads config presets. New format uses BSE serialization; legacy format maps old field names.
-static bool LoadConfigPresetsFromJson(std::map<std::string, BodySolveConfiguration>& presets, const JsonElement& json)
+std::shared_ptr<LandmarkConstraints2D<float>> MetaHumanCreatorBodyAPI::CreateLandmarkConstraints(const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks, const MetaShapeCamera<float>& camera) const
 {
-    if (!json.IsObject()) return false;
-    for (const auto& [name, j] : json.Map())
-    {
-        if (!j.IsObject()) continue;
-        BodySolveConfiguration c;
-        // New format written by SolveConfigurationToJson
-        if (j.Contains("body") || j.Contains("face") || j.Contains("refinement"))
-        {
-            SolveConfigurationFromJson(c, j);
-        }
-        else
-        {
-            // Legacy format
-            if (j.Contains("weights") && j["weights"].IsObject())
-            {
-                const auto& w = j["weights"];
-                if (w.Contains("icp")) c.body["icp"].Set(w["icp"].Get<float>());
-                if (w.Contains("keypoint")) c.body["keypoint"].Set(w["keypoint"].Get<float>());
-                if (w.Contains("landmark2D")) c.body["landmark2D"].Set(w["landmark2D"].Get<float>());
-                if (w.Contains("regularization") && w["regularization"].IsObject())
-                {
-                    const auto& r = w["regularization"];
-                    if (r.Contains("globalControls")) c.body["regGlobal"].Set(r["globalControls"].Get<float>());
-                    if (r.Contains("shapeControls")) c.body["regLocal"].Set(r["shapeControls"].Get<float>());
-                    if (r.Contains("proportionsControls")) c.body["regProportions"].Set(r["proportionsControls"].Get<float>());
-                    if (r.Contains("pose")) c.body["regPose"].Set(r["pose"].Get<float>());
-                }
-            }
-            if (j.Contains("iterations")) c.body["iterations"].Set(j["iterations"].Get<int>());
-            if (j.Contains("useSymmetry")) c.body["symmetry"].Set(j["useSymmetry"].Boolean());
-            if (j.Contains("icpSearchTolerance"))
-            {
-                const float tol = j["icpSearchTolerance"].Get<float>();
-                c.body["icpTol"].Set(tol);
-                c.body["icpTolEnd"].Set(tol);
-            }
-            if (j.Contains("icpNormalCompatibility")) c.body["normalCompat"].Set(j["icpNormalCompatibility"].Get<float>());
-            if (j.Contains("face") && j["face"].IsObject())
-            {
-                const auto& f = j["face"];
-                if (f.Contains("iterations")) c.face["iterations"].Set(f["iterations"].Get<int>());
-                if (f.Contains("modelRegularization")) c.face["modelRegularization"].Set(f["modelRegularization"].Get<float>());
-                if (f.Contains("patchSmoothness")) c.face["patchSmoothness"].Set(f["patchSmoothness"].Get<float>());
-            }
-        }
-        presets[name] = std::move(c);
-    }
-    return true;
-}
-std::shared_ptr<LandmarkConstraints2D<float>> CreateLandmarkConstraints2D(const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks, const MetaShapeCamera<float>& camera, const MeshLandmarks<float>* meshLandmarks)
-{
-    if (meshLandmarks)
+    if (m->faceTrackingLandmarks)
     {
         std::shared_ptr<LandmarkConstraints2D<float>> landmarkConstraint = std::make_shared<LandmarkConstraints2D<float>>();
 
@@ -1097,7 +1049,7 @@ std::shared_ptr<LandmarkConstraints2D<float>> CreateLandmarkConstraints2D(const 
         targetLandmarks.first = *landmarkInstance;
         targetLandmarks.second = Camera(camera);
 
-        landmarkConstraint->SetMeshLandmarks(*meshLandmarks);
+        landmarkConstraint->SetMeshLandmarks(*m->faceTrackingLandmarks);
         landmarkConstraint->SetTargetLandmarks({targetLandmarks});
         return landmarkConstraint;
     }
@@ -1140,12 +1092,8 @@ bool MetaHumanCreatorBodyAPI::SetTargetScaleAndRigidSolve(State& state,
 
 bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
        const ArbitraryFitSolveOptions& options,
-       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
-       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> InTriangleIndices,
+       const BodyShapeEditorTarget& solveTarget,
        av::ConstArrayView<float> jointRotations,
-       const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
-       const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks,
-       const MetaShapeCamera<float>& cameraView,
        IterationFunc iterationFunc) const
 {
 	struct FCancelled {};
@@ -1166,16 +1114,7 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
             }
         };
 
-    	std::shared_ptr<LandmarkConstraints2D<float>> landmarkContraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
-        SolveTarget solveTarget;
-    	Eigen::VectorXf targetVertexWeights;
-    	if (!BuildSolveTarget(InVertices, InTriangleIndices, keyPointCorrespondences, landmarkContraints2D, solveTarget, targetVertexWeights))
-    	{
-    		return false;
-    	}
-    	
-    	BodySolveConfiguration bseSolveConfiguration = options.bodySolveConfiguration;
-    	bseSolveConfiguration.targetVertexMask = targetVertexWeights;
+	    BodySolveConfiguration bseSolveConfiguration = options.bodySolveConfiguration;
 
         if (!options.bSolveForPose)
         {
@@ -1190,19 +1129,20 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
 
     	if (options.bReloadSolveConfigurations)
     	{
-    		const JsonElement pipelinePresetsJson = FMetaHumanFileResourceLoader::GetJsonElementForFile(m->pipelinePresetsJsonFilepath);
-    		if (!LoadPipelinePresetsJson(pipelinePresetsJson, 
-				m->ptr.GetPartWeightNames(),
-				m->ptr.GetNumLOD0MeshVertices(true),
-				m->solverConfigPresets,
-				m->controlGroups,
-				m->pipelines,
-				m->maskPresets
-				))
+    		// Shared PipelineBundle loader — reads the JSON config + its companion
+    		// <name>.masks.bin sidecar (if present), ingests BSE part weights so any
+    		// step.maskNames that reference "body" / "head" / etc. resolve. Populates
+    		// the legacy m->pipelines / m->controlGroups / m->maskPresets maps so
+    		// the downstream name-resolution loop below needs no changes.
+    		PipelineBundle bundle;
+    		if (!LoadPipelineBundle(m->pipelinePresetsJsonFilepath, &m->ptr, bundle))
     		{
-    			LOG_ERROR("Failed to parse pipeline presets config for body solve");
+    			LOG_ERROR("Failed to parse pipeline bundle '{}' for body solve", m->pipelinePresetsJsonFilepath);
     			return false;
     		}
+    		m->pipelines     = std::move(bundle.pipelines);
+    		m->controlGroups = std::move(bundle.controlGroups);
+    		m->maskPresets   = std::move(bundle.masks);
     	}
 
 		m->ptr.SolveForArbitraryMeshWithICP(*newState,
@@ -1231,24 +1171,12 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
 }
 
 bool MetaHumanCreatorBodyAPI::AlignToTargetMesh(State& state,
-       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
-       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> InTriangleIndices,
-       const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
-       const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks,
-       const MetaShapeCamera<float>& cameraView) const
+       const BodyShapeEditorTarget& solveTarget) const
 {
     try
     {
         TITAN_RESET_ERROR;
         auto newState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
-
-        std::shared_ptr<LandmarkConstraints2D<float>> landmarkConstraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
-        SolveTarget solveTarget;
-        Eigen::VectorXf targetVertexWeights;
-        if (!BuildSolveTarget(InVertices, InTriangleIndices, keyPointCorrespondences, landmarkConstraints2D, solveTarget, targetVertexWeights))
-        {
-            return false;
-        }
 
         m->ptr.AlignToTargetMesh(*newState, solveTarget);
         state.m->ptr = newState;
@@ -1262,11 +1190,7 @@ bool MetaHumanCreatorBodyAPI::AlignToTargetMesh(State& state,
 
 bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
        const ArbitraryFitSolveOptions& options,
-       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
-       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> InTriangleIndices,
-       const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
-       const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks,
-	   const MetaShapeCamera<float>& cameraView,
+       const BodyShapeEditorTarget& solveTarget,
        IterationFunc iterationFunc) const
 {
 	struct FCancelled {};
@@ -1287,16 +1211,7 @@ bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
     		}
     	};
 
-    	std::shared_ptr<LandmarkConstraints2D<float>> landmarkContraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
-    	SolveTarget solveTarget;
-    	Eigen::VectorXf targetVertexWeights;
-    	if (!BuildSolveTarget(InVertices, InTriangleIndices, keyPointCorrespondences, landmarkContraints2D, solveTarget, targetVertexWeights))
-    	{
-    		return false;
-    	}
-
-    	BodySolveConfiguration bseSolveConfiguration = options.bodySolveConfiguration;
-    	bseSolveConfiguration.targetVertexMask = targetVertexWeights;
+	    BodySolveConfiguration bseSolveConfiguration = options.bodySolveConfiguration;
 
         if (!options.bSolveForPose)
         {
@@ -1311,19 +1226,20 @@ bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
 
     	if (options.bReloadSolveConfigurations)
     	{
-    		const JsonElement pipelinePresetsJson = FMetaHumanFileResourceLoader::GetJsonElementForFile(m->pipelinePresetsJsonFilepath);
-    		if (!LoadPipelinePresetsJson(pipelinePresetsJson, 
-				m->ptr.GetPartWeightNames(),
-				m->ptr.GetNumLOD0MeshVertices(true),
-				m->solverConfigPresets,
-				m->controlGroups,
-				m->pipelines,
-				m->maskPresets
-				))
+    		// Shared PipelineBundle loader — reads the JSON config + its companion
+    		// <name>.masks.bin sidecar (if present), ingests BSE part weights so any
+    		// step.maskNames that reference "body" / "head" / etc. resolve. Populates
+    		// the legacy m->pipelines / m->controlGroups / m->maskPresets maps so
+    		// the downstream name-resolution loop below needs no changes.
+    		PipelineBundle bundle;
+    		if (!LoadPipelineBundle(m->pipelinePresetsJsonFilepath, &m->ptr, bundle))
     		{
-    			LOG_ERROR("Failed to parse pipeline presets config for body solve");
+    			LOG_ERROR("Failed to parse pipeline bundle '{}' for body solve", m->pipelinePresetsJsonFilepath);
     			return false;
     		}
+    		m->pipelines     = std::move(bundle.pipelines);
+    		m->controlGroups = std::move(bundle.controlGroups);
+    		m->maskPresets   = std::move(bundle.masks);
     	}
     
         m->ptr.SolveFace(*newState,
@@ -1351,31 +1267,14 @@ bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
 
 bool MetaHumanCreatorBodyAPI::RefineVertices(State& state,
     const TITAN_NAMESPACE::BodySolveConfiguration& options,
-    const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
-    const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> InTriangleIndices,
-    const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks,
-	const MetaShapeCamera<float>& cameraView,
+    const BodyShapeEditorTarget& solveTarget,
     const std::string& overrideVertexMaskName) const
 {
     try
     {
         TITAN_RESET_ERROR;
         
-        auto TargetMesh = std::make_shared<Mesh<float>>();
-        TargetMesh->SetTriangles(InTriangleIndices);
-        TargetMesh->SetVertices(InVertices);
-        TargetMesh->CalculateVertexNormals();
-    	
-    	std::shared_ptr<LandmarkConstraints2D<float>> landmarkContraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
-    	SolveTarget solveTarget;    	
-    	Eigen::VectorXf targetVertexWeights;
-    	if (!BuildSolveTarget(InVertices, InTriangleIndices, {}, landmarkContraints2D, solveTarget, targetVertexWeights))
-    	{
-    		return false;
-    	}
-
         BodySolveConfiguration solveConfig = options;
-    	solveConfig.targetVertexMask = targetVertexWeights;
         if (!overrideVertexMaskName.empty())
         {
         	if (auto maskItr = m->maskPresets.find(overrideVertexMaskName); maskItr != m->maskPresets.end())
@@ -1400,11 +1299,8 @@ bool MetaHumanCreatorBodyAPI::RefineVertices(State& state,
 bool MetaHumanCreatorBodyAPI::PipelineFitToArbitraryTarget(State& state,
        const std::string& pipelineName,
        const ArbitraryFitSolveOptions& options,
-       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
-       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> InTriangleIndices,
-       const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
-       const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks,
-	   const MetaShapeCamera<float>& cameraView,
+       const BodyShapeEditorTarget& solveTarget,
+       av::ConstArrayView<float> jointRotations,
        IterationFunc iterationFunc) const
 {
 	struct FCancelled {};
@@ -1438,16 +1334,7 @@ bool MetaHumanCreatorBodyAPI::PipelineFitToArbitraryTarget(State& state,
                 solveStepType = ESolveStepType::BodySolve;
         };
 
-    	std::shared_ptr<LandmarkConstraints2D<float>> landmarkContraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
-    	SolveTarget solveTarget;
-    	Eigen::VectorXf targetVertexWeights;
-    	if (!BuildSolveTarget(InVertices, InTriangleIndices, keyPointCorrespondences, landmarkContraints2D, solveTarget, targetVertexWeights))
-    	{
-    		return false;
-    	}
-
-    	BodySolveConfiguration bseSolveConfiguration = options.bodySolveConfiguration;
-    	bseSolveConfiguration.targetVertexMask = targetVertexWeights;
+	    BodySolveConfiguration bseSolveConfiguration = options.bodySolveConfiguration;
 
         if (!options.bSolveForPose)
         {
@@ -1462,19 +1349,20 @@ bool MetaHumanCreatorBodyAPI::PipelineFitToArbitraryTarget(State& state,
 
     	if (options.bReloadSolveConfigurations)
     	{
-    		const JsonElement pipelinePresetsJson = FMetaHumanFileResourceLoader::GetJsonElementForFile(m->pipelinePresetsJsonFilepath);
-    		if (!LoadPipelinePresetsJson(pipelinePresetsJson, 
-				m->ptr.GetPartWeightNames(),
-				m->ptr.GetNumLOD0MeshVertices(true),
-				m->solverConfigPresets,
-				m->controlGroups,
-				m->pipelines,
-				m->maskPresets
-				))
+    		// Shared PipelineBundle loader — reads the JSON config + its companion
+    		// <name>.masks.bin sidecar (if present), ingests BSE part weights so any
+    		// step.maskNames that reference "body" / "head" / etc. resolve. Populates
+    		// the legacy m->pipelines / m->controlGroups / m->maskPresets maps so
+    		// the downstream name-resolution loop below needs no changes.
+    		PipelineBundle bundle;
+    		if (!LoadPipelineBundle(m->pipelinePresetsJsonFilepath, &m->ptr, bundle))
     		{
-    			LOG_ERROR("Failed to parse pipeline presets config for body solve");
+    			LOG_ERROR("Failed to parse pipeline bundle '{}' for body solve", m->pipelinePresetsJsonFilepath);
     			return false;
     		}
+    		m->pipelines     = std::move(bundle.pipelines);
+    		m->controlGroups = std::move(bundle.controlGroups);
+    		m->maskPresets   = std::move(bundle.masks);
     	}
     	
     	std::vector<SolveStep> pipelineToRun;    	
@@ -1488,13 +1376,59 @@ bool MetaHumanCreatorBodyAPI::PipelineFitToArbitraryTarget(State& state,
     		return false;
     	}
 
+    	// Resolve per-step config + masks + locked controls before handoff. The BSE
+    	// RunPipeline API no longer resolves preset / mask / controlGroup name refs.
+    	{
+    		const int numControlsMhc = (int)m->ptr.GetGuiControlNames().size();
+    		for (auto& step : pipelineToRun)
+    		{
+    			// Config: prefer inline; fall back to the matching sub-config from
+    			// bseSolveConfiguration (legacy bundle) when the step's Configuration
+    			// is empty. Align / AdaptNeck don't use a Configuration.
+    			if (step.config.Parameters().empty())
+    			{
+    				switch (step.kind) {
+    					case StepKind::BodySolve: step.config = bseSolveConfiguration.body;       break;
+    					case StepKind::FaceSolve: step.config = bseSolveConfiguration.face;       break;
+    					case StepKind::Refine:    step.config = bseSolveConfiguration.refinement; break;
+    					default: break;
+    				}
+    			}
+    			// Masks: union maskNames -> step.vertexMask.
+    			if (!step.maskNames.empty())
+    			{
+    				bool initialized = false;
+    				for (const auto& n : step.maskNames)
+    				{
+    					auto it = m->maskPresets.find(n);
+    					if (it == m->maskPresets.end()) continue;
+    					if (!initialized) { step.vertexMask = it->second.Weights(); initialized = true; }
+    					else step.vertexMask += it->second.Weights();
+    				}
+    				if (initialized)
+    					step.vertexMask = step.vertexMask.cwiseMin(1.0f).cwiseMax(0.0f);
+    			}
+    			// Locked controls: union group members, invert -> locked.
+    			if (!step.controlGroupNames.empty())
+    			{
+    				std::vector<bool> active(numControlsMhc, false);
+    				for (const auto& g : step.controlGroupNames)
+    				{
+    					auto it = m->controlGroups.find(g);
+    					if (it == m->controlGroups.end()) continue;
+    					for (int idx : it->second)
+    						if (idx >= 0 && idx < numControlsMhc) active[idx] = true;
+    				}
+    				step.lockedControls.clear();
+    				for (int i = 0; i < numControlsMhc; ++i) if (!active[i]) step.lockedControls.push_back(i);
+    			}
+    		}
+    	}
+
     	m->ptr.RunPipeline(*newState,
 			solveTarget,
 			bseSolveConfiguration,
 			pipelineToRun,
-			m->solverConfigPresets,
-			m->maskPresets,
-			m->controlGroups,
 			iterationCallback,
 			progressCallback);
         

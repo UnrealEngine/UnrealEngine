@@ -27,6 +27,7 @@ namespace TITAN_NAMESPACE
 {
 template <class T> class PatchBlendModel;
 template <class T> class MeshLandmarks;
+template <class T> class VertexWeights;
 }
 
 namespace TITAN_API_NAMESPACE
@@ -91,6 +92,11 @@ public:
 	
 	//! @returns the landmarks used for face landmark tracking 
     std::shared_ptr<TITAN_NAMESPACE::MeshLandmarks<float>> TITAN_API GetFaceTrackingLandmarks() const;
+
+    //! @returns the named vertex-weight mask loaded from the MHC config (e.g. "body_blend"),
+    //! or nullptr if not present. Indexed against the face patch blend model's vertex layout
+    //! (shares indices with the combined BSE mesh).
+    TITAN_API const TITAN_NAMESPACE::VertexWeights<float>* GetMask(const std::string& name) const;
 
     bool TITAN_API Evaluate(const State& State, float* OutVertices) const;
 

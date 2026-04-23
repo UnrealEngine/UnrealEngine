@@ -4,6 +4,7 @@
 
 #include "Defs.h"
 #include <bodyshapeeditor/BodySolveConfiguration.h>
+#include <bodyshapeeditor/BodyShapeEditorTarget.h>
 
 #include <LandmarkData.h>
 #include <arrayview/ArrayView.h>
@@ -35,6 +36,7 @@ namespace TITAN_NAMESPACE
 
 template <class T> class PatchBlendModel;
 template <class T> class MeshLandmarks;
+template <class T> class LandmarkConstraints2D;
 
 } // namespace TITAN_NAMESPACE
 
@@ -194,6 +196,45 @@ public:
 
     using IterationFunc = std::function<bool(const av::ConstArrayView<float> /*vertices*/, const av::ConstArrayView<float> /*normals*/, av::ConstArrayView<float> /*bindpose*/, int, ESolveStepType)>;
 
+    TITAN_API static bool BuildCombinedSolveTarget(
+        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> vertices,
+        const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> triangleIndices,
+        const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
+        const std::shared_ptr<TITAN_NAMESPACE::LandmarkConstraints2D<float>>& landmarkConstraints2D,
+        TITAN_NAMESPACE::BodyShapeEditorTarget& outSolveTarget,
+        Eigen::VectorXf& outVertexWeights);
+
+    TITAN_API static bool BuildHeadOnlySolveTarget(
+        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> vertices,
+        const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> triangleIndices,
+        const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
+        const std::shared_ptr<TITAN_NAMESPACE::LandmarkConstraints2D<float>>& landmarkConstraints2D,
+        TITAN_NAMESPACE::BodyShapeEditorTarget& outSolveTarget,
+        Eigen::VectorXf& outVertexWeights);
+
+    TITAN_API static bool BuildBodyOnlySolveTarget(
+        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> vertices,
+        const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> triangleIndices,
+        const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
+        const std::shared_ptr<TITAN_NAMESPACE::LandmarkConstraints2D<float>>& landmarkConstraints2D,
+        TITAN_NAMESPACE::BodyShapeEditorTarget& outSolveTarget,
+        Eigen::VectorXf& outVertexWeights);
+
+    TITAN_API static bool BuildHeadAndBodySolveTarget(
+        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> headVertices,
+        const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> headTriangleIndices,
+        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> bodyVertices,
+        const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> bodyTriangleIndices,
+        const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
+        const std::shared_ptr<TITAN_NAMESPACE::LandmarkConstraints2D<float>>& landmarkConstraints2D,
+        TITAN_NAMESPACE::BodyShapeEditorTarget& outSolveTarget,
+        Eigen::VectorXf& outHeadVertexWeights,
+        Eigen::VectorXf& outBodyVertexWeights);
+
+    TITAN_API std::shared_ptr<TITAN_NAMESPACE::LandmarkConstraints2D<float>> CreateLandmarkConstraints(
+        const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks,
+        const TITAN_NAMESPACE::MetaShapeCamera<float>& camera) const;
+
     TITAN_API bool SetTargetScaleAndRigidSolve(State& state,
         const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
         const ArbitraryFitSolveOptions& options,
@@ -209,47 +250,29 @@ public:
     
     TITAN_API bool FitToArbitraryTarget(State& state,
        const ArbitraryFitSolveOptions& options,
-       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
-       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> InTriangleIndices,
+       const TITAN_NAMESPACE::BodyShapeEditorTarget& solveTarget,
        av::ConstArrayView<float> jointRotations = {},
-       const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences = {},
-       const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks = {}, 
-       const TITAN_NAMESPACE::MetaShapeCamera<float>& cameraView = {},
        IterationFunc iterationFunc = {}) const;
 
     TITAN_API bool AlignToTargetMesh(State& state,
-       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
-       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> InTriangleIndices,
-       const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences = {},
-       const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks = {},
-       const TITAN_NAMESPACE::MetaShapeCamera<float>& cameraView = {}) const;
+       const TITAN_NAMESPACE::BodyShapeEditorTarget& solveTarget) const;
     
     TITAN_API bool FitFaceToArbitraryTarget(State& state,
       const ArbitraryFitSolveOptions& options,
-      const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
-      const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> InTriangleIndices,
-      const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences = {},
-      const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks = {},
-	  const TITAN_NAMESPACE::MetaShapeCamera<float>& cameraView = {},
+      const TITAN_NAMESPACE::BodyShapeEditorTarget& solveTarget,
       IterationFunc iterationFunc = {}) const;
 	
     TITAN_API bool RefineVertices(State& state,
         const TITAN_NAMESPACE::BodySolveConfiguration& options,
-        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
-        const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> InTriangleIndices,
-        const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks = {},
-		const TITAN_NAMESPACE::MetaShapeCamera<float>& cameraView = {},
+        const TITAN_NAMESPACE::BodyShapeEditorTarget& solveTarget,
         const std::string& overrideVertexMaskName = "") const;
     
     TITAN_API bool PipelineFitToArbitraryTarget(State& state,
-         const std::string& pipelineName,
-         const ArbitraryFitSolveOptions& options,
-         const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
-         const Eigen::Ref<const Eigen::Matrix<int, 3, -1>> InTriangleIndices,
-         const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences = {},
-         const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks = {},
-	     const TITAN_NAMESPACE::MetaShapeCamera<float>& cameraView = {},
-         IterationFunc iterationFunc = {}) const;
+        const std::string& pipelineName,
+        const ArbitraryFitSolveOptions& options,
+        const TITAN_NAMESPACE::BodyShapeEditorTarget& solveTarget,
+        av::ConstArrayView<float> jointRotations = {},
+        IterationFunc iterationFunc = {}) const;
 
     //! Calculate measurements on the combined body vertices
     TITAN_API bool GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> combinedBodyAndFaceVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const;

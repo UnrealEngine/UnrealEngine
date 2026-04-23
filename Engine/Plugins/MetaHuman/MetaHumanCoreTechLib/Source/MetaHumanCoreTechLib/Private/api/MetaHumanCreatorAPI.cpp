@@ -1302,6 +1302,12 @@ std::shared_ptr<MeshLandmarks<float>> MetaHumanCreatorAPI::GetFaceTrackingLandma
 	return m->faceTrackingLandmarks;
 }
 
+const VertexWeights<float>* MetaHumanCreatorAPI::GetMask(const std::string& name) const
+{
+    auto it = m->masks.find(name);
+    return (it != m->masks.end()) ? &it->second : nullptr;
+}
+
 int MetaHumanCreatorAPI::GetNeckRegionIndex() const
 {
     return m->neckRegionIndex;
