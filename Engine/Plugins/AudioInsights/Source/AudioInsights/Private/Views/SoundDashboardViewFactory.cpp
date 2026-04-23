@@ -351,7 +351,7 @@ namespace UE::Audio::Insights
 
 			const bool bIsSoundCueType = SoundEntry.EntryType == ESoundDashboardEntryType::SoundCue || SoundEntry.EntryType == ESoundDashboardEntryType::SoundCueTemplate;
 
-			if (!bIsSoundCueType)
+			if (!bIsSoundCueType && !SoundEntry.bIsCategory)
 			{
 				bool bIsMuted = false;
 				bool bIsSoloed = false;
