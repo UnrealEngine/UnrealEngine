@@ -120,6 +120,11 @@ void AControlRigShapeActor::SetSelected(bool bInSelected)
 		bSelected = bInSelected;
 		FEditorScriptExecutionGuard Guard;
 		OnSelectionChanged(bSelected);
+		
+		if (bSelected != bHovered)
+		{
+			SetHovered(bSelected);
+		}
 	}
 }
 
