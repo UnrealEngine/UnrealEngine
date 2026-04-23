@@ -168,7 +168,7 @@ namespace Windows
 	MINIMAL_WINDOWS_API BOOL WINAPI GetOverlappedResult(HANDLE hFile, LPOVERLAPPED lpOverlapped, LPDWORD lpNumberOfBytesTransferred, BOOL bWait);
 	MINIMAL_WINDOWS_API BOOL WINAPI WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, LPDWORD lpNumberOfBytesWritten, LPOVERLAPPED lpOverlapped);
 	MINIMAL_WINDOWS_API BOOL WINAPI ReadFile(HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead, LPDWORD lpNumberOfBytesRead, LPOVERLAPPED lpOverlapped);
-
+	MINIMAL_WINDOWS_API BOOL WINAPI CancelIoEx(HANDLE hFile, LPOVERLAPPED lpOverlapped);
 	// Timing
 	MINIMAL_WINDOWS_API BOOL WINAPI QueryPerformanceCounter(LPLARGE_INTEGER Cycles);
 
@@ -190,8 +190,15 @@ namespace Windows
 
 	// For structures which are opaque
 	struct CRITICAL_SECTION { void* Opaque1[1]; long Opaque2[2]; void* Opaque3[3]; };
-	struct OVERLAPPED { void *Opaque[3]; unsigned long Opaque2[2]; };
 	union LARGE_INTEGER { struct { DWORD LowPart; LONG HighPart; }; LONGLONG QuadPart; };
+
+	struct OVERLAPPED
+	{
+		unsigned long long Internal;
+		unsigned long long InternalHigh;
+		void* Pointer;
+		HANDLE hEvent;
+	};
 
 	UE_FORCEINLINE_HINT BOOL WINAPI ConnectNamedPipe(HANDLE hNamedPipe, OVERLAPPED* lpOverlapped)
 	{
@@ -211,6 +218,11 @@ namespace Windows
 	UE_FORCEINLINE_HINT BOOL WINAPI ReadFile(HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead, LPDWORD lpNumberOfBytesRead, OVERLAPPED* lpOverlapped)
 	{
 		return ReadFile(hFile, lpBuffer, nNumberOfBytesToRead, lpNumberOfBytesRead, (LPOVERLAPPED)lpOverlapped);
+	}
+
+	UE_FORCEINLINE_HINT BOOL WINAPI CancelIoEx(HANDLE hFile, OVERLAPPED* lpOverlapped)
+	{
+		return CancelIoEx(hFile, (LPOVERLAPPED)lpOverlapped);
 	}
 
 	UE_FORCEINLINE_HINT void WINAPI InitializeCriticalSection(CRITICAL_SECTION* lpCriticalSection)
