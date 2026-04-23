@@ -4517,7 +4517,7 @@ void FPhysicsAssetEditor::HandleSelectionChanged(const TArrayView<TSharedPtr<ISk
 		TArray<UObject*> Objects;
 		Algo::TransformIf(InSelectedItems, Objects, [](const TSharedPtr<ISkeletonTreeItem>& InItem) { return InItem->GetObject() != nullptr; }, [](const TSharedPtr<ISkeletonTreeItem>& InItem) { return InItem->GetObject(); });
 
-		if (PhysAssetProperties.IsValid())
+		if (PhysAssetProperties.IsValid() && !bIsRecreatingPhysicsState)
 		{
 			PhysAssetProperties->SetObjects(Objects);
 		}
@@ -4843,6 +4843,8 @@ void FPhysicsAssetEditor::HandleCreateNewConstraint(int32 BodyIndex0, int32 Body
 
 void FPhysicsAssetEditor::RecreatePhysicsState()
 {
+	TGuardValue<bool> RecreatingGuard(bIsRecreatingPhysicsState, true);
+
 	// Flush geometry cache inside the asset (don't want to use cached version of old geometry!)
 	SharedData->PhysicsAsset->InvalidateAllPhysicsMeshes();
 	SharedData->EditorSkelComp->RecreatePhysicsState();

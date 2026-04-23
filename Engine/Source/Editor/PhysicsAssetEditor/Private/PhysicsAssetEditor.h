@@ -428,6 +428,10 @@ private:
 	/** True if in OnTreeSelectionChanged()... protects against infinite recursion */
 	bool bSelecting;
 
+	/** True while RecreatePhysicsState() is executing - suppresses unnecessary
+	 *  details panel rebuilds from the hierarchy broadcast side-effect */
+	bool bIsRecreatingPhysicsState = false;
+
 	/** True if we want to only simulate from selected body/constraint down*/
 	bool SelectedSimulation;
 
