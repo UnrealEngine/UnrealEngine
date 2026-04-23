@@ -24,6 +24,10 @@ const FLinearColor FDataflowNode::DefaultNodeBodyTintColor = FLinearColor(0.f, 0
 
 const FName FDataflowAnyType::TypeName = TEXT("FDataflowAnyType");
 
+#if WITH_EDITOR
+FDataflowNodeDelegates::FOnNodeInvalidated FDataflowNodeDelegates::OnNodeInvalidated;
+#endif
+
 bool bDataflowEnableGraphEval = true;
 FAutoConsoleVariableRef CVARDataflowEnableGraphEval(TEXT("p.Dataflow.EnableGraphEval"), bDataflowEnableGraphEval,
 	TEXT("Enable automatic graph evaluation in the Dataflow Editor. [def:true]"));
@@ -701,7 +705,15 @@ void FDataflowNode::Invalidate(const UE::Dataflow::FTimestamp& InModifiedTimesta
 		{
 			OnNodeInvalidatedDelegate.Broadcast(this);
 		}
-
+#if WITH_EDITOR
+		if (IsInGameThread() || IsInSlateThread())
+		{
+			if (FDataflowNodeDelegates::OnNodeInvalidated.IsBound())
+			{
+				FDataflowNodeDelegates::OnNodeInvalidated.Broadcast(*this);
+			}
+		}
+#endif
 		// propagate to downstream
 		for (TPair<UE::Dataflow::FConnectionKey, FDataflowOutput*>& Elem : ExpandedOutputs)
 		{

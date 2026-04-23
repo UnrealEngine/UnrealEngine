@@ -12,6 +12,7 @@
 #include "StructUtils/PropertyBag.h"
 #include "UObject/StructOnScope.h"
 #include "Templates/SharedPointer.h"
+#include "Delegates/DelegateCombinations.h"
 
 #include "DataflowNode.generated.h"
 
@@ -27,6 +28,15 @@ namespace UE::Dataflow {
 }
 class IDataflowDebugDrawInterface;
 class IDataflowConstructionViewMode;
+
+struct FDataflowNodeDelegates
+{
+#if WITH_EDITOR
+	/** Called when the node is being invalidated */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnNodeInvalidated, FDataflowNode&);
+	static DATAFLOWCORE_API FOnNodeInvalidated OnNodeInvalidated;
+#endif
+};
 
 /** Empty class for the freeze UI customization. */
 USTRUCT()
@@ -359,10 +369,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** 
 	* This evaluate the node based on the existing state of the outputs
 	* if the node has no output then evaluate will be called with a null output 
-	* otherwise Evaluate will be called for each connected output if it has an outdated cached value in teh context
+	* otherwise Evaluate will be called for each connected output if it has an outdated cached value in the context
 	* Return true if at least one output was evaluated or forwarded
 	*/
-	bool EvaluateNode(UE::Dataflow::FContext& Context) const;
+	DATAFLOWCORE_API bool EvaluateNode(UE::Dataflow::FContext& Context) const;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput*) const { ensure(false); }
 
@@ -807,6 +817,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool IsAsyncEvaluating() const { return bIsAsyncEvaluating; }
 	void SetAsyncEvaluating(bool bValue) const { bIsAsyncEvaluating = bValue; }
 
+	DATAFLOWCORE_API TSharedPtr<UE::Dataflow::FGraph> GetDataflowGraph() const;
+
 protected:
 	bool OnConnectionTypeChanged(const FDataflowConnection& Connection);
 
@@ -850,8 +862,6 @@ protected:
 	DATAFLOWCORE_API FDataflowOutput& RegisterOutputConnectionInternal(const UE::Dataflow::FConnectionReference& Reference, const FName& PropertyName = NAME_None);
 	DATAFLOWCORE_API FDataflowInput& RegisterInputArrayConnectionInternal(const UE::Dataflow::FConnectionReference& Reference, const FName& ElementPropertyName = NAME_None, const FName& ArrayPropertyName = NAME_None);
 	DATAFLOWCORE_API FDataflowOutput& RegisterOutputArrayConnectionInternal(const UE::Dataflow::FConnectionReference& Reference, const FName& ElementPropertyName = NAME_None, const FName& ArrayPropertyName = NAME_None);
-
-	DATAFLOWCORE_API TSharedPtr<UE::Dataflow::FGraph> GetDataflowGraph() const;
 
 private:
 
