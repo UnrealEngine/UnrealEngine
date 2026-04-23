@@ -24,10 +24,6 @@
 #include "Systems/WeightAndEasingEvaluatorSystem.h"
 #include "Systems/MovieSceneSkeletalAnimationSystem.h"
 #include "EntitySystem/MovieSceneEntityGroupingSystem.h"
-#include "EntitySystem/MovieSceneInstanceRegistry.h"
-#include "EntitySystem/MovieSceneSequenceInstance.h"
-#include "EntitySystem/MovieSceneEntitySystemLinker.h"
-#include "Async/Async.h"
 #include "ControlRig.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Sequencer/ControlRigLayerInstance.h"
@@ -1608,7 +1604,6 @@ void UMovieSceneControlRigParameterEvaluatorSystem::OnUnlink()
 	}
 	ParameterGroupingKey = FEntityGroupingPolicyKey();
 
-	UnregisterAllHierarchyModifiedDelegates();
 }
 
 void UMovieSceneControlRigParameterEvaluatorSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents)
@@ -1853,117 +1848,6 @@ void UMovieSceneControlRigParameterEvaluatorSystem::OnInstantiation()
 		FInitialControlRigParameterValueMutation InitialValueMutation(&AccumulatedValues);
 		Linker->EntityManager.MutateAll(MutationFilter, InitialValueMutation);
 	}
-}
-
-
-void UMovieSceneControlRigParameterEvaluatorSystem::RegisterHierarchyModifiedForRig(UControlRig* Rig)
-{
-	if (!Rig)
-	{
-		return;
-	}
-
-	URigHierarchy* Hierarchy = Rig->GetHierarchy();
-	if (!Hierarchy || Hierarchy->OnModified().IsBoundToObject(this))
-	{
-		return;
-	}
-
-	Hierarchy->OnModified().AddUObject(
-		this,
-		&UMovieSceneControlRigParameterEvaluatorSystem::HandleRigHierarchyModified_AnyThread,
-		TWeakObjectPtr<UControlRig>(Rig));
-
-	HierarchyModifiedRigs.Add(Rig);
-}
-
-void UMovieSceneControlRigParameterEvaluatorSystem::UnregisterAllHierarchyModifiedDelegates()
-{
-	for (const TWeakObjectPtr<UControlRig>& WeakRig : HierarchyModifiedRigs)
-	{
-		if (UControlRig* Rig = WeakRig.Get())
-		{
-			if (URigHierarchy* Hierarchy = Rig->GetHierarchy())
-			{
-				Hierarchy->OnModified().RemoveAll(this);
-			}
-		}
-	}
-	HierarchyModifiedRigs.Reset();
-}
-
-void UMovieSceneControlRigParameterEvaluatorSystem::HandleRigHierarchyModified_AnyThread(
-	ERigHierarchyNotification InNotifType,
-	URigHierarchy* InHierarchy,
-	const FRigNotificationSubject& InSubject,
-	TWeakObjectPtr<UControlRig> WeakRig)
-{
-	// Only events that can change the set or identity of controls should trigger a re-import.
-	// Element renames are handled because the parameter name is stored on the entity and must
-	// be refreshed. Selection / interaction bracket events are purely UI state and do not
-	// require re-import.
-	const bool bRelevant =
-		InNotifType == ERigHierarchyNotification::ElementAdded ||
-		InNotifType == ERigHierarchyNotification::ElementRemoved ||
-		InNotifType == ERigHierarchyNotification::ElementRenamed ||
-		InNotifType == ERigHierarchyNotification::HierarchyReset;
-
-	if (!bRelevant)
-	{
-		return;
-	}
-
-	// Defer to the game thread so the ledger mutation happens between ticks, outside any ECS
-	// phase (OnModified can fire on the gather thread via FEvaluateBaseControlRigs). Bursts of
-	// events produce multiple tasks; all but the first are no-ops because InvalidateImportedEntities
-	// skips entries whose EntityID has already been cleared.
-	TWeakObjectPtr<UMovieSceneControlRigParameterEvaluatorSystem> WeakThis(this);
-	AsyncTask(ENamedThreads::GameThread, [WeakThis, WeakRig]()
-	{
-		using namespace UE::MovieScene;
-
-		UMovieSceneControlRigParameterEvaluatorSystem* Self = WeakThis.Get();
-		UControlRig* Rig = WeakRig.Get();
-		if (!Self || !Rig || !Self->Linker)
-		{
-			return;
-		}
-
-		UMovieSceneControlRigParameterTrack* Track = Self->AccumulatedValues.FindControlRigTrack(Rig);
-		if (!Track)
-		{
-			return;
-		}
-
-		FInstanceRegistry* InstanceRegistry = Self->Linker->GetInstanceRegistry();
-		if (!InstanceRegistry)
-		{
-			return;
-		}
-
-		const TArray<UMovieSceneSection*>& Sections = Track->GetAllSections();
-		const TSparseArray<FSequenceInstance>& Instances = InstanceRegistry->GetSparseInstances();
-		for (int32 Index = 0; Index < Instances.GetMaxIndex(); ++Index)
-		{
-			if (!Instances.IsValidIndex(Index))
-			{
-				continue;
-			}
-			FInstanceHandle Handle(static_cast<uint16>(Index), Instances[Index].GetSerialNumber());
-			if (!InstanceRegistry->IsHandleValid(Handle))
-			{
-				continue;
-			}
-			FSequenceInstance& Instance = InstanceRegistry->MutateInstance(Handle);
-			for (UMovieSceneSection* Section : Sections)
-			{
-				if (Section)
-				{
-					Instance.Ledger.InvalidateImportedEntities(Self->Linker, Section);
-				}
-			}
-		}
-	});
 }
 
 
@@ -2294,13 +2178,6 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 	{
 		return;
 	}
-
-	// Subscribe to the rig's hierarchy OnModified BEFORE anything below that could trigger
-	// construction events (ControlRig->Initialize() on the stale-binding branch, for example).
-	// Otherwise a modular rig's initial hierarchy notifications fire before we register and
-	// the re-import trigger is lost. Registration is idempotent - IsBoundToObject(this) dedupes
-	// so running on every entity per phase is safe.
-	this->RegisterHierarchyModifiedForRig(ControlRig);
 
 	// The anim mixer handles restore state for binding to the skeletal mesh component
 	if (!bAnimMixerPoseProducer)
