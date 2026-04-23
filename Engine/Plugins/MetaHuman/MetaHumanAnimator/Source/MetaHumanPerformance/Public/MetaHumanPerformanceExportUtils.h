@@ -20,6 +20,13 @@ enum class EPerformanceExportRange : uint8
 	WholeSequence          UMETA(DisplayName = "Whole Sequence")
 };
 
+UENUM()
+enum class EPerformanceExportBodyAnimationType
+{
+	ActorCompatible        UMETA(DisplayName = "Actor Compatible"),
+	TargetCompatible       UMETA(DisplayName = "Target Compatible")
+};
+
 /////////////////////////////////////////////////////
 // UMetaHumanPerformanceExportAnimationSettings
 
@@ -61,8 +68,28 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings")
 	EPerformanceExportRange ExportRange;
 
+	// Whether to export face animation (blendshape curves) into the animation sequence.
+	// Disabled when the performance does not contain face animation data.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings",
+			  meta = (EditCondition = "IsBodyTrackerEnabled()", EditConditionHides))
+	uint8 bExportFace : 1;
+
+	// Whether to export body animation (bone tracks) into the animation sequence.
+	// Disabled when the performance does not contain body animation data. 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings", 
+			  meta = (EditCondition = "IsBodyTrackerEnabled()", EditConditionHides))
+	uint8 bExportBody : 1;
+
+	// How body animation is exported.
+		// Actor Compatible: bake onto a duplicate of the source skeletal mesh (preserves source proportions).
+		// Target Compatible: retarget onto the user-selected target skeleton via IK Retargeting. 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings",
+			  meta = (EditCondition = "IsBodyTrackerEnabled() && bExportBody", EditConditionHides))
+	EPerformanceExportBodyAnimationType ExportBodyAnimationType = EPerformanceExportBodyAnimationType::ActorCompatible;
+
 	// The Skeleton or Skeletal Mesh to be used when recording the Animation Sequence
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings", meta = (AllowedClasses = "/Script/Engine.Skeleton, /Script/Engine.SkeletalMesh"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings", 
+			  meta = (AllowedClasses = "/Script/Engine.Skeleton, /Script/Engine.SkeletalMesh", EditCondition = "(bExportFace && !bExportBody) || (bExportBody && ExportBodyAnimationType == EPerformanceExportBodyAnimationType::TargetCompatible)", EditConditionHides))
 	TObjectPtr<UObject> TargetSkeletonOrSkeletalMesh;
 
 	// This defines how values between keys are calculated for curves
@@ -81,6 +108,11 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "Asset Placement")
 	FString PackagePath;
 
+	// The source skeletal mesh the body animation was solved against (populated by the body tracker actor).
+	// Required for body export; set automatically by the editor toolkit.Scripted callers must set it manually.
+	UPROPERTY(Transient)
+	TObjectPtr<class USkeletalMesh> SourceSkeletalMesh;
+
 public:
 
 	/** Returns the target Skeleton derived from TargetSkeletonOrSkeletalMesh */
@@ -93,6 +125,9 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Compatibility")
 	UE_API bool IsTargetSkeletonCompatible(const TSet<FString>& InCurves, TArray<FString>& OutMissingCurvesInSkeleton) const;
+
+	UFUNCTION()
+	bool IsBodyTrackerEnabled() const;
 };
 
 /////////////////////////////////////////////////////
@@ -251,6 +286,8 @@ public:
 	/** Enables or disables the HeadControlSwitch in the given control rig track */
 	static UE_API void SetHeadControlSwitchEnabled(class UMovieSceneControlRigParameterTrack* InControlRigTrack, bool bInEnableHeadControl);
 
+	static UE_API bool CanExportFaceAnimation(const class UMetaHumanPerformance* InPerformance);
+	static UE_API bool CanExportBodyAnimation(const class UMetaHumanPerformance* InPerformance);
 	static UE_API bool CanExportHeadMovement(const class UMetaHumanPerformance* InPerformance);
 	static UE_API bool CanExportVideoTrack(const class UMetaHumanPerformance* InPerformance);
 	static UE_API bool CanExportDepthTrack(const class UMetaHumanPerformance* InPerformance);

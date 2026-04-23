@@ -3135,10 +3135,15 @@ TSet<FString> UMetaHumanPerformance::GetAnimationCurveNames() const
 {
 	TSet<FString> CurveNames;
 
-	if (ContainsAnimationDataType(EFrameAnimationDataType::Face))
+	const FFrameAnimationData* FirstFrameContainsFaceAnim = 
+		AnimationData.FindByPredicate([](const FFrameAnimationData& InAnimationData)
 	{
-		const FFrameAnimationData& FirstAnimationFrame = AnimationData[0];
-		FirstAnimationFrame.AnimationData.GetKeys(CurveNames);
+		return InAnimationData.ContainsData(EFrameAnimationDataType::Face);
+	});
+
+	if (FirstFrameContainsFaceAnim)
+	{
+		FirstFrameContainsFaceAnim->AnimationData.GetKeys(CurveNames);
 	}
 
 	return CurveNames;
