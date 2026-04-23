@@ -51,6 +51,7 @@ enum class EPCGGraphParameterEvent
 	MultiplePropertiesAdded,
 	UndoRedo,
 	CategoryChanged,
+	MetadataModified,
 	None
 };
 

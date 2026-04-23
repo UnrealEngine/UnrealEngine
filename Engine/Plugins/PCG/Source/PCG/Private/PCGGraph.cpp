@@ -2369,6 +2369,14 @@ void UPCGGraph::PostEditChangeChainProperty(FPropertyChangedChainEvent& Property
 							ChangedPropertyName = PostDesc.Name;
 							break;
 						}
+						
+						// Then, check if the metadata has changed.
+						if (PreDesc.MetaData != PostDesc.MetaData)
+						{
+							ChangeType = EPCGGraphParameterEvent::MetadataModified;
+							ChangedPropertyName = PostDesc.Name;
+							break;
+						}
 					}
 				}
 			}
@@ -3311,6 +3319,7 @@ bool FPCGOverrideInstancedPropertyBag::RefreshParameters(const FInstancedPropert
 	case EPCGGraphParameterEvent::PropertyRenamed: // fall-through
 	case EPCGGraphParameterEvent::PropertyMoved: // fall-through
 	case EPCGGraphParameterEvent::CategoryChanged: // fall-through
+	case EPCGGraphParameterEvent::MetadataModified: // fall-through
 	case EPCGGraphParameterEvent::PropertyTypeModified:
 	{
 		bWasModified = true;
