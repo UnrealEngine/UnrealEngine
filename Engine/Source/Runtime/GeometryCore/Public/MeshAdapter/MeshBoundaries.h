@@ -200,24 +200,48 @@ namespace MeshBoundaries
 	}
 
 	/**
-	 * Add strip of offset geometry along mesh boundaries loops (as computed by ComputeBoundaries above)
+	 * Context passed to ExtrudeBoundaryLoopEdges callbacks, describing a single boundary-edge endpoint.
+	 * Vertex IDs are assumed to be welded (ie. passed through the VertexWeldFn by ComputeBoundaryLoops)
+	 */
+	struct FBoundaryVertexContext
+	{
+		int32 WeldedVID; // Central vertex ID
+		int32 WeldedPrev; // loop-previous vertex ID
+		int32 WeldedNext; // loop-next vertex ID
+		int32 EdgeTID; // source triangle of the currently-processed boundary edge
+	};
+
+	/**
+	 * Paired VIDs returned by the ExtrudeBoundaryLoopEdges vertex callback: the near corner of the
+	 * skirt quad at this endpoint (an existing VID in the mesh) and the offset skirt VID.
+	 */
+	struct FBoundaryOffsetVert
+	{
+		int32 BaseVID; // near corner of the skirt quad at this endpoint (must already exist in the mesh)
+		int32 SkirtVID; // the offset vertex for this endpoint (typically created on first call, cached thereafter)
+	};
+
+	/**
+	 * Add a strip of offset geometry along mesh boundary loops (as computed by ComputeBoundaryLoops above).
+	 *
+	 * Walks each boundary edge and, for each of its two endpoints, calls GetOrCreateOffsetVertFn to get boundary/offset vertex pairs,
+	 * then calls AddTriFn twice to add a two-triangle quad extending from the boundary edge.
 	 *
 	 * @param Mesh The mesh to extend with offset geometry
 	 * @param PackedBoundaryVertLoops The boundary loops packed as [NumVertsInLoop0, LoopVID0, LoopVID1, ... LoopVIDN, NumVertsInLoop1, etc]
 	 * @param PackedBoundaryTriLoops The boundary loops packed as [NumTrisInLoop0, LoopTri0, LoopTri1, ... LoopTriN, NumTrisInLoop1, etc]. Tris are ordered s.t. LoopTri0 has boundary edge (LoopVID0, LoopVID1).
-	 * @param AddVertexFromVertexFn A function to add a new offset vertex to the mesh, extended locally from the boundary
-	 * @param AddTriFn A function to add a new triangle to the mesh, locally extending from a source triangle
+	 * @param GetOrCreateOffsetVertFn Called per boundary-edge-endpoint, returning the boundary vertex and its offset pair. Should add the offset vertices (or find already-added ones) as needed.
+	 * @param AddTriFn Function to add a new triangle to the mesh; Called per emitted skirt triangle with the source TID of the driving boundary edge.
 	 */
 	template<typename MeshType>
 	void ExtrudeBoundaryLoopEdges(MeshType& Mesh, TConstArrayView<int32> PackedBoundaryVertLoops, TConstArrayView<int32> PackedBoundaryTriLoops,
-		TFunctionRef<int32(FIndex2i PrevNextVert, FIndex2i PrevNextTri, int32 SourceVID)> AddVertexFromVertexFn,
+		TFunctionRef<FBoundaryOffsetVert(const FBoundaryVertexContext&)> GetOrCreateOffsetVertFn,
 		TFunctionRef<void(const FIndex3i& Tri, int32 SourceTID)> AddTriFn)
 	{
 		if (!ensure(PackedBoundaryVertLoops.Num() == PackedBoundaryTriLoops.Num()))
 		{
 			return;
 		}
-		TArray<int32> ExtendedVIDs; // storage for IDs of offset vertices
 		for (int32 LoopCountIdx = 0; LoopCountIdx < PackedBoundaryVertLoops.Num(); LoopCountIdx += PackedBoundaryVertLoops[LoopCountIdx] + 1)
 		{
 			const int32 LoopCount = PackedBoundaryVertLoops[LoopCountIdx];
@@ -227,25 +251,27 @@ namespace MeshBoundaries
 			}
 			const int32 LoopStartIdx = LoopCountIdx + 1;
 			const int32 LoopLastIdx = LoopCountIdx + LoopCount;
-			ExtendedVIDs.SetNumUninitialized(LoopCount, EAllowShrinking::No);
-			for (int32 PrevIdx = LoopLastIdx - 1, Idx = LoopLastIdx, NextIdx = LoopStartIdx; NextIdx <= LoopLastIdx; PrevIdx = Idx, Idx = NextIdx++)
+
+			// For each boundary edge (Prev -> Cur), emit the two skirt-quad triangles. PackedBoundaryTriLoops[PrevIdx]
+			// is the tri containing the edge from PrevIdx's vertex to CurIdx's vertex, per ComputeBoundaryLoops.
+			for (int32 CurIdx = LoopStartIdx; CurIdx <= LoopLastIdx; ++CurIdx)
 			{
-				int32 SourceVID{ PackedBoundaryVertLoops[Idx] };
-				FIndex2i PrevNextVert{ PackedBoundaryVertLoops[PrevIdx], PackedBoundaryVertLoops[NextIdx] };
-				// by convention of the ComputeBoundaries method, tris are along the edge to the next vertex, so tris surrounding the loop vertex at Idx are at PrevIdx and Idx
-				FIndex2i PrevNextTri{ PackedBoundaryTriLoops[PrevIdx], PackedBoundaryTriLoops[Idx] };
-				ExtendedVIDs[Idx - LoopStartIdx] = AddVertexFromVertexFn(PrevNextVert, PrevNextTri, SourceVID);
-			}
-			for (int32 PrevIdx = LoopLastIdx, Idx = LoopStartIdx; Idx <= LoopLastIdx; PrevIdx = Idx++)
-			{
-				int32 IdxVID = PackedBoundaryVertLoops[Idx];
-				int32 PrevIdxVID = PackedBoundaryVertLoops[PrevIdx];
-				int32 OffIdxVID = ExtendedVIDs[Idx - LoopStartIdx];
-				int32 OffPrevIdxVID = ExtendedVIDs[PrevIdx - LoopStartIdx];
-				FIndex3i NearTri{ IdxVID, PrevIdxVID, OffIdxVID };
-				FIndex3i OffTri{ OffIdxVID, PrevIdxVID, OffPrevIdxVID };
-				AddTriFn(NearTri, PackedBoundaryTriLoops[Idx]);
-				AddTriFn(OffTri, PackedBoundaryTriLoops[Idx]);
+				const int32 PrevIdx = (CurIdx == LoopStartIdx) ? LoopLastIdx : (CurIdx - 1);
+				const int32 PrevPrevIdx = (PrevIdx == LoopStartIdx) ? LoopLastIdx : (PrevIdx - 1);
+				const int32 NextIdx = (CurIdx == LoopLastIdx) ? LoopStartIdx : (CurIdx + 1);
+
+				const int32 WeldedCur = PackedBoundaryVertLoops[CurIdx];
+				const int32 WeldedPrev = PackedBoundaryVertLoops[PrevIdx];
+				const int32 WeldedPrevPrev = PackedBoundaryVertLoops[PrevPrevIdx];
+				const int32 WeldedNext = PackedBoundaryVertLoops[NextIdx];
+
+				const int32 EdgeTID = PackedBoundaryTriLoops[PrevIdx];
+
+				const FBoundaryOffsetVert CurOff  = GetOrCreateOffsetVertFn({ WeldedCur,  WeldedPrev,     WeldedNext, EdgeTID });
+				const FBoundaryOffsetVert PrevOff = GetOrCreateOffsetVertFn({ WeldedPrev, WeldedPrevPrev, WeldedCur,  EdgeTID });
+
+				AddTriFn(FIndex3i(CurOff.BaseVID, PrevOff.BaseVID, CurOff.SkirtVID), EdgeTID);
+				AddTriFn(FIndex3i(CurOff.SkirtVID, PrevOff.BaseVID, PrevOff.SkirtVID), EdgeTID);
 			}
 		}
 	}
