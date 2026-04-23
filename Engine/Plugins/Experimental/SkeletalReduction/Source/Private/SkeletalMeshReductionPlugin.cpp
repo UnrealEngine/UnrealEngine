@@ -1823,6 +1823,8 @@ bool FQuadricSkeletalMeshReduction::ReduceSkeletalLODModel( const FSkeletalMeshL
 	};
 	const uint32 SrcNumTriangles = GetLODModelTriangleCount(SrcModel);
 
+	const int32 MaxBonesPerVert = FMath::Clamp(Settings.MaxBonesPerVertex, 0, MAX_TOTAL_INFLUENCES);
+	
 	// Parameters for Simplification etc
 	const bool bUseVertexPercentCriterion   = ((Settings.TerminationCriterion == SMTC_NumOfVerts     || Settings.TerminationCriterion == SMTC_TriangleOrVert) && (Settings.NumOfVertPercentage < 1.f || Settings.MaxNumOfVertsPercentage < SrcNumVerts)) ;
 	const bool bUseTrianglePercentCriterion = ((Settings.TerminationCriterion == SMTC_NumOfTriangles || Settings.TerminationCriterion == SMTC_TriangleOrVert) && (Settings.NumOfTrianglesPercentage < 1.f || Settings.MaxNumOfTrianglesPercentage < SrcNumTriangles));
@@ -1831,7 +1833,7 @@ bool FQuadricSkeletalMeshReduction::ReduceSkeletalLODModel( const FSkeletalMeshL
 	const bool bUseMaxTriangleCriterion = ((Settings.TerminationCriterion == SMTC_AbsNumOfTriangles || Settings.TerminationCriterion == SMTC_AbsTriangleOrVert) && Settings.MaxNumOfTriangles < INT32_MAX);
 
 	const bool bProcessGeometry      = (bUseTrianglePercentCriterion || bUseVertexPercentCriterion || bUseMaxTriangleCriterion || bUseMaxVertexCriterion);
-	const bool bProcessBones         = (Settings.MaxBonesPerVertex < MAX_TOTAL_INFLUENCES);
+	const bool bProcessBones         = (MaxBonesPerVert < MAX_TOTAL_INFLUENCES);
 	
 	bool bOptimizeMesh         = (bProcessGeometry || bProcessBones);
 
@@ -1857,28 +1859,21 @@ bool FQuadricSkeletalMeshReduction::ReduceSkeletalLODModel( const FSkeletalMeshL
 			// Add specialized weights for verts associated with "important" bones or sections
 			UpdateSpecializedVertWeights(PrioritizedFeatures, VertToOriginalSectionId, SkinnedSkeletalMesh);
 
-
-			// Capture the UV bounds from the source mesh.
-
-			FVector2f  UVBounds[2 * SkeletalSimplifier::MeshVertType::BasicAttrContainerType::NumUVs];
-			ComputeUVBounds(SkinnedSkeletalMesh, UVBounds);
-
+			if (bProcessGeometry)
 			{
+				// Capture the UV bounds from the source mesh.
+				FVector2f  UVBounds[2 * SkeletalSimplifier::MeshVertType::BasicAttrContainerType::NumUVs];
+				ComputeUVBounds(SkinnedSkeletalMesh, UVBounds);
+			
 				// Use the bone-aware simplifier
-
 				SimplifyMesh(Settings, Bounds, SkinnedSkeletalMesh);
+
+				// Clamp the UVs of the simplified mesh to match the source mesh.
+				ClampUVBounds(UVBounds, SkinnedSkeletalMesh);
 			}
 
-			// Clamp the UVs of the simplified mesh to match the source mesh.
-
-			ClampUVBounds(UVBounds, SkinnedSkeletalMesh);
-
-
 			// Reduce the number of bones per-vert
-
-			const int32 MaxBonesPerVert = FMath::Clamp(Settings.MaxBonesPerVertex, 0, MAX_TOTAL_INFLUENCES);
-
-			if (MaxBonesPerVert < MAX_TOTAL_INFLUENCES)
+			if (bProcessBones)
 			{
 				TrimBonesPerVert(SkinnedSkeletalMesh, MaxBonesPerVert);
 			}
