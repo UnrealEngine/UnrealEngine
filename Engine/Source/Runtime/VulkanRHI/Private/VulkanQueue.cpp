@@ -48,9 +48,10 @@ static TAutoConsoleVariable<int32> CVarVulkanExtendedLifetimeFrames(
 	ECVF_ReadOnly
 );
 
-static TAutoConsoleVariable<int32> CVarVulkanDiagnosticBuffer(
+int32 GVulkanDiagnosticBuffer = 1;
+static FAutoConsoleVariableRef CVarVulkanDiagnosticBuffer(
 	TEXT("r.Vulkan.DiagnosticBuffer"),
-	1,
+	GVulkanDiagnosticBuffer,
 	TEXT("0: Disable the diagnostic buffer\n")
 	TEXT("1: Enable the diagnostic buffer with less perf impact (default)")
 	TEXT("2: Enable the diagnostic buffer with more precision"),
@@ -697,17 +698,11 @@ void FVulkanQueue::ReleaseCommandBufferPool(FVulkanCommandBufferPool* CommandBuf
 void FVulkanQueue::InitDiagnosticBuffer()
 {
 	check(!DiagnosticBuffer.IsValid());
-	if (CVarVulkanDiagnosticBuffer->GetInt())
+	if (GVulkanDiagnosticBuffer != 0)
 	{
 		DiagnosticBuffer = MakeUnique<FVulkanDiagnosticBuffer>(Device, *this);
 	}
 }
-
-
-
-
-
-
 
 FVulkanDiagnosticBuffer::FVulkanDiagnosticBuffer(FVulkanDevice& InDevice, FVulkanQueue& InQueue)
 	: Device(InDevice)
@@ -758,7 +753,7 @@ static void ManuallyWriteMarker(const VkCommandBuffer CommandBufferHandle, const
 {
 	// When using precise barriers, make sure any work before or after can't overlap with the marker's write.
 	// When aiming for minimal cost, use a single barrier before the writing the marker (the fact we write markers on in and out should mean we're never more than off by one)
-	const bool bUsePreciseBarriers = (CVarVulkanDiagnosticBuffer->GetInt() > 1);
+	const bool bUsePreciseBarriers = (GVulkanDiagnosticBuffer > 1);
 	const VkPipelineStageFlags DestStage = bUsePreciseBarriers ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT : VK_PIPELINE_STAGE_TRANSFER_BIT;
 	VulkanDynamicAPI::vkCmdPipelineBarrier(CommandBufferHandle, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, DestStage, 0, 0, nullptr, 0, nullptr, 0, nullptr);
 
