@@ -247,7 +247,7 @@ struct FMetaHumanCharacterEditorData
 
 	// Whether or not virtual texture are being used in the Body Material
 	UPROPERTY()
-	bool bBodyVirtualTextures = true;
+	bool bBodyVirtualTextures = false;
 
 	UPROPERTY()
 	TObjectPtr<USkeletalMesh> FaceMesh;
