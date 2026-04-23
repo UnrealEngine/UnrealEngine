@@ -1604,7 +1604,7 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 			FTransform(VisualizationOffset),
 			Output.VisualizationCollection,
 			PVImportNames::TipVisualizationGroup,
-			PVImportNames::TipVisualizationAttribute
+			PVImportNames::TipVisualizationPositionAttribute
 		);
 
 		AddBranchHierarchiesToCollection(BranchHierarchyDescriptions, Output.VisualizationCollection, VisualizationOffset);
