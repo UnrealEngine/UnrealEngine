@@ -3773,6 +3773,8 @@ void FSplineComponentVisualizer::OnSelectPrevNextSplinePoint(bool bNextPoint, bo
 					SelectionState->ClearSelectedTangentHandle();
 					SelectionState->SetCachedRotation(SplineComp->GetQuaternionAtSplinePoint(SelectionState->GetLastKeyIndexSelected(), ESplineCoordinateSpace::World));
 
+					DirtyPDICache(SplineComp);
+
 					GEditor->RedrawLevelEditingViewports(true);
 				}
 			}
@@ -3807,6 +3809,8 @@ void FSplineComponentVisualizer::SelectSplinePoint(int32 SelectIndex, bool bAddT
 			SelectionState->ClearSelectedTangentHandle();
 			SelectionState->SetCachedRotation(SplineComp->GetQuaternionAtSplinePoint(SelectionState->GetLastKeyIndexSelected(), ESplineCoordinateSpace::World));
 
+			DirtyPDICache(SplineComp);
+
 			GEditor->RedrawLevelEditingViewports(true);
 		}
 	}
@@ -3838,6 +3842,8 @@ void FSplineComponentVisualizer::OnSelectAllSplinePoints()
 		SelectionState->ClearSelectedSegmentIndex();
 		SelectionState->ClearSelectedTangentHandle();
 		SelectionState->SetCachedRotation(SplineComp->GetQuaternionAtSplinePoint(SelectionState->GetLastKeyIndexSelected(), ESplineCoordinateSpace::World));
+
+		DirtyPDICache(SplineComp);
 
 		GEditor->RedrawLevelEditingViewports(true);
 	}
