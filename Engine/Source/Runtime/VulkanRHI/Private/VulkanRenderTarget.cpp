@@ -634,10 +634,10 @@ void FVulkanCommandListContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InI
 		}
 		else
 		{
-			FVulkanDynamicRenderingInfo DynamicRenderingInfo;
-			FillDynamicRenderingInfo(InInfo, DynamicRenderingInfo);
-			GetCommandBuffer().BeginDynamicRendering(DynamicRenderingInfo.RenderingInfo, nullptr);
-			RenderArea = DynamicRenderingInfo.RenderingInfo.renderArea;
+			check(CurrentDynamicRenderingInfo);
+			FillDynamicRenderingInfo(InInfo, *CurrentDynamicRenderingInfo);
+			GetCommandBuffer().BeginDynamicRendering(CurrentDynamicRenderingInfo->RenderingInfo, nullptr);
+			RenderArea = CurrentDynamicRenderingInfo->RenderingInfo.renderArea;
 		}
 
 		GetPendingGfxState()->SetViewport(RenderArea.offset.x, RenderArea.offset.y, 0, RenderArea.extent.width, RenderArea.extent.height, 1);

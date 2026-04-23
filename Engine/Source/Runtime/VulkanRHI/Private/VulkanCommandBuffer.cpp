@@ -176,6 +176,9 @@ void FVulkanCommandBuffer::BeginDynamicRendering(const VkRenderingInfo& Renderin
 		VulkanRHI::vkCmdWriteTimestamp(GetHandle(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, OptionalQueryPool->GetHandle(), IndexInPool);
 	}
 
+	VkRenderingInputAttachmentIndexInfo InputAttachmentIndexInfo = GetDefaultRenderingInputAttachmentIndexInfo(RenderingInfo.colorAttachmentCount);
+	VulkanRHI::vkCmdSetRenderingInputAttachmentIndicesKHR(CommandBufferHandle, &InputAttachmentIndexInfo);
+
 	LastDynamicRenderingFlags = RenderingInfo.flags;
 	State = EState::IsInsideRenderPass;
 }

@@ -1885,11 +1885,15 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphic
 
 	VkPipelineRenderingCreateInfo PipelineRenderingCreateInfo;
 	TStaticArray<VkFormat, MaxSimultaneousRenderTargets> ColorAttachmentFormats;
+	VkRenderingInputAttachmentIndexInfo InputAttachmentIndexInfo;
 	if (Device->GetOptionalExtensions().HasKHRDynamicRendering)
 	{
 		ZeroVulkanStruct(PipelineRenderingCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO);
 		FillDynamicRenderingCreateInfo(PSO->Desc.RenderTargets, PipelineRenderingCreateInfo, ColorAttachmentFormats);
 		AddToPNext(PipelineInfo, PipelineRenderingCreateInfo);
+
+		InputAttachmentIndexInfo = GetDefaultRenderingInputAttachmentIndexInfo(PSO->Desc.RenderTargets.NumColorAttachments);
+		AddToPNext(PipelineInfo, InputAttachmentIndexInfo);
 	}
 	else
 	{
@@ -2454,7 +2458,9 @@ void FVulkanPipelineStateCacheManager::CreateGfxEntry(const FGraphicsPipelineSta
 		ProcessShaderStage(VK_SHADER_STAGE_GEOMETRY_BIT, ShaderStage::Geometry, Shaders[ShaderStage::Geometry]);
 #endif
 
-		checkf((NumBindlessShaders == 0) || (NumBindlessShaders == NumActiveShaders), TEXT("All shaders must be bindless or non-bindless."));
+		checkf((NumBindlessShaders == 0) || (NumBindlessShaders == NumActiveShaders), 
+			TEXT("All shaders must be bindless or non-bindless (NumBindlessShaders=%u, NumActiveShaders=%u)."),
+			NumBindlessShaders, NumActiveShaders);
 
 		// Second pass
 		DescriptorSetLayoutInfo.FinalizeBindings<false>(*Device, UBGatherInfo, (NumBindlessShaders != 0));
