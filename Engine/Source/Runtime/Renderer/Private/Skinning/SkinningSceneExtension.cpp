@@ -1703,7 +1703,7 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 		PassParameters->OutInstanceWorkArgs = GraphBuilder.CreateUAV(InstanceWorkArgsRDG);
 		PassParameters->ViewDataParametersWriter = ViewDataManager.GetWriterShaderParameters(GraphBuilder);
 
-		auto ComputeShader = GetGlobalShaderMap(FeatureLevel)->GetShader<FNaniteSkinningUpdateChunkCullCS>();
+		auto ComputeShader = GetGlobalShaderMap(SceneData->Scene.GetShaderPlatform())->GetShader<FNaniteSkinningUpdateChunkCullCS>();
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME( "NaniteSkinningUpdateViewDataChunks" ),
@@ -1829,7 +1829,7 @@ void FSkinningSceneExtension::FUpdater::PreGPUSceneUpdate(FRDGBuilder& GraphBuil
 
 		FCopyPreviousTransformsCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FCopyPreviousTransformsCS::FUseStagingBuffer>(bUseStagingBuffer);
-		TShaderMapRef<FCopyPreviousTransformsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+		TShaderMapRef<FCopyPreviousTransformsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 		const uint32 GroupSize = FCopyPreviousTransformsCS::ThreadGroupSize;
 		const uint32 NumElementGroups = FMath::DivideAndRoundUp(MaxElementsPerCopy, GroupSize);
@@ -1966,7 +1966,7 @@ void FSkinningSceneExtension::ProvideRefPoseTransforms(FSkinningTransformProvide
 	PassParameters->TransformBuffer = GetCompressedBoneTransformUAV(GraphBuilder, Context.TransformBuffer);
 	PassParameters->HeaderBuffer = GraphBuilder.CreateSRV(BlockHeaderBuffer);
 
-	auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FRefPoseTransformProviderCS>();
+	auto ComputeShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FRefPoseTransformProviderCS>();
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
 		RDG_EVENT_NAME("RefPoseProvider"),
@@ -2355,7 +2355,7 @@ void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder, cons
 	PassParameters->GPUSceneWriterParameters = Params.GPUWriteParams;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	TShaderMapRef<FResolveAttachmentsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FResolveAttachmentsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,

@@ -50,7 +50,8 @@ static void ResolveColorWideInternal2(
 	const FIntPoint& SrcOrigin,
 	FRHIBuffer* DummyVB)
 {
-	auto ShaderMap = GetGlobalShaderMap(CurrentFeatureLevel);
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	auto ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[CurrentFeatureLevel]);
 
 	TShaderMapRef<FWideCustomResolveVS> VertexShader(ShaderMap);
 	TShaderMapRef<FWideCustomResolvePS<MSAA, Width, UseFMask>> PixelShader(ShaderMap);

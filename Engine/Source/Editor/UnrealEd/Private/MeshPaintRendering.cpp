@@ -333,13 +333,15 @@ namespace MeshPaintRendering
 										   const float InGamma,
 										   const FMeshPaintShaderParameters& InShaderParams )
 	{
-		TShaderMapRef< TMeshPaintVertexShader > VertexShader(GetGlobalShaderMap(InFeatureLevel));
+		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		TShaderMapRef< TMeshPaintVertexShader > VertexShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
 
 		TMeshPaintPixelShader::FPermutationDomain MeshPaintPermutationVector;
 		MeshPaintPermutationVector.Set<TMeshPaintPixelShader::FMeshPaintUsePaintBrush>(InShaderParams.PaintBrushTexture != nullptr);
 		MeshPaintPermutationVector.Set<TMeshPaintPixelShader::FMeshPaintUseRotateTowardDirection>(InShaderParams.bRotateBrushTowardsDirection);
 		MeshPaintPermutationVector.Set<TMeshPaintPixelShader::FMeshPaintUseFillBucket>(InShaderParams.bUseFillBucket);
-		TShaderMapRef<TMeshPaintPixelShader> PixelShader(GetGlobalShaderMap(InFeatureLevel), MeshPaintPermutationVector);
+		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		TShaderMapRef<TMeshPaintPixelShader> PixelShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]), MeshPaintPermutationVector);
 
 		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GMeshPaintVertexDeclaration.VertexDeclarationRHI;
 		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
@@ -363,8 +365,9 @@ namespace MeshPaintRendering
 												 const float InGamma,
 												 const FMeshPaintDilateShaderParameters& InShaderParams )
 	{
-		TShaderMapRef< TMeshPaintDilateVertexShader > VertexShader(GetGlobalShaderMap(InFeatureLevel));
-		TShaderMapRef< TMeshPaintDilatePixelShader > PixelShader(GetGlobalShaderMap(InFeatureLevel));
+		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		TShaderMapRef< TMeshPaintDilateVertexShader > VertexShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
+		TShaderMapRef< TMeshPaintDilatePixelShader > PixelShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
 
 		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GMeshPaintDilateVertexDeclaration.VertexDeclarationRHI;
 		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();

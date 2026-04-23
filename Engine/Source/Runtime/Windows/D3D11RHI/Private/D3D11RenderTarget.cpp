@@ -135,7 +135,7 @@ void FD3D11DynamicRHI::ResolveTextureUsingShader(
 		RHICmdList.SetViewport(0.0f, 0.0f, 0.0f, (float)ResolveTargetDesc.Width, (float)ResolveTargetDesc.Height, 1.0f);
 
 		// Set the vertex and pixel shader
-		auto ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		auto ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		TShaderMapRef<FResolveVS> ResolveVertexShader(ShaderMap);
 		TShaderMapRef<TPixelShader> ResolvePixelShader(ShaderMap);
 

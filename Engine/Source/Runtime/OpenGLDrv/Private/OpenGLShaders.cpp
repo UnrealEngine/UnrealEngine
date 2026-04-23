@@ -2765,7 +2765,7 @@ void FOpenGLDynamicRHI::PrepareGFXBoundShaderState(const FGraphicsPipelineStateI
 	if (!PixelShaderRHI)
 	{
 		// use special null pixel shader when PixelShader was set to NULL
-		PixelShaderRHI = TShaderMapRef<FNULLPS>(GetGlobalShaderMap(GMaxRHIFeatureLevel)).GetPixelShader();
+		PixelShaderRHI = TShaderMapRef<FNULLPS>(GetGlobalShaderMap(GMaxRHIShaderPlatform)).GetPixelShader();
 	}
 
 	FOpenGLProgramKey ProgramKey;
@@ -2821,7 +2821,7 @@ FBoundShaderStateRHIRef FOpenGLDynamicRHI::RHICreateBoundShaderState_Internal(
 	if (!PixelShader)
 	{
 		// use special null pixel shader when PixelShader was set to NULL
-		TShaderMapRef<FNULLPS> NullPS(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FNULLPS> NullPS(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 		PixelShader = FOpenGLDynamicRHI::ResourceCast(NullPS.GetPixelShader());
 	}
 

@@ -817,7 +817,7 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 
 	FD3D12ShaderBundle* D3D12ShaderBundle = static_cast<FD3D12ShaderBundle*>(FD3D12DynamicRHI::ResourceCast(ShaderBundle));
 
-	TShaderRef<FDispatchShaderBundleWorkGraph> WorkGraphGlobalShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FDispatchShaderBundleWorkGraph>();
+	TShaderRef<FDispatchShaderBundleWorkGraph> WorkGraphGlobalShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FDispatchShaderBundleWorkGraph>();
 	FD3D12WorkGraphShader* D3D12EntryShader = FD3D12DynamicRHI::ResourceCast(WorkGraphGlobalShader.GetWorkGraphShader());
 	const bool bBindlessResources = D3D12EntryShader->UsesBindlessResources();
 
@@ -1105,7 +1105,7 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 
 	FD3D12ShaderBundle* D3D12ShaderBundle = static_cast<FD3D12ShaderBundle*>(FD3D12DynamicRHI::ResourceCast(ShaderBundle));
 
-	TShaderRef<FDispatchShaderBundleWorkGraph> WorkGraphGlobalShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FDispatchShaderBundleWorkGraph>();
+	TShaderRef<FDispatchShaderBundleWorkGraph> WorkGraphGlobalShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FDispatchShaderBundleWorkGraph>();
 	FD3D12WorkGraphShader* D3D12EntryShader = FD3D12DynamicRHI::ResourceCast(WorkGraphGlobalShader.GetWorkGraphShader());
 	const bool bBindlessResources = D3D12EntryShader->UsesBindlessResources();
 

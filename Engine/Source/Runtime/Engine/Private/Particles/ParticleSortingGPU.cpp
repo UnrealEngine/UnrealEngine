@@ -139,7 +139,8 @@ int32 GenerateParticleSortKeys(
 	int32 TotalParticleCount = 0;
 
 	// Grab the shader, set output.
-	TShaderMapRef<FParticleSortKeyGenCS> KeyGenCS(GetGlobalShaderMap(FeatureLevel));
+	// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	TShaderMapRef<FParticleSortKeyGenCS> KeyGenCS(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
 	SetComputePipelineState(RHICmdList, KeyGenCS.GetComputeShader());
 
 

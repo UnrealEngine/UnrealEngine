@@ -443,7 +443,7 @@ void FAnimBankTransformProvider::ProvideGPUBankTransforms(FSkinningTransformProv
 	PassParameters->bInterpolating = bInterpolating;
 	PassParameters->SampleInterval = 1.0f / ANIM_BANK_SAMPLE_RATE;
 
-	auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FAnimBankEvaluateCS>();
+	auto ComputeShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FAnimBankEvaluateCS>();
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
 		RDG_EVENT_NAME("AnimBankEvaluate"),

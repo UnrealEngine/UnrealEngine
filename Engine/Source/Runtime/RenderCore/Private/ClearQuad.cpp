@@ -69,7 +69,7 @@ static void ClearQuadSetup(FRHICommandList& RHICmdList, int32 NumClearColors, co
 	GraphicsPSOInit.BlendState = BlendStateRHI;
 	GraphicsPSOInit.DepthStencilState = DepthStencilStateRHI;
 
-	auto* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	auto* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 	// Set the new shaders
 	TShaderMapRef<TOneColorVS<true> > VertexShader(ShaderMap);

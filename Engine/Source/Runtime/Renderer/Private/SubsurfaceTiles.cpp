@@ -100,7 +100,7 @@ void AddConditionalClearBlackUAVPass(FRDGBuilder& GraphBuilder, FRDGEventName&& 
 		PassParameters->RWIndirectDispatchArgsBuffer = 
 			GraphBuilder.CreateUAV(IndirectDispatchArgsBuffer, EPixelFormat::PF_R32_UINT);
 
-		TShaderMapRef<FClearUAVBuildIndirectDispatchBufferCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FClearUAVBuildIndirectDispatchBufferCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -116,7 +116,7 @@ void AddConditionalClearBlackUAVPass(FRDGBuilder& GraphBuilder, FRDGEventName&& 
 	PassParameters->TextureOutput = GraphBuilder.CreateUAV(Texture);
 	PassParameters->IndirectDispatchArgsBuffer = IndirectDispatchArgsBuffer;
 
-	TShaderMapRef<FClearUAVCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FClearUAVCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,

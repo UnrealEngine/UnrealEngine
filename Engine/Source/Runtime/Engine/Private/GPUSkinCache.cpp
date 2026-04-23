@@ -1026,7 +1026,7 @@ private:
 		PassParameters.OutBoundsBufferUAV = MeshBoundsBuffer.UAV;
 		PassParameters.MaxNumToClear = GetNumSlotsAllocated();
 
-		auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FInitDynamicMeshBoundsCS>();
+		auto ComputeShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FInitDynamicMeshBoundsCS>();
 		FComputeShaderUtils::Dispatch(
 			RHICmdList,
 			ComputeShader,
@@ -1234,7 +1234,8 @@ void FGPUSkinCache::DispatchUpdateSkinTangentsVertexPass(FRHICommandList& RHICmd
 	FRecomputeTangentsPerVertexCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FRecomputeTangentsPerVertexCS::FBlendUsingVertexColorDim>(DispatchData.Section->RecomputeTangentsVertexMaskChannel != ESkinVertexColorChannel::None);
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevel());
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
 	TShaderMapRef<FRecomputeTangentsPerVertexCS> ComputeShader(GlobalShaderMap, PermutationVector);
 	SetComputePipelineState(RHICmdList, ComputeShader.GetComputeShader());
 
@@ -1299,7 +1300,8 @@ void FGPUSkinCache::DispatchUpdateSkinTangentsTrianglePass(FRHICommandList& RHIC
 		}, ERHITransitionCreateFlags::AllowDecayPipelines);
 	}
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevel());
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
 
 	const bool bFullPrecisionUV = LodData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs();
 	const bool bUseDuplicatedVertices = GUseDuplicatedVerticesForRecomputeTangents && LodData.RenderSections[SectionIndex].DuplicatedVerticesBuffer.DuplicatedVerticesIndexBuffer.VertexBufferSRV;
@@ -1822,7 +1824,8 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 		TRACE_CPUPROFILER_EVENT_SCOPE(GPUSkinCache_UpdateSkinningBatches);
 		SCOPED_DRAW_EVENT(RHICmdList, GPUSkinCache_UpdateSkinningBatches);
 
-		auto* GlobalShaderMap = GetGlobalShaderMap(GetFeatureLevel());
+		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		auto* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
 
 		int32 LastShaderIndex = -1;
 		TShaderRef<FGPUSkinCacheCS> Shader;

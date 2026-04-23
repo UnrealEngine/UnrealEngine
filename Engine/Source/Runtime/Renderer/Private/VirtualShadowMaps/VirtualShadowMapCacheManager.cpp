@@ -2315,7 +2315,7 @@ public:
 			check(CacheManager.ViewData.IsValidIndex(View.PersistentViewId.Index));
 			PassParameters->InOutViewInstanceState = GraphBuilder.CreateUAV(CacheManager.ViewData[View.PersistentViewId.Index].InstanceState.Register(GraphBuilder));
 
-			auto ComputeShader = GetGlobalShaderMap(FeatureLevel)->GetShader<FVSMUpdateViewInstanceStateCS>();
+			auto ComputeShader = GetGlobalShaderMap(SceneRenderer.Scene->GetShaderPlatform())->GetShader<FVSMUpdateViewInstanceStateCS>();
 
 			// Run one thread per word
 			FComputeShaderUtils::AddPass(
@@ -2347,7 +2347,7 @@ public:
 			FProcessInvalidationQueueGPUCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FProcessInvalidationQueueGPUCS::FUseHzbDim>(PassParameters->InvalidatePagesParameters.HZBTextureArray != nullptr);
 	
-			auto ComputeShader = GetGlobalShaderMap(FeatureLevel)->GetShader<FProcessInvalidationQueueGPUCS>(PermutationVector);
+			auto ComputeShader = GetGlobalShaderMap(SceneRenderer.Scene->GetShaderPlatform())->GetShader<FProcessInvalidationQueueGPUCS>(PermutationVector);
 
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("ProcessInvalidationQueueGPU"), ComputeShader, PassParameters, GPUInvalidateInstancesArgsRDG, 0);
 		}

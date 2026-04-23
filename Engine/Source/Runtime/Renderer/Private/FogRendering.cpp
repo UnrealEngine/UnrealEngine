@@ -802,7 +802,7 @@ void FDeferredShadingSceneRenderer::RenderFogSeparateCompositionTextures(
 				PermutationVector.Set<FSupportVolumetricFog>(bShouldRenderVolumetricFog);
 				PermutationVector.Set<FSupportLocalFogVolume>(bFogComposeLocalFogVolumes);
 				PermutationVector.Set<FSampleSkyAtmosphereOnOpaque>(bRenderSkyAtmosphereInLayer);
-				TShaderMapRef<FRenderSeparateCompositionTexturesCS> ComputeShader(GetGlobalShaderMap(FeatureLevel), PermutationVector);
+				TShaderMapRef<FRenderSeparateCompositionTexturesCS> ComputeShader(GetGlobalShaderMap(ShaderPlatform), PermutationVector);
 
 				ERDGPassFlags PassFlag = ERDGPassFlags::Compute;
 

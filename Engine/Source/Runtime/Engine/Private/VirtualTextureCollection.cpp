@@ -152,7 +152,7 @@ public:
 			PermutationVector.Set<FCopyCompressCS::FSourceTextureSelector>(true);
 			PermutationVector.Set<FCopyCompressCS::FDestSrgb>(ProducerDesc.bIsLayerSRGB[0]);
 			PermutationVector.Set<FCopyCompressCS::FCompressionFormatDim>(CompressionDim);
-			TShaderMapRef<FCopyCompressCS> Shader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+			TShaderMapRef<FCopyCompressCS> Shader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 			FCopyCompressCS::FParameters* Parameters = GraphBuilder.AllocParameters<FCopyCompressCS::FParameters>();
 			Parameters->TextureSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();

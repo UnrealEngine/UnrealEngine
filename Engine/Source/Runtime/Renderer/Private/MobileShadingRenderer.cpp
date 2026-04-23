@@ -3336,7 +3336,7 @@ void FMobileSceneRenderer::PreTonemapMSAA(FRHICommandList& RHICmdList, const FMi
 
 	const FIntPoint TargetSize = SceneTextures.Config.Extent;
 
-	const auto ShaderMap = GetGlobalShaderMap(FeatureLevel);
+	const auto ShaderMap = GetGlobalShaderMap(ViewFamily.GetShaderPlatform());
 	TShaderMapRef<FScreenVS> VertexShader(ShaderMap);
 	TShaderMapRef<FPreTonemapMSAA_Mobile> PixelShader(ShaderMap);
 

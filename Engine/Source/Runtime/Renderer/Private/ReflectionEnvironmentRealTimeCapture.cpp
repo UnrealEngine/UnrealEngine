@@ -716,6 +716,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 				SkyRC.AerialPerspectiveStartDepthInCm = 0.01f;
 				SkyRC.NearClippingDistance = 0.01f;
 				SkyRC.FeatureLevel = FeatureLevel;
+				SkyRC.ShaderPlatform = GetShaderPlatform();
 
 				FCloudShadowAOData CloudShadowAOData;
 				GetCloudShadowAOData(GetVolumetricCloudSceneInfo(), CubeView, GraphBuilder, CloudShadowAOData);
@@ -921,11 +922,11 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 						if (Scene && Scene->HasAnyExponentialHeightFog() && Scene->ExponentialFogs[0].bVisibleInRealTimeSkyCaptures)
 						{
 							FRenderRealTimeReflectionHeightFogVS::FPermutationDomain VsPermutationVector;
-							TShaderMapRef<FRenderRealTimeReflectionHeightFogVS> VertexShader(GetGlobalShaderMap(SkyRC.FeatureLevel), VsPermutationVector);
+							TShaderMapRef<FRenderRealTimeReflectionHeightFogVS> VertexShader(GetGlobalShaderMap(SkyRC.ShaderPlatform), VsPermutationVector);
 
 							FRenderRealTimeReflectionHeightFogPS::FPermutationDomain PsPermutationVector;
 							PsPermutationVector.Set<FRenderRealTimeReflectionHeightFogPS::FDepthTexture>(bUseDepthBuffer && CubeDepthTexture);
-							TShaderMapRef<FRenderRealTimeReflectionHeightFogPS> PixelShader(GetGlobalShaderMap(SkyRC.FeatureLevel), PsPermutationVector);
+							TShaderMapRef<FRenderRealTimeReflectionHeightFogPS> PixelShader(GetGlobalShaderMap(SkyRC.ShaderPlatform), PsPermutationVector);
 
 							FRenderRealTimeReflectionHeightFogPS::FParameters* PsPassParameters = GraphBuilder.AllocParameters<FRenderRealTimeReflectionHeightFogPS::FParameters>();
 							PsPassParameters->ViewUniformBuffer = CubeView.ViewUniformBuffer;
@@ -978,10 +979,10 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 				if ((SkyLight->bLowerHemisphereIsSolidColor || LowResCloudTexture !=nullptr) && bExecuteCloud)
 				{
 					FRenderRealTimeReflectionHeightFogVS::FPermutationDomain VsPermutationVector;
-					TShaderMapRef<FRenderRealTimeReflectionHeightFogVS> VertexShader(GetGlobalShaderMap(SkyRC.FeatureLevel), VsPermutationVector);
+					TShaderMapRef<FRenderRealTimeReflectionHeightFogVS> VertexShader(GetGlobalShaderMap(SkyRC.ShaderPlatform), VsPermutationVector);
 
 					FApplyLowerHemisphereColorPS::FPermutationDomain PsPermutationVector;
-					TShaderMapRef<FApplyLowerHemisphereColorPS> PixelShader(GetGlobalShaderMap(SkyRC.FeatureLevel), PsPermutationVector);
+					TShaderMapRef<FApplyLowerHemisphereColorPS> PixelShader(GetGlobalShaderMap(SkyRC.ShaderPlatform), PsPermutationVector);
 
 					FApplyLowerHemisphereColorPS::FParameters* PsPassParameters = GraphBuilder.AllocParameters<FApplyLowerHemisphereColorPS::FParameters>();
 					PsPassParameters->RenderTargets = SkyRC.RenderTargets;
@@ -1042,7 +1043,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 		if (bIsMobilePlatform)
 		{
 			FRDGTextureRef SkyCubeTexture = GraphBuilder.RegisterExternalTexture(SkyRenderTarget, TEXT("SkyRenderTarget"));
-			CreateCubeMips(GraphBuilder, GetGlobalShaderMap(FeatureLevel), SkyCubeTexture);
+			CreateCubeMips(GraphBuilder, GetGlobalShaderMap(GetShaderPlatform()), SkyCubeTexture);
 		}
 		else
 		{
@@ -1051,7 +1052,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 			FRDGTextureRef SkyCubeTexture = GraphBuilder.RegisterExternalTexture(SkyRenderTarget, TEXT("SkyRenderTarget"));
 
 			FDownsampleCubeFaceCS::FPermutationDomain PermutationVector;
-			TShaderMapRef<FDownsampleCubeFaceCS> ComputeShader(GetGlobalShaderMap(FeatureLevel), PermutationVector);
+			TShaderMapRef<FDownsampleCubeFaceCS> ComputeShader(GetGlobalShaderMap(GetShaderPlatform()), PermutationVector);
 
 			for (uint32 MipIndex = CubeMipStart; MipIndex <= CubeMipEnd; MipIndex++)
 			{
@@ -1103,14 +1104,14 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 		const bool bIsMobilePlatform = IsMobilePlatform(MainView.GetShaderPlatform());
 		if (bIsMobilePlatform)
 		{
-			ConvolveCubeMap(GraphBuilder, GetGlobalShaderMap(FeatureLevel), CubeMipStart, CubeMipEnd, FaceStart, FaceCount, RDGSrcRenderTarget, RDGDstRenderTarget);
+			ConvolveCubeMap(GraphBuilder, GetGlobalShaderMap(GetShaderPlatform()), CubeMipStart, CubeMipEnd, FaceStart, FaceCount, RDGSrcRenderTarget, RDGDstRenderTarget);
 		}
 		else
 		{
 			FRDGTextureSRVRef RDGSrcRenderTargetSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(RDGSrcRenderTarget));
 
 			FDownsampleCubeFaceCS::FPermutationDomain PermutationVector;
-			TShaderMapRef<FConvolveSpecularFaceCS> ComputeShader(GetGlobalShaderMap(FeatureLevel), PermutationVector);
+			TShaderMapRef<FConvolveSpecularFaceCS> ComputeShader(GetGlobalShaderMap(GetShaderPlatform()), PermutationVector);
 			for (uint32 MipIndex = CubeMipStart; MipIndex <= CubeMipEnd; MipIndex++)
 			{
 				const uint32 MipResolution = 1 << (CubeMipCount - MipIndex - 1);
@@ -1152,7 +1153,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 		FRDGBuffer* SkyIrradianceEnvironmentMapRDG = GraphBuilder.RegisterExternalBuffer(SkyIrradianceEnvironmentMap, ERDGBufferFlags::ForceImmediateFirstBarrier); // TODO SkyIrradianceEnvironmentMap is nullptr
 		GraphBuilder.UseInternalAccessMode(SkyIrradianceEnvironmentMapRDG);
 
-		TShaderMapRef<FComputeSkyEnvMapDiffuseIrradianceCS> ComputeShader(GetGlobalShaderMap(FeatureLevel));
+		TShaderMapRef<FComputeSkyEnvMapDiffuseIrradianceCS> ComputeShader(GetGlobalShaderMap(GetShaderPlatform()));
 
 		const float SampleCount = FComputeSkyEnvMapDiffuseIrradianceCS::ThreadGroupSizeX * FComputeSkyEnvMapDiffuseIrradianceCS::ThreadGroupSizeY;
 		const float UniformSampleSolidAngle = 4.0f * PI / SampleCount; // uniform distribution

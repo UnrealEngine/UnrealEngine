@@ -191,7 +191,7 @@ void FMobileSceneRenderer::RenderDistortion(
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, Distortion, "Distortion");
 
 	FRDGTextureRef DistortionTexture = nullptr;
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(FeatureLevel);
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
 	const FDepthStencilBinding StencilReadBinding(SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilRead);
 	FDepthStencilBinding StencilWriteBinding(SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite);
 

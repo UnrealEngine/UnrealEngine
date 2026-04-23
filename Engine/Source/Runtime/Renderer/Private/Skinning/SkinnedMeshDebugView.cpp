@@ -178,7 +178,7 @@ void FSkinnedMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder, 
 		return;
 	}
 
-	const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetFeatureLevel());
+	const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
 
 	TShaderMapRef<FSkinnedMeshDrawLineVS> VertexShader(ShaderMap);
 	TShaderMapRef<FSkinnedMeshDrawLinePS> PixelShader(ShaderMap);

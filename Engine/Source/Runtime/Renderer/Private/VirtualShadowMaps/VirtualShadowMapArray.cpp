@@ -3964,7 +3964,8 @@ static FCullingResult AddCullingPasses(FRDGBuilder& GraphBuilder,
 	CullingResult.DrawIndirectArgsRDG = GraphBuilder.CreateBuffer(IndirectArgsDesc, TEXT("Shadow.Virtual.DrawIndirectArgsBuffer"));
 	GraphBuilder.QueueBufferUpload(CullingResult.DrawIndirectArgsRDG, IndirectArgs.GetData(), IndirectArgs.GetTypeSize() * IndirectArgs.Num());
 
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(FeatureLevel);
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
 
 	// Note: we redundantly clear the instance counts here as there is some issue with replays on certain consoles.
 	FInstanceCullingContext::AddClearIndirectArgInstanceCountPass(GraphBuilder, ShaderMap, CullingResult.DrawIndirectArgsRDG);
@@ -4216,7 +4217,8 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
 
 	Nanite::FSharedContext SharedContext{};
 	SharedContext.FeatureLevel = SceneRenderer.FeatureLevel;
-	SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
+	SharedContext.ShaderPlatform = SceneRenderer.ShaderPlatform;
+	SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.ShaderPlatform);
 	SharedContext.Pipeline = Nanite::EPipeline::Shadows;
 
 	check(PhysicalPagePoolRDG != nullptr);

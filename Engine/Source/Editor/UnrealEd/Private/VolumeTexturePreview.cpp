@@ -166,17 +166,20 @@ void FBatchedElementVolumeTexturePreviewParameters::BindShaders(
 	const FMatrix& InColorWeights,
 	const FTexture* Texture)
 {
-	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(InFeatureLevel));
+	// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
 
 	TShaderRef<FSimpleElementVolumeTexturePreviewPS> PixelShader ;
 	if (bViewModeAsDepthSlices)
 	{
-		TShaderMapRef<FVolumeTextureTilePreviewPS> TileShader(GetGlobalShaderMap(InFeatureLevel));
+		// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		TShaderMapRef<FVolumeTextureTilePreviewPS> TileShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
 		PixelShader = TileShader;
 	}
 	else
 	{
-		TShaderMapRef<FVolumeTextureTracePreviewPS> TileShader(GetGlobalShaderMap(InFeatureLevel));
+		// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		TShaderMapRef<FVolumeTextureTracePreviewPS> TileShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
 		PixelShader = TileShader;
 	}
 

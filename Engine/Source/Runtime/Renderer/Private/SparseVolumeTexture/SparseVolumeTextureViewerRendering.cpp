@@ -142,7 +142,7 @@ void AddSparseVolumeTextureViewerRenderPass(FRDGBuilder& GraphBuilder, FSceneRen
 			const FMatrix44f WorldToLocal = FMatrix44f(InvTransformMat * UnitSpaceMat);
 			const FMatrix44f WorldToLocalRot = FMatrix44f(InvRotation.ToMatrix());
 			
-			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 			FVisualizeSparseVolumeTextureVS::FPermutationDomain VsPermutationVector;
 			TShaderMapRef<FVisualizeSparseVolumeTextureVS> VertexShader(GlobalShaderMap, VsPermutationVector);
 			FVisualizeSparseVolumeTexturePS::FPermutationDomain PsPermutationVector;

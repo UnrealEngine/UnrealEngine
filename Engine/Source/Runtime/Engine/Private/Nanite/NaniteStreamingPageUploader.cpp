@@ -324,7 +324,7 @@ void FStreamingPageUploader::ResourceUploadTo(FRDGBuilder& GraphBuilder, FRDGBuf
 		PassParameters->PageConstants				= FIntVector4(0, MaxStreamingPages, 0, 0);
 
 		PermutationVector.Set<FTranscodePageToGPU_CS::FTranscodePassDim>(NANITE_TRANSCODE_PASS_INDEPENDENT);
-		auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FTranscodePageToGPU_CS>(PermutationVector);
+		auto ComputeShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FTranscodePageToGPU_CS>(PermutationVector);
 			
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -354,7 +354,7 @@ void FStreamingPageUploader::ResourceUploadTo(FRDGBuilder& GraphBuilder, FRDGBuf
 		PassParameters->PageConstants				= FIntVector4(0, MaxStreamingPages, 0, 0);
 			
 		PermutationVector.Set<FTranscodePageToGPU_CS::FTranscodePassDim>(NANITE_TRANSCODE_PASS_PARENT_DEPENDENT);
-		auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FTranscodePageToGPU_CS>(PermutationVector);
+		auto ComputeShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FTranscodePageToGPU_CS>(PermutationVector);
 			
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,

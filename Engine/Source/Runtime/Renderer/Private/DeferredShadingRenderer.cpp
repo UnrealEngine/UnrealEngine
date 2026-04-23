@@ -1488,7 +1488,8 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 	{
 		Nanite::FSharedContext SharedContext{};
 		SharedContext.FeatureLevel = Scene->GetFeatureLevel();
-		SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
+		SharedContext.ShaderPlatform = Scene->GetShaderPlatform();
+		SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.ShaderPlatform);
 		SharedContext.Pipeline = Nanite::EPipeline::Primary;
 
 		FIntRect RasterTextureRect(0, 0, RasterTextureSize.X, RasterTextureSize.Y);
@@ -2180,7 +2181,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			if (!ViewFamily.EngineShowFlags.PathTracing)
 			{
 				// get the default lighting miss shader (to implicitly fill in the MissShader library before the RT pipeline is created)
-				GetRayTracingLightingMissShader(GetGlobalShaderMap(FeatureLevel));
+				GetRayTracingLightingMissShader(GetGlobalShaderMap(ViewFamily.GetShaderPlatform()));
 				RayTracingSBT.NumMissShaderSlots++;
 			}
 

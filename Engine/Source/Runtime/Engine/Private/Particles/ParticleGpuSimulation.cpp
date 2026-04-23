@@ -1524,8 +1524,9 @@ void ExecuteSimulationCommands(
 	const FParticleAttributesTexture& RenderAttributeTexture = ParticleSimulationResources->RenderAttributesTexture;
 
 	// Grab shaders.
-	TShaderMapRef<FParticleTileVS> VertexShader(GetGlobalShaderMap(FeatureLevel));
-	TShaderMapRef<TParticleSimulationPS<CollisionMode> > PixelShader(GetGlobalShaderMap(FeatureLevel));
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	TShaderMapRef<FParticleTileVS> VertexShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
+	TShaderMapRef<TParticleSimulationPS<CollisionMode> > PixelShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
 
 	FParticleSimulationPsParameters PsParameters{};
 	{
@@ -1687,8 +1688,9 @@ void ClearTiles(FRHICommandList& RHICmdList, FGraphicsPipelineStateInitializer& 
 	check(BufferParam);
 	
 	// Grab shaders.
-	TShaderMapRef<FParticleTileVS> VertexShader(GetGlobalShaderMap(FeatureLevel));
-	TShaderMapRef<FParticleSimulationClearPS> PixelShader(GetGlobalShaderMap(FeatureLevel));
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	TShaderMapRef<FParticleTileVS> VertexShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
+	TShaderMapRef<FParticleSimulationClearPS> PixelShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
 	
 	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GetParticleTileVertexDeclaration(FeatureLevel);
 	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
@@ -1921,8 +1923,9 @@ void InjectNewParticles(FRHICommandList& RHICmdList, FGraphicsPipelineStateIniti
 		FirstParticle += ParticlesThisDrawCall;
 
 		// Grab shaders.
-		TShaderMapRef<FParticleInjectionVS> VertexShader(GetGlobalShaderMap(FeatureLevel));
-		TShaderMapRef<TParticleInjectionPS<StaticPropertiesOnly> > PixelShader(GetGlobalShaderMap(FeatureLevel));
+		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		TShaderMapRef<FParticleInjectionVS> VertexShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
+		TShaderMapRef<TParticleInjectionPS<StaticPropertiesOnly> > PixelShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
 
 		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GParticleInjectionVertexDeclaration.VertexDeclarationRHI;
 		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
@@ -2085,8 +2088,9 @@ static void VisualizeGPUSimulation(
 		GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
 
 		// Grab shaders.
-		TShaderMapRef<FParticleSimVisualizeVS> VertexShader(GetGlobalShaderMap(FeatureLevel));
-		TShaderMapRef<FParticleSimVisualizePS> PixelShader(GetGlobalShaderMap(FeatureLevel));
+		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		TShaderMapRef<FParticleSimVisualizeVS> VertexShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
+		TShaderMapRef<FParticleSimVisualizePS> PixelShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
 
 		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GParticleSimVisualizeVertexDeclaration.VertexDeclarationRHI;
 		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
@@ -2308,7 +2312,8 @@ static FBox ComputeParticleBounds(
 				.SetFormat(PF_A32B32G32R32F));
 
 		// Grab the shader.
-		TShaderMapRef<FParticleBoundsCS> ParticleBoundsCS(GetGlobalShaderMap(FeatureLevel));
+		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		TShaderMapRef<FParticleBoundsCS> ParticleBoundsCS(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
 		SetComputePipelineState(RHICmdList, ParticleBoundsCS.GetComputeShader());
 
 		{

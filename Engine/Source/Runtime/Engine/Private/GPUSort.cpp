@@ -556,7 +556,8 @@ int32 SortGPUBuffers(FRHICommandList& RHICmdList, FGPUSortBuffers SortBuffers, i
 	SortParameters.GroupCount = GroupCount;
 
 	// Grab shaders.
-	auto ShaderMap = GetGlobalShaderMap(FeatureLevel);
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	auto ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
 	TShaderMapRef<FRadixSortClearOffsetsCS> ClearOffsetsCS(ShaderMap);
 	TShaderMapRef<FRadixSortUpsweepCS> UpsweepCS(ShaderMap);
 	TShaderMapRef<FRadixSortSpineCS> SpineCS(ShaderMap);

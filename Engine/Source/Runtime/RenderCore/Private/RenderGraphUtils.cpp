@@ -606,7 +606,8 @@ void AddClearUAVPass(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLe
 	PassParameters->PS.ClearValue.W = ClearValues[3];
 	PassParameters->PS.ClearResource = TextureUAV;
 
-	auto* ShaderMap = GetGlobalShaderMap(FeatureLevel);
+	// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	auto* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
 	auto PixelShader = ShaderMap->GetShader<FClearUAVRectsPS>();
 
 	const ERDGPassFlags AdditionalRenderPassFlags = (PassParameters->RenderTargets.GetActiveCount() == 0) ? ERDGPassFlags::SkipRenderPass : ERDGPassFlags::None;
@@ -881,7 +882,8 @@ FRDGBufferRef FComputeShaderUtils::AddIndirectArgsSetupCsPass1D(FRDGBuilder& Gra
 		PassParameters->InputCountOffset = InputCountOffset;
 		PassParameters->IndirectDispatchArgsOut = GraphBuilder.CreateUAV(IndirectArgsBuffer, PF_R32_UINT);
 
-		auto ComputeShader = GetGlobalShaderMap(FeatureLevel)->GetShader<FInitIndirectArgs1DCS>();
+		// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		auto ComputeShader = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel])->GetShader<FInitIndirectArgs1DCS>();
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("InitIndirectArgs1D"),

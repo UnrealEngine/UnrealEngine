@@ -622,6 +622,7 @@ void CaptureSceneToScratchCubemap(
 	bool bCapturingForMobile)
 {
 	const ERHIFeatureLevel::Type FeatureLevel = SceneRenderer->FeatureLevel;
+	const EShaderPlatform ShaderPlatform = SceneRenderer->ShaderPlatform;
 
 	UE_CLOGF(FSceneCaptureLogUtils::bEnableSceneCaptureLogging, LogSceneCapture, Log, "Starting CaptureSceneToScratchCubemap Face: %d, Size: %d, bCapturingForSkylight: %d", CubeFace, CubemapSize, (int32) bCapturingForSkyLight);
 
@@ -680,7 +681,7 @@ void CaptureSceneToScratchCubemap(
 	PassParameters->SceneColorSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	PassParameters->SceneColorTexture = SceneTextures.Color.Resolve;
         
-    if (!IsMobilePlatform(SceneRenderer->ShaderPlatform))
+    if (!IsMobilePlatform(ShaderPlatform))
     {
         PassParameters->SceneDepthSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
         PassParameters->SceneDepthTexture = SceneTextures.Depth.Resolve;
@@ -693,7 +694,7 @@ void CaptureSceneToScratchCubemap(
 		RDG_EVENT_NAME("CopySceneToCubeFace"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[EffectiveSize, SceneTextureExtent, FeatureLevel, PassParameters](FRDGAsyncTask, FRHICommandList& InRHICmdList)
+		[EffectiveSize, SceneTextureExtent, ShaderPlatform, PassParameters](FRDGAsyncTask, FRHICommandList& InRHICmdList)
 	{
 		const FIntRect ViewRect(0, 0, EffectiveSize, EffectiveSize);
 		InRHICmdList.SetViewport(0.0f, 0.0f, 0.0f, (float)EffectiveSize, (float)EffectiveSize, 1.0f);
@@ -704,8 +705,8 @@ void CaptureSceneToScratchCubemap(
 		GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 		GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
 
-		TShaderMapRef<FCopyToCubeFaceVS> VertexShader(GetGlobalShaderMap(FeatureLevel));
-		TShaderMapRef<FCopySceneColorToCubeFacePS> PixelShader(GetGlobalShaderMap(FeatureLevel));
+		TShaderMapRef<FCopyToCubeFaceVS> VertexShader(GetGlobalShaderMap(ShaderPlatform));
+		TShaderMapRef<FCopySceneColorToCubeFacePS> PixelShader(GetGlobalShaderMap(ShaderPlatform));
 
 		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
 		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
@@ -797,7 +798,8 @@ void CopyCubemapToScratchCubemap(
 
 	FRDGBuilder GraphBuilder(RHICmdList);
 
-	auto ShaderMap = GetGlobalShaderMap(FeatureLevel);
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	auto ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
 	FRDGTextureRef OutputTexture = ReflectionCubemapTexture.GetRDG(GraphBuilder);
 	const bool bClampToFP16 = true; // Rendering into an FP16 texture.
 	CopyCubemapToScratchCubemapInner(
@@ -1863,7 +1865,7 @@ void FScene::CaptureOrUploadReflectionCapture(UReflectionCaptureComponent* Captu
 
 				FRDGBuilder GraphBuilder(RHICmdList);
 
-				auto* ShaderMap = GetGlobalShaderMap(FeatureLevel);
+				auto* ShaderMap = GetGlobalShaderMap(Scene->GetShaderPlatform());
 
 				FRDGTexture* SceneCubemapTexture = ReflectionCubemapTexture->GetRDG(GraphBuilder);
 
@@ -2102,7 +2104,8 @@ void FScene::UpdateSkyCaptureContents(
 					FRDGBuilder GraphBuilder(RHICmdList);
 
 					FRDGTexture* SceneCubemapTexture = ReflectionCubemapTexture->GetRDG(GraphBuilder);
-					auto ShaderMap = GetGlobalShaderMap(FeatureLevel); 
+					//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+					auto ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]); 
 					ComputeSpecifiedCubemapColorScale(GraphBuilder, ShaderMap, SourceCubemap, CubemapResolution, true, bLowerHemisphereIsBlack, SourceCubemapRotation, LowerHemisphereColor, MaxFloatLuminance);
 
 					GraphBuilder.Execute(); // Execute the graph to actually fetch MaxFloatLuminance from the GPU processed texture.
@@ -2144,7 +2147,7 @@ void FScene::UpdateSkyCaptureContents(
 			[Scene = this, FeatureLevel = FeatureLevel, ReflectionCubemapTexture = ReflectionCubemapTexture.Get(), OutAverageBrightness = &OutAverageBrightness, OutIrradianceEnvironmentMap = &OutIrradianceEnvironmentMap, 
 			OutProcessedTexture, OutRadianceMap](FRHICommandListImmediate& RHICmdList)
 		{
-			auto ShaderMap = GetGlobalShaderMap(FeatureLevel);
+			auto ShaderMap = GetGlobalShaderMap(Scene->GetShaderPlatform());
 
 			FRDGBuilder GraphBuilder(RHICmdList);
 

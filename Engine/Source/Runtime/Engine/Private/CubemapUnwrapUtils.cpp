@@ -197,13 +197,15 @@ void FMipLevelBatchedElementParameters::BindShaders(FRHICommandList& RHICmdList,
 {
 	GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
 
-	TShaderMapRef<FCubemapTexturePropertiesVS> VertexShader(GetGlobalShaderMap(InFeatureLevel));
+	// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	TShaderMapRef<FCubemapTexturePropertiesVS> VertexShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
 
 	typename FCubemapTexturePropertiesPS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FCubemapTexturePropertiesPS::FHDROutput>(bHDROutput);
 	PermutationVector.Set<FCubemapTexturePropertiesPS::FCubeArray>(bIsTextureCubeArray);
 
-	TShaderMapRef<FCubemapTexturePropertiesPS> PixelShader(GetGlobalShaderMap(InFeatureLevel), PermutationVector);
+	// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	TShaderMapRef<FCubemapTexturePropertiesPS> PixelShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]), PermutationVector);
 
 	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GSimpleElementVertexDeclaration.VertexDeclarationRHI;
 	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
@@ -242,8 +244,9 @@ void FIESLightProfileBatchedElementParameters::BindShaders( FRHICommandList& RHI
 {
 	GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
 
-	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(InFeatureLevel));
-	TShaderMapRef<FIESLightProfilePS> PixelShader(GetGlobalShaderMap(InFeatureLevel));
+	// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	TShaderMapRef<FSimpleElementVS> VertexShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
+	TShaderMapRef<FIESLightProfilePS> PixelShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[InFeatureLevel]));
 
 	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GSimpleElementVertexDeclaration.VertexDeclarationRHI;
 	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();

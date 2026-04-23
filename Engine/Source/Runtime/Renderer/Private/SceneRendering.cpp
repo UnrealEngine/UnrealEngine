@@ -1072,7 +1072,7 @@ void FViewInfo::Init()
 
 	MaxShadowCascades = FMath::Clamp<int32>(CVarMaxShadowCascades.GetValueOnAnyThread(), 0, MaxShadowCascadeCountUpperBound);
 
-	ShaderMap = GetGlobalShaderMap(FeatureLevel);
+	ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
 	ViewState = (FSceneViewState*)State;
 	bHMDHiddenAreaMaskActive = IsHMDHiddenAreaMaskActive();

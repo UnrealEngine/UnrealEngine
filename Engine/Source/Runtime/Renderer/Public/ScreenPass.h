@@ -434,6 +434,7 @@ ENUM_CLASS_FLAGS(EScreenPassDrawFlags);
 struct FScreenPassViewInfo
 {
 	const ERHIFeatureLevel::Type FeatureLevel;
+	const EShaderPlatform ShaderPlatform;
 	const int32 StereoViewIndex;
 	const int32 InstanceCount;
 	const bool bHMDHiddenAreaMaskActive;
@@ -445,6 +446,7 @@ struct FScreenPassViewInfo
 
 	FScreenPassViewInfo(ERHIFeatureLevel::Type InFeatureLevel)
 		: FeatureLevel(InFeatureLevel)
+		, ShaderPlatform(GetFeatureLevelShaderPlatform(InFeatureLevel))
 		, StereoViewIndex(INDEX_NONE)
 		, InstanceCount(1)
 		, bHMDHiddenAreaMaskActive(IsHMDHiddenAreaMaskActive())
@@ -592,7 +594,7 @@ inline void AddDrawScreenPass(
 	typename PixelShaderType::FParameters* PixelShaderParameters,
 	EScreenPassDrawFlags Flags = EScreenPassDrawFlags::None)
 {
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ViewInfo.FeatureLevel);
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ViewInfo.ShaderPlatform);
 	TShaderMapRef<FScreenPassVS> VertexShader(ShaderMap);
 	FRHIBlendState* BlendState = FScreenPassPipelineState::FDefaultBlendState::GetRHI();
 	FRHIDepthStencilState* DepthStencilState = FScreenPassPipelineState::FDefaultDepthStencilState::GetRHI();

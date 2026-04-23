@@ -530,7 +530,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracingShadows(
 		{
 			const FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
 
-			TShaderMapRef<FOcclusionRGS> RayGenerationShader(GetGlobalShaderMap(FeatureLevel), PermutationVector);
+			TShaderMapRef<FOcclusionRGS> RayGenerationShader(GetGlobalShaderMap(Scene->GetShaderPlatform()), PermutationVector);
 
 			ClearUnusedGraphResources(RayGenerationShader, CommonPassParameters);
 

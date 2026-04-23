@@ -1320,7 +1320,7 @@ void FVulkanCommandListContext::RHIBuildAccelerationStructures(TConstArrayView<F
 template<typename ShaderType>
 static FRHIRayTracingShader* GetBuiltInRayTracingShader()
 {
-	const FGlobalShaderMap* const ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	const FGlobalShaderMap* const ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	auto Shader = ShaderMap->GetShader<ShaderType>();
 	return static_cast<FRHIRayTracingShader*>(Shader.GetRayTracingShader());
 }

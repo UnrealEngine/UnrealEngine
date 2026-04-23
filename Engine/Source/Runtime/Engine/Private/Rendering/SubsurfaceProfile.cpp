@@ -336,7 +336,8 @@ IPooledRenderTarget* FSubsurfaceProfileTexture::GetSSProfilesPreIntegratedTextur
 
 			FIntRect ViewRect = FIntRect(FIntPoint(0, 0), SSProfilesPreIntegratedTextureResolution);
 
-			const auto GlobalShaderMap = GetGlobalShaderMap(ERHIFeatureLevel::ES3_1);
+			// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+			const auto GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1]);
 			TShaderMapRef<FSSProfilePreIntegratedPS> PixelShader(GlobalShaderMap);
 
 			FPixelShaderUtils::AddFullscreenPass(GraphBuilder, GlobalShaderMap, RDG_EVENT_NAME("SSS::SSProfilePreIntegrated"), PixelShader, PassParameters, ViewRect);

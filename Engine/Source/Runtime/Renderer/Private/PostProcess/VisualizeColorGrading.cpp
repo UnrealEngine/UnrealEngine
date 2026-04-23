@@ -163,7 +163,7 @@ namespace UE::ColorParade
 		FIntPoint OutputSize = OutputViewRect.Size();
 		FIntPoint HistogramSize(OutputSize.X, FBuildColorParadeHistogramCS::NumBins);
 
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		uint32 Flags = 0;
 		Flags |= Parameters.bDrawSeparateColumnPerChannel ? FlagDrawSeparateColumnPerChannel : 0U;
@@ -342,7 +342,7 @@ namespace UE::VectorScope
 		
 		RDG_EVENT_SCOPE(GraphBuilder, "VectorScope");
 
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		FIntPoint InputColorViewSize = InputViewRect.Size();
 
@@ -495,7 +495,7 @@ namespace UE::ColorHistogram
 		
 		RDG_EVENT_SCOPE(GraphBuilder, "ColorHistogram");
 
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		FIntPoint InputColorViewSize = InputViewRect.Size();
 

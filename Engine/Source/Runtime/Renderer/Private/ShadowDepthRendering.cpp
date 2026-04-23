@@ -1641,7 +1641,8 @@ static void RenderShadowDepthAtlasNanite(
 	
 			Nanite::FSharedContext SharedContext{};
 			SharedContext.FeatureLevel = Scene.GetFeatureLevel();
-			SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
+			SharedContext.ShaderPlatform = Scene.GetShaderPlatform();
+			SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.ShaderPlatform);
 			SharedContext.Pipeline = Nanite::EPipeline::Shadows;
 	
 			// NOTE: Rendering into an atlas like this is not going to work properly with HZB, but we are not currently using HZB here.
@@ -2066,7 +2067,8 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 
 					Nanite::FSharedContext SharedContext{};
 					SharedContext.FeatureLevel = Scene->GetFeatureLevel();
-					SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
+					SharedContext.ShaderPlatform = Scene->GetShaderPlatform();
+					SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.ShaderPlatform);
 					SharedContext.Pipeline = Nanite::EPipeline::Shadows;
 					
 					FRDGTextureRef PrevHZB = (bUseHZB && PrevShadowState && PrevShadowState->HZB) ? GraphBuilder.RegisterExternalTexture(PrevShadowState->HZB) : nullptr;

@@ -1089,7 +1089,7 @@ FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayer
 			}
 			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(OutDepthPrepassTexture.Target, ERenderTargetLoadAction::ENoAction, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite);
 
-			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(FeatureLevel);
+			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(Scene->GetShaderPlatform());
 
 			FCopyDepthPS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FCopyDepthPS::FMSAASampleCount>(DepthPrepassTextureDesc.NumSamples);

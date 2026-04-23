@@ -1819,7 +1819,7 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 		Context.ScatterUploadBuilder.Execute(Context.GraphBuilder);
 	}
 
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, AnimSequenceTransformProvider, "AnimSequenceTransformProvider");
 

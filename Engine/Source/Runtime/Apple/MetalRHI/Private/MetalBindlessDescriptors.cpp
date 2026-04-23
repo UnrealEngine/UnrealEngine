@@ -320,7 +320,7 @@ void FMetalBindlessDescriptorManager::FlushPendingDescriptorUpdates(FMetalRHICom
 	TRHICommandList_RecursiveHazardous<FMetalRHICommandContext> RHICmdList(&Context);
 	Heap->Init(RHICmdList, 256);
 	
-	TShaderMapRef<FUpdateDescriptorHandleCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FUpdateDescriptorHandleCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 	FRHIComputeShader* ShaderRHI = ComputeShader.GetComputeShader();
 	
 	FMetalTempAllocator* Allocator = Device.GetUniformAllocator();

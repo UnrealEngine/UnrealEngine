@@ -652,7 +652,8 @@ namespace DecalRendering
 			return false;
 		}
 
-		TShaderMapRef<FDeferredDecalVS> VertexShader(GetGlobalShaderMap(FeatureLevel));
+		// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		TShaderMapRef<FDeferredDecalVS> VertexShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
 		OutVertexShader = VertexShader;
 		OutPixelShader = PixelShader;
 

@@ -1877,7 +1877,8 @@ namespace RuntimeVirtualTexture
 	template< ERuntimeVirtualTextureMaterialType MaterialType >
 	void AddCompressPass(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FShader_VirtualTextureCompress::FParameters* Parameters, FIntVector GroupCount, bool bDirectAliasing)
 	{
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
+		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
 
 		FShader_VirtualTextureCompress::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FShader_VirtualTextureCompress::FUseSrcTextureArray>(GroupCount.Z > 1);
@@ -2005,7 +2006,8 @@ namespace RuntimeVirtualTexture
 	template< ERuntimeVirtualTextureMaterialType MaterialType >
 	void AddCopyPass(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FShader_VirtualTextureCopy::FParameters* Parameters, FIntPoint TextureSize)
 	{
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
+		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
 		TShaderMapRef< FShader_VirtualTextureCopy_VS > VertexShader(GlobalShaderMap);
 		TShaderMapRef< FShader_VirtualTextureCopy_PS< MaterialType > > PixelShader(GlobalShaderMap);
 
@@ -2086,7 +2088,7 @@ namespace RuntimeVirtualTexture
 			// Workaround fix for an issue where runtime virtual texture page corruption causes square artifacts from corrupt pages.
 			// Repro of the bug in cooked builds is rare. But there is a reliable editor repro when editing layered materials parameters: UE-323864. 
 			// It's been found that inserting a single call to ID3D12GraphicsCommandList::SetPipelineState() before rendering any RVT pages resolves the issue.
-			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 			TShaderMapRef<FShader_VirtualTextureCopy_VS> VertexShader(GlobalShaderMap);
 			TShaderMapRef<FShader_VirtualTextureCopy_PS<ERuntimeVirtualTextureMaterialType::BaseColor>> PixelShader(GlobalShaderMap);
 

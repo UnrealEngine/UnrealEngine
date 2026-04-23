@@ -26,7 +26,8 @@ struct FBasicRayTracingPipeline
 */
 FBasicRayTracingPipeline GetBasicRayTracingPipeline(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel)
 {
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(FeatureLevel);
+	// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
 
 	FRayTracingPipelineStateInitializer PipelineInitializer;
 

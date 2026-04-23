@@ -47,7 +47,7 @@ static void AddPass_ScatterUpdates(FRDGBuilder& GraphBuilder, FRDGBufferUAVRef D
 	PassParameters->PackedUpdates	= GraphBuilder.CreateSRV(UpdatesBuffer);
 	PassParameters->DstBuffer		= DstBufferUAV;
 
-	auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FScatterUpdates_CS>();
+	auto ComputeShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FScatterUpdates_CS>();
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
 		RDG_EVENT_NAME("ScatterUpdates"),

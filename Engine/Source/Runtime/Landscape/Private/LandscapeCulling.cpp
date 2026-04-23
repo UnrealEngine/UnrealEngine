@@ -738,7 +738,7 @@ static void DispatchCulling(FRDGBuilder& GraphBuilder, TArrayView<const FSceneVi
 
 			{
 				ERHIFeatureLevel::Type FeatureLevel = CullingViews[0]->GetFeatureLevel();
-				FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(FeatureLevel);
+				FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(CullingViews[0]->GetShaderPlatform());
 				FIntVector SizeInTiles{ (int32)NumTilesSectionRow, (int32)NumTilesSectionRow, (int32)NumCullingItems };
 				FIntVector GroupSize{ 8, 8, 1 };
 

@@ -1558,7 +1558,8 @@ static void MaterialCacheSetupNaniteContext(FSceneRendererBase* Renderer, FRDGBu
 
 	Nanite::FSharedContext SharedContext{};
 	SharedContext.FeatureLevel = Renderer->Scene->GetFeatureLevel();
-	SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
+	SharedContext.ShaderPlatform = Renderer->Scene->GetShaderPlatform();
+	SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.ShaderPlatform);
 	SharedContext.Pipeline = Nanite::EPipeline::MaterialCache;
 
 	// Create context, tile all pages horizontally

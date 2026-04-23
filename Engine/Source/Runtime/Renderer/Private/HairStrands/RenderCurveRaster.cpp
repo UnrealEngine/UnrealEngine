@@ -600,7 +600,7 @@ void AddRenderCurveRasterPipeline(
 	const uint32 IndirectArgsSizeInBytes = FMath::Max(uint32(sizeof(FRHIDispatchIndirectParameters)), 16u); // Needs at least 4 elements
 	const bool bDebug = CVarRenderCurveDebug.GetValueOnRenderThread() > 0;
 	const FViewInfo& View = Views[0];
-	auto ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);//TODO
+	auto ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
 
 	FRenderCurveMemoryTracker MemoryTracker;
 

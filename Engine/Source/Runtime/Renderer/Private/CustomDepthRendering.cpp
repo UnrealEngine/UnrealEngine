@@ -344,7 +344,8 @@ bool FSceneRenderer::RenderCustomDepthPass(
 
 		Nanite::FSharedContext SharedContext{};
 		SharedContext.FeatureLevel = Scene->GetFeatureLevel();
-		SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
+		SharedContext.ShaderPlatform = Scene->GetShaderPlatform();
+		SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.ShaderPlatform);
 		SharedContext.Pipeline = Nanite::EPipeline::Primary;
 
 		// TODO: If !bWriteCustomStencil, we could copy off the depth and rasterize depth-only (probable optimization)

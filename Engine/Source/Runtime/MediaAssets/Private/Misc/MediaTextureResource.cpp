@@ -1198,7 +1198,8 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 			GraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
 
 			// configure media shaders
-			auto ShaderMap = GetGlobalShaderMap(GetFeatureLevel());
+			//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+			auto ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
 			TShaderMapRef<FMediaShadersVS> VertexShader(ShaderMap);
 
 			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GMediaVertexDeclaration.VertexDeclarationRHI;
@@ -1626,7 +1627,8 @@ void FMediaTextureResource::CopyFromExternalTexture(FRHICommandListImmediate& RH
 			GraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
 
 			// configure media shaders
-			auto ShaderMap = GetGlobalShaderMap(GetFeatureLevel());
+			//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+			auto ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
 			TShaderMapRef<FMediaShadersVS> VertexShader(ShaderMap);
 
 			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GMediaVertexDeclaration.VertexDeclarationRHI;

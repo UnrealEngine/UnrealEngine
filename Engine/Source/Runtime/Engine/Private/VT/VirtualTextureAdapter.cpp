@@ -67,7 +67,7 @@ namespace VirtualTextureAdapter
 		FBox2f const& InUVRange, 
 		FIntRect const& InDestRect)
 	{
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		// Need a compute shader copy on the first mip level when:
 		// * Source/Dest formats are incompatible, or

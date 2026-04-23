@@ -730,7 +730,7 @@ void FDeferredShadingSceneRenderer::RenderPrePassHMD(FRDGBuilder& GraphBuilder, 
 			{
 				extern TGlobalResource<FFilterVertexDeclaration, FRenderResource::EInitPhase::Pre> GFilterVertexDeclaration;
 
-				TShaderMapRef<TOneColorVS<true>> VertexShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+				TShaderMapRef<TOneColorVS<true>> VertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 				FGraphicsPipelineStateInitializer GraphicsPSOInit;
 				GraphicsPSOInit.BlendState = TStaticBlendState<CW_NONE>::GetRHI();

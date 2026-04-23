@@ -59,6 +59,7 @@ struct FSharedContext
 {
 	FGlobalShaderMap* ShaderMap;
 	ERHIFeatureLevel::Type FeatureLevel;
+	EShaderPlatform ShaderPlatform;
 	EPipeline Pipeline;
 };
 

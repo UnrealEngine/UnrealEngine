@@ -176,7 +176,7 @@ TGlobalResource<FVertexThroughputDeclaration> GVertexThroughputDeclaration;
 template <uint32 VsMethod, uint32 PsMethod>
 void RunBenchmarkShader(FRHICommandList& RHICmdList, FRHIBuffer* VertexThroughputBuffer, const FSceneView& View, TRefCountPtr<IPooledRenderTarget>& Src, float WorkScale)
 {
-	auto ShaderMap = GetGlobalShaderMap(View.GetFeatureLevel());
+	auto ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
 
 	FGraphicsPipelineStateInitializer GraphicsPSOInit;
 	RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);

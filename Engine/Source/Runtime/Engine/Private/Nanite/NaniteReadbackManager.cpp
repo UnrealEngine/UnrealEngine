@@ -57,7 +57,7 @@ static void AddPass_ClearStreamingRequestCount(FRDGBuilder& GraphBuilder, FRDGBu
 	FClearStreamingRequestCount_CS::FParameters* PassParameters = GraphBuilder.AllocParameters<FClearStreamingRequestCount_CS::FParameters>();
 	PassParameters->OutStreamingRequests = BufferUAVRef;
 
-	auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FClearStreamingRequestCount_CS>();
+	auto ComputeShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FClearStreamingRequestCount_CS>();
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
 		RDG_EVENT_NAME("ClearStreamingRequestCount"),

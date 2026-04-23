@@ -3216,7 +3216,8 @@ RENDERER_API void PrepareSkyTexture_Internal(
 
 	// run a simple compute shader to sample the cubemap and prep the top level of the mipmap hierarchy
 	{
-		TShaderMapRef<FPathTracingSkylightPrepareCS> ComputeShader(GetGlobalShaderMap(FeatureLevel));
+		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		TShaderMapRef<FPathTracingSkylightPrepareCS> ComputeShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
 		FPathTracingSkylightPrepareCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FPathTracingSkylightPrepareCS::FParameters>();
 		PassParameters->SkyColor = FVector3f(SkyColor.R, SkyColor.G, SkyColor.B);
 		PassParameters->SkyLightCubemap0 = Parameters.SkyLightCubemap;
@@ -3238,7 +3239,8 @@ RENDERER_API void PrepareSkyTexture_Internal(
 
 	if (UseMISCompensation)
 	{
-		TShaderMapRef<FPathTracingSkylightMISCompensationCS> ComputeShader(GetGlobalShaderMap(FeatureLevel));
+		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		TShaderMapRef<FPathTracingSkylightMISCompensationCS> ComputeShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
 		FPathTracingSkylightMISCompensationCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FPathTracingSkylightMISCompensationCS::FParameters>();
 		PassParameters->SkylightTexturePdfAverage = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(SkylightPdf, SkylightMipCount - 1));
 		PassParameters->SkylightTextureOutput = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(SkylightTexture, 0));
@@ -3437,7 +3439,8 @@ RENDERER_API void PrepareLightGrid(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::
 		LightGridPassParameters->SceneLights = LightsSRV;
 		LightGridPassParameters->SceneLightCount = NumLights;
 
-		TShaderMapRef<FPathTracingBuildLightGridCS> ComputeShader(GetGlobalShaderMap(FeatureLevel));
+		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		TShaderMapRef<FPathTracingBuildLightGridCS> ComputeShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("Light Grid Create (%u lights)", NumFiniteLights),
@@ -3902,7 +3905,7 @@ void PreparePathTracingRTPSO()
                     // Permutation is for an experimental feature, don't compile it on startup
                     continue;
                 }
-				FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+				FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 				FPathTracingRG::FPermutationDomain PermutationVector(PermutationId);
 
@@ -4350,7 +4353,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 		FPathTracingInitExtinctionCoefficientRG::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FPathTracingInitExtinctionCoefficientRG::FNeedTMinWorkaround>(GPUNeedsTMinWorkaround());
 
-		auto RayGenShader = GetGlobalShaderMap(View.FeatureLevel)->GetShader<FPathTracingInitExtinctionCoefficientRG>(PermutationVector);
+		auto RayGenShader = GetGlobalShaderMap(View.GetShaderPlatform())->GetShader<FPathTracingInitExtinctionCoefficientRG>(PermutationVector);
 
 		// prepare extinction coefficient for camera rays
 		StartingMediumData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(float), 7), TEXT("PathTracer.StartingMediumData"));
@@ -4417,7 +4420,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 			PassParameters->Resolution = AtmoConfig.Resolution;
 			PassParameters->Atmosphere = Scene->GetSkyAtmosphereSceneInfo()->GetAtmosphereUniformBuffer();
 			PassParameters->AtmosphereOpticalDepthLUT = GraphBuilder.CreateUAV(AtmosphereOpticalDepthLUT);
-			TShaderMapRef<FPathTracingBuildAtmosphereOpticalDepthLUTCS> ComputeShader(GetGlobalShaderMap(View.FeatureLevel));
+			TShaderMapRef<FPathTracingBuildAtmosphereOpticalDepthLUTCS> ComputeShader(GetGlobalShaderMap(View.GetShaderPlatform()));
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("Path Tracing Atmosphere Optical Depth LUT (Resolution=%u, NumSamples=%u)", AtmoConfig.Resolution, AtmoConfig.NumSamples),
@@ -4866,7 +4869,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 						if (Config.UseAdaptiveSampling && Config.PathTracingData.Iteration > 0)
 						{
 							// If we are using adaptive sampling, build a smaller list of active paths after the first iteration
-							TShaderMapRef<FPathTracingAdaptiveStartCS> ComputeShader(GetGlobalShaderMap(View.FeatureLevel));
+							TShaderMapRef<FPathTracingAdaptiveStartCS> ComputeShader(GetGlobalShaderMap(View.GetShaderPlatform()));
 
 							FPathTracingAdaptiveStartCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FPathTracingAdaptiveStartCS::FParameters>();
 
@@ -5242,7 +5245,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 		// perform this swizzling now with a simple compute shader
 		// NOTE: we only perform this swizzling for albedo/normals if we are going to use them for denoising
 
-		TShaderMapRef<FPathTracingSwizzleScanlinesCS> ComputeShader(GetGlobalShaderMap(View.FeatureLevel));
+		TShaderMapRef<FPathTracingSwizzleScanlinesCS> ComputeShader(GetGlobalShaderMap(View.GetShaderPlatform()));
 		FRDGTexture* NewRadianceTexture = GraphBuilder.CreateTexture(RadianceTexture->Desc, TEXT("PathTracer.RadianceUnswizzled"));
 		FRDGTexture* NewDepthTexture = GraphBuilder.CreateTexture(DepthTexture->Desc, TEXT("PathTracer.DepthUnswizzled"));
 		FRDGTexture* NewNormalTexture = IsDenoiserEnabled ? GraphBuilder.CreateTexture(NormalTexture->Desc, TEXT("PathTracer.NormalUnswizzled")) : nullptr;
@@ -5286,7 +5289,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "Adaptive Sampling");
 		FIntPoint BufferSize = View.ViewRect.Size();
-		TShaderMapRef<FPathTracingBuildAdaptiveErrorTextureCS> ComputeShader(GetGlobalShaderMap(View.FeatureLevel));
+		TShaderMapRef<FPathTracingBuildAdaptiveErrorTextureCS> ComputeShader(GetGlobalShaderMap(View.GetShaderPlatform()));
 		for (int MipLevel = 0; MipLevel < NumVarianceMips - 1; MipLevel++)
 		{
 			FPathTracingBuildAdaptiveErrorTextureCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FPathTracingBuildAdaptiveErrorTextureCS::FParameters>();

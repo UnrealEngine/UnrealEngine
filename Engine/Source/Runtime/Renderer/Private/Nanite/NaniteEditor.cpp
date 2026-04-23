@@ -182,7 +182,8 @@ static void GetEditorSelectionVisBuffer(
 
 	Nanite::FSharedContext SharedContext{};
 	SharedContext.FeatureLevel = Scene.GetFeatureLevel();
-	SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
+	SharedContext.ShaderPlatform = Scene.GetShaderPlatform();
+	SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.ShaderPlatform);
 	SharedContext.Pipeline = Nanite::EPipeline::Primary;
 
 	const Nanite::FRasterContextInitParams RasterInitParams =

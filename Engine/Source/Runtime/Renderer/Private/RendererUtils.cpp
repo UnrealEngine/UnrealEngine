@@ -348,7 +348,8 @@ void AddClearIndirectDispatchArgsPass(FRDGBuilder& GraphBuilder, ERHIFeatureLeve
 	PassParameters->DimClearValue = DimClearValue; 
 	PassParameters->OutIndirectArgsBuffer = GraphBuilder.CreateUAV(IndirectArgsRDG);
 
-	auto ComputeShader = GetGlobalShaderMap(FeatureLevel)->GetShader<FClearIndirectDispatchArgsCS>();
+	// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	auto ComputeShader = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel])->GetShader<FClearIndirectDispatchArgsCS>();
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,

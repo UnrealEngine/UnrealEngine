@@ -2037,7 +2037,7 @@ void FSceneRenderer::InitVolumetricCloudsForViews(FRDGBuilder& GraphBuilder, boo
 
 						FCloudShadowFilterCS::FPermutationDomain Permutation;
 						Permutation.Set<FCloudShadowFilterCS::FFilterSkyAO>(bSkyAOPass);
-						TShaderMapRef<FCloudShadowFilterCS> ComputeShader(GetGlobalShaderMap(ViewInfo.GetFeatureLevel()), Permutation);
+						TShaderMapRef<FCloudShadowFilterCS> ComputeShader(GetGlobalShaderMap(ViewInfo.GetShaderPlatform()), Permutation);
 
 						FCloudShadowFilterCS::FParameters* Parameters = GraphBuilder.AllocParameters<FCloudShadowFilterCS::FParameters>();
 						Parameters->BilinearSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
@@ -2115,7 +2115,7 @@ void FSceneRenderer::InitVolumetricCloudsForViews(FRDGBuilder& GraphBuilder, boo
 								const float LightRotationCutCosAngle = FMath::Cos(FMath::DegreesToRadians(CVarVolumetricCloudShadowTemporalFilteringLightRotationCutHistory.GetValueOnAnyThread()));
 
 								FCloudShadowTemporalProcessCS::FPermutationDomain Permutation;
-								TShaderMapRef<FCloudShadowTemporalProcessCS> ComputeShader(GetGlobalShaderMap(ViewInfo.GetFeatureLevel()), Permutation);
+								TShaderMapRef<FCloudShadowTemporalProcessCS> ComputeShader(GetGlobalShaderMap(ViewInfo.GetShaderPlatform()), Permutation);
 
 								FTemporalRenderTargetState& CloudShadowTemporalRT = ViewInfo.ViewState->VolumetricCloudShadowRenderTarget[LightIndex];
 								FRDGTextureRef CurrentShadowTexture = CloudShadowTemporalRT.GetOrCreateCurrentRT(GraphBuilder);
@@ -3036,6 +3036,7 @@ bool FSceneRenderer::RenderVolumetricCloud(
 					SkyRC.AerialPerspectiveStartDepthInCm = GetValidAerialPerspectiveStartDepthInCm(ViewInfo, SkyAtmosphereSceneProxy);
 					SkyRC.NearClippingDistance = ViewInfo.NearClippingDistance;
 					SkyRC.FeatureLevel = ViewInfo.FeatureLevel;
+					SkyRC.ShaderPlatform = ViewInfo.GetShaderPlatform();
 
 					SkyRC.bRenderSkyPixel = false;
 					SkyRC.bSceneHasSkyMaterial = false;
@@ -3124,7 +3125,7 @@ bool FSceneRenderer::RenderVolumetricCloud(
 						if (ShaderPrint::IsEnabled(ViewInfo.ShaderPrintData))
 						{
 							FDrawDebugCloudShadowCS::FPermutationDomain Permutation;
-							TShaderMapRef<FDrawDebugCloudShadowCS> ComputeShader(GetGlobalShaderMap(ViewInfo.GetFeatureLevel()), Permutation);
+							TShaderMapRef<FDrawDebugCloudShadowCS> ComputeShader(GetGlobalShaderMap(ViewInfo.GetShaderPlatform()), Permutation);
 
 							ShaderPrint::SetParameters(GraphBuilder, ViewInfo.ShaderPrintData, Parameters->ShaderPrintParameters);
 

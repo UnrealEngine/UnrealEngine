@@ -39,7 +39,7 @@ void AddGenerateConservativeDepthBufferPass(FViewInfo& View, FRDGBuilder& GraphB
 	if (View.HZB)
 	{
 		FGenerateConservativeDepthBufferCS::FPermutationDomain Permutation;
-		TShaderMapRef<FGenerateConservativeDepthBufferCS> ComputeShader(GetGlobalShaderMap(View.GetFeatureLevel()), Permutation);
+		TShaderMapRef<FGenerateConservativeDepthBufferCS> ComputeShader(GetGlobalShaderMap(View.GetShaderPlatform()), Permutation);
 
 		FIntVector ConservativeDepthTextureSize3D = ConservativeDepthTexture->Desc.GetSize();
 		FIntPoint ConservativeDepthTextureSize = FIntPoint(ConservativeDepthTextureSize3D.X, ConservativeDepthTextureSize3D.Y);

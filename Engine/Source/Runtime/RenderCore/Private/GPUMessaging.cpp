@@ -91,7 +91,7 @@ public:
 		Parameters.GPUMessageDataBuffer = GraphBuilder.CreateUAV(MessageBuffer);
 		Parameters.GPUMessageDataBufferSize = MaxBufferSize;
 
-		TShaderMapRef<FClearMessageBufferCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FClearMessageBufferCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 		FClearMessageBufferCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FClearMessageBufferCS::FParameters>();
 		PassParameters->GPUMessageDataBuffer = Parameters.GPUMessageDataBuffer;

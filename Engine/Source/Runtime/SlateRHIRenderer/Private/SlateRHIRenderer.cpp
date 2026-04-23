@@ -1072,7 +1072,7 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 
 		FRDGTexture* ElementsWriteMaskTexture = nullptr;
 
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		if (RHISupportsRenderTargetWriteMask(GMaxRHIShaderPlatform))
 		{

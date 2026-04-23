@@ -1029,7 +1029,7 @@ static FRDGBufferRef RayTracingPerformPicking(
 		FRayTracingPickingRGS::FParameters* RayGenParameters = GraphBuilder.AllocParameters<FRayTracingPickingRGS::FParameters>();
 		RayGenParameters->SharedParameters = SharedParameters;
 
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		auto RayGenShader = ShaderMap->GetShader<FRayTracingPickingRGS>();
 
 		FRayTracingPipelineStateInitializer Initializer;
@@ -1278,7 +1278,7 @@ static FRDGBufferRef RayTracingPerformHitStatsPerPrimitive(
 {
 	const FRayTracingScene& RayTracingScene = Scene.RayTracingScene;
 
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	auto RayGenShader = ShaderMap->GetShader<FRayTracingDebugHitStatsRGS>();
 
 	FRayTracingPipelineStateInitializer Initializer;

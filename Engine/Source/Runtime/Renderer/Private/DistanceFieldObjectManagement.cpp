@@ -1006,9 +1006,9 @@ void PrepareDistanceFieldScene(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 		extern int32 GHFShadowQuality;
 		if (GHFShadowQuality > 2)
 		{
-			GHFVisibilityTextureAtlas.UpdateAllocations(GraphBuilder, SceneUpdateInputs.FeatureLevel);
+			GHFVisibilityTextureAtlas.UpdateAllocations(GraphBuilder, SceneUpdateInputs.ShaderPlatform);
 		}
-		GHeightFieldTextureAtlas.UpdateAllocations(GraphBuilder, SceneUpdateInputs.FeatureLevel);
+		GHeightFieldTextureAtlas.UpdateAllocations(GraphBuilder, SceneUpdateInputs.ShaderPlatform);
 
 		UpdateGlobalHeightFieldObjectBuffers(GraphBuilder, IndicesToUpdateInHeightFieldObjectBuffers, DistanceFieldSceneData);
 	}

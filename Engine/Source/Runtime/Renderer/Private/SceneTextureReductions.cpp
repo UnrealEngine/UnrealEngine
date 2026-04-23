@@ -253,7 +253,7 @@ void BuildHZB(
 			const bool bAsyncCompute = AsyncComputeParams != nullptr;
 			const ERDGPassFlags PassFlags = bAsyncCompute ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
 
-			TShaderMapRef<FHZBBuildCS> ComputeShader(GetGlobalShaderMap(FeatureLevel), PermutationVector);
+			TShaderMapRef<FHZBBuildCS> ComputeShader(GetGlobalShaderMap(ShaderPlatform), PermutationVector);
 			FRDGPassRef ReduceHZBPass = FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("ReduceHZB(mips=[%d;%d]%s%s%s) %dx%d",
@@ -287,7 +287,7 @@ void BuildHZB(
 			// Use fallback with sampling specific HZB mip index if RHI does not support texture views (OpenGL)
 			PermutationVector.Set<FHZBBuildPS::FDimUseMipIndex>(GRHISupportsTextureViews ? false : true);
 
-			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
+			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
 			TShaderMapRef<FHZBBuildPS> PixelShader(GlobalShaderMap, PermutationVector);
 
 			FPixelShaderUtils::AddFullscreenPass(
