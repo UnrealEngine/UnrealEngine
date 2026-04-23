@@ -138,6 +138,7 @@ namespace UE::ChaosMover
 		void FlushModifierCancellationsToGroup(FMovementModifierGroup& ActiveModifierGroup);
 		bool HasAnyInstantEffectsQueued(const FMoverTimeStep& TimeStep) const;
 		bool ApplyInstantEffects(const FMoverTickStartData& SubstepStartData, const FMoverTimeStep& SubTimeStep, FMoverSyncState& OutputState);
+		bool UpdateWorkingStateFromSyncState(const FMoverTimeStep& TimeStep, FMoverSyncState& OutputState);
 		void ReceiveInstantMovementEffects(const FMoverTimeStep& TimeStep, const FChaosNetInstantMovementEffectsQueue* InstantMovementEffectsQueue);
 		void ReceiveLayeredMoves(const FMoverTimeStep& TimeStep, const FChaosNetLayeredMovesQueue* LayeredMovesQueue);
 		void RollBackQueuedInstantMovementEffects(int32 NewServerFrame);

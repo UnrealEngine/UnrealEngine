@@ -263,21 +263,7 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 		// Apply any instant effects that were queued up between ticks
 		if (ApplyInstantEffects(EffectParams, OutputState.SyncState))
 		{
-			// Copying over our sync state collection to SubstepStartData so it is effectively the input sync state later for the movement mode. Doing this makes sure state modification from Instant Effects isn't overridden later by the movement mode
-			for (auto SyncDataIt = OutputState.SyncState.SyncStateCollection.GetCollectionDataIterator(); SyncDataIt; ++SyncDataIt)
-			{
-				if (SyncDataIt->Get())
-				{
-					WorkingSubstepStartData.SyncState.SyncStateCollection.AddDataByCopy(SyncDataIt->Get());
-				}
-			}
-
-			if (CurrentModeName != OutputState.SyncState.MovementMode)
-			{
-				bModeSetFromInstantEffect = true;
-				SetModeImmediately(OutputState.SyncState.MovementMode);
-				WorkingSubstepStartData.SyncState.MovementMode = CurrentModeName;
-			}
+			bModeSetFromInstantEffect = UpdateWorkingStateFromSyncState(OutputState.SyncState);
 		}
 
 		FMovementModifierGroup& CurrentModifiers = OutputState.SyncState.MovementModifiers;
@@ -323,6 +309,17 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 			}
 		}
 
+		// Flush instant effects from mover component into mode state machine - note this won't be needed once queueing instant effects properly happens on the simulation object
+		const TArray<FScheduledInstantMovementEffect>& ModifierScheduledInstantMovementEffects = MoverComp->GetQueuedInstantMovementEffects();
+		QueueInstantMovementEffects(ModifierScheduledInstantMovementEffects);
+		MoverComp->ClearQueuedInstantMovementEffects();
+		
+		// Apply any instant effects that were queued from various movement effects - Modifiers, layered moves, etc.
+		if (ApplyInstantEffects(EffectParams, OutputState.SyncState))
+		{
+			bModeSetFromInstantEffect = UpdateWorkingStateFromSyncState(OutputState.SyncState);
+		}
+		
 		if (bHasLayeredMoveContributions && !CombinedLayeredMove.PreferredMode.IsNone() && !bModeSetFromInstantEffect)
 		{
 			SetModeImmediately(CombinedLayeredMove.PreferredMode);
@@ -454,6 +451,29 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 			//GEngine->AddOnScreenDebugMessage(-1, -0.1f, FColor::White, FString::Printf(TEXT("NextModeName: %s  Queued: %s"), *Output.MovementEndState.NextModeName.ToString(), *NextModeName.ToString()));
 		}
 
+		// Flush any queued moves that were queued up during the substep and apply them - note this won't be needed once queueing instant effects properly happens on the simulation object
+		const TArray<FScheduledInstantMovementEffect>& ScheduledInstantEffectsQueuedThisSimTick = MoverComp->GetQueuedInstantMovementEffects();
+		QueueInstantMovementEffects(ScheduledInstantEffectsQueuedThisSimTick);
+		MoverComp->ClearQueuedInstantMovementEffects();
+	
+		if (HasAnyInstantEffectsQueued())
+		{
+			FApplyMovementEffectParams EndSubStepEffectParams;
+			EndSubStepEffectParams.MoverComp = MoverComp;
+			EndSubStepEffectParams.StartState = &WorkingSubstepStartData;
+			EndSubStepEffectParams.TimeStep = &SubTimeStep;
+			EndSubStepEffectParams.UpdatedComponent = UpdatedComponent;
+			EndSubStepEffectParams.UpdatedPrimitive = UpdatedPrimitive;
+	
+			// Apply any instant effects that were queued up during this tick and didn't get handled in a substep
+			if (ApplyInstantEffects(EndSubStepEffectParams, OutputState.SyncState))
+			{
+				if (CurrentModeName != OutputState.SyncState.MovementMode)
+				{
+					SetModeImmediately(OutputState.SyncState.MovementMode);
+				}
+			}
+		}
 
 		const float RemainingMs = FMath::Clamp(OutputState.MovementEndState.RemainingMs, 0.0f, SubTimeStep.StepMs);
 		const float SubstepUsedMs = (SubTimeStep.StepMs - RemainingMs);
@@ -474,32 +494,6 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 
 		bIsWorkingStartStateReady = false;
 		++SubStepCount;
-	}
-
-	if (HasAnyInstantEffectsQueued())
-	{
-		if (!bIsWorkingStartStateReady)
-		{
-			WorkingSubstepStartData.SyncState = OutputState.SyncState;
-			WorkingSubstepStartData.AuxState = OutputState.AuxState;
-			bIsWorkingStartStateReady = true;
-		}
-
-		FApplyMovementEffectParams EffectParams;
-		EffectParams.MoverComp = MoverComp;
-		EffectParams.StartState = &WorkingSubstepStartData;
-		EffectParams.TimeStep = &SubTimeStep;
-		EffectParams.UpdatedComponent = UpdatedComponent;
-		EffectParams.UpdatedPrimitive = UpdatedPrimitive;
-	
-		// Apply any instant effects that were queued up during this tick and didn't get handled in a substep
-		if (ApplyInstantEffects(EffectParams, OutputState.SyncState))
-		{
-			if (CurrentModeName != OutputState.SyncState.MovementMode)
-			{
-				SetModeImmediately(OutputState.SyncState.MovementMode);
-			}
-		}
 	}
 }
 
@@ -1049,6 +1043,30 @@ bool UMovementModeStateMachine::ApplyInstantEffects(FApplyMovementEffectParams& 
 	
 	return bInstantMovementEffectApplied;
 }
+
+bool UMovementModeStateMachine::UpdateWorkingStateFromSyncState(FMoverSyncState& OutputState)
+{
+	bool bModeSetFromInstantEffect = false;
+	
+	// Copying over our sync state collection to SubstepStartData so it is effectively the input sync state later for the movement mode. Doing this makes sure state modification from Instant Effects isn't overridden later by the movement mode
+	for (auto SyncDataIt = OutputState.SyncStateCollection.GetCollectionDataIterator(); SyncDataIt; ++SyncDataIt)
+	{
+		if (SyncDataIt->Get())
+		{
+			WorkingSubstepStartData.SyncState.SyncStateCollection.AddDataByCopy(SyncDataIt->Get());
+		}
+	}
+	
+	if (CurrentModeName != OutputState.MovementMode)
+	{
+		bModeSetFromInstantEffect = true;
+		SetModeImmediately(OutputState.MovementMode);
+		WorkingSubstepStartData.SyncState.MovementMode = CurrentModeName;
+	}
+	
+	return bModeSetFromInstantEffect;
+}
+
 
 void UMovementModeStateMachine::ProcessEvents(const TArray<TSharedPtr<FMoverSimulationEventData>>& InEvents)
 {
