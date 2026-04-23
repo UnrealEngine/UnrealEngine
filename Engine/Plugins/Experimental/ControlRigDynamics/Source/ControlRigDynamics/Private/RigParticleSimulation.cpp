@@ -152,7 +152,7 @@ static void StepConeLimit(FConeLimit& ConeLimit)
 }
 
 //======================================================================================================================
-static void StepCollider(FCollider& Collider, const float StepAlpha)
+static void StepShapeCollection(FShapeCollection& Collider, const float StepAlpha)
 {
 	Collider.TM.Blend(Collider.PreviousTM, Collider.TargetTM, StepAlpha);
 }
@@ -522,14 +522,14 @@ static void SolveConeLimit(
 //======================================================================================================================
 // Note that the docs in the Collider Components note that scale is ignored
 static void SolveContactConstraint(
-	const FBoxCollider&       BoxCollider,
+	const FBoxShape&          BoxShape,
 	const FSimTransform&      ColliderTM,
 	FParticle&                Particle,
 	const FParticleCollider& ParticleCollider)
 {
-	const FSimTransform TM = BoxCollider.TM * ColliderTM;
+	const FSimTransform TM = BoxShape.TM * ColliderTM;
 
-	const FSimVector HalfExtents = BoxCollider.Extents * 0.5f;
+	const FSimVector HalfExtents = BoxShape.Extents * 0.5f;
 	const FSimVector LocalPos = TM.InverseTransformPositionNoScale(Particle.Position);
 
 	// Signed distance from particle center to each box face (positive = inside the box)
@@ -605,29 +605,29 @@ static void SolveContactConstraint(
 //======================================================================================================================
 // Note that the docs in the Collider Components note that scale is ignored
 static void SolveContactConstraint(
-	const FCapsuleCollider&   CapsuleCollider,
+	const FCapsuleShape&      CapsuleShape,
 	const FSimTransform&      ColliderTM,
 	FParticle&                Particle,
 	const FParticleCollider&  ParticleCollider)
 {
-	const FSimTransform TM = CapsuleCollider.TM * ColliderTM;
+	const FSimTransform TM = CapsuleShape.TM * ColliderTM;
 
-	const float MinDistance = CapsuleCollider.Radius + ParticleCollider.Radius;
+	const float MinDistance = CapsuleShape.Radius + ParticleCollider.Radius;
 	if (MinDistance <= 0.0f)
 	{
 		return;
 	}
 
 	FSimVector SegmentPoint;
-	if (CapsuleCollider.Length < KINDA_SMALL_NUMBER)
+	if (CapsuleShape.Length < KINDA_SMALL_NUMBER)
 	{
 		SegmentPoint = TM.GetLocation();
 	}
 	else
 	{
 		// Inline closest-point-on-segment to avoid potential FVector3f overload issues
-		const FSimVector SegA = TM.TransformPositionNoScale(FSimVector(0, 0, -CapsuleCollider.Length * 0.5f));
-		const FSimVector SegB = TM.TransformPositionNoScale(FSimVector(0, 0, CapsuleCollider.Length * 0.5f));
+		const FSimVector SegA = TM.TransformPositionNoScale(FSimVector(0, 0, -CapsuleShape.Length * 0.5f));
+		const FSimVector SegB = TM.TransformPositionNoScale(FSimVector(0, 0, CapsuleShape.Length * 0.5f));
 		const FSimVector Seg = SegB - SegA;
 		const float T = FMath::Clamp(
 			FSimVector::DotProduct(Particle.Position - SegA, Seg) /
@@ -653,12 +653,12 @@ static void SolveContactConstraint(
 //======================================================================================================================
 // Note that the docs in the Collider Components note that scale is ignored
 static void SolveContactConstraint(
-	const FPlaneCollider&     PlaneCollider,
+	const FPlaneShape&        PlaneShape,
 	const FSimTransform&      ColliderTM,
 	FParticle&                Particle,
 	const FParticleCollider&  ParticleCollider)
 {
-	const FSimTransform TM = PlaneCollider.TM * ColliderTM;
+	const FSimTransform TM = PlaneShape.TM * ColliderTM;
 
 	const FSimVector LocalPos = TM.InverseTransformPositionNoScale(Particle.Position);
 
@@ -670,7 +670,7 @@ static void SolveContactConstraint(
 	}
 
 	// Reject if particle center is outside
-	const FSimVector2D HalfExtent = PlaneCollider.Extents * 0.5f;
+	const FSimVector2D HalfExtent = PlaneShape.Extents * 0.5f;
 	if (FMath::Abs(LocalPos.X) > HalfExtent.X || FMath::Abs(LocalPos.Y) > HalfExtent.Y)
 	{
 		return;
@@ -685,10 +685,10 @@ static void SolveContactConstraint(
 
 //======================================================================================================================
 static void SolveColliderContacts(
-	FParticle&                  Particle,
-	const FParticleCollider&    ParticleCollider,
-	const FParticleNoCollision& ParticleNoCollision,
-	TArrayView<const FCollider> Colliders)
+	FParticle&                         Particle,
+	const FParticleCollider&           ParticleCollider,
+	const FParticleNoCollision&        ParticleNoCollision,
+	TArrayView<const FShapeCollection> Colliders)
 {
 	if (Particle.InvMass == 0.0f || !ParticleCollider.bCollideWithColliders)
 	{
@@ -698,33 +698,207 @@ static void SolveColliderContacts(
 	// very simple and fast, not requiring any per-contact state (i.e. no lambda for the normal and
 	// tangential force). We should anticipate adding a more fully-featured contact constraint that
 	// supports compliance and friction, enabled on a per-collider basis.
-	for (int32 ColliderIndex = 0; ColliderIndex < Colliders.Num(); ++ColliderIndex)
+	const int32 NumColliders = Colliders.Num();
+	for (int32 ColliderIndex = 0; ColliderIndex < NumColliders; ++ColliderIndex)
 	{
 		if (ParticleNoCollision.NoCollisionColliderIndices[ColliderIndex])
 		{
 			continue;
 		}
 
-		const FCollider& Collider = Colliders[ColliderIndex];
+		const FShapeCollection& Collider = Colliders[ColliderIndex];
 
-		for (const FBoxCollider& BoxCollider : Collider.BoxColliders)
+		for (const FBoxShape& BoxShape : Collider.BoxShapes)
 		{
-			SolveContactConstraint(BoxCollider, Collider.TM, Particle, ParticleCollider);
+			SolveContactConstraint(BoxShape, Collider.TM, Particle, ParticleCollider);
 		}
-		for (const FCapsuleCollider& CapsuleCollider : Collider.CapsuleColliders)
+		for (const FCapsuleShape& CapsuleShape : Collider.CapsuleShapes)
 		{
-			SolveContactConstraint(CapsuleCollider, Collider.TM, Particle, ParticleCollider);
+			SolveContactConstraint(CapsuleShape, Collider.TM, Particle, ParticleCollider);
 		}
-		for (const FPlaneCollider& PlaneCollider : Collider.PlaneColliders)
+		for (const FPlaneShape& PlaneShape : Collider.PlaneShapes)
 		{
-			SolveContactConstraint(PlaneCollider, Collider.TM, Particle, ParticleCollider);
+			SolveContactConstraint(PlaneShape, Collider.TM, Particle, ParticleCollider);
+		}
+	}
+}
+
+//======================================================================================================================
+// Computes how far a particle's centre is outside a box-shaped confiner, along with the inward
+// normal needed to push it back inside. Returns false when the centre is inside. Confiners only
+// constrain the particle position; its radius is ignored.
+static bool ComputeConfinerPenetration(
+	const FBoxShape&          BoxShape,
+	const FSimTransform&      ConfinerTM,
+	const FParticle&          Particle,
+	FSimVector&               OutInwardNormal,
+	FSimScalar&               OutPenetration)
+{
+	const FSimTransform TM = BoxShape.TM * ConfinerTM;
+	const FSimVector HalfExtents = BoxShape.Extents * 0.5f;
+	const FSimVector LocalPos = TM.InverseTransformPositionNoScale(Particle.Position);
+
+	// If every face distance is non-negative the centre is inside the box - nothing to do.
+	if (FMath::Abs(LocalPos.X) <= HalfExtents.X &&
+		FMath::Abs(LocalPos.Y) <= HalfExtents.Y &&
+		FMath::Abs(LocalPos.Z) <= HalfExtents.Z)
+	{
+		return false;
+	}
+
+	// Particle centre is outside - find the nearest point on the box surface and push toward it.
+	const FSimVector ClampedPos(
+		FMath::Clamp(LocalPos.X, -HalfExtents.X, HalfExtents.X),
+		FMath::Clamp(LocalPos.Y, -HalfExtents.Y, HalfExtents.Y),
+		FMath::Clamp(LocalPos.Z, -HalfExtents.Z, HalfExtents.Z));
+	const FSimVector ClosestPoint = TM.TransformPositionNoScale(ClampedPos);
+	const FSimVector Delta = ClosestPoint - Particle.Position;
+	const FSimScalar DeltaLenSq = Delta.SizeSquared();
+	if (DeltaLenSq < KINDA_SMALL_NUMBER)
+	{
+		return false;
+	}
+	const FSimScalar DeltaLen = FMath::Sqrt(DeltaLenSq);
+	OutInwardNormal = Delta * (1.0f / DeltaLen);
+	OutPenetration = DeltaLen;
+	return true;
+}
+
+//======================================================================================================================
+// Computes how far a particle's centre is outside a capsule-shaped confiner. Only the particle
+// position is constrained; its radius is ignored.
+static bool ComputeConfinerPenetration(
+	const FCapsuleShape&      CapsuleShape,
+	const FSimTransform&      ConfinerTM,
+	const FParticle&          Particle,
+	FSimVector&               OutInwardNormal,
+	FSimScalar&               OutPenetration)
+{
+	const FSimTransform TM = CapsuleShape.TM * ConfinerTM;
+
+	FSimVector SegmentPoint;
+	if (CapsuleShape.Length < KINDA_SMALL_NUMBER)
+	{
+		SegmentPoint = TM.GetLocation();
+	}
+	else
+	{
+		const FSimVector SegA = TM.TransformPositionNoScale(FSimVector(0, 0, -CapsuleShape.Length * 0.5f));
+		const FSimVector SegB = TM.TransformPositionNoScale(FSimVector(0, 0,  CapsuleShape.Length * 0.5f));
+		const FSimVector Seg = SegB - SegA;
+		const float T = FMath::Clamp(
+			FSimVector::DotProduct(Particle.Position - SegA, Seg) /
+			FMath::Max(FSimVector::DotProduct(Seg, Seg), KINDA_SMALL_NUMBER),
+			0.0f, 1.0f);
+		SegmentPoint = SegA + T * Seg;
+	}
+
+	const FSimVector Delta = SegmentPoint - Particle.Position;
+	const FSimScalar DeltaLenSq = Delta.SizeSquared();
+	const FSimScalar MaxSq = FSimScalar(CapsuleShape.Radius) * FSimScalar(CapsuleShape.Radius);
+	if (DeltaLenSq <= MaxSq)
+	{
+		return false;
+	}
+	const FSimScalar DeltaLen = FMath::Sqrt(DeltaLenSq);
+	OutInwardNormal = Delta * (1.0f / DeltaLen);
+	OutPenetration = DeltaLen - FSimScalar(CapsuleShape.Radius);
+	return true;
+}
+
+//======================================================================================================================
+// Computes how far a particle's centre is on the wrong side of a plane-shaped confiner. The plane
+// is treated as an infinite +Z half-space; the stored Extents are used only for visualization,
+// not for confinement. Only the particle position is constrained; its radius is ignored.
+static bool ComputeConfinerPenetration(
+	const FPlaneShape&        PlaneShape,
+	const FSimTransform&      ConfinerTM,
+	const FParticle&          Particle,
+	FSimVector&               OutInwardNormal,
+	FSimScalar&               OutPenetration)
+{
+	const FSimTransform TM = PlaneShape.TM * ConfinerTM;
+	const FSimVector LocalPos = TM.InverseTransformPositionNoScale(Particle.Position);
+
+	// Local +Z is the "inside" side; signed distance is LocalPos.Z.
+	const float SignedDist = LocalPos.Z;
+	if (SignedDist >= 0.0f)
+	{
+		return false;
+	}
+
+	OutInwardNormal = TM.TransformVectorNoScale(FSimVector(0, 0, 1));
+	OutPenetration = FSimScalar(-SignedDist);
+	return true;
+}
+
+//======================================================================================================================
+// Keep a particle's position inside every shape of every confiner it has opted in to. Each shape
+// is enforced independently (intersection semantics). Uses the damping-free compliance-scaled
+// correction form (see SolveTargetAngleConstraint) - no lambda accumulation. Only the particle
+// position is constrained; its radius is ignored.
+static void SolveConfinerContacts(
+	FParticle&                         Particle,
+	const FParticleConfinement&        ParticleConfinement,
+	TArrayView<const FShapeCollection> Confiners,
+	TArrayView<const float>            ConfinerStrengths,
+	const float                        InvDeltaTime)
+{
+	if (Particle.InvMass == 0.0f)
+	{
+		return;
+	}
+
+	for (const int32 ConfinerIndex : ParticleConfinement.ConfinerIndices)
+	{
+		if (!Confiners.IsValidIndex(ConfinerIndex) || !ConfinerStrengths.IsValidIndex(ConfinerIndex))
+		{
+			continue;
+		}
+		const FShapeCollection& Confiner = Confiners[ConfinerIndex];
+
+		// Alpha = 1 / (1 + (InvDt / W)^2), where W = Strength * 2pi. Independent of InvMass because
+		// Compliance = InvMass / W^2 in the XPBD formulation and the InvMass cancels in the Alpha
+		// ratio. Strength <= 0 disables the confiner.
+		const float Strength = ConfinerStrengths[ConfinerIndex];
+		if (Strength <= 0.0f)
+		{
+			continue;
+		}
+		const float W = Strength * TWO_PI;
+		const float Ratio = InvDeltaTime / W;
+		const float Alpha = 1.0f / (1.0f + Ratio * Ratio);
+
+		FSimVector N;
+		FSimScalar C;
+
+		for (const FBoxShape& Box : Confiner.BoxShapes)
+		{
+			if (ComputeConfinerPenetration(Box, Confiner.TM, Particle, N, C))
+			{
+				Particle.Position += N * (C * Alpha);
+			}
+		}
+		for (const FCapsuleShape& Capsule : Confiner.CapsuleShapes)
+		{
+			if (ComputeConfinerPenetration(Capsule, Confiner.TM, Particle, N, C))
+			{
+				Particle.Position += N * (C * Alpha);
+			}
+		}
+		for (const FPlaneShape& Plane : Confiner.PlaneShapes)
+		{
+			if (ComputeConfinerPenetration(Plane, Confiner.TM, Particle, N, C))
+			{
+				Particle.Position += N * (C * Alpha);
+			}
 		}
 	}
 }
 
 //======================================================================================================================
 static void SolveParticleToParticleContact(
-	FParticle& ParticleA, const FParticleCollider& ParticleACollider, 
+	FParticle& ParticleA, const FParticleCollider& ParticleACollider,
 	FParticle& ParticleB, const FParticleCollider& ParticleBCollider)
 {
 	const FSimScalar CombinedRadius = ParticleACollider.Radius + ParticleBCollider.Radius;
@@ -859,6 +1033,13 @@ void UpdateDynamicsStep(
 	const float DtRatio =
 		(SimulationState.PrevStepTime > KINDA_SMALL_NUMBER) ? (DeltaTime / SimulationState.PrevStepTime) : 1.0f;
 
+	// These array sizes are invariant across this step; hoist so the compiler sees that.
+	const int32 NumParticles           = SimulationState.Particles.Num();
+	const int32 NumSoftConstraints     = SimulationState.SoftDistanceConstraints.Num();
+	const int32 NumConeLimits          = SimulationState.ConeLimits.Num();
+	const int32 NumHardConstraints     = SimulationState.HardDistanceConstraints.Num();
+	const int32 NumSkeletalConstraints = SimulationState.SkeletalConstraints.Num();
+
 	// Step all the things - this means to update them for the (sub) step, prior to solving constraints
 	for (FSoftDistanceConstraint& Constraint : SimulationState.SoftDistanceConstraints)
 	{
@@ -872,12 +1053,17 @@ void UpdateDynamicsStep(
 
 	// Hard distance constraints don't have a step
 
-	for (FCollider& Collider : SimulationState.Colliders)
+	for (FShapeCollection& Collider : SimulationState.Colliders)
 	{
-		StepCollider(Collider, StepAlpha);
+		StepShapeCollection(Collider, StepAlpha);
 	}
 
-	for (int32 Index = 0; Index < SimulationState.Particles.Num(); ++Index)
+	for (FShapeCollection& Confiner : SimulationState.Confiners)
+	{
+		StepShapeCollection(Confiner, StepAlpha);
+	}
+
+	for (int32 Index = 0; Index < NumParticles; ++Index)
 	{
 		const FParticleInfo& Info = SimulationState.ParticleInfos[Index];
 		FParticle& Particle = SimulationState.Particles[Index];
@@ -901,7 +1087,7 @@ void UpdateDynamicsStep(
 	for (int32 Iter = 0; Iter != SolverSettings.NumIterations; ++Iter)
 	{
 		const bool bTargetOnlyMoveChild = (Iter == SolverSettings.NumIterations - 1);
-		for (int32 Index = 0; Index < SimulationState.Particles.Num(); ++Index)
+		for (int32 Index = 0; Index < NumParticles; ++Index)
 		{
 			FParticle& Particle = SimulationState.Particles[Index];
 			if (Particle.InvMass != 0.0f)
@@ -927,7 +1113,7 @@ void UpdateDynamicsStep(
 		for (int32 ConstraintIter = 0; ConstraintIter != SolverSettings.NumConstraintSubIterations; ++ConstraintIter)
 		{
 			// Soft constraints can be soft
-			for (int32 Index = 0; Index != SimulationState.SoftDistanceConstraints.Num(); ++Index)
+			for (int32 Index = 0; Index != NumSoftConstraints; ++Index)
 			{
 				const FSoftDistanceConstraintInfo& Info =
 					SimulationState.SoftDistanceConstraintInfos[Index];
@@ -945,7 +1131,7 @@ void UpdateDynamicsStep(
 			}
 
 			// Cone limits (angular constraints between triples of particles)
-			for (int32 Index = 0; Index != SimulationState.ConeLimits.Num(); ++Index)
+			for (int32 Index = 0; Index != NumConeLimits; ++Index)
 			{
 				const FConeLimitInfo& Info = SimulationState.ConeLimitInfos[Index];
 				FConeLimit& ConeLimit = SimulationState.ConeLimits[Index];
@@ -963,7 +1149,7 @@ void UpdateDynamicsStep(
 			}
 
 			// Hard distance constraints come later to reduce stretching
-			for (int32 Index = 0; Index != SimulationState.HardDistanceConstraints.Num(); ++Index)
+			for (int32 Index = 0; Index != NumHardConstraints; ++Index)
 			{
 				const FHardDistanceConstraintInfo& Info = SimulationState.HardDistanceConstraintInfos[Index];
 				const FHardDistanceConstraint& Constraint = SimulationState.HardDistanceConstraints[Index];
@@ -978,7 +1164,7 @@ void UpdateDynamicsStep(
 			}
 
 			// Collisions between particles
-			for (int32 ParticleIndex = 0 ; ParticleIndex != SimulationState.Particles.Num() ; ++ParticleIndex)
+			for (int32 ParticleIndex = 0; ParticleIndex != NumParticles; ++ParticleIndex)
 			{
 				FParticle& Particle = SimulationState.Particles[ParticleIndex];
 				const FParticleCollider& ParticleCollider = SimulationState.ParticleColliders[ParticleIndex];
@@ -995,7 +1181,7 @@ void UpdateDynamicsStep(
 			}
 
 			// Collisions should be as hard as possible
-			for (int32 ParticleIndex = 0 ; ParticleIndex != SimulationState.Particles.Num() ; ++ParticleIndex)
+			for (int32 ParticleIndex = 0; ParticleIndex != NumParticles; ++ParticleIndex)
 			{
 				FParticle& Particle = SimulationState.Particles[ParticleIndex];
 				const FParticleCollider& ParticleCollider = SimulationState.ParticleColliders[ParticleIndex];
@@ -1003,12 +1189,22 @@ void UpdateDynamicsStep(
 				SolveColliderContacts(Particle, ParticleCollider, ParticleNoCollision, SimulationState.Colliders);
 			}
 
+			// Confiners keep opted-in particles inside each of their shapes (soft)
+			for (int32 ParticleIndex = 0; ParticleIndex != NumParticles; ++ParticleIndex)
+			{
+				FParticle& Particle = SimulationState.Particles[ParticleIndex];
+				const FParticleConfinement& Confinement = SimulationState.ParticleConfinement[ParticleIndex];
+				SolveConfinerContacts(
+					Particle, Confinement,
+					SimulationState.Confiners, SimulationState.ConfinerStrengths, InvDeltaTime);
+			}
+
 			// Skeletal distance constraints come last to eliminate stretching. We also make them
 			// one-way on the last iteration.
 			bool bOnlyMoveChild =
 				(Iter == SolverSettings.NumIterations - 1) &&
 				(ConstraintIter == SolverSettings.NumConstraintSubIterations - 1);
-			for (int32 Index = 0; Index != SimulationState.SkeletalConstraints.Num(); ++Index)
+			for (int32 Index = 0; Index != NumSkeletalConstraints; ++Index)
 			{
 				const FHardDistanceConstraintInfo& Info = SimulationState.SkeletalConstraintInfos[Index];
 				const FHardDistanceConstraint& Constraint = SimulationState.SkeletalConstraints[Index];
@@ -1119,6 +1315,7 @@ TArray<int32> SortParticlesRootToLeaf(FSimulationState& State)
 		TArray<FParticleCollider> TempColliders;                 TempColliders.SetNum(NumParticles);
 		TArray<FParticleNoCollision> TempNoCollision;            TempNoCollision.SetNum(NumParticles);
 		TArray<FParticleToParticleCollision> TempP2PCollision;   TempP2PCollision.SetNum(NumParticles);
+		TArray<FParticleConfinement> TempConfinement;            TempConfinement.SetNum(NumParticles);
 
 		for (int32 NewIndex = 0; NewIndex < NumParticles; ++NewIndex)
 		{
@@ -1129,6 +1326,7 @@ TArray<int32> SortParticlesRootToLeaf(FSimulationState& State)
 			TempColliders[NewIndex]    = MoveTemp(State.ParticleColliders[OldIndex]);
 			TempNoCollision[NewIndex]  = MoveTemp(State.ParticleNoCollision[OldIndex]);
 			TempP2PCollision[NewIndex] = MoveTemp(State.ParticleToParticleCollision[OldIndex]);
+			TempConfinement[NewIndex]  = MoveTemp(State.ParticleConfinement[OldIndex]);
 		}
 
 		State.ParticleInfos               = MoveTemp(TempInfos);
@@ -1137,6 +1335,7 @@ TArray<int32> SortParticlesRootToLeaf(FSimulationState& State)
 		State.ParticleColliders           = MoveTemp(TempColliders);
 		State.ParticleNoCollision         = MoveTemp(TempNoCollision);
 		State.ParticleToParticleCollision = MoveTemp(TempP2PCollision);
+		State.ParticleConfinement         = MoveTemp(TempConfinement);
 	}
 
 	// Remap all stored particle indices using OldToNew. Note that at the current call site

@@ -173,6 +173,14 @@ struct FParticleToParticleCollision
 };
 
 //======================================================================================================================
+struct FParticleConfinement
+{
+	// Indices (into the simulation state confiners) which keep this particle inside their shapes.
+	// Each listed confiner is enforced independently (intersection semantics).
+	TArray<int32> ConfinerIndices;
+};
+
+//======================================================================================================================
 struct FHardDistanceConstraintInfo
 {
 	int32 ParentIndex = -1;
@@ -206,7 +214,7 @@ struct FSoftDistanceConstraint
 
 //======================================================================================================================
 // TODO investigate using the implicit shapes here (and for the others) - e.g. TBox/FImplicitBox3
-struct FBoxCollider
+struct FBoxShape
 {
 	// Optionally call once per update, if the local data have changed
 	void Update(const FSimTransform& InTM, const FSimVector& InExtents)
@@ -220,7 +228,7 @@ struct FBoxCollider
 };
 
 //======================================================================================================================
-struct FCapsuleCollider
+struct FCapsuleShape
 {
 	// Optionally call once per update, if the local data have changed
 	void Update(const FSimTransform& InTM, float InLength, float InRadius)
@@ -237,7 +245,7 @@ struct FCapsuleCollider
 };
 
 //======================================================================================================================
-struct FPlaneCollider
+struct FPlaneShape
 {
 	// Optionally call once per update, if the local data have changed
 	void Update(const FSimTransform& InTM, const FSimVector2D& InExtents)
@@ -252,7 +260,7 @@ struct FPlaneCollider
 };
 
 //======================================================================================================================
-struct FCollider
+struct FShapeCollection
 {
 	FSimTransform PreviousTM;
 	FSimTransform TargetTM;
@@ -260,9 +268,9 @@ struct FCollider
 	// This is the current/interpolated TM
 	FSimTransform TM;
 
-	TArray<FBoxCollider>     BoxColliders;
-	TArray<FCapsuleCollider> CapsuleColliders;
-	TArray<FPlaneCollider>   PlaneColliders;
+	TArray<FBoxShape>     BoxShapes;
+	TArray<FCapsuleShape> CapsuleShapes;
+	TArray<FPlaneShape>   PlaneShapes;
 };
 
 //======================================================================================================================
@@ -294,6 +302,7 @@ struct FSimulationState
 	TArray<FParticleCollider>            ParticleColliders;
 	TArray<FParticleNoCollision>         ParticleNoCollision;  
 	TArray<FParticleToParticleCollision> ParticleToParticleCollision;
+	TArray<FParticleConfinement>         ParticleConfinement; // Lists which confiners confine each particle (opt-in).
 
 	TArray<FHardDistanceConstraintInfo>  SkeletalConstraintInfos;     // Along the bones
 	TArray<FHardDistanceConstraint>      SkeletalConstraints;     
@@ -307,7 +316,13 @@ struct FSimulationState
 	TArray<FConeLimitInfo>               ConeLimitInfos;
 	TArray<FConeLimit>                   ConeLimits;
 
-	TArray<FCollider>                    Colliders;
+	// Particles collide with colliders unless they opt out
+	TArray<FShapeCollection>             Colliders;
+
+	// Confiners share the FShapeCollection layout with Colliders. Each confiner keeps opt-in particles
+	// inside every one of its box/capsule/plane shapes (intersection semantics).
+	TArray<FShapeCollection>             Confiners;
+	TArray<float>                        ConfinerStrengths;
 
 	// Previous substep time, used for time-corrected Verlet integration at frame boundaries
 	float PrevStepTime = 0.0f;
@@ -407,6 +422,12 @@ UE_API void UpdateParticleTarget(
 // unless the values and target position haven't changed for two updates
 //======================================================================================================================
 UE_API void UpdateCollider(FSimulationState& State, int32 Index, const FSimTransform& TM);
+
+//======================================================================================================================
+// Updates a single confiner's transform for the current frame. Shares FShapeCollection's transform
+// interpolation (PreviousTM -> TargetTM -> TM). Should be called once per confiner per update.
+//======================================================================================================================
+UE_API void UpdateConfiner(FSimulationState& State, int32 Index, const FSimTransform& TM);
 
 //======================================================================================================================
 // Updates a single skeletal (bone-chain) distance constraint's target distance from the current
@@ -534,9 +555,18 @@ inline void UpdateConeLimit(
 inline void UpdateCollider(FSimulationState& State, int32 Index, const FSimTransform& TM)
 {
 	check(State.Colliders.IsValidIndex(Index));
-	RigParticleSimulation::FCollider& Collider = State.Colliders[Index];
+	RigParticleSimulation::FShapeCollection& Collider = State.Colliders[Index];
 	Collider.PreviousTM = Collider.TargetTM;
 	Collider.TargetTM = TM;
+}
+
+//======================================================================================================================
+inline void UpdateConfiner(FSimulationState& State, int32 Index, const FSimTransform& TM)
+{
+	check(State.Confiners.IsValidIndex(Index));
+	RigParticleSimulation::FShapeCollection& Confiner = State.Confiners[Index];
+	Confiner.PreviousTM = Confiner.TargetTM;
+	Confiner.TargetTM = TM;
 }
 
 //======================================================================================================================

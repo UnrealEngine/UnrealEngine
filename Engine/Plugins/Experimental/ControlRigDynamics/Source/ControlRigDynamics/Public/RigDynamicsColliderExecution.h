@@ -34,7 +34,7 @@ struct FRigUnit_SpawnDynamicsCollider : public FRigUnit_DynamicsBaseMutable
 
 	// The collider shapes
 	UPROPERTY(meta = (Input))
-	FRigDynamicsColliderCollection Colliders;
+	FRigDynamicsShapeCollection Shapes;
 
 	// The Dynamics Collider component key that was created
 	UPROPERTY(meta = (Output))
@@ -58,7 +58,7 @@ struct FRigUnit_HierarchySetDynamicsColliderBox : public FRigUnit_DynamicsBaseMu
 
 	// The box shape data (Name is used to find the shape to update)
 	UPROPERTY(meta = (Input))
-	FRigDynamicsColliderBox Box;
+	FRigDynamicsShapeBox Box;
 };
 
 //======================================================================================================================
@@ -78,7 +78,7 @@ struct FRigUnit_HierarchySetDynamicsColliderCapsule : public FRigUnit_DynamicsBa
 
 	// The capsule shape data (Name is used to find the shape to update)
 	UPROPERTY(meta = (Input))
-	FRigDynamicsColliderCapsule Capsule;
+	FRigDynamicsShapeCapsule Capsule;
 };
 
 //======================================================================================================================
@@ -98,7 +98,7 @@ struct FRigUnit_HierarchySetDynamicsColliderPlane : public FRigUnit_DynamicsBase
 
 	// The plane shape data (Name is used to find the shape to update)
 	UPROPERTY(meta = (Input))
-	FRigDynamicsColliderPlane Plane;
+	FRigDynamicsShapePlane Plane;
 };
 
 //======================================================================================================================
@@ -146,7 +146,7 @@ struct FRigUnit_HierarchySetDynamicsColliderBoxExtents : public FRigUnit_Dynamic
 
 	// Full extents of the box in each axis
 	UPROPERTY(meta = (Input))
-	FVector Extents = FVector::OneVector * RigDynamicsDefaultColliderSize;
+	FVector Extents = FVector::OneVector * RigDynamicsDefaultShapeSize;
 };
 
 //======================================================================================================================
@@ -194,7 +194,7 @@ struct FRigUnit_HierarchySetDynamicsColliderCapsuleRadius : public FRigUnit_Dyna
 
 	// Capsule radius
 	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Centimeters"))
-	float Radius = RigDynamicsDefaultColliderSize;
+	float Radius = RigDynamicsDefaultShapeSize;
 };
 
 //======================================================================================================================
@@ -218,7 +218,7 @@ struct FRigUnit_HierarchySetDynamicsColliderCapsuleLength : public FRigUnit_Dyna
 
 	// Core length of the capsule (total length is Length + 2 * Radius)
 	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Centimeters"))
-	float Length = RigDynamicsDefaultColliderSize;
+	float Length = RigDynamicsDefaultShapeSize;
 };
 
 //======================================================================================================================
@@ -266,7 +266,7 @@ struct FRigUnit_HierarchySetDynamicsColliderPlaneExtents : public FRigUnit_Dynam
 
 	// Extents of the plane
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
-	FVector2D Extents = FVector2D(RigDynamicsDefaultColliderSize * 10.0f);
+	FVector2D Extents = FVector2D(RigDynamicsDefaultShapeSize * 10.0f);
 };
 
 #undef UE_API

@@ -22,7 +22,7 @@ public:
 	DECLARE_RIG_COMPONENT_METHODS(FRigDynamicsColliderComponent)
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Shapes, meta = (ShowOnlyInnerProperties))
-	FRigDynamicsColliderCollection Colliders;
+	FRigDynamicsShapeCollection Shapes;
 
 	UE_API virtual void Save(FArchive& Ar) override;
 	UE_API virtual void Load(FArchive& Ar) override;
