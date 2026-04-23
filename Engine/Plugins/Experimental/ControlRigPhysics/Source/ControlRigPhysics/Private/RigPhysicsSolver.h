@@ -56,6 +56,28 @@ FORCEINLINE uint32 GetTypeHash(const FRigPhysicsIgnorePair& Pair)
 typedef TSet<FRigPhysicsIgnorePair> FRigPhysicsIgnorePairs;
 
 //======================================================================================================================
+// For internal use only, to keep track of world objects
+//======================================================================================================================
+struct FWorldObjectKey
+{
+	FWorldObjectKey(uint32 InComponentId, int32 InInstanceIndex)
+		: ComponentId(InComponentId), InstanceIndex(InInstanceIndex) {}
+
+	uint32 ComponentId;
+	int32  InstanceIndex;
+
+	bool operator==(const FWorldObjectKey& Other) const
+	{
+		return ComponentId == Other.ComponentId && InstanceIndex == Other.InstanceIndex;
+	}
+};
+
+FORCEINLINE uint32 GetTypeHash(const FWorldObjectKey& Key)
+{
+	return HashCombine(Key.ComponentId, static_cast<uint32>(Key.InstanceIndex));
+}
+
+//======================================================================================================================
 // For internal use only, to keep track of objects we have created
 //======================================================================================================================
 USTRUCT()
@@ -479,11 +501,12 @@ private:
 		}
 	};
 
-	// The world objects we track for collision. Index uses GetUniqueID from the PrimitiveComponent.
+	// The world objects we track for collision. Index uses a composite key composed of the 
+	// PrimitiveComponent Id and, possibly, the overlap item index.
 	// Note that this is only guaranteed to be unique whilst the object exists, so it is possible
 	// (but hopefully unlikely) that an object will be replaced and have the same ID. This will be
 	// rectified on the next update, as the record's pointer to the primitive component will be invalid.
-	TSharedPtr<TMap<uint32, FWorldObject>> WorldObjects;
+	TSharedPtr<TMap<FWorldObjectKey, FWorldObject>> WorldObjects;
 
 	// The box used for overlap tests to find the world objects
 	FBox WorldOverlapBox;

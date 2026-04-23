@@ -74,7 +74,7 @@ constexpr int32 ConstraintParentIndex = 1;
 FRigPhysicsSolver::FRigPhysicsSolver(const FRigComponentKey& InSolverComponentKey)
 	: PhysicsSolverComponentKey(InSolverComponentKey)
 {
-	WorldObjects = MakeShared<TMap<uint32, FWorldObject>>();
+	WorldObjects = MakeShared<TMap<FWorldObjectKey, FWorldObject>>();
 	SimulationMutex = MakeShared<FTransactionallySafeCriticalSection>();
 }
 

@@ -469,7 +469,7 @@ void FRigPhysicsSolver::Draw(
 
 	if (VisualizationSettings.bShowWorldObjects)
 	{
-		for (TPair<uint32, FWorldObject>& WorldObjectPair : *WorldObjects.Get())
+		for (TPair<FWorldObjectKey, FWorldObject>& WorldObjectPair : *WorldObjects.Get())
 		{
 			FWorldObject& WorldObject = WorldObjectPair.Value;
 			if (WorldObject.ActorHandle)
