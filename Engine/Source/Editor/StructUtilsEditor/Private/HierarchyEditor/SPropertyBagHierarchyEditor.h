@@ -31,6 +31,9 @@ public:
 
 	/** Returns the property handle that we generated ourselves via property row generator. */
 	UE_API TSharedPtr<IPropertyHandle> GetPropertyBagHandle() const;
+	/** Returns the hierarchy root the editor is currently bound to. Used by the summoner to decide whether
+	 *  an already-open window can be reused as-is for a new request. */
+	UHierarchyRoot* GetHierarchyRoot() const { return HierarchyRoot.Get(); }
 	UE_API void NavigateToProperty(const FPropertyBagPropertyDesc& PropertyDesc, bool bAddIfNotFound = false);
 
 private:

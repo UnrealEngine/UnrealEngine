@@ -572,6 +572,19 @@ EItemDropZone SHierarchySection::ZoneFromPointerPosition(UE::Slate::FDeprecateVe
 
 void SDataHierarchyEditor::Construct(const FArguments& InArgs, TObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel)
 {
+	// A UDataHierarchyViewModelBase accepts at most one SDataHierarchyEditor consumer at a time via single-cast delegates.
+	// A view model can legitimately exist with no widget bound to it -- that is fine. What is not fine is two widgets
+	// competing for the same view model. If one of our delegates is already bound when we arrive, a prior widget is
+	// still alive: its destructor hasn't run, so its bindings haven't been torn down. Constructing a second widget
+	// against the same view model here would silently overwrite the first widget's bindings and leave it orphaned.
+	// The caller should reuse the already-summoned widget (e.g. just bring its window to front) instead,
+	// or ensure they don't keep the widget alive unnecessarily.
+	ensureMsgf(!InHierarchyViewModel->OnRefreshHierarchyView().IsBound(),
+		TEXT("SDataHierarchyEditor::Construct: a widget is already bound to this UDataHierarchyViewModelBase. "
+			 "Only one widget can consume a given view model at a time; the prior widget must be destroyed before "
+			 "a second is constructed. Summoning code should detect the live widget and reuse it rather than "
+			 "constructing a second SDataHierarchyEditor for the same view model."));
+
 	HierarchyViewModel = InHierarchyViewModel;
 
 	// If the user hasn't called initialize themselves, we do it here, but ideally the user should do it themselves where appropriate
