@@ -134,15 +134,48 @@ void FCharacterDefaultInputs::Interpolate(const FMoverDataStructBase& From, cons
 	SuggestedMovementMode = ClosestInputs->SuggestedMovementMode;
 
 	SetMoveInput(ClosestInputs->GetMoveInputType(), FMath::Lerp(TypedFrom.GetMoveInput(), TypedTo.GetMoveInput(), Pct));
-	OrientationIntent = FMath::Lerp(TypedFrom.OrientationIntent, TypedTo.OrientationIntent, Pct);
-	ControlRotation = FMath::Lerp(TypedFrom.ControlRotation, TypedTo.ControlRotation, Pct);
+
+	// Slerp facing direction; preserve zero-vector "no intent" sentinel
+	if (!TypedFrom.OrientationIntent.IsNearlyZero() && !TypedTo.OrientationIntent.IsNearlyZero())
+	{
+		OrientationIntent = FQuat::Slerp(TypedFrom.OrientationIntent.ToOrientationQuat(), TypedTo.OrientationIntent.ToOrientationQuat(), Pct).GetForwardVector();
+	}
+	else
+	{
+		OrientationIntent = ClosestInputs->OrientationIntent;
+	}
+
+	ControlRotation = FQuat::Slerp(TypedFrom.ControlRotation.Quaternion(), TypedTo.ControlRotation.Quaternion(), Pct).Rotator();
 }
 
 void FCharacterDefaultInputs::Merge(const FMoverDataStructBase& From)
 {
 	const FCharacterDefaultInputs& TypedFrom = static_cast<const FCharacterDefaultInputs&>(From);
+
+	// Booleans: additive (true if either frame had it true)
 	bIsJumpJustPressed |= TypedFrom.bIsJumpJustPressed;
 	bIsJumpPressed |= TypedFrom.bIsJumpPressed;
+
+	// Vectors/rotators: average adjacent frames (*this is newer, TypedFrom is older)
+	if (GetMoveInputType() == TypedFrom.GetMoveInputType())
+	{
+		SetMoveInput(GetMoveInputType(), (GetMoveInput() + TypedFrom.GetMoveInput()) * 0.5);
+	}
+	// else: input types differ, keep the MoveInput from *this (newer)
+
+	// Slerp facing direction; keep *this if either frame has the zero "no intent" sentinel
+	if (!OrientationIntent.IsNearlyZero() && !TypedFrom.OrientationIntent.IsNearlyZero())
+	{
+		OrientationIntent = FQuat::Slerp(OrientationIntent.ToOrientationQuat(), TypedFrom.OrientationIntent.ToOrientationQuat(), 0.5f).GetForwardVector();
+	}
+
+	// Slerp so opposite yaws don't cancel like component-wise FRotator lerp does
+	ControlRotation = FQuat::Slerp(ControlRotation.Quaternion(), TypedFrom.ControlRotation.Quaternion(), 0.5f).Rotator();
+
+	// Discrete values: *this is the newer/accumulated frame, keep existing values unchanged.
+	// bUsingMovementBase, MovementBase, MovementBaseBoneName, SuggestedMovementMode - all kept from *this.
+	// Note: bUsingMovementBase is discrete (current state), not additive. OR-ing it can produce
+	// bUsingMovementBase=true with a null MovementBase when the newer frame left the base.
 }
 
 static float CharacterDefaultInputsDecayAmountMultiplier = 1.f;

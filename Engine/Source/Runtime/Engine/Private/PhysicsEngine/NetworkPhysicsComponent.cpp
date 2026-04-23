@@ -3186,10 +3186,28 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 		const bool bApplySimProxyInputAtRuntime = !bIsServer && !IsLocallyControlled() && !bIsSolverResim && ComponentSettings.GetApplySimProxyInputAtRuntime();
 		const bool bIsReplicatingWithResim = GetPhysicsReplicationMode() == EPhysicsReplicationMode::Resimulation;
 
+		// Cache LastInputFrameApplied before resim for sim-proxies so we can restore it after the resim since it's used during normal simulation also for sim-proxies
+		if (!IsLocallyControlled() && !IsServer())
+		{
+			if (bIsSolverResim && bIsFirstResimFrame && !SimProxyCachedLastInputFrame.IsSet())
+			{
+				SimProxyCachedLastInputFrame = LastInputFrameApplied;
+			}
+			else if (!bIsSolverResim && SimProxyCachedLastInputFrame.IsSet())
+			{
+				LastInputFrameApplied = SimProxyCachedLastInputFrame.GetValue();
+				SimProxyCachedLastInputFrame.Reset();
+			}
+		}
+
 		if ((bApplyServerInput || bApplySimProxyInputAtRuntime || bIsSolverResim) && InputHistory && InputData && bCanApplyData)
 		{
 			FNetworkPhysicsPayload* PhysicsData = InputData.Get();
-			int32 NextExpectedInputFrame = bIsSolverResim ? PhysicsStep : LastInputFrameApplied + 1;
+
+			// First resim frame: LastInputFrameApplied is stale from the pre-resim timeline so use PhysicsStep directly.
+			// Subsequent frames: use LastInputFrameApplied + 1 so that any gap from coalesced/skipped resim frames
+			// is detected and their inputs are merged via MergeData into the frame that actually simulates.
+			int32 NextExpectedInputFrame = (bIsSolverResim && bIsFirstResimFrame) ? PhysicsStep : LastInputFrameApplied + 1;
 
 			// There are important inputs earlier than upcoming input to apply
 			if (!bIsSolverResim && NewImportantInputFrame < NextExpectedInputFrame)
@@ -3271,19 +3289,11 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 #endif
 				}
 
-				// Calculate input decay if we are resimulating and we don't have up to date inputs
-				if (bIsSolverResim)
+				// Merge/apply inputs from frames between the last applied input and the current one.
+				// Handles sim-proxy frame gaps at runtime and coalesced/skipped frames during resim.
+				if (NextExpectedInputFrame > 0 && CurrentInputFrame > NextExpectedInputFrame)
 				{
-					if (PhysicsReplicationCVars::ResimulationCVars::bEnableInputDecay && InputHistory->GetLatestFrame() < PhysicsStep)
-					{
-						const float InputDecay = GetCurrentInputDecay();
-						PhysicsData->DecayData(InputDecay);
-					}
-				}
-				// Check if we have a gap between last used input and current input
-				else if (NextExpectedInputFrame > 0 && CurrentInputFrame > NextExpectedInputFrame)
-				{
-					if (ComponentSettings.GetApplyDataInsteadOfMergeData())
+					if (!bIsSolverResim && ComponentSettings.GetApplyDataInsteadOfMergeData())
 					{
 #if DEBUG_NETWORK_PHYSICS
 						UE_LOGF(LogChaos, Log, "		Non-Determinism: Applying multiple data instead of merging, from LocalFrame %d into LocalFrame %d | IsLocallyControlled = %d", NextExpectedInputFrame, PhysicsData->LocalFrame, IsLocallyControlled());
@@ -3321,14 +3331,21 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 							}
 						}
 					}
-					else
+					else 
 					{
+						// Merge skipped inputs into the target frame (resim coalescing and sim-proxy runtime gaps)
 #if DEBUG_NETWORK_PHYSICS
-						UE_LOGF(LogChaos, Log, "		Non-Determinism: Merging inputs from LocalFrame %d into LocalFrame %d | IsLocallyControlled = %d", NextExpectedInputFrame, PhysicsData->LocalFrame, IsLocallyControlled());
+						UE_LOGF(LogChaos, Log, "		Non-Determinism: Merging inputs from LocalFrame %d into LocalFrame %d | IsLocallyControlled = %d | IsResim = %d", NextExpectedInputFrame, PhysicsData->LocalFrame, IsLocallyControlled(), bIsSolverResim);
 #endif
-						// Merge all inputs since last used input
 						InputHistory->MergeData(NextExpectedInputFrame, PhysicsData);
 					}
+				}
+
+				// Apply input decay during resim when inputs are stale (after merge so decay covers the combined input)
+				if (bIsSolverResim && PhysicsReplicationCVars::ResimulationCVars::bEnableInputDecay && InputHistory->GetLatestFrame() < PhysicsStep)
+				{
+					const float InputDecay = GetCurrentInputDecay();
+					PhysicsData->DecayData(InputDecay);
 				}
 
 				// If the extracted input data was altered (merged, extrapolated, interpolated, injected) on the server, record it into the history for it to get replicated to clients
@@ -3363,11 +3380,8 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 					}
 				}
 
-				// Update LastInputFrameApplied for always for local player and server, but only during non-resim frames for sim-proxies since we predict inputs for them during resim
-				if (IsLocallyControlled() || IsServer() || !bIsSolverResim)
-				{
-					LastInputFrameApplied = PhysicsData->LocalFrame;
-				}
+				// Track for all roles so adaptive coalescing can detect skipped frames and merge their inputs
+				LastInputFrameApplied = PhysicsData->LocalFrame;
 
 #if DEBUG_NETWORK_PHYSICS
 				{

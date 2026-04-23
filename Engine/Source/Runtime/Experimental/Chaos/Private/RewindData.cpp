@@ -1279,9 +1279,13 @@ void FRewindData::EndResim()
 	ParticlesModifiedDuringRewind.Empty();
 #endif
 
-	// Measure the resim time and set a cooldown for that amount of time
-	const uint64 CyclesCount = FPlatformTime::Cycles64() - ResimStartCycleCounter;
-	ResimPerformanceCooldownCycleCounter = FPlatformTime::Cycles64() + CyclesCount;
+	// Measure the resim time and set a cooldown for that amount of realtime that resim took over the fixed delta time
+	const uint64 ResimCycles = FPlatformTime::Cycles64() - ResimStartCycleCounter;
+	const uint64 BudgetCycles = Solver ? static_cast<uint64>(Solver->GetAsyncDeltaTime() / FPlatformTime::GetSecondsPerCycle64()) : 0;
+	if (ResimCycles > BudgetCycles)
+	{
+		ResimPerformanceCooldownCycleCounter = FPlatformTime::Cycles64() + (ResimCycles - BudgetCycles);
+	}
 }
 
 void FRewindData::StepNonResimParticles(const int32 Frame)
@@ -1567,6 +1571,14 @@ void FRewindData::FinishFrame()
 	}
 
 	++CurFrame;
+	LatestFrame = FMath::Max(LatestFrame, CurFrame);
+}
+
+void FRewindData::SkipFrames(int32 NumFramesToSkip)
+{
+	// Advance frame counters only - FramesSaved is intentionally not incremented because
+	// these frames were already saved during the original simulation.
+	CurFrame += NumFramesToSkip;
 	LatestFrame = FMath::Max(LatestFrame, CurFrame);
 }
 

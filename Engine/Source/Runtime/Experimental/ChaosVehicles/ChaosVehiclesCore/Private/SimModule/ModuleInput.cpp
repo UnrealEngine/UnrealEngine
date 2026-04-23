@@ -411,22 +411,19 @@ void FModuleInputValue::Merge(const FModuleInputValue& From)
 	switch (GetValueType())
 	{
 	case EModuleInputValueType::MBoolean:
-		// ensure we capture edges of digital inputs by taking largest absolute value
-		if (FMath::Abs(From.ValueInt) >= FMath::Abs(ValueInt))
-		{
-			ValueInt = From.ValueInt;
-		}
+		// Additive merge: true if either frame had the input active
+		ValueInt |= From.ValueInt;
 		break;
 
 	case EModuleInputValueType::MInteger:
-		ValueInt = From.ValueInt; // use the last known value
+		// *this is the newer/accumulated frame, keep this.ValueInt unchanged
 		break;
 
 	case EModuleInputValueType::MAxis1D:
 	case EModuleInputValueType::MAxis2D:
 	case EModuleInputValueType::MAxis3D:
-		// use the last known value for analog inputs, or should we take the highest value of the pair here also?
-		Value = From.Value;			
+		// Average adjacent frames for analog inputs
+		Value = (Value + From.Value) * 0.5;
 		break;
 	default:
 		checkf(false, TEXT("Unsupported value type for module input value!"));

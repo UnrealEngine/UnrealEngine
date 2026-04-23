@@ -1667,10 +1667,16 @@ struct FNetworkPhysicsPayload
 	*/
 	virtual void InterpolateData(const FNetworkPhysicsPayload& MinData, const FNetworkPhysicsPayload& MaxData, float LerpAlpha) {}
 
-	/** Define how to merge data together
-	* @param FromData is data from a previous frame that is getting merged into the current data.
-	* EXAMPLE: Simulated proxies might receive two inputs at the same time after having used the same input twice, to not miss any important inputs we need to take both inputs into account
-	* and to not get behind in simulation we need to apply them both at the same simulation tick meaning we merge the two new inputs to one input.
+	/** Define how to merge data from a previous adjacent frame into the current data.
+	* Called when multiple frames need to be combined into a single simulation tick, e.g. when a simulated proxy
+	* receives multiple inputs at once, or during resim frame coalescing where skipped frames are merged into the
+	* frame that actually simulates.
+	* FromData is always from an older adjacent frame; *this is always the newer/accumulated frame.
+	* Implementations can rely on the following conventions:
+	*   - Floats/vectors: Value = (Value + From.Value) * 0.5
+	*   - Booleans: bValue |= From.bValue (true if either frame had it active)
+	*   - Discrete/enum: keep *this value (*this is always the newer/accumulated frame)
+	* @param FromData Data from the immediately preceding (older) frame being folded into *this.
 	*/
 	virtual void MergeData(const FNetworkPhysicsPayload& FromData) {}
 
@@ -2023,10 +2029,16 @@ struct FNetworkPhysicsData : public FNetworkPhysicsPayload
 	*/ 
 	virtual void DecayData(float DecayAmount) override { }
 	
-	/** Define how to merge data together
-	* @param FromData is data from a previous frame that is getting merged into the current data.
-	* EXAMPLE: Simulated proxies might receive two inputs at the same time after having used the same input twice, to not miss any important inputs we need to take both inputs into account 
-	* and to not get behind in simulation we need to apply them both at the same simulation tick meaning we merge the two new inputs to one input.
+	/** Define how to merge data from a previous adjacent frame into the current data.
+	* Called when multiple frames need to be combined into a single simulation tick, e.g. when a simulated proxy
+	* receives multiple inputs at once, or during resim frame coalescing where skipped frames are merged into the
+	* frame that actually simulates.
+	* FromData is always from an older adjacent frame; *this is always the newer/accumulated frame.
+	* Implementations can rely on the following conventions:
+	*   - Floats/vectors: Value = (Value + From.Value) * 0.5
+	*   - Booleans: bValue |= From.bValue (true if either frame had it active)
+	*   - Discrete/enum: keep *this value (*this is always the newer/accumulated frame)
+	* @param FromData Data from the immediately preceding (older) frame being folded into *this.
 	*/
 	virtual void MergeData(const FNetworkPhysicsData& FromData) { }
 
@@ -3271,8 +3283,15 @@ private:
 	// Send last N number of states each replication call
 	uint16 StatesToNetwork = 1;
 
-	// Store input frame that was applied from the input history, used for simulated proxies which apply inputs "too late"
+	// Last input frame applied from history. Used to compute NextExpectedInputFrame for gap detection and input merging.
+	// Updated unconditionally during both sim and resim so adaptive coalescing can detect skipped-frame gaps.
+	// For sim-proxies the pre-resim value is cached and restored after resim so late-arriving authority inputs
+	// are still picked up via MergeData.
 	int32 LastInputFrameApplied = -1;
+
+	// Cached pre-resim value of LastInputFrameApplied for sim-proxies.
+	// Set on first resim frame, restored on first non-resim frame after resim ends.
+	TOptional<int32> SimProxyCachedLastInputFrame;
 
 	// Properties for dynamic scaling of buffered inputs
 	float InputBufferAverageMs = 90.0;

@@ -483,6 +483,11 @@ namespace Chaos
 		CHAOS_API virtual void ProcessPushedData_Internal(FPushPhysicsData& PushData) override;
 		CHAOS_API void DestroyPendingProxies_Internal();
 
+		/** Process callback lifecycle (add/remove) and SimCommands from a skipped frame's PushData.
+		 *  Skips dirty proxy processing and input assignment. Used during adaptive resim coalescing.
+		 *  Caller must set MTime to the correct value for the skipped frame before calling. */
+		void ProcessSkippedFramePushData_Internal(FPushPhysicsData& PushData, int32 SkippedFrame);
+
 		CHAOS_API virtual void ConditionalApplyRewind_Internal() override;
 
 		/** Check if we are resimming or not */
