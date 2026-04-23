@@ -56,9 +56,7 @@ void FPersonaAssetFamilyManager::RecordAssetOpened(const FAssetData& InAssetData
 		{
 			if(PinnedAssetFamily->IsAssetCompatible(InAssetData))
 			{
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				PinnedAssetFamily->RecordAssetOpened(InAssetData);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 	}
