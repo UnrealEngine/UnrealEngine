@@ -418,8 +418,8 @@ namespace UE::Mutable::Private
 		MaterialFromMeshSlotOp->SlotName = InNode->SlotName;
 		
 		FSkeletalMeshGenerationOptions SkeletalMeshOptions{InOptions.GenericOptions, nullptr};
-		FSkeletalMeshGenerationResult SkeletalMeshGenerationResult;
-		GenerateSkeletalMesh(SkeletalMeshGenerationResult, SkeletalMeshOptions, InNode->Mesh);
+		FSkeletalMeshObjectGenerationResult SkeletalMeshGenerationResult;
+		GenerateSkeletalMeshObject(SkeletalMeshGenerationResult, SkeletalMeshOptions, InNode->SkeletalMeshObject);
 		MaterialFromMeshSlotOp->SkeletalMesh = SkeletalMeshGenerationResult.SkeletalMeshOp;
 		
 		OutResult.op = MaterialFromMeshSlotOp;

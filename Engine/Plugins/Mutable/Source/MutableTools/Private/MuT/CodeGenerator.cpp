@@ -580,12 +580,24 @@ namespace UE::Mutable::Private
 	
 	void CodeGenerator::GenerateComponent_New(const FComponentGenerationOptions& Options, FGenericGenerationResult& Result, const NodeComponentNew* InNode)
 	{
-		FSkeletalMeshGenerationResult SkeletalMeshResult;
-		FSkeletalMeshGenerationOptions SkeletalMeshOptions(Options, InNode);
-		GenerateSkeletalMesh(SkeletalMeshResult, SkeletalMeshOptions, InNode->SkeletalMesh.get());
-
 		Ptr<ASTOpAddSkeletalMesh> AddSkeletalMeshOp = new ASTOpAddSkeletalMesh();
-		AddSkeletalMeshOp->SkeletalMesh = SkeletalMeshResult.SkeletalMeshOp;
+
+		if (InNode->SkeletalMesh)
+		{
+			FSkeletalMeshGenerationResult SkeletalMeshResult;
+			FSkeletalMeshGenerationOptions SkeletalMeshOptions(Options, InNode);
+			GenerateSkeletalMesh(SkeletalMeshResult, SkeletalMeshOptions, InNode->SkeletalMesh.get());
+		
+			AddSkeletalMeshOp->SkeletalMesh = SkeletalMeshResult.SkeletalMeshOp;
+		}
+		else if (InNode->SkeletalMeshObject)
+		{
+			FSkeletalMeshObjectGenerationResult SkeletalMeshResult;
+			FSkeletalMeshGenerationOptions SkeletalMeshOptions(Options, InNode);
+			GenerateSkeletalMeshObject(SkeletalMeshResult, SkeletalMeshOptions, InNode->SkeletalMeshObject.get());
+		
+			AddSkeletalMeshOp->SkeletalMesh = SkeletalMeshResult.SkeletalMeshOp;
+		}
 		
 		Ptr<ASTOp> LastInstOp = AddSkeletalMeshOp;
 

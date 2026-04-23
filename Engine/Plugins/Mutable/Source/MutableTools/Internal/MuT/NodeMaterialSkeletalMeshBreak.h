@@ -4,7 +4,7 @@
 
 #include "MuR/Ptr.h"
 #include "MuT/NodeMaterial.h"
-#include "MuT/NodeSkeletalMesh.h"
+#include "MuT/NodeSkeletalMeshObject.h"
 
 
 #define UE_API MUTABLETOOLS_API
@@ -20,7 +20,7 @@ namespace UE::Mutable::Private
 		FName SlotName;
 
 		/** The mesh to use as source for the material set in the slot with "SlotName" name. */
-		Ptr<NodeSkeletalMesh> Mesh;
+		Ptr<NodeSkeletalMeshObject> SkeletalMeshObject;
 		
 	public:
 
