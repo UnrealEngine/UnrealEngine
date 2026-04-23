@@ -11,6 +11,7 @@
 #include "Logging/LogMacros.h"
 #include "Textures/SlateIcon.h"
 #include "Styling/AppStyle.h"
+#include "Misc/ScopeExit.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowEdNode)
 
@@ -1028,6 +1029,8 @@ void UDataflowEdNode::PostEditUndo()
 	}
 
 	RegisterDelegateHandle();
+
+	ScheduleNodeInvalidation();
 }
 
 void UDataflowEdNode::PinDefaultValueChanged(UEdGraphPin* Pin)
@@ -1046,6 +1049,7 @@ void UDataflowEdNode::PinDefaultValueChanged(UEdGraphPin* Pin)
 				if (FProperty* Property = const_cast<FProperty*>(Input->GetProperty()))
 				{
 					bEditablePinReentranceGuard = true;
+					ON_SCOPE_EXIT{ bEditablePinReentranceGuard = false; };
 
 					const FName PropertyType = FDataflowConnection::GetTypeNameFromProperty(Property);
 					const FString PinStringValue = Pin->GetDefaultAsString();
@@ -1073,9 +1077,7 @@ void UDataflowEdNode::PinDefaultValueChanged(UEdGraphPin* Pin)
 							Property->CopyCompleteValue(TargetAddress, &PinStringValue);
 						}
 
-						bEditablePinReentranceGuard = false;
-
-						// we cannot invalidate the node right away becasue invalidation cause delegate to invalidate the pin 
+						// we cannot invalidate the node right away because invalidation cause delegate to invalidate the pin 
 						// we are already receiving a notification from causing ensure in the EdGraphPin code 
 						// so we schedule an invalidation for later 
 						ScheduleNodeInvalidation();
@@ -1222,38 +1224,36 @@ TArray<UE::Dataflow::FRenderingParameter> UDataflowEdNode::GetRenderParameters()
 void UDataflowEdNode::RegisterDelegateHandle()
 {
 #if WITH_EDITOR
-	if (TSharedPtr<FDataflowNode> DataflowNode = GetDataflowNode())
-	{
-		OnNodeInvalidatedDelegateHandle = DataflowNode->GetOnNodeInvalidatedDelegate().AddWeakLambda(this, [this](FDataflowNode* InDataflowNode)
+	ensure(!OnNodeInvalidatedDelegateHandle.IsValid());
+	OnNodeInvalidatedDelegateHandle = FDataflowNodeDelegates::OnNodeInvalidated.AddWeakLambda(this, [this](FDataflowNode& InDataflowNode)
+		{
+			if (IsInGameThread() || IsInSlateThread())
 			{
-				if (UEdGraph* EdGraph = GetGraph())
+				if (InDataflowNode.GetGuid() == GetDataflowNodeGuid())
 				{
-					if (IsInGameThread() || IsInSlateThread())
+					if (UEdGraph* EdGraph = GetGraph())
 					{
-						GetGraph()->NotifyNodeChanged(this);
+						EdGraph->NotifyNodeChanged(this);
 						if (UDataflow* DataflowAsset = UDataflow::GetDataflowAssetFromEdGraph(EdGraph))
 						{
-							if (InDataflowNode)
-							{
-								FDataflowAssetDelegates::OnNodeInvalidated.Broadcast(*DataflowAsset, *InDataflowNode);
-							}
+							FDataflowAssetDelegates::OnNodeInvalidated.Broadcast(*DataflowAsset, InDataflowNode);
 						}
 					}
 				}
-			});
-	}
+			}
+		});
 #endif
 }
 
 void UDataflowEdNode::UnRegisterDelegateHandle()
 {
-	if (TSharedPtr<FDataflowNode> DataflowNode = GetDataflowNode())
+#if WITH_EDITOR
+	if (OnNodeInvalidatedDelegateHandle.IsValid())
 	{
-		if (DataflowNode->GetOnNodeInvalidatedDelegate().IsBound() && OnNodeInvalidatedDelegateHandle.IsValid())
-		{
-			DataflowNode->GetOnNodeInvalidatedDelegate().Remove(OnNodeInvalidatedDelegateHandle);
-		}
+		FDataflowNodeDelegates::OnNodeInvalidated.Remove(OnNodeInvalidatedDelegateHandle);
+		OnNodeInvalidatedDelegateHandle.Reset();
 	}
+#endif
 }
 
 void UDataflowEdNode::SetDataflowNodeGuid(FGuid InGuid)
