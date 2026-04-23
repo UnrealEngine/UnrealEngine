@@ -88,6 +88,7 @@
 #include "PropertyEditorModule.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/KismetReinstanceUtilities.h"
+#include "BlueprintCompilationManager.h"
 #include "PackageHelperFunctions.h"
 #include "EditorLevelUtils.h"
 #include "DesktopPlatformModule.h"
@@ -3913,7 +3914,9 @@ namespace ObjectTools
 				// Replacing references inside already loaded objects could cause rendering issues, so globally detach all components from their scenes for now
 				FGlobalComponentRecreateRenderStateContext ReregisterContext;
 
-				// UserDefinedStructs (probably all SctiptStructs) should be replaced with the FallbackStruct
+				// UserDefinedStructs (probably all ScriptStructs) should be replaced with the FallbackStruct - but they must be reinstanced properly
+				// this is very similar to the "Reparent any direct children".. logic above, but for UScriptStruct instead of UClass.. Likely 
+				// we also need similar logic for UEnum
 				{
 					TArray<UObject*> UDStructToReplace;
 					for (int32 Iter = 0; Iter < ObjectsToReplace.Num(); )
@@ -3921,7 +3924,9 @@ namespace ObjectTools
 						if (UUserDefinedStruct* UDStruct = Cast<UUserDefinedStruct>(ObjectsToReplace[Iter]))
 						{
 							ObjectsToReplace.RemoveAtSwap(Iter);
+							
 							UDStructToReplace.Add(UDStruct);
+							FBlueprintCompilationManager::ReinstanceStruct(UDStruct);
 						}
 						else
 						{

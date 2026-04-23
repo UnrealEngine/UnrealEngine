@@ -57,6 +57,7 @@
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/UObjectArchetypeHelper.h"
+#include "UserDefinedStructureCompilerUtils.h"
 
 extern UNREALED_API UUnrealEdEngine* GUnrealEd;
 
@@ -3425,6 +3426,7 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 	}
 	
 	FBlueprintEditorUtils::PurgeNullGraphs(BP);
+	FBlueprintEditorUtils::RemoveInvalidStructureMemberVariableFromBlueprint(BP);
 
 	UBlueprintGeneratedClass* Ret = nullptr;
 	UBlueprintGeneratedClass* OriginalNewClass = CompilerContext.NewClass;
@@ -4428,6 +4430,11 @@ void FBlueprintCompilationManager::RegisterCompilerExtension(TSubclassOf<UBluepr
 {
 	Initialize();
 	BPCMImpl->RegisterCompilerExtension(BlueprintType, Extension);
+}
+
+void FBlueprintCompilationManager::ReinstanceStruct(UUserDefinedStruct* Struct)
+{
+	FUserDefinedStructureCompilerUtils::ReplaceStructWithTempDuplicateSafe(Struct);
 }
 
 #undef LOCTEXT_NAMESPACE
