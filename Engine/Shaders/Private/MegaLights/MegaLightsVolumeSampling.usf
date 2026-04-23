@@ -31,6 +31,8 @@ uint3 HistoryVolumeVisibleLightHashViewSizeInTiles;
 StructuredBuffer<uint> VolumeVisibleLightHashHistory;
 StructuredBuffer<uint> VolumeHiddenLightHashHistory;
 
+Buffer<float> LightPowerHistoryRatioBuffer;
+
 RWTexture3D<uint> RWVolumeLightSamples;
 RWTexture3D<uint> RWVolumeLightSampleRays;
 
@@ -56,7 +58,8 @@ void SampleLight(
 {
 	float3 L;
 	float3 LightScattering = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, ForwardLightIndex, LightData, VolumetricScatteringIntensity, IsUnifiedVolume > 0, L) * View.PreExposure;
-	float SampleWeight = Luminance(LightScattering);
+	float SampleLuminance = Luminance(LightScattering);
+	float SampleWeight = SampleLuminance;
 
 	SampleWeight *= SmoothFalloffMask(SampleWeight, VolumeMinSampleWeight);
 
@@ -64,6 +67,16 @@ void SampleLight(
 	if (bGuideByHistory && SampleWeight > 0.0 && PrevForwardLightIndex >= 0)
 	{
 		bWasVisibleInLastFrame = IsLightVisible(VisibleLightHash, PrevForwardLightIndex);
+
+		if (!bWasVisibleInLastFrame)
+		{
+			float LightPowerHistoryRatio = LightPowerHistoryRatioBuffer[ForwardLightIndex];
+			float PrevWeightEstimate = SampleLuminance * LightPowerHistoryRatio;
+
+			// Only mark light as visible if it wasn't sampled last frame due to falling below min weight.
+			// Otherwise, the light could be shadowed and we don't want to send more samples to hidden lights
+			bWasVisibleInLastFrame = PrevWeightEstimate < VolumeMinSampleWeight;
+		}
 	}
 
 	#if DEBUG_MODE
@@ -74,7 +87,7 @@ void SampleLight(
 		Print(DebugContext, LightSceneId, Select(LightSceneId == DebugLightId, FontSelected, FontValue), 10, 1);
 		Print(DebugContext, ForwardLightIndex, Select(LightSceneId == DebugLightId, FontSelected, FontValue), 10, 1);
 		Print(DebugContext, SampleWeight, Select(SampleWeight > 0.0, FontWhite, FontGrey));
-		Print(DebugContext, bWasVisibleInLastFrame ? 1u : 0u, Select(bWasVisibleInLastFrame, FontWhite, FontGrey));
+		Print(DebugContext, bWasVisibleInLastFrame ? 1u : 0u, Select(SampleWeight > 0.0 && bWasVisibleInLastFrame, FontWhite, FontGrey));
 
 		if ((DebugVisualizeLight != 0 && LightSceneId == DebugLightId) || DebugVisualizeLight == 2)
 		{

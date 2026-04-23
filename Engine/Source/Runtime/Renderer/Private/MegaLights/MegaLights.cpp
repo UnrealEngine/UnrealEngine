@@ -1819,6 +1819,18 @@ void FMegaLightsViewContext::SetupStageOne(
 	AccumulatedRGBALightingDataFormat = bReferenceMode ? PF_A32B32G32R32F : PF_FloatRGBA;
 	AccumulatedConfidenceDataFormat = bReferenceMode ? PF_R32_FLOAT : PF_R8;
 
+	FRDGBufferRef LightPowerHistoryRatioBuffer = View.ForwardLightingResources.LightPowerHistoryRatioBuffer;
+
+	bUseLightPowerDelta = MegaLights::UseLightPowerDelta(View) && LightPowerHistoryRatioBuffer && !bReferenceMode;
+
+	if (!LightPowerHistoryRatioBuffer)
+	{
+		LightPowerHistoryRatioBuffer = GSystemTextures.GetDefaultBuffer(GraphBuilder, GPixelFormats[MegaLights::GetLightPowerDataFormat()].BlockBytes);
+	}
+
+	MegaLightsParameters.LightPowerHistoryRatioBuffer = GraphBuilder.CreateSRV(LightPowerHistoryRatioBuffer, MegaLights::GetLightPowerDataFormat());
+	MegaLightsParameters.bUseLightPowerDelta = bUseLightPowerDelta ? 1 : 0;
+	
 	for (int32 i = 0; i < TVC_MAX; ++i)
 	{
 		TranslucencyVolumeResolvedLightingAmbient[i] = nullptr;

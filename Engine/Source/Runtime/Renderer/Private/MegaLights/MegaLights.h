@@ -80,6 +80,9 @@ namespace MegaLights
 
 	bool UseFrontLayerTranslucencyDirectLighting(const FViewInfo& View);
 
+	bool UseLightPowerDelta(const FViewInfo& View);
+	EPixelFormat GetLightPowerDataFormat();
+
 	bool IsHairStrandsEnabled(const FViewInfo& View);
 
 	bool IsMarkingVSMPages();
