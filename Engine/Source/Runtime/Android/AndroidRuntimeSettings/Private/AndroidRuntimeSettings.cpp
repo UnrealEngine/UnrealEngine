@@ -131,7 +131,7 @@ void UAndroidRuntimeSettings::HandleXRSupport()
 	if (bPackageForMetaQuest)
 	{
 		int32 SupportedDevicesTagIndex = ExtraApplicationSettings.Find("com.oculus.supportedDevices");
-		FString SupportedDevicesValue("quest2|questpro|quest3");
+		FString SupportedDevicesValue("quest2|questpro|quest3|quest3s");
 		int32 SupportedDevicesIndex = ExtraApplicationSettings.Find(SupportedDevicesValue);
 		// The supported devices tag is present but not up to date and does not contain all the currently supported devices.
 		bool bNeedtoUpdateDevices = (SupportedDevicesTagIndex != INDEX_NONE) && (SupportedDevicesIndex == INDEX_NONE);
