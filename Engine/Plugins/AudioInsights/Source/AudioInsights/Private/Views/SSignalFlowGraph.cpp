@@ -658,10 +658,11 @@ namespace UE::Audio::Insights
 
 		if (ListSource)
 		{
-			// Gather stats on the width of the graph
+			// Gather stats on the width of the graph using only real nodes.
+			// Dummy nodes are invisible and should not inflate the graph canvas size.
 			for (const TSharedPtr<ISignalFlowNode>& Node : *ListSource)
 			{
-				if (!Node.IsValid())
+				if (!Node.IsValid() || !Node->IsRealNode())
 				{
 					continue;
 				}
