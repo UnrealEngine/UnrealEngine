@@ -97,7 +97,7 @@ bool FPVStaticMeshImporterElement::ExecuteInternal(FPCGContext* InContext) const
 			TipVisualization.bShowAnchorPoints = false;
 			TipVisualization.bDrawPointAsMesh = false;
 			TipVisualization.bUsePivotAsPosition = false;
-			TipVisualization.AttributeToFilter = PVImportNames::TipVisualizationAttribute;
+			TipVisualization.AttributeToFilter = PVImportNames::TipVisualizationPositionAttribute;
 			TipVisualization.CustomGroupToFilter = PVImportNames::TipVisualizationGroup;
 			TipVisualization.VisualizationMode = EPVDebugValueVisualizationMode::Point;
 			TipVisualization.Color = FColor::Red;
