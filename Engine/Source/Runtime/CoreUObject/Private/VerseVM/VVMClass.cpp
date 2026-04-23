@@ -34,6 +34,7 @@
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMInstantiationContext.h"
 #include "VerseVM/VVMJson.h"
+#include "VerseVM/VVMGlobalProgram.h"
 #include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMNativeProcedure.h"
@@ -44,7 +45,9 @@
 #include "VerseVM/VVMTypeInitOrValidate.h"
 #include "VerseVM/VVMValuePrinting.h"
 #include "VerseVM/VVMVerse.h"
+#include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseFunction.h"
+#include "VerseVM/VVMVerseStruct.h"
 #include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
@@ -1419,6 +1422,7 @@ bool VClass::SubsumesImpl(FAllocationContext Context, VValue Value)
 	return false;
 }
 
+
 TSharedPtr<FJsonValue> VClass::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	VisitedObjects.Add(this, Verse::EVisitState::Visiting);
@@ -1457,6 +1461,41 @@ TSharedPtr<FJsonValue> VClass::ToJSONImpl(FRunningContext Context, EValueJSONFor
 			}
 
 			FString PropName = Format == EValueJSONFormat::Persona ? Entry.Name->AsString() : FString(Verse::Names::RemoveQualifier(Entry.Name->AsString()));
+
+			if (Format == EValueJSONFormat::Persona)
+			{
+				if (TSharedPtr<FJsonObject> FieldObject = EntryValue->AsObject())
+				{
+					UStruct* OwnerStruct = Class.GetUEType<UStruct>();
+					const VShape::VEntry* ShapeEntry = nullptr;
+
+					if (const UVerseClass* VerseClass = Cast<UVerseClass>(OwnerStruct))
+					{
+						if (VShape* Shape = UVerseClass::GetShape(Context, const_cast<UVerseClass*>(VerseClass)))
+						{
+							ShapeEntry = Shape->GetField(*Entry.Name);
+						}
+					}
+					else if (const UVerseStruct* VerseStruct = Cast<UVerseStruct>(OwnerStruct))
+					{
+						if (VShape* Shape = const_cast<UVerseStruct*>(VerseStruct)->Shape.Get(Context).DynamicCast<VShape>())
+						{
+							ShapeEntry = Shape->GetField(*Entry.Name);
+						}
+					}
+
+					if (ShapeEntry)
+					{
+						FProperty* Property = ShapeEntry->UProperty;
+						if (FVRestValueProperty* RestProp = CastField<FVRestValueProperty>(Property))
+						{
+							Property = RestProp->GetOrCreateLegacyProperty(Context);
+						}
+						Verse::Persona::InjectLLMDescription(OwnerStruct, Property, *FieldObject);
+					}
+				}
+			}
+
 			Properties->SetField(PropName, ::MoveTemp(EntryValue));
 			if (Entry.HasDefaultValueExpression())
 			{

@@ -4,6 +4,7 @@
 
 #include "Dom/JsonObject.h"
 
+#include "Dom/JsonObject.h"
 #include "VerseVM/VVMToJsonCallback.h"
 
 namespace Verse
@@ -46,6 +47,11 @@ constexpr TCHAR ValueString[] = TEXT("value");
 
 constexpr TCHAR SchemaString[] = TEXT("$schema");
 constexpr TCHAR SchemaLink[] = TEXT("https://ai.google.dev/api/caching#Schema");
+
+inline const FName LLMDescriptionAttributeName(TEXT("llm_description_attribute"));
+inline const FName LLMDescriptionFieldName(TEXT("Description"));
+
+COREUOBJECT_API void InjectLLMDescription(const UStruct* DeclaredIn, FProperty* Property, FJsonObject& FieldObject);
 } // namespace Persona
 
 enum class EValueJSONFormat
