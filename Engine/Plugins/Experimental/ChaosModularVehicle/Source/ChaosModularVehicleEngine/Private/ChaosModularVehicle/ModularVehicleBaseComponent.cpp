@@ -552,22 +552,28 @@ void UModularVehicleBaseComponent::CreateIndependentSimComponents(USceneComponen
 					{
 						if (FBodyInstance* BodyInstance = RootSKMComponent->Bodies[ArrayIndex])
 						{
-							if (BodyInstance->IsValidBodyInstance())
+							if (UBodySetup* BodySetup = BodyInstance->GetBodySetup())
 							{
-								if (UBodySetup* BodySetup = BodyInstance->GetBodySetup())
+								const FName BodyName = BodySetup->BoneName;
+
+								if (BodyName == BoneName)
 								{
-									const FName BodyName = BodySetup->BoneName;
-
-									if (BodyName == BoneName)
+									// Use the skeletal mesh bone transform rather than the physics body's
+									// current world transform. GetUnrealWorldTransform() can return a
+									// gravity-drifted position if physics has already ticked before BeginPlay,
+									// which differs between client and server. The bone transform from the
+									// SKM pose is driven by the reference skeleton and is identical on all roles.
+									const int32 BoneIndex = RootSKMComponent->GetBoneIndex(BoneName);
+									if (BoneIndex != INDEX_NONE)
 									{
-										ComponentTransform = BodyInstance->GetUnrealWorldTransform().GetRelativeTransform(RootComponentTransform);
-
-										BodyInstance->bSimulatePhysics = false;
-										RootSKMComponent->bBlendPhysics = false;
-
-										UE_LOGF(LogModularBase, Log, "  -> Found bone '%ls' in ROOT skeletal mesh '%ls'", *BoneName.ToString(), *RootSKMComponent->GetName());
-										break;
+										ComponentTransform = RootSKMComponent->GetBoneTransform(BoneIndex).GetRelativeTransform(RootComponentTransform);
 									}
+
+									BodyInstance->bSimulatePhysics = false;
+									RootSKMComponent->bBlendPhysics = false;
+
+									UE_LOGF(LogModularBase, Log, "  -> Found bone '%ls' in ROOT skeletal mesh '%ls'", *BoneName.ToString(), *RootSKMComponent->GetName());
+									break;
 								}
 							}
 						}
@@ -777,7 +783,7 @@ void UModularVehicleBaseComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// this only happens on the server - the client is setup from OnComponentAddedNativeEvent callback
+	// ClusterUnion paths only apply on the server - the client is setup from OnComponentAddedNativeEvent callback
 	const bool bHasAuthority = GetOwner()->HasAuthority();
 	if (bHasAuthority)
 	{
@@ -790,32 +796,33 @@ void UModularVehicleBaseComponent::BeginPlay()
 			// add components to cluster union
 			AddComponentsFromOwnedActor();
 		}
-		else
+	}
+
+	// Independent single skeletal mesh path runs on all net roles
+	if (!bAutoAddComponentsFromWorld && !ClusterUnionComponent)
+	{
+		if (VehicleSimulationPT)
 		{
-			if (VehicleSimulationPT)
+			if (AActor* Owner = GetOwner())
 			{
-				if (AActor* Owner = GetOwner())
+				if (USceneComponent* RootBodyComponent = Owner->GetRootComponent())
 				{
-					if (USceneComponent* RootBodyComponent = Owner->GetRootComponent())
+					if (UPrimitiveComponent* Prim = Cast<UPrimitiveComponent>(RootBodyComponent))
 					{
-						if (UPrimitiveComponent* Prim = Cast<UPrimitiveComponent>(RootBodyComponent))
+						if (FBodyInstance* BI = Prim->GetBodyInstance())
 						{
-							if (FBodyInstance* BI = Prim->GetBodyInstance())
-							{
-								// Get physics proxy from root body
-								IPhysicsProxyBase* Proxy = BI->GetPhysicsActorHandle();
-								CacheRootPhysicsObject(Proxy);
-							}
-
-							int ParentID = FindParentsLastSimComponent(RootBodyComponent);
-
-							Chaos::FSimTreeUpdates LatestTreeUpdates;
-							CreateIndependentSimComponents(RootBodyComponent, RootBodyComponent, ParentID, NextTransformIndex, LatestTreeUpdates);
-
-							Chaos::FSimTreeUpdates* NextTreeUpdates = nullptr;
-							NextTreeUpdates = &LatestTreeUpdates;
-							ActionTreeUpdates(NextTreeUpdates);
+							// Get physics proxy from root body
+							IPhysicsProxyBase* Proxy = BI->GetPhysicsActorHandle();
+							CacheRootPhysicsObject(Proxy);
 						}
+
+						int ParentID = FindParentsLastSimComponent(RootBodyComponent);
+
+						Chaos::FSimTreeUpdates LatestTreeUpdates;
+						CreateIndependentSimComponents(RootBodyComponent, RootBodyComponent, ParentID, NextTransformIndex, LatestTreeUpdates);
+
+						Chaos::FSimTreeUpdates* NextTreeUpdates = &LatestTreeUpdates;
+						ActionTreeUpdates(NextTreeUpdates);
 					}
 				}
 			}
