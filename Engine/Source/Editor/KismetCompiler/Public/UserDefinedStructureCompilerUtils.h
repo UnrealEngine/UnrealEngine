@@ -16,5 +16,7 @@ public:
 		UUserDefinedStruct* StructureToReinstance,
 		TFunctionRef<bool(FStructProperty* InStructProperty)> ShouldReplaceStructInStructProperty,
 		TFunctionRef<void(UStruct* InStruct)> PostReplace);
+
+	KISMETCOMPILER_API static void ReplaceStructWithTempDuplicateSafe(UUserDefinedStruct* Struct);
 };
 

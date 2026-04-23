@@ -1024,6 +1024,14 @@ void FKismetCompilerContext::ValidateVariableNames()
 		{
 			FName OldVarName = VarDesc.VarName;
 			FName NewVarName = OldVarName;
+			
+			if (VarDesc.VarType.PinCategory == UEdGraphSchema_K2::PC_Struct)
+			{
+				if(!IsValid(VarDesc.VarType.PinSubCategoryObject.Get()))
+				{
+					VarDesc.VarType.PinSubCategoryObject = GetFallbackStruct();
+				}
+			}
 
 			FString VarNameStr = OldVarName.ToString();
 			if (ParentBPNameValidator.IsValid() && (ParentBPNameValidator->IsValid(VarNameStr) != EValidatorResult::Ok))

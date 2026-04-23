@@ -2130,6 +2130,7 @@ UClass* FBlueprintCompileReinstancer::MoveCDOToNewClass(UClass* OwnerClass, cons
 			OwnedObject->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch | REN_NonTransactional);
 		}
 	}
+	const int32 PrevStructSize = OwnerClass->GetStructureSize();
 
 	UObject* OldCDO = OwnerClass->GetDefaultObject(false);
 	const FName ReinstanceName = MakeUniqueObjectName(GetTransientPackage(), OwnerClass->GetClass(), *(FString(TEXT("REINST_")) + *OwnerClass->GetName()));
@@ -2179,6 +2180,9 @@ UClass* FBlueprintCompileReinstancer::MoveCDOToNewClass(UClass* OwnerClass, cons
 
 	CopyOfOwnerClass->Bind();
 	CopyOfOwnerClass->StaticLink(true);
+	
+	const int32 NewStructSize = CopyOfOwnerClass->GetStructureSize();
+	ensure(PrevStructSize == NewStructSize);
 
 	// Mark this class as being an internal class to ease filtering when enumerating all BP classes. 
 	if (BPGDuplicatedClass)
