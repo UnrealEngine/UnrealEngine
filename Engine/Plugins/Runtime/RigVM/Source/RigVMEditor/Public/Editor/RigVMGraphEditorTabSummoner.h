@@ -32,6 +32,8 @@ public:
 	
 	virtual void OnTabBackgrounded(TSharedPtr<SDockTab> Tab) const override;
 
+	virtual void SaveState(TSharedPtr<SDockTab> Tab, TSharedPtr<FTabPayload> Payload) const override;
+
 	protected:
 	virtual TAttribute<FText> ConstructTabNameForObject(UEdGraph* DocumentID) const override
 	{
