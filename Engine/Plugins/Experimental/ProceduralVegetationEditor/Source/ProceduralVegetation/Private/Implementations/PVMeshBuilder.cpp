@@ -70,7 +70,9 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 	BranchFacade.RecomputeBranchChildren();
 
 	ApplyDaVinciRule(OutGeometryCollection, MeshBuilderParams);
+	ApplyBranchGenerationRamps(OutGeometryCollection, MeshBuilderParams);
 	ApplyMinRadius(OutGeometryCollection, MeshBuilderParams);
+	ApplyBranchGenerationScales(OutGeometryCollection, MeshBuilderParams);
 
 	AddPointsToSkeleton(OutGeometryCollection, MeshBuilderParams.SkeletonResolution);
 	ApplyNoiseToSkeleton(OutGeometryCollection, MeshBuilderParams);
@@ -1906,6 +1908,230 @@ void FPVMeshBuilder::ApplyDaVinciRule(FManagedArrayCollection& OutCollection, co
 				float DavinciPscale = FMath::GetRangePct(0.0f, MaxDavinciPscale,BudLateralMeristemAttr[PointIndex].Davinci);
 				DavinciPscale *= SeedPScaleAttr[PointIndex];
 				PointScaleAttr[PointIndex] = FMath::Lerp(PointScaleAttr[PointIndex], DavinciPscale * 100, Bias);
+			}
+		}
+	}
+}
+
+void FPVMeshBuilder::ApplyBranchGenerationRamps(FManagedArrayCollection& OutCollection, const FPVMeshBuilderParams& MeshBuilderParams)
+{
+	if (MeshBuilderParams.BranchGenerationRamps.IsEmpty())
+	{
+		return;
+	}
+
+	auto BranchPointsAttr          = PV::FBranchPointsAttribute::FindAttribute(OutCollection);
+	auto BranchHierarchyNumberAttr = PV::FBranchHierarchyNumberAttribute::FindAttribute(OutCollection);
+	auto BranchSourceBudNumberAttr = PV::FBranchSourceBudNumberAttribute::FindAttribute(OutCollection);
+	auto BranchChildrenAttr        = PV::FBranchChildrenAttribute::FindAttribute(OutCollection);
+	auto BranchNumberAttr          = PV::FBranchNumberAttribute::FindAttribute(OutCollection);
+	auto PointBudNumberAttr        = PV::FPointBudNumberAttribute::FindAttribute(OutCollection);
+	auto PointScaleAttr            = PV::FPointScaleAttribute::FindAttribute(OutCollection);
+
+	if (!ValidateAttributeCollection(BranchPointsAttr,
+		BranchHierarchyNumberAttr,
+		BranchSourceBudNumberAttr,
+		BranchChildrenAttr,
+		BranchNumberAttr,
+		PointBudNumberAttr,
+		PointScaleAttr))
+	{
+		return;
+	}
+
+	const int32 NumBranches = BranchPointsAttr.Num();
+	const int32 NumPoints   = PointScaleAttr.Num();
+	const int32 NumRamps    = MeshBuilderParams.BranchGenerationRamps.Num();
+
+	// BranchNumber (logical ID) -> branch array index
+	TMap<int32, int32> BranchNumberToIndex;
+	BranchNumberToIndex.Reserve(NumBranches);
+	for (int32 i = 0; i < NumBranches; ++i)
+	{
+		BranchNumberToIndex.Add(BranchNumberAttr[i], i);
+	}
+
+	// BudNumber -> branch indices of branches spawned by that bud
+	TMap<int32, TArray<int32>> BudToChildBranches;
+	for (int32 i = 0; i < NumBranches; ++i)
+	{
+		BudToChildBranches.FindOrAdd(BranchSourceBudNumberAttr[i]).Add(i);
+	}
+
+	// Working copy of pscale so we don't read back partially-written values mid-pass
+	TArray<float> PScaleArray;
+	PScaleArray.SetNum(NumPoints);
+	for (int32 i = 0; i < NumPoints; ++i)
+	{
+		PScaleArray[i] = PointScaleAttr[i];
+	}
+
+	// Track points that have already had a ramp applied across passes.
+	// Junction points are shared between the last point of a parent branch (gen N)
+	// and the first point of a child branch (gen N+1). Processing in ascending generation
+	// order and skipping already-seen points ensures each junction is remapped exactly
+	// once — by the parent pass that first encounters it.
+	TSet<int32> GlobalProcessedPoints;
+	GlobalProcessedPoints.Reserve(NumPoints);
+
+	for (int32 RampIdx = 0; RampIdx < NumRamps; ++RampIdx)
+	{
+		const int32 LookupGeneration = RampIdx + 1; // generations are 1-based
+		const bool  bIsLastRamp      = (RampIdx == NumRamps - 1);
+		const FRichCurve* RichCurve  = MeshBuilderParams.BranchGenerationRamps[RampIdx].Ramp.GetRichCurveConst();
+		if (!RichCurve)
+		{
+			continue;
+		}
+
+		// Collect generation points, skipping any already claimed by a lower-generation pass
+		TArray<int32> GenerationPoints;
+		for (int32 BranchIdx = 0; BranchIdx < NumBranches; ++BranchIdx)
+		{
+			const int32 BranchGen = BranchHierarchyNumberAttr[BranchIdx];
+			if (BranchGen == LookupGeneration || (bIsLastRamp && BranchGen > LookupGeneration))
+			{
+				for (const int32 Pt : BranchPointsAttr[BranchIdx])
+				{
+					if (!GlobalProcessedPoints.Contains(Pt))
+					{
+						GenerationPoints.Add(Pt);
+					}
+				}
+			}
+		}
+
+		if (GenerationPoints.IsEmpty())
+		{
+			continue;
+		}
+
+		// Register these points now so subsequent ramp passes skip them
+		GlobalProcessedPoints.Append(GenerationPoints);
+
+		// Find pscale range across this generation's (deduplicated) points
+		float MinPScale = TNumericLimits<float>::Max();
+		float MaxPScale = TNumericLimits<float>::Lowest();
+		for (const int32 Pt : GenerationPoints)
+		{
+			MinPScale = FMath::Min(MinPScale, PScaleArray[Pt]);
+			MaxPScale = FMath::Max(MaxPScale, PScaleArray[Pt]);
+		}
+
+		if (MaxPScale <= 0.0f || FMath::IsNearlyEqual(MinPScale, MaxPScale))
+		{
+			continue;
+		}
+
+		// Exclusion set: prevents child propagation from double-visiting points
+		// within a single ramp pass
+		TSet<int32> ExclusionSet(GenerationPoints);
+
+		for (const int32 GenPt : GenerationPoints)
+		{
+			const float BasePScale = PScaleArray[GenPt];
+			if (BasePScale <= 0.0f)
+			{
+				continue;
+			}
+
+			// Ramp lookup: normalize pscale within generation range → ramp → fraction of MaxPScale
+			const float RelativeT     = FMath::GetRangePct(MinPScale, MaxPScale, BasePScale);
+			const float RampVal       = RichCurve->Eval(FMath::Clamp(RelativeT, 0.0f, 1.0f));
+			const float AdjustedScale = RampVal * MaxPScale;
+			const float Ratio         = AdjustedScale / BasePScale;
+
+			PScaleArray[GenPt] = AdjustedScale;
+
+			// Find child branches originating at this point's bud, plus their sub-children
+			const int32 BudNum = PointBudNumberAttr[GenPt];
+			const TArray<int32>* DirectChildren = BudToChildBranches.Find(BudNum);
+			if (!DirectChildren)
+			{
+				continue;
+			}
+
+			TArray<int32> AllChildBranchIndices = *DirectChildren;
+			for (const int32 ChildBranchIdx : *DirectChildren)
+			{
+				for (const int32 SubChildBranchNumber : BranchChildrenAttr[ChildBranchIdx])
+				{
+					if (const int32* SubChildIdx = BranchNumberToIndex.Find(SubChildBranchNumber))
+					{
+						AllChildBranchIndices.Add(*SubChildIdx);
+					}
+				}
+			}
+
+			// Propagate the scale ratio to child points not yet touched by another ancestor
+			for (const int32 ChildBranchIdx : AllChildBranchIndices)
+			{
+				for (const int32 ChildPt : BranchPointsAttr[ChildBranchIdx])
+				{
+					bool bAlreadyInSet;
+					ExclusionSet.Add(ChildPt, &bAlreadyInSet);
+					if (!bAlreadyInSet)
+					{
+						PScaleArray[ChildPt] *= Ratio;
+					}
+				}
+			}
+		}
+	}
+
+	// Write adjusted scales back to the collection
+	for (int32 i = 0; i < NumPoints; ++i)
+	{
+		PointScaleAttr[i] = PScaleArray[i];
+	}
+}
+
+void FPVMeshBuilder::ApplyBranchGenerationScales(FManagedArrayCollection& OutCollection, const FPVMeshBuilderParams& MeshBuilderParams)
+{
+	if (MeshBuilderParams.BranchGenerationScales.IsEmpty())
+	{
+		return;
+	}
+
+	auto BranchPointsAttr          = PV::FBranchPointsAttribute::FindAttribute(OutCollection);
+	auto BranchHierarchyNumberAttr = PV::FBranchHierarchyNumberAttribute::FindAttribute(OutCollection);
+	auto PointScaleAttr            = PV::FPointScaleAttribute::FindAttribute(OutCollection);
+
+	if (!BranchPointsAttr.IsValid() || !BranchHierarchyNumberAttr.IsValid() || !PointScaleAttr.IsValid())
+	{
+		return;
+	}
+
+	const int32 NumBranches     = BranchPointsAttr.Num();
+	const int32 NumScaleEntries = MeshBuilderParams.BranchGenerationScales.Num();
+
+	// Sort by ascending generation so parent branches claim shared junction points first.
+	// A junction point is the last point of a gen-N branch AND the first point of a gen-N+1
+	// branch. Visiting gen-N first ensures it is scaled exactly once by the parent's factor.
+	TArray<int32> SortedBranchIndices;
+	SortedBranchIndices.Reserve(NumBranches);
+	for (int32 i = 0; i < NumBranches; ++i) { SortedBranchIndices.Add(i); }
+	SortedBranchIndices.Sort([&BranchHierarchyNumberAttr](int32 A, int32 B)
+	{
+		return BranchHierarchyNumberAttr[A] < BranchHierarchyNumberAttr[B];
+	});
+
+	TSet<int32> ProcessedPoints;
+	ProcessedPoints.Reserve(PointScaleAttr.Num());
+
+	for (const int32 BranchIdx : SortedBranchIndices)
+	{
+		const int32 BranchGen   = BranchHierarchyNumberAttr[BranchIdx];
+		const int32 EntryIdx    = FMath::Clamp(BranchGen - 1, 0, NumScaleEntries - 1);
+		const float ScaleFactor = MeshBuilderParams.BranchGenerationScales[EntryIdx].Scale;
+
+		for (const int32 Pt : BranchPointsAttr[BranchIdx])
+		{
+			bool bAlreadyProcessed;
+			ProcessedPoints.Add(Pt, &bAlreadyProcessed);
+			if (!bAlreadyProcessed)
+			{
+				PointScaleAttr[Pt] *= ScaleFactor;
 			}
 		}
 	}
