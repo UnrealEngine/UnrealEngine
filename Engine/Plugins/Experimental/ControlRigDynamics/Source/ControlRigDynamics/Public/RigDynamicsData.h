@@ -8,17 +8,17 @@
 
 #define UE_API CONTROLRIGDYNAMICS_API
 
-constexpr float RigDynamicsDefaultColliderSize = 10.0f;
+constexpr float RigDynamicsDefaultShapeSize = 10.0f;
 
 //======================================================================================================================
 USTRUCT(BlueprintType)
-struct FRigDynamicsColliderBox
+struct FRigDynamicsShapeBox
 {
 	GENERATED_BODY()
 
-	FRigDynamicsColliderBox() {}
+	FRigDynamicsShapeBox() {}
 
-	FRigDynamicsColliderBox(const FName InName, const FTransform& InTM, const FVector& InExtents)
+	FRigDynamicsShapeBox(const FName InName, const FTransform& InTM, const FVector& InExtents)
 		: Name(InName), TM(InTM), Extents(InExtents) {}
 
 	// Shape name is optional/only used for identification
@@ -31,18 +31,18 @@ struct FRigDynamicsColliderBox
 
 	// These are the full extents of the box in each axis
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Shape, meta = (ClampMin = "0.0", Units = "Centimeters"))
-	FVector Extents = FVector::OneVector * RigDynamicsDefaultColliderSize;
+	FVector Extents = FVector::OneVector * RigDynamicsDefaultShapeSize;
 };
 
 //======================================================================================================================
 USTRUCT(BlueprintType)
-struct FRigDynamicsColliderCapsule
+struct FRigDynamicsShapeCapsule
 {
 	GENERATED_BODY()
 
-	FRigDynamicsColliderCapsule() {}
+	FRigDynamicsShapeCapsule() {}
 
-	FRigDynamicsColliderCapsule(const FName InName, const FTransform& InTM, const float InRadius, const float InLength)
+	FRigDynamicsShapeCapsule(const FName InName, const FTransform& InTM, const float InRadius, const float InLength)
 		: Name(InName), TM(InTM), Radius(InRadius), Length(InLength) {}
 
 	// Shape name is optional/only used for identification
@@ -56,22 +56,22 @@ struct FRigDynamicsColliderCapsule
 
 	// Capsule radius
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Shape, meta = (ClampMin = "0.0", Units = "Centimeters"))
-	float Radius = RigDynamicsDefaultColliderSize;
+	float Radius = RigDynamicsDefaultShapeSize;
 
 	// This is the length of the core part of the capsule. The total length will be Length + 2 * Radius
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Shape, meta = (ClampMin = "0.0", Units = "Centimeters"))
-	float Length = RigDynamicsDefaultColliderSize;
+	float Length = RigDynamicsDefaultShapeSize;
 };
 
 //======================================================================================================================
 USTRUCT(BlueprintType)
-struct FRigDynamicsColliderPlane
+struct FRigDynamicsShapePlane
 {
 	GENERATED_BODY()
 
-	FRigDynamicsColliderPlane() {}
+	FRigDynamicsShapePlane() {}
 
-	FRigDynamicsColliderPlane(const FName InName, const FTransform& InTM, const FVector2D& InExtents)
+	FRigDynamicsShapePlane(const FName InName, const FTransform& InTM, const FVector2D& InExtents)
 		: Name(InName), TM(InTM), Extents(InExtents) {}
 
 	// Shape name is optional/only used for identification
@@ -84,23 +84,23 @@ struct FRigDynamicsColliderPlane
 
 	// Extents of the plane
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Shape, meta = (ClampMin = "0.0", Units = "Centimeters"))
-	FVector2D Extents = FVector2D(RigDynamicsDefaultColliderSize * 10.0f);
+	FVector2D Extents = FVector2D(RigDynamicsDefaultShapeSize * 10.0f);
 };
 
 //======================================================================================================================
 USTRUCT(BlueprintType)
-struct FRigDynamicsColliderCollection
+struct FRigDynamicsShapeCollection
 {
 	GENERATED_BODY()
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Shapes)
-	TArray<FRigDynamicsColliderBox> Boxes;
+	TArray<FRigDynamicsShapeBox> Boxes;
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Shapes)
-	TArray<FRigDynamicsColliderCapsule> Capsules;
+	TArray<FRigDynamicsShapeCapsule> Capsules;
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Shapes)
-	TArray<FRigDynamicsColliderPlane> Planes;
+	TArray<FRigDynamicsShapePlane> Planes;
 
 	bool IsEmpty() const { return Boxes.IsEmpty() && Capsules.IsEmpty() && Planes.IsEmpty(); }
 	int32 NumShapes() const { return Boxes.Num() + Capsules.Num() + Planes.Num(); }
@@ -144,7 +144,7 @@ struct FRigDynamicsSolverSettings
 
 	// The collider shapes defined in the collision space - e.g. for representing a ground etc
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings, meta = (ShowOnlyInnerProperties))
-	FRigDynamicsColliderCollection Colliders;
+	FRigDynamicsShapeCollection Colliders;
 
 	// Gravity in world space. This can be scaled by each particle.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings)
@@ -365,6 +365,9 @@ struct FRigDynamicsVisualizationSettings
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization)
 	bool bShowColliders = true;
 
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization)
+	bool bShowConfiners = true;
+
 	// Show the auto-generated skeletal distance constraints between each particle and its parent.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization)
 	bool bShowSkeletalConstraints = false;
@@ -393,9 +396,9 @@ UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsVisualizationSettings& Da
 UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationSpaceSettings& Data);
 UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationDragSettings& Data);
 UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsSolverSettings& Data);
-UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsColliderCollection& Data);
-UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsColliderPlane& Data);
-UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsColliderCapsule& Data);
-UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsColliderBox& Data);
+UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsShapeCollection& Data);
+UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsShapePlane& Data);
+UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsShapeCapsule& Data);
+UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsShapeBox& Data);
 
 #undef UE_API

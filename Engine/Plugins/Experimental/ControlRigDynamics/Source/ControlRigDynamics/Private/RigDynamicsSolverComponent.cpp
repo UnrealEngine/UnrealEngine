@@ -27,6 +27,10 @@ void FRigDynamicsSolverComponent::Serialize(FArchive& Ar)
 	{
 		Ar << DragSettings;
 	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::Confiners)
+	{
+		Ar << Confiners;
+	}
 }
 
 //======================================================================================================================

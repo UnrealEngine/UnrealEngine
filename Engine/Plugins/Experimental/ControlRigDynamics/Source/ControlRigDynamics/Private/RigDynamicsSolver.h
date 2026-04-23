@@ -99,6 +99,13 @@ private:
 		const FRigDynamicsSolverComponent& SolverComponent,
 		const FRigDynamicsSimulationSpaceState& SpaceState);
 
+	// Mirrors InstantiateColliders for confiners. Must run before InstantiateParticles so that
+	// particles can resolve their Confiners keys into simulation-state indices.
+	void InstantiateConfiners(
+		const URigHierarchy& Hierarchy,
+		const FRigDynamicsSolverComponent& SolverComponent,
+		const FRigDynamicsSimulationSpaceState& SpaceState);
+
 	void InstantiateParticles(
 		const URigHierarchy& Hierarchy,
 		const FRigDynamicsSolverComponent& SolverComponent,
@@ -185,6 +192,7 @@ private:
 	TArray<FCachedRigComponent>  HardDistanceConstraintOwnerComponents;
 	TArray<FCachedRigComponent>  SoftDistanceConstraintOwnerComponents;
 	TArray<FCachedRigComponent>  ColliderOwnerComponents;
+	TArray<FCachedRigComponent>  ConfinerOwnerComponents;
 	TArray<FCachedRigComponent>  ConeLimitOwnerComponents;
 
 	// Index into SimulationState.Colliders for the solver-level collider, or INDEX_NONE if none

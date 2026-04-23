@@ -5,7 +5,7 @@
 #include "RigDynamicsObjectVersion.h"
 
 //======================================================================================================================
-FArchive& operator <<(FArchive& Ar, FRigDynamicsColliderBox& Data)
+FArchive& operator <<(FArchive& Ar, FRigDynamicsShapeBox& Data)
 {
 	Ar << Data.Name;
 	Ar << Data.TM;
@@ -14,7 +14,7 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsColliderBox& Data)
 }
 
 //======================================================================================================================
-FArchive& operator <<(FArchive& Ar, FRigDynamicsColliderCapsule& Data)
+FArchive& operator <<(FArchive& Ar, FRigDynamicsShapeCapsule& Data)
 {
 	Ar << Data.Name;
 	Ar << Data.TM;
@@ -24,7 +24,7 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsColliderCapsule& Data)
 }
 
 //======================================================================================================================
-FArchive& operator <<(FArchive& Ar, FRigDynamicsColliderPlane& Data)
+FArchive& operator <<(FArchive& Ar, FRigDynamicsShapePlane& Data)
 {
 	Ar << Data.Name;
 	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::PlaneDefinition)
@@ -45,7 +45,7 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsColliderPlane& Data)
 }
 
 //======================================================================================================================
-FArchive& operator <<(FArchive& Ar, FRigDynamicsColliderCollection& Data)
+FArchive& operator <<(FArchive& Ar, FRigDynamicsShapeCollection& Data)
 {
 	Ar << Data.Boxes;
 	Ar << Data.Capsules;
@@ -150,6 +150,10 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsVisualizationSettings& Data)
 	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::AngleLimitVisualization)
 	{
 		Ar << Data.bShowAngleLimits;
+	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::Confiners)
+	{
+		Ar << Data.bShowConfiners;
 	}
 	return Ar;
 }

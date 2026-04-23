@@ -33,6 +33,7 @@ struct FRigDynamicsObjectVersion
 		CollideWithColliders,
 		ParticleDrag,
 		DragSettings,
+		Confiners,
 
 		// -----<new versions can be added above this line>-----
 		VersionPlusOne,

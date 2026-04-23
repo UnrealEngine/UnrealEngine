@@ -5,6 +5,7 @@
 #include "RigDynamicsParticleComponent.h"
 #include "RigDynamicsSolverComponent.h"
 #include "RigDynamicsColliderComponent.h"
+#include "RigDynamicsConfinerComponent.h"
 #include "RigDynamicsConstraintComponent.h"
 #include "RigDynamicsConeLimitComponent.h"
 
@@ -68,6 +69,26 @@ inline const FRigDynamicsColliderComponent* GetCollider(
 	const URigHierarchy& Hierarchy, FCachedRigComponent& CachedComponent)
 {
 	return Cast<FRigDynamicsColliderComponent>(CachedComponent.GetComponent(&Hierarchy));
+}
+
+//======================================================================================================================
+inline FRigDynamicsConfinerComponent* GetConfiner(URigHierarchy& Hierarchy, const FRigComponentKey& Key)
+{
+	return Cast<FRigDynamicsConfinerComponent>(Hierarchy.FindComponent(Key));
+}
+
+//======================================================================================================================
+inline const FRigDynamicsConfinerComponent* GetConfiner(const URigHierarchy& Hierarchy, const FRigComponentKey& Key)
+{
+	return Cast<FRigDynamicsConfinerComponent>(Hierarchy.FindComponent(Key));
+}
+
+//======================================================================================================================
+// Updates the cache if necessary and then returns the component
+inline const FRigDynamicsConfinerComponent* GetConfiner(
+	const URigHierarchy& Hierarchy, FCachedRigComponent& CachedComponent)
+{
+	return Cast<FRigDynamicsConfinerComponent>(CachedComponent.GetComponent(&Hierarchy));
 }
 
 //======================================================================================================================

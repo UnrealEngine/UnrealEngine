@@ -88,6 +88,10 @@ struct FRigDynamicsParticleProperties
 	// A list of other particles we should collide with
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics)
 	TArray<FRigComponentKey> CollisionParticles;
+
+	// A list of confiners that will keep this particle inside their shapes (opt-in).
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics)
+	TArray<FRigComponentKey> Confiners;
 };
 
 //======================================================================================================================
