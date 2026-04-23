@@ -34,7 +34,7 @@ void UOutlinerFolderLabelWidgetFactory::RegisterWidgetConstructors(UE::Editor::D
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FOutlinerFolderLabelWidgetConstructor>(
 		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", NAME_None).GeneratePurposeID()),
-		TColumn<FTypedElementLabelColumn>() && TColumn<FFolderTag>());
+		TColumn<FTypedElementLabelColumn>() && TColumn<FFolderTag>() && TColumn<FFolderCompatibilityColumn>());
 }
 
 FOutlinerFolderLabelWidgetConstructor::FOutlinerFolderLabelWidgetConstructor()
