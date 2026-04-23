@@ -15,6 +15,7 @@
 #include "EdMode.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Serialization/ArchiveReplaceObjectAndStructPropertyRef.h"
 #include "StructUtils/PropertyBag.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "GameFramework/Actor.h"
@@ -44,6 +45,7 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Package.h"
+#include "UObject/ReferencerFinder.h"
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
@@ -704,6 +706,51 @@ void FUserDefinedStructureCompilerUtils::ReplaceStructWithTempDuplicateByPredica
 
 		// as property owners are re-created, the duplicated struct will be GCed
 		DuplicatedStruct->RemoveFromRoot();
+	}
+}
+
+void FUserDefinedStructureCompilerUtils::ReplaceStructWithTempDuplicateSafe(UUserDefinedStruct* Struct)
+{
+	if (!Struct)
+	{
+		return;
+	}
+	
+	UUserDefinedStruct* DuplicatedStruct = FUserDefinedStructureCompilerInner::CreateDuplicate(Struct);
+	DuplicatedStruct->AddToRoot();
+	ON_SCOPE_EXIT
+	{
+		DuplicatedStruct->RemoveFromRoot();
+	};
+
+	TSet<UStruct*> StructsToRegenerateReferencesFor;
+	for (TAllFieldsIterator<FStructProperty> FieldIt(RF_NoFlags); FieldIt; ++FieldIt)
+	{
+		FStructProperty* StructProperty = *FieldIt;
+		if (StructProperty && Struct == StructProperty->Struct)
+		{
+			StructProperty->Struct = DuplicatedStruct;
+			StructsToRegenerateReferencesFor.Add(StructProperty->GetOwnerStruct());
+		}
+	}
+
+	// all references to Struct must now be replaced with DuplicatedStruct - a safe clone - this should include Instanced Structs and property bags:
+	TArray<UObject*> ReferencedObjects;
+	ReferencedObjects.Add(Struct);
+	TArray<UObject *> Targets;
+	TSet<UObject*> IgnoredObjects;
+	IgnoredObjects.Add(Struct);
+	Targets = FReferencerFinder::GetAllReferencers(ReferencedObjects, &IgnoredObjects);
+	TMap<UObject*, UObject*> OldToNew;
+	OldToNew.Add(Struct, DuplicatedStruct);
+	for(UObject* Target : Targets)
+	{
+		FArchiveReplaceObjectAndStructPropertyRef<UObject> ReplaceAr(Target, OldToNew);
+	}
+
+	for (UStruct* DirtyStruct : StructsToRegenerateReferencesFor)
+	{
+		DirtyStruct->CollectBytecodeAndPropertyReferencedObjects();
 	}
 }
 

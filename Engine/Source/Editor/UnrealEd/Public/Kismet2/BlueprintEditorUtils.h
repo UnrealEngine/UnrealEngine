@@ -1503,6 +1503,9 @@ public:
 	/** Makes sure that all NULL graph references are removed from SubGraphs and top-level graph arrays */
 	static UNREALED_API void PurgeNullGraphs(UBlueprint* Blueprint);
 
+	/** Removes all invalid structure members from the blueprint - e.g. because they were deleted */
+	static UNREALED_API void RemoveInvalidStructureMemberVariableFromBlueprint(UBlueprint* Blueprint);
+
 	/** Handle old AnimBlueprints (state machines in the wrong position, transition graphs with the wrong schema, etc...) */
 	static UNREALED_API void UpdateOutOfDateAnimBlueprints(UBlueprint* Blueprint);
 
