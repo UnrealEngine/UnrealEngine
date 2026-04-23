@@ -1195,6 +1195,10 @@ int32 UResavePackagesCommandlet::Main( const FString& Params )
 	// Ensure source control is initialized and shut down properly
 	FScopedSourceControl SourceControl;
 
+	// We load the User Asset Tags Editor module to ensure UPackage::OnMetaDataTransferRequestedDelegate is caught and handled for User Asset Tags
+	// By default FMetaData gets thrown out, the callback re-adds it to the new package.
+	FModuleManager::Get().LoadModule(TEXT("UserAssetTagsEditor"));
+	
 	// strip editor only content
 	bStripEditorOnlyContent = Switches.Contains(TEXT("STRIPEDITORONLY"));
 	// skip the assert when a package can not be opened
