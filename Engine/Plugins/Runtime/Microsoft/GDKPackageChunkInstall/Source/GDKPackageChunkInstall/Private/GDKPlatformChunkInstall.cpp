@@ -33,6 +33,12 @@ static FAutoConsoleVariableRef CVarChunkInstallTerminateGameOnExternalFeatureRem
 	GGDKChunkInstallTerminateGameOnExternalFeatureRemoval,
 	TEXT("Whether to terminate the game if the user removes a Feature via the 'Manage Game & Add-Ins' UI")); // note: on Windows we should receive WM_CLOSE when a Feature is removed already
 
+static bool GGDKChunkInstallEnableCancellation = true;
+static FAutoConsoleVariableRef CVarChunkInstallEnableCancellation(
+	TEXT("GDK.ChunkInstall.EnableCancellation"),
+	GGDKChunkInstallEnableCancellation,
+	TEXT("Whether cancellation of in-progress chunk downloads is enabled. When cancelled, any partially downloaded chunk data will be uninstalled."));
+
 
 // chunk numbering is off by 2 to account for the registration chunk and binary chunk
 static const int ChunkIDOffset = 2;
@@ -779,6 +785,48 @@ bool FGDKPlatformChunkInstall::PrioritizeNamedChunk(const FName NamedChunk, EChu
 }
 
 
+bool FGDKPlatformChunkInstall::CancelNamedChunksInstall(const TArrayView<const FName>& NamedChunks)
+{
+#if WITH_CHUNKINSTALL_ASYNC_INIT
+	checkf(bIsInitialized, TEXT("wait for AsyncInit first"));
+#endif
+
+	// early out
+	if (!bIsPackaged || NamedChunks.Num() == 0)
+	{
+		return false;
+	}
+
+	if (!GGDKChunkInstallEnableCancellation)
+	{
+		UE_LOGF(LogChunkInstaller, Log, "CancelNamedChunksInstall: cancellation is disabled");
+		return false;
+	}
+
+	// Only cancel chunks that are not yet installed because the content would be uninstalled
+	TArray<FName> ChunksToCancel;
+	for (FName NamedChunk : NamedChunks)
+	{
+		const FChunkMonitor* ChunkMonitor = FindChunkMonitor(NamedChunk);
+		if (ChunkMonitor == nullptr)
+		{
+			UE_LOGF(LogChunkInstaller, Error, "cannot cancel unknown named chunk: %ls", *NamedChunk.ToString());
+		}
+		else if (ChunkMonitor->bInstalled)
+		{
+			UE_LOGF(LogChunkInstaller, Log, "skipping cancel of already installed named chunk: %ls", *NamedChunk.ToString());
+		}
+		else
+		{
+			UE_LOGF(LogChunkInstaller, Log, "cancelling named chunk install: %ls", *NamedChunk.ToString());
+			ChunksToCancel.Add(NamedChunk);
+		}
+	}
+
+	return ChunksToCancel.Num() > 0 && UninstallNamedChunks(MakeArrayView(ChunksToCancel));
+}
+
+
 bool FGDKPlatformChunkInstall::IsNamedChunkInProgress(const FName NamedChunk)
 {
 	FChunkMonitor* ChunkMonitor = FindChunkMonitor(NamedChunk);
@@ -941,8 +989,8 @@ bool FGDKPlatformChunkInstall::Tick( float DeltaSeconds )
 		for (FName NamedChunk : PendingUninstallChunks)
 		{
 			const FChunkMonitor* ChunkMonitor = FindChunkMonitor(NamedChunk);
-			if (ensure(ChunkMonitor) && !ChunkMonitor->bInstalled)
-			{		
+			if (ensure(ChunkMonitor) && !ChunkMonitor->bInstalled && !IsNamedChunkInProgress(NamedChunk))
+			{
 				UE_LOGF(LogChunkInstaller, Log, "Named chunk %ls is already uninstalled", *NamedChunk.ToString() );
 				DoNamedChunkCompleteCallbacks(NamedChunk, EChunkLocation::NotAvailable, true);
 			}
@@ -953,6 +1001,7 @@ bool FGDKPlatformChunkInstall::Tick( float DeltaSeconds )
 			}
 			else
 			{
+				UE_CLOGF(IsNamedChunkInProgress(NamedChunk), LogChunkInstaller, Log, "Named chunk %ls in progress and will be cancelled", *NamedChunk.ToString() );
 				ChunksToUninstall.Add(NamedChunk);
 			}
 		}
@@ -1012,11 +1061,12 @@ bool FGDKPlatformChunkInstall::InstallNamedChunks(const TArrayView<const FName>&
 		}
 		else if (NamedChunkMonitors.Contains(NamedChunk))
 		{
+			UE_LOGF(LogChunkInstaller, Error, "installing named chunk: %ls", *NamedChunk.ToString());
 			RequestedChunks.Add(NamedChunk);
 		}
 		else
 		{
-			UE_LOGF(LogChunkInstaller, Error, "unknown named chunk: %ls", *NamedChunk.ToString());
+			UE_LOGF(LogChunkInstaller, Error, "cannot install unknown named chunk: %ls", *NamedChunk.ToString());
 			DoNamedChunkCompleteCallbacks(NamedChunk, EChunkLocation::DoesNotExist, false);
 		}
 	}
@@ -1062,11 +1112,12 @@ bool FGDKPlatformChunkInstall::UninstallNamedChunks(const TArrayView<const FName
 		}
 		else if (NamedChunkMonitors.Contains(NamedChunk))
 		{
+			UE_LOGF(LogChunkInstaller, Error, "uninstalling named chunk: %ls", *NamedChunk.ToString());
 			RequestedChunks.Add(NamedChunk);
 		}
 		else
 		{
-			UE_LOGF(LogChunkInstaller, Error, "unknown named chunk: %ls", *NamedChunk.ToString());
+			UE_LOGF(LogChunkInstaller, Error, "cannot uninstall unknown named chunk: %ls", *NamedChunk.ToString());
 			DoNamedChunkCompleteCallbacks(NamedChunk, EChunkLocation::DoesNotExist, false);
 		}
 	}
