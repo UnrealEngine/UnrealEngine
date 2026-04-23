@@ -760,9 +760,11 @@ namespace UE::Audio::Insights
 		FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, CommandList);
 
 #if WITH_EDITOR
-		const bool bHasSelectedItem = FilteredEntriesListView.IsValid() && (FilteredEntriesListView->GetSelectedItems().Num() > 0);
+		const bool bHasSelectedAsset = FilteredEntriesListView.IsValid()
+			&& (FilteredEntriesListView->GetSelectedItems().Num() > 0)
+			&& !GetSelectedEditableAssets().IsEmpty();
 
-		if (bHasSelectedItem)
+		if (bHasSelectedAsset)
 		{
 			const FAudioEventLogEditorCommands& Commands = FAudioEventLogEditorCommands::Get();
 
