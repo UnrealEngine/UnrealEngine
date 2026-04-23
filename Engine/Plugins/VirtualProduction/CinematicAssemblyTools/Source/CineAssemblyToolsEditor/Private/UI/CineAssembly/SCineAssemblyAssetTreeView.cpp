@@ -759,54 +759,67 @@ TSharedRef<ITableRow> SCineAssemblyAssetTreeView::OnGenerateTreeRow(TSharedPtr<I
 		.OnDragDetected(this, &SCineAssemblyAssetTreeView::OnTreeRowDragDetected)
 		.Content()
 		[
-			SNew(SHorizontalBox)
-
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+			SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("NoBorder"))
+				.Padding(0.0f)
+				.ToolTipText(this, &SCineAssemblyAssetTreeView::GetTreeItemTooltipText, TreeItem)
 				[
-					Icon.ToSharedRef()
-				]
 
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(0.0f, 0.0f, 8.0f, 0.0f)
-				[
-					SAssignNew(TreeItem->NameWidget, SNamingTokensEditableTextBox)
-						.SupportInlineEdit(true)
-						.ShouldEvaluateTokens(bShouldEvaluateTokens)
-						.Contexts({ TreeItem->NamingTokenContext.Get() })
-						.FilterArgs(FilterArgs)
-						.EvaluationFrequency(1.0f)
-						.TextBoxPadding(FMargin(4, 2, 0, 2))
-						.IsReadOnly(bIsReadOnly || TreeItem->IsReadOnly())
-						.DisplayTokenIcon(false)
-						.DisplayBorderImage(false)
-						.DisplayErrorMessage(!TreeItem->IsReadOnly())
-						.Text(this, &SCineAssemblyAssetTreeView::GetTreeItemDisplayName, TreeItem)
-						.OnTextCommitted(this, &SCineAssemblyAssetTreeView::OnTreeItemTextCommitted, TreeItem)
-						.OnValidateTokenizedText(this, &SCineAssemblyAssetTreeView::OnValidateTreeItemName, TreeItem)
-						.OnTokenizedTextEvaluated(this, &SCineAssemblyAssetTreeView::OnTreeItemTextResolved, TreeItem)
-				]
+					SNew(SHorizontalBox)
 
-			+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock)
-						.Text(this, &SCineAssemblyAssetTreeView::GetTreeItemHintText, TreeItem)
-						.Font(FCoreStyle::GetDefaultFontStyle("Italic", 10))
-						.ColorAndOpacity(FSlateColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.3f)))
-				]
+					+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+						[
+							Icon.ToSharedRef()
+						]
 
-			+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
-				[
-					MakeMetadataLinkButton(TreeItem)
+					+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(0.0f, 0.0f, 8.0f, 0.0f)
+						[
+							SAssignNew(TreeItem->NameWidget, SNamingTokensEditableTextBox)
+								.SupportInlineEdit(true)
+								.ShouldEvaluateTokens(bShouldEvaluateTokens)
+								.Contexts({ TreeItem->NamingTokenContext.Get() })
+								.FilterArgs(FilterArgs)
+								.EvaluationFrequency(1.0f)
+								.TextBoxPadding(FMargin(4, 2, 0, 2))
+								.IsReadOnly(bIsReadOnly || TreeItem->IsReadOnly())
+								.DisplayTokenIcon(false)
+								.DisplayBorderImage(false)
+								.DisplayErrorMessage(!TreeItem->IsReadOnly())
+								.Text(this, &SCineAssemblyAssetTreeView::GetTreeItemDisplayName, TreeItem)
+								.OnTextCommitted(this, &SCineAssemblyAssetTreeView::OnTreeItemTextCommitted, TreeItem)
+								.OnValidateTokenizedText(this, &SCineAssemblyAssetTreeView::OnValidateTreeItemName, TreeItem)
+								.OnTokenizedTextEvaluated(this, &SCineAssemblyAssetTreeView::OnTreeItemTextResolved, TreeItem)
+						]
+
+					+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+								.Text(this, &SCineAssemblyAssetTreeView::GetTreeItemLabelText, TreeItem)
+								.Font(FCoreStyle::GetDefaultFontStyle("Italic", 10))
+								.ColorAndOpacity(FSlateColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.3f)))
+						]
+
+					+ SHorizontalBox::Slot()
+						.FillWidth(1.0f)
+						[
+							SNullWidget::NullWidget
+						]
+
+					+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+						[
+							MakeMetadataLinkButton(TreeItem)
+						]
 				]
 		];
 }
@@ -874,30 +887,77 @@ FText SCineAssemblyAssetTreeView::GetTreeItemDisplayName(TSharedPtr<ICineAssembl
 	}
 }
 
-FText SCineAssemblyAssetTreeView::GetTreeItemHintText(TSharedPtr<ICineAssemblyTreeItem> TreeItem) const
+FText SCineAssemblyAssetTreeView::GetTreeItemLabelText(TSharedPtr<ICineAssemblyTreeItem> TreeItem) const
 {
-	// Template origin text is always shown for SubAssemblySections regardless of bDisplayHintText,
-	// because it provides essential context about which template the section was created from.
-	if (TSharedPtr<FSubAssemblySectionItem> SectionItem = TreeItem->AsSubAssemblySection())
+	// SubAssembly items display the label of the associated assembly
+	if (TreeItem->AsSubAssembly())
 	{
-		if (UMovieSceneSubAssemblySection* SubAssemblySection = SectionItem->SubAssemblySection.Get())
+		if (UCineAssembly* AssociatedAssembly = TreeItem->GetAssembly())
 		{
-			if (UObject* TemplateObject = SubAssemblySection->GetAssemblyTemplate())
+			const FName AssemblyLabel = AssociatedAssembly->GetLabel();
+			if (!AssemblyLabel.IsNone())
 			{
-				return FText::Format(LOCTEXT("TemplateOriginText", "from {0}"), FText::FromString(TemplateObject->GetName()));
+				return FText::Format(LOCTEXT("LabelText", "[{0}]"), FText::FromName(AssemblyLabel));
 			}
 		}
 	}
 
+	// AssociatedAsset items display the label of the associated AssetDesc
+	if (TSharedPtr<FAssociatedAssetItem> AssetItem = TreeItem->AsAssociatedAsset())
+	{
+		if (const FAssemblyAssociatedAssetDesc* AssetDesc = AssetItem->FindAssetDesc())
+		{
+			if (!AssetDesc->Label.IsNone())
+			{
+				return FText::Format(LOCTEXT("LabelText", "[{0}]"), FText::FromName(AssetDesc->Label));
+			}
+		}
+	}
+
+	// SubAssemblySection items show the label and origin text, both from the section properties
+	if (TSharedPtr<FSubAssemblySectionItem> SectionItem = TreeItem->AsSubAssemblySection())
+	{
+		if (UMovieSceneSubAssemblySection* SubAssemblySection = SectionItem->SubAssemblySection.Get())
+		{
+			FText LabelText;
+			if (!SubAssemblySection->Label.IsNone())
+			{
+				LabelText = FText::Format(LOCTEXT("LabelText", "[{0}]"), FText::FromName(SubAssemblySection->Label));
+			}
+
+			FText OriginText;
+			if (UObject* TemplateObject = SubAssemblySection->GetAssemblyTemplate())
+			{
+				OriginText = FText::Format(LOCTEXT("TemplateOriginText", "from {0}"), FText::FromString(TemplateObject->GetName()));
+			}
+
+			if (!LabelText.IsEmpty() && !OriginText.IsEmpty())
+			{
+				return FText::Format(LOCTEXT("LabeledOrigin", "{0} {1}"), LabelText, OriginText);
+			}
+			return LabelText.IsEmpty() ? OriginText : LabelText;
+		}
+	}
+
+	return FText::GetEmpty();
+}
+
+FText SCineAssemblyAssetTreeView::GetTreeItemTooltipText(TSharedPtr<ICineAssemblyTreeItem> TreeItem) const
+{
+	if (TreeItem->AsSubAssemblySection())
+	{
+		return FText::GetEmpty();
+	}
+
 	if (!bDisplayHintText)
 	{
-		return FText();
+		return FText::GetEmpty();
 	}
 
 	UCineAssembly* AssociatedAssembly = TreeItem->GetAssembly();
 	if (!AssociatedAssembly)
 	{
-		return FText();
+		return FText::GetEmpty();
 	}
 
 	if (TreeItem->AsSubAssembly())
@@ -906,10 +966,7 @@ FText SCineAssemblyAssetTreeView::GetTreeItemHintText(TSharedPtr<ICineAssemblyTr
 		{
 			return FText::Format(LOCTEXT("CreatedByText", "created by {0}"), ParentAssembly->AssemblyName.Resolved);
 		}
-		else
-		{
-			return FText();
-		}
+		return FText::GetEmpty();
 	}
 
 	return FText::Format(LOCTEXT("CreatedByText", "created by {0}"), AssociatedAssembly->AssemblyName.Resolved);

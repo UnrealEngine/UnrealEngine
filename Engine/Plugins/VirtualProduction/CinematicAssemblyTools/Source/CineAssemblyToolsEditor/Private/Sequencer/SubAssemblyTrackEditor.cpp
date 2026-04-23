@@ -413,6 +413,7 @@ void FSubAssemblyTrackEditor::AddNewSequenceToTrack(UMovieSceneSubAssemblyTrack*
 	// Add a new SubAssembly section to the input track, and set its assembly template object
 	UMovieSceneSubAssemblySection* SubAssemblySection = Cast<UMovieSceneSubAssemblySection>(Track->AddSequence(nullptr, StartFrame, Duration));
 	SubAssemblySection->SetAssemblyTemplate(TemplateObject);
+	SubAssemblySection->SetDefaultLabel();
 
 	GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
 }

@@ -106,8 +106,11 @@ private:
 	/** Callback to get the display name of the input tree item */
 	FText GetTreeItemDisplayName(TSharedPtr<ICineAssemblyTreeItem> TreeItem) const;
 
-	/** Callback to get the secondary hint text displayed next to the input tree item */
-	FText GetTreeItemHintText(TSharedPtr<ICineAssemblyTreeItem> TreeItem) const;
+	/** Callback to get the semantic label of the input tree item */
+	FText GetTreeItemLabelText(TSharedPtr<ICineAssemblyTreeItem> TreeItem) const;
+
+	/** Callback to get the tooltip text of the input tree item */
+	FText GetTreeItemTooltipText(TSharedPtr<ICineAssemblyTreeItem> TreeItem) const;
 
 	/** Renames the tree item, and updates the paths of all of its children */
 	void OnTreeItemTextCommitted(const FText& InText, ETextCommit::Type InCommitType, TSharedPtr<ICineAssemblyTreeItem> TreeItem);

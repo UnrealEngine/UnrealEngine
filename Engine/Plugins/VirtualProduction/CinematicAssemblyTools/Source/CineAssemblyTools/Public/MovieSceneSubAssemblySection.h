@@ -77,6 +77,9 @@ public:
 	/** Set the relative path to use when creating a new SubAssembly for this section */
 	UE_API void SetSequencePath(const FString& InPath);
 
+	/** Sets a unique label based on the template assembly name to use when creating a new SubAssembly for this section */
+	UE_API void SetDefaultLabel();
+
 public:
 	/** Indicates whether this section will be used as a reference to an existing sequence or as a template to create a new sequence */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sequence")
@@ -89,6 +92,10 @@ public:
 	/** The path (relative to the root assembly's path) where the new sequence asset for this sections should be created */
 	UPROPERTY(BlueprintReadWrite, Category = "Cine Assembly Tools")
 	FString NewSequencePath;
+
+	/** Semantic label for identifying the SubAssembly created from this section. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sequence", meta = (EditCondition = "SectionType == ESubAssemblySectionType::Template", EditConditionHides))
+	FName Label;
 
 	/** Name of the protected AssemblyTemplate property */
 	static UE_API const FName AssemblyTemplatePropertyName;

@@ -293,7 +293,7 @@ UCineAssemblySchema* UCineAssemblyEditorFunctionLibrary::CreateSchema(const FStr
 	return NewSchema;
 }
 
-UMovieSceneSubAssemblySection* UCineAssemblyEditorFunctionLibrary::AddSubAssemblyTemplate(UCineAssemblySchema* Schema, ESubAssemblyTrackType TrackType, const FString& SubAssemblyName, const FString& RelativePath, UObject* TemplateObject)
+UMovieSceneSubAssemblySection* UCineAssemblyEditorFunctionLibrary::AddSubAssemblyTemplate(UCineAssemblySchema* Schema, ESubAssemblyTrackType TrackType, const FString& SubAssemblyName, FName Label, const FString& RelativePath, UObject* TemplateObject)
 {
 	UMovieSceneSubAssemblySection* NewSection = UE::CineAssemblyTools::Private::AddSubAssemblyTrackAndSection(Schema, TrackType);
 	if (NewSection)
@@ -302,6 +302,15 @@ UMovieSceneSubAssemblySection* UCineAssemblyEditorFunctionLibrary::AddSubAssembl
 		NewSection->SetAssemblyTemplate(TemplateObject);
 		NewSection->SetSequenceName(FText::AsCultureInvariant(SubAssemblyName));
 		NewSection->SetSequencePath(RelativePath);
+
+		if (Label.IsNone())
+		{
+			NewSection->SetDefaultLabel();
+		}
+		else
+		{
+			NewSection->Label = Label;
+		}
 	}
 	return NewSection;
 }
