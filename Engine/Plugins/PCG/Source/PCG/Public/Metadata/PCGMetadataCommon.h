@@ -247,10 +247,6 @@ enum class EPCGMetadataTypes : uint8
 	Text UMETA(Hidden),
 	Enum UMETA(Hidden),
 	Struct UMETA(Hidden),
-	Object UMETA(Hidden),
-	SoftObject UMETA(Hidden),
-	Class UMETA(Hidden),
-	SoftClass UMETA(Hidden),
 
 	Count UMETA(Hidden),
 
