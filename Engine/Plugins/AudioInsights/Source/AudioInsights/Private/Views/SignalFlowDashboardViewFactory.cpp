@@ -1465,6 +1465,8 @@ namespace UE::Audio::Insights
 		{
 			bAutoFocusAfterGraphRefresh = true;
 		}
+
+		RefreshFilteredEntriesListView();
 	}
 
 	void FSignalFlowDashboardViewFactory::ProcessEntries(EProcessReason Reason)
