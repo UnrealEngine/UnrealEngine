@@ -97,5 +97,12 @@ namespace EpicGames.UHT.Types
 					"true" :
 					"false";
 		}
+
+		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			base.CollectHeaders(headers, mode);
+			headers.VerseClassProperty = true;
+		}
 	}
 }

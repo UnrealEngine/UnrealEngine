@@ -2699,6 +2699,29 @@ namespace EpicGames.UHT.Types
 		{
 			return [];
 		}
+
+		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			if (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVal))
+			{
+				headers.VerseField = true;
+			}
+			if (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TPtr))
+			{
+				headers.VersePointer = true;
+			}
+			if (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseTask))
+			{
+				headers.VerseTask = true;
+			}
+			if (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseCall))
+			{
+				headers.VerseCoroutine = true;
+			}
+			// We don't forward to UhtType...
+		}
+
 		#endregion
 
 		#region Incremental GC Support
@@ -2706,20 +2729,20 @@ namespace EpicGames.UHT.Types
 		/// Determines whether or not GC barriers need to run after passing this to a function
 		/// </summary>
 		/// <returns>True if GC barriers need to run</returns>				
-		public bool NeedsGCBarrierWhenPassedToFunction(UhtFunction function)
+		public bool NeedsGCBarrierWhenPassedToFunction()
 		{
 			if (RefQualifier != UhtPropertyRefQualifier.NonConstRef)
 			{
 				return false;
 			}
-			return NeedsGCBarrierWhenPassedToFunctionImpl(function);
+			return NeedsGCBarrierWhenPassedToFunctionInternal();
 		}
 
 		/// <summary>
 		/// Customization point for subclasses for NeedsGCBarrierWhenPassedToFunction
 		/// </summary>
 		/// <returns>True if GC barriers need to run</returns>		
-		protected virtual bool NeedsGCBarrierWhenPassedToFunctionImpl(UhtFunction uhtFunction)
+		protected virtual bool NeedsGCBarrierWhenPassedToFunctionInternal()
 		{
 			return false;
 		}

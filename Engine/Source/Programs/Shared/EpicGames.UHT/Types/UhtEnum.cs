@@ -558,6 +558,17 @@ namespace EpicGames.UHT.Types
 			return lastColons == -1 ? GetFullEnumName(name) : GetFullEnumName(name[(lastColons + 2)..]);
 		}
 
+		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			headers.EnumCount++;
+			if (IsVerseField)
+			{
+				headers.HasVerseEnum = true;
+			}
+			base.CollectHeaders(headers, mode);
+		}
+
 		#region Validation support
 		///<inheritdoc/>
 		protected override void ValidateDocumentationPolicy(UhtDocumentationPolicy policy)

@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
@@ -158,6 +157,13 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			base.CollectHeaders(headers, mode);
+			KeyProperty.CollectHeaders(headers, mode);
+		}
+
+		/// <inheritdoc/>
 		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument)
 		{
 			switch (textType)
@@ -254,9 +260,9 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		protected override bool NeedsGCBarrierWhenPassedToFunctionImpl(UhtFunction function)
+		protected override bool NeedsGCBarrierWhenPassedToFunctionInternal()
 		{
-			return KeyProperty.NeedsGCBarrierWhenPassedToFunction(function) || ValueProperty.NeedsGCBarrierWhenPassedToFunction(function);
+			return base.NeedsGCBarrierWhenPassedToFunctionInternal() || KeyProperty.NeedsGCBarrierWhenPassedToFunction();
 		}
 
 		/// <inheritdoc/>

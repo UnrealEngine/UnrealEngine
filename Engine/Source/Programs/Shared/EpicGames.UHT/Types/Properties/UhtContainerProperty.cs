@@ -56,9 +56,16 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		protected override bool NeedsGCBarrierWhenPassedToFunctionImpl(UhtFunction function)
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
 		{
-			return ValueProperty.NeedsGCBarrierWhenPassedToFunction(function);
+			base.CollectHeaders(headers, mode);
+			ValueProperty.CollectHeaders(headers, mode);
+		}
+
+		/// <inheritdoc/>
+		protected override bool NeedsGCBarrierWhenPassedToFunctionInternal()
+		{
+			return ValueProperty.NeedsGCBarrierWhenPassedToFunction();
 		}
 
 		/// <inheritdoc/>

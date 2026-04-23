@@ -50,66 +50,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append("#error \"").Append(strippedName).Append(".generated.h already included, missing '#pragma once' in ").Append(strippedName).Append(".h\"\r\n");
 				builder.Append("#endif\r\n");
 				builder.Append("#define ").Append(defineName).Append("\r\n");
-
-				// Attempt to limit the headers included. This is needed in the lower level engine code
-				// to get around circular header include issues.
 				builder.Append("\r\n");
-
-				builder.Append("#include \"UObject/ObjectMacros.h\"\r\n");
-
-				if (HeaderFile.References.ExportTypes.Any(x => x is UhtEnum or UhtClass or UhtScriptStruct))
-				{
-					// We need to specialize StaticClass/StaticStruct/StaticEnum template 
-					builder.Append("#include \"UObject/ReflectedTypeAccessors.h\"\r\n");
-				}
-				if (HeaderFile.References.ExportTypes.Any(x => x is UhtEnum))
-				{
-					// We need to specialize TIsUEnumClass
-					builder.Append("#include \"Templates/IsUEnumClass.h\"\r\n");
-				}
-
-				if (Module.Module.MinimizeGeneratedIncludes || (HeaderFile.References.ExportTypes.Count > 0 && HeaderFile.References.ExportTypes.Find(x => x is not UhtEnum) == null))
-				{
-					builder.Append("#include \"Templates/NoDestroy.h\"\r\n");
-				}
-				else
-				{
-					builder.Append("#include \"UObject/ScriptMacros.h\"\r\n");
-				}
-
-				if (headerInfo.NeedsPushModelHeaders)
-				{
-					builder.Append("#include \"Net/Core/PushModel/PushModelMacros.h\"\r\n");
-				}
-				if (headerInfo.NeedsVerseString)
-				{
-					builder.Append("#include \"VerseVM/VVMNativeString.h\"\r\n");
-				}
-				if (headerInfo.NeedsVerseValue)
-				{
-					builder.Append("#include \"VerseValue.h\"\r\n");
-				}
-				if (headerInfo.NeedsVerseCodeGen)
-				{
-					builder.Append("#include \"VerseInteropMacros.h\"\r\n");
-				}
-				if (headerInfo.NeedsVerseField)
-				{
-					builder.Append("#include \"VerseField.h\"\r\n");
-				}
-				if (headerInfo.NeedsVersePointer)
-				{
-					builder.Append("#include \"VersePointer.h\"\r\n");
-				}
-				if (headerInfo.NeedsVerseTask)
-				{
-					builder.Append("#include \"VerseTask.h\"\r\n");
-				}
-				if (headerInfo.NeedsVerseCoroutine)
-				{
-					builder.Append("#include \"VerseCoroutine.h\"\r\n");
-				}
-
+				AppendIncludes(builder);
 				builder.Append("\r\n");
 				builder.Append(DisableDeprecationWarnings).Append("\r\n");
 
@@ -228,6 +170,69 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					string headerFilePath = factory.MakePath(HeaderFile, ".generated.h");
 					factory.CommitOutput(headerFilePath, builder);
 				}
+			}
+		}
+
+		private void AppendIncludes(StringBuilder builder)
+		{
+			ref UhtCodeGenerator.HeaderInfo headerInfo = ref HeaderInfos[HeaderFile.HeaderFileTypeIndex];
+
+			builder.AppendInclude("UObject/ObjectMacros.h");
+
+			if (headerInfo.Headers.ClassCount > 0 || headerInfo.Headers.EnumCount > 0 || headerInfo.Headers.ScriptStructCount > 0)
+			{
+				// We need to specialize StaticClass/StaticStruct/StaticEnum template 
+				builder.AppendInclude("UObject/ReflectedTypeAccessors.h");
+			}
+			if (headerInfo.Headers.EnumCount > 0)
+			{
+				// We need to specialize TIsUEnumClass
+				builder.AppendInclude("Templates/IsUEnumClass.h");
+			}
+
+			// This check isn't technically correct.  If we have a header with just enumerations and delegates, we will 
+			// still use ScriptMacros.h when all we need is NoDestroy.
+			if (Module.Module.MinimizeGeneratedIncludes ||
+				(HeaderFile.References.ExportTypes.Count > 0 && headerInfo.Headers.EnumCount == HeaderFile.References.ExportTypes.Count))
+			{
+				builder.AppendInclude("Templates/NoDestroy.h");
+			}
+			else
+			{
+				builder.AppendInclude("UObject/ScriptMacros.h");
+			}
+
+			if (headerInfo.Headers.PushModel)
+			{
+				builder.AppendInclude("Net/Core/PushModel/PushModelMacros.h");
+			}
+			if (headerInfo.Headers.VerseStringProperty)
+			{
+				builder.AppendInclude("VerseVM/VVMNativeString.h");
+			}
+			if (headerInfo.Headers.VerseValueProperty)
+			{
+				builder.AppendInclude("VerseValue.h");
+			}
+			if (headerInfo.Headers.VerseCodeGen)
+			{
+				builder.AppendInclude("VerseInteropMacros.h");
+			}
+			if (headerInfo.Headers.VerseField)
+			{
+				builder.AppendInclude("VerseField.h");
+			}
+			if (headerInfo.Headers.VersePointer)
+			{
+				builder.AppendInclude("VersePointer.h");
+			}
+			if (headerInfo.Headers.VerseTask)
+			{
+				builder.AppendInclude("VerseTask.h");
+			}
+			if (headerInfo.Headers.VerseCoroutine)
+			{
+				builder.AppendInclude("VerseCoroutine.h");
 			}
 		}
 
@@ -856,7 +861,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			AppendSparseDeclarations(builder, classObj, sparseScriptStructs, sparseProperties);
 
 			// Collect the rpc functions in reversed order
-			UhtUsedDefineScopes<UhtFunction> rpcFunctions = new(classObj.Functions.Where(x => IsRpcFunction(x)));
+			UhtUsedDefineScopes<UhtFunction> rpcFunctions = new(classObj.Functions.Where(x => x.IsRpcFunction));
 			rpcFunctions.Instances.Reverse();
 
 			// Output the RPC methods
@@ -1346,7 +1351,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			foreach (UhtFunction function in functions)
 			{
-				if (ShouldExportFunction(function))
+				if (function.ShouldExportFunction)
 				{
 					builder.Append("\tDECLARE_FUNCTION(").Append(function.UnMarshalAndCallName).Append("); \\\r\n");
 				}

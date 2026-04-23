@@ -81,6 +81,16 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			if (mode.HasAnyFlags(UhtPropertyHeaderMode.ClassPropertyClassReferences) && RootProperty == this)
+			{
+				headers.ReferencedHeaders.Add(Class.HeaderFile);
+			}
+			base.CollectHeaders(headers, mode);
+		}
+
+		/// <inheritdoc/>
 		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument)
 		{
 			switch (textType)

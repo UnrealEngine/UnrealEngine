@@ -210,5 +210,20 @@ namespace EpicGames.UHT.Types
 				this.LogError($"UPROPERTY pointers cannot be interfaces - did you mean TScriptInterface<{Class.Namespace.FullSourceName}{Class.SourceName}>?");
 			}
 		}
+
+		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			if (mode.HasAnyFlags(UhtPropertyHeaderMode.ObjectPropertyClassGCArgReferences))
+			{
+				if (RootProperty == this &&
+					(PropertyCategory == UhtPropertyCategory.ReplicatedParameter || PropertyCategory == UhtPropertyCategory.RegularParameter) &&
+					NeedsGCBarrierWhenPassedToFunction())
+				{
+					headers.ReferencedHeaders.Add(Class.HeaderFile);
+				}
+			}
+			base.CollectHeaders(headers, mode);
+		}
 	}
 }

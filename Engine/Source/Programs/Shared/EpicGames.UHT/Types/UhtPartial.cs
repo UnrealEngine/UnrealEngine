@@ -240,6 +240,12 @@ namespace EpicGames.UHT.Types
 			}
 		}
 
+		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			headers.PartialCount++;
+			base.CollectHeaders(headers, mode);
+		}
 		#endregion
 
 		#region Declaration support

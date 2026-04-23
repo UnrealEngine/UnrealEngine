@@ -93,9 +93,9 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		protected override bool NeedsGCBarrierWhenPassedToFunctionImpl(UhtFunction function)
+		protected override bool NeedsGCBarrierWhenPassedToFunctionInternal()
 		{
-			return CharTypeProperty.NeedsGCBarrierWhenPassedToFunction(function);
+			return CharTypeProperty.NeedsGCBarrierWhenPassedToFunction();
 		}
 
 		/// <inheritdoc/>
@@ -137,6 +137,14 @@ namespace EpicGames.UHT.Types
 		public override IEnumerable<UhtChildProperty> EnumerateChildProperties(UhtCppIdentifier identifier, UhtChildPropertyOrder order)
 		{
 			yield return new(CharTypeProperty, identifier.AppendSuffix("_Inner"));
+		}
+
+		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			base.CollectHeaders(headers, mode);
+			CharTypeProperty.CollectHeaders(headers, mode);
+			headers.VerseStringProperty = true;
 		}
 
 		/// <inheritdoc/>

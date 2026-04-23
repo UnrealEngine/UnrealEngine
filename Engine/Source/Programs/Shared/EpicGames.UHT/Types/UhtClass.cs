@@ -2374,6 +2374,38 @@ namespace EpicGames.UHT.Types
 			}
 		}
 
+		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			headers.ClassCount++;
+			if (IsVerseField)
+			{
+				headers.HasVerseClass = true;
+			}
+			if (ClassExportFlags.HasExactFlags(UhtClassExportFlags.HasReplciatedProperties, UhtClassExportFlags.SelfHasReplicatedProperties))
+			{
+				headers.PushModel = true;
+			}
+			switch (SerializerArchiveType)
+			{
+				case UhtSerializerArchiveType.None:
+					break;
+
+				case UhtSerializerArchiveType.Archive:
+					headers.ArchiveSerializer = true;
+					break;
+
+				case UhtSerializerArchiveType.StructuredArchiveRecord:
+					headers.StructuredArchiveSerializer = true;
+					break;
+			}
+			if (ClassWithin != Session.UObject)
+			{
+				headers.ReferencedHeaders.Add(ClassWithin.HeaderFile);
+			}
+			base.CollectHeaders(headers, mode);
+		}
+
 		private bool ImplementsInterface(UhtClass interfaceObj)
 		{
 			for (UhtClass? superClass = this; superClass != null; superClass = superClass.SuperClass)

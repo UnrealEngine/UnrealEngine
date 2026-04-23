@@ -51,164 +51,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				builder.Append(HeaderCopyright);
 				builder.Append(RequiredCPPIncludes);
-				builder.Append("#include \"").Append(headerInfo.IncludePath).Append("\"\r\n");
-
-				bool addedStructuredArchiveFromArchiveHeader = false;
-				bool addedArchiveUObjectFromStructuredArchiveHeader = false;
-				bool addedCoreNetHeader = false;
-				bool addedRigVMHeaders = false;
-				HashSet<UhtHeaderFile> addedIncludes = [];
-				List<string> includesToAdd = [];
-				addedIncludes.Add(HeaderFile);
-
-				if (headerInfo.NeedsFastArrayHeaders)
-				{
-					includesToAdd.Add("Net/Serialization/FastArraySerializerImplementation.h");
-				}
-				if (headerInfo.NeedsVerseCodeGen)
-				{
-					includesToAdd.Add("VerseVM/VVMVerseNativeTypeDesc.h");
-					includesToAdd.Add("VerseVM/VVMUECodeGen.h");
-					includesToAdd.Add("VerseInteropUtils.h");
-				}
-
-				if (HeaderFile.Children.Any(x => x is UhtScriptStruct structObj && structObj.IsVerseField))
-				{
-					includesToAdd.Add("VerseVM/VVMVerseStruct.h");
-				}
-				if (HeaderFile.Children.Any(x => x is UhtClass classObj && classObj.IsVerseField))
-				{
-					includesToAdd.Add("VerseVM/VVMVerseClass.h");
-					includesToAdd.Add("VerseVM/VVMVerseFunction.h");
-				}
-				if (HeaderFile.Children.Any(x => x is UhtEnum enumObj && enumObj.IsVerseField))
-				{
-					includesToAdd.Add("VerseVM/VVMVerseEnum.h");
-				}
-				if (HeaderFile.Children.Any(x => x is UhtStruct structObj && x.Children.Any(y => y is UhtVerseValueProperty)))
-				{
-					includesToAdd.Add("VerseVM/VBPVMDynamicProperty.h");  // Only needed when WITH_VERSE_BPVM
-					includesToAdd.Add("UObject/VerseValueProperty.h");
-				}
-				if (HeaderFile.Children.Any(x => x is UhtStruct structObj && x.Children.Any(y => y is UhtVerseClassProperty)))
-				{
-					includesToAdd.Add("UObject/VerseClassProperty.h");
-				}
-
-				// Collect unique partial class names from all partials in this file
-				Dictionary<string, UhtClass> partialClassNames = [];
-
-				foreach (UhtType type in HeaderFile.Children)
-				{
-					if (type is UhtPartial partial)
-					{
-						if (partialClassNames.Count == 0)
-						{
-							includesToAdd.Add("UObject/UObjectPartials.h");
-						}
-						partialClassNames.TryAdd(partial.OwnerClassName, partial.OwnerClass!);
-					}
-
-					if (type is UhtStruct structObj)
-					{
-						// Functions
-						foreach (UhtFunction function in structObj.Functions)
-						{
-							if (!function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CppStatic) && function.FunctionFlags.HasAnyFlags(EFunctionFlags.NetValidate))
-							{
-								if (!addedCoreNetHeader)
-								{
-									includesToAdd.Add("UObject/CoreNet.h");
-									addedCoreNetHeader = true;
-								}
-							}
-
-							bool requireIncludeForClasses = IsRpcFunction(function) && ShouldExportFunction(function);
-
-							foreach (UhtProperty property in function.Properties)
-							{
-								AddIncludeForProperty(property, requireIncludeForClasses, addedIncludes, includesToAdd);
-							}
-
-							foreach (UhtType parameter in function.ParameterProperties.Span)
-							{
-								if (parameter is UhtProperty property
-										&& property.NeedsGCBarrierWhenPassedToFunction(function)
-										&& property is UhtObjectProperty objectProperty)
-								{
-									UhtClass uhtClass = objectProperty.Class;
-									if (!uhtClass.HeaderFile.IsNoExportTypes && addedIncludes.Add(uhtClass.HeaderFile))
-									{
-										includesToAdd.Add(HeaderInfos[uhtClass.HeaderFile.HeaderFileTypeIndex].IncludePath);
-									}
-								}
-							}
-						}
-
-						// Properties
-						foreach (UhtProperty property in structObj.Properties)
-						{
-							AddIncludeForProperty(property, false, addedIncludes, includesToAdd);
-						}
-					}
-
-					if (type is UhtScriptStruct scriptStruct)
-					{
-						if (!addedRigVMHeaders && scriptStruct.RigVMStructInfo is not null)
-						{
-							includesToAdd.Add("RigVMCore/RigVMFunction.h");
-							includesToAdd.Add("RigVMCore/RigVMRegistry.h");
-							addedRigVMHeaders = true;
-						}
-					}
-
-					if (type is UhtClass classObj)
-					{
-						if (classObj.ClassWithin != Session.UObject && !classObj.ClassWithin.HeaderFile.IsNoExportTypes)
-						{
-							if (addedIncludes.Add(classObj.ClassWithin.HeaderFile))
-							{
-								includesToAdd.Add(HeaderInfos[classObj.ClassWithin.HeaderFile.HeaderFileTypeIndex].IncludePath);
-							}
-						}
-
-						switch (classObj.SerializerArchiveType)
-						{
-							case UhtSerializerArchiveType.None:
-								break;
-
-							case UhtSerializerArchiveType.Archive:
-								if (!addedArchiveUObjectFromStructuredArchiveHeader)
-								{
-									includesToAdd.Add("Serialization/ArchiveUObjectFromStructuredArchive.h");
-									addedArchiveUObjectFromStructuredArchiveHeader = true;
-								}
-								break;
-
-							case UhtSerializerArchiveType.StructuredArchiveRecord:
-								if (!addedStructuredArchiveFromArchiveHeader)
-								{
-									includesToAdd.Add("Serialization/StructuredArchive.h");
-									addedStructuredArchiveFromArchiveHeader = true;
-								}
-								break;
-						}
-					}
-					else
-					{
-						if (!type.HeaderFile.IsNoExportTypes && addedIncludes.Add(type.HeaderFile))
-						{
-							includesToAdd.Add(HeaderInfos[type.HeaderFile.HeaderFileTypeIndex].IncludePath);
-						}
-					}
-				}
-
-				includesToAdd.Sort(StringComparerUE.OrdinalIgnoreCase);
-				foreach (string include in includesToAdd)
-				{
-					builder.Append("#include \"").Append(include).Append("\"\r\n");
-				}
-
+				AppendIncludes(builder);
 				builder.Append("\r\n");
 				builder.Append(DisableDeprecationWarnings).Append("\r\n");
 
@@ -311,7 +154,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 				}
 
-				if (headerInfo.NeedsVerseCodeGen)
+				if (headerInfo.Headers.VerseCodeGen)
 				{
 					// Verse registration
 					if (Module.Module.HasVerse)
@@ -557,38 +400,80 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		}
 #pragma warning restore CA1505 // warning CA1505: 'Generate' has a maintainability index of '8'. Rewrite or refactor the code to increase its maintainability index (MI) above '9'. 
 
-		private void AddIncludeForType(UhtProperty uhtProperty, bool requireIncludeForClasses, HashSet<UhtHeaderFile> addedIncludes, IList<string> includesToAdd)
+		private void AppendIncludes(StringBuilder builder)
 		{
-			if (uhtProperty is UhtStructProperty structProperty)
+			ref UhtCodeGenerator.HeaderInfo headerInfo = ref HeaderInfos[HeaderFile.HeaderFileTypeIndex];
+
+			builder.AppendInclude(headerInfo.IncludePath);
+
+			List<string> includesToAdd = [];
+
+			if (headerInfo.Headers.FastArray)
 			{
-				UhtScriptStruct scriptStruct = structProperty.ScriptStruct;
-				if (!scriptStruct.HeaderFile.IsNoExportTypes && addedIncludes.Add(scriptStruct.HeaderFile))
+				includesToAdd.Add("Net/Serialization/FastArraySerializerImplementation.h");
+			}
+			if (headerInfo.Headers.CoreNet)
+			{
+				includesToAdd.Add("UObject/CoreNet.h");
+			}
+			if (headerInfo.Headers.VerseCodeGen)
+			{
+				includesToAdd.Add("VerseVM/VVMVerseNativeTypeDesc.h");
+				includesToAdd.Add("VerseVM/VVMUECodeGen.h");
+				includesToAdd.Add("VerseInteropUtils.h");
+			}
+
+			if (headerInfo.Headers.HasVerseScriptStruct)
+			{
+				includesToAdd.Add("VerseVM/VVMVerseStruct.h");
+			}
+			if (headerInfo.Headers.HasVerseClass)
+			{
+				includesToAdd.Add("VerseVM/VVMVerseClass.h");
+				includesToAdd.Add("VerseVM/VVMVerseFunction.h");
+			}
+			if (headerInfo.Headers.HasVerseEnum)
+			{
+				includesToAdd.Add("VerseVM/VVMVerseEnum.h");
+			}
+			if (headerInfo.Headers.VerseValueProperty)
+			{
+				includesToAdd.Add("VerseVM/VBPVMDynamicProperty.h");  // Only needed when WITH_VERSE_BPVM
+				includesToAdd.Add("UObject/VerseValueProperty.h");
+			}
+			if (headerInfo.Headers.VerseClassProperty)
+			{
+				includesToAdd.Add("UObject/VerseClassProperty.h");
+			}
+			if (headerInfo.Headers.PartialCount > 0)
+			{
+				includesToAdd.Add("UObject/UObjectPartials.h");
+			}
+			if (headerInfo.Headers.RigVM)
+			{
+				includesToAdd.Add("RigVMCore/RigVMFunction.h");
+				includesToAdd.Add("RigVMCore/RigVMRegistry.h");
+			}
+			if (headerInfo.Headers.ArchiveSerializer)
+			{
+				includesToAdd.Add("Serialization/ArchiveUObjectFromStructuredArchive.h");
+			}
+			if (headerInfo.Headers.StructuredArchiveSerializer)
+			{
+				includesToAdd.Add("Serialization/StructuredArchive.h");
+			}
+			foreach (UhtHeaderFile referencedHeader in headerInfo.Headers.ReferencedHeaders)
+			{
+				if (referencedHeader != HeaderFile && !referencedHeader.IsNoExportTypes)
 				{
-					includesToAdd.Add(HeaderInfos[scriptStruct.HeaderFile.HeaderFileTypeIndex].IncludePath);
+					includesToAdd.Add(HeaderInfos[referencedHeader.HeaderFileTypeIndex].IncludePath);
 				}
 			}
-			else if (requireIncludeForClasses && uhtProperty is UhtClassProperty classProperty)
-			{
-				UhtClass uhtClass = classProperty.Class;
-				if (!uhtClass.HeaderFile.IsNoExportTypes && addedIncludes.Add(uhtClass.HeaderFile))
-				{
-					includesToAdd.Add(HeaderInfos[uhtClass.HeaderFile.HeaderFileTypeIndex].IncludePath);
-				}
-			}
-		}
 
-		private void AddIncludeForProperty(UhtProperty property, bool requireIncludeForClasses, HashSet<UhtHeaderFile> addedIncludes, IList<string> includesToAdd)
-		{
-			AddIncludeForType(property, requireIncludeForClasses, addedIncludes, includesToAdd);
-
-			if (property is UhtContainerBaseProperty containerProperty)
+			includesToAdd.Sort(StringComparerUE.OrdinalIgnoreCase);
+			foreach (string include in includesToAdd)
 			{
-				AddIncludeForType(containerProperty.ValueProperty, false, addedIncludes, includesToAdd);
-			}
-
-			if (property is UhtMapProperty mapProperty)
-			{
-				AddIncludeForType(mapProperty.KeyProperty, false, addedIncludes, includesToAdd);
+				builder.AppendInclude(include);
 			}
 		}
 
@@ -1487,7 +1372,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			string singletonName = GetSingletonName(function, UhtSingletonType.Registered);
 			string constinitName = GetSingletonName(function, UhtSingletonType.ConstInit);
-			bool paramsInStatic = isNoExport || !IsCallbackFunction(function);
+			bool paramsInStatic = isNoExport || !function.IsCallbackFunction;
 			bool isNet = function.FunctionFlags.HasAnyFlags(EFunctionFlags.NetRequest | EFunctionFlags.NetResponse);
 
 			string fullSourceName = "";
@@ -1921,8 +1806,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		private StringBuilder AppendClassFunction(StringBuilder builder, UhtClass classObj, UhtFunction function)
 		{
 			bool isNotDelegate = !function.FunctionFlags.HasAnyFlags(EFunctionFlags.Delegate);
-			bool isRpc = IsRpcFunction(function) && ShouldExportFunction(function);
-			bool isCallback = IsCallbackFunction(function);
+			bool isRpc = function.IsRpcFunction && function.ShouldExportFunction;
+			bool isCallback = function.IsCallbackFunction;
 			bool isVerseNativeCallable = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable);
 			bool isVerseCallable = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseCallable);
 
@@ -3729,7 +3614,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						builder.Append(',');
 					}
 
-					bool needsGCBarrier = property.NeedsGCBarrierWhenPassedToFunction(function);
+					bool needsGCBarrier = property.NeedsGCBarrierWhenPassedToFunction();
 					if (needsGCBarrier)
 					{
 						builder.Append("P_ARG_GC_BARRIER(");

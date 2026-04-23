@@ -458,6 +458,64 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
+		/// Return true if the function is an RPC function
+		/// </summary>
+		public bool IsRpcFunction =>
+			FunctionFlags.HasAnyFlags(EFunctionFlags.Native) &&
+			!FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CustomThunk);
+
+		/// <summary>
+		/// Return true if the function is a callback function
+		/// </summary>
+		public bool IsCallbackFunction =>
+			FunctionFlags.HasAnyFlags(EFunctionFlags.Event) && SuperFunction == null;
+
+		/// <summary>
+		/// Determines whether the glue version of the specified native function should be exported.
+		/// </summary>
+		public bool ShouldExportFunction
+		{
+			get
+			{
+				// Always create a stub for verse native callables
+				if (FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable))
+				{
+					return true;
+				}
+
+				// export any script stubs for native functions declared in interface classes
+				bool isBlueprintNativeEvent = FunctionFlags.HasAllFlags(EFunctionFlags.BlueprintEvent | EFunctionFlags.Native);
+				if (!isBlueprintNativeEvent)
+				{
+					if (Outer != null && Outer is UhtClass classObj)
+					{
+						if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
+						{
+							return true;
+						}
+					}
+				}
+
+				// always export if the function is static
+				if (FunctionFlags.HasAnyFlags(EFunctionFlags.Static))
+				{
+					return true;
+				}
+
+				// don't export the function if this is not the original declaration and there is
+				// at least one parent version of the function that is declared native
+				for (UhtFunction? parentFunction = SuperFunction; parentFunction != null; parentFunction = parentFunction.SuperFunction)
+				{
+					if (parentFunction.FunctionFlags.HasAnyFlags(EFunctionFlags.Native))
+					{
+						return false;
+					}
+				}
+				return true;
+			}
+		}
+
+		/// <summary>
 		/// Construct a new instance of a function
 		/// </summary>
 		/// <param name="headerFile">Header being parsed</param>
@@ -1383,6 +1441,24 @@ namespace EpicGames.UHT.Types
 				default:
 					break;
 			}
+		}
+
+		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			if (!FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CppStatic) && FunctionFlags.HasAnyFlags(EFunctionFlags.NetValidate))
+			{
+				headers.CoreNet = true;
+			}
+			if (Outer is UhtStruct)
+			{
+				if (IsRpcFunction && ShouldExportFunction)
+				{
+					mode |= UhtPropertyHeaderMode.ClassPropertyClassReferences;
+				}
+				mode |= UhtPropertyHeaderMode.ObjectPropertyClassGCArgReferences;
+			}
+			base.CollectHeaders(headers, mode);
 		}
 
 		/// <summary>

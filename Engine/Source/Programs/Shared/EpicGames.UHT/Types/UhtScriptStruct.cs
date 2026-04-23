@@ -1212,6 +1212,21 @@ namespace EpicGames.UHT.Types
 			}
 		}
 
+		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			headers.ScriptStructCount++;
+			if (IsVerseField)
+			{
+				headers.HasVerseScriptStruct = true;
+			}
+			if (RigVMStructInfo is not null)
+			{
+				headers.RigVM = true;
+			}
+			base.CollectHeaders(headers, mode);
+		}
+
 		private void CollectRigVMMembers()
 		{
 			if (RigVMStructInfo != null)

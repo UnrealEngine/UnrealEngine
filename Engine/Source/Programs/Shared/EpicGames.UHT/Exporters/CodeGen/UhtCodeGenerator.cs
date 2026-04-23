@@ -132,15 +132,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			public string IncludePath { get; set; }
 			public string FileId { get; set; }
 			public IoHash BodyHash { get; set; }
-			public bool NeedsPushModelHeaders { get; set; }
-			public bool NeedsFastArrayHeaders { get; set; }
-			public bool NeedsVerseValue { get; set; }
-			public bool NeedsVerseString { get; set; }
-			public bool NeedsVerseCodeGen { get; set; }
-			public bool NeedsVerseField { get; set; }
-			public bool NeedsVersePointer { get; set; }
-			public bool NeedsVerseTask { get; set; }
-			public bool NeedsVerseCoroutine { get; set; }
+			public UhtHeaders Headers { get; set; }
 		}
 		public HeaderInfo[] HeaderInfos { get; set; }
 
@@ -174,6 +166,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			Factory = factory;
 			HeaderInfos = new HeaderInfo[Factory.Session.HeaderFileTypeCount];
+			for (int index = 0; index < Factory.Session.HeaderFileTypeCount; index++)
+			{
+				HeaderInfos[index].Headers = new();
+			}
 			ObjectInfos = new ObjectInfo[Factory.Session.ObjectTypeCount];
 			PackageInfos = new PackageInfo[Factory.Session.PackageTypeCount];
 		}
@@ -424,6 +420,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			headerInfo.FileId = new string(outFilePath);
 
+			foreach (UhtType exportedType in headerFile.References.ExportTypes)
+			{
+				exportedType.CollectHeaders(headerInfo.Headers, UhtPropertyHeaderMode.None);
+			}
+
 			foreach (UhtType headerFileChild in headerFile.Children)
 			{
 				if (headerFileChild is UhtObject obj)
@@ -450,11 +451,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			string api = obj.Module.Api;
 			if (obj is UhtClass classObj)
 			{
-				if (classObj.ClassExportFlags.HasExactFlags(UhtClassExportFlags.HasReplciatedProperties, UhtClassExportFlags.SelfHasReplicatedProperties))
-				{
-					headerInfo.NeedsPushModelHeaders = true;
-				}
-				InitVerseInfo(ref headerInfo, classObj);
 				if (classObj.ClassType == UhtClassType.NativeInterface)
 				{
 					if (classObj.AlternateObject != null)
@@ -465,8 +461,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			else if (obj is UhtScriptStruct scriptStructObj)
 			{
-				InitVerseInfo(ref headerInfo, scriptStructObj);
-
 				// Check to see if we are a FastArraySerializer and should try to deduce the FastArraySerializerItemType
 				// To fulfill that requirement the struct should be derived from FFastArraySerializer and have a single replicated TArrayProperty
 				if (scriptStructObj.IsChildOf(FastArraySerializer))
@@ -495,15 +489,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 					if (objectInfo.FastArrayProperty != null)
 					{
-						headerInfo.NeedsFastArrayHeaders = true;
+						headerInfo.Headers.FastArray = true;
 					}
-				}
-			}
-			else if (obj is UhtEnum enumObj)
-			{
-				if (enumObj.IsVerseField)
-				{
-					headerInfo.NeedsVerseCodeGen = true;
 				}
 			}
 
@@ -527,49 +514,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				if (child is UhtObject childObject)
 				{
 					InitObjectInfo(builder, package, ref headerInfo, childObject);
-				}
-			}
-		}
-
-		/// <summary>
-		/// Given a structure (class or script struct), initialize the header info based on the existence of verse elements
-		/// </summary>
-		/// <param name="headerInfo">Header information to be initialized</param>
-		/// <param name="structObj">Structure in question</param>
-		static void InitVerseInfo(ref HeaderInfo headerInfo, UhtStruct structObj)
-		{
-			if (structObj.IsVerseField)
-			{
-				headerInfo.NeedsVerseCodeGen = true;
-			}
-			foreach (UhtType childType in structObj.Children)
-			{
-				if (childType is UhtProperty childProperty)
-				{
-					if (childProperty.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVal))
-					{
-						headerInfo.NeedsVerseField = true;
-					}
-					if (childProperty.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TPtr))
-					{
-						headerInfo.NeedsVersePointer = true;
-					}
-					if (childProperty.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseTask))
-					{
-						headerInfo.NeedsVerseTask = true;
-					}
-					if (childProperty.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseCall))
-					{
-						headerInfo.NeedsVerseCoroutine = true;
-					}
-					if (!headerInfo.NeedsVerseValue && childProperty is UhtVerseValueProperty)
-					{
-						headerInfo.NeedsVerseValue = true;
-					}
-					if (!headerInfo.NeedsVerseString && childProperty is UhtVerseStringProperty)
-					{
-						headerInfo.NeedsVerseString = true;
-					}
 				}
 			}
 		}

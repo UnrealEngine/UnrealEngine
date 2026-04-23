@@ -139,6 +139,16 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			if (mode.HasAnyFlags(UhtPropertyHeaderMode.StructPropertyRererences))
+			{
+				headers.ReferencedHeaders.Add(ScriptStruct.HeaderFile);
+			}
+			base.CollectHeaders(headers, mode);
+		}
+
+		/// <inheritdoc/>
 		public override IEnumerable<UhtType> EnumerateReferencedTypes()
 		{
 			yield return ScriptStruct;

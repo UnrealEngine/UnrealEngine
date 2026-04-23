@@ -556,5 +556,11 @@ namespace EpicGames.UHT.Types
 			base.CollectReferences(collector);
 			collector.AddObjectReference(SparseClassDataStruct, UhtSingletonType.ConstInit);
 		}
+
+		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			base.CollectHeaders(headers, mode | UhtPropertyHeaderMode.StructPropertyRererences);
+		}
 	}
 }

@@ -326,6 +326,17 @@ namespace EpicGames.UHT.Types
 		{
 			throw new NotImplementedException();
 		}
+
+		/// <inheritdoc/>
+		public override void CollectHeaders(UhtHeaders headers, UhtPropertyHeaderMode mode)
+		{
+			base.CollectHeaders(headers, mode);
+
+			if (IsVerseField)
+			{
+				headers.VerseCodeGen = true;
+			}
+		}
 	}
 
 	/// <summary>
