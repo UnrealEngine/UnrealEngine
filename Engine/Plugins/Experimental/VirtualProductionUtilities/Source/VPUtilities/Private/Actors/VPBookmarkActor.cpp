@@ -207,9 +207,7 @@ void AVPBookmarkActor::CaptureSnapshot()
 		FMessageLog("VPBookmarkActor").Warning(ErrorMessage);
 		return;
 	}
-	SnapshotTexture->Modify();
-	SnapshotTexture->PostEditChange();
-	SnapshotTexture->UpdateResource();
+
 #endif
 }
 
