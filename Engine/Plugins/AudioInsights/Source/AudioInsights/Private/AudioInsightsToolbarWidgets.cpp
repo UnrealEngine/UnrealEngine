@@ -236,7 +236,12 @@ namespace UE::Audio::Insights
 			})
 			.OnClicked_Lambda([]()
 			{
-				IAudioInsightsModule::GetChecked().GetTimingViewExtender().StopCachingAndProcessingNewMessages();
+				FAudioInsightsTimingViewExtender& TimingViewExtender = IAudioInsightsModule::GetChecked().GetTimingViewExtender();
+
+				const double PauseTime = IAudioInsightsModule::GetChecked().GetCacheManager().GetCacheEndTimeStamp();
+				TimingViewExtender.PauseTimeMarker(PauseTime, ESystemControllingTimeMarker::External);
+				TimingViewExtender.StopCachingAndProcessingNewMessages();
+
 				return FReply::Handled();
 			})
 			[
