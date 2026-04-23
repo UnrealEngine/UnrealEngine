@@ -1119,6 +1119,7 @@ namespace AudioWidgetsCore
 									[
 										SNew(SButton)
 											.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+											.IsEnabled(TimerPanelParams.bIsResetButtonEnabled)
 											.OnClicked(TimerPanelParams.OnResetButtonClicked)
 											[
 												SNew(SImage)
