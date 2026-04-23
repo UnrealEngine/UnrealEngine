@@ -833,6 +833,13 @@ UWorld* UTakeRecorder::GetWorld() const
 
 void UTakeRecorder::Tick(float DeltaTime)
 {
+	// If the recording world has been destroyed (e.g. sandbox switch, map change), cancel gracefully.
+	if (!GetWorld())
+	{
+		Cancel();
+		return;
+	}
+
 	if (State == ETakeRecorderState::CountingDown)
 	{
 		NumberOfTicksAfterPre = 0;
