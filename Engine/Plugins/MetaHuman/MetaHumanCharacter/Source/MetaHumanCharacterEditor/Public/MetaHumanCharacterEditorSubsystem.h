@@ -334,8 +334,11 @@ struct FMetaHumanCharacterEditorData
 	// Delegate called when the Face State changes
 	FSimpleMulticastDelegate OnFaceStateChangedDelegate;
 
-	// Delegate called when the Face State changes
+	// Delegate called when the Body State changes
 	FSimpleMulticastDelegate OnBodyStateChangedDelegate;
+
+	// Delegate called when the target-mesh keypoints collection for this character is modified
+	FSimpleMulticastDelegate OnTargetMeshKeyPointsChangedDelegate;
 	
 	// Delegate called on async mesh iteration
 	FOnAsyncMeshConformIteration OnAsyncMeshConformIterationDelegate;
@@ -1542,6 +1545,14 @@ public:
 	 * May only be called if the Character is registered using TryAddObjectToEdit.
 	 */ 
 	FSimpleMulticastDelegate& OnBodyStateChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
+
+	/**
+	 * Returns a reference to a delegate that fires whenever the target-mesh keypoints collection on
+	 * the given character is modified including undo/redo of keypoint changes.
+	 *
+	 * May only be called if the Character is registered using TryAddObjectToEdit.
+	 */
+	FSimpleMulticastDelegate& OnTargetMeshKeyPointsChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
 	
 	/**
 	 * Provides read-only access to the current body editing state.
