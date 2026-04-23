@@ -651,6 +651,13 @@ void FInstallBundleSourcePlatformChunkInstall::CancelBundles(TArrayView<const FN
 		{
 			FContentRequestRef ContentRequest = (*ContentRequestPtr);
 			ContentRequest->bCancelled = true;
+
+			const FBundleInfo* BundleInfo = BundleInfoMap.Find(BundleName);
+			if (BundleInfo != nullptr)
+			{
+				bool bCancelled = PlatformChunkInstall->CancelNamedChunkInstall(BundleInfo->NamedChunk);
+				LOG_SOURCE_CHUNKINSTALL(Display, TEXT("Named chunk %s cancellation for bundle %s returned %s"), *BundleInfo->NamedChunk.ToString(), *BundleName.ToString(), *LexToString(bCancelled) );
+			}
 		}
 	}
 }

@@ -279,7 +279,21 @@ public:
 	 **/
 	virtual bool PrioritizeNamedChunk(const FName NamedChunk, EChunkPriority::Type Priority) = 0;
 
-	/** 
+	/**
+	 * Cancel an in-progress install of the given named chunk
+	 * @param NamedChunk	The name of the chunk
+	 * @return				whether the cancellation task has been kicked
+	 **/
+	virtual bool CancelNamedChunkInstall(const FName NamedChunk) = 0;
+
+	/**
+	 * Cancel an in-progress install of the given set of named chunks
+	 * @param NamedChunks	The names of the chunks to cancel
+	 * @return				whether the cancellation task has been kicked
+	 **/
+	virtual bool CancelNamedChunksInstall(const TArrayView<const FName>& NamedChunks) = 0;
+
+	/**
 	 * Query the type of the given named chunk
 	 * @param NamedChunk	The name of the chunk
 	 * @return				Enum indicating the type of chunk, if any
@@ -467,6 +481,16 @@ public:
 	}
 
 	virtual bool UninstallNamedChunks(const TArrayView<const FName>& NamedChunks) override
+	{
+		return false;
+	}
+
+	virtual bool CancelNamedChunkInstall(const FName NamedChunk) override
+	{
+		return CancelNamedChunksInstall(MakeArrayView(&NamedChunk, 1));
+	}
+
+	virtual bool CancelNamedChunksInstall(const TArrayView<const FName>& NamedChunks) override
 	{
 		return false;
 	}

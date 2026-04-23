@@ -62,6 +62,7 @@ public:
 	UE_API virtual EChunkLocation::Type GetNamedChunkLocation(const FName NamedChunk) override;
 	UE_API virtual float GetNamedChunkProgress(const FName NamedChunk, EChunkProgressReportingType::Type ReportType) override;
 	UE_API virtual bool PrioritizeNamedChunk(const FName NamedChunk, EChunkPriority::Type Priority) override;
+	UE_API virtual bool CancelNamedChunksInstall(const TArrayView<const FName>& NamedChunks) override;
 	UE_API virtual ENamedChunkType GetNamedChunkType(const FName NamedChunk) const override;
 	UE_API virtual TArray<FName> GetNamedChunksByType(ENamedChunkType NamedChunkType) const override;
 
