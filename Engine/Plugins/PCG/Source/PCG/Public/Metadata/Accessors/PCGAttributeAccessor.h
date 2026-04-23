@@ -87,17 +87,7 @@ public:
 				return false;
 			}
 
-			TArray<PCGMetadataValueKey> ValueKeys;
-			
-			if (Attribute->DoesCompressData() && ensure(InValues.IsType<PCG::Private::FInValuesByValue>()))
-			{
-				ValueKeys = Attribute->AddCompressedValues(InValues.Get<PCG::Private::FInValuesByValue>(), Count);
-			}
-			else
-			{
-				ValueKeys = Attribute->AddValues_Internal(InValues, Count);
-			}
-			
+			TArray<PCGMetadataValueKey> ValueKeys = Attribute->DoesCompressData() ? Attribute->AddCompressedValues(InValues, Count) : Attribute->AddValues_Internal(InValues, Count);
 			Attribute->SetValuesFromValueKeys(EntryKeys, ValueKeys);
 		}
 		else
