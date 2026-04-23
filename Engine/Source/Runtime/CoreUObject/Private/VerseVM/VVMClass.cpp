@@ -31,10 +31,10 @@
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMFunction.h"
+#include "VerseVM/VVMGlobalProgram.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMInstantiationContext.h"
 #include "VerseVM/VVMJson.h"
-#include "VerseVM/VVMGlobalProgram.h"
 #include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMNativeProcedure.h"
@@ -1421,7 +1421,6 @@ bool VClass::SubsumesImpl(FAllocationContext Context, VValue Value)
 
 	return false;
 }
-
 
 TSharedPtr<FJsonValue> VClass::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {

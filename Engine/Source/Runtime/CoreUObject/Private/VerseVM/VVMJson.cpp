@@ -3,9 +3,6 @@
 #include "VerseVM/VVMJson.h"
 #include "Containers/UnrealString.h"
 #include "Dom/JsonObject.h"
-#include "VerseVM/VVMVerseClass.h"
-#include "VerseVM/VVMVersePropertyMetadata.h"
-#include "VerseVM/VVMVerseStruct.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMIntInline.h"
 #include "VerseVM/Inline/VVMUniqueStringInline.h"
@@ -21,6 +18,9 @@
 #include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMValuePrinting.h"
+#include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVersePropertyMetadata.h"
+#include "VerseVM/VVMVerseStruct.h"
 
 namespace Verse
 {
@@ -244,7 +244,6 @@ VValue VValue::FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EV
 	return VValue();
 }
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)
-
 
 void Persona::InjectLLMDescription(const UStruct* DeclaredIn, FProperty* Property, FJsonObject& FieldObject)
 {
