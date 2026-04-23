@@ -3,6 +3,7 @@
 #include "Cooker/ValidationCookArtifact.h"
 
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Cooker/CookArtifactReader.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
@@ -42,6 +43,22 @@ static FAutoConsoleVariableRef CVarIncrementalValidationRequiresSameBuildVersion
 
 } // namespace Private
 
+TArray<FAssetData> GetExternalObjectsForPackageValidation(const FName PackageName, const bool bIncludeActorPackages)
+{
+	TArray<FAssetData> ExternalObjects;
+	if (bIncludeActorPackages)
+	{
+		const FString ExternalActorsPathForWorld = ULevel::GetExternalActorsPath(PackageName.ToString());
+		IAssetRegistry::GetChecked().GetAssetsByPath(*ExternalActorsPathForWorld, ExternalObjects, /*bRecursive*/true, /*bIncludeOnlyOnDiskAssets*/true);
+	}
+	if (TArray<FAssetData> AssetsWithPackageAsOuter = UAssetRegistryHelpers::GetAssetsWithOuterForPaths({ PackageName }, PackageName, EAssetsWithOuterForPathsFlags::RecursivePaths | EAssetsWithOuterForPathsFlags::IncludeOnlyOnDiskAsset);
+		!AssetsWithPackageAsOuter.IsEmpty())
+	{
+		ExternalObjects.Append(MoveTemp(AssetsWithPackageAsOuter));
+	}
+	return ExternalObjects;
+}
+
 FValidationCookArtifact::FValidationCookArtifact(UCookOnTheFlyServer& InCOTFS)
 	: COTFS(InCOTFS)
 	, CurrentBuildVersion(FApp::GetBuildVersion())
@@ -53,6 +70,17 @@ FValidationCookArtifact::FValidationCookArtifact(UCookOnTheFlyServer& InCOTFS)
 		UE_LOGF(LogCook, Warning, "Incremental external package validation was requested, but it is only supported by single-process cook-by-the-book cooks. Incremental external package validation will be disabled for this cook.");
 		bIsIncrementalExternalPackageValidationEnabled = false;
 	}
+
+#if ENABLE_COOK_STATS
+	FCookStatsManager::CookStatsCallbacks.AddRaw(this, &FValidationCookArtifact::LogCookStats);
+#endif
+}
+
+FValidationCookArtifact::~FValidationCookArtifact()
+{
+#if ENABLE_COOK_STATS
+	FCookStatsManager::CookStatsCallbacks.RemoveAll(this);
+#endif
 }
 
 FString FValidationCookArtifact::GetArtifactName() const
@@ -65,6 +93,10 @@ FConfigFile FValidationCookArtifact::CalculateCurrentSettings(ICookInfo& CookInf
 	// Initialize the artifact data for this platform
 	FArtifactData& PlatformArtifactData = PerPlatformData.Add(TargetPlatform);
 	PlatformArtifactData.Filename = FPaths::Combine(CookInfo.GetCookMetadataOutputFolder(TargetPlatform), TEXTVIEW("ValidationCookArtifact.json"));
+
+#if ENABLE_COOK_STATS
+	PerPlatformMetrics.Add(TargetPlatform);
+#endif
 
 	// Validation doesn't have any settings that affect incremental cooking
 
@@ -115,7 +147,7 @@ void FValidationCookArtifact::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOpl
 	const ITargetPlatform* TargetPlatform = Context.GetTargetPlatform();
 	FArtifactData& PlatformArtifactData = PerPlatformData.FindChecked(TargetPlatform);
 
-	// Remove any stale data from the persistent artifact
+	// Remove any stale data from the persistent artifact, and track cook stats if requested
 	{
 		const TMap<FName, UE::Cook::Artifact::FOplogPackageData>& OplogPackages = Context.GetOplogPackages();
 		for (auto It = PlatformArtifactData.PackageValidationCache.CreateIterator(); It; ++It)
@@ -127,6 +159,24 @@ void FValidationCookArtifact::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOpl
 				continue;
 			}
 		}
+#if ENABLE_COOK_STATS
+		if (IsAssetValidationEnabledForCook())
+		{
+			FPackageValidationMetrics& PlatformMetrics = PerPlatformMetrics.FindChecked(TargetPlatform);
+			for (const TTuple<FName, UE::Cook::Artifact::FOplogPackageData>& OplogPackagePair : OplogPackages)
+			{
+				// Note: Packages re-saved during cook were already tracked via FilterExternalPackagesToValidate, 
+				//       which is why we only need track packages that were skipped during an incremental cook here
+				// Skip Verse packages, as the Verse compiler validates those
+				if (OplogPackagePair.Value.WasIncrementallySkipped() && !FPackageName::IsVersePackage(FNameBuilder(OplogPackagePair.Key)))
+				{
+					const int32 NumExternalPackages = GetExternalObjectsForPackageValidation(OplogPackagePair.Key).Num();
+					PlatformMetrics.NumTotalPackages += NumExternalPackages + 1; // +1 for the main package
+					PlatformMetrics.NumPackagesSkipped += NumExternalPackages + 1; // +1 for the main package
+				}
+			}
+		}
+#endif
 	}
 
 	// If validation was enabled then we can also update the last build version in the persistent artifact
@@ -147,8 +197,29 @@ void FValidationCookArtifact::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOpl
 
 void FValidationCookArtifact::FilterExternalPackagesToValidate(const FName PackageName, TArray<FAssetData>& InOutExternalPackages, const bool bUpdateCache)
 {
-	if (!bIsIncrementalExternalPackageValidationEnabled || PerPlatformData.IsEmpty())
+	if (PerPlatformData.IsEmpty())
 	{
+		return;
+	}
+
+	auto TrackValidationMetrics = 
+		[this, InitialNumExternalPackages = InOutExternalPackages.Num(), &InOutExternalPackages]()
+		{
+#if ENABLE_COOK_STATS
+			const int32 NumSkippedExternalPackages = InitialNumExternalPackages - InOutExternalPackages.Num();
+			for (TTuple<const ITargetPlatform*, FPackageValidationMetrics>& PerPlatformMetricsPair : PerPlatformMetrics)
+			{
+				FPackageValidationMetrics& PlatformMetrics = PerPlatformMetricsPair.Value;
+				PlatformMetrics.NumTotalPackages += InitialNumExternalPackages + 1; // +1 for the main package
+				PlatformMetrics.NumPackagesSkipped += NumSkippedExternalPackages;
+				PlatformMetrics.NumPackagesModifiedOrUncached += InOutExternalPackages.Num() + 1; // +1 for the main package
+			}
+#endif
+		};
+
+	if (!bIsIncrementalExternalPackageValidationEnabled)
+	{
+		TrackValidationMetrics();
 		return;
 	}
 
@@ -244,6 +315,8 @@ void FValidationCookArtifact::FilterExternalPackagesToValidate(const FName Packa
 				});
 		}
 	}
+
+	TrackValidationMetrics();
 
 	// Persist the current hashes if we were asked to
 	if (bUpdateCache)
@@ -441,5 +514,36 @@ bool FValidationCookArtifact::SaveCookArtifactFile(FArtifactData& PlatformArtifa
 
 	return true;
 }
+
+#if ENABLE_COOK_STATS
+void FValidationCookArtifact::LogCookStats(FCookStatsManager::AddStatFuncRef AddStat) const
+{
+	if (!IsAssetValidationEnabledForCook() || PerPlatformMetrics.Num() == 0)
+	{
+		return;
+	}
+
+	// Note: Validation is platform agnostic, so we just use the data for the first platform
+	const FPackageValidationMetrics& PlatformMetrics = PerPlatformMetrics.begin()->Value;
+
+	UE::Json::FDocument JsonDocument(rapidjson::kObjectType);
+	{
+		UE::Json::FObject JsonRootObject = JsonDocument.GetObject();
+		UE::Json::FAllocator& JsonAllocator = JsonDocument.GetAllocator();
+
+		auto AddMetric =
+			[&JsonRootObject, &JsonAllocator](FStringView Key, int32 Value)
+			{
+				JsonRootObject.AddMember(UE::Json::MakeStringRef(Key), Value, JsonAllocator);
+			};
+
+		AddMetric(TEXTVIEW("num_total"), PlatformMetrics.NumTotalPackages);
+		AddMetric(TEXTVIEW("num_skipped"), PlatformMetrics.NumPackagesSkipped);
+		AddMetric(TEXTVIEW("num_modified_or_uncached"), PlatformMetrics.NumPackagesModifiedOrUncached);
+	}
+	// StatName ("Validation") is combined with each AttrName ("Metrics") in FEditorTelemetry::RecordEvent_Cooking, to form "{StatName}_{AttrName}"
+	AddStat(TEXT("Validation"), FCookStatsManager::CreateKeyValueArray(TEXT("Metrics"), UE::Json::WriteCompact(JsonDocument)));
+}
+#endif
 
 } // namespace UE::Cook
