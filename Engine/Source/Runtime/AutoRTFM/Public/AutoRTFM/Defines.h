@@ -25,27 +25,6 @@
 #endif
 
 #if UE_AUTORTFM
-// The annotated function will have no AutoRTFM closed variant generated, and
-// cannot be called from another closed function. This attribute will eventually
-// be deprecated and replaced with AUTORTFM_DISABLE.
-#define UE_AUTORTFM_NOAUTORTFM [[clang::noautortfm]]
-
-// Omits AutoRTFM instrumentation from the function. Calling this annotated
-// function from the closed will automatically enter the open for the duration
-// of the call and will return back to the closed.
-// Deprecated: Use AUTORTFM_OPEN
-#define UE_AUTORTFM_ALWAYS_OPEN [[clang::autortfm_always_open]]
-
-// The same as UE_AUTORTFM_ALWAYS_OPEN, but disables the AutoRTFM sanitizer for
-// the duration of this call.
-// Deprecated: Use AUTORTFM_OPEN_NO_SANITIZE
-#define UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION [[clang::autortfm_always_open_no_sanitize]]
-
-// The same as UE_AUTORTFM_ALWAYS_OPEN, but disables the AutoRTFM sanitizer for
-// the duration of this call.
-// Deprecated: Use AUTORTFM_OPEN_NO_SANITIZE
-#define UE_AUTORTFM_ALWAYS_OPEN_NO_SANITIZER [[clang::autortfm_always_open_no_sanitize]]
-
 // Annotation that can be applied to classes, methods or functions to prevent
 // AutoRTFM closed function(s) from being generated.
 // Applying the annotation to a class is equivalent to applying the annotation
@@ -145,10 +124,6 @@
 
 #else  // ^^^ UE_AUTORTFM ^^^ | vvv !UE_AUTORTFM vvv
 
-#define UE_AUTORTFM_NOAUTORTFM
-#define UE_AUTORTFM_ALWAYS_OPEN
-#define UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
-#define UE_AUTORTFM_ALWAYS_OPEN_NO_SANITIZER
 #define AUTORTFM_DISABLE
 #define AUTORTFM_DISABLE_IF(CONDITION)
 #define AUTORTFM_DISABLE_NO_SANITIZE
@@ -167,6 +142,15 @@
 #define AUTORTFM_SANITIZER (false)
 #define AUTORTFM_LIKELY(x) (!!(x))
 #define AUTORTFM_UNLIKELY(x) (!!(x))
+
+// DEPRECATED MACROS
+
+#define UE_AUTORTFM_NOAUTORTFM [[clang::noautortfm]]             // Deprecated: Use AUTORTFM_DISABLE
+#define UE_AUTORTFM_ALWAYS_OPEN [[clang::autortfm_always_open]]  // Deprecated: Use AUTORTFM_OPEN
+#define UE_AUTORTFM_ALWAYS_OPEN_NO_SANITIZER                     // Deprecated: Use AUTORTFM_OPEN_NO_SANITIZE
+#define UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION \
+	Deprecated:                                      \
+	Use AUTORTFM_OPEN_NO_SANITIZE
 
 #endif
 

@@ -137,42 +137,6 @@ TEST_CASE("OpenAPI.AbortTransaction.AUTORTFM_OPEN_NO_VALIDATION")
 	REQUIRE(TransactResult == AutoRTFM::ETransactionResult::AbortedByRequest);
 }
 
-TEST_CASE("OpenAPI.AbortTransaction.UE_AUTORTFM_ALWAYS_OPEN")
-{
-	struct S
-	{
-		UE_AUTORTFM_ALWAYS_OPEN static void AbortTransaction()
-		{
-			AutoRTFM::AbortTransaction();
-		}
-	};
-
-	auto TransactResult = AutoRTFM::Transact([&]()
-	{
-		S::AbortTransaction();
-		FAIL("UE_AUTORTFM_ALWAYS_OPEN failed to throw after an abort");
-	});
-	REQUIRE(TransactResult == AutoRTFM::ETransactionResult::AbortedByRequest);
-}
-
-TEST_CASE("OpenAPI.AbortTransaction.UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION")
-{
-	struct S
-	{
-		UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION static void AbortTransaction()
-		{
-			AutoRTFM::AbortTransaction();
-		}
-	};
-
-	auto TransactResult = AutoRTFM::Transact([&]()
-	{
-		S::AbortTransaction();
-		FAIL("UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION failed to throw after an abort");
-	});
-	REQUIRE(TransactResult == AutoRTFM::ETransactionResult::AbortedByRequest);
-}
-
 TEST_CASE("OpenAPI.AbortTransactionDoubleScopedFromOpen")
 {
 	unsigned long Value = -42;

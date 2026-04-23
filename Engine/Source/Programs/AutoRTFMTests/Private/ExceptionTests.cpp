@@ -289,7 +289,7 @@ AUTORTFM_OPEN static void OpenCallDisableThenThrow(int* WriteTarget, bool* Obser
 	DisableThenThrow(WriteTarget, ObservedIsClosed);
 }
 
-UE_AUTORTFM_ALWAYS_OPEN static void AssignIntPointer(int* Pointer, int Value)
+AUTORTFM_OPEN static void AssignIntPointer(int* Pointer, int Value)
 {
 	*Pointer = Value;
 }

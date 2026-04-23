@@ -108,18 +108,14 @@ namespace AutoRTFMCatch2
 {
 
 // An AutoRTFM always-open wrapper around Catch::Section
-class Section {
+class AUTORTFM_OPEN Section {
 public:
-    UE_AUTORTFM_ALWAYS_OPEN
     Section(Catch::SectionInfo&& Info) : Inner(std::move(Info)) {}
 
-    UE_AUTORTFM_ALWAYS_OPEN
     Section(Catch::SourceLineInfo const& LineInfo, Catch::StringRef Name, const char* const = nullptr) : Inner(LineInfo, Name) {}
 
-    UE_AUTORTFM_ALWAYS_OPEN
     ~Section() = default;
 
-    UE_AUTORTFM_ALWAYS_OPEN
     explicit operator bool() const { return Inner.operator bool(); }
 
 private:

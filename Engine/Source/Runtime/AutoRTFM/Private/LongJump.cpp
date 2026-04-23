@@ -11,7 +11,7 @@ namespace AutoRTFM
 // https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention?view=msvc-170#callercallee-saved-registers
 // Registers that must be saved:
 // RBX, RBP, RDI, RSI, RSP, R12, R13, R14, R15, and XMM6-XMM15
-UE_AUTORTFM_NOAUTORTFM __attribute__((noinline)) __attribute((naked)) bool FLongJump::SaveContext(void* Buffer)
+__attribute__((noinline)) __attribute((naked)) bool FLongJump::SaveContext(void* Buffer)
 {
 	__asm
 	{
@@ -51,7 +51,7 @@ UE_AUTORTFM_NOAUTORTFM __attribute__((noinline)) __attribute((naked)) bool FLong
 		ret
 	}
 }
-UE_AUTORTFM_NOAUTORTFM __attribute__((noinline)) __attribute((naked)) void FLongJump::RestoreContext(void* Buffer)
+__attribute__((noinline)) __attribute((naked)) void FLongJump::RestoreContext(void* Buffer)
 {
 	__asm
 	{
