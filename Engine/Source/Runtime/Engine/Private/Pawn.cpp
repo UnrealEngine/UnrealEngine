@@ -20,6 +20,7 @@
 #include "GameFramework/PawnMovementComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "DisplayDebugHelpers.h"
+#include "Classes/GameFramework/MovementInterface.h"
 #include "Engine/InputDelegateBinding.h"
 #include "Interfaces/NetworkPredictionInterface.h"
 #include "Interfaces/MovementBaseInterface.h"
@@ -255,8 +256,17 @@ FVector APawn::GetVelocity() const
 		return GetRootComponent()->GetComponentVelocity();
 	}
 
-	const UPawnMovementComponent* MovementComponent = GetMovementComponent();
-	return MovementComponent ? MovementComponent->Velocity : FVector::ZeroVector;
+	if (const UPawnMovementComponent* MovementComponent = GetMovementComponent())
+	{
+		return MovementComponent->Velocity;
+	}
+	
+	if (const IMovementInterface* MovementInterface = FindComponentByInterface<IMovementInterface>())
+	{
+		return MovementInterface->GetVelocity();
+	}
+	
+	return FVector::ZeroVector;
 }
 
 bool APawn::IsLocallyControlled() const
