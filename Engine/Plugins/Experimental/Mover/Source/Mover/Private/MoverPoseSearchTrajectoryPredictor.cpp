@@ -24,8 +24,8 @@ void UMoverTrajectoryPredictor::Predict(UMoverComponent& MoverComponent, FTransf
 	FMoverPredictTrajectoryParams PredictParams;
 
 	// Important: the sampling frequency of the prediction does not necessarily match the output frequency on the trajectory
-	float LookAheadTime = NumPredictionSamples * SecondsPerPredictionSample;
-	int NumMoverPredictionSamplesRequired =  FMath::FloorToInt32(LookAheadTime / MoverSamplingInterval) + 2;
+	const float LookAheadTime = NumPredictionSamples * SecondsPerPredictionSample;
+	const int NumMoverPredictionSamplesRequired =  FMath::FloorToInt32(LookAheadTime / MoverSamplingInterval) + 2;
 	
 	PredictParams.NumPredictionSamples = NumMoverPredictionSamplesRequired;
 	PredictParams.SecondsPerSample = MoverSamplingInterval;
@@ -35,9 +35,9 @@ void UMoverTrajectoryPredictor::Predict(UMoverComponent& MoverComponent, FTransf
 	// IMPORTANT! The first sample returned is actually the current state
 	TArray<FTrajectorySampleInfo> MoverPredictionSamples = MoverComponent.GetPredictedTrajectory(PredictParams);
 
-	if (InOutTrajectory.Samples.Num() < (NumHistorySamples + NumPredictionSamples))
+	if (InOutTrajectory.Samples.Num() != (NumHistorySamples + 1 + NumPredictionSamples))
 	{
-		UE_LOGF(LogMover, Warning, "InOutTrajectory Samples array does not have enough space for %i predicted samples", MoverPredictionSamples.Num());
+		UE_LOGF(LogMover, Warning, "UMoverTrajectoryPredictor::Predict - InOutTrajectory Samples array containing %d items does not match the requirement for %i history samples, 1 current sample, %i predicted samples", InOutTrajectory.Samples.Num(), NumHistorySamples, NumPredictionSamples);
 	}
 	else
 	{
@@ -47,8 +47,6 @@ void UMoverTrajectoryPredictor::Predict(UMoverComponent& MoverComponent, FTransf
 		
 		// Start at Current position
 		float CurrentTime = InOutTrajectory.Samples[NumHistorySamples].TimeInSeconds;	// t == 0 is the last frame, so we need to account for the starting mover state being offset
-		FTransform MoverPredictLower = MoverPredictionSamples[0].Transform;
-		FTransform MoverPredictUpper = MoverPredictionSamples[1].Transform;
 
 		// Use actual SimTimeMs from samples for bracket calculation to account for non-uniformly spaced MoverPredictionSamples.
 		auto SampleTimeToSeconds = [&](int32 Idx) -> float
@@ -56,8 +54,7 @@ void UMoverTrajectoryPredictor::Predict(UMoverComponent& MoverComponent, FTransf
 			return (MoverPredictionSamples[Idx].SimTimeMs - MoverPredictionSamples[0].SimTimeMs)*0.001f + CurrentTime;
 		};
 
-		float TimeInSecondsLower = SampleTimeToSeconds(0); // == CurrentTime for sample 0
-		float TimeInSecondsUpper = SampleTimeToSeconds(1);
+		float TimeInSecondsUpper = SampleTimeToSeconds(MoverPredictionSampleIndex);
 		float AccumulatedSeconds = CurrentTime + SecondsPerPredictionSample; // first prediction sample should be at time for the first prediction
 
 		for (int32 i = 0; i < NumPredictionSamples; ++i)
@@ -68,17 +65,23 @@ void UMoverTrajectoryPredictor::Predict(UMoverComponent& MoverComponent, FTransf
 				MoverPredictionSampleIndex++;
 
 				// Update to next mover prediction value
-				MoverPredictLower = MoverPredictionSamples[MoverPredictionSampleIndex - 1].Transform;
-				MoverPredictUpper = MoverPredictionSamples[MoverPredictionSampleIndex].Transform;
-
-				TimeInSecondsLower = SampleTimeToSeconds(MoverPredictionSampleIndex - 1);
 				TimeInSecondsUpper = SampleTimeToSeconds(MoverPredictionSampleIndex);
 			}
 
 			const int PoseSampleIdx = i + NumHistorySamples + 1;
 
-			float T = (AccumulatedSeconds - TimeInSecondsLower) / (TimeInSecondsUpper - TimeInSecondsLower);
-			T = FMath::Clamp(T, 0.0f, 1.0f);
+			const float TimeInSecondsLower = SampleTimeToSeconds(MoverPredictionSampleIndex - 1);
+			const float DeltaTimeInSeconds = TimeInSecondsUpper - TimeInSecondsLower;
+
+			float T = 0.f;
+			if (DeltaTimeInSeconds > UE_SMALL_NUMBER)
+			{
+				T = (AccumulatedSeconds - TimeInSecondsLower) / DeltaTimeInSeconds;
+				T = FMath::Clamp(T, 0.f, 1.f);
+			}
+
+			const FTransform& MoverPredictLower = MoverPredictionSamples[MoverPredictionSampleIndex - 1].Transform;
+			const FTransform& MoverPredictUpper = MoverPredictionSamples[MoverPredictionSampleIndex].Transform;
 
 			InOutTrajectory.Samples[PoseSampleIdx].Position = FMath::Lerp(MoverPredictLower.GetLocation(), MoverPredictUpper.GetLocation(), T);
 			InOutTrajectory.Samples[PoseSampleIdx].Facing = FQuat::Slerp(MoverPredictLower.GetRotation(), MoverPredictUpper.GetRotation(), T);
