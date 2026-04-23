@@ -14,13 +14,33 @@ namespace UE::Mutable::Private
 {
 	class FLOD;
 	class FMaterial;
-	
+
 	class FSkeletalMesh : public FResource
 	{
 	public:
 		// FResource interface
-		virtual int32 GetDataSize() const override { return 0; }
+		virtual int32 GetDataSize() const override { return 0; };
 		
+		TManagedPtr<FSkeletalMesh> Clone() const
+		{
+			TManagedPtr<FSkeletalMesh> New = MakeManaged<FSkeletalMesh>();
+
+			New->PassthroughObject = PassthroughObject;
+			
+			// Shallow copy, LODs and Materials are not necesarily owned by the FSkeletalMesh.
+			New->LODs = LODs;	
+			New->MaterialSlotMaterials = MaterialSlotMaterials;
+
+			New->MaterialSlotNames = MaterialSlotNames;
+			New->MaterialSlotIds = MaterialSlotIds;
+			New->MaterialSlotExternalIds = MaterialSlotExternalIds;
+			
+			New->FirstLODAvailable = FirstLODAvailable;
+			New->NumStreamedLODs = NumStreamedLODs;
+			
+			return New;
+		}
+
     	TPassthroughObjectPtr<USkeletalMesh> PassthroughObject;
 		
 		TArray<TManagedPtr<const FLOD>> LODs;

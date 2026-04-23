@@ -7298,6 +7298,79 @@ namespace UE::Mutable::Private
 				break;
 			}
 
+		case EOpType::SK_MORPH:
+		{
+			FOperation::FSkeletalMeshMorphArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshMorphArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.Base, Item),
+						FScheduledOp::FromOpAndOptions(Args.Factor, Item, 0));
+				break;
+			}
+			case 1:
+			{
+				float Factor = LoadScalar(FScheduledOp::FromOpAndOptions(Args.Factor, Item, 0));
+				
+				TManagedPtr<const FSkeletalMesh> Base = LoadSkeletalMesh(FScheduledOp(Args.Base, Item));
+
+				if (FMath::IsNearlyZero(Factor))
+				{
+					StoreSkeletalMesh(Item, Base);
+				}
+				else
+				{
+					MUTABLE_CPUPROFILER_SCOPE(CodeRunner::SK_MORPH)
+
+					TManagedPtr<FSkeletalMesh> Result;
+
+					if (Base && Program.ConstantStrings.IsValidIndex(Args.MorphName))
+					{
+						FName MorphName(Program.ConstantStrings[Args.MorphName]);
+
+						Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(Base));
+
+						for (TManagedPtr<const FLOD>& LOD : Result->LODs)
+						{
+							if (!LOD)
+							{
+								continue;
+							}
+
+							TManagedPtr<FLOD> MutableLOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(LOD));
+							for (TManagedPtr<const FMesh>& Mesh : MutableLOD->Meshes)
+							{
+								if (!Mesh)
+								{
+									continue;
+								}
+
+								if (Mesh->Morph.Names.Contains(MorphName))
+								{
+									TManagedPtr<FMesh> MutableMesh = CloneOrTakeOver(MoveTemp(Mesh));
+									MeshMorph(MutableMesh.Get(), MorphName, Factor);
+									Mesh = MutableMesh;
+								}
+							}
+
+							LOD = MutableLOD;
+						}
+					}
+
+					StoreSkeletalMesh(Item, Result);
+				}
+
+				break;
+			}
+
+			default:
+				check(false);
+			}
+
+			break;
+		}
 			
 		default:
 		{

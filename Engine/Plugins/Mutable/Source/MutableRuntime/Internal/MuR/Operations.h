@@ -416,7 +416,10 @@ namespace UE::Mutable::Private
 
     	/** User parameter */
 		SK_PARAMETER,
-    	
+
+		/** Apply a morph to a Skeletal Mesh */
+		SK_MORPH,
+
         //-----------------------------------------------------------------------------------------
         // Instance operations
         //-----------------------------------------------------------------------------------------
@@ -1430,7 +1433,14 @@ namespace UE::Mutable::Private
     		CONSTANT_LIST_UINT32 MaterialSlotExternalIds;
     		CONSTANT_LIST_ADDRESS LODs;
     	};
-    	
+    
+    	struct FSkeletalMeshMorphArgs
+    	{
+			CONSTANT_STRING MorphName;
+			ADDRESS Base;
+			ADDRESS Factor;
+    	};
+
         struct InstanceAddArgs
         {
             ADDRESS instance;

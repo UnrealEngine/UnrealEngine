@@ -3,10 +3,7 @@
 #pragma once
 
 #include "RefCounted.h"
-
-#include "PassthroughObject.h"
-
-class USkeletalMesh;
+#include "ManagedPointer.h"
 
 
 namespace UE::Mutable::Private
@@ -17,8 +14,16 @@ namespace UE::Mutable::Private
 	{
 	public:
 		// FResource interface
-		virtual int32 GetDataSize() const override { return 0; }
+		virtual int32 GetDataSize() const override { return 0; }; 
 		
+		TManagedPtr<FLOD> Clone() const
+		{
+			TManagedPtr<FLOD> New = MakeManaged<FLOD>();
+			New->Meshes = Meshes;
+
+			return New;
+		}
+
 		TArray<TManagedPtr<const FMesh>> Meshes;
 	};
 }
