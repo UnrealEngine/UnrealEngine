@@ -111,6 +111,9 @@ public:
 	bool bShowCustomKeyPoints = true;
 	bool bShowPresetBodyKeyPoints = false;
 
+	// True between Initialize() and Clear()/Shutdown(). Used by observers to skip rebuilds issued before the mechanic is ready.
+	bool IsInitialized() const { return bIsInitialized; }
+
 protected:
 	bool ShouldShowKeyPoint(const FName& KeyPointName) const;
 

@@ -1437,4 +1437,61 @@ bool FMetaHumanInitializeFromPresetTest::RunTest(const FString& InParams)
 
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST( FMetaHumanCharacterTargetKeyPointsChangedBroadcastTest, "MetaHumanCreator.Character.TargetKeyPointsChangedBroadcast", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FMetaHumanCharacterTargetKeyPointsChangedBroadcastTest::RunTest(const FString& InParams)
+{
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UTEST_NOT_NULL_EXPR(Subsystem);
+
+	UMetaHumanCharacter* Character = NewObject<UMetaHumanCharacter>();
+	UTEST_NOT_NULL_EXPR(Character);
+
+	Subsystem->InitializeMetaHumanCharacter(Character);
+	UTEST_TRUE("Character added for editing", Subsystem->TryAddObjectToEdit(Character));
+
+	FMetaHumanCharacterTargetMeshKey TargetMeshKey;
+	TargetMeshKey.CombinedMesh = TSoftObjectPtr<UObject>();
+
+	FMetaHumanCharacterTargetKeyPoints KeyPoints;
+	const FName KeyPointName(TEXT("TestKP1"));
+	KeyPoints.CharacterBodyVertexIndexes.Add(KeyPointName, 42);
+	KeyPoints.TargetBodyPositions.Add(KeyPointName, FVector3f(1.0f, 2.0f, 3.0f));
+
+	TMap<FName, EKeyPointType> KeyPointTypes;
+	KeyPointTypes.Add(KeyPointName, EKeyPointType::Custom);
+
+	int32 BroadcastCount = 0;
+	const FDelegateHandle Handle = Subsystem->OnTargetMeshKeyPointsChanged(Character).AddLambda(
+		[&BroadcastCount]() { ++BroadcastCount; });
+
+	Subsystem->CommitTargetMeshKeypoints(Character, TargetMeshKey, KeyPoints, KeyPointTypes);
+	UTEST_EQUAL("Delegate fired once for live commit", BroadcastCount, 1);
+
+	FMetaHumanCharacterTargetKeyPoints EmptyKeyPoints;
+	TMap<FName, EKeyPointType> EmptyKeyPointTypes;
+	Subsystem->CommitTargetMeshKeypoints(Character, TargetMeshKey, EmptyKeyPoints, EmptyKeyPointTypes);
+	UTEST_EQUAL("Delegate fires again on a follow-up commit (Undo path)", BroadcastCount, 2);
+
+	const FMetaHumanCharacterTargetKeyPoints* StoredKeyPoints =
+		Character->TargetMeshKeyPointsCollection.PerMeshTargetKeyPoints.Find(TargetMeshKey);
+	UTEST_TRUE(
+		"Committed keypoint was removed after second (empty) commit",
+		StoredKeyPoints == nullptr || !StoredKeyPoints->CharacterBodyVertexIndexes.Contains(KeyPointName));
+
+	Subsystem->OnTargetMeshKeyPointsChanged(Character).Remove(Handle);
+
+	UMetaHumanCharacter* UnregisteredCharacter = NewObject<UMetaHumanCharacter>();
+	UTEST_NOT_NULL_EXPR(UnregisteredCharacter);
+
+	// OnTargetMeshKeyPointsChanged() requires a registered character, so we can't attach a probe
+	// here — the assertion is simply that the commit doesn't crash on an unknown character.
+	Subsystem->CommitTargetMeshKeypoints(UnregisteredCharacter, TargetMeshKey, KeyPoints, KeyPointTypes);
+	UTEST_TRUE("Unregistered-character commit did not crash", true);
+
+	Subsystem->RemoveObjectToEdit(Character);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

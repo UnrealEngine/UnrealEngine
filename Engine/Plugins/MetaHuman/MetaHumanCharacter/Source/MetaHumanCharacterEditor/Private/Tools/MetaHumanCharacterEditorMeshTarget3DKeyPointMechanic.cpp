@@ -8,6 +8,7 @@
 #include "InteractiveToolManager.h"
 #include "InteractiveToolObjects.h"
 #include "MetaHumanCharacterBodyIdentity.h"
+#include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacterEditorMeshEditingTools.h"
 #include "MetaHumanCharacterEditorMeshImportTool.h"
 #include "MetaHumanCharacterIdentity.h"
@@ -47,6 +48,25 @@ namespace UE::MetaHuman
 			for (const TPair<FName, int32>& Pair : TargetKeyPoints.CharacterHeadVertexIndexes)
 			{
 				OutKeyPointTypes.Add(Pair.Key, EKeyPointType::Custom);
+			}
+
+			// Target positions are persisted unconditionally. Tag any target-only keypoint that has no character-side partner yet so ShouldShowKeyPoint recognises it after a rebuild. 
+			// Without this, a freshly placed target-only keypoint becomes invisible after the post-commit broadcast rebuild,
+			// until a character-side correspondent is added.
+			for (const TPair<FName, FVector3f>& Pair : TargetKeyPoints.TargetBodyPositions)
+			{
+				if (!OutKeyPointTypes.Contains(Pair.Key))
+				{
+					OutKeyPointTypes.Add(Pair.Key, EKeyPointType::Custom);
+				}
+			}
+
+			for (const TPair<FName, FVector3f>& Pair : TargetKeyPoints.TargetHeadPositions)
+			{
+				if (!OutKeyPointTypes.Contains(Pair.Key))
+				{
+					OutKeyPointTypes.Add(Pair.Key, EKeyPointType::Custom);
+				}
 			}
 		}
 
@@ -611,6 +631,30 @@ void UMeshTarget3DKeyPointMechanic::Clear()
 
 void UMeshTarget3DKeyPointMechanic::RemoveAllKeyPoints()
 {
+	if (!bIsInitialized)
+	{
+		return;
+	}
+
+	// Capture the pre-delete snapshot so the mutation can be undone.
+	FMetaHumanCharacterTargetKeyPoints OldTargetKeyPoints = KeyPointData.TargetKeyPoints;
+	TMap<FName, EKeyPointType> OldKeyPointTypes = KeyPointData.KeyPointTypes;
+
+	// No-op early out if there are no Custom entries to remove. Prevents spurious undo stack entries.
+	bool bHasAnyCustom = false;
+	for (const TPair<FName, EKeyPointType>& Pair : KeyPointData.KeyPointTypes)
+	{
+		if (Pair.Value == EKeyPointType::Custom)
+		{
+			bHasAnyCustom = true;
+			break;
+		}
+	}
+	if (!bHasAnyCustom && KeyPointData.TargetKeyPoints.TargetBodyPositions.IsEmpty() && KeyPointData.TargetKeyPoints.TargetHeadPositions.IsEmpty())
+	{
+		return;
+	}
+
 	KeyPointData.RemoveAllCustomKeyPoints();
 
 	HoveredManipulator = INDEX_NONE;
@@ -618,6 +662,25 @@ void UMeshTarget3DKeyPointMechanic::RemoveAllKeyPoints()
 	SelectedManipulator = INDEX_NONE;
 
 	RecreateManipulators();
+
+	// Persist the cleared state to the asset. Without this, the next rebuild (e.g. body-state change
+	// from conform) would repopulate the keypoints from the stale asset data and they'd reappear.
+	if (MetaHumanCharacter)
+	{
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitTargetMeshKeypoints(MetaHumanCharacter, TargetMeshKey, KeyPointData.TargetKeyPoints, KeyPointData.KeyPointTypes);
+
+		// Wire the clear into the transaction system so Ctrl+Z restores the deleted keypoints.
+		UInteractiveToolManager* ToolManager = GetParentTool()->GetToolManager();
+		TUniquePtr<FMetaHumanCharacterEditorChangeTargetKeyPointCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorChangeTargetKeyPointCommandChange>(
+			TargetMeshKey,
+			FName(),
+			OldTargetKeyPoints,
+			KeyPointData.TargetKeyPoints,
+			OldKeyPointTypes,
+			KeyPointData.KeyPointTypes,
+			ToolManager);
+		ToolManager->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), LOCTEXT("RemoveAllKeyPointsCommandChange", "Delete All Key Points"));
+	}
 }
 
 void UMeshTarget3DKeyPointMechanic::DeleteSelectedKeyPoint()
@@ -892,6 +955,29 @@ void UMeshTarget3DKeyPointMechanic::OnBeginDrag(bool bCtrlModifier, bool bRightC
         }
         // Don't set dragging manipulator or store begin drag state
         return;
+    }
+
+    if (HoveredManipulator != INDEX_NONE)
+    {
+        const EHitMeshType HitType = KeyPointData.ManipulatorIDHitType[HoveredManipulator];
+        const bool bIsCharacterSide = (HitType == EHitMeshType::CharacterBody || HitType == EHitMeshType::CharacterHead);
+        const bool bIsTargetSide = (HitType == EHitMeshType::TargetBody || HitType == EHitMeshType::TargetHead);
+        const bool bButtonMatchesSide = (bIsCharacterSide && !bRightClickModifier) || (bIsTargetSide && bRightClickModifier);
+
+        if (!bButtonMatchesSide)
+        {
+            if (!bCtrlModifier)
+            {
+                SelectManipulator(HoveredManipulator);
+            }
+
+            // Reset drag state so OnEndDrag sees no pending drag and no Ctrl action.
+            bCtrlToggledOnBeginDrag = false;
+            bIsRightClick = false;
+            bShiftToggledOnBeginDrag = false;
+            SetDraggingManipulator(INDEX_NONE);
+            return;
+        }
     }
 
 	bCtrlToggledOnBeginDrag = bCtrlModifier;
@@ -1352,24 +1438,10 @@ float UMeshTarget3DKeyPointMechanic::GetManipulatorScale() const
 void UMeshTarget3DKeyPointMechanic::SelectManipulator(int32 InManipulatorIndex)
 {
 	SelectedManipulator = InManipulatorIndex;
-	FName KeyPointName;
-	if (SelectedManipulator != INDEX_NONE)
-	{
-		KeyPointName = KeyPointData.ManipulatorIDToKeyPointName[SelectedManipulator];
-	}
 
 	for (int32 Index = 0; Index < ManipulatorComponents.Num(); ++Index)
 	{
-		float MarkedValue = 0.0f;
-		if (Index == SelectedManipulator)
-		{
-			MarkedValue = 1.0f;
-		}
-		else if (KeyPointData.ManipulatorIDToKeyPointName[Index] == KeyPointName)
-		{
-			MarkedValue = 0.5f;
-		}
-
+		const float MarkedValue = (Index == SelectedManipulator) ? 1.0f : 0.0f;
 		UMaterialInstanceDynamic* ManipulatorMaterialInstance = CastChecked<UMaterialInstanceDynamic>(ManipulatorComponents[Index]->GetMaterial(0));
 		ManipulatorMaterialInstance->SetScalarParameterValue(TEXT("Marked"), MarkedValue);
 	}
