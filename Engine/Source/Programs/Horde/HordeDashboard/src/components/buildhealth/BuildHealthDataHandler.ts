@@ -84,9 +84,30 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
     private cachedStreamTempalteIdToSteps: Map<string, StepCacheEntry> = new Map<string, StepCacheEntry>();
     private cachedStreamTemplateIdToLabels: Map<string, LabelCacheEntry> = new Map<string, LabelCacheEntry>();
 
+    // Loading state for initial data fetch
+    @observable
+    private _isInitializing: boolean = false;
+
+    @observable
+    private _initializingMessage: string = "";
+
     // #endregion -- Private Members --
 
     // #region -- Public Members --
+
+    get isInitializing(): boolean {
+        return this._isInitializing;
+    }
+
+    get initializingMessage(): string {
+        return this._initializingMessage;
+    }
+
+    @action
+    setInitializing(isInitializing: boolean, message: string = ""): void {
+        this._isInitializing = isInitializing;
+        this._initializingMessage = message;
+    }
 
     @observable.shallow
     projectsData: ProjectData[] = [];

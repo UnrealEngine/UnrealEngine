@@ -412,6 +412,19 @@ export async function loadBuildHealthOptionsFromParams(
     handler: BuildHealthDataHandler) {
     let optionsWriter: IBuildHealthOptionWriter = options.getTransactionSession();
 
+    // Determine if we have meaningful URL filters (not just states/jobStarts which are always present)
+    const hasUrlFilters = params.projectIds.length > 0 ||
+        params.streamIds.length > 0 ||
+        params.templateIds.length > 0 ||
+        params.labels.length > 0 ||
+        params.stepNames.length > 0;
+
+    // Set initializing state with appropriate message
+    const message = hasUrlFilters
+        ? "Loading filters from URL..."
+        : "Loading initial build health data...";
+    handler.setInitializing(true, message);
+
     // Handle UI first
     options.setWarningsAsSummaryFailure(uiParams.summaryWarningAsErrors);
     options.setHideDateAnchors(uiParams.showDateAnchor);
@@ -555,6 +568,9 @@ export async function loadBuildHealthOptionsFromParams(
     });
 
     options.commitTransactionSession();
+
+    // Clear initializing state
+    handler.setInitializing(false);
 }
 
 // #endregion -- Options Utilities & Data Types --
