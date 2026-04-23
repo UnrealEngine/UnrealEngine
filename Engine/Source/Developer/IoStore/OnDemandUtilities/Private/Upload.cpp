@@ -888,18 +888,42 @@ static void GetTocPath(
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+FIoStatus SaveContainerToc(
+	UE::IoStore::Serialization::FOnDemandTocWriter& TocWriter,
+	const FString& FilePath,
+	const FUploadParams& UploadParams)
+{
+	FString ServiceUrl;
+	FString ChunksDirectory;
+	GetTocPath(UploadParams.ServiceUrl, UploadParams.Bucket, UploadParams.BucketPrefix, ServiceUrl, ChunksDirectory);
+
+	TocWriter.SetMetadata(UploadParams.BuildVersion, UploadParams.TargetPlatform);
+	TocWriter.SetChunksDirectory(ChunksDirectory);
+	TocWriter.SetHostGroup(UploadParams.HostGroupName);
+
+	if (TIoStatusOr<uint64> Status = TocWriter.Write(FilePath); Status.IsOk())
+	{
+		UE_LOGF(LogIoStoreOnDemand, Display, "Saved on-demand TOC file '%ls' (%.2lf KiB)",
+			*FilePath, double(Status.ConsumeValueOrDie()) / 1024.0);
+
+		return FIoStatus::Ok;
+	}
+	else
+	{
+		return Status.Status();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
 static FIoStatus UploadContainerFiles(
 	const FUploadParams& UploadParams,
 	TConstArrayView<FString> ContainerFiles,
-	const FKeyChain& KeyChain)
+	const FKeyChain& KeyChain,
+	TArray<FString>& OutFilesToDelete)
 {
 	using namespace UE::IoStore::Serialization;
 	
-	const bool bGlobalToc = UploadParams.GlobalContainerPath.IsEmpty() == false;
-	if (!bGlobalToc && ContainerFiles.Num() > 1)
-	{
-		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Multiple container(s) in a single TOC is not allowed."));
-	}
+	const bool bGlobalToc = UploadParams.GlobalContainerPath.IsEmpty() == false && UploadParams.bPerContainerTocs == false;
 
 	TMap<FGuid, FAES::FAESKey> EncryptionKeys;
 	for (const TPair<FGuid, FNamedAESKey>& KeyPair: KeyChain.GetEncryptionKeys())
@@ -986,9 +1010,7 @@ static FIoStatus UploadContainerFiles(
 		return Status;
 	}
 
-	TArray<FString>		FilesToDelete;
-	FOnDemandTocWriter	TocWriter;
-
+	FOnDemandTocWriter GlobalToc;
 	for (FContainerData& Container : Containers)
 	{
 		auto Upload = [&UploadQueue, &ChunksRelativePath](FIoBuffer Chunk, const FIoHash& Hash) -> FIoStatus
@@ -1014,6 +1036,8 @@ static FIoStatus UploadContainerFiles(
 			.bValidate = UploadParams.bValidateChunks 
 		};
 
+		FOnDemandTocWriter ContainerToc;
+		FOnDemandTocWriter& Writer = bGlobalToc ? GlobalToc : ContainerToc;
 		if (FIoStatus Status = UploadContainer(
 			Container,
 			EncryptionKeys,
@@ -1021,7 +1045,7 @@ static FIoStatus UploadContainerFiles(
 			UploadParams.ContainerFlags,
 			ExistingChunks,
 			MoveTemp(Upload),
-			TocWriter,
+			Writer,
 			ValidationSettings); !Status.IsOk())
 		{
 			return Status;
@@ -1029,51 +1053,39 @@ static FIoStatus UploadContainerFiles(
 
 		if (UploadParams.bDeleteContainerFiles)
 		{
-			FilesToDelete.Add(Container.FilePath);
-			Container.Reader->GetContainerFilePaths(FilesToDelete);
+			OutFilesToDelete.Add(Container.FilePath);
+			Container.Reader->GetContainerFilePaths(OutFilesToDelete);
 
 			if (UploadParams.bDeletePakFiles)
 			{
-				FilesToDelete.Add(FPaths::ChangeExtension(Container.FilePath, TEXT(".pak")));
-				FilesToDelete.Add(FPaths::ChangeExtension(Container.FilePath, TEXT(".sig")));
+				OutFilesToDelete.Add(FPaths::ChangeExtension(Container.FilePath, TEXT(".pak")));
+				OutFilesToDelete.Add(FPaths::ChangeExtension(Container.FilePath, TEXT(".sig")));
 			}
 		}
 
-		// Release the reader in case we're deleting the .utoc/.ucas file(s)
-		Container.Reader.Reset();
+		if (bGlobalToc == false)
+		{
+			const FString FilePath = FPaths::ChangeExtension(Container.FilePath, FOnDemandFileExt::Toc);
+			if (FIoStatus Status = SaveContainerToc(ContainerToc, FilePath, UploadParams); !Status.IsOk())
+			{
+				return Status;
+			}
+		}
+	}
+
+	if (bGlobalToc)
+	{
+		TStringBuilder<512> Sb;
+		FPathViews::Append(Sb, UploadParams.GlobalContainerPath, FString(TEXT("global")) + FOnDemandFileExt::Toc);
+		if (FIoStatus Status = SaveContainerToc(GlobalToc, Sb.ToString(), UploadParams); !Status.IsOk())
+		{
+			return Status;
+		}
 	}
 
 	if (!UploadQueue.Flush())
 	{
 		return FIoStatus(EIoErrorCode::WriteError, TEXT("Failed to upload chunk(s)"));
-	}
-
-	FString ServiceUrl;
-	FString ChunksDirectory;
-	GetTocPath(UploadParams.ServiceUrl, UploadParams.Bucket, UploadParams.BucketPrefix, ServiceUrl, ChunksDirectory);
-
-	TocWriter.SetMetadata(UploadParams.BuildVersion, UploadParams.TargetPlatform);
-	TocWriter.SetChunksDirectory(ChunksDirectory);
-	TocWriter.SetHostGroup(UploadParams.HostGroupName);
-
-	TStringBuilder<512> TocPath;
-	if (bGlobalToc)
-	{
-		FPathViews::Append(TocPath, UploadParams.GlobalContainerPath, FString(TEXT("global")) + FOnDemandFileExt::Toc);
-	}
-	else
-	{
-		TocPath << FPaths::ChangeExtension(Containers[0].FilePath, FOnDemandFileExt::Toc);
-	}
-
-	if (TIoStatusOr<uint64> Status = TocWriter.Write(TocPath.ToString()); Status.IsOk())
-	{
-		UE_LOGF(LogIoStoreOnDemand, Display, "Saved on-demand TOC file '%ls' (%.2lf KiB)",
-			TocPath.ToString(), double(Status.ConsumeValueOrDie()) / 1024.0);
-	}
-	else
-	{
-		return Status.Status();
 	}
 
 	GenerateTestChunks(Client, UploadParams.Bucket, ChunksRelativePath);
@@ -1122,16 +1134,6 @@ static FIoStatus UploadContainerFiles(
 					FString::Printf(TEXT("Failed to upload container file TOC, reason: %s"),
 						*Response.GetErrorStatus()));
 			}
-		}
-	}
-
-	// Delete the input file(s)
-	for (const FString& Path : FilesToDelete)
-	{
-		if (IFileManager::Get().FileExists(*Path))
-		{
-			UE_LOGF(LogIoStoreOnDemand, Display, "Deleting '%ls'", *Path);
-			IFileManager::Get().Delete(*Path);
 		}
 	}
 
@@ -1222,11 +1224,28 @@ static int32 UploadCommandEntry(const FContext& Context)
 	FKeyChain KeyChain = Common::LoadCryptoKeys(Context);
 	FUploadParams Params = BuildUploadParams(Context);
 
-	const FIoStatus Status = UploadContainerFiles(Params, Containers, KeyChain);
+	TArray<FString> FilesToDelete;
+	const FIoStatus Status = UploadContainerFiles(Params, Containers, KeyChain, FilesToDelete);
 	if (!Status.IsOk())
 	{
 		FString Reason = Status.ToString();
 		Context.Abort(*Reason);
+		return -1;
+	}
+
+	// Delete the input file(s)
+	for (const FString& Path : FilesToDelete)
+	{
+		if (IFileManager::Get().FileExists(*Path))
+		{
+			UE_LOGF(LogIoStoreOnDemand, Display, "Deleting '%ls'", *Path);
+			if (IFileManager::Get().Delete(*Path) == false)
+			{
+				FString Reason = FString::Printf(TEXT("Failed to delete '%s'"), *Path);
+				Context.Abort(*Reason);
+				return -1;
+			}
+		}
 	}
 
 	return 0;
