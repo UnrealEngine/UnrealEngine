@@ -64,8 +64,11 @@ private:
 	/** Get the transport state */
 	void GetTransportState(TFunction<void(bool bSuccess, const FString& StateText)> OnComplete);
 
-	/** Send a transport command by finding its value from description */
-	void SendTransportCommand(const FString& CommandDescription);
+	/** Send a transport command using the cached value for the given command text */
+	void SendTransportCommand(const FString& CommandText);
+
+	/** Query the device for available transport commands and cache their values */
+	void QueryTransportCommands(TFunction<void(bool bSuccess)> OnComplete);
 
 	/** Ensure device is in Record-Play mode (not Data-LAN) */
 	void SetMediaStateForRecordPlay();
@@ -131,6 +134,9 @@ protected:
 
 	/** Flag to prevent polling request flood on slow connections */
 	bool bPollingRequestInFlight = false;
+
+	/** Cached transport command text -> numeric value mapping, queried from the device */
+	TMap<FString, int32> TransportCommandValues;
 
 	/** Polling timeout in seconds */
 	static constexpr double PollingTimeoutSeconds = 4.0;
