@@ -16,6 +16,9 @@ TAutoConsoleVariable<int32> CVarControlRigDynamicsVisualizationOverride(
 	TEXT("ControlRig.Dynamics.VisualizationOverride"), -1,
 	TEXT("-1 uses the visualization settings from Step Dynamics Solver, 0 forces visualization to be disabled, 1 forces it to be enabled."));
 
+TAutoConsoleVariable<int> CVarControlRigDynamicsEnableStepSolver(
+	TEXT("ControlRig.Dynamics.EnableStepSolver"), 1,
+	TEXT("Setting to zero disables stepping the solver"));
 
 //======================================================================================================================
 // Macros to reduce boilerplate for the Get/Set solver property nodes. Note that these can't
@@ -132,6 +135,10 @@ FRigUnit_StepDynamicsSolver_Execute()
 	{
 		return;
 	}
+	if (CVarControlRigDynamicsEnableStepSolver.GetValueOnAnyThread() <= 0)
+	{
+		return;
+	}
 	URigHierarchy& Hierarchy = *ExecuteContext.Hierarchy;
 
 	const FRigDynamicsSolverComponent* SolverComponent = GetSolver(Hierarchy, CachedSolverComponent);
@@ -157,7 +164,7 @@ FRigUnit_StepDynamicsSolver_Execute()
 
 				Solver->StepSimulation(
 					ExecuteContext, Hierarchy, *SolverComponent, OwningActorPtr,
-					DeltaTimeOverride, Alpha, bTrackVelocitiesDuringPassThrough);
+					DeltaTimeOverride, SimulationSpaceDeltaTimeOverride, Alpha, bTrackVelocitiesDuringPassThrough);
 
 				if (Alpha > 0.0f)
 				{
