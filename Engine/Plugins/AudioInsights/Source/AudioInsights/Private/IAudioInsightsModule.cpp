@@ -35,19 +35,20 @@ bool IAudioInsightsModule::IsModuleLoaded()
 	return UE::Audio::Insights::FAudioInsightsModule::IsModuleLoaded();
 }
 
-bool IAudioInsightsModule::IsLiveMonitoringSession()
+bool IAudioInsightsModule::IsLiveSession()
 {
-#if !WITH_EDITOR
-	UE::Audio::Insights::FAudioInsightsModule* const ModulePtr = UE::Audio::Insights::FAudioInsightsModule::GetModulePtr();
-	if (ModulePtr)
+	if (UE::Audio::Insights::FAudioInsightsModule* const ModulePtr = UE::Audio::Insights::FAudioInsightsModule::GetModulePtr())
 	{
+#if WITH_EDITOR
+		const IAudioInsightsTraceModule& TraceModule = ModulePtr->GetTraceModule();
+		return TraceModule.IsTraceAnalysisActive();
+#else
 		const TSharedPtr<UE::Audio::Insights::FAudioInsightsComponent> Component = ModulePtr->GetAudioInsightsComponent();
 		return Component.IsValid() && Component->GetIsLiveSession();
+#endif // WITH_EDITOR
 	}
+
 	return false;
-#else
-	return true;
-#endif // !WITH_EDITOR
 }
 
 IAudioInsightsModule& IAudioInsightsModule::GetChecked()

@@ -360,8 +360,7 @@ namespace UE::Audio::Insights
 #if !WITH_EDITOR
 			.IsEnabled_Lambda([]()
 			{
-				const TSharedPtr<FAudioInsightsComponent> Component = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
-				return Component.IsValid() && Component->GetIsLiveSession();
+				return IAudioInsightsModule::IsLiveSession();
 			})
 #endif // !WITH_EDITOR
 			.OnClicked_Lambda([]()
@@ -409,8 +408,7 @@ namespace UE::Audio::Insights
 #if !WITH_EDITOR
 			.IsEnabled_Lambda([]()
 			{
-				const TSharedPtr<FAudioInsightsComponent> Component = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
-				return Component.IsValid() && Component->GetIsLiveSession();
+				return IAudioInsightsModule::IsLiveSession();
 			})
 #endif // !WITH_EDITOR
 			.OnClicked_Lambda([this]()

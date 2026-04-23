@@ -44,7 +44,7 @@ public:
 
 	UE_API static bool IsModuleLoaded();
 
-	static UE_API bool IsLiveMonitoringSession();
+	static UE_API bool IsLiveSession();
 
 	static UE_API IAudioInsightsModule& GetChecked();
 
