@@ -43,8 +43,10 @@ public:
 	UPROPERTY(EditAnywhere, Category="Unreal Device", AdvancedDisplay)
 	bool bHasRecordStopAuthority = true;
 
-	/** If true, slate/take changed events from this device will also cause Live Link Hub to update. */
-	UPROPERTY(EditAnywhere, Category="Unreal Device", AdvancedDisplay)
+	/** If true, slate/take changed events from this device will also cause Live Link Hub to update. 
+	 * If true, this device will not accept updates to the slate/take sent from Live Link Hub.
+	 */
+	UPROPERTY(EditAnywhere, Category="Unreal Device", AdvancedDisplay, DisplayName="Has Slate Name & Take Number Authority")
 	bool bHasTakeMetadataAuthority = true;
 };
 
@@ -106,7 +108,7 @@ private:
 	void HandleMessageCatchall(const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
 	void HandleMessageBusNotification(const FMessageBusNotification& InNotification);
 
-	/** Attempts to connect to the the configured `ClientId`. */
+	/** Attempts to connect to the configured `ClientId`. */
 	void Connect();
 
 	/** Sends a close message connected editor client (if any). */

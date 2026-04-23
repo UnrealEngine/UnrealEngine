@@ -229,7 +229,13 @@ void FLiveLinkHubUnrealDeviceAuxManager::HandleStartRecording(
 
 	if (UTakeRecorderSubsystem* TakeRecorder = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>(); ensure(TakeRecorder))
 	{
+		// Note the sender so any slate/take delegate fired synchronously by
+		// StartRecording doesn't echo straight back to the originator.
+		SlateNameChangeSource = InContext->GetSender();
+		TakeNumberChangeSource = InContext->GetSender();
 		TakeRecorder->StartRecording();
+		SlateNameChangeSource.Reset();
+		TakeNumberChangeSource.Reset();
 	}
 }
 
@@ -248,7 +254,14 @@ void FLiveLinkHubUnrealDeviceAuxManager::HandleStopRecording(
 
 	if (UTakeRecorderSubsystem* TakeRecorder = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>(); ensure(TakeRecorder))
 	{
+		// Note the sender so any slate/take delegate fired synchronously by
+		// StopRecording (e.g. post-stop auto-increment) doesn't echo straight
+		// back to the originator.
+		SlateNameChangeSource = InContext->GetSender();
+		TakeNumberChangeSource = InContext->GetSender();
 		TakeRecorder->StopRecording();
+		SlateNameChangeSource.Reset();
+		TakeNumberChangeSource.Reset();
 	}
 }
 
