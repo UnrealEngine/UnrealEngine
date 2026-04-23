@@ -2725,42 +2725,6 @@ int32 FAnimationViewportClient::GetShowMeshStats() const
 	return ConfigOption->ShowMeshStats;
 }
 
-void FAnimationViewportClient::SetPlaybackSpeedMode(EAnimationPlaybackSpeeds::Type InMode)
-{
-	if (FAnimationEditorPreviewScene* AnimationEditorPreviewScene = GetAnimPreviewScenePtr().Get())
-	{
-		AnimationEditorPreviewScene->SetAnimationPlaybackSpeedMode(InMode);
-	}
-}
-
-EAnimationPlaybackSpeeds::Type FAnimationViewportClient::GetPlaybackSpeedMode() const
-{
-	if (FAnimationEditorPreviewScene* AnimationEditorPreviewScene = GetAnimPreviewScenePtr().Get())
-	{
-		return AnimationEditorPreviewScene->GetAnimationPlaybackSpeedMode();
-	}
-
-	return EAnimationPlaybackSpeeds::Type::Normal;
-}
-
-void FAnimationViewportClient::SetCustomAnimationSpeed(const float InCustomAnimationSpeed)
-{
-	if (FAnimationEditorPreviewScene* AnimationEditorPreviewScene = GetAnimPreviewScenePtr().Get())
-	{
-		AnimationEditorPreviewScene->SetCustomAnimationSpeed(InCustomAnimationSpeed);
-	}
-}
-
-float FAnimationViewportClient::GetCustomAnimationSpeed() const
-{
-	if (FAnimationEditorPreviewScene* AnimationEditorPreviewScene = GetAnimPreviewScenePtr().Get())
-	{
-		return AnimationEditorPreviewScene->GetCustomAnimationSpeed();
-	}
-
-	return 0.0f;
-}
-
 TSharedPtr<class FAnimationEditorPreviewScene> FAnimationViewportClient::GetAnimPreviewScenePtr() const
 {
 	return StaticCastSharedPtr<FAnimationEditorPreviewScene>(PreviewScenePtr);
@@ -2769,11 +2733,6 @@ TSharedPtr<class FAnimationEditorPreviewScene> FAnimationViewportClient::GetAnim
 TSharedRef<FAnimationEditorPreviewScene> FAnimationViewportClient::GetAnimPreviewScene() const
 {
 	return StaticCastSharedRef<FAnimationEditorPreviewScene>(GetPreviewScene());
-}
-
-IPersonaEditorModeManager* FAnimationViewportClient::GetPersonaModeManager() const
-{
-	return ModeTools->GetInteractiveToolsContext()->ContextObjectStore->FindContext<UPersonaEditorModeManagerContext>()->GetPersonaEditorModeManager();
 }
 
 void FAnimationViewportClient::PerspectiveCameraMoved()

@@ -189,12 +189,6 @@ public:
 	UE_API void SetBoneDrawSize(const float InBoneDrawSize);
 	UE_API float GetBoneDrawSize() const;
 
-	/** Access CustomAnimationSpeed config option*/
-	UE_DEPRECATED(5.6, "Animation Speed is now handled by FAnimationEditorPreviewScene. Please use FAnimationEditorPreviewScene::SetCustomAnimationSpeed instead.")
-	UE_API void SetCustomAnimationSpeed(const float InCustomAnimationSpeed);
-	UE_DEPRECATED(5.6, "Animation Speed is now handled by FAnimationEditorPreviewScene. Please use FAnimationEditorPreviewScene::GetCustomAnimationSpeed instead.")
-	UE_API float GetCustomAnimationSpeed() const;
-
 	/** Function to set Bone Draw  mode for the EBoneDrawType */
 	UE_API void SetBoneDrawMode(EBoneDrawMode::Type AxesMode);
 
@@ -275,14 +269,6 @@ public:
 
 	UE_API int32 GetShowMeshStats() const;
 
-	/** Set the playback speed mode */
-	UE_DEPRECATED(5.6, "Animation Speed is now handled by FAnimationEditorPreviewScene. Please use FAnimationEditorPreviewScene::SetAnimationPlaybackSpeedMode instead.")
-	UE_API void SetPlaybackSpeedMode(EAnimationPlaybackSpeeds::Type InMode);
-
-	/** Get the playback speed mode */
-	UE_DEPRECATED(5.6, "Animation Speed is now handled by FAnimationEditorPreviewScene. Please use FAnimationEditorPreviewScene::GetAnimationPlaybackSpeedMode instead.")
-	UE_API EAnimationPlaybackSpeeds::Type GetPlaybackSpeedMode() const;
-
 	/** Get the preview scene we are viewing */
 	TSharedRef<class IPersonaPreviewScene> GetPreviewScene() const { return PreviewScenePtr.ToSharedRef(); }
 
@@ -303,10 +289,6 @@ public:
 
 	/** Get the viewport index (0-3) for this client */
 	int32 GetViewportIndex() const { return ViewportIndex; }
-
-	/** Get the persona mode manager */
-	UE_DEPRECATED(5.1, "Use the UPersonaEditorModeManagerContext object stored in the editor mode tools' context store instead.")
-	UE_API class IPersonaEditorModeManager* GetPersonaModeManager() const;
 
 protected:
 	virtual void PerspectiveCameraMoved() override;
