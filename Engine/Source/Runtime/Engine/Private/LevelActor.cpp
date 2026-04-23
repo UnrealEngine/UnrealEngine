@@ -21,6 +21,7 @@
 #include "Engine/DemoNetDriver.h"
 #include "Engine/Player.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Classes/GameFramework/MovementInterface.h"
 #include "Net/Core/PropertyConditions/PropertyConditions.h"
 
 #include "Components/BoxComponent.h"
@@ -1459,12 +1460,24 @@ bool UWorld::EncroachingBlockingGeometry(const AActor* TestActor, FVector TestLo
 	FTransform const WorldToOldRoot = RootComponent->GetComponentToWorld().Inverse();
 
 	UMovementComponent* const MoveComponent = TestActor->FindComponentByClass<UMovementComponent>();
-	if (MoveComponent && MoveComponent->UpdatedPrimitive)
+	IMovementInterface* MovementInterface = nullptr;
+	UPrimitiveComponent* MovedPrimComp = nullptr;
+	
+	if (MoveComponent)
+	{
+		MovedPrimComp = MoveComponent->UpdatedPrimitive;
+	}
+	else
+	{
+		MovementInterface = TestActor->FindComponentByInterface<IMovementInterface>();
+		MovedPrimComp = MovementInterface ? Cast<UPrimitiveComponent>(MovementInterface->GetUpdatedObject()) : nullptr;
+	}
+	
+	if (MovedPrimComp)
 	{
 		// This actor has a movement component, which we interpret to mean that this actor has a primary component being swept around
 		// the world, and that component is the only one we care about encroaching (since the movement code will happily embedding
 		// other components in the world during movement updates)
-		UPrimitiveComponent* const MovedPrimComp = MoveComponent->UpdatedPrimitive;
 		if (MovedPrimComp->IsQueryCollisionEnabled())
 		{
 			// might not be the root, so we need to compute the transform

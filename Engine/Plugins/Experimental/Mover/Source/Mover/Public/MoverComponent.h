@@ -13,6 +13,7 @@
 #include "MoveLibrary/RollbackBlackboardWrappers.h"
 #include "MovementModifier.h"
 #include "Backends/MoverBackendLiaison.h"
+#include "Classes/GameFramework/MovementInterface.h"
 #include "UObject/WeakInterfacePtr.h"
 #include "Templates/SharedPointer.h"
 
@@ -81,7 +82,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FMover_OnPostSimEventReceived, const FMoverS
  * 
  */
 UCLASS(MinimalAPI, Blueprintable, BlueprintType, meta = (BlueprintSpawnableComponent))
-class UMoverComponent : public UActorComponent
+class UMoverComponent : public UActorComponent, public IMovementInterface
 {
 	GENERATED_BODY()
 
@@ -517,7 +518,7 @@ public:	// Queries
 
 	// Get the current velocity (units per second, worldspace)
 	UFUNCTION(BlueprintPure, Category = Mover)
-	MOVER_API FVector GetVelocity() const;
+	MOVER_API virtual FVector GetVelocity() const override;
 
 	// Get the intended movement direction in worldspace with magnitude (range 0-1)
 	UFUNCTION(BlueprintPure, Category = Mover)
@@ -731,6 +732,12 @@ public:	// Queries
 	 */
 	UFUNCTION(BlueprintCallable, Category = Mover, meta = (Keywords = "Remove Tag"))
 	MOVER_API void RemoveGameplayTags(const FGameplayTagContainer& TagsToRemove);
+	
+	// IMovementInterface
+	MOVER_API virtual UObject* GetMovementOwner() const override;
+	MOVER_API virtual UObject* GetUpdatedObject() const override;
+	MOVER_API virtual FTransform GetTransform() const override;
+	MOVER_API virtual void RequestStopMovement() override;
 	
 protected:
 
