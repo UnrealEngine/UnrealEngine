@@ -1197,11 +1197,6 @@ bool FStaticMeshEditor::HasSelectedPrims() const
 	return (SelectedPrims.Num() > 0 ? true : false);
 }
 
-const TArray<IStaticMeshEditor::FPrimData>& FStaticMeshEditor::GetSelectedPrims() const
-{
-	return SelectedPrims;
-}
-
 void FStaticMeshEditor::AddSelectedPrim(const FPrimData& InPrimData, bool bClearSelection)
 {
 	check(IsPrimValid(InPrimData));
@@ -1776,19 +1771,6 @@ void FStaticMeshEditor::RefreshViewport()
 	if (GetStaticMeshViewport().IsValid())
 	{
 		GetStaticMeshViewport()->RefreshViewport();
-	}
-}
-
-bool FStaticMeshEditor::IsShowSimpleCollisionChecked() const
-{
-	return GetStaticMeshViewport().IsValid() && GetStaticMeshViewport()->GetViewportClient().IsShowSimpleCollisionChecked();
-}
-
-void FStaticMeshEditor::ToggleShowSimpleCollision()
-{
-	if (GetStaticMeshViewport().IsValid())
-	{
-		GetStaticMeshViewport()->GetViewportClient().ToggleShowSimpleCollision();
 	}
 }
 
