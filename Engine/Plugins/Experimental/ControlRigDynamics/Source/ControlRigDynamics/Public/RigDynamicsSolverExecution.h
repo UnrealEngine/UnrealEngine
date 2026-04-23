@@ -26,13 +26,11 @@ struct FRigUnit_SpawnDynamicsSolver : public FRigUnit_DynamicsBaseMutable
 	UPROPERTY(meta = (Input, BoneName))
 	FRigElementKey Owner = FRigElementKey(FName(TEXT("Root")), ERigElementType::Bone);
 
-	// Particles to be included in the dynamics simulation (more can be added during construction)
+	// The name to give the new solver component. Only used as a starting point - if another component
+	// with this name already exists on the owner element, the hierarchy will append a unique
+	// suffix. Read DynamicsSolverComponentKey to find the name that was actually assigned.
 	UPROPERTY(meta = (Input))
-	TArray<FRigComponentKey> Particles;
-
-	// Colliders to be included in the dynamics simulation (more can be added during construction)
-	UPROPERTY(meta = (Input))
-	TArray<FRigComponentKey> Colliders;
+	FName SolverComponentName = FRigDynamicsSolverComponent::GetDefaultName();
 
 	// Solver settings
 	UPROPERTY(meta = (Input))
@@ -47,7 +45,7 @@ struct FRigUnit_SpawnDynamicsSolver : public FRigUnit_DynamicsBaseMutable
 	FRigDynamicsSimulationDragSettings DragSettings;
 
 	// The solver component key that was created
-	UPROPERTY(meta = (Output))
+	UPROPERTY(meta = (Output, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey;
 };
 
@@ -65,7 +63,7 @@ struct FRigUnit_InstantiateDynamics : public FRigUnit_DynamicsBaseMutable
 	UE_API virtual void Execute() override;
 
 	// The solver that should be instantiated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 };
@@ -82,7 +80,7 @@ struct FRigUnit_StepDynamicsSolver : public FRigUnit_DynamicsBaseMutable
 	UE_API virtual void Execute() override;
 
 	// The physics solver that should be stepped
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
@@ -124,7 +122,7 @@ struct FRigUnit_HierarchySetDynamicsSolverSettings : public FRigUnit_DynamicsBas
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Solver to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
@@ -144,7 +142,7 @@ struct FRigUnit_HierarchyGetDynamicsSolverSettings : public FRigUnit_DynamicsBas
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Solver to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
@@ -164,7 +162,7 @@ struct FRigUnit_HierarchySetDynamicsSolverGravity : public FRigUnit_DynamicsBase
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Solver to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
@@ -184,7 +182,7 @@ struct FRigUnit_HierarchyGetDynamicsSolverGravity : public FRigUnit_DynamicsBase
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Solver to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
@@ -204,7 +202,7 @@ struct FRigUnit_HierarchySetDynamicsSolverMaxTimeStep : public FRigUnit_Dynamics
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Solver to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
@@ -224,7 +222,7 @@ struct FRigUnit_HierarchyGetDynamicsSolverMaxTimeStep : public FRigUnit_Dynamics
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Solver to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
@@ -244,7 +242,7 @@ struct FRigUnit_HierarchySetDynamicsSolverMaxNumSteps : public FRigUnit_Dynamics
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Solver to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
@@ -264,7 +262,7 @@ struct FRigUnit_HierarchyGetDynamicsSolverMaxNumSteps : public FRigUnit_Dynamics
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Solver to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
@@ -284,7 +282,7 @@ struct FRigUnit_HierarchySetDynamicsSolverNumIterations : public FRigUnit_Dynami
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Solver to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
@@ -304,7 +302,7 @@ struct FRigUnit_HierarchyGetDynamicsSolverNumIterations : public FRigUnit_Dynami
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Solver to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
@@ -324,7 +322,7 @@ struct FRigUnit_HierarchySetDynamicsSolverNumConstraintSubIterations : public FR
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Solver to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
@@ -344,7 +342,7 @@ struct FRigUnit_HierarchyGetDynamicsSolverNumConstraintSubIterations : public FR
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Solver to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
@@ -364,7 +362,7 @@ struct FRigUnit_HierarchySetDynamicsSolverSimulationSpaceSettings : public FRigU
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Solver to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
@@ -384,7 +382,7 @@ struct FRigUnit_HierarchyGetDynamicsSolverSimulationSpaceSettings : public FRigU
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Solver to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
@@ -404,7 +402,7 @@ struct FRigUnit_HierarchySetDynamicsSolverDragSettings : public FRigUnit_Dynamic
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Solver to be updated
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
@@ -424,7 +422,7 @@ struct FRigUnit_HierarchyGetDynamicsSolverDragSettings : public FRigUnit_Dynamic
 	UE_API virtual void Execute() override;
 
 	// The Dynamics Solver to query
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
@@ -445,7 +443,7 @@ struct FRigUnit_GetDynamicsSolverData : public FRigUnit_DynamicsBase
 	UE_API virtual void Execute() override;
 
 	// The solver from which we'll get these data
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 

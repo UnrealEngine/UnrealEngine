@@ -28,7 +28,7 @@ FRigUnit_SpawnDynamicsCollider_Execute()
 		FRigHierarchyControllerInstructionBracket InstructionBracket(
 			Controller, ExecuteContext.GetInstructionIndex());
 		DynamicsColliderComponentKey = Controller->AddComponent(
-			FRigDynamicsColliderComponent::StaticStruct(), FRigDynamicsColliderComponent::GetDefaultName(), Owner);
+			FRigDynamicsColliderComponent::StaticStruct(), ColliderComponentName, Owner);
 		if (DynamicsColliderComponentKey.IsValid())
 		{
 			if (FRigDynamicsColliderComponent* Component =
