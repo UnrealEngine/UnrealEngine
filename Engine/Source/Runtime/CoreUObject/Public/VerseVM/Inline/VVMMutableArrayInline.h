@@ -22,28 +22,39 @@ inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 	{
 		uint32 Num = 0;
 		uint32 Capacity = 4;
-		VBuffer NewBuffer = VBuffer(Context, Num, Capacity, EArrayType::VValue);
-
-		// If an append is rolled back, the buffer must remain legible to the GC.
-		FMemory::Memzero(NewBuffer.GetData(), Capacity * Verse::ByteLength(EArrayType::VValue));
-
+		EArrayType ArrayType = DetermineArrayType(Value);
+		VBuffer NewBuffer = VBuffer(Context, Num, Capacity, ArrayType);
+		if (ArrayType == EArrayType::VValue)
+		{
+			// If an append is rolled back, the buffer must remain legible to the GC.
+			FMemory::Memzero(NewBuffer.GetData(), Capacity * Verse::ByteLength(EArrayType::VValue));
+		}
 		SetBufferWithStoreBarrier<WriteMode>(Context, NewBuffer);
 	}
-
-	V_DIE_UNLESS(GetArrayType() == EArrayType::VValue);
-
-	if (Num() == Capacity())
+	else if (GetArrayType() != EArrayType::VValue && GetArrayType() != DetermineArrayType(Value))
+	{
+		uint32 Capacity = this->Capacity();
+		if (Num() == Capacity) // Check our capacity before re-allocating as VValues
+		{
+			Capacity = Capacity * 2;
+		}
+		ConvertDataToVValues<WriteMode>(Context, Capacity);
+	}
+	else if (Num() == Capacity())
 	{
 		uint32 NewCapacity = Capacity() * 2;
-		VBuffer NewBuffer = VBuffer(Context, Num(), NewCapacity, EArrayType::VValue);
+		VBuffer NewBuffer = VBuffer(Context, Num(), NewCapacity, GetArrayType());
 		if (Num())
 		{
 			FMemory::Memcpy(NewBuffer.GetData(), GetData(), ByteLength());
 		}
 
-		// If an append is rolled back, the buffer must remain legible to the GC.
-		uint32 AdditionalCapacity = NewCapacity - Num();
-		FMemory::Memzero(NewBuffer.GetData<VValue>() + Num(), AdditionalCapacity * Verse::ByteLength(EArrayType::VValue));
+		if (GetArrayType() == EArrayType::VValue)
+		{
+			// If an append is rolled back, the buffer must remain legible to the GC.
+			uint32 AdditionalCapacity = NewCapacity - Num();
+			FMemory::Memzero(NewBuffer.GetData<VValue>() + Num(), AdditionalCapacity * Verse::ByteLength(EArrayType::VValue));
+		}
 
 		// We might be copying around a VValue buffer, so we gotta barrier before we expose this buffer to the GC.
 		SetBufferWithStoreBarrier<WriteMode>(Context, NewBuffer);
@@ -63,22 +74,46 @@ inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 	{
 		++NumValues;
 	}
+	if (::Verse::IsNullTerminatedString(GetArrayType()))
+	{
+		SetNullTerminator<WriteMode>();
+	}
 }
 
+template <typename T>
 inline void VMutableArray::Append(FAllocationContext Context, VArrayBase& Array)
 {
-	checkSlow(GetArrayType() == EArrayType::VValue || GetArrayType() == EArrayType::None);
-
-	if (!Buffer && Array.Num())
+	checkSlow(GetArrayType() != EArrayType::None && GetArrayType() != EArrayType::VValue && GetArrayType() == Array.GetArrayType());
+	if (Array.Num())
 	{
-		uint32 Num = 0;
-		uint32 Capacity = Array.Num();
-		VBuffer NewBuffer = VBuffer(Context, Num, Capacity, EArrayType::VValue);
-		// We barrier because the GC needs to see the store to ArrayType/Num if
-		// it sees the new buffer.
-		SetBufferWithStoreBarrier(Context, NewBuffer);
+		const uint32 NewNumValues = Num() + Array.Num();
+		uint32 Capacity = this->Capacity();
+		if (NewNumValues > Capacity)
+		{
+			Capacity = NewNumValues * 2;
+			VBuffer NewBuffer = VBuffer(Context, Num(), Capacity, GetArrayType());
+			if (Num())
+			{
+				FMemory::Memcpy(NewBuffer.GetData(), GetData(), ByteLength());
+			}
+			// We need the store of the array type in the buffer to happen
+			// before the GC sees the new buffer.
+			SetBufferWithStoreBarrier(Context, NewBuffer);
+		}
+		FMemory::Memcpy(GetData<T>() + Num(), Array.GetData<T>(), Array.ByteLength());
+		// We don't need to barrier here because the GC doesn't mark primitive arrays.
+		Buffer.Get().GetHeader()->NumValues = NewNumValues;
+		if (::Verse::IsNullTerminatedString(GetArrayType()))
+		{
+			SetNullTerminator();
+		}
 	}
+}
 
+template <>
+inline void VMutableArray::Append<TWriteBarrier<VValue>>(FAllocationContext Context, VArrayBase& Array)
+{
+	checkSlow(GetArrayType() == EArrayType::VValue);
 	for (uint32 Index = 0, End = Array.Num(); Index < End; ++Index)
 	{
 		AddValue(Context, Array.GetValue(Index));
@@ -87,7 +122,7 @@ inline void VMutableArray::Append(FAllocationContext Context, VArrayBase& Array)
 
 inline VMutableArray& VMutableArray::Concat(FAllocationContext Context, VArrayBase& Lhs, VArrayBase& Rhs)
 {
-	VMutableArray& NewArray = VMutableArray::New(Context, 0, Lhs.Num() + Rhs.Num());
+	VMutableArray& NewArray = VMutableArray::New(Context, 0, Lhs.Num() + Rhs.Num(), DetermineCombinedType(Lhs.GetArrayType(), Rhs.GetArrayType()));
 	NewArray.Append(Context, Lhs);
 	NewArray.Append(Context, Rhs);
 	return NewArray;
