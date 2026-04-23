@@ -247,10 +247,14 @@ protected:
         BaseArchive::dispatch(std::get<1>(dest));
     }
 
+    std::size_t boundSize(std::size_t size) {
+        return size;
+    }
+
     std::size_t processSize() {
         SizeType size{};
         process(size);
-        return static_cast<std::size_t>(size);
+        return static_cast<TExtender*>(this)->boundSize(static_cast<std::size_t>(size));
     }
 
     template<class TContainer>

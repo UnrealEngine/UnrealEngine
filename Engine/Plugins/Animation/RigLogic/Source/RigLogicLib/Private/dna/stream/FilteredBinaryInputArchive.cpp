@@ -11,6 +11,8 @@
 #include "dna/utils/Extd.h"
 #include "dna/utils/ScopedEnumEx.h"
 
+#include <status/Provider.h>
+
 #ifdef _MSC_VER
     #pragma warning(push)
     #pragma warning(disable : 4365 4987)
@@ -38,7 +40,7 @@ static void removeByIndex(TContainer& container, std::size_t index) {
 
 FilteredBinaryInputArchive::FilteredBinaryInputArchive(BoundedIOStream* stream_,
                                                        DataLayer layer_,
-	LODConstraint&& lodConstraint_,
+                                                       LODConstraint&& lodConstraint_,
                                                        MemoryResource* memRes_) :
     AnimatedMapFilter{memRes_},
     BlendShapeFilter{memRes_},
@@ -55,7 +57,22 @@ FilteredBinaryInputArchive::FilteredBinaryInputArchive(BoundedIOStream* stream_,
 }
 
 bool FilteredBinaryInputArchive::isOk() {
-    return !malformed;
+    return !malformed && sc::Status::isOk();
+}
+
+std::size_t FilteredBinaryInputArchive::boundSize(std::size_t size) {
+#if !defined(__clang__) && defined(__GNUC__)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wuseless-cast"
+#endif
+    if (static_cast<std::uint64_t>(size) > stream->size()) {
+        malformed = true;
+        return 0ul;
+    }
+#if !defined(__clang__) && defined(__GNUC__)
+    #pragma GCC diagnostic pop
+#endif
+    return size;
 }
 
 template<class TContainer>
@@ -74,7 +91,7 @@ void FilteredBinaryInputArchive::processSubset(TContainer& dest, std::size_t off
 
 void FilteredBinaryInputArchive::process(RawDescriptor& dest) {
     BaseArchive::process(dest);
-    malformed = (dest.lodCount > LODLimits::count());
+    malformed = malformed || (dest.lodCount > LODLimits::count());
     if (malformed) {
         return;
     }
