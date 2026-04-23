@@ -2783,7 +2783,6 @@ namespace UnrealBuildTool
 		// cached ini files
 		static readonly Dictionary<string, List<Command>> FileCache = new Dictionary<string, List<Command>>();
 		static readonly Dictionary<string, ConfigCacheIni_UPL> IniCache = new Dictionary<string, ConfigCacheIni_UPL>();
-		static readonly Dictionary<string, ConfigCacheIni_UPL> BaseIniCache = new Dictionary<string, ConfigCacheIni_UPL>();
 
 		// static creation functions for ini files
 		public static ConfigCacheIni_UPL CreateConfigCacheIni_UPL(UnrealTargetPlatform Platform, string BaseIniName, DirectoryReference? ProjectDirectory, ILogger Logger, DirectoryReference? EngineDirectory = null)
@@ -2793,18 +2792,11 @@ namespace UnrealBuildTool
 				EngineDirectory = Unreal.EngineDirectory;
 			}
 
-			// cache base ini for use as the seed for the rest
-			if (!BaseIniCache.ContainsKey(BaseIniName))
-			{
-				BaseIniCache.Add(BaseIniName, new ConfigCacheIni_UPL(BuildHostPlatform.Current.Platform, BaseIniName, null, Logger, EngineDirectory, EngineOnly: true));
-			}
-
 			// build the new ini and cache it for later re-use
-			ConfigCacheIni_UPL BaseCache = BaseIniCache[BaseIniName];
-			string Key = GetIniPlatformName(Platform) + BaseIniName + EngineDirectory.FullName + (ProjectDirectory != null ? ProjectDirectory.FullName : "");
+			string Key = ConfigHierarchy.GetIniPlatformName(Platform) + BaseIniName + EngineDirectory.FullName + (ProjectDirectory != null ? ProjectDirectory.FullName : "");
 			if (!IniCache.ContainsKey(Key))
 			{
-				IniCache.Add(Key, new ConfigCacheIni_UPL(Platform, BaseIniName, ProjectDirectory, Logger, EngineDirectory, BaseCache: BaseCache));
+				IniCache.Add(Key, new ConfigCacheIni_UPL(Platform, BaseIniName, ProjectDirectory, Logger));
 			}
 			return IniCache[Key];
 		}
@@ -2881,9 +2873,8 @@ namespace UnrealBuildTool
 		/// <param name="BaseIniName">Ini name (Engine, Editor, etc)</param>
 		/// <param name="ProjectDirectory">Project path</param>
 		/// <param name="Logger">Logger for </param>
-		/// <param name="EngineDirectory"></param>
-		public ConfigCacheIni_UPL(string BaseIniName, string? ProjectDirectory, ILogger Logger, string? EngineDirectory = null)
-			: this(BuildHostPlatform.Current.Platform, BaseIniName, ProjectDirectory, Logger, EngineDirectory)
+		public ConfigCacheIni_UPL(string BaseIniName, string? ProjectDirectory, ILogger Logger)
+			: this(BuildHostPlatform.Current.Platform, BaseIniName, ProjectDirectory, Logger)
 		{
 		}
 
@@ -2893,9 +2884,8 @@ namespace UnrealBuildTool
 		/// <param name="BaseIniName">Ini name (Engine, Editor, etc)</param>
 		/// <param name="ProjectDirectory">Project path</param>
 		/// <param name="Logger">Logger for output</param>
-		/// <param name="EngineDirectory"></param>
-		public ConfigCacheIni_UPL(string BaseIniName, DirectoryReference ProjectDirectory, ILogger Logger, DirectoryReference? EngineDirectory = null)
-			: this(BuildHostPlatform.Current.Platform, BaseIniName, ProjectDirectory, Logger, EngineDirectory)
+		public ConfigCacheIni_UPL(string BaseIniName, DirectoryReference ProjectDirectory, ILogger Logger)
+			: this(BuildHostPlatform.Current.Platform, BaseIniName, ProjectDirectory, Logger)
 		{
 		}
 
@@ -2906,12 +2896,8 @@ namespace UnrealBuildTool
 		/// <param name="Platform">Target platform</param>
 		/// <param name="BaseIniName">Ini name (Engine, Editor, etc)</param>
 		/// <param name="Logger"></param>
-		/// <param name="EngineDirectory"></param>
-		public ConfigCacheIni_UPL(UnrealTargetPlatform Platform, string BaseIniName, string? ProjectDirectory, ILogger Logger, string? EngineDirectory = null)
-			: this(Platform, BaseIniName,
-				  (ProjectDirectory == null) ? null : new DirectoryReference(ProjectDirectory),
-				  Logger,
-				  (EngineDirectory == null) ? null : new DirectoryReference(EngineDirectory))
+		public ConfigCacheIni_UPL(UnrealTargetPlatform Platform, string BaseIniName, string? ProjectDirectory, ILogger Logger)
+			: this(Platform, BaseIniName, ProjectDirectory == null ? null : new DirectoryReference(ProjectDirectory), Logger)
 		{
 		}
 
@@ -2922,42 +2908,15 @@ namespace UnrealBuildTool
 		/// <param name="Platform">Target platform</param>
 		/// <param name="BaseIniName">Ini name (Engine, Editor, etc)</param>
 		/// <param name="Logger"></param>
-		/// <param name="EngineDirectory"></param>
-		/// <param name="EngineOnly"></param>
-		/// <param name="BaseCache"></param>
-		public ConfigCacheIni_UPL(UnrealTargetPlatform Platform, string BaseIniName, DirectoryReference? ProjectDirectory, ILogger Logger, DirectoryReference? EngineDirectory = null, bool EngineOnly = false, ConfigCacheIni_UPL? BaseCache = null) : this()
+		public ConfigCacheIni_UPL(UnrealTargetPlatform Platform, string BaseIniName, DirectoryReference? ProjectDirectory, ILogger Logger) : this()
 		{
 			bIsMergingConfigs = true;
-			if (EngineDirectory == null)
-			{
-				EngineDirectory = Unreal.EngineDirectory;
-			}
 
-			if (BaseCache != null)
+			foreach (FileReference IniFileName in EnumerateConfigFileLocations(Platform, BaseIniName, ProjectDirectory))
 			{
-				foreach (KeyValuePair<string, IniSection> Pair in BaseCache.Sections)
+				if (FileReference.Exists(IniFileName))
 				{
-					Sections.Add(Pair.Key, new IniSection(Pair.Value));
-				}
-			}
-			if (EngineOnly)
-			{
-				foreach (FileReference IniFileName in EnumerateEngineIniFileNames(EngineDirectory, BaseIniName))
-				{
-					if (FileReference.Exists(IniFileName))
-					{
-						ParseIniFile(IniFileName, Logger);
-					}
-				}
-			}
-			else
-			{
-				foreach (FileReference IniFileName in EnumerateCrossPlatformIniFileNames(ProjectDirectory, EngineDirectory, Platform, BaseIniName, BaseCache != null))
-				{
-					if (FileReference.Exists(IniFileName))
-					{
-						ParseIniFile(IniFileName, Logger);
-					}
+					ParseIniFile(IniFileName, Logger);
 				}
 			}
 		}
@@ -3470,97 +3429,18 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Returns a list of INI filenames for the engine
+		/// Returns the ordered list of INI files that should be merged for the given
+		/// platform + project, matching the hierarchy used by C# build code
+		/// (ConfigHierarchy / ConfigCache). This keeps UPL and C# readers in agreement
+		/// on which files override which — including platform Base*.ini, Generated*.ini,
+		/// Custom/{CUSTOMCONFIG}/*.ini, LimitedAccess restricted layers, platform
+		/// extensions ({EXTENGINE}/{EXTPROJECT}) and the DataDrivenPlatformInfo
+		/// IniParentChain.
 		/// </summary>
-		private static IEnumerable<FileReference> EnumerateEngineIniFileNames(DirectoryReference EngineDirectory, string BaseIniName)
+		static IEnumerable<FileReference> EnumerateConfigFileLocations(UnrealTargetPlatform Platform, string BaseIniName, DirectoryReference? ProjectDirectory)
 		{
-			// Engine/Config/Base.ini (included in every ini type, required)
-			yield return FileReference.Combine(EngineDirectory, "Config", "Base.ini");
-
-			// Engine/Config/Base* ini
-			yield return FileReference.Combine(EngineDirectory, "Config", "Base" + BaseIniName + ".ini");
-
-			// Engine/Config/NotForLicensees/Base* ini
-			yield return FileReference.Combine(EngineDirectory, "Restricted", "NotForLicensees", "Config", "Base" + BaseIniName + ".ini");
-		}
-
-		/// <summary>
-		/// Returns a list of INI filenames for the given project
-		/// </summary>
-		private static IEnumerable<FileReference> EnumerateCrossPlatformIniFileNames(DirectoryReference? ProjectDirectory, DirectoryReference EngineDirectory, UnrealTargetPlatform Platform, string BaseIniName, bool SkipEngine)
-		{
-			if (!SkipEngine)
-			{
-				// Engine/Config/Base.ini (included in every ini type, required)
-				yield return FileReference.Combine(EngineDirectory, "Config", "Base.ini");
-
-				// Engine/Config/Base* ini
-				yield return FileReference.Combine(EngineDirectory, "Config", "Base" + BaseIniName + ".ini");
-
-				// Engine/Config/NotForLicensees/Base* ini
-				yield return FileReference.Combine(EngineDirectory, "Restricted", "NotForLicensees", "Config", "Base" + BaseIniName + ".ini");
-
-				// Engine/Config/NoRedist/Base* ini
-				yield return FileReference.Combine(EngineDirectory, "Restricted", "NoRedist", "Config", "Base" + BaseIniName + ".ini");
-			}
-
-			if (ProjectDirectory != null)
-			{
-				// Game/Config/Default* ini
-				yield return FileReference.Combine(ProjectDirectory, "Config", "Default" + BaseIniName + ".ini");
-
-				// Game/Config/NotForLicensees/Default* ini
-				yield return FileReference.Combine(ProjectDirectory, "Restricted", "NotForLicensees", "Config", "Default" + BaseIniName + ".ini");
-
-				// Game/Config/NoRedist/Default* ini
-				yield return FileReference.Combine(ProjectDirectory, "Restricted", "NoRedist", "Config", "Default" + BaseIniName + ".ini");
-			}
-
-			string PlatformName = GetIniPlatformName(Platform);
-			// Engine/Config/Platform/Platform* ini
-			yield return FileReference.Combine(EngineDirectory, "Config", PlatformName, PlatformName + BaseIniName + ".ini");
-
-			if (ProjectDirectory != null)
-			{
-				// Game/Config/Platform/Platform* ini
-				yield return FileReference.Combine(ProjectDirectory, "Config", PlatformName, PlatformName + BaseIniName + ".ini");
-			}
-
-			DirectoryReference? UserSettingsFolder = Unreal.UserSettingDirectory; // Match FPlatformProcess::UserSettingsDir()
-			DirectoryReference? PersonalFolder = Unreal.UserDirectory; // Match FPlatformProcess::UserDir()
-
-			if (UserSettingsFolder != null)
-			{
-				// <AppData>/Unreal/EngineConfig/User* ini
-				yield return FileReference.Combine(UserSettingsFolder, "Unreal Engine", "Engine", "Config", "User" + BaseIniName + ".ini");
-			}
-
-			if (PersonalFolder != null)
-			{
-				// <Documents>/Unreal/EngineConfig/User* ini
-				yield return FileReference.Combine(PersonalFolder, "Unreal Engine", "Engine", "Config", "User" + BaseIniName + ".ini");
-			}
-
-			// Game/Config/User* ini
-			if (ProjectDirectory != null)
-			{
-				yield return FileReference.Combine(ProjectDirectory, "Config", "User" + BaseIniName + ".ini");
-			}
-		}
-
-		/// <summary>
-		/// Returns the platform name to use as part of platform-specific config files
-		/// </summary>
-		private static string GetIniPlatformName(UnrealTargetPlatform TargetPlatform)
-		{
-			if (TargetPlatform == UnrealTargetPlatform.Win64)
-			{
-				return "Windows";
-			}
-			else
-			{
-				return TargetPlatform.ToString();
-			}
+			ConfigHierarchyType Type = Enum.Parse<ConfigHierarchyType>(BaseIniName, ignoreCase: true);
+			return ConfigHierarchy.EnumerateConfigFileLocations(Type, ProjectDirectory, Platform, CustomConfig: String.Empty, IncludePluginsForTargetType: null);
 		}
 	}
 }
