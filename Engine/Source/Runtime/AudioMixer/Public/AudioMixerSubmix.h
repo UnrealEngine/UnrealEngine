@@ -403,6 +403,10 @@ namespace Audio
 		// Generates audio from the given effect chain into the given buffer
 		AUDIOMIXER_API bool GenerateEffectChainAudio(FSoundEffectSubmixInputData& InputData, const FAlignedFloatBuffer& InAudioBuffer, TArray<FSoundEffectSubmixPtr>& InEffectChain, FAlignedFloatBuffer& OutBuffer);
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		AUDIOMIXER_API void TraceSubmixEnvelopeValues(int32 InNumChannels, float InOutputVolume);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 		// The name of this submix (the owning USoundSubmix) (at top so we can see in debugger it's name)
 		FString SubmixName;
 
