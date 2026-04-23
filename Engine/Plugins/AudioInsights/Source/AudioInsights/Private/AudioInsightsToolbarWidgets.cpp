@@ -56,6 +56,9 @@ namespace UE::Audio::Insights
 		static const FText CacheSettingsCacheSizeText = LOCTEXT("AudioInsightsToolbar_CacheSettings_CacheSize", "Cache Size (MB)");
 		static const FText CacheSettingsCacheSizeTooltipText = LOCTEXT("AudioInsightsToolbar_CacheSettings_CacheSizeTooltip", "Maximum cache size in megabytes (default: 32). Changing this value will reset the current cache.");
 
+		static const FText CacheSettingsNudgeStepText = LOCTEXT("AudioInsightsToolbar_CacheSettings_NudgeStep", "Cache Nudge Step (s)");
+		static const FText CacheSettingsNudgeStepTooltipText = LOCTEXT("AudioInsightsToolbar_CacheSettings_NudgeStepTooltip", "Amount in seconds the cache playhead moves when nudged back or forward (default: 0.5).");
+
 		static const FText NudgeBackTooltipText = LOCTEXT("AudioInsightsToolbar_NudgeBack_TooltipText", "Nudge cache playhead back");
 		static const FText NudgeForwardTooltipText = LOCTEXT("AudioInsightsToolbar_NudgeForward_TooltipText", "Nudge cache playhead forward");
 
@@ -63,7 +66,13 @@ namespace UE::Audio::Insights
 
 		static const FText CacheSettingsTooltipText = LOCTEXT("AudioInsightsToolbar_CacheSettings_TooltipText", "Cache Settings");
 
-		constexpr double NudgeStepSeconds = 0.5;
+		double GetNudgeStepSeconds()
+		{
+			const TObjectPtr<const UAudioInsightsSettings> Settings = GetDefault<UAudioInsightsSettings>();
+			const float RawValue = Settings ? Settings->CacheSettings.NudgeStepSeconds : FCacheSettings::DefaultNudgeStepSeconds;
+
+			return FMath::Clamp(RawValue, FCacheSettings::MinNudgeStepSeconds, FCacheSettings::MaxNudgeStepSeconds);
+		}
 
 	} // namespace ToolbarWidgetsPrivate
 
@@ -510,7 +519,7 @@ namespace UE::Audio::Insights
 
 				const double ClampMin = CacheManager.GetCacheStartTimeStamp();
 				const double CurrentTime = bIsPaused ? PausedTimeMarker : CacheManager.GetCacheEndTimeStamp();
-				const double NewTime = FMath::Max(CurrentTime - NudgeStepSeconds, ClampMin);
+				const double NewTime = FMath::Max(CurrentTime - GetNudgeStepSeconds(), ClampMin);
 
 				TimingViewExtender.PauseTimeMarker(NewTime, ESystemControllingTimeMarker::External);
 
@@ -542,7 +551,7 @@ namespace UE::Audio::Insights
 
 				const double ClampMax = CacheManager.GetCacheEndTimeStamp();
 				const double CurrentTime = bIsPaused ? PausedTimeMarker : ClampMax;
-				const double NewTime = FMath::Min(CurrentTime + NudgeStepSeconds, ClampMax);
+				const double NewTime = FMath::Min(CurrentTime + GetNudgeStepSeconds(), ClampMax);
 
 				TimingViewExtender.PauseTimeMarker(NewTime, ESystemControllingTimeMarker::External);
 
@@ -710,6 +719,38 @@ namespace UE::Audio::Insights
 						.ToolTipText(CacheSettingsCacheSizeTooltipText)
 					],
 					CacheSettingsCacheSizeText
+				);
+
+				MenuBuilder.AddWidget(
+					SNew(SBox)
+					.WidthOverride(75.0f)
+					[
+						SNew(SSpinBox<float>)
+						.MinValue(FCacheSettings::MinNudgeStepSeconds)
+						.MaxValue(FCacheSettings::MaxNudgeStepSeconds)
+						.Delta(0.1f)
+						.MinFractionalDigits(1)
+						.MaxFractionalDigits(2)
+						.Value_Lambda([]() -> float
+						{
+							if (const TObjectPtr<const UAudioInsightsSettings> Settings = GetDefault<UAudioInsightsSettings>())
+							{
+								return FMath::Clamp(Settings->CacheSettings.NudgeStepSeconds, FCacheSettings::MinNudgeStepSeconds, FCacheSettings::MaxNudgeStepSeconds);
+							}
+
+							return FCacheSettings::DefaultNudgeStepSeconds;
+						})
+						.OnValueCommitted_Lambda([](float NewValue, ETextCommit::Type)
+						{
+							if (TObjectPtr<UAudioInsightsSettings> Settings = GetMutableDefault<UAudioInsightsSettings>())
+							{
+								Settings->CacheSettings.NudgeStepSeconds = FMath::Clamp(NewValue, FCacheSettings::MinNudgeStepSeconds, FCacheSettings::MaxNudgeStepSeconds);
+								Settings->SaveCacheSettings();
+							}
+						})
+						.ToolTipText(CacheSettingsNudgeStepTooltipText)
+					],
+					CacheSettingsNudgeStepText
 				);
 			}
 
