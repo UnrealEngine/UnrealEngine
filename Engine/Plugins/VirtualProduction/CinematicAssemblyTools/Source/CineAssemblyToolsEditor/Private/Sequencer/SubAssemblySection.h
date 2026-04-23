@@ -44,6 +44,9 @@ private:
 	/** Visibility for the label line (hidden when no label is set) */
 	EVisibility GetLabelVisibility() const;
 
+	/** Returns true if this template section could produce a SubAssembly with the same resolved name as another template section in the same MovieScene */
+	bool HasDuplicateName() const;
+
 private:
 	/** MovieSceneSubAssemblySection handled by this sequencer section */
 	UMovieSceneSubAssemblySection* MovieSceneSubAssemblySection;

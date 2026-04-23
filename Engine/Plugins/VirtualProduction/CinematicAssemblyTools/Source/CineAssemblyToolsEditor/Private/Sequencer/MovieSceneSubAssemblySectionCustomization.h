@@ -4,6 +4,9 @@
 
 #include "IDetailCustomization.h"
 
+class IDetailCategoryBuilder;
+class UMovieSceneSubAssemblySection;
+struct FAssemblyMetadataDesc;
 struct FAssetData;
 
 /** Detail Customization for UMovieSceneSubAssemblySection */
@@ -20,4 +23,7 @@ public:
 private:
 	/** Determines whether the input asset should be filtered out of the Assembly Template asset picker */
 	bool OnShouldFilterAsset(const FAssetData& InAssetData);
+
+	/** Adds a row to the input category to display a metadata override for the input metadata descriptor */
+	void AddMetadataOverrideRow(IDetailCategoryBuilder& Category, UMovieSceneSubAssemblySection* Section, const FAssemblyMetadataDesc& MetadataDesc);
 };
