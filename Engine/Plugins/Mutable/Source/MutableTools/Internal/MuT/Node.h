@@ -51,7 +51,7 @@ namespace UE::Mutable::Private
 			MeshVariation,
 			MeshReshape,
 			MeshClipDeform,
-			MeshSkeletalMeshBreak,
+			MeshSkeletalMeshObjectBreak,
 			MeshExternal,
 
 			Image,
@@ -73,7 +73,6 @@ namespace UE::Mutable::Private
 			ImageSwitch,
 			ImageConditional,
 			ImageFormat,
-			ImageParameter, 
 			ImageMultiLayer,
 			ImageInvert,
 			ImageVariation,
@@ -81,8 +80,11 @@ namespace UE::Mutable::Private
 			ImageTransform,
 			ImageFromMaterialParameter,
 			ImageExternal,
-			ImageParameterConvert,
+			ImageConvert,
 
+			ImageObject,
+			ImageObjectParameter, 
+			
 			Bool,
 			BoolConstant,
 			BoolParameter,
@@ -139,8 +141,12 @@ namespace UE::Mutable::Private
 			SkeletalMesh,
 			SkeletalMeshNew,
 			SkeletalMeshMerge,
+			SkeletalMeshConvert,
 			SkeletalMeshModify,
-			SkeletalMeshParameter,
+
+			SkeletalMeshObject,
+			SkeletalMeshObjectConvert,
+			SkeletalMeshObjectParameter,
 			
 			Component,
 			ComponentNew,

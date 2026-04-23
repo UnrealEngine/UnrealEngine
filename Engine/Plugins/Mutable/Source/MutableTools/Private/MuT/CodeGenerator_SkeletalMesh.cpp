@@ -3,9 +3,8 @@
 #include "CodeGenerator.h"
 
 #include "ASTOpSkeletalMeshNew.h"
-#include "MuR/SkeletalMesh.h"
 #include "MuT/NodeSkeletalMesh.h"
-#include "MuT/NodeSkeletalMeshParameter.h"
+#include "MuT/NodeSkeletalMeshConvert.h"
 
 
 namespace UE::Mutable::Private
@@ -39,8 +38,8 @@ namespace UE::Mutable::Private
 			GenerateSkeletalMesh_New(Result, Options, static_cast<const NodeSkeletalMeshNew*>(Node.get()));
 			break;
 
-		case Node::EType::SkeletalMeshParameter:
-			GenerateSkeletalMesh_Parameter(Result, Options, static_cast<const NodeSkeletalMeshParameter*>(Node.get()));
+		case Node::EType::SkeletalMeshConvert:
+			GenerateSkeletalMesh_Convert(Result, Options, static_cast<const NodeSkeletalMeshConvert*>(Node.get()));
 			break;
 			
 		default:
@@ -103,44 +102,8 @@ namespace UE::Mutable::Private
     }
 
 
-    void CodeGenerator::GenerateSkeletalMesh_Parameter(FSkeletalMeshGenerationResult& Result, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshParameter* Node)
-	{
-		Ptr<ASTOpParameter> op;
-
-		Ptr<ASTOpParameter>* Found = nullptr;
-		{
-			UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
-			Found = FirstPass.ParameterNodes.GenericParametersCache.Find(Node);
-			if (!Found)
-			{
-				op = new ASTOpParameter();
-				op->Type = EOpType::SK_PARAMETER;
-
-				op->Parameter.Name = Node->Name;
-				bool bParseOk = FGuid::Parse(Node->UID, op->Parameter.UID);
-				check(bParseOk);
-				op->Parameter.Type = EParameterType::SkeletalMesh;
-				op->Parameter.DefaultValue.Set<FParamSkeletalMeshType>(nullptr);
-
-				FirstPass.ParameterNodes.GenericParametersCache.Add(Node, op);
-			}
-			else
-			{
-				op = *Found;
-			}
-		}
-
-		if (!Found)
-		{
-			// Generate the code for the ranges
-			for (int32 a = 0; a < Node->Ranges.Num(); ++a)
-			{
-				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, Options, Node->Ranges[a]);
-				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
-			}
-		}
-
-		Result.SkeletalMeshOp = op;
-	}
+    void CodeGenerator::GenerateSkeletalMesh_Convert(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshConvert*)
+    {
+    	// TODO SKMPIN
+    }
 }

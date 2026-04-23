@@ -6,7 +6,7 @@
 #include "MuT/NodeSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshNew.h"
-#include "MuT/NodeSkeletalMeshParameter.h"
+#include "MuT/NodeSkeletalMeshObjectParameter.h"
 
 class UCustomizableObjectNodeParameter;
 class UCustomizableObjectNodeSkeletalMeshParameter;
@@ -16,7 +16,5 @@ class UEdGraphPin;
 
 namespace UE::Mutable::Private
 {
-	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMesh(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext);
-	
-	Ptr<NodeSkeletalMeshParameter> GenerateMutableSourceSkeletalMeshParameter(const UCustomizableObjectNodeParameter& Node, FMutableGraphGenerationContext& GenerationContext);
+	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMesh(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext);	
 }

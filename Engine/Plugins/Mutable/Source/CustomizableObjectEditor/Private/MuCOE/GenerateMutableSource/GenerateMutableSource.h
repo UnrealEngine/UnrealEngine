@@ -35,9 +35,9 @@
 #include "MuR/Skeleton.h"
 #include "MuR/Mesh.h"
 #include "MuR/Ptr.h"
-#include "MuT/NodeImageParameter.h"
+#include "MuT/NodeImageObjectParameter.h"
 #include "MuT/NodeSkeletalMesh.h"
-#include "MuT/NodeSkeletalMeshParameter.h"
+#include "MuT/NodeSkeletalMeshObjectParameter.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Tasks/Task.h"
@@ -257,6 +257,17 @@ struct FGeneratedSourceSkeletalMeshKey
 uint32 GetTypeHash(const FGeneratedSourceSkeletalMeshKey& Key);
 
 
+struct FGeneratedSourceSkeletalMeshObjectKey
+{
+	const UEdGraphPin* Pin = nullptr;
+	
+	bool operator==(const FGeneratedSourceSkeletalMeshObjectKey& Other) const = default;
+};
+
+
+uint32 GetTypeHash(const FGeneratedSourceSkeletalMeshObjectKey& Key);
+
+
 struct FImageKey
 {
 	FImageKey(const UEdGraphPin* InPin)
@@ -338,6 +349,12 @@ struct FGeneratedSourceExternalData
 struct FGeneratedSourceSkeletalMeshData
 {
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMesh> Node;
+};
+
+
+struct FGeneratedSourceSkeletalMeshObjectData
+{
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshObject> Node;
 };
 
 
@@ -609,6 +626,7 @@ struct FMutableGraphGenerationContext
 	TMap<FGeneratedKey, FGeneratedData> Generated;
 	TMap<FGeneratedSourceExternalKey, FGeneratedSourceExternalData> GeneratedSourceExternals;
 	TMap<FGeneratedSourceSkeletalMeshKey, FGeneratedSourceSkeletalMeshData> GeneratedSourceSkeletalMesh;
+	TMap<FGeneratedSourceSkeletalMeshObjectKey, FGeneratedSourceSkeletalMeshObjectData> GeneratedSourceSkeletalMeshObject;
 
 	/** Set of all generated nodes. */
 	TSet<UCustomizableObjectNode*> GeneratedNodes;
@@ -641,10 +659,10 @@ struct FMutableGraphGenerationContext
 	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarEnumParameter>> GeneratedEnumParameters;
 
 	/** Key is the Node Uid and the parameter name. */
-	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter>> GeneratedImageParameters;
+	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageObjectParameter>> GeneratedImageParameters;
 
 	/** Key is the Node Uid and the parameter name. */
-	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshParameter>> GeneratedSkeletalMeshParameters;
+	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshObjectParameter>> GeneratedSkeletalMeshParameters;
 
 	/** Key is the Node Uid and the parameter name. */
 	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter>> GeneratedMaterialParameters;

@@ -46,13 +46,16 @@
 
 namespace UE::Mutable::Private
 {
+	class NodeImageObject;
+	class NodeSkeletalMeshObjectConvert;
+	class NodeSkeletalMeshConvert;
 	class NodeExternalSwitch;
 	extern TAutoConsoleVariable<bool> CVarAllowMulticompose;
 
-	class NodeImageParameterConvert;
+	class NodeImageConvert;
 	class NodeExternalParameter;
 	class NodeExternalOperation;
-	class NodeSkeletalMeshParameter;
+	class NodeSkeletalMeshObjectParameter;
 	class NodeSkeletalMesh;
 	class NodeMaterialExternal;
 	class NodeScalarExternal;
@@ -86,7 +89,7 @@ namespace UE::Mutable::Private
 	class NodeImageMipmap;
 	class NodeImageMultiLayer;
 	class NodeImageNormalComposite;
-	class NodeImageParameter;
+	class NodeImageObjectParameter;
 	class NodeImagePlainColour;
 	class NodeImageResize;
 	class NodeImageSaturate;
@@ -117,7 +120,7 @@ namespace UE::Mutable::Private
 	class NodeMeshSwitch;
 	class NodeMeshTransform;
 	class NodeMeshVariation;
-	class NodeMeshSkeletalMeshBreak;
+	class NodeMeshSkeletalMeshObjectBreak;
 	class NodeRange;
 	class NodeScalarArithmeticOperation;
 	class NodeScalarConstant;
@@ -571,7 +574,7 @@ namespace UE::Mutable::Private
 		void GenerateImage_Switch(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageSwitch*);
 		void GenerateImage_Conditional(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageConditional*);
 		void GenerateImage_Format(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageFormat*);
-		void GenerateImage_Parameter(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageParameter*);
+		void GenerateImage_Parameter(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageObjectParameter*);
 		void GenerateImage_MultiLayer(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageMultiLayer*);
 		void GenerateImage_Invert(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageInvert*);
 		void GenerateImage_Variation(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageVariation*);
@@ -580,7 +583,7 @@ namespace UE::Mutable::Private
 		void GenerateImage_MaterialBreak(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageMaterialBreak*);
 		void GenerateImage_FromMaterialParameter(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageFromMaterialParameter*);
 		void GenerateImage_External(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageExternal*);
-		void GenerateImage_ParameterConvert(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageParameterConvert*);
+		void GenerateImage_ParameterConvert(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageConvert*);
 
     	void GenerateCrop(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImage&);
 
@@ -885,7 +888,7 @@ namespace UE::Mutable::Private
 		FMeshTask GenerateMesh_Table(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshTable*);
 		FMeshTask GenerateMesh_Reshape(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshReshape*);
 		FMeshTask GenerateMesh_ClipDeform(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshClipDeform*);
-		FMeshTask GenerateMesh_SkeletalMeshBreak(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshSkeletalMeshBreak*);
+		FMeshTask GenerateMesh_SkeletalMeshBreak(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshSkeletalMeshObjectBreak*);
     	FMeshTask GenerateMesh_External(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshExternal*);
 
 		Ptr<ASTOp> GenerateLayoutOpsAndResult(const FMeshGenerationDynamicOptions&, Ptr<ASTOp> LastMeshOp, const TArray<Ptr<NodeLayout>>& OriginalLayouts, uint32 MeshId, FMeshGenerationResult& OutResult);
@@ -912,7 +915,28 @@ namespace UE::Mutable::Private
     	
     	void GenerateSkeletalMesh(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const Ptr<const NodeSkeletalMesh>&);
     	void GenerateSkeletalMesh_New(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshNew*);
-    	void GenerateSkeletalMesh_Parameter(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshParameter*);
+    	void GenerateSkeletalMesh_Convert(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshConvert*);
+
+    	//-----------------------------------------------------------------------------------------
+    	// Skeletal Mesh Object
+    	
+    	struct FSkeletalMeshObjectGenerationResult
+    	{
+    		Ptr<ASTOp> SkeletalMeshOp;
+    	};
+
+    	typedef TMap<FGeneratedCacheKey, FSkeletalMeshObjectGenerationResult> FGeneratedSkeletalMeshObjectsMap;
+
+    	struct FGeneratedSkeletalMeshObjects
+    	{
+    		UE::FMutex Mutex;
+    		FGeneratedSkeletalMeshObjectsMap Map;
+    	};
+    	FGeneratedSkeletalMeshObjects GeneratedSkeletalMeshObjects;
+    	
+    	void GenerateSkeletalMeshObject(FSkeletalMeshObjectGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const Ptr<const NodeSkeletalMeshObject>&);
+    	void GenerateSkeletalMeshObject_Convert(FSkeletalMeshObjectGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectConvert*);
+    	void GenerateSkeletalMeshObject_Parameter(FSkeletalMeshObjectGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectParameter*);
     	
     	//-----------------------------------------------------------------------------------------
     	

@@ -60,7 +60,7 @@
 #include "MuT/NodeMeshTable.h"
 #include "MuT/NodeMeshTransform.h"
 #include "MuT/NodeMeshVariation.h"
-#include "MuT/NodeMeshSkeletalMeshBreak.h"
+#include "MuT/NodeMeshSkeletalMeshObjectBreak.h"
 #include "MuT/NodeMeshTransformInMesh.h"
 #include "MuT/NodeMeshTransformWithBone.h"
 #include "MuT/Table.h"
@@ -110,7 +110,7 @@ namespace UE::Mutable::Private
 		case Node::EType::MeshTable: Result = GenerateMesh_Table(StaticOptions, InOptions, static_cast<const NodeMeshTable*>(Node)); break;
 		case Node::EType::MeshReshape: Result = GenerateMesh_Reshape(StaticOptions, InOptions, static_cast<const NodeMeshReshape*>(Node)); break;
 		case Node::EType::MeshClipDeform: Result = GenerateMesh_ClipDeform(StaticOptions, InOptions, static_cast<const NodeMeshClipDeform*>(Node)); break;
-		case Node::EType::MeshSkeletalMeshBreak: Result = GenerateMesh_SkeletalMeshBreak(StaticOptions, InOptions, static_cast<const NodeMeshSkeletalMeshBreak*>(Node)); break;
+		case Node::EType::MeshSkeletalMeshObjectBreak: Result = GenerateMesh_SkeletalMeshBreak(StaticOptions, InOptions, static_cast<const NodeMeshSkeletalMeshObjectBreak*>(Node)); break;
 		case Node::EType::MeshExternal: Result = GenerateMesh_External(StaticOptions, InOptions, static_cast<const NodeMeshExternal*>(Node)); break;
 		default: check(false);
 		}
@@ -1598,7 +1598,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	FMeshTask CodeGenerator::GenerateMesh_SkeletalMeshBreak(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshSkeletalMeshBreak* Node)
+	FMeshTask CodeGenerator::GenerateMesh_SkeletalMeshBreak(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshSkeletalMeshObjectBreak* Node)
 	{
 		TArray<UE::Tasks::FTask, TInlineAllocator<2>> Requisites;
 		Requisites.Emplace(InOptions);
@@ -1625,9 +1625,9 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		FSkeletalMeshGenerationResult SkeletalMeshResult;
+		FSkeletalMeshObjectGenerationResult SkeletalMeshResult;
 		FSkeletalMeshGenerationOptions SkeletalMeshOptions(StaticOptions, nullptr);
-		GenerateSkeletalMesh(SkeletalMeshResult, SkeletalMeshOptions, Node->SkeletalMeshParameter);
+		GenerateSkeletalMeshObject(SkeletalMeshResult, SkeletalMeshOptions, Node->SkeletalMeshObject);
 
 		Ptr<ASTOp> SkeletalMeshParameter = SkeletalMeshResult.SkeletalMeshOp;
 		
