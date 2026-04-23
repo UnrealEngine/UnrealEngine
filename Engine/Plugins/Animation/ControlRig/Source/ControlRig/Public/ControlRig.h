@@ -123,13 +123,6 @@ public:
 	// Returns the parent rig hosting this module instance
 	CONTROLRIG_API UControlRig* GetParentRig() const;
 
-	// Returns the namespace of this module (for example ArmModule::)
-	UE_DEPRECATED(5.6, "Please use UControlRig::GetRigModulePrefix()")
-	const FString& GetRigModuleNameSpace() const
-	{
-		return GetRigModulePrefix();
-	}
-	
 	// Returns the module prefix of this module (for example Arm/ )
 	CONTROLRIG_API const FString& GetRigModulePrefix() const;
 

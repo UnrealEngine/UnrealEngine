@@ -19,9 +19,6 @@ public:
 		, ModuleName(NAME_None)
 	{}
 
-	UE_DEPRECATED(5.6, "Please use FModuleInstanceHandle(const UModularRig* InModularRig, const FName& InModuleName)")
-	UE_API FModuleInstanceHandle(const UModularRig* InModularRig, const FString& InPath);
-	
 	UE_API FModuleInstanceHandle(const UModularRig* InModularRig, const FName& InModuleName);
 	UE_API FModuleInstanceHandle(const UModularRig* InModularRig, const FRigModuleInstance* InElement);
 
