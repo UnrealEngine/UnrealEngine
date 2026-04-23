@@ -620,7 +620,7 @@ struct FIntegerParameterUIData
 USTRUCT()
 struct FMutableParameterData
 {
-	GENERATED_BODY()
+	GENERATED_BODY()	
 
 	FMutableParameterData() = default;
 	
@@ -1456,6 +1456,8 @@ enum class ECustomizableObjectVersions : int32
 	SourceImageNoMipmapsSettingPreserve,
 	
 	MaterialSlotNameToCore,
+
+	GenerateMutableSourceSkeletalMesh,
 	
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

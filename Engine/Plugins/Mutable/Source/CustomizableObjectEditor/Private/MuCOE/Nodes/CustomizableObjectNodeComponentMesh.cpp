@@ -297,15 +297,4 @@ const UCONodeSkeletalMeshMake* UCustomizableObjectNodeComponentMesh::GetConnecte
 }
 
 
-const UCONodeMutableSkeletalMeshMake* UCustomizableObjectNodeComponentMesh::GetConnectedMutableSkeletalMeshMakeNode(TArray<const UCustomizableObjectNodeMacroInstance*>& MacroContext) const
-{
-	if (const UCONodeSkeletalMeshMake* MakeSkeletalMeshNode = GetConnectedSkeletalMeshMakeNode(MacroContext))
-	{
-		return MakeSkeletalMeshNode->GetConnectedMutableSkeletalMeshMakeNode(MacroContext);
-	}
-	
-	return nullptr;
-}
-
-
 #undef LOCTEXT_NAMESPACE
