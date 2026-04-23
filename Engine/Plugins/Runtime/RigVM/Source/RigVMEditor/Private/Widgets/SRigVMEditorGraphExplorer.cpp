@@ -2236,21 +2236,38 @@ bool SRigVMEditorGraphExplorer::OnCanRenameVariable(const FRigVMExplorerElementK
 	{
 		return true;
 	}
-
-	TArray<FRigVMGraphVariableDescription> Variables = (InOldKey.Type == ERigVMExplorerElementType::Variable) ? GetVariables() : GetLocalVariables();
-	for (FRigVMGraphVariableDescription& Variable : Variables)
+	
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
+	if (!Editor)
 	{
-		if (Variable.Name == *InOldKey.Name)
-		{
-			continue;
-		}
-
-		if (Variable.Name == *InNewName)
-		{
-			OutErrorMessage = FText::FromString(TEXT("Name already in use."));
-			return false;
-		}
+		return false;
 	}
+
+	FRigVMEditorAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface();
+	if (!Blueprint)
+	{
+		OutErrorMessage = LOCTEXT("RenameVariable_NoAsset", "No valid asset context for rename.");
+		return false;
+	}
+
+	EValidatorResult Result;
+	if (InOldKey.Type == ERigVMExplorerElementType::LocalVariable)
+	{
+		FRigVMLocalVariableNameValidator Validator(Blueprint, Blueprint->GetFocusedModel(), *InOldKey.Name);
+		Result = Validator.IsValid(InNewName, false);
+	}
+	else
+	{
+		FRigVMNameValidator Validator(Blueprint, nullptr, *InOldKey.Name);
+		Result = Validator.IsValid(InNewName, false);
+	}
+
+	if (Result != EValidatorResult::Ok && Result != EValidatorResult::ExistingName)
+	{
+		OutErrorMessage = INameValidatorInterface::GetErrorText(InNewName, Result);
+		return false;
+	}
+	
 	return true;
 }
 
