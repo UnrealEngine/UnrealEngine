@@ -4866,6 +4866,7 @@ void FControlRigBaseEditor::OnHierarchyModified_AnyThread(ERigHierarchyNotificat
 					FControlRigAssetInterfacePtr RigBlueprint = GetControlRigAssetInterface();
 					check(RigBlueprint);
 					RigBlueprint->UpdateExposedModuleConnectors();
+					RigBlueprint->RecompileModularRig();
 				}
 				// Fallthrough to next case
 			}
