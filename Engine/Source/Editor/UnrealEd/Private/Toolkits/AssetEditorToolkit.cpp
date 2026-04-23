@@ -607,7 +607,7 @@ void FAssetEditorToolkit::GetSaveableObjects(TArray<UObject*>& OutObjects) const
 		{
 			if (TestObject->IsAsset())
 			{
-				OutObjects.Add(TestObject);
+				OutObjects.AddUnique(TestObject);
 				break;
 			}
 		}
