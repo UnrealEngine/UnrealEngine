@@ -225,7 +225,9 @@ private:
 			VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanPackageSource>());
 
 			// AssetType-specific verification tests
-			if (SelectedItem->AssetType == EMetaHumanAssetType::CharacterAssembly || SelectedItem->AssetType == EMetaHumanAssetType::Character)
+			// Note that character assets do not currently have any asset-type-specific verification as they are
+			// strongly typed and so the default asset verification is sufficient.
+			if (SelectedItem->AssetType == EMetaHumanAssetType::CharacterAssembly)
 			{
 				VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanCharacter>());
 			}
