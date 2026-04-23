@@ -22,7 +22,11 @@ class FCompositePassDilationShader : public FGlobalShader
 	// remaining pixel - same reach as N*DILATION_SIZE=1 but up to half the dispatch count.
 	class FDilationSize : SHADER_PERMUTATION_RANGE_INT("DILATION_SIZE", 1, 2);
 	class FErode : SHADER_PERMUTATION_BOOL("MORPHOLOGY_ERODE");
-	using FPermutationDomain = TShaderPermutationDomain<FDilationSize, FErode>;
+	// 0 = ALPHA_ONLY (verbatim legacy path when threshold on), 1 = GENERAL (per-channel mask).
+	class FDilationChannelsMode : SHADER_PERMUTATION_INT("DILATION_CHANNELS_MODE", 2);
+	// 1 = thresholded morphology, 0 = true min/max morphology (graded output).
+	class FDilationUseThreshold : SHADER_PERMUTATION_BOOL("DILATION_USE_THRESHOLD");
+	using FPermutationDomain = TShaderPermutationDomain<FDilationSize, FErode, FDilationChannelsMode, FDilationUseThreshold>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
@@ -31,6 +35,8 @@ class FCompositePassDilationShader : public FGlobalShader
 		SHADER_PARAMETER(uint32, bInvertedAlpha)
 		SHADER_PARAMETER(uint32, bOpacifyOutput)
 		SHADER_PARAMETER(float, AlphaThreshold)
+		SHADER_PARAMETER(uint32, ChannelMask)
+		SHADER_PARAMETER(uint32, bCarryRGBWithAlpha)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static inline void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -38,6 +44,19 @@ class FCompositePassDilationShader : public FGlobalShader
 		OutEnvironment.SetDefine(TEXT("TILE_SIZE"), ThreadGroupSize);
 
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		// ALPHA_ONLY is the legacy thresholded path (also used by the holdout system); the user
+		// pass routes all min/max dispatches through GENERAL. Skip ALPHA_ONLY + USE_THRESHOLD=0
+		// so no dead variant is compiled.
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FDilationChannelsMode>() == 0 && !PermutationVector.Get<FDilationUseThreshold>())
+		{
+			return false;
+		}
+		return FGlobalShader::ShouldCompilePermutation(Parameters);
 	}
 
 	static const uint32 ThreadGroupSize = 16;
@@ -53,7 +72,7 @@ FPassTexture FCompositePassDilationProxy::Add(FRDGBuilder& GraphBuilder, const F
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeDilation, "Composite.Dilation");
 
 	check(ValidateInputs(Inputs));
-	check(Size >= 1);
+	check(AbsSize >= 1);
 
 	const UE::CompositeCore::FResourceMetadata& Metadata = Inputs[0].Metadata;
 	const FScreenPassTexture& InputTexture = Inputs[0].Texture;
@@ -101,14 +120,19 @@ FPassTexture FCompositePassDilationProxy::Add(FRDGBuilder& GraphBuilder, const F
 	const FRDGTextureDesc FinalComputeDesc = FRDGTextureDesc::Create2D(TextureSize, Output.Texture->Desc.Format, FClearValueBinding::Black, TexCreate_UAV | TexCreate_ShaderResource);
 	FRDGTextureRef FinalComputeTexture = GraphBuilder.CreateTexture(FinalComputeDesc, TEXT("CompositeDilationFinalCS"));
 
+	// Pick the channel permutation. ALPHA_ONLY is only used for the thresholded alpha-only legacy
+	// path (shared with the holdout dispatch). Everything else - anything with an R/G/B bit, or
+	// min/max mode regardless of channel selection - routes through GENERAL.
+	const bool bGeneralPermutation = !bUseThreshold || ((ChannelMask & 0x7u) != 0u);
+
 	// Greedy dispatch: consume DILATION_SIZE=2 steps (2 pixels each) until fewer than 2 pixels
-	// remain, then finish with DILATION_SIZE=1. Same total pixel reach as Size×DILATION_SIZE=1
+	// remain, then finish with DILATION_SIZE=1. Same total pixel reach as AbsSize×DILATION_SIZE=1
 	// but up to half the number of GPU dispatches.
 	// Pixel tracks pixels consumed so far (stepping by 2); Iteration counts actual dispatches.
 	int32 Iteration = 0;
-	for (int32 Pixel = 0; Pixel < Size; Pixel += 2, ++Iteration)
+	for (int32 Pixel = 0; Pixel < AbsSize; Pixel += 2, ++Iteration)
 	{
-		const int32 StepSize = FMath::Min(Size - Pixel, 2);
+		const int32 StepSize = FMath::Min(AbsSize - Pixel, 2);
 
 		// Determine read source: first iteration reads from input, subsequent alternate ping-pong.
 		FScreenPassTexture ReadTexture;
@@ -123,7 +147,7 @@ FPassTexture FCompositePassDilationProxy::Add(FRDGBuilder& GraphBuilder, const F
 		}
 
 		/** Final iteration writes to the UAV-only intermediate; intermediate iterations write to ping-pong. */
-		const bool bFinalIteration = (Pixel + StepSize >= Size);
+		const bool bFinalIteration = (Pixel + StepSize >= AbsSize);
 		FRDGTextureRef WriteTexture;
 		FScreenPassTextureViewportParameters OutputViewportParams;
 		if (bFinalIteration)
@@ -141,6 +165,8 @@ FPassTexture FCompositePassDilationProxy::Add(FRDGBuilder& GraphBuilder, const F
 		FCompositePassDilationShader::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FCompositePassDilationShader::FDilationSize>(StepSize);
 		PermutationVector.Set<FCompositePassDilationShader::FErode>(bErode);
+		PermutationVector.Set<FCompositePassDilationShader::FDilationChannelsMode>(bGeneralPermutation ? 1 : 0);
+		PermutationVector.Set<FCompositePassDilationShader::FDilationUseThreshold>(bUseThreshold);
 		TShaderMapRef<FCompositePassDilationShader> ComputeShader(GlobalShaderMap, PermutationVector);
 
 		FCompositePassDilationShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositePassDilationShader::FParameters>();
@@ -149,11 +175,13 @@ FPassTexture FCompositePassDilationProxy::Add(FRDGBuilder& GraphBuilder, const F
 		PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(WriteTexture);
 		PassParameters->bInvertedAlpha = static_cast<uint32>(Metadata.bInvertedAlpha);
 		PassParameters->bOpacifyOutput = 0;
-		PassParameters->AlphaThreshold = AlphaThreshold;
+		PassParameters->AlphaThreshold = Threshold;
+		PassParameters->ChannelMask = ChannelMask;
+		PassParameters->bCarryRGBWithAlpha = bCarryRGBWithAlpha ? 1u : 0u;
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("Composite.Dilation %s (%dx%d) [pix:%d/%d step:%d]", bErode ? TEXT("Erode") : TEXT("Dilate"), TextureSize.X, TextureSize.Y, Pixel, Size, StepSize),
+			RDG_EVENT_NAME("Composite.Dilation %s (%dx%d) [pix:%d/%d step:%d]", bErode ? TEXT("Erode") : TEXT("Dilate"), TextureSize.X, TextureSize.Y, Pixel, AbsSize, StepSize),
 			ERDGPassFlags::Compute,
 			ComputeShader,
 			PassParameters,
@@ -174,8 +202,6 @@ FPassTexture FCompositePassDilationProxy::Add(FRDGBuilder& GraphBuilder, const F
 
 UCompositePassDilation::UCompositePassDilation(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, Mode(ECompositeDilationMode::Dilate)
-	, Size(1)
 {
 }
 
@@ -183,7 +209,7 @@ UCompositePassDilation::~UCompositePassDilation() = default;
 
 bool UCompositePassDilation::GetIsActive() const
 {
-	return Super::GetIsActive() && Size >= 1;
+	return Super::GetIsActive() && Size != 0 && Channels != 0;
 }
 
 FCompositeCorePassProxy* UCompositePassDilation::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
@@ -191,9 +217,12 @@ FCompositeCorePassProxy* UCompositePassDilation::GetProxy(const UE::CompositeCor
 	using namespace UE::Composite::Private;
 
 	FCompositePassDilationProxy* Proxy = InFrameAllocator.Create<FCompositePassDilationProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
-	Proxy->Size = Size;
-	Proxy->bErode = (Mode == ECompositeDilationMode::Erode);
-	Proxy->AlphaThreshold = AlphaThreshold;
+	Proxy->AbsSize            = FMath::Max(1, FMath::Abs(Size));
+	Proxy->bErode             = (Size < 0);
+	Proxy->ChannelMask        = static_cast<uint32>(Channels);
+	Proxy->bUseThreshold      = bUseThreshold;
+	Proxy->Threshold          = Threshold;
+	Proxy->bCarryRGBWithAlpha = bCarryRGBWithAlpha;
 
 	return Proxy;
 }
