@@ -407,31 +407,35 @@ namespace BlackmagicDesign
 							InputChannel->ChannelInfo.DeviceIndex);
 					}
 
-					FrameInfo.HDRMetaData.WhitePointX = GetFloatMetaData(MetadataExtensions,
-						bmdDeckLinkFrameMetadataHDRWhitePointX);
-					FrameInfo.HDRMetaData.WhitePointY = GetFloatMetaData(MetadataExtensions,
-						bmdDeckLinkFrameMetadataHDRWhitePointY);
-					
-					FrameInfo.HDRMetaData.DisplayPrimariesRedX = GetFloatMetaData(MetadataExtensions,
-						bmdDeckLinkFrameMetadataHDRDisplayPrimariesRedX);
-					FrameInfo.HDRMetaData.DisplayPrimariesRedY = GetFloatMetaData(MetadataExtensions,
-						bmdDeckLinkFrameMetadataHDRDisplayPrimariesRedY);
-					FrameInfo.HDRMetaData.DisplayPrimariesGreenX = GetFloatMetaData(MetadataExtensions,
-						bmdDeckLinkFrameMetadataHDRDisplayPrimariesGreenX);
-					FrameInfo.HDRMetaData.DisplayPrimariesGreenY = GetFloatMetaData(MetadataExtensions,
-						bmdDeckLinkFrameMetadataHDRDisplayPrimariesGreenY);
-					FrameInfo.HDRMetaData.DisplayPrimariesBlueX = GetFloatMetaData(MetadataExtensions,
-						bmdDeckLinkFrameMetadataHDRDisplayPrimariesBlueX);
-					FrameInfo.HDRMetaData.DisplayPrimariesBlueY = GetFloatMetaData(MetadataExtensions,
-						bmdDeckLinkFrameMetadataHDRDisplayPrimariesBlueY);
-					FrameInfo.HDRMetaData.MaxDisplayLuminance = GetFloatMetaData(MetadataExtensions,
-						bmdDeckLinkFrameMetadataHDRMaxDisplayMasteringLuminance);
-					FrameInfo.HDRMetaData.MinDisplayLuminance = GetFloatMetaData(MetadataExtensions,
-						bmdDeckLinkFrameMetadataHDRMinDisplayMasteringLuminance);
-					FrameInfo.HDRMetaData.MaxContentLightLevel = GetFloatMetaData(MetadataExtensions,
-					bmdDeckLinkFrameMetadataHDRMaximumContentLightLevel);
-					FrameInfo.HDRMetaData.MaxFrameAverageLightLevel = GetFloatMetaData(MetadataExtensions,
-						bmdDeckLinkFrameMetadataHDRMaximumFrameAverageLightLevel);
+					// These fields are populated for PQ streams, not for HLG signals.
+					if (FrameInfo.HDRMetaData.EOTF == EHDRMetaDataEOTF::PQ)
+					{
+						FrameInfo.HDRMetaData.WhitePointX = GetFloatMetaData(MetadataExtensions,
+							bmdDeckLinkFrameMetadataHDRWhitePointX);
+						FrameInfo.HDRMetaData.WhitePointY = GetFloatMetaData(MetadataExtensions,
+							bmdDeckLinkFrameMetadataHDRWhitePointY);
+
+						FrameInfo.HDRMetaData.DisplayPrimariesRedX = GetFloatMetaData(MetadataExtensions,
+							bmdDeckLinkFrameMetadataHDRDisplayPrimariesRedX);
+						FrameInfo.HDRMetaData.DisplayPrimariesRedY = GetFloatMetaData(MetadataExtensions,
+							bmdDeckLinkFrameMetadataHDRDisplayPrimariesRedY);
+						FrameInfo.HDRMetaData.DisplayPrimariesGreenX = GetFloatMetaData(MetadataExtensions,
+							bmdDeckLinkFrameMetadataHDRDisplayPrimariesGreenX);
+						FrameInfo.HDRMetaData.DisplayPrimariesGreenY = GetFloatMetaData(MetadataExtensions,
+							bmdDeckLinkFrameMetadataHDRDisplayPrimariesGreenY);
+						FrameInfo.HDRMetaData.DisplayPrimariesBlueX = GetFloatMetaData(MetadataExtensions,
+							bmdDeckLinkFrameMetadataHDRDisplayPrimariesBlueX);
+						FrameInfo.HDRMetaData.DisplayPrimariesBlueY = GetFloatMetaData(MetadataExtensions,
+							bmdDeckLinkFrameMetadataHDRDisplayPrimariesBlueY);
+						FrameInfo.HDRMetaData.MaxDisplayLuminance = GetFloatMetaData(MetadataExtensions,
+							bmdDeckLinkFrameMetadataHDRMaxDisplayMasteringLuminance);
+						FrameInfo.HDRMetaData.MinDisplayLuminance = GetFloatMetaData(MetadataExtensions,
+							bmdDeckLinkFrameMetadataHDRMinDisplayMasteringLuminance);
+						FrameInfo.HDRMetaData.MaxContentLightLevel = GetFloatMetaData(MetadataExtensions,
+							bmdDeckLinkFrameMetadataHDRMaximumContentLightLevel);
+						FrameInfo.HDRMetaData.MaxFrameAverageLightLevel = GetFloatMetaData(MetadataExtensions,
+							bmdDeckLinkFrameMetadataHDRMaximumFrameAverageLightLevel);
+					}
 
 					MetadataExtensions->Release();
 				}
