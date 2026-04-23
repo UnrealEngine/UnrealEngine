@@ -32,13 +32,21 @@ bool FLwsWebSocketServer::StartListening()
 		return true;
 	}
 
-	// Register one protocol named "websocket"
-	static const char ProtocolName[] = "websocket";
-	LwsProtocol[0].name                  = ProtocolName;
-	LwsProtocol[0].callback               = &FLwsWebSocketServer::StaticLwsCallback;
-	LwsProtocol[0].per_session_data_size  = sizeof(FLwsWebSocketClientConnection*);
-	LwsProtocol[0].rx_buffer_size         = 65536;
-	// LwsProtocol[1] stays zeroed — required terminator
+	// Register two protocols:
+	//   [0] "" — catch-all: accepts clients that send no Sec-WebSocket-Protocol header (e.g. WinHttp)
+	//   [1] "websocket" — accepts clients that explicitly request the "websocket" sub-protocol
+	//   [2] zeroed — required lws terminator
+	static const char ProtocolNameEmpty[]     = "";
+	static const char ProtocolNameWebSocket[] = "websocket";
+	LwsProtocol[0].name                 = ProtocolNameEmpty;
+	LwsProtocol[0].callback              = &FLwsWebSocketServer::StaticLwsCallback;
+	LwsProtocol[0].per_session_data_size = sizeof(FLwsWebSocketClientConnection*);
+	LwsProtocol[0].rx_buffer_size        = 65536;
+	LwsProtocol[1].name                 = ProtocolNameWebSocket;
+	LwsProtocol[1].callback              = &FLwsWebSocketServer::StaticLwsCallback;
+	LwsProtocol[1].per_session_data_size = sizeof(FLwsWebSocketClientConnection*);
+	LwsProtocol[1].rx_buffer_size        = 65536;
+	// LwsProtocol[2] stays zeroed — required terminator
 
 	struct lws_context_creation_info Info;
 	FMemory::Memzero(&Info, sizeof(Info));
@@ -177,12 +185,7 @@ void FLwsWebSocketServer::LwsThread_OnReceive(lws* Wsi, const FString& Message)
 	}
 	if (Conn.IsValid())
 	{
-		UE_LOGF(LogWebSocketServer, Display, "WS LwsThread_OnReceive: enqueuing msg='%ls'", *Message);
 		MessageQueue.Enqueue({ Conn, Message });
-	}
-	else
-	{
-		UE_LOGF(LogWebSocketServer, Warning, "WS LwsThread_OnReceive: no Conn found for wsi!");
 	}
 }
 
@@ -226,7 +229,6 @@ void FLwsWebSocketServer::Tick(float DeltaTime)
 		FMessageEvent Event;
 		while (MessageQueue.Dequeue(Event))
 		{
-			UE_LOGF(LogWebSocketServer, Display, "WS Tick: draining message '%ls'", *Event.Message);
 			if (Event.Conn.IsValid() && MessageHandler)
 			{
 				MessageHandler(Event.Conn.ToSharedRef(), Event.Message);
@@ -239,7 +241,6 @@ void FLwsWebSocketServer::Tick(float DeltaTime)
 		FDisconnectedEvent Event;
 		while (DisconnectedQueue.Dequeue(Event))
 		{
-			UE_LOGF(LogWebSocketServer, Display, "WS Tick: draining disconnected event");
 			if (Event.Conn.IsValid())
 			{
 				if (DisconnectedHandler)
@@ -310,7 +311,6 @@ int FLwsWebSocketServer::StaticLwsCallback(lws* Wsi, lws_callback_reasons Reason
 		// WakeService() was called from another thread (send or close enqueued).
 		// Schedule SERVER_WRITEABLE for all live connections so they can flush/close.
 		FScopeLock Lock(&Self->ActiveConnectionsLock);
-		UE_LOGF(LogWebSocketServer, Display, "WS EVENT_WAIT_CANCELLED: %d active connections", Self->ActiveConnections.Num());
 		for (auto& Pair : Self->ActiveConnections)
 		{
 			lws_callback_on_writable(Pair.Key);
@@ -320,12 +320,10 @@ int FLwsWebSocketServer::StaticLwsCallback(lws* Wsi, lws_callback_reasons Reason
 
 	case LWS_CALLBACK_SERVER_WRITEABLE:
 	{
-		UE_LOGF(LogWebSocketServer, Display, "WS SERVER_WRITEABLE: Conn=%p", Conn);
 		if (Conn)
 		{
 			if (Conn->LwsThreadFlushAndCheckClose())
 			{
-				UE_LOGF(LogWebSocketServer, Display, "WS SERVER_WRITEABLE: returning -1 to close");
 				return -1; // initiates lws close handshake
 			}
 		}

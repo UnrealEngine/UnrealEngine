@@ -20,3 +20,4 @@ void FlushDeferredResponses();
 
 void StartHttpServer(uint32 Port);
 void StartWebSocketServer(uint32 Port);
+int32 RunWebTestsServer(int32 ArgC, TCHAR** ArgV);

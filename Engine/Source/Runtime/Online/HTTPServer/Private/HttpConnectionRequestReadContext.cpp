@@ -137,7 +137,24 @@ bool FHttpConnectionRequestReadContext::ParseBody(uint8* ByteBuffer, int32 Buffe
 {
 	if (BufferLen > IncomingRequestBodyBytesToRead)
 	{
-		// Error - Sent data size exceeds expected 
+		// Some HTTP clients (e.g. xCurl with CURL_HTTP_VERSION_2TLS falling back to HTTP/1.1) send
+		// "Transfer-Encoding: chunked" even for bodyless requests (GET, HEAD, etc.) and append the
+		// chunked empty-body terminator "0\r\n\r\n" (5 bytes) after the request headers. Since the
+		// server does not implement chunked request-body decoding, accept this specific case:
+		// when no body was expected (IncomingRequestBodyBytesToRead == 0) and the extra bytes are
+		// exactly the chunked terminator, treat the body as empty and complete.
+		static const uint8 ChunkedTerminator[] = { '0', '\r', '\n', '\r', '\n' };
+		static constexpr int32 ChunkedTerminatorLen = UE_ARRAY_COUNT(ChunkedTerminator);
+		if (IncomingRequestBodyBytesToRead == 0 &&
+			BufferLen >= ChunkedTerminatorLen &&
+			FMemory::Memcmp(ByteBuffer, ChunkedTerminator, ChunkedTerminatorLen) == 0)
+		{
+			// Empty chunked body — consume the terminator and complete body parsing
+			bParseBodyComplete = true;
+			return true;
+		}
+
+		// Error - Sent data size exceeds expected
 		AddError(UE_HTTP_SERVER_ERROR_STR_MISMATCHED_CONTENT_LENGTH_BODY_TOO_LARGE, EHttpServerResponseCodes::BadRequest);
 		return false;
 	}

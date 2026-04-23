@@ -56,7 +56,7 @@ private:
 	FThreadSafeCounter  ExitRequest;
 	bool                bListening  = false;
 
-	lws_protocols       LwsProtocol[2]; // protocol + zero terminator
+	lws_protocols       LwsProtocol[3]; // catch-all ("") + "websocket" + zero terminator
 
 	// Game-thread event queues (MPSC: many lws connections → one game thread)
 	struct FConnectedEvent    { TSharedPtr<FLwsWebSocketClientConnection> Conn; };
