@@ -1,30 +1,30 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NiagaraAIAssistantToolsModule.h"
+#include "NiagaraToolsetsModule.h"
 #include "Misc/CoreDelegates.h"
 
-#include "NiagaraAIAssistantTools_Info.h"
-#include "NiagaraAIAssistantTools_Component.h"
-#include "NiagaraAIAssistantTools_Blueprint.h"
-#include "NiagaraAIAssistantTools_System.h"
-#include "NiagaraAIAssistantToolsetJsonConverters.h"
+#include "NiagaraToolset_Info.h"
+#include "NiagaraToolset_Component.h"
+#include "NiagaraToolset_Blueprint.h"
+#include "NiagaraToolset_System.h"
+#include "NiagaraToolsetJsonConverters.h"
 
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
-#define LOCTEXT_NAMESPACE "FNiagaraAIAssistantToolsModule"
+#define LOCTEXT_NAMESPACE "FNiagaraToolsetsModule"
 
-void FNiagaraAIAssistantToolsModule::StartupModule()
+void FNiagaraToolsetsModule::StartupModule()
 {
- 	FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddRaw(this, &FNiagaraAIAssistantToolsModule::OnAllModuleLoadingPhasesComplete);
- 	FCoreDelegates::OnPreExit.AddRaw(this, &FNiagaraAIAssistantToolsModule::OnPreExit);
+ 	FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddRaw(this, &FNiagaraToolsetsModule::OnAllModuleLoadingPhasesComplete);
+ 	FCoreDelegates::OnPreExit.AddRaw(this, &FNiagaraToolsetsModule::OnPreExit);
 
 	RegisterToolsets();
 }
 
-void FNiagaraAIAssistantToolsModule::ShutdownModule()
+void FNiagaraToolsetsModule::ShutdownModule()
 {
  	FCoreDelegates::OnAllModuleLoadingPhasesComplete.RemoveAll(this);
  	FCoreDelegates::OnPreExit.RemoveAll(this);
@@ -32,17 +32,17 @@ void FNiagaraAIAssistantToolsModule::ShutdownModule()
 	UnregisterToolsets();
 }
 
-void FNiagaraAIAssistantToolsModule::OnAllModuleLoadingPhasesComplete()
+void FNiagaraToolsetsModule::OnAllModuleLoadingPhasesComplete()
 {
 	RegisterToolsets();
 }
 
-void FNiagaraAIAssistantToolsModule::OnPreExit()
+void FNiagaraToolsetsModule::OnPreExit()
 {
 	UnregisterToolsets();
 }
 
-void FNiagaraAIAssistantToolsModule::RegisterToolsets()
+void FNiagaraToolsetsModule::RegisterToolsets()
 {
 	if(!bToolsetsRegistered)
 	{
@@ -53,10 +53,10 @@ void FNiagaraAIAssistantToolsModule::RegisterToolsets()
 		}
 
 		bToolsetsRegistered = true;
-		UToolsetRegistry::RegisterToolsetClass(UNiagaraAIAssistantToolset_Info::StaticClass());
-		UToolsetRegistry::RegisterToolsetClass(UNiagaraAIAssistantToolset_Component::StaticClass());
-		UToolsetRegistry::RegisterToolsetClass(UNiagaraAIAssistantToolset_Blueprint::StaticClass());
-		UToolsetRegistry::RegisterToolsetClass(UNiagaraAIAssistantToolset_System::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UNiagaraToolset_Info::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UNiagaraToolset_Component::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UNiagaraToolset_Blueprint::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UNiagaraToolset_System::StaticClass());
 
 		InstancedValueConverter = MakeShared<FToolsetNiagaraInstancedValueConverter>();
 		ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.RegisterConverter(InstancedValueConverter);
@@ -66,15 +66,15 @@ void FNiagaraAIAssistantToolsModule::RegisterToolsets()
 	}
 }
 
-void FNiagaraAIAssistantToolsModule::UnregisterToolsets()
+void FNiagaraToolsetsModule::UnregisterToolsets()
 {
 	if(bToolsetsRegistered)
 	{
 		bToolsetsRegistered = false;
-		UToolsetRegistry::UnregisterToolsetClass(UNiagaraAIAssistantToolset_Info::StaticClass());
-		UToolsetRegistry::UnregisterToolsetClass(UNiagaraAIAssistantToolset_Component::StaticClass());
-		UToolsetRegistry::UnregisterToolsetClass(UNiagaraAIAssistantToolset_Blueprint::StaticClass());
-		UToolsetRegistry::UnregisterToolsetClass(UNiagaraAIAssistantToolset_System::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UNiagaraToolset_Info::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UNiagaraToolset_Component::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UNiagaraToolset_Blueprint::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UNiagaraToolset_System::StaticClass());
 
 		auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get();
 		if (ToolsetRegistrySubsystem.HasError())
@@ -101,4 +101,4 @@ void FNiagaraAIAssistantToolsModule::UnregisterToolsets()
 
 #undef LOCTEXT_NAMESPACE
 	
-IMPLEMENT_MODULE(FNiagaraAIAssistantToolsModule, NiagaraAIAssistantTools)
+IMPLEMENT_MODULE(FNiagaraToolsetsModule, NiagaraToolsets)

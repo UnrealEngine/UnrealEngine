@@ -4,9 +4,9 @@ using System.Collections.Generic;
 
 namespace UnrealBuildTool.Rules
 {
-	public class NiagaraAIAssistantTools : ModuleRules
+	public class NiagaraToolsets : ModuleRules
 	{
-		public NiagaraAIAssistantTools(ReadOnlyTargetRules Target) : base(Target)
+		public NiagaraToolsets(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		

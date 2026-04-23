@@ -3,20 +3,20 @@
 #pragma once
 
 #include "ToolsetRegistry/ToolsetDefinition.h"
-#include "NiagaraAIAssistantToolsCommon.h"
-#include "NiagaraAIAssistantToolset.generated.h"
+#include "NiagaraToolsetsCommon.h"
+#include "NiagaraToolset.generated.h"
 
 class UNiagaraSystem;
 class UNiagaraComponent;
 
 /**
- * Base class for all Niagara AI Assistant Toolsets.
+ * Base class for all Niagara Toolsets.
  *
  * Provides common validation and error reporting functionality for Niagara-related operations.
  * Derived toolsets handle specific aspects like System editing, Component interaction, and Blueprint integration.
  */
 UCLASS(Blueprintable)
-class UNiagaraAIAssistantToolset : public UToolsetDefinition
+class UNiagaraToolset : public UToolsetDefinition
 {
 	GENERATED_BODY()
 

@@ -9,7 +9,7 @@ class FToolsetInstancedStructConverter;
 class FToolsetNiagaraTypeDefinitionConverter;
 class FToolsetNiagaraInstancedValueConverter;
 
-class FNiagaraAIAssistantToolsModule : public IModuleInterface
+class FNiagaraToolsetsModule : public IModuleInterface
 {
 public:
 

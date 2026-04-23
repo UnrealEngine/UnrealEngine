@@ -4,7 +4,7 @@
 
 #include "ToolsetRegistry/ToolsetJsonConverter.h"
 
-#include "NiagaraAIAssistantToolsetJsonConverters.generated.h"
+#include "NiagaraToolsetJsonConverters.generated.h"
 
 /**
  * Wrapper struct for FNiagaraTypeDefinition that exposes only the UStruct pointer for JSON conversion.
