@@ -85,65 +85,65 @@ void FDataflowSamplerToImageNode::Evaluate(UE::Dataflow::FContext& Context, cons
 		TArray<FVector> SamplePoints;
 		UE::DataflowSamplerToImage::Private::GetPointsOnSlicePlane(Center, Extent, Plane, Resolution, Offset, SamplePoints);
 
-		if (SamplePoints.Num() != NumberOfPixels * NumberOfPixels)
+		if (SamplePoints.Num() == NumberOfPixels * NumberOfPixels)
 		{
-			return;
-		}
-
-		if (const FDataflowFloatSampler* FloatSampler = GetValue(Context, &Sampler).TryGet<FDataflowFloatSampler>())
-		{
-			TArray<float> SampledValues;
-			SampledValues.Init(0.f, SamplePoints.Num());
-
-			FloatSampler->Sample(TArray<FVector3f>(SamplePoints), SampledValues);
-			
-			TArray64<float> Pixels;
-			Pixels.Init(0.f, NumberOfPixels * NumberOfPixels);
-
-			int32 Idx = 0;
-			for (float& Pixel : Pixels)
+			if (const FDataflowFloatSampler* FloatSampler = GetValue(Context, &Sampler).TryGet<FDataflowFloatSampler>())
 			{
-				Pixel = SampledValues[Idx++];
-			}
+				TArray<float> SampledValues;
+				SampledValues.Init(0.f, SamplePoints.Num());
 
-			FDataflowImage OutImage;
-			OutImage.CreateR32F(Resolution, Pixels);
-			
-			SetValue(Context, MoveTemp(OutImage), &Image);
-			return;
-		}
-		else if (const FDataflowVectorSampler* VectorSampler = GetValue(Context, &Sampler).TryGet<FDataflowVectorSampler>())
-		{
-			TArray<FVector3f> SampledValues;
-			SampledValues.Init(FVector3f::ZeroVector, SamplePoints.Num());
+				FloatSampler->Sample(TArray<FVector3f>(SamplePoints), SampledValues);
 
-			VectorSampler->Sample(TArray<FVector3f>(SamplePoints), SampledValues);
+				TArray64<float> Pixels;
+				Pixels.Init(0.f, NumberOfPixels * NumberOfPixels);
 
-			TArray64<FVector4f> Pixels;
-			Pixels.Init(FVector4f(0.f, 0.f, 0.f, 1.f), NumberOfPixels * NumberOfPixels);
-
-			int32 Idx = 0;
-			for (FVector4f& Pixel : Pixels)
-			{
-				FVector3f SampledVector = SampledValues[Idx++];
-
-				if (bNormalize)
+				int32 Idx = 0;
+				for (float& Pixel : Pixels)
 				{
-					SampledVector.Normalize();
-					SampledVector = 0.5f * (SampledVector + FVector3f(1.f, 1.f, 1.f));
+					Pixel = SampledValues[Idx++];
 				}
 
-				FLinearColor LinearColor = FLinearColor(SampledVector.X, SampledVector.Y, SampledVector.Z);
+				FDataflowImage OutImage;
+				OutImage.CreateR32F(Resolution, Pixels);
 
-				Pixel = FVector4f(LinearColor.R, LinearColor.G, LinearColor.B, 1.f);
+				SetValue(Context, MoveTemp(OutImage), &Image);
+				return;
 			}
+			else if (const FDataflowVectorSampler* VectorSampler = GetValue(Context, &Sampler).TryGet<FDataflowVectorSampler>())
+			{
+				TArray<FVector3f> SampledValues;
+				SampledValues.Init(FVector3f::ZeroVector, SamplePoints.Num());
 
-			FDataflowImage OutImage;
-			OutImage.CreateRGBA32F(Resolution, Pixels);
+				VectorSampler->Sample(TArray<FVector3f>(SamplePoints), SampledValues);
 
-			SetValue(Context, MoveTemp(OutImage), &Image);
-			return;
+				TArray64<FVector4f> Pixels;
+				Pixels.Init(FVector4f(0.f, 0.f, 0.f, 1.f), NumberOfPixels * NumberOfPixels);
+
+				int32 Idx = 0;
+				for (FVector4f& Pixel : Pixels)
+				{
+					FVector3f SampledVector = SampledValues[Idx++];
+
+					if (bNormalize)
+					{
+						SampledVector.Normalize();
+						SampledVector = 0.5f * (SampledVector + FVector3f(1.f, 1.f, 1.f));
+					}
+
+					FLinearColor LinearColor = FLinearColor(SampledVector.X, SampledVector.Y, SampledVector.Z);
+
+					Pixel = FVector4f(LinearColor.R, LinearColor.G, LinearColor.B, 1.f);
+				}
+
+				FDataflowImage OutImage;
+				OutImage.CreateRGBA32F(Resolution, Pixels);
+
+				SetValue(Context, MoveTemp(OutImage), &Image);
+				return;
+			}
 		}
+
+		SetValue(Context, FDataflowImage(), &Image);
 	}
 }
 
