@@ -117,9 +117,19 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsSolverSettings& Data)
 	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::SimulationSpace)
 	{
 		Ar << Data.SimulationSpace;
-		Ar << Data.CollisionSpace;
+		if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) < FRigDynamicsObjectVersion::RemoveSolverLevelColliders)
+		{
+			// Legacy: CollisionSpace + solver-level Colliders were removed. Drain the bytes so
+			// subsequent fields stay aligned; the values are discarded.
+			ERigDynamicsSimulationSpace LegacyCollisionSpace = ERigDynamicsSimulationSpace::Component;
+			Ar << LegacyCollisionSpace;
+		}
 		Ar << Data.SpaceBone;
-		Ar << Data.Colliders;
+		if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) < FRigDynamicsObjectVersion::RemoveSolverLevelColliders)
+		{
+			FRigDynamicsShapeCollection LegacyColliders;
+			Ar << LegacyColliders;
+		}
 	}
 	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::ResetDetection)
 	{

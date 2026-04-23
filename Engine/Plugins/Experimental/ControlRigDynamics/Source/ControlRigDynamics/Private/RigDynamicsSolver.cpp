@@ -95,7 +95,6 @@ void FRigDynamicsSolver::Instantiate(
 	ColliderOwnerComponents.Reset();
 	ConfinerOwnerComponents.Reset();
 	ConeLimitOwnerComponents.Reset();
-	SolverColliderIndex = INDEX_NONE;
 
 	SimulationState = RigParticleSimulation::FSimulationState();
 
@@ -154,57 +153,6 @@ void FRigDynamicsSolver::InstantiateColliders(
 				PlaneShape.TM = FSimTransform(Plane.TM);
 				PlaneShape.Extents = FSimVector2D(Plane.Extents);
 			}
-		}
-	}
-
-	// Solver-level colliders (defined in collision space on the solver settings)
-	if (!SolverComponent.Settings.Colliders.IsEmpty())
-	{
-		SolverColliderIndex = SimulationState.Colliders.Num();
-		RigParticleSimulation::FShapeCollection& Collider = SimulationState.Colliders.AddDefaulted_GetRef();
-
-		const ERigDynamicsSimulationSpace CollisionSpace = SolverComponent.Settings.CollisionSpace;
-		const FRigElementKey& SpaceBoneKey = SolverComponent.Settings.SpaceBone;
-
-		FSimTransform ColliderTM;
-		switch (CollisionSpace)
-		{
-		case ERigDynamicsSimulationSpace::Component:
-			ColliderTM = SpaceState.ConvertComponentSpaceTransformToSimSpace(FTransform::Identity);
-			break;
-		case ERigDynamicsSimulationSpace::World:
-			ColliderTM = SpaceState.ConvertWorldSpaceTransformToSimSpace(FTransform::Identity);
-			break;
-		case ERigDynamicsSimulationSpace::SpaceBone:
-			ColliderTM = SpaceBoneKey.IsValid()
-				? SpaceState.ConvertComponentSpaceTransformToSimSpace(
-					Hierarchy.GetGlobalTransform(SpaceBoneKey))
-				: SpaceState.ConvertComponentSpaceTransformToSimSpace(FTransform::Identity);
-			break;
-		}
-		Collider.TargetTM = ColliderTM;
-		Collider.PreviousTM = ColliderTM;
-
-		for (const FRigDynamicsShapeBox& Box : SolverComponent.Settings.Colliders.Boxes)
-		{
-			RigParticleSimulation::FBoxShape& BoxShape = Collider.BoxShapes.AddDefaulted_GetRef();
-			BoxShape.TM = FSimTransform(Box.TM);
-			BoxShape.Extents = FSimVector(Box.Extents);
-		}
-		for (const FRigDynamicsShapeCapsule& Capsule : SolverComponent.Settings.Colliders.Capsules)
-		{
-			RigParticleSimulation::FCapsuleShape& CapsuleShape =
-				Collider.CapsuleShapes.AddDefaulted_GetRef();
-			CapsuleShape.TM = FSimTransform(Capsule.TM);
-			CapsuleShape.Length = Capsule.Length;
-			CapsuleShape.Radius = Capsule.Radius;
-		}
-		for (const FRigDynamicsShapePlane& Plane : SolverComponent.Settings.Colliders.Planes)
-		{
-			RigParticleSimulation::FPlaneShape& PlaneShape =
-				Collider.PlaneShapes.AddDefaulted_GetRef();
-			PlaneShape.TM = FSimTransform(Plane.TM);
-			PlaneShape.Extents = FSimVector2D(Plane.Extents);
 		}
 	}
 }
@@ -743,34 +691,6 @@ void FRigDynamicsSolver::UpdatePreDynamics(
 					}
 				}
 			}
-		}
-
-		// Update solver-level collider (shapes are fixed, only the space conversion TM changes)
-		if (SolverColliderIndex != INDEX_NONE)
-		{
-			const ERigDynamicsSimulationSpace CollisionSpace = SolverComponent.Settings.CollisionSpace;
-			const FRigElementKey& SpaceBoneKey = SolverComponent.Settings.SpaceBone;
-
-			FSimTransform ColliderTM;
-			switch (CollisionSpace)
-			{
-			case ERigDynamicsSimulationSpace::Component:
-				ColliderTM = SimulationSpaceState.ConvertComponentSpaceTransformToSimSpace(
-					FTransform::Identity);
-				break;
-			case ERigDynamicsSimulationSpace::World:
-				ColliderTM = SimulationSpaceState.ConvertWorldSpaceTransformToSimSpace(
-					FTransform::Identity);
-				break;
-			case ERigDynamicsSimulationSpace::SpaceBone:
-				ColliderTM = SpaceBoneKey.IsValid()
-					? SimulationSpaceState.ConvertComponentSpaceTransformToSimSpace(
-						Hierarchy.GetGlobalTransform(SpaceBoneKey))
-					: SimulationSpaceState.ConvertComponentSpaceTransformToSimSpace(
-						FTransform::Identity);
-				break;
-			}
-			RigParticleSimulation::UpdateCollider(SimulationState, SolverColliderIndex, ColliderTM);
 		}
 
 		// Update confiners. Same transform / shape refresh logic as bone-attached colliders, plus
