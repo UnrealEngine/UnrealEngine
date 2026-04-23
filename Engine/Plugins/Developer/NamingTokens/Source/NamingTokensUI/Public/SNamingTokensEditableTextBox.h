@@ -43,6 +43,7 @@ public:
 		, _EnableSuggestionDropdown(true)
 		, _FullyQualifyGlobalTokenSuggestions(false)
 		, _FullyQualifyFilteredNamespaces(false)
+		, _ShowUnresolvedTokenWarning(false)
 	{}
 		/** The styling of the textbox. */
 		SLATE_STYLE_ARGUMENT(FEditableTextBoxStyle, Style)
@@ -130,6 +131,9 @@ public:
 
 		/** Set the namespace priority to use when sorting dropdown suggestions. */
 		SLATE_ARGUMENT(TArray<FString>, NamespaceSuggestionPriority)
+
+		/** If the widget should display a warning when token(s) in the tokenized text are unresolved */
+		SLATE_ARGUMENT(bool, ShowUnresolvedTokenWarning)
 
 	SLATE_END_ARGS()
 
@@ -259,6 +263,9 @@ private:
 	/** Called if the suggestion box has received focus. */
 	void OnSuggestionDropdownReceivedFocus() const;
 	
+	/** Builds the tooltip shown on the unresolved token warning icon */
+	FText GetUnresolvedTokenWarningTooltip() const;
+
 private:
 	/** Filter args to use during evaluation. */
 	FNamingTokenFilterArgs NamingTokenFilterArgs;
@@ -356,7 +363,16 @@ private:
 
 	/** If suggestions are enabled by default. */
 	bool bEnableSuggestionDropdown = true;
-	
+
 	/** Suggesting box in the process of opening or closing. */
 	mutable bool bModifyingSuggestionDropdown = false;
+
+	/** If the widget should display a warning when token(s) in the tokenized text are unresolved */
+	bool bShowUnresolvedTokenWarning = false;
+
+	/** Token keys that were unknown during the last evaluation. Drives the warning icon visibility and tooltip. */
+	TArray<FString> UnknownTokenKeys;
+
+	/** Token keys that evaluated to empty values during the last evaluation. Drives the warning icon visibility and tooltip. */
+	TArray<FString> UnsetTokenKeys;
 };
