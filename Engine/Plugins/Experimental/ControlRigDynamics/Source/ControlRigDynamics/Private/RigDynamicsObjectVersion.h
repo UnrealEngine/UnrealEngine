@@ -34,6 +34,7 @@ struct FRigDynamicsObjectVersion
 		ParticleDrag,
 		DragSettings,
 		Confiners,
+		RemoveSolverLevelColliders,
 
 		// -----<new versions can be added above this line>-----
 		VersionPlusOne,

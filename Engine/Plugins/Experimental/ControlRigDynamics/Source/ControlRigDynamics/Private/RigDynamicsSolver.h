@@ -195,10 +195,6 @@ private:
 	TArray<FCachedRigComponent>  ConfinerOwnerComponents;
 	TArray<FCachedRigComponent>  ConeLimitOwnerComponents;
 
-	// Index into SimulationState.Colliders for the solver-level collider, or INDEX_NONE if none
-	// This should normally end up being the last collider (if it's not INDEX_NONE)
-	int32 SolverColliderIndex = INDEX_NONE;
-
 	RigParticleSimulation::FSimulationState SimulationState;
 
 	FRigDynamicsSimulationSpaceState SimulationSpaceState;
