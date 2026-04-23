@@ -517,14 +517,17 @@ UMaterialInstanceDynamic* UText3DDefaultMaterialExtension::FindOrAdd(EText3DGrou
 	const FText3DMaterialKey MaterialKey(BlendMode, bIsUnlit);
 	UMaterial* ParentMaterial = Text3DSettings->GetBaseMaterial(MaterialKey);
 
-	FMaterialParameters Parameters;
-	Parameters.Group = InGroup;
-	Parameters.Tag = InTag;
-	if (UMaterialInstanceDynamic* DynMat = Cast<UMaterialInstanceDynamic>(GetMaterial(Parameters)))
+	if (Style != EText3DMaterialStyle::Solid)
 	{
-		if (DynMat->GetBaseMaterial() == ParentMaterial)
+		FMaterialParameters Parameters;
+		Parameters.Group = InGroup;
+		Parameters.Tag = InTag;
+		if (UMaterialInstanceDynamic* DynMat = Cast<UMaterialInstanceDynamic>(GetMaterial(Parameters)))
 		{
-			return DynMat;
+			if (DynMat->GetBaseMaterial() == ParentMaterial)
+			{
+				return DynMat;
+			}
 		}
 	}
 
