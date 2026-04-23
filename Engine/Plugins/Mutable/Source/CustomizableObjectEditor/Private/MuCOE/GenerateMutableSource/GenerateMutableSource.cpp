@@ -917,10 +917,11 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 				ObjectNode->AddStateParam(StateIndex, State.RuntimeParameters[ParamIndex]);
 			}
 
+			// TODO SKMPIN, here we are not generating a SKM so we can not take info about the SKM. NumExtraLODsToBuildAfterFirstLOD should be calculated different
 			int32 MinQualityLevelLOD = INT32_MAX;
 			int32 MaxQualityLevelLOD = 0;
-
-			for (const FSkeletalMeshComponentInfo& ComponentInfo : GenerationContext.CompilationContext->ComponentInfos)
+			
+			for (const FSkeletalMeshComponentInfo& ComponentInfo : GenerationContext.CompilationContext->ComponentInfos) 
 			{
 				if (!Cast<UCustomizableObjectNodeComponentMesh>(ComponentInfo.Node))
 				{
