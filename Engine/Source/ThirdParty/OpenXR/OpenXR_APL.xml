@@ -41,6 +41,10 @@
 		<if condition="bPackageForOpenXRImmersive">
 			<true>
 				<log text="OpenXR_APL androidManifestUpdates for bPackageForOpenXRImmersive"/>
+
+				<!-- Required by Android XR for system-level OpenXR access -->
+				<addPermission android:name="org.khronos.openxr.permission.OPENXR_SYSTEM"/>
+
 				<!-- Detect existence of intent-filter in GameActivity -->
 				<setString result="targetActivityName" value="com.epicgames.unreal.GameActivity"/>
 
