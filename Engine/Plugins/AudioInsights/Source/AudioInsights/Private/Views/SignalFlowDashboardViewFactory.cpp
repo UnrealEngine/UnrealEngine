@@ -41,7 +41,9 @@ namespace UE::Audio::Insights
 		const FName ButtonStyleName = "SimpleButton";
 		const FName ButtonTextStyleName = "SmallButtonText";
 
-		constexpr float GraphWidthProp = 0.8f;
+		constexpr float MinGraphWidthRatio = 0.25f;
+		constexpr float MaxGraphWidthRatio = 0.85f;
+
 		constexpr float OwnerObjectListHeightProp = 1.0f;
 		constexpr float SourcesListHeightProp = 2.5f;
 		constexpr float BusListHeightProp = 1.0f;
@@ -194,16 +196,21 @@ namespace UE::Audio::Insights
 			+ SSignalFlowDashboard::Slot()
 			.FillHeight(1.0f)
 			[
-				SNew(SHorizontalBox)
+				SAssignNew(MainSplitter, SSplitter)
+				.Orientation(Orient_Horizontal)
+				.ResizeMode(ESplitterResizeMode::Fill)
+				.PhysicalSplitterHandleSize(4.0f)
+				.HitDetectionSplitterHandleSize(6.0f)
+				.OnSplitterFinishedResizing(this, &FSignalFlowDashboardViewFactory::OnMainSplitterFinishedResizing)
 
-				+ SHorizontalBox::Slot()
-				.FillWidth(1.0f - GraphWidthProp)
+				+ SSplitter::Slot()
+				.Value(1.0f - GraphWidthRatio)
 				[
 					CreateSelectionPanel()
 				]
-				
-				+ SHorizontalBox::Slot()
-				.FillWidth(GraphWidthProp)
+
+				+ SSplitter::Slot()
+				.Value(GraphWidthRatio)
 				[
 					CreateGraphSection()
 				]
@@ -1180,6 +1187,31 @@ namespace UE::Audio::Insights
 		}
 
 		return GraphWidget;
+	}
+
+	void FSignalFlowDashboardViewFactory::OnMainSplitterFinishedResizing()
+	{
+		using namespace FSignalFlowDashboardViewFactoryPrivate;
+
+		if (!MainSplitter.IsValid())
+		{
+			return;
+		}
+
+		const float RawRatio = MainSplitter->SlotAt(MainSplitterGraphSectionSlotIndex).GetSizeValue();
+		const float Clamped = FMath::Clamp(RawRatio, MinGraphWidthRatio, MaxGraphWidthRatio);
+
+		if (!FMath::IsNearlyEqual(RawRatio, Clamped))
+		{
+			MainSplitter->SlotAt(MainSplitterSelectionPanelSlotIndex).SetSizeValue(1.0f - Clamped);
+			MainSplitter->SlotAt(MainSplitterGraphSectionSlotIndex).SetSizeValue(Clamped);
+		}
+
+		GraphWidthRatio = Clamped;
+
+#if WITH_EDITOR
+		FSignalFlowSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR
 	}
 
 	TSharedRef<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> FSignalFlowDashboardViewFactory::CreateSelectableList(const FText& HeadingText, const TArray<TSharedPtr<FSignalFlowDashboardEntry>>& ListSource, const ESignalFlowEntryType EntryType)
@@ -2876,6 +2908,8 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 	void FSignalFlowDashboardViewFactory::OnReadEditorSettings(const FSignalFlowSettings& InSettings)
 	{
+		using namespace FSignalFlowDashboardViewFactoryPrivate;
+
 		if (GraphWidgetContents.IsValid())
 		{
 			const bool bGraphIsHorizontal = GraphWidgetContents->GetGraphOrientation() == EOrientation::Orient_Horizontal;
@@ -2885,6 +2919,14 @@ namespace UE::Audio::Insights
 			}
 
 			GraphWidgetContents->SetWireAnimationSettings(InSettings.WireSplineAmplitudePowerFactor, InSettings.WireSplineMaxThicknessScalar);
+		}
+
+		GraphWidthRatio = FMath::Clamp(InSettings.GraphWidthRatio, MinGraphWidthRatio, MaxGraphWidthRatio);
+
+		if (MainSplitter.IsValid())
+		{
+			MainSplitter->SlotAt(MainSplitterSelectionPanelSlotIndex).SetSizeValue(1.0f - GraphWidthRatio);
+			MainSplitter->SlotAt(MainSplitterGraphSectionSlotIndex).SetSizeValue(GraphWidthRatio);
 		}
 
 		bPauseGraphOnSelect = InSettings.bPauseGraphOnSelect;
@@ -2923,6 +2965,7 @@ namespace UE::Audio::Insights
 		OutSettings.ActiveEntryMenuExpansionSettings = ActiveEntryMenuExpansionSettings;
 		OutSettings.AmplitudeDisplayMode = bDisplayAmpPeakInDb ? EAudioAmplitudeDisplayMode::Decibels : EAudioAmplitudeDisplayMode::Linear;
 		OutSettings.bAnimateWires = bAnimateWires;
+		OutSettings.GraphWidthRatio = GraphWidthRatio;
 
 		const TSharedPtr<FSignalFlowTraceProvider> Provider = FindProvider<FSignalFlowTraceProvider>();
 		if (Provider.IsValid())

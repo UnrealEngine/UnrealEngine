@@ -146,6 +146,10 @@ struct FSignalFlowSettings
 	UPROPERTY(EditAnywhere, config, Category = SignalFlow, meta = (UIMin = "1.0", UIMax = "40.0", ClampMin = "1.0", ClampMax = "40.0"))
 	float WireSplineMaxThicknessScalar = 14.0f;
 
+	/** Ratio of the horizontal space allocated to the Signal Flow graph (vs. the selection panel on the left). */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow, meta = (UIMin = "0.25", UIMax = "1.0", ClampMin = "0.25", ClampMax = "1.0"))
+	float GraphWidthRatio = 0.8f;
+
 #if WITH_EDITOR
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnReadSignalFlowSettings, const FSignalFlowSettings&);
 	static AUDIOINSIGHTS_API FOnReadSignalFlowSettings OnReadSettings;
