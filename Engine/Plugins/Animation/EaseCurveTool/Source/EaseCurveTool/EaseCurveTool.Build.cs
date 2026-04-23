@@ -17,6 +17,7 @@ public class EaseCurveTool : ModuleRules
 		{
 			"AssetDefinition",
 			"ApplicationCore",
+			"ContentBrowser",
 			"CoreUObject",
 			"CurveEditor",
 			"DeveloperSettings",
