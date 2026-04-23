@@ -121,7 +121,7 @@ namespace UE::RemoteObject::Private
 	/**
 	* Gets a base FName that will be used to generate a unique object name (see MakeUniqueObjectName)
 	*/
-	FName GetServerBaseNameForUniqueName(const UClass* Class);
+	FName GetServerBaseNameForUniqueName(const FName BaseName);
 
 	/**
 	* Stores FRemoteObjectPath for a remotely referenced asset that's about to be destroyed so that the engine knows it should load the asset when something requests it

@@ -450,18 +450,16 @@ UE::RemoteObject::Handle::FRemoteObjectStub* FindRemoteObjectStub(FRemoteObjectI
 	return ObjectMaps ? ObjectMaps->FindStub(ObjectId) : nullptr;
 }
 
-FName GetServerBaseNameForUniqueName(const UClass* Class)
+FName GetServerBaseNameForUniqueName(const FName BaseName)
 {
 	using namespace UE::RemoteObject;
 
-	checkf(Class, TEXT("Unable to generate base name for a unique object name without the object's Class"));
-
 	// Packages follow different naming rules than other UObjects and ATM we're not migrating packages so fall back to Class->GetFName()
-	if (FRemoteServerId::IsGlobalServerIdInitialized() && Class->GetFName() != NAME_Package)
+	if (FRemoteServerId::IsGlobalServerIdInitialized() && BaseName != NAME_Package)
 	{
-		return *FString::Printf(TEXT("%s_S%s"), *Class->GetFName().GetPlainNameString(), *FRemoteServerId::GetLocalServerId().ToString());
+		return *FString::Printf(TEXT("%s_S%s"), *BaseName.GetPlainNameString(), *FRemoteServerId::GetLocalServerId().ToString());
 	}
-	return Class->GetFName();
+	return BaseName;
 }
 
 FUnsafeToMigrateScope::FUnsafeToMigrateScope()
