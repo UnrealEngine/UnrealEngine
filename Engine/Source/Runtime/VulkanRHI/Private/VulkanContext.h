@@ -34,11 +34,16 @@ ENUM_CLASS_FLAGS(EVulkanFlushFlags)
 
 struct FVulkanDynamicRenderingInfo
 {
+	// Vulkan structures sent to API
 	TStaticArray<VkRenderingAttachmentInfo, MaxSimultaneousRenderTargets> ColorAttachmentInfos;
 	VkRenderingAttachmentInfo DepthAttachmentInfo;
 	VkRenderingAttachmentInfo StencilAttachmentInfo;
 	VkRenderingFragmentShadingRateAttachmentInfoKHR FragmentShadingRateAttachmentInfo;
 	VkRenderingInfo RenderingInfo;
+
+	// View tracking used for input attachments
+	TStaticArray<FVulkanView*, MaxSimultaneousRenderTargets> ColorAttachmentViews;
+	FVulkanView* PartialDepthAttachmentView;
 };
 
 struct FVulkanParallelRenderPassInfo
@@ -412,6 +417,7 @@ public:
 	FVulkanFramebuffer* CurrentFramebuffer = nullptr;
 
 	FVulkanParallelRenderPassInfo* CurrentParallelRenderPassInfo = nullptr;
+	FVulkanDynamicRenderingInfo* CurrentDynamicRenderingInfo = nullptr;
 
 	FVulkanPendingGfxState* PendingGfxState = nullptr;
 	FVulkanPendingComputeState* PendingComputeState = nullptr;

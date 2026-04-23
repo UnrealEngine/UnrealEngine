@@ -846,6 +846,36 @@ public:
 
 };
 
+// Returns a structure with all input attachments pre-configured
+inline VkRenderingInputAttachmentIndexInfo GetDefaultRenderingInputAttachmentIndexInfo(uint32 NumColorAttachments)
+{
+	static uint32 InputAttachmentIndices[] = {
+		(uint32)FVulkanShaderHeader::EAttachmentType::Depth,
+		(uint32)FVulkanShaderHeader::EAttachmentType::Color0,
+		(uint32)FVulkanShaderHeader::EAttachmentType::Color1,
+		(uint32)FVulkanShaderHeader::EAttachmentType::Color2,
+		(uint32)FVulkanShaderHeader::EAttachmentType::Color3,
+		(uint32)FVulkanShaderHeader::EAttachmentType::Color4,
+		(uint32)FVulkanShaderHeader::EAttachmentType::Color5,
+		(uint32)FVulkanShaderHeader::EAttachmentType::Color6,
+		(uint32)FVulkanShaderHeader::EAttachmentType::Color7,
+	};
+
+	static_assert(UE_ARRAY_COUNT(InputAttachmentIndices) == (uint32)FVulkanShaderHeader::EAttachmentType::Count,
+		"Missing input attachment indices in static array!");
+
+	VkRenderingInputAttachmentIndexInfo RenderingInputAttachmentIndexInfo = {
+			.sType = VK_STRUCTURE_TYPE_RENDERING_INPUT_ATTACHMENT_INDEX_INFO,
+			.pNext = nullptr,
+			.colorAttachmentCount = NumColorAttachments,
+			.pColorAttachmentInputIndices = &InputAttachmentIndices[(uint32)FVulkanShaderHeader::EAttachmentType::Color0],
+			.pDepthInputAttachmentIndex = &InputAttachmentIndices[(uint32)FVulkanShaderHeader::EAttachmentType::Depth],
+			.pStencilInputAttachmentIndex = nullptr
+	};
+	return RenderingInputAttachmentIndexInfo;
+}
+
+
 template<>
 struct TVulkanResourceTraits<class FRHIComputePipelineState>
 {
