@@ -302,6 +302,7 @@ void AShooterCharacter::Die()
 		
 	// stop character movement
 	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
 
 	// disable collision
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
