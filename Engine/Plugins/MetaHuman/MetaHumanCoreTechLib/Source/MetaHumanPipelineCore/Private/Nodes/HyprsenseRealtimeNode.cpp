@@ -177,7 +177,7 @@ namespace ModelVariants
 		// Small faces ONNX variant (46,104 detections)
 		{
 			{ OutputRole::Scores, { TEXT("output"), UE::NNE::FTensorShape::Make({1, 46104, 2}) } },
-			{ OutputRole::Boxes,  { TEXT("865"),    UE::NNE::FTensorShape::Make({1, 46104, 4}) } },
+			{ OutputRole::Boxes,  { TEXT("873"),    UE::NNE::FTensorShape::Make({1, 46104, 4}) } },
 		},
 	};
 
