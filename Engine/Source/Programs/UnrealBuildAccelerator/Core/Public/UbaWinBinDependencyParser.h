@@ -2,10 +2,10 @@
 
 #pragma once
 
+#include "UbaAlgorithm.h"
 #include "UbaFunctional.h"
 #include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
-#include <algorithm>
 
 #if !defined(UBA_IS_DETOURED_INCLUDE)
 #define True_CreateFileMappingW ::CreateFileMappingW
@@ -95,7 +95,7 @@ namespace uba
 		else
 			nameLower.Append(fileName);
 		nameLower.MakeLower();
-		return std::binary_search(g_knownSystemFiles, g_knownSystemFiles + sizeof_array(g_knownSystemFiles), nameLower.data, [](const wchar_t* a, const wchar_t* b) { return TStrcmp(a, b) < 0; });
+		return uba::BinarySearch(g_knownSystemFiles, g_knownSystemFiles + sizeof_array(g_knownSystemFiles), nameLower.data, [](const wchar_t* a, const wchar_t* b) { return TStrcmp(a, b) < 0; });
 	}
 
 	inline DWORD GetOffset(DWORD rva, PIMAGE_SECTION_HEADER psh, PIMAGE_NT_HEADERS pnt)

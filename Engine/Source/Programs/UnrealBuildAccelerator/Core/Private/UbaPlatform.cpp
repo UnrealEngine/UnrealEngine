@@ -24,7 +24,9 @@
 #define UBA_SUPPORT_CALLSTACKS 1 // TODO: should this be 0 for static linked linux target
 
 #if UBA_SUPPORT_CALLSTACKS
-#include <map>
+#include "UbaAlgorithm.h"
+#include "UbaVector.h"
+#include "UbaString.h"
 #endif
 
 
@@ -357,8 +359,10 @@ namespace uba
 #if PLATFORM_WINDOWS
 		out.WriteBool(IsRunningWine());
 
-		struct ModuleRec { u64 start; u64 size; HMODULE handle; u32 index; };
-		std::map<u64, ModuleRec> moduleEndAddresses;
+		// Each record's `end` field is the map key — kept sorted by `end`
+		// so LowerBound(addr) finds the first module whose end > addr.
+		struct ModuleRec { u64 end; u64 start; u64 size; HMODULE handle; u32 index; };
+		Vector<ModuleRec> moduleEndAddresses;
 
 		Vector<HMODULE> loadedModules(128);
 		DWORD needed = 0;
@@ -372,16 +376,22 @@ namespace uba
 		}
 		if (success)
 		{
-			for (u32 i = 0, e = needed / sizeof(HMODULE); i != e; ++i)
+			u32 modCount = needed / sizeof(HMODULE);
+			moduleEndAddresses.reserve(modCount);
+			for (u32 i = 0; i != modCount; ++i)
 			{
 				MODULEINFO mi;
 				GetModuleInformation(GetCurrentProcess(), loadedModules[i], &mi, sizeof(mi));
-				ModuleRec& rec = moduleEndAddresses[u64(mi.lpBaseOfDll) + mi.SizeOfImage];
+				ModuleRec rec;
+				rec.end    = u64(mi.lpBaseOfDll) + mi.SizeOfImage;
+				rec.start  = u64(mi.lpBaseOfDll);
+				rec.size   = mi.SizeOfImage;
 				rec.handle = loadedModules[i];
-				rec.start = u64(mi.lpBaseOfDll);
-				rec.size = mi.SizeOfImage;
-				rec.index = ~0u;
+				rec.index  = ~0u;
+				moduleEndAddresses.push_back(rec);
 			}
+			uba::Sort(moduleEndAddresses.begin(), moduleEndAddresses.end(),
+				[](const ModuleRec& a, const ModuleRec& b) { return a.end < b.end; });
 		}
 
 		Vector<ModuleRec*> usedModules;
@@ -392,10 +402,11 @@ namespace uba
 		{
 			auto addr = u64(callstack[i]);
 
-			auto findIt = moduleEndAddresses.lower_bound(addr);
-			if (findIt != moduleEndAddresses.end() && addr >= findIt->second.start)
+			auto findIt = uba::LowerBound(moduleEndAddresses.begin(), moduleEndAddresses.end(), addr,
+				[](const ModuleRec& m, u64 a) { return m.end < a; });
+			if (findIt != moduleEndAddresses.end() && addr >= findIt->start)
 			{
-				ModuleRec& rec = findIt->second;
+				ModuleRec& rec = *findIt;
 				if (rec.index == ~0u)
 				{
 					rec.index = u32(usedModules.size());
@@ -431,13 +442,14 @@ namespace uba
 		}
 #else
 
-		struct ModuleRec { u64 start; u64 size; TString name; u32 index; };
-		std::map<u64, ModuleRec> moduleEndAddresses;
+		// Sorted by `end`; LowerBound(addr) finds the first module whose end > addr.
+		struct ModuleRec { u64 end; u64 start; u64 size; TString name; u32 index; };
+		Vector<ModuleRec> moduleEndAddresses;
 
 		#if PLATFORM_LINUX
-		dl_iterate_phdr([](struct dl_phdr_info* info, size_t size, void* data)
+		dl_iterate_phdr([](struct dl_phdr_info* info, size_t, void* data)
 			{
-				auto& moduleEndAddresses = *(std::map<u64, ModuleRec>*)data;
+				auto& moduleEndAddresses = *(Vector<ModuleRec>*)data;
 				if (!info->dlpi_name)
 					return 0;
 				u64 base = info->dlpi_addr;
@@ -449,43 +461,48 @@ namespace uba
 					u64 start = base + info->dlpi_phdr[i].p_vaddr;
 					end = Max(end, start + info->dlpi_phdr[i].p_memsz);
 				}
-
-				ModuleRec& rec = moduleEndAddresses[end];
+				ModuleRec rec;
+				rec.end   = end;
 				rec.start = base;
-				rec.size = end - base;
-				rec.name = info->dlpi_name;
+				rec.size  = end - base;
+				rec.name  = info->dlpi_name;
 				rec.index = ~0u;
+				moduleEndAddresses.push_back(std::move(rec));
 				return 0;
 			}, &moduleEndAddresses);
 		#else
 		{
-			std::map<u64, ModuleRec> modules;
+			// dyld reports images by start address; derive end-address entries
+			// by sorting-by-start and using each next image's start as prev's end.
+			Vector<ModuleRec> modules;
 			for (u32 i = 0, e = _dyld_image_count(); i < e; i++)
 			{
 				const char* name = _dyld_get_image_name(i);
 				if (!name)
 					continue;
 				auto hdr = _dyld_get_image_header(i);
-				u64 start = u64(hdr);// + _dyld_get_image_vmaddr_slide(i);
-				ModuleRec& rec = modules[start];
-				rec.start = start;
-				rec.size = 0;
-				rec.name = name;
+				ModuleRec rec;
+				rec.end   = 0; // filled in below
+				rec.start = u64(hdr); // + _dyld_get_image_vmaddr_slide(i);
+				rec.size  = 0;
+				rec.name  = name;
 				rec.index = ~0u;
+				modules.push_back(std::move(rec));
 			}
-			ModuleRec* prev = nullptr;
-			for (auto& kv : modules)
+			uba::Sort(modules.begin(), modules.end(),
+				[](const ModuleRec& a, const ModuleRec& b) { return a.start < b.start; });
+			for (u64 i = 1, e = modules.size(); i < e; ++i)
 			{
-				if (prev)
-				{
-					u64 end = kv.second.start;
-					auto& rec = moduleEndAddresses[end] = *prev;
-					rec.size = end - prev->start;
-				}
-				prev = &kv.second;
+				ModuleRec rec = modules[i - 1];
+				rec.end  = modules[i].start;
+				rec.size = rec.end - rec.start;
+				moduleEndAddresses.push_back(std::move(rec));
 			}
 		}
 		#endif
+
+		uba::Sort(moduleEndAddresses.begin(), moduleEndAddresses.end(),
+			[](const ModuleRec& a, const ModuleRec& b) { return a.end < b.end; });
 
 		out.Write7BitEncoded(callstackCount);
 
@@ -494,10 +511,11 @@ namespace uba
 		for (int i = 0; i < callstackCount; ++i)
 		{
 			u64 addr = u64(callstack[i]);
-			auto findIt = moduleEndAddresses.lower_bound(addr);
-			if (findIt != moduleEndAddresses.end() && addr >= findIt->second.start)
+			auto findIt = uba::LowerBound(moduleEndAddresses.begin(), moduleEndAddresses.end(), addr,
+				[](const ModuleRec& m, u64 a) { return m.end < a; });
+			if (findIt != moduleEndAddresses.end() && addr >= findIt->start)
 			{
-				ModuleRec& rec = findIt->second;
+				ModuleRec& rec = *findIt;
 				if (rec.index == ~0u)
 				{
 					rec.index = u32(usedModules.size());
