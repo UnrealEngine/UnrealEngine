@@ -431,6 +431,7 @@ namespace UE::Interchange::GLTFMaterials
 		////////////////////////////////////////////////////////////////////////////////////
 		void ParseMaterialValues()
 		{
+
 			// The M_GLTF material disable all static switches, to avoid having all the samplers at once, otherwise platforms like Android fail to compile
 			const bool bDefaultValueConfiguration = IInterchangeImportModule::Get().IsSubstrateEnabled() ? false : true;
 
@@ -630,7 +631,7 @@ namespace UE::Interchange::GLTFMaterials
 					//IridescenceTexture_Rotation
 					//IridescenceTexture_TexCoord
 					//IridescenceTexture_TilingMethod
-					SetMap(Inputs::IridescenceTexture, GltfMaterial.Iridescence.Texture);
+					bool bHasIridescence = SetMap(Inputs::IridescenceTexture, GltfMaterial.Iridescence.Texture);
 
 					//IridescenceFactor
 					SetScalar(Inputs::IridescenceFactor, GltfMaterial.Iridescence.Factor, 0.0f);
@@ -648,7 +649,7 @@ namespace UE::Interchange::GLTFMaterials
 					SetScalar(Inputs::IridescenceThicknessMaximum, GltfMaterial.Iridescence.Thickness.Maximum, 400.0f);
 
 					//Configuration
-					SetBool(Inputs::Configuration::bHasIridescence, bDefaultValueConfiguration);
+					SetBool(Inputs::Configuration::bHasIridescence, bHasIridescence, bDefaultValueConfiguration);
 				}
 				else
 				{
