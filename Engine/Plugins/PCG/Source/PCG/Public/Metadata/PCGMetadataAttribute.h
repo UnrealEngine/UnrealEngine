@@ -13,6 +13,7 @@
 
 #include "Utils/PCGValueRange.h"
 
+#include "Algo/Compare.h"
 #include "Containers/StaticArray.h"
 #include "Misc/TVariant.h"
 #include "StructUtils/PropertyBag.h"
@@ -560,6 +561,41 @@ protected:
 			return {};
 		}
 
+		// For compressed data, we need to analyze which values actually need to be added. If existing index is not none, ignore it.
+		// Need the concept for Equals, since `AddUnique` require the operator '==` to be defined.
+		if constexpr (PCG::Concepts::CIsComparable<T, T>)
+		{
+			if (UnderlyingProperty->bCompressData && ExistingIndex == INDEX_NONE)
+			{
+				// Since we're getting raw values here, we might have duplicates
+				// so we should aim to remove duplicates here so we preserve our 'compress data' idea, otherwise it will break other foundational blocks (e.g. partition)
+				TArray<TTuple<const void*, int32>, TInlineAllocator<256>> UniqueValues;
+
+				// Initially, fill with mapping to unique values so we can remap them at the end if needed
+				TArray<PCGMetadataValueKey> FoundValueKeys;
+				FoundValueKeys.Reserve(InValues.Num());
+
+				for (int ValueIndex = 0; ValueIndex < InValues.Num(); ++ValueIndex)
+				{
+					const ArrayContainer& Value = InValues[ValueIndex];
+					int32 UniqueIndex = UniqueValues.IndexOfByPredicate([&Value](const TTuple<const void*, int32>& UniqueValue) -> bool
+					{
+						TConstArrayView<T> TypedUniqueValue = MakeConstArrayView(static_cast<const T*>(UniqueValue.Key), UniqueValue.Value);
+						return (Value.Num() == TypedUniqueValue.Num()) && Algo::Compare(Value, TypedUniqueValue);
+					});
+					
+					if (UniqueIndex == INDEX_NONE)
+					{
+						UniqueIndex = UniqueValues.Emplace(Value.GetData(), Value.Num());
+					}
+
+					FoundValueKeys.Emplace(UniqueIndex);
+				}
+
+				return AddCompressedValues(PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsArray>{}, UniqueValues}, UniqueValues.Num(), FoundValueKeys);
+			}
+		}
+
 		TArray<TTuple<const void*, int32>, TInlineAllocator<256>> InValuesTuple;
 		InValuesTuple.Reserve(InValues.Num());
 		Algo::Transform(InValues, InValuesTuple, [](const auto& Item) { return TTuple<const void*, int32>{Item.GetData(), Item.Num()}; });
@@ -633,7 +669,7 @@ protected:
 	UE_API TArray<PCGMetadataValueKey> AddCompressedValues(PCG::Private::FInValues InUniqueValues, int32 Count, TArray<PCGMetadataValueKey>& FoundValueKeys);
 
 	// Internal implementation for typed-erased compressed data. Will create a temporary storage to find all the unique values then will call AddCompressedValues with those.
-	UE_API TArray<PCGMetadataValueKey> AddCompressedValues(PCG::Private::FInValuesByValue InValues, int32 Count);
+	UE_API TArray<PCGMetadataValueKey> AddCompressedValues(const PCG::Private::FInValues& InValues, int32 Count);
 
 	/**
 	 * Find all the value keys associated to InValues for compressed data. Return true if all the values were found.

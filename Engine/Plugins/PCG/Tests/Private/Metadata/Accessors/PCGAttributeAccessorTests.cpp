@@ -31,6 +31,7 @@
 //  - CopyToPartialRange:                 CopyTo copies a sub-range leaving untouched entries at their defaults
 //  - CopyToConstructibleType:            CopyTo with AllowConstructible copies between constructible types (float->double)
 //  - CopyToBroadcastableType:            CopyTo with AllowBroadcast copies between broadcastable types (float->FVector)
+//  - CompressedArrayRoundTrip:           SetRange/GetRange round-trip on a compressed TArray<FString> attribute preserves duplicate array payloads
 // =============================================================================
 
 #include "PCGTestsCommon.h"
@@ -1357,4 +1358,68 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribu
 	{
 		ExecuteTest(1024, EPCGAttributeAccessorFlags::AllowBroadcast, /*bShouldFail=*/false);
 	}
+}
+
+// Tests that SetRange/GetRange through the attribute accessor round-trips correctly on a
+// compressed TArray<FString> attribute, and that the underlying attribute still deduplicates
+// duplicate array payloads (entries sharing identical arrays share a single stored value key).
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::CompressedArrayRoundTrip", "[PCG][Accessor][Attribute]")
+{
+	UPCGBasePointData* PointData = CreatePointData();
+	static const FName AttributeName = TEXT("StringArr");
+	FPCGMetadataAttributeBase* Attr = PointData->Metadata->CreateAttribute<TArray<FString>>(AttributeName, TArray<FString>{}, true, false);
+	REQUIRE(Attr);
+	REQUIRE(Attr->DoesCompressData());
+
+	constexpr int32 NumPoints = 5;
+	PointData->SetNumPoints(NumPoints);
+	TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
+	for (int32 i = 0; i < NumPoints; ++i)
+	{
+		MetadataEntryRange[i] = PointData->Metadata->AddEntry();
+	}
+
+	TArray<TArray<FString>> Inputs;
+	Inputs.Add({TEXT("alpha"), TEXT("beta")});                   // 0
+	Inputs.Add({TEXT("gamma")});                                 // 1
+	Inputs.Add({TEXT("alpha"), TEXT("beta")});                   // 2 -> same as 0
+	Inputs.Add({TEXT("gamma")});                                 // 3 -> same as 1
+	Inputs.Add({TEXT("delta"), TEXT("epsilon"), TEXT("zeta")});  // 4
+
+	TUniquePtr<IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateAccessor(PointData, FPCGAttributePropertySelector::CreateAttributeSelector(AttributeName));
+	REQUIRE(Accessor);
+
+	TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(PointData, FPCGAttributePropertySelector::CreateAttributeSelector(AttributeName));
+	REQUIRE(Keys);
+	REQUIRE_EQUAL(Keys->GetNum(), NumPoints);
+
+	REQUIRE(Accessor->SetRange<TArray<FString>>(Inputs, 0, *Keys));
+
+	// Read back via the accessor using the array wrapper
+	TArray<PCG::TPCGArrayAccessorWrapper<FString>> Out;
+	Out.SetNum(NumPoints);
+	TUniquePtr<const IPCGAttributeAccessorKeys> ConstKeys = PCGAttributeAccessorHelpers::CreateConstKeys(PointData, FPCGAttributePropertySelector::CreateAttributeSelector(AttributeName));
+	REQUIRE(ConstKeys);
+	REQUIRE(Accessor->GetRange(MakeArrayView(Out), 0, *ConstKeys));
+
+	for (int32 i = 0; i < NumPoints; ++i)
+	{
+		TConstArrayView<FString> View = Out[i].GetView();
+		REQUIRE_EQUAL(View.Num(), Inputs[i].Num());
+		for (int32 j = 0; j < Inputs[i].Num(); ++j)
+		{
+			REQUIRE_EQUAL(View[j], Inputs[i][j]);
+		}
+	}
+
+	// Deduplication is observable through the underlying attribute: entries 0 and 2 share
+	// the same value key, 1 and 3 share another, and entry 4 is unique.
+	const PCGMetadataValueKey K0 = Attr->GetValueKey(MetadataEntryRange[0]);
+	const PCGMetadataValueKey K1 = Attr->GetValueKey(MetadataEntryRange[1]);
+	const PCGMetadataValueKey K4 = Attr->GetValueKey(MetadataEntryRange[4]);
+	REQUIRE_EQUAL(Attr->GetValueKey(MetadataEntryRange[2]), K0);
+	REQUIRE_EQUAL(Attr->GetValueKey(MetadataEntryRange[3]), K1);
+	REQUIRE_NOT_EQUAL(K0, K1);
+	REQUIRE_NOT_EQUAL(K0, K4);
+	REQUIRE_NOT_EQUAL(K1, K4);
 }
