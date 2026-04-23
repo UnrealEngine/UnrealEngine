@@ -28,7 +28,7 @@ void FRigPhysicsSolver::UpdateWorldObjectsPrePhysics(const FRigPhysicsSolverSett
 
 	if (SolverSettings.WorldCollisionType == ERigPhysicsWorldCollisionType::None)
 	{
-		for (TPair<uint32, FWorldObject>& WorldObjectPair : *WorldObjects.Get())
+		for (TPair<FWorldObjectKey, FWorldObject>& WorldObjectPair : *WorldObjects.Get())
 		{
 			FWorldObject& WorldObject = WorldObjectPair.Value;
 			if (WorldObject.ActorHandle)
@@ -43,8 +43,8 @@ void FRigPhysicsSolver::UpdateWorldObjectsPrePhysics(const FRigPhysicsSolverSett
 	}
 	else
 	{
-		TArray<uint32> EntriesToRemove;
-		for (TPair<uint32, FWorldObject>& WorldObjectPair : *WorldObjects.Get())
+		TArray<FWorldObjectKey> EntriesToRemove;
+		for (TPair<FWorldObjectKey, FWorldObject>& WorldObjectPair : *WorldObjects.Get())
 		{
 			FWorldObject& WorldObject = WorldObjectPair.Value;
 			if (WorldObject.GetExpired(UpdateCounter, SolverSettings.WorldCollisionExpiryFrames))
@@ -60,13 +60,13 @@ void FRigPhysicsSolver::UpdateWorldObjectsPrePhysics(const FRigPhysicsSolverSett
 				EntriesToRemove.Add(WorldObjectPair.Key);
 			}
 		}
-		for (uint32 EntryToRemove : EntriesToRemove)
+		for (const FWorldObjectKey& EntryToRemove : EntriesToRemove)
 		{
 			WorldObjects->Remove(EntryToRemove);
 		}
 	}
 
-	for (TPair<uint32, FWorldObject>& WorldObjectPair : *WorldObjects.Get())
+	for (TPair<FWorldObjectKey, FWorldObject>& WorldObjectPair : *WorldObjects.Get())
 	{
 		FWorldObject& WorldObject = WorldObjectPair.Value;
 		FTransform SimSpaceTM = ConvertWorldTransformToSimSpace(SolverSettings, WorldObject.ComponentWorldTransform);
@@ -141,7 +141,7 @@ void FRigPhysicsSolver::UpdateWorldObjectsPostPhysics(
 		return;
 	}
 
-	TWeakPtr<TMap<uint32, FWorldObject>> WeakWorldObjects = WorldObjects;
+	TWeakPtr<TMap<FWorldObjectKey, FWorldObject>> WeakWorldObjects = WorldObjects;
 	int64 UpdateCounterCopy = UpdateCounter;
 	const AActor* OwningActorPtrCopy = OwningActorPtr;
 	TSharedPtr<ImmediatePhysics::FSimulation> SimulationCopy = Simulation;
@@ -189,7 +189,7 @@ void FRigPhysicsSolver::UpdateWorldObjectsPostPhysics(
 
 					if (TStrongObjectPtr<const UWorld> World = WeakWorld.Pin())
 					{
-						if (TSharedPtr<TMap<uint32, FWorldObject>> WorldObjects = WeakWorldObjects.Pin())
+						if (TSharedPtr<TMap<FWorldObjectKey, FWorldObject>> WorldObjects = WeakWorldObjects.Pin())
 						{
 							TArray<FOverlapResult> Overlaps;
 							World->OverlapMultiByObjectType(
@@ -212,9 +212,7 @@ void FRigPhysicsSolver::UpdateWorldObjectsPostPhysics(
 
 									// Use a per-instance composite key for ISM so each instance
 									// gets its own FWorldObject entry.
-									const uint32 Key = (OverlapInstanceIndex == INDEX_NONE)
-										? OverlapComp->GetUniqueID()
-										: HashCombine(OverlapComp->GetUniqueID(), (uint32)OverlapInstanceIndex);
+									FWorldObjectKey Key(OverlapComp->GetUniqueID(), OverlapInstanceIndex);
 
 									FWorldObject* WorldObject = WorldObjects->Find(Key);
 									if (!WorldObject)
