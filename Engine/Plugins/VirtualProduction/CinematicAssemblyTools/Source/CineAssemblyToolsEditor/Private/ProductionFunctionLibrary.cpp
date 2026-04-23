@@ -146,7 +146,7 @@ UCineAssembly* UProductionFunctionLibrary::CreateAssembly(UCineAssemblySchema* S
 		NewAssembly->ProductionName = ActiveProduction->ProductionName;
 	}
 
-	UCineAssemblyEditorFunctionLibrary::AddMetadataToAssembly(NewAssembly, Metadata);
+	NewAssembly->ApplyMetadata(Metadata);
 
 	if (!Schema || !bUseDefaultNameFromSchema)
 	{
