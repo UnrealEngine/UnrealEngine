@@ -30,9 +30,9 @@ void VProgram::AddPackage(FAllocationContext Context, VUniqueString& Name, VPack
 	});
 }
 
-void VProgram::RemovePackage(FUtf8StringView VersePackageName)
+void VProgram::RemovePackage(FAccessContext Context, FUtf8StringView VersePackageName)
 {
-	TOptional<VValue> RemovedValue = PackageMap.RemoveValue(VersePackageName);
+	TOptional<VValue> RemovedValue = PackageMap.RemoveValue(Context, VersePackageName);
 	if (RemovedValue)
 	{
 		VPackage& RemovedPackage = RemovedValue->StaticCast<VPackage>();

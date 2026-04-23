@@ -16,29 +16,6 @@
 
 namespace Verse
 {
-
-inline EArrayType VArrayBase::DetermineArrayType(VValue Value)
-{
-	if (IsA<VMutableArray>())
-	{
-		return EArrayType::VValue;
-	}
-
-	if (Value.IsInt32())
-	{
-		return EArrayType::Int32;
-	}
-	if (Value.IsChar())
-	{
-		return EArrayType::Char8;
-	}
-	if (Value.IsChar32())
-	{
-		return EArrayType::Char32;
-	}
-	return EArrayType::VValue;
-}
-
 template <EWriteMode WriteMode>
 void VBuffer::SetVValue(FAllocationContext Context, uint32 Index, VValue Value)
 {
@@ -122,6 +99,9 @@ inline void VArrayBase::ConvertDataToVValues(FAllocationContext Context, uint32 
 		{
 			new (&NewBuffer.GetData<TWriteBarrier<VValue>>()[Index]) TWriteBarrier<VValue>(Context, GetValue(Index));
 		}
+
+		// If an append is rolled back, the buffer must remain legible to the GC.
+		FMemory::Memzero(NewBuffer.GetData<VValue>() + Num, (NewCapacity - Num) * Verse::ByteLength(EArrayType::VValue));
 
 		// We need to see the store to ArrayType/Num/all the VValues before the GC
 		// sees the buffer itself.
