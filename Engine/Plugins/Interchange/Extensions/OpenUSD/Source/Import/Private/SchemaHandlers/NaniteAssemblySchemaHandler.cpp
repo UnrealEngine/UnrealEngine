@@ -712,7 +712,7 @@ namespace UE::NaniteAssemblySchemaHandler::Private
 			// empty mesh that the mesh factory can eventually add the assembly data to. 
 			else if (MeshTypeIs(ENaniteAssemblyMeshType::StaticMesh))
 			{
-				const FString MeshUid = MakeNodeUid(MeshPrefix + AssemblyRootPrim.GetPrimPath().GetString());
+				const FString MeshUid = UsdContext.MakeAssetNodeUid(AssemblyRootPrim, MeshPrefix);
 				const FString NodeName(AssemblyRootPrim.GetPrimPath().GetName());
 
 				UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer();

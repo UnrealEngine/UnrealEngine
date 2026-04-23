@@ -187,6 +187,7 @@ namespace UE::Interchange::USD
 		{
 			return false;
 		}
+		UE::Interchange::USD::SetPrimPath(*GeometryCacheNode, Prim.GetPrimPath().GetString());
 
 		ConvertGeometryCacheNode(Prim, GeometryCacheNode, AccumulatedInfo, UsdContext);
 

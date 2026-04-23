@@ -359,12 +359,12 @@ namespace UE::Interchange::USD
 	/**
 	* Queries the PrimPath from the BaseNode
 	*/
-	UE_API FString GetPrimPath(UInterchangeBaseNode& BaseNode);
+	UE_API FString GetPrimPath(const UInterchangeBaseNode& BaseNode);
 
 	/**
 	* Queries the Mesh PrimPath from the BaseNode, if it does not exist it will try to deduce form the UniqueID.
 	*/
-	UE_API FString GetMeshPrimPath(UInterchangeBaseNode& BaseNode);
+	UE_API FString GetMeshPrimPath(const UInterchangeBaseNode& BaseNode);
 }
 
 #undef UE_API

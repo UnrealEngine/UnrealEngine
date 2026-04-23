@@ -60,7 +60,7 @@ namespace UE::Interchange::USD
 		UE::FUsdPrim PrototypePrim = UsdUtils::GetPrototypePrim(Prim);
 		const FString PrimPath = PrototypePrim.GetPrimPath().GetString();
 
-		FString NewNodeUid = MakeNodeUid(GroomPrefix + PrimPath);
+		FString NewNodeUid = UsdContext.MakeAssetNodeUid(Prim, GroomPrefix);
 		FString NewNodeName{PrototypePrim.GetName().ToString()};
 
 		// Check if there's any actual groom data
@@ -81,12 +81,16 @@ namespace UE::Interchange::USD
 
 		const bool bIsValidGroomCache = AnimInfo.IsValid();
 
-		UInterchangeGroomNode* AssetNode = AccumulatedInfo
-											   .GetOrCreateAssetNode<UInterchangeGroomNode>(*UsdContext.GetNodeContainer(), NewNodeUid, NewNodeName);
+		UInterchangeGroomNode* AssetNode = AccumulatedInfo.GetOrCreateAssetNode<UInterchangeGroomNode>(
+			*UsdContext.GetNodeContainer(), 
+			NewNodeUid, 
+			NewNodeName
+		);
 		if (!AssetNode)
 		{
 			return false;
 		}
+		UE::Interchange::USD::SetPrimPath(*AssetNode, PrimPath);
 
 		AssetNode->SetPayloadKey(PrimPath, bIsValidGroomCache ? EInterchangeGroomPayLoadType::ANIMATED : EInterchangeGroomPayLoadType::STATIC);
 

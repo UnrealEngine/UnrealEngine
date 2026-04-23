@@ -438,7 +438,7 @@ namespace UE::Interchange::USD
 			return nullptr;
 		}
 
-		const FString SceneNodeUid = MakeNodeUid(Prim.GetPrimPath().GetString());
+		const FString SceneNodeUid = UsdContext.MakeSceneNodeUid(Prim);
 		const FName TypeName = Prim.GetTypeName();
 
 		// Only prims that require rendering (and have a renderable parent) get a scene node.
@@ -589,7 +589,7 @@ namespace UE::Interchange::USD
 		const FString PrimPath = Prim.GetPrimPath().GetString();
 		const FString UniquePath = PrimPath + TEXT("\\") + UnrealIdentifiers::TransformPropertyName.ToString();
 		const FString AnimTrackNodeUid = MakeNodeUid(AnimationTrackPrefix + UniquePath);
-		const FString SceneNodeUid = MakeNodeUid(PrimPath);
+		const FString SceneNodeUid = UsdContext.MakeSceneNodeUid(Prim);
 
 		UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer();
 		if (!NodeContainer)
@@ -636,7 +636,8 @@ namespace UE::Interchange::USD
 		// so that if e.g. both "intensity" and "exposure" are animated we make a single track for
 		// the Intensity UE property. Plus, when retrieving the payloads we will use the UEPropertyName as well
 		const FString PayloadKey = PrimPath + TEXT("\\") + UEPropertyName.ToString();
-		const FString SceneNodeUid = MakeNodeUid(PrimPath);
+		UE::FUsdPrim AnimPrim = UsdContext.GetUsdStage().GetPrimAtPath(UE::FSdfPath(*PrimPath));
+		const FString SceneNodeUid = AnimPrim ? UsdContext.MakeSceneNodeUid(AnimPrim) : MakeNodeUid(PrimPath);
 		const FString AnimTrackNodeUid = MakeNodeUid(AnimationTrackPrefix + PayloadKey);
 
 		UInterchangeAnimationTrackNode* TrackNode = GetExistingNode<UInterchangeAnimationTrackNode>(*NodeContainer, AnimTrackNodeUid);
@@ -1766,7 +1767,7 @@ namespace UE::Interchange::USD
 
 		// Get Nanite assembly static mesh data, if available
 
-		const FString MeshNodeUid = MakeNodeUid(MeshPrefix + Prim.GetPrimPath().GetString());
+		const FString MeshNodeUid = UsdContext.MakeAssetNodeUid(Prim, MeshPrefix);
 		FTraversalInfo* MeshInfo;
 		{
 			FReadScopeLock ReadLock{ UsdContext.NodeUidToCachedTraversalInfoLock };
@@ -1875,20 +1876,19 @@ namespace UE::Interchange::USD
 
 	void SetPrimPath(UInterchangeBaseNode& BaseNode, const FString& PrimPath)
 	{
-		BaseNode.AddStringAttribute(PrimPathAttributeKeyString, PrimPath);
+		TOptional<FString> PayloadKey;
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute(&BaseNode, PrimPathAttributeKeyString, PrimPath, PayloadKey);
 	}
 
-	FString GetPrimPath(UInterchangeBaseNode& BaseNode)
+	FString GetPrimPath(const UInterchangeBaseNode& BaseNode)
 	{
 		FString PrimPath;
-		if (BaseNode.HasAttribute(UE::Interchange::FAttributeKey(PrimPathAttributeKeyString)))
-		{
-			BaseNode.GetStringAttribute(PrimPathAttributeKeyString, PrimPath);
-		}
+		TOptional<FString> PayloadKey;
+		UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute(&BaseNode, PrimPathAttributeKeyString, PrimPath, PayloadKey);
 		return PrimPath;
 	}
 
-	FString GetMeshPrimPath(UInterchangeBaseNode& BaseNode)
+	FString GetMeshPrimPath(const UInterchangeBaseNode& BaseNode)
 	{
 		FString MeshPrimPath = GetPrimPath(BaseNode);
 		if (MeshPrimPath.IsEmpty())
