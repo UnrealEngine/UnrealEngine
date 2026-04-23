@@ -2115,7 +2115,11 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 			float DirectionalAlbedo_SpecularTransmission = 1.0f;
 			float3 MSScale = 1.0f;
 
+		#if MOBILE_USE_PREINTEGRATED_GF
 			SpecEnvBRDF = EnvBRDF(F0, SafeRoughness, BSDFContext.Context.NoV);
+		#else
+			SpecEnvBRDF = EnvBRDFApprox(F0, SafeRoughness, BSDFContext.Context.NoV);
+		#endif
 			DiffEnvBRDF = 1.0f;
 
 			FToonProfileGISettings ToonProfileGISettings	= GetToonProfileGISettings(ToonProfileId);
