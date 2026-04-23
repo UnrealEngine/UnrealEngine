@@ -68,7 +68,7 @@ static_assert(UE_TRACE_MINIMAL_ENABLED == 0 || UE_TRACE_ENABLED_SHIPPING_EXPERIM
 
 
 /**
- * Current protocol version.
+ * Current protocol version
  */
 #if TRACE_PRIVATE_MINIMAL_ENABLED
 #	define TRACE_PRIVATE_PROTOCOL_7
@@ -94,7 +94,7 @@ static_assert(UE_TRACE_MINIMAL_ENABLED == 0 || UE_TRACE_ENABLED_SHIPPING_EXPERIM
 #endif
 
 /**
- * Control tracing to files.
+ * Control tracing to files
  */
 #if !defined(UE_TRACE_ALLOW_FILE_TRACING)
 #	define TRACE_PRIVATE_ALLOW_FILE TRACE_PRIVATE_FULL_ENABLED
@@ -113,23 +113,14 @@ static_assert(UE_TRACE_MINIMAL_ENABLED == 0 || UE_TRACE_ENABLED_SHIPPING_EXPERIM
 #endif
 
 /**
- * Control if important events are enabled.
+ * Control if important events are enabled
  */
 #if !defined(UE_TRACE_ALLOW_IMPORTANT_EVENTS)
-#	define TRACE_PRIVATE_ALLOW_IMPORTANTS TRACE_PRIVATE_FULL_ENABLED
+//@todo Disable by default for shipping trace when we have fixed the built in events
+//#	define TRACE_PRIVATE_ALLOW_IMPORTANTS TRACE_PRIVATE_FULL_ENABLED
+#	define TRACE_PRIVATE_ALLOW_IMPORTANTS 1
 #else
 #	define TRACE_PRIVATE_ALLOW_IMPORTANTS UE_TRACE_ALLOW_IMPORTANT_EVENTS
-#endif
-
-/**
- * Default Tail buffer size in bytes. Defaults to 0 when Minimal Tracing.
- */
-#if !defined(UE_TRACE_DEFAULT_TAIL_SIZE)
-#   if TRACE_PRIVATE_FULL_ENABLED
-#       define UE_TRACE_DEFAULT_TAIL_SIZE 4 << 20
-#   else
-#       define UE_TRACE_DEFAULT_TAIL_SIZE 0
-#   endif
 #endif
 
 /**
@@ -138,34 +129,34 @@ static_assert(UE_TRACE_MINIMAL_ENABLED == 0 || UE_TRACE_ENABLED_SHIPPING_EXPERIM
  */
 #if !defined(UE_TRACE_BLOCK_POOL_MAXSIZE)
 #	define UE_TRACE_BLOCK_POOL_MAXSIZE 79 << 20
-#endif
+#endif // !defined(UE_TRACE_BLOCK_POOL_MAXSIZE)
 
 /**
 * Default size of each block in the block pool.
 */
 #if !defined(UE_TRACE_BLOCK_SIZE)
 #	define UE_TRACE_BLOCK_SIZE (4 << 10)
-#endif
+#endif // UE_TRACE_BLOCK_SIZE
 
 /**
-* Time for writer thread to sleep in between writes.
+* Time for writer thread to sleep in between writes
 */
 #if !defined(UE_TRACE_WRITER_SLEEP_MS)
 #	define UE_TRACE_WRITER_SLEEP_MS (17)
-#endif
+#endif // UE_TRACE_BLOCK_SIZE
 
 /**
  * Enable packet verification. Only useful when looking for transmission bugs. Note that in order
  * to avoid making a new protocol version, enabling this makes existing version 7 traces incompatible.
  */
-#if !defined(UE_TRACE_PACKET_VERIFICATION)
+#ifndef UE_TRACE_PACKET_VERIFICATION
 #	define UE_TRACE_PACKET_VERIFICATION 0
 #endif
 
 /**
  * Enable tracking of memory and bandwidth statistics.
  */
-#if !defined(UE_TRACE_STATISTICS_ENABLED)
+#ifndef UE_TRACE_STATISTICS_ENABLED
 #	define UE_TRACE_STATISTICS_ENABLED (!(UE_BUILD_SHIPPING || USING_THREAD_SANITISER)) 
 #endif
 
@@ -173,6 +164,6 @@ static_assert(UE_TRACE_MINIMAL_ENABLED == 0 || UE_TRACE_ENABLED_SHIPPING_EXPERIM
  * Enable built in events to send statistics. Enabled by default
  * when statistics tracking is enabled.
  */
-#if !defined(UE_TRACE_EMIT_STATISTICS)
+#ifndef UE_TRACE_EMIT_STATISTICS
 #	define UE_TRACE_EMIT_STATISTICS UE_TRACE_STATISTICS_ENABLED
 #endif
