@@ -157,6 +157,23 @@ void UMovieSceneSubAssemblySection::SetSequencePath(const FString& InPath)
 	NewSequencePath = InPath;
 }
 
+void UMovieSceneSubAssemblySection::SetDefaultLabel()
+{
+	if (!IsTemplateSection())
+	{
+		return;
+	}
+
+	const UCineAssemblySchema* TemplateSchema = GetTemplateSchema();
+	const FString SchemaName = TemplateSchema ? TemplateSchema->SchemaName : FString();
+	const FString BaseName = !SchemaName.IsEmpty() ? SchemaName : TEXT("CineAssembly");
+	
+	if (const UCineAssemblySchema* OwningSchema = GetTypedOuter<UCineAssemblySchema>())
+	{
+		Label = OwningSchema->MakeUniqueAssemblyLabel(BaseName);
+	}
+}
+
 #if WITH_EDITOR
 void UMovieSceneSubAssemblySection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {

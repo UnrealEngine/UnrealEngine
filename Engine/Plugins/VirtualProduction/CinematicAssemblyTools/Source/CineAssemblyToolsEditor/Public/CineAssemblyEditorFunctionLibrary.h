@@ -107,6 +107,7 @@ public:
 	 * @param Schema             The schema whose template sequence will be modified
 	 * @param TrackType          Whether this SubAssembly represents a Shot track or Subsequence track
 	 * @param SubAssemblyName    The name for the new SubAssembly sequence
+	 * @param Label              The semantic label for the new section. If None (default), a unique default label is auto-assigned.
 	 * @param RelativePath       The path (relative to the assembly root) where the new SubAssembly should be created
 	 * @param TemplateObject     The template object (UCineAssemblySchema, UCineAssembly, or ULevelSequence) to use when initializing the SubAssembly
 	 *
@@ -117,6 +118,7 @@ public:
 		UCineAssemblySchema* Schema,
 		ESubAssemblyTrackType TrackType = ESubAssemblyTrackType::SubsequenceTrack,
 		const FString& SubAssemblyName = FString(),
+		FName Label = NAME_None,
 		const FString& RelativePath = FString(),
 		UPARAM(meta = (AllowedClasses = "/Script/LevelSequence.LevelSequence, /Script/CineAssemblyTools.CineAssembly, /Script/CineAssemblyTools.CineAssemblySchema"))
 		UObject* TemplateObject = nullptr);

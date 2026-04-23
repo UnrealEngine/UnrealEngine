@@ -138,6 +138,7 @@ void UCineAssemblySchema::PostLoad()
 
 			SubAssemblySection->SetSequenceName(FText::AsCultureInvariant(NewSequenceName));
 			SubAssemblySection->SetSequencePath(NewSequencePath);
+			SubAssemblySection->SetDefaultLabel();
 		}
 
 		SubsequencesToCreate_DEPRECATED.Empty();
@@ -159,6 +160,20 @@ void UCineAssemblySchema::PostLoad()
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
+
+	// Assign default labels to any SubAssembly template sections that do not have one.
+	const UMovieScene* TemplateMovieScene = TemplateSequence ? TemplateSequence->GetMovieScene() : nullptr;
+	if (TemplateMovieScene)
+	{
+		for (UMovieSceneSection* Section : TemplateMovieScene->GetAllSections())
+		{
+			UMovieSceneSubAssemblySection* SubAssemblySection = Cast<UMovieSceneSubAssemblySection>(Section);
+			if (SubAssemblySection && SubAssemblySection->IsTemplateSection() && SubAssemblySection->Label.IsNone())
+			{
+				SubAssemblySection->SetDefaultLabel();
+			}
+		}
+	}
 }
 
 FString UCineAssemblySchema::GetDefaultAssemblyName() const
@@ -339,4 +354,53 @@ void UCineAssemblySchema::ForEachMetadataDesc(TFunctionRef<bool(const FAssemblyM
 			return;
 		}
 	}
+}
+
+FName UCineAssemblySchema::MakeUniqueAssemblyLabel(const FString& BaseName) const
+{
+	FString NormalizedBase = BaseName;
+	NormalizedBase.RemoveSpacesInline();
+
+	UMovieScene* MovieScene = TemplateSequence ? TemplateSequence->GetMovieScene() : nullptr;
+	if (NormalizedBase.IsEmpty() || !MovieScene)
+	{
+		return NAME_None;
+	}
+
+	int32 Suffix = 1;
+	FName CandidateLabel;
+	do
+	{
+		CandidateLabel = FName(*FString::Printf(TEXT("%s%d"), *NormalizedBase, Suffix));
+		++Suffix;
+	} while (Algo::AnyOf(MovieScene->GetAllSections(), [CandidateLabel](UMovieSceneSection* Section)
+		{
+			const UMovieSceneSubAssemblySection* SubSection = Cast<UMovieSceneSubAssemblySection>(Section);
+			return SubSection && SubSection->Label == CandidateLabel;
+		}));
+
+	return CandidateLabel;
+}
+
+FName UCineAssemblySchema::MakeUniqueAssetLabel(const FString& BaseName) const
+{
+	FString NormalizedBase = BaseName;
+	NormalizedBase.RemoveSpacesInline();
+
+	if (NormalizedBase.IsEmpty() || !TemplateSequence)
+	{
+		return NAME_None;
+	}
+
+	const TArray<FAssemblyAssociatedAssetDesc>& Assets = TemplateSequence->AssociatedAssets;
+
+	int32 Suffix = 1;
+	FName CandidateLabel;
+	do
+	{
+		CandidateLabel = FName(*FString::Printf(TEXT("%s%d"), *NormalizedBase, Suffix));
+		++Suffix;
+	} while (Algo::AnyOf(Assets, [CandidateLabel](const FAssemblyAssociatedAssetDesc& AssetDesc) { return AssetDesc.Label == CandidateLabel; }));
+
+	return CandidateLabel;
 }
