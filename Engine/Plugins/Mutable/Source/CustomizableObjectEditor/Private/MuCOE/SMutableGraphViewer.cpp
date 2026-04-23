@@ -70,7 +70,6 @@
 #include "MuT/NodeScalarArithmeticOperation.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshModify.h"
-#include "MuT/NodeSkeletalMeshMorph.h"
 #include "MuT/NodeSkeletalMeshNew.h"
 #include "Widgets/MutableExpanderArrow.h"
 
@@ -205,7 +204,6 @@ static const char* MutableNodeNames[] =
 	"SkeletalMeshNew",
 	"SkeletalMeshMerge",
 	"SkeletalMeshModify",
-	"SkeletalMeshMorph",
 	"SkeletalMeshParameter",
 
 	"Component",
@@ -619,13 +617,6 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		{
 			AddChildFunc(SlotMaterial.Value.get(), FString::Printf(TEXT("Slot [%s]"), *SlotMaterial.Key.ToString()));
 		}
-	}
-	
-	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshMorph::GetStaticType())
-	{
-		UE::Mutable::Private::NodeSkeletalMeshMorph* NodeSkeletalMeshMorph = StaticCast<UE::Mutable::Private::NodeSkeletalMeshMorph*>(ParentNode);
-		AddChildFunc(NodeSkeletalMeshMorph->Base.get(), FString::Printf(TEXT("BASE ")));
-		AddChildFunc(NodeSkeletalMeshMorph->Factor.get(), FString::Printf(TEXT("FACTOR ")));
 	}
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeMeshConstant::GetStaticType())

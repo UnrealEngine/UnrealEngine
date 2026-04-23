@@ -119,7 +119,6 @@
 #include "Nodes/CONodeMutableSkeletalMeshMake.h"
 #include "Nodes/CONodeMutableSkeletalMeshMerge.h"
 #include "Nodes/CONodeMutableSkeletalMeshModify.h"
-#include "Nodes/CONodeMutableSkeletalMeshMorph.h"
 #include "Nodes/CONodeTransformWithBone.h"
 #include "Nodes/CONodeTransformInMesh.h"
 #include "Nodes/CONodeSwitch.h"
@@ -535,11 +534,6 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCONodeTransformWithBone>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeTransformInMesh>(),
 			// ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshModify>(),
-			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshBreak>(),
-			ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMake>(),
-			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshMake>(),
-			ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMerge>(),
-			// ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMorph>(),
 		};
 
 		AddNewNodeCategoryActionsFiltered(MeshTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Mesh), GeneralGrouping, Filter);
@@ -654,6 +648,10 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTextureParameter>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeSkeletalMeshParameter>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMaterialParameter>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshBreak>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMake>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshMake>(),
+			// ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMerge>(),
 		};
 
 		AddNewNodeCategoryActionsFiltered(ExperimentalTemplateNodes, ContextMenuBuilder, NC_Experimental, 2, Filter);

@@ -4,6 +4,8 @@
 
 #include "MuR/Ptr.h"
 #include "MuT/NodeSkeletalMesh.h"
+#include "MuT/NodeSkeletalMeshMerge.h"
+#include "MuT/NodeSkeletalMeshNew.h"
 #include "MuT/NodeSkeletalMeshParameter.h"
 
 class UCustomizableObjectNodeParameter;
