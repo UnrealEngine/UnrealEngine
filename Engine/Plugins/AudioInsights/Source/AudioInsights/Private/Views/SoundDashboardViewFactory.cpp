@@ -1662,7 +1662,7 @@ namespace UE::Audio::Insights
 					.TooltipText	  = MuteColumnTooltip,
 					.bShowDisplayName = false,
 					.bDefaultHidden   = !VisibleColumns.GetIsVisible(MuteColumnName),
-					.FillWidth        = 0.05f,
+					.FixedWidth       = 30.0f,
 					.Alignment        = EHorizontalAlignment::HAlign_Center
 				}
 			},
@@ -1674,7 +1674,7 @@ namespace UE::Audio::Insights
 					.TooltipText	  = SoloColumnTooltip,
 					.bShowDisplayName = false,
 					.bDefaultHidden   = !VisibleColumns.GetIsVisible(SoloColumnName),
-					.FillWidth        = 0.05f,
+					.FixedWidth       = 30.0f,
 					.Alignment        = EHorizontalAlignment::HAlign_Center
 				}
 			},
@@ -1687,7 +1687,7 @@ namespace UE::Audio::Insights
 					.TooltipText	  = PlotColumnTooltip,
 					.bShowDisplayName = false,
 					.bDefaultHidden   = !VisibleColumns.GetIsVisible(PlotColumnName),
-					.FillWidth		  = 0.05f,
+					.FixedWidth		  = 30.0f,
 					.Alignment		  = EHorizontalAlignment::HAlign_Center
 				}
 			},
