@@ -4340,7 +4340,7 @@ bool FControlRigEditMode::MouseMove(FEditorViewportClient* InViewportClient, FVi
 			{
 				if (ShapeActor)
 				{
-					ShapeActor->SetHovered(IsHovered(ShapeActor));
+					ShapeActor->SetHovered(ShapeActor->IsSelected() ? true : IsHovered(ShapeActor));
 				}
 			}
 		}
@@ -4379,7 +4379,7 @@ bool FControlRigEditMode::MouseLeave(FEditorViewportClient* /*InViewportClient*/
 	{
 		for (AControlRigShapeActor* ShapeActor : ShapeActors.Value)
 		{
-			ShapeActor->SetHovered(false);
+			ShapeActor->SetHovered(ShapeActor->IsSelected());
 		}
 	}
 
@@ -6475,11 +6475,6 @@ void FControlRigEditMode::TickManipulatableObjects(const TArray<TWeakObjectPtr<U
 							if (ThisActor == ChildMeshComponent->GetOwner())
 							{
 								SkeletalMeshesToUpdate.Add(ChildMeshComponent);
-							}
-							else
-							{
-								ChildMeshComponent->MarkRenderTransformDirty();
-								ChildMeshComponent->MarkRenderDynamicDataDirty();
 							}
 						}
 					}
