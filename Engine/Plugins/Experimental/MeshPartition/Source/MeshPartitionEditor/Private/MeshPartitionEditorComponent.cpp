@@ -1516,7 +1516,7 @@ void UMeshPartitionEditorComponent::InvalidateConflictingPreviewSectionBuildCont
 					}
 
 					return true;
-				});
+				}, true /*bSkipInvalidModifiers; ok for null modifiers to be in the list here*/);
 			}
 		}
 	}
