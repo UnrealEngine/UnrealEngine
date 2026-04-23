@@ -20,21 +20,6 @@
 // FModuleInstanceHandle
 ////////////////////////////////////////////////////////////////////////////////
 
-FModuleInstanceHandle::FModuleInstanceHandle(const UModularRig* InModularRig, const FString& InPath)
-: ModularRig(const_cast<UModularRig*>(InModularRig))
-, ModuleName(NAME_None)
-{
-	FRigHierarchyModulePath Path(InPath);
-	if(Path.IsValid())
-	{
-		ModuleName = Path.GetElementFName();
-	}
-	else if(!InPath.IsEmpty())
-	{
-		ModuleName = *InPath;
-	}
-}
-
 FModuleInstanceHandle::FModuleInstanceHandle(const UModularRig* InModularRig, const FName& InModuleName)
 : ModularRig(const_cast<UModularRig*>(InModularRig))
 , ModuleName(InModuleName)
