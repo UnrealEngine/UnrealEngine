@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Checkbox, ComboBox, DefaultButton, DirectionalHint, Dropdown, DropdownMenuItemType, IconButton, IDropdownOption, ISelectableOption, Label, PrimaryButton, SelectableOptionMenuItemType, Stack, TooltipHost } from "@fluentui/react";
+import { Checkbox, ComboBox, DefaultButton, DirectionalHint, Dropdown, DropdownMenuItemType, IconButton, IDropdownOption, ISelectableOption, Label, PrimaryButton, SelectableOptionMenuItemType, Spinner, SpinnerSize, Stack, TooltipHost } from "@fluentui/react";
 import { GetBuildHealthFilterResponse, GetProjectResponse, GetStreamResponse } from "horde/backend/Api";
 import { observer } from "mobx-react-lite";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -998,7 +998,7 @@ class BuildHealthLinkNotepad {
  * React Component that represents the Build Health sidebar. All filters are present here.
  * @returns React Component.
  */
-const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController, buildHealthLinkedModeNotepad: BuildHealthLinkNotepad }> = function ConstrucBuildHealthSidebar({ handler, buildHealthOptions, buildHealthLinkedModeNotepad }) {
+const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController, buildHealthLinkedModeNotepad: BuildHealthLinkNotepad }> = observer(function ConstrucBuildHealthSidebar({ handler, buildHealthOptions, buildHealthLinkedModeNotepad }) {
     const { hordeClasses, modeColors } = getHordeStyling();
     const [timeSpanKey, setTimeSpanKey] = useState(() => buildHealthOptions.state.jobHistoryTimeSpan.key);
     const [includeCancelledJobs, setIncludeCancelledJobs] = useState(() => buildHealthOptions.state.includeCancelledJobs)
@@ -1086,6 +1086,40 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     // #endregion -- Property Use Effects --
 
     let timeComboWidth = 150;
+
+    // Show blocking spinner while initializing
+    if (handler.isInitializing) {
+        return (
+            <Stack style={{ minWidth: 375, maxWidth: 500, paddingRight: 18 }}>
+                <Stack className={hordeClasses.modal} tokens={{ childrenGap: 12 }}>
+                    <Stack
+                        styles={{
+                            root: {
+                                border: `1px solid ${modeColors.content}`,
+                                borderRadius: 4,
+                                padding: 8,
+                            },
+                        }}
+                    >
+                        <Stack style={{ paddingTop: 0, paddingBottom: 4 }}>
+                            <Label>Step Outcome Filters</Label>
+                        </Stack>
+                        <Stack styles={{
+                            root: {
+                                border: `1px solid ${modeColors.content}`,
+                                borderRadius: 4,
+                                padding: 8,
+                                minHeight: 200,
+                            },
+                        }} horizontalAlign="center" verticalAlign="center">
+                            <Spinner size={SpinnerSize.large} label={handler.initializingMessage} />
+                        </Stack>
+                    </Stack>
+                </Stack>
+            </Stack>
+        );
+    }
+
     return (
         <Stack style={{ minWidth: 375, maxWidth: 500, paddingRight: 18 }}>
             <Stack className={hordeClasses.modal} tokens={{ childrenGap: 12 }}>
@@ -1264,7 +1298,7 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
             </Stack>
         </Stack>
     );
-};
+});
 
 /**
  * React Component representing the entire Build Health view.
