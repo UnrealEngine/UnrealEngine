@@ -427,9 +427,16 @@ void FMetaHumanCharacterEditorToolkit::PostInitAssetEditor()
 			return;
 		}
 
-		UMetaHumanCharacter* Character = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
+		const UMetaHumanCharacter* Character = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 		check(Character);
-		if (Character->ViewportSettings.CustomLightingEnvironment.ToSoftObjectPath() == InAssetData.GetSoftObjectPath())
+		bool bUpdateEnvironment = SelectedCustomLightingEnvStreamingLevels.ContainsByPredicate([&InAssetData](const TWeakObjectPtr<ULevelStreaming>& InSelectedCustomLightingEnvStreamingLevel)
+		{
+			return InSelectedCustomLightingEnvStreamingLevel.IsValid() && InSelectedCustomLightingEnvStreamingLevel->PackageNameToLoad == InAssetData.PackageName;
+		});
+
+		bUpdateEnvironment |= Character->ViewportSettings.CharacterEnvironment != EMetaHumanCharacterEnvironment::Custom && ResidentLevelPaths.Contains(InAssetData.ToSoftObjectPath());
+
+		if (bUpdateEnvironment)
 		{
 			OnEnvironmentChanged();
 		}
@@ -1515,6 +1522,8 @@ ULevelStreaming* FMetaHumanCharacterEditorToolkit::LoadLevelInWorld(const FSoftO
 		return nullptr;
 	}
 
+	ResetLoaders(StreamingLevel->GetWorldAsset().LoadSynchronous());
+
 	return StreamingLevel;
 }
 
@@ -1648,8 +1657,6 @@ void FMetaHumanCharacterEditorToolkit::LoadCustomLightingEnvironment(const FSoft
 				}
 			}
 		}
-
-		ResetLoaders(OuterWorld->GetPackage());
 	}
 
 	for (TWeakObjectPtr<ULevelStreaming>& Level: SelectedCustomLightingEnvStreamingLevels)
