@@ -195,9 +195,7 @@ namespace UE::Audio::Insights
 	{
 		using namespace EditorDashboardFactoryPrivate;
 
-		IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
-
-		if (TraceModule.IsTraceAnalysisActive())
+		if (IAudioInsightsModule::IsLiveSession())
 		{
 			const FString BookmarkLabel = FString::Printf(TEXT("%s %d"), *BookmarkLabelText.ToString(), BookmarkIndex);
 
@@ -213,7 +211,11 @@ namespace UE::Audio::Insights
 			// Show floating notification
 			FNotificationInfo Info(SaveBookmarkNotificationText);
 
-			const FText SubText = TraceModule.IsTraceAnalysisActive() ? SaveBookmarkNotificationLiveTraceSubText : SaveBookmarkNotificationDirectTraceSubText;
+			const IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
+
+			const FText SubText = (TraceModule.GetTraceMode() == ETraceMode::Recording) 
+				? SaveBookmarkNotificationLiveTraceSubText 
+				: SaveBookmarkNotificationDirectTraceSubText;
 
 			static const FTextFormat SubTextFormat = FTextFormat::FromString(TEXT("{0} {1} {2}"));
 			Info.SubText = FText::Format(SubTextFormat, BookmarkLabelText, BookmarkIndex, SubText);
@@ -655,8 +657,7 @@ namespace UE::Audio::Insights
 						.ToolTipText(SaveCacheSnapshotTooltipText)
 						.IsEnabled_Lambda([this]()
 						{
-							IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
-							return TraceModule.IsTraceAnalysisActive();
+							return IAudioInsightsModule::IsLiveSession();
 						})
 						.OnClicked_Lambda([]()
 						{
@@ -696,8 +697,7 @@ namespace UE::Audio::Insights
 						.ToolTipText(SaveBookmarkTooltipText)
 						.IsEnabled_Lambda([this]()
 						{
-							IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
-							return TraceModule.IsTraceAnalysisActive();
+							return IAudioInsightsModule::IsLiveSession();
 						})
 						.OnClicked_Lambda([this]()
 						{

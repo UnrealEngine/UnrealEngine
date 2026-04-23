@@ -152,8 +152,7 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 						return AudioBusProvider && AudioBusProvider->GetMessageCacheAndProcessingStatus() == ECacheAndProcess::Latest;
 #else
-						const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
-						return AudioInsightsComponent.IsValid() && AudioInsightsComponent->GetIsLiveSession();
+						return IAudioInsightsModule::IsLiveSession();
 #endif // WITH_EDITOR
 					})
 					.IsChecked_Lambda([this, InRowData]()

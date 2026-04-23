@@ -327,9 +327,7 @@ namespace UE::Audio::Insights
 #if !WITH_EDITOR
 	void FAudioInsightsCache::InitCacheIsLimited()
 	{
-		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
-		const TSharedPtr<FAudioInsightsComponent> AudioInsightsComponent = AudioInsightsModule.GetAudioInsightsComponent();
-		if (AudioInsightsComponent.IsValid() && AudioInsightsComponent->GetIsLiveSession())
+		if (IAudioInsightsModule::IsLiveSession())
 		{
 			bLimitCacheSize = true;
 		}

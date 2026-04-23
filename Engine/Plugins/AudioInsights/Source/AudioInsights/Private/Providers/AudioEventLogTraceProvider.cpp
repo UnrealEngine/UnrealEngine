@@ -164,8 +164,7 @@ namespace UE::Audio::Insights
 		}
 
 #if !WITH_EDITOR
-		const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
-		if (AudioInsightsComponent.IsValid() && !AudioInsightsComponent->GetIsLiveSession())
+		if (!IAudioInsightsModule::IsLiveSession())
 		{
 			// Don't update the caching and processing status if the cache isn't limited (i.e. loading in a .urace file)
 			bCacheChunksUpdated = false;

@@ -111,13 +111,7 @@ namespace UE::Audio::Insights
 
 		TimerPanelParams.bIsResetButtonEnabled.BindLambda([]()
 		{
-#if WITH_EDITOR
-			IAudioInsightsTraceModule& TraceModule = FAudioInsightsModule::GetChecked().GetTraceModule();
-			return TraceModule.IsTraceAnalysisActive();
-#else
-			const TSharedPtr<FAudioInsightsComponent> Component = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
-			return Component.IsValid() && Component->GetIsLiveSession();
-#endif // WITH_EDITOR
+			return IAudioInsightsModule::IsLiveSession();
 		});
 
 		TimerPanelParams.bIsVisible.BindLambda([this]() { return GetLoudnessMeterSettings().bDisplayAnalysisTimer; });
