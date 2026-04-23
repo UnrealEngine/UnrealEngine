@@ -1954,7 +1954,7 @@ void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfil
 
 			void HandleOutputReceived(const FString& InMessage)
 			{
-				EndTextFound.store(EndTextFound.load(std::memory_order_relaxed) | InMessage.Contains(CommandText), std::memory_order_relaxed);
+				EndTextFound.store(EndTextFound.load(std::memory_order_relaxed) || InMessage.Contains(CommandText), std::memory_order_relaxed);
 			}
 
 		private:
