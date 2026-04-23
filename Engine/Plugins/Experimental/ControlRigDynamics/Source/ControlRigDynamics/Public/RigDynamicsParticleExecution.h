@@ -5,6 +5,7 @@
 #include "RigDynamicsExecution.h"
 #include "RigDynamicsParticleComponent.h"
 #include "RigDynamicsColliderComponent.h"
+#include "RigDynamicsConfinerComponent.h"
 #include "RigDynamicsSolverComponent.h"
 
 #include "RigDynamicsParticleExecution.generated.h"
@@ -179,6 +180,49 @@ struct FRigUnit_HierarchyDisableDynamicsCollisionWithParticle : public FRigUnit_
 };
 
 //======================================================================================================================
+// Opts a particle in to being confined by a confiner. The confiner will keep the particle inside
+// each of its shapes.
+USTRUCT(meta = (DisplayName = "Enable Dynamics Confinement With Confiner", Varying))
+struct FRigUnit_HierarchyEnableDynamicsConfinementWithConfiner : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Particle to be updated (which must exist)
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// The Confiner that should confine the particle (it doesn't have to exist yet)
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
+};
+
+//======================================================================================================================
+// Opts a particle out of being confined by a confiner.
+USTRUCT(meta = (DisplayName = "Disable Dynamics Confinement With Confiner", Varying))
+struct FRigUnit_HierarchyDisableDynamicsConfinementWithConfiner : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Particle to be updated (which must exist)
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// The Confiner to remove from this particle's confinement list
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
+};
+
+//======================================================================================================================
 // Sets the mass of a Dynamics particle
 USTRUCT(meta = (DisplayName = "Set Dynamics Particle Mass", Varying))
 struct FRigUnit_HierarchySetDynamicsParticleMass : public FRigUnit_DynamicsBaseMutable
@@ -194,7 +238,7 @@ struct FRigUnit_HierarchySetDynamicsParticleMass : public FRigUnit_DynamicsBaseM
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
 	// The mass of the Dynamics Particle
-	UPROPERTY(meta = (Input, Units = "Kilograms"))
+	UPROPERTY(meta = (Input, Units = "Kilograms", ClampMin = "0.0001"))
 	float Mass = RigDynamicsDefaultParticleMass;
 };
 
@@ -234,7 +278,7 @@ struct FRigUnit_HierarchySetDynamicsParticleRadius : public FRigUnit_DynamicsBas
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
 	// The radius of the Dynamics Particle, used for collision
-	UPROPERTY(meta = (Input, Units = "Centimeters"))
+	UPROPERTY(meta = (Input, Units = "Centimeters", ClampMin = "0.0"))
 	float Radius = RigDynamicsDefaultParticleRadius;
 };
 
@@ -395,7 +439,7 @@ struct FRigUnit_HierarchySetDynamicsParticleDampingRatio : public FRigUnit_Dynam
 
 	// Damping ratio for the particle
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
-	float DampingRatio = 1.0f;
+	float DampingRatio = 0.5f;
 };
 
 //======================================================================================================================

@@ -34,9 +34,9 @@ FRigUnit_SpawnDynamicsCollider_Execute()
 			if (FRigDynamicsColliderComponent* Component =
 				GetCollider(*ExecuteContext.Hierarchy, DynamicsColliderComponentKey))
 			{
-				Component->Colliders.Boxes = Colliders.Boxes;
-				Component->Colliders.Capsules = Colliders.Capsules;
-				Component->Colliders.Planes = Colliders.Planes;
+				Component->Shapes.Boxes = Shapes.Boxes;
+				Component->Shapes.Capsules = Shapes.Capsules;
+				Component->Shapes.Planes = Shapes.Planes;
 			}
 
 			if (FRigDynamicsSolverComponent* Solver = GetSolver(*ExecuteContext.Hierarchy, DynamicsSolverComponentKey))
@@ -54,14 +54,14 @@ FRigUnit_SpawnDynamicsCollider_Execute()
 //======================================================================================================================
 
 // Sets a whole shape by matching on Name (e.g. ShapeType=Box, ShapeArray=Boxes)
-#define IMPLEMENT_SET_DYNAMICS_COLLIDER_SHAPE(ShapeType, ShapeArray)           \
-FRigUnit_HierarchySetDynamicsCollider##ShapeType##_Execute()                   \
-{                                                                              \
-	if (!ExecuteContext.Hierarchy) { return; }                                 \
+#define IMPLEMENT_SET_DYNAMICS_COLLIDER_SHAPE(ShapeType, ShapeArray)          \
+FRigUnit_HierarchySetDynamicsCollider##ShapeType##_Execute()                  \
+{                                                                             \
+	if (!ExecuteContext.Hierarchy) { return; }                                \
 	if (FRigDynamicsColliderComponent* Component =                            \
-		GetCollider(*ExecuteContext.Hierarchy, DynamicsColliderComponentKey))  \
+		GetCollider(*ExecuteContext.Hierarchy, DynamicsColliderComponentKey)) \
 	{                                                                         \
-		for (auto& Existing : Component->Colliders.ShapeArray)                \
+		for (auto& Existing : Component->Shapes.ShapeArray)                   \
 		{                                                                     \
 			if (Existing.Name == ShapeType.Name) { Existing = ShapeType; }    \
 		}                                                                     \
@@ -73,14 +73,14 @@ FRigUnit_HierarchySetDynamicsCollider##ShapeType##_Execute()                   \
 FRigUnit_HierarchySetDynamicsCollider##ShapeType##PropName##_Execute()              \
 {                                                                                   \
 	if (!ExecuteContext.Hierarchy) { return; }                                      \
-	if (FRigDynamicsColliderComponent* Component =                                 \
+	if (FRigDynamicsColliderComponent* Component =                                  \
 		GetCollider(*ExecuteContext.Hierarchy, DynamicsColliderComponentKey))       \
-	{                                                                              \
-		for (auto& Shape : Component->Colliders.ShapeArray)                        \
-		{                                                                          \
-			if (Shape.Name == Name) { Shape.PropName = PropName; }                 \
-		}                                                                          \
-	}                                                                              \
+	{                                                                               \
+		for (auto& Shape : Component->Shapes.ShapeArray)                            \
+		{                                                                           \
+			if (Shape.Name == Name) { Shape.PropName = PropName; }                  \
+		}                                                                           \
+	}                                                                               \
 }
 
 //======================================================================================================================

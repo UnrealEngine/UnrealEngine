@@ -43,6 +43,11 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Components)
 	TArray<FRigComponentKey> ConeLimits;
 
+	// Confinement shapes attached to bones in the hierarchy. Particles that opt in to a confiner
+	// will be kept inside its shapes.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Components)
+	TArray<FRigComponentKey> Confiners;
+
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Solver)
 	FRigDynamicsSolverSettings Settings;
 

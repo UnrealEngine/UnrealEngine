@@ -46,6 +46,10 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsParticleProperties& Data)
 	{
 		Ar << Data.Drag;
 	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::Confiners)
+	{
+		Ar << Data.Confiners;
+	}
 	return Ar;
 }
 

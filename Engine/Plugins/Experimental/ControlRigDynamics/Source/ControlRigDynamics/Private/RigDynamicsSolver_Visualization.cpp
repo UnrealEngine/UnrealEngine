@@ -13,6 +13,7 @@ namespace RigDynamicsSolverDraw
 	const FLinearColor SimulatedParticleColor = FColor::Yellow;
 	const FLinearColor KinematicParticleColor = FColor::Blue;
 	const FLinearColor ColliderColor          = FColor::Red;
+	const FLinearColor ConfinerColor          = FColor::Cyan;
 	const FLinearColor ConstraintColor        = FColor::White;  // target/satisfied portion
 	const FLinearColor StretchColor           = FColor::Green;  // over-extended portion
 	const FLinearColor CompressColor          = FColor::Red;    // "needs to grow" overhang
@@ -88,7 +89,8 @@ namespace RigDynamicsSolverDraw
 		const TArray<TConstraint>&                         Constraints,
 		const float                                        Thickness)
 	{
-		for (int32 Index = 0; Index < Constraints.Num(); ++Index)
+		const int32 NumConstraints = Constraints.Num();
+		for (int32 Index = 0; Index < NumConstraints; ++Index)
 		{
 			const TInfo& Info = Infos[Index];
 			const FVector A = SimulationSpaceState.ConvertSimSpacePositionToComponentSpace(
@@ -181,43 +183,43 @@ void FRigDynamicsSolver::Draw(
 	// Draw colliders at their current positions, converting from simulation space to component space
 	if (VisualizationSettings.bShowColliders)
 	{
-		for (const RigParticleSimulation::FCollider& Collider : SimulationState.Colliders)
+		for (const RigParticleSimulation::FShapeCollection& Collider : SimulationState.Colliders)
 		{
-			for (const RigParticleSimulation::FPlaneCollider& PlaneCollider : Collider.PlaneColliders)
+			for (const RigParticleSimulation::FPlaneShape& PlaneShape : Collider.PlaneShapes)
 			{
 				if (GEngine && GEngine->ConstraintLimitMaterialPrismatic)
 				{
 					DI->DrawPlane(
-						SimulationSpaceState.ConvertSimSpaceTransformToComponentSpace(PlaneCollider.TM * Collider.TM),
-						FVector2D(PlaneCollider.Extents * 0.5f),
+						SimulationSpaceState.ConvertSimSpaceTransformToComponentSpace(PlaneShape.TM * Collider.TM),
+						FVector2D(PlaneShape.Extents * 0.5f),
 						RigDynamicsSolverDraw::ColliderColor,
 						true,
 						RigDynamicsSolverDraw::ColliderColor,
 						GEngine->ConstraintLimitMaterialPrismatic->GetRenderProxy());
 				}
 			}
-			for (const RigParticleSimulation::FBoxCollider& BoxCollider : Collider.BoxColliders)
+			for (const RigParticleSimulation::FBoxShape& BoxShape : Collider.BoxShapes)
 			{
 				DI->DrawBox(
-					SimulationSpaceState.ConvertSimSpaceTransformToComponentSpace(BoxCollider.TM * Collider.TM),
-					FTransform(FQuat::Identity, FVector::ZeroVector, FVector(BoxCollider.Extents)),
+					SimulationSpaceState.ConvertSimSpaceTransformToComponentSpace(BoxShape.TM * Collider.TM),
+					FTransform(FQuat::Identity, FVector::ZeroVector, FVector(BoxShape.Extents)),
 					RigDynamicsSolverDraw::ColliderColor,
 					VisualizationSettings.LineThickness);
 			}
-			for (const RigParticleSimulation::FCapsuleCollider& CapsuleCollider : Collider.CapsuleColliders)
+			for (const RigParticleSimulation::FCapsuleShape& CapsuleShape : Collider.CapsuleShapes)
 			{
 				const FTransform ShapeTM =
-					SimulationSpaceState.ConvertSimSpaceTransformToComponentSpace(CapsuleCollider.TM * Collider.TM);
-				if (CapsuleCollider.Length < KINDA_SMALL_NUMBER)
+					SimulationSpaceState.ConvertSimSpaceTransformToComponentSpace(CapsuleShape.TM * Collider.TM);
+				if (CapsuleShape.Length < KINDA_SMALL_NUMBER)
 				{
-					DI->DrawSphere(ShapeTM, FTransform(), CapsuleCollider.Radius,
+					DI->DrawSphere(ShapeTM, FTransform(), CapsuleShape.Radius,
 						RigDynamicsSolverDraw::ColliderColor,
 						VisualizationSettings.LineThickness,
 						VisualizationSettings.ShapeDetail);
 				}
 				else
 				{
-					DI->DrawCapsule(ShapeTM, FTransform(), CapsuleCollider.Radius, CapsuleCollider.Length,
+					DI->DrawCapsule(ShapeTM, FTransform(), CapsuleShape.Radius, CapsuleShape.Length,
 						RigDynamicsSolverDraw::ColliderColor,
 						VisualizationSettings.LineThickness,
 						VisualizationSettings.ShapeDetail);
@@ -226,7 +228,56 @@ void FRigDynamicsSolver::Draw(
 		}
 	}
 
-	// Distance constraints (skeletal/hard/soft). 
+	// Draw confiners. Shape layout mirrors colliders; the distinct colour marks them as
+	// containment volumes (particles are pushed inside them rather than outside).
+	if (VisualizationSettings.bShowConfiners)
+	{
+		for (const RigParticleSimulation::FShapeCollection& Confiner : SimulationState.Confiners)
+		{
+			for (const RigParticleSimulation::FPlaneShape& PlaneShape : Confiner.PlaneShapes)
+			{
+				if (GEngine && GEngine->ConstraintLimitMaterialPrismatic)
+				{
+					DI->DrawPlane(
+						SimulationSpaceState.ConvertSimSpaceTransformToComponentSpace(PlaneShape.TM * Confiner.TM),
+						FVector2D(PlaneShape.Extents * 0.5f),
+						RigDynamicsSolverDraw::ConfinerColor,
+						true,
+						RigDynamicsSolverDraw::ConfinerColor,
+						GEngine->ConstraintLimitMaterialPrismatic->GetRenderProxy());
+				}
+			}
+			for (const RigParticleSimulation::FBoxShape& BoxShape : Confiner.BoxShapes)
+			{
+				DI->DrawBox(
+					SimulationSpaceState.ConvertSimSpaceTransformToComponentSpace(BoxShape.TM * Confiner.TM),
+					FTransform(FQuat::Identity, FVector::ZeroVector, FVector(BoxShape.Extents)),
+					RigDynamicsSolverDraw::ConfinerColor,
+					VisualizationSettings.LineThickness);
+			}
+			for (const RigParticleSimulation::FCapsuleShape& CapsuleShape : Confiner.CapsuleShapes)
+			{
+				const FTransform ShapeTM =
+					SimulationSpaceState.ConvertSimSpaceTransformToComponentSpace(CapsuleShape.TM * Confiner.TM);
+				if (CapsuleShape.Length < KINDA_SMALL_NUMBER)
+				{
+					DI->DrawSphere(ShapeTM, FTransform(), CapsuleShape.Radius,
+						RigDynamicsSolverDraw::ConfinerColor,
+						VisualizationSettings.LineThickness,
+						VisualizationSettings.ShapeDetail);
+				}
+				else
+				{
+					DI->DrawCapsule(ShapeTM, FTransform(), CapsuleShape.Radius, CapsuleShape.Length,
+						RigDynamicsSolverDraw::ConfinerColor,
+						VisualizationSettings.LineThickness,
+						VisualizationSettings.ShapeDetail);
+				}
+			}
+		}
+	}
+
+	// Distance constraints (skeletal/hard/soft).
 	if (VisualizationSettings.bShowSkeletalConstraints)
 	{
 		RigDynamicsSolverDraw::DrawConstraintSet(
@@ -248,7 +299,8 @@ void FRigDynamicsSolver::Draw(
 
 	if (VisualizationSettings.bShowAngleLimits)
 	{
-		for (int32 Index = 0; Index < SimulationState.Particles.Num(); ++Index)
+		const int32 NumParticles = SimulationState.Particles.Num();
+		for (int32 Index = 0; Index < NumParticles; ++Index)
 		{
 			const RigParticleSimulation::FParticleInfo& Info = SimulationState.ParticleInfos[Index];
 			if (Info.ParentParticleIndex == INDEX_NONE)
@@ -282,7 +334,8 @@ void FRigDynamicsSolver::Draw(
 
 	if (VisualizationSettings.bShowParticles)
 	{
-		for (int32 Index = 0; Index != SimulationState.Particles.Num(); ++Index)
+		const int32 NumParticles = SimulationState.Particles.Num();
+		for (int32 Index = 0; Index != NumParticles; ++Index)
 		{
 			const RigParticleSimulation::FParticle& Particle = SimulationState.Particles[Index];
 			const RigParticleSimulation::FParticleCollider& ParticleCollider = SimulationState.ParticleColliders[Index];
@@ -304,7 +357,8 @@ void FRigDynamicsSolver::Draw(
 
 	if (VisualizationSettings.ParticleValueDisplay != ERigDynamicsParticleValueDisplay::None)
 	{
-		for (int32 Index = 0; Index != SimulationState.Particles.Num(); ++Index)
+		const int32 NumParticles = SimulationState.Particles.Num();
+		for (int32 Index = 0; Index != NumParticles; ++Index)
 		{
 			const FRigDynamicsParticleComponent* ParticleComponent =
 				GetParticle(Hierarchy, ParticleOwnerComponents[Index].GetComponentKey());

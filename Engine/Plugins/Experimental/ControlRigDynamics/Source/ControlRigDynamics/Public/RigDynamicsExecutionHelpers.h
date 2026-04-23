@@ -15,7 +15,7 @@
 
 //======================================================================================================================
 USTRUCT(BlueprintType)
-struct FRigDynamicsColliderCollectionWithKey
+struct FRigDynamicsShapeCollectionWithKey
 {
 	GENERATED_BODY()
 
@@ -25,7 +25,7 @@ struct FRigDynamicsColliderCollectionWithKey
 
 	// The collider properties
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Shapes, meta = (ShowOnlyInnerProperties))
-	FRigDynamicsColliderCollection ColliderCollection;
+	FRigDynamicsShapeCollection Shapes;
 };
 
 
@@ -177,7 +177,7 @@ struct FRigUnit_SpawnDynamicsChains : public FRigUnit_DynamicsBaseMutable
 
 	// Additional Colliders that track the incoming animation
 	UPROPERTY(meta = (Input))
-	TArray<FRigDynamicsColliderCollectionWithKey> Colliders;
+	TArray<FRigDynamicsShapeCollectionWithKey> Colliders;
 
 	// The element that stores the solver. If this doesn't exist, the components will be created,
 	// but not be assigned to any solver

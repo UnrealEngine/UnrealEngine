@@ -211,6 +211,54 @@ FRigUnit_HierarchyDisableDynamicsCollisionWithParticle_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_HierarchyEnableDynamicsConfinementWithConfiner_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("EnableDynamicsConfinementWithConfiner can only be used during Setup"));
+		return;
+	}
+
+	if (FRigDynamicsParticleComponent* ParticleComponent =
+		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
+	{
+		ParticleComponent->ParticleProperties.Confiners.AddUnique(DynamicsConfinerComponentKey);
+	}
+	else
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_WARNING(TEXT("EnableDynamicsConfinementWithConfiner Unable to find particle"));
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchyDisableDynamicsConfinementWithConfiner_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("DisableDynamicsConfinementWithConfiner can only be used during Setup"));
+		return;
+	}
+
+	if (FRigDynamicsParticleComponent* ParticleComponent =
+		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
+	{
+		ParticleComponent->ParticleProperties.Confiners.Remove(DynamicsConfinerComponentKey);
+	}
+	else
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_WARNING(TEXT("DisableDynamicsConfinementWithConfiner Unable to find particle"));
+	}
+}
+
+//======================================================================================================================
 IMPLEMENT_SET_DYNAMICS_PARTICLE(Radius)
 IMPLEMENT_GET_DYNAMICS_PARTICLE(Radius)
 //======================================================================================================================

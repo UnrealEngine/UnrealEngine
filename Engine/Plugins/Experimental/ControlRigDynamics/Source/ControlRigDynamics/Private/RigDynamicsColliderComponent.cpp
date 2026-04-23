@@ -10,7 +10,7 @@ void FRigDynamicsColliderComponent::Save(FArchive& Ar)
 	Ar.UsingCustomVersion(FRigDynamicsObjectVersion::GUID);
 
 	FRigBaseComponent::Save(Ar);
-	Ar << Colliders;
+	Ar << Shapes;
 }
 
 //======================================================================================================================
@@ -20,12 +20,12 @@ void FRigDynamicsColliderComponent::Load(FArchive& Ar)
 
 	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::HelperStructs)
 	{
-		Ar << Colliders;
+		Ar << Shapes;
 	}
 	else
 	{
-		Ar << Colliders.Boxes;
-		Ar << Colliders.Capsules;
-		Ar << Colliders.Planes;
+		Ar << Shapes.Boxes;
+		Ar << Shapes.Capsules;
+		Ar << Shapes.Planes;
 	}
 }
