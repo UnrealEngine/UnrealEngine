@@ -17,6 +17,7 @@
 
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/ScopedSlowTask.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/AssetUserData.h"
 #include "Engine/Engine.h"
@@ -56,19 +57,27 @@ namespace MenuExtention_DNAAsset
 			return;
 		}
 
+		FScopedSlowTask SlowTask(100.0f, LOCTEXT("GeneratingSkeletalMesh", "Generating Skeletal Mesh from DNA..."));
+		SlowTask.MakeDialog();
+
+		SlowTask.EnterProgressFrame(10.0f);
+
 		TSharedPtr<IDNAReader> DNAReader = DNAAsset->GetDNAReader();
 		if (!DNAReader)
 		{
-			const FText Message = LOCTEXT("DNAGenereSkelMeshFailedReaderMissing", "Failed to get DNA reader from DNA asset");
-			UE_LOGFMT(LogInterchangeDNA, Error, "{}", *Message.ToString());
+			UE_LOGFMT(LogInterchangeDNA, Error, "Failed to get DNA reader from DNA asset");
 			return;
 		}
+
+		SlowTask.EnterProgressFrame(20.0f);
 
 		FString TempDnaPath = FPaths::CreateTempFilename(
 			FPlatformProcess::UserTempDir(),
 			TEXT("DNA_"), TEXT(".mhdna"));
 
 		WriteDNAToFile(DNAReader.Get(), EDNADataLayer::All, TempDnaPath);
+
+		SlowTask.EnterProgressFrame(20.0f);
 
 		UInterchangeSourceData* SourceData = NewObject<UInterchangeSourceData>();
 		SourceData->SetFilename(TempDnaPath);
@@ -98,6 +107,8 @@ namespace MenuExtention_DNAAsset
 			FSoftObjectPath AssetPipeline = FSoftObjectPath(PipeAsset);
 			ImportAssetParameters.OverridePipelines.Add(AssetPipeline);
 		}
+
+		SlowTask.EnterProgressFrame(50.0f);
 
 		UE::Interchange::FAssetImportResultRef ImportResult = InterchangeManager.ImportAssetWithResult(AssetPath, SourceData, ImportAssetParameters);
 

@@ -349,8 +349,9 @@ void UDNAImporter::ExportDNAWithPrompt(UDNA* DNAToExport)
 	if (DesktopPlatform)
 	{
 		FString ChosenFolder;
+		const void* ParentWindowHandle = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
 		const bool bPicked = DesktopPlatform->OpenDirectoryDialog(
-			nullptr,
+			ParentWindowHandle,
 			TEXT("Choose Folder"),
 			TEXT(""),
 			ChosenFolder
