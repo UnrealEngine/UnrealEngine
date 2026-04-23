@@ -211,15 +211,15 @@ namespace UE::Audio::Insights
 	{
 		using namespace SSignalFlowGraphStyle;
 
+		const TSharedPtr<SSignalFlowScrollBox> HorizontalScrollBoxPinned = HorizontalScrollBox.Get().Pin();
+		const TSharedPtr<SSignalFlowScrollBox> VerticalScrollBoxPinned = VerticalScrollBox.Get().Pin();
+
 		if (MouseEvent.IsControlDown())
 		{
 			bAnimateZoom = false;
 
 			const float OldZoomScaleFactor = ZoomScaleFactor;
 			ZoomScaleFactor = FMath::Clamp(ZoomScaleFactor + (MouseEvent.GetWheelDelta() * ZoomStepFactor), MinZoomScale, MaxZoomScale);
-
-			const TSharedPtr<SSignalFlowScrollBox> HorizontalScrollBoxPinned = HorizontalScrollBox.Get().Pin();
-			const TSharedPtr<SSignalFlowScrollBox> VerticalScrollBoxPinned = VerticalScrollBox.Get().Pin();
 
 			if (HorizontalScrollBoxPinned.IsValid() && VerticalScrollBoxPinned.IsValid())
 			{
@@ -246,6 +246,14 @@ namespace UE::Audio::Insights
 			}
 
 			return FReply::Handled();
+		}
+		else if (HorizontalScrollBoxPinned.IsValid() && MouseEvent.IsShiftDown())
+		{
+			return HorizontalScrollBoxPinned->OnMouseWheel(HorizontalScrollBoxPinned->GetPaintSpaceGeometry(), MouseEvent);
+		}
+		else if (VerticalScrollBoxPinned.IsValid())
+		{
+			return VerticalScrollBoxPinned->OnMouseWheel(VerticalScrollBoxPinned->GetPaintSpaceGeometry(), MouseEvent);
 		}
 
 		return FReply::Unhandled();
