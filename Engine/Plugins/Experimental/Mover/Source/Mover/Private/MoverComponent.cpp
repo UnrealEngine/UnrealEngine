@@ -985,6 +985,31 @@ void UMoverComponent::RemoveGameplayTags(const FGameplayTagContainer& TagsToRemo
 	}
 }
 
+UObject* UMoverComponent::GetMovementOwner() const
+{
+	return GetOwner();
+}
+
+UObject* UMoverComponent::GetUpdatedObject() const
+{
+	return UpdatedComponent;
+}
+
+FTransform UMoverComponent::GetTransform() const
+{
+	if (LastMoverDefaultSyncState)
+	{
+		return LastMoverDefaultSyncState->GetTransform_WorldSpace();
+	}
+
+	return FTransform::Identity;
+}
+
+void UMoverComponent::RequestStopMovement()
+{
+	// Todo when stop movement function is implemented
+}
+
 void UMoverComponent::PreSimulationTick(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd)
 {
 	if (OnPreSimulationTick.IsBound())
