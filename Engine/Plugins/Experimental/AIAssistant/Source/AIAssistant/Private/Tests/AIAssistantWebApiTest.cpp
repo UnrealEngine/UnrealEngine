@@ -66,6 +66,11 @@ namespace UE::AIAssistant
 		{
 			return FWebApi::ConvertErrorToString;
 		}
+
+		static const FString& GetWebApiAvailableFunction()
+		{
+			return FWebApi::WebApiAvailableFunction;
+		}
 	};
 }
 
@@ -268,7 +273,7 @@ bool FAIAssistantWebApiTestIsAvailable::RunTest(const FString& UnusedParameters)
 	ExpectedResult.bValue = true;
 	return WebApi->TestExpectAsyncFunctionCallAndComplete(
 		*this, TEXT(""),
-		TEXT("(() => { return {value: Object.hasOwn(window, 'eda')}; })"),
+		*FWebApiAccessor::GetWebApiAvailableFunction(),
 		TEXT(""), Result, *ExpectedResult.ToJson(false), false);
 }
 
