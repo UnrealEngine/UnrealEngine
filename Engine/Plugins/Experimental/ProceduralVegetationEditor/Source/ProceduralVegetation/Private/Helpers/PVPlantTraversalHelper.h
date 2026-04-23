@@ -166,6 +166,28 @@ namespace PV::PlantTraversalHelper
 		return TrunkIndicesResult;
 	}
 
+	inline FVector3f GetPlantRootPoint(
+		FBranchPlantNumberAttributeConstView BranchPlantNumberAttribute,
+		FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		FBranchPointsAttributeConstView BranchPointsAttribute,
+		FPointPositionAttributeConstView PointPositionAttribute,
+		int32 PlantNumber
+	)
+	{
+		for (int32 BranchIndex : GetPlantBranchIndices(BranchPlantNumberAttribute, PlantNumber))
+		{
+			if (IsTrunk(BranchParentNumberAttribute, BranchIndex))
+			{
+				const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+				if (BranchPoints.Num() > 0 && PointPositionAttribute.IsValidIndex(BranchPoints[0]))
+				{
+					return PointPositionAttribute[BranchPoints[0]];
+				}
+			}
+		}
+		return FVector3f::ZeroVector;
+	}
+
 	inline TArray<int32> GetUniquePlantNumbers(PV::FBranchPlantNumberAttributeConstView BranchPlantNumberAttribute)
 	{
 		TSet<int32> PlantNumberElements;

@@ -29,7 +29,7 @@ struct FPVBranchHierarchyDescription
 	TArray<float> PointsRadii;
 
 	int32 GetNumBranches() const { return Branches.Num(); }
-	int32 GetNumBranchPoints() const { return Points.Num(); }
+	int32 GetNumPoints() const { return Points.Num(); }
 
 	enum class EValidateHierarchyResult
 	{
@@ -120,14 +120,16 @@ namespace PV::ImportHelper
 		TArray<FPVBranchHierarchyDescription>& OutBranchHierarchyDescriptions
 	);
 
+	enum class EAppendGrowthDataResult
+	{
+		Success,
+		InvalidTarget,
+		InvalidSource
+	};
+	EAppendGrowthDataResult AppendGrowthData(FManagedArrayCollection& Target, const FManagedArrayCollection& Source);
+
 	// Creates a collection containing all attributes (of the supplied size) required for creating PV growth data.
-	void CreateEmptyGrowthData(
-		FManagedArrayCollection& OutCollection,
-		int32 NumBranchPoints,
-		int32 NumFoliagePoints,
-		int32 NumBranches,
-		int32 NumFoliageMeshes
-	);
+	void CreateEmptyGrowthData(FManagedArrayCollection& OutCollection, int32 NumPoints, int32 NumBranches);
 
 	void FillAttributesFromBranchHierarchy(
 		FManagedArrayCollection& OutCollection,
