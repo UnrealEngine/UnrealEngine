@@ -12,7 +12,7 @@
 #include "UObject/ScriptMacros.h"
 #include "VerseVM/VVMPersistence.h"
 #include "VerseVM/VVMVerseClassFlags.h"
-#include "VerseVM/VVMVerseConstraints.h"
+#include "VerseVM/VVMVersePropertyMetadata.h"
 #include "VerseVM/VVMVerseEffectSet.h"
 #include "VerseVM/VVMVerseStruct.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -175,8 +175,7 @@ public:
 		, PredictsFunctionNames(ConstEval)
 		, PredictsVarNames(ConstEval)
 		, PredictsCoercedFunctions(ConstEval)
-		, IntPropertyConstraints(ConstEval)
-		, DoublePropertyConstraints(ConstEval)
+		, PropertyMetadata(ConstEval)
 #if WITH_VERSE_COMPILER && WITH_EDITORONLY_DATA
 		, PreviousPathName(ConstEval)
 #endif // WITH_VERSE_COMPILER && WITH_EDITORONLY_DATA
@@ -312,10 +311,7 @@ public:
 	TMap<FName, FName> PredictsCoercedFunctions;
 
 	UPROPERTY()
-	TMap<TFieldPath<FInt64Property>, FVerseIntConstraints> IntPropertyConstraints;
-
-	UPROPERTY()
-	TMap<TFieldPath<FDoubleProperty>, FVerseDoubleConstraints> DoublePropertyConstraints;
+	TMap<TFieldPath<FProperty>, FVersePropertyMetadata> PropertyMetadata;
 
 	TMap<FProperty*, FProperty*> VerseFields;
 

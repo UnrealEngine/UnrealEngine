@@ -3,6 +3,9 @@
 #include "VerseVM/VVMJson.h"
 #include "Containers/UnrealString.h"
 #include "Dom/JsonObject.h"
+#include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVersePropertyMetadata.h"
+#include "VerseVM/VVMVerseStruct.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMIntInline.h"
 #include "VerseVM/Inline/VVMUniqueStringInline.h"
@@ -241,5 +244,35 @@ VValue VValue::FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EV
 	return VValue();
 }
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)
+
+
+void Persona::InjectLLMDescription(const UStruct* DeclaredIn, FProperty* Property, FJsonObject& FieldObject)
+{
+	const FVersePropertyMetadata* PropertyMetadata = nullptr;
+	if (Property)
+	{
+		if (const UVerseClass* VerseClass = Cast<UVerseClass>(DeclaredIn))
+		{
+			PropertyMetadata = VerseClass->PropertyMetadata.Find(Property);
+		}
+		else if (const UVerseStruct* VerseStruct = Cast<UVerseStruct>(DeclaredIn))
+		{
+			PropertyMetadata = VerseStruct->PropertyMetadata.Find(Property);
+		}
+	}
+
+	if (PropertyMetadata && !PropertyMetadata->LLMDescription.IsEmpty())
+	{
+		FString ExistingDescription;
+		if (FieldObject.TryGetStringField(Persona::DescriptionString, ExistingDescription) && !ExistingDescription.IsEmpty())
+		{
+			FieldObject.SetStringField(Persona::DescriptionString, ExistingDescription + TEXT(": ") + PropertyMetadata->LLMDescription);
+		}
+		else
+		{
+			FieldObject.SetStringField(Persona::DescriptionString, PropertyMetadata->LLMDescription);
+		}
+	}
+}
 
 } // namespace Verse

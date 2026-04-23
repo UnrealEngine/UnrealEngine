@@ -9,7 +9,7 @@
 #include "UObject/Package.h"
 #include "UObject/ScriptMacros.h"
 #include "VerseVM/VVMVerseClassFlags.h"
-#include "VerseVM/VVMVerseConstraints.h"
+#include "VerseVM/VVMVersePropertyMetadata.h"
 #include "VerseVM/VVMVerseEffectSet.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "UObject/GarbageCollection.h"
@@ -60,8 +60,7 @@ public:
 		, VerseClassFlags(VCLASS_UHTNative | InVerseParams.VerseClassFlags)
 		, QualifiedName(ConstEval)
 		, Guid(InVerseParams.GuidA, InVerseParams.GuidB, InVerseParams.GuidC, InVerseParams.GuidD)
-		, IntPropertyConstraints(ConstEval)
-		, DoublePropertyConstraints(ConstEval)
+		, PropertyMetadata(ConstEval)
 		, NativeTypeDesc(InVerseParams.NativeTypeDesc)
 	{
 	}
@@ -119,10 +118,7 @@ public:
 	EVerseEffectSet ConstructorEffects = EVerseEffectSet::None;
 
 	UPROPERTY()
-	TMap<TFieldPath<FInt64Property>, FVerseIntConstraints> IntPropertyConstraints;
-
-	UPROPERTY()
-	TMap<TFieldPath<FDoubleProperty>, FVerseDoubleConstraints> DoublePropertyConstraints;
+	TMap<TFieldPath<FProperty>, FVersePropertyMetadata> PropertyMetadata;
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	UPROPERTY()
