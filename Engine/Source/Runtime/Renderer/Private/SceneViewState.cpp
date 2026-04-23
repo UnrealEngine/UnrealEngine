@@ -334,6 +334,16 @@ uint64 FLumenSceneData::GetGPUSizeBytes(bool bLogSizes) const
 		PageTableUploadBuffer.GetNumBytes();
 }
 
+uint64 FMegaLightsViewState::GetGPUSizeBytes(bool bLogSizes) const
+{
+	uint64 Out = 0;
+	Out += GBuffer.GetGPUSizeBytes(bLogSizes);
+	Out += HairStrands.GetGPUSizeBytes(bLogSizes);
+	Out += FrontLayerTranslucency.GetGPUSizeBytes(bLogSizes);
+	Out += GetBufferGPUSizeBytes(PrevLightPower, bLogSizes);
+	return Out;
+}
+
 uint64 FMegaLightsViewState::FResources::GetGPUSizeBytes(bool bLogSizes) const
 {
 	return
@@ -349,7 +359,9 @@ uint64 FMegaLightsViewState::FResources::GetGPUSizeBytes(bool bLogSizes) const
 		+ GetBufferGPUSizeBytes(TranslucencyVolume0VisibleLightHashHistory, bLogSizes)
 		+ GetBufferGPUSizeBytes(TranslucencyVolume1VisibleLightHashHistory, bLogSizes)
 		+ GetBufferGPUSizeBytes(TranslucencyVolume0HiddenLightHashHistory, bLogSizes)
-		+ GetBufferGPUSizeBytes(TranslucencyVolume1HiddenLightHashHistory, bLogSizes);
+		+ GetBufferGPUSizeBytes(TranslucencyVolume1HiddenLightHashHistory, bLogSizes)
+		+ GetBufferGPUSizeBytes(FrozenLightData, bLogSizes)
+		+ GetBufferGPUSizeBytes(GeneralPurposeState, bLogSizes);
 }
 
 uint64 FStochasticLightingViewState::GetGPUSizeBytes(bool bLogSizes) const

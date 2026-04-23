@@ -814,6 +814,8 @@ public:
 	FRDGBufferSRVRef NumCulledLightsGridSRV;
 	FRDGBufferUAVRef NumCulledLightsGridUAV;
 
+	FRDGBufferRef LightPowerHistoryRatioBuffer = nullptr;
+
 	TConstArrayView<VisualizeLightShape::FLightInfo> VisualizeLightShapeLightInfos;
 	FRDGBufferRef VisualizeLightShapeLightInfoBuffer = nullptr;
 };
@@ -2796,6 +2798,8 @@ protected:
 	}
 
 	virtual void ComputeLightVisibility();
+
+	void ComputeMegaLightsLightPowerDelta(FRDGBuilder& GraphBuilder);
 
 private:
 	void ComputeFamilySize();

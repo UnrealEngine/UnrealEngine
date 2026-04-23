@@ -86,6 +86,8 @@ Texture2D MegaLightsDepthHistory;
 float4 HistorySubPixelGridSizeAndInvSize;
 uint2 HistoryScreenCoordDecodeShift;
 
+Buffer<float> LightPowerHistoryRatioBuffer;
+
 StructuredBuffer<uint> DownsampledTileAllocator;
 StructuredBuffer<uint> DownsampledTileData;
 
@@ -167,6 +169,16 @@ void SampleLight(
 	if (bGuideByHistory && LightTargetPDF.Weight > 0.0 && PrevForwardLightIndex >= 0)
 	{
 		bWasVisibleInLastFrame = IsLightVisible(VisibleLightHash, PrevForwardLightIndex);
+		
+		if (!bWasVisibleInLastFrame)
+		{
+			float LightPowerHistoryRatio = LightPowerHistoryRatioBuffer[ForwardLightIndex];
+			float PrevWeightEstimate = LightTargetPDF.Luminance * LightPowerHistoryRatio;
+
+			// Only mark light as visible if it wasn't sampled last frame due to falling below min weight.
+			// Otherwise, the light could be shadowed and we don't want to send more samples to hidden lights
+			bWasVisibleInLastFrame = PrevWeightEstimate < MinSampleWeight;
+		}
 	}
 
 	#if DEBUG_MODE

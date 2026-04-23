@@ -2812,6 +2812,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		LightFunctionAtlas.RenderLightFunctionAtlas(GraphBuilder, Views);
 
+		ComputeMegaLightsLightPowerDelta(GraphBuilder);
+
 		// Run before RenderSkyAtmosphereLookUpTables for cloud shadows to be valid.
 		InitVolumetricCloudsForViews(GraphBuilder, bShouldRenderVolumetricCloudBase, InstanceCullingManager);
 
