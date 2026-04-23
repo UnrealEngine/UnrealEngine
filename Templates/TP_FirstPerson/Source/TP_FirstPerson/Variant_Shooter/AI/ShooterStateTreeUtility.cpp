@@ -195,8 +195,21 @@ EStateTreeRunStatus FStateTreeSenseEnemiesTask::EnterState(FStateTreeExecutionCo
 			// get the instance data inside the lambda
 			const FStateTreeStrongExecutionContext StrongContext = WeakContext.MakeStrongExecutionContext();
 			if (FInstanceDataType* LambdaInstanceData = StrongContext.GetInstanceDataPtr<FInstanceDataType>())
-			{				
-				if (Stimulus.Tag == LambdaInstanceData->SenseTag || SensedActor->ActorHasTag(LambdaInstanceData->SenseTag))
+			{
+				// have we sensed the enemy directly?
+				if (SensedActor->ActorHasTag(LambdaInstanceData->SenseTag))
+				{
+					// set the controller's target
+					LambdaInstanceData->Controller->SetCurrentTarget(SensedActor);
+
+					// set the task output
+					LambdaInstanceData->TargetActor = SensedActor;
+
+					// broadcast the see enemy delegate
+					StrongContext.BroadcastDelegate(LambdaInstanceData->OnSeeEnemyDelegate);
+				}
+				// have we sensed something owned by the enemy? firing noise, bullet impacts, etc.
+				else if (Stimulus.Tag == LambdaInstanceData->SenseTag)
 				{
 					bool bDirectLOS = false;
 
