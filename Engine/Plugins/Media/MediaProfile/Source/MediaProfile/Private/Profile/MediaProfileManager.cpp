@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Profile/MediaProfileManager.h"
-#include "MediaFrameworkUtilitiesModule.h"
+#include "MediaProfileModule.h"
 
 #include "Engine/Engine.h"
 #include "Modules/ModuleManager.h"
@@ -13,8 +13,8 @@
 
 IMediaProfileManager& IMediaProfileManager::Get()
 {
-	static FName NAME_MediaFrameworkUtilities = TEXT("MediaFrameworkUtilities");
-	return FModuleManager::GetModuleChecked<IMediaFrameworkUtilitiesModule>(NAME_MediaFrameworkUtilities).GetProfileManager();
+	static FName NAME_MediaProfileModule = TEXT("MediaProfile");
+	return FModuleManager::GetModuleChecked<IMediaProfileModule>(NAME_MediaProfileModule).GetProfileManager();
 }
 
 
@@ -78,21 +78,17 @@ void FMediaProfileManager::SetCurrentMediaProfile(UMediaProfile* InMediaProfile)
 	MediaSourceProxies = ObjectPtrWrap(GetDefault<UMediaProfileSettings>()->LoadMediaSourceProxies());
 	MediaOutputProxies = ObjectPtrWrap(GetDefault<UMediaProfileSettings>()->LoadMediaOutputProxies());
 
-	bool bRemoveDelegate = false;
-	bool bAddDelegate = false;
 	UMediaProfile* Previous = CurrentMediaProfile;
 	if (InMediaProfile != Previous)
 	{
 		if (Previous)
 		{
 			Previous->Reset();
-			bRemoveDelegate = true;
 		}
 
 		if (InMediaProfile)
 		{
 			InMediaProfile->Apply();
-			bAddDelegate = true;
 		}
 
 		CurrentMediaProfile = InMediaProfile;

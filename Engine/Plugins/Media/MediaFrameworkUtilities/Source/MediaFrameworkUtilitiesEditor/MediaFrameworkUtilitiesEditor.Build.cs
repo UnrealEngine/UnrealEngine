@@ -37,6 +37,7 @@ namespace UnrealBuildTool.Rules
 					"MediaFrameworkUtilities",
 					"MediaIOCore",
                     "MediaPlayerEditor",
+                    "MediaProfile",
                     "MediaUtils",
 					"PlacementMode",
 					"PropertyEditor",

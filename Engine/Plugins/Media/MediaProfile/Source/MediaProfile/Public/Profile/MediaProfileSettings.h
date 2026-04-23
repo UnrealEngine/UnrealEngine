@@ -20,7 +20,7 @@ class UProxyMediaSource;
  * Settings for the media profile.
  */
 UCLASS(config=Game, defaultconfig)
-class MEDIAFRAMEWORKUTILITIES_API UMediaProfileSettings
+class MEDIAPROFILE_API UMediaProfileSettings
 	: public UObject
 {
 	GENERATED_BODY()	
@@ -106,7 +106,7 @@ public:
  * @note Cooked games don't use this media profile setting.
  */
 UCLASS(config=EditorPerProjectUserSettings)
-class MEDIAFRAMEWORKUTILITIES_API UMediaProfileEditorSettings
+class MEDIAPROFILE_API UMediaProfileEditorSettings
 	: public UObject
 {
 	GENERATED_BODY()
