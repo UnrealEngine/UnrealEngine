@@ -20,13 +20,11 @@ PV_IMPORTER_TEST(FillAttributesFromBranchHierarchy)
 {
 	const FPVBranchHierarchyDescription BranchHierarchy = PVMockTree::CreateBranchHierarchyDescription();
 
-	const int32 NumBranchPoints = BranchHierarchy.GetNumBranchPoints();
-	const int32 NumFoliagePoints = 0;
+	const int32 NumPoints = BranchHierarchy.GetNumPoints();
 	const int32 NumBranches = BranchHierarchy.GetNumBranches();
-	const int32 NumFoliageMeshes = 0;
 
 	FManagedArrayCollection ExpectedCollection;
-	PV::ImportHelper::CreateEmptyGrowthData(ExpectedCollection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
+	PV::ImportHelper::CreateEmptyGrowthData(ExpectedCollection, NumPoints, NumBranches);
 
 	auto ExpectedPointPositionAttribute = PV::FPointPositionAttribute::GetAttribute(ExpectedCollection);
 	auto ExpectedBranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(ExpectedCollection);
@@ -74,9 +72,9 @@ PV_IMPORTER_TEST(FillAttributesFromBranchHierarchy)
 	}
 
 	FManagedArrayCollection ActualCollection;
-	PV::ImportHelper::CreateEmptyGrowthData(ActualCollection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
+	PV::ImportHelper::CreateEmptyGrowthData(ActualCollection, NumPoints, NumBranches);
 
-	UTEST_EQUAL("CorrectNrOfPointsInGroup", ActualCollection.NumElements(PV::GroupNames::PointGroup), NumBranchPoints);
+	UTEST_EQUAL("CorrectNrOfPointsInGroup", ActualCollection.NumElements(PV::GroupNames::PointGroup), NumPoints);
 	UTEST_EQUAL("CorrectNrOfBranchesInGroup", ActualCollection.NumElements(PV::GroupNames::BranchGroup), NumBranches);
 
 	PV::ImportHelper::FillAttributesFromBranchHierarchy(ActualCollection, { BranchHierarchy });

@@ -4,12 +4,17 @@
 
 #include "Nodes/PVTexture2DImporterSettings.h"
 #include "Implementations/PVImporter_Texture2D.h"
+#include "Helpers/PVImportHelpers.h"
 
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "HitProxies.h"
 #include "UnrealClient.h"
 #include "InteractiveToolManager.h"
 #include "PrimitiveDrawInterface.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "CanvasItem.h"
+#include "SceneView.h"
 
 #define LOCTEXT_NAMESPACE "PVTexture2DImportTool"
 
@@ -66,8 +71,9 @@ void UPVTexture2DImporterTool::Render(IToolsContextRenderAPI* RenderAPI)
 	for (int32 PlantIndex = 0; PlantIndex < ImportTexture2DParams.PlantSettings.Num(); ++PlantIndex)
 	{
 		const FPVImportTexture2DPlantSettings& PlantSettings = ImportTexture2DParams.PlantSettings[PlantIndex];
-		const FVector RootPointPosition = PV::Texture2DImport::UVToWorld<double>(PlantSettings.RootPosition, PV::Texture2DImport::VisualizationScale) 
-			+ PV::Texture2DImport::VisualizationOffset;
+
+		const FMatrix44f UVToWorld = PVTexture2DImporterVisualization::GetUVToWorldMatrix();
+		const FVector RootPointPosition = FVector(UVToWorld.TransformPosition(FVector3f(PlantSettings.RootPosition, 0.f)));
 
 		PDI->SetHitProxy(new HPVRootPointProxy(PlantIndex, false));
 		PDI->DrawPoint(RootPointPosition, FColor::Blue, 1.25f * GizmoScale, SDPG_Foreground);
@@ -81,6 +87,41 @@ void UPVTexture2DImporterTool::Render(IToolsContextRenderAPI* RenderAPI)
 		PDI->SetHitProxy(new HPVRootPointProxy(PlantIndex, true));
 		PDI->DrawPoint(RotationGizmoEndPoint, FColor::Orange, 1.1f * GizmoScale, SDPG_Foreground);
 		PDI->SetHitProxy(nullptr);
+	}
+}
+
+void UPVTexture2DImporterTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI)
+{
+	const FSceneView* SceneView = RenderAPI->GetSceneView();
+	if (!Canvas || !SceneView)
+	{
+		return;
+	}
+
+	const TObjectPtr<UPVTexture2DImporterSettings> Texture2DImporterSettings = GetNodeSettings<UPVTexture2DImporterSettings>();
+	const FPVImportTexture2DParams& ImportTexture2DParams = Texture2DImporterSettings->Params;
+	const float DPIScale = Canvas->GetDPIScale();
+
+	for (int32 PlantIndex = 0; PlantIndex < ImportTexture2DParams.PlantSettings.Num(); ++PlantIndex)
+	{
+		const FPVImportTexture2DPlantSettings& PlantSettings = ImportTexture2DParams.PlantSettings[PlantIndex];
+
+		const FMatrix44f UVToWorld = PVTexture2DImporterVisualization::GetUVToWorldMatrix();
+		const FVector RootPointPosition = FVector(UVToWorld.TransformPosition(FVector3f(PlantSettings.RootPosition, 0.f)));
+
+		FVector2D PixelLocation;
+		if (SceneView->WorldToPixel(RootPointPosition, PixelLocation))
+		{
+			FCanvasTextItem TextItem(
+				PixelLocation / DPIScale,
+				FText::AsNumber(PlantIndex),
+				GEngine->GetLargeFont(),
+				FLinearColor::White
+			);
+			TextItem.EnableShadow(FLinearColor::Black);
+			TextItem.Scale = FVector2D(2.0);
+			TextItem.Draw(Canvas);
+		}
 	}
 }
 
@@ -145,8 +186,9 @@ void UPVTexture2DImporterTool::OnClickDrag(const FInputDeviceRay& DragPos)
 		return;
 	}
 
-	const FVector3f WorldPos = FVector3f(WorldRay.PointAt(T) - PV::Texture2DImport::VisualizationOffset);
-	const FVector2f HitPointUV = PV::Texture2DImport::WorldToUV(WorldPos, PV::Texture2DImport::VisualizationScale);
+	const FVector3f HitPos3f = FVector3f(WorldRay.PointAt(T));
+	const FVector3f UVPos = PVTexture2DImporterVisualization::GetWorldToUVMatrix().TransformPosition(HitPos3f);
+	const FVector2f HitPointUV(UVPos.X, UVPos.Y);
 
 	FPVImportTexture2DPlantSettings& PlantSettings = Settings->Params.PlantSettings[DraggedPlantIndex];
 

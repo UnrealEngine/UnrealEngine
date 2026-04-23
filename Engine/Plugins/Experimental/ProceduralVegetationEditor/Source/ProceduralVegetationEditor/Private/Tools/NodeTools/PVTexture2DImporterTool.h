@@ -21,6 +21,7 @@ public:
 	// Begin UInteractiveTool interface
 	virtual void Setup() override;
 	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
 	// End UInteractiveTool interface
 
 	// Begin IClickDragBehaviorTarget interface

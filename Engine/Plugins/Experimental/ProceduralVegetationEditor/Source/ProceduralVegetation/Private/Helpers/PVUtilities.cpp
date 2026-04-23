@@ -302,6 +302,13 @@ namespace PV::Utilities
  
 	bool IsValidGrowthData(const FManagedArrayCollection& Collection)
 	{
+		if (!Collection.HasGroup(PV::GroupNames::PointGroup) 
+			|| !Collection.HasGroup(PV::GroupNames::BranchGroup))
+		{
+			// Early out if PointGroup or BranchGroup is missing
+			return false;
+		}
+
 		Facades::FPointFacade PointFacade = Facades::FPointFacade(Collection);
 		Facades::FBranchFacade BranchFacade = Facades::FBranchFacade(Collection);
 	
