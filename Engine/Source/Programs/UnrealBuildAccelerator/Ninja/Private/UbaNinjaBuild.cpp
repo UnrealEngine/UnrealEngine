@@ -887,7 +887,7 @@ namespace uba
 				// turning "cl" into "D:\workdir\cl" which defeats PATH lookup.
 				if (!IsAbsolutePath(executable.c_str()))
 				{
-					if (!SearchPathForFile(logger, fixedExecutable, executable, workingDir, {}))
+					if (!scheduler.GetSession().GetSearchPathCache().SearchPathForFile(logger, fixedExecutable, executable, workingDir, {}))
 						fixedExecutable.Append(executable.c_str(), u32(executable.length())); // not found; pass through and let the OS report the error
 				}
 				else

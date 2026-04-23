@@ -1855,7 +1855,7 @@ namespace uba
 					if (IsAbsolutePath(psi.application))
 						FixPath(psi.application, nullptr, 0, out);
 					else
-						SearchPathForFile(m_session.GetLogger(), out, ToView(psi.application), ToView(psi.workingDir), {});
+						m_session.GetSearchPathCache().SearchPathForFile(m_session.GetLogger(), out, ToView(psi.application), ToView(psi.workingDir), {});
 				};
 			StringBuffer<> temp1;
 			StringBuffer<> temp2;

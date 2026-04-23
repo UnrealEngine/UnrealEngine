@@ -137,6 +137,7 @@ namespace uba
 		TString breadcrumbsStr;
 		TString overlayFilesStr;
 		float weight = 1.0f;
+		bool expanded = false;
 
 		bool InternalExpand(const tchar* firstArgBegin, const tchar* firstArgEnd);
 	};
