@@ -167,6 +167,10 @@ namespace UE::Audio::Insights
 		TSharedPtr<SWidget> OnConstructContextMenu();
 #endif // WITH_EDITOR
 
+#if !WITH_EDITOR
+		bool IsReadingTraceFile() const;
+#endif // !WITH_EDITOR
+
 		TSharedPtr<FSignalFlowTraceProvider> SignalFlowProvider;
 		TSharedPtr<SSignalFlowDashboard> DashboardWidget;
 
