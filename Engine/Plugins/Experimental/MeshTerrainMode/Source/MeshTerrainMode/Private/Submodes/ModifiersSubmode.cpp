@@ -28,6 +28,9 @@ using namespace UE::MeshTerrain;
 FModifiersSubmode::FModifiersSubmode(const TSharedPtr<FModeToolkit>& InToolkit)
 	: FSubmode(InToolkit)
 {
+	const FMeshTerrainModeToolkit* const ModeToolkit = static_cast<FMeshTerrainModeToolkit*>(Toolkit.Pin().Get());
+	const bool bShowExperimentalTools = ModeToolkit ? ModeToolkit->ExperimentalToolsEnabled() : false;
+
 	EnterSubmodeAction = GetStaticEnterSubmodeAction();
 
 	auto CreatePlaceableItem = [](UClass* ModifierType, const FText& DisplayName)
@@ -36,19 +39,28 @@ FModifiersSubmode::FModifiersSubmode(const TSharedPtr<FModeToolkit>& InToolkit)
 		Item->DisplayName = DisplayName;
 		return Item;
 	};
-	
+
+	TArray<TSharedPtr<FPlaceableItem>> DisplacePlaceables =
+	{
+		CreatePlaceableItem(MeshPartition::UMeshProjectModifier::StaticClass(), LOCTEXT("MeshProjectModifier", "Mesh")),
+		CreatePlaceableItem(MeshPartition::UTexturePatchModifier::StaticClass(), LOCTEXT("TexturePatchModifier", "Texture")),
+		CreatePlaceableItem(MeshPartition::USplineModifier::StaticClass(), LOCTEXT("SplineModifier", "Spline")),
+		CreatePlaceableItem(MeshPartition::UProjectMeshLayersModifier::StaticClass(), LOCTEXT("SculptLayersModifier", "Brush")),
+	};
+	if (bShowExperimentalTools)
+	{
+		DisplacePlaceables.Add(CreatePlaceableItem(MeshPartition::ULatticeModifier::StaticClass(), LOCTEXT("LatticeModifier", "Lattice")));
+	}
+	DisplacePlaceables.Add(CreatePlaceableItem(MeshPartition::UNoiseModifier::StaticClass(), LOCTEXT("NoiseModifier", "Noise")));
+	if (bShowExperimentalTools)
+	{
+		DisplacePlaceables.Add(CreatePlaceableItem(MeshPartition::UPatchModifier::StaticClass(), LOCTEXT("PatchModifier", "Patch")));
+	}
+
 	ModifierPlaceables.Add(
 		{
 			LOCTEXT("DisplaceSectionLabel", "Displace"),
-			{
-				CreatePlaceableItem(MeshPartition::UMeshProjectModifier::StaticClass(), LOCTEXT("MeshProjectModifier", "Mesh")),
-				CreatePlaceableItem(MeshPartition::UTexturePatchModifier::StaticClass(), LOCTEXT("TexturePatchModifier", "Texture")),
-				CreatePlaceableItem(MeshPartition::USplineModifier::StaticClass(), LOCTEXT("SplineModifier", "Spline")),
-				CreatePlaceableItem(MeshPartition::UProjectMeshLayersModifier::StaticClass(), LOCTEXT("SculptLayersModifier", "Brush")),
-				CreatePlaceableItem(MeshPartition::ULatticeModifier::StaticClass(), LOCTEXT("LatticeModifier", "Lattice")),
-				CreatePlaceableItem(MeshPartition::UNoiseModifier::StaticClass(), LOCTEXT("NoiseModifier", "Noise")),
-				CreatePlaceableItem(MeshPartition::UPatchModifier::StaticClass(), LOCTEXT("PatchModifier", "Patch")),
-			}
+			MoveTemp(DisplacePlaceables)
 		});
 	ModifierPlaceables.Add(
 		{
