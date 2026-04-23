@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Async/Async.h"
 #include "Tasks/Task.h"
+#include "Tasks/Pipe.h"
 #include "Hash/Blake3.h"
 #include "Interfaces/IPluginManager.h"
 #include "Interfaces/IQuantizedVectorIndex.h"
@@ -181,6 +182,7 @@ struct FCommandQueueData
 	std::atomic<bool> bPriorityBoostRequested{false};
 	mutable FCriticalSection CachedStatsLock;
 	TSharedPtr<const FCachedIndexStats, ESPMode::ThreadSafe> CachedStats;
+	UE::Tasks::FPipe SavePipe{ TEXT("HybridSearchSavePipe") };
 };
 
 // --- End command queue internals ---
@@ -222,6 +224,9 @@ void FHybridSearchIndex::StopCommandQueue()
 	{
 		FPlatformProcess::YieldThread();
 	}
+	// Worker has drained (sole producer into SavePipe), so any remaining save
+	// tasks are already launched. Flush them before ~FPipe runs.
+	QueueData->SavePipe.WaitUntilEmpty();
 }
 
 void FHybridSearchIndex::EnsureProcessingTask(UE::Tasks::ETaskPriority Priority)
@@ -696,13 +701,30 @@ void FHybridSearchIndex::ProcessCommandBatch()
 				PurgePreProcessorFailedNotInDirect(ValidIDs);
 			}
 
-			// Saves run last so they capture the fully-mutated index state
-			for (FMutationSave& SaveCmd : DeferredSaves)
+			// Saves run last so they capture the fully-mutated index state.
+			if (DeferredSaves.Num() > 0)
 			{
-				SaveToFileDirect(SaveCmd.FilePath, SaveCmd.PackageHashes);
+				FMutationSave& SaveCmd = DeferredSaves.Last();
+
+				TArray<uint8> IndexBytes = SerializeIndexForSave(SaveCmd.PackageHashes);
+				FString IndexPath = MoveTemp(SaveCmd.FilePath);
+				QueueData->SavePipe.Launch(TEXT("HybridSearchSaveIndex"),
+					[Path = MoveTemp(IndexPath), Bytes = MoveTemp(IndexBytes)]() mutable
+					{
+						WriteBytesToFile(Path, MoveTemp(Bytes));
+					},
+					UE::Tasks::ETaskPriority::BackgroundNormal);
+
 				if (!SaveCmd.PreProcessorFailedPath.IsEmpty())
 				{
-					SavePreProcessorFailedToFileDirect(SaveCmd.PreProcessorFailedPath);
+					TArray<uint8> FailedBytes = SerializePreProcessorFailedForSave();
+					FString FailedPath = MoveTemp(SaveCmd.PreProcessorFailedPath);
+					QueueData->SavePipe.Launch(TEXT("HybridSearchSaveFailed"),
+						[Path = MoveTemp(FailedPath), Bytes = MoveTemp(FailedBytes)]() mutable
+						{
+							WriteBytesToFile(Path, MoveTemp(Bytes));
+						},
+						UE::Tasks::ETaskPriority::BackgroundNormal);
 				}
 			}
 
@@ -1230,7 +1252,7 @@ FString FHybridSearchIndex::GetCodebookPath(ESemanticSearchIndexType Type)
 	return FPaths::ProjectConfigDir() / TEXT("SemanticSearch") / Filename;
 }
 
-bool FHybridSearchIndex::SaveToFileDirect(const FString& FilePath, TMap<int64, FIoHash>& PackageHashes) const
+TArray<uint8> FHybridSearchIndex::SerializeIndexForSave(const TMap<int64, FIoHash>& PackageHashes) const
 {
 	TArray<uint8> FileData;
 	FMemoryWriter Ar(FileData);
@@ -1278,16 +1300,13 @@ bool FHybridSearchIndex::SaveToFileDirect(const FString& FilePath, TMap<int64, F
 	BM25Index->Serialize(Ar);
 
 	// Staleness manifest
-	Ar << PackageHashes;
+	TMap<int64, FIoHash> PackageHashesCopy = PackageHashes;
+	Ar << PackageHashesCopy;
 
-	// Ensure directory exists
-	FString Directory = FPaths::GetPath(FilePath);
-	IFileManager::Get().MakeDirectory(*Directory, /*bTree=*/true);
-
-	return FFileHelper::SaveArrayToFile(FileData, *FilePath);
+	return FileData;
 }
 
-bool FHybridSearchIndex::SavePreProcessorFailedToFileDirect(const FString& FilePath) const
+TArray<uint8> FHybridSearchIndex::SerializePreProcessorFailedForSave() const
 {
 	TArray<int64> Array = PreProcessorFailedAssets.Array();
 
@@ -1295,10 +1314,18 @@ bool FHybridSearchIndex::SavePreProcessorFailedToFileDirect(const FString& FileP
 	FMemoryWriter Ar(FileData);
 	Ar << Array;
 
+	return FileData;
+}
+
+void FHybridSearchIndex::WriteBytesToFile(const FString& FilePath, TArray<uint8> Bytes)
+{
 	FString Directory = FPaths::GetPath(FilePath);
 	IFileManager::Get().MakeDirectory(*Directory, /*bTree=*/true);
 
-	return FFileHelper::SaveArrayToFile(FileData, *FilePath);
+	if (!FFileHelper::SaveArrayToFile(Bytes, *FilePath))
+	{
+		UE_LOGF(LogSemanticSearch, Warning, "Failed to write semantic-search file: %ls", *FilePath);
+	}
 }
 
 void FHybridSearchIndex::LoadPreProcessorFailedFromFile(const FString& FilePath)

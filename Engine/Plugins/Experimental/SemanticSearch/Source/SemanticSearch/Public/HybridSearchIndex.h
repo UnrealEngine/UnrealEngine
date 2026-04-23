@@ -302,8 +302,10 @@ private:
 		int32 K,
 		TConstArrayView<int64> IDFilter = {}) const;
 
-	bool SaveToFileDirect(const FString& FilePath, TMap<int64, FIoHash>& PackageHashes) const;
-	bool SavePreProcessorFailedToFileDirect(const FString& FilePath) const;
+	TArray<uint8> SerializeIndexForSave(const TMap<int64, FIoHash>& PackageHashes) const;
+	TArray<uint8> SerializePreProcessorFailedForSave() const;
+
+	static void WriteBytesToFile(const FString& FilePath, TArray<uint8> Bytes);
 
 	// --- Data (both failed sets owned exclusively by consumer thread) ---
 
