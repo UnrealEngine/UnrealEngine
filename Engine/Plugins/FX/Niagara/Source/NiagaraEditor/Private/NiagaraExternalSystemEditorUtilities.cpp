@@ -28,6 +28,7 @@
 #include "ViewModels/Stack/NiagaraStackViewModel.h"
 
 #include "NiagaraNodeOutput.h"
+#include "NiagaraNodeAssignment.h"
 
 #include "NiagaraEmitter.h"
 
@@ -1287,6 +1288,7 @@ void UNiagaraExternalEditUtilities::GetModuleTopology(const FNiagaraExt_StackIte
 		OutTopology.ModuleName = *Module->GetModuleNode().GetFunctionName();
 		OutTopology.Enabled = Module->GetIsEnabled();
 		OutTopology.ModuleScript = Module->GetModuleNode().FunctionScript;
+		OutTopology.bIsSetParametersModule = (Cast<UNiagaraNodeAssignment>(&Module->GetModuleNode()) != nullptr);
 		ForEachFunctionInput(Module, [&](UNiagaraStackFunctionInput* Input)
 			{
 				FNiagaraExt_StackInputTopology& NewInputTopology = OutTopology.Inputs.AddDefaulted_GetRef();
@@ -1740,15 +1742,14 @@ void UNiagaraExternalEditUtilities::AddModule(const FNiagaraExt_StackItemReferen
 		Args.VersionGuid = ModuleAsset->GetLatestScriptData()->Version.VersionGuid;//TODO: allow old versions?
 		if (UNiagaraNodeFunctionCall* Func = FNiagaraStackGraphUtilities::AddScriptModuleToStack(Args))
 		{
-			//Refresh the query.
 			ScriptItem->RefreshChildren();
+
+			FPropertyChangedEvent PropertyChangedEvent(nullptr, EPropertyChangeType::ValueSet);
+			System->PostEditChangeProperty(PropertyChangedEvent);
+
 			TNiagaraStackQueryResult<UNiagaraStackModuleItem> AddModuleResult = FNiagaraStackScriptItemGroupQuery(*ScriptItem).FindModuleItem(Func->GetFunctionName()).GetResult();
 			if (AddModuleResult.IsValid())
 			{
-				//GetStackModuleInfo(AddModuleResult.StackEntry, OutInfo, OutErrorMessage);
-				FPropertyChangedEvent PropertyChangedEvent(nullptr, EPropertyChangeType::ValueSet);
-				System->PostEditChangeProperty(PropertyChangedEvent);
-
 				FNiagaraExt_StackItemReference NewModuleReference = NewModuleLocationRef;
 				NewModuleReference.SetModule(AddModuleResult.StackEntry);
 				GetModuleTopology(NewModuleReference, OutTopology, Context);
@@ -1769,6 +1770,211 @@ void UNiagaraExternalEditUtilities::AddModule(const FNiagaraExt_StackItemReferen
 			FText::FromString(ModuleAsset->GetName()),
 			FText::FromString(GetStackItemPath(NewModuleLocationRef))));
 	}
+}
+
+void UNiagaraExternalEditUtilities::AddSetParametersModule(const FNiagaraExt_StackItemReference& NewModuleLocationRef, const TArray<FNiagaraExt_SetParameterEntry>& Parameters, FNiagaraExt_ModuleTopology& OutTopology, FNiagaraExternalEditContext& Context)
+{
+	if (Parameters.IsEmpty())
+	{
+		Context.Error(NSLOCTEXT("NiagaraExternalEdit", "SetParameters_NoParams", "AddSetParametersModule requires at least one parameter entry."));
+		return;
+	}
+
+	TSet<FName> SeenNames;
+	SeenNames.Reserve(Parameters.Num());
+	for (const FNiagaraExt_SetParameterEntry& Entry : Parameters)
+	{
+		bool bAlreadyPresent = false;
+		SeenNames.Add(Entry.Variable.Name, &bAlreadyPresent);
+		if (bAlreadyPresent)
+		{
+			Context.Error(FText::Format(
+				NSLOCTEXT("NiagaraExternalEdit", "SetParameters_DuplicateName",
+					"AddSetParametersModule: parameter name '{0}' appears more than once in the Parameters array."),
+				FText::FromName(Entry.Variable.Name)));
+			return;
+		}
+	}
+
+	UNiagaraSystem* System = NewModuleLocationRef.GetSystem(Context);
+	UNiagaraStackScriptItemGroup* ScriptItem = NewModuleLocationRef.GetScript(Context);
+
+	if (System == nullptr || ScriptItem == nullptr)
+	{
+		return;
+	}
+
+	// PreviousModule and ScriptItem both derive from NewModuleLocationRef, so they belong to the same script.
+	// TargetIndex == INDEX_NONE means "append" -- ConnectModuleNode handles this case explicitly.
+	UNiagaraStackModuleItem* PreviousModule = NewModuleLocationRef.GetModule(Context, /*bRequired=*/false);
+	UNiagaraNodeOutput* TargetOutputNode = ScriptItem->GetScriptOutputNode();
+	int32 TargetIndex = INDEX_NONE;
+	if (PreviousModule)
+	{
+		TargetIndex = PreviousModule->GetModuleIndex() + 1;
+	}
+
+	if (!TargetOutputNode)
+	{
+		Context.Error(FText::Format(
+			NSLOCTEXT("NiagaraExternalEdit", "SetParameters_NoOutputNode", "Failed to add SetParameters module: script output node not found in stack reference: {0}"),
+			FText::FromString(GetStackItemPath(NewModuleLocationRef))));
+		return;
+	}
+
+	TArray<FNiagaraVariable> ParameterVariables;
+	TArray<FString> DefaultValues;
+	for (const FNiagaraExt_SetParameterEntry& Entry : Parameters)
+	{
+		ParameterVariables.Emplace(Entry.Variable.Type, Entry.Variable.Name);
+		DefaultValues.Add(Entry.DefaultValue);
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("ExternalAddSetParametersModule", "External System Add Set Parameters Module"));
+	System->Modify();
+
+	if (UNiagaraNodeAssignment* AssignmentNode = FNiagaraStackGraphUtilities::AddParameterModuleToStack(ParameterVariables, *TargetOutputNode, TargetIndex, DefaultValues))
+	{
+		ScriptItem->RefreshChildren();
+
+		FPropertyChangedEvent PropertyChangedEvent(nullptr, EPropertyChangeType::ValueSet);
+		System->PostEditChangeProperty(PropertyChangedEvent);
+
+		TNiagaraStackQueryResult<UNiagaraStackModuleItem> AddModuleResult = FNiagaraStackScriptItemGroupQuery(*ScriptItem).FindModuleItem(AssignmentNode->GetFunctionName()).GetResult();
+		if (AddModuleResult.IsValid())
+		{
+			FNiagaraExt_StackItemReference NewModuleReference = NewModuleLocationRef;
+			NewModuleReference.SetModule(AddModuleResult.StackEntry);
+			GetModuleTopology(NewModuleReference, OutTopology, Context);
+		}
+		else
+		{
+			// Could not locate the newly-created module in the refreshed stack. Cancel the transaction
+			// so the orphan module and associated graph mutations are rolled back on scope exit, leaving
+			// the system in its pre-call state. OutTopology remains empty.
+			Transaction.Cancel();
+			Context.Error(FText::Format(
+				NSLOCTEXT("NiagaraExternalEdit", "SetParameters_FindFailed",
+					"SetParameters module '{0}' was created in the graph but could not be located in the "
+					"refreshed stack. The add was rolled back (internal error, not actionable by caller)."),
+				FText::FromString(AssignmentNode->GetFunctionName())));
+		}
+	}
+	else
+	{
+		Context.Error(FText::Format(
+			NSLOCTEXT("NiagaraExternalEdit", "SetParameters_AddFailed", "Failed to add SetParameters module to stack reference: {0}"),
+			FText::FromString(GetStackItemPath(NewModuleLocationRef))));
+	}
+}
+
+void UNiagaraExternalEditUtilities::AddSetParameterEntry(const FNiagaraExt_StackItemReference& ModuleRef, const FNiagaraExt_SetParameterEntry& Entry, FNiagaraExt_ModuleTopology& OutTopology, FNiagaraExternalEditContext& Context)
+{
+	UNiagaraSystem* System = ModuleRef.GetSystem(Context);
+	UNiagaraStackScriptItemGroup* ScriptItem = ModuleRef.GetScript(Context);
+	UNiagaraStackModuleItem* Module = ModuleRef.GetModule(Context);
+
+	if (System == nullptr || ScriptItem == nullptr || Module == nullptr)
+	{
+		return;
+	}
+
+	UNiagaraNodeAssignment* AssignmentNode = Cast<UNiagaraNodeAssignment>(&Module->GetModuleNode());
+	if (AssignmentNode == nullptr)
+	{
+		Context.Error(FText::Format(
+			NSLOCTEXT("NiagaraExternalEdit", "AddSetParameterEntry_NotAssignmentNode", "Module '{0}' is not a SetParameters module."),
+			FText::FromName(ModuleRef.ModuleName)));
+		return;
+	}
+
+	if (AssignmentNode->FindAssignmentTarget(Entry.Variable.Name) != INDEX_NONE)
+	{
+		Context.Error(FText::Format(
+			NSLOCTEXT("NiagaraExternalEdit", "AddSetParameterEntry_DuplicateName",
+				"Parameter '{0}' already exists on SetParameters module '{1}'. Remove it first if you need to change its type or default value."),
+			FText::FromName(Entry.Variable.Name),
+			FText::FromName(ModuleRef.ModuleName)));
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("ExternalAddSetParameterEntry", "External System Add Set Parameter Entry"));
+	System->Modify();
+	// AddParameter opens its own nested FScopedTransaction and calls Modify() on the assignment node,
+	// FunctionScript, the script source, the source graph, and every node in that graph before mutating
+	// anything. Nested transactions merge into this outer one, so undo correctly restores all objects.
+	AssignmentNode->AddParameter(FNiagaraVariable(Entry.Variable.Type, Entry.Variable.Name), Entry.DefaultValue);
+
+	ScriptItem->RefreshChildren();
+
+	FPropertyChangedEvent PropertyChangedEvent(nullptr, EPropertyChangeType::ValueSet);
+	System->PostEditChangeProperty(PropertyChangedEvent);
+
+	// Re-resolve the module after RefreshChildren. AddParameter can potentially modify the module function making the ModuleName in ModuleRef stale.
+	TNiagaraStackQueryResult<UNiagaraStackModuleItem> UpdatedModuleResult = FNiagaraStackScriptItemGroupQuery(*ScriptItem).FindModuleItem(AssignmentNode->GetFunctionName()).GetResult();
+
+	if (UpdatedModuleResult.IsValid())
+	{
+		FNiagaraExt_StackItemReference UpdatedRef = ModuleRef;
+		UpdatedRef.SetModule(UpdatedModuleResult.StackEntry);
+		GetModuleTopology(UpdatedRef, OutTopology, Context);
+	}
+	else
+	{
+		// Could not locate the module in the refreshed stack after AddParameter. Cancel the transaction
+		// so the parameter-add and associated graph mutations are rolled back on scope exit, leaving
+		// the module in its pre-call state. OutTopology remains empty.
+		Transaction.Cancel();
+		Context.Error(FText::Format(
+			NSLOCTEXT("NiagaraExternalEdit", "AddSetParameterEntry_FindFailed",
+				"Parameter was added to the graph but the SetParameters module '{0}' could not be located in the "
+				"refreshed stack. The add was rolled back (internal error, not actionable by caller)."),
+			FText::FromString(AssignmentNode->GetFunctionName())));
+	}
+}
+
+void UNiagaraExternalEditUtilities::RemoveSetParameterEntry(const FNiagaraExt_StackItemReference& ModuleRef, FName ParameterName, FNiagaraExternalEditContext& Context)
+{
+	UNiagaraSystem* System = ModuleRef.GetSystem(Context);
+	UNiagaraStackScriptItemGroup* ScriptItem = ModuleRef.GetScript(Context);
+	UNiagaraStackModuleItem* Module = ModuleRef.GetModule(Context);
+
+	if (System == nullptr || ScriptItem == nullptr || Module == nullptr)
+	{
+		return;
+	}
+
+	UNiagaraNodeAssignment* AssignmentNode = Cast<UNiagaraNodeAssignment>(&Module->GetModuleNode());
+	if (AssignmentNode == nullptr)
+	{
+		Context.Error(FText::Format(
+			NSLOCTEXT("NiagaraExternalEdit", "RemoveSetParameterEntry_NotAssignmentNode", "Module '{0}' is not a SetParameters module."),
+			FText::FromName(ModuleRef.ModuleName)));
+		return;
+	}
+
+	const int32 TargetIndex = AssignmentNode->FindAssignmentTarget(ParameterName);
+	if (TargetIndex == INDEX_NONE)
+	{
+		Context.Error(FText::Format(
+			NSLOCTEXT("NiagaraExternalEdit", "RemoveSetParameterEntry_NotFound", "Parameter '{0}' not found in SetParameters module '{1}'."),
+			FText::FromName(ParameterName),
+			FText::FromName(ModuleRef.ModuleName)));
+		return;
+	}
+
+	const FNiagaraVariable VarToRemove = AssignmentNode->GetAssignmentTarget(TargetIndex);
+
+	const FScopedTransaction Transaction(LOCTEXT("ExternalRemoveSetParameterEntry", "External System Remove Set Parameter Entry"));
+	System->Modify();
+	// RemoveParameter opens its own nested FScopedTransaction and calls Modify() on the assignment node,
+	// FunctionScript, the script source, the source graph, and every node in that graph before mutating
+	// anything. Nested transactions merge into this outer one, so undo correctly restores all objects.
+	AssignmentNode->RemoveParameter(VarToRemove);
+
+	ScriptItem->RefreshChildren();
+	FPropertyChangedEvent PropertyChangedEvent(nullptr, EPropertyChangeType::ValueSet);
+	System->PostEditChangeProperty(PropertyChangedEvent);
 }
 
 void UNiagaraExternalEditUtilities::RemoveModule(const FNiagaraExt_StackItemReference& ModuleToRemove, FNiagaraExternalEditContext& Context)

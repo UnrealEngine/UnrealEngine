@@ -388,6 +388,42 @@ public:
 	static void SetModuleEnabled(const FNiagaraExt_StackItemReference& ModuleRef, bool bEnabled);
 
 	/**
+	 * Adds a SetParameters module to a script stack.
+	 * Unlike AddModule which requires a script asset, a SetParameters module dynamically assigns
+	 * values to named parameters and generates its own internal script. Use this when you need
+	 * to set one or more particle/emitter/system parameters directly in the stack.
+	 *
+	 * @param ModuleLocationRef Reference specifying where to add the module (if referencing another module, new module is placed after it; if referencing a script, it's added to that script's stack)
+	 * @param Parameters Array of parameter entries, each with a variable (name + type) and an optional default value string
+	 * @return Topology of the newly added module, including all its inputs
+	 */
+	UFUNCTION(meta = (AICallable), Category = "Edit")
+	static FNiagaraExt_ModuleTopology AddSetParametersModule(const FNiagaraExt_StackItemReference& ModuleLocationRef, const TArray<FNiagaraExt_SetParameterEntry>& Parameters);
+
+	/**
+	 * Adds a single parameter to an existing SetParameters module.
+	 * The module referenced by ModuleRef must be a SetParameters (UNiagaraNodeAssignment) module.
+	 * Use bIsSetParametersModule in the module topology to confirm before calling.
+	 *
+	 * @param ModuleRef Reference to the existing SetParameters module
+	 * @param Entry The parameter to add (variable name, type, and optional default value string)
+	 * @return Updated topology of the module after the parameter is added
+	 */
+	UFUNCTION(meta = (AICallable), Category = "Edit")
+	static FNiagaraExt_ModuleTopology AddSetParameterEntry(const FNiagaraExt_StackItemReference& ModuleRef, const FNiagaraExt_SetParameterEntry& Entry);
+
+	/**
+	 * Removes a parameter from an existing SetParameters module by name.
+	 * The module referenced by ModuleRef must be a SetParameters (UNiagaraNodeAssignment) module.
+	 * Use bIsSetParametersModule in the module topology to confirm before calling.
+	 *
+	 * @param ModuleRef Reference to the existing SetParameters module
+	 * @param ParameterName Name of the parameter to remove
+	 */
+	UFUNCTION(meta = (AICallable), Category = "Edit")
+	static void RemoveSetParameterEntry(const FNiagaraExt_StackItemReference& ModuleRef, FName ParameterName);
+
+	/**
 	 * Sets the value of a stack module input.
 	 * Updates the value and configuration for a specific module input parameter.
 	 *
