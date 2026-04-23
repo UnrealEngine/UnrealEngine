@@ -61,7 +61,7 @@ namespace UE::Audio::Insights
 
 		static const FText TimelineRulerTooltipText = LOCTEXT("AudioInsightsToolbar_TimelineRuler_TooltipText", "Timeline ruler. Click-drag handle to scrub time. Ctrl+Scroll to zoom. Right-click drag to pan.");
 
-		static const FText SettingsTooltipText = LOCTEXT("AudioInsightsToolbar_Settings_TooltipText", "Settings");
+		static const FText CacheSettingsTooltipText = LOCTEXT("AudioInsightsToolbar_CacheSettings_TooltipText", "Cache Settings");
 
 		constexpr double NudgeStepSeconds = 0.5;
 
@@ -630,7 +630,7 @@ namespace UE::Audio::Insights
 			];
 	}
 
-	TSharedRef<SWidget> FToolbarWidgets::MakeSettingsMenuContent()
+	TSharedRef<SWidget> FToolbarWidgets::MakeCacheSettingsMenuContent()
 	{
 		using namespace ToolbarWidgetsPrivate;
 
@@ -638,7 +638,7 @@ namespace UE::Audio::Insights
 
 		if (IAudioInsightsModule::IsLiveSession())
 		{
-			MenuBuilder.BeginSection("AudioInsightsToolbarSettingActions", CacheSettingsHeaderText);
+			MenuBuilder.BeginSection("AudioInsightsToolbarCacheSettingsActions", CacheSettingsHeaderText);
 			{
 				MenuBuilder.AddMenuEntry(
 					CacheSettingsShowStatsText,
@@ -714,7 +714,7 @@ namespace UE::Audio::Insights
 		return MenuBuilder.MakeWidget();
 	}
 
-	TSharedRef<SWidget> FToolbarWidgets::MakeSettingsButtonWidget()
+	TSharedRef<SWidget> FToolbarWidgets::MakeCacheSettingsButtonWidget()
 	{
 		using namespace ToolbarWidgetsPrivate;
 
@@ -722,7 +722,7 @@ namespace UE::Audio::Insights
 			.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
 			.OnGetMenuContent_Lambda([this]()
 			{
-				return MakeSettingsMenuContent();
+				return MakeCacheSettingsMenuContent();
 			})
 			.OnMenuOpenChanged_Lambda([](bool bIsOpen)
 			{
@@ -737,7 +737,7 @@ namespace UE::Audio::Insights
 			})
 			.MenuPlacement(EMenuPlacement::MenuPlacement_ComboBoxRight)
 			.HasDownArrow(false)
-			.ToolTipText(SettingsTooltipText)
+			.ToolTipText(CacheSettingsTooltipText)
 			.ButtonContent()
 			[
 				SNew(SHorizontalBox)

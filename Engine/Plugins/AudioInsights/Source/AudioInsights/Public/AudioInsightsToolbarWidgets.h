@@ -29,13 +29,13 @@ namespace UE::Audio::Insights
 		TSharedRef<SWidget> MakeCacheNudgeBackButtonWidget();
 		TSharedRef<SWidget> MakeCacheTimelineRulerWidget();
 		TSharedRef<SWidget> MakeCacheNudgeForwardButtonWidget();
-		TSharedRef<SWidget> MakeSettingsButtonWidget();
+		TSharedRef<SWidget> MakeCacheSettingsButtonWidget();
 
 	private:
 		void InitializeDelegates();
 		void DeinitializeDelegates();
 
-		TSharedRef<SWidget> MakeSettingsMenuContent();
+		TSharedRef<SWidget> MakeCacheSettingsMenuContent();
 
 		double GetCurrentRelativeTime() const;
 		void OnAnalysisStarting(const double Timestamp);
