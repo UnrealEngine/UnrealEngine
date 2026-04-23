@@ -8776,6 +8776,24 @@ void UMaterialExpressionStaticSwitchParameter::GatherSubstrateMaterialInfo(FSubs
 	}
 }
 
+/**
+ * Helper function for substrate topology traversal for expressions that need translator specific logic.
+ * Dispatches to the caller-supplied member functions depending on whether we are using the legacy or new translator.
+ */
+template<typename T>
+static FExpressionInput* GetEffectiveInputForSubstrateTopology(T& InExpression,	FSubstrateTranslatorDataInterface& InSubstrateTranslatorData, FExpressionInput* (T::*InLegacyFn)(FMaterialCompiler*), FExpressionInput* (T::*InNewFn)(MIR::FEmitter&))
+{
+	if (FMaterialCompiler* Compiler = InSubstrateTranslatorData.GetCompilerLegacy())
+	{
+		return (InExpression.*InLegacyFn)(Compiler);
+	}
+	else if (MIR::FEmitter* Emitter = InSubstrateTranslatorData.GetCompilerNew())
+	{
+		return (InExpression.*InNewFn)(*Emitter);
+	}
+	return nullptr;
+}
+
 FSubstrateOperator* UMaterialExpressionStaticSwitchParameter::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
 	if (DynamicBranch)
@@ -8784,22 +8802,12 @@ FSubstrateOperator* UMaterialExpressionStaticSwitchParameter::SubstrateGenerateM
 		return nullptr;
 	}
 
-	FExpressionInput* EffectiveInput = nullptr;
-	if (SubstrateTranslatorData.GetCompilerLegacy())
+	FExpressionInput* EffectiveInput = GetEffectiveInputForSubstrateTopology(*this, SubstrateTranslatorData, &ThisClass::GetEffectiveInput, &ThisClass::GetEffectiveInputMIR);
+	if (!EffectiveInput || !EffectiveInput->Expression)
 	{
-		EffectiveInput = GetEffectiveInput(SubstrateTranslatorData.GetCompilerLegacy());
+		return nullptr;
 	}
-	else
-	{
-		check(false);	// SUBSTRATE_TODO: Not implmenented. We need to do a selection of A or B based on static select evaluation.
-		EffectiveInput = &A;
-	}
-
-	if (EffectiveInput && EffectiveInput->Expression)
-	{
-		return EffectiveInput->Expression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, Parent, EffectiveInput->OutputIndex);
-	}
-	return nullptr;
+	return EffectiveInput->Expression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, Parent, EffectiveInput->OutputIndex);
 }
 #endif // WITH_EDITOR
 
@@ -9026,22 +9034,12 @@ void UMaterialExpressionStaticSwitch::GatherSubstrateMaterialInfo(FSubstrateMate
 
 FSubstrateOperator* UMaterialExpressionStaticSwitch::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FExpressionInput* EffectiveInput = nullptr;
-	if (SubstrateTranslatorData.GetCompilerLegacy())
+	FExpressionInput* EffectiveInput = GetEffectiveInputForSubstrateTopology(*this, SubstrateTranslatorData, &ThisClass::GetEffectiveInput, &ThisClass::GetEffectiveInputMIR);
+	if (!EffectiveInput || !EffectiveInput->Expression)
 	{
-		EffectiveInput = GetEffectiveInput(SubstrateTranslatorData.GetCompilerLegacy());
+		return nullptr;
 	}
-	else
-	{
-		check(false);	// SUBSTRATE_TODO: Not implmenented. We need to do a selection of A or B based on static select evaluation.
-		EffectiveInput = &A;
-	}
-
-	if (EffectiveInput && EffectiveInput->Expression)
-	{
-		return EffectiveInput->Expression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, Parent, EffectiveInput->OutputIndex);
-	}
-	return nullptr;
+	return EffectiveInput->Expression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, Parent, EffectiveInput->OutputIndex);
 }
 #endif
 
@@ -9212,29 +9210,12 @@ void UMaterialExpressionQualitySwitch::GatherSubstrateMaterialInfo(FSubstrateMat
 
 FSubstrateOperator* UMaterialExpressionQualitySwitch::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FExpressionInput DefaultTraced = Default.GetTracedInput();
-	if (!DefaultTraced.Expression)
+	FExpressionInput* EffectiveInput = GetEffectiveInputForSubstrateTopology(*this, SubstrateTranslatorData, &ThisClass::GetEffectiveInput, &ThisClass::GetEffectiveInputMIR);
+	if (!EffectiveInput || !EffectiveInput->Expression)
 	{
-		SubstrateTranslatorData.Errorf(TEXT("Quality switch missing default input"));
 		return nullptr;
 	}
-
-	FExpressionInput* EffectiveInput = nullptr;
-	if (SubstrateTranslatorData.GetCompilerLegacy())
-	{
-		EffectiveInput = GetEffectiveInput(SubstrateTranslatorData.GetCompilerLegacy());
-	}
-	else
-	{
-		check(false);	// SUBSTRATE_TODO: Not implmenented. We need to do a selection of A or B based on static select evaluation.
-		EffectiveInput = &Default;
-	}
-
-	if (EffectiveInput && EffectiveInput->Expression)
-	{
-		return EffectiveInput->Expression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, Parent, EffectiveInput->OutputIndex);
-	}
-	return nullptr;
+	return EffectiveInput->Expression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, Parent, EffectiveInput->OutputIndex);
 }
 #endif // WITH_EDITOR
 
@@ -9991,29 +9972,12 @@ void UMaterialExpressionShadingPathSwitch::GatherSubstrateMaterialInfo(FSubstrat
 
 FSubstrateOperator* UMaterialExpressionShadingPathSwitch::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FExpressionInput DefaultTraced = Default.GetTracedInput();
-	if (!DefaultTraced.Expression)
+	FExpressionInput* EffectiveInput = GetEffectiveInputForSubstrateTopology(*this, SubstrateTranslatorData, &ThisClass::GetEffectiveInput, &ThisClass::GetEffectiveInputMIR);
+	if (!EffectiveInput || !EffectiveInput->Expression)
 	{
-		SubstrateTranslatorData.Errorf(TEXT("Shading path switch missing default input"));
 		return nullptr;
 	}
-
-	FExpressionInput* EffectiveInput = nullptr;
-	if (SubstrateTranslatorData.GetCompilerLegacy())
-	{
-		EffectiveInput = GetEffectiveInput(SubstrateTranslatorData.GetCompilerLegacy());
-	}
-	else
-	{
-		check(false);	// SUBSTRATE_TODO: Not implmenented. We need to do a selection of A or B based on static select evaluation.
-		EffectiveInput = &Default;
-	}
-
-	if (EffectiveInput && EffectiveInput->Expression)
-	{
-		return EffectiveInput->Expression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, Parent, EffectiveInput->OutputIndex);
-	}
-	return nullptr;
+	return EffectiveInput->Expression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, Parent, EffectiveInput->OutputIndex);
 }
 #endif // WITH_EDITOR
 

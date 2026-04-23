@@ -49,5 +49,6 @@ public:
 protected:
 	ERHIShadingPath::Type GetShadingPathToCompile(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel);
 	FExpressionInput* GetEffectiveInput(class FMaterialCompiler* Compiler);
+	FExpressionInput* GetEffectiveInputMIR(MIR::FEmitter& Emitter);
 #endif
 };

@@ -43,5 +43,6 @@ public:
 #if WITH_EDITOR
 protected:
 	FExpressionInput* GetEffectiveInput(class FMaterialCompiler* Compiler);
+	FExpressionInput* GetEffectiveInputMIR(MIR::FEmitter& Emitter);
 #endif
 };

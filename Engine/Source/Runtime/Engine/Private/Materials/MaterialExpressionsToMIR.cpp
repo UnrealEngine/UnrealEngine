@@ -720,6 +720,18 @@ void UMaterialExpressionStaticSwitch::Build(MIR::FEmitter& Em)
 	Em.Output(0, Em.Input(bCondition ? &A : &B));
 }
 
+FExpressionInput* UMaterialExpressionStaticSwitch::GetEffectiveInputMIR(MIR::FEmitter& Em)
+{
+	const bool bValue = Em.ToConstantBool(Em.InputDefaultBool(&Value, DefaultValue));
+
+	if (Em.IsInvalid())
+	{
+		return nullptr;
+	}
+
+	return bValue ? &A : &B;
+}
+
 void UMaterialExpressionStaticSwitchParameter::Build(MIR::FEmitter& Em)
 {
 	MaterialToMIR::CheckInputIsConnected(Em, A, TEXT("A"));
@@ -740,6 +752,22 @@ void UMaterialExpressionStaticSwitchParameter::Build(MIR::FEmitter& Em)
 	}
 
 	Em.Output(0, Result);
+}
+
+FExpressionInput* UMaterialExpressionStaticSwitchParameter::GetEffectiveInputMIR(MIR::FEmitter& Em)
+{
+	MaterialToMIR::CheckInputIsConnected(Em, A, TEXT("A"));
+	MaterialToMIR::CheckInputIsConnected(Em, B, TEXT("B"));
+	
+	const MIR::FValueRef Condition = BuildBoolParameterValue(Em, this);
+	const bool bValue = Em.ToConstantBool(Condition);
+
+	if (Em.IsInvalid())
+	{
+		return nullptr;
+	}
+
+	return bValue ? &A : &B;
 }
 
 void UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::Build(MIR::FEmitter& Em)
@@ -810,6 +838,23 @@ void UMaterialExpressionQualitySwitch::Build(MIR::FEmitter& Em)
 	}
 }
 
+FExpressionInput* UMaterialExpressionQualitySwitch::GetEffectiveInputMIR(MIR::FEmitter& Em)
+{
+	FExpressionInput* EffectiveInput = nullptr;
+
+	const EMaterialQualityLevel::Type QualityLevel = Em.GetQualityLevel();
+	if (QualityLevel < EMaterialQualityLevel::Num)
+	{
+		EffectiveInput = Inputs[QualityLevel].GetTracedInput().Expression ? &Inputs[QualityLevel] : nullptr;
+	}
+	if (EffectiveInput == nullptr)
+	{
+		EffectiveInput = &Default;
+	}
+
+	return EffectiveInput;
+}
+
 void UMaterialExpressionRequiredSamplersSwitch::Build(MIR::FEmitter& Em)
 {
 	const EShaderPlatform ShaderPlatform = Em.GetShaderPlatform();
@@ -852,6 +897,12 @@ void UMaterialExpressionShadingPathSwitch::Build(MIR::FEmitter& Em)
 		MaterialToMIR::CheckInputIsConnected(Em, Default, TEXT("Default"));
 	}
 	Em.Output(0, Result);
+}
+
+FExpressionInput* UMaterialExpressionShadingPathSwitch::GetEffectiveInputMIR(MIR::FEmitter& Em)
+{
+	const ERHIShadingPath::Type ShadingPath = GetShadingPathToCompile(Em.GetShaderPlatform(), Em.GetFeatureLevel());
+	return Inputs[ShadingPath].GetTracedInput().Expression ? &Inputs[ShadingPath] : &Default;
 }
 
 void UMaterialExpressionVirtualTextureFeatureSwitch::Build(MIR::FEmitter& Em)
