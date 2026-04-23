@@ -47,6 +47,10 @@
 		{
 			"Name": "MediaPlayerEditor",
 			"Enabled": true
+		},
+		{
+			"Name": "MediaProfile",
+			"Enabled": true
 		}
 	],
 	"DocsURL": "",

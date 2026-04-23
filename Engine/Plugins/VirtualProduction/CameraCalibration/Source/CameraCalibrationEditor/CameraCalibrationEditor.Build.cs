@@ -35,6 +35,7 @@ namespace UnrealBuildTool.Rules
 					"JsonUtilities",
 					"LensComponent",
 					"MediaAssets",
+					"MediaProfile",
 					"MediaFrameworkUtilities",
 					"OpenCV",
 					"OpenCVHelper",

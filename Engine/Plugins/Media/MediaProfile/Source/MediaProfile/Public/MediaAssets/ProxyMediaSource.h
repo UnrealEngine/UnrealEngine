@@ -8,10 +8,10 @@
 
 
 /**
- * A media source that reditect to another media source.
+ * A media source that redirects to another media source.
  */
 UCLASS(BlueprintType)
-class MEDIAFRAMEWORKUTILITIES_API UProxyMediaSource
+class MEDIAPROFILE_API UProxyMediaSource
 	: public UMediaSource
 {
 	GENERATED_BODY()

@@ -21,6 +21,7 @@ public class MetaHumanLocalLiveLinkSource : ModuleRules
 			"MediaUtils",
 			"MediaAssets",
 			"MediaFrameworkUtilities",
+			"MediaProfile",
 			"SlateCore",
 			"Slate",
 			"InputCore",

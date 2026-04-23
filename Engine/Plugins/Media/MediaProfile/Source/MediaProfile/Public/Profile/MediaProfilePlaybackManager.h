@@ -30,7 +30,7 @@ namespace MediaProfilePlaybackManager
 
 /** Manages playback of media items within a media profile */
 UCLASS()
-class MEDIAFRAMEWORKUTILITIES_API UMediaProfilePlaybackManager : public UObject
+class MEDIAPROFILE_API UMediaProfilePlaybackManager : public UObject
 {
 	GENERATED_BODY()
 
