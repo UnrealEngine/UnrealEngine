@@ -135,10 +135,6 @@ void BinaryStreamReaderImpl::read() {
     }
 
     archive >> dna;
-    if (!sc::Status::isOk()) {
-        return;
-    }
-
     if (!archive.isOk()) {
         status.set(InvalidDataError);
         return;

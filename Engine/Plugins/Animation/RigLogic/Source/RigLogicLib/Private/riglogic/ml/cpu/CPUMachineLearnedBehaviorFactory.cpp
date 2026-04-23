@@ -543,9 +543,7 @@ MachineLearnedBehaviorEvaluator::Pointer Factory::create(const Configuration& co
         // Remove empty sets and remap cross-set dependency indices.
         Vector<std::uint16_t> deletedOperationSets{memRes};
         if (mlOperationSetCount > 0u) {
-            for (std::uint16_t opSetIdx = static_cast<std::uint16_t>(mlOperationSetCount - 1);
-                 opSetIdx != static_cast<std::uint16_t>(-1);
-                 --opSetIdx) {
+            for (std::uint16_t opSetIdx = mlOperationSetCount; opSetIdx-- > 0u; ) {
                 if (mlTypeOpSets[opSetIdx].empty()) {
                     mlTypeOpSets.erase(extd::advanced(mlTypeOpSets.begin(), opSetIdx));
                     bufferSizes[mlTypeIndex].erase(extd::advanced(bufferSizes[mlTypeIndex].begin(), opSetIdx));

@@ -33,6 +33,7 @@ private:
                                                             std::uint32_t,
                                                             terse::Endianness::Network>;
     friend Archive<FilteredBinaryInputArchive>;
+    friend BaseArchive;
 
 public:
     FilteredBinaryInputArchive(BoundedIOStream* stream_,
@@ -89,6 +90,8 @@ private:
     void process(RawJointBehaviorMetadata& dest);
     void process(RawTwistSwingBehavior& dest);
     void process(RawMachineLearnedBehaviorExt& dest);
+
+    std::size_t boundSize(std::size_t size);
 
     void process(DNA& dest);
     void removeUnreferencedBlendShapes(DNA& dest);

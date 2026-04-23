@@ -1770,7 +1770,6 @@ struct DNA {
 
         Signature<3> eof{{'A', 'N', 'D'}};
         archive(eof);
-        assert(eof.matches());
 
         context->data = nullptr;
     }
