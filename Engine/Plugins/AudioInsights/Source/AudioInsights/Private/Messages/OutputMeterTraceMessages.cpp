@@ -9,6 +9,7 @@ namespace UE::Audio::Insights
 	namespace OutputMeterMessageNames
 	{
 		const FName MainSubmixLoaded = "OutputMeterMainSubmixLoaded";
+		const FName MainSubmixAlivePing = "OutputMeterMainSubmixAlivePing";
 		const FName TruePeak = "OutputMeterTruePeak";
 		const FName LKFSValues = "OutputMeterLKFSValues";
 	};
@@ -54,6 +55,42 @@ namespace UE::Audio::Insights
 					.Field("DeviceId",    Msg.DeviceId)
 					.Field("SubmixId",    Msg.SubmixId)
 					.Field("Timestamp",   TimestampCycles)
+					.End();
+			}
+		};
+	}
+
+	// FOutputMeterMainSubmixAlivePingMessage
+	FOutputMeterMainSubmixAlivePingMessage::FOutputMeterMainSubmixAlivePingMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
+		: FOutputMeterMainSubmixLoadedMessage(InContext)
+	{
+	}
+
+	uint32 FOutputMeterMainSubmixAlivePingMessage::GetSizeOf() const
+	{
+		// Returning fixed size of the struct (no dynamically sized members in it)
+		return sizeof(FOutputMeterMainSubmixAlivePingMessage);
+	}
+
+	FCacheWriteHandler FOutputMeterMainSubmixAlivePingMessage::GetCacheWriteHandler() const
+	{
+		return {
+			[](UE::Trace::FTraceWriter& Writer) -> uint32
+			{
+				return Writer.DeclareEvent(ANSITEXTVIEW("Audio"), ANSITEXTVIEW("MainSubmixAlivePing"))
+					.Field(ANSITEXTVIEW("DeviceId"),  UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("SubmixId"),  UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("Timestamp"), UE::Trace::ETraceWriterFieldType::Uint64)
+					.End();
+			},
+			[](UE::Trace::FTraceWriter& Writer, uint32 EventId, const IAudioCachedMessage& BaseMsg, uint64 TimestampCycles)
+			{
+				const FOutputMeterMainSubmixAlivePingMessage& Msg = static_cast<const FOutputMeterMainSubmixAlivePingMessage&>(BaseMsg);
+
+				Writer.WriteEvent(EventId)
+					.Field("DeviceId",  Msg.DeviceId)
+					.Field("SubmixId",  Msg.SubmixId)
+					.Field("Timestamp", TimestampCycles)
 					.End();
 			}
 		};

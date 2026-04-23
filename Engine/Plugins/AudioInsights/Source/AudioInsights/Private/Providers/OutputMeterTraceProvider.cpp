@@ -30,9 +30,10 @@ namespace UE::Audio::Insights
 
 				UE::Trace::IAnalyzer::FInterfaceBuilder& Builder = Context.InterfaceBuilder;
 				
-				Builder.RouteEvent(RouteId_MainSubmixLoaded, "Audio", "MainSubmixLoaded");
-				Builder.RouteEvent(RouteId_TruePeakMaxValue, "Audio", "MainSubmixTruePeakMaxValue");
-				Builder.RouteEvent(RouteId_LKFSValues,       "Audio", "MainSubmixLKFSValues");
+				Builder.RouteEvent(RouteId_MainSubmixLoaded,    "Audio", "MainSubmixLoaded");
+				Builder.RouteEvent(RouteId_MainSubmixAlivePing, "Audio", "MainSubmixAlivePing");
+				Builder.RouteEvent(RouteId_TruePeakMaxValue,    "Audio", "MainSubmixTruePeakMaxValue");
+				Builder.RouteEvent(RouteId_LKFSValues,          "Audio", "MainSubmixLKFSValues");
 			}
 
 			virtual bool OnHandleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
@@ -46,6 +47,12 @@ namespace UE::Audio::Insights
 					case RouteId_MainSubmixLoaded:
 					{
 						CacheMessage<FOutputMeterMainSubmixLoadedMessage>(Context, Messages.MainSubmixLoadedMessages);
+						break;
+					}
+
+					case RouteId_MainSubmixAlivePing:
+					{
+						CacheMessage<FOutputMeterMainSubmixAlivePingMessage>(Context, Messages.MainSubmixAlivePingMessages);
 						break;
 					}
 
@@ -81,6 +88,7 @@ namespace UE::Audio::Insights
 			enum : uint16
 			{
 				RouteId_MainSubmixLoaded,
+				RouteId_MainSubmixAlivePing,
 				RouteId_TruePeakMaxValue,
 				RouteId_LKFSValues
 			};
@@ -117,6 +125,11 @@ namespace UE::Audio::Insights
 		{
 		});
 
+		ProcessMessageQueue<FOutputMeterMainSubmixAlivePingMessage>(TraceMessages.MainSubmixAlivePingMessages, GetOrCreateEntryFunc,
+		[this](const FOutputMeterMainSubmixAlivePingMessage& Msg, TSharedPtr<FOutputMeterDashboardEntry>* OutEntry)
+		{
+		});
+
 		ProcessMessageQueue<FOutputMeterTruePeakMessage>(TraceMessages.TruePeakMessages, GetOrCreateEntryFunc,
 		[this](const FOutputMeterTruePeakMessage& Msg, TSharedPtr<FOutputMeterDashboardEntry>* OutEntry)
 		{
@@ -148,50 +161,84 @@ namespace UE::Audio::Insights
 	{
 		DeviceDataMap.Empty();
 
-		const FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
-		const ::Audio::FDeviceId FilteredDeviceId = GetFilteredAudioDeviceID();
-
-		auto MatchesDevice = [FilteredDeviceId](const FOutputMeterMessageBase& Msg)
+		// Collect all main submix loaded or alive ping messages registered until this point in time 
+		auto ProcessLoadedOrAlivePingMessage = [this](const FOutputMeterMessageBase& InMsg)
 		{
-			return Msg.DeviceId == FilteredDeviceId;
+			UpdateDeviceEntry(InMsg.DeviceId, InMsg.SubmixId, [&InMsg](TSharedPtr<FOutputMeterDashboardEntry>& Entry)
+			{
+				if (!Entry.IsValid())
+				{
+					Entry = MakeShared<FOutputMeterDashboardEntry>();
+					Entry->DeviceId = InMsg.DeviceId;
+					Entry->SubmixId = InMsg.SubmixId;
+				}
+
+				Entry->Timestamp = InMsg.Timestamp;
+			});
 		};
 
-		// Find closest TruePeak message for the active device at the given time marker
-		if (const FOutputMeterTruePeakMessage* TruePeakMsg = CacheManager.FindClosestMessageByPredicate<FOutputMeterTruePeakMessage>(OutputMeterMessageNames::TruePeak, TimeMarker, MatchesDevice))
+		const FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
+
+		CacheManager.IterateTo<FOutputMeterMainSubmixLoadedMessage>(OutputMeterMessageNames::MainSubmixLoaded, TimeMarker, [&ProcessLoadedOrAlivePingMessage](const FOutputMeterMainSubmixLoadedMessage& InMsg)
 		{
-			UpdateDeviceEntry(TruePeakMsg->DeviceId, TruePeakMsg->SubmixId, [TruePeakMsg](TSharedPtr<FOutputMeterDashboardEntry>& Entry)
+			ProcessLoadedOrAlivePingMessage(InMsg);
+		});
+
+		CacheManager.IterateTo<FOutputMeterMainSubmixAlivePingMessage>(OutputMeterMessageNames::MainSubmixAlivePing, TimeMarker, [&ProcessLoadedOrAlivePingMessage](const FOutputMeterMainSubmixAlivePingMessage& InMsg)
+		{
+			ProcessLoadedOrAlivePingMessage(InMsg);
+		});
+
+		// DeviceDataMap is now populated, resolve the filtered device and populate each submix entry with the closest TruePeak and LKFS values.
+		if (const FDeviceData* DeviceData = FindFilteredDeviceData())
+		{
+			const ::Audio::FDeviceId FilteredDeviceId = GetFilteredAudioDeviceID();
+
+			for (const auto& [SubmixId, DashboardEntry] : *DeviceData)
 			{
-				if (!Entry.IsValid())
+				auto MatchesDeviceIdAndSubmix = [FilteredDeviceId, InSubmixId = SubmixId](const FOutputMeterMessageBase& InMsg)
 				{
-					Entry = MakeShared<FOutputMeterDashboardEntry>();
-					Entry->DeviceId = TruePeakMsg->DeviceId;
-					Entry->SubmixId = TruePeakMsg->SubmixId;
+					return InMsg.DeviceId == FilteredDeviceId && InMsg.SubmixId == InSubmixId;
+				};
+
+				// Find closest TruePeak message for this submix at the given time marker
+				if (const FOutputMeterTruePeakMessage* TruePeakMsg = CacheManager.FindClosestMessageByPredicate<FOutputMeterTruePeakMessage>(OutputMeterMessageNames::TruePeak, TimeMarker, MatchesDeviceIdAndSubmix))
+				{
+					UpdateDeviceEntry(TruePeakMsg->DeviceId, TruePeakMsg->SubmixId, [TruePeakMsg](TSharedPtr<FOutputMeterDashboardEntry>& Entry)
+					{
+						if (!Entry.IsValid())
+						{
+							Entry = MakeShared<FOutputMeterDashboardEntry>();
+							Entry->DeviceId = TruePeakMsg->DeviceId;
+							Entry->SubmixId = TruePeakMsg->SubmixId;
+						}
+
+						Entry->Timestamp          = TruePeakMsg->Timestamp;
+						Entry->TruePeakMaxValueDb = TruePeakMsg->TruePeakMaxValueDb;
+					});
 				}
 
-				Entry->Timestamp          = TruePeakMsg->Timestamp;
-				Entry->TruePeakMaxValueDb = TruePeakMsg->TruePeakMaxValueDb;
-			});
-		}
-
-		// Find closest LKFS message for the active device at the given time marker
-		if (const FOutputMeterLKFSValuesMessage* LKFSMsg = CacheManager.FindClosestMessageByPredicate<FOutputMeterLKFSValuesMessage>(OutputMeterMessageNames::LKFSValues, TimeMarker, MatchesDevice))
-		{
-			UpdateDeviceEntry(LKFSMsg->DeviceId, LKFSMsg->SubmixId, [LKFSMsg](TSharedPtr<FOutputMeterDashboardEntry>& Entry)
-			{
-				if (!Entry.IsValid())
+				// Find closest LKFS message for this submix at the given time marker
+				if (const FOutputMeterLKFSValuesMessage* LKFSMsg = CacheManager.FindClosestMessageByPredicate<FOutputMeterLKFSValuesMessage>(OutputMeterMessageNames::LKFSValues, TimeMarker, MatchesDeviceIdAndSubmix))
 				{
-					Entry = MakeShared<FOutputMeterDashboardEntry>();
-					Entry->DeviceId = LKFSMsg->DeviceId;
-					Entry->SubmixId = LKFSMsg->SubmixId;
-				}
+					UpdateDeviceEntry(LKFSMsg->DeviceId, LKFSMsg->SubmixId, [LKFSMsg](TSharedPtr<FOutputMeterDashboardEntry>& Entry)
+					{
+						if (!Entry.IsValid())
+						{
+							Entry = MakeShared<FOutputMeterDashboardEntry>();
+							Entry->DeviceId = LKFSMsg->DeviceId;
+							Entry->SubmixId = LKFSMsg->SubmixId;
+						}
 
-				Entry->Timestamp              = LKFSMsg->Timestamp;
-				Entry->LongTermLoudness       = LKFSMsg->LongTermLoudness;
-				Entry->ShortTermLoudness      = LKFSMsg->ShortTermLoudness;
-				Entry->MomentaryLoudness      = LKFSMsg->MomentaryLoudness;
-				Entry->LoudnessRangeLowerBound = LKFSMsg->LoudnessRangeLowerBound;
-				Entry->LoudnessRangeUpperBound = LKFSMsg->LoudnessRangeUpperBound;
-			});
+						Entry->Timestamp               = LKFSMsg->Timestamp;
+						Entry->LongTermLoudness        = LKFSMsg->LongTermLoudness;
+						Entry->ShortTermLoudness       = LKFSMsg->ShortTermLoudness;
+						Entry->MomentaryLoudness       = LKFSMsg->MomentaryLoudness;
+						Entry->LoudnessRangeLowerBound = LKFSMsg->LoudnessRangeLowerBound;
+						Entry->LoudnessRangeUpperBound = LKFSMsg->LoudnessRangeUpperBound;
+					});
+				}
+			}
 		}
 
 		// Call parent method to update LastMessageId
