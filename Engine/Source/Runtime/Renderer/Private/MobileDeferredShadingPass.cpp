@@ -107,16 +107,14 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 	class FEnableScreenSpaceShadowMask  : SHADER_PERMUTATION_BOOL("ENABLE_SHADOWMASKTEXTURE");
 	class FEnableCSM					: SHADER_PERMUTATION_BOOL("ENABLE_MOBILE_CSM");
 	class FShadowQuality				: SHADER_PERMUTATION_RANGE_INT("MOBILE_SHADOW_QUALITY", 1, 3); // not using Quality=0
-	class FSkyShadowing					: SHADER_PERMUTATION_BOOL("APPLY_SKY_SHADOWING");
-
+	
 	using FPermutationDomain = TShaderPermutationDomain<
 		FEnableShadingModelSupport,
 		FEnableClustredLights, 
 		FEnableSkyLight,
 		FEnableScreenSpaceShadowMask,
 		FEnableCSM, 
-		FShadowQuality,
-		FSkyShadowing>;
+		FShadowQuality>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FMobileDirectionalLightShaderParameters, MobileDirectionalLight)
@@ -156,11 +154,6 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 			PermutationVector.Set<FEnableShadingModelSupport>(false);
 		}
 
-		if (!IsMobileDistanceFieldAOEnabled(Platform))
-		{
-			PermutationVector.Set<FSkyShadowing>(false);
-		}
-
 		if (GMobileEnableClusteredDeferredShadingPermutations == 0)
 		{
 			PermutationVector.Set<FEnableClustredLights>(false);
@@ -194,8 +187,7 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 		bool bShadingModelSupport, 
 		bool bDynamicShadows, 
 		bool bSkyLight, 
-		bool bScreenSpaceShadowMask,
-		bool bApplySkyShadowing)
+		bool bScreenSpaceShadowMask)
 	{
 		EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
 		bool bUseClusteredLights = UseClusteredDeferredShading(ShaderPlatform);
@@ -209,7 +201,6 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 		PermutationVector.Set<FEnableScreenSpaceShadowMask>(bScreenSpaceShadowMask);
 		PermutationVector.Set<FEnableCSM>(ShadowQuality > 0);
 		PermutationVector.Set<FShadowQuality>(FMath::Clamp(ShadowQuality, 1, 3));
-		PermutationVector.Set<FSkyShadowing>(bInlineReflectionAndSky && bApplySkyShadowing);
 		return PermutationVector;
 	}
 
@@ -772,8 +763,7 @@ static void RenderDirectionalLight(
 			PassEnableShadingModelSupport & (1 << PassIndex),
 			bDynamicShadows,
 			bEnableSkyLight,
-			bMobileUsesShadowMaskTexture,
-			DynamicBentNormalAOTexture && UseDistanceFieldAO() && IsMobileDistanceFieldAOEnabled(View.GetShaderPlatform())
+			bMobileUsesShadowMaskTexture
 		);
 		FCachedLightMaterial LightMaterial;
 		TShaderRef<FMobileDirectionalLightFunctionPS> PixelShader;
@@ -831,7 +821,13 @@ static int RenderDirectionalLights(
 	bool bClusteredReflection = (View.NumBoxReflectionCaptures + View.NumSphereReflectionCaptures) > 0;
 	bool bSSR = MobileSSRQuality != EMobileSSRQuality::Disabled;
 
-	bool bInlineReflectionAndSky = (NumLights == 1) && !bPrimitivesUseLightingChannels && (Scene.GetMobileDirectionalLightForView(0, View) != nullptr) && !(bPlanarReflection || bClusteredReflection || bSSR);
+	bool bInlineReflectionAndSky = 
+		(NumLights == 1) 
+		&& !bPrimitivesUseLightingChannels 
+		&& (Scene.GetMobileDirectionalLightForView(0, View) != nullptr) 
+		&& !(bPlanarReflection || bClusteredReflection || bSSR)
+		&& !(DynamicBentNormalAOTexture && UseDistanceFieldAO() && IsMobileDistanceFieldAOEnabled(View.GetShaderPlatform()));
+
 	if (!bInlineReflectionAndSky)
 	{
 		RenderReflectionEnvironmentSkyLighting(RHICmdList, Scene, View, MobileSSRQuality, DynamicBentNormalAOTexture);
@@ -1326,7 +1322,6 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 			const bool bClustredReflection = bInlineReflectionAndSky && bHasBoxSphere;
 			const bool bPlanarReflection = false;
 			const bool bEnableSkyLight = bInlineReflectionAndSky && bDynamicSkyLight;
-			const bool bApplySkyShadowing = false;
 			const int32 LightingChannel = 0;
 						
 			FMobileDirectionalLightFunctionPS::FPermutationDomain PermutationVector;
@@ -1336,7 +1331,6 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 			PermutationVector.Set<FMobileDirectionalLightFunctionPS::FEnableScreenSpaceShadowMask>(bMobileUsesShadowMaskTexture);
 			PermutationVector.Set<FMobileDirectionalLightFunctionPS::FEnableCSM>(ShadowQuality > 0);
 			PermutationVector.Set<FMobileDirectionalLightFunctionPS::FShadowQuality>(FMath::Clamp(ShadowQuality, 1, 3));
-			PermutationVector.Set<FMobileDirectionalLightFunctionPS::FSkyShadowing>(bInlineReflectionAndSky && bApplySkyShadowing);
 			FMaterialShaderTypes ShaderTypesToGet;
 			ShaderTypesToGet.AddShaderType<FMobileDirectionalLightFunctionPS>(PermutationVector.ToDimensionValueId());
 
