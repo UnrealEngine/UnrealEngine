@@ -428,6 +428,7 @@ namespace Audio
 		void InitializeMainSubmixLKFSAnalyzer(int32 InSampleRate, int32 InNumChannels);
 
 		void SendMainSubmixLoadedMessage();
+		void SendMainSubmixAlivePingMessage();
 
 		void UpdateAndSendMainSubmixTruePeakMaxValueMessage(const FAlignedFloatBuffer& InMainSubmixAudioBuffer);
 		void UpdateAndSendMainSubmixLKFSValuesMessage(const FAlignedFloatBuffer& InMainSubmixAudioBuffer);

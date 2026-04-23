@@ -11,6 +11,7 @@ namespace UE::Audio::Insights
 	namespace OutputMeterMessageNames
 	{
 		extern const FName MainSubmixLoaded;
+		extern const FName MainSubmixAlivePing;
 		extern const FName TruePeak;
 		extern const FName LKFSValues;
 	};
@@ -32,6 +33,16 @@ namespace UE::Audio::Insights
 		FOutputMeterMainSubmixLoadedMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
 
 		virtual const FName GetMessageName() const override { return OutputMeterMessageNames::MainSubmixLoaded; }
+		virtual uint32 GetSizeOf() const override;
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
+	};
+
+	struct FOutputMeterMainSubmixAlivePingMessage : public FOutputMeterMainSubmixLoadedMessage
+	{
+		FOutputMeterMainSubmixAlivePingMessage() = default;
+		FOutputMeterMainSubmixAlivePingMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
+
+		virtual const FName GetMessageName() const override { return OutputMeterMessageNames::MainSubmixAlivePing; }
 		virtual uint32 GetSizeOf() const override;
 		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 	};
@@ -91,6 +102,7 @@ namespace UE::Audio::Insights
 	class FOutputMeterMessages
 	{
 		TAnalyzerMessageQueue<FOutputMeterMainSubmixLoadedMessage> MainSubmixLoadedMessages;
+		TAnalyzerMessageQueue<FOutputMeterMainSubmixAlivePingMessage> MainSubmixAlivePingMessages;
 		TAnalyzerMessageQueue<FOutputMeterTruePeakMessage> TruePeakMessages;
 		TAnalyzerMessageQueue<FOutputMeterLKFSValuesMessage> LKFSValuesMessages;
 
