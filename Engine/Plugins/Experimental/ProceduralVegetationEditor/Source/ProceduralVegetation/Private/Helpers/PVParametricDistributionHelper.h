@@ -87,6 +87,7 @@ namespace PV::ParametricDistributionHelper
 		const FParametricSettings::FPhyllotaxySettings& PhyllotaxySettings,
 		const FParametricSettings::FAngleSettings& AngleSettings,
 		const FParametricSettings::FScaleSettings& ScaleSettings,
+		const FPVFoliageDistributionVectorSettings& VectorSettings,
 		const int32 RandomSeed,
 		TArray<DistributionHelper::FAttachmentPoint>& OutAttachmentPoints);
 

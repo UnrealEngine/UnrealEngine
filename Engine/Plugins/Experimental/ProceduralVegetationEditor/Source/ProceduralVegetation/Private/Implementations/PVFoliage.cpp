@@ -22,14 +22,15 @@ void FPVFoliage::DistributeFoliageWithHormoneBasedSettings(
 	const FManagedArrayCollection& FoliageCollection,
 	const FHormoneSettings::FDistributionSettings& DistributionSettings,
 	const FHormoneSettings::FScaleSettings& ScaleSettings,
-	const FHormoneSettings::FVectorSettings& VectorSettings,
+	const FHormoneSettings::FAxilSettings& AxilSettings,
 	const FHormoneSettings::FPhyllotaxySettings& PhyllotaxySettings,
+	const FPVFoliageDistributionVectorSettings& VectorSettings,
 	const int32 RandomSeed,
 	const FPVFoliageDistributionConditions& DistributionConditions)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PVFoliage::DistributeFoliageWithHormoneBasedSettings);
 
-	if (!(DistributionSettings.InstanceSpacingRamp && ScaleSettings.ScaleRamp && VectorSettings.AxilAngleRamp))
+	if (!(DistributionSettings.InstanceSpacingRamp && ScaleSettings.ScaleRamp && AxilSettings.AxilAngleRamp))
 	{
 		return;
 	}
@@ -85,8 +86,9 @@ void FPVFoliage::DistributeFoliageWithHormoneBasedSettings(
 		NormalizedPointCaches,
 		DistributionSettings,
 		ScaleSettings,
-		VectorSettings,
+		AxilSettings,
 		PhyllotaxySettings,
+		VectorSettings,
 		RandomStream,
 		AttachmentPoints);
 
@@ -155,6 +157,7 @@ void FPVFoliage::DistributeFoliageWithParametricSettings(
 	const FParametricSettings::FPhyllotaxySettings& PhyllotaxySettings,
 	const FParametricSettings::FAngleSettings& AngleSettings,
 	const FParametricSettings::FScaleSettings& ScaleSettings,
+	const FPVFoliageDistributionVectorSettings& VectorSettings,
 	const int32 RandomSeed,
 	const FPVFoliageDistributionConditions& DistributionConditions)
 {
@@ -198,6 +201,7 @@ void FPVFoliage::DistributeFoliageWithParametricSettings(
 		PhyllotaxySettings,
 		AngleSettings,
 		ScaleSettings,
+		VectorSettings,
 		RandomSeed,
 		AttachmentPoints);
 

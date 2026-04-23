@@ -32,7 +32,7 @@ namespace PV::HormoneDistributionHelper
 			const FPVFloatRamp* ScaleRamp;
 		};
 
-		struct FVectorSettings
+		struct FAxilSettings
 		{
 			const bool OverrideAxilAngle;
 			const float AxilAngle;
@@ -54,12 +54,13 @@ namespace PV::HormoneDistributionHelper
 	}
 	
 	void ComputeHormoneBasedAttachmentPoints(
-		const FManagedArrayCollection& OutCollection,
+		FManagedArrayCollection& OutCollection,
 		const DistributionConditionUtils::FNormalizedPointCaches& NormalizedPointCaches,
 		const FHormoneSettings::FDistributionSettings& DistributionSettings,
 		const FHormoneSettings::FScaleSettings& ScaleSettings,
-		const FHormoneSettings::FVectorSettings& VectorSettings,
+		const FHormoneSettings::FAxilSettings& AxilSettings,
 		const FHormoneSettings::FPhyllotaxySettings& PhyllotaxySettings,
+		const FPVFoliageDistributionVectorSettings& VectorSettings,
 		FRandomStream& RandomStream,
 		TArray<DistributionHelper::FAttachmentPoint>& OutAttachmentPoints);
 }

@@ -155,7 +155,7 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 					.ScaleRamp = &Settings->HormoneBasedSettings.ScaleRamp
 				};
  
-				const FHormoneSettings::FVectorSettings VectorSettings = {
+				const FHormoneSettings::FAxilSettings AxilSettings = {
 					.OverrideAxilAngle = Settings->HormoneBasedSettings.OverrideAxilAngle,
 					.AxilAngle = Settings->HormoneBasedSettings.AxilAngle,
 					.AxilAngleRamp = &Settings->HormoneBasedSettings.AxilAngleRamp,
@@ -178,8 +178,9 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 					FoliageCollection, 
 					DistributionSettings, 
 					ScaleSettings, 
-					VectorSettings,
+					AxilSettings,
 					PhyllotaxySettings,
+					Settings->VectorSettings,
 					Settings->RandomSeed, 
 					Settings->Conditions);
 			}
@@ -237,6 +238,7 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 					PhyllotaxySettings,
 					AngleSettings,
 					ScaleSettings,
+					Settings->VectorSettings,
 					Settings->RandomSeed,
 					Settings->Conditions);
 			}

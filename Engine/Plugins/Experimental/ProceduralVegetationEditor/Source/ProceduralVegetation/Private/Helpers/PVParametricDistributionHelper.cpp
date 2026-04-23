@@ -72,6 +72,7 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 	const FParametricSettings::FPhyllotaxySettings& PhyllotaxySettings,
 	const FParametricSettings::FAngleSettings& AngleSettings,
 	const FParametricSettings::FScaleSettings& ScaleSettings,
+	const FPVFoliageDistributionVectorSettings& VectorSettings,
 	const int32 RandomSeed,
 	TArray<DistributionHelper::FAttachmentPoint>& OutAttachmentPoints)
 {
@@ -179,12 +180,15 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 		}
 		
 		TArray<TArray<FVector3f>> BranchBudDirPerPoint;                                                                                                            
-		BranchBudDirPerPoint.Reserve(BranchPoints.Num());                                                                                                          
-		
-		for (int32 i = 0; i < BranchPoints.Num(); ++i)                                                                                                      
-		{                                                                                                                                                          
-			BranchBudDirPerPoint.Add(PV::AttributesHelper::GetBudDirection(BudDirectionAttribute, BranchPointsAttribute, BranchParentNumberAttribute, PointPositionAttribute, BranchIndex, i));                                                                                                              
+		BranchBudDirPerPoint.Reserve(BranchPoints.Num());
+
+		for (int32 i = 0; i < BranchPoints.Num(); ++i)
+		{
+			BranchBudDirPerPoint.Add(PV::AttributesHelper::GetBudDirection(BudDirectionAttribute, BranchPointsAttribute, BranchParentNumberAttribute, PointPositionAttribute, BranchIndex, i));
 		}
+
+		// TODO: Enable this after fixing BranchGradientNormalized
+		// const FVector2f BranchGradientRange = PV::AttributesHelper::GetBranchGradientRange(PointLengthFromRootAttribute, BranchPointsAttribute, BranchIndex);
 
 #if DO_ENSURE
 		for (int32 i = 0; i < BranchPoints.Num() - 1; ++i)
@@ -283,8 +287,6 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 					PreviousBranchPointIndex,
 					NextBranchPointIndex,
 					PointAlpha);
-				
-				
 			}
 			else // SpacingBasis is Branch
 			{
@@ -365,6 +367,8 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 
 			const FVector3f ApicalDirection = FMath::Lerp(BudDirA.Apical, BudDirB.Apical, PointAlpha);
 			const FVector3f BudDirectionUp = FMath::Lerp(BudDirA.UpVector, BudDirB.UpVector, PointAlpha);
+			const FVector3f BudLightOptimalVector = FMath::Lerp(BudDirA.LightOptimal, BudDirB.LightOptimal, PointAlpha);
+			const FVector3f BudLightSubOptimalVector = FMath::Lerp(BudDirA.LightSubOptimal, BudDirB.LightSubOptimal, PointAlpha);
 
 			float SitePhaseDegrees = 0.0f;
 			if (j > 0)
@@ -412,32 +416,6 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 					UpDirection,
 					NormalDirection);
 
-				if (bIsTipInstance)
-				{
-					const int32 SecondToLastPointIndex = BranchPoints[BranchPoints.Num() - 2];
-					const FVector3f TipPosition = PointPositionAttribute[TipPointIndex];
-					const FVector3f SecondToLastPointPosition = PointPositionAttribute[SecondToLastPointIndex];
-					FVector3f TipTangent = (TipPosition - SecondToLastPointPosition).GetSafeNormal();
-
-					if (TipTangent.IsNearlyZero())
-					{
-						TipTangent = ApicalDirection.GetSafeNormal();
-					}
-
-					const FVector3f OldUp = UpDirection.GetSafeNormal();
-					FQuat4f AlignQuat = FQuat4f::FindBetweenNormals(OldUp, TipTangent);
-
-					UpDirection = TipTangent;
-					NormalDirection = AlignQuat.RotateVector(NormalDirection).GetSafeNormal();
-
-					if (FMath::Abs(FVector3f::DotProduct(UpDirection, NormalDirection)) > 0.999f)
-					{
-						FVector Axis1, Axis2;
-						FVector(UpDirection).FindBestAxisVectors(Axis1, Axis2);
-						NormalDirection = FVector3f(Axis1);
-					}
-				}
-
 				ConditionPicker::FPointConditionSample Sample;
 				Sample.UpAlignment = UpAlignmentNormalized(ApicalDirection);
 				Sample.Tip = Tip(bIsTipInstance);
@@ -454,6 +432,20 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 					Sample.Health = 0.0f;
 					Sample.Scale = 0.0f;
 				}
+				
+				// Update Vector Settings
+				DistributionVectorUtils::FPointVectorData PointVectorData;
+				PointVectorData.ApicalDirection = ApicalDirection;
+				PointVectorData.UpVector = BudDirectionUp;
+				PointVectorData.bIsTip = bIsTipInstance;
+				PointVectorData.LightOptimal = BudLightOptimalVector;
+				PointVectorData.LightSubOptimal = BudLightSubOptimalVector;
+				PointVectorData.BranchGradient = BranchGradient;
+				// TODO: Enable this after fixing BranchGradientNormalized
+				PointVectorData.BranchGradientNormalized = 0;// FMath::GetMappedRangeValueClamped(BranchGradientRange, FVector2f(0.f, 1.f), PointBranchGradient); 
+				PointVectorData.PlantGradient = PlantGradient;
+							
+				DistributionVectorUtils::ApplyVectorSettings(VectorSettings, PointVectorData, GlobalBudIndex, UpDirection, NormalDirection);
 
 				OutAttachmentPoints.Add({
 					.BranchIndex = BranchIndex,
