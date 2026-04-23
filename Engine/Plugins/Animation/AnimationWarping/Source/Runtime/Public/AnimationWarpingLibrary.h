@@ -13,6 +13,14 @@ struct FAnimNode_OffsetRootBone;
 class UCurveFloat;
 class UCurveVector;
 
+USTRUCT(BlueprintType)
+struct FOffsetRootBoneAnimNodeReference : public FAnimNodeReference
+{
+	GENERATED_BODY()
+
+	typedef FAnimNode_OffsetRootBone FInternalNodeType;
+};
+
 // Exposes operations related to Animation Warping
 UCLASS(MinimalAPI, Experimental)
 class UAnimationWarpingLibrary : public UBlueprintFunctionLibrary
@@ -35,6 +43,15 @@ public:
 	/** Helper function to extract the vector value from a curve asset at a given time. To be used inside AnimationBlueprint and assumes AnimBP holds reference to CurveAsset for it to be valid. */
 	UFUNCTION(BlueprintPure, Category = "Animation", meta = (BlueprintThreadSafe))
 	static bool GetVectorValueFromCurve(const UCurveVector* InCurve, float Time, FVector& OutValue);
+
+	/** Get a root bone offset node context from an anim node context */
+	UFUNCTION(BlueprintPure, Category = "Animation|Offset Root Bone", meta = (BlueprintThreadSafe, DisplayName = "Convert to Offset Root Bone node"))
+	static UE_API void ConvertToOffsetRootBoneNodePure(const FAnimNodeReference& Node, FOffsetRootBoneAnimNodeReference& OffsetRootBoneNode, bool& Result);
+
+	/** Apply a delta translation and rotation to the simulated transform inside a offset root bone node. This is useful for moving the
+	 * root bone offset, e.g. when standing on a moving platform */
+	UFUNCTION(BlueprintCallable, Category = "Animation|Offset Root Bone", meta = (BlueprintThreadSafe))
+	static void ApplyDeltaToOffsetRootBone(const FOffsetRootBoneAnimNodeReference& OffsetRootBoneNode, FVector TranslationWorld, FQuat RotationWorld);
 };
 
 #undef UE_API
