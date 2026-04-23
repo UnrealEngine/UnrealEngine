@@ -385,6 +385,7 @@ void UMetaHumanCharacterImportFromDNAProperties::Conform()
 	TNotNull<UMetaHumanCharacterEditorImportTool*> OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorImportTool>();
 	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	
 	TArray<FVector3f> OutVertices;
 	TArray<FVector3f> JointRotations;
 	TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromFile(DNABody.FilePath, EDNADataLayer::All);
@@ -459,12 +460,15 @@ void UMetaHumanCharacterImportFromDNAProperties::Conform()
 
 	if (bIsConforming && (HeadErrorCode == EImportErrorCode::Success || BodyErrorCode == EImportErrorCode::Success))
 	{
-		TUniquePtr<FImportToolStateCommandChange> CommandChange = MakeUnique<FImportToolStateCommandChange>(
+		TUniquePtr<FImportToolDNACommandChange> CommandChange = MakeUnique<FImportToolDNACommandChange>(
+			OwnerTool->GetOriginalFaceDNABuffer(),
+			OwnerTool->GetOriginalBodyDNABuffer(),
 			OwnerTool->GetOriginalFaceState(),
 			OwnerTool->GetOriginalBodyState(),
 			Character,
 			OwnerTool->GetToolManager());
-		// update original state in tool so undo works as expected
+		// update original state and DNA in tool so undo works as expected
+		OwnerTool->UpdateOriginalDNABuffer();
 		OwnerTool->UpdateOriginalState();
 		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("ImportFromDNAConformCommandChangeUndo", "Body conform"));
 		// make sure we clear any errors

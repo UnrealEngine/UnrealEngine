@@ -38,9 +38,6 @@ struct FBodyConformSolveSettings
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pipeline Solve")
 	FString PipelineName;
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pipeline Solve")
-	FString HeadPipelineName;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve")
 	bool bSolvePose = true;
@@ -48,9 +45,6 @@ struct FBodyConformSolveSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve")
 	bool bSymmetricalSolve = false;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve")
-	bool bApplyScaleAlignToTarget = false;
-
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve")
 	bool bEnforceAnatomicalPose = false;
 

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "bodyshapeeditor/BodyJointEstimator.h"
+#include <bodyshapeeditor/BodyShapeEditorTarget.h>
 #include <bodyshapeeditor/BodySolveConfiguration.h>
 #include <carbon/utils/TaskThreadPool.h>
 #include <bodyshapeeditor/BodyMeasurement.h>
@@ -36,21 +37,12 @@ struct Constraint2D
     float weight = 1.0f;
 };
 
-// <projection matrix, list of constraints>
-using ViewportConstraints2D = std::pair<Eigen::Matrix4f, std::vector<Constraint2D>>;
+// <projection matrix, list of constraints> — kept here for callers that #include BodyShapeEditor.h;
+// also declared (unnamespaced) in BodyShapeEditorTarget.h.
+// (Both declarations resolve to the same typedef in TITAN_NAMESPACE.)
 
 template <class T> class Mesh;
 template <class T> class LandmarkConstraints2D;
-
-struct SolveTarget {
-    std::shared_ptr<const Mesh<float>> targetMesh;
-    std::vector<std::pair<int, Eigen::Vector3f>> keypointCorrespondences;
-    std::vector<std::pair<int, Eigen::Vector3f>> jointCorrespondences;
-    std::vector<ViewportConstraints2D> viewportConstraints2D;
-    std::shared_ptr<LandmarkConstraints2D<float>> landmarkConstraints2D;
-
-    bool HasTargetMesh() const { return targetMesh != nullptr; }
-};
 
 class BodyShapeEditor
 {
@@ -142,7 +134,12 @@ public:
                         float,
                         std::vector<Eigen::Transform<float, 3, Eigen::Affine>>) {} );
 
-    void AdaptNeckSeam(State& state, float laplacianWeight, int rings, int iterations);
+    //! AdaptNeckSeam smooths the neck seam via Laplacian relaxation on a ring
+    //! band around the seam loop. See SeamLockSide in BodySolveConfiguration.h
+    //! for the lock-side semantics. Default lockSide = None (seam free, both
+    //! sides relax between outer pins).
+    void AdaptNeckSeam(State& state, float laplacianWeight, int rings, int iterations,
+                       SeamLockSide lockSide = SeamLockSide::None);
 
     CARBON_SUPRESS_MS_WARNING(4324)
     struct FacePlaneResult
@@ -177,11 +174,16 @@ public:
         const Eigen::Matrix<float, 3, -1>& targetVertices,
         const BodySolveConfiguration& options);
 
-    void AlignToTargetMesh(State& state, const SolveTarget& target);
+    /// Fit the rig to a target scan via rigid (R=I) + uniform scale + translation.
+    /// Correspondence sources are auto-selected from what the target carries: face
+    /// landmarks/curves if a Landmarks2D is present, body keypoints if any are set.
+    /// Writes pose_rigid_root.tx/ty/tz and clears pose_rigid_pelvis.r*. No rotation
+    /// is ever applied — rigs and scans are expected to share a canonical orientation.
+    void AlignToTargetMesh(State& state, const BodyShapeEditorTarget& target);
 
     Vector<float> SolveForArbitraryMeshWithICP(
         State& state,
-        const SolveTarget& target,
+        const BodyShapeEditorTarget& target,
         const BodySolveConfiguration& options,
         av::ConstArrayView<float> inJointRotations = {},
         const std::vector<int>& lockedControlIndices = {},
@@ -193,7 +195,7 @@ public:
 
     void SolveFace(
         State& state,
-        const SolveTarget& target,
+        const BodyShapeEditorTarget& target,
         const BodySolveConfiguration& options,
         IterationFunc iterationFunc = [](const Eigen::Matrix<float, 3, -1>&,
                                        const Eigen::Matrix<float, 3, -1>&,
@@ -203,12 +205,9 @@ public:
 
     void RunPipeline(
         State& state,
-        const SolveTarget& target,
+        const BodyShapeEditorTarget& target,
         const BodySolveConfiguration& defaultConfig,
         const std::vector<SolveStep>& steps,
-        const std::map<std::string, BodySolveConfiguration>& configPresets,
-        const std::map<std::string, VertexWeights<float>>& maskPresets,
-        const std::map<std::string, std::vector<int>>& controlGroups,
         IterationFunc iterationFunc = [](const Eigen::Matrix<float, 3, -1>&,
                                         const Eigen::Matrix<float, 3, -1>&, int, float,
                                         std::vector<Eigen::Transform<float, 3, Eigen::Affine>>) {},
@@ -216,7 +215,7 @@ public:
 
     void RefineVertices(
         State& state,
-        const SolveTarget& target,
+        const BodyShapeEditorTarget& target,
         const BodySolveConfiguration& solveConfig);
 
     void SetNeutralJointRotations(State& state, av::ConstArrayView<float> inJointRotations);
@@ -277,6 +276,12 @@ public:
 
     //! Get a specific part weight by name, returns nullptr if not found
     const VertexWeights<float>* GetPartWeight(const std::string& name) const;
+
+    //! Set the body-blend mask (alpha=1 pure body, alpha=0 pure face, soft ramp
+    //! across the neck seam). Used by AdaptNeckSeam to define pinned boundary
+    //! values outside the ring band. Indexed against combined-mesh vertices.
+    void SetBodyBlendMask(const VertexWeights<float>& mask);
+    const VertexWeights<float>* GetBodyBlendMask() const;
 
     //! Get the list of default keypoints
     const std::vector<Keypoint>& GetKeypoints() const;
@@ -361,6 +366,11 @@ public:
 
     float GetPoseBlend() const;
     void SetPoseBlend(float blend);
+
+    //! Scales the BodySeamDelta contribution at evaluation time. Not serialized
+    //! (always defaults to 1.0 on load, like PoseBlend). Clamped to [0,1].
+    float GetSeamBlend() const;
+    void SetSeamBlend(float blend);
 
 public:
     State(State&&) = delete;
