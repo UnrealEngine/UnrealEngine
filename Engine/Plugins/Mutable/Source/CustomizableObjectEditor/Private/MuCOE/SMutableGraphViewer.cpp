@@ -68,6 +68,8 @@
 #include "MuT/NodeModifierMeshTransformInMesh.h"
 #include "MuT/NodeModifierMeshTransformWithBone.h"
 #include "MuT/NodeScalarArithmeticOperation.h"
+#include "MuT/NodeSkeletalMeshMerge.h"
+#include "MuT/NodeSkeletalMeshModify.h"
 #include "MuT/NodeSkeletalMeshNew.h"
 #include "Widgets/MutableExpanderArrow.h"
 
@@ -201,6 +203,7 @@ static const char* MutableNodeNames[] =
 	"SkeletalMesh",
 	"SkeletalMeshNew",
 	"SkeletalMeshMerge",
+	"SkeletalMeshModify",
 	"SkeletalMeshParameter",
 
 	"Component",
@@ -590,10 +593,29 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshNew::GetStaticType())
 	{
-		UE::Mutable::Private::NodeSkeletalMeshNew* SkeletalMeshVar = StaticCast<UE::Mutable::Private::NodeSkeletalMeshNew*>(ParentNode);
-		for (int32 LODIndex = 0; LODIndex < SkeletalMeshVar->LODs.Num(); LODIndex++)
+		UE::Mutable::Private::NodeSkeletalMeshNew* SkeletalMeshNew = StaticCast<UE::Mutable::Private::NodeSkeletalMeshNew*>(ParentNode);
+		for (int32 LODIndex = 0; LODIndex < SkeletalMeshNew->LODs.Num(); LODIndex++)
 		{
-			AddChildFunc(SkeletalMeshVar->LODs[LODIndex].get(), FString::Printf(TEXT("LOD [%d]"), LODIndex));
+			AddChildFunc(SkeletalMeshNew->LODs[LODIndex].get(), FString::Printf(TEXT("LOD [%d]"), LODIndex));
+		}
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshMerge::GetStaticType())
+	{
+		UE::Mutable::Private::NodeSkeletalMeshMerge* NodeSkeletalMeshMerge = StaticCast<UE::Mutable::Private::NodeSkeletalMeshMerge*>(ParentNode);
+		AddChildFunc(NodeSkeletalMeshMerge->BaseSkeletalMesh.get(), FString::Printf(TEXT("BASE ")));
+		AddChildFunc(NodeSkeletalMeshMerge->ToAddSkeletalMesh.get(), FString::Printf(TEXT("TO ADD ")));
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshModify::GetStaticType())
+	{
+		UE::Mutable::Private::NodeSkeletalMeshModify* NodeSkeletalMeshModify = StaticCast<UE::Mutable::Private::NodeSkeletalMeshModify*>(ParentNode);
+		
+		AddChildFunc(NodeSkeletalMeshModify->SkeletalMesh.get(), FString::Printf(TEXT("BASE ")));
+		
+		for (TTuple<FName, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial>> SlotMaterial : NodeSkeletalMeshModify->SlotMaterials)
+		{
+			AddChildFunc(SlotMaterial.Value.get(), FString::Printf(TEXT("Slot [%s]"), *SlotMaterial.Key.ToString()));
 		}
 	}
 	
