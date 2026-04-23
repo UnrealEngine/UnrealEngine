@@ -121,5 +121,11 @@ template<class T>
 	return GetTypeHash((uint8)Enum.GetValue());
 }
 
+// Converts an enumerator value to the same value in its underlying type.
+template <UE::CUnscopedEnum Enum>
+[[nodiscard]] UE_NODEBUG constexpr auto EnumToUnderlyingType(TEnumAsByte<Enum> E)
+{
+	return (__underlying_type(Enum))E.GetValue();
+}
 
 template<class T> struct TIsPODType<TEnumAsByte<T>> { enum { Value = true }; };

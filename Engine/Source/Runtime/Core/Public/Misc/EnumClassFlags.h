@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/Enum.h"
 #include "HAL/Platform.h"
 
 // Defines all bitwise operators for enum classes so it can be (mostly) used as a regular flags enum
@@ -26,14 +27,14 @@
 	friend constexpr bool  operator! (Enum  E); \
 	friend constexpr Enum  operator~ (Enum  E);
 
-template<typename Enum>
+template <UE::CEnum Enum>
 UE_REWRITE constexpr bool EnumHasAllFlags(Enum Flags, Enum Contains)
 {
 	using UnderlyingType = __underlying_type(Enum);
 	return ((UnderlyingType)Flags & (UnderlyingType)Contains) == (UnderlyingType)Contains;
 }
 
-template<typename Enum>
+template <UE::CEnum Enum>
 UE_REWRITE constexpr bool EnumHasAnyFlags(Enum Flags, Enum Contains)
 {
 	using UnderlyingType = __underlying_type(Enum);
@@ -53,7 +54,7 @@ UE_REWRITE constexpr bool EnumHasAnyFlags(Enum Flags, Enum Contains)
  * @return true if Flags consists of only the flags specified by Contains. false otherwise.
  * @note   Returns true if Flags is empty.
  */
-template <typename Enum>
+template <UE::CEnum Enum>
 UE_REWRITE constexpr bool EnumOnlyContainsFlags(Enum Flags, Enum Contains)
 {
 	return EnumHasAllFlags(Contains, Flags);
@@ -67,7 +68,7 @@ UE_REWRITE constexpr bool EnumOnlyContainsFlags(Enum Flags, Enum Contains)
  *
  * @return true if Flags has only one flag set. false otherwise.
  */
-template <typename Enum>
+template <UE::CEnum Enum>
 UE_REWRITE constexpr bool EnumHasOneFlag(Enum Flags)
 {
 	using UnderlyingType = __underlying_type(Enum);
@@ -82,28 +83,28 @@ UE_REWRITE constexpr bool EnumHasOneFlag(Enum Flags)
  *
  * @return true if Flags has one and only one of the flags in OneOfFlags set. false otherwise.
  */
-template <typename Enum>
+template <UE::CEnum Enum>
 UE_REWRITE constexpr bool EnumHasAnyOneFlag(Enum Flags, Enum OneOfFlags)
 {
 	using UnderlyingType = __underlying_type(Enum);
 	return EnumHasOneFlag((Enum)((UnderlyingType)Flags & (UnderlyingType)OneOfFlags));
 }
 
-template<typename Enum>
+template <UE::CEnum Enum>
 UE_REWRITE constexpr void EnumAddFlags(Enum& Flags, Enum FlagsToAdd)
 {
 	using UnderlyingType = __underlying_type(Enum);
 	Flags = (Enum)((UnderlyingType)Flags | (UnderlyingType)FlagsToAdd);
 }
 
-template<typename Enum>
+template <UE::CEnum Enum>
 UE_REWRITE constexpr void EnumRemoveFlags(Enum& Flags, Enum FlagsToRemove)
 {
 	using UnderlyingType = __underlying_type(Enum);
 	Flags = (Enum)((UnderlyingType)Flags & ~(UnderlyingType)FlagsToRemove);
 }
 
-template <typename Enum>
+template <UE::CEnum Enum>
 UE_REWRITE constexpr Enum EnumLowestSetFlag(Enum Flags)
 {
 	using UnderlyingType = __underlying_type(Enum);
@@ -117,14 +118,14 @@ UE_REWRITE constexpr Enum EnumLowestSetFlag(Enum Flags)
 #endif
 }
 
-template <typename Enum>
+template <UE::CEnum Enum>
 UE_REWRITE constexpr Enum EnumRemoveLowestSetFlag(Enum Flags)
 {
 	using UnderlyingType = __underlying_type(Enum);
 	return (Enum)((UnderlyingType)Flags & ((UnderlyingType)Flags - 1));
 }
 
-template <typename Enum>
+template <UE::CEnum Enum>
 UE_NODEBUG constexpr int EnumNumSetFlags(Enum Flags)
 {
 	using UnderlyingType = __underlying_type(Enum);
@@ -140,8 +141,8 @@ UE_NODEBUG constexpr int EnumNumSetFlags(Enum Flags)
 }
 
 // Converts an enumerator value to the same value in its underlying type.
-template <typename Enum>
-UE_NODEBUG constexpr auto EnumToUnderlyingType(Enum E)
+template <UE::CEnum Enum>
+[[nodiscard]] UE_NODEBUG constexpr auto EnumToUnderlyingType(Enum E)
 {
 	return (__underlying_type(Enum))E;
 }
