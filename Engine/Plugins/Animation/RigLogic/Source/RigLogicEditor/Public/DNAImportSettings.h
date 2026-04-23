@@ -12,13 +12,17 @@
  * Allows teams to configure default MaxLOD and MinLOD per-platform values
  * that will be applied to every newly imported DNA asset.
  */
-UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, defaultconfig, meta=(DisplayName="RigLogic DNA Import"))
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, defaultconfig, meta=(DisplayName="RigLogic"))
 class UDNAImportSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
 	RIGLOGICEDITOR_API UDNAImportSettings();
+
+	virtual FName GetContainerName() const override { return "Project"; }
+	virtual FName GetCategoryName() const override { return "Plugins"; }
+	virtual FName GetSectionName() const override { return "RigLogic"; }
 
 	/**
 	 * Default LOD configuration applied to every newly imported DNA asset.
