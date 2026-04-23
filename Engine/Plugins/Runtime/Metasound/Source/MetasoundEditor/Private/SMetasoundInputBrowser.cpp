@@ -976,7 +976,8 @@ namespace Metasound::Editor
 
 	void SMetasoundInputBrowser::SubscribeToBuilder(FMetaSoundFrontendDocumentBuilder& Builder, const TSharedRef<FInputBrowserRow>& InRow)
 	{
-		if (SubscribedBuilders.Contains(&Builder))
+		FObjectKey AssetKey(InRow->Asset.Get());
+		if (SubscribedBuilders.Contains(AssetKey))
 		{
 			return;
 		}
@@ -999,7 +1000,7 @@ namespace Metasound::Editor
 				}
 			});
 
-		SubscribedBuilders.Add(&Builder, Handle);
+		SubscribedBuilders.Add(AssetKey, Handle);
 	}
 
 	void SMetasoundInputBrowser::ScanAndSubscribeBuilders()
@@ -1031,11 +1032,22 @@ namespace Metasound::Editor
 
 	void SMetasoundInputBrowser::UnsubscribeAllBuilders()
 	{
-		for (auto& [Builder, Handle] : SubscribedBuilders)
+		using namespace Metasound::Frontend;
+
+		IDocumentBuilderRegistry& Registry = IDocumentBuilderRegistry::GetChecked();
+
+		for (TPair<FObjectKey, FDelegateHandle>& Pair : SubscribedBuilders)
 		{
+			UObject* Asset = Pair.Key.ResolveObjectPtr();
+			if (!Asset)
+			{
+				continue;
+			}
+
+			FMetaSoundFrontendDocumentBuilder* Builder = Registry.FindBuilder(TScriptInterface<IMetaSoundDocumentInterface>(Asset));
 			if (Builder)
 			{
-				Builder->GetDocumentDelegates().InterfaceDelegates.OnInputDefaultChanged.Remove(Handle);
+				Builder->GetDocumentDelegates().InterfaceDelegates.OnInputDefaultChanged.Remove(Pair.Value);
 			}
 		}
 		SubscribedBuilders.Empty();

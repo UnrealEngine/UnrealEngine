@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MetasoundFrontendLiteral.h"
+#include "UObject/ObjectKey.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
@@ -147,8 +148,9 @@ namespace Metasound::Editor
 		bool bHasExplicitPins = false; // When false, all columns are shown
 		TArray<TSharedPtr<FInputBrowserColumnDef>> FilteredPinListItems;
 
-		// Builders we've subscribed to, mapped to delegate handles for cleanup
-		TMap<FMetaSoundFrontendDocumentBuilder*, FDelegateHandle> SubscribedBuilders;
+		// Assets whose builders we've subscribed to, mapped to delegate handles for cleanup.
+		// Keyed on FObjectKey (not builder pointer) so we don't hold raw pointers that could dangle.
+		TMap<FObjectKey, FDelegateHandle> SubscribedBuilders;
 		FDelegateHandle PostUndoRedoHandle;
 
 		// Widgets
