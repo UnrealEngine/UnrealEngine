@@ -2,10 +2,9 @@
 
 #pragma once
 
-#include "Containers/Map.h"
-#include "HAL/Platform.h"
+#include "NodeSkeletalMeshObject.h"
+
 #include "MuR/Ptr.h"
-#include "MuT/NodeRange.h"
 #include "MuT/NodeSkeletalMesh.h"
 
 #define UE_API MUTABLETOOLS_API
@@ -13,20 +12,17 @@
 
 namespace UE::Mutable::Private
 {
-	class NodeSkeletalMeshParameter : public NodeSkeletalMesh
+	class NodeSkeletalMeshObjectConvert : public NodeSkeletalMeshObject
 	{
 	public:
-		FString Name;
-
-		FString UID;
-
-		TArray<Ptr<NodeRange>> Ranges;
+		Ptr<NodeSkeletalMesh> SkeletalMesh;
 		
-		// Node Interface
+		// Node interface
 		virtual const FNodeType* GetType() const override { return &StaticType; }
 		static const FNodeType* GetStaticType() { return &StaticType; }
-
-		virtual ~NodeSkeletalMeshParameter() override {}
+	
+	protected:
+		virtual ~NodeSkeletalMeshObjectConvert() override {}
 
 	private:
 		static UE_API FNodeType StaticType;
@@ -35,3 +31,4 @@ namespace UE::Mutable::Private
 
 
 #undef UE_API
+

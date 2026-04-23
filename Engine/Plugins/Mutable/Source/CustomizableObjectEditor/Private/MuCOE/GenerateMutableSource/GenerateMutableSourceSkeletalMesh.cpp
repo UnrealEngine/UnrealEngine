@@ -12,52 +12,12 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuR/MutableTrace.h"
 #include "MuT/NodeSkeletalMeshModify.h"
-#include "MuT/NodeSkeletalMeshParameter.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
 namespace UE::Mutable::Private
 {
-	Ptr<NodeSkeletalMeshParameter> GenerateMutableSourceSkeletalMeshParameter(const UCustomizableObjectNodeParameter& Node, FMutableGraphGenerationContext& GenerationContext)
-	{
-		Ptr<NodeSkeletalMeshParameter> Result;
-
-		const FGeneratedParameterKey Key = { Node.NodeGuid, Node.GetParameterName(&GenerationContext.MacroNodesStack) };
-		if (const Ptr<NodeSkeletalMeshParameter>* GeneratedSkeletalMeshParameter = GenerationContext.GeneratedSkeletalMeshParameters.Find(Key))
-		{
-			return GeneratedSkeletalMeshParameter->get();
-		}
-	
-		if (const UCustomizableObjectNodeSkeletalMeshParameter* TypedNodeParam = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(&Node))
-		{
-			Ptr<NodeSkeletalMeshParameter> SkeletalMeshNode = new NodeSkeletalMeshParameter();
-
-			SkeletalMeshNode->Name = TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack);
-			SkeletalMeshNode->UID = GenerationContext.GetNodeIdUnique(&Node).ToString();
-		
-			GenerationContext.SkeletalMeshParameterDefaultValues.Add(TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack), LoadObject(TypedNodeParam->DefaultValue));
-
-			GenerationContext.ParameterUIDataMap.Add(TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
-				TypedNodeParam->ParamUIMetadata,
-				EMutableParameterType::SkeletalMesh));
-
-			Result = SkeletalMeshNode;
-		}
-		else
-		{
-			GenerationContext.Log(LOCTEXT("UnimplementedNode", "Node type not implemented yet."), &Node);
-		}
-
-		if (Result)
-		{
-			Result->SetMessageContext(&Node);
-		}
-	
-		GenerationContext.GeneratedSkeletalMeshParameters.Add(Key, Result);
-	
-		return Result;
-	}
 	
 
 	Ptr<NodeSkeletalMeshNew> GenerateMutableSourceSkeletalMeshNew(const UCONodeMutableSkeletalMeshMake& Node, FMutableGraphGenerationContext& GenerationContext)
@@ -262,10 +222,6 @@ namespace UE::Mutable::Private
 		if (const UCONodeSkeletalMeshMake* CONodeSkeletalMeshMake = Cast<UCONodeSkeletalMeshMake>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshNew(*CONodeSkeletalMeshMake, GenerationContext);
-		}
-		else if (const UCustomizableObjectNodeSkeletalMeshParameter* CONodeSkeletalMeshParameter = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
-		{
-			Result = GenerateMutableSourceSkeletalMeshParameter(*CONodeSkeletalMeshParameter, GenerationContext);
 		}
 		else if (const UCONodeMutableSkeletalMeshMerge* SkeletalMeshMergeNode = Cast<UCONodeMutableSkeletalMeshMerge>(Node))
 		{

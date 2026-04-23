@@ -190,7 +190,7 @@ namespace UE::Mutable::Private
 		{
 			Generate_SkeletalMeshNew(static_cast<const NodeSkeletalMeshNew*>(Root));
 		}
-		else if (Root->GetType() == NodeSkeletalMeshParameter::GetStaticType())
+		else if (Root->GetType() == NodeSkeletalMeshObjectParameter::GetStaticType())
 		{
 			// Do nothing.
 		}

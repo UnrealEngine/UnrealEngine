@@ -2,28 +2,30 @@
 
 #pragma once
 
+#include "MuT/NodeSkeletalMeshObject.h"
+
 #include "MuR/Ptr.h"
-#include "MuR/ImageTypes.h"
-#include "MuT/Node.h"
-#include "MuT/NodeImageParameter.h"
+#include "MuT/NodeRange.h"
 
 #define UE_API MUTABLETOOLS_API
 
 
 namespace UE::Mutable::Private
 {
-	class NodeImageParameterConvert : public NodeImage
+	class NodeSkeletalMeshObjectParameter : public NodeSkeletalMeshObject
 	{
 	public:
-		Ptr<NodeImageParameter> ImageParameter;
-		FImageDesc ImageDescriptor;
+		FString Name;
+
+		FString UID;
+
+		TArray<Ptr<NodeRange>> Ranges;
 		
 		// Node Interface
 		virtual const FNodeType* GetType() const override { return &StaticType; }
 		static const FNodeType* GetStaticType() { return &StaticType; }
 
-	protected:
-		virtual ~NodeImageParameterConvert() override = default;
+		virtual ~NodeSkeletalMeshObjectParameter() override {}
 
 	private:
 		static UE_API FNodeType StaticType;

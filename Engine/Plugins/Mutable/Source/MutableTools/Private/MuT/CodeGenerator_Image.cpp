@@ -74,8 +74,8 @@
 #include "MuT/NodeImageMipmap.h"
 #include "MuT/NodeImageMultiLayer.h"
 #include "MuT/NodeImageNormalComposite.h"
-#include "MuT/NodeImageParameter.h"
-#include "MuT/NodeImageParameterConvert.h"
+#include "MuT/NodeImageObjectParameter.h"
+#include "MuT/NodeImageConvert.h"
 #include "MuT/NodeImagePlainColour.h"
 #include "MuT/NodeImageProject.h"
 #include "MuT/NodeImageResize.h"
@@ -136,7 +136,7 @@ namespace UE::Mutable::Private
 		case Node::EType::ImageSwitch: GenerateImage_Switch(Options, Result, static_cast<const NodeImageSwitch*>(Node)); break;
 		case Node::EType::ImageConditional: GenerateImage_Conditional(Options, Result, static_cast<const NodeImageConditional*>(Node)); break;
 		case Node::EType::ImageFormat: GenerateImage_Format(Options, Result, static_cast<const NodeImageFormat*>(Node)); break;
-		case Node::EType::ImageParameter: GenerateImage_Parameter(Options, Result, static_cast<const NodeImageParameter*>(Node)); break;
+		case Node::EType::ImageObjectParameter: GenerateImage_Parameter(Options, Result, static_cast<const NodeImageObjectParameter*>(Node)); break;
 		case Node::EType::ImageMultiLayer: GenerateImage_MultiLayer(Options, Result, static_cast<const NodeImageMultiLayer*>(Node)); break;
 		case Node::EType::ImageInvert: GenerateImage_Invert(Options, Result, static_cast<const NodeImageInvert*>(Node)); break;
 		case Node::EType::ImageVariation: GenerateImage_Variation(Options, Result, static_cast<const NodeImageVariation*>(Node)); break;
@@ -145,7 +145,7 @@ namespace UE::Mutable::Private
 		case Node::EType::ImageMaterialBreak: GenerateImage_MaterialBreak(Options, Result, static_cast<const NodeImageMaterialBreak*>(Node)); break;
 		case Node::EType::ImageFromMaterialParameter: GenerateImage_FromMaterialParameter(Options, Result, static_cast<const NodeImageFromMaterialParameter*>(Node)); break;
 		case Node::EType::ImageExternal: GenerateImage_External(Options, Result, static_cast<const NodeImageExternal*>(Node)); break;
-		case Node::EType::ImageParameterConvert: GenerateImage_ParameterConvert(Options, Result, static_cast<const NodeImageParameterConvert*>(Node)); break;
+		case Node::EType::ImageConvert: GenerateImage_ParameterConvert(Options, Result, static_cast<const NodeImageConvert*>(Node)); break;
 		default: check(false);
 		}
 
@@ -269,7 +269,7 @@ namespace UE::Mutable::Private
     }
 
 
-	void CodeGenerator::GenerateImage_Parameter(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageParameter* Node )
+	void CodeGenerator::GenerateImage_Parameter(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageObjectParameter* Node )
     {
         Ptr<ASTOpParameter> op;
 
@@ -2010,7 +2010,7 @@ namespace UE::Mutable::Private
 	}
 
 	
-	void CodeGenerator::GenerateImage_ParameterConvert(const FImageGenerationOptions& InOptions, FImageGenerationResult& Result, const NodeImageParameterConvert* InNode)
+	void CodeGenerator::GenerateImage_ParameterConvert(const FImageGenerationOptions& InOptions, FImageGenerationResult& Result, const NodeImageConvert* InNode)
 	{
 		Ptr<ASTOpImageParameterConvert> ReferenceConvert = new ASTOpImageParameterConvert();
 
@@ -2234,7 +2234,4 @@ namespace UE::Mutable::Private
 
 		return Result;
 	}
-
-	
-
 }

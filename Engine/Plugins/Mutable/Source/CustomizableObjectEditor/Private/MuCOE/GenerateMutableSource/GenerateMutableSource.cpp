@@ -415,6 +415,12 @@ uint32 GetTypeHash(const FGeneratedSourceSkeletalMeshKey& Key)
 }
 
 
+uint32 GetTypeHash(const FGeneratedSourceSkeletalMeshObjectKey& Key)
+{
+	return GetTypeHash(Key.Pin);
+}
+
+
 uint32 GetTypeHash(const FGeneratedParameterKey& Key)
 {
 	uint32 Hash = GetTypeHash(Key.NodeId);

@@ -49,7 +49,7 @@
 #include "MuT/NodeImageInvert.h"
 #include "MuT/NodeImageLayer.h"
 #include "MuT/NodeImageLayerColour.h"
-#include "MuT/NodeImageParameter.h"
+#include "MuT/NodeImageObjectParameter.h"
 #include "MuT/NodeImagePlainColour.h"
 #include "MuT/NodeColourFromScalars.h"
 #include "MuT/NodeImageProject.h"
@@ -62,7 +62,7 @@
 #include "MuT/NodeImageVariation.h"
 #include "MuT/NodeImageConstant.h"
 #include "MuT/NodeImageExternal.h"
-#include "MuT/NodeImageParameterConvert.h"
+#include "MuT/NodeImageConvert.h"
 #include "MuT/NodeScalarConstant.h"
 
 #include "Interfaces/ITextureFormat.h"
@@ -168,7 +168,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 
 	else if (const UCustomizableObjectNodeTextureParameter* TypedNodeParam = Cast<UCustomizableObjectNodeTextureParameter>(Node))
 	{
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter> ImageParameterNode = GenerateMutableSourceImageParameter(Pin, GenerationContext);
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageObjectParameter> ImageParameterNode = GenerateMutableSourceImageParameter(Pin, GenerationContext);
 
 		const bool bPassthrough = Pin == TypedNodeParam->PassthroughPin.Get();
 		if (bPassthrough)
@@ -177,7 +177,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 		}
 		else
 		{
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameterConvert> ImagePassthroughConvertNode = new UE::Mutable::Private::NodeImageParameterConvert();
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageConvert> ImagePassthroughConvertNode = new UE::Mutable::Private::NodeImageConvert();
 			ImagePassthroughConvertNode->ImageParameter = ImageParameterNode;
 
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageResize> ResizeNode = new UE::Mutable::Private::NodeImageResize();
@@ -1303,7 +1303,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 }
 
 
-UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter> GenerateMutableSourceImageParameter(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageObjectParameter> GenerateMutableSourceImageParameter(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)
 {
 	check(Pin)
 	RETURN_ON_CYCLE(*Pin, GenerationContext)
@@ -1312,17 +1312,17 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter> GenerateMuta
 	
 	UCustomizableObjectNodeParameter* ParameterNode = CastChecked<UCustomizableObjectNodeParameter>(Pin->GetOwningNode());
 
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter> Result;
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageObjectParameter> Result;
 
 	const FGeneratedParameterKey Key = { ParameterNode->NodeGuid, ParameterNode->GetParameterName(&GenerationContext.MacroNodesStack) };
-	if (const UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter>* GeneratedImageParameter = GenerationContext.GeneratedImageParameters.Find(Key))
+	if (const UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageObjectParameter>* GeneratedImageParameter = GenerationContext.GeneratedImageParameters.Find(Key))
 	{
 		return GeneratedImageParameter->get();
 	}
 	
 	if (const UCustomizableObjectNodeTextureParameter* TypedNodeParam = Cast<UCustomizableObjectNodeTextureParameter>(ParameterNode))
 	{
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter> TextureNode = new UE::Mutable::Private::NodeImageParameter();
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageObjectParameter> TextureNode = new UE::Mutable::Private::NodeImageObjectParameter();
 
 		TextureNode->Name = TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack);
 		TextureNode->UID = GenerationContext.GetNodeIdUnique(ParameterNode).ToString();

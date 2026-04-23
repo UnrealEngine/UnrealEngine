@@ -2,9 +2,10 @@
 
 #pragma once
 
+#include "NodeImageObject.h"
+
 #include "MuR/Ptr.h"
 #include "MuT/Node.h"
-#include "MuT/NodeImage.h"
 #include "MuT/NodeRange.h"
 
 #define UE_API MUTABLETOOLS_API
@@ -13,7 +14,7 @@ namespace UE::Mutable::Private
 {
 
     /** */
-    class NodeImageParameter : public NodeImage
+    class NodeImageObjectParameter : public NodeImageObject
 	{
 	public:
 		/** Name of the parameter */
@@ -31,7 +32,7 @@ namespace UE::Mutable::Private
 
 	protected:
 		/** Forbidden. Manage with the Ptr<> template. */
-		virtual ~NodeImageParameter() override = default;
+		virtual ~NodeImageObjectParameter() override = default;
 
 	private:
 		static UE_API FNodeType StaticType;
