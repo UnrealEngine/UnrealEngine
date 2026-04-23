@@ -40,17 +40,6 @@ namespace AnalyticsProviderETCvars
 		TEXT("Whether comments are supported in the analytics user agent string"),
 		ECVF_SaveForNextBoot
 	);
-
-	// opt-in per-request total timeout to cap analytics HTTP when an unreachable endpoint would otherwise stall for the full HttpActivityTimeout (~30s).
-	// default is 0 so shipping client and dedicated server behavior is bit-identical to before; enable from editor / dev configs when needed.
-	TAutoConsoleVariable<float> CVarHttpRequestTotalTimeoutSec(
-		TEXT("AnalyticsET.HttpRequestTotalTimeoutSec"),
-		0.0f,
-		TEXT("Per-request total timeout (seconds) for AnalyticsET HTTP flushes. ")
-		TEXT("0 (default) keeps engine HttpTimeout / HttpActivityTimeout (~30s) so ")
-		TEXT("live client and DS behavior is unchanged. ")
-		TEXT("Set > 0 (e.g. 5.0) in editor/dev configs to bound stalls on unreachable endpoints.")
-	);
 }
 
 // Want to avoid putting the project name into the User-Agent, because for some apps (like the editor), the project name is private info.
@@ -455,14 +444,6 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> FAnalyticsProviderET::CreateReques
 		RetryServers,
 		FHttpRetrySystem::FRetryLimitCountSetting(),
 		FHttpRetrySystem::FExponentialBackoffCurve());
-
-	// opt-in per-request timeout so unreachable endpoints do not stall for the full engine HttpActivityTimeout. No-op when CVar <= 0
-	const float AnalyticsRequestTimeoutSec = AnalyticsProviderETCvars::CVarHttpRequestTotalTimeoutSec.GetValueOnAnyThread();
-	if (AnalyticsRequestTimeoutSec > 0.0f)
-	{
-		HttpRequest->SetTimeout(AnalyticsRequestTimeoutSec);
-	}
-
 	for (const TPair<FString, FString>& HttpHeader : HttpHeaders)
 	{
 		HttpRequest->SetHeader(HttpHeader.Key, HttpHeader.Value);
