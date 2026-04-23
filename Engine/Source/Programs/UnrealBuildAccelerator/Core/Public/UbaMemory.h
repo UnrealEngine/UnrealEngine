@@ -183,13 +183,6 @@ namespace uba
 
 	template<typename Key, typename Value, typename Hash = std::hash<Key>, typename EqualTo = std::equal_to<Key>>
 	using GrowingUnorderedMap = std::unordered_map<Key, Value, Hash, EqualTo, GrowingAllocator<std::pair<const Key, Value>>>;
-	template<typename Key, typename Hash = std::hash<Key>, typename EqualTo = std::equal_to<Key>>
-	using GrowingUnorderedSet = std::unordered_set<Key, Hash, EqualTo, GrowingAllocator<Key>>;
-
-	template<typename Key, typename Value, typename Hash = std::hash<Key>, typename EqualTo = std::equal_to<Key>>
-	using GrowingNoLockUnorderedMap = std::unordered_map<Key, Value, Hash, EqualTo, GrowingAllocatorNoLock<std::pair<const Key, Value>>>;
-	template<typename Key, typename Hash = std::hash<Key>, typename EqualTo = std::equal_to<Key>>
-	using GrowingNoLockUnorderedSet = std::unordered_set<Key, Hash, EqualTo, GrowingAllocatorNoLock<Key>>;
 
 	template<typename Type>
 	struct BlockAllocator
@@ -315,32 +308,6 @@ namespace uba
 		v++;
 		return v;
 	}
-
-	#if 0
-	template<typename Key, typename Value, typename Hash = std::hash<Key>, typename EqualTo = std::equal_to<Key>>
-	struct SafeUnorderedMap
-	{
-		using InternalMap = UnorderedMap<Key, Value, Hash, EqualTo>;
-
-		template <typename... Args>
-		Value& GetOrCreate(const Key& key, Args&&... args)
-		{
-			SCOPED_READ_LOCK(lock, read);
-			auto findIt = map.find(key);
-			if (findIt != map.end())
-				return findIt->second;
-			read.Leave();
-			SCOPED_WRITE_LOCK(lock, write);
-			return map.try_emplace(key, std::forward<Args>(args)...).first->second;
-		}
-
-		InternalMap::iterator find(const Key& key) { return map.find(key); }
-		InternalMap::iterator end() { return map.end(); }
-
-		ReaderWriterLock lock;
-		InternalMap map;
-	};
-	#endif
 
 	bool SupportsHugePages();
 	u64 GetHugePageCount();
