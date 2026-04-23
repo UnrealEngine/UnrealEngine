@@ -150,6 +150,8 @@ namespace UE::Audio::Insights
 	{
 		using namespace SSignalFlowGraphStyle;
 
+		DetectAndHandleViewportResize();
+
 		if (!bAnimateZoom)
 		{
 			return;
@@ -216,8 +218,8 @@ namespace UE::Audio::Insights
 			const float OldZoomScaleFactor = ZoomScaleFactor;
 			ZoomScaleFactor = FMath::Clamp(ZoomScaleFactor + (MouseEvent.GetWheelDelta() * ZoomStepFactor), MinZoomScale, MaxZoomScale);
 
-			const TSharedPtr<SScrollBox> HorizontalScrollBoxPinned = HorizontalScrollBox.Get().Pin();
-			const TSharedPtr<SScrollBox> VerticalScrollBoxPinned = VerticalScrollBox.Get().Pin();
+			const TSharedPtr<SSignalFlowScrollBox> HorizontalScrollBoxPinned = HorizontalScrollBox.Get().Pin();
+			const TSharedPtr<SSignalFlowScrollBox> VerticalScrollBoxPinned = VerticalScrollBox.Get().Pin();
 
 			if (HorizontalScrollBoxPinned.IsValid() && VerticalScrollBoxPinned.IsValid())
 			{
@@ -239,13 +241,7 @@ namespace UE::Audio::Insights
 				// for the node position shift caused by the padding change.
 				if (!FMath::IsNearlyEqual(ZoomScaleFactor, OldZoomScaleFactor))
 				{
-					const FVector2D OldPadding = ContentPadding;
-					UpdateContentPadding(CachedGraphWidthLimits, CachedTreeDepthPairs);
-
-					const FVector2D PaddingShift = (ContentPadding - OldPadding) * ZoomScaleFactor;
-
-					HorizontalScrollBoxPinned->SetScrollOffset(HorizontalScrollBoxPinned->GetScrollOffset() + PaddingShift.X);
-					VerticalScrollBoxPinned->SetScrollOffset(VerticalScrollBoxPinned->GetScrollOffset() + PaddingShift.Y);
+					ApplyContentPaddingAndCompensateScroll(HorizontalScrollBoxPinned, VerticalScrollBoxPinned);
 				}
 			}
 
@@ -966,6 +962,48 @@ namespace UE::Audio::Insights
 
 			ContentPadding = FVector2D(PaddingX, PaddingY);
 		}
+	}
+
+	void SSignalFlowGraph::ApplyContentPaddingAndCompensateScroll(const TSharedPtr<SSignalFlowScrollBox>& InHorizontalScrollBox, const TSharedPtr<SSignalFlowScrollBox>& InVerticalScrollBox)
+	{
+		check(InHorizontalScrollBox.IsValid() && InVerticalScrollBox.IsValid());
+
+		const FVector2D OldPadding = ContentPadding;
+		UpdateContentPadding(CachedGraphWidthLimits, CachedTreeDepthPairs);
+
+		const FVector2D PaddingShift = (ContentPadding - OldPadding) * ZoomScaleFactor;
+
+		InHorizontalScrollBox->SetScrollOffset(InHorizontalScrollBox->GetScrollOffset() + PaddingShift.X);
+		InVerticalScrollBox->SetScrollOffset(InVerticalScrollBox->GetScrollOffset() + PaddingShift.Y);
+	}
+
+	void SSignalFlowGraph::DetectAndHandleViewportResize()
+	{
+		const TSharedPtr<SSignalFlowScrollBox> HorizontalScrollBoxPinned = HorizontalScrollBox.Get().Pin();
+		const TSharedPtr<SSignalFlowScrollBox> VerticalScrollBoxPinned = VerticalScrollBox.Get().Pin();
+
+		if (!HorizontalScrollBoxPinned.IsValid() || !VerticalScrollBoxPinned.IsValid())
+		{
+			return;
+		}
+
+		const FVector2D CurrentViewportSize = VerticalScrollBoxPinned->GetPaintSpaceGeometry().GetLocalSize();
+		if (CurrentViewportSize.IsNearlyZero())
+		{
+			return;
+		}
+
+		if (CachedViewportSize.IsSet())
+		{
+			if (CurrentViewportSize.Equals(CachedViewportSize.GetValue()))
+			{
+				return;
+			}
+
+			ApplyContentPaddingAndCompensateScroll(HorizontalScrollBoxPinned, VerticalScrollBoxPinned);
+		}
+
+		CachedViewportSize = CurrentViewportSize;
 	}
 
 	void SSignalFlowGraph::CreateGraphNode(const TSharedPtr<ISignalFlowNode>& Node, const float MinXPos, const float MaxXPos, const int32 DepthTracker, TArray<FSignalFlowEntryKey>& OutRemainingNodeKeys)
