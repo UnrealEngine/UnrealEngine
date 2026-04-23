@@ -356,7 +356,7 @@ namespace UE::Audio::Insights
 		using namespace ToolbarWidgetsPrivate;
 
 		return SNew(SBox)
-			.MinDesiredWidth(40.0f)
+			.MinDesiredWidth(80.0f)
 			.HAlign(HAlign_Left)
 			[
 				SNew(SBorder)
@@ -371,8 +371,7 @@ namespace UE::Audio::Insights
 					{
 						const double CurrentTime = GetCurrentRelativeTime();
 
-						return FText::Format(CacheStatsTimestampValueText
-											, FText::AsNumber(CurrentTime, FSlateStyle::Get().GetShortTimeFormat()));
+						return FText::Format(CacheStatsTimestampValueText, FSlateStyle::Get().FormatTimestamp(CurrentTime));
 					})
 				]
 			];
@@ -383,7 +382,7 @@ namespace UE::Audio::Insights
 		using namespace ToolbarWidgetsPrivate;
 
 		return SNew(SBox)
-			.MinDesiredWidth(40.0f)
+			.MinDesiredWidth(80.0f)
 			.HAlign(HAlign_Left)
 			[
 				SNew(SBorder)
@@ -398,8 +397,7 @@ namespace UE::Audio::Insights
 						FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
 						const double BeginTime = CacheManager.GetCacheStartTimeStamp() - BeginTimestamp;
 
-						return FText::Format(CacheStatsTimestampValueText
-											, FText::AsNumber(BeginTime, FSlateStyle::Get().GetShortTimeFormat()));
+						return FText::Format(CacheStatsTimestampValueText, FSlateStyle::Get().FormatTimestamp(BeginTime));
 					})
 				]
 			];
@@ -410,7 +408,7 @@ namespace UE::Audio::Insights
 		using namespace ToolbarWidgetsPrivate;
 
 		return SNew(SBox)
-			.MinDesiredWidth(40.0f)
+			.MinDesiredWidth(80.0f)
 			.HAlign(HAlign_Left)
 			[
 				SNew(SBorder)
@@ -425,8 +423,7 @@ namespace UE::Audio::Insights
 						FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
 						const double EndTime = CacheManager.GetCacheEndTimeStamp() - BeginTimestamp;
 
-						return FText::Format(CacheStatsTimestampValueText
-											, FText::AsNumber(EndTime, FSlateStyle::Get().GetShortTimeFormat()));
+						return FText::Format(CacheStatsTimestampValueText, FSlateStyle::Get().FormatTimestamp(EndTime));
 					})
 				]
 			];
@@ -581,6 +578,8 @@ namespace UE::Audio::Insights
 				[
 					SNew(SSimpleTimeSlider)
 					.DesiredSize(FVector2f(200.0f, 22.0f))
+					.OnFormatTickLabel_Lambda([](double InSeconds) { return FSlateStyle::Get().FormatTimestamp(InSeconds).ToString(); })
+					.MinPixelsPerDisplayTick(10)
 					.ScrubPosition_Lambda([this]() -> double
 					{
 						return GetCurrentRelativeTime();
