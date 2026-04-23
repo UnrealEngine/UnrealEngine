@@ -23,8 +23,25 @@ namespace UE::AIAssistant
 		UE_AIASSISTANT_WEB_API_PARENT_OBJECT_NAME TEXT(".")
 		UE_AIASSISTANT_WEB_API_CHILD_OBJECT_NAME;
 	const FString FWebApi::WebApiAvailableFunction = FString::Format(
-		TEXT("(() => { return {value: Object.hasOwn({0}, '{1}')}; })"),
+		TEXT(R"js(
+(
+  async () => {
+    const timeoutInMilliseconds = {0};
+    const pollIntervalInMilliseconds = {1};
+    const deadline = Date.now() + timeoutInMilliseconds;
+    let hasEdaApi = false;
+    while (true) {
+      hasEdaApi = Object.hasOwn({2}, '{3}');
+      if (hasEdaApi || Date.now() > deadline) break;
+      await new Promise(resolve => setTimeout(resolve, pollIntervalInMilliseconds));
+    }
+    return { value: hasEdaApi };
+  }
+)
+)js"),
 		{
+			2000, // Timeout in milliseconds.
+			100, // Poll interval in milliseconds.
 			UE_AIASSISTANT_WEB_API_PARENT_OBJECT_NAME,
 			UE_AIASSISTANT_WEB_API_CHILD_OBJECT_NAME
 		});
