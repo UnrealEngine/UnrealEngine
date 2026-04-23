@@ -1488,6 +1488,7 @@ extern RHI_API const TCHAR* GetSelectedDynamicRHIModuleName(bool bCleanup = true
 
 extern RHI_API bool GDynamicRHIFailedToInitializeAdvancedPlatform;
 extern RHI_API bool GDynamicRHIIgnoredSM5Preference;
+extern RHI_API FString GDynamicRHIIgnoredPreferredRHI;
 
 //
 // Helper for acquiring and releasing thread ownership of the RHI within a scope.
