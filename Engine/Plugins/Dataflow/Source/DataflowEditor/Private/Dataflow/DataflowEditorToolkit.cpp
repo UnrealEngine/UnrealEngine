@@ -2160,6 +2160,23 @@ void FDataflowEditorToolkit::OnNodeInvalidated(UDataflow& DataflowAsset, FDatafl
 				{
 					NodesToEvaluateOnTick.Add(TerminalNode->GetGuid());
 				}
+				else
+				{
+					// also add "terminal" normal nodes ( no output connections )
+					bool bHasOutputConnection = false;
+					Node.ForEachConnection([&bHasOutputConnection](const FDataflowConnection* Connection)
+						{
+							if (Connection->GetDirection() == UE::Dataflow::FPin::EDirection::OUTPUT)
+							{
+								bHasOutputConnection |= Connection->IsConnected();
+							}
+							return !bHasOutputConnection;
+						});
+					if (!bHasOutputConnection)
+					{
+						NodesToEvaluateOnTick.Add(Node.GetGuid());
+					}
+				}
 			}
 		}
 	}
@@ -2395,28 +2412,23 @@ void FDataflowEditorToolkit::Tick(float DeltaTime)
 			// Update the list of dataflow terminal contents 
 			DataflowEditor->UpdateTerminalContents(InitTimeStamp);
 
-			// evaluate the node that are requested from NodesToEvaluateOnTick
-			if (NodesToEvaluateOnTick.Num() > 0)
+			// Evaluate the nodes that are requested from NodesToEvaluateOnTick
+			for (const FGuid& NodeToEvaluateGuid : NodesToEvaluateOnTick)
 			{
 				if (UDataflow* DataflowAsset = EditorContent->GetDataflowAsset())
 				{
 					if (TSharedPtr<UE::Dataflow::FGraph> DataflowGraph = DataflowAsset->GetDataflow())
 					{
-						for (const TSharedPtr<FDataflowNode>& DataflowNode : DataflowGraph->GetFilteredNodes(FDataflowTerminalNode::StaticType()))
+						if (TSharedPtr<const FDataflowNode> Node = DataflowGraph->FindBaseNode(NodeToEvaluateGuid))
 						{
-							if (const FDataflowTerminalNode* TerminalNode = DataflowNode? DataflowNode->AsType<FDataflowTerminalNode>(): nullptr)
-							{
-								if (NodesToEvaluateOnTick.Contains(TerminalNode->GetGuid()))
-								{
-									EvaluateTerminalNode(*TerminalNode);
-									bViewsNeedRefresh = true;
-								}
-							}
+							UE::Dataflow::FTimestamp DummyNodeTimeStamp = UE::Dataflow::FTimestamp::Invalid;
+							EvaluateNode(Node.Get(), nullptr, DummyNodeTimeStamp);
+							bViewsNeedRefresh = true;
 						}
 					}
 				}
-				NodesToEvaluateOnTick.Reset();
 			}
+			NodesToEvaluateOnTick.Reset();
 		}
 	}
 	RefreshViewsIfNeeded();
@@ -2431,12 +2443,6 @@ void FDataflowEditorToolkit::EvaluateTerminalNode(const FDataflowTerminalNode& T
 {
 	using namespace UE::Dataflow;
 
-	// do not evaluate disabled terminal nodes
-	if (!TerminalNode.IsActive())
-	{
-		return;
-	}
-
 	UE_LOGF(LogChaosDataflow, VeryVerbose, "FDataflowEditorToolkit::EvaluateTerminalNode(): Node [%ls]", *TerminalNode.GetName().ToString());
 
 	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
@@ -2450,6 +2456,19 @@ void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FData
 {
 	UE_LOGF(LogChaosDataflow, VeryVerbose, "FDataflowEditorToolkit::EvaluateNode(): Node [%ls], Output [%ls]", Node ? *Node->GetName().ToString() : TEXT("nullptr"), Output ? *Output->GetName().ToString() : TEXT("nullptr"));
 
+	if (!Node)
+	{
+		UE_LOGF(LogChaosDataflow, VeryVerbose, "FDataflowEditorToolkit::EvaluateNode(): Node is null, skipping evaluation");
+		return;
+	}
+
+	// do not evaluate disabled terminal nodes
+	if (!Node->IsActive())
+	{
+		UE_LOGF(LogChaosDataflow, VeryVerbose, "FDataflowEditorToolkit::EvaluateNode(): Node [%ls] is inactive skipping evaluation", *Node->GetName().ToString());
+		return;
+	}
+
 	if (bDataflowEnableGraphEval)
 	{
 		const bool bIsInPIEOrSimulate = GEditor->PlayWorld || GEditor->bIsSimulatingInEditor;
@@ -2458,56 +2477,54 @@ void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FData
 		{
 			if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 			{
-				if (Node)
-				{
-					const FDateTime StartEvaluationTime = FDateTime::Now();
+				const FDateTime StartEvaluationTime = FDateTime::Now();
 
-					// when evaluation completes, refresh the views
-					TWeakObjectPtr<UDataflowBaseContent> WeakEditorContent = EditorContent;
-					TWeakPtr<FDataflowEditorToolkit> WeakToolkit = SharedThis(this);
-					TWeakPtr<const FDataflowNode> WeakNode = Node->AsWeak();
-					auto OnEvaluationCompleted = [WeakEditorContent, WeakToolkit, WeakNode, StartEvaluationTime](UE::Dataflow::FContext& Context)
+				// when evaluation completes, refresh the views
+				TWeakObjectPtr<UDataflowBaseContent> WeakEditorContent = EditorContent;
+				TWeakPtr<FDataflowEditorToolkit> WeakToolkit = SharedThis(this);
+				TWeakPtr<const FDataflowNode> WeakNode = Node->AsWeak();
+				auto OnEvaluationCompleted = [WeakEditorContent, WeakToolkit, WeakNode, StartEvaluationTime](UE::Dataflow::FContext& Context)
+					{
+						check(IsInGameThread());
+
+						const FDateTime EndEvaluationTime = FDateTime::Now();
+						// refresh views 
+						if (TSharedPtr<FDataflowEditorToolkit> ToolKit = WeakToolkit.Pin())
 						{
-							check(IsInGameThread());
+							ToolKit->bViewsNeedRefresh = true;
+							ToolKit->GraphEditor->NotifyGraphChanged();
+						}
+						if (TSharedPtr<const FDataflowNode> Node = WeakNode.Pin())
+						{
+							const FText ElapsedTimeText = FText::FromString(UE::Dataflow::Private::GetElapsedTimeString(EndEvaluationTime, StartEvaluationTime));
+							const FText NodeNameText = FText::FromName(Node->GetName());
+							const FText MessageText = FText::Format(LOCTEXT("EvalElapsedLog", "Graph evaluation from node [{0}] time : {1}"), NodeNameText, ElapsedTimeText);
+							Context.Info(MessageText, Node.Get());
 
-							const FDateTime EndEvaluationTime = FDateTime::Now();
-							// refresh views 
-							if (TSharedPtr<FDataflowEditorToolkit> ToolKit = WeakToolkit.Pin())
+							if (TStrongObjectPtr<UDataflowBaseContent> EditorContent = WeakEditorContent.Pin())
 							{
-								ToolKit->bViewsNeedRefresh = true;
-								ToolKit->GraphEditor->NotifyGraphChanged();
-							}
-							if (TSharedPtr<const FDataflowNode> Node = WeakNode.Pin())
-							{
-								const FText ElapsedTimeText = FText::FromString(UE::Dataflow::Private::GetElapsedTimeString(EndEvaluationTime, StartEvaluationTime));
-								const FText NodeNameText = FText::FromName(Node->GetName());
-								const FText MessageText = FText::Format(LOCTEXT("EvalElapsedLog", "Graph evaluation from node [{0}] time : {1}"), NodeNameText, ElapsedTimeText);
-								Context.Info(MessageText, Node.Get());
-
-								if (TStrongObjectPtr<UDataflowBaseContent> EditorContent = WeakEditorContent.Pin())
+								if (Node->GetName().ToString() == EditorContent->GetDataflowTerminal())
 								{
-									if (Node->GetName().ToString() == EditorContent->GetDataflowTerminal())
-									{
-										EditorContent->SetLastModifiedTimestamp(Node->GetTimestamp());
-									}
+									EditorContent->SetLastModifiedTimestamp(Node->GetTimestamp());
 								}
+								EditorContent->SetConstructionDirty(true);
 							}
-						};
-					bool bUseAsyncEvaluation = false;
-					if (UDataflowEditorUserSettings* Settings = GetMutableDefault<UDataflowEditorUserSettings>())
-					{
-						bUseAsyncEvaluation = Settings->bUseAsyncEvaluation;
-					}
-					if (bUseAsyncEvaluation)
-					{
-						// TODO : maybe this should be in the commands EvaluateNode as there's logic with the timestamp
-						EditorContent->EvaluateGraph(OnEvaluationCompleted);
-					}
-					else
-					{
-						// If Node is null, the terminal node with the given name will be used instead
-						FDataflowEditorCommands::EvaluateNode(*EditorContent->GetDataflowContext().Get(), *Node, Output, EditorContent->GetTerminalAsset(), InOutTimestamp, OnEvaluationCompleted);
-					}
+						}
+					};
+				bool bUseAsyncEvaluation = false;
+				if (UDataflowEditorUserSettings* Settings = GetMutableDefault<UDataflowEditorUserSettings>())
+				{
+					bUseAsyncEvaluation = Settings->bUseAsyncEvaluation;
+				}
+				if (bUseAsyncEvaluation)
+				{
+					// TODO : maybe this should be in the commands EvaluateNode as there's logic with the timestamp
+					EditorContent->EvaluateGraph(OnEvaluationCompleted);
+				}
+				else
+				{
+					// If Node is null, the terminal node with the given name will be used instead
+					FDataflowEditorCommands::EvaluateNode(*EditorContent->GetDataflowContext().Get(), *Node, Output, EditorContent->GetTerminalAsset(), InOutTimestamp, OnEvaluationCompleted);
 				}
 			}
 		}

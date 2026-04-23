@@ -247,7 +247,15 @@ void FDataflowEditorCommands::EvaluateNode(UE::Dataflow::FContext& Context, cons
 				OnEvaluationCompleted(Context);
 			};
 
-		Context.Evaluate(&Node, Output, OnPostEvaluation);
+		if (Output)
+		{
+			Context.Evaluate(&Node, Output, OnPostEvaluation);
+		}
+		else
+		{
+			Node.EvaluateNode(Context);
+			OnPostEvaluation(Context);
+		}
 
 		InOutLastNodeTimestamp = Node.GetTimestamp();
 	}
