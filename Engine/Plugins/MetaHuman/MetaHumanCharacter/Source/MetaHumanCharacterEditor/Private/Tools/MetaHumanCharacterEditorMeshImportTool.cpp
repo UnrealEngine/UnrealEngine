@@ -608,10 +608,13 @@ TMap<int32, FVector3f> UMetaHumanCharacterEditorMeshImportToolProperties::GetKey
 {
 	UMetaHumanCharacterEditorMeshImportTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshImportTool>();
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
-	
+
 	TMap<int32, FVector3f> KeyPointCorrespondences;
 	FMetaHumanCharacterTargetMeshKey TargetMeshKey = GetTargetMeshKey();
 
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+	// Add user defined custom keypoints
 	if (FMetaHumanCharacterTargetKeyPoints* KeyPoints = MetaHumanCharacter->TargetMeshKeyPointsCollection.PerMeshTargetKeyPoints.Find(TargetMeshKey))
 	{
 		for (const TPair<FName, int32>& NameVertexID : KeyPoints->CharacterBodyVertexIndexes)
@@ -625,7 +628,7 @@ TMap<int32, FVector3f> UMetaHumanCharacterEditorMeshImportToolProperties::GetKey
 				KeyPointCorrespondences.Add(NameVertexID.Value, *TargetHeadPosition);
 			}
 		}
-		
+
 		for (const TPair<FName, int32>& NameVertexID : KeyPoints->CharacterHeadVertexIndexes)
 		{
 			if (const FVector3f* TargetBodyPosition = KeyPoints->TargetBodyPositions.Find(NameVertexID.Key))
@@ -639,6 +642,34 @@ TMap<int32, FVector3f> UMetaHumanCharacterEditorMeshImportToolProperties::GetKey
 		}
 	}
 	
+	// Pair presets
+	// TODO: Maybe refactor this function to use same helper we already have UE::MetaHuman::GetCharacterTargetKeyPoints
+	if (Subsystem)
+	{
+		TMap<FName, int32> PresetBodyKeyPoints = Subsystem->GetPresetBodyKeyPoints(MetaHumanCharacter);
+
+		if (FMetaHumanCharacterTargetKeyPoints* KeyPoints = MetaHumanCharacter->TargetMeshKeyPointsCollection.PerMeshTargetKeyPoints.Find(TargetMeshKey))
+		{
+			for (const TPair<FName, int32>& NameVertexID : PresetBodyKeyPoints)
+			{
+				if (const FVector3f* TargetBodyPosition = KeyPoints->TargetBodyPositions.Find(NameVertexID.Key))
+				{
+					if (!KeyPointCorrespondences.Contains(NameVertexID.Value))
+					{
+						KeyPointCorrespondences.Add(NameVertexID.Value, *TargetBodyPosition);
+					}
+				}
+				else if (const FVector3f* TargetHeadPosition = KeyPoints->TargetHeadPositions.Find(NameVertexID.Key))
+				{
+					if (!KeyPointCorrespondences.Contains(NameVertexID.Value))
+					{
+						KeyPointCorrespondences.Add(NameVertexID.Value, *TargetHeadPosition);
+					}
+				}
+			}
+		}
+	}
+
 	return KeyPointCorrespondences;
 }
 
@@ -988,6 +1019,15 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 		OnCharacterStateChanged(bRebuildKeyPoints);
 	});
 
+	OnTargetMeshKeyPointsChangedDelegateHandle = MetaHumanSubsystem->OnTargetMeshKeyPointsChanged(MetaHumanCharacter).AddWeakLambda(this, [this]
+	{
+		if (!bIsRebuildingKeyPoints && KeyPointsMechanic3D && KeyPointsMechanic3D->IsInitialized())
+		{
+			TGuardValue<bool> RebuildGuard(bIsRebuildingKeyPoints, true);
+			Initialize3DKeyPoints();
+		}
+	});
+
 	OnPreviewMaterialChangedFromGrayDelagateHandle = MetaHumanSubsystem->OnPreviewMaterialChanged(MetaHumanCharacter).AddWeakLambda(this, [this] 
 	{
 		MeshImportProperties->bUseGrayMaterialOnMetaHuman = false;
@@ -1147,6 +1187,11 @@ void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutd
 	if (OnBodyStateChangedDelegateHandle.IsValid())
 	{
 		MetaHumanSubsystem->OnBodyStateChanged(MetaHumanCharacter).Remove(OnBodyStateChangedDelegateHandle);
+	}
+
+	if (OnTargetMeshKeyPointsChangedDelegateHandle.IsValid())
+	{
+		MetaHumanSubsystem->OnTargetMeshKeyPointsChanged(MetaHumanCharacter).Remove(OnTargetMeshKeyPointsChangedDelegateHandle);
 	}
 
 	if (OnPreviewMaterialChangedFromGrayDelagateHandle.IsValid())

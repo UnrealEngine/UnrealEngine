@@ -4952,6 +4952,12 @@ FSimpleMulticastDelegate& UMetaHumanCharacterEditorSubsystem::OnBodyStateChanged
 	return CharacterData->OnBodyStateChangedDelegate;
 }
 
+FSimpleMulticastDelegate& UMetaHumanCharacterEditorSubsystem::OnTargetMeshKeyPointsChanged(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+	return CharacterData->OnTargetMeshKeyPointsChangedDelegate;
+}
+
 TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> UMetaHumanCharacterEditorSubsystem::GetBodyState(TNotNull<const UMetaHumanCharacter*> InCharacter) const
 {
 	TSharedRef<const FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
@@ -7669,6 +7675,11 @@ void UMetaHumanCharacterEditorSubsystem::CommitTargetMeshKeypoints(UMetaHumanCha
 	FMetaHumanCharacterTargetKeyPoints& TargetKeyPoints = InMetaHumanCharacter->TargetMeshKeyPointsCollection.PerMeshTargetKeyPoints.FindOrAdd(InTargetMeshKey);
 	TargetKeyPoints = UserKeyPointsOnly;
 	InMetaHumanCharacter->MarkPackageDirty();
+
+	if (const TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InMetaHumanCharacter))
+	{
+		(*CharacterDataPtr)->OnTargetMeshKeyPointsChangedDelegate.Broadcast();
+	}
 }
 
 TMap<FName, int32> UMetaHumanCharacterEditorSubsystem::GetPresetBodyKeyPoints(const UMetaHumanCharacter* InCharacter) const

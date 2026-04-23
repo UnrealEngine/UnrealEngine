@@ -285,7 +285,11 @@ private:
 	FDelegateHandle OnAsyncConformIterationDelegateHandle;
 	FDelegateHandle OnAsyncConformCompleteDelegateHandle;
 	FDelegateHandle OnBodyStateChangedDelegateHandle;
+	FDelegateHandle OnTargetMeshKeyPointsChangedDelegateHandle;
 	FDelegateHandle OnPreviewMaterialChangedFromGrayDelagateHandle;
+
+	// Re-entrancy guard for the OnTargetMeshKeyPointsChanged lambda — prevents a rebuild from recursively triggering another rebuild if any downstream path commits again.
+	bool bIsRebuildingKeyPoints = false;
 
 	TSharedPtr<const FMetaHumanCharacterBodyIdentity::FState> PreConformBodyState;
 	TSharedPtr<const FMetaHumanCharacterIdentity::FState> PreConformFaceState;
