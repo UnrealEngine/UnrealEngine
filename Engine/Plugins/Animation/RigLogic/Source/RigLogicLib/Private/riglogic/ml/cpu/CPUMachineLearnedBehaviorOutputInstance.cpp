@@ -79,7 +79,7 @@ ArrayView<float> OutputInstance::getOutputBuffer(std::uint16_t mlTypeIndex,
     assert(mlTypeIndex < workBufferOffsetsPerOperationSet.size());
     assert(mlOperationSetIndex + 1u < workBufferOffsetsPerOperationSet[mlTypeIndex].size());
     const auto flatIdx =
-        static_cast<std::size_t>(workBufferOffsetsPerOperationSet[mlTypeIndex][mlOperationSetIndex] + mlOperationIndex);
+        static_cast<std::size_t>(workBufferOffsetsPerOperationSet[mlTypeIndex][mlOperationSetIndex]) + mlOperationIndex;
     return ArrayView<float>{workBufferPtrs[mlTypeIndex][flatIdx],
                             static_cast<std::size_t>(workBufferHalfSizes[mlTypeIndex][flatIdx]) * 2u};
 }
