@@ -364,6 +364,18 @@ void FLogVisualizer::GotoLastItemAnyRow()
 	}
 }
 
+void FLogVisualizer::GotoTimestampIfLater(double NewTimeStamp)
+{
+	if (TimeSliderController.IsValid())
+	{
+		const double CurrentScrub = TimeSliderController->GetTimeSliderArgs().ScrubPosition.Get();
+		if (NewTimeStamp > CurrentScrub)
+		{
+			TimeSliderController->CommitScrubPosition(NewTimeStamp, /*bIsScrubbing*/false);
+		}
+	}
+}
+
 void FLogVisualizer::SeekToTime(float Time)
 {
 	GetTimeSliderController()->CommitScrubPosition(Time,  /*bIsScrubbing=*/true);

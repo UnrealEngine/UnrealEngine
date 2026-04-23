@@ -1060,10 +1060,14 @@ void SVisualLogger::OnNewItemHandler(const FVisualLoggerDBRow& DBRow, int32 Item
 	// Note that this is not called within UpdateVisibilityForEntry since it can be called by async tasks.
 	FVisualLoggerDatabase::Get().SetRowVisibility(DBRow.GetOwnerName(), DBRow.IsRowVisible());
 
-	if (bAutoScrollToLastItem)
+	if (bAutoScrollToLastItem && DBRow.IsItemVisible(ItemIndex))
 	{
+		// The just-inserted item is this row's most-recently-appended entry.
+		// Combined with GotoTimestampIfLater's advance-only guard, the scrub tracks the running max visible
+		// timestamp without paying the per-item cross-row scan (up to O(rows * items_per_row) when items are heavily filtered)
+		// that GotoLastItemAnyRow would do per insertion.
 		TGuardValue<bool> Guard(bAutoScrollingToLastItem, true);
-		FLogVisualizer::Get().GotoLastItemAnyRow();
+		FLogVisualizer::Get().GotoTimestampIfLater(DBRow.GetItems()[ItemIndex].Entry.TimeStamp);
 	}
 }
 
