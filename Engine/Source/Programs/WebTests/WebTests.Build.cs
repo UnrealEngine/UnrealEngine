@@ -39,6 +39,7 @@ public class WebTests : TestModuleRules
 				"HTTP",
 				"SSL",
 				"HTTPServer",
+				"Sockets",
 				"WebSockets",
 				"Json"
 			});
