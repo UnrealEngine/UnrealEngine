@@ -28,6 +28,9 @@ struct FThrottledRequestQueue
 
 	/** Called when a request completes. Dispatches next queued request if any. */
 	void OnRequestComplete();
+
+	/** Clear all pending (not yet dispatched) requests. In-flight requests are not affected. */
+	void CancelPending();
 };
 
 /** Configuration for remote embedding/captioning services, loaded from SemanticSearch.json. */
@@ -60,6 +63,9 @@ public:
 
 	/** Returns a hash derived from the embedding model version and dimension. */
 	uint32 GetConfigHash() const override;
+
+	/** Cancel all pending requests in both caption and embedding queues. */
+	void CancelAllPendingRequests() override;
 
 private:
 	/** Build multipart/form-data body.*/

@@ -171,6 +171,13 @@ void FThrottledRequestQueue::OnRequestComplete()
 	}
 }
 
+void FThrottledRequestQueue::CancelPending()
+{
+	FScopeLock ScopeLock(&Lock);
+	PendingRequests.Empty();
+	UE_LOGF(LogSemanticSearch, Log, "Cancelled pending HTTP requests (InFlight: %d)", InFlightCount);
+}
+
 /**
  * Validate an HTTP/JSON response and populate the standard error cases.
  * On success, invokes ParseBody(Json, Response) to fill in response-specific fields.
@@ -458,6 +465,12 @@ void FRemoteEmbeddingProvider::GenerateEmbeddingAsync(
 				(*MetadataObj)->TryGetStringField(TEXT("model_name"), Response.ModelVersion);
 			}
 		});
+}
+
+void FRemoteEmbeddingProvider::CancelAllPendingRequests()
+{
+	CaptionQueue.CancelPending();
+	EmbedQueue.CancelPending();
 }
 
 TArray<uint8> FRemoteEmbeddingProvider::BuildMultipartBody(

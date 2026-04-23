@@ -826,6 +826,13 @@ void FSemanticSearchModule::CancelIndexing()
 
 	FAssetProcessorManager::Get().CancelAllTasks();
 
+	// Cancel pending HTTP requests in the embedding provider queues to prevent
+	// hundreds of already-cancelled requests from being dispatched to the HTTP layer
+	if (RegisteredEmbeddingProvider)
+	{
+		RegisteredEmbeddingProvider->CancelAllPendingRequests();
+	}
+
 	if (GEditor)
 	{
 		GEditor->GetTimerManager()->ClearTimer(DismissTimerHandle);
@@ -1166,7 +1173,7 @@ void FSemanticSearchModule::IndexAssetsBatch(TArray<FAssetData> AssetsToIndex, b
 				{
 					if (Reason != EAssetIndexFailureReason::None)
 					{
-						UE_LOG(LogSemanticSearch, Warning, TEXT("Failed to get quantized codes for %s: %s"),
+						UE_LOGF(LogSemanticSearch, Verbose, "Failed to get quantized codes for %ls: %ls",
 							*Asset.GetObjectPathString(), Error.IsEmpty() ? TEXT("empty result") : *Error);
 						FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset), Reason, CurIndexId);
 					}

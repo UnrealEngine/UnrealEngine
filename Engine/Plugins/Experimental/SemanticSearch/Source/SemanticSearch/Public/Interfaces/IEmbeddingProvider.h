@@ -122,5 +122,11 @@ namespace UE::SemanticSearch
 		 * Get a hash that represents the configuration of this embedding provider
 		 */
 		virtual uint32 GetConfigHash() const = 0;
+
+		/**
+		 * Cancel all pending requests that have not yet been dispatched.
+		 * Default implementation is no-op for providers that don't queue requests.
+		 */
+		virtual void CancelAllPendingRequests() {}
 	};
 }
