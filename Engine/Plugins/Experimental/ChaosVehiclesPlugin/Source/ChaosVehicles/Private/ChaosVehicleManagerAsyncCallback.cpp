@@ -249,9 +249,8 @@ void FNetworkVehicleInputs::InterpolateData(const FNetworkPhysicsData& MinData, 
 	const FNetworkVehicleInputs& MinInput = static_cast<const FNetworkVehicleInputs&>(MinData);
 	const FNetworkVehicleInputs& MaxInput = static_cast<const FNetworkVehicleInputs&>(MaxData);
 
-	const float LerpFactor = MaxInput.LocalFrame == LocalFrame 
-	? 1.0f / (MaxInput.LocalFrame - MinInput.LocalFrame + 1) // Merge from min into max
-	: (LocalFrame - MinInput.LocalFrame) / (MaxInput.LocalFrame - MinInput.LocalFrame); // Interpolate from min to max
+	const int32 FrameSpan = MaxInput.LocalFrame - MinInput.LocalFrame;
+	const float LerpFactor = FrameSpan > 0 ? static_cast<float>(LocalFrame - MinInput.LocalFrame) / static_cast<float>(FrameSpan) : 1.0f;
 
 	TransmissionChangeTime = FMath::Lerp(MinInput.TransmissionChangeTime, MaxInput.TransmissionChangeTime, LerpFactor);
 	TransmissionCurrentGear = LerpFactor < 0.5 ? MinInput.TransmissionCurrentGear : MaxInput.TransmissionCurrentGear;
@@ -273,13 +272,29 @@ void FNetworkVehicleInputs::InterpolateData(const FNetworkPhysicsData& MinData, 
 
 void FNetworkVehicleInputs::MergeData(const FNetworkPhysicsData& FromData)
 {
-	// Perform merge through InterpolateData
-	InterpolateData(FromData, *this);
+	const FNetworkVehicleInputs& From = static_cast<const FNetworkVehicleInputs&>(FromData);
+
+	// Floats: average adjacent frames
+	TransmissionChangeTime = (TransmissionChangeTime + From.TransmissionChangeTime) * 0.5f;
+	VehicleInputs.BrakeInput = (VehicleInputs.BrakeInput + From.VehicleInputs.BrakeInput) * 0.5f;
+	VehicleInputs.HandbrakeInput = (VehicleInputs.HandbrakeInput + From.VehicleInputs.HandbrakeInput) * 0.5f;
+	VehicleInputs.PitchInput = (VehicleInputs.PitchInput + From.VehicleInputs.PitchInput) * 0.5f;
+	VehicleInputs.RollInput = (VehicleInputs.RollInput + From.VehicleInputs.RollInput) * 0.5f;
+	VehicleInputs.ThrottleInput = (VehicleInputs.ThrottleInput + From.VehicleInputs.ThrottleInput) * 0.5f;
+	VehicleInputs.SteeringInput = (VehicleInputs.SteeringInput + From.VehicleInputs.SteeringInput) * 0.5f;
+	VehicleInputs.YawInput = (VehicleInputs.YawInput + From.VehicleInputs.YawInput) * 0.5f;
+
+	// Booleans: additive (true if either frame had it true)
+	VehicleInputs.ParkingEnabled |= From.VehicleInputs.ParkingEnabled;
+
+	// Discrete values: TransmissionCurrentGear, TransmissionTargetGear, VehicleInputs.TransmissionType are kept from *this (the newer/accumulated frame) and left unchanged here.
+	// Note, also keep GearUpInput and GearDownInput from the latest input as to not apply a previous gear up on top of the latest TransmissionCurrentGear, TransmissionTargetGear
 }
 
 void FNetworkVehicleInputs::DecayData(float DecayAmount)
 {
-	// Local adjustment to DecayAmount for vehicle implementation
+	// Vehicle steering inputs are more sensitive to stale predictions; apply 2x the base
+	// decay rate to pull them toward neutral faster during input extrapolation.
 	DecayAmount = FMath::Min(DecayAmount * 2, 1.0f);
 
 	// Apply decay on steering inputs

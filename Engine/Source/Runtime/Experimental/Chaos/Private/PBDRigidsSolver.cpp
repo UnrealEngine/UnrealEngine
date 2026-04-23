@@ -439,6 +439,18 @@ namespace PhysicsReplicationCVars
 	{
 		bool bApplyTargetsWhileResimulating = false;
 		static FAutoConsoleVariableRef CVarResimApplyTargetsWhileResimulating(TEXT("np2.Resim.ApplyTargetsWhileResimulating"), bApplyTargetsWhileResimulating, TEXT("If false, target states from the server are only applied on rewind. If true, target states from the server are applied during resimulation if there are any available."));
+
+		bool bEnableAdaptiveCoalescing = false;
+		static FAutoConsoleVariableRef CVarResimEnableAdaptiveCoalescing(TEXT("p.Resim.EnableAdaptiveCoalescing"), bEnableAdaptiveCoalescing, TEXT("When enabled, resimulation adaptively groups frames and simulates with larger delta time to stay within a time budget. Last resort optimization to prevent game thread stalls from long resimulations."));
+
+		float CoalescingBudgetMultiplier = 1.0f;
+		static FAutoConsoleVariableRef CVarResimCoalescingBudgetMultiplier(TEXT("p.Resim.CoalescingBudgetMultiplier"), CoalescingBudgetMultiplier, TEXT("Multiplier on the fixed physics dt that defines the resim time budget. Coalescing activates when projected resim time exceeds FixedDt * this value."));
+
+		int32 MaxCoalesceMultiplier = 3;
+		static FAutoConsoleVariableRef CVarResimMaxCoalesceMultiplier(TEXT("p.Resim.MaxCoalesceMultiplier"), MaxCoalesceMultiplier, TEXT("Maximum frame grouping multiplier for adaptive coalescing (2 = max 2x dt, 3 = max 3x dt)."));
+
+		int32 AccurateHeadFrames = 3;
+		static FAutoConsoleVariableRef CVarResimAccurateHeadFrames(TEXT("p.Resim.AccurateHeadFrames"), AccurateHeadFrames, TEXT("Number of frames at the start of resimulation that always run at full fidelity (1x dt) when adaptive coalescing is active. Also serves as the minimum sample count for the per-step cost estimate before coalescing can activate."));
 	}
 }
 
@@ -2174,6 +2186,133 @@ namespace Chaos
 		}
 	}
 
+	void FPBDRigidsSolver::ProcessSkippedFramePushData_Internal(FPushPhysicsData& PushData, int32 SkippedFrame)
+	{
+		// Process callback additions to keep callback lists consistent
+		{
+			SimCallbackObjects.Reserve(SimCallbackObjects.Num() + PushData.SimCallbackObjectsToAdd.Num());
+			for (ISimCallbackObject* SimCallbackObject : PushData.SimCallbackObjectsToAdd)
+			{
+				if (HasSimulationCallback(SimCallbackObject))
+				{
+					SimCallbackObjects.Add(SimCallbackObject);
+				}
+
+				if (SimCallbackObject->HasOption(ESimCallbackOptions::MidPhaseModification))
+				{
+					MidPhaseModifiers.Add(SimCallbackObject);
+				}
+
+				if (SimCallbackObject->HasOption(ESimCallbackOptions::CCDModification))
+				{
+					CCDModifiers.Add(SimCallbackObject);
+				}
+
+				if (SimCallbackObject->HasOption(ESimCallbackOptions::StrainModification))
+				{
+					StrainModifiers.Add(SimCallbackObject);
+				}
+
+				if (SimCallbackObject->HasOption(ESimCallbackOptions::ContactModification))
+				{
+					ContactModifiers.Add(SimCallbackObject);
+				}
+
+				if (SimCallbackObject->HasOption(ESimCallbackOptions::ParticleRegister))
+				{
+					RegistrationWatchers.Add(SimCallbackObject);
+				}
+
+				if (SimCallbackObject->HasOption(ESimCallbackOptions::ParticleUnregister))
+				{
+					UnregistrationWatchers.Add(SimCallbackObject);
+				}
+
+				if (SimCallbackObject->HasOption(ESimCallbackOptions::Rewind))
+				{
+					if (MRewindCallback)
+					{
+						MRewindCallback->RegisterRewindableSimCallback_Internal(SimCallbackObject);
+					}
+				}
+
+				if (SimCallbackObject->HasOption(ESimCallbackOptions::ProcessInputsInternal))
+				{
+					ProcessInputsWatchers.Add(SimCallbackObject);
+				}
+
+				if (SimCallbackObject->HasOption(ESimCallbackOptions::PhysicsObjectUnregister))
+				{
+					PhysicsObjectUnregistrationWatchers.Add(SimCallbackObject);
+				}
+			}
+		}
+
+		// Process callback removals
+		{
+			for (ISimCallbackObject* RemovedCallbackObject : PushData.SimCallbackObjectsToRemove)
+			{
+				RemovedCallbackObject->bPendingDelete = true;
+
+				if (RemovedCallbackObject->HasOption(ESimCallbackOptions::Rewind))
+				{
+					if (MRewindCallback)
+					{
+						MRewindCallback->UnregisterRewindableSimCallback_Internal(RemovedCallbackObject);
+					}
+				}
+			}
+
+			auto RemovePendingDelete = [](auto& Array)
+			{
+				for (int32 Idx = Array.Num() - 1; Idx >= 0; --Idx)
+				{
+					if (Array[Idx]->bPendingDelete)
+					{
+						Array.RemoveAtSwap(Idx, EAllowShrinking::No);
+					}
+				}
+			};
+
+			RemovePendingDelete(SimCallbackObjects);
+			RemovePendingDelete(MidPhaseModifiers);
+			RemovePendingDelete(CCDModifiers);
+			RemovePendingDelete(StrainModifiers);
+			RemovePendingDelete(ContactModifiers);
+			RemovePendingDelete(RegistrationWatchers);
+			RemovePendingDelete(UnregistrationWatchers);
+			RemovePendingDelete(ProcessInputsWatchers);
+			RemovePendingDelete(PhysicsObjectUnregistrationWatchers);
+		}
+
+		// Execute SimCommands for the skipped frame
+		{
+			for (FSimCallbackCommandObject*& SimCallbackObject : PushData.SimCommands)
+			{
+				if (!SimCallbackObject)
+				{
+					continue;
+				}
+
+				if (SimCallbackObject->ShouldExecute(SkippedFrame, /*bIsResim=*/true))
+				{
+					SimCallbackObject->SetSimAndDeltaTime_Internal(GetSolverTime(), MLastDt);
+					SimCallbackObject->PreSimulate_Internal();
+				}
+			}
+		}
+
+		// PostInitialize newly added callbacks
+		for (ISimCallbackObject* SimCallbackObject : PushData.SimCallbackObjectsToAdd)
+		{
+			if (SimCallbackObject->HasOption(ESimCallbackOptions::RunOnFrozenGameThread) == bGameThreadFrozen)
+			{
+				SimCallbackObject->SetSimAndDeltaTime_Internal(GetSolverTime(), MLastDt);
+				SimCallbackObject->PostInitialize_Internal();
+			}
+		}
+	}
+
 	void FPBDRigidsSolver::ConditionalApplyRewind_Internal()
 	{
 		// Note: checking MRewindData->IsResim() can lead to recursion into this function on the last resim frame since the call to AdvanceSolver is what advances RewindData's internal frame
@@ -2245,9 +2384,73 @@ namespace Chaos
 						{
 							QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_Resim);
 
+							// Adaptive coalescing: when enabled, frames past the accurate head may be grouped and
+							// simulated with a larger dt if the projected resim time exceeds the time budget.
+							const bool bCoalescingEnabled = PhysicsReplicationCVars::ResimulationCVars::bEnableAdaptiveCoalescing;
+							const int32 AccurateHeadEnd = FMath::Min(ResimStep + FMath::Max(PhysicsReplicationCVars::ResimulationCVars::AccurateHeadFrames, 1) - 1, LastStep);
+							const int32 MaxCoalesceMultiplier = FMath::Max(PhysicsReplicationCVars::ResimulationCVars::MaxCoalesceMultiplier, 1);
+							const uint64 ResimLoopStartCycles = FPlatformTime::Cycles64();
+							int32 StepsDone = 0;
+
 							// Do rollback as necessary
-							for (int32 Step = ResimStep; Step <= LastStep; ++Step)
+							const FReal FixedDt = GetAsyncDeltaTime();
+							int32 Step = ResimStep;
+							while (Step <= LastStep)
 							{
+								// Compute adaptive coalescing multiplier
+								int32 CoalesceMultiplier = 1;
+								if (bCoalescingEnabled && Step > AccurateHeadEnd && StepsDone > 0)
+								{
+									const uint64 ElapsedCycles = FPlatformTime::Cycles64() - ResimLoopStartCycles;
+									const uint64 AvgCyclesPerStep = ElapsedCycles / static_cast<uint64>(StepsDone);
+									const int32 RemainingSteps = LastStep - Step + 1;
+									const uint64 ProjectedTotalCycles = ElapsedCycles + AvgCyclesPerStep * static_cast<uint64>(RemainingSteps);
+
+									const uint64 BudgetTotalCycles = static_cast<uint64>(FixedDt * PhysicsReplicationCVars::ResimulationCVars::CoalescingBudgetMultiplier / FPlatformTime::GetSecondsPerCycle64());
+
+									if (BudgetTotalCycles > 0 && ProjectedTotalCycles > BudgetTotalCycles)
+									{
+										CoalesceMultiplier = FMath::CeilToInt32(static_cast<double>(ProjectedTotalCycles) / static_cast<double>(BudgetTotalCycles));
+										CoalesceMultiplier = FMath::Clamp(CoalesceMultiplier, 1, MaxCoalesceMultiplier);
+										CoalesceMultiplier = FMath::Min(CoalesceMultiplier, LastStep - Step + 1);
+									}
+								}
+
+								const int32 TargetStep = FMath::Min(Step + CoalesceMultiplier - 1, LastStep);
+								const int32 ActualMultiplier = TargetStep - Step + 1;
+
+								if (ActualMultiplier > 1)
+								{
+									DebugInfo.FramesCoalesced += ActualMultiplier - 1;
+									DebugInfo.MaxMultiplierUsed = FMath::Max(DebugInfo.MaxMultiplierUsed, ActualMultiplier);
+								}
+
+								// Handle skipped frames: process callback lifecycle and SimCommands, advance counters.
+								// MTime is temporarily advanced per skipped frame so callbacks see the correct GetSolverTime(),
+								// then restored so AdvanceSolver can advance by the full coalesced dt without double-counting.
+								const FReal SavedSolverTime = GetSolverTime();
+								for (int32 Skip = Step; Skip < TargetStep; ++Skip)
+								{
+									if (!bFirst && !bUseCollisionResimCache)
+									{
+										MRewindData->StepNonResimParticles(Skip);
+									}
+
+									SetSolverTime(GetSolverTime() + FixedDt);
+
+									if ((LastStep - Skip) < RecordedPushData.Num())
+									{
+										FPushPhysicsData* SkippedPD = RecordedPushData[LastStep - Skip];
+										ProcessSkippedFramePushData_Internal(*SkippedPD, Skip);
+										MarshallingManager.FreeDataToHistory_Internal(SkippedPD);
+									}
+
+									CurrentFrame++;
+									MRewindData->SkipFrames(1);
+								}
+								SetSolverTime(SavedSolverTime);
+
+								// Now CurrentFrame == TargetStep, process the target frame normally
 #if WITH_CHAOS_VISUAL_DEBUGGER
 								if (bIsCVDTracing && !bFirst)
 								{
@@ -2262,20 +2465,30 @@ namespace Chaos
 								}
 #endif
 
-								if ((LastStep - Step) < RecordedPushData.Num())
+								if ((LastStep - TargetStep) < RecordedPushData.Num())
 								{
 									if (!bFirst && !bUseCollisionResimCache)
 									{
-										MRewindData->StepNonResimParticles(Step);
+										MRewindData->StepNonResimParticles(TargetStep);
 									}
 
 									if (PhysicsReplicationCVars::ResimulationCVars::bApplyTargetsWhileResimulating || bFirst)
 									{
 										// Update all the particles having received a target from the server
-										MRewindData->ApplyTargets(Step, bFirst);
+										MRewindData->ApplyTargets(TargetStep, bFirst);
 									}
 
-									FPushPhysicsData* PushData = RecordedPushData[LastStep - Step];	//push data is sorted as latest first
+									FPushPhysicsData* PushData = RecordedPushData[LastStep - TargetStep];	//push data is sorted as latest first
+
+									// Scale dt and AsyncDt for coalesced frames so the solver and any code
+									// calling GetAsyncDeltaTime() see the actual dt being simulated.
+									const FReal OriginalDt = PushData->ExternalDt;
+									if (ActualMultiplier > 1)
+									{
+										PushData->ExternalDt *= ActualMultiplier;
+										SetAsyncDeltaTime(PushData->ExternalDt);
+									}
+
 									if (bFirst)
 									{
 										SCOPED_NAMED_EVENT(ChaosRewindAndResim_ResetCollisions, FColor::Red);
@@ -2289,7 +2502,7 @@ namespace Chaos
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 									if (bEnableNetworkPredictionDebug)
 									{
-										UE_LOGF(LogChaos, Log, "		-> Re-simulating Frame = %d ", Step);
+										UE_LOGF(LogChaos, Log, "		-> Re-simulating Frame = %d (x%d dt)", TargetStep, ActualMultiplier);
 										for (auto& Handle : GetParticles().GetNonDisabledDynamicView())
 										{
 											if (GetEvolution()->GetIslandManager().GetParticleIsland(Handle.Handle()))
@@ -2314,7 +2527,7 @@ namespace Chaos
 #endif
 									{
 										QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_RewindCallback_PreResimStep_Internal);
-										MRewindCallback->PreResimStep_Internal(Step, bFirst);
+										MRewindCallback->PreResimStep_Internal(TargetStep, bFirst);
 									}
 
 									// Run the advance but omit the game thread callbacks as we're executing during the physics tick
@@ -2323,11 +2536,24 @@ namespace Chaos
 									ImmediateTask.AdvanceSolver();
 									{
 										QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_RewindCallback_PostResimStep_Internal);
-										MRewindCallback->PostResimStep_Internal(Step);
+										MRewindCallback->PostResimStep_Internal(TargetStep);
 									}
+
+									// Restore dt state after the coalesced step. ExternalDt is written back in-place in
+									// the history queue (safe because nothing reads it between FreeDataToHistory and here).
+									// MLastDt and AsyncDt are reset to the base fixed dt for the next iteration.
+									if (ActualMultiplier > 1)
+									{
+										PushData->ExternalDt = OriginalDt;
+										SetAsyncDeltaTime(FixedDt);
+									}
+									MLastDt = FixedDt;
 
 									bFirst = false;
 								}
+
+								Step = TargetStep + 1;
+								StepsDone++;
 							}
 						}
 
@@ -2348,6 +2574,15 @@ namespace Chaos
 						GetEvolution()->SetReset(false);
 
 						ResimTimer.Stop();
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+						if (DebugInfo.FramesCoalesced > 0)
+						{
+							UE_LOG(LogChaos, Log, TEXT("Resim adaptive coalescing: %d frames coalesced, max multiplier %dx, resim time %.3fms"),
+								DebugInfo.FramesCoalesced, DebugInfo.MaxMultiplierUsed, DebugInfo.ResimTime * 1000.0);
+						}
+#endif
+
 						MRewindCallback->SetResimDebugInfo_Internal(DebugInfo);
 					}
 				}
