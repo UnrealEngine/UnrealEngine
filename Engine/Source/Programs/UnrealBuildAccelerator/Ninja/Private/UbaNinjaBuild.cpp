@@ -2,10 +2,15 @@
 
 #include "UbaNinjaBuild.h"
 #include "UbaCacheClient.h"
+#include "UbaDirectoryIterator.h"
+#include "UbaDirectoryTableHolder.h" // for GetDirKey helper
 #include "UbaFile.h"
+#include "UbaHash.h"
 #include "UbaLogger.h"
 #include "UbaNinjaChromiumWorkarounds.h"
+#include "UbaNinjaDepsLog.h"
 #include "UbaNinjaParser.h"
+#include "UbaPathUtils.h"
 #include "UbaScheduler.h"
 #include "UbaSessionServer.h"
 #include "UbaSynchronization.h"
@@ -16,11 +21,575 @@
 namespace uba
 {
 	// Forward declare
-	static bool SplitCommand(const TString& fullCommand, TString& outExecutable, TString& outArguments);
+
+	// ============================================================
+	// Up-to-date check
+	// ============================================================
+	// Reads .ninja_log + .ninja_deps from the prior build and suppresses
+	// edgesToBuildFlags for edges that are confirmed up-to-date. An edge
+	// is clean when:
+	//   1. All declared + implicit outputs exist on disk
+	//   2. The log's recorded command hash matches the current command
+	//      (so changing a compiler flag triggers rebuild)
+	//   3. No declared or discovered input (from .ninja_deps) has mtime
+	//      newer than the oldest output mtime
+	//   4. No upstream producer is itself dirty (propagated via topoOrder)
+	//
+	// All directory scans run in parallel through the WorkManager. File
+	// paths stay char-based (matching ninja's own representation); only
+	// the tchar conversion needed by UBA's DirectoryTable is per-lookup.
+	// ============================================================
+	// Strip "/showIncludes" (optionally followed by a space and on through) from
+	// a command buffer in place. Matches the same transform EnqueueCommands does
+	// before handing arguments to UBA, so the command hash we compare against
+	// .ninja_log lines up with what the writer recorded.
+	static void StripShowIncludesInPlace(Vector<char>& buf)
+	{
+		const char* pattern = "/showIncludes";
+		u32 patternLen = 13;
+		u32 writePos = 0;
+		for (u32 readPos = 0; readPos < buf.size(); )
+		{
+			if (readPos + patternLen <= buf.size() &&
+				memcmp(&buf[readPos], pattern, patternLen) == 0)
+			{
+				while (readPos < buf.size() && buf[readPos] != ' ')
+					++readPos;
+				if (readPos < buf.size() && buf[readPos] == ' ')
+					++readPos;
+			}
+			else
+			{
+				buf[writePos++] = buf[readPos++];
+			}
+		}
+		buf.resize(writePos);
+	}
+
+	static u32 SuppressUpToDateEdges(
+		LoggerWithWriter& logger,
+		NinjaParser& parser,
+		StringView workingDir,
+		WorkManager& workManager,
+		const Vector<u32>& topoOrder,
+		NinjaParseState& state,
+		bool noShowIncludes)
+	{
+		u64 t0 = GetTime();
+
+		const auto& edges         = parser.GetEdges();
+		const u32   edgeCount     = u32(edges.size());
+		auto&       stringPool    = const_cast<StringPool&>(parser.GetStringPool());
+		auto&       outputToEdge  = state.outputToEdge;
+		auto&       edgesToBuildFlags = state.edgesToBuildFlags;
+		const u32   phonyId       = state.phonyId;
+
+		// -----------------------------------------------------------
+		// Load previous run's .ninja_log and .ninja_deps.
+		// Missing files are fine — means "first build, everything dirty".
+		// -----------------------------------------------------------
+		NinjaLogIndex logIndex;
+		if (!logIndex.Load(logger, workingDir, workingDir))
+			return 0; // parse error already reported; play it safe and rebuild all
+
+		if (logIndex.logByOutputKey.empty() && logIndex.depsByOutputKey.empty())
+		{
+			logger.Info(TC("Up-to-date check: no prior build log, rebuilding everything"));
+			return 0;
+		}
+
+		u64 tAfterLoad = GetTime();
+
+		// -----------------------------------------------------------
+		// Phase 1: collect the set of unique directories we need to stat.
+		// We gather them from every path referenced by needed edges
+		// (outputs, implicit outputs, declared inputs, implicit deps) plus
+		// every discovered header path from .ninja_deps for those edges.
+		// orderOnlyDeps are excluded — ninja semantics say they don't
+		// affect freshness, only ordering.
+		// -----------------------------------------------------------
+		// Directory list for the parallel stat pass. We store absolute paths as
+		// byte offsets into a shared tchar buffer so the vector itself is small
+		// and stays cache-friendly even with many thousands of entries.
+		struct DirEntry
+		{
+			StringKey key;        // hash of lowercased dir path (matches mtime-cache key scheme)
+			u32       pathOffset; // into dirPathBuf (trailing separator included)
+			u32       pathLen;
+		};
+		Vector<tchar>    dirPathBuf;
+		Vector<DirEntry> uniqueDirs;
+		UnorderedMap<StringKey, u32> dirKeyToIndex; // dedup
+		dirPathBuf.reserve(1 * 1024 * 1024);
+		uniqueDirs.reserve(16384);
+
+		// Per-edge path key lists. For each edge we precompute, once, the
+		// StringKeys for all output / implicit-output / input / implicit-dep
+		// paths (with ninja variables expanded against the edge's scope).
+		// Phase 3 uses these directly to query the mtime cache and the
+		// logIndex — no reparsing, no re-expansion.
+		struct EdgePaths
+		{
+			u32 outStart   = 0, outEnd   = 0; // outputs
+			u32 implOStart = 0, implOEnd = 0; // implicitOutputs
+			u32 inStart    = 0, inEnd    = 0; // inputs
+			u32 implIStart = 0, implIEnd = 0; // implicitDeps
+			StringKey primaryOutKey = {};     // hash of outputs[0] (for log lookup)
+		};
+		Vector<EdgePaths> edgePaths(edgeCount);
+		Vector<StringKey> pathKeys; // concatenated per-edge key ranges
+		pathKeys.reserve(1 << 20);
+
+		// Scratch buffers reused across the single-threaded phase 1 loop.
+		Vector<char>       expandBuf;
+		StringBuffer<512>  tcharBuf;
+		StringBuffer<512>  absBuf;
+		expandBuf.reserve(1024);
+
+		// Helper: register a directory by absolute tchar path (deduped). Ensures
+		// the stored path always ends with a separator so Phase 2 can blindly
+		// concatenate with filenames.
+		auto registerDir = [&](StringView absFilePath)
+		{
+			StringBuffer<512> dirPath;
+			const tchar*      lastSlash;
+			StringKey         dirKey;
+			if (!GetDirKey(dirKey, dirPath, lastSlash, absFilePath))
+				return;
+			auto ins = dirKeyToIndex.emplace(dirKey, u32(uniqueDirs.size()));
+			if (ins.second)
+			{
+				dirPath.EnsureEndsWithSlash();
+				u32 dirOff = u32(dirPathBuf.size());
+				dirPathBuf.resize(dirOff + dirPath.count);
+				memcpy(dirPathBuf.data() + dirOff, dirPath.data, dirPath.count * sizeof(tchar));
+				DirEntry de;
+				de.key        = dirKey;
+				de.pathOffset = dirOff;
+				de.pathLen    = dirPath.count;
+				uniqueDirs.push_back(de);
+			}
+		};
+
+		// Expand $vars against edge scope / global scope, canonicalize to abs path,
+		// hash → StringKey, push into pathKeys, also register parent dir.
+		auto pushPathKey = [&](u32 stringId, u32 scopeId) -> StringKey
+		{
+			StringKey empty{};
+			CharStringView rel = stringPool.GetString(stringId);
+			if (rel.length == 0)
+			{
+				pathKeys.push_back(empty);
+				return empty;
+			}
+
+			expandBuf.clear();
+			parser.ExpandVariables(rel.data, rel.length, expandBuf, nullptr, scopeId);
+			if (expandBuf.empty())
+			{
+				pathKeys.push_back(empty);
+				return empty;
+			}
+
+			u32 n = u32(expandBuf.size());
+			if (n + 1 > tcharBuf.capacity) n = tcharBuf.capacity - 1;
+			tcharBuf.count = n;
+			for (u32 i = 0; i < n; ++i)
+			{
+				char c = expandBuf[i];
+				tcharBuf.data[i] = (tchar)(u8)((c == '\\' || c == '/') ? PathSeparator : c);
+			}
+			tcharBuf.data[tcharBuf.count] = 0;
+
+			FixPath(absBuf.Clear(), StringView(tcharBuf.data, tcharBuf.count), workingDir);
+			StringKey fileKey = CaseInsensitiveFs
+				? ToStringKeyLower(StringView(absBuf.data, absBuf.count))
+				: ToStringKeyNoCheck(absBuf.data, absBuf.count);
+
+			registerDir(StringView(absBuf.data, absBuf.count));
+
+			pathKeys.push_back(fileKey);
+			return fileKey;
+		};
+
+		for (u32 i = 0; i < edgeCount; ++i)
+		{
+			if (!edgesToBuildFlags[i]) continue;
+			const auto& e = edges[i];
+			if (e.ruleName == phonyId) continue;
+
+			EdgePaths& ep = edgePaths[i];
+
+			ep.outStart = u32(pathKeys.size());
+			for (u32 j = 0; j < e.outputs.size(); ++j)
+			{
+				StringKey k = pushPathKey(e.outputs[j], e.scopeId);
+				if (j == 0)
+					ep.primaryOutKey = k;
+			}
+			ep.outEnd = u32(pathKeys.size());
+
+			ep.implOStart = u32(pathKeys.size());
+			for (u32 id : e.implicitOutputs) pushPathKey(id, e.scopeId);
+			ep.implOEnd = u32(pathKeys.size());
+
+			ep.inStart = u32(pathKeys.size());
+			for (u32 id : e.inputs) pushPathKey(id, e.scopeId);
+			ep.inEnd = u32(pathKeys.size());
+
+			ep.implIStart = u32(pathKeys.size());
+			for (u32 id : e.implicitDeps) pushPathKey(id, e.scopeId);
+			ep.implIEnd = u32(pathKeys.size());
+
+			// Register parent dirs of discovered-deps too, so their mtimes are in cache.
+			if (ep.primaryOutKey.a != 0 || ep.primaryOutKey.b != 0)
+			{
+				auto it = logIndex.depsByOutputKey.find(ep.primaryOutKey);
+				if (it != logIndex.depsByOutputKey.end())
+				{
+					const auto& de = it->second;
+					for (u32 k = 0; k < de.depCount; ++k)
+					{
+						u32 off = logIndex.flatDepPathOffset[de.depOffset + k];
+						u32 len = logIndex.flatDepPathLen[de.depOffset + k];
+						registerDir(StringView(logIndex.flatDepPathBuf.data() + off, len));
+					}
+				}
+			}
+		}
+
+		u64 tAfterCollect = GetTime();
+
+		// -----------------------------------------------------------
+		// Phase 2: parallel directory stat. For each unique parent
+		// directory we walk it once via TraverseDir and stash the mtime
+		// of every file into a shared map keyed by hash(lowercased full
+		// path). Missing files are absent from the map.
+		//
+		// This replaces DirectoryTableHolder, which is shaped around
+		// UBA's session-level bookkeeping and was over-populating caches
+		// for our read-only use.
+		// -----------------------------------------------------------
+		UnorderedMap<StringKey, u64> mtimeByFileKey;
+		mtimeByFileKey.reserve(256 * 1024);
+		Futex mtimeLock;
+
+		if (!uniqueDirs.empty())
+		{
+			IndexContainer container(uniqueDirs.size());
+			workManager.ParallelFor(0, container, [&](const WorkContext&, auto& it)
+				{
+					const DirEntry& de = uniqueDirs[it.index];
+					StringView dirPath(dirPathBuf.data() + de.pathOffset, de.pathLen);
+
+					// Each worker batches its dir's entries into a local vector,
+					// then holds the map lock once to insert them all.
+					Vector<std::pair<StringKey, u64>> local;
+					local.reserve(128);
+
+					TraverseDir(logger, dirPath, [&](const DirectoryEntry& entry)
+						{
+							if (IsDirectory(entry.attributes))
+								return;
+
+							StringBuffer<512> full;
+							full.Append(dirPath);
+							full.Append(entry.name, entry.nameLen);
+
+							StringKey fileKey = CaseInsensitiveFs
+								? ToStringKeyLower(StringView(full.data, full.count))
+								: ToStringKeyNoCheck(full.data, full.count);
+							local.emplace_back(fileKey, entry.lastWritten);
+						});
+
+					if (!local.empty())
+					{
+						SCOPED_FUTEX(mtimeLock, lock);
+						for (auto& kv : local)
+							mtimeByFileKey.emplace(kv.first, kv.second);
+					}
+				}, TCV("UpToDateStatDir"));
+		}
+
+		u64 tAfterStat = GetTime();
+
+		// -----------------------------------------------------------
+		// Phase 3: per-edge freshness check (Pass A). Fully parallel —
+		// each edge's check is an independent set of O(1) hash lookups
+		// on mtimeByFileKey.
+		// -----------------------------------------------------------
+		Vector<u8> clean(edgeCount, 0);
+
+		auto getMtime = [&](StringKey key) -> u64
+		{
+			auto it = mtimeByFileKey.find(key);
+			return it == mtimeByFileKey.end() ? 0 : it->second;
+		};
+
+		// DBG: dirty-reason counters (indexed by reason id)
+		std::atomic<u32> dbgReason[8]{};
+		auto dbgFirstOutName = [&](u32 i) -> CharStringView {
+			const auto& e = edges[i];
+			return e.outputs.empty() ? CharStringView{"<noout>", 7} : stringPool.GetString(e.outputs[0]);
+		};
+
+		IndexContainer edgeContainer(edgeCount);
+		workManager.ParallelFor(0, edgeContainer, [&](const WorkContext&, auto& it)
+			{
+				u32 i = it.index;
+				if (!edgesToBuildFlags[i]) return;
+				const auto& edge = edges[i];
+				if (edge.ruleName == phonyId) { clean[i] = 1; return; }
+
+				if (edge.outputs.empty() && edge.implicitOutputs.empty())
+				{
+					++dbgReason[0];
+					return;
+				}
+
+				const EdgePaths& ep = edgePaths[i];
+
+				// Look up the rule to check the `restat` flag. Rules with restat
+				// opt into ninja semantics where the command may not update all
+				// outputs on every run — e.g. `lld-link` doesn't rewrite the
+				// import .lib when its exports haven't changed, so the .lib
+				// mtime can be much older than the .dll. Treating these edges
+				// as dirty every build defeats the point of the up-to-date
+				// check. For restat rules, use MAX(output mtimes) as the
+				// reference (we consider the edge "produced at its newest
+				// output"). For non-restat rules, stick with MIN as ninja does.
+				bool restatRule = false;
+				{
+					auto rmIt = parser.GetRuleMap().find(edge.ruleName);
+					if (rmIt != parser.GetRuleMap().end())
+						restatRule = parser.GetRules()[rmIt->second].restat;
+				}
+				// AOSP extension: phony_output=true edges have virtual outputs
+				// (not on disk). Treat them the same as restat for freshness —
+				// skip the stat-existence check and fall back on the log's
+				// recorded mtime as the reference.
+				const bool useLogMtime = restatRule || edge.phonyOutput;
+
+				// --- 1. Outputs exist on disk (skipped for phony_output). ---
+				bool anyMissing = false;
+				u64 minOutStat = ~u64(0);
+				if (!edge.phonyOutput)
+				{
+					for (u32 k = ep.outStart; k < ep.outEnd; ++k)
+					{
+						u64 t = getMtime(pathKeys[k]);
+						if (!t) { anyMissing = true; break; }
+						if (t < minOutStat) minOutStat = t;
+					}
+					if (!anyMissing)
+						for (u32 k = ep.implOStart; k < ep.implOEnd; ++k)
+						{
+							u64 t = getMtime(pathKeys[k]);
+							if (!t) { anyMissing = true; break; }
+							if (t < minOutStat) minOutStat = t;
+						}
+					if (anyMissing || minOutStat == ~u64(0))
+					{
+						++dbgReason[1];
+						if (dbgReason[1] <= 3)
+						{
+							auto n = dbgFirstOutName(i);
+							logger.Detail(TC("UTD[missing-out]: %.*hs"), n.length, n.data);
+						}
+						return;
+					}
+				}
+
+				// --- 2. Command hash check against .ninja_log ---
+				auto logIt = logIndex.logByOutputKey.find(ep.primaryOutKey);
+				if (logIt == logIndex.logByOutputKey.end())
+				{
+					++dbgReason[2];
+					if (dbgReason[2] <= 3)
+					{
+						auto n = dbgFirstOutName(i);
+						logger.Detail(TC("UTD[no-log-entry]: %.*hs"), n.length, n.data);
+					}
+					return;
+				}
+
+				// Reference mtime for input-freshness comparisons.
+				//
+				// For `restat = 1` edges: use the mtime recorded in the log.
+				// Ninja semantics — the command may not rewrite every output
+				// every run (e.g. `lld-link` doesn't touch the import .lib if
+				// exports didn't change; proto generators stabilize on
+				// identical output). The writer records "now" for restat
+				// edges, so this reference reflects "when we last confirmed
+				// the edge was up-to-date" rather than the possibly-stale
+				// file mtime. Without this, the edge shows dirty every run.
+				//
+				// For non-restat edges: use the min of current output mtimes
+				// (classic ninja rule).
+				u64 minOut = useLogMtime ? logIt->second.outMtime : minOutStat;
+
+				// Recompute the command hash the same way the dispatch side did:
+				// hash the full ninja-level expanded command (tchar-form, after
+				// /showIncludes stripping if the CLI said so). Dispatch stashes
+				// this hash in breadcrumbs and the writer records it verbatim.
+				Vector<char> fullCmd, temp;
+				parser.ExpandCommand(edge, fullCmd, temp);
+				if (fullCmd.empty())
+					return;
+				if (noShowIncludes)
+					StripShowIncludesInPlace(fullCmd);
+
+				TString fullT;
+				fullT.resize(fullCmd.size());
+				for (u32 k = 0, kn = u32(fullCmd.size()); k < kn; ++k)
+					fullT[k] = (tchar)(u8)fullCmd[k];
+
+				StringKey curCmdHash = ToStringKeyNoCheck(fullT.c_str(), u32(fullT.length()));
+				if (curCmdHash.a != logIt->second.cmdHash)
+				{
+					++dbgReason[3];
+					if (dbgReason[3] <= 3)
+					{
+						auto n = dbgFirstOutName(i);
+						logger.Detail(TC("UTD[cmd-hash]: %.*hs cur=%llx log=%llx"), n.length, n.data,
+							(unsigned long long)curCmdHash.a, (unsigned long long)logIt->second.cmdHash);
+					}
+					return;
+				}
+
+				// --- 3. Declared input freshness ---
+				bool inputNewer = false;
+				u32 whichInput = ~0u;
+				u32 whichInputIdKind = 0; // 0=input, 1=implicitDep
+				u32 whichInputEdgeIdx = 0;
+				u64 whichInputMtime = 0;
+				for (u32 k = ep.inStart; k < ep.inEnd; ++k)
+				{
+					u64 t = getMtime(pathKeys[k]);
+					if (t > minOut) { inputNewer = true; whichInput = k - ep.inStart; whichInputIdKind = 0; whichInputEdgeIdx = k; whichInputMtime = t; break; }
+				}
+				if (!inputNewer)
+					for (u32 k = ep.implIStart; k < ep.implIEnd; ++k)
+					{
+						u64 t = getMtime(pathKeys[k]);
+						if (t > minOut) { inputNewer = true; whichInput = k - ep.implIStart; whichInputIdKind = 1; whichInputEdgeIdx = k; whichInputMtime = t; break; }
+					}
+				if (inputNewer)
+				{
+					++dbgReason[4];
+					if (dbgReason[4] <= 3)
+					{
+						auto n = dbgFirstOutName(i);
+						// Find the input's stringId
+						u32 inputStringId = 0;
+						if (whichInputIdKind == 0 && whichInput < edge.inputs.size())
+							inputStringId = edge.inputs[whichInput];
+						else if (whichInputIdKind == 1 && whichInput < edge.implicitDeps.size())
+							inputStringId = edge.implicitDeps[whichInput];
+						auto in = stringPool.GetString(inputStringId);
+						logger.Detail(TC("UTD[input-newer]: %.*hs  in=\"%.*hs\"(%s) inT=%llu outT=%llu delta=%lld"),
+							n.length, n.data, in.length, in.data,
+							whichInputIdKind == 0 ? TC("declared") : TC("implicit"),
+							(unsigned long long)whichInputMtime, (unsigned long long)minOut,
+							(long long)(whichInputMtime - minOut));
+						(void)whichInputEdgeIdx;
+					}
+					return;
+				}
+
+				// --- 4. Discovered dep (.ninja_deps) freshness ---
+				auto depIt = logIndex.depsByOutputKey.find(ep.primaryOutKey);
+				if (depIt != logIndex.depsByOutputKey.end())
+				{
+					const auto& de = depIt->second;
+					u32 whichDep = ~0u;
+					u64 whichDepT = 0;
+					for (u32 k = 0; k < de.depCount; ++k)
+					{
+						u64 t = getMtime(logIndex.flatDepKeys[de.depOffset + k]);
+						if (!t) continue;
+						if (t > minOut) { inputNewer = true; whichDep = k; whichDepT = t; break; }
+					}
+					if (inputNewer)
+					{
+						++dbgReason[5];
+						if (dbgReason[5] <= 3 && whichDep != ~0u)
+						{
+							auto n = dbgFirstOutName(i);
+							u32 off = logIndex.flatDepPathOffset[de.depOffset + whichDep];
+							u32 len = logIndex.flatDepPathLen[de.depOffset + whichDep];
+							logger.Detail(TC("UTD[dep-newer]: %.*hs  dep=\"%.*s\" depT=%llu outT=%llu delta=%lld"),
+								n.length, n.data,
+								len, logIndex.flatDepPathBuf.data() + off,
+								(unsigned long long)whichDepT, (unsigned long long)minOut,
+								(long long)(whichDepT - minOut));
+						}
+						return;
+					}
+				}
+
+				clean[i] = 1;
+			}, TCV("UpToDateEdge"));
+
+		u64 tAfterCheck = GetTime();
+
+		// -----------------------------------------------------------
+		// Phase 4: dirty propagation (Pass B). Reverse topoOrder visits
+		// producers before consumers; if any producer of an edge is
+		// dirty the consumer is too.
+		// -----------------------------------------------------------
+		for (auto it = topoOrder.rbegin(); it != topoOrder.rend(); ++it)
+		{
+			u32 i = *it;
+			if (!edgesToBuildFlags[i] || !clean[i]) continue;
+
+			const auto& edge = edges[i];
+			auto hasDirtyProducer = [&](u32 inputId) -> bool
+			{
+				if (inputId >= outputToEdge.size()) return false;
+				u32 p = outputToEdge[inputId];
+				if (p == ~0u || p >= edgeCount || !edgesToBuildFlags[p]) return false;
+				return !clean[p];
+			};
+			for (u32 id : edge.inputs)
+				if (hasDirtyProducer(id)) { clean[i] = 0; break; }
+			if (clean[i])
+				for (u32 id : edge.implicitDeps)
+					if (hasDirtyProducer(id)) { clean[i] = 0; break; }
+		}
+
+		// -----------------------------------------------------------
+		// Phase 5: apply. Suppress build for confirmed-clean edges.
+		// -----------------------------------------------------------
+		u32 suppressed = 0;
+		for (u32 i = 0; i < edgeCount; ++i)
+		{
+			if (edgesToBuildFlags[i] && clean[i])
+			{
+				edgesToBuildFlags[i] = 0;
+				++suppressed;
+			}
+		}
+
+		u32 dirty = 0;
+		for (u32 i = 0; i < edgeCount; ++i)
+			if (edgesToBuildFlags[i] && edges[i].ruleName != phonyId)
+				++dirty;
+
+		logger.Info(TC("Up-to-date: %u dirty, %u skipped  [%u dirs, load %s, collect %s, stat %s, check %s, total %s]"),
+			dirty, suppressed, u32(uniqueDirs.size()),
+			TimeToText(tAfterLoad   - t0).str,
+			TimeToText(tAfterCollect - tAfterLoad).str,
+			TimeToText(tAfterStat    - tAfterCollect).str,
+			TimeToText(tAfterCheck   - tAfterStat).str,
+			TimeToText(GetTime()     - t0).str);
+
+		return suppressed;
+	}
 
 	bool ParseNinjaFile(LoggerWithWriter& logger, NinjaParser& parser,
 	                    const tchar* ninjaFile, const Vector<TString>& specifiedTargets,
-	                    NinjaParseState& outState)
+	                    NinjaParseState& outState, const tchar* buildRoot)
 	{
 		const auto& stringPool = parser.GetStringPool();
 
@@ -73,7 +642,7 @@ namespace uba
 		logger.Detail(TC("Parsing ninja file: %s"), ninjaFile);
 
 		u64 parseStartTime = GetTime();
-		if (!parser.Parse(logger, ninjaFile))
+		if (!parser.Parse(logger, ninjaFile, buildRoot))
 		{
 			logger.Error(TC("Failed to parse ninja file"));
 			return false;
@@ -155,8 +724,9 @@ namespace uba
 
 	bool EnqueueCommands(LoggerWithWriter& logger, NinjaParser& parser, Scheduler& scheduler,
 	                     NinjaParseState& state, StringView workingDir,
-	                     bool rebuild, bool cleanOnly, bool noShowIncludes,
-	                     bool dryRun, const tchar* yamlFile, u32 cacheBucketId, bool forceRemote)
+	                     bool rebuild, bool cleanOnly, bool noShowIncludes, bool noUpToDate,
+	                     bool verbose, bool dryRun, const tchar* yamlFile,
+	                     u32 cacheBucketId, bool forceRemote)
 	{
 		// Aliases so the rest of the function body is unchanged
 		auto& outputToEdge       = state.outputToEdge;
@@ -176,6 +746,12 @@ namespace uba
 
 		u64 totalStartTime = GetTime();
 		u64 queueStartTime = GetTime();
+
+		// Per-phase timing. Each tPhase is the time spent in that phase; phases
+		// that don't run (e.g. clean only under -rebuild/-clean) stay 0.
+		u64 tBfs = 0, tClean = 0, tTopo = 0, tUpToDate = 0;
+		u64 tPass1 = 0, tPass2Dispatch = 0, tPass2Wait = 0, tYaml = 0;
+		u64 tPhase = GetTime();
 
 		// Mark which edges need to be built
 		if (wantAll)
@@ -227,6 +803,9 @@ namespace uba
 			logger.Detail(TC("Marked %u needed edges"), u32(edgesToVisit.size()));
 		}
 
+		tBfs = GetTime() - tPhase;
+		tPhase = GetTime();
+
 		WorkManager& workManager = scheduler.GetSession().GetWorkManager();
 
 		// Clean outputs for -rebuild and -clean modes
@@ -235,22 +814,29 @@ namespace uba
 			logger.Detail(TC("Deleting output files"));
 			u64 cleanStart = GetTime();
 
-			auto deleteOutput = [&](u32 outputId)
+			// Delete a single declared output. Paths in edge.outputs come from
+			// build.ninja verbatim — they may contain unexpanded $vars (e.g.
+			// "$builddir\foo.obj"), so we must ExpandVariables before combining
+			// with workingDir.
+			auto deleteOutput = [&](u32 outputId, u32 scopeId, Vector<char>& scratch)
 			{
 				CharStringView rel = stringPool.GetString(outputId);
 				if (rel.length == 0)
 					return;
 
-				// Combine workingDir + relative output path
+				scratch.clear();
+				parser.ExpandVariables(rel.data, rel.length, scratch, nullptr, scopeId);
+				if (scratch.empty())
+					return;
+
 				StringBuffer<> combined;
 				combined.Append(workingDir).EnsureEndsWithSlash();
-				for (u32 j = 0; j < rel.length; ++j)
+				for (u32 j = 0, jn = u32(scratch.size()); j < jn; ++j)
 				{
-					char c = rel.data[j];
+					char c = scratch[j];
 					combined.Append((tchar)(u8)(c == '/' ? PathSeparator : c));
 				}
 
-				// Normalize (resolve ../ segments) and delete
 				tchar fullPath[4096];
 				if (!GetFullPathNameW(combined.data, sizeof_array(fullPath), fullPath, nullptr))
 					return;
@@ -270,10 +856,12 @@ namespace uba
 					continue;
 				workManager.AddWork([&, i](const WorkContext&)
 					{
+						Vector<char> scratch;
+						scratch.reserve(512);
 						for (u32 id : edges[i].outputs)
-							deleteOutput(id);
+							deleteOutput(id, edges[i].scopeId, scratch);
 						for (u32 id : edges[i].implicitOutputs)
-							deleteOutput(id);
+							deleteOutput(id, edges[i].scopeId, scratch);
 						++deletedEdges;
 					}, 1, TC("NinjaFlush"));
 			}
@@ -281,6 +869,9 @@ namespace uba
 			workManager.FlushWork();
 
 			logger.Detail(TC("Cleaned outputs for %u edges in %s"), deletedEdges.load(), TimeToText(GetTime() - cleanStart).str);
+
+			tClean = GetTime() - tPhase;
+			tPhase = GetTime();
 
 			if (cleanOnly)
 				return true;
@@ -366,21 +957,26 @@ namespace uba
 			}
 		}
 
+		tTopo = GetTime() - tPhase;
+		tPhase = GetTime();
+
 		// ============================================================
-		// Out-of-date check
-		#if 0
+		// Out-of-date check — see SuppressUpToDateEdges above for details.
+		// Skipped under -rebuild / -clean / -dry-run.
 		// ============================================================
-		// For each edge that BFS/wantAll selected, determine whether it
-		// actually needs rebuilding. An edge is up-to-date when:
-		//   1. All its declared outputs exist, AND
-		//   2. No declared input has a last-write time newer than the
-		//      oldest output's last-write time, AND
-		//   3. None of its build-graph producers are dirty.
-		//
-		// DirectoryTableHolder is used so each directory on disk is
-		// scanned at most once via TraverseDir; subsequent file lookups
-		// in the same directory are O(1) in-memory hash-table reads.
-		// ============================================================
+		if (!rebuild && !dryRun && !cleanOnly && !noUpToDate)
+		{
+			SuppressUpToDateEdges(logger, parser, workingDir, workManager, topoOrder, state, noShowIncludes);
+		}
+		else if (noUpToDate)
+		{
+			logger.Info(TC("Up-to-date check skipped (-no-up-to-date)"));
+		}
+
+		tUpToDate = GetTime() - tPhase;
+		tPhase = GetTime();
+
+		#if 0 // Old disabled block preserved below until the new path has baked in.
 		u32 skippedAsUpToDate = 0;
 		if (!rebuild && !dryRun && !cleanOnly)
 		{
@@ -519,7 +1115,9 @@ namespace uba
 		// YAML export support
 		struct YamlEntry
 		{
-			TString executable;
+			// No separate `executable` field: the full command lives in
+			// `arguments`. ProcessStartInfoHolder::Expand() decides at spawn
+			// time whether to tokenize or shell-wrap.
 			TString arguments;
 			TString workingDir;
 			TString description;
@@ -547,15 +1145,36 @@ namespace uba
 			});
 			if (yamlFile && !sortedEdges.empty())
 				yamlEntries.resize(sortedEdges.size());
+			u32 minProcessIdx = ~0u;
+			u32 maxProcessIdx = 0;
 			for (u32 i : sortedEdges)
 			{
 				u32 processIdx = scheduler.EnqueueSuspendedProcess();
 				if (yamlFile && baseProcessIdx == ~0u)
 					baseProcessIdx = processIdx;
 				edgeToProcessIndex[i] = processIdx;
+				if (processIdx < minProcessIdx) minProcessIdx = processIdx;
+				if (processIdx > maxProcessIdx) maxProcessIdx = processIdx;
 			}
+			// Pre-size the primary-output lookup so Pass 2 workers can write in parallel.
+			if (!sortedEdges.empty())
+				state.primaryOutByProcessIdx.resize(maxProcessIdx + 1);
 			logger.Detail(TC("Reserved %u process slots"), u32(sortedEdges.size()));
 		}
+
+		tPass1 = GetTime() - tPhase;
+		tPhase = GetTime();
+
+		// Total number of non-phony edges we'll enqueue (captured for `-v` output's
+		// ninja-compatible "[N/total]" prefix).
+		u32 verboseTotal = 0;
+		for (u32 i = 0; i < u32(edges.size()); ++i)
+			if (edgesToBuildFlags[i] && edges[i].ruleName != phonyId)
+				++verboseTotal;
+
+		// Verbose-print lock so each `[N/total] cmd` line is emitted atomically.
+		Futex verboseLock;
+		std::atomic<u32> verboseCounter{0};
 
 		// Intern the special variable names used in rsp expansion.
 		// Must not be static: a second parser in the same process would reuse these IDs
@@ -566,13 +1185,72 @@ namespace uba
 		u32 outIdLocal        = const_cast<StringPool&>(stringPool).Intern("out", 3);
 
 		// Pass 2 - dispatch a work item for each needed non-phony edge.
-		// ALL per-edge work (ExpandCommand, strip, SplitCommand, rsp expansion, description,
+		// ALL per-edge work (ExpandCommand, strip, rsp expansion, description,
 		// dep walk, ResumeQueuedProcess) runs inside the work item on WorkManager threads.
 		// Thread safety: StringPool::Intern is Futex-protected; ExpandVariables is read-only.
 		std::atomic<u32> processedCount{0};
 		std::atomic<u32> skippedCount{0};
 
 		DirectoryCache dirCache;
+
+		// Bundle all the per-edge-work-item context into one struct. The Pass 2
+		// lambda captures just [edgeIdx, processIdx, &pass2] and touches the rest
+		// through `pass2.<field>`. References are used (not pointers) so member
+		// access reads naturally inside the lambda body.
+		struct Pass2Context
+		{
+			// Scalars / CLI flags
+			StringView   workingDir;
+			bool         noShowIncludes;
+			bool         dryRun;
+			bool         verbose;
+			u32          verboseTotal;
+			u32          phonyId;
+			u32          inId;
+			u32          in_newlineId;
+			u32          outId;
+			const tchar* yamlFile;
+			u32          baseProcessIdx;
+			u32          cacheBucketId;
+			bool         forceRemote;
+
+			// Build graph (read-only post-parse)
+			const Vector<NinjaBuildEdge>& edges;
+			const Vector<u32>&            outputToEdge;
+			const Vector<u8>&             edgesToBuildFlags;
+			const Vector<u32>&            edgeToProcessIndex;
+
+			// Core services
+			NinjaParser&      parser;
+			const StringPool& stringPool;
+			Scheduler&        scheduler;
+			LoggerWithWriter& logger;
+			DirectoryCache&   dirCache;
+			NinjaParseState&  state;
+
+			// Counters / shared side output
+			std::atomic<u32>& processedCount;
+			std::atomic<u32>& skippedCount;
+
+			// -v output
+			Futex&            verboseLock;
+			std::atomic<u32>& verboseCounter;
+
+			// YAML output
+			Vector<YamlEntry>& yamlEntries;
+		};
+
+		Pass2Context pass2 {
+			workingDir,
+			noShowIncludes, dryRun, verbose, verboseTotal,
+			phonyId, inIdLocal, in_newlineIdLocal, outIdLocal,
+			yamlFile, baseProcessIdx, cacheBucketId, forceRemote,
+			edges, outputToEdge, edgesToBuildFlags, edgeToProcessIndex,
+			parser, stringPool, scheduler, logger, dirCache, state,
+			processedCount, skippedCount,
+			verboseLock, verboseCounter,
+			yamlEntries,
+		};
 
 		for (u32 edgeIdx = 0; edgeIdx < u32(edges.size()); ++edgeIdx)
 		{
@@ -587,18 +1265,38 @@ namespace uba
 
 			u32 processIdx = edgeToProcessIndex[edgeIdx];
 
-			workManager.AddWork([
-				edgeIdx, processIdx,
-				workingDir,
-				noShowIncludes, dryRun,
-				phonyId = phonyIdLocal,
-				inId = inIdLocal, in_newlineId = in_newlineIdLocal, outId = outIdLocal,
-				&edges, &outputToEdge, &edgesToBuildFlags, &edgeToProcessIndex,
-				&parser, &stringPool, &scheduler, &logger, &dirCache,
-				&processedCount, &skippedCount,
-			yamlFile, &yamlEntries, baseProcessIdx, cacheBucketId, forceRemote
-			](const WorkContext&) mutable
+			workManager.AddWork([edgeIdx, processIdx, &pass2](const WorkContext&) mutable
 			{
+				// Local aliases so the body reads the same as before the refactor.
+				auto&       edges             = pass2.edges;
+				auto&       outputToEdge      = pass2.outputToEdge;
+				auto&       edgesToBuildFlags = pass2.edgesToBuildFlags;
+				auto&       edgeToProcessIndex= pass2.edgeToProcessIndex;
+				auto&       parser            = pass2.parser;
+				auto&       stringPool        = pass2.stringPool;
+				auto&       scheduler         = pass2.scheduler;
+				auto&       logger            = pass2.logger;
+				auto&       dirCache          = pass2.dirCache;
+				auto&       state             = pass2.state;
+				auto&       processedCount    = pass2.processedCount;
+				auto&       skippedCount      = pass2.skippedCount;
+				auto&       verboseLock       = pass2.verboseLock;
+				auto&       verboseCounter    = pass2.verboseCounter;
+				auto&       yamlEntries       = pass2.yamlEntries;
+				const auto  workingDir        = pass2.workingDir;
+				const bool  noShowIncludes    = pass2.noShowIncludes;
+				const bool  dryRun            = pass2.dryRun;
+				const bool  verbose           = pass2.verbose;
+				const u32   verboseTotal      = pass2.verboseTotal;
+				const u32   phonyId           = pass2.phonyId;
+				const u32   inId              = pass2.inId;
+				const u32   in_newlineId      = pass2.in_newlineId;
+				const u32   outId             = pass2.outId;
+				const tchar* yamlFile         = pass2.yamlFile;
+				const u32   baseProcessIdx    = pass2.baseProcessIdx;
+				const u32   cacheBucketId     = pass2.cacheBucketId;
+				[[maybe_unused]] const bool forceRemote = pass2.forceRemote;
+
 				const auto& edge = edges[edgeIdx];
 
 				// Expand command (StringPool::Intern is Futex-protected -> thread-safe)
@@ -641,19 +1339,31 @@ namespace uba
 				for (u32 ci = 0, cn = u32(fullCommandBuffer.size()); ci < cn; ++ci)
 					fullCommand[ci] = (tchar)(u8)fullCommandBuffer[ci];
 
-				TString executable, arguments;
-				if (!SplitCommand(fullCommand, executable, arguments))
+				// -v: emit the fully-expanded command in ninja -v format.
+				// Serialize across worker threads so each line is atomic; use
+				// monotonically-assigned N so output order matches the dispatch
+				// order (which is what ninja -v shows too).
+				if (verbose)
+				{
+					u32 n = verboseCounter.fetch_add(1) + 1;
+					SCOPED_FUTEX(verboseLock, vl);
+					logger.Info(TC("[%u/%u] %s"), n, verboseTotal, fullCommand.c_str());
+				}
+
+				if (fullCommand.empty())
 				{
 					skippedCount++;
 					return;
 				}
 
-				if (IsWindows && executable.find_first_of('~') != TString::npos)
-				{
-					tchar buffer[1024];
-					GetLongPathNameW(executable.c_str(), buffer, sizeof_array(buffer));
-					executable = buffer;
-				}
+				// We no longer split exe/args here. The full command line is
+				// handed to the scheduler as `arguments` with an empty
+				// `application`; ProcessStartInfoHolder::Expand() centralizes
+				// shell-wrap detection (env-var prefix, shell keywords, $( ),
+				// etc.) and bare-name resolution. Response-file expansion
+				// below still needs the edge.rule's rspfile template, not the
+				// command split, so it's unaffected.
+				TString arguments = fullCommand;
 
 				// Expand response file
 				TString      rspFullPath;
@@ -880,25 +1590,22 @@ namespace uba
 					Vector<u32> outputs;
 				};
 
-				StringBuffer<512> fixedExecutable;
-				// Non-absolute paths (bare names like "cl", or relative paths like "./tool")
-				// must be resolved via SearchPathForFile so UBA's detouring layer receives
-				// a real absolute path. FixPath would prepend workingDir unconditionally,
-				// turning "cl" into "D:\workdir\cl" which defeats PATH lookup.
-				if (!IsAbsolutePath(executable.c_str()))
-				{
-					if (!scheduler.GetSession().GetSearchPathCache().SearchPathForFile(logger, fixedExecutable, executable, workingDir, {}))
-						fixedExecutable.Append(executable.c_str(), u32(executable.length())); // not found; pass through and let the OS report the error
-				}
-				else
-					FixPath(fixedExecutable, executable, workingDir);
-
+				// Empty application → Expand() in UbaProcessStartInfoHolder
+				// tokenizes arguments (or wraps in `sh -c` when the command
+				// uses shell syntax) and Session::PrepareProcess resolves
+				// bare names via the cached SearchPathForFile.
 				ProcessStartInfo pinfo;
-				pinfo.application = fixedExecutable.data;
+				pinfo.application = TC("");
 				pinfo.arguments   = arguments.c_str();
 				pinfo.workingDir  = workingDir.data;
 				pinfo.description = description.c_str();
 				pinfo.trackInputs = true;
+				// `userData` is overwritten by the scheduler for its own exitedFunc
+				// bookkeeping, so we can't stash UbaNinja state there. `breadcrumbs`
+				// is passed through untouched — use it to carry the declared primary
+				// output path to the process-finished callback. The pointer is
+				// backed by state.primaryOutByProcessIdx which lives in WrappedMain's
+				// scope and is pre-sized before Pass 2 so the TString address is stable.
 
 				EnqueueProcessInfo epi(pinfo);
 				epi.weight             = 1.0f;
@@ -978,13 +1685,70 @@ namespace uba
 						&& description.compare(0, 5, TC("alin ")) != 0;
 				}
 
+				// Build the callback payload for breadcrumbs:
+				//   <flag:1><16-hex-cmd-hash><absolute-primary-output-path>
+				// where <flag> = 'R' if the rule has restat=1 (or phony_output),
+				// 'N' otherwise. The 16-hex command hash is the low 64 bits of
+				// ToStringKeyNoCheck on the ninja-level full command; we pre-
+				// compute it here and RecordResult uses it verbatim, so the log
+				// format doesn't couple to post-Expand argument layout (which
+				// may be `sh -c "..."` for shell-wrapped edges).
+				if (!edge.outputs.empty() && processIdx < state.primaryOutByProcessIdx.size())
+				{
+					Vector<char> expandPath;
+					CharStringView primaryRel = stringPool.GetString(edge.outputs[0]);
+					parser.ExpandVariables(primaryRel.data, primaryRel.length, expandPath, nullptr, edge.scopeId);
+					if (!expandPath.empty())
+					{
+						StringBuffer<512> wide;
+						wide.count = u32(expandPath.size());
+						if (wide.count + 1 > wide.capacity) wide.count = wide.capacity - 1;
+						for (u32 k = 0; k < wide.count; ++k)
+						{
+							char c = expandPath[k];
+							wide.data[k] = (tchar)(u8)((c == '\\' || c == '/') ? PathSeparator : c);
+						}
+						wide.data[wide.count] = 0;
+						StringBuffer<512> abs;
+						FixPath(abs, StringView(wide.data, wide.count), workingDir);
+
+						bool restatRule = false;
+						{
+							auto rmIt = parser.GetRuleMap().find(edge.ruleName);
+							if (rmIt != parser.GetRuleMap().end())
+								restatRule = parser.GetRules()[rmIt->second].restat;
+						}
+						const bool useWallClockMtime = restatRule || edge.phonyOutput;
+
+						// Hash the ninja-level full command. Writer and reader
+						// both see this identical string so the hashes match.
+						StringKey cmdKey = ToStringKeyNoCheck(arguments.c_str(), u32(arguments.length()));
+
+						tchar hashHex[17];
+						for (u32 k = 0; k < 16; ++k)
+						{
+							u32 nibble = u32((cmdKey.a >> ((15 - k) * 4)) & 0xF);
+							hashHex[k] = (tchar)(nibble < 10 ? (TC('0') + nibble) : (TC('a') + (nibble - 10)));
+						}
+						hashHex[16] = 0;
+
+						TString& slot = state.primaryOutByProcessIdx[processIdx];
+						slot.assign(useWallClockMtime ? TC("R") : TC("N"));
+						slot.append(hashHex, 16);
+						slot.append(abs.data, abs.count);
+						pinfo.breadcrumbs = slot.c_str();
+					}
+				}
+
 				scheduler.ResumeQueuedProcess(processIdx, epi);
 
 				if (yamlFile && baseProcessIdx != ~0u)
 				{
 					u32 slot = processIdx - baseProcessIdx;
 					auto& entry = yamlEntries[slot];
-					entry.executable         = TString(fixedExecutable.data);
+					// `executable` stays empty — the full command line lives in
+					// `arguments`. ProcessStartInfoHolder::Expand() decides the
+					// actual binary at spawn time.
 					entry.arguments          = arguments;
 					entry.workingDir         = TString(workingDir.data, workingDir.count);
 					entry.description        = description;
@@ -998,9 +1762,15 @@ namespace uba
 			}, 1, TC("NinjaResume"));
 		}
 
+		tPass2Dispatch = GetTime() - tPhase;
+		tPhase = GetTime();
+
 		// Help drain work items on this thread while waiting
 		workManager.DoWork(1000000);
 		workManager.FlushWork();
+
+		tPass2Wait = GetTime() - tPhase;
+		tPhase = GetTime();
 
 		// Write YAML file if requested (all work items are done so yamlEntries is fully populated)
 		if (yamlFile && !yamlEntries.empty())
@@ -1029,12 +1799,11 @@ namespace uba
 			for (u32 slot = 0; slot < u32(yamlEntries.size()); ++slot)
 			{
 				const auto& e = yamlEntries[slot];
-				if (e.executable.empty())
+				if (e.arguments.empty())
 					continue;
 				u32 id = baseProcessIdx + slot;
 
 				appendStr("  - id: "); appendU32(id); appendStr("\n");
-				appendStr("    app: "); appendTStr(e.executable); appendStr("\n");
 				appendStr("    arg: "); appendTStr(e.arguments);  appendStr("\n");
 				appendStr("    dir: "); appendTStr(e.workingDir); appendStr("\n");
 				appendStr("    desc: "); appendTStr(e.description); appendStr("\n");
@@ -1073,6 +1842,8 @@ namespace uba
 				logger.Error(TC("Failed to create YAML file: %s"), yamlFile);
 		}
 
+		tYaml = GetTime() - tPhase;
+
 		u64 totalTime = GetTime() - totalStartTime;
 		u64 queueTime = GetTime() - queueStartTime;
 
@@ -1083,43 +1854,20 @@ namespace uba
 		logger.Detail(TC("Enqueued %u commands, skipped %u (of %u needed edges)"), processedCount.load(), skippedCount.load(), totalBuilt);
 		logger.Detail(TC("  Queue time: %s"), TimeToText(queueTime).str);
 		logger.Detail(TC("  Total time: %s"), TimeToText(totalTime).str);
+
+		// Per-phase breakdown. Emits at Info so it's visible without -detail.
+		// Skipped phases (clean / up-to-date / yaml) stay at zero; we print
+		// them unconditionally so the line is stable and easy to grep.
+		logger.Info(TC("Enqueue phases: bfs=%s clean=%s topo=%s uptodate=%s pass1=%s dispatch=%s wait=%s yaml=%s"),
+			TimeToText(tBfs).str,
+			TimeToText(tClean).str,
+			TimeToText(tTopo).str,
+			TimeToText(tUpToDate).str,
+			TimeToText(tPass1).str,
+			TimeToText(tPass2Dispatch).str,
+			TimeToText(tPass2Wait).str,
+			TimeToText(tYaml).str);
 		return true;
 	}
 
-	// Helper to split command line into executable and arguments
-	static bool SplitCommand(const TString& fullCommand, TString& outExecutable, TString& outArguments)
-	{
-		if (fullCommand.empty())
-			return false;
-
-		const tchar* p   = fullCommand.c_str();
-		const tchar* end = p + fullCommand.length();
-
-		while (p < end && (*p == ' ' || *p == '\t')) ++p;
-		if (p >= end) return false;
-
-		const tchar* exeStart = p;
-		const tchar* exeEnd   = nullptr;
-
-		if (*p == '"')
-		{
-			++p;
-			exeStart = p;
-			while (p < end && *p != '"') ++p;
-			exeEnd = p;
-			if (p < end) ++p;
-		}
-		else
-		{
-			while (p < end && *p != ' ' && *p != '\t') ++p;
-			exeEnd = p;
-		}
-
-		outExecutable = TString(exeStart, u32(exeEnd - exeStart));
-
-		while (p < end && (*p == ' ' || *p == '\t')) ++p;
-		outArguments = (p < end) ? TString(p, u32(end - p)) : TC("");
-
-		return true;
-	}
 }

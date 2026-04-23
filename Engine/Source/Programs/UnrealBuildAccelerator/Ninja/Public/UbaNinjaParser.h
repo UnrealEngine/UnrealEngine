@@ -4,13 +4,9 @@
 
 #include "UbaMemory.h"
 #include "UbaNinjaStringPool.h"
-#include <deque>
 
 namespace uba
 {
-	template<typename Value, typename Alloc = Allocator<Value>>
-	using Deque = std::deque<Value, Alloc>;
-
 	class Logger;
 
 	// Fast ninja file parser optimized for large build files
@@ -35,19 +31,55 @@ namespace uba
 		bool generator = false;
 	};
 
+	// Lightweight span into a bump-allocated arena of u32 tokens owned by
+	// NinjaParser. The arena never moves or reallocates, so storing raw
+	// pointers is safe for the lifetime of the parser. Drop-in for the
+	// previous Vector<u32> fields: empty / size / operator[] / begin / end
+	// / data all work, and range-for iterates tokens directly.
+	struct TokenSpan
+	{
+		const u32* tokens = nullptr;
+		u32        count  = 0;
+
+		bool          empty() const { return count == 0; }
+		u32           size()  const { return count; }
+		const u32&    operator[](u32 i) const { return tokens[i]; }
+		const u32*    data()  const { return tokens; }
+		const u32*    begin() const { return tokens; }
+		const u32*    end()   const { return tokens + count; }
+	};
+
 	struct NinjaBuildEdge
 	{
 		NinjaBuildEdge() = default;
 		NinjaBuildEdge(NinjaBuildEdge&&) = default;
-		Vector<u32> outputs;
-		Vector<u32> implicitOutputs; // After | on output side (e.g. build out | foo.lib: link ...)
-		Vector<u32> inputs;
-		Deque<u32> implicitDeps;   // After | on input side
-		Deque<u32> orderOnlyDeps;  // After || - use Deque to avoid reallocations
+		// All five token lists are backed by NinjaParser's token arena.
+		// Within one ParseBuild call the lists are populated sequentially
+		// (outputs, implicitOutputs, inputs, implicitDeps, orderOnlyDeps)
+		// so each list's span is a contiguous range in the arena — no
+		// scratch buffer needed and zero per-edge allocations.
+		TokenSpan outputs;
+		TokenSpan implicitOutputs; // After | on output side (e.g. build out | foo.lib: link ...)
+		TokenSpan inputs;
+		TokenSpan implicitDeps;    // After | on input side
+		TokenSpan orderOnlyDeps;   // After || on input side
+		// AOSP ninja extension: `|@ <paths>` on the build line declares
+		// "validation" edges — they're scheduled as side effects of this
+		// edge but don't block its consumers. Ninja-upstream doesn't have
+		// this; stock ninja files never contain `|@`, so the code path
+		// below just leaves this span empty for them.
+		TokenSpan validations;
 		u32 ruleName = StringId_Empty;
 		UnorderedMap<u32, u32> variables; // Edge-specific variable overrides (name ID -> value ID)
 		u32 edgeIndex = ~0u; // Index in parsed order for dependency tracking
 		u32 scopeId = 0; // File scope ID for variable lookup (0 = main/global scope)
+		// AOSP ninja extension: `phony_output = true` marks an edge whose
+		// outputs are virtual markers, not files on disk. Stock ninja files
+		// don't set this variable, so edges parsed from upstream-generated
+		// manifests keep it false. Treated like restat for freshness — log
+		// recorded mtime is the reference, and the stat-existence check is
+		// skipped (there's nothing on disk to stat).
+		bool phonyOutput = false;
 	};
 
 	// Callback for streaming edge processing during parsing
@@ -58,7 +90,14 @@ namespace uba
 	public:
 		NinjaParser(MemoryBlock& memoryBlock);
 
-		bool Parse(Logger& logger, const tchar* filename);
+		// Parse a ninja file. `buildRoot` (if non-null) is the anchor directory for
+		// subninja/include path resolution — matches ninja's convention that paths
+		// in the build file are relative to the cwd where ninja was invoked
+		// (including any `-C dir` adjustment). When null, the directory containing
+		// `filename` is used as the anchor, which works when cwd == file dir
+		// (e.g. `-C out/Default chrome` for chromium/llvm) but is wrong when they
+		// differ (e.g. Android: `-f out/combined.ninja` from the android root).
+		bool Parse(Logger& logger, const tchar* filename, const tchar* buildRoot = nullptr);
 
 		// Set callback to be called for each edge as it's parsed (for streaming)
 		void SetEdgeParsedCallback(EdgeParsedCallback callback, void* userData)
@@ -117,11 +156,28 @@ namespace uba
 		// String pool for interning all strings with integer IDs
 		StringPool m_stringPool;
 
+		// Linear bump arena for all edge-token spans (outputs/inputs/etc.).
+		// Reserved to 1 GB of virtual address space, commits pages lazily
+		// as tokens are appended. Never reallocates; TokenSpan pointers
+		// remain stable for the lifetime of the parser. One arena suffices
+		// because within a single ParseBuild the token lists are filled
+		// sequentially — they never interleave.
+		MemoryBlock m_tokenArena;
+
 		Vector<NinjaRule> m_rules;
 		Vector<NinjaBuildEdge> m_edges;
 		Vector<NinjaPool> m_pools;
 		UnorderedMap<u32, u32> m_globalVars;  // global variables (scope 0)
-		Vector<UnorderedMap<u32, u32>> m_scopeVars;  // file-scoped variables per subninja (indexed by scopeId-1)
+		// File-scoped variables per subninja, indexed by scopeId-1. Ninja
+		// semantics: a subninja creates a new scope that can *read* its
+		// parent's variables but doesn't *write* to them. m_scopeParents[i]
+		// holds the parent scopeId of scope i+1 (0 == top/global), which the
+		// lookup in ExpandVariables walks up until a match or we exhaust the
+		// chain. Without this, a var defined in a middle-of-chain scope is
+		// invisible to edges in any of its descendant subninjas — which is
+		// how Android's `${g.bpf.relPwd}` etc. resolved to empty.
+		Vector<UnorderedMap<u32, u32>> m_scopeVars;
+		Vector<u32>            m_scopeParents;
 		Vector<u32> m_defaults;               // default target IDs
 		UnorderedMap<u32, u32> m_ruleMap;     // rule name ID -> index
 		UnorderedMap<u32, u32> m_poolMap;     // pool name ID -> index
@@ -140,6 +196,7 @@ namespace uba
 		u32 m_depthId;
 		u32 m_inId;
 		u32 m_outId;
+		u32 m_phonyOutputId; // AOSP ninja edge variable: `phony_output = true`
 
 		// Reusable scratch buffer — avoids repeated alloc/free in hot paths.
 		// m_tokenBuffer: shared by ParseBuild and SplitPaths (never called concurrently).
