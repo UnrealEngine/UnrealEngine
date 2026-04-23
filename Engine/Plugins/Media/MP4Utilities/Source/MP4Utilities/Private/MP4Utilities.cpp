@@ -303,7 +303,7 @@ namespace MP4Utilities
 
 
 
-	bool FMP4BoxLocator::LocateAndReadRootBoxes(TArray<TSharedPtr<FMP4BoxData, ESPMode::ThreadSafe>>& OutBoxInfos, const TSharedPtr<IMP4DataReaderBase, ESPMode::ThreadSafe>& InDataReader, const TArray<uint32>& InFirstBoxes, const TArray<uint32>& InStopAfterBoxes, bool bStopWithMDAT, const TArray<uint32>& InReadDataOfBoxes, IMP4DataReaderBase::FCancellationCheckDelegate InCheckCancellationDelegate)
+	bool FMP4BoxLocator::LocateAndReadRootBoxesInternal(TArray<TSharedPtr<FMP4BoxData, ESPMode::ThreadSafe>>& OutBoxInfos, const TSharedPtr<IMP4DataReaderBase, ESPMode::ThreadSafe>& InDataReader, const TArray<uint32>& InFirstBoxes, const TArray<uint32>& InStopAfterBoxes, bool bStopWithMDAT, bool bCheckWellKnown, const TArray<uint32>& InReadDataOfBoxes, IMP4DataReaderBase::FCancellationCheckDelegate InCheckCancellationDelegate)
 	{
 		static const TArray<uint32> kWellKnownRootBoxes {
 			MakeBoxAtom('f','t','y','p'), MakeBoxAtom('o','t','y','p'), MakeBoxAtom('p','d','i','n'),
@@ -320,19 +320,22 @@ namespace MP4Utilities
 			return false;
 		}
 #if !UE_BUILD_SHIPPING
-		auto WarnNotWellKnown = [&](const TArray<uint32>& InBoxes) -> void
+		if (bCheckWellKnown)
 		{
-			for(int32 i=0; i<InBoxes.Num(); ++i)
+			auto WarnNotWellKnown = [&](const TArray<uint32>& InBoxes) -> void
 			{
-				if (!kWellKnownRootBoxes.Contains(InBoxes[i]))
+				for(int32 i=0; i<InBoxes.Num(); ++i)
 				{
-					UE_LOGF(LogMP4Utilities, Warning, "Box `%ls` is not a well-known root box", *GetPrintableBoxAtom(InBoxes[i]));
+					if (!kWellKnownRootBoxes.Contains(InBoxes[i]))
+					{
+						UE_LOGF(LogMP4Utilities, Warning, "Box `%ls` is not a well-known root box", *GetPrintableBoxAtom(InBoxes[i]));
+					}
 				}
-			}
-		};
-		WarnNotWellKnown(InFirstBoxes);
-		WarnNotWellKnown(InStopAfterBoxes);
-		WarnNotWellKnown(InReadDataOfBoxes);
+			};
+			WarnNotWellKnown(InFirstBoxes);
+			WarnNotWellKnown(InStopAfterBoxes);
+			WarnNotWellKnown(InReadDataOfBoxes);
+		}
 #endif
 
 		CurrentOffset = InDataReader->GetCurrentFileOffset();
@@ -409,7 +412,7 @@ namespace MP4Utilities
 			// Shall we read this box?
 			if (bi->Type != MakeBoxAtom('m','d','a','t'))
 			{
-				if (kWellKnownRootBoxes.Contains(bi->Type))
+				if (!bCheckWellKnown || kWellKnownRootBoxes.Contains(bi->Type))
 				{
 					if (InReadDataOfBoxes.IsEmpty() || InReadDataOfBoxes.Contains(bi->Type))
 					{

@@ -1459,19 +1459,18 @@ static int32 DetermineCodecTypeFromDCR_av1c(Electra::FCodecTypeFormat& InOut)
 static int32 DetermineCodecTypeFromDCR_mp4a(Electra::FCodecTypeFormat& InOut)
 {
 	const TArray<uint8>* esds_Box = InOut.ExtraBoxes.Find(Make4CC('e','s','d','s'));
-	TArray<uint8> NestedESDSBoxData;
 	// With QuickTime files the `esds` box might be stored inside a `wave` box.
 	if (!esds_Box)
 	{
 		if (const TArray<uint8>* wave_Box = InOut.ExtraBoxes.Find(Make4CC('w','a','v','e')))
 		{
 			TArray<TSharedPtr<MP4Utilities::FMP4BoxData, ESPMode::ThreadSafe>> ChildBoxes;
-			if (MP4Utilities::FMP4BoxLocator::LocateAndReadRootBoxesFromBuffer(ChildBoxes, *wave_Box))
+			if (MP4Utilities::FMP4BoxLocator::LocateAndReadBoxesFromBuffer(ChildBoxes, *wave_Box))
 			{
 				if (auto ESDS = ChildBoxes.FindByPredicate([](const TSharedPtr<MP4Utilities::FMP4BoxData, ESPMode::ThreadSafe>& e) { return e->Type == MP4Utilities::MakeBoxAtom('e','s','d','s');} ))
 				{
-					NestedESDSBoxData = (*ESDS)->DataBuffer;
-					esds_Box = &NestedESDSBoxData;
+					InOut.ExtraBoxes.Emplace(Make4CC('e','s','d','s'), (*ESDS)->DataBuffer);
+					esds_Box = InOut.ExtraBoxes.Find(Make4CC('e','s','d','s'));
 				}
 			}
 		}
