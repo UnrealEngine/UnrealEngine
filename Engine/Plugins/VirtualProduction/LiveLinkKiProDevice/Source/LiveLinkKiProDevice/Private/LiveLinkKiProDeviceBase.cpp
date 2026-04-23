@@ -172,8 +172,21 @@ bool ULiveLinkKiProDeviceBase::Connect_Implementation()
 			int32 EncodedVersion = FCString::Atoi(*Text);
 			DeviceSettings->FirmwareVersion = DecodeFirmwareVersion(EncodedVersion);
 
-			ConnectionStatus = ELiveLinkDeviceConnectionStatus::Connected;
 			UE_LOGF(LogTemp, Log, "Connected to Ki Pro at %ls, Firmware: %ls", *DeviceSettings->IpAddress, *DeviceSettings->FirmwareVersion);
+
+			// Query the device for its transport command values before marking fully connected
+			QueryTransportCommands([this](bool bCommandsSuccess)
+			{
+				if (bCommandsSuccess)
+				{
+					ConnectionStatus = ELiveLinkDeviceConnectionStatus::Connected;
+				}
+				else
+				{
+					UE_LOGF(LogTemp, Error, "Failed to query transport commands from Ki Pro");
+					ConnectionStatus = ELiveLinkDeviceConnectionStatus::Disconnected;
+				}
+			});
 		}
 		else
 		{
@@ -192,6 +205,7 @@ bool ULiveLinkKiProDeviceBase::Disconnect_Implementation()
 	// Stop any polling (handled by main ticker now)
 	CurrentPollingOperation = EPollingOperation::None;
 	bIsRecording = false;
+	TransportCommandValues.Empty();
 	ConnectionStatus = ELiveLinkDeviceConnectionStatus::Disconnected;
 	UE_LOGF(LogTemp, Log, "Disconnected from Ki Pro");
 
@@ -339,26 +353,105 @@ void ULiveLinkKiProDeviceBase::GetTransportState(TFunction<void(bool bSuccess, c
 	});
 }
 
-void ULiveLinkKiProDeviceBase::SendTransportCommand(const FString& CommandDescription)
+void ULiveLinkKiProDeviceBase::SendTransportCommand(const FString& CommandText)
 {
-	// For simplicity, map command descriptions to known values
-	// In full implementation, would query eParamID_TransportCommand options first
-	int32 CommandValue = 0;
-
-	if (CommandDescription == TEXT("Record Command"))
+	const int32* FoundValue = TransportCommandValues.Find(CommandText);
+	if (!FoundValue)
 	{
-		CommandValue = 4;
-	}
-	else if (CommandDescription == TEXT("Stop Command"))
-	{
-		CommandValue = 1;
-	}
-	else if (CommandDescription == TEXT("Play Command"))
-	{
-		CommandValue = 3;
+		UE_LOGF(LogTemp, Error, "Unknown transport command: %ls (device reported %d available commands)", *CommandText, TransportCommandValues.Num());
+		return;
 	}
 
-	SetParameter(TEXT("eParamID_TransportCommand"), FString::FromInt(CommandValue), [](bool bSuccess) {});
+	SetParameter(TEXT("eParamID_TransportCommand"), FString::FromInt(*FoundValue), [CommandText](bool bSuccess)
+	{
+		if (!bSuccess)
+		{
+			UE_LOGF(LogTemp, Error, "Failed to send transport command: %ls", *CommandText);
+		}
+	});
+}
+
+void ULiveLinkKiProDeviceBase::QueryTransportCommands(TFunction<void(bool bSuccess)> OnComplete)
+{
+	const float HttpRequestTimeout = 5.0f;
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = FHttpModule::Get().CreateRequest();
+	HttpRequest->SetVerb(TEXT("GET"));
+	HttpRequest->SetURL(GetBaseUrl() + TEXT("/options?eParamID_TransportCommand"));
+	HttpRequest->SetTimeout(HttpRequestTimeout);
+
+	TWeakObjectPtr<ULiveLinkKiProDeviceBase> WeakThis(this);
+	HttpRequest->OnProcessRequestComplete().BindWeakLambda(this, [WeakThis, OnComplete](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bWasSuccessful)
+	{
+		if (!WeakThis.IsValid())
+		{
+			return;
+		}
+
+		ULiveLinkKiProDeviceBase* Self = WeakThis.Get();
+
+		if (!bWasSuccessful || !Response.IsValid() || Response->GetResponseCode() != 200)
+		{
+			OnComplete(false);
+			return;
+		}
+
+		FString ResponseContent = Response->GetContentAsString();
+
+		// Sanitize Ki Pro JavaScript notation to valid JSON
+		ResponseContent.TrimEndInline();
+		if (ResponseContent.EndsWith(TEXT(";")))
+		{
+			ResponseContent.LeftChopInline(1);
+			ResponseContent.TrimEndInline();
+		}
+
+		FRegexPattern PropertyPattern(TEXT("([,{]\\s*)([a-zA-Z_][a-zA-Z0-9_]*)\\s*:"));
+		FRegexMatcher PropertyMatcher(PropertyPattern, ResponseContent);
+		FString SanitizedContent;
+		int32 LastEndPos = 0;
+		while (PropertyMatcher.FindNext())
+		{
+			SanitizedContent.Append(ResponseContent.Mid(LastEndPos, PropertyMatcher.GetMatchBeginning() - LastEndPos));
+			SanitizedContent.Append(PropertyMatcher.GetCaptureGroup(1));
+			SanitizedContent.Append(TEXT("\""));
+			SanitizedContent.Append(PropertyMatcher.GetCaptureGroup(2));
+			SanitizedContent.Append(TEXT("\":"));
+			LastEndPos = PropertyMatcher.GetMatchEnding();
+		}
+		SanitizedContent.Append(ResponseContent.Mid(LastEndPos));
+
+		TArray<TSharedPtr<FJsonValue>> OptionsArray;
+		TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(SanitizedContent);
+
+		if (!FJsonSerializer::Deserialize(JsonReader, OptionsArray))
+		{
+			UE_LOGF(LogTemp, Error, "Failed to parse transport command options from Ki Pro");
+			OnComplete(false);
+			return;
+		}
+
+		Self->TransportCommandValues.Empty();
+		for (const TSharedPtr<FJsonValue>& OptionValue : OptionsArray)
+		{
+			TSharedPtr<FJsonObject> OptionObject = OptionValue->AsObject();
+			if (OptionObject.IsValid())
+			{
+				FString CommandText, CommandValueStr;
+				OptionObject->TryGetStringField(TEXT("text"), CommandText);
+				OptionObject->TryGetStringField(TEXT("value"), CommandValueStr);
+
+				if (!CommandText.IsEmpty())
+				{
+					Self->TransportCommandValues.Add(CommandText, FCString::Atoi(*CommandValueStr));
+				}
+			}
+		}
+
+		UE_LOGF(LogTemp, Log, "Queried %d transport commands from Ki Pro", Self->TransportCommandValues.Num());
+		OnComplete(Self->TransportCommandValues.Num() > 0);
+	});
+
+	HttpRequest->ProcessRequest();
 }
 
 void ULiveLinkKiProDeviceBase::SetMediaStateForRecordPlay()
