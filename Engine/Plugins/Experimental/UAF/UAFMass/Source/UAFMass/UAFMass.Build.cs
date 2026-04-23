@@ -11,22 +11,23 @@ public class UAFMass : ModuleRules
 			new string[]
 			{
 				"Core",
-				"UAF"
+				"UAF",
+				"MassCommon"
 			}
 			);
-			
-		
+
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"CoreUObject",
 				"RigVM",
 				"Engine",
-				"MassCommon",
 				"MassSpawner",
 				"MassSimulation",
 				"MassCore",
-				"MassEntity"
+				"MassEntity",
+				"MassCharacterTrajectory"
 			}
 			);
 
