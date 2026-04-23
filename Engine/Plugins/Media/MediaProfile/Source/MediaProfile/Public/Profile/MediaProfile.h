@@ -18,7 +18,7 @@ class UTimecodeProvider;
  * A media profile that configures the inputs, outputs, timecode provider and custom time step.
  */
 UCLASS(BlueprintType)
-class MEDIAFRAMEWORKUTILITIES_API UMediaProfile : public UObject
+class MEDIAPROFILE_API UMediaProfile : public UObject
 {
 	GENERATED_BODY()
 

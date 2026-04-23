@@ -11,7 +11,7 @@
  * A media output that redirect to another media output.
  */
 UCLASS(BlueprintType)
-class MEDIAFRAMEWORKUTILITIES_API UProxyMediaOutput
+class MEDIAPROFILE_API UProxyMediaOutput
 	: public UMediaOutput
 {
 	GENERATED_BODY()

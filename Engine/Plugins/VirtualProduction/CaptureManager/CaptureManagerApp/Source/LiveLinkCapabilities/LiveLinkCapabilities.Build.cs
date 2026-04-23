@@ -31,6 +31,7 @@ public class LiveLinkCapabilities : ModuleRules
 			"CoreUObject",
 			"MediaAssets",
 			"MediaFrameworkUtilities",
+			"MediaProfile",
 			"Engine"
 		});
 

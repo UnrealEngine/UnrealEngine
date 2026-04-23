@@ -8,7 +8,7 @@ class UMediaProfile;
 class UProxyMediaSource;
 class UProxyMediaOutput;
 
-class MEDIAFRAMEWORKUTILITIES_API IMediaProfileManager
+class MEDIAPROFILE_API IMediaProfileManager
 {
 public:
 	static IMediaProfileManager& Get();

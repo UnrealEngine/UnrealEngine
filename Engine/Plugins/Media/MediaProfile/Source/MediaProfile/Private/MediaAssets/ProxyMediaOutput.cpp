@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MediaAssets/ProxyMediaOutput.h"
-#include "MediaFrameworkUtilitiesModule.h"
+#include "MediaProfileModule.h"
 
 
 /* UProxyMediaOutput structors
@@ -26,7 +26,7 @@ bool UProxyMediaOutput::Validate(FString& OutFailureReason) const
 	// Guard against reentrant calls.
 	if (bValidateGuard)
 	{
-		UE_LOGF(LogMediaFrameworkUtilities, Warning, "UProxyMediaOutput::Validate - Reentrant calls are not supported. Asset: %ls", *GetPathName());
+		UE_LOGF(LogMediaProfile, Warning, "UProxyMediaOutput::Validate - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		OutFailureReason = TEXT("Reentrant calls");
 		return false;
 	}
@@ -48,7 +48,7 @@ FIntPoint UProxyMediaOutput::GetRequestedSize() const
 	// Guard against reentrant calls.
 	if (bRequestedSizeGuard)
 	{
-		UE_LOGF(LogMediaFrameworkUtilities, Warning, "UProxyMediaOutput::GetRequestedSize - Reentrant calls are not supported. Asset: %ls", *GetPathName());
+		UE_LOGF(LogMediaProfile, Warning, "UProxyMediaOutput::GetRequestedSize - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return FIntPoint::ZeroValue;
 	}
 	TGuardValue<bool> GettingUrlGuard(bRequestedSizeGuard, true);
@@ -63,7 +63,7 @@ EPixelFormat UProxyMediaOutput::GetRequestedPixelFormat() const
 	// Guard against reentrant calls.
 	if (bRequestedPixelFormatGuard)
 	{
-		UE_LOGF(LogMediaFrameworkUtilities, Warning, "UProxyMediaOutput::GetRequestedPixelFormat - Reentrant calls are not supported. Asset: %ls", *GetPathName());
+		UE_LOGF(LogMediaProfile, Warning, "UProxyMediaOutput::GetRequestedPixelFormat - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return EPixelFormat::PF_Unknown;
 	}
 	TGuardValue<bool> GettingUrlGuard(bRequestedPixelFormatGuard, true);
@@ -78,7 +78,7 @@ EMediaCaptureConversionOperation UProxyMediaOutput::GetConversionOperation(EMedi
 	// Guard against reentrant calls.
 	if (bRequestedPixelFormatGuard)
 	{
-		UE_LOGF(LogMediaFrameworkUtilities, Warning, "UProxyMediaOutput::GetConversionOperation - Reentrant calls are not supported. Asset: %ls", *GetPathName());
+		UE_LOGF(LogMediaProfile, Warning, "UProxyMediaOutput::GetConversionOperation - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return EMediaCaptureConversionOperation::NONE;
 	}
 	TGuardValue<bool> GettingUrlGuard(bRequestedPixelFormatGuard, true);
@@ -93,7 +93,7 @@ FString UProxyMediaOutput::GetDescriptionString() const
 	// Guard against reentrant calls.
 	if (bConfigurationTextGuard)
 	{
-		UE_LOGF(LogMediaFrameworkUtilities, Warning, "UProxyMediaOutput::GetConfigurationDisplayText - Reentrant calls are not supported. Asset: %ls", *GetPathName());
+		UE_LOGF(LogMediaProfile, Warning, "UProxyMediaOutput::GetConfigurationDisplayText - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return FString();
 	}
 	TGuardValue<bool> Guard(bConfigurationTextGuard, true);
@@ -107,7 +107,7 @@ void UProxyMediaOutput::GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInf
 	// Guard against reentrant calls.
 	if (bGetInfoElementsGuard)
 	{
-		UE_LOGF(LogMediaFrameworkUtilities, Warning, "UProxyMediaOutput::GetDetailsPanelInfoElements - Reentrant calls are not supported. Asset: %ls", *GetPathName());
+		UE_LOGF(LogMediaProfile, Warning, "UProxyMediaOutput::GetDetailsPanelInfoElements - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return;
 	}
 	TGuardValue<bool> Guard(bGetInfoElementsGuard, true);
@@ -125,7 +125,7 @@ UMediaCapture* UProxyMediaOutput::CreateMediaCaptureImpl()
 	// Guard against reentrant calls.
 	if (bCreateMediaCaptureImplGuard)
 	{
-		UE_LOGF(LogMediaFrameworkUtilities, Warning, "UProxyMediaOutput::CreateMediaCaptureImpl - Reentrant calls are not supported. Asset: %ls", *GetPathName());
+		UE_LOGF(LogMediaProfile, Warning, "UProxyMediaOutput::CreateMediaCaptureImpl - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return nullptr;
 	}
 	TGuardValue<bool> GettingUrlGuard(bCreateMediaCaptureImplGuard, true);
@@ -149,7 +149,7 @@ UMediaOutput* UProxyMediaOutput::GetLeafMediaOutput() const
 	// Guard against reentrant calls.
 	if (bLeafMediaOutput)
 	{
-		UE_LOGF(LogMediaFrameworkUtilities, Warning, "UMediaSourceProxy::GetLeafMediaOutput - Reentrant calls are not supported. Asset: %ls", *GetPathName());
+		UE_LOGF(LogMediaProfile, Warning, "UMediaSourceProxy::GetLeafMediaOutput - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return nullptr;
 	}
 	TGuardValue<bool> ValidatingGuard(bLeafMediaOutput, true);
