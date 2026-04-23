@@ -681,6 +681,11 @@ bool PCGPropertyHelpers::ExtractAttributeSetToContainers(const UPCGParamData* In
 	Config.MaxContainersNum = 1; // Do not support more than 1 container deep.
 	TArray<FPCGSettingsOverridableParam> AllProperties = PCGSettingsHelpers::GetAllOverridableParams(InStruct, Config);
 	
+	// Keep track of all the matched attributes and ambiguities.
+	// We can have an ambiguity that is resolved by a mapping later on.
+	TSet<FName> MatchedAttributes;
+	TMap<FName, TArray<FString>> Ambiguities;
+
 	for (FPCGSettingsOverridableParam& OverridableProperty : AllProperties)
 	{
 		const FProperty* CurrProperty = !OverridableProperty.Properties.IsEmpty() ? OverridableProperty.Properties.Last() : nullptr;
@@ -694,15 +699,16 @@ bool PCGPropertyHelpers::ExtractAttributeSetToContainers(const UPCGParamData* In
 		const FName SimplePropertyName = OverridableProperty.PropertiesNames.Last();
 		// Property can be the full path, or the last property name
 		// In case of a name clash, if the last property name matches, we'll throw a warning as there is ambiguity.
-		TStaticArray<FName, 2> TentativePropertyNames = {*PropertyPath, SimplePropertyName};
+		TArray<FName, TInlineAllocator<2>> TentativePropertyNames = {*PropertyPath};
+		TentativePropertyNames.AddUnique(SimplePropertyName);
 
-		
 		TUniquePtr<const IPCGAttributeAccessor> Accessor;
 		TUniquePtr<const IPCGAttributeAccessorKeys> Keys;
 		bool bCanBeDefaulted = true;
 		bool bAmbiguityDetected = false;
 		
 		// Pass as ref to modify the values and have the real value we checked for the error message.
+		FName MatchedPropertyName = NAME_None;
 		for (FName& PropertyName: TentativePropertyNames)
 		{
 			const TTuple<FName, bool>* It = OptionalNameMapping ? OptionalNameMapping->Find(PropertyName) : nullptr;
@@ -719,14 +725,17 @@ bool PCGPropertyHelpers::ExtractAttributeSetToContainers(const UPCGParamData* In
 
 			if (Accessor && Keys)
 			{
-				// Throw a warning if there is a name clash and we matched the simple property name.
-				if (OverridableProperty.bHasNameClash && !bHasNameMapping && PropertyName == SimplePropertyName)
+				// We have an ambiguity if:
+				// 1. The property has a name clash (2 properties extracted have the same last name).
+				// 2. We didn't do any name matching for this one.
+				// 3. We are currently evaluating the last name.
+				if (OverridableProperty.bHasNameClash && !bHasNameMapping && PropertyName != PropertyPath)
 				{
-					PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("AmbiguityProperty", "Found attribute {0} in param data for overrides, but the property {1} need to be specified with the full path as there are multiple properties that are named {0}."), 
-						FText::FromName(SimplePropertyName), FText::FromString(PropertyPath)), OptionalContext);
+					Ambiguities.FindOrAdd(SimplePropertyName).Add(PropertyPath);
 					bAmbiguityDetected = true;
 				}
 
+				MatchedPropertyName = PropertyName;
 				break;
 			}
 		}
@@ -751,7 +760,9 @@ bool PCGPropertyHelpers::ExtractAttributeSetToContainers(const UPCGParamData* In
 				continue;
 			}
 		}
-		
+
+		MatchedAttributes.Add(MatchedPropertyName);
+
 		TUniquePtr<IPCGAttributeAccessor> StructAccessor = PCGAttributeAccessorHelpers::CreatePropertyChainAccessor(MoveTemp(OverridableProperty.Properties));
 		FPCGAttributeAccessorKeysGenericPtrs StructKeys(InContainers);
 
@@ -768,6 +779,19 @@ bool PCGPropertyHelpers::ExtractAttributeSetToContainers(const UPCGParamData* In
 		if (!PCGMetadataElementCommon::CopyFromAccessorToAccessor(Params))
 		{
 			return false;
+		}
+	}
+	
+	// Log ambiguities
+	for (const auto& [PropertyName, AmbiguousProperties] : Ambiguities)
+	{
+		if (!MatchedAttributes.Contains(PropertyName))
+		{
+			for (const FString& PropertyPath : AmbiguousProperties)
+			{
+				PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("AmbiguityProperty", "Found attribute {0} in param data for overrides, but the property {1} need to be specified with the full path as there are multiple properties that are named {0}."), 
+					FText::FromName(PropertyName), FText::FromString(PropertyPath)), OptionalContext);
+			}
 		}
 	}
 

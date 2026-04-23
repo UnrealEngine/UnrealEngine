@@ -534,7 +534,12 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::
 		TMap<FName, TTuple<FName, bool>> NameMapping;
 		NameMapping.Emplace(StructAValueAttrName, TTuple<FName, bool>{ValueName, /*bCanBeDefaulted=*/false});
 
-		REQUIRE(PCGPropertyHelpers::ExtractAttributeSetToContainers(ParamData, OuterBag, Memory, /*OptionalNameMapping=*/&NameMapping, &Context));
+		{
+			// We should have no warnings.
+			PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bInSuppressErrors=*/true);
+			REQUIRE(PCGPropertyHelpers::ExtractAttributeSetToContainers(ParamData, OuterBag, Memory, /*OptionalNameMapping=*/&NameMapping, &Context));
+			REQUIRE_FALSE(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Warning));
+		}
 		
 		// Read both inner values back through the nested struct property chain.
 		const FPropertyBagPropertyDesc* StructAOuterDesc = OuterBag->FindPropertyDescByName(StructAName);
@@ -559,3 +564,111 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::
 	}
 }
 
+// When a struct contains a property that have the same name than a property at the top level, we should make sure that it works
+// and it doesn't log warnings
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::PropertyHelpers::ExtractAttributeSet::ValueAndStructNameClash", "[PCG][PropertyHelpers]")
+{
+	using namespace PCGPropertyHelpersTests;
+
+	static const FName ValueName = TEXT("Value");
+	static const FName StructName = TEXT("Struct");
+
+	const FPropertyBagPropertyDesc InnerValueDesc(ValueName, EPropertyBagPropertyType::Float);
+	const UPropertyBag* InnerBag = GetOrCreateBag({InnerValueDesc});
+
+	const FPropertyBagPropertyDesc StructDesc(StructName, EPropertyBagPropertyType::Struct, InnerBag);
+	const UPropertyBag* OuterBag = GetOrCreateBag({InnerValueDesc, StructDesc});
+
+	SECTION("Using full path succeeds")
+	{
+		const FName StructValueAttrName = TEXT("Struct/Value");
+		const FName ValueAttrName = TEXT("Value");
+
+		UPCGParamData* ParamData = NewObject<UPCGParamData>();
+		REQUIRE(ParamData != nullptr);
+		FPCGMetadataAttribute<float>* StructValueAttr = ParamData->Metadata->CreateAttribute<float>(StructValueAttrName, 0.0f, true, false);
+		FPCGMetadataAttribute<float>* ValueAttr = ParamData->Metadata->CreateAttribute<float>(ValueAttrName, 0.0f, true, false);
+		REQUIRE(StructValueAttr);
+		REQUIRE(ValueAttr);
+
+		constexpr float StructExpected = 10.0f;
+		constexpr float ValueExpected = 20.0f;
+
+		const PCGMetadataEntryKey Key = ParamData->Metadata->AddEntry();
+		StructValueAttr->SetValue(Key, StructExpected);
+		ValueAttr->SetValue(Key, ValueExpected);
+
+		TArray<FInstancedPropertyBag> Instances;
+		TArray<void*> Memory;
+		InitInstances(OuterBag, /*NumInstances=*/1, Instances, Memory);
+
+		{
+			PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bInSuppressErrors=*/true);
+			REQUIRE(PCGPropertyHelpers::ExtractAttributeSetToContainers(ParamData, OuterBag, Memory, /*OptionalNameMapping=*/nullptr, &Context));
+			REQUIRE_FALSE(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Warning));
+		}
+
+		// Read both inner values back through the nested struct property chain.
+		const FPropertyBagPropertyDesc* StructOuterDesc = OuterBag->FindPropertyDescByName(StructName);
+		const FPropertyBagPropertyDesc* ValueAddedDesc = OuterBag->FindPropertyDescByName(ValueName);
+		const FPropertyBagPropertyDesc* InnerValueAddedDesc = InnerBag->FindPropertyDescByName(ValueName);
+		REQUIRE(StructOuterDesc != nullptr);
+		REQUIRE(ValueAddedDesc != nullptr);
+		REQUIRE(InnerValueAddedDesc != nullptr);
+		REQUIRE(StructOuterDesc->CachedProperty != nullptr);
+		REQUIRE(ValueAddedDesc->CachedProperty != nullptr);
+		REQUIRE(InnerValueAddedDesc->CachedProperty != nullptr);
+
+		const void* OuterMemory = Instances[0].GetValue().GetMemory();
+		const void* StructMemory = StructOuterDesc->CachedProperty->ContainerPtrToValuePtr<void>(OuterMemory);
+		const float* Value = ValueAddedDesc->CachedProperty->ContainerPtrToValuePtr<float>(OuterMemory);
+		const float* StructValue = InnerValueAddedDesc->CachedProperty->ContainerPtrToValuePtr<float>(StructMemory);
+		REQUIRE(StructValue != nullptr);
+		REQUIRE(Value != nullptr);
+		REQUIRE(*StructValue == StructExpected);
+		REQUIRE(*Value == ValueExpected);
+	}
+	
+	SECTION("Using just the property name succeeds and change only top level value.")
+	{
+		UPCGParamData* ParamData = NewObject<UPCGParamData>();
+		REQUIRE(ParamData != nullptr);
+		FPCGMetadataAttribute<float>* ValueAttr = ParamData->Metadata->CreateAttribute<float>(ValueName, 0.0f, true, false);
+		REQUIRE(ValueAttr);
+
+		constexpr float ValueExpected = 10.0f;
+
+		const PCGMetadataEntryKey Key = ParamData->Metadata->AddEntry();
+		ValueAttr->SetValue(Key, ValueExpected);
+
+		TArray<FInstancedPropertyBag> Instances;
+		TArray<void*> Memory;
+		InitInstances(OuterBag, /*NumInstances=*/1, Instances, Memory);
+
+		{
+			PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bInSuppressErrors=*/true);
+			REQUIRE(PCGPropertyHelpers::ExtractAttributeSetToContainers(ParamData, OuterBag, Memory, /*OptionalNameMapping=*/nullptr, &Context));
+			REQUIRE_FALSE(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Warning));
+		}
+		
+		// Read both inner values back through the nested struct property chain.
+		const FPropertyBagPropertyDesc* StructOuterDesc = OuterBag->FindPropertyDescByName(StructName);
+		const FPropertyBagPropertyDesc* ValueAddedDesc = OuterBag->FindPropertyDescByName(ValueName);
+		const FPropertyBagPropertyDesc* InnerValueAddedDesc = InnerBag->FindPropertyDescByName(ValueName);
+		REQUIRE(StructOuterDesc != nullptr);
+		REQUIRE(ValueAddedDesc != nullptr);
+		REQUIRE(InnerValueAddedDesc != nullptr);
+		REQUIRE(StructOuterDesc->CachedProperty != nullptr);
+		REQUIRE(ValueAddedDesc->CachedProperty != nullptr);
+		REQUIRE(InnerValueAddedDesc->CachedProperty != nullptr);
+
+		const void* OuterMemory = Instances[0].GetValue().GetMemory();
+		const void* StructMemory = StructOuterDesc->CachedProperty->ContainerPtrToValuePtr<void>(OuterMemory);
+		const float* Value = ValueAddedDesc->CachedProperty->ContainerPtrToValuePtr<float>(OuterMemory);
+		const float* StructValue = InnerValueAddedDesc->CachedProperty->ContainerPtrToValuePtr<float>(StructMemory);
+		REQUIRE(StructValue != nullptr);
+		REQUIRE(Value != nullptr);
+		REQUIRE(*StructValue == 0.0f);
+		REQUIRE(*Value == ValueExpected);
+	}
+}
