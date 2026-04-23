@@ -182,16 +182,10 @@ const FSlateBrush* FEditorAssetInfoProvider::GetThumbnail(const FAssetData& InAs
 		if (!Brush)
 		{
 			const FName AssetClassName = InAssetData.AssetClassPath.GetAssetName();
-			if (AssetClassName != InClassName)
+			if (!AssetClassName.IsNone() && AssetClassName != InClassName)
 			{
 				Brush = Category.Def->GetThumbnailBrush(InAssetData, AssetClassName);
 			}
-		}
-
-		if (!Brush)
-		{
-			// Get the class thumbnail brush.
-			Brush = FSlateIconFinder::FindIconBrushForClass(Category.Def->GetClass());
 		}
 	}
 
@@ -202,6 +196,10 @@ const FSlateBrush* FEditorAssetInfoProvider::GetThumbnail(const FAssetData& InAs
 		{
 			Brush = FSlateIconFinder::FindIconBrushForClass(Class);
 		}
+		if (!Brush && Category.Def && Category.Def->GetClass())
+		{
+			Brush = FSlateIconFinder::FindIconBrushForClass(Category.Def->GetClass());
+		}
 	}
 
 	return Brush;
@@ -211,52 +209,14 @@ const FSlateBrush* FEditorAssetInfoProvider::GetThumbnail(const FAssetData& InAs
 
 bool FEditorAssetInfoProvider::GetAssetData(const FObjectNode& InObjectNode, FAssetData& OutAsset) const
 {
-	FString Path;
-
-	auto Package = InObjectNode.GetPackage();
-	if (Package)
+	FSoftObjectPath SoftObjectPath(InObjectNode.GetObjectPath());
+	OutAsset = AssetRegistryModule.Get().GetAssetByObjectPath(SoftObjectPath, false, false);
+	TSharedPtr<FObjectNode> ClassNode = InObjectNode.GetClass();
+	if (ClassNode)
 	{
-		Path = Package->GetObjectPath();
-		Path += ".";
-		Path += InObjectNode.GetObjectName();
+		OutAsset.AssetClassPath.TrySetPath(ClassNode->GetObjectPath());
 	}
-	else
-	{
-		Path = InObjectNode.GetObjectPath();
-	}
-
-	auto Outer = InObjectNode.GetOuter();
-	bool Result = false;
-	do
-	{
-		FSoftObjectPath SoftObjectPath(Path);
-
-		OutAsset = AssetRegistryModule.Get().GetAssetByObjectPath(SoftObjectPath, false, false);
-		if (OutAsset.IsValid())
-		{
-			return true;
-		}
-		if (Outer.IsValid())
-		{
-			auto PackageOuter = Outer->GetPackage();
-			if (PackageOuter)
-			{
-				Path = PackageOuter->GetObjectPath();
-			}
-			else
-			{
-				Path = Outer->GetObjectPath();
-			}
-			Outer = Outer->GetOuter();
-		}
-		else
-		{
-			break;
-		}
-	}
-	while (!OutAsset.IsValid());
-
-	return false;
+	return OutAsset.IsValid();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
