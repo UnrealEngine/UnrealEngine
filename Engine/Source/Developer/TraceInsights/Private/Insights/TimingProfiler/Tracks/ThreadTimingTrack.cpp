@@ -1046,7 +1046,7 @@ void FThreadTimingTrackImpl::InitTooltip(FTooltipDrawState& InOutTooltip, const 
 
 				TArrayView<const uint8> Metadata;
 				const TraceServices::FMetadataSpec* MetadataSpec = nullptr;
-				if (int32(TimerIndex) < 0) // has metadata?
+				if (int32(TimerIndex) < 0) // has metadata? //-V547
 				{
 					Metadata = TimerReader.GetMetadata(TimerIndex);
 					if (Timer && Timer->HasValidMetadataSpecId())
@@ -1145,7 +1145,7 @@ void FThreadTimingTrackImpl::InitTooltip(FTooltipDrawState& InOutTooltip, const 
 				InOutTooltip.AddNameValueTextLine(TEXTVIEW("Depth:"), FString::Printf(TEXT("%d"), TooltipEvent.GetDepth()));
 
 				// Add detailed metadata.
-				if (int32(TimerIndex) < 0) // has metadata?
+				if (int32(TimerIndex) < 0) // has metadata? //-V547
 				{
 					AppendMetadataToTooltip(InOutTooltip, MetadataSpec, Metadata);
 				}

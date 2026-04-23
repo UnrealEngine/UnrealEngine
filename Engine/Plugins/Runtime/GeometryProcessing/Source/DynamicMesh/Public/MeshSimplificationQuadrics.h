@@ -722,7 +722,7 @@ inline void TAttrBasedQuadricErrorV2<RealType>::AccumulateFaceQuadric(
 		int NMerged = NDst;
 
 		// for all source wedges, search the ones in the merged list
-		for (int j=0; j<NSrc; ++j)
+		for (int j=0; j<NSrc; ++j) //-V1008
 		{
 			// the element ID we associate the wedge with
 			int EID = FaceQuadric.AttrWedgeQuadricDatas[SrcWedgeBegin + j].AttrTri[CornerIdx];
@@ -808,7 +808,7 @@ inline void TAttrBasedQuadricErrorV2<RealType>::RemoveFaceQuadric(
 		bool Found = false;
 
 		// for all source wedges, search the ones in the merged list
-		for (int j=0; j<NSrc; ++j)
+		for (int j=0; j<NSrc; ++j) //-V1008
 		{
 			// the element ID we associate the wedge with
 			const int EID = FaceQuadric.AttrWedgeQuadricDatas[SrcWedgeBegin + j].AttrTri[CornerIdx];

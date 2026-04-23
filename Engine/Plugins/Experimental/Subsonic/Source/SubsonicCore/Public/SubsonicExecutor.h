@@ -48,7 +48,7 @@ namespace UE::Subsonic::Core
 		FSubsonicExecutor& operator=(FSubsonicExecutor&& InOther) = delete;
 
 	public:
-		virtual ~FSubsonicExecutor();
+		~FSubsonicExecutor();
 
 		struct ICollectionAccessor
 		{
