@@ -10,6 +10,7 @@
 #include "MassCommandBuffer.h"
 #include "MassDebugger.h"
 #include "MassEntityTypes.h"
+#include "Mass/TestableEnsures.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 
@@ -17,6 +18,10 @@ UE_DISABLE_OPTIMIZATION_SHIP
 
 namespace UE::Mass::Test::Coverage
 {
+
+// Tests that trigger MASS_BREAKPOINT(...) paths must suppress the underlying UE_DEBUG_BREAK() so an attached debugger is not halted.
+// Each test body declares a local UE::Mass::Test::FInProgressTestScope to bound the suppression to the test execution window.
+// Validation still runs via HitCount and CheckXxxBreakpoints return values.
 
 //-----------------------------------------------------------------------------
 // Helper: configure a breakpoint for element add or remove (fragments, tags, shared, sparse)
@@ -34,7 +39,7 @@ static void SetupElementBreakpoint(
 	FMassDebugger::RefreshBreakpoints();
 }
 
-// Breakpoint for entity lifecycle events (EntityCreate / EntityDestroy) — no fragment type filter.
+// Breakpoint for entity lifecycle events (EntityCreate / EntityDestroy) - no fragment type filter.
 static void SetupEntityLifecycleBreakpoint(
 	FMassEntityManager& EntityManager,
 	UE::Mass::Debug::FBreakpoint::ETriggerType TriggerType)
@@ -72,6 +77,7 @@ struct FBreakpoint_TagAddMatchesTag : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
 
@@ -92,6 +98,7 @@ struct FBreakpoint_TagRemoveMatchesTag : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
 
@@ -112,6 +119,7 @@ struct FBreakpoint_TagAddDoesNotMatchFragment : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
 
@@ -133,6 +141,7 @@ struct FBreakpoint_FragmentAddDoesNotMatchDifferentTag : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
 
@@ -158,6 +167,7 @@ struct FBreakpoint_SwapTagsTriggersRemove : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
 
@@ -184,6 +194,7 @@ struct FBreakpoint_SwapTagsTriggersAdd : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
 
@@ -212,6 +223,7 @@ struct FBreakpoint_AddElementRuntime : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
 
@@ -237,6 +249,7 @@ struct FBreakpoint_RemoveElementRuntime : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(IntsArchetype);
 
@@ -262,6 +275,7 @@ struct FBreakpoint_AddElementListRuntime : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
 
@@ -288,6 +302,7 @@ struct FBreakpoint_RemoveElementListRuntime : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(FloatsArchetype);
 
@@ -318,6 +333,7 @@ struct FBreakpoint_DestroyEntities : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(FloatsArchetype);
 
@@ -344,6 +360,7 @@ struct FBreakpoint_AddElements_Fragment : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
 
@@ -368,6 +385,7 @@ struct FBreakpoint_AddElements_Tag : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
 
@@ -396,6 +414,7 @@ struct FBreakpoint_RemoveElements_Fragment : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		// Breakpoints fire at PushCommand time regardless of entity composition.
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
@@ -421,6 +440,7 @@ struct FBreakpoint_RemoveElements_Tag : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		// Breakpoints fire at PushCommand time (EFilterType::None passes for any entity),
 		// so the entity doesn't need to actually have the tag for the breakpoint to fire.
@@ -451,6 +471,7 @@ struct FBreakpoint_AddFragmentInstances : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
 
@@ -475,6 +496,7 @@ struct FBreakpoint_AddFragmentInstances_Tag : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
 
@@ -503,6 +525,7 @@ struct FBreakpoint_BuildEntity : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->ReserveEntity();
 
@@ -529,6 +552,7 @@ struct FBreakpoint_BuildEntityWithSharedFragments_EntityCreate : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->ReserveEntity();
 
@@ -554,6 +578,7 @@ struct FBreakpoint_BuildEntityWithSharedFragments_SharedFragmentAdd : FEntityTes
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->ReserveEntity();
 
@@ -586,6 +611,7 @@ struct FBreakpoint_AddElementsWithSharedFragments_NonSharedType : FEntityTestBas
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
 
@@ -613,6 +639,7 @@ struct FBreakpoint_AddElementsWithSharedFragments_SharedTypeHit : FEntityTestBas
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
 
@@ -644,6 +671,7 @@ struct FBreakpoint_AddFragmentInstancesWithSharedFragments_SharedTypeHit : FEnti
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
 
@@ -671,6 +699,7 @@ struct FBreakpoint_AddFragmentInstancesWithSharedFragments_ConstSharedTypeHit : 
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
 
@@ -699,6 +728,7 @@ struct FBreakpoint_AddFragmentInstancesWithSharedFragments_NonSharedTypeHit : FE
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
 
@@ -726,6 +756,7 @@ struct FBreakpoint_AddFragmentInstancesWithSharedFragments_TagTypeHit : FEntityT
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
 
@@ -757,6 +788,7 @@ struct FBreakpoint_RemoveElements_SharedFragment : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 
 		// Build an entity that has FTestSharedFragment_Int
@@ -792,6 +824,7 @@ struct FBreakpoint_RemoveElements_ConstSharedFragment : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 
 		// Build an entity that has FTestConstSharedFragment_Int
@@ -831,6 +864,7 @@ struct FBreakpoint_NoBreakpointSet_NoHit : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
 
@@ -847,6 +881,7 @@ struct FBreakpoint_DisabledBreakpoint_IncrementsHitCount : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
+		FInProgressTestScope Scope;
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
 

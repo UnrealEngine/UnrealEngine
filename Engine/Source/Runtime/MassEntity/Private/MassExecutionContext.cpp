@@ -445,6 +445,10 @@ FMassExecutionContext::FEntityIterator::FEntityIterator(FMassExecutionContext& I
 UE_DISABLE_OPTIMIZATION_SHIP
 void FMassExecutionContext::FEntityIterator::TestBreakpoints()
 {
+	// Skip the UE_DEBUG_BREAK when a test scope is active.
+	// The handle-driven validation (ShouldProcessorBreak/ShouldBreakOnFragmentWrite) still runs.
+	const bool bSuppressDebugBreak = UE::Mass::Test::TestsInProgress > 0;
+
 	FMassEntityManager& EntityManagerRef = ExecutionContext.GetEntityManagerChecked();
 	FMassEntityHandle Entity = ExecutionContext.GetEntity(EntityIndex);
 	if (QueryRuntime.bCheckProcessorBreaks)
@@ -459,7 +463,10 @@ void FMassExecutionContext::FEntityIterator::TestBreakpoints()
 			//= To disable this specific breakpoint use the Watch window to set
 			//= bDisableThisBreakpoint to `true` or 1
 			//====================================================================
-			UE_DEBUG_BREAK();
+			if (!bSuppressDebugBreak)
+			{
+				UE_DEBUG_BREAK();
+			}
 
 			if (bDisableThisBreakpoint)
 			{
@@ -479,11 +486,14 @@ void FMassExecutionContext::FEntityIterator::TestBreakpoints()
 			//====================================================================
 			//= A breakpoint for this entity set in the MassDebugger has triggered
 			//= Step out of this function to debug the actual code being run for the entity
-			// 
+			//
 			//= To disable this specific breakpoint use the Watch window to set
 			//= bDisableThisBreakpoint to `true` or 1
 			//====================================================================
-			UE_DEBUG_BREAK();
+			if (!bSuppressDebugBreak)
+			{
+				UE_DEBUG_BREAK();
+			}
 
 			if (bDisableThisBreakpoint)
 			{

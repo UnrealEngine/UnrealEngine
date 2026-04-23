@@ -7,6 +7,7 @@
 #include "UObject/ObjectKey.h"
 #include "MassRequirements.h"
 #include "MassProcessor.h"
+#include "Mass/TestableEnsures.h" // UE::Mass::Test::TestsInProgress + LogMassTestableEnsures
 
 #define LOCTEXT_NAMESPACE "MassDebugger"
 
@@ -15,12 +16,21 @@ namespace UE::Mass::Debug
 	UE_DISABLE_OPTIMIZATION_SHIP
 	void FBreakpoint::DebugBreak()
 	{
+		// When unit tests are exercising breakpoint plumbing, skip UE_DEBUG_BREAK() so an attached debugger isn't halted.
+		// FInProgressTestScope bumps the same counter that suppresses testableEnsure/testableCheck.
+		// Tests still validate HitCount and return values of CheckXxxBreakpoints().
+		if (UE::Mass::Test::TestsInProgress > 0)
+		{
+			UE_LOGF(LogMassTestableEnsures, Log, "%hs suppressed during test", __FUNCTION__);
+			return;
+		}
+
 		bool bDisableThisBreakpoint = false;
 
 		//====================================================================
 		//= A breakpoint set in the MassDebugger has triggered
 		//= Step out of this function to debug the actual code being run
-		// 
+		//
 		//= To disable this specific breakpoint use the Watch window to set
 		//= bDisableThisBreakpoint to `true` or 1
 		//====================================================================

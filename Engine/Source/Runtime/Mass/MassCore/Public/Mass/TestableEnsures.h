@@ -19,9 +19,28 @@ MASSCORE_API DECLARE_LOG_CATEGORY_EXTERN(LogMassTestableEnsures, Log, All);
 
 namespace UE::Mass::Test
 {
-	// Counter indicating how many test scopes are active. When > 0, testable
-	// macros log instead of crashing.
+	// Counter indicating how many test scopes are active.
+	// When > 0, testable macros log instead of crashing.
+	// FBreakpoint::DebugBreak() (in MassDebuggerBreakpoints.cpp) also skips UE_DEBUG_BREAK() so an attached debugger isn't halted by test-driven breakpoint hits.
 	MASSCORE_API extern int32 TestsInProgress;
+
+	// RAII scope that bumps TestsInProgress for its lifetime.
+	// Use in tests that exercise runtime validation paths which would otherwise crash or (for Mass breakpoints) trip UE_DEBUG_BREAK() on an attached debugger.
+	struct FInProgressTestScope
+	{
+		FInProgressTestScope()
+		{
+			++TestsInProgress;
+		}
+
+		~FInProgressTestScope()
+		{
+			--TestsInProgress;
+		}
+
+		FInProgressTestScope(const FInProgressTestScope&) = delete;
+		FInProgressTestScope& operator=(const FInProgressTestScope&) = delete;
+	};
 }
 
 #define testableEnsureMsgf(InExpression, InFormat, ... ) \
@@ -68,7 +87,10 @@ namespace UE::Mass::Test
 
 #else // UE_BUILD_SHIPPING || UE_BUILD_TEST
 
-struct FMassTestableEnsureScope {};
+namespace UE::Mass::Test
+{
+	struct FInProgressTestScope {};
+}
 
 #define testableEnsureMsgf ensureMsgf
 #define testableCheckf checkf
