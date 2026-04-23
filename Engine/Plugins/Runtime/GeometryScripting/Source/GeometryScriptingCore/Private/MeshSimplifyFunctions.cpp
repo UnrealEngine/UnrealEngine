@@ -170,10 +170,11 @@ namespace UE::PrivateSimplifyHelper
 		{
 			QuadricOptions.QuadricVariant = FAttrBasedQuadricErrorV2d::EQuadricVariant::TriangleQuadric;
 		}
-		QuadricOptions.NormalAttributeWeight   = Options.NormalAttributeWeight;
-		QuadricOptions.TangentAttributeWeight  = Options.TangentAttributeWeight;
-		QuadricOptions.ColorAttributeWeight    = Options.ColorAttributeWeight;
-		QuadricOptions.TexCoordAttributeWeight = Options.TexCoordAttributeWeight;
+		QuadricOptions.NormalAttributeWeight    = Options.NormalAttributeWeight;
+		QuadricOptions.TangentAttributeWeight   = Options.TangentAttributeWeight;
+		QuadricOptions.ColorAttributeWeight     = Options.ColorAttributeWeight;
+		QuadricOptions.TexCoordAttributeWeight  = Options.TexCoordAttributeWeight;
+		QuadricOptions.ScaleCorrection          = Options.ScaleCorrection;
 	}
 	
 	template<typename SimplificationType>
