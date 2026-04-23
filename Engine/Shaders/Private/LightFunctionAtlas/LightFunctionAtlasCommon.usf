@@ -29,6 +29,68 @@
 #define LightFunctionAtlasSampler	LightFunctionAtlas.LightFunctionAtlasSampler
 #endif
 
+struct FLightFunctionSlotData
+{
+	uint LightType;
+	float DisabledBrightness;
+	float FadeDistance;
+	float TanOuterAngle;
+	float2 MinUV;
+	float4x4 TranslatedWorldToLight;
+};
+
+FLightFunctionSlotData GetLightFunctionSlotData(uint LightFunctionAtlasLightIndex)
+{
+	FLightFunctionSlotData Out;
+
+	const uint BaseBufferIndex = LightFunctionAtlasLightIndex * 5; // See FAtlasLightInfoData
+
+	const float4 LightFunctionLightDataParameters = LightFunctionAtlas.LightInfoDataBuffer[BaseBufferIndex + 0];
+	const uint PackedLightInfoDataParams0 = asuint(LightFunctionLightDataParameters.y);
+	const uint PackedLightInfoDataParams1 = asuint(LightFunctionLightDataParameters.z);
+
+	Out.LightType = PackedLightInfoDataParams0 & 0xFF;
+	Out.DisabledBrightness = f16tof32((PackedLightInfoDataParams0 >> 8) & 0xFFFF);
+	Out.FadeDistance = LightFunctionLightDataParameters.x;
+	Out.TanOuterAngle = LightFunctionLightDataParameters.w;
+	Out.MinUV = float2(((PackedLightInfoDataParams1) & 0xFFFF) * rcp(65536.0f), ((PackedLightInfoDataParams1 >> 16) & 0xFFFF) * rcp(65536.0f));
+	Out.TranslatedWorldToLight = float4x4(
+		LightFunctionAtlas.LightInfoDataBuffer[BaseBufferIndex + 1],
+		LightFunctionAtlas.LightInfoDataBuffer[BaseBufferIndex + 2],
+		LightFunctionAtlas.LightInfoDataBuffer[BaseBufferIndex + 3],
+		LightFunctionAtlas.LightInfoDataBuffer[BaseBufferIndex + 4]);
+
+	return Out;
+}
+
+FLightFunctionColor SampleLightFunctionSlot(FLightFunctionSlotData Slot, float2 LightFunctionUV)
+{
+	// Slot min uv and size already account for half texel offsets
+	float2 AtlasUV = Slot.MinUV + saturate(LightFunctionUV) * LightFunctionAtlas.Slot_UVSize.xx;
+
+#if COLORED_LIGHT_FUNCTION_ATLAS
+	FLightFunctionColor LightFunctionColor = Texture2DSampleLevel(LightFunctionAtlas.LightFunctionAtlasTexture, LightFunctionAtlasSampler, AtlasUV, 0).rgb;
+#else
+	FLightFunctionColor LightFunctionColor = Texture2DSampleLevel(LightFunctionAtlas.LightFunctionAtlasTexture, LightFunctionAtlasSampler, AtlasUV, 0).x;
+#endif
+
+	return LightFunctionColor * LightFunctionColor; // Simple Gamma decompression
+}
+
+FLightFunctionColor ApplyLightFunctionFade(float3 TranslatedWorldPosition, FLightFunctionSlotData Slot, FLightFunctionColor LightFunctionColor)
+{
+	// Calculate radial view distance for stable fading
+	float ViewDistance = GetDistanceToCameraFromViewVector(PrimaryView.TranslatedWorldCameraOrigin - TranslatedWorldPosition);
+	float DistanceFadeAlpha = saturate((Slot.FadeDistance - ViewDistance) / (Slot.FadeDistance * .2f));
+	// Fade to disabled based on FadeDistance
+	LightFunctionColor = lerp(Slot.DisabledBrightness, LightFunctionColor, DistanceFadeAlpha);
+	// Fade to disabled based on ShadowFadeFraction
+	const float ShadowFadeFraction = 1.0f; // Not setup
+	LightFunctionColor = LightFunctionColor; // lerp(DisabledBrightness, LightFunctionColor, ShadowFadeFraction);
+
+	return LightFunctionColor;
+}
+
 FLightFunctionColor GetLocalLightFunctionCommon(float3 TranslatedWorldPosition, uint LightFunctionAtlasLightIndex)
 {
 	if (LightFunctionAtlasLightIndex == 0)
@@ -37,35 +99,18 @@ FLightFunctionColor GetLocalLightFunctionCommon(float3 TranslatedWorldPosition, 
 		return 1.0f;
 	}
 
-	const uint BaseBufferIndex = LightFunctionAtlasLightIndex * 5; // See FAtlasLightInfoData
+	FLightFunctionSlotData Slot = GetLightFunctionSlotData(LightFunctionAtlasLightIndex);
 
-	float4 LightFunctionLightDataParameters = LightFunctionAtlas.LightInfoDataBuffer[BaseBufferIndex + 0];
-	const float  FadeDistance				= LightFunctionLightDataParameters.x;
-	const uint   PackedLightInfoDataParams0 = asuint(LightFunctionLightDataParameters.y);
-	const uint   PackedLightInfoDataParams1 = asuint(LightFunctionLightDataParameters.z);
-	const float	 TanOuterAngle				= LightFunctionLightDataParameters.w;
-
-	const uint   LightType					= PackedLightInfoDataParams0 & 0xFF;
-	const float  DisabledBrightness			= f16tof32((PackedLightInfoDataParams0 >> 8) & 0xFFFF);
-
-	const float2 Slot_MinUV					= float2(((PackedLightInfoDataParams1) & 0xFFFF) * rcp(65536.0f), ((PackedLightInfoDataParams1 >> 16) & 0xFFFF) * rcp(65536.0f));
-
-	float4x4 ActualLightFunctionMatrix = float4x4(
-		LightFunctionAtlas.LightInfoDataBuffer[BaseBufferIndex + 1],
-		LightFunctionAtlas.LightInfoDataBuffer[BaseBufferIndex + 2],
-		LightFunctionAtlas.LightInfoDataBuffer[BaseBufferIndex + 3],
-		LightFunctionAtlas.LightInfoDataBuffer[BaseBufferIndex + 4]);
-	float4 HomogeneousShadowPosition = mul(float4(TranslatedWorldPosition, 1), ActualLightFunctionMatrix);
-
+	float4 HomogeneousShadowPosition = mul(float4(TranslatedWorldPosition, 1), Slot.TranslatedWorldToLight);
 	float3 LightVector = HomogeneousShadowPosition.zyx / HomogeneousShadowPosition.w;
 	float2 LightFunctionUV = LightVector.xy;
 
-	switch (LightType)
+	switch (Slot.LightType)
 	{
 
 	case LIGHT_TYPE_SPOT:
 	{
-		LightFunctionUV = LightVector.xy / (LightVector.z * TanOuterAngle) * .5f + .5f;
+		LightFunctionUV = LightVector.xy / (LightVector.z * Slot.TanOuterAngle) * .5f + .5f;
 		break;
 	}
 
@@ -80,14 +125,13 @@ FLightFunctionColor GetLocalLightFunctionCommon(float3 TranslatedWorldPosition, 
 
 	case LIGHT_TYPE_RECT:
 	{
-		if (TanOuterAngle > 0.0f)
+		if (Slot.TanOuterAngle > 0.0f)
 		{
-			LightFunctionUV = LightVector.xy / (LightVector.z * TanOuterAngle) * .5f + .5f;
+			LightFunctionUV = LightVector.xy / (LightVector.z * Slot.TanOuterAngle) * .5f + .5f;
 		}
 		break;
 	}
 
-	//case LIGHT_TYPE_RECT:
 	//case LIGHT_TYPE_DIRECTIONAL:
 	default:
 	{
@@ -99,24 +143,8 @@ FLightFunctionColor GetLocalLightFunctionCommon(float3 TranslatedWorldPosition, 
 
 	LightFunctionUV = frac(LightFunctionUV);
 
-	// Slot min uv and size already account for half texel offsets
-	float2 AtlasUV = Slot_MinUV + saturate(LightFunctionUV) * LightFunctionAtlas.Slot_UVSize.xx;
-
-#if COLORED_LIGHT_FUNCTION_ATLAS
-	FLightFunctionColor LightFunctionColor = Texture2DSampleLevel(LightFunctionAtlas.LightFunctionAtlasTexture, LightFunctionAtlasSampler, AtlasUV, 0).rgb;
-#else
-	FLightFunctionColor LightFunctionColor = Texture2DSampleLevel(LightFunctionAtlas.LightFunctionAtlasTexture, LightFunctionAtlasSampler, AtlasUV, 0).x;
-#endif
-	LightFunctionColor = LightFunctionColor * LightFunctionColor; // Simple Gamma decompression
-
-	// Calculate radial view distance for stable fading
-	float ViewDistance = GetDistanceToCameraFromViewVector(PrimaryView.TranslatedWorldCameraOrigin - TranslatedWorldPosition);
-	float DistanceFadeAlpha = saturate((FadeDistance - ViewDistance) / (FadeDistance * .2f));
-	// Fade to disabled based on FadeDistance
-	LightFunctionColor = lerp(DisabledBrightness, LightFunctionColor, DistanceFadeAlpha);
-	// Fade to disabled based on ShadowFadeFraction
-	const float ShadowFadeFraction = 1.0f; // Not setup
-	LightFunctionColor = LightFunctionColor; // lerp(DisabledBrightness, LightFunctionColor, ShadowFadeFraction);
+	FLightFunctionColor LightFunctionColor = SampleLightFunctionSlot(Slot, LightFunctionUV);
+	LightFunctionColor = ApplyLightFunctionFade(TranslatedWorldPosition, Slot, LightFunctionColor);
 
 	return LightFunctionColor;
 }

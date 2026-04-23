@@ -58,19 +58,15 @@ public:
 		GBuffer.SafeRelease();
 		HairStrands.SafeRelease();
 		FrontLayerTranslucency.SafeRelease();
+		PrevLightPower.SafeRelease();
 	}
 
-	uint64 GetGPUSizeBytes(bool bLogSizes) const
-	{
-		uint64 Out = 0;
-		Out += GBuffer.GetGPUSizeBytes(bLogSizes);
-		Out += HairStrands.GetGPUSizeBytes(bLogSizes);
-		Out += FrontLayerTranslucency.GetGPUSizeBytes(bLogSizes);
-		return Out;
-	}
+	uint64 GetGPUSizeBytes(bool bLogSizes) const;
 
 	FResources GBuffer;
 	FResources HairStrands;
 	FResources FrontLayerTranslucency;
+
+	TRefCountPtr<FRDGPooledBuffer> PrevLightPower;
 };
 

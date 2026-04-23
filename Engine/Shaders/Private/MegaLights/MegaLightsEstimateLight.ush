@@ -30,11 +30,8 @@ float EstimateLocalLight(
 	return LightPower * LightFalloff * View.PreExposure / PI;
 }
 
-float EstimateLocalLight(FDeferredLightData LightData, float3 TranslatedWorldPosition)
+float ComputeLightPower(FDeferredLightData LightData)
 {
-	float3 ToLight = LightData.TranslatedWorldPosition - TranslatedWorldPosition;
-	float DistanceSquared = dot(ToLight, ToLight);
-
 	float LightPower = Luminance(LightData.Color);
 	if (LightData.bRectLight)
 	{
@@ -43,6 +40,15 @@ float EstimateLocalLight(FDeferredLightData LightData, float3 TranslatedWorldPos
 	}
 
 	LightPower *= max(LightData.DiffuseScale, LightData.SpecularScale);
+	return LightPower;
+}
+
+float EstimateLocalLight(FDeferredLightData LightData, float3 TranslatedWorldPosition)
+{
+	float3 ToLight = LightData.TranslatedWorldPosition - TranslatedWorldPosition;
+	float DistanceSquared = dot(ToLight, ToLight);
+
+	float LightPower = ComputeLightPower(LightData);
 
 	return EstimateLocalLight(
 		DistanceSquared,

@@ -64,6 +64,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMegaLightsParameters, )
 	SHADER_PARAMETER(int32, bCloudShadowEnabled)
 	SHADER_PARAMETER(int32, SelectedForwardDirectionalLightIndex)
 	SHADER_PARAMETER(int32, FrontLayerTranslucencySpecularOnly)
+	SHADER_PARAMETER(int32, bUseLightPowerDelta)
 	SHADER_PARAMETER(FMatrix44f, UnjitteredClipToTranslatedWorld)
 	SHADER_PARAMETER(FMatrix44f, UnjitteredTranslatedWorldToClip)
 	SHADER_PARAMETER(FMatrix44f, UnjitteredPrevTranslatedWorldToClip)
@@ -72,6 +73,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMegaLightsParameters, )
 	SHADER_PARAMETER(FIntPoint, VisibleLightHashViewSizeInTiles)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, DownsampledSceneDepth)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float3>, DownsampledSceneWorldNormal)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, LightPowerHistoryRatioBuffer)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FMegaLightsVolumeParameters, )
@@ -499,6 +501,7 @@ private:
 	bool bShouldRenderVolumetricFog;
 	bool bShouldRenderTranslucencyVolume;
 	bool bUseHairComplexTransmittance = false;
+	bool bUseLightPowerDelta = false;
 
 	int32 DebugTileClassificationMode = 0;
 	EMegaLightsDebugTarget VisualizeLightComplexityTarget = EMegaLightsDebugTarget::None;
