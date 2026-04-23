@@ -273,9 +273,9 @@ public :
 				ExtractedData.ServerFrame += DeltaFrame;
 				ExtractedData.bDataAltered = true; // This history entry is now altered and doesn't correspond to the source entry
 
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				ExtractedData.DoInterpolateData(DataHistory[MinFrameIndex], DataHistory[MaxFrameIndex]);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if DEBUG_NETWORK_PHYSICS
 				UE_LOGF(LogChaos, Log, "		Interpolating data between frame %d and %d - > [%d]", DataHistory[MinFrameIndex].LocalFrame, DataHistory[MaxFrameIndex].LocalFrame, ExtractedData.LocalFrame);
@@ -319,34 +319,65 @@ public :
 		DataType& MergeToData = *static_cast<DataType*>(ToData);
 
 		const int32 ToFrame = MergeToData.LocalFrame;
+		const int32 ToServerFrame = MergeToData.ServerFrame;
+
+		// Save target data as a stable reference for interpolation and as the final *this.
+		// Older frames are accumulated separately so that each MergeData call receives
+		// *this = newer frame and From = older adjacent frame, matching the API contract.
+		const DataType TargetData = MergeToData;
+		DataType AccumulatedOlder;
+		bool bSeeded = false;
+
 		for (; FromFrame < ToFrame; FromFrame++)
 		{
 			const int32 FromIndex = GetFrameIndex(FromFrame);
 
-			// If data is missing, create it via interpolation
+			// If the frame was never recorded, synthesize it via interpolation between the nearest
+			// earlier known frame and the target. This writes directly into DataHistory[FromIndex]
+			// as a side effect, filling the gap so the merge accumulation can pick it up below.
 			if (FromFrame != DataHistory[FromIndex].LocalFrame)
 			{
 				const int32 MinFrameIndex = ClosestData(FromFrame, true);
 				if (MinFrameIndex != INDEX_NONE)
 				{
 					DataType& NewData = DataHistory[FromIndex];
-					const int32 DeltaFrame = MergeToData.LocalFrame - FromFrame;
+					const int32 DeltaFrame = ToFrame - FromFrame;
 					NewData.LocalFrame = FromFrame;
-					NewData.ServerFrame = MergeToData.ServerFrame - DeltaFrame;
-					NewData.bDataAltered = true; // This history entry is considered altered since it was produced locally by interpolation
+					NewData.ServerFrame = ToServerFrame - DeltaFrame;
+					NewData.bDataAltered = true;
 
-					PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					NewData.DoInterpolateData(DataHistory[MinFrameIndex], MergeToData);
-					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					NewData.DoInterpolateData(DataHistory[MinFrameIndex], TargetData);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 
-			// Perform MergeData
 			if (FromFrame == DataHistory[FromIndex].LocalFrame)
 			{
-				MergeToData.MergeData(DataHistory[FromIndex]);
-				MergeToData.bDataAltered = true; // This data is now altered and doesn't correspond to the source data
+				if (!bSeeded)
+				{
+					// Seed the accumulator with the earliest available frame
+					AccumulatedOlder = DataHistory[FromIndex];
+					bSeeded = true;
+				}
+				else
+				{
+					// DataHistory[FromIndex] is newer than AccumulatedOlder.
+					// Call with *this = newer, From = accumulated-older so the API contract holds.
+					DataType NewerFrameCopy = DataHistory[FromIndex];
+					NewerFrameCopy.MergeData(AccumulatedOlder);
+					AccumulatedOlder = NewerFrameCopy;
+				}
 			}
+		}
+
+		// MergeToData was never written in the loop (only AccumulatedOlder was), so it
+		// still holds the original target data (newest). Merge accumulated older frames in:
+		// *this = newest (target), From = accumulated older frames
+		if (bSeeded)
+		{
+			MergeToData.MergeData(AccumulatedOlder);
+			MergeToData.bDataAltered = true;
 		}
 	}
 
@@ -1872,6 +1903,10 @@ public:
 
 	void FinishFrame();
 
+	/** Advance the frame counter without running desync checks or other per-frame logic.
+	 *  Used during adaptive resim coalescing to skip intermediate frames. */
+	void SkipFrames(int32 NumFramesToSkip);
+
 	bool IsResim() const
 	{
 		return CurFrame < LatestFrame;
@@ -2352,6 +2387,8 @@ private:
 struct FResimDebugInfo
 {
 	double ResimTime = 0.0;
+	int32 FramesCoalesced = 0;
+	int32 MaxMultiplierUsed = 1;
 };
 
 /** Used by user code to determine when rewind should occur and gives it the opportunity to record any additional data */

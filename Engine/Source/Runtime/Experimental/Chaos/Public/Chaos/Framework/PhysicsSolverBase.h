@@ -635,7 +635,8 @@ namespace Chaos
 
 		CHAOS_API void EnableAsyncMode(FReal FixedDt);
 		
-		FReal GetAsyncDeltaTime() const { return AsyncDt; } 
+		FReal GetAsyncDeltaTime() const { return AsyncDt; }
+		void SetAsyncDeltaTime(FReal InDt) { AsyncDt = InDt; }
 		
 		CHAOS_API void DisableAsyncMode();
 		
