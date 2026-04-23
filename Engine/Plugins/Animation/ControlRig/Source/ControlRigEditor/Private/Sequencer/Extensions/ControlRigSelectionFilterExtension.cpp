@@ -57,8 +57,13 @@ namespace UE::ControlRig::SelectionFilterDetail
 				continue;
 			}
 
-			InCallback(Current);
-
+			for (const FViewModelPtr& Child : FParentFirstChildIterator(Current))
+			{
+				if (InCallback(Child) == EBreakBehavior::Break)
+				{
+					return;
+				}
+			}
 		}
 	}
 
