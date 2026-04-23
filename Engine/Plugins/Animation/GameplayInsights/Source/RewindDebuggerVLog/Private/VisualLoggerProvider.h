@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -73,8 +73,11 @@ public:
 	virtual bool ReadVisualLogEntryTimeline(uint64 InObjectId, TFunctionRef<void(const VisualLogEntryTimeline&)> Callback) const override;
 	virtual void EnumerateCategories(TFunctionRef<void(const FName&)> Callback) const override;
 
-	/** Add an object event message */
-	void AppendVisualLogEntry(uint64 InObjectId, double InTime, const FVisualLogEntry& Entry);
+	/** Add an object event message. Takes the entry by rvalue so it can be moved into the timeline without copying its TArray members. */
+	void AppendVisualLogEntry(uint64 InObjectId, double InTime, FVisualLogEntry&& Entry);
+
+	/** Deserialize a single-event payload straight into the timeline, skipping the chunk-reassembly pathway. */
+	void AppendVisualLogEntryFromTraceData(uint64 InObjectId, double InTime, double InWorldTime, TArrayView<const uint8> InSerializedEntry);
 
 	FVLogEntry& AddLogEntry();
 	void AddLogEntryChunk(uint32 ID, uint32 ChunkNum, uint16 Size, const TArrayView<const uint8>& ChunkData);

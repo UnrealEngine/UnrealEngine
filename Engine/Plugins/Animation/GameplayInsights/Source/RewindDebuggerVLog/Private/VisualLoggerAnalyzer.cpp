@@ -24,6 +24,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	Builder.RouteEvent(RouteId_VisualLogEntryHeader, "VisualLogger", "VisualLogEntryHeader");
 	Builder.RouteEvent(RouteId_VisualLogEntryChunk, "VisualLogger", "VisualLogEntryChunk");
+	Builder.RouteEvent(RouteId_VisualLogEntrySmall, "VisualLogger", "VisualLogEntrySmall");
 }
 
 bool FVisualLoggerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
@@ -62,18 +63,28 @@ bool FVisualLoggerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 			break;
 		}
 
+		case RouteId_VisualLogEntrySmall:
+		{
+			const uint64 Cycle = EventData.GetValue<uint64>("Cycle");
+			const double RecordingTime = EventData.GetValue<double>("RecordingTime");
+			const uint64 OwnerID = EventData.GetValue<uint64>("OwnerID");
+			TArrayView<const uint8> Data = EventData.GetArrayView<uint8>("Data");
+
+			Provider.AppendVisualLogEntryFromTraceData(OwnerID, Context.EventTime.AsSeconds(Cycle), RecordingTime, Data);
+
+			break;
+		}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		case RouteId_VisualLogEntry:
 		{
-			uint64 OwnerId = EventData.GetValue<uint64>("OwnerId");
-			uint64 Cycle = EventData.GetValue<uint64>("Cycle");
-			double RecordingTime = EventData.GetValue<double>("RecordingTime");
-			TArrayView<const uint8> SerializedData = EventData.GetArrayView<uint8>("LogEntry");
-			FMemoryReaderView Archive(SerializedData);
-			FVisualLogEntry Entry;
-			Archive << Entry;
-			Entry.TimeStamp = RecordingTime;
-			Provider.AppendVisualLogEntry(OwnerId, Context.EventTime.AsSeconds(Cycle), Entry);
+			const uint64 OwnerId = EventData.GetValue<uint64>("OwnerId");
+			const uint64 Cycle = EventData.GetValue<uint64>("Cycle");
+			const double RecordingTime = EventData.GetValue<double>("RecordingTime");
+			TArrayView<const uint8> Data = EventData.GetArrayView<uint8>("LogEntry");
+
+			Provider.AppendVisualLogEntryFromTraceData(OwnerId, Context.EventTime.AsSeconds(Cycle), RecordingTime, Data);
+
 			break;
 		}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

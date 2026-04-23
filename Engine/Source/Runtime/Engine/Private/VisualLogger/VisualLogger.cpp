@@ -736,9 +736,11 @@ void FVisualLogger::FlushEntry(FVisualLogEntry& Entry, const FObjectKey& ObjectK
 	ensureMsgf(Entry.bIsInitialized, TEXT("FlushEntry should only be called with an initialized entry."));
 
 	const UObject* OwnerObject = ObjectKey.ResolveObjectPtrEvenIfGarbage();
+
+	const FObjectNames& Names = ObjectToNamesMap[ObjectKey];
 	for (FVisualLogDevice* Device : OutputDevices)
 	{
-		const FObjectNames& Names = ObjectToNamesMap[ObjectKey];
+		TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_DeviceSerializeCall);
 		Device->Serialize(OwnerObject, Names.Name, Names.DisplayName, Names.ClassName, Entry);
 	}
 	Entry.Reset();

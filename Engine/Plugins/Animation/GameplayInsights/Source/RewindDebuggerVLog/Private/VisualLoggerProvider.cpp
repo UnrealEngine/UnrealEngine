@@ -45,7 +45,7 @@ void FVisualLoggerProvider::EnumerateCategories(TFunctionRef<void(const FName&)>
 	}
 }
 
-void  FVisualLoggerProvider::AppendVisualLogEntry(uint64 InObjectId, double InTime, const FVisualLogEntry& Entry)
+void  FVisualLoggerProvider::AppendVisualLogEntry(uint64 InObjectId, double InTime, FVisualLogEntry&& Entry)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_AppendLogEntry);
 	EditAccessCheck();
@@ -63,8 +63,7 @@ void  FVisualLoggerProvider::AppendVisualLogEntry(uint64 InObjectId, double InTi
 		LogEntryTimelines.Add(Timeline.ToSharedRef());
 	}
 
-	Timeline->AppendEvent(InTime, Entry);
-
+	// Scan categories before the entry is moved into the timeline.
 	for (const FVisualLogLine& Line : Entry.LogLines)
 	{
 		bool bAlreadyInSet = false;
@@ -84,6 +83,20 @@ void  FVisualLoggerProvider::AppendVisualLogEntry(uint64 InObjectId, double InTi
 			Categories.Add(Shape.Category);
 		}
 	}
+
+	Timeline->EmplaceEvent(InTime, MoveTemp(Entry));
+}
+
+void FVisualLoggerProvider::AppendVisualLogEntryFromTraceData(uint64 InObjectId, double InTime, double InWorldTime, TArrayView<const uint8> InSerializedEntry)
+{
+	EditAccessCheck();
+
+	FMemoryReaderView Archive(InSerializedEntry);
+	FVisualLogEntry Entry;
+	Archive << Entry;
+	Entry.TimeStamp = InWorldTime;
+
+	AppendVisualLogEntry(InObjectId, InTime, MoveTemp(Entry));
 }
 
 FVLogEntry& FVisualLoggerProvider::AddLogEntry()
@@ -116,7 +129,7 @@ void FVisualLoggerProvider::AddLogEntryChunk(const uint32 ID, const uint32 Chunk
 		FVisualLogEntry Entry;
 		Archive << Entry;
 		Entry.TimeStamp = LogEntry.RecordingWorldTime;
-		AppendVisualLogEntry(LogEntry.OwnerID, LogEntry.RecordingTime, Entry);
+		AppendVisualLogEntry(LogEntry.OwnerID, LogEntry.RecordingTime, MoveTemp(Entry));
 		LogEntries.RemoveAtSwap(Index);
 	}
 }
