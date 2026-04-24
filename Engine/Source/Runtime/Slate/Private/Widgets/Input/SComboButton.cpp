@@ -106,6 +106,18 @@ void SComboButton::Construct( const FArguments& InArgs )
 		]
 	);
 
+	// Repel tooltips from appearing on the button and menu content when opened...
+	EnableToolTipForceField(true);
+	SetToolTipForceFieldExpansion(TAttribute<TOptional<FSlateRect>>::CreateSPLambda(this, [this]()->TOptional<FSlateRect>
+		{
+			if (IsOpen() && MenuContent.IsValid())
+			{
+				return MenuContent->GetCachedGeometry().GetLayoutBoundingRect();	
+			}
+			
+			return {};
+		})
+	);
 	
 	// The menu that pops up when we press the button.
 	// We keep this content around, and then put it into a new window when we need to pop
