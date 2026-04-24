@@ -59,6 +59,13 @@ struct FPCGPreconfiguredInfo
 			PreconfiguredInfo.Reserve(EnumPtr->NumEnums());
 			for (int32 i = 0; i < EnumPtr->NumEnums(); ++i)
 			{
+#if WITH_EDITOR
+				if (EnumPtr->HasMetaData(TEXT("Hidden"), i))
+				{
+					continue;
+				}
+#endif // WITH_EDITOR
+
 				int64 Value = EnumPtr->GetValueByIndex(i);
 
 				if (Value != EnumPtr->GetMaxEnumValue() && !InValuesToSkip.Contains(EnumType(Value)))
