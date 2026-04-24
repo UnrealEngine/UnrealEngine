@@ -1741,6 +1741,11 @@ namespace UnrealBuildTool
 					}
 					else
 					{
+						if (Target.WindowsPlatform.bAllowRadLinker) // Suppress Warning(054): RADLINK: /SUBSYSTEM: overriding subystem "windows" with "windows"
+						{
+							Arguments.Add("/rad_ignore:54");
+						}
+
 						Arguments.Add("/SUBSYSTEM:WINDOWS");
 					}
 				}
