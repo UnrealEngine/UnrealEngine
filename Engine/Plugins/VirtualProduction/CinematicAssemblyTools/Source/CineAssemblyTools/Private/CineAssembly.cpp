@@ -569,7 +569,9 @@ void UCineAssembly::ConvertSubAssemblyTracks()
 					// Carry the semantic label from the section to the SubAssembly
 					NewSubAssembly->Label = SubAssemblySection->Label;
 
-					if (!Algo::ContainsBy(DefaultFolderNames, NewSubAssembly->PathRelativeToParent.Template, &FTemplateString::Template))
+					// Track non-empty relative paths as additional default folders
+					const FString& NewPath = NewSubAssembly->PathRelativeToParent.Template;
+					if (!NewPath.IsEmpty() && !Algo::ContainsBy(DefaultFolderNames, NewPath, &FTemplateString::Template))
 					{
 						DefaultFolderNames.Add(NewSubAssembly->PathRelativeToParent);
 					}
@@ -820,6 +822,22 @@ void UCineAssembly::SetLabel(FName InLabel)
 {
 	Modify();
 	Label = InLabel;
+}
+
+TArray<UCineAssembly*> UCineAssembly::GetSubAssemblies() const
+{
+	TArray<UCineAssembly*> Result;
+	Result.Reserve(SubAssemblies.Num());
+
+	for (const TObjectPtr<UMovieSceneSubSection>& SubSection : SubAssemblies)
+	{
+		if (UCineAssembly* SubAssembly = Cast<UCineAssembly>(SubSection ? SubSection->GetSequence() : nullptr))
+		{
+			Result.Add(SubAssembly);
+		}
+	}
+
+	return Result;
 }
 
 #if WITH_EDITOR

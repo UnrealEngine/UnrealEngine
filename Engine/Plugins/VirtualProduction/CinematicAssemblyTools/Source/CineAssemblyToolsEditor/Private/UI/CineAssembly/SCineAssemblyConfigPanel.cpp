@@ -95,6 +95,7 @@ void SCineAssemblyConfigPanel::Construct(const FArguments& InArgs, UCineAssembly
 										.Contexts({ NamingTokenContext.Get() })
 										.FilterArgs(FilterArgs)
 										.EvaluationFrequency(1.0f)
+										.ShowUnresolvedTokenWarning(true)
 										.OnValidateTokenizedText(this, &SCineAssemblyConfigPanel::ValidateAssemblyName)
 										.OnValidateResolvedText(this, &SCineAssemblyConfigPanel::ValidateAssemblyName)
 										.Text_Lambda([&Assembly = CineAssemblyToConfigure]() -> FText
@@ -239,7 +240,7 @@ TSharedRef<SWidget> SCineAssemblyConfigPanel::MakeDetailsWidget()
 
 bool SCineAssemblyConfigPanel::IsCustomRowVisible(FName RowName, FName ParentName)
 {
-	if (RowName == GET_MEMBER_NAME_CHECKED(UCineAssembly, SubAssemblyNames))
+	if (ParentName == TEXT("ManagedAssets"))
 	{
 		return false;
 	}
@@ -270,6 +271,7 @@ TSharedRef<SWidget> SCineAssemblyConfigPanel::MakeHierarchyWidget()
 {
 	TreeView = SNew(SCineAssemblyAssetTreeView, CineAssemblyToConfigure)
 		.IsReadOnly(true)
+		.SelectionMode(ESelectionMode::Single)
 		.DisplayHintText(true)
 		.ShouldEvaluateTokens(true);
 
