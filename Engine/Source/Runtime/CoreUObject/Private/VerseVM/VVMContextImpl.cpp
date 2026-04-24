@@ -905,14 +905,6 @@ void FContextImpl::StopComputationWatchdog()
 	}
 }
 
-FNativeFrame::~FNativeFrame()
-{
-	if (FSamplingProfiler* SamplingProfiler = GetSamplingProfiler())
-	{
-		SamplingProfiler->CachedNativeFrameCallstacks.Remove(this);
-	}
-}
-
 VPackage* FContextImpl::SetCurrentPackage(VPackage* Package)
 {
 #if WITH_EDITORONLY_DATA
