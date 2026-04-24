@@ -105,8 +105,6 @@ namespace uba
 
 	namespace
 	{
-		inline u64 AlignUp(u64 x, u64 a) { return (x + a - 1) & ~(a - 1); }
-
 		template<typename T>
 		inline void ReadLE(const u8* data, u64 offset, T& out)
 		{
