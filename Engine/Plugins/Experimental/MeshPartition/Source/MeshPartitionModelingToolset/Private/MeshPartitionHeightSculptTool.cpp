@@ -140,7 +140,23 @@ void UHeightSculptTool::UpdateBrushType(int32 BrushID)
 		// Our base class (the vertex sculpt tool) uses 0 for the default secondary brush id
 		: 0);
 
-	Super::UpdateBrushType(BrushID); 
+	Super::UpdateBrushType(BrushID);
+}
+
+bool UHeightSculptTool::ShowWorkPlane() const
+{
+	if (GizmoProperties && !GizmoProperties->bShowPlane)
+	{
+		return false;
+	}
+	if (PrimaryBrushOp
+		&& (PrimaryBrushOp->GetReferencePlaneType() == FMeshSculptBrushOp::EReferencePlaneType::WorkPlane
+			|| PrimaryBrushOp->GetStampAlignmentType() == FMeshSculptBrushOp::EStampAlignmentType::ReferencePlane
+			|| PrimaryBrushOp->GetStampAlignmentType() == FMeshSculptBrushOp::EStampAlignmentType::ReferenceSphere))
+	{
+		return true;
+	}
+	return Super::ShowWorkPlane();
 }
 } // namespace UE::MeshPartition
 
