@@ -339,6 +339,7 @@ struct FAccumulatedControlRigValues
 
 	UControlRig* FindControlRig(FAccumulatedControlEntryIndex Entry) const;
 	UControlRig* FindControlRig(UMovieSceneControlRigParameterTrack* Track) const;
+	UMovieSceneControlRigParameterTrack* FindControlRigTrack(UControlRig* Rig) const;
 	const FControlRigParameterBuffer* FindParameterBuffer(UMovieSceneControlRigParameterTrack* Track) const;
 
 	bool DoesEntryExistForTrack(UMovieSceneControlRigParameterTrack* Track);
