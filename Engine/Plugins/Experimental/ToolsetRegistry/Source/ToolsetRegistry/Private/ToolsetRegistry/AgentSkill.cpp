@@ -10,6 +10,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
+#include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
@@ -31,16 +32,40 @@ FAgentSkillDetails UAgentSkill::GetDetails() const
 	return SkillDetails;
 }
 
+UAgentSkillBestPractices::UAgentSkillBestPractices()
+{
+	Description = TEXT(
+		"Provides best practices for creating, updating, and reviewing skills in Unreal. "
+		"They should be applied whenever creating, updating, or reviewing skills in Unreal.");
+}
+
+FString UAgentSkillBestPractices::GeneratePrompt_Implementation(const FString& InitialInstructions) const
+{
+	return InitialInstructions + TEXT(
+		"- Skills should focus on providing essential info the LLM doesn't know and can't learn by using tools.\n"
+		"- Skills can include conceptual explanations or step by step instructions or a mix of both.\n"
+		"- Skills should be written like a brief to a colleague, not like a program written in natural language.\n"
+		"- Skills should generally avoid embedding details like property and tool names as they can change over time.\n"
+		"- Skills should be infrastructure-agnostic and avoid referencing orchestration, roles, model names, etc.\n"
+		"- Shorter skills are more context efficient, so remove information that isn't essential or evergreen.\n");
+}
+
 TMap<FString, FString> UAgentSkillToolset::ListSkills()
 {
 	TMap<FString, FString> Summaries;
-	TArray<UClass*> DerivedClasses = UToolsetLibrary::GetDerivedClasses(UAgentSkill::StaticClass());
-	for (const UClass* DerivedClass : DerivedClasses)
+	TArray<FSoftClassPath> DerivedClasses = UToolsetLibrary::GetDerivedClasses(UAgentSkill::StaticClass());
+	for (const auto& DerivedClass : DerivedClasses)
 	{
-		UAgentSkill* AgentSkill = Cast<UAgentSkill>(DerivedClass->GetDefaultObject());
+		UClass* AgentSkillClass = DerivedClass.TryLoadClass<UAgentSkill>();
+		if (!AgentSkillClass)
+		{
+			UE_LOGF(LogToolsetRegistry, Warning,
+				"Unable to load agent skill: %ls", *DerivedClass.ToString());
+		}
+		UAgentSkill* AgentSkill = Cast<UAgentSkill>(AgentSkillClass->GetDefaultObject());
 		if (AgentSkill && !AgentSkill->Description.IsEmpty())
 		{
-			Summaries.Add(DerivedClass->GetPathName(), AgentSkill->Description);
+			Summaries.Add(AgentSkillClass->GetPathName(), AgentSkill->Description);
 		}
 	}
 
