@@ -262,6 +262,7 @@ bool UAnimGenController::IsValid() const
 	return 
 		AutoEncoder &&
 		AutoEncoder->IsValid() &&
+		AutoEncoder->GetEncodingSize() == EncodedPoseMeans.Num() && 
 		ControlSchema.IsValid() &&
 		ControlSchema.IsElementValid(ControlSchemaElement) &&
 		ControlEncoderNetwork && ControlEncoderNetwork->GetUpdateNumber() > 0 &&

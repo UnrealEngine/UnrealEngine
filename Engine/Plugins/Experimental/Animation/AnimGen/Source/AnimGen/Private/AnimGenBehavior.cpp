@@ -25,11 +25,13 @@ FAnimGenControlSchemaElement UAnimGenBehavior::SpecifyControl_Implementation(FAn
 
 void UAnimGenBehavior::DrawDebugControl_Implementation(
 	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
 	const FAnimGenControlObject& InControlObject,
 	const FAnimGenControlObjectElement InControlObjectElement,
 	const FAnimDatabasePoseState& InPoseState,
 	const UAnimDatabase* InDatabase,
 	const UAnimGenAutoEncoder* InAutoEncoder,
+	const int32 CharacterIdx,
 	const int32 SequenceIdx,
 	const float SequenceTime,
 	const int32 RangeStart,
@@ -72,11 +74,13 @@ void UAnimGenBehavior_TrajectoryFollow::MakeControlSets_Implementation(TArray<FA
 
 void UAnimGenBehavior_TrajectoryFollow::DrawDebugControl_Implementation(
 	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
 	const FAnimGenControlObject& InControlObject,
 	const FAnimGenControlObjectElement InControlObjectElement,
 	const FAnimDatabasePoseState& InPoseState,
 	const UAnimDatabase* InDatabase,
 	const UAnimGenAutoEncoder* InAutoEncoder,
+	const int32 CharacterIdx,
 	const int32 SequenceIdx,
 	const float SequenceTime,
 	const int32 RangeStart,
@@ -116,11 +120,13 @@ void UAnimGenBehavior_VelocityFollow::MakeControlSets_Implementation(TArray<FAni
 
 void UAnimGenBehavior_VelocityFollow::DrawDebugControl_Implementation(
 	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
 	const FAnimGenControlObject& InControlObject,
 	const FAnimGenControlObjectElement InControlObjectElement,
 	const FAnimDatabasePoseState& InPoseState,
 	const UAnimDatabase* InDatabase,
 	const UAnimGenAutoEncoder* InAutoEncoder,
+	const int32 CharacterIdx,
 	const int32 SequenceIdx,
 	const float SequenceTime,
 	const int32 RangeStart,
@@ -178,11 +184,13 @@ void UAnimGenBehavior_MoveToTarget::MakeControlSets_Implementation(TArray<FAnimG
 
 void UAnimGenBehavior_MoveToTarget::DrawDebugControl_Implementation(
 	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
 	const FAnimGenControlObject& InControlObject,
 	const FAnimGenControlObjectElement InControlObjectElement,
 	const FAnimDatabasePoseState& InPoseState,
 	const UAnimDatabase* InDatabase,
 	const UAnimGenAutoEncoder* InAutoEncoder,
+	const int32 CharacterIdx,
 	const int32 SequenceIdx,
 	const float SequenceTime,
 	const int32 RangeStart,
@@ -281,11 +289,13 @@ void UAnimGenBehavior_TrajectoryInteraction::MakeControlSets_Implementation(TArr
 
 void UAnimGenBehavior_TrajectoryInteraction::DrawDebugControl_Implementation(
 	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
 	const FAnimGenControlObject& InControlObject,
 	const FAnimGenControlObjectElement InControlObjectElement,
 	const FAnimDatabasePoseState& InPoseState,
 	const UAnimDatabase* InDatabase,
 	const UAnimGenAutoEncoder* InAutoEncoder,
+	const int32 CharacterIdx,
 	const int32 SequenceIdx,
 	const float SequenceTime,
 	const int32 RangeStart,
@@ -386,11 +396,13 @@ void UAnimGenBehavior_Tagged::MakeControlSets_Implementation(TArray<FAnimGenCont
 
 void UAnimGenBehavior_Tagged::DrawDebugControl_Implementation(
 	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
 	const FAnimGenControlObject& InControlObject,
 	const FAnimGenControlObjectElement InControlObjectElement,
 	const FAnimDatabasePoseState& InPoseState,
 	const UAnimDatabase* InDatabase,
 	const UAnimGenAutoEncoder* InAutoEncoder,
+	const int32 CharacterIdx,
 	const int32 SequenceIdx,
 	const float SequenceTime,
 	const int32 RangeStart,
@@ -415,11 +427,13 @@ void UAnimGenBehavior_Tagged::DrawDebugControl_Implementation(
 	{
 		Behavior->DrawDebugControl(
 			Drawer,
+			CanvasDrawer,
 			InControlObject,
 			BehaviorControl,
 			InPoseState,
 			InDatabase,
 			InAutoEncoder,
+			CharacterIdx,
 			SequenceIdx,
 			SequenceTime,
 			RangeStart,
@@ -454,11 +468,13 @@ void UAnimGenBehavior_Optional::MakeControlSets_Implementation(TArray<FAnimGenCo
 
 void UAnimGenBehavior_Optional::DrawDebugControl_Implementation(
 	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
 	const FAnimGenControlObject& InControlObject,
 	const FAnimGenControlObjectElement InControlObjectElement,
 	const FAnimDatabasePoseState& InPoseState,
 	const UAnimDatabase* InDatabase,
 	const UAnimGenAutoEncoder* InAutoEncoder,
+	const int32 CharacterIdx,
 	const int32 SequenceIdx,
 	const float SequenceTime,
 	const int32 RangeStart,
@@ -473,11 +489,13 @@ void UAnimGenBehavior_Optional::DrawDebugControl_Implementation(
 	{
 		Behavior->DrawDebugControl(
 			Drawer,
+			CanvasDrawer,
 			InControlObject,
 			SubControl,
 			InPoseState,
 			InDatabase,
 			InAutoEncoder,
+			CharacterIdx,
 			SequenceIdx,
 			SequenceTime,
 			RangeStart,
@@ -512,11 +530,13 @@ void UAnimGenBehavior_Encoded::MakeControlSets_Implementation(TArray<FAnimGenCon
 
 void UAnimGenBehavior_Encoded::DrawDebugControl_Implementation(
 	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
 	const FAnimGenControlObject& InControlObject,
 	const FAnimGenControlObjectElement InControlObjectElement,
 	const FAnimDatabasePoseState& InPoseState,
 	const UAnimDatabase* InDatabase,
 	const UAnimGenAutoEncoder* InAutoEncoder,
+	const int32 CharacterIdx,
 	const int32 SequenceIdx,
 	const float SequenceTime,
 	const int32 RangeStart,
@@ -530,11 +550,13 @@ void UAnimGenBehavior_Encoded::DrawDebugControl_Implementation(
 	{
 		Behavior->DrawDebugControl(
 			Drawer,
+			CanvasDrawer,
 			InControlObject,
 			SubControl,
 			InPoseState,
 			InDatabase,
 			InAutoEncoder,
+			CharacterIdx,
 			SequenceIdx,
 			SequenceTime,
 			RangeStart,
@@ -586,11 +608,13 @@ void UAnimGenBehavior_Multi::MakeControlSets_Implementation(TArray<FAnimGenContr
 
 void UAnimGenBehavior_Multi::DrawDebugControl_Implementation(
 	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
 	const FAnimGenControlObject& InControlObject,
 	const FAnimGenControlObjectElement InControlObjectElement,
 	const FAnimDatabasePoseState& InPoseState,
 	const UAnimDatabase* InDatabase,
 	const UAnimGenAutoEncoder* InAutoEncoder,
+	const int32 CharacterIdx,
 	const int32 SequenceIdx,
 	const float SequenceTime,
 	const int32 RangeStart,
@@ -622,11 +646,13 @@ void UAnimGenBehavior_Multi::DrawDebugControl_Implementation(
 		{
 			Behaviors[BehaviorIdx].Behavior->DrawDebugControl(
 				Drawer, 
+				CanvasDrawer,
 				InControlObject, 
 				BehaviorElement,
 				InPoseState, 
 				InDatabase, 
 				InAutoEncoder, 
+				CharacterIdx,
 				SequenceIdx, 
 				SequenceTime, 
 				RangeStart, 

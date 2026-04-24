@@ -1945,6 +1945,28 @@ public:
 		const float SmoothingAmount = 3.0f);
 
 	/**
+	 * Computes a frame ranges object representing the contact down times for the given joint.
+	 *
+	 * @param Database							Database to use
+	 * @param FrameRanges						Ranges in the database to use
+	 * @param BoneName							Name of the bone to compute the contact state for
+	 * @param HeightThreshold					Maximum height (in cm) for which the bone can be considered in contact
+	 * @param VelocityThreshold					Maximum velocity (in cm/s) for which the bone can be considered in contact
+	 * @param bFilterCurve						If to apply the majority vote filter to the curve
+	 * @param MajorityVoteFilterWidth			Filter width (in frames) for the majority vote filter used to remove very short contact transitions.
+	 *											contact periods (or non-contact periods) less than half this duration will be removed.
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
+	static UE_API FAnimDatabaseFrameRanges FrameAttributeContactRanges(
+		const UAnimDatabase* Database,
+		const FAnimDatabaseFrameRanges& FrameRanges,
+		const FName BoneName = TEXT("ball_l"),
+		const float HeightThreshold = 20.0f,
+		const float VelocityThreshold = 25.0f,
+		const bool bFilterCurve = true,
+		const int32 MajorityVoteFilterWidth = 5);
+
+	/**
 	 * Computes a frames object representing the contact down times for the given joint.
 	 *
 	 * @param Database							Database to use

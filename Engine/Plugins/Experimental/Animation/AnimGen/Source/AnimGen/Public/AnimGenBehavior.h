@@ -42,11 +42,13 @@ public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "AnimGen", meta = (ForceAsFunction))
 	UE_API void DrawDebugControl(
 		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
 		const FAnimGenControlObject& InControlObject,
 		const FAnimGenControlObjectElement InControlObjectElement,
 		const FAnimDatabasePoseState& InPoseState,
 		const UAnimDatabase* InDatabase,
 		const UAnimGenAutoEncoder* InAutoEncoder,
+		const int32 CharacterIdx,
 		const int32 SequenceIdx,
 		const float SequenceTime,
 		const int32 RangeStart,
@@ -118,11 +120,13 @@ public:
 
 	UE_API virtual void DrawDebugControl_Implementation(
 		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
 		const FAnimGenControlObject& InControlObject,
 		const FAnimGenControlObjectElement InControlObjectElement,
 		const FAnimDatabasePoseState& InPoseState,
 		const UAnimDatabase* InDatabase,
 		const UAnimGenAutoEncoder* InAutoEncoder,
+		const int32 CharacterIdx,
 		const int32 SequenceIdx,
 		const float SequenceTime,
 		const int32 RangeStart,
@@ -148,11 +152,13 @@ public:
 
 	UE_API virtual void DrawDebugControl_Implementation(
 		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
 		const FAnimGenControlObject& InControlObject,
 		const FAnimGenControlObjectElement InControlObjectElement,
 		const FAnimDatabasePoseState& InPoseState,
 		const UAnimDatabase* InDatabase,
 		const UAnimGenAutoEncoder* InAutoEncoder,
+		const int32 CharacterIdx,
 		const int32 SequenceIdx,
 		const float SequenceTime,
 		const int32 RangeStart,
@@ -178,11 +184,13 @@ public:
 
 	UE_API virtual void DrawDebugControl_Implementation(
 		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
 		const FAnimGenControlObject& InControlObject,
 		const FAnimGenControlObjectElement InControlObjectElement,
 		const FAnimDatabasePoseState& InPoseState,
 		const UAnimDatabase* InDatabase,
 		const UAnimGenAutoEncoder* InAutoEncoder,
+		const int32 CharacterIdx,
 		const int32 SequenceIdx,
 		const float SequenceTime,
 		const int32 RangeStart,
@@ -253,11 +261,13 @@ public:
 
 	UE_API virtual void DrawDebugControl_Implementation(
 		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
 		const FAnimGenControlObject& InControlObject,
 		const FAnimGenControlObjectElement InControlObjectElement,
 		const FAnimDatabasePoseState& InPoseState,
 		const UAnimDatabase* InDatabase,
 		const UAnimGenAutoEncoder* InAutoEncoder,
+		const int32 CharacterIdx,
 		const int32 SequenceIdx,
 		const float SequenceTime,
 		const int32 RangeStart,
@@ -301,11 +311,13 @@ public:
 
 	UE_API virtual void DrawDebugControl_Implementation(
 		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
 		const FAnimGenControlObject& InControlObject,
 		const FAnimGenControlObjectElement InControlObjectElement,
 		const FAnimDatabasePoseState& InPoseState,
 		const UAnimDatabase* InDatabase,
 		const UAnimGenAutoEncoder* InAutoEncoder,
+		const int32 CharacterIdx,
 		const int32 SequenceIdx,
 		const float SequenceTime,
 		const int32 RangeStart,
@@ -345,11 +357,13 @@ public:
 
 	UE_API virtual void DrawDebugControl_Implementation(
 		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
 		const FAnimGenControlObject& InControlObject,
 		const FAnimGenControlObjectElement InControlObjectElement,
 		const FAnimDatabasePoseState& InPoseState,
 		const UAnimDatabase* InDatabase,
 		const UAnimGenAutoEncoder* InAutoEncoder,
+		const int32 CharacterIdx,
 		const int32 SequenceIdx,
 		const float SequenceTime,
 		const int32 RangeStart,
@@ -397,11 +411,13 @@ public:
 
 	UE_API virtual void DrawDebugControl_Implementation(
 		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
 		const FAnimGenControlObject& InControlObject,
 		const FAnimGenControlObjectElement InControlObjectElement,
 		const FAnimDatabasePoseState& InPoseState,
 		const UAnimDatabase* InDatabase,
 		const UAnimGenAutoEncoder* InAutoEncoder,
+		const int32 CharacterIdx,
 		const int32 SequenceIdx,
 		const float SequenceTime,
 		const int32 RangeStart,
@@ -458,11 +474,13 @@ public:
 
 	UE_API virtual void DrawDebugControl_Implementation(
 		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
 		const FAnimGenControlObject& InControlObject,
 		const FAnimGenControlObjectElement InControlObjectElement,
 		const FAnimDatabasePoseState& InPoseState,
 		const UAnimDatabase* InDatabase,
 		const UAnimGenAutoEncoder* InAutoEncoder,
+		const int32 CharacterIdx,
 		const int32 SequenceIdx,
 		const float SequenceTime,
 		const int32 RangeStart,
