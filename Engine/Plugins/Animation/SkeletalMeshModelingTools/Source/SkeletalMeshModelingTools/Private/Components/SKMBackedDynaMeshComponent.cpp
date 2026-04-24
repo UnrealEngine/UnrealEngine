@@ -10,7 +10,6 @@
 #include "ModelingToolTargetEditorOnlyUtil.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkeletonModifier.h"
-#include "ScopedTransaction.h"
 #include "SkeletalMeshTypes.h"
 #include "Misc/ITransaction.h"
 #include "Editor.h"
@@ -237,17 +236,17 @@ EMeshLODIdentifier USkeletalMeshBackedDynamicMeshComponent::GetLOD() const
 	return LOD;
 }
 
-void USkeletalMeshBackedDynamicMeshComponent::CommitToSkeletalMesh()
+bool USkeletalMeshBackedDynamicMeshComponent::CommitToSkeletalMesh()
 {
 	if (GetChangeCount() == 0)
 	{
-		return;
+		return false;
 	}
 
 	// If we are expecting a asset change, it means a commit is already in progress
 	if (bExpectAssetChange)
 	{
-		return;
+		return false;
 	}
 
 	bExpectAssetChange = true;
@@ -259,8 +258,6 @@ void USkeletalMeshBackedDynamicMeshComponent::CommitToSkeletalMesh()
 
 		TArray<FName> OldEngineGeneratedMorphTargets;
 		USkeletalMeshEditorSubsystem::GetMorphTargetsGeneratedByEngine(SkeletalMesh, OldEngineGeneratedMorphTargets);
-	
-		FScopedTransaction Transaction(LOCTEXT("ApplyChangesToAsset","Apply Changes To Skeletal Mesh"));
 
 		if (GetSkeletonChangeTracker().GetChangeCount() != 0)
 		{
@@ -355,7 +352,7 @@ void USkeletalMeshBackedDynamicMeshComponent::CommitToSkeletalMesh()
 		
 	} // FScopedSkeletalMeshPostEditChange exits, Skeletal Mesh build triggered
 	
-
+	return true;
 }
 
 void USkeletalMeshBackedDynamicMeshComponent::DiscardChanges()
