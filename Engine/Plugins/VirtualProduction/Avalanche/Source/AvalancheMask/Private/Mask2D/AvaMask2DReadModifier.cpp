@@ -269,6 +269,7 @@ bool UAvaMask2DReadModifier::ApplyRead(TNotNull<UObject*> InMaterialContainer, T
 		}
 		, /*Options*/{});
 
+	UE::ActorModifierCore::FRenderStateDirtyReasonScope Scope(UE::ActorModifierCore::ERenderStateDirtyReason::Material);
 	for (TObjectKey<UPrimitiveComponent> DirtiedComponentKey : DirtiedComponentKeys)
 	{
 		if (UPrimitiveComponent* DirtiedComponent = DirtiedComponentKey.ResolveObjectPtr())
