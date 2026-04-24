@@ -226,11 +226,9 @@ bool UEditorInteractiveGizmoManager::DestroyEditorGizmo(UInteractiveGizmo* Gizmo
 
 	OnGizmosParametersChangedDelegate().RemoveAll(Gizmo);
 	
-	InputRouter->ForceTerminateSource(Gizmo);
+	InputRouter->DeregisterSource(Gizmo);
 
 	Gizmo->Shutdown();
-
-	InputRouter->DeregisterSource(Gizmo);
 
 	ActiveEditorGizmos.RemoveAll(Pred);
 
