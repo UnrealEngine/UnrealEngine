@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DeveloperSettings.h"
 #include "DNACommon.h"
+#include "RigLogic.h"
 #include "DNAImportSettings.generated.h"
 
 /**
@@ -34,4 +35,16 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, config, Category="Import Defaults")
 	FDNAConfig DefaultDNAConfig;
+
+	/**
+	 * Default RigLogic configuration applied to every newly imported DNA asset.
+	 * Controls the per-platform calculation backend (Scalar, SSE, AVX, NEON),
+	 * floating point precision, multi-threaded ML compute, and which rig systems
+	 * are loaded (joints, blend shapes, animated maps, etc.).
+	 *
+	 * Reimporting existing assets will preserve their current RigLogic settings.
+	 * Only affects new imports going forward.
+	 */
+	UPROPERTY(EditAnywhere, config, Category="Import Defaults")
+	FRigLogicConfiguration DefaultRigLogicConfiguration;
 };

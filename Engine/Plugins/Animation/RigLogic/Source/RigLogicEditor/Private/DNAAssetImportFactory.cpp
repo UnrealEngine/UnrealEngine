@@ -100,6 +100,11 @@ UObject* UDNAAssetImportFactory::FactoryCreateFile(UClass* InClass, UObject* InP
 
 	UDNA* DNAAsset = NewObject<UDNA>(InParent, InClass, InName, InFlags | RF_Public | RF_Standalone | RF_Transactional);
 
+	// Seed RigLogicConfiguration from project default settings so per-platform calculation type,
+	// floating point type, etc. are pre-filled on new assets (same pattern as DefaultDNAConfig above).
+	// Must be set before Init() since InitializeRigRuntimeContext() reads RigLogicConfiguration directly.
+	DNAAsset->RigLogicConfiguration = GetDefault<UDNAImportSettings>()->DefaultRigLogicConfiguration;
+
 	if (DNAAsset->Init(*Filename, DNAConfig))
 	{
 		if (!DNAAsset->AssetImportData)
