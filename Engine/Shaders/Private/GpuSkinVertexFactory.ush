@@ -610,7 +610,7 @@ float3 SkinPreviousPosition( FVertexFactoryInput Input, FVertexFactoryIntermedia
 	if (GPUSkinVF.BoneUpdatedFrameNumber == ~0u || (ResolvedView.FrameCounter == GPUSkinVF.BoneUpdatedFrameNumber && ResolvedView.WorldIsPaused == 0))
 	{
 #if defined(IS_VELOCITY_SHADER) && STEREO_MOTION_VECTORS
-		FBoneMatrix PrevBlendMatrix = CalcPreviousBoneMatrix(Input);
+		FBoneMatrix PrevBlendMatrix = CalcPreviousBoneMatrix(Input, Intermediates.SceneData.InstanceData);
 		if (IsSmoothRotation(PrevBlendMatrix._11_21_31, PrevBlendMatrix._12_22_32, BlendMatrix._11_21_31, BlendMatrix._12_22_32))
 			BlendMatrix = PrevBlendMatrix;
 #else
