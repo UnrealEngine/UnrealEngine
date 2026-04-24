@@ -454,6 +454,7 @@ const JobStepTestsSelectionModal: React.FC<{ jobId: string, stepId: string }> = 
 }
 
 export const TestAutomationView: React.FC = () => {
+   const navigate = useNavigate();
 
     const [searchParams, setSearchParams] = useSearchParams();
     const [initialized, setInitialized] = useState(false);
@@ -481,6 +482,8 @@ export const TestAutomationView: React.FC = () => {
     }, [handler.stream]);
 
     const { hordeClasses, modeColors } = getHordeStyling();
+
+    const testAutomationHubDocs = "/docs/Config/TestAutomationHub.md";
 
     return <Stack className={hordeClasses.horde} key="key_test_automation_hub">
                 <TopNav />
@@ -510,6 +513,17 @@ export const TestAutomationView: React.FC = () => {
                             <Stack style={{ width: 'calc(100vw - 350px)', height: 'calc(100vh - 162px)', overflow: 'auto' }} grow>
                                 <TestAutomationPanel/>
                             </Stack>
+                        </Stack>
+                    }
+                    {initialized && handler.loaded && !testDataId && !testId && !handler.availableStreams.length &&
+                        <Stack horizontal style={{ width: 1440, paddingTop: 30 }} tokens={{ childrenGap: 6 }} horizontalAlign="center">
+                            <Text variant="mediumPlus">No test metadata found, for more information please see</Text>
+                            <a href={testAutomationHubDocs} style={{ fontSize: "18px", "cursor": "pointer" }}
+                                onClick={(ev) => {
+                                    ev.preventDefault();
+                                    ev.stopPropagation();
+                                    navigate(testAutomationHubDocs);
+                                }}> test automation hub documentation.</a>
                         </Stack>
                     }
                 </Stack>
