@@ -1559,6 +1559,27 @@ void UMeshVertexAttributePaintToolBase::UpdateROI(const FSculptBrushStamp& Brush
 	SyncWeightBufferWithMesh();
 }
 
+void UMeshVertexAttributePaintToolBase::ExpandROIToBorderVertices()
+{
+	if (const FDynamicMesh3* Mesh = GetSculptMesh())
+	{
+		const int32 OriginalROICount = VertexROI.Num();
+		TSet<int32> ROISet(VertexROI);
+		for (int32 i = 0; i < OriginalROICount; ++i)
+		{
+			for (const int32 NeighborIdx : Mesh->VtxVerticesItr(VertexROI[i]))
+			{
+				if (!ROISet.Contains(NeighborIdx))
+				{
+					ROISet.Add(NeighborIdx);
+					VertexROI.Add(NeighborIdx);
+					ROIWeightValueBuffer.Add((double)VertexData.GetValue(NeighborIdx));
+				}
+			}
+		}
+	}
+}
+
 bool UMeshVertexAttributePaintToolBase::UpdateStampPosition(const FRay& WorldRay)
 {
 	CalculateBrushRadius();
@@ -1627,6 +1648,13 @@ bool UMeshVertexAttributePaintToolBase::ApplyStamp(const FSculptBrushStamp& InSt
 	WeightBrushOp->bApplyRadiusLimit = IsInBrushMode();
 
 	FDynamicMesh3* Mesh = GetSculptMesh();
+
+	// expand ROI to include one-ring border vertices for smooth ops
+	if (WeightBrushOp->WantsBorderVerticesExpanded())
+	{
+		ExpandROIToBorderVertices();
+	}
+
 	WeightBrushOp->ApplyStampByVertices(Mesh, InStamp, VertexROI, ROIWeightValueBuffer);
 
 	bool bUpdated = SyncMeshWithWeightBuffer();
@@ -1907,6 +1935,11 @@ void UMeshVertexAttributePaintToolBase::ApplyValueToSelection(EMeshVertexAttribu
 	{
 		ROIWeightValueBuffer.SetNum(VertexROI.Num(), EAllowShrinking::No);
 		SyncWeightBufferWithMesh();
+
+		if (Operation == EMeshVertexAttributePaintToolEditOperation::Relax)
+		{
+			ExpandROIToBorderVertices();
+		}
 
 		FMeshVertexAttributePaintToolPaintBrushOp::ApplyToVerticesStatic(
 			Mesh, VertexROI, ROIWeightValueBuffer, 
