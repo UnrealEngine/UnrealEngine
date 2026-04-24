@@ -1674,7 +1674,6 @@ void UMeshTerrainMode::ShutdownGeometrySelection()
 	if (SelectionInteraction != nullptr)
 	{
 		SelectionInteraction->Shutdown();
-		GetInteractiveToolsContext()->InputRouter->ForceTerminateSource(SelectionInteraction);
 		GetInteractiveToolsContext()->InputRouter->DeregisterSource(SelectionInteraction);
 		SelectionInteraction = nullptr;
 	}

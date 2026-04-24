@@ -143,11 +143,9 @@ bool UInteractiveGizmoManager::DestroyGizmo(UInteractiveGizmo* Gizmo)
 		return false;
 	}
 
-	InputRouter->ForceTerminateSource(Gizmo);
+	InputRouter->DeregisterSource(Gizmo);
 
 	Gizmo->Shutdown();
-
-	InputRouter->DeregisterSource(Gizmo);
 
 	ActiveGizmos.RemoveAll(Pred);
 

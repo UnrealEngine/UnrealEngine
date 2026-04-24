@@ -53,6 +53,8 @@ void UInputRouter::RegisterSource(IInputBehaviorSource* Source)
 
 void UInputRouter::DeregisterSource(IInputBehaviorSource* Source)
 {
+	ForceTerminateSource(Source);
+
 	ActiveInputBehaviors->RemoveBySource(Source);
 }
 
