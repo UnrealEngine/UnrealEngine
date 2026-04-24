@@ -77,6 +77,10 @@ FMetaHumanCharacterViewportClient::FMetaHumanCharacterViewportClient(
 	ViewFOV = UE::MetaHuman::ViewportDefaults::DefaultFOV;
 	FOVAngle = ViewFOV;
 
+	// Enable drawing of viewport axis
+	bDrawAxes = true;
+	bDrawAxesGame = true;
+
 	if (Settings->IsValidRenderingQualityProfileIndex(InCharacter.Get()->ViewportSettings.RenderingQualityProfileIndex))
 	{
 		UpdateRenderingQuality(InCharacter.Get()->ViewportSettings.RenderingQualityProfileIndex);
@@ -599,16 +603,16 @@ void FMetaHumanCharacterViewportClient::DrawInfos(FCanvas* InCanvas, const FText
 
 void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InCanvas)
 {
-	FEditorViewportClient::Draw(InViewport, InCanvas);
-
-	const FRotator ViewRot = GetViewRotation();
-
-	DrawAxes(InViewport, InCanvas, &ViewRot, EAxisList::XYZ );
-
 	const UMetaHumanCharacter* Character = WeakCharacter.Get();
 	const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	const bool bShowViewportOverlays = IsValid(Character) && Character->ViewportSettings.bShowViewportOverlays;
 
-	if (InCanvas && Character && Subsystem && Character->ViewportSettings.bShowViewportOverlays)
+	// Gate the axes indicator on the same overlay toggle as the rest of the HUD.
+	bDrawAxesGame = bShowViewportOverlays;
+
+	FEditorViewportClient::Draw(InViewport, InCanvas);
+
+	if (InCanvas && Character && Subsystem && bShowViewportOverlays)
 	{
 		{
 			TArray<TPair<FText, FText>> StatusInfos;
