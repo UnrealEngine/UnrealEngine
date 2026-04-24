@@ -7,6 +7,10 @@
 #include "UbaDirectoryTable.h"
 #include "UbaTimer.h"
 
+#if PLATFORM_MAC
+#include <locale.h>
+#endif
+
 namespace uba
 {
 	constexpr u32 TrackInputsMemCapacity = 512 * 1024;

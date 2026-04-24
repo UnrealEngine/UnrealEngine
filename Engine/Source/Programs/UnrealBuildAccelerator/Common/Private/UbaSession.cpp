@@ -1103,7 +1103,11 @@ namespace uba
 				{
 					++loaderPathCount;
 					StringBuffer<> absolutePath;
-					absolutePath.Append(applicationPath).Append(loaderPath).EnsureEndsWithSlash().Append(library);
+					if (loaderPath[0] == '/')
+						absolutePath.Append(loaderPath);
+					else
+						absolutePath.Append(applicationPath).Append(loaderPath);
+					absolutePath.EnsureEndsWithSlash().Append(library);
 					FixPath(absolutePath.data, nullptr, 0, temp3.Clear());
 					attr = GetFileAttributesW(temp3.data);
 					if (attr == INVALID_FILE_ATTRIBUTES)
@@ -3098,24 +3102,28 @@ namespace uba
 			overlay.createdDirectories.insert(dirPath);
 		lock.Leave();
 
-		out.directoryTableSize = GetDirectoryTableSize(&overlay);
+		auto g = MakeGuard([&]() { out.directoryTableSize = GetDirectoryTableSize(&overlay); });
 
-		// TODO: Remove
+		// TODO: Remove all code below
 		// For now we create directories directly and add them to the real directory table.
 		// This is wrong but since we write output files directly in right position locally we have to do this.
 		// Needed for UBT compress mode
-		if (!m_runningRemote)
-		{
-			if (uba::CreateDirectoryW(msg.name.data) || GetLastError() == ERROR_ALREADY_EXISTS)
-			{
-				StringKey dirKey;
-				const tchar* lastSlash;
-				StringBuffer<> dirName;
-				GetDirKey(dirKey, dirName, lastSlash, msg.name);
-				RegisterCreateFileForWrite(msg.nameKey, msg.name, 0, 0, DefaultDirAttributes(), true, true);
-				WriteDirectoryEntries(dirKey, dirName);
-			}
-		}
+
+		if (m_runningRemote)
+			return true;
+		auto& rules = *msg.process.m_startInfo.rules;
+		if (!uba::CreateDirectoryW(msg.name.data) && GetLastError() != ERROR_ALREADY_EXISTS)
+			return true;
+		if (msg.name.StartsWith(m_tempPath) && !rules.KeepTempOutputFile(msg.name))
+			return true;
+		if (rules.IsThrowAway(msg.name, true))
+			return true;
+		StringKey dirKey;
+		const tchar* lastSlash;
+		StringBuffer<> dirName;
+		GetDirKey(dirKey, dirName, lastSlash, msg.name);
+		RegisterCreateFileForWrite(msg.nameKey, msg.name, 0, 0, DefaultDirAttributes(), true, true);
+		WriteDirectoryEntries(dirKey, dirName);
 		return true;
 	}
 
