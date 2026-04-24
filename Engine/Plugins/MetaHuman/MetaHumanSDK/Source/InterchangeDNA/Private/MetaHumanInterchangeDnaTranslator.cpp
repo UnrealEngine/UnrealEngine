@@ -21,6 +21,7 @@
 #include "Logging/StructuredLog.h"
 
 #include <dna/Configuration.h>
+#include <dna/Reader.h>
 #include <tdm/TDM.h>
 
 DEFINE_LOG_CATEGORY(InterchangeDNATranslator);
@@ -155,14 +156,17 @@ struct AdaptiveJointTransformer : NeutralJointTransformer
 	{
 		const int32 ParentIndex = DNAReader->GetJointParentIndex(JointIndex);
 		const bool bIsRootNode = JointIndex == ParentIndex;
-	
+
 		FTransform LocalTransform = FTransform::Identity;
 		const FVector JointTranslation = DNAReader->GetNeutralJointTranslation(JointIndex);
 		const FVector JointRotation = DNAReader->GetNeutralJointRotation(JointIndex);
-		const ERotationUnit RotationUnit = DNAReader->GetRotationUnit();
-		const auto Angle2Deg = [RotationUnit](float Value) { return (RotationUnit == ERotationUnit::Degrees) ? tdm::fdeg(Value).value : tdm::fdeg(tdm::frad(Value)).value; };
-		const FQuat Rotation = FQuat::MakeFromEuler({Angle2Deg(JointRotation.X), Angle2Deg(JointRotation.Y), Angle2Deg(JointRotation.Z)});
-		LocalTransform.SetRotation(Rotation);
+		const dna::Reader* LLDNAReader = DNAReader->Unwrap();
+		const dna::RotationUnit RotationUnit = LLDNAReader->getRotationUnit();
+		const dna::RotationSequence RotationSequence = LLDNAReader->getRotationSequence();
+		const dna::RotationSign RotationSign = LLDNAReader->getRotationSign();
+		const auto Angle2Rad = [RotationUnit](float Value) { return (RotationUnit == dna::RotationUnit::degrees) ? tdm::frad(tdm::fdeg(Value)) : tdm::frad(Value); };
+		const tdm::fquat Rotation(tdm::frad3(Angle2Rad(JointRotation.X), Angle2Rad(JointRotation.Y), Angle2Rad(JointRotation.Z)), RotationSequence, RotationSign);
+		LocalTransform.SetRotation(FQuat(Rotation.x, Rotation.y, Rotation.z, Rotation.w));
 		LocalTransform.SetTranslation(JointTranslation);
 		if (bIsRootNode)
 		{
@@ -225,19 +229,27 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 
 	TUniquePtr<NeutralJointTransformer> JointTransformer;
 	UDNAConfigHolder* DNAConfigHolder = Cast<UDNAConfigHolder>(GetSourceData()->GetContextObjectByTag(TEXT("DNAConfig")));
+	if (DNAConfigHolder == nullptr)
+	{
+		UE_LOGFMT(InterchangeDNATranslator, Error, "DNAConfigHolder was not set on SourceData before invoking MetaHuman DNA translator.");
+		return false;
+	}
+
+	FDNAConfig DstDNAConfig = DNAConfigHolder->Config;
 	TArray<uint8> DNADataAsBuffer;
 	if (FFileHelper::LoadFileToArray(DNADataAsBuffer, *FilePath))
 	{
-		if (DNAConfigHolder)
+		const FDNAConfig LegacyDNAConfig = FDNAConfig::Legacy();
+		if (DstDNAConfig.CoordinateSystem == LegacyDNAConfig.CoordinateSystem &&
+			DstDNAConfig.RotationSequence == LegacyDNAConfig.RotationSequence &&
+			DstDNAConfig.RotationSign == LegacyDNAConfig.RotationSign)
 		{
 			DNAReader = ReadDNAFromBuffer(&DNADataAsBuffer);
 			JointTransformer = MakeUnique<LegacyJointTransformer>();
 		}
 		else
 		{
-			FDNAConfig DNAConfig;
-			DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
-			DNAReader = LoadDNAFromBuffer(&DNADataAsBuffer, DNAConfig);
+			DNAReader = LoadDNAFromBuffer(&DNADataAsBuffer, DstDNAConfig);
 			JointTransformer = MakeUnique<AdaptiveJointTransformer>();
 		}
 	}
@@ -436,7 +448,7 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 	FString JointRoot = MeshNodeUid;
 	if (JointCount > 0 && UE::MetaHuman::DNAMissingJoints.Num() > 0 && DNAReader->GetJointName(0) != UE::MetaHuman::DNAMissingJoints[0])
 	{
-		JointRoot = AddDNAMissingJoints(NodeContainer, MeshNodeUid, CombinedMissingJointTransform);
+		JointRoot = AddDNAMissingJoints(NodeContainer, MeshNodeUid, CombinedMissingJointTransform, DstDNAConfig);
 	}
 	const FTransform AbsoluteSpine3Inverse = CombinedMissingJointTransform.Inverse();
 
@@ -497,7 +509,7 @@ FString UMetaHumanInterchangeDnaTranslator::GetJointHierarchyName(TSharedPtr<IDN
 	return UniqueID;
 }
 
-FString UMetaHumanInterchangeDnaTranslator::AddDNAMissingJoints(UInterchangeBaseNodeContainer& NodeContainer, const FString& InLastNodeId, FTransform& OutCombinedTransform) const
+FString UMetaHumanInterchangeDnaTranslator::AddDNAMissingJoints(UInterchangeBaseNodeContainer& NodeContainer, const FString& InLastNodeId, FTransform& OutCombinedTransform, const FDNAConfig& DNAConfig) const
 {
 	FString Hierarchy = "";
 	FString LastNodeId = InLastNodeId;
@@ -528,6 +540,61 @@ FString UMetaHumanInterchangeDnaTranslator::AddDNAMissingJoints(UInterchangeBase
 	Rotation = FRotator(-0.000361, -9.506168, 0.0);
 	Spine03.SetRotation(Rotation.Quaternion());
 	Spine03.SetTranslation(FVector(6.75445, 0.0, 0.0));
+
+	// Convert the hard coded parent bones to the new destination coordinate system that was set on the DNA asset.
+	const FDNAConfig SrcDNAConfig;
+	if (DNAConfig.CoordinateSystem != SrcDNAConfig.CoordinateSystem ||
+		DNAConfig.RotationSequence != SrcDNAConfig.RotationSequence ||
+		DNAConfig.RotationSign != SrcDNAConfig.RotationSign)
+	{
+		const auto AxisDir = [](EDirection Axis)
+			{
+				return static_cast<tdm::axis_dir>(Axis);
+			};
+		const auto CoordSys = [AxisDir](FCoordinateSystem InSys)
+			{
+				tdm::coord_sys OutSys = {AxisDir(InSys.XAxis), AxisDir(InSys.YAxis), AxisDir(InSys.ZAxis)};
+				return OutSys;
+			};
+		const auto RotSeq = [](ERotationSequence Seq)
+			{
+				return static_cast<tdm::rot_seq>(Seq);
+			};
+		const auto RotDir = [](ERotationDirection Dir)
+			{
+				return Dir == ERotationDirection::Negative ? tdm::rot_dir::negative : tdm::rot_dir::positive;
+			};
+		const auto RotSign = [RotDir](FRotationSign Sign)
+			{
+				return tdm::rot_sign{ RotDir(Sign.XAxis), RotDir(Sign.YAxis), RotDir(Sign.ZAxis) };
+			};
+
+		const auto ConvertBone = [CoordSys, RotSeq, RotSign, SrcDNAConfig, DNAConfig](FTransform& BoneTransform)
+			{
+				const tdm::coord_sys SrcSys = CoordSys(SrcDNAConfig.CoordinateSystem);
+				const tdm::coord_sys DstSys = CoordSys(DNAConfig.CoordinateSystem);
+				// Convert translation
+				const FVector BoneSrcTranslation = BoneTransform.GetTranslation();
+				const tdm::fvec3 DstTranslation = tdm::convert_position(tdm::fvec3{static_cast<float>(BoneSrcTranslation[0]), static_cast<float>(BoneSrcTranslation[1]), static_cast<float>(BoneSrcTranslation[2])}, SrcSys, DstSys);
+				const FVector BoneDstTranslation = {DstTranslation[0], DstTranslation[1], DstTranslation[2]};
+				BoneTransform.SetTranslation(BoneDstTranslation);
+				// Convert rotation
+				const tdm::rot_seq SrcRotSeq = RotSeq(SrcDNAConfig.RotationSequence);
+				const tdm::rot_sign SrcRotSigns = RotSign(SrcDNAConfig.RotationSign);
+				const FQuat BoneSrcRotation = BoneTransform.GetRotation();
+				const tdm::frad3 SrcRotation = tdm::fquat(BoneSrcRotation.X, BoneSrcRotation.Y, BoneSrcRotation.Z, BoneSrcRotation.W).euler(SrcRotSeq, SrcRotSigns);
+
+				const tdm::rot_seq DstRotSeq = RotSeq(DNAConfig.RotationSequence);
+				const tdm::rot_sign DstRotSigns = RotSign(DNAConfig.RotationSign);
+				const tdm::frad3 DstRotation = tdm::convert_rotation(SrcRotation, SrcSys, SrcRotSeq, SrcRotSigns, DstSys, DstRotSeq, DstRotSigns);
+				const tdm::fquat DstRotationQuat(DstRotation, DstRotSeq, DstRotSigns);
+				BoneTransform.SetRotation(FQuat(DstRotationQuat.x, DstRotationQuat.y, DstRotationQuat.z, DstRotationQuat.w));
+			};
+		ConvertBone(Pelvis);
+		ConvertBone(Spine01);
+		ConvertBone(Spine02);
+		ConvertBone(Spine03);
+	}
 
 	MissingTransforms.Add("pelvis", Pelvis);
 	MissingTransforms.Add("spine_01", Spine01);

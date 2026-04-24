@@ -82,6 +82,10 @@ namespace MenuExtention_DNAAsset
 		UInterchangeSourceData* SourceData = NewObject<UInterchangeSourceData>();
 		SourceData->SetFilename(TempDnaPath);
 
+		UDNAConfigHolder* DNAConfigHolder = NewObject<UDNAConfigHolder>(SourceData);
+		DNAConfigHolder->Config = DNAAsset->DNAConfig;
+		SourceData->SetContextObjectByTag(TEXT("DNAConfig"), DNAConfigHolder);
+
 		UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
 
 		FImportAssetParameters ImportAssetParameters;
