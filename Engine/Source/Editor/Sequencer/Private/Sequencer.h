@@ -109,6 +109,11 @@ namespace UE
 		class FViewModel;
 		class FSequencerSelection;
 
+		namespace SimpleView
+		{
+			class FSimpleViewTimeline;
+		}
+
 	} // namespace Sequencer
 } // namespace UE
 
@@ -525,9 +530,10 @@ public:
 	FReply JumpToPreviousKey();
 	FReply JumpToNextKey();
 
-	bool CanAddTransformKeysForSelectedObjects() const;
-	void OnAddTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel);
-	void OnDeleteTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel);
+	bool CanAddTransformKeysForSelectedObjects(const EMovieSceneTransformChannel InChannel = EMovieSceneTransformChannel::All) const;
+	bool CanDeleteTransformKeysForSelectedObjects(const EMovieSceneTransformChannel InChannel = EMovieSceneTransformChannel::All) const;
+	void OnAddTransformKeysForSelectedObjects(const EMovieSceneTransformChannel Channel);
+	void OnDeleteTransformKeysForSelectedObjects(const EMovieSceneTransformChannel Channel);
 
 	void OnTogglePilotCamera();
 	bool IsPilotCamera() const;
@@ -1344,6 +1350,8 @@ private:
 	void ToggleTrackSelectionDeactive();
 	void ToggleTrackSelectionMute();
 	void ToggleTrackSelectionSolo();
+
+	TSharedPtr<UE::Sequencer::SimpleView::FSimpleViewTimeline> GetSimpleViewTimeline() const;
 
 	/** User-supplied settings object for this sequencer */
 	TObjectPtr<USequencerSettings> Settings;

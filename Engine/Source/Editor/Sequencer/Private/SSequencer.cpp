@@ -4590,6 +4590,11 @@ EVisibility SSequencer::GetPopoutTransportControlsVisibility() const
 		? EVisibility::Visible : EVisibility::Collapsed;
 }
 
+TSharedPtr<UE::Sequencer::SimpleView::FSimpleViewTimeline> SSequencer::GetSimpleViewTimeline() const
+{
+	return SimpleViewTimeline;
+}
+
 bool SSequencer::IsSimpleView() const
 {
 	return SimpleViewTimeline.IsValid() ? SimpleViewTimeline->IsInSimpleView() : false;

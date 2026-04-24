@@ -22,8 +22,13 @@ class ISequencerDecorationEditor;
 class ISequencerTrackEditor;
 class UMovieSceneSection;
 class UMovieSceneTrack;
-namespace UE::Sequencer { struct FKeyOperation; }
 struct FFrameNumber;
+
+namespace UE::Sequencer
+{
+	class FChannelModel;
+	struct FKeyOperation;
+}
 
 namespace UE
 {
@@ -60,6 +65,12 @@ struct FAddKeyOperation
 	 * Construct an operation from some key areas on a track.
 	 */
 	static UE_API FAddKeyOperation FromKeyAreas(ISequencerTrackEditor* TrackEditor, const TArrayView<TSharedRef<IKeyArea>> InKeyAreas);
+
+
+	/**
+	 * Construct an operation from a set of channel models. Each channel model's key area will receive a key.
+	 */
+	static UE_API FAddKeyOperation FromChannelModels(const TSet<TWeakViewModelPtr<FChannelModel>>& InChannelModels);
 
 
 	/**

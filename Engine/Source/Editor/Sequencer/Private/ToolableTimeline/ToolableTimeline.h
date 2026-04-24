@@ -24,6 +24,7 @@ class FUICommandList;
 class ISequencer;
 class USequencerSettings;
 enum class EMovieSceneDataChangeType;
+enum class EMovieSceneTransformChannel : uint32;
 struct FSequencerSelectedKey;
 struct FTimeRangeArgs;
 struct FTimeSliderArgs;
@@ -232,19 +233,19 @@ public:
 	 */
 	void CenterFrameOnScreen(const double InNewValue, const bool bInCenterScrubPosition = false);
 
-	void CutSelectedKeys();
-	bool CanCutSelectedKeys() const;
-
-	void CopySelectedKeys();
-	bool CanCopySelectedKeys() const;
-
-	void PasteSelectedKeys();
-	bool CanPasteSelectedKeys() const;
-
-	void DeleteSelectedKeys();
-	bool CanDeleteSelectedKeys() const;
-
 	void SelectAllKeys();
+
+	void ExecuteSetKeyCommand();
+	bool CanExecuteSetKeyCommand() const;
+
+	void ExecuteTransformKeyCommand();
+	void ExecuteTransformKeyCommand(const EMovieSceneTransformChannel InChannel);
+
+	bool CanExecuteTransformKeyCommand() const;
+	bool CanExecuteTransformKeyCommand(const EMovieSceneTransformChannel InChannel) const;
+
+	void ExecuteDeleteTransformKeyCommand(const EMovieSceneTransformChannel InChannel);
+	bool CanExecuteDeleteTransformKeyCommand(const EMovieSceneTransformChannel InChannel) const;
 
 protected:
 	friend class SToolableTimeline;
@@ -272,6 +273,30 @@ protected:
 	bool ExecuteCurveEditorAction(const TSharedPtr<const FUICommandInfo>& InCommand);
 
 	bool HasToolRangeKeys() const;
+
+	TSet<TWeakViewModelPtr<IOutlinerExtension>> GetKeyTargetNodes(const ISequencer& InSequencer
+		, const ETimelineKeyDisplay InKeyDisplay) const;
+
+	void CutSelectedKeys();
+	bool CanCutSelectedKeys() const;
+
+	void CopySelectedKeys();
+	bool CanCopySelectedKeys() const;
+
+	void PasteSelectedKeys();
+	bool CanPasteSelectedKeys() const;
+
+	void DeleteSelectedKeys();
+	bool CanDeleteSelectedKeys() const;
+
+	void SetKey();
+	bool CanSetKey() const;
+
+	void SetTransformKey(const EMovieSceneTransformChannel InChannel = EMovieSceneTransformChannel::All);
+	bool CanSetTransformKey(const EMovieSceneTransformChannel InChannel = EMovieSceneTransformChannel::All) const;
+
+	void DeleteTransformKey(const EMovieSceneTransformChannel InChannel);
+	bool CanDeleteTransformKey(const EMovieSceneTransformChannel InChannel) const;
 
 	void FlattenTangents();
 	bool CanFlattenTangents() const;

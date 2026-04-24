@@ -4,9 +4,11 @@
 
 #include "Math/Range.h"
 #include "MVVM/ViewModelPtr.h"
+#include "ToolableTimeline/Caches/ToolableTimelineChannelCache.h"
 
 class FSequencer;
 class ISequencer;
+enum class EMovieSceneTransformChannel : uint32;
 struct FFrameNumber;
 struct FFrameTime;
 struct FSequencerSelectedKey;
@@ -14,10 +16,37 @@ struct FSequencerSelectedKey;
 namespace UE::Sequencer
 {
 	class FChannelModel;
+	class IOutlinerExtension;
 }
 
 namespace UE::Sequencer::KeyHelperUtils
 {
+
+/**  */
+bool HasKeysAtTime(const TSet<TWeakViewModelPtr<FChannelModel>>& InChannelModels, FFrameNumber InTime);
+
+/**  */
+bool DeleteKeysAtTime(ISequencer& InSequencer, const TSet<TWeakViewModelPtr<FChannelModel>>& InChannelModels, FFrameNumber InTime);
+
+/**
+ * Determines if there are any keyable channel models in the provided set of channel models.
+ *
+ * @param InChannelModels The set of weak pointers to channel models to evaluate for keyability.
+ *
+ * @return True if at least one channel model in the set is keyable, otherwise false.
+ */
+bool HasKeyableChannelModels(const TSet<TWeakViewModelPtr<FChannelModel>>& InChannelModels);
+
+/**
+ * Filters the provided set of channel models to those that match the specified transform channel mask.
+ */
+TSet<TWeakViewModelPtr<FChannelModel>> GetTransformChannelModels(const TSet<TWeakViewModelPtr<FChannelModel>>& InChannelModels
+	, EMovieSceneTransformChannel InChannel);
+
+/**
+ * Gathers all keyable channel models underneath the specified outliner nodes.
+ */
+TSet<TWeakViewModelPtr<FChannelModel>> GetKeyableChannelModels(const TSet<TWeakViewModelPtr<IOutlinerExtension>>& InNodes);
 
 /**
  * Collects sequencer keys within the specified time range from the given channel models
@@ -53,7 +82,7 @@ void TransformKeySelection(ISequencer& InSequencer
  * @param InSelectedKeys A set of keys explicitly selected for transformation.
  * @param InDeltaTime The time delta used for translating the keys.
  * @param InScale The scaling factor applied to the keys.
- * 
+ *
  * @return True if keys were successfully transformed, false otherwise.
  */
 bool TransformSelectedOrRelativeKeys(ISequencer& InSequencer
