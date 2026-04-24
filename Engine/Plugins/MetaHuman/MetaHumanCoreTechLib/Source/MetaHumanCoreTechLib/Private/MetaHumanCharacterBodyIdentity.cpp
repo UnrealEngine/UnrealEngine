@@ -1176,8 +1176,8 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 
 	// Build a solve target using the appropriate function for the target parts type
 	TITAN_NAMESPACE::BodyShapeEditorTarget SolveTarget;
+	Eigen::VectorXf TargetVertexWeights;
 	{
-		Eigen::VectorXf TargetVertexWeights;
 		const auto FaceLandmarks = UE::MetaHuman::GetFaceTrackingLandmarkData(InConformTargetParams.CurveTrackingPoints);
 		const auto ViewportCamera = UE::MetaHuman::GetMetaShapeCamera(InConformTargetParams.CameraViewInfo, InConformTargetParams.ImageSize, "Front");
 		const auto KeyPointCorrespondences = UE::MetaHuman::GetKeypointCorrespondences(InConformTargetParams.KeyPointTargets);
@@ -1227,14 +1227,12 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 			return false;
 		}
 	}
+	SolveTarget.SetJointRotations({JointRotationsView.GetData(), static_cast<std::size_t>(JointRotationsView.Num())});
 	
 	if (InConformTargetParams.bAutoSolve)
 	{
 		std::string PipelineName = TCHAR_TO_UTF8(*SolveSettings.PipelineName);	
-		if (!Impl->MHCBodyAPI->PipelineFitToArbitraryTarget(
-				*NewBodyState, PipelineName, SolveOptions,
-				SolveTarget, {JointRotationsView.GetData(), static_cast<std::size_t>(JointRotationsView.Num())},
-				IterationUpdate))
+		if (!Impl->MHCBodyAPI->PipelineFitToArbitraryTarget(*NewBodyState, PipelineName, SolveOptions, SolveTarget,IterationUpdate))
 		{
 			return false;
 		}
@@ -1244,11 +1242,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 		// if doing body solve step
 		if (SolveSettings.Iterations > 0)
 		{
-			if (!Impl->MHCBodyAPI->FitToArbitraryTarget(*NewBodyState,
-					SolveOptions,
-					SolveTarget,
-					{JointRotationsView.GetData(), static_cast<std::size_t>(JointRotationsView.Num())},
-					IterationUpdate))
+			if (!Impl->MHCBodyAPI->FitToArbitraryTarget(*NewBodyState, SolveOptions, SolveTarget,IterationUpdate))
 			{
 				return false;
 			}
@@ -1257,10 +1251,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 		// if doing face solve step
 		if (SolveSettings.FaceIterations > 0 && TargetMesh.TargetPartsType != ETargetPartsType::BodyOnly)
 		{
-			if (!Impl->MHCBodyAPI->FitFaceToArbitraryTarget(
-					*NewBodyState, SolveOptions,
-					SolveTarget,
-					IterationUpdate))
+			if (!Impl->MHCBodyAPI->FitFaceToArbitraryTarget(*NewBodyState, SolveOptions, SolveTarget,IterationUpdate))
 			{
 				return false;
 			}

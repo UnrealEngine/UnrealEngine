@@ -9,6 +9,7 @@
 #include <memory>
 #include <utility>
 #include <vector>
+#include <arrayview/ArrayView.h>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
@@ -42,6 +43,7 @@ public:
     BodyShapeEditorTarget& SetLandmarks2D(std::shared_ptr<LandmarkConstraints2D<float>> lm);
     BodyShapeEditorTarget& AddViewportConstraints(Eigen::Matrix4f mvp, std::vector<Constraint2D> c);
     BodyShapeEditorTarget& AddViewportConstraints(std::vector<ViewportConstraints2D> list);
+    BodyShapeEditorTarget& SetJointRotations(av::ConstArrayView<float> jointRotations);
 
     // Returns the mesh set on `slot` if present, otherwise the first-set slot's mesh
     // (the "primary" mesh). Returns nullptr if no slot is set.
@@ -53,6 +55,7 @@ public:
 
     const std::vector<std::pair<int, Eigen::Vector3f>>& Keypoints() const;
     const std::vector<std::pair<int, Eigen::Vector3f>>& Joints() const;
+    av::ConstArrayView<float> JointRotations() const;
     const std::vector<ViewportConstraints2D>& Viewports() const;
     std::shared_ptr<LandmarkConstraints2D<float>> Landmarks2D() const;
 

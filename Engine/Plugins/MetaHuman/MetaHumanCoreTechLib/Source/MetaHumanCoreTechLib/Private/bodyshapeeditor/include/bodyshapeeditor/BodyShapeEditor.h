@@ -185,7 +185,6 @@ public:
         State& state,
         const BodyShapeEditorTarget& target,
         const BodySolveConfiguration& options,
-        av::ConstArrayView<float> inJointRotations = {},
         const std::vector<int>& lockedControlIndices = {},
         IterationFunc iterationFunc = [](const Eigen::Matrix<float, 3, -1>&,
                                         const Eigen::Matrix<float, 3, -1>&,
