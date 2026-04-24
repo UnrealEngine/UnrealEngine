@@ -2289,10 +2289,12 @@ namespace Gauntlet
 						break;
 
 					case TestStateType.InProcess:
+					case TestStateType.Interrupted:
 						Outcome = TestPhaseOutcome.Interrupted;
 						break;
 
 					case TestStateType.NotRun:
+					case TestStateType.Unknown:
 						Outcome = TestPhaseOutcome.NotRun;
 						break;
 
@@ -2318,6 +2320,8 @@ namespace Gauntlet
 
 					case Gauntlet.TestResult.TimedOut:
 					case Gauntlet.TestResult.Cancelled:
+					case Gauntlet.TestResult.WantRetry:
+					case Gauntlet.TestResult.OperationalException:
 						Outcome = TestPhaseOutcome.Interrupted;
 						break;
 
