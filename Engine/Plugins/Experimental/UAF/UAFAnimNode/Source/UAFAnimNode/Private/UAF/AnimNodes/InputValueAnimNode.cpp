@@ -67,19 +67,51 @@ void FUAFInputValueAnimOp::ConvertLODPoseToValueBundle(
 	}
 
 	// Convert float curves (name-matched, no skeleton dependency)
-	if (TBoundValueMap<FFloatAnimationAttribute>* FloatCurves = Pose.FindFloatCurves())
+	const FBlendedHeapCurve& Curves = InputPose.Curves;
+	TBoundValueMap<FFloatAnimationAttribute>* FloatCurves = Pose.FindFloatCurves();
+	TUnboundValueMap<FFloatAnimationAttribute>* UnboundFloats = nullptr;
+
+	if (FloatCurves)
 	{
 		const FAttributeTypedSetPtr& TypedSet = FloatCurves->GetTypedSet();
-		const FBlendedHeapCurve& Curves = InputPose.Curves;
 
-		Curves.ForEachElement([&FloatCurves, &TypedSet](const auto& CurveElement)
+		Curves.ForEachElement([FloatCurves, &TypedSet, &UnboundFloats, &OutValueBundle](const auto& CurveElement)
 		{
 			const FAttributeSetIndex CurveSetIndex = TypedSet->FindIndex(CurveElement.Name);
 			if (CurveSetIndex.IsValid())
 			{
 				(*FloatCurves)[CurveSetIndex].Value = CurveElement.Value;
 			}
+			else
+			{
+				// Curve not in bound set, store as unbound so downstream consumers can still read it.
+				if (!UnboundFloats)
+				{
+					UnboundFloats = OutValueBundle.GetUnboundValueMaps().FindOrAdd<FFloatAnimationAttribute>();
+				}
+				if (UnboundFloats)
+				{
+					FFloatAnimationAttribute Attr;
+					Attr.Value = CurveElement.Value;
+					UnboundFloats->Add(CurveElement.Name, Attr);
+				}
+			}
 		});
+	}
+	else if (Curves.Num() > 0)
+	{
+		// No bound float curve typed set at all (e.g. body mesh with no curve bindings).
+		// Store all source curves as unbound floats so they survive the ValueBundle round-trip and downstream consumers can still read them.
+		UnboundFloats = OutValueBundle.GetUnboundValueMaps().FindOrAdd<FFloatAnimationAttribute>();
+		if (UnboundFloats)
+		{
+			Curves.ForEachElement([UnboundFloats](const auto& CurveElement)
+			{
+				FFloatAnimationAttribute Attr;
+				Attr.Value = CurveElement.Value;
+				UnboundFloats->Add(CurveElement.Name, Attr);
+			});
+		}
 	}
 }
 
@@ -173,7 +205,7 @@ void FUAFInputValueAnimNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 	// Read the FUAFValueBundle variable and cache whichever representation is available.
 	// This must happen during PreUpdate because variable access is only available
 	// during the update phase, not during the evaluation phase.
-	VariablesOwner->AccessVariable<FUAFValueBundle>(VariableReference, [this](FUAFValueBundle& InValueBundle)
+	VariablesOwner->AccessVariable<FUAFValueBundle>(VariableReference, [this](const FUAFValueBundle& InValueBundle)
 	{
 		if (const IVirtualValueBundle* Impl = InValueBundle.GetImpl())
 		{
