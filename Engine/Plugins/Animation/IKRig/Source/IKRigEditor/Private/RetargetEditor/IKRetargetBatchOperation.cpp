@@ -69,11 +69,15 @@ int32 UIKRetargetBatchOperation::GenerateAssetLists(const FIKRetargetBatchOperat
 		else if (UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(Asset))
 		{
 			// Add parents blueprint. 
-			UAnimBlueprint* ParentBP = Cast<UAnimBlueprint>(AnimBlueprint->ParentClass->ClassGeneratedBy);
+			UAnimBlueprint* ParentBP = AnimBlueprint->ParentClass
+				? Cast<UAnimBlueprint>(AnimBlueprint->ParentClass->ClassGeneratedBy)
+				: nullptr;
 			while (ParentBP)
 			{
 				AnimBlueprintsToRetarget.AddUnique(ParentBP);
-				ParentBP = Cast<UAnimBlueprint>(ParentBP->ParentClass->ClassGeneratedBy);
+				ParentBP = ParentBP->ParentClass
+					? Cast<UAnimBlueprint>(ParentBP->ParentClass->ClassGeneratedBy)
+					: nullptr;
 			}
 				
 			AnimBlueprintsToRetarget.AddUnique(AnimBlueprint);				
@@ -319,7 +323,9 @@ void UIKRetargetBatchOperation::RetargetAssets(
 		AnimBlueprint->SetPreviewMesh(Context.TargetMesh);
 
 		// if they have parent blueprint, make sure to re-link to the new one also
-		UAnimBlueprint* CurrentParentBP = Cast<UAnimBlueprint>(AnimBlueprint->ParentClass->ClassGeneratedBy);
+		UAnimBlueprint* CurrentParentBP = AnimBlueprint->ParentClass
+			? Cast<UAnimBlueprint>(AnimBlueprint->ParentClass->ClassGeneratedBy)
+			: nullptr;
 		if (CurrentParentBP)
 		{
 			UAnimBlueprint* const * ParentBP = DuplicatedBlueprints.Find(CurrentParentBP);
