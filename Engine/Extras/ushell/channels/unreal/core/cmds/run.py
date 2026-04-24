@@ -134,6 +134,7 @@ class Editor(_RunCmd, _Attachable, unrealcmd.MultiPlatformCmd):
 class Commandlet(_RunCmd, _Attachable, unrealcmd.MultiPlatformCmd):
     """ Runs a commandlet """
     commandlet = unrealcmd.Arg(str, "Name of the commandlet to run")
+    interact   = unrealcmd.Opt(False, "Skip out on implicitly adding '-unattended'")
     variant    = _RunCmd._variant
 
     def complete_commandlet(self, prefix):
@@ -151,6 +152,7 @@ class Commandlet(_RunCmd, _Attachable, unrealcmd.MultiPlatformCmd):
 
         args = (
             "-run=" + self.args.commandlet,
+            None if self.args.interact else "-unattended",
             *unreal.cmdline.read_ueified(*self.args.runargs),
         )
         if project := self.get_unreal_context().get_project():

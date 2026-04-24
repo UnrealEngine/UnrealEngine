@@ -66,7 +66,8 @@ class _Journaler(object):
             else:
                 data = {}
 
-            data.update(edits)
+            for ctx_id, sub_edits in edits.items():
+                data.setdefault(ctx_id, {}).update(sub_edits)
 
             # Write edited board to a temporary file
             temp_name = f"wr_{_Journaler._get_uniqueness()}"
