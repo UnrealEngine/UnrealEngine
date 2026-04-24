@@ -20,6 +20,7 @@
 
 DEFINE_STAT(STAT_RigLogic_CalculationType);
 DEFINE_STAT(STAT_RigLogic_FloatingPointType);
+DEFINE_STAT(STAT_RigLogic_MultiThreadMLCompute);
 DEFINE_STAT(STAT_RigLogic_LOD);
 DEFINE_STAT(STAT_RigLogic_RBFSolverCount);
 DEFINE_STAT(STAT_RigLogic_MLOperationCount);
@@ -422,6 +423,7 @@ void FRigLogic::CollectCalculationStats(FRigInstance* Instance) const
 	RigLogic->collectCalculationStats(Instance->Unwrap(), &Stats);
 	SET_DWORD_STAT(STAT_RigLogic_CalculationType, Stats.calculationType);
 	SET_DWORD_STAT(STAT_RigLogic_FloatingPointType, Stats.floatingPointType);
+	SET_DWORD_STAT(STAT_RigLogic_MultiThreadMLCompute, CachedEnableMultiThreadMLCompute);
 	SET_DWORD_STAT(STAT_RigLogic_LOD, Instance->GetLOD());
 	SET_DWORD_STAT(STAT_RigLogic_RBFSolverCount, Stats.rbfSolverCount);
 	SET_DWORD_STAT(STAT_RigLogic_MLOperationCount, Stats.mlOperationCount);
