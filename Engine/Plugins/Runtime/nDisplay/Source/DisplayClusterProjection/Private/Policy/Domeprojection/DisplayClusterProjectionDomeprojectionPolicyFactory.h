@@ -3,17 +3,19 @@
 #pragma once
 
 #include "Render/Projection/IDisplayClusterProjectionPolicyFactory.h"
-
+#include "Policy/DisplayClusterProjectionPolicyFactoryBase.h"
 
 /**
- * Implements projection policy factory for the 'Domeprojection' policy
+ * Factory for the 'domeprojection' projection policy (Windows/DX11 only).
+ * Creates policies backed by the Domeprojection warping and blending library,
+ * used for dome and planetarium projection setups.
  */
 class FDisplayClusterProjectionDomeprojectionPolicyFactory
 	: public IDisplayClusterProjectionPolicyFactory
+	, protected FDisplayClusterProjectionPolicyFactoryBase
 {
 public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterProjectionPolicyFactory
-	//////////////////////////////////////////////////////////////////////////////////////////////
+	//~ Begin IDisplayClusterProjectionPolicyFactory
 	virtual TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> Create(const FString& ProjectionPolicyId, const FDisplayClusterConfigurationProjection* InConfigurationProjectionPolicy) override;
+	//~ End IDisplayClusterProjectionPolicyFactory
 };
