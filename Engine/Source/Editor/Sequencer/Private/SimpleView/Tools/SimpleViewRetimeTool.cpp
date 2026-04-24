@@ -286,6 +286,28 @@ bool FSimpleViewRetimeTool::HasHoverHit() const
 	return HoverTarget.IsSet() && HoverTarget->IsValid();
 }
 
+bool FSimpleViewRetimeTool::CanPersistThroughChannelRecache() const
+{
+	return !MouseDownOp.IsSet() && !ActiveTransaction.IsValid();
+}
+
+void FSimpleViewRetimeTool::OnChannelModelsRecached()
+{
+	Lattice.ResetButtonState();
+
+	HoverTarget.Reset();
+	ActiveDragTarget.Reset();
+
+	SetFrameBubbleVisibility(false);
+
+	if (RetimeData)
+	{
+		RetimeData->ClearAnchorHighlights();
+	}
+
+	UpdateSelectionFromToolRange();
+}
+
 FReply FSimpleViewRetimeTool::OnMouseButtonDoubleClick(SWidget& OwnerWidget
 	, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
