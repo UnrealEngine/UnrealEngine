@@ -92,17 +92,6 @@ public:
         return TNodePtrG(Object);
     }
 
-    template <typename... CtorArgsType>
-    TNodePtrG& SetNew(CtorArgsType&&... CtorArgs)
-    {
-        if (_Object) { ReleaseObject(); }
-        TMutableNodeType* Object = new(AllocatorType{}) TMutableNodeType(uLang::ForwardArg<CtorArgsType>(CtorArgs)...);
-        ULANG_ASSERT(Object);
-        Object->Reference();
-        _Object = Object;
-        return *this;
-    }
-
     static TNodePtrG MakeSharedFromThis(const NodeType* const Node)
     {
         ULANG_ASSERTF(AllowNull || Node, "MakeSharedFromThis cannot create a non-null TNodePtrG from nullptr");
