@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Horde.PerformanceTrends;
-using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using HordeServer.Server;
 using HordeServer.Utilities;
@@ -34,15 +33,15 @@ namespace HordeServer.PerformanceTrends
 		{
 			List<MongoIndex<PerformanceBudgetDocument>> indexes = new List<MongoIndex<PerformanceBudgetDocument>>();
 
-			// Primary query index: StreamId + TestProject (most common filter combination)
-			indexes.Add(x => x.Ascending(d => d.StreamId).Ascending(d => d.TestProject));
+			// Primary query index: ComputedStream + TestProject (most common filter combination)
+			indexes.Add(x => x.Ascending(d => d.ComputedStream).Ascending(d => d.TestProject));
 
 			// Index for "all platforms" budgets - used when filtering by platform
 			// Query: AppliesToAllPlatforms == true OR Platforms.Contains(platform)
-			indexes.Add(x => x.Ascending(d => d.StreamId).Ascending(d => d.AppliesToAllPlatforms));
+			indexes.Add(x => x.Ascending(d => d.ComputedStream).Ascending(d => d.AppliesToAllPlatforms));
 
 			// Multikey index for platform lookups - enables efficient AnyEq queries on the Platforms array
-			indexes.Add(x => x.Ascending(d => d.StreamId).Ascending(d => d.Platforms));
+			indexes.Add(x => x.Ascending(d => d.ComputedStream).Ascending(d => d.Platforms));
 
 			_performanceBudgetDocuments = mongoService.GetCollection<PerformanceBudgetDocument>("PerformanceBudgets", indexes);
 			_logger = logger;
@@ -79,7 +78,7 @@ namespace HordeServer.PerformanceTrends
 				Name = request.Name,
 				Description = request.Description,
 				Owner = owner,
-				StreamId = request.StreamId,
+				ComputedStream = request.ComputedStream,
 				TestProject = request.TestProject,
 				Platforms = platforms,
 				AppliesToAllPlatforms = appliesToAllPlatforms,
@@ -171,12 +170,12 @@ namespace HordeServer.PerformanceTrends
 		}
 
 		/// <inheritdoc/>
-		public async Task<IEnumerable<IPerformanceBudget>> GetPerformanceBudgetsAsync(StreamId streamId, string? testProject = null, string? platform = null, CancellationToken cancellationToken = default)
+		public async Task<IEnumerable<IPerformanceBudget>> GetPerformanceBudgetsAsync(string computedStream, string? testProject = null, string? platform = null, CancellationToken cancellationToken = default)
 		{
 			FilterDefinitionBuilder<PerformanceBudgetDocument> filterBuilder = Builders<PerformanceBudgetDocument>.Filter;
 			FilterDefinition<PerformanceBudgetDocument> filter = filterBuilder.Empty;
 
-			filter &= filterBuilder.Eq(x => x.StreamId, streamId);
+			filter &= filterBuilder.Eq(x => x.ComputedStream, computedStream);
 
 			if (!String.IsNullOrEmpty(testProject))
 			{
@@ -256,8 +255,8 @@ namespace HordeServer.PerformanceTrends
 			public UserId? Owner { get; set; }
 
 			/// <inheritdoc/>
-			[BsonElement("s")]
-			public StreamId StreamId { get; set; }
+			[BsonElement("cs")]
+			public string ComputedStream { get; set; } = default!;
 
 			/// <inheritdoc/>
 			[BsonElement("tp")]

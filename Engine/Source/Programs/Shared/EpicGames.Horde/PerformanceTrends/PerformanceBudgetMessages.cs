@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 
 namespace EpicGames.Horde.PerformanceTrends
@@ -83,9 +82,9 @@ namespace EpicGames.Horde.PerformanceTrends
 		public string? Description { get; set; }
 
 		/// <summary>
-		/// The Horde stream this budget belongs to.
+		/// The computed stream this budget belongs to (e.g., stream-main or "++Stream+Main").
 		/// </summary>
-		public StreamId StreamId { get; set; } = default!;
+		public string ComputedStream { get; set; } = default!;
 
 		/// <summary>
 		/// The test project name this budget applies to.
@@ -250,9 +249,9 @@ namespace EpicGames.Horde.PerformanceTrends
 		public GetThinUserInfoResponse? Owner { get; init; } = default;
 
 		/// <summary>
-		/// The Horde stream this budget belongs to (used for authorization).
+		/// The computed stream this budget belongs to (e.g., stream-main or "++Stream+Main").
 		/// </summary>
-		public StreamId StreamId { get; init; }
+		public string ComputedStream { get; init; } = default!;
 
 		/// <summary>
 		/// The test project name this budget applies to.
@@ -285,7 +284,7 @@ namespace EpicGames.Horde.PerformanceTrends
 			Owner = null;
 			Name = budget.Name;
 			Description = budget.Description;
-			StreamId = budget.StreamId;
+			ComputedStream = budget.ComputedStream;
 			TestProject = budget.TestProject;
 			Platforms = budget.Platforms?.ToList();
 			Thresholds = [.. budget.Thresholds.Select(t => new MetricThresholdResponse(t))];
@@ -303,7 +302,7 @@ namespace EpicGames.Horde.PerformanceTrends
 			Owner = owner;
 			Name = budget.Name;
 			Description = budget.Description;
-			StreamId = budget.StreamId;
+			ComputedStream = budget.ComputedStream;
 			TestProject = budget.TestProject;
 			Platforms = budget.Platforms?.ToList();
 			Thresholds = [.. budget.Thresholds.Select(t => new MetricThresholdResponse(t))];
