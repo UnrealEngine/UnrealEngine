@@ -3,17 +3,18 @@
 #pragma once
 
 #include "Render/Projection/IDisplayClusterProjectionPolicyFactory.h"
-
+#include "Policy/DisplayClusterProjectionPolicyFactoryBase.h"
 
 /**
- * Implements projection policy factory for the 'camera' policy
+ * Factory for the 'camera' projection policy.
+ * Creates policies that derive view and projection from a UCameraComponent assigned to the projection policy.
  */
 class FDisplayClusterProjectionCameraPolicyFactory
 	: public IDisplayClusterProjectionPolicyFactory
+	, protected FDisplayClusterProjectionPolicyFactoryBase
 {
 public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterProjectionPolicyFactory
-	//////////////////////////////////////////////////////////////////////////////////////////////
+	//~ Begin IDisplayClusterProjectionPolicyFactory
 	virtual TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> Create(const FString& ProjectionPolicyId, const FDisplayClusterConfigurationProjection* InConfigurationProjectionPolicy) override;
+	//~ End IDisplayClusterProjectionPolicyFactory
 };
