@@ -1424,12 +1424,21 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 					World->DestroyActor(this);
 				}
 			}
-			else if (bTickFunctionsRegistered != LoanedState.bTickFunctionsRegistered)
+			else
 			{
-				// Remote server changed the tick registration
-				constexpr bool bRegisterComponents = false;
-				bTickFunctionsRegistered = LoanedState.bTickFunctionsRegistered;
-				RegisterAllActorTickFunctions(!bTickFunctionsRegistered, bRegisterComponents);
+				if (bTickFunctionsRegistered != LoanedState.bTickFunctionsRegistered)
+				{
+					// Remote server changed the tick registration
+					constexpr bool bRegisterComponents = false;
+					bTickFunctionsRegistered = LoanedState.bTickFunctionsRegistered;
+					RegisterAllActorTickFunctions(!bTickFunctionsRegistered, bRegisterComponents);
+				}
+
+				// Workaround to mark all replicated properties dirty until UE-362892 is implemented
+				for (const FRepRecord& RepRecord : GetClass()->ClassReps)
+				{
+					MARK_PROPERTY_DIRTY_UNSAFE(this, RepRecord.Property->RepIndex);
+				}
 			}
 		}
 		else if (MigrationRecvType == EObjectMigrationRecvType::Borrowed)

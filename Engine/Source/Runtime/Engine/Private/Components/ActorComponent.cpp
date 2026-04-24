@@ -869,6 +869,12 @@ void UActorComponent::PostMigrate(const struct FUObjectMigrationContext& Migrati
 
 				ensureMsgf(AppliedState == NewState, TEXT("%hs: ReturnedLoan State Application code path was not correct for %s"), __func__, *GetName());
 			}
+
+			// Workaround to mark all replicated properties dirty until UE-362892 is implemented
+			for (const FRepRecord& RepRecord : GetClass()->ClassReps)
+			{
+				MARK_PROPERTY_DIRTY_UNSAFE(this, RepRecord.Property->RepIndex);
+			}
 		}
 		else // if (RecvType != EObjectMigrationRecvType::ReturnedLoan)
 		{
