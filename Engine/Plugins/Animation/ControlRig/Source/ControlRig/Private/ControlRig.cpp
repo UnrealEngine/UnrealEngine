@@ -356,7 +356,14 @@ void UControlRig::Initialize(bool bRequestInit)
 
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_ControlRig_Initialize);
-	
+
+	// Runtime-asset-backed rigs loaded from disk might arrive here with DynamicHierarchy == nullptr:
+	// PostInitProperties runs before GeneratedBy is serialized, so PostInitInstance is skipped
+	// at construction and PostLoad does not make up for it. InitializeVMs below would create
+	// the hierarchy (via InitializeFromCDO → PostInitInstanceIfRequired), but we access
+	// GetHierarchy() earlier than that, so ensure it's ready up front.
+	PostInitInstanceIfRequired();
+
 	if (!IsConstructionRequired())
 	{
 		SelectionBeforeInit = GetHierarchy()->GetSelectedHierarchyKeys();
