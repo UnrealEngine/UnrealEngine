@@ -86,6 +86,10 @@ public:
 
 	virtual int32 GetStructureSize() const { return 0; }
 
+	//////////////////////////////////////////////////
+	// Exclusive Estimated Memory Size
+	// (excluding sub-objects)
+
 	int64 GetSystemMemorySize() const { return SystemMemorySize; }
 	int64 GetVideoMemorySize() const { return VideoMemorySize; }
 
@@ -95,9 +99,20 @@ public:
 	static TOptional<double> GetEstimatedMemoryImpact(const FBaseTreeNode& Node);
 	double GetEstimatedMemoryImpact() const;
 
-	int64 GetInclusiveSystemMemorySize() const { return InclSystemMemorySize; }
-	int64 GetInclusiveVideoMemorySize() const { return InclVideoMemorySize; }
-	int64 GetInclusiveEstimatedMemorySize() const { return InclSystemMemorySize + InclVideoMemorySize; }
+	//////////////////////////////////////////////////
+	// Total Estimated Memory Size
+	// (including sub-objects)
+
+	int64 GetTotalSystemMemorySize() const { return TotalSystemMemorySize; }
+	int64 GetTotalVideoMemorySize() const { return TotalVideoMemorySize; }
+
+	static int64 GetTotalEstimatedMemorySize(const FBaseTreeNode& Node);
+	int64 GetTotalEstimatedMemorySize() const { return TotalSystemMemorySize + TotalVideoMemorySize; }
+
+	static TOptional<double> GetTotalEstimatedMemoryImpact(const FBaseTreeNode& Node);
+	double GetTotalEstimatedMemoryImpact() const;
+
+	//////////////////////////////////////////////////
 
 	static uint32 GetNumReferences(const FBaseTreeNode& Node);
 	virtual uint32 GetNumReferences() const { return MatchedActors.Num(); }
@@ -164,8 +179,8 @@ private:
 
 	int64 SystemMemorySize = 0;
 	int64 VideoMemorySize = 0;
-	int64 InclSystemMemorySize = 0;
-	int64 InclVideoMemorySize = 0;
+	int64 TotalSystemMemorySize = 0;
+	int64 TotalVideoMemorySize = 0;
 
 	EInternalFlags InternalFlags = EInternalFlags::None;
 

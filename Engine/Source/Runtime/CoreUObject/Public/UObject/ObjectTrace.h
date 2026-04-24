@@ -23,14 +23,20 @@ class UObject;
 namespace UE::Trace
 {
 
+enum class EUObjectTraceFlags : uint32
+{
+	None = 0,
+	IncludeTotalResourceSizes = 1 << 0,
+};
+
 class FUObjectTrace
 {
 public:
 	static bool IsCapturingSnapshot() { return bIsCapturingSnapshot; }
-	COREUOBJECT_API static void StartCapturingSnapshot();
-	COREUOBJECT_API static void OutputBeginSnapshot();
-	COREUOBJECT_API static void OutputEndSnapshot();
-	COREUOBJECT_API static bool OutputObjectSpec(UObjectBase* Object);
+	COREUOBJECT_API static void StartCapturingSnapshot(EUObjectTraceFlags Options = EUObjectTraceFlags::None);
+	COREUOBJECT_API static void OutputBeginSnapshot(EUObjectTraceFlags Options = EUObjectTraceFlags::None);
+	COREUOBJECT_API static void OutputEndSnapshot(EUObjectTraceFlags Options = EUObjectTraceFlags::None);
+	COREUOBJECT_API static bool OutputObjectSpec(UObjectBase* Object, EUObjectTraceFlags Options = EUObjectTraceFlags::None);
 	COREUOBJECT_API static void OutputObjectRef(UObjectBase* Referencer, UObjectBase* Object);
 
 private:

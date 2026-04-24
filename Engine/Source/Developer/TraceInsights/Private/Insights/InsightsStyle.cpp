@@ -312,22 +312,22 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("Icons.ClassMemTag.TreeItem", new IMAGE_BRUSH_SVG("MemTag_Class_12", Icon12x12));
 
 	// Core UObject Classes
-	Set("Icons.UObject.TreeItem",       new IMAGE_BRUSH_SVG("UObject_12", Icon12x12));
-	Set("Icons.UObject.Group.TreeItem", new IMAGE_BRUSH_SVG("UObject_12", Icon12x12));
-	Set("Icons.UField.TreeItem",        new IMAGE_BRUSH_SVG("UObject_12", Icon12x12)); // UField -> UObject
+	Set("Icons.UObject.TreeItem",       new CORE_IMAGE_BRUSH_SVG("Starship/Common/box-perspective", Icon12x12));
+	Set("Icons.UObject.Group.TreeItem", new CORE_IMAGE_BRUSH_SVG("Starship/Common/box-perspective", Icon12x12));
+	Set("Icons.UField.TreeItem",        new CORE_IMAGE_BRUSH_SVG("Starship/Common/box-perspective", Icon12x12)); // UField -> UObject
 	Set("Icons.UStruct.TreeItem",       new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Struct", Icon12x12)); // UStruct -> UField
 	Set("Icons.UClass.TreeItem",        new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Class", Icon12x12)); // UClass -> UStruct
 	Set("Icons.UFunction.TreeItem",     new EDITOR_IMAGE_BRUSH_SVG("Starship/GraphEditors/FunctionInputParameter", Icon12x12)); // UFunction -> UStruct
 	Set("Icons.UPackage.TreeItem",      new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/ProjectPackage", Icon12x12)); // UPackage -> UObject
 
 	// Engine UObject Classes
-	Set("Icons.UTexture.TreeItem",      new IMAGE_BRUSH_SVG("UObject_12", Icon12x12)); // UTexture -> UStreamableRenderAsset -> UObject
-	Set("Icons.UMaterial.TreeItem",     new IMAGE_BRUSH_SVG("UObject_12", Icon12x12)); // UMaterial -> UMaterialInterface -> UObject
+	Set("Icons.UTexture.TreeItem",      new CORE_IMAGE_BRUSH_SVG("Starship/Common/box-perspective", Icon12x12)); // UTexture -> UStreamableRenderAsset -> UObject
+	Set("Icons.UMaterial.TreeItem",     new CORE_IMAGE_BRUSH_SVG("Starship/Common/box-perspective", Icon12x12)); // UMaterial -> UMaterialInterface -> UObject
 	Set("Icons.UStaticMesh.TreeItem",   new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/StaticMesh", Icon12x12)); // UStaticMesh -> UStreamableRenderAsset -> UObject
 	Set("Icons.USkeletalMesh.TreeItem", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/SkeletalMesh", Icon12x12)); // USkeletalMesh -> USkinnedAsset -> UStreamableRenderAsset -> UObject
 	Set("Icons.ULevel.TreeItem",        new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Levels", Icon12x12)); // ULevel -> UObject
 	Set("Icons.UWorld.TreeItem",        new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/World", Icon12x12)); // UWorld -> UObject
-	Set("Icons.AActor.TreeItem",        new IMAGE_BRUSH_SVG("UObject_12", Icon12x12)); // AActor -> UObject
+	Set("Icons.AActor.TreeItem",        new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/LitCube", Icon12x12)); // AActor -> UObject
 
 	Set("Icons.HasGraph.TreeItem", new IMAGE_BRUSH_SVG("RoundedBullet", Icon12x12));
 

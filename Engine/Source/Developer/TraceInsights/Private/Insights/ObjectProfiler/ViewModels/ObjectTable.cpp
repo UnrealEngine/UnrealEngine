@@ -45,9 +45,11 @@ const FName FObjectTableColumns::SystemMemorySizeColumnId("SystemMemorySize");
 const FName FObjectTableColumns::VideoMemorySizeColumnId("VideoMemorySize");
 const FName FObjectTableColumns::EstimatedSizeColumnId("EstimatedSize");
 const FName FObjectTableColumns::ImpactColumnId("Impact");
-const FName FObjectTableColumns::InclSystemMemorySizeColumnId("InclSystemMemorySize");
-const FName FObjectTableColumns::InclVideoMemorySizeColumnId("InclVideoMemorySize");
-const FName FObjectTableColumns::InclEstimatedSizeColumnId("InclEstimatedSize");
+
+const FName FObjectTableColumns::TotalSystemMemorySizeColumnId("TotalSystemMemorySize");
+const FName FObjectTableColumns::TotalVideoMemorySizeColumnId("TotalVideoMemorySize");
+const FName FObjectTableColumns::TotalEstimatedSizeColumnId("TotalEstimatedSize");
+const FName FObjectTableColumns::TotalImpactColumnId("TotalImpact");
 
 const FName FObjectTableColumns::ReferencesColumnId("References");
 
@@ -90,12 +92,10 @@ void FObjectTable::AddDefaultColumns()
 
 		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 		{
-			//if (Column.GetId() == FObjectTableColumns::ClassNameColumnId &&
-			//	Node.Is<FObjectNode>() &&
-			//	Node.As<FObjectNode>().GetObjectId() != uint32(-1))
-			//{
-			//	return GetNodeValue(Node);
-			//}
+			if (Node.Is<FObjectNode>())
+			{
+				return GetNodeValue(Node);
+			}
 			if (Node.IsGroup() && Node.Is<FTableTreeNode>())
 			{
 				const FTableTreeNode& TableTreeNode = Node.As<FTableTreeNode>();
@@ -152,6 +152,14 @@ void FObjectTable::AddDefaultColumns()
 		public:
 			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
 			{
+				if (Node.IsGroup() && Node.Is<FTableTreeNode>())
+				{
+					const FTableTreeNode& TableTreeNode = Node.As<FTableTreeNode>();
+					if (TableTreeNode.HasAggregatedValue(FObjectTableColumns::ObjectCountColumnId))
+					{
+						return TableTreeNode.GetAggregatedValue(FObjectTableColumns::ObjectCountColumnId);
+					}
+				}
 				if (Node.Is<FObjectNode>())
 				{
 					return FTableCellValue(static_cast<int64>(1));
@@ -1050,14 +1058,13 @@ void FObjectTable::AddDefaultColumns()
 	}
 	//////////////////////////////////////////////////
 	// System Memory Size Column
-
 	{
 		TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FObjectTableColumns::SystemMemorySizeColumnId);
 		FTableColumn& Column = *ColumnRef;
 
 		Column.SetIndex(ColumnIndex++);
 
-		Column.SetShortName(LOCTEXT("SystemMemorySizeColumnName", "Mem Size"));
+		Column.SetShortName(LOCTEXT("SystemMemorySizeColumnName", "System Mem"));
 		Column.SetTitleName(LOCTEXT("SystemMemorySizeColumnTitle", "System Memory Size"));
 		Column.SetDescription(LOCTEXT("SystemMemorySizeColumnDesc", "The estimated system memory size (bytes) of the UObject instance"));
 
@@ -1111,14 +1118,13 @@ void FObjectTable::AddDefaultColumns()
 	}
 	//////////////////////////////////////////////////
 	// Video Memory Size Column
-
 	{
 		TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FObjectTableColumns::VideoMemorySizeColumnId);
 		FTableColumn& Column = *ColumnRef;
 
 		Column.SetIndex(ColumnIndex++);
 
-		Column.SetShortName(LOCTEXT("VideoMemorySizeColumnName", "Video Size"));
+		Column.SetShortName(LOCTEXT("VideoMemorySizeColumnName", "Video Mem"));
 		Column.SetTitleName(LOCTEXT("VideoMemorySizeColumnTitle", "Video Memory Size"));
 		Column.SetDescription(LOCTEXT("VideoMemorySizeColumnDesc", "The estimated video memory size (bytes) of the UObject instance"));
 
@@ -1172,7 +1178,6 @@ void FObjectTable::AddDefaultColumns()
 	}
 	//////////////////////////////////////////////////
 	// Estimated Size Column
-
 	{
 		TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FObjectTableColumns::EstimatedSizeColumnId);
 		FTableColumn& Column = *ColumnRef;
@@ -1198,7 +1203,7 @@ void FObjectTable::AddDefaultColumns()
 		}
 
 		Column.SetHorizontalAlignment(HAlign_Right);
-		Column.SetInitialWidth(60.0f);
+		Column.SetInitialWidth(100.0f);
 
 		Column.SetDataType(ETableCellDataType::Int64);
 
@@ -1271,7 +1276,6 @@ void FObjectTable::AddDefaultColumns()
 	}
 	//////////////////////////////////////////////////
 	// Impact Column
-
 	{
 		TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FObjectTableColumns::ImpactColumnId);
 		FTableColumn& Column = *ColumnRef;
@@ -1355,18 +1359,16 @@ void FObjectTable::AddDefaultColumns()
 		AddColumn(ColumnRef);
 	}
 	//////////////////////////////////////////////////
-	// Inclusive System Memory Size Column
-
-	if (!bIsSimplifiedMode)
+	// Total System Memory Size Column
 	{
-		TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FObjectTableColumns::InclSystemMemorySizeColumnId);
+		TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FObjectTableColumns::TotalSystemMemorySizeColumnId);
 		FTableColumn& Column = *ColumnRef;
 
 		Column.SetIndex(ColumnIndex++);
 
-		Column.SetShortName(LOCTEXT("InclSystemMemorySizeColumnName", "Incl. Mem Size"));
-		Column.SetTitleName(LOCTEXT("InclSystemMemorySizeColumnTitle", "Inclusive System Memory Size"));
-		Column.SetDescription(LOCTEXT("InclSystemMemorySizeColumnDesc", "The total estimated system memory size (bytes) of the UObject instance (including references)"));
+		Column.SetShortName(LOCTEXT("TotalSystemMemorySizeColumnName", "Total System Mem"));
+		Column.SetTitleName(LOCTEXT("TotalSystemMemorySizeColumnTitle", "Total System Memory Size"));
+		Column.SetDescription(LOCTEXT("TotalSystemMemorySizeColumnDesc", "The total estimated system memory size (bytes) of the UObject instance (including sub-objects)"));
 
 		Column.SetFlags(ETableColumnFlags::CanBeHidden |
 						ETableColumnFlags::CanBeFiltered);
@@ -1384,7 +1386,7 @@ void FObjectTable::AddDefaultColumns()
 				if (Node.Is<FObjectNode>())
 				{
 					const FObjectNode& ObjectNode = Node.As<FObjectNode>();
-					return FTableCellValue(int64(ObjectNode.GetInclusiveSystemMemorySize()));
+					return FTableCellValue(int64(ObjectNode.GetTotalSystemMemorySize()));
 				}
 				return TOptional<FTableCellValue>();
 			}
@@ -1403,23 +1405,21 @@ void FObjectTable::AddDefaultColumns()
 		//TSharedRef<IFilterValueConverter> Converter = MakeShared<FMemoryFilterValueConverter>();
 		//Column.SetValueConverter(Converter);
 
-		Column.SetAggregation(ETableColumnAggregation::None);
+		Column.SetAggregation(ETableColumnAggregation::Sum);
 
 		AddColumn(ColumnRef);
 	}
 	//////////////////////////////////////////////////
-	// Inclusive Video Memory Size Column
-
-	if (!bIsSimplifiedMode)
+	// Total Video Memory Size Column
 	{
-		TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FObjectTableColumns::InclVideoMemorySizeColumnId);
+		TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FObjectTableColumns::TotalVideoMemorySizeColumnId);
 		FTableColumn& Column = *ColumnRef;
 
 		Column.SetIndex(ColumnIndex++);
 
-		Column.SetShortName(LOCTEXT("InclVideoMemorySizeColumnName", "Incl. Video Size"));
-		Column.SetTitleName(LOCTEXT("InclVideoMemorySizeColumnTitle", "Inclusive Video Memory Size"));
-		Column.SetDescription(LOCTEXT("InclVideoMemorySizeColumnDesc", "The total estimated video memory size (bytes) of the UObject instance (including references)"));
+		Column.SetShortName(LOCTEXT("TotalVideoMemorySizeColumnName", "Total Video Mem"));
+		Column.SetTitleName(LOCTEXT("TotalVideoMemorySizeColumnTitle", "Total Video Memory Size"));
+		Column.SetDescription(LOCTEXT("TotalVideoMemorySizeColumnDesc", "The total estimated video memory size (bytes) of the UObject instance (including references)"));
 
 		Column.SetFlags(ETableColumnFlags::CanBeHidden |
 						ETableColumnFlags::CanBeFiltered);
@@ -1437,7 +1437,7 @@ void FObjectTable::AddDefaultColumns()
 				if (Node.Is<FObjectNode>())
 				{
 					const FObjectNode& ObjectNode = Node.As<FObjectNode>();
-					return FTableCellValue(int64(ObjectNode.GetInclusiveVideoMemorySize()));
+					return FTableCellValue(int64(ObjectNode.GetTotalVideoMemorySize()));
 				}
 				return TOptional<FTableCellValue>();
 			}
@@ -1456,30 +1456,28 @@ void FObjectTable::AddDefaultColumns()
 		//TSharedRef<IFilterValueConverter> Converter = MakeShared<FMemoryFilterValueConverter>();
 		//Column.SetValueConverter(Converter);
 
-		Column.SetAggregation(ETableColumnAggregation::None);
+		Column.SetAggregation(ETableColumnAggregation::Sum);
 
 		AddColumn(ColumnRef);
 	}
 	//////////////////////////////////////////////////
-	// Inclusive Estimated Size Column
-
-	if (!bIsSimplifiedMode)
+	// Total Estimated Size Column
 	{
-		TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FObjectTableColumns::InclEstimatedSizeColumnId);
+		TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FObjectTableColumns::TotalEstimatedSizeColumnId);
 		FTableColumn& Column = *ColumnRef;
 
 		Column.SetIndex(ColumnIndex++);
 
-		Column.SetShortName(LOCTEXT("InclEstimatedSizeColumnName", "Incl. Estimated Size"));
-		Column.SetTitleName(LOCTEXT("InclEstimatedSizeColumnTitle", "Inclusive Estimated Size (MiB)"));
-		Column.SetDescription(LOCTEXT("InclEstimatedSizeColumnDesc", "The total estimated memory size (including references), in MiB"));
+		Column.SetShortName(LOCTEXT("TotalEstimatedSizeColumnName", "Total Estimated Size"));
+		Column.SetTitleName(LOCTEXT("TotalEstimatedSizeColumnTitle", "Total Estimated Size (MiB)"));
+		Column.SetDescription(LOCTEXT("TotalEstimatedSizeColumnDesc", "The total estimated memory size (system memory + video memory, including sub-objects), in MiB"));
 
 		Column.SetFlags(ETableColumnFlags::CanBeHidden |
 						ETableColumnFlags::CanBeFiltered |
 						ETableColumnFlags::IsDynamic);
 
 		Column.SetHorizontalAlignment(HAlign_Right);
-		Column.SetInitialWidth(60.0f);
+		Column.SetInitialWidth(100.0f);
 
 		Column.SetDataType(ETableCellDataType::Int64);
 
@@ -1491,7 +1489,7 @@ void FObjectTable::AddDefaultColumns()
 				if (Node.Is<FObjectNode>())
 				{
 					const FObjectNode& ObjectNode = Node.As<FObjectNode>();
-					return FTableCellValue(static_cast<int64>(ObjectNode.GetInclusiveEstimatedMemorySize()));
+					return FTableCellValue(static_cast<int64>(ObjectNode.GetTotalEstimatedMemorySize()));
 				}
 				return TOptional<FTableCellValue>();
 			}
@@ -1542,6 +1540,90 @@ void FObjectTable::AddDefaultColumns()
 		Column.SetValueFormatter(Formatter);
 
 		TSharedRef<FSorterByInt64Value> Sorter = MakeShared<FSorterByInt64Value>(ColumnRef);
+		Sorter->SetShouldSortGroupsFirst(false);
+		Column.SetValueSorter(Sorter);
+		Column.SetInitialSortMode(EColumnSortMode::Descending);
+
+		Column.SetAggregation(ETableColumnAggregation::Sum);
+
+		AddColumn(ColumnRef);
+	}
+	//////////////////////////////////////////////////
+	// Total Impact Column
+	{
+		TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FObjectTableColumns::TotalImpactColumnId);
+		FTableColumn& Column = *ColumnRef;
+
+		Column.SetIndex(ColumnIndex++);
+
+		Column.SetShortName(LOCTEXT("TotalImpactColumnName", "Total Impact"));
+		Column.SetTitleName(LOCTEXT("TotalImpactColumnTitle", "Total Impact (%)"));
+		Column.SetDescription(LOCTEXT("TotalImpactColumnDesc", "The impact (percentage) of total estimated memory size"));
+
+		if (bIsSimplifiedMode)
+		{
+			Column.SetFlags(ETableColumnFlags::ShouldBeVisible |
+							ETableColumnFlags::CanBeHidden |
+							ETableColumnFlags::CanBeFiltered |
+							ETableColumnFlags::IsDynamic);
+		}
+		else
+		{
+			Column.SetFlags(ETableColumnFlags::CanBeHidden |
+							ETableColumnFlags::CanBeFiltered |
+							ETableColumnFlags::IsDynamic);
+		}
+
+		Column.SetHorizontalAlignment(HAlign_Right);
+		Column.SetInitialWidth(60.0f);
+
+		Column.SetDataType(ETableCellDataType::Double);
+
+		class FValueGetter : public FTableCellValueGetter
+		{
+		public:
+			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+			{
+				TOptional<double> Impact = FObjectNode::GetTotalEstimatedMemoryImpact(Node);
+				if (Impact.IsSet())
+				{
+					return FTableCellValue(static_cast<double>(Impact.GetValue()));
+				}
+				return TOptional<FTableCellValue>();
+			}
+		};
+		TSharedRef<ITableCellValueGetter> Getter = MakeShared<FValueGetter>();
+		Column.SetValueGetter(Getter);
+
+		class FImpactFormatter : public FTableCellValueFormatter
+		{
+		public:
+			virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override
+			{
+				if (InValue.IsSet())
+				{
+					const double Ratio = InValue.GetValue().Double;
+					int64 Percent = FMath::RoundToInt(Ratio * 100.0);
+					return FText::Format(LOCTEXT("ImpactFmt", "{0}%"), FText::AsNumber(Percent));
+				}
+				return FText::GetEmpty();
+			}
+			virtual FText FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const override
+			{
+				if (InValue.IsSet())
+				{
+					const double Ratio = InValue.GetValue().Double;
+					FNumberFormattingOptions Options;
+					Options.MaximumFractionalDigits = 2;
+					return FText::Format(LOCTEXT("ImpactTooltipFmt", "{0}"), FText::AsPercent(Ratio, &Options));
+				}
+				return FText::GetEmpty();
+			}
+		};
+		TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FImpactFormatter>();
+		Column.SetValueFormatter(Formatter);
+
+		TSharedRef<FSorterByDoubleValue> Sorter = MakeShared<FSorterByDoubleValue>(ColumnRef);
 		Sorter->SetShouldSortGroupsFirst(false);
 		Column.SetValueSorter(Sorter);
 		Column.SetInitialSortMode(EColumnSortMode::Descending);

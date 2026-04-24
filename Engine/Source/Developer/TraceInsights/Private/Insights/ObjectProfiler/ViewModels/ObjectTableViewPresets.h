@@ -20,7 +20,6 @@ public:
 	static TSharedRef<ITableTreeViewPreset> CreateObjectViewPreset(SObjectTableTreeView& TableTreeView);
 	static TSharedRef<ITableTreeViewPreset> CreateClassViewPreset(SObjectTableTreeView& TableTreeView);
 	static TSharedRef<ITableTreeViewPreset> CreateOuterViewPreset(SObjectTableTreeView& TableTreeView);
-	static TSharedRef<ITableTreeViewPreset> CreatePackageViewPreset(SObjectTableTreeView& TableTreeView);
 };
 
 } // namespace UE::Insights::ObjectProfiler
