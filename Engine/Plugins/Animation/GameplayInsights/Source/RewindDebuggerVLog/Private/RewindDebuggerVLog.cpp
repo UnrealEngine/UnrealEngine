@@ -31,6 +31,12 @@ namespace UE::RewindDebugger::VLog
 const FName MenuSectionName("Visual Logger");
 
 TAutoConsoleVariable<int32> CVarRewindDebuggerVLogUseActor(TEXT("a.RewindDebugger.VisualLogs.UseActor"), 0, TEXT("Use actor based debug renderer for visual logs"));
+
+// When 1, live ImmediateRender bypasses the DebuggedObjectIds filter and renders every VLog entry regardless of whether its owner is selected in the RewindDebugger track tree.
+// Intended to be driven from a future UI toggle; exposed as a CVar for now.
+TAutoConsoleVariable<bool> CVarRewindDebuggerVLogRenderAllObjects(TEXT("a.RewindDebugger.VisualLogs.RenderAllObjects")
+	, false
+	, TEXT("When true, live immediate-render draws shapes for every VLog entry without filtering by the selected tracks."));
 }
 
 void FRewindDebuggerVLog::OnShowDebugInfo(UCanvas* Canvas, APlayerController* Player)
@@ -82,6 +88,10 @@ void FRewindDebuggerVLog::OnShowDebugInfo(UCanvas* Canvas, APlayerController* Pl
 
 FRewindDebuggerVLog::~FRewindDebuggerVLog()
 {
+	// FVisualLoggerTraceDevice is a singleton that outlives this extension, so leaving the
+	// delegate bound would let the next Serialize call invoke into freed memory on teardown.
+	FVisualLoggerTraceDevice::Get().ImmediateRenderDelegate.Unbind();
+
 	UDebugDrawService::Unregister(DelegateHandle);
 
 	if (const IRewindDebuggerModule* RewindDebuggerModule = FModuleManager::GetModulePtr<IRewindDebuggerModule>("RewindDebugger"))
@@ -138,6 +148,7 @@ void FRewindDebuggerVLog::Initialize()
 		}));
 
 	FVisualLoggerTraceDevice& TraceDevice = FVisualLoggerTraceDevice::Get();
+	ensure(!TraceDevice.ImmediateRenderDelegate.IsBound());
 	TraceDevice.ImmediateRenderDelegate.BindRaw(this, &FRewindDebuggerVLog::ImmediateRender);
 
 	DelegateHandle = UDebugDrawService::Register(TEXT("VirtualTextureResidency")/*TEXT("VisLog")*/, FDebugDrawDelegate::CreateRaw(this, &FRewindDebuggerVLog::OnShowDebugInfo));
@@ -176,7 +187,13 @@ void FRewindDebuggerVLog::RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* 
 void FRewindDebuggerVLog::ImmediateRender(const UObject* Object, const FVisualLogEntry& Entry)
 {
 #if OBJECT_TRACE_ENABLED
-	uint64 ObjectId = FObjectTrace::GetObjectId(Object);
+	if (UE::RewindDebugger::VLog::CVarRewindDebuggerVLogRenderAllObjects.GetValueOnAnyThread())
+	{
+		ImmediateRenderQueue.Add(Entry);
+		return;
+	}
+
+	const uint64 ObjectId = FObjectTrace::GetObjectId(Object);
 	if (DebuggedObjectIds.Contains(ObjectId))
 	{
 		ImmediateRenderQueue.Add(Entry);
@@ -314,17 +331,24 @@ void FRewindDebuggerVLog::Update(float DeltaTime, IRewindDebugger* RewindDebugge
 {
 }
 
-void FRewindDebuggerVLog::OnTrackListChanged(IRewindDebugger* RewindDebugger)
+void FRewindDebuggerVLog::CollectDebuggedObjectIds(const TArray<TSharedPtr<FDebugObjectInfo>>& Objects)
 {
-	const TArray<TSharedPtr<FDebugObjectInfo>>& DebuggedObjects = RewindDebugger->GetDebuggedObjects();
-	DebuggedObjectIds.Reset(DebuggedObjects.Num());
-	for (const TSharedPtr<FDebugObjectInfo>& Object : DebuggedObjects)
+	// Matches the traversal in AddLogEntries so the live ImmediateRender filter covers the same tree
+	// the replay path renders, including child components.
+	for (const TSharedPtr<FDebugObjectInfo>& Object : Objects)
 	{
 		if (Object->Id.IsSet())
 		{
 			DebuggedObjectIds.Push(Object->GetUObjectId());
 		}
+		CollectDebuggedObjectIds(Object->Children);
 	}
+}
+
+void FRewindDebuggerVLog::OnTrackListChanged(IRewindDebugger* RewindDebugger)
+{
+	DebuggedObjectIds.Reset();
+	CollectDebuggedObjectIds(RewindDebugger->GetDebuggedObjects());
 }
 
 #undef LOCTEXT_NAMESPACE
