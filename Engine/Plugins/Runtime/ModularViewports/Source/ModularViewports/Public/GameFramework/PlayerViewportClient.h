@@ -23,7 +23,7 @@ namespace UE
 		bool bFilterInputByPlayer;
 
 	public:
-		UE_API FPlayerViewportClient(TWeakObjectPtr<ULocalPlayer> InPlayer);
+		UE_API FPlayerViewportClient(ULocalPlayer& InPlayer);
 
 		const TWeakObjectPtr<ULocalPlayer>& GetLocalPlayer() const
 		{

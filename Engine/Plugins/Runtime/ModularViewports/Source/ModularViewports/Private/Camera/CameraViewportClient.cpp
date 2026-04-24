@@ -96,8 +96,8 @@ namespace UE::CameraViewportClient
 
 namespace UE
 {
-	FCameraViewportClient::FCameraViewportClient(TWeakObjectPtr<UCameraComponent> InCameraComponent)
-		: Camera(InCameraComponent)
+	FCameraViewportClient::FCameraViewportClient(const UCameraComponent& InCameraComponent)
+		: Camera(&InCameraComponent)
 	{
 	}
 
