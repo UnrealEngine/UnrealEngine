@@ -353,10 +353,14 @@ void FDataflowSimulationScene::UpdateTimelinedataFromAnimations()
 		// No animation - reset to the cache params time range
 		SetTimeRange(SceneDescription->CacheParams.TimeRange);
 	}
+
+	BroadcastTimeRangeUpdated();
+}
+
+void FDataflowSimulationScene::BroadcastTimeRangeUpdated()
+{
 	const float ActualLength = TimeRange[1] - TimeRange[0];
-
 	NumFrames = FMath::Max(1, (ActualLength > 0) ? FMath::Floor((ActualLength + UE_SMALL_NUMBER) * SceneDescription->CacheParams.FrameRate) + 1 : 1);
-
 	if (OnTimeRangeUpdated.IsBound())
 	{
 		OnTimeRangeUpdated.Broadcast(*this);
@@ -661,6 +665,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Register components, cache manager, selection...
 	CreateSimulationScene();
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UDataflowSimulationSceneDescription, CacheParams))
+	{
+		// The user just edited CacheParams directly (TimeRange, FrameRate, etc.).
+		// CreateSimulationScene has already synced TimeRange from CacheParams.TimeRange;
+		// re-deriving from the animation length here would clobber the user's edit.
+		BroadcastTimeRangeUpdated();
+	}
+	else
+	{
+		// Preview BP / CacheAsset changes can affect the effective animation length;
+		// refresh the timeline so the scrubber bounds track the new preview state.
+		UpdateTimelinedataFromAnimations();
+	}
 }
 
 void FDataflowSimulationScene::ReadPreviewPropertiesFromDataflowOwner()
