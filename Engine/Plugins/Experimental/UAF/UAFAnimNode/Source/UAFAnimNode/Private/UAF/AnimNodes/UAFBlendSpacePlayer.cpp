@@ -103,9 +103,14 @@ namespace UE::UAF
 
 		FVector BlendParameters(Data->XAxisSamplePoint.GetValue(Context.GetVariablesOwner()), Data->YAxisSamplePoint.GetValue(Context.GetVariablesOwner()), 0.0f);
 
+		UAF_TRACE_ANIMNODE_VALUE(Context, this, "InputX", BlendParameters.X);
+		UAF_TRACE_ANIMNODE_VALUE(Context, this, "InputY", BlendParameters.Y);
+		
 		ResetChildren();
 
 		const FVector FilteredBlendParams = BlendSpace->FilterInput(&BlendFilter, BlendParameters, DeltaTime);
+		UAF_TRACE_ANIMNODE_VALUE(Context, this, "FilteredX", FilteredBlendParams.X);
+		UAF_TRACE_ANIMNODE_VALUE(Context, this, "FilteredY", FilteredBlendParams.Y);
 
 		if (BlendSpace->UpdateBlendSamples(FilteredBlendParams, DeltaTime, BlendSamplesData, CachedTriangulationIndex))
 		{
@@ -257,7 +262,14 @@ namespace UE::UAF
 #if UAF_TRACE_ENABLED
 	FString FUAFBlendSpacePlayer::GetDebugName() const
 	{
-		return "Blend Space AnimNode";
+		if (BlendSpace)
+		{
+			return BlendSpace->GetName();
+		}
+		else
+		{
+			return "Blend Space Player";
+		}
 	}
 
 	UStruct* FUAFBlendSpacePlayer::GetDebugStruct() const
