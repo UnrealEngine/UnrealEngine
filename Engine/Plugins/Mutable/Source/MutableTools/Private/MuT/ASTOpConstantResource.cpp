@@ -359,7 +359,8 @@ namespace UE::Mutable::Private
 				.ImageSizeX    = Image->GetSizeX(),
 				.ImageSizeY    = Image->GetSizeY(),
 				.LODCount      = (uint8)LODsToStore,
-				.NumLODsInTail = (uint8)FMath::Max(0, LODsToStore - FirstLODToStoreInTail),
+				// The last image is always considered part of the tail.
+				.NumLODsInTail = (uint8)FMath::Max(1, LODsToStore - FirstLODToStoreInTail), 
 				.Flags         = Image->Flags,
 				.ImageFormat   = Image->GetFormat(),
 			};
@@ -374,66 +375,68 @@ namespace UE::Mutable::Private
 				AddImageToProgram(ImOp.ExtractMip(Image.Get(), LOD));
 			}
 
-			EImageFormat ImageUnCompressedFormat = GetUncompressedFormat(Image->GetFormat());
-
-			// Extract Mip does not support RGB images if it needs to resize.
-			ImageUnCompressedFormat = ImageUnCompressedFormat == EImageFormat::RGB_UByte
-					? EImageFormat::RGBA_UByte
-					: ImageUnCompressedFormat;
-
-			TManagedPtr<const FImage> RawImage = Image;
-			if (ImageUnCompressedFormat != Image->GetFormat())
-			{
-				int32 FirstLODToDecompress = FMath::Min(Image->GetLODCount() - 1, LOD);
-				RawImage = ImOp.ImagePixelFormat(MaxQuality, RawImage.Get(), ImageUnCompressedFormat, FirstLODToDecompress);
-				RawImage = ImOp.ExtractMip(RawImage.Get(), LOD - FirstLODToDecompress);
-			}
-			else
-			{
-				RawImage = ImOp.ExtractMip(RawImage.Get(), LOD);
-			}
-
-			// Store LODs that will be stored as a single rom per LOD and need to be generated.
-			for (; LOD < FirstLODToStoreInTail; ++LOD)
-			{
-				AddImageToProgram(ImOp.ImagePixelFormat(MaxQuality, RawImage.Get(), Image->GetFormat()));
-
-				// This is wrong, we are losing signal, but compilation performance gets badly affected on
-				// models with lots of images if we scale down from the original image.  
-				RawImage = ImOp.ExtractMip(RawImage.Get(), 1);
-			}
-
-			// Store LODs that will be stored together in a single rom.
-			const int32 RawImageLOD = LOD;
 			if (LOD < LODsToStore)
 			{
-				TManagedPtr<FImage> ImageToStore = ImOp.ExtractMip(RawImage.Get(), LOD - RawImageLOD);
-				ImageToStore->DataStorage.SetNumLODs(LODRange.NumLODsInTail);
-				++LOD;
-				
-				for (; LOD < LODsToStore; ++LOD)
+				EImageFormat ImageUnCompressedFormat = GetUncompressedFormat(Image->GetFormat());
+
+				// Extract Mip does not support RGB images if it needs to resize.
+				ImageUnCompressedFormat = ImageUnCompressedFormat == EImageFormat::RGB_UByte
+						? EImageFormat::RGBA_UByte
+						: ImageUnCompressedFormat;
+
+				TManagedPtr<const FImage> RawImage = Image;
+				if (ImageUnCompressedFormat != Image->GetFormat())
 				{
-					TManagedPtr<FImage> SrcLODImage = ImOp.ExtractMip(RawImage.Get(), LOD - RawImageLOD);
-
-					const int32 DestLOD = LOD - FirstLODToStoreInTail;
-					
-					// Some formats that are not block based will not allocate data when setting the number of LODs.
-					// NOTE: We are working with uncompressed formats, probably this is not needed.
-					if (ImageToStore->DataStorage.GetLOD(DestLOD).IsEmpty())
-					{
-						ImageToStore->DataStorage.ResizeLOD(DestLOD, SrcLODImage->DataStorage.GetLOD(0).Num());
-					}
-					
-					TArrayView<uint8> SrcView  = SrcLODImage->DataStorage.GetLOD(0);
-					TArrayView<uint8> DestView = ImageToStore->DataStorage.GetLOD(DestLOD);
-
-					check(DestView.Num() == SrcView.Num());
-					FMemory::Memcpy(DestView.GetData(), SrcView.GetData(), DestView.Num());	
+					int32 FirstLODToDecompress = FMath::Min(Image->GetLODCount() - 1, LOD);
+					RawImage = ImOp.ImagePixelFormat(MaxQuality, RawImage.Get(), ImageUnCompressedFormat, FirstLODToDecompress);
+					RawImage = ImOp.ExtractMip(RawImage.Get(), LOD - FirstLODToDecompress);
+				}
+				else
+				{
+					RawImage = ImOp.ExtractMip(RawImage.Get(), LOD);
 				}
 
-				AddImageToProgram(ImOp.ImagePixelFormat(MaxQuality, ImageToStore.Get(), Image->GetFormat()));
-			}
+				// Store LODs that will be stored as a single rom per LOD and need to be generated.
+				for (; LOD < FirstLODToStoreInTail; ++LOD)
+				{
+					AddImageToProgram(ImOp.ImagePixelFormat(MaxQuality, RawImage.Get(), Image->GetFormat()));
 
+					// This is wrong, we are losing signal, but compilation performance gets badly affected on
+					// models with lots of images if we scale down from the original image.  
+					RawImage = ImOp.ExtractMip(RawImage.Get(), 1);
+				}
+
+				// Store LODs that will be stored together in a single rom.
+				const int32 RawImageLOD = LOD;
+				if (LOD < LODsToStore)
+				{
+					TManagedPtr<FImage> ImageToStore = ImOp.ExtractMip(RawImage.Get(), LOD - RawImageLOD);
+					ImageToStore->DataStorage.SetNumLODs(LODRange.NumLODsInTail);
+					++LOD;
+					
+					for (; LOD < LODsToStore; ++LOD)
+					{
+						TManagedPtr<FImage> SrcLODImage = ImOp.ExtractMip(RawImage.Get(), LOD - RawImageLOD);
+
+						const int32 DestLOD = LOD - FirstLODToStoreInTail;
+						
+						// Some formats that are not block based will not allocate data when setting the number of LODs.
+						// NOTE: We are working with uncompressed formats, probably this is not needed.
+						if (ImageToStore->DataStorage.GetLOD(DestLOD).IsEmpty())
+						{
+							ImageToStore->DataStorage.ResizeLOD(DestLOD, SrcLODImage->DataStorage.GetLOD(0).Num());
+						}
+						
+						TArrayView<uint8> SrcView  = SrcLODImage->DataStorage.GetLOD(0);
+						TArrayView<uint8> DestView = ImageToStore->DataStorage.GetLOD(DestLOD);
+
+						check(DestView.Num() == SrcView.Num());
+						FMemory::Memcpy(DestView.GetData(), SrcView.GetData(), DestView.Num());	
+					}
+
+					AddImageToProgram(ImOp.ImagePixelFormat(MaxQuality, ImageToStore.Get(), Image->GetFormat()));
+				}
+			}
 			return Program.ConstantImages.Add(LODRange);
 		}
 	}
