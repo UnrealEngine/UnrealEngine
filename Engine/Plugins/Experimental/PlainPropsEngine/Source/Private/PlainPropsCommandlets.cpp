@@ -395,19 +395,20 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 	UE_LOGFMT(LogPlainPropsEngine, Display, "Starting roundtrip test...");
 
 	// Roundtrip
+	int32 Result;
 	if (BatchType == EBatchType::Linker)
 	{
-		RoundtripViaLinkerBatch(Objects, Options, LinkerDiffFilter, DropPackages);
+		Result = RoundtripViaLinkerBatch(Objects, Options, LinkerDiffFilter, DropPackages);
 	}
 	else
 	{
-		RoundtripViaPlainBatch(Objects, Options);
+		Result = RoundtripViaPlainBatch(Objects, Options);
 	}
 	
 	TRACE_CPUPROFILER_EVENT_FLUSH();
 	FPlatformMisc::RequestExit(true, TEXT("TestPlainProps"));
 	UE_LOGFMT(LogPlainPropsEngine, Display, "Done!");
-	return 0;
+	return Result;
 }
 
 

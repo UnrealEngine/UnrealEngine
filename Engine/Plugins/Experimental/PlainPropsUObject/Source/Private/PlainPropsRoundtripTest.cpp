@@ -643,8 +643,8 @@ public:
 
 	static void PrintDebugInfo()
 	{
-		UE_LOGFMT(LogPlainPropsUObject, Display,
-			"Loaded {NumLoaded} exports, {NumUpdates} load plan updates", NumLoaded, NumUpdates);
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Loaded {NumLoaded} exports", NumLoaded);
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Updated {NumUpdates} dynamic load plans", NumUpdates);
 	}
 
 private:
@@ -2355,6 +2355,8 @@ int32 RoundtripViaLinkerBatch(
 	const FLinkerDiffFilter& DiffFilter,
 	FDropPackagesFunc DropPackagesFunc)
 {
+	int32 RoundtripResult = 0;
+
 #if PP_WITH_ENGINE_HOOKS
 	TRACE_CPUPROFILER_EVENT_SCOPE(RoundtripViaLinkerBatch);
 
@@ -2396,11 +2398,11 @@ int32 RoundtripViaLinkerBatch(
 			PinPackage(Package);
 		}
 	}
-	int32 NumPackages = SavedPackages.Num();
+	const int32 NumTotalPackages = SavedPackages.Num();
 
-	FPlainPropsLinkerSandbox::Initialize(NumPackages, /* bAllAssets*/ !Objects.Num());
+	FPlainPropsLinkerSandbox::Initialize(NumTotalPackages, /* bAllAssets*/ !Objects.Num());
 
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Saving {SaveNum} packages...", NumPackages);
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Saving {SaveNum} packages...", NumTotalPackages);
 
 	{
 		FScopeSaveTestPackage SaveScope;
@@ -2430,7 +2432,6 @@ int32 RoundtripViaLinkerBatch(
 				It.RemoveCurrent();
 			}
 		}
-		NumPackages = SavedPackages.Num();
 
 		// Unpin remaining packages, no more GC is expected, and some DropPackage callbacks tend to recreate uobjects.
 		for (UPackage* Package : SavedPackages)
@@ -2438,6 +2439,8 @@ int32 RoundtripViaLinkerBatch(
 			UnpinPackage(Package);
 		}
 	}
+	check(SavedPackages.Num() == PackageNames.Num());
+	const int32 NumPackages = SavedPackages.Num();
 
 	// Roundtrip to text, also dumping all packages as yaml to disk
 	if (EnumHasAnyFlags(Options, ERoundtrip::TextMemory | ERoundtrip::TextStable))
@@ -2526,7 +2529,7 @@ int32 RoundtripViaLinkerBatch(
 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(DiffPackages);
-			UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing {Num} packages...\n", NumPackages);
+			UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing {Num} packages...", NumPackages);
 
 			EParallelForFlags Flags = EParallelForFlags::Unbalanced;
 			Flags |= FPlatformMisc::IsDebuggerPresent() ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None;
@@ -2606,13 +2609,19 @@ int32 RoundtripViaLinkerBatch(
 					}
 				}
 			}, Flags);
-			UE_LOGFMT(LogPlainPropsUObject, Display, "");
-			UE_LOGFMT(LogPlainPropsUObject, Display, "Ignored {NumIgnored} package diff(s) in {Num} package(s)", NumIgnored, NumPackages);
-			UE_LOGFMT(LogPlainPropsUObject, Display, "Detected {NumDiffs} package diff(s) in {Num} package(s)", NumDiffs, NumPackages);
+
+			RoundtripResult = NumDiffs;
+			UE_LOGFMT(LogPlainPropsUObject, Display, "----------------------------------------");
+			UE_LOGFMT(LogPlainPropsUObject, Display, "Roundtrippped {Num} packages", PackageNames.Num());
+			FPersistentBatchLoader::PrintDebugInfo();
+			UE_LOGFMT(LogPlainPropsUObject, Display, "Ignored {NumIgnored} package diffs", NumIgnored);
+			UE_LOGFMT(LogPlainPropsUObject, Display, "Detected {NumDiffs} package diffs", NumDiffs);
+			UE_LOGFMT(LogPlainPropsUObject, Display, "----------------------------------------");
+			UE_LOGFMT(LogPlainPropsUObject, Display, "Linker override: {Status}", PP_OVERRIDE_OBJECT_LOADING ? "LoadObject" : "LoadProperties");
+			UE_LOGFMT(LogPlainPropsUObject, Display, "Result: {Status}", RoundtripResult ? "Failure" : "Success");
 		}
 	}
 
-	FPersistentBatchLoader::PrintDebugInfo();
 	TRACE_CPUPROFILER_EVENT_FLUSH();
 	
 	{
@@ -2633,7 +2642,7 @@ int32 RoundtripViaLinkerBatch(
 #endif
 
 #endif // PP_WITH_ENGINE_HOOKS
-	return 0;
+	return RoundtripResult;
 }
 
 bool SaveTestPackage(UPackage* Package, const FString& Filename, const FSavePackageArgs& SaveArgs)
