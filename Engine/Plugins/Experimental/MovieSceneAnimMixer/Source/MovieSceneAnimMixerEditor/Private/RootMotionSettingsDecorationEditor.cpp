@@ -442,7 +442,7 @@ void FRootMotionSettingsDecorationEditor::PopulateRootTransformMenu(
 					: DisabledTooltip,
 				FSlateIcon(),
 				FUIAction(
-					FExecuteAction::CreateRaw(this, &FRootMotionSettingsDecorationEditor::OpenBoneMatchDialog,
+					FExecuteAction::CreateStatic(&FRootMotionSettingsDecorationEditor::OpenBoneMatchDialog,
 						WeakSection.Get(), WeakSettings.Get(), ObjectBinding, Sequencer),
 					FCanExecuteAction::CreateLambda([bCanRematch] { return bCanRematch; })
 				)
@@ -468,7 +468,7 @@ void FRootMotionSettingsDecorationEditor::PopulateRootTransformMenu(
 					: LOCTEXT("MatchBone_NoRef_Tooltip", "No other sections available for bone matching"),
 				FSlateIcon(),
 				FUIAction(
-					FExecuteAction::CreateRaw(this, &FRootMotionSettingsDecorationEditor::OpenBoneMatchDialog,
+					FExecuteAction::CreateStatic(&FRootMotionSettingsDecorationEditor::OpenBoneMatchDialog,
 						WeakSection.Get(), WeakSettings.Get(), ObjectBinding, Sequencer),
 					FCanExecuteAction::CreateLambda([bHasReferenceSections] { return bHasReferenceSections; })
 				)
@@ -570,8 +570,8 @@ void FRootMotionSettingsDecorationEditor::OpenBoneMatchDialog(
 		.MixerTrack(MixerTrack)
 		.Decoration(Settings)
 		.ObjectBinding(ObjectBinding)
-		.OnAccepted(FOnBoneMatchAccepted::CreateRaw(
-			this, &FRootMotionSettingsDecorationEditor::OnBoneMatchAccepted,
+		.OnAccepted(FOnBoneMatchAccepted::CreateStatic(
+			&FRootMotionSettingsDecorationEditor::OnBoneMatchAccepted,
 			Section, Settings, WeakSequencer));
 
 	Dialog->OpenDialog(true);
@@ -757,12 +757,23 @@ TSharedPtr<SWidget> FRootMotionSettingsDecorationEditor::CreateKeyEditor(
 			return 0;
 		}),
 		SEnumComboBox::FOnEnumSelectionChanged::CreateLambda(
-			[WeakSettings, WeakSection, WeakSequencer](int32 Selection, ESelectInfo::Type)
+			[WeakSettings, WeakSection, WeakSequencer, ObjectBindingID](int32 Selection, ESelectInfo::Type)
 			{
 				UMovieSceneRootMotionSettingsDecoration* Settings = WeakSettings.Get();
 				UMovieSceneSection* Section = WeakSection.Get();
 				if (!Settings || !Section)
 				{
+					return;
+				}
+
+				// Bone Match requires an actual match key on the channel to be valid.
+				// If the user picks it without one, open the dialog instead of setting the mode;
+				// the dialog's accept handler switches the mode on success.
+				if (Selection == (int32)EMovieSceneRootMotionTransformMode::BoneMatch
+					&& !Settings->HasBoneMatch())
+				{
+					FRootMotionSettingsDecorationEditor::OpenBoneMatchDialog(
+						Section, Settings, ObjectBindingID, WeakSequencer);
 					return;
 				}
 
