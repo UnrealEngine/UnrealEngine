@@ -16,6 +16,9 @@ struct FTransformTrajectory;
 struct FAnimInstanceProxy;
 class USkinnedMeshComponent;
 class UStaticMesh;
+class UCanvas;
+class FCanvas;
+class UFont;
 
 class FDrawDebugLibraryModule : public IModuleInterface
 {
@@ -468,6 +471,97 @@ struct FDrawDebugGraphAxesSettings
 	bool bDrawAxesBox = false;
 };
 
+/** Settings for debug drawing canvas text */
+USTRUCT(BlueprintType, Category = "Draw Debug Library")
+struct FDrawDebugCanvasTextSettings
+{
+	GENERATED_BODY()
+
+	/** If to draw using a monospaced font */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (EditCondition = "!Font", HideEditConditionToggle))
+	bool bMonospaced = true;
+
+	/** Custom font to use */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	TObjectPtr<UFont> Font = nullptr;
+
+	/** Scaling factor for the width of the characters */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0"))
+	float WidthScale = 1.0f;
+
+	/** Scaling factor for the height of the characters */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (ClampMin = "0", UIMin = "0"))
+	float HeightScale = 1.0f;
+
+	/** If to draw a shadow under the text */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	bool bShadow = false;
+
+	/** Color of the shadow */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (EditCondition = "bShadow", HideEditConditionToggle))
+	FLinearColor ShadowColor = FLinearColor::Black;
+
+	/** Offset of the shadow */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (EditCondition = "bShadow", HideEditConditionToggle))
+	FVector2D ShadowOffset = FVector2D(1.0f, 1.0f);
+
+	/** If to draw an outline around the text */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	bool bOutline = false;
+
+	/** Color of the outline */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (EditCondition = "bOutline", HideEditConditionToggle))
+	FLinearColor OutlineColor = FLinearColor::White;
+
+	/** Draws the text centered vertically rather than starting from the top left */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	bool bCenterVertically = false;
+
+	/** Draws the text centered horizontally rather than starting from the top left */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	bool bCenterHorizontally = false;
+};
+
+/** This buffers debug drawing calls, which can later be dispatched to draw on a canvas using either the bound delegate or via manual flushing */
+struct FDebugDrawerCanvasBuffer
+{
+	/** Destructor will un-bind the delegate if it is still bound */
+	UE_API ~FDebugDrawerCanvasBuffer();
+
+	/** Flushes the buffer and draws to the canvas */
+	UE_API void Flush(FCanvas* Canvas);
+
+	/** Delegate used to draw to a canvas somewhere */
+	FDelegateHandle Delegate;
+
+	/** Scale to draw to the screen */
+	float Scale = 1.0f;
+
+	/** Buffered primitive types. 0 - points, 1 - lines, 2 - text */
+	TArray<uint8> PrimitiveTypes;
+
+	/** Number of primitives to draw for each buffered call */
+	TArray<int32> PrimitiveNums;
+
+	/** Color of each buffered call */
+	TArray<FLinearColor> Colors;
+
+	/** Thickness of each buffered call */
+	TArray<float> Thicknesses;
+
+	/** Array of point data */
+	TArray<FVector> Points;
+
+	/** Array of line segment data */
+	TArray<TPair<FVector, FVector>> LineSegments;
+
+	/** Array of text data including draw location */
+	TArray<TPair<FVector2D, FText>> Texts;
+
+	/** Array of text setting data */
+	TArray<FDrawDebugCanvasTextSettings> TextSettings;
+};
+
 /**
  * A simple Blueprint wrapper around different objects that are capable of debug drawing. This allows us to use the same blueprint interface and
  * functions for debug drawing if we are drawing using a UWorld object or a FPrimitiveDrawInterface object (for example). Since this contains raw 
@@ -501,6 +595,18 @@ public: // Constructors
 	/** Make a debug drawer for a FRigVMDrawInterface */
 	UE_API FDebugDrawer(FRigVMDrawInterface* InRigVMDrawInterface);
 
+	/** Make a debug drawer for a FCanvas */
+	UE_API FDebugDrawer(FCanvas* InCanvas);
+
+	/** Make a debug drawer for a UCanvas */
+	UE_API FDebugDrawer(UCanvas* InCanvas);
+
+	/** Make a debug drawer for the given canvas buffer. */
+	UE_API FDebugDrawer(const TSharedPtr<FDebugDrawerCanvasBuffer>& InCanvasBuffer);
+
+	/** Forward declaration of destructor */
+	UE_API ~FDebugDrawer();
+
 	/** Make a null debug drawer which ignores draw commands */
 	static UE_API FDebugDrawer MakeDebugDrawer();
 
@@ -522,6 +628,15 @@ public: // Constructors
 	/** Make a debug drawer for a FRigVMDrawInterface */
 	static UE_API FDebugDrawer MakeDebugDrawer(FRigVMDrawInterface* InRigVMDrawInterface);
 
+	/** Make a debug drawer for a FCanvas */
+	static UE_API FDebugDrawer MakeDebugDrawer(FCanvas* InCanvas, const float InCanvasScale = 1.0f);
+
+	/** Make a debug drawer for a UCanvas */
+	static UE_API FDebugDrawer MakeDebugDrawer(UCanvas* InCanvas, const float InCanvasScale = 1.0f);
+
+	/** Make a debug drawer for the given canvas buffer. */
+	static UE_API FDebugDrawer MakeDebugDrawer(const TSharedPtr<FDebugDrawerCanvasBuffer>& CanvasBuffer);
+
 	/** Make a debug drawer for the Visual Logger */
 	static UE_API FDebugDrawer MakeVisualLoggerDebugDrawer(
 		const UObject* Object,
@@ -538,6 +653,9 @@ public: // Constructors
 		const bool bDrawToScene = true,
 		const bool bDrawToSceneWhileRecording = true);
 
+	/** Make a debug drawer for the default viewport canvas. This can be expensive so should be called once and stored. */
+	static UE_API FDebugDrawer MakeScreenDebugDrawer(const float Scale = 1.0f);
+
 	/** Make a debug drawer by merging multiple other debug drawers of different types */
 	static UE_API FDebugDrawer MakeMergedDebugDrawer(const TArrayView<const FDebugDrawer> DebugDrawers);
 
@@ -549,17 +667,25 @@ public: // Drawer specific interface
 	UE_API void VisualLoggerLogString(const FStringView String, const FLinearColor& Color) const;
 	UE_API void VisualLoggerDrawString(const FStringView String, const FVector& Location, const FLinearColor& Color) const;
 
+	UE_API void CanvasDrawText(const FVector2D& Location, const FText& Text, const FLinearColor& Color, const FDrawDebugCanvasTextSettings& Settings) const;
+
 private:
 
 	/** Primitive Draw Interface - used for drawing in editor viewports. */
 	FPrimitiveDrawInterface* PDI = nullptr;
 
+private:
+
 	/** RigVM Draw Interface - used for drawing in a RigVM context. */
 	FRigVMDrawInterface* RigVM = nullptr;
+
+private:
 
 	/** World object - used for normal debug drawing. */
 	UPROPERTY()
 	TObjectPtr<UWorld> World = nullptr;
+
+private:
 
 	/** Anim Instance Object - used for debug drawing in an AnimBlueprints. */
 	UPROPERTY()
@@ -567,6 +693,8 @@ private:
 
 	/** Anim Instance Proxy Object - used for debug drawing in an AnimNode. */
 	FAnimInstanceProxy* AnimInstanceProxy = nullptr;
+
+private:
 
 	/** Visual Logger Object - used for writing to the visual logger. */
 	UPROPERTY()
@@ -583,6 +711,17 @@ private:
 
 	/** Visual Logger if to also draw while recording */
 	bool bVisualLoggerDrawToSceneWhileRecording = true;
+
+private:
+
+	/** Canvas pointer - used for writing to a 2D canvas */
+	FCanvas* Canvas = nullptr;
+
+	/** Canvas Scale */
+	float CanvasScale = 1.0f;
+
+	/** Canvas buffer used for writing to a canvas at a later point */
+	TSharedPtr<FDebugDrawerCanvasBuffer> CanvasBuffer;
 };
 
 /**
@@ -628,6 +767,16 @@ public: // Drawers
 	/** Make a debug drawer for a FRigVMDrawInterface */
 	static UE_API FDebugDrawer MakeRigVMDebugDrawer(FRigVMDrawInterface* InRigVMDrawInterface);
 
+	/** Make a debug drawer for a FCanvas */
+	static UE_API FDebugDrawer MakeCanvasStructDebugDrawer(FCanvas* InCanvas, const float InScale = 1.0f);
+
+	/** Make a debug drawer for a UCanvas */
+	UFUNCTION(BlueprintPure, Category = "Draw Debug Library", meta = (DevelopmentOnly))
+	static UE_API FDebugDrawer MakeCanvasDebugDrawer(UCanvas* InCanvas, const float InScale = 1.0f);
+
+	/** Make a debug drawer for the given buffer. */
+	static UE_API FDebugDrawer MakeCanvasDebugDrawerFromBuffer(const TSharedPtr<FDebugDrawerCanvasBuffer>& CanvasBuffer);
+
 	/** Make a debug drawer for the Visual Logger from the current "Self" object */
 	UFUNCTION(BlueprintPure, Category = "Draw Debug Library", meta = (DevelopmentOnly, DefaultToSelf = "Object", HidePin = "Object"))
 	static UE_API FDebugDrawer MakeVisualLoggerDebugDrawer(
@@ -653,6 +802,10 @@ public: // Drawers
 		const bool bDrawToScene = true, 
 		const bool bDrawToSceneWhileRecording = true);
 
+	/** Make a debug drawer for the default viewport canvas. This is expensive so should be called once and stored. */
+	UFUNCTION(BlueprintPure = false, Category = "Draw Debug Library", meta = (DevelopmentOnly))
+	static UE_API FDebugDrawer MakeScreenDebugDrawer(const float Scale = 1.0f);
+
 	/** Make a debug drawer by merging multiple other debug drawers of different types */
 	UFUNCTION(BlueprintPure, Category = "Draw Debug Library", meta = (DevelopmentOnly))
 	static UE_API FDebugDrawer MakeMergedDebugDrawer(const TArray<FDebugDrawer>& DebugDrawers);
@@ -669,6 +822,22 @@ public: // Visual Debugger Logging
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Text"))
 	static UE_API void VisualLoggerLogText(const FDebugDrawer& Drawer, const FText& Text, const FLinearColor Color = FLinearColor(1.0f, 0.0f, 1.0f, 1.0f));
 	
+public: // Canvas Functions
+
+	/** Draw some text on the canvas. Only does anything with a ScreenDebugDrawer or CanvasDebugDrawer. */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Text, Settings"))
+	static UE_API void DrawDebugCanvasText(const FDebugDrawer& Drawer, const FVector2D& Location, const FText& Text, const FLinearColor Color = FLinearColor(1.0f, 0.0f, 1.0f, 1.0f), const FDrawDebugCanvasTextSettings& Settings = FDrawDebugCanvasTextSettings());
+
+	/** Draw a string on the canvas. Only does anything with a ScreenDebugDrawer or CanvasDebugDrawer. */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, String, Settings"))
+	static UE_API void DrawDebugCanvasString(const FDebugDrawer& Drawer, const FVector2D& Location, const FString& String, const FLinearColor Color = FLinearColor(1.0f, 0.0f, 1.0f, 1.0f), const FDrawDebugCanvasTextSettings& Settings = FDrawDebugCanvasTextSettings());
+	static UE_API void DrawDebugCanvasStringView(const FDebugDrawer& Drawer, const FVector2D& Location, const FStringView String, const FLinearColor Color = FLinearColor(1.0f, 0.0f, 1.0f, 1.0f), const FDrawDebugCanvasTextSettings& Settings = FDrawDebugCanvasTextSettings());
+
+	/** Draw a name on the canvas. Only does anything with a ScreenDebugDrawer or CanvasDebugDrawer. */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Name, Settings"))
+	static UE_API void DrawDebugCanvasName(const FDebugDrawer& Drawer, const FVector2D& Location, const FName& Name, const FLinearColor Color = FLinearColor(1.0f, 0.0f, 1.0f, 1.0f), const FDrawDebugCanvasTextSettings& Settings = FDrawDebugCanvasTextSettings());
+
+
 public: // Convenience functions
 
 	/** Convenience function for making an array of linearly spaced float values */
@@ -732,6 +901,13 @@ public: // Convenience functions
 		const FVector DrawFloorOffset,
 		const FRotator CameraRotation,
 		const bool bUseOnlyYaw = false);
+
+	/** Create a new location and rotation that orients debug drawing of upright objects such as text and graphs to a canvas */
+	UFUNCTION(BlueprintPure, Category = "Draw Debug Library")
+	static UE_API void DrawDebugOrientUprightToCanvas(
+		FVector& OutLocation,
+		FRotator& OutRotation,
+		const FVector2D DrawCanvasLocation);
 
 public: // Style Modifiers
 
