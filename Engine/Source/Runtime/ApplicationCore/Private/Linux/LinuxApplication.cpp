@@ -882,13 +882,18 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 			{
 				MessageHandler->OnCursorSet();
 
-				// Currently Tooltip windows will also get enter/leave events. depending on if this causes issues
-				// should avoid setting the window under cursor for tooltips and use the window under
-				CurrentUnderCursorWindow = CurrentEventWindow;
+				// Tooltip windows also receive enter/leave events as they map/raise, but they're
+				// decoration — they should never be considered the window "under" the cursor for
+				// hit-testing.
+				if (!CurrentEventWindow->IsTooltipWindow())
+				{
+					CurrentUnderCursorWindow = CurrentEventWindow;
+					bInsideOwnWindow = true;
+				}
 
-				bInsideOwnWindow = true;
-
-				UE_LOGF(LogLinuxWindow, Verbose, "Entered one of application windows. Cursor under Window: '%d'", CurrentEventWindow->GetID());
+				UE_LOGF(LogLinuxWindow, Verbose, "Entered one of application windows. Cursor under Window: '%d'%hs",
+					CurrentEventWindow->GetID(),
+					CurrentEventWindow->IsTooltipWindow() ? " (tooltip — cache not updated)" : "");
 			}
 		}
 		break;
@@ -902,7 +907,30 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 					UpdateMouseCaptureWindow((SDL_HWindow)GetCapture());
 				}
 
-					CurrentUnderCursorWindow = nullptr;
+				// Mirror of the MOUSE_ENTER filter: ignore leaves on tooltip windows — if we never
+				// pointed the cache at the tooltip, we don't need to clear it when the tooltip
+				// unmaps.
+				if (CurrentEventWindow->IsTooltipWindow())
+				{
+					UE_LOGF(LogLinuxWindow, Verbose, "Left tooltip Window '%d'. Cache not touched.", CurrentEventWindow->GetID());
+					break;
+				}
+
+				SDL_Window* const SDLFocusWindow = SDL_GetMouseFocus();
+				if (SDLFocusWindow != nullptr)
+				{
+					TSharedPtr<FLinuxWindow> FocusedLinuxWindow = FindWindowBySDLWindow(SDLFocusWindow);
+					if (FocusedLinuxWindow.IsValid() && !FocusedLinuxWindow->IsTooltipWindow())
+					{
+						CurrentUnderCursorWindow = FocusedLinuxWindow;
+						bInsideOwnWindow = true;
+						UE_LOGF(LogLinuxWindow, Verbose, "Left Window '%d' but pointer is still inside Window '%d'. Keeping under-cursor cache.",
+							CurrentEventWindow->GetID(), FocusedLinuxWindow->GetID());
+						break;
+					}
+				}
+
+				CurrentUnderCursorWindow = nullptr;
 				bInsideOwnWindow = false;
 				UE_LOGF(LogLinuxWindow, Verbose, "Left an application window we were hovering above.");
 			}
