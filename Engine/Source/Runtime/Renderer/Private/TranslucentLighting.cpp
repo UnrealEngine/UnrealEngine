@@ -62,6 +62,7 @@
 #include "PSOPrecacheSettings.h"
 #include "SimpleMeshDrawCommandPass.h"
 #include "SceneViewState.h"
+#include "TextureFallbacksRDG.h"
 
 using namespace LightFunctionAtlas;
 
@@ -143,6 +144,13 @@ static TAutoConsoleVariable<float> CVarTranslucencyLightingVolumeHistoryWeight(
 	TEXT("r.TranslucencyLightingVolume.Temporal.HistoryWeight"),
 	0.9,
 	TEXT("How much the history value should be weighted each frame.  This is a tradeoff between visible jittering and responsiveness."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarTranslucencyLightingVolumeSpecularDirectionHistoryWeight(
+	TEXT("r.TranslucencyLightingVolume.Temporal.SpecularDirectionHistoryWeight"),
+	0.9f,
+	TEXT("History weight for the direction used to approximate specular using the translucent lighting volume."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -370,12 +378,14 @@ void ReleaseTranslucencyLightingVolumeHistory(TArrayView<FViewInfo> Views)
 	{
 		if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
 		{
+			FTranslucencyLightingViewState& TranslucencyLightingViewState = View.ViewState->TranslucencyLighting;
+
 			for (int32 VolumeCascadeIndex = 0; VolumeCascadeIndex < TVC_MAX; VolumeCascadeIndex++)
 			{
-				FTranslucencyLightingViewState& TranslucencyLightingViewState = View.ViewState->TranslucencyLighting;
 				TranslucencyLightingViewState.HistoryAmbient[VolumeCascadeIndex] = nullptr;
 				TranslucencyLightingViewState.HistoryDirectional[VolumeCascadeIndex] = nullptr;
 				TranslucencyLightingViewState.HistoryMark[VolumeCascadeIndex] = nullptr;
+				TranslucencyLightingViewState.HistorySpecularDirection[VolumeCascadeIndex] = nullptr;
 			}
 		}
 	}
@@ -934,6 +944,7 @@ public:
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D, RWTranslucencyLightingVolumeAmbient)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D, RWTranslucencyLightingVolumeDirectional)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D, RWTranslucencySpecularDirection)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyLightingVolumeAmbient)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyLightingVolumeDirectional)
 		SHADER_PARAMETER_SAMPLER(SamplerState, TranslucencyLightingVolumeAmbientSampler)
@@ -946,6 +957,8 @@ public:
 		SHADER_PARAMETER_SAMPLER(SamplerState, HistoryDirectionalSampler)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, HistoryMark)
+
+		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, HistorySpecularDirection)
 
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture3D, MegaLightsAmbient)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture3D, MegaLightsDirectional)
@@ -961,6 +974,12 @@ public:
 		SHADER_PARAMETER(FVector3f, HistoryTextureBilinearUVMax)
 
 		SHADER_PARAMETER(float, HistoryWeight)
+
+		SHADER_PARAMETER(uint32, OutputSpecularDirection)
+		SHADER_PARAMETER(float, SpecularDirectionHistoryWeight)
+
+		SHADER_PARAMETER(uint32, HasSpecularDirectionHistory)
+		SHADER_PARAMETER(uint32, HasMarkHistory)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FUseTemporalFilter : SHADER_PERMUTATION_BOOL("USE_TEMPORAL_FILTER");
@@ -1221,6 +1240,11 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FClearTranslucentLightingVolumeCS, "/Engine/Private/TranslucentLightInjectionShaders.usf", "ClearTranslucentLightingVolumeCS", SF_Compute);
 
+static bool IsTranslucencyLightingForwardUsingVolume(const FViewInfo& View)
+{
+	return MegaLights::IsEnabled(*View.Family) && MegaLights::UseTranslucencyVolume();
+}
+
 void FTranslucencyLightingVolumeTextures::GetTextureFormatAndCreationFlags(EPixelFormat& OutPixelFormat, ETextureCreateFlags& OutCreationFlags)
 {
 	OutPixelFormat = PF_FloatRGBA;
@@ -1229,6 +1253,12 @@ void FTranslucencyLightingVolumeTextures::GetTextureFormatAndCreationFlags(EPixe
 	OutCreationFlags = TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_ReduceMemoryWithTilingMode | TexCreate_3DTiling | TexCreate_UAV;
 }
 
+void FTranslucencyLightingVolumeTextures::GetSpecularDirectionTextureFormatAndCreationFlags(EPixelFormat& OutPixelFormat, ETextureCreateFlags& OutCreationFlags)
+{
+	OutPixelFormat = PF_A2B10G10R10;
+
+	OutCreationFlags = TexCreate_ShaderResource | TexCreate_ReduceMemoryWithTilingMode | TexCreate_3DTiling | TexCreate_UAV;
+}
 
 int32 FTranslucencyLightingVolumeTextures::GetIndex(const FViewInfo& View, int32 CascadeIndex) const
 {
@@ -1264,6 +1294,10 @@ void FTranslucencyLightingVolumeTextures::Init(FRDGBuilder& GraphBuilder, TArray
 	ETextureCreateFlags TranslucencyTargetFlags;
 	GetTextureFormatAndCreationFlags(TranslucencyPixelFormat, TranslucencyTargetFlags);
 
+	EPixelFormat SpecularDirectionPixelFormat;
+	ETextureCreateFlags SpecularDirectionTargetFlags;
+	GetSpecularDirectionTextureFormatAndCreationFlags(SpecularDirectionPixelFormat, SpecularDirectionTargetFlags);
+
 	// calculate the number of textures needed given that for each stereo pair the primary view's textures will be shared between the "eyes"
 	const int32 ViewCount = Views.Num();
 	uint32 NumViewsWithTextures = 0;
@@ -1277,6 +1311,7 @@ void FTranslucencyLightingVolumeTextures::Init(FRDGBuilder& GraphBuilder, TArray
 	{
 		Ambient.SetNum(NumViewsWithTextures * TVC_MAX);
 		Directional.SetNum(NumViewsWithTextures * TVC_MAX);
+		SpecularDirection.SetNum(NumViewsWithTextures * TVC_MAX);
 
 		for (int32 ViewIndex = 0; ViewIndex < ViewCount; ++ViewIndex)
 		{
@@ -1304,6 +1339,19 @@ void FTranslucencyLightingVolumeTextures::Init(FRDGBuilder& GraphBuilder, TArray
 
 				Ambient[TextureIndex] = AmbientTexture;
 				Directional[TextureIndex] = DirectionalTexture;
+
+				const bool bTranslucencyLightingForwardUsingVolume = IsTranslucencyLightingForwardUsingVolume(View);
+
+				if (bTranslucencyLightingForwardUsingVolume)
+				{
+					SpecularDirection[TextureIndex] = GraphBuilder.CreateTexture(
+						FRDGTextureDesc::Create3D(
+							TranslucencyLightingVolumeDim,
+							SpecularDirectionPixelFormat,
+							FClearValueBinding::Transparent,
+							SpecularDirectionTargetFlags),
+						TEXT("TranslucentVolumeSpecularDirection"));
+				}
 			}
 		}
 	}
@@ -1342,6 +1390,8 @@ FTranslucencyLightingVolumeParameters GetTranslucencyLightingVolumeParameters(FR
 		Parameters.TranslucencyLightingVolumeAmbientOuter = Textures.Ambient[OuterIndex];
 		Parameters.TranslucencyLightingVolumeDirectionalInner = Textures.Directional[InnerIndex];
 		Parameters.TranslucencyLightingVolumeDirectionalOuter = Textures.Directional[OuterIndex];
+		Parameters.TranslucencySpecularDirectionInner = OrBlack3DIfNull(GraphBuilder, Textures.SpecularDirection[InnerIndex]);
+		Parameters.TranslucencySpecularDirectionOuter = OrBlack3DIfNull(GraphBuilder, Textures.SpecularDirection[OuterIndex]);
 	}
 	else
 	{
@@ -1350,10 +1400,12 @@ FTranslucencyLightingVolumeParameters GetTranslucencyLightingVolumeParameters(FR
 		Parameters.TranslucencyLightingVolumeAmbientOuter = SystemTextures.VolumetricBlack;
 		Parameters.TranslucencyLightingVolumeDirectionalInner = SystemTextures.VolumetricBlack;
 		Parameters.TranslucencyLightingVolumeDirectionalOuter = SystemTextures.VolumetricBlack;
+		Parameters.TranslucencySpecularDirectionInner = SystemTextures.VolumetricBlack;
+		Parameters.TranslucencySpecularDirectionOuter = SystemTextures.VolumetricBlack;
 	}
 
 	Parameters.TranslucencyLightingRandomPositionOffsetRadius = GetTranslucencyLightingVolumePositionOffsetRadius();
-	Parameters.TranslucencyLightingForwardUsingVolume = MegaLights::IsEnabled(*View.Family) && MegaLights::UseTranslucencyVolume();
+	Parameters.TranslucencyLightingForwardUsingVolume = IsTranslucencyLightingForwardUsingVolume(View);
 
 	return Parameters;
 }
@@ -2173,7 +2225,14 @@ class FDebugTranslucencyLightingVolumeCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, VoxelAllocator1)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, FrustumCullVoxelAllocator0)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, FrustumCullVoxelAllocator1)
+
 		SHADER_PARAMETER(uint32, NumVoxels)
+
+		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, SpecularDirectionTexture0)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, SpecularDirectionTexture1)
+		SHADER_PARAMETER(uint32, DrawSpecularDirection)
+		SHADER_PARAMETER(uint32, VolumeCascadeIndex)
+		SHADER_PARAMETER(float, ProbeRadiusScale)
 	END_SHADER_PARAMETER_STRUCT()
 
 	using FPermutationDomain = TShaderPermutationDomain<>;
@@ -2204,7 +2263,8 @@ IMPLEMENT_GLOBAL_SHADER(FDebugTranslucencyLightingVolumeCS, "/Engine/Private/Tra
 
 static void DrawDebugTranslucencyLightingVolume(
 	FRDGBuilder& GraphBuilder,
-	const TArrayView<const FViewInfo> Views)
+	const TArrayView<const FViewInfo> Views,
+	FTranslucencyLightingVolumeTextures& Textures)
 {
 	// Draw debug the translucency volume lighting buffer
 	if (GTranslucencyLightingVolumeDebug <= 0)
@@ -2282,6 +2342,15 @@ static void DrawDebugTranslucencyLightingVolume(
 			PassParameters->FrustumCullVoxelAllocator1 = GraphBuilder.CreateSRV(FrustumCullVoxelAllocator1);
 			PassParameters->NumVoxels = NumVoxels;
 
+			FRDGTextureRef SpecularDirectionTexture0 = Textures.GetSpecularDirectionTexture(View, 0);
+			FRDGTextureRef SpecularDirectionTexture1 = Textures.GetSpecularDirectionTexture(View, 1);
+
+			PassParameters->SpecularDirectionTexture0 = OrBlack3DIfNull(GraphBuilder, SpecularDirectionTexture0);
+			PassParameters->SpecularDirectionTexture1 = OrBlack3DIfNull(GraphBuilder, SpecularDirectionTexture1);
+			PassParameters->DrawSpecularDirection = SpecularDirectionTexture0 != nullptr && SpecularDirectionTexture1 != nullptr;
+			PassParameters->ProbeRadiusScale = GTranslucencyLightingVolumeVisualizeRadiusScale;
+			PassParameters->VolumeCascadeIndex = FMath::Clamp(GTranslucencyLightingVolumeVisualizeCascadeIndex, -1, TVC_MAX - 1);
+
 			ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
 
 			FDebugTranslucencyLightingVolumeCS::FPermutationDomain PermutationVector;
@@ -2305,12 +2374,48 @@ static bool IsMegaLightsTranslucencyVolumeEnabled(const FSceneViewFamily& ViewFa
 		&& SortedLightSet.MegaLightsLightStart < SortedLightSet.SortedLights.Num();
 }
 
+static bool SetReprojectionParameters(
+	const FViewInfo& View,
+	int32 VolumeCascadeIndex,
+	FFilterTranslucentVolumeCS::FParameters& OutParameters)
+{
+	const int32 TranslucencyLightingVolumeDim = GetTranslucencyLightingVolumeDim();
+
+	OutParameters.HistoryTextureBilinearUVMin = FVector3f(0.5f / TranslucencyLightingVolumeDim);
+	OutParameters.HistoryTextureBilinearUVMax = FVector3f((TranslucencyLightingVolumeDim - 0.5f) / TranslucencyLightingVolumeDim);
+
+	OutParameters.PrevTranslucencyLightingVolumeMin = FVector4f::Zero();
+	OutParameters.PrevTranslucencyLightingVolumeInvSize = FVector4f::One();
+
+	if (View.ViewState && !View.bCameraCut && !View.bPrevTransformsReset)
+	{
+		FTranslucencyLightingViewState& TranslucencyLightingViewState = View.ViewState->TranslucencyLighting;
+
+		const FVector VolumeWorldMin = TranslucencyLightingViewState.HistoryVolumeMin[VolumeCascadeIndex];
+		const float VolumeVoxelSize = TranslucencyLightingViewState.HistoryVoxelSize[VolumeCascadeIndex];
+		const FVector3f HistoryVolumeSize = FVector3f(TranslucencyLightingViewState.HistoryVolumeSize[VolumeCascadeIndex]);
+
+		const FVector3f VolumeTranslatedWorldMin = FVector3f(VolumeWorldMin + View.ViewMatrices.GetPreViewTranslation());
+
+		OutParameters.PrevTranslucencyLightingVolumeMin = FVector4f(VolumeTranslatedWorldMin, 1.0f / TranslucencyLightingVolumeDim);
+		OutParameters.PrevTranslucencyLightingVolumeInvSize = FVector4f(FVector3f(1.0f) / HistoryVolumeSize, VolumeVoxelSize);
+
+		return true;
+	}
+
+	return false;
+}
+
 void FilterTranslucencyLightingVolume(
 	FRDGBuilder& GraphBuilder,
 	TArrayView<FViewInfo> Views,
 	FTranslucencyLightingVolumeTextures& Textures,
 	const FSortedLightSetSceneInfo& SortedLightSet)
 {
+	// The TLV is filtered using 2 passes, temporal and spatial filter passes.
+	// The temporal pass is also responsible for combining the MegaLights TLV in which case it runs even if the temporal filter is disabled.
+	// The approximate temporal direction volume has it's own temporal filter which runs inline in whichever pass runs last.
+
 	const bool bMegaLightsTranslucencyVolume = Views.Num() > 0 && IsMegaLightsTranslucencyVolumeEnabled(*Views[0].Family, SortedLightSet);
 
 	const bool bSpatialFilter = bMegaLightsTranslucencyVolume
@@ -2321,34 +2426,32 @@ void FilterTranslucencyLightingVolume(
 		? MegaLights::IsTranslucencyVolumeTemporalFilterEnabled()
 		: CVarTranslucencyLightingVolumeTemporal.GetValueOnRenderThread();
 
-	if (!GUseTranslucencyLightingVolumes || Views.Num() == 0 || !RHISupportsVolumeTextureRendering(Views[0].GetShaderPlatform()) || (!bSpatialFilter && !bTemporalFilter && !bMegaLightsTranslucencyVolume))
+	// Temporal pass is also responsible for injecting the MegaLights TLV so it runs even the temporal filter is disabled
+	const bool bRunTemporalPass = bTemporalFilter || bMegaLightsTranslucencyVolume;
+
+	if (!GUseTranslucencyLightingVolumes || Views.Num() == 0 || !RHISupportsVolumeTextureRendering(Views[0].GetShaderPlatform()) || (!bSpatialFilter && !bRunTemporalPass))
 	{
 		// discard history since we are not updating it this frame
-
-		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
-		{
-			const FViewInfo& View = Views[ViewIndex];
-			if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
-			{
-				FTranslucencyLightingViewState& TranslucencyLightingViewState = View.ViewState->TranslucencyLighting;
-				for (int32 Index = 0; Index < TVC_MAX; Index++)
-				{
-					TranslucencyLightingViewState.HistoryAmbient[Index] = nullptr;
-					TranslucencyLightingViewState.HistoryDirectional[Index] = nullptr;
-					TranslucencyLightingViewState.HistoryMark[Index] = nullptr;
-				}
-			}
-		}
+		ReleaseTranslucencyLightingVolumeHistory(Views);
 
 		return;
 	}
 
+	const float HistoryWeight = FMath::Clamp(CVarTranslucencyLightingVolumeHistoryWeight.GetValueOnRenderThread(), 0.0f, 1.0f);
+	const float SpecularDirectionHistoryWeight = FMath::Clamp(CVarTranslucencyLightingVolumeSpecularDirectionHistoryWeight.GetValueOnRenderThread(), 0.0f, 1.0f);
+
 	FRHISamplerState* SamplerStateRHI = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
 	const int32 TranslucencyLightingVolumeDim = GetTranslucencyLightingVolumeDim();
+	const FIntVector VolumeSize = FIntVector(TranslucencyLightingVolumeDim);
+
+	EPixelFormat SpecularDirectionPixelFormat;
+	ETextureCreateFlags SpecularDirectionTargetFlags;
+	FTranslucencyLightingVolumeTextures::GetSpecularDirectionTextureFormatAndCreationFlags(SpecularDirectionPixelFormat, SpecularDirectionTargetFlags);
+
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, TranslucentLighting, "FilterTranslucentVolume %dx%dx%d Cascades:%d", TranslucencyLightingVolumeDim, TranslucencyLightingVolumeDim, TranslucencyLightingVolumeDim, TVC_MAX);
 
-	if (bTemporalFilter || bMegaLightsTranslucencyVolume)
+	if (bRunTemporalPass)
 	{
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 		{
@@ -2393,16 +2496,20 @@ void FilterTranslucencyLightingVolume(
 				FRDGTextureRef TranslucencyLightingVolumeMarkTexture = View.TranslucencyVolumeMarkData[VolumeCascadeIndex].MarkTexture;
 				const bool bUseVolumeMarkTexture = IsTranslucencyLightingVolumeUsingVoxelMarking() && TranslucencyLightingVolumeMarkTexture != nullptr;
 
+				const bool bOutputSpecularDirection = !bSpatialFilter && Textures.SpecularDirection[TextureIndex] != nullptr; // output specular direction during temporal pass if spatial filter is disabled;
+
+				auto* PassParameters = GraphBuilder.AllocParameters<FFilterTranslucentVolumeCS::FParameters>();
+
+				const bool bHasValidReprojection = SetReprojectionParameters(View, VolumeCascadeIndex, *PassParameters);
+
 				bool bHasValidHistory = false;
 
 				FRDGTextureRef HistoryAmbient = nullptr;
 				FRDGTextureRef HistoryDirectional = nullptr;
 				FRDGTextureRef HistoryMark = nullptr;
+				FRDGTextureRef HistorySpecularDirection = nullptr;
 
-				FVector4f PrevTranslucencyLightingVolumeMin = FVector4f::Zero();
-				FVector4f PrevTranslucencyLightingVolumeInvSize = FVector4f::Zero();
-
-				if (View.ViewState && !View.bCameraCut && !View.bPrevTransformsReset && bTemporalFilter)
+				if (bTemporalFilter && bHasValidReprojection)
 				{
 					FTranslucencyLightingViewState& TranslucencyLightingViewState = View.ViewState->TranslucencyLighting;
 
@@ -2417,18 +2524,12 @@ void FilterTranslucencyLightingVolume(
 						HistoryMark = GraphBuilder.RegisterExternalTexture(TranslucencyLightingViewState.HistoryMark[VolumeCascadeIndex]);
 					}
 
-					bHasValidHistory = HistoryAmbient && HistoryDirectional && (!bUseVolumeMarkTexture || HistoryMark);
-
+					if (TranslucencyLightingViewState.HistorySpecularDirection[VolumeCascadeIndex])
 					{
-						const FVector VolumeWorldMin = TranslucencyLightingViewState.HistoryVolumeMin[VolumeCascadeIndex];
-						const float VolumeVoxelSize = TranslucencyLightingViewState.HistoryVoxelSize[VolumeCascadeIndex];
-						const FVector3f VolumeSize = FVector3f(TranslucencyLightingViewState.HistoryVolumeSize[VolumeCascadeIndex]);
-
-						const FVector3f VolumeTranslatedWorldMin = FVector3f(VolumeWorldMin + View.ViewMatrices.GetPreViewTranslation());
-
-						PrevTranslucencyLightingVolumeMin = FVector4f(VolumeTranslatedWorldMin, 1.0f / TranslucencyLightingVolumeDim);
-						PrevTranslucencyLightingVolumeInvSize = FVector4f(FVector3f(1.0f) / VolumeSize, VolumeVoxelSize);
+						HistorySpecularDirection = GraphBuilder.RegisterExternalTexture(TranslucencyLightingViewState.HistorySpecularDirection[VolumeCascadeIndex]);
 					}
+
+					bHasValidHistory = HistoryAmbient && HistoryDirectional;
 				}
 
 				if (bHasValidHistory || bMegaLightsTranslucencyVolume)
@@ -2442,9 +2543,14 @@ void FilterTranslucencyLightingVolume(
 					Textures.Ambient[TextureIndex] = OutputVolumeAmbientTexture;
 					Textures.Directional[TextureIndex] = OutputVolumeDirectionalTexture;
 
-					const FIntVector VolumeSize = FIntVector(TranslucencyLightingVolumeDim);
+					FRDGTextureRef OutputSpecularDirectionTexture = Textures.SpecularDirection[TextureIndex];
+					if (OutputSpecularDirectionTexture == nullptr)
+					{
+						OutputSpecularDirectionTexture = GraphBuilder.CreateTexture(
+							FRDGTextureDesc::Create3D(FIntVector(1, 1, 1), SpecularDirectionPixelFormat, FClearValueBinding::Transparent, SpecularDirectionTargetFlags),
+							TEXT("TranslucentVolumeSpecularDirection.Placeholder"));
+					}
 
-					auto* PassParameters = GraphBuilder.AllocParameters<FFilterTranslucentVolumeCS::FParameters>();
 					PassParameters->View = View.ViewUniformBuffer;
 					PassParameters->VolumeSize = VolumeSize;
 					PassParameters->TexelSize = 1.0f / TranslucencyLightingVolumeDim;
@@ -2456,24 +2562,26 @@ void FilterTranslucencyLightingVolume(
 					PassParameters->TranslucencyLightingVolumeMarkTexture = TranslucencyLightingVolumeMarkTexture;
 					PassParameters->RWTranslucencyLightingVolumeAmbient = GraphBuilder.CreateUAV(OutputVolumeAmbientTexture);
 					PassParameters->RWTranslucencyLightingVolumeDirectional = GraphBuilder.CreateUAV(OutputVolumeDirectionalTexture);
-
-					PassParameters->PrevTranslucencyLightingVolumeMin = PrevTranslucencyLightingVolumeMin;
-					PassParameters->PrevTranslucencyLightingVolumeInvSize = PrevTranslucencyLightingVolumeInvSize;
-
-					PassParameters->HistoryTextureBilinearUVMin = FVector3f(0.5f / TranslucencyLightingVolumeDim);
-					PassParameters->HistoryTextureBilinearUVMax = FVector3f((TranslucencyLightingVolumeDim - 0.5f) / TranslucencyLightingVolumeDim);
+					PassParameters->RWTranslucencySpecularDirection = GraphBuilder.CreateUAV(OutputSpecularDirectionTexture);
 
 					PassParameters->HistoryAmbient = HistoryAmbient;
 					PassParameters->HistoryDirectional = HistoryDirectional;
 					PassParameters->HistoryAmbientSampler = SamplerStateRHI;
 					PassParameters->HistoryDirectionalSampler = SamplerStateRHI;
 
-					PassParameters->HistoryMark = HistoryMark;
+					PassParameters->HistorySpecularDirection = OrBlack3DIfNull(GraphBuilder, HistorySpecularDirection);
+					PassParameters->HistoryMark = OrBlack3DIfNull(GraphBuilder, HistoryMark);
+
+					PassParameters->HasSpecularDirectionHistory = HistorySpecularDirection != nullptr ? 1 : 0;
+					PassParameters->HasMarkHistory = HistoryMark != nullptr ? 1 : 0;
 
 					PassParameters->MegaLightsAmbient = MegaLightsAmbient ? GraphBuilder.CreateSRV(MegaLightsAmbient) : nullptr;
 					PassParameters->MegaLightsDirectional = MegaLightsDirectional ? GraphBuilder.CreateSRV(MegaLightsDirectional) : nullptr;
 
-					PassParameters->HistoryWeight = CVarTranslucencyLightingVolumeHistoryWeight.GetValueOnRenderThread();
+					PassParameters->HistoryWeight = HistoryWeight;
+					PassParameters->SpecularDirectionHistoryWeight = SpecularDirectionHistoryWeight;
+
+					PassParameters->OutputSpecularDirection = bOutputSpecularDirection ? 1 : 0;
 
 					FFilterTranslucentVolumeCS::FPermutationDomain PermutationVector;
 					PermutationVector.Set<FFilterTranslucentVolumeCS::FUseTemporalFilter>(bHasValidHistory && bTemporalFilter);
@@ -2500,40 +2608,15 @@ void FilterTranslucencyLightingVolume(
 
 					GraphBuilder.QueueTextureExtraction(Textures.Ambient[TextureIndex], &TranslucencyLightingViewState.HistoryAmbient[VolumeCascadeIndex]);
 					GraphBuilder.QueueTextureExtraction(Textures.Directional[TextureIndex], &TranslucencyLightingViewState.HistoryDirectional[VolumeCascadeIndex]);
-
-					if (View.TranslucencyVolumeMarkData[VolumeCascadeIndex].MarkTexture)
-					{
-						GraphBuilder.QueueTextureExtraction(View.TranslucencyVolumeMarkData[VolumeCascadeIndex].MarkTexture, &TranslucencyLightingViewState.HistoryMark[VolumeCascadeIndex]);
-					}
-					else
-					{
-						TranslucencyLightingViewState.HistoryMark[VolumeCascadeIndex] = nullptr;
-					}
 				}
 			}
 		}
 	}
-	else
+
+	if (!bTemporalFilter)
 	{
 		// release history resources if temporal is not enabled
 		ReleaseTranslucencyLightingVolumeHistory(Views);
-	}
-
-	// update HistoryVolumeMin/Size regardless of temporal filter being enabled or not so r.TranslucencyLightingVolume.Debug.FreezePosition always works
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
-	{
-		const FViewInfo& View = Views[ViewIndex];
-
-		if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
-		{
-			for (int32 VolumeCascadeIndex = 0; VolumeCascadeIndex < TVC_MAX; VolumeCascadeIndex++)
-			{
-				FTranslucencyLightingViewState& TranslucencyLightingViewState = View.ViewState->TranslucencyLighting;
-				TranslucencyLightingViewState.HistoryVolumeMin[VolumeCascadeIndex] = View.TranslucencyLightingVolumeMin[VolumeCascadeIndex];
-				TranslucencyLightingViewState.HistoryVoxelSize[VolumeCascadeIndex] = View.TranslucencyVolumeVoxelSize[VolumeCascadeIndex];
-				TranslucencyLightingViewState.HistoryVolumeSize[VolumeCascadeIndex] = View.TranslucencyLightingVolumeSize[VolumeCascadeIndex];
-			}
-		}
 	}
 
 	if (bSpatialFilter)
@@ -2573,7 +2656,13 @@ void FilterTranslucencyLightingVolume(
 				Textures.Ambient[TextureIndex] = OutputVolumeAmbientTexture;
 				Textures.Directional[TextureIndex] = OutputVolumeDirectionalTexture;
 
-				const FIntVector VolumeSize = FIntVector(TranslucencyLightingVolumeDim);
+				FRDGTextureRef OutputSpecularDirectionTexture = Textures.SpecularDirection[TextureIndex];
+				if (OutputSpecularDirectionTexture == nullptr)
+				{
+					OutputSpecularDirectionTexture = GraphBuilder.CreateTexture(
+						FRDGTextureDesc::Create3D(FIntVector(1, 1, 1), SpecularDirectionPixelFormat, FClearValueBinding::Transparent, SpecularDirectionTargetFlags),
+						TEXT("TranslucentVolumeSpecularDirection.Placeholder"));
+				}
 
 				FRDGTextureRef TranslucencyLightingVolumeMarkTexture = View.TranslucencyVolumeMarkData[VolumeCascadeIndex].MarkTexture;
 				const bool bUseVolumeMarkTexture = IsTranslucencyLightingVolumeUsingVoxelMarking() && TranslucencyLightingVolumeMarkTexture != nullptr;
@@ -2590,6 +2679,39 @@ void FilterTranslucencyLightingVolume(
 				PassParameters->TranslucencyLightingVolumeMarkTexture = TranslucencyLightingVolumeMarkTexture;
 				PassParameters->RWTranslucencyLightingVolumeAmbient = GraphBuilder.CreateUAV(OutputVolumeAmbientTexture);
 				PassParameters->RWTranslucencyLightingVolumeDirectional = GraphBuilder.CreateUAV(OutputVolumeDirectionalTexture);
+				PassParameters->RWTranslucencySpecularDirection = GraphBuilder.CreateUAV(OutputSpecularDirectionTexture);
+
+				// Set reprojection data for specular direction temporal filtering
+				const bool bHasValidReprojection = SetReprojectionParameters(View, VolumeCascadeIndex, *PassParameters);
+
+				FRDGTextureRef HistoryMark = nullptr;
+				FRDGTextureRef HistorySpecularDirection = nullptr;
+
+				if (bTemporalFilter && bHasValidReprojection)
+				{
+					FTranslucencyLightingViewState& TranslucencyLightingViewState = View.ViewState->TranslucencyLighting;
+
+					if (TranslucencyLightingViewState.HistoryMark[VolumeCascadeIndex])
+					{
+						HistoryMark = GraphBuilder.RegisterExternalTexture(TranslucencyLightingViewState.HistoryMark[VolumeCascadeIndex]);
+					}
+
+					if (TranslucencyLightingViewState.HistorySpecularDirection[VolumeCascadeIndex])
+					{
+						HistorySpecularDirection = GraphBuilder.RegisterExternalTexture(TranslucencyLightingViewState.HistorySpecularDirection[VolumeCascadeIndex]);
+					}
+				}
+
+				PassParameters->HistorySpecularDirection = OrBlack3DIfNull(GraphBuilder, HistorySpecularDirection);
+				PassParameters->HistoryMark = OrBlack3DIfNull(GraphBuilder, HistoryMark);
+
+				PassParameters->HasSpecularDirectionHistory = HistorySpecularDirection != nullptr ? 1 : 0;
+				PassParameters->HasMarkHistory = HistoryMark != nullptr ? 1 : 0;
+
+				PassParameters->HistoryWeight = HistoryWeight;
+				PassParameters->SpecularDirectionHistoryWeight = SpecularDirectionHistoryWeight;
+
+				PassParameters->OutputSpecularDirection = Textures.SpecularDirection[TextureIndex] != nullptr ? 1 : 0;
 
 				FFilterTranslucentVolumeCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FFilterTranslucentVolumeCS::FUseTemporalFilter>(false);
@@ -2608,6 +2730,59 @@ void FilterTranslucencyLightingVolume(
 					ComputeShader,
 					PassParameters,
 					NumGroups);
+			}
+		}
+	}
+
+	if (bTemporalFilter)
+	{
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+		{
+			const FViewInfo& View = Views[ViewIndex];
+
+			if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
+			{
+				for (int32 VolumeCascadeIndex = 0; VolumeCascadeIndex < TVC_MAX; VolumeCascadeIndex++)
+				{
+					const uint32 TextureIndex = Textures.GetIndex(View, VolumeCascadeIndex);
+
+					FTranslucencyLightingViewState& TranslucencyLightingViewState = View.ViewState->TranslucencyLighting;
+
+					if (Textures.SpecularDirection[TextureIndex])
+					{
+						GraphBuilder.QueueTextureExtraction(Textures.SpecularDirection[TextureIndex], &TranslucencyLightingViewState.HistorySpecularDirection[VolumeCascadeIndex]);
+					}
+					else
+					{
+						TranslucencyLightingViewState.HistorySpecularDirection[VolumeCascadeIndex] = nullptr;
+					}
+
+					if (View.TranslucencyVolumeMarkData[VolumeCascadeIndex].MarkTexture)
+					{
+						GraphBuilder.QueueTextureExtraction(View.TranslucencyVolumeMarkData[VolumeCascadeIndex].MarkTexture, &TranslucencyLightingViewState.HistoryMark[VolumeCascadeIndex]);
+					}
+					else
+					{
+						TranslucencyLightingViewState.HistoryMark[VolumeCascadeIndex] = nullptr;
+					}
+				}
+			}
+		}
+	}
+
+	// update HistoryVolumeMin/Size regardless of temporal filter being enabled or not so r.TranslucencyLightingVolume.Debug.FreezePosition always works
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	{
+		const FViewInfo& View = Views[ViewIndex];
+
+		if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
+		{
+			for (int32 VolumeCascadeIndex = 0; VolumeCascadeIndex < TVC_MAX; VolumeCascadeIndex++)
+			{
+				FTranslucencyLightingViewState& TranslucencyLightingViewState = View.ViewState->TranslucencyLighting;
+				TranslucencyLightingViewState.HistoryVolumeMin[VolumeCascadeIndex] = View.TranslucencyLightingVolumeMin[VolumeCascadeIndex];
+				TranslucencyLightingViewState.HistoryVoxelSize[VolumeCascadeIndex] = View.TranslucencyVolumeVoxelSize[VolumeCascadeIndex];
+				TranslucencyLightingViewState.HistoryVolumeSize[VolumeCascadeIndex] = View.TranslucencyLightingVolumeSize[VolumeCascadeIndex];
 			}
 		}
 	}
@@ -2901,7 +3076,7 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyLightingVolume(FRDGBuilder
 
 	InjectTranslucencyLightingVolumeAmbientCubemap(GraphBuilder, Views, Textures);
 	FilterTranslucencyLightingVolume(GraphBuilder, Views, Textures, SortedLightSet);
-	DrawDebugTranslucencyLightingVolume(GraphBuilder, Views);
+	DrawDebugTranslucencyLightingVolume(GraphBuilder, Views, Textures);
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FVisualizeTranslucencyVolumeCommonParameters, )

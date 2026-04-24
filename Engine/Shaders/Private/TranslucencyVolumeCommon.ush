@@ -6,6 +6,8 @@
 #define SharedAmbientOuterSampler View.SharedBilinearClampedSampler
 #define SharedDirectionalInnerSampler View.SharedBilinearClampedSampler
 #define SharedDirectionalOuterSampler View.SharedBilinearClampedSampler
+#define SharedSpecularDirectionInnerSampler View.SharedBilinearClampedSampler
+#define SharedSpecularDirectionOuterSampler View.SharedBilinearClampedSampler
 
 void ComputeVolumeUVs(float3 TranslatedWorldPosition, float3 LightingPositionOffset, out float3 InnerVolumeUVs, out float3 OuterVolumeUVs, out float FinalLerpFactor)
 {
@@ -39,6 +41,19 @@ float3 GetDirectionalLightingVectorFromTranslucentLightingVolume(float3 InnerVol
 
 	// Lerp between cascades
 	return lerp(OuterVector1, InnerVector1, FinalLerpFactor);
+}
+
+float3 GetSpecularDirectionFromTranslucentLightingVolume(float3 InnerVolumeUVs, float3 OuterVolumeUVs, float FinalLerpFactor)
+{
+	// Sample the specular direction from the dedicated volume with proper cascade lerp
+	float3 InnerDir = Texture3DSampleLevel(TranslucencySpecularDirectionInner, SharedSpecularDirectionInnerSampler, InnerVolumeUVs, 0).rgb * 2.0f - 1.0f;
+	float3 OuterDir = Texture3DSampleLevel(TranslucencySpecularDirectionOuter, SharedSpecularDirectionOuterSampler, OuterVolumeUVs, 0).rgb * 2.0f - 1.0f;
+	
+	// Lerp between cascades
+	float3 BlendedDir = lerp(OuterDir, InnerDir, FinalLerpFactor);
+	
+	float BlendedDirLength = length(BlendedDir);
+	return BlendedDirLength > 0 ? BlendedDir / BlendedDirLength : float3(0, 0, 0);
 }
 
 #include "SHCommon.ush"

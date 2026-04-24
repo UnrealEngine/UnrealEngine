@@ -15,6 +15,8 @@ public:
 
 	TStaticArray<TRefCountPtr<IPooledRenderTarget>, TVC_MAX> HistoryMark;
 
+	TStaticArray<TRefCountPtr<IPooledRenderTarget>, TVC_MAX> HistorySpecularDirection;
+
 	TStaticArray<FVector, TVC_MAX> HistoryVolumeMin;
 	TStaticArray<float, TVC_MAX> HistoryVoxelSize;
 	TStaticArray<FVector, TVC_MAX> HistoryVolumeSize;
@@ -27,6 +29,8 @@ public:
 			HistoryDirectional[Index].SafeRelease();
 
 			HistoryMark[Index].SafeRelease();
+
+			HistorySpecularDirection[Index].SafeRelease();
 		}
 	}
 

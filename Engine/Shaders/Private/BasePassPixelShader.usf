@@ -295,24 +295,24 @@ void GetTranslucencyVolumeLighting(
 		GetVolumeLightingNonDirectional(AmbientLightingVector, GBuffer.DiffuseColor, DiffuseLighting, VolumeLighting);
 
 	#elif TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
-	
+
 		float4 AmbientLightingVector = GetAmbientLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
 		float3 DirectionalLightingVector = GetDirectionalLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
 		FTwoBandSHVectorRGB TranslucentLighting = ReconstructSHCoefficients(AmbientLightingVector, DirectionalLightingVector);
 			
 		GetVolumeLightingDirectional(TranslucentLighting, AmbientLightingVector.a, MaterialParameters.WorldNormal, GBuffer.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), DiffuseLighting, VolumeLighting);
 
-		const float3 MaxDirection = GetMaximumDirection(GetLuminance(TranslucentLighting));
+		float3 ApproxSpecularDirection = GetSpecularDirectionFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
 
 		// TODO: need more accurate transfer coefficients to approximate specular with.
-		FTwoBandSHVector TransferSH = CalcDiffuseTransferSH(MaxDirection, /*Exponent*/ 0.0f); 
+		FTwoBandSHVector TransferSH = CalcDiffuseTransferSH(ApproxSpecularDirection, /*Exponent*/ 0.0f); 
 
-		const float3 Color = max(float3(0,0,0), DotSH(TranslucentLighting, TransferSH));
+		const float3 Color = max(0.0f, DotSH(TranslucentLighting, TransferSH));
 
 		FDeferredLightData LightData = (FDeferredLightData)0;
 		LightData.Color				= Color;
 		LightData.FalloffExponent	= 0;
-		LightData.Direction			= MaxDirection;
+		LightData.Direction			= ApproxSpecularDirection;
 		LightData.DistanceFadeMAD	= 0;
 		LightData.bRadialLight		= false;
 		LightData.SpecularScale		= 1.0f;
