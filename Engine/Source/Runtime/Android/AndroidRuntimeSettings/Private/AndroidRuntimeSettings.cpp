@@ -89,52 +89,22 @@ void UAndroidRuntimeSettings::HandleXRSupport()
 {
 	const FString SupportedDevicesTag("<meta-data android:name=\"com.oculus.supportedDevices\"");
 
-	// Automatically disable x86_64, and Vulkan Desktop if building for Meta Quest devices and switch to appropriate alternatives
 	if (bPackageForMetaQuest)
 	{
-		if (bBuildForX8664)
-		{
-			bBuildForX8664 = false;
-			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, bBuildForX8664)), GetDefaultConfigFilename());
-			UE_LOGF(LogAndroidRuntimeSettings, Warning, "Support x86_64 has been changed to false.\n");
-
-		}
 		if (!bBuildForArm64)
 		{
 			bBuildForArm64 = true;
 			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, bBuildForArm64)), GetDefaultConfigFilename());
-			UE_LOGF(LogAndroidRuntimeSettings, Warning, "Support arm64 has been changed to true.\n");
-		}
-		if (bSupportsVulkanSM5)
-		{
-			bSupportsVulkanSM5 = false;
-			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, bSupportsVulkanSM5)), GetDefaultConfigFilename());
-			UE_LOGF(LogAndroidRuntimeSettings, Warning, "Support Vulkan Desktop has been changed to false.\n");
-			EnsureValidGPUArch();
-		}
-		if (bBuildForES31)
-		{
-			bBuildForES31 = false;
-			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, bBuildForES31)), GetDefaultConfigFilename());
-			UE_LOGF(LogAndroidRuntimeSettings, Warning, "Support OpenGL ES3.2 has been changed to false.\n");
-			EnsureValidGPUArch();
+			UE_LOGF(LogAndroidRuntimeSettings, Warning, "Enabled Package for Meta Quest devices. Support arm64 has been changed to true.\n");
 		}
 
-		UE_LOGF(LogAndroidRuntimeSettings, Display, "Enabled Package for Meta Quest devices.\nThe following settings have been applied:\n");
-		UE_LOGF(LogAndroidRuntimeSettings, Display, "Support arm64: %d.\n", bBuildForArm64);
-		UE_LOGF(LogAndroidRuntimeSettings, Display, "Support Vulkan: %d.\n", bSupportsVulkan);
-		UE_LOGF(LogAndroidRuntimeSettings, Display, "Support x86_64: %d.\n", bBuildForX8664);
-		UE_LOGF(LogAndroidRuntimeSettings, Display, "Support Vulkan Desktop: %d.\n", bSupportsVulkanSM5);
-		UE_LOGF(LogAndroidRuntimeSettings, Display, "Support OpenGL ES3.2: %d.", bBuildForES31);
-	}
-
-	if (bPackageForMetaQuest)
-	{
 		int32 SupportedDevicesTagIndex = ExtraApplicationSettings.Find("com.oculus.supportedDevices");
 		FString SupportedDevicesValue("quest2|questpro|quest3|quest3s");
 		int32 SupportedDevicesIndex = ExtraApplicationSettings.Find(SupportedDevicesValue);
+
 		// The supported devices tag is present but not up to date and does not contain all the currently supported devices.
 		bool bNeedtoUpdateDevices = (SupportedDevicesTagIndex != INDEX_NONE) && (SupportedDevicesIndex == INDEX_NONE);
+
 		// Remove the current supported devices value so that it can be added again with the updated value further down.
 		if (bNeedtoUpdateDevices)
 		{
