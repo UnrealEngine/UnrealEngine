@@ -60,7 +60,7 @@ public:
 	int64 GetEstimatedMemorySize() const { return SystemMemorySize + VideoMemorySize; }
 	double GetEstimatedMemoryImpact() const { return Impact; }
 
-	void UpdateEstimatedMemory(int64 TotalMemorySize);
+	void UpdateEstimatedMemory(int64 TotalMemorySize, bool bUseTotalEstimatedMemory);
 
 private:
 	uint32 ClassId;

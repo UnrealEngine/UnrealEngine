@@ -20,6 +20,7 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Common/Stopwatch.h"
+#include "InsightsCore/Common/TimeUtils.h"
 #include "InsightsCore/Table/ViewModels/Table.h"
 #include "InsightsCore/Widgets/SSegmentedBarGraph.h"
 
@@ -67,13 +68,13 @@ SObjectTableTreeView::SObjectTableTreeView()
 	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Insights.EnableUEFNMode")))
 	{
 		bIsSimplifiedMode = CVar->GetBool();
-		if (bIsSimplifiedMode)
-		{
-			bShowAdvancedUI = false;
-			bIsViewPresetsDropDownVisible = false;
-			bIsAdvancedFilterConfiguratorVisible = false;
-			bIsHierarchyBreadcrumbTrailVisible = false;
-		}
+	}
+	if (bIsSimplifiedMode)
+	{
+		bShowAdvancedUI = false;
+		bIsViewPresetsDropDownVisible = false;
+		bIsAdvancedFilterConfiguratorVisible = false;
+		bIsHierarchyBreadcrumbTrailVisible = false;
 	}
 }
 
@@ -107,9 +108,10 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SObjectTableTreeView::ConstructHeaderArea(TSharedRef<SVerticalBox> InHostBox)
 {
 	//////////////////////////////////////////////////
-	// View Presets
+	// Snapshot & View Preset
 
 	TSharedRef<SHorizontalBox> TopLine = SNew(SHorizontalBox);
+	ConstructSnapshotSelector(TopLine);
 	TopLine->AddSlot()
 		.FillWidth(1.0f)
 		.Padding(0.0f, 0.0f, 6.0f, 0.0f)
@@ -324,19 +326,7 @@ TSharedPtr<SWidget> SObjectTableTreeView::ConstructFooter()
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-
-bool SObjectTableTreeView::IsObjectDetailsViewVisible() const
-{
-	return false; //TODO
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void SObjectTableTreeView::ToggleObjectDetailsViewVisibility()
-{
-	//TODO
-}
-
+// Tree View
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void SObjectTableTreeView::UpdateSelectionStatsText()
@@ -412,6 +402,174 @@ void SObjectTableTreeView::TreeView_OnMouseButtonDoubleClick(FTableTreeNodePtr N
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+// Snapshot
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText FObjectSnapshotInfo::GetName() const
+{
+	return FText::Format(LOCTEXT("SnapshotNameFmt", "{0} ({1} objects) -- {2}"),
+		FText::FromString(*UE::Insights::FormatTimeAuto(StartTime)),
+		FText::AsNumber(ObjectCount),
+		bHasTotalEstimatedMemory ?
+		LOCTEXT("SnapshotHasTotalEstimatedMemory", "with total estimated memory") :
+		LOCTEXT("SnapshotHasExclusiveEstimatedMemory", "with exclusive estimated memory"));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText FObjectSnapshotInfo::GetToolTip() const
+{
+	return FText::Format(LOCTEXT("SnapshotToolTipFmt", "Snapshot Id: {0}\nTimestamp: {1}\nObjects: {2}\nEstimated Memory Mode: {3}"),
+		Id,
+		FText::FromString(*UE::Insights::FormatTimeAuto(StartTime)),
+		FText::AsNumber(ObjectCount),
+		bHasTotalEstimatedMemory ?
+		LOCTEXT("SnapshotHasTotalEstimatedMemory2", "total") :
+		LOCTEXT("SnapshotHasExclusiveEstimatedMemory2", "exclusive"));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectTableTreeView::UpdateAvailableSnapshots()
+{
+	const FObjectSnapshotInfo* PreviousSelectedSnapshot = SelectedSnapshot.Get();
+	uint32 AvailableSnapshotCount = 0;
+
+	if (Session.IsValid())
+	{
+		const TraceServices::IObjectProvider* ObjectProvider = TraceServices::ReadObjectProvider(*Session.Get());
+		if (ObjectProvider)
+		{
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*ObjectProvider);
+
+			AvailableSnapshotCount = ObjectProvider->GetNumSnapshots();
+
+			if (AvailableSnapshotCount != uint32(AvailableSnapshots.Num()))
+			{
+				check(AvailableSnapshotCount > uint32(AvailableSnapshots.Num()));
+				for (uint32 SnapshotId = AvailableSnapshots.Num(); SnapshotId < AvailableSnapshotCount; ++SnapshotId)
+				{
+					TSharedRef<FObjectSnapshotInfo> SnapshotInfo = MakeShared<FObjectSnapshotInfo>();
+					SnapshotInfo->Id = SnapshotId;
+					const TraceServices::IObjectSnapshot* Snapshot = ObjectProvider->GetSnapshot(SnapshotId);
+					if (Snapshot)
+					{
+						SnapshotInfo->StartTime = Snapshot->GetStartTime();
+						SnapshotInfo->EndTime = Snapshot->GetEndTime();
+						SnapshotInfo->ObjectCount = Snapshot->GetNumObjects();
+						SnapshotInfo->bHasTotalEstimatedMemory = Snapshot->HasTotalMemorySizes();
+					}
+					AvailableSnapshots.Add(MoveTemp(SnapshotInfo));
+				}
+				check(AvailableSnapshotCount == uint32(AvailableSnapshots.Num()));
+			}
+		}
+	}
+
+	if (AvailableSnapshotCount == 0)
+	{
+		AvailableSnapshots.Reset();
+		SelectedSnapshot.Reset();
+	}
+	else if (!SelectedSnapshot)
+	{
+		check(AvailableSnapshotCount == AvailableSnapshots.Num());
+		SelectedSnapshot = AvailableSnapshots[0];
+	}
+
+	if (SelectedSnapshot.Get() != PreviousSelectedSnapshot)
+	{
+		RebuildTree(true);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
+void SObjectTableTreeView::ConstructSnapshotSelector(TSharedPtr<SHorizontalBox> Box)
+{
+	Box->AddSlot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("Snapshot", "Snapshot:"))
+		];
+
+	Box->AddSlot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(SBox)
+			.MinDesiredWidth(100.0f)
+			[
+				SAssignNew(SnapshotComboBox, SComboBox<TSharedRef<FObjectSnapshotInfo>>)
+				.ToolTipText(this, &SObjectTableTreeView::Snapshot_GetSelectedToolTipText)
+				.OptionsSource(&AvailableSnapshots)
+				.OnSelectionChanged(this, &SObjectTableTreeView::Snapshot_OnSelectionChanged)
+				.OnGenerateWidget(this, &SObjectTableTreeView::Snapshot_OnGenerateWidget)
+				[
+					SNew(STextBlock)
+					.Text(this, &SObjectTableTreeView::Snapshot_GetSelectedText)
+				]
+			]
+		];
+}
+END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectTableTreeView::Snapshot_OnSelectionChanged(TSharedPtr<FObjectSnapshotInfo> InSnapshot, ESelectInfo::Type SelectInfo)
+{
+	SelectedSnapshot = InSnapshot;
+	RebuildTree(false);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
+TSharedRef<SWidget> SObjectTableTreeView::Snapshot_OnGenerateWidget(TSharedRef<FObjectSnapshotInfo> InSnapshot)
+{
+	return SNew(STextBlock)
+		.Text(InSnapshot->GetName())
+		.ToolTipText(InSnapshot->GetToolTip())
+		.Margin(2.0f);
+}
+END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SObjectTableTreeView::Snapshot_GetSelectedText() const
+{
+	return SelectedSnapshot ? SelectedSnapshot->GetName() : LOCTEXT("NoSnapshot_ToolTip", "N/A");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SObjectTableTreeView::Snapshot_GetSelectedToolTipText() const
+{
+	return SelectedSnapshot ? SelectedSnapshot->GetToolTip() : LOCTEXT("NoSnapshot_ToolTip", "No Snapshot Available");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// Details View
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool SObjectTableTreeView::IsObjectDetailsViewVisible() const
+{
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectTableTreeView::ToggleObjectDetailsViewVisibility()
+{
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// Filters
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 TSharedRef<SWidget> SObjectTableTreeView::MakeFiltersMenu()
 {
@@ -443,87 +601,188 @@ TSharedRef<SWidget> SObjectTableTreeView::MakeFiltersMenu()
 			EUserInterfaceActionType::ToggleButton);
 	}
 
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("HideObjectsWithZeroEstimatedMemory", "Hide objects with No Estimated Memory"),
-		LOCTEXT("HideObjectsWithZeroEstimatedMemory_TT", "Hides the objects with no estimated memory (System + Video)."),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda(
-				[this]
-				{
-					bHideObjectsWithZeroEstimatedMemory = !bHideObjectsWithZeroEstimatedMemory;
-					OnNodeFilteringChanged();
-				}),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateLambda(
-				[this]() -> bool
-				{
-					return bHideObjectsWithZeroEstimatedMemory;
-				})),
-		NAME_None,
-		EUserInterfaceActionType::ToggleButton);
+	if (!bIsSimplifiedMode || !bHasTotalEstimatedMemory)
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("HideObjectsWithZeroEstimatedMemory", "Hide objects with No Estimated Memory"),
+			LOCTEXT("HideObjectsWithZeroEstimatedMemory_TT", "Hides the objects with no estimated memory (System + Video)."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda(
+					[this]
+					{
+						bHideObjectsWithZeroEstimatedMemory = !bHideObjectsWithZeroEstimatedMemory;
+						OnNodeFilteringChanged();
+					}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda(
+					[this]() -> bool
+					{
+						return bHideObjectsWithZeroEstimatedMemory;
+					})),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton);
 
-#if 0
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("HideObjectsWithLowInclusiveEstimatedMemory", "Hide objects with Low Inclusive Estimated Memory"),
-		LOCTEXT("HideObjectsWithLowInclusiveEstimatedMemory_TT", "Hides the objects with inclusive estimated memory (system + video) < 1 MiB."),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda(
-				[this]
-				{
-					bHideObjectsWithLowInclusiveEstimatedMemory = !bHideObjectsWithLowInclusiveEstimatedMemory;
-					OnNodeFilteringChanged();
-				}),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateLambda(
-				[this]() -> bool
-				{
-					return bHideObjectsWithLowInclusiveEstimatedMemory;
-				})),
-		NAME_None,
-		EUserInterfaceActionType::ToggleButton);
-#endif
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("HideObjectsWithLowEstimatedMemory", "Hide objects with Low Estimated Memory"),
+			LOCTEXT("HideObjectsWithLowEstimatedMemory_TT", "Hides the objects with exclusive estimated memory (system + video) < 1 MiB."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda(
+					[this]
+					{
+						bHideObjectsWithLowEstimatedMemory = !bHideObjectsWithLowEstimatedMemory;
+						OnNodeFilteringChanged();
+					}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda(
+					[this]() -> bool
+					{
+						return bHideObjectsWithLowEstimatedMemory;
+					})),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton);
 
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("HideObjectsWithLowEstimatedMemory", "Hide objects with Low Estimated Memory"),
-		LOCTEXT("HideObjectsWithLowEstimatedMemory_TT", "Hides the objects with exclusive estimated memory (system + video) < 1 MiB."),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda(
-				[this]
-				{
-					bHideObjectsWithLowEstimatedMemory = !bHideObjectsWithLowEstimatedMemory;
-					OnNodeFilteringChanged();
-				}),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateLambda(
-				[this]() -> bool
-				{
-					return bHideObjectsWithLowEstimatedMemory;
-				})),
-		NAME_None,
-		EUserInterfaceActionType::ToggleButton);
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("HideObjectsWithLowImpact", "Hide objects with Low Impact"),
+			LOCTEXT("HideObjectsWithLowImpact_TT", "Hides the objects with impact % < 1%."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda(
+					[this]
+					{
+						bHideObjectsWithLowImpact = !bHideObjectsWithLowImpact;
+						OnNodeFilteringChanged();
+					}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda(
+					[this]() -> bool
+					{
+						return bHideObjectsWithLowImpact;
+					})),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton);
+	}
 
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("HideObjectsWithLowImpact", "Hide objects with Low Impact"),
-		LOCTEXT("HideObjectsWithLowImpact_TT", "Hides the objects with impact % < 1%."),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda(
-				[this]
-				{
-					bHideObjectsWithLowImpact = !bHideObjectsWithLowImpact;
-					OnNodeFilteringChanged();
-				}),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateLambda(
-				[this]() -> bool
-				{
-					return bHideObjectsWithLowImpact;
-				})),
-		NAME_None,
-		EUserInterfaceActionType::ToggleButton);
+	if (!bIsSimplifiedMode || bHasTotalEstimatedMemory)
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("HideObjectsWithZeroTotalEstimatedMemory", "Hide objects with No Total Estimated Memory"),
+			LOCTEXT("HideObjectsWithZeroTotalEstimatedMemory_TT", "Hides the objects with no total estimated memory (System + Video)."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda(
+					[this]
+					{
+						bHideObjectsWithZeroTotalEstimatedMemory = !bHideObjectsWithZeroTotalEstimatedMemory;
+						OnNodeFilteringChanged();
+					}),
+				FCanExecuteAction::CreateLambda(
+					[this]
+					{
+						return bHasTotalEstimatedMemory;
+					}),
+				FIsActionChecked::CreateLambda(
+					[this]() -> bool
+					{
+						return bHideObjectsWithZeroTotalEstimatedMemory;
+					})),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("HideObjectsWithLowTotalEstimatedMemory", "Hide objects with Low Total Estimated Memory"),
+			LOCTEXT("HideObjectsWithLowTotalEstimatedMemory_TT", "Hides the objects with total estimated memory (system + video) < 1 MiB."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda(
+					[this]
+					{
+						bHideObjectsWithLowTotalEstimatedMemory = !bHideObjectsWithLowTotalEstimatedMemory;
+						OnNodeFilteringChanged();
+					}),
+				FCanExecuteAction::CreateLambda(
+					[this]
+					{
+						return bHasTotalEstimatedMemory;
+					}),
+				FIsActionChecked::CreateLambda(
+					[this]() -> bool
+					{
+						return bHideObjectsWithLowTotalEstimatedMemory;
+					})),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("HideObjectsWithLowTotalImpact", "Hide objects with Low Total Impact"),
+			LOCTEXT("HideObjectsWithLowTotalImpact_TT", "Hides the objects with total impact % < 1%."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda(
+					[this]
+					{
+						bHideObjectsWithLowTotalImpact = !bHideObjectsWithLowTotalImpact;
+						OnNodeFilteringChanged();
+					}),
+				FCanExecuteAction::CreateLambda(
+					[this]
+					{
+						return bHasTotalEstimatedMemory;
+					}),
+				FIsActionChecked::CreateLambda(
+					[this]() -> bool
+					{
+						return bHideObjectsWithLowTotalImpact;
+					})),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton);
+	}
+
+	if (!bIsSimplifiedMode)
+	{
+		MenuBuilder.AddMenuSeparator();
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("HidePackages", "Hide packages"),
+			LOCTEXT("HidePackages_TT", "Hides the UPackage objects."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda(
+					[this]
+					{
+						bHidePackages = !bHidePackages;
+						OnNodeFilteringChanged();
+					}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda(
+					[this]() -> bool
+					{
+						return bHidePackages;
+					})),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("HideSubObjects", "Hide sub-objects"),
+			LOCTEXT("HideSubObjects_TT", "Hides the sub-objects."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda(
+					[this]
+					{
+						bHideSubObjects = !bHideSubObjects;
+						OnNodeFilteringChanged();
+					}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda(
+					[this]() -> bool
+					{
+						return bHideSubObjects;
+					})),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton);
+	}
 
 	if (!bIsSimplifiedMode && bShowAdvancedUI)
 	{
@@ -723,9 +982,52 @@ void SObjectTableTreeView::InitAvailableViewPresets()
 	AvailableViewPresets.Add(FObjectTableViewPresets::CreateObjectViewPreset(*this));
 	AvailableViewPresets.Add(FObjectTableViewPresets::CreateClassViewPreset(*this));
 	AvailableViewPresets.Add(FObjectTableViewPresets::CreateOuterViewPreset(*this));
-	AvailableViewPresets.Add(FObjectTableViewPresets::CreatePackageViewPreset(*this));
 
 	SelectedViewPreset = AvailableViewPresets[0];
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectTableTreeView::PostApplyAssetsViewPreset()
+{
+	if (bHasTotalEstimatedMemory)
+	{
+		bHideObjectsWithZeroEstimatedMemory = false;
+		bHideObjectsWithLowEstimatedMemory = false;
+		bHideObjectsWithLowImpact = false;
+
+		bHideObjectsWithZeroTotalEstimatedMemory = true;
+		bHideObjectsWithLowTotalEstimatedMemory = false;
+		bHideObjectsWithLowTotalImpact = false;
+
+		bHidePackages = true;
+		bHideSubObjects = true;
+
+		HideColumn(FObjectTableColumns::EstimatedSizeColumnId);
+		HideColumn(FObjectTableColumns::ImpactColumnId);
+		ShowColumn(FObjectTableColumns::TotalEstimatedSizeColumnId);
+		ShowColumn(FObjectTableColumns::TotalImpactColumnId);
+		SetSortModeForColumn(FObjectTableColumns::TotalEstimatedSizeColumnId, EColumnSortMode::Descending);
+	}
+	else
+	{
+		bHideObjectsWithZeroEstimatedMemory = true;
+		bHideObjectsWithLowEstimatedMemory = false;
+		bHideObjectsWithLowImpact = false;
+
+		bHideObjectsWithZeroTotalEstimatedMemory = false;
+		bHideObjectsWithLowTotalEstimatedMemory = false;
+		bHideObjectsWithLowTotalImpact = false;
+
+		bHidePackages = false;
+		bHideSubObjects = false;
+
+		ShowColumn(FObjectTableColumns::EstimatedSizeColumnId);
+		ShowColumn(FObjectTableColumns::ImpactColumnId);
+		HideColumn(FObjectTableColumns::TotalEstimatedSizeColumnId);
+		HideColumn(FObjectTableColumns::TotalImpactColumnId);
+		SetSortModeForColumn(FObjectTableColumns::EstimatedSizeColumnId, EColumnSortMode::Descending);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -743,19 +1045,26 @@ void SObjectTableTreeView::Tick(const FGeometry& AllottedGeometry, const double 
 {
 	STableTreeView::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
+	if (bShouldUpdateCurrentViewPreset)
+	{
+		bShouldUpdateCurrentViewPreset = false;
+
+		TSharedPtr<ITableTreeViewPreset> Preset = GetSelectedViewPreset();
+		if (Preset.IsValid() &&
+			(Preset->GetName().ToString().Compare(FString("Assets")) == 0))
+		{
+			PostApplyAssetsViewPreset();
+		}
+	}
+
 	// We need to check if the list of UObject snapshots has changed.
 	// But, ensure we do not check too often.
 	uint64 Time = FPlatformTime::Cycles64();
 	if (Time > NextTimestamp && !bIsUpdateRunning)
 	{
-		RebuildTree(false);
+		UpdateAvailableSnapshots();
 
-		const int32 NumTags = GetTableRowNodes().Num();
-		// 1000 objects --> check each 200ms
-		// 10000 objects --> check each 1.1s
-		// 100000 objects --> check each 10.1s
-		const double WaitTimeSec = 0.1 + (double)NumTags / 10000.0;
-		const uint64 WaitTime = static_cast<uint64>(WaitTimeSec / FPlatformTime::GetSecondsPerCycle64());
+		const uint64 WaitTime = static_cast<uint64>(3.0 / FPlatformTime::GetSecondsPerCycle64()); // 3 seconds
 		NextTimestamp = Time + WaitTime;
 	}
 }
@@ -772,17 +1081,17 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 
 	bool bListHasChanged = false;
 
-	if (bResync)
+	const uint32 PendingSnapshotId = SelectedSnapshot ? SelectedSnapshot->Id : InvalidSnapshotId;
+	if (bResync || PendingSnapshotId != CurrentSnapshotId)
 	{
+		bListHasChanged = true;
 		ObjectNodes.Empty();
 		Classes.Empty();
 		Packages.Empty();
 		TableRowNodes.Empty();
-		bListHasChanged = true;
-	}
+		CurrentSnapshotId = PendingSnapshotId;
+		bHasTotalEstimatedMemory = false;
 
-	if (bResync || PendingSnapshotId != CurrentSnapshotId)
-	{
 		if (Session.IsValid())
 		{
 			const TraceServices::IObjectProvider* ObjectProvider = TraceServices::ReadObjectProvider(*Session.Get());
@@ -793,13 +1102,7 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 				const TraceServices::IObjectSnapshot* Snapshot = ObjectProvider->GetSnapshot(PendingSnapshotId);
 				if (Snapshot)
 				{
-					ObjectNodes.Empty();
-					Classes.Empty();
-					Packages.Empty();
-					TableRowNodes.Empty();
-					bListHasChanged = true;
-
-					CurrentSnapshotId = PendingSnapshotId;
+					bHasTotalEstimatedMemory = Snapshot->HasTotalMemorySizes();
 
 					const uint32 ObjectCount = Snapshot->GetNumObjects();
 					ObjectNodes.AddDefaulted(ObjectCount); // index == object id
@@ -878,8 +1181,9 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 						}
 					}
 
-					TArray<FName> PackageNames;
+					TSet<FName> PackageNamesSet;
 					TSharedPtr<IAssetInfoProvider> AssetInfoProvider = WeakAssetInfoProvider.Pin();
+
 					// The outer objects are set...
 					for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
 					{
@@ -888,13 +1192,14 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 							// ...Now we can init the object paths.
 							NodePtr->InitObjectPath();
 
-							if (AssetInfoProvider.IsValid() && NodePtr->GetEstimatedMemorySize() > 0)
+							if (AssetInfoProvider.IsValid() &&
+								(NodePtr->GetEstimatedMemorySize() > 0 || NodePtr->GetTotalEstimatedMemorySize() > 0))
 							{
 								FAssetData Data;
 								AssetInfoProvider->GetAssetData(*NodePtr, Data);
 								if (Data.IsValid() && !Data.PackageName.IsNone())
 								{
-									PackageNames.Add(Data.PackageName);
+									PackageNamesSet.Add(Data.PackageName);
 									NodePtr->SetMatchedAsset(MoveTemp(Data));
 								}
 							}
@@ -903,11 +1208,14 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 
 					if (AssetInfoProvider.IsValid())
 					{
+						TArray<FName> PackageNames = PackageNamesSet.Array();
 						TMap<FName, TSet<FActorInfo>> NameToActorMap = AssetInfoProvider->MatchNamesToActors(PackageNames);
 
 						for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
 						{
-							if (NodePtr.IsValid() && NodePtr->GetEstimatedMemorySize() > 0 && !NodePtr->GetMatchedAsset().PackageName.IsNone())
+							if (NodePtr.IsValid() &&
+								(NodePtr->GetEstimatedMemorySize() > 0 || NodePtr->GetTotalEstimatedMemorySize() > 0) &&
+								!NodePtr->GetMatchedAsset().PackageName.IsNone())
 							{
 								TSet<FActorInfo>* ActorSet = NameToActorMap.Find(NodePtr->GetMatchedAsset().PackageName);
 								if (ActorSet)
@@ -926,6 +1234,9 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 
 	if (bListHasChanged)
 	{
+		// If needed, update filters and visible columns on the next Tick().
+		bShouldUpdateCurrentViewPreset = true;
+
 		// Save selection.
 		TArray<FTableTreeNodePtr> SelectedItems;
 		TreeView->GetSelectedItems(SelectedItems);
@@ -1001,9 +1312,13 @@ bool SObjectTableTreeView::HasCustomNodeFilter() const
 	return bFilterByClassType
 		|| bHideObjectsWithZeroReferencingActors
 		|| bHideObjectsWithZeroEstimatedMemory
-		|| bHideObjectsWithLowInclusiveEstimatedMemory
 		|| bHideObjectsWithLowEstimatedMemory
-		|| bHideObjectsWithLowImpact;
+		|| bHideObjectsWithLowImpact
+		|| bHideObjectsWithZeroTotalEstimatedMemory
+		|| bHideObjectsWithLowTotalEstimatedMemory
+		|| bHideObjectsWithLowTotalImpact
+		|| bHidePackages
+		|| bHideSubObjects;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1013,6 +1328,7 @@ bool SObjectTableTreeView::FilterNodeCustom(const FTableTreeNode& InNode) const
 	if (InNode.Is<FObjectNode>())
 	{
 		const FObjectNode& ObjectNode = InNode.As<FObjectNode>();
+
 		if (bFilterByClassType)
 		{
 			if (bShowOnlyFieldObjects)
@@ -1051,6 +1367,7 @@ bool SObjectTableTreeView::FilterNodeCustom(const FTableTreeNode& InNode) const
 				}
 			}
 		}
+
 		if (bHideObjectsWithZeroReferencingActors)
 		{
 			const uint32 NumReferences = ObjectNode.GetNumReferences();
@@ -1059,14 +1376,7 @@ bool SObjectTableTreeView::FilterNodeCustom(const FTableTreeNode& InNode) const
 				return false;
 			}
 		}
-		if (bHideObjectsWithLowInclusiveEstimatedMemory)
-		{
-			const int64 EstimatedMemSize = ObjectNode.GetInclusiveEstimatedMemorySize();
-			if (EstimatedMemSize < 1024 * 1024)
-			{
-				return false;
-			}
-		}
+
 		if (bHideObjectsWithZeroEstimatedMemory)
 		{
 			const int64 EstimatedMemSize = ObjectNode.GetEstimatedMemorySize();
@@ -1091,44 +1401,49 @@ bool SObjectTableTreeView::FilterNodeCustom(const FTableTreeNode& InNode) const
 				return false;
 			}
 		}
-	}
-#if 0
-	else
-	{
-		if (bHideObjectsWithZeroReferencingActors)
+
+		if (bHideObjectsWithZeroTotalEstimatedMemory)
 		{
-			const uint32 NumReferences = FObjectNode::GetNumReferences(InNode);
-			if (NumReferences == 0)
-			{
-				return false;
-			}
-		}
-		if (bHideObjectsWithZeroEstimatedMemory)
-		{
-			const int64 EstimatedMemSize = FObjectNode::GetEstimatedMemorySize(InNode);
+			const int64 EstimatedMemSize = ObjectNode.GetTotalEstimatedMemorySize();
 			if (EstimatedMemSize == 0)
 			{
 				return false;
 			}
 		}
-		if (bHideObjectsWithLowEstimatedMemory)
+		if (bHideObjectsWithLowTotalEstimatedMemory)
 		{
-			const int64 EstimatedMemSize = FObjectNode::GetEstimatedMemorySize(InNode);
+			const int64 EstimatedMemSize = ObjectNode.GetTotalEstimatedMemorySize();
 			if (EstimatedMemSize < 1024 * 1024)
 			{
 				return false;
 			}
 		}
-		if (bHideObjectsWithLowImpact)
+		if (bHideObjectsWithLowTotalImpact)
 		{
-			TOptional<double> EstimatedImpact = FObjectNode::GetEstimatedMemoryImpact(InNode);
+			TOptional<double> EstimatedImpact = ObjectNode.GetTotalEstimatedMemoryImpact();
 			if (!EstimatedImpact.IsSet() || EstimatedImpact.GetValue() < 0.01)
 			{
 				return false;
 			}
 		}
+
+		if (bHidePackages)
+		{
+			TSharedPtr<FObjectNode> Outer = ObjectNode.GetOuter();
+			if (!Outer.IsValid())
+			{
+				return false;
+			}
+		}
+		if (bHideSubObjects)
+		{
+			TSharedPtr<FObjectNode> Outer = ObjectNode.GetOuter();
+			if (Outer.IsValid() && Outer->GetOuter().IsValid())
+			{
+				return false;
+			}
+		}
 	}
-#endif
 
 	return true;
 }

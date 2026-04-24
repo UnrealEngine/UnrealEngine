@@ -46,7 +46,8 @@ private:
 	IAnalysisSession& Session;
 	IEditableObjectProvider& EditableProvider;
 
-	IObjectEditableSnapshot* CurrentSnapshot = nullptr;
+	static constexpr uint32 InvalidSnapshotId = uint32(-1);
+	uint32 CurrentSnapshotId = InvalidSnapshotId;
 	double SnapshotLastTime = 0.0;
 	uint32 NumWarnings = 0;
 	uint32 NumErrors = 0;

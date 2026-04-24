@@ -42,9 +42,11 @@ struct FObjectTableColumns
 	static const FName VideoMemorySizeColumnId;
 	static const FName EstimatedSizeColumnId;
 	static const FName ImpactColumnId;
-	static const FName InclSystemMemorySizeColumnId;
-	static const FName InclVideoMemorySizeColumnId;
-	static const FName InclEstimatedSizeColumnId;
+
+	static const FName TotalSystemMemorySizeColumnId;
+	static const FName TotalVideoMemorySizeColumnId;
+	static const FName TotalEstimatedSizeColumnId;
+	static const FName TotalImpactColumnId;
 
 	static const FName ReferencesColumnId;
 };

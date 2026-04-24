@@ -67,7 +67,7 @@ FClassObjectGroupNode::~FClassObjectGroupNode()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FClassObjectGroupNode::UpdateEstimatedMemory(int64 TotalMemorySize)
+void FClassObjectGroupNode::UpdateEstimatedMemory(int64 TotalMemorySize, bool bUseTotalEstimatedMemory)
 {
 	if (bIsUpdated)
 	{
@@ -84,13 +84,21 @@ void FClassObjectGroupNode::UpdateEstimatedMemory(int64 TotalMemorySize)
 		if (Child->Is<FObjectNode>())
 		{
 			FObjectNode& ObjNode = Child->As<FObjectNode>();
-			SystemMemorySize += ObjNode.GetSystemMemorySize();
-			VideoMemorySize += ObjNode.GetVideoMemorySize();
+			if (bUseTotalEstimatedMemory)
+			{
+				SystemMemorySize += ObjNode.GetTotalSystemMemorySize();
+				VideoMemorySize += ObjNode.GetTotalVideoMemorySize();
+			}
+			else
+			{
+				SystemMemorySize += ObjNode.GetSystemMemorySize();
+				VideoMemorySize += ObjNode.GetVideoMemorySize();
+			}
 		}
 		else if (Child->Is<FClassObjectGroupNode>())
 		{
 			FClassObjectGroupNode& ObjClassGroupNode = Child->As<FClassObjectGroupNode>();
-			ObjClassGroupNode.UpdateEstimatedMemory(TotalMemorySize);
+			ObjClassGroupNode.UpdateEstimatedMemory(TotalMemorySize, bUseTotalEstimatedMemory);
 			SystemMemorySize += ObjClassGroupNode.GetSystemMemorySize();
 			VideoMemorySize += ObjClassGroupNode.GetVideoMemorySize();
 		}
@@ -119,10 +127,12 @@ public:
 		if (ObjectTableTreeView)
 		{
 			AssetInfoProvider = ObjectTableTreeView->GetAssetInfoProvider();
+			bUseTotalEstimatedMemory = ObjectTableTreeView->HasTotalEstimatedMemory();
 		}
 	}
 	~FObjectGroupingByClassCategoryImpl() {}
 
+	void AddObject(FObjectNode& ObjNode);
 	FTableTreeNode& GetParentGroupNode(uint32 ClassId, TSharedPtr<FObjectNode> ClassNode);
 	void UpdateEstimatedMemory();
 
@@ -137,7 +147,24 @@ private:
 	int64 TotalVideoMemorySize = 0;
 	bool bShouldCreateCategoryGroups = false;
 	bool bShouldHideObjectBaseClass = true;
+	bool bUseTotalEstimatedMemory = false;
 };
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FObjectGroupingByClassCategoryImpl::AddObject(FObjectNode& ObjNode)
+{
+	if (bUseTotalEstimatedMemory)
+	{
+		TotalSystemMemorySize += ObjNode.GetTotalSystemMemorySize();
+		TotalVideoMemorySize += ObjNode.GetTotalVideoMemorySize();
+	}
+	else
+	{
+		TotalSystemMemorySize += ObjNode.GetSystemMemorySize();
+		TotalVideoMemorySize += ObjNode.GetVideoMemorySize();
+	}
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -227,7 +254,7 @@ void FObjectGroupingByClassCategoryImpl::UpdateEstimatedMemory()
 	for (auto& KV : AddedClasses)
 	{
 		FClassObjectGroupNode& ClassGroupNode = *KV.Value;
-		ClassGroupNode.UpdateEstimatedMemory(TotalMemorySize);
+		ClassGroupNode.UpdateEstimatedMemory(TotalMemorySize, bUseTotalEstimatedMemory);
 	}
 }
 
@@ -291,7 +318,7 @@ void FObjectGroupingByClassCategory::GroupNodes(
 	{
 		if (InAsyncOperationProgress.ShouldCancelAsyncOp())
 		{
-			break;
+			return;
 		}
 
 		if (!NodePtr->Is<FObjectNode>())
@@ -307,8 +334,7 @@ void FObjectGroupingByClassCategory::GroupNodes(
 			continue;
 		}
 
-		Impl.TotalSystemMemorySize += ObjNode.GetSystemMemorySize();
-		Impl.TotalVideoMemorySize += ObjNode.GetVideoMemorySize();
+		Impl.AddObject(ObjNode);
 
 		FTableTreeNode& ParentGroupNode = Impl.GetParentGroupNode(ObjNode.GetClassId(), ObjNode.GetClass());
 		ParentGroupNode.AddChildAndSetParent(NodePtr);

@@ -53,7 +53,7 @@ void FObjectAnalyzer::OnAnalysisEnd()
 
 bool FObjectAnalyzer::CheckValidSnapshotForEvent(const ANSICHAR* EventName)
 {
-	if (!CurrentSnapshot)
+	if (CurrentSnapshotId == InvalidSnapshotId)
 	{
 		if (++NumWarnings < MaxWarningMessages)
 		{
@@ -100,7 +100,7 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 	{
 		UE_OBJECT_ANALYZER_EVENT("BeginSnapshot");
 
-		if (CurrentSnapshot)
+		if (CurrentSnapshotId != InvalidSnapshotId)
 		{
 			++NumWarnings;
 			UE_LOGF(LogTraceServices, Warning, "[Obj] Ignoring duplicate BeginSnapshot event.");
@@ -121,9 +121,12 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 
 		{
 			FProviderEditScopeLock _(EditableProvider);
-			CurrentSnapshot = EditableProvider.BeginSnapshot(Time);
+			IObjectSnapshot* Snapshot = EditableProvider.BeginSnapshot(Time);
+			if (ensure(Snapshot))
+			{
+				CurrentSnapshotId = Snapshot->GetId();
+			}
 		}
-		check(CurrentSnapshot);
 
 		const ANSICHAR* KnownClasses[] =
 		{
@@ -146,7 +149,7 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 	{
 		UE_OBJECT_ANALYZER_EVENT("EndSnapshot");
 
-		if (!CurrentSnapshot)
+		if (CurrentSnapshotId == InvalidSnapshotId)
 		{
 			++NumWarnings;
 			UE_LOGF(LogTraceServices, Warning, "[Obj] Ignoring EndSnapshot event received without a matching BeginSnapshot event.");
@@ -168,10 +171,10 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 		{
 			FProviderEditScopeLock _(EditableProvider);
 			IObjectEditableSnapshot* Snapshot = EditableProvider.EndSnapshot(Time);
-			if (Snapshot != nullptr)
+			if (Snapshot)
 			{
-				check(Snapshot == CurrentSnapshot);
-				UE_LOGF(LogTraceServices, Log, "[Obj] Completed snapshot (%u objects, %u refs).", Snapshot->GetNumObjects(), Snapshot->GetNumReferences());
+				UE_LOGF(LogTraceServices, Log, "[Obj] Completed snapshot %u (%u objects, %u refs).", Snapshot->GetId(), Snapshot->GetNumObjects(), Snapshot->GetNumReferences());
+				check(Snapshot->GetId() == CurrentSnapshotId);
 
 				// debug
 				//Snapshot->SaveAs(*FString::Printf(TEXT("D:/uobjects_%u.csv"), Snapshot->GetId()));
@@ -182,7 +185,7 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 				UE_LOGF(LogTraceServices, Warning, "[Obj] Completed empty snapshot!");
 			}
 		}
-		CurrentSnapshot = nullptr;
+		CurrentSnapshotId = InvalidSnapshotId;
 		break;
 	}
 
@@ -364,16 +367,25 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 
 		UE_OBJECT_ANALYZER_LOG_API_L1("Id=%u, SystemMemoryBytes=%llu, VideoMemoryBytes=%llu", Id, SystemMemoryBytes, VideoMemoryBytes);
 
-		FProviderEditScopeLock _(EditableProvider);
-		FObjectInfo* Object = EditableProvider.GetEditableObject(Id);
-		if (Object)
+		if (SystemMemoryBytes > 0 || VideoMemoryBytes > 0)
 		{
-			Object->TotalSystemMemoryBytes = SystemMemoryBytes;
-			Object->TotalVideoMemoryBytes = VideoMemoryBytes;
-		}
-		else
-		{
-			LogErrorForEventWithInvalidObjectId(EventName, Id);
+			FProviderEditScopeLock _(EditableProvider);
+			FObjectInfo* Object = EditableProvider.GetEditableObject(Id);
+			if (Object)
+			{
+				IObjectEditableSnapshot* Snapshot = EditableProvider.GetCurrentSnapshot();
+				if (ensure(Snapshot))
+				{
+					Snapshot->EnableTotalMemorySizes();
+				}
+
+				Object->TotalSystemMemoryBytes = SystemMemoryBytes;
+				Object->TotalVideoMemoryBytes = VideoMemoryBytes;
+			}
+			else
+			{
+				LogErrorForEventWithInvalidObjectId(EventName, Id);
+			}
 		}
 		break;
 	}

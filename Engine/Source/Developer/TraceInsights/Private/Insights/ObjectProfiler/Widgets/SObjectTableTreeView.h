@@ -21,6 +21,29 @@ class FObjectTable;
 class SObjectDetailsView;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FObjectSnapshotInfo
+{
+	friend class SObjectTableTreeView;
+
+public:
+	FObjectSnapshotInfo() {}
+
+	uint32 GetId() const { return Id; }
+	bool HasTotalEstimatedMemory() const { return bHasTotalEstimatedMemory; }
+
+	FText GetName() const;
+	FText GetToolTip() const;
+
+private:
+	uint32 Id = uint32(-1);
+	double StartTime = 0.0;
+	double EndTime = 0.0;
+	uint32 ObjectCount = 0;
+	bool bHasTotalEstimatedMemory = false;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 /**
  * A custom widget used to display the list of objects from a UObject Snapshot.
  */
@@ -95,6 +118,10 @@ public:
 	TSharedPtr<FObjectNode> GetObjectNode(uint32 ObjectId);
 	void SelectObjectNode(uint32 ObjectId);
 
+	bool HasTotalEstimatedMemory() const { return bHasTotalEstimatedMemory; }
+
+	void PostApplyAssetsViewPreset();
+
 protected:
 	virtual void InternalCreateGroupings() override;
 
@@ -109,6 +136,13 @@ protected:
 	virtual void TreeView_OnSelectionChanged(FTableTreeNodePtr SelectedItem, ESelectInfo::Type SelectInfo) override;
 
 private:
+	void UpdateAvailableSnapshots();
+	void ConstructSnapshotSelector(TSharedPtr<SHorizontalBox> Box);
+	void Snapshot_OnSelectionChanged(TSharedPtr<FObjectSnapshotInfo> InSnapshot, ESelectInfo::Type SelectInfo);
+	TSharedRef<SWidget> Snapshot_OnGenerateWidget(TSharedRef<FObjectSnapshotInfo> InSnapshot);
+	FText Snapshot_GetSelectedText() const;
+	FText Snapshot_GetSelectedToolTipText() const;
+
 	TSharedRef<SWidget> MakeFiltersMenu();
 
 	bool IsObjectDetailsViewVisible() const;
@@ -118,14 +152,17 @@ private:
 	FText GetNumSelectedObjectsText() const { return NumSelectedObjectsText; }
 	FText GetSelectedObjectsText() const { return  SelectedObjectsText; }
 	FText GetSelectionStructSizeText() const { return SelectionStructSizeText; }
-	FText GetSelectionSystemMemSizeText() const { return  SelectionSystemMemSizeText; }
-	FText GetSelectionVideoMemSizeText() const { return  SelectionVideoMemSizeText; }
+	FText GetSelectionSystemMemSizeText() const { return SelectionSystemMemSizeText; }
+	FText GetSelectionVideoMemSizeText() const { return SelectionVideoMemSizeText; }
 
 	void InitAvailableViewPresets();
 
 private:
-	uint32 CurrentSnapshotId = uint32(-1);
-	uint32 PendingSnapshotId = 0;
+	TSharedPtr<SComboBox<TSharedRef<FObjectSnapshotInfo>>> SnapshotComboBox;
+	TArray<TSharedRef<FObjectSnapshotInfo>> AvailableSnapshots;
+	TSharedPtr<FObjectSnapshotInfo> SelectedSnapshot;
+	static constexpr uint32 InvalidSnapshotId = uint32(-1);
+	uint32 CurrentSnapshotId = InvalidSnapshotId;
 
 	TWeakPtr<IAssetInfoProvider> WeakAssetInfoProvider;
 
@@ -137,10 +174,17 @@ private:
 	// Filters
 
 	bool bHideObjectsWithZeroReferencingActors = false; // hide objects that are not referenced by any Actor
-	bool bHideObjectsWithZeroEstimatedMemory = true; // hide objects with no Estimated Memory (System + Video)
-	bool bHideObjectsWithLowInclusiveEstimatedMemory = false; // hide objects with Inclusive Estimated Memory (System + Video) < 1 MiB
-	bool bHideObjectsWithLowEstimatedMemory = false; // hide objects with Exclusive Estimated Memory (System + Video) < 1 MiB
+
+	bool bHideObjectsWithZeroEstimatedMemory = false; // hide objects with no Estimated Memory (System + Video)
+	bool bHideObjectsWithLowEstimatedMemory = false; // hide objects with Estimated Memory (System + Video) < 1 MiB
 	bool bHideObjectsWithLowImpact = false; // hide objects with Impact % < 1%
+
+	bool bHideObjectsWithZeroTotalEstimatedMemory = false; // hide objects with no Total Estimated Memory (System + Video)
+	bool bHideObjectsWithLowTotalEstimatedMemory = false; // hide objects with Total Estimated Memory (System + Video) < 1 MiB
+	bool bHideObjectsWithLowTotalImpact = false; // hide objects with Total Impact % < 1%
+
+	bool bHidePackages = false; // hide packages
+	bool bHideSubObjects = false; // hide sub-objects
 
 	bool bFilterByClassType = false;
 	bool bShowOnlyFieldObjects = false; // shows only the UField objects (including UStruct objects)
@@ -156,6 +200,10 @@ private:
 	bool bIsViewPresetsDropDownVisible = false;
 	bool bIsAdvancedFilterConfiguratorVisible = false;
 	bool bIsHierarchyBreadcrumbTrailVisible = false;
+
+	bool bHasTotalEstimatedMemory = false;
+
+	bool bShouldUpdateCurrentViewPreset = false;
 
 	//////////////////////////////////////////////////
 

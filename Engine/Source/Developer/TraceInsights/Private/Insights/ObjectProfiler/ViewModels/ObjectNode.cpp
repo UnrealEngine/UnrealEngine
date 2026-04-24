@@ -33,8 +33,8 @@ FObjectNode::FObjectNode(TWeakPtr<FObjectTable> InParentTable, const TraceServic
 	, VersePath(ObjectInfo.VersePath)
 	, SystemMemorySize(int64(ObjectInfo.SystemMemoryBytes))
 	, VideoMemorySize(int64(ObjectInfo.VideoMemoryBytes))
-	, InclSystemMemorySize(int64(ObjectInfo.TotalSystemMemoryBytes))
-	, InclVideoMemorySize(int64(ObjectInfo.TotalVideoMemoryBytes))
+	, TotalSystemMemorySize(int64(ObjectInfo.TotalSystemMemoryBytes))
+	, TotalVideoMemorySize(int64(ObjectInfo.TotalVideoMemoryBytes))
 {
 }
 
@@ -54,8 +54,8 @@ FObjectNode::FObjectNode(const FObjectNode& Clone)
 	, ObjectPath(Clone.ObjectPath)
 	, SystemMemorySize(Clone.SystemMemorySize)
 	, VideoMemorySize(Clone.VideoMemorySize)
-	, InclSystemMemorySize(Clone.InclSystemMemorySize)
-	, InclVideoMemorySize(Clone.InclVideoMemorySize)
+	, TotalSystemMemorySize(Clone.TotalSystemMemorySize)
+	, TotalVideoMemorySize(Clone.TotalVideoMemorySize)
 	, InternalFlags(Clone.InternalFlags)
 	, MatchedAsset(Clone.MatchedAsset)
 	, MatchedActors(Clone.MatchedActors)
@@ -226,6 +226,32 @@ int64 FObjectNode::GetEstimatedMemorySize(const FBaseTreeNode& Node)
 	return 0;
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+// static
+int64 FObjectNode::GetTotalEstimatedMemorySize(const FBaseTreeNode& Node)
+{
+	if (Node.Is<FObjectNode>())
+	{
+		return Node.As<FObjectNode>().GetTotalEstimatedMemorySize();
+	}
+
+	if (Node.IsGroup() && Node.Is<FTableTreeNode>())
+	{
+		const FTableTreeNode& TableNode = Node.As<FTableTreeNode>();
+		if (TableNode.HasAggregatedValue(FObjectTableColumns::TotalEstimatedSizeColumnId))
+		{
+			const FTableCellValue& Size = TableNode.GetAggregatedValue(FObjectTableColumns::TotalEstimatedSizeColumnId);
+			if (Size.DataType == ETableCellDataType::Int64)
+			{
+				return Size.Int64;
+			}
+		}
+	}
+
+	return 0;
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 // static
@@ -281,6 +307,70 @@ double FObjectNode::GetEstimatedMemoryImpact() const
 			}
 
 			const int64 ParentEstimatedMemSize = FObjectNode::GetEstimatedMemorySize(*ParentNode);
+			if (ParentEstimatedMemSize > 0)
+			{
+				return double(EstimatedMemSize) / double(ParentEstimatedMemSize);
+			}
+		}
+	}
+	return 0.0;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
+// static
+TOptional<double> FObjectNode::GetTotalEstimatedMemoryImpact(const FBaseTreeNode& Node)
+{
+	const int64 EstimatedSize = FObjectNode::GetTotalEstimatedMemorySize(Node);
+	if (EstimatedSize > 0)
+	{
+		TSharedPtr<FBaseTreeNode> ParentNode = Node.GetParent();
+		if (ParentNode.IsValid())
+		{
+			// GetRoot
+			while (true)
+			{
+				TSharedPtr<FBaseTreeNode> ParentParentNode = ParentNode->GetParent();
+				if (!ParentParentNode.IsValid())
+				{
+					break;
+				}
+				ParentNode = ParentParentNode;
+			}
+
+			const int64 ParentEstimatedMemSize = FObjectNode::GetTotalEstimatedMemorySize(*ParentNode);
+			if (ParentEstimatedMemSize > 0)
+			{
+				const double Ratio = double(EstimatedSize) / double(ParentEstimatedMemSize);
+				return Ratio;
+			}
+		}
+	}
+	return TOptional<double>();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+double FObjectNode::GetTotalEstimatedMemoryImpact() const
+{
+	const int64 EstimatedMemSize = GetTotalEstimatedMemorySize();
+	if (EstimatedMemSize > 0)
+	{
+		TSharedPtr<FBaseTreeNode> ParentNode = GetParent();
+		if (ParentNode.IsValid())
+		{
+			// GetRoot
+			while (true)
+			{
+				TSharedPtr<FBaseTreeNode> ParentParentNode = ParentNode->GetParent();
+				if (!ParentParentNode.IsValid())
+				{
+					break;
+				}
+				ParentNode = ParentParentNode;
+			}
+
+			const int64 ParentEstimatedMemSize = FObjectNode::GetTotalEstimatedMemorySize(*ParentNode);
 			if (ParentEstimatedMemSize > 0)
 			{
 				return double(EstimatedMemSize) / double(ParentEstimatedMemSize);

@@ -70,29 +70,34 @@ TSharedRef<ITableTreeViewPreset> FObjectTableViewPresets::CreateAssetViewPreset(
 		}
 		virtual void GetColumnConfigSet(TArray<FTableColumnConfig>& InOutConfigSet) const override
 		{
-			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),                true, 300.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectCountColumnId,      !true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectNameColumnId,       !true, 120.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectIdColumnId,         !true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ClassNameColumnId,        !true, 120.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ClassIdColumnId,          !true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::OuterNameColumnId,        !true, 120.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::OuterIdColumnId,          !true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::PackageNameColumnId,      !true, 120.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::PackageIdColumnId,        !true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectFlagsColumnId,      !true, 140.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectPathColumnId,       !true, 200.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::VersePathColumnId,        !true, 200.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::StructureSizeColumnId,    !true, 100.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::SystemMemorySizeColumnId, !true, 100.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::VideoMemorySizeColumnId,  !true, 100.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::EstimatedSizeColumnId,    true, 80.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ImpactColumnId,           true, 80.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ReferencesColumnId,       true, 80.0f });
+			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),                     true, 300.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ObjectCountColumnId,           !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ObjectNameColumnId,            !true, 120.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ObjectIdColumnId,              !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ClassNameColumnId,             !true, 120.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ClassIdColumnId,               !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::OuterNameColumnId,             !true, 120.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::OuterIdColumnId,               !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::PackageNameColumnId,           !true, 120.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::PackageIdColumnId,             !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ObjectFlagsColumnId,           !true, 140.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ObjectPathColumnId,            !true, 200.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::VersePathColumnId,             !true, 200.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::StructureSizeColumnId,         !true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::SystemMemorySizeColumnId,      !true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::VideoMemorySizeColumnId,       !true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::EstimatedSizeColumnId,         true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ImpactColumnId,                true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::TotalSystemMemorySizeColumnId, !true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::TotalVideoMemorySizeColumnId,  !true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::TotalEstimatedSizeColumnId,    true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::TotalImpactColumnId,           true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ReferencesColumnId,            true, 60.0f });
 		}
 		virtual void OnAppliedToView(STableTreeView& TableTreeView) const override
 		{
-			//SObjectTableTreeView& ObjectTreeView = (SObjectTableTreeView&)TableTreeView;
+			SObjectTableTreeView& ObjectTreeView = (SObjectTableTreeView&)TableTreeView;
+			ObjectTreeView.PostApplyAssetsViewPreset();
 		}
 	};
 	return MakeShared<FAssetViewPreset>();
@@ -132,22 +137,29 @@ TSharedRef<ITableTreeViewPreset> FObjectTableViewPresets::CreateObjectViewPreset
 		}
 		virtual void GetColumnConfigSet(TArray<FTableColumnConfig>& InOutConfigSet) const override
 		{
-			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),                true, 400.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectCountColumnId,      true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectNameColumnId,       !true, 120.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectIdColumnId,         !true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ClassNameColumnId,        true, 120.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ClassIdColumnId,          !true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::OuterNameColumnId,        true, 120.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::OuterIdColumnId,          !true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::PackageNameColumnId,      true, 120.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::PackageIdColumnId,        !true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectFlagsColumnId,      true, 140.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectPathColumnId,       !true, 200.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::VersePathColumnId,        !true, 200.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::StructureSizeColumnId,    true, 100.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::SystemMemorySizeColumnId, true, 100.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::VideoMemorySizeColumnId,  true, 100.0f });
+			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),                     true, 400.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ObjectCountColumnId,           true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ObjectNameColumnId,            !true, 120.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ObjectIdColumnId,              !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ClassNameColumnId,             true, 120.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ClassIdColumnId,               !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::OuterNameColumnId,             !true, 120.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::OuterIdColumnId,               !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::PackageNameColumnId,           !true, 120.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::PackageIdColumnId,             !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ObjectFlagsColumnId,           true, 140.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ObjectPathColumnId,            true, 200.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::VersePathColumnId,             !true, 200.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::StructureSizeColumnId,         true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::SystemMemorySizeColumnId,      true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::VideoMemorySizeColumnId,       true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::EstimatedSizeColumnId,         !true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ImpactColumnId,                !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::TotalSystemMemorySizeColumnId, true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::TotalVideoMemorySizeColumnId,  true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::TotalEstimatedSizeColumnId,    !true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::TotalImpactColumnId,           !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ReferencesColumnId,            !true, 80.0f });
 		}
 		virtual void OnAppliedToView(STableTreeView& TableTreeView) const override
 		{
@@ -212,22 +224,29 @@ TSharedRef<ITableTreeViewPreset> FObjectTableViewPresets::CreateClassViewPreset(
 		}
 		virtual void GetColumnConfigSet(TArray<FTableColumnConfig>& InOutConfigSet) const override
 		{
-			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),                true, 400.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectCountColumnId,      true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectNameColumnId,       !true, 120.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectIdColumnId,         !true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ClassNameColumnId,        !true, 120.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ClassIdColumnId,          !true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::OuterNameColumnId,        true, 120.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::OuterIdColumnId,          !true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::PackageNameColumnId,      true, 120.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::PackageIdColumnId,        !true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectFlagsColumnId,      true, 140.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectPathColumnId,       !true, 200.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::VersePathColumnId,        !true, 200.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::StructureSizeColumnId,    true, 100.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::SystemMemorySizeColumnId, true, 100.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::VideoMemorySizeColumnId,  true, 100.0f });
+			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),                     true, 400.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ObjectCountColumnId,           true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ObjectNameColumnId,            !true, 120.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ObjectIdColumnId,              !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ClassNameColumnId,             !true, 120.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ClassIdColumnId,               !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::OuterNameColumnId,             !true, 120.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::OuterIdColumnId,               !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::PackageNameColumnId,           !true, 120.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::PackageIdColumnId,             !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ObjectFlagsColumnId,           true, 140.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ObjectPathColumnId,            true, 200.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::VersePathColumnId,             !true, 200.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::StructureSizeColumnId,         true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::SystemMemorySizeColumnId,      true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::VideoMemorySizeColumnId,       true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::EstimatedSizeColumnId,         !true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ImpactColumnId,                !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::TotalSystemMemorySizeColumnId, true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::TotalVideoMemorySizeColumnId,  true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::TotalEstimatedSizeColumnId,    !true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::TotalImpactColumnId,           !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ReferencesColumnId,            !true, 80.0f });
 		}
 		virtual void OnAppliedToView(STableTreeView& TableTreeView) const override
 		{
@@ -281,24 +300,29 @@ TSharedRef<ITableTreeViewPreset> FObjectTableViewPresets::CreateOuterViewPreset(
 		}
 		virtual void GetColumnConfigSet(TArray<FTableColumnConfig>& InOutConfigSet) const override
 		{
-			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),                    true, 400.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectCountColumnId,          true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectNameColumnId,           !true, 120.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectIdColumnId,             !true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ClassNameColumnId,            true, 120.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ClassIdColumnId,              !true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::OuterNameColumnId,            !true, 120.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::OuterIdColumnId,              !true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::PackageNameColumnId,          true, 120.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::PackageIdColumnId,            !true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectFlagsColumnId,          true, 140.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectPathColumnId,           !true, 200.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::VersePathColumnId,            !true, 200.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::StructureSizeColumnId,        true, 100.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::SystemMemorySizeColumnId,     !true, 100.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::InclSystemMemorySizeColumnId, true, 100.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::VideoMemorySizeColumnId,      !true, 100.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::InclVideoMemorySizeColumnId,  true, 100.0f });
+			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),                     true, 400.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ObjectCountColumnId,           true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ObjectNameColumnId,            !true, 120.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ObjectIdColumnId,              !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ClassNameColumnId,             true, 120.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ClassIdColumnId,               !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::OuterNameColumnId,             !true, 120.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::OuterIdColumnId,               !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::PackageNameColumnId,           !true, 120.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::PackageIdColumnId,             !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ObjectFlagsColumnId,           true, 140.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ObjectPathColumnId,            true, 200.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::VersePathColumnId,             !true, 200.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::StructureSizeColumnId,         true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::SystemMemorySizeColumnId,      true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::VideoMemorySizeColumnId,       true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::EstimatedSizeColumnId,         !true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ImpactColumnId,                !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::TotalSystemMemorySizeColumnId, true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::TotalVideoMemorySizeColumnId,  true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::TotalEstimatedSizeColumnId,    !true, 100.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::TotalImpactColumnId,           !true, 60.0f });
+			InOutConfigSet.Add({ FObjectTableColumns::ReferencesColumnId,            !true, 80.0f });
 		}
 		virtual void OnAppliedToView(STableTreeView& TableTreeView) const override
 		{
@@ -306,76 +330,6 @@ TSharedRef<ITableTreeViewPreset> FObjectTableViewPresets::CreateOuterViewPreset(
 		}
 	};
 	return MakeShared<FOuterViewPreset>();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-// Package View
-
-TSharedRef<ITableTreeViewPreset> FObjectTableViewPresets::CreatePackageViewPreset(SObjectTableTreeView& TableTreeView)
-{
-	class FPackageViewPreset : public ITableTreeViewPreset
-	{
-	public:
-		virtual FText GetName() const override
-		{
-			return LOCTEXT("Package_PresetName", "Packages");
-		}
-		virtual FText GetToolTip() const override
-		{
-			return LOCTEXT("Package_PresetToolTip", "Packages View\nConfigure the tree view to show the all UPackage instances.");
-		}
-		virtual FName GetSortColumn() const override
-		{
-			return FObjectTableColumns::ObjectNameColumnId;
-		}
-		virtual EColumnSortMode::Type GetSortMode() const override
-		{
-			return EColumnSortMode::Type::Ascending;
-		}
-		virtual void SetCurrentGroupings(const TArray<TSharedPtr<FTreeNodeGrouping>>& InAvailableGroupings, TArray<TSharedPtr<FTreeNodeGrouping>>& InOutCurrentGroupings) const override
-		{
-			InOutCurrentGroupings.Reset();
-
-			check(InAvailableGroupings.Num() > 0);
-			check(InAvailableGroupings[0]->Is<FTreeNodeGroupingFlat>());
-			InOutCurrentGroupings.Add(InAvailableGroupings[0]);
-
-			auto GroupingByPackage = InAvailableGroupings.FindByPredicate(
-				[](TSharedPtr<FTreeNodeGrouping>& Grouping)
-				{
-					return Grouping->Is<FTreeNodeGroupingByUniqueValue>() &&
-						Grouping->As<FTreeNodeGroupingByUniqueValue>().GetColumnId() == FObjectTableColumns::PackageNameColumnId;
-				});
-			if (GroupingByPackage)
-			{
-				InOutCurrentGroupings.Add(*GroupingByPackage);
-			}
-		}
-		virtual void GetColumnConfigSet(TArray<FTableColumnConfig>& InOutConfigSet) const override
-		{
-			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),                true, 400.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectCountColumnId,      true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectNameColumnId,       !true, 120.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectIdColumnId,         !true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ClassNameColumnId,        true, 120.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ClassIdColumnId,          !true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::OuterNameColumnId,        true, 120.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::OuterIdColumnId,          !true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::PackageNameColumnId,      !true, 120.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::PackageIdColumnId,        !true, 60.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectFlagsColumnId,      true, 140.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::ObjectPathColumnId,       !true, 200.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::VersePathColumnId,        !true, 200.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::StructureSizeColumnId,    true, 100.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::SystemMemorySizeColumnId, true, 100.0f });
-			InOutConfigSet.Add({ FObjectTableColumns::VideoMemorySizeColumnId,  true, 100.0f });
-		}
-		virtual void OnAppliedToView(STableTreeView& TableTreeView) const override
-		{
-			//SObjectTableTreeView& ObjectTreeView = (SObjectTableTreeView&)TableTreeView;
-		}
-	};
-	return MakeShared<FPackageViewPreset>();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

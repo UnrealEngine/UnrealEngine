@@ -3995,7 +3995,7 @@ void STableTreeView::UpdateBannerText()
 
 TSharedPtr<ITableTreeViewPreset> STableTreeView::GetSelectedViewPreset() const
 {
-	return PresetComboBox->GetSelectedItem();
+	return SelectedViewPreset;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

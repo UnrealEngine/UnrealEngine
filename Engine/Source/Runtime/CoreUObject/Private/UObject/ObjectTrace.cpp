@@ -66,8 +66,8 @@ UE_TRACE_MINIMAL_EVENT_END()
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(CoreUObject, TotalResourceSizeExtraSpec, NoSync)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Id)
-	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, SystemMemoryBytes) // inclusive estimated system memory
-	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, VideoMemoryBytes) // inclusive estimated video memory
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, SystemMemoryBytes) // total estimated system memory
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, VideoMemoryBytes) // total estimated video memory
 UE_TRACE_MINIMAL_EVENT_END()
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(CoreUObject, FieldExtraSpec, NoSync)
@@ -110,7 +110,15 @@ static FAutoConsoleCommand CVarStartCapturingUObjectTraceSnapshot(
 	TEXT("Capture a UObject Trace Snapshot (minimal tracing)."),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
-			FUObjectTrace::StartCapturingSnapshot();
+			EUObjectTraceFlags Options = EUObjectTraceFlags::None;
+			if (Args.Num() > 0)
+			{
+				if (Args[0] == TEXT("totals"))
+				{
+					Options = EUObjectTraceFlags::IncludeTotalResourceSizes;
+				}
+			}
+			FUObjectTrace::StartCapturingSnapshot(Options);
 		})
 );
 
@@ -120,7 +128,7 @@ static FAutoConsoleCommand CVarStartCapturingUObjectTraceSnapshot(
 
 std::atomic<bool> FUObjectTrace::bIsCapturingSnapshot = false;
 
-void FUObjectTrace::StartCapturingSnapshot()
+void FUObjectTrace::StartCapturingSnapshot(EUObjectTraceFlags Options)
 {
 	check(IsInGameThread());
 
@@ -143,20 +151,20 @@ void FUObjectTrace::StartCapturingSnapshot()
 
 	const uint64 StartTime = FPlatformTime::Cycles64();
 	bIsCapturingSnapshot = true;
-	OutputBeginSnapshot();
+	OutputBeginSnapshot(Options);
 
 	uint32 ObjectsTraced = 0;
 	int32 ObjectArrayNum = GUObjectArray.GetObjectArrayNum();
 	for (int32 ObjectIndex = 0; ObjectIndex < ObjectArrayNum; ++ObjectIndex)
 	{
 		UObjectBase* Object = FIndexToObject::IndexToObject(ObjectIndex, false);
-		if (OutputObjectSpec(Object))
+		if (OutputObjectSpec(Object, Options))
 		{
 			++ObjectsTraced;
 		}
 	}
 
-	OutputEndSnapshot();
+	OutputEndSnapshot(Options);
 	bIsCapturingSnapshot = false;
 	const uint64 EndTime = FPlatformTime::Cycles64();
 
@@ -173,7 +181,7 @@ void FUObjectTrace::StartCapturingSnapshot()
 	}
 }
 
-void FUObjectTrace::OutputBeginSnapshot()
+void FUObjectTrace::OutputBeginSnapshot(EUObjectTraceFlags Options)
 {
 	UE_TRACE_MINIMAL_LOG(CoreUObject, BeginSnapshot, CoreUObjectChannel)
 		<< BeginSnapshot.Cycle(FPlatformTime::Cycles64())
@@ -186,13 +194,13 @@ void FUObjectTrace::OutputBeginSnapshot()
 	;
 }
 
-void FUObjectTrace::OutputEndSnapshot()
+void FUObjectTrace::OutputEndSnapshot(EUObjectTraceFlags Options)
 {
 	UE_TRACE_MINIMAL_LOG(CoreUObject, EndSnapshot, CoreUObjectChannel)
 		<< EndSnapshot.Cycle(FPlatformTime::Cycles64());
 }
 
-bool FUObjectTrace::OutputObjectSpec(UObjectBase* Object)
+bool FUObjectTrace::OutputObjectSpec(UObjectBase* Object, EUObjectTraceFlags Options)
 {
 	if (!bool(CoreUObjectChannel))
 	{
@@ -268,10 +276,11 @@ bool FUObjectTrace::OutputObjectSpec(UObjectBase* Object)
 		}
 	}
 
-	constexpr bool bTraceTotalResourceSize = false; // very slow (~20s / 1M objects) !!!
+	// very slow (~20s / 1M objects) !!!
+	const bool bTraceTotalResourceSize = ((uint32(Options) & uint32(EUObjectTraceFlags::IncludeTotalResourceSizes)) != 0);
 	if (bTraceTotalResourceSize)
 	{
-		// Inclusive Estimated (System/Video) Memory Size
+		// Total Estimated (System/Video) Memory Size
 		FResourceSizeEx TotalResourceSize(EResourceSizeMode::EstimatedTotal);
 		Obj->GetResourceSizeEx(TotalResourceSize);
 		SIZE_T SystemMemoryBytes = TotalResourceSize.GetDedicatedSystemMemoryBytes();
