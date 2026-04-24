@@ -33,6 +33,8 @@ public:
 
 	UE_API virtual void GetVelocity(FVector& OutVelocity) override;
 
+	UE_API virtual void GetAngularVelocity(FVector& OutAngularVelocityDegrees) override;
+
 	// Share code in static helper functions so we can call it from AnimNext, which doesn't support interfaces
 	static UE_API void Predict(UMoverComponent& Mover, FTransformTrajectory& InOutTrajectory, int32 NumPredictionSamples, float SecondsPerPredictionSample, int32 NumHistorySamples, float MoverSamplingInterval);
 	static UE_API void GetCurrentState(UMoverComponent& Mover, FVector& OutPosition, FQuat& OutFacing, FVector& OutVelocity);
