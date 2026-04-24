@@ -169,8 +169,11 @@ void FMediaProfileModule::ApplyStartupMediaProfile()
 		}
 
 #if WITH_EDITOR
-		GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaSourceProxies(MediaProfile->NumMediaSources(), true);
-		GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaOutputProxies(MediaProfile->NumMediaOutputs(), false);
+			if (MediaProfile)
+			{
+				GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaSourceProxies(MediaProfile->NumMediaSources(), true);
+				GetMutableDefault<UMediaProfileSettings>()->FillDefaultMediaOutputProxies(MediaProfile->NumMediaOutputs(), false);
+			}
 #endif
 		MediaProfileManager.SetCurrentMediaProfile(MediaProfile);
 	};
