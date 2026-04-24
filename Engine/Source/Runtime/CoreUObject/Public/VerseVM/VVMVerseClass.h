@@ -313,7 +313,8 @@ public:
 	UPROPERTY()
 	TMap<TFieldPath<FProperty>, FVersePropertyMetadata> PropertyMetadata;
 
-	TMap<FProperty*, FProperty*> VerseFields;
+	UPROPERTY()
+	TMap<TFieldPath<FProperty>, TFieldPath<FProperty>> VerseFields;
 
 #if WITH_VERSE_COMPILER && WITH_EDITORONLY_DATA
 	/** Path name this class had before it was marked as DEAD */
