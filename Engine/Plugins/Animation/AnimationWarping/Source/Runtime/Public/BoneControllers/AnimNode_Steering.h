@@ -12,6 +12,7 @@
 struct FAnimationInitializeContext;
 struct FComponentSpacePoseContext;
 struct FNodeDebugData;
+class UAnimationAsset;
 
 // Add procedural delta to the root motion attribute 
 // This is done via 2 techniques:
