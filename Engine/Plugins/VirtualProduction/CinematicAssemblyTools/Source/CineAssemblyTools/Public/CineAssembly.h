@@ -44,6 +44,10 @@ struct FAssemblyAssociatedAssetDesc
 	/** Semantic label for identifying this associated asset */
 	UPROPERTY()
 	FName Label;
+
+	/** If true, the CineAssembly factory will create an asset for this descriptor. If false, it is skipped. */
+	UPROPERTY(Transient)
+	bool bShouldCreate = true;
 };
 
 /**
@@ -156,6 +160,10 @@ public:
 	/** Set the semantic label for this assembly */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
 	CINEASSEMBLYTOOLS_API void SetLabel(FName InLabel);
+
+	/** Get the direct child SubAssemblies of this assembly */
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API TArray<UCineAssembly*> GetSubAssemblies() const;
 
 #if WITH_EDITOR
 	/** Gets the author of this assembly */
@@ -343,6 +351,10 @@ public:
 	/** Mark this CineAssembly as Data-Only. When Data-Only, opening a CineAssembly opens only it's details. */
 	UPROPERTY(AssetRegistrySearchable, BlueprintReadWrite, EditAnywhere, Category="Default", AdvancedDisplay, meta=(DisplayName="Data-Only"))
 	bool bIsDataOnly = false;
+
+	/** If true, the CineAssembly factory will create this Assembly. If false, it (and its SubAssemblies and Associated Assets) is skipped. */
+	UPROPERTY(Transient, BlueprintReadWrite, Category = "Default")
+	bool bShouldCreate = true;
 
 	/** The asset registry tag that contains the assembly type information */
 	static CINEASSEMBLYTOOLS_API const FName AssetRegistryTag_AssemblyType;
