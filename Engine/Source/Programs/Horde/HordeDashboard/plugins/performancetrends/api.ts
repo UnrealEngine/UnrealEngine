@@ -15,7 +15,7 @@ export interface MetricThresholdRequest {
 export interface PerformanceBudgetAddRequest {
     name: string;
     description?: string;
-    streamId: string;
+    computedStream: string;
     testProject: string;
     platforms?: string[];
     thresholds: MetricThresholdRequest[];
@@ -44,7 +44,7 @@ export interface PerformanceBudgetResponse {
         name: string;
         login: string;
     };
-    streamId: string;
+    computedStream: string;
     testProject: string;
     platforms?: string[];
     thresholds: MetricThresholdResponse[];
@@ -206,13 +206,13 @@ export async function createBudget(request: PerformanceBudgetAddRequest): Promis
 
 /**
  * Gets performance budget groups for a stream with optional filters.
- * @param streamId The stream ID to get budgets for.
+ * @param computedStream The computed stream to get budgets for (e.g., "++Fortnite+Main").
  * @param testProject Optional test project filter.
  * @param platform Optional platform filter. Returns budgets that include this platform or have no platform restriction.
  * @returns List of matching budget groups.
  */
-export async function getBudgets(streamId: string, testProject?: string, platform?: string): Promise<PerformanceBudgetResponse[]> {
-    const params: Record<string, string> = { streamId };
+export async function getBudgets(computedStream: string, testProject?: string, platform?: string): Promise<PerformanceBudgetResponse[]> {
+    const params: Record<string, string> = { computedStream };
 
     if (testProject) params.testProject = testProject;
     if (platform) params.platform = platform;

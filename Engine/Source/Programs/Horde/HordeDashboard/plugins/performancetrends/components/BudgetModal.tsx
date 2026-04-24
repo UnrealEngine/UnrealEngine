@@ -89,8 +89,8 @@ export const BudgetModal: React.FC<BudgetModalProps> = observer(({ performanceTr
     const [budgetDescription, setBudgetDescription] = useState<string>(budgetToEdit?.description ?? '');
     const [selectedStreamKey, setSelectedStreamKey] = useState<string>(() => {
         if (budgetToEdit) {
-            // Find the stream key that matches the budget's streamId
-            const match = decodedStreams.find(s => s.stream === budgetToEdit.streamId);
+            // Find the stream key that matches the budget's computedStream
+            const match = decodedStreams.find(s => s.stream === budgetToEdit.computedStream);
             return match?.key ?? '';
         }
         return selectedStreamKeys[0] ?? '';
@@ -158,7 +158,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = observer(({ performanceTr
 
     // Get the actual stream value from the selected key
     const selectedStream = useMemo(() => {
-        if (budgetToEdit) return budgetToEdit.streamId;
+        if (budgetToEdit) return budgetToEdit.computedStream;
         const found = decodedStreams.find(s => s.key === selectedStreamKey);
         return found?.stream ?? '';
     }, [decodedStreams, selectedStreamKey, budgetToEdit]);
@@ -274,7 +274,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = observer(({ performanceTr
                 const request: PerformanceBudgetAddRequest = {
                     name: budgetName.trim(),
                     description: budgetDescription.trim() || undefined,
-                    streamId: selectedStream,
+                    computedStream: selectedStream,
                     testProject: selectedTestProject,
                     platforms: selectedPlatforms.length > 0 ? selectedPlatforms : undefined,
                     thresholds: thresholds
@@ -335,7 +335,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = observer(({ performanceTr
             const request: PerformanceBudgetAddRequest = {
                 name: budgetName.trim(),
                 description: budgetDescription.trim() || undefined,
-                streamId: selectedStream,
+                computedStream: selectedStream,
                 testProject: selectedTestProject,
                 platforms: selectedPlatforms.length > 0 ? selectedPlatforms : undefined,
                 thresholds: thresholds
@@ -423,7 +423,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = observer(({ performanceTr
                         <Dropdown
                             label="Stream"
                             selectedKey={selectedStreamKey}
-                            options={isEditMode ? [{ key: selectedStreamKey, text: budgetToEdit?.streamId ?? '' }] : streamOptions}
+                            options={isEditMode ? [{ key: selectedStreamKey, text: budgetToEdit?.computedStream ?? '' }] : streamOptions}
                             onChange={(_, opt) => setSelectedStreamKey(opt?.key as string ?? '')}
                             disabled={isEditMode || streamOptions.length <= 1}
                             styles={{ root: { minWidth: 200 } }}
