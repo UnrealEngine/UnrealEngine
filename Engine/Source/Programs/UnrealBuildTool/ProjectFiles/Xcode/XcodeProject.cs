@@ -1114,7 +1114,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			Content.WriteLine(4, "SWIFT_VERSION = 5.0;");
 			if (bIncludeAllPlatforms)
 			{
-				Content.WriteLine(4, $"SUPPORTED_PLATFORMS = \"macosx iphonesimulator iphoneos appletvsimulator appletvos xros xrsimulator\";");
+				Content.WriteLine(4, $"SUPPORTED_PLATFORMS = \"macosx iphoneos appletvos xros xrsimulator\";");
 				Content.WriteLine(4, $"ONLY_ACTIVE_ARCH = YES;");
 
 				if (Info.bSupportsMac)
@@ -2101,15 +2101,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 				if (Platform == UnrealTargetPlatform.IOS)
 				{
-					bool bEnableSimulatorSupport = false;
-					PlatformIni.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableSimulatorSupport", out bEnableSimulatorSupport);
-
 					SDKRoot = "iphoneos";
 					SupportedPlatforms = "iphoneos";
-					if (bEnableSimulatorSupport)
-					{
-						SupportedPlatforms += " iphonesimulator";
-					}
 
 					DeploymentTargetKey = "IPHONEOS_DEPLOYMENT_TARGET";
 					SupportedDevices = UnrealData.IOSProjectSettings!.RuntimeDevices;
@@ -2642,7 +2635,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				else if (Platform == UnrealTargetPlatform.TVOS) // tvos
 				{
 					SDKRoot = "appletvos";
-					SupportedPlatforms = "appletvos"; // appletvsimulator
+					SupportedPlatforms = "appletvos";
 					DeploymentTargetKey = "TVOS_DEPLOYMENT_TARGET";
 					SupportedDevices = UnrealData.TVOSProjectSettings!.RuntimeDevices;
 					DeploymentTarget = UnrealData.TVOSProjectSettings.RuntimeVersion;

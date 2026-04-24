@@ -552,9 +552,6 @@ void FIOSTargetPlatformControls::GetTextureFormats( const UTexture* Texture, TAr
 		}
 	}
 
-	bool bEnableSimulatorSupport = false;
-	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bEnableSimulatorSupport"), bEnableSimulatorSupport, GEngineIni);
-
 	for (FName& TextureFormatName : OutFormats.Last())
 	{
 		if (Texture->GetTextureClass() == ETextureClass::Cube) 
@@ -566,14 +563,6 @@ void FIOSTargetPlatformControls::GetTextureFormats( const UTexture* Texture, TAr
 			{
 				TextureFormatName = FName(TEXT("ETC2_RGBA"));
 			}
-		}
-
-		// Currently (Xcode14), the iOS Simulator does not support compressed Volume textures.
-		if (bEnableSimulatorSupport && Texture->GetTextureClass() == ETextureClass::Volume)
-		{
-			FTextureFormatSettings FormatSettings;
-			Texture->GetDefaultFormatSettings(FormatSettings);
-			TextureFormatName = FName(TEXT("RGB8"));
 		}
 	}
 }
