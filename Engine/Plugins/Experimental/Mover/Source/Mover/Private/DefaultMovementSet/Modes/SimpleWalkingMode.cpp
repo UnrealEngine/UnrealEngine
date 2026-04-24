@@ -8,14 +8,17 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SimpleWalkingMode)
 
-const FName USimpleWalkingMode::DidGenerateMoveThisFrame = TEXT("DidGenerateMoveThisFrame");
+const FName USimpleWalkingMode::DidGenerateMoveEntry = TEXT("DidGenerateMove");
 
 
 void USimpleWalkingMode::OnRegistered(const FName ModeName, const FMoverSimContext& SimContext)
 {
 	Super::OnRegistered(ModeName, SimContext);
 
-	SimContext.Blackboard.CreateEntry<bool>(DidGenerateMoveThisFrame, URollbackBlackboardLibrary::MakeSingleFrameEntrySettings());
+	URollbackBlackboard::EntrySettings DidGenerateMoveEntrySettings = URollbackBlackboardLibrary::MakeSingleFrameEntrySettings();
+	DidGenerateMoveEntrySettings.PersistencePolicy = EBlackboardPersistencePolicy::ThroughNextFrame;
+
+	SimContext.Blackboard.CreateEntry<bool>(DidGenerateMoveEntry, DidGenerateMoveEntrySettings);
 }
 
 
@@ -117,7 +120,7 @@ void USimpleWalkingMode::GenerateMove_Implementation(const FMoverSimContext& Sim
 	USimpleWalkingMode* MutableSimpleWalkMode  = const_cast<USimpleWalkingMode*>(this);
 	MutableSimpleWalkMode->GenerateWalkMove(const_cast<FMoverTickStartData&>(StartState), DeltaSeconds, SimContext, DesiredVelocity, DesiredFacing, CurrentFacing, OutProposedMove.AngularVelocityDegrees, OutProposedMove.LinearVelocity);
 
-	SimContext.Blackboard.TrySet(DidGenerateMoveThisFrame, true);
+	SimContext.Blackboard.TrySet(DidGenerateMoveEntry, true);
 }
 
 void USimpleWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& StartState, float DeltaSeconds, const FMoverSimContext& SimContext, const FVector& DesiredVelocity,
