@@ -93,13 +93,12 @@ void FQuixelDragDropWorkflow::Execute()
 
 	DragOperation = MakeUnique<FDragImportOperation>(PlaceHolderAsset, DragAssetType);
 
-	const TObjectPtr<UFabBrowserApi>& FabBrowserApi = FFabBrowser::GetBrowserApi();
+	TWeakObjectPtr<UFabBrowserApi> WeakApi = FFabBrowser::GetBrowserApi();
+	UFabBrowserApi* FabBrowserApi = WeakApi.Get();
 	if (!FabBrowserApi)
 	{
 		return;
 	}
-
-	TWeakObjectPtr<UFabBrowserApi> WeakApi = FabBrowserApi;
 
 	auto OnDragInfoSuccess = [this, WeakApi](const FString& InDownloadUrl, const FFabAssetMetadata& AssetMetadata)
 	{

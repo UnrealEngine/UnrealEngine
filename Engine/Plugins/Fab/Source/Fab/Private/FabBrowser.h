@@ -62,7 +62,10 @@ struct FFabBrowserTabContext
 	TSharedPtr<SWebBrowser> WebBrowserInstance;
 
 	// JS bridge
-	TObjectPtr<UFabBrowserApi> JavascriptApi = nullptr;
+	// Held as a weak pointer so access after GC returns null instead of dereferencing a
+	// dangling address. Liveness while in use is anchored by AddToRoot / RemoveFromRoot.
+	// Game-thread only: TWeakObjectPtr is not thread-safe.
+	TWeakObjectPtr<UFabBrowserApi> JavascriptApi;
 
 	bool bIsNativelyRendered = false;
 	bool bIsClosing = false;
@@ -129,7 +132,7 @@ public:
 
 	static void LogEvent(const FFabAnalyticsPayload& Payload);
 	static void LoggedIn(const FString& InAccessToken);
-	static TObjectPtr<UFabBrowserApi> GetBrowserApi();
+	static TWeakObjectPtr<UFabBrowserApi> GetBrowserApi();
 	static void ShowSettings();
 	static void OpenURL(const FString& InURL = GetUrl());
 	/** Opens the given URL in a new Fab plugin tab (native webview, not the system browser). */
