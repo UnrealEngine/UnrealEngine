@@ -139,6 +139,42 @@ namespace uba
 		return memory + writtenSize;
 	}
 
+	bool MemoryBlock::TryGrowTail(void* p, u64 oldBytes, u64 newBytes)
+	{
+		if (!memory)
+			return false;
+		SCOPED_FUTEX(lock, l);
+		return TryGrowTailNoLock(p, oldBytes, newBytes);
+	}
+
+	bool MemoryBlock::TryGrowTailNoLock(void* p, u64 oldBytes, u64 newBytes)
+	{
+		// Only succeed when the allocation ends exactly at the bump tail.
+		if ((u8*)p + oldBytes != memory + writtenSize)
+			return false;
+		if (newBytes <= oldBytes)
+			return true;
+		u64 delta = newBytes - oldBytes;
+		u64 newPos = writtenSize + delta;
+		if (newPos > reserveSize)
+			return false;
+
+		#if PLATFORM_WINDOWS
+		if (newPos > committedSize)
+		{
+			u64 toCommit = AlignUp(newPos - committedSize, MemoryBlock_ReserveAlign);
+			if (committedSize + toCommit > reserveSize)
+				toCommit = reserveSize - committedSize;
+			if (!VirtualAlloc(memory + committedSize, toCommit, MEM_COMMIT, PAGE_READWRITE))
+				return false;
+			committedSize += toCommit;
+		}
+		#endif
+
+		writtenSize = newPos;
+		return true;
+	}
+
 	void MemoryBlock::Free(void* p)
 	{
 		if (!memory)
