@@ -508,11 +508,11 @@ void FVulkanRayTracingGeometry::Swap(FVulkanRayTracingGeometry& Other)
 	::Swap(Address, Other.Address);
 	::Swap(AccelerationStructureCompactedSize, Other.AccelerationStructureCompactedSize);
 
-	AccelerationStructureBuffer = Other.AccelerationStructureBuffer;
+	::Swap(AccelerationStructureBuffer, Other.AccelerationStructureBuffer);
 
 	Initializer = Other.Initializer;
 
-	// TODO: Update HitGroup Parameters
+	SetupHitGroupSystemParameters();
 }
 
 void FVulkanRayTracingGeometry::RemoveCompactionRequest()
