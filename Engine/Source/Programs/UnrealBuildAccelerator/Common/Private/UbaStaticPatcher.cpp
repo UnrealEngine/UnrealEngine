@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if PLATFORM_LINUX
+
 #include "UbaStaticPatcher.h"
 #include "UbaFileAccessor.h"
 #include "UbaLogger.h"
@@ -467,3 +469,5 @@ namespace uba
 		return true;
 	}
 }
+
+#endif

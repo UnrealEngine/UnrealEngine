@@ -71,7 +71,7 @@ namespace uba
 		{
 			handle = memoryHandle;
 			fileName = fileName_;
-			u64 alignedOffsetStart = AlignUp(memoryOffset - (PageSize - 1), PageSize);
+			u64 alignedOffsetStart = AlignUp(memoryOffset - (PageSize - 1), u64(PageSize));
 			mapSize = (memoryOffset - alignedOffsetStart) + fileSize;
 
 			//u64 endOffset = memoryOffset + fileSize;
