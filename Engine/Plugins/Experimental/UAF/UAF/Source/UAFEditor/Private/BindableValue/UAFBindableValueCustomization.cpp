@@ -822,6 +822,7 @@ void FBindableValueCustomization::CustomizeHeader(
 		PropertyHandle->CreatePropertyNameWidget()
 	]
 	.ValueContent()
+	.HAlign(HAlign_Fill)
 	.MinDesiredWidth(250.f)
 	[
 		SNew(SHorizontalBox)
