@@ -2547,9 +2547,13 @@ void FStarshipEditorStyle::FStyle::SetupSequencerStyles()
 		Set("Sequencer.SimpleView.ToggleToSimpleView", new IMAGE_BRUSH_SVG("Sequencer/PanelTopOpen", Icon20x20));
 		Set("Sequencer.SimpleView.ToggleToFullView", new IMAGE_BRUSH_SVG("Sequencer/PanelBottomOpen", Icon20x20));
 
-		Set("Sequencer.SimpleView.KeyDisplay.SelectedAndPinned", new IMAGE_BRUSH_SVG("Sequencer/SelectedAndPinned", Icon16x16));
-		Set("Sequencer.SimpleView.KeyDisplay.Selected", new FSlateBrush(*GetBrush("FoliageEditMode.SetSelect")));
-		Set("Sequencer.SimpleView.KeyDisplay.All", new FSlateBrush(*GetBrush("GenericCommands.SelectAll")));
+		Set("Sequencer.SimpleView.KeyDisplay.SelectedAndPinned", new IMAGE_BRUSH_SVG("Sequencer/SelectedAndPinned", Icon20x20));
+		Set("Sequencer.SimpleView.KeyDisplay.Selected", new IMAGE_BRUSH("Icons/GeneralTools/Select_40x", Icon20x20));
+		{
+			FSlateBrush KeyDisplayAllBrush = *GetBrush("GenericCommands.SelectAll");
+			KeyDisplayAllBrush.SetImageSize(Icon20x20);
+			Set("Sequencer.SimpleView.KeyDisplay.All", new FSlateBrush(KeyDisplayAllBrush));
+		}
 
 		Set("Sequencer.SimpleView.DragHandleLeft", new IMAGE_BRUSH_SVG("Sequencer/DragHandleLeft_12", Icon12x12));
 		Set("Sequencer.SimpleView.DragHandleRight", new IMAGE_BRUSH_SVG("Sequencer/DragHandleRight_12", Icon12x12));
