@@ -12,16 +12,9 @@
 #include "TmvMediaTranscodeListHandle.h"
 #include "TmvMediaTranscodeNotification.h"
 #include "TmvMediaTranscodeTaskMakeMediaSource.h"
-#include "Transcoder/TmvMediaFileSequenceFrameProducer.h"
-#include "Transcoder/TmvMediaFrameConverter.h"
-#include "Transcoder/TmvMediaPlayerFrameProducer.h"
-#include "Transcoder/TmvMediaTestFrameEncoder.h"
-#include "Transcoder/TmvMediaTmvFrameEncoder.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
+#include "Transcoder/TmvMediaTranscodeJobBuilder.h"
 #include "Transcoder/TmvMediaTranscodeList.h"
-#include "Transcoder/TmvMediaContainerTranscodeMuxer.h"
-#include "Transcoder/TmvMediaFileSequenceTranscodeMuxer.h"
-#include "Transcoder/TmvMediaTranscodeMuxer.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/STextComboBox.h"
@@ -81,40 +74,12 @@ namespace UE::TmvMediaEditor::Transcode
 		CleanupJob(InJob, FApp::GetCurrentTime());
 	}
 
-	// todo: move this in a transcode job builder in the runtime module.
 	UTmvMediaTranscodeJob* MakeJob(const FTmvMediaTranscodeListItem* InJobItem)
 	{
-		UTmvMediaTranscodeJob* TranscodeJob = NewObject<UTmvMediaTranscodeJob>(GetTransientPackage(), NAME_None);
-		TranscodeJob->SetId(InJobItem->Id);
-		TranscodeJob->JobName = InJobItem->Name;
-		TranscodeJob->Settings = InJobItem->Settings;
-
-		if (TranscodeJob->Settings.bUseMediaPlayer)
-		{
-			TranscodeJob->AddStage(NewObject<UTmvMediaPlayerFrameProducer>(TranscodeJob, NAME_None));
-		}
-		else
-		{
-			TranscodeJob->AddStage(NewObject<UTmvMediaFileSequenceFrameProducer>(TranscodeJob, NAME_None));
-		}
-
-		TranscodeJob->AddStage(NewObject<UTmvMediaFrameConverter>(TranscodeJob, NAME_None));
-		TranscodeJob->AddStage(NewObject<UTmvMediaTmvFrameEncoder>(TranscodeJob, NAME_None));
-		//TranscodeJob->AddStage(NewObject<UTmvMediaTestFrameEncoder>(TranscodeJob, NAME_None));
-		if (TranscodeJob->Settings.OutputFormat == ETmvMediaTranscodeOutputFormat::Container)
-		{
-			TranscodeJob->AddStage(NewObject<UTmvMediaContainerTranscodeMuxer>(TranscodeJob, NAME_None));
-		}
-		else
-		{
-			TranscodeJob->AddStage(NewObject<UTmvMediaFileSequenceTranscodeMuxer>(TranscodeJob, NAME_None));
-		}
-		TranscodeJob->GetStage<UTmvMediaFrameEncoder>()->SetEncoderOptions(InJobItem->EncoderOptions);
-
-		// Extension editor tasks (can only be implemented in editor module).
-		UE::TmvMediaEditor::TranscodeTask::AddMakeOrUpdateMediaSourceTask(TranscodeJob);
-
-		return TranscodeJob;
+		// Editor-only extension tasks get attached via the post-build hook.
+		return FTmvMediaTranscodeJobBuilder(*InJobItem)
+			.OnPostBuild(FOnTranscodeJobBuilt::CreateStatic(&UE::TmvMediaEditor::TranscodeTask::AddMakeOrUpdateMediaSourceTask))
+			.Build();
 	}
 }
 
@@ -235,9 +200,7 @@ FText STmvMediaTranscoderJobControls::GetStartJobsToolTip() const
 
 bool STmvMediaTranscoderJobControls::CanStartJobItem(const FTmvMediaTranscodeListItem& InJobItem) const
 {
-	return InJobItem.Settings.IsInputPathSet()
-		&& InJobItem.Settings.IsOutputPathSet()
-		&& (!InJobItem.Settings.bMakeOutputAsset || !InJobItem.Settings.OutputAssetDirectory.Path.IsEmpty()) 
+	return UTmvMediaTranscodeList::ValidateJobItem(InJobItem)
 		&& !IsJobProcessingOrPending(InJobItem.Id);
 }
 

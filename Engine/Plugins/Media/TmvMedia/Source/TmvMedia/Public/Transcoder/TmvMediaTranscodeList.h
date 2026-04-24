@@ -119,6 +119,16 @@ public:
 	 */
 	UE_API bool ReorderItems(int32 InFromIndex, int32 InToIndex);
 
+	/**
+	 * Returns true if the given job item has the minimum configuration required to be executed.
+	 * Checks that the input/output paths are set and that bMakeOutputAsset is consistent with OutputAssetDirectory.
+	 *
+	 * @param InJobItem Item to validate.
+	 * @param OutError  Optional. When the item is invalid, receives a newline-separated list of reasons.
+	 * @return true if the item is valid.
+	 */
+	UE_API static bool ValidateJobItem(const FTmvMediaTranscodeListItem& InJobItem, FString* OutError = nullptr);
+
 	/** Delegate for item editing events. */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnItemEvent, const UTmvMediaTranscodeList* /*List*/, const FTmvMediaTranscodeListItemEventArgs&);
 	FOnItemEvent& GetOnItemEvent()
