@@ -155,7 +155,7 @@ void UStereoLayerComponent::TickComponent(float DeltaTime, enum ELevelTick TickT
 	}
 
 	bool bCurrVisible = GetVisibleFlag();
-	if (!Texture || !Texture->GetResource())
+	if ((!Texture || !Texture->GetResource()) && LayerRequiresTexture())
 	{
 		bCurrVisible = false;
 	}
