@@ -70,6 +70,19 @@ public:
 			});
 	}
 
+	template <typename TBaseAssetDataType, typename TObjectType>
+	[[nodiscard]] static FTopLevelAssetPath RegisterAsset(TFunction<TInstancedStruct<TBaseAssetDataType>(const TObjectType*)>&& Initializer)
+	{
+		static_assert(std::is_base_of_v<FUAFAssetData, TBaseAssetDataType>);
+		return RegisterAsset(
+			TBaseAssetDataType::StaticStruct(),
+			TObjectType::StaticClass(),
+			[Initializer](const UObject* InObject) -> TInstancedStruct<FUAFAssetData>
+				{
+					return Initializer(Cast<TObjectType>(InObject));
+				});
+	}
+
 	// Unregister an UAF asset with the factory
 	static UAF_API void UnregisterAsset(const FTopLevelAssetPath& InObjectClassPath);
 
