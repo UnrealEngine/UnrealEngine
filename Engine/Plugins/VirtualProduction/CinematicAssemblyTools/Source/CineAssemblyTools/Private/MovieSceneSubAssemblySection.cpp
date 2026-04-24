@@ -98,6 +98,8 @@ UObject* UMovieSceneSubAssemblySection::GetAssemblyTemplate() const
 
 void UMovieSceneSubAssemblySection::SetAssemblyTemplate(UObject* TemplateObject)
 {
+	Modify();
+
 	SectionType = ESubAssemblySectionType::Template;
 
 	// Reset the section tint (unless the user has manually changed it to something else)
@@ -144,6 +146,7 @@ FText UMovieSceneSubAssemblySection::GetSequenceName() const
 
 void UMovieSceneSubAssemblySection::SetSequenceName(const FText& InName)
 {
+	Modify();
 	NewSequenceName = InName;
 }
 
@@ -154,6 +157,7 @@ FString UMovieSceneSubAssemblySection::GetSequencePath() const
 
 void UMovieSceneSubAssemblySection::SetSequencePath(const FString& InPath)
 {
+	Modify();
 	NewSequencePath = InPath;
 }
 
@@ -167,9 +171,10 @@ void UMovieSceneSubAssemblySection::SetDefaultLabel()
 	const UCineAssemblySchema* TemplateSchema = GetTemplateSchema();
 	const FString SchemaName = TemplateSchema ? TemplateSchema->SchemaName : FString();
 	const FString BaseName = !SchemaName.IsEmpty() ? SchemaName : TEXT("CineAssembly");
-	
+
 	if (const UCineAssemblySchema* OwningSchema = GetTypedOuter<UCineAssemblySchema>())
 	{
+		Modify();
 		Label = OwningSchema->MakeUniqueAssemblyLabel(BaseName);
 	}
 }
