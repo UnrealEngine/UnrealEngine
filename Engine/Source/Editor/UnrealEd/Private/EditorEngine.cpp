@@ -6069,8 +6069,8 @@ void UEditorEngine::CheckAndHandleStaleWorldObjectReferences(FWorldContext* InWo
 				UE_LOGF(LogLoad, Error, "Previously active world %ls not cleaned up by garbage collection!", *World->GetPathName());
 				UE_LOGF(LogLoad, Error, "Once a world has become active, it cannot be reused and must be destroyed and reloaded. World referenced by:");
 			
-				FReferenceChainSearch::FindAndPrintStaleReferencesToObject(World,
-					UObjectBaseUtility::IsGarbageEliminationEnabled() ? EPrintStaleReferencesOptions::Fatal : (EPrintStaleReferencesOptions::Error | EPrintStaleReferencesOptions::Ensure));
+				// Only ensure because it could be an incorrectly setup preview world
+				FReferenceChainSearch::FindAndPrintStaleReferencesToObject(World, (EPrintStaleReferencesOptions::Error | EPrintStaleReferencesOptions::Ensure));
 			}
 		}
 	}
