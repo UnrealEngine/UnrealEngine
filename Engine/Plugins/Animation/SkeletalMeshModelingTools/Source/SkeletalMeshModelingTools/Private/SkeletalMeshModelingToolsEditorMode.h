@@ -297,7 +297,13 @@ private:
 
 	// GeometrySelectionStateWatcher writes DesiredSkeletonState.bManipulation, which
 	// SkeletonStateUpdater reads — run them in order so the cascade settles in one pass.
+	// Also bound to SelectionManager->OnSelectionModified so any manager-driven state change
+	// (including undo/redo of selection mode) re-settles the derived state.
 	void UpdateGeometrySelectionDerivedState();
+
+	void SetSuspendGeometrySelection(bool bSuspend);
+	void SetIsUsingToolSkeletonWidget(bool bUsing);
+	void SetActiveToolModifiesSkeleton(bool bModifies);
 
 	bool bSuspendGeometrySelection = false;
 
