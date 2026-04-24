@@ -150,7 +150,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 
 				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLOD> LODNode = SkeletalMeshNode->LODs[CurrentLOD];
 
-				LODNode->SetMessageContext(&TypedComponentMesh);
+				LODNode->SetMessageContext(TypedComponentMeshExtend);
 				
 				FirstLOD = CurrentLOD < NumLODPins && FirstLOD == INDEX_NONE ? CurrentLOD : FirstLOD;
 
@@ -186,7 +186,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 						if (Cast<UCustomizableObjectNodeModifierBase>(ChildNodePin->GetOwningNode()))
 						{
 							FString Msg = FString::Printf(TEXT("The object has legacy modifier connections that cannot be generated. Their connections should be updated."));
-							GenerationContext.Log(FText::FromString(Msg), TypedComponentMesh->GetOwningNode(), EMessageSeverity::Warning);
+							GenerationContext.Log(FText::FromString(Msg), TypedComponentMeshExtend->GetOwningNode(), EMessageSeverity::Warning);
 							continue;
 						}
 
