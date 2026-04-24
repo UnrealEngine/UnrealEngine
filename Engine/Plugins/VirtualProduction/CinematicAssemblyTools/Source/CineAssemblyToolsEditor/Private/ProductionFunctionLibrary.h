@@ -75,7 +75,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
 	static bool SetProductionExtendedData(FGuid ProductionID, const FInstancedStruct& Data);
 
-	UE_DEPRECATED(5.8, "Call CreateAssembly() from the CineAssemblyEditorFunctionLibrary instead.")
-	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AutoCreateRefTerm = "Metadata", DeprecatedFunction, DeprecationMessage = "Call CreateAssembly() from the CineAssemblyEditorFunctionLibrary instead."))
+	/** 
+	 * Create a new CineAssembly asset using the input Schema, Level, and Metadata.
+	 * If bUseDefaultNameFromSchema is true, the default assembly name from the specified schema will be used as the new asset name.
+	 * It is important that any metadata required for resolving asset naming tokens is provided to this function so that the Assembly and SubAssemblies are all named correctly. 
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AutoCreateRefTerm = "Metadata"))
 	static UCineAssembly* CreateAssembly(UCineAssemblySchema* Schema, TSoftObjectPtr<UWorld> Level, TSoftObjectPtr<UCineAssembly> ParentAssembly, const TMap<FString, FString>& Metadata, const FString& Path, const FString& Name, bool bUseDefaultNameFromSchema = true);
 };
