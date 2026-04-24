@@ -37,6 +37,8 @@
 #include "Insights/NetworkingProfiler/NetworkingProfilerManager.h"
 #include "Insights/ObjectProfiler/ObjectProfilerManager.h"
 #include "Insights/ObjectProfiler/Widgets/SObjectProfilerWindow.h"
+#include "Insights/SpatialProfiler/SpatialProfilerManager.h"
+#include "Insights/SpatialProfiler/Widgets/SSpatialInsightsWindow.h"
 #include "Insights/TaskGraphProfiler/TaskGraphProfilerManager.h"
 #include "Insights/Tests/InsightsTestRunner.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
@@ -83,6 +85,7 @@ void FTraceInsightsModule::StartupModule()
 	RegisterComponent(UE::Insights::ContextSwitches::FContextSwitchesProfilerManager::CreateInstance());
 	RegisterComponent(UE::Insights::CookProfiler::FCookProfilerManager::CreateInstance());
 	RegisterComponent(UE::Insights::ObjectProfiler::FObjectProfilerManager::CreateInstance());
+	RegisterComponent(UE::Insights::SpatialProfiler::FSpatialProfilerManager::CreateInstance());
 	RegisterComponent(Insights::FTableImportTool::CreateInstance());
 
 #if !WITH_EDITOR
@@ -366,6 +369,7 @@ void FTraceInsightsModule::AddAreaForSessionViewer(TSharedRef<FTabManager::FLayo
 	Stack->AddTab(FInsightsManagerTabs::NetworkingProfilerTabId, ETabState::ClosedTab);
 	Stack->AddTab(FInsightsManagerTabs::MemoryProfilerTabId, ETabState::ClosedTab);
 	Stack->AddTab(UE::Insights::ObjectProfiler::ObjectProfilerTabId, ETabState::ClosedTab);
+	Stack->AddTab(UE::Insights::SpatialProfiler::SpatialProfilerTabId, ETabState::ClosedTab);
 	//Stack->SetForegroundTab(FTabId(FInsightsManagerTabs::TimingProfilerTabId));
 
 	// Create area for the main window.
@@ -383,6 +387,7 @@ void FTraceInsightsModule::AddAreaForSessionViewer(TSharedRef<FTabManager::FLayo
 	Stack->AddTab(FInsightsManagerTabs::MemoryProfilerTabId, ETabState::ClosedTab);
 	Stack->AddTab(FInsightsManagerTabs::MessageLogTabId, ETabState::ClosedTab);
 	Stack->AddTab(UE::Insights::ObjectProfiler::ObjectProfilerTabId, ETabState::ClosedTab);
+	Stack->AddTab(UE::Insights::SpatialProfiler::SpatialProfilerTabId, ETabState::ClosedTab);
 	Stack->SetForegroundTab(FTabId(FInsightsManagerTabs::TimingProfilerTabId));
 
 	Layout->AddArea
