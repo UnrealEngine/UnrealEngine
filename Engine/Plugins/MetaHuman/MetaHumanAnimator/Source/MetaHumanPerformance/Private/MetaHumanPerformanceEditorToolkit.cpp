@@ -1352,7 +1352,10 @@ void FMetaHumanPerformanceEditorToolkit::HandleControlRigAssetReferenceChanged(c
 						}
 					}
 
-					UMetaHumanPerformanceExportUtils::SetHeadControlSwitchEnabled(ControlRigTrack, Performance->HeadMovementMode == EPerformanceHeadMovementMode::ControlRig);
+					if (PerformerBindingId == PerformerFaceBindingId)
+					{
+						UMetaHumanPerformanceExportUtils::SetHeadControlSwitchEnabled(ControlRigTrack, Performance->HeadMovementMode == EPerformanceHeadMovementMode::ControlRig);
+					}
 
 					TimelineSequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 
