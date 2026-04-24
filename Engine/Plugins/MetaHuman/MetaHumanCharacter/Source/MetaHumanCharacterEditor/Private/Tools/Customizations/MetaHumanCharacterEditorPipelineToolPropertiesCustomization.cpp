@@ -4,6 +4,7 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "DetailCategoryBuilder.h"
+#include "SWarningOrErrorBox.h"
 
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCollection.h"
@@ -47,6 +48,7 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 
 		TArray<UObject*> PipelineAsArray = { ActiveEditorPipeline };
 		UClass* FinalClass = ActiveEditorPipeline->GetClass();
+		IDetailPropertyRow* BakeMaterialsRow = nullptr;
 		for (TFieldIterator<FProperty> PropertyIt(FinalClass, EFieldIteratorFlags::IncludeSuper); PropertyIt; ++PropertyIt)
 		{
 			FProperty* Property = *PropertyIt;
@@ -62,7 +64,11 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 				}
 				else if (Property->GetMetaData(UMetaHumanCharacterEditorPipeline::PipelineDisplay) == MaterialsName)
 				{
-					MaterialsCategory.AddExternalObjectProperty(PipelineAsArray, Property->GetFName());
+					IDetailPropertyRow* MaterialRow = MaterialsCategory.AddExternalObjectProperty(PipelineAsArray, Property->GetFName());
+					if (MaterialRow && Property->GetFName() == TEXT("bBakeMaterials"))
+					{
+						BakeMaterialsRow = MaterialRow;
+					}
 				}
 				else if (Property->GetMetaData(UMetaHumanCharacterEditorPipeline::PipelineDisplay) == AdvancedName)
 				{
@@ -72,6 +78,46 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 				{
 					// TODO: log error?
 				}
+			}
+		}
+
+		if (BakeMaterialsRow)
+		{
+			// Disable bBakeMaterials when PipelineType is not Cinematic
+			TWeakObjectPtr<UMetaHumanCharacterEditorPipelineToolProperties> WeakToolProperties = PipelineToolProperties;
+			BakeMaterialsRow->IsEnabled(TAttribute<bool>::CreateLambda([WeakToolProperties]()
+			{
+				const UMetaHumanCharacterEditorPipelineToolProperties* ToolProps = WeakToolProperties.Get();
+				return ToolProps && ToolProps->PipelineType == EMetaHumanDefaultPipelineType::Cinematic;
+			}));
+
+			// Show a warning in the Materials category when material baking is disabled
+			{
+				TWeakObjectPtr<UMetaHumanCharacterEditorPipeline> WeakPipeline = ActiveEditorPipeline;
+				MaterialsCategory.AddCustomRow(LOCTEXT("BakeMaterialsWarning_Search", "Bake Materials Warning"))
+					.Visibility(TAttribute<EVisibility>::CreateLambda([WeakPipeline]()
+					{
+						UMetaHumanCharacterEditorPipeline* Pipeline = WeakPipeline.Get();
+						if (!Pipeline)
+						{
+							return EVisibility::Collapsed;
+						}
+
+						const UClass* PipelineClass = Pipeline->GetClass();
+						const FBoolProperty* BakeMaterialsProp = CastField<FBoolProperty>(PipelineClass->FindPropertyByName(TEXT("bBakeMaterials")));
+
+						const bool bBakeMaterials = BakeMaterialsProp ? BakeMaterialsProp->GetPropertyValue_InContainer(Pipeline) : true;
+
+						// Show warning only when bBakeMaterials is false
+						return !bBakeMaterials ? EVisibility::Visible : EVisibility::Collapsed;
+					}))
+					.WholeRowContent()
+					[
+						SNew(SWarningOrErrorBox)
+						.MessageStyle(EMessageStyle::Warning)
+						.AutoWrapText(true)
+						.Message(LOCTEXT("BakeMaterialsDisabledWarning", "Material baking is disabled. The assembled MetaHuman will use unoptimized materials and export a large number of textures."))
+					];
 			}
 		}
 

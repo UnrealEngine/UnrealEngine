@@ -56,13 +56,13 @@ class UMetaHumanCharacterEditorDNAExportProperties : public UInteractiveToolProp
 
 public:
 
-	UPROPERTY(EditAnywhere, Category = "DNA Export Options", meta = (ContentDir))
-	FDirectoryPath ProjectPath{ TEXT("/Game/MetaHumans") };
+	UPROPERTY(EditAnywhere, Category = "DNA File Export Options")
+	FDirectoryPath ExternalPath;
 
-	UPROPERTY(EditAnywhere, Category = "DNA Export Options", DisplayName = "DNA Head")
+	UPROPERTY(EditAnywhere, Category = "DNA File Export Options", DisplayName = "DNA Head")
 	bool bDNAHead = true;
 
-	UPROPERTY(EditAnywhere, Category = "DNA Export Options", DisplayName = "DNA Body")
+	UPROPERTY(EditAnywhere, Category = "DNA File Export Options", DisplayName = "DNA Body")
 	bool bDNABody = true;
 };
 
@@ -106,6 +106,10 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Skeletal Meshes")
 	bool bFullBodySkeletalMesh = false;
+
+	/** Overwrites onto the existing assets, if false will create new unique asset names for exported assets. */
+	UPROPERTY(EditAnywhere, Category = "Skeletal Meshes", AdvancedDisplay)
+	bool bOverwriteExistingAssets = true;
 };
 
 UCLASS()

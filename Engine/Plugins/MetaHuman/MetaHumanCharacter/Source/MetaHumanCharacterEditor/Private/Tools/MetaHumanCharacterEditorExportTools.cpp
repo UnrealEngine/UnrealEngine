@@ -54,7 +54,7 @@ bool UMetaHumanCharacterEditorDCCExportTool::CanExport(FText& OutErrorMsg) const
 	const UMetaHumanCharacterEditorDCCExportProperties* DCCExportProperties = CastChecked<UMetaHumanCharacterEditorDCCExportProperties>(GetExportProperties());
 	if (DCCExportProperties->ExternalPath.Path.IsEmpty())
 	{
-		OutErrorMsg = LOCTEXT("NoExternalPath", "Please specify an external path for the DCC export.");
+		OutErrorMsg = LOCTEXT("DCCExportDisabled_NoExternalPath", "Please specify an external path for the DCC export.");
 		return false;
 	}
 
@@ -108,9 +108,9 @@ bool UMetaHumanCharacterEditorDNAExportTool::CanExport(FText& OutErrorMsg) const
 
 	const UMetaHumanCharacterEditorDNAExportProperties* DNAExportProperties = CastChecked<UMetaHumanCharacterEditorDNAExportProperties>(GetExportProperties());
 
-	if (DNAExportProperties->ProjectPath.Path.IsEmpty())
+	if (DNAExportProperties->ExternalPath.Path.IsEmpty())
 	{
-		OutErrorMsg = LOCTEXT("DNAExportDisabled_NoPath", "Please specify a project path for the DNA export.");
+		OutErrorMsg = LOCTEXT("DNAExportDisabled_NoExternalPath", "Please specify an external path for the DNA export.");
 		return false;
 	}
 
@@ -139,7 +139,7 @@ void UMetaHumanCharacterEditorDNAExportTool::Export() const
 	check(DNAExportProperties);
 
 	FMetaHumanDNAExportParams Params;
-	Params.ProjectPath = DNAExportProperties->ProjectPath.Path;
+	Params.ExternalPath = DNAExportProperties->ExternalPath.Path;
 	Params.bDNAHead = DNAExportProperties->bDNAHead;
 	Params.bDNABody = DNAExportProperties->bDNABody;
 
@@ -203,6 +203,7 @@ void UMetaHumanCharacterEditorGeometryExportTool::Export() const
 	Params.bHeadSkeletalMesh = GeometryExportProperties->bHeadSkeletalMesh;
 	Params.bBodySkeletalMesh = GeometryExportProperties->bBodySkeletalMesh;
 	Params.bFullBodySkeletalMesh = GeometryExportProperties->bFullBodySkeletalMesh;
+	Params.bOverwriteExistingAssets = GeometryExportProperties->bOverwriteExistingAssets;
 
 	UMetaHumanCharacterExportBlueprintLibrary::ExportGeometry(Character, Params);
 }
