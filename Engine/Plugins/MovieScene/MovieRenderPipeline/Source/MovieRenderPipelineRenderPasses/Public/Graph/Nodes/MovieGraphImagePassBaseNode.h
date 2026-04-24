@@ -136,6 +136,26 @@ protected:
     // ~UMovieGraphRenderPassNode Interface
 
 	virtual TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> CreateInstance() const { return nullptr; }
+
+	/**
+	 * Called once per pass instance, immediately after the render layer modifiers are activated and
+	 * immediately before the instance's Render() is invoked. Override to insert per-layer setup.
+	 * Does nothing by default.
+	 */
+	virtual void PreLayerRender(
+		const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InInstance,
+		const FMovieGraphTraversalContext& InFrameTraversalContext,
+		const FMovieGraphTimeStepData& InTimeData) {}
+
+	/**
+	 * Called once per pass instance, immediately after the instance's Render() returns and before
+	 * the render-layer modifiers are cleared. Override to insert per-layer teardown. Does nothing
+	 * by default.
+	 */
+	virtual void PostLayerRender(
+		const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InInstance,
+		const FMovieGraphTraversalContext& InFrameTraversalContext,
+		const FMovieGraphTimeStepData& InTimeData) {}
 };
 
 #undef UE_API

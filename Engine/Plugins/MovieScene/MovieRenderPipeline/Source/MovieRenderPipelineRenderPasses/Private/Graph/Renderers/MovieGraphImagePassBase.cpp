@@ -328,7 +328,8 @@ void FMovieGraphImagePassBase::ApplyMovieGraphOverridesToSceneView(TSharedRef<FS
 	View->OverrideOutputFrameIndexValue = InInitData.TimeData.OutputFrameNumber;
 
 	// Each shot should initialize a scene history from scratch so there should be no need to do an extra camera cut flag.
-	View->bCameraCut = false; 
+	// However, layer warm-ups may need to perform a camera cut.
+	View->bCameraCut = InInitData.bIsCameraCut; 
 	View->AntiAliasingMethod = InInitData.AntiAliasingMethod;
 	View->bIsOfflineRender = true;
 

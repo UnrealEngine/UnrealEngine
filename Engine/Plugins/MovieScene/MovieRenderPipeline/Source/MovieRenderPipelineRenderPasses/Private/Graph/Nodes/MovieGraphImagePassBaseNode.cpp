@@ -86,7 +86,9 @@ void UMovieGraphImagePassBaseNode::RenderImpl(const FMovieGraphTraversalContext&
 			FlushRenderingCommands();
 		}
 
+		PreLayerRender(Instance, InFrameTraversalContext, InTimeData);
 		Instance->Render(InFrameTraversalContext, InTimeData);
+		PostLayerRender(Instance, InFrameTraversalContext, InTimeData);
 
 		// Revert all modifiers
 		if (LayerSubsystem)

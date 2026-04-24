@@ -542,8 +542,6 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 				// Note that when bAllowSpatialJitter is false, SpatialShiftX/Y will always be zero.
 				FVector2D OverlappedSubpixelShift = FVector2D(0.5f - SpatialShiftAmount.X, 0.5f - SpatialShiftAmount.Y);
 
-
-
 				// The Scene View Family must be constructed first as the FSceneView needs it to be constructed
 				UE::MovieGraph::Rendering::FViewFamilyInitData ViewFamilyInitData;
 				ViewFamilyInitData.RenderTarget = RenderTargetResource;
@@ -556,6 +554,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 				ViewFamilyInitData.ShowFlags = ParentNodeThisFrame->GetShowFlags();
 				ViewFamilyInitData.ViewModeIndex = ParentNodeThisFrame->GetViewModeIndex();
 				ViewFamilyInitData.ProjectionMode = CameraInfo.ViewInfo.ProjectionMode;
+				ViewFamilyInitData.bIsCameraCut = InTimeData.bIsCameraCut;
 
 				FCreateViewResult ViewResult = CreateConfiguredView(CameraInfo, ViewFamilyInitData, BackbufferResolution, AccumulatorResolution, ParentNodeThisFrame, TileX, TileY);
 				TSharedRef<FSceneViewFamilyContext> ViewFamily = ViewResult.ViewFamily;
