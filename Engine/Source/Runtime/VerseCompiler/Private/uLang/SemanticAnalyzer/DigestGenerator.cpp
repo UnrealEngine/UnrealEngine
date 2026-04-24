@@ -1623,14 +1623,14 @@ private:
 
                     { // IDENT
                         TSPtr<CExprIdentifierData> AttribArgIdentData = AttribArgDef->Element().As<CExprIdentifierData>();
-                        ArgIdent.SetNew(AttribArgIdentData->GetName().AsStringView(), NullWhence());
+                        ArgIdent = TNodePtr<Identifier>::New(AttribArgIdentData->GetName().AsStringView(), NullWhence());
                     }
 
                     { // Value
                         TSPtr<CExprInvokeType> AttribArgValue = AttribArgDef->Value().As<CExprInvokeType>();
                         TNodePtr<Node> ArgValue = GenerateForExpression(AttribArgValue->_Argument);
 
-                        ArgValueClause.SetNew(NullWhence(), Clause::EForm::NoSemicolonOrNewline, Clause::EPunctuation::Unknown);
+                        ArgValueClause = TNodePtr<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline, Clause::EPunctuation::Unknown);
                         ArgValueClause->AppendChild(ArgValue.AsRef());
                     }
                 }
