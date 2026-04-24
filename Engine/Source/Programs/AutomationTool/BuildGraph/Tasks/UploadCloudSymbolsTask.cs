@@ -336,29 +336,137 @@ namespace AutomationTool.Tasks
 			}
 		}
 
+		private static (string pdbGuid, int pdbAge) ExtractModuleInformationPdb(string moduleName, Stream stream)
+		{
+			using BinaryReader reader = new BinaryReader(stream, Encoding.ASCII, leaveOpen: true);
+
+			if (TryParsePortablePdb(reader, out Guid? pdbGuid, out int? pdbAge)
+			    || TryParseMsfPdb(reader, out pdbGuid, out pdbAge))
+			{
+				(string, int) result = (pdbGuid!.Value.ToString("N").ToUpperInvariant(), pdbAge!.Value);
+				Logger.LogInformation("Calculated PDB identifier for '{ModuleName}': {PdbGuid}{PdbAge}", moduleName, result.Item1, result.Item2);
+				return result;
+			}
+			
+			throw new Exception("Unrecognized PDB format");
+		}
+
+		/// <summary>
+		/// Calculates the number of blocks required for a length.
+		/// </summary>
+		/// <param name="length">The length of the content.</param>
+		/// <param name="blockSize">The block size.</param>
+		/// <returns>The minimum number of blocks of <paramref name="blockSize"/> required to store <paramref name="length"/>.</returns>
 		private static int GetBlockCountForLength(int length, int blockSize)
 		{
 			// Ceiling without floating-point imprecision
 			return (length + blockSize - 1) / blockSize;
 		}
 
-		private static (string pdbGuid, int pdbAge) ExtractModuleInformationPdb(string moduleName, Stream stream)
+		/// <summary>
+		/// Calculates the padded length of a buffer by rounding its length to the next defined multiple. 
+		/// </summary>
+		/// <param name="length">The base length.</param>
+		/// <param name="multipleOf">The multiple that should be used to calculate the padded length.</param>
+		/// <returns>The smallest multiple of <paramref name="multipleOf"/> no less than <paramref name="length"/>.</returns>
+		private static int GetPaddedLength(int length, int multipleOf)
 		{
-			// the pdb format is somewhat documented here: 
-			// https://llvm.org/docs/PDB/MsfFile.html
-			// as well as here
-			// https://github.com/microsoft/microsoft-pdb
+			// The smallest multiple no less than the length, without floating-point imprecision
+			return ((length + multipleOf - 1) / multipleOf) * multipleOf;
+		}
 
-			stream.Seek(0, SeekOrigin.Begin);
-			using BinaryReader reader = new BinaryReader(stream, Encoding.ASCII, leaveOpen: true);
+		/// <summary>
+		/// Portable PDBs use ECMA-335 documented here:
+		/// https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/symbols-portable-pdb
+		/// https://github.com/dotnet/runtime/blob/main/docs/design/specs/PortablePdb-Metadata.md
+		/// https://ecma-international.org/wp-content/uploads/ECMA-335_6th_edition_june_2012.pdf
+		/// </summary>
+		/// <param name="reader"></param>
+		/// <param name="pdbGuid"></param>
+		/// <param name="pdbAge"></param>
+		/// <returns></returns>
+		private static bool TryParsePortablePdb(BinaryReader reader, out Guid? pdbGuid, out int? pdbAge)
+		{
+			reader.BaseStream.Seek(0, SeekOrigin.Begin);
 			
-			// extract magic
+			pdbGuid = null;
+			pdbAge = null;
+			
+			int signature = reader.ReadInt32();
+
+			// Try to parse as a Portable PDB
+			const int PortablePdbSignature = 0x424a5342;
+			if (signature != PortablePdbSignature)
+			{
+				return false;
+			}
+			
+			const int VersionLengthOffset = 12;
+			reader.BaseStream.Seek(VersionLengthOffset, SeekOrigin.Begin);
+			
+			int versionLength = reader.ReadInt32();
+			
+			int paddedVersionLength = GetPaddedLength(versionLength, sizeof(int));
+			int flagsRelativeOffset = paddedVersionLength;
+			
+			int streamCountRelativeOffset = flagsRelativeOffset + sizeof(short);
+			reader.BaseStream.Seek(streamCountRelativeOffset, SeekOrigin.Current);
+
+			short portablePdbStreamCount = reader.ReadInt16();
+
+			for (short i = 0; i < portablePdbStreamCount; ++i)
+			{
+				int offset = reader.ReadInt32();
+				int _ = reader.ReadInt32(); // unused stream size
+
+				const int MaxNameLength = 32;
+				byte[] nameBuffer = reader.ReadBytes(MaxNameLength);
+
+				int nameLengthWithNullTerminator = nameBuffer.IndexOf((byte)'\0') + 1;
+				int paddedNameLength = GetPaddedLength(nameLengthWithNullTerminator, sizeof(int));
+
+				string name = Encoding.ASCII.GetString(nameBuffer, 0, nameLengthWithNullTerminator - 1);
+				reader.BaseStream.Seek(-MaxNameLength + paddedNameLength, SeekOrigin.Current);
+
+				const string PdbStreamName = "#Pdb";
+
+				if (name == PdbStreamName)
+				{
+					reader.BaseStream.Seek(offset, SeekOrigin.Begin);
+
+					pdbGuid = new Guid(reader.ReadBytes(16));
+					
+					// Portable PDBs always have an age of 1
+					pdbAge = 1;
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		/// <summary>
+		/// The MSF PDB format is somewhat documented here: 
+		/// https://llvm.org/docs/PDB/MsfFile.html
+		/// https://github.com/microsoft/microsoft-pdb
+		/// </summary>
+		/// <param name="reader"></param>
+		/// <param name="pdbGuid"></param>
+		/// <param name="pdbAge"></param>
+		/// <returns></returns>
+		/// <exception cref="Exception"></exception>
+		private static bool TryParseMsfPdb(BinaryReader reader, out Guid? pdbGuid, out int? pdbAge)
+		{
+			reader.BaseStream.Seek(0, SeekOrigin.Begin);
+			
 			const string MagicHeader = "Microsoft C/C++ MSF 7.00\r\n\u001aDS\0\0\0";
 			byte[] magicBytes = reader.ReadBytes(MagicHeader.Length);
 			string magicString = Encoding.ASCII.GetString(magicBytes);
 			if (!String.Equals(magicString, MagicHeader, StringComparison.OrdinalIgnoreCase))
 			{
-				throw new Exception("Failed to find expected magic for pdb header");
+				pdbGuid = null;
+				pdbAge = null;
+				return false;
 			}
 
 			// parse the super block
@@ -374,7 +482,7 @@ namespace AutomationTool.Tasks
 				case 512:
 				case 1024:
 				case 2048:
-				case 4096:				
+				case 4096:
 				case 8192:
 					break;
 				default:
@@ -445,9 +553,6 @@ namespace AutomationTool.Tasks
 			// Stream blocks are represented as a 2-dimensional array containing the non-contiguous block indices for each stream index.
 			long streamBlocksStartPosition = streamDirectoryReader.BaseStream.Position;
 
-			Guid pdbGuid;
-			int pdbAge;
-
 			// Read PDB info
 			{
 				int streamBlockCount;
@@ -507,11 +612,8 @@ namespace AutomationTool.Tasks
 				reader.BaseStream.Seek(PdbAgeOffset, SeekOrigin.Current);
 				pdbAge = reader.ReadInt32();
 			}
-			
-			string pdbIdentifier = $"{pdbGuid.ToString("N").ToUpperInvariant()}{pdbAge:X}";
-			Logger.LogInformation("Calculated PDB identifier for '{ModuleName}': {PDBIdentifier}", moduleName, pdbIdentifier);
 
-			return (pdbGuid.ToString("N").ToUpperInvariant(), pdbAge);
+			return true;
 		}
 
 		/// <summary>
