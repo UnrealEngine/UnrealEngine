@@ -5657,18 +5657,24 @@ bool USkinnedMeshComponent::SetSkinWeightProfileStack(const FSkinWeightProfileSt
 					{
 						FSkeletalMeshLODRenderData& RenderData = SkelMeshRenderData->LODRenderData[LODIndex];
 
-						for (int32 LayerIndex = 0; LayerIndex < FSkinWeightProfileStack::MaxLayerCount; ++LayerIndex)
 						{
-							bChanged |= RenderData.SkinWeightProfilesData.ContainsProfile(NormalizedProfileStack[LayerIndex]);
-						}
+							PRAGMA_DISABLE_DEPRECATION_WARNINGS
+							UE::TScopeLock Lock(RenderData.RenderDataMutex);
+							PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-						// Retrieve this profile's skin weight buffer
-						FSkinWeightVertexBuffer* Buffer = RenderData.SkinWeightProfilesData.GetOverrideBuffer(NormalizedProfileStack);
-		        
-						FSkelMeshComponentLODInfo& Info = LODInfo[LODIndex];
-						Info.OverrideProfileSkinWeights = Buffer;
-		                
-						bHaveExistingBuffer = (Buffer != nullptr);
+								for (int32 LayerIndex = 0; LayerIndex < FSkinWeightProfileStack::MaxLayerCount; ++LayerIndex)
+								{
+									bChanged |= RenderData.SkinWeightProfilesData.ContainsProfile(NormalizedProfileStack[LayerIndex]);
+								}
+
+							// Retrieve this profile's skin weight buffer
+							FSkinWeightVertexBuffer* Buffer = RenderData.SkinWeightProfilesData.GetOverrideBuffer(NormalizedProfileStack);
+
+							FSkelMeshComponentLODInfo& Info = LODInfo[LODIndex];
+							Info.OverrideProfileSkinWeights = Buffer;
+
+							bHaveExistingBuffer = (Buffer != nullptr);
+						}
 					}
 				}
 
@@ -5700,6 +5706,11 @@ bool USkinnedMeshComponent::SetSkinWeightProfileStack(const FSkinWeightProfileSt
 										for (int32 Index = 0; Index < NumLODs; ++Index)
 										{
 											FSkeletalMeshLODRenderData& LODRenderData = RenderData->LODRenderData[Index];
+
+											PRAGMA_DISABLE_DEPRECATION_WARNINGS
+											UE::TScopeLock Lock(LODRenderData.RenderDataMutex);
+											PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 											FSkinWeightProfilesData& SkinweightData = LODRenderData.SkinWeightProfilesData;
 
 											// Check whether or not setting a profile is allow for this LOD index
