@@ -4804,7 +4804,7 @@ void FLinkerLoad::CreatePlaceholderImport(FObjectImport& Import)
 			// are supported by some systems, but containers are generally unhappy with zero stride
 			// container elements. We can't just use the fallback struct as we want a proper
 			// object name:
-			FBoolProperty* Property = new FBoolProperty(Struct, "__PlaceholderSentinel", RF_NoFlags);
+			FBoolProperty* Property = new FBoolProperty(Struct, "__PlaceholderSentinel");
 			Struct->ChildProperties = Property;
 			Struct->StaticLink(true); // make the struct roughly usable, it's just a dummy type
 		}

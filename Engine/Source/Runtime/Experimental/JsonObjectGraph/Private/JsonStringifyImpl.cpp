@@ -289,7 +289,7 @@ FJsonStringifyImpl::FJsonStringifyImpl(TConstArrayView<const UObject*> Roots, co
 	TArray<const UObject*> Exports;
 	// If the requested graph is simple we can store the root package and 
 	// include said package's metadata in the result:
-	if(Roots.Num() == 1 && Roots[0]->IsA<UPackage>())
+	if(Roots.Num() == 1 && Roots[0] && Roots[0]->IsA<UPackage>())
 	{
 		RootPackage = Cast<UPackage>(Roots[0]);
 	}
