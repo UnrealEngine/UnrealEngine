@@ -38,3 +38,9 @@
 #define UE_JSON_TMAP_KEY_KEY_TCHAR TEXT("Key")
 #define UE_JSON_TMAP_VALUE_KEY_TCHAR TEXT("Value")
 #define UE_JSON_OPTIONAL_VALUE_KEY_TCHAR TEXT("OptionalValue")
+
+// Linker tables written under __PackageSummary in UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+// builds, where placeholder stubs hide import class/outer information from the object
+// graph.  Encoding the raw tables makes every name and reference auditable from the JSON.
+#define UE_JSON_LINKER_NAME_TABLE_KEY_TCHAR   TEXT("PackageNameTable")
+#define UE_JSON_LINKER_IMPORT_TABLE_KEY_TCHAR TEXT("PackageImportTable")
