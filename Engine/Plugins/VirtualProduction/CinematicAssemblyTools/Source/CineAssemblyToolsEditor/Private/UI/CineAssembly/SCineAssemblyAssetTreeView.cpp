@@ -4,6 +4,7 @@
 
 #include "Algo/Contains.h"
 #include "CineAssembly.h"
+#include "CineAssemblyMetadataWidgets.h"
 #include "CineAssemblyNamingTokens.h"
 #include "CineAssemblyToolsStyle.h"
 #include "Framework/Application/SlateApplication.h"
@@ -514,7 +515,7 @@ void SCineAssemblyAssetTreeView::Construct(const FArguments& InArgs, UCineAssemb
 
 	bIsReadOnly = InArgs._IsReadOnly;
 	bDisplayHintText = InArgs._DisplayHintText;
-	SelectionMode = bIsReadOnly ? ESelectionMode::None : InArgs._SelectionMode;
+	SelectionMode = InArgs._SelectionMode;
 	bShouldEvaluateTokens = InArgs._ShouldEvaluateTokens;
 
 	OnItemRemoved = InArgs._OnItemRemoved;
@@ -754,7 +755,14 @@ TSharedRef<ITableRow> SCineAssemblyAssetTreeView::OnGenerateTreeRow(TSharedPtr<I
 	return SNew(STableRow<TSharedPtr<ICineAssemblyTreeItem>>, OwnerTable)
 		.ShowSelection(true)
 		.Padding(FMargin(8.0f, 0.0f, 8.0f, 0.0f))
-		.OnCanAcceptDrop_Lambda([](const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, TSharedPtr<ICineAssemblyTreeItem> InItem) { return InItem->CanAcceptDrop(); })
+		.OnCanAcceptDrop_Lambda([this](const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, TSharedPtr<ICineAssemblyTreeItem> InItem) 
+			{ 
+				if (bIsReadOnly)
+				{
+					return TOptional<EItemDropZone>();
+				}
+				return InItem->CanAcceptDrop(); 
+			})
 		.OnAcceptDrop(this, &SCineAssemblyAssetTreeView::OnTreeRowAcceptDrop)
 		.OnDragDetected(this, &SCineAssemblyAssetTreeView::OnTreeRowDragDetected)
 		.Content()
@@ -764,7 +772,6 @@ TSharedRef<ITableRow> SCineAssemblyAssetTreeView::OnGenerateTreeRow(TSharedPtr<I
 				.Padding(0.0f)
 				.ToolTipText(this, &SCineAssemblyAssetTreeView::GetTreeItemTooltipText, TreeItem)
 				[
-
 					SNew(SHorizontalBox)
 
 					+ SHorizontalBox::Slot()
@@ -1088,13 +1095,28 @@ TSharedPtr<SWidget> SCineAssemblyAssetTreeView::MakeContentTreeContextMenu()
 {
 	// The TreeView uses single selection mode, so at most one item can ever be selected by the user
 	TArray<TSharedPtr<ICineAssemblyTreeItem>> SelectedItems = TreeView->GetSelectedItems();
-	if (SelectedItems.Num() == 1)
+	if (SelectedItems.Num() != 1)
 	{
-		constexpr bool bCloseAfterMenuSelection = true;
-		FMenuBuilder MenuBuilder(bCloseAfterMenuSelection, nullptr);
+		return SNullWidget::NullWidget;
+	}
 
-		TSharedPtr<ICineAssemblyTreeItem>& SelectedTreeItem = SelectedItems[0];
+	TSharedPtr<ICineAssemblyTreeItem>& SelectedTreeItem = SelectedItems[0];
 
+	if (TSharedPtr<FSubAssemblyItem> SubAssemblyItem = SelectedTreeItem->AsSubAssembly())
+	{
+		UCineAssembly* SubAssembly = SubAssemblyItem->GetAssembly();
+		const UCineAssemblySchema* Schema = SubAssembly ? SubAssembly->GetSchema() : nullptr;
+		if (Schema && !Schema->AssemblyMetadata.IsEmpty())
+		{
+			return FCineAssemblyMetadataWidgets::MakeEditMenu(SubAssembly);
+		}
+	}
+
+	constexpr bool bCloseAfterMenuSelection = true;
+	FMenuBuilder MenuBuilder(bCloseAfterMenuSelection, nullptr);
+
+	if (!bIsReadOnly)
+	{
 		if (TSharedPtr<FCineAssemblyFolderItem> FolderItem = SelectedTreeItem->AsFolder())
 		{
 			MenuBuilder.AddMenuEntry(
@@ -1107,7 +1129,7 @@ TSharedPtr<SWidget> SCineAssemblyAssetTreeView::MakeContentTreeContextMenu()
 			);
 		}
 
-		if (!bIsReadOnly && !SelectedTreeItem->IsReadOnly())
+		if (!SelectedTreeItem->IsReadOnly())
 		{
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("RenameAction", "Rename"),
@@ -1127,11 +1149,9 @@ TSharedPtr<SWidget> SCineAssemblyAssetTreeView::MakeContentTreeContextMenu()
 				EUserInterfaceActionType::Button
 			);
 		}
-
-		return MenuBuilder.MakeWidget();
 	}
 
-	return SNullWidget::NullWidget;
+	return MenuBuilder.MakeWidget();
 }
 
 void SCineAssemblyAssetTreeView::DeleteTreeItem(TSharedPtr<ICineAssemblyTreeItem> TreeItem)
@@ -1267,6 +1287,11 @@ FReply SCineAssemblyAssetTreeView::OnTreeRowDragDetected(const FGeometry& MyGeom
 FReply SCineAssemblyAssetTreeView::OnTreeRowAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, TSharedPtr<ICineAssemblyTreeItem> InItem)
 {
 	using namespace UE::CineAssemblyTools::Private;
+
+	if (bIsReadOnly)
+	{
+		return FReply::Unhandled();
+	}
 
 	// Only Folder Items are valid drop targets
 	TSharedPtr<FCineAssemblyFolderItem> TargetFolder = InItem->AsFolder();
