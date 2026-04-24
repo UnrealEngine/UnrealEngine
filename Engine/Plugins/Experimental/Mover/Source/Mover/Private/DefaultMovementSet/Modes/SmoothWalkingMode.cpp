@@ -13,15 +13,11 @@ void USmoothWalkingMode::SimulationTick_Implementation(const FSimulationTickPara
 {
 	Super::SimulationTick_Implementation(Params, OutputState);
 
-	// If we've updated the spring state during GenerateMove, we need to copy it into the output simulation state. Otherwise, the spring state is effectively reset.
-	bool bDidGenerateMove = false;
-	if (Params.SimContext.Blackboard.TryGet(DidGenerateMoveThisFrame, bDidGenerateMove) && bDidGenerateMove)
+	// If we've created or updated the spring state during GenerateWalkMove, we need to copy it into the output simulation state. 
+	if (const FSmoothWalkingState* InSpringState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FSmoothWalkingState>())
 	{
-		if (const FSmoothWalkingState* InSpringState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FSmoothWalkingState>())
-		{
-			FSmoothWalkingState& OutputSpringState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FSmoothWalkingState>();
-			OutputSpringState = *InSpringState;
-		}
+		FSmoothWalkingState& OutputSpringState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FSmoothWalkingState>();
+		OutputSpringState = *InSpringState;
 	}
 }
 
@@ -40,13 +36,16 @@ void USmoothWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& St
 	}
 
 	// Find or add a FSmoothWalkingState to the SyncState
-	bool bSmoothWalkingStateAdded = false;
-	FSmoothWalkingState& SpringState = StartState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FSmoothWalkingState>(bSmoothWalkingStateAdded);
+	bool bIsSmoothWalkingStateNew = false;
+	FSmoothWalkingState& SpringState = StartState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FSmoothWalkingState>(bIsSmoothWalkingStateNew);
 
-	// If the state was not there already we need to initialize some of the intermediate state to whatever we have as the current state to avoid 
+	bool bDidGenerateMoveSinceLastFrame = false;
+	SimContext.Blackboard.TryGet(DidGenerateMoveEntry, bDidGenerateMoveSinceLastFrame);
+
+	// If the state was not there already or is stale, we need to initialize some of the intermediate state to whatever we have as the current state to avoid 
 	// a discontinuity. Unfortunately there is no way currently to initialize the angular velocities or accelerations right now as these are not 
 	// carried between movement modes in FMoverDefaultSyncState.
-	if (bSmoothWalkingStateAdded)
+	if (bIsSmoothWalkingStateNew || !bDidGenerateMoveSinceLastFrame)
 	{
 		SpringState.SpringVelocity = InOutVelocity;
 		SpringState.SpringAcceleration = FVector::ZeroVector;
