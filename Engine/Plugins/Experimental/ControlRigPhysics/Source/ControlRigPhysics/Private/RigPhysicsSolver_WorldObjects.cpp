@@ -19,6 +19,18 @@
 
 #include "Components/InstancedStaticMeshComponent.h"
 
+namespace 
+{
+	bool IsBodyDesiredInSim(const FBodyInstance* Body, bool bPhysicsCollision, bool bQueryCollision, bool bProbeCollision)
+	{
+		const ECollisionEnabled::Type CollisionEnabled = Body->GetCollisionEnabled();
+
+		return (bPhysicsCollision && CollisionEnabledHasPhysics(CollisionEnabled))
+			|| (bQueryCollision && CollisionEnabledHasQuery(CollisionEnabled))
+			|| (bProbeCollision && CollisionEnabledHasProbe(CollisionEnabled));
+	}
+}
+
 //======================================================================================================================
 // Note that the simulation mutex will already be taken when we are called
 void FRigPhysicsSolver::UpdateWorldObjectsPrePhysics(const FRigPhysicsSolverSettings& SolverSettings)
@@ -170,6 +182,11 @@ void FRigPhysicsSolver::UpdateWorldObjectsPostPhysics(
 		break;
 	}
 
+	// Query type data
+	const bool bWorldCollisionIncPhysics = SolverSettings.bWorldCollisionIncludePhysics;
+	const bool bWorldCollisionIncQuery = SolverSettings.bWorldCollisionIncludeQuery;
+	const bool bWorldCollisionIncProbe = SolverSettings.bWorldCollisionIncludeProbe;
+
 	// The actual overlap needs to be on the game thread, so we will run it in an async task.
 	// However, note that between now and then, we/our simulation etc might get destroyed so we must
 	// protect against that. Even the mutex guarding against access to the simulation may be released.
@@ -181,7 +198,8 @@ void FRigPhysicsSolver::UpdateWorldObjectsPostPhysics(
 
 		AsyncTask(ENamedThreads::GameThread,
 			[WeakSimulationMutex, WeakWorld, WeakWorldObjects, OverlapAABox, OverlapAABoxCenter, QueryParams, 
-			ObjectQueryParams, UpdateCounterCopy, OwningActorPtrCopy, SimulationCopy]()
+			ObjectQueryParams, UpdateCounterCopy, OwningActorPtrCopy, SimulationCopy,
+			bWorldCollisionIncPhysics, bWorldCollisionIncQuery, bWorldCollisionIncProbe]()
 			{
 				if (TSharedPtr<FTransactionallySafeCriticalSection> SimulationMutex = WeakSimulationMutex.Pin())
 				{
@@ -200,6 +218,11 @@ void FRigPhysicsSolver::UpdateWorldObjectsPostPhysics(
 							{
 								if (UPrimitiveComponent* OverlapComp = Overlap.GetComponent())
 								{
+									if (!IsValid(OverlapComp))
+									{
+										continue;
+									}
+
 									// For instanced static mesh components, each overlap result
 									// corresponds to a specific instance via Overlap.ItemIndex.
 									// The component-level BodyInstance has null BodySetup and no
@@ -217,27 +240,20 @@ void FRigPhysicsSolver::UpdateWorldObjectsPostPhysics(
 									FWorldObject* WorldObject = WorldObjects->Find(Key);
 									if (!WorldObject)
 									{
-										// New object - add it to the sim
-										if (OverlapComp->GetOwner() && OverlapComp->GetOwner() != OwningActorPtrCopy)
+										if (!OverlapComp->GetOwner() || OverlapComp->GetOwner() == OwningActorPtrCopy)
 										{
-											// Resolve the correct BodyInstance and transform.
-											// For ISM the component-level BodyInstance has null
-											// BodySetup, so use the per-instance body.
-											const FBodyInstance* BodyInstanceToUse = &OverlapComp->BodyInstance;
+											continue;
+										}
 
-											if (OverlapInstanceIndex != INDEX_NONE)
-											{
-												UInstancedStaticMeshComponent* ISMComp = Cast<UInstancedStaticMeshComponent>(OverlapComp);
-												BodyInstanceToUse = ISMComp	
-													? ISMComp->GetBodyInstance(NAME_None, false, OverlapInstanceIndex)
-													: nullptr;
-												if (BodyInstanceToUse == nullptr)
-												{
-													// Instance has no physics body
-													continue;
-												}
-											}
+										const FBodyInstance* BodyInstanceToUse = OverlapComp->GetBodyInstance(NAME_None, false, OverlapInstanceIndex);
+										if (BodyInstanceToUse == nullptr || !BodyInstanceToUse->IsValidBodyInstance())
+										{
+											continue;
+										}
 
+										// New object - add it to the sim if it has the desired collision settings
+										if (IsBodyDesiredInSim(BodyInstanceToUse, bWorldCollisionIncPhysics, bWorldCollisionIncQuery, bWorldCollisionIncProbe))
+										{
 											// Chaos holds scale separately to the world transform of the body
 											FTransform TransformToUse = BodyInstanceToUse->GetUnrealWorldTransform();
 											TransformToUse.SetScale3D(BodyInstanceToUse->Scale3D);
@@ -275,20 +291,12 @@ void FRigPhysicsSolver::UpdateWorldObjectsPostPhysics(
 										if (TStrongObjectPtr<UPrimitiveComponent> WPC =
 											WorldObject->WorldPrimitiveComponent.Pin())
 										{
-											FBodyInstance* BodyInstanceToUse = &WPC->BodyInstance;
+											FBodyInstance* BodyInstanceToUse = WPC->GetBodyInstance(NAME_None, false, WorldObject->InstanceBodyIndex);
 
-											if (WorldObject->InstanceBodyIndex != INDEX_NONE)
+											if (BodyInstanceToUse == nullptr || !BodyInstanceToUse->IsValidBodyInstance())
 											{
-												UInstancedStaticMeshComponent* ISMComp = Cast<UInstancedStaticMeshComponent>(WPC.Get());
-												BodyInstanceToUse = ISMComp 
-													? ISMComp->GetBodyInstance(NAME_None, false, WorldObject->InstanceBodyIndex)
-													: nullptr;
-
-												if (BodyInstanceToUse == nullptr)
-												{
-													// Instance has no physics body
-													continue;
-												}
+												// Instance has no valid physics body
+												continue;
 											}
 
 											// Chaos holds scale separately to the world transform
