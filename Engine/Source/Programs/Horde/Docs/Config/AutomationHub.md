@@ -2,6 +2,9 @@
 
 # Automation Hub
 
+> **_Note:_** This view is deprecated. The version 2 named Test Automation Hub should be used instead.
+> To keep using this view, add this argument to the Gauntlet command line `-UseTestDataV1`.
+
 The Horde Automation Hub surfaces individual and suite [Gauntlet](https://docs.unrealengine.com/5.3/en-US/gauntlet-automation-framework-overview-in-unreal-engine)
 test results.  Horde efficiently generates searchable metadata for
 streams, platforms, configurations, rendering apis, etc.  The automation
