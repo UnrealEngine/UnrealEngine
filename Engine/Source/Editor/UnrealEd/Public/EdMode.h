@@ -88,6 +88,7 @@ public:
 	virtual EEditAction::Type GetActionEditCut() { return EEditAction::Skip; }
 	virtual EEditAction::Type GetActionEditCopy() { return EEditAction::Skip; }
 	virtual EEditAction::Type GetActionEditPaste() { return EEditAction::Skip; }
+	virtual EEditAction::Type GetActionDragDuplicate() { return GetActionEditDuplicate(); }
 	virtual bool ProcessEditDuplicate() { return false; }
 	virtual bool ProcessEditDelete() { return false; }
 	virtual bool ProcessEditCut() { return false; }
