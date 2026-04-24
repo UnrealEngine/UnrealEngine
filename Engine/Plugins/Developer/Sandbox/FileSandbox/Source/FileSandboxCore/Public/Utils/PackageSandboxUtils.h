@@ -21,6 +21,18 @@ UE_API bool HotReloadPackages(const TConstArrayView<UPackage*>& InPackages);
 UE_API TArray<UPackage*> GetDirtyPackages();
 /** @return Whether there are packages with in-memory changes. */
 inline bool HasDirtyPackages() { return !GetDirtyPackages().IsEmpty(); }
+
+/**
+ * If the current editor world's persistent level uses external objects (i.e. a World Partition level),
+ * schedule its package for hot reload. This ensures the full WP state is rebuilt from disk when a sandbox
+ * is discarded, clearing any in-memory actors whose per-actor packages only existed in the sandbox.
+ *
+ * No-op if the package is already scheduled for purge or already in the hot-reload list, or if the current
+ * world's persistent level is not using external objects.
+ */
+UE_API void AppendExternalPersistentLevelForReload(
+	TArray<FName>& InOutPackagesPendingHotReload,
+	TConstArrayView<FName> InPackagesPendingPurge);
 }
 
 #undef UE_API

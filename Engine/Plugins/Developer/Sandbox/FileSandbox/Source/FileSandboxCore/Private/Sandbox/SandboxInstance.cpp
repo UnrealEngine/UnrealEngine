@@ -144,7 +144,11 @@ FSandboxInstance::~FSandboxInstance()
 	if (!IsEngineExitRequested())
 	{
 		Private::AppendPackagesWithInMemoryChanges(PackagesPendingHotReload);
-		
+		// In a World Partition level, actor additions live in per-actor external packages and do not dirty
+		// the persistent level itself. Force a reload of the persistent level so the WP runtime is rebuilt
+		// from disk and any purged in-memory actors are removed from the editor view.
+		AppendExternalPersistentLevelForReload(PackagesPendingHotReload, PackagesPendingPurge);
+
 		// Hot reload after unregistering from most delegates to prevent events triggered by hot-reloading (such as asset deleted) to be recorded as transaction.
 		PurgePackages(PackagesPendingPurge);
 		HotReloadPackages(PackagesPendingHotReload);
@@ -208,6 +212,7 @@ FRevertResult FSandboxInstance::RevertSandbox(const FRevertArgs& InArgs)
 	if (!IsEngineExitRequested())
 	{
 		Private::AppendPackagesWithInMemoryChanges(Result.PackagesPendingHotReload);
+		AppendExternalPersistentLevelForReload(Result.PackagesPendingHotReload, Result.PackagesPendingPurge);
 	}
 	return Result;
 }
