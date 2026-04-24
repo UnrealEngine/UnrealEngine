@@ -209,6 +209,11 @@ const FSlateBrush* FEditorAssetInfoProvider::GetThumbnail(const FAssetData& InAs
 
 bool FEditorAssetInfoProvider::GetAssetData(const FObjectNode& InObjectNode, FAssetData& OutAsset) const
 {
+	if (FCString::Strncmp(InObjectNode.GetObjectName(), TEXT("Default__"), 9) == 0)
+	{
+		// Exclude the Class Default Objects.
+		return false;
+	}
 	FSoftObjectPath SoftObjectPath(InObjectNode.GetObjectPath());
 	OutAsset = AssetRegistryModule.Get().GetAssetByObjectPath(SoftObjectPath, false, false);
 	TSharedPtr<FObjectNode> ClassNode = InObjectNode.GetClass();
