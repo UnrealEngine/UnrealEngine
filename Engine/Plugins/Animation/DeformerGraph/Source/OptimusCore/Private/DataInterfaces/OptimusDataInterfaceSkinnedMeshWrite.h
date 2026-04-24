@@ -54,6 +54,9 @@ public:
 	UE_API UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	bool GetRequiresReadback() const override { return true; }
 	bool GetRequiresPostSubmitCall() const override { return true; }
+	// This DI can be bound to several kernels writing different pins. PostSubmit needs the per-kernel
+	// breakdown so MarkDeformed only tags buffers that the submitted kernel actually wrote.
+	bool GetRequiresPerKernelInputOutputMasks() const override { return true; }
 	//~ End UComputeDataInterface Interface
 
 	//~ Begin IOptimusOutputBufferWriter Interface
@@ -83,8 +86,11 @@ public:
 
 	uint64 OutputMask = 0;
 
+	TMap<int32, FInputOutputMask> PerKernelMasks;
+
 	//~ Begin UComputeDataProvider Interface
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
+	void InitializePerKernelInputOutputMasks(TMap<int32, FInputOutputMask>&& InPerKernelMasks) override;
 	//~ End UComputeDataProvider Interface
 
 	//~ Begin IOptimusDeformerInstanceAccessor Interface
@@ -119,6 +125,7 @@ public:
 	FSceneInterface* SceneInterface = nullptr;
 	FPrimitiveComponentId ComponentId;
 	uint64 OutputMask = 0;
+	TMap<int32, UComputeDataProvider::FInputOutputMask> PerKernelMasks;
 	FName ExecutionGroup;
 
 #if WITH_EDITORONLY_DATA
