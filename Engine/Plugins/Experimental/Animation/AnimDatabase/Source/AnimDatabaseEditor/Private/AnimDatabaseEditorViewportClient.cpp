@@ -10,6 +10,8 @@
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
 
+#include "DrawDebugLibrary.h"
+
 namespace UE::AnimDatabase::Editor
 {
 	FViewportClient::FViewportClient(const TWeakPtr<FPreviewScene> InPreviewScene, const TSharedRef<SEditorViewport>& InViewport, const TWeakPtr<FAssetEditorToolkit> InAssetEditorToolkit, const FEditorModeID ModeID)
@@ -43,6 +45,19 @@ namespace UE::AnimDatabase::Editor
 		WarningMessage = InWarningMessage;
 	}
 
+	const TSharedPtr<FDebugDrawerCanvasBuffer>& FViewportClient::GetOrMakeDebugDrawBuffer()
+	{
+		if (DebugDrawBuffer)
+		{
+			return DebugDrawBuffer;
+		}
+		else
+		{
+			DebugDrawBuffer = MakeShared<FDebugDrawerCanvasBuffer>();
+			return DebugDrawBuffer;
+		}
+	}
+
 	void FViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 	{
 		FEditorViewportClient::Draw(InViewport, Canvas);
@@ -53,6 +68,11 @@ namespace UE::AnimDatabase::Editor
 			FCanvasTextItem TextItem(FVector2D(50, 50), WarningMessage, Font, FLinearColor::Yellow);
 			TextItem.EnableShadow(FLinearColor::Black);
 			Canvas->DrawItem(TextItem);
+		}
+
+		if (DebugDrawBuffer)
+		{
+			DebugDrawBuffer->Flush(Canvas);
 		}
 	}
 

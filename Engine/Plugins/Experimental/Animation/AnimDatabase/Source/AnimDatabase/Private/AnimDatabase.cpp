@@ -2547,10 +2547,12 @@ void UAnimDatabaseDebugDraw::InitializeDrawDebug_Implementation(const UAnimDatab
 
 void UAnimDatabaseDebugDraw::DrawDebug_Implementation(
 	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
 	const FAnimDatabasePoseState& InPoseState,
 	const UAnimDatabase* InDatabase,
 	const FAnimDatabaseFrameRanges& InFrameRanges,
 	const FTransform& RangeViewportTransform,
+	const int32 CharacterIdx,
 	const int32 SequenceIdx,
 	const float SequenceTime,
 	const int32 RangeStart,
@@ -7270,43 +7272,7 @@ void UAnimDatabaseFunction_ProcessContacts::Run_Implementation(UAnimDatabase* In
 				InFrameRanges,
 				RightFootSpeedBoneName);
 			});
-	}
 
-	UE::Tasks::TTask<FAnimDatabaseFrameAttribute> LeftContactCurve, RightContactCurve;
-
-	if (bAddContactCurves || bAddAnimNotifies || bAddSyncMarkers)
-	{
-		LeftContactCurve = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, InDatabase, InFrameRanges]() {
-
-			return UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactCurve(
-				InDatabase,
-				InFrameRanges,
-				LeftContactBoneName,
-				HeightThreshold,
-				VelocityThreshold,
-				bFilterContactCurves,
-				MajorityVoteFilterWidth,
-				bSmoothContactCurves,
-				SmoothingAmount);
-			});
-
-		RightContactCurve = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, InDatabase, InFrameRanges]() {
-
-			return UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactCurve(
-				InDatabase,
-				InFrameRanges,
-				RightContactBoneName,
-				HeightThreshold,
-				VelocityThreshold,
-				bFilterContactCurves,
-				MajorityVoteFilterWidth,
-				bSmoothContactCurves,
-				SmoothingAmount);
-			});
-	}
-
-	if (bAddFootSpeedCurves)
-	{
 		UAnimDatabaseLibrary::DatabaseAddCurvesFromArrayViews(
 			InDatabase,
 			{ LeftFootSpeedCurveName, RightFootSpeedCurveName },
@@ -7316,8 +7282,51 @@ void UAnimDatabaseFunction_ProcessContacts::Run_Implementation(UAnimDatabase* In
 			bShouldTransact);
 	}
 
+	UE::Tasks::TTask<FAnimDatabaseFrameRanges> LeftContactRanges, RightContactRanges;
+
+	if (bAddContactCurves || bAddAnimNotifies || bAddSyncMarkers)
+	{
+		LeftContactRanges = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, InDatabase, InFrameRanges]() {
+
+			return UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactRanges(
+				InDatabase,
+				InFrameRanges,
+				LeftContactBoneName,
+				HeightThreshold,
+				VelocityThreshold,
+				bFilterContactCurves,
+				MajorityVoteFilterWidth);
+			});
+
+		RightContactRanges = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, InDatabase, InFrameRanges]() {
+
+			return UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactRanges(
+				InDatabase,
+				InFrameRanges,
+				RightContactBoneName,
+				HeightThreshold,
+				VelocityThreshold,
+				bFilterContactCurves,
+				MajorityVoteFilterWidth);
+			});
+	}
+
 	if (bAddContactCurves)
 	{
+		UE::Tasks::TTask<FAnimDatabaseFrameAttribute> LeftContactCurve = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &LeftContactRanges, InDatabase, InFrameRanges]() {
+
+				const FAnimDatabaseFrameAttribute LeftActive = UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributeFromActiveRanges(LeftContactRanges.GetResult(), InFrameRanges);
+				return bSmoothContactCurves ? UAnimDatabaseFrameAttributeLibrary::FrameAttributeFilterGaussian(LeftActive, SmoothingAmount) : LeftActive;
+
+			});
+
+		UE::Tasks::TTask<FAnimDatabaseFrameAttribute> RightContactCurve = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &RightContactRanges, InDatabase, InFrameRanges]() {
+
+				const FAnimDatabaseFrameAttribute RightActive = UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributeFromActiveRanges(RightContactRanges.GetResult(), InFrameRanges);
+				return bSmoothContactCurves ? UAnimDatabaseFrameAttributeLibrary::FrameAttributeFilterGaussian(RightActive, SmoothingAmount) : RightActive;
+
+			});
+
 		UAnimDatabaseLibrary::DatabaseAddCurvesFromArrayViews(
 			InDatabase,
 			{ LeftContactCurveName, RightContactCurveName },
@@ -7329,11 +7338,15 @@ void UAnimDatabaseFunction_ProcessContacts::Run_Implementation(UAnimDatabase* In
 
 	if (bAddAnimNotifies || bAddSyncMarkers)
 	{
-		const FAnimDatabaseFrames LeftNotifyFrames = UAnimDatabaseFramesLibrary::FramesBefore(InDatabase, UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(UAnimDatabaseFrameAttributeLibrary::FrameAttributeBoolToFrameRanges(
-			UAnimDatabaseFrameAttributeLibrary::FrameAttributeLessThanFloat(LeftContactCurve.GetResult(), EventThreshold))), FMath::RoundToInt(InDatabase->GetFrameRate().AsDecimal() * EventOffset), EAnimDatabaseFrameShiftBehavior::Clamp);
+		FAnimDatabaseFrames LeftNotifyFrames = UAnimDatabaseFramesLibrary::FramesBefore(InDatabase, UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(LeftContactRanges.GetResult()), 
+			FMath::RoundToInt(InDatabase->GetFrameRate().AsDecimal() * EventOffset), EAnimDatabaseFrameShiftBehavior::Clamp);
 
-		const FAnimDatabaseFrames RightNotifyFrames = UAnimDatabaseFramesLibrary::FramesBefore(InDatabase, UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(UAnimDatabaseFrameAttributeLibrary::FrameAttributeBoolToFrameRanges(
-			UAnimDatabaseFrameAttributeLibrary::FrameAttributeLessThanFloat(RightContactCurve.GetResult(), EventThreshold))), FMath::RoundToInt(InDatabase->GetFrameRate().AsDecimal() * EventOffset), EAnimDatabaseFrameShiftBehavior::Clamp);
+		FAnimDatabaseFrames RightNotifyFrames = UAnimDatabaseFramesLibrary::FramesBefore(InDatabase, UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(RightContactRanges.GetResult()), 
+			FMath::RoundToInt(InDatabase->GetFrameRate().AsDecimal() * EventOffset), EAnimDatabaseFrameShiftBehavior::Clamp);
+
+		const FAnimDatabaseFrames FrameRangeStartFrames = UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(InFrameRanges);
+		LeftNotifyFrames = UAnimDatabaseFramesLibrary::FramesDifference(LeftNotifyFrames, FrameRangeStartFrames);
+		RightNotifyFrames = UAnimDatabaseFramesLibrary::FramesDifference(RightNotifyFrames, FrameRangeStartFrames);
 
 		if (bAddAnimNotifies)
 		{
@@ -7590,10 +7603,12 @@ void UAnimDatabaseDebugDraw_ContactCurves::InitializeDrawDebug_Implementation(co
 
 void UAnimDatabaseDebugDraw_ContactCurves::DrawDebug_Implementation(
 	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
 	const FAnimDatabasePoseState& InPoseState,
 	const UAnimDatabase* InDatabase,
 	const FAnimDatabaseFrameRanges& InFrameRanges,
 	const FTransform& RangeViewportTransform,
+	const int32 CharacterIdx,
 	const int32 SequenceIdx,
 	const float SequenceTime,
 	const int32 RangeStart,
@@ -7655,10 +7670,12 @@ void UAnimDatabaseDebugDraw_Multi::InitializeDrawDebug_Implementation(const UAni
 
 void UAnimDatabaseDebugDraw_Multi::DrawDebug_Implementation(
 	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
 	const FAnimDatabasePoseState& InPoseState,
 	const UAnimDatabase* InDatabase,
 	const FAnimDatabaseFrameRanges& InFrameRanges,
 	const FTransform& RangeViewportTransform,
+	const int32 CharacterIdx,
 	const int32 SequenceIdx,
 	const float SequenceTime,
 	const int32 RangeStart,
@@ -7671,10 +7688,12 @@ void UAnimDatabaseDebugDraw_Multi::DrawDebug_Implementation(
 		{
 			DrawerObject->DrawDebug(
 				Drawer,
+				CanvasDrawer,
 				InPoseState,
 				InDatabase, 
 				InFrameRanges,
 				RangeViewportTransform,
+				CharacterIdx,
 				SequenceIdx,
 				SequenceTime,
 				RangeStart,
@@ -7686,10 +7705,12 @@ void UAnimDatabaseDebugDraw_Multi::DrawDebug_Implementation(
 
 void UAnimDatabaseDebugDraw_RootOrientation::DrawDebug_Implementation(
 	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
 	const FAnimDatabasePoseState& InPoseState,
 	const UAnimDatabase* InDatabase,
 	const FAnimDatabaseFrameRanges& InFrameRanges,
 	const FTransform& RangeViewportTransform,
+	const int32 CharacterIdx,
 	const int32 SequenceIdx,
 	const float SequenceTime,
 	const int32 RangeStart,
@@ -7708,10 +7729,12 @@ void UAnimDatabaseDebugDraw_RootOrientation::DrawDebug_Implementation(
 
 void UAnimDatabaseDebugDraw_MovementDirection::DrawDebug_Implementation(
 	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
 	const FAnimDatabasePoseState& InPoseState,
 	const UAnimDatabase* InDatabase,
 	const FAnimDatabaseFrameRanges& InFrameRanges,
 	const FTransform& RangeViewportTransform,
+	const int32 CharacterIdx,
 	const int32 SequenceIdx,
 	const float SequenceTime,
 	const int32 RangeStart,
@@ -7764,10 +7787,12 @@ void UAnimDatabaseDebugDraw_MovementDirection::DrawDebug_Implementation(
 
 void UAnimDatabaseDebugDraw_BoneTransform::DrawDebug_Implementation(
 	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
 	const FAnimDatabasePoseState& InPoseState,
 	const UAnimDatabase* InDatabase,
 	const FAnimDatabaseFrameRanges& InFrameRanges,
 	const FTransform& RangeViewportTransform,
+	const int32 CharacterIdx,
 	const int32 SequenceIdx,
 	const float SequenceTime,
 	const int32 RangeStart,
@@ -7788,10 +7813,12 @@ void UAnimDatabaseDebugDraw_BoneTransform::DrawDebug_Implementation(
 
 void UAnimDatabaseDebugDraw_BoneAttachment::DrawDebug_Implementation(
 	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
 	const FAnimDatabasePoseState& InPoseState,
 	const UAnimDatabase* InDatabase,
 	const FAnimDatabaseFrameRanges& InFrameRanges,
 	const FTransform& RangeViewportTransform,
+	const int32 CharacterIdx,
 	const int32 SequenceIdx,
 	const float SequenceTime,
 	const int32 RangeStart,
@@ -7834,10 +7861,12 @@ void UAnimDatabaseDebugDraw_RootVelocity::InitializeDrawDebug_Implementation(con
 
 void UAnimDatabaseDebugDraw_RootVelocity::DrawDebug_Implementation(
 	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
 	const FAnimDatabasePoseState& InPoseState,
 	const UAnimDatabase* InDatabase,
 	const FAnimDatabaseFrameRanges& InFrameRanges,
 	const FTransform& RangeViewportTransform,
+	const int32 CharacterIdx,
 	const int32 SequenceIdx,
 	const float SequenceTime,
 	const int32 RangeStart,
@@ -7922,10 +7951,12 @@ void UAnimDatabaseDebugDraw_ChairOnAttach::InitializeDrawDebug_Implementation(co
 
 void UAnimDatabaseDebugDraw_ChairOnAttach::DrawDebug_Implementation(
 	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
 	const FAnimDatabasePoseState& InPoseState,
 	const UAnimDatabase* InDatabase,
 	const FAnimDatabaseFrameRanges& InFrameRanges,
 	const FTransform& RangeViewportTransform,
+	const int32 CharacterIdx,
 	const int32 SequenceIdx,
 	const float SequenceTime,
 	const int32 RangeStart,

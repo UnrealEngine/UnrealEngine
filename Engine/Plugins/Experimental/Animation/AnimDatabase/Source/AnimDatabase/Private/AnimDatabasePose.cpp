@@ -2123,7 +2123,8 @@ namespace UE::AnimDatabase
 			const Learning::FIndexSet BoneRotationIndices,
 			const Learning::FIndexSet BoneScaleIndices,
 			const float RootWeight,
-			const float BoneBaseWeightMultiplier)
+			const float BoneBaseWeightMultiplier,
+			const float AttributeWeight)
 		{
 			Learning::Array::Set(OutPoseVectorWeights, 1.0f);
 			Learning::Array::Set(OutPoseVectorWeights.Slice(0, 12), RootWeight);
@@ -2279,6 +2280,9 @@ namespace UE::AnimDatabase
 			{
 				Learning::Array::Set(OutPoseVectorWeights.Slice(BoneAngularVelocityOffset + BoneIdx * 3, 3), BoneRotationWeights[BoneIdx]);
 			}
+
+			const int32 AttributeOffset = 12 + BoneLocationNum * 3 + BoneRotationNum * 6 + BoneScaleNum * 3 + BoneLocationNum * 3 + BoneRotationNum * 3 + BoneScaleNum * 3;
+			Learning::Array::Set(OutPoseVectorWeights.Slice(AttributeOffset, OutPoseVectorWeights.Num() - AttributeOffset), AttributeWeight);
 		}
 
 		void MakeLooped(
@@ -4191,6 +4195,77 @@ EAnimDatabaseAttributeType UAnimDatabasePoseStateLibrary::PoseStateAttributeType
 	if (!(AttributeIndex >= 0 && AttributeIndex < PoseState.CurrPoseData->GetAttributeNum())) { return EAnimDatabaseAttributeType::Null; }
 
 	return PoseState.CurrPoseData->AttributeData.GetAttributeType(AttributeIndex);
+}
+
+FString UAnimDatabasePoseStateLibrary::PoseStateAttributeString(const FAnimDatabasePoseState& PoseState, const int32 AttributeIndex)
+{
+	if (!PoseState.CurrPoseData) { return FString(); }
+	if (PoseState.CurrPoseData->IsEmpty()) { return FString(); }
+	if (!(AttributeIndex >= 0 && AttributeIndex < PoseState.CurrPoseData->GetAttributeNum())) { return FString(); }
+
+	bool bEventTimeKnown = false;
+	float EventTimeUntilEvent = 0.0f;
+
+	switch (PoseState.CurrPoseData->AttributeData.GetAttributeType(AttributeIndex))
+	{
+	case EAnimDatabaseAttributeType::Null: return TEXT("Null");
+	case EAnimDatabaseAttributeType::Bool: return PoseState.CurrPoseData->AttributeData.GetBool(PoseState.PoseIdx, AttributeIndex) ? TEXT("true") : TEXT("false");
+	case EAnimDatabaseAttributeType::Float: return FString::Printf(TEXT("% 0.2f"), PoseState.CurrPoseData->AttributeData.GetFloat(PoseState.PoseIdx, AttributeIndex));
+	case EAnimDatabaseAttributeType::Location: return FString::Printf(TEXT("X=% 0.2f Y=% 0.2f Z=% 0.2f"), 
+		PoseState.CurrPoseData->AttributeData.GetLocation(PoseState.PoseIdx, AttributeIndex).X,
+		PoseState.CurrPoseData->AttributeData.GetLocation(PoseState.PoseIdx, AttributeIndex).Y,
+		PoseState.CurrPoseData->AttributeData.GetLocation(PoseState.PoseIdx, AttributeIndex).Z);
+
+	case EAnimDatabaseAttributeType::Rotation: return FString::Printf(TEXT("Yaw=% 0.2f Pitch=% 0.2f Roll=% 0.2f"),
+		PoseState.CurrPoseData->AttributeData.GetRotation(PoseState.PoseIdx, AttributeIndex).Rotator().Yaw,
+		PoseState.CurrPoseData->AttributeData.GetRotation(PoseState.PoseIdx, AttributeIndex).Rotator().Pitch,
+		PoseState.CurrPoseData->AttributeData.GetRotation(PoseState.PoseIdx, AttributeIndex).Rotator().Roll);
+
+	case EAnimDatabaseAttributeType::Scale: return FString::Printf(TEXT("X=% 0.2f Y=% 0.2f Z=% 0.2f"),
+		PoseState.CurrPoseData->AttributeData.GetScale(PoseState.PoseIdx, AttributeIndex).X,
+		PoseState.CurrPoseData->AttributeData.GetScale(PoseState.PoseIdx, AttributeIndex).Y,
+		PoseState.CurrPoseData->AttributeData.GetScale(PoseState.PoseIdx, AttributeIndex).Z);
+
+	case EAnimDatabaseAttributeType::LinearVelocity: return FString::Printf(TEXT("X=% 0.2f Y=% 0.2f Z=% 0.2f"),
+		PoseState.CurrPoseData->AttributeData.GetLinearVelocity(PoseState.PoseIdx, AttributeIndex).X,
+		PoseState.CurrPoseData->AttributeData.GetLinearVelocity(PoseState.PoseIdx, AttributeIndex).Y,
+		PoseState.CurrPoseData->AttributeData.GetLinearVelocity(PoseState.PoseIdx, AttributeIndex).Z);
+
+	case EAnimDatabaseAttributeType::AngularVelocity: return FString::Printf(TEXT("X=% 0.2f Y=% 0.2f Z=% 0.2f"),
+		FMath::RadiansToDegrees(PoseState.CurrPoseData->AttributeData.GetAngularVelocity(PoseState.PoseIdx, AttributeIndex).X),
+		FMath::RadiansToDegrees(PoseState.CurrPoseData->AttributeData.GetAngularVelocity(PoseState.PoseIdx, AttributeIndex).Y),
+		FMath::RadiansToDegrees(PoseState.CurrPoseData->AttributeData.GetAngularVelocity(PoseState.PoseIdx, AttributeIndex).Z));
+
+	case EAnimDatabaseAttributeType::ScalarVelocity: return FString::Printf(TEXT("X=% 0.2f Y=% 0.2f Z=% 0.2f"),
+		PoseState.CurrPoseData->AttributeData.GetScalarVelocity(PoseState.PoseIdx, AttributeIndex).X,
+		PoseState.CurrPoseData->AttributeData.GetScalarVelocity(PoseState.PoseIdx, AttributeIndex).Y,
+		PoseState.CurrPoseData->AttributeData.GetScalarVelocity(PoseState.PoseIdx, AttributeIndex).Z);
+
+	case EAnimDatabaseAttributeType::Direction: return FString::Printf(TEXT("X=% 0.2f Y=% 0.2f Z=% 0.2f"),
+		PoseState.CurrPoseData->AttributeData.GetDirection(PoseState.PoseIdx, AttributeIndex).X,
+		PoseState.CurrPoseData->AttributeData.GetDirection(PoseState.PoseIdx, AttributeIndex).Y,
+		PoseState.CurrPoseData->AttributeData.GetDirection(PoseState.PoseIdx, AttributeIndex).Z);
+
+	case EAnimDatabaseAttributeType::Transform: return FString::Printf(TEXT("LocX=% 0.2f LocY=% 0.2f LocZ=% 0.2f  Yaw=% 0.2f Pitch=% 0.2f Roll=% 0.2f  ScaleX=% 0.2f ScaleY=% 0.2f ScaleZ=% 0.2f"),
+		PoseState.CurrPoseData->AttributeData.GetTransform(PoseState.PoseIdx, AttributeIndex).GetLocation().X,
+		PoseState.CurrPoseData->AttributeData.GetTransform(PoseState.PoseIdx, AttributeIndex).GetLocation().Y,
+		PoseState.CurrPoseData->AttributeData.GetTransform(PoseState.PoseIdx, AttributeIndex).GetLocation().Z,
+		PoseState.CurrPoseData->AttributeData.GetTransform(PoseState.PoseIdx, AttributeIndex).GetRotation().Rotator().Yaw,
+		PoseState.CurrPoseData->AttributeData.GetTransform(PoseState.PoseIdx, AttributeIndex).GetRotation().Rotator().Pitch,
+		PoseState.CurrPoseData->AttributeData.GetTransform(PoseState.PoseIdx, AttributeIndex).GetRotation().Rotator().Roll,
+		PoseState.CurrPoseData->AttributeData.GetTransform(PoseState.PoseIdx, AttributeIndex).GetScale3D().X,
+		PoseState.CurrPoseData->AttributeData.GetTransform(PoseState.PoseIdx, AttributeIndex).GetScale3D().Y,
+		PoseState.CurrPoseData->AttributeData.GetTransform(PoseState.PoseIdx, AttributeIndex).GetScale3D().Z);
+
+	case EAnimDatabaseAttributeType::Event:
+	{
+		PoseState.CurrPoseData->AttributeData.GetEvent(bEventTimeKnown, EventTimeUntilEvent, PoseState.PoseIdx, AttributeIndex);
+		return bEventTimeKnown ? FString::Printf(TEXT("TimeUntilEvent=% 0.2f"), EventTimeUntilEvent) : TEXT("TimeUntilEventUnknown");
+	}
+
+	case EAnimDatabaseAttributeType::Angle: return FString::Printf(TEXT("% 0.2f"), FMath::RadiansToDegrees(PoseState.CurrPoseData->AttributeData.GetAngle(PoseState.PoseIdx, AttributeIndex)));
+	default: checkNoEntry(); return FString();
+	};
 }
 
 bool UAnimDatabasePoseStateLibrary::PoseStateBoolAttribute(const FAnimDatabasePoseState& PoseState, const int32 AttributeIndex)

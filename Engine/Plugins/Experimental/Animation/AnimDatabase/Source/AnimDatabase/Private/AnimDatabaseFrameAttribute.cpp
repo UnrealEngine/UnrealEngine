@@ -10256,21 +10256,19 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeCo
 	return ContactActive;
 }
 
-FAnimDatabaseFrames UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactFrames(
+FAnimDatabaseFrameRanges UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactRanges(
 	const UAnimDatabase* Database,
 	const FAnimDatabaseFrameRanges& FrameRanges,
 	const FName BoneName,
 	const float HeightThreshold,
 	const float VelocityThreshold,
 	const bool bFilterCurve,
-	const int32 MajorityVoteFilterWidth,
-	const float FrameOffset,
-	const bool bIgnoreFirstFrame)
+	const int32 MajorityVoteFilterWidth)
 {
 	if (!Database)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeContactFrames: Database is nullptr.");
-		return FAnimDatabaseFrames();
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeContactRanges: Database is nullptr.");
+		return FAnimDatabaseFrameRanges();
 	}
 
 	FAnimDatabaseFrameAttribute Location, Velocity;
@@ -10282,7 +10280,28 @@ FAnimDatabaseFrames UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactFra
 
 	if (bFilterCurve) { ContactActive = FrameAttributeFilterMajorityVote(ContactActive, MajorityVoteFilterWidth); }
 
-	FAnimDatabaseFrames ContactFrames = UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(FrameAttributeBoolToFrameRanges(ContactActive));
+	return FrameAttributeBoolToFrameRanges(ContactActive);
+}
+
+FAnimDatabaseFrames UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactFrames(
+	const UAnimDatabase* Database,
+	const FAnimDatabaseFrameRanges& FrameRanges,
+	const FName BoneName,
+	const float HeightThreshold,
+	const float VelocityThreshold,
+	const bool bFilterCurve,
+	const int32 MajorityVoteFilterWidth,
+	const float FrameOffset,
+	const bool bIgnoreFirstFrame)
+{
+	FAnimDatabaseFrames ContactFrames = UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(FrameAttributeContactRanges(
+		Database,
+		FrameRanges,
+		BoneName,
+		HeightThreshold,
+		VelocityThreshold,
+		bFilterCurve,
+		MajorityVoteFilterWidth));
 
 	if (bIgnoreFirstFrame)
 	{

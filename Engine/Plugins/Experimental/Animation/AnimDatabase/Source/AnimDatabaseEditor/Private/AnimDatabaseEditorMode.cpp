@@ -855,10 +855,12 @@ namespace UE::AnimDatabase::Editor
 
 					ToolKit->Database->Query->DebugDrawer->DrawDebug(
 						FDebugDrawer::MakeDebugDrawer(PDI),
+						FDebugDrawer::MakeDebugDrawer(static_cast<FViewportClient*>(Viewport->GetClient())->GetOrMakeDebugDrawBuffer()),
 						PoseState,
 						ToolKit->Database,
 						UAnimDatabaseFrameRangesLibrary::FrameRangesRangeAtIndex(ToolKit->Database->Query->QueryRanges, ActiveRanges[CharacterIdx]),
 						RangeViewportTransform,
+						CharacterIdx,
 						CharacterSequenceIndices[CharacterIdx],
 						CharacterRangeTimes[CharacterIdx],
 						CharacterRangeStarts[CharacterIdx],

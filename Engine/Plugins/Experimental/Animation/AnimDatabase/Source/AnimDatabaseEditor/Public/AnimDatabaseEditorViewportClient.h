@@ -8,6 +8,7 @@
 
 class FAssetEditorToolkit;
 class SEditorViewport;
+struct FDebugDrawerCanvasBuffer;
 
 namespace UE::AnimDatabase::Editor
 {
@@ -41,6 +42,9 @@ namespace UE::AnimDatabase::Editor
 		/** Sets the current warning message */
 		UE_API void SetWarningMessage(const FText& InWarningMessage);
 
+		/** Gets or makes a new DebugDrawCanvasBuffer for this viewport and returns a shared pointer to it */
+		UE_API const TSharedPtr<FDebugDrawerCanvasBuffer>& GetOrMakeDebugDrawBuffer();
+
 	private:
 
 		/** Preview scene we are viewing */
@@ -51,6 +55,9 @@ namespace UE::AnimDatabase::Editor
 
 		/** Optional warning message to display in viewport */
 		FText WarningMessage;
+
+		/** Buffer for debug draw commands */
+		TSharedPtr<FDebugDrawerCanvasBuffer> DebugDrawBuffer;
 	};
 }
 
