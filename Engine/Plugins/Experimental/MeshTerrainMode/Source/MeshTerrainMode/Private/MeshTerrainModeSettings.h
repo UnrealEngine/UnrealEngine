@@ -357,6 +357,12 @@ public:
 	*/
 	UPROPERTY(Config, EditAnywhere, Category = "Mesh Terrain Mode|Mesh Element Selection Mode")
 	FLinearColor GeometrySoftSelectedColor = FLinearColor(0.063f, 0.161f, 0.71f, .5f); // default blue
+	
+	/**
+	 * Saved size for the Submode Tool Panel
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Mesh Terrain Mode|UI Customization")
+	FVector2f SubmodeToolPanelSize = FVector2f::ZeroVector;
 
 	/**
 	 * Saved position for the viewport Tool Details panel

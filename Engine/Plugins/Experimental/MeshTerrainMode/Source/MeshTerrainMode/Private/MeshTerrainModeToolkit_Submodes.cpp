@@ -29,6 +29,9 @@ void FMeshTerrainModeToolkit::MakeSubmodePaletteOverlayWidget()
 {
 	using namespace UE::MeshTerrain;
 	
+	UMeshTerrainModeCustomizationSettings* UISettings = GetMutableDefault<UMeshTerrainModeCustomizationSettings>();
+	FVector2f SavedWidth = UISettings->SubmodeToolPanelSize;
+	
 	const FSlateBrush* OverlayBrush = FMeshTerrainModeStyle::Get()->GetBrush("MeshTerrainMode.TransparentBackgroundBrush");
 	static const FSlateFontInfo TitleFont = FCoreStyle::GetDefaultFontStyle("Bold", 12);
 	
@@ -38,27 +41,32 @@ void FMeshTerrainModeToolkit::MakeSubmodePaletteOverlayWidget()
 		.InitialAlignmentOffset(FVector2f(16.0f, 16.0f))
 		.Cursor(EMouseCursor::Default)
 		.Draggable(false)
+		.Resizable(ToolWidgets::EResizeEdges::Right)
+		.WidthOverride(SavedWidth.X > 0.f ? SavedWidth.X : TOptional<float>())
+		.MinimumBoxWidth(104.f)
+		.MaximumBoxWidth(200.f)
+		.OnUserResized_Lambda([this]()
+			{
+				// Clamp the width override to the maximum width of the content to keep
+				// our overlay resize handles affixed to the bounds of the content.
+				UMeshTerrainModeCustomizationSettings* UISettings = GetMutableDefault<UMeshTerrainModeCustomizationSettings>();
+				UISettings->SubmodeToolPanelSize.X = SubmodePaletteOverlay->GetWidthOverride().Get(0.f);
+				UISettings->SubmodeToolPanelSize.Y = 0.f;
+				UISettings->SaveConfig();
+			})
 		.Visibility(EVisibility::SelfHitTestInvisible)
 		.Content()
 		[
-			SNew(SSplitter)
-			.PhysicalSplitterHandleSize(2.0f)
-			+SSplitter::Slot()
-			.Resizable(true)
-			.MinSize(104.f)
+			SNew(SBorder)
+			.BorderImage(OverlayBrush)
+			.Padding(0.f)
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Top)
 			[
-				SNew(SBorder)
-				.BorderImage(OverlayBrush)
-				.Padding(0.f)
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Top)
-				[
-					SAssignNew(SubmodePalette, SSubmodePalette)
-					.ToolPanelFont(FMeshTerrainModeStyle::Get()->GetFontStyle("ToolPanel.Font"))
-				]
+				SAssignNew(SubmodePalette, SSubmodePalette)
+				.Width(200.f)
+				.ToolPanelFont(FMeshTerrainModeStyle::Get()->GetFontStyle("ToolPanel.Font"))
 			]
-			+SSplitter::Slot()
-			.Value(0.f)
 		];
 
 	// Initialize the widget
@@ -94,6 +102,9 @@ void FMeshTerrainModeToolkit::MakeSubmodeToolPanelOverlayWidget()
 {
 	using namespace UE::MeshTerrain;
 	
+	UMeshTerrainModeCustomizationSettings* UISettings = GetMutableDefault<UMeshTerrainModeCustomizationSettings>();
+	FVector2f SavedWidth = UISettings->SubmodeToolPanelSize;
+	
 	static const FSlateFontInfo TitleFont = FCoreStyle::GetDefaultFontStyle("Bold", 12);
 	
 	SAssignNew(SubmodeToolPanelOverlay, UE::ToolWidgets::SDraggableBoxOverlay)
@@ -102,29 +113,28 @@ void FMeshTerrainModeToolkit::MakeSubmodeToolPanelOverlayWidget()
 		.InitialAlignmentOffset(FVector2f(16.0f, 16.0f))
 		.Cursor(EMouseCursor::Default)
 		.Draggable(false)
+		.Resizable(ToolWidgets::EResizeEdges::Right)
+		.WidthOverride(SavedWidth.X > 0.f ? SavedWidth.X : TOptional<float>())
+		.MinimumBoxWidth(48.f)
+		.MaximumBoxWidth(140.f)
+		.OnUserResized_Lambda([this]()
+			{
+				UMeshTerrainModeCustomizationSettings* UISettings = GetMutableDefault<UMeshTerrainModeCustomizationSettings>();
+				UISettings->SubmodeToolPanelSize.X = SubmodeToolPanelOverlay->GetWidthOverride().Get(0.f);
+				UISettings->SubmodeToolPanelSize.Y = 0.f;
+				UISettings->SaveConfig();
+			})
 		.Visibility(EVisibility::SelfHitTestInvisible)
 		.Content()
 		[
-			SNew(SSplitter)
-			.PhysicalSplitterHandleSize(2.0f)
-			+SSplitter::Slot()
-			.Resizable(true)
-			.MinSize(48.f)
+			SNew(SBorder)
+			.BorderImage(FAppStyle::Get().GetBrush("ProjectBrowser.ProjectTile.DropShadow"))
+			.Padding(FMargin(0.0f, 0.0f, 0.0f, 4.0f))
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Top)
 			[
-				SNew(SBorder)
-				.BorderImage(FAppStyle::Get().GetBrush("ProjectBrowser.ProjectTile.DropShadow"))
-				.Padding(FMargin(0.0f, 0.0f, 0.0f, 4.0f))
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Top)
-				[
-					SAssignNew(SubmodeToolPanel, SSubmodeToolPanel)
-					.Font(FMeshTerrainModeStyle::Get()->GetFontStyle("ToolPanel.Font"))
-				]
-			]
-			+SSplitter::Slot()
-			.Value(0.f)
-			[
-				SNullWidget::NullWidget
+				SAssignNew(SubmodeToolPanel, SSubmodeToolPanel)
+				.Font(FMeshTerrainModeStyle::Get()->GetFontStyle("ToolPanel.Font"))
 			]
 		];
 
