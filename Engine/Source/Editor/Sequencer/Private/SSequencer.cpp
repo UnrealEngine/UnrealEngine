@@ -174,17 +174,6 @@
 
 #define LOCTEXT_NAMESPACE "Sequencer"
 
-namespace UE::Sequencer::Private
-{
-	static const TCHAR* const EnableSimpleViewCVarName = TEXT("Sequencer.SimpleView.Enabled");
-	static TAutoConsoleVariable<bool> CVarSequencerSimpleViewEnabled(
-		EnableSimpleViewCVarName,
-		false,
-		TEXT("When true, enables the Sequencer simple view for Sequencer. When false, Sequencer simple view is always disabled.\n")
-		TEXT("0: Disabled (default), 1: Enabled"),
-		ECVF_Default);
-}
-
 FSequencerOutlinerColumnVisibility::FSequencerOutlinerColumnVisibility(TSharedPtr<UE::Sequencer::IOutlinerColumn> InColumn)
 	: Column(InColumn)
 	, bIsColumnVisible(InColumn->IsColumnVisibleByDefault())
@@ -460,18 +449,6 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 				}
 			});
 	}
-
-	if (IConsoleVariable* const EnableSimpleViewCVar = IConsoleManager::Get().FindConsoleVariable(Private::EnableSimpleViewCVarName))
-	{
-		EnableSimpleViewCVarDelegateHandle = EnableSimpleViewCVar->OnChangedDelegate().AddLambda([this](IConsoleVariable* const InConsoleVariable)
-			{
-				// Return to full Sequencer view when the cvar is disabled
-				if (!Private::CVarSequencerSimpleViewEnabled.GetValueOnAnyThread() && IsSimpleView())
-				{
-					EnableSimpleView(false);
-				}
-			});
-	}
 }
 
 void SSequencer::RebuildMainContent()
@@ -682,11 +659,6 @@ TSharedRef<SWidget> SSequencer::ConstructToolBar()
 			.AutoWidth()
 			[
 				SNew(SHorizontalBox)
-				.Visibility_Lambda([]()
-					{
-						return UE::Sequencer::Private::CVarSequencerSimpleViewEnabled.GetValueOnAnyThread()
-							? EVisibility::Visible : EVisibility::Collapsed;
-					})
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.Padding(0, 0, 3, 0)
@@ -2698,14 +2670,6 @@ SSequencer::~SSequencer()
 {
 	using namespace UE::Sequencer;
 
-	if (EnableSimpleViewCVarDelegateHandle.IsValid())
-	{
-		if (IConsoleVariable* const EnableSimpleViewCVar = IConsoleManager::Get().FindConsoleVariable(Private::EnableSimpleViewCVarName))
-		{
-			EnableSimpleViewCVar->OnChangedDelegate().Remove(EnableSimpleViewCVarDelegateHandle);
-		}
-	}
-
 	if (SimpleViewTimeline.IsValid())
 	{
 		SimpleViewTimeline->Shutdown();
@@ -4604,9 +4568,7 @@ void SSequencer::EnableSimpleView(const bool bInEnable)
 {
 	if (SimpleViewTimeline.IsValid())
 	{
-		const bool bEnableSimpleView = UE::Sequencer::Private::CVarSequencerSimpleViewEnabled.GetValueOnAnyThread()
-			? bInEnable : false;
-		SimpleViewTimeline->EnableSimpleView(bEnableSimpleView);
+		SimpleViewTimeline->EnableSimpleView(bInEnable);
 
 		RebuildMainContent();
 	}

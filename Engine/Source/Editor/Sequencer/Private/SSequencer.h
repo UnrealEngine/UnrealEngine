@@ -919,7 +919,4 @@ private:
 
 	/** Toolable timeline used for the Sequencer simple view */
 	TSharedPtr<UE::Sequencer::SimpleView::FSimpleViewTimeline> SimpleViewTimeline;
-
-	/** Handle to callback to toggle simple view off when CVarSequencerSimpleViewEnabled is disabled */
-	FDelegateHandle EnableSimpleViewCVarDelegateHandle;
 };
