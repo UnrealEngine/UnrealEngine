@@ -264,6 +264,9 @@ private:
 
 	void UpdateTimelinedataFromAnimations();
 
+	/** Recompute NumFrames from TimeRange and broadcast OnTimeRangeUpdated. */
+	void BroadcastTimeRangeUpdated();
+
 #if WITH_EDITOR
 	/** Called when any UObject property changes - filters for animation changes on our editor content */
 	void OnEditorContentPropertyChanged(UObject* Object, struct FPropertyChangedEvent& Event);
