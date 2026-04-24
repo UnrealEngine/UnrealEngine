@@ -29,6 +29,7 @@ const TArray<FTransformGizmoPreset>& FTransformGizmoPreset::GetBuiltInPresets()
 			DefaultPreset.bPersistHandleSelection = false;
 			DefaultPreset.bSequentialIndirectAxesButtons = false;
 			DefaultPreset.bAdditiveIndirectAxes = false;
+			DefaultPreset.bScreenSpaceIndirectOrthographicManipulation = true;
 			DefaultPreset.RotateMode = EAxisRotateMode::ScreenArc;
 			DefaultPreset.ScaleType = EGizmoTransformScaleType::PercentageBased;
 		}
@@ -44,6 +45,7 @@ const TArray<FTransformGizmoPreset>& FTransformGizmoPreset::GetBuiltInPresets()
 			ClassicPreset.bPersistHandleSelection = false;
 			ClassicPreset.bSequentialIndirectAxesButtons = false;
 			ClassicPreset.bAdditiveIndirectAxes = false;
+			ClassicPreset.bScreenSpaceIndirectOrthographicManipulation = true;
 			ClassicPreset.RotateMode = EAxisRotateMode::Pull;
 			ClassicPreset.ScaleType = EGizmoTransformScaleType::PercentageBased;
 		}
@@ -59,6 +61,7 @@ const TArray<FTransformGizmoPreset>& FTransformGizmoPreset::GetBuiltInPresets()
 			MayaPreset.bPersistHandleSelection = true;
 			MayaPreset.bSequentialIndirectAxesButtons = true;
 			MayaPreset.bAdditiveIndirectAxes = false;
+			MayaPreset.bScreenSpaceIndirectOrthographicManipulation = false;
 			MayaPreset.RotateMode = EAxisRotateMode::ScreenArc;
 			MayaPreset.ScaleType = EGizmoTransformScaleType::PercentageBased;
 		}
@@ -87,6 +90,7 @@ namespace UE::Editor::InteractiveToolsFramework
 			&& GetPersistHandleSelection() == InPreset.bPersistHandleSelection
 			&& GetSequentialIndirectAxesButtons() == InPreset.bSequentialIndirectAxesButtons
 			&& GetAdditiveIndirectAxes() == InPreset.bAdditiveIndirectAxes
+			&& GetScreenSpaceIndirectOrthographicManipulation() == InPreset.bScreenSpaceIndirectOrthographicManipulation
 			&& GetRotateMode() == InPreset.RotateMode
 			&& GetScaleType() == InPreset.ScaleType;
 	}
@@ -113,6 +117,7 @@ namespace UE::Editor::InteractiveToolsFramework
 		AddBoolComparison(LOCTEXT("ComparePersistHandle", "Persist Handle Selection"), GetPersistHandleSelection(), InPreset.bPersistHandleSelection);
 		AddBoolComparison(LOCTEXT("CompareSequentialAxes", "Sequential Indirect Axes"), GetSequentialIndirectAxesButtons(), InPreset.bSequentialIndirectAxesButtons);
 		AddBoolComparison(LOCTEXT("CompareAdditiveAxes", "Additive Indirect Axes"), GetAdditiveIndirectAxes(), InPreset.bAdditiveIndirectAxes);
+		AddBoolComparison(LOCTEXT("CompareScreenSpaceOrtho", "Screen Space Indirect Orthographic Manipulation"), GetScreenSpaceIndirectOrthographicManipulation(), InPreset.bScreenSpaceIndirectOrthographicManipulation);
 
 		{
 			auto RotateModeToText = [](const EAxisRotateMode::Type InMode) -> FText
@@ -179,6 +184,7 @@ namespace UE::Editor::InteractiveToolsFramework
 		SetPersistHandleSelection(InPreset.bPersistHandleSelection);
 		SetSequentialIndirectAxesButtons(InPreset.bSequentialIndirectAxesButtons);
 		SetAdditiveIndirectAxes(InPreset.bAdditiveIndirectAxes);
+		SetScreenSpaceIndirectOrthographicManipulation(InPreset.bScreenSpaceIndirectOrthographicManipulation);
 		SetRotateMode(InPreset.RotateMode);
 		SetScaleType(InPreset.ScaleType);
 	}
@@ -235,6 +241,20 @@ namespace UE::Editor::InteractiveToolsFramework
 	{
 		UTransformGizmoEditorSettings* Settings = GetMutableDefault<UTransformGizmoEditorSettings>();
 		Settings->GizmosParameters.bAdditiveIndirectAxes = bInValue;
+
+		BroadcastPropertyChanged<UTransformGizmoEditorSettings>(Settings, "GizmosParameters");
+	}
+
+	bool FTransformGizmoPresetAccessor::GetScreenSpaceIndirectOrthographicManipulation() const
+	{
+		const UTransformGizmoEditorSettings* Settings = GetDefault<UTransformGizmoEditorSettings>();
+		return Settings->GizmosParameters.bScreenSpaceIndirectOrthographicManipulation;
+	}
+
+	void FTransformGizmoPresetAccessor::SetScreenSpaceIndirectOrthographicManipulation(bool bInValue) const
+	{
+		UTransformGizmoEditorSettings* Settings = GetMutableDefault<UTransformGizmoEditorSettings>();
+		Settings->GizmosParameters.bScreenSpaceIndirectOrthographicManipulation = bInValue;
 
 		BroadcastPropertyChanged<UTransformGizmoEditorSettings>(Settings, "GizmosParameters");
 	}

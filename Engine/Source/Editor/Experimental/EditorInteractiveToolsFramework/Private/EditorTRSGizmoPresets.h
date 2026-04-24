@@ -65,6 +65,10 @@ struct FTransformGizmoPreset
 	UPROPERTY()
 	bool bAdditiveIndirectAxes = false;
 
+	/** Indicates whether screen-space indirect manipulation is enabled in orthographic views. */
+	UPROPERTY()
+	bool bScreenSpaceIndirectOrthographicManipulation = true;
+
 	/** The mode to use for rotation (e.g. ScreenArc, Pull). */
 	UPROPERTY()
 	TEnumAsByte<EAxisRotateMode::Type> RotateMode = EAxisRotateMode::ScreenArc;
@@ -156,6 +160,12 @@ namespace UE::Editor::InteractiveToolsFramework
 
 		/** Sets the value of bAdditiveIndirectAxes. */
 		void SetAdditiveIndirectAxes(bool bInValue) const;
+
+		/** Returns the current value of bScreenSpaceIndirectOrthographicManipulation. */
+		bool GetScreenSpaceIndirectOrthographicManipulation() const;
+
+		/** Sets the value of bScreenSpaceIndirectOrthographicManipulation. */
+		void SetScreenSpaceIndirectOrthographicManipulation(bool bInValue) const;
 
 		/** Returns the current RotateMode. */
 		EAxisRotateMode::Type GetRotateMode() const;
