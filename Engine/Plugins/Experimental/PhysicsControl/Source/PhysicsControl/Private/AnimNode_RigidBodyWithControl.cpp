@@ -22,6 +22,7 @@
 #include "Physics/ImmediatePhysics/ImmediatePhysicsSimulation.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsStats.h"
 #include "Chaos/PBDJointConstraints.h"
+#include "Chaos/Collision/CollisionContext.h"
 #include "PhysicsField/PhysicsFieldComponent.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
@@ -826,6 +827,12 @@ void FAnimNode_RigidBodyWithControl::EvaluateSkeletalControl_AnyThread(FComponen
 				SolverSettings.ProjectionIterations,
 				SolverSettings.bUseManifolds);
 
+			Chaos::FCollisionDetectorSettings CollisionDetectorSettings = Simulation->GetCollisionDetectorSettings();
+			CollisionDetectorSettings.BoundsVelocityInflation = BoundsVelocityMultiplier;
+			CollisionDetectorSettings.MaxVelocityBoundsExpansion = MaxVelocityBoundsExpansion;
+			CollisionDetectorSettings.bAllowCCD = bAllowCCD;
+			Simulation->SetCollisionDetectorSettings(CollisionDetectorSettings);
+
 			if (!bUseDeferredSimulationTask)
 			{
 				RunPhysicsSimulation(DeltaSeconds, SimSpaceGravity);
@@ -1089,6 +1096,8 @@ void FAnimNode_RigidBodyWithControl::InitPhysics(const UAnimInstance* InAnimInst
 					ImmediatePhysics::MakeActorSetup(ActorType, BodyInstance, BodyInstance->GetUnrealWorldTransform()));
 				if (ActorHandle)
 				{
+					ActorHandle->SetCCDEnabled(BodySetup->DefaultInstance.bUseCCD);
+
 					ActorHandle->InitWorldTransform(BodyInstance->GetUnrealWorldTransform());
 
 					const float InvMass = (float) ActorHandle->GetInverseMass();

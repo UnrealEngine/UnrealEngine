@@ -229,7 +229,7 @@ void UAnimGraphNode_RigidBodyWithControl::CustomizeDetails(IDetailLayoutBuilder&
 
 	// World Collision Enable checkbox and collision type flags.
 	{
-		IDetailCategoryBuilder& Category = DetailBuilder.EditCategory("Settings");
+		IDetailCategoryBuilder& Category = DetailBuilder.EditCategory("CollisionSettings");
 
 		TSharedPtr<IPropertyHandle> NodeHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UAnimGraphNode_RigidBodyWithControl, Node), UAnimGraphNode_RigidBodyWithControl::StaticClass());
 
@@ -314,6 +314,19 @@ void UAnimGraphNode_RigidBodyWithControl::CustomizeDetails(IDetailLayoutBuilder&
 			}
 		}
 	}
+
+	uint32 SortOrder = 0;
+	DetailBuilder.EditCategory("Debug Visualization").SetSortOrder(SortOrder++);
+	DetailBuilder.EditCategory("Functions").SetSortOrder(SortOrder++);
+	DetailBuilder.EditCategory("Settings").SetSortOrder(SortOrder++);
+	DetailBuilder.EditCategory("CollisionSettings").SetSortOrder(SortOrder++);
+	DetailBuilder.EditCategory("Tag").SetSortOrder(SortOrder++);
+	DetailBuilder.EditCategory("ControlSetup").SetSortOrder(SortOrder++);
+	DetailBuilder.EditCategory("Controls").SetSortOrder(SortOrder++);
+	DetailBuilder.EditCategory("PhysicsAssetConditioning").SetSortOrder(SortOrder++);
+	DetailBuilder.EditCategory("Performance").SetSortOrder(SortOrder++);
+	DetailBuilder.EditCategory("Alpha").SetSortOrder(SortOrder++);
+	DetailBuilder.EditCategory("Bindings").SetSortOrder(SortOrder++);
 }
 
 void UAnimGraphNode_RigidBodyWithControl::PostChange()

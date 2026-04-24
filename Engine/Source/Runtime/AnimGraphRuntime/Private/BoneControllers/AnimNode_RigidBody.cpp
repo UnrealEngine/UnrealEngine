@@ -10,6 +10,7 @@
 #endif
 
 #include "ChaosDebugDraw/ChaosDDScene.h"
+#include "Chaos/Collision/CollisionContext.h"
 #include "ClothCollisionSource.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/SkeletalMesh.h"
@@ -860,6 +861,11 @@ void FAnimNode_RigidBody::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 				SolverSettings.ProjectionIterations,
 				SolverSettings.bUseManifolds);
 
+			Chaos::FCollisionDetectorSettings CollisionDetectorSettings = PhysicsSimulation->GetCollisionDetectorSettings();
+			CollisionDetectorSettings.BoundsVelocityInflation = BoundsVelocityMultiplier;
+			CollisionDetectorSettings.MaxVelocityBoundsExpansion = MaxVelocityBoundsExpansion;
+			CollisionDetectorSettings.bAllowCCD = bAllowCCD;
+			PhysicsSimulation->SetCollisionDetectorSettings(CollisionDetectorSettings);
 
 			if (!bUseDeferredSimulationTask)
 			{
@@ -1202,6 +1208,8 @@ void FAnimNode_RigidBody::InitPhysics(const UAnimInstance* InAnimInstance)
 				ImmediatePhysics::FActorHandle* NewBodyHandle = PhysicsSimulation->CreateActor(ImmediatePhysics::MakeActorSetup(ActorType, BodyInstance, BodyInstance->GetUnrealWorldTransform()));
 				if (NewBodyHandle)
 				{
+					NewBodyHandle->SetCCDEnabled(BodySetup->DefaultInstance.bUseCCD);
+
 					if (bSimulated)
 					{
 						const double InvMass = NewBodyHandle->GetInverseMass();
