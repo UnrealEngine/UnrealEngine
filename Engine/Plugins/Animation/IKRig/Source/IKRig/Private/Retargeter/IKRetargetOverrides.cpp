@@ -70,16 +70,20 @@ void FRetargetPropertyOverrideNode::AddPropertiesFromStruct(
 	};
 
 	struct FPendingStruct
-	{ 
-		const UScriptStruct* Struct; 
+	{
+		const UScriptStruct* Struct;
 		const uint8* Data;
-		FString Path; 
+		FString Path;
 		TSharedPtr<FRetargetPropertyOverrideNode> ParentNode;
+		// True when this frame (or any ancestor) is an element of a titled array
+		// (e.g. a chain). Suppresses Category sub-nodes so element properties show
+		// flat under the element, matching the "Chains → LeftArm → leaves" shape.
+		bool bInsideTitledArrayElement = false;
 	};
 
 	// recurse through the property tree adding all leaf nodes
 	TArray<FPendingStruct> StructStack;
-	StructStack.Push({ InStruct, InStructData, PathPrefix, SharedThis(this) });
+	StructStack.Push({ InStruct, InStructData, PathPrefix, SharedThis(this), false });
 	while (StructStack.Num() > 0)
 	{
 		FPendingStruct Current = StructStack.Pop();
@@ -107,8 +111,13 @@ void FRetargetPropertyOverrideNode::AddPropertiesFromStruct(
 				{
 					continue;
 				}
-				TargetNode = TargetNode->SubNodes.FindOrAdd(CategoryName, MakeShared<FRetargetPropertyOverrideNode>());
-				TargetNode->NodeName = CategoryName;
+				// Inside a titled array element (e.g. a chain), skip the Category
+				// sub-node so leaf properties attach directly to the element node.
+				if (!Current.bInsideTitledArrayElement)
+				{
+					TargetNode = TargetNode->SubNodes.FindOrAdd(CategoryName, MakeShared<FRetargetPropertyOverrideNode>());
+					TargetNode->NodeName = CategoryName;
+				}
 			}
 
 			FString FullPath = Current.Path.IsEmpty() ? Prop->GetName() : Current.Path + TEXT("->") + Prop->GetName();
@@ -119,24 +128,70 @@ void FRetargetPropertyOverrideNode::AddPropertiesFromStruct(
 				FScriptArrayHelper ArrayHelper(ArrayProp, ArrayProp->ContainerPtrToValuePtr<void>(Current.Data));
 				if (ArrayHelper.Num() > 0)
 				{
-					FName ArrayName = FName(*Prop->GetName());
-					TSharedPtr<FRetargetPropertyOverrideNode> ArraySubMenu = TargetNode->SubNodes.FindOrAdd(ArrayName, MakeShared<FRetargetPropertyOverrideNode>());
-					ArraySubMenu->NodeName = ArrayName;
-
 					FProperty* InnerProp = ArrayProp->Inner;
 					FStructProperty* InnerStructProp = CastField<FStructProperty>(InnerProp);
 
+					// Resolve meta=(TitleProperty="Name") on the array UPROPERTY so each element
+					// is labeled with its identifier (e.g. TargetChainName) instead of "[i]".
+					// Falls back to "[i]" on any lookup failure, empty value, "None", or duplicate.
+					const FString TitleMeta = ArrayProp->GetMetaData(TEXT("TitleProperty"));
+
+					// When TitleProperty is set, the elements are title-bearing and the array's
+					// own name is redundant structural plumbing — attach element nodes directly
+					// to the parent (category) node. Otherwise insert an intermediate node named
+					// by the array for tree clarity.
+					TSharedPtr<FRetargetPropertyOverrideNode> ArraySubMenu;
+					if (TitleMeta.IsEmpty())
+					{
+						FName ArrayName = FName(*Prop->GetName());
+						ArraySubMenu = TargetNode->SubNodes.FindOrAdd(ArrayName, MakeShared<FRetargetPropertyOverrideNode>());
+						ArraySubMenu->NodeName = ArrayName;
+					}
+					else
+					{
+						ArraySubMenu = TargetNode;
+					}
+
 					for (int32 i = 0; i < ArrayHelper.Num(); ++i)
 					{
-						FString IndexName = FString::Printf(TEXT("[%d]"), i);
 						FString IndexPath = FString::Printf(TEXT("%s[%d]"), *FullPath, i);
-						
+						FString IndexName;
+
+						if (!TitleMeta.IsEmpty() && InnerStructProp)
+						{
+							if (FProperty* TitleProp = FindFProperty<FProperty>(InnerStructProp->Struct, FName(*TitleMeta)))
+							{
+								FString Exported;
+								TitleProp->ExportTextItem_Direct(
+									Exported,
+									TitleProp->ContainerPtrToValuePtr<void>(ArrayHelper.GetRawPtr(i)),
+									nullptr, nullptr, PPF_None);
+								if (!Exported.IsEmpty() && Exported != TEXT("None"))
+								{
+									const FName Candidate(*Exported);
+									if (!ArraySubMenu->SubNodes.Contains(Candidate))
+									{
+										IndexName = Exported;
+									}
+								}
+							}
+						}
+
+						if (IndexName.IsEmpty())
+						{
+							IndexName = FString::Printf(TEXT("[%d]"), i);
+						}
+
 						TSharedPtr<FRetargetPropertyOverrideNode> IndexNode = ArraySubMenu->SubNodes.FindOrAdd(FName(*IndexName), MakeShared<FRetargetPropertyOverrideNode>());
 						IndexNode->NodeName = FName(*IndexName);
 
 						if (InnerStructProp && !AtomicStructTypes.Contains(InnerStructProp->Struct))
 						{
-							StructStack.Push({ InnerStructProp->Struct, ArrayHelper.GetRawPtr(i), IndexPath, IndexNode });
+							// Mark the element frame as being inside a titled array so that
+							// Category sub-nodes are suppressed for the element's children.
+							// When pushing from a non-titled array, propagate the parent frame's flag.
+							const bool bElementInsideTitledArray = !TitleMeta.IsEmpty() || Current.bInsideTitledArrayElement;
+							StructStack.Push({ InnerStructProp->Struct, ArrayHelper.GetRawPtr(i), IndexPath, IndexNode, bElementInsideTitledArray });
 						}
 						else
 						{
@@ -158,8 +213,9 @@ void FRetargetPropertyOverrideNode::AddPropertiesFromStruct(
 				FName StructName = FName(*Prop->GetName());
 				TSharedPtr<FRetargetPropertyOverrideNode> NewSubNode = TargetNode->SubNodes.FindOrAdd(StructName, MakeShared<FRetargetPropertyOverrideNode>());
 				NewSubNode->NodeName = StructName;
-				
-				StructStack.Push({ StructProp->Struct, StructProp->ContainerPtrToValuePtr<uint8>(Current.Data), FullPath, NewSubNode });
+
+				// Propagate the titled-array-element flag into nested struct walks.
+				StructStack.Push({ StructProp->Struct, StructProp->ContainerPtrToValuePtr<uint8>(Current.Data), FullPath, NewSubNode, Current.bInsideTitledArrayElement });
 			}
 			// CASE 3: LEAF PROPERTIES
 			else

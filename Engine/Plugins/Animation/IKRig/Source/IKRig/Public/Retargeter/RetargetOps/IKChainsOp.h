@@ -152,7 +152,7 @@ struct FIKRetargetIKChainsOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(ReinitializeOnEdit, TitleProperty="TargetChainName"))
 	TArray<FRetargetIKChainSettings> ChainsToRetarget;
 	
 	// Draw final IK goal locations. 

@@ -100,7 +100,7 @@ struct FIKRetargetAlignPoleVectorOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IK Rig Asset", meta=(ReinitializeOnEdit))
 	TObjectPtr<const UIKRigDefinition> IKRigAsset = nullptr;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chains")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chains", meta=(TitleProperty="TargetChainName"))
 	TArray<FRetargetPoleVectorSettings> ChainsToAlign;
 
 	/** Range 0 to 1. Default 1. Blends the effect of the entire op. */
@@ -155,7 +155,6 @@ struct FIKRetargetAlignPoleVectorOp : public FIKRetargetOpBase
 	UE_API virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
 	UE_API virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
 	UE_API virtual uint8* GetChainSettingsMemory(const FName InChainName) override;
-	UE_API virtual void GetOverrideableProperties(TSharedPtr<FRetargetPropertyOverrideNode>& OutRootNode) const override;
 #endif
 	UPROPERTY()
 	FIKRetargetAlignPoleVectorOpSettings Settings;

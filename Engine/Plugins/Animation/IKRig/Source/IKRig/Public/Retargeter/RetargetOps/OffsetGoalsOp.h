@@ -28,7 +28,7 @@ struct FIKRetargetOffsetGoalsChainSettings
 	FName TargetChainName;
 
 	/** Range 0 to 1. Default 0. Blend the offsets on this chain on/off. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Chain Settings", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	double Alpha = 1.0f;
 	
 	/** Default 0,0,0. Apply a global-space offset to the IK goal position. */
@@ -53,7 +53,7 @@ struct FIKRetargetOffsetGoalsOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(ReinitializeOnEdit, TitleProperty="TargetChainName"))
 	TArray<FIKRetargetOffsetGoalsChainSettings> Chains;
 
 	/** Range 0 to 1. Default 1. Blend all the offsets on/off. */

@@ -239,7 +239,7 @@ struct FIKRetargetFKChainsOpSettings : public FIKRetargetOpSettingsBase
 	TObjectPtr<const UIKRigDefinition> IKRigAsset = nullptr;
 
 	/** The setting for each chain to retarget */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FK Chain Retargeting", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(ReinitializeOnEdit, TitleProperty="TargetChainName"))
 	TArray<FRetargetFKChainSettings> ChainsToRetarget;
 
 	/** Debug draw lines on each chain in the viewport */
