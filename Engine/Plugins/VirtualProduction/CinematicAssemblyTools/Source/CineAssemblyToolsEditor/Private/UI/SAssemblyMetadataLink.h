@@ -38,8 +38,11 @@ public:
 	/** Asset Mode */
 	void Construct(const FArguments& InArgs, UCineAssembly* InAssembly, FGuid InAssetID);
 
-	/** Metadata Mode */
-	void Construct(const FArguments& InArgs, UCineAssembly* InAssembly, const FString& InMetadataKey);
+	/** 
+	 * Metadata Mode. 
+	 * InMetadataKey is a TAttribute to prevent the widget from caching a FString Key that could be renamed. 
+	 */
+	void Construct(const FArguments& InArgs, UCineAssembly* InAssembly, const TAttribute<FString>& InMetadataKey);
 
 private:
 	/** Shared widget construction for Asset and Metadata modes */
@@ -97,8 +100,8 @@ private:
 	/** Asset Mode: the associated asset being linked */
 	FGuid AssociatedAssetID;
 
-	/** Metadata Mode: the metadata field key */
-	FString MetadataKey;
+	/** Metadata Mode: the metadata field key. Stored as a TAttribute so renames made while the widget is alive are reflected on the next read. */
+	TAttribute<FString> MetadataKey;
 
 	/** Whether this widget is in Asset Mode (true) or Metadata Mode (false) */
 	bool bIsAssetMode = false;
