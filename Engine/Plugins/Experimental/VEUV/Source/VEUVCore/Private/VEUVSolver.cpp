@@ -3,6 +3,8 @@
 #include "VEUVSolver.h"
 #include "VEUVCharting.h"
 #include "VEUVGeometry.h"
+#include "VEUVSampling.h"
+#include "VEUVSchedulers.h"
 #include "Async/ParallelFor.h"
 
 struct FResidualMatrix
@@ -167,7 +169,7 @@ void MultiplyLocalResidualsWithGlobalScatter(const VEUV::FSparseResidualArray& A
 	}
 }
 
-static Eigen::VectorXf SolveFromResidualsInPlace(
+static void RegularizeInPlace(
 	const VEUV::FVoxelGrid& Grid,
 	const VEUV::FSolveRegion& Region,
 	const VEUV::FLocalSolveContext& LocalSolve,
@@ -254,19 +256,60 @@ static Eigen::VectorXf SolveFromResidualsInPlace(
 		float DiagNudge = Grid.Config.Solver.DiagonalNudgeAlpha * Set.Hessian.diagonal().mean();
 		Set.Hessian.diagonal().array() += DiagNudge;
 	}
+}
 
+static Eigen::VectorXf SolveFromResidualsInPlace(
+	const VEUV::FVoxelGrid& Grid,
+	const VEUV::FSolveRegion& Region,
+	const VEUV::FLocalSolveContext& LocalSolve,
+	FResidualMatrix& Set,
+	int32 UnknownCount)
+{
+	RegularizeInPlace(Grid, Region, LocalSolve, Set, UnknownCount);
+	
 	// Standard Cholesky
-	// TODO: Could try GD and related later
 	Eigen::LLT<Eigen::MatrixXf> Cholesky;
 	Cholesky.compute(Set.Hessian);
 	return Cholesky.solve(Set.G);
 }
 
-static void ComputeSampleResidual78(
+static Eigen::VectorXf TrainFromResidualsInPlace(
+	const VEUV::FVoxelGrid& Grid,
+	const VEUV::FSolveRegion& Region,
+	const VEUV::FLocalSolveContext& LocalSolve,
+	const TSharedPtr<VEUV::FDebugCapture>& Capture,
+	VEUV::Schedulers::FAdam& Scheduler,
+	FResidualMatrix& Set,
+	int32 UnknownCount)
+{
+	// Solving for R78 is usually fine, it's global state doesn't change too much.
+	// However, while we can "solve" for the R9ab global minimum, simply sweeping to
+	// said minimum is incorrect since the gradient landscape changes drastically
+	// along the sweep. So, we instead do some standard gradient descent to target.
+	
+	// TODO: Regularize in outer once?
+	RegularizeInPlace(Grid, Region, LocalSolve, Set, UnknownCount);
+	
+	// Evaluate gradient
+	Eigen::VectorXf Gradient = Set.Hessian * Region.SolvedUV - Set.G;
+	
+	// Diagnostic
+	if (Capture)
+	{
+		Capture->R9GradNormHistory.Add(Gradient.norm());
+	}
+	
+	// Apply scheduled step
+	Eigen::VectorXf Delta = Scheduler.Step(Gradient, Grid.Config.Solver.GlobalSolveLR);
+	return Region.SolvedUV - Delta;
+}
+
+static float ComputeSampleResidual78(
 	const VEUV::FVoxelGrid& Grid,
 	const VEUV::FSolveRegion& Region,
 	VEUV::FLocalSolveContext& LocalSolve,
-	const VEUV::FVoxelData& Voxel)
+	const VEUV::FVoxelData& Voxel,
+	bool bCaptureError)
 {
 	Eigen::Vector3f VoxelExtent = Voxel.LogicalMax - Voxel.LogicalMin;
 
@@ -408,29 +451,73 @@ static void ComputeSampleResidual78(
 
 	// Sort the control structure for sparse multiplications
 	SortArray(LocalSolve.SparseResiduals);
+	
+	if (bCaptureError)
+	{
+		TArray<float> Errors;
+		Errors.SetNumUninitialized(Voxel.Samples.Num());
+		
+		// Evaluate error on all samples
+		ParallelFor(Voxel.Samples.Num(), [&](int32 i)
+		{
+			Errors[i] = VEUV::FSampling::EvaluateSampleErrorR78(Grid, Region, Voxel, Voxel.Samples[i]);
+		});
+		
+		float ErrorSum = 0.0f;
+		for (float Error : Errors)
+		{
+			ErrorSum += Error;
+		}
+		
+		return ErrorSum;
+	}
+	
+	return 0;
 }
 
-static void ComputeSampleResidual9(
+static float ComputeSampleResidual9(
 	const VEUV::FVoxelGrid& Grid,
 	const VEUV::FSolveRegion& Region,
 	VEUV::FLocalSolveContext& LocalSolve,
-	const VEUV::FVoxelData& Voxel)
+	const VEUV::FVoxelData& Voxel,
+	bool bCaptureError)
 {
 	Eigen::Vector3f VoxelExtent = Voxel.LogicalMax - Voxel.LogicalMin;
+	
+	// For R9 it's imperative that the spatial sample density correlates with area
+	// Adaptive and complex samples are useful for conformity and orthorinality (R78),
+	// but bias R9ab too much. So, just use area sampling.
+	TArray<uint32> AreaSamples;
+	AreaSamples.Reserve(Voxel.Samples.Num());
+	
+	// Filter all area samples
+	for (int32 i = 0; i < Voxel.Samples.Num(); i++)
+	{
+		if (Voxel.Samples[i].Type == VEUV::ESampleType::Area)
+		{
+			AreaSamples.Add(i);
+		}
+	}
 
 	TArray<VEUV::FSparseResidualRowControl> Controls;
-	Controls.SetNumUninitialized(Voxel.Samples.Num());
+	Controls.SetNumUninitialized(AreaSamples.Num());
+	
+	TArray<float> Errors;
+	if (bCaptureError)
+	{
+		Errors.SetNumUninitialized(AreaSamples.Num());
+	}
 	
 	// Preallocate control structures
-	for (int32 i = 0; i < Voxel.Samples.Num(); i++)
+	for (int32 i = 0; i < AreaSamples.Num(); i++)
 	{
 		Controls[i] = AllocateControl(LocalSolve.SparseResiduals, 8, 6);
 	}
 	
-	// Computed per sample
-	ParallelFor(Voxel.Samples.Num(), [&](int32 SampleIndex)
+	// Computed per area sample
+	ParallelFor(AreaSamples.Num(), [&](int32 SampleIndex)
 	{
-		const VEUV::FSampleData& Sample = Voxel.Samples[SampleIndex];
+		const VEUV::FSampleData& Sample = Voxel.Samples[AreaSamples[SampleIndex]];
 			
 		Eigen::Vector3f NormPos = (Sample.Position - Voxel.LogicalMin).cwiseQuotient(VoxelExtent);
 
@@ -456,6 +543,12 @@ static void ComputeSampleResidual9(
 					G_V += UV.y() * J_c;
 				}
 			}
+		}
+		
+		// Optional error data
+		if (bCaptureError)
+		{
+			Errors[SampleIndex] = (G_U.cross(G_V) - Sample.Normal).squaredNorm();
 		}
 
 		// Project onto tangent plane
@@ -536,6 +629,14 @@ static void ComputeSampleResidual9(
 
 	// TODO: Should be able to pre-sort this key indices
 	SortArray(LocalSolve.SparseResiduals);
+	
+	float ErrorSum = 0.0f;
+	for (float Error : Errors)
+	{
+		ErrorSum += Error;
+	}
+	
+	return ErrorSum;
 }
 
 static void CreateCornerMappings(
@@ -613,7 +714,8 @@ static void SolveLLSLocal(
 	VEUV::FVoxelGrid& Grid,
 	VEUV::FSolveRegion& Region,
 	TSet<int32>& SolvedCornerIndices,
-	const VEUV::FVoxelData& Voxel)
+	const VEUV::FVoxelData& Voxel,
+	const TSharedPtr<VEUV::FDebugCapture>& Capture)
 {
 	VEUV::FLocalSolveContext LocalSolve;
 
@@ -647,6 +749,8 @@ static void SolveLLSLocal(
 	
 	// Preallocate with R78 influences and rows
 	LocalSolve.SparseResiduals.Preallocate(NeighbourhoodSamples, 8, 6);
+	
+	float ErrorSum = 0;
 
 	// Gather residuals from the 3x3x3 neighbourhood
 	for (int32 z = -1; z < 2; z++)
@@ -681,11 +785,16 @@ static void SolveLLSLocal(
 				}
 
 				// Append all R78
-				ComputeSampleResidual78(Grid, Region, LocalSolve, Neighbour);
+				ErrorSum += ComputeSampleResidual78(Grid, Region, LocalSolve, Neighbour, Capture.IsValid());
 			}
 		}
 	}
 
+	if (Capture)
+	{
+		Capture->R78ErrorHistory.Add(ErrorSum);
+	}
+	
 	// Anything to solve?
 	if (LocalSolve.LocalCornerCount > 0)
 	{
@@ -736,7 +845,8 @@ static void SetAndSolveSeedVoxel(
 	VEUV::FVoxelGrid& Grid,
 	VEUV::FSolveRegion& Region,
 	TSet<int32>& SolvedCornerIndices,
-	VEUV::FChartTraversalContext& Flood)
+	VEUV::FChartTraversalContext& Flood,
+	const TSharedPtr<VEUV::FDebugCapture>& Capture)
 {
 	int32 Candidate        = 0;
 	int32 CandidateSamples = 0;
@@ -761,14 +871,14 @@ static void SetAndSolveSeedVoxel(
 	SeedCorner(Grid, Region, SolvedCornerIndices, Voxel, 1, 0, 0, Eigen::Vector2f(1, 0));
 
 	// Solve the initial local state (i.e., remaining corners against those seeded corners)
-	SolveLLSLocal(Grid, Region, SolvedCornerIndices, Voxel);
+	SolveLLSLocal(Grid, Region, SolvedCornerIndices, Voxel, Capture);
 
 	// Mark as done
 	Voxel.bVisited = true;
 	Flood.Visited.Add(Candidate);
 }
 
-void VEUV::FSolver::SolveContinuousField78(FVoxelGrid& Grid, FSolveRegion& Region)
+void VEUV::FSolver::SolveContinuousField78(FVoxelGrid& Grid, FSolveRegion& Region, const TSharedPtr<VEUV::FDebugCapture>& Capture)
 {
 	FChartTraversalContext Flood;
 	
@@ -777,7 +887,7 @@ void VEUV::FSolver::SolveContinuousField78(FVoxelGrid& Grid, FSolveRegion& Regio
 
 	// Assign and solve seed voxel
 	TSet<int32> SolvedCornerIndices;
-	SetAndSolveSeedVoxel(Grid, Region, SolvedCornerIndices, Flood);
+	SetAndSolveSeedVoxel(Grid, Region, SolvedCornerIndices, Flood, Capture);
 
 	// Solve on each traversal against its pinned states
 	while (Flood.Visited.Num() + Flood.Skipped.Num() < Grid.Voxels.Num())
@@ -790,7 +900,7 @@ void VEUV::FSolver::SolveContinuousField78(FVoxelGrid& Grid, FSolveRegion& Regio
 
 		// Solve progressive state
 		FVoxelData& ToVoxel = Grid.Voxels[Info.To];
-		SolveLLSLocal(Grid, Region, SolvedCornerIndices, ToVoxel);
+		SolveLLSLocal(Grid, Region, SolvedCornerIndices, ToVoxel, Capture);
 
 		// Mark as visited
 		ToVoxel.bVisited = true;
@@ -798,7 +908,7 @@ void VEUV::FSolver::SolveContinuousField78(FVoxelGrid& Grid, FSolveRegion& Regio
 	}
 }
 
-void VEUV::FSolver::SolveGlobalField9AB(FVoxelGrid& Grid, FSolveRegion& Region)
+void VEUV::FSolver::SolveGlobalField9AB(FVoxelGrid& Grid, FSolveRegion& Region, const TSharedPtr<VEUV::FDebugCapture>& Capture)
 {
 	FLocalSolveContext LocalSolve;
 	LocalSolve.LocalCornerCount = Grid.CornerAllocator;
@@ -814,34 +924,64 @@ void VEUV::FSolver::SolveGlobalField9AB(FVoxelGrid& Grid, FSolveRegion& Region)
 	LocalSolve.SparseResiduals.Preallocate(TotalSamples * 2, 8, 6);
 
 	// Within each voxel, append the R78 residuals
+	// Note that these are invariant to the UV solution for global solves, so we can reuse them
 	for (int32 Idx : Region.VoxelIndices)
 	{
-		ComputeSampleResidual78(Grid, Region, LocalSolve, Grid.Voxels[Idx]);
+		ComputeSampleResidual78(Grid, Region, LocalSolve, Grid.Voxels[Idx], false);
 	}
 
 	// Create sparse and pre-multiply R78
-	FResidualMatrix Matrix = CreateResidualMatrix(LocalSolve.LocalCornerCount);
-	MultiplyLocalResidualsWithGlobalScatter(LocalSolve.SparseResiduals, 0, Matrix);
+	FResidualMatrix M_R78 = CreateResidualMatrix(LocalSolve.LocalCornerCount);
+	MultiplyLocalResidualsWithGlobalScatter(LocalSolve.SparseResiduals, 0, M_R78);
+	
+	// Trace for energy norm
+	float TraceR78 = M_R78.Hessian.trace();
 	
 	// Restore state for progressive solves
 	FSparseResidualArray::FSnapshot Snapshot = LocalSolve.SparseResiduals.Snapshot();
-
+	
+	// Standard scheduler
+	Schedulers::FAdam Scheduler;
+	Scheduler.Init(LocalSolve.LocalCornerCount * 2);
+	
 	for (int32 Iteration = 0; Iteration < Grid.Config.Solver.GlobalIterations; Iteration++)
 	{
 		LocalSolve.SparseResiduals.Restore(Snapshot);
 
 		// Within each voxel, append the R9ab residuals
+		float ErrorSum = 0;
 		for (int32 Idx : Region.VoxelIndices)
 		{
-			ComputeSampleResidual9(Grid, Region, LocalSolve, Grid.Voxels[Idx]);
+			ErrorSum += ComputeSampleResidual9(Grid, Region, LocalSolve, Grid.Voxels[Idx], Capture.IsValid());
+		}
+		
+		// Debug diagnostics
+		if (Capture)
+		{
+			Capture->R9ErrorHistory.Add(ErrorSum);
 		}
 
-		// Restore the R78 matrix, and sparse multiply only the R9ab residuals
-		FResidualMatrix InnerMatrix = Matrix;
-		MultiplyLocalResidualsWithGlobalScatter(LocalSolve.SparseResiduals, Snapshot.ControlsCount, InnerMatrix);
+		// Create and construct separate R9ab hessian
+		FResidualMatrix M_R9ab = CreateResidualMatrix(LocalSolve.LocalCornerCount);
+		MultiplyLocalResidualsWithGlobalScatter(LocalSolve.SparseResiduals, Snapshot.ControlsCount, M_R9ab);
 		
-		// Solve against the local state
-		Region.SolvedUV = SolveFromResidualsInPlace(Grid, Region, LocalSolve, InnerMatrix, LocalSolve.LocalCornerCount);
+		// Safe R9ab trace
+		float TraceR9ab = M_R9ab.Hessian.trace();
+		if (TraceR9ab < FLT_EPSILON)
+		{
+			TraceR9ab = 1;
+		}
+		
+		// R78 and R9ab have no canonical normalization, so, instead regularize the energies
+		float TraceLambda = (TraceR78 / TraceR9ab) * Grid.Config.Solver.GlobalSolveR9abRegAlpha;
+		
+		// Combine both residuals with regularization
+		FResidualMatrix M_Combined;
+		M_Combined.Hessian = M_R78.Hessian + M_R9ab.Hessian * TraceLambda;
+		M_Combined.G       = M_R78.G       + M_R9ab.G       * TraceLambda;
+		
+		// Train against the local state
+		Region.SolvedUV = TrainFromResidualsInPlace(Grid, Region, LocalSolve, Capture, Scheduler, M_Combined, LocalSolve.LocalCornerCount);
 	}
 }
 

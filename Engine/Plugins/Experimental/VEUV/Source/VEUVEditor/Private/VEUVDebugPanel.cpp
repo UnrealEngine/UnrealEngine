@@ -3,6 +3,7 @@
 #include "VEUVDebugPanel.h"
 #include "Async/Async.h"
 #include "DrawDebugHelpers.h"
+#include "PropertyEditorModule.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SButton.h"
@@ -28,8 +29,7 @@ namespace
 		float Phase = FMath::Max(UVPhase(UV.X * 20), UVPhase(UV.Y * 20));
 		FLinearColor Base(UV.X, UV.Y, 0.0f, 1.0f);
 		FLinearColor Grid(0.75f, 0.75f, 0.75f, 1.0f);
-		FLinearColor Result = FMath::Lerp(Base, Grid, Phase);
-		return Result.ToFColor(true);
+		return FMath::Lerp(Base, Grid, Phase).ToFColor(true);
 	}
 
 	uint32 MurmurMix(uint32 Hash)
@@ -48,172 +48,112 @@ namespace
 		{
 			return FColor::Black;
 		}
-	
 		uint32 Hash = MurmurMix(static_cast<uint32>(Index) + 1);
-		
 		return FColor(
 			static_cast<uint8>((Hash >> 0) & 0xFF),
 			static_cast<uint8>((Hash >> 8) & 0xFF),
 			static_cast<uint8>((Hash >> 16) & 0xFF),
-			255
-		);
+			255);
 	}
 }
 
-void SVEUVViewport::Construct(const FArguments&)
+void SVEUVCanvas::Construct(const FArguments&)
 {
 	SetClipping(EWidgetClipping::ClipToBounds);
 }
 
-void SVEUVViewport::BuildMesh(TSharedPtr<VEUV::FDebugCapture> InCapture, EVEUVVisualizationMode Mode)
+void SVEUVCanvas::Clear()
 {
-	Capture = InCapture;
-	const VEUV::FResult& Result = Capture->Result;
-
-	// Build per-vertex colors
-	TArray<FColor> VertexColors;
-	VertexColors.SetNumZeroed(Result.VertexUVs.Num());
-
-	if (Mode == EVEUVVisualizationMode::Charts)
-	{
-		bool bHasSelection = (LastHit.ChartIndex != INDEX_NONE);
-
-		for (int32 i = 0; i < Result.OutputMesh.Faces.Num(); i++)
-		{
-			const FIntVector& Face = Result.OutputMesh.Faces[i];
-			int32 ChartIdx = Result.FaceChartIndices.IsValidIndex(i) ? Result.FaceChartIndices[i] : INDEX_NONE;
-			FColor Color = ChartToColor(ChartIdx);
-
-			if (bHasSelection && ChartIdx != LastHit.ChartIndex)
-			{
-				Color.R = Color.R / 4;
-				Color.G = Color.G / 4;
-				Color.B = Color.B / 4;
-			}
-
-			VertexColors[Face.X] = Color;
-			VertexColors[Face.Y] = Color;
-			VertexColors[Face.Z] = Color;
-		}
-	}
-	else
-	{
-		// Just visualize the UVs
-		for (int32 i = 0; i < Result.VertexUVs.Num(); i++)
-		{
-			VertexColors[i] = UVToColor(Result.VertexUVs[i]);
-		}
-	}
-
-	// Build vertex buffer
-	Vertices.SetNumUninitialized(Result.VertexUVs.Num());
-	for (int32 i = 0; i < Result.VertexUVs.Num(); i++)
-	{
-		Vertices[i] = { Result.VertexUVs[i], VertexColors[i] };
-	}
-
-	// Build index buffer
-	Indices.SetNumUninitialized(Result.OutputMesh.Faces.Num() * 3);
-	for (int32 i = 0; i < Result.OutputMesh.Faces.Num(); i++)
-	{
-		const FIntVector& Face = Result.OutputMesh.Faces[i];
-		Indices[i * 3 + 0] = static_cast<uint32>(Face.X);
-		Indices[i * 3 + 1] = static_cast<uint32>(Face.Y);
-		Indices[i * 3 + 2] = static_cast<uint32>(Face.Z);
-	}
+	ClearContent();
+	bUniformZoom = true;
+	bFlipY = false;
+	ViewOffset = FVector2f(0.0f, 0.0f);
+	ViewZoom = FVector2f(1.0f, 1.0f);
 }
 
-void SVEUVViewport::ClearMeshData()
+FVector2f SVEUVCanvas::GetScale(const FGeometry& Geometry) const
 {
-	Vertices.Reset();
-	Indices.Reset();
-	Capture.Reset();
+	if (bUniformZoom)
+	{
+		float S = FMath::Max(1.0f, FMath::Min(static_cast<float>(Geometry.GetLocalSize().X), static_cast<float>(Geometry.GetLocalSize().Y)));
+		return FVector2f(S, S);
+	}
+	return FVector2f(
+		FMath::Max(1.0f, static_cast<float>(Geometry.GetLocalSize().X)),
+		FMath::Max(1.0f, static_cast<float>(Geometry.GetLocalSize().Y)));
 }
 
-void SVEUVViewport::FitToContent()
+FVector2f SVEUVCanvas::ScreenToNormalized(const FGeometry& Geometry, FVector2f ScreenPos) const
+{
+	FVector2f Local = FVector2f(Geometry.AbsoluteToLocal(FVector2D(ScreenPos.X, ScreenPos.Y)));
+	return Local / GetScale(Geometry);
+}
+
+FVector2f SVEUVCanvas::ScreenToDataUV(const FGeometry& Geometry, FVector2f ScreenPos) const
+{
+	FVector2f Norm = ScreenToNormalized(Geometry, ScreenPos);
+	FVector2f UV = (Norm - ViewOffset) / ViewZoom;
+	if (bFlipY)
+	{
+		UV.Y = -UV.Y;
+	}
+	return UV;
+}
+
+void SVEUVCanvas::FitToContent()
 {
 	ViewOffset = FVector2f(0.0f, 0.0f);
-	ViewZoom = 1.0f;
+	ViewZoom = FVector2f(1.0f, 1.0f);
 
-	if (Vertices.IsEmpty())
+	if (!HasContent())
 	{
 		return;
 	}
 
-	FVector2f UVMin(0.0f, 0.0f);
-	FVector2f UVMax(1.0f, 1.0f);
-
-	for (const FMeshVertex& V : Vertices)
-	{
-		UVMin.X = FMath::Min(UVMin.X, V.UV.X);
-		UVMin.Y = FMath::Min(UVMin.Y, V.UV.Y);
-		UVMax.X = FMath::Max(UVMax.X, V.UV.X);
-		UVMax.Y = FMath::Max(UVMax.Y, V.UV.Y);
-	}
-
-	FVector2f UVExtent = UVMax - UVMin;
-	if (UVExtent.X < FLT_EPSILON || UVExtent.Y < FLT_EPSILON)
+	FBox2f Bounds = GetContentBounds();
+	FVector2f Extent = Bounds.Max - Bounds.Min;
+	if (Extent.X < FLT_EPSILON || Extent.Y < FLT_EPSILON)
 	{
 		return;
 	}
 
 	FVector2f LocalSize(GetCachedGeometry().GetLocalSize().X, GetCachedGeometry().GetLocalSize().Y);
-	float Scale = FMath::Max(1.0f, FMath::Min(LocalSize.X, LocalSize.Y));
-	float NormWidth = LocalSize.X / Scale;
-	float NormHeight = LocalSize.Y / Scale;
+	FVector2f Scale = GetScale(GetCachedGeometry());
+	float NormWidth = LocalSize.X / Scale.X;
+	float NormHeight = LocalSize.Y / Scale.Y;
 
 	constexpr float Margin = 0.05f;
 	float AvailableWidth = NormWidth - Margin * 2.0f;
 	float AvailableHeight = NormHeight - Margin * 2.0f;
 
-	ViewZoom = FMath::Max(0.01f, FMath::Min(AvailableWidth / UVExtent.X, AvailableHeight / UVExtent.Y));
-	ViewOffset.X = Margin - UVMin.X * ViewZoom;
-	ViewOffset.Y = Margin - UVMin.Y * ViewZoom;
-}
-
-bool SVEUVViewport::HitTest(const FGeometry& Geometry, FVector2f ScreenPos, FVEUVHitResult& OutHit) const
-{
-	if (!Capture.IsValid() || Indices.IsEmpty())
+	if (bUniformZoom)
 	{
-		return false;
+		float Zoom = FMath::Max(1e-6f, FMath::Min(AvailableWidth / Extent.X, AvailableHeight / Extent.Y));
+		ViewZoom = FVector2f(Zoom, Zoom);
+	}
+	else
+	{
+		ViewZoom.X = FMath::Max(1e-6f, AvailableWidth / Extent.X);
+		ViewZoom.Y = FMath::Max(1e-6f, AvailableHeight / Extent.Y);
 	}
 
-	float Scale = FMath::Max(1.0f, FMath::Min(Geometry.GetLocalSize().X, Geometry.GetLocalSize().Y));
-	FVector2f Local = FVector2f(Geometry.AbsoluteToLocal(FVector2D(ScreenPos.X, ScreenPos.Y)));
-	FVector2f Norm = Local / Scale;
-	FVector2f UV = (Norm - ViewOffset) / ViewZoom;
-
-	OutHit.UV = UV;
-
-	const TArray<FIntVector>& Faces = Capture->Result.OutputMesh.Faces;
-	const TArray<FVector2f>& UVs = Capture->Result.VertexUVs;
-
-	for (int32 i = 0; i < Faces.Num(); i++)
+	ViewOffset.X = Margin - Bounds.Min.X * ViewZoom.X;
+	if (bFlipY)
 	{
-		const FIntVector& Face = Faces[i];
-
-		FVector Bary = FMath::GetBaryCentric2D(
-			FVector2D(UV),
-			FVector2D(UVs[Face.X]),
-			FVector2D(UVs[Face.Y]),
-			FVector2D(UVs[Face.Z])
-		);
-
-		if (Bary.X >= 0.0f && Bary.Y >= 0.0f && Bary.Z >= 0.0f)
-		{
-			OutHit.FaceIndex = i;
-			OutHit.ChartIndex = Capture->Result.FaceChartIndices.IsValidIndex(i) ? Capture->Result.FaceChartIndices[i] : INDEX_NONE;
-			return true;
-		}
+		ViewOffset.Y = Margin + Bounds.Max.Y * ViewZoom.Y;
+	}
+	else
+	{
+		ViewOffset.Y = Margin - Bounds.Min.Y * ViewZoom.Y;
 	}
 
-	return false;
+	OnViewChanged.ExecuteIfBound();
 }
 
-int32 SVEUVViewport::DrawGrid(
+int32 SVEUVCanvas::DrawGrid(
 	FSlateWindowElementList& OutDrawElements,
 	int32 LayerId,
-	float Scale,
+	FVector2f Scale,
 	FVector2f Origin,
 	FVector2f AbsOrigin,
 	FVector2f ViewportSize) const
@@ -223,27 +163,34 @@ int32 SVEUVViewport::DrawGrid(
 		FSlateDrawElement::MakeLines(
 			OutDrawElements, LayerId, FPaintGeometry(),
 			{ FVector2D(A), FVector2D(B) }, 
-			ESlateDrawEffect::None, Color, true, Thickness
-		);
+			ESlateDrawEffect::None, Color, true, Thickness);
 	};
 	
-	// Bounds min
-	FVector2f ViewMin;
-	ViewMin.X = ((AbsOrigin.X - Origin.X) / Scale - ViewOffset.X) / ViewZoom;
-	ViewMin.Y = ((AbsOrigin.Y - Origin.Y) / Scale - ViewOffset.Y) / ViewZoom;
-	
-	// Bounds max
-	FVector2f ViewMax;
-	ViewMax.X = ((AbsOrigin.X + ViewportSize.X - Origin.X) / Scale - ViewOffset.X) / ViewZoom;
-	ViewMax.Y = ((AbsOrigin.Y + ViewportSize.Y - Origin.Y) / Scale - ViewOffset.Y) / ViewZoom;
+	// Compute visible data-space bounds
+	FVector2f ViewMin, ViewMax;
+	ViewMin.X = ((AbsOrigin.X - Origin.X) / Scale.X - ViewOffset.X) / ViewZoom.X;
+	ViewMax.X = ((AbsOrigin.X + ViewportSize.X - Origin.X) / Scale.X - ViewOffset.X) / ViewZoom.X;
+
+	if (bFlipY)
+	{
+		ViewMin.Y = -((AbsOrigin.Y + ViewportSize.Y - Origin.Y) / Scale.Y - ViewOffset.Y) / ViewZoom.Y;
+		ViewMax.Y = -((AbsOrigin.Y - Origin.Y) / Scale.Y - ViewOffset.Y) / ViewZoom.Y;
+	}
+	else
+	{
+		ViewMin.Y = ((AbsOrigin.Y - Origin.Y) / Scale.Y - ViewOffset.Y) / ViewZoom.Y;
+		ViewMax.Y = ((AbsOrigin.Y + ViewportSize.Y - Origin.Y) / Scale.Y - ViewOffset.Y) / ViewZoom.Y;
+	}
 
 	float Extent = FMath::Max(ViewMax.X - ViewMin.X, ViewMax.Y - ViewMin.Y);
-	
-	// Standard pacing
+	if (Extent < FLT_EPSILON)
+	{
+		return LayerId;
+	}
+
 	float StepPacing = Extent / 16.0f;
 	float GridStep = FMath::Pow(10.0f, FMath::FloorToFloat(FMath::LogX(10.0f, StepPacing)));
 	
-	// Entirely arbitrary "niceness"
 	if (StepPacing / GridStep > 5.0f)
 	{
 		GridStep *= 5.0f;
@@ -254,157 +201,380 @@ int32 SVEUVViewport::DrawGrid(
 	}
 
 	FLinearColor GridColor(0.15f, 0.15f, 0.15f, 1.0f);
-	FLinearColor UnitBoxColor(0.4f, 0.4f, 0.4f, 1.0f);
 	FLinearColor XAxisColor = FLinearColor::Red;
 	FLinearColor YAxisColor = FLinearColor::Green;
 
-	// Horizontal grid lines
+	// Tick label formatting
+	int32 TickDecimals = FMath::Max(0, FMath::CeilToInt32(-FMath::LogX(10.0f, GridStep)));
+	auto FormatTick = [TickDecimals](float Value) -> FString
+	{
+		ANSICHAR Buf[64];
+		FCStringAnsi::Snprintf(Buf, sizeof(Buf), "%.*f", TickDecimals, Value);
+		return FString(Buf);
+	};
+	FSlateFontInfo TickFont = FCoreStyle::Get().GetFontStyle("SmallFont");
+	TickFont.Size = 11;
+
+	// Vertical grid lines + X tick labels
 	for (float X = FMath::FloorToFloat(ViewMin.X / GridStep) * GridStep; X <= ViewMax.X; X += GridStep)
 	{
 		DrawLine(UVToScreen(FVector2f(X, ViewMin.Y), Scale, Origin), UVToScreen(FVector2f(X, ViewMax.Y), Scale, Origin), GridColor);
+
+		FVector2f TickPos = UVToScreen(FVector2f(X, 0), Scale, Origin);
+		FString XLabel = FormatTick(X);
+		float CharY = TickPos.Y + 4.0f;
+		for (int32 CharIdx = 0; CharIdx < XLabel.Len(); CharIdx++)
+		{
+			FSlateDrawElement::MakeText(
+				OutDrawElements, LayerId,
+				FPaintGeometry(FVector2D(TickPos.X - 4, CharY), FVector2D(14, 14), 1.0f),
+				XLabel.Mid(CharIdx, 1), TickFont, ESlateDrawEffect::None, GridColor);
+			CharY += 12.0f;
+		}
 	}
 
-	// Vertical grid lines
+	// Horizontal grid lines + Y tick labels
 	for (float Y = FMath::FloorToFloat(ViewMin.Y / GridStep) * GridStep; Y <= ViewMax.Y; Y += GridStep)
 	{
 		DrawLine(UVToScreen(FVector2f(ViewMin.X, Y), Scale, Origin), UVToScreen(FVector2f(ViewMax.X, Y), Scale, Origin), GridColor);
+
+		FVector2f TickPos = UVToScreen(FVector2f(0, Y), Scale, Origin);
+		FString YLabel = FormatTick(Y);
+		float LabelWidth = YLabel.Len() * 7.0f;
+		FSlateDrawElement::MakeText(
+			OutDrawElements, LayerId,
+			FPaintGeometry(FVector2D(TickPos.X - LabelWidth - 4.0f, TickPos.Y - 7.0f), FVector2D(LabelWidth + 4.0f, 14), 1.0f),
+			YLabel, TickFont, ESlateDrawEffect::None, GridColor);
 	}
 
-	// UV 0-1 corners
-	FVector2f C00 = UVToScreen(FVector2f(0, 0), Scale, Origin);
-	FVector2f C10 = UVToScreen(FVector2f(1, 0), Scale, Origin);
-	FVector2f C11 = UVToScreen(FVector2f(1, 1), Scale, Origin);
-	FVector2f C01 = UVToScreen(FVector2f(0, 1), Scale, Origin);
-	DrawLine(C00, C10, UnitBoxColor, 2.0f);
-	DrawLine(C10, C11, UnitBoxColor, 2.0f);
-	DrawLine(C11, C01, UnitBoxColor, 2.0f);
-	DrawLine(C01, C00, UnitBoxColor, 2.0f);
+	// UV 0-1 unit box
+	if (ShouldDrawUnitBox())
+	{
+		FLinearColor UnitBoxColor(0.4f, 0.4f, 0.4f, 1.0f);
+		FVector2f C00 = UVToScreen(FVector2f(0, 0), Scale, Origin);
+		FVector2f C10 = UVToScreen(FVector2f(1, 0), Scale, Origin);
+		FVector2f C11 = UVToScreen(FVector2f(1, 1), Scale, Origin);
+		FVector2f C01 = UVToScreen(FVector2f(0, 1), Scale, Origin);
+		DrawLine(C00, C10, UnitBoxColor, 2.0f);
+		DrawLine(C10, C11, UnitBoxColor, 2.0f);
+		DrawLine(C11, C01, UnitBoxColor, 2.0f);
+		DrawLine(C01, C00, UnitBoxColor, 2.0f);
+	}
 
-	// X-Axis
+	// Axes
 	DrawLine(UVToScreen(FVector2f(ViewMin.X, 0), Scale, Origin), UVToScreen(FVector2f(ViewMax.X, 0), Scale, Origin), XAxisColor, 1.5f);
-
-	// Y-Axis
 	DrawLine(UVToScreen(FVector2f(0, ViewMin.Y), Scale, Origin), UVToScreen(FVector2f(0, ViewMax.Y), Scale, Origin), YAxisColor, 1.5f);
 
 	return LayerId + 1;
 }
 
-int32 SVEUVViewport::OnPaint(
+void SVEUVCanvas::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	if (bPendingFitToContent && GetCachedGeometry().GetLocalSize().X > 0 && GetCachedGeometry().GetLocalSize().Y > 0)
+	{
+		bPendingFitToContent = false;
+		FitToContent();
+	}
+}
+
+int32 SVEUVCanvas::OnPaint(
 	const FPaintArgs& Args, const FGeometry& AllottedGeometry,
 	const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements,
-	int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled
-) const
+	int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
-	if (Vertices.IsEmpty() || !Capture.IsValid())
+	if (!HasContent())
 	{
 		return LayerId;
 	}
 
 	FVector2f AbsOrigin(AllottedGeometry.AbsolutePosition.X, AllottedGeometry.AbsolutePosition.Y);
 	FVector2f AbsSize(AllottedGeometry.GetAbsoluteSize().X, AllottedGeometry.GetAbsoluteSize().Y);
-	
-	// Use min dimension for 1:1 aspect ratio, but center in the full viewport
-	float Scale = FMath::Min(AbsSize.X, AbsSize.Y);
-	if (Scale < 1.0f)
+
+	FVector2f Scale;
+	if (bUniformZoom)
+	{
+		float S = FMath::Min(AbsSize.X, AbsSize.Y);
+		Scale = FVector2f(S, S);
+	}
+	else
+	{
+		Scale = AbsSize;
+	}
+
+	if (Scale.X < 1.0f || Scale.Y < 1.0f)
 	{
 		return LayerId;
 	}
 
-	FVector2f Origin(AllottedGeometry.AbsolutePosition.X, AllottedGeometry.AbsolutePosition.Y);
+	FVector2f Origin = AbsOrigin;
 
-	// Pass full viewport size so grid can extend beyond the square
 	LayerId = DrawGrid(OutDrawElements, LayerId, Scale, Origin, AbsOrigin, AbsSize);
+	LayerId = PaintContent(AllottedGeometry, OutDrawElements, LayerId, Scale, Origin);
 
-	// We render the UVs as a single vertex set
+	return LayerId;
+}
+
+FVector2D SVEUVCanvas::ComputeDesiredSize(float LayoutScaleMultiplier) const
+{
+	return FVector2D(FLT_MAX, FLT_MAX);
+}
+
+// Canvas mouse handling — pan and zoom only
+
+FReply SVEUVCanvas::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton ||
+		MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
+	{
+		bIsPanning = true;
+		PanStart = FVector2f(MouseEvent.GetScreenSpacePosition().X, MouseEvent.GetScreenSpacePosition().Y);
+		PanOffsetStart = ViewOffset;
+		return FReply::Handled().CaptureMouse(SharedThis(this));
+	}
+
+	return FReply::Unhandled();
+}
+
+FReply SVEUVCanvas::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (bIsPanning)
+	{
+		bIsPanning = false;
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+	return FReply::Unhandled();
+}
+
+FReply SVEUVCanvas::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (bIsPanning)
+	{
+		FVector2f Current(MouseEvent.GetScreenSpacePosition().X, MouseEvent.GetScreenSpacePosition().Y);
+		FVector2f Scale = GetScale(MyGeometry);
+		FVector2f Delta = (Current - PanStart) / (Scale * MyGeometry.Scale);
+		ViewOffset = PanOffsetStart + Delta;
+		OnViewChanged.ExecuteIfBound();
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
+}
+
+FReply SVEUVCanvas::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	FVector2f NormPos = ScreenToNormalized(MyGeometry, FVector2f(MouseEvent.GetScreenSpacePosition()));
+	FVector2f NormUV = (NormPos - ViewOffset) / ViewZoom;
+
+	float ZoomDelta = MouseEvent.GetWheelDelta() > 0 ? 1.1f : 1.0f / 1.1f;
+	ViewZoom.X = FMath::Clamp(ViewZoom.X * ZoomDelta, 1e-6f, 1e6f);
+	ViewZoom.Y = FMath::Clamp(ViewZoom.Y * ZoomDelta, 1e-6f, 1e6f);
+
+	ViewOffset = NormPos - NormUV * ViewZoom;
+
+	OnViewChanged.ExecuteIfBound();
+	return FReply::Handled();
+}
+
+void SVEUVMeshViewport::Construct(const FArguments& InArgs)
+{
+	SVEUVCanvas::Construct(SVEUVCanvas::FArguments());
+}
+
+void SVEUVMeshViewport::BuildMesh(TSharedPtr<VEUV::FDebugCapture> InCapture, EVEUVVisualizationMode Mode)
+{
+	bUniformZoom = true;
+	bFlipY = false;
+
+	Capture = InCapture;
+	const VEUV::FResult& Result = Capture->Result;
+	const TArray<FVector2f>& UVs = Result.VertexUVs;
+	const TArray<FIntVector>& Faces = Result.OutputMesh.Faces;
+
+	if (Mode == EVEUVVisualizationMode::Faces)
+	{
+		// Flat-shaded: unshared vertices, one color per face
+		int32 NumFaces = Faces.Num();
+		Vertices.SetNumUninitialized(NumFaces * 3);
+		Indices.SetNumUninitialized(NumFaces * 3);
+
+		for (int32 i = 0; i < NumFaces; i++)
+		{
+			const FIntVector& Face = Faces[i];
+			FColor Color = ChartToColor(i);
+
+			Vertices[i * 3 + 0] = { UVs[Face.X], Color };
+			Vertices[i * 3 + 1] = { UVs[Face.Y], Color };
+			Vertices[i * 3 + 2] = { UVs[Face.Z], Color };
+
+			Indices[i * 3 + 0] = static_cast<uint32>(i * 3 + 0);
+			Indices[i * 3 + 1] = static_cast<uint32>(i * 3 + 1);
+			Indices[i * 3 + 2] = static_cast<uint32>(i * 3 + 2);
+		}
+
+		return;
+	}
+
+	// Shared vertices: per-vertex color from mode
+	TArray<FColor> VertexColors;
+	VertexColors.SetNumZeroed(UVs.Num());
+
+	if (Mode == EVEUVVisualizationMode::Charts)
+	{
+		bool bHasSelection = (LastHit.ChartIndex != INDEX_NONE);
+		for (int32 i = 0; i < Faces.Num(); i++)
+		{
+			const FIntVector& Face = Faces[i];
+			int32 ChartIdx = Result.FaceChartIndices.IsValidIndex(i) ? Result.FaceChartIndices[i] : INDEX_NONE;
+			FColor Color = ChartToColor(ChartIdx);
+			if (bHasSelection && ChartIdx != LastHit.ChartIndex)
+			{
+				Color.R = Color.R / 4;
+				Color.G = Color.G / 4;
+				Color.B = Color.B / 4;
+			}
+			VertexColors[Face.X] = Color;
+			VertexColors[Face.Y] = Color;
+			VertexColors[Face.Z] = Color;
+		}
+	}
+	else
+	{
+		for (int32 i = 0; i < UVs.Num(); i++)
+		{
+			VertexColors[i] = UVToColor(UVs[i]);
+		}
+	}
+
+	Vertices.SetNumUninitialized(UVs.Num());
+	for (int32 i = 0; i < UVs.Num(); i++)
+	{
+		Vertices[i] = { UVs[i], VertexColors[i] };
+	}
+
+	Indices.SetNumUninitialized(Faces.Num() * 3);
+	for (int32 i = 0; i < Faces.Num(); i++)
+	{
+		const FIntVector& Face = Faces[i];
+		Indices[i * 3 + 0] = static_cast<uint32>(Face.X);
+		Indices[i * 3 + 1] = static_cast<uint32>(Face.Y);
+		Indices[i * 3 + 2] = static_cast<uint32>(Face.Z);
+	}
+}
+
+void SVEUVMeshViewport::ClearContent()
+{
+	Vertices.Reset();
+	Indices.Reset();
+	Capture.Reset();
+	LastHit = FVEUVHitResult();
+	bIsDraggingSelection = false;
+}
+
+FBox2f SVEUVMeshViewport::GetContentBounds() const
+{
+	FVector2f Min(FLT_MAX, FLT_MAX);
+	FVector2f Max(-FLT_MAX, -FLT_MAX);
+	for (const FMeshVertex& V : Vertices)
+	{
+		Min.X = FMath::Min(Min.X, V.UV.X);
+		Min.Y = FMath::Min(Min.Y, V.UV.Y);
+		Max.X = FMath::Max(Max.X, V.UV.X);
+		Max.Y = FMath::Max(Max.Y, V.UV.Y);
+	}
+	return FBox2f(Min, Max);
+}
+
+int32 SVEUVMeshViewport::PaintContent(const FGeometry& Geometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, FVector2f Scale, FVector2f Origin) const
+{
+	// Triangulated mesh
 	TArray<FSlateVertex> SlateVerts;
 	SlateVerts.SetNumUninitialized(Vertices.Num());
-
-	// Build slate vertices
 	for (int32 i = 0; i < Vertices.Num(); i++)
 	{
 		const FMeshVertex& Vertex = Vertices[i];
-
 		FVector2f ScreenPos = UVToScreen(Vertex.UV, Scale, Origin);
-		
-		FSlateVertex& SlateVertex = SlateVerts[i];
-		SlateVertex.Position.X = ScreenPos.X;
-		SlateVertex.Position.Y = ScreenPos.Y;
-		SlateVertex.TexCoords[0] = 0.0f;
-		SlateVertex.TexCoords[1] = 0.0f;
-		SlateVertex.TexCoords[2] = 1.0f;
-		SlateVertex.TexCoords[3] = 1.0f;
-		SlateVertex.Color = Vertex.Color;
-		SlateVertex.MaterialTexCoords = FVector2f(0.0f, 0.0f);
-		SlateVertex.PixelSize[0] = 1;
-		SlateVertex.PixelSize[1] = 1;
+		FSlateVertex& SV = SlateVerts[i];
+		SV.Position.X = ScreenPos.X;
+		SV.Position.Y = ScreenPos.Y;
+		SV.TexCoords[0] = 0.0f;
+		SV.TexCoords[1] = 0.0f;
+		SV.TexCoords[2] = 1.0f;
+		SV.TexCoords[3] = 1.0f;
+		SV.Color = Vertex.Color;
+		SV.MaterialTexCoords = FVector2f(0.0f, 0.0f);
+		SV.PixelSize[0] = 1;
+		SV.PixelSize[1] = 1;
 	}
 
-	// Get default resource
-	const FSlateBrush*   WhiteBrush     = FCoreStyle::Get().GetDefaultBrush();
+	const FSlateBrush* WhiteBrush = FCoreStyle::Get().GetDefaultBrush();
 	FSlateResourceHandle ResourceHandle = FSlateApplication::Get().GetRenderer()->GetResourceHandle(*WhiteBrush);
-
-	// Render it
-	FSlateDrawElement::MakeCustomVerts(
-		OutDrawElements, LayerId, ResourceHandle,
-		SlateVerts, Indices,
-		nullptr, 0, 0,
-		ESlateDrawEffect::PreMultipliedAlpha
-	);
+	FSlateDrawElement::MakeCustomVerts(OutDrawElements, LayerId, ResourceHandle, SlateVerts, Indices, nullptr, 0, 0, ESlateDrawEffect::PreMultipliedAlpha);
 	
-	// Draw per-chart EV lines
-	for (const VEUV::FDebugCapture::FChartEVDebug& EV : Capture->ChartEVs)
+	// Per-chart EV lines
+	if (Capture.IsValid())
 	{
-		FVector2f Center = UVToScreen(EV.Mean, Scale, Origin);
-		FVector2f End0 = UVToScreen(EV.Mean + EV.EV0, Scale, Origin);
-		FVector2f End1 = UVToScreen(EV.Mean + EV.EV1, Scale, Origin);
+		for (const VEUV::FDebugCapture::FChartEVDebug& EV : Capture->ChartEVs)
+		{
+			FVector2f Center = UVToScreen(EV.Mean, Scale, Origin);
+			FVector2f End0 = UVToScreen(EV.Mean + EV.EV0, Scale, Origin);
+			FVector2f End1 = UVToScreen(EV.Mean + EV.EV1, Scale, Origin);
 
-		FSlateDrawElement::MakeLines(
-			OutDrawElements, LayerId + 1, FPaintGeometry(),
-			{ FVector2D(Center), FVector2D(End0) }, 
-			ESlateDrawEffect::None, FLinearColor(0, 1, 1), true, 2.0f
-		);
-		
-		FSlateDrawElement::MakeLines(
-			OutDrawElements, LayerId + 1, FPaintGeometry(),
-			{ FVector2D(Center), FVector2D(End1) }, 
-			ESlateDrawEffect::None, FLinearColor(1, 0, 1), true, 2.0f
-		);
+			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, FPaintGeometry(),
+				{ FVector2D(Center), FVector2D(End0) }, ESlateDrawEffect::None, FLinearColor(0, 1, 1), true, 2.0f);
+			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, FPaintGeometry(),
+				{ FVector2D(Center), FVector2D(End1) }, ESlateDrawEffect::None, FLinearColor(1, 0, 1), true, 2.0f);
+		}
 	}
 
-	// Draw hit point crosshair
+	// Crosshair
 	if (LastHit.FaceIndex != INDEX_NONE)
 	{
 		FVector2f HitScreen = UVToScreen(LastHit.UV, Scale, Origin);
-		
 		constexpr float Arm = 8.0f;
-		FSlateDrawElement::MakeLines(
-			OutDrawElements, LayerId + 2, FPaintGeometry(),
+		FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 2, FPaintGeometry(),
 			{ FVector2D(HitScreen.X - Arm, HitScreen.Y), FVector2D(HitScreen.X + Arm, HitScreen.Y) },
-			ESlateDrawEffect::None, FLinearColor::White, true, 2.0f
-		);
-		
-		FSlateDrawElement::MakeLines(
-			OutDrawElements, LayerId + 2, FPaintGeometry(),
+			ESlateDrawEffect::None, FLinearColor::White, true, 2.0f);
+		FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 2, FPaintGeometry(),
 			{ FVector2D(HitScreen.X, HitScreen.Y - Arm), FVector2D(HitScreen.X, HitScreen.Y + Arm) },
-			ESlateDrawEffect::None, FLinearColor::White, true, 2.0f
-		);
+			ESlateDrawEffect::None, FLinearColor::White, true, 2.0f);
 	}
 	
 	return LayerId + 3;
 }
 
-FVector2D SVEUVViewport::ComputeDesiredSize(float LayoutScaleMultiplier) const
+bool SVEUVMeshViewport::HitTest(const FGeometry& Geometry, FVector2f ScreenPos, FVEUVHitResult& OutHit) const
 {
-	return FVector2D(FLT_MAX, FLT_MAX);
+	if (!Capture.IsValid() || Indices.IsEmpty())
+	{
+		return false;
+	}
+
+	FVector2f UV = ScreenToDataUV(Geometry, ScreenPos);
+	OutHit.UV = UV;
+
+	const TArray<FIntVector>& Faces = Capture->Result.OutputMesh.Faces;
+	const TArray<FVector2f>& UVs = Capture->Result.VertexUVs;
+
+	for (int32 i = 0; i < Faces.Num(); i++)
+	{
+		const FIntVector& Face = Faces[i];
+		FVector Bary = FMath::GetBaryCentric2D(
+			FVector2D(UV), FVector2D(UVs[Face.X]), FVector2D(UVs[Face.Y]), FVector2D(UVs[Face.Z]));
+
+		if (Bary.X >= 0.0f && Bary.Y >= 0.0f && Bary.Z >= 0.0f)
+		{
+			OutHit.FaceIndex = i;
+			OutHit.ChartIndex = Capture->Result.FaceChartIndices.IsValidIndex(i) ? Capture->Result.FaceChartIndices[i] : INDEX_NONE;
+			return true;
+		}
+	}
+	return false;
 }
 
-FReply SVEUVViewport::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SVEUVMeshViewport::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	// Hit test
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
 		FVector2f ScreenPos(MouseEvent.GetScreenSpacePosition().X, MouseEvent.GetScreenSpacePosition().Y);
-		
 		FVEUVHitResult Hit;
 		if (HitTest(MyGeometry, ScreenPos, Hit))
 		{
@@ -414,33 +584,19 @@ FReply SVEUVViewport::OnMouseButtonDown(const FGeometry& MyGeometry, const FPoin
 		{
 			LastHit = FVEUVHitResult();
 		}
-		
 		OnSelectionChanged.ExecuteIfBound(LastHit);
 		bIsDraggingSelection = true;
-		
 		return FReply::Handled().CaptureMouse(SharedThis(this));
 	}
 
-	// Pan
-	if (MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton ||
-		MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
-	{
-		bIsPanning = true;
-		PanStart = FVector2f(MouseEvent.GetScreenSpacePosition().X, MouseEvent.GetScreenSpacePosition().Y);
-		PanOffsetStart = ViewOffset;
-		
-		return FReply::Handled().CaptureMouse(SharedThis(this));
-	}
-
-	return FReply::Unhandled();
+	return SVEUVCanvas::OnMouseButtonDown(MyGeometry, MouseEvent);
 }
 
-FReply SVEUVViewport::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SVEUVMeshViewport::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
 		FVector2f ScreenPos(MouseEvent.GetScreenSpacePosition().X, MouseEvent.GetScreenSpacePosition().Y);
-		
 		FVEUVHitResult Hit;
 		if (HitTest(MyGeometry, ScreenPos, Hit))
 		{
@@ -448,37 +604,26 @@ FReply SVEUVViewport::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, cons
 			OnSelectionChanged.ExecuteIfBound(LastHit);
 			OnDoubleClick.ExecuteIfBound(LastHit);
 		}
-		
 		return FReply::Handled();
 	}
-
 	return FReply::Unhandled();
 }
 
-FReply SVEUVViewport::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SVEUVMeshViewport::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	if (bIsPanning)
-	{
-		bIsPanning = false;
-		return FReply::Handled().ReleaseMouseCapture();
-	}
-
 	if (bIsDraggingSelection)
 	{
 		bIsDraggingSelection = false;
 		return FReply::Handled().ReleaseMouseCapture();
 	}
-	
-	return FReply::Unhandled();
+	return SVEUVCanvas::OnMouseButtonUp(MyGeometry, MouseEvent);
 }
 
-FReply SVEUVViewport::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SVEUVMeshViewport::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	// Hit handler
 	if (bIsDraggingSelection)
 	{
 		FVector2f ScreenPos(MouseEvent.GetScreenSpacePosition().X, MouseEvent.GetScreenSpacePosition().Y);
-		
 		FVEUVHitResult Hit;
 		if (HitTest(MyGeometry, ScreenPos, Hit))
 		{
@@ -488,46 +633,165 @@ FReply SVEUVViewport::OnMouseMove(const FGeometry& MyGeometry, const FPointerEve
 		{
 			LastHit = FVEUVHitResult();
 		}
-		
 		OnSelectionChanged.ExecuteIfBound(LastHit);
 		Invalidate(EInvalidateWidgetReason::Paint);
-		
 		return FReply::Handled();
 	}
-
-	// Pan handler
-	if (bIsPanning)
-	{
-		FVector2f Current(MouseEvent.GetScreenSpacePosition().X, MouseEvent.GetScreenSpacePosition().Y);
-		float Scale = FMath::Max(1.0f, FMath::Min(MyGeometry.GetLocalSize().X, MyGeometry.GetLocalSize().Y));
-
-		FVector2f Delta = (Current - PanStart) / (Scale * MyGeometry.Scale);
-		ViewOffset = PanOffsetStart + Delta;
-		return FReply::Handled();
-	}
-	
-	return FReply::Unhandled();
+	return SVEUVCanvas::OnMouseMove(MyGeometry, MouseEvent);
 }
 
-
-static FVector2f ScreenToNormalized(const FGeometry& Geometry, FVector2f ScreenPos)
+void SVEUVPlotViewport::Construct(const FArguments& InArgs)
 {
-	FVector2f Local = FVector2f(Geometry.AbsoluteToLocal(FVector2D(ScreenPos.X, ScreenPos.Y)));
-	float Scale = FMath::Max(1.0f, FMath::Min(Geometry.GetLocalSize().X, Geometry.GetLocalSize().Y));
-	return Local / Scale;
+	SVEUVCanvas::Construct(SVEUVCanvas::FArguments());
 }
 
-FReply SVEUVViewport::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{	
-	FVector2f NormPos = ScreenToNormalized(MyGeometry, FVector2f(MouseEvent.GetScreenSpacePosition()));
-	FVector2f UVBefore = (NormPos - ViewOffset) / ViewZoom;
+void SVEUVPlotViewport::BuildPlot(TArray<FPlotSeries>&& InSeries)
+{
+	bUniformZoom = false;
+	bFlipY = true;
 
-	float ZoomDelta = MouseEvent.GetWheelDelta() > 0 ? 1.1f : 1.0f / 1.1f;
-	ViewZoom = FMath::Clamp(ViewZoom * ZoomDelta, 0.01f, 1000.0f);
+	PlotSeries = MoveTemp(InSeries);
+	HiddenSeries.Reset();
+}
 
-	ViewOffset = NormPos - UVBefore * ViewZoom;
+void SVEUVPlotViewport::ClearContent()
+{
+	PlotSeries.Reset();
+	HiddenSeries.Reset();
+	LegendEntryBounds.Reset();
+}
 
-	return FReply::Handled();
+FBox2f SVEUVPlotViewport::GetContentBounds() const
+{
+	FVector2f Min(FLT_MAX, FLT_MAX);
+	FVector2f Max(-FLT_MAX, -FLT_MAX);
+	for (const FPlotSeries& Series : PlotSeries)
+	{
+		if (HiddenSeries.Contains(Series.Label))
+		{
+			continue;
+		}
+		for (const FVector2f& P : Series.Points)
+		{
+			Min.X = FMath::Min(Min.X, P.X);
+			Min.Y = FMath::Min(Min.Y, P.Y);
+			Max.X = FMath::Max(Max.X, P.X);
+			Max.Y = FMath::Max(Max.Y, P.Y);
+		}
+	}
+	return FBox2f(Min, Max);
+}
+
+int32 SVEUVPlotViewport::PaintContent(const FGeometry& Geometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, FVector2f Scale, FVector2f Origin) const
+{
+	FVector2f AbsOrigin(Geometry.AbsolutePosition.X, Geometry.AbsolutePosition.Y);
+	FVector2f AbsSize(Geometry.GetAbsoluteSize().X, Geometry.GetAbsoluteSize().Y);
+
+	// Series lines
+	for (const FPlotSeries& Series : PlotSeries)
+	{
+		if (Series.Points.Num() < 2 || HiddenSeries.Contains(Series.Label))
+		{
+			continue;
+		}
+
+		TArray<FVector2D> LinePoints;
+		LinePoints.Reserve(Series.Points.Num());
+		for (const FVector2f& P : Series.Points)
+		{
+			LinePoints.Add(FVector2D(UVToScreen(P, Scale, Origin)));
+		}
+
+		FSlateDrawElement::MakeLines(OutDrawElements, LayerId, FPaintGeometry(), LinePoints,
+			ESlateDrawEffect::None, Series.Color, true, 2.0f);
+	}
+
+	// Legend
+	{
+		LegendEntryBounds.Reset();
+
+		FSlateFontInfo LegendFont = FCoreStyle::Get().GetFontStyle("SmallFont");
+		LegendFont.Size = 10;
+		constexpr float LegendPadding = 8.0f;
+		constexpr float LineWidth = 20.0f;
+		constexpr float EntryHeight = 16.0f;
+		constexpr float LegendTotalWidth = 100.0f;
+
+		// Local-space positioning for hit testing
+		float LocalLegendX = Geometry.GetLocalSize().X - LegendTotalWidth;
+		float LocalLegendY = LegendPadding;
+
+		// Absolute-space positioning for drawing
+		float LegendX = AbsOrigin.X + AbsSize.X - LegendTotalWidth;
+		float LegendY = AbsOrigin.Y + LegendPadding;
+
+		for (int32 i = 0; i < PlotSeries.Num(); i++)
+		{
+			const FPlotSeries& Series = PlotSeries[i];
+			bool bHidden = HiddenSeries.Contains(Series.Label);
+			FLinearColor DrawColor = bHidden
+				? FLinearColor(Series.Color.R * 0.3f, Series.Color.G * 0.3f, Series.Color.B * 0.3f, 0.5f)
+				: Series.Color;
+
+			// Store bounds in local space for hit testing
+			LegendEntryBounds.Add(FBox2f(
+				FVector2f(LocalLegendX, LocalLegendY),
+				FVector2f(LocalLegendX + LegendTotalWidth, LocalLegendY + EntryHeight)));
+
+			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, FPaintGeometry(),
+				{ FVector2D(LegendX, LegendY + EntryHeight * 0.5), FVector2D(LegendX + LineWidth, LegendY + EntryHeight * 0.5) },
+				ESlateDrawEffect::None, DrawColor, true, 3.0f);
+
+			FSlateDrawElement::MakeText(OutDrawElements, LayerId + 1,
+				FPaintGeometry(FVector2D(LegendX + LineWidth + 4.0f, LegendY), FVector2D(80, EntryHeight), 1.0f),
+				Series.Label, LegendFont, ESlateDrawEffect::None, DrawColor);
+
+			LegendY += EntryHeight + 2.0f;
+			LocalLegendY += EntryHeight + 2.0f;
+		}
+	}
+
+	return LayerId + 2;
+}
+
+FReply SVEUVPlotViewport::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		FVector2D LocalPos2D = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		FVector2f LocalPos(LocalPos2D.X, LocalPos2D.Y);
+		for (int32 i = 0; i < LegendEntryBounds.Num() && i < PlotSeries.Num(); i++)
+		{
+			const FBox2f& Bounds = LegendEntryBounds[i];
+			if (LocalPos.X >= Bounds.Min.X && LocalPos.X <= Bounds.Max.X &&
+				LocalPos.Y >= Bounds.Min.Y && LocalPos.Y <= Bounds.Max.Y)
+			{
+				const FString& Label = PlotSeries[i].Label;
+				if (HiddenSeries.Contains(Label))
+				{
+					HiddenSeries.Remove(Label);
+				}
+				else
+				{
+					HiddenSeries.Add(Label);
+				}
+				Invalidate(EInvalidateWidgetReason::Paint);
+				bPendingFitToContent = true;
+				return FReply::Handled();
+			}
+		}
+	}
+
+	return SVEUVCanvas::OnMouseButtonDown(MyGeometry, MouseEvent);
+}
+
+SVEUVCanvas* SVEUVDebugPanel::GetActiveCanvas() const
+{
+	if (CurrentMode == EVEUVVisualizationMode::ErrorPlot)
+	{
+		return PlotViewport.Get();
+	}
+	return MeshViewport.Get();
 }
 
 void SVEUVDebugPanel::Construct(const FArguments&)
@@ -538,158 +802,159 @@ void SVEUVDebugPanel::Construct(const FArguments&)
 	[
 		SNew(SVerticalBox)
 
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(4)
+		// Toolbar
+		+ SVerticalBox::Slot().AutoHeight().Padding(4)
 		[
 			SNew(SHorizontalBox)
-
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2)
+			[ SNew(SButton).Text(FText::FromString(TEXT("UV Layout"))).OnClicked_Lambda([this] { SetVisualizationMode(EVEUVVisualizationMode::UVLayout); return FReply::Handled(); }) ]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2)
+			[ SNew(SButton).Text(FText::FromString(TEXT("Faces"))).OnClicked_Lambda([this] { SetVisualizationMode(EVEUVVisualizationMode::Faces); return FReply::Handled(); }) ]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2)
+			[ SNew(SButton).Text(FText::FromString(TEXT("Charts"))).OnClicked_Lambda([this] { SetVisualizationMode(EVEUVVisualizationMode::Charts); return FReply::Handled(); }) ]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2)
+			[ SNew(SButton).Text(FText::FromString(TEXT("Error"))).OnClicked_Lambda([this] { SetVisualizationMode(EVEUVVisualizationMode::ErrorPlot); return FReply::Handled(); }) ]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2)
+			[ SNew(SButton).Text(FText::FromString(TEXT("Stats"))).OnClicked_Lambda([this] { SetVisualizationMode(EVEUVVisualizationMode::Stats); return FReply::Handled(); }) ]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(2)
 			[
-				SNew(SButton)
-				.Text(FText::FromString(TEXT("UV Layout")))
-				.OnClicked_Lambda([this]
-					{
-						SetVisualizationMode(EVEUVVisualizationMode::UVLayout); 
-						return FReply::Handled();
-					})
-			]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(2)
-			[
-				SNew(SButton)
-				.Text(FText::FromString(TEXT("Charts")))
-				.OnClicked_Lambda([this]
-					{
-						SetVisualizationMode(EVEUVVisualizationMode::Charts); 
-						return FReply::Handled();
-					})
-			]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(2)
-			[
-				SNew(SButton)
-				.Text(FText::FromString(TEXT("Stats")))
-				.OnClicked_Lambda([this]
-					{
-						SetVisualizationMode(EVEUVVisualizationMode::Stats); 
-						return FReply::Handled();
-					})
-			]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(2)
-			[
-				SNew(SButton)
-				.Text(FText::FromString(TEXT("Clear")))
-				.OnClicked_Lambda([this]
+				SNew(SButton).Text(FText::FromString(TEXT("Clear"))).OnClicked_Lambda([this]
 				{
 					VEUV::FDebugHistory::Get().Clear();
 					RefreshCaptureList();
-					Viewport->ClearMeshData();
+					MeshViewport->Clear();
+					PlotViewport->Clear();
 					SelectedCaptureIndex = INDEX_NONE;
 					StatsText->SetText(FText::FromString(TEXT("Cleared")));
 					DrawWorldDebug();
 					return FReply::Handled();
 				})
 			]
-
-			+ SHorizontalBox::Slot().FillWidth(1.0f)
-			[
-				SNullWidget::NullWidget
-			]
-
+			+ SHorizontalBox::Slot().FillWidth(1.0f) [ SNullWidget::NullWidget ]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)
 			[
 				SNew(SCheckBox)
-				.IsChecked_Lambda([this]
-				{
-					return bShowSamples ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-				})
-				.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
-				{
-					bShowSamples = (State == ECheckBoxState::Checked); 
-					DrawWorldDebug();
-				})
+				.IsChecked_Lambda([this] { return bShowSamples ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState State) { bShowSamples = (State == ECheckBoxState::Checked); DrawWorldDebug(); })
 				[SNew(STextBlock).Text(FText::FromString(TEXT("Show Samples")))]
 			]
-
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)
 			[
 				SNew(SCheckBox)
-				.IsChecked_Lambda([this]
-				{
-					return bShowVoxels ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-				})
-				.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
-				{
-					bShowVoxels = (State == ECheckBoxState::Checked); 
-					DrawWorldDebug();
-				})
+				.IsChecked_Lambda([this] { return bShowVoxels ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState State) { bShowVoxels = (State == ECheckBoxState::Checked); DrawWorldDebug(); })
 				[SNew(STextBlock).Text(FText::FromString(TEXT("Show Voxels")))]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)
+			[
+				SNew(SButton).Text(FText::FromString(TEXT("Settings"))).OnClicked_Lambda([this]
+				{
+					bShowSettings = !bShowSettings;
+					if (SettingsPanel.IsValid())
+					{
+						SettingsPanel->SetVisibility(bShowSettings ? EVisibility::Visible : EVisibility::Collapsed);
+					}
+					return FReply::Handled();
+				})
 			]
 		]
 
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(4)
+		// Build selector
+		+ SVerticalBox::Slot().AutoHeight().Padding(4)
 		[
 			SNew(SHorizontalBox)
-
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(2)
-			[
-				SNew(STextBlock).Text(FText::FromString(TEXT("Build:")))
-			]
+			[ SNew(STextBlock).Text(FText::FromString(TEXT("Build:"))) ]
 			+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(2)
 			[
 				SAssignNew(BuildComboBox, SComboBox<TSharedPtr<int32>>)
 				.OptionsSource(&ComboBoxSource)
 				.OnGenerateWidget(this, &SVEUVDebugPanel::GenerateComboBoxRow)
 				.OnSelectionChanged(this, &SVEUVDebugPanel::OnComboBoxSelectionChanged)
-				[
-					SNew(STextBlock).Text(this, &SVEUVDebugPanel::GetSelectedComboBoxText)
-				]
+				[ SNew(STextBlock).Text(this, &SVEUVDebugPanel::GetSelectedComboBoxText) ]
 			]
 		]
 
-		+ SVerticalBox::Slot()
-		.FillHeight(1.0f)
-		.Padding(4)
+		// Settings panel
+		+ SVerticalBox::Slot().AutoHeight().MaxHeight(300).Padding(4)
+		[ SAssignNew(SettingsPanel, SBox) ]
+
+		// Viewport container (swaps between mesh and plot)
+		+ SVerticalBox::Slot().FillHeight(1.0f).Padding(4)
 		[
-			SAssignNew(Viewport, SVEUVViewport)
+			SAssignNew(ViewportContainer, SBox)
 		]
 
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(4)
+		// Status line
+		+ SVerticalBox::Slot().AutoHeight().Padding(4)
 		[
 			SAssignNew(StatsText, STextBlock)
 			.Text(FText::FromString(TEXT("Enable VEUV.Debug.CaptureEnabled to capture builds")))
 		]
 	];
 
-	// Bind selection callback
-	Viewport->OnSelectionChanged.BindLambda([this](const FVEUVHitResult& Hit)
+	// Create both viewports (only one visible at a time)
+	SAssignNew(MeshViewport, SVEUVMeshViewport);
+	SAssignNew(PlotViewport, SVEUVPlotViewport);
+
+	// Default to mesh viewport
+	ViewportContainer->SetContent(MeshViewport.ToSharedRef());
+
+	// Settings panel
+	{
+		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		SettingsStructData = MakeShared<FStructOnScope>(FVEUVConfig::StaticStruct(), reinterpret_cast<uint8*>(&FVEUVConfig::Default));
+
+		FDetailsViewArgs ViewArgs;
+		ViewArgs.bAllowSearch = true;
+		ViewArgs.bShowPropertyMatrixButton = false;
+		ViewArgs.bHideSelectionTip = true;
+		ViewArgs.bShowScrollBar = true;
+
+		FStructureDetailsViewArgs StructArgs;
+		StructArgs.bShowObjects = true;
+
+		SettingsDetailsView = PropertyModule.CreateStructureDetailView(ViewArgs, StructArgs, SettingsStructData);
+		SettingsDetailsView->GetDetailsView()->SetRootExpansionStates(true, true);
+		SettingsPanel->SetContent(SettingsDetailsView->GetWidget().ToSharedRef());
+	}
+	SettingsPanel->SetVisibility(EVisibility::Collapsed);
+
+	// View change callback (bind to both viewports)
+	auto ViewChangedHandler = [this]
+	{
+		SVEUVCanvas* Active = GetActiveCanvas();
+		if (StatsText.IsValid() && Active)
+		{
+			StatsText->SetText(FText::FromString(FString::Printf(
+				TEXT("Zoom: (%.3f, %.3f)  Offset: (%.3f, %.3f)"),
+				Active->GetViewZoom().X, Active->GetViewZoom().Y,
+				Active->GetViewOffset().X, Active->GetViewOffset().Y)));
+		}
+	};
+	MeshViewport->OnViewChanged.BindLambda(ViewChangedHandler);
+	PlotViewport->OnViewChanged.BindLambda(ViewChangedHandler);
+
+	// Selection callback (mesh only)
+	MeshViewport->OnSelectionChanged.BindLambda([this](const FVEUVHitResult& Hit)
 	{
 		if (CurrentMode == EVEUVVisualizationMode::Charts && Hit.ChartIndex != LastSelectedChart)
 		{
 			RebuildMeshData();
 			LastSelectedChart = Hit.ChartIndex;
 		}
-
 		DrawWorldDebug();
-
-		// Force editor viewports to repaint so debug lines are visible immediately
 		if (GEditor)
 		{
 			for (FLevelEditorViewportClient* VC : GEditor->GetLevelViewportClients())
 			{
-				if (VC)
-				{
-					VC->Invalidate();
-				}
+				if (VC) { VC->Invalidate(); }
 			}
 		}
 	});
 
-	// Bind double click to move editor camera to hit point
-	Viewport->OnDoubleClick.BindLambda([this](const FVEUVHitResult& Hit)
+	// Double click (mesh only)
+	MeshViewport->OnDoubleClick.BindLambda([this](const FVEUVHitResult& Hit)
 	{
 		if (Hit.FaceIndex == INDEX_NONE || !Captures.IsValidIndex(SelectedCaptureIndex))
 		{
@@ -707,20 +972,18 @@ void SVEUVDebugPanel::Construct(const FArguments&)
 			FVector2D(Hit.UV),
 			FVector2D(Capture->Result.VertexUVs[Face.X]),
 			FVector2D(Capture->Result.VertexUVs[Face.Y]),
-			FVector2D(Capture->Result.VertexUVs[Face.Z])
-		);
+			FVector2D(Capture->Result.VertexUVs[Face.Z]));
 
-		FVector LocalPos = A * Bary.X + B * Bary.Y + C * Bary.Z;
-		FVector WorldPos = Capture->Config.DebugWorldTransform.TransformPosition(LocalPos);
+		FVector WorldPos = Capture->Config.DebugWorldTransform.TransformPosition(A * Bary.X + B * Bary.Y + C * Bary.Z);
 
 		if (GEditor)
 		{
-			for (FLevelEditorViewportClient* ViewportClient : GEditor->GetLevelViewportClients())
+			for (FLevelEditorViewportClient* VC : GEditor->GetLevelViewportClients())
 			{
-				if (ViewportClient && ViewportClient->IsPerspective())
+				if (VC && VC->IsPerspective())
 				{
-					ViewportClient->SetViewLocationForOrbiting(WorldPos, 512.0f);
-					ViewportClient->Invalidate();
+					VC->SetViewLocationForOrbiting(WorldPos, 512.0f);
+					VC->Invalidate();
 					break;
 				}
 			}
@@ -736,10 +999,8 @@ void SVEUVDebugPanel::Construct(const FArguments&)
 
 SVEUVDebugPanel::~SVEUVDebugPanel()
 {
-	// Remove listener
 	VEUV::FDebugHistory::Get().OnCaptureAdded.Remove(CaptureAddedHandle);
 
-	// Flush debug lines
 	UWorld* DebugWorld = GEngine ? GEngine->GetWorldContexts()[0].World() : nullptr;
 	if (DebugWorld)
 	{
@@ -749,20 +1010,19 @@ SVEUVDebugPanel::~SVEUVDebugPanel()
 
 void SVEUVDebugPanel::OnCaptureAdded()
 {
-	AsyncTask(ENamedThreads::GameThread, [this]
+	TWeakPtr<SVEUVDebugPanel> WeakThis = SharedThis(this);
+	AsyncTask(ENamedThreads::GameThread, [WeakThis]
 	{
-		RefreshCaptureList();
-		
-		if (Captures.Num() > 0)
+		TSharedPtr<SVEUVDebugPanel> This = WeakThis.Pin();
+		if (!This) { return; }
+		This->RefreshCaptureList();
+		if (This->Captures.Num() > 0)
 		{
-			// Select it
-			int32 Last = Captures.Num() - 1;
-			SelectCapture(Last);
-			
-			// Update selection
-			if (BuildComboBox.IsValid() && ComboBoxSource.IsValidIndex(Last))
+			int32 Last = This->Captures.Num() - 1;
+			This->SelectCapture(Last);
+			if (This->BuildComboBox.IsValid() && This->ComboBoxSource.IsValidIndex(Last))
 			{
-				BuildComboBox->SetSelectedItem(ComboBoxSource[Last]);
+				This->BuildComboBox->SetSelectedItem(This->ComboBoxSource[Last]);
 			}
 		}
 	});
@@ -777,12 +1037,10 @@ void SVEUVDebugPanel::RefreshCaptureList()
 void SVEUVDebugPanel::RebuildComboBoxSource()
 {
 	ComboBoxSource.Reset();
-	
 	for (int32 i = 0; i < Captures.Num(); i++)
 	{
 		ComboBoxSource.Add(MakeShared<int32>(i));
 	}
-	
 	if (BuildComboBox.IsValid())
 	{
 		BuildComboBox->RefreshOptions();
@@ -800,20 +1058,14 @@ void SVEUVDebugPanel::OnComboBoxSelectionChanged(TSharedPtr<int32> InItem, ESele
 TSharedRef<SWidget> SVEUVDebugPanel::GenerateComboBoxRow(TSharedPtr<int32> InItem)
 {
 	int32 CaptureIndex = *InItem;
-	
 	FString Label;
 	if (Captures.IsValidIndex(CaptureIndex))
 	{
 		const TSharedPtr<VEUV::FDebugCapture>& Capture = Captures[CaptureIndex];
-		
-		// Decorative label
-		Label = FString::Printf(
-			TEXT("#%d - %s (%d charts, %.0f ms)"),
-			CaptureIndex, *Capture->Timestamp.ToString(TEXT("%H:%M:%S")), 
-			Capture->Result.Charts.Num(), Capture->Result.Stats.TotalMs
-		);
+		Label = FString::Printf(TEXT("#%d - %s (%d charts, %.0f ms)"),
+			CaptureIndex, *Capture->Timestamp.ToString(TEXT("%H:%M:%S")),
+			Capture->Result.Charts.Num(), Capture->Result.Stats.TotalMs);
 	}
-	
 	return SNew(STextBlock).Text(FText::FromString(Label));
 }
 
@@ -822,50 +1074,140 @@ FText SVEUVDebugPanel::GetSelectedComboBoxText() const
 	if (Captures.IsValidIndex(SelectedCaptureIndex))
 	{
 		const TSharedPtr<VEUV::FDebugCapture>& Capture = Captures[SelectedCaptureIndex];
-		
-		return FText::FromString(FString::Printf(
-			TEXT("#%d - %s (%d charts, %.0f ms)"),
-			SelectedCaptureIndex, *Capture->Timestamp.ToString(TEXT("%H:%M:%S")), 
-			Capture->Result.Charts.Num(), Capture->Result.Stats.TotalMs
-		));
+		return FText::FromString(FString::Printf(TEXT("#%d - %s (%d charts, %.0f ms)"),
+			SelectedCaptureIndex, *Capture->Timestamp.ToString(TEXT("%H:%M:%S")),
+			Capture->Result.Charts.Num(), Capture->Result.Stats.TotalMs));
 	}
-	
 	return FText::FromString(TEXT("No captures"));
 }
 
 void SVEUVDebugPanel::SelectCapture(int32 Index)
 {
 	SelectedCaptureIndex = Index;
-	Viewport->LastHit = FVEUVHitResult();
-	
+	MeshViewport->LastHit = FVEUVHitResult();
 	RebuildMeshData();
-	Viewport->FitToContent();
-	
+	if (SVEUVCanvas* Active = GetActiveCanvas())
+	{
+		Active->RequestFitToContent();
+	}
 	DrawWorldDebug();
+}
+
+void SVEUVDebugPanel::SetVisualizationMode(EVEUVVisualizationMode Mode)
+{
+	CurrentMode = Mode;
+
+	// Swap active viewport
+	if (Mode == EVEUVVisualizationMode::ErrorPlot)
+	{
+		ViewportContainer->SetContent(PlotViewport.ToSharedRef());
+	}
+	else
+	{
+		ViewportContainer->SetContent(MeshViewport.ToSharedRef());
+	}
+
+	RebuildMeshData();
+	if (SVEUVCanvas* Active = GetActiveCanvas())
+	{
+		Active->RequestFitToContent();
+	}
+	DrawWorldDebug();
+}
+
+void SVEUVDebugPanel::RebuildMeshData()
+{
+	if (!Captures.IsValidIndex(SelectedCaptureIndex))
+	{
+		MeshViewport->Clear();
+		PlotViewport->Clear();
+		StatsText->SetText(FText::FromString(TEXT("No capture selected")));
+		return;
+	}
+
+	const TSharedPtr<VEUV::FDebugCapture>& Capture = Captures[SelectedCaptureIndex];
+
+	if (CurrentMode == EVEUVVisualizationMode::Stats)
+	{
+		MeshViewport->Clear();
+		StatsText->SetText(FText::FromString(Capture->Result.Stats.ToString()));
+		return;
+	}
+
+	if (CurrentMode == EVEUVVisualizationMode::ErrorPlot)
+	{
+		TArray<SVEUVPlotViewport::FPlotSeries> Series;
+
+		if (!Capture->R78ErrorHistory.IsEmpty())
+		{
+			SVEUVPlotViewport::FPlotSeries& R78 = Series.AddDefaulted_GetRef();
+			R78.Label = TEXT("R78");
+			R78.Color = FLinearColor(0.0f, 0.8f, 1.0f);
+			for (int32 i = 0; i < Capture->R78ErrorHistory.Num(); i++)
+			{
+				R78.Points.Add(FVector2f(static_cast<float>(i), Capture->R78ErrorHistory[i]));
+			}
+		}
+
+		if (!Capture->R9ErrorHistory.IsEmpty())
+		{
+			SVEUVPlotViewport::FPlotSeries& R9 = Series.AddDefaulted_GetRef();
+			R9.Label = TEXT("R9");
+			R9.Color = FLinearColor(1.0f, 0.5f, 0.0f);
+			for (int32 i = 0; i < Capture->R9ErrorHistory.Num(); i++)
+			{
+				R9.Points.Add(FVector2f(static_cast<float>(i), Capture->R9ErrorHistory[i]));
+			}
+		}
+
+		if (!Capture->R9GradNormHistory.IsEmpty())
+		{
+			SVEUVPlotViewport::FPlotSeries& R9Loss = Series.AddDefaulted_GetRef();
+			R9Loss.Label = TEXT("R9-GradNorm");
+			R9Loss.Color = FLinearColor(1.0f, 0.0f, 1.0f);
+			for (int32 i = 0; i < Capture->R9GradNormHistory.Num(); i++)
+			{
+				R9Loss.Points.Add(FVector2f(static_cast<float>(i), Capture->R9GradNormHistory[i]));
+			}
+		}
+
+		PlotViewport->BuildPlot(MoveTemp(Series));
+		StatsText->SetText(FText::FromString(FString::Printf(
+			TEXT("R78: %d points, R9: %d points, R9Grad: %d points"),
+			Capture->R78ErrorHistory.Num(), Capture->R9ErrorHistory.Num(), Capture->R9GradNormHistory.Num())));
+		return;
+	}
+
+	MeshViewport->BuildMesh(Capture, CurrentMode);
+	StatsText->SetText(FText::FromString(FString::Printf(
+		TEXT("%d faces, %d charts, %.1f ms total"),
+		Capture->Result.OutputMesh.Faces.Num(), Capture->Result.Charts.Num(), Capture->Result.Stats.TotalMs)));
 }
 
 void SVEUVDebugPanel::DrawWorldDebug()
 {
-	AsyncTask(ENamedThreads::GameThread, [this]
+	TWeakPtr<SVEUVDebugPanel> WeakThis = SharedThis(this);
+	AsyncTask(ENamedThreads::GameThread, [WeakThis]
 	{
+		TSharedPtr<SVEUVDebugPanel> This = WeakThis.Pin();
+		if (!This) { return; }
+
 		UWorld* DebugWorld = GEngine ? GEngine->GetWorldContexts()[0].World() : nullptr;
 		if (!DebugWorld)
 		{
 			return;
 		}
 
-		// Clear existing
 		FlushPersistentDebugLines(DebugWorld);
 
-		if (!Captures.IsValidIndex(SelectedCaptureIndex))
+		if (!This->Captures.IsValidIndex(This->SelectedCaptureIndex))
 		{
 			return;
 		}
 
-		const TSharedPtr<VEUV::FDebugCapture>& Capture = Captures[SelectedCaptureIndex];
+		const TSharedPtr<VEUV::FDebugCapture>& Capture = This->Captures[This->SelectedCaptureIndex];
 
-		// Draw sample points
-		if (bShowSamples)
+		if (This->bShowSamples)
 		{
 			for (const VEUV::FDebugCapture::FDebugSample& S : Capture->Samples)
 			{
@@ -873,23 +1215,18 @@ void SVEUVDebugPanel::DrawWorldDebug()
 			}
 		}
 
-		// Draw voxel boxes
-		if (bShowVoxels)
+		if (This->bShowVoxels)
 		{
-			if (CurrentMode == EVEUVVisualizationMode::Charts)
+			if (This->CurrentMode == EVEUVVisualizationMode::Charts)
 			{
-				int32 SelectedChart = Viewport->LastHit.ChartIndex;
+				int32 SelectedChart = This->MeshViewport->LastHit.ChartIndex;
 				bool bHasSelection = (SelectedChart != INDEX_NONE);
 
 				for (int32 ChartIdx = 0; ChartIdx < Capture->Result.Charts.Num(); ChartIdx++)
 				{
-					if (bHasSelection && ChartIdx != SelectedChart)
-					{
-						continue;
-					}
+					if (bHasSelection && ChartIdx != SelectedChart) { continue; }
 
 					FColor ChartColor = ChartToColor(ChartIdx);
-
 					for (int32 VoxelIndex : Capture->Result.Charts[ChartIdx].VoxelIndices)
 					{
 						const VEUV::FDebugCapture::FVoxelDebug& Voxel = Capture->Voxels[VoxelIndex];
@@ -907,71 +1244,28 @@ void SVEUVDebugPanel::DrawWorldDebug()
 			}
 		}
 
-		// Draw hit point in world space
-		if (Viewport->LastHit.FaceIndex != INDEX_NONE && Viewport->LastHit.FaceIndex < Capture->Result.OutputMesh.Faces.Num())
+		const FVEUVHitResult& Hit = This->MeshViewport->LastHit;
+		if (Hit.FaceIndex != INDEX_NONE && Hit.FaceIndex < Capture->Result.OutputMesh.Faces.Num())
 		{
-			const FIntVector& Face = Capture->Result.OutputMesh.Faces[Viewport->LastHit.FaceIndex];
-			FVector2f HitUV = Viewport->LastHit.UV;
+			const FIntVector& Face = Capture->Result.OutputMesh.Faces[Hit.FaceIndex];
 
-			// Get world-space triangle vertices
 			FVector A(Capture->Result.OutputMesh.Vertices[Face.X]);
 			FVector B(Capture->Result.OutputMesh.Vertices[Face.Y]);
 			FVector C(Capture->Result.OutputMesh.Vertices[Face.Z]);
 
-			// Compute barycentric from UV hit
 			FVector Bary = FMath::GetBaryCentric2D(
-				FVector2D(HitUV),
+				FVector2D(Hit.UV),
 				FVector2D(Capture->Result.VertexUVs[Face.X]),
 				FVector2D(Capture->Result.VertexUVs[Face.Y]),
-				FVector2D(Capture->Result.VertexUVs[Face.Z])
-			);
+				FVector2D(Capture->Result.VertexUVs[Face.Z]));
 
-			FVector LocalPos = A * Bary.X + B * Bary.Y + C * Bary.Z;
-			FVector WorldPos = Capture->Config.DebugWorldTransform.TransformPosition(LocalPos);
+			FVector WorldPos = Capture->Config.DebugWorldTransform.TransformPosition(A * Bary.X + B * Bary.Y + C * Bary.Z);
 
 			constexpr float LineLen = 10000.0f;
-			FColor MutedR(255, 80, 80);
-			FColor MutedG(80, 255, 80);
-			FColor MutedB(80, 80, 255);
-
-			DrawDebugLine(DebugWorld, WorldPos - FVector(LineLen, 0, 0), WorldPos + FVector(LineLen, 0, 0), MutedR, true, -1.0f, SDPG_Foreground, 5.5f);
-			DrawDebugLine(DebugWorld, WorldPos - FVector(0, LineLen, 0), WorldPos + FVector(0, LineLen, 0), MutedG, true, -1.0f, SDPG_Foreground, 5.5f);
-			DrawDebugLine(DebugWorld, WorldPos - FVector(0, 0, LineLen), WorldPos + FVector(0, 0, LineLen), MutedB, true, -1.0f, SDPG_Foreground, 5.5f);
+			DrawDebugLine(DebugWorld, WorldPos - FVector(LineLen, 0, 0), WorldPos + FVector(LineLen, 0, 0), FColor(255, 80, 80), true, -1.0f, SDPG_Foreground, 5.5f);
+			DrawDebugLine(DebugWorld, WorldPos - FVector(0, LineLen, 0), WorldPos + FVector(0, LineLen, 0), FColor(80, 255, 80), true, -1.0f, SDPG_Foreground, 5.5f);
+			DrawDebugLine(DebugWorld, WorldPos - FVector(0, 0, LineLen), WorldPos + FVector(0, 0, LineLen), FColor(80, 80, 255), true, -1.0f, SDPG_Foreground, 5.5f);
 			DrawDebugSphere(DebugWorld, WorldPos, 24.0f, 12, FColor::White, true, -1.0f, SDPG_Foreground, 5.0f);
 		}
 	});
-}
-
-void SVEUVDebugPanel::SetVisualizationMode(EVEUVVisualizationMode Mode)
-{
-	CurrentMode = Mode;
-	RebuildMeshData();
-	Viewport->FitToContent();
-	DrawWorldDebug();
-}
-
-void SVEUVDebugPanel::RebuildMeshData()
-{
-	if (!Captures.IsValidIndex(SelectedCaptureIndex))
-	{
-		Viewport->ClearMeshData();
-		StatsText->SetText(FText::FromString(TEXT("No capture selected")));
-		return;
-	}
-
-	const TSharedPtr<VEUV::FDebugCapture>& Capture = Captures[SelectedCaptureIndex];
-
-	if (CurrentMode == EVEUVVisualizationMode::Stats)
-	{
-		Viewport->ClearMeshData();
-		StatsText->SetText(FText::FromString(Capture->Result.Stats.ToString()));
-		return;
-	}
-
-	Viewport->BuildMesh(Capture, CurrentMode);
-
-	StatsText->SetText(FText::FromString(FString::Printf(
-		TEXT("%d faces, %d charts, %.1f ms total"),
-		Capture->Result.OutputMesh.Faces.Num(), Capture->Result.Charts.Num(), Capture->Result.Stats.TotalMs
-	)));
 }
