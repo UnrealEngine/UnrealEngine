@@ -23,6 +23,11 @@ class IMovieSceneTrackRecorderFactory;
 
 DECLARE_LOG_CATEGORY_EXTERN(ActorSerialization, Verbose, All);
 
+namespace UE::TakesCore
+{
+class FActorSequenceInformation;
+} // namespace UE::TakesCore
+
 UENUM(BlueprintType)
 enum class ETakeRecorderActorRecordType : uint8
 {
@@ -346,6 +351,8 @@ private:
 
 	ETakeRecorderAttachRecordBehaviour ResolveAttachRecordBehaviour() const;
 	ETakeRecorderSpawnableOverwriteBehavior ResolveSpawnableOverwriteBehaviour() const;
+
+	bool CheckIfBindingCanBeReused(const UE::TakesCore::FActorSequenceInformation& SequenceInfo) const;
 
 	UE_API virtual const FSlateBrush* GetDisplayIconImpl() const override;
 	UE_API virtual FText GetCategoryTextImpl() const;

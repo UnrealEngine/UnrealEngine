@@ -11,6 +11,45 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScene3DAttachTrackRecorder)
 
+namespace UE::TakeTrackRecorders::Private
+{
+	/**
+	 * Returns true if InActor has an existing possessable binding
+	 * whose only track is a UMovieScene3DAttachTrack. In that case a new attach track recorder
+	 * would duplicate/overwrite the attach track already on the reused binding, so the attach
+	 * track recorder should be skipped.
+	 */
+	static bool ShouldSkipAttachForReusedBinding(ULevelSequence* InRootSequence, AActor* InActor)
+	{
+		if (InRootSequence == nullptr || InActor == nullptr)
+		{
+			return false;
+		}
+
+		UE::TakesCore::FActorSequenceInformation SequenceInfo(InRootSequence, InActor);
+		if (!SequenceInfo.IsPossessable())
+		{
+			return false;
+		}
+
+		TStrongObjectPtr<UMovieSceneSequence> StrongControllingSequence = SequenceInfo.GetControllingSequence().Pin();
+		UMovieScene* ControllingMovieScene = StrongControllingSequence.IsValid() ? StrongControllingSequence->GetMovieScene() : nullptr;
+		if (ControllingMovieScene == nullptr)
+		{
+			return false;
+		}
+
+		FMovieSceneBinding* Binding = ControllingMovieScene->FindBinding(SequenceInfo.GetCachedObjectBindingGuid());
+		if (Binding == nullptr)
+		{
+			return false;
+		}
+
+		const TArray<UMovieSceneTrack*>& Tracks = Binding->GetTracks();
+		return Tracks.Num() == 1 && Tracks[0]->IsA<UMovieScene3DAttachTrack>();
+	}
+}
+
 bool FMovieScene3DAttachTrackRecorderFactory::CanRecordObject(UObject* InObjectToRecord) const
 {
 	return InObjectToRecord->IsA<AActor>();
@@ -34,6 +73,15 @@ bool FMovieScene3DAttachTrackRecorderFactory::CanCreateTrackRecorderForHost(cons
 		{
 			if (AActor* TargetActor = Cast<AActor>(ObjectToRecord))
 			{
+				// If the target already has a possessable binding whose only track
+				// is an attach track, that binding will be reused for this recording and we must
+				// not create a new attach track recorder - it would duplicate or overwrite the
+				// attach already on the reused binding.
+				if (UE::TakeTrackRecorders::Private::ShouldSkipAttachForReusedBinding(Host->GetRootLevelSequence(), TargetActor))
+				{
+					return false;
+				}
+
 				AActor* ParentActor = TargetActor->GetAttachParentActor();
 
 				if (ParentActor == nullptr)
@@ -56,6 +104,12 @@ bool FMovieScene3DAttachTrackRecorderFactory::CanCreateTrackRecorderForHost(cons
 		{
 			if (AActor* TargetActor = Cast<AActor>(ObjectToRecord))
 			{
+				// Same reuse guard as the Attachments case — see comment above.
+				if (UE::TakeTrackRecorders::Private::ShouldSkipAttachForReusedBinding(Host->GetRootLevelSequence(), TargetActor))
+				{
+					return false;
+				}
+
 				// If we have a valid parent, then we will also be recording it in this mode.
 				return TargetActor->GetAttachParentActor() != nullptr;
 			}
