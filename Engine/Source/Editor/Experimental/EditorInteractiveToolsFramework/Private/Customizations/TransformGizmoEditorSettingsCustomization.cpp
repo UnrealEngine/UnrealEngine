@@ -379,6 +379,10 @@ void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(const TSharedP
 		GizmoInteractionCategory.AddProperty(AdditiveIndirectAxesPropertyHandle)
 		.EditCondition(IsUsingNewGizmosAttribute, { });
 
+		const TSharedPtr<IPropertyHandle> ScreenSpaceIndirectOrthographicManipulationPropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, bScreenSpaceIndirectOrthographicManipulation));
+		GizmoInteractionCategory.AddProperty(ScreenSpaceIndirectOrthographicManipulationPropertyHandle)
+		.EditCondition(IsUsingNewGizmosAttribute, { });
+
 		const TSharedPtr<IPropertyHandle> DefaultRotateModePropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, RotateMode));
 		GizmoInteractionCategory.AddProperty(DefaultRotateModePropertyHandle)
 		.EditCondition(IsUsingNewGizmosAttribute, { })
@@ -771,7 +775,7 @@ TSharedRef<IToolTip> FTransformGizmoEditorSettingsCustomization::GeneratePresetT
 		.Padding(0.0f, 4.0f, 0.0f, 0.0f)
 		[
 			SNew(SBox)
-			.MinDesiredWidth(450.0f)
+			.MinDesiredWidth(550.0f)
 			[
 				ListView
 			]

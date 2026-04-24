@@ -1000,6 +1000,13 @@ private:
 	};
 
 	FGizmoNudgeData NudgeData;
+	
+	struct FModeAxisOverride
+	{
+		EGizmoTransformMode Mode;
+		EAxisList::Type AxisToDraw;
+	};
+	TOptional<FModeAxisOverride> ModeAxisOverride;
 
 	TWeakObjectPtr<const UTypedElementSelectionSet> SelectionSetWeak;
 };

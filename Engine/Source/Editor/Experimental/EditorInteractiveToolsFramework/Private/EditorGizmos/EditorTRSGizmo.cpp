@@ -1532,14 +1532,7 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 	// Add middle mouse input behavior for indirect manipulation
 	ULocalViewportClickDragBehavior* MiddleClickDragBehavior = NewObject<ULocalViewportClickDragBehavior>();
 	MiddleClickDragBehavior->Initialize();
-	MiddleClickDragBehavior->SetUsesUnboundedCursor(
-		TAttribute<bool>::CreateLambda(
-			[this]()
-			{
-				return CameraFollowsMovement();
-			}
-		)
-	);
+	MiddleClickDragBehavior->SetUsesUnboundedCursor(true);
 	MiddleClickDragBehavior->SetBindings({
 		FButtonBinding(EKeys::MiddleMouseButton).TriggersStart()
 	});
@@ -1590,28 +1583,13 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 			OnTerminateSingleClickAndDragSequence();
 		}
 	};
-	MiddleClickDragBehavior->SetUsesUnboundedCursor(
-		TAttribute<bool>::CreateLambda(
-			[this]()
-			{
-				return CameraFollowsMovement() || IsRotationPrecisionMode();
-			}
-		)
-	);
 
 	AddInputBehavior(MiddleClickDragBehavior);
 
 	// Add left/right mouse input behavior for indirect manipulation
 	IndirectClickDragBehavior = NewObject<ULocalViewportClickDragBehavior>();
 	IndirectClickDragBehavior->Initialize();
-	IndirectClickDragBehavior->SetUsesUnboundedCursor(
-		TAttribute<bool>::CreateLambda(
-			[this]()
-			{
-				return CameraFollowsMovement();
-			}
-		)
-	);
+	IndirectClickDragBehavior->SetUsesUnboundedCursor(true);
 
 	IndirectClickDragBehavior->SetBindings({
 		FButtonBinding(EKeys::LeftControl),
@@ -1660,6 +1638,9 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 	};
 	IndirectClickDragBehavior->OnEndCaptureFunc = [this](IViewportClickDragBehaviorTarget::EEndCaptureReason Reason)
 	{
+		UE_CLOGF(ModeAxisOverride.IsSet(), LogEditorTRSGizmo, Log, "Dropping Mode axis override");
+		ModeAxisOverride.Reset();
+	
 		bIndirectManipulation = false;
 		if (Reason == IViewportClickDragBehaviorTarget::EEndCaptureReason::Forced)
 		{
@@ -1726,7 +1707,25 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 		}
 		
 		EAxisList::Type TargetAxes = EAxisList::None;
-		if (bAdditiveIndirectAxes)
+		if (bScreenSpaceIndirectOrthographicManipulation && GizmoViewContext && !GizmoViewContext->IsPerspectiveProjection())
+		{
+			if (Input.Mouse.Right.bDown)
+			{
+				ModeAxisOverride = FModeAxisOverride {
+					.Mode = EGizmoTransformMode::Rotate,
+					.AxisToDraw = EAxisList::All,
+				};
+				
+				UpdateMode();
+					
+				TargetAxes = EAxisList::Screen;
+			}
+			else if (Input.Mouse.Left.bDown)
+			{
+				TargetAxes = EAxisList::Screen;
+			}
+		}
+		else if (bAdditiveIndirectAxes)
 		{
 			for (const FSimpleBinding& Binding : Bindings)
 			{
@@ -2318,6 +2317,11 @@ void UEditorTRSGizmo::UpdateMode()
 {
 	auto GetTransformMode = [&]()
 	{
+		if (const FModeAxisOverride* Override = ModeAxisOverride.GetPtrOrNull())
+		{
+			return Override->Mode;
+		}
+	
 		if (TransformGizmoSource)
 		{
 			return TransformGizmoSource->GetGizmoMode();
@@ -2335,6 +2339,11 @@ void UEditorTRSGizmo::UpdateMode()
 
 	auto GetAxisToDraw = [&]()
 	{
+		if (const FModeAxisOverride* Override = ModeAxisOverride.GetPtrOrNull())
+		{
+			return Override->AxisToDraw;
+		}
+	
 		if (TransformGizmoSource)
 		{
 			return TransformGizmoSource->GetGizmoAxisToDraw(TransformGizmoSource->GetGizmoMode());
@@ -2790,6 +2799,11 @@ void UEditorTRSGizmo::OnParametersChanged(const FGizmosParameters& InParameters)
 	if (InParameters.bAdditiveIndirectAxes != bAdditiveIndirectAxes)
 	{
 		bAdditiveIndirectAxes = InParameters.bAdditiveIndirectAxes;
+	}
+	
+	if (InParameters.bScreenSpaceIndirectOrthographicManipulation != bScreenSpaceIndirectOrthographicManipulation)
+	{
+		bScreenSpaceIndirectOrthographicManipulation = InParameters.bScreenSpaceIndirectOrthographicManipulation;
 	}
 
 	if (InParameters.bUniformIndirectScale != bUniformIndirectScale)
@@ -3801,6 +3815,7 @@ ETransformGizmoPartIdentifier UEditorTRSGizmo::GetPartForAxisList(const EAxisLis
 			return ETransformGizmoPartIdentifier::TranslateYZPlanar;
 			
 		case EAxisList::XYZ:
+		case EAxisList::Screen:
 			return ETransformGizmoPartIdentifier::TranslateScreenSpace;
 			
 		default: break;
@@ -3822,6 +3837,9 @@ ETransformGizmoPartIdentifier UEditorTRSGizmo::GetPartForAxisList(const EAxisLis
 		case EAxisList::YZ:
 		case EAxisList::XYZ:
 			return ETransformGizmoPartIdentifier::RotateArcball;
+		
+		case EAxisList::Screen:
+			return ETransformGizmoPartIdentifier::RotateScreenSpace;
 			
 		default: break;
 		}
@@ -3844,6 +3862,7 @@ ETransformGizmoPartIdentifier UEditorTRSGizmo::GetPartForAxisList(const EAxisLis
 			return ETransformGizmoPartIdentifier::ScaleYZPlanar;
 			
 		case EAxisList::XYZ:
+		case EAxisList::Screen:
 			return ETransformGizmoPartIdentifier::ScaleUniform;
 			
 		default: break;
@@ -4985,6 +5004,9 @@ void UEditorTRSGizmo::OnClickRelease(const FInputDeviceRay& InReleasePos, bool b
 
 void UEditorTRSGizmo::OnTerminateSingleClickAndDragSequence()
 {
+	UE_CLOGF(ModeAxisOverride.IsSet(), LogEditorTRSGizmo, Log, "Dropping Mode axis override");
+	ModeAxisOverride.Reset();
+
 	if (!bInInteraction)
 	{
 		return;

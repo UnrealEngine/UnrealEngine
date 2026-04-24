@@ -3680,18 +3680,21 @@ bool FEditorViewportClient::Internal_InputKey(const FInputKeyEventArgs& EventArg
 	}
 
 	// If in ortho and right mouse button and ctrl is pressed
-	if (!InputState.IsAltButtonPressed()
-		&& InputState.IsCtrlButtonPressed()
-		&& !InputState.IsButtonPressed(EKeys::LeftMouseButton)
-		&& !InputState.IsButtonPressed(EKeys::MiddleMouseButton)
-		&& InputState.IsButtonPressed(EKeys::RightMouseButton)
-		&& IsOrtho())
+	if (!ModeTools->UsesViewportITF())
 	{
-		ModeTools->SetWidgetModeOverride(UE::Widget::WM_Rotate);
-	}
-	else
-	{
-		ModeTools->SetWidgetModeOverride(UE::Widget::WM_None);
+		if (!InputState.IsAltButtonPressed()
+			&& InputState.IsCtrlButtonPressed()
+			&& !InputState.IsButtonPressed(EKeys::LeftMouseButton)
+			&& !InputState.IsButtonPressed(EKeys::MiddleMouseButton)
+			&& InputState.IsButtonPressed(EKeys::RightMouseButton)
+			&& IsOrtho())
+		{
+			ModeTools->SetWidgetModeOverride(UE::Widget::WM_Rotate);
+		}
+		else
+		{
+			ModeTools->SetWidgetModeOverride(UE::Widget::WM_None);
+		}
 	}
 
 	if (FCachedJoystickState* JoystickState = GetJoystickState(EventArgs.InputDevice.GetId()))
