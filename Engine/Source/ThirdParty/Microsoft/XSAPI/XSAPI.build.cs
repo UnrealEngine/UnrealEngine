@@ -20,7 +20,8 @@ public class XSAPI : ModuleRules
 			}
 			else
 			{
-				GRDK.AddDependency(Target, this, "Microsoft.Xbox.Services.142.C", bWithDLL:false );
+				int VCToolset = (GRDK.GetGDKEdition() >= 260400) ? 143 : 142;
+				GRDK.AddDependency(Target, this, $"Microsoft.Xbox.Services.{VCToolset}.C", bWithDLL:false );
 				GRDK.AddDependency(Target, this, "libHttpClient");
 				GRDK.AddDependency(Target, this, "XCurl", bWithLib:false); // only libHttpClient depends on XCurl.dll so we don't need the lib
 

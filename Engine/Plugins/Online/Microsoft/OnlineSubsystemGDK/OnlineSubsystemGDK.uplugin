@@ -20,8 +20,7 @@
 			"Type": "RuntimeNoCommandlet",
 			"LoadingPhase": "Default",
 			"HasExplicitPlatforms": true,
-			"PlatformAllowList": ["Win64"],
-			"PlatformArchitectureDenyList": ["Win64:arm64"]
+			"PlatformAllowList": [ "Win64" ]
 		}
 	],
 	"LocalizationTargets": [
