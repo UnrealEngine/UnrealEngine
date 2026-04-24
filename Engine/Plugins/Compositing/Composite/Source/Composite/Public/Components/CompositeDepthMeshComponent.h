@@ -21,6 +21,7 @@ public:
 	//~ End UObject interface
 
 	//~ Begin UActorComponent interface
+	UE_API virtual void OnComponentCreated() override;
 	UE_API virtual void OnRegister() override;
 	UE_API virtual void OnUnregister() override;
 	//~ End UActorComponent interface
