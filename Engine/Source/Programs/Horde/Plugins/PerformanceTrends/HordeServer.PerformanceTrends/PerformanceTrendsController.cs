@@ -27,6 +27,7 @@ namespace HordeServer.PerformanceTrends
 		private readonly IPerformanceBudgetCollection _performanceBudgetCollection;
 		private readonly IUserCollection _userCollection;
 		private readonly IOptionsSnapshot<BuildConfig> _buildConfig;
+		private readonly IOptionsSnapshot<PerformanceTrendsConfig> _performanceTrendsConfig;
 
 		/// <summary>
 		/// Constructor.
@@ -34,12 +35,14 @@ namespace HordeServer.PerformanceTrends
 		/// <param name="performanceTrendsService">Performance trend service to use in the controller.</param>
 		/// <param name="performanceBudgetCollection">Performance budget collection to use in the controller.</param>
 		/// <param name="userCollection">The user collection for resolving owner details.</param>
+		/// <param name="performanceTrendsConfig">Performance config for controller.</param>
 		/// <param name="buildConfig">Build config for authorization.</param>
-		public PerformanceTrendsController(IPerformanceTrendsService performanceTrendsService, IPerformanceBudgetCollection performanceBudgetCollection, IUserCollection userCollection, IOptionsSnapshot<BuildConfig> buildConfig)
+		public PerformanceTrendsController(IPerformanceTrendsService performanceTrendsService, IPerformanceBudgetCollection performanceBudgetCollection, IUserCollection userCollection, IOptionsSnapshot<PerformanceTrendsConfig> performanceTrendsConfig, IOptionsSnapshot<BuildConfig> buildConfig)
 		{
 			_performanceTrendsService = performanceTrendsService;
 			_performanceBudgetCollection = performanceBudgetCollection;
 			_userCollection = userCollection;
+			_performanceTrendsConfig = performanceTrendsConfig;
 			_buildConfig = buildConfig;
 		}
 
@@ -62,8 +65,21 @@ namespace HordeServer.PerformanceTrends
 		[HttpGet]
 		[Route("/api/v1/buildhealth/performancetrends/metrics")]
 		[ProducesResponseType(typeof(List<PerformanceTrendTelemetry>), StatusCodes.Status200OK)]
-		public async Task<IActionResult> GetPerformanceMetricsAsync([FromQuery] string type, [FromQuery] int count = 100, [FromQuery] string? testProject = null, [FromQuery] string? testIdentity = null, [FromQuery] string[]? testTypes = null, [FromQuery] string[]? platforms = null, [FromQuery] string[]? streams = null, [FromQuery] int? startCommitIdOrdered = null, [FromQuery] int? endCommitIdOrdered = null, CancellationToken cancellationToken = default)
+		public async Task<IActionResult> GetPerformanceMetricsAsync([FromQuery] string type, [FromQuery] string[] streams, [FromQuery] int count = 100, [FromQuery] string? testProject = null, [FromQuery] string? testIdentity = null, [FromQuery] string[]? testTypes = null, [FromQuery] string[]? platforms = null, [FromQuery] int? startCommitIdOrdered = null, [FromQuery] int? endCommitIdOrdered = null, CancellationToken cancellationToken = default)
 		{
+			// Validate streams parameter is provided
+			if (streams == null || streams.Length == 0)
+			{
+				return BadRequest("At least one stream must be specified.");
+			}
+
+			// Filter to only authorized streams
+			string[] authorizedStreams = FilterAuthorizedStreams(streams);
+			if (authorizedStreams.Length == 0)
+			{
+				return Forbid("User is not authorized to view any of the requested streams.");
+			}
+
 			PerformanceTrendFilter filter = new PerformanceTrendFilter() { RecordCount = count };
 
 			if (endCommitIdOrdered != null)
@@ -91,10 +107,7 @@ namespace HordeServer.PerformanceTrends
 				filter.TestTypes = testTypes;
 			}
 
-			if (streams != null && streams.Length > 0)
-			{
-				filter.ComputedStreams = streams;
-			}
+			filter.ComputedStreams = authorizedStreams;
 
 			if (platforms != null && platforms.Length > 0)
 			{
@@ -110,18 +123,50 @@ namespace HordeServer.PerformanceTrends
 		/// Gets all the known test projects across all summary table types.
 		/// </summary>
 		/// <param name="excludeOrphanedSummaryTypes">Whether to exclude results that have invalid summary types (and as a result would be orphaned).</param>
+		/// <param name="streams">Optional streams to filter results by. If provided, only test projects with matching authorized streams are returned. If not provided, results are filtered implicitly based on the user's authentication.</param>
 		/// <param name="cancellationToken">The token to use throughout.</param>
 		/// <returns>Test projects and their possible summary table types.</returns>
 		[HttpGet]
 		[Route("/api/v1/buildhealth/performancetrends/testprojects")]
-		public async Task<List<TestProjectResponse>> GetPerformanceTestProjectsAsync([FromQuery] bool excludeOrphanedSummaryTypes = true, CancellationToken cancellationToken = default)
+		public async Task<ActionResult<List<TestProjectResponse>>> GetPerformanceTestProjectsAsync([FromQuery] bool excludeOrphanedSummaryTypes = true, [FromQuery] string[]? streams = null, CancellationToken cancellationToken = default)
 		{
+			// Determine authorized streams if explicit filter is provided
+			HashSet<string>? authorizedStreamSet = null;
+			if (streams != null && streams.Length > 0)
+			{
+				string[] authorizedStreams = FilterAuthorizedStreams(streams);
+				if (authorizedStreams.Length == 0)
+				{
+					return Forbid("User is not authorized to view any of the requested streams.");
+				}
+				authorizedStreamSet = new HashSet<string>(authorizedStreams, StringComparer.OrdinalIgnoreCase);
+			}
+
 			List<PerformanceTrendTelemetry> telemetry = await _performanceTrendsService.GetPerformanceTrendTestProjectsAsync(excludeOrphanedSummaryTypes, cancellationToken);
 			List<TestProjectResponse> response = new List<TestProjectResponse>(telemetry.Count);
 
 			for (int i = 0; i < telemetry.Count; ++i)
 			{
-				response.Add(TestProjectResponse.CreateTestProjectResponse(telemetry[i]));
+				TestProjectResponse testProject = TestProjectResponse.CreateTestProjectResponse(telemetry[i]);
+
+				// If explicit stream filter is provided, only include matching authorized streams
+				if (authorizedStreamSet != null)
+				{
+					if (String.IsNullOrEmpty(testProject.ComputedStream) || !authorizedStreamSet.Contains(testProject.ComputedStream))
+					{
+						continue;
+					}
+				}
+				else
+				{
+					// No explicit filter - check authorization for each result's stream
+					if (!IsAuthorizedForStream(testProject.ComputedStream))
+					{
+						continue;
+					}
+				}
+
+				response.Add(testProject);
 			}
 
 			return response;
@@ -131,19 +176,32 @@ namespace HordeServer.PerformanceTrends
 		/// Gets the distinct platforms given the filter parameters.
 		/// </summary>
 		/// <param name="metricSummaryType">The summary metricSummaryType to obtain distinct platforms for.</param>
+		/// <param name="streams">The streams to filter for. Required parameter.</param>
 		/// <param name="testProject">The test project to filter for.</param>
 		/// <param name="testIdentity">The test identity to filter for.</param>
 		/// <param name="testTypes">The test types to filter for.</param>
-		/// <param name="streams">The streams to filter for.</param>
 		/// <param name="cancellationToken">The cancellation token to use throughout.</param>
 		/// <returns>A list of all the distinct platforms for a summary metricSummaryType, given the filter criteria.</returns>
 		[HttpGet]
 		[Route("/api/v1/buildhealth/performancetrends/platforms")]
-		public async Task<ActionResult<List<TestProjectPlatformResponse>>> GetPlatformsAsync([FromQuery] string metricSummaryType, [FromQuery] string? testProject = null, [FromQuery] string? testIdentity = null, [FromQuery] string[]? testTypes = null, [FromQuery] string[]? streams = null, CancellationToken cancellationToken = default)
+		public async Task<ActionResult<List<TestProjectPlatformResponse>>> GetPlatformsAsync([FromQuery] string metricSummaryType, [FromQuery] string[] streams, [FromQuery] string? testProject = null, [FromQuery] string? testIdentity = null, [FromQuery] string[]? testTypes = null, CancellationToken cancellationToken = default)
 		{
 			if (String.IsNullOrEmpty(metricSummaryType))
 			{
 				return BadRequest("Insufficient required parameters: metricSummaryType");
+			}
+
+			// Validate streams parameter is provided
+			if (streams == null || streams.Length == 0)
+			{
+				return BadRequest("At least one stream must be specified.");
+			}
+
+			// Filter to only authorized streams
+			string[] authorizedStreams = FilterAuthorizedStreams(streams);
+			if (authorizedStreams.Length == 0)
+			{
+				return Forbid("User is not authorized to view any of the requested streams.");
 			}
 
 			PerformanceTrendFilter filter = new PerformanceTrendFilter();
@@ -165,10 +223,7 @@ namespace HordeServer.PerformanceTrends
 				filter.TestTypes = testTypes;
 			}
 
-			if (streams != null && streams.Length > 0)
-			{
-				filter.ComputedStreams = streams;
-			}
+			filter.ComputedStreams = authorizedStreams;
 
 			List<PerformanceTrendTelemetry> distinctPlatforms = await _performanceTrendsService.GetPerformanceSummaryPlatformsAsync(filter, cancellationToken);
 
@@ -191,20 +246,33 @@ namespace HordeServer.PerformanceTrends
 		/// Gets the distinct commits given the filter parameters.
 		/// </summary>
 		/// <param name="metricSummaryType">The summary metricSummaryType to obtain distinct commits for.</param>
+		/// <param name="streams">The streams to filter for. Required parameter.</param>
 		/// <param name="testProject">The test project to filter for.</param>
 		/// <param name="testIdentity">The test identity to filter for.</param>
 		/// <param name="testTypes">The test types to filter for.</param>
-		/// <param name="streams">The streams to filter for.</param>
 		/// <param name="platforms">The platforms to filter for.</param>
 		/// <param name="cancellationToken">The cancellation token to use throughout.</param>
 		/// <returns>An ascending ordered list of all the distinct commits for a summary metricSummaryType, given the filter criteria and where the commit id is not <see cref="HordeContextTelemetryRecord.InvalidCommitId"/>.</returns>
 		[HttpGet]
 		[Route("/api/v1/buildhealth/performancetrends/commits")]
-		public async Task<ActionResult<List<TestProjectCommitResponse>>> GetCommitsAsync([FromQuery] string metricSummaryType, [FromQuery] string? testProject = null, [FromQuery] string? testIdentity = null, [FromQuery] string[]? testTypes = null, [FromQuery] string[]? streams = null, [FromQuery] string[]? platforms = null, CancellationToken cancellationToken = default)
+		public async Task<ActionResult<List<TestProjectCommitResponse>>> GetCommitsAsync([FromQuery] string metricSummaryType, [FromQuery] string[] streams, [FromQuery] string? testProject = null, [FromQuery] string? testIdentity = null, [FromQuery] string[]? testTypes = null, [FromQuery] string[]? platforms = null, CancellationToken cancellationToken = default)
 		{
 			if (String.IsNullOrEmpty(metricSummaryType))
 			{
 				return BadRequest("Insufficient required parameters: metricSummaryType");
+			}
+
+			// Validate streams parameter is provided
+			if (streams == null || streams.Length == 0)
+			{
+				return BadRequest("At least one stream must be specified.");
+			}
+
+			// Filter to only authorized streams
+			string[] authorizedStreams = FilterAuthorizedStreams(streams);
+			if (authorizedStreams.Length == 0)
+			{
+				return Forbid("User is not authorized to view any of the requested streams.");
 			}
 
 			PerformanceTrendFilter filter = new PerformanceTrendFilter();
@@ -226,10 +294,7 @@ namespace HordeServer.PerformanceTrends
 				filter.TestTypes = testTypes;
 			}
 
-			if (streams != null && streams.Length > 0)
-			{
-				filter.ComputedStreams = streams;
-			}
+			filter.ComputedStreams = authorizedStreams;
 
 			if (platforms != null && platforms.Length > 0)
 			{
@@ -302,7 +367,7 @@ namespace HordeServer.PerformanceTrends
 			}
 
 			// Validate stream exists and user has access
-			(bool isValidationSuccessful, ActionResult actionResult) = VerifyAndAuthorizeStream(request.StreamId);
+			(bool isValidationSuccessful, ActionResult actionResult) = VerifyAndAuthorizeStream(request.ComputedStream);
 			if (!isValidationSuccessful)
 			{
 				return actionResult;
@@ -351,7 +416,7 @@ namespace HordeServer.PerformanceTrends
 			}
 
 			// Validate stream exists and user has access
-			(bool isValidationSuccessful, ActionResult actionResult) = VerifyAndAuthorizeStream(existingBudget.StreamId);
+			(bool isValidationSuccessful, ActionResult actionResult) = VerifyAndAuthorizeStream(existingBudget.ComputedStream);
 			if (!isValidationSuccessful)
 			{
 				return actionResult;
@@ -394,7 +459,7 @@ namespace HordeServer.PerformanceTrends
 			}
 
 			// Validate stream exists and user has access
-			(bool isValidationSuccessful, ActionResult actionResult) = VerifyAndAuthorizeStream(budget.StreamId);
+			(bool isValidationSuccessful, ActionResult actionResult) = VerifyAndAuthorizeStream(budget.ComputedStream);
 			if (!isValidationSuccessful)
 			{
 				return actionResult;
@@ -406,7 +471,7 @@ namespace HordeServer.PerformanceTrends
 		/// <summary>
 		/// Gets performance budget groups matching the specified criteria.
 		/// </summary>
-		/// <param name="streamId">The Horde stream to filter budgets by.</param>
+		/// <param name="computedStream">The computed stream to filter budgets by (e.g., stream-main (Horde semantics), or "++Stream+Main" (branch semantics)).</param>
 		/// <param name="testProject">Optional test project name filter.</param>
 		/// <param name="platform">Optional platform filter. Returns budgets that include this platform or have no platform restriction.</param>
 		/// <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
@@ -414,16 +479,16 @@ namespace HordeServer.PerformanceTrends
 		[HttpGet]
 		[Route("/api/v1/buildhealth/performancetrends/budgets")]
 		[ProducesResponseType(typeof(List<PerformanceBudgetResponse>), 200)]
-		public async Task<ActionResult<List<PerformanceBudgetResponse>>> GetPerformanceBudgetsAsync([FromQuery] StreamId streamId, [FromQuery] string? testProject = null, [FromQuery] string? platform = null, CancellationToken cancellationToken = default)
+		public async Task<ActionResult<List<PerformanceBudgetResponse>>> GetPerformanceBudgetsAsync([FromQuery] string computedStream, [FromQuery] string? testProject = null, [FromQuery] string? platform = null, CancellationToken cancellationToken = default)
 		{
 			// Validate stream exists and user has access
-			(bool isValidationSuccessful, ActionResult actionResult) = VerifyAndAuthorizeStream(streamId);
+			(bool isValidationSuccessful, ActionResult actionResult) = VerifyAndAuthorizeStream(computedStream);
 			if (!isValidationSuccessful)
 			{
 				return actionResult;
 			}
 
-			IEnumerable<IPerformanceBudget> budgets = await _performanceBudgetCollection.GetPerformanceBudgetsAsync(streamId, testProject, platform, cancellationToken);
+			IEnumerable<IPerformanceBudget> budgets = await _performanceBudgetCollection.GetPerformanceBudgetsAsync(computedStream, testProject, platform, cancellationToken);
 			List<PerformanceBudgetResponse> returnObjects = new List<PerformanceBudgetResponse>(budgets.Count());
 
 			foreach (IPerformanceBudget budget in budgets)
@@ -455,7 +520,7 @@ namespace HordeServer.PerformanceTrends
 			}
 
 			// Validate stream exists and user has access
-			(bool isValidationSuccessful, ActionResult actionResult) = VerifyAndAuthorizeStream(existingBudget.StreamId);
+			(bool isValidationSuccessful, ActionResult actionResult) = VerifyAndAuthorizeStream(existingBudget.ComputedStream);
 			if (!isValidationSuccessful)
 			{
 				return actionResult;
@@ -500,24 +565,114 @@ namespace HordeServer.PerformanceTrends
 		/// <summary>
 		/// Helper method to verify and authorize stream.
 		/// </summary>
-		/// <param name="streamId">The streamId to verify the user against.</param>
+		/// <param name="computedStream">The computed stream identifier to verify the user against (e.g., "++Stream+Main" (branch semantics) or "stream-main" (Horde semantics)).</param>
 		/// <returns>Tuple representing whether validation was success, and the action result. Action result is Ok() on success.</returns>
-		private (bool isValidationSuccessful, ActionResult actionResult) VerifyAndAuthorizeStream(StreamId streamId)
+		private (bool isValidationSuccessful, ActionResult actionResult) VerifyAndAuthorizeStream(string computedStream)
 		{
-			// Verify stream
-			StreamConfig? streamConfig;
-			if (!_buildConfig.Value.TryGetStream(streamId, out streamConfig))
+			// Use the main authorization method (respects DisableStreamBasedAuth and HideExternalResults)
+			if (IsAuthorizedForStream(computedStream))
 			{
-				return (isValidationSuccessful: false, actionResult: NotFound(streamId));
+				return (isValidationSuccessful: true, actionResult: Ok());
 			}
 
-			// Verify user can view details around this stream
-			if (!streamConfig.Authorize(StreamAclAction.ViewStream, User))
+			// Authorization failed - determine appropriate error response
+			// For non-Horde streams blocked by HideExternalResults, return Forbid
+			if (IsNonHordeStream(computedStream))
 			{
-				return (isValidationSuccessful: false, actionResult: NotFound(StreamAclAction.ViewStream));
+				return (isValidationSuccessful: false, actionResult: Forbid($"Access denied to external stream: {computedStream}"));
 			}
 
-			return (isValidationSuccessful: true, actionResult: Ok());
+			// For Horde streams, check if stream exists to differentiate NotFound vs Forbid
+			StreamId streamId = new StreamId(computedStream);
+			if (!_buildConfig.Value.TryGetStream(streamId, out _))
+			{
+				return (isValidationSuccessful: false, actionResult: NotFound($"Stream not found: {computedStream}"));
+			}
+
+			// Stream exists but user not authorized
+			return (isValidationSuccessful: false, actionResult: Forbid(StreamAclAction.ViewStream, streamId));
+		}
+
+		/// <summary>
+		/// Determines if the given stream identifier is a non-Horde stream format.
+		/// </summary>
+		/// <param name="stream">The stream identifier to check.</param>
+		/// <returns>True if this is a non-Horde stream (starts with '++'), false otherwise.</returns>
+		private static bool IsNonHordeStream(string stream)
+		{
+			// Perforce branch format (++Project+Stream) cannot be attributed to Horde ACLs
+			return !String.IsNullOrEmpty(stream) && stream.StartsWith("++", StringComparison.Ordinal);
+		}
+
+		/// <summary>
+		/// Filters the provided streams array to only include streams the user is authorized to access.
+		/// </summary>
+		/// <param name="streams">The array of stream identifiers to filter.</param>
+		/// <returns>An array containing only the authorized streams. May be empty if no streams are authorized.</returns>
+		private string[] FilterAuthorizedStreams(string[]? streams)
+		{
+			if (streams == null || streams.Length == 0)
+			{
+				return Array.Empty<string>();
+			}
+
+			List<string> authorized = new List<string>(streams.Length);
+
+			foreach (string stream in streams)
+			{
+				if (String.IsNullOrEmpty(stream))
+				{
+					continue;
+				}
+
+				if (IsAuthorizedForStream(stream))
+				{
+					authorized.Add(stream);
+				}
+			}
+
+			return authorized.ToArray();
+		}
+
+		/// <summary>
+		/// Checks if the user is authorized to access a single stream.
+		/// </summary>
+		/// <param name="stream">The stream identifier to check authorization for.</param>
+		/// <returns>True if authorized (or stream is null/empty/non-Horde), false if not authorized.</returns>
+		/// <remarks>This is possibly overriden by <see cref="PerformanceTrendsConfig.DisableStreamBasedAuth"/>.</remarks>
+		private bool IsAuthorizedForStream(string? stream)
+		{
+			// Check killswitch config.
+			if (_performanceTrendsConfig.Value.DisableStreamBasedAuth)
+			{
+				return true;
+			}
+
+			// Null or empty stream - allow (no stream to restrict)
+			if (String.IsNullOrEmpty(stream))
+			{
+				return false;
+			}
+
+			// Non-Horde streams (++prefix): allow through, can't attribute to ACL
+			if (IsNonHordeStream(stream))
+			{
+				if (_performanceTrendsConfig.Value.HideExternalResults)
+				{
+					return false;
+				}
+
+				return true;
+			}
+
+			// Attempt Horde ACL validation
+			StreamId streamId = new StreamId(stream);
+			if (_buildConfig.Value.TryGetStream(streamId, out StreamConfig? config) && config.Authorize(StreamAclAction.ViewStream, User))
+			{
+				return true;
+			}
+
+			return false;
 		}
 
 		#endregion -- Private Helpers --

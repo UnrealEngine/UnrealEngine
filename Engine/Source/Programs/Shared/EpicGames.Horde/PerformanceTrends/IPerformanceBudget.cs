@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 
 namespace EpicGames.Horde.PerformanceTrends
@@ -60,9 +59,10 @@ namespace EpicGames.Horde.PerformanceTrends
 		UserId? Owner { get; }
 
 		/// <summary>
-		/// The Horde stream this budget belongs to.
+		/// The computed stream this budget belongs to.
+		/// This is typically sourced from the performance data's ComputedStream field (e.g., "++Fortnite+Main").
 		/// </summary>
-		StreamId StreamId { get; }
+		string ComputedStream { get; }
 
 		/// <summary>
 		/// The test project name this budget applies to.
