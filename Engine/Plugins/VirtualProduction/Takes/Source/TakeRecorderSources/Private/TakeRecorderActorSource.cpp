@@ -40,7 +40,9 @@
 #include "MovieSceneTakeTrack.h"
 #include "MovieSceneTakeSettings.h"
 #include "Tracks/MovieSceneSpawnTrack.h"
+#include "Tracks/MovieScene3DAttachTrack.h"
 #include "Sections/MovieSceneSpawnSection.h"
+#include "MovieSceneBinding.h"
 
 #include "NamingTokens/TakeRecorderNamingTokensContext.h"
 #include "Recorder/TakeRecorderSubsystem.h"
@@ -438,6 +440,15 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequen
 		}
 	}
 
+	bool bReuseExistingBinding = CheckIfBindingCanBeReused(SequenceInfo);
+	bool bRegenerateBindingGuid = false;
+	if (UTakeRecorderSources* Sources = GetTypedOuter<UTakeRecorderSources>();
+		Sources != nullptr && bReuseExistingBinding)
+	{
+		// if we reusing a binding but recording into subsequences, we need a new guid to record into.
+		bRegenerateBindingGuid = Sources->GetSettings().bRecordSourcesIntoSubSequences;
+	}
+
 	// Recording operates on a DuplicateObject copy of each source; the Take Recorder panel
 	// shows the original. Store a weak pointer to the original now so FinalizeRecording can
 	// update its Target after recording ends. The original is identified by matching
@@ -501,7 +512,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequen
 		else
 		{
 			// Create a Possessable object binding in the Sequence and then bind it to our actor
-			if (!bTargetIsSequencerActor)
+			if (!bTargetIsSequencerActor || bRegenerateBindingGuid)
 			{
 			#if WITH_EDITOR
 				const FString ActorID = ActorToRecord->GetActorLabel();
@@ -607,8 +618,10 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequen
 	// Any components spawned at runtime will get picked up on Tick and have section recorders created for them mid-recording.
 	// For Sequencer-managed actors in preserve mode, skip section recorder creation only when the binding already
 	// has existing tracks in the recording sequence. If there are no tracks yet, we still need to record them.
+	// When bReuseExistingBinding is set the only existing track is a parent-attachment track with no
+	// recorded data, so we must still run section recorders to capture the take into the reused binding.
 	bool bSkipSectionRecorders = false;
-	if (bTargetIsSequencerActor && !OverwriteExistingTrackData())
+	if (bTargetIsSequencerActor && !OverwriteExistingTrackData() && !bReuseExistingBinding)
 	{
 		const UMovieScene* RecordingMovieScene = TargetLevelSequence ? TargetLevelSequence->GetMovieScene() : nullptr;
 		const FMovieSceneBinding* ExistingBinding = RecordingMovieScene ? RecordingMovieScene->FindBinding(CachedObjectBindingGuid) : nullptr;
@@ -2461,8 +2474,22 @@ bool UTakeRecorderActorSource::SupportsSubsceneForTarget(ULevelSequence* InLevel
 	{
 		return false;
 	}
-
-	return !UE::TakesCore::FActorSequenceInformation(InLevelSequence, Target.Get()).IsControlledBySequence();
+	UE::TakesCore::FActorSequenceInformation Info(InLevelSequence, Target.Get());
+	if (Info.IsPossessable())
+	{
+		bool bRecordSubSeqs = false;
+		if (UTakeRecorderSources* Sources = GetTypedOuter<UTakeRecorderSources>())
+		{
+			bRecordSubSeqs = Sources->GetSettings().bRecordSourcesIntoSubSequences;
+		}
+		bool bReuse = CheckIfBindingCanBeReused(Info);
+		if (!bReuse)
+		{
+			return false;
+		}
+		return bReuse && bRecordSubSeqs;
+	}
+	return !Info.IsControlledBySequence();
 }
 
 void UTakeRecorderActorSource::SetAttachRecordBehaviour(ETakeRecorderAttachRecordBehaviour InAttachRecordBehaviour)
@@ -2502,6 +2529,37 @@ void UTakeRecorderActorSource::SetSourceActor(TSoftObjectPtr<AActor> InTarget)
 	// Whenever the actor to record changes we need to rebuild the recorded property map as it
 	// displays all possible properties/components to record for the current actor class.
 	RebuildRecordedPropertyMap();
+}
+
+bool UTakeRecorderActorSource::CheckIfBindingCanBeReused(const UE::TakesCore::FActorSequenceInformation& SequenceInfo) const
+{
+	// If the existing possessable binding lives in the root sequence and holds only a single
+	// UMovieScene3DAttachTrack (i.e. the child is attached to a spawnable parent but has no
+	// recorded take data of its own) then reuse the binding in place rather than letting the
+	// normal flow replace it.
+	//
+	// The root-sequence restriction is important: when recording into sub-sequences, reusing
+	// a root-sequence binding would cause the recorded data to land in the root rather than
+	// the intended sub-sequence, overwriting what the sub-sequence expects.
+	if (SequenceInfo.IsPossessable() && SequenceInfo.GetControllingSequenceID() == MovieSceneSequenceID::Root)
+	{
+		TStrongObjectPtr<UMovieSceneSequence> StrongControllingSequence = SequenceInfo.GetControllingSequence().Pin();
+		UMovieScene* ControllingMovieScene = StrongControllingSequence.IsValid() ? StrongControllingSequence->GetMovieScene() : nullptr;
+		if (ControllingMovieScene)
+		{
+			if (FMovieSceneBinding* Binding = ControllingMovieScene->FindBinding(SequenceInfo.GetCachedObjectBindingGuid()))
+			{
+				const TArray<UMovieSceneTrack*>& Tracks = Binding->GetTracks();
+				// Exactly one track, and it must be the attach track — any other count or track
+				// type means recorded data is present and the normal rules should apply.
+				if (Tracks.Num() == 1 && Tracks[0]->IsA<UMovieScene3DAttachTrack>())
+				{
+					return true;
+				}
+			}
+		}
+	}
+	return false;
 }
 
 bool UTakeRecorderActorSource::GetRecordToPossessable() const
