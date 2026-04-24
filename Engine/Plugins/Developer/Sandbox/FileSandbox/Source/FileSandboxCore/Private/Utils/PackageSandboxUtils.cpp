@@ -246,4 +246,30 @@ TArray<UPackage*> GetDirtyPackages()
 #endif
 	return DirtyPackages;
 }
+
+void AppendExternalPersistentLevelForReload(
+	TArray<FName>& InOutPackagesPendingHotReload,
+	TConstArrayView<FName> InPackagesPendingPurge)
+{
+#if WITH_EDITOR
+	UWorld* CurrentWorld = GetCurrentWorld();
+	if (!CurrentWorld)
+	{
+		return;
+	}
+
+	ULevel* PersistentLevel = CurrentWorld->PersistentLevel;
+	if (!PersistentLevel || !PersistentLevel->IsUsingExternalObjects())
+	{
+		return;
+	}
+
+	const FName PackageName = PersistentLevel->GetPackage()->GetFName();
+	if (!InPackagesPendingPurge.Contains(PackageName)
+		&& !InOutPackagesPendingHotReload.Contains(PackageName))
+	{
+		InOutPackagesPendingHotReload.Add(PackageName);
+	}
+#endif
+}
 }
