@@ -236,6 +236,11 @@ void ConvertToDynamicMesh3(const FHalfEdgeMesh& HalfEdgeMesh, const FDynamicMesh
 	for (int32 UVLayer(0); UVLayer < NumUVLayers; ++UVLayer)
 	{
 		const FDynamicMeshUVOverlay* SourceUVOverlay = InputMesh.Attributes()->GetUVLayer(UVLayer);
+		if (SourceUVOverlay->ElementCount() == 0)
+		{
+			continue;
+		}
+
 		FDynamicMeshUVOverlay* TargetUVOverlay = RefinedMesh.Attributes()->GetUVLayer(UVLayer);
 
 		const bool bSourceOverlayHasSeamEdges = SourceUVOverlay->HasInteriorSeamEdges();
@@ -275,6 +280,14 @@ void ConvertToDynamicMesh3(const FHalfEdgeMesh& HalfEdgeMesh, const FDynamicMesh
 
 			FIndex3i TargetUVTri(IndexConstants::InvalidID, IndexConstants::InvalidID, IndexConstants::InvalidID);
 			
+			if (!SourceUVOverlay->IsSetTriangle(MeshSourceTriId[BaseTriangleIndex]))
+			{
+				// no source triangle -> do nothing.
+				continue;
+			}
+
+			const FIndex3i SourceUVTri = SourceUVOverlay->GetTriangle(MeshSourceTriId[BaseTriangleIndex]);
+
 			for (int32 j=0; j<3; ++j)
 			{
 				const int32 VID = Triangle[j];
@@ -283,9 +296,6 @@ void ConvertToDynamicMesh3(const FHalfEdgeMesh& HalfEdgeMesh, const FDynamicMesh
 				{
 					// this maps to the original mesh. find the corresponding corner in the original topology
 					// and look up the attribute index at that corner
-					
-					const FIndex3i SourceUVTri = SourceUVOverlay->GetTriangle(MeshSourceTriId[BaseTriangleIndex]);
-
 					const int32 OrigVID = MeshSourceVtxId[VID];
 
 					bool Found = false;
@@ -416,8 +426,12 @@ void ConvertToDynamicMesh3(const FHalfEdgeMesh& HalfEdgeMesh, const FDynamicMesh
 
 		for (int32 TID(0); TID < HalfEdgeMesh.MaxTriID(); ++TID)
 		{
-			const int32 InputTriangleIndex = MeshSourceTriId[HalfEdgeMesh.GetBaseTriangleIndex(TID)];
-			TargetMaterialID->SetNewValue(TID, SourceMaterialID->GetValue(InputTriangleIndex));
+			const int32 BaseTriangleIndex = HalfEdgeMesh.GetBaseTriangleIndex(TID);
+			if (ensure(BaseTriangleIndex >= 0 && BaseTriangleIndex < InputMesh.TriangleCount()))
+			{
+				const int32 InputTriangleIndex = MeshSourceTriId[BaseTriangleIndex];
+				TargetMaterialID->SetNewValue(TID, SourceMaterialID->GetValue(InputTriangleIndex));
+			}
 		}
 	}
 
@@ -432,8 +446,12 @@ void ConvertToDynamicMesh3(const FHalfEdgeMesh& HalfEdgeMesh, const FDynamicMesh
 
 		for (int32 TID(0); TID < HalfEdgeMesh.MaxTriID(); ++TID)
 		{
-			const int32 InputTriangleIndex = MeshSourceTriId[HalfEdgeMesh.GetBaseTriangleIndex(TID)];
-			TargetPolygroupLayer->SetNewValue(TID, SourcePolygroupLayer->GetValue(InputTriangleIndex));
+			const int32 BaseTriangleIndex = HalfEdgeMesh.GetBaseTriangleIndex(TID);
+			if (ensure(BaseTriangleIndex >= 0 && BaseTriangleIndex < InputMesh.TriangleCount()))
+			{
+				const int32 InputTriangleIndex = MeshSourceTriId[BaseTriangleIndex];
+				TargetPolygroupLayer->SetNewValue(TID, SourcePolygroupLayer->GetValue(InputTriangleIndex));
+			}
 		}
 	}
 }
@@ -495,6 +513,11 @@ void ConvertToMeshPartitionMesh(const FHalfEdgeMesh& HalfEdgeMesh, const FDynami
 	for (int32 UVLayer(0); UVLayer < NumUVLayers && UVLayer < 1; ++UVLayer)
 	{
 		const FDynamicMeshUVOverlay* SourceUVOverlay = InputMesh.Attributes()->GetUVLayer(UVLayer);
+		if (SourceUVOverlay->ElementCount() == 0)
+		{
+			continue;
+		}
+
 		const bool bSourceOverlayHasSeamEdges = SourceUVOverlay->HasInteriorSeamEdges();
 		
 		TArray<int32> UVVtxIdCompact;  //< map original vertices indices to compact indices
@@ -504,9 +527,7 @@ void ConvertToMeshPartitionMesh(const FHalfEdgeMesh& HalfEdgeMesh, const FDynami
 		UVSourceVtxId.Reserve(SourceUVOverlay->ElementCount());
 
 		int32 CompactEID(0);
-	
 		int32 DestVID = 0;
-
 
 		// first we inherit all the elements at the root vertices
 		for (int32 EID : SourceUVOverlay->ElementIndicesItr())
@@ -534,6 +555,13 @@ void ConvertToMeshPartitionMesh(const FHalfEdgeMesh& HalfEdgeMesh, const FDynami
 
 			FIndex3i TargetUVTri(IndexConstants::InvalidID, IndexConstants::InvalidID, IndexConstants::InvalidID);
 			
+			if (!SourceUVOverlay->IsSetTriangle(MeshSourceTriId[BaseTriangleIndex]))
+			{
+				continue;
+			}
+
+			const FIndex3i SourceUVTri = SourceUVOverlay->GetTriangle(MeshSourceTriId[BaseTriangleIndex]);
+
 			for (int32 j=0; j<3; ++j)
 			{
 				const int32 VID = Triangle[j];
@@ -542,9 +570,6 @@ void ConvertToMeshPartitionMesh(const FHalfEdgeMesh& HalfEdgeMesh, const FDynami
 				{
 					// this maps to the original mesh. find the corresponding corner in the original topology
 					// and look up the attribute index at that corner
-					
-					const FIndex3i SourceUVTri = SourceUVOverlay->GetTriangle(MeshSourceTriId[BaseTriangleIndex]);
-
 					const int32 OrigVID = MeshSourceVtxId[VID];
 
 					bool Found = false;
