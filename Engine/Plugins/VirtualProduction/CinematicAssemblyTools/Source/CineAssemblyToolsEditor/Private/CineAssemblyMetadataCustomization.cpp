@@ -14,6 +14,7 @@
 #include "MovieSceneSubAssemblySection.h"
 #include "NamingTokensEngineSubsystem.h"
 #include "PropertyCustomizationHelpers.h"
+#include "ScopedTransaction.h"
 #include "SNamingTokensEditableTextBox.h"
 #include "UI/SAssemblyMetadataLink.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -193,9 +194,16 @@ void FCineAssemblyMetadataCustomization::CustomizeChildren(TSharedRef<IPropertyH
 					return Value;
 				});
 
+		// Resolves to the current Key of this metadata entry on every read, so the widget tracks user renames instead of caching a stale string.
+		const TAttribute<FString> MetadataKeyAttribute = TAttribute<FString>::CreateLambda([WeakSchema = TWeakObjectPtr<UCineAssemblySchema>(Schema), Index = ArrayIndex]() -> FString
+			{
+				UCineAssemblySchema* SchemaPtr = WeakSchema.Get();
+				return (SchemaPtr && SchemaPtr->AssemblyMetadata.IsValidIndex(Index)) ? SchemaPtr->AssemblyMetadata[Index].Key : FString();
+			});
+
 		DefaultValueWidget->AddSlot((uint8)ECineAssemblyMetadataType::String)
 			[
-				SNew(SAssemblyMetadataLink, Schema->TemplateSequence, MetadataDesc.Key)
+				SNew(SAssemblyMetadataLink, Schema->TemplateSequence, MetadataKeyAttribute)
 					[
 						MakeStringDefaultValueWidget(MetadataDesc, PropertyHandle)
 					]
@@ -258,7 +266,7 @@ void FCineAssemblyMetadataCustomization::CustomizeChildren(TSharedRef<IPropertyH
 
 		DefaultValueWidget->AddSlot((uint8)ECineAssemblyMetadataType::AssetPath)
 			[
-				SNew(SAssemblyMetadataLink, Schema->TemplateSequence, MetadataDesc.Key)
+				SNew(SAssemblyMetadataLink, Schema->TemplateSequence, MetadataKeyAttribute)
 					[
 						SNew(SObjectPropertyEntryBox)
 							.ThumbnailPool(CustomizationUtils.GetThumbnailPool())
@@ -288,7 +296,7 @@ void FCineAssemblyMetadataCustomization::CustomizeChildren(TSharedRef<IPropertyH
 
 		DefaultValueWidget->AddSlot((uint8)ECineAssemblyMetadataType::CineAssembly)
 			[
-				SNew(SAssemblyMetadataLink, Schema->TemplateSequence, MetadataDesc.Key)
+				SNew(SAssemblyMetadataLink, Schema->TemplateSequence, MetadataKeyAttribute)
 					[
 						SNew(SObjectPropertyEntryBox)
 							.AllowedClass(UCineAssembly::StaticClass())
@@ -476,11 +484,43 @@ void FCineAssemblyMetadataCustomization::CustomizeKeyProperty(TSharedRef<IProper
 					})
 				.OnTextCommitted_Lambda([this, PropertyHandle](const FText& InText, ETextCommit::Type InCommitType)
 					{
-						const FString NewKeyName = InText.ToString();
-						PropertyHandle->SetValue(NewKeyName);
+						RenameMetadataKey(PropertyHandle, InText.ToString());
 					})
 				.OnVerifyTextChanged_Raw(this, &FCineAssemblyMetadataCustomization::ValidateKeyName)
 		];
+}
+
+void FCineAssemblyMetadataCustomization::RenameMetadataKey(TSharedRef<IPropertyHandle> KeyPropertyHandle, const FString& NewKeyName)
+{
+	FString OldKeyName;
+	KeyPropertyHandle->GetValue(OldKeyName);
+
+	if (OldKeyName == NewKeyName)
+	{
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("RenameMetadataKey", "Rename Metadata Key"));
+
+	// Capture any existing link for the old key before SetValue, in case downstream validation clears it
+	FGuid LinkedAssetID;
+	if (Schema && Schema->TemplateSequence)
+	{
+		if (const FGuid* Found = Schema->TemplateSequence->MetadataLinks.Find(OldKeyName))
+		{
+			LinkedAssetID = *Found;
+		}
+	}
+
+	KeyPropertyHandle->SetValue(NewKeyName);
+
+	// Migrate the TemplateSequence's MetadataLinks entry from the old key to the new one, preserving the linked asset
+	if (LinkedAssetID.IsValid() && Schema && Schema->TemplateSequence)
+	{
+		Schema->TemplateSequence->Modify();
+		Schema->TemplateSequence->MetadataLinks.Remove(OldKeyName);
+		Schema->TemplateSequence->MetadataLinks.Add(NewKeyName, LinkedAssetID);
+	}
 }
 
 bool FCineAssemblyMetadataCustomization::ValidateKeyName(const FText& InText, FText& OutErrorMessage) const

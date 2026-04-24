@@ -38,7 +38,7 @@ void SAssemblyMetadataLink::Construct(const FArguments& InArgs, UCineAssembly* I
 	ConstructInternal(InArgs);
 }
 
-void SAssemblyMetadataLink::Construct(const FArguments& InArgs, UCineAssembly* InAssembly, const FString& InMetadataKey)
+void SAssemblyMetadataLink::Construct(const FArguments& InArgs, UCineAssembly* InAssembly, const TAttribute<FString>& InMetadataKey)
 {
 	// The widget requires a valid input assembly to be operational
 	if (!ensure(InAssembly))
@@ -153,7 +153,7 @@ TSharedRef<SWidget> SAssemblyMetadataLink::BuildMenuContent()
 			return true;
 		});
 	}
-	else if (const FAssemblyMetadataDesc* MetadataDesc = Schema->FindMetadataDesc(MetadataKey))
+	else if (const FAssemblyMetadataDesc* MetadataDesc = Schema->FindMetadataDesc(MetadataKey.Get()))
 	{
 		// Metadata Mode: list compatible associated assets as radio buttons (a metadata field can only be linked to one asset)
 		// Associated assets are only compatible with String and AssetPath metadata types, not CineAssembly
@@ -185,7 +185,8 @@ TSharedRef<SWidget> SAssemblyMetadataLink::BuildMenuContent()
 
 void SAssemblyMetadataLink::AddMenuEntryForAsset(FMenuBuilder& MenuBuilder, FGuid AssetID, const FText& DisplayName)
 {
-	const FText Tooltip = IsAssetLinked(MetadataKey, AssetID)
+	const FString CurrentKey = MetadataKey.Get();
+	const FText Tooltip = IsAssetLinked(CurrentKey, AssetID)
 		? FText::Format(LOCTEXT("UnlinkTooltip", "Unlink from '{0}'"), DisplayName)
 		: FText::Format(LOCTEXT("LinkTooltip", "Link to '{0}'"), DisplayName);
 
@@ -194,9 +195,9 @@ void SAssemblyMetadataLink::AddMenuEntryForAsset(FMenuBuilder& MenuBuilder, FGui
 		Tooltip,
 		FSlateIcon(),
 		FUIAction(
-			FExecuteAction::CreateSP(this, &SAssemblyMetadataLink::ToggleMetadataLink, MetadataKey, AssetID),
+			FExecuteAction::CreateSP(this, &SAssemblyMetadataLink::ToggleMetadataLink, CurrentKey, AssetID),
 			FCanExecuteAction(),
-			FIsActionChecked::CreateSP(this, &SAssemblyMetadataLink::IsAssetLinked, MetadataKey, AssetID)
+			FIsActionChecked::CreateSP(this, &SAssemblyMetadataLink::IsAssetLinked, CurrentKey, AssetID)
 		),
 		NAME_None,
 		EUserInterfaceActionType::RadioButton
@@ -251,8 +252,9 @@ bool SAssemblyMetadataLink::HasAnyLink() const
 	}
 	else if (const UCineAssemblySchema* Schema = GetSchema())
 	{
-		const bool bKeyIsValid = Schema->FindMetadataDesc(MetadataKey) != nullptr;
-		return bKeyIsValid && Assembly->MetadataLinks.Contains(MetadataKey);
+		const FString CurrentKey = MetadataKey.Get();
+		const bool bKeyIsValid = Schema->FindMetadataDesc(CurrentKey) != nullptr;
+		return bKeyIsValid && Assembly->MetadataLinks.Contains(CurrentKey);
 	}
 
 	return false;
@@ -278,7 +280,7 @@ EVisibility SAssemblyMetadataLink::GetLinkButtonVisibility() const
 		});
 		return bHasCompatibleField ? EVisibility::Visible : EVisibility::Collapsed;
 	}
-	else if (const FAssemblyMetadataDesc* MetadataDesc = Schema->FindMetadataDesc(MetadataKey))
+	else if (const FAssemblyMetadataDesc* MetadataDesc = Schema->FindMetadataDesc(MetadataKey.Get()))
 	{
 		// Check if any associated assets are compatible (only for String and AssetPath types)
 		if (MetadataDesc->Type == ECineAssemblyMetadataType::String || MetadataDesc->Type == ECineAssemblyMetadataType::AssetPath)
@@ -324,7 +326,7 @@ FText SAssemblyMetadataLink::GetLinkedAssetName() const
 	if (UCineAssembly* Assembly = WeakAssembly.Get())
 	{
 		// In Metadata Mode, show the linked target's name (resolved or template depending on bEvaluateTokens)
-		if (const FGuid* LinkedID = Assembly->MetadataLinks.Find(MetadataKey))
+		if (const FGuid* LinkedID = Assembly->MetadataLinks.Find(MetadataKey.Get()))
 		{
 			// Check associated assets first
 			if (const FAssemblyAssociatedAssetDesc* AssetDesc = Algo::FindBy(Assembly->AssociatedAssets, *LinkedID, &FAssemblyAssociatedAssetDesc::AssetID))
