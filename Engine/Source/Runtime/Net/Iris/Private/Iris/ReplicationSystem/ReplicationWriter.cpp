@@ -2293,7 +2293,7 @@ uint32 FReplicationWriter::WriteRootObjectsPendingDestroy(FNetSerializationConte
 			else if (ObjectData.bTearOff)
 			{
 				// The object data reason should have been set already
-				ensure(Reason == EInternalDetachReason::TornOff);
+				ensureMsgf(Reason == EInternalDetachReason::TornOff, TEXT("TearOff/IDR mismatch: got %u. Object: %s Info.TearOff: %d"), static_cast<uint32>(Reason), ToCStr(NetRefHandleManager->PrintObjectFromIndex(InternalIndex)), Info.TearOff);
 			}
 			// If the object is still replicating, then it's detaching because it's no longer relevant to this client
 			else if (!ObjectData.bIsAsyncStopping && !ObjectData.bPendingEndReplication)
@@ -2553,8 +2553,13 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 	FReplicationInfo& Info = GetReplicationInfo(InternalIndex);
 	const EReplicatedObjectState State = Info.GetState();
 
-	// As an object might still have subobjects pending destroy in the list of subobjects 
-	if (State == EReplicatedObjectState::Invalid || !ensureMsgf(State > EReplicatedObjectState::Invalid && State < EReplicatedObjectState::PendingDestroy, TEXT("Unsupported state %s ( InternalIndex: %u )"), ToCStr(LexToString(State)), InternalIndex))
+	// As an object might still have subobjects pending destroy in the list of subobjects
+	if (State == EReplicatedObjectState::Invalid || !ensureMsgf(State > EReplicatedObjectState::Invalid && State < EReplicatedObjectState::PendingDestroy, TEXT("Unsupported state %s. Object: %s IsSubObject: %d HadDirtyBit: %d ( InternalIndex: %u )"),
+		  ToCStr(LexToString(State)),
+		  ToCStr(NetRefHandleManager->PrintObjectFromIndex(InternalIndex)),
+		  Info.IsSubObject,
+		  ObjectsWithDirtyChanges.GetBit(InternalIndex),
+		  InternalIndex))
 	{
 		return EWriteObjectStatus::InvalidState;
 	}
