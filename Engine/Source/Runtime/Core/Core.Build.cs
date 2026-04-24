@@ -209,9 +209,14 @@ public class Core : ModuleRules
 			// Core uses dlopen()
 			PublicSystemLibraries.Add("dl");
 
-			PrivateDependencyModuleNames.Add("mimalloc");
-			PrivateDefinitions.Add("PLATFORM_BUILDS_MIMALLOC=1");
-
+			// Mimalloc falls foul of the memory sanitizer via startup constructors that run
+			// pre main. So when using the memory sanitizer we disable use of mimalloc.
+			if (!Target.LinuxPlatform.bEnableMemorySanitizer)
+			{
+				PrivateDependencyModuleNames.Add("mimalloc");
+				PrivateDefinitions.Add("PLATFORM_BUILDS_MIMALLOC=1");
+			}
+			
 			if (Target.Configuration != UnrealTargetConfiguration.Shipping && Target.Type != TargetType.Program)
 			{
 				PublicDefinitions.Add("UE_MEMORY_TRACE_AVAILABLE=1");
