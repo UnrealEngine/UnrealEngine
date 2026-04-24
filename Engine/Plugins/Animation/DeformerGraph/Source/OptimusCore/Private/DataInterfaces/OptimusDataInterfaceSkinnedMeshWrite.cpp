@@ -168,6 +168,11 @@ UOptimusSkinnedMeshWriteDataProvider::UOptimusSkinnedMeshWriteDataProvider(FVTab
 {
 }
 
+void UOptimusSkinnedMeshWriteDataProvider::InitializePerKernelInputOutputMasks(TMap<int32, FInputOutputMask>&& InPerKernelMasks)
+{
+	PerKernelMasks = MoveTemp(InPerKernelMasks);
+}
+
 FComputeDataProviderRenderProxy* UOptimusSkinnedMeshWriteDataProvider::GetRenderProxy()
 {
 	FOptimusSkinnedMeshWriteDataProviderProxy* Proxy = new FOptimusSkinnedMeshWriteDataProviderProxy();
@@ -178,6 +183,7 @@ FComputeDataProviderRenderProxy* UOptimusSkinnedMeshWriteDataProvider::GetRender
 		Proxy->ComponentId = SkinnedMesh->GetPrimitiveSceneId();
 	}
 	Proxy->OutputMask = OutputMask;
+	Proxy->PerKernelMasks = PerKernelMasks;
 
 	if (WeakDeformerInstance.IsValid())
 	{
@@ -319,18 +325,20 @@ void FOptimusSkinnedMeshWriteDataProviderProxy::PostSubmit(FComputeContext& Cont
 		return;
 	}
 
+	const uint64 KernelOutputMask = PerKernelMasks.FindChecked(Context.GraphKernelIndex).OutputMask;
+
 	EMeshDeformerOutputBuffer DeformerOutputBuffers = EMeshDeformerOutputBuffer::None;
 
-	if (OutputMask & static_cast<uint64>(ESkinnedMeshWriteDataInterfaceOutputSelectorMask::Position))
+	if (KernelOutputMask & static_cast<uint64>(ESkinnedMeshWriteDataInterfaceOutputSelectorMask::Position))
 	{
 		DeformerOutputBuffers |= EMeshDeformerOutputBuffer::SkinnedMeshPosition;
 	}
-	if ((OutputMask & static_cast<uint64>(ESkinnedMeshWriteDataInterfaceOutputSelectorMask::TangentX)) ||
-		(OutputMask & static_cast<uint64>(ESkinnedMeshWriteDataInterfaceOutputSelectorMask::TangentZ)))
+	if ((KernelOutputMask & static_cast<uint64>(ESkinnedMeshWriteDataInterfaceOutputSelectorMask::TangentX)) ||
+		(KernelOutputMask & static_cast<uint64>(ESkinnedMeshWriteDataInterfaceOutputSelectorMask::TangentZ)))
 	{
 		DeformerOutputBuffers |= EMeshDeformerOutputBuffer::SkinnedMeshTangents;
 	}
-	if (OutputMask & static_cast<uint64>(ESkinnedMeshWriteDataInterfaceOutputSelectorMask::Color))
+	if (KernelOutputMask & static_cast<uint64>(ESkinnedMeshWriteDataInterfaceOutputSelectorMask::Color))
 	{
 		DeformerOutputBuffers |= EMeshDeformerOutputBuffer::SkinnedMeshVertexColor;
 	}

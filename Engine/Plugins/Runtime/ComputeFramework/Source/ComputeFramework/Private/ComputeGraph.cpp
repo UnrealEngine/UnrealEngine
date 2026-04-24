@@ -427,6 +427,33 @@ bool UComputeGraph::ValidateProviders(TArray< TObjectPtr<UComputeDataProvider> >
 	return true;
 }
 
+namespace ComputeFramework::Private
+{
+	TMap<int32, UComputeDataProvider::FInputOutputMask> BuildPerKernelInputOutputMasks(
+		int32 InDataInterfaceIndex, TArray<FComputeGraphEdge> const& InGraphEdges)
+	{
+		TMap<int32, UComputeDataProvider::FInputOutputMask> Result;
+		for (FComputeGraphEdge const& GraphEdge : InGraphEdges)
+		{
+			if (GraphEdge.DataInterfaceIndex != InDataInterfaceIndex)
+			{
+				continue;
+			}
+
+			UComputeDataProvider::FInputOutputMask& Entry = Result.FindOrAdd(GraphEdge.KernelIndex);
+			if (GraphEdge.bKernelInput)
+			{
+				Entry.InputMask |= 1llu << GraphEdge.DataInterfaceBindingIndex;
+			}
+			else
+			{
+				Entry.OutputMask |= 1llu << GraphEdge.DataInterfaceBindingIndex;
+			}
+		}
+		return Result;
+	}
+}
+
 void UComputeGraph::CreateDataProviders(int32 InBindingIndex, TObjectPtr<UObject>& InBindingObject, TArray< TObjectPtr<UComputeDataProvider> >& InOutDataProviders) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UComputeGraph::CreateDataProviders);
@@ -462,6 +489,12 @@ void UComputeGraph::CreateDataProviders(int32 InBindingIndex, TObjectPtr<UObject
 						DataProvider = DataInterface->CreateDataProvider(InBindingObject, InputMask, OutputMask);
 					}
 					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+					if (DataProvider && DataInterface->GetRequiresPerKernelInputOutputMasks())
+					{
+						DataProvider->InitializePerKernelInputOutputMasks(
+							ComputeFramework::Private::BuildPerKernelInputOutputMasks(DataInterfaceIndex, GraphEdges));
+					}
 				}
 
 				InOutDataProviders[DataInterfaceIndex] = DataProvider;
@@ -490,6 +523,12 @@ void UComputeGraph::InitializeDataProviders(int32 InBindingIndex, TObjectPtr<UOb
 					GetDataInterfaceInputOutputMasks(DataInterfaceIndex, InputMask, OutputMask);
 
 					InDataProviders[DataInterfaceIndex]->Initialize(DataInterface, InBindingObject, InputMask, InputMask);
+
+					if (DataInterface->GetRequiresPerKernelInputOutputMasks())
+					{
+						InDataProviders[DataInterfaceIndex]->InitializePerKernelInputOutputMasks(
+							ComputeFramework::Private::BuildPerKernelInputOutputMasks(DataInterfaceIndex, GraphEdges));
+					}
 				}
 			}
 		}

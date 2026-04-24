@@ -16,6 +16,8 @@ struct FComputeContext
 	ERHIFeatureLevel::Type FeatureLevel = static_cast<ERHIFeatureLevel::Type>(0);
 	const FSceneInterface* Scene = nullptr;
 	const FSceneView* View = nullptr; // Null if executed outside of view rendering.
+
+	int32 GraphKernelIndex = INDEX_NONE;
 };
 
 /** 
