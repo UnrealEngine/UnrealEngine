@@ -55,6 +55,7 @@ public:
 	SLATE_BEGIN_ARGS(SPropertyEditorAsset)
 		: _DisplayThumbnail(true)
 		, _DisplayUseSelected(true)
+		, _DisplayTransient(true)
 		, _DisplayBrowse(true)
 		, _EnableContentPicker(true)
 		, _DisplayCompactSize(true)
@@ -69,6 +70,7 @@ public:
 		SLATE_ARGUMENT(TOptional<bool>, AllowCreate)
 		SLATE_ARGUMENT(bool, DisplayThumbnail)
 		SLATE_ARGUMENT(bool, DisplayUseSelected)
+		SLATE_ARGUMENT(bool, DisplayTransient)
 		SLATE_ARGUMENT(bool, DisplayBrowse)
 		SLATE_EVENT(FSimpleDelegate, OnBrowseOverride)
 		SLATE_ATTRIBUTE(FText, OnBrowseToolTipOverride)
@@ -475,4 +477,7 @@ private:
 
 	/*Whether to show the 'Use Selected' item*/
 	bool bDisplayUseSelected;
+
+	/*Whether to show transient objects in the picker. */
+	bool bDisplayTransient;
 };
