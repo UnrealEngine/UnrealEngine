@@ -3,7 +3,9 @@
 #pragma once
 
 #include "UbaMemory.h"
+#if !UBA_STUB_BUILD
 #include <memory>
+#endif
 
 namespace uba
 {
@@ -401,6 +403,7 @@ namespace uba
 }
 
 // FNV-1a hash specialization so TString can be used as a key in UnorderedMap/Set.
+#if !UBA_STUB_BUILD
 namespace std
 {
 	template<>
@@ -421,3 +424,4 @@ namespace std
 		}
 	};
 }
+#endif // !UBA_STUB_BUILD

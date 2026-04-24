@@ -137,12 +137,17 @@ namespace uba
 		if (!strLen)
 			return false;
 
+	#if UBA_STUB_BUILD
+		// Freestanding stub has no strtoull. Detour core never parses numbers.
+		(void)str; (void)strLen; out = 0; return false;
+	#else
 		#if PLATFORM_WINDOWS
 		out = wcstoull(str, nullptr, 10);
 		#else
 		out = strtoull(str, nullptr, 10);
 		#endif
 		return out != 0 || Equals(str, TC("0"));
+	#endif
 	}
 
 	const tchar* GetFileName(const tchar* path)
@@ -501,12 +506,16 @@ namespace uba
 	{
 		if (count <= offset)
 			return false;
+	#if UBA_STUB_BUILD
+		(void)offset; out = 0; return false;
+	#else
 		#if PLATFORM_WINDOWS
 		out = wcstoul(data + offset, nullptr, 10);
 		#else
 		out = strtoul(data + offset, nullptr, 10);
 		#endif
 		return out != 0 || Equals(TCV("0"));
+	#endif
 	}
 
 	bool StringView::Parse(u16& out, u64 offset) const
@@ -539,12 +548,16 @@ namespace uba
 	{
 		if (!count)
 			return false;
+	#if UBA_STUB_BUILD
+		out = 0; return false;
+	#else
 		#if PLATFORM_WINDOWS
 		out = wcstof(data, nullptr);
 		#else
 		out = strtof(data, nullptr);
 		#endif
 		return out != 0 || Equals(TCV("0"));
+	#endif
 	}
 
 	bool StringView::Parse(TString& out, u64 offset) const
@@ -591,9 +604,14 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
+#if !UBA_STUB_BUILD
+	// Stub has no GetLastError (Win32) / errno-to-text plumbing. The LD_PRELOAD
+	// detour is the only non-test consumer of this ctor; gating it out keeps
+	// GetLastError + LastErrorToText(u32) off the stub's unresolved-symbol list.
 	LastErrorToText::LastErrorToText() : LastErrorToText(GetLastError())
 	{
 	}
+#endif
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

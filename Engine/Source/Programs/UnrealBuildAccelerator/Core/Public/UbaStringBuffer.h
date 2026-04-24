@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UbaString.h"
+#include <stdarg.h>
 
 namespace uba
 {

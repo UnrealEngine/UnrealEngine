@@ -17,6 +17,7 @@
 #include "UbaProtocol.h"
 #include "UbaRootPaths.h"
 #include "UbaScheduler.h"
+#include "UbaStaticPatcher.h"
 #include "UbaSessionClient.h"
 #include "UbaSessionServer.h"
 #include "UbaStorageClient.h"
@@ -337,6 +338,8 @@ namespace uba
 		TString configFile;
 		TString symbolFile;
 		u64 symbolOffset = 0;
+		TString patchBinaryIn;
+		TString patchBinaryOut;
 
 		struct VfsEntry { TString virtualPath; TString localPath; };
 		Vector<VfsEntry> vfsEntries;
@@ -549,6 +552,18 @@ namespace uba
 					#else
 					symbolOffset = strtol(plus+1, &endPtr, 0);
 					#endif
+				}
+				else if (name.Equals(TCV("-patchbinary")))
+				{
+					if (value.IsEmpty())
+						return PrintHelp(TC("-patchbinary needs a path"));
+					patchBinaryIn = value.data;
+				}
+				else if (name.Equals(TCV("-out")))
+				{
+					if (value.IsEmpty())
+						return PrintHelp(TC("-out needs a path"));
+					patchBinaryOut = value.data;
 				}
 				else if (name.Equals(TCV("-deletecas")))
 				{
@@ -1141,6 +1156,21 @@ namespace uba
 		if (exit)
 			return true;
 
+		// -patchbinary runs in utility mode (no command type required): takes a
+		// statically-linked ELF and produces a detour-patched copy suitable for
+		// running inside UBA.
+		if (!patchBinaryIn.empty())
+		{
+			if (patchBinaryOut.empty())
+				return logger.Error(TC("-patchbinary requires -out=<output path>"));
+
+			StringBuffer<> stubPath;
+			GetDirectoryOfCurrentModule(logger, stubPath);
+			stubPath.EnsureEndsWithSlash().Append(TCV("UbaStaticStub.bin"));
+
+			return PatchStaticBinary(logger, patchBinaryIn.c_str(), patchBinaryOut.c_str(), stubPath.data);
+		}
+
 		if (commandType == CommandType_NotSet)
 		{
 			const tchar* errorMsg = argc == 1 ? TC("") : TC("\nERROR: First argument must be command type. Options are 'local,remote or native'");
@@ -1502,9 +1532,27 @@ namespace uba
 		auto RunLocal = [&](SessionServer& sessionServer, const TString& app, const TString& arg, bool enableDetour)
 		{
 			u64 start = GetTime();
+
+			// Statically-linked ELFs (Go static, merge_zips etc.) cannot be
+			// reached by LD_PRELOAD. If detouring is requested and we see
+			// one, produce a patched `<app>.uba` copy via the static-detour
+			// rewriter and launch that instead. Dynamic binaries fall
+			// through untouched and take the existing LD_PRELOAD path.
+			TString actualApp = app;
+			if (enableDetour && IsStaticallyLinkedElf(logger, app.c_str()))
+			{
+				TString patchedApp = app + TC(".uba");
+				StringBuffer<> stubPath;
+				GetDirectoryOfCurrentModule(logger, stubPath);
+				stubPath.EnsureEndsWithSlash().Append(TCV("UbaStaticStub.bin"));
+				if (!PatchStaticBinary(logger, app.c_str(), patchedApp.c_str(), stubPath.data))
+					return logger.Error(TC("Failed to produce static-detoured copy of %s"), app.c_str());
+				actualApp = patchedApp;
+			}
+
 			ProcessStartInfo pinfo;
 			pinfo.description = app.c_str();
-			pinfo.application = app.c_str();
+			pinfo.application = actualApp.c_str();
 			pinfo.arguments = arg.c_str();
 			pinfo.workingDir = workDir.data;
 			pinfo.rootsHandle = rootsHandle;
