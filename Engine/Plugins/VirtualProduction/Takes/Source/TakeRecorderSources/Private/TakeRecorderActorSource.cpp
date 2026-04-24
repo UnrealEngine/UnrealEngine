@@ -4,6 +4,9 @@
 #include "Styling/SlateIconFinder.h"
 #include "MovieScene.h"
 #include "MovieSceneBindingReferences.h"
+#include "MovieSceneObjectBindingID.h"
+#include "MovieSceneSignedObject.h"
+#include "MovieSceneTimeHelpers.h"
 #include "LevelSequence.h"
 #include "Features/IModularFeatures.h"
 #include "Misc/ScopedSlowTask.h"
@@ -42,6 +45,7 @@
 #include "Tracks/MovieSceneSpawnTrack.h"
 #include "Tracks/MovieScene3DAttachTrack.h"
 #include "Sections/MovieSceneSpawnSection.h"
+#include "Sections/MovieScene3DAttachSection.h"
 #include "MovieSceneBinding.h"
 
 #include "NamingTokens/TakeRecorderNamingTokensContext.h"
@@ -56,6 +60,7 @@
 #include "SequencerUtilities.h"
 #include "ILevelSequenceEditorToolkit.h"
 #include "ISequencer.h"
+#include "LevelEditorSequencerIntegration.h"
 #endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderActorSource)
@@ -170,6 +175,237 @@ static AActor* TryLocateBoundActorInSequencerAndWorld(const ULevelSequence* Sequ
 	}
 
 	return TryLocateBoundActorByWorldLabel(ActorLabel);
+}
+
+bool IsActorSpawnedInActiveSequence(AActor* InActor)
+{
+	UTakeRecorderSubsystem* TRSubsystem = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>();
+	ULevelSequence* PendingSequence = TRSubsystem ? TRSubsystem->GetLevelSequence() : nullptr;
+	if (!PendingSequence || !PendingSequence->GetMovieScene() || !GEditor)
+	{
+		return false;
+	}
+
+	UE::TakesCore::FActorSequenceInformation ActorInfo(PendingSequence, InActor);
+	return ActorInfo.IsSpawnable();
+}
+
+TSharedPtr<ISequencer> FindSequencerForRootSequence(const ULevelSequence* RootSequence)
+{
+	for (const TWeakPtr<ISequencer>& Weak : FLevelEditorSequencerIntegration::Get().GetSequencers())
+	{
+		TSharedPtr<ISequencer> Pinned = Weak.Pin();
+		if (Pinned.IsValid() && Pinned->GetRootMovieSceneSequence() == RootSequence)
+		{
+			return Pinned;
+		}
+	}
+	return nullptr;
+}
+
+/*
+ * This may get called frequently and from a UI callback, so the child may already be attached to ExpectedParent
+ * in the level by the time we get here. If we leave that attachment in place, the sequencer's
+ * pre-animated state capture records "attached to ExpectedParent" as the restore value when our attach
+ * track first evaluates - turning the track into a no-op (scrubbing out of range or deleting it
+ * won't detach, because the restore state matches the animated state).
+ *
+ * Detach with KeepWorldTransform so nothing moves visibly - the attach track's first evaluation
+ * then re-attaches the child as authored, with "detached" correctly captured as pre-animated state.
+ *
+ * Returns false only when the child is attached to an actor other than ExpectedParent (unexpected
+ * state we refuse to touch). Returns true if the detach happened or there was nothing to detach.
+ */
+bool DetachChildPreservingWorldTransform(AActor* InChild, AActor* ExpectedParent)
+{
+	USceneComponent* ChildRoot = InChild->GetRootComponent();
+	if (!ChildRoot)
+	{
+		return false;
+	}
+
+	USceneComponent* CurrentAttachParent = ChildRoot->GetAttachParent();
+	if (!CurrentAttachParent)
+	{
+		// If we didn't find a parent, this is only a success if the expected parent is also null
+		return ExpectedParent == nullptr;
+	}
+
+	// Guard against unexpected state: the child should currently be attached to ExpectedParent,
+	// since that's the attachment we're being asked to mirror into the sequence.
+	if (CurrentAttachParent->GetOwner() != ExpectedParent)
+	{
+		return false;
+	}
+	ChildRoot->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+	return true;
+}
+
+bool HasExistingAttachSectionBinding(const UE::TakesCore::FActorSequenceInformation& ChildInfo)
+{
+	// As we expect parent to be a spawnable, both of these must exist in the sequence for an attach track to exist.
+	if (!ChildInfo.IsControlledBySequence())
+	{
+		return false;
+	}
+
+	// If ChildInfo is controlled, it must have a controlling sequence.
+	check(ChildInfo.GetControllingSequence().IsValid());
+	UMovieScene* ControllingMovieScene = ChildInfo.GetControllingSequence()->GetMovieScene();
+	for (UMovieSceneTrack* ExistingTrack : ControllingMovieScene->FindTracks(UMovieScene3DAttachTrack::StaticClass(), ChildInfo.GetCachedObjectBindingGuid()))
+	{
+		if (!ExistingTrack)
+		{
+			continue;
+		}
+
+		for (UMovieSceneSection* ExistingSection : ExistingTrack->GetAllSections())
+		{
+			if (UMovieScene3DAttachSection* ExistingAttachSection = Cast<UMovieScene3DAttachSection>(ExistingSection);
+				ExistingAttachSection != nullptr && ExistingAttachSection->GetConstraintBindingID().GetGuid().IsValid())
+			{
+				// we consider any existing binding to be valid, and we should not recreate another attachment if there is already an active one.
+				// We will let the Sequencer take care of that.
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+// CreateOrReplaceBinding broadcasts OnActorAddedToSequencer, which the level sequence editor
+// toolkit listens to in order to add default tracks (Transform/Visibility/etc). Strip them
+// here so we end up with a bare binding that only gets the attach track we add afterwards.
+void StripDefaultTracksFromBinding(UMovieScene* RootMovieScene, const FGuid& BindingGuid)
+{
+	FMovieSceneBinding* NewBinding = RootMovieScene->FindBinding(BindingGuid);
+	if (!NewBinding)
+	{
+		return;
+	}
+
+	TArray<UMovieSceneTrack*> DefaultTracks = NewBinding->GetTracks();
+	for (UMovieSceneTrack* DefaultTrack : DefaultTracks)
+	{
+		if (DefaultTrack)
+		{
+			RootMovieScene->Modify();
+			RootMovieScene->RemoveTrack(*DefaultTrack);
+		}
+	}
+}
+
+FGuid ResolveOrCreateRootBinding(TSharedPtr<ISequencer> Sequencer, ULevelSequence* RootSequence,
+	const UE::TakesCore::FActorSequenceInformation& ActorInfo)
+{
+	if (ActorInfo.IsControlledBySequence())
+	{
+		return ActorInfo.GetCachedObjectBindingGuid();
+	}
+
+	AActor* TargetActor = ActorInfo.GetTargetActor();
+	if (!TargetActor)
+	{
+		return FGuid();
+	}
+
+	UMovieScene* RootMovieScene = RootSequence->GetMovieScene();
+	if (!RootMovieScene)
+	{
+		return FGuid();
+	}
+
+	UE::Sequencer::FCreateBindingParams Params;
+	Params.bSetupDefaults = false;
+	Params.BindingNameOverride = TargetActor->GetActorLabel();
+	const FGuid NewGuid = FSequencerUtilities::CreateOrReplaceBinding(Sequencer, RootSequence, TargetActor, Params);
+	if (!NewGuid.IsValid())
+	{
+		return FGuid();
+	}
+
+	StripDefaultTracksFromBinding(RootMovieScene, NewGuid);
+	return NewGuid;
+}
+
+bool CreateAttachTrackWithConstraint(UMovieScene* MovieScene, const FGuid& ChildGuid, const FGuid& ParentGuid,
+	FMovieSceneSequenceID ParentSequenceID, FName SocketName, FName ComponentName)
+{
+	MovieScene->Modify();
+	UMovieScene3DAttachTrack* AttachTrack = Cast<UMovieScene3DAttachTrack>(
+		MovieScene->AddTrack(UMovieScene3DAttachTrack::StaticClass(), ChildGuid));
+	if (!AttachTrack)
+	{
+		return false;
+	}
+	AttachTrack->Modify();
+
+	const TRange<FFrameNumber> PlaybackRange = MovieScene->GetPlaybackRange();
+	const FFrameNumber StartFrame = UE::MovieScene::DiscreteInclusiveLower(PlaybackRange);
+	const int32 Duration = UE::MovieScene::DiscreteSize(PlaybackRange);
+
+	UE::MovieScene::FRelativeObjectBindingID BindingID(ParentGuid, ParentSequenceID);
+	AttachTrack->AddConstraint(StartFrame, Duration, SocketName, ComponentName, BindingID);
+	return true;
+}
+
+bool AddAttachTrackInActiveSequence(AActor* InChild, AActor* InParent, FName SocketName = NAME_None, FName ComponentName = NAME_None)
+{
+	if (!InChild || !InParent || !GEngine)
+	{
+		return false;
+	}
+
+	UTakeRecorderSubsystem* TakeRecorder = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>();
+	ULevelSequence* RootSequence = TakeRecorder ? TakeRecorder->GetLevelSequence() : nullptr;
+	UMovieScene* MovieScene = RootSequence ? RootSequence->GetMovieScene() : nullptr;
+	if (!MovieScene || MovieScene->IsReadOnly())
+	{
+		return false;
+	}
+
+	TSharedPtr<ISequencer> Sequencer = FindSequencerForRootSequence(RootSequence);
+	if (!Sequencer.IsValid())
+	{
+		return false;
+	}
+
+	const UE::TakesCore::FActorSequenceInformation ChildInfo(RootSequence, InChild);
+	const UE::TakesCore::FActorSequenceInformation ParentInfo(RootSequence, InParent);
+
+	if (HasExistingAttachSectionBinding(ChildInfo))
+	{
+		return true;
+	}
+
+	if (!DetachChildPreservingWorldTransform(InChild, InParent))
+	{
+		return false;
+	}
+
+	{
+		// Defer signed-object change broadcasts across all our mutations, then force-flush on scope
+		// exit so the sequencer picks up the new binding + attach track before we notify it below.
+		UE::MovieScene::FScopedSignedObjectModifyDefer Defer(/*bInForceFlush=*/true);
+
+		RootSequence->Modify();
+
+		const FGuid ChildGuid = ResolveOrCreateRootBinding(Sequencer, RootSequence, ChildInfo);
+		const FGuid ParentGuid = ResolveOrCreateRootBinding(Sequencer, RootSequence, ParentInfo);
+		if (!ChildGuid.IsValid() || !ParentGuid.IsValid())
+		{
+			return false;
+		}
+
+		if (!CreateAttachTrackWithConstraint(MovieScene, ChildGuid, ParentGuid,
+			ParentInfo.GetControllingSequenceID(), SocketName, ComponentName))
+		{
+			return false;
+		}
+	} // Defer flushes here, ensuring compiled data sees our changes before the refresh below.
+
+	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::RefreshAllImmediately);
+	return true;
 }
 
 #endif // WITH_EDITOR
@@ -360,6 +596,17 @@ void UTakeRecorderActorSource::TryRecoverTarget(const ULevelSequence* InSequence
 		}
 	}
 #endif
+}
+
+void UTakeRecorderActorSource::Initialize()
+{
+#if WITH_EDITOR
+	if (!HasAnyFlags(RF_ClassDefaultObject) && GEngine)
+	{
+		GEngine->OnLevelActorAttached().AddUObject(this, &UTakeRecorderActorSource::HandleActorAttached);
+		GEngine->OnLevelActorDetached().AddUObject(this, &UTakeRecorderActorSource::HandleActorDetached);
+	}
+#endif // WITH_EDITOR
 }
 
 bool UTakeRecorderActorSource::IsValid() const
@@ -1735,6 +1982,9 @@ void UTakeRecorderActorSource::BeginDestroy()
 {
 #if WITH_EDITOR
 	FTSTicker::GetCoreTicker().RemoveTicker(RecoveryTickerHandle);
+
+	CleanupAttachedDelegates();
+
 #endif
 	Super::BeginDestroy();
 }
@@ -1943,6 +2193,85 @@ void UTakeRecorderActorSource::UpdateCachedNumberOfRecordedProperties()
 		RecordedProperties->UpdateCachedValues();
 	}
 }
+
+void UTakeRecorderActorSource::CleanupAttachedDelegates()
+{
+#if WITH_EDITOR
+	if (!IsEngineExitRequested() && GEngine)
+	{
+		GEngine->OnLevelActorDetached().RemoveAll(this);
+		GEngine->OnLevelActorAttached().RemoveAll(this);
+	}
+#endif // WITH_EDITOR
+}
+
+#if WITH_EDITOR
+void UTakeRecorderActorSource::HandleActorAttached(AActor* InChild, const AActor* InParent)
+{
+	if (InChild == nullptr || InParent == nullptr)
+	{
+		return;
+	}
+
+	if (InChild != Target.Get())
+	{
+		return;
+	}
+
+	// In the case of an attach track, this callback can fire a lot. Therefore, check to see if the attachment has actually changed to
+	// a new parent, otherwise return early.
+	if (InParent == WeakAttachParent)
+	{
+		return;
+	}
+
+	AActor* NonConstParent = const_cast<AActor*>(InParent);
+	if (UE::TakeRecorderActorSource::Private::IsActorSpawnedInActiveSequence(NonConstParent))
+	{
+		// Defer out of the AttachToComponent broadcast scope: AddAttachTrackInActiveSequence triggers
+		// a synchronous sequence re-evaluation whose attach system would re-enter AttachToComponent
+		// from inside the outer call's broadcast (not re-entrant). Running next tick lets the outer
+		// call unwind first.
+		TWeakObjectPtr<AActor> WeakChild(InChild);
+		TWeakObjectPtr<AActor> WeakParent(NonConstParent);
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+			[this, WeakChild, WeakParent](float) -> bool
+			{
+				TStrongObjectPtr<AActor> StrongChild = WeakChild.Pin();
+				TStrongObjectPtr<AActor> StrongParent = WeakParent.Pin();
+				if (StrongChild.IsValid() && StrongParent.IsValid())
+				{
+					if (UE::TakeRecorderActorSource::Private::AddAttachTrackInActiveSequence(StrongChild.Get(), StrongParent.Get()))
+					{
+						WeakAttachParent = StrongParent.Get();
+					}
+				}
+				return false; // one-shot
+			}));
+	}
+}
+
+void UTakeRecorderActorSource::HandleActorDetached(AActor* InChild, const AActor* InParent)
+{
+	if (InChild == nullptr || InParent == nullptr)
+	{
+		return;
+	}
+
+	if (InChild != Target.Get())
+	{
+		return;
+	}
+
+	// if this was our parent, clear out weak pointer
+	// We will pick this up again the next time the attachment is made.
+	if (InParent == WeakAttachParent)
+	{
+		WeakAttachParent.Reset();
+	}
+}
+
+#endif // WITH_EDITOR
 
 ETakeRecorderAttachRecordBehaviour UTakeRecorderActorSource::ResolveAttachRecordBehaviour() const
 {
@@ -2492,6 +2821,11 @@ bool UTakeRecorderActorSource::SupportsSubsceneForTarget(ULevelSequence* InLevel
 	return !Info.IsControlledBySequence();
 }
 
+void UTakeRecorderActorSource::PreRemove()
+{
+	CleanupAttachedDelegates();
+}
+
 void UTakeRecorderActorSource::SetAttachRecordBehaviour(ETakeRecorderAttachRecordBehaviour InAttachRecordBehaviour)
 {
 	AttachRecordBehaviour = InAttachRecordBehaviour;
@@ -2516,6 +2850,13 @@ void UTakeRecorderActorSource::SetSourceActor(TSoftObjectPtr<AActor> InTarget)
 	{
 	#if WITH_EDITOR
 		CachedActorLabel = Actor->GetActorLabel();
+
+		// if the target is also attached to a parent, handle that now
+		if (AActor* ParentActor = Actor->GetAttachParentActor())
+		{
+			HandleActorAttached(Actor, ParentActor);
+		}
+
 	#else // WITH_EDITOR
 		CachedActorLabel = Actor->GetName();
 	#endif // WITH_EDITOR

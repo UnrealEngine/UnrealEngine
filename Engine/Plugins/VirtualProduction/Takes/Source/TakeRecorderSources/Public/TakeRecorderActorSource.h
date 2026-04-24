@@ -160,6 +160,7 @@ public:
 	UE_API UTakeRecorderActorSource(const FObjectInitializer& ObjInit);
 	
 	// UTakeRecorderSource Interface
+	UE_API virtual void Initialize() override;
 	UE_API virtual bool IsValid() const override;
 	UE_API virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer) override;
 	UE_API virtual void OnAllSourcesPreRecordingFinished() override;
@@ -178,6 +179,7 @@ public:
 	UE_API virtual bool IsActorSourceForActor(const AActor* Actor) const override;
 	UE_API virtual bool OverwriteExistingTrackData() const override;
 	UE_API virtual bool SupportsSubsceneForTarget(ULevelSequence* InLevelSequence) const override;
+	UE_API virtual void PreRemove() override;
 	// ~UTakeRecorderSource Interface
 
 	/** Set the Target actor that we are going to record. Will reset the Recorded Property Map to defaults. */
@@ -348,6 +350,18 @@ public:
 	UE_API virtual void BeginDestroy() override;
 	// ~UObject Interface
 private:
+
+	/** Cleanup any attached delegates this source is connected to. */
+	void CleanupAttachedDelegates();
+
+#if WITH_EDITOR
+	/** Weak pointer to the current attach parent. */
+	TWeakObjectPtr<AActor> WeakAttachParent;
+
+	/** Functions for handling when actors are attached or detatched in the level. */
+	void HandleActorAttached(AActor* InChild, const AActor* InParent);
+	void HandleActorDetached(AActor* InChild, const AActor* InParent);
+#endif // WITH_EDITOR
 
 	ETakeRecorderAttachRecordBehaviour ResolveAttachRecordBehaviour() const;
 	ETakeRecorderSpawnableOverwriteBehavior ResolveSpawnableOverwriteBehaviour() const;
