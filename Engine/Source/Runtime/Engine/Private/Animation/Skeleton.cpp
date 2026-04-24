@@ -32,6 +32,7 @@
 #include "ObjectCacheContext.h"
 #include "Animation/SkeletonRemappingRegistry.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
+#include "UObject/UE5ReleaseStreamObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Skeleton)
 
@@ -294,12 +295,11 @@ void USkeleton::RemoveCompatibleSkeleton(const TSoftObjectPtr<USkeleton>& Source
 	CompatibleSkeletons.Remove(SourceSkeleton);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 USkeleton::USkeleton(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	CachedSoftObjectPtr = TSoftObjectPtr<USkeleton>(this);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITORONLY_DATA
 	PreviewForwardAxis = EAxis::Y;
@@ -310,6 +310,7 @@ USkeleton::USkeleton(const FObjectInitializer& ObjectInitializer)
 		FCoreUObjectDelegates::OnPackageReloaded.AddStatic(&USkeleton::HandlePackageReloaded);
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void USkeleton::BeginDestroy()
 {
@@ -466,13 +467,21 @@ void USkeleton::Serialize( FArchive& Ar )
 		Ar << Guid;
 	}
 
-	// If we should be using smartnames, serialize the mappings
-	if(Ar.UEVer() >= VER_UE4_SKELETON_ADD_SMARTNAMES)
+#if WITH_EDITORONLY_DATA
+	// Drain the legacy FSmartNameContainer payload from source assets predating
+	// RemovedSmartNameContainerPayload. Editor-only: cooked runtime never loads stale packages.
+	if (Ar.UEVer() >= VER_UE4_SKELETON_ADD_SMARTNAMES)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		SmartNames_DEPRECATED.Serialize(Ar, IsTemplate());
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
+		if (Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID)
+				< FUE5ReleaseStreamObjectVersion::RemovedSmartNameContainerPayload)
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			SmartNames_DEPRECATED.Serialize(Ar, IsTemplate());
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
 	}
+#endif
 
 	// Build look up table between Slot nodes and their Group.
 	if(Ar.UEVer() < VER_UE4_FIX_SLOT_NAME_DUPLICATION)

@@ -9,15 +9,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimCurveCompressionCodec_UniformIndexable)
 
-FAnimCurveBufferAccess::FAnimCurveBufferAccess(const UAnimSequenceBase* InSequenceBase, SmartName::UID_Type InUID)
-	: NumSamples(INDEX_NONE)
-	, SampleRate(0.f)
-	, CompressedBuffer(nullptr)
-	, RawCurve(nullptr)
-	, bUseCompressedData(false)
-{
-}
-
 FAnimCurveBufferAccess::FAnimCurveBufferAccess(const UAnimSequenceBase* InSequenceBase, FName InName)
 	: NumSamples(INDEX_NONE)
 	, SampleRate(0.f)

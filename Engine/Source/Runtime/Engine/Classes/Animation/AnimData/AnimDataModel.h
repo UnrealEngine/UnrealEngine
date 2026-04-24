@@ -34,8 +34,6 @@ public:
 	virtual const TArray<FBoneAnimationTrack>& GetBoneAnimationTracks() const override;
 	ENGINE_API virtual const FBoneAnimationTrack& GetBoneTrackByIndex(int32 TrackIndex) const override;
 	ENGINE_API virtual const FBoneAnimationTrack& GetBoneTrackByName(FName TrackName) const override;
-	ENGINE_API virtual const FBoneAnimationTrack* FindBoneTrackByName(FName Name) const override;
-	ENGINE_API virtual const FBoneAnimationTrack* FindBoneTrackByIndex(int32 BoneIndex) const override;
 	ENGINE_API virtual int32 GetBoneTrackIndex(const FBoneAnimationTrack& Track) const override;
 	ENGINE_API virtual int32 GetBoneTrackIndexByName(FName TrackName) const override;
 	ENGINE_API virtual bool IsValidBoneTrackIndex(int32 TrackIndex) const override;

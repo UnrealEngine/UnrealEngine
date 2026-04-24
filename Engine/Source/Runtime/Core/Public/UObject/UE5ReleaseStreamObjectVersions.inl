@@ -198,5 +198,8 @@ UE5_RELEASE_VERSION(AudioSectionRepeating, 62)
 // mesh_part: Serialize body/shape associations separately, new Verse interface serialization, enforce unique shape names
 UE5_RELEASE_VERSION(MeshPartAssetUserDataBodyShapeSeparateAndInterfaceFNameAndUniqueShapeNames, 63)
 
+// USkeleton no longer serializes the FSmartNameContainer legacy payload; drained only for assets older than this version
+UE5_RELEASE_VERSION(RemovedSmartNameContainerPayload, 64)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_RELEASE_VERSION

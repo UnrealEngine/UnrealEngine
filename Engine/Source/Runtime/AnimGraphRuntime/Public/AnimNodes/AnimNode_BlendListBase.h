@@ -135,10 +135,6 @@ public:
 	// Get the blend type we will use when blending
 	ANIMGRAPHRUNTIME_API EAlphaBlendOption GetBlendType() const;
 	
-	/** Get whether to reinitialize the child pose when re-activated. For example, when active child changes */
-	UE_DEPRECATED(5.6, "GetResetChildOnActivation is deprecated, please use GetChildUpdateMode instead.")
-	ANIMGRAPHRUNTIME_API bool GetResetChildOnActivation() const;
-
 	/** Get the child update mode. */
 	ANIMGRAPHRUNTIME_API EBlendListChildUpdateMode GetChildUpdateMode() const;
 

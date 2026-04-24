@@ -5,16 +5,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimLinkableElement)
 
-void FAnimLinkableElement::LinkMontage(UAnimMontage* Montage, float AbsMontageTime, int32 InSlotIndex)
-{
-	Link(Montage, AbsMontageTime, InSlotIndex);
-}
-
-void FAnimLinkableElement::LinkSequence(UAnimSequenceBase* Sequence, float AbsSequenceTime)
-{
-	Link(Sequence, AbsSequenceTime);
-}
-
 void FAnimLinkableElement::Clear()
 {
 	ChangeLinkMethod(EAnimLinkMethod::Absolute);

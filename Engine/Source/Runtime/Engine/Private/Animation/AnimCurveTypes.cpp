@@ -40,7 +40,9 @@ void FAnimCurveBase::PostSerializeFixup(FArchive& Ar)
 		{
 			SmartName::UID_Type CurveUid = SmartName::MaxUID;
 			Ar << CurveUid;
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			Name_DEPRECATED.UID = CurveUid;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 #endif
@@ -61,6 +63,7 @@ void FAnimCurveBase::PostSerialize(const FArchive& Ar)
 #if WITH_EDITORONLY_DATA
 	if (Ar.IsLoading())
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (Ar.CustomVer(FFrameworkObjectVersion::GUID) < FFrameworkObjectVersion::SmartNameRefactor)
 		{
 			// Between CLs 3002109 (SmartNameRefactor) and 3026802 (PoseAssetSupportPerBoneMask), PoseAssets had no custom version serialized into their archive, so we
@@ -71,7 +74,7 @@ void FAnimCurveBase::PostSerialize(const FArchive& Ar)
 				Name_DEPRECATED.DisplayName = LastObservedName_DEPRECATED;
 			}
 		}
-		
+
 		if(Ar.CustomVer(FAnimObjectVersion::GUID) < FAnimObjectVersion::AnimSequenceCurveColors)
 		{
 			// Need to set the curve name before we generate a new color
@@ -83,6 +86,7 @@ void FAnimCurveBase::PostSerialize(const FArchive& Ar)
 		{
 			CurveName = Name_DEPRECATED.DisplayName;
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif
 }

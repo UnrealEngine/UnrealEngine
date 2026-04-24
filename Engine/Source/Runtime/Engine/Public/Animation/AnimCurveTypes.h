@@ -97,8 +97,10 @@ struct FAnimCurveBase
 	UPROPERTY()
 	FName		LastObservedName_DEPRECATED;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	FSmartName	Name_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY()
 	FLinearColor Color;
@@ -120,6 +122,7 @@ private:
 	int32		CurveTypeFlags;
 
 public:
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS	// Constructors implicitly initialization deprecated FSmartName
 	FAnimCurveBase() 
 		: CurveTypeFlags(0)
 	{
@@ -146,6 +149,7 @@ public:
 		Color = MakeColor(CurveName);
 #endif
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS // FSmartName deprecation
 
 	// This allows loading data that was saved between VER_UE4_SKELETON_ADD_SMARTNAMES and FFrameworkObjectVersion::SmartNameRefactor
 	ENGINE_API void PostSerializeFixup(FArchive& Ar);
@@ -218,13 +222,12 @@ struct FFloatCurve : public FAnimCurveBase
 	UPROPERTY()
 	FRichCurve	FloatCurve;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FFloatCurve(){}
 
 	UE_DEPRECATED(5.3, "Please use the constructor that takes an FName.")
 	FFloatCurve(FSmartName InName, int32 InCurveTypeFlags)
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		: FAnimCurveBase(InName, InCurveTypeFlags)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 	}
 
@@ -232,6 +235,7 @@ struct FFloatCurve : public FAnimCurveBase
 		: FAnimCurveBase(InName, InCurveTypeFlags)
 	{
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	// we don't want to have = operator. This only copies curves, but leaving naming and everything else intact. 
 	ENGINE_API void CopyCurve(const FFloatCurve& SourceCurve);
@@ -270,14 +274,6 @@ struct FVectorCurve : public FAnimCurveBase
 
 	FVectorCurve(){}
 
-	UE_DEPRECATED(5.3, "Please use the constructor that takes an FName.")
-	FVectorCurve(FSmartName InName, int32 InCurveTypeFlags)
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		: FAnimCurveBase(InName, InCurveTypeFlags)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	{
-	}
-	
 	FVectorCurve(FName InName, int32 InCurveTypeFlags)
 		: FAnimCurveBase(InName, InCurveTypeFlags)
 	{
@@ -324,14 +320,6 @@ struct FTransformCurve: public FAnimCurveBase
 
 	FTransformCurve(){}
 
-	UE_DEPRECATED(5.3, "Please use the constructor that takes an FName.")
-	FTransformCurve(FSmartName InName, int32 InCurveTypeFlags)
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		: FAnimCurveBase(InName, InCurveTypeFlags)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	{
-	}
-	
 	FTransformCurve(FName InName, int32 InCurveTypeFlags)
 		: FAnimCurveBase(InName, InCurveTypeFlags)
 	{
@@ -1105,48 +1093,30 @@ struct FRawCurveTracks
 	* Add new float curve from the given UID if not existing and add the key with time/value
 	*/
 	ENGINE_API void AddFloatCurveKey(const FName& NewCurve, int32 CurveFlags, float Time, float Value);
-	
-	UE_DEPRECATED(5.3, "Please use AddFloatCurveKey that takes a FName.")
-	void AddFloatCurveKey(const FSmartName& NewCurve, int32 CurveFlags, float Time, float Value) { AddFloatCurveKey(NewCurve.DisplayName, CurveFlags, Time, Value); }
 
-	
 	ENGINE_API void RemoveRedundantKeys(float Tolerance = UE_SMALL_NUMBER, FFrameRate SampleRate = FFrameRate(0,0));
 
 #endif // WITH_EDITOR
-	/**
-	 * Find curve data based on the curve UID
-	 */
-	UE_DEPRECATED(5.3, "Please use GetCurveData that takes an FName.")
-	FAnimCurveBase * GetCurveData(SmartName::UID_Type Uid, ERawCurveTrackTypes SupportedCurveType = ERawCurveTrackTypes::RCT_Float) { return nullptr; }
-	
-	UE_DEPRECATED(5.3, "Please use GetCurveData that takes an FName.")
-	const FAnimCurveBase * GetCurveData(SmartName::UID_Type Uid, ERawCurveTrackTypes SupportedCurveType = ERawCurveTrackTypes::RCT_Float) const { return nullptr; }
 
 	/**
 	* Find curve data based on the curve name
 	*/
 	ENGINE_API FAnimCurveBase * GetCurveData(FName Name, ERawCurveTrackTypes SupportedCurveType = ERawCurveTrackTypes::RCT_Float);
 	ENGINE_API const FAnimCurveBase * GetCurveData(FName Name, ERawCurveTrackTypes SupportedCurveType = ERawCurveTrackTypes::RCT_Float) const;
-	
+
 	/**
-	 * Add new curve from the provided UID and return true if success
+	 * Add new curve from the provided name and return true if success
 	 * bVectorInterpCurve == true, then it will create FVectorCuve, otherwise, FFloatCurve
 	 */
 	ENGINE_API bool AddCurveData(const FName& NewCurve, int32 CurveFlags = AACF_DefaultCurve, ERawCurveTrackTypes SupportedCurveType = ERawCurveTrackTypes::RCT_Float);
 
-	UE_DEPRECATED(5.3, "Please use AddCurveData that takes a FName.")
-	bool AddCurveData(const FSmartName& NewCurve, int32 CurveFlags = AACF_DefaultCurve, ERawCurveTrackTypes SupportedCurveType = ERawCurveTrackTypes::RCT_Float) { return AddCurveData(NewCurve.DisplayName, CurveFlags, SupportedCurveType); }
-	
 	/**
-	 * Delete curve data 
+	 * Delete curve data
 	 */
 	ENGINE_API bool DeleteCurveData(const FName& CurveToDelete, ERawCurveTrackTypes SupportedCurveType = ERawCurveTrackTypes::RCT_Float);
-	
-	UE_DEPRECATED(5.3, "Please use DeleteCurveData that takes a FName.")
-	bool DeleteCurveData(const FSmartName& CurveToDelete, ERawCurveTrackTypes SupportedCurveType = ERawCurveTrackTypes::RCT_Float) { return DeleteCurveData(CurveToDelete.DisplayName, SupportedCurveType); }
 
 	/**
-	 * Delete all curve data 
+	 * Delete all curve data
 	 */
 	ENGINE_API void DeleteAllCurveData(ERawCurveTrackTypes SupportedCurveType = ERawCurveTrackTypes::RCT_Float);
 
@@ -1154,12 +1124,6 @@ struct FRawCurveTracks
 	 * Duplicate curve data
 	 */
 	ENGINE_API bool DuplicateCurveData(const FName& CurveToCopy, const FName& NewCurve, ERawCurveTrackTypes SupportedCurveType = ERawCurveTrackTypes::RCT_Float);
-	
-	UE_DEPRECATED(5.3, "Please use DuplicateCurveData that takes FNames as curve parameters.")
-	bool DuplicateCurveData(const FSmartName& CurveToCopy, const FSmartName& NewCurve, ERawCurveTrackTypes SupportedCurveType = ERawCurveTrackTypes::RCT_Float) { return DuplicateCurveData(CurveToCopy.DisplayName, NewCurve.DisplayName, SupportedCurveType); }
-	
-	UE_DEPRECATED(5.3, "This function is no longer used")
-	void RefreshName(const FSmartNameMapping* NameMapping, ERawCurveTrackTypes SupportedCurveType = ERawCurveTrackTypes::RCT_Float) {}
 
 	// This allows loading data that was saved between VER_UE4_SKELETON_ADD_SMARTNAMES and FFrameworkObjectVersion::SmartNameRefactor
 	void PostSerializeFixup(FArchive& Ar);

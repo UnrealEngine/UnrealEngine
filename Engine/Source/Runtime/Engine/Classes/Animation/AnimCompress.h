@@ -222,47 +222,6 @@ private:
 	FMaxErrorStatTracker<FErrorTrackerWorstAnimation, float, 10> WorstAnimationError;
 };
 
-//////////////////////////////////////////////////////////////////////////
-// FAnimCompressContext - Context information / storage for use during
-// animation compression
-
-struct UE_DEPRECATED(5.2, "FAnimCompressContext has been deprecated") FAnimCompressContext;
-struct FAnimCompressContext
-{
-private:
-	FCompressionMemorySummary	CompressionSummary;
-
-	void GatherPreCompressionStats(const FString& Name, int32 RawSize, int32 PreviousCompressionSize) {}
-
-	void GatherPostCompressionStats(const FCompressedAnimSequence& CompressedData, const TArray<FBoneData>& BoneData, const FName AnimFName, double CompressionTime, bool bInPerformedCompression) {}
-public:
-	uint32						AnimIndex;
-	uint32						MaxAnimations;
-	bool						bOutput;
-
-	FAnimCompressContext(bool bInOutput, uint32 InMaxAnimations = 1)
-		: CompressionSummary(bInOutput)
-		, AnimIndex(0)
-		, MaxAnimations(InMaxAnimations)
-		, bOutput(bInOutput)
-	{}
-
-	// If we are duping a compression context we don't want the CompressionSummary to output
-	FAnimCompressContext(const FAnimCompressContext& Rhs)
-		: CompressionSummary(false)
-		, AnimIndex(Rhs.AnimIndex)
-		, MaxAnimations(Rhs.MaxAnimations)
-		, bOutput(Rhs.bOutput)
-	{}
-
-	// Unlike the copy constructor, this will copy the CompressionSummary, but the class is deprecated anyway
-	FAnimCompressContext& operator=(const FAnimCompressContext&) = default;
-
-	friend class FAnimationUtils;
-	friend class FDerivedDataAnimationCompression;
-	friend class UAnimSequence;
-};
-
 #if WITH_EDITOR
 namespace UE
 {
@@ -554,9 +513,6 @@ public:
 		bool IncludeKeyTable = false);
 
 #if WITH_EDITOR
-	UE_DEPRECATED(5.1, "PopulateDDCKeyArchive has been deprecated")
-	void PopulateDDCKeyArchive(FArchive& Ar) {}
-
 protected:
 	virtual void PopulateDDCKey(const UE::Anim::Compression::FAnimDDCKeyArgs& KeyArgs, FArchive& Ar) override;
 #endif // WITH_EDITOR

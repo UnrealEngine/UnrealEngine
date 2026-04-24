@@ -421,13 +421,6 @@ void UAnimSequence::PostInitProperties()
 	Super::PostInitProperties();
 }
 
-void UAnimSequence::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 static const FName AssetRegistryTag_CompressionRatio(TEXT("Compression Ratio"));
 static const FName AssetRegistryTag_SourceFrameRate(TEXT("Source Frame Rate"));
 static const FName AssetRegistryTag_NumberOfFrames(TEXT("Number of Frames"));
@@ -913,8 +906,7 @@ void UAnimSequence::Serialize(FArchive& Ar)
 			NumberOfKeys = MaxNumberOfTrackKeys;
 		}
 
-		// Update stored frame rate according to number of keys and play length
-		UpdateFrameRate();
+		UpdateFrameRate_DeprecatedLoad();
 
 		// In case there is any animation data available (not valid for curve only animations), verify that the new frame-rate matches up with the expected number of frames/keys and vice versa
 		if (RawAnimationData.Num())
@@ -959,7 +951,7 @@ bool UAnimSequence::IsValidToPlay() const
 	return (GetPlayLength() > 0.f);
 }
 
-void UAnimSequence::UpdateFrameRate()
+void UAnimSequence::UpdateFrameRate_DeprecatedLoad()
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const int32 NumberOfFrames = FMath::Max(NumberOfKeys - 1, 1);
@@ -969,14 +961,14 @@ void UAnimSequence::UpdateFrameRate()
 
 	// Account for non-whole number frame rates using large denominator
 	const double Denominator = 1000000.0;
-	SamplingFrameRate = FFrameRate(DecimalFrameRate * Denominator, Denominator);	 
+	SamplingFrameRate = FFrameRate(DecimalFrameRate * Denominator, Denominator);
 
 	// Try to simplifiy the frame rate, in case it is a multiple of the commonly used frame rates e.g. 10000/300000 -> 1/30
 	TArrayView<const FCommonFrameRateInfo> CommonFrameRates = FModuleManager::LoadModulePtr<ITimeManagementModule>("TimeManagement")->GetAllCommonFrameRates();
 	for (const FCommonFrameRateInfo& Info : CommonFrameRates)
 	{
 		const bool bDoesNotAlreadyMatch = Info.FrameRate.Denominator != SamplingFrameRate.Denominator && Info.FrameRate.Numerator != SamplingFrameRate.Numerator;
-		
+
 		if (bDoesNotAlreadyMatch && FMath::IsNearlyEqual(SamplingFrameRate.AsInterval(), Info.FrameRate.AsInterval()))
 		{
 			SamplingFrameRate = Info.FrameRate;
@@ -985,6 +977,7 @@ void UAnimSequence::UpdateFrameRate()
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
+
 #endif
 
 void UAnimSequence::SortSyncMarkers()
@@ -1548,14 +1541,6 @@ void UAnimSequence::GetBoneTransform_Lockless(FTransform& OutAtom, FSkeletonPose
 		}
 #endif
 	}
-}
-
-void UAnimSequence::GetBoneTransform(FTransform& OutAtom, FSkeletonPoseBoneIndex BoneIndex, FAnimSequenceDecompressionContext& DecompContext, bool bUseRawData) const
-{
-	UE_COMPRESSED_DATA_READ_SCOPE(this);
-	FAnimExtractContext ExtractContext(DecompContext.GetEvaluationTime());
-	ExtractContext.InterpolationOverride = DecompContext.Interpolation;
-	GetBoneTransform_Lockless(OutAtom, BoneIndex, ExtractContext, bUseRawData);
 }
 
 void UAnimSequence::HandleAssetPlayerTickedInternal(FAnimAssetTickContext &Context, const float PreviousTime, const float MoveDelta, const FAnimTickRecord &Instance, struct FAnimNotifyQueue& NotifyQueue) const
@@ -3689,22 +3674,6 @@ void UAnimSequence::ValidateCurrentPosition(const FMarkerSyncAnimPosition& Posit
 	}
 }
 
-bool UAnimSequence::UseRawDataForPoseExtraction(const FBoneContainer& RequiredBones) const
-{
-	UE_COMPRESSED_DATA_READ_SCOPE(this);
-	return CanEvaluateRawAnimationData() &&
-	(
-#if WITH_EDITOR
-		GForceRawData == 1 ||
-#endif // WITH_EDITOR
-		!GetCompressedData_Internal().IsValid(this) ||
-		(GetSkeletonVirtualBoneGuid() != GetSkeleton()->GetVirtualBoneGuid()) ||
-		RequiredBones.GetDisableRetargeting() ||
-		RequiredBones.ShouldUseRawData() ||
-		RequiredBones.ShouldUseSourceData()
-	);
-}
-
 bool UAnimSequence::ShouldUseRawDataForPoseExtraction(const FBoneContainer& RequiredBones, const FAnimExtractContext& ExtractionContext) const
 {
 	UE_COMPRESSED_DATA_READ_SCOPE(this);
@@ -5283,15 +5252,6 @@ void UAnimSequence::EndCacheDerivedData(const FIoHash& KeyHash)
 	UE::Anim::FAnimSequenceCompilingManager::Get().FinishCompilation({this});
 }
 	
-FCompressedAnimSequence& UAnimSequence::CacheDerivedData(const ITargetPlatform* TargetPlatform)
-{
-	const FIoHash KeyHash = BeginCacheDerivedData(TargetPlatform);
-	EndCacheDerivedData(KeyHash);
-
-	UE_COMPRESSED_DATA_READ_SCOPE(this);
-	return *DataByPlatformKeyHash[KeyHash];
-}
-
 void UAnimSequence::CacheDerivedDataForPlatform(const ITargetPlatform* TargetPlatform)
 {
 	const FIoHash KeyHash = BeginCacheDerivedData(TargetPlatform);

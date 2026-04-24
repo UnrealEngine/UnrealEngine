@@ -43,10 +43,6 @@ public:
 	// The animation sequence asset to play
 	virtual UAnimSequenceBase* GetSequence() const { return nullptr; }
 
-	// Should the animation loop back to the start when it reaches the end?
-	UE_DEPRECATED(5.3, "Please use IsLooping instead.")
-	virtual bool GetLoopAnimation() const final { return IsLooping(); }
-
 protected:
 	// Set the animation sequence asset to play
 	virtual bool SetSequence(UAnimSequenceBase* InSequence) { return false; }

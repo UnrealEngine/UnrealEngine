@@ -44,15 +44,6 @@ struct FAnimNode_ModifyCurve : public FAnimNode_Base
 	UPROPERTY(meta = (BlueprintCompilerGeneratedDefaults))
 	TArray<FName> CurveNames;
 
-	UE_DEPRECATED(5.3, "LastCurveValues is no longer used.")
-	TArray<float> LastCurveValues;
-
-	UE_DEPRECATED(5.3, "LastCurveMapValues is no longer used.")
-	TMap<FName, float> LastCurveMapValues;
-
-	UE_DEPRECATED(5.3, "bInitializeLastValuesMap is no longer used.")
-	bool bInitializeLastValuesMap;
-
 	FBlendedHeapCurve LastCurve;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ModifyCurve, meta = (PinShownByDefault))
@@ -62,13 +53,9 @@ struct FAnimNode_ModifyCurve : public FAnimNode_Base
 	EModifyCurveApplyMode ApplyMode;
 
 	ANIMGRAPHRUNTIME_API FAnimNode_ModifyCurve();
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FAnimNode_ModifyCurve(const FAnimNode_ModifyCurve&) = default;
-	FAnimNode_ModifyCurve& operator=(const FAnimNode_ModifyCurve&) = default;
-	ANIMGRAPHRUNTIME_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// FAnimNode_Base interface
-	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
+	ANIMGRAPHRUNTIME_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
 	ANIMGRAPHRUNTIME_API virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
 	ANIMGRAPHRUNTIME_API virtual void Evaluate_AnyThread(FPoseContext& Output) override;
 

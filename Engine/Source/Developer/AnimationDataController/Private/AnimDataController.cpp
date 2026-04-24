@@ -1302,7 +1302,7 @@ bool UAnimDataController::RemoveBoneTrack(FName BoneName, bool bShouldTransact /
 		return false;
 	}
 
-	const FBoneAnimationTrack* ExistingTrackPtr = Model->FindBoneTrackByName(BoneName);
+	const FBoneAnimationTrack* ExistingTrackPtr = Model->GetBoneAnimationTracks().FindByPredicate([BoneName](const FBoneAnimationTrack& SearchTrack) { return SearchTrack.Name == BoneName; });
 
 	if (ExistingTrackPtr != nullptr)
 	{

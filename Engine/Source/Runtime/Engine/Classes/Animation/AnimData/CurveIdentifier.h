@@ -37,27 +37,21 @@ struct FAnimationCurveIdentifier
 {
 	GENERATED_BODY();
 
+	// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FAnimationCurveIdentifier() = default;
-
-	UE_DEPRECATED(5.3, "Please use the constructor that takes an FName")
-	FAnimationCurveIdentifier(const FSmartName& InSmartName, ERawCurveTrackTypes InCurveType)
-		: CurveName(InSmartName.DisplayName)
-		, CurveType(InCurveType)
-		, Channel(ETransformCurveChannel::Invalid)
-		, Axis(EVectorCurveChannel::Invalid)
-	{}
-
-	UE_DEPRECATED(5.3, "Please use the constructor that takes an FName")
-	explicit FAnimationCurveIdentifier(const SmartName::UID_Type& InUID, ERawCurveTrackTypes InCurveType)
-		: CurveType(InCurveType)
-	{
-	}
+	~FAnimationCurveIdentifier() = default;
+	FAnimationCurveIdentifier(const FAnimationCurveIdentifier&) = default;
+	FAnimationCurveIdentifier(FAnimationCurveIdentifier&&) = default;
+	FAnimationCurveIdentifier& operator=(const FAnimationCurveIdentifier&) = default;
+	FAnimationCurveIdentifier& operator=(FAnimationCurveIdentifier&&) = default;
 
 	FAnimationCurveIdentifier(const FName& InName, ERawCurveTrackTypes InCurveType)
 		: CurveName(InName)
 		, CurveType(InCurveType)
 	{
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	bool operator==(const FAnimationCurveIdentifier& Other) const
 	{
@@ -83,8 +77,10 @@ struct FAnimationCurveIdentifier
 	ENGINE_API void PostSerialize(const FArchive& Ar);
 
 #if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	FSmartName InternalName_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	UPROPERTY()

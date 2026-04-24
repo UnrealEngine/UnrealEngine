@@ -1633,13 +1633,6 @@ void UAnimInstance::RecalcRequiredCurves(const UE::Anim::FCurveFilterSettings& I
 	GetProxyOnGameThread<FAnimInstanceProxy>().RecalcRequiredCurves(InCurveFilterSettings);
 }
 
-void UAnimInstance::RecalcRequiredCurves(const FCurveEvaluationOption& CurveEvalOption)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	GetProxyOnGameThread<FAnimInstanceProxy>().RecalcRequiredCurves(CurveEvalOption);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 USkeletalMeshComponent* UAnimInstance::GetSkelMeshComponentChecked() const
 {
 	return CastChecked<USkeletalMeshComponent>(GetOuter());
@@ -3675,13 +3668,6 @@ void UAnimInstance::StopAllMontages(float BlendOut)
 			return;
 		}
 	}
-}
-
-void UAnimInstance::StopAllMontagesByGroupName(FName InGroupName, const FAlphaBlend& BlendOut)
-{
-	FMontageBlendSettings BlendOutSettings;
-	BlendOutSettings.Blend = BlendOut;
-	StopAllMontagesByGroupName(InGroupName, BlendOutSettings);
 }
 
 void UAnimInstance::StopAllMontagesByGroupName(FName InGroupName, const FMontageBlendSettings& BlendOutSettings)

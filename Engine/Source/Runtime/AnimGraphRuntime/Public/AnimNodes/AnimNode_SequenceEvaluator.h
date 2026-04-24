@@ -76,10 +76,6 @@ public:
 	// The time at which to evaluate the associated sequence
 	virtual float GetExplicitTime() const { return 0.0f; }
 
-	/** This only works if bTeleportToExplicitTime is false OR this node is set to use SyncGroup */
-	UE_DEPRECATED(5.3, "Please use IsLooping instead.")
-	virtual bool GetShouldLoop() const final { return IsLooping(); }
-
 	// Set the animation to continue looping when it reaches the end
 	virtual bool SetShouldLoop(bool bInShouldLoop) { return false; }
 
