@@ -736,7 +736,7 @@ void FFabBrowser::InstallUrlRestrictions(const FFabBrowserTabContext& Context)
 			return;
 		}
 
-		InterceptNavigation(BrowserWindow, Url, FabPluginSettings->GetUrlFromEnvironment(), GetUrl());
+		InterceptNavigation(BrowserWindow, Url, FabPluginSettings->GetUrlFromEnvironment());
 	});
 
 	Context.WebBrowserWindow->OnBeforeBrowse().BindLambda([WeakBrowserWindow](const FString& Url, const FWebNavigationRequest& Request) -> bool
@@ -752,7 +752,7 @@ void FFabBrowser::InstallUrlRestrictions(const FFabBrowserTabContext& Context)
 			return false;
 		}
 
-		return InterceptNavigation(BrowserWindow, Url, FabPluginSettings->GetUrlFromEnvironment(), GetUrl());
+		return InterceptNavigation(BrowserWindow, Url, FabPluginSettings->GetUrlFromEnvironment());
 	});
 }
 
@@ -1129,83 +1129,6 @@ void FFabBrowser::OpenInNewTab(const FString& Url)
 	CreateNewFabTab(Url);
 }
 
-static bool ExtractHostFromUrl(const FString& Url, FString& OutHost)
-{
-	FString Working = Url;
-
-	// Must be http(s)
-	if (!Working.StartsWith(TEXT("http://"), ESearchCase::IgnoreCase) &&
-		!Working.StartsWith(TEXT("https://"), ESearchCase::IgnoreCase))
-	{
-		return false;
-	}
-
-	// Remove scheme
-	int32 SchemeEnd = INDEX_NONE;
-	if (!Working.FindChar(TEXT(':'), SchemeEnd))
-	{
-		return false;
-	}
-
-	Working.RightChopInline(SchemeEnd + 3); // remove "://"
-
-	// Host ends at first '/', '?', or '#'
-	int32 EndIdx = Working.Len();
-	for (TCHAR StopChar : {TEXT('/'), TEXT('?'), TEXT('#')})
-	{
-		int32 Idx;
-		if (Working.FindChar(StopChar, Idx))
-		{
-			EndIdx = FMath::Min(EndIdx, Idx);
-		}
-	}
-
-	FString Authority = Working.Left(EndIdx);
-
-	// Strip userinfo (e.g. "user@host" -> "host")
-	int32 AtIdx;
-	if (Authority.FindChar(TEXT('@'), AtIdx))
-	{
-		Authority.RightChopInline(AtIdx + 1);
-	}
-
-	// Strip port (e.g. "host:443" -> "host")
-	int32 PortIdx;
-	if (Authority.FindChar(TEXT(':'), PortIdx))
-	{
-		Authority.LeftInline(PortIdx);
-	}
-
-	OutHost = Authority;
-	return !OutHost.IsEmpty();
-}
-
-static bool IsHostTrusted(const FString& Host)
-{
-	static const TArray<FString> TrustedDomains =
-	{
-		TEXT("epicgames.com"),
-		TEXT("okta.com"),
-		TEXT("cloudflareaccess.com")
-	};
-
-	for (const FString& Domain : TrustedDomains)
-	{
-		if (Host.Equals(Domain, ESearchCase::IgnoreCase))
-		{
-			return true;
-		}
-
-		const FString Suffix = TEXT(".") + Domain;
-		if (Host.EndsWith(Suffix, ESearchCase::IgnoreCase))
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
 static bool IsHttpOrHttpsUrl(const FString& Url)
 {
 	return Url.StartsWith(TEXT("http://"), ESearchCase::IgnoreCase) ||
@@ -1246,17 +1169,7 @@ static FString BuildFabPluginUrl(const FString& CurrentUrl, const FString& Match
 	return MatchedBaseUrl + TEXT("/plugins/ue5") + Remainder;
 }
 
-// Cancel navigation and open externally
-static bool BlockAndOpenExternally(const FString& Url, const TSharedPtr<IWebBrowserWindow>& WebBrowserWindow, const FString& FallbackUrl)
-{
-	FAB_LOG_ERROR("Trying to access third party URL [%s] in plugin browser. Redirecting back to Fab", *Url);
-	WebBrowserWindow->LoadURL(FallbackUrl);
-	FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
-
-	return true; // Cancel original navigation
-}
-
-bool FFabBrowser::InterceptNavigation(const TSharedPtr<IWebBrowserWindow>& BrowserWindow, const FString& CurrentUrl, const FString& FabBaseUrl, const FString& FallbackUrl)
+bool FFabBrowser::InterceptNavigation(const TSharedPtr<IWebBrowserWindow>& BrowserWindow, const FString& CurrentUrl, const FString& FabBaseUrl)
 {
 	if (!BrowserWindow.IsValid())
 	{
@@ -1271,24 +1184,10 @@ bool FFabBrowser::InterceptNavigation(const TSharedPtr<IWebBrowserWindow>& Brows
 	const FString BaseUrl = GetMatchingFabBaseUrl(CurrentUrl, FabBaseUrl);
 	const bool bIsFabUrl = CurrentUrl.StartsWith(BaseUrl, ESearchCase::IgnoreCase);
 
-	FString Host;
-	if (!ExtractHostFromUrl(CurrentUrl, Host))
-	{
-		FAB_LOG_ERROR("Failed to extract host");
-		return false;
-	}
-
-	// Allow other trusted domains
-	if (IsHostTrusted(Host) && !bIsFabUrl)
-	{
-		FAB_LOG("Trusted Host [%s]", *CurrentUrl);
-		return false;
-	}
-
-	// Not a Fab URL, open externally
+	// Only intercept Fab URLs; let everything else (payment providers, SSO, etc.) load normally
 	if (!bIsFabUrl)
 	{
-		return BlockAndOpenExternally(CurrentUrl, BrowserWindow, FallbackUrl);
+		return false;
 	}
 
 	// Already a plugin Fab URL, can ignore
@@ -1299,6 +1198,12 @@ bool FFabBrowser::InterceptNavigation(const TSharedPtr<IWebBrowserWindow>& Brows
 
 	// Don't remap 3D previewer URLs
 	if (CurrentUrl.Contains(TEXT("/dope/"), ESearchCase::IgnoreCase))
+	{
+		return false;
+	}
+
+	// Don't remap payment URLs
+	if (CurrentUrl.Contains(TEXT("/payment/"), ESearchCase::IgnoreCase))
 	{
 		return false;
 	}
