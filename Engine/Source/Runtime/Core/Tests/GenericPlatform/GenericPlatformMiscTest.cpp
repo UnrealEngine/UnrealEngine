@@ -8,7 +8,7 @@
 #include "Containers/UnrealString.h"
 #include "Tests/TestHarnessAdapter.h"
 
-TEST_CASE_NAMED(FGenericPlatformMiscTest, "System::Core::GenericPlatform", "[Core][GenericPlatform][SmokeFilter]")
+TEST_CASE_NAMED(FGenericPlatformMiscTest, "System::Core::GenericPlatform::Misc", "[Core][GenericPlatform][SmokeFilter]")
 {
 	SECTION("Parse pakchunk index")
 	{
