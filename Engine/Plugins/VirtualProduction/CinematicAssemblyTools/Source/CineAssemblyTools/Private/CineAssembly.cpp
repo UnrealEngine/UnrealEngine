@@ -167,12 +167,20 @@ void UCineAssembly::Initialize()
 
 void UCineAssembly::InitializeFromSchema(UCineAssemblySchema* InSchema)
 {
+	TSet<const UCineAssemblySchema*> SchemaAncestors;
+	InitializeFromSchemaInternal(InSchema, SchemaAncestors);
+}
+
+void UCineAssembly::InitializeFromSchemaInternal(UCineAssemblySchema* InSchema, TSet<const UCineAssemblySchema*>& SchemaAncestors)
+{
 	ChangeSchema(InSchema);
 
 	if (InSchema)
 	{
+		SchemaAncestors.Add(InSchema);
 		InitializeFromTemplate(InSchema->TemplateSequence);
-		ConvertSubAssemblyTracks();
+		ConvertSubAssemblyTracks(SchemaAncestors);
+		SchemaAncestors.Remove(InSchema);
 	}
 }
 
@@ -340,7 +348,7 @@ void UCineAssembly::CreateSubAssemblies()
 }
 #endif // WITH_EDITOR
 
-UCineAssembly* UCineAssembly::CreateSubAssemblyFromTemplate(UObject* TemplateObject)
+UCineAssembly* UCineAssembly::CreateSubAssemblyFromTemplate(UObject* TemplateObject, TSet<const UCineAssemblySchema*>& SchemaAncestors)
 {
 	// The new SubAssembly begins as a transient object so that it can be configured before it is named and given a package.
 	// This allows us to set its metadata first before trying to resolve any tokens which might appear in the SubAssemblyName.
@@ -348,8 +356,15 @@ UCineAssembly* UCineAssembly::CreateSubAssemblyFromTemplate(UObject* TemplateObj
 
 	if (UCineAssemblySchema* SchemaTemplate = Cast<UCineAssemblySchema>(TemplateObject))
 	{
+		// Early-out if a cycle is detected to prevent infinite recursion
+		if (SchemaAncestors.Contains(SchemaTemplate))
+		{
+			UE_LOGF(LogCineAssembly, Error, "Skipped SubAssembly from Schema '%ls' because the Schema is already an ancestor in the current assembly creation call stack (this would cause infinite recursion)", *SchemaTemplate->GetPathName());
+			return nullptr;
+		}
+
 		SubAssembly = NewObject<UCineAssembly>(GetTransientPackage());
-		SubAssembly->InitializeFromSchema(SchemaTemplate);
+		SubAssembly->InitializeFromSchemaInternal(SchemaTemplate, SchemaAncestors);
 	}
 	else if (UCineAssembly* AssemblyTemplate = Cast<UCineAssembly>(TemplateObject))
 	{
@@ -519,7 +534,7 @@ void UCineAssembly::DuplicateManagedSubAssemblies()
 #endif // WITH_EDITOR
 }
 
-void UCineAssembly::ConvertSubAssemblyTracks()
+void UCineAssembly::ConvertSubAssemblyTracks(TSet<const UCineAssemblySchema*>& SchemaAncestors)
 {
 	// Replace any SubAssemblyTracks we find with either a MovieSceneSubTrack or MovieSceneCinematicShotTrack, depending on the TrackType
 	while (UMovieSceneSubAssemblyTrack* SubAssemblyTrack = MovieScene->FindTrack<UMovieSceneSubAssemblyTrack>())
@@ -550,7 +565,7 @@ void UCineAssembly::ConvertSubAssemblyTracks()
 
 				if (SubAssemblySection->IsTemplateSection())
 				{
-					UCineAssembly* NewSubAssembly = CreateSubAssemblyFromTemplate(SubAssemblySection->GetAssemblyTemplate());
+					UCineAssembly* NewSubAssembly = CreateSubAssemblyFromTemplate(SubAssemblySection->GetAssemblyTemplate(), SchemaAncestors);
 					if (!NewSubAssembly)
 					{
 						continue;

@@ -265,13 +265,20 @@ private:
 	CINEASSEMBLYTOOLS_API void ChangeSchema(UCineAssemblySchema* InSchema);
 
 	/**
+	 * Set the Schema for this Assembly and initialize the MovieScene from the Schema's template sequence.
+	 * If that template sequence had SubAssemblies with template schemas, this will be recursive.
+	 * Tracks the visited schemas it has seen so far as it goes to detect cycles (A->A, A->B->A) so it can avoid infinite recursion.
+	 */
+	void InitializeFromSchemaInternal(UCineAssemblySchema* InSchema, TSet<const UCineAssemblySchema*>& SchemaAncestors);
+
+	/**
 	 * Convert all SubAssembly Tracks found in this Assembly's MovieScene into SubTracks and CinematicShotTracks.
 	 * A new transient SubAssembly will be created for every template SubAssembly Section that is found.
 	 */
-	void ConvertSubAssemblyTracks();
+	void ConvertSubAssemblyTracks(TSet<const UCineAssemblySchema*>& SchemaAncestors);
 
-	/** Creates a transient CineAssembly object using the input object as a template */
-	UCineAssembly* CreateSubAssemblyFromTemplate(UObject* TemplateObject);
+	/** Creates a transient CineAssembly object using the input object as a template. Threads the visited schemas for cycle detection. */
+	UCineAssembly* CreateSubAssemblyFromTemplate(UObject* TemplateObject, TSet<const UCineAssemblySchema*>& SchemaAncestors);
 
 	/** Update the underlying json object whenever keys/values in the instance metadata map are added/removed/modified */
 	void UpdateInstanceMetadata();
