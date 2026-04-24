@@ -94,7 +94,6 @@ struct AUTORTFM_DISABLE FNativeFrame
 {
 	VFailureContext* FailureContext = nullptr;
 	VTask* Task = nullptr;
-	FOp* AwaitPC = nullptr;
 	VBatchedRefs* BatchedRefs = nullptr;
 
 	VValue EffectToken;
@@ -477,7 +476,6 @@ struct FContextImpl
 	auto PushNativeFrame(
 		VFailureContext* FailureContext,
 		VTask* Task,
-		FOp* AwaitPC,
 		VBatchedRefs* BatchedRefs,
 		VValue& EffectToken,
 		const VNativeProcedure* Callee,

@@ -825,7 +825,7 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 
 #undef OP_RESULT_HELPER
 
-FOpResult VNativeRef::FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC)
+FOpResult VNativeRef::FreezeImpl(FAllocationContext Context, VTask* Task)
 {
 	return Get(Context);
 }

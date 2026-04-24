@@ -95,7 +95,7 @@ struct AUTORTFM_DISABLE VNativeRef : VCell
 		return *new (Context.AllocateFastCell(sizeof(VNativeRef))) VNativeRef(Context, *Base, Index);
 	}
 
-	COREUOBJECT_API FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
+	COREUOBJECT_API FOpResult FreezeImpl(FAllocationContext Context, VTask* Task);
 
 private:
 	VNativeRef(FAllocationContext Context, VValue InBase, FProperty* InProperty)

@@ -372,21 +372,16 @@ VValue VMapBase::MeltImpl(FAllocationContext Context)
 	});
 }
 
-FOpResult VMutableMap::FreezeImpl(FAllocationContext Context, VTask* Task, FOp* AwaitPC)
+FOpResult VMutableMap::FreezeImpl(FAllocationContext Context, VTask* Task)
 {
 	VValue Result = TraverseImpl<VMap>(Context, [&](PairType& Pair) {
 		VValue Key = Pair.Key.Get();
 		VValue Value = Pair.Value.Get();
-		VValue UnwrappedValue = UnwrapTransparentRef(
-			Context,
-			Value,
-			Task,
-			AwaitPC,
-			[&](VValue Value) {
-				AUTORTFM_SANITIZER_DISABLE_SCOPE();
-				Pair.Value.Set(Context, Value);
-			});
-		FOpResult FrozenValue = VValue::Freeze(Context, UnwrappedValue, Task, AwaitPC);
+		VValue UnwrappedValue = UnwrapTransparentRef(Context, Value, Task, [&](VValue Value) {
+			AUTORTFM_SANITIZER_DISABLE_SCOPE();
+			Pair.Value.Set(Context, Value);
+		});
+		FOpResult FrozenValue = VValue::Freeze(Context, UnwrappedValue, Task);
 		V_DIE_UNLESS(FrozenValue.IsReturn());
 		return FrozenValue.Value;
 	});

@@ -490,7 +490,6 @@ struct FAccessContext : FContext
 	auto PushNativeFrame(
 		VFailureContext* FailureContext,
 		VTask* Task,
-		FOp* AwaitPC,
 		VBatchedRefs* BatchedRefs,
 		VValue& EffectToken,
 		const VNativeProcedure* Callee,
@@ -501,7 +500,6 @@ struct FAccessContext : FContext
 		return GetImpl()->PushNativeFrame(
 			FailureContext,
 			Task,
-			AwaitPC,
 			BatchedRefs,
 			EffectToken,
 			Callee,
@@ -944,7 +942,6 @@ template <typename TFunctor>
 auto FContextImpl::PushNativeFrame(
 	VFailureContext* FailureContext,
 	VTask* Task,
-	FOp* AwaitPC,
 	VBatchedRefs* BatchedRefs,
 	VValue& EffectToken,
 	const VNativeProcedure* Callee,
@@ -956,7 +953,6 @@ auto FContextImpl::PushNativeFrame(
 	FNativeFrame NativeContext{
 		.FailureContext = FailureContext,
 		.Task = Task,
-		.AwaitPC = AwaitPC,
 		.BatchedRefs = BatchedRefs,
 		.EffectToken = EffectToken,
 		.Callee = Callee,

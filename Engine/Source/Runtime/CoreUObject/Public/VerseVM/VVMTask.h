@@ -5,7 +5,6 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "AutoRTFM/Defines.h"
-#include "VerseVM/Inline/VVMValueObjectInline.h"
 #include "VerseVM/Inline/VVMWriteBarrierInline.h"
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMClass.h"
@@ -48,8 +47,11 @@ struct VTask : VValueObject
 	};
 	EPhase Phase{EPhase::Active};
 
-	// The task group associated with this task.
-	TWriteBarrier<VTaskGroup> TaskGroup;
+	bool bAwaitInitializing{false};
+	// When the task is in an await, points to the start of the await body.
+	// A read during an await registers the current Task/AwaitPC pair with the VRef.
+	// This field is only meaningful when the effect token is concrete.
+	FOp* AwaitPC{nullptr};
 
 	// To be run on resume or unwind. May point back to the resumer.
 	TWriteBarrier<VTaskNativeHook> NativeDefers;
@@ -82,6 +84,10 @@ struct VTask : VValueObject
 	// Links for the containing LastCancel or LastAwait list.
 	TWriteBarrier<VTask> PrevTask;
 	TWriteBarrier<VTask> NextTask;
+
+	// The task group associated with this task.
+	// TODO(SOL-5927): Remove this field when moving away from content scope-based termination.
+	TWriteBarrier<VTaskGroup> TaskGroup;
 
 	AUTORTFM_DISABLE COREUOBJECT_API static void BindStruct(FAllocationContext Context, VClass& TaskClass);
 	AUTORTFM_DISABLE COREUOBJECT_API static void BindStructTrivial(FAllocationContext Context);

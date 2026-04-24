@@ -16,6 +16,7 @@
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMRational.h"
+#include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMSession.h"
 #include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMValue.h"

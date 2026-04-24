@@ -35,12 +35,15 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "UObject/VerseValueProperty.h"
+#include "VerseVM/Inline/VVMClassInline.h"
 #include "VerseVM/Inline/VVMEnterVMInline.h"
 #include "VerseVM/Inline/VVMNativeConstructorWrapperInline.h"
+#include "VerseVM/Inline/VVMObjectInline.h"
 #include "VerseVM/Inline/VVMVerseClassInline.h"
 #include "VerseVM/VVMAccessor.h"
 #include "VerseVM/VVMDebuggerVisitor.h"
 #include "VerseVM/VVMFunction.h"
+#include "VerseVM/VVMMap.h"
 #include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMNativeRef.h"
 #endif

@@ -74,9 +74,9 @@ VValue VCell::Melt(FAllocationContext Context)
 	return GetEmergentType()->CppClassInfo->Melt(Context, this);
 }
 
-FOpResult VCell::Freeze(FAllocationContext Context, VTask* Task, FOp* AwaitPC)
+FOpResult VCell::Freeze(FAllocationContext Context, VTask* Task)
 {
-	return GetEmergentType()->CppClassInfo->Freeze(Context, this, Task, AwaitPC);
+	return GetEmergentType()->CppClassInfo->Freeze(Context, this, Task);
 }
 
 bool VCell::Subsumes(FAllocationContext Context, VValue Value)
@@ -134,7 +134,7 @@ VValue VCell::MeltImpl(FAllocationContext Context)
 		  "or an invalid subtype is being melted.");
 }
 
-FOpResult VCell::FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC)
+FOpResult VCell::FreezeImpl(FAllocationContext Context, VTask* Task)
 {
 	V_DIE("VCell subtype '%s' without `FreezeImpl` override called! Either this type should have an override "
 		  "or an invalid subtype is being frozen.",

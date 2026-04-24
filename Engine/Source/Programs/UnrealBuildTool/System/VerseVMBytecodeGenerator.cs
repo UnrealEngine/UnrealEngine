@@ -127,7 +127,6 @@ namespace UnrealBuildTool
 			public List<Constant> Consts = new List<Constant>();
 			public bool _CapturesIncomingEffectToken = false;
 			public bool _CapturesReturnEffectToken = false;
-			public bool _CapturesAwaitPC = false;
 			public bool _CapturesBatchedRefs = false;
 			public bool _Suspends = false;
 			public bool _Jumps = false;
@@ -190,12 +189,6 @@ namespace UnrealBuildTool
 			{
 				_CapturesIncomingEffectToken = true;
 				_CapturesReturnEffectToken = true;
-				return this;
-			}
-
-			public Instruction CapturesAwaitPC()
-			{
-				_CapturesAwaitPC = true;
 				return this;
 			}
 
@@ -457,10 +450,6 @@ namespace UnrealBuildTool
 				{
 					S.Append($"    TWriteBarrier<VValue> ReturnEffectToken;\n");
 				}
-				if (Inst._CapturesAwaitPC)
-				{
-					S.Append($"    FOp* AwaitPC;\n");
-				}
 				if (Inst._CapturesBatchedRefs)
 				{
 					S.Append($"    TWriteBarrier<VBatchedRefs> BatchedRefs;\n");
@@ -525,7 +514,6 @@ namespace UnrealBuildTool
 					});
 					IEnumerable<string> IncomingEffectToken = Inst._CapturesIncomingEffectToken ? Extensions.Yield("VValue IncomingEffectToken") : Enumerable.Empty<string>();
 					IEnumerable<string> ReturnEffectToken = Inst._CapturesReturnEffectToken ? Extensions.Yield("VValue ReturnEffectToken") : Enumerable.Empty<string>();
-					IEnumerable<string> AwaitPC = Inst._CapturesAwaitPC ? Extensions.Yield("FOp* AwaitPC") : Enumerable.Empty<string>();
 					IEnumerable<string> BatchedRefs = Inst._CapturesBatchedRefs ? Extensions.Yield("VBatchedRefs* BatchedRefs") : Enumerable.Empty<string>();
 					IEnumerable<string> Constants = Inst.Consts.Select(Const =>
 					{
@@ -541,7 +529,7 @@ namespace UnrealBuildTool
 								return $"UnknownArity {Const.Name}";
 						}
 					});
-					S.Append($"    {Inst.CppCapturesName}({String.Join(", ", Context.Concat(Operands).Concat(IncomingEffectToken).Concat(ReturnEffectToken).Concat(AwaitPC).Concat(BatchedRefs).Concat(Constants))})\n");
+					S.Append($"    {Inst.CppCapturesName}({String.Join(", ", Context.Concat(Operands).Concat(IncomingEffectToken).Concat(ReturnEffectToken).Concat(BatchedRefs).Concat(Constants))})\n");
 					string Prefix = ":";
 					foreach (Argument Arg in Inst.Args)
 					{
@@ -565,11 +553,6 @@ namespace UnrealBuildTool
 					if (Inst._CapturesReturnEffectToken)
 					{
 						S.Append($"        {Prefix} ReturnEffectToken(Context, ReturnEffectToken)\n");
-						Prefix = ",";
-					}
-					if (Inst._CapturesAwaitPC)
-					{
-						S.Append($"        {Prefix} AwaitPC(AwaitPC)\n");
 						Prefix = ",";
 					}
 					if (Inst._CapturesBatchedRefs)
@@ -612,11 +595,6 @@ namespace UnrealBuildTool
 					if (Inst._CapturesReturnEffectToken)
 					{
 						S.Append($"        {Prefix} ReturnEffectToken(Context, Other.ReturnEffectToken.Get())\n");
-						Prefix = ",";
-					}
-					if (Inst._CapturesAwaitPC)
-					{
-						S.Append($"        {Prefix} AwaitPC(Other.AwaitPC)\n");
 						Prefix = ",";
 					}
 					if (Inst._CapturesBatchedRefs)
@@ -752,10 +730,6 @@ namespace UnrealBuildTool
 				if (Inst._CapturesReturnEffectToken)
 				{
 					S.Append(", ReturnEffectToken");
-				}
-				if (Inst._CapturesAwaitPC)
-				{
-					S.Append(", AwaitPC");
 				}
 				if (Inst._CapturesBatchedRefs)
 				{
@@ -939,7 +913,6 @@ namespace UnrealBuildTool
 				.Arg("Array", Role.Use)
 				.Arg("Index", Role.Use)
 				.Jump("OnFailure")
-				.CapturesAwaitPC()
 				.Suspends();
 
 			Inst("TypeCastFastFail")
@@ -995,9 +968,15 @@ namespace UnrealBuildTool
 				.Arg("Signal", Role.Use, Arity.Optional)
 				.Yields();
 
-			Inst("BeginAwait");
-			Inst("AwaitSuccess");
-			Inst("EndAwait");
+			Inst("BeginAwait")
+				.CapturesReturnEffectToken()
+				.Suspends();
+			Inst("AwaitSuccess")
+				.CapturesReturnEffectToken()
+				.Suspends();
+			Inst("EndAwait")
+				.CapturesReturnEffectToken()
+				.Suspends();
 
 			Inst("BeginBatch")
 				.CapturesReturnEffectToken()
@@ -1027,7 +1006,6 @@ namespace UnrealBuildTool
 				.Arg("NamedArgumentValues", Role.Use, Arity.Variadic)
 				.Const("bCalleeYields", "bool", "true")
 				.CapturesEffectTokens()
-				.CapturesAwaitPC()
 				.CapturesBatchedRefs()
 				.Suspends();
 
@@ -1040,7 +1018,6 @@ namespace UnrealBuildTool
 				.Arg("NamedArgumentValues", Role.Use, Arity.Variadic)
 				.Const("bCalleeYields", "bool")
 				.CapturesEffectTokens()
-				.CapturesAwaitPC()
 				.CapturesBatchedRefs()
 				.Suspends();
 
@@ -1058,14 +1035,12 @@ namespace UnrealBuildTool
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Ref", Role.Use)
 				.CapturesReturnEffectToken()
-				.CapturesAwaitPC()
 				.Suspends();
 
 			Inst("RefSet")
 				.Arg("Ref", Role.Use)
 				.Arg("Value", Role.Use)
 				.CapturesEffectTokens()
-				.CapturesAwaitPC()
 				.CapturesBatchedRefs()
 				.Suspends();
 
@@ -1074,7 +1049,6 @@ namespace UnrealBuildTool
 				.Arg("Value", Role.Use)
 				.Arg("Task", Role.Use)
 				.CapturesEffectTokens()
-				.CapturesAwaitPC()
 				.CapturesBatchedRefs()
 				.Suspends();
 
@@ -1083,7 +1057,6 @@ namespace UnrealBuildTool
 				.Arg("Ref", Role.Use)
 				.Arg("Argument", Role.Use)
 				.CapturesEffectTokens()
-				.CapturesAwaitPC()
 				.CapturesBatchedRefs()
 				.Suspends();
 
@@ -1091,7 +1064,6 @@ namespace UnrealBuildTool
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Value", Role.Use)
 				.CapturesEffectTokens()
-				.CapturesAwaitPC()
 				.CapturesBatchedRefs()
 				.Suspends();
 
@@ -1110,7 +1082,6 @@ namespace UnrealBuildTool
 				.Arg("Index", Role.Use)
 				.Arg("ValueToSet", Role.Use)
 				.CapturesEffectTokens()
-				.CapturesAwaitPC()
 				.CapturesBatchedRefs()
 				.Suspends();
 
@@ -1120,7 +1091,6 @@ namespace UnrealBuildTool
 				.Arg("ValueToSet", Role.Use)
 				.Arg("Task", Role.Use)
 				.CapturesEffectTokens()
-				.CapturesAwaitPC()
 				.CapturesBatchedRefs()
 				.Suspends();
 
@@ -1238,7 +1208,6 @@ namespace UnrealBuildTool
 					.Const("CachedClass", "VClass*", "nullptr")
 					.Const("EmergentTypeOffset", "uint32", "0")
 					.CapturesEffectTokens()
-					.CapturesAwaitPC()
 					.CapturesBatchedRefs()
 					.Suspends();
 			}
@@ -1252,7 +1221,6 @@ namespace UnrealBuildTool
 					.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
 					.Const("EmergentTypeOffset", "uint32", "0")
 					.Const("ICPayload", "uint64", "0")
-					.CapturesAwaitPC()
 					.Suspends();
 			}
 
@@ -1295,7 +1263,6 @@ namespace UnrealBuildTool
 				.Arg("ValueDomain", Role.Use, Arity.Optional)
 				.Const("bCheckIfVariableAllocationIsAllowed", "bool")
 				.CapturesEffectTokens()
-				.CapturesAwaitPC()
 				.CapturesBatchedRefs()
 				.Suspends();
 
@@ -1304,7 +1271,6 @@ namespace UnrealBuildTool
 				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
 				.Arg("Value", Role.Use)
 				.CapturesEffectTokens()
-				.CapturesAwaitPC()
 				.CapturesBatchedRefs()
 				.Suspends();
 
@@ -1314,7 +1280,6 @@ namespace UnrealBuildTool
 				.Arg("Value", Role.Use)
 				.Arg("Task", Role.Use)
 				.CapturesEffectTokens()
-				.CapturesAwaitPC()
 				.CapturesBatchedRefs()
 				.Suspends();
 
@@ -1322,7 +1287,6 @@ namespace UnrealBuildTool
 				.Arg("Token", Role.Use)
 				.Arg("Object", Role.Use)
 				.CapturesEffectTokens()
-				.CapturesAwaitPC()
 				.CapturesBatchedRefs()
 				.Suspends();
 			Inst("UnwrapNativeConstructorWrapper")

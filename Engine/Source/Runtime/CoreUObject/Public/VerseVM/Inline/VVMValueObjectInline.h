@@ -24,11 +24,6 @@ inline VValueObject& VValueObject::NewUninitialized(FAllocationContext Context, 
 	return *new (AllocateCell(Context, *InEmergentType.CppClassInfo, InEmergentType.Shape->NumIndexedFields)) VValueObject(Context, InEmergentType);
 }
 
-inline std::byte* VValueObject::AllocateCell(FAllocationContext Context, VCppClassInfo& CppClassInfo, uint64 NumIndexedFields)
-{
-	return Context.AllocateFastCell(DataOffset(CppClassInfo) + NumIndexedFields * sizeof(VRestValue));
-}
-
 inline VValueObject::VValueObject(FAllocationContext Context, VEmergentType& InEmergentType)
 	: VObject(Context, InEmergentType)
 {
