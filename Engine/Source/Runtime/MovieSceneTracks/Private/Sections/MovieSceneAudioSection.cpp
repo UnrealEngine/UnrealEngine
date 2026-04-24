@@ -463,8 +463,16 @@ void UMovieSceneAudioSection::BeginDestroy()
 }
 
 #if WITH_EDITOR
-void UMovieSceneAudioSection::OnSoundAssetPreSave(UObject* Object, FObjectPreSaveContext /*SaveContext*/)
+void UMovieSceneAudioSection::OnSoundAssetPreSave(UObject* Object, FObjectPreSaveContext SaveContext)
 {
+	// During cooking the parent sequence is already compiled and its signature is locked (bCanMarkAsChanged == false).
+	// Calling MarkAsChanged() at that point trips an ensure in UMovieSceneSignedObject. Channel proxy
+	// invalidation is an editor-only concern, so there is nothing to do during a cook.
+	if (SaveContext.IsCooking())
+	{
+		return;
+	}
+
 	// If the sound was changed, it may have different input now, so the track inputs will also need to be updated.
 	// Check that Object is the same as Sound as the delegate fires on any asset being saved.
 	if (IsValid(Object) && Object == Sound)
