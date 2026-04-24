@@ -397,10 +397,10 @@ struct FOverriddenPropertyNode
 	FOverriddenPropertyNode& operator=(const FOverriddenPropertyNode&) = default;
 	FOverriddenPropertyNode& operator=(FOverriddenPropertyNode&&) = default;
 
-	FOverriddenPropertyNode(const FOverriddenPropertyNodeID& InNodeID)
+	explicit FOverriddenPropertyNode(const FOverriddenPropertyNodeID& InNodeID)
 		: NodeID(InNodeID)
 	{}
-	FOverriddenPropertyNode(FOverriddenPropertyNodeID&& InNodeID)
+	explicit FOverriddenPropertyNode(FOverriddenPropertyNodeID&& InNodeID)
 		: NodeID(MoveTemp(InNodeID))
 	{}
 
@@ -449,6 +449,11 @@ public:
 		return NodeID == Other.NodeID;
 	}
 
+	bool operator==(const FOverriddenPropertyNodeID& Other) const
+	{
+		return NodeID == Other;
+	}
+	
 	void Reset();
 
 	void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map);

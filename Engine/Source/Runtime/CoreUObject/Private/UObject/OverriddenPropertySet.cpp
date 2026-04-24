@@ -590,11 +590,11 @@ FOverriddenPropertyNode& FOverriddenPropertyNode::FindOrAddNode(const FOverridde
 
 bool FOverriddenPropertyNode::RemoveSubPropertyNode(const FOverriddenPropertyNodeID& InNodeID)
 {
-	if (SubPropertyNodes.Remove(InNodeID))
-	{
-		return true;
-	}
-	return false;
+	return !!SubPropertyNodes.RemoveAll(
+		[&InNodeID](const FOverriddenPropertyNode& Node)
+		{
+			return Node == InNodeID;
+		});
 }
 
 void FOverriddenPropertyNode::Reset()
