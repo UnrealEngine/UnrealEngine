@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using HordeServer.LicenseePromotionCandidate.PerformanceTrends;
+using HordeServer.PerformanceTrends;
 
 namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 {

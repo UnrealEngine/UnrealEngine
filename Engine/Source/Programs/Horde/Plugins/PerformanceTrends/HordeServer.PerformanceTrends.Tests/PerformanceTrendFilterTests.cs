@@ -2,7 +2,7 @@
 
 using System.Data.Odbc;
 using EpicGames.Analytics.Generated;
-using HordeServer.LicenseePromotionCandidate.PerformanceTrends;
+using HordeServer.PerformanceTrends;
 
 namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 {

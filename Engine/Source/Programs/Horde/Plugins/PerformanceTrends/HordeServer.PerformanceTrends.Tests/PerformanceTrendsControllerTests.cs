@@ -5,7 +5,6 @@ using EpicGames.Analytics.PerformanceTrends;
 using EpicGames.Horde.PerformanceTrends;
 using HordeServer.PerformanceTrends;
 using HordeServer.PerformanceTrends.Responses;
-using HordeServer.Streams;
 using HordeServer.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
