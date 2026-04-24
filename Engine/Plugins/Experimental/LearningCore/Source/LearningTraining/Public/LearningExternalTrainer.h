@@ -173,6 +173,7 @@ namespace UE::Learning
 			const FString& PythonExecutablePath,
 			const FString& PythonContentPath,
 			const FString& InIntermediatePath,
+			const FString& NneCpuContentPath,
 			const float InTimeout = Trainer::DefaultTimeout,
 			const ESubprocessFlags TrainingProcessFlags = ESubprocessFlags::None,
 			const ELogSetting LogSettings = ELogSetting::Normal);
@@ -355,6 +356,7 @@ namespace UE::Learning
 			const FString& PythonExecutablePath,
 			const FString& PythonContentPath,
 			const FString& IntermediatePath,
+			const FString& NneCpuContentPath,
 			const TCHAR* IpAddress = Trainer::DefaultIp,
 			const uint32 Port = Trainer::DefaultPort,
 			const float InTimeout = Trainer::DefaultTimeout,

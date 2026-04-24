@@ -35,6 +35,7 @@ namespace UE::Learning
 		const FString& PythonExecutablePath,
 		const FString& PythonContentPath,
 		const FString& InIntermediatePath,
+		const FString& NneCpuContentPath,
 		const float InTimeout,
 		const ESubprocessFlags TrainingProcessFlags,
 		const ELogSetting LogSettings)
@@ -75,12 +76,14 @@ namespace UE::Learning
 		}
 
 		IFileManager& FileManager = IFileManager::Get();
-		const FString CommandLineArguments = FString::Printf(TEXT("\"%s\" \"%s\" -p \"%s\" -m \"%s\" \"%s\" SharedMemory \"%s\" -g \"%s\""),
+
+		const FString CommandLineArguments = FString::Printf(TEXT("\"%s\" \"%s\" -p \"%s\" -m \"%s\" \"%s\" --nne-cpu-path \"%s\" SharedMemory \"%s\" -g \"%s\""),
 			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*(PythonContentPath / TEXT("train.py"))),
 			*TaskName,
 			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*CustomTrainerPath),
 			*TrainerFileName,
 			LogSettings == ELogSetting::Normal ? TEXT("-l") : TEXT(""),
+			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*NneCpuContentPath),
 			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*(InIntermediatePath / TaskName + FString::FromInt(TaskId))),
 			*Controls.GetPlatformGuidString());
 
@@ -634,6 +637,7 @@ namespace UE::Learning
 		const FString& PythonExecutablePath,
 		const FString& PythonContentPath,
 		const FString& IntermediatePath,
+		const FString& NneCpuContentPath,
 		const TCHAR* IpAddress,
 		const uint32 Port,
 		const float InTimeout,
@@ -646,12 +650,14 @@ namespace UE::Learning
 		check(FPaths::DirectoryExists(PythonContentPath));
 
 		IFileManager& FileManager = IFileManager::Get();
-		const FString CommandLineArguments = FString::Printf(TEXT("\"%s\" \"%s\" -p \"%s\" -m \"%s\" \"%s\" Socket \"%s:%i\" \"%s\""),
+
+		const FString CommandLineArguments = FString::Printf(TEXT("\"%s\" \"%s\" -p \"%s\" -m \"%s\" \"%s\" --nne-cpu-path \"%s\" Socket \"%s:%i\" \"%s\""),
 			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*(PythonContentPath / TEXT("train.py"))),
 			*TaskName,
 			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*CustomTrainerPath),
 			*TrainerFileName,
 			LogSettings == ELogSetting::Normal ? TEXT("-l") : TEXT(""),
+			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*NneCpuContentPath),
 			IpAddress,
 			Port,
 			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*IntermediatePath));
