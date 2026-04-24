@@ -581,6 +581,7 @@ namespace uba
 		sci.maxParallelCacheQueries = 800;//Min(GetLogicalProcessorCount(), 96u);
 		sci.enableSpeculativeCacheTest = true;
 		sci.forceRemote = forceRemote;
+		sci.leakMemoryAtShutdown = true;
 		//sci.writeTrackedInputs = true;
 		sci.Apply(config);
 
@@ -725,7 +726,7 @@ namespace uba
 		networkBackend.StopListen();
 		networkServer.DisconnectClients(); // NOTE TO SELF, THIS ALSO DISCONNECT NETWORK VISUALIZERS.. SO LAST ACTION MIGHT LOOK CANCELLED
 		destroyCoordinator.Execute();
-		scheduler.Stop(true); // Leak memory, we are always leaving the process here
+		scheduler.Stop(); // Leak memory, we are always leaving the process here
 		scheduler.GetStats(queued, activeLocal, activeRemote, finished);
 
 		if (!g_shouldExit && !g_ctrlBreakPressed && !dryRun && !cleanOnly)

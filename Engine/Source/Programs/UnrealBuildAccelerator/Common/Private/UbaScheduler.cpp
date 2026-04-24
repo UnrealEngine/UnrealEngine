@@ -171,6 +171,7 @@ namespace uba
 			table->GetValueAsBool(deferRemoteCapableProcesses, TC("DeferRemoteCapableProcesses"));
 			table->GetValueAsBool(enableSpeculativeCacheTest, TC("EnableSpeculativeCacheTest"));
 			table->GetValueAsBool(traceDetails, TC("TraceDetails"));
+			table->GetValueAsBool(leakMemoryAtShutdown, TC("LeakMemoryAtShutdown"));
 
 			u32 temp = 0;
 			if (table->GetValueAsU32(temp, TC("MemTracingLevel")))
@@ -224,6 +225,7 @@ namespace uba
 	,	m_writeTrackedInputs(info.writeTrackedInputs)
 	,	m_deferRemoteCapableProcesses(info.deferRemoteCapableProcesses)
 	,	m_enableSpeculativeCacheTest(info.enableSpeculativeCacheTest)
+	,	m_leakMemoryAtShutdown(info.leakMemoryAtShutdown)
 	,	m_traceDetails(info.traceDetails)
 	,	m_processConfigs(info.processConfigs)
 	,	m_writeToCache(info.writeToCache && info.cacheClientCount)
@@ -299,7 +301,7 @@ namespace uba
 		m_updateThread.Start([this]() { ThreadLoop(); return 0; }, TC("UbaSchedLoop"));
 	}
 
-	void Scheduler::Stop(bool leakMemory)
+	void Scheduler::Stop()
 	{
 		m_loop = false;
 		m_cancelled = true;
@@ -342,7 +344,7 @@ namespace uba
 			for (auto& entry : m_processEntries)
 			{
 				UBA_ASSERTF(entry.runStatus > RunStatus_Running, TC("Found process in queue/running state when stopping scheduler. (%u)"), u32(entry.runStatus));
-				if (!leakMemory)
+				if (!m_leakMemoryAtShutdown)
 				{
 					ProcessLink::DeleteAll(entry.firstDependent);
 					delete entry.info;

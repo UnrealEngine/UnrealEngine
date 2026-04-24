@@ -138,7 +138,7 @@ namespace uba
 
 	private:
 		Futex m_createdDirsLock;
-		struct CreatedDir { Futex lock; bool handled = false; };
+		struct CreatedDir { Futex lock; Atomic<bool> handled = false; };
 		UnorderedMap<TString, CreatedDir> m_createdDirs;
 	};
 

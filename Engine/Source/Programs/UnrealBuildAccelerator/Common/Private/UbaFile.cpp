@@ -1163,13 +1163,22 @@ namespace uba
 		SCOPED_FUTEX(m_createdDirsLock, lock);
 		CreatedDir& cd = m_createdDirs.try_emplace(key).first->second;
 		lock.Leave();
-		SCOPED_FUTEX(cd.lock, dirLock);
+
 		if (cd.handled)
 		{
 			alreadyExists = true;
 			return true;
 		}
-		cd.handled = true;
+
+		SCOPED_FUTEX(cd.lock, dirLock);
+
+		if (cd.handled)
+		{
+			alreadyExists = true;
+			return true;
+		}
+		auto g = MakeGuard([&]() { cd.handled = true; });
+
 		if (uba::CreateDirectoryW(dir))
 		{
 			#if UBA_WSL_WORKAROUND

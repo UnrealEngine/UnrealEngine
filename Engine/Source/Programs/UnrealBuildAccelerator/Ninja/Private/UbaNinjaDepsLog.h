@@ -5,6 +5,8 @@
 #include "UbaHash.h"
 #include "UbaSynchronization.h"
 #include "UbaStringBuffer.h"
+#include "UbaUnorderedMap.h"
+#include "UbaVector.h"
 
 namespace uba
 {
