@@ -421,6 +421,9 @@ protected:
 
 	/** IStereoLayer id, 0 is unassigned **/
 	uint32 LayerId;
+	
+	// returns if the layer requires a texture to operate
+	virtual bool LayerRequiresTexture() { return true; };
 
 private:
 	/** Dirty state determines whether the stereo layer needs updating **/
