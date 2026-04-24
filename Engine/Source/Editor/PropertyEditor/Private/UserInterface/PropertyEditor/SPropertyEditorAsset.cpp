@@ -371,6 +371,7 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 	OnShouldFilterActor = InArgs._OnShouldFilterActor;
 	ObjectPath = InArgs._ObjectPath;
 	bDisplayUseSelected = InArgs._DisplayUseSelected;
+	bDisplayTransient = InArgs._DisplayTransient;
 	NewAssetFactoriesOverride = InArgs._NewAssetFactories;
 
 	// Override this as we stole the value to use as OnIsEnabled for the inner widgets
@@ -1131,6 +1132,25 @@ TSharedRef<SWidget> SPropertyEditorAsset::OnGetMenuContent()
 
 	if (bIsActor)
 	{
+		bool bShowTransient = false;
+		if (bDisplayTransient)
+		{
+			FProperty* Property = nullptr;
+			if (PropertyEditor.IsValid())
+			{
+				Property = PropertyEditor->GetPropertyNode()->GetProperty();
+			}
+			else if (PropertyHandle.IsValid() && PropertyHandle->IsValidHandle())
+			{
+				Property = PropertyHandle->GetProperty();
+			}
+
+			if (Property)
+			{
+				// Transient objects need to be keyable to ensure they can be handle properly through their lifetime.
+				bShowTransient = Property->HasAnyPropertyFlags(EPropertyFlags::CPF_Interp);
+			}
+		}
 		return PropertyCustomizationHelpers::MakeActorPickerWithMenu(Cast<AActor>(Value.Object),
 																	 bAllowClear,
 																	 bIsSoftObjectPath && FEditorPathHelper::IsEnabled(),
@@ -1138,7 +1158,8 @@ TSharedRef<SWidget> SPropertyEditorAsset::OnGetMenuContent()
 																	 FOnActorSelected::CreateSP( this, &SPropertyEditorAsset::OnActorSelected),
 																	 FSimpleDelegate::CreateSP( this, &SPropertyEditorAsset::CloseComboButton ),
 																	 FSimpleDelegate::CreateSP( this, &SPropertyEditorAsset::OnUse), 
-																	 bDisplayUseSelected);
+																	 bDisplayUseSelected,
+																	 bShowTransient);
 	}
 	else
 	{
