@@ -1,0 +1,90 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Blueprint/UserWidget.h"
+#include "Components/Widget.h"
+#include "Engine/Blueprint.h"
+
+#define UE_API UMGEDITOR_API
+
+class UWidgetBlueprint;
+class UPanelWidget;
+
+/**
+ * Utility functions for programmatic Widget Blueprint manipulation.
+ *
+ */
+class FWidgetBlueprintOperationUtils
+{
+public:
+
+	/**
+	 * Lower-level overload that creates a Widget Blueprint directly into InParent with the given Name.
+	 * Intended for asset factories that have already resolved the package and name.
+	 *
+	 * @param InParent            Package or outer object to create the blueprint in.
+	 * @param Name                Name for the blueprint UObject.
+	 * @param BlueprintType       Type of blueprint (typically BPTYPE_Normal).
+	 * @param ParentClass         The parent UUserWidget class.
+	 * @param RootWidgetClass     Optional root panel widget class. Pass null to leave the root unset.
+	 * @param CallingContext      Opaque context name passed to FKismetEditorUtilities (used for analytics).
+	 * @param bRegisterAndCompile When true (default), marks the package dirty, registers missing GUIDs,
+	 *                            compiles the blueprint, and notifies the asset registry. Pass false when
+	 *                            the calling framework (e.g. UFactory) already handles these steps.
+	 */
+	static UE_API UWidgetBlueprint* CreateWidgetBlueprint(UObject* InParent, FName Name, EBlueprintType BlueprintType, TSubclassOf<UUserWidget> ParentClass, TSubclassOf<UWidget> RootWidgetClass = nullptr, FName CallingContext = NAME_None, bool bRegisterAndCompile = true);
+
+	/**
+	 * Adds a widget to the blueprint's widget tree.
+	 * - If ParentWidget is null and the tree has no root, sets the new widget as the root.
+	 * - Otherwise adds to ParentWidget at ChildIndex.
+	 * Returns true on success, false on failure (OutErrorMessage will contain details).
+	 */
+	static UE_API bool AddWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* NewWidget, UWidget* ParentWidget, int32 ChildIndex, FText& OutErrorMessage);
+
+	/** Returns true if a widget can be added to the specified parent in the given blueprint. */
+	static UE_API bool CanAddToParent(UWidgetBlueprint* WidgetBlueprint, UWidget* ParentWidget, FText& OutErrorMessage);
+
+	/** Creates a widget instance based on the class of the asset. */
+	static UE_API UWidget* CreateWidgetFromAsset(UWidgetBlueprint* WidgetBlueprint, const FAssetData& AssetData, UWidgetTree* RootWidgetTree, FText& OutErrorMessage);
+
+	/** Returns true if making ChildWidget a child of ParentWidget would not create a cycle in the widget hierarchy. */
+	static UE_API bool IsParentChildCycleFree(UWidgetBlueprint* WidgetBlueprint, UWidget* ChildWidget, UWidget* ParentWidget);
+
+	/**
+	 * Moves a widget to a new parent panel at the specified child index (-1 appends).
+	 * Returns true on success.
+	 */
+	static UE_API bool MoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, UPanelWidget* NewParent, int32 ChildIndex, FText& OutErrorMessage);
+
+	/**
+	 * Removes a widget and all of its children from the blueprint's widget tree.
+	 * Returns true if the widget was found and removed.
+	 */
+	static UE_API bool RemoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, FText& OutErrorMessage);
+
+	/**
+	 * Renames a widget in the blueprint.
+	 * Returns true on success.
+	 */
+	static UE_API bool RenameWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, const FString& NewDisplayName);
+
+	/** Validates that a widget can be renamed to NewName. Returns true if the rename is valid; fills OutErrorMessage on failure. */
+	static UE_API bool VerifyWidgetRename(UWidgetBlueprint* WidgetBlueprint, UWidget* TemplateWidget, const FText& NewName, FText& OutErrorMessage);
+
+	/** Sets the bIsVariable flag on a widget. */
+	static UE_API void ToggleWidgetAsVariable(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, bool bIsVariable, bool bMarkBlueprintModified = true);
+
+	/** Reparents a widget blueprint to a new parent class. */
+	static UE_API void ReparentWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UUserWidget> NewParentClass);
+
+	/**
+	 * Removes a widget instance that was freshly added to the tree. Use RemoveWidget for any delete operations after a widget has been added.
+	 * RemoveTransientWidgetFromTree assumes the widget has no references. RemoveWidget is a complete version that cleans all references.
+	 */
+	static UE_API void RemoveTransientWidgetFromTree(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget);
+};
+
+#undef UE_API

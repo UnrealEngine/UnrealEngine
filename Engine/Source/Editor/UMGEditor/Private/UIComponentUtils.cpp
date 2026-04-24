@@ -27,8 +27,7 @@ FClassViewerInitializationOptions FUIComponentUtils::CreateClassViewerInitializa
 	return Options;
 }
 
-
-void FUIComponentUtils::OnWidgetRenamed(const TSharedRef<FWidgetBlueprintEditor>& BlueprintEditor, UWidgetBlueprint* WidgetBlueprint, const FName& OldVarName, const FName& NewVarName)
+void FUIComponentUtils::OnWidgetRenamed(FWidgetBlueprintEditor* BlueprintEditor, UWidgetBlueprint* WidgetBlueprint, const FName& OldVarName, const FName& NewVarName)
 {
 	// On a Widget rename in the Editor we update the Widget names in UI Components extensions	
 	if (UUIComponentWidgetBlueprintExtension* Extension = UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(WidgetBlueprint))
@@ -36,13 +35,16 @@ void FUIComponentUtils::OnWidgetRenamed(const TSharedRef<FWidgetBlueprintEditor>
 		Extension->RenameWidget(OldVarName, NewVarName);
 	}
 
-	if (const UUserWidget* PreviewWidget = BlueprintEditor->GetPreview())
+	if (BlueprintEditor)
 	{
-		if(UUIComponentUserWidgetExtension* UserWidgetExtension = PreviewWidget->GetExtension<UUIComponentUserWidgetExtension>())
+		if (const UUserWidget* PreviewWidget = BlueprintEditor->GetPreview())
 		{
-			UserWidgetExtension->RenameWidget(OldVarName, NewVarName);
+			if (UUIComponentUserWidgetExtension* UserWidgetExtension = PreviewWidget->GetExtension<UUIComponentUserWidgetExtension>())
+			{
+				UserWidgetExtension->RenameWidget(OldVarName, NewVarName);
+			}
 		}
-	}	
+	}
 }
 
 void FUIComponentUtils::ReplaceComponentVariableReferences(UWidgetBlueprint* WidgetBlueprint, const FName& OldWidgetName, const FName& NewWidgetName)

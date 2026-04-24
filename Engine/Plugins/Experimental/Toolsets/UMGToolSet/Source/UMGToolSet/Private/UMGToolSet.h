@@ -18,20 +18,20 @@ class UWidgetBlueprint;
 
 /**
  * Widget info with hierarchy pointers. Returned by all widget query and creation functions.
- * All TObjectPtr fields serialize as {"refPath": "..."} — pass them directly back to other functions.
+ * All TObjectPtr fields serialize as {"refPath": "..."} - pass them directly back to other functions.
  *
  * Reading properties:
- *   1. ObjectTools.list_properties(Widget) → get exact property names
- *   2. ObjectTools.get_properties(Widget, [names]) → read current values
- *   3. ObjectTools.set_properties(Widget, {name: value}) → write values
+ *   1. ObjectTools.list_properties(Widget) -> get exact property names
+ *   2. ObjectTools.get_properties(Widget, [names]) -> read current values
+ *   3. ObjectTools.set_properties(Widget, {name: value}) -> write values
  * Do the same for the Slot pointer to set padding, alignment, anchors, etc.
- * Get property names via ObjectTools.list_properties — they vary per widget class.
+ * Get property names via ObjectTools.list_properties - they vary per widget class.
  *
  * Hierarchy context:
- *   - Parent set        → widget was added as a child of this panel
- *   - NamedSlotHost set → widget is named slot content on this host
- *   - Both null         → root widget
- *   - bInherited true   → defined in the C++ parent class, not user-created
+ *   - Parent set        -> widget was added as a child of this panel
+ *   - NamedSlotHost set -> widget is named slot content on this host
+ *   - Both null         -> root widget
+ *   - bInherited true   -> defined in the C++ parent class, not user-created
  */
 USTRUCT(BlueprintType)
 struct FUMGWidgetInfo
@@ -50,7 +50,7 @@ struct FUMGWidgetInfo
 	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
 	TObjectPtr<UPanelSlot> Slot = nullptr;
 
-	/** Named slot host. If set, this widget is named slot content — use SetNamedSlotContent with this host instead of AddWidget. Call GetNamedSlots to find the slot name. */
+	/** Named slot host. If set, this widget is named slot content - use SetNamedSlotContent with this host instead of AddWidget. Call GetNamedSlots to find the slot name. */
 	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
 	TObjectPtr<UWidget> NamedSlotHost = nullptr;
 
@@ -100,7 +100,7 @@ struct FUMGWidgetBlueprintInfo
 	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
 	TSubclassOf<UUserWidget> ParentClass;
 
-	/** Root widget class. Pass directly to CreateWidgetBlueprint's RootWidgetClass param. */
+	/** Root widget class. */
 	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
 	TSubclassOf<UWidget> RootWidgetClass;
 
@@ -154,14 +154,14 @@ struct FUMGWidgetClassEntry
 /**
  * UMG widget toolset for AI-driven widget creation and tree manipulation.
  *
- * IMPORTANT WORKFLOW — for every widget and slot returned by this toolset:
+ * IMPORTANT WORKFLOW - for every widget and slot returned by this toolset:
  *   1. Call ObjectTools.list_properties(widget) to discover exact property names.
  *   2. Call ObjectTools.get_properties(widget, [...]) with those exact names.
  *   3. Call ObjectTools.set_properties(widget, {...}) with those exact names.
- * Property names vary per widget class and CANNOT be guessed — list_properties is required.
+ * Property names vary per widget class and CANNOT be guessed - list_properties is required.
  * Skipping step 1 causes set_properties to silently fail or set wrong properties.
  *
- * Returns UObject pointers — ToolsetRegistry serializes them as {"refPath": "..."} automatically.
+ * Returns UObject pointers - ToolsetRegistry serializes them as {"refPath": "..."} automatically.
  * Pass returned Widget, Slot, and Parent pointers directly to ObjectTools or back to this toolset.
  */
 UCLASS(BlueprintType)
@@ -176,47 +176,31 @@ public:
 	 * Creates a new Widget Blueprint asset. Returns the blueprint or nullptr on failure.
 	 * @param FolderPath Content folder path, e.g. "/Game/UI/Widgets".
 	 * @param AssetName Name for the new blueprint asset.
-	 * @param ParentClass The parent UUserWidget class. Get this from GetWidgetBlueprintInfo on the source blueprint.
-	 * @param RootWidgetClass The root widget class. Get this from GetWidgets Info.RootWidgetClass. Pass null to use the inherited root from the parent class — required for blueprints with BindWidget properties on the parent.
+	 * @param ParentClass The parent UUserWidget class. Get this from GetWidgets Info.ParentClass on the source blueprint.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Creation")
-	static UWidgetBlueprint* CreateWidgetBlueprint(
-		const FString& FolderPath,
-		const FString& AssetName,
-		TSubclassOf<UUserWidget> ParentClass,
-		TSubclassOf<UWidget> RootWidgetClass = nullptr);
+	static UWidgetBlueprint* CreateWidgetBlueprint(const FString& FolderPath, const FString& AssetName, TSubclassOf<UUserWidget> ParentClass);
 
 	/**
 	 * Adds a widget to the tree at the specified position. Returns full widget info including Slot pointer.
 	 * When ParentWidget is null and no root exists, the new widget becomes the root of the tree.
-	 * When ParentWidget is null and a root exists, the widget is added as a child of the root.
 	 * Use ObjectTools.list_properties on the returned Widget and Slot to get property names before calling set_properties.
 	 * @param ParentWidget The panel widget to add to. Pass null to add to root, or to make this widget the root if the tree is empty.
 	 * @param ChildIndex Position in parent's child list (0 = first child). -1 (default) appends to end.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Creation")
-	static FUMGWidgetInfo AddWidget(
-		UWidgetBlueprint* WidgetBlueprint,
-		TSubclassOf<UWidget> WidgetClass,
-		FName WidgetName,
-		UWidget* ParentWidget = nullptr,
-		int32 ChildIndex = -1);
+	static FUMGWidgetInfo AddWidget(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UWidget> WidgetClass, const FString& WidgetDisplayName, UWidget* ParentWidget = nullptr, int32 ChildIndex = -1);
 
 	/** Sets content for a named slot. Returns full widget info including Slot pointer. */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Creation")
-	static FUMGWidgetInfo SetNamedSlotContent(
-		UWidgetBlueprint* WidgetBlueprint,
-		UWidget* HostWidget,
-		FName SlotName,
-		TSubclassOf<UWidget> WidgetClass,
-		FName WidgetName);
+	static FUMGWidgetInfo SetNamedSlotContent(UWidgetBlueprint* WidgetBlueprint, UWidget* HostWidget, FName SlotName, TSubclassOf<UWidget> WidgetClass, FName WidgetName);
 
 	// ---- Query ----
 
 	/**
 	 * Returns blueprint info and all widgets in depth-first order.
-	 * Children within each parent are in their panel slot order — this is the hierarchy order shown in the designer.
-	 * Info contains ParentClass and RootWidgetClass — pass directly to CreateWidgetBlueprint.
+	 * Children within each parent are in their panel slot order - this is the hierarchy order shown in the designer.
+	 * Info contains ParentClass (pass to CreateWidgetBlueprint) and RootWidgetClass.
 	 * Use ObjectTools.list_properties on each returned Widget and Slot to get property names before calling set_properties.
 	 * @param WidgetBlueprint The widget blueprint asset (e.g. "/Game/UI/WBP_MyWidget"), excluding the "_C" suffix.
 	 */
@@ -250,17 +234,15 @@ public:
 
 	/** Renames a widget. Returns updated widget info or empty on failure. */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
-	static FUMGWidgetInfo RenameWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, FName NewName);
+	static FUMGWidgetInfo RenameWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, const FString& NewDisplayName);
 
-	/** Sets the bIsVariable flag with GUID management. */
+	/** Sets the bIsVariable flag. */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
-	static bool SetWidgetAsVariable(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, bool bIsVariable);
+	static void ToggleWidgetAsVariable(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, bool bIsVariable);
 
 	/** Reparents a widget blueprint to a new parent class. Returns the blueprint or nullptr. */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
-	static UWidgetBlueprint* ReparentWidgetBlueprint(
-		UWidgetBlueprint* WidgetBlueprint,
-		TSubclassOf<UUserWidget> NewParentClass);
+	static UWidgetBlueprint* ReparentWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UUserWidget> NewParentClass);
 
 	// ---- Lifecycle ----
 

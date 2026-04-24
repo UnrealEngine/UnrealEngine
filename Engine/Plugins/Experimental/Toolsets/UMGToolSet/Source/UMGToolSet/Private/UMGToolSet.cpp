@@ -1,28 +1,28 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UMGToolSet.h"
-#include "WidgetBlueprint.h"
-#include "Blueprint/WidgetTree.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/UserWidget.h"
-#include "Components/CanvasPanel.h"
+#include "Blueprint/WidgetTree.h"
 #include "Components/ContentWidget.h"
 #include "Components/NamedSlotInterface.h"
-#include "Kismet2/KismetEditorUtilities.h"
-#include "Kismet2/CompilerResultsLog.h"
-#include "IMessageLogListing.h"
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "AssetRegistry/AssetData.h"
-#include "ScopedTransaction.h"
-#include "Kismet/KismetSystemLibrary.h"
-#include "UObject/UObjectIterator.h"
 #include "EdGraph/EdGraph.h"
-#include "Engine/BlueprintGeneratedClass.h"
+#include "IMessageLogListing.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Kismet2/CompilerResultsLog.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "WidgetBlueprintOperationUtils.h"
+#include "UMGEditorProjectSettings.h"
+#include "UObject/UObjectIterator.h"
+#include "WidgetBlueprint.h"
+#include "WidgetBlueprintEditorUtils.h"
 
 // ============================================================================
 // Internal helpers
 // ============================================================================
 
-namespace
+namespace Private
 {
 
 /**
@@ -125,33 +125,13 @@ FUMGWidgetInfo MakeWidgetInfo(UWidget* Widget, UPanelWidget* Parent, UWidgetBlue
 	return Info;
 }
 
-/** Register GUIDs for any widget missing one. Prevents ensure at compile time. */
-void RegisterMissingGUIDs(UWidgetBlueprint* BP)
-{
-	if (!BP || !BP->WidgetTree)
-	{
-		return;
-	}
-	BP->WidgetTree->ForEachWidget([&](UWidget* Widget)
-	{
-		if (Widget && !BP->WidgetVariableNameToGuidMap.Contains(Widget->GetFName()))
-		{
-			BP->OnVariableAdded(Widget->GetFName());
-		}
-	});
-}
-
 } // anonymous namespace
 
 // ============================================================================
 // Creation
 // ============================================================================
 
-UWidgetBlueprint* UUMGToolSet::CreateWidgetBlueprint(
-	const FString& FolderPath,
-	const FString& AssetName,
-	TSubclassOf<UUserWidget> ParentClass,
-	TSubclassOf<UWidget> RootWidgetClass)
+UWidgetBlueprint* UUMGToolSet::CreateWidgetBlueprint(const FString& FolderPath, const FString& AssetName, TSubclassOf<UUserWidget> ParentClass)
 {
 	if (FolderPath.IsEmpty() || AssetName.IsEmpty())
 	{
@@ -172,12 +152,14 @@ UWidgetBlueprint* UUMGToolSet::CreateWidgetBlueprint(
 	}
 	NormalizedPath.RemoveFromEnd(TEXT("/"));
 
-	FString PackagePath = NormalizedPath / AssetName;
+	const FString PackagePath = NormalizedPath / AssetName;
 
+	// Do not clobber an existing asset.
 	if (FindPackage(nullptr, *PackagePath))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("CreateWidgetBlueprint: An asset named '%s' already exists at '%s'."), *AssetName, *NormalizedPath));
+			TEXT("CreateWidgetBlueprint: Failed to create blueprint '%s' at '%s'. The path already exists."),
+			*AssetName, *FolderPath));
 		return nullptr;
 	}
 
@@ -185,209 +167,91 @@ UWidgetBlueprint* UUMGToolSet::CreateWidgetBlueprint(
 	if (!Package)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("CreateWidgetBlueprint: Failed to create package at '%s'."), *PackagePath));
+			TEXT("CreateWidgetBlueprint: Failed to create package for blueprint '%s' at '%s'."),
+			*AssetName, *FolderPath));
 		return nullptr;
 	}
 
-	// TODO: Move blueprint creation + WidgetTree setup to a UMG API.
-	UWidgetBlueprint* BP = Cast<UWidgetBlueprint>(
-		FKismetEditorUtilities::CreateBlueprint(
-			ParentClass, Package, FName(*AssetName),
-			BPTYPE_Normal, UWidgetBlueprint::StaticClass(),
-			UBlueprintGeneratedClass::StaticClass()));
+	UClass* RootWidgetClass = GetDefault<UUMGEditorProjectSettings>()->DefaultRootWidget;
+
+	UWidgetBlueprint* BP = FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(Package, FName(*AssetName), BPTYPE_Normal, ParentClass, RootWidgetClass, NAME_None, /*bRegisterAndCompile=*/true);
 
 	if (!BP)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("CreateWidgetBlueprint: Failed to create blueprint '%s'."), *AssetName));
+			TEXT("CreateWidgetBlueprint: Failed to create blueprint '%s' at '%s'."),
+			*AssetName, *FolderPath));
 		return nullptr;
 	}
-
-	if (!BP->WidgetTree)
-	{
-		BP->WidgetTree = NewObject<UWidgetTree>(BP, UWidgetTree::StaticClass(), TEXT("WidgetTree"));
-	}
-
-	if (RootWidgetClass && !RootWidgetClass->HasAnyClassFlags(CLASS_Abstract))
-	{
-		UWidget* Root = BP->WidgetTree->ConstructWidget<UWidget>(RootWidgetClass, FName(TEXT("RootWidget")));
-		if (Root)
-		{
-			BP->WidgetTree->RootWidget = Root;
-			if (!BP->WidgetVariableNameToGuidMap.Contains(Root->GetFName()))
-			{
-				BP->OnVariableAdded(Root->GetFName());
-			}
-		}
-	}
-
-	BP->MarkPackageDirty();
-	RegisterMissingGUIDs(BP);
-	FKismetEditorUtilities::CompileBlueprint(BP);
-	FAssetRegistryModule::AssetCreated(BP);
 
 	return BP;
 }
 
-FUMGWidgetInfo UUMGToolSet::AddWidget(
-	UWidgetBlueprint* WidgetBlueprint,
-	TSubclassOf<UWidget> WidgetClass,
-	FName WidgetName,
-	UWidget* ParentWidget,
-	int32 ChildIndex)
+FUMGWidgetInfo UUMGToolSet::AddWidget(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UWidget> WidgetClass, const FString& WidgetDisplayName, UWidget* ParentWidget, int32 ChildIndex)
 {
 	FUMGWidgetInfo EmptyInfo;
 
-	if (!WidgetBlueprint)
+	if (!WidgetBlueprint || !WidgetClass.Get())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("AddWidget: WidgetBlueprint is required."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddWidget: WidgetBlueprint and WidgetClass is required."));
 		return EmptyInfo;
 	}
 
-	if (!WidgetClass)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("AddWidget: WidgetClass is required."));
-		return EmptyInfo;
-	}
+	FText OutErrorMessage;
 
-	if (WidgetName.IsNone())
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("AddWidget: WidgetName is required."));
-		return EmptyInfo;
-	}
+	FAssetData Asset = FAssetData(WidgetClass.Get());
+	UWidget* NewWidget = FWidgetBlueprintOperationUtils::CreateWidgetFromAsset(WidgetBlueprint, Asset, WidgetBlueprint->WidgetTree, OutErrorMessage);
 
-	if (WidgetClass->HasAnyClassFlags(CLASS_Abstract))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("AddWidget: '%s' is abstract and cannot be instantiated."), *WidgetClass->GetName()));
-		return EmptyInfo;
-	}
-
-	// TODO: Move BindWidget logic to UMG Designer code.
-	// Check if this name matches a BindWidget property on the parent class.
-	// If so, validate the class is compatible and skip OnVariableAdded below
-	// (the compiler maps BindWidget names to parent properties automatically).
-	bool bIsBindWidgetName = false;
-	if (IsParentClassPropertyName(WidgetBlueprint, WidgetName))
-	{
-		bIsBindWidgetName = true;
-		// Find the BindWidget property and validate class compatibility
-		if (UClass* ParentClass = WidgetBlueprint->ParentClass)
-		{
-			FObjectProperty* BindProp = FindFProperty<FObjectProperty>(ParentClass, WidgetName);
-			if (BindProp && BindProp->PropertyClass && !WidgetClass->IsChildOf(BindProp->PropertyClass))
-			{
-				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-					TEXT("AddWidget: '%s' is a BindWidget property expecting a subclass of %s. The provided class '%s' is not compatible."),
-					*WidgetName.ToString(), *BindProp->PropertyClass->GetName(), *WidgetClass->GetName()));
-				return EmptyInfo;
-			}
-		}
-	}
-
-	UWidgetTree* WidgetTree = WidgetBlueprint->WidgetTree;
-	if (!WidgetTree)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("AddWidget: WidgetBlueprint has no WidgetTree."));
-		return EmptyInfo;
-	}
-
-	if (WidgetTree->FindWidget(WidgetName) || FindObject<UWidget>(WidgetTree, FStringView(*WidgetName.ToString())))
-	{
-		if (IsParentClassPropertyName(WidgetBlueprint, WidgetName))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("AddWidget: Widget named '%s' already exists. This is a BindWidget property from the parent class."), *WidgetName.ToString()));
-		}
-		else
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("AddWidget: Widget named '%s' already exists in this blueprint."), *WidgetName.ToString()));
-		}
-		return EmptyInfo;
-	}
-
-	WidgetBlueprint->Modify();
-
-	UWidget* NewWidget = WidgetTree->ConstructWidget<UWidget>(WidgetClass, WidgetName);
 	if (!NewWidget)
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("AddWidget: Failed to construct widget '%s'."), *WidgetName.ToString()));
-		return EmptyInfo;
-	}
-
-	// Skip OnVariableAdded for BindWidget names — the compiler maps them to the
-	// parent class property directly (WidgetBlueprintCompiler.cpp:559-566).
-	if (!bIsBindWidgetName && !WidgetBlueprint->WidgetVariableNameToGuidMap.Contains(NewWidget->GetFName()))
-	{
-		WidgetBlueprint->OnVariableAdded(NewWidget->GetFName());
-	}
-
-	UPanelWidget* TargetPanel = nullptr;
-
-	if (!ParentWidget)
-	{
-		if (!WidgetTree->RootWidget)
-		{
-			WidgetTree->RootWidget = NewWidget;
-			WidgetBlueprint->MarkPackageDirty();
-			return MakeWidgetInfo(NewWidget, nullptr, WidgetBlueprint);
-		}
-		TargetPanel = Cast<UPanelWidget>(WidgetTree->RootWidget);
-	}
-	else
-	{
-		TargetPanel = Cast<UPanelWidget>(ParentWidget);
-	}
-
-	if (!TargetPanel)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("AddWidget: Parent '%s' (%s) is not a panel widget. Panels include Overlay, VerticalBox, HorizontalBox, CanvasPanel, Border, SizeBox, etc."),
-			ParentWidget ? *ParentWidget->GetName() : TEXT("RootWidget"),
-			ParentWidget ? *ParentWidget->GetClass()->GetName() : TEXT("null")));
-		return EmptyInfo;
-	}
-
-	if (ChildIndex >= 0)
-	{
-		UPanelSlot* Slot = TargetPanel->InsertChildAt(ChildIndex, NewWidget);
-		if (!Slot)
+		if (!OutErrorMessage.IsEmpty())
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("AddWidget: Parent '%s' (%s) rejected child '%s' at index %d."),
-				*TargetPanel->GetName(), *TargetPanel->GetClass()->GetName(), *WidgetName.ToString(), ChildIndex));
-			return EmptyInfo;
-		}
-	}
-	else if (!TargetPanel->AddChild(NewWidget))
-	{
-		if (TargetPanel->IsA<UContentWidget>())
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("AddWidget: Parent '%s' (%s) already has a child. ContentWidgets (Border, SizeBox, SafeZone, ScaleBox, Button, etc.) accept only 1 child."),
-				*TargetPanel->GetName(), *TargetPanel->GetClass()->GetName()));
+				TEXT("AddWidget: '%s'."), *OutErrorMessage.ToString()));
 		}
 		else
 		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("AddWidget: Parent '%s' (%s) rejected child '%s'."),
-				*TargetPanel->GetName(), *TargetPanel->GetClass()->GetName(), *WidgetName.ToString()));
+			UKismetSystemLibrary::RaiseScriptError(TEXT("AddWidget: Failed to construct widget."));
 		}
+
 		return EmptyInfo;
 	}
 
-	WidgetBlueprint->MarkPackageDirty();
-	return MakeWidgetInfo(NewWidget, TargetPanel, WidgetBlueprint);
+	OutErrorMessage = FText::GetEmpty();
+	if (!FWidgetBlueprintOperationUtils::VerifyWidgetRename(WidgetBlueprint, NewWidget, FText::FromString(WidgetDisplayName), OutErrorMessage))
+	{
+		FWidgetBlueprintOperationUtils::RemoveTransientWidgetFromTree(WidgetBlueprint, NewWidget);
+
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("AddWidget: '%s'."), *OutErrorMessage.ToString()));
+		return EmptyInfo;
+	}
+
+	if (!FWidgetBlueprintOperationUtils::AddWidget(WidgetBlueprint, NewWidget, ParentWidget, ChildIndex, OutErrorMessage))
+	{
+		FWidgetBlueprintOperationUtils::RemoveTransientWidgetFromTree(WidgetBlueprint, NewWidget);
+
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("AddWidget: '%s'."), *OutErrorMessage.ToString()));
+		return EmptyInfo;
+	}
+
+	if (!FWidgetBlueprintOperationUtils::RenameWidget(WidgetBlueprint, NewWidget, WidgetDisplayName))
+	{
+		// If rename failed, remove the widget.
+		OutErrorMessage = FText::GetEmpty();
+		FWidgetBlueprintOperationUtils::RemoveWidget(WidgetBlueprint, NewWidget, OutErrorMessage);
+
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("AddWidget: Failed to name widget to '%s'. Deleting the widget."), *WidgetDisplayName));
+		return EmptyInfo;
+	}
+
+	UPanelWidget* ActualParent = NewWidget->Slot ? Cast<UPanelWidget>(NewWidget->Slot->Parent) : nullptr;
+	return Private::MakeWidgetInfo(NewWidget, ActualParent, WidgetBlueprint);
 }
 
-FUMGWidgetInfo UUMGToolSet::SetNamedSlotContent(
-	UWidgetBlueprint* WidgetBlueprint,
-	UWidget* HostWidget,
-	FName SlotName,
-	TSubclassOf<UWidget> WidgetClass,
-	FName WidgetName)
+FUMGWidgetInfo UUMGToolSet::SetNamedSlotContent(UWidgetBlueprint* WidgetBlueprint, UWidget* HostWidget, FName SlotName, TSubclassOf<UWidget> WidgetClass, FName WidgetName)
 {
 	FUMGWidgetInfo EmptyInfo;
 
@@ -410,7 +274,7 @@ FUMGWidgetInfo UUMGToolSet::SetNamedSlotContent(
 		return EmptyInfo;
 	}
 
-	if (IsParentClassPropertyName(WidgetBlueprint, WidgetName))
+	if (Private::IsParentClassPropertyName(WidgetBlueprint, WidgetName))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("SetNamedSlotContent: '%s' conflicts with a C++ property on the parent class."), *WidgetName.ToString()));
@@ -456,7 +320,7 @@ FUMGWidgetInfo UUMGToolSet::SetNamedSlotContent(
 		SlotHost->SetContentForSlot(SlotName, ExistingWidget);
 		WidgetBlueprint->MarkPackageDirty();
 
-		return MakeWidgetInfo(ExistingWidget, nullptr, WidgetBlueprint);
+		return Private::MakeWidgetInfo(ExistingWidget, nullptr, WidgetBlueprint);
 	}
 
 	WidgetBlueprint->Modify();
@@ -477,7 +341,8 @@ FUMGWidgetInfo UUMGToolSet::SetNamedSlotContent(
 	SlotHost->SetContentForSlot(SlotName, NewWidget);
 	WidgetBlueprint->MarkPackageDirty();
 
-	return MakeWidgetInfo(NewWidget, nullptr, WidgetBlueprint);
+	return Private::MakeWidgetInfo(NewWidget, nullptr, WidgetBlueprint);
+
 }
 
 // ============================================================================
@@ -512,7 +377,7 @@ FUMGWidgetTreeInfo UUMGToolSet::GetWidgets(UWidgetBlueprint* WidgetBlueprint)
 	// Collect tree hierarchy
 	if (WidgetTree->RootWidget)
 	{
-		CollectWidgets(WidgetTree->RootWidget, nullptr, nullptr, WidgetBlueprint, Result.Widgets);
+		Private::CollectWidgets(WidgetTree->RootWidget, nullptr, nullptr, WidgetBlueprint, Result.Widgets);
 	}
 
 	// Collect inherited named slot content
@@ -520,7 +385,7 @@ FUMGWidgetTreeInfo UUMGToolSet::GetWidgets(UWidgetBlueprint* WidgetBlueprint)
 	{
 		if (Binding.Value)
 		{
-			CollectWidgets(Binding.Value, nullptr, nullptr, WidgetBlueprint, Result.Widgets);
+			Private::CollectWidgets(Binding.Value, nullptr, nullptr, WidgetBlueprint, Result.Widgets);
 		}
 	}
 
@@ -539,9 +404,9 @@ FUMGWidgetTreeInfo UUMGToolSet::GetWidgets(UWidgetBlueprint* WidgetBlueprint)
 			Info.Widget = Widget;
 			Info.Parent = Widget->Slot ? Cast<UPanelWidget>(Widget->Slot->Parent) : nullptr;
 			Info.Slot = Widget->Slot;
-			Info.WidgetClassPath = GetResolvableClassPath(Widget->GetClass());
+			Info.WidgetClassPath = Private::GetResolvableClassPath(Widget->GetClass());
 			Info.WidgetName = Widget->GetFName();
-			Info.bInherited = IsParentClassPropertyName(WidgetBlueprint, Widget->GetFName());
+			Info.bInherited = Private::IsParentClassPropertyName(WidgetBlueprint, Widget->GetFName());
 			Info.bIsVariable = Widget->bIsVariable;
 			Result.Widgets.Add(MoveTemp(Info));
 		}
@@ -734,216 +599,76 @@ TArray<FUMGWidgetClassEntry> UUMGToolSet::ListWidgetClasses(const FString& Filte
 FUMGWidgetInfo UUMGToolSet::MoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, UPanelWidget* NewParent, int32 ChildIndex)
 {
 	FUMGWidgetInfo EmptyInfo;
-
-	if (!WidgetBlueprint || !Widget)
+	if (!WidgetBlueprint || !Widget || !NewParent)
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("MoveWidget: WidgetBlueprint and Widget are required."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("MoveWidget: WidgetBlueprint and Widget and NewParent are required."));
 		return EmptyInfo;
 	}
 
-	if (!NewParent)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("MoveWidget: NewParent is required."));
-		return EmptyInfo;
-	}
-
-	// Prevent moving a widget into its own descendant
-	UWidget* Ancestor = NewParent;
-	while (Ancestor)
-	{
-		if (Ancestor == Widget)
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("MoveWidget: Cannot move '%s' into its own descendant '%s'."),
-				*Widget->GetName(), *NewParent->GetName()));
-			return EmptyInfo;
-		}
-		Ancestor = Ancestor->Slot ? Cast<UWidget>(Ancestor->Slot->Parent) : nullptr;
-	}
-
-	// Check content widget child limit
-	if (NewParent->IsA<UContentWidget>() && NewParent->GetChildrenCount() > 0)
+	FText OutErrorMessage;
+	if (!FWidgetBlueprintOperationUtils::MoveWidget(WidgetBlueprint, Widget, NewParent, ChildIndex, OutErrorMessage))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("MoveWidget: NewParent '%s' (%s) already has a child. ContentWidgets accept only 1 child."),
-			*NewParent->GetName(), *NewParent->GetClass()->GetName()));
+			TEXT("MoveWidget: NewParent '%s' (%s) rejected widget '%s' at index %d. The provided error: '%s'"),
+			*NewParent->GetName(), *NewParent->GetClass()->GetName(), *Widget->GetName(), ChildIndex, *OutErrorMessage.ToString()));
 		return EmptyInfo;
 	}
 
-	WidgetBlueprint->Modify();
-
-	// Remove from current parent
-	if (Widget->Slot && Widget->Slot->Parent)
-	{
-		Widget->Slot->Parent->RemoveChild(Widget);
-	}
-
-	// Add to new parent at specified index
-	if (ChildIndex >= 0)
-	{
-		UPanelSlot* Slot = NewParent->InsertChildAt(ChildIndex, Widget);
-		if (!Slot)
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("MoveWidget: NewParent '%s' (%s) rejected widget '%s' at index %d."),
-				*NewParent->GetName(), *NewParent->GetClass()->GetName(), *Widget->GetName(), ChildIndex));
-			return EmptyInfo;
-		}
-	}
-	else if (!NewParent->AddChild(Widget))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("MoveWidget: NewParent '%s' (%s) rejected widget '%s'."),
-			*NewParent->GetName(), *NewParent->GetClass()->GetName(), *Widget->GetName()));
-		return EmptyInfo;
-	}
-
-	WidgetBlueprint->MarkPackageDirty();
-	return MakeWidgetInfo(Widget, NewParent, WidgetBlueprint);
+	return Private::MakeWidgetInfo(Widget, NewParent, WidgetBlueprint);
 }
 
 bool UUMGToolSet::RemoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget)
 {
-	if (!WidgetBlueprint || !Widget)
+	FText OutErrorMessage;
+	if (!FWidgetBlueprintOperationUtils::RemoveWidget(WidgetBlueprint, Widget, OutErrorMessage))
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveWidget: WidgetBlueprint and Widget are required."));
+		UKismetSystemLibrary::RaiseScriptError(OutErrorMessage.ToString());
 		return false;
 	}
-
-	UWidgetTree* WidgetTree = WidgetBlueprint->WidgetTree;
-	if (!WidgetTree)
-	{
-		return false;
-	}
-
-	// Check widget belongs to this blueprint — FindWidget searches the active tree,
-	// but orphaned widgets (removed from panel but still in WidgetTree outer) need
-	// to be removable too. Accept if the widget's outer is the WidgetTree.
-	if (!WidgetTree->FindWidget(Widget->GetFName()) && Widget->GetOuter() != WidgetTree)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("RemoveWidget: Widget '%s' not found in this blueprint."), *Widget->GetName()));
-		return false;
-	}
-
-	WidgetBlueprint->Modify();
-
-	if (Widget == WidgetTree->RootWidget)
-	{
-		WidgetTree->RootWidget = nullptr;
-	}
-
-	if (Widget->Slot)
-	{
-		if (UPanelWidget* Parent = Widget->Slot->Parent)
-		{
-			Parent->RemoveChild(Widget);
-		}
-	}
-
-	// Follows WidgetBlueprintEditorUtils::DeleteWidgets pattern: disconnect, reparent
-	// to transient package (so ForEachSourceWidget no longer finds it), then clean GUID.
-	FName WidgetName = Widget->GetFName();
-	WidgetTree->RemoveWidget(Widget);
-	Widget->Rename(nullptr, GetTransientPackage());
-
-	if (WidgetBlueprint->WidgetVariableNameToGuidMap.Contains(WidgetName))
-	{
-		WidgetBlueprint->OnVariableRemoved(WidgetName);
-	}
-
-	WidgetBlueprint->MarkPackageDirty();
-
+	
 	return true;
 }
 
-FUMGWidgetInfo UUMGToolSet::RenameWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, FName NewName)
+FUMGWidgetInfo UUMGToolSet::RenameWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, const FString& NewDisplayName)
 {
 	FUMGWidgetInfo EmptyInfo;
 
-	if (!WidgetBlueprint || !Widget || NewName.IsNone())
+	if (!WidgetBlueprint || !Widget)
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("RenameWidget: WidgetBlueprint, Widget, and NewName are required."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RenameWidget: WidgetBlueprint and Widget are required."));
 		return EmptyInfo;
 	}
 
-	UWidgetTree* WidgetTree = WidgetBlueprint->WidgetTree;
-	if (!WidgetTree)
+	FText OutErrorMessage;
+	if (!FWidgetBlueprintOperationUtils::VerifyWidgetRename(WidgetBlueprint, Widget, FText::FromString(NewDisplayName), OutErrorMessage))
 	{
+		UKismetSystemLibrary::RaiseScriptError(OutErrorMessage.ToString());
 		return EmptyInfo;
 	}
 
-	if (Widget->GetFName() == NewName)
+	if (!FWidgetBlueprintOperationUtils::RenameWidget(WidgetBlueprint, Widget, NewDisplayName))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("RenameWidget: Widget already has name '%s'."), *NewName.ToString()));
+			TEXT("RenameWidget: Failed to rename widget to '%s'."), *NewDisplayName));
 		return EmptyInfo;
 	}
 
-	if (WidgetTree->FindWidget(NewName) || FindObject<UObject>(WidgetTree, FStringView(*NewName.ToString())))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("RenameWidget: An object named '%s' already exists in the widget tree."), *NewName.ToString()));
-		return EmptyInfo;
-	}
-
-	if (IsParentClassPropertyName(WidgetBlueprint, NewName))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("RenameWidget: '%s' conflicts with a C++ property on the parent class."), *NewName.ToString()));
-		return EmptyInfo;
-	}
-
-	// TODO: Move rename to a WidgetBlueprint API.
-	WidgetBlueprint->Modify();
-
-	FName OldName = Widget->GetFName();
-	Widget->Rename(*NewName.ToString(), WidgetTree);
-
-	// Always update GUID map — all widgets get GUIDs (not just variables)
-	if (WidgetBlueprint->WidgetVariableNameToGuidMap.Contains(OldName))
-	{
-		WidgetBlueprint->OnVariableRenamed(OldName, NewName);
-	}
-
-	WidgetBlueprint->MarkPackageDirty();
-
-	// Determine parent from Slot
 	UPanelWidget* Parent = Widget->Slot ? Cast<UPanelWidget>(Widget->Slot->Parent) : nullptr;
-	return MakeWidgetInfo(Widget, Parent, WidgetBlueprint);
+	return Private::MakeWidgetInfo(Widget, Parent, WidgetBlueprint);
 }
 
-bool UUMGToolSet::SetWidgetAsVariable(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, bool bIsVariable)
+void UUMGToolSet::ToggleWidgetAsVariable(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, bool bIsVariable)
 {
 	if (!WidgetBlueprint || !Widget)
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("SetWidgetAsVariable: WidgetBlueprint and Widget are required."));
-		return false;
+		UKismetSystemLibrary::RaiseScriptError(TEXT("ToggleWidgetAsVariable: WidgetBlueprint and Widget are required."));
+		return;
 	}
 
-	if (Widget->bIsVariable == bIsVariable)
-	{
-		return true; // Already in desired state
-	}
-
-	WidgetBlueprint->Modify();
-
-	Widget->bIsVariable = bIsVariable;
-
-	// Ensure GUID exists — all widgets need GUIDs regardless of bIsVariable.
-	// Only toggle the flag; never remove the GUID here (that's RemoveWidget's job).
-	if (!WidgetBlueprint->WidgetVariableNameToGuidMap.Contains(Widget->GetFName()))
-	{
-		WidgetBlueprint->OnVariableAdded(Widget->GetFName());
-	}
-
-	WidgetBlueprint->MarkPackageDirty();
-	return true;
+	FWidgetBlueprintOperationUtils::ToggleWidgetAsVariable(WidgetBlueprint, Widget, bIsVariable);
 }
 
-UWidgetBlueprint* UUMGToolSet::ReparentWidgetBlueprint(
-	UWidgetBlueprint* WidgetBlueprint,
-	TSubclassOf<UUserWidget> NewParentClass)
+UWidgetBlueprint* UUMGToolSet::ReparentWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UUserWidget> NewParentClass)
 {
 	if (!WidgetBlueprint || !NewParentClass)
 	{
@@ -958,12 +683,13 @@ UWidgetBlueprint* UUMGToolSet::ReparentWidgetBlueprint(
 		return nullptr;
 	}
 
-	WidgetBlueprint->Modify();
-
-	WidgetBlueprint->ParentClass = NewParentClass;
-	WidgetBlueprint->MarkPackageDirty();
-	RegisterMissingGUIDs(WidgetBlueprint);
-	FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint);
+	FWidgetBlueprintOperationUtils::ReparentWidgetBlueprint(WidgetBlueprint, NewParentClass);
+	if (WidgetBlueprint->ParentClass != NewParentClass.Get())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("ReparentWidgetBlueprint: Failed to reparent to '%s'."), *NewParentClass->GetName()));
+		return nullptr;
+	}
 
 	return WidgetBlueprint;
 }
@@ -979,8 +705,6 @@ bool UUMGToolSet::CompileWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint)
 		UKismetSystemLibrary::RaiseScriptError(TEXT("CompileWidgetBlueprint: WidgetBlueprint is required."));
 		return false;
 	}
-
-	RegisterMissingGUIDs(WidgetBlueprint);
 
 	// Clear bIsNewlyCreated so BindWidget validation reports errors (not just warnings).
 	// The UMG compiler treats missing BindWidgets as warnings on newly-created BPs

@@ -1,0 +1,786 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "WidgetBlueprintOperationUtils.h"
+
+#include "Animation/WidgetAnimation.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
+#include "Blueprint/WidgetNavigation.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/ContentWidget.h"
+#include "Components/NamedSlotInterface.h"
+#include "Components/PanelSlot.h"
+#include "Components/PanelWidget.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "Modules/ModuleManager.h"
+#include "MovieScene.h"
+#include "UIComponentUtils.h"
+#include "UMGEditorModule.h"
+#include "UMGEditorProjectSettings.h"
+#include "UObject/ScriptInterface.h"
+#include "WidgetBlueprint.h"
+#include "WidgetBlueprintEditorUtils.h"
+#include "K2Node_Variable.h"
+#include "ScopedTransaction.h"
+#include "Templates/WidgetTemplateBlueprintClass.h"
+#include "Templates/WidgetTemplateImageClass.h"
+
+#define LOCTEXT_NAMESPACE "UMG"
+
+namespace Private
+{
+	FName SanitizeWidgetName(const FString& NewName, const FName CurrentName)
+	{
+		FString GeneratedName = SlugStringForValidName(NewName);
+
+		// If the new name is empty (for example, because it was composed entirely of invalid characters).
+		// then we'll use the current name
+		if (GeneratedName.IsEmpty())
+		{
+			return CurrentName;
+		}
+
+		const FName GeneratedFName(*GeneratedName);
+		check(GeneratedFName.IsValidXName(INVALID_OBJECTNAME_CHARACTERS));
+
+		return GeneratedFName;
+	}
+
+	FWidgetBlueprintEditor* GetWidgetBlueprintEditorIfOpen(UWidgetBlueprint* WidgetBlueprint)
+	{
+		constexpr bool bFocusIfOpen = false;
+		return static_cast<FWidgetBlueprintEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(WidgetBlueprint, bFocusIfOpen));
+	}
+
+	UWidget* GetPreviewWidgetFromTemplate(FWidgetBlueprintEditor* BlueprintEditor, UWidget* TemplateWidget)
+	{
+		if (TemplateWidget && BlueprintEditor)
+		{
+			if (UUserWidget* PreviewRoot = BlueprintEditor->GetPreview())
+			{
+				UWidget* PreviewWidget = PreviewRoot->GetWidgetFromName(TemplateWidget->GetFName());
+				return PreviewWidget;
+			}
+		}
+		return nullptr;
+	}
+}
+
+UWidgetBlueprint* FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(UObject* InParent, FName Name, EBlueprintType BlueprintType, TSubclassOf<UUserWidget> ParentClass, TSubclassOf<UWidget> RootWidgetClass, FName CallingContext, bool bRegisterAndCompile)
+{
+	if (!InParent || Name.IsNone() || !ParentClass)
+	{
+		return nullptr;
+	}
+
+	UWidgetBlueprint* BP = Cast<UWidgetBlueprint>(
+		FKismetEditorUtilities::CreateBlueprint(
+			ParentClass,
+			InParent,
+			Name,
+			BlueprintType,
+			UWidgetBlueprint::StaticClass(),
+			UWidgetBlueprintGeneratedClass::StaticClass(),
+			CallingContext));
+
+	if (!BP)
+	{
+		return nullptr;
+	}
+
+	// Optionally set a root widget.
+	if (BP->WidgetTree->RootWidget == nullptr)
+	{
+		if (TSubclassOf<UPanelWidget> RootWidgetPanel = static_cast<UClass*>(RootWidgetClass))
+		{
+			UWidget* Root = BP->WidgetTree->ConstructWidget<UWidget>(RootWidgetPanel);
+			BP->WidgetTree->RootWidget = Root;
+			BP->OnVariableAdded(Root->GetFName());
+		}
+	}
+
+	BP->bCanCallInitializedWithoutPlayerContext = GetDefault<UUMGEditorProjectSettings>()->bCanCallInitializedWithoutPlayerContext;
+
+	{
+		IUMGEditorModule::FWidgetBlueprintCreatedArgs Args;
+		Args.ParentClass = ParentClass;
+		Args.Blueprint = BP;
+
+		IUMGEditorModule& UMGEditor = FModuleManager::LoadModuleChecked<IUMGEditorModule>("UMGEditor");
+		UMGEditor.OnWidgetBlueprintCreated().Broadcast(Args);
+	}
+
+	if (bRegisterAndCompile)
+	{
+		BP->MarkPackageDirty();
+		FKismetEditorUtilities::CompileBlueprint(BP);
+		FAssetRegistryModule::AssetCreated(BP);
+	}
+
+	return BP;
+}
+
+bool FWidgetBlueprintOperationUtils::CanAddToParent(UWidgetBlueprint* WidgetBlueprint, UWidget* ParentWidget, FText& OutErrorMessage)
+{
+	FWidgetBlueprintEditor* BlueprintEditor = Private::GetWidgetBlueprintEditorIfOpen(WidgetBlueprint);
+	UWidget* ParentPreviewWidget = Private::GetPreviewWidgetFromTemplate(BlueprintEditor, ParentWidget);
+
+	if (ParentPreviewWidget && ParentPreviewWidget->IsLockedInDesigner())
+	{
+		OutErrorMessage = LOCTEXT("LockedWidget", "Widget is locked.");
+		return false;
+	}
+
+	if (ParentWidget)
+	{
+		UPanelWidget* NewParent = Cast<UPanelWidget>(ParentWidget);
+		if (!NewParent)
+		{
+			OutErrorMessage = LOCTEXT("CantHaveChildren", "Widget can't have children.");
+			return false;
+		}
+
+		if (!NewParent->CanAddMoreChildren())
+		{
+			OutErrorMessage = LOCTEXT("NoAdditionalChildren", "Widget can't accept additional children.");
+			return false;
+		}
+	}
+	else if (WidgetBlueprint->WidgetTree->RootWidget != nullptr)
+	{
+		OutErrorMessage = LOCTEXT("CantHaveChildren", "Widget can't have children.");
+		return false;
+	}
+
+	return true;
+}
+
+UWidget* FWidgetBlueprintOperationUtils::CreateWidgetFromAsset(UWidgetBlueprint* WidgetBlueprint, const FAssetData& AssetData, UWidgetTree* RootWidgetTree, FText& OutErrorMessage)
+{
+	if (!WidgetBlueprint)
+	{
+		OutErrorMessage = LOCTEXT("InvalidWidgetBlueprint", "Widget blueprint is invalid. Can't construct a widget without a widget blueprint");
+		return nullptr;
+	}
+	 
+	RootWidgetTree = RootWidgetTree ? RootWidgetTree : WidgetBlueprint->WidgetTree.Get();
+
+	if (!ensure(RootWidgetTree))
+	{
+		OutErrorMessage = LOCTEXT("InvalidWidgetTree", "Widget tree is invalid. Can't construct a widget without a widget tree");
+		return nullptr;
+	}
+
+	UWidget* Widget = nullptr;
+
+	bool CodeClass = AssetData.AssetClassPath == FTopLevelAssetPath(TEXT("/Script/CoreUObject"), TEXT("Class"));
+	FString ClassName = CodeClass ? AssetData.GetObjectPathString() : AssetData.AssetClassPath.ToString();
+	UClass* AssetClass = FindObject<UClass>(nullptr, *ClassName);
+
+	if (!AssetClass)
+	{
+		ensure(false);
+		OutErrorMessage = LOCTEXT("InvalidWidgetClass", "Can't export a valid class from the asset. Widget won't be constructed");
+		return nullptr;
+	}
+
+	if (FWidgetTemplateBlueprintClass::Supports(AssetClass))
+	{
+		// Allows a UMG Widget Blueprint to be dragged from the Content Browser to another Widget Blueprint...as long as we're not trying to place a
+		// blueprint inside itself.
+		FString BlueprintPath = WidgetBlueprint->GetPathName();
+		if (BlueprintPath != AssetData.GetSoftObjectPath().ToString())
+		{
+			Widget = FWidgetTemplateBlueprintClass(AssetData).Create(RootWidgetTree);
+		}
+	}
+	else if (CodeClass && AssetClass && AssetClass->IsChildOf(UWidget::StaticClass()))
+	{
+		Widget = FWidgetTemplateClass(AssetClass).Create(RootWidgetTree);
+	}
+	else if (FWidgetTemplateImageClass::Supports(AssetClass))
+	{
+		Widget = FWidgetTemplateImageClass(AssetData).Create(RootWidgetTree);
+	}
+	else
+	{
+		OutErrorMessage = LOCTEXT("UnsupportedAssetClass", "Can't construct a widget using the passed class because it is unsupported.");
+	}
+
+	// Check to make sure that this widget can be added to the current blueprint
+	if (Cast<UUserWidget>(Widget) && !WidgetBlueprint->IsWidgetFreeFromCircularReferences(Cast<UUserWidget>(Widget)))
+	{
+		OutErrorMessage = LOCTEXT("CircularDependencyWidget", "Circular dependency detected. Can't construct a widget in the widget blueprint");
+		return nullptr;
+	}
+
+	return Widget;
+}
+
+bool FWidgetBlueprintOperationUtils::AddWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* NewWidget, UWidget* ParentWidget, int32 ChildIndex, FText& OutErrorMessage)
+{
+	if (!WidgetBlueprint)
+	{
+		OutErrorMessage = LOCTEXT("NoWidgetBlueprint", "Can't add widget without a valid WidgetBlueprint to add to.");
+		return false;
+	}
+
+	if (!NewWidget)
+	{
+		OutErrorMessage = LOCTEXT("NoWidget", "The widget instance to add is not valid.");
+		return false;
+	}
+
+	if (!CanAddToParent(WidgetBlueprint, ParentWidget, OutErrorMessage))
+	{
+		RemoveTransientWidgetFromTree(WidgetBlueprint, NewWidget);
+		return false;
+	}
+
+	// Are we adding to the root?
+	if (!ParentWidget && WidgetBlueprint->WidgetTree->RootWidget == nullptr)
+	{
+		// TODO UMG Allow showing a preview of this.
+		FScopedTransaction Transaction(LOCTEXT("AddWidgetFromTemplate", "Add Widget"));
+
+		WidgetBlueprint->WidgetTree->SetFlags(RF_Transactional);
+		WidgetBlueprint->WidgetTree->Modify();
+		WidgetBlueprint->WidgetTree->RootWidget = NewWidget;
+		WidgetBlueprint->OnVariableAdded(NewWidget->GetFName());
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+
+		return true;
+	}
+	// Are we adding to a panel?
+	else if (UPanelWidget* Parent = Cast<UPanelWidget>(ParentWidget))
+	{
+		FScopedTransaction Transaction(LOCTEXT("AddWidgetFromTemplate", "Add Widget"));
+
+		WidgetBlueprint->WidgetTree->SetFlags(RF_Transactional);
+		WidgetBlueprint->WidgetTree->Modify();
+
+		Parent->SetFlags(RF_Transactional);
+		Parent->Modify();
+		UPanelSlot* NewSlot = nullptr;
+		if (ChildIndex > -1)
+		{
+			NewSlot = Parent->InsertChildAt(ChildIndex, NewWidget);
+		}
+		else
+		{
+			NewSlot = Parent->AddChild(NewWidget);
+		}
+		check(NewSlot);
+
+		WidgetBlueprint->OnVariableAdded(NewWidget->GetFName());
+
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+		return true;
+	}
+
+	return false;
+}
+
+bool FWidgetBlueprintOperationUtils::IsParentChildCycleFree(UWidgetBlueprint* WidgetBlueprint, UWidget* ChildWidget, UWidget* ParentWidget)
+{
+	if (!WidgetBlueprint || !ChildWidget || !ParentWidget)
+	{
+		return true;
+	}
+
+	bool bFoundParentInChildSet = false;
+	WidgetBlueprint->WidgetTree->ForWidgetAndChildren(ChildWidget, [&](UWidget* Widget) {
+		if (ParentWidget == Widget)
+		{
+			bFoundParentInChildSet = true;
+		}
+		});
+
+	return !bFoundParentInChildSet;
+}
+
+bool FWidgetBlueprintOperationUtils::MoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, UPanelWidget* NewParent, int32 ChildIndex, FText& OutErrorMessage)
+{
+	if (!WidgetBlueprint || !Widget || !NewParent)
+	{
+		OutErrorMessage = LOCTEXT("CantMoveWidgetWithoutValidParameters", "A valid widget instance, parent instance, and widget blueprint is required to move a widget.");
+		return false;
+	}
+
+	if (!CanAddToParent(WidgetBlueprint, NewParent, OutErrorMessage))
+	{
+		return false;
+	}
+
+	if (!IsParentChildCycleFree(WidgetBlueprint, Widget, NewParent))
+	{
+		OutErrorMessage = LOCTEXT("CantMakeWidgetChildOfItsChildren", "Can't make widget a child of its children.");
+		return false;
+	}
+
+	NewParent->SetFlags(RF_Transactional);
+	NewParent->Modify();
+
+	Widget->SetFlags(RF_Transactional);
+	Widget->Modify();
+	if (ChildIndex > -1)
+	{
+		// If we're inserting at an index, and the widget we're moving is already
+		// in the hierarchy before the point we're moving it to, we need to reduce the index
+		// count by one, because the whole set is about to be shifted when it's removed.
+		const bool bInsertInSameParent = Widget->GetParent() == NewParent;
+		const bool bNeedToDropIndex = NewParent->GetChildIndex(Widget) < ChildIndex;
+
+		if (bInsertInSameParent && bNeedToDropIndex)
+		{
+			ChildIndex = ChildIndex - 1;
+		}
+	}
+
+	// We don't know if this widget is being removed from a named slot and RemoveFromParent is not enough to take care of this
+	UWidget* NamedSlotHostWidget = FWidgetBlueprintEditorUtils::FindNamedSlotHostWidgetForContent(Widget, WidgetBlueprint->WidgetTree);
+	if (NamedSlotHostWidget != nullptr)
+	{
+		if (TScriptInterface<INamedSlotInterface> NamedSlotHost = TScriptInterface<INamedSlotInterface>(NamedSlotHostWidget))
+		{
+			NamedSlotHostWidget->SetFlags(RF_Transactional);
+			NamedSlotHostWidget->Modify();
+			FWidgetBlueprintEditorUtils::RemoveNamedSlotHostContent(Widget, NamedSlotHost);
+		}
+	}
+
+	// If this widget inherits from another one, we can't access the inherited named slots by traversing the widget tree from its root.
+	// So we have to look at the NamedSlotBindings to find a named slot for the moved content.
+	else if (WidgetBlueprint->ParentClass && WidgetBlueprint->ParentClass != UUserWidget::StaticClass())
+	{
+		TArray<FName> SlotNames;
+		WidgetBlueprint->WidgetTree->GetSlotNames(SlotNames);
+		for (FName SlotName : SlotNames)
+		{
+			if (UWidget* SlotContent = WidgetBlueprint->WidgetTree->GetContentForSlot(SlotName))
+			{
+				if (SlotContent == Widget)
+				{
+					WidgetBlueprint->WidgetTree->SetContentForSlot(SlotName, nullptr);
+				}
+			}
+		}
+	}
+
+	const FName OriginalWidgetName = Widget->GetFName();
+	UPanelWidget* OriginalParent = Widget->GetParent();
+	UWidgetBlueprint* OriginalBP = nullptr;
+
+	// The widget's parent is changing
+	if (OriginalParent != NewParent)
+	{
+		NewParent->SetFlags(RF_Transactional);
+		NewParent->Modify();
+
+		WidgetBlueprint->WidgetTree->SetFlags(RF_Transactional);
+		WidgetBlueprint->WidgetTree->Modify();
+
+		UWidgetTree* OriginalWidgetTree = Cast<UWidgetTree>(Widget->GetOuter());
+
+		if (OriginalWidgetTree != nullptr && UWidgetTree::TryMoveWidgetToNewTree(Widget, WidgetBlueprint->WidgetTree))
+		{
+			OriginalWidgetTree->SetFlags(RF_Transactional);
+			OriginalWidgetTree->Modify();
+
+			OriginalBP = OriginalWidgetTree->GetTypedOuter<UWidgetBlueprint>();
+		}
+	}
+
+	TMap<FName, FString> ExportedSlotProperties;
+	FWidgetBlueprintEditorUtils::ExportPropertiesToText(Widget->Slot, ExportedSlotProperties);
+
+	Widget->RemoveFromParent();
+
+	if (OriginalBP != nullptr && OriginalBP != WidgetBlueprint)
+	{
+		OriginalBP->OnVariableRemoved(OriginalWidgetName);
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(OriginalBP);
+	}
+
+	UPanelSlot* NewSlot = nullptr;
+	if (ChildIndex > -1)
+	{
+		NewSlot = NewParent->InsertChildAt(ChildIndex, Widget);
+		ChildIndex = ChildIndex + 1;
+	}
+	else
+	{
+		NewSlot = NewParent->AddChild(Widget);
+	}
+	check(NewSlot);
+
+	if (OriginalBP != nullptr && OriginalBP != WidgetBlueprint)
+	{
+		WidgetBlueprint->OnVariableAdded(Widget->GetFName());
+	}
+
+	// Import the old slot properties
+	FWidgetBlueprintEditorUtils::ImportPropertiesFromText(NewSlot, ExportedSlotProperties);
+
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+
+	return true;
+}
+
+bool FWidgetBlueprintOperationUtils::RemoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, FText& OutErrorMessage)
+{
+	if (!WidgetBlueprint || !Widget)
+	{
+		OutErrorMessage = LOCTEXT("CantRemoveWidgetWithoutValidParameters", "A valid widget instance and widget blueprint is required to remove a widget.");
+		return false;
+	}
+
+	UWidgetTree* WidgetTree = WidgetBlueprint->WidgetTree;
+	if (!ensure(WidgetTree))
+	{
+		OutErrorMessage = LOCTEXT("CantRemoveWidgetWithInvalidWidgetTree", "Widget tree is invalid. Can't remove a widget without a widget tree");
+		return false;
+	}
+
+	if (!WidgetTree->FindWidget(Widget->GetFName()) && Widget->GetOuter() != WidgetTree)
+	{
+		OutErrorMessage = LOCTEXT("CantRemoveWidgetNotInBlueprint", "Widget not found in blueprint");
+		return false;
+	}
+
+	FWidgetBlueprintEditorUtils::DeleteWidgets(WidgetBlueprint, { Widget }, FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType::DeleteSilently);
+	return true;
+}
+
+bool FWidgetBlueprintOperationUtils::RenameWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, const FString& NewDisplayName)
+{
+	if (!WidgetBlueprint || !Widget)
+	{
+		return false;
+	}
+
+	const FName OldObjectName = Widget->GetFName();
+
+	UClass* ParentClass = WidgetBlueprint->ParentClass;
+	check(ParentClass);
+
+	bool bRenamed = false;
+
+	TSharedPtr<INameValidatorInterface> NameValidator = MakeShareable(new FKismetNameValidator(WidgetBlueprint, OldObjectName));
+
+	const FName NewFName = Private::SanitizeWidgetName(NewDisplayName, Widget->GetFName());
+
+	FObjectPropertyBase* ExistingProperty = CastField<FObjectPropertyBase>(ParentClass->FindPropertyByName(NewFName));
+	const bool bBindWidget = ExistingProperty && FWidgetBlueprintEditorUtils::IsBindWidgetProperty(ExistingProperty) && Widget->IsA(ExistingProperty->PropertyClass);
+
+	// NewName should be already validated. But one must make sure that NewTemplateName is also unique.
+	const bool bUniqueNameForTemplate = (EValidatorResult::Ok == NameValidator->IsValid(NewFName) || bBindWidget);
+	if (bUniqueNameForTemplate)
+	{
+		// Stringify the FNames
+		const FString NewNameStr = NewFName.ToString();
+		const FString OldNameStr = OldObjectName.ToString();
+
+		const FScopedTransaction Transaction(LOCTEXT("RenameWidget", "Rename Widget"));
+
+		// Rename Template
+		WidgetBlueprint->Modify();
+		Widget->Modify();
+
+		WidgetBlueprint->OnVariableRenamed(OldObjectName, NewFName);
+
+		FWidgetBlueprintEditor* BlueprintEditor = Private::GetWidgetBlueprintEditorIfOpen(WidgetBlueprint);
+
+		if (BlueprintEditor)
+		{
+			// Rename Preview before renaming the template widget so the preview widget can be found
+			UWidget* WidgetPreview = BlueprintEditor->GetReferenceFromTemplate(Widget).GetPreview();
+			if (WidgetPreview)
+			{
+				WidgetPreview->SetDisplayLabel(NewDisplayName);
+				WidgetPreview->Rename(*NewNameStr);
+			}
+
+			if (!WidgetPreview || WidgetPreview != Widget)
+			{
+				// Find and update all variable references in the graph
+				Widget->SetDisplayLabel(NewDisplayName);
+				Widget->Rename(*NewNameStr);
+			}
+		}
+		else
+		{
+			Widget->SetDisplayLabel(NewDisplayName);
+			Widget->Rename(*NewNameStr);
+		}
+#if UE_HAS_WIDGET_GENERATED_BY_CLASS
+		// When a widget gets renamed we need to check any existing blueprint getters that may be placed
+		// in the graphs to fix up their state
+		if (Widget->bIsVariable)
+		{
+			TArray<UEdGraph*> AllGraphs;
+			WidgetBlueprint->GetAllGraphs(AllGraphs);
+
+			for (const UEdGraph* CurrentGraph : AllGraphs)
+			{
+				TArray<UK2Node_Variable*> GraphNodes;
+				CurrentGraph->GetNodesOfClass(GraphNodes);
+
+				for (UK2Node_Variable* CurrentNode : GraphNodes)
+				{
+					UClass* SelfClass = WidgetBlueprint->GeneratedClass;
+					UClass* VariableParent = CurrentNode->VariableReference.GetMemberParentClass(SelfClass);
+
+					if (SelfClass == VariableParent)
+					{
+						// Reconstruct this node in order to give it orphan pins and invalidate any 
+						// connections that will no longer be valid
+						if (NewFName == CurrentNode->GetVarName())
+						{
+							UEdGraphPin* ValuePin = CurrentNode->GetValuePin();
+							ValuePin->Modify();
+							CurrentNode->Modify();
+
+							// Make the old pin an orphan and add a new pin of the proper type
+							UEdGraphPin* NewPin = CurrentNode->CreatePin(
+								ValuePin->Direction,
+								ValuePin->PinType.PinCategory,
+								ValuePin->PinType.PinSubCategory,
+								Widget->WidgetGeneratedByClass.Get(),	// This generated object is what needs to patched up
+								NewFName
+							);
+
+							ValuePin->bOrphanedPin = true;
+						}
+					}
+				}
+			}
+		}
+#endif
+
+		// Replace the Desired focus Widget name if it match the renamed widget
+		FWidgetBlueprintEditorUtils::ReplaceDesiredFocus(WidgetBlueprint, OldObjectName, NewFName);
+
+		// Find and update all binding references in the widget blueprint
+		for (FDelegateEditorBinding& Binding : WidgetBlueprint->Bindings)
+		{
+			if (Binding.ObjectName == OldNameStr)
+			{
+				Binding.ObjectName = NewNameStr;
+			}
+		}
+
+		// Update widget blueprint names
+		for (UWidgetAnimation* WidgetAnimation : WidgetBlueprint->Animations)
+		{
+			for (FWidgetAnimationBinding& AnimBinding : WidgetAnimation->AnimationBindings)
+			{
+				if (AnimBinding.WidgetName == OldObjectName)
+				{
+					AnimBinding.WidgetName = NewFName;
+
+					WidgetAnimation->MovieScene->Modify();
+
+					if (AnimBinding.SlotWidgetName == NAME_None)
+					{
+						FMovieScenePossessable* Possessable = WidgetAnimation->MovieScene->FindPossessable(AnimBinding.AnimationGuid);
+						if (Possessable)
+						{
+							Possessable->SetName(NewFName.ToString());
+						}
+					}
+					else
+					{
+						break;
+					}
+				}
+			}
+		}
+
+		// Update any explicit widget bindings.
+		WidgetBlueprint->WidgetTree->ForEachWidget([OldObjectName, NewFName](UWidget* Widget) {
+			if (Widget->Navigation)
+			{
+				Widget->Navigation->SetFlags(RF_Transactional);
+				Widget->Navigation->Modify();
+				Widget->Navigation->TryToRenameBinding(OldObjectName, NewFName);
+			}
+			});
+
+		// If we use Components, make sure to remane the target.
+		FUIComponentUtils::OnWidgetRenamed(BlueprintEditor, WidgetBlueprint, OldObjectName, NewFName);
+
+		// Validate child blueprints and adjust variable names to avoid a potential name collision
+		FBlueprintEditorUtils::ValidateBlueprintChildVariables(WidgetBlueprint, NewFName);
+
+		// Refresh references and flush editors
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+
+		// Update Variable References and
+		// Update Event References to member variables
+		FBlueprintEditorUtils::ReplaceVariableReferences(WidgetBlueprint, OldObjectName, NewFName);
+
+		// Update graph references of omponent variable names ("ComponentName_WidgetName").
+		// Must run after MarkBlueprintAsStructurallyModified to avoid BroadcastChanged() reverting changes.
+		FUIComponentUtils::ReplaceComponentVariableReferences(WidgetBlueprint, OldObjectName, NewFName);
+
+		bRenamed = true;
+	}
+
+	return bRenamed;
+}
+
+void FWidgetBlueprintOperationUtils::ToggleWidgetAsVariable(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, bool bIsVariable, bool bMarkBlueprintModified)
+{
+	if (!WidgetBlueprint || !Widget)
+	{
+		return;
+	}
+
+	if (Widget->bIsVariable == bIsVariable)
+	{
+		return;
+	}
+
+	WidgetBlueprint->Modify();
+	Widget->bIsVariable = bIsVariable;
+
+	if (bMarkBlueprintModified)
+	{
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+	}
+}
+
+void FWidgetBlueprintOperationUtils::ReparentWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UUserWidget> NewParentClass)
+{
+	if (!WidgetBlueprint || !NewParentClass)
+	{
+		return;
+	}
+
+	if (WidgetBlueprint->ParentClass == NewParentClass.Get())
+	{
+		return;
+	}
+
+	WidgetBlueprint->Modify();
+	WidgetBlueprint->ParentClass = NewParentClass;
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+
+	return;
+}
+
+bool FWidgetBlueprintOperationUtils::VerifyWidgetRename(UWidgetBlueprint* WidgetBlueprint, UWidget* TemplateWidget, const FText& NewName, FText& OutErrorMessage)
+{
+	if (NewName.IsEmptyOrWhitespace())
+	{
+		OutErrorMessage = LOCTEXT("EmptyWidgetName", "Empty Widget Name");
+		return false;
+	}
+
+	const FString& NewNameString = NewName.ToString();
+
+	if (NewNameString.Len() >= NAME_SIZE)
+	{
+		OutErrorMessage = LOCTEXT("WidgetNameTooLong", "Widget Name is Too Long");
+		return false;
+	}
+
+	if (!TemplateWidget)
+	{
+		// In certain situations, the template might be lost due to mid recompile with focus lost on the rename box at
+		// during a strange moment.
+		return false;
+	}
+
+	// Slug the new name down to a valid object name
+	const FName NewNameSlug = Private::SanitizeWidgetName(NewNameString, TemplateWidget->GetFName());
+
+	UWidget* ExistingTemplate = WidgetBlueprint->WidgetTree->FindWidget(NewNameSlug);
+
+	bool bIsSameWidget = false;
+	if (ExistingTemplate != nullptr)
+	{
+		if (TemplateWidget != ExistingTemplate)
+		{
+			OutErrorMessage = LOCTEXT("ExistingWidgetName", "Existing Widget Name");
+			return false;
+		}
+		else
+		{
+			bIsSameWidget = true;
+		}
+	}
+	else
+	{
+		FWidgetBlueprintEditor* BlueprintEditor = Private::GetWidgetBlueprintEditorIfOpen(WidgetBlueprint);
+		UWidget* PreviewWidget = Private::GetPreviewWidgetFromTemplate(BlueprintEditor, TemplateWidget);
+
+		// Not an existing widget in the tree BUT it still mustn't create a UObject name clash
+		if (PreviewWidget)
+		{
+			// Dummy rename with flag REN_Test returns if rename is possible
+			if (!PreviewWidget->Rename(*NewNameSlug.ToString(), nullptr, REN_Test))
+			{
+				OutErrorMessage = LOCTEXT("ExistingObjectName", "Existing Object Name");
+				return false;
+			}
+		}
+		UWidget* RenamedTemplateWidget = TemplateWidget;
+		// Dummy rename with flag REN_Test returns if rename is possible
+		if (!RenamedTemplateWidget->Rename(*NewNameSlug.ToString(), nullptr, REN_Test))
+		{
+			OutErrorMessage = LOCTEXT("ExistingObjectName", "Existing Object Name");
+			return false;
+		}
+	}
+
+	FObjectPropertyBase* Property = CastField<FObjectPropertyBase>(WidgetBlueprint->ParentClass->FindPropertyByName(NewNameSlug));
+	if (Property && FWidgetBlueprintEditorUtils::IsBindWidgetProperty(Property))
+	{
+		if (!TemplateWidget->IsA(Property->PropertyClass))
+		{
+			OutErrorMessage = FText::Format(LOCTEXT("WidgetBindingOfWrongType", "Widget Binding is not type {0}"), Property->PropertyClass->GetDisplayNameText());
+			return false;
+		}
+		return true;
+	}
+
+	FKismetNameValidator Validator(WidgetBlueprint);
+
+	// For variable comparison, use the slug
+	EValidatorResult ValidatorResult = Validator.IsValid(NewNameSlug);
+
+	if (ValidatorResult != EValidatorResult::Ok)
+	{
+		if (bIsSameWidget && (ValidatorResult == EValidatorResult::AlreadyInUse || ValidatorResult == EValidatorResult::ExistingName))
+		{
+			// Continue successfully
+		}
+		else
+		{
+			OutErrorMessage = INameValidatorInterface::GetErrorText(NewNameString, ValidatorResult);
+			return false;
+		}
+	}
+
+	return true;
+}
+
+void FWidgetBlueprintOperationUtils::RemoveTransientWidgetFromTree(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget)
+{
+	WidgetBlueprint->WidgetTree->SetFlags(RF_Transactional);
+	WidgetBlueprint->WidgetTree->Modify();
+	WidgetBlueprint->WidgetTree->RemoveWidget(Widget);
+	if (Widget->GetOutermost() != GetTransientPackage())
+	{
+		Widget->SetFlags(RF_NoFlags);
+		Widget->Rename(nullptr, GetTransientPackage());
+	}
+}
+
+#undef LOCTEXT_NAMESPACE
