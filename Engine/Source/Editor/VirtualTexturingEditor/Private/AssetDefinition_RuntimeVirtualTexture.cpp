@@ -250,7 +250,7 @@ namespace MenuExtension::RuntimeVirtualTexture
 									{
 										const TAttribute<FText> Label = LOCTEXT("RuntimeVirtualTexture_FindMaterials", "Find Materials Using This");
 										const TAttribute<FText> ToolTip = LOCTEXT("RuntimeVirtualTexture_FindMaterialsTooltip", "Finds all materials that use this texture in the content browser.");
-										const FSlateIcon Icon = FSlateIcon();
+										const FSlateIcon Icon(FAppStyle::GetAppStyleSetName(), "ClassIcon.RuntimeVirtualTexture");
 
 										FToolUIAction UIAction;
 										UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteFindMaterials);
@@ -262,7 +262,7 @@ namespace MenuExtension::RuntimeVirtualTexture
 									{
 										const TAttribute<FText> Label = LOCTEXT("RuntimeVirtualTexture_FixMaterialUsage", "Fix Material Usage");
 										const TAttribute<FText> ToolTip = LOCTEXT("RuntimeVirtualTexture_FixMaterialUsageTooltip", "Find materials using this Runtime Virtual Texture and fix any mismatching content types.");
-										const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.Texture2D");
+										const FSlateIcon Icon(FAppStyle::GetAppStyleSetName(), "ClassIcon.RuntimeVirtualTexture");
 
 										FToolUIAction UIAction;
 										UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteFixMaterialUsage);

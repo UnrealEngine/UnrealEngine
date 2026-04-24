@@ -471,10 +471,11 @@ static FName GetTextureClassIconName( ETextureClass TC )
 {
 	// see SlateEditStyle + StarshipStyle
 
-	static const FName NameTexture2d("ClassIcon.Texture2D");
-	//static const FName NameTextureCube("ClassIcon.TextureCube"); // <- is used but doesn't exist! (FIXME)
-	static const FName NameTextureCube("ClassIcon.TextureRenderTargetCube"); // <- wrong
-	static const FName NameVolume("ContentBrowser.AssetActions.VolumeTexture"); // <- should be ClassIcon.VolumeTexture !
+	static const FName NameTexture2d("ClassIcon.Texture2D"); 
+	static const FName NameTexture2dArray("ClassIcon.Texture2DArray"); 
+	static const FName NameTextureCube("ClassIcon.TextureCube"); 
+	static const FName NameTextureCubeArray("ClassIcon.TextureCubeArray"); 
+	static const FName NameVolume("ClassIcon.VolumeTexture");
 	static const FName NameDefault("ClassIcon.Default"); // TextureRenderTarget2D
 
 	// todo: many of the texture classes don't have icons
@@ -483,8 +484,8 @@ static FName GetTextureClassIconName( ETextureClass TC )
 	{
 	case ETextureClass::TwoD: return NameTexture2d;
 	case ETextureClass::Cube: return NameTextureCube;
-	case ETextureClass::Array: return NameTexture2d;
-	case ETextureClass::CubeArray: return NameTextureCube;
+	case ETextureClass::Array: return NameTexture2dArray;
+	case ETextureClass::CubeArray: return NameTextureCubeArray;
 	case ETextureClass::Volume: return NameVolume;
 	
 	case ETextureClass::Invalid:
