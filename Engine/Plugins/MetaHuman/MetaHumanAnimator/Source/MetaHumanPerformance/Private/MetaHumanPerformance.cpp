@@ -1284,7 +1284,7 @@ void UMetaHumanPerformance::StartPipelineStage()
 			BodyTrackerInputParams.PipelineFrameRanges = PipelineFrameRanges;
 			BodyTrackerInputParams.PipelineExcludedFrames = PipelineExcludedFrames;
 			BodyTrackerInputParams.ImageSrcNode = Color;
-			BodyTrackerInputParams.AnimSrcNode = AnimationResultsNode;
+			BodyTrackerInputParams.FaceAnimSrcNode = AnimationResultsNode;
 			BodyTrackerInputParams.AnimationData = AnimationData;
 			BodyTrackerInputParams.ImageSequenceRange.StartFrame = MediaFrameRanges[ImageSequence].GetLowerBoundValue().Value;
 			BodyTrackerInputParams.ImageSequenceRange.EndFrame = MediaFrameRanges[ImageSequence].GetUpperBoundValue().Value;
@@ -1975,6 +1975,8 @@ void UMetaHumanPerformance::SendTelemetryForProcessFootageRequest(TSharedPtr<con
 	  * @EventParam <SkipTongueSolve> <bool>
 	  * @EventParam <SkipPerVertexSolve> <bool>
 	  * @EventParam <SkipDiagnostics> <bool>
+	  * @EventParam <SkipFace> <bool>
+	  * @EventParam <BodyTrackingMode> <string>
 	  * @EventParam <MinimumDepthMapFaceCoverage> <float>
 	  * @EventParam <MinimumDepthMapFaceWidth> <float>
 	  * @EventParam <MaximumStereoBaselineDifferenceFromIdentity> <float>
@@ -2060,6 +2062,9 @@ void UMetaHumanPerformance::SendTelemetryForProcessFootageRequest(TSharedPtr<con
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SkipTongueSolve"), bSkipTongueSolve));
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("HeadStabilization"), bHeadStabilization));
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FocalLength"), FocalLength));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SkipPreview"), bSkipPreview));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SkipFace"), bSkipFace));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("BodyTrackingMode"), UEnum::GetDisplayValueAsText(BodyTrackerMode).ToString()));
 	}
 
 	if (TObjectPtr<class USoundWave> AudioForProcessing = GetAudioForProcessing())

@@ -67,7 +67,7 @@ public:
 		TArray<FFrameRange> PipelineExcludedFrames;
 
 		TSharedPtr<UE::MetaHuman::Pipeline::FNode> ImageSrcNode;
-		TSharedPtr<UE::MetaHuman::Pipeline::FNode> AnimSrcNode;
+		TSharedPtr<UE::MetaHuman::Pipeline::FNode> FaceAnimSrcNode;
 
 		TArray64<FFrameAnimationData> AnimationData;
 
