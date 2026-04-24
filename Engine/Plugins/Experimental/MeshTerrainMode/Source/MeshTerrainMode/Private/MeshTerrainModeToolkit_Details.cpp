@@ -100,12 +100,13 @@ void FMeshTerrainModeToolkit::MakeFullDetailsOverlayWidget()
 		.Visibility(EVisibility::SelfHitTestInvisible)
 		.Resizable(ToolWidgets::EResizeEdges::Right | ToolWidgets::EResizeEdges::Bottom)
 		.ResizeHandleThickness(6.f)
-		.MinimumBoxSize(FVector2f(300.f, 400.f))
+		.MinimumBoxWidth(300.f)
+		.MinimumBoxHeight(400.f)
 		.OnUserResized_Lambda([this]()
 			{
 				UMeshTerrainModeCustomizationSettings* UISettings = GetMutableDefault<UMeshTerrainModeCustomizationSettings>();
-				TOptional<FVector2f> OverlaySize = DetailsOverlayWidget->GetBoxSize(); 
-				UISettings->DetailsOverlaySize = OverlaySize.IsSet() ? OverlaySize.GetValue() : FVector2f::ZeroVector;
+				UISettings->DetailsOverlaySize.X = DetailsOverlayWidget->GetWidthOverride().Get(0.f);
+				UISettings->DetailsOverlaySize.Y = DetailsOverlayWidget->GetHeightOverride().Get(0.f);
 				UISettings->SaveConfig();
 			})
 		.Content()
@@ -188,7 +189,16 @@ void FMeshTerrainModeToolkit::UpdateDetailsOverlayWidget() const
 		DetailsOverlayWidget->SetDragBoxPosition(OverlayPosition);
 		
 		const TOptional<FVector2f> OverlaySize = GetDetailsOverlaySize();
-		DetailsOverlayWidget->SetBoxSize(OverlaySize);
+		if (OverlaySize.IsSet())
+		{
+			DetailsOverlayWidget->SetWidthOverride(OverlaySize->X);
+			DetailsOverlayWidget->SetHeightOverride(OverlaySize->Y);
+		}
+		else
+		{
+			DetailsOverlayWidget->SetWidthOverride(TOptional<float>());
+			DetailsOverlayWidget->SetHeightOverride(TOptional<float>());
+		}
 	}
 }
 
@@ -233,12 +243,13 @@ void FMeshTerrainModeToolkit::MakeSectionedDetailsOverlayWidget()
 		.Visibility(EVisibility::SelfHitTestInvisible)
 		.Resizable(ToolWidgets::EResizeEdges::Right | ToolWidgets::EResizeEdges::Bottom)
 		.ResizeHandleThickness(6.f)
-		.MinimumBoxSize(FVector2f(300.f, 400.f))
+		.MinimumBoxWidth(300.f)
+		.MinimumBoxHeight(400.f)
 		.OnUserResized_Lambda([this]()
 			{
 				UMeshTerrainModeCustomizationSettings* UISettings = GetMutableDefault<UMeshTerrainModeCustomizationSettings>();
-				TOptional<FVector2f> OverlaySize = DetailsOverlayWidget->GetBoxSize(); 
-				UISettings->DetailsOverlaySize = OverlaySize.IsSet() ? OverlaySize.GetValue() : FVector2f::ZeroVector;
+				UISettings->DetailsOverlaySize.X = DetailsOverlayWidget->GetWidthOverride().Get(0.f);
+				UISettings->DetailsOverlaySize.Y = DetailsOverlayWidget->GetHeightOverride().Get(0.f);
 				UISettings->SaveConfig();
 			})
 		.Content()
