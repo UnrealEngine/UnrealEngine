@@ -2,8 +2,9 @@
 
 #pragma once
 
-#include "UbaMemory.h"
+#include "UbaFunctional.h"
 #include "UbaNetwork.h"
+#include "UbaVector.h"
 
 #if PLATFORM_WINDOWS
 typedef struct sockaddr SOCKADDR;

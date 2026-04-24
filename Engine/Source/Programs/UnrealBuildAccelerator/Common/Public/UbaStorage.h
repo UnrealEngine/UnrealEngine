@@ -7,6 +7,7 @@
 #include "UbaEnvironment.h"
 #include "UbaFile.h"
 #include "UbaFileMappingBuffer.h"
+#include "UbaList.h"
 #include "UbaLogger.h"
 #include "UbaMemory.h"
 #include "UbaSharedMemoryAllocator.h"
