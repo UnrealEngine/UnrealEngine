@@ -362,11 +362,19 @@ struct FMaterialIRModuleBuilderImpl
 	// Produces the Substrate front material custom output, then re-processes BSDFs for the fully-simplified pass.
 	bool Step_BuildSubstrateFrontMaterialOutput()
 	{
+		// Helper to retrieve the resolved FrontMaterial IR value via RequestInputValue, which can resolve through subgraph expressions.
+		auto GetFrontMaterialValue = [this]() -> MIR::FValue*
+		{
+			FMaterialInputDescription FrontMaterialInputDesc;
+			GetExpressionInputDescription(MP_FrontMaterial, FrontMaterialInputDesc);
+			TOptional<MIR::FValue*> ValueOpt = RequestInputValue(FrontMaterialInputDesc.Input);
+			return ValueOpt.IsSet() ? ValueOpt.GetValue() : nullptr;
+		};
+
 		if (SubstrateTranslatorData.FrontMaterialExpr)
 		{
-			// Save the the FrontMaterial to a custom output.
-			MIR::FValue** SubstrateValuePtr = OutputValues.Find( { SubstrateTranslatorData.FrontMaterialExpr->GetOutput(0), RootContext }); // SUBSTRATE_TODO always assuming output 0 for now but this can be wrong for some material function
-			MIR::FValueRef SubstrateFrontMaterial = MIR::FValueRef(SubstrateValuePtr ? *SubstrateValuePtr : nullptr);
+			// Save the FrontMaterial to a custom output.
+			MIR::FValueRef SubstrateFrontMaterial = MIR::FValueRef(GetFrontMaterialValue());
 			Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterial"), { &SubstrateFrontMaterial, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 		}
 
@@ -408,16 +416,17 @@ struct FMaterialIRModuleBuilderImpl
 			if (SubstrateTranslatorData.CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified)
 			{
 				// Save the output to the FrontMaterial, now fully simplified, to the custom output representing fully simplified.
-				MIR::FValue** SubstrateSimplifiedPtr = OutputValues.Find( { SubstrateTranslatorData.FrontMaterialExpr->GetOutput(0), RootContext });
-				MIR::FValueRef SubstrateFrontMaterial = MIR::FValueRef(SubstrateSimplifiedPtr ? *SubstrateSimplifiedPtr : nullptr);
-				Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterialFullySimplified"), { &SubstrateFrontMaterial, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
+				MIR::FValueRef SubstrateFullySimplified = MIR::FValueRef(GetFrontMaterialValue());
+				Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterialFullySimplified"), { &SubstrateFullySimplified, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 
 				SubstrateTranslatorData.CurrentSubstrateCompilationContext = Substrate::ESubstrateCompilationContext::SCC_Default;
 			}
 		}
-		else
+		else if (SubstrateTranslatorData.FrontMaterialExpr)
 		{
-			// SUBSTRATE_TODO copy to fully simplified the first input?
+			// No BSDF nodes to re-process. Use the default value for the fully simplified output too.
+			MIR::FValueRef Fallback = MIR::FValueRef(GetFrontMaterialValue());
+			Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterialFullySimplified"), { &Fallback, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 		}
 
 		return Module->IsValid();
