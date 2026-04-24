@@ -707,6 +707,7 @@ public:
 
 	TSharedPtr<FTabManager> GetTabManager() const;
 
+	TSharedPtr<UE::Sequencer::SimpleView::FSimpleViewTimeline> GetSimpleViewTimeline() const;
 	bool IsSimpleView() const;
 	void EnableSimpleView(const bool bInEnable);
 	void ToggleSimpleView();

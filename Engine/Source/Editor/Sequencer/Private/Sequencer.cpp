@@ -201,6 +201,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Widgets/SSequencerWrapper.h"
 #include "Misc/KeyHelperUtils.h"
+#include "SimpleView/SimpleViewTimeline.h"
 
 #define LOCTEXT_NAMESPACE "Sequencer"
 
@@ -2563,8 +2564,19 @@ void FSequencer::ShrinkTime(FFrameTime InDeltaTime)
 	Selection->Empty(); //todo restore key and section selection
 }
 
-bool FSequencer::CanAddTransformKeysForSelectedObjects() const
+TSharedPtr<UE::Sequencer::SimpleView::FSimpleViewTimeline> FSequencer::GetSimpleViewTimeline() const
 {
+	return SequencerWidget.IsValid() ? SequencerWidget->GetSimpleViewTimeline() : nullptr;
+}
+
+bool FSequencer::CanAddTransformKeysForSelectedObjects(const EMovieSceneTransformChannel InChannel) const
+{
+	const TSharedPtr<UE::Sequencer::SimpleView::FSimpleViewTimeline> Timeline = GetSimpleViewTimeline();
+	if (Timeline.IsValid() && Timeline->IsInSimpleView())
+	{
+		return Timeline->CanExecuteTransformKeyCommand(InChannel);
+	}
+
 	for (int32 i = 0; i < TrackEditors.Num(); ++i)
 	{
 		if (TrackEditors[i]->HasTransformKeyBindings() && TrackEditors[i]->CanAddTransformKeysForSelectedObjects())
@@ -2572,11 +2584,27 @@ bool FSequencer::CanAddTransformKeysForSelectedObjects() const
 			return true;
 		}
 	}
+
 	return false;
 }
 
-void FSequencer::OnAddTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel)
+bool FSequencer::CanDeleteTransformKeysForSelectedObjects(const EMovieSceneTransformChannel InChannel) const
 {
+	const TSharedPtr<UE::Sequencer::SimpleView::FSimpleViewTimeline> Timeline = GetSimpleViewTimeline();
+	return (Timeline.IsValid() && Timeline->IsInSimpleView())
+		? Timeline->CanExecuteDeleteTransformKeyCommand(InChannel)
+		: CanAddTransformKeysForSelectedObjects(InChannel);
+}
+
+void FSequencer::OnAddTransformKeysForSelectedObjects(const EMovieSceneTransformChannel InChannel)
+{
+	const TSharedPtr<UE::Sequencer::SimpleView::FSimpleViewTimeline> Timeline = GetSimpleViewTimeline();
+	if (Timeline.IsValid() && Timeline->IsInSimpleView())
+	{
+		Timeline->ExecuteTransformKeyCommand(InChannel);
+		return;
+	}
+
 	FScopedTransaction SetKeyTransaction(NSLOCTEXT("Sequencer", "SetTransformKey_Transaction", "Set Transform Key"));
 
 	TArray<TSharedPtr<ISequencerTrackEditor>> PossibleTrackEditors;
@@ -2598,19 +2626,26 @@ void FSequencer::OnAddTransformKeysForSelectedObjects(EMovieSceneTransformChanne
 		{
 			if (PossibleTrackEditors[i]->HasTransformKeyOverridePriority())
 			{
-				PossibleTrackEditors[i]->OnAddTransformKeysForSelectedObjects(Channel);
+				PossibleTrackEditors[i]->OnAddTransformKeysForSelectedObjects(InChannel);
 			}
 		}
 		else
 		{
-			PossibleTrackEditors[i]->OnAddTransformKeysForSelectedObjects(Channel);
+			PossibleTrackEditors[i]->OnAddTransformKeysForSelectedObjects(InChannel);
 		}
 	}
 
 }
 
-void FSequencer::OnDeleteTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel)
+void FSequencer::OnDeleteTransformKeysForSelectedObjects(const EMovieSceneTransformChannel InChannel)
 {
+	const TSharedPtr<UE::Sequencer::SimpleView::FSimpleViewTimeline> Timeline = GetSimpleViewTimeline();
+	if (Timeline.IsValid() && Timeline->IsInSimpleView())
+	{
+		Timeline->ExecuteDeleteTransformKeyCommand(InChannel);
+		return;
+	}
+
 	FScopedTransaction DeleteKeyTransaction(NSLOCTEXT("Sequencer", "DeleteTransformKey_Transaction", "Delete Transform Key"));
 
 	TArray<TSharedPtr<ISequencerTrackEditor>> PossibleTrackEditors;
@@ -2632,12 +2667,12 @@ void FSequencer::OnDeleteTransformKeysForSelectedObjects(EMovieSceneTransformCha
 		{
 			if (PossibleTrackEditors[i]->HasTransformKeyOverridePriority())
 			{
-				PossibleTrackEditors[i]->OnDeleteTransformKeysForSelectedObjects(Channel);
+				PossibleTrackEditors[i]->OnDeleteTransformKeysForSelectedObjects(InChannel);
 			}
 		}
 		else
 		{
-			PossibleTrackEditors[i]->OnDeleteTransformKeysForSelectedObjects(Channel);
+			PossibleTrackEditors[i]->OnDeleteTransformKeysForSelectedObjects(InChannel);
 		}
 	}
 }
@@ -10310,6 +10345,13 @@ void FSequencer::AddSelectedActors()
 
 void FSequencer::SetKey()
 {
+	const TSharedPtr<UE::Sequencer::SimpleView::FSimpleViewTimeline> Timeline = GetSimpleViewTimeline();
+	if (Timeline.IsValid() && Timeline->IsInSimpleView())
+	{
+		Timeline->ExecuteSetKeyCommand();
+		return;
+	}
+
 	if (ViewModel->GetSelection()->Outliner.Num() > 0)
 	{
 		using namespace UE::Sequencer;
@@ -12063,35 +12105,35 @@ void FSequencer::BindCommands()
 	SequencerCommandBindings->MapAction(
 		Commands.AddTransformKey,
 		FExecuteAction::CreateSP(this, &FSequencer::OnAddTransformKeysForSelectedObjects, EMovieSceneTransformChannel::All),
-		FCanExecuteAction::CreateSP(this, &FSequencer::CanAddTransformKeysForSelectedObjects));
+		FCanExecuteAction::CreateSP(this, &FSequencer::CanAddTransformKeysForSelectedObjects, EMovieSceneTransformChannel::All));
 	SequencerCommandBindings->MapAction(
 		Commands.AddTranslationKey,
 		FExecuteAction::CreateSP(this, &FSequencer::OnAddTransformKeysForSelectedObjects, EMovieSceneTransformChannel::Translation),
-		FCanExecuteAction::CreateSP(this, &FSequencer::CanAddTransformKeysForSelectedObjects));
+		FCanExecuteAction::CreateSP(this, &FSequencer::CanAddTransformKeysForSelectedObjects, EMovieSceneTransformChannel::Translation));
 	SequencerCommandBindings->MapAction(
 		Commands.AddRotationKey,
 		FExecuteAction::CreateSP(this, &FSequencer::OnAddTransformKeysForSelectedObjects, EMovieSceneTransformChannel::Rotation),
-		FCanExecuteAction::CreateSP(this, &FSequencer::CanAddTransformKeysForSelectedObjects));
+		FCanExecuteAction::CreateSP(this, &FSequencer::CanAddTransformKeysForSelectedObjects, EMovieSceneTransformChannel::Rotation));
 	SequencerCommandBindings->MapAction(
 		Commands.AddScaleKey,
 		FExecuteAction::CreateSP(this, &FSequencer::OnAddTransformKeysForSelectedObjects, EMovieSceneTransformChannel::Scale),
-		FCanExecuteAction::CreateSP(this, &FSequencer::CanAddTransformKeysForSelectedObjects));
+		FCanExecuteAction::CreateSP(this, &FSequencer::CanAddTransformKeysForSelectedObjects, EMovieSceneTransformChannel::Scale));
 	SequencerCommandBindings->MapAction(
 		Commands.DeleteTransformKey,
 		FExecuteAction::CreateSP(this, &FSequencer::OnDeleteTransformKeysForSelectedObjects, EMovieSceneTransformChannel::All),
-		FCanExecuteAction::CreateSP(this, &FSequencer::CanAddTransformKeysForSelectedObjects));
+		FCanExecuteAction::CreateSP(this, &FSequencer::CanDeleteTransformKeysForSelectedObjects, EMovieSceneTransformChannel::All));
 	SequencerCommandBindings->MapAction(
 		Commands.DeleteTranslationKey,
 		FExecuteAction::CreateSP(this, &FSequencer::OnDeleteTransformKeysForSelectedObjects, EMovieSceneTransformChannel::Translation),
-		FCanExecuteAction::CreateSP(this, &FSequencer::CanAddTransformKeysForSelectedObjects));
+		FCanExecuteAction::CreateSP(this, &FSequencer::CanDeleteTransformKeysForSelectedObjects, EMovieSceneTransformChannel::Translation));
 	SequencerCommandBindings->MapAction(
 		Commands.DeleteRotationKey,
 		FExecuteAction::CreateSP(this, &FSequencer::OnDeleteTransformKeysForSelectedObjects, EMovieSceneTransformChannel::Rotation),
-		FCanExecuteAction::CreateSP(this, &FSequencer::CanAddTransformKeysForSelectedObjects));
+		FCanExecuteAction::CreateSP(this, &FSequencer::CanDeleteTransformKeysForSelectedObjects, EMovieSceneTransformChannel::Rotation));
 	SequencerCommandBindings->MapAction(
 		Commands.DeleteScaleKey,
 		FExecuteAction::CreateSP(this, &FSequencer::OnDeleteTransformKeysForSelectedObjects, EMovieSceneTransformChannel::Scale),
-		FCanExecuteAction::CreateSP(this, &FSequencer::CanAddTransformKeysForSelectedObjects));
+		FCanExecuteAction::CreateSP(this, &FSequencer::CanDeleteTransformKeysForSelectedObjects, EMovieSceneTransformChannel::Scale));
 
 	SequencerCommandBindings->MapAction(
 		Commands.SetKeyTime,
