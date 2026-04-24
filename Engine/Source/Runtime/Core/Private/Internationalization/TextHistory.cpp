@@ -914,7 +914,7 @@ void FTextHistory_Base::Serialize(FStructuredArchive::FRecord Record)
 
 #if WITH_EDITORONLY_DATA || IS_PROGRAM
 	BaseArchive.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
-	if (BaseArchive.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AddDevNotesToFText && !BaseArchive.IsFilterEditorOnly())
+	if (BaseArchive.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AddDevNotesToFText && !BaseArchive.IsFilterEditorOnly() && !BaseArchive.IsNetArchive())
 	{
 		if (BaseArchive.IsLoading())
 		{
