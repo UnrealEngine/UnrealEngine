@@ -248,6 +248,7 @@ struct FStatistics
 	uint32	CacheAllocated			= 0;	// Total memory allocated in cache buffers
 	uint32	CacheUsed				= 0;	// Used cache memory; Important-marked events are stored in the cache.
 	uint32	CacheWaste				= 0;	// Unused memory from retired cache buffers
+	uint32	ThreadRegistryAllocated = 0;	// Memory allocated for ThreadInfo/GroupBegin event data stored in the ThreadRegistry
 };
 
 struct FSendFlags
