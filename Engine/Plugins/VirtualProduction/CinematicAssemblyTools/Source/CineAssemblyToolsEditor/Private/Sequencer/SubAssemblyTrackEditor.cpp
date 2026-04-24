@@ -367,6 +367,16 @@ TSharedRef<SWidget> FSubAssemblyTrackEditor::BuildAssetPicker(UMovieSceneSubAsse
 	AssetPickerConfig.Filter.ClassPaths = ClassPaths;
 	AssetPickerConfig.SaveSettingsName = TEXT("SubAssemblyTrackAssetPicker");
 
+	// Filter out the Schema that owns this track because selecting it as a template would cause infinite recursion at assembly creation time
+	if (const UCineAssemblySchema* OwningSchema = Track ? Track->GetTypedOuter<UCineAssemblySchema>() : nullptr)
+	{
+		const FSoftObjectPath OwningSchemaPath(OwningSchema);
+		AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateLambda([OwningSchemaPath](const FAssetData& InAssetData)
+			{
+				return InAssetData.GetSoftObjectPath() == OwningSchemaPath;
+			});
+	}
+
 	if (bUseAssetAsTemplate)
 	{
 		AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateRaw(this, &FSubAssemblyTrackEditor::OnAssetSelectedAsTemplate, Track);

@@ -338,6 +338,22 @@ UCineAssemblySchema* UCineAssemblyEditorFunctionLibrary::CreateSchema(const FStr
 
 UMovieSceneSubAssemblySection* UCineAssemblyEditorFunctionLibrary::AddSubAssemblyTemplate(UCineAssemblySchema* Schema, ESubAssemblyTrackType TrackType, const FString& SubAssemblyName, FName Label, const FString& RelativePath, UObject* TemplateObject)
 {
+	if (TemplateObject == Schema)
+	{
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Could not add SubAssembly template because the TemplateObject references the owning Schema, which would cause infinite recursion when creating an assembly");
+		return nullptr;
+	}
+
+	// Only LevelSequences, CineAssemblies, and CineAssemblySchemas are valid template objects (null is also allowed for an empty template)
+	if (TemplateObject
+		&& !TemplateObject->IsA<ULevelSequence>()
+		&& !TemplateObject->IsA<UCineAssembly>()
+		&& !TemplateObject->IsA<UCineAssemblySchema>())
+	{
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Could not add SubAssembly template because the TemplateObject '%ls' is not a LevelSequence, CineAssembly, or CineAssemblySchema", *TemplateObject->GetPathName());
+		return nullptr;
+	}
+
 	UMovieSceneSubAssemblySection* NewSection = UE::CineAssemblyTools::Private::AddSubAssemblyTrackAndSection(Schema, TrackType);
 	if (NewSection)
 	{
