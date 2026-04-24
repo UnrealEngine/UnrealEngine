@@ -43,8 +43,6 @@ namespace KeyContextMenu
 		 * @TODO: Extract common key interpolation menu building logic into a reusable helper functions/class. */
 		void ExtendMenu(FMenuBuilder& MenuBuilder)
 		{
-			FSectionContextMenu::BuildKeyEditMenu(MenuBuilder, WeakSequencer, FFrameTime());
-
 			const TSharedRef<FCurveInterpolationMenuExtension> SharedThis = AsShared();
 
 			MenuBuilder.BeginSection(TEXT("SequencerInterpolation"), LOCTEXT("KeyInterpolationMenu", "Key Interpolation"));
