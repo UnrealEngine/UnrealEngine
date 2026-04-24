@@ -61,6 +61,7 @@ TMap<FString, FString> UAgentSkillToolset::ListSkills()
 		{
 			UE_LOGF(LogToolsetRegistry, Warning,
 				"Unable to load agent skill: %ls", *DerivedClass.ToString());
+			continue;
 		}
 		UAgentSkill* AgentSkill = Cast<UAgentSkill>(AgentSkillClass->GetDefaultObject());
 		if (AgentSkill && !AgentSkill->Description.IsEmpty())
