@@ -25,6 +25,12 @@ private:
 	void ApplyStartupMediaProfile();
 	void RemoveStartupMediaProfile();
 	
+	/** Fixes up all saved config properties for UMediaProfileSettings and UMediaProfileUserSettings which may still be saved under the old MFU package name */
+	void FixupRedirectedConfigs();
+	
+	/** Fixes up all UMediaProfile, UProxyMediaSource, and UProxyMediaOutput assets which may still be saved under the old MFU package name */
+	void FixupRedirectedAssets();
+	
 private:
 	FMediaProfileManager MediaProfileManager;
 	FDelegateHandle InitHandle;
