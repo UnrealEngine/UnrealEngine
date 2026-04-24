@@ -506,7 +506,6 @@ void UUVEditorTexelDensityTool::Shutdown(EToolShutdownType ShutdownType)
 	{
 		// TODO: Arguably the live preview input router should do this for us before Shutdown(), but
 		// we don't currently have support for that...
-		LivePreviewInputRouter->ForceTerminateSource(LivePreviewBehaviorSource);
 		LivePreviewInputRouter->DeregisterSource(LivePreviewBehaviorSource);
 	}
 
