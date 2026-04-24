@@ -262,7 +262,7 @@ namespace KeyContextMenu
 		TArray<FExtendKeyMenuParams> TimeWarpChannels;
 	};
 
-	void CreateKeyStructForSelection(const TWeakPtr<ISequencer>& InWeakSequencer
+	void CreateToolableTimelineKeyStructForSelection(const TWeakPtr<ISequencer>& InWeakSequencer
 		, TSharedPtr<FStructOnScope>& OutKeyStruct, TWeakObjectPtr<UMovieSceneSection>& OutKeyStructSection)
 	{
 		using namespace UE::Sequencer;
@@ -394,7 +394,7 @@ TSharedRef<SWidget> FToolableTimelineKeyContextMenu::GenerateWidget(const FMouse
 	{
 		TSharedPtr<FStructOnScope> KeyStruct;
 		TWeakObjectPtr<UMovieSceneSection> KeyStructSection;
-		CreateKeyStructForSelection(WeakSequencer, KeyStruct, KeyStructSection);
+		CreateToolableTimelineKeyStructForSelection(WeakSequencer, KeyStruct, KeyStructSection);
 
 		if (KeyStruct.IsValid())
 		{
@@ -413,7 +413,7 @@ TSharedRef<SWidget> FToolableTimelineKeyContextMenu::GenerateWidget(const FMouse
 						.EditData_Lambda([WeakSequencer]
 							{
 								FKeyEditData EditData;
-								CreateKeyStructForSelection(WeakSequencer, EditData.KeyStruct, EditData.OwningSection);
+								CreateToolableTimelineKeyStructForSelection(WeakSequencer, EditData.KeyStruct, EditData.OwningSection);
 								return EditData;
 							});
 					SubMenuBuilder.AddWidget(KeyEditWidget, FText::GetEmpty(), /*bInNoIndent=*/true);
