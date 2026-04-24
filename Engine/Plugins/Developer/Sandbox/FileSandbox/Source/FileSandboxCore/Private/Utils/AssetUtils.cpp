@@ -16,6 +16,10 @@
 #include "Watcher/DirectoryWatcherUtils.h"
 #endif
 
+#if WITH_EDITOR
+#include "AssetRegistry/IAssetRegistry.h"
+#endif
+
 namespace UE::FileSandboxCore
 {
 void ReplayChanges(TConstArrayView<FString> DeletedFiles, TConstArrayView<FString> ModifiedFiles, TConstArrayView<FString> AddedFiles)
@@ -30,7 +34,6 @@ void ReplayChanges(TConstArrayView<FString> DeletedFiles, TConstArrayView<FStrin
 			PackagesPendingHotReload.Add(FName(*PackageName));
 		}
 	}
-	HotReloadPackages(PackagesPendingHotReload);
 
 	// This closes any open editors and removes the files from the content browser
 	TArray<FName> PackagesPendingPurge;
@@ -44,6 +47,33 @@ void ReplayChanges(TConstArrayView<FString> DeletedFiles, TConstArrayView<FStrin
 			FileManager.Delete(*Deleted);
 		}
 	}
+
+#if WITH_EDITOR
+	// Force the Asset Registry to re-scan files the sandbox introduced or modified. World Partition's
+	// UActorDescContainer::Initialize calls AssetRegistry::ScanSynchronous on the external actors path
+	// without the ForceRescan flag, so if AR already scanned that directory at editor startup (before
+	// the sandbox overlay was active), it treats the call as a no-op and the sandbox's added/modified
+	// external actor packages stay invisible to WP. Explicit ScanFilesSynchronous with ForceRescan
+	// ensures AR picks them up before the persistent level reload below queries it.
+	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+	{
+		TArray<FString> FilesToRescan;
+		FilesToRescan.Reserve(AddedFiles.Num() + ModifiedFiles.Num());
+		FilesToRescan.Append(AddedFiles.GetData(), AddedFiles.Num());
+		FilesToRescan.Append(ModifiedFiles.GetData(), ModifiedFiles.Num());
+		if (!FilesToRescan.IsEmpty())
+		{
+			AssetRegistry->ScanFilesSynchronous(FilesToRescan, /*bForceRescan=*/true);
+		}
+	}
+#endif
+
+	// In a World Partition level, actor add/remove/modify changes live in per-actor external packages and do
+	// not dirty the persistent level itself. Force a reload of the persistent level so the WP runtime picks
+	// up the sandbox's added/modified/deleted actor packages when the sandbox is loaded.
+	AppendExternalPersistentLevelForReload(PackagesPendingHotReload, PackagesPendingPurge);
+
+	HotReloadPackages(PackagesPendingHotReload);
 	PurgePackages(PackagesPendingPurge);
 
 	// This is needed to make added files show up in the content browser
