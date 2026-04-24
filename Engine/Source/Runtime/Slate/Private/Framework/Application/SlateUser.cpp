@@ -1382,6 +1382,14 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 				// The parent's rect should always be inclusive of its child, so this should usually be overkill.
 				ForceFieldRect = ForceFieldRect->Expand(WidgetRect);
 			}
+			
+			// Expand based on the attribute to specify a custom zone
+			TOptional<FSlateRect> ExpansionRect = CurWidget->GetToolTipForceFieldExpansion();
+			if (ExpansionRect.IsSet())
+			{
+				ForceFieldRect = ForceFieldRect->Expand(ExpansionRect.GetValue());
+			}
+			
 			ForceFieldRect = (1.0f / DPIScaleFactor) * ForceFieldRect.GetValue();
 
 #if WITH_SLATE_DEBUGGING

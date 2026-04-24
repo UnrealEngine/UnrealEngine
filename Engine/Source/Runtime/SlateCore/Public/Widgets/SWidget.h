@@ -1025,6 +1025,12 @@ public:
 	{
 		return bToolTipForceFieldEnabled;
 	}
+	
+	/** Sets a custom repel zone for the tooltip, bToolTipForceFieldEnabled must be true */
+	SLATECORE_API void SetToolTipForceFieldExpansion(const TAttribute<TOptional<FSlateRect>>& InExpansionRect);
+	
+	/** @return FSlateRect that combines all FSlateToolTipForceFieldExpansionMetaData attribute values */
+	SLATECORE_API TOptional<FSlateRect> GetToolTipForceFieldExpansion() const;
 
 	/**
 	 * @return True if this widget hovered
@@ -1454,6 +1460,23 @@ public:
 		OnRemovedMetadata(RemoveMe);
 		return 1;
 	}
+	
+	/**
+	 * Finds or creates the metadata based on the type provided.
+	 * @return the first metadata of the type supplied that we encounter or a newly created one
+	 */
+    template<typename MetaDataType>
+    TSharedRef<MetaDataType> FindOrAddMetaData()
+    {
+    	if (TSharedPtr<MetaDataType> FoundMetaData = GetMetaData<MetaDataType>())
+    	{
+    		return FoundMetaData.ToSharedRef();
+    	}
+
+    	TSharedRef<MetaDataType> NewMetaData = MakeShared<MetaDataType>();
+    	AddMetadataInternal(NewMetaData);
+    	return NewMetaData;
+    }
 
 protected:
 	virtual void OnAddedMetadata(const TSharedRef<ISlateMetaData>& AddedMetaData)
