@@ -400,6 +400,12 @@ public:
 			{
 				return false;
 			}
+
+			if (ExportAnimationSettings->bExportBody && 
+				ExportAnimationSettings->ExportBodyAnimationType != EPerformanceExportBodyAnimationType::TargetCompatible)
+			{
+				return true;
+			}
 		}
 
 		return !ConditionalCreate.IsBound() || ConditionalCreate.Get();
@@ -784,7 +790,6 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 				}
 
 				SkeletalMesh = InExportSettings->SMPLSourceSkeletalMesh;
-
 			}
 			
 			if (SkeletalMesh)
