@@ -27,8 +27,9 @@ FDataflowSimulationBinding::~FDataflowSimulationBinding()
 
 void FDataflowSimulationBinding::OnSceneTimeRangeUpdated(const FDataflowSimulationScene& Scene)
 {
-	const FAnimatedRange PlaybackRange(Scene.GetTimeRange()[0], Scene.GetTimeRange()[1]);
-	SetViewRange(PlaybackRange);
+	const FAnimatedRange NewRange(Scene.GetTimeRange()[0], Scene.GetTimeRange()[1]);
+	ViewRange = NewRange;
+	WorkingRange = NewRange;
 }
 
 FFrameRate FDataflowSimulationBinding::GetFrameRate() const

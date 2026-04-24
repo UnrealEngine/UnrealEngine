@@ -669,12 +669,13 @@ FFrameTime FDataflowTimeSliderController::GetFrameTimeFromMouse(const FGeometry&
 
 void FDataflowTimeSliderController::CommitScrubPosition(FFrameTime NewValue, bool bIsScrubbing)
 {
-	// Clamp the scrub position to the playback range so the user can't scrub or click past the start/end
-	const TRange<FFrameNumber> PlaybackRange = TimeSliderArgs.PlaybackRange.Get();
-	if (PlaybackRange.HasLowerBound() && PlaybackRange.HasUpperBound())
+	// Clamp the scrub position to the visible view range
+	const TRange<double> ViewRange = TimeSliderArgs.ViewRange.Get();
+	if (ViewRange.HasLowerBound() && ViewRange.HasUpperBound())
 	{
-		const FFrameTime LowerBound = PlaybackRange.GetLowerBoundValue();
-		const FFrameTime UpperBound = PlaybackRange.GetUpperBoundValue();
+		const FFrameRate TickResolution = GetTickResolution();
+		const FFrameTime LowerBound = ViewRange.GetLowerBoundValue() * TickResolution;
+		const FFrameTime UpperBound = ViewRange.GetUpperBoundValue() * TickResolution;
 		NewValue = FMath::Clamp(NewValue, LowerBound, UpperBound);
 	}
 
