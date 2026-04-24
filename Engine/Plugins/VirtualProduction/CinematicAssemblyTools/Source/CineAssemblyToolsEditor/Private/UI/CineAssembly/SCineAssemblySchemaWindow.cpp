@@ -25,6 +25,7 @@
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
+#include "MovieSceneFolder.h"
 #include "MovieSceneSubAssemblySection.h"
 #include "MovieSceneSubAssemblyTrack.h"
 #include "ProductionSettings.h"
@@ -980,26 +981,55 @@ void SCineAssemblySchemaWindow::ValidateTemplateSequence()
 		}
 	}
 
-	// Remove unsupported track types
-	while (UMovieSceneEventTrack* EventTrack = MovieScene->FindTrack<UMovieSceneEventTrack>())
+	// Gather all folders in the template sequence MovieScene so we can find tracks in them
+	TArray<UMovieSceneFolder*> AllFolders;
+	GetMovieSceneFoldersRecursive(MovieScene->GetRootFolders(), AllFolders);
+
+	// Associate each track found in a folder for quick lookup later if we need to remove or replace them
+	TMap<UMovieSceneTrack*, UMovieSceneFolder*> TracksInFolders;
+	for (UMovieSceneFolder* Folder : AllFolders)
 	{
-		MovieScene->RemoveTrack(*EventTrack);
+		for (UMovieSceneTrack* Track : Folder->GetChildTracks())
+		{
+			if (Track)
+			{
+				TracksInFolders.Add(Track, Folder);
+			}
+		}
 	}
 
+	// Find unsupported tracks
+	// SubTracks and ShotTracks will get replaced with SubAssemblyTracks
+	TArray<UMovieSceneEventTrack*> TracksToRemove;
 	TArray<UMovieSceneSubTrack*> SubTracks;
 	for (UMovieSceneTrack* Track : MovieScene->GetTracks())
 	{
-		if (Track->IsA<UMovieSceneSubAssemblyTrack>())
+		if (UMovieSceneEventTrack* EventTrack = Cast<UMovieSceneEventTrack>(Track))
 		{
-			continue;
+			TracksToRemove.Add(EventTrack);
 		}
-		
+
+		// This will catch SubTracks and ShotTracks, but not SubAssemblyTracks
 		if (UMovieSceneSubTrack* SubTrack = Cast<UMovieSceneSubTrack>(Track))
 		{
-			SubTracks.Add(SubTrack);
+			if (!Track->IsA<UMovieSceneSubAssemblyTrack>())
+			{
+				SubTracks.Add(SubTrack);
+			}
 		}
 	}
 
+	// Remove unsupported tracks, either from the root or from their owning folder
+	for (UMovieSceneEventTrack* Track : TracksToRemove)
+	{
+		if (UMovieSceneFolder* OwningFolder = TracksInFolders.FindRef(Track))
+		{
+			OwningFolder->RemoveChildTrack(Track);
+		}
+		MovieScene->RemoveTrack(*Track);
+	}
+
+	// Convert all SubTracks and ShotTracks to SubAssemblyTracks
 	for (UMovieSceneSubTrack* SubTrack : SubTracks)
 	{
 		UMovieSceneSubAssemblyTrack* NewTrack = MovieScene->AddTrack<UMovieSceneSubAssemblyTrack>();
@@ -1027,6 +1057,13 @@ void SCineAssemblySchemaWindow::ValidateTemplateSequence()
 			NewSection->SetSequence(SubSection->GetSequence());
 			NewSection->Parameters = SubSection->Parameters;
 			NewTrack->AddSection(*NewSection);
+		}
+
+		// If the original SubTrack belonged to a folder, remove it and add the new SubAssemblyTrack to that folder instead. 
+		if (UMovieSceneFolder* OwningFolder = TracksInFolders.FindRef(SubTrack))
+		{
+			OwningFolder->RemoveChildTrack(SubTrack);
+			OwningFolder->AddChildTrack(NewTrack);
 		}
 
 		MovieScene->RemoveTrack(*SubTrack);
