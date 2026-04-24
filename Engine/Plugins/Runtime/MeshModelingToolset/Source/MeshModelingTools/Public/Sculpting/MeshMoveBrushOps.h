@@ -25,14 +25,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = MoveBrush, meta = (DisplayName = "Falloff", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float Falloff = 0.5;
 
-	/** Depth of Brush into surface along view ray */
-	UPROPERTY(EditAnywhere, Category = MoveBrush, meta = (UIMin = "-0.5", UIMax = "0.5", ClampMin = "-1.0", ClampMax = "1.0"))
-	float Depth = 0;
-
 	virtual float GetStrength() override { return Strength; }
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
-	virtual float GetDepth() override { return Depth; }
 	virtual bool SupportsStrengthPressure() override { return true; }
 
 	/** Axis filters restrict mesh movement to World X/Y/Z axes */
