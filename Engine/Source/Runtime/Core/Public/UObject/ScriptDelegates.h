@@ -118,12 +118,16 @@ namespace UE::Core::Private
 	template <typename WeakPtrType, UE::CUEnum T>
 	struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>
 	{
-#if UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK
-		using Type = std::conditional_t<UE::CUnscopedEnum<T>, TEnumAsByte<T>, T>;
-#else
 		using Type = T;
-#endif
 	};
+
+#if UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK
+	template <typename WeakPtrType, UE::CUnscopedEnum T>
+	struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>
+	{
+		using Type = TEnumAsByte<T>;
+	};
+#endif
 
 	template <typename WeakPtrType, typename T>
 	struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, TOptional<T>>
