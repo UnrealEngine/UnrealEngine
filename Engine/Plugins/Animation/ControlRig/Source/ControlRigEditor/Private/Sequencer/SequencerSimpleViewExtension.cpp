@@ -58,7 +58,9 @@ void FSequencerSimpleViewExtension::AddSequencerToolbarMenuExtension()
 		, LOCTEXT("SimpleViewSection", "Simple View")
 		, FToolMenuInsert(NAME_None, EToolMenuInsertType::Last));
 
-	Section.AddDynamicEntry(TEXT("AnimLayers"), FNewToolMenuSectionDelegate::CreateStatic(&AddAnimLayersComboBox));
+	FToolMenuEntry& AnimLayersEntry = Section.AddDynamicEntry(TEXT("AnimLayers"), FNewToolMenuSectionDelegate::CreateStatic(&AddAnimLayersComboBox));
+	AnimLayersEntry.WidgetData.StyleParams.VerticalAlignment = VAlign_Center;
+	AnimLayersEntry.WidgetData.bNoPadding = true;
 }
 
 void FSequencerSimpleViewExtension::RemoveSequencerToolbarMenuExtension()
