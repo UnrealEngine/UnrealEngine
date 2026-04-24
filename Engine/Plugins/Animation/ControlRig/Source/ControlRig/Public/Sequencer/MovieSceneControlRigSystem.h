@@ -7,6 +7,7 @@
 #include "EntitySystem/MovieSceneOverlappingEntityTracker.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedObjectStorage.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedStateStorage.h"
+#include "Rigs/RigHierarchyDefines.h"
 #include "Sequencer/MovieSceneControlRigComponentTypes.h"
 #include "Sequencer/MovieSceneControlRigParameterBuffer.h"
 #include "SkeletalMeshRestoreState.h"
@@ -18,6 +19,8 @@ class UMovieSceneControlRigParameterTrack;
 class UMovieSceneControlRigParameterSection;
 class UMovieSceneBlenderSystem;
 class UMovieScenePiecewiseDoubleBlenderSystem;
+class UControlRig;
+class URigHierarchy;
 
 namespace UE::MovieScene
 {
@@ -220,6 +223,20 @@ private:
 	 */
 	void RepairOrInvalidateStaleParameterEntities();
 
+	/**
+	 * Register a URigHierarchy::OnModified delegate on the given rig's hierarchy if we haven't
+	 * already. Fires when the rig's hierarchy state changes (e.g. modular rig finalization adds
+	 * new elements). The handler defers a ledger invalidation to the game thread so the section's
+	 * parameter entities get re-imported on the next UpdateEntities pass.
+	 */
+	void RegisterHierarchyModifiedForRig(UControlRig* Rig);
+
+	/** Unregister every OnModified delegate we own. Called from OnUnlink. */
+	void UnregisterAllHierarchyModifiedDelegates();
+
+	/** Any-thread handler: defers ledger invalidation for the given rig to the game thread. */
+	void HandleRigHierarchyModified_AnyThread(ERigHierarchyNotification InNotifType, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject, TWeakObjectPtr<UControlRig> WeakRig);
+
 private:
 
 	/**
@@ -233,6 +250,9 @@ private:
 	 * Care is taken to avoid async read/write through task dependencies in OnEvaluation.
 	 * */
 	UE::MovieScene::FAccumulatedControlRigValues AccumulatedValues;
+
+	/** Rigs we have subscribed to URigHierarchy::OnModified on. Used only to unhook on OnUnlink. */
+	TSet<TWeakObjectPtr<UControlRig>> HierarchyModifiedRigs;
 
 public:
 
