@@ -7,8 +7,12 @@
 #include "UbaDirectoryTable.h"
 #include "UbaTimer.h"
 
+#include <atomic>
+
 #if PLATFORM_MAC
 #include <locale.h>
+#include <pthread.h>
+#include <mach/mach_init.h>
 #endif
 
 namespace uba
@@ -33,6 +37,7 @@ namespace uba
 
 	#if UBA_DEBUG_LOG_ENABLED
 	VARIABLE_MEM(StringBuffer<MaxPath>, g_debugLogPath);
+	VARIABLE_MEM(Futex, g_debugLogMutex);
 	#endif
 
 	bool g_conEnabled[2];
@@ -48,6 +53,31 @@ namespace uba
 	u32 g_vfsMatchingLength;
 	u8* g_trackInputsMem;
 	u32 g_trackInputsBufPos;
+
+#if UBA_STUB_BUILD
+	// See the comment above the declarations in UbaDetoursShared.h.
+	// Each accessor returns a pointer to the VariableMem storage. The body is
+	// `&g_xxxMem.data` — compiled as a RIP-relative lea against the stub's own
+	// .text-embedded storage, no relocation needed. Callers (via the `g_xxx`
+	// macros in the header) cast the void* to the underlying type.
+	void* g_virtualApplicationStorage()     { return g_virtualApplicationMem.data; }
+	void* g_virtualApplicationDirStorage()  { return g_virtualApplicationDirMem.data; }
+	void* g_exeDirStorage()                 { return g_exeDirMem.data; }
+	void* g_logNameStorage()                { return g_logNameMem.data; }
+	void* g_virtualWorkingDirStorage()      { return g_virtualWorkingDirMem.data; }
+	void* g_systemTempStorage()             { return g_systemTempMem.data; }
+	void* g_systemRootStorage()             { return g_systemRootMem.data; }
+	void* g_statsStorage()                  { return g_statsMem.data; }
+	void* g_kernelStatsStorage()            { return g_kernelStatsMem.data; }
+	void* g_communicationLockStorage()      { return g_communicationLockMem.data; }
+	void* g_memoryBlockStorage()            { return g_memoryBlockMem.data; }
+	void* g_directoryTableStorage()         { return g_directoryTableMem.data; }
+	void* g_mappedFileTableStorage()        { return g_mappedFileTableMem.data; }
+	#if UBA_DEBUG_LOG_ENABLED
+	void* g_debugLogPathStorage()           { return g_debugLogPathMem.data; }
+	void* g_debugLogMutexStorage()          { return g_debugLogMutexMem.data; }
+	#endif
+#endif
 
 	void InitSharedVariables()
 	{
@@ -66,6 +96,7 @@ namespace uba
 
 		#if UBA_DEBUG_LOG_ENABLED
 		g_debugLogPathMem.Create();
+		g_debugLogMutexMem.Create();
 		#endif
 
 		g_vfsEntryCount = 0;
@@ -83,45 +114,19 @@ namespace uba
 #if UBA_DEBUG_LOG_ENABLED
 	FileHandle g_debugFile = InvalidFileHandle;
 	void WriteDebug(const void* data, u32 dataLen);
-	constexpr const char g_emptyString[] = "                                                     ";
-	constexpr const char* g_emptyStringEnd = ((const char*)g_emptyString) + sizeof_array(g_emptyString) - 1;
-	thread_local StringBuffer<LogBufSize> t_a;
-	thread_local char t_b[LogBufSize];
-	thread_local u32 t_b_size;
-	thread_local u32 t_logScopeCount;
-	Futex g_logScopeLock;
 
-	// Returns true if the current OS thread has a proper glibc TLS block.
-	//
-	// Go goroutine worker threads are created via clone() and set the FS segment base
-	// register to Go's own goroutine data (not a glibc TCB).  Accessing thread_local
-	// variables (which use __tls_get_addr via the local-dynamic TLS model) on such
-	// threads causes a crash because the glibc dynamic thread vector (dtv) is absent.
-	//
-	// Detection: the glibc TCB ABI guarantees that the first word at the FS base is a
-	// self-pointer (i.e. *fs_base == fs_base).  Go goroutine threads store the goroutine
-	// 'g' pointer there instead, so the self-pointer test fails for them.
-	//
-	// Uses SYS_arch_prctl(ARCH_GET_FS) to read the FS base without touching TLS.
-	static bool HasGlibcTls()
-	{
-#if UBA_SUPPORTS_GO
-		uintptr_t fs_base = 0;
-		long result;
-		// SYS_arch_prctl = 158, ARCH_GET_FS = 0x1003 (x86-64 Linux, stable ABI)
-		asm volatile(
-			"syscall"
-			: "=a"(result)
-			: "0"(158L), "D"(0x1003L), "S"(&fs_base)
-			: "rcx", "r11", "memory"
-		);
-		if (result != 0 || !fs_base)
-			return true; // syscall failed — conservatively assume glibc thread
-		return *(volatile uintptr_t*)fs_base == fs_base;
-#else
-		return true;
-#endif
-	}
+	// Process-global scratch buffer used to format each DEBUG_LOG line.  Was
+	// previously per-thread (thread_local t_a / t_b / t_b_size / t_logScopeCount)
+	// but TLS can't be accessed from goroutine OS threads that lack a glibc TCB.
+	// Serialising all log formatting through one mutex (g_debugLogMutex, declared
+	// via VARIABLE_MEM alongside the other shared globals above) is fine — debug
+	// logging is already the slow path, and perfectly-coherent per-thread line
+	// grouping is a convenience, not a correctness requirement. Going through
+	// VARIABLE_MEM + explicit Create() in InitSharedVariables() (rather than a
+	// plain `static Futex`) keeps the init timing deterministic across normal,
+	// LD_PRELOAD, and freestanding-stub builds; the stub has no .init_array to
+	// run ReaderWriterLock's ctor.
+	static char       g_debugLogBuf[LogBufSize];
 
 	void GetPrefixExtra(StringBufferBase& out)
 	{
@@ -133,48 +138,40 @@ namespace uba
 
 		out.Appendf(TC("[%5llu.%03llu]"), s, ms);
 		#endif
-		
+
 		//out.Appendf(TC("[%i]"), getpid());
 		//out.Appendf(TC("[%7u]"), GetCurrentThreadId());
 	}
-	void FlushDebug()
-	{
-		WriteDebug(t_b, t_b_size);
-		t_b_size = 0;
-		t_b[0] = 0;
-	}
+
 	void WriteDebugLogWithPrefix(const char* prefix, LogScope& scope, const tchar* command, const tchar* format, ...)
 	{
-		if (!HasGlibcTls())
-			return;
-
 		#if PLATFORM_MAC
 		static locale_t safeLocale = newlocale(LC_NUMERIC_MASK, "C", duplocale(LC_GLOBAL_LOCALE));
 		locale_t oldLocale = uselocale(safeLocale);
 		#endif
 
-		t_a.Clear().Append(command).Append(' ');
+		StringBuffer<LogBufSize> line;
+		line.Append(command).Append(' ');
 		if (*format)
 		{
 			va_list arg;
 			va_start(arg, format);
-			t_a.Append(format, arg);
+			line.Append(format, arg);
 			va_end(arg);
 		}
-		t_a.Append(TCV("\n"));
+		line.Append(TCV("\n"));
 
-		u32 size__ = t_b_size;
 		StringBuffer<128> extra;
 		GetPrefixExtra(extra);
 
+		SCOPED_FUTEX(g_debugLogMutex, lock);
 		#if PLATFORM_WINDOWS
-		u32 res__ = sprintf_s(t_b + size__, LogBufSize - size__, "%s %S   %s%S", prefix, extra.data, g_emptyStringEnd - t_logScopeCount * 2, t_a.data);
+		int res__ = sprintf_s(g_debugLogBuf, LogBufSize, "%s %S   %S", prefix, extra.data, line.data);
 		#else
-		u32 res__ = snprintf(t_b + size__, LogBufSize - size__, "%s %s   %s%s", prefix, extra.data, g_emptyStringEnd - t_logScopeCount * 2, t_a.data);
+		int res__ = snprintf(g_debugLogBuf, LogBufSize, "%s %s   %s", prefix, extra.data, line.data);
 		#endif
-		if (res__ != -1)
-			t_b_size += res__;
-		scope.Flush();
+		if (res__ > 0)
+			WriteDebug(g_debugLogBuf, (u32)res__);
 
 		#if PLATFORM_MAC
 		uselocale(oldLocale);
@@ -183,60 +180,154 @@ namespace uba
 
 	void WriteDebugLog(const tchar* format, ...)
 	{
-		if (!HasGlibcTls())
-			return;
-
-		t_a.Clear();
+		StringBuffer<LogBufSize> line;
 		if (*format)
 		{
 			va_list arg;
 			va_start(arg, format);
-			t_a.Append(format, arg);
+			line.Append(format, arg);
 			va_end(arg);
 		}
-		t_a.Append(TCV("\n"));
+		line.Append(TCV("\n"));
 
+		SCOPED_FUTEX(g_debugLogMutex, lock);
 		#if PLATFORM_WINDOWS
-		if (t_b_size)
-			FlushDebug();
-		t_b_size = sprintf_s(t_b, LogBufSize, "%S", t_a.data);
-		FlushDebug();
+		int res__ = sprintf_s(g_debugLogBuf, LogBufSize, "%S", line.data);
+		if (res__ > 0)
+			WriteDebug(g_debugLogBuf, (u32)res__);
 		#else
-		WriteDebug(t_a.data, t_a.count);
+		WriteDebug(line.data, line.count);
 		#endif
 	}
-	LogScope::LogScope()
-	{
-		if (!HasGlibcTls())
-			return;
-		if (++t_logScopeCount > 1)
-			return;
-		//g_logScopeLock.Enter(); // Deadlocks in a few places
-	}
-	LogScope::~LogScope()
-	{
-		if (!HasGlibcTls())
-			return;
-		if (--t_logScopeCount)
-			return;
-		if (t_b_size)
-			Flush();
-		//g_logScopeLock.Leave();
-	}
-	void LogScope::Flush()
-	{
-		FlushDebug();
-	}
+
+	// LogScope used to group multi-line output per thread.  With the global
+	// buffer we no longer need reentrant counting or a deferred flush — each
+	// WriteDebugLog* call writes its line immediately under the mutex.  Kept
+	// as empty stubs so existing call sites compile unchanged.
+	LogScope::LogScope() {}
+	LogScope::~LogScope() {}
+	void LogScope::Flush() {}
 #endif
 
 #if UBA_DEBUG_VALIDATE
 	bool g_validateFileAccess = false;
 #endif
 
-	thread_local u32 t_disallowDetour = 0; // Set this to 1 to disallow all detouring of I/O interaction
-	SuppressDetourScope::SuppressDetourScope() { ++t_disallowDetour; }
-	SuppressDetourScope::~SuppressDetourScope() { --t_disallowDetour; }
+	// ─────────────────────────────────────────────────────────────────────────
+	// TLS-free per-thread disallow-detour depth.
+	//
+	// Previously `thread_local u32 t_disallowDetour`.  Removed because goroutine
+	// OS threads created by Go's newosproc() via raw clone() lack a glibc TCB
+	// (the FS segment base points at Go's M struct instead of a thread-control
+	// block), so any access through __tls_get_addr crashes.  The replacement
+	// keeps a fixed-size open-addressed array keyed by the current OS thread id,
+	// obtained via GetCurrentThreadId (Windows) or a raw SYS_gettid / mach call
+	// (Posix) — neither touches TLS.
+	//
+	// Slot count is generous enough to cover the real concurrent-thread count of
+	// the detoured tools we see in practice (cl/clang/lld/msbuild hit single
+	// digits; esbuild/go builds ~GOMAXPROCS).  If ever exceeded we silently drop
+	// the increment — that just means we fail to suppress a reentrant detour on
+	// the overflowing thread, which is a latent deadlock risk, so sizing is
+	// meant to be comfortably above any plausible workload.
+	// ─────────────────────────────────────────────────────────────────────────
 
+	static constexpr u32 kDisallowSlots = 256;
+
+	struct DisallowSlot
+	{
+		std::atomic<u64> tid;   // 0 = empty
+		std::atomic<u32> depth;
+	};
+	static DisallowSlot g_disallowSlots[kDisallowSlots];
+
+	static inline u64 GetOsThreadIdNoTls()
+	{
+		#if PLATFORM_WINDOWS
+			return (u64)::GetCurrentThreadId();
+		#elif PLATFORM_LINUX
+			// Raw SYS_gettid — no glibc wrapper, no errno, no TLS.
+			long tid;
+			register long rax asm("rax") = 186; // SYS_gettid
+			asm volatile("syscall" : "+a"(rax) : : "rcx", "r11", "memory");
+			tid = rax;
+			return (u64)tid;
+		#elif PLATFORM_MAC
+			// pthread_self reads a register; pthread_mach_thread_np does not touch TLS.
+			return (u64)pthread_mach_thread_np(pthread_self());
+		#else
+			return 0;
+		#endif
+	}
+
+	// Locate the slot for `tid`.  For increment we grab an empty slot (CAS) if
+	// none matches.  For decrement we must find an existing match (or ignore).
+	static DisallowSlot* FindOrAcquireSlot(u64 tid, bool allowAcquire)
+	{
+		// Splitmix-style mix to spread poorly-distributed tid values.
+		u64 h = tid * 0x9E3779B97F4A7C15ULL;
+		h ^= h >> 33;
+		u32 start = (u32)(h & (kDisallowSlots - 1));
+		for (u32 i = 0; i < kDisallowSlots; ++i)
+		{
+			u32 idx = (start + i) & (kDisallowSlots - 1);
+			DisallowSlot& s = g_disallowSlots[idx];
+			u64 cur = s.tid.load(std::memory_order_acquire);
+			if (cur == tid)
+				return &s;
+			if (cur == 0 && allowAcquire)
+			{
+				u64 expected = 0;
+				if (s.tid.compare_exchange_strong(expected, tid, std::memory_order_acq_rel, std::memory_order_acquire))
+					return &s;
+				if (expected == tid)
+					return &s;
+			}
+		}
+		return nullptr; // overflow — silently drop
+	}
+
+	u32 DisallowDetourDepth()
+	{
+		u64 tid = GetOsThreadIdNoTls();
+		if (DisallowSlot* s = FindOrAcquireSlot(tid, /*allowAcquire*/ false))
+			return s->depth.load(std::memory_order_acquire);
+		return 0;
+	}
+
+	void DisallowDetourIncrement()
+	{
+		u64 tid = GetOsThreadIdNoTls();
+		if (DisallowSlot* s = FindOrAcquireSlot(tid, /*allowAcquire*/ true))
+			s->depth.fetch_add(1, std::memory_order_acq_rel);
+	}
+
+	void DisallowDetourDecrement()
+	{
+		u64 tid = GetOsThreadIdNoTls();
+		if (DisallowSlot* s = FindOrAcquireSlot(tid, /*allowAcquire*/ false))
+		{
+			// Release the slot when depth hits zero so the array does not
+			// accumulate dead threads (notable when the process churns many
+			// short-lived OS threads, e.g. Go's goroutine workers).
+			u32 prev = s->depth.fetch_sub(1, std::memory_order_acq_rel);
+			if (prev == 1)
+				s->tid.store(0, std::memory_order_release);
+		}
+	}
+
+	SuppressDetourScope::SuppressDetourScope()  { DisallowDetourIncrement(); }
+	SuppressDetourScope::~SuppressDetourScope() { DisallowDetourDecrement(); }
+
+#if !UBA_STUB_BUILD
+	// Everything below — TrackInput(), FixPath(), VFS/virtualisation, LogHeader,
+	// Rpc_WriteLog/Rpc_ResolveCallstack, Shared_WriteConsole/Shared_GetFileAttributes,
+	// TakeLockForRpc — is either on a dead path for the stub or drags symbols the
+	// freestanding build cannot resolve (Sleep, vsnprintf, operator new, FixPath2,
+	// CouldBeCompressedFile, Rpc_GetEntryInformation, g_systemTemp/g_virtualWorkingDir
+	// StringBuffer storage, etc.). The stub's only remaining dependency on this file
+	// is InitSharedVariables() + DisallowDetour* + the FatalError stub already
+	// provided in UbaStaticStubCore.cpp.
 	void InitTrackInput()
 	{
 		g_trackInputsMem = (u8*)g_memoryBlock.Allocate(TrackInputsMemCapacity, 1, TC("TrackInputs"));
@@ -406,7 +497,6 @@ namespace uba
 		#if UBA_DEBUG_LOG_ENABLED
 		if (g_debugFile == InvalidFileHandle)
 			return;
-		FlushDebug();
 		WriteDebugLog(TC("ProcessId: %u"), g_processId);
 		WriteDebug("CmdLine: ", 9);
 
@@ -443,7 +533,6 @@ namespace uba
 			WriteDebugLog(TC("ProcessReuseIndex: %u"), reuseCounter);
 		++reuseCounter;
 		WriteDebugLog(TC(""));
-		FlushDebug();
 		#endif
 	}
 
@@ -500,9 +589,6 @@ namespace uba
 
 		if (!TakeLockForRpc())
 		{
-			#if UBA_DEBUG_LOG_ENABLED
-			FlushDebug();
-			#endif
 			return;
 		}
 		RPC_MESSAGE_NO_LOCK(Log, log)
@@ -706,4 +792,5 @@ namespace uba
 #endif
 		return fileName.data;
 	}
+#endif // !UBA_STUB_BUILD
 }

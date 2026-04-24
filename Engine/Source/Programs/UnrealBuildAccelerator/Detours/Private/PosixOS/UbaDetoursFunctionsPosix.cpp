@@ -224,6 +224,9 @@ using namespace uba;
 			__attribute__ ((section ("__DATA,__interpose"))) = { (const void*)(unsigned long)&_replacement, (const void*)(unsigned long)&_replacee };
 	#endif // DYLD_INTERPOSE
 #else
+	// Linux LD_PRELOAD path: UBA_WRAPPER(func) is `func` itself. Our exported
+	// symbol shadows libc's, and True_<func> is populated via dlsym(RTLD_NEXT)
+	// in PreInit().
 	#define UBA_WRAPPER(func) func
 	#define TRUE_WRAPPER(func) True_##func
 
@@ -290,10 +293,10 @@ namespace uba
 	}
 
 #if PLATFORM_LINUX
-	// IsGoThreadSuppressed() is checked first (before t_disallowDetour) to prevent
-	// __tls_get_addr from being called on goroutine threads that lack a DTV for our DSO.
+	// t_disallowDetour is now a TLS-free expression (expands to DisallowDetourDepth()),
+	// so it is safe to call on goroutine OS threads that lack a glibc TCB.
 	#define UBA_INIT_DETOUR(func, ...) \
-		if (!g_isDetouring || IsGoThreadSuppressed() || t_disallowDetour) \
+		if (!g_isDetouring || t_disallowDetour) \
 		{ \
 			InitDetour(True_##func, #func); \
 			return TRUE_WRAPPER(func)(__VA_ARGS__); \
@@ -1773,7 +1776,7 @@ UBA_EXPORT ssize_t UBA_WRAPPER(readlink)(const char* pathname, char* buf, size_t
 	return res;
 }
 
-ssize_t UBA_WRAPPER(readlinkat)(int dirfd, const char* pathname, char* buf, size_t bufsiz)
+UBA_EXPORT ssize_t UBA_WRAPPER(readlinkat)(int dirfd, const char* pathname, char* buf, size_t bufsiz)
 {
 	UBA_INIT_DETOUR(readlinkat, dirfd, pathname, buf, bufsiz);
 	DEBUG_LOG_TRUE("readlinkat","(%s)", pathname);
@@ -1952,7 +1955,7 @@ UBA_EXPORT int UBA_WRAPPER(fstat64)(int fd, struct stat64* buf)
 	UBA_INIT_DETOUR(fstat64, fd, buf);
 	return Shared_fstat("fstat64", fd, (struct stat*)buf, [](int fd, struct stat* buf) { return TRUE_WRAPPER(fstat64)(fd, (struct stat64*)buf); });
 }
-UBA_EXPORT int __fxstat64(int ver, int fd, struct stat64* attr)
+UBA_EXPORT int UBA_WRAPPER(__fxstat64)(int ver, int fd, struct stat64* attr)
 {
 	UBA_INIT_DETOUR(__fxstat64, ver, fd, attr);
 	UBA_ASSERT(ver == _STAT_VER);
@@ -2271,12 +2274,6 @@ int Shared_scandir(const char* func, const char* dirp, Dirent*** namelist, int (
 
 #if PLATFORM_LINUX
 
-UBA_EXPORT int UBA_WRAPPER(scandir64)(const char* dirp, dirent64*** namelist, int (*filter)(const dirent64*), int (*compar)(const dirent64**, const dirent64**))
-{
-	UBA_INIT_DETOUR(scandir64, dirp, namelist, filter, compar);
-	return Shared_scandir("scandir64", dirp, namelist, filter, compar, [](DIR* d) { return UBA_WRAPPER(readdir64)(d); });
-}
-
 UBA_EXPORT dirent64* UBA_WRAPPER(readdir64)(DIR* dirp)
 {
 	UBA_INIT_DETOUR(readdir64, dirp);
@@ -2285,6 +2282,12 @@ UBA_EXPORT dirent64* UBA_WRAPPER(readdir64)(DIR* dirp)
 	auto res = TRUE_WRAPPER(readdir64)(dirp);
 	DEBUG_LOG_TRUE("readdir64", "(%p) -> %p", dirp, res);
 	return res;
+}
+
+UBA_EXPORT int UBA_WRAPPER(scandir64)(const char* dirp, dirent64*** namelist, int (*filter)(const dirent64*), int (*compar)(const dirent64**, const dirent64**))
+{
+	UBA_INIT_DETOUR(scandir64, dirp, namelist, filter, compar);
+	return Shared_scandir("scandir64", dirp, namelist, filter, compar, [](DIR* d) { return UBA_WRAPPER(readdir64)(d); });
 }
 
 // Kernel's struct linux_dirent64 layout (matches man getdents64).
@@ -2536,7 +2539,7 @@ UBA_EXPORT int UBA_WRAPPER(stat64)(const char* file, struct stat64* attr)
 	return Shared_stat("stat64", file, (struct stat*)attr, [](const char* file, struct stat* attr) { return TRUE_WRAPPER(stat64)(file, (struct stat64*)attr); });
 }
 
-UBA_EXPORT int __xstat64(int ver, const char* file, struct stat64* attr)
+UBA_EXPORT int UBA_WRAPPER(__xstat64)(int ver, const char* file, struct stat64* attr)
 {
 	UBA_INIT_DETOUR(__xstat64, ver, file, attr);
 	UBA_ASSERT(ver == _STAT_VER);
@@ -4059,7 +4062,7 @@ UBA_EXPORT int UBA_WRAPPER(system)(const char* command)
 
 #if PLATFORM_LINUX
 
-UBA_EXPORT int openat64(int dirfd, const char* pathname, int flags, ...)
+UBA_EXPORT int UBA_WRAPPER(openat64)(int dirfd, const char* pathname, int flags, ...)
 {
 	va_list args;
 	va_start(args, flags);
@@ -4144,11 +4147,11 @@ namespace uba
 		g_systemTemp.Append(tmpdir);
 
 		#if PLATFORM_LINUX
-		#define DETOURED_FUNCTION(func) \
-		if (!(TRUE_WRAPPER(func) = (Symbol_##func*)dlsym(RTLD_NEXT, #func))) \
-			;//printf("dlsym failed on %s: %s\n", #func, dlerror());
-		DETOURED_FUNCTIONS
-		#undef DETOURED_FUNCTION
+			#define DETOURED_FUNCTION(func) \
+			if (!(TRUE_WRAPPER(func) = (Symbol_##func*)dlsym(RTLD_NEXT, #func))) \
+				;//printf("dlsym failed on %s: %s\n", #func, dlerror());
+			DETOURED_FUNCTIONS
+			#undef DETOURED_FUNCTION
 		#endif
 
 		#if UBA_DEBUG_LOG_ENABLED
@@ -4202,7 +4205,7 @@ namespace uba
 	{
 		if (!GoHandlesPath(dirfd, path))
 			return false;
-		GoSuppressDetourScope s;
+		SuppressDetourScope s;
 		int capturedErr = 0;
 		*result = Shared_open("openat(go)", path, flags, mode,
 			[&capturedErr](const char* realFile, int flg, int mod) -> int {
@@ -4218,7 +4221,7 @@ namespace uba
 	{
 		if (!GoHandlesPath(dirfd, path))
 			return false;
-		GoSuppressDetourScope s;
+		SuppressDetourScope s;
 		// Use a raw syscall in the lambda to avoid glibc writing to errno TLS.
 		// On goroutine OS threads the FS segment points at Go's M struct, not a glibc TCB,
 		// so __errno_location() returns a wrong address — writing errno would corrupt the runtime.
@@ -4238,7 +4241,7 @@ namespace uba
 	{
 		if (!GoHandlesPath(dirfd, path))
 			return false;
-		GoSuppressDetourScope s;
+		SuppressDetourScope s;
 		// Shared_statx currently requires dirfd == AT_FDCWD; pass AT_FDCWD so that
 		// Shared_statx's FixPath resolves relative paths against g_virtualWorkingDir.
 		*result = Shared_statx("statx(go)", AT_FDCWD, path, flags, mask, statxbuf);
@@ -4253,7 +4256,7 @@ namespace uba
 			return false; // directory removal — not a tracked file operation
 		if (!GoHandlesPath(dirfd, path))
 			return false;
-		GoSuppressDetourScope s;
+		SuppressDetourScope s;
 		*result = Shared_DeleteFile("unlinkat(go)", path);
 		*errOut = (*result < 0) ? errno : 0;
 		return true;
@@ -4270,7 +4273,7 @@ namespace uba
 			if (g_fileHandles.find(fd) == g_fileHandles.end())
 				return false;
 		}
-		GoSuppressDetourScope s;
+		SuppressDetourScope s;
 		*result = Shared_close("close(go)", fd, [fd]() {
 			RawSyscallResult r = RawSyscallDirect(SYS_close, fd, 0, 0);
 			if (r.r1 < 0 && r.r1 >= -4095) { errno = (int)(-r.r1); return -1; }
@@ -4285,7 +4288,7 @@ namespace uba
 		// Only intercept fds UBA knows about AND that hold a DirInfo (i.e. came from
 		// Shared_open's $d placeholder branch).  Regular file fds and untracked fds
 		// pass through to the kernel's getdents64 — which returns ENOTDIR for files.
-		GoSuppressDetourScope s;
+		SuppressDetourScope s;
 		int capturedErr = 0;
 		long r = ::Shared_getdents64("getdents64(go)", fd, buf, count, &capturedErr);
 		if (r < 0 && capturedErr == 0)

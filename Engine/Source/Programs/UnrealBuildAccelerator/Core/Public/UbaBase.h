@@ -2,6 +2,20 @@
 
 #pragma once
 
+// UBA_STUB_BUILD: set to 1 when compiling the freestanding static-detour
+// stub under Engine/Source/Programs/UnrealBuildAccelerator/DetoursStatic.
+// In that mode UBA's Core headers skip libc / libstdc++ dependencies. All
+// normal builds leave it at 0.
+#ifndef UBA_STUB_BUILD
+#define UBA_STUB_BUILD 0
+#endif
+
+#if UBA_STUB_BUILD
+// Freestanding — pull size_t/ptrdiff_t/nullptr_t into the global namespace so
+// shared UBA headers can use them before UbaPlatform.h is reached.
+#include <stddef.h>
+#endif
+
 namespace uba
 {
 	using u8 = unsigned char;

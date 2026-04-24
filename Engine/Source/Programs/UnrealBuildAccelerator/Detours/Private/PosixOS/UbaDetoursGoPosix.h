@@ -14,18 +14,6 @@ namespace uba
 	void PatchGoSyscalls();
 	void PatchGoExit();
 
-	// TID-based suppression for goroutine threads — safe on any OS thread (no TLS).
-	// Use GoSuppressDetourScope instead of SuppressDetourScope in GoHandle* functions:
-	// goroutine threads created via clone() have no DTV for dynamically-loaded DSOs,
-	// so __tls_get_addr (used by thread_local t_disallowDetour) would SIGSEGV.
-	bool IsGoThreadSuppressed();
-	struct GoSuppressDetourScope
-	{
-		GoSuppressDetourScope();
-		~GoSuppressDetourScope();
-	};
-
-
 	// Raw Linux syscall with no glibc involvement (no errno TLS, no wrappers).
 	// Safe to call from any thread, including goroutine OS threads that lack a
 	// proper glibc TCB (the original motivation for this helper).
@@ -56,7 +44,5 @@ namespace uba
 	bool GoHandleClose(int fd, long* result, int* errOut);
 	bool GoHandleGetdents64(int fd, void* buf, unsigned int count, long* result, int* errOut);
 
-#else
-	inline bool IsGoThreadSuppressed() { return false; }
 #endif
 }
