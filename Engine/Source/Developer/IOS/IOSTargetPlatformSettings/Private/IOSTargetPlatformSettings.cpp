@@ -175,13 +175,6 @@ void FIOSTargetPlatformSettings::GetAllPossibleShaderFormats( TArray<FName>& Out
 		if (SupportsMetal())
 		{
 			OutFormats.AddUnique(NAME_SF_METAL_ES3_1_IOS);
-
-			bool bEnableSimulatorSupport = false;
-			GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bEnableSimulatorSupport"), bEnableSimulatorSupport, GEngineIni);
-			if (bEnableSimulatorSupport)
-			{
-				OutFormats.AddUnique(NAME_SF_METAL_SIM);
-			}
 		}
 
 		if (SupportsMetalMRT())
