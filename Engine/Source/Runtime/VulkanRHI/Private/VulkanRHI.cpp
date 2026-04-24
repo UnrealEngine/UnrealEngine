@@ -916,25 +916,27 @@ void FVulkanDynamicRHI::InitInstance()
 			GRHIGlobals.RayTracing.SupportsLooseParamsInShaderRecord = true;
 		}
 
-		// Use this compatibility mode avoid known issues at launch time with latest drivers at the time of release 5.5. 
+		// Use this compatibility mode avoid known issues at launch time with latest drivers at the time of release 5.8.
 		// This will disable ray tracing with proprietary driver and older MESA versions
 		const bool bUseAMDCompatibilityMode = GVulkanAMDCompatibilityMode && (Device->GetVendorId() == EGpuVendorId::Amd);
 		if (GVulkanAMDCompatibilityMode)
 		{
-			// :todo-jn: to be removed when the official minimum RADV version is set to 24.3.2 in BaseHardware.ini
+			// Some crashes were found in rt pipeline creation in version 25.X.X and some
+			// distros max out at versions prior to 26.X.X, let them use the engine without ray tracing.
 			if (Device->GetOptionalExtensionProperties().PhysicalDeviceDriverProperties.driverID == VK_DRIVER_ID_MESA_RADV)
 			{
-				if (Props.driverVersion < VK_MAKE_VERSION(24, 3, 2))
+				if (Props.driverVersion < VK_MAKE_VERSION(26, 0, 0))
 				{
 					GRHISupportsRayTracing = false;
 					GRHISupportsRayTracingShaders = false;
 					GRHISupportsInlineRayTracing = false;
-					UE_LOGF(LogVulkanRHI, Warning, "Using MESA RADV version prior to 24.3.2, ray tracing disabled.");
+					UE_LOGF(LogVulkanRHI, Warning, "Using MESA RADV version prior to 26.X.X, ray tracing disabled.");
 				}
 			}
 			else if ((Device->GetOptionalExtensionProperties().PhysicalDeviceDriverProperties.driverID == VK_DRIVER_ID_AMD_PROPRIETARY) ||
 					(Device->GetOptionalExtensionProperties().PhysicalDeviceDriverProperties.driverID == VK_DRIVER_ID_AMD_OPEN_SOURCE))
 			{
+				// Some GPUs have issues with inline rt, others have issues with rt shaders, disable until we can properly map it.
 				GRHISupportsRayTracing = false;
 				GRHISupportsRayTracingShaders = false;
 				GRHISupportsInlineRayTracing = false;
