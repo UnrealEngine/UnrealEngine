@@ -192,6 +192,12 @@ public:
 	 */
 	UE_API virtual bool OverwriteExistingTrackData() const;
 
+	/**
+	 * Called by UTakeRecorderSources right before a Source is removed from its internal map.
+	 * Allows for any cleanup or logic the Source needs to do when being removed.
+	 */
+	virtual void PreRemove() {}
+
 public:
 
 	/**
