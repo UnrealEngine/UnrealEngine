@@ -11,7 +11,7 @@ INSIGHTS_IMPLEMENT_RTTI(FTaskNode)
 
 const FText FTaskNode::GetDisplayName() const
 {
-	return FText::Format(LOCTEXT("TaskNodeNameFmt", "task_{0}"), FText::AsNumber(GetRowIndex()));
+	return FText::FromString(FString::Printf(TEXT("task_%d"), GetRowIndex()));
 }
 
 } // namespace UE::Insights::TaskGraphProfiler

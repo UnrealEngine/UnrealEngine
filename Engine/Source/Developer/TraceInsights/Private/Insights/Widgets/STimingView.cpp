@@ -135,9 +135,6 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-const TCHAR* GetFileActivityTypeName(TraceServices::EFileActivityType Type);
-uint32 GetFileActivityTypeColor(TraceServices::EFileActivityType Type);
-
 namespace UE::Insights::Timing
 {
 	const FName TimingViewExtenderFeatureName(TEXT("TimingViewExtender"));
@@ -800,7 +797,7 @@ void STimingView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 			const double ViewportDuration = Viewport.GetEndTime() - Viewport.GetStartTime(); // width of the viewport in [seconds]
 			const double AutoScrollViewportOffsetTime = ViewportDuration * AutoScrollViewportOffsetPercent;
 
-			// By default, align the current session time with the offseted right side of the viewport.
+			// By default, align the current session time with the right side of the viewport + offset.
 			double MinStartTime = Viewport.GetMaxValidTime() - ViewportDuration + AutoScrollViewportOffsetTime;
 
 			if (AutoScrollFrameAlignment >= 0)
@@ -4535,10 +4532,10 @@ TSharedRef<SWidget> STimingView::MakeCompactAutoScrollOptionsMenu()
 			.ToolTip(LOCTEXT("AutoScrollNoFrameAlignment_Tooltip", "Disables the frame alignment (when auto-scrolling)."))
 			+ SSegmentedControl<int32>::Slot((int32)TraceFrameType_Game)
 			.Text(LOCTEXT("Game", "Game"))
-			.ToolTip(LOCTEXT("AutoScrollNoFrameAlignment_Tooltip", "Disables the frame alignment (when auto-scrolling)."))
+			.ToolTip(LOCTEXT("AutoScrollAlignWithGameFrames_Tooltip", "Aligns the viewport's center position with the start time of a Game frame (when auto-scrolling)."))
 			+ SSegmentedControl<int32>::Slot((int32)TraceFrameType_Rendering)
 			.Text(LOCTEXT("Rendering", "Rendering"))
-			.ToolTip(LOCTEXT("AutoScrollAlignWithGameFrames_Tooltip", "Aligns the viewport's center position with the start time of a Game frame (when auto-scrolling)."))
+			.ToolTip(LOCTEXT("AutoScrollAlignWithRenderingFrames_Tooltip", "Aligns the viewport's center position with the start time of a Rendering frame (when auto-scrolling)."))
 		);
 
 		CreateCompactMenuLine(MenuBuilder,
