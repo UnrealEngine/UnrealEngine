@@ -4,6 +4,7 @@
 #include "Engine/EngineTypes.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Math/Matrix.h"
+#include "Data/PCGTextureData.h"
 #include "PVImportTexture2DParams.generated.h"
 
 class UTexture2D;
@@ -79,13 +80,13 @@ struct FPVImportTexture2DParams
 		meta = (ClampMin = 0, ClampMax = 1, UIMin = 0, UIMax = 1, EditCondition = "Texture2DAsset != nullptr", EditConditionHides))
 	float WhiteLevel = 0.01;
 
-	UPROPERTY(EditAnywhere, Category = "Image Trace", 
+	UPROPERTY(EditAnywhere, Category = "Texture",
 		meta = (ClampMin = 0, UIMin = 0, EditCondition = "Texture2DAsset != nullptr", EditConditionHides))
-	int32 SampleWidth = 512;
+	EPCGTextureColorChannel ColorChannel = EPCGTextureColorChannel::Red;
 
 	UPROPERTY(EditAnywhere, Category = "Image Trace", 
 		meta = (ClampMin = 0, UIMin = 0, EditCondition = "Texture2DAsset != nullptr", EditConditionHides))
-	int32 SampleHeight = 512;
+	int32 SampleResolution = 1024;
 
     // Any plants with a bounds area lower than this value will be ignored.
     // Value is normalized meaning a value of 0.1 will filter out any plants whose bounds cover less than 10% of the image.
