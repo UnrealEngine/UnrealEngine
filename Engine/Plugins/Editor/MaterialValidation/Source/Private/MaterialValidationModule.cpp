@@ -4,7 +4,12 @@
 
 #include "Editor.h"
 #include "EditorValidatorSubsystem.h"
+#include "Materials/MaterialInstanceConstant.h"
+#include "MaterialValidationAssetData.h"
 #include "MaterialValidationConfig.h"
+#include "MaterialValidationLibrary.h"
+#include "MaterialValidationLibraryTypes.h"
+#include "MaterialValidationSimilarityBrowser.h"
 #include "MaterialValidators.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -86,6 +91,42 @@ void FMaterialValidationModule::ShutdownModule()
 
 	FEditorDelegates::OnEditorInitialized.RemoveAll(this);
 	FEditorDelegates::OnEditorPreExit.RemoveAll(this);
+}
+
+TSharedPtr<SWindow> FMaterialValidationModule::OpenSimilarityBrowser(UMaterialInterface& MaterialInterface)
+{
+	UMaterial* BaseMaterial = MaterialInterface.GetMaterial();
+	if (!BaseMaterial)
+	{
+		UE_LOGF(LogMaterialValidation, Error, "Unable to get Material from %ls", *MaterialInterface.GetName());
+		return TSharedPtr<SWindow>();
+	}
+
+	// Resolve the owning group -- needed by the browser to populate the hierarchy list.
+	UMaterialValidationGroup* TargetGroup = nullptr;
+	{
+		TArray<UMaterialValidationGroup*> AllGroups;
+		UMaterialValidationLibrary::GetAllGroups(AllGroups, /*bSyncLoad=*/true);
+
+		for (UMaterialValidationGroup* Group : AllGroups)
+		{
+			bool bInGroupPath = false, bInGroup = false;
+			UMaterialValidationLibrary::IsMaterialInGroup(Group, BaseMaterial, bInGroupPath, bInGroup);
+			if (bInGroup)
+			{
+				TargetGroup = Group;
+				break;
+			}
+		}
+	}
+
+	if (!TargetGroup)
+	{
+		UE_LOGF(LogMaterialValidation, Error, "Unable to find a validation group for material %ls", *MaterialInterface.GetName());
+		return TSharedPtr<SWindow>();
+	}
+
+	return SMaterialInstanceSimilarityBrowser::CreateWindow(TargetGroup, FSoftObjectPath(BaseMaterial), Cast<UMaterialInstanceConstant>(&MaterialInterface));
 }
 
 IMPLEMENT_MODULE(FMaterialValidationModule, MaterialValidation)
