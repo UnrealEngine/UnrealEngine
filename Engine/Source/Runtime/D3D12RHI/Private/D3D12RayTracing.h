@@ -254,6 +254,9 @@ public:
 	void ReleaseBuffer();
 
 	using FRHIRayTracingAccelerationStructure::SizeInfo;
+	using FRHIRayTracingScene::ReferencedGeometries;
+	using FRHIRayTracingScene::ReferencedBuffers;
+	using FRHIRayTracingScene::SetReferencedResources;
 
 	uint32 NumInstances = 0;
 
@@ -261,10 +264,6 @@ public:
 	uint32 BufferOffset = 0;
 
 	const FRayTracingSceneInitializer Initializer;
-
-	// Unique list of geometries referenced by all instances in this scene.
-	// Any referenced geometry is kept alive while the scene is alive.
-	TArray<TRefCountPtr<FRHIRayTracingGeometry>> ReferencedGeometries;
 
 	// Scene keeps track of child acceleration structure buffers to ensure
 	// they are resident when any ray tracing work is dispatched.

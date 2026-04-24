@@ -241,14 +241,13 @@ public:
 	}
 
 	using FRHIRayTracingAccelerationStructure::SizeInfo;
+	using FRHIRayTracingScene::ReferencedGeometries;
+	using FRHIRayTracingScene::ReferencedBuffers;
+	using FRHIRayTracingScene::SetReferencedResources;
 
 	FVulkanDevice& Device;
 
 	const FRayTracingSceneInitializer Initializer;
-
-	// Unique list of geometries referenced by all instances in this scene.
-	// Any referenced geometry is kept alive while the scene is alive.
-	TArray<TRefCountPtr<FRHIRayTracingGeometry>> ReferencedGeometries;
 
 	// Native TLAS handles are owned by SRV objects in Vulkan RHI.
 	// D3D12 and other RHIs allow creating TLAS SRVs from any GPU address at any point

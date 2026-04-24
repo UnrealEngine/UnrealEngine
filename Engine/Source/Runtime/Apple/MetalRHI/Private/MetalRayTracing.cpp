@@ -2542,13 +2542,8 @@ void FMetalRHICommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRa
 		FMetalRHIBuffer* const InstanceBuffer = ResourceCast(SceneBuildParams.InstanceBuffer);
 		FMetalRHIBuffer* const HitGroupContributionsBuffer = ResourceCast(SceneBuildParams.HitGroupContributionsBuffer); 
 		
-		Scene->ReferencedGeometries.Reserve(SceneBuildParams.ReferencedGeometries.Num());
+		Scene->SetReferencedResources(SceneBuildParams.ReferencedGeometries, SceneBuildParams.ReferencedBuffers);
 
-		for (FRHIRayTracingGeometry* ReferencedGeometry : SceneBuildParams.ReferencedGeometries)
-		{
-			Scene->ReferencedGeometries.Add(ReferencedGeometry);
-		}
-		
 		Scene->BuildAccelerationStructure(
 			*this,
 			ScratchBuffer, SceneBuildParams.ScratchBufferOffset,

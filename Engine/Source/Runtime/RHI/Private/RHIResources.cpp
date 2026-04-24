@@ -525,6 +525,23 @@ namespace UE::RHI::UniformBufferContentMap
 }
 #endif
 
+void FRHIRayTracingScene::SetReferencedResources(TConstArrayView<FRHIRayTracingGeometry*> InReferencedGeometries, TConstArrayView<FRHIBuffer*> InReferencedBuffers)
+{
+	ReferencedGeometries.Empty(InReferencedGeometries.Num());
+
+	for (FRHIRayTracingGeometry* ReferencedGeometry : InReferencedGeometries)
+	{
+		ReferencedGeometries.Add(ReferencedGeometry);
+	}
+
+	ReferencedBuffers.Empty(InReferencedBuffers.Num());
+
+	for (FRHIBuffer* ReferencedBuffer : InReferencedBuffers)
+	{
+		ReferencedBuffers.Add(ReferencedBuffer);
+	}
+}
+
 uint32 FRayTracingPipelineStateInitializer::GetMaxLocalBindingDataSize() const
 {
 	uint32 MaxLocalBindingDataSize = 0;
