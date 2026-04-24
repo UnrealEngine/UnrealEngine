@@ -156,7 +156,7 @@ static TArray<UObject*> LoadObjects(FStringView Params)
 	}
 	else
 	{
-		Params.RightChopInline(Index + 6);
+		Params.RightChopInline(Index + 8);
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(LoadAssets);
