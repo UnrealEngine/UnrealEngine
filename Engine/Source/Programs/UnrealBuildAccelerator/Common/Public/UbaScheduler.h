@@ -45,6 +45,7 @@ namespace uba
 		bool deferRemoteCapableProcesses = false; // Set to true to have local session first pick local-only processes
 		bool enableSpeculativeCacheTest = false; // Set to true to allow cache testing of a process before its dependencies have finished downloading. Requires CacheClient support for speculative CAS keys to be correct.
 		bool traceDetails = false; // Show details of scheduler states in visualizer 
+		bool leakMemoryAtShutdown = false;
 		u32 maxRacingPercent = 0u; // If processor weights go below this percent, then we will start filling up with racing processes
 		u8 memTracingLevel = 0;
 		u8 memStartWaitPercent = 85; // When memory usage goes above this percent, no new processes will be spawned until back below
@@ -126,7 +127,7 @@ namespace uba
 		~Scheduler();
 
 		void Start(); // Start scheduler thread. Should be called before server starts listen to connections if using remote help
-		void Stop(bool leakMemory = false); // Will wait on all active processes and then exit.
+		void Stop(); // Will wait on all active processes and then exit.
 		void Cancel(); // Cancel and wait
 		void SetMaxLocalProcessors(u32 maxLocalProcessors); // Set max local processes
 		void SetAllowDisableRemoteExecution(bool allow); // Allow scheduler to tell clients to disconnect early if running out of processes
@@ -289,6 +290,7 @@ namespace uba
 		bool m_writeTrackedInputs = false;
 		bool m_deferRemoteCapableProcesses = false;
 		bool m_enableSpeculativeCacheTest = false;
+		bool m_leakMemoryAtShutdown = false;
 		bool m_traceDetails = false;
 		bool m_cancelled = false;
 		bool m_hadMatchingSystemRequest = false;
