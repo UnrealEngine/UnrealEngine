@@ -17,7 +17,9 @@ enum ERoutes
 	RouteId_Callstack,
 	RouteId_CallstackXORAndRLE,
 	RouteId_CallstackDelta7bit,
-	RouteId_CallstackDeltaVarInt
+	RouteId_CallstackDeltaVarInt,
+	// Internal backward compat -- not a B.C intended for end users
+	RouteId_CallstackZigZagAndVLE
 };
 	
 ////////////////////////////////////////////////////////////////////////////////
@@ -36,6 +38,8 @@ void FCallstacksAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_CallstackXORAndRLE, "Memory", "CallstackSpecXORAndRLE");
 	Builder.RouteEvent(RouteId_CallstackDelta7bit, "Memory", "CallstackSpecDelta7bit");
 	Builder.RouteEvent(RouteId_CallstackDeltaVarInt, "Memory", "CallstackSpecDeltaVarInt");
+	// Internal B.C
+	Builder.RouteEvent(RouteId_CallstackZigZagAndVLE, "Memory", "CallstackSpecZigZagAndVLE");
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -106,6 +110,13 @@ bool FCallstacksAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCo
 		case RouteId_CallstackDeltaVarInt:
 		{
 			CompressionRoute(&FCallstackDeltaVarInt::Uncompress);
+		}
+		break;
+		
+		// Internal B.C
+		case RouteId_CallstackZigZagAndVLE:
+	    {
+			CompressionRoute(&FCallstackDelta7bit::Uncompress);
 		}
 		break;
 	}
