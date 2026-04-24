@@ -131,6 +131,12 @@ void FGeometryCollectionVertexFactory::GetPSOPrecacheVertexFetchElements(EVertex
 		Elements.Add(FVertexElement(StreamIndex, 8, VET_Half4, 5, 0, false));
 		Elements.Add(FVertexElement(StreamIndex, 16, VET_Half4, 6, 0, false));
 		Elements.Add(FVertexElement(StreamIndex++, 24, VET_Half4, 7, 0, false));
+
+		// Light map data
+		if (IsStaticLightingAllowed())
+		{
+			Elements.Add(FVertexElement(UVStreamIndex, 0, VET_Half2, 15, 0, false));
+		}
 	}
 }
 
