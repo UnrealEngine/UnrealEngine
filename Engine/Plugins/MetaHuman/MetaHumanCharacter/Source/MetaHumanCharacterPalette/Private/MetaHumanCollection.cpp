@@ -12,6 +12,7 @@
 #include "MetaHumanUnpackUtilities.h"
 #include "MetaHumanWardrobeItem.h"
 
+#include "ComponentReregisterContext.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/PackageName.h"
 #include "UObject/ObjectSaveContext.h"
@@ -244,6 +245,13 @@ void UMetaHumanCollection::UnpackAssets(const FOnMetaHumanCharacterAssetsUnpacke
 		OnComplete.ExecuteIfBound(EMetaHumanCharacterAssetsUnpackResult::Failed);
 		return;
 	}
+
+	// Unpacking assets causes a lot of calls to LoadPackage to look for existing packages on disk.
+	//
+	// LoadPackage includes a FGlobalComponentReregisterContext, which is an expensive operation, 
+	// so to avoid repeatedly hitting this during unpacking, we do it once here and the inner 
+	// FGlobalComponentReregisterContexts will be no-ops.
+	FGlobalComponentReregisterContext ComponentReregisterContext;
 
 	Pipeline->GetEditorPipeline()->UnpackCollectionAssets(this, BuiltData, UMetaHumanCharacterEditorPipeline::FOnUnpackComplete::CreateWeakLambda(
 		this,
