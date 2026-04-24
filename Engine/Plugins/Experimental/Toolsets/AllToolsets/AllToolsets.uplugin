@@ -7,7 +7,7 @@
 	"Category": "Other",
 	"EditorOnly": true,
 	"IsExperimentalVersion": true,
-	"NoRedist": true,
+	"NoRedist": false,
 	"EnabledByDefault": false,
 	"Plugins": [
 		{
@@ -64,6 +64,10 @@
 		},
 		{
 			"Name": "UMGToolSet",
+			"Enabled": true
+		},
+		{
+			"Name": "SequencerAnimMixerToolset",
 			"Enabled": true
 		},
 		{

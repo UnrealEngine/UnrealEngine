@@ -15,7 +15,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogLogsToolsetTest, Log, All);
 
-BEGIN_DEFINE_SPEC(FLogsToolsetSpec, "AI.ToolsetRegistry.LogToolset",
+BEGIN_DEFINE_SPEC(FLogsToolsetSpec, "AI.Toolsets.LogToolset",
 	ToolsetRegistryTest::Flags)
 
 	bool TestContains(
