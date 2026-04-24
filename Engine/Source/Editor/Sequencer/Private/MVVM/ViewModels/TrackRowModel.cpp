@@ -63,9 +63,13 @@ void FTrackRowModel::Initialize()
 	TSharedPtr<FSequenceModel> SequenceModel = FindAncestorOfType<FSequenceModel>();
 	if (Track && SequenceModel)
 	{
-		TrackEditor = SequenceModel->GetSequencer()->GetTrackEditor(Track);
-		ensure(TrackEditor);
-		SetExpansion(TrackEditor->GetDefaultExpansionState(Track));
+		TSharedPtr<ISequencer> Sequencer = SequenceModel->GetSequencer();
+		if (Sequencer)
+		{
+			TrackEditor = Sequencer->GetTrackEditor(Track);
+			ensure(TrackEditor);
+			SetExpansion(TrackEditor->GetDefaultExpansionState(Track));
+		}
 	}
 }
 
