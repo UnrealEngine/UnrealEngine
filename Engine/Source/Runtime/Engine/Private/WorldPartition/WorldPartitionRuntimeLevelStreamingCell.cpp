@@ -460,7 +460,16 @@ bool UWorldPartitionRuntimeLevelStreamingCell::OnPrepareGeneratorPackageForCook(
 			.SetInstancingContext(FLinkerInstancingContext(false)); // Don't do SoftObjectPath remapping for PersistentLevel actors because references can end up in different cells
 
 		FWorldPartitionLevelHelper::LoadActors(MoveTemp(Params));
-		FlushAsyncLoading(AsyncRequestIDs);
+
+		// Finish all async loading
+		// Note that FlushAsyncLoading will invoke completion callbacks, which may themselves trigger new async loading 
+		// requests (FWorldPartitionLevelHelper::LoadActorsWithPropertyOverridesInternal is a good example).
+		// Loop until no new requests are found in AsyncRequestIDs.
+		while (!AsyncRequestIDs.IsEmpty())
+		{
+			TArray<int32> ToFlush = MoveTemp(AsyncRequestIDs);
+			FlushAsyncLoading(ToFlush);
+		}
 
 		FWorldPartitionLevelHelper::MoveExternalActorsToLevel(Packages, OuterWorld->PersistentLevel, OutModifiedPackages);
 
@@ -609,7 +618,16 @@ bool UWorldPartitionRuntimeLevelStreamingCell::OnPopulateGeneratedPackageForCook
 			.SetInstancingContext(FLinkerInstancingContext(false)); // Don't do SoftObjectPath remapping for PersistentLevel actors because references can end up in different cells
 
 		FWorldPartitionLevelHelper::LoadActors(MoveTemp(Params));
-		FlushAsyncLoading(AsyncRequestIDs);
+
+		// Finish all async loading
+		// Note that FlushAsyncLoading will invoke completion callbacks, which may themselves trigger new async loading 
+		// requests (FWorldPartitionLevelHelper::LoadActorsWithPropertyOverridesInternal is a good example).
+		// Loop until no new requests are found in AsyncRequestIDs.
+		while (!AsyncRequestIDs.IsEmpty())
+		{
+			TArray<int32> ToFlush = MoveTemp(AsyncRequestIDs);
+			FlushAsyncLoading(ToFlush);
+		}
 
 		// Create a level and move these actors in it
 		ULevel* NewLevel = FWorldPartitionLevelHelper::CreateEmptyLevelForRuntimeCell(this, OuterWorld, LevelStreaming->GetWorldAsset().ToString(), InPackage);
