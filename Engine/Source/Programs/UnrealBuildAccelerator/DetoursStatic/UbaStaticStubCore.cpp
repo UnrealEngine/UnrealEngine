@@ -251,18 +251,35 @@ extern "C" char* __stub_strstr(const char* h, const char* n)
 // aligned_alloc, Free bounces to aligned_free). The stub always constructs
 // MemoryBlock with a reserve size, so these should never be reached — but
 // they must resolve at link time. If they ever fire at runtime we abort.
+//
+// stub_not_reached: shared "dead-path" abort helper. Library/CRT stubs that
+// resolve link-time references on dead paths route through here so that
+// unexpected runtime entry produces a visible error (and a non-zero exit
+// code) instead of silent malfunction. Inline-attribute makes the call
+// site cheap; the body deliberately doesn't return.
+__attribute__((noreturn, noinline))
+static void stub_not_reached(const char* what, size_t whatLen)
+{
+    static const char pre[] __attribute__((section(".text"))) = "[uba_stub] not-reached: ";
+    static const char nl[]  __attribute__((section(".text"))) = "\n";
+    stub_write(2, pre, sizeof(pre) - 1);
+    stub_write(2, what, whatLen);
+    stub_write(2, nl, 1);
+    raw_syscall1(231 /* SYS_exit_group */, 1);
+    __builtin_unreachable();
+}
+#define STUB_NOT_REACHED(label) do {                                         \
+    static const char _stub_msg[] __attribute__((section(".text"))) = label; \
+    stub_not_reached(_stub_msg, sizeof(_stub_msg) - 1);                      \
+} while (0)
+
 extern "C" void* aligned_alloc(size_t, size_t)
 {
-    const char msg[] = "[uba_stub] aligned_alloc not available\n";
-    stub_write(2, msg, sizeof(msg) - 1);
-    raw_syscall1(231 /* SYS_exit_group */, 1);
-    return 0;
+    STUB_NOT_REACHED("aligned_alloc");
 }
 extern "C" void free(void*)
 {
-    const char msg[] = "[uba_stub] free not available\n";
-    stub_write(2, msg, sizeof(msg) - 1);
-    raw_syscall1(231 /* SYS_exit_group */, 1);
+    STUB_NOT_REACHED("free");
 }
 
 // Freestanding libc-like wrappers around Linux syscalls. Required because
@@ -335,12 +352,13 @@ extern "C" int __cxa_thread_atexit(void(*)(void*), void*, void*) { return 0; }
 // strings. Return a fixed string so the output doesn't dereference null.
 extern "C" char* strerror(int) { return (char*)"(stub: strerror not linked)"; }
 // GetHugePageCount (UbaMemory.cpp) path uses these — but only on the huge-
-// pages branch, which we never trigger. Stub to NULL / 0 so link resolves.
-extern "C" FILE* fopen(const char*, const char*) { return nullptr; }
-extern "C" int   fclose(FILE*) { return 0; }
+// pages branch, which we never trigger. Abort if hit so we notice rather
+// than silently returning fake values that callers might treat as success.
+extern "C" FILE* fopen(const char*, const char*) { STUB_NOT_REACHED("fopen"); }
+extern "C" int   fclose(FILE*)                   { STUB_NOT_REACHED("fclose"); }
 // __isoc23_fscanf is what glibc 2.38+ picks for fscanf when -std=c++20;
 // GetHugePageCount is dead code in the stub.
-extern "C" int __isoc23_fscanf(...) { return 0; }
+extern "C" int __isoc23_fscanf(...)              { STUB_NOT_REACHED("__isoc23_fscanf"); }
 // Minimal vsnprintf for shared DEBUG_LOG_* macros. Covers the format
 // specifiers UbaDetoursShared.cpp:WriteDebugLogWithPrefix + the detour's
 // DEBUG_LOG call sites actually use: %s %d %u %x %llu %lld %p %c %% plus
@@ -457,12 +475,11 @@ bool IsMemoryHandle(const tchar* name)
 }
 
 // Called from UbaMemory.cpp's mmap-failure FatalError (dead path for us — the
-// stub's 1 GiB reservation always succeeds on Linux over-commit). Return 0
-// (ErrorSuccess) and let whatever format string print garbage: we're about to
-// exit via FatalError anyway.
+// stub's 1 GiB reservation always succeeds on Linux over-commit). If we ever
+// hit this, the mmap failure path is being exercised and we want to know.
 u32 GetLastError()
 {
-    return 0;
+    STUB_NOT_REACHED("uba::GetLastError");
 }
 }
 
@@ -761,7 +778,20 @@ void* g_syscall6Trampoline __attribute__((used)) = 0;
 // g_altStackTop is exposed to the asm bridge; the actual buffer base isn't
 // needed at runtime.
 extern "C" u8* g_altStackTop __attribute__((used)) = 0;
-extern "C" u64 g_savedGoRsp  __attribute__((used)) = 0;
+
+// Spinlock serializing bridge entries across OS threads (Go Ms). Held from
+// just after the first sigprocmask (signals blocked) to just before the
+// second sigprocmask (signals about to be unblocked), covering the alt-stack
+// use and the uba_syscall_log call. Without it, two Go Ms calling
+// syscall.Syscall6 concurrently race on the single shared alt-stack buffer,
+// corrupting each other's saved frames and eventually crashing Go with
+// "rip == r14 == <heap addr>" — a dispatched jump through a smashed
+// register. The saved-mask and saved-Go-rsp slots are per-call (Go-stack
+// and alt-stack locals respectively) so they don't need the lock, but the
+// alt-stack buffer itself is genuinely shared, hence the lock. Signals are
+// blocked BEFORE the spin-acquire so a nested bridge entry (from a signal
+// handler that invokes syscall.Syscall6) can't self-deadlock.
+extern "C" u32 g_bridgeLock  __attribute__((used)) = 0;
 // 256 KB: PopulateDirectoryRecursive (invoked via Rpc_GetEntryInformation
 // when the directory cache misses) declares a 192 KB u32 array on the stack,
 // plus the usual bridge-push + C-frame descent. 64 KB was enough for
@@ -773,26 +803,18 @@ extern "C" void blake3_hasher_init(void*);
 extern "C" void blake3_hasher_update(void*, const void*, size_t);
 extern "C" void blake3_hasher_finalize(const void*, void*, size_t);
 
-// Signal-mask globals used by uba_syscall_bridge (in UbaStaticStub.S)
-// to block all signals around the hook. Reason: Go's runtime sends itself
-// SIGURG for preemption and installs its handler with SA_ONSTACK. If
-// SIGURG is delivered while we're executing on the alt-stack, Go's
-// handler inspects the interrupted rsp, finds it outside any known
-// goroutine stack, and panics with a synthetic "SIGSEGV" trace. Blocking
-// signals for the duration of the hook closes that window.
-// g_fullMask pre-initialized to all-ones; g_savedMask is written by the
-// rt_sigprocmask syscall at bridge entry and read back at bridge exit.
+// Full signal mask used by uba_syscall_bridge (in UbaStaticStub.S) to block
+// all signals around the hook. Reason: Go's runtime sends itself SIGURG
+// for preemption and installs its handler with SA_ONSTACK. If SIGURG is
+// delivered while we're executing on the alt-stack, Go's handler inspects
+// the interrupted rsp, finds it outside any known goroutine stack, and
+// panics with a synthetic "SIGSEGV" trace. Blocking signals for the
+// duration of the hook closes that window.
+//
+// This is a read-only constant; the per-call old-mask that rt_sigprocmask
+// writes back is stored in a Go-stack slot inside the bridge, not in a
+// global — so concurrent Ms don't overwrite each other's saved masks.
 extern "C" u64 g_fullMask __attribute__((used)) = ~0ull;
-extern "C" u64 g_savedMask __attribute__((used)) = 0;
-
-// Handled/passthrough flag written by uba_syscall_log, read by the bridge
-// after the register-restore. Non-zero = the pre-hook synthesized the
-// syscall's return via saved[] slots (rax=r1, rbx=r2, rcx=errno) and the
-// bridge must SKIP the trampoline + post-hook — just ret to Go's caller.
-// Zero = run the real syscall via the trampoline as usual. Single-M
-// assumption matches the rest of this file; multi-M use would need per-M
-// state keyed off Go's g→m pointer.
-extern "C" u64 g_syscallHandled __attribute__((used)) = 0;
 
 // Per-process debug log fd. Opened from UBA_LOGFILE env var when
 // uba_detour_core runs; -1 means "not configured, log to stderr only".
@@ -975,32 +997,6 @@ static void b_cstr(char** out, const char* s, size_t max)
     b_push(out, '"');
 }
 
-// Observation-only probe: tell UBA that `path` was touched by the
-// target. Uses Rpc_GetEntryInformation — the same cache-backed lookup
-// the LD_PRELOAD detour's Shared_GetFileAttributes uses. The returned
-// EntryInformation is ignored here (observation only); a future
-// substitution-level detour will consume it and populate the caller's
-// struct stat, which lives behind a bridge-asm change deliberately
-// NOT in this iteration. The real syscall still runs after our hook
-// and produces the authoritative result.
-//
-// Requires the stub-side additions in UbaDetoursFileMappingTable.cpp
-// (Rpc_GetEntryInformation + deps moved above `#if !UBA_STUB_BUILD`)
-// plus a 256 KB alt-stack (PopulateDirectoryRecursive's on-stack
-// buffer) and operator new[] wired to StubAllocator (its fallback
-// path on large directory histories).
-static void stub_observe_path(const char* path)
-{
-    if (!path || !*path) return;
-    if (!__atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE)) return;
-    u64 plen = 0;
-    while (path[plen] && plen < 4096) ++plen;
-    uba::StringView view(path, (uba::u32)plen);
-    uba::StringKey  key = uba::ToStringKeyNoCheck(path, plen);
-    uba::DirectoryTable::EntryInformation info;
-    (void)uba::Rpc_GetEntryInformation(info, key, view, /*checkIfDir=*/false);
-}
-
 // ────────────────────────────────────────────────────────────────────────────
 // Close tracking
 // ────────────────────────────────────────────────────────────────────────────
@@ -1104,21 +1100,32 @@ void uba_syscall_post(s64 r1)
 // Go's SIGURG handler (installed SA_ONSTACK) panics when it inspects an
 // interrupted rsp that isn't inside a goroutine stack.
 extern "C" __attribute__((used, visibility("hidden")))
-void uba_syscall_log(u64* saved)
+u64 uba_syscall_log(u64* saved)
 {
-    // Reset the handled flag; cases below set it to 1 via SUBSTITUTED_OK()
-    // when they populate saved[] with a synthetic return value and want
-    // the bridge to skip the trampoline. Read by the bridge after the
-    // register-restore completes.
-    g_syscallHandled = 0;
+    // Handled flag: the bridge stashes this return value into a dedicated
+    // slot on the alt-stack and recovers it into %r8 after the pop-15-regs
+    // sequence. Non-zero = pre-hook synthesized a return via saved[] and
+    // the bridge must ret without calling the trampoline; zero = run the
+    // real syscall. r8 is caller-saved in Go's internal ABI, so clobbering
+    // it across syscall.Syscall6 is safe. (r15 would NOT be safe — it is
+    // callee-saved as the closure-context register.)
+    u64 handled = 0;
 
-    u64 trap = saved[15];            // rax
-    u64 a1   = saved[14];            // rbx
-    u64 a2   = saved[13];            // rcx
-    u64 a3   = saved[10];            // rdi
-    u64 a4   = saved[11];            // rsi
-    u64 a5   = saved[ 8];            // r8
-    u64 a6   = saved[ 7];            // r9
+    // saved[] layout matches the asm bridge's push order in UbaStaticStub.S
+    // step 7: pushq rax,rbx,rcx,rdx,rdi,rsi,rbp,r8,r9,r10,r11,r12,r13,r14,r15
+    // followed by `subq $8` for the alignment pad. rsp at the call points
+    // at the pad (saved[0]); the saved registers are at saved[1..15] with
+    // r15 closest to rsp (last pushed) and rax furthest (first pushed).
+    //
+    // Go's syscall.Syscall6 internal ABI: AX=trap, BX=a1, CX=a2, DI=a3,
+    // SI=a4, R8=a5, R9=a6. Map those onto the slot layout below.
+    u64 trap = saved[15];            // rax = Go trap
+    u64 a1   = saved[14];            // rbx = Go a1
+    u64 a2   = saved[13];            // rcx = Go a2
+    u64 a3   = saved[11];            // rdi = Go a3
+    u64 a4   = saved[10];            // rsi = Go a4
+    u64 a5   = saved[ 8];            // r8  = Go a5
+    u64 a6   = saved[ 7];            // r9  = Go a6
 
     char buf[512];
     char* p = buf;
@@ -1150,6 +1157,7 @@ void uba_syscall_log(u64* saved)
                 char    newName[256] = {0};
                 uba::u64 outSize = 0;
                 uba::u32 outCloseId = 0;
+                DEBUG_LOG(TC("openat: %s (%s)"), path, (flags == 0) ? "O_RDONLY" : (flags == 1) ? "O_WRONLY" : "O_RDWR");
                 uba::Rpc_CreateFileW(view, key, access, newName, sizeof(newName), outSize, outCloseId, /*lock=*/true);
 
                 // Stash the (path, closeId) pair for uba_syscall_post to
@@ -1219,10 +1227,6 @@ void uba_syscall_log(u64* saved)
             b_sdec(&p, a1); b_append(&p, ", ", 2);
             b_cstr(&p, (const char*)a2, 256);
             b_append(&p, ")\n", 2);
-            // Substitute: ask UBA for the file's attributes and fill the
-            // caller's struct stat from the directory-table cache, then
-            // signal the bridge to skip the real syscall. If UBA doesn't
-            // know the file, fall through to the real syscall.
             if (a2 && a3 && __atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE))
             {
                 const char* path = (const char*)a2;
@@ -1232,6 +1236,7 @@ void uba_syscall_log(u64* saved)
                 uba::DirectoryTable::EntryInformation info;
                 if (uba::Rpc_GetEntryInformation(info, key, view, /*checkIfDir=*/false))
                 {
+                    DEBUG_LOG(TC("newfstatat: %s (size: %llu attr: %x) -> 0 (synthesized)"), path, (u64)info.size, (u32)info.attributes);
                     // Linux x86-64 `struct stat` layout (uapi asm/stat.h).
                     u8* sb = (u8*)a3;
                     for (u64 i = 0; i < 144; ++i) sb[i] = 0;
@@ -1252,58 +1257,67 @@ void uba_syscall_log(u64* saved)
                     saved[15] = 0;   // rax = r1
                     saved[14] = 0;   // rbx = r2
                     saved[13] = 0;   // rcx = errno
-                    g_syscallHandled = 1;
+                    handled = 1;
                 }
             }
             break;
+        // Read-only metadata queries — passthrough to the real syscall.
+        // The kernel's answer is authoritative for these; we just log the
+        // call so the trace shows what the target asked for.
         case SYS_nr_statx:
-            // statx(dirfd, path, flags, mask, statxbuf) — a2 is path.
-            b_append(&p, "statx(", 6);
-            b_sdec(&p, a1); b_append(&p, ", ", 2);
-            b_cstr(&p, (const char*)a2, 256);
-            b_append(&p, ")\n", 2);
-            stub_observe_path((const char*)a2);
+            DEBUG_LOG(TC("statx: %s"), (const char*)a2);
             break;
         case SYS_nr_faccessat:
         case SYS_nr_faccessat2:
-            // faccessat(dirfd, path, mode[, flags]) — a2 is path.
-            b_append(&p, "faccessat(", 10);
-            b_sdec(&p, a1); b_append(&p, ", ", 2);
-            b_cstr(&p, (const char*)a2, 256);
-            b_append(&p, ")\n", 2);
-            stub_observe_path((const char*)a2);
+            DEBUG_LOG(TC("faccessat: %s"), (const char*)a2);
             break;
         case SYS_nr_readlinkat:
-            // readlinkat(dirfd, path, buf, bufsize) — a2 is path.
-            b_append(&p, "readlinkat(", 11);
-            b_sdec(&p, a1); b_append(&p, ", ", 2);
-            b_cstr(&p, (const char*)a2, 256);
-            b_append(&p, ")\n", 2);
-            stub_observe_path((const char*)a2);
+            // readlinkat(dirfd, path, buf, bufsize). If UBA's directory
+            // table knows the path AND it's a regular file (not a symlink),
+            // synthesize -1 / errno=EINVAL — that's the "exists but not a
+            // symlink" semantic LD_PRELOAD's readlinkat enforces (see
+            // UbaDetoursFunctionsPosix.cpp:1755). Without this, callers
+            // probing CAS-staged inputs via readlink fall through to the
+            // kernel and get ENOENT (because the CAS path differs from the
+            // original) or a path with unresolved .. components, breaking
+            // tools like rustc and Go's `os.Stat` symlink probes.
+            if (a2 && __atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE))
+            {
+                const char* path = (const char*)a2;
+                u64 plen = 0; while (path[plen] && plen < 4096) ++plen;
+                uba::StringView view(path, (uba::u32)plen);
+                uba::StringKey  key = uba::ToStringKeyNoCheck(path, plen);
+                uba::DirectoryTable::EntryInformation info;
+                if (uba::Rpc_GetEntryInformation(info, key, view, /*checkIfDir=*/false))
+                {
+                    // S_IFMT = 0xF000, S_IFLNK = 0xA000.
+                    bool isSymlink = (info.attributes & 0xF000) == 0xA000;
+                    if (!isSymlink)
+                    {
+                        saved[15] = (u64)(-1);   // rax = r1 = -1
+                        saved[14] = 0;           // rbx = r2
+                        saved[13] = 22;          // rcx = errno = EINVAL
+                        handled = 1;
+                        DEBUG_LOG(TC("readlinkat: %s -> -1 EINVAL (UBA: regular file)"), path);
+                        break;
+                    }
+                }
+            }
+            DEBUG_LOG(TC("readlinkat: %s (passthrough)"), (const char*)a2);
             break;
+        // Filesystem mutations — UBA's directory/CAS state needs to track
+        // these or it will diverge from the kernel's view. We currently
+        // don't fire any RPCs for them, so a target that invokes them
+        // would silently misbehave (e.g. CloseFile RPCs would emit wrong
+        // sizes after a rename, output files would land outside the CAS
+        // store after a mkdir). Assert until proper handling lands.
         case SYS_nr_mkdirat:
-            // mkdirat(dirfd, path, mode) — a2 is path.
-            b_append(&p, "mkdirat(", 8);
-            b_sdec(&p, a1); b_append(&p, ", ", 2);
-            b_cstr(&p, (const char*)a2, 256);
-            b_append(&p, ")\n", 2);
-            stub_observe_path((const char*)a2);
-            break;
+            DEBUG_LOG(TC("mkdirat: %s — NOT IMPLEMENTED"), (const char*)a2);
+            STUB_NOT_REACHED("mkdirat");
         case SYS_nr_renameat:
         case SYS_nr_renameat2:
-            // renameat(olddfd, oldpath, newdfd, newpath[, flags]) —
-            // a2=oldpath (rbx wait — check ABI below), a4=newpath.
-            // Go ABI: a1=rbx, a2=rcx, a3=rdi, a4=rsi, so for renameat
-            //   a1=olddfd, a2=oldpath, a3=newdfd, a4=newpath. ✓
-            b_append(&p, "renameat(", 9);
-            b_sdec(&p, a1); b_append(&p, ", ", 2);
-            b_cstr(&p, (const char*)a2, 256); b_append(&p, ", ", 2);
-            b_sdec(&p, a3); b_append(&p, ", ", 2);
-            b_cstr(&p, (const char*)a4, 256);
-            b_append(&p, ")\n", 2);
-            stub_observe_path((const char*)a2);
-            stub_observe_path((const char*)a4);
-            break;
+            DEBUG_LOG(TC("renameat: %s -> %s — NOT IMPLEMENTED"), (const char*)a2, (const char*)a4);
+            STUB_NOT_REACHED("renameat");
         case SYS_nr_read:
             b_append(&p, "read(", 5);
             b_dec(&p, a1); b_append(&p, ", ..., ", 7);
@@ -1356,6 +1370,7 @@ void uba_syscall_log(u64* saved)
                         }
                         (void)raw_syscall6(SYS_nr_close, dupFd, 0, 0, 0, 0, 0);
                     }
+                    DEBUG_LOG(TC("close: %s (fd: %llu size: %llu attr: %x)"), path ? path : "(null)", (u64)a1, (u64)fileSize, (u32)attributes);
                     uba::Rpc_UpdateCloseHandle(path, closeId, /*deleteOnClose=*/false,
                         /*newName=*/"", uba::SharedMemoryHandle{},
                         fileSize, lastWriteTime, attributes, /*success=*/true);
@@ -1381,11 +1396,8 @@ void uba_syscall_log(u64* saved)
             b_dec(&p, a3); b_append(&p, ")\n", 2);
             break;
         case SYS_nr_unlinkat:
-            b_append(&p, "unlinkat(", 9);
-            b_sdec(&p, a1); b_append(&p, ", ", 2);
-            b_cstr(&p, (const char*)a2, 256); b_append(&p, ")\n", 2);
-            stub_observe_path((const char*)a2);
-            break;
+            DEBUG_LOG(TC("unlinkat: %s — NOT IMPLEMENTED"), (const char*)a2);
+            STUB_NOT_REACHED("unlinkat");
         default:
         {
             char h[16];
@@ -1406,6 +1418,7 @@ void uba_syscall_log(u64* saved)
     stub_write(2, buf, len);
     // Signal mask is restored by uba_syscall_bridge after we return
     // (after the stack is switched back to Go's goroutine stack).
+    return handled;
 }
 
 // Install a 14-byte JMP hook at g_syscall6Addr. On success stores the
