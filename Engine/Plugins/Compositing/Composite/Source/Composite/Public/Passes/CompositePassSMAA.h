@@ -8,7 +8,10 @@
 
 #define UE_API COMPOSITE_API
 
-/** SMAA composite pass, mostly useful for applying on the composite render pass for CG/Motion Graphics. */
+/**
+ * Applies SMAA anti-aliasing to the layer input.
+ * Primarily intended for CG or motion-graphics layers rendered through a custom render pass.
+ */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="SMAA"))
 class UCompositePassSMAA : public UCompositePassBase
 {

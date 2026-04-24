@@ -13,8 +13,9 @@ class UPrimitiveComponent;
 class USceneCaptureComponent2D;
 
 /**
-* Layer for scene capture (or custom render pass) render integration.
-*/
+ * Layer that renders selected primitives through a scene capture (or inlined custom render pass) and merges the result.
+ * By default, registered primitives are hidden from the main render so they are rendered exclusively into this capture.
+ */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Scene Capture"))
 class UCompositeLayerSceneCapture : public UCompositeLayerBase
 {

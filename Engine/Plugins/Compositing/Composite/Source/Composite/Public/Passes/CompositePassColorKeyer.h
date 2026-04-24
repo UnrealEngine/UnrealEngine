@@ -50,8 +50,9 @@ enum class ECompositeKeyerSource : uint8
 };
 
 /**
- * Color keyer with clean plate & spill removal support.
-*/
+ * Extracts alpha from a colored background (red, green or blue) using chroma keying.
+ * Supports clean-plate differencing, despill and denoising.
+ */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Color Keyer"))
 class UCompositePassColorKeyer : public UCompositePassBase
 {
@@ -78,6 +79,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite")
 	ECompositeColorKeyerScreenType ScreenType;
 
+	/** Source used by the keyer to derive the screen color: either a static key color or a clean plate texture. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (PropertyGroup = "Keyer Settings"))
 	ECompositeKeyerSource KeyerSource;
 	
@@ -156,8 +158,9 @@ private:
 };
 
 /**
- * Luma keyer: derives alpha from pixel luminance.
-*/
+ * Extracts alpha from pixel luminance (luma key).
+ * Useful for isolating bright or dark regions without a colored backdrop.
+ */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Luma Keyer"))
 class UCompositePassLumaKeyer : public UCompositePassBase
 {

@@ -48,7 +48,10 @@ private:
 	TArray<UE::CompositeCore::FExternalTexture> ExternalTextures;
 };
 
-/** Base class for defining a pass object, and its associated render proxy. */
+/**
+ * Base class for a composite pass: a render-thread operation applied to a layer's input.
+ * Subclasses spawn a per-frame render proxy via GetProxy() that runs on the GPU.
+ */
 UCLASS(MinimalAPI, Abstract, EditInlineNew)
 class UCompositePassBase : public UObject
 {

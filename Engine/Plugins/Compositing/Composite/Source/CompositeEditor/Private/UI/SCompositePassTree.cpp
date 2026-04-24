@@ -388,7 +388,7 @@ private:
 			
 			MenuBuilder.AddMenuEntry(
 				BasePassType->GetDisplayNameText(),
-				TAttribute<FText>(),
+				BasePassType->GetToolTipText(),
 				FSlateIconFinder::FindIconForClass(BasePassType),
 				FUIAction(FExecuteAction::CreateSP(this, &SCompositePassTreeToolbar::AddPass, BasePassType)));
 		}
@@ -423,7 +423,7 @@ private:
 
 				MenuBuilder.AddMenuEntry(
 					ChildLayerType->GetDisplayNameText(),
-					TAttribute<FText>(),
+					ChildLayerType->GetToolTipText(),
 					FSlateIconFinder::FindIconForClass(ChildLayerType),
 					FUIAction(FExecuteAction::CreateSP(this, &SCompositePassTreeToolbar::AddPass, ChildLayerType)));
 			}
@@ -631,6 +631,7 @@ private:
 				[
 					SAssignNew(NameTextBlock, SInlineEditableTextBlock)
 					.Text(this, &SCompositePassTreeItemRow::GetItemName)
+					.ToolTipText(this, &SCompositePassTreeItemRow::GetItemToolTip)
 					.OnTextCommitted(this, &SCompositePassTreeItemRow::SetItemName)
 					.IsReadOnly(this, &SCompositePassTreeItemRow::IsItemNameReadOnly)
 					.IsSelected(FIsSelected::CreateSP(this, &SCompositePassTreeItemRow::IsSelectedExclusively))
@@ -804,6 +805,20 @@ private:
 
 		// Tree item is a group item, so return the label for the group
 		return TreeItem->GetGroupDisplayName();
+	}
+
+	/** Gets the row item's tooltip, drawn from the pass class's documentation. */
+	FText GetItemToolTip() const
+	{
+		if (TreeItem.IsValid() && TreeItem->HasValidOwner() && TreeItem->HasValidPassIndex())
+		{
+			if (const UCompositePassBase* Pass = TreeItem->GetPass())
+			{
+				return Pass->GetClass()->GetToolTipText();
+			}
+		}
+
+		return FText::GetEmpty();
 	}
 
 	/** Sets this row item's display name */

@@ -236,7 +236,7 @@ private:
 			
 			MenuBuilder.AddMenuEntry(
 				BaseLayerType->GetDisplayNameText(),
-				TAttribute<FText>(),
+				BaseLayerType->GetToolTipText(),
 				FSlateIconFinder::FindIconForClass(BaseLayerType),
 				FUIAction(
 					FExecuteAction::CreateSP(this, &SCompositePanelLayerTreeToolbar::AddLayer, BaseLayerType),
@@ -265,7 +265,7 @@ private:
 
 				MenuBuilder.AddMenuEntry(
 					ChildLayerType->GetDisplayNameText(),
-					TAttribute<FText>(),
+					ChildLayerType->GetToolTipText(),
 					FSlateIconFinder::FindIconForClass(ChildLayerType),
 					FUIAction(
 						FExecuteAction::CreateSP(this, &SCompositePanelLayerTreeToolbar::AddLayer, ChildLayerType),
@@ -464,6 +464,7 @@ private:
 				[
 					SAssignNew(NameTextBlock, SInlineEditableTextBlock)
 					.Text(this, &SCompositePanelLayerTreeItemRow::GetItemName)
+					.ToolTipText(this, &SCompositePanelLayerTreeItemRow::GetItemToolTip)
 					.OnTextCommitted(this, &SCompositePanelLayerTreeItemRow::OnItemNameChanged)
 					.IsSelected(FIsSelected::CreateSP(this, &SCompositePanelLayerTreeItemRow::IsSelectedExclusively))
 				];
@@ -712,6 +713,27 @@ private:
 			FScopedTransaction RenameActorTransaction(LOCTEXT("RenameActorTransaction", "Rename Composite Actor"));
 			FActorLabelUtilities::RenameExistingActor(CompositeActor.Get(), InNewName.ToString(), true);
 		}
+	}
+
+	/** Gets the row item's tooltip, drawn from the layer or actor class's documentation. */
+	FText GetItemToolTip() const
+	{
+		if (TreeItem.IsValid())
+		{
+			if (TreeItem->HasValidCompositeLayer())
+			{
+				if (const UCompositeLayerBase* CompositeLayer = TreeItem->GetCompositeLayer())
+				{
+					return CompositeLayer->GetClass()->GetToolTipText();
+				}
+			}
+			else if (TStrongObjectPtr<ACompositeActor> CompositeActor = GetCompositeActor())
+			{
+				return CompositeActor->GetClass()->GetToolTipText();
+			}
+		}
+
+		return FText::GetEmpty();
 	}
 
 	/** Gets the display text of the row item's type */

@@ -31,7 +31,10 @@ class AActor;
 class UPrimitiveComponent;
 class UCompositeSceneCapture2DComponent;
 
-/** Alpha masking pass. */
+/**
+ * Masks the layer alpha using a texture, a geometry render of selected actors, or a combination of both.
+ * The resulting mask is multiplied into the input alpha.
+ */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Masking"))
 class UCompositePassMasking : public UCompositePassBase, public FTickableGameObject
 {
