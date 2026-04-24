@@ -1702,6 +1702,10 @@ void UProxyNetDriver::FinalizeGameServerConnection(FMultiServerProxyInternalConn
 	PlayerController->SetReplicates(true);
 	PlayerController->SetRole(PreviousRole);
 
+	// The player camera manager is required for the Iris replication relevancy to derrive a view target and is normally spawned in APlayerController::PostInitializeComponents()
+	// which is disabled on the proxy.
+	PlayerController->SpawnPlayerCameraManager();
+
 	GameServerConnection->SetConnectionState(EConnectionState::USOCK_Open);
 	GameServerConnection->SetClientHandshakeId(Route->ClientHandshakeId);
 	GameServerConnection->PlayerController = PlayerController;
