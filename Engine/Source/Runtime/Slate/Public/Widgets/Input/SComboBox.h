@@ -237,6 +237,9 @@ public:
 				.ExternalScrollbar(InArgs._CustomScrollbar)
 				
 			];
+		
+		// Repel tooltips from appearing on the list item we are hovering...
+		ComboListView->EnableToolTipForceField(true);
 
 		// Set up content
 		TSharedPtr<SWidget> ButtonContent = InArgs._Content.Widget;

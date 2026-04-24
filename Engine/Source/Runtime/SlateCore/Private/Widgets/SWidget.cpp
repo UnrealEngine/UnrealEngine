@@ -24,6 +24,7 @@
 #include "Types/SlateCursorMetaData.h"
 #include "Types/SlateMouseEventsMetaData.h"
 #include "Types/ReflectionMetadata.h"
+#include "Types/SlateToolTipForceFieldExpansionMetaData.h"
 #include "Types/SlateToolTipMetaData.h"
 #include "Stats/Stats.h"
 #include "Containers/StringConv.h"
@@ -273,6 +274,7 @@ SWidget::SWidget()
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 SWidget::~SWidget()
 {
 #if WITH_SLATE_DEBUGGING
@@ -1239,6 +1241,36 @@ void SWidget::OnToolTipClosing()
 void SWidget::EnableToolTipForceField( const bool bEnableForceField )
 {
 	bToolTipForceFieldEnabled = bEnableForceField;
+}
+
+void SWidget::SetToolTipForceFieldExpansion(const TAttribute<TOptional<FSlateRect>>& InExpansionRect)
+{
+	const TSharedRef<FSlateToolTipForceFieldExpansionMetaData> DefaultMetaData = FindOrAddMetaData<FSlateToolTipForceFieldExpansionMetaData>();
+	DefaultMetaData->Attribute = InExpansionRect;
+}
+
+TOptional<FSlateRect> SWidget::GetToolTipForceFieldExpansion() const
+{
+	TOptional<FSlateRect> Result;
+	for (const TSharedRef<FSlateToolTipForceFieldExpansionMetaData>& ExpansionMetaData : GetAllMetaData<FSlateToolTipForceFieldExpansionMetaData>())
+	{
+		if (ExpansionMetaData->Attribute.IsSet())
+		{
+			TOptional<FSlateRect> SlateRect = ExpansionMetaData->Attribute.Get();
+			if (SlateRect.IsSet())
+			{
+				if (!Result.IsSet())
+				{
+					Result = SlateRect;
+				}
+				else
+				{
+					Result = Result->Expand(SlateRect.GetValue());
+				}
+			}
+		}
+	}
+	return Result;
 }
 
 bool SWidget::IsDirectlyHovered() const
