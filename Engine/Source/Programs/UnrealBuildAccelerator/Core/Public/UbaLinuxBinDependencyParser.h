@@ -5,6 +5,7 @@
 #include "UbaElf.h"
 #include "UbaFunctional.h"
 #include "UbaList.h"
+#include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
 
 #if PLATFORM_MAC
@@ -286,10 +287,14 @@ namespace uba
 				StringView loaderPath(pathBegin, pathEnd - pathBegin);
 				#endif
 
-				if (loaderPath.StartsWith(TCV("${ORIGIN}")))
-					loaderPaths[loaderPathsCount++] = fixedLoaderPaths.emplace_back(loaderPath.Skip(9).ToString()).c_str();
-				else if (loaderPath.StartsWith(TCV("$ORIGIN")))
-					loaderPaths[loaderPathsCount++] = fixedLoaderPaths.emplace_back(loaderPath.Skip(7).ToString()).c_str();
+				if (loaderPath.StartsWith(TCV("${ORIGIN}")) || loaderPath.StartsWith(TCV("$ORIGIN")))
+				{
+					u32 skip = loaderPath.StartsWith(TCV("${ORIGIN}")) ? 9 : 7;
+					StringView rest = loaderPath.Skip(skip);
+					if (rest.StartsWith(TCV("/")))
+						rest = rest.Skip(1);
+					loaderPaths[loaderPathsCount++] = fixedLoaderPaths.emplace_back(rest.ToString()).c_str();
+				}
 				else
 					loaderPaths[loaderPathsCount++] = fixedLoaderPaths.emplace_back(loaderPath.ToString()).c_str();
 

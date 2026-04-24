@@ -2901,7 +2901,9 @@ UBA_EXPORT int UBA_WRAPPER(symlink)(const char* symlinkContent, const char* syml
 	g_directoryTable.ParseDirectoryTable(directoryTableSize);
 
 	errno = error;
-	return success ? 0 : -1;
+	int res = success ? 0 : -1;
+	DEBUG_LOG_TRUE("symlink", "(file: %s content: %s) -> %i (%s)", symlinkFilePath.data, symlinkContent, res, StrError(res, error));
+	return res;
 }
 
 UBA_EXPORT ssize_t UBA_WRAPPER(pread)(int __fd, void * __buf, size_t __nbyte, off_t __offset)
