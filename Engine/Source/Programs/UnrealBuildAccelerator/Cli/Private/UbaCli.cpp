@@ -338,8 +338,11 @@ namespace uba
 		TString configFile;
 		TString symbolFile;
 		u64 symbolOffset = 0;
+
+		#if PLATFORM_LINUX
 		TString patchBinaryIn;
 		TString patchBinaryOut;
+		#endif
 
 		struct VfsEntry { TString virtualPath; TString localPath; };
 		Vector<VfsEntry> vfsEntries;
@@ -553,6 +556,7 @@ namespace uba
 					symbolOffset = strtol(plus+1, &endPtr, 0);
 					#endif
 				}
+				#if PLATFORM_LINUX
 				else if (name.Equals(TCV("-patchbinary")))
 				{
 					if (value.IsEmpty())
@@ -565,6 +569,7 @@ namespace uba
 						return PrintHelp(TC("-out needs a path"));
 					patchBinaryOut = value.data;
 				}
+				#endif
 				else if (name.Equals(TCV("-deletecas")))
 				{
 					deleteCas = true;
@@ -1159,6 +1164,7 @@ namespace uba
 		// -patchbinary runs in utility mode (no command type required): takes a
 		// statically-linked ELF and produces a detour-patched copy suitable for
 		// running inside UBA.
+		#if PLATFORM_LINUX
 		if (!patchBinaryIn.empty())
 		{
 			if (patchBinaryOut.empty())
@@ -1170,6 +1176,7 @@ namespace uba
 
 			return PatchStaticBinary(logger, patchBinaryIn.c_str(), patchBinaryOut.c_str(), stubPath.data);
 		}
+		#endif
 
 		if (commandType == CommandType_NotSet)
 		{

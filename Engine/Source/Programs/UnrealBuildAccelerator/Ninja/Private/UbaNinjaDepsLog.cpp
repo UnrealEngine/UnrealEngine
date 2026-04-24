@@ -6,6 +6,7 @@
 #include "UbaFileAccessor.h"
 #include "UbaHash.h"
 #include "UbaLogger.h"
+#include "UbaMap.h"
 #include "UbaPathUtils.h"
 #include "UbaProcessHandle.h"
 #include "UbaProcessStartInfo.h"

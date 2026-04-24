@@ -1265,7 +1265,11 @@ namespace uba
 
 			u32 processIdx = edgeToProcessIndex[edgeIdx];
 
-			workManager.AddWork([edgeIdx, processIdx, &pass2](const WorkContext&) mutable
+			workManager.AddWork([edgeIdx, processIdx, &pass2,
+				visitedEdgesFlags = Vector<u8>(), // If we put them in the lambda they will be reused for every loop on same worker
+				addedProcessesFlags = Vector<u8>(),
+				processDependencies = Vector<u32>()
+				](const WorkContext&) mutable
 			{
 				// Local aliases so the body reads the same as before the refactor.
 				auto&       edges             = pass2.edges;
@@ -1535,10 +1539,9 @@ namespace uba
 				}
 
 				// Dep walk - fresh scratch vectors per work item
-				Vector<u8> visitedEdgesFlags;
-				Vector<u8> addedProcessesFlags;
-				Vector<u32> processDependencies;
-				processDependencies.reserve(256);
+				visitedEdgesFlags.clear();
+				addedProcessesFlags.clear();
+				processDependencies.clear();
 
 				auto addDependency = [&](u32 depTargetId, auto& self) -> void
 				{
