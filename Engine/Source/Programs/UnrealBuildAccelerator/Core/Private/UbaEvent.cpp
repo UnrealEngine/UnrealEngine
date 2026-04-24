@@ -25,6 +25,21 @@ namespace uba
 			EventHeader* m_next;
 		};
 	};
+
+	template <typename TsT>
+	inline u64 ToNanoSeconds(const TsT& ts)
+	{
+		return u64(ts.tv_sec) * 1'000'000'000ull + u64(ts.tv_nsec);
+	}
+
+	template <typename TsT>
+	inline TsT ToTimeSpecFromNano(u64 ns)
+	{
+		TsT ts;
+		ts.tv_sec  = decltype(ts.tv_sec)(ns / 1'000'000'000ull);
+		ts.tv_nsec = decltype(ts.tv_nsec)(ns % 1'000'000'000ull);
+		return ts;
+	}
 }
 
 //#include "UbaEventPThread.inl"
