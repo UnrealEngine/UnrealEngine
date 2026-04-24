@@ -201,5 +201,8 @@ UE5_RELEASE_VERSION(MeshPartAssetUserDataBodyShapeSeparateAndInterfaceFNameAndUn
 // USkeleton no longer serializes the FSmartNameContainer legacy payload; drained only for assets older than this version
 UE5_RELEASE_VERSION(RemovedSmartNameContainerPayload, 64)
 
+// Composite plugin: UCompositeDepthMeshComponent's default StaticMesh is no longer set on the CDO
+UE5_RELEASE_VERSION(CompositeDepthMeshDefaultRemovedFromCDO, 65)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_RELEASE_VERSION

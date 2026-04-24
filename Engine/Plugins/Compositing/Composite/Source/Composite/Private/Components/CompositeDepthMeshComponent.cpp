@@ -7,6 +7,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
+#include "UObject/UE5ReleaseStreamObjectVersion.h"
 
 #if WITH_EDITOR
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -26,6 +27,8 @@ namespace UE
 		{
 			static FLazyName CompositeDepthTextureName(TEXT("CompositeDepthTexture"));
 			static FLazyName CompositeScaleFactorName(TEXT("ScaleFactor"));
+
+			static const TCHAR* DefaultDepthMeshAssetPath = TEXT("/Composite/Meshes/SM_Grid_960_540.SM_Grid_960_540");
 
 #if WITH_EDITOR
 			FString GetAssetPath(UCompositeDepthMeshComponent& InCompositeDepthMesh)
@@ -80,21 +83,14 @@ UCompositeDepthMeshComponent::UCompositeDepthMeshComponent(const FObjectInitiali
 {
 	struct FConstructorStatics
 	{
-		ConstructorHelpers::FObjectFinder<UStaticMesh> DefaultDepthMesh;
 		ConstructorHelpers::FObjectFinder<UMaterialInterface> DefaultDepthMaterial;
 		FConstructorStatics()
-			: DefaultDepthMesh(TEXT("/Composite/Meshes/SM_Grid_960_540.SM_Grid_960_540"))
-			, DefaultDepthMaterial(TEXT("/Composite/Materials/M_CompositeDepthMesh_Lit_Masked.M_CompositeDepthMesh_Lit_Masked"))
+			: DefaultDepthMaterial(TEXT("/Composite/Materials/M_CompositeDepthMesh_Lit_Masked.M_CompositeDepthMesh_Lit_Masked"))
 		{
 		}
 	};
 
 	static FConstructorStatics ConstructorStatics;
-	if (ensure(ConstructorStatics.DefaultDepthMesh.Object != nullptr))
-	{
-		SetStaticMesh(ConstructorStatics.DefaultDepthMesh.Object);
-	}
-
 	if (ensure(ConstructorStatics.DefaultDepthMaterial.Object != nullptr))
 	{
 		SetMaterial(0, ConstructorStatics.DefaultDepthMaterial.Object);
@@ -111,9 +107,46 @@ void UCompositeDepthMeshComponent::PostLoad()
 {
 	Super::PostLoad();
 
+	if (!IsTemplate())
+	{
+		const bool bLegacyPreCDOFix = GetLinkerCustomVersion(FUE5ReleaseStreamObjectVersion::GUID)
+			< FUE5ReleaseStreamObjectVersion::CompositeDepthMeshDefaultRemovedFromCDO;
+
+		if (bLegacyPreCDOFix && GetStaticMesh() == nullptr)
+		{
+			UStaticMesh* DefaultMesh = LoadObject<UStaticMesh>(nullptr, UE::Composite::Private::DefaultDepthMeshAssetPath);
+			if (ensureMsgf(DefaultMesh, TEXT("Failed to load default composite depth mesh at %s"), UE::Composite::Private::DefaultDepthMeshAssetPath))
+			{
+				SetStaticMesh(DefaultMesh);
+			}
+		}
+	}
+
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 		UpdateMaterial();
+	}
+}
+
+void UCompositeDepthMeshComponent::OnComponentCreated()
+{
+	Super::OnComponentCreated();
+
+	if (IsTemplate())
+	{
+		return;
+	}
+
+	if (GetStaticMesh() != nullptr)
+	{
+		// Respect an explicit override from a Blueprint subclass or external caller.
+		return;
+	}
+
+	UStaticMesh* DefaultMesh = LoadObject<UStaticMesh>(nullptr, UE::Composite::Private::DefaultDepthMeshAssetPath);
+	if (ensureMsgf(DefaultMesh, TEXT("Failed to load default composite depth mesh at %s"), UE::Composite::Private::DefaultDepthMeshAssetPath))
+	{
+		SetStaticMesh(DefaultMesh);
 	}
 }
 
