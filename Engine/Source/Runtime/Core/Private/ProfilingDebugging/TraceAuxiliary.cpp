@@ -1075,7 +1075,25 @@ bool FTraceAuxiliaryImpl::FinalizeFilePath(const TCHAR* InPath, FString& OutPath
 void FTraceAuxiliaryImpl::FrameBasedUpdate()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_Trace_Update);
+
+#if TRACE_PRIVATE_ALLOW_TCP_CONTROL || TRACE_PRIVATE_FULL_ENABLED
 	UE::Trace::Update();
+#else
+	if (UE::Trace::IsTracing())
+	{
+		UE::Trace::Update();
+		return;
+	}
+	
+	static uint8 FrameCounter = 0;
+	static constexpr uint8 DrainFrameInterval = 10;
+
+	if (++FrameCounter >= DrainFrameInterval)
+	{
+		UE::Trace::Update();
+		FrameCounter = 0;
+	}
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////
