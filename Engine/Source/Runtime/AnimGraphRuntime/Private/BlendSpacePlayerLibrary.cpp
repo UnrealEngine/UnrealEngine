@@ -207,3 +207,28 @@ void UBlendSpacePlayerLibrary::SnapToPosition(
 			InBlendSpacePlayer.SnapToPosition(NewPosition);
 		});
 }
+
+FBlendSpacePlayerReference UBlendSpacePlayerLibrary::SetAccumulatedTime(const FBlendSpacePlayerReference& BlendSpacePlayer, float Time)
+{
+	BlendSpacePlayer.CallAnimNodeFunction<FAnimNode_BlendSpacePlayer>(
+		TEXT("SetAccumulatedTime"),
+		[Time](FAnimNode_BlendSpacePlayer& InBlendSpacePlayer)
+		{
+			InBlendSpacePlayer.SetAccumulatedTime(Time);
+		});
+
+	return BlendSpacePlayer;
+}
+
+float UBlendSpacePlayerLibrary::GetAccumulatedTime(const FBlendSpacePlayerReference& BlendSpacePlayer)
+{
+	float AccumulatedTime = 0.f;
+	BlendSpacePlayer.CallAnimNodeFunction<FAnimNode_BlendSpacePlayer>(
+		TEXT("GetAccumulatedTime"),
+		[&AccumulatedTime](FAnimNode_BlendSpacePlayer& InBlendSpacePlayer)
+		{
+			AccumulatedTime = InBlendSpacePlayer.GetAccumulatedTime();
+		});
+
+	return AccumulatedTime;
+}
