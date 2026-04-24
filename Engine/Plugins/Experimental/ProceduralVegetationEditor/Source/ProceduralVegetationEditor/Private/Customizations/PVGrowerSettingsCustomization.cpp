@@ -15,6 +15,8 @@
 #include "Styling/AppStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/SLeafWidget.h"
+#include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -46,6 +48,64 @@ namespace
 		return SectionId;
 	}
 }
+
+// ---------------------------------------------------------------------------
+// SPVScrollAnchor
+//
+// Zero-height sentinel widget embedded in the Settings category.  On its first
+// OnPaint call the widget is already parented into the full Slate tree, so
+// GetParentWidget() can walk up to SDetailTree and call ScrollToTop().
+//
+// A new instance is created every time CustomizeDetails runs (i.e. on every
+// node selection), so bScrolled resets naturally for each selection without
+// any explicit reset logic.
+// ---------------------------------------------------------------------------
+
+class SPVScrollAnchor : public SLeafWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SPVScrollAnchor) {}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs) {}
+
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry,
+	                      const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements,
+	                      int32 LayerId, const FWidgetStyle& InWidgetStyle,
+	                      bool bParentEnabled) const override
+	{
+		if (!bScrolled)
+		{
+			bScrolled = true;
+			ScrollToTop(GetParentWidget());
+		}
+		return LayerId;
+	}
+
+	virtual FVector2D ComputeDesiredSize(float) const override
+	{
+		return FVector2D::ZeroVector;
+	}
+
+	static void ScrollToTop(TSharedPtr<SWidget> Widget)
+	{
+		while (Widget.IsValid())
+		{
+			const FName WidgetType = Widget->GetType();
+			if (WidgetType == TEXT("SDetailTree") ||
+				WidgetType == TEXT("STreeView") ||
+				WidgetType == TEXT("SListView"))
+			{
+				StaticCastSharedPtr<STableViewBase>(Widget)->ScrollToTop();
+				break;
+			}
+			Widget = Widget->GetParentWidget();
+		}
+	}
+
+private:
+	mutable bool bScrolled = false;
+};
 
 // ---- FPVGrowerSettingsCustomization ----
 
@@ -159,20 +219,41 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 	IDetailCategoryBuilder& SettingsCategory =
 		DetailBuilder.EditCategory(TEXT("Settings"), FText::GetEmpty(), ECategoryPriority::Important);
 
+	// Scroll anchor: zero-height widget added first so that on its initial paint
+	// pass (fired after the panel is fully inserted into the Slate tree) it can
+	// walk up to SDetailTree and call ScrollToTop().  This fixes the bug where
+	// switching nodes leaves the details panel scrolled to the position of the
+	// previously selected node — CustomizeDetails is called before the widget
+	// tree is ready, so a direct ScrollToTop() call here would have no parent
+	// chain to traverse.
+	SettingsCategory.AddCustomRow(FText::GetEmpty())
+	.WholeRowContent()
+	[
+		SNew(SPVScrollAnchor)
+	];
+
 	// Build toggle button bar from the discovered sections.
 	// "Preset" is prepended as it is a fixed UPVGrowerSettings concern.
 	TSharedRef<SWrapBox> ButtonBar = SNew(SWrapBox).UseAllottedSize(true);
 
-	auto AddSectionButton = [&ButtonBar](const FString& SectionName, const FText& Label)
+	TWeakPtr<SWidget> WeakButtonBar = ButtonBar;
+	TWeakPtr<IPropertyUtilities> WeakUtils = DetailBuilder.GetPropertyUtilities();
+
+	auto AddSectionButton = [WeakButtonBar, WeakUtils, ButtonBar](const FString& SectionName, const FText& Label)
 	{
 		ButtonBar->AddSlot()
 		.Padding(2.f, 2.f)
 		[
 			SNew(SCheckBox)
 			.Style(FAppStyle::Get(), "DetailsView.SectionButton")
-			.OnCheckStateChanged_Lambda([SectionName](ECheckBoxState)
+			.OnCheckStateChanged_Lambda([SectionName, WeakButtonBar, WeakUtils](ECheckBoxState)
 			{
 				ActiveSection = SectionName;
+
+				if (TSharedPtr<SWidget> Widget = WeakButtonBar.Pin())
+				{
+					SPVScrollAnchor::ScrollToTop(Widget);
+				}
 			})
 			.IsChecked_Lambda([SectionName]()
 			{
@@ -327,6 +408,7 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 				.Visibility(VisAttr);
 		}
 	}
+
 }
 
 #undef LOCTEXT_NAMESPACE
