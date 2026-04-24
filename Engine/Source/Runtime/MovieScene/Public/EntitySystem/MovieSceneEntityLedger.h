@@ -81,6 +81,24 @@ struct FEntityLedger
 	 */
 	MOVIESCENE_API void Invalidate();
 
+	/**
+	 * Invalidate all imported entities owned by a specific source object (e.g. a UMovieSceneSection).
+	 * Adds the NeedsUnlink tag to the existing entities and clears their ledger entries so the next
+	 * UpdateEntities call re-imports them through the per-query branch. Because the NeedsUnlink tag
+	 * is added outside any Instantiation phase, it cooperates correctly with systems that consume
+	 * the Instantiation-phase lifecycle (e.g. UMovieSceneEntityGroupingSystem).
+	 *
+	 * Note: unlike the other invalidation paths in this class (UpdateEntities' "no longer relevant"
+	 * sweep, UpdateConditionalEntities on condition failure, ImportEntity pre/post-roll cleanup,
+	 * UnlinkEverything) this adds only NeedsUnlink rather than FinishedMask. Those other paths are
+	 * finishing an entity's evaluation lifecycle; this one is replacing it. FinishedMask is also
+	 * consumed by UMovieSceneEvaluationHookSystem to fire "hook ended" events, which would be
+	 * incorrect for a replacement case.
+	 *
+	 * Must be called on the game thread, outside any ECS phase.
+	 */
+	MOVIESCENE_API void InvalidateImportedEntities(UMovieSceneEntitySystemLinker* Linker, TWeakObjectPtr<UObject> EntityOwner);
+
 	/*
 	* Check whether the ledger has been invalidated.
 	*/
