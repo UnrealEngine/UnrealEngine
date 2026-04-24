@@ -3,6 +3,8 @@
 #include "MoverPoseSearchTrajectoryPredictor.h"
  #include "Animation/TrajectoryTypes.h"
  #include "MoverComponent.h"
+ #include "MoverDataModelTypes.h"
+ #include "MoverSimulationTypes.h"
  #include "MoveLibrary/MovementUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoverPoseSearchTrajectoryPredictor)
@@ -164,4 +166,21 @@ void UMoverTrajectoryPredictor::GetVelocity(FVector& OutVelocity)
 	}
 
 	OutVelocity = MoverComponent->GetVelocity();
+}
+
+void UMoverTrajectoryPredictor::GetAngularVelocity(FVector& OutAngularVelocityDegrees)
+{
+	OutAngularVelocityDegrees = FVector::ZeroVector;
+
+	if (!MoverComponent)
+	{
+		UE_LOGF(LogMover, Log, "Calling GetAngularVelocity without a Mover Component. Return value will be defaulted.");
+		return;
+	}
+
+	const FMoverSyncState& SyncState = MoverComponent->GetSyncState();
+	if (const FMoverDefaultSyncState* DefaultSyncState = SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
+	{
+		OutAngularVelocityDegrees = DefaultSyncState->GetAngularVelocityDegrees_WorldSpace();
+	}
 }

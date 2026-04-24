@@ -39,7 +39,7 @@ public:
 
 		FVector Velocity = FVector::ZeroVector;
 		FVector Acceleration = FVector::ZeroVector;
-		
+
 		FVector Position = FVector::ZeroVector;
 		FQuat Facing = FQuat::Identity;
 		FQuat MeshCompRelativeRotation = FQuat::Identity;
@@ -124,12 +124,28 @@ public:
 	static UE_API void InitTrajectorySamples(FTransformTrajectory& Trajectory, FVector DefaultPosition, FQuat DefaultFacing, const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling, float DeltaTime);
 	
 	// Update history by tracking offsets that result from character intent (e.g. movement component velocity) and applying
-	// that to the current world transform. This works well on moving platforms as it only stores a history of movement
-	// that results from character intent, not movement from platforms.
+	// that to the current world transform. This works well on linearly-translating platforms as it only stores a history
+	// of movement that results from character intent, not movement from platforms. For rotating platforms use
+	// UpdateHistory_TransformHistoryWithRotation instead.
 	// Important: CurrentVelocity should be the velocity relative to the ground as reported by the character movement component or character mover etc
 	static UE_API void UpdateHistory_TransformHistory(FTransformTrajectory& Trajectory,
 													  FVector CurrentPosition,
 													  FVector CurrentVelocity,
+													  const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
+													  float DeltaTime);
+
+	// Like UpdateHistory_TransformHistory, but also applies the angular analogue of the ground-translation correction so that
+	// history stays anchored to rotating platforms. The inferred ground rotation (actual rotation delta with the character's
+	// angular intent removed) is applied to every history sample, rotating around CurrentPosition.
+	// CurrentFacing is the character's current world-space facing. CurrentAngularVelocityDegrees is the character's angular
+	// velocity in world-space degrees per second (from the same source as CurrentVelocity - i.e. excluding the movement base
+	// contribution, e.g. FMoverDefaultSyncState::GetAngularVelocityDegrees_WorldSpace).
+	UE_EXPERIMENTAL(5.8, "Experimental pose search function, API may change in the future")
+	static UE_API void UpdateHistory_TransformHistoryWithRotation(FTransformTrajectory& Trajectory,
+													  FVector CurrentPosition,
+													  FVector CurrentVelocity,
+													  FQuat CurrentFacing,
+													  FVector CurrentAngularVelocityDegrees,
 													  const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
 													  float DeltaTime);
 
@@ -217,7 +233,16 @@ public:
 	static UE_API void DrawTransformTrajectory(const UObject* WorldContextObject, UPARAM(ref) const FTransformTrajectory& InTrajectory, const float DebugThickness, float HeightOffset);
 	
 private:
-	
+
+	static UE_API void UpdateHistory_TransformHistoryInternal(FTransformTrajectory& Trajectory,
+														  FVector CurrentPosition,
+														  FVector CurrentVelocity,
+														  FQuat CurrentFacing,
+														  FVector CurrentAngularVelocityDegrees,
+														  bool bApplyAngularCorrection,
+														  const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
+														  float DeltaTime);
+
 	static UE_API FVector RemapVectorMagnitudeWithCurve(const FVector& Vector, bool bUseCurve, const FRuntimeFloatCurve& Curve);
 
 	static UE_API void UpdatePrediction_SimulateCharacterMovementInit(FTransformTrajectory& Trajectory, 
