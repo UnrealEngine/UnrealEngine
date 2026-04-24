@@ -257,7 +257,8 @@ namespace PVTexture2DImporterSettings
 		const TObjectPtr<UMaterialInterface> TextureVisualizationMaterial,
 		const TObjectPtr<UTexture2D> Texture2DAsset,
 		bool bInvertTexture,
-		float WhiteLevel
+		float WhiteLevel,
+		EPCGTextureColorChannel ColorChannel
 	)
 	{
 		UMaterialInstanceDynamic* OutMaterialInstance = nullptr;
@@ -266,9 +267,29 @@ namespace PVTexture2DImporterSettings
 		{
 			OutMaterialInstance = UMaterialInstanceDynamic::Create(TextureVisualizationMaterial, nullptr);
 			OutMaterialInstance->SetFlags(RF_Transient);
+
 			const FTaskTagScope Scope(ETaskTag::EParallelGameThread); // Needed for SetTextureParameterValue
-			OutMaterialInstance->SetTextureParameterValue(TEXT("Diffuse"), Texture2DAsset);
-			OutMaterialInstance->SetTextureParameterValue(TEXT("OpacityMask"), Texture2DAsset);
+			OutMaterialInstance->SetTextureParameterValue(TEXT("Texture"), Texture2DAsset);
+			OutMaterialInstance->SetScalarParameterValue(TEXT("InvertTextureSwitch"), bInvertTexture ? 1.f : 0.f);
+			OutMaterialInstance->SetScalarParameterValue(TEXT("WhiteLevel"), WhiteLevel);
+
+			switch (ColorChannel)
+			{
+			case EPCGTextureColorChannel::Red:
+				OutMaterialInstance->SetVectorParameterValue(TEXT("Mask"), FLinearColor(1, 0, 0, 0));
+				break;
+			case EPCGTextureColorChannel::Green:
+				OutMaterialInstance->SetVectorParameterValue(TEXT("Mask"), FLinearColor(0, 1, 0, 0));
+				break;
+			case EPCGTextureColorChannel::Blue:
+				OutMaterialInstance->SetVectorParameterValue(TEXT("Mask"), FLinearColor(0, 0, 1, 0));
+				break;
+			case EPCGTextureColorChannel::Alpha:
+				OutMaterialInstance->SetVectorParameterValue(TEXT("Mask"), FLinearColor(0, 0, 0, 1));
+				break;
+			default:
+				break;
+			}
 		}
 
 		return OutMaterialInstance;
@@ -315,7 +336,7 @@ namespace PVTexture2DImporterSettings
 UPVTexture2DImporterSettings::UPVTexture2DImporterSettings()
 {
 #if WITH_EDITORONLY_DATA
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> TextureVisualizationMaterialRef(TEXT("/Script/Engine.Material'/Engine/Engine_MI_Shaders/M_Shader_SimpleTranslucent.M_Shader_SimpleTranslucent'"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> TextureVisualizationMaterialRef(TEXT("/Script/Engine.Material'/ProceduralVegetationEditor/DefaultAssets/Visualization/Materials/M_TextureVisualization.M_TextureVisualization'"));
 	TextureVisualizationMaterial = TextureVisualizationMaterialRef.Object;
 #endif // WITH_EDITORONLY_DATA
 }
@@ -396,7 +417,8 @@ bool FPVTexture2DImporterElement::ExecuteInternal(FPCGContext* InContext) const
 			Settings->TextureVisualizationMaterial, 
 			Params.Texture2DAsset,
 			Params.bInvertImage,
-			Params.WhiteLevel
+			Params.WhiteLevel,
+			Params.ColorChannel
 		);
 		FManagedArrayCollection VisualizationCollection;
 		const TArray<FPVVisualizationSettings> VisualizationSettings = PVTexture2DImporterSettings::GetVisualizationSettings();
@@ -457,10 +479,10 @@ bool FPVTexture2DImporterElement::ExecuteInternal(FPCGContext* InContext) const
 
 	const ETracePerimeterCurvesResult TracePerimeterCurvesResult = TracePerimeterCurves(
 		Params.Texture2DAsset,
-		Params.SampleWidth,
-		Params.SampleHeight,
+		Params.SampleResolution,
 		Params.bInvertImage,
 		Params.WhiteLevel,
+		Params.ColorChannel,
 		Params.MinBoundsArea,
 		Params.SmoothingIterations,
 		Params.SimplificationAmount,
