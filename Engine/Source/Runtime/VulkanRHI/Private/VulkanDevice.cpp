@@ -1279,7 +1279,7 @@ void FVulkanDevice::ChooseVariableRateShadingMethod()
 
 	auto IsFragmentDensityMapAvailable = [](FOptionalVulkanDeviceExtensions& ExtensionFlags)
 	{
-		return ExtensionFlags.HasEXTFragmentDensityMap;
+		return ExtensionFlags.HasEXTFragmentDensityMap == 1;
 	};
 
 	auto TurnOffFragmentShadingRate = [](VkPhysicalDeviceFragmentShadingRateFeaturesKHR& FragmentShadingRateFeatures)
@@ -1304,10 +1304,27 @@ void FVulkanDevice::ChooseVariableRateShadingMethod()
 	int32 VRSFormatPreference = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Vulkan.VRSFormat"))->GetValueOnAnyThread();
 	UE_LOGF(LogVulkanRHI, Display, "Vulkan Variable Rate Shading choice: %d.", VRSFormatPreference);
 
-	// If both FSR and FDM are available we turn off the one that we're not using to prevent Vulkan validation layers warnings.
-	if (IsFragmentDensityMapAvailable(OptionalDeviceExtensions) && IsFragmentShadingRateAvailable(OptionalDeviceExtensionProperties.FragmentShadingRateFeatures))
+	const bool bFSRAvailable = IsFragmentShadingRateAvailable(OptionalDeviceExtensionProperties.FragmentShadingRateFeatures);
+	const bool bFDMAvailable = IsFragmentDensityMapAvailable(OptionalDeviceExtensions);
+
+	// Whether we prefer Fragment Shading Rate, or Fragment Density Map.
+	const bool bPreferFSR = (VRSFormatPreference <= (uint8)EVulkanVariableRateShadingPreference::RequireFSR);
+	
+	// Whether we allow falling back to the other extension if our preferred extension is unavailable.
+	const bool bAllowFallback = (VRSFormatPreference == (uint8)EVulkanVariableRateShadingPreference::PreferFSR || VRSFormatPreference == (uint8)EVulkanVariableRateShadingPreference::PreferFDM);
+
+	// Whether we should print an error if our preferred extension is unavailable.
+	const bool bErrorIfUnavailable = !bAllowFallback && (VRSFormatPreference == (uint8)EVulkanVariableRateShadingPreference::RequireFSR || VRSFormatPreference == (uint8)EVulkanVariableRateShadingPreference::RequireFDM);
+
+	const bool bPreferredAvailable = bPreferFSR ? bFSRAvailable : bFDMAvailable;
+	const bool bFallbackAvailable = bAllowFallback && (bPreferFSR ? bFDMAvailable : bFSRAvailable);
+
+	if (bPreferredAvailable)
 	{
-		if (VRSFormatPreference <= (uint8)EVulkanVariableRateShadingPreference::RequireFSR)
+		UE_LOGF(LogVulkanRHI, Display, "Fragment %ls was %ls and is available.", bPreferFSR ? TEXT("Shading Rate") : TEXT("Density Map"), bAllowFallback ? TEXT("requested") : TEXT("required"));
+
+		// Turn off our non-preferred method in case both are available in order to prevent Vulkan validation layers warnings.
+		if (bPreferFSR)
 		{
 			TurnOffFragmentDensityMap(OptionalDeviceExtensions, OptionalDeviceExtensionProperties.FragmentDensityMapFeatures, OptionalDeviceExtensionProperties.FragmentDensityMap2Features);
 		}
@@ -1315,33 +1332,29 @@ void FVulkanDevice::ChooseVariableRateShadingMethod()
 		{
 			TurnOffFragmentShadingRate(OptionalDeviceExtensionProperties.FragmentShadingRateFeatures);
 		}
-		return;
 	}
-	// When only FSR is available.
-	if (IsFragmentShadingRateAvailable(OptionalDeviceExtensionProperties.FragmentShadingRateFeatures))
+	else
 	{
-		if (VRSFormatPreference == (uint8)EVulkanVariableRateShadingPreference::UseFDMOnlyIfAvailable)
+		if (bErrorIfUnavailable)
 		{
-			UE_LOGF(LogVulkanRHI, Display, "Fragment Density Map was requested but is not available.");
+			UE_LOGF(LogVulkanRHI, Error, "Fragment %ls was required but is not available.", bPreferFSR ? TEXT("Shading Rate") : TEXT("Density Map"));
 		}
-		else if (VRSFormatPreference == (uint8)EVulkanVariableRateShadingPreference::RequireFDM)
+		else
 		{
-			UE_LOGF(LogVulkanRHI, Error, "Fragment Density Map was required but is not available.");
+			UE_LOGF(LogVulkanRHI, Display, "Fragment %ls was %ls but is not available.", bPreferFSR ? TEXT("Shading Rate") : TEXT("Density Map"), bAllowFallback ? TEXT("requested") : TEXT("required"));
 		}
-		TurnOffFragmentDensityMap(OptionalDeviceExtensions, OptionalDeviceExtensionProperties.FragmentDensityMapFeatures, OptionalDeviceExtensionProperties.FragmentDensityMap2Features);
-	}
-	// When only FDM is available.
-	if (IsFragmentDensityMapAvailable(OptionalDeviceExtensions))
-	{
-		if (VRSFormatPreference == (uint8)EVulkanVariableRateShadingPreference::UseFSROnlyIfAvailable)
+
+		if (bAllowFallback)
 		{
-			UE_LOGF(LogVulkanRHI, Display, "Fragment Shading Rate was requested but is not available.");
+			if (bFallbackAvailable)
+			{
+				UE_LOGF(LogVulkanRHI, Display, "Falling back to Fragment %ls.", bPreferFSR ? TEXT("Density Map") : TEXT("Shading Rate"));
+			}
+			else
+			{
+				UE_LOGF(LogVulkanRHI, Display, "Fragment %ls is not available as a fallback.", bPreferFSR ? TEXT("Density Map") : TEXT("Shading Rate"));
+			}
 		}
-		else if (VRSFormatPreference == (uint8)EVulkanVariableRateShadingPreference::RequireFSR)
-		{
-			UE_LOGF(LogVulkanRHI, Error, "Fragment Shading Rate was required but is not available.");
-		}
-		TurnOffFragmentShadingRate(OptionalDeviceExtensionProperties.FragmentShadingRateFeatures);
 	}
 }
 
