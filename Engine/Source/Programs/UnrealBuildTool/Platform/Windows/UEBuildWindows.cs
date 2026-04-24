@@ -1478,7 +1478,6 @@ namespace UnrealBuildTool
 				Target.WindowsPlatform.bAllowRadLinker = false;
 			}
 
-
 			Target.bCompileISPC = true;
 
 			if (OperatingSystem.IsWindows())

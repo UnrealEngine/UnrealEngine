@@ -588,10 +588,10 @@ namespace AutomationTool.Tasks
 						{
 							foreach(string combinedBuildPart in SplitDelimitedList(_parameters.AdditionalBuildParts))
 							{								
-								string[] separatedBuildPart = combinedBuildPart.Split('=',StringSplitOptions.RemoveEmptyEntries);								
-								if(separatedBuildPart.Count()==2)
+								string[] separatedBuildPart = combinedBuildPart.Split('=',StringSplitOptions.RemoveEmptyEntries);
+								if(separatedBuildPart.Length==2)
 								{
-									Logger.LogInformation("Writing {separatedBuildPart[0]} part",separatedBuildPart[0]);
+									Logger.LogInformation("Writing {BuildPartName} part", separatedBuildPart[0]);
 									writer.WriteObjectStart(separatedBuildPart[0]);
 									{
 										writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
@@ -601,7 +601,7 @@ namespace AutomationTool.Tasks
 								}
 								else
 								{
-									Logger.LogError("Additonal buildpart was specified but contained an invalid partName:partFiles pair. It included {combinedBuildPart}", combinedBuildPart);
+									Logger.LogError("Additonal buildpart was specified but contained an invalid partName:partFiles pair. It included {CombinedBuildPart}", combinedBuildPart);
 									throw new AutomationException("buildPart Syntax is incorrect");
 								}
 							}
