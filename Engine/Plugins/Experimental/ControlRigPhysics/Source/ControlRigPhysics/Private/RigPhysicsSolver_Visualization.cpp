@@ -40,12 +40,44 @@ namespace RigPhysicsSolverDraw
 }
 
 TAutoConsoleVariable<int> CVarControlRigPhysicsShowActiveContactsOverride(
-	TEXT("ControlRig.Physics.ShowActiveContactsOveride"), -1,
+	TEXT("ControlRig.Physics.ShowActiveContactsOverride"), -1,
 	TEXT("Whether to draw active contacts (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
 
 TAutoConsoleVariable<int> CVarControlRigPhysicsShowInactiveContactsOverride(
-	TEXT("ControlRig.Physics.ShowInactiveContactsOveride"), -1,
+	TEXT("ControlRig.Physics.ShowInactiveContactsOverride"), -1,
 	TEXT("Whether to draw inactive contacts (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
+
+TAutoConsoleVariable<int> CVarControlRigPhysicsShowBodiesOverride(
+	TEXT("ControlRig.Physics.ShowBodiesOverride"), -1,
+	TEXT("Whether to draw bodies (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
+
+TAutoConsoleVariable<int> CVarControlRigPhysicsShowCentreOfMassOverride(
+	TEXT("ControlRig.Physics.ShowCentreOfMassOverride"), -1,
+	TEXT("Whether to draw centres of mass (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
+
+TAutoConsoleVariable<int> CVarControlRigPhysicsShowJointsOverride(
+	TEXT("ControlRig.Physics.ShowJointsOverride"), -1,
+	TEXT("Whether to draw joints (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
+
+TAutoConsoleVariable<int> CVarControlRigPhysicsShowControlsOverride(
+	TEXT("ControlRig.Physics.ShowControlsOverride"), -1,
+	TEXT("Whether to draw controls (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
+
+TAutoConsoleVariable<int> CVarControlRigPhysicsShowWorldObjectsOverride(
+	TEXT("ControlRig.Physics.ShowWorldObjectsOverride"), -1,
+	TEXT("Whether to draw world objects (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
+
+TAutoConsoleVariable<int> CVarControlRigPhysicsShowWorldOverlapBoxOverride(
+	TEXT("ControlRig.Physics.ShowWorldOverlapBoxOverride"), -1,
+	TEXT("Whether to draw the world overlap box (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
+
+//======================================================================================================================
+// Tri-state helper for the Show*Override CVars: -1 defers to the authored setting, 0 forces off, anything else forces on.
+inline bool GetControlRigPhysicsShow(const bool SettingsValue, const TAutoConsoleVariable<int>& CVar)
+{
+	const int32 ShowOverride = CVar.GetValueOnAnyThread();
+	return ShowOverride < 0 ? SettingsValue : (ShowOverride != 0);
+}
 
 //======================================================================================================================
 static FLinearColor GetColor(bool bIsKinematic, bool bCollides)
@@ -182,6 +214,7 @@ static void DrawShapes(
 static void DrawActor(
 	FRigVMDrawInterface&                    DI,
 	const FRigPhysicsVisualizationSettings& VisualizationSettings,
+	const bool                              bShowCentreOfMass,
 	const FTransform&                       SpaceTransform,
 	const ImmediatePhysics::FActorHandle&   ActorHandle)
 {
@@ -198,7 +231,7 @@ static void DrawActor(
 			ParticleTransform, ImplicitObject, ShapeInstance.Get());
 	}
 
-	if (VisualizationSettings.bShowCentreOfMass)
+	if (bShowCentreOfMass)
 	{
 		float Size = 1.0f * VisualizationSettings.ShapeSize;
 		DI.DrawAxes(
@@ -448,11 +481,29 @@ void FRigPhysicsSolver::Draw(
 	// component space.
 	const FTransform SpaceTransform = ConvertSimSpaceTransformToComponentSpace(SolverSettings, FTransform());
 
-	if (VisualizationSettings.bShowBodies)
+	// Resolve each Show* toggle against its matching override CVar once per Draw call.
+	const bool bShowBodies = GetControlRigPhysicsShow(
+		VisualizationSettings.bShowBodies, CVarControlRigPhysicsShowBodiesOverride);
+	const bool bShowCentreOfMass = GetControlRigPhysicsShow(
+		VisualizationSettings.bShowCentreOfMass, CVarControlRigPhysicsShowCentreOfMassOverride);
+	const bool bShowJoints = GetControlRigPhysicsShow(
+		VisualizationSettings.bShowJoints, CVarControlRigPhysicsShowJointsOverride);
+	const bool bShowControls = GetControlRigPhysicsShow(
+		VisualizationSettings.bShowControls, CVarControlRigPhysicsShowControlsOverride);
+	const bool bShowWorldObjects = GetControlRigPhysicsShow(
+		VisualizationSettings.bShowWorldObjects, CVarControlRigPhysicsShowWorldObjectsOverride);
+	const bool bShowWorldOverlapBox = GetControlRigPhysicsShow(
+		VisualizationSettings.bShowWorldOverlapBox, CVarControlRigPhysicsShowWorldOverlapBoxOverride);
+	const bool bShowActiveContacts = GetControlRigPhysicsShow(
+		VisualizationSettings.bShowActiveContacts, CVarControlRigPhysicsShowActiveContactsOverride);
+	const bool bShowInactiveContacts = GetControlRigPhysicsShow(
+		VisualizationSettings.bShowInactiveContacts, CVarControlRigPhysicsShowInactiveContactsOverride);
+
+	if (bShowBodies)
 	{
 		if (CollisionActorHandle)
 		{
-			DrawActor(*DI, VisualizationSettings, SpaceTransform, *CollisionActorHandle);
+			DrawActor(*DI, VisualizationSettings, bShowCentreOfMass, SpaceTransform, *CollisionActorHandle);
 		}
 
 		for (const TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
@@ -460,12 +511,12 @@ void FRigPhysicsSolver::Draw(
 			const FRigBodyRecord& Record = BodyRecordPair.Value;
 			if (const ImmediatePhysics::FActorHandle* ActorHandle = Record.ActorHandle)
 			{
-				DrawActor(*DI, VisualizationSettings, SpaceTransform, *ActorHandle);
+				DrawActor(*DI, VisualizationSettings, bShowCentreOfMass, SpaceTransform, *ActorHandle);
 			}
 		}
 	}
 
-	if (VisualizationSettings.bShowJoints)
+	if (bShowJoints)
 	{
 		for (const TPair<FRigComponentKey, FRigJointRecord>& JointRecordPair : JointRecords)
 		{
@@ -477,7 +528,7 @@ void FRigPhysicsSolver::Draw(
 		}
 	}
 
-	if (VisualizationSettings.bShowControls)
+	if (bShowControls)
 	{
 		for (const TPair<FRigComponentKey, FRigControlRecord>& ControlRecordPair : ControlRecords)
 		{
@@ -495,7 +546,7 @@ void FRigPhysicsSolver::Draw(
 		}
 	}
 
-	if (VisualizationSettings.bShowWorldOverlapBox)
+	if (bShowWorldOverlapBox)
 	{
 		if (WorldOverlapBox.IsValid)
 		{
@@ -505,30 +556,22 @@ void FRigPhysicsSolver::Draw(
 			DI->DrawBox(
 				BoxRelComponentTM,
 				FTransform(FQuat::Identity, FVector::ZeroVector, WorldOverlapBox.GetSize()),
-				FColor::Green, 
+				FColor::Green,
 				VisualizationSettings.LineThickness);
 		}
 	}
 
-	if (VisualizationSettings.bShowWorldObjects)
+	if (bShowWorldObjects)
 	{
 		for (TPair<FWorldObjectKey, FWorldObject>& WorldObjectPair : *WorldObjects.Get())
 		{
 			FWorldObject& WorldObject = WorldObjectPair.Value;
 			if (WorldObject.ActorHandle)
 			{
-				DrawActor(*DI, VisualizationSettings, SpaceTransform, *WorldObject.ActorHandle);
+				DrawActor(*DI, VisualizationSettings, bShowCentreOfMass, SpaceTransform, *WorldObject.ActorHandle);
 			}
 		}
 	}
-
-	int32 ShowActiveOverride = CVarControlRigPhysicsShowActiveContactsOverride.GetValueOnAnyThread();
-	int32 ShowInactiveOverride = CVarControlRigPhysicsShowInactiveContactsOverride.GetValueOnAnyThread();
-
-	bool bShowActiveContacts = ShowActiveOverride < 0 ? VisualizationSettings.bShowActiveContacts : 
-		(ShowActiveOverride ? true : false);
-	bool bShowInactiveContacts = ShowInactiveOverride < 0 ? VisualizationSettings.bShowInactiveContacts :
-		(ShowInactiveOverride ? true : false);
 
 	if (bShowActiveContacts || bShowInactiveContacts)
 	{
