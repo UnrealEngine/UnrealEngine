@@ -133,16 +133,6 @@ const FBoneAnimationTrack& UAnimDataModel::GetBoneTrackByName(FName TrackName) c
 	return *TrackPtr;
 }
 
-const FBoneAnimationTrack* UAnimDataModel::FindBoneTrackByIndex(int32 BoneIndex) const
-{
-	const FBoneAnimationTrack* TrackPtr = BoneAnimationTracks.FindByPredicate([BoneIndex](const FBoneAnimationTrack& Track)
-	{
-		return Track.BoneTreeIndex == BoneIndex;
-	});
-
-	return TrackPtr;
-}
-
 int32 UAnimDataModel::GetBoneTrackIndex(const FBoneAnimationTrack& Track) const
 {
 	return BoneAnimationTracks.IndexOfByPredicate([&Track](const FBoneAnimationTrack& SearchTrack)
@@ -153,12 +143,10 @@ int32 UAnimDataModel::GetBoneTrackIndex(const FBoneAnimationTrack& Track) const
 
 int32 UAnimDataModel::GetBoneTrackIndexByName(FName TrackName) const
 {
-	if (const FBoneAnimationTrack* TrackPtr = FindBoneTrackByName(TrackName))
+	return BoneAnimationTracks.IndexOfByPredicate([TrackName](const FBoneAnimationTrack& SearchTrack)
 	{
-		return GetBoneTrackIndex(*TrackPtr);
-	}
-
-	return INDEX_NONE;
+		return SearchTrack.Name == TrackName;
+	});
 }
 
 double UAnimDataModel::GetPlayLength() const
@@ -310,7 +298,7 @@ const FAnimationCurveData& UAnimDataModel::GetCurveData() const
 
 void UAnimDataModel::IterateBoneKeys(const FName& BoneName, TFunction<bool(const FVector3f& Pos, const FQuat4f&, const FVector3f, const FFrameNumber&)> IterationFunction) const
 {
-	if (const FBoneAnimationTrack* Track = FindBoneTrackByName(BoneName))
+	if (const FBoneAnimationTrack* Track = BoneAnimationTracks.FindByPredicate([BoneName](const FBoneAnimationTrack& SearchTrack) { return SearchTrack.Name == BoneName; }))
 	{
 		for (int32 KeyIndex = 0; KeyIndex < GetNumberOfKeys(); ++KeyIndex)
 		{
@@ -847,14 +835,6 @@ USkeleton* UAnimDataModel::GetSkeleton() const
 }
 
 FBoneAnimationTrack* UAnimDataModel::FindMutableBoneTrackByName(FName Name)
-{
-	return BoneAnimationTracks.FindByPredicate([Name](const FBoneAnimationTrack& Track)
-	{
-		return Track.Name == Name;
-	});
-}
-
-const FBoneAnimationTrack* UAnimDataModel::FindBoneTrackByName(FName Name) const
 {
 	return BoneAnimationTracks.FindByPredicate([Name](const FBoneAnimationTrack& Track)
 	{

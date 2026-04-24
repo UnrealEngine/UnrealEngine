@@ -420,13 +420,6 @@ EAlphaBlendOption FAnimNode_BlendListBase::GetBlendType() const
 	return GET_ANIM_NODE_DATA(EAlphaBlendOption, BlendType);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool FAnimNode_BlendListBase::GetResetChildOnActivation() const
-{
-	return GetChildUpdateMode() == EBlendListChildUpdateMode::ResetChildOnActivate;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 EBlendListChildUpdateMode FAnimNode_BlendListBase::GetChildUpdateMode() const
 {
 	return GET_ANIM_NODE_DATA(EBlendListChildUpdateMode, ChildUpateMode);

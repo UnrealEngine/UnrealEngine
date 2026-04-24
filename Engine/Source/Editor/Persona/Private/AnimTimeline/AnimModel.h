@@ -32,28 +32,16 @@ public:
 	virtual void Initialize();
 
 	/** Get the root tracks representing the tree */
-	UE_DEPRECATED(5.1, "Mutable access to root tracks is deprecated, please use AddRootTrack/ClearRootTracks/ForEachRootTrack")
-	TArray<TSharedRef<FAnimTimelineTrack>>& GetRootTracks() 
+	UE_DEPRECATED(5.8, "Please use GetAllRootTracks instead.")
+	const TArray<TSharedRef<FAnimTimelineTrack>>& GetRootTracks() const
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return RootTracks;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	/** Get the root tracks representing the tree */
-	const TArray<TSharedRef<FAnimTimelineTrack>>& GetRootTracks() const 
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return RootTracks;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** Get the root tracks representing the tree - alias to aid deprecation */
 	const TArray<TSharedRef<FAnimTimelineTrack>>& GetAllRootTracks() const
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return RootTracks;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** Get the current view range */
@@ -210,7 +198,6 @@ protected:
 
 protected:	
 	/** Tracks used to generate a tree */
-	UE_DEPRECATED(5.1, "Direct access to RootTracks is deprecated, please use GetRootTracks/AddRootTrack/ClearRootTracks")
 	TArray<TSharedRef<FAnimTimelineTrack>> RootTracks;
 
 	/** Tracks that are selected */

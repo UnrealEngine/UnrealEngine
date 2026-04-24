@@ -2178,20 +2178,6 @@ const FMontageEvaluationState* FAnimInstanceProxy::GetActiveMontageEvaluationSta
 }
 
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-TMap<FName, UE::Anim::FSlotInertializationRequest>& FAnimInstanceProxy::GetSlotGroupInertializationRequestMap()
-{
-	if (bUseMainInstanceMontageEvaluationData && GetMainInstanceProxy())
-	{
-		return GetMainInstanceProxy()->SlotGroupInertializationRequestMap;
-	}
-
-	return SlotGroupInertializationRequestMap;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 TMap<FName, FInertializationRequest>& FAnimInstanceProxy::GetSlotGroupInertializationRequestDataMap()
 {
 	if (bUseMainInstanceMontageEvaluationData && GetMainInstanceProxy())

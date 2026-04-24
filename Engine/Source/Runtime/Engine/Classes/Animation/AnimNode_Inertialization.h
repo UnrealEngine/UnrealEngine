@@ -77,9 +77,6 @@ struct FInertializationCurve
 {
 	FBlendedHeapCurve BlendedCurve;
 
-	UE_DEPRECATED(5.3, "CurveUIDToArrayIndexLUT is no longer used.")
-	TArray<uint16> CurveUIDToArrayIndexLUT;
-
 	FInertializationCurve() = default;
 
 	FInertializationCurve(const FInertializationCurve& Other)
@@ -387,18 +384,6 @@ public: // FAnimNode_Base
 
 	ENGINE_API virtual bool NeedsDynamicReset() const override;
 	ENGINE_API virtual void ResetDynamics(ETeleportType InTeleportType) override;
-
-protected:
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-	UE_DEPRECATED(5.4, "This function is longer called by the node internally as inertialization method is now private.")
-	ENGINE_API virtual void StartInertialization(FPoseContext& Context, FInertializationPose& PreviousPose1, FInertializationPose& PreviousPose2, float Duration, TArrayView<const float> DurationPerBone, /*OUT*/ FInertializationPoseDiff& OutPoseDiff);
-
-	UE_DEPRECATED(5.4, "This function is longer called by the node internally as inertialization method is now private.")
-	ENGINE_API virtual void ApplyInertialization(FPoseContext& Context, const FInertializationPoseDiff& PoseDiff, float ElapsedTime, float Duration, TArrayView<const float> DurationPerBone);
-
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 private:
 

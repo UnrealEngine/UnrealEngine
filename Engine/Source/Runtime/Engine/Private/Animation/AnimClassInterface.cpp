@@ -2,8 +2,6 @@
 
 #include "Animation/AnimClassInterface.h"
 #include "Animation/AnimNodeBase.h"
-#include "Animation/AnimSubsystem_PropertyAccess.h"
-#include "Animation/AnimSubsystem_Base.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimClassInterface)
 
@@ -100,26 +98,6 @@ bool IAnimClassInterface::IsAnimBlueprintFunction(IAnimClassInterface* InAnimCla
 		}
 	}
 	return false;
-}
-
-const TArray<FExposedValueHandler>& IAnimClassInterface::GetExposedValueHandlers() const 
-{
-	const FAnimSubsystem_Base& BaseSubsystem = GetSubsystem<FAnimSubsystem_Base>();
-	return BaseSubsystem.GetExposedValueHandlers();
-}
-
-const FPropertyAccessLibrary& IAnimClassInterface::GetPropertyAccessLibrary() const
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS 
-	return GetRootClass()->GetPropertyAccessLibrary_Direct();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-const FPropertyAccessLibrary& IAnimClassInterface::GetPropertyAccessLibrary_Direct() const
-{
-	// Legacy support
-	const FAnimSubsystem_PropertyAccess& PropertyAccessSubsystem = GetSubsystem<FAnimSubsystem_PropertyAccess>();
-	return PropertyAccessSubsystem.GetLibrary();
 }
 
 // This inverts the logic from FProperty::ContainerUObjectPtrToValuePtrInternal, allowing access to the containing UObject

@@ -207,18 +207,6 @@ public:
 	virtual const FBoneAnimationTrack& GetBoneTrackByName(FName TrackName) const = 0;
 
 	/**
-	* @return	Bone animation track for the provided (bone) name if found, otherwise returns a nullptr 
-	*/
-	UE_DEPRECATED(5.2, "FindBoneTrackByName has been deprecated")
-	virtual const FBoneAnimationTrack* FindBoneTrackByName(FName Name) const = 0;
-
-	/**
-	* @return	Bone animation track for the provided index if valid, otherwise returns a nullptr 
-	*/
-	UE_DEPRECATED(5.2, "FindBoneTrackByIndex has been deprecated")
-	virtual const FBoneAnimationTrack* FindBoneTrackByIndex(int32 BoneIndex) const = 0;
-
-	/**
 	* @return	Internal track index for the provided bone animation track if found, otherwise returns INDEX_NONE 
 	*/
 	UE_DEPRECATED(5.2, "FindBoneTrackByIndex has been deprecated")

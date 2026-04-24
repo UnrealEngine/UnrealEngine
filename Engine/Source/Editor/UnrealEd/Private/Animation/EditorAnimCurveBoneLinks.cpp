@@ -16,6 +16,7 @@ UEditorAnimCurveBoneLinks::UEditorAnimCurveBoneLinks(const FObjectInitializer& O
 {
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UEditorAnimCurveBoneLinks::Initialize(const TWeakPtr<class IEditableSkeleton> InEditableSkeleton, const FSmartName& InCurveName, FOnAnimCurveBonesChange OnChangeIn)
 {
 	AnimCurveMetaData = nullptr;
@@ -23,6 +24,7 @@ void UEditorAnimCurveBoneLinks::Initialize(const TWeakPtr<class IEditableSkeleto
 	OnChange = OnChangeIn;
 	SetFlags(RF_Transactional);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UEditorAnimCurveBoneLinks::Initialize(UAnimCurveMetaData* InAnimCurveMetaData, const FName& InCurveName, FOnAnimCurveBonesChange OnChangeIn)
 {
@@ -30,17 +32,6 @@ void UEditorAnimCurveBoneLinks::Initialize(UAnimCurveMetaData* InAnimCurveMetaDa
 	CurveName = InCurveName;
 	OnChange = OnChangeIn;
 	SetFlags(RF_Transactional);
-}
-
-void UEditorAnimCurveBoneLinks::Refresh(const FSmartName& InCurveName, const TArray<FBoneReference>& CurrentLinks, uint8 InMaxLOD)
-{
-	if (AnimCurveMetaData.IsValid())
-	{
-		// double check the name
-		CurveName = InCurveName.DisplayName;
-		ConnectedBones = CurrentLinks;
-		MaxLOD = InMaxLOD;
-	}
 }
 
 void UEditorAnimCurveBoneLinks::Refresh(const FName& InCurveName, const TArray<FBoneReference>& CurrentLinks, uint8 InMaxLOD)

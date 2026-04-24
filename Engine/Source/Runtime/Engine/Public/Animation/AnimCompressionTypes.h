@@ -233,9 +233,6 @@ public:
 	double SequenceLength;
 
 	/** Number of keys within the (non-uniform) RawAnimationData tracks */
-	
-	UE_DEPRECATED(5.0, "NumberOfFrames has been replaced with NumberOfKeys and GetNumberOfFrames")
-	int32 NumberOfFrames;
 	int32 NumberOfKeys;
 
 	int32 GetNumberOfFrames() const { return FMath::Max(NumberOfKeys - 1, 1); }
@@ -433,9 +430,6 @@ struct ICompressedAnimData
 	int32 CompressedNumberOfKeys;
 
 #if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.0, "CompressedNumberOfFrames has been replaced with CompressedNumberOfKeys")
-    int32 CompressedNumberOfFrames;
-	
 	/** The error stats from the current bone compression codec. */
 	FAnimationErrorStats BoneCompressionErrorStats;
 #endif
@@ -783,9 +777,6 @@ public:
 	 */
 	TArray<struct FTrackToSkeletonMap> CompressedTrackToSkeletonMapTable;
 
-	UE_DEPRECATED(5.3, "Please use IndexedCurveNames.")
-	TArray<struct FSmartName> CompressedCurveNames;
-
 	/** Curve names for each compressed curve track, indices sorted by FName */
 	TArray<FAnimCompressedCurveIndexedName> IndexedCurveNames;
 
@@ -913,31 +904,6 @@ namespace UE::Anim::Compression {
 }
 #endif // WITH_EDITORONLY_DATA
 
-UE_DEPRECATED(5.1, "Signature of DecompressPose has been deprecated, use UE::Anim::Decompression::DecompressPose instead")
-extern void DecompressPose(FCompactPose& OutPose,
-							const FCompressedAnimSequence& CompressedData,
-							const FAnimExtractContext& ExtractionContext,
-							USkeleton* Skeleton,
-							float SequenceLength,
-							EAnimInterpolationType Interpolation,
-							bool bIsBakedAdditive,
-							const TArray<FTransform>& RetargetTransforms,
-							FName SourceName,
-							const FRootMotionReset& RootMotionReset);
-
-UE_DEPRECATED(5.1, "Signature of DecompressPose has been deprecated, use UE::Anim::Decompression::DecompressPose instead")
-extern void DecompressPose(	FCompactPose& OutPose,
-							const FCompressedAnimSequence& CompressedData,
-							const FAnimExtractContext& ExtractionContext,
-							USkeleton* SourceSkeleton,
-							float SequenceLength,
-							EAnimInterpolationType Interpolation,
-							bool bIsBakedAdditive,
-							FName RetargetSource,
-							FName SourceName,
-							const FRootMotionReset& RootMotionReset);
-
-
 #if WITH_EDITOR
 extern FGuid GenerateGuidFromRawAnimData(const TArray<FRawAnimSequenceTrack>& RawAnimationData, const FRawCurveTracks& RawCurveData);
-#endif 
+#endif

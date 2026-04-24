@@ -70,11 +70,6 @@ struct FSimSpaceSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float WorldAlpha;
 
-#if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.1, "This property has been deprecated. Please, use WorldAlpha.")
-	float MasterAlpha = 0.f;
-#endif // WITH_EDITORONLY_DATA
-
 	// Multiplier on the Z-component of velocity and acceleration that is passed to the simulation. Usually from 0.0 to 1.0 to 
 	// reduce the effects of jumping and crouching on the simulation, but it can be higher than 1.0 if you need to exaggerate this motion for some reason.
 	// Should probably have been called "WorldAlphaScaleZ".

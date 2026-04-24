@@ -55,10 +55,12 @@ void FPoseDataContainer::PostSerialize(const FArchive& Ar)
 #if WITH_EDITORONLY_DATA
 	if(Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::AnimationRemoveSmartNames)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		for(const FSmartName& PoseName : PoseNames_DEPRECATED)
 		{
 			PoseFNames.Add(PoseName.DisplayName);
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif
 
@@ -1141,13 +1143,6 @@ void UPoseAsset::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	Super::PreSave(ObjectSaveContext);
 }
 
-void UPoseAsset::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UPoseAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
@@ -1200,19 +1195,9 @@ const TArray<FName>& UPoseAsset::GetPoseFNames() const
 	return PoseContainer.PoseFNames;
 }
 
-const TArray<FSmartName> UPoseAsset::GetPoseNames() const
-{
-	return TArray<FSmartName>();
-}
-
 const TArray<FName>& UPoseAsset::GetTrackNames() const
 {
 	return PoseContainer.Tracks;
-}
-
-const TArray<FSmartName> UPoseAsset::GetCurveNames() const
-{
-	return TArray<FSmartName>();
 }
 
 const TArray<FName> UPoseAsset::GetCurveFNames() const
@@ -1559,11 +1544,6 @@ void UPoseAsset::Reinitialize()
 	BasePoseIndex = INDEX_NONE;
 }
 
-void UPoseAsset::RenameSmartName(const FName& InOriginalName, const FName& InNewName)
-{
-	RenamePoseOrCurveName(InOriginalName, InNewName);
-}
-
 void UPoseAsset::RenamePoseOrCurveName(const FName& InOriginalName, const FName& InNewName)
 {
 	if(PoseContainer.PoseFNames.Contains(InNewName) || PoseContainer.Curves.ContainsByPredicate([InNewName](const FAnimCurveBase& InCurve){ return InCurve.GetName() == InNewName; }))
@@ -1591,11 +1571,6 @@ void UPoseAsset::RenamePoseOrCurveName(const FName& InOriginalName, const FName&
 	}
 
 	PoseContainer.RebuildCurveIndexTable();
-}
-
-void UPoseAsset::RemoveSmartNames(const TArray<FName>& InNamesToRemove)
-{
-	RemovePoseOrCurveNames(InNamesToRemove);
 }
 
 void UPoseAsset::RemovePoseOrCurveNames(const TArray<FName>& InNamesToRemove)
@@ -2104,16 +2079,6 @@ void FPoseDataContainer::DeleteTrack(int32 TrackIndex)
 }
 
 #if WITH_EDITOR
-FName UPoseAsset::GetUniquePoseName(const USkeleton* Skeleton)
-{
-	return NAME_None;
-}
-
-FSmartName UPoseAsset::GetUniquePoseSmartName(USkeleton* Skeleton)
-{
-	return FSmartName();
-}
-
 FName UPoseAsset::GetUniquePoseName(UPoseAsset* PoseAsset)
 {
 	check(PoseAsset);

@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Animation/AnimCompressionDerivedData.h"
-#include "Animation/AnimCompressionDerivedDataPublic.h"
 #include "DerivedDataCacheInterface.h"
 #include "Misc/ScopeExit.h"
 #include "Stats/Stats.h"
@@ -17,13 +16,9 @@
 
 DECLARE_CYCLE_STAT(TEXT("Anim Compression (Derived Data)"), STAT_AnimCompressionDerivedData, STATGROUP_Anim);
 
-FDerivedDataAnimationCompression::FDerivedDataAnimationCompression(const TCHAR* InTypeName, const FString& InAssetDDCKey,
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	TSharedPtr<FAnimCompressContext> InCompressContext)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+FDerivedDataAnimationCompression::FDerivedDataAnimationCompression(const TCHAR* InTypeName, const FString& InAssetDDCKey)
 	: TypeName(InTypeName)
 	, AssetDDCKey(InAssetDDCKey)
-	, CompressContext(InCompressContext)
 {
 
 }
@@ -79,15 +74,10 @@ bool FDerivedDataAnimationCompression::Build( TArray<uint8>& OutDataArray )
 
 #if DO_CHECK
 		FString CompressionName = DataToCompress.BoneCompressionSettings->GetFullName();
-		
-		ensureMsgf(bCompressionSuccessful, TEXT("Anim Compression failed for Sequence '%s' with compression scheme '%s': compressed data empty\n\tAnimIndex: %i\n\tMaxAnim:%i"), 
+
+		ensureMsgf(bCompressionSuccessful, TEXT("Anim Compression failed for Sequence '%s' with compression scheme '%s': compressed data empty"),
 											*DataToCompress.FullName,
-											*CompressionName,
-											PRAGMA_DISABLE_DEPRECATION_WARNINGS
-											CompressContext.Get()->AnimIndex,
-											CompressContext.Get()->MaxAnimations
-											PRAGMA_ENABLE_DEPRECATION_WARNINGS
-											);
+											*CompressionName);
 #endif
 	}
 
@@ -95,13 +85,6 @@ bool FDerivedDataAnimationCompression::Build( TArray<uint8>& OutDataArray )
 
 	if (bCompressionSuccessful)
 	{
-		const double CompressionEndTime = FPlatformTime::Seconds();
-		const double CompressionTime = CompressionEndTime - CompressionStartTime;
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		CompressContext->GatherPostCompressionStats(OutData, DataToCompress.BoneData, DataToCompress.AnimFName, CompressionTime, true);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 		OutData.CompressedByteStream = MoveTemp(CompressionResult.CompressedByteStream);
 		OutData.CompressedDataStructure = MoveTemp(CompressionResult.AnimData);
 		OutData.BoneCompressionCodec = CompressionResult.Codec;

@@ -21,7 +21,6 @@
 #include "K2Node_TransitionRuleGetter.h"
 #include "Animation/AnimNode_LinkedAnimGraph.h"
 #include "Kismet2/BlueprintEditorUtils.h"
-#include "PropertyAccessCompilerHandler.h"
 #include "IPropertyAccessEditor.h"
 #include "IPropertyAccessCompiler.h"
 #include "IAnimBlueprintGeneratedClassCompiledData.h"

@@ -353,16 +353,6 @@ const FBoneAnimationTrack& UAnimationSequencerDataModel::GetBoneTrackByName(FNam
 	return TempTrack;
 }
 
-const FBoneAnimationTrack* UAnimationSequencerDataModel::FindBoneTrackByName(FName Name) const
-{
-	return nullptr;
-}
-
-const FBoneAnimationTrack* UAnimationSequencerDataModel::FindBoneTrackByIndex(int32 BoneIndex) const
-{
-	return nullptr;
-}
-
 int32 UAnimationSequencerDataModel::GetBoneTrackIndex(const FBoneAnimationTrack& Track) const
 {
 	return INDEX_NONE;

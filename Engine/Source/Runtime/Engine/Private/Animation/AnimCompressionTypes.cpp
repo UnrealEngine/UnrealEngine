@@ -1010,10 +1010,6 @@ void FCompressibleAnimData::FetchData(const ITargetPlatform* InPlatform)
 		}
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	NumberOfFrames = NumberOfKeys;
-    PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	if (GCompressionJsonOutput.Len())
 	{
 		WriteCompressionDataToJSON(MakeArrayView(OriginalTrackNames), MakeArrayView(RawAnimationData), MakeArrayView(FinalTrackNames));	
@@ -1025,9 +1021,6 @@ FCompressibleAnimData::FCompressibleAnimData(UAnimBoneCompressionSettings* InBon
 	, BoneCompressionSettings(InBoneCompressionSettings)
 	, Interpolation(InInterpolation)
 	, SequenceLength(InSequenceLength)
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	, NumberOfFrames(InNumberOfKeys)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, NumberOfKeys(InNumberOfKeys)
 	, AdditiveType(AAT_None)
 	, bIsValidAdditive(false)
@@ -1046,9 +1039,6 @@ FCompressibleAnimData::FCompressibleAnimData()
 , BoneCompressionSettings(nullptr)
 , Interpolation((EAnimInterpolationType)0)
 , SequenceLength(0.f)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-, NumberOfFrames(0)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 , NumberOfKeys(0)
 , AdditiveType(AAT_None)
 , bIsValidAdditive(false)
@@ -1242,10 +1232,6 @@ void ICompressedAnimData::SerializeCompressedData(FArchive& Ar)
 	Ar << CompressedNumberOfKeys;
 
 #if WITH_EDITORONLY_DATA
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-    CompressedNumberOfFrames = CompressedNumberOfKeys;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
 	if (!Ar.IsFilterEditorOnly())
 	{
 		Ar << BoneCompressionErrorStats;
@@ -1657,23 +1643,6 @@ bool FCompressedAnimSequence::IsCurveDataValid(const UAnimSequence* AnimSequence
 #else
 	return true;
 #endif
-}
-
-void DecompressPose(FCompactPose& OutPose, const FCompressedAnimSequence& CompressedData, const FAnimExtractContext& ExtractionContext, USkeleton* SourceSkeleton, float SequenceLength, EAnimInterpolationType Interpolation, bool bIsBakedAdditive, FName RetargetSource, FName SourceName, const FRootMotionReset& RootMotionReset)
-{
-	const TArray<FTransform>& RetargetTransforms = SourceSkeleton->GetRefLocalPoses(RetargetSource);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FAnimSequenceDecompressionContext DecompressionContext(SequenceLength, Interpolation, SourceName, *CompressedData.CompressedDataStructure.Get(), SourceSkeleton->GetRefLocalPoses(), CompressedData.CompressedTrackToSkeletonMapTable);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	UE::Anim::Decompression::DecompressPose(OutPose, CompressedData, ExtractionContext, DecompressionContext, RetargetTransforms, RootMotionReset);
-}
-
-void DecompressPose(FCompactPose& OutPose, const FCompressedAnimSequence& CompressedData, const FAnimExtractContext& ExtractionContext, USkeleton* SourceSkeleton, float SequenceLength, EAnimInterpolationType Interpolation, bool bIsBakedAdditive, const TArray<FTransform>& RetargetTransforms, FName SourceName, const FRootMotionReset& RootMotionReset)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FAnimSequenceDecompressionContext DecompressionContext(SequenceLength, Interpolation, SourceName, *CompressedData.CompressedDataStructure.Get(), SourceSkeleton->GetRefLocalPoses(), CompressedData.CompressedTrackToSkeletonMapTable);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	UE::Anim::Decompression::DecompressPose(OutPose, CompressedData, ExtractionContext, DecompressionContext, RetargetTransforms, RootMotionReset);
 }
 
 FArchive& operator<<(FArchive& Ar, FCompressedOffsetData& D)

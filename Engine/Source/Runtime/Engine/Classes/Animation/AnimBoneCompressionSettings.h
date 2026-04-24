@@ -64,14 +64,6 @@ class UAnimBoneCompressionSettings : public UObject
 
 	/** Generates a DDC key that takes into account the current settings, selected codec, input anim sequence and TargetPlatform */
 	ENGINE_API void PopulateDDCKey(const UE::Anim::Compression::FAnimDDCKeyArgs& KeyArgs, FArchive& Ar);
-
-	/** Generates a DDC key that takes into account the current settings, selected codec, and input anim sequence. */
-	UE_DEPRECATED(5.2, "This function has been deprecated. Override the one above instead.")
-	ENGINE_API void PopulateDDCKey(const UAnimSequenceBase& AnimSeq, FArchive& Ar);
-
-	/** Generates a DDC key that takes into account the current settings and selected codec. */
-	UE_DEPRECATED(5.1, "This function has been deprecated. Override the one above instead.")
-	ENGINE_API void PopulateDDCKey(FArchive& Ar);
 #endif
 
 private:

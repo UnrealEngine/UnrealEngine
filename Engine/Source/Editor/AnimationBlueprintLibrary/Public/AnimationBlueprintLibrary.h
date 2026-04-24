@@ -116,9 +116,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AnimationBlueprintLibrary|Helpers")
 	static bool IsValidRawAnimationTrackName(const UAnimSequenceBase* AnimationSequenceBase, const FName TrackName) { return false; }
 
-	UE_DEPRECATED(5.2, "GetRawAnimationTrackByName has been deprecated")
-	static UE_API const FRawAnimSequenceTrack& GetRawAnimationTrackByName(const UAnimSequenceBase* AnimationSequenceBase, const FName TrackName);
-
 	// Compression
 
 	/** Retrieves the Bone Compression Settings for the given Animation Sequence */
@@ -384,9 +381,6 @@ public:
 
 	static UE_API bool DoesBoneNameExistInternal(USkeleton* Skeleton, FName BoneName);
 
-	UE_DEPRECATED(5.3, "This function is no longer used.")
-	static bool DoesBoneCurveNameExistInternal(USkeleton* Skeleton, FName BoneName) { return false; }
-
 	/** @return the number of curve metadata entries on the skeleton **/
 	UFUNCTION(BlueprintPure, meta = (ScriptMethod), Category = "AnimationBlueprintLibrary|Skeleton")
 	static UE_API int32 GetNumCurveMetaData(const USkeleton* Skeleton);
@@ -519,23 +513,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AnimationBlueprintLibrary|Curves")
 	static UE_API bool DoesCurveExist(UAnimSequenceBase* AnimationSequenceBase, FName CurveName, ERawCurveTrackTypes CurveType);
 
-	UE_DEPRECATED(5.3, "This function is no longer used.")
-	static bool DoesSmartNameExist(UAnimSequence* AnimationSequence, FName Name) { return false; }
-
-	UE_DEPRECATED(5.3, "This function is no longer used.")
-	static FSmartName RetrieveSmartNameForCurve(const UAnimSequence* AnimationSequence, FName CurveName, FName ContainerName)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return FSmartName(CurveName, 0);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	UE_DEPRECATED(5.3, "This function is no longer used.")
-	static bool RetrieveSmartNameForCurve(const UAnimSequence* AnimationSequence, FName CurveName, FName ContainerName, FSmartName& SmartName) { return false; }
-
-	UE_DEPRECATED(5.3, "This function is no longer used.")
-	static FName RetrieveContainerNameForCurve(const UAnimSequence* AnimationSequence, FName CurveName) { return NAME_None; }
-	
 	static UE_API ERawCurveTrackTypes RetrieveCurveTypeForCurve(const UAnimSequenceBase* AnimationSequenceBase, FName CurveName);
 
 	// MetaData

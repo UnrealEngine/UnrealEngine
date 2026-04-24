@@ -47,13 +47,6 @@ struct FAnimBlueprintFunction
 		, bImplemented(false)
 	{}
 
-	// Disable compiler-generated deprecation warnings by implementing our own destructor/copy assignment/etc
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	~FAnimBlueprintFunction() = default;
-	FAnimBlueprintFunction& operator=(const FAnimBlueprintFunction&) = default;
-	FAnimBlueprintFunction(const FAnimBlueprintFunction&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
 	bool operator==(const FAnimBlueprintFunction& InFunction) const
 	{
 		return Name == InFunction.Name;
@@ -100,9 +93,6 @@ struct FAnimBlueprintFunction
 
 	/** The input properties */
 	TArray< FInputPropertyData > InputPropertyData;
-
-	UE_DEPRECATED(5.0, "Please use InputPropertyData.")
-	TArray< FProperty* > InputProperties;
 
 	/** Whether this function is actually implemented by this class - it could just be a stub */
 	UPROPERTY(transient)
@@ -206,8 +196,6 @@ public:
 	virtual const TArray<FStructProperty*>& GetDynamicResetNodeProperties() const = 0;
 	virtual const TArray<FStructProperty*>& GetStateMachineNodeProperties() const = 0;
 	virtual const TArray<FStructProperty*>& GetInitializationNodeProperties() const = 0;
-	UE_DEPRECATED(5.0, "Please use GetSubsystem<FAnimSubsystem_Base>")
-	ENGINE_API virtual const TArray<FExposedValueHandler>& GetExposedValueHandlers() const;
 	virtual const TArray<FName>& GetSyncGroupNames() const = 0;
 	virtual const TMap<FName, FCachedPoseIndices>& GetOrderedSavedPoseNodeIndicesMap() const = 0;
 	virtual const TArray<FAnimBlueprintFunction>& GetAnimBlueprintFunctions() const = 0;
@@ -215,8 +203,6 @@ public:
 	virtual const TMap<FName, FAnimGraphBlendOptions>& GetGraphBlendOptions() const = 0;
 	virtual USkeleton* GetTargetSkeleton() const = 0;
 	virtual int32 GetSyncGroupIndex(FName SyncGroupName) const = 0;
-	UE_DEPRECATED(5.0, "Please use GetSubsystem<FAnimSubsystem_PropertyAccess>")
-	ENGINE_API virtual const FPropertyAccessLibrary& GetPropertyAccessLibrary() const;
 
 	// Iterate over each subsystem for this class, supplying both the constant (FAnimSubsystem) and mutable (FAnimSubsystemInstance) data
 	virtual void ForEachSubsystem(TFunctionRef<EAnimSubsystemEnumeration(const FAnimSubsystemContext&)> InFunction) const  = 0;
@@ -254,9 +240,6 @@ protected:
 	virtual const TMap<FName, FCachedPoseIndices>& GetOrderedSavedPoseNodeIndicesMap_Direct() const = 0;
 	virtual const TMap<FName, FGraphAssetPlayerInformation>& GetGraphAssetPlayerInformation_Direct() const = 0;
 	virtual const TMap<FName, FAnimGraphBlendOptions>& GetGraphBlendOptions_Direct() const = 0;
-	UE_DEPRECATED(5.0, "Please use GetSubsystem<FAnimSubsystem_PropertyAccess>")
-	ENGINE_API virtual const FPropertyAccessLibrary& GetPropertyAccessLibrary_Direct() const;
-
 protected:
 	friend class UAnimBlueprintGeneratedClass;
 	friend struct FAnimNodeData;
