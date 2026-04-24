@@ -9,6 +9,7 @@
 #include "UObject/UnrealType.h"
 #include "Misc/PackageName.h"
 #include "Misc/RuntimeErrors.h"
+#include "UObject/DynamicDelegatePayload.h"
 #include "UObject/Stack.h"
 #include "UObject/OverridableManager.h"
 
@@ -43,7 +44,6 @@ public:
 	virtual void StartupModule() override
 	{
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
-		extern void RegisterDynamicDelegatePayloadCallbacks();
 		RegisterDynamicDelegatePayloadCallbacks();
 #endif
 
