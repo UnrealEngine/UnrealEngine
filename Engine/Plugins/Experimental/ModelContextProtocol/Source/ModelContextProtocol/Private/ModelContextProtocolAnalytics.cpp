@@ -37,14 +37,17 @@ namespace UE::ModelContextProtocol::Analytics
 			return true;
 		}
 
-		bool bIsError = false;
-		if (!ResultJson->TryGetBoolField(TEXT("isError"), bIsError))
+		// HasTypedField guards against FJsonObject::TryGetBoolField silently coercing strings
+		// and numbers via FString::ToBool; the MCP CallToolResult schema types isError as boolean.
+		if (!ResultJson->HasTypedField<EJson::Boolean>(TEXT("isError")))
 		{
 			UE_LOGF(LogModelContextProtocol, Warning,
 				"Tool result has non-bool 'isError' field; treating as error.");
 			return false;
 		}
 
+		bool bIsError = false;
+		ResultJson->TryGetBoolField(TEXT("isError"), bIsError);
 		return !bIsError;
 	}
 
