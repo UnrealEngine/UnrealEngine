@@ -40,13 +40,12 @@ void FGenericDragDropWorkflow::Execute()
 	FAssetData PlaceHolderAsset(FSoftObjectPath("/Fab/Placeholders/MeshPlaceholder.MeshPlaceholder").TryLoad());
 	DragOperation = MakeUnique<FDragImportOperation>(PlaceHolderAsset, EDragAssetType::Mesh);
 
-	const TObjectPtr<UFabBrowserApi>& FabBrowserApi = FFabBrowser::GetBrowserApi();
+	TWeakObjectPtr<UFabBrowserApi> WeakApi = FFabBrowser::GetBrowserApi();
+	UFabBrowserApi* FabBrowserApi = WeakApi.Get();
 	if (!FabBrowserApi)
 	{
 		return;
 	}
-
-	TWeakObjectPtr<UFabBrowserApi> WeakApi = FabBrowserApi;
 
 	auto OnDragInfoSuccess = [this, WeakApi](const FString& InDownloadUrl, const FFabAssetMetadata& AssetMetadata)
 	{
