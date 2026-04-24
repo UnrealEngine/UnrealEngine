@@ -10,6 +10,7 @@
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsEngine/ShapeElem.h"
 #include "Preferences/PhysicsAssetEditorOptions.h"
+#include "Containers/Ticker.h"
 
 #include "PhysicsAssetEditorSharedData.generated.h"
 
@@ -232,6 +233,12 @@ public:
 	void ShowSelected();
 	void HideSelected();
 	void RefreshPhysicsAssetChange(const UPhysicsAsset* InPhysAsset, bool bFullClothRefresh = true);
+
+	/** Request a deferred physics asset refresh - coalesces multiple refresh requests into a single refresh on the next tick */
+	void RequestDeferredRefreshPhysicsAsset();
+
+	/** Flush any pending deferred physics asset refresh immediately */
+	void FlushDeferredRefreshPhysicsAsset();
 	// The optional BoneIndicesInCreation can contain a list of bone indices that will be created -
 	// for when bones are checked to see if they are (or will be) physical.
 	void MakeNewBody(
@@ -488,6 +495,12 @@ public:
 
 	bool bIsGroupSelectionActive = false;
 	bool bShouldUpdatedSelectedCoMs = false;
+
+	/** When true, a deferred refresh of the physics asset is pending */
+	bool bDeferredPhysicsAssetRefreshPending = false;
+
+	/** Handle for the deferred refresh ticker */
+	FTSTicker::FDelegateHandle DeferredRefreshTickerHandle;
 
 	/** when true, we dont broadcast every selection change - allows for bulk changes without so much overhead */
 	bool bSuspendSelectionBroadcast;

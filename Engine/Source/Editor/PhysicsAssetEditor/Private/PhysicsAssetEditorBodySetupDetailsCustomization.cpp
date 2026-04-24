@@ -43,7 +43,10 @@ void OnGeometryPropertyChanged(TSharedPtr<IPropertyHandle> PropertyHandle, FPhys
 	if (SharedData)
 	{
 		SharedData->PostManipulationUpdateCoM();
-		SharedData->RefreshPhysicsAssetChange(SharedData->PhysicsAsset, false);
+		// Defer the refresh so that when the Details panel fires this callback once per body
+		// during multi-object editing, we coalesce all the calls into a single refresh on the
+		// next tick instead of recreating physics state N times.
+		SharedData->RequestDeferredRefreshPhysicsAsset();
 	}
 }
 
