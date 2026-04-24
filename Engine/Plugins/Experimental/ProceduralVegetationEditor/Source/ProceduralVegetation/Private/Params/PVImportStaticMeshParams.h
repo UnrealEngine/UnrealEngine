@@ -32,12 +32,6 @@ struct FPVImportStaticMeshParams
 
 	UPROPERTY(EditAnywhere, Category = "Asset")
 	TArray<FName> MaterialsToKeep;
-
-	UPROPERTY(EditAnywhere, Category = "Visualization")
-	bool bShowFoundTips = true;
-
-	UPROPERTY(EditAnywhere, Category = "Visualization")
-	bool bShowFoundBranchCurves = true;
 };
 
 USTRUCT(BlueprintType)
@@ -47,6 +41,12 @@ struct FPVImportStaticMeshDebugParams
 
 	UPROPERTY(EditAnywhere, Category = "DebugSettings")
 	EPVImportStaticMeshDebugState DebugState = EPVImportStaticMeshDebugState::None;
+
+	UPROPERTY(EditAnywhere, Category = "DebugSettings")
+	bool bShowFoundTips = true;
+
+	UPROPERTY(EditAnywhere, Category = "DebugSettings")
+	bool bShowFoundBranchCurves = true;
 };
 
 struct FPVImportStaticMeshOutput
