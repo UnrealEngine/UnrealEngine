@@ -3,7 +3,6 @@
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 
 namespace EpicGames.Horde.PerformanceTrends
@@ -43,12 +42,12 @@ namespace EpicGames.Horde.PerformanceTrends
 		/// <summary>
 		/// Gets performance budgets matching the specified criteria.
 		/// </summary>
-		/// <param name="streamId">The Horde stream to filter budgets by (required for authorization).</param>
+		/// <param name="computedStream">The computed stream to filter budgets by (e.g., stream-main (Horde semantics) or "++Stream+Main" (branch semantics)).</param>
 		/// <param name="testProject">Optional test project name filter.</param>
 		/// <param name="platform">Optional platform filter. Returns budgets that include this platform or have no platform restriction.</param>
 		/// <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
 		/// <returns>A list of matching budgets.</returns>
-		Task<IEnumerable<IPerformanceBudget>> GetPerformanceBudgetsAsync(StreamId streamId, string? testProject = null, string? platform = null, CancellationToken cancellationToken = default);
+		Task<IEnumerable<IPerformanceBudget>> GetPerformanceBudgetsAsync(string computedStream, string? testProject = null, string? platform = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Deletes a performance budget.
