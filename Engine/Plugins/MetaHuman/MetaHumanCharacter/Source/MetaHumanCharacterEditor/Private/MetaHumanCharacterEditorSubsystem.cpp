@@ -7711,6 +7711,11 @@ TMap<FName, int32> UMetaHumanCharacterEditorSubsystem::GetPresetBodyKeyPoints(co
 
 void UMetaHumanCharacterEditorSubsystem::CommitTargetMeshTrackingResults(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FMetaHumanCharacterTargetTrackingResults& InTrackingResults)
 {
+	if (!GUndo)
+	{
+		InMetaHumanCharacter->Modify();
+	}
+
 	FMetaHumanCharacterTargetTrackingResults& TrackingResults = InMetaHumanCharacter->TargetMeshTrackingResultsCollection.PerMeshTrackingResults.FindOrAdd(InTargetMeshKey);
 	TrackingResults = InTrackingResults;
 	InMetaHumanCharacter->MarkPackageDirty();
