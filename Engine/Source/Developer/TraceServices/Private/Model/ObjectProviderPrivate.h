@@ -43,6 +43,9 @@ public:
 	virtual uint32 GetNumObjects() const override { return uint32(Objects.Num()); }
 	virtual uint32 GetNumReferences() const override { return uint32(References.Num()); }
 
+	virtual bool HasTotalMemorySizes() const override { return bHasTotalMemorySizes; }
+	virtual void EnableTotalMemorySizes() override { bHasTotalMemorySizes = true; }
+
 	virtual const FObjectInfo* GetObject(uint32 ObjectId) const override
 	{
 		return ObjectId < uint32(Objects.Num()) && Objects[ObjectId].Id == ObjectId ? &Objects[ObjectId] : nullptr;
@@ -76,6 +79,7 @@ private:
 	uint32 Id; // snapshot's unique id
 	double StartTime = 0.0;
 	double EndTime = 0.0;
+	bool bHasTotalMemorySizes = false;
 	TArray<FObjectInfo> Objects;
 	TArray<FObjectReferenceInfo> References;
 };
@@ -100,7 +104,7 @@ public:
 	virtual const FObjectInfo* FindObject(uint32 SnapshotId, FStringView Name) const override;
 	virtual uint32 GetNumSnapshots() const override;
 	virtual void EnumerateSnapshots(TFunctionRef<bool(const IObjectSnapshot&)> Callback) const override;
-	virtual const IObjectSnapshot* GetSnapshot(uint32 SnapshotId) const  override;
+	virtual const IObjectSnapshot* GetSnapshot(uint32 SnapshotId) const override;
 	virtual const IObjectSnapshot* GetLowerBoundSnapshot(double Time) const override;
 
 	//////////////////////////////////////////////////

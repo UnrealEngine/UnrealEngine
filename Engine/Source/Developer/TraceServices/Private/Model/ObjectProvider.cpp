@@ -468,7 +468,7 @@ IObjectEditableSnapshot* FObjectProvider::BeginSnapshot(double Time)
 	}
 
 	CurrentSnapshot = new FObjectSnapshot();
-	CurrentSnapshot->Id = uint32(-1);
+	CurrentSnapshot->Id = uint32(Snapshots.Num());
 	CurrentSnapshot->StartTime = Time;
 	CurrentSnapshot->EndTime = std::numeric_limits<double>::infinity();
 
@@ -497,7 +497,7 @@ IObjectEditableSnapshot* FObjectProvider::EndSnapshot(double Time)
 #endif
 
 	CurrentSnapshot->EndTime = FMath::Max(Time, CurrentSnapshot->StartTime);
-	CurrentSnapshot->Id = uint32(Snapshots.Num());
+	check(CurrentSnapshot->Id == uint32(Snapshots.Num()));
 	CurrentSnapshot->Validate();
 	Snapshots.Add(CurrentSnapshot);
 

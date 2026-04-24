@@ -70,6 +70,7 @@ public:
 	virtual const FObjectInfo* GetObject(uint32 Id) const = 0;
 	virtual uint32 GetNumObjects() const = 0;
 	virtual uint32 GetNumReferences() const = 0;
+	virtual bool HasTotalMemorySizes() const = 0;
 	virtual TConstArrayView<FObjectInfo> GetObjectsArray() const = 0;
 	virtual TConstArrayView<FObjectReferenceInfo> GetReferencesArray() const = 0;
 	virtual void SaveAs(const TCHAR* CsvFileName) const = 0;
@@ -81,6 +82,7 @@ public:
 	virtual ~IObjectEditableSnapshot() = default;
 
 	virtual FObjectInfo* GetEditableObject(uint32 ObjectId) = 0;
+	virtual void EnableTotalMemorySizes() = 0;
 };
 
 class IObjectProvider : public IProvider
@@ -95,7 +97,7 @@ public:
 	/**
 	 * Enumerates the available objects.
 	 * The enumeration stops if the callback returns false.
-	*/
+	 */
 	virtual void EnumerateObjects(uint32 SnapshotId, TFunctionRef<bool(const FObjectInfo&)> Callback) const = 0;
 
 	/**
