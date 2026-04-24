@@ -200,8 +200,11 @@ TAutoConsoleVariable<int32> CVarVRSDecals(
 namespace VRSHelpers
 {
 	constexpr int32 kCombineGroupSize = FComputeShaderUtils::kGolden2DGroupSize;
-	constexpr uint32 kShadingRateDimensionBits = 2;
 }
+
+// If false, we are using fragment shading rate images (selects rates using a palette)
+// If true, we are using fragment density map images (suggests rates with floats as a percentage of full resolution)
+class FFragmentDensityMap : SHADER_PERMUTATION_BOOL("FRAGMENT_DENSITY_MAP");
 
 class FCombineShadingRateTexturesCS : public FGlobalShader
 {
@@ -210,10 +213,12 @@ public:
 	SHADER_USE_PARAMETER_STRUCT(FCombineShadingRateTexturesCS, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWOutputTexture)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, SourceTexture0)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, SourceTexture1)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, RWOutputTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceTexture0)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceTexture1)
 	END_SHADER_PARAMETER_STRUCT()
+
+	using FPermutationDomain = TShaderPermutationDomain<FFragmentDensityMap>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -225,55 +230,11 @@ public:
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_XY"), VRSHelpers::kCombineGroupSize);
-		OutEnvironment.SetDefine(TEXT("SHADING_RATE_DIMENSION_BITS"), VRSHelpers::kShadingRateDimensionBits);
 	}
 
 };
 
-IMPLEMENT_GLOBAL_SHADER(FCombineShadingRateTexturesCS, "/Engine/Private/VariableRateShading/VRSShadingRateCombine.usf", "CombineShadingRateTextures", SF_Compute);\
-
-class FDebugVariableRateShadingCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FDebugVariableRateShadingCS);
-	SHADER_USE_PARAMETER_STRUCT(FDebugVariableRateShadingCS, FGlobalShader);
-
-	static constexpr uint32 ThreadGroupSize = 8;
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
-	}
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, VariableRateShadingTextureIn)
-		SHADER_PARAMETER(FVector4f, ViewRect)
-		SHADER_PARAMETER(float, DynamicResolutionScale)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, SceneColorOut)
-		END_SHADER_PARAMETER_STRUCT()
-
-		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEX"), ThreadGroupSize);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEY"), ThreadGroupSize);
-		OutEnvironment.SetDefine(TEXT("COMPUTE_SHADER"), 1);
-	}
-
-	static void InitParameters(
-		FParameters& Parameters,
-		FRDGTextureRef VariableRateShadingTexture,
-		const FIntRect& ViewRect,
-		float DynamicResolutionScale,
-		FRDGTextureUAVRef SceneColorUAV)
-	{
-		Parameters.VariableRateShadingTextureIn = VariableRateShadingTexture;
-		Parameters.ViewRect = FVector4f(ViewRect.Min.X, ViewRect.Min.Y, ViewRect.Max.X, ViewRect.Max.Y);
-		Parameters.DynamicResolutionScale = DynamicResolutionScale;
-		Parameters.SceneColorOut = SceneColorUAV;
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FDebugVariableRateShadingCS, "/Engine/Private/VariableRateShading/VRSShadingRatePreview.usf", "PreviewVariableRateShadingTextureCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FCombineShadingRateTexturesCS, "/Engine/Private/VariableRateShading/VRSShadingRateCombine.usf", "CombineShadingRateTextures", SF_Compute);
 
 //---------------------------------------------------------------------------------------------
 using FDebugVariableRateShadingVS = FScreenPassVS;
@@ -284,29 +245,21 @@ class FDebugVariableRateShadingPS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FDebugVariableRateShadingPS);
 	SHADER_USE_PARAMETER_STRUCT(FDebugVariableRateShadingPS, FGlobalShader);
 
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, VariableRateShadingTextureIn)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+	using FPermutationDomain = TShaderPermutationDomain<FFragmentDensityMap>;
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+		return true;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("COMPUTE_SHADER"), 0);
-	}
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, VariableRateShadingTextureIn)
-		RENDER_TARGET_BINDING_SLOTS()
-		END_SHADER_PARAMETER_STRUCT()
-
-		static void InitParameters(
-			FParameters& Parameters,
-			FRDGTextureRef VariableRateShadingTexture,
-			FRDGTextureRef OutputSceneColor)
-	{
-		Parameters.VariableRateShadingTextureIn = VariableRateShadingTexture;
-		Parameters.RenderTargets[0] = FRenderTargetBinding(OutputSceneColor, ERenderTargetLoadAction::ELoad);
 	}
 };
 
@@ -451,12 +404,14 @@ FRDGTextureDesc FVariableRateShadingImageManager::GetSRIDesc(const FSceneViewFam
 
 int32 FVariableRateShadingImageManager::GetNumberOfSupportedRates()
 {
-	// We will always support the 4 rates 1x1, 1x2, 2x1, and 2x2.
+	// When using palette shading rate images, we will always support the four rates 1x1, 1x2, 2x1, and 2x2.
 	// If the RHI supports larger rates, we can also use 2x4, 4x2, and 4x4, for 7 total.
 	static const int32 NumBaseRates = 4;
 	static const int32 NumExpandedRates = 7;
 
-	return GRHISupportsLargerVariableRateShadingSizes ? NumExpandedRates : NumBaseRates;
+	// When using fractional shading rate images, we still use a palette rate to set r.VRS.DebugForceRate. The selected palette rate is automatically converted into a fractional rate.
+	// As such, we should allow selecting expanded rates so we can fully represent fractional rates 0.25 (4x), 0.5 (2x), and 1.0 (1x).
+	return (GRHISupportsLargerVariableRateShadingSizes || GRHIVariableRateShadingImageDataType == VRSImage_Fractional) ? NumExpandedRates : NumBaseRates;
 }
 
 FRDGTextureRef FVariableRateShadingImageManager::GetVariableRateShadingImage(FRDGBuilder& GraphBuilder, const FViewInfo& ViewInfo, FVariableRateShadingImageManager::EVRSPassType PassType, bool bRequestSoftwareImage)
@@ -652,7 +607,8 @@ void FVariableRateShadingImageManager::DrawDebugPreview(FRDGBuilder& GraphBuilde
 	{
 		check(View->bIsViewInfo);
 		auto ViewInfo = static_cast<const FViewInfo*>(View);
-		if (IsVRSCompatibleWithView(*ViewInfo))
+
+		if (ViewInfo->ShouldRenderView() && IsVRSCompatibleWithView(*ViewInfo))
 		{
 			FRDGTextureRef PreviewTexture;
 			
@@ -699,15 +655,16 @@ void FVariableRateShadingImageManager::DrawDebugPreview(FRDGBuilder& GraphBuilde
 
 			const FIntRect& DestViewRect = ViewInfo->UnscaledViewRect;
 
+			FDebugVariableRateShadingPS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FFragmentDensityMap>(GRHIVariableRateShadingImageDataType == VRSImage_Fractional);
+
 			TShaderMapRef<FDebugVariableRateShadingVS> VertexShader(ViewInfo->ShaderMap);
-			TShaderMapRef<FDebugVariableRateShadingPS> PixelShader(ViewInfo->ShaderMap);
+			TShaderMapRef<FDebugVariableRateShadingPS> PixelShader(ViewInfo->ShaderMap, PermutationVector);
 
 			auto* PassParameters = GraphBuilder.AllocParameters<FDebugVariableRateShadingPS::FParameters>();
-
-			FDebugVariableRateShadingPS::InitParameters(
-				*PassParameters,
-				PreviewTexture,
-				OutputSceneColor);
+			PassParameters->VariableRateShadingTextureIn = PreviewTexture;
+			PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputSceneColor, ERenderTargetLoadAction::ELoad);
+			PassParameters->RenderTargets.MultiViewCount = ViewInfo->GetMultiViewCount();
 
 			FRHIBlendState* BlendState =
 				TStaticBlendState<CW_RGB, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha>::GetRHI();
@@ -782,12 +739,15 @@ FRDGTextureRef FVariableRateShadingImageManager::CombineShadingRateImages(FRDGBu
 		// Create texture to hold shading rate image
 		FRDGTextureRef CombinedShadingRateTexture = GraphBuilder.CreateTexture(Sources[0]->Desc, TEXT("CombinedShadingRateTexture"));
 
+		FCombineShadingRateTexturesCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FFragmentDensityMap>(GRHIVariableRateShadingImageDataType == VRSImage_Fractional);
+
+		TShaderMapRef<FCombineShadingRateTexturesCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+
 		FCombineShadingRateTexturesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCombineShadingRateTexturesCS::FParameters>();
 		PassParameters->SourceTexture0 = Sources[0];
 		PassParameters->SourceTexture1 = Sources[1];
 		PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(CombinedShadingRateTexture);
-
-		TShaderMapRef<FCombineShadingRateTexturesCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,

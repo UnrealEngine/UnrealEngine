@@ -758,7 +758,7 @@ public:
 
 		// FSR should be enabled even if FDM is preferred because it could be not available.
 		int32 VRSFormatPreference = GVulkanVariableRateShadingFormatCVar->GetInt();
-		bEnabledInCode &= (VRSFormatPreference <= (uint8) EVulkanVariableRateShadingPreference::RequireFSR || VRSFormatPreference == (uint8)EVulkanVariableRateShadingPreference::PreferFDM);
+		bEnabledInCode &= (VRSFormatPreference <= (uint8) EVulkanVariableRateShadingPreference::PreferFDM);
 	}
 
 	virtual void PrePhysicalDeviceProperties(VkPhysicalDeviceProperties2KHR& PhysicalDeviceProperties2) override final
