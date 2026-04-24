@@ -20,10 +20,10 @@ namespace PV::Texture2DImport
 
 	ETracePerimeterCurvesResult TracePerimeterCurves(
 		TObjectPtr<UTexture2D> Texture2DAsset,
-		int32 SampleWidth,
-		int32 SampleHeight,
+		int32 SampleResolution,
 		bool bInvertImage,
 		float WhiteLevel,
+		EPCGTextureColorChannel ColorChannel,
 		float MinBoundsArea,
 		int32 SmoothingIterations,
 		float SimplificationAmount,

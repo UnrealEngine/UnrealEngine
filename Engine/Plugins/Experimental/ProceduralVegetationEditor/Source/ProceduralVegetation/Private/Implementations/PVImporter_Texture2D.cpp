@@ -52,7 +52,14 @@ namespace PV::Texture2DImport::Internal
 		return FVector2f(U, V);
 	}
 	
-	static bool SampleImage(UTexture2D& InTexture2D, FVector2i& InOutSampleSize, TArray<bool>& OutBlackAndWhiteImageData, bool bInvertImage, float WhiteLevel)
+	static bool SampleImage(
+		UTexture2D& InTexture2D, 
+		FVector2i& InOutSampleSize, 
+		TArray<bool>& OutBlackAndWhiteImageData, 
+		bool bInvertImage, 
+		float WhiteLevel,
+		EPCGTextureColorChannel ColorChannel
+	)
 	{
 #if WITH_EDITOR
 		FTextureSource& InTextureSource = InTexture2D.Source;
@@ -86,8 +93,28 @@ namespace PV::Texture2DImport::Internal
 				check(SamplePosY >= 0 && SamplePosY < ImageHeight);
 				
 				const FLinearColor PixelColor = LockedMip0.Image.GetOnePixelLinear(SamplePosX, SamplePosY);
+
+				float MaskedColor = 0;
+				switch (ColorChannel)
+				{
+				case EPCGTextureColorChannel::Red:
+					MaskedColor = PixelColor.R;
+					break;
+				case EPCGTextureColorChannel::Green:
+					MaskedColor = PixelColor.G;
+					break;
+				case EPCGTextureColorChannel::Blue:
+					MaskedColor = PixelColor.B;
+					break;
+				case EPCGTextureColorChannel::Alpha:
+					MaskedColor = PixelColor.A;
+					break;
+				default:
+					break;
+				}
+
+				const float Alpha = bInvertImage ? 1.0 - MaskedColor : MaskedColor;
 				const int32 PixelIndex = GetPixelIndex(PixelCoords, InOutSampleSize.X);
-				const float Alpha = bInvertImage ? 1.0 - PixelColor.R : PixelColor.R;
 				OutBlackAndWhiteImageData[PixelIndex] = Alpha > WhiteLevel;
 			}
 		}
@@ -586,10 +613,10 @@ namespace PV::Texture2DImport::Internal
 
 PV::Texture2DImport::ETracePerimeterCurvesResult PV::Texture2DImport::TracePerimeterCurves(
 	TObjectPtr<UTexture2D> Texture2DAsset,
-	int32 SampleWidth,
-	int32 SampleHeight,
+	int32 SampleResolution,
 	bool bInvertImage,
 	float WhiteLevel,
+	EPCGTextureColorChannel ColorChannel,
 	float MinBoundsArea,
 	int32 SmoothingIterations,
 	float SimplificationAmount,
@@ -603,15 +630,14 @@ PV::Texture2DImport::ETracePerimeterCurvesResult PV::Texture2DImport::TracePerim
 		return ETracePerimeterCurvesResult::InvalidSourceTexture;
 	}
 
-	FVector2i SampleSize = FVector2i(SampleWidth, SampleHeight);
+	FVector2i SampleSize = FVector2i(SampleResolution, SampleResolution); // Non-uniform textures are treated as uniform so we do not scale the SampleResolution with the aspect ratio.
 	if (SampleSize.X <= 1 || SampleSize.Y <= 1)
 	{
 		return ETracePerimeterCurvesResult::InvalidSampleSize;
 	}
 
 	TArray<bool> BlackAndWhiteImageData;
-
-	if (!SampleImage(*Texture2DAsset, SampleSize, BlackAndWhiteImageData, bInvertImage, WhiteLevel))
+	if (!SampleImage(*Texture2DAsset, SampleSize, BlackAndWhiteImageData, bInvertImage, WhiteLevel, ColorChannel))
 	{
 		return ETracePerimeterCurvesResult::InvalidSourceTexture;
 	}
