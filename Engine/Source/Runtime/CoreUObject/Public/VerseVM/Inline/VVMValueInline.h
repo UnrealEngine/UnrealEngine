@@ -13,7 +13,6 @@
 #include "VerseVM/VVMInt.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMPlaceholder.h"
-#include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMUnreachable.h"
 #include "VerseVM/VVMValue.h"
@@ -208,7 +207,7 @@ inline VValue VValue::Melt(FAllocationContext Context, VValue Value)
 	return Value;
 }
 
-inline FOpResult VValue::Freeze(FAllocationContext Context, VValue Value, VTask* Task, FOp* AwaitPC)
+inline FOpResult VValue::Freeze(FAllocationContext Context, VValue Value, VTask* Task)
 {
 	if (Value.IsPlaceholder())
 	{
@@ -216,7 +215,7 @@ inline FOpResult VValue::Freeze(FAllocationContext Context, VValue Value, VTask*
 	}
 	else if (Value.IsCell() && Value.AsCell().IsDeeplyMutable())
 	{
-		return Value.AsCell().Freeze(Context, Task, AwaitPC);
+		return Value.AsCell().Freeze(Context, Task);
 	}
 	V_RETURN(Value);
 }

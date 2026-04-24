@@ -7,12 +7,12 @@
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMMutableArray.h"
 #include "VerseVM/VVMRestValue.h"
+#include "VerseVM/VVMTask.h"
 #include "VerseVM/VVMType.h"
 
 namespace Verse
 {
 enum class EValueStringFormat;
-struct VTask;
 struct FRefAwaiter;
 
 struct FRefAwaiterHeader
@@ -86,7 +86,7 @@ struct VRefRareData : VCell
 
 	void SetLiveTask(FAllocationContext, VTask*);
 
-	void AddAwaitTask(FAccessContext, VTask&, const FOp&);
+	void AddAwaitTask(FAccessContext, VTask&);
 
 	template <typename UnaryFunction>
 	void ForEachAwaitTask(UnaryFunction) const;
@@ -165,7 +165,7 @@ struct VRef : VHeapValue
 
 	AUTORTFM_DISABLE void SetLiveTask(FAllocationContext, VTask*);
 
-	AUTORTFM_DISABLE void AddAwaitTask(FAllocationContext, VTask&, const FOp&);
+	AUTORTFM_DISABLE void AddAwaitTask(FAllocationContext, VTask&);
 
 	template <typename UnaryFunction>
 	void ForEachAwaitTask(UnaryFunction F) const
@@ -210,28 +210,23 @@ private:
 // Ref's around which should let us align these two approaches. But for now they are separate and there may be holes where the VNativeRef
 // returned by `LoadField` is not handled by a freeze before being passed to another OpCode and will most likely crash.
 template <typename SetType>
-VValue UnwrapTransparentRef(
-	FAllocationContext Context,
-	VValue Value,
-	VTask* Task,
-	FOp* AwaitPC,
-	SetType Set)
+VValue UnwrapTransparentRef(FAllocationContext Context, VValue Value, VTask* Task, SetType Set)
 {
 	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 
 	if (VRef* TransparentRef = Value.ExtractTransparentRef())
 	{
-		if (AwaitPC)
+		if (Task && Task->AwaitPC)
 		{
-			TransparentRef->AddAwaitTask(Context, *Task, *AwaitPC);
+			TransparentRef->AddAwaitTask(Context, *Task);
 		}
 		return TransparentRef->Get(Context);
 	}
-	if (AwaitPC)
+	if (Task && Task->AwaitPC)
 	{
 		VRef& NewRef = VRef::New(Context, {});
 		NewRef.SetNonTransactionally(Context, Value);
-		NewRef.AddAwaitTask(Context, *Task, *AwaitPC);
+		NewRef.AddAwaitTask(Context, *Task);
 		Set(VValue::TransparentRef(NewRef));
 	}
 	return Value;

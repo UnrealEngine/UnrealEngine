@@ -119,7 +119,7 @@ struct VValue
 
 	// This may return a placeholder which is suspended upon as a FOpResult::Block result would be.
 	AUTORTFM_DISABLE static VValue Melt(FAllocationContext Context, VValue Value);
-	AUTORTFM_DISABLE static FOpResult Freeze(FAllocationContext Context, VValue Value, VTask*, FOp* AwaitPC);
+	AUTORTFM_DISABLE static FOpResult Freeze(FAllocationContext Context, VValue Value, VTask* Task);
 
 	static constexpr VValue Decode(uint64 EncodedBits)
 	{

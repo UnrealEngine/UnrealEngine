@@ -176,7 +176,7 @@ VValue VValueObject::MeltImpl(FAllocationContext Context)
 	return VValue(NewObject);
 }
 
-FOpResult VValueObject::FreezeImpl(FAllocationContext Context, VTask* Task, FOp* AwaitPC)
+FOpResult VValueObject::FreezeImpl(FAllocationContext Context, VTask* Task)
 {
 	V_DIE_UNLESS(IsStruct());
 
@@ -196,12 +196,11 @@ FOpResult VValueObject::FreezeImpl(FAllocationContext Context, VTask* Task, FOp*
 			Context,
 			Data[I].Get(Context),
 			Task,
-			AwaitPC,
 			[&](VValue FieldValue) {
 				AUTORTFM_SANITIZER_DISABLE_SCOPE();
 				Data[I].Set(Context, FieldValue);
 			});
-		FOpResult Result = VValue::Freeze(Context, FieldValue, Task, AwaitPC);
+		FOpResult Result = VValue::Freeze(Context, FieldValue, Task);
 		V_DIE_UNLESS(Result.IsReturn()); // Verse objects should always contain valid data.
 		TargetData[I].Set(Context, Result.Value);
 	}

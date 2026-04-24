@@ -89,7 +89,6 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 				/*Parent*/ nullptr,
 				*VFrame::GlobalEmptyFrame.Get(),
 				/*IncomingEffectToken*/ {},
-				/*AwaitPC*/ nullptr,
 				/*BatchedRefs*/ nullptr,
 				&StopInterpreterSentry);
 			FNativeFrame NewNativeFrame{
@@ -111,7 +110,6 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 				NativeFrame->FailureContext,
 				*VFrame::GlobalEmptyFrame.Get(),
 				/*IncomingEffectToken*/ {},
-				/*AwaitPC*/ nullptr,
 				/*BatchedRefs*/ nullptr,
 				&StopInterpreterSentry);
 			TGuardValue<VFailureContext*> FailureContextGuard(Impl->_NativeFrame->FailureContext, NewFailureContext);

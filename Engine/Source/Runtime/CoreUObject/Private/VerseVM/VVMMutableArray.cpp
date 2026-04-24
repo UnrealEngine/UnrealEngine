@@ -146,12 +146,12 @@ void VMutableArray::Append(FAllocationContext Context, VArrayBase& Array)
 	}
 }
 
-FOpResult VMutableArray::FreezeImpl(FAllocationContext Context, VTask* Task, FOp* AwaitPC)
+FOpResult VMutableArray::FreezeImpl(FAllocationContext Context, VTask* Task)
 {
 	EArrayType ArrayType = GetArrayType();
 	VArray* FrozenArray = nullptr;
 
-	if (!AwaitPC && ArrayType != EArrayType::VValue)
+	if ((!Task || !Task->AwaitPC) && ArrayType != EArrayType::VValue)
 	{
 		// For simple arrays holding ints or chars, we can use memcpy to freeze everything at once.
 		FrozenArray = &VArray::New(Context, Num(), ArrayType);
@@ -164,16 +164,11 @@ FOpResult VMutableArray::FreezeImpl(FAllocationContext Context, VTask* Task, FOp
 	{
 		// For arrays of VValues, we need to individually unwrap, freeze and clone each element.
 		FrozenArray = &VArray::New(Context, Num(), [&](uint32 Index) -> VValue {
-			VValue Element = UnwrapTransparentRef(
-				Context,
-				GetValue(Index),
-				Task,
-				AwaitPC,
-				[&](VValue Element) {
-					AUTORTFM_SANITIZER_DISABLE_SCOPE();
-					SetValue(Context, Index, Element);
-				});
-			FOpResult Result = VValue::Freeze(Context, Element, Task, AwaitPC);
+			VValue Element = UnwrapTransparentRef(Context, GetValue(Index), Task, [&](VValue Element) {
+				AUTORTFM_SANITIZER_DISABLE_SCOPE();
+				SetValue(Context, Index, Element);
+			});
+			FOpResult Result = VValue::Freeze(Context, Element, Task);
 			V_DIE_UNLESS(Result.IsReturn()); // Values inside a Verse-native array should always be valid.
 			return Result.Value;
 		});

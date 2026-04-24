@@ -186,7 +186,7 @@ VValue VNativeStruct::MeltImpl(FAllocationContext Context)
 	return VValue(NewObject);
 }
 
-FOpResult VNativeStruct::FreezeImpl(FAllocationContext Context, VTask* Task, FOp* AwaitPC)
+FOpResult VNativeStruct::FreezeImpl(FAllocationContext Context, VTask* Task)
 {
 	// First make a native copy, then run the freeze process on top of that
 	VNativeStruct& NewObject = Duplicate(Context);
@@ -212,16 +212,11 @@ FOpResult VNativeStruct::FreezeImpl(FAllocationContext Context, VTask* Task, FOp
 						Context,
 						FieldRestValue->Get(Context),
 						Task,
-						AwaitPC,
 						[&](VValue FieldValue) {
 							AUTORTFM_SANITIZER_DISABLE_SCOPE();
 							FieldRestValue->Set(Context, FieldValue);
 						});
-					FOpResult FrozenValue = VValue::Freeze(
-						Context,
-						FieldValue,
-						Task,
-						AwaitPC);
+					FOpResult FrozenValue = VValue::Freeze(Context, FieldValue, Task);
 					V_DIE_UNLESS(FrozenValue.IsReturn()); // Verse properties should always contain valid data.
 					It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(NewData)->Set(Context, FrozenValue.Value);
 					break;

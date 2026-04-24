@@ -14,6 +14,7 @@
 #include "VerseVM/VVMObject.h"
 #include "VerseVM/VVMObjectPrinting.h"
 #include "VerseVM/VVMPlaceholder.h"
+#include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMValue.h"

@@ -105,7 +105,7 @@ struct VCell
 
 	AUTORTFM_DISABLE COREUOBJECT_API ECompares Equal(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	AUTORTFM_DISABLE COREUOBJECT_API VValue Melt(FAllocationContext Context);
-	AUTORTFM_DISABLE COREUOBJECT_API FOpResult Freeze(FAllocationContext Context, VTask*, FOp* AwaitPC);
+	AUTORTFM_DISABLE COREUOBJECT_API FOpResult Freeze(FAllocationContext Context, VTask* Task);
 	AUTORTFM_DISABLE COREUOBJECT_API bool Subsumes(FAllocationContext Context, VValue);
 	AUTORTFM_DISABLE COREUOBJECT_API void VisitMembers(FAllocationContext Context, FDebuggerVisitor& Visitor);
 	AUTORTFM_DISABLE COREUOBJECT_API void AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0);
@@ -179,7 +179,7 @@ protected:
 	COREUOBJECT_API VValue MeltImpl(FAllocationContext Context);
 
 	// Override this if your cell is a mutable representation and requires deep copying.
-	COREUOBJECT_API FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
+	COREUOBJECT_API FOpResult FreezeImpl(FAllocationContext Context, VTask* Task);
 
 	// Override this if your cell represents a type that can be used in casts.
 	COREUOBJECT_API bool SubsumesImpl(FAllocationContext, VValue);
