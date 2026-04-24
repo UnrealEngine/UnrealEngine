@@ -19,7 +19,10 @@ enum class ECompositeDistortion : uint8
 	Distort,
 };
 
-/** Pass to apply an Distortion transform. */
+/**
+ * Applies a lens distortion or undistortion transform to the layer input.
+ * Driven by a distortion model supplied through the camera calibration system.
+ */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Distortion"))
 class UCompositePassDistortion : public UCompositePassBase
 {

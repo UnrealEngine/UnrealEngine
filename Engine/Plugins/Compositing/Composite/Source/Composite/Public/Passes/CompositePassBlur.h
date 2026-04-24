@@ -15,7 +15,10 @@ enum class ECompositePassBlurMethod : uint8
 	Gaussian,
 };
 
-/** Blur composite pass. */
+/**
+ * Applies a blur to the layer input.
+ * Currently supports Gaussian blur with a configurable radius.
+ */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Blur"))
 class UCompositePassBlur : public UCompositePassBase
 {

@@ -9,8 +9,9 @@
 #define UE_API COMPOSITE_API
 
 /**
-* Special type of layer for processing the output of previous layers. It does NOT merge an additional input.
-*/
+ * Layer that runs sub-passes on the output of previous layers without merging an additional input.
+ * Useful for inserting transforms or color operations between merged layers.
+ */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Processing"))
 class UCompositeLayerProcessing : public UCompositeLayerBase
 {

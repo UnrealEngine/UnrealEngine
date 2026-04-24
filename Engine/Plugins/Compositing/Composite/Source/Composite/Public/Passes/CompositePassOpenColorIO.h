@@ -12,7 +12,10 @@
 
 #define UE_API COMPOSITE_API
 
-/** Pass to apply an OpenColorIO transform. */
+/**
+ * Applies an OpenColorIO color transform to the layer input.
+ * Typically used for color-space conversion or to apply a view transform.
+ */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "OpenColorIO"))
 class UCompositePassOpenColorIO : public UCompositePassBase
 {

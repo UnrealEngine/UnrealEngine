@@ -39,16 +39,16 @@ struct FCompositeMeshPrimitiveReference
 };
 
 /**
-* Convenience layer for media texture integration, with additional processing options.
-* 
-* With composite meshes and default plugin materials, the media texture is projected
-* into the scene. These meshes are rendered separately in a custom render pass without
-* post-processing. By default, they are also marked as holdout such that the plate layer
-* can be composited under the main render.
-* 
-* Without composite meshes, the plate layer can be used solely as a 2D layer. In this case
-* however, interactions between CG and media in the scene are lost.
-*/
+ * Layer that renders a media texture into the composite stack, with optional scene projection via composite meshes.
+ *
+ * With composite meshes and default plugin materials, the media texture is projected
+ * into the scene. These meshes are rendered separately in a custom render pass without
+ * post-processing. By default, they are also marked as holdout such that the plate layer
+ * can be composited under the main render.
+ *
+ * Without composite meshes, the plate layer can be used solely as a 2D layer. In this case
+ * however, interactions between CG and media in the scene are lost.
+ */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Plate"))
 class UCompositeLayerPlate : public UCompositeLayerBase, public FTickableGameObject
 {

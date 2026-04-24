@@ -45,9 +45,9 @@ public:
 };
 
 /**
-* Layer for shadow & reflection catching with two additional scene capture renders.
-* Primitives are rendered in one scene capture but not the other. The division of both creates a multiplicative matte that can be applied onto the plate.
-*/
+ * Layer that catches shadows and reflections received by registered primitives, producing a matte that is merged onto the plate.
+ * Implemented with two scene captures (one with the primitives, one without); the ratio of their results yields a multiplicative matte.
+ */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Shadow Reflection Catcher"))
 class UCompositeLayerShadowReflection : public UCompositeLayerBase
 {

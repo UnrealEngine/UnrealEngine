@@ -10,7 +10,10 @@
 
 class UMaterialInterface;
 
-/** Post-process material holdout composite pass. */
+/**
+ * Runs a post-process material on the layer input.
+ * Input0 is mapped to the material's PostprocessInput0 SceneTexture.
+ */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Post-Process Material"))
 class UCompositePassMaterial : public UCompositePassBase
 {
