@@ -13,6 +13,7 @@
 #include "TakesUtils.h"
 #include "Tracks/MovieSceneActorReferenceTrack.h"
 #include "ITakeRecorderSourcesManager.h"
+#include "ActorSequenceInformation.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneActorReferenceTrackRecorder)
 
@@ -256,25 +257,62 @@ FMovieSceneActorReferenceKey UMovieSceneActorReferenceTrackRecorder::ActorToRefe
 		ULevelSequence* TargetLevelSequence = OwningTakeRecorderSource->GetLevelSequence(InActor);
 		if (ensure(TargetLevelSequence))
 		{
-			FGuid ParentActorId = TakesUtils::ResolveActorFromSequence(InActor, TargetLevelSequence);
-			if (!ParentActorId.IsValid())
+			bool bIsActorBeingRecorded = false;
+			if (UTakeRecorderSources* RootSources = ITakeRecorderSourcesManager::GetChecked().FindSources(RootLevelSequence))
 			{
+				for (const UTakeRecorderSource* Source : RootSources->GetSources())
+				{
+					if (Source && Source->IsActorSourceForActor(InActor))
+					{
+						bIsActorBeingRecorded = true;
+						break;
+					}
+				}
+			}
+
+			UE::TakesCore::FActorSequenceInformation InActorSeqInfo(TargetLevelSequence, InActor);
+			FGuid ActorId = InActorSeqInfo.GetCachedObjectBindingGuid();
+
+			if (!ActorId.IsValid())
+			{
+				// Fallback, try resolve from the sequence directly
+				ActorId = TakesUtils::ResolveActorFromSequence(InActor, TargetLevelSequence);
+			}
+
+			/*
+			 * Only look to create new recording sources if it is not already being recorded from the root sources. In sub-sequences
+			 * mode the root sources own this actor's recording; calling AddSourceForActorBinding
+			 * would create a duplicate source whose UTakeRecorderSources has a null
+			 * CachedLevelSequence, causing PreRecording to pass null as InRootSequence and
+			 * ultimately crash in EnsureObjectTemplateHasComponent.
+			 */
+			if (!bIsActorBeingRecorded)
+			{
+				// Ensure a Take Recorder source exists for it so its properties get recorded.
 				UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindOrAddSources(TargetLevelSequence);
-				TargetLevelSequence = Sources->AddSourceForActorBinding(InActor, TargetLevelSequence);
-				check(TargetLevelSequence);
-				ParentActorId = TakesUtils::ResolveActorFromSequence(InActor, TargetLevelSequence);
+				ULevelSequence* RecordingSequence = TargetLevelSequence = Sources->AddSourceForActorBinding(InActor, TargetLevelSequence);
+
+				// If ActorId is already valid, it remains correct: StartRecording detects the existing binding via ResolveActorFromSequence 
+				// and reuses its GUID, so no duplicate possessable is created and no re-resolve is needed here.
+				// If it is not valid, we need to refind it now if it exists.
+				if (!ActorId.IsValid())
+				{
+					check(RecordingSequence);
+					TargetLevelSequence = RecordingSequence;
+					ActorId = TakesUtils::ResolveActorFromSequence(InActor, TargetLevelSequence);
+				}
 			}
 		
 			// Actor reference tracks should always be able to find a valid guid -- all sources must be established by this point.
-			if (ensure(ParentActorId.IsValid()))
+			if (ensure(ActorId.IsValid()))
 			{
 				const FMovieSceneSequenceID TargetSequenceID = OwningTakeRecorderSource->GetLevelSequenceID(InActor);
 				const FMovieSceneSequenceID ThisSequenceID   = OwningTakeRecorderSource->GetSequenceID();
 		
 				// Setup binding relative to a target sequence, which may or may not be the root sequence, so we can support references in subsequences.
-				Binding = UE::MovieScene::FRelativeObjectBindingID(ThisSequenceID, TargetSequenceID, ParentActorId, OwningTakeRecorderSource->GetRootLevelSequence());
+				Binding = UE::MovieScene::FRelativeObjectBindingID(ThisSequenceID, TargetSequenceID, ActorId, OwningTakeRecorderSource->GetRootLevelSequence());
 			}
-		}
+			}
 
 		if (Binding.IsValid())
 		{
