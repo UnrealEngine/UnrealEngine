@@ -95,6 +95,9 @@ private:
 	/** Closes the window and indicates that no assets should be created by the asset factory */
 	FReply OnCancelClicked();
 
+	/** Callback used to tear-down the Sequencer and other object references in this window before the Schema asset it is editing is deleted */
+	void OnAssetsPreDelete(const TArray<UObject*>& AssetsToDelete);
+
 	/** Returns the menu content for the Add Asset button */
 	TSharedRef<SWidget> OnGetAddAssetMenuContent();
 
@@ -148,8 +151,11 @@ private:
 	/** Switcher that controls which menu tab is currently visible */
 	TSharedPtr<SWidgetSwitcher> MenuTabSwitcher;
 
-	/** Transient object used only by this UI to configure the properties of the new asset that will get created by the factory */
-	TStrongObjectPtr<UCineAssemblySchema> SchemaToConfigure = nullptr;
+	/** Strong reference to a new, transient Schema object, held so that it cannot be GC'd while the user is still configuring it. Not used when editing existing schemas. */
+	TStrongObjectPtr<UCineAssemblySchema> NewSchemaObject;
+
+	/** Schema object being configured by this window. */
+	UCineAssemblySchema* SchemaToConfigure = nullptr;
 
 	/** Mode that configures the UI based on the intended user interactions with the Cine Assembly schema asset */
 	ESchemaConfigMode Mode = ESchemaConfigMode::CreateNew;
@@ -162,4 +168,7 @@ private:
 
 	/** A TreeView to display the list of other assets and folders that Assembly's made from this Schema will create */
 	TSharedPtr<SCineAssemblyAssetTreeView> TreeView;
+
+	/** Handle for OnAssetsPreDelete */
+	FDelegateHandle OnAssetsPreDeleteHandle;
 };

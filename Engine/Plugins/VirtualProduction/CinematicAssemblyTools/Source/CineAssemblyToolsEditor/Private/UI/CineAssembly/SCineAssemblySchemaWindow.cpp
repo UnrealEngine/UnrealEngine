@@ -59,7 +59,8 @@ void SCineAssemblySchemaWindow::Construct(const FArguments& InArgs, const FStrin
 {
 	// Create a new transient CineAssemblySchema to configure in the UI.
 	// If the configuration is successful, this will turn into the persistent object created by the factory.
-	SchemaToConfigure = TStrongObjectPtr<UCineAssemblySchema>(NewObject<UCineAssemblySchema>(GetTransientPackage(), NAME_None, RF_Transient));
+	NewSchemaObject.Reset(NewObject<UCineAssemblySchema>(GetTransientPackage(), NAME_None, RF_Transient));
+	SchemaToConfigure = NewSchemaObject.Get();
 	Mode = ESchemaConfigMode::CreateNew;
 
 	CreateAssetPath = InCreateAssetPath;
@@ -69,7 +70,7 @@ void SCineAssemblySchemaWindow::Construct(const FArguments& InArgs, const FStrin
 
 void SCineAssemblySchemaWindow::Construct(const FArguments& InArgs, UCineAssemblySchema* InSchema)
 {
-	SchemaToConfigure = TStrongObjectPtr<UCineAssemblySchema>(InSchema);
+	SchemaToConfigure = InSchema;
 	Mode = ESchemaConfigMode::Edit;
 
 	ChildSlot [ BuildUI() ];
@@ -106,6 +107,14 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::BuildUI()
 			[
 				SNew(STextBlock).Text(LOCTEXT("LoadingSchemaText", "Loading Cine Assembly Schema..."))
 			];
+	}
+
+	// Register a delegate to clean up this window before the schema asset being edited is destroyed.
+	// This is only a real concern when editing an existing Schema asset, not creating a new one.
+	// Guarded against re-registration in case BuildUI is ever called more than once with a valid schema (e.g. a future reload path).
+	if (!OnAssetsPreDeleteHandle.IsValid())
+	{
+		OnAssetsPreDeleteHandle = FEditorDelegates::OnAssetsPreDelete.AddSP(this, &SCineAssemblySchemaWindow::OnAssetsPreDelete);
 	}
 
 	// Check the UI config settings to determine whether or not to display engine/plugin content by default in this window
@@ -170,6 +179,8 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::BuildUI()
 
 SCineAssemblySchemaWindow::~SCineAssemblySchemaWindow()
 {
+	FEditorDelegates::OnAssetsPreDelete.Remove(OnAssetsPreDeleteHandle);
+
 	if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>("AssetRegistry"))
 	{
 		AssetRegistryModule->Get().OnFilesLoaded().RemoveAll(this);
@@ -229,7 +240,7 @@ void SCineAssemblySchemaWindow::FindSchema(FGuid SchemaID)
 	// The Schema ID is unique, so at most one asset should ever be found
 	if (SchemaAssets.Num() > 0)
 	{
-		SchemaToConfigure = TStrongObjectPtr<UCineAssemblySchema>(Cast<UCineAssemblySchema>(SchemaAssets[0].GetAsset()));
+		SchemaToConfigure = Cast<UCineAssemblySchema>(SchemaAssets[0].GetAsset());
 
 		// Update the widget's UI
 		ChildSlot.DetachWidget();
@@ -256,6 +267,36 @@ void SCineAssemblySchemaWindow::OnWindowClosed(const TSharedRef<SWindow>& InWind
 	}
 }
 
+void SCineAssemblySchemaWindow::OnAssetsPreDelete(const TArray<UObject*>& AssetsToDelete)
+{
+	// Defensive checks to be sure we are editing an existing Schema asset, and that asset is about to be deleted
+	if (Mode != ESchemaConfigMode::Edit || !SchemaToConfigure || !AssetsToDelete.Contains(SchemaToConfigure))
+	{
+		return;
+	}
+
+	// Close the Sequencer, because it currently holds a reference to the Schema's TemplateSequence, which will prevent it from being deleted cleanly.
+	if (Sequencer)
+	{
+		Sequencer->Close();
+		Sequencer.Reset();
+	}
+
+	TreeView.Reset();
+	SchemaToConfigure = nullptr;
+
+	// Detach the remaining UI widgets which may try to update the Schema properties after it is deleted, and replace with placeholder text until the window is automatically closed.
+	ChildSlot.DetachWidget();
+	ChildSlot.AttachWidget(
+		SNew(SBorder)
+			.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("Borders.PanelNoBorder"))
+			.Padding(8.0f)
+			[
+				SNew(STextBlock).Text(LOCTEXT("ClosingSchemaText", "Closing Cine Assembly Schema..."))
+			]
+	);
+}
+
 bool SCineAssemblySchemaWindow::DoesSchemaExistWithName(const FString& SchemaName) const
 {
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
@@ -270,6 +311,11 @@ bool SCineAssemblySchemaWindow::ValidateSchemaName(const FText& InText, FText& O
 	if (InText.IsEmpty())
 	{
 		OutErrorMessage = LOCTEXT("EmptyNameErrorMessage", "Please provide a name for the schema");
+		return false;
+	}
+
+	if (!SchemaToConfigure)
+	{
 		return false;
 	}
 
@@ -330,7 +376,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeMenuPanel()
 				.Text(LOCTEXT("TimelineTab", "Timeline Template"))
 				.Icon(FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.Sequencer").GetIcon())
 				.HAlign(HAlign_Left)
-				.Visibility_Lambda([this]() { return SchemaToConfigure->bIsDataOnly ? EVisibility::Collapsed : EVisibility::Visible; })
+				.Visibility_Lambda([this]() { return SchemaToConfigure && SchemaToConfigure->bIsDataOnly ? EVisibility::Collapsed : EVisibility::Visible; })
 
 				+ SSegmentedControl<int32>::Slot(3)
 				.Text(LOCTEXT("HierarchyTab", "Content Hierarchy"))
@@ -400,12 +446,15 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeContentPanel()
 							SNew(SEditableTextBox)
 								.Text_Lambda([this]() -> FText 
 									{ 
-										return FText::FromString(SchemaToConfigure->SchemaName); 
+										return SchemaToConfigure ? FText::FromString(SchemaToConfigure->SchemaName) : FText::GetEmpty(); 
 									})
 								.OnVerifyTextChanged(this, &SCineAssemblySchemaWindow::ValidateSchemaName)
 								.OnTextCommitted_Lambda([this](const FText& InText, ETextCommit::Type InCommitType)
 									{
-										SchemaToConfigure->RenameAsset(InText.ToString());
+										if (SchemaToConfigure)
+										{
+											SchemaToConfigure->RenameAsset(InText.ToString());
+										}
 									})
 						]
 				]
@@ -436,13 +485,13 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeButtonsPanel()
 							.IsEnabled_Lambda([this]() -> bool
 								{
 									FText OutErrorMessage;
-									const FString SchemaPackageName = CreateAssetPath / SchemaToConfigure.Get()->SchemaName;
+									const FString SchemaPackageName = CreateAssetPath / SchemaToConfigure->SchemaName;
 									return AssetViewUtils::IsValidPackageForCooking(SchemaPackageName, OutErrorMessage);
 								})
 							.ToolTipText_Lambda([this]() -> FText
 								{
 									FText OutErrorMessage;
-									const FString SchemaPackageName = CreateAssetPath / SchemaToConfigure.Get()->SchemaName;
+									const FString SchemaPackageName = CreateAssetPath / SchemaToConfigure->SchemaName;
 									return !AssetViewUtils::IsValidPackageForCooking(SchemaPackageName, OutErrorMessage) ? OutErrorMessage : FText();
 								})
 					]
@@ -475,7 +524,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeDetailsWidget(bool bShowMetad
 
 	DetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateSP(this, &SCineAssemblySchemaWindow::IsPropertyVisible, bShowMetadata));
 
-	DetailsView->SetObject(SchemaToConfigure.Get(), true);
+	DetailsView->SetObject(SchemaToConfigure, true);
 	DetailsView->OnFinishedChangingProperties().AddSP(this, &SCineAssemblySchemaWindow::OnSchemaPropertiesChanged);
 
 	return DetailsView;
@@ -667,7 +716,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::OnGetAddAssetMenuContent()
 	// When adding a new Cine Assembly, add a new SubAssemblyTrack and Section to the TemplateSequence
 	AddAssetMenuRow(MenuBuilder, UCineAssembly::StaticClass(), FExecuteAction::CreateLambda([this]()
 		{
-			UCineAssemblyEditorFunctionLibrary::AddSubAssemblyTemplate(SchemaToConfigure.Get(), ESubAssemblyTrackType::SubsequenceTrack, TEXT("NewCineAssembly"));
+			UCineAssemblyEditorFunctionLibrary::AddSubAssemblyTemplate(SchemaToConfigure, ESubAssemblyTrackType::SubsequenceTrack, TEXT("NewCineAssembly"));
 			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 			TreeView->Reinitialize();
 		})
@@ -759,6 +808,11 @@ FReply SCineAssemblySchemaWindow::OnAddFolderClicked()
 
 void SCineAssemblySchemaWindow::OnSchemaPropertiesChanged(const FPropertyChangedEvent& PropertyChangedEvent)
 {
+	if (!SchemaToConfigure)
+	{
+		return;
+	}
+
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(FAssemblyMetadataDesc, Key))
@@ -801,7 +855,7 @@ void SCineAssemblySchemaWindow::OnSchemaPropertiesChanged(const FPropertyChanged
 
 FReply SCineAssemblySchemaWindow::OnCreateAssetClicked()
 {
-	UCineAssemblySchemaFactory::CreateConfiguredSchema(SchemaToConfigure.Get(), CreateAssetPath);
+	UCineAssemblySchemaFactory::CreateConfiguredSchema(SchemaToConfigure, CreateAssetPath);
 
 	TSharedPtr<SWindow> ContainingWindow = FSlateApplication::Get().FindWidgetWindow(AsShared());
 	if (ContainingWindow.IsValid())
@@ -1106,7 +1160,7 @@ void SCineAssemblySchemaWindow::OnImportSequenceClicked()
 
 void SCineAssemblySchemaWindow::ImportSequence(ULevelSequence* SourceSequence)
 {
-	if (!SourceSequence || !SourceSequence->GetMovieScene())
+	if (!SourceSequence || !SourceSequence->GetMovieScene() || !SchemaToConfigure)
 	{
 		return;
 	}
