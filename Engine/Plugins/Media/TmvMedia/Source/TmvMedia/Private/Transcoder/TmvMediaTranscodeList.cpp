@@ -144,6 +144,39 @@ void UTmvMediaTranscodeList::RemoveItems(TConstArrayView<int32> InItemIndices)
 	}
 }
 
+bool UTmvMediaTranscodeList::ValidateJobItem(const FTmvMediaTranscodeListItem& InJobItem, FString* OutError)
+{
+	auto AppendReason = [OutError](const TCHAR* InReason)
+	{
+		if (OutError)
+		{
+			if (!OutError->IsEmpty())
+			{
+				OutError->AppendChar(TEXT('\n'));
+			}
+			OutError->Append(InReason);
+		}
+	};
+
+	bool bValid = true;
+	if (!InJobItem.Settings.IsInputPathSet())
+	{
+		AppendReason(TEXT("Input path is not set."));
+		bValid = false;
+	}
+	if (!InJobItem.Settings.IsOutputPathSet())
+	{
+		AppendReason(TEXT("Output path is not set."));
+		bValid = false;
+	}
+	if (InJobItem.Settings.bMakeOutputAsset && InJobItem.Settings.OutputAssetDirectory.Path.IsEmpty())
+	{
+		AppendReason(TEXT("bMakeOutputAsset is set but OutputAssetDirectory is empty."));
+		bValid = false;
+	}
+	return bValid;
+}
+
 bool UTmvMediaTranscodeList::ReorderItems(int32 InFromIndex, int32 InToIndex)
 {
 	if (!Items.IsValidIndex(InFromIndex) || InToIndex < 0)

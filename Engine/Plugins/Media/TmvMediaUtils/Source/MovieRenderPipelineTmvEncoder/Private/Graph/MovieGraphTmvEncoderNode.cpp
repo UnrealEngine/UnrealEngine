@@ -4,8 +4,8 @@
 
 #include "ApvMediaTmvEncoderOptions.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
-#include "Graph/MovieGraphFilenameResolveParams.h"
 #include "Graph/MovieGraphConfig.h"
+#include "Graph/MovieGraphFilenameResolveParams.h"
 #include "Graph/MovieGraphOCIOHelper.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/Nodes/MovieGraphBurnInNode.h"
@@ -17,13 +17,12 @@
 #include "SampleConverter/TmvMediaFrameMipImageBuffer.h"
 #include "SampleConverter/TmvMediaFrameMipPixelDataBuffer.h"
 #include "Styling/AppStyle.h"
-#include "Transcoder/TmvMediaContainerTranscodeMuxer.h"
-#include "Transcoder/TmvMediaFileSequenceTranscodeMuxer.h"
 #include "Transcoder/TmvMediaFrameConverter.h"
 #include "Transcoder/TmvMediaFrameMips.h"
 #include "Transcoder/TmvMediaFrameProducer.h"
-#include "Transcoder/TmvMediaTmvFrameEncoder.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
+#include "Transcoder/TmvMediaTranscodeJobBuilder.h"
+#include "Transcoder/TmvMediaTranscodeList.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphTmvEncoderNode)
 
@@ -281,29 +280,27 @@ TUniquePtr<MovieRenderGraph::IVideoCodecWriter> UMovieGraphTmvEncoderNode::Initi
 	Options.YuvMatrix = EvaluatedNode->YuvMatrix;
 	Options.YuvMatrixRange = EvaluatedNode->YuvMatrixRange;
 
-	NewWriter->TranscodeJob.Reset(NewObject<UTmvMediaTranscodeJob>(GetTransientPackage(), NAME_None));
-	NewWriter->TranscodeJob->Settings = JobSettings;
-	UTmvMediaFrameProducer* FrameProducer = NewObject<UTmvMediaFrameProducer>(NewWriter->TranscodeJob.Get(), NAME_None);
-	{
-		// Set the frame rate on the dummy frame producer so the container muxer gets the correct timescale.
-		FTmvMediaFrameProducerTrackInfo TrackInfo;
-		TrackInfo.FrameRate = EffectiveFrameRate;
-		FrameProducer->SetVideoTrackInfo(TrackInfo);
-	}
-	NewWriter->TranscodeJob->AddStage(FrameProducer);
-	NewWriter->TranscodeJob->AddStage(NewObject<UTmvMediaFrameConverter>(NewWriter->TranscodeJob.Get(), NAME_None));
-	NewWriter->TranscodeJob->AddStage(NewObject<UTmvMediaTmvFrameEncoder>(NewWriter->TranscodeJob.Get(), NAME_None));
+	// Assemble the pipeline through the job builder. Frames are pushed externally to the base
+	// UTmvMediaFrameProducer, so we override the producer class and set the track info post-build.
+	FTmvMediaTranscodeListItem JobItem;
+	JobItem.Name = TEXT("MovieGraphTmvEncoder");
+	JobItem.Settings = MoveTemp(JobSettings);
+	JobItem.EncoderOptions = MoveTemp(ApvOptions);
 
-	if (EvaluatedNode->OutputType == ETmvEncoderNodeOutputType::TmvVideoFile)
-	{
-		NewWriter->TranscodeJob->AddStage(NewObject<UTmvMediaContainerTranscodeMuxer>(NewWriter->TranscodeJob.Get(), NAME_None));
-	}
-	else
-	{
-		NewWriter->TranscodeJob->AddStage(NewObject<UTmvMediaFileSequenceTranscodeMuxer>(NewWriter->TranscodeJob.Get(), NAME_None));
-	}
+	NewWriter->TranscodeJob.Reset(
+		FTmvMediaTranscodeJobBuilder(JobItem)
+			.WithFrameProducerClass(UTmvMediaFrameProducer::StaticClass())
+			.OnPostBuild(FOnTranscodeJobBuilt::CreateLambda([EffectiveFrameRate](UTmvMediaTranscodeJob* InJob)
+			{
+				if (UTmvMediaFrameProducer* FrameProducer = InJob->GetStage<UTmvMediaFrameProducer>())
+				{
+					FTmvMediaFrameProducerTrackInfo TrackInfo;
+					TrackInfo.FrameRate = EffectiveFrameRate;
+					FrameProducer->SetVideoTrackInfo(TrackInfo);
+				}
+			}))
+			.Build());
 
-	NewWriter->TranscodeJob->GetStage<UTmvMediaFrameEncoder>()->SetEncoderOptions(ApvOptions);
 	NewWriter->TranscodeJob->Start(FApp::GetCurrentTime());
 
 	CachedPipeline = InInitializationContext.Pipeline;
