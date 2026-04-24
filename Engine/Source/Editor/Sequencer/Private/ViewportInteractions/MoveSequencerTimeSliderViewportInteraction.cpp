@@ -22,6 +22,10 @@ UMoveSequencerTimeSliderViewportInteraction::UMoveSequencerTimeSliderViewportInt
 				FButtonBinding(EKeys::MiddleMouseButton).Required(false).TriggersStart(),
 				FButtonBinding(FSequencerCommands::Get().ScrubTimeViewport)
 			});
+			
+			// Once the gizmo plays by the same binding-based priority rules, this can be removed
+			ViewportClickDragBehavior->SetDefaultPriority(FInputCapturePriority::DEFAULT_GIZMO_PRIORITY);
+			ViewportClickDragBehavior->SetDragConfirmedPriority(FInputCapturePriority::DEFAULT_GIZMO_PRIORITY);
 		}
 	}
 }
