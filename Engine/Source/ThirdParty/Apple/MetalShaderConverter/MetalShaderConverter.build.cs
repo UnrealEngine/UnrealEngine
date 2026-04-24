@@ -34,9 +34,7 @@ public class MetalShaderConverter : ModuleRules
 			
 		if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
-			PublicIncludePaths.Add(Path.Combine(IncludePath, "metal_irconverter_ext"));
 			PublicIncludePaths.Add(Path.Combine(IncludePath, "mac"));		
-			
 			PublicFrameworks.Add("QuartzCore");
 		
 			string DylibPath = Path.Combine(BinariesPath, "Mac", "libmetalirconverter.dylib");
@@ -47,7 +45,6 @@ public class MetalShaderConverter : ModuleRules
 		{
 			PublicIncludePaths.Add(Path.Combine(IncludePath, "metal_irconverter"));
 			PublicIncludePaths.Add(Path.Combine(IncludePath, "metal_irconverter_runtime"));
-			PublicIncludePaths.Add(Path.Combine(IncludePath, "metal_irconverter_ext"));
 			PublicAdditionalLibraries.Add(Path.Combine(SourcePath, "lib", "metalirconverter.lib"));
 
 			string DynamicLibName = "metalirconverter.dll";
