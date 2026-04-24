@@ -14,6 +14,7 @@
 class UCineAssembly;
 class UCineAssemblySchema;
 class UTexture2D;
+class UWorld;
 
 /**
  * When opening a level, these options tell us how to handle unsaved changes in the currently open level
@@ -53,20 +54,96 @@ public:
 	static bool OpenAssociatedLevel(UCineAssembly* CineAssembly, FCineAssemblyLevelSaveOptions SaveOptions = FCineAssemblyLevelSaveOptions());
 
 	/**
+	 * Create a new CineAssembly asset using the input Schema, Level, and Metadata.
+	 * It is important that any metadata required for resolving asset naming tokens is provided to this function so that the Assembly and SubAssemblies are all named correctly.
+	 *
+	 * @param Schema             The schema to initialize the new assembly from
+	 * @param Level              Optional Level to associate with the new assembly
+	 * @param ParentAssembly     Optional parent assembly reference
+	 * @param Metadata           Optional metadata overrides to apply to the assembly (key/value string pairs)
+	 * @param Path               The content browser path where the assembly should be created
+	 * @param NameOverride       Optional name for the assembly. If empty, the default name defined by the schema is used.
+	 *
+	 * @return The newly created assembly, or nullptr if creation failed
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AutoCreateRefTerm = "Metadata"))
+	static UCineAssembly* CreateAssembly(UCineAssemblySchema* Schema, TSoftObjectPtr<UWorld> Level, TSoftObjectPtr<UCineAssembly> ParentAssembly, const TMap<FString, FString>& Metadata, const FString& Path, const FString& NameOverride = FString());
+
+	/**
+	 * Creates an in-memory (transient) CineAssembly object, with defaults configured from the input Schema, ready for further configuration.
+	 * SubAssembly objects (as specified by the Schema) are also created in-memory and can be obtained by calling GetSubAssemblies().
+	 * Once configuration is complete, call FinalizeConfiguredAssembly() to persist the Assembly (and SubAssemblies) as a real asset.
+	 * Other persist APIs (duplicate/rename/save) on the transient CineAssembly are not supported.
+	 *
+	 * @param Schema             The schema to initialize the new assembly from
+	 * @param Level              Optional Level to associate with the new assembly
+	 * @param ParentAssembly     Optional parent assembly reference
+	 * @param Metadata           Optional metadata overrides to apply to the assembly (key/value string pairs)
+	 *
+	 * @return The transient assembly, or nullptr if creation failed
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AutoCreateRefTerm = "Metadata"))
+	static UCineAssembly* CreateAssemblyToConfigure(UCineAssemblySchema* Schema, TSoftObjectPtr<UWorld> Level, TSoftObjectPtr<UCineAssembly> ParentAssembly, const TMap<FString, FString>& Metadata);
+
+	/**
+	 * Persists an in-memory, pre-configured CineAssembly object (typically returned by CreateAssemblyToConfigure()) to the specified path.
+	 *
+	 * @param ConfiguredAssembly     The transient CineAssembly object to persist
+	 * @param Path                   The content browser path where the assembly should be created
+	 * @param NameOverride           Optional name for the assembly. If empty, the configured name (tokens resolved) is used.
+	 *
+	 * @return The persisted CineAssembly asset, or nullptr if the operation failed.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	static UCineAssembly* FinalizeConfiguredAssembly(UCineAssembly* ConfiguredAssembly, const FString& Path, const FString& NameOverride = FString());
+
+	/**
 	 * Duplicates a CineAssembly asset at the specified path.
 	 *
 	 * @param SourceAssembly                   The assembly to duplicate
 	 * @param DuplicatePath                    The content browser path where the duplicate should be created
-	 * @param Metadata                         Optional metadata overrides to apply to the duplicated assembly (key/value string pairs)
+	 * @param Metadata                         Optional metadata overrides to apply to the assembly (key/value string pairs)
 	 * @param bDuplicateSubsequences           If true, recursively duplicate all descendant subsequences. If false, subsequences will reference the same sequences as the source Assembly.
-	 * @param bDuplicateAssociatedAssets       If true, duplicate all assets associated with this Assembly and its managed SubAssemblies.
+	 * @param bDuplicateAssociatedAssets       If true, the schema-defined associated assets are duplicated from the source assembly and its managed SubAssemblies.
 	 * @param NameOverride                     Optional name for the duplicate. If empty, the source assembly's name is used.
-	 * @param ExternalSequencePreference       Options for handling the duplication of subsequences that live outside of the source assembly's content tree
-	 * 
+	 * @param ExternalSequencePreference       Preference for handling subsequences that live outside the source assembly's content tree
+	 *
 	 * @return The duplicated assembly, or nullptr if duplication failed
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AutoCreateRefTerm = "Metadata", AdvancedDisplay = "ExternalSequencePreference"))
 	static UCineAssembly* DuplicateAssembly(UCineAssembly* SourceAssembly, const FString& DuplicatePath, const TMap<FString, FString>& Metadata, bool bDuplicateSubsequences = true, bool bDuplicateAssociatedAssets = true, const FString& NameOverride = FString(), EDuplicateExternalSequencePreference ExternalSequencePreference = EDuplicateExternalSequencePreference::DuplicateIntoAssemblyFolder);
+
+	/**
+	 * Creates an in-memory (transient) duplicate of the source CineAssembly, ready for further configuration.
+	 * If bDuplicateSubsequences is true, duplicate SubAssembly objects are also created in-memory and can be obtained by calling GetSubAssemblies().
+	 * Once configuration is complete, call FinalizeDuplicateAssembly() to persist the duplicate Assembly (and SubAssemblies) as a real asset. 
+	 * Other persist APIs (duplicate/rename/save) on the transient CineAssembly are not supported.
+	 *
+	 * @param SourceAssembly            The assembly to duplicate
+	 * @param Metadata                  Optional metadata overrides to apply to the assembly (key/value string pairs)
+	 * @param bDuplicateSubsequences    If true, each managed SubAssembly (as specified by the Schema) is also duplicated in-memory. Additional subsequences can be duplicated during FinalizeDuplicateAssembly().
+	 *                                  If false, the duplicate assembly will maintain a reference to source assembly's original SubAssemblies.
+	 *
+	 * @return The transient duplicate, or nullptr if duplication failed
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AutoCreateRefTerm = "Metadata"))
+	static UCineAssembly* DuplicateAssemblyToConfigure(UCineAssembly* SourceAssembly, const TMap<FString, FString>& Metadata, bool bDuplicateSubsequences = true);
+
+	/**
+	 * Persists an in-memory, pre-configured CineAssembly duplicate (typically returned by DuplicateAssemblyToConfigure()) to the specified path,
+	 * and optionally duplicates the source assembly's unmanaged subsequences and associated assets.
+	 *
+	 * @param ConfiguredDuplicateAssembly    The transient assembly to persist
+	 * @param DuplicatePath                  The content browser path where the duplicate should be created
+	 * @param NameOverride                   Optional name for the assembly. If empty, the configured name (tokens resolved) is used.
+	 * @param bDuplicateSubsequences         If true, unmanaged subsequences are duplicated using ExternalSequencePreference.
+	 * @param bDuplicateAssociatedAssets     If true, the schema-defined associated assets are duplicated from the source assembly and its managed SubAssemblies.
+	 * @param ExternalSequencePreference     Preference for handling subsequences that live outside the source assembly's content tree
+	 *
+	 * @return The now-persisted assembly, or nullptr if the input was not a transient assembly or the path was invalid
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AdvancedDisplay = "ExternalSequencePreference"))
+	static UCineAssembly* FinalizeDuplicateAssembly(UCineAssembly* ConfiguredDuplicateAssembly, const FString& DuplicatePath, const FString& NameOverride = FString(), bool bDuplicateSubsequences = true, bool bDuplicateAssociatedAssets = true, EDuplicateExternalSequencePreference ExternalSequencePreference = EDuplicateExternalSequencePreference::DuplicateIntoAssemblyFolder);
 
 	/**
 	 * Creates a new CineAssemblySchema asset at the specified path.
