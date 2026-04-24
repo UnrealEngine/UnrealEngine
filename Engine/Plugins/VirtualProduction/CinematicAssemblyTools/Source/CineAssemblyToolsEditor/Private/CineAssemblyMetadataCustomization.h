@@ -29,6 +29,9 @@ private:
 	/** Customizes the metadata desc Key property */
 	void CustomizeKeyProperty(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, FAssemblyMetadataDesc& MetadataDesc);
 
+	/** Renames the metadata key via its PropertyHandle and migrates the TemplateSequence's MetadataLinks entry (if any) from the old key to the new one */
+	void RenameMetadataKey(TSharedRef<IPropertyHandle> KeyPropertyHandle, const FString& NewKeyName);
+
 	/** Checks whether the proposed key name is valid (not empty, not a duplicate) */
 	bool ValidateKeyName(const FText& InText, FText& OutErrorMessage) const;
 
