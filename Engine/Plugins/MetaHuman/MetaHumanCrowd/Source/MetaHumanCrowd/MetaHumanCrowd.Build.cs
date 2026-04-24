@@ -38,7 +38,9 @@ public class MetaHumanCrowd : ModuleRules
 			"MassSmartObjects",
 			"PropertyBindingUtils",
 			"SmartObjectsModule",
-			"StateTreeModule"
+			"StateTreeModule",
+			"UAF",
+			"UAFMass"
 		});
 	}
 }
