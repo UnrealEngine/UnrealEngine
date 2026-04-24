@@ -906,7 +906,7 @@ bool USkeletalMeshModelingToolsEditorMode::TryGetExtensionToolCommandGetter(
 	return true;
 }
 
-UGeometrySelectionManager* USkeletalMeshModelingToolsEditorMode::GetSelectionManager()
+UGeometrySelectionManager* USkeletalMeshModelingToolsEditorMode::GetSelectionManager() const
 {
 	return SelectionManager;
 }
@@ -1466,6 +1466,16 @@ bool USkeletalMeshModelingToolsEditorMode::ComputeBoundingBoxForViewportFocus(AA
 			InOutBox = FocusAPI->GetWorldSpaceFocusBox();
 			return true;
 		}
+	}
+
+	if (HasActiveGeometrySelection())
+	{
+		UE::Geometry::FGeometrySelectionBounds SelectionBounds;
+		GetSelectionManager()->GetSelectionBounds(SelectionBounds);
+		FBox FocusBox = (FBox)SelectionBounds.WorldBounds;
+		const double MaxDimension = FocusBox.GetExtent().GetMax();
+		InOutBox = FocusBox.ExpandBy(MaxDimension * 0.2);
+		return true;
 	}
 
 	if (GetCurrentEditingCache())
