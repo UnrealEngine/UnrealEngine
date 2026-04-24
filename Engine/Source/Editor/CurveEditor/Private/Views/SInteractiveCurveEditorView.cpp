@@ -1565,7 +1565,7 @@ void SInteractiveCurveEditorView::HandleDirectKeySelectionByMouse(TSharedPtr<FCu
 				}
 				CurveEditor->GetSelection().Add(MouseDownPoint.GetValue());
 			}
-			else if (MouseDownPoint->PointType == ECurvePointType::Key)
+			else if (MouseDownPoint->PointType == ECurvePointType::Key && !bKeySelected)
 			{
 				TArray<FCurvePointHandle> CurvePointHandles;
 				for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : CurveEditor->GetSelection().GetAll())
@@ -1817,28 +1817,54 @@ FReply SInteractiveCurveEditorView::OnMouseButtonUp(const FGeometry& MyGeometry,
 		TOptional<FCurveModelID> HitCurve = GetHoveredCurve();
 		if (!HitPoint(MousePosition).IsSet() && HitCurve.IsSet())
 		{
-			const UE::CurveEditor::FScopedSelectionChange Transaction(WeakCurveEditor, LOCTEXT("ClickCurve", "Click Curve"));
 			FCurveModel* CurveModel = CurveEditor->FindCurve(HitCurve.GetValue());
-
 			const TArray<FKeyHandle> KeyHandles = CurveModel->GetAllKeys();
 
-			// Add or remove all keys from the curve.
+			// Only open a transaction if this click would actually change the selection.
+			const FCurveEditorSelection& CurrentSelection = CurveEditor->GetSelection();
+			const FKeyHandleSet* CurveKeys = CurrentSelection.FindForCurve(HitCurve.GetValue());
+			const int32 NumCurveKeysSelected = CurveKeys ? CurveKeys->Num() : 0;
+
+			bool bWouldChangeSelection;
 			if (bIsShiftDown)
 			{
-				CurveEditor->GetSelection().Add(HitCurve.GetValue(), ECurvePointType::Key, KeyHandles);
+				bWouldChangeSelection = NumCurveKeysSelected < KeyHandles.Num();
 			}
 			else if (bIsAltDown)
 			{
-				CurveEditor->GetSelection().Remove(HitCurve.GetValue(), ECurvePointType::Key, KeyHandles);
+				bWouldChangeSelection = NumCurveKeysSelected > 0;
 			}
 			else if (bIsControlDown)
 			{
-				CurveEditor->GetSelection().Toggle(HitCurve.GetValue(), ECurvePointType::Key, KeyHandles);
+				bWouldChangeSelection = KeyHandles.Num() > 0;
 			}
 			else
 			{
-				CurveEditor->GetSelection().Clear();
-				CurveEditor->GetSelection().Add(HitCurve.GetValue(), ECurvePointType::Key, KeyHandles);
+				bWouldChangeSelection = CurrentSelection.Count() != KeyHandles.Num() || NumCurveKeysSelected != KeyHandles.Num();
+			}
+
+			if (bWouldChangeSelection)
+			{
+				const UE::CurveEditor::FScopedSelectionChange Transaction(WeakCurveEditor, LOCTEXT("ClickCurve", "Click Curve"));
+
+				// Add or remove all keys from the curve.
+				if (bIsShiftDown)
+				{
+					CurveEditor->GetSelection().Add(HitCurve.GetValue(), ECurvePointType::Key, KeyHandles);
+				}
+				else if (bIsAltDown)
+				{
+					CurveEditor->GetSelection().Remove(HitCurve.GetValue(), ECurvePointType::Key, KeyHandles);
+				}
+				else if (bIsControlDown)
+				{
+					CurveEditor->GetSelection().Toggle(HitCurve.GetValue(), ECurvePointType::Key, KeyHandles);
+				}
+				else
+				{
+					CurveEditor->GetSelection().Clear();
+					CurveEditor->GetSelection().Add(HitCurve.GetValue(), ECurvePointType::Key, KeyHandles);
+				}
 			}
 
 			return FReply::Handled();
