@@ -94,7 +94,7 @@ protected:
 
 	UE_API bool ApplyRead(TNotNull<UObject*> InMaterialContainer, TConstArrayView<TNotNull<const UGeometryMaskCanvas*>> InCanvases);
 
-	void ApplyMaskState(const UE::Ava::FMaterialBridgeWriteSlotContext& InContext, UE::Ava::FMaterialBridgeWriteSlot& InSlot, const FAvaMask2DMaskState& InMaskState);
+	bool ApplyMaskState(const UE::Ava::FMaterialBridgeWriteSlotContext& InContext, UE::Ava::FMaterialBridgeWriteSlot& InSlot, const FAvaMask2DMaskState& InMaskState);
 
 	UE_DEPRECATED(5.8, "Use ApplyRead that takes in an array of canvas instead")
 	UE_API bool ApplyRead(AActor* InActor, FAvaMask2DActorData& InActorData);
