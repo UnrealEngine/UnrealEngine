@@ -119,6 +119,12 @@
 	#define USING_UNDEFINED_BEHAVIOR_SANITISER 0
 #endif
 
+#if defined(__has_feature) && __has_feature(memory_sanitizer)
+	#define USING_MEMORY_SANITISER 1
+#else
+	#define USING_MEMORY_SANITISER 0
+#endif
+
 #if USING_UNDEFINED_BEHAVIOR_SANITISER
 	#define UE_DISABLE_UBSAN [[clang::no_sanitize("undefined")]]
 #endif
