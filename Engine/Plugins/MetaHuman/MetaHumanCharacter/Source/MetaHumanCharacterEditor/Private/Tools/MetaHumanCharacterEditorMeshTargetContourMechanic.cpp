@@ -13,6 +13,7 @@
 #include "MetaHumanCharacterEditorMeshImportTool.h"
 #include "MetaHumanCharacterEditorViewportClient.h"
 #include "MetaHumanIdentityPose.h"
+#include "Editor.h"
 #include "BaseGizmos/GizmoViewContext.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
@@ -125,10 +126,20 @@ void UMeshTargetContourMechanic::Setup(UInteractiveTool* InParentTool)
 	{
 		SplinesActor = TargetWorld->SpawnActor<AInternalToolFrameworkActor>(FVector::ZeroVector, FRotator::ZeroRotator);
 	}
+
+	if (GEditor)
+	{
+		GEditor->RegisterForUndo(this);
+	}
 }
 
 void UMeshTargetContourMechanic::Shutdown()
 {
+	if (GEditor)
+	{
+		GEditor->UnregisterForUndo(this);
+	}
+
 	Super::Shutdown();
 
 	if (SceneCaptureComponent)
@@ -223,6 +234,11 @@ void UMeshTargetContourMechanic::SubscribeToCurveDataController()
 void UMeshTargetContourMechanic::OnCurveDataControllerUpdated()
 {
 	if (bIsTracking)
+	{
+		return;
+	}
+
+	if (bIsApplyingUndo)
 	{
 		return;
 	}
@@ -739,6 +755,108 @@ FBox UMeshTargetContourMechanic::CalculateHeadBounds() const
 
 		return HeadBounds;
 	}
+}
+
+void UMeshTargetContourMechanic::PostUndo(bool bSuccess)
+{
+	RebuildAfterUndo();
+}
+
+void UMeshTargetContourMechanic::PostRedo(bool bSuccess)
+{
+	RebuildAfterUndo();
+}
+
+bool UMeshTargetContourMechanic::MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const
+{
+	/* Filter so PostUndo / PostRedo only fire when the transaction actually touches our owning
+	 character asset or our UMetaHumanContourData (which is outered to our LandmarkTracker).
+	Without this, every unrelated undo in the editor would trigger a viewport rebuild. */
+	for (const TPair<UObject*, FTransactionObjectEvent>& Pair : TransactionObjectContexts)
+	{
+		UObject* Object = Pair.Key;
+		if (!Object)
+		{
+			continue;
+		}
+
+		if (Object == MetaHumanCharacter)
+		{
+			return true;
+		}
+
+		if (LandmarkTracker.Get() && Object->GetOuter() == LandmarkTracker.Get())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void UMeshTargetContourMechanic::BeginDestroy()
+{
+	if (GEditor)
+	{
+		GEditor->UnregisterForUndo(this);
+	}
+
+	Super::BeginDestroy();
+}
+
+void UMeshTargetContourMechanic::RebuildAfterUndo()
+{
+	TGuardValue<bool> ApplyUndoGuard(bIsApplyingUndo, true);
+
+	const TSharedPtr<FMetaHumanCurveDataController> Controller = GetCurveDataController();
+	if (Controller.IsValid())
+	{
+		// Rebuild control vertices, reduced curves, and draw-data caches from the restored ContourData.
+		Controller->HandleUndoOperation();
+
+		// Pull the restored 2D contours back into our local map.
+		TrackingContours = Controller->GetDensePointsForVisibleCurves();
+	}
+	else
+	{
+		TrackingContours.Empty();
+	}
+
+	if (MetaHumanCharacter)
+	{
+		FMetaHumanCharacterTargetTrackingResults TrackingResults;
+		if (UE::MetaHuman::GetTrackingResultsFromCharacter(MetaHumanCharacter, TargetMeshKey, TrackingResults))
+		{
+			// Preserve non-curve state, refresh just the curve points.
+			TrackingResults.CurveTrackingPoints.Empty();
+			for (const TPair<FString, TArray<FVector2D>>& Pair : TrackingContours)
+			{
+				FMetaHumanCharacterCurveTrackingPoints CurvePoints;
+				CurvePoints.Points = Pair.Value;
+				TrackingResults.CurveTrackingPoints.Add(Pair.Key, CurvePoints);
+			}
+
+			UMetaHumanCharacterEditorSubsystem::Get()->CommitTargetMeshTrackingResults(MetaHumanCharacter, TargetMeshKey, TrackingResults);
+
+			// Restore CapturedViewInfo from the (possibly-also-restored) TrackFace data.
+			CapturedViewInfo = TrackingResults.CameraViewInfo;
+		}
+	}
+
+	// Tear down stale 3D spline viz and reproject from the restored 2D contours.
+	TrackingContours3D.Empty();
+	for (TPair<FString, TObjectPtr<USplineComponent>>& Pair : ContourSplines)
+	{
+		if (USplineComponent* Spline = Pair.Value)
+		{
+			Spline->UnregisterComponent();
+			Spline->DestroyComponent();
+		}
+	}
+	ContourSplines.Empty();
+
+	ProjectTo3DPoints();
+	UpdateComponentTransform();
 }
 
 #undef LOCTEXT_NAMESPACE

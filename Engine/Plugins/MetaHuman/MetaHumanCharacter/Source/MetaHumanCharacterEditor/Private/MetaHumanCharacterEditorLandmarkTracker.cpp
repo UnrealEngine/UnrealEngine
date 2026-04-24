@@ -143,7 +143,9 @@ TMap<FString, TArray<FVector2D>> UMetaHumanCharacterEditorLandmarkTracker::GetTr
 
 void UMetaHumanCharacterEditorLandmarkTracker::InitializeContourData(int32 InWidth, int32 InHeight)
 {
-	ContourData = NewObject<UMetaHumanContourData>();
+	/*RF_Transactional so that ContourData->Modify() calls(used by the shared STrackerImageViewer / FMetaHumanPointDragOperation to scope drag - based undo)
+	actually record the object state into the transaction buffer. Without this flag, those Modify() calls are silently dropped.*/
+	ContourData = NewObject<UMetaHumanContourData>(this, NAME_None, RF_Transactional);
 	CurveDataController = MakeShared<FMetaHumanCurveDataController>(ContourData);
 	const FVector2D ImageSize = FVector2D(InWidth, InHeight);
 	TrackingImageSize = ImageSize;

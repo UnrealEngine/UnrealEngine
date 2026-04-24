@@ -9,11 +9,12 @@
 #include "Components/SplineComponent.h"
 #include "MetaHumanCharacterEditorLandmarkTracker.h"
 #include "MetaHumanCharacterEditorMeshImportTargetScene.h"
+#include "EditorUndoClient.h"
 
 #include "MetaHumanCharacterEditorMeshTargetContourMechanic.generated.h"
 
 UCLASS(MinimalAPI)
-class UMeshTargetContourMechanic : public UInteractionMechanic
+class UMeshTargetContourMechanic : public UInteractionMechanic, public FEditorUndoClient
 {
 	GENERATED_BODY()
 	
@@ -37,16 +38,32 @@ public:
 	void UpdateComponentTransform();
 	
 	virtual void Render(IToolsContextRenderAPI* InRenderAPI) override;
+
+	//~ FEditorUndoClient interface
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostRedo(bool bSuccess) override;
+	virtual bool MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const override;
+
+	//~ UObject interface
+	virtual void BeginDestroy() override;
 	
 protected:
 	FIntPoint GetImageSize() const;
 	bool TrackFaceFromSceneComponent(const FVector& InMeshOffset);
 
 	bool bIsTracking = false;
+
+	/** Guards OnCurveDataControllerUpdated from re-committing to the character asset while we are
+	    rebuilding derived state in response to an undo/redo. */
+	bool bIsApplyingUndo = false;
 	
 	void ProjectTo3DPoints();
 	void OnCurveDataControllerUpdated();
 	void SubscribeToCurveDataController();
+
+	/** Rebuild mechanic-side derived state (controller draw data, TrackingContours map, 3D splines)
+	    after UE's transaction system has restored UMetaHumanContourData / UMetaHumanCharacter. */
+	void RebuildAfterUndo();
 
 protected:
 	UPROPERTY()
