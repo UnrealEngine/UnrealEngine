@@ -148,9 +148,9 @@ void FToolsetLibrarySpec::Define()
 
 	It("Gets subclasses of a class.", [this]()
 	{
-		TArray<UClass*> Subclasses = UToolsetLibrary::GetDerivedClasses(
+		TArray<FSoftClassPath> Subclasses = UToolsetLibrary::GetDerivedClasses(
 			UToolsetDefinition::StaticClass());
-		TestTrue("Subclass", Subclasses.Contains(UFakeToolset::StaticClass()));
+		TestTrue("Subclass", Subclasses.Contains(FSoftClassPath(UFakeToolset::StaticClass())));
 	});
 
 	It(TEXT("GetDerivedClasses raises error with null object."), [this]()
@@ -159,7 +159,7 @@ void FToolsetLibrarySpec::Define()
 		ExceptionHandler.CaptureErrorsIn(
 			[this]()
 			{
-				TArray<UClass*> DerivedClasses = UToolsetLibrary::GetDerivedClasses(nullptr);
+				TArray<FSoftClassPath> DerivedClasses = UToolsetLibrary::GetDerivedClasses(nullptr);
 				TestTrue(TEXT("No classes"), DerivedClasses.IsEmpty());
 			});
 		TestNotEqual(TEXT("Raised error"), *ExceptionHandler.GetException(), TEXT(""));
