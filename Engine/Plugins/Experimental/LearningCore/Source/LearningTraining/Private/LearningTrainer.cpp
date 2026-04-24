@@ -7,6 +7,7 @@
 
 #include "Dom/JsonObject.h"
 #include "HAL/Platform.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -1658,6 +1659,18 @@ namespace UE::Learning::Trainer
 	FString GetProjectPythonContentPath()
 	{
 		return FPaths::ProjectContentDir() / TEXT("Python/");
+	}
+
+	FString GetNneCpuContentPath()
+	{
+		TSharedPtr<IPlugin> NNERuntimeBasicCpuPlugin = IPluginManager::Get().FindEnabledPlugin(TEXT("NNERuntimeBasicCpu"));
+		if (NNERuntimeBasicCpuPlugin.IsValid())
+		{
+			return FPaths::Combine(NNERuntimeBasicCpuPlugin->GetContentDir(), TEXT("Python"));
+		}
+
+		UE_LOGF(LogLearning, Error, "GetNneCpuContentPath: NNERuntimeBasicCpu plugin not found");
+		return FString();
 	}
 
 	FString GetIntermediatePath(const FString& IntermediateDir)

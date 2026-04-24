@@ -3,6 +3,7 @@
 #include "LearningAgentsTrainer.h"
 
 #include "Misc/Paths.h"
+#include "Interfaces/IPluginManager.h"
 
 #include "Misc/App.h"
 #include "GameFramework/GameUserSettings.h"
@@ -236,4 +237,23 @@ FString FLearningAgentsTrainerProcessSettings::GetCustomTrainerModulePath() cons
 
 	return NonEditorCustomTrainerModulePath;
 #endif
+}
+
+FString FLearningAgentsTrainerProcessSettings::GetNneCpuContentPath() const
+{
+	FString CmdLineNneCpuPath;
+	if (FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsNneCpuPath="), CmdLineNneCpuPath))
+	{
+		UE_LOGF(LogLearning, Display, "Overriding NNE CPU Path with value from the cmdline: %ls", *CmdLineNneCpuPath);
+		return CmdLineNneCpuPath;
+	}
+
+	TSharedPtr<IPlugin> NNERuntimeBasicCpuPlugin = IPluginManager::Get().FindEnabledPlugin(TEXT("NNERuntimeBasicCpu"));
+	if (NNERuntimeBasicCpuPlugin.IsValid())
+	{
+		return FPaths::Combine(NNERuntimeBasicCpuPlugin->GetContentDir(), TEXT("Python"));
+	}
+
+	UE_LOGF(LogLearning, Error, "GetNneCpuContentPath: NNERuntimeBasicCpu plugin not found");
+	return FString();
 }
