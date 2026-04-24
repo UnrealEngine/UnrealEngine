@@ -20,7 +20,6 @@ struct VFastFailureContext : VCell
 
 	TWriteBarrier<VFastFailureContext> Parent;
 	TWriteBarrier<VFrame> Frame;
-	FOp* AwaitPC = nullptr;
 	TWriteBarrier<VBatchedRefs> BatchedRefs;
 	TWriteBarrier<VFailureContext> EnclosingFailureContext;
 

@@ -235,7 +235,7 @@ struct VMutableMap : VMapBase
 
 	using VMapBase::VMapBase;
 
-	AUTORTFM_DISABLE FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
+	AUTORTFM_DISABLE FOpResult FreezeImpl(FAllocationContext Context, VTask* Task);
 
 	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VMutableMap*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VMutableMap>(Context, This, Visitor); }
 };

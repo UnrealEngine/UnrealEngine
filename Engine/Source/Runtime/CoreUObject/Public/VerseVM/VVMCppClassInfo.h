@@ -105,8 +105,8 @@ public:                                                                         
 		[] AUTORTFM_DISABLE(::Verse::FAllocationContext Context, ::Verse::VCell* This) -> ::Verse::VValue {                                                                                                                                                                             \
 			return This->StaticCast<CellType>().MeltImpl(Context);                                                                                                                                                                                                                      \
 		},                                                                                                                                                                                                                                                                              \
-		[] AUTORTFM_DISABLE(::Verse::FAllocationContext Context, ::Verse::VCell* This, ::Verse::VTask* Task, ::Verse::FOp* AwaitPC) -> ::Verse::FOpResult {                                                                                                                             \
-			return This->StaticCast<CellType>().FreezeImpl(Context, Task, AwaitPC);                                                                                                                                                                                                     \
+		[] AUTORTFM_DISABLE(::Verse::FAllocationContext Context, ::Verse::VCell* This, ::Verse::VTask* Task) -> ::Verse::FOpResult {                                                                                                                                                    \
+			return This->StaticCast<CellType>().FreezeImpl(Context, Task);                                                                                                                                                                                                              \
 		},                                                                                                                                                                                                                                                                              \
 		[] AUTORTFM_DISABLE(::Verse::FAllocationContext Context, ::Verse::VCell* This, ::Verse::VValue InputValue) -> bool {                                                                                                                                                            \
 			return This->StaticCast<CellType>().SubsumesImpl(Context, InputValue);                                                                                                                                                                                                      \
@@ -189,7 +189,7 @@ struct VCppClassInfo
 	ECompares (*Equal)(FAllocationContext Context, VCell* This, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	uint32 (*GetTypeHash)(VCell* This);
 	VValue (*Melt)(FAllocationContext Context, VCell* This);
-	FOpResult (*Freeze)(FAllocationContext Context, VCell* This, VTask*, FOp* AwaitPC);
+	FOpResult (*Freeze)(FAllocationContext Context, VCell* This, VTask*);
 	bool (*Subsumes)(FAllocationContext Context, VCell* This, VValue);
 	void (*VisitMembers)(FAllocationContext Context, VCell* This, FDebuggerVisitor& Visitor);
 	void (*AppendToString)(FAllocationContext Context, VCell* This, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);

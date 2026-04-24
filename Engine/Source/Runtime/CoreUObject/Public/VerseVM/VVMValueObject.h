@@ -34,7 +34,7 @@ protected:
 	AUTORTFM_DISABLE ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	uint32 GetTypeHashImpl();
 	AUTORTFM_DISABLE VValue MeltImpl(FAllocationContext Context);
-	AUTORTFM_DISABLE FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
+	AUTORTFM_DISABLE FOpResult FreezeImpl(FAllocationContext Context, VTask* Task);
 	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VValueObject*& This, FStructuredArchiveVisitor& Visitor);
 	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
@@ -42,6 +42,11 @@ protected:
 	// but classes are ignored by InstanceSubobjects as they do not have an Outer to be filtered by.
 	static constexpr bool InstancedCell = true;
 };
+
+inline std::byte* VValueObject::AllocateCell(FAllocationContext Context, VCppClassInfo& CppClassInfo, uint64 NumIndexedFields)
+{
+	return Context.AllocateFastCell(DataOffset(CppClassInfo) + NumIndexedFields * sizeof(VRestValue));
+}
 } // namespace Verse
 
 #endif // WITH_VERSE_VM

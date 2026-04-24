@@ -81,7 +81,7 @@ public:
 
 	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VMutableArray*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VMutableArray>(Context, This, Visitor); }
 
-	AUTORTFM_DISABLE COREUOBJECT_API FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
+	AUTORTFM_DISABLE COREUOBJECT_API FOpResult FreezeImpl(FAllocationContext Context, VTask* Task);
 
 	/** Discards the last `ElementsToRemove` elements from the array's backing buffer; does not reclaim memory. */
 	void Truncate(uint32 ElementsToRemove);

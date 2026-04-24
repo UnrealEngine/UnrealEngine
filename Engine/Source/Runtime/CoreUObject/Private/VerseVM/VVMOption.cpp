@@ -7,6 +7,7 @@
 #include "VerseVM/VVMDebuggerVisitor.h"
 #include "VerseVM/VVMFalse.h"
 #include "VerseVM/VVMJson.h"
+#include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMValuePrinting.h"
@@ -42,18 +43,18 @@ VValue VOption::MeltImpl(FAllocationContext Context)
 	return VOption::New(Context, VValue::Melt(Context, GetValue()));
 }
 
-FOpResult VOption::FreezeImpl(FAllocationContext Context, VTask* Task, FOp* AwaitPC)
+FOpResult VOption::FreezeImpl(FAllocationContext Context, VTask* Task)
 {
 	if (this == &GlobalTrue())
 	{
 		V_RETURN(*this);
 	}
 
-	VValue Inner = UnwrapTransparentRef(Context, GetValue(), Task, AwaitPC, [this, Context](VValue Ref) {
+	VValue Inner = UnwrapTransparentRef(Context, GetValue(), Task, [this, Context](VValue Ref) {
 		AUTORTFM_SANITIZER_DISABLE_SCOPE();
 		Value.Set(Context, Ref);
 	});
-	FOpResult Result = VValue::Freeze(Context, Inner, Task, AwaitPC);
+	FOpResult Result = VValue::Freeze(Context, Inner, Task);
 	if (!Result.IsReturn())
 	{
 		return Result;
