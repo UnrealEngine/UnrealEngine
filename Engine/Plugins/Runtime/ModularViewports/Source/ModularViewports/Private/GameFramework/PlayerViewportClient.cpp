@@ -61,8 +61,8 @@ namespace UE
 	using namespace Engine;
 	using namespace PlayerViewportClient;
 
-	FPlayerViewportClient::FPlayerViewportClient(TWeakObjectPtr<ULocalPlayer> InPlayer)
-		: Player(InPlayer)
+	FPlayerViewportClient::FPlayerViewportClient(ULocalPlayer& InPlayer)
+		: Player(&InPlayer)
 		, bFilterInputByPlayer(false)
 	{
 	}

@@ -18,14 +18,14 @@ namespace UE
 	/** A Viewport Client that renders a single UCameraComponent. */
 	class FCameraViewportClient : public FGameplayViewportClient, public FGCObject
 	{
-		TWeakObjectPtr<UCameraComponent> Camera;
+		TWeakObjectPtr<const UCameraComponent> Camera;
 		TWeakObjectPtr<UWorld> ViewStateWorld;
 		FSceneViewStateReference ViewState;
 
 	public:
-		UE_API FCameraViewportClient(TWeakObjectPtr<UCameraComponent>);
+		UE_API FCameraViewportClient(const UCameraComponent&);
 
-		const TWeakObjectPtr<UCameraComponent>& GetCameraComponent() const
+		const TWeakObjectPtr<const UCameraComponent>& GetCameraComponent() const
 		{
 			return Camera;
 		}
