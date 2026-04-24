@@ -30,7 +30,7 @@ public:
 	float MaxSpeedOverride = -1.0f;
 
 protected:
-	static const FName DidGenerateMoveThisFrame;	// boolean blackboard entry name, set whenever GenerateMove finishes
+	static const FName DidGenerateMoveEntry;	// boolean blackboard entry name, set whenever GenerateWalkMove finishes - valid through next frame
 };
 
 #undef UE_API

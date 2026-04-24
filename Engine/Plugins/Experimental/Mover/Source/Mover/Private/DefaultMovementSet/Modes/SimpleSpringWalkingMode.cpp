@@ -16,22 +16,31 @@ void USimpleSpringWalkingMode::SimulationTick_Implementation(const FSimulationTi
 {
 	Super::SimulationTick_Implementation(Params, OutputState);
 
-	// If we've updated the spring state during GenerateMove, we need to copy it into the output simulation state. Otherwise, the spring state is effectively reset.
-	bool bDidGenerateMove = false;
-	if (Params.SimContext.Blackboard.TryGet(DidGenerateMoveThisFrame, bDidGenerateMove) && bDidGenerateMove)
+	// If we've created or updated the spring state during GenerateMove, we need to copy it into the output simulation state.
+	if (const FSimpleSpringState* InSpringState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FSimpleSpringState>())
 	{
-		if (const FSimpleSpringState* InSpringState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FSimpleSpringState>())
-		{
-			FSimpleSpringState& OutputSpringState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FSimpleSpringState>();
-			OutputSpringState = *InSpringState;
-		}
+		FSimpleSpringState& OutputSpringState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FSimpleSpringState>();
+		OutputSpringState = *InSpringState;
 	}
 }
 
 void USimpleSpringWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& StartState, float DeltaSeconds, const FMoverSimContext& SimContext, const FVector& DesiredVelocity,
 	const FQuat& DesiredFacing, const FQuat& CurrentFacing, FVector& InOutAngularVelocityDegrees, FVector& InOutVelocity)
 {
-	FSimpleSpringState& SpringState = StartState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FSimpleSpringState>();
+	bool bIsSpringStateNew = false;
+	FSimpleSpringState& SpringState = StartState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FSimpleSpringState>(bIsSpringStateNew);
+
+
+	// If the spring state is stale, we need to reset its internal state
+	if (!bIsSpringStateNew)
+	{
+		bool bDidGenerateMoveSinceLastFrame = false;
+		SimContext.Blackboard.TryGet(DidGenerateMoveEntry, bDidGenerateMoveSinceLastFrame);
+		if (!bDidGenerateMoveSinceLastFrame)
+		{
+			SpringState = FSimpleSpringState();
+		}
+	}
 
 	// Linear //
 	
