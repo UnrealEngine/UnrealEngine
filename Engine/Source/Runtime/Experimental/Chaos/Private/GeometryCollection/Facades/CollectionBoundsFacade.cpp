@@ -146,6 +146,35 @@ namespace GeometryCollection::Facades
 		return Centroids;
 	}
 
+	TArray<FVector> FBoundsFacade::GetTransformCentroidsInCollectionSpace() const
+	{
+		TArray<FVector> Centroids;
+		if (IsValid())
+		{
+			const int32 NumTransforms = TransformToGeometryIndexAttribute.Num();
+			Centroids.Init(FVector::ZeroVector, NumTransforms);
+
+			GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(ConstCollection);
+			if (TransformFacade.IsValid())
+			{
+				const TArray<FTransform> CollectionSpaceTransforms = TransformFacade.ComputeCollectionSpaceTransforms();
+
+				for (int32 TransformIndex = 0; TransformIndex < NumTransforms; ++TransformIndex)
+				{
+					const int32 GeoIndex = TransformToGeometryIndexAttribute[TransformIndex];
+					if (BoundingBoxAttribute.IsValidIndex(GeoIndex))
+					{
+						const FBox& GeoBoundingBox = BoundingBoxAttribute[GeoIndex];
+						const FTransform CollectionSpaceTransform = CollectionSpaceTransforms[TransformIndex];
+						Centroids[TransformIndex] = CollectionSpaceTransform.TransformPosition(GeoBoundingBox.GetCenter());
+					}
+				}
+			}
+		}
+
+		return Centroids;
+	}
+
 	FBox FBoundsFacade::GetBoundingBoxInCollectionSpace() const
 	{
 		FBox BoundingBox;

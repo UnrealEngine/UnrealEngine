@@ -25,6 +25,7 @@
 #include "GeometryCollection/Facades/CollectionCurveFacade.h"
 #include "GeometryCollection/Facades/CollectionTransformFacade.h"
 #include "GeometryCollection/Facades/CollectionTransformSelectionFacade.h"
+#include "GeometryCollection/Facades/CollectionBoundsFacade.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
 
@@ -261,6 +262,15 @@ const int32 UDataflowGeometryCollectionSurfaceRenderSettings::GetHashFromPropert
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+FVector UDataflowExplodedViewRenderSettings::ComputeExplodedVector(const FVector& Point, const FVector& Center) const
+{
+	FVector ExplodedVector = Point - Center - CenterOffset;
+	ExplodedVector.Normalize();
+	ExplodedVector *= Amount;
+	return ExplodedVector;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 namespace UE::Dataflow::Private
 {
@@ -271,7 +281,12 @@ namespace UE::Dataflow::Private
 		UE_DATAFLOW_IRENDERABLE_PRIMARY_TYPE(FManagedArrayCollection, Collection);
 		UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(Surface);
 		UE_DATAFLOW_IRENDERABLE_VIEW_MODE(FDataflowConstruction3DViewMode);
-		UE_DATAFLOW_IRENDERABLE_SETTINGS(UDataflowGeometryCollectionSurfaceRenderSettings);
+		
+		virtual void GetSettingsClasses(TArray<const UClass*>& OutArray) const
+		{
+			OutArray.Add(UDataflowExplodedViewRenderSettings::StaticClass());
+			OutArray.Add(UDataflowGeometryCollectionSurfaceRenderSettings::StaticClass());
+		}
 
 		struct FSelection
 		{
@@ -296,7 +311,11 @@ namespace UE::Dataflow::Private
 
 		virtual void GetPrimitiveComponents(const FRenderableTypeInstance& Instance, FRenderableComponents& OutComponents) const override
 		{
+			// Save the  number of component we start with to known which ones were added during this method execution
+			const int32 NumComponentsAtStart = OutComponents.GetComponents().Num();
+
 			const UDataflowGeometryCollectionSurfaceRenderSettings* Settings = Instance.GetTypedRenderSettings<UDataflowGeometryCollectionSurfaceRenderSettings>();
+			const UDataflowExplodedViewRenderSettings* ExplodedViewSettings = Instance.GetTypedRenderSettings<UDataflowExplodedViewRenderSettings>();
 
 			const bool bShowSelection = Settings ? Settings->bShowSelection : true;
 
@@ -337,7 +356,7 @@ namespace UE::Dataflow::Private
 					// TODO(dataflow) : need a version of ConvertGeometryCollectionToDynamicMesh that only takes a managed array collection
 					if (TUniquePtr<FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(Collection.NewCopy<FGeometryCollection>()))
 					{
-						CullCurvesIfNeeded(*GeomCollection, Settings? Settings->MaxCurveVertices: -1);
+						CullCurvesIfNeeded(*GeomCollection, Settings ? Settings->MaxCurveVertices : -1);
 
 						// prepare the dynamic meshes
 						DynamicMeshes.SetNum(TransformAttribute->Num());
@@ -404,26 +423,49 @@ namespace UE::Dataflow::Private
 					? Settings->SelectionMaterial.Get()
 					: LoadObject<UMaterialInterface>(nullptr, GeometryCollectionSurfaceRenderableType::Private::DefaultDataflowSelectionMaterialName);
 
-				// only create components for the one that have vertices
-				for (int32 TransformIndex = 0; TransformIndex < TransformAttribute->Num(); ++TransformIndex)
-				{
-					if (DynamicMeshes[TransformIndex].VertexCount() > 0)
-					{
-						static const FString DefaultBoneString = TEXT("Geometry_Collection_Bone");
-						const FString ComponentNamePostFix = BoneNameAttribute ? (*BoneNameAttribute)[TransformIndex] : DefaultBoneString;
-						const FName ComponentName = FName(FString::Printf(TEXT("[%03d]_%s"), TransformIndex, *ComponentNamePostFix));
-						if (UDynamicMeshComponent* Component = OutComponents.AddNewComponent<UDynamicMeshComponent>(ComponentName))
-						{
-							Component->SetCastShadow(false);
-							Component->SetMesh(MoveTemp(DynamicMeshes[TransformIndex]));
+				const GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(Collection);
+				const GeometryCollection::Facades::FBoundsFacade BoundsFacade(Collection);
+				const TArray<FVector> CollectionSpaceCentroids = BoundsFacade.GetTransformCentroidsInCollectionSpace();
+				const FBox CollectionSpaceBounds = BoundsFacade.GetBoundingBoxInCollectionSpace();
 
-							if (Selection.bValidTransformSelection && Selection.TransformSelection.IsSelected(TransformIndex))
+				TArray<FVector> PerTransformOffsets;
+				PerTransformOffsets.Init(FVector::ZeroVector, TransformFacade.Num());
+				if (ExplodedViewSettings && ExplodedViewSettings->bExplodedView)
+				{
+					for (int32 TransformIndex = 0; TransformIndex < PerTransformOffsets.Num(); ++TransformIndex)
+					{
+						if (CollectionSpaceCentroids.IsValidIndex(TransformIndex))
+						{
+							const FVector TransformCentroid = CollectionSpaceCentroids[TransformIndex];
+							PerTransformOffsets[TransformIndex] = ExplodedViewSettings->ComputeExplodedVector(TransformCentroid, CollectionSpaceBounds.GetCenter());
+						}
+					}
+				}
+			
+				// generate dynamic mesh components
+				static FName BaseParentName = TEXT("Collection");
+				UPrimitiveComponent* ParentComponent = OutComponents.AddNewComponent<UStaticMeshComponent>(BaseParentName);
+				if (ParentComponent)
+				{
+					TMap<int32, UPrimitiveComponent*> TransformIndexToComponentMap;
+
+					for (const int32 RootIndex : TransformFacade.GetRootIndices())
+					{
+						AddComponentsForTransformIndex(Collection, RootIndex, ParentComponent, DynamicMeshes, Selection, SelectionMaterial, OutComponents, /*Out*/TransformIndexToComponentMap);
+					}
+
+					// now apply exploded settings if needed
+					if (ExplodedViewSettings && ExplodedViewSettings->bExplodedView)
+					{
+						for (const TPair<int32, UPrimitiveComponent*>& Entry : TransformIndexToComponentMap)
+						{
+							if (UPrimitiveComponent* Component = Entry.Value)
 							{
-								Component->SetOverrideRenderMaterial(SelectionMaterial);
-							}
-							else
-							{
-								Component->SetOverrideRenderMaterial(FDataflowEditorStyle::Get().VertexMaterial);
+								if (PerTransformOffsets.IsValidIndex(Entry.Key))
+								{
+									const FTransform NewTransform(PerTransformOffsets[Entry.Key]);
+									Component->SetWorldTransform(NewTransform);
+								}
 							}
 						}
 					}
@@ -434,9 +476,9 @@ namespace UE::Dataflow::Private
 				{
 					const TManagedArray<FVector3f>* VertexAttribute = Collection.FindAttribute<FVector3f>(FGeometryCollection::VertexPositionAttribute, FGeometryCollection::VerticesGroup);
 					const TManagedArray<int32>* VertexToTransformIndex = Collection.FindAttribute<int32>(FGeometryCollection::VertexBoneMapAttribute, FGeometryCollection::VerticesGroup);
+					const TManagedArray<TSet<int32>>* Children = Collection.FindAttribute<TSet<int32>>(FGeometryCollection::ChildrenAttribute, FGeometryCollection::TransformGroup);
 					if (VertexAttribute)
 					{
-						const GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(Collection);
 						const TArray<FTransform> CollectionSpaceTransforms = TransformFacade.ComputeCollectionSpaceTransforms();
 
 						const int32 NumVertices = Selection.VertexSelection.Num();
@@ -448,9 +490,15 @@ namespace UE::Dataflow::Private
 							if (Selection.VertexSelection.IsSelected(Index))
 							{
 								const int32 TransformIndex = VertexToTransformIndex ? (*VertexToTransformIndex)[Index] : INDEX_NONE;
-								const FTransform Transform = CollectionSpaceTransforms.IsValidIndex(TransformIndex) ? CollectionSpaceTransforms[TransformIndex] : FTransform::Identity;
-								const FVector LocalPoint = FVector((*VertexAttribute)[Index]);
-								Points.Add(Transform.TransformPosition(LocalPoint));
+								const bool bIsCluster = (Children && (*Children)[TransformIndex].Num() > 0);
+								if (!bIsCluster)
+								{
+									const FVector Offset = (PerTransformOffsets.IsValidIndex(TransformIndex)) ? PerTransformOffsets[TransformIndex] : FVector::ZeroVector;
+
+									const FTransform Transform = CollectionSpaceTransforms.IsValidIndex(TransformIndex) ? CollectionSpaceTransforms[TransformIndex] : FTransform::Identity;
+									const FVector LocalPoint = FVector((*VertexAttribute)[Index]);
+									Points.Add(Transform.TransformPosition(LocalPoint) + Offset);
+								}
 							}
 						}
 
@@ -463,7 +511,6 @@ namespace UE::Dataflow::Private
 							PointComponent->AddPoints(Points, SelectionColor, PointSize);
 							UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/MeshModelingToolsetExp/Materials/PointSetOverlaidComponentMaterial_Round"));
 							PointComponent->SetMaterial(0, Material);
-
 						}
 					}
 				}
@@ -480,7 +527,6 @@ namespace UE::Dataflow::Private
 						const int32 NumSelected = Selection.FaceSelection.NumSelected();
 						if (NumSelected > 0 && Selection.FaceSelection.Num() == TriangleAttribute->Num())
 						{
-							const GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(Collection);
 							const TArray<FTransform> CollectionSpaceTransforms = TransformFacade.ComputeCollectionSpaceTransforms();
 
 							const FName TriangleComponentName = Instance.GetComponentName(TEXT("FaceSelection"));
@@ -488,17 +534,19 @@ namespace UE::Dataflow::Private
 							{
 								TriangleComponent->AddTriangles(
 									1 /*NumIndices*/, // number of time the lambda will be called
-									[&VertexAttribute, &NormalAttribute, &VertexToTransformIndex, &TriangleAttribute, &Selection, &CollectionSpaceTransforms, &SelectionMaterial]
+									[&VertexAttribute, &NormalAttribute, &VertexToTransformIndex, &TriangleAttribute, &Selection, &CollectionSpaceTransforms, &SelectionMaterial, &PerTransformOffsets]
 									(int32 Iteration, TArray<FRenderableTriangle>& TrianglesOut)
 									{
-										auto GetPointFromIndex = [&VertexAttribute, &VertexToTransformIndex, &CollectionSpaceTransforms](int32 VtxIdx)
+										auto GetPointFromIndex = [&VertexAttribute, &VertexToTransformIndex, &CollectionSpaceTransforms, &PerTransformOffsets](int32 VtxIdx)
 											{
 												if (VertexAttribute->IsValidIndex(VtxIdx))
 												{
 													if (VertexToTransformIndex && VertexToTransformIndex->IsValidIndex(VtxIdx) && CollectionSpaceTransforms.IsValidIndex((*VertexToTransformIndex)[VtxIdx]))
 													{
-														const FTransform Transform = CollectionSpaceTransforms[(*VertexToTransformIndex)[VtxIdx]];
-														return Transform.TransformPosition(FVector((*VertexAttribute)[VtxIdx]));
+														const int32 TransformIndex = (*VertexToTransformIndex)[VtxIdx];
+														const FVector Offset = (PerTransformOffsets.IsValidIndex(TransformIndex)) ? PerTransformOffsets[TransformIndex] : FVector::ZeroVector;
+														const FTransform Transform = CollectionSpaceTransforms[TransformIndex];
+														return Transform.TransformPosition(FVector((*VertexAttribute)[VtxIdx])) + Offset;
 													}
 													return FVector((*VertexAttribute)[VtxIdx]);
 												}
@@ -513,7 +561,7 @@ namespace UE::Dataflow::Private
 												const FVector Vtx0 = GetPointFromIndex(Tri[0]);
 												const FVector Vtx1 = GetPointFromIndex(Tri[1]);
 												const FVector Vtx2 = GetPointFromIndex(Tri[2]);
-												
+
 												FRenderableTriangle TriangleToAdd;
 												TriangleToAdd.Material = SelectionMaterial;
 												TriangleToAdd.Vertex0.Position = Vtx0;
@@ -533,6 +581,7 @@ namespace UE::Dataflow::Private
 								);
 								TriangleComponent->SetMaterial(0, SelectionMaterial);
 								TriangleComponent->SetOverlayMaterial(SelectionMaterial);
+
 							}
 						}
 					}
@@ -560,6 +609,56 @@ namespace UE::Dataflow::Private
 							}
 						}
 						LineComponent->SetLineMaterial(LoadObject<UMaterialInterface>(nullptr, TEXT("/MeshModelingToolsetExp/Materials/LineSetOverlaidComponentMaterial")));
+					}
+				}
+			}
+		}
+
+		void AddComponentsForTransformIndex(
+			const FManagedArrayCollection& Collection,
+			const int32 TransformIndex,
+			UPrimitiveComponent* ParentComponent,
+			TArray<FDynamicMesh3>& DynamicMeshes,
+			const FSelection& Selection,
+			UMaterialInterface* SelectionMaterial,
+			FRenderableComponents& OutComponents,
+			TMap<int32, UPrimitiveComponent*>& OutTransformIndexToComponentMap
+			) const
+		{
+			const TManagedArray<FString>* BoneNameAttributePtr = Collection.FindAttribute<FString>(FTransformCollection::BoneNameAttribute, FTransformCollection::TransformGroup);
+			const TManagedArray<TSet<int32>>* ChildrenAttributePtr = Collection.FindAttribute<TSet<int32>>(FTransformCollection::ChildrenAttribute, FTransformCollection::TransformGroup);
+			if (BoneNameAttributePtr && ChildrenAttributePtr)
+			{
+				// Create new component using ParentComponent as parent
+				static const FString DefaultClusterString = TEXT("Cluster");
+				static const FString DefaultLeafString = TEXT("Leaf");
+				const FString BoneTypeString = ((*ChildrenAttributePtr)[TransformIndex].Num() == 0)? DefaultClusterString: DefaultLeafString;
+				const FName ComponentName = FName(FString::Printf(TEXT("[%03d]_[%s]_GC_%s"), TransformIndex, *BoneTypeString, *(*BoneNameAttributePtr)[TransformIndex]));
+
+				if (UDynamicMeshComponent* Component = OutComponents.AddNewComponent<UDynamicMeshComponent>(ComponentName, ParentComponent))
+				{
+					OutTransformIndexToComponentMap.Add(TransformIndex, Component);
+
+					Component->SetCastShadow(false);
+					Component->SetMesh(MoveTemp(DynamicMeshes[TransformIndex]));
+					if (Selection.bValidTransformSelection && Selection.TransformSelection.IsSelected(TransformIndex))
+					{
+						Component->SetOverrideRenderMaterial(SelectionMaterial);
+					}
+					else
+					{
+						Component->SetOverrideRenderMaterial(FDataflowEditorStyle::Get().VertexMaterial);
+					}
+
+					// If no children then exit
+					const TSet<int32>& Children = (*ChildrenAttributePtr)[TransformIndex];
+					if (Children.Num() == 0)
+					{
+						return;
+					}
+					for (const int32& ChildTransformIndex : Children)
+					{
+						AddComponentsForTransformIndex(Collection, ChildTransformIndex, Component, DynamicMeshes, Selection, SelectionMaterial, OutComponents, OutTransformIndexToComponentMap);
 					}
 				}
 			}
