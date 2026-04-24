@@ -27,11 +27,12 @@ namespace uba
 	};
 }
 
-#include "UbaEventPThread.inl"
+//#include "UbaEventPThread.inl"
 #include "UbaEventMachSemaphore.inl"
 #include "UbaEventDispatchSemaphore.inl"
 #include "UbaEventPosixSemaphore.inl"
 #include "UbaEventFutex.inl"
+#include "UbaEventUlock.inl"
 #include "UbaEventWin32.inl"
 
 
@@ -46,7 +47,7 @@ namespace uba
 	#elif PLATFORM_LINUX
 		EventFutex;
 	#else
-		EventPThread;
+		EventUlock;
 	#endif
 
 	// Semaphore based IPC event.
@@ -67,7 +68,7 @@ namespace uba
 	#elif PLATFORM_LINUX
 		EventFutex;
 	#else
-		EventPThread;
+		EventUlock;
 	#endif
 
 	// Semaphore basedlocal event
