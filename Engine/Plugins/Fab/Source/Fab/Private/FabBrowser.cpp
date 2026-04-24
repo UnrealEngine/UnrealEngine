@@ -510,6 +510,17 @@ void FFabBrowser::PreventWebBrowserFreezeInOsrMode(const FName& TabId, const FFa
 	}
 }
 
+// Pop the JS bridge UObject off the GC root set and clear the weak pointer.
+// Safe to call regardless of current liveness.
+static void ReleaseJavascriptApi(FFabBrowserTabContext& Context)
+{
+	if (UFabBrowserApi* Api = Context.JavascriptApi.Get())
+	{
+		Api->RemoveFromRoot();
+	}
+	Context.JavascriptApi.Reset();
+}
+
 void FFabBrowser::AttachBrowserToDockTab(const TSharedRef<SDockTab>& DockTab, const bool bNativeRendering, const FName TabId, const FString& Url)
 {
 	FFabBrowserTabContext& Context = TabsById.FindOrAdd(TabId);
@@ -517,14 +528,14 @@ void FFabBrowser::AttachBrowserToDockTab(const TSharedRef<SDockTab>& DockTab, co
 	Context.DockTab = DockTab;
 
 	// Create JS API — each tab should get exactly one bridge object.
-	if (Context.JavascriptApi)
+	if (Context.JavascriptApi.IsValid())
 	{
 		ensureMsgf(false, TEXT("AttachBrowserToDockTab called with an existing JavascriptApi on TabId %s; cleaning up."), *TabId.ToString());
-		Context.JavascriptApi->RemoveFromRoot();
-		Context.JavascriptApi = nullptr;
+		ReleaseJavascriptApi(Context);
 	}
-	Context.JavascriptApi = NewObject<UFabBrowserApi>();
-	Context.JavascriptApi->AddToRoot();
+	UFabBrowserApi* NewApi = NewObject<UFabBrowserApi>();
+	Context.JavascriptApi = NewApi;
+	NewApi->AddToRoot();
 
 	// Browser settings
 	FCreateBrowserWindowSettings Settings;
@@ -556,8 +567,7 @@ void FFabBrowser::AttachBrowserToDockTab(const TSharedRef<SDockTab>& DockTab, co
 	if (!Context.WebBrowserWindow.IsValid())
 	{
 		FAB_LOG_ERROR("WebBrowserWindow is invalid! Can't display Fab tab contents.");
-		Context.JavascriptApi->RemoveFromRoot();
-		Context.JavascriptApi = nullptr;
+		ReleaseJavascriptApi(Context);
 		DockTab->SetContent(MakeErrorContent());
 		return;
 	}
@@ -588,7 +598,7 @@ void FFabBrowser::AttachBrowserToDockTab(const TSharedRef<SDockTab>& DockTab, co
 
 	DockTab->SetContent(Context.WebBrowserInstance.ToSharedRef());
 
-	Context.WebBrowserInstance->BindUObject(TEXT("fab"), Cast<UObject>(Context.JavascriptApi), true);
+	Context.WebBrowserInstance->BindUObject(TEXT("fab"), Cast<UObject>(Context.JavascriptApi.Get()), true);
 	Context.WebBrowserWindow->Reload();
 
 	ActiveFabTabId = TabId;
@@ -835,9 +845,12 @@ void FFabBrowser::HandleTabClosed(TSharedRef<SDockTab> ClosedTab, FName TabId)
 
 	// Unbind JS bridge and clear browser callbacks synchronously
 	// to prevent stale events during the 1.5s delay
-	if (Context->WebBrowserInstance && IsValid(Context->JavascriptApi))
+	if (Context->WebBrowserInstance.IsValid())
 	{
-		Context->WebBrowserInstance->UnbindUObject(TEXT("fab"), Cast<UObject>(Context->JavascriptApi), true);
+		if (UFabBrowserApi* Api = Context->JavascriptApi.Get())
+		{
+			Context->WebBrowserInstance->UnbindUObject(TEXT("fab"), Cast<UObject>(Api), true);
+		}
 	}
 
 	if (Context->WebBrowserWindow.IsValid())
@@ -866,11 +879,7 @@ void FFabBrowser::HandleTabClosed(TSharedRef<SDockTab> ClosedTab, FName TabId)
 	// causing access to stale static data.
 	if (bIsShuttingDown)
 	{
-		if (IsValid(Context->JavascriptApi))
-		{
-			Context->JavascriptApi->RemoveFromRoot();
-		}
-		Context->JavascriptApi = nullptr;
+		ReleaseJavascriptApi(*Context);
 
 		Context->WebBrowserInstance.Reset();
 		Context->WebBrowserWindow.Reset();
@@ -899,11 +908,7 @@ void FFabBrowser::HandleTabClosed(TSharedRef<SDockTab> ClosedTab, FName TabId)
 				return;
 			}
 
-			if (IsValid(DeferredContext->JavascriptApi))
-			{
-				DeferredContext->JavascriptApi->RemoveFromRoot();
-			}
-			DeferredContext->JavascriptApi = nullptr;
+			ReleaseJavascriptApi(*DeferredContext);
 
 			DeferredContext->WebBrowserInstance.Reset();
 			DeferredContext->WebBrowserWindow.Reset();
@@ -919,12 +924,12 @@ FFabBrowserTabContext* FFabBrowser::GetActiveDockTabContext()
 	return TabsById.Find(ActiveFabTabId);
 }
 
-TObjectPtr<UFabBrowserApi> FFabBrowser::GetBrowserApi()
+TWeakObjectPtr<UFabBrowserApi> FFabBrowser::GetBrowserApi()
 {
 	FFabBrowserTabContext* FabBrowserTabContext = TabsById.Find(ActiveFabTabId);
 	if (!FabBrowserTabContext)
 	{
-		return nullptr;
+		return TWeakObjectPtr<UFabBrowserApi>();
 	}
 
 	return FabBrowserTabContext->JavascriptApi;
@@ -998,11 +1003,7 @@ void FFabBrowser::Shutdown()
 			else
 			{
 				// Tab slate object already gone; do direct cleanup
-				if (IsValid(Context->JavascriptApi))
-				{
-					Context->JavascriptApi->RemoveFromRoot();
-				}
-				Context->JavascriptApi = nullptr;
+				ReleaseJavascriptApi(*Context);
 				Context->WebBrowserInstance.Reset();
 				Context->WebBrowserWindow.Reset();
 			}
@@ -1017,11 +1018,7 @@ void FFabBrowser::Shutdown()
 	{
 		FFabBrowserTabContext& Context = Pair.Value;
 
-		if (IsValid(Context.JavascriptApi))
-		{
-			Context.JavascriptApi->RemoveFromRoot();
-		}
-		Context.JavascriptApi = nullptr;
+		ReleaseJavascriptApi(Context);
 
 		Context.WebBrowserInstance.Reset();
 		Context.WebBrowserWindow.Reset();
@@ -1039,8 +1036,7 @@ void FFabBrowser::NotifyAllTabsLogout()
 {
 	for (const TPair<FName, FFabBrowserTabContext>& Pair : TabsById)
 	{
-		UFabBrowserApi* Api = Pair.Value.JavascriptApi;
-		if (IsValid(Api))
+		if (UFabBrowserApi* Api = Pair.Value.JavascriptApi.Get())
 		{
 			Api->ExecuteOnLogoutCallback();
 		}
@@ -1051,8 +1047,7 @@ void FFabBrowser::NotifyAllTabsLogin(const FString& AccessToken)
 {
 	for (const TPair<FName, FFabBrowserTabContext>& Pair : TabsById)
 	{
-		UFabBrowserApi* Api = Pair.Value.JavascriptApi;
-		if (IsValid(Api))
+		if (UFabBrowserApi* Api = Pair.Value.JavascriptApi.Get())
 		{
 			Api->ExecuteOnLoginCallback(AccessToken);
 		}
@@ -1075,8 +1070,7 @@ void FFabBrowser::LogEvent(const FFabAnalyticsPayload& Payload)
 		return;
 	}
 
-	UFabBrowserApi* Api = FabBrowserTabContext->JavascriptApi;
-	if (IsValid(Api))
+	if (UFabBrowserApi* Api = FabBrowserTabContext->JavascriptApi.Get())
 	{
 		Api->ExecuteOnLogEventCallback(JSONPayload);
 	}
