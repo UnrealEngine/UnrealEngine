@@ -30,6 +30,11 @@
 			"Name": "ControlRigDynamics",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "ControlRigDynamicsEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	]
 }
