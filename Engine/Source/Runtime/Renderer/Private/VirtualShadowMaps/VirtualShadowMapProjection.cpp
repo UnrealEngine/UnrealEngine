@@ -178,6 +178,8 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 		SHADER_PARAMETER(int32, bVisualizeCachedPagesOnly)
 		SHADER_PARAMETER(int32, VisualizeVirtualShadowMapId)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutVisualize)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutVisualizationPackedDataA)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutVisualizationPackedDataB)
 		// Optional tile list
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, TileListData)
 		RDG_BUFFER_ACCESS(IndirectDispatchArgs, ERHIAccess::IndirectArgs)
@@ -392,17 +394,35 @@ static void RenderVirtualShadowMapProjectionCommon(
 
 	bool bDebugOutput = false;
 #if VSM_ENABLE_VISUALIZATION
-	if ( !VirtualShadowMapArray.DebugVisualizationOutput.IsEmpty() && InputType == EVirtualShadowMapProjectionInputType::GBuffer)
+	const bool bHasDebugData = ViewIndex < VirtualShadowMapArray.ViewDebugData.Num()
+		&& VirtualShadowMapArray.ViewDebugData[ViewIndex].VisualizationOutput != nullptr;
+	if (bHasDebugData && InputType == EVirtualShadowMapProjectionInputType::GBuffer)
 	{
 		const FVirtualShadowMapVisualizationData& VisualizationData = GetVirtualShadowMapVisualizationData();
+		const FVirtualShadowMapArray::FViewVSMDebugData& Debug = VirtualShadowMapArray.ViewDebugData[ViewIndex];
 
-		int VisualizeVirtualShadowMapId = VirtualShadowMapArray.VisualizeLight[ViewIndex].GetVirtualShadowMapId();
+		int VisualizeVirtualShadowMapId = Debug.VisualizeLight.GetVirtualShadowMapId();
 
 		bDebugOutput = true;
 		PassParameters->VisualizeModeId = VisualizationData.GetActiveModeID();
 		PassParameters->bVisualizeCachedPagesOnly = GVisualizeCachedPagesOnly;
 		PassParameters->VisualizeVirtualShadowMapId = VisualizeVirtualShadowMapId;
-		PassParameters->OutVisualize = GraphBuilder.CreateUAV( VirtualShadowMapArray.DebugVisualizationOutput[ViewIndex] );
+
+		if (VSMVisualizeModeNeedsPostPass(VisualizationData.GetActiveModeID()) && Debug.PackedDataA && Debug.PackedDataB)
+		{
+			PassParameters->OutVisualizationPackedDataA = GraphBuilder.CreateUAV(Debug.PackedDataA);
+			PassParameters->OutVisualizationPackedDataB = GraphBuilder.CreateUAV(Debug.PackedDataB);
+		}
+		else
+		{
+			// Bind dummy UAVs so shader parameter validation passes when not in overview mode
+			FRDGTextureDesc DummyDesc = FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R32G32B32A32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV);
+			FRDGTextureRef DummyUintVec4 = GraphBuilder.CreateTexture(DummyDesc, TEXT("Shadow.Virtual.DummyVisualizeIntermediate"));
+			PassParameters->OutVisualizationPackedDataA = GraphBuilder.CreateUAV(DummyUintVec4);
+			PassParameters->OutVisualizationPackedDataB = GraphBuilder.CreateUAV(DummyUintVec4);
+		}
+
+		PassParameters->OutVisualize = GraphBuilder.CreateUAV(Debug.VisualizationOutput);
 	}
 #endif
 
@@ -472,6 +492,8 @@ static void RenderVirtualShadowMapProjectionCommon(
 		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->IndirectDispatchArgs);
 		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->OutStatsBuffer);
 		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->OutVisualize);
+		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->OutVisualizationPackedDataA);
+		GSystemTextures.SetDefaultIfNull(GraphBuilder, PassParameters->OutVisualizationPackedDataB);
 
 		if (!bHasHairStrandsData)
 		{

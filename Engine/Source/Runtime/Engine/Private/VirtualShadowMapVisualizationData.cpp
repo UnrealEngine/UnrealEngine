@@ -14,6 +14,13 @@ void FVirtualShadowMapVisualizationData::Initialize()
 	{
 		// NOTE: The first parameter determines the console command parameter. "none", "off" and "list" are reserved
 		AddVisualizationMode(
+			TEXT("Overview"),
+			LOCTEXT("Overview", "Overview"),
+			LOCTEXT("OverviewDesc", "A selection of VSM visualization views displayed side by side"),
+			FModeType::Standard,
+			VIRTUAL_SHADOW_MAP_VISUALIZE_OVERVIEW);
+
+		AddVisualizationMode(
 			TEXT("mask"),
 			LOCTEXT("ShadowMask", "Shadow Mask"),
 			LOCTEXT("ShadowMaskDesc", "The final shadow mask that is used by shading"),
@@ -97,6 +104,13 @@ void FVirtualShadowMapVisualizationData::Initialize()
 			LOCTEXT("ClipmapVirtualSpaceDesc", "Visualization of the clipmap virtual address space and mapped pages"),
 			FModeType::Advanced,
 			VIRTUAL_SHADOW_MAP_VISUALIZE_CLIPMAP_VIRTUAL_SPACE);
+
+		OverviewModeIDs.Emplace(VIRTUAL_SHADOW_MAP_VISUALIZE_SHADOW_FACTOR);
+		OverviewModeIDs.Emplace(VIRTUAL_SHADOW_MAP_VISUALIZE_CLIPMAP_OR_MIP);
+		OverviewModeIDs.Emplace(VIRTUAL_SHADOW_MAP_VISUALIZE_VIRTUAL_PAGE);
+		OverviewModeIDs.Emplace(VIRTUAL_SHADOW_MAP_VISUALIZE_CACHED_PAGE);
+		OverviewModeIDs.Emplace(VIRTUAL_SHADOW_MAP_VISUALIZE_NANITE_OVERDRAW);
+		OverviewModeIDs.Emplace(VIRTUAL_SHADOW_MAP_VISUALIZE_SMRT_RAY_COUNT);
 
 		ConfigureConsoleCommand();
 
@@ -280,6 +294,18 @@ int32 FVirtualShadowMapVisualizationData::GetModeID(const FName& InModeName) con
 	{
 		return INDEX_NONE;
 	}
+}
+
+FName FVirtualShadowMapVisualizationData::GetModeName(int32 InModeID) const
+{
+	for (TModeMap::TConstIterator It = ModeMap.CreateConstIterator(); It; ++It)
+	{
+		if (It.Value().ModeID == InModeID)
+		{
+			return It.Value().ModeName;
+		}
+	}
+	return NAME_None;
 }
 
 FVirtualShadowMapVisualizationData& GetVirtualShadowMapVisualizationData()

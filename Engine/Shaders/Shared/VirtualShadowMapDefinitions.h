@@ -47,6 +47,7 @@ VirtualShadowMapDefinitions.h: used in virtual shadow map shaders and C++ code t
 #define VIRTUAL_SHADOW_MAP_VISUALIZE_MERGED_PAGE				(1 << 9)
 #define VIRTUAL_SHADOW_MAP_VISUALIZE_NANITE_OVERDRAW			(1 << 10)
 #define VIRTUAL_SHADOW_MAP_VISUALIZE_SHADOW_CASTERS				(1 << 11)
+#define VIRTUAL_SHADOW_MAP_VISUALIZE_OVERVIEW					(1 << 12)
 
 // Bias used to store negative clip levels in less than 32 bits
 #define VSM_PACKED_CLIP_LEVEL_BIAS	1024
@@ -214,6 +215,8 @@ struct EVSMStatSection
 	op(NonNanite) \
 	op(Clusters) \
 
+
+
 #ifdef __cplusplus
 } // namespace UE::HLSL
 
@@ -223,3 +226,12 @@ using FNextVirtualShadowMapData = UE::HLSL::FNextVirtualShadowMapData;
 using EVSMStatSection = UE::HLSL::EVSMStatSection;
 
 #endif
+
+// Returns true for visualization modes that require a DrawFalseColor pass
+// to convert raw accumulated data into a final false-color image.
+inline bool VSMVisualizeModeNeedsPostPass(int ModeId)
+{
+	return ModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_OVERVIEW
+		|| ModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_SMRT_RAY_COUNT
+		|| ModeId == VIRTUAL_SHADOW_MAP_VISUALIZE_NANITE_OVERDRAW;
+}

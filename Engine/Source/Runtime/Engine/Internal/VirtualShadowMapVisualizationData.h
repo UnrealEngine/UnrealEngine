@@ -56,6 +56,8 @@ public:
 
 	ENGINE_API int32 GetModeID(const FName& InModeName) const;
 
+	ENGINE_API FName GetModeName(int32 InModeID) const;
+
 	inline const TModeMap& GetModeMap() const
 	{
 		return ModeMap;
@@ -75,6 +77,11 @@ public:
 	static const TCHAR* GetVisualizeConsoleCommandName()
 	{
 		return TEXT("r.Shadow.Virtual.Visualize");
+	}
+
+	const TArray<int32, TInlineAllocator<32>>& GetOverviewModeIDs() const
+	{
+		return OverviewModeIDs;
 	}
 
 	int SelectAdjacentVisualizeLight = 0;
@@ -103,6 +110,9 @@ private:
 
 	/** Storage for console variable documentation strings. **/
 	FString ConsoleDocumentationVisualizationMode;
+
+	/** List of viewmodes that are displayed in the overview mode */
+	TArray<int32, TInlineAllocator<32>> OverviewModeIDs;
 
 	/** Flag indicating if system is initialized. **/
 	bool bIsInitialized;

@@ -547,11 +547,29 @@ public:
 	FRDGBufferUAVRef StatsBufferUAV = nullptr;
 	FRDGBufferRef StatsNaniteBufferRDG = nullptr;
 
-	// Debug visualization
-	TArray<FRDGTextureRef> DebugVisualizationOutput;
-	TArray<FVirtualShadowMapVisualizeLightSearch> VisualizeLight;
 	bool bEnableVisualization = false;
 	bool bEnableNaniteVisualization = false;
+#if VSM_ENABLE_VISUALIZATION
+	// Debug visualization
+	struct FOverviewTile
+	{
+		FRDGTextureRef ModeOutput = nullptr;
+		int32 ModeID = INDEX_NONE;
+	};
+
+	// Per-view debug/visualization data.
+	struct FViewVSMDebugData
+	{
+		FRDGTextureRef VisualizationOutput = nullptr;
+		FVirtualShadowMapVisualizeLightSearch VisualizeLight;
+		// Per-tile colorized outputs for the overview visualization
+		TArray<FOverviewTile, TInlineAllocator<8>> OverviewTiles;
+		// Packed visualization data from the projection pass (used by the draw-false-color postpass)
+		FRDGTextureRef PackedDataA = nullptr;
+		FRDGTextureRef PackedDataB = nullptr;
+	};
+	TArray<FViewVSMDebugData, TInlineAllocator<4>> ViewDebugData;
+#endif // VSM_ENABLE_VISUALIZATION
 
 private:
 	int32 AllocateShadowMapSlots(bool bSinglePageShadowMap, int32 Count);
