@@ -328,6 +328,8 @@ void FComputeGraphTaskWorker::SubmitWork(FComputeContext& Context)
 		RDG_EVENT_SCOPE(GraphBuilder, "%s:%s:%s", *GraphInvocation.OwnerName.ToString(), *GraphRenderProxy->GraphName.ToString(), *KernelInvocation.KernelName);
 #endif
 
+		Context.GraphKernelIndex = KernelIndex;
+
 		// Pre submit calls.
 		for (int32 DataProviderIndex : KernelInvocation.PreSubmitProviderIndices)
 		{
@@ -407,6 +409,8 @@ void FComputeGraphTaskWorker::SubmitWork(FComputeContext& Context)
 				DataProviderProxy->PostSubmit(Context);
 			}
 		}
+
+		Context.GraphKernelIndex = INDEX_NONE;
 
 		// Enqueue readbacks.
 		for (int32 DataProviderIndex : KernelInvocation.ReadbackProviderIndices)
