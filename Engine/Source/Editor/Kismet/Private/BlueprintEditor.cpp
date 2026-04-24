@@ -183,6 +183,7 @@
 #include "EditorModeManager.h"
 #include "Algo/MinElement.h"
 #include "AssetEditorModeManager.h"
+#include "BlueprintEditorEdMode.h"
 #include "Editor/EditorEngine.h"
 #include "EditorViewportSelectabilityBridge.h"
 #include "Elements/Component/ComponentElementSubobjectEditorCommonActionsCustomization.h"
@@ -2527,6 +2528,7 @@ void FBlueprintEditor::InitBlueprintEditor(
 	const bool bCreateDefaultToolbar = true;
 	const FName BlueprintEditorAppName = FName(TEXT("BlueprintEditorApp"));
 	InitAssetEditor(Mode, InitToolkitHost, BlueprintEditorAppName, FTabManager::FLayout::NullLayout, bCreateDefaultStandaloneMenu, bCreateDefaultToolbar, Objects);
+	GetEditorModeManager().SetDefaultMode(UBlueprintEditorEdMode::Id);
 
 	if (UModeManagerInteractiveToolsContext* ToolsContext = GetEditorModeManager().GetInteractiveToolsContext())
 	{
