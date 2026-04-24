@@ -4,7 +4,9 @@
 
 #include "UbaStringBuffer.h"
 #include "UbaPlatform.h"
+#if !UBA_STUB_BUILD
 #include <algorithm>
+#endif
 
 namespace uba
 {

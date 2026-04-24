@@ -65,11 +65,16 @@ namespace uba
 	inline constexpr u32 EmergencyShutdownExitCode = 9886;
 }
 
-// Currently only used for detoured process
-#if UBA_DEBUG
-#define UBA_DEBUG_LOG_ENABLED 1
-#define UBA_DEBUG_VALIDATE 0 // Does not work with some unit tests
-#else
-#define UBA_DEBUG_LOG_ENABLED 0
+// Currently only used for detoured process. Can be overridden from the build
+// system (e.g. the static-detour stub wants the pretty detour log without
+// enabling the full UBA_DEBUG assert machinery).
+#ifndef UBA_DEBUG_LOG_ENABLED
+	#if UBA_DEBUG
+	#define UBA_DEBUG_LOG_ENABLED 1
+	#else
+	#define UBA_DEBUG_LOG_ENABLED 0
+	#endif
+#endif
+#ifndef UBA_DEBUG_VALIDATE
 #define UBA_DEBUG_VALIDATE 0
 #endif

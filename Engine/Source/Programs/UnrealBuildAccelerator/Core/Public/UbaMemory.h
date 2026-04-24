@@ -39,6 +39,7 @@ namespace uba
 
 		value_type* allocate(u64 n) { return (value_type*)mi_malloc_aligned(sizeof(value_type)*n, alignof(value_type)); }
 		void deallocate(value_type* p, u64 n) { mi_free_size_aligned(p, sizeof(value_type)*n, alignof(value_type)); }
+		bool try_grow_in_place(value_type* p, u64 /*oldCount*/, u64 newCount) { return mi_expand(p, sizeof(value_type) * newCount) != nullptr; }
 		u64 max_size() const { return static_cast<size_t>(-1) / sizeof(value_type); }
 	};
 	#elif 0
@@ -58,6 +59,24 @@ namespace uba
 		void deallocate(value_type* p, u64 n) { free(p); }
 		u64 max_size() const { return static_cast<size_t>(-1) / sizeof(value_type); }
 	};
+	#elif UBA_STUB_BUILD
+	// Freestanding stub Allocator. UnorderedMap's internal NodeAlloc /
+	// BucketAlloc are plain Allocator<T>, so this needs real allocate()
+	// bodies. Uses a tiny first-fit-from-fresh-mmap scheme — pages are
+	// allocated on demand and never freed (the process exits when the
+	// detour is done). Plenty fast for DirectoryTable's ~hundreds of
+	// small nodes.
+	void* StubAllocatorAllocate(u64 bytes, u64 alignment);
+	template<typename Type>
+	class Allocator {
+	public:
+		using value_type = Type;
+		Allocator() = default;
+		template <class _Other> constexpr Allocator(const Allocator<_Other>&) noexcept {}
+		constexpr bool operator==(const Allocator&) const noexcept { return true; }
+		Type* allocate(u64 n) { return (Type*)StubAllocatorAllocate(sizeof(Type) * n, alignof(Type)); }
+		void deallocate(Type*, u64) {}
+	};
 	#else
 	template<typename Type>
 	using Allocator = std::allocator<Type>;
@@ -73,6 +92,11 @@ namespace uba
 		void* Allocate(u64 bytes, u64 alignment, const tchar* hint);
 		void* AllocateNoLock(u64 bytes, u64 alignment, const tchar* hint, bool lockMemory = false);
 		void* CommitNoLock(u64 bytes, const tchar* hint);
+		// Grow the allocation ending at (p + oldBytes) to newBytes in place. Only succeeds if
+		// that allocation sits at the current bump tail; otherwise returns false and the caller
+		// must allocate + copy. Used by Vector::reserve to avoid the copy when growing alone.
+		bool TryGrowTail(void* p, u64 oldBytes, u64 newBytes);
+		bool TryGrowTailNoLock(void* p, u64 oldBytes, u64 newBytes);
 		void Free(void* p);
 		StringView Strdup(const StringView& str);
 		tchar* Strdup(const tchar* str);
@@ -111,11 +135,17 @@ namespace uba
 			m_block->Free(p);
 		}
 
+		// Extend in place if `p` is still at the bump tail. Lets Vector grow without copy+leak.
+		bool try_grow_in_place(value_type* p, u64 oldCount, u64 newCount)
+		{
+			return m_block->TryGrowTail(p, oldCount * sizeof(value_type), newCount * sizeof(value_type));
+		}
+
 		u64 max_size() const
 		{
 			return static_cast<size_t>(-1) / sizeof(value_type);
 		}
-	
+
 		bool operator==(const GrowingAllocator& o) const { return m_block == o.m_block; }
 
 		MemoryBlock* m_block;
@@ -141,6 +171,11 @@ namespace uba
 		/// @warning Naive implementation, assumes `p` is valid.
 		void deallocate(value_type*, u64)
 		{
+		}
+
+		bool try_grow_in_place(value_type* p, u64 oldCount, u64 newCount)
+		{
+			return m_block->TryGrowTailNoLock(p, oldCount * sizeof(value_type), newCount * sizeof(value_type));
 		}
 
 		u64 max_size() const

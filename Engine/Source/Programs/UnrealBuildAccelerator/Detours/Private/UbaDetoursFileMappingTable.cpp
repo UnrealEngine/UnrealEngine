@@ -128,6 +128,18 @@ namespace uba
 		g_mappedFileTable.ParseNoLock(mappedFileTableSize);
 	}
 
+	// UBA_STUB_BUILD note: Rpc_UpdateDirectory, Rpc_GetEntryOffset,
+	// Rpc_GetEntryInformation and DirHash below are compiled into the
+	// freestanding static-detour stub too — they give the stub's hook
+	// observation path a real "does UBA know about this?" probe backed
+	// by the directory-table cache. Their only heavy deps are operator
+	// new[] (PopulateDirectoryRecursive's fallback) and a 192 KB on-
+	// stack buffer, both of which the stub handles (operator new[]
+	// routed to StubAllocator; alt-stack grown to 256 KB). Everything
+	// downwards from Rpc_UpdateCloseHandle — UpdateWrittenFiles, the
+	// SharedMemoryView helpers, Rpc_GetFullFileName* — still pulls in
+	// SharedMemoryView / g_systemTemp / FixPath / WriteCallstackInfo
+	// which the stub does not want to resolve, so they stay guarded.
 	bool Rpc_UpdateDirectory(const StringKey& dirKey, const tchar* dirName, u64 dirNameLen, bool lockDirTable)
 	{
 		DirTableSize directoryTableSize;
@@ -149,6 +161,77 @@ namespace uba
 		return tableOffset != InvalidTableOffset;
 	}
 
+	bool Rpc_GetEntryOffset(DirTableOffset& out, const StringKey& entryNameKey, StringView entryName, bool checkIfDir)
+	{
+		StringBuffer<MaxPath> entryNameForKey;
+		entryNameForKey.Append(entryName);
+		if (CaseInsensitiveFs)
+			entryNameForKey.MakeLower();
+		else if (entryNameForKey.count == 1 && entryNameForKey[0] == '/')
+			checkIfDir = true;
+
+		CHECK_PATH(entryNameForKey);
+		DirectoryTable::Exists exists = g_directoryTable.EntryExists(entryNameKey, entryNameForKey, checkIfDir, &out);
+		if (exists == DirectoryTable::Exists_No)
+			return false;
+		if (exists == DirectoryTable::Exists_Yes)
+			return true;
+
+		u32 dirNameLen = entryName.count;
+		if (const tchar* lastPathSeparator = TStrrchr(entryName.data, PathSeparator))
+			dirNameLen = u32(lastPathSeparator - entryName.data);
+		//else
+		//{
+		//	UBA_ASSERTF(lastPathSeparator, TC("No path separator found in %s"), entryName.count > 0 ? entryName.data : TC("(NULL)"));
+		//	return false;
+		//}
+
+		DirHash hash(StringView(entryNameForKey.data, dirNameLen));
+
+		if (!Rpc_UpdateDirectory(hash.key, entryName.data, dirNameLen))
+			return false;
+
+		SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookLock);
+		auto dirFindIt = g_directoryTable.m_lookup.find(hash.key);
+		if (dirFindIt == g_directoryTable.m_lookup.end())
+			return false;
+		auto& dir = dirFindIt->second;
+
+		if (checkIfDir)
+		{
+			g_directoryTable.GetLatestOffset(out, dir);
+			return true;
+		}
+		g_directoryTable.PopulateDirectory(hash.open, dir);
+
+		SCOPED_READ_LOCK(dir.lock, lock);
+		auto findIt = dir.files.find(entryNameKey);
+		if (findIt == dir.files.end())
+			return false;
+		out = findIt->second;
+		return true;
+	}
+
+	bool Rpc_GetEntryInformation(DirectoryTable::EntryInformation& out, const StringKey& entryNameKey, StringView entryName, bool checkIfDir)
+	{
+		DirTableOffset dirTableOffset;
+		if (!Rpc_GetEntryOffset(dirTableOffset, entryNameKey, entryName, checkIfDir))
+			return false;
+		g_directoryTable.GetEntryInformation(out, dirTableOffset);
+		return out.attributes != 0;
+	}
+
+	DirHash::DirHash(const StringView& str)
+	{
+		CHECK_PATH(str);
+		open.Update(str);
+		key = ToStringKey(open);
+	}
+
+	// Rpc_UpdateCloseHandle is callable from the stub too — it's how the
+	// static detour notifies the server that an openat'd file has been
+	// closed. The `if (*newName)` branch (FixPath + ToStringKey) is the
+	// only heavy dep; stub callers must pass an empty newName to skip it.
 	void Rpc_UpdateCloseHandle(const tchar* handleName, u32 closeId, bool deleteOnClose, const tchar* newName, SharedMemoryHandle memoryHandle, u64 fileSize, u64 lastWriteTime, u32 attributes, bool success)
 	{
 		UBA_ASSERT(fileSize != InvalidValue);
@@ -168,6 +251,12 @@ namespace uba
 
 			if (*newName)
 			{
+#if UBA_STUB_BUILD
+				// Stub callers must not pass a non-empty newName — they don't
+				// link FixPath / ToStringKey. Assert and bail.
+				UBA_ASSERTF(false, TC("UBA_STUB_BUILD passed non-empty newName to Rpc_UpdateCloseHandle"));
+				writer.WriteStringKey(StringKeyZero);
+#else
 				StringBuffer<> fixedName;
 				FixPath(fixedName, newName);
 				StringBuffer<> forKey(fixedName);
@@ -176,6 +265,7 @@ namespace uba
 				StringKey newNameKey = ToStringKey(forKey);
 				writer.WriteStringKey(newNameKey);
 				writer.WriteString(fixedName);
+#endif
 			}
 			else
 				writer.WriteStringKey(StringKeyZero);
@@ -186,6 +276,8 @@ namespace uba
 		}
 		g_directoryTable.ParseDirectoryTable(directoryTableSize);
 	}
+
+#if !UBA_STUB_BUILD
 
 	// Returns true if done (no overflow)
 	bool UpdateWrittenFiles(BinaryReader& reader)
@@ -352,66 +444,6 @@ namespace uba
 		view.AddRequestedMemory(allocatorHandle, reader);
 	}
 
-	bool Rpc_GetEntryOffset(DirTableOffset& out, const StringKey& entryNameKey, StringView entryName, bool checkIfDir)
-	{
-		StringBuffer<MaxPath> entryNameForKey;
-		entryNameForKey.Append(entryName);
-		if (CaseInsensitiveFs)
-			entryNameForKey.MakeLower();
-		else if (entryNameForKey.count == 1 && entryNameForKey[0] == '/')
-			checkIfDir = true;
-
-		CHECK_PATH(entryNameForKey);
-		DirectoryTable::Exists exists = g_directoryTable.EntryExists(entryNameKey, entryNameForKey, checkIfDir, &out);
-		if (exists == DirectoryTable::Exists_No)
-			return false;
-		if (exists == DirectoryTable::Exists_Yes)
-			return true;
-
-		u32 dirNameLen = entryName.count;
-		if (const tchar* lastPathSeparator = TStrrchr(entryName.data, PathSeparator))
-			dirNameLen = u32(lastPathSeparator - entryName.data);
-		//else
-		//{
-		//	UBA_ASSERTF(lastPathSeparator, TC("No path separator found in %s"), entryName.count > 0 ? entryName.data : TC("(NULL)"));
-		//	return false;
-		//}
-
-		DirHash hash(StringView(entryNameForKey.data, dirNameLen));
-
-		if (!Rpc_UpdateDirectory(hash.key, entryName.data, dirNameLen))
-			return false;
-
-		SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookLock);
-		auto dirFindIt = g_directoryTable.m_lookup.find(hash.key);
-		if (dirFindIt == g_directoryTable.m_lookup.end())
-			return false;
-		auto& dir = dirFindIt->second;
-
-		if (checkIfDir)
-		{
-			g_directoryTable.GetLatestOffset(out, dir);
-			return true;
-		}
-		g_directoryTable.PopulateDirectory(hash.open, dir);
-
-		SCOPED_READ_LOCK(dir.lock, lock);
-		auto findIt = dir.files.find(entryNameKey);
-		if (findIt == dir.files.end())
-			return false;
-		out = findIt->second;
-		return true;
-	}
-
-	bool Rpc_GetEntryInformation(DirectoryTable::EntryInformation& out, const StringKey& entryNameKey, StringView entryName, bool checkIfDir)
-	{
-		DirTableOffset dirTableOffset;
-		if (!Rpc_GetEntryOffset(dirTableOffset, entryNameKey, entryName, checkIfDir))
-			return false;
-		g_directoryTable.GetEntryInformation(out, dirTableOffset);
-		return out.attributes != 0;
-	}
-
 	void Rpc_GetFullFileName(const tchar*& path, u64& pathLen, StringBufferBase& tempBuf, bool useVirtualName, const tchar* const* loaderPaths)
 	{
 		StringKey fileNameKey;
@@ -510,10 +542,5 @@ namespace uba
 		g_mappedFileTable.Parse(mappedFileTableSize);
 	}
 
-	DirHash::DirHash(const StringView& str)
-	{
-		CHECK_PATH(str);
-		open.Update(str);
-		key = ToStringKey(open);
-	}
+#endif // !UBA_STUB_BUILD
 }

@@ -3333,7 +3333,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	u32 lastError = ERROR_SUCCESS;
 	u32 retryCount = 0;
 
-	++t_disallowDetour;
+	DisallowDetourIncrement();
 
 	while (true)
 	{
@@ -3354,7 +3354,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		Sleep(100 + (rand() % 200)); // We have no idea
 		continue;
 	}
-	--t_disallowDetour;
+	DisallowDetourDecrement();
 
 	#if UBA_DEBUG
 	USHORT processMachine = 0;

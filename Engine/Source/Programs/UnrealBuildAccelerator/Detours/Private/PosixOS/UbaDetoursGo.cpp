@@ -445,56 +445,19 @@ static bool HookFunction(void* targetFn, void* replacement)
 // by Go's newosproc() via clone() rather than pthread_create().  Such threads
 // do NOT have the glibc DTV (dynamic thread vector) set up for DSOs loaded
 // after the initial set, so __tls_get_addr (used by thread_local variables
-// including t_disallowDetour and errno) would SIGSEGV.
+// such as glibc's errno) would SIGSEGV.
 //
-// To be safe on ALL goroutine threads we use only:
-//   - Local variables (stack)
-//   - Global variables (non-TLS)
-//   - Raw SYSCALL instructions (not glibc wrappers)
-// No SuppressDetourScope, no DEBUG_LOG, no errno, no glibc anything.
+// UBA's own state is now TLS-free (DisallowDetourDepth uses a tid-keyed atomic
+// array), so SuppressDetourScope, DEBUG_LOG, and the Shared_* handlers can run
+// on goroutine threads.  We still avoid touching glibc errno / __tls_get_addr —
+// raw SYSCALLs and capturedErr out-params are used in GoHandle* wrappers.
 
-// ─────────────────────────────────────────────────────────────────────────────
-// TID-based goroutine-thread suppression (no TLS)
-// ─────────────────────────────────────────────────────────────────────────────
-//
-// SuppressDetourScope uses thread_local t_disallowDetour, which is accessed via
-// __tls_get_addr.  Goroutine OS threads created by Go's newosproc() via clone()
-// do not have a DTV for dynamically-loaded DSOs (like UBA's LD_PRELOAD library),
-// so __tls_get_addr crashes.
-//
-// GoSuppressDetourScope uses a global array indexed by (TID % kGoSuppressSlots).
-// The TID is obtained via a raw SYS_gettid syscall with no glibc involvement.
-// IsGoThreadSuppressed() is checked first in UBA_INIT_DETOUR to short-circuit
-// before touching t_disallowDetour, preventing crashes on goroutine threads that
-// call into glibc (and thus our LD_PRELOAD hooks) while inside GoHandle*.
-
-static constexpr int kGoSuppressSlots = 1024;
-static std::atomic<int> g_goSuppressDepth[kGoSuppressSlots]; // zero-initialized
-
-static inline pid_t GetTidRaw()
-{
-	register long rax asm("rax") = SYS_gettid;
-	asm volatile("syscall" : "+a"(rax) : : "rcx", "r11", "memory");
-	return (pid_t)rax;
-}
-
-bool IsGoThreadSuppressed()
-{
-	pid_t tid = GetTidRaw();
-	return g_goSuppressDepth[(unsigned)tid % kGoSuppressSlots].load(std::memory_order_relaxed) > 0;
-}
-
-GoSuppressDetourScope::GoSuppressDetourScope()
-{
-	pid_t tid = GetTidRaw();
-	g_goSuppressDepth[(unsigned)tid % kGoSuppressSlots].fetch_add(1, std::memory_order_relaxed);
-}
-
-GoSuppressDetourScope::~GoSuppressDetourScope()
-{
-	pid_t tid = GetTidRaw();
-	g_goSuppressDepth[(unsigned)tid % kGoSuppressSlots].fetch_sub(1, std::memory_order_relaxed);
-}
+// SuppressDetourScope is now TLS-free (see UbaDetoursShared.cpp): the disallow
+// depth lives in a tiny tid-keyed atomic array, so the same scope type works on
+// both glibc-TCB threads and goroutine OS threads.  Previously this file had a
+// parallel GoSuppressDetourScope + IsGoThreadSuppressed() hack to avoid touching
+// __tls_get_addr on goroutine threads; that is gone now that the root TLS
+// access is gone.
 
 // Write a null-terminated string to the debug log using a raw SYS_write.
 // Safe on any OS thread — no glibc, no TLS.
