@@ -150,6 +150,13 @@ TSharedRef<SWidget> FDisplayClusterConfiguratorBlueprintEditor::OnExtendAddCompo
 	return SNullWidget::NullWidget;
 }
 
+FDisplayClusterConfiguratorBlueprintEditor::FDisplayClusterConfiguratorBlueprintEditor()
+	: Super()
+	, SharedModeTools(MakeShared<FEditorModeTools>())
+{
+	SharedModeTools->SetSupportsViewportITF(false);
+}
+
 FDisplayClusterConfiguratorBlueprintEditor::~FDisplayClusterConfiguratorBlueprintEditor()
 {
 	if (ViewOutputMapping.IsValid())
@@ -530,6 +537,11 @@ TSharedRef<IDisplayClusterConfiguratorViewOutputMapping> FDisplayClusterConfigur
 TSharedRef<IDisplayClusterConfiguratorViewTree> FDisplayClusterConfiguratorBlueprintEditor::GetViewCluster() const
 {
 	return ViewCluster.ToSharedRef();
+}
+
+TSharedRef<FEditorModeTools> FDisplayClusterConfiguratorBlueprintEditor::GetModeTools() const
+{
+	return SharedModeTools;
 }
 
 void FDisplayClusterConfiguratorBlueprintEditor::SyncViewports()
@@ -1401,18 +1413,6 @@ void FDisplayClusterConfiguratorBlueprintEditor::CreateDCSCSEditors()
 			.BlueprintEditor(SharedThis(this))
 			.OwningTab(ViewportTab);
 	}, ViewportTab.ToSharedRef(), LayoutId);
-
-	if (TSharedPtr<SSCSEditorViewport> Viewport = GetSubobjectViewport())
-	{
-		if (const TSharedPtr<FEditorViewportClient>& ViewportClient = Viewport->GetViewportClient())
-		{
-			if (FEditorModeTools* const ModeTools = ViewportClient->GetModeTools())
-			{
-				// Opt out of new ITF gizmos and viewport inputs for now
-				ModeTools->SetSupportsViewportITF(false);
-			}
-		}
-	}
 }
 
 void FDisplayClusterConfiguratorBlueprintEditor::ShutdownDCSCSEditors()
