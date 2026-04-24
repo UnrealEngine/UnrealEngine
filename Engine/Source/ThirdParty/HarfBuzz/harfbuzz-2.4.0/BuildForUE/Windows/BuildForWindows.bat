@@ -1,52 +1,25 @@
 @ECHO OFF
 
 REM Copyright Epic Games, Inc. All Rights Reserved.
+REM
+REM Builds HarfBuzz 2.4.0 static libraries for Windows (MSVC x64, MSVC ARM64).
+REM CMakeLists.txt compiles against ICU 78 and FreeType2-2.14.1 headers.
 
 setlocal
 
-set PATH_TO_CMAKE_FILE=%CD%\..\
+set ENGINE_ROOT=%~dp0..\..\..\..\..\..\
+set HB_VERSION=harfbuzz-2.4.0
+set MAKE_TARGET=harfbuzz
 
-REM At this stage, while it now uses latest VS, even it still uses VS2015 folders. A bigger update (harfbuzz version + usage of UAT will clean all that)
-REM Temporary build directories (used as working directories when running CMake)
-set VS2015_X64_PATH="%PATH_TO_CMAKE_FILE%\..\lib\Win64\VS2015\Build"
-set VS2015_ARM64_PATH="%PATH_TO_CMAKE_FILE%\..\lib\Win64\VS2015\ARM64\Build"
+echo === Building HarfBuzz for MSVC x64 (ICU 78) ===
+call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" BuildCMakeLib -TargetPlatform=Win64 -TargetLib=HarfBuzz -TargetLibVersion=%HB_VERSION% -TargetConfigs=Debug+Release -LibOutputPath=lib-icu78 -TargetArchitecture=x64 -CMakeGenerator=VS2022 -MakeTarget=%MAKE_TARGET% -SkipCreateChangelist || exit /b
 
-REM Build for VS2015 (64-bit)
-echo Generating HarfBuzz solution for VS2022 (WIN64 64-bit)...
-if exist %VS2015_X64_PATH% (rmdir %VS2015_X64_PATH% /s/q)
-mkdir %VS2015_X64_PATH%
-cd %VS2015_X64_PATH%
-cmake %PATH_TO_CMAKE_FILE%
 
-FOR /F "tokens=* USEBACKQ" %%F IN (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property productpath`) DO (
-SET devenvexe=%%F
-)
-echo Will compile using %devenvexe%
+echo === Building HarfBuzz for MSVC ARM64 ===
+call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" BuildCMakeLib -TargetPlatform=Win64 -TargetLib=HarfBuzz -TargetLibVersion=%HB_VERSION% -TargetConfigs=Debug+Release -LibOutputPath=lib-icu78 -TargetArchitecture=ARM64 -CMakeGenerator=VS2022 -MakeTarget=%MAKE_TARGET% -SkipCreateChangelist || exit /b
 
-echo Building HarfBuzz solution for VS2015 (64-bit, Debug)...
-"%devenvexe%" harfbuzz.sln /Build Debug
-
-echo Building HarfBuzz solution for VS2015 (64-bit, Release)...
-"%devenvexe%" harfbuzz.sln /Build Release
-
-echo Building HarfBuzz solution for VS2015 (64-bit, RelWithDebInfo)...
-"%devenvexe%" harfbuzz.sln /Build RelWithDebInfo
-
-cd %PATH_TO_CMAKE_FILE%
-rmdir %VS2015_X64_PATH% /s/q
-
-REM Build for VS2022 (ARM64 64-bit)
-echo Generating HarfBuzz solution for VS2022 (ARM64 64-bit)...
-if exist %VS2015_ARM64_PATH% (rmdir %VS2015_ARM64_PATH% /s/q)
-mkdir %VS2015_ARM64_PATH%
-cd %VS2015_ARM64_PATH%
-cmake -G "Visual Studio 17 2022" %PATH_TO_CMAKE_FILE% -A ARM64
-echo Building HarfBuzz solution for VS2022 (ARM64 64-bit, Debug)...
-"%devenvexe%" harfbuzz.sln /Build Debug
-echo Building HarfBuzz solution for VS2022 (ARM64 64-bit, Release)...
-"%devenvexe%" harfbuzz.sln /Build Release
-echo Building HarfBuzz solution for VS2022 (ARM64 64-bit, RelWithDebInfo)...
-"%devenvexe%" harfbuzz.sln /Build RelWithDebInfo
-rmdir %VS2015_ARM64_PATH% /s/q
+echo Done. Libraries output to:
+echo   lib-icu78/Win64/x64/{Debug,Release}/harfbuzz.lib
+echo   lib-icu78/Win64/arm64/{Debug,Release}/harfbuzz.lib
 
 endlocal
