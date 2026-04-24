@@ -24,7 +24,8 @@ UENUM()
 enum class EPerformanceExportBodyAnimationType
 {
 	ActorCompatible        UMETA(DisplayName = "Actor Compatible"),
-	TargetCompatible       UMETA(DisplayName = "Target Compatible")
+	TargetCompatible       UMETA(DisplayName = "Target Compatible"),
+	Raw					   UMETA(Hidden, DisplayName = "Raw")
 };
 
 /////////////////////////////////////////////////////
@@ -112,6 +113,11 @@ public:
 	// Required for body export; set automatically by the editor toolkit.Scripted callers must set it manually.
 	UPROPERTY(Transient)
 	TObjectPtr<class USkeletalMesh> SourceSkeletalMesh;
+
+	// The SMPL skeletal mesh the raw body animation was solved against (populated by the body tracker actor).
+	// Required for SMPL body export; set automatically by the editor toolkit.Scripted callers must set it manually.
+	UPROPERTY(Transient)
+	TObjectPtr<class USkeletalMesh> SMPLSourceSkeletalMesh;
 
 public:
 

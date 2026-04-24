@@ -290,6 +290,31 @@ static T* CreateAssetWithDialog(const FString& InAssetName, const FString& InPac
 	return nullptr;
 }
 
+static void OnEnableRawBodyExport(IConsoleVariable* InConsoleVariable)
+{
+	const bool bEnableRawBodyExport = InConsoleVariable->GetBool();
+
+	UEnum* EnumType = StaticEnum<EPerformanceExportBodyAnimationType>();
+	const int32 TargetIndex = EnumType->GetIndexByValue(static_cast<int64>(EPerformanceExportBodyAnimationType::Raw));
+
+	if (bEnableRawBodyExport)
+	{
+		EnumType->RemoveMetaData(TEXT("Hidden"), TargetIndex);
+	}
+	else
+	{
+		EnumType->SetMetaData(TEXT("Hidden"), TEXT(""), TargetIndex);
+	}
+}
+
+static TAutoConsoleVariable<bool> CVarEnableRawBodyExport(
+	TEXT("mh.BodyTracker.EnableRawExport"),
+	false,
+	TEXT("When true, exposes the Raw body animation export option in the export dialog."),
+	FConsoleVariableDelegate::CreateStatic(&OnEnableRawBodyExport),
+	ECVF_Default
+);
+
 /**
  * Widget used to display the Level Sequence Settings to be customized by the user
  */
@@ -319,9 +344,9 @@ public:
 		DetailsViewArgs.bHideSelectionTip = true;
 		TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 
-		DetailsView->SetObject(InArgs._Settings);
-
 		DetailsView->SetIsPropertyReadOnlyDelegate(FIsPropertyReadOnly::CreateSP(this, &SMetaHumanPerformanceExportSettings::PropertyIsReadOnly));
+
+		DetailsView->SetObject(InArgs._Settings);
 
 		ChildSlot
 		[
@@ -731,35 +756,58 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 		InExportSettings->PackagePath = FPackageName::GetLongPackagePath(NewAnimSequence->GetOutermost()->GetName());
 		InExportSettings->AssetName = NewAnimSequence->GetName();
 
-		if (InExportSettings->bExportBody && InExportSettings->ExportBodyAnimationType == EPerformanceExportBodyAnimationType::ActorCompatible)
+		if (InExportSettings->bExportBody)
 		{
-			if (!InExportSettings->SourceSkeletalMesh)
+			USkeletalMesh* SkeletalMesh = nullptr;
+			if (InExportSettings->ExportBodyAnimationType == EPerformanceExportBodyAnimationType::ActorCompatible)
 			{
-				UE_LOGF(LogMetaHumanPerformance, Error, 
-						"Cannot export ActorCompatible body animation: SourceSkeletalMesh is null. "
-						"Populate InExportSettings->SourceSkeletalMesh before calling ExportAnimationSequence "
-						"(the editor toolkit does this automatically from the body tracker actor).");
-				return nullptr;
+				if (!InExportSettings->SourceSkeletalMesh)
+				{
+					UE_LOGF(LogMetaHumanPerformance, Error,
+							"Cannot export ActorCompatible body animation: SourceSkeletalMesh is null. "
+							"Populate InExportSettings->SourceSkeletalMesh before calling ExportAnimationSequence "
+							"(the editor toolkit does this automatically from the body tracker actor).");
+					return nullptr;
+				}
+
+				SkeletalMesh = InExportSettings->SourceSkeletalMesh;
 			}
-
-			FString SourceSkelMeshName = InExportSettings->AssetName;
-			SourceSkelMeshName.RemoveFromStart(TEXT("AS_"));
-			SourceSkelMeshName = TEXT("SK_") + SourceSkelMeshName;
-
-			UPackage* Package = CreatePackage(*(InExportSettings->PackagePath + TEXT("/") + SourceSkelMeshName));
-
-			USkeletalMesh* SourceSkeletalMeshCopy = DuplicateObject<USkeletalMesh>(InExportSettings->SourceSkeletalMesh, Package, *SourceSkelMeshName);
-			SourceSkeletalMeshCopy->SetFlags(RF_Public | RF_Standalone);
-			SourceSkeletalMeshCopy->Modify();
-
-			SourceSkeletalMeshCopy->MarkPackageDirty();
-
-			if (InExportSettings->bAutoSaveAnimSequence)
+			else if (InExportSettings->ExportBodyAnimationType == EPerformanceExportBodyAnimationType::Raw)
 			{
-				UEditorLoadingAndSavingUtils::SavePackages({ Package }, false);
-			}
+				if (!InExportSettings->SMPLSourceSkeletalMesh)
+				{
+					UE_LOGF(LogMetaHumanPerformance, Error,
+							"Cannot export Raw body animation: SMPLSourceSkeletalMesh is null. "
+							"Populate InExportSettings->SMPLSourceSkeletalMesh before calling ExportAnimationSequence "
+							"(the editor toolkit does this automatically from the body tracker actor).");
+					return nullptr;
+				}
 
-			InExportSettings->TargetSkeletonOrSkeletalMesh = SourceSkeletalMeshCopy;
+				SkeletalMesh = InExportSettings->SMPLSourceSkeletalMesh;
+
+			}
+			
+			if (SkeletalMesh)
+			{
+				FString SourceSkelMeshName = InExportSettings->AssetName;
+				SourceSkelMeshName.RemoveFromStart(TEXT("AS_"));
+				SourceSkelMeshName = TEXT("SK_") + SourceSkelMeshName;
+
+				UPackage* Package = CreatePackage(*(InExportSettings->PackagePath + TEXT("/") + SourceSkelMeshName));
+
+				USkeletalMesh* SourceSkeletalMeshCopy = DuplicateObject<USkeletalMesh>(SkeletalMesh, Package, *SourceSkelMeshName);
+				SourceSkeletalMeshCopy->SetFlags(RF_Public | RF_Standalone);
+				SourceSkeletalMeshCopy->Modify();
+
+				SourceSkeletalMeshCopy->MarkPackageDirty();
+
+				if (InExportSettings->bAutoSaveAnimSequence)
+				{
+					UEditorLoadingAndSavingUtils::SavePackages({ Package }, false);
+				}
+
+				InExportSettings->TargetSkeletonOrSkeletalMesh = SourceSkeletalMeshCopy;
+			}
 		}
 
 		USkeletalMesh* TargetSkeletalMesh = Cast<USkeletalMesh>(InExportSettings->TargetSkeletonOrSkeletalMesh);
@@ -2418,12 +2466,11 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 		AnimationController.AddBoneCurve(RootBoneName, bShouldTransact);
 		
 		// Body anim
-		if (InExportSettings->SourceSkeletalMesh && InExportSettings->bExportBody)
+		if (InExportSettings->bExportBody)
 		{
-			const bool bUseBodyRetarget = InExportSettings->ExportBodyAnimationType == EPerformanceExportBodyAnimationType::TargetCompatible;
-
 			TMap<FString, TArray<FTransform>> BoneTransform;
-			if (bUseBodyRetarget)
+			if (InExportSettings->SourceSkeletalMesh && 
+				InExportSettings->ExportBodyAnimationType == EPerformanceExportBodyAnimationType::TargetCompatible)
 			{
 				// Retarget body animation from source body proportions to target
 				UIKRetargeter* BodyRetargeter = LoadObject<UIKRetargeter>(nullptr, TEXT("/MetaHumanCharacter/Animation/Retargeting/RTG_MH_IKRig.RTG_MH_IKRig"));
@@ -2461,7 +2508,8 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 					return false;
 				}
 			}
-			else
+			else if (InExportSettings->SourceSkeletalMesh && 
+					 InExportSettings->ExportBodyAnimationType == EPerformanceExportBodyAnimationType::ActorCompatible)
 			{
 				// Direct bone track write (no retargeting) - original path
 				for (int32 FrameIndex = ExportFrameRange.GetLowerBoundValue().Value; FrameIndex < ExportFrameRange.GetUpperBoundValue().Value; ++FrameIndex)
@@ -2474,6 +2522,24 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 					}
 
 					for (const TPair<FString, FTransform>& BoneTransformPair : FrameAnimData.BodyAnimationData)
+					{
+						BoneTransform.FindOrAdd(BoneTransformPair.Key).Add(BoneTransformPair.Value);
+					}
+				}
+			}
+			else if (InExportSettings->SMPLSourceSkeletalMesh &&
+					 InExportSettings->ExportBodyAnimationType == EPerformanceExportBodyAnimationType::Raw)
+			{
+				for (int32 FrameIndex = ExportFrameRange.GetLowerBoundValue().Value; FrameIndex < ExportFrameRange.GetUpperBoundValue().Value; ++FrameIndex)
+				{
+					const FFrameAnimationData& FrameAnimData = InPerformance->AnimationData[FrameIndex - InPerformance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value];
+
+					if (!FrameAnimData.ContainsData(EFrameAnimationDataType::Body))
+					{
+						continue;
+					}
+
+					for (const TPair<FString, FTransform>& BoneTransformPair : FrameAnimData.RawBodyAnimationSMPLXData)
 					{
 						BoneTransform.FindOrAdd(BoneTransformPair.Key).Add(BoneTransformPair.Value);
 					}
@@ -2532,7 +2598,8 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 		AnimationController.NotifyPopulated();
 		AnimationController.CloseBracket(bShouldTransact);
 
-		if (InExportSettings->bExportBody && InExportSettings->ExportBodyAnimationType == EPerformanceExportBodyAnimationType::TargetCompatible)
+		if (InExportSettings->bExportBody &&
+			InExportSettings->ExportBodyAnimationType == EPerformanceExportBodyAnimationType::TargetCompatible)
 		{
 			USkeletalMesh* TargetBodyMesh = Cast<USkeletalMesh>(InExportSettings->TargetSkeletonOrSkeletalMesh);
 			AnimSequence->RetargetSource = NAME_None;

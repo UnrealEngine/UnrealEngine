@@ -2138,6 +2138,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleExportAnimationClicked()
 	if (BodyDriverActor && BodyDriverActor->MHSkeletalMeshSizedBare)
 	{
 		ExportSettings->SourceSkeletalMesh = BodyDriverActor->MHSkeletalMeshSizedBare;
+		ExportSettings->SMPLSourceSkeletalMesh = BodyDriverActor->SMPLXSkeletalMeshSkinned;
 	}
 
 	UMetaHumanPerformanceExportUtils::ExportAnimationSequence(Performance, ExportSettings);
