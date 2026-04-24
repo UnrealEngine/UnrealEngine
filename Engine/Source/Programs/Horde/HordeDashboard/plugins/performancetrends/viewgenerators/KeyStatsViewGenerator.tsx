@@ -68,7 +68,7 @@ function buildReferenceLine(
 
     return {
         value: threshold.thresholdValue,
-        label: `Reference: ${threshold.name}\n(${referencePoint.label})`,
+        label: `${threshold.name}\n(${referencePoint.label})`,
         dashed: true
     };
 }

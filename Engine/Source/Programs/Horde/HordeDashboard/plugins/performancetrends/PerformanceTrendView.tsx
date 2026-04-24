@@ -68,7 +68,7 @@ const PerformanceTrendSidebar: React.FC<PerformanceTrendSidebarProps> = observer
     const selectedTestProjects = performanceTrendOptions.state.publishedEnabledProjectKeys;
     const selectedPlatformKeys = performanceTrendOptions.state.publishedEnabledPlatforms;
 
-    const firstStreamId = useMemo(() => {
+    const firstComputedStream = useMemo(() => {
         if (selectedStreamKeys.length === 0) return undefined;
         const decoded = decodeStreamKey(selectedStreamKeys[0]);
         return decoded?.stream;
@@ -91,7 +91,7 @@ const PerformanceTrendSidebar: React.FC<PerformanceTrendSidebarProps> = observer
 
     // Fetch budgets when stream or test project changes
     const fetchBudgets = useCallback(async () => {
-        if (!firstStreamId) {
+        if (!firstComputedStream) {
             setAvailableBudgets([]);
             setSelectedBudgetId(undefined);
             return;
@@ -101,7 +101,7 @@ const PerformanceTrendSidebar: React.FC<PerformanceTrendSidebarProps> = observer
         try {
             // Fetch all budgets for stream/testProject (no platform filter)
             // We'll filter client-side based on selected platforms
-            const budgets = await getBudgets(firstStreamId, firstTestProject);
+            const budgets = await getBudgets(firstComputedStream, firstTestProject);
             setAvailableBudgets(budgets);
             // Clear selection if current budget is no longer available
             if (selectedBudgetId && !budgets.some(b => b.id === selectedBudgetId)) {
@@ -113,11 +113,11 @@ const PerformanceTrendSidebar: React.FC<PerformanceTrendSidebarProps> = observer
         } finally {
             setLoadingBudgets(false);
         }
-    }, [firstStreamId, firstTestProject, selectedBudgetId]);
+    }, [firstComputedStream, firstTestProject, selectedBudgetId]);
 
     useEffect(() => {
         fetchBudgets();
-    }, [firstStreamId, firstTestProject]);
+    }, [firstComputedStream, firstTestProject]);
 
     // Filter budgets based on selected platforms and build dropdown options
     const budgetOptions: IDropdownOption[] = useMemo(() => {
@@ -268,7 +268,7 @@ const PerformanceTrendSidebar: React.FC<PerformanceTrendSidebarProps> = observer
                                 style={{ paddingBottom: "10px" }}
                                 options={budgetOptions}
                                 onChange={(_, option) => setSelectedBudgetId(option?.key as string || undefined)}
-                                disabled={loadingBudgets || !firstStreamId}
+                                disabled={loadingBudgets || !firstComputedStream}
                                 placeholder={loadingBudgets ? "Loading budgets..." : "(No Budget Selected)"}
                             />
                         </TooltipHost>
