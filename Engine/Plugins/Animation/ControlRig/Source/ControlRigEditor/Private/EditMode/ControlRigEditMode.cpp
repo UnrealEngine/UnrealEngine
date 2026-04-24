@@ -4986,7 +4986,13 @@ void FControlRigEditMode::CreateShapeActors(UControlRig* InControlRig)
 				if (AControlRigShapeActor* ShapeActor = ShapeActors->operator[](Index))
 				{
 					// attach to preview actor, so that we can communicate via relative transform from the preview actor
-					ShapeActor->AttachToActor(PreviewActor, FAttachmentTransformRules::KeepWorldTransform);
+					// use the root component explicitly to avoid circular dependencies for actors where the default
+					// attachment component isn't the root
+					USceneComponent* ParentComponent = PreviewActor->GetRootComponent();
+					if (ParentComponent)
+					{
+						ShapeActor->AttachToComponent(ParentComponent, FAttachmentTransformRules::KeepWorldTransform);
+					}					
 
 					TInlineComponentArray<UPrimitiveComponent*> PrimitiveComponents;
 					ShapeActor->GetComponents(PrimitiveComponents, true);
@@ -5941,7 +5947,14 @@ void FControlRigEditMode::MoveControlShape( AControlRigShapeActor* ShapeActor,
 		{
 			if (AActor* OwnerActor = SceneComponent->GetOwner())
 			{
-				ShapeActor->AttachToActor(OwnerActor, FAttachmentTransformRules::KeepWorldTransform);
+				// attach to preview actor, so that we can communicate via relative transform from the preview actor
+				// use the root component explicitly to avoid circular dependencies for actors where the default
+				// attachment component isn't the root
+				USceneComponent* ParentComponent = OwnerActor->GetRootComponent();
+				if (ParentComponent)
+				{
+					ShapeActor->AttachToComponent(ParentComponent, FAttachmentTransformRules::KeepWorldTransform);
+				}				
 			}
 		}
 	}
