@@ -206,6 +206,11 @@ namespace UE::Learning
 		UE_API FString GetProjectPythonContentPath();
 
 		/**
+		* Gets the NNE Runtime Basic CPU Python content path from the plugin.
+		*/
+		UE_API FString GetNneCpuContentPath();
+
+		/**
 		* Gets the LearningAgents Intermediate path from the intermediate directory.
 		*/
 		UE_API FString GetIntermediatePath(const FString& IntermediateDir);

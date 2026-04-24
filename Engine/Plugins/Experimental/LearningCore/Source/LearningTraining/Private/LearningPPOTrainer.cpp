@@ -26,6 +26,7 @@
 #include "Common/TcpSocketBuilder.h"
 #include "SocketSubsystem.h"
 
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LearningPPOTrainer)
 
 ULearningSocketPPOTrainerServerCommandlet::ULearningSocketPPOTrainerServerCommandlet(const FObjectInitializer& ObjectInitializer)
@@ -75,10 +76,14 @@ int32 ULearningSocketPPOTrainerServerCommandlet::Main(const FString& Commandline
 		}
 	}
 	
+	const FString* NneCpuPathParam = Params.Find(TEXT("NneCpuPath"));
+	const FString NneCpuContentPath = NneCpuPathParam ? *NneCpuPathParam : UE::Learning::Trainer::GetNneCpuContentPath();
+
 	UE_LOGF(LogLearning, Display, "---  PPO Training Server Arguments ---");
 	UE_LOGF(LogLearning, Display, "PythonExecutiblePath: %ls", *PythonExecutiblePath);
 	UE_LOGF(LogLearning, Display, "PythonContentPath: %ls", *PythonContentPath);
 	UE_LOGF(LogLearning, Display, "IntermediatePath: %ls", *IntermediatePath);
+	UE_LOGF(LogLearning, Display, "NneCpuContentPath: %ls", *NneCpuContentPath);
 	UE_LOGF(LogLearning, Display, "IpAddress: %ls", IpAddress);
 	UE_LOGF(LogLearning, Display, "Port: %i", Port);
 	UE_LOGF(LogLearning, Display, "LogSettings: %ls", LogSettings == UE::Learning::ELogSetting::Normal ? TEXT("Normal") : TEXT("Silent"));
@@ -90,6 +95,7 @@ int32 ULearningSocketPPOTrainerServerCommandlet::Main(const FString& Commandline
 		PythonExecutiblePath,
 		PythonContentPath,
 		IntermediatePath,
+		NneCpuContentPath,
 		IpAddress,
 		Port,
 		UE::Learning::Trainer::DefaultTimeout,

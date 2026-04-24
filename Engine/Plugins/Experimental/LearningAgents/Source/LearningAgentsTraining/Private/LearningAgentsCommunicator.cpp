@@ -54,6 +54,8 @@ FLearningAgentsSharedMemoryTrainerProcess ULearningAgentsCommunicatorLibrary::Sp
 		return TrainerProcess;
 	}
 
+	const FString NneCpuContentPath = TrainerProcessSettings.GetNneCpuContentPath();
+
 	TrainerProcess.TrainerProcess = MakeShared<UE::Learning::FSharedMemoryTrainerServerProcess>(
 		TrainerProcessSettings.TaskName,
 		CustomTrainerModulePath,
@@ -61,6 +63,7 @@ FLearningAgentsSharedMemoryTrainerProcess ULearningAgentsCommunicatorLibrary::Sp
 		PythonExecutablePath,
 		PythonContentPath,
 		IntermediatePath,
+		NneCpuContentPath,
 		SharedMemorySettings.Timeout);
 
 	return TrainerProcess;
@@ -161,6 +164,8 @@ FLearningAgentsSocketTrainerProcess ULearningAgentsCommunicatorLibrary::SpawnSoc
 		return TrainerProcess;
 	}
 
+	const FString NneCpuContentPath = TrainerProcessSettings.GetNneCpuContentPath();
+
 	TrainerProcess.TrainerProcess = MakeShared<UE::Learning::FSocketTrainerServerProcess>(
 		TrainerProcessSettings.TaskName,
 		CustomTrainerModulePath,
@@ -168,6 +173,7 @@ FLearningAgentsSocketTrainerProcess ULearningAgentsCommunicatorLibrary::SpawnSoc
 		PythonExecutablePath,
 		PythonContentPath,
 		IntermediatePath,
+		NneCpuContentPath,
 		*SocketSettings.IpAddress,
 		SocketSettings.Port,
 		SocketSettings.Timeout);
