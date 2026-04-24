@@ -203,6 +203,28 @@ struct FRigPhysicsCollisionCapsule : public FRigPhysicsCollisionShape
 	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionCapsule& Data);
 };
 
+/**
+ * Convex hull collision. VertexData holds the hull points in the element's local space
+ */
+USTRUCT(BlueprintType)
+struct FRigPhysicsCollisionConvex : public FRigPhysicsCollisionShape
+{
+	GENERATED_BODY()
+
+	FRigPhysicsCollisionConvex(const FTransform& InTM, const TArray<FVector>& InVertexData)
+		: TM(InTM), VertexData(InVertexData) {}
+	FRigPhysicsCollisionConvex() {}
+
+	UPROPERTY(EditAnywhere, Category = Shapes)
+	FTransform TM;
+
+	// Hull vertices, in the element's local space.
+	UPROPERTY(EditAnywhere, Category = Shapes)
+	TArray<FVector> VertexData;
+
+	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionConvex& Data);
+};
+
 // How to combine friction/restitution values. 
 UENUM(BlueprintType)
 enum class ERigPhysicsCombineMode : uint8
@@ -258,10 +280,13 @@ struct FRigPhysicsCollision
 	TArray<FRigPhysicsCollisionCapsule> Capsules;
 
 	UPROPERTY(EditAnywhere, Category = Shapes)
+	TArray<FRigPhysicsCollisionConvex> Convexes;
+
+	UPROPERTY(EditAnywhere, Category = Shapes)
 	FRigPhysicsMaterial Material;
 
-	bool IsEmpty() const { return Boxes.IsEmpty() && Spheres.IsEmpty() && Capsules.IsEmpty(); }
-	int32 NumShapes() const { return Boxes.Num() + Capsules.Num() + Spheres.Num(); }
+	bool IsEmpty() const { return Boxes.IsEmpty() && Spheres.IsEmpty() && Capsules.IsEmpty() && Convexes.IsEmpty(); }
+	int32 NumShapes() const { return Boxes.Num() + Capsules.Num() + Spheres.Num() + Convexes.Num(); }
 };
 
 /**

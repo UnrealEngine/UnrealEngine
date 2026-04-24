@@ -42,6 +42,7 @@ struct FPhysicsControlObjectVersion
 		ControlRigShapeData,
 		EnableCCD,
 		ControlRigAllowCCD,
+		ControlRigConvexCollision,
 
 		// -----<new versions can be added above this line>-----
 		VersionPlusOne,

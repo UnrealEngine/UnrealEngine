@@ -53,6 +53,15 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionCapsule& Data)
 }
 
 //======================================================================================================================
+FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionConvex& Data)
+{
+	Ar << static_cast<FRigPhysicsCollisionShape&>(Data);
+	Ar << Data.TM;
+	Ar << Data.VertexData;
+	return Ar;
+}
+
+//======================================================================================================================
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsData)
 FArchive& ArchiveConstraintBaseParams(FArchive& Ar, FConstraintBaseParams& Data)
 {
@@ -463,6 +472,10 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsCollision& Data)
 	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigCollisionHasMaterial)
 	{
 		Ar << Data.Material;
+	}
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigConvexCollision)
+	{
+		Ar << Data.Convexes;
 	}
 	return Ar;
 }

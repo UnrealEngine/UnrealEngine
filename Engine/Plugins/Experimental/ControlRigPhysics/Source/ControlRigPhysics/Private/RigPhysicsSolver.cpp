@@ -34,6 +34,7 @@
 #include "Chaos/ShapeInstance.h"
 #include "Chaos/Capsule.h"
 #include "Chaos/ChaosScene.h"
+#include "Chaos/Convex.h"
 #include "Chaos/PBDJointConstraintUtilities.h"
 #include "Chaos/Evolution/SimulationSpace.h"
 #include "Chaos/PBDCollisionConstraints.h"
@@ -435,6 +436,38 @@ static bool CreateGeometry(
 		Elem.Center = Shape.TM.GetTranslation();
 		Elem.Rotation = Shape.TM.Rotator();
 		AggGeom.SphylElems.Add(Elem);
+	}
+
+	for (const FRigPhysicsCollisionConvex& Shape : Collision.Convexes)
+	{
+		// A convex hull needs at least four non-coplanar vertices. ChaosInterface::CreateGeometry
+		// silently skips FKConvexElems whose Chaos convex mesh is null.
+		if (Shape.VertexData.Num() < 4)
+		{
+			continue;
+		}
+
+		// Add an empty element first and populate it in place. 
+		FKConvexElem& Elem = AggGeom.ConvexElems[AggGeom.ConvexElems.AddDefaulted()];
+		SetCommonProperties(Shape, Elem);
+
+		// ChaosInterface::CreateGeometry does not honour FKConvexElem::GetTransform() for convex
+		// elems (unlike Center/Rotation on box/sphere/capsule), so bake our shape transform into
+		// the vertices up-front. The un-transformed data still live in Shape.VertexData / Shape.TM
+		// in the component, so edits continue to work. 
+		Elem.VertexData.Reserve(Shape.VertexData.Num());
+		TArray<Chaos::FConvex::FVec3Type> FloatVerts;
+		FloatVerts.Reserve(Shape.VertexData.Num());
+		for (const FVector& V : Shape.VertexData)
+		{
+			const FVector Transformed = Shape.TM.TransformPosition(V);
+			Elem.VertexData.Add(Transformed);
+			FloatVerts.Add(Chaos::FConvex::FVec3Type(Transformed));
+		}
+		Elem.UpdateElemBox();
+		Elem.SetConvexMeshObject(
+			Chaos::FConvexPtr(new Chaos::FConvex(FloatVerts, 0.0f)),
+			FKConvexElem::EConvexDataUpdateMethod::UpdateConvexDataOnlyIfMissing);
 	}
 
 	FGeometryAddParams AddParams;
