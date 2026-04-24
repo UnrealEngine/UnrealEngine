@@ -251,7 +251,6 @@ public:
     TITAN_API bool FitToArbitraryTarget(State& state,
        const ArbitraryFitSolveOptions& options,
        const TITAN_NAMESPACE::BodyShapeEditorTarget& solveTarget,
-       av::ConstArrayView<float> jointRotations = {},
        IterationFunc iterationFunc = {}) const;
 
     TITAN_API bool AlignToTargetMesh(State& state,
@@ -271,7 +270,6 @@ public:
         const std::string& pipelineName,
         const ArbitraryFitSolveOptions& options,
         const TITAN_NAMESPACE::BodyShapeEditorTarget& solveTarget,
-        av::ConstArrayView<float> jointRotations = {},
         IterationFunc iterationFunc = {}) const;
 
     //! Calculate measurements on the combined body vertices
