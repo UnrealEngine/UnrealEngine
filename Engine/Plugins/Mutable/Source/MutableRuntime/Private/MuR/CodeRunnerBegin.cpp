@@ -708,6 +708,47 @@ namespace UE::Mutable::Private
 					break;
 				}
 				
+			case EOpType::SK_MORPH:
+				{
+					check(!Item.bEvaluate);
+					switch (Item.Stage)
+					{
+					case 0:
+					{
+						MUTABLE_CPUPROFILER_SCOPE(SK_MORPH);
+        		
+						FOperation::FSkeletalMeshMorphArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshMorphArgs>(Item.At);
+						PushOp(FScheduledOpInline(Args.Base, Item));
+						break;
+					}
+					default:
+						unimplemented();
+					}
+
+					break;
+				}
+
+			case EOpType::SK_MATERIALMODIFY:
+				{
+					check(!Item.bEvaluate);
+					switch (Item.Stage)
+					{
+					case 0:
+					{
+						MUTABLE_CPUPROFILER_SCOPE(SK_MATERIALMODIFY);
+        		
+						FOperation::FSkeletalMeshMaterialModifyArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshMaterialModifyArgs>(Item.At);
+						PushOp(FScheduledOpInline(Args.SkeletalMesh, Item));
+						PushOp(FScheduledOpInline(Args.NewMaterial, Item));
+						break;
+					}
+					default:
+						unimplemented();
+					}
+
+					break;
+				}
+
 			case EOpType::IN_ADDSKELETALMESH:
 				{
 					check(Item.bEvaluate);
