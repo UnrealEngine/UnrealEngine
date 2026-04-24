@@ -3,14 +3,240 @@
 #include "KeyHelperUtils.h"
 #include "IKeyArea.h"
 #include "ISequencer.h"
+#include "ISequencerTrackEditor.h"
+#include "MVVM/Extensions/IOutlinerExtension.h"
+#include "MVVM/Extensions/ITrackExtension.h"
+#include "MVVM/ViewModels/SequenceModel.h"
+#include "MovieSceneSection.h"
 #include "ScopedTransaction.h"
 #include "Sequencer.h"
+#include "SequencerCommonHelpers.h"
 #include "SequencerSelectedKey.h"
+#include "Tracks/MovieScene3DTransformTrack.h"
 
 #define LOCTEXT_NAMESPACE "KeyHelperUtils"
 
 namespace UE::Sequencer::KeyHelperUtils
 {
+
+bool HasKeysAtTime(const TSet<TWeakViewModelPtr<FChannelModel>>& InChannelModels, const FFrameNumber InTime)
+{
+	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : InChannelModels)
+	{
+		const TSharedPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin();
+		if (!ChannelModel.IsValid())
+		{
+			continue;
+		}
+
+		const TSharedPtr<IKeyArea> KeyArea = ChannelModel->GetKeyArea();
+		if (!KeyArea.IsValid())
+		{
+			continue;
+		}
+
+		TArray<FKeyHandle> KeyHandles;
+		KeyArea->GetKeyHandles(KeyHandles);
+		if (KeyHandles.IsEmpty())
+		{
+			continue;
+		}
+
+		TArray<FFrameNumber> KeyTimes;
+		KeyTimes.SetNumUninitialized(KeyHandles.Num());
+		KeyArea->GetKeyTimes(KeyHandles, KeyTimes);
+
+		for (const FFrameNumber KeyTime : KeyTimes)
+		{
+			if (KeyTime == InTime)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+bool DeleteKeysAtTime(ISequencer& InSequencer, const TSet<TWeakViewModelPtr<FChannelModel>>& InChannelModels, const FFrameNumber InTime)
+{
+	bool bChanged = false;
+
+	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : InChannelModels)
+	{
+		const TSharedPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin();
+		if (!ChannelModel.IsValid())
+		{
+			continue;
+		}
+
+		const TSharedPtr<IKeyArea> KeyArea = ChannelModel->GetKeyArea();
+		if (!KeyArea.IsValid())
+		{
+			continue;
+		}
+
+		TArray<FKeyHandle> KeyHandles;
+		KeyArea->GetKeyHandles(KeyHandles);
+		if (KeyHandles.IsEmpty())
+		{
+			continue;
+		}
+
+		TArray<FFrameNumber> KeyTimes;
+		KeyTimes.SetNumUninitialized(KeyHandles.Num());
+		KeyArea->GetKeyTimes(KeyHandles, KeyTimes);
+
+		TArray<FKeyHandle> MatchingKeyHandles;
+		for (int32 KeyIndex = 0; KeyIndex < KeyHandles.Num(); ++KeyIndex)
+		{
+			if (KeyTimes[KeyIndex] == InTime)
+			{
+				MatchingKeyHandles.Add(KeyHandles[KeyIndex]);
+			}
+		}
+
+		if (MatchingKeyHandles.IsEmpty())
+		{
+			continue;
+		}
+
+		if (UMovieSceneSection* Section = ChannelModel->GetSection())
+		{
+			Section->Modify();
+		}
+
+		KeyArea->DeleteKeys(MatchingKeyHandles, InTime);
+		bChanged = true;
+	}
+
+	if (bChanged)
+	{
+		InSequencer.NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+	}
+
+	return bChanged;
+}
+
+bool HasKeyableChannelModels(const TSet<TWeakViewModelPtr<FChannelModel>>& InChannelModels)
+{
+	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : InChannelModels)
+	{
+		const TSharedPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin();
+		if (ChannelModel.IsValid() && ChannelModel->GetKeyArea().IsValid())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool DoesChannelNameMatchTransformMask(const FName InChannelName, const EMovieSceneTransformChannel InChannel)
+{
+	if (InChannel == EMovieSceneTransformChannel::All || InChannel == EMovieSceneTransformChannel::AllTransform)
+	{
+		return true;
+	}
+
+	const FString ChannelName = InChannelName.ToString();
+
+	auto HasAnyFlagsAndMatchesAnySuffix = [InChannel, &ChannelName]
+		(const EMovieSceneTransformChannel InFlags, const TSet<FString>& InSuffixes)
+	{
+		if (!EnumHasAnyFlags(InChannel, InFlags))
+		{
+			return false;
+		}
+
+		for (const FString& Suffix : InSuffixes)
+		{
+			if (ChannelName == Suffix || ChannelName.EndsWith(Suffix))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	};
+
+	return HasAnyFlagsAndMatchesAnySuffix(EMovieSceneTransformChannel::TranslationX, { TEXT("Location.X"), TEXT("Translation.X") })
+		|| HasAnyFlagsAndMatchesAnySuffix(EMovieSceneTransformChannel::TranslationY, { TEXT("Location.Y"), TEXT("Translation.Y") })
+		|| HasAnyFlagsAndMatchesAnySuffix(EMovieSceneTransformChannel::TranslationZ, { TEXT("Location.Z"), TEXT("Translation.Z") })
+		|| HasAnyFlagsAndMatchesAnySuffix(EMovieSceneTransformChannel::RotationX, { TEXT("Rotation.X"), TEXT("Rotation.Roll") })
+		|| HasAnyFlagsAndMatchesAnySuffix(EMovieSceneTransformChannel::RotationY, { TEXT("Rotation.Y"), TEXT("Rotation.Pitch") })
+		|| HasAnyFlagsAndMatchesAnySuffix(EMovieSceneTransformChannel::RotationZ, { TEXT("Rotation.Z"), TEXT("Rotation.Yaw") })
+		|| HasAnyFlagsAndMatchesAnySuffix(EMovieSceneTransformChannel::ScaleX, { TEXT("Scale.X") })
+		|| HasAnyFlagsAndMatchesAnySuffix(EMovieSceneTransformChannel::ScaleY, { TEXT("Scale.Y") })
+		|| HasAnyFlagsAndMatchesAnySuffix(EMovieSceneTransformChannel::ScaleZ, { TEXT("Scale.Z") })
+		|| HasAnyFlagsAndMatchesAnySuffix(EMovieSceneTransformChannel::Weight, { TEXT("Weight") });
+}
+
+TSet<TWeakViewModelPtr<FChannelModel>> GetTransformChannelModels(const TSet<TWeakViewModelPtr<FChannelModel>>& InChannelModels
+	, const EMovieSceneTransformChannel InChannel)
+{
+	TSet<TWeakViewModelPtr<FChannelModel>> OutChannelModels;
+
+	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : InChannelModels)
+	{
+		const TSharedPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin();
+		if (!ChannelModel.IsValid())
+		{
+			continue;
+		}
+
+		const TViewModelPtr<ITrackExtension> TrackModel = ChannelModel->FindAncestorOfType<ITrackExtension>(/*bIncludeThis=*/true);
+		if (!TrackModel.IsValid())
+		{
+			continue;
+		}
+
+		const TSharedPtr<ISequencerTrackEditor> TrackEditor = TrackModel->GetTrackEditor();
+		if (TrackEditor.IsValid()
+			&& TrackEditor->HasTransformKeyBindings()
+			&& ChannelModel->GetKeyArea().IsValid()
+			&& DoesChannelNameMatchTransformMask(ChannelModel->GetChannelName(), InChannel))
+		{
+			OutChannelModels.Add(WeakChannelModel);
+		}
+	}
+
+	return OutChannelModels;
+}
+
+TSet<TWeakViewModelPtr<FChannelModel>> GetKeyableChannelModels(const TSet<TWeakViewModelPtr<IOutlinerExtension>>& InNodes)
+{
+	TSet<TWeakViewModelPtr<FChannelModel>> OutChannelModels;
+
+	for (const TWeakViewModelPtr<IOutlinerExtension>& WeakNode : InNodes)
+	{
+		const TViewModelPtr<IOutlinerExtension> Node = WeakNode.Pin();
+		if (!Node.IsValid())
+		{
+			continue;
+		}
+
+		TSet<TSharedPtr<FChannelModel>> Channels;
+		SequencerHelpers::GetAllChannels(Node.AsModel(), Channels);
+
+		for (const TSharedPtr<FChannelModel>& Channel : Channels)
+		{
+			if (!Channel.IsValid() || !Channel->GetKeyArea().IsValid())
+			{
+				continue;
+			}
+
+			const TViewModelPtr<IOutlinerExtension> LinkedOutlinerItem = Channel->GetLinkedOutlinerItem();
+			if (LinkedOutlinerItem.IsValid() && LinkedOutlinerItem->IsFilteredOut())
+			{
+				continue;
+			}
+
+			OutChannelModels.Add(Channel);
+		}
+	}
+
+	return OutChannelModels;
+}
 
 void CollectKeysRelativeToTime(const TSet<TWeakViewModelPtr<FChannelModel>>& InWeakChannelModels
 	, const TRange<FFrameNumber>& InRange, TSet<FSequencerSelectedKey>& OutSelectedKeys)

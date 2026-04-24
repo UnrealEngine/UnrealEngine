@@ -10,10 +10,15 @@
 #include "Framework/Docking/TabManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "IKeyArea.h"
+#include "Misc/KeyHelperUtils.h"
+#include "MovieSceneToolHelpers.h"
+#include "MVVM/Extensions/IObjectBindingExtension.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
+#include "ScopedTransaction.h"
 #include "Sequencer.h"
+#include "SequencerCommands.h"
 #include "SequencerSelectedKey.h"
 #include "SequencerSettings.h"
 #include "ToolableTimeline/Menus/ToolableTimelineMenu.h"
@@ -27,6 +32,38 @@
 
 namespace UE::Sequencer::ToolableTimeline
 {
+
+bool IsValidFilteredInNode(const TViewModelPtr<IOutlinerExtension>& InNode)
+{
+	return InNode.IsValid() && !InNode->IsFilteredOut();
+}
+
+void GatherPinnedKeyTargetNodes(const TViewModelPtr<FViewModel>& InViewModel
+	, TSet<TWeakViewModelPtr<IOutlinerExtension>>& OutNodes)
+{
+	if (!InViewModel.IsValid())
+	{
+		return;
+	}
+
+	const TViewModelPtr<IOutlinerExtension> OutlinerItem = InViewModel.ImplicitCast();
+	if (OutlinerItem.IsValid() && OutlinerItem->IsFilteredOut())
+	{
+		return;
+	}
+
+	const IPinnableExtension* const PinnableExtension = InViewModel->CastThis<IPinnableExtension>();
+	if (PinnableExtension && PinnableExtension->IsPinned())
+	{
+		OutNodes.Add(OutlinerItem);
+		return;
+	}
+
+	for (FViewModelListIterator ChildIt = InViewModel->GetChildren(EViewModelListType::Outliner); ChildIt; ++ChildIt)
+	{
+		GatherPinnedKeyTargetNodes(*ChildIt, OutNodes);
+	}
+}
 
 const FName FToolableTimeline::SequencerTabId = TEXT("Sequencer");
 
@@ -108,6 +145,7 @@ void FToolableTimeline::Shutdown()
 void FToolableTimeline::BindCommands()
 {
 	const FToolableTimelineCommands& TimelineEditorCommands = FToolableTimelineCommands::Get();
+	const FSequencerCommands& SequencerCommands = FSequencerCommands::Get();
 	const FCurveEditorCommands& CurveEditorCommands = FCurveEditorCommands::Get();
 	const FGenericCommands& GenericCommands = FGenericCommands::Get();
 
@@ -142,6 +180,35 @@ void FToolableTimeline::BindCommands()
 	CommandList->MapAction(GenericCommands.SelectAll
 		, FExecuteAction::CreateSP(this, &FToolableTimeline::SelectAllKeys));
 
+	CommandList->MapAction(SequencerCommands.AddTransformKey
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::SetTransformKey, EMovieSceneTransformChannel::All)
+		, FCanExecuteAction::CreateSP(this, &FToolableTimeline::CanSetTransformKey, EMovieSceneTransformChannel::All));
+	CommandList->MapAction(SequencerCommands.AddTranslationKey
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::SetTransformKey, EMovieSceneTransformChannel::Translation)
+		, FCanExecuteAction::CreateSP(this, &FToolableTimeline::CanSetTransformKey, EMovieSceneTransformChannel::Translation));
+	CommandList->MapAction(SequencerCommands.AddRotationKey
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::SetTransformKey, EMovieSceneTransformChannel::Rotation)
+		, FCanExecuteAction::CreateSP(this, &FToolableTimeline::CanSetTransformKey, EMovieSceneTransformChannel::Rotation));
+	CommandList->MapAction(SequencerCommands.AddScaleKey
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::SetTransformKey, EMovieSceneTransformChannel::Scale)
+		, FCanExecuteAction::CreateSP(this, &FToolableTimeline::CanSetTransformKey, EMovieSceneTransformChannel::Scale));
+	CommandList->MapAction(SequencerCommands.DeleteTransformKey
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::DeleteTransformKey, EMovieSceneTransformChannel::All)
+		, FCanExecuteAction::CreateSP(this, &FToolableTimeline::CanDeleteTransformKey, EMovieSceneTransformChannel::All));
+	CommandList->MapAction(SequencerCommands.DeleteTranslationKey
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::DeleteTransformKey, EMovieSceneTransformChannel::Translation)
+		, FCanExecuteAction::CreateSP(this, &FToolableTimeline::CanDeleteTransformKey, EMovieSceneTransformChannel::Translation));
+	CommandList->MapAction(SequencerCommands.DeleteRotationKey
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::DeleteTransformKey, EMovieSceneTransformChannel::Rotation)
+		, FCanExecuteAction::CreateSP(this, &FToolableTimeline::CanDeleteTransformKey, EMovieSceneTransformChannel::Rotation));
+	CommandList->MapAction(SequencerCommands.DeleteScaleKey
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::DeleteTransformKey, EMovieSceneTransformChannel::Scale)
+		, FCanExecuteAction::CreateSP(this, &FToolableTimeline::CanDeleteTransformKey, EMovieSceneTransformChannel::Scale));
+
+	CommandList->MapAction(SequencerCommands.SetKey
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::SetKey)
+		, FCanExecuteAction::CreateSP(this, &FToolableTimeline::CanSetKey));
+
 	CommandList->MapAction(TimelineEditorCommands.SetKeyDisplay_SelectedAndPinned
 		, FExecuteAction::CreateSP(this, &FToolableTimeline::SetKeyDisplay, ETimelineKeyDisplay::SelectedAndPinned)
 		, FCanExecuteAction()
@@ -174,6 +241,7 @@ void FToolableTimeline::BindCommands()
 void FToolableTimeline::UnbindCommands()
 {
 	const FToolableTimelineCommands& TimelineEditorCommands = FToolableTimelineCommands::Get();
+	const FSequencerCommands& SequencerCommands = FSequencerCommands::Get();
 	const FCurveEditorCommands& CurveEditorCommands = FCurveEditorCommands::Get();
 	const FGenericCommands& GenericCommands = FGenericCommands::Get();
 
@@ -186,6 +254,16 @@ void FToolableTimeline::UnbindCommands()
 	CommandList->UnmapAction(GenericCommands.Paste);
 	CommandList->UnmapAction(GenericCommands.Delete);
 	CommandList->UnmapAction(GenericCommands.SelectAll);
+
+	CommandList->UnmapAction(SequencerCommands.AddTransformKey);
+	CommandList->UnmapAction(SequencerCommands.AddTranslationKey);
+	CommandList->UnmapAction(SequencerCommands.AddRotationKey);
+	CommandList->UnmapAction(SequencerCommands.AddScaleKey);
+	CommandList->UnmapAction(SequencerCommands.DeleteTransformKey);
+	CommandList->UnmapAction(SequencerCommands.DeleteTranslationKey);
+	CommandList->UnmapAction(SequencerCommands.DeleteRotationKey);
+	CommandList->UnmapAction(SequencerCommands.DeleteScaleKey);
+	CommandList->UnmapAction(SequencerCommands.SetKey);
 
 	CommandList->UnmapAction(TimelineEditorCommands.SetKeyDisplay_SelectedAndPinned);
 	CommandList->UnmapAction(TimelineEditorCommands.SetKeyDisplay_Selected);
@@ -691,6 +769,46 @@ void FToolableTimeline::SelectAllKeys()
 	}
 }
 
+void FToolableTimeline::ExecuteSetKeyCommand()
+{
+	SetKey();
+}
+
+bool FToolableTimeline::CanExecuteSetKeyCommand() const
+{
+	return CanSetKey();
+}
+
+void FToolableTimeline::ExecuteTransformKeyCommand()
+{
+	SetTransformKey(EMovieSceneTransformChannel::All);
+}
+
+void FToolableTimeline::ExecuteTransformKeyCommand(const EMovieSceneTransformChannel InChannel)
+{
+	SetTransformKey(InChannel);
+}
+
+bool FToolableTimeline::CanExecuteTransformKeyCommand() const
+{
+	return CanSetTransformKey(EMovieSceneTransformChannel::All);
+}
+
+bool FToolableTimeline::CanExecuteTransformKeyCommand(const EMovieSceneTransformChannel InChannel) const
+{
+	return CanSetTransformKey(InChannel);
+}
+
+void FToolableTimeline::ExecuteDeleteTransformKeyCommand(const EMovieSceneTransformChannel InChannel)
+{
+	DeleteTransformKey(InChannel);
+}
+
+bool FToolableTimeline::CanExecuteDeleteTransformKeyCommand(const EMovieSceneTransformChannel InChannel) const
+{
+	return CanDeleteTransformKey(InChannel);
+}
+
 bool FToolableTimeline::ExecuteCurveEditorAction(const TSharedPtr<const FUICommandInfo>& InCommand)
 {
 	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
@@ -726,6 +844,214 @@ bool FToolableTimeline::HasToolRangeKeys() const
 {
 	const TSharedPtr<FToolableTimelineBaseTool> ActiveTool = TimeSliderController->GetActiveTool();
 	return ActiveTool.IsValid() && !ActiveTool->GetToolRangeKeys().IsEmpty();
+}
+
+TSet<TWeakViewModelPtr<IOutlinerExtension>> FToolableTimeline::GetKeyTargetNodes(const ISequencer& InSequencer
+	, const ETimelineKeyDisplay InKeyDisplay) const
+{
+	TSet<TWeakViewModelPtr<IOutlinerExtension>> OutNodes;
+
+	const TSharedPtr<FSequencerEditorViewModel> ViewModel = InSequencer.GetViewModel();
+	if (!ViewModel.IsValid())
+	{
+		return OutNodes;
+	}
+
+	switch (InKeyDisplay)
+	{
+	default:
+	case ETimelineKeyDisplay::SelectedAndPinned:
+		{
+			const TSharedPtr<FSequencerSelection> Selection = ViewModel->GetSelection();
+			if (Selection.IsValid())
+			{
+				for (const TWeakViewModelPtr<IOutlinerExtension>& WeakNode : Selection->Outliner.GetSelected())
+				{
+					const TViewModelPtr<IOutlinerExtension> Node = WeakNode.Pin();
+					if (IsValidFilteredInNode(Node))
+					{
+						OutNodes.Add(Node);
+					}
+				}
+			}
+
+			const TViewModelPtr<FSequenceModel> RootSequenceModel = ViewModel->GetRootSequenceModel();
+			GatherPinnedKeyTargetNodes(RootSequenceModel, OutNodes);
+		}
+		break;
+
+	case ETimelineKeyDisplay::Selected:
+		{
+			const TSharedPtr<FSequencerSelection> Selection = ViewModel->GetSelection();
+			if (Selection.IsValid())
+			{
+				for (const TWeakViewModelPtr<IOutlinerExtension>& WeakNode : Selection->Outliner.GetSelected())
+				{
+					const TViewModelPtr<IOutlinerExtension> Node = WeakNode.Pin();
+					if (IsValidFilteredInNode(Node))
+					{
+						OutNodes.Add(Node);
+					}
+				}
+			}
+		}
+		break;
+
+	case ETimelineKeyDisplay::All:
+		{
+			const TViewModelPtr<FSequenceModel> RootSequenceModel = ViewModel->GetRootSequenceModel();
+			if (RootSequenceModel.IsValid())
+			{
+				for (FViewModelListIterator ChildIt = RootSequenceModel->GetChildren(EViewModelListType::Outliner); ChildIt; ++ChildIt)
+				{
+					const TViewModelPtr<IOutlinerExtension> Node = ChildIt->CastThisShared<IOutlinerExtension>();
+					if (IsValidFilteredInNode(Node))
+					{
+						OutNodes.Add(Node);
+					}
+				}
+			}
+		}
+		break;
+	}
+
+	return OutNodes;
+}
+
+void FToolableTimeline::SetKey()
+{
+	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	const TSet<TWeakViewModelPtr<FChannelModel>> ChannelModels = GetChannelModels();
+	if (ChannelModels.IsEmpty())
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetKey_Transaction", "Set Key"));
+
+	const FFrameNumber KeyTime = Sequencer->GetLocalTime().Time.FrameNumber;
+	FAddKeyOperation::FromChannelModels(ChannelModels).Commit(KeyTime, *Sequencer);
+}
+
+bool FToolableTimeline::CanSetKey() const
+{
+	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
+	{
+		return false;
+	}
+
+	return KeyHelperUtils::HasKeyableChannelModels(GetChannelModels());
+}
+
+void FToolableTimeline::SetTransformKey(const EMovieSceneTransformChannel InChannel)
+{
+	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	const TSet<TWeakViewModelPtr<FChannelModel>> ChannelModels = GetChannelModels();
+	const TSet<TWeakViewModelPtr<FChannelModel>> TransformChannelModels = KeyHelperUtils::GetTransformChannelModels(ChannelModels, InChannel);
+
+	const FScopedTransaction Transaction(LOCTEXT("SetTransformKey_Transaction", "Set Transform Key"));
+
+	if (!TransformChannelModels.IsEmpty())
+	{
+		const FFrameNumber KeyTime = Sequencer->GetLocalTime().Time.FrameNumber;
+		FAddKeyOperation::FromChannelModels(TransformChannelModels).Commit(KeyTime, *Sequencer);
+
+		return;
+	}
+
+	const TSet<TWeakViewModelPtr<IOutlinerExtension>> TargetNodes = GetKeyTargetNodes(*Sequencer, GetKeyDisplay());
+
+	for (const TWeakViewModelPtr<IOutlinerExtension>& WeakNode : TargetNodes)
+	{
+		const TViewModelPtr<IOutlinerExtension> Node = WeakNode.Pin();
+		if (!Node.IsValid())
+		{
+			continue;
+		}
+
+		const TViewModelPtr<IObjectBindingExtension> ObjectBinding = Node.AsModel()->FindAncestorOfType<IObjectBindingExtension>(true);
+		if (!ObjectBinding.IsValid())
+		{
+			continue;
+		}
+
+		for (const TWeakObjectPtr<> WeakObject : Sequencer->FindObjectsInCurrentSequence(ObjectBinding->GetObjectGuid()))
+		{
+			if (UObject* const Object = WeakObject.Get())
+			{
+				MovieSceneToolHelpers::AddTransformKeysForObject(Object, InChannel);
+			}
+		}
+	}
+}
+
+bool FToolableTimeline::CanSetTransformKey(const EMovieSceneTransformChannel InChannel) const
+{
+	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
+	{
+		return false;
+	}
+
+	const TSet<TWeakViewModelPtr<FChannelModel>> TransformChannelModels = KeyHelperUtils::GetTransformChannelModels(GetChannelModels(), InChannel);
+	if (KeyHelperUtils::HasKeyableChannelModels(TransformChannelModels))
+	{
+		return true;
+	}
+
+	return !GetKeyTargetNodes(*Sequencer, GetKeyDisplay()).IsEmpty();
+}
+
+void FToolableTimeline::DeleteTransformKey(const EMovieSceneTransformChannel InChannel)
+{
+	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	const TSet<TWeakViewModelPtr<FChannelModel>> TransformChannelModels = KeyHelperUtils::GetTransformChannelModels(GetChannelModels(), InChannel);
+	if (TransformChannelModels.IsEmpty())
+	{
+		return;
+	}
+
+	const FFrameNumber KeyTime = Sequencer->GetLocalTime().Time.FrameNumber;
+	if (!KeyHelperUtils::HasKeysAtTime(TransformChannelModels, KeyTime))
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("DeleteTransformKey_Transaction", "Delete Transform Key"));
+	KeyHelperUtils::DeleteKeysAtTime(*Sequencer, TransformChannelModels, KeyTime);
+}
+
+bool FToolableTimeline::CanDeleteTransformKey(const EMovieSceneTransformChannel InChannel) const
+{
+	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
+	{
+		return false;
+	}
+
+	const TSet<TWeakViewModelPtr<FChannelModel>> TransformChannelModels = KeyHelperUtils::GetTransformChannelModels(GetChannelModels(), InChannel);
+	if (TransformChannelModels.IsEmpty())
+	{
+		return false;
+	}
+
+	return KeyHelperUtils::HasKeysAtTime(TransformChannelModels, Sequencer->GetLocalTime().Time.FrameNumber);
 }
 
 void FToolableTimeline::FlattenTangents()

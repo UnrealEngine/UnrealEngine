@@ -82,6 +82,42 @@ FAddKeyOperation FAddKeyOperation::FromKeyAreas(ISequencerTrackEditor* TrackEdit
 	return Operation;
 }
 
+FAddKeyOperation FAddKeyOperation::FromChannelModels(const TSet<TWeakViewModelPtr<FChannelModel>>& InChannelModels)
+{
+	FAddKeyOperation Operation;
+
+	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : InChannelModels)
+	{
+		const TSharedPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin();
+		if (!ChannelModel.IsValid())
+		{
+			continue;
+		}
+
+		const TSharedPtr<IKeyArea> KeyArea = ChannelModel->GetKeyArea();
+		if (!KeyArea.IsValid())
+		{
+			continue;
+		}
+
+		const TViewModelPtr<ITrackExtension> TrackModel = ChannelModel->FindAncestorOfType<ITrackExtension>(/*bIncludeThis=*/true);
+		if (!TrackModel.IsValid())
+		{
+			continue;
+		}
+
+		const TSharedPtr<ISequencerTrackEditor> TrackEditor = TrackModel->GetTrackEditor();
+		if (!TrackEditor.IsValid())
+		{
+			continue;
+		}
+
+		Operation.ProcessKeyArea(TrackEditor.Get(), KeyArea);
+	}
+
+	return Operation;
+}
+
 void FAddKeyOperation::AddPreFilteredNodes(TArrayView<const TWeakPtr<FViewModel>> FilteredNodes)
 {
 	TSharedPtr<FSequenceModel> SequenceModel;
