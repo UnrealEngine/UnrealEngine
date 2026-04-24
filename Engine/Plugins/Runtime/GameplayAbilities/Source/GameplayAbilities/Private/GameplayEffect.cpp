@@ -4310,8 +4310,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	else
 	{
 		FActiveGameplayEffectHandle NewHandle = FActiveGameplayEffectHandle::GenerateNewHandle(Owner);
-		FActiveGameplayEffect* PreviousPendingEffect = nullptr;
-		bool bQueuedEffect = false;
 
 		if (GameplayEffects_Internal.GetSlack() <= 0)
 		{
@@ -4325,7 +4323,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			 */
 
 			check(PendingGameplayEffectNext);
-			PreviousPendingEffect = *PendingGameplayEffectNext;
 			const FActiveGameplayEffect* PreviousPendingNext = (*PendingGameplayEffectNext) ? (*PendingGameplayEffectNext)->PendingNext : nullptr;
 
 			if (*PendingGameplayEffectNext == nullptr)
@@ -4348,7 +4345,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			// The next pending GameplayEffect goes to where our PendingNext points
 			PendingGameplayEffectNext = &AppliedActiveGE->PendingNext;
-			bQueuedEffect = true;
 		}
 		else
 		{
@@ -4364,10 +4360,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (!HandleActiveGameplayEffectStackOverflow(*AppliedActiveGE, SpecCopy, Spec, InPredictionKey))
 		{
 			UE_VLOG_UELOG(Owner, LogGameplayEffects, Log, TEXT("Application of %s denied (StackLimit)"), *Spec.ToSimpleString());
-			if (bQueuedEffect)
-			{
-				*PendingGameplayEffectNext = PreviousPendingEffect;
-			}
+			
 			return nullptr;
 		}
 		
