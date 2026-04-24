@@ -281,6 +281,16 @@ export function LineGraph<T extends PerformanceTrendContext>({ series, xAccessor
 
         ({ minYAxisValue, maxYAxisValue, maxXAxisValue, minXAxisValue } = summarizeSeriesData(summarizedSeries, minYAxisValue, maxYAxisValue, maxXAxisValue, minXAxisValue));
 
+        // Include reference line values in Y-axis extent calculations
+        for (const refLine of referenceLines) {
+            if (refLine.value > maxYAxisValue) {
+                maxYAxisValue = refLine.value;
+            }
+            if (refLine.value < minYAxisValue) {
+                minYAxisValue = refLine.value;
+            }
+        }
+
         let colorLabels: string[] = series.map((x) => x.color ?? null).filter((value, idx) => value !== null);
 
         // #region -- Graph Dimensions & Measures --
