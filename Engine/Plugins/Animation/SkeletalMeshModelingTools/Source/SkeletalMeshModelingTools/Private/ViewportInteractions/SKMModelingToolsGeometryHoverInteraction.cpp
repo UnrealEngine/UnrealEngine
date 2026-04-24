@@ -8,6 +8,8 @@
 
 USkeletalMeshModelingToolsGeometryHoverInteraction::USkeletalMeshModelingToolsGeometryHoverInteraction()
 {
+	InteractionName = TEXT("Skeletal Mesh Modeling Tools Geometry Hover Interaction");
+	
 	HoverBehavior = NewObject<UMouseHoverBehavior>();
 	HoverBehavior->Initialize(this);
 	
