@@ -349,7 +349,7 @@ public:
 
 	void SaveMeta(FBindId Id, const UStruct* Struct)
 	{
-		FBuiltStruct* Built = SaveStruct(Struct, Id, FlatCtx);
+		FBuiltStruct* Built = SaveStruct(Struct, Id, DeltaCtx);
 		ObjectMap.Add(SavedObjects.Num());
 		SavedObjects.Emplace(Id, Built, Struct);
 	}
