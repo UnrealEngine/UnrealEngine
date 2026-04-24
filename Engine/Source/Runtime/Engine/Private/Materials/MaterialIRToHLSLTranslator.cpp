@@ -1115,7 +1115,7 @@ struct FEntryPointCodeGen
 					// HLSL 2021 (DXC) rejects && / || if EITHER operand is non-scalar. Vector operands fall through
 					// to the call-form branch below, which emits and(a, b) / or(a, b). Matches the legacy
 					// translator's hand-authored and(a, b) calls in HLSLMaterialDerivativeAutogen.cpp.
-					bOperatorIsInfix = Operator->AArg->Type.IsScalar() && Operator->BArg->Type.IsScalar();
+					bOperatorIsInfix = Operator->AArg->Type.IsScalar() && Operator->BArg && Operator->BArg->Type.IsScalar();
 					break;
 
 				case MIR::BO_GreaterThan:
