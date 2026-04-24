@@ -325,7 +325,7 @@ class FCustomBindingsBottom final : public FCustomBindings
 	mutable TArray<FInnerStruct>				AllInners;
 	PLAINPROPS_API virtual FCustomBindingHandle	Find(FBindId Id) const override;	
 public:
-	explicit FCustomBindingsBottom(FDebugIds Dbg) : FCustomBindings(/* unconstructed */  AllInners, Dbg) {}
+	explicit FCustomBindingsBottom(FDebugIds Dbg) : FCustomBindings(/* unconstructed */  AllInners, Dbg) {} //-V1050
 };
 
 class FCustomBindingsOverlay final : public FCustomBindings
