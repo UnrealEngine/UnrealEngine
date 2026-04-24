@@ -291,6 +291,18 @@ FPropertyBagPropertyDesc PCGPropertyHelpers::CreatePropertyBagDescWithMetadataTy
 			case EPCGMetadataTypes::Struct:
 				// Nothing to do, already set up
 				break;
+			case EPCGMetadataTypes::Object:
+				OutType = EPropertyBagPropertyType::Object;
+				break;
+			case EPCGMetadataTypes::SoftObject:
+				OutType = EPropertyBagPropertyType::SoftObject;
+				break;
+			case EPCGMetadataTypes::Class:
+				OutType = EPropertyBagPropertyType::Class;
+				break;
+			case EPCGMetadataTypes::SoftClass:
+				OutType = EPropertyBagPropertyType::SoftClass;
+				break;
 			case EPCGMetadataTypes::Enum:
 				OutType = EPropertyBagPropertyType::Enum;
 				break;
