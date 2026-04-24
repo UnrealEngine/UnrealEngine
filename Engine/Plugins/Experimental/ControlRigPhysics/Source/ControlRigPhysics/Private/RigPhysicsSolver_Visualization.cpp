@@ -16,8 +16,10 @@
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/PBDJointConstraints.h"
 #include "Chaos/ImplicitObject.h"
+#include "Chaos/ImplicitObjectScaled.h"
 #include "Chaos/ShapeInstance.h"
 #include "Chaos/Capsule.h"
+#include "Chaos/Convex.h"
 #include "Chaos/PBDJointConstraintUtilities.h"
 
 #include "Engine/Engine.h"
@@ -127,6 +129,47 @@ static void DrawShapes(
 			Capsule->GetRadiusf(), Capsule->GetHeightf(),
 			GetColor(bIsKinematic, bCollides),
 			VisualizationSettings.LineThickness);
+		break;
+	}
+	case ImplicitObjectType::Convex:
+	{
+		// Convex shapes arrive wrapped in TImplicitObjectInstanced<FConvex> (Instanced or Scaled) by
+		// ChaosInterface::CreateGeometry, so go through the wrapper to reach the hull.
+		const FConvex* Convex = nullptr;
+		if (IsInstanced(PackedType))
+		{
+			if (const auto* Wrapped = ImplicitObject->GetObject<TImplicitObjectInstanced<FConvex>>())
+			{
+				Convex = Wrapped->GetInstancedObject();
+			}
+		}
+		else if (IsScaled(PackedType))
+		{
+			if (const auto* Wrapped = ImplicitObject->GetObject<TImplicitObjectScaled<FConvex>>())
+			{
+				Convex = Wrapped->GetUnscaledObject();
+			}
+		}
+		else
+		{
+			Convex = ImplicitObject->GetObject<FConvex>();
+		}
+
+		if (Convex)
+		{
+			const int32 NumEdges = Convex->NumEdges();
+			TArray<FVector> Endpoints;
+			Endpoints.Reserve(NumEdges * 2);
+			for (int32 EdgeIndex = 0; EdgeIndex < NumEdges; ++EdgeIndex)
+			{
+				Endpoints.Add(FVector(Convex->GetVertex(Convex->GetEdgeVertex(EdgeIndex, 0))));
+				Endpoints.Add(FVector(Convex->GetVertex(Convex->GetEdgeVertex(EdgeIndex, 1))));
+			}
+			DI.DrawLines(
+				ShapeTransform, Endpoints,
+				GetColor(bIsKinematic, bCollides),
+				VisualizationSettings.LineThickness);
+		}
 		break;
 	}
 	default:
