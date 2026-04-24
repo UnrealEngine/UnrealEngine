@@ -332,6 +332,15 @@ SMorphTargetManager::~SMorphTargetManager()
 	}
 }
 
+FReply SMorphTargetManager::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (CommandList->ProcessCommandBindings(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
+}
+
 void SMorphTargetManager::BindCommands()
 {
 	const FSkeletalMeshModelingToolsCommands& Commands = FSkeletalMeshModelingToolsCommands::Get();
