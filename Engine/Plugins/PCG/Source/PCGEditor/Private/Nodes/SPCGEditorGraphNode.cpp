@@ -201,9 +201,11 @@ TSharedPtr<SGraphPin> SPCGEditorGraphNode::CreatePinWidget(UEdGraphPin* InPin) c
 					return SNew(SPCGEditorGraphPinQuaternion, InPin, MoveTemp(OnModify));
 				case EPCGMetadataTypes::Transform:
 					return SNew(SPCGEditorGraphPinTransform, InPin, MoveTemp(OnModify));
-				case EPCGMetadataTypes::SoftObjectPath:
+				case EPCGMetadataTypes::SoftObjectPath: // fall-through
+				case EPCGMetadataTypes::SoftObject:
 					return SNew(SPCGEditorGraphPinSoftObjectPath, InPin, MoveTemp(OnModify));
-				case EPCGMetadataTypes::SoftClassPath:
+				case EPCGMetadataTypes::SoftClassPath: // fall-through
+				case EPCGMetadataTypes::SoftClass:
 					return SNew(SPCGEditorGraphPinSoftClassPath, InPin, MoveTemp(OnModify));
 				default:
 					break;
