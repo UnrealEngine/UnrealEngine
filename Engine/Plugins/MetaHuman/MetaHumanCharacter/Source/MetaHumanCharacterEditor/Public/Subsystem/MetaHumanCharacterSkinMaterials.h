@@ -110,19 +110,19 @@ struct FMetaHumanCharacterSkinMaterials
 	 */
 	UE_API static FName GetBodyTextureParameterName(EBodyTextureType InTextureType, bool bInWithVTSupport = false);
 
-	static const FName EyeLeftSlotName;
-	static const FName EyeRightSlotName;
-	static const FName SalivaSlotName;
-	static const FName EyeShellSlotName;
-	static const FName EyeEdgeSlotName;
-	static const FName TeethSlotName;
-	static const FName EyelashesSlotName;
-	static const FName EyelashesHiLodSlotName;
-	static const FName BodySlotName;
+	UE_API static const FName EyeLeftSlotName;
+	UE_API static const FName EyeRightSlotName;
+	UE_API static const FName SalivaSlotName;
+	UE_API static const FName EyeShellSlotName;
+	UE_API static const FName EyeEdgeSlotName;
+	UE_API static const FName TeethSlotName;
+	UE_API static const FName EyelashesSlotName;
+	UE_API static const FName EyelashesHiLodSlotName;
+	UE_API static const FName BodySlotName;
 	UE_API static const FName UseCavityParamName;
 	UE_API static const FName UseAnimatedMapsParamName;
-	static const FName UseTextureOverrideParamName;
-	static const FName RoughnessUIMultiplyParamName;
+	UE_API static const FName UseTextureOverrideParamName;
+	UE_API static const FName RoughnessUIMultiplyParamName;
 
 	static void ForEachFaceMaterialSlot(const FMetaHumanCharacterFaceMaterialSet& InMaterialSet, TFunction<void(FName, const class UMaterialInterface*)> InCallback);
 

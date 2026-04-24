@@ -35,8 +35,12 @@ enum class EMetaHumanRuntimeMaterialParameterType
 UENUM()
 enum class EMetaHumanRuntimeMaterialParameterSlotTarget
 {
+	/** Apply to the material slots whose names are listed in SlotNames. */
 	SlotNames,
+	/** Apply to the material slots whose indices are listed in SlotIndices. */
 	SlotIndices,
+	/** Apply to every material slot managed by the pipeline. Slot names and indices are ignored. */
+	AllSlots,
 };
 
 /**

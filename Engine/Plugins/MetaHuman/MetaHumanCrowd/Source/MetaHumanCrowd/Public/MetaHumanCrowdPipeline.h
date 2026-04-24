@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MetaHumanCollectionPipeline.h"
+#include "MetaHumanCrowdTypes.h"
 
 #include "Item/MetaHumanCrowdCharacterPipeline.h"
 #include "Item/MetaHumanCrowdGroomPipeline.h"
@@ -20,7 +21,10 @@ struct FMetaHumanCrowdCollectionHeadBuildOutput
 
 public:
 	UPROPERTY()
-	TObjectPtr<USkeletalMesh> FaceMesh;
+	TObjectPtr<USkeletalMesh> ActorFaceMesh;
+
+	UPROPERTY()
+	TObjectPtr<USkeletalMesh> InstancedFaceMesh;
 
 	UPROPERTY()
 	TObjectPtr<UAnimSequenceTransformProviderData> BakedAnimRootProvider;
@@ -38,8 +42,51 @@ public:
 	bool bBodyGeometryMergedOntoClothing = false;
 };
 
+/** Collection-level build output for a body item. */
+USTRUCT()
+struct FMetaHumanCrowdCollectionBodyBuildOutput
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	TObjectPtr<USkeletalMesh> ActorBodyMesh;
+
+	/** nullptr when body geometry has been merged onto clothing meshes. */
+	UPROPERTY()
+	TObjectPtr<USkeletalMesh> InstancedBodyMesh;
+};
+
+/** Collection-level build output for an outfit item. */
+USTRUCT()
+struct FMetaHumanCrowdCollectionOutfitBuildOutput
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	TMap<FMetaHumanPaletteItemKey, TObjectPtr<USkeletalMesh>> BodyToActorOutfitMeshMap;
+
+	UPROPERTY()
+	TMap<FMetaHumanPaletteItemKey, TObjectPtr<USkeletalMesh>> BodyToInstancedOutfitMeshMap;
+};
+
+/** Collection-level build output for a groom item. */
+USTRUCT()
+struct FMetaHumanCrowdCollectionGroomBuildOutput
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	TMap<FMetaHumanPaletteItemKey, TObjectPtr<USkeletalMesh>> ItemToActorGroomMeshMap;
+
+	UPROPERTY()
+	TMap<FMetaHumanPaletteItemKey, TObjectPtr<USkeletalMesh>> ItemToInstancedGroomMeshMap;
+};
+
 USTRUCT(BlueprintType)
-struct FMetaHumanCrowdClothingAssemblyOutput
+struct FMetaHumanCrowdActorClothingAssemblyOutput
 {
 	GENERATED_BODY()
 
@@ -47,8 +94,51 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	TObjectPtr<class USkeletalMesh> OutfitMesh;
 
+	/** MID overrides, keyed by material slot name. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;
+};
+
+USTRUCT(BlueprintType)
+struct FMetaHumanCrowdInstancedClothingAssemblyOutput
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<class USkeletalMesh> OutfitMesh;
+
+	/** Per-slot ISKM material and custom data. Keyed by material slot name. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TMap<FName, FMetaHumanCrowdInstancedMeshMaterialData> InstancedMaterialData;
+};
+
+USTRUCT(BlueprintType)
+struct FMetaHumanCrowdActorGroomAssemblyOutput
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<USkeletalMesh> CardsMesh;
+
+	/** MID overrides, keyed by material slot name. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;
+};
+
+USTRUCT(BlueprintType)
+struct FMetaHumanCrowdInstancedGroomAssemblyOutput
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<USkeletalMesh> CardsMesh;
+
+	/** Per-slot ISKM material and custom data. Keyed by material slot name. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TMap<FName, FMetaHumanCrowdInstancedMeshMaterialData> InstancedMaterialData;
 };
 
 USTRUCT(BlueprintType)
@@ -57,22 +147,39 @@ struct FMetaHumanCrowdAssemblyOutput
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TObjectPtr<class USkeletalMesh> FaceMesh;
+	// -- Actor --
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TObjectPtr<class USkeletalMesh> BodyMesh;
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Actor")
+	TObjectPtr<class USkeletalMesh> ActorFaceMesh;
 
-	/** If false, BodyMesh is a non-rendering stand-in (e.g. hidden body after body-merge-onto-clothing)
-	 * and should not be added as a visible mesh component. It still exists for leader-pose purposes. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Actor")
+	TObjectPtr<class USkeletalMesh> ActorBodyMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Actor")
+	TArray<FMetaHumanCrowdActorClothingAssemblyOutput> ActorClothing;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Actor")
+	TArray<FMetaHumanCrowdActorGroomAssemblyOutput> ActorGrooms;
+
+	// -- Instanced --
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Instanced")
+	TObjectPtr<class USkeletalMesh> InstancedFaceMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Instanced")
+	TObjectPtr<class USkeletalMesh> InstancedBodyMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Instanced")
+	TArray<FMetaHumanCrowdInstancedClothingAssemblyOutput> InstancedClothing;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Instanced")
+	TArray<FMetaHumanCrowdInstancedGroomAssemblyOutput> InstancedGrooms;
+
+	// -- Shared --
+
+	/** True if the body mesh needs to be shown, false if the body geometry has been merged onto the clothing meshes */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	bool bBodyMeshVisible = true;
-	
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TArray<FMetaHumanCrowdClothingAssemblyOutput> Clothing;
-		
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TArray<FMetaHumanCrowdGroomAssemblyOutput> Grooms;
+	bool bIsBodyMeshVisible = true;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	TObjectPtr<class UAnimSequenceTransformProviderData> BakedAnimRootProvider;

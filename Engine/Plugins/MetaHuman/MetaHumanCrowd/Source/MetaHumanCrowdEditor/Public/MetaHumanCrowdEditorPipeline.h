@@ -32,32 +32,25 @@ public:
 
 	TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
 
-	/**
-	 * Which LOD indices to keep in generated Face skeletal meshes.
-	 * Only the specified LODs will remain after the build; all others are stripped.
-	 * Also used for groom binding meshes (hair, eyebrows, eyelashes, etc.).
-	 *
-	 * @note If the array is empty, contains invalid LOD indices, or has more values
-	 * than the number of LODs in the skeletal mesh, the mesh is left unchanged.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Crowd")
-	TArray<int32> FaceLODsToKeep = { 4 };
+	/** Face LOD indices for actor meshes. Also used for actor groom binding meshes. */
+	UPROPERTY(EditAnywhere, Category = "Actor Meshes")
+	TArray<int32> ActorFaceLODs = { 2, 3 };
 
-	/**
-	 * Which LOD indices to keep in generated Body and Outfit skeletal meshes.
-	 * Only the specified LODs will remain after the build; all others are stripped.
-	 *
-	 * @note If the array is empty, contains invalid LOD indices, or has more values
-	 * than the number of LODs in the skeletal mesh, the mesh is left unchanged.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Crowd")
-	TArray<int32> BodyLODsToKeep = { 2 };
+	/** Body/outfit LOD indices for actor meshes. */
+	UPROPERTY(EditAnywhere, Category = "Actor Meshes")
+	TArray<int32> ActorBodyLODs = { 1 };
 
-	/**
-	 * Whether to enable Nanite rendering on generated skeletal meshes.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Crowd")
-	bool bGenerateNaniteMeshes = true;
+	/** Face LOD indices for instanced meshes. Also used for instanced groom binding meshes. */
+	UPROPERTY(EditAnywhere, Category = "Instanced Meshes")
+	TArray<int32> InstancedFaceLODs = { 4, 6 };
+
+	/** Body/outfit LOD indices for instanced meshes. */
+	UPROPERTY(EditAnywhere, Category = "Instanced Meshes")
+	TArray<int32> InstancedBodyLODs = { 2, 3 };
+
+	/** Whether to include the teeth mesh section in instanced meshes. */
+	UPROPERTY(EditAnywhere, Category = "Instanced Meshes")
+	bool bKeepTeethInInstancedMeshes = false;
 
 	/** Whether to remove hidden body geometry according to the hidden face maps of the clothing items */
 	UPROPERTY(EditAnywhere, Category = "Crowd")

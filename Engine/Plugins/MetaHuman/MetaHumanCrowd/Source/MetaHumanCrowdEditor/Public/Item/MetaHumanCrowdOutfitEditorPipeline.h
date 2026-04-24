@@ -34,15 +34,6 @@ public:
 	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdOutfitFitTarget> FitTargets;
 
 	UPROPERTY()
-	TObjectPtr<USkeleton> TargetSkeleton;
-
-	UPROPERTY()
-	TArray<int32> LODsToKeep;
-
-	UPROPERTY()
-	bool bGenerateNaniteMeshes = false;
-
-	UPROPERTY()
 	TObjectPtr<UDataflow> OutfitResizeDataflowAsset;
 };
 

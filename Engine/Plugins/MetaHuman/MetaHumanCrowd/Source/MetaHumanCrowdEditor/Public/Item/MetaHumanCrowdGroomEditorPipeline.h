@@ -31,15 +31,6 @@ struct FMetaHumanCrowdGroomBuildInput
 public:
 	UPROPERTY()
 	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdGroomFitTarget> FitTargets;
-
-	UPROPERTY()
-	TObjectPtr<USkeleton> TargetSkeleton;
-
-	UPROPERTY()
-	TArray<int32> GroomLODsToUse;
-
-	UPROPERTY()
-	bool bGenerateNaniteMeshes = false;
 };
 
 /**

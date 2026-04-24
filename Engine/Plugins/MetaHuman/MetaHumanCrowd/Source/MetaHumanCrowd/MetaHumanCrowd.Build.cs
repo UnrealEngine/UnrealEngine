@@ -31,6 +31,7 @@ public class MetaHumanCrowd : ModuleRules
 			"MassRepresentation",
 			"MassSimulation",
 			"MassSpawner",
+			"MeshDescription",
 			"MetaHumanCharacter",
 			"MetaHumanCharacterPalette",
 			"MetaHumanDefaultPipeline",
