@@ -5,6 +5,7 @@
 #include "MetaHumanItemPipeline.h"
 #include "MetaHumanPaletteItemKey.h"
 #include "MetaHumanGeometryRemovalTypes.h"
+#include "MetaHumanCrowdTypes.h"
 
 #include "Item/MetaHumanMaterialPipelineCommon.h"
 
@@ -19,8 +20,11 @@ struct FMetaHumanCrowdOutfitBuildOutput
 	GENERATED_BODY()
 
 public:
+	// This data is to be consumed by the Collection pipeline and not stored in the Collection built data
+
+	/** Keyed by body item key -> geometry bundle for the fitted outfit. */
 	UPROPERTY()
-	TMap<FMetaHumanPaletteItemKey, TObjectPtr<USkeletalMesh>> BodyToOutfitMeshMap;
+	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle> BodyToOutfitGeometryMap;
 
 	UPROPERTY()
 	UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture BodyHiddenFaceMap;
@@ -77,11 +81,13 @@ struct FMetaHumanCrowdOutfitAssemblyOutput
 	GENERATED_BODY()
 
 public:
-	UPROPERTY()
-	TObjectPtr<USkeletalMesh> OutfitMesh;
-
+	/** MID overrides for actor mesh components, keyed by material slot name. */
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UMaterialInterface>> MeshComponentOverrideMaterials;
+
+	/** Per-slot ISKM material and custom data for instanced meshes. */
+	UPROPERTY()
+	TMap<FName, FMetaHumanCrowdInstancedMeshMaterialData> InstancedMaterialData;
 };
 
 UCLASS(Blueprintable, EditInlineNew)
@@ -104,9 +110,6 @@ public:
 
 	virtual TNotNull<const UMetaHumanCharacterPipelineSpecification*> GetSpecification() const override;
 	
-	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Pipeline")
-	static void ApplyCrowdOutfitAssemblyOutputToMeshComponent(const FMetaHumanCrowdOutfitAssemblyOutput& OutfitAssemblyOutput, USkeletalMeshComponent* Component);
-
 	UPROPERTY(EditAnywhere, Category = "Pipeline")
 	TObjectPtr<UMetaHumanWardrobeItem> SourceOutfitItem;
 

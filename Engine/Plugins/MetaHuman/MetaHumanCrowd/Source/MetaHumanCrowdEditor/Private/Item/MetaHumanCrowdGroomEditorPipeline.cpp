@@ -6,9 +6,9 @@
 #include "Item/MetaHumanMaterialPipelineCommon.h"
 #include "MetaHumanCrowdEditorLog.h"
 #include "MetaHumanCrowdEditorUtilities.h"
+#include "MetaHumanCrowdTypes.h"
 #include "MetaHumanHashUtilities.h"
 #include "MetaHumanWardrobeItem.h"
-#include "Subsystem/MetaHumanCharacterBuild.h"
 
 #include "Logging/StructuredLog.h"
 #include "GroomBindingAsset.h"
@@ -19,8 +19,6 @@
 #include "AssetCompilingManager.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
-#include "SkeletalMeshTypes.h"
-#include "StaticToSkeletalMeshConverter.h"
 #include "ReferenceSkeleton.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Engine/Texture2D.h"
@@ -41,7 +39,7 @@
 namespace UE::MetaHuman::Private
 {
 	// Bump this GUID whenever the groom fitting logic changes in a way that invalidates cached results.
-	static const FGuid GroomFittingDDCVersion(0x36DB27C7, 0xAF94429A, 0x8B1B28C0, 0x2ECD956F);
+	static const FGuid GroomFittingDDCVersion(0x4A5E9D31, 0x6B7FC123, 0x9D2A4E78, 0x51CF8A92);
 
 	static UE::DerivedData::FCacheKey MakeGroomFittingCacheKey(
 		const FString& TargetMeshDerivedDataKey,
@@ -102,10 +100,10 @@ namespace UE::MetaHuman::Private
 		}
 	}
 
-	// Serializes the MeshDescriptions from a fitted groom skeletal mesh into the DDC.
-	static void StoreGroomMeshDescriptionsInDDC(
+	// Serializes the MeshDescriptions from a fitted groom into the DDC.
+	static void StoreGroomBundleInDDC(
 		const UE::DerivedData::FCacheKey& CacheKey,
-		const USkeletalMesh* GroomMesh,
+		TArray<FMeshDescription>& MeshDescriptions,
 		const USkeletalMesh* TargetBodyMesh)
 	{
 		using namespace UE::DerivedData;
@@ -118,16 +116,6 @@ namespace UE::MetaHuman::Private
 
 		TArray<uint8> SerializedData;
 		FMemoryWriter Ar(SerializedData, /*bIsPersistent=*/ true);
-
-		int32 NumLODs = GroomMesh->GetNumSourceModels();
-		TArray<FMeshDescription> MeshDescriptions;
-		MeshDescriptions.Reserve(NumLODs);
-		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
-		{
-			const FMeshDescription* MeshDesc = GroomMesh->GetMeshDescription(LODIndex);
-			check(MeshDesc);
-			MeshDescriptions.Emplace(*MeshDesc);
-		}
 
 		SerializeGroomMeshDescriptions(Ar, MeshDescriptions);
 
@@ -145,13 +133,13 @@ namespace UE::MetaHuman::Private
 		RequestOwner.Wait();
 	}
 
-	// Attempts to load cached MeshDescriptions from the DDC and rebuild a full USkeletalMesh
-	// from them. Materials are not cached; the caller is responsible for setting them after a
-	// successful load.
-	static bool TryLoadGroomMeshFromDDC(
+	// Attempts to load cached MeshDescriptions from the DDC and populate a geometry bundle.
+	// Materials are not cached; the caller is responsible for setting them after a successful load.
+	// RefSkeleton comes from the target body mesh since the groom fitting does not alter bone poses.
+	static bool TryLoadGroomBundleFromDDC(
 		const UE::DerivedData::FCacheKey& CacheKey,
-		USkeletalMesh* GroomMesh,
-		const USkeletalMesh* TargetBodyMesh)
+		const USkeletalMesh* TargetBodyMesh,
+		FMetaHumanCrowdMeshGeometryBundle& OutBundle)
 	{
 		using namespace UE::DerivedData;
 
@@ -186,58 +174,9 @@ namespace UE::MetaHuman::Private
 
 		FMemoryReaderView Ar(CachedData.GetView(), /*bIsPersistent=*/ true);
 
-		TArray<FMeshDescription> MeshDescriptions;
-		SerializeGroomMeshDescriptions(Ar, MeshDescriptions);
-
-		const int32 NumLODs = MeshDescriptions.Num();
-
-		// Build the skeletal mesh from the cached MeshDescriptions, using the same path
-		// as the cache-miss flow (ConvertMeshDescriptionsToSkeletalMesh -> InitializeSkeletalMeshFromMeshDescriptions).
-		TArray<const FMeshDescription*> MeshDescriptionPtrs;
-		MeshDescriptionPtrs.Reserve(NumLODs);
-		for (const FMeshDescription& Desc : MeshDescriptions)
-		{
-			MeshDescriptionPtrs.Add(&Desc);
-		}
-
-		FStaticToSkeletalMeshConverter::FInitializationParams Params;
-		Params.bRecomputeNormals = false;
-		Params.bRecomputeTangents = false;
-
-		if (!FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
-			GroomMesh, MeshDescriptionPtrs, TargetBodyMesh->GetRefSkeleton(), Params))
-		{
-			return false;
-		}
-
-		GroomMesh->SetSkeleton(const_cast<USkeleton*>(TargetBodyMesh->GetSkeleton()));
-
-		return true;
-	}
-
-	bool TryPostProcessCardSkeletalMesh(const FMetaHumanCrowdGroomBuildInput& GroomBuildInput, TNotNull<USkeletalMesh*> Mesh)
-	{
-		FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(Mesh);
-
-		// Post-process the mesh on the cache hit path (same operations as cache miss).
-		FMetaHumanCharacterEditorBuild::StripLODsFromMesh(Mesh, GroomBuildInput.GroomLODsToUse);
-
-		if (GroomBuildInput.TargetSkeleton)
-		{
-			// This is unrecoverable and needs to fail the whole pipeline, because it could cause
-			// asserts later.
-			if (!UE::MetaHuman::CrowdEditorUtilities::TryRebindToSkeleton(Mesh, GroomBuildInput.TargetSkeleton))
-			{
-				return false;
-			}
-		}
-
-		if (GroomBuildInput.bGenerateNaniteMeshes)
-		{
-			UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(Mesh);
-		}
-
-		UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(Mesh);
+		SerializeGroomMeshDescriptions(Ar, OutBundle.MeshDescriptions);
+		OutBundle.RefSkeleton = TargetBodyMesh->GetRefSkeleton();
+		// Materials are not cached -- caller sets them after this returns.
 
 		return true;
 	}
@@ -927,74 +866,63 @@ namespace UE::MetaHuman::Private
 	}
 
 	/**
-	 * Converts multiple mesh descriptions (one per LOD) to a skeletal mesh and copies skin weights from source mesh.
-	 * Works directly with mesh descriptions to avoid building static mesh render data.
-	 * Empty mesh descriptions in the array are skipped, allowing sparse LOD levels.
+	 * Prepares merged card mesh descriptions as a geometry bundle ready for the crowd pipeline.
+	 * Writes bone hierarchy and real skin weights (transferred from the source skeletal mesh)
+	 * directly into each MD, then packages them alongside the source RefSkeleton and the given
+	 * Materials into an FMetaHumanCrowdMeshGeometryBundle. Empty mesh descriptions are skipped,
+	 * allowing sparse LOD levels.
 	 *
-	 * @param InMeshDescriptions Array of mesh descriptions, one per LOD (will be modified to add skeletal data)
-	 * @param InMaterials Materials to apply to the skeletal mesh
-	 * @param InSourceSkelMesh Source skeletal mesh for skeleton and skin weights
+	 * @param InMeshDescriptions Array of mesh descriptions, one per LOD (will be consumed)
+	 * @param InMaterials Materials to attach to the bundle
+	 * @param InSourceSkelMesh Source skeletal mesh providing the RefSkeleton and skin weights
 	 * @param InParams Parameters controlling the weight transfer
-	 * @param InOutSkeletalMesh Skeletal mesh to initialize (must be freshly created and empty)
-	 * @return True if conversion is successful, false otherwise
+	 * @param OutBundle Bundle to populate on success
+	 * @return True if preparation succeeded, false otherwise
 	 */
-	bool TryConvertMeshDescriptionsToSkeletalMesh(
+	bool TryPrepareGeometryBundleFromCardMeshDescriptions(
 		TArray<FMeshDescription>&& InMeshDescriptions,
 		TConstArrayView<FSkeletalMaterial> InMaterials,
 		TNotNull<const USkeletalMesh*> InSourceSkelMesh,
 		const FGroomCardConversionParams& InParams,
-		TNotNull<USkeletalMesh*> InOutSkeletalMesh)
+		FMetaHumanCrowdMeshGeometryBundle& OutBundle)
 	{
-		const USkeleton* Skeleton = InSourceSkelMesh->GetSkeleton();
-
-		if (!Skeleton)
+		if (!InSourceSkelMesh->GetSkeleton())
 		{
 			return false;
 		}
 
-		// Prepare each non-empty mesh description with bone hierarchy and real skin weights,
-		// then collect pointers for the converter. Weights must be present here so they are
-		// included in the MeshDescription committed by InitializeSkeletalMeshFromMeshDescriptions,
-		// making them survive subsequent mesh rebuilds.
-		TArray<const FMeshDescription*> MeshDescPtrs;
+		// Prepare each non-empty mesh description with bone hierarchy and real skin weights.
+		TArray<FMeshDescription> PreparedLODs;
+		PreparedLODs.Reserve(InMeshDescriptions.Num());
 		for (FMeshDescription& MeshDesc : InMeshDescriptions)
 		{
-			if (MeshDesc.Vertices().Num() > 0)
+			if (MeshDesc.Vertices().Num() == 0)
 			{
-				PrepareMeshDescriptionForSkeletalMesh(MeshDesc, InSourceSkelMesh->GetRefSkeleton());
-
-				if (!CopySkinWeights(InSourceSkelMesh, MeshDesc, InParams))
-				{
-					UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "TryConvertMeshDescriptionsToSkeletalMesh: failed to transfer skin weights");
-					return false;
-				}
-
-				MeshDescPtrs.Add(&MeshDesc);
+				continue;
 			}
+
+			PrepareMeshDescriptionForSkeletalMesh(MeshDesc, InSourceSkelMesh->GetRefSkeleton());
+
+			if (!CopySkinWeights(InSourceSkelMesh, MeshDesc, InParams))
+			{
+				UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "TryPrepareGeometryBundleFromCardMeshDescriptions: failed to transfer skin weights");
+				return false;
+			}
+
+			PreparedLODs.Add(MoveTemp(MeshDesc));
 		}
 
-		if (MeshDescPtrs.IsEmpty())
+		if (PreparedLODs.IsEmpty())
 		{
 			return false;
 		}
 
-		FStaticToSkeletalMeshConverter::FInitializationParams InitParams;
-		InitParams.Materials = InMaterials;
-
-		if (!FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
-			InOutSkeletalMesh,
-			MeshDescPtrs,
-			InSourceSkelMesh->GetRefSkeleton(),
-			InitParams
-		))
-		{
-			return false;
-		}
-
-		// Const cast needed here because SetSkeleton requires a non-const Skeleton.
-		//
-		// The Skeleton will not be modified.
-		InOutSkeletalMesh->SetSkeleton(const_cast<USkeleton*>(Skeleton));
+		OutBundle.MeshDescriptions = MoveTemp(PreparedLODs);
+		OutBundle.RefSkeleton = InSourceSkelMesh->GetRefSkeleton();
+		OutBundle.Materials = TArray<FSkeletalMaterial>(InMaterials);
+		// Identity section->material mapping: one empty per LOD. Each PG ID indexes Materials
+		// directly, which is what MergeMeshDescriptions already produces.
+		OutBundle.LODMaterialMaps.SetNum(OutBundle.MeshDescriptions.Num());
 
 		return true;
 	}
@@ -1138,61 +1066,65 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 			TargetMeshDerivedDataKey, GroomBinding, GroomBinding->GetGroom(), CardConversionParams, LoadedCardsMaterial, Params.BuildCacheGuid);
 
 		{
-			USkeletalMesh* CardSkelMesh = NewObject<USkeletalMesh>(Params.OuterForGeneratedObjects);
-			FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(CardSkelMesh);
+			FMetaHumanCrowdMeshGeometryBundle GroomBundle;
 
-			if (UE::MetaHuman::Private::TryLoadGroomMeshFromDDC(CacheKey, CardSkelMesh, FitPair.Value.TargetMesh))
+			if (UE::MetaHuman::Private::TryLoadGroomBundleFromDDC(CacheKey, FitPair.Value.TargetMesh, GroomBundle))
 			{
-				// Reconstitute materials from the source groom's card textures, since this setup 
+				// Reconstitute materials from the source groom's card textures, since this setup
 				// isn't stored in the DDC.
 				{
 					const TArray<FHairGroupsCardsSourceDescription>& SourceCardsArray = GroomBinding->GetGroom()->GetHairGroupsCards();
 
-					TArray<FSkeletalMaterial> ReconstitutedMaterials(CardSkelMesh->GetMaterials());
+					TSet<FName> ExistingSlotNames;
+					const FHairGroupsCardsSourceDescription* FirstCardDescWithMesh = nullptr;
+
 					for (const FHairGroupsCardsSourceDescription& CardDesc : SourceCardsArray)
 					{
-						if (CardDesc.GetMesh())
+						UStaticMesh* CardMesh = CardDesc.GetMesh();
+						if (!CardMesh)
 						{
-							UE::MetaHuman::Private::CreateCardMaterialInstances(CardDesc, LoadedCardsMaterial, Params.OuterForGeneratedObjects, ReconstitutedMaterials);
-							break;
+							continue;
+						}
+
+						if (!FirstCardDescWithMesh)
+						{
+							FirstCardDescWithMesh = &CardDesc;
+						}
+
+						// Accumulate FSkeletalMaterial entries from each card static mesh's slots,
+						// deduping by slot name.
+						for (const FStaticMaterial& StaticMaterial : CardMesh->GetStaticMaterials())
+						{
+							if (!ExistingSlotNames.Contains(StaticMaterial.MaterialSlotName))
+							{
+								FSkeletalMaterial& SkelMaterial = GroomBundle.Materials.AddDefaulted_GetRef();
+								SkelMaterial.MaterialInterface = StaticMaterial.MaterialInterface;
+								SkelMaterial.MaterialSlotName = StaticMaterial.MaterialSlotName;
+								SkelMaterial.ImportedMaterialSlotName = StaticMaterial.ImportedMaterialSlotName;
+								SkelMaterial.UVChannelData = StaticMaterial.UVChannelData;
+
+								ExistingSlotNames.Add(StaticMaterial.MaterialSlotName);
+							}
 						}
 					}
 
-					CardSkelMesh->SetMaterials(ReconstitutedMaterials);
-				}
-
-				if (!UE::MetaHuman::Private::TryPostProcessCardSkeletalMesh(GroomBuildInput, CardSkelMesh))
-				{
-					return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
-				}
-
-				// Store materials in metadata
-				int32 MaterialIndex = 0;
-				for (const FSkeletalMaterial& Material : CardSkelMesh->GetMaterials())
-				{
-					if (Material.MaterialInterface)
+					if (FirstCardDescWithMesh)
 					{
-						GroomBuiltData.Metadata.Emplace(
-							Material.MaterialInterface, 
-							GroomBuiltData.DefaultUnpackSubfolder, 
-							FString::Format(TEXT("MI_Groom_{0}_{1}"), { FitPair.Value.TargetMesh->GetName(), MaterialIndex }));
-				
-						MaterialIndex++;
+						UE::MetaHuman::Private::CreateCardMaterialInstances(*FirstCardDescWithMesh, LoadedCardsMaterial, Params.OuterForGeneratedObjects, GroomBundle.Materials);
 					}
 				}
 
-				GroomBuildOutput.ItemToGroomData.Emplace(FitPair.Key, CardSkelMesh);
-				GroomBuiltData.Metadata.Emplace(CardSkelMesh, GroomBuiltData.DefaultUnpackSubfolder, FString::Format(TEXT("SKM_Groom_{0}"), { FitPair.Value.TargetMesh->GetName() }));
+				const TArray<FSkeletalMaterial>& BundleMaterials = GroomBuildOutput.ItemToGroomGeometryMap.Add(FitPair.Key, MoveTemp(GroomBundle)).Materials;
 
 				UE::MetaHuman::MaterialUtils::GenerateAssemblyParameters(
 					{},
 					RuntimePipeline->RuntimeMaterialParameters,
-					CardSkelMesh->GetMaterials().Num(),
-					UE::MetaHuman::MaterialUtils::MakeFetchSlotNameDelegate(CardSkelMesh->GetMaterials()),
-					UE::MetaHuman::MaterialUtils::MakeFetchSlotMaterialDelegate(CardSkelMesh->GetMaterials()),
+					BundleMaterials.Num(),
+					UE::MetaHuman::MaterialUtils::MakeFetchSlotNameDelegate(BundleMaterials),
+					UE::MetaHuman::MaterialUtils::MakeFetchSlotMaterialDelegate(BundleMaterials),
 					GroomBuiltData.AssemblyParameters);
 
-				// The fitted groom mesh was fetched from the DDC, so this iteration is done.
+				// The fitted groom was fetched from the DDC, so this iteration is done.
 				continue;
 			}
 		}
@@ -1345,7 +1277,7 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 			MergedMeshLODs[MeshLODIndex] = MoveTemp(*MergedMeshDesc);
 		}
 		
-		const FString SkelMeshName = FString::Format(TEXT("SKM_{0}"), { Job.NewGroom->GetName() });
+
 
 		// Create material instances from the first available card description's textures
 		for (const TPair<int32, TArray<int32>>& LODPair : LODToCardIndices)
@@ -1357,61 +1289,35 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 			}
 		}
 
-		USkeletalMesh* CardSkelMesh = NewObject<USkeletalMesh>(Params.OuterForGeneratedObjects, *SkelMeshName, RF_Public);
-
+		// Bake skin weights onto the merged card mesh descriptions and package directly into
+		// a geometry bundle.
+		FMetaHumanCrowdMeshGeometryBundle GroomBundle;
+		if (!TryPrepareGeometryBundleFromCardMeshDescriptions(
+			MoveTemp(MergedMeshLODs),
+			MergedMaterials,
+			Job.TargetMesh,
+			CardConversionParams,
+			GroomBundle))
 		{
-			FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(CardSkelMesh);
+			continue;
+		}
 
-			if (!TryConvertMeshDescriptionsToSkeletalMesh(
-				MoveTemp(MergedMeshLODs), 
-				MergedMaterials, 
-				Job.TargetMesh, 
-				CardConversionParams, 
-				CardSkelMesh))
-			{
-				continue;
-			}
-
-			// Cache the fitted model geometry before post-processing so that changes to which 
-			// LODs are selected etc on future runs don't cause a cache miss.
+		// Cache the geometry for future runs
+		{
 			const FString TargetMeshDerivedDataKey = Job.TargetMesh->GetDerivedDataKey();
 			const UE::DerivedData::FCacheKey CacheKey = MakeGroomFittingCacheKey(
 				TargetMeshDerivedDataKey, GroomBinding, GroomBinding->GetGroom(), CardConversionParams, LoadedCardsMaterial, Params.BuildCacheGuid);
-			StoreGroomMeshDescriptionsInDDC(CacheKey, CardSkelMesh, Job.TargetMesh);
-	
-			if (!UE::MetaHuman::Private::TryPostProcessCardSkeletalMesh(GroomBuildInput, CardSkelMesh))
-			{
-				return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
-			}
+			StoreGroomBundleInDDC(CacheKey, GroomBundle.MeshDescriptions, Job.TargetMesh);
 		}
 
-		// Store materials in metadata
-		int32 MaterialIndex = 0;
-		for (const FSkeletalMaterial& Material : CardSkelMesh->GetMaterials())
-		{
-			if (Material.MaterialInterface)
-			{
-				GroomBuiltData.Metadata.Emplace(
-					Material.MaterialInterface, 
-					GroomBuiltData.DefaultUnpackSubfolder, 
-					FString::Format(TEXT("MI_Groom_{0}_{1}"), { Job.TargetMesh->GetName(), MaterialIndex }));
-			
-				MaterialIndex++;
-			}
-		}
-
-		GroomBuildOutput.ItemToGroomData.Emplace(Job.TargetItemKey, CardSkelMesh);
-
-		// Try to keep the asset name short by leaving the groom name out of it, since the 
-		// groom name is already part of the folder path.
-		GroomBuiltData.Metadata.Emplace(CardSkelMesh, GroomBuiltData.DefaultUnpackSubfolder, FString::Format(TEXT("SKM_Groom_{0}"), { Job.TargetMesh->GetName() }));
+		const TArray<FSkeletalMaterial>& BundleMaterials = GroomBuildOutput.ItemToGroomGeometryMap.Add(Job.TargetItemKey, MoveTemp(GroomBundle)).Materials;
 
 		UE::MetaHuman::MaterialUtils::GenerateAssemblyParameters(
 			{},
 			RuntimePipeline->RuntimeMaterialParameters,
-			CardSkelMesh->GetMaterials().Num(),
-			UE::MetaHuman::MaterialUtils::MakeFetchSlotNameDelegate(CardSkelMesh->GetMaterials()),
-			UE::MetaHuman::MaterialUtils::MakeFetchSlotMaterialDelegate(CardSkelMesh->GetMaterials()),
+			BundleMaterials.Num(),
+			UE::MetaHuman::MaterialUtils::MakeFetchSlotNameDelegate(BundleMaterials),
+			UE::MetaHuman::MaterialUtils::MakeFetchSlotMaterialDelegate(BundleMaterials),
 			GroomBuiltData.AssemblyParameters);
 	}
 

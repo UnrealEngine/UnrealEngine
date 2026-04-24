@@ -89,6 +89,8 @@ namespace UE::MetaHuman::MaterialUtils
 						return Parameter.SlotNames.Contains(SlotName);
 					case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices:
 						return Parameter.SlotIndices.Contains(SlotIndex);
+					case EMetaHumanRuntimeMaterialParameterSlotTarget::AllSlots:
+						return true;
 					default:
 						return false;
 					}
@@ -167,6 +169,8 @@ namespace UE::MetaHuman::MaterialUtils
 						return Parameter.SlotNames.Contains(SlotName);
 					case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices:
 						return Parameter.SlotIndices.Contains(SlotIndex);
+					case EMetaHumanRuntimeMaterialParameterSlotTarget::AllSlots:
+						return true;
 					default:
 						return false;
 					}
@@ -241,8 +245,6 @@ namespace UE::MetaHuman::MaterialUtils
 		const FFetchSlotNameDelegate& InFetchSlotName,
 		const FInstancedPropertyBag& InPropertyBag)
 	{
-		check(InFetchSlotName.IsBound());
-
 		const UPropertyBag* PropertyBag = InPropertyBag.GetPropertyBagStruct();
 		if (!PropertyBag)
 		{
@@ -270,10 +272,17 @@ namespace UE::MetaHuman::MaterialUtils
 				}
 				case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices:
 				{
+					check(InFetchSlotName.IsBound());
+
 					for (int32 SlotIndex : Parameter->SlotIndices)
 					{
 						SlotNames.Add(InFetchSlotName.Execute(SlotIndex));
 					}
+					break;
+				}
+				case EMetaHumanRuntimeMaterialParameterSlotTarget::AllSlots:
+				{
+					InMaterialInstanceMapping.GetKeys(SlotNames);
 					break;
 				}
 				default:

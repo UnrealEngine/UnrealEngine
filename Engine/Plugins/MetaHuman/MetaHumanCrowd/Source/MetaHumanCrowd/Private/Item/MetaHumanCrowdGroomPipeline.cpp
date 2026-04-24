@@ -7,6 +7,7 @@
 #include "MetaHumanCrowdLog.h"
 
 #include "Logging/StructuredLog.h"
+#include "MetaHumanCrowdMaterialUtils.h"
 #include "GroomBindingAsset.h"
 #include "UObject/ObjectSaveContext.h"
 #include "MetaHumanCharacterPalette.h"
@@ -114,27 +115,31 @@ void UMetaHumanCrowdGroomPipeline::AssembleItem(const FAssembleItemParams& Param
 	FMetaHumanAssemblyOutput AssemblyOutput;
 	FMetaHumanCrowdGroomAssemblyOutput& GroomAssemblyOutput = AssemblyOutput.PipelineAssemblyOutput.InitializeAs<FMetaHumanCrowdGroomAssemblyOutput>();
 	
-	const FMetaHumanCrowdGroomBuildData* GroomBindingPtr = GroomBuildOutput.ItemToGroomData.Find(GroomAssemblyInput.TargetItem);
+	const FMetaHumanCrowdMeshGeometryBundle* GroomBundle = GroomBuildOutput.ItemToGroomGeometryMap.Find(GroomAssemblyInput.TargetItem);
 
-	if (!GroomBindingPtr)
+	if (!GroomBundle)
 	{
 		UE_LOGFMT(LogMetaHumanCrowd, Error, "The requested item ({ItemKey}) was not found in the Groom pipeline's build output", GroomAssemblyInput.TargetItem.ToDebugString());
 		OnComplete.ExecuteIfBound(FMetaHumanAssemblyOutput());
 		return;
 	}
 
-	GroomAssemblyOutput.CardsMesh = GroomBindingPtr->CardsMesh;
+	// Crowd pipelines rebuild material slots while generating meshes, so SlotIndices targeting is
+	// unsupported. Drop any such parameters now (with a warning) and only use the filtered set.
+	const FString ItemContext = GroomAssemblyInput.TargetItem.ToDebugString();
+	const TArray<FMetaHumanMaterialParameter> FilteredRuntimeMaterialParameters =
+		UE::MetaHuman::MaterialUtils::FilterToCrowdSupportedParameters(RuntimeMaterialParameters, /*bLogWarningOnFilter*/ true, ItemContext);
 
-	if (GroomBindingPtr->CardsMesh && !RuntimeMaterialParameters.IsEmpty())
+	if (!FilteredRuntimeMaterialParameters.IsEmpty())
 	{
-		const TArray<FSkeletalMaterial>& Materials = GroomBindingPtr->CardsMesh->GetMaterials();
+		const TArray<FSkeletalMaterial>& Materials = GroomBundle->Materials;
 		FMetaHumanPostAssemblyParameterOutput PostAssemblyParamOutput;
 		const UE::MetaHuman::MaterialUtils::FFetchSlotNameDelegate FetchSlotName = UE::MetaHuman::MaterialUtils::MakeFetchSlotNameDelegate(Materials);
 
 		UE::MetaHuman::MaterialUtils::ProcessAssemblyParameters(
 			{},
-			RuntimeMaterialParameters,
-			GroomAssemblyInput.TargetItem.ToDebugString(),
+			FilteredRuntimeMaterialParameters,
+			ItemContext,
 			{},
 			Materials.Num(),
 			FetchSlotName,
@@ -149,7 +154,7 @@ void UMetaHumanCrowdGroomPipeline::AssembleItem(const FAssembleItemParams& Param
 			if (const FInstancedPropertyBag* AssemblyParameters = Params.AssemblyParameters.Find(Params.BaseItemPath))
 			{
 				UE::MetaHuman::MaterialUtils::SetInstanceParameters(
-					RuntimeMaterialParameters,
+					FilteredRuntimeMaterialParameters,
 					UE::MetaHuman::MaterialUtils::CastMaterialMapToDynamic(GroomAssemblyOutput.OverrideMaterials),
 					FetchSlotName,
 					*AssemblyParameters);
@@ -161,18 +166,27 @@ void UMetaHumanCrowdGroomPipeline::AssembleItem(const FAssembleItemParams& Param
 		}
 	}
 
-	OnComplete.ExecuteIfBound(MoveTemp(AssemblyOutput));
-}
+	// Populate instanced mesh material data from the pipeline's InstancedComponentOverrideMaterials
+	for (const TPair<FName, FMetaHumanCrowdOutfitInstancedMaterial>& Pair : InstancedComponentOverrideMaterials)
+	{
+		FMetaHumanCrowdInstancedMeshMaterialData& SlotData = GroomAssemblyOutput.InstancedMaterialData.Add(Pair.Key);
+		SlotData.Material = Pair.Value.InstancedComponentMaterial;
 
-void UMetaHumanCrowdGroomPipeline::SetInstanceParameters(const FInstancedStruct& ParameterContext, const FInstancedPropertyBag& Parameters) const
-{
-	//if (SourceGroomItem)
-	//{
-	//	if (const UMetaHumanGroomPipeline* SourcePipeline = Cast<UMetaHumanGroomPipeline>(SourceGroomItem->GetPipeline()))
-	//	{
-	//		SourcePipeline->SetInstanceParameters(ParameterContext, Parameters);
-	//	}
-	//}
+		SlotData.CustomDataFloats.SetNumZeroed(
+			UE::MetaHuman::MaterialUtils::ComputeCustomDataSize(Pair.Value.InstanceParameterNameToCustomDataFormat));
+
+		// Populate initial values from assembly parameters
+		if (const FInstancedPropertyBag* AssemblyParameters = Params.AssemblyParameters.Find(Params.BaseItemPath))
+		{
+			UE::MetaHuman::MaterialUtils::SetInstanceParametersOnCustomData(
+				FilteredRuntimeMaterialParameters,
+				InstancedComponentOverrideMaterials,
+				*AssemblyParameters,
+				SlotData.CustomDataFloats);
+		}
+	}
+
+	OnComplete.ExecuteIfBound(MoveTemp(AssemblyOutput));
 }
 
 void UMetaHumanCrowdGroomPipeline::SetPostAssemblyParameters(const FSetPostAssemblyParametersParams& Params, FInstancedStruct& InOutItemAssemblyOutput) const
@@ -180,16 +194,28 @@ void UMetaHumanCrowdGroomPipeline::SetPostAssemblyParameters(const FSetPostAssem
 	check(Params.ModifiedPostAssemblyParameters.IsValid());
 
 	FMetaHumanCrowdGroomAssemblyOutput* GroomAssemblyOutput = InOutItemAssemblyOutput.GetMutablePtr<FMetaHumanCrowdGroomAssemblyOutput>();
-	if (!GroomAssemblyOutput || !GroomAssemblyOutput->CardsMesh)
+	if (!GroomAssemblyOutput)
 	{
 		return;
 	}
 
+	const TArray<FMetaHumanMaterialParameter> FilteredRuntimeMaterialParameters = UE::MetaHuman::MaterialUtils::FilterToCrowdSupportedParameters(RuntimeMaterialParameters);
+
 	UE::MetaHuman::MaterialUtils::SetInstanceParameters(
-		RuntimeMaterialParameters,
+		FilteredRuntimeMaterialParameters,
 		UE::MetaHuman::MaterialUtils::CastMaterialMapToDynamic(GroomAssemblyOutput->OverrideMaterials),
-		UE::MetaHuman::MaterialUtils::MakeFetchSlotNameDelegate(GroomAssemblyOutput->CardsMesh->GetMaterials()),
+		UE::MetaHuman::MaterialUtils::FFetchSlotNameDelegate(),
 		Params.ModifiedPostAssemblyParameters);
+
+	// Update instanced mesh custom data floats
+	for (TPair<FName, FMetaHumanCrowdInstancedMeshMaterialData>& Pair : GroomAssemblyOutput->InstancedMaterialData)
+	{
+		UE::MetaHuman::MaterialUtils::SetInstanceParametersOnCustomData(
+			FilteredRuntimeMaterialParameters,
+			InstancedComponentOverrideMaterials,
+			Params.ModifiedPostAssemblyParameters,
+			Pair.Value.CustomDataFloats);
+	}
 }
 
 TNotNull<const UMetaHumanCharacterPipelineSpecification*> UMetaHumanCrowdGroomPipeline::GetSpecification() const
@@ -211,8 +237,8 @@ void UMetaHumanCrowdGroomPipeline::UpdateParameters()
 
 		FMetaHumanMaterialParameter& Param = RuntimeMaterialParameters.AddDefaulted_GetRef();
 		Param.InstanceParameterName = InProperty->GetFName();
-		Param.SlotTarget = EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices;
-		Param.SlotIndices = { 0 }; // Using first slot index
+		// We assume that all groom material slots support the standard hair parameters
+		Param.SlotTarget = EMetaHumanRuntimeMaterialParameterSlotTarget::AllSlots;
 		Param.MaterialParameter.Name = InMaterialParameterName;
 		Param.ParameterType = PropertyToParameterType(InProperty);
 		Param.PropertyMetadata = CopyMetadataFromProperty(InProperty);

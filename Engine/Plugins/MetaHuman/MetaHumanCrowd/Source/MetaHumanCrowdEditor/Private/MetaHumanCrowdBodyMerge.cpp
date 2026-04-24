@@ -2,21 +2,19 @@
 
 #include "MetaHumanCrowdBodyMerge.h"
 
+#include "MetaHumanCrowdEditorUtilities.h"
+#include "MetaHumanCrowdTypes.h"
 #include "MetaHumanGeometryRemoval.h"
 
 #include "Animation/Skeleton.h"
-#include "Engine/SkeletalMesh.h"
 #include "HAL/ConsoleManager.h"
 #include "ImageUtils.h"
 #include "Logging/StructuredLog.h"
 #include "MeshDescription.h"
 #include "Misc/Paths.h"
 #include "Rendering/SkeletalMeshLODImporterData.h"
-#include "Rendering/SkeletalMeshLODModel.h"
-#include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkeletalMeshOperations.h"
-#include "SkeletalMeshTypes.h"
 #include "StaticMeshOperations.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCrowdBodyMerge, Log, All);
@@ -125,74 +123,93 @@ namespace UE::MetaHuman::CrowdBodyMerge
 	static void AssignVerticesToSlots(
 		const TArray<uint8>& Bitmap,
 		TArray<FSlotData>& Slots,
-		const USkeletalMesh* BodyMesh,
+		const FMeshDescription& BodyMeshDesc,
+		const FReferenceSkeleton& BodyRefSkeleton,
 		TArray<int32>& OutUnclaimedVerts)
 	{
-		const FSkeletalMeshModel* ImportedModel = BodyMesh->GetImportedModel();
-		if (!ImportedModel || ImportedModel->LODModels.Num() == 0)
+		FSkeletalMeshConstAttributes Attrs(BodyMeshDesc);
+		if (!Attrs.HasBones())
 		{
 			return;
 		}
 
-		const FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[0];
-		const FReferenceSkeleton& RefSkeleton = BodyMesh->GetRefSkeleton();
+		FSkinWeightsVertexAttributesConstRef SkinWeights = Attrs.GetVertexSkinWeights();
+		FSkeletalMeshAttributes::FBoneNameAttributesConstRef BoneNames = Attrs.GetBoneNames();
 
-		for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
+		if (!SkinWeights.IsValid() || !BoneNames.IsValid())
 		{
-			const FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
+			return;
+		}
 
-			for (int32 VertIndex = 0; VertIndex < Section.SoftVertices.Num(); ++VertIndex)
+		// Build bone name array indexed by MeshDescription bone ID
+		TArray<FName> BoneNameArray;
+		for (const FBoneID BoneID : Attrs.Bones().GetElementIDs())
+		{
+			if (BoneID.GetValue() >= BoneNameArray.Num())
 			{
-				const FSoftSkinVertex& Vertex = Section.SoftVertices[VertIndex];
-				const FVector2f& UV = Vertex.UVs[0];
+				BoneNameArray.SetNum(BoneID.GetValue() + 1);
+			}
+			BoneNameArray[BoneID.GetValue()] = BoneNames.Get(BoneID);
+		}
 
-				// Look at this vert's UV location in the bitmap to see if a slot has claimed it
-				const uint8 SlotIndex = LookupSlotForUV(Bitmap, UV.X, UV.Y);
+		// Read UV0 from vertex instances -- we need per-vertex UVs for bitmap lookup
+		TVertexInstanceAttributesConstRef<FVector2f> VertexInstanceUVs =
+			BodyMeshDesc.VertexInstanceAttributes().GetAttributesRef<FVector2f>(MeshAttribute::VertexInstance::TextureCoordinate);
 
-				if (SlotIndex != UnclaimedSlotIndex)
+		// For each vertex, find the first vertex instance to get its UV
+		int32 VertexCompactIndex = 0;
+		for (const FVertexID VertexID : BodyMeshDesc.Vertices().GetElementIDs())
+		{
+			// Get UV from the first vertex instance of this vertex
+			FVector2f UV(0.0f, 0.0f);
+			TArrayView<const FVertexInstanceID> VertexInstances = BodyMeshDesc.GetVertexVertexInstanceIDs(VertexID);
+			if (VertexInstances.Num() > 0)
+			{
+				UV = VertexInstanceUVs[VertexInstances[0]];
+			}
+
+			const uint8 SlotIndex = LookupSlotForUV(Bitmap, UV.X, UV.Y);
+
+			if (SlotIndex != UnclaimedSlotIndex)
+			{
+				// This vert is in a claimed area, so we update the slot's MaxBoneWeights map
+				// to keep track of which bones are covered by this slot.
+				//
+				// This info is used to assign slots to verts that are in unclaimed areas, 
+				// based on the bones they're skinned to.
+				//
+				// For example, the hand verts are usually unclaimed by any slot because no 
+				// hidden face map covers them. The hand verts are skinned to hand bones that 
+				// are parented to the arm bones, which are claimed by e.g. the Top Garment 
+				// slot, so the hand geometry will be correctly assigned to the neighboring Top
+				// Garment slot.
+
+				FSlotData& Slot = Slots[SlotIndex];
+
+				FVertexBoneWeightsConst Weights = SkinWeights.Get(VertexID);
+				for (int32 Idx = 0; Idx < Weights.Num(); ++Idx)
 				{
-					// This vert is in a claimed area, so we update the slot's MaxBoneWeights map
-					// to keep track of which bones are covered by this slot.
-					//
-					// This info is used to assign slots to verts that are in unclaimed areas, 
-					// based on the bones they're skinned to.
-					//
-					// For example, the hand verts are usually unclaimed by any slot because no 
-					// hidden face map covers them. The hand verts are skinned to hand bones that 
-					// are parented to the arm bones, which are claimed by e.g. the Top Garment 
-					// slot, so the hand geometry will be correctly assigned to the neighboring Top
-					// Garment slot.
-
-					FSlotData& Slot = Slots[SlotIndex];
-
-					for (int32 InfluenceIndex = 0; InfluenceIndex < MAX_TOTAL_INFLUENCES; ++InfluenceIndex)
+					const float Weight = Weights[Idx].GetWeight();
+					if (Weight <= 0.0f)
 					{
-						const uint16 RawWeight = Vertex.InfluenceWeights[InfluenceIndex];
-						if (RawWeight == 0)
-						{
-							break;
-						}
+						break;
+					}
 
-						const float Weight = static_cast<float>(RawWeight) / 65535.0f;
-						const int32 BoneMapIndex = Vertex.InfluenceBones[InfluenceIndex];
-
-						if (BoneMapIndex < Section.BoneMap.Num())
-						{
-							const int32 SkeletonBoneIndex = Section.BoneMap[BoneMapIndex];
-							const FName BoneName = RefSkeleton.GetBoneName(SkeletonBoneIndex);
-
-							float& MaxWeight = Slot.MaxBoneWeights.FindOrAdd(BoneName, 0.0f);
-							MaxWeight = FMath::Max(MaxWeight, Weight);
-						}
+					const FBoneIndexType BoneIdx = Weights[Idx].GetBoneIndex();
+					if (BoneIdx < static_cast<FBoneIndexType>(BoneNameArray.Num()))
+					{
+						const FName BoneName = BoneNameArray[BoneIdx];
+						float& MaxWeight = Slot.MaxBoneWeights.FindOrAdd(BoneName, 0.0f);
+						MaxWeight = FMath::Max(MaxWeight, Weight);
 					}
 				}
-				else
-				{
-					// Global vertex index = section base + local index
-					const int32 GlobalVertIndex = Section.BaseVertexIndex + VertIndex;
-					OutUnclaimedVerts.Add(GlobalVertIndex);
-				}
 			}
+			else
+			{
+				OutUnclaimedVerts.Add(VertexCompactIndex);
+			}
+
+			++VertexCompactIndex;
 		}
 	}
 
@@ -293,16 +310,44 @@ namespace UE::MetaHuman::CrowdBodyMerge
 		TArray<uint8>& Bitmap,
 		const TArray<int32>& UnclaimedVerts,
 		const TArray<FSlotData>& Slots,
-		const USkeletalMesh* BodyMesh)
+		const FMeshDescription& BodyMeshDesc,
+		const FReferenceSkeleton& RefSkeleton)
 	{
-		const FSkeletalMeshModel* ImportedModel = BodyMesh->GetImportedModel();
-		if (!ImportedModel || ImportedModel->LODModels.Num() == 0)
+		FSkeletalMeshConstAttributes Attrs(BodyMeshDesc);
+		if (!Attrs.HasBones())
 		{
 			return;
 		}
 
-		const FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[0];
-		const FReferenceSkeleton& RefSkeleton = BodyMesh->GetRefSkeleton();
+		FSkinWeightsVertexAttributesConstRef SkinWeights = Attrs.GetVertexSkinWeights();
+		FSkeletalMeshAttributes::FBoneNameAttributesConstRef BoneNames = Attrs.GetBoneNames();
+
+		if (!SkinWeights.IsValid() || !BoneNames.IsValid())
+		{
+			return;
+		}
+
+		// Build compact-index-to-VertexID and bone name arrays
+		TArray<FVertexID> IndexToVertexID;
+		IndexToVertexID.Reserve(BodyMeshDesc.Vertices().Num());
+		for (const FVertexID VID : BodyMeshDesc.Vertices().GetElementIDs())
+		{
+			IndexToVertexID.Add(VID);
+		}
+
+		TArray<FName> BoneNameArray;
+		for (const FBoneID BoneID : Attrs.Bones().GetElementIDs())
+		{
+			if (BoneID.GetValue() >= BoneNameArray.Num())
+			{
+				BoneNameArray.SetNum(BoneID.GetValue() + 1);
+			}
+			BoneNameArray[BoneID.GetValue()] = BoneNames.Get(BoneID);
+		}
+
+		TVertexInstanceAttributesConstRef<FVector2f> VertexInstanceUVs =
+			BodyMeshDesc.VertexInstanceAttributes().GetAttributesRef<FVector2f>(MeshAttribute::VertexInstance::TextureCoordinate);
+
 		const bool bDebuggingSlotOwnership = CVarDebugBodyMergeSlotOwnership.GetValueOnAnyThread();
 
 		UE_LOGFMT(LogCrowdBodyMerge, Log, "CrowdBodyMerge: Phase 3 - Resolving {NumVerts} unclaimed verts across {NumSlots} slots",
@@ -334,38 +379,35 @@ namespace UE::MetaHuman::CrowdBodyMerge
 		TMap<uint8, int32> SlotAssignmentCounts;
 		int32 FallbackCount = 0;
 
-		for (int32 GlobalVertIndex : UnclaimedVerts)
+		for (int32 CompactVertIndex : UnclaimedVerts)
 		{
-			// Find the section and local vertex for this global index
-			int32 SectionIndex = INDEX_NONE;
-			int32 LocalVertIndex = INDEX_NONE;
-			LODModel.GetSectionFromVertexIndex(GlobalVertIndex, SectionIndex, LocalVertIndex);
-
-			if (SectionIndex == INDEX_NONE)
+			if (!IndexToVertexID.IsValidIndex(CompactVertIndex))
 			{
 				continue;
 			}
 
-			const FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
-			const FSoftSkinVertex& Vertex = Section.SoftVertices[LocalVertIndex];
+			const FVertexID VertexID = IndexToVertexID[CompactVertIndex];
 
 			// Find the bone influence with the highest weight
-			int32 BestBoneMapIndex = 0;
-			uint16 BestWeight = 0;
+			FVertexBoneWeightsConst Weights = SkinWeights.Get(VertexID);
+			FBoneIndexType BestBoneIdx = 0;
+			float BestWeight = 0.0f;
 
-			for (int32 InfluenceIndex = 0; InfluenceIndex < MAX_TOTAL_INFLUENCES; ++InfluenceIndex)
+			for (int32 Idx = 0; Idx < Weights.Num(); ++Idx)
 			{
-				if (Vertex.InfluenceWeights[InfluenceIndex] > BestWeight)
+				if (Weights[Idx].GetWeight() > BestWeight)
 				{
-					BestWeight = Vertex.InfluenceWeights[InfluenceIndex];
-					BestBoneMapIndex = Vertex.InfluenceBones[InfluenceIndex];
+					BestWeight = Weights[Idx].GetWeight();
+					BestBoneIdx = Weights[Idx].GetBoneIndex();
 				}
 			}
 
+			// Map MeshDescription bone index to RefSkeleton bone index via bone name
 			int32 SkeletonBoneIndex = INDEX_NONE;
-			if (BestBoneMapIndex < Section.BoneMap.Num())
+			if (BestBoneIdx < static_cast<FBoneIndexType>(BoneNameArray.Num()))
 			{
-				SkeletonBoneIndex = Section.BoneMap[BestBoneMapIndex];
+				const FName BoneName = BoneNameArray[BestBoneIdx];
+				SkeletonBoneIndex = RefSkeleton.FindBoneIndex(BoneName);
 			}
 
 			uint8 AssignedSlot = 0;
@@ -384,13 +426,13 @@ namespace UE::MetaHuman::CrowdBodyMerge
 				else
 				{
 					UE_LOGFMT(LogCrowdBodyMerge, Warning, "CrowdBodyMerge: Phase 3 - Vert {Vert}: bone '{Bone}' - no slot found via hierarchy walk. Fallback to first slot.",
-						GlobalVertIndex, BoneName);
+						CompactVertIndex, BoneName);
 				}
 			}
 			else
 			{
 			UE_LOGFMT(LogCrowdBodyMerge, Warning, "CrowdBodyMerge: Phase 3 - Vert {Vert}: no valid bone index. Fallback to first slot.",
-				GlobalVertIndex);
+				CompactVertIndex);
 			}
 
 			if (bUsedFallback)
@@ -400,7 +442,12 @@ namespace UE::MetaHuman::CrowdBodyMerge
 			SlotAssignmentCounts.FindOrAdd(AssignedSlot, 0)++;
 
 			// Update the bitmap for this vertex's UV
-			const FVector2f& UV = Vertex.UVs[0];
+			FVector2f UV(0.0f, 0.0f);
+			TArrayView<const FVertexInstanceID> VertexInstances = BodyMeshDesc.GetVertexVertexInstanceIDs(VertexID);
+			if (VertexInstances.Num() > 0)
+			{
+				UV = VertexInstanceUVs[VertexInstances[0]];
+			}
 			const float WrappedU = WrapUVCoordinate(UV.X);
 			const float WrappedV = WrapUVCoordinate(UV.Y);
 			const int32 BitmapX = FMath::Clamp(FMath::FloorToInt32(WrappedU * OwnershipBitmapSize), 0, OwnershipBitmapSize - 1);
@@ -585,33 +632,26 @@ namespace UE::MetaHuman::CrowdBodyMerge
 	 * to the outfit mesh.
 	 */
 	static void ExtractAndAppendBodyGeometry(
-		USkeletalMesh* BodyMesh,
+		const FMetaHumanCrowdMeshGeometryBundle& BodyBundle,
 		int32 LODIndex,
-		USkeletalMesh* OutfitMesh,
+		FMetaHumanCrowdMeshGeometryBundle& OutfitBundle,
 		const TArray<uint8>& OwnershipBitmap,
 		uint8 TargetSlotIndex,
 		const FImage& FaceMapImage,
 		const GeometryRemoval::FHiddenFaceMapSettings& FaceMapSettings,
 		const USkeleton* TargetSkeleton)
 	{
-		// Get body mesh description
-		const FMeshDescription* BodyMeshDesc = BodyMesh->GetMeshDescription(LODIndex);
-		if (!BodyMeshDesc)
+		// Get body mesh description from the bundle
+		if (!BodyBundle.MeshDescriptions.IsValidIndex(LODIndex) || BodyBundle.MeshDescriptions[LODIndex].Vertices().Num() == 0)
 		{
 			return;
 		}
+		const FMeshDescription* BodyMeshDesc = &BodyBundle.MeshDescriptions[LODIndex];
 
 		// Convert body mesh to import data for easier manipulation
 		FSkeletalMeshImportData ImportedData = FSkeletalMeshImportData::CreateFromMeshDescription(*BodyMeshDesc);
 
 		if (ImportedData.Faces.Num() == 0)
-		{
-			return;
-		}
-
-		// Get the LOD model for vertex UV access (needed for section bone maps)
-		const FSkeletalMeshModel* BodyModel = BodyMesh->GetImportedModel();
-		if (!BodyModel || LODIndex >= BodyModel->LODModels.Num())
 		{
 			return;
 		}
@@ -817,19 +857,14 @@ namespace UE::MetaHuman::CrowdBodyMerge
 		FSkeletalMeshAttributes BodyMeshAttributes(BodyGeometryMD);
 		BodyMeshAttributes.Register();
 
-		const FSkeletalMeshLODInfo* LODInfo = BodyMesh->GetLODInfo(LODIndex);
-		if (!LODInfo)
-		{
-			return;
-		}
-
-		if (!FilteredData.GetMeshDescription(nullptr, &LODInfo->BuildSettings, BodyGeometryMD))
+		FSkeletalMeshBuildSettings DefaultBuildSettings;
+		if (!FilteredData.GetMeshDescription(nullptr, &DefaultBuildSettings, BodyGeometryMD))
 		{
 			return;
 		}
 
 		// Get the outfit mesh description for this LOD (mutable pointer)
-		FMeshDescription* OutfitMD = OutfitMesh->GetMeshDescription(LODIndex);
+		FMeshDescription* OutfitMD = OutfitBundle.MeshDescriptions.IsValidIndex(LODIndex) ? &OutfitBundle.MeshDescriptions[LODIndex] : nullptr;
 		if (!OutfitMD)
 		{
 			return;
@@ -838,51 +873,55 @@ namespace UE::MetaHuman::CrowdBodyMerge
 		// Record pre-append vertex count for skin weight offset
 		const int32 OutfitVertexCountBeforeAppend = OutfitMD->Vertices().Num();
 
-		// Ensure every outfit material has a unique ImportedMaterialSlotName, and update the
-		// MeshDescription polygon group names to match. The mesh rebuild maps polygon groups to
-		// material indices by matching the polygon group's ImportedMaterialSlotName attribute
-		// against each FSkeletalMaterial::ImportedMaterialSlotName. Outfit materials from fitted
-		// Outfits often have ImportedMaterialSlotName set to NAME_None, which breaks this mapping
-		// (all polygon groups named 'None' collapse to the first material). We fix this up before
-		// appending body geometry so that every polygon group ↔ material pair has a unique name.
+		// In a geometry bundle, the polygon group slot names stored on the
+		// MeshDescription may be raw import names that do not match the canonical
+		// MaterialSlotName on Bundle.Materials. Per-section material identity comes
+		// from the LODMaterialMap, not the polygon group slot names.
+		//
+		// The rest of this function identifies materials by slot name when merging
+		// the body geometry into the outfit, so rewrite each polygon group's slot
+		// name to the canonical MaterialSlotName of the material it resolves to.
+		// This runs on a local copy of the body MeshDescription and in-place on the
+		// outfit MeshDescription (using its pre-merge bundle state) before anything
+		// else is mutated.
+		auto CanonicalizeMeshDescriptionPolygonGroupSlotNames = [](
+			FMeshDescription& MD,
+			const FMetaHumanCrowdMeshGeometryBundle& SourceBundle,
+			int32 SourceLODIndex)
 		{
-			TArray<FSkeletalMaterial>& OutfitMaterials = OutfitMesh->GetMaterials();
-			TPolygonGroupAttributesRef<FName> OutfitPGNames =
-				OutfitMD->PolygonGroupAttributes().GetAttributesRef<FName>(MeshAttribute::PolygonGroup::ImportedMaterialSlotName);
-
-			for (const FPolygonGroupID PGID : OutfitMD->PolygonGroups().GetElementIDs())
+			if (MD.PolygonGroups().Num() == 0)
 			{
-				// Polygon group IDs correspond to the section's MaterialIndex (set by
-				// FSkeletalMeshLODModel::GetMeshDescription: FPolygonGroupID(Section.MaterialIndex)).
-				const int32 MaterialIndex = PGID.GetValue();
-				if (OutfitMaterials.IsValidIndex(MaterialIndex))
+				return;
+			}
+			FStaticMeshAttributes Attrs(MD);
+			TPolygonGroupAttributesRef<FName> SlotNames = Attrs.GetPolygonGroupMaterialSlotNames();
+			for (const FPolygonGroupID PGID : MD.PolygonGroups().GetElementIDs())
+			{
+				const int32 BundleMatIdx = UE::MetaHuman::CrowdEditorUtilities::ResolveBundleMaterialIndex(
+					SourceBundle, SourceLODIndex, PGID.GetValue());
+				if (SourceBundle.Materials.IsValidIndex(BundleMatIdx))
 				{
-					FSkeletalMaterial& Mat = OutfitMaterials[MaterialIndex];
-					if (Mat.ImportedMaterialSlotName == NAME_None)
-					{
-						Mat.ImportedMaterialSlotName = FName(*FString::Printf(
-							TEXT("%s_%d"), *Mat.MaterialSlotName.ToString(), MaterialIndex));
-					}
-					if (OutfitPGNames.IsValid())
-					{
-						OutfitPGNames.Set(PGID, Mat.ImportedMaterialSlotName);
-					}
+					SlotNames.Set(PGID, SourceBundle.Materials[BundleMatIdx].MaterialSlotName);
 				}
 			}
-		}
+		};
 
-		// Add body material slots to the outfit mesh. Check for duplicates by ImportedMaterialSlotName
-		// since that's the field used for polygon group ↔ material matching.
+		CanonicalizeMeshDescriptionPolygonGroupSlotNames(BodyGeometryMD, BodyBundle, LODIndex);
+		CanonicalizeMeshDescriptionPolygonGroupSlotNames(*OutfitMD, OutfitBundle, LODIndex);
+
+		// Merge body material slots into the outfit bundle, deduplicating by
+		// MaterialSlotName. The LODMaterialMap for this LOD is rebuilt below once
+		// the final polygon group order is known.
 		{
-			TArray<FSkeletalMaterial>& OutfitMaterials = OutfitMesh->GetMaterials();
-			const TArray<FSkeletalMaterial>& BodyMaterials = BodyMesh->GetMaterials();
+			TArray<FSkeletalMaterial>& OutfitMaterials = OutfitBundle.Materials;
+			const TArray<FSkeletalMaterial>& BodyMaterials = BodyBundle.Materials;
 
 			for (const FSkeletalMaterial& BodyMaterial : BodyMaterials)
 			{
 				bool bAlreadyExists = false;
 				for (const FSkeletalMaterial& OutfitMaterial : OutfitMaterials)
 				{
-					if (OutfitMaterial.ImportedMaterialSlotName == BodyMaterial.ImportedMaterialSlotName)
+					if (OutfitMaterial.MaterialSlotName == BodyMaterial.MaterialSlotName)
 					{
 						bAlreadyExists = true;
 						break;
@@ -896,17 +935,15 @@ namespace UE::MetaHuman::CrowdBodyMerge
 			}
 		}
 
-		// -------------------------------------------------------------------------
-		// Add missing body bones to the outfit mesh's ref skeleton and MeshDescription.
-		// The outfit mesh has already been through RebindToSkeleton, which strips bones not
-		// referenced by existing skin weights. Body geometry may need bones (legs, feet, etc.)
-		// that the outfit doesn't use. We add them now so that:
-		//   (a) the bone index remap succeeds for every body bone
-		//   (b) the appended skin weights reference valid bone indices
-		// -------------------------------------------------------------------------
+		// The outfit skeleton may be missing bones that the appended body geometry
+		// needs -- for example, an upper-garment outfit won't reference leg or foot
+		// bones, but the body geometry being merged in may. Add any bones
+		// referenced by that body geometry (and their ancestors, so the hierarchy
+		// stays valid) to the outfit's ref skeleton and MeshDescription before the
+		// append, so the skin weight bone remap can resolve every body bone.
 		{
-			const FReferenceSkeleton& BodyRefSkel = BodyMesh->GetRefSkeleton();
-			FReferenceSkeleton& OutfitRefSkel = const_cast<FReferenceSkeleton&>(OutfitMesh->GetRefSkeleton());
+			const FReferenceSkeleton& BodyRefSkel = BodyBundle.RefSkeleton;
+			FReferenceSkeleton& OutfitRefSkel = OutfitBundle.RefSkeleton;
 
 			FSkeletalMeshAttributes OutfitMDAttrs(*OutfitMD);
 			FSkeletalMeshAttributesShared::FBoneNameAttributesRef OutfitBoneNames = OutfitMDAttrs.GetBoneNames();
@@ -963,7 +1000,7 @@ namespace UE::MetaHuman::CrowdBodyMerge
 			if (MissingBodyBoneIndices.Num() > 0)
 			{
 				{
-					FReferenceSkeletonModifier Modifier(OutfitRefSkel, OutfitMesh->GetSkeleton());
+					FReferenceSkeletonModifier Modifier(OutfitRefSkel, TargetSkeleton);
 
 					for (const int32 BodyBoneIdx : MissingBodyBoneIndices)
 					{
@@ -993,24 +1030,79 @@ namespace UE::MetaHuman::CrowdBodyMerge
 						OutfitBonePoses.Set(NewBoneID, BonePose);
 					}
 
-					UE_LOGFMT(LogCrowdBodyMerge, Log, "CrowdBodyMerge: Added {NumBones} missing body bones to outfit mesh '{Mesh}' for LOD {LOD}.",
-						MissingBodyBoneIndices.Num(), OutfitMesh->GetName(), LODIndex);
+					UE_LOGFMT(LogCrowdBodyMerge, Log, "CrowdBodyMerge: Added {NumBones} missing body bones to outfit bundle for LOD {LOD}.",
+						MissingBodyBoneIndices.Num(), LODIndex);
 				}
-
-				// Recalculate matrices after modifying the ref skeleton
-				OutfitMesh->CalculateInvRefMatrices();
 			}
 		}
 
-		// Append body geometry to outfit mesh (geometry only — skin weights handled separately)
+		// Append body geometry into the outfit MeshDescription. Skin weights are
+		// handled separately below. AppendMeshDescription matches polygon groups by
+		// slot name; the canonicalization above ensures that match uses the same
+		// names as OutfitBundle.Materials.
 		FStaticMeshOperations::FAppendSettings AppendSettings;
-		// Default settings will match polygon groups by material slot name and create new ones as needed
 		FStaticMeshOperations::AppendMeshDescription(BodyGeometryMD, *OutfitMD, AppendSettings);
+
+		// Rebuild LODMaterialMaps for this LOD by name lookup: for each polygon
+		// group in the merged MeshDescription, find the Materials entry whose
+		// MaterialSlotName matches the polygon group's canonical slot name and
+		// write its index. AppendMeshDescription does not guarantee that the
+		// post-append polygon group order matches the Materials order, so a
+		// name-keyed rebuild is the only way to keep each polygon group's material
+		// identity correct.
+		{
+			if (!OutfitBundle.LODMaterialMaps.IsValidIndex(LODIndex))
+			{
+				OutfitBundle.LODMaterialMaps.SetNum(FMath::Max(OutfitBundle.LODMaterialMaps.Num(), LODIndex + 1));
+			}
+			TArray<int32>& RebuiltMap = OutfitBundle.LODMaterialMaps[LODIndex];
+			const int32 NumPGs = OutfitMD->PolygonGroups().Num();
+			RebuiltMap.SetNum(NumPGs);
+
+			// Build a slot-name -> OutfitBundle.Materials index map for O(1) lookup.
+			TMap<FName, int32> OutfitSlotNameToIndex;
+			OutfitSlotNameToIndex.Reserve(OutfitBundle.Materials.Num());
+			for (int32 MatIdx = 0; MatIdx < OutfitBundle.Materials.Num(); ++MatIdx)
+			{
+				OutfitSlotNameToIndex.FindOrAdd(OutfitBundle.Materials[MatIdx].MaterialSlotName, MatIdx);
+			}
+
+			FStaticMeshAttributes OutfitStaticAttrs(*OutfitMD);
+			TPolygonGroupAttributesConstRef<FName> OutfitSlotNames = OutfitStaticAttrs.GetPolygonGroupMaterialSlotNames();
+
+			for (const FPolygonGroupID PGID : OutfitMD->PolygonGroups().GetElementIDs())
+			{
+				const int32 PGIdx = PGID.GetValue();
+				const FName SlotName = OutfitSlotNames.Get(PGID);
+				if (const int32* FoundMatIdx = OutfitSlotNameToIndex.Find(SlotName))
+				{
+					RebuiltMap[PGIdx] = *FoundMatIdx;
+				}
+				else
+				{
+					// Canonicalization plus the body-material merge should make every PG's
+					// slot name resolvable in OutfitBundle.Materials. Reaching this branch
+					// means the inputs didn't meet that contract -- typically a malformed
+					// source bundle that left a PG's slot name in its raw import form.
+					// Synthesize a stub material entry keyed by the canonical slot name so
+					// the rebuilt map points at a valid index rather than an arbitrary one.
+					UE_LOGFMT(LogCrowdBodyMerge, Warning,
+						"CrowdBodyMerge: No OutfitBundle.Materials entry found for PG slot '{SlotName}' at LOD {LOD} after append. "
+						"Synthesizing stub material entry at index {NewMatIdx}.",
+						SlotName, LODIndex, OutfitBundle.Materials.Num());
+					FSkeletalMaterial Stub;
+					Stub.MaterialSlotName = SlotName;
+					const int32 NewMatIdx = OutfitBundle.Materials.Add(Stub);
+					OutfitSlotNameToIndex.Add(SlotName, NewMatIdx);
+					RebuiltMap[PGIdx] = NewMatIdx;
+				}
+			}
+		}
 
 		// Build bone index remap: body mesh bones → outfit mesh bones.
 		// Now that missing bones have been added, every body bone should be found.
-		const FReferenceSkeleton& BodyRefSkel = BodyMesh->GetRefSkeleton();
-		const FReferenceSkeleton& OutfitRefSkel = OutfitMesh->GetRefSkeleton();
+		const FReferenceSkeleton& BodyRefSkel = BodyBundle.RefSkeleton;
+		const FReferenceSkeleton& OutfitRefSkel = OutfitBundle.RefSkeleton;
 
 		TArray<FBoneIndexType> BoneRemap;
 		BoneRemap.SetNum(BodyRefSkel.GetNum());
@@ -1074,12 +1166,13 @@ namespace UE::MetaHuman::CrowdBodyMerge
 	// -------------------------------------------------------------------------
 
 	void MergeBodyOntoOutfits(
-		const TMap<FMetaHumanPaletteItemKey, USkeletalMesh*>& BodyMeshes,
+		const TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle*>& BodyGeometryBundles,
 		TArray<FSlotData>& Slots,
+		TConstArrayView<int32> LODIndicesToProcess,
 		const USkeleton* TargetSkeleton,
 		const FString& DebugImagePath)
 	{
-		if (Slots.Num() == 0 || BodyMeshes.Num() == 0)
+		if (Slots.Num() == 0 || BodyGeometryBundles.Num() == 0 || LODIndicesToProcess.Num() == 0)
 		{
 			return;
 		}
@@ -1088,27 +1181,49 @@ namespace UE::MetaHuman::CrowdBodyMerge
 		TArray<uint8> OwnershipBitmap;
 		BuildSlotOwnershipBitmap(OwnershipBitmap, Slots);
 
-		// Use the first body mesh for vertex assignment (all bodies share UV layout)
-		USkeletalMesh* FirstBodyMesh = nullptr;
-		for (const TPair<FMetaHumanPaletteItemKey, USkeletalMesh*>& Pair : BodyMeshes)
+		// Pick a body bundle + LOD to seed Phases 2-3 (all bodies share UV layout, so any
+		// bundle/LOD with vertices produces a valid UV-space ownership bitmap that applies
+		// to every body in Phase 5). Iterate bundles until we find one with a usable LOD
+		// from LODIndicesToProcess -- don't commit to the first non-empty bundle if none
+		// of its populated LODs are in range, or we'd silently skip the merge.
+		const FMetaHumanCrowdMeshGeometryBundle* FirstBodyBundle = nullptr;
+		int32 FirstBodyLODIndex = INDEX_NONE;
+		for (const TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle*>& Pair : BodyGeometryBundles)
 		{
-			if (Pair.Value)
+			if (!Pair.Value || Pair.Value->MeshDescriptions.Num() == 0)
 			{
-				FirstBodyMesh = Pair.Value;
+				continue;
+			}
+
+			for (int32 LODIndex : LODIndicesToProcess)
+			{
+				if (Pair.Value->MeshDescriptions.IsValidIndex(LODIndex) &&
+					Pair.Value->MeshDescriptions[LODIndex].Vertices().Num() > 0)
+				{
+					FirstBodyBundle = Pair.Value;
+					FirstBodyLODIndex = LODIndex;
+					break;
+				}
+			}
+
+			if (FirstBodyLODIndex != INDEX_NONE)
+			{
 				break;
 			}
 		}
 
-		if (!FirstBodyMesh)
+		if (!FirstBodyBundle || FirstBodyLODIndex == INDEX_NONE)
 		{
 			return;
 		}
+
+		const FMeshDescription& FirstBodyMeshDesc = FirstBodyBundle->MeshDescriptions[FirstBodyLODIndex];
 
 		const bool bWriteDebugImages = CVarDebugBodyMergeSlotOwnership.GetValueOnAnyThread() && !DebugImagePath.IsEmpty();
 
 		// Phase 2: Assign vertices to slots and build per-slot max bone weights
 		TArray<int32> UnclaimedVerts;
-		AssignVerticesToSlots(OwnershipBitmap, Slots, FirstBodyMesh, UnclaimedVerts);
+		AssignVerticesToSlots(OwnershipBitmap, Slots, FirstBodyMeshDesc, FirstBodyBundle->RefSkeleton, UnclaimedVerts);
 
 		if (bWriteDebugImages)
 		{
@@ -1119,7 +1234,7 @@ namespace UE::MetaHuman::CrowdBodyMerge
 		// Phase 3: Resolve unclaimed vertices via bone hierarchy
 		if (UnclaimedVerts.Num() > 0)
 		{
-			ResolveUnclaimedVerts(OwnershipBitmap, UnclaimedVerts, Slots, FirstBodyMesh);
+			ResolveUnclaimedVerts(OwnershipBitmap, UnclaimedVerts, Slots, FirstBodyMeshDesc, FirstBodyBundle->RefSkeleton);
 		}
 
 		if (bWriteDebugImages)
@@ -1137,35 +1252,35 @@ namespace UE::MetaHuman::CrowdBodyMerge
 		}
 
 		// Phase 5: For each body, for each LOD, for each slot's items, extract and append body geometry
-		for (const TPair<FMetaHumanPaletteItemKey, USkeletalMesh*>& BodyPair : BodyMeshes)
+		for (const TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle*>& BodyPair : BodyGeometryBundles)
 		{
-			USkeletalMesh* BodyMesh = BodyPair.Value;
-			if (!BodyMesh)
+			const FMetaHumanCrowdMeshGeometryBundle* BodyBundle = BodyPair.Value;
+			if (!BodyBundle)
 			{
 				continue;
 			}
-
-			const int32 BodyLODCount = BodyMesh->GetLODNum();
 
 			for (int32 SlotIdx = 0; SlotIdx < Slots.Num(); ++SlotIdx)
 			{
 				FSlotData& Slot = Slots[SlotIdx];
 				for (FSlotItemData& Item : Slot.Items)
 				{
-					USkeletalMesh** OutfitMeshPtr = Item.BodyToOutfitMeshMap.Find(BodyPair.Key);
-					if (!OutfitMeshPtr || !*OutfitMeshPtr)
+					FMetaHumanCrowdMeshGeometryBundle** OutfitBundlePtr = Item.BodyToOutfitGeometryMap.Find(BodyPair.Key);
+					if (!OutfitBundlePtr || !*OutfitBundlePtr)
 					{
 						continue;
 					}
 
-					USkeletalMesh* OutfitMesh = *OutfitMeshPtr;
-					const int32 OutfitLODCount = OutfitMesh->GetLODNum();
-					const int32 LODCount = FMath::Min(BodyLODCount, OutfitLODCount);
+					FMetaHumanCrowdMeshGeometryBundle& OutfitBundle = **OutfitBundlePtr;
 
-					FScopedSkeletalMeshPostEditChange ScopedPostEditChange(OutfitMesh);
-
-					for (int32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
+					for (int32 LODIndex : LODIndicesToProcess)
 					{
+						if (!BodyBundle->MeshDescriptions.IsValidIndex(LODIndex) ||
+							BodyBundle->MeshDescriptions[LODIndex].Vertices().Num() == 0)
+						{
+							continue;
+						}
+
 						// Use this item's face map if available, otherwise use an empty image
 						// (which means no geometry will be stripped — all owned geometry is added)
 						const FImage EmptyImage;
@@ -1179,16 +1294,14 @@ namespace UE::MetaHuman::CrowdBodyMerge
 							: DefaultSettings;
 
 						ExtractAndAppendBodyGeometry(
-							BodyMesh,
+							*BodyBundle,
 							LODIndex,
-							OutfitMesh,
+							OutfitBundle,
 							OwnershipBitmap,
 							static_cast<uint8>(SlotIdx),
 							FaceMapImage,
 							FaceMapSettings,
 							TargetSkeleton);
-
-						OutfitMesh->CommitMeshDescription(LODIndex);
 					}
 				}
 			}

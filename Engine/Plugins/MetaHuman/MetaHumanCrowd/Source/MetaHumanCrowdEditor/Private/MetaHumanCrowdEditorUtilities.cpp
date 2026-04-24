@@ -3,7 +3,12 @@
 #include "MetaHumanCrowdEditorUtilities.h"
 
 #include "MetaHumanCrowdEditorLog.h"
-
+#include "MetaHumanCrowdTypes.h"
+#include "Commands/DNACalibSetLODsCommand.h"
+#include "DNAAssetUserData.h"
+#include "DNACalibDNAReader.h"
+#include "DNA.h"
+#include "SkelMeshDNAUtils.h"
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimData/IAnimationDataController.h"
 #include "Animation/AnimSequence.h"
@@ -17,14 +22,20 @@
 #include "MaterialShared.h"
 #include "MeshBoneReduction.h"
 #include "MeshDescription.h"
+#include "Misc/Guid.h"
+#include "Misc/SecureHash.h"
 #include "Modules/ModuleManager.h"
 #include "NaniteSceneProxy.h"
 #include "ReferenceSkeleton.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "Serialization/MemoryWriter.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkeletalMeshOperations.h"
 #include "SkeletalMeshTypes.h"
+#include "StaticMeshAttributes.h"
+
+#include "Commands/DNACalibRemoveAnimatedMapCommand.h"
 
 namespace UE::MetaHuman::CrowdEditorUtilities
 {
@@ -38,7 +49,7 @@ void SafeEnableNanite(TNotNull<USkeletalMesh*> Mesh)
 		return;
 	}
 
-	FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(Mesh);
+	UE::MetaHuman::CrowdEditorUtilities::FScopedSkeletalMeshChange ScopedSkeletalMeshChange(Mesh);
 
 	for (FSkeletalMaterial& SkelMaterial : Mesh->GetMaterials())
 	{
@@ -61,11 +72,17 @@ void SafeEnableNanite(TNotNull<USkeletalMesh*> Mesh)
 
 		if (SkelMaterial.MaterialInterface)
 		{
-			FMaterialUpdateContext UpdateContext;
-			// Ensure the material has the usage flags required for Nanite skeletal mesh rendering.
-			// Without these, NaniteResources.cpp will replace the material with the engine default at runtime.
-			SkelMaterial.MaterialInterface->SetMaterialUsage(MATUSAGE_SkeletalMesh);
-			SkelMaterial.MaterialInterface->SetMaterialUsage(MATUSAGE_Nanite);
+			// Only enter this scope if the flags need setting, because FMaterialUpdateContext is a
+			// heavy operation.
+			if (!SkelMaterial.MaterialInterface->GetUsageByFlag(MATUSAGE_SkeletalMesh)
+				|| !SkelMaterial.MaterialInterface->GetUsageByFlag(MATUSAGE_Nanite))
+			{
+				FMaterialUpdateContext UpdateContext;
+				// Ensure the material has the usage flags required for Nanite skeletal mesh rendering.
+				// Without these, NaniteResources.cpp will replace the material with the engine default at runtime.
+				SkelMaterial.MaterialInterface->SetMaterialUsage(MATUSAGE_SkeletalMesh);
+				SkelMaterial.MaterialInterface->SetMaterialUsage(MATUSAGE_Nanite);
+			}
 		}
 	}
 
@@ -74,7 +91,7 @@ void SafeEnableNanite(TNotNull<USkeletalMesh*> Mesh)
 
 void RemoveUnusedBones(TNotNull<USkeletalMesh*> Mesh)
 {
-	FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(Mesh);
+	UE::MetaHuman::CrowdEditorUtilities::FScopedSkeletalMeshChange ScopedSkeletalMeshChange(Mesh);
 
 	IMeshBoneReductionModule& MeshBoneReductionModule = FModuleManager::Get().LoadModuleChecked<IMeshBoneReductionModule>("MeshBoneReduction");
 	IMeshBoneReduction& MeshBoneReduction = *MeshBoneReductionModule.GetMeshBoneReductionInterface();
@@ -240,7 +257,7 @@ bool TryRebindToSkeleton(TNotNull<USkeletalMesh*> Mesh, TNotNull<USkeleton*> New
 
 	// Apply the new skeleton, cleaned ref skeleton, and trigger a full rebuild.
 	{
-		FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(Mesh);
+		UE::MetaHuman::CrowdEditorUtilities::FScopedSkeletalMeshChange ScopedSkeletalMeshChange(Mesh);
 
 		Mesh->SetSkeleton(NewSkeleton);
 		Mesh->SetRefSkeleton(NewRefSkel);
@@ -666,6 +683,737 @@ UAnimSequence* MergeAnimations(
 	OutAnim->MarkPackageDirty();
 
 	return OutAnim;
+}
+
+int32 ResolveBundleMaterialIndex(const FMetaHumanCrowdMeshGeometryBundle& Bundle, int32 LODIndex, int32 PGIndex)
+{
+	if (Bundle.LODMaterialMaps.IsValidIndex(LODIndex))
+	{
+		const TArray<int32>& Map = Bundle.LODMaterialMaps[LODIndex];
+		if (Map.IsValidIndex(PGIndex) && Map[PGIndex] != INDEX_NONE)
+		{
+			return Map[PGIndex];
+		}
+	}
+	return PGIndex; // identity fallback, matches the engine contract for empty LODMaterialMap
+}
+
+void ExtractGeometryBundle(
+	TNotNull<const USkeletalMesh*> Mesh,
+	FMetaHumanCrowdMeshGeometryBundle& OutBundle)
+{
+	OutBundle.RefSkeleton = Mesh->GetRefSkeleton();
+	OutBundle.Materials = Mesh->GetMaterials();
+
+	const int32 NumLODs = Mesh->GetLODNum();
+	OutBundle.MeshDescriptions.SetNum(NumLODs);
+	OutBundle.LODMaterialMaps.SetNum(NumLODs);
+
+	for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+	{
+		const FMeshDescription* MeshDesc = Mesh->GetMeshDescription(LODIndex);
+		if (MeshDesc)
+		{
+			OutBundle.MeshDescriptions[LODIndex] = *MeshDesc;
+		}
+		else if (const FSkeletalMeshModel* ImportedModel = Mesh->GetImportedModel())
+		{
+			if (ImportedModel->LODModels.IsValidIndex(LODIndex))
+			{
+				// Reconstruct MeshDescription from the ImportedModel if source wasn't available
+				FMeshDescription ReconstructedMD;
+				const USkeletalMesh* MeshPtr = Mesh;
+				ImportedModel->LODModels[LODIndex].GetMeshDescription(const_cast<USkeletalMesh*>(MeshPtr), LODIndex, ReconstructedMD);
+				OutBundle.MeshDescriptions[LODIndex] = MoveTemp(ReconstructedMD);
+			}
+		}
+
+		// Snapshot the per-LOD section->material remap. This is the authoritative source of
+		// per-section material identity under the geometry-bundle contract; PG slot names in
+		// the MeshDescriptions are preserved as imported (they may be raw FBX import names
+		// that do not match the canonical MaterialSlotName of the section's actual material).
+		// Reconstruction resolves section materials via LODMaterialMaps[LOD][PGIndex].
+		if (const FSkeletalMeshLODInfo* LODInfo = Mesh->GetLODInfo(LODIndex))
+		{
+			OutBundle.LODMaterialMaps[LODIndex] = LODInfo->LODMaterialMap;
+		}
+	}
+}
+
+bool PopulateSkeletalMeshFromMeshDescriptions(
+	TNotNull<USkeletalMesh*> InSkeletalMesh,
+	TArray<FMeshDescription>&& InMeshDescriptions,
+	const FReferenceSkeleton& InReferenceSkeleton,
+	TConstArrayView<FSkeletalMaterial> InMaterials)
+{
+	if (InSkeletalMesh->GetLODNum() != 0)
+	{
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Error,
+			"PopulateSkeletalMeshFromMeshDescriptions: Skeletal mesh '{Mesh}' is not empty",
+			InSkeletalMesh->GetPathName());
+		return false;
+	}
+
+	if (InMeshDescriptions.IsEmpty())
+	{
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Error,
+			"PopulateSkeletalMeshFromMeshDescriptions: No mesh descriptions given");
+		return false;
+	}
+
+	InSkeletalMesh->SetMaterials(TArray<FSkeletalMaterial>{InMaterials});
+
+	{
+		UE::MetaHuman::CrowdEditorUtilities::FScopedSkeletalMeshChange ScopedSkeletalMeshChange(InSkeletalMesh);
+		InSkeletalMesh->PreEditChange(nullptr);
+		InSkeletalMesh->SetRefSkeleton(InReferenceSkeleton);
+		InSkeletalMesh->CalculateInvRefMatrices();
+
+		for (int32 LODIndex = 0; LODIndex < InMeshDescriptions.Num(); ++LODIndex)
+		{
+			FSkeletalMeshLODInfo& SkeletalLODInfo = InSkeletalMesh->AddLODInfo();
+			InSkeletalMesh->GetImportedModel()->LODModels.Add(new FSkeletalMeshLODModel());
+
+			SkeletalLODInfo.ReductionSettings.NumOfTrianglesPercentage = 1.0f;
+			SkeletalLODInfo.ReductionSettings.NumOfVertPercentage = 1.0f;
+			SkeletalLODInfo.ReductionSettings.MaxDeviationPercentage = 0.0f;
+			SkeletalLODInfo.LODHysteresis = 0.02f;
+			SkeletalLODInfo.BuildSettings.bRecomputeNormals = false;
+			SkeletalLODInfo.BuildSettings.bRecomputeTangents = false;
+
+			InSkeletalMesh->CreateMeshDescription(LODIndex, MoveTemp(InMeshDescriptions[LODIndex]));
+			InSkeletalMesh->CommitMeshDescription(LODIndex);
+		}
+	}
+
+	return true;
+}
+
+USkeletalMesh* ConstructMeshFromBundle(
+	const FMetaHumanCrowdMeshGeometryBundle& Bundle,
+	const FMeshConstructionParams& Params,
+	UObject* Outer,
+	FName MeshName)
+{
+
+	if (Params.LODsToKeep.IsEmpty() || !Params.TargetSkeleton)
+	{
+		return nullptr;
+	}
+
+	// Validate that all requested LODs exist in the bundle
+	for (int32 LODIndex : Params.LODsToKeep)
+	{
+		if (!Bundle.MeshDescriptions.IsValidIndex(LODIndex) || Bundle.MeshDescriptions[LODIndex].Vertices().Num() == 0)
+		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "ConstructMeshFromBundle: Requested LOD {LODIndex} not available in bundle (has {NumLODs} LODs). Skipping mesh.",
+				LODIndex, Bundle.MeshDescriptions.Num());
+			return nullptr;
+		}
+	}
+
+	// Step 1: Select LODs from bundle, creating deep copies we can modify.
+	//
+	// Invariant: the first entry of Params.LODsToKeep becomes SelectedLODs[0], which the
+	// engine build treats as LOD 0 and passes through AdjustImportDataFaceMaterialIndex
+	// (which only runs for LOD 0). Step 5b-remap builds CompactedMaterials by walking
+	// SelectedLODs in order, so CompactedMaterials entries for SelectedLODs[0]'s PGs appear
+	// at their PG IDs first. This keeps MaterialRemap identity in the engine's LOD 0 name
+	// match, leaving Face.MatIndex == PG ID, which Step 11 relies on. Callers should pass
+	// LODsToKeep in ascending order from the lowest source LOD they want.
+	TArray<FMeshDescription> SelectedLODs;
+	SelectedLODs.Reserve(Params.LODsToKeep.Num());
+	for (int32 LODIndex : Params.LODsToKeep)
+	{
+		SelectedLODs.Add(Bundle.MeshDescriptions[LODIndex]);
+	}
+
+
+	// Step 2: Collect all bones referenced by skin weights across selected LODs
+	TSet<FName> ReferencedBoneNames;
+	for (const FMeshDescription& MeshDesc : SelectedLODs)
+	{
+		FSkeletalMeshConstAttributes Attrs(MeshDesc);
+		if (!Attrs.HasBones())
+		{
+			continue;
+		}
+
+		FSkinWeightsVertexAttributesConstRef SkinWeights = Attrs.GetVertexSkinWeights();
+		FSkeletalMeshAttributesShared::FBoneNameAttributesConstRef BoneNames = Attrs.GetBoneNames();
+
+		if (!SkinWeights.IsValid() || !BoneNames.IsValid())
+		{
+			continue;
+		}
+
+		for (const FVertexID VertexID : MeshDesc.Vertices().GetElementIDs())
+		{
+			FVertexBoneWeightsConst Weights = SkinWeights.Get(VertexID);
+			for (int32 Idx = 0; Idx < Weights.Num(); ++Idx)
+			{
+				const FBoneIndexType BoneIdx = Weights[Idx].GetBoneIndex();
+				FBoneID BoneID(BoneIdx);
+				if (Attrs.Bones().IsValid(BoneID))
+				{
+					ReferencedBoneNames.Add(BoneNames.Get(BoneID));
+				}
+			}
+		}
+	}
+
+	// Step 3: Add ancestor chains
+	const FReferenceSkeleton& SourceRefSkel = Bundle.RefSkeleton;
+	TSet<int32> BoneIndicesToKeep;
+	for (const FName& BoneName : ReferencedBoneNames)
+	{
+		int32 BoneIdx = SourceRefSkel.FindRawBoneIndex(BoneName);
+		while (BoneIdx != INDEX_NONE && !BoneIndicesToKeep.Contains(BoneIdx))
+		{
+			BoneIndicesToKeep.Add(BoneIdx);
+			BoneIdx = SourceRefSkel.GetParentIndex(BoneIdx);
+		}
+	}
+
+	// Step 4: Build pruned RefSkeleton (sorted by original index to preserve hierarchy order)
+	TArray<int32> SortedBoneIndices = BoneIndicesToKeep.Array();
+	SortedBoneIndices.Sort();
+
+	// Map from original bone index to pruned bone index
+	TMap<int32, int32> OldToNewBoneIndex;
+	FReferenceSkeleton PrunedRefSkel;
+	{
+		FReferenceSkeletonModifier Modifier(PrunedRefSkel, Params.TargetSkeleton);
+		for (int32 NewIdx = 0; NewIdx < SortedBoneIndices.Num(); ++NewIdx)
+		{
+			const int32 OldIdx = SortedBoneIndices[NewIdx];
+			OldToNewBoneIndex.Add(OldIdx, NewIdx);
+
+			FMeshBoneInfo BoneInfo;
+			BoneInfo.Name = SourceRefSkel.GetBoneName(OldIdx);
+
+			const int32 OldParentIdx = SourceRefSkel.GetParentIndex(OldIdx);
+			BoneInfo.ParentIndex = (OldParentIdx != INDEX_NONE) ? OldToNewBoneIndex.FindRef(OldParentIdx) : INDEX_NONE;
+
+			Modifier.Add(BoneInfo, SourceRefSkel.GetRawRefBonePose()[OldIdx]);
+		}
+	}
+
+	// Step 5: Remap bone indices in the MeshDescriptions
+	for (FMeshDescription& MeshDesc : SelectedLODs)
+	{
+		FSkeletalMeshAttributes Attrs(MeshDesc);
+		if (!Attrs.HasBones())
+		{
+			continue;
+		}
+
+		// Rebuild bone elements to match pruned skeleton
+		FSkeletalMeshAttributes::FBoneArray& Bones = Attrs.Bones();
+		FSkeletalMeshAttributesShared::FBoneNameAttributesRef BoneNames = Attrs.GetBoneNames();
+		FSkeletalMeshAttributes::FBoneParentIndexAttributesRef BoneParents = Attrs.GetBoneParentIndices();
+		FSkeletalMeshAttributes::FBonePoseAttributesRef BonePoses = Attrs.GetBonePoses();
+
+		// Collect existing bone data.
+		//
+		// OriginalIndex is the raw FBoneID value, not an iteration ordinal. Skin weights
+		// store bone indices as FBoneIndexType values that correspond to FBoneID element
+		// IDs, so any remap keyed from skin-weight indices must key on the same FBoneID
+		// values. If bones have ever been deleted without compaction, element IDs are
+		// sparse and an ordinal counter would desync from what skin weights reference.
+		struct FBoneData
+		{
+			FName Name;
+			int32 OriginalIndex;
+		};
+		TArray<FBoneData> ExistingBones;
+		TMap<FName, int32> BoneNameToOrigIndex;
+		for (const FBoneID BoneID : Bones.GetElementIDs())
+		{
+			FBoneData& Data = ExistingBones.AddDefaulted_GetRef();
+			Data.Name = BoneNames.Get(BoneID);
+			Data.OriginalIndex = BoneID.GetValue();
+			BoneNameToOrigIndex.Add(Data.Name, Data.OriginalIndex);
+		}
+
+		// Build remap from old MeshDescription bone index to new pruned index
+		TMap<FBoneIndexType, FBoneIndexType> MDOldToNew;
+		for (const FBoneData& Data : ExistingBones)
+		{
+			const int32 OrigRefSkelIdx = SourceRefSkel.FindRawBoneIndex(Data.Name);
+			if (OrigRefSkelIdx != INDEX_NONE)
+			{
+				const int32* NewIdx = OldToNewBoneIndex.Find(OrigRefSkelIdx);
+				if (NewIdx)
+				{
+					MDOldToNew.Add(static_cast<FBoneIndexType>(Data.OriginalIndex), static_cast<FBoneIndexType>(*NewIdx));
+				}
+			}
+		}
+
+		// Remap skin weights
+		FSkinWeightsVertexAttributesRef SkinWeights = Attrs.GetVertexSkinWeights();
+		if (SkinWeights.IsValid())
+		{
+			UE::AnimationCore::FBoneWeightsSettings Settings;
+			Settings.SetNormalizeType(UE::AnimationCore::EBoneWeightNormalizeType::Always);
+
+			for (const FVertexID VertexID : MeshDesc.Vertices().GetElementIDs())
+			{
+				const FVertexBoneWeights OldWeights = SkinWeights.Get(VertexID);
+				TArray<UE::AnimationCore::FBoneWeight> NewWeightArray;
+				for (int32 Idx = 0; Idx < OldWeights.Num(); ++Idx)
+				{
+					const FBoneIndexType OldBoneIdx = OldWeights[Idx].GetBoneIndex();
+					const FBoneIndexType* NewBoneIdx = MDOldToNew.Find(OldBoneIdx);
+					if (NewBoneIdx)
+					{
+						NewWeightArray.Add(UE::AnimationCore::FBoneWeight(*NewBoneIdx, OldWeights[Idx].GetWeight()));
+					}
+				}
+				SkinWeights.Set(VertexID, UE::AnimationCore::FBoneWeights::Create(NewWeightArray, Settings));
+			}
+		}
+
+		// Reset bone elements to match pruned skeleton
+		Bones.Reset(PrunedRefSkel.GetRawBoneNum());
+		for (int32 NewBoneIdx = 0; NewBoneIdx < PrunedRefSkel.GetRawBoneNum(); ++NewBoneIdx)
+		{
+			const FBoneID NewBoneID = Attrs.CreateBone();
+			BoneNames.Set(NewBoneID, PrunedRefSkel.GetBoneName(NewBoneIdx));
+			BoneParents.Set(NewBoneID, PrunedRefSkel.GetParentIndex(NewBoneIdx));
+			BonePoses.Set(NewBoneID, PrunedRefSkel.GetRawRefBonePose()[NewBoneIdx]);
+		}
+	}
+
+	// Step 5a: Canonicalise PG slot names on the local SelectedLODs working copies.
+	//
+	// Under the Option B geometry-bundle contract, PG slot names in Bundle.MeshDescriptions
+	// are raw FBX import names; per-section material identity is the resolved Bundle.Materials
+	// index (via ResolveBundleMaterialIndex). The downstream steps (5b section removal,
+	// 5b-remap material union, engine build) all key off PG slot names, so we rewrite each
+	// PG's slot name to Bundle.Materials[Resolved].MaterialSlotName once up front, on the
+	// local working copies. The Bundle itself is not mutated.
+	//
+	// Canonical names are preserved through MeshDesc.Compact() (slot names are attribute
+	// values keyed by post-compact PG IDs), so section removal in Step 5b is compact-safe
+	// without needing to re-resolve through LODMaterialMaps after Compact.
+	//
+	// Edge case: when Bundle.Materials[k].MaterialSlotName != ImportedMaterialSlotName (user
+	// renamed a slot in the editor after import), the engine's LOD 0 name-match
+	// (AdjustImportDataFaceMaterialIndex) will fail to find our canonical MaterialSlotName
+	// among ImportedMaterialSlotNames and early-return, leaving Face.MatIndex == PG ID.
+	// Step 11 then writes an identity LODMaterialMap for that LOD which resolves correctly
+	// at render time. A warning is logged by the engine in that case but the final section
+	// -> material assignment is correct.
+	for (int32 SelIdx = 0; SelIdx < SelectedLODs.Num(); ++SelIdx)
+	{
+		const int32 SrcLODIndex = Params.LODsToKeep[SelIdx];
+		FMeshDescription& MD = SelectedLODs[SelIdx];
+		if (MD.PolygonGroups().Num() == 0)
+		{
+			continue;
+		}
+		FStaticMeshAttributes Attrs(MD);
+		TPolygonGroupAttributesRef<FName> SlotNames = Attrs.GetPolygonGroupMaterialSlotNames();
+		for (const FPolygonGroupID PGID : MD.PolygonGroups().GetElementIDs())
+		{
+			const int32 BundleMatIdx = ResolveBundleMaterialIndex(Bundle, SrcLODIndex, PGID.GetValue());
+			if (Bundle.Materials.IsValidIndex(BundleMatIdx))
+			{
+				SlotNames.Set(PGID, Bundle.Materials[BundleMatIdx].MaterialSlotName);
+			}
+			// If out of range, leave the PG slot name as-is; the fallback path in Step 5b-remap
+			// will surface a warning and synthesise a stub material.
+		}
+	}
+
+	// Step 5b: Remove sections from MeshDescriptions before building the skeletal mesh.
+	// This must happen before SafeEnableNanite (Step 8) which replaces translucent materials,
+	// so we can still detect them from the original Bundle.Materials.
+	//
+	// PG slot names were canonicalised in Step 5a, so matching SlotNames.Get(PGID) against
+	// Params.SectionsToRemove works directly. For the translucency check we resolve the
+	// material by slot-name lookup into Bundle.Materials.
+	if (!Params.SectionsToRemove.IsEmpty() || Params.bRemoveTranslucentSections)
+	{
+		// Build a canonical slot-name -> Bundle.Materials index map for the translucency check.
+		TMap<FName, int32> BundleSlotNameToIndex;
+		if (Params.bRemoveTranslucentSections)
+		{
+			BundleSlotNameToIndex.Reserve(Bundle.Materials.Num());
+			for (int32 MatIdx = 0; MatIdx < Bundle.Materials.Num(); ++MatIdx)
+			{
+				BundleSlotNameToIndex.FindOrAdd(Bundle.Materials[MatIdx].MaterialSlotName, MatIdx);
+			}
+		}
+
+		for (FMeshDescription& MeshDesc : SelectedLODs)
+		{
+			FStaticMeshAttributes StaticAttrs(MeshDesc);
+			TPolygonGroupAttributesConstRef<FName> SlotNames = StaticAttrs.GetPolygonGroupMaterialSlotNames();
+
+			// Collect polygons in polygon groups that should be removed.
+			// We delete polygons (not triangles) because DeletePolygons correctly
+			// cleans up contained triangles and then orphaned polygon groups.
+			TArray<FPolygonID> PolygonsToDelete;
+			for (const FPolygonGroupID PolygonGroupID : MeshDesc.PolygonGroups().GetElementIDs())
+			{
+				const FName SlotName = SlotNames.Get(PolygonGroupID);
+				bool bShouldRemove = Params.SectionsToRemove.Contains(SlotName);
+
+				if (!bShouldRemove && Params.bRemoveTranslucentSections)
+				{
+					// Check original material blend mode (before Nanite replacement)
+					if (const int32* BundleMatIdx = BundleSlotNameToIndex.Find(SlotName))
+					{
+						if (Bundle.Materials[*BundleMatIdx].MaterialInterface &&
+							!Nanite::IsSupportedBlendMode(*Bundle.Materials[*BundleMatIdx].MaterialInterface))
+						{
+							bShouldRemove = true;
+						}
+					}
+				}
+
+				if (bShouldRemove)
+				{
+					for (const FPolygonID PolygonID : MeshDesc.Polygons().GetElementIDs())
+					{
+						if (MeshDesc.GetPolygonPolygonGroup(PolygonID) == PolygonGroupID)
+						{
+							PolygonsToDelete.Add(PolygonID);
+						}
+					}
+				}
+			}
+
+			if (PolygonsToDelete.Num() > 0)
+			{
+				MeshDesc.DeletePolygons(PolygonsToDelete);
+				FElementIDRemappings Remappings;
+				MeshDesc.Compact(Remappings);
+			}
+		}
+	}
+
+	// Step 5b-remap: Build a union materials array across all selected LODs keyed by the
+	// (canonical) PG slot name. The PG-to-compacted mapping is captured per LOD for use
+	// in LODMaterialMap later.
+	//
+	// Since Step 5a canonicalised PG slot names to MaterialSlotName, slot-name lookup into
+	// Bundle.Materials resolves unambiguously. This is compact-safe (slot-name attributes
+	// survive MeshDesc.Compact()) and avoids needing to track post-compact PG-ID remapping.
+	//
+	// CompactedMaterials entries are copies of Bundle.Materials entries, preserving both
+	// MaterialSlotName and ImportedMaterialSlotName. The engine's LOD 0 name-based
+	// AdjustImportDataFaceMaterialIndex matches PG slot names (now canonical) against
+	// CompactedMaterials[i].ImportedMaterialSlotName; if those diverge, the engine
+	// early-returns leaving Face.MatIndex == PG ID and Step 11's LODMaterialMap resolves
+	// the section to the correct CompactedMaterials entry at render time.
+	//
+	// This remap is necessary because:
+	// - The engine sets Face.MatIndex = PolygonGroupID.GetValue() (from CreateFromMeshDescription)
+	// - AdjustImportDataFaceMaterialIndex only does name-based remapping for LOD 0
+	// - For LOD 1+, Section.MaterialIndex = PG ID directly, which may not match the materials array
+	// - LODMaterialMap on the output mesh corrects this at render time (set in Step 11)
+	TArray<FSkeletalMaterial> CompactedMaterials;
+	TArray<TArray<int32>> PerLODMaterialRemap; // PerLODMaterialRemap[selLODIdx][PG_ID] = CompactedMaterials index
+	{
+		// Build canonical slot-name -> Bundle.Materials index map for fast lookup.
+		TMap<FName, int32> BundleSlotNameToIndex;
+		BundleSlotNameToIndex.Reserve(Bundle.Materials.Num());
+		for (int32 MatIdx = 0; MatIdx < Bundle.Materials.Num(); ++MatIdx)
+		{
+			BundleSlotNameToIndex.FindOrAdd(Bundle.Materials[MatIdx].MaterialSlotName, MatIdx);
+		}
+
+		// Dedup across LODs by canonical slot name; first-seen wins.
+		TMap<FName, int32> SlotNameToCompactedIdx;
+
+		PerLODMaterialRemap.SetNum(SelectedLODs.Num());
+		for (int32 SelIdx = 0; SelIdx < SelectedLODs.Num(); ++SelIdx)
+		{
+			const FMeshDescription& MD = SelectedLODs[SelIdx];
+			FStaticMeshAttributes Attrs(const_cast<FMeshDescription&>(MD));
+			TPolygonGroupAttributesConstRef<FName> SlotNames = Attrs.GetPolygonGroupMaterialSlotNames();
+
+			TArray<int32>& Remap = PerLODMaterialRemap[SelIdx];
+			Remap.SetNum(MD.PolygonGroups().Num());
+
+			for (const FPolygonGroupID PGID : MD.PolygonGroups().GetElementIDs())
+			{
+				const FName SlotName = SlotNames.Get(PGID);
+
+				if (const int32* ExistingCompactedIdx = SlotNameToCompactedIdx.Find(SlotName))
+				{
+					Remap[PGID.GetValue()] = *ExistingCompactedIdx;
+					continue;
+				}
+
+				int32 NewCompactedIdx = INDEX_NONE;
+				if (const int32* BundleMatIdx = BundleSlotNameToIndex.Find(SlotName))
+				{
+					NewCompactedIdx = CompactedMaterials.Add(Bundle.Materials[*BundleMatIdx]);
+				}
+				else
+				{
+					// No matching Bundle.Materials entry. This happens when Step 5a left a
+					// PG slot name unchanged because its resolved index was out of range,
+					// i.e. the source bundle was malformed. Preserve the old fallback so a
+					// bad bundle doesn't crash the pipeline.
+					UE_LOGFMT(LogMetaHumanCrowdEditor, Warning,
+						"[CMFB] Step5b-remap: No Bundle.Materials entry for canonical slot name '{SlotName}' (SelLOD[{SelIdx}] PG {PGID}). Synthesising stub.",
+						SlotName, SelIdx, PGID.GetValue());
+					FSkeletalMaterial Fallback;
+					Fallback.MaterialSlotName = SlotName;
+					NewCompactedIdx = CompactedMaterials.Add(Fallback);
+				}
+
+				SlotNameToCompactedIdx.Add(SlotName, NewCompactedIdx);
+				Remap[PGID.GetValue()] = NewCompactedIdx;
+			}
+		}
+	}
+	// Step 5c: Disable shadow casting on specified sections.
+	// We track which polygon group indices need shadow disabled; after the mesh is built,
+	// we apply this to UserSectionsData on the LODModel so it persists across rebuilds.
+	TSet<FName> ShadowDisableSlotNames;
+	if (!Params.SectionsToDisableShadow.IsEmpty())
+	{
+		ShadowDisableSlotNames = TSet<FName>(Params.SectionsToDisableShadow);
+	}
+
+	// Step 6: Build the skeletal mesh from the prepared MeshDescriptions.
+	// Everything that modifies the mesh before the build goes inside this outer scope.
+	// PopulateSkeletalMeshFromMeshDescriptions has a nested scope that is a no-op here;
+	// the actual build happens when this outer scope exits.
+	USkeletalMesh* Mesh = NewObject<USkeletalMesh>(Outer, MeshName, RF_Public);
+
+	{
+		UE::MetaHuman::CrowdEditorUtilities::FScopedSkeletalMeshChange ScopedSkeletalMeshChange(Mesh);
+
+		if (!PopulateSkeletalMeshFromMeshDescriptions(Mesh, MoveTemp(SelectedLODs), PrunedRefSkel, CompactedMaterials))
+		{
+			return nullptr;
+		}
+
+		Mesh->SetSkeleton(Params.TargetSkeleton);
+
+		// Step 7: DNA preservation
+		if (Params.bPreserveDNA && Params.SourceDNAMesh)
+		{
+			if (UDNAAssetUserData* SourceDNAUserData = Params.SourceDNAMesh->GetAssetUserData<UDNAAssetUserData>())
+			{
+				UDNAAssetUserData* NewDNAUserData = DuplicateObject(SourceDNAUserData, Mesh);
+				if (NewDNAUserData && NewDNAUserData->DNAAsset)
+				{
+					NewDNAUserData->DNAAsset = DuplicateObject(NewDNAUserData->DNAAsset, Outer);
+
+					// Calibrate DNA LODs to match the kept LODs
+					if (TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(Params.SourceDNAMesh))
+					{
+						TArray<uint16> LODsToSet;
+						Algo::Transform(Params.LODsToKeep, LODsToSet, [](int32 LODIndex)
+						{
+							return static_cast<uint16>(LODIndex);
+						});
+						FDNACalibSetLODsCommand SetLODsCommand{ LODsToSet };
+						TSharedPtr<FDNACalibDNAReader> OutputDNAReader = MakeShared<FDNACalibDNAReader>(DNAReader.Get());
+						SetLODsCommand.Run(OutputDNAReader.Get());
+						USkelMeshDNAUtils::SetDNAReader(Mesh, OutputDNAReader);
+						if (NewDNAUserData->DNAAsset)
+						{
+							NewDNAUserData->DNAAsset->ConvertDNAReaderToInitialSource();
+						}
+					}
+
+					Mesh->AddAssetUserData(NewDNAUserData);
+				}
+			}
+		}
+
+		// Step 8: Nanite
+		if (Params.bEnableNanite)
+		{
+			SafeEnableNanite(Mesh);
+		}
+
+
+		// Step 9: Instancing
+		if (Params.bOptimizeForInstancing)
+		{
+			SetOptimizeForInstancing(Mesh);
+		}
+
+		// Step 10: Bone influence limit
+		if (Params.BoneInfluenceLimit > 0)
+		{
+			for (int32 LODIndex = 0; LODIndex < Mesh->GetLODNum(); ++LODIndex)
+			{
+				FSkeletalMeshLODInfo* LODInfo = Mesh->GetLODInfo(LODIndex);
+				if (LODInfo)
+				{
+					LODInfo->BuildSettings.BoneInfluenceLimit = Params.BoneInfluenceLimit;
+				}
+			}
+		}
+	}
+
+	// Step 11: Populate LODMaterialMap using the per-LOD remap captured before MoveTemp.
+	// The engine sets Section.MaterialIndex = PG ID for LOD 1+, which doesn't match
+	// CompactedMaterials indices when LODs have different PG sets. PerLODMaterialRemap
+	// maps each section's PG-derived MaterialIndex to the correct CompactedMaterials index.
+	{
+		FSkeletalMeshModel* ImportedModel = Mesh->GetImportedModel();
+		if (ImportedModel)
+		{
+			for (int32 LODIndex = 0; LODIndex < ImportedModel->LODModels.Num(); ++LODIndex)
+			{
+				FSkeletalMeshLODInfo* LODInfo = Mesh->GetLODInfo(LODIndex);
+				const FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[LODIndex];
+				if (LODInfo && LODInfo->LODMaterialMap.IsEmpty())
+				{
+					LODInfo->LODMaterialMap.SetNum(LODModel.Sections.Num());
+					for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
+					{
+						const int32 SectionMatIdx = LODModel.Sections[SectionIndex].MaterialIndex;
+						int32 RemappedIdx = SectionMatIdx; // fallback: identity
+
+						if (PerLODMaterialRemap.IsValidIndex(LODIndex) && PerLODMaterialRemap[LODIndex].IsValidIndex(SectionMatIdx))
+						{
+							RemappedIdx = PerLODMaterialRemap[LODIndex][SectionMatIdx];
+						}
+
+						LODInfo->LODMaterialMap[SectionIndex] = RemappedIdx;
+					}
+				}
+			}
+		}
+	}
+
+	// Step 12: Disable shadow casting on specified sections via UserSectionsData.
+	// This runs after the scoped post-edit-change exits (mesh is built), so LODModel sections
+	// are available. UserSectionsData persists across future rebuilds.
+	if (!ShadowDisableSlotNames.IsEmpty())
+	{
+		const TArray<FSkeletalMaterial>& Materials = Mesh->GetMaterials();
+		FSkeletalMeshModel* ImportedModel = Mesh->GetImportedModel();
+		if (ImportedModel)
+		{
+			for (int32 LODIndex = 0; LODIndex < ImportedModel->LODModels.Num(); ++LODIndex)
+			{
+				FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[LODIndex];
+				const FSkeletalMeshLODInfo* LODInfo = Mesh->GetLODInfo(LODIndex);
+				for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
+				{
+					FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
+					// Resolve material index through LODMaterialMap (same path the renderer uses)
+					int32 UseMaterialIndex = Section.MaterialIndex;
+					if (LODInfo && LODInfo->LODMaterialMap.IsValidIndex(SectionIndex) && LODInfo->LODMaterialMap[SectionIndex] != INDEX_NONE)
+					{
+						UseMaterialIndex = LODInfo->LODMaterialMap[SectionIndex];
+					}
+					if (Materials.IsValidIndex(UseMaterialIndex))
+					{
+						const FName SlotName = Materials[UseMaterialIndex].MaterialSlotName;
+						if (ShadowDisableSlotNames.Contains(SlotName))
+						{
+							FSkelMeshSourceSectionUserData& UserData =
+								FSkelMeshSourceSectionUserData::GetSourceSectionUserData(LODModel.UserSectionsData, Section);
+							UserData.bCastShadow = false;
+							Section.bCastShadow = false;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return Mesh;
+}
+
+// Bump this when the hashing logic below changes semantics, to invalidate
+// DDC entries produced by older versions of this code.
+static const FGuid ContentAddressableSkelMeshGuidVersion(0xB36A5952, 0x7228475A, 0x8A1E5A56, 0x47E109E1);
+
+FGuid ComputeContentAddressableSkelMeshGuid(TNotNull<const USkeletalMesh*> Mesh)
+{
+	// Hashes the parts of a USkeletalMesh that affect FSkelMeshRenderSection::MaterialIndex
+	// resolution but are NOT already reflected in USkeletalMesh::BuildDerivedDataKey:
+	//   - Materials array: ordered list of (ImportedMaterialSlotName, MaterialSlotName) pairs.
+	//   - LODInfo::LODMaterialMap per LOD (remapping table from section index to Materials index).
+	//
+	// NOTE: FSkelMeshSection::MaterialIndex values are intentionally not included. This
+	// assumes no code mutates Section.MaterialIndex directly after the mesh is built.
+	TArray<uint8> TempBytes;
+	TempBytes.Reserve(256);
+	FMemoryWriter Ar(TempBytes, /*bIsPersistent=*/ true);
+
+	// Materials: ordered list of (ImportedMaterialSlotName, MaterialSlotName) pairs.
+	const TArray<FSkeletalMaterial>& Materials = Mesh->GetMaterials();
+	int32 NumMaterials = Materials.Num();
+	Ar << NumMaterials;
+	for (const FSkeletalMaterial& Material : Materials)
+	{
+		FString ImportedSlotName = Material.ImportedMaterialSlotName.ToString();
+		FString SlotName = Material.MaterialSlotName.ToString();
+		Ar << ImportedSlotName;
+		Ar << SlotName;
+	}
+
+	// LODMaterialMap per LOD.
+	int32 LODCount = Mesh->GetLODNum();
+	Ar << LODCount;
+	for (int32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
+	{
+		if (const FSkeletalMeshLODInfo* LODInfo = Mesh->GetLODInfo(LODIndex))
+		{
+			// Copy to a non-const local because FArchive::operator<< takes non-const.
+			TArray<int32> LODMaterialMap = LODInfo->LODMaterialMap;
+			Ar << LODMaterialMap;
+		}
+		else
+		{
+			int32 Sentinel = INDEX_NONE;
+			Ar << Sentinel;
+		}
+	}
+
+	FSHA1 Sha;
+	Sha.Update(TempBytes.GetData(), TempBytes.Num() * TempBytes.GetTypeSize());
+	Sha.Final();
+	uint32 Hash[5];
+	Sha.GetHash(reinterpret_cast<uint8*>(Hash));
+	return FGuid(HashCombine(Hash[0], Hash[4]), Hash[1], Hash[2], Hash[3]);
+}
+
+void ApplyContentAddressableSkelMeshGuid(TNotNull<USkeletalMesh*> Mesh)
+{
+	FSkeletalMeshModel* ImportedModel = Mesh->GetImportedModel();
+	if (!ImportedModel)
+	{
+		return;
+	}
+
+	const FGuid ContentGuid = ComputeContentAddressableSkelMeshGuid(Mesh);
+	ImportedModel->SkeletalMeshModelGUID = FGuid::Combine(ContentAddressableSkelMeshGuidVersion, ContentGuid);
+	ImportedModel->bGuidIsHash = true;
+}
+
+FScopedSkeletalMeshChange::FScopedSkeletalMeshChange(TNotNull<USkeletalMesh*> InMesh)
+	: Mesh(InMesh)
+	, EngineScope(InMesh)
+{
+}
+
+FScopedSkeletalMeshChange::~FScopedSkeletalMeshChange()
+{
+	// Apply the content-addressable GUID before EngineScope's destructor runs, so the
+	// engine's DDC key computation in FSkeletalMeshRenderData::Cache sees the new GUID.
+	//
+	// EngineScope is declared last and therefore destructs after this body, which is what
+	// actually triggers PostEditChange / the build when the outermost scope exits.
+	ApplyContentAddressableSkelMeshGuid(Mesh);
 }
 
 } // namespace UE::MetaHuman::CrowdEditorUtilities

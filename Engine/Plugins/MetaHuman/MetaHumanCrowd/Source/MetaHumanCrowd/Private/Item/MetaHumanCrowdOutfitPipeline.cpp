@@ -5,189 +5,12 @@
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Item/MetaHumanOutfitPipeline.h"
+#include "MetaHumanCrowdMaterialUtils.h"
 #include "MetaHumanItemEditorPipeline.h"
 #include "MetaHumanCrowdLog.h"
 #include "MetaHumanWardrobeItem.h"
 
 #include "Logging/StructuredLog.h"
-
-namespace UE::MetaHuman::MaterialUtils
-{
-	void SetInstanceParametersOnCustomData(
-		const TArray<FMetaHumanMaterialParameter>& InMaterialParameters,
-		const TMap<FName, FMetaHumanCrowdOutfitInstancedMaterial>& InInstancedComponentOverrideMaterials,
-		const TArray<FName>& InAvailableSlots,
-		const FInstancedPropertyBag& InPropertyBag,
-		TArrayView<float> OutCustomData)
-	{
-		const UPropertyBag* PropertyBag = InPropertyBag.GetPropertyBagStruct();
-		if (!PropertyBag)
-		{
-			return;
-		}
-
-		for (const FPropertyBagPropertyDesc& PropertyDesc : PropertyBag->GetPropertyDescs())
-		{
-			const FMetaHumanMaterialParameter* Parameter = Algo::FindBy(InMaterialParameters, PropertyDesc.Name, &FMetaHumanMaterialParameter::InstanceParameterName);
-			if (!Parameter)
-			{
-				// TODO: log error as this suggests InMaterialParameters have changed since assembly
-				continue;
-			}
-
-			// Slot names are collected either from slot indices or explicit slot names defined on the parameter
-			TArray<FName> SlotNames;
-
-			switch (Parameter->SlotTarget)
-			{
-				case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotNames:
-				{
-					SlotNames = Parameter->SlotNames;
-					break;
-				}
-				case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices:
-				{
-					for (int32 SlotIndex : Parameter->SlotIndices)
-					{
-						if (InAvailableSlots.IsValidIndex(SlotIndex))
-						{
-							SlotNames.Add(InAvailableSlots[SlotIndex]);
-						}
-					}
-					break;
-				}
-				default:
-					break;
-			}
-
-			for (const FName SlotName : SlotNames)
-			{
-				const FMetaHumanCrowdOutfitInstancedMaterial* InstancedMaterial = InInstancedComponentOverrideMaterials.Find(SlotName);
-
-				if (!InstancedMaterial)
-				{
-					// TODO: log error. This shouldn't happen
-					continue;
-				}
-
-				const FMetaHumanCrowdOutfitCustomDataFormat* CustomDataFormat = InstancedMaterial->InstanceParameterNameToCustomDataFormat.Find(Parameter->InstanceParameterName);
-				if (!CustomDataFormat)
-				{
-					// TODO: log error. This shouldn't happen
-					continue;
-				}
-
-				switch (Parameter->ParameterType)
-				{
-					case EMetaHumanRuntimeMaterialParameterType::Toggle:
-					{
-						const TValueOrError<bool, EPropertyBagResult> Result = InPropertyBag.GetValueBool(PropertyDesc);
-						if (!Result.HasValue())
-						{
-							break;
-						}
-
-						if (!OutCustomData.IsValidIndex(CustomDataFormat->CustomDataOffset))
-						{
-							// TODO: log error. This shouldn't happen
-							continue;
-						}
-
-						OutCustomData[CustomDataFormat->CustomDataOffset] = Result.GetValue() ? 1.0f : 0.0f;
-					}
-					break;
-
-					case EMetaHumanRuntimeMaterialParameterType::Scalar:
-					{
-						const TValueOrError<float, EPropertyBagResult> Result = InPropertyBag.GetValueFloat(PropertyDesc);
-						if (!Result.HasValue())
-						{
-							break;
-						}
-
-						if (!OutCustomData.IsValidIndex(CustomDataFormat->CustomDataOffset))
-						{
-							// TODO: log error. This shouldn't happen
-							continue;
-						}
-
-						OutCustomData[CustomDataFormat->CustomDataOffset] = Result.GetValue();
-					}
-					break;
-
-					case EMetaHumanRuntimeMaterialParameterType::Vector:
-					{
-						const TValueOrError<FLinearColor*, EPropertyBagResult> Result = InPropertyBag.GetValueStruct<FLinearColor>(PropertyDesc);
-						if (!Result.HasValue()
-							|| Result.GetValue() == nullptr)
-						{
-							break;
-						}
-
-						int32 ComponentCustomDataOffset = CustomDataFormat->CustomDataOffset;
-						for (int32 ComponentIndex = 0; ComponentIndex < 4; ComponentIndex++)
-						{
-							bool bIsComponentUsed = false;
-							switch (ComponentIndex)
-							{
-								case 0:
-									bIsComponentUsed = CustomDataFormat->bUseChannelR;
-									break;
-
-								case 1:
-									bIsComponentUsed = CustomDataFormat->bUseChannelG;
-									break;
-
-								case 2:
-									bIsComponentUsed = CustomDataFormat->bUseChannelB;
-									break;
-
-								case 3:
-									bIsComponentUsed = CustomDataFormat->bUseChannelA;
-									break;
-
-								default:
-									checkNoEntry();
-							}
-
-							if (!bIsComponentUsed)
-							{
-								continue;
-							}
-
-							if (!OutCustomData.IsValidIndex(ComponentCustomDataOffset))
-							{
-								// TODO: log error
-								continue;
-							}
-
-							OutCustomData[ComponentCustomDataOffset] = Result.GetValue()->Component(ComponentIndex);
-							ComponentCustomDataOffset++;
-						}
-					}
-					break;
-
-					case EMetaHumanRuntimeMaterialParameterType::DoubleVector:
-					{
-						// TODO: support this
-					}
-					break;
-
-					case EMetaHumanRuntimeMaterialParameterType::Texture:
-
-					case EMetaHumanRuntimeMaterialParameterType::TextureCollection:
-
-					case EMetaHumanRuntimeMaterialParameterType::Font:
-
-					case EMetaHumanRuntimeMaterialParameterType::RuntimeVirtualTexture:
-
-					case EMetaHumanRuntimeMaterialParameterType::SparseVolumeTexture:
-						break;
-				}
-			}
-		}
-	}
-} //  UE::MetaHuman::MaterialUtils
 
 UMetaHumanCrowdOutfitPipeline::UMetaHumanCrowdOutfitPipeline()
 {
@@ -266,30 +89,34 @@ void UMetaHumanCrowdOutfitPipeline::AssembleItem(const FAssembleItemParams& Para
 	FMetaHumanAssemblyOutput AssemblyOutput;
 	FMetaHumanCrowdOutfitAssemblyOutput& OutfitAssemblyOutput = AssemblyOutput.PipelineAssemblyOutput.InitializeAs<FMetaHumanCrowdOutfitAssemblyOutput>();
 
-	const TObjectPtr<USkeletalMesh>* OutfitMesh = OutfitBuildOutput.BodyToOutfitMeshMap.Find(OutfitAssemblyInput.BodyItem);
-	if (!OutfitMesh)
+	const FMetaHumanCrowdMeshGeometryBundle* OutfitBundle = OutfitBuildOutput.BodyToOutfitGeometryMap.Find(OutfitAssemblyInput.BodyItem);
+	if (!OutfitBundle)
 	{
-		UE_LOGFMT(LogMetaHumanCrowd, Error, "Failed to find outfit mesh for Body item {Body} during Crowd Outfit assembly", OutfitAssemblyInput.BodyItem.ToDebugString());
+		UE_LOGFMT(LogMetaHumanCrowd, Error, "Failed to find outfit geometry for Body item {Body} during Crowd Outfit assembly", OutfitAssemblyInput.BodyItem.ToDebugString());
 		
 		OnComplete.ExecuteIfBound(FMetaHumanAssemblyOutput());
 		return;
 	}
 
-	OutfitAssemblyOutput.OutfitMesh = *OutfitMesh;
-
-	if (OutfitAssemblyOutput.OutfitMesh	&& SourceOutfitItem)
+	if (SourceOutfitItem)
 	{
 		if (const UMetaHumanOutfitPipeline* SourcePipeline = Cast<UMetaHumanOutfitPipeline>(SourceOutfitItem->GetPipeline()))
 		{
 			FMetaHumanPostAssemblyParameterOutput PostAssemblyParameterOutput;
 
-			const TArray<FSkeletalMaterial>& MaterialSections = OutfitAssemblyOutput.OutfitMesh->GetMaterials();
+			const TArray<FSkeletalMaterial>& MaterialSections = OutfitBundle->Materials;
 			const FString ItemFriendlyName = Params.BaseItemPath.GetPathEntry(Params.BaseItemPath.GetNumPathEntries() - 1).ToAssetNameString();
 			const UE::MetaHuman::MaterialUtils::FFetchSlotNameDelegate FetchSlotName = UE::MetaHuman::MaterialUtils::MakeFetchSlotNameDelegate(MaterialSections);
 
+			// Crowd pipelines rebuild material slots while generating meshes, so SlotIndices
+			// targeting is unsupported. Drop any such parameters now (with a warning) and only use
+			// the filtered set.
+			const TArray<FMetaHumanMaterialParameter> FilteredRuntimeMaterialParameters =
+				UE::MetaHuman::MaterialUtils::FilterToCrowdSupportedParameters(SourcePipeline->RuntimeMaterialParameters, /*bLogWarningOnFilter*/ true, ItemFriendlyName);
+
 			UE::MetaHuman::MaterialUtils::ProcessAssemblyParameters(
 				SourcePipeline->OverrideMaterials,
-				SourcePipeline->RuntimeMaterialParameters,
+				FilteredRuntimeMaterialParameters,
 				ItemFriendlyName,
 				TEXT("Clothing"),
 				MaterialSections.Num(),
@@ -305,7 +132,7 @@ void UMetaHumanCrowdOutfitPipeline::AssembleItem(const FAssembleItemParams& Para
 				if (const FInstancedPropertyBag* AssemblyParameters = Params.AssemblyParameters.Find(Params.BaseItemPath))
 				{
 					UE::MetaHuman::MaterialUtils::SetInstanceParameters(
-						SourcePipeline->RuntimeMaterialParameters,
+						FilteredRuntimeMaterialParameters,
 						UE::MetaHuman::MaterialUtils::CastMaterialMapToDynamic(OutfitAssemblyOutput.MeshComponentOverrideMaterials),
 						FetchSlotName,
 						*AssemblyParameters);
@@ -315,6 +142,60 @@ void UMetaHumanCrowdOutfitPipeline::AssembleItem(const FAssembleItemParams& Para
 
 				AssemblyOutput.PostAssemblyParameters.Edit().Add(Params.BaseItemPath, MoveTemp(PostAssemblyParameterOutput));
 			}
+		}
+	}
+
+	// Populate instanced mesh material data from the pipeline's InstancedComponentOverrideMaterials
+	for (const TPair<FName, FMetaHumanCrowdOutfitInstancedMaterial>& Pair : InstancedComponentOverrideMaterials)
+	{
+		FMetaHumanCrowdInstancedMeshMaterialData& SlotData = OutfitAssemblyOutput.InstancedMaterialData.Add(Pair.Key);
+		SlotData.Material = Pair.Value.InstancedComponentMaterial;
+
+		SlotData.CustomDataFloats.SetNumZeroed(
+			UE::MetaHuman::MaterialUtils::ComputeCustomDataSize(Pair.Value.InstanceParameterNameToCustomDataFormat));
+
+		// Populate initial values from assembly parameters
+		if (SourceOutfitItem)
+		{
+			if (const UMetaHumanOutfitPipeline* SourcePipeline = Cast<UMetaHumanOutfitPipeline>(SourceOutfitItem->GetPipeline()))
+			{
+				if (const FInstancedPropertyBag* AssemblyParameters = Params.AssemblyParameters.Find(Params.BaseItemPath))
+				{
+					// Silent filter -- SlotIndices-targeted parameters already warned above (or
+					// will warn once the branch above runs). Skipping them here is sufficient.
+					TArray<FMetaHumanMaterialParameter> FilteredRuntimeMaterialParameters;
+					FilteredRuntimeMaterialParameters.Reserve(SourcePipeline->RuntimeMaterialParameters.Num());
+					for (const FMetaHumanMaterialParameter& Parameter : SourcePipeline->RuntimeMaterialParameters)
+					{
+						if (Parameter.SlotTarget != EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices)
+						{
+							FilteredRuntimeMaterialParameters.Add(Parameter);
+						}
+					}
+
+					UE::MetaHuman::MaterialUtils::SetInstanceParametersOnCustomData(
+						FilteredRuntimeMaterialParameters,
+						InstancedComponentOverrideMaterials,
+						*AssemblyParameters,
+						SlotData.CustomDataFloats);
+				}
+			}
+		}
+	}
+
+	// For slots where the source pipeline specified an override material, but which have no
+	// InstancedComponentOverrideMaterials entry, use the mesh component material for the 
+	// instanced meshes as well.
+	//
+	// This means that if an outfit's materials don't support per-instance custom data, we
+	// default to using the regular version of the material that is controlled with material
+	// parameters.
+	for (const TPair<FName, TObjectPtr<UMaterialInterface>>& Override : OutfitAssemblyOutput.MeshComponentOverrideMaterials)
+	{
+		if (!InstancedComponentOverrideMaterials.Contains(Override.Key))
+		{
+			FMetaHumanCrowdInstancedMeshMaterialData& SlotData = OutfitAssemblyOutput.InstancedMaterialData.FindOrAdd(Override.Key);
+			SlotData.Material = Override.Value;
 		}
 	}
 
@@ -332,16 +213,28 @@ void UMetaHumanCrowdOutfitPipeline::SetPostAssemblyParameters(const FSetPostAsse
 		return;
 	}
 		
-	if (OutfitAssemblyOutput->OutfitMesh
-		&& SourceOutfitItem)
+	if (SourceOutfitItem)
 	{
 		if (const UMetaHumanOutfitPipeline* SourcePipeline = Cast<UMetaHumanOutfitPipeline>(SourceOutfitItem->GetPipeline()))
 		{
+			const TArray<FMetaHumanMaterialParameter> FilteredRuntimeMaterialParameters = 
+				UE::MetaHuman::MaterialUtils::FilterToCrowdSupportedParameters(SourcePipeline->RuntimeMaterialParameters);
+
 			UE::MetaHuman::MaterialUtils::SetInstanceParameters(
-				SourcePipeline->RuntimeMaterialParameters,
+				FilteredRuntimeMaterialParameters,
 				UE::MetaHuman::MaterialUtils::CastMaterialMapToDynamic(OutfitAssemblyOutput->MeshComponentOverrideMaterials),
-				UE::MetaHuman::MaterialUtils::MakeFetchSlotNameDelegate(OutfitAssemblyOutput->OutfitMesh->GetMaterials()),
+				UE::MetaHuman::MaterialUtils::FFetchSlotNameDelegate(),
 				Params.ModifiedPostAssemblyParameters);
+
+			// Update instanced mesh custom data floats
+			for (TPair<FName, FMetaHumanCrowdInstancedMeshMaterialData>& Pair : OutfitAssemblyOutput->InstancedMaterialData)
+			{
+				UE::MetaHuman::MaterialUtils::SetInstanceParametersOnCustomData(
+					FilteredRuntimeMaterialParameters,
+					InstancedComponentOverrideMaterials,
+					Params.ModifiedPostAssemblyParameters,
+					Pair.Value.CustomDataFloats);
+			}
 		}
 	}
 }
@@ -349,19 +242,4 @@ void UMetaHumanCrowdOutfitPipeline::SetPostAssemblyParameters(const FSetPostAsse
 TNotNull<const UMetaHumanCharacterPipelineSpecification*> UMetaHumanCrowdOutfitPipeline::GetSpecification() const
 {
 	return Specification;
-}
-
-void UMetaHumanCrowdOutfitPipeline::ApplyCrowdOutfitAssemblyOutputToMeshComponent(const FMetaHumanCrowdOutfitAssemblyOutput& OutfitAssemblyOutput, USkeletalMeshComponent* Component)
-{
-	Component->SetSkeletalMesh(OutfitAssemblyOutput.OutfitMesh);
-	Component->EmptyOverrideMaterials();
-
-	for (const TPair<FName, TObjectPtr<UMaterialInterface>>& OverrideMaterial : OutfitAssemblyOutput.MeshComponentOverrideMaterials)
-	{
-		const int32 MaterialIndex = Component->GetMaterialIndex(OverrideMaterial.Key);
-		if (MaterialIndex != INDEX_NONE)
-		{
-			Component->SetMaterial(MaterialIndex, OverrideMaterial.Value);
-		}
-	}
 }
