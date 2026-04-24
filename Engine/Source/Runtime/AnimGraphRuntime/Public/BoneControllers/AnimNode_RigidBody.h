@@ -259,7 +259,7 @@ public:
 	 * Increasing this may improve performance, but overlaps may not work as well.
 	 * (A value of 1.0 effectively disables cached bounds).
 	 */
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin="1.0", ClampMax="2.0"))
+	UPROPERTY(EditAnywhere, Category = CollisionSettings, meta = (ClampMin="1.0", ClampMax="2.0"))
 	float CachedBoundsScale;
 
 	/** Matters if SimulationSpace is BaseBone */
@@ -267,7 +267,7 @@ public:
 	FBoneReference BaseBoneRef;
 
 	/** The channel we use to find static geometry to collide with */
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (editcondition = "bEnableWorldGeometry"))
+	UPROPERTY(EditAnywhere, Category = CollisionSettings, meta = (editcondition = "bEnableWorldGeometry"))
 	TEnumAsByte<ECollisionChannel> OverlapChannel;
 
 	/** What space to simulate the bodies in. This affects how velocities are generated */
@@ -275,11 +275,11 @@ public:
 	ESimulationSpace SimulationSpace;
 
 	/** Whether to allow collisions between two bodies joined by a constraint  */
-	UPROPERTY(EditAnywhere, Category = Settings)
+	UPROPERTY(EditAnywhere, Category = CollisionSettings)
 	bool bForceDisableCollisionBetweenConstraintBodies;
 
 	/** If true, kinematic objects will be added to the simulation at runtime to represent any cloth colliders defined for the parent object. */
-	UPROPERTY(EditAnywhere, Category = Settings)
+	UPROPERTY(EditAnywhere, Category = CollisionSettings)
 	bool bUseExternalClothCollision;
 
 private:
@@ -334,6 +334,27 @@ public:
 	*/
 	UPROPERTY(EditAnywhere, Category = Settings)
 	float EvaluationResetTime;
+
+	/**
+	 * Expands the shape bounds to detect potentially active contacts when moving. Increasing this
+	 * (typically up to 1) will increase the number of inactive contacts, which will reduce the
+	 * likelihood of penetration, but will also increase solver cost.
+	 */
+	UPROPERTY(EditAnywhere, Category = CollisionSettings, meta = (ClampMin = 0))
+	float BoundsVelocityMultiplier = 0.0f;
+
+	/**
+	 * The maximum margin added due to movement. Reducing this can prevent excessive numbers of inactive
+	 * contacts being generated.
+	 */
+	UPROPERTY(EditAnywhere, Category = CollisionSettings, meta = (ClampMin = 0))
+	float MaxVelocityBoundsExpansion = 0.0f;
+
+	/**
+	 * Allows the solver to use the EnableCCD setting on the bodies
+	 */
+	UPROPERTY(EditAnywhere, Category = CollisionSettings)
+	bool bAllowCCD = false;
 
 private:
 	uint8 bEnabled : 1;
