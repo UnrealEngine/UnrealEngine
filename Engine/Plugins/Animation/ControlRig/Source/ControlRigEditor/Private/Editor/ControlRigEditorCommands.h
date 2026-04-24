@@ -51,6 +51,12 @@ public:
 	/** Request per node direct manipulation on a scale */
 	TSharedPtr< FUICommandInfo > RequestDirectManipulationScale;
 
+	/** Cycle to the next direct manipulation target on the selected node */
+	TSharedPtr< FUICommandInfo > CycleDirectManipulationTargetNext;
+
+	/** Cycle to the previous direct manipulation target on the selected node */
+	TSharedPtr< FUICommandInfo > CycleDirectManipulationTargetPrev;
+
 	/** Toggle visibility of the controls */
 	TSharedPtr< FUICommandInfo > ToggleControlVisibility;
 

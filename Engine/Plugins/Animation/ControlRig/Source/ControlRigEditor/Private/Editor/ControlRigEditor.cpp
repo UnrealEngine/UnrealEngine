@@ -331,6 +331,8 @@ void FControlRigBaseEditor::InitRigVMEditorImpl(const EToolkitMode::Type Mode, c
 	{
 		EditMode->OnGetRigElementTransform() = FOnGetRigElementTransform::CreateSP(SharedRef(), &FControlRigBaseEditor::GetRigElementTransform);
 		EditMode->OnSetRigElementTransform() = FOnSetRigElementTransform::CreateSP(SharedRef(), &FControlRigBaseEditor::SetRigElementTransform);
+		EditMode->OnCycleDirectManipulationTargetNext() = FSimpleDelegate::CreateSP(SharedRef(), &FControlRigBaseEditor::CycleDirectManipulationTargetNext);
+		EditMode->OnCycleDirectManipulationTargetPrev() = FSimpleDelegate::CreateSP(SharedRef(), &FControlRigBaseEditor::CycleDirectManipulationTargetPrev);
 		EditMode->OnGetContextMenu() = FOnGetContextMenu::CreateSP(SharedRef(), &FControlRigBaseEditor::HandleOnGetViewportContextMenuDelegate);
 		EditMode->OnContextMenuCommands() = FNewMenuCommandsDelegate::CreateSP(SharedRef(), &FControlRigBaseEditor::HandleOnViewportContextMenuCommandsDelegate);
 		EditMode->OnAnimSystemInitialized().Add(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FControlRigBaseEditor::OnAnimInitialized));
@@ -1923,6 +1925,14 @@ void FControlRigBaseEditor::OnCreateGraphEditorCommandsImpl(TSharedPtr<FUIComman
 	GraphEditorCommandsList->MapAction(
 		FControlRigEditorCommands::Get().RequestDirectManipulationScale,
 		FExecuteAction::CreateSP(EditorRef, &FControlRigBaseEditor::HandleRequestDirectManipulationScale));
+	GraphEditorCommandsList->MapAction(
+		FControlRigEditorCommands::Get().CycleDirectManipulationTargetNext,
+		FExecuteAction::CreateSP(EditorRef, &FControlRigBaseEditor::CycleDirectManipulationTargetNext),
+		FCanExecuteAction::CreateSP(EditorRef, &FControlRigBaseEditor::IsDirectManipulationEnabled));
+	GraphEditorCommandsList->MapAction(
+		FControlRigEditorCommands::Get().CycleDirectManipulationTargetPrev,
+		FExecuteAction::CreateSP(EditorRef, &FControlRigBaseEditor::CycleDirectManipulationTargetPrev),
+		FCanExecuteAction::CreateSP(EditorRef, &FControlRigBaseEditor::IsDirectManipulationEnabled));
 }
 
 void FControlRigBaseEditor::HandleVMCompiledEventImpl(UObject* InCompiledObject, URigVM* InVM, FRigVMExtendedExecuteContext& InContext)
@@ -4339,6 +4349,51 @@ void FControlRigBaseEditor::RefreshDirectManipulationTextList()
 	}
 }
 
+void FControlRigBaseEditor::CycleDirectManipulationTargetNext()
+{
+	CycleDirectManipulationTargetImpl(+1);
+}
+
+void FControlRigBaseEditor::CycleDirectManipulationTargetPrev()
+{
+	CycleDirectManipulationTargetImpl(-1);
+}
+
+void FControlRigBaseEditor::CycleDirectManipulationTargetImpl(int32 Direction)
+{
+	const TArray<FRigDirectManipulationTarget> Targets = GetDirectManipulationTargets();
+	if (Targets.IsEmpty())
+	{
+		return;
+	}
+
+	// Determine the currently active target by reading the live transient control name.
+	// GetDirectionManipulationText() returns the default "Direct Manipulation" string when
+	// no transient control is active; that won't match any target name, so CurrentIndex
+	// stays INDEX_NONE and the cycle starts at 0 (next) or Num-1 (prev).
+	const FString CurrentTargetName = GetDirectionManipulationText().ToString();
+	int32 CurrentIndex = INDEX_NONE;
+	for (int32 i = 0; i < Targets.Num(); ++i)
+	{
+		if (Targets[i].Name.Equals(CurrentTargetName, ESearchCase::CaseSensitive))
+		{
+			CurrentIndex = i;
+			break;
+		}
+	}
+
+	int32 NextIndex;
+	if (CurrentIndex == INDEX_NONE)
+	{
+		NextIndex = (Direction > 0) ? 0 : Targets.Num() - 1;
+	}
+	else
+	{
+		NextIndex = (CurrentIndex + Direction + Targets.Num()) % Targets.Num();
+	}
+	OnDirectManipulationChanged(MakeShared<FString>(Targets[NextIndex].Name), ESelectInfo::OnNavigation);
+}
+
 EVisibility FControlRigBaseEditor::GetPreviewingNodeVisibility() const
 {
 	if (UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMAssetInterface()->GetObjectBeingDebugged()))
@@ -4536,6 +4591,15 @@ void FControlRigBaseEditor::BindCommandsImpl()
 		FExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::HandleToggleCompileResetsEventQueue),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(SharedEditor, &FControlRigBaseEditor::IsToggleCompileResetsEventQueueActive));
+
+	GetToolkitCommands()->MapAction(
+		FControlRigEditorCommands::Get().CycleDirectManipulationTargetNext,
+		FExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::CycleDirectManipulationTargetNext),
+		FCanExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::IsDirectManipulationEnabled));
+	GetToolkitCommands()->MapAction(
+		FControlRigEditorCommands::Get().CycleDirectManipulationTargetPrev,
+		FExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::CycleDirectManipulationTargetPrev),
+		FCanExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::IsDirectManipulationEnabled));
 }
 
 void FControlRigBaseEditor::UnbindCommandsImpl()
@@ -4557,6 +4621,8 @@ void FControlRigBaseEditor::UnbindCommandsImpl()
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().SwapModuleWithinAsset);
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().SwapModuleAcrossProject);
 	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().ToggleCompileResetsEventQueue);
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().CycleDirectManipulationTargetNext);
+	GetToolkitCommands()->UnmapAction(FControlRigEditorCommands::Get().CycleDirectManipulationTargetPrev);
 }
 
 FMenuBuilder FControlRigBaseEditor::GenerateBulkEditMenuImpl()

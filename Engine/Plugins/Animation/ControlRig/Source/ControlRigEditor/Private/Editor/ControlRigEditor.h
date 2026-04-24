@@ -319,6 +319,12 @@ protected:
 	const TArray<TSharedPtr<FString>>& GetDirectManipulationTargetTextList() const;
 	bool ClearDirectManipulationSubject() { return SetDirectionManipulationSubject(nullptr); }
 	void RefreshDirectManipulationTextList();
+	void CycleDirectManipulationTargetNext();
+	void CycleDirectManipulationTargetPrev();
+
+
+
+
 	EVisibility GetPreviewingNodeVisibility() const;
 	void OnPreviewingNodeJumpTo();
 	void OnPreviewingNodeCancel();
@@ -373,6 +379,14 @@ protected:
 
 	/** Handle preview scene setup */
 	void HandlePreviewSceneCreated(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene);
+
+
+
+
+
+
+private:
+	void CycleDirectManipulationTargetImpl(int32 Direction);
 public:
 	void HandleViewportCreated(const TSharedRef<class IPersonaViewport>& InViewport);
 protected:
