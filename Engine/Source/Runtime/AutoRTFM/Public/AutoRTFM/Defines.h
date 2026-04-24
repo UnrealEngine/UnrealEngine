@@ -20,10 +20,6 @@
 #define UE_AUTORTFM_ENABLED_RUNTIME_BY_DEFAULT 1
 #endif
 
-#if !defined(UE_AUTORTFM_STATIC_VERIFIER)
-#define UE_AUTORTFM_STATIC_VERIFIER 0
-#endif
-
 #if UE_AUTORTFM
 // Annotation that can be applied to classes, methods or functions to prevent
 // AutoRTFM closed function(s) from being generated.
@@ -160,13 +156,8 @@
 #define AUTORTFM_EXCEPT
 #endif
 
-#if UE_AUTORTFM && UE_AUTORTFM_STATIC_VERIFIER
-#define UE_AUTORTFM_ENSURE_SAFE [[clang::autortfm_ensure_safe]]
-#define UE_AUTORTFM_ASSUME_SAFE [[clang::autortfm_assume_safe]]
-#else
-#define UE_AUTORTFM_ENSURE_SAFE
-#define UE_AUTORTFM_ASSUME_SAFE
-#endif
+#define UE_AUTORTFM_ENSURE_SAFE  // DEPRECATED
+#define UE_AUTORTFM_ASSUME_SAFE  // DEPRECATED
 
 #define UE_AUTORTFM_CONCAT_IMPL(A, B) A##B
 #define UE_AUTORTFM_CONCAT(A, B) UE_AUTORTFM_CONCAT_IMPL(A, B)

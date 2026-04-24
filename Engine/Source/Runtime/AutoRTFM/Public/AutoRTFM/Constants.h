@@ -67,12 +67,12 @@ extern "C"
 		// AutoRTFM instrumentation mode is determined by the calls made by the function.
 		autortfm_mode_infer = 3,
 
-		// [[clang::autortfm(open)]] / [[clang::autortfm_always_open]]
+		// [[clang::autortfm(open)]]
 		// Do not generate AutoRTFM instrumentation for the function.
 		// Calling the function from the closed will call the uninstrumented variant.
 		autortfm_mode_open = 4,
 
-		// [[clang::autortfm(open_no_sanitize)]] / [[clang::autortfm_always_open_no_sanitize]]
+		// [[clang::autortfm(open_no_sanitize)]]
 		// Same as autortfm_mode_open, but the AutoRTFM sanitizer will not instrument the function.
 		autortfm_mode_open_no_sanitize = 5,
 
@@ -86,15 +86,10 @@ extern "C"
 		// emitted for writes, however calls to any open functions made by an
 		// internal function may call autortfm_sanitizer_open_write().
 		autortfm_mode_internal = 6,
-
-		// [[clang::noautortfm]]
-		// DEPRECATED - similar to Disable but does not cause a compile-time error if
-		// called from an AutoRTFM-enabled function.
-		autortfm_mode_no_autortfm = 7,
 	} autortfm_mode;
 
 	// The last mode declared in autortfm_mode. Used for range checking.
-	static const autortfm_mode autortfm_last_mode = autortfm_mode_no_autortfm;
+	static const autortfm_mode autortfm_last_mode = autortfm_mode_internal;
 
 	// Returns the AutoRTFM mode as a string
 	inline const char* autortfm_mode_to_string(autortfm_mode Mode)
@@ -115,8 +110,6 @@ extern "C"
 				return "autortfm_mode_open_no_sanitize";
 			case autortfm_mode_internal:
 				return "autortfm_mode_internal";
-			case autortfm_mode_no_autortfm:
-				return "autortfm_mode_no_autortfm";
 		}
 	}
 
@@ -132,7 +125,7 @@ namespace AutoRTFM
 // Returns true if mode is autortfm_mode_disable or autortfm_mode_disable_no_sanitize
 constexpr inline bool IsDisabled(autortfm_mode Mode)
 {
-	return Mode == autortfm_mode_disable || Mode == autortfm_mode_disable_no_sanitize || Mode == autortfm_mode_no_autortfm;
+	return Mode == autortfm_mode_disable || Mode == autortfm_mode_disable_no_sanitize;
 }
 
 // Returns true if mode is autortfm_mode_open or autortfm_mode_open_no_sanitize
