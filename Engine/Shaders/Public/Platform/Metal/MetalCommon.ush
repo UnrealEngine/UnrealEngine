@@ -7,7 +7,7 @@
 #pragma once
 
 // Update this GUID to invalidate shader recompilation for only Metal shaders
-#pragma message("UESHADERMETADATA_VERSION 50E468A9-2487-491D-8F7A-0A72002236FF")
+#pragma message("UESHADERMETADATA_VERSION 8D4397B3-C917-430E-9CA0-4F2D08870D3E")
 
 #if VERTEXSHADER && HULLSHADER
 #ifndef TESSELLATIONSHADER
@@ -193,7 +193,7 @@ SamplerState MetalStaticTrilinearClampedSampler   : register(s5, space1000);
 	#if UE_BINDLESS_ENABLED
 		// MSC path: function constants via Metal Shader Converter
 		// MTL_FUNCTION_CONSTANT_SPACE is injected as a compiler define from ModifyShaderCompilerInput (MetalShaderFormat.cpp), defined in MetalBackend.h.
-		#include "/ThirdParty/Apple/MetalShaderConverter/Metal_HLSL.inc"
+		#include "/Engine/Shared/ThirdParty/Apple/MetalShaderConverter/include/metal_irconverter_ext/Metal_HLSL.h"
 		#define UE_DECL(Name) MTL_FUNCTION_CONSTANT(int, Name, Name##_INDEX)
 		#define UE_EVAL(Name) Name
 	#else
