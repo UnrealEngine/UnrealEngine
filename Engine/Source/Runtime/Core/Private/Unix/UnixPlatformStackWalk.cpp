@@ -11,7 +11,7 @@
 #include "Misc/ScopeLock.h"
 #include "Misc/CommandLine.h"
 #include "Unix/UnixPlatformCrashContext.h"
-#include "Unix/UnixPlatformRealTimeSignals.h"
+#include "Unix/UnixPlatformRealTimeSignals.h" 
 #include "HAL/ExceptionHandling.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
@@ -294,22 +294,23 @@ namespace
 
 		void ReadOffsetIntoMemory(char* Buffer, size_t MaxSize, uint32_t Offset)
 		{
-			// Offset unsigned -1 (0xffffffff) == Invalid
-			if (Offset == static_cast<uint32_t>(-1))
-			{
-				return;
-			}
+			// We need at least a single byte to record an empty string into `Buffer`
+			check(MaxSize > 0);
 
-			uint32_t StartOfStrings = StartOffset + RecordCount * sizeof(Record);
-			Reader.Read(Buffer, MaxSize, StartOfStrings + Offset);
-
-			// Read the max chunk we can read, then find the next '\n' and replace that with '\0'
-			for (int i = 0; i < MaxSize; i++)
+			// Offset unsigned -1 (0xffffffff) is invalid
+			if (LIKELY(Offset != static_cast<uint32_t>(-1)))
 			{
-				if (Buffer[i] == '\n')
+				uint32_t StartOfStrings = StartOffset + RecordCount * sizeof(Record);
+				Reader.Read(Buffer, MaxSize, StartOfStrings + Offset);
+
+				// Read the max chunk we can read, then find the next '\n' and replace that with '\0'
+				for (int i = 0; i < MaxSize; i++)
 				{
-					Buffer[i] = '\0';
-					return;
+					if (Buffer[i] == '\n')
+					{
+						Buffer[i] = '\0';
+						return;
+					}
 				}
 			}
 
