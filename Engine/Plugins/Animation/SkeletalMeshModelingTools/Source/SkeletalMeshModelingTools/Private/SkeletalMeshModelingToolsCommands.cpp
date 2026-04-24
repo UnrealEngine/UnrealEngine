@@ -26,9 +26,9 @@ void FSkeletalMeshModelingToolsCommands::RegisterCommands()
 
 	UI_COMMAND(ApplyCurrentWeightToMorphTarget, "Apply Current Weight To Morph Target", "Bake the current weight into the Morph Target deltas and reset the override weight to 1", EUserInterfaceActionType::Button, FInputChord());
 
-	UI_COMMAND(IsolateSelection, "Isolate Selection", "Show only the selected geometry, hiding everything else", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(IsolateSelection, "Isolate Selection", "Show only the selected geometry, hiding everything else", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::H));
 	UI_COMMAND(HideSelection, "Hide Selected", "Hide the selected geometry from the viewport", EUserInterfaceActionType::Button, FInputChord(EKeys::H));
-	UI_COMMAND(ShowFullMesh, "Show Full Mesh", "Restore visibility of all geometry", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(ShowFullMesh, "Show Full Mesh", "Restore visibility of all geometry", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::H));
 
 	UI_COMMAND(ToggleShowAllLocalRotationAxes, "Show All Local Rotation Axes", "When enabled shows all local rotation axes, otherwise for the selected bone only", EUserInterfaceActionType::ToggleButton, FInputChord());	
 }
