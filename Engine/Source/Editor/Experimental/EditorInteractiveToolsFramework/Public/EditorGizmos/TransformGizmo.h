@@ -311,6 +311,12 @@ struct FGizmosParameters
 	bool bAdditiveIndirectAxes = false;
 
 	/**
+	 * When enabled and in an orthographic view, Ctrl+LMB-Drag will move or scale in screen space, and Ctrl+RMB-Drag will rotate in screen space.  
+	 */
+	UPROPERTY(EditAnywhere, Category = "Experimental", DisplayName = "Screen Space Indirect Orthographic Manipulation")
+	bool bScreenSpaceIndirectOrthographicManipulation = true;
+
+	/**
 	 * When disabled, Ctrl+LMB manipulates X, Ctrl+RMB manipulates Y, and Ctrl+LMB+RMB or Ctrl+MMB manipulates Z.
 	 * When enabled LMB is mapped to X, MMB is mapped to Y, and RMB is mapped to Z. 
 	 */
@@ -322,7 +328,7 @@ struct FGizmosParameters
 	 */
 	UPROPERTY(EditAnywhere, Category = "Experimental", DisplayName = "Indirect Scale is always Uniform")
 	bool bUniformIndirectScale = false;
-
+	
 	/**
 	 * When enabled, the list of coordinate spaces in the viewport toolbar offers rig space: a coordinate system that is
 	 * similar to parent space but uses gimbal rotations.
@@ -1294,6 +1300,12 @@ protected:
 	/** When enabled, all indirect scale manipulations will trigger uniform scaling */
 	UPROPERTY()
 	bool bUniformIndirectScale = false;
+	
+	/**
+	 * When enabled and in an orthographic view, Ctrl+LMB-Drag will move or scale in screen space, and Ctrl+RMB-Drag will rotate in screen space.  
+	 */
+	UPROPERTY()
+	bool bScreenSpaceIndirectOrthographicManipulation = true;
 
 	/** Default rotate mode used when using axis rotation handles. */
 	UPROPERTY()

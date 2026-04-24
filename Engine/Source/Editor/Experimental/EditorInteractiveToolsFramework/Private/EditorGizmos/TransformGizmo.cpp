@@ -1352,6 +1352,8 @@ void UTransformGizmo::OnParametersChanged(const FGizmosParameters& InParameters)
 			}
 		}
 	}
+	
+	bScreenSpaceIndirectOrthographicManipulation = InParameters.bScreenSpaceIndirectOrthographicManipulation;
 
 	DefaultRotateMode = InParameters.RotateMode;
 	
