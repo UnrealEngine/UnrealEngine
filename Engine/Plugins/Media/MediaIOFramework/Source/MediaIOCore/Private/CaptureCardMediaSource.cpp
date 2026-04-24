@@ -90,6 +90,13 @@ bool UCaptureCardMediaSource::HasMediaOption(const FName& Key) const
 	return UTimeSynchronizableMediaSource::HasMediaOption(Key);
 }
 
+void UCaptureCardMediaSource::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	
+	Super::Serialize(Ar);
+}
+
 void UCaptureCardMediaSource::PostLoad()
 {
 	Super::PostLoad();

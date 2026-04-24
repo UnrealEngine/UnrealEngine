@@ -123,6 +123,7 @@ public:
 	UE_API virtual bool HasMediaOption(const FName& Key) const override;
 
 public:
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
 	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
