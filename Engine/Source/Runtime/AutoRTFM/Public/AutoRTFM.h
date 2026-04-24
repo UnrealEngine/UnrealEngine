@@ -324,8 +324,8 @@ UE_AUTORTFM_API void PopAllOnCommitHandlersInternal(const void* Key);
 UE_AUTORTFM_API void PushOnAbortHandlerInternal(const void* Key, TTask<void()>&& Work);
 UE_AUTORTFM_API void PopOnAbortHandlerInternal(const void* Key);
 UE_AUTORTFM_API void PopAllOnAbortHandlersInternal(const void* Key);
-UE_AUTORTFM_API void RegisterOnCommitFromTheOpen(TTask<void()>&& Work);
-UE_AUTORTFM_API void RegisterOnAbortFromTheOpen(TTask<void()>&& Work);
+AUTORTFM_DISABLE UE_AUTORTFM_API void RegisterOnCommitFromTheOpen(TTask<void()>&& Work);
+AUTORTFM_DISABLE UE_AUTORTFM_API void RegisterOnAbortFromTheOpen(TTask<void()>&& Work);
 UE_AUTORTFM_API void RedirectedLoad(
 	uint32_t AddressSpace, void* DestPointer, uint64_t Size, uint64_t SourceAddress, bool bWillWriteHint);
 UE_AUTORTFM_API void RedirectedLoad8(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress, bool bWillWriteHint);
@@ -1311,7 +1311,7 @@ namespace /* must have internal linkage */
 struct FThreadLocalHelper
 {
 	template <typename Type, int Unique>
-	UE_AUTORTFM_ALWAYS_OPEN static Type& Get()
+	AUTORTFM_OPEN static Type& Get()
 	{
 		thread_local Type Data;
 		return Data;

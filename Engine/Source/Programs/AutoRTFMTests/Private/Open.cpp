@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
+#include "AutoRTFM/Defines.h"
 #include "AutoRTFM/Testing.h"
 #include "AutoRTFMTestUtils.h"
 #include "Catch2Includes.h"
@@ -13,7 +14,7 @@
 namespace
 {
 
-UE_AUTORTFM_ALWAYS_OPEN static void AssignIntPointer(int* Pointer, int Value, int* LineThatPerformedAssignment = nullptr)
+AUTORTFM_OPEN static void AssignIntPointer(int* Pointer, int Value, int* LineThatPerformedAssignment = nullptr)
 {
     if (LineThatPerformedAssignment) { *LineThatPerformedAssignment = __LINE__ + 1; }
     *Pointer = Value;
@@ -21,9 +22,9 @@ UE_AUTORTFM_ALWAYS_OPEN static void AssignIntPointer(int* Pointer, int Value, in
 
 using FnPtr = void (*)(int* Pointer);
 
-UE_AUTORTFM_ALWAYS_OPEN static FnPtr GetFunctionPointer()
+AUTORTFM_OPEN static FnPtr GetFunctionPointer()
 {
-	auto FnPtr = +[](int* Pointer)
+	auto FnPtr = +[] AUTORTFM_ENABLE (int* Pointer)
 	{
 		*Pointer = 42;
 	};
@@ -790,26 +791,6 @@ TEST_CASE("Open.Collision")
             {
                 I = 10;
             });
-        });
-
-        REQUIRE(WarningContext.GetWarnings().empty());
-    }
-
-    SECTION("Transact(Assign, AlwaysOpenNoSanitize(Assign))")
-    {
-        struct S
-        {
-            UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
-            static void AssignToInt(int& I)
-            {
-                I = 10;
-            }
-        };
-
-        AutoRTFM::Transact([&]
-        {
-            I = 42;
-            S::AssignToInt(I);
         });
 
         REQUIRE(WarningContext.GetWarnings().empty());
