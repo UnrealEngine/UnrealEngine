@@ -134,7 +134,7 @@ static FAutoConsoleVariableRef CVar_HttpIoDispatcherMaxRangeKiB(
 	ECVF_Default
 );
 
-int32 GHttpIoDispatcherMaxMergeGapKiB = 256;
+int32 GHttpIoDispatcherMaxMergeGapKiB = 128;
 static FAutoConsoleVariableRef CVar_HttpIoDispatcherMaxMergeGapKiB(
 	TEXT("iax.HttpIoDispatcherMaxMergeGapKiB"),
 	GHttpIoDispatcherMaxMergeGapKiB,
