@@ -871,10 +871,6 @@ namespace UE::MetaHuman
 		FScopedSlowTask ExportDCCTask(6, LOCTEXT("DCCExport_ExportCharacterTaskMessage", "Exporting MetaHuman Character asset for DCC"));
 		ExportDCCTask.MakeDialog();
 
-		// Generate character assets with VT support determined by CVar
-		const IConsoleVariable* EnableVirtualTexturesWhenBakingCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("mh.Assembly.EnableVirtualTexturesWhenBaking"));
-		check(EnableVirtualTexturesWhenBakingCVar);
-
 		FMetaHumanCharacterGeneratedAssets GeneratedAssets;
 		if (!UMetaHumanCharacterEditorSubsystem::Get()->TryGenerateCharacterAssets(InMetaHumanCharacter, GetTransientPackage(), GeneratedAssets))
 		{

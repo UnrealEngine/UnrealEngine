@@ -37,9 +37,25 @@ struct FMetaHumanDNAExportParams
 {
 	GENERATED_BODY()
 
-	/** Project content path for the exported DNA assets. */
+	/**
+	 * Project content path for the exported DNA assets (e.g. "/Game/MetaHumans").
+	 *
+	 * Optional: if left empty, no project (in-editor) assets are created and only the
+	 * external file export is performed. At least one of ProjectPath or ExternalPath
+	 * must be set to a valid value; both may be set to export in parallel.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman|Export")
-	FString ProjectPath = TEXT("/Game/MetaHumans");
+	FString ProjectPath;
+
+	/**
+	 * Output folder on disk for the exported .dna files.
+	 *
+	 * Optional: if left empty, no files are written to disk and only the project-path
+	 * asset export is performed. At least one of ProjectPath or ExternalPath must be
+	 * set to a valid value; both may be set to export in parallel.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman|Export")
+	FString ExternalPath;
 
 	/** Export head DNA. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman|Export")
@@ -48,6 +64,10 @@ struct FMetaHumanDNAExportParams
 	/** Export body DNA. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman|Export")
 	bool bDNABody = true;
+
+	/** Overwrites onto the existing DNA assets. Only applies to project path export. If false, creates new unique asset names. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman|Export")
+	bool bOverwriteExistingAssets = true;
 };
 
 /** Parameters for geometry export. */
@@ -71,6 +91,10 @@ struct FMetaHumanGeometryExportParams
 	/** Export combined full-body skeletal mesh. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman|Export")
 	bool bFullBodySkeletalMesh = false;
+
+	/** Overwrites onto the existing assets, if false will create new unique asset names for exported assets. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman|Export")
+	bool bOverwriteExistingAssets = true;
 };
 
 /** Parameters for materials export. */
