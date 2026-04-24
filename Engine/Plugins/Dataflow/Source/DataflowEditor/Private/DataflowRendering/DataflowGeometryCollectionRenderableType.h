@@ -54,6 +54,27 @@ public:
 	const int32 GetHashFromProperties() const ;
 };
 
+UCLASS(MinimalAPI, AutoExpandCategories = "ExplodedView")
+class UDataflowExplodedViewRenderSettings : public UDataflowRenderableTypeSettings
+{
+	GENERATED_BODY()
+
+public:
+	/** Apply exploded view to pieces */
+	UPROPERTY(EditAnywhere, Category = "ExplodedView")
+	bool bExplodedView = false;
+
+	/** Amount for the exploded view */
+	UPROPERTY(EditAnywhere, Category = "ExplodedView", meta = (EditCondition = bExplodedView))
+	float Amount = 1.f;
+
+	/** Offset to the center of the exploded view */
+	UPROPERTY(EditAnywhere, Category = "ExplodedView", meta = (EditCondition = bExplodedView))
+	FVector CenterOffset = FVector::ZeroVector;
+
+	FVector ComputeExplodedVector(const FVector& Point, const FVector& Center) const;
+};
+
 namespace UE::Dataflow::Private
 {
 	void RegisterGeometryCollectionRenderableTypes();
