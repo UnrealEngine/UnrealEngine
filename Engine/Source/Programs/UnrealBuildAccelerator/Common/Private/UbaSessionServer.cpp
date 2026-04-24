@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UbaSessionServer.h"	
+#include "UbaSessionServer.h"
 #include "UbaApplicationRules.h"
 #include "UbaConfig.h"
 #include "UbaEnvironment.h"
@@ -8,6 +8,7 @@
 #include "UbaProcess.h"
 #include "UbaProcessStartInfoHolder.h"
 #include "UbaScheduler.h"
+#include "UbaStaticPatcher.h"
 #include "UbaStorage.h"
 
 // Temp hack to test running linux application from windows. (I have manually copied gcc to d:\\temp)
@@ -1276,12 +1277,44 @@ namespace uba
 		}
 		#endif
 
+		// If the application is a statically-linked Linux ELF, patch it on
+		// the server side — StoreCasFile below reads the patched bytes while
+		// the module path/name sent to the client stays the original. The
+		// client treats the binary as ordinary: same filename on disk, same
+		// command line. Only the bytes differ, carrying the detour stub.
+		// binaryAndDeps.modules[0] is always the application itself; a
+		// static binary has no shared-library imports, and CopyImports's
+		// early-return guarantees modules.size() == 1 in this case.
+		TString patchedModule0Path;
+		#if PLATFORM_LINUX
+		if (isClientLinux && !binaryAndDeps.modules.empty())
+		{
+			const BinaryModule& app = binaryAndDeps.modules[0];
+			if (IsStaticallyLinkedElf(m_logger, app.path.c_str()))
+			{
+				StringBuffer<> stubPath;
+				if (!GetDirectoryOfCurrentModule(m_logger, stubPath))
+					return m_logger.Error(TC("Failed to resolve stub blob directory"));
+				stubPath.EnsureEndsWithSlash().Append(TCV("UbaStaticStub.bin"));
+
+				StringBuffer<> patchedPath;
+				patchedPath.Append(app.path.c_str()).Append(TCV(".uba"));
+
+				if (!PatchStaticBinary(m_logger, app.path.c_str(), patchedPath.data, stubPath.data))
+					return m_logger.Error(TC("Failed to produce static-detoured copy of %s"), app.path.c_str());
+
+				patchedModule0Path = patchedPath.data;
+			}
+		}
+		#endif
+
 		#if !PLATFORM_WINDOWS
 		writer.WriteBool(binaryAndDeps.isShebang);
 		#endif
 
 		writer.WriteU32(m_systemPath.count);
 		writer.WriteU32(u32(binaryAndDeps.modules.size()));
+		bool isFirstModule = true;
 		for (BinaryModule& m : binaryAndDeps.modules)
 		{
 			CasKey casKey;
@@ -1299,6 +1332,13 @@ namespace uba
 				fileAttributes = 0644 | (execute ? 0100 : 0);
 			}
 			#endif
+
+			// Redirect only the CAS read to the patched on-disk copy. The
+			// module path we send to the client stays as m.path — the
+			// client has no idea it's running a detoured binary.
+			if (isFirstModule && !patchedModule0Path.empty())
+				path = patchedModule0Path.c_str();
+			isFirstModule = false;
 
 			if (!StoreCasFile(casKey, StringKeyZero, path))
 				return false;

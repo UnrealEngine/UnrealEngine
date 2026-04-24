@@ -785,6 +785,15 @@ extern "C" void blake3_hasher_finalize(const void*, void*, size_t);
 extern "C" u64 g_fullMask __attribute__((used)) = ~0ull;
 extern "C" u64 g_savedMask __attribute__((used)) = 0;
 
+// Handled/passthrough flag written by uba_syscall_log, read by the bridge
+// after the register-restore. Non-zero = the pre-hook synthesized the
+// syscall's return via saved[] slots (rax=r1, rbx=r2, rcx=errno) and the
+// bridge must SKIP the trampoline + post-hook — just ret to Go's caller.
+// Zero = run the real syscall via the trampoline as usual. Single-M
+// assumption matches the rest of this file; multi-M use would need per-M
+// state keyed off Go's g→m pointer.
+extern "C" u64 g_syscallHandled __attribute__((used)) = 0;
+
 // Per-process debug log fd. Opened from UBA_LOGFILE env var when
 // uba_detour_core runs; -1 means "not configured, log to stderr only".
 static int g_logFd = -1;
@@ -903,6 +912,7 @@ static void write_jmp14(u8* dst, u64 target)
 #define SYS_nr_mmap         9
 #define SYS_nr_pread64      17
 #define SYS_nr_pwrite64     18
+#define SYS_nr_dup          32
 #define SYS_nr_openat       257
 #define SYS_nr_mkdirat      258
 #define SYS_nr_newfstatat   262
@@ -1096,6 +1106,12 @@ void uba_syscall_post(s64 r1)
 extern "C" __attribute__((used, visibility("hidden")))
 void uba_syscall_log(u64* saved)
 {
+    // Reset the handled flag; cases below set it to 1 via SUBSTITUTED_OK()
+    // when they populate saved[] with a synthetic return value and want
+    // the bridge to skip the trampoline. Read by the bridge after the
+    // register-restore completes.
+    g_syscallHandled = 0;
+
     u64 trap = saved[15];            // rax
     u64 a1   = saved[14];            // rbx
     u64 a2   = saved[13];            // rcx
@@ -1150,6 +1166,34 @@ void uba_syscall_log(u64* saved)
                     g_pendingOpenatValid   = true;
                 }
 
+                // Path substitution: if UBA remapped the path (e.g. remote
+                // worker staging, VFS redirect) the server returned a
+                // different newName. The trampoline's real openat must
+                // use newName — not the caller's original path — or
+                // UBA's bookkeeping and the kernel's file state diverge.
+                // We dup newName into StubAllocator-owned memory and
+                // overwrite saved[13] (the slot that holds rcx = Go ABI
+                // a2 = path). The bridge's register-restore pops this
+                // back into %rcx before jumping to the trampoline, so
+                // Go's Syscall6 sees the substituted pointer.
+                //
+                // For local sessions newName == path and differs==false,
+                // in which case we keep Go's original string untouched.
+                u64 nlen = 0; while (nlen < sizeof(newName) && newName[nlen]) ++nlen;
+                bool differs = (nlen != plen);
+                if (!differs)
+                {
+                    for (u64 i = 0; i < nlen; ++i)
+                        if (newName[i] != path[i]) { differs = true; break; }
+                }
+                if (differs && nlen > 0)
+                {
+                    char* subPath = (char*)uba::StubAllocatorAllocate(nlen + 1, 1);
+                    for (u64 i = 0; i < nlen; ++i) subPath[i] = newName[i];
+                    subPath[nlen] = 0;
+                    saved[13] = (u64)subPath;
+                }
+
                 // Emit the CreateFile marker as separate stub_write syscalls
                 // rather than building a single `char lbuf[512]` and copying
                 // the pieces into it. Reason: at -O2, clang vectorizes the
@@ -1165,7 +1209,6 @@ void uba_syscall_log(u64* saved)
                 stub_write(2, s_pre, sizeof(s_pre) - 1);
                 stub_write(2, path, plen);
                 stub_write(2, s_arr, sizeof(s_arr) - 1);
-                u64 nlen = 0; while (nlen < sizeof(newName) && newName[nlen]) ++nlen;
                 stub_write(2, newName, nlen);
                 stub_write(2, s_nl, 1);
                 (void)access; (void)outSize; (void)outCloseId;
@@ -1176,7 +1219,42 @@ void uba_syscall_log(u64* saved)
             b_sdec(&p, a1); b_append(&p, ", ", 2);
             b_cstr(&p, (const char*)a2, 256);
             b_append(&p, ")\n", 2);
-            stub_observe_path((const char*)a2);
+            // Substitute: ask UBA for the file's attributes and fill the
+            // caller's struct stat from the directory-table cache, then
+            // signal the bridge to skip the real syscall. If UBA doesn't
+            // know the file, fall through to the real syscall.
+            if (a2 && a3 && __atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE))
+            {
+                const char* path = (const char*)a2;
+                u64 plen = 0; while (path[plen] && plen < 4096) ++plen;
+                uba::StringView view(path, (uba::u32)plen);
+                uba::StringKey  key = uba::ToStringKeyNoCheck(path, plen);
+                uba::DirectoryTable::EntryInformation info;
+                if (uba::Rpc_GetEntryInformation(info, key, view, /*checkIfDir=*/false))
+                {
+                    // Linux x86-64 `struct stat` layout (uapi asm/stat.h).
+                    u8* sb = (u8*)a3;
+                    for (u64 i = 0; i < 144; ++i) sb[i] = 0;
+                    *(u64*)(sb +   0) = info.volumeSerial;   // st_dev
+                    *(u64*)(sb +   8) = info.fileIndex;      // st_ino
+                    *(u64*)(sb +  16) = 1;                   // st_nlink
+                    *(u32*)(sb +  24) = info.attributes;     // st_mode
+                    *(u64*)(sb +  48) = info.size;           // st_size
+                    *(u64*)(sb +  56) = 4096;                // st_blksize
+                    *(u64*)(sb +  64) = (info.size + 511) / 512; // st_blocks
+                    // lastWrite is 100-ns ticks since epoch (FromTimeSpec fmt).
+                    u64 sec  = info.lastWrite / 10000000ull;
+                    u64 nsec = (info.lastWrite % 10000000ull) * 100;
+                    *(u64*)(sb +  72) = sec;  *(u64*)(sb +  80) = nsec;  // atime
+                    *(u64*)(sb +  88) = sec;  *(u64*)(sb +  96) = nsec;  // mtime
+                    *(u64*)(sb + 104) = sec;  *(u64*)(sb + 112) = nsec;  // ctime
+                    // Synthesize the return: Go ABI r1=0 (success), r2=0, errno=0.
+                    saved[15] = 0;   // rax = r1
+                    saved[14] = 0;   // rbx = r2
+                    saved[13] = 0;   // rcx = errno
+                    g_syscallHandled = 1;
+                }
+            }
             break;
         case SYS_nr_statx:
             // statx(dirfd, path, flags, mask, statxbuf) — a2 is path.
@@ -1245,30 +1323,50 @@ void uba_syscall_log(u64* saved)
         case SYS_nr_close:
             b_append(&p, "close(", 6);
             b_dec(&p, a1); b_append(&p, ")\n", 2);
-            // If this fd was tracked through openat, notify UBA that the
-            // handle is being released. Mirrors Shared_close's final
-            // Rpc_UpdateCloseHandle call in the LD_PRELOAD detour. We
-            // pass fileSize=0 / attributes=0 / deleteOnClose=false for
-            // observation — a future substitution pass will dup+fstat
-            // the fd to emit real size/mtime/mode.
+            // If this fd was tracked through openat, capture its final
+            // metadata (size / mtime / mode) via dup+fstat BEFORE the real
+            // close runs, then notify UBA. Mirrors Shared_close's flow in
+            // the LD_PRELOAD detour: dup(fd), fstat(dup), close(dup) (then
+            // the real close of fd happens via the trampoline after the
+            // hook returns). The dup ensures fstat sees stdio-flushed
+            // contents even when the caller wrapped fd in fdopen, matching
+            // the rationale in UbaDetoursFunctionsPosix.cpp:994-1007.
             if (__atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE))
             {
                 u32 closeId = 0; const char* path = 0;
                 if (fd_table_take((int)a1, closeId, path) && closeId)
                 {
-                    // attributes must be non-zero (server-side assert). Use
-                    // S_IFREG (0x8000) as a placeholder — substitution-level
-                    // close will later fstat the fd before it's closed and
-                    // emit real mode bits / size / mtime.
+                    u64 fileSize      = 0;
+                    u64 lastWriteTime = 0;
+                    u32 attributes    = 0x8000; // S_IFREG fallback on fstat failure
+                    s64 dupFd = raw_syscall6(SYS_nr_dup, (s64)a1, 0, 0, 0, 0, 0);
+                    if (dupFd >= 0)
+                    {
+                        // Linux x86-64 `struct stat` layout (uapi asm/stat.h).
+                        alignas(8) u8 sb[144] = {0};
+                        s64 r = raw_syscall6(SYS_nr_fstat, dupFd, (s64)sb, 0, 0, 0, 0);
+                        if (r == 0)
+                        {
+                            attributes        = *(const u32*)(sb + 24);  // st_mode
+                            fileSize          = *(const u64*)(sb + 48);  // st_size
+                            u64 mtimeSec      = *(const u64*)(sb + 88);  // st_mtime
+                            u64 mtimeNsec     = *(const u64*)(sb + 96);  // st_mtime_nsec
+                            // FromTimeSpec-equivalent: 100-ns ticks since epoch.
+                            lastWriteTime = mtimeSec * 10000000ull + mtimeNsec / 100;
+                        }
+                        (void)raw_syscall6(SYS_nr_close, dupFd, 0, 0, 0, 0, 0);
+                    }
                     uba::Rpc_UpdateCloseHandle(path, closeId, /*deleteOnClose=*/false,
                         /*newName=*/"", uba::SharedMemoryHandle{},
-                        /*fileSize=*/0, /*lastWriteTime=*/0,
-                        /*attributes=*/0x8000, /*success=*/true);
+                        fileSize, lastWriteTime, attributes, /*success=*/true);
                     static const char s_pre[] __attribute__((section(".text"))) = "[uba_stub] CloseFile(";
-                    static const char s_arr[] __attribute__((section(".text"))) = ")\n";
+                    static const char s_mid[] __attribute__((section(".text"))) = ") size=";
+                    static const char s_nl[]  __attribute__((section(".text"))) = "\n";
                     stub_write(2, s_pre, sizeof(s_pre) - 1);
                     if (path) { u64 n=0; while (path[n] && n<256) ++n; stub_write(2, path, n); }
-                    stub_write(2, s_arr, sizeof(s_arr) - 1);
+                    stub_write(2, s_mid, sizeof(s_mid) - 1);
+                    { char h[16]; stub_hex16(h, fileSize); stub_write(2, h, 16); }
+                    stub_write(2, s_nl, 1);
                 }
             }
             break;

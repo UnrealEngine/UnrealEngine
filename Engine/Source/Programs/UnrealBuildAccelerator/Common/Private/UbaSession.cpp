@@ -8,6 +8,7 @@
 #include "UbaFileAccessor.h"
 #include "UbaObjectFile.h"
 #include "UbaProcess.h"
+#include "UbaStaticPatcher.h"
 #include "UbaStorage.h"
 #include "UbaDirectoryIterator.h"
 #include "UbaApplicationRules.h"
@@ -1170,6 +1171,16 @@ namespace uba
 		#endif
 
 		out.modules.emplace_back(library, temp3.ToString(), attr, isInSystemFolder);
+
+		// Statically-linked ELFs have no PT_DYNAMIC and no dependencies to
+		// ship — skip ParseBinary entirely, which would fail with "Failed
+		// to parse binary for imports". The static-detour patching is
+		// handled later (Session::PrepareProcess locally; UbaSessionServer
+		// on the agent-mode path before shipping the binary to a client).
+		#if PLATFORM_LINUX
+		if (isLinuxBinary && IsStaticallyLinkedElf(m_logger, temp3.data))
+			return true;
+		#endif
 
 		StringBuffer<> errorStr;
 		BinaryInfo info;
@@ -2339,6 +2350,34 @@ namespace uba
 			startInfo.applicationStr = outRealApplication.data;
 			startInfo.application = startInfo.applicationStr.c_str();
 		}
+
+		// Statically-linked ELFs (Go static binaries, glibc-static clang, AOSP
+		// build tools, etc.) can't be reached by LD_PRELOAD because they don't
+		// go through ld.so. When detouring is requested and the application is
+		// one of these, produce a patched `<app>.uba` copy via UbaStaticPatcher
+		// (which injects a freestanding detour stub at a fresh PT_LOAD and
+		// redirects e_entry) and run that instead. outRealApplication then
+		// points at the patched file; startInfo.application stays as the
+		// user's original path so description / logging / rules matching is
+		// unaffected. Dynamic binaries fall through and take the normal
+		// LD_PRELOAD path.
+		#if PLATFORM_LINUX
+		if (process.m_detourEnabled && IsStaticallyLinkedElf(m_logger, startInfo.application))
+		{
+			StringBuffer<> stubPath;
+			if (!GetDirectoryOfCurrentModule(m_logger, stubPath))
+				return m_logger.Error(TC("Failed to resolve stub blob directory"));
+			stubPath.EnsureEndsWithSlash().Append(TCV("UbaStaticStub.bin"));
+
+			StringBuffer<> patchedApp;
+			patchedApp.Append(startInfo.application).Append(TCV(".uba"));
+
+			if (!PatchStaticBinary(m_logger, startInfo.application, patchedApp.data, stubPath.data))
+				return m_logger.Error(TC("Failed to produce static-detoured copy of %s"), startInfo.application);
+
+			outRealApplication.Clear().Append(patchedApp);
+		}
+		#endif
 
 		if (!isChild && !m_runningRemote && m_readIntermediateFilesCompressed && m_allowLinkDependencyCrawler)
 		{

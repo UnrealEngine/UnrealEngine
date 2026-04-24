@@ -1,13 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#define UBA_IS_DETOURED_INCLUDE 1
+#include "UbaDetoursSharedPosix.h" // Must be first
 
-#include "UbaDetoursFileMappingTable.h"
 #include "UbaDetoursGoPosix.h"
-#include "UbaBinaryReaderWriter.h"
-#include "UbaDefinitions.h"
-#include "UbaDirectoryTable.h"
-#include "UbaEvent.h"
 #include "UbaFileMapping.h"
 #include "UbaPlatform.h"
 #include "UbaProcessStats.h"

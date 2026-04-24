@@ -1533,26 +1533,9 @@ namespace uba
 		{
 			u64 start = GetTime();
 
-			// Statically-linked ELFs (Go static, merge_zips etc.) cannot be
-			// reached by LD_PRELOAD. If detouring is requested and we see
-			// one, produce a patched `<app>.uba` copy via the static-detour
-			// rewriter and launch that instead. Dynamic binaries fall
-			// through untouched and take the existing LD_PRELOAD path.
-			TString actualApp = app;
-			if (enableDetour && IsStaticallyLinkedElf(logger, app.c_str()))
-			{
-				TString patchedApp = app + TC(".uba");
-				StringBuffer<> stubPath;
-				GetDirectoryOfCurrentModule(logger, stubPath);
-				stubPath.EnsureEndsWithSlash().Append(TCV("UbaStaticStub.bin"));
-				if (!PatchStaticBinary(logger, app.c_str(), patchedApp.c_str(), stubPath.data))
-					return logger.Error(TC("Failed to produce static-detoured copy of %s"), app.c_str());
-				actualApp = patchedApp;
-			}
-
 			ProcessStartInfo pinfo;
 			pinfo.description = app.c_str();
-			pinfo.application = actualApp.c_str();
+			pinfo.application = app.c_str();
 			pinfo.arguments = arg.c_str();
 			pinfo.workingDir = workDir.data;
 			pinfo.rootsHandle = rootsHandle;
