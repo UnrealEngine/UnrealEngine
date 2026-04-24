@@ -59,9 +59,14 @@
             Render thread time average.
             </summary>
         </member>
+        <member name="P:EpicGames.Analytics.KeyStatTelemetryRecord.FrametimeAvg">
+            <summary>
+            Frame time average.
+            </summary>
+        </member>
         <member name="P:EpicGames.Analytics.KeyStatTelemetryRecord.DynamicResolutionPercentageAvg">
             <summary>
-            Dynamic reoslution percentage average.
+            Dynamic resolution percentage average.
             </summary>
         </member>
         <member name="M:EpicGames.Analytics.KeyStatTelemetryRecord.#ctor">

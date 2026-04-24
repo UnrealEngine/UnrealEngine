@@ -337,6 +337,11 @@ namespace PerfSummaries
 				return true;
 			}
 
+			static string SanitizeHtmlAttr(string s)
+			{
+				return s.Replace("&", "&amp;").Replace("'", "&#39;").Replace("<", "&lt;").Replace(">", "&gt;");
+			}
+
 			public void WriteToHtml(HtmlSection htmlSection, double xOffset, double yOffset, string backgroundColor="#ffffff")
 			{
 				// Strip the hidePrefix if necessary
@@ -365,7 +370,7 @@ namespace PerfSummaries
 					}
 
 					string regionText = displayName + " - " + String.Format("{0:0.00}", duration) + "s";
-					string style = "fill:"+CsvStats.GetColorFromString(displayName, 80, 220)+";stroke-width:1;stroke:black";
+					string style = "cursor:pointer;user-select:none;-webkit-user-select:none;fill:"+CsvStats.GetColorFromString(displayName, 80, 220)+";stroke-width:1;stroke:black";
 					string titleStr = "<title>" + regionText + "</title>";
 
 					double overlap = 0;
@@ -381,7 +386,13 @@ namespace PerfSummaries
 						// Draw a white block before this event to cover any overflow text
 						htmlSection.WriteLine($"<rect x='{lastEventX}' y='{yOffset}' width='{x - lastEventX}' height='{trackHeight}' style='{backgroundStyle}'/>");
 					}
-					htmlSection.WriteLine($"<rect x='{(x - overlap)}' y='{yOffset}' width='{width + overlap}' height='{trackHeight}' style='{style}'>");
+					// Store data attributes (needed for the popup)
+					string nameAttr = SanitizeHtmlAttr(beginEvent.name);
+					string categoryAttr = SanitizeHtmlAttr(beginEvent.category);
+					bool bTruncated = (beginEvent.rangeType == ERangeType.Before && beginEvent.timestamp > 0) || endEvent.rangeType == ERangeType.After;
+					string durationAttr = duration.ToString("0.000") + "s" + (bTruncated ? " (truncated)" : "");
+
+					htmlSection.WriteLine($"<rect class='timing-region-rect' data-trn='{nameAttr}' data-trc='{categoryAttr}' data-trd='{durationAttr}' x='{(x - overlap)}' y='{yOffset}' width='{width + overlap}' height='{trackHeight}' style='{style}'>");
 					htmlSection.WriteLine(titleStr+"</rect>");
 					if (width > 20)
 					{
@@ -464,6 +475,55 @@ namespace PerfSummaries
 			if (bWriteHtml)
 			{
 				htmlSection = new HtmlSection(title, bStartCollapsed, MakeSectionId(title));
+
+				// Add popup javascript
+				htmlSection.WriteLine(@"<script>
+                    if (!window.__timingRegionPopupInit) {
+                      window.__timingRegionPopupInit = true;
+                      var popup = document.createElement('div');
+                      popup.id = 'timingRegionPopup';
+                      popup.style.cssText = 'display:none;position:absolute;background:white;border:2px solid #333;border-radius:6px;box-shadow:0 4px 20px rgba(0,0,0,0.3);padding:22px;min-width:320px;max-width:80vw;max-height:80vh;overflow:auto;z-index:10000;font-family:verdana;font-size:13px;';
+                      popup.innerHTML = '<button id=""timingRegionPopupClose"" aria-label=""Close"" style=""position:absolute;top:4px;right:6px;background:none;border:none;font-size:20px;cursor:pointer;line-height:1;color:#555;padding:2px 6px;"">&times;</button><div style=""word-break:break-all;padding-right:22px;""><span id=""timingRegionPopupName""></span></div><div id=""timingRegionPopupCategoryRow"" style=""margin-top:10px;""><strong>Category:</strong> <span id=""timingRegionPopupCategory""></span></div><div style=""margin-top:10px;""><strong>Duration:</strong> <span id=""timingRegionPopupDuration""></span></div>';
+                      document.body.appendChild(popup);
+                      var selectedRect = null, selectedFill = null;
+                      function clearSelection() {
+                        if (selectedRect) { selectedRect.style.fill = selectedFill; selectedRect = null; selectedFill = null; }
+                      }
+                      function hidePopup() { popup.style.display = 'none'; clearSelection(); }
+                      document.getElementById('timingRegionPopupClose').addEventListener('click', hidePopup);
+                      document.addEventListener('click', function(e) {
+                        var el = e.target && e.target.closest ? e.target.closest('.timing-region-rect') : null;
+                        if (!el) return;
+                        clearSelection();
+                        selectedRect = el;
+                        selectedFill = el.style.fill;
+                        el.style.fill = '#ffff00';
+                        document.getElementById('timingRegionPopupName').textContent = el.getAttribute('data-trn');
+                        document.getElementById('timingRegionPopupDuration').textContent = el.getAttribute('data-trd');
+                        var category = el.getAttribute('data-trc') || '';
+                        document.getElementById('timingRegionPopupCategory').textContent = category;
+                        document.getElementById('timingRegionPopupCategoryRow').style.display = category ? '' : 'none';
+                        var cursorOffset = 12;
+                        popup.style.visibility = 'hidden';
+                        popup.style.left = '0px';
+                        popup.style.top = '0px';
+                        popup.style.display = 'block';
+                        var popupWidth = popup.offsetWidth;
+                        var scrollX = window.scrollX || window.pageXOffset || 0;
+                        var viewportWidth = window.innerWidth;
+                        var popupX = e.pageX + cursorOffset;
+                        if (popupX + popupWidth > scrollX + viewportWidth - cursorOffset) {
+                          popupX = Math.max(scrollX + cursorOffset, e.pageX - popupWidth - cursorOffset);
+                        }
+                        popup.style.left = popupX + 'px';
+                        popup.style.top = (e.pageY + cursorOffset) + 'px';
+                        popup.style.visibility = 'visible';
+                      });
+                      document.addEventListener('keydown', function(e) {
+                        if (e.key === 'Escape') hidePopup();
+                      });
+                    }
+                    </script>");
 
 				double imageWidth = 1425;
 				double headerWidth = 150;
