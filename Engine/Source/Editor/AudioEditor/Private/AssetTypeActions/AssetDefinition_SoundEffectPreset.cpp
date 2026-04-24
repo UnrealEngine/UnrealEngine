@@ -6,6 +6,7 @@
 #include "Editor.h"
 #include "Editors/SoundEffectPresetEditor.h"
 #include "Templates/SubclassOf.h"
+#include "Toolkits/SimpleAssetEditor.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectBaseUtility.h"
 
@@ -87,15 +88,15 @@ EAssetCommandResult UAssetDefinition_SoundEffectPresetDynamic::OpenAssets(const 
 	{
 		if (UAudioWidgetSubsystem* WidgetSubsystem = GEngine ? GEngine->GetEngineSubsystem<UAudioWidgetSubsystem>() : nullptr)
 		{
-			for (UObject* Object : Objects)
+			for (int32 Index = Objects.Num() - 1; Index >= 0; --Index)
 			{
-				USoundEffectPreset* Preset = Cast<USoundEffectPreset>(Object);
+				USoundEffectPreset* Preset = Cast<USoundEffectPreset>(Objects[Index]);
 				if (!Preset)
 				{
 					continue;
 				}
 
-				auto FilterFunction = [InPresetClass = Object->GetClass()](UUserWidget* UserWidget)
+				auto FilterFunction = [InPresetClass = Preset->GetClass()](UUserWidget* UserWidget)
 					{
 						TSubclassOf<USoundEffectPreset> PresetClass = ISoundEffectPresetWidgetInterface::Execute_GetClass(UserWidget);
 						while (PresetClass)
@@ -116,11 +117,21 @@ EAssetCommandResult UAssetDefinition_SoundEffectPresetDynamic::OpenAssets(const 
 				{
 					TSharedRef<FSoundEffectPresetEditor> PresetEditor = MakeShared<FSoundEffectPresetEditor>();
 					PresetEditor->Init(Mode, OpenArgs.ToolkitHost, Preset, UserWidgets);
+					Objects.RemoveAt(Index);
 				}
 			}
 		}
 	}
-	
+
+	// Presets with no matching widget blueprint fall back to the default properties-only editor.
+	for (UObject* Object : Objects)
+	{
+		if (USoundEffectPreset* Preset = Cast<USoundEffectPreset>(Object))
+		{
+			FSimpleAssetEditor::CreateEditor(Mode, OpenArgs.ToolkitHost, Preset);
+		}
+	}
+
 	return EAssetCommandResult::Handled;
 }
 
