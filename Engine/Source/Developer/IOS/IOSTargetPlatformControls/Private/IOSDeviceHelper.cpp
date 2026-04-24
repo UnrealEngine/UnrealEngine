@@ -153,85 +153,6 @@ TArray<FLibIMobileDevice> FIOSDeviceHelper::GetLibIMobileDevices()
 	return ToReturn;
 }
 
-static TArray<FLibIMobileDevice> GetSimulatorDevices()
-{
-	FString OutStdOut;
-	FString OutStdErr;
-	TArray<FLibIMobileDevice> ToReturn;
-
-	int ReturnCode;
-	FString simCommand = TEXT("/usr/bin/xcrun");
-	FString simParams = TEXT("simctl list -je devices available");
-	FPlatformProcess::ExecProcess(*simCommand, *simParams, &ReturnCode, &OutStdOut, &OutStdErr, NULL, true);
-
-	if (OutStdOut.Len() == 0)
-	{
-		UE_LOGF(LogIOSDeviceHelper, Warning, "Unable to access simctl app.  Is Xcode installed?");
-		return ToReturn;
-	}
-
-	// decode the json object
-	TSharedPtr<FJsonObject> JsonObject;
-	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(*OutStdOut);//ANSI_TO_TCHAR((const ANSICHAR *)Msg.GetData()));
-	if (!FJsonSerializer::Deserialize(Reader, JsonObject) || !JsonObject.IsValid())
-	{
-		UE_LOGF(LogIOSDeviceHelper, Error, "Failed to parse message from SimCtl utility: %ls", *Reader->GetErrorMessage());
-		return ToReturn;
-	}
-
-	const TSharedPtr<FJsonObject>* SimDevices;
-	if (JsonObject->TryGetObjectField(TEXT("devices"), /*out*/ SimDevices))
-	{
-		// This should be a list of iOS/tvOS/xrOS versions, each with an array of simulators for that version
-		for (const auto& OSSimPair : (*SimDevices)->Values)
-		{
-			// We only track iOS, for now
-			// The Key is format is: com.apple.CoreSimulator.SimRuntime.iOS-17-2
-			int IOSIndex = OSSimPair.Key.ToView().Find(TEXT("iOS"));
-			if (IOSIndex > 0)
-			{
-				FString OSVer(OSSimPair.Key.ToView().RightChop(IOSIndex+4));
-				OSVer.ReplaceInline(TEXT("-"), TEXT("."));
-
-				FLibIMobileDevice ToAdd;
-				ToAdd.IsAuthorized = true;
-				ToAdd.DeviceOSVersion = OSVer;
-
-				const TArray<TSharedPtr<FJsonValue> >* SimDataArray;
-				if (OSSimPair.Value->TryGetArray(SimDataArray))
-				{
-					for (const auto& SimData : *SimDataArray)
-					{
-						const TSharedPtr<FJsonObject>* SimDataObj;
-						if (SimData->TryGetObject(SimDataObj))
-						{
-							// For now, we only care about booted devices
-							const FString DeviceState = (*SimDataObj)->GetStringField(TEXT("state"));
-							if (DeviceState == TEXT("Booted"))
-							{
-								const FString DeviceName = (*SimDataObj)->GetStringField(TEXT("name"));
-								ToAdd.DeviceUDID = (*SimDataObj)->GetStringField(TEXT("udid"));
-								ToAdd.DeviceType = (*SimDataObj)->GetStringField(TEXT("name"));
-								ToAdd.DeviceName = DeviceName;
-							
-								FString DeviceID = FString::Printf(TEXT("IOS@%s"), *ToAdd.DeviceUDID);
-								ToAdd.DeviceID = DeviceID;
-								ToAdd.DeviceInterface = EDeviceConnectionInterface::Simulator;
-							
-								ToReturn.Add(ToAdd);
-							}
-						}
-					}
-				}
-			}
-			
-		}
-
-	}
-	
-	return ToReturn;
-}
-
 // Special fake UUID, this needs to be consistent with AppleToolChainSettings.LocalMacUUID
 const FString FIOSDeviceHelper::LocalMacDummyUUID = TEXT("10CA18AC-10CA18AC10CA18AC");
 
@@ -423,7 +344,6 @@ private:
 	
 	void QueryDevices()
 	{
-		TArray<FLibIMobileDevice> SimulatorDevices;
 		bool HasOtherDevices = false;
 		bool HasDevices = true;
 		
@@ -434,14 +354,6 @@ private:
 #else
 		TArray<FLibIMobileDevice> ParsedDevices;
 #endif
-
-		bool bEnableSimulatorSupport = false;
-		GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bEnableSimulatorSupport"), bEnableSimulatorSupport, GEngineIni);
-		if (bEnableSimulatorSupport)
-		{
-			SimulatorDevices = GetSimulatorDevices();
-			HasOtherDevices |= SimulatorDevices.Num() > 0;
-		}
 
 		FString LibimobileDeviceId = GetLibImobileDeviceExe("idevice_id");
 		if (LibimobileDeviceId.Len() == 0)
@@ -489,8 +401,6 @@ private:
 			ParsedDevices.Append(FIOSDeviceHelper::GetLibIMobileDevices());
 		}
 
-		ParsedDevices.Append(SimulatorDevices);
-		
 		for (int32 Index = 0; Index < ParsedDevices.Num(); ++Index)
 		{
 			FLibIMobileDevice *Found = CachedDevices.FindByPredicate(
