@@ -192,7 +192,7 @@ public:
 	
 	FSimpleMulticastDelegate& OnInitialized() { return OnInitializedDelegate; }
 
-	UGeometrySelectionManager* GetSelectionManager();
+	UGeometrySelectionManager* GetSelectionManager() const;
 	
 protected:
 	virtual void OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
