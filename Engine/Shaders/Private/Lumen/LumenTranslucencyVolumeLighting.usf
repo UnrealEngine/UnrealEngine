@@ -140,7 +140,7 @@ void TranslucencyVolumeTraceVoxelsCS(
 #elif PROBE_SOURCE_MODE == PROBE_SOURCE_MODE_RADIANCE_CACHE
 			if (Coverage.bValid)
 			{
-				SampleRadianceCacheAndApply(Coverage, TranslatedWorldPosition, WorldConeDirection, ConeHalfAngle, /*RandomScalarForStochasticIterpolation*/ 0.5f, TraceResult.Lighting, TraceResult.Transparency);
+				SampleRadianceCacheAndApply(Coverage, TranslatedWorldPosition, WorldConeDirection, ConeHalfAngle, /*RandomScalarForStochasticIterpolation*/ 0.5f, TraceResult.Lighting, TraceResult.Transparency, TraceHitDistance);
 			}
 			else
 #endif
@@ -149,7 +149,7 @@ void TranslucencyVolumeTraceVoxelsCS(
 			}
 
 			TraceRadiance = TraceResult.Lighting;
-
+			TraceRadiance += GetSkylightLeaking(WorldConeDirection, TraceHitDistance);
 			TraceRadiance *= View.PreExposure;
 
 			float MaxLighting = max3(TraceRadiance.x, TraceRadiance.y, TraceRadiance.z);
