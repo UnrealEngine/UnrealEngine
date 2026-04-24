@@ -60,7 +60,7 @@ public:
 	 * @return The list of native and BP classes that derive from the base class.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
-	static UE_API TArray<UClass*> GetDerivedClasses(UClass* BaseClass);
+	static UE_API TArray<FSoftClassPath> GetDerivedClasses(UClass* BaseClass);
 
 	/*
 	 * Returns the list of substructs that derive from a struct.

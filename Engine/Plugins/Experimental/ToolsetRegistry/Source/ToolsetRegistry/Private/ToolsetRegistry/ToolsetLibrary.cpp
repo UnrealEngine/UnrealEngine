@@ -127,9 +127,9 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 	return true;
 }
 
-TArray<UClass*> UToolsetLibrary::GetDerivedClasses(UClass* BaseClass)
+TArray<FSoftClassPath> UToolsetLibrary::GetDerivedClasses(UClass* BaseClass)
 {
-	TArray<UClass*> DerivedClasses;
+	TArray<FSoftClassPath> DerivedClasses;
 	if (!BaseClass)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Null base class provided"));
@@ -149,16 +149,7 @@ TArray<UClass*> UToolsetLibrary::GetDerivedClasses(UClass* BaseClass)
 		if (!DerivedName.GetAssetName().ToString().StartsWith(TEXT("SKEL_")))
 		{
 			FString PathName = DerivedName.ToString();
-			UClass* LoadedClass = FSoftClassPath(PathName).TryLoadClass<UObject>();
-			if (LoadedClass)
-			{
-				DerivedClasses.Add(LoadedClass);
-			}
-			else
-			{
-				UE_LOGF(LogToolsetRegistry, Warning,
-					"Unable to load subclass: %ls", *DerivedName.ToString());
-			}
+			DerivedClasses.Add(FSoftClassPath(PathName));
 		}
 	}
 	return DerivedClasses;
