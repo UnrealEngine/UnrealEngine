@@ -9,6 +9,7 @@ enum class EMetaHumanMeshImportMode : uint8;
 class FReply;
 struct FSlateBrush;
 class IDetailsView;
+class SWindow;
 class UMetaHumanCharacterEditorMeshImportTool;
 
 /** View for displaying the Mesh Import Tool in the MetaHumanCharacter editor */
@@ -20,6 +21,10 @@ public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorToolView) {}
 	SLATE_END_ARGS()
 
+	/* Destructor. */
+	~SMetaHumanCharacterEditorMeshImportToolView();
+
+	/** Constructs the widget. */
 	void Construct(const FArguments& InArgs, UMetaHumanCharacterEditorMeshImportTool* InTool);
 
 protected:
@@ -58,17 +63,17 @@ private:
 	/** Creates the section widget for showing the Facial Tracking properties */
 	TSharedRef<SWidget> CreateMeshImportFacialTrackingSection();
 
-	/** Creates the section widget for showing the Refinement Delta properties */
-	TSharedRef<SWidget> CreateMeshImportRefinementDeltaSection();
-
-	/** Creates the section widget for showing the Advanced properties */
-	TSharedRef<SWidget> CreateMeshImportAdvancedSection();
-
 	/** Creates the section widget for showing the Import button section. */
 	TSharedRef<SWidget> CreateMeshImportButtonSection();
 
+	/** Creates the window content for showing the advanced parameters properties. */
+	TSharedRef<SWidget> CreateAdvancedPropertiesWindow();
+
 	/** Helper function to create a button for the mesh import tool. */
 	TSharedRef<SWidget> CreateMeshImportToolButton(const FText& ButtonText, const FOnClicked& OnClickedHandler, TAttribute<bool> IsEnabled, const FSlateBrush* Icon = nullptr) const;
+
+	/** Called when the advanced features window is closed. */
+	void OnAdvancedFeaturesWindowClosed(const TSharedRef<SWindow>& Window);
 
 	/** Gets the current mesh import mode from the tool properties. */
 	EMetaHumanMeshImportMode GetMeshImportMode() const;
@@ -87,7 +92,6 @@ private:
 
 	/** True if the Reset Head button is enabled. */
 	bool IsResetHeadButtonEnabled() const;
-
 
 	/** Called when the Save Pose button is clicked. */
 	FReply OnSavePoseButtonClicked();
@@ -143,6 +147,9 @@ private:
 	/** True if the Import button is enabled. */
 	bool IsImportButtonEnabled() const;
 
+	/** Called when the Advanced Features button is clicked. */
+	FReply OnAdvancedFeaturesButtonClicked();
+
 	/** Called when the Import button is clicked. */
 	FReply OnImportButtonClicked();
 
@@ -151,4 +158,7 @@ private:
 
 	/** Gets the visibility according to given the mesh import mode */
 	EVisibility GetMeshImportModeVisibility(EMetaHumanMeshImportMode Mode) const;
+
+	/** Reference to the window that displays the advanced parameters properties */
+	TSharedPtr<SWindow> AdvancedFeaturesWindow;
 };
