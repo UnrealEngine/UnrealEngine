@@ -204,8 +204,12 @@ public:
 	bool bPropertySetEnabled = true;
 
 	/** Toggle whether Work Plane Positioning Gizmo is visible */
-	UPROPERTY(EditAnywhere, Category = TargetPlane, meta = (HideEditConditionToggle, EditCondition = "bPropertySetEnabled == true"))
+	UPROPERTY(EditAnywhere, Category = TargetPlane, meta = (HideEditConditionToggle, EditCondition = "bPropertySetEnabled == true", ModelingQuickSettings))
 	bool bShowGizmo = true;
+
+	/** Toggle whether Work Plane is visible */
+	UPROPERTY(EditAnywhere, Category = TargetPlane)
+	bool bShowPlane = true;
 
 	UPROPERTY(EditAnywhere, Category = TargetPlane, AdvancedDisplay, meta = (HideEditConditionToggle, EditCondition = "bPropertySetEnabled == true"))
 	FVector Position = FVector::ZeroVector;

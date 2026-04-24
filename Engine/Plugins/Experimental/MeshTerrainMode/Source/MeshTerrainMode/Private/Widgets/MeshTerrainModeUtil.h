@@ -129,4 +129,8 @@ namespace UE::MeshTerrain
 	// appends a toggle Widget for the bAllowEditorGizmo property to the provided Array
 	bool CreateEditorGizmoToggleWidget(FProperty* Prop, UObject* PropListOwner, TArray<FPropertyWidget>& WidgetsToAdd,
 		UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetAndLabel);
+
+	// appends a toggle Widget for the bShowGizmo property to the provided Array
+	bool CreateShowGizmoToggleWidget(FProperty* Prop, UObject* PropListOwner, TArray<FPropertyWidget>& WidgetsToAdd,
+		UInteractiveTool* Tool, const EQuickPropertyDisplay DisplayType = EQuickPropertyDisplay::WidgetOnly);
 }

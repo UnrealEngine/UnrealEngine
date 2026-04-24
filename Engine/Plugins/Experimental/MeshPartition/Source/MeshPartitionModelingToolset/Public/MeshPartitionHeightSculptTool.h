@@ -94,7 +94,7 @@ protected:
 	UE_API virtual void UpdateBrushType(int32 BrushID) override;
 
 	// UMeshSculptToolBase
-	virtual bool ShowWorkPlane() const override { return true; }
+	UE_API virtual bool ShowWorkPlane() const override;
 
 	// UInteractiveTool
 	UE_API virtual void Setup() override;

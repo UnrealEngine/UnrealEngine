@@ -1985,6 +1985,10 @@ bool UMeshTerrainMode::CreateVSculptToolWidgets(FProperty* Prop, UObject* PropLi
 	{
 		return UE::MeshTerrain::CreateEditorGizmoToggleWidget(Prop, PropListOwner, WidgetsToAdd, Tool, DisplayType);
 	}
+	if (Prop->GetFName() == FName("bShowGizmo"))
+	{
+		return UE::MeshTerrain::CreateShowGizmoToggleWidget(Prop, PropListOwner, WidgetsToAdd, Tool, DisplayType);
+	}
 	return false;
 }
 

@@ -486,7 +486,7 @@ protected:
 
 
 protected:
-	virtual bool ShowWorkPlane() const override { return SculptProperties->PrimaryBrushID == (int32)EMeshVertexSculptBrushType::FixedPlane; }
+	virtual bool ShowWorkPlane() const override { return GizmoProperties->bShowPlane && SculptProperties->PrimaryBrushID == (int32)EMeshVertexSculptBrushType::FixedPlane; }
 
 private:
 	// Assumes that brush is currently aligned to hit normal
