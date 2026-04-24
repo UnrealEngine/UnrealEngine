@@ -1359,31 +1359,17 @@ bool UControlRigSequencerEditorLibrary::BakeToControlRig(UWorld* World, ULevelSe
 				}
 
 				MovieScene->Modify();
-				TArray<UMovieSceneTrack*> Tracks = MovieScene->FindTracks(UMovieSceneControlRigParameterTrack::StaticClass(), Binding.BindingID, NAME_None);
-				UMovieSceneControlRigParameterTrack* Track = nullptr;
-				for (UMovieSceneTrack* AnyOleTrack : Tracks)
+
+				TArray<UMovieSceneTrack*> ExistingTracks = MovieScene->FindTracks(UMovieSceneControlRigParameterTrack::StaticClass(), Binding.BindingID, NAME_None);
+				for (UMovieSceneTrack* Existing : ExistingTracks)
 				{
-					UMovieSceneControlRigParameterTrack* ValidTrack = Cast<UMovieSceneControlRigParameterTrack>(AnyOleTrack);
-					if (ValidTrack)
-					{
-						Track = ValidTrack;
-						Track->Modify();
-						for (UMovieSceneSection* Section : Track->GetAllSections())
-						{
-							Section->SetIsActive(false);
-						}
-					}
-				}
-				if(Track == nullptr)
-				{
-					Track = Cast<UMovieSceneControlRigParameterTrack>(MovieScene->AddTrack(UMovieSceneControlRigParameterTrack::StaticClass(), Binding.BindingID));
-					{
-						Track->Modify();
-					}
+					MovieScene->RemoveTrack(*Existing);
 				}
 
+				UMovieSceneControlRigParameterTrack* Track = Cast<UMovieSceneControlRigParameterTrack>(MovieScene->AddTrack(UMovieSceneControlRigParameterTrack::StaticClass(), Binding.BindingID));
 				if (Track)
 				{
+					Track->Modify();
 					FString ObjectName = InClass->GetName();
 					ObjectName.RemoveFromEnd(TEXT("_C"));
 					UControlRig* ControlRig = NewObject<UControlRig>(Track, InClass, FName(*ObjectName), RF_Transactional);
