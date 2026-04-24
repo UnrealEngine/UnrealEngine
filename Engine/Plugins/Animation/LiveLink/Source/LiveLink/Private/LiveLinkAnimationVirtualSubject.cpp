@@ -96,10 +96,16 @@ void ULiveLinkAnimationVirtualSubject::Update()
 	if (!IsPaused())
 	{
 		bLastSnapshotIsComplete = BuildSubjectSnapshot(SubjectSnapshot);
-		BuildSkeleton(SubjectSnapshot);
-		BuildFrame(SubjectSnapshot);
 
-		LastFrameSnapshots = MoveTemp(SubjectSnapshot);
+		// BuildSkeleton/BuildFrame assert that every entry's StaticData/FrameData is valid. Skip the rebuild when
+		// BuildSubjectSnapshot bailed out because a source had no data and no cached fallback was available.
+		if (SubjectSnapshot.Num() == Subjects.Num())
+		{
+			BuildSkeleton(SubjectSnapshot);
+			BuildFrame(SubjectSnapshot);
+
+			LastFrameSnapshots = MoveTemp(SubjectSnapshot);
+		}
 	}
 
 	if (!AreSubjectsValid(ActiveSubjects))
@@ -164,9 +170,19 @@ bool ULiveLinkAnimationVirtualSubject::BuildSubjectSnapshot(TArray<FLiveLinkSubj
 		if (!LiveLinkClient->EvaluateFrame_AnyThread(SubjectName, DesiredRole, NextSnapshot))
 		{
 			bAllSnapshotsSucceeded = false;
-			// Snapshots are non-copyable, so this should be fine since the resulting snapshot array will be used
-			// to build the next LastFrameSnapshots list.
-			NextSnapshot = MoveTemp(LastFrameSnapshots[SubjectIndex]);
+			if (LastFrameSnapshots.IsValidIndex(SubjectIndex))
+			{
+				// Snapshots are non-copyable, so this should be fine since the resulting snapshot array will be used
+				// to build the next LastFrameSnapshots list.
+				NextSnapshot = MoveTemp(LastFrameSnapshots[SubjectIndex]);
+			}
+			else
+			{
+				// First evaluation after session load: no cached snapshot exists yet. Bail out — leaving NextSnapshot
+				// default-initialised would trip the StaticData/FrameData IsValid checks in BuildSkeleton/BuildFrame.
+				OutSnapshot.Reset();
+				return false;
+			}
 		}
 
 		SubjectIndex++;
