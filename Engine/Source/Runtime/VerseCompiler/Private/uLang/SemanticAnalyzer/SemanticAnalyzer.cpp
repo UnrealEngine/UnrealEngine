@@ -531,7 +531,7 @@ class CSemanticAnalyzerImpl
 public:
 
     //-------------------------------------------------------------------------------------------------
-    CSemanticAnalyzerImpl(const TSRef<uLang::CSemanticProgram>& InProgram, const SBuildContext& InBuildContext)
+    CSemanticAnalyzerImpl(const TSRef<CSemanticProgram>& InProgram, const SBuildContext& InBuildContext)
         : _Program(InProgram)
         , _Diagnostics(InBuildContext._Diagnostics)
         , _NextRevision(InProgram->GetNextRevision())
@@ -591,7 +591,7 @@ public:
     }
 
     //-------------------------------------------------------------------------------------------------
-    const TSRef<uLang::CSemanticProgram>& GetProgram() const { return _Program; }
+    const TSRef<CSemanticProgram>& GetProgram() const { return _Program; }
 
     //-------------------------------------------------------------------------------------------------
     enum EDeferredPri
@@ -995,12 +995,12 @@ public:
     struct SMacroCallDefinitionContext
     {
         CSymbol _Name;
-        const TSPtr<uLang::CExpressionBase> _Qualifier;
+        const TSPtr<CExpressionBase> _Qualifier;
         TArray<SAttribute> _NameAttributes;
         TArray<SAttribute> _DefAttributes;
         bool _bIsParametric{false};
 
-        SMacroCallDefinitionContext(CSymbol Name, const TSPtr<uLang::CExpressionBase>& Qualifier, TArray<SAttribute> NameAttributes, TArray<SAttribute> DefAttributes)
+        SMacroCallDefinitionContext(CSymbol Name, const TSPtr<CExpressionBase>& Qualifier, TArray<SAttribute> NameAttributes, TArray<SAttribute> DefAttributes)
             : _Name(Name)
             , _Qualifier(Qualifier)
             , _NameAttributes(Move(NameAttributes))
@@ -1058,42 +1058,42 @@ public:
     };
 
     template <typename TFunction>
-    void VisitAllDefinitions(const uLang::CAstNode& AstNode, const uLang::CAstPackage* Package, TFunction F)
+    void VisitAllDefinitions(const CAstNode& AstNode, const CAstPackage* Package, TFunction F)
     {
-        uLang::EAstNodeType NodeType = AstNode.GetNodeType();
-        if (NodeType == uLang::EAstNodeType::Identifier_Class)
+        EAstNodeType NodeType = AstNode.GetNodeType();
+        if (NodeType == EAstNodeType::Identifier_Class)
         {
             F(*static_cast<const CExprIdentifierClass&>(AstNode).GetClass(*_Program)->_Definition);
         }
-        else if (NodeType == uLang::EAstNodeType::Identifier_Module)
+        else if (NodeType == EAstNodeType::Identifier_Module)
         {
             F(*static_cast<const CExprIdentifierModule&>(AstNode).GetModule(*_Program));
         }
-        else if (NodeType == uLang::EAstNodeType::Identifier_ModuleAlias)
+        else if (NodeType == EAstNodeType::Identifier_ModuleAlias)
         {
             F(static_cast<const CExprIdentifierModuleAlias&>(AstNode)._ModuleAlias);
         }
-        else if (NodeType == uLang::EAstNodeType::Identifier_Enum)
+        else if (NodeType == EAstNodeType::Identifier_Enum)
         {
             F(*static_cast<const CExprEnumerationType&>(AstNode).GetEnumeration(*_Program));
         }
-        else if (NodeType == uLang::EAstNodeType::Identifier_Interface)
+        else if (NodeType == EAstNodeType::Identifier_Interface)
         {
             F(*static_cast<const CExprInterfaceType&>(AstNode).GetInterface(*_Program));
         }
-        else if (NodeType == uLang::EAstNodeType::Identifier_Data)
+        else if (NodeType == EAstNodeType::Identifier_Data)
         {
             F(static_cast<const CExprIdentifierData&>(AstNode)._DataDefinition);
         }
-        else if (NodeType == uLang::EAstNodeType::Identifier_TypeAlias)
+        else if (NodeType == EAstNodeType::Identifier_TypeAlias)
         {
             F(static_cast<const CExprIdentifierTypeAlias&>(AstNode)._TypeAlias);
         }
-        else if (NodeType == uLang::EAstNodeType::Identifier_Function)
+        else if (NodeType == EAstNodeType::Identifier_Function)
         {
             F(static_cast<const CExprIdentifierFunction&>(AstNode)._Function);
         }
-        else if (NodeType == uLang::EAstNodeType::Identifier_OverloadedFunction)
+        else if (NodeType == EAstNodeType::Identifier_OverloadedFunction)
         {
             const CExprIdentifierOverloadedFunction& Identifier = static_cast<const CExprIdentifierOverloadedFunction&>(AstNode);
             for (const CFunction* FunctionOverload : Identifier._FunctionOverloads)
@@ -1105,19 +1105,19 @@ public:
                 SemanticTypeUtils::VisitAllDefinitions(
                     Identifier._TypeOverload,
                     Package,
-                    [this, &F](const uLang::CDefinition& Definition, const CSymbol& /*DependencyName*/) {
+                    [this, &F](const CDefinition& Definition, const CSymbol& /*DependencyName*/) {
                         F(Definition);
                     });
             }
         }
-        AstNode.VisitChildrenLambda([this, Package, &F](const uLang::SAstVisitor&, const uLang::CAstNode& AstNode) {
+        AstNode.VisitChildrenLambda([this, Package, &F](const SAstVisitor&, const CAstNode& AstNode) {
             VisitAllDefinitions(AstNode, Package, F);
         });
     }
 
-    void DetectInaccessibleDependency(const uLang::CDefinition& Dependee, const uLang::CAstNode& AstNode, const Vst::Node* GlitchNode)
+    void DetectInaccessibleDependency(const CDefinition& Dependee, const CAstNode& AstNode, const Vst::Node* GlitchNode)
     {
-        VisitAllDefinitions(AstNode, Dependee._EnclosingScope.GetPackage(), [&](const uLang::CDefinition& Definition) {
+        VisitAllDefinitions(AstNode, Dependee._EnclosingScope.GetPackage(), [&](const CDefinition& Definition) {
             DetectInaccessibleDependency(
                 Dependee,
                 Definition,
@@ -1128,10 +1128,10 @@ public:
     //-------------------------------------------------------------------------------------------------
     // Create glitch if we're trying to define something public/protected in terms of something that's not public/protected
     // Note: This will _not_ check if the dependency is accessible from the definition as that is already done elsewhere
-    void DetectInaccessibleDependency(const uLang::CDefinition& Dependee, const uLang::CDefinition& Dependency, const Vst::Node* GlitchNode)
+    void DetectInaccessibleDependency(const CDefinition& Dependee, const CDefinition& Dependency, const Vst::Node* GlitchNode)
     {
         // Check function parameter default values.
-        if (Dependency._EnclosingScope.GetKind() == uLang::CScope::EKind::Function)
+        if (Dependency._EnclosingScope.GetKind() == CScope::EKind::Function)
         {
             const CDataDefinition* DataDefinition = Dependency.AsNullable<CDataDefinition>();
             if (!DataDefinition)
@@ -1143,7 +1143,7 @@ public:
             {
                 return;
             }
-            const TSPtr<uLang::CExpressionBase>& Value = ExprDefinition->Value();
+            const TSPtr<CExpressionBase>& Value = ExprDefinition->Value();
             if (!Value)
             {
                 return;
@@ -1153,7 +1153,7 @@ public:
         }
 
         // If this is a parametric type, check for accessibility of the parametric type definition instead.
-        if ((Dependency.IsA<uLang::CClassDefinition>() || Dependency.IsA<CInterface>()) && Dependency._EnclosingScope.GetKind() == uLang::CScope::EKind::Function)
+        if ((Dependency.IsA<CClassDefinition>() || Dependency.IsA<CInterface>()) && Dependency._EnclosingScope.GetKind() == CScope::EKind::Function)
         {
             DetectInaccessibleDependency(Dependee, static_cast<const CFunction&>(Dependency._EnclosingScope), GlitchNode);
             return;
@@ -1167,7 +1167,7 @@ public:
         {
             AppendGlitch(
                 *Dependee.GetAstNode(),
-                uLang::EDiagnostic::ErrSemantic_Inaccessible,
+                EDiagnostic::ErrSemantic_Inaccessible,
                 CUTF8String(
                     "Definition %s is accessible %s, but depends on %s, which is only accessible %s. "
                     "The definition should be no more accessible than its dependencies.",
@@ -1178,18 +1178,18 @@ public:
             return;
         }
 
-        const uLang::CAstPackage* DependeePackage = _Context._Scope->GetPackage();
+        const CAstPackage* DependeePackage = _Context._Scope->GetPackage();
 
         if (DependeeAccessibility.IsVisibleInDigest(SDigestScope{}))
         {
             // If the dependee is exported to the digest in a PublicAPI package, don't allow a dependency on an InternalAPI package.
-            const uLang::CAstPackage* DependencyPackage = Dependency._EnclosingScope.GetPackage();
+            const CAstPackage* DependencyPackage = Dependency._EnclosingScope.GetPackage();
             if (DependeePackage->_VerseScope == EVerseScope::PublicAPI && DependencyPackage->_VerseScope == EVerseScope::InternalAPI)
             {
                 AppendGlitch(
                     GlitchNode,
-                    uLang::EDiagnostic::ErrSemantic_Inaccessible,
-                        uLang::CUTF8String(
+                    EDiagnostic::ErrSemantic_Inaccessible,
+                        CUTF8String(
                             "Definition %s will be in the digest for package '%s' that has a VerseScope of PublicAPI, "
                             "but is dependent on %s, which is in the package '%s' that has a VerseScope of InternalAPI. "
                             "This will result in digest compile errors if InternalAPI digests are not available.",
@@ -1210,7 +1210,7 @@ public:
             {
                 AppendGlitch(
                     GlitchNode,
-                    uLang::EDiagnostic::ErrSemantic_Inaccessible,
+                    EDiagnostic::ErrSemantic_Inaccessible,
                     CUTF8String(
                         "Definition %s is available for UploadedAtFNVersion>=%" PRIu64 ", but depends on %s, which is only available for UploadedAtFNVersion>=%" PRIu64 ". "
                         "The definition should not be available for any Fortnite version that its dependencies are not.",
@@ -1224,17 +1224,17 @@ public:
 
     //-------------------------------------------------------------------------------------------------
     // Apply DetectInaccessibleDependency to a type
-    void DetectInaccessibleTypeDependencies(const uLang::CDefinition& Definition, const CTypeBase* DefinitionType, const Vst::Node* VstNode)
+    void DetectInaccessibleTypeDependencies(const CDefinition& Definition, const CTypeBase* DefinitionType, const Vst::Node* VstNode)
     {
-        TSet<const uLang::CDefinition*> VisitedDependencies;
+        TSet<const CDefinition*> VisitedDependencies;
         DetectInaccessibleTypeDependencies(Definition, DefinitionType, VstNode, VisitedDependencies);
     }
 
-    void DetectInaccessibleTypeDependencies(const uLang::CDefinition& Definition, const CTypeBase* DefinitionType, const Vst::Node* VstNode, TSet<const uLang::CDefinition*>& VisitedDependencies)
+    void DetectInaccessibleTypeDependencies(const CDefinition& Definition, const CTypeBase* DefinitionType, const Vst::Node* VstNode, TSet<const CDefinition*>& VisitedDependencies)
     {
         if (DefinitionType && Definition.DerivedAccessLevel()._Kind == Cases<SAccessLevel::EKind::Public, SAccessLevel::EKind::Protected>)
         {
-            SemanticTypeUtils::VisitAllDefinitions(DefinitionType, Definition._EnclosingScope.GetPackage(), [this, &Definition, VstNode, &VisitedDependencies](const uLang::CDefinition& Dependency, const CSymbol& /*DependencyName*/)
+            SemanticTypeUtils::VisitAllDefinitions(DefinitionType, Definition._EnclosingScope.GetPackage(), [this, &Definition, VstNode, &VisitedDependencies](const CDefinition& Dependency, const CSymbol& /*DependencyName*/)
             {
                 if (!VisitedDependencies.Contains(&Dependency))
                 {
@@ -1250,7 +1250,7 @@ public:
     // Returns false and appends an error if incorrect usage of override attribute, true otherwise. 
     bool DetectIncorrectOverrideAttribute(const CFunction& Function)
     {
-        const uLang::CSemanticProgram& Program = *_Program;
+        const CSemanticProgram& Program = *_Program;
         bool bHasOverride = Function.HasAttributeClass(Program._overrideClass, Program);
 
         if (bHasOverride != static_cast<bool>(Function.GetOverriddenDefinition()))
@@ -1260,7 +1260,7 @@ public:
             // This will result in the technically correct but confusing error: This function does not override a function but has an <override> attribute
             AppendGlitch(
                 *Function.GetAstNode(),
-                uLang::EDiagnostic::ErrSemantic_IncorrectOverride,
+                EDiagnostic::ErrSemantic_IncorrectOverride,
                 CUTF8String(
                     Function.GetOverriddenDefinition()
                     ? "Function %s overrides a superclass function but has no <override> attribute"
@@ -1288,7 +1288,7 @@ public:
                 {
                     AppendGlitch(
                         *Function.GetAstNode(),
-                        uLang::EDiagnostic::ErrSemantic_IncorrectOverride,
+                        EDiagnostic::ErrSemantic_IncorrectOverride,
                         CUTF8String("This function is explicitly new in this scope, it can't override anything"));
                     return false;
                 }
@@ -1300,7 +1300,7 @@ public:
         if (bHasOverride && Function.GetOverriddenDefinition()->_bIsAccessorOfSomeClassVar)
         {
             AppendGlitch(*Function.GetAstNode(),
-                         uLang::EDiagnostic::ErrSemantic_IncorrectOverride,
+                         EDiagnostic::ErrSemantic_IncorrectOverride,
                          CUTF8String("This function is used as an accessor of a class var. It cannot be overridden."));
             return false;
         }
@@ -1308,17 +1308,17 @@ public:
         return true;
     }
 
-    void GetScopedModulesFromAttribute(const uLang::CExpressionBase* scopedAttribute, TArray<const uLang::CScope*>& OutScopedModules)
+    void GetScopedModulesFromAttribute(const CExpressionBase* scopedAttribute, TArray<const CScope*>& OutScopedModules)
     {
         if (const CTypeBase* ResultType = scopedAttribute->GetResultType(*_Program))
         {
             if (const CTypeType* TypeType = ResultType->GetNormalType().AsNullable<CTypeType>())
             {
-                if (const uLang::CClass* ClassType = TypeType->PositiveType()->GetNormalType().AsNullable<uLang::CClass>())
+                if (const CClass* ClassType = TypeType->PositiveType()->GetNormalType().AsNullable<CClass>())
                 {
                     if (ClassType->IsSubclassOf(*_Program->_scopedClass))
                     {
-                        const uLang::CScopedAccessLevelDefinition& accessLevelDefinition = ClassType->AsChecked<const uLang::CScopedAccessLevelDefinition>();
+                        const CScopedAccessLevelDefinition& accessLevelDefinition = ClassType->AsChecked<const CScopedAccessLevelDefinition>();
                         OutScopedModules = accessLevelDefinition._Scopes;
                     }
                 }
@@ -1347,7 +1347,7 @@ public:
         const int32_t InternalCount = AttributableObj.GetAttributeClassCount(_Program->_internalClass, *_Program);
         const int32_t EpicInternalCount = AttributableObj.GetAttributeClassCount(_Program->_epicInternalClass, *_Program);
 
-        const TArray<uLang::CExpressionBase*> ScopedAttributes = AttributableObj.FindAttributeSubclassExprs(_Program->_scopedClass, *_Program);
+        const TArray<CExpressionBase*> ScopedAttributes = AttributableObj.FindAttributeSubclassExprs(_Program->_scopedClass, *_Program);
         const int32_t ScopedCount = ScopedAttributes.Num();
         
         auto GetLevelsString = [&]()
@@ -1380,7 +1380,7 @@ public:
                 // error - can't specify something as both public and private
                 AppendGlitch(
                     &ErrorNode,
-                    uLang::EDiagnostic::ErrSemantic_AccessLevelConflict,
+                    EDiagnostic::ErrSemantic_AccessLevelConflict,
                     CUTF8String("Conflicting access levels:%s. Only one access level may be used or omit for default access.", GetLevelsString().AsCString()));
             }
             else
@@ -1388,38 +1388,38 @@ public:
                 // error - some access level attribute is used more than once. eg. Double-public
                 AppendGlitch(
                     &ErrorNode,
-                    uLang::EDiagnostic::ErrSemantic_DuplicateAccessLevel,
+                    EDiagnostic::ErrSemantic_DuplicateAccessLevel,
                     CUTF8String("Duplicate access levels:%s. Only one access level may be used or omit for default access.", GetLevelsString().AsCString()));
             }
         }
-        if (PrivateCount && _Context._Scope->GetKind() != Cases<uLang::CScope::EKind::Class, uLang::CScope::EKind::Interface>)
+        if (PrivateCount && _Context._Scope->GetKind() != Cases<CScope::EKind::Class, CScope::EKind::Interface>)
         {
             AppendGlitch(
                 &ErrorNode,
-                uLang::EDiagnostic::ErrSemantic_InvalidAccessLevel,
+                EDiagnostic::ErrSemantic_InvalidAccessLevel,
                 CUTF8String("Access level private is only allowed inside classes and interfaces."));
             return TOptional<SAccessLevel>{SAccessLevel::EKind::Public};
         }
-        if (ProtectedCount && !bClassConstructor && _Context._Scope->GetKind() != Cases<uLang::CScope::EKind::Class, uLang::CScope::EKind::Interface>)
+        if (ProtectedCount && !bClassConstructor && _Context._Scope->GetKind() != Cases<CScope::EKind::Class, CScope::EKind::Interface>)
         {
             AppendGlitch(
                 &ErrorNode,
-                uLang::EDiagnostic::ErrSemantic_InvalidAccessLevel,
+                EDiagnostic::ErrSemantic_InvalidAccessLevel,
                 CUTF8String("Access level protected is only allowed on class constructors and inside classes and interfaces."));
             return TOptional<SAccessLevel>{SAccessLevel::EKind::Public};
         }
-        if (NumAccessLevelAttributes <= 1 && !PublicCount && _Context._Scope->GetKind() == uLang::CScope::EKind::Class && static_cast<const uLang::CClass*>(_Context._Scope)->IsStruct())
+        if (NumAccessLevelAttributes <= 1 && !PublicCount && _Context._Scope->GetKind() == CScope::EKind::Class && static_cast<const CClass*>(_Context._Scope)->IsStruct())
         {
             if (_Context._Package->_EffectiveVerseVersion < Verse::Version::StructFieldsMustBePublic)
             {
                 // For old versions, warn about the non-public accessibility and keep going.
-                AppendGlitch(&ErrorNode, uLang::EDiagnostic::WarnSemantic_DeprecatedNonPublicStructField);
+                AppendGlitch(&ErrorNode, EDiagnostic::WarnSemantic_DeprecatedNonPublicStructField);
             }
             else if (NumAccessLevelAttributes == 1)
             {
                 AppendGlitch(
                     &ErrorNode,
-                    uLang::EDiagnostic::ErrSemantic_InvalidAccessLevel,
+                    EDiagnostic::ErrSemantic_InvalidAccessLevel,
                     CUTF8String("Access level %s is not allowed in structs.", GetLevelsString().AsCString()));
                 return TOptional<SAccessLevel>{SAccessLevel::EKind::Public};
             }
@@ -1445,7 +1445,7 @@ public:
 
     //-------------------------------------------------------------------------------------------------
     // Creates an error if the referencing scope's package doesn't explicitly declare a dependency on the definition's package.
-    void RequirePackageDependencyIsDeclared(const Vst::Node* ReferencingVstNode, const uLang::CScope& ReferencingScope, const uLang::CDefinition& Definition)
+    void RequirePackageDependencyIsDeclared(const Vst::Node* ReferencingVstNode, const CScope& ReferencingScope, const CDefinition& Definition)
     {
         // An explicit dependency is not required for built-in definitions.
         if (Definition.IsBuiltIn())
@@ -1453,14 +1453,14 @@ public:
             return;
         }
 
-        uLang::CAstPackage* ReferencingPackage = ReferencingScope.GetPackage();
+        CAstPackage* ReferencingPackage = ReferencingScope.GetPackage();
 
         bool bFoundPackageDependency = false;
-        const uLang::CAstPackage* FoundPackage = nullptr;
-        TArrayG<const uLang::CAstPackage*, TInlineElementAllocator<1>> DefiningPackages;
+        const CAstPackage* FoundPackage = nullptr;
+        TArrayG<const CAstPackage*, TInlineElementAllocator<1>> DefiningPackages;
 
         // Checks if a definition is referencing a definition from within its own package or an explicitly-specified dependency.
-        auto HasDependency = [ReferencingPackage](const uLang::CAstPackage* DefiningPackage)
+        auto HasDependency = [ReferencingPackage](const CAstPackage* DefiningPackage)
         {
             return !DefiningPackage
                 || ReferencingPackage == DefiningPackage
@@ -1478,7 +1478,7 @@ public:
             {
                 for (const CModulePart* ModulePart : Module->GetParts())
                 {
-                    const uLang::CAstPackage* DefiningPackage = ModulePart->GetPackage();
+                    const CAstPackage* DefiningPackage = ModulePart->GetPackage();
                     if (HasDependency(DefiningPackage))
                     {
                         bFoundPackageDependency = true;
@@ -1494,7 +1494,7 @@ public:
         }
         else
         {
-            const uLang::CAstPackage* DefiningPackage = Definition._EnclosingScope.GetPackage();
+            const CAstPackage* DefiningPackage = Definition._EnclosingScope.GetPackage();
             if (HasDependency(DefiningPackage))
             {
                 bFoundPackageDependency = true;
@@ -1525,7 +1525,7 @@ public:
                 *ReferencingPackage->_Name,
                 *ReferencingPackage->_Name);
 
-            for (const uLang::CAstPackage* Package : DefiningPackages)
+            for (const CAstPackage* Package : DefiningPackages)
             {
                 MessageBuilder.Append("\n    ");
                 MessageBuilder.Append(Package->_Name);
@@ -1533,37 +1533,37 @@ public:
 
             AppendGlitch(
                 ReferencingVstNode,
-                uLang::EDiagnostic::ErrSemantic_DefinitionNotFromDependentPackage,
+                EDiagnostic::ErrSemantic_DefinitionNotFromDependentPackage,
                 MessageBuilder.MoveToString());
         }
     }
 
     //-------------------------------------------------------------------------------------------------
     // Creates an error if the definition isn't accessible from the referencing scope.
-    bool RequireConstructorAccessible(const Vst::Node* ReferencingVstNode, const uLang::CScope& ReferencingScope, const CInterface& Interface)
+    bool RequireConstructorAccessible(const Vst::Node* ReferencingVstNode, const CScope& ReferencingScope, const CInterface& Interface)
     {
         return RequireConstructorAccessible(ReferencingVstNode, ReferencingScope, Interface, "interface");
     }
-    bool RequireConstructorAccessible(const Vst::Node* ReferencingVstNode, const uLang::CScope& ReferencingScope, const uLang::CClassDefinition& Class)
+    bool RequireConstructorAccessible(const Vst::Node* ReferencingVstNode, const CScope& ReferencingScope, const CClassDefinition& Class)
     {
         return RequireConstructorAccessible(ReferencingVstNode, ReferencingScope, Class, "class");
     }
     template <typename DefinitionType>
-    bool RequireConstructorAccessible(const Vst::Node* ReferencingVstNode, const uLang::CScope& ReferencingScope, const DefinitionType& ClassOrInterface, const char* Kind)
+    bool RequireConstructorAccessible(const Vst::Node* ReferencingVstNode, const CScope& ReferencingScope, const DefinitionType& ClassOrInterface, const char* Kind)
     {
         ULANG_ASSERTF(_CurrentTaskPhase >= Deferred_ValidateAttributes, "Should not reach here until attributes have been analyzed.");
         if (!ReferencingScope.CanAccess(ClassOrInterface, ClassOrInterface.DerivedConstructorAccessLevel()))
         {
             AppendGlitch(
                 ReferencingVstNode,
-                uLang::EDiagnostic::ErrSemantic_Inaccessible,
+                EDiagnostic::ErrSemantic_Inaccessible,
                 CUTF8String(
                     "Invalid access of %s %s constructor `%s` from %s `%s`.",
                     ClassOrInterface.DerivedConstructorAccessLevel().AsCode().AsCString(),
                     Kind,
                     GetQualifiedNameString(ClassOrInterface).AsCString(),
-                    uLang::CScope::KindToCString(ReferencingScope.GetKind()),
-                    ReferencingScope.GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator).AsCString()));
+                    CScope::KindToCString(ReferencingScope.GetKind()),
+                    ReferencingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString()));
             return false;
         }
         return true;
@@ -1571,8 +1571,8 @@ public:
 
     bool RequireAccessible(
         const Vst::Node* ReferencingVstNode,
-        const uLang::CScope& ReferencingScope,
-        const uLang::CDefinition& Definition)
+        const CScope& ReferencingScope,
+        const CDefinition& Definition)
     {
         /*
           NOTE: (yiliang.siew) During backwards compatibility checks, we're trying to ascertain that the
@@ -1583,9 +1583,9 @@ public:
           determine strongly-connected components when doing incremental compilation to know what packages to recompile.
          */
         const bool bIsCurrentlyCheckingBackwardsCompatibility =
-            ReferencingScope.GetPackage()->_Role == Cases<uLang::EPackageRole::GeneralCompatConstraint,
-                                                          uLang::EPackageRole::PersistenceSoftCompatConstraint,
-                                                          uLang::EPackageRole::PersistenceCompatConstraint>;
+            ReferencingScope.GetPackage()->_Role == Cases<EPackageRole::GeneralCompatConstraint,
+                                                          EPackageRole::PersistenceSoftCompatConstraint,
+                                                          EPackageRole::PersistenceCompatConstraint>;
         if (!bIsCurrentlyCheckingBackwardsCompatibility)
         {
             RequirePackageDependencyIsDeclared(ReferencingVstNode, ReferencingScope, Definition);
@@ -1601,21 +1601,21 @@ public:
 
             AppendGlitch(
                 ReferencingVstNode,
-                uLang::EDiagnostic::ErrSemantic_Inaccessible,
+                EDiagnostic::ErrSemantic_Inaccessible,
                 CUTF8String(
                     "Invalid access of %s %s `%s` from %s `%s`. %s",
                     Definition.DerivedAccessLevel().AsCode().AsCString(),
                     DefinitionKindAsCString(Definition.GetKind()),
                     GetQualifiedNameString(Definition).AsCString(),
-                    uLang::CScope::KindToCString(ReferencingScope.GetLogicalScope().GetKind()),
-                    ReferencingScope.GetLogicalScope().GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator).AsCString(),
+                    CScope::KindToCString(ReferencingScope.GetLogicalScope().GetKind()),
+                    ReferencingScope.GetLogicalScope().GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString(),
                     HelpString));
             return false;
         }
         return true;
     }
 
-    void DeferredRequireAccessible(const Vst::Node* ReferencingVstNode, const uLang::CScope& ReferencingScope, const uLang::CDefinition& Definition)
+    void DeferredRequireAccessible(const Vst::Node* ReferencingVstNode, const CScope& ReferencingScope, const CDefinition& Definition)
     {
         // Defer the attribute validation until the definition's attributes have been analyzed.
         EnqueueDeferredTask(Deferred_ValidateAttributes, [this, ReferencingVstNode, &ReferencingScope, &Definition]()
@@ -1624,7 +1624,7 @@ public:
         });
     }
 
-    void DeferredRequireOverridableByArchetype(const Vst::Node* OverridingVstNode, const uLang::CDefinition& Definition)
+    void DeferredRequireOverridableByArchetype(const Vst::Node* OverridingVstNode, const CDefinition& Definition)
     {
         EnqueueDeferredTask(Deferred_ValidateAttributes, [this, OverridingVstNode, &Definition]
         {
@@ -1632,17 +1632,17 @@ public:
                 && VerseFN::UploadedAtFNVersion::EnableFinalSpecifierFixes(_Context._Package->_UploadedAtFNVersion))
             {
                 AppendGlitch(OverridingVstNode,
-                    uLang::EDiagnostic::ErrSemantic_CannotOverrideFinalMember,
+                    EDiagnostic::ErrSemantic_CannotOverrideFinalMember,
                     CUTF8String("Cannot override final field '%s'.", Definition.AsNameCString()));
             }
         });
     }
 
-    void DeferredRequireOverrideDoesntChangeAccessLevel(TSRef<uLang::CExpressionBase> Where, const uLang::CDefinition& Definition)
+    void DeferredRequireOverrideDoesntChangeAccessLevel(TSRef<CExpressionBase> Where, const CDefinition& Definition)
     {
         EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &Definition, Where = Move(Where)]
         {
-            const uLang::CDefinition* ParentDefinition = Definition.GetOverriddenDefinition();
+            const CDefinition* ParentDefinition = Definition.GetOverriddenDefinition();
             if (!ParentDefinition)
             {
                 return;
@@ -1651,7 +1651,7 @@ public:
             if (!ParentDefinition->IsAccessibleFrom(Definition._EnclosingScope))
             {
                 AppendGlitch(*Where, 
-                    uLang::EDiagnostic::ErrSemantic_Inaccessible,
+                    EDiagnostic::ErrSemantic_Inaccessible,
                     CUTF8String("definition %s cannot override an inaccessible parent definition", Definition.AsNameCString()));
             } 
             // We do "else if" here because for private fields the accessibility
@@ -1659,7 +1659,7 @@ public:
             else if (Definition.SelfAccessLevel().IsSet())
             {
                 AppendGlitch(*Where, 
-                    uLang::EDiagnostic::ErrSemantic_OverrideCantChangeAccessLevel,
+                    EDiagnostic::ErrSemantic_OverrideCantChangeAccessLevel,
                     CUTF8String("Overridden definition %s cannot specify an accessibility level because it inherits accessibility from its parent definition", Definition.AsNameCString()));
             }
         });
@@ -1691,10 +1691,10 @@ public:
 
         // If there are multiple inherited definitions with the same name, verify that this function
         // either overrides exactly one of them, or has a distinct domain from the existing overloads.
-        TArray<uLang::CDefinition*> OverriddenNonFunctionDefinitions;
+        TArray<CDefinition*> OverriddenNonFunctionDefinitions;
         TArrayG<const CFunction*, TInlineElementAllocator<4>> OverriddenFunctionCandidates;
         TArrayG<const CFunction*, TInlineElementAllocator<4>> IndistinctDomainFunctions;
-        for (uLang::CDefinition* OverriddenDefinition : OverriddenDefinitions)
+        for (CDefinition* OverriddenDefinition : OverriddenDefinitions)
         {
             CFunction* OverriddenFunctionCandidate = OverriddenDefinition->AsNullable<CFunction>();
             if (!OverriddenFunctionCandidate)
@@ -1723,18 +1723,18 @@ public:
             // Produce an error if this function shadows some non-function definition.
             AppendGlitch(
                 *Function->GetAstNode(),
-                uLang::EDiagnostic::ErrSemantic_OverrideSignatureMismatch,
+                EDiagnostic::ErrSemantic_OverrideSignatureMismatch,
                 CUTF8String(
                     "This function overrides non-function definition%s %s.",
                     OverriddenNonFunctionDefinitions.Num() == 1 ? "" : "s",
                     FormatDefinitionList(OverriddenNonFunctionDefinitions, "and ").AsCString()));
         }
-        else if (OverriddenFunctionCandidates.Num() > 0 && Function->GetParentScope()->GetKind() != uLang::CScope::EKind::Class)
+        else if (OverriddenFunctionCandidates.Num() > 0 && Function->GetParentScope()->GetKind() != CScope::EKind::Class)
         {
             // Only functions in classes can override.
             AppendGlitch(
                 *Function->GetAstNode(),
-                uLang::EDiagnostic::ErrSemantic_IncorrectOverride,
+                EDiagnostic::ErrSemantic_IncorrectOverride,
                 CUTF8String(
                     "This isn't a class function but tries to override:%s",
                     FormatOverloadList(OverriddenFunctionCandidates).AsCString()));
@@ -1744,7 +1744,7 @@ public:
             // Produce an error if this function's domain isn't distinct from some inherited overload.
             AppendGlitch(
                 *Function->GetAstNode(),
-                uLang::EDiagnostic::ErrSemantic_AmbiguousDefinition,
+                EDiagnostic::ErrSemantic_AmbiguousDefinition,
                 CUTF8String(
                     "Function %s must have a distinct domain from these other functions with the same name:%s",
                     GetQualifiedNameString(*Function).AsCString(),
@@ -1755,7 +1755,7 @@ public:
             // Produce an error if it's ambiguous which inherited overload this function overrides.
             AppendGlitch(
                 *Function->GetAstNode(),
-                uLang::EDiagnostic::ErrSemantic_AmbiguousOverride,
+                EDiagnostic::ErrSemantic_AmbiguousOverride,
                 CUTF8String(
                     "Function %s override is ambiguous. Could be any of:%s",
                     GetQualifiedNameString(*Function).AsCString(),
@@ -1770,12 +1770,12 @@ public:
             // or the defining scope, not one that only overrides.
             if (Function->_Qualifier.GetNominalType())
             {
-                const uLang::CDefinition* BaseDefinition = &Function->GetBaseOverriddenDefinition();
+                const CDefinition* BaseDefinition = &Function->GetBaseOverriddenDefinition();
                 if (Function->_Qualifier.GetNominalType() != BaseDefinition->_EnclosingScope.ScopeAsType())
                 {
                     AppendGlitch(
                         *Function->GetAstNode(),
-                        uLang::EDiagnostic::ErrSemantic_InvalidQualifier,
+                        EDiagnostic::ErrSemantic_InvalidQualifier,
                         CUTF8String(
                             "This qualifier must be the defining class '%s'",
                             BaseDefinition->_EnclosingScope.GetScopeName().AsCString()));
@@ -1787,7 +1787,7 @@ public:
     bool HasFunctionValueDomain(const CDataDefinition& Definition) const
     {
         const CExprDefinition* Expression = Definition.GetAstNode();
-        const uLang::CExpressionBase* ValueDomain = Expression->ValueDomain();
+        const CExpressionBase* ValueDomain = Expression->ValueDomain();
         if (!ValueDomain)
         {
             return false;
@@ -1804,10 +1804,10 @@ public:
     {
         // If there are multiple inherited definitions with the same name, verify that this definition
         // overrides exactly one of them, and is a compatible subtype with the base definition.
-        TArrayG<const uLang::CDefinition*, TInlineElementAllocator<4>>     OverriddenNonDataDefinitions;
+        TArrayG<const CDefinition*, TInlineElementAllocator<4>>     OverriddenNonDataDefinitions;
         TArrayG<const CDataDefinition*, TInlineElementAllocator<4>> OverriddenCandidates;
         TArrayG<const CDataDefinition*, TInlineElementAllocator<4>> IncorrectDomainCandidates;
-        for (uLang::CDefinition* OverriddenDefinition : OverriddenDefinitions)
+        for (CDefinition* OverriddenDefinition : OverriddenDefinitions)
         {
             CDataDefinition* OverriddenCandidate = OverriddenDefinition->AsNullable<CDataDefinition>();
             if (!OverriddenCandidate)
@@ -1820,7 +1820,7 @@ public:
                 {
                     AppendGlitch(
                         *DataDefinition->GetAstNode(),
-                        uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                        EDiagnostic::ErrSemantic_Unimplemented,
                         "Overriding data with a function as the type is not yet implemented.");
                 }
                 // If this member's type is a subtype of the overridden member's type, then it's
@@ -1842,7 +1842,7 @@ public:
             // Produce an error if this data definition shadows some non-data definition.
             AppendGlitch(
                 *DataDefinition->GetAstNode(),
-                uLang::EDiagnostic::ErrSemantic_OverrideSignatureMismatch,
+                EDiagnostic::ErrSemantic_OverrideSignatureMismatch,
                 CUTF8String(
                     "This data definition overrides non-data definition%s: %s",
                     OverriddenNonDataDefinitions.Num() == 1 ? "" : "s",
@@ -1853,7 +1853,7 @@ public:
             // Produce an error if this data member's domain isn't a subtype of what it tried to override.
             AppendGlitch(
                 *DataDefinition->GetAstNode(),
-                uLang::EDiagnostic::ErrSemantic_OverrideSignatureMismatch,
+                EDiagnostic::ErrSemantic_OverrideSignatureMismatch,
                 CUTF8String(
                     "This overriding data definition must be a subtype of the definition it tried to override: %s",
                     FormatDefinitionList(IncorrectDomainCandidates).AsCString()));
@@ -1863,7 +1863,7 @@ public:
             // Produce an error if we somehow found multiple base definitions.
             AppendGlitch(
                 *DataDefinition->GetAstNode(),
-                uLang::EDiagnostic::ErrSemantic_AmbiguousOverride,
+                EDiagnostic::ErrSemantic_AmbiguousOverride,
                 CUTF8String(
                     "This data member override is ambiguous. Could be any of:%s",
                     FormatDefinitionList(OverriddenCandidates).AsCString()));
@@ -1896,7 +1896,7 @@ public:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void LinkDataDefinitionOverride(const uLang::CClass* Class, CDataDefinition* DataDefinition)
+    void LinkDataDefinitionOverride(const CClass* Class, CDataDefinition* DataDefinition)
     {
         // Find any inherited definitions this definition might be overriding.
         ULANG_ASSERTF(!DataDefinition->GetOverriddenDefinition(), "CDataDefinition::_OverriddenDefinition shouldn't be initialized yet.");
@@ -1921,12 +1921,12 @@ public:
     // Keeps track of which classes and interfaces have had their overrides linked already.
     struct SLinkOverridesState
     {
-        TArray<const uLang::CClass*> _VisitedClasses;
+        TArray<const CClass*> _VisitedClasses;
         TArray<const CInterface*> _VisitedInterfaces;
     };
     
     //-------------------------------------------------------------------------------------------------
-    void LinkClassOverrides(SLinkOverridesState& State, const uLang::CClass* Class)
+    void LinkClassOverrides(SLinkOverridesState& State, const CClass* Class)
     {
         if (!State._VisitedClasses.Contains(Class))
         {
@@ -1948,7 +1948,7 @@ public:
             {
                 LinkDataDefinitionOverride(Class, DataDefinition);
             }
-            for (const uLang::CClass* InstClass : Class->_InstantiatedClasses)
+            for (const CClass* InstClass : Class->_InstantiatedClasses)
             {
                 LinkClassOverrides(State, InstClass);
             }
@@ -1982,20 +1982,20 @@ public:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void LinkOverrides(SLinkOverridesState& State, const uLang::CLogicalScope& RootScope)
+    void LinkOverrides(SLinkOverridesState& State, const CLogicalScope& RootScope)
     {
-        RootScope.IterateRecurseLogicalScopes([this, &State](const uLang::CLogicalScope& LogicalScope) -> EVisitResult
+        RootScope.IterateRecurseLogicalScopes([this, &State](const CLogicalScope& LogicalScope) -> EVisitResult
         {
-            if (LogicalScope.GetKind() == uLang::CScope::EKind::Class)
+            if (LogicalScope.GetKind() == CScope::EKind::Class)
             {
-                const uLang::CClass* Class = static_cast<const uLang::CClass*>(&LogicalScope);
-                TGuardValue<uLang::CAstPackage*> PackageContextGuard(_Context._Package, Class->Definition()->_EnclosingScope.GetPackage());
+                const CClass* Class = static_cast<const CClass*>(&LogicalScope);
+                TGuardValue<CAstPackage*> PackageContextGuard(_Context._Package, Class->Definition()->_EnclosingScope.GetPackage());
                 LinkClassOverrides(State, Class);
             }
-            else if (LogicalScope.GetKind() == uLang::CScope::EKind::Interface)
+            else if (LogicalScope.GetKind() == CScope::EKind::Interface)
             {
                 const CInterface* Interface = static_cast<const CInterface*>(&LogicalScope);
-                TGuardValue<uLang::CAstPackage*> PackageContextGuard(_Context._Package, Interface->Definition()->_EnclosingScope.GetPackage());
+                TGuardValue<CAstPackage*> PackageContextGuard(_Context._Package, Interface->Definition()->_EnclosingScope.GetPackage());
                 LinkInterfaceOverrides(State, Interface);
             }
             return EVisitResult::Continue;
@@ -2078,46 +2078,46 @@ public:
             || IsCompatibleType(DefinitionType, CompatConstraintDefinitionType, Compatibility);
     }
 
-    static EDiagnostic GetCompatRequirementAmbiguousDiagnostic(uLang::EPackageRole PackageRole)
+    static EDiagnostic GetCompatRequirementAmbiguousDiagnostic(EPackageRole PackageRole)
     {
-        return PackageRole == uLang::EPackageRole::PersistenceSoftCompatConstraint ?
-            uLang::EDiagnostic::WarnSemantic_CompatibilityRequirementAmbiguous :
-            uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementAmbiguous;
+        return PackageRole == EPackageRole::PersistenceSoftCompatConstraint ?
+            EDiagnostic::WarnSemantic_CompatibilityRequirementAmbiguous :
+            EDiagnostic::ErrSemantic_CompatibilityRequirementAmbiguous;
     }
 
-    static EDiagnostic GetCompatRequirementMissingDiagnostic(uLang::EPackageRole PackageRole)
+    static EDiagnostic GetCompatRequirementMissingDiagnostic(EPackageRole PackageRole)
     {
-        return PackageRole == uLang::EPackageRole::PersistenceSoftCompatConstraint ?
-            uLang::EDiagnostic::WarnSemantic_CompatibilityRequirementMissing :
-            uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementMissing;
+        return PackageRole == EPackageRole::PersistenceSoftCompatConstraint ?
+            EDiagnostic::WarnSemantic_CompatibilityRequirementMissing :
+            EDiagnostic::ErrSemantic_CompatibilityRequirementMissing;
     }
 
-    static EDiagnostic GetCompatRequirementTypeDiagnostic(uLang::EPackageRole PackageRole)
+    static EDiagnostic GetCompatRequirementTypeDiagnostic(EPackageRole PackageRole)
     {
-        return PackageRole == uLang::EPackageRole::PersistenceSoftCompatConstraint ?
-            uLang::EDiagnostic::WarnSemantic_CompatibilityRequirementType :
-            uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementType;
+        return PackageRole == EPackageRole::PersistenceSoftCompatConstraint ?
+            EDiagnostic::WarnSemantic_CompatibilityRequirementType :
+            EDiagnostic::ErrSemantic_CompatibilityRequirementType;
     }
 
-    static EDiagnostic GetCompatRequirementValueDiagnostic(uLang::EPackageRole PackageRole)
+    static EDiagnostic GetCompatRequirementValueDiagnostic(EPackageRole PackageRole)
     {
-        return PackageRole == uLang::EPackageRole::PersistenceSoftCompatConstraint ?
-            uLang::EDiagnostic::WarnSemantic_CompatibilityRequirementValue :
-            uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementValue;
+        return PackageRole == EPackageRole::PersistenceSoftCompatConstraint ?
+            EDiagnostic::WarnSemantic_CompatibilityRequirementValue :
+            EDiagnostic::ErrSemantic_CompatibilityRequirementValue;
     }
 
-    static EDiagnostic GetCompatRequirementNewFieldInStructDiagnostic(uLang::EPackageRole PackageRole)
+    static EDiagnostic GetCompatRequirementNewFieldInStructDiagnostic(EPackageRole PackageRole)
     {
-        return PackageRole == uLang::EPackageRole::PersistenceSoftCompatConstraint ?
-            uLang::EDiagnostic::WarnSemantic_CompatibilityRequirementNewFieldInStruct :
-            uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementNewFieldInStruct;
+        return PackageRole == EPackageRole::PersistenceSoftCompatConstraint ?
+            EDiagnostic::WarnSemantic_CompatibilityRequirementNewFieldInStruct :
+            EDiagnostic::ErrSemantic_CompatibilityRequirementNewFieldInStruct;
     }
 
     //-------------------------------------------------------------------------------------------------
     void RequireCompatibleType(
-        const uLang::CDefinition& Definition,
+        const CDefinition& Definition,
         const CTypeBase* DefinitionType,
-        const uLang::CDefinition& CompatConstraintDefinition,
+        const CDefinition& CompatConstraintDefinition,
         const CTypeBase* CompatConstraintDefinitionType,
         ETypeCompatibility Compatibility)
     {
@@ -2133,18 +2133,18 @@ public:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void ReportAndAppendInternalError(const uLang::CAstNode& AstNode, CUTF8String Message)
+    void ReportAndAppendInternalError(const CAstNode& AstNode, CUTF8String Message)
     {
         ULANG_ENSUREF(false, "%s", Message.AsCString());
-        AppendGlitch(AstNode, uLang::EDiagnostic::ErrSemantic_Internal, Move(Message));
+        AppendGlitch(AstNode, EDiagnostic::ErrSemantic_Internal, Move(Message));
     }
 
     //-------------------------------------------------------------------------------------------------
-    void AnalyzeCompatConstraintsForNewField(const uLang::CDefinition& Definition, uLang::EPackageRole CompatConstraintRole)
+    void AnalyzeCompatConstraintsForNewField(const CDefinition& Definition, EPackageRole CompatConstraintRole)
     {
         switch (Definition.GetKind())
         {
-        case uLang::CDefinition::EKind::Data:
+        case CDefinition::EKind::Data:
         {
             const CDataDefinition& DataDefinition = Definition.AsChecked<CDataDefinition>();
             if (!DataDefinition.HasInitializer())
@@ -2157,7 +2157,7 @@ public:
             }
             break;
         }
-        case uLang::CDefinition::EKind::Function:
+        case CDefinition::EKind::Function:
         {
             const CFunction& Function = Definition.AsChecked<CFunction>();
             if (!Function.HasImplementation())
@@ -2171,14 +2171,14 @@ public:
             }
             break;
         }
-        case uLang::CDefinition::EKind::Class:
-        case uLang::CDefinition::EKind::Enumeration:
-        case uLang::CDefinition::EKind::Enumerator:
-        case uLang::CDefinition::EKind::Interface:
-        case uLang::CDefinition::EKind::Module:
-        case uLang::CDefinition::EKind::ModuleAlias:
-        case uLang::CDefinition::EKind::TypeAlias:
-        case uLang::CDefinition::EKind::TypeVariable:
+        case CDefinition::EKind::Class:
+        case CDefinition::EKind::Enumeration:
+        case CDefinition::EKind::Enumerator:
+        case CDefinition::EKind::Interface:
+        case CDefinition::EKind::Module:
+        case CDefinition::EKind::ModuleAlias:
+        case CDefinition::EKind::TypeAlias:
+        case CDefinition::EKind::TypeVariable:
         default:
             ReportAndAppendInternalError(
                 *Definition.GetAstNode(),
@@ -2189,25 +2189,25 @@ public:
 
     //-------------------------------------------------------------------------------------------------
     void AnalyzeCompatConstraintsForNewFields(
-        const uLang::CLogicalScope& Scope,
-        const uLang::CLogicalScope& CompatConstraintScope,
+        const CLogicalScope& Scope,
+        const CLogicalScope& CompatConstraintScope,
         bool bIsPersistable,
         bool bIsStruct = false)
     {
-        uLang::EPackageRole CompatConstraintRole = GetConstraintPackageRole(CompatConstraintScope.GetPackage());
-        if (CompatConstraintRole != uLang::EPackageRole::GeneralCompatConstraint && !bIsPersistable)
+        EPackageRole CompatConstraintRole = GetConstraintPackageRole(CompatConstraintScope.GetPackage());
+        if (CompatConstraintRole != EPackageRole::GeneralCompatConstraint && !bIsPersistable)
         {
             return;
         }
-        TSet<const uLang::CDefinition*> ConstrainedDefinitions;
-        for (const uLang::CDefinition* CompatConstraintDefinition : CompatConstraintScope.GetDefinitions())
+        TSet<const CDefinition*> ConstrainedDefinitions;
+        for (const CDefinition* CompatConstraintDefinition : CompatConstraintScope.GetDefinitions())
         {
-            if (const uLang::CDefinition* Definition = CompatConstraintDefinition->GetConstrainedDefinition())
+            if (const CDefinition* Definition = CompatConstraintDefinition->GetConstrainedDefinition())
             {
                 ConstrainedDefinitions.Insert(Definition);
             }
         }
-        for (const uLang::CDefinition* Definition : Scope.GetDefinitions())
+        for (const CDefinition* Definition : Scope.GetDefinitions())
         {
             if (!ConstrainedDefinitions.Contains(Definition))
             {
@@ -2228,7 +2228,7 @@ public:
         }
     }
 
-    void CheckFinalSuperInterfaceConstraint(const uLang::CClass& ClassType, const CInterface* CompatSuperInterface)
+    void CheckFinalSuperInterfaceConstraint(const CClass& ClassType, const CInterface* CompatSuperInterface)
     {
         ULANG_ASSERTF(CompatSuperInterface != nullptr, "Null interface reference found");
 
@@ -2237,7 +2237,7 @@ public:
         {
             AppendGlitch(
                 *ClassType.Definition()->GetAstNode(),
-                uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
                 CUTF8String(
                     "The definition of class `%s` does not inherit directly from interface `%s`, but the published definition does. Because `%s` is marked <final_super>, the new version must inherit from `%s` directly.",
                     ClassType.AsCode().AsCString(),
@@ -2248,17 +2248,17 @@ public:
         }
     }
 
-    void AnalyzeEntitlementCompatConstraints(const uLang::CClassDefinition& Class, const uLang::CClassDefinition& CompatConstraintClass)
+    void AnalyzeEntitlementCompatConstraints(const CClassDefinition& Class, const CClassDefinition& CompatConstraintClass)
     {
         if (SemanticTypeUtils::IsEntitlementType(&CompatConstraintClass, GetPackage(CompatConstraintClass)->_UploadedAtFNVersion))
         {
             if (!SemanticTypeUtils::IsEntitlementType(&Class, GetPackage(Class)->_UploadedAtFNVersion))
             {
-                CUTF8String MissingEntitlement = Class.GetScopePath('/', uLang::CScope::EPathMode::PackageRelative);
+                CUTF8String MissingEntitlement = Class.GetScopePath('/', CScope::EPathMode::PackageRelative);
                 _Diagnostics->AppendMissingEntitlement(MissingEntitlement);
                 AppendGlitch(
                     *Class.GetAstNode(),
-                    uLang::EDiagnostic::WarnSemantic_MissingEntitlementDefinition,
+                    EDiagnostic::WarnSemantic_MissingEntitlementDefinition,
                     CUTF8String(
                         "The published definition %s is a concrete entitlement subclass, but this definition is not an entitlement subclass. The entitlement %s has been effectively removed.",
                         GetQualifiedNameString(CompatConstraintClass).AsCString(),
@@ -2266,10 +2266,10 @@ public:
             }
             else if (CompatConstraintClass.IsExplicitlyConcrete() && !Class.IsExplicitlyConcrete())
             {
-                _Diagnostics->AppendMissingEntitlement(Class.GetScopePath('/', uLang::CScope::EPathMode::PackageRelative));
+                _Diagnostics->AppendMissingEntitlement(Class.GetScopePath('/', CScope::EPathMode::PackageRelative));
                 AppendGlitch(
                     *Class.GetAstNode(),
-                    uLang::EDiagnostic::WarnSemantic_MissingEntitlementDefinition,
+                    EDiagnostic::WarnSemantic_MissingEntitlementDefinition,
                     CUTF8String(
                         "The published definition %s is a concrete entitlement subclass, but this definition is not concrete. Removing `concrete` from an entitlement subclass effectively removes the entitlement.",
                         GetQualifiedNameString(CompatConstraintClass).AsCString()));
@@ -2278,11 +2278,11 @@ public:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void AnalyzeCompatConstraints(const uLang::CClassDefinition& Class, const uLang::CClassDefinition& CompatConstraintClass)
+    void AnalyzeCompatConstraints(const CClassDefinition& Class, const CClassDefinition& CompatConstraintClass)
     {
-        uLang::EPackageRole CompatConstraintRole = GetConstraintPackageRole(CompatConstraintClass);
+        EPackageRole CompatConstraintRole = GetConstraintPackageRole(CompatConstraintClass);
 
-        if (CompatConstraintRole == uLang::EPackageRole::PersistenceCompatConstraint &&
+        if (CompatConstraintRole == EPackageRole::PersistenceCompatConstraint &&
             !CompatConstraintClass.IsPersistenceCompatConstraint() &&
             CompatConstraintClass.IsEntitlementCompatConstraint())
         {
@@ -2317,7 +2317,7 @@ public:
                 "This definition is a class, but the published definition is a struct. Classes are not backward compatible with structs.");
         }
 
-        if (CompatConstraintRole == uLang::EPackageRole::GeneralCompatConstraint)
+        if (CompatConstraintRole == EPackageRole::GeneralCompatConstraint)
         {
             // The class's constructor must be at least as accessible as the compatibility constraint
             // class's constructor.
@@ -2328,7 +2328,7 @@ public:
             {
                 AppendGlitch(
                     *Class.GetAstNode(),
-                    uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementAccess,
+                    EDiagnostic::ErrSemantic_CompatibilityRequirementAccess,
                     CUTF8String("This class's constructor is less accessible (%s) than the accessibility of the published class's constructor (%s).",
                         AccessibilityScope.Describe().AsCString(),
                         CompatConstraintAccessibilityScope.Describe().AsCString()
@@ -2343,7 +2343,7 @@ public:
             {
                 AppendGlitch(
                     *Class.GetAstNode(),
-                    uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                    EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
                     "This definition is a final class, but the published definition is a non-final class. Final classes are not backward compatible with non-final classes.");
             }
 
@@ -2355,7 +2355,7 @@ public:
             {
                 AppendGlitch(
                     *Class.GetAstNode(),
-                    uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                    EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
                     "This definition is an abstract class, but the published definition is a non-abstract class. Abstract classes are not backward compatible with non-abstract classes.");
             }
 
@@ -2365,7 +2365,7 @@ public:
             {
                 AppendGlitch(
                     *Class.GetAstNode(),
-                    uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                    EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
                     "This definition is a non-unique class, but the published definition is a unique class. Non-unique classes are not backward compatible with unique classes.");
             }
 
@@ -2376,7 +2376,7 @@ public:
             {
                 AppendGlitch(
                     *Class.GetAstNode(),
-                    uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                    EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
                     "This definition is a non-concrete class, but the published definition is a concrete class. Non-concrete classes are not backward compatible with concrete classes.");
             }
             else if (bClassIsConcrete && !bConstraintClassIsConcrete
@@ -2384,7 +2384,7 @@ public:
             {
                 AppendGlitch(
                     *Class.GetAstNode(),
-                    uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                    EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
                     "This definition is a concrete class, and the published definition is a non-concrete non-final class. Concrete classes are not backward compatible with non-concrete classes unless they are final.");
             }
 
@@ -2397,7 +2397,7 @@ public:
                 {
                     AppendGlitch(
                         *Class.GetAstNode(),
-                        uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                        EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
                         CUTF8String(
                             "The definition of class `%s` is not marked <castable>, but the published definition is. For backward compatibility, the new version must be <castable>.",
                             Class.AsNameCString()
@@ -2408,7 +2408,7 @@ public:
                 {
                     AppendGlitch(
                         *Class.GetAstNode(),
-                        uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                        EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
                         CUTF8String(
                             "The definition of class `%s` is marked <castable>, but the published definition is neither <castable> nor <final>. For backward compatibility, the new version cannot be <castable>.",
                             Class.AsNameCString()
@@ -2425,12 +2425,12 @@ public:
                         // if both versions have a <final_super> attribute - make sure the superclasses match as well
                         if (CompatConstraintClass._Superclass)
                         {
-                            const uLang::CClass* ExpectedSuperClass = CompatConstraintClass._Superclass->Definition()->GetConstrainedDefinition()->AsNullable<uLang::CClassDefinition>();
+                            const CClass* ExpectedSuperClass = CompatConstraintClass._Superclass->Definition()->GetConstrainedDefinition()->AsNullable<CClassDefinition>();
                             if (ExpectedSuperClass && ExpectedSuperClass != Class._Superclass)
                             {
                                 AppendGlitch(
                                     *Class.GetAstNode(),
-                                    uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                                    EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
                                     CUTF8String(
                                         "The definition of class `%s` does not inherit directly from base class `%s`, but the published definition does. Because `%s` is marked <final_super>, the new version must inherit from `%s` directly.",
                                         Class.AsNameCString(),
@@ -2452,7 +2452,7 @@ public:
                         // Can't remove the <final_super> attribute
                         AppendGlitch(
                             *Class.GetAstNode(),
-                            uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                            EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
                             CUTF8String(
                                 "The definition of `%s` is not marked with the <final_super> attribute, but the published definition is. For backward compatibility, the new version must be <final_super>.",
                                 Class.AsNameCString()
@@ -2467,7 +2467,7 @@ public:
             {
                 AppendGlitch(
                     *Class.GetAstNode(),
-                    uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementType,
+                    EDiagnostic::ErrSemantic_CompatibilityRequirementType,
                     CUTF8String("This class is not a subtype of the published super class %s.",
                         CompatConstraintClass._Superclass->AsCode().AsCString()));
             }
@@ -2477,7 +2477,7 @@ public:
                 {
                     AppendGlitch(
                         *Class.GetAstNode(),
-                        uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementType,
+                        EDiagnostic::ErrSemantic_CompatibilityRequirementType,
                         CUTF8String("This class is not a subtype of the published super interface %s.",
                             CompatConstraintSuperInterface->AsCode().AsCString()));
                 }
@@ -2496,14 +2496,14 @@ public:
             CompatConstraintDataDefinition.GetType(),
             GetTypeCompatibility(CompatConstraintDataDefinition));
 
-        for (uLang::CClass* WebDataSyncServiceAttribute : { _Program->_expose_to_web_data_sync_service_reads, _Program->_expose_to_web_data_sync_service_writes })
+        for (CClass* WebDataSyncServiceAttribute : { _Program->_expose_to_web_data_sync_service_reads, _Program->_expose_to_web_data_sync_service_writes })
         {
             if (CompatConstraintDataDefinition.HasAttributeClass(WebDataSyncServiceAttribute, *_Program) &&
                 !DataDefinition.HasAttributeClass(WebDataSyncServiceAttribute, *_Program))
             {
                 AppendGlitch(
                     *DataDefinition.GetAstNode(),
-                    uLang::EDiagnostic::ErrSemantic_MissingWebDataSyncServiceAttribute,
+                    EDiagnostic::ErrSemantic_MissingWebDataSyncServiceAttribute,
                     CUTF8String(
                         "The published data definition %s is marked with @%s, but the current data definition is not. Removing this attribute is a compatibility breaking change.",
                         DataDefinition.AsNameCString(),
@@ -2519,7 +2519,7 @@ public:
         {
             AppendGlitch(
                 *DataDefinition.GetAstNode(),
-                uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
                 "This definition doesn't have a default value, but the published definition does. Removing the default value of an instance member is a compatibility breaking change.");
         }
     }
@@ -2538,7 +2538,7 @@ public:
             {
                 AppendGlitch(
                     *Enumeration.GetAstNode(),
-                    uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementType,
+                    EDiagnostic::ErrSemantic_CompatibilityRequirementType,
                     CUTF8String(
                         "%s was already published as a <closed> enumeration. Republishing it as an <open> enumeration is not backward compatible.",
                         Enumeration.AsNameCString()
@@ -2558,7 +2558,7 @@ public:
                 {
                     AppendGlitch(
                         *Enumerator->GetAstNode(),
-                        uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementType,
+                        EDiagnostic::ErrSemantic_CompatibilityRequirementType,
                         "This enumerator is not present in the published definition of the enumeration. Adding enumerators is not allowed as it can break exhaustive case expressions.");
                     bFoundEnumerationError = true;
                 }
@@ -2583,7 +2583,7 @@ public:
                         {
                             AppendGlitch(
                                 *NewEnumerator->GetAstNode(),
-                                uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                                EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
                                 CUTF8String("Reordering enumerator values of published <closed> enumeration `%s` is not backwards compatible.", Enumeration.AsNameCString()));
                             bFoundEnumerationError = true;
                             break;
@@ -2612,7 +2612,7 @@ public:
         {
             AppendGlitch(
                 *Function.GetAstNode(),
-                uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementType,
+                EDiagnostic::ErrSemantic_CompatibilityRequirementType,
                 CUTF8String(
                     "This function is a %s function, but its published definition is a %s function. "
                     "Changing between constructor and non-constructor function is a compatibility breaking change.",
@@ -2640,7 +2640,7 @@ public:
         {
             AppendGlitch(
                 *Interface.GetAstNode(),
-                uLang::EDiagnostic::ErrSemantic_CompatRequirementValue,
+                EDiagnostic::ErrSemantic_CompatRequirementValue,
                 "This definition is a non-unique interface, but the compatibility constraint definition is a unique interface. Non-unique interfaces are not backward compatible with unique interfaces.");
         }
         */
@@ -2654,7 +2654,7 @@ public:
         {
             AppendGlitch(
                 *Interface.GetAstNode(),
-                uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementAccess,
+                EDiagnostic::ErrSemantic_CompatibilityRequirementAccess,
                 CUTF8String("This interface's constructor is less accessible (%s) than the published interface's constructor (%s).",
                     AccessibilityScope.Describe().AsCString(),
                     CompatConstraintAccessibilityScope.Describe().AsCString()
@@ -2668,7 +2668,7 @@ public:
             {
                 AppendGlitch(
                     *Interface.GetAstNode(),
-                    uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementType,
+                    EDiagnostic::ErrSemantic_CompatibilityRequirementType,
                     CUTF8String("This interface is not a subtype of the published super interface %s.",
                         CompatConstraintSuperInterface->AsCode().AsCString()));
             }
@@ -2683,7 +2683,7 @@ public:
             {
                 AppendGlitch(
                     *Interface.GetAstNode(),
-                    uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                    EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
                     CUTF8String(
                         "This definition of `%s` is a non-castable interface, but the published definition is a castable interface. Non-castable Interfaces are not backward compatible with castable interfaces.",
                         Interface.AsNameCString()
@@ -2693,7 +2693,7 @@ public:
             {
                 AppendGlitch(
                     *Interface.GetAstNode(),
-                    uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                    EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
                     CUTF8String(
                         "This definition of `%s` is a castable interface, and the published definition is a non-castable. Castable interfaces are not backward compatible with non-castable interfaces.",
                         Interface.AsNameCString()
@@ -2711,13 +2711,13 @@ public:
     //-------------------------------------------------------------------------------------------------
     void AnalyzeCompatConstraints(const CModuleAlias& ModuleAlias, const CModuleAlias& CompatConstraintModuleAlias)
     {
-        const uLang::CLogicalScope* CompatConstraintModule = RemapScopeFromCompatConstraintRoot(CompatConstraintModuleAlias.Module());
-        ULANG_ASSERTF(CompatConstraintModule->GetKind() == uLang::CScope::EKind::Module, "Expected remapping to return a scope of the same kind");
+        const CLogicalScope* CompatConstraintModule = RemapScopeFromCompatConstraintRoot(CompatConstraintModuleAlias.Module());
+        ULANG_ASSERTF(CompatConstraintModule->GetKind() == CScope::EKind::Module, "Expected remapping to return a scope of the same kind");
         if (ModuleAlias.Module() != CompatConstraintModule)
         {
             AppendGlitch(
                 *ModuleAlias.GetAstNode(),
-                uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
                 CUTF8String(
                     "The value of this closed world definition (%s) is incompatible with the value of the published definition (%s).",
                     GetQualifiedNameString(*ModuleAlias.Module()).AsCString(),
@@ -2735,7 +2735,7 @@ public:
         {
             AppendGlitch(
                 *TypeAlias.GetAstNode(),
-                uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
                 CUTF8String(
                     "The value of this closed world definition (%s) is incompatible with the value of the published definition (%s).",
                     TypeAlias.GetType()->AsCode().AsCString(),
@@ -2746,19 +2746,19 @@ public:
 
     //-------------------------------------------------------------------------------------------------
     void AnalyzeDefinitionCompatConstraints(
-        const uLang::CDefinition& Definition,
-        const uLang::CDefinition& CompatConstraintDefinition,
+        const CDefinition& Definition,
+        const CDefinition& CompatConstraintDefinition,
         const SAccessibilityScope& CompatConstraintAccessibilityScope)
     {
-        uLang::EPackageRole CompatConstraintRole = GetConstraintPackageRole(CompatConstraintDefinition);
-        if (CompatConstraintRole == uLang::EPackageRole::GeneralCompatConstraint)
+        EPackageRole CompatConstraintRole = GetConstraintPackageRole(CompatConstraintDefinition);
+        if (CompatConstraintRole == EPackageRole::GeneralCompatConstraint)
         {
             const SAccessibilityScope AccessibilityScope = GetAccessibilityScope(Definition);
             if (CompatConstraintAccessibilityScope.IsMoreAccessibleThan(AccessibilityScope, _Context._Package->_UploadedAtFNVersion))
             {
                 AppendGlitch(
                     *Definition.GetAstNode(),
-                    uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementAccess,
+                    EDiagnostic::ErrSemantic_CompatibilityRequirementAccess,
                     CUTF8String("This definition is less accessible (%s) than the published definition's accessibility (%s).",
                         AccessibilityScope.Describe().AsCString(),
                         CompatConstraintAccessibilityScope.Describe().AsCString()
@@ -2773,7 +2773,7 @@ public:
             {
                 AppendGlitch(
                     *Definition.GetAstNode(),
-                    uLang::EDiagnostic::ErrSemantic_CompatibilityRequirementFinal,
+                    EDiagnostic::ErrSemantic_CompatibilityRequirementFinal,
                     CUTF8String("This field is final, but the published field is non-final. Changing a non-final field to be final is not backward compatible.",
                         AccessibilityScope.Describe().AsCString(),
                         CompatConstraintAccessibilityScope.Describe().AsCString()
@@ -2781,7 +2781,7 @@ public:
             }
         }
 
-        const uLang::CDefinition::EKind Kind = Definition.GetKind();
+        const CDefinition::EKind Kind = Definition.GetKind();
         if (Kind != CompatConstraintDefinition.GetKind())
         {
             AppendGlitch(
@@ -2795,28 +2795,28 @@ public:
         }
         switch (Kind)
         {
-        case uLang::CDefinition::EKind::Class:          AnalyzeCompatConstraints(Definition.AsChecked<uLang::CClassDefinition>(), CompatConstraintDefinition.AsChecked<uLang::CClassDefinition>()); break;
-        case uLang::CDefinition::EKind::Data:           AnalyzeCompatConstraints(Definition.AsChecked<CDataDefinition >(), CompatConstraintDefinition.AsChecked<CDataDefinition >()); break;
-        case uLang::CDefinition::EKind::Enumeration:    AnalyzeCompatConstraints(Definition.AsChecked<CEnumeration    >(), CompatConstraintDefinition.AsChecked<CEnumeration    >()); break;
-        case uLang::CDefinition::EKind::Function:       AnalyzeCompatConstraints(Definition.AsChecked<CFunction       >(), CompatConstraintDefinition.AsChecked<CFunction       >()); break;
-        case uLang::CDefinition::EKind::Interface:      AnalyzeCompatConstraints(Definition.AsChecked<CInterface      >(), CompatConstraintDefinition.AsChecked<CInterface      >()); break;
-        case uLang::CDefinition::EKind::Module:         AnalyzeCompatConstraints(Definition.AsChecked<CModule         >(), CompatConstraintDefinition.AsChecked<CModule         >()); break;
-        case uLang::CDefinition::EKind::ModuleAlias:    AnalyzeCompatConstraints(Definition.AsChecked<CModuleAlias    >(), CompatConstraintDefinition.AsChecked<CModuleAlias    >()); break;
-        case uLang::CDefinition::EKind::TypeAlias:      AnalyzeCompatConstraints(Definition.AsChecked<CTypeAlias      >(), CompatConstraintDefinition.AsChecked<CTypeAlias      >()); break;
-        case uLang::CDefinition::EKind::TypeVariable: ULANG_ERRORF("Encountered type variable %s", GetQualifiedNameString(Definition).AsCString()); break;
-        case uLang::CDefinition::EKind::Enumerator: break;
+        case CDefinition::EKind::Class:          AnalyzeCompatConstraints(Definition.AsChecked<CClassDefinition>(), CompatConstraintDefinition.AsChecked<CClassDefinition>()); break;
+        case CDefinition::EKind::Data:           AnalyzeCompatConstraints(Definition.AsChecked<CDataDefinition >(), CompatConstraintDefinition.AsChecked<CDataDefinition >()); break;
+        case CDefinition::EKind::Enumeration:    AnalyzeCompatConstraints(Definition.AsChecked<CEnumeration    >(), CompatConstraintDefinition.AsChecked<CEnumeration    >()); break;
+        case CDefinition::EKind::Function:       AnalyzeCompatConstraints(Definition.AsChecked<CFunction       >(), CompatConstraintDefinition.AsChecked<CFunction       >()); break;
+        case CDefinition::EKind::Interface:      AnalyzeCompatConstraints(Definition.AsChecked<CInterface      >(), CompatConstraintDefinition.AsChecked<CInterface      >()); break;
+        case CDefinition::EKind::Module:         AnalyzeCompatConstraints(Definition.AsChecked<CModule         >(), CompatConstraintDefinition.AsChecked<CModule         >()); break;
+        case CDefinition::EKind::ModuleAlias:    AnalyzeCompatConstraints(Definition.AsChecked<CModuleAlias    >(), CompatConstraintDefinition.AsChecked<CModuleAlias    >()); break;
+        case CDefinition::EKind::TypeAlias:      AnalyzeCompatConstraints(Definition.AsChecked<CTypeAlias      >(), CompatConstraintDefinition.AsChecked<CTypeAlias      >()); break;
+        case CDefinition::EKind::TypeVariable: ULANG_ERRORF("Encountered type variable %s", GetQualifiedNameString(Definition).AsCString()); break;
+        case CDefinition::EKind::Enumerator: break;
         default: ULANG_UNREACHABLE();
         };
     }
 
     //-------------------------------------------------------------------------------------------------
-    void AnalyzeCompatConstraintScope(const uLang::CLogicalScope& CompatConstraintScope)
+    void AnalyzeCompatConstraintScope(const CLogicalScope& CompatConstraintScope)
     {
-        for (const uLang::CDefinition* CompatConstraintDefinition : CompatConstraintScope.GetDefinitions())
+        for (const CDefinition* CompatConstraintDefinition : CompatConstraintScope.GetDefinitions())
         {
-            if (const uLang::CDefinition* Definition = CompatConstraintDefinition->GetConstrainedDefinition())
+            if (const CDefinition* Definition = CompatConstraintDefinition->GetConstrainedDefinition())
             {
-                TGuardValue<uLang::CAstPackage*> PackageContextGuard(_Context._Package, Definition->_EnclosingScope.GetPackage());
+                TGuardValue<CAstPackage*> PackageContextGuard(_Context._Package, Definition->_EnclosingScope.GetPackage());
                 if (CompatConstraintDefinition->IsPersistenceCompatConstraint() ||
                     CompatConstraintDefinition->IsEntitlementCompatConstraint())
                 {
@@ -2826,7 +2826,7 @@ public:
                         *CompatConstraintDefinition,
                         CompatConstraintAccessibilityScope);
                 }
-                else if (GetConstraintPackageRole(*CompatConstraintDefinition) == uLang::EPackageRole::GeneralCompatConstraint)
+                else if (GetConstraintPackageRole(*CompatConstraintDefinition) == EPackageRole::GeneralCompatConstraint)
                 {
                     SAccessibilityScope CompatConstraintAccessibilityScope = GetRemappedAccessibilityScope(*CompatConstraintDefinition);
                     if (CompatConstraintAccessibilityScope.IsVisibleInDigest(SDigestScope{.bEpicInternal = true}))
@@ -2844,14 +2844,14 @@ public:
     //-------------------------------------------------------------------------------------------------
     void AnalyzeCompatConstraints()
     {
-        uLang::CLogicalScope* GeneralCompatConstraintRootScope = nullptr;
-        uLang::CLogicalScope* PersistenceCompatConstraintRootScope = nullptr;
-        uLang::CLogicalScope* PersistenceSoftCompatConstraintRootScope = nullptr;
+        CLogicalScope* GeneralCompatConstraintRootScope = nullptr;
+        CLogicalScope* PersistenceCompatConstraintRootScope = nullptr;
+        CLogicalScope* PersistenceSoftCompatConstraintRootScope = nullptr;
         for (const CAstCompilationUnit* CompilationUnit : _Program->_AstProject->OrderedCompilationUnits())
         {
-            for (const uLang::CAstPackage* Package : CompilationUnit->Packages())
+            for (const CAstPackage* Package : CompilationUnit->Packages())
             {
-                if (Package->_Role == uLang::EPackageRole::GeneralCompatConstraint)
+                if (Package->_Role == EPackageRole::GeneralCompatConstraint)
                 {
                     // `RootModule` may be `nullptr` if an error occurred while analyzing the package Verse path.
                     if (CModulePart* RootModule = Package->_RootModule)
@@ -2859,7 +2859,7 @@ public:
                         GeneralCompatConstraintRootScope = RootModule->GetModule();
                     }
                 }
-                else if (Package->_Role == uLang::EPackageRole::PersistenceCompatConstraint)
+                else if (Package->_Role == EPackageRole::PersistenceCompatConstraint)
                 {
                     // `RootModule` may be `nullptr` if an error occurred while analyzing the package Verse path.
                     if (CModulePart* RootModule = Package->_RootModule)
@@ -2867,7 +2867,7 @@ public:
                         PersistenceCompatConstraintRootScope = RootModule->GetModule();
                     }
                 }
-                else if (Package->_Role == uLang::EPackageRole::PersistenceSoftCompatConstraint)
+                else if (Package->_Role == EPackageRole::PersistenceSoftCompatConstraint)
                 {
                     // `RootModule` may be `nullptr` if an error occurred while analyzing the package Verse path.
                     if (CModulePart* RootModule = Package->_RootModule)
@@ -2892,7 +2892,7 @@ public:
     }
     
     //-------------------------------------------------------------------------------------------------
-    const CTypeBase* RemappedTypeDefinitionAsType(const CTypeBase& Type, const uLang::CDefinition* RemappedDefinition)
+    const CTypeBase* RemappedTypeDefinitionAsType(const CTypeBase& Type, const CDefinition* RemappedDefinition)
     {
         if (!RemappedDefinition)
         {
@@ -2901,17 +2901,17 @@ public:
 
         switch (RemappedDefinition->GetKind())
         {
-        case uLang::CDefinition::EKind::Class: return &RemappedDefinition->AsChecked<uLang::CClassDefinition>();
-        case uLang::CDefinition::EKind::Enumeration: return &RemappedDefinition->AsChecked<CEnumeration>();
-        case uLang::CDefinition::EKind::Interface: return &RemappedDefinition->AsChecked<CInterface>();
-        case uLang::CDefinition::EKind::Module: return &RemappedDefinition->AsChecked<CModule>();
-        case uLang::CDefinition::EKind::ModuleAlias: return RemappedDefinition->AsChecked<CModuleAlias>().Module();
-        case uLang::CDefinition::EKind::TypeAlias: return RemappedDefinition->AsChecked<CTypeAlias>().GetType();
-        case uLang::CDefinition::EKind::TypeVariable: return &RemappedDefinition->AsChecked<CTypeVariable>();
+        case CDefinition::EKind::Class: return &RemappedDefinition->AsChecked<CClassDefinition>();
+        case CDefinition::EKind::Enumeration: return &RemappedDefinition->AsChecked<CEnumeration>();
+        case CDefinition::EKind::Interface: return &RemappedDefinition->AsChecked<CInterface>();
+        case CDefinition::EKind::Module: return &RemappedDefinition->AsChecked<CModule>();
+        case CDefinition::EKind::ModuleAlias: return RemappedDefinition->AsChecked<CModuleAlias>().Module();
+        case CDefinition::EKind::TypeAlias: return RemappedDefinition->AsChecked<CTypeAlias>().GetType();
+        case CDefinition::EKind::TypeVariable: return &RemappedDefinition->AsChecked<CTypeVariable>();
 
-        case uLang::CDefinition::EKind::Data:
-        case uLang::CDefinition::EKind::Enumerator:
-        case uLang::CDefinition::EKind::Function:
+        case CDefinition::EKind::Data:
+        case CDefinition::EKind::Enumerator:
+        case CDefinition::EKind::Function:
         default:
             return &Type;
         };
@@ -3097,32 +3097,32 @@ public:
         case ETypeKind::Variable:
         {
             const CTypeVariable& TypeVariable = NormalType.AsChecked<CTypeVariable>();
-            const uLang::CDefinition* RemappedTypeVariable = TypeVariable.GetConstrainedDefinition();
+            const CDefinition* RemappedTypeVariable = TypeVariable.GetConstrainedDefinition();
             return RemappedTypeDefinitionAsType(TypeVariable, RemappedTypeVariable);
         }
         case ETypeKind::Class:
         {
-            const uLang::CClass& Class = NormalType.AsChecked<uLang::CClass>();
-            const uLang::CClassDefinition& ClassDefinition = *Class._Definition;
-            const uLang::CDefinition* RemappedClassDefinition = ClassDefinition.GetConstrainedDefinition();
+            const CClass& Class = NormalType.AsChecked<CClass>();
+            const CClassDefinition& ClassDefinition = *Class._Definition;
+            const CDefinition* RemappedClassDefinition = ClassDefinition.GetConstrainedDefinition();
             return RemappedTypeDefinitionAsType(ClassDefinition, RemappedClassDefinition);
         }
         case ETypeKind::Module:
         {
             const CModule& Module = NormalType.AsChecked<CModule>();
-            const uLang::CDefinition* RemappedModuleDefinition = Module.GetConstrainedDefinition();
+            const CDefinition* RemappedModuleDefinition = Module.GetConstrainedDefinition();
             return RemappedTypeDefinitionAsType(Module, RemappedModuleDefinition);
         }
         case ETypeKind::Enumeration:
         {
             const CEnumeration& Enumeration = NormalType.AsChecked<CEnumeration>();
-            const uLang::CDefinition* RemappedEnumerationDefinition = Enumeration.GetConstrainedDefinition();
+            const CDefinition* RemappedEnumerationDefinition = Enumeration.GetConstrainedDefinition();
             return RemappedTypeDefinitionAsType(Enumeration, RemappedEnumerationDefinition);
         }
         case ETypeKind::Interface:
         {
             const CInterface& Interface = NormalType.AsChecked<CInterface>();
-            const uLang::CDefinition* RemappedInterfaceDefinition = Interface.GetConstrainedDefinition();
+            const CDefinition* RemappedInterfaceDefinition = Interface.GetConstrainedDefinition();
             return RemappedTypeDefinitionAsType(Interface, RemappedInterfaceDefinition);
         }
         default:
@@ -3138,21 +3138,21 @@ public:
     }
 
     //-------------------------------------------------------------------------------------------------
-    const uLang::CLogicalScope* RemapScopeFromCompatConstraintRoot(const uLang::CLogicalScope* LogicalScope)
+    const CLogicalScope* RemapScopeFromCompatConstraintRoot(const CLogicalScope* LogicalScope)
     {
         if (IsRootScope(*LogicalScope))
         {
             return _Program.Get();
         }
 
-        const uLang::CDefinition* Definition = LogicalScope->ScopeAsDefinition();
-        const uLang::CDefinition* ConstrainedDefinition = Definition->GetConstrainedDefinition();
+        const CDefinition* Definition = LogicalScope->ScopeAsDefinition();
+        const CDefinition* ConstrainedDefinition = Definition->GetConstrainedDefinition();
         if (!ConstrainedDefinition)
         {
             ConstrainedDefinition = Definition;
         }
         
-        const uLang::CLogicalScope* Result = ConstrainedDefinition->DefinitionAsLogicalScopeNullable();
+        const CLogicalScope* Result = ConstrainedDefinition->DefinitionAsLogicalScopeNullable();
         ULANG_ASSERT(Result);
         return Result;
     }
@@ -3165,7 +3165,7 @@ public:
         {
         case SAccessibilityScope::EKind::Scope:
         {
-            for (const uLang::CScope*& Scope : Result._Scopes)
+            for (const CScope*& Scope : Result._Scopes)
             {
                 Scope = RemapScopeFromCompatConstraintRoot(&Scope->GetLogicalScope());
                 ULANG_ASSERT(Scope);
@@ -3181,7 +3181,7 @@ public:
         return Result;
     }
     
-    SAccessibilityScope GetRemappedAccessibilityScope(const uLang::CDefinition& Definition, const SAccessLevel& InitialAccessLevel = SAccessLevel::EKind::Public)
+    SAccessibilityScope GetRemappedAccessibilityScope(const CDefinition& Definition, const SAccessLevel& InitialAccessLevel = SAccessLevel::EKind::Public)
     {
         return RemapAccessibilityFromCompatConstraintRoot(GetAccessibilityScope(Definition, InitialAccessLevel));
     }
@@ -3191,9 +3191,9 @@ public:
     {
         // Parametric classes/interfaces will exist as definitions in the function's scope, and need
         // to be linked, but variable definitions should not be.
-        for (const TSRef<uLang::CDefinition>& CompatConstraintDefinition : CompatConstraintFunction.GetDefinitions())
+        for (const TSRef<CDefinition>& CompatConstraintDefinition : CompatConstraintFunction.GetDefinitions())
         {
-            if (CompatConstraintDefinition->GetKind() != Cases<uLang::CDefinition::EKind::Data, uLang::CDefinition::EKind::TypeVariable, uLang::CDefinition::EKind::Function>)
+            if (CompatConstraintDefinition->GetKind() != Cases<CDefinition::EKind::Data, CDefinition::EKind::TypeVariable, CDefinition::EKind::Function>)
             {
                 LinkDefinitionCompatConstraint(ConstrainedFunction, CompatConstraintDefinition, VisitSet);
             }
@@ -3201,7 +3201,7 @@ public:
     }
 
     //-------------------------------------------------------------------------------------------------
-    const uLang::CAstNode& GetErrorAstNodeForModuleParts(const CModule& Module)
+    const CAstNode& GetErrorAstNodeForModuleParts(const CModule& Module)
     {
         for (const CModulePart* ModulePart : Module.GetParts())
         {
@@ -3225,7 +3225,7 @@ public:
     }
 
     //-------------------------------------------------------------------------------------------------
-    const uLang::CAstNode& GetErrorAstNodeForDefinition(const uLang::CDefinition& Definition)
+    const CAstNode& GetErrorAstNodeForDefinition(const CDefinition& Definition)
     {
         if (Definition.GetAstNode())
         {
@@ -3244,9 +3244,9 @@ public:
     }
 
     //-------------------------------------------------------------------------------------------------
-    const uLang::CAstNode& GetErrorAstNodeForScope(const uLang::CScope& Scope)
+    const CAstNode& GetErrorAstNodeForScope(const CScope& Scope)
     {
-        if (const uLang::CDefinition* Definition = Scope.ScopeAsDefinition())
+        if (const CDefinition* Definition = Scope.ScopeAsDefinition())
         {
             return GetErrorAstNodeForDefinition(*Definition);
         }
@@ -3264,8 +3264,8 @@ public:
 
     //-------------------------------------------------------------------------------------------------
     void LinkDefinitionCompatConstraint(
-        uLang::CLogicalScope& ConstrainedDefinitionScope,
-        const TSRef<uLang::CDefinition>& CompatConstraintDefinition,
+        CLogicalScope& ConstrainedDefinitionScope,
+        const TSRef<CDefinition>& CompatConstraintDefinition,
         CVisitSet& VisitSet)
     {
         if (CompatConstraintDefinition->GetConstrainedDefinition())
@@ -3286,7 +3286,7 @@ public:
         if (ConstrainedDefinitions.Num() > 1)
         {
             SmallDefinitionArray ConstrainedDefinitionCandidates;
-            for (uLang::CDefinition* ConstrainedDefinition : ConstrainedDefinitions)
+            for (CDefinition* ConstrainedDefinition : ConstrainedDefinitions)
             {
                 if (CompatConstraintFunction)
                 {
@@ -3317,35 +3317,35 @@ public:
 
         if (ConstrainedDefinitions.Num() == 1)
         {
-            uLang::CDefinition& Definition = *ConstrainedDefinitions[0];
+            CDefinition& Definition = *ConstrainedDefinitions[0];
             CompatConstraintDefinition->SetConstrainedDefinition(Definition);
 
-            const uLang::CDefinition::EKind Kind = CompatConstraintDefinition->GetKind();
+            const CDefinition::EKind Kind = CompatConstraintDefinition->GetKind();
             if (Definition.GetKind() == Kind)
             {
                 switch (Definition.GetKind())
                 {
-                case uLang::CDefinition::EKind::Class:
-                    LinkScopeCompatConstraints(Definition.AsChecked<uLang::CClassDefinition>(), CompatConstraintDefinition->AsChecked<uLang::CClassDefinition>(), VisitSet);
+                case CDefinition::EKind::Class:
+                    LinkScopeCompatConstraints(Definition.AsChecked<CClassDefinition>(), CompatConstraintDefinition->AsChecked<CClassDefinition>(), VisitSet);
                     break;
-                case uLang::CDefinition::EKind::Enumeration:
+                case CDefinition::EKind::Enumeration:
                     LinkScopeCompatConstraints(Definition.AsChecked<CEnumeration>(), CompatConstraintDefinition->AsChecked<CEnumeration>(), VisitSet);
                     break;
-                case uLang::CDefinition::EKind::Interface:
+                case CDefinition::EKind::Interface:
                     LinkScopeCompatConstraints(Definition.AsChecked<CInterface>(), CompatConstraintDefinition->AsChecked<CInterface>(), VisitSet);
                     break;
-                case uLang::CDefinition::EKind::Module:
+                case CDefinition::EKind::Module:
                     LinkScopeCompatConstraints(Definition.AsChecked<CModule>(), CompatConstraintDefinition->AsChecked<CModule>(), VisitSet);
                     break;
-                case uLang::CDefinition::EKind::Function:
+                case CDefinition::EKind::Function:
                     LinkFunctionCompatConstraints(Definition.AsChecked<CFunction>(), CompatConstraintDefinition->AsChecked<CFunction>(), VisitSet);
                     break;
 
-                case uLang::CDefinition::EKind::Data:
-                case uLang::CDefinition::EKind::ModuleAlias:
-                case uLang::CDefinition::EKind::TypeAlias:
-                case uLang::CDefinition::EKind::TypeVariable:
-                case uLang::CDefinition::EKind::Enumerator:
+                case CDefinition::EKind::Data:
+                case CDefinition::EKind::ModuleAlias:
+                case CDefinition::EKind::TypeAlias:
+                case CDefinition::EKind::TypeVariable:
+                case CDefinition::EKind::Enumerator:
                     break;
                 default:
                     ULANG_UNREACHABLE();
@@ -3364,8 +3364,8 @@ public:
                             "Missing definition in source package that corresponds to published definition %s.",
                             GetQualifiedNameString(*CompatConstraintDefinition).AsCString()));
                 };
-                uLang::EPackageRole CompatConstraintRole = GetConstraintPackageRole(*CompatConstraintDefinition);
-                if (CompatConstraintRole == uLang::EPackageRole::PersistenceCompatConstraint)
+                EPackageRole CompatConstraintRole = GetConstraintPackageRole(*CompatConstraintDefinition);
+                if (CompatConstraintRole == EPackageRole::PersistenceCompatConstraint)
                 {
                     if (CompatConstraintDefinition->IsPersistenceCompatConstraint())
                     {
@@ -3373,25 +3373,25 @@ public:
                     }
                     else if (CompatConstraintDefinition->IsEntitlementCompatConstraint())
                     {
-                        if (const uLang::CLogicalScope* Scope = CompatConstraintDefinition->DefinitionAsLogicalScopeNullable())
+                        if (const CLogicalScope* Scope = CompatConstraintDefinition->DefinitionAsLogicalScopeNullable())
                         {
-                            Scope->IterateRecurseLogicalScopes([&](const uLang::CLogicalScope& Scope) {
-                                const uLang::CDefinition* Definition = Scope.ScopeAsDefinition();
+                            Scope->IterateRecurseLogicalScopes([&](const CLogicalScope& Scope) {
+                                const CDefinition* Definition = Scope.ScopeAsDefinition();
                                 if (!Definition)
                                 {
                                     return EVisitResult::Continue;
                                 }
-                                const uLang::CClassDefinition* ClassDefinition = Definition->AsNullable<uLang::CClassDefinition>();
+                                const CClassDefinition* ClassDefinition = Definition->AsNullable<CClassDefinition>();
                                 if (!ClassDefinition)
                                 {
                                     return EVisitResult::Continue;
                                 }
                                 if (ClassDefinition->IsEntitlementCompatConstraint())
                                 {
-                                    _Diagnostics->AppendMissingEntitlement(ClassDefinition->GetScopePath('/', uLang::CScope::EPathMode::PackageRelative));
+                                    _Diagnostics->AppendMissingEntitlement(ClassDefinition->GetScopePath('/', CScope::EPathMode::PackageRelative));
                                     AppendGlitch(
                                         GetErrorAstNodeForScope(ConstrainedDefinitionScope),
-                                        uLang::EDiagnostic::WarnSemantic_MissingEntitlementDefinition,
+                                        EDiagnostic::WarnSemantic_MissingEntitlementDefinition,
                                         CUTF8String(
                                             "Missing entitlement definition in source package that corresponds to published definition %s.",
                                             GetQualifiedNameString(*ClassDefinition).AsCString()));
@@ -3414,7 +3414,7 @@ public:
             {
                 if (CompatConstraintDefinition->IsPersistenceCompatConstraint() ||
                     CompatConstraintDefinition->IsEntitlementCompatConstraint() ||
-                    GetConstraintPackageRole(*CompatConstraintDefinition) == uLang::EPackageRole::GeneralCompatConstraint)
+                    GetConstraintPackageRole(*CompatConstraintDefinition) == EPackageRole::GeneralCompatConstraint)
                 {
                     // Produce an error if it's ambiguous which overload this definition constrains.
                     AppendGlitch(
@@ -3429,14 +3429,14 @@ public:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void LinkScopeCompatConstraints(uLang::CLogicalScope& Scope, uLang::CLogicalScope& CompatConstraintScope, CVisitSet& VisitSet)
+    void LinkScopeCompatConstraints(CLogicalScope& Scope, CLogicalScope& CompatConstraintScope, CVisitSet& VisitSet)
     {
         if (!CompatConstraintScope.TryMarkVisited(VisitSet))
         {
             return;
         }
-        TGuardValue<uLang::CAstPackage*> PackageContextGuard(_Context._Package, Scope.GetPackage());
-        for (const TSRef<uLang::CDefinition>& CompatConstraintDefinition : CompatConstraintScope.GetDefinitions())
+        TGuardValue<CAstPackage*> PackageContextGuard(_Context._Package, Scope.GetPackage());
+        for (const TSRef<CDefinition>& CompatConstraintDefinition : CompatConstraintScope.GetDefinitions())
         {
             // Types need to be linked before Deferred_Type as type identifiers may be resolved then, but
             // functions can't be linked until Deferred_ValidateType as they use type information to resolve
@@ -3469,9 +3469,9 @@ public:
         // a single source and single constraint (per constraint package role).
         for (const CAstCompilationUnit* CompilationUnit : _Program->_AstProject->OrderedCompilationUnits())
         {
-            for (const uLang::CAstPackage* Package : CompilationUnit->Packages())
+            for (const CAstPackage* Package : CompilationUnit->Packages())
             {
-                if (Package->_Role == uLang::EPackageRole::Source)
+                if (Package->_Role == EPackageRole::Source)
                 {
                     if (Package->_VerseScope == Cases<EVerseScope::InternalUser, EVerseScope::PublicUser>)
                     {
@@ -3483,7 +3483,7 @@ public:
                         }
                     }
                 }
-                else if (Package->_Role == uLang::EPackageRole::GeneralCompatConstraint)
+                else if (Package->_Role == EPackageRole::GeneralCompatConstraint)
                 {
                     // `RootModule` may be `nullptr` if an error occurred while analyzing the package Verse path.
                     if (CModulePart* RootModule = Package->_RootModule)
@@ -3491,7 +3491,7 @@ public:
                         GeneralCompatConstraintRootModule = RootModule->GetModule();
                     }
                 }
-                else if (Package->_Role == uLang::EPackageRole::PersistenceCompatConstraint)
+                else if (Package->_Role == EPackageRole::PersistenceCompatConstraint)
                 {
                     // `RootModule` may be `nullptr` if an error occurred while analyzing the package Verse path.
                     if (CModulePart* RootModule = Package->_RootModule)
@@ -3499,7 +3499,7 @@ public:
                         PersistenceCompatConstraintRootModule = RootModule->GetModule();
                     }
                 }
-                else if (Package->_Role == uLang::EPackageRole::PersistenceSoftCompatConstraint)
+                else if (Package->_Role == EPackageRole::PersistenceSoftCompatConstraint)
                 {
                     // `RootModule` may be `nullptr` if an error occurred while analyzing the package Verse path.
                     if (CModulePart* RootModule = Package->_RootModule)
@@ -3527,12 +3527,12 @@ public:
                 }
                 CVisitSet VisitSet;
                 // Ignore scopes between the package root modules and the common ancestor.
-                uLang::CScope* CommonRootModule = LowestCommonAncestorByName(*RootModule, *SourceRootModule);
+                CScope* CommonRootModule = LowestCommonAncestorByName(*RootModule, *SourceRootModule);
                 if (CommonRootModule != RootModule)
                 {
-                    for (uLang::CScope* Scope = RootModule->GetParentScope(); Scope != CommonRootModule; Scope = Scope->GetParentScope())
+                    for (CScope* Scope = RootModule->GetParentScope(); Scope != CommonRootModule; Scope = Scope->GetParentScope())
                     {
-                        uLang::CLogicalScope* LogicalScope = Scope->AsLogicalScopeNullable();
+                        CLogicalScope* LogicalScope = Scope->AsLogicalScopeNullable();
                         if (!LogicalScope)
                         {
                             continue;
@@ -3571,7 +3571,7 @@ public:
     void AnalyzeCompilationUnit(CAstCompilationUnit& CompilationUnit, CAstProject& AstProject)
     {
         // Analyze all the compilation unit's packages.
-        for (uLang::CAstPackage* Package : CompilationUnit.Packages())
+        for (CAstPackage* Package : CompilationUnit.Packages())
         {
             AnalyzePackage(*Package);
 
@@ -3580,7 +3580,7 @@ public:
             {
                 for (const CUTF8String& BuiltInPackageName : _BuiltInPackageNames)
                 {
-                    const uLang::CAstPackage* BuiltInPackage = AstProject.FindPackageByName(BuiltInPackageName);
+                    const CAstPackage* BuiltInPackage = AstProject.FindPackageByName(BuiltInPackageName);
                     if (BuiltInPackage)
                     {
                         Package->_Dependencies.AddUnique(BuiltInPackage);
@@ -3591,14 +3591,14 @@ public:
 
         // Make sure all packages have the same role
         ULANG_ASSERT(!CompilationUnit.Packages().IsEmpty()); // The toolchain enforces this so it must always hold
-        uLang::EPackageRole Role = CompilationUnit.Packages()[0]->_Role;
+        EPackageRole Role = CompilationUnit.Packages()[0]->_Role;
         for (int32_t Index = 1; Index < CompilationUnit.Packages().Num(); ++Index)
         {
             if (CompilationUnit.Packages()[Index]->_Role != Role)
             {
                 AppendGlitch(
                     *CompilationUnit.Packages()[0],
-                    uLang::EDiagnostic::ErrSemantic_PackageRoleMismatch,
+                    EDiagnostic::ErrSemantic_PackageRoleMismatch,
                     CUTF8String(
                         "The packages `%s` and `%s` mutually depend on each other but have different package roles (%s and %s).",
                         *CompilationUnit.Packages()[0]->_Name,
@@ -3611,7 +3611,7 @@ public:
             {
                 AppendGlitch(
                     *CompilationUnit.Packages()[0],
-                    uLang::EDiagnostic::ErrSemantic_NativePackageDependencyCycle,
+                    EDiagnostic::ErrSemantic_NativePackageDependencyCycle,
                     CUTF8String(
                         "VNI packages must not participate in dependency cycles (the packages `%s` and `%s` mutually depend on each other).",
                         *CompilationUnit.Packages()[0]->_Name,
@@ -3621,9 +3621,9 @@ public:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void AnalyzePackage(uLang::CAstPackage& AstPackage)
+    void AnalyzePackage(CAstPackage& AstPackage)
     {
-        TGuardValue<uLang::CAstPackage*> PackageContextGuard(_Context._Package, &AstPackage);
+        TGuardValue<CAstPackage*> PackageContextGuard(_Context._Package, &AstPackage);
 
         // Analyze the package's root path.
         const SPathAnalysis PathAnalysis = AnalyzePath(AstPackage._VersePath, AstPackage);
@@ -3646,9 +3646,9 @@ public:
         }
 
         // Analyze all the package's members.
-        for (const TSRef<uLang::CExpressionBase>& Member : AstPackage.Members())
+        for (const TSRef<CExpressionBase>& Member : AstPackage.Members())
         {
-            if (Member->GetNodeType() == uLang::EAstNodeType::Definition_Module)
+            if (Member->GetNodeType() == EAstNodeType::Definition_Module)
             {
                 CExprModuleDefinition& AstModule = static_cast<CExprModuleDefinition&>(*Member);
                 AnalyzeFileModule(AstModule, AstPackage, AstPackage._RootModule);
@@ -3671,9 +3671,9 @@ public:
             // security check on packages that actually come from users.
             EnqueueDeferredTask(Deferred_FinalValidation, [this, &AstPackage]
             {
-                AstPackage._RootModule->GetModule()->IterateRecurseLogicalScopes([&](const uLang::CLogicalScope& LogicalScope)
+                AstPackage._RootModule->GetModule()->IterateRecurseLogicalScopes([&](const CLogicalScope& LogicalScope)
                 {
-                    if (LogicalScope.GetKind() != uLang::CScope::EKind::Module
+                    if (LogicalScope.GetKind() != CScope::EKind::Module
                         && LogicalScope.GetPackage() == &AstPackage
                         && LogicalScope.ScopeAsDefinition()
                         && LogicalScope.ScopeAsDefinition()->GetAstNode()
@@ -3681,11 +3681,11 @@ public:
                     {
                         AppendGlitch(
                             *LogicalScope.ScopeAsDefinition()->GetAstNode(),
-                            uLang::EDiagnostic::ErrSemantic_UserPackageNotAllowedWithEpicPath,
+                            EDiagnostic::ErrSemantic_UserPackageNotAllowedWithEpicPath,
                             CUTF8String(
                                 "This package has a VerseScope of User, and so is not allowed to "
                                 "contain the definition with the Epic-internal path %s.",
-                                LogicalScope.GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator).AsCString()));
+                                LogicalScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString()));
                         return EVisitResult::Stop;
                     }
 
@@ -3697,11 +3697,11 @@ public:
 
     //-------------------------------------------------------------------------------------------------
     // Process a file module
-    void AnalyzeFileModule(CExprModuleDefinition& AstModule, uLang::CAstPackage& AstPackage, uLang::CScope* ParentScope)
+    void AnalyzeFileModule(CExprModuleDefinition& AstModule, CAstPackage& AstPackage, CScope* ParentScope)
     {
         // In the metaverse, modules can be defined/referenced in several packages,
         // so we always expect them to potentially already exist
-        uLang::CLogicalScope& LogicalScope = ParentScope->GetLogicalScope();
+        CLogicalScope& LogicalScope = ParentScope->GetLogicalScope();
         CSymbol ModuleName = VerifyAddSymbol(AstModule, AstModule._Name);
         CModule* Module = LogicalScope.FindFirstDefinitionOfKind<CModule>(ModuleName, EMemberOrigin::Original);
         if (Module)
@@ -3709,7 +3709,7 @@ public:
             // Check for duplicate definition
             if (Module->HasParts() && AstPackage._VerseScope == EVerseScope::PublicUser)
             {
-                AppendGlitch(AstModule, uLang::EDiagnostic::ErrSemantic_AmbiguousDefinition, CUTF8String("Duplicate explicit module definition (module has been previously defined as `%s`).", GetQualifiedNameString(*Module).AsCString()));
+                AppendGlitch(AstModule, EDiagnostic::ErrSemantic_AmbiguousDefinition, CUTF8String("Duplicate explicit module definition (module has been previously defined as `%s`).", GetQualifiedNameString(*Module).AsCString()));
                 return;
             }
 
@@ -3740,13 +3740,13 @@ public:
 
         // Note: No attributes are processed or validated here since this an implicit module definition
 
-        TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, AstModule._SemanticModule);
+        TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, AstModule._SemanticModule);
 
         // Analyze all the module's members.
         for (int32_t MemberIndex = 0; MemberIndex < AstModule.Members().Num(); ++MemberIndex)
         {
-            const TSRef<uLang::CExpressionBase>& Member = AstModule.Members()[MemberIndex];
-            if (Member->GetNodeType() == uLang::EAstNodeType::Definition_Module)
+            const TSRef<CExpressionBase>& Member = AstModule.Members()[MemberIndex];
+            if (Member->GetNodeType() == EAstNodeType::Definition_Module)
             {
                 AnalyzeFileModule(static_cast<CExprModuleDefinition&>(*Member), AstPackage, AstModule._SemanticModule);
             }
@@ -3756,7 +3756,7 @@ public:
             }
             else
             {
-                if (TSPtr<uLang::CExpressionBase> NewMember = AnalyzeDefinitionExpression(Member, SExprCtx::Default()))
+                if (TSPtr<CExpressionBase> NewMember = AnalyzeDefinitionExpression(Member, SExprCtx::Default()))
                 {
                     AstModule.SetMember(Move(NewMember.AsRef()), MemberIndex);
                 }
@@ -3765,13 +3765,13 @@ public:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void AnalyzeSnippet(CExprSnippet& AstSnippet, uLang::CAstPackage& /*AstPackage*/, uLang::CScope* ParentScope)
+    void AnalyzeSnippet(CExprSnippet& AstSnippet, CAstPackage& /*AstPackage*/, CScope* ParentScope)
     {
         // Create the semantic snippet corresponding to this AST node.
         TOptional<CSymbol> OptionalSnippet = _Program->GetSymbols()->Add(AstSnippet._Path);
         if (!OptionalSnippet.IsSet())
         {
-            AppendGlitch(AstSnippet, uLang::EDiagnostic::ErrSemantic_TooLongIdentifier);
+            AppendGlitch(AstSnippet, EDiagnostic::ErrSemantic_TooLongIdentifier);
             CUTF8String TruncatedPath = AstSnippet._Path;
             TruncatedPath.Resize(CSymbolTable::MaxSymbolLength - 1);
             OptionalSnippet = _Program->GetSymbols()->AddChecked(TruncatedPath);
@@ -3791,7 +3791,7 @@ public:
         // from user code either.
         if (AstSnippet._SemanticSnippet && !AstSnippet._SemanticSnippet->IsAuthoredByEpic())
         {
-            if (const uLang::CAstPackage* Package = AstSnippet._SemanticSnippet->GetPackage(); Package && Package->_VerseScope == EVerseScope::PublicUser)
+            if (const CAstPackage* Package = AstSnippet._SemanticSnippet->GetPackage(); Package && Package->_VerseScope == EVerseScope::PublicUser)
             {
                 _Diagnostics->AppendTopLevelDefinition(AstSnippet.Members().Num());
             }
@@ -3862,12 +3862,12 @@ public:
             _OutPackageUsage->_Packages.Reserve(_Program->_AstProject->GetNumPackages());
             for (const CAstCompilationUnit* CompilationUnit : _Program->_AstProject->OrderedCompilationUnits())
             {
-                for (const uLang::CAstPackage* Package : CompilationUnit->Packages())
+                for (const CAstPackage* Package : CompilationUnit->Packages())
                 {
                     SPackageUsageEntry& Entry = _OutPackageUsage->_Packages.Emplace_GetRef();
                     Entry._PackageName = Package->_Name;
                     Entry._UsedDependencies.Reserve(Package->_UsedDependencies.Num());
-                    for (const uLang::CAstPackage* UsedDependency : Package->_UsedDependencies)
+                    for (const CAstPackage* UsedDependency : Package->_UsedDependencies)
                     {
                         Entry._UsedDependencies.Add(UsedDependency->_Name);
                     }
@@ -3914,28 +3914,28 @@ private:
             // will produce a single empty macro clause.
             if (ClauseNum != 1)
             {
-                AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_TooManyMacroClauses);
+                AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_TooManyMacroClauses);
                 return false;
             }
             else if (MacroCallAst.Clauses()[0].Tag() != EMacroClauseTag::None)
             {
-                AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSyntax_UnexpectedClauseTag, CUTF8String("Unexpected clause tag for macro."));
+                AppendGlitch(MacroCallAst, EDiagnostic::ErrSyntax_UnexpectedClauseTag, CUTF8String("Unexpected clause tag for macro."));
                 return false;
             }
             else if (MacroCallAst.Clauses()[0].Exprs().Num())
             {
-                AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_TooManyMacroClauses);
+                AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_TooManyMacroClauses);
                 return false;
             }
         }
         else if (ClauseNum > 2)
         {
-            AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_TooManyMacroClauses);
+            AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_TooManyMacroClauses);
             return false;
         }
         else if (ClauseNum == 2 && !IsFormAllowed<AllowedForms,ESimpleMacroForm::m2>())
         {
-            AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_TooManyMacroClauses);
+            AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_TooManyMacroClauses);
             return false;
         }
         else if (ClauseNum == 1 && !IsFormAllowed<AllowedForms, ESimpleMacroForm::m1>())
@@ -3944,8 +3944,8 @@ private:
                 MacroCallAst,
                 IsFormAllowed<AllowedForms,
                 ESimpleMacroForm::m0>()
-                    ? uLang::EDiagnostic::ErrSemantic_TooManyMacroClauses
-                    : uLang::EDiagnostic::ErrSemantic_NotEnoughMacroClauses);
+                    ? EDiagnostic::ErrSemantic_TooManyMacroClauses
+                    : EDiagnostic::ErrSemantic_NotEnoughMacroClauses);
             return false;
         }
 
@@ -3969,7 +3969,7 @@ private:
             return true;
         }
 
-        AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSyntax_UnexpectedClauseTag, CUTF8String("Unexpected clause tag for macro."));
+        AppendGlitch(MacroCallAst, EDiagnostic::ErrSyntax_UnexpectedClauseTag, CUTF8String("Unexpected clause tag for macro."));
         return false;
     }
 
@@ -3977,36 +3977,36 @@ private:
     // Check that a member/parameter of a native class, struct or function signature is native if it is a struct
     // Note: This must run during the Deferred_ValidateAttributes phase or later
     enum class EValidateTypeIsNativeContext { Parameter, Member, NativeMember };
-    void ValidateTypeIsNative(const CTypeBase* Type, EValidateTypeIsNativeContext Context, const uLang::CExpressionBase& DefineeAst)
+    void ValidateTypeIsNative(const CTypeBase* Type, EValidateTypeIsNativeContext Context, const CExpressionBase& DefineeAst)
     {
         const CTypeBase& Canonical = SemanticTypeUtils::Canonicalize(*Type);
-        const uLang::CNormalType& NormalType = Canonical.GetNormalType();
+        const CNormalType& NormalType = Canonical.GetNormalType();
         ValidateTypeIsNative(NormalType, Context, DefineeAst);
     }
 
-    void ValidateTypeIsNative(const CNormalType& Type, EValidateTypeIsNativeContext Context, const uLang::CExpressionBase& DefineeAst)
+    void ValidateTypeIsNative(const CNormalType& Type, EValidateTypeIsNativeContext Context, const CExpressionBase& DefineeAst)
     {
-        if (const uLang::CClass* DataClass = Type.AsNullable<uLang::CClass>())
+        if (const CClass* DataClass = Type.AsNullable<CClass>())
         {
             if (Context == EValidateTypeIsNativeContext::Parameter)
             {
                 if (!DataClass->IsNative())
                 {
-                    AppendGlitch(DefineeAst, uLang::EDiagnostic::ErrSemantic_NonNativeStructInNativeFunction, CUTF8String("`struct/class %s` used as a parameter/result in a native function must also be native.", DataClass->Definition()->AsNameCString()));
+                    AppendGlitch(DefineeAst, EDiagnostic::ErrSemantic_NonNativeStructInNativeFunction, CUTF8String("`struct/class %s` used as a parameter/result in a native function must also be native.", DataClass->Definition()->AsNameCString()));
                 }
             }
             else if (Context == EValidateTypeIsNativeContext::Member)
             {
                 if (!DataClass->IsNative() && DataClass->IsStruct())
                 {
-                    AppendGlitch(DefineeAst, uLang::EDiagnostic::ErrSemantic_NonNativeStructInNativeClass, CUTF8String("`struct %s` contained as a member in a native type must also be native.", DataClass->Definition()->AsNameCString()));
+                    AppendGlitch(DefineeAst, EDiagnostic::ErrSemantic_NonNativeStructInNativeClass, CUTF8String("`struct %s` contained as a member in a native type must also be native.", DataClass->Definition()->AsNameCString()));
                 }
             }
             else if (Context == EValidateTypeIsNativeContext::NativeMember)
             {
                 if (!DataClass->IsNativeRepresentation())
                 {
-                    AppendGlitch(DefineeAst, uLang::EDiagnostic::ErrSemantic_NonNativeTypeInNativeMember, CUTF8String("`struct/class %s` contained in a native member must have a native representation.", DataClass->Definition()->AsNameCString()));
+                    AppendGlitch(DefineeAst, EDiagnostic::ErrSemantic_NonNativeTypeInNativeMember, CUTF8String("`struct/class %s` contained in a native member must have a native representation.", DataClass->Definition()->AsNameCString()));
                 }
             }
         }
@@ -4044,13 +4044,13 @@ private:
 
     //-------------------------------------------------------------------------------------------------
     // Process member definitions of a class/module/snippet
-    void AnalyzeMemberDefinitions(uLang::CScope* Scope, CMemberDefinitions& Definitions, SExprCtx ExprCtx)
+    void AnalyzeMemberDefinitions(CScope* Scope, CMemberDefinitions& Definitions, SExprCtx ExprCtx)
     {
-        TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, Scope);
+        TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Scope);
         for (int32_t MemberIndex = 0; MemberIndex < Definitions.Members().Num(); ++MemberIndex)
         {
-            TSRef<uLang::CExpressionBase> Member = Definitions.Members()[MemberIndex];
-            if (TSPtr<uLang::CExpressionBase> NewMember = AnalyzeDefinitionExpression(Member, ExprCtx.WithResultIsUsed(nullptr)))
+            TSRef<CExpressionBase> Member = Definitions.Members()[MemberIndex];
+            if (TSPtr<CExpressionBase> NewMember = AnalyzeDefinitionExpression(Member, ExprCtx.WithResultIsUsed(nullptr)))
             {
                 Definitions.SetMember(Move(NewMember.AsRef()), MemberIndex);
             }
@@ -4058,13 +4058,13 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void ProcessQualifier(uLang::CScope* Scope, uLang::CDefinition* Definition, const TSPtr<uLang::CExpressionBase> QualifierAst, uLang::CExpressionBase* DefinitionAst, const SExprCtx& ExprCtx)
+    void ProcessQualifier(CScope* Scope, CDefinition* Definition, const TSPtr<CExpressionBase> QualifierAst, CExpressionBase* DefinitionAst, const SExprCtx& ExprCtx)
     {
         if (QualifierAst)
         {
             EnqueueDeferredTask(Deferred_Type, [this, Scope, Definition, QualifierAst, DefinitionAst, ExprCtx]()
                 {
-                    TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, Scope);
+                    TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Scope);
                     Definition->_Qualifier = AnalyzeQualifier(QualifierAst, *DefinitionAst, ExprCtx);
                     if (VerseFN::UploadedAtFNVersion::EnforceCorrectQualifiedNames(_Context._Package->_UploadedAtFNVersion))
                     {
@@ -4075,28 +4075,28 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    const CTypeBase* DefinitionAsType(const uLang::CDefinition& Definition)
+    const CTypeBase* DefinitionAsType(const CDefinition& Definition)
     {
         switch(Definition.GetKind())
         {
-        case uLang::CDefinition::EKind::Class: return &Definition.AsChecked<uLang::CClassDefinition>();
-        case uLang::CDefinition::EKind::Enumeration: return &Definition.AsChecked<CEnumeration>();
-        case uLang::CDefinition::EKind::Interface: return &Definition.AsChecked<CInterface>();
-        case uLang::CDefinition::EKind::TypeAlias: return Definition.AsChecked<CTypeAlias>().GetType();
-        case uLang::CDefinition::EKind::TypeVariable: return &Definition.AsChecked<CTypeVariable>();
+        case CDefinition::EKind::Class: return &Definition.AsChecked<CClassDefinition>();
+        case CDefinition::EKind::Enumeration: return &Definition.AsChecked<CEnumeration>();
+        case CDefinition::EKind::Interface: return &Definition.AsChecked<CInterface>();
+        case CDefinition::EKind::TypeAlias: return Definition.AsChecked<CTypeAlias>().GetType();
+        case CDefinition::EKind::TypeVariable: return &Definition.AsChecked<CTypeVariable>();
 
-        case uLang::CDefinition::EKind::Data:
-        case uLang::CDefinition::EKind::Enumerator:
-        case uLang::CDefinition::EKind::Function:
-        case uLang::CDefinition::EKind::Module:
-        case uLang::CDefinition::EKind::ModuleAlias:
+        case CDefinition::EKind::Data:
+        case CDefinition::EKind::Enumerator:
+        case CDefinition::EKind::Function:
+        case CDefinition::EKind::Module:
+        case CDefinition::EKind::ModuleAlias:
         default:
             return nullptr;
         };
     }
 
     //-------------------------------------------------------------------------------------------------
-    const CFunctionType* DefinitionAsFunctionOfType(const uLang::CDefinition& Definition)
+    const CFunctionType* DefinitionAsFunctionOfType(const CDefinition& Definition)
     {
         if (const CFunction* Function = Definition.AsNullable<CFunction>())
         {
@@ -4113,7 +4113,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    bool IsDefinitionInExternalPackage(const uLang::CDefinition& Definition)
+    bool IsDefinitionInExternalPackage(const CDefinition& Definition)
     {
         if (const CModule* Module = Definition.AsNullable<CModule>())
         {
@@ -4134,7 +4134,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    bool IsDefinitionInTreatModulesAsImplicitPackage(const uLang::CDefinition& Definition)
+    bool IsDefinitionInTreatModulesAsImplicitPackage(const CDefinition& Definition)
     {
         if (const CModule* Module = Definition.AsNullable<CModule>())
         {
@@ -4156,8 +4156,8 @@ private:
 
     //-------------------------------------------------------------------------------------------------
     void CollectConflictingDefinitions(
-        TArrayG<const uLang::CDefinition*, TInlineElementAllocator<4>>& ConflictingDefinitions,
-        const uLang::CDefinition& Definition,
+        TArrayG<const CDefinition*, TInlineElementAllocator<4>>& ConflictingDefinitions,
+        const CDefinition& Definition,
         const CSymbol& Name,
         const CTypeBase* ParamType,
         bool bClosed)
@@ -4172,7 +4172,7 @@ private:
         }
 
         // Iterate over all the definitions with the same name visible from the definition's enclosing scope.
-        const uLang::CAstPackage* Package = Definition._EnclosingScope.GetPackage();
+        const CAstPackage* Package = Definition._EnclosingScope.GetPackage();
         const CModule* DefinitionModule = Definition.AsNullable<CModule>();
         const bool bIsImplicitModuleDefinition = DefinitionModule && !DefinitionModule->IsExplicitDefinition();
         const bool bDefinitionIsInExternalPackage = IsDefinitionInExternalPackage(Definition);
@@ -4191,7 +4191,7 @@ private:
             // those aliases to work pre-34.00 to address the Aegis failures.
             if (VerseFN::UploadedAtFNVersion::AllowEnumeratorsToAliasBuiltinDefinitions(_Context._Package->_UploadedAtFNVersion))
             {
-                if (Definition.GetKind() == uLang::CDefinition::EKind::Enumerator && ExistingResolvedDefn._Definition->IsBuiltIn())
+                if (Definition.GetKind() == CDefinition::EKind::Enumerator && ExistingResolvedDefn._Definition->IsBuiltIn())
                 {
                     continue;
                 }
@@ -4250,20 +4250,20 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void RequireUnambiguousDefinition(const uLang::CDefinition& Definition, const char* AssertionContext)
+    void RequireUnambiguousDefinition(const CDefinition& Definition, const char* AssertionContext)
     {
         EnqueueDeferredTask(Deferred_FinalValidation, [this, &Definition, AssertionContext]
         {
             const Vst::Node* ErrorVstNode = _Context._VstNode;
-            if (ULANG_ENSUREF(Definition.GetAstNode(), "Expected definition to have valid AST mapping (%s @ ~%s)", AssertionContext, uLang::SGlitchLocus(_Context._VstNode).AsFormattedString().AsCString()))
+            if (ULANG_ENSUREF(Definition.GetAstNode(), "Expected definition to have valid AST mapping (%s @ ~%s)", AssertionContext, SGlitchLocus(_Context._VstNode).AsFormattedString().AsCString()))
             {
-                if (ULANG_ENSUREF(Definition.GetAstNode()->GetMappedVstNode(), "Expected valid VST node for error reporting (%s @ ~%s)", AssertionContext, uLang::SGlitchLocus(_Context._VstNode).AsFormattedString().AsCString()))
+                if (ULANG_ENSUREF(Definition.GetAstNode()->GetMappedVstNode(), "Expected valid VST node for error reporting (%s @ ~%s)", AssertionContext, SGlitchLocus(_Context._VstNode).AsFormattedString().AsCString()))
                 {
                     ErrorVstNode = Definition.GetAstNode()->GetMappedVstNode();
                 }
             }
 
-            TArrayG<const uLang::CDefinition*, TInlineElementAllocator<4>> ConflictingDefinitions;
+            TArrayG<const CDefinition*, TInlineElementAllocator<4>> ConflictingDefinitions;
 
             {
                 const CTypeBase* ParamType = nullptr;
@@ -4277,7 +4277,7 @@ private:
             }
 
             // If this is inside a class/interface and it's a function then check against extension methods
-            if (Definition._EnclosingScope.GetKind() == uLang::CScope::EKind::Class || Definition._EnclosingScope.GetKind() == uLang::CScope::EKind::Interface)
+            if (Definition._EnclosingScope.GetKind() == CScope::EKind::Class || Definition._EnclosingScope.GetKind() == CScope::EKind::Interface)
             {
                 if (const CFunction* Function = Definition.AsNullable<CFunction>())
                 {
@@ -4302,7 +4302,7 @@ private:
 
             if (ConflictingDefinitions.Num() == 1)
             {
-                const uLang::CDefinition& ConflictingDefinition = *ConflictingDefinitions[0];
+                const CDefinition& ConflictingDefinition = *ConflictingDefinitions[0];
 
                 // If there are two definitions in the same scope that conflict with each other, only report
                 // the conflict for the second definition.
@@ -4326,7 +4326,7 @@ private:
                         {
                             AppendGlitch(
                                 ErrorVstNode,
-                                uLang::EDiagnostic::ErrSemantic_AmbiguousDefinitionDidYouMeanToSet,
+                                EDiagnostic::ErrSemantic_AmbiguousDefinitionDidYouMeanToSet,
                                 CUTF8String(
                                     "The %s is ambiguous with the %s. Did you mean to write 'set %s = ...'?",
                                     DescribeAmbiguousDefinition(Definition).AsCString(),
@@ -4342,7 +4342,7 @@ private:
             {
                 AppendGlitch(
                     ErrorVstNode,
-                    uLang::EDiagnostic::ErrSemantic_AmbiguousDefinition,
+                    EDiagnostic::ErrSemantic_AmbiguousDefinition,
                     CUTF8String(
                         "The %s is ambiguous with %s:%s",
                         DescribeAmbiguousDefinition(Definition).AsCString(),
@@ -4353,7 +4353,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Module(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Module(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
     {
         if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCallAst))
         {
@@ -4363,14 +4363,14 @@ private:
         // Require that the MacroCall occurs directly as the Value subexpression of a Definition node.
         if (!ExprArgs.MacroCallDefinitionContext)
         {
-            AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_NominalTypeInAnonymousContext);
+            AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_NominalTypeInAnonymousContext);
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
 
         // Only allow module at snippet or parent module scope.
         if (!_Context._Scope->IsModuleOrSnippet())
         {
-            AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_Unimplemented, "Modules must be defined at snippet or module scope.");
+            AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_Unimplemented, "Modules must be defined at snippet or module scope.");
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
 
@@ -4378,7 +4378,7 @@ private:
         const bool bHasAttributes = ExprArgs.MacroCallDefinitionContext->_NameAttributes.Num() || ExprArgs.MacroCallDefinitionContext->_DefAttributes.Num();
 
         // Are we supposed to treat this definition as implicit?
-        const uLang::CAstPackage* Package = _Context._Scope->GetPackage();
+        const CAstPackage* Package = _Context._Scope->GetPackage();
         const bool bPackageTreatsModulesAsImplicit = Package && Package->_bTreatModulesAsImplicit;
         const bool bTreatAsImplicit = !bHasAttributes && bPackageTreatsModulesAsImplicit;
 
@@ -4396,7 +4396,7 @@ private:
                 const bool bAllowOtherDefinition = Module->GetAstNode() && Module->GetAstNode()->_SemanticModule->GetPackage()->_bTreatModulesAsImplicit;
                 if (!bAllowThisDefinition && !bAllowOtherDefinition)
                 {
-                    AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_AmbiguousDefinition, CUTF8String("Duplicate explicit module definition (module has been previously defined as `%s`).", GetQualifiedNameString(*Module).AsCString()));
+                    AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_AmbiguousDefinition, CUTF8String("Duplicate explicit module definition (module has been previously defined as `%s`).", GetQualifiedNameString(*Module).AsCString()));
                     return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
                 }
             }
@@ -4490,8 +4490,8 @@ private:
                     if (Module->SelfAccessLevel() != AccessLevel)
                     {
                         // Generate a glitch per conflicting definition
-                        AppendGlitch(*Module->GetAstNode(), uLang::EDiagnostic::ErrSemantic_MismatchedPartialAttributes);
-                        AppendGlitch(*Part->GetAstNode(), uLang::EDiagnostic::ErrSemantic_MismatchedPartialAttributes);
+                        AppendGlitch(*Module->GetAstNode(), EDiagnostic::ErrSemantic_MismatchedPartialAttributes);
+                        AppendGlitch(*Part->GetAstNode(), EDiagnostic::ErrSemantic_MismatchedPartialAttributes);
                     }
                 });
             
@@ -4549,8 +4549,8 @@ private:
                     if (PartAvailableVersion != ModuleAvailableVersion)
                     {
                         // Only report a mismatched pair once. Other mismatched parts are left out to reduce spam
-                        AppendGlitch(*Module->GetAstNode(), uLang::EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Multi-part module `%s` has an @available attribute. All module parts must use the same version value.", Module->AsNameCString()));
-                        AppendGlitch(*Part->GetAstNode(), uLang::EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Multi-part module `%s` has an @available attribute. All module parts must use the same version value.", Module->AsNameCString()));
+                        AppendGlitch(*Module->GetAstNode(), EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Multi-part module `%s` has an @available attribute. All module parts must use the same version value.", Module->AsNameCString()));
+                        AppendGlitch(*Part->GetAstNode(), EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Multi-part module `%s` has an @available attribute. All module parts must use the same version value.", Module->AsNameCString()));
                         break;
                     }
                 }
@@ -4559,7 +4559,7 @@ private:
 
     //-------------------------------------------------------------------------------------------------
 
-    const CAttributable::EAttributableScope GetAttributableClassScope(const uLang::CClass* Class)
+    const CAttributable::EAttributableScope GetAttributableClassScope(const CClass* Class)
     {
         return  Class->IsClass(*_Program->_attributeClass)
             ? CAttributable::EAttributableScope::AttributeClass
@@ -4568,7 +4568,7 @@ private:
                     : CAttributable::EAttributableScope::Struct;
     };
 
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Class(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs, EStructOrClass StructOrClass)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Class(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs, EStructOrClass StructOrClass)
     {
         if (!ValidateMacroForm<ESimpleMacroForm::m1m2>(MacroCallAst))
         {
@@ -4578,26 +4578,26 @@ private:
         if (!ExprArgs.MacroCallDefinitionContext)
         {
             // Require that the MacroCall occurs directly as the Value subexpression of a Definition node.
-            AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_NominalTypeInAnonymousContext);
+            AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_NominalTypeInAnonymousContext);
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
 
         // For now, only allow class definitions at module scope.
         if (_Context._Self || (_Context._Function && !_Context._Function->GetParentScope()->IsModuleOrSnippet()))
         {
-            AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_Unimplemented, "Class definitions are not yet implemented outside of a module scope.");
+            AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_Unimplemented, "Class definitions are not yet implemented outside of a module scope.");
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
 
         // Create the class definition.
-        uLang::CClassDefinition* Class = &_Context._Scope->CreateClass(ExprArgs.MacroCallDefinitionContext->_Name, nullptr, {}, StructOrClass);
+        CClassDefinition* Class = &_Context._Scope->CreateClass(ExprArgs.MacroCallDefinitionContext->_Name, nullptr, {}, StructOrClass);
 
-        TGuardValue<TArray<const uLang::CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
+        TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
         _Context._EnclosingDefinitions.Add(Class);
 
         TArray<SAttribute> AllNameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
         TArray<SAttribute> AllDefAttributes = Move(ExprArgs.MacroCallDefinitionContext->_DefAttributes);
-        TSPtr<uLang::CExpressionBase> QualExpression = ExprArgs.MacroCallDefinitionContext->_Qualifier;
+        TSPtr<CExpressionBase> QualExpression = ExprArgs.MacroCallDefinitionContext->_Qualifier;
 
         // Determine the class's effects.
         Class->_ConstructorEffects = GetAndValidateClassOrInterfaceEffectsFromAttributes(*MacroCallAst.Name(), EClassOrInterface::Class);
@@ -4608,7 +4608,7 @@ private:
         CExprMacroCall::CClause& MembersClause = MacroCallAst.Clauses()[MacroCallAst.Clauses().Num() - 1];
         TSRef<CExprClassDefinition> DefinitionAst = TSRef<CExprClassDefinition>::New(
             *Class,
-            SuperTypesClause ? Move(SuperTypesClause->Exprs()) : TArray<TSRef<uLang::CExpressionBase>>{},
+            SuperTypesClause ? Move(SuperTypesClause->Exprs()) : TArray<TSRef<CExpressionBase>>{},
             Move(MembersClause.Exprs()));
         MacroCallAst.GetMappedVstNode()->AddMapping(DefinitionAst.Get());
 
@@ -4647,7 +4647,7 @@ private:
                         EnqueueDeferredTask(DeferredPri,
                             [this, Class, AccessAttributes, AttributeSource]
                             {
-                                TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
+                                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
                                 DeferredValidateAndPropagateAttributes(AccessAttributes, GetAttributableClassScope(Class), AttributeSource);
                             });
                         Class->GetAttributes()._Attributes += Move(AccessAttributes);
@@ -4657,7 +4657,7 @@ private:
 
         EnqueueDeferredTask(Deferred_AccessSpecifiers,
             [this, bIsParametric, Class]() {
-                TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
+                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
                 if (bIsParametric)
                 {
                     // Set parametric classes as public, which will be combined with the access
@@ -4681,7 +4681,7 @@ private:
         EnqueueDeferredTask(Deferred_Type,
             [this, Class, DefAttributes, DefinitionAst, &MacroCallAst, ExprCtx, ExprArgs]() mutable
             {
-                TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
+                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
                 
                 // @HACK: https://jira.it.epicgames.com/browse/SOL-8201 we have no way of adding effects like e.g. <castable> behind an upload FN version check,
                 // so this hack will have to do for now in order to make "tag" <castable> without breaking older projects.
@@ -4725,7 +4725,7 @@ private:
                         {
                             AppendGlitch(
                                 MacroCallAst,
-                                uLang::EDiagnostic::ErrSemantic_ConflictingAttributeScope,
+                                EDiagnostic::ErrSemantic_ConflictingAttributeScope,
                                 CUTF8String("`attribscope_name` can't be mixed with `attribscope_effect`."));
                         }
                         Class->_ConstructorAccessLevel = GetAccessLevelFromAttributes(
@@ -4741,10 +4741,10 @@ private:
     // Inheriting from an abstract base type that resides in different module is not allowed because changing the base-type can break
     // the derived type out in the wild. However, we allow it in the case where both base and derived types are in epic_internal modules
     // because we're taking responsibility for revision locking the two modules together; avoiding the problem.
-    void ValidateConcreteClassAbstractProperAncestors(const uLang::CClass& Class, const uLang::CAstNode& AstNode)
+    void ValidateConcreteClassAbstractProperAncestors(const CClass& Class, const CAstNode& AstNode)
     {
         const CModule* ClassModule = Class.Definition()->_EnclosingScope.GetModule();
-        for (const uLang::CClass* I = Class._Superclass; I && !I->IsExplicitlyConcrete(); I = I->_Superclass)
+        for (const CClass* I = Class._Superclass; I && !I->IsExplicitlyConcrete(); I = I->_Superclass)
         {
             if (I->IsAbstract() 
                 && I->Definition()->_EnclosingScope.GetModule() != ClassModule
@@ -4752,7 +4752,7 @@ private:
             {
                 AppendGlitch(
                     AstNode,
-                    uLang::EDiagnostic::ErrSemantic_AbstractConcreteClass,
+                    EDiagnostic::ErrSemantic_AbstractConcreteClass,
                     CUTF8String(
                         "`concrete` classes must not inherit from `abstract` classes of other modules.  `concrete` class `%s` inherits from `abstract` class `%s`.",
                         Class.Definition()->AsNameCString(),
@@ -4764,14 +4764,14 @@ private:
     struct SBaseDataMember
     {
         const CDataDefinition* BaseDataMember;
-        const uLang::CClass* ImplementingClass; // Only for interface fields, then this is the first class that uses the interface.
+        const CClass* ImplementingClass; // Only for interface fields, then this is the first class that uses the interface.
         bool HasValue;
     };
 
     void CollectDataMembersInInterfaces(
         TArray<SBaseDataMember>& BaseDataMembers,
         TArray<CInterface*>& AlreadyDone,
-        const uLang::CClass* ImplementingClass,
+        const CClass* ImplementingClass,
         const TArray<CInterface*>& Interfaces)
     {
         for (CInterface* Interface : Interfaces)
@@ -4782,7 +4782,7 @@ private:
                 AlreadyDone.Add(Interface);
                 CollectDataMembersInInterfaces(BaseDataMembers, AlreadyDone, ImplementingClass, Interface->_SuperInterfaces);
 
-                for (TSRef<uLang::CDataDefinition> DataMember : Interface->GetDefinitionsOfKind<uLang::CDataDefinition>())
+                for (TSRef<CDataDefinition> DataMember : Interface->GetDefinitionsOfKind<CDataDefinition>())
                 {
                     BaseDataMembers.Add({
                         &DataMember->GetBaseOverriddenDefinition(),
@@ -4796,7 +4796,7 @@ private:
     void CollectDataMembersInClass(
         TArray<SBaseDataMember>& BaseDataMembers,
         TArray<CInterface*>& AlreadyDone,
-        const uLang::CClass* Class)
+        const CClass* Class)
     {
         if (Class)
         {
@@ -4812,7 +4812,7 @@ private:
         }
     }
 
-    void ValidateConcreteClassDataMemberValues(const uLang::CClass& Class, const uLang::CAstNode& AstNode)
+    void ValidateConcreteClassDataMemberValues(const CClass& Class, const CAstNode& AstNode)
     {
         // Do this late or we miss definitions like _False in this example (taken from SOL-5983).
         //   False:false = _False:false
@@ -4826,10 +4826,10 @@ private:
         EnqueueDeferredTask(DeferredTo, [this, &Class, &AstNode]
         {
             TArray<SBaseDataMember> BaseDataMembers;
-            TArray<uLang::CInterface*> AlreadyDone;
+            TArray<CInterface*> AlreadyDone;
             CollectDataMembersInClass(BaseDataMembers, AlreadyDone, &Class);
 
-            uLang::Algo::Sort(BaseDataMembers, [](const SBaseDataMember& Left, const SBaseDataMember& Right)
+            Algo::Sort(BaseDataMembers, [](const SBaseDataMember& Left, const SBaseDataMember& Right)
                 {
                     if (Left.BaseDataMember < Right.BaseDataMember)
                     {
@@ -4856,20 +4856,20 @@ private:
                 {
                     continue;
                 }
-                bool bIsInterfaceField = BaseDataMember->_EnclosingScope._Kind == uLang::CScope::EKind::Interface;
+                bool bIsInterfaceField = BaseDataMember->_EnclosingScope._Kind == CScope::EKind::Interface;
                 if (bIsInterfaceField && !VerseFN::UploadedAtFNVersion::EnforceConcreteInterfaceData(_Context._Package->_UploadedAtFNVersion))
                 {
                     continue;
                 }
 
-                const uLang::CClass& Superclass = bIsInterfaceField ? *ImplementingClass : static_cast<const uLang::CClass&>(BaseDataMember->_EnclosingScope);
-                const uLang::CClass* ConcreteSuperclass = Superclass.FindConcreteBase();
-                const uLang::CClass* InitialConcreteClass = Class.FindInitialConcreteBase();
+                const CClass& Superclass = bIsInterfaceField ? *ImplementingClass : static_cast<const CClass&>(BaseDataMember->_EnclosingScope);
+                const CClass* ConcreteSuperclass = Superclass.FindConcreteBase();
+                const CClass* InitialConcreteClass = Class.FindInitialConcreteBase();
 
                 // The Initializer class is the first class where this data member requires initialization
                 //  If the Superclass is already concrete, then it is also the Initializer class
                 //  If not, then initializer class is the first concrete class that is derived from the Superclass
-                const uLang::CClass* InitializerClass = (ConcreteSuperclass != nullptr) ? &Superclass : InitialConcreteClass;
+                const CClass* InitializerClass = (ConcreteSuperclass != nullptr) ? &Superclass : InitialConcreteClass;
 
                 // If the Class isn't the same as the Initializer class, then we'll report nothing
                 //  and assume the appropriate base class will report the missing initializer.
@@ -4902,19 +4902,19 @@ private:
                 }
                 AppendGlitch(
                     AstNode,
-                    uLang::EDiagnostic::ErrSemantic_ConcreteClassDataMemberLacksValue,
+                    EDiagnostic::ErrSemantic_ConcreteClassDataMemberLacksValue,
                     Move(Message));
             }
         });
     }
 
-    void ValidatePersistableClass(const uLang::CClass& Class, const uLang::CAstNode& AstNode)
+    void ValidatePersistableClass(const CClass& Class, const CAstNode& AstNode)
     {
         if (Class._Superclass)
         {
             AppendGlitch(
                 AstNode,
-                uLang::EDiagnostic::ErrSemantic_PersistableClassMustNotInherit,
+                EDiagnostic::ErrSemantic_PersistableClassMustNotInherit,
                 CUTF8String(
                     "`persistable` class `%s` must not have a superclass.",
                     Class.Definition()->AsNameCString()));
@@ -4923,39 +4923,39 @@ private:
         {
             AppendGlitch(
                 AstNode,
-                uLang::EDiagnostic::ErrSemantic_PersistableClassMustNotInherit,
+                EDiagnostic::ErrSemantic_PersistableClassMustNotInherit,
                 CUTF8String(
                     "`persistable` class `%s` must not implement any interfaces.",
                     Class.Definition()->AsNameCString()));
         }
-        if (Class.GetParentScope()->GetKind() == uLang::CScope::EKind::Function)
+        if (Class.GetParentScope()->GetKind() == CScope::EKind::Function)
         {
             AppendGlitch(
                 AstNode,
-                uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                EDiagnostic::ErrSemantic_Unimplemented,
                 "`persistable` parametric classes are not supported.");
         }
         if (!Class._Definition->_EffectAttributable.HasAttributeClass(_Program->_finalClass, *_Program))
         {
             AppendGlitch(
                 AstNode,
-                uLang::EDiagnostic::ErrSemantic_PersistableClassMustBeFinal);
+                EDiagnostic::ErrSemantic_PersistableClassMustBeFinal);
         }
         if (Class._Definition->_EffectAttributable.HasAttributeClass(_Program->_uniqueClass, *_Program))
         {
             AppendGlitch(
                 AstNode,
-                uLang::EDiagnostic::ErrSemantic_PersistableClassMustNotBeUnique);
+                EDiagnostic::ErrSemantic_PersistableClassMustNotBeUnique);
         }
     }
 
-    void ValidatePersistableDataMemberType(const uLang::CClass& Class, const CDataDefinition& DataMember)
+    void ValidatePersistableDataMemberType(const CClass& Class, const CDataDefinition& DataMember)
     {
         if (!Constrain(DataMember.GetType(), &_Program->_persistableType))
         {
             AppendGlitch(
                 *DataMember.GetAstNode(),
-                uLang::EDiagnostic::ErrSemantic_PersistableClassDataMemberNotPersistable,
+                EDiagnostic::ErrSemantic_PersistableClassDataMemberNotPersistable,
                 CUTF8String(
                     "Data member `%s` of `persistable` %s `%s` must be `persistable`.  "
                     "`persistable` types include primitive types; array, map, and option types "
@@ -4968,7 +4968,7 @@ private:
         DataMember.MarkPersistenceCompatConstraint();
     }
 
-    void ValidatePersistableClassDataMemberTypes(const uLang::CClass& Class)
+    void ValidatePersistableClassDataMemberTypes(const CClass& Class)
     {
         for (const CDataDefinition* DataMember : Class.GetDefinitionsOfKind<CDataDefinition>())
         {
@@ -4976,7 +4976,7 @@ private:
         }
     }
 
-    void AddSuperType(uLang::CClass& Class, const CTypeBase* NegativeSuperType, const CTypeBase* PositiveSuperType, const uLang::CAstNode& AstNode)
+    void AddSuperType(CClass& Class, const CTypeBase* NegativeSuperType, const CTypeBase* PositiveSuperType, const CAstNode& AstNode)
     {
         // Don't allow inheriting from an attribute class.
         const Vst::Node* VstNode = AstNode.GetMappedVstNode();
@@ -4993,31 +4993,31 @@ private:
             Class._SuperInterfaces.Add(const_cast<CInterface*>(SuperInterface));
             Class._NegativeClass->_SuperInterfaces.Add(SuperInterface->_NegativeInterface);
         }
-        else if (const uLang::CClass* SuperClass = SemanticTypeUtils::AsSingleClass(NegativeSuperNormalType, PositiveSuperNormalType))
+        else if (const CClass* SuperClass = SemanticTypeUtils::AsSingleClass(NegativeSuperNormalType, PositiveSuperNormalType))
         {
             // scoped definitions are attributes which are technically classes under the covers, but you're not allowed to derive from them
             EnqueueDeferredTask(Deferred_ValidateType, [this, SuperClass, VstNode]
             {
                 if (SuperClass->IsSubclassOf(*_Program->_scopedClass))
                 {
-                    AppendGlitch(VstNode, uLang::EDiagnostic::ErrSemantic_ExpectedInterfaceOrClass);
+                    AppendGlitch(VstNode, EDiagnostic::ErrSemantic_ExpectedInterfaceOrClass);
                 }
             });
 
             if (Class._Superclass)
             {
-                AppendGlitch(AstNode, uLang::EDiagnostic::ErrSemantic_MultipleSuperClasses);
+                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MultipleSuperClasses);
             }
-            Class.SetSuperclass(const_cast<uLang::CClass*>(SuperClass));
+            Class.SetSuperclass(const_cast<CClass*>(SuperClass));
             Class._NegativeClass->SetSuperclass(SuperClass->_NegativeClass);
         }
         else
         {
-            AppendGlitch(AstNode, uLang::EDiagnostic::ErrSemantic_ExpectedInterfaceOrClass);
+            AppendGlitch(AstNode, EDiagnostic::ErrSemantic_ExpectedInterfaceOrClass);
         }
     }
 
-    void ValidateClassUniqueAttribute(uLang::CClass* Class, const TSRef<CExprClassDefinition>& DefinitionAst)
+    void ValidateClassUniqueAttribute(CClass* Class, const TSRef<CExprClassDefinition>& DefinitionAst)
     {
         // If the <unique> attribute is present, then it requires at least <allocates>
         if (Class->IsUnique())
@@ -5028,7 +5028,7 @@ private:
             }
             else
             {
-                RequireEffects(*DefinitionAst, EffectSets::Allocates, Class->_ConstructorEffects, "<unique> specifier in a future version of the Verse language", "the class's declared constructor effects", uLang::EDiagnostic::WarnSemantic_DeprecatedUniqueWithoutAllocates);
+                RequireEffects(*DefinitionAst, EffectSets::Allocates, Class->_ConstructorEffects, "<unique> specifier in a future version of the Verse language", "the class's declared constructor effects", EDiagnostic::WarnSemantic_DeprecatedUniqueWithoutAllocates);
             }
         }
     }
@@ -5045,15 +5045,15 @@ private:
     //-------------------------------------------------------------------------------------------------
     // insert "OnChange" hook for each member variable of anything that
     // implements /Verse.org/Native/property_changed_interface
-    bool IsPropertyChangedInterfaceSubclass(const uLang::CClass* Class)
+    bool IsPropertyChangedInterfaceSubclass(const CClass* Class)
     {
-        for (const uLang::CClass* Super = Class; Super; Super = Super->_Superclass)
+        for (const CClass* Super = Class; Super; Super = Super->_Superclass)
         {
             for (const CInterface* SuperInterface : Super->_SuperInterfaces)
             {
                 if (SuperInterface)
                 {
-                    const CUTF8String P = SuperInterface->GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator);
+                    const CUTF8String P = SuperInterface->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
                     if (P == "/Verse.org/Native/property_changed_interface")
                     {
                         return true;
@@ -5065,7 +5065,7 @@ private:
         return false;
     }
 
-    TSPtr<CExprInvocation> MakePropertyChangedInterfaceFuncInvocation(const CUTF8String& VarName, TSPtr<uLang::CExpressionBase> CalleeContext)
+    TSPtr<CExprInvocation> MakePropertyChangedInterfaceFuncInvocation(const CUTF8String& VarName, TSPtr<CExpressionBase> CalleeContext)
     {
         auto Callee = TSRef<CExprIdentifierUnresolved>::New(_Program->GetSymbols()->AddChecked("OnPropertyChangedFromVerse"));
         Callee->_bAllowUnrestrictedAccess = true;
@@ -5079,7 +5079,7 @@ private:
         return Data.IsVar() && !Data.IsNative();
     }
 
-    void TrySynthesizePropertyChangedInterfaceVarOnChangeHooks(uLang::CClass* Class,
+    void TrySynthesizePropertyChangedInterfaceVarOnChangeHooks(CClass* Class,
                                                           const TSRef<CExprClassDefinition>& ClassDefinition,
                                                           const SExprCtx& ExprCtx)
     {
@@ -5096,8 +5096,8 @@ private:
             return;
         }
 
-        TArray<TSPtr<uLang::CExpressionBase>> SynthesizedMembers;
-        for (TSRef<uLang::CExpressionBase> ClassMember : ClassDefinition->Members())
+        TArray<TSPtr<CExpressionBase>> SynthesizedMembers;
+        for (TSRef<CExpressionBase> ClassMember : ClassDefinition->Members())
         {
             auto DataDef = AsNullable<CExprDataDefinition>(ClassMember);
             if (!DataDef || !IsPropertyChangedInterfaceClassVar(*DataDef->_DataMember))
@@ -5121,12 +5121,12 @@ private:
 
             const CUTF8String VarName = DataDef->_DataMember->GetName().AsString();
 
-            TSPtr<uLang::CExpressionBase> FuncBody = MakePropertyChangedInterfaceFuncInvocation(VarName, nullptr);
+            TSPtr<CExpressionBase> FuncBody = MakePropertyChangedInterfaceFuncInvocation(VarName, nullptr);
 
             // we prefix the OnChanged function name with "___PropertyInterface_" to avoid naming collisions with potential
             // user-defined functions
             const CSymbol OnChangedFuncName{_Program->GetSymbols()->AddChecked(CUTF8String{"___PropertyInterface_On_"} + VarName + "_Changed")};
-            TSRef<uLang::CExpressionBase> FuncDef = AddVstMapping(
+            TSRef<CExpressionBase> FuncDef = AddVstMapping(
                 TSRef<CExprDefinition>::New(
                     AddVstMapping(
                         TSPtr<CExprInvocation>::New(
@@ -5141,21 +5141,21 @@ private:
             );
 
             {
-                TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, Class);
+                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Class);
                 FuncDef = AnalyzeDefinitionExpression(FuncDef, ExprCtx.WithResultIsUsed(nullptr));
-                ULANG_ASSERT(FuncDef && FuncDef->GetNodeType() == uLang::EAstNodeType::Definition_Function);
+                ULANG_ASSERT(FuncDef && FuncDef->GetNodeType() == EAstNodeType::Definition_Function);
                 static_cast<CExprFunctionDefinition&>(*FuncDef)._Function->SetAccessLevel({SAccessLevel::EKind::EpicInternal});
                 SynthesizedMembers.Add(FuncDef);
             }
         }
 
-        for (TSPtr<uLang::CExpressionBase> Member : SynthesizedMembers)
+        for (TSPtr<CExpressionBase> Member : SynthesizedMembers)
         {
             ClassDefinition->AppendMember(Move(Member.AsRef()));
         }
     }
 
-    void ValidateFinalSuperAttribute(const uLang::CAstNode* ErrorNode, const uLang::CClass* ClassType)
+    void ValidateFinalSuperAttribute(const CAstNode* ErrorNode, const CClass* ClassType)
     {
         if (ClassType->HasFinalSuperAttribute())
         {
@@ -5163,7 +5163,7 @@ private:
             {
                 AppendGlitch(
                     *ErrorNode,
-                    uLang::EDiagnostic::ErrSemantic_DirectTypeLacksBaseType,
+                    EDiagnostic::ErrSemantic_DirectTypeLacksBaseType,
                     CUTF8String("Class `%s` is marked <final_super>, but lacks a base class or interface.",
                         ClassType->Definition()->AsNameCString()));
             }
@@ -5201,7 +5201,7 @@ private:
                 // This class doesn't have a final_super attribute, but one of the immediate super types is a final_super_base. We should report this as an error
                 AppendGlitch(
                     *ErrorNode,
-                    uLang::EDiagnostic::ErrSemantic_MissingAttribute,
+                    EDiagnostic::ErrSemantic_MissingAttribute,
                     CUTF8String("Class `%s` should be marked <final_super> because it is a subtype of %s: %s.",
                         ClassType->Definition()->AsNameCString(),
                         Count > 1 ? "types" : "type",
@@ -5211,7 +5211,7 @@ private:
     }
 
     // Figure out if our marked castability makes sense given our attributes, base-castability, etc
-    void ValidateCastability(const uLang::CAstNode* ErrorNode, CNormalType* NormalType)
+    void ValidateCastability(const CAstNode* ErrorNode, CNormalType* NormalType)
     {
         // Don't enforce the castability check for code uploaded prior to making tag castable to keep
         // the backwards compatibility snapshots for projects with parametric tags working.
@@ -5221,14 +5221,14 @@ private:
         }
 
         // Parametric classes and interfaces are uncastable
-        if (uLang::CClass* ClassType = NormalType->AsNullable<uLang::CClass>())
+        if (CClass* ClassType = NormalType->AsNullable<CClass>())
         {
             // Find out if we have or inherit the castable attribute
             if (ClassType->IsExplicitlyCastable() && ClassType->IsParametric())
             {
                 AppendGlitch(
                     *ErrorNode,
-                    uLang::EDiagnostic::ErrSemantic_TypeNotMarkedAsCastable,
+                    EDiagnostic::ErrSemantic_TypeNotMarkedAsCastable,
                     CUTF8String("Parametric class `%s` is not castable, but %s the <castable> attribute.",
                         ClassType->Definition()->AsNameCString(),
                         ClassType->HasCastableAttribute() ? "is marked with" : "inherits"));
@@ -5241,7 +5241,7 @@ private:
             {
                 AppendGlitch(
                     *ErrorNode,
-                    uLang::EDiagnostic::ErrSemantic_TypeNotMarkedAsCastable,
+                    EDiagnostic::ErrSemantic_TypeNotMarkedAsCastable,
                     CUTF8String("Parametric interface `%s` is not castable, but %s the <castable> attribute.",
                         InterfaceType->Definition()->AsNameCString(),
                         InterfaceType->HasCastableAttribute() ? "is marked with" : "inherits"));
@@ -5254,13 +5254,13 @@ private:
     }
 
     template <typename T>
-    T* FindDefinitionOrGlitch(uLang::CExpressionBase* GlitchAst, CUTF8StringView Path)
+    T* FindDefinitionOrGlitch(CExpressionBase* GlitchAst, CUTF8StringView Path)
     {
         T* Def = _Program->FindDefinitionByVersePath<T>(Path);
         if (!ULANG_ENSURE(Def))
         {
             AppendGlitch(*GlitchAst,
-                         uLang::EDiagnostic::ErrSemantic_Internal,
+                         EDiagnostic::ErrSemantic_Internal,
                          CUTF8String("Unable to find Verse path: '%s'. "
                                      "This can happen when the Verse standard library doesn't load properly. "
                                      "Does your project have any stale temporary files?",
@@ -5271,9 +5271,9 @@ private:
 
     //-------------------------------------------------------------------------------------------------
     // Process a class
-    void AnalyzeClass(uLang::CClass* Class, const TSRef<CExprClassDefinition>& DefinitionAst, const SExprCtx& ExprCtx)
+    void AnalyzeClass(CClass* Class, const TSRef<CExprClassDefinition>& DefinitionAst, const SExprCtx& ExprCtx)
     {
-        if (_Context._Scope->GetKind() == uLang::CScope::EKind::Function)
+        if (_Context._Scope->GetKind() == CScope::EKind::Function)
         {
             CFunction* Function = static_cast<CFunction*>(_Context._Scope);
             Function->_bIsParametricTypeScope = true;
@@ -5302,18 +5302,18 @@ private:
             // Validate number and kinds of super types
             EnqueueDeferredTask(Deferred_Type, [this, DefinitionAst, Class, ExprCtx]()
             {
-                TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
+                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
 
                 // Process the super types.
                 for (int32_t SuperTypeIndex = 0; SuperTypeIndex < DefinitionAst->SuperTypes().Num(); ++SuperTypeIndex)
                 {
-                    TSRef<uLang::CExpressionBase> SuperTypeAst = DefinitionAst->SuperTypes()[SuperTypeIndex];
+                    TSRef<CExpressionBase> SuperTypeAst = DefinitionAst->SuperTypes()[SuperTypeIndex];
 
                     // Analyze the super type expression.
-                    if (TSPtr<uLang::CExpressionBase> NewSuperTypeAst = AnalyzeExpressionAst(SuperTypeAst, ExprCtx.WithResultIsUsedAsType()))
+                    if (TSPtr<CExpressionBase> NewSuperTypeAst = AnalyzeExpressionAst(SuperTypeAst, ExprCtx.WithResultIsUsedAsType()))
                     {
                         SuperTypeAst = Move(NewSuperTypeAst.AsRef());
-                        DefinitionAst->SetSuperType(TSRef<uLang::CExpressionBase>(SuperTypeAst), SuperTypeIndex);
+                        DefinitionAst->SetSuperType(TSRef<CExpressionBase>(SuperTypeAst), SuperTypeIndex);
                     }
 
                     // Interpret each super type clause child node as a type.
@@ -5333,7 +5333,7 @@ private:
             {
                 // Validate that there is no cycle in the inheritance hierarchy
                 CVisitSet VisitSet;
-                for (uLang::CClass* AncestorClass = Class->_Superclass;
+                for (CClass* AncestorClass = Class->_Superclass;
                     AncestorClass;
                     AncestorClass = AncestorClass->_Superclass)
                 {
@@ -5343,7 +5343,7 @@ private:
                             AncestorClass->_Definition->GetAstNode() && AncestorClass->_Definition->GetAstNode()->GetMappedVstNode()
                                 ? *AncestorClass->_Definition->GetAstNode()
                                 : *DefinitionAst,
-                            uLang::EDiagnostic::ErrSemantic_InterfaceOrClassInheritsFromItself);
+                            EDiagnostic::ErrSemantic_InterfaceOrClassInheritsFromItself);
                         AncestorClass->_Superclass = nullptr;
                         AncestorClass->_NegativeClass->_Superclass = nullptr;
                         break;
@@ -5359,7 +5359,7 @@ private:
                 {
                     AppendGlitch(
                         *DefinitionAst,
-                        uLang::EDiagnostic::ErrSemantic_RedundantInterfaceInheritance,
+                        EDiagnostic::ErrSemantic_RedundantInterfaceInheritance,
                         CUTF8String("Class `%s` redundantly inherits from interface `%s` (or '%s' is part of a cycle).", Class->Definition()->AsNameCString(), RedundantInterface->Definition()->AsNameCString(), RedundantInterface->Definition()->AsNameCString()));
 
                 }
@@ -5389,7 +5389,7 @@ private:
                         {
                             AppendGlitch(
                                 *DataMember->GetAstNode(),
-                                uLang::EDiagnostic::ErrSemantic_IncorrectOverride,
+                                EDiagnostic::ErrSemantic_IncorrectOverride,
                                 CUTF8String(
                                     "Instance data member `%s` is marked with the <override> specifier, but it doesn't override anything",
                                     GetQualifiedNameString(*DataMember).AsCString()));
@@ -5397,14 +5397,14 @@ private:
                     }
                     else
                     {
-                        const uLang::CDefinition* OverriddenMember = OverriddenMembers[0];
+                        const CDefinition* OverriddenMember = OverriddenMembers[0];
 
                         // glitch if the data member doesn't have the <override> attribute
                         if (!DataMember->HasAttributeClass(_Program->_overrideClass, *_Program))
                         {
                             AppendGlitch(
                                 *DataMember->GetAstNode(),
-                                uLang::EDiagnostic::ErrSemantic_AmbiguousDefinition,
+                                EDiagnostic::ErrSemantic_AmbiguousDefinition,
                                 CUTF8String(
                                     "Instance data member `%s` is already defined in `%s`, did you mean to add the <override> specifier?",
                                     GetQualifiedNameString(*DataMember).AsCString(),
@@ -5418,7 +5418,7 @@ private:
                                 // glitch if the data member is overriding a data member that has custom accessors,
                                 AppendGlitch(
                                     *DataMember->GetAstNode(),
-                                    uLang::EDiagnostic::ErrSemantic_IncorrectOverride,
+                                    EDiagnostic::ErrSemantic_IncorrectOverride,
                                     CUTF8String("Data member `%s` cannot be overridden because it has the <getter(...)> and <setter(...)> attributes.",
                                         GetQualifiedNameString(*DataMember).AsCString())
                                 );
@@ -5431,7 +5431,7 @@ private:
                     {
                         AppendGlitch(
                             *DefinitionAst,
-                            uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                            EDiagnostic::ErrSemantic_Unimplemented,
                             CUTF8String("Only classes with attributes can inherit from '%s'", _Program->_attributeClass->GetScopeName().AsCString()));
                     }
                 }
@@ -5441,9 +5441,9 @@ private:
                 if (bClassIsConcrete && SemanticTypeUtils::IsEntitlementType(Class, _Context._Package->_UploadedAtFNVersion))
                 {
                     Class->_Definition->MarkEntitlementCompatConstraint();
-                    uLang::CAstPackage* Package = Class->GetPackage();
+                    CAstPackage* Package = Class->GetPackage();
                     ULANG_ASSERT(Package);
-                    if (Package->_Role == uLang::EPackageRole::Source)
+                    if (Package->_Role == EPackageRole::Source)
                     {
                         ++Package->_NumConcreteEntitlementSubclasses;
                     }
@@ -5452,7 +5452,7 @@ private:
                         {
                             AppendGlitch(
                                 *DefinitionAst,
-                                uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                                EDiagnostic::ErrSemantic_Unimplemented,
                                 CUTF8String(
                                     "Only %d `concrete` `entitlement` subclasses are allowed (used %d).",
                                     _BuildParams._MaxNumConcreteEntitlementSubclasses,
@@ -5467,7 +5467,7 @@ private:
                     {
                         AppendGlitch(
                             *DefinitionAst,
-                            uLang::EDiagnostic::ErrSemantic_AbstractConcreteClass,
+                            EDiagnostic::ErrSemantic_AbstractConcreteClass,
                             CUTF8String(
                                 "`concrete` classes must not be `abstract.  `concrete` class %s is `abstract`.",
                                 Class->Definition()->AsNameCString()));
@@ -5486,11 +5486,11 @@ private:
                         {
                             AppendGlitch(
                                 *Function->GetAstNode(),
-                                uLang::EDiagnostic::ErrSemantic_AbstractFunctionInNonAbstractClass,
+                                EDiagnostic::ErrSemantic_AbstractFunctionInNonAbstractClass,
                                 CUTF8String("Non-abstract class cannot declare abstract function `%s`.", Function->AsNameCString()));
                         }
                     }
-                    Class->ForEachAncestorClassOrInterface([this, Class, &DefinitionAst] (uLang::CLogicalScope* ClassScope, uLang::CClass* Superclass, CInterface* Interface) {
+                    Class->ForEachAncestorClassOrInterface([this, Class, &DefinitionAst] (CLogicalScope* ClassScope, CClass* Superclass, CInterface* Interface) {
                         // Check that the class implements all the interface functions and abstract functions it inherits.
                         for (const CFunction* AbstractFunction : ClassScope->GetDefinitionsOfKind<CFunction>())
                         {
@@ -5506,7 +5506,7 @@ private:
                                 AbstractFunction->_Qualifier,
                                 Class->GetPackage());
                             bool bHasFunctionImpl = false;
-                            for (const uLang::CDefinition* Definition : Definitions)
+                            for (const CDefinition* Definition : Definitions)
                             {
                                 if (const CFunction* Function = Definition->AsNullable<CFunction>())
                                 {
@@ -5522,7 +5522,7 @@ private:
                             {
                                 AppendGlitch(
                                     *DefinitionAst,
-                                    uLang::EDiagnostic::ErrSemantic_AbstractFunctionInNonAbstractClass,
+                                    EDiagnostic::ErrSemantic_AbstractFunctionInNonAbstractClass,
                                     CUTF8String(
                                         "Non-abstract class inherits abstract function `%s` from `%s` but does not provide an implementation.",
                                         AbstractFunction->AsNameCString(),
@@ -5558,7 +5558,7 @@ private:
                     }
                 }
 
-                const uLang::CClass* SuperClass = Class->_Superclass;
+                const CClass* SuperClass = Class->_Superclass;
                 if (SuperClass)
                 {
                     // Require that the super class constructor is accessible from this class.
@@ -5572,7 +5572,7 @@ private:
                         // Tried to use [final] superclass
                         AppendGlitch(
                             *DefinitionAst,
-                            uLang::EDiagnostic::ErrSemantic_FinalSuperclass,
+                            EDiagnostic::ErrSemantic_FinalSuperclass,
                             CUTF8String(
                                 "Class `%s` cannot be a subclass of the class `%s` which has the `final` attribute.",
                                 Class->Definition()->AsNameCString(),
@@ -5587,7 +5587,7 @@ private:
                         {
                             AppendGlitch(
                                 *DefinitionAst,
-                                uLang::EDiagnostic::ErrSemantic_NonNativeSuperClass,
+                                EDiagnostic::ErrSemantic_NonNativeSuperClass,
                                 CUTF8String(
                                     "Any superclass of the native class `%s` must also be a native class and the superclass `%s` is non-native.",
                                     Class->Definition()->AsNameCString(),
@@ -5602,31 +5602,31 @@ private:
                 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
                 // Validate routine based attributes that are dependent on superclass
 
-                for (const TSRef<uLang::CDefinition>& Definition : Class->GetDefinitions())
+                for (const TSRef<CDefinition>& Definition : Class->GetDefinitions())
                 {
                     // Look for overridden final members.
-                    const uLang::CDefinition* OverriddenDefinition = Definition->GetOverriddenDefinition();
+                    const CDefinition* OverriddenDefinition = Definition->GetOverriddenDefinition();
                     if (OverriddenDefinition)
                     {
                         if (OverriddenDefinition->IsFinal(_Context._Package->_UploadedAtFNVersion))
                         {
                             AppendGlitch(
                                 *OverriddenDefinition->GetAstNode(),
-                                uLang::EDiagnostic::ErrSemantic_CannotOverrideFinalMember,
+                                EDiagnostic::ErrSemantic_CannotOverrideFinalMember,
                                 CUTF8String(
                                     "Cannot define `%s` because it overrides `%s`, which has the `final` specifier.",
                                     GetQualifiedNameString(*Definition).AsCString(),
                                     GetQualifiedNameString(*OverriddenDefinition).AsCString()
                                 ));
                         }
-                        if (Class->_Superclass && Definition->IsNative() && OverriddenDefinition->_EnclosingScope.GetKind() == uLang::CScope::EKind::Interface)
+                        if (Class->_Superclass && Definition->IsNative() && OverriddenDefinition->_EnclosingScope.GetKind() == CScope::EKind::Interface)
                         {
                             const CInterface* Interface = static_cast<const CInterface*>(&OverriddenDefinition->_EnclosingScope);
                             if (Class->_Superclass->_AllInheritedInterfaces.Contains(Interface))
                             {
                                 AppendGlitch(
                                     *Definition->GetAstNode(),
-                                    uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                                    EDiagnostic::ErrSemantic_Unimplemented,
                                     CUTF8String(
                                         "Cannot define native data member `%s` as an override of interface data member '%s' since this isn't the first usage of the interface in the class hierarchy.",
                                         GetQualifiedNameString(*Definition).AsCString(),
@@ -5651,14 +5651,14 @@ private:
             // Structs may not have super types
             if (DefinitionAst->SuperTypes().IsFilled())
             {
-                AppendGlitch(*DefinitionAst->SuperTypes()[0], uLang::EDiagnostic::ErrSemantic_StructSuperType);
+                AppendGlitch(*DefinitionAst->SuperTypes()[0], EDiagnostic::ErrSemantic_StructSuperType);
             }
 
             //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
             // Structs may not have functions
             for (const CFunction* Function : Class->GetDefinitionsOfKind<CFunction>())
             {
-                AppendGlitch(*Function->GetAstNode(), uLang::EDiagnostic::ErrSemantic_StructFunction);
+                AppendGlitch(*Function->GetAstNode(), EDiagnostic::ErrSemantic_StructFunction);
             }
 
             //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -5667,7 +5667,7 @@ private:
             {
                 if (DataDefinition->IsVar())
                 {
-                    AppendGlitch(*DataDefinition->GetAstNode(), uLang::EDiagnostic::ErrSemantic_StructMutable);
+                    AppendGlitch(*DataDefinition->GetAstNode(), EDiagnostic::ErrSemantic_StructMutable);
                 }
             }
 
@@ -5683,7 +5683,7 @@ private:
                     auto ContainsCycle = [&VisitSet, &MemberChainStr, &TopmostMemberVST, Class](const CTypeBase* Type, const auto& ContainsCycleRef)
                     {
                         const CNormalType& NormalType = Type->GetNormalType();
-                        if (const uLang::CClass* ClassType = NormalType.AsNullable<uLang::CClass>())
+                        if (const CClass* ClassType = NormalType.AsNullable<CClass>())
                         {
                             if (!ClassType->IsStruct())
                             {
@@ -5722,7 +5722,7 @@ private:
 
                             int ElemIdx = 0;
 
-                            for (const uLang::CTypeBase* ElementType : TupleType->GetElements())
+                            for (const CTypeBase* ElementType : TupleType->GetElements())
                             {
                                 if (ContainsCycleRef(ElementType->GetNormalType().GetInnerType(), ContainsCycleRef))
                                 {
@@ -5744,7 +5744,7 @@ private:
                     {
                         AppendGlitch(
                             TopmostMemberVST ? TopmostMemberVST : DefinitionAst->GetMappedVstNode(),
-                            uLang::EDiagnostic::ErrSemantic_StructContainsItself,
+                            EDiagnostic::ErrSemantic_StructContainsItself,
                             CUTF8String("Structs may not contain themselves - examine member chain `%s`.", MemberChainStr.AsCString()));
                     }
                 });
@@ -5757,11 +5757,11 @@ private:
                 if (bClassIsPersistable)
                 {
                     Class->_Definition->MarkPersistenceCompatConstraint();
-                    if (Class->GetParentScope()->GetKind() == uLang::CScope::EKind::Function)
+                    if (Class->GetParentScope()->GetKind() == CScope::EKind::Function)
                     {
                         AppendGlitch(
                             *DefinitionAst,
-                            uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                            EDiagnostic::ErrSemantic_Unimplemented,
                             "`persistable` parametric structs are not supported.");
                     }
                 }
@@ -5773,7 +5773,7 @@ private:
                     {
                         AppendGlitch(
                             *DataMember->GetAstNode(),
-                            uLang::EDiagnostic::ErrSemantic_ConcreteClassDataMemberLacksValue,
+                            EDiagnostic::ErrSemantic_ConcreteClassDataMemberLacksValue,
                             CUTF8String(
                                 "Data member `%s` of `concrete` struct `%s` lacks an initializer.",
                                 DataMember->AsNameCString(),
@@ -5791,18 +5791,18 @@ private:
         // to compare against things that aren't directly user-controlled such as native class implementations etc.
         // Also don't bother counting `epic_internal` classes as part of the statistics since it's definitely not
         // from user code either.
-        if (uLang::CAstPackage* Package = Class->GetPackage(); Package && Package->_VerseScope == EVerseScope::PublicUser && !Class->IsAuthoredByEpic())
+        if (CAstPackage* Package = Class->GetPackage(); Package && Package->_VerseScope == EVerseScope::PublicUser && !Class->IsAuthoredByEpic())
         {
             _Diagnostics->AppendClassDefinition(1);
         }
     }
     
-    bool RequireNonDuplicateAttributes(const uLang::CAstNode& ErrorNode, const CAttributable& Attributable, const uLang::CClass* AttributeClass, const char* AssertionContext, const char* ContextName)
+    bool RequireNonDuplicateAttributes(const CAstNode& ErrorNode, const CAttributable& Attributable, const CClass* AttributeClass, const char* AssertionContext, const char* ContextName)
     {
         if (Attributable.GetAttributeClassCount(AttributeClass, *GetProgram()) > 1)
         {
             AppendGlitch(ErrorNode,
-                uLang::EDiagnostic::ErrSemantic_DuplicateAttributeNotAllowed,
+                EDiagnostic::ErrSemantic_DuplicateAttributeNotAllowed,
                 CUTF8String("%s `%s` can only have one `%s` attribute.", AssertionContext, ContextName, AttributeClass->AsCode().AsCString()));
 
             return false;
@@ -5812,7 +5812,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Enum(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Enum(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
     {
         if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCallAst))
         {
@@ -5823,14 +5823,14 @@ private:
             // Require that the MacroCall occurs directly as the Value subexpression of a Definition node.
             if (!ExprArgs.MacroCallDefinitionContext)
             {
-                AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_NominalTypeInAnonymousContext);
+                AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_NominalTypeInAnonymousContext);
                 return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
             }
            
             // Only allow enums at snippet scope.
             if (!_Context._Scope->IsModuleOrSnippet())
             {
-                AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_Unimplemented, "Enums must be defined at module or snippet scope.");
+                AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_Unimplemented, "Enums must be defined at module or snippet scope.");
                 return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
             }
 
@@ -5839,16 +5839,16 @@ private:
             const CSymbol EnumName = ExprArgs.MacroCallDefinitionContext->_Name;
             CEnumeration& Enumeration = _Context._Scope->CreateEnumeration(EnumName);
 
-            TGuardValue<TArray<const uLang::CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
+            TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
             _Context._EnclosingDefinitions.Add(&Enumeration);
 
-            TArray<TSRef<uLang::CExpressionBase>> Members = Move(MacroClause.Exprs());
+            TArray<TSRef<CExpressionBase>> Members = Move(MacroClause.Exprs());
             for (int32_t EnumIdx = 0; EnumIdx < Members.Num(); ++EnumIdx)
             {
-                TSRef<uLang::CExpressionBase>& Member = Members[EnumIdx];
-                if (Member->GetNodeType() != uLang::EAstNodeType::Identifier_Unresolved)
+                TSRef<CExpressionBase>& Member = Members[EnumIdx];
+                if (Member->GetNodeType() != EAstNodeType::Identifier_Unresolved)
                 {
-                    AppendGlitch(*Member, uLang::EDiagnostic::ErrSemantic_ExpectedIdentifier);
+                    AppendGlitch(*Member, EDiagnostic::ErrSemantic_ExpectedIdentifier);
                 }
                 else
                 {
@@ -5865,7 +5865,7 @@ private:
                             {
                                 AppendGlitch(
                                     MemberUnresolvedIdentifier, 
-                                    uLang::EDiagnostic::ErrSemantic_RedefinitionOfReservedIdentifier,
+                                    EDiagnostic::ErrSemantic_RedefinitionOfReservedIdentifier,
                                     CUTF8String("Enumerator `%s` aliases a reserved identifier. You must change the name or qualify it with the enumeration type: (%s:)%s",
                                         MemberUnresolvedIdentifier._Symbol.AsCString(),
                                         EnumName.AsCString(),
@@ -5876,7 +5876,7 @@ private:
                             {
                                 AppendGlitch(
                                     MemberUnresolvedIdentifier, 
-                                    uLang::EDiagnostic::WarnSemantic_ReservedFutureIdentifier, 
+                                    EDiagnostic::WarnSemantic_ReservedFutureIdentifier, 
                                     CUTF8String("Enumerator `%s` aliases a future reserved identifier. You should change the name or qualify it with the enumeration type: (%s:)%s",
                                         MemberUnresolvedIdentifier._Symbol.AsCString(),
                                         EnumName.AsCString(),
@@ -5891,7 +5891,7 @@ private:
                             {
                                 AppendGlitch(
                                     MemberUnresolvedIdentifier, 
-                                    uLang::EDiagnostic::WarnSemantic_ReservedFutureIdentifier, 
+                                    EDiagnostic::WarnSemantic_ReservedFutureIdentifier, 
                                     CUTF8String("Enumerator `%s` aliases a future reserved identifier. You should change the name or qualify it with the enumeration type: (%s:)%s",
                                         MemberUnresolvedIdentifier._Symbol.AsCString(),
                                         EnumName.AsCString(),
@@ -5985,7 +5985,7 @@ private:
                 if (Enumeration.GetOpenness() == CEnumeration::EEnumOpenness::Invalid)
                 {
                     // Enumerations cannot be both marked <open> and <closed> at the same time
-                    AppendGlitch(*Enumeration.GetAstNode(), uLang::EDiagnostic::ErrSemantic_AttributeNotAllowed,
+                    AppendGlitch(*Enumeration.GetAstNode(), EDiagnostic::ErrSemantic_AttributeNotAllowed,
                         CUTF8String("Using both <open> and <closed> on enum `%s` is not allowed.", Enumeration.AsNameCString()));
                 }
             });
@@ -5997,7 +5997,7 @@ private:
 
             if (VerseFN::UploadedAtFNVersion::EnforceUnambiguousEnumerators(_Context._Package->_UploadedAtFNVersion))
             {
-                for (uLang::TSRef<uLang::CDefinition> Enumerator : Enumeration.GetDefinitions())
+                for (TSRef<CDefinition> Enumerator : Enumeration.GetDefinitions())
                 {
                     RequireUnambiguousDefinition(*Enumerator, "enumerator");
                 }
@@ -6070,17 +6070,17 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    SPathAnalysis AnalyzePath(CUTF8StringView PathString, const uLang::CAstNode& GlitchAst)
+    SPathAnalysis AnalyzePath(CUTF8StringView PathString, const CAstNode& GlitchAst)
     {
         const SPathAnalysis Result = TryAnalyzePath(PathString);
         switch (Result._Disposition)
         {
         case SPathAnalysis::EDisposition::Valid: break;
         case SPathAnalysis::EDisposition::DoesNotStartWithSlash:
-            AppendGlitch(GlitchAst, uLang::EDiagnostic::ErrSemantic_InvalidScopePath, "Verse path does not start with a '/'");
+            AppendGlitch(GlitchAst, EDiagnostic::ErrSemantic_InvalidScopePath, "Verse path does not start with a '/'");
             break;
         case SPathAnalysis::EDisposition::EmptySegment:
-            AppendGlitch(GlitchAst, uLang::EDiagnostic::ErrSemantic_InvalidScopePath, "Verse path contains empty segment");
+            AppendGlitch(GlitchAst, EDiagnostic::ErrSemantic_InvalidScopePath, "Verse path contains empty segment");
             break;
         default: ULANG_UNREACHABLE();
         }
@@ -6088,17 +6088,17 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    uLang::CLogicalScope* GetRootScope(uLang::EPackageRole PackageRole)
+    CLogicalScope* GetRootScope(EPackageRole PackageRole)
     {
-        if (PackageRole == uLang::EPackageRole::GeneralCompatConstraint)
+        if (PackageRole == EPackageRole::GeneralCompatConstraint)
         {
             return _Program->_GeneralCompatConstraintRoot.Get();
         }
-        if (PackageRole == uLang::EPackageRole::PersistenceCompatConstraint)
+        if (PackageRole == EPackageRole::PersistenceCompatConstraint)
         {
             return _Program->_PersistenceCompatConstraintRoot.Get();
         }
-        if (PackageRole == uLang::EPackageRole::PersistenceSoftCompatConstraint)
+        if (PackageRole == EPackageRole::PersistenceSoftCompatConstraint)
         {
             return _Program->_PersistenceSoftCompatConstraintRoot.Get();
         }
@@ -6106,14 +6106,14 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    uLang::CLogicalScope* GetRootScope()
+    CLogicalScope* GetRootScope()
     {
         ULANG_ASSERTF(_Context._Package, "GetRootScope must be called in a context with a package.");
         return GetRootScope(_Context._Package->_Role);
     }
 
     //-------------------------------------------------------------------------------------------------
-    bool IsRootScope(const uLang::CScope& Scope)
+    bool IsRootScope(const CScope& Scope)
     {
         return &Scope == GetRootScope(GetConstraintPackageRole(Scope.GetPackage()));
     }
@@ -6121,7 +6121,7 @@ private:
     //-------------------------------------------------------------------------------------------------
     // Process a path where only the last segment can be anything other than a module.
     // Returns a nullptr in case of failure, in which case a glitch has been added.
-    const uLang::CLogicalScope* ResolvePathToLogicalScope(const CUTF8String& VersePath, const uLang::CAstNode& GlitchAst)
+    const CLogicalScope* ResolvePathToLogicalScope(const CUTF8String& VersePath, const CAstNode& GlitchAst)
     {
         const SPathAnalysis PathAnalysis = AnalyzePath(VersePath, GlitchAst);
         if (PathAnalysis._Disposition != SPathAnalysis::EDisposition::Valid)
@@ -6130,12 +6130,12 @@ private:
             return nullptr;
         }
 
-        using TLogicalScopes = TArrayG<const uLang::CLogicalScope*, TInlineElementAllocator<4>>;
+        using TLogicalScopes = TArrayG<const CLogicalScope*, TInlineElementAllocator<4>>;
         TLogicalScopes CurrentScopes;
-        const uLang::CLogicalScope* ParentScope = GetRootScope();
+        const CLogicalScope* ParentScope = GetRootScope();
 
         // This is run quite early, sometimes before interface and class instances have been translated.  
-        const uLang::CExpressionBase::TMacroSymbols MacroSymbols = { _InnateMacros._interface, _InnateMacros._class, _InnateMacros._struct, _InnateMacros._module, _InnateMacros._enum };
+        const CExpressionBase::TMacroSymbols MacroSymbols = { _InnateMacros._interface, _InnateMacros._class, _InnateMacros._struct, _InnateMacros._module, _InnateMacros._enum };
         for (CUTF8StringView Segment : PathAnalysis._Segments)
         {
             CurrentScopes.Empty();
@@ -6144,8 +6144,8 @@ private:
             SmallDefinitionArray Definitions = ParentScope->FindDefinitions(SegmentName);
             for (int Index = 0; Index < Definitions.Num(); ++Index)
             {
-                uLang::CDefinition* Definition = Definitions[Index];
-                if (Definition->GetKind() == Cases<uLang::CDefinition::EKind::Class, uLang::CDefinition::EKind::Interface, uLang::CDefinition::EKind::Module, uLang::CDefinition::EKind::Enumeration>)
+                CDefinition* Definition = Definitions[Index];
+                if (Definition->GetKind() == Cases<CDefinition::EKind::Class, CDefinition::EKind::Interface, CDefinition::EKind::Module, CDefinition::EKind::Enumeration>)
                 {
                     continue;
                 }
@@ -6160,9 +6160,9 @@ private:
                 --Index;
             }
 
-            for (uLang::CDefinition* Definition : Definitions)
+            for (CDefinition* Definition : Definitions)
             {
-                const uLang::CLogicalScope* CurrentScope = Definition->DefinitionAsLogicalScopeNullable();
+                const CLogicalScope* CurrentScope = Definition->DefinitionAsLogicalScopeNullable();
                 if (CurrentScope)
                 {
                     CurrentScopes.Add(CurrentScope);
@@ -6172,9 +6172,9 @@ private:
             if (CurrentScopes.IsEmpty())
             {
                 CUTF8StringBuilder MessageBuilder;
-                for (uLang::CDefinition* Definition : ParentScope->GetDefinitions())
+                for (CDefinition* Definition : ParentScope->GetDefinitions())
                 {
-                    if (Definition->GetKind() == Cases<uLang::CDefinition::EKind::Class, uLang::CDefinition::EKind::Interface, uLang::CDefinition::EKind::Module>)
+                    if (Definition->GetKind() == Cases<CDefinition::EKind::Class, CDefinition::EKind::Interface, CDefinition::EKind::Module>)
                     {
                         if (!MessageBuilder.IsEmpty())
                         {
@@ -6184,10 +6184,10 @@ private:
                     }
                 }
                 CUTF8String Extra = MessageBuilder.IsEmpty() ? "" : CUTF8String(" Possible segments are %s", MessageBuilder.AsCString());
-                AppendGlitch(GlitchAst, uLang::EDiagnostic::ErrSemantic_InvalidScopePath,
+                AppendGlitch(GlitchAst, EDiagnostic::ErrSemantic_InvalidScopePath,
                     CUTF8String("The identifier '%s' in %s does not refer to a logical scope.%s",
                         CUTF8String(Segment).AsCString(),
-                        ParentScope->GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator).AsCString(),
+                        ParentScope->GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString(),
                         Extra.AsCString())
                 );
 
@@ -6196,17 +6196,17 @@ private:
             else if (CurrentScopes.Num() > 1)
             {
                 CUTF8StringBuilder Builder;
-                for (const uLang::CLogicalScope* LogicalScope : CurrentScopes)
+                for (const CLogicalScope* LogicalScope : CurrentScopes)
                 {
-                    const uLang::CDefinition* Definition = LogicalScope->ScopeAsDefinition();
-                    uLang::SGlitchLocus GlitchLocus(Definition->GetAstNode());
+                    const CDefinition* Definition = LogicalScope->ScopeAsDefinition();
+                    SGlitchLocus GlitchLocus(Definition->GetAstNode());
                     Builder.Append("\n");
                     Builder.Append(GlitchLocus.AsFormattedString());
                     Builder.Append(": ");
                     Builder.Append(GetQualifiedNameString(*Definition));
                 }
 
-                AppendGlitch(GlitchAst, uLang::EDiagnostic::ErrSemantic_InvalidQualifier,
+                AppendGlitch(GlitchAst, EDiagnostic::ErrSemantic_InvalidQualifier,
                     CUTF8String("The path '%s' is ambiguous:%s",
                         VersePath.AsCString(),
                         Builder.AsCString()));
@@ -6218,20 +6218,20 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    const CModule* ResolvePathToModule(const CUTF8String& VersePath, const uLang::CAstNode& GlitchAst)
+    const CModule* ResolvePathToModule(const CUTF8String& VersePath, const CAstNode& GlitchAst)
     {
-        if (const uLang::CLogicalScope* LogicalScope = ResolvePathToLogicalScope(VersePath, GlitchAst))
+        if (const CLogicalScope* LogicalScope = ResolvePathToLogicalScope(VersePath, GlitchAst))
         {
-            if (LogicalScope->GetKind() == uLang::CScope::EKind::Module)
+            if (LogicalScope->GetKind() == CScope::EKind::Module)
             {
                 const CModule* RetModule = static_cast<const CModule*>(LogicalScope);
                 ValidateDefinitionUseOrOverride(*RetModule, GlitchAst.GetMappedVstNode());
                 return RetModule;
             }
-            AppendGlitch(GlitchAst, uLang::EDiagnostic::ErrSemantic_InvalidScopePath,
+            AppendGlitch(GlitchAst, EDiagnostic::ErrSemantic_InvalidScopePath,
                 CUTF8String("The path '%s' refers to a %s, but a module was expected.",
                     VersePath.AsCString(),
-                    uLang::CScope::KindToCString(LogicalScope->GetKind())
+                    CScope::KindToCString(LogicalScope->GetKind())
                 ));
         }
         // Error already reported by ResolvePathToLogicalScope
@@ -6239,12 +6239,12 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    CModulePart* FindOrCreateModuleByPath(const SPathAnalysis& PathAnalysis, uLang::CAstPackage& Package)
+    CModulePart* FindOrCreateModuleByPath(const SPathAnalysis& PathAnalysis, CAstPackage& Package)
     {
         CModule* Module = nullptr;
         CModulePart* ModulePart = nullptr;
-        uLang::CLogicalScope* ParentLogicalScope = GetRootScope();
-        uLang::CScope* ParentScope = ParentLogicalScope;
+        CLogicalScope* ParentLogicalScope = GetRootScope();
+        CScope* ParentScope = ParentLogicalScope;
         for (CUTF8StringView Segment : PathAnalysis._Segments)
         {
             const CSymbol ModuleName = _Program->GetSymbols()->AddChecked(Segment); // Not safe
@@ -6268,7 +6268,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Using(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Using(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
     {
         if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCallAst))
         {
@@ -6278,7 +6278,7 @@ private:
         CExprMacroCall::CClause& Clause = MacroCallAst.Clauses()[0];
         if (Clause.Exprs().Num() != 1)
         {
-            AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_MalformedMacro, "`using` clause must contain a single path.");
+            AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_MalformedMacro, "`using` clause must contain a single path.");
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
 
@@ -6287,7 +6287,7 @@ private:
 
         if (!(bModuleOrSnippet || bControlScope))
         {
-            AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_InvalidContextForUsing);
+            AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_InvalidContextForUsing);
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
 
@@ -6298,30 +6298,30 @@ private:
         {
             // Specified `using` in a local scope - this generally occurs during the `Deferred_OpenFunctionBodyExpressions` phase
             SExprCtx ContextExprCtx = ExprCtx.With(InUsingContext).WithResultIsDotted();
-            TSPtr<uLang::CExpressionBase> AnalyzedContext = AnalyzeExpressionAst(UsingExpr->_Context, ContextExprCtx);
+            TSPtr<CExpressionBase> AnalyzedContext = AnalyzeExpressionAst(UsingExpr->_Context, ContextExprCtx);
 
             if (AnalyzedContext)
             {
                 UsingExpr->_Context = AnalyzedContext.AsRef();
             }
 
-            uLang::EAstNodeType UsingExprType = UsingExpr->_Context->GetNodeType();
+            EAstNodeType UsingExprType = UsingExpr->_Context->GetNodeType();
 
-            if (UsingExprType == uLang::EAstNodeType::Identifier_Data)
+            if (UsingExprType == EAstNodeType::Identifier_Data)
             {
                 const CTypeBase* UsingType = UsingExpr->_Context->GetResultType(*_Program);
 
                 // Ensure self type is not same type or subtype of the using context type.
                 // - an unrelated type is best - though a using context type which is a subtype is
                 // permissible but it will need to qualify use of any overlapping conflict.
-                // `uLang::CScope::AddUsingInstance()` uses a similar test mechanism.
+                // `CScope::AddUsingInstance()` uses a similar test mechanism.
                 // [Note that `IsSubtype()` also matches for same type.]
                 if (_Context._Self && UsingType && IsSubtype(_Context._Self, UsingType))
                 {
                     // The domain of the using type is entirely overlapped by the Self type and so cannot be differentiated
                     AppendGlitch(
                         MacroCallAst,
-                        uLang::EDiagnostic::ErrSemantic_ScopedUsingSelfSubtype,
+                        EDiagnostic::ErrSemantic_ScopedUsingSelfSubtype,
                         CUTF8String(
                             "The `Self` type is `%s` which is the same type or a subtype of this local `using{%s}` which has a context variable of type `%s`. "
                             "Members would not be able to be inferred since it will always be ambiguous which context to use. "
@@ -6344,7 +6344,7 @@ private:
                         // expression is here, then use the generated variable instead.
                         AppendGlitch(
                             MacroCallAst,
-                            uLang::EDiagnostic::ErrSemantic_ScopedUsingContextUnsupported,
+                            EDiagnostic::ErrSemantic_ScopedUsingContextUnsupported,
                             CUTF8String(
                                 "Only simple identifiers without additional context are currently supported by a local `using` macro - `%s.%s` has additional context. For now you can assign it to another variable and put that in a `using` instead.",
                                 UsingContext.Context()->GetErrorDesc().AsCString(),
@@ -6359,7 +6359,7 @@ private:
                             // Not added since same variable already added
                             AppendGlitch(
                                 MacroCallAst,
-                                uLang::EDiagnostic::ErrSemantic_ScopedUsingIdentAlreadyPresent,
+                                EDiagnostic::ErrSemantic_ScopedUsingIdentAlreadyPresent,
                                 CUTF8String(
                                     "The `%s` variable specified by the local `using` macro is already being inferred.",
                                     UsingContext.GetErrorDesc().AsCString()));
@@ -6369,7 +6369,7 @@ private:
                             // Not added since type/subtype already being inferred
                             AppendGlitch(
                                 MacroCallAst,
-                                uLang::EDiagnostic::ErrSemantic_ScopedUsingExistingSubtype,
+                                EDiagnostic::ErrSemantic_ScopedUsingExistingSubtype,
                                 CUTF8String(
                                     "There is a previous local `using{%s}` which has the context variable type `%s` which is the same type or a subtype of this `using{%s}` which has a context variable of type `%s`. "
                                     "Members would not be able to be inferred since it will always be ambiguous which context to use. "
@@ -6383,7 +6383,7 @@ private:
                     }
                 }
             }
-            else if (UsingExprType == uLang::EAstNodeType::Invoke_ReferenceToValue)
+            else if (UsingExprType == EAstNodeType::Invoke_ReferenceToValue)
             {
                 // If `var` variable then this could be a CExprReferenceToValue -> CExprPointerToReference -> CExperIdentifierData
 
@@ -6391,27 +6391,27 @@ private:
                 // This will usually be used with class instances as a context so var non-class instances might not really ever be used in local `using`...
                 AppendGlitch(
                     MacroCallAst,
-                    uLang::EDiagnostic::ErrSemantic_ScopedUsingContextUnsupported,
+                    EDiagnostic::ErrSemantic_ScopedUsingContextUnsupported,
                     "Local scope `using` only currently supports non `var` variable identifiers as the context.");
             }
-            else if (UsingExprType == uLang::EAstNodeType::Literal_Path)
+            else if (UsingExprType == EAstNodeType::Literal_Path)
             {
                 // Specifying a module path context for a limited local scope
 
                 // @Revisit - Don't support for now - could support this in the future - see Jira SOL-4877
                 AppendGlitch(
                     MacroCallAst,
-                    uLang::EDiagnostic::ErrSemantic_ScopedUsingContextUnsupported,
+                    EDiagnostic::ErrSemantic_ScopedUsingContextUnsupported,
                     "Local scope `using` only supports local variable identifiers as the context - module paths are only supported in module scope. Move this to a module scope.");
             }
-            else if ((UsingExprType == uLang::EAstNodeType::Identifier_Module) || (UsingExprType == uLang::EAstNodeType::Identifier_ModuleAlias))
+            else if ((UsingExprType == EAstNodeType::Identifier_Module) || (UsingExprType == EAstNodeType::Identifier_ModuleAlias))
             {
                 // Specifying a module identifier context for a limited local scope
 
                 // @Revisit - Don't support for now - could support this in the future - see Jira SOL-4877
                 AppendGlitch(
                     MacroCallAst,
-                    uLang::EDiagnostic::ErrSemantic_ScopedUsingContextUnsupported,
+                    EDiagnostic::ErrSemantic_ScopedUsingContextUnsupported,
                     "Local scope `using` only supports local variable identifiers as the context - module identifiers are only supported in module scope. Move this to a module scope.");
             }
             else
@@ -6419,7 +6419,7 @@ private:
                 // Error on any other context expression
                 AppendGlitch(
                     MacroCallAst,
-                    uLang::EDiagnostic::ErrSemantic_ScopedUsingContextUnsupported,
+                    EDiagnostic::ErrSemantic_ScopedUsingContextUnsupported,
                     "Local scope `using` only supports local variable identifiers as the context.");
             }
         }
@@ -6434,7 +6434,7 @@ private:
             {
                 const CModule* Module = nullptr;
                 // Is the argument a path literal?
-                if (UsingExpr->_Context->GetNodeType() == uLang::EAstNodeType::Literal_Path)
+                if (UsingExpr->_Context->GetNodeType() == EAstNodeType::Literal_Path)
                 {
                     // Yes, figure module from the path
                     CExprPath& Path = static_cast<CExprPath&>(*UsingExpr->_Context);
@@ -6453,7 +6453,7 @@ private:
 
                         if (ExactMatch || BeginsWith)
                         {
-                            AppendGlitch(VstNode, uLang::EDiagnostic::ErrSemantic_MalformedMacro, "`using` clause must not use paths in \"/localhost\"");
+                            AppendGlitch(VstNode, EDiagnostic::ErrSemantic_MalformedMacro, "`using` clause must not use paths in \"/localhost\"");
                         }
                     }
 
@@ -6466,7 +6466,7 @@ private:
                     // semantic analysis requirements can be relaxed for identifiers within those since type definitions
                     // would not have been analyzed yet in that case.
                     SExprCtx ContextExprCtx = ExprCtx.With(InUsingContext).WithResultIsDotted();
-                    TSPtr<uLang::CExpressionBase> AnalyzedContext = AnalyzeExpressionAst(UsingExpr->_Context, ContextExprCtx);
+                    TSPtr<CExpressionBase> AnalyzedContext = AnalyzeExpressionAst(UsingExpr->_Context, ContextExprCtx);
                     if (AnalyzedContext)
                     {
                         UsingExpr->_Context = AnalyzedContext.AsRef();
@@ -6478,12 +6478,12 @@ private:
                         Module = ResultType.AsNullable<CModule>();
                         if (!Module && !SemanticTypeUtils::IsUnknownType(&ResultType))
                         {
-                            AppendGlitch(VstNode, uLang::EDiagnostic::ErrSemantic_ExpectedModule);
+                            AppendGlitch(VstNode, EDiagnostic::ErrSemantic_ExpectedModule);
                         }
                     }
                     else
                     {
-                        AppendGlitch(VstNode, uLang::EDiagnostic::ErrSemantic_ExpectedModule);
+                        AppendGlitch(VstNode, EDiagnostic::ErrSemantic_ExpectedModule);
                     }
                 }
 
@@ -6495,10 +6495,10 @@ private:
                     EnqueueDeferredTask(Deferred_ValidateAttributes, [this, Module, VstNode, Scope = _Context._Scope]
                     {
                         // Build an array with the definition for each segment of the path from the root to this module.
-                        TArrayG<const uLang::CDefinition*, TInlineElementAllocator<10>> PathToModule;
-                        for (const uLang::CScope* TestScope = Module; TestScope; TestScope = TestScope->GetParentScope())
+                        TArrayG<const CDefinition*, TInlineElementAllocator<10>> PathToModule;
+                        for (const CScope* TestScope = Module; TestScope; TestScope = TestScope->GetParentScope())
                         {
-                            if (const uLang::CDefinition* Definition = TestScope->ScopeAsDefinition())
+                            if (const CDefinition* Definition = TestScope->ScopeAsDefinition())
                             {
                                 PathToModule.Add(Definition);
                             }
@@ -6521,7 +6521,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Profile(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Profile(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
     {
         // profile(args) {codeblock}
         if (!ValidateMacroForm<ESimpleMacroForm::m1m2>(MacroCallAst))
@@ -6553,10 +6553,10 @@ private:
         // We only allow profile statements inside code blocks. You can't
         // use them to initialize class members for example because the required 
         // management contexts won't exist when that's run.
-        if (!_Context._Scope->IsControlScope() || uLang::AnyOf(_Context._DataMembers, EnclosingScopeIsNotControl))
+        if (!_Context._Scope->IsControlScope() || AnyOf(_Context._DataMembers, EnclosingScopeIsNotControl))
         {
             AppendGlitch(MacroCallAst,
-                uLang::EDiagnostic::ErrSemantic_ProfileOnlyAllowedInFunctions,
+                EDiagnostic::ErrSemantic_ProfileOnlyAllowedInFunctions,
                 "`profile` blocks are only allowed inside of functions");
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
@@ -6570,7 +6570,7 @@ private:
                 ProfileBlockAst->_UserTag = Move(ArgumentsClause->Exprs()[0]);
 
                 // Analyze the user-tag expression.
-                if (TSPtr<uLang::CExpressionBase> NewTagAst = AnalyzeExpressionAst(ProfileBlockAst->_UserTag.AsRef(), ExprCtx.WithResultIsUsed(_Program->_stringAlias->GetType())))
+                if (TSPtr<CExpressionBase> NewTagAst = AnalyzeExpressionAst(ProfileBlockAst->_UserTag.AsRef(), ExprCtx.WithResultIsUsed(_Program->_stringAlias->GetType())))
                 {
                     ProfileBlockAst->_UserTag = Move(NewTagAst.AsRef());
                 }
@@ -6578,14 +6578,14 @@ private:
                 if (!SemanticTypeUtils::IsStringType(ProfileBlockAst->_UserTag->GetResultType(*_Program)->GetNormalType()))
                 {
                     AppendGlitch(MacroCallAst,
-                        uLang::EDiagnostic::ErrSemantic_MalformedParameter,
+                        EDiagnostic::ErrSemantic_MalformedParameter,
                         "`profile` argument must be a string expression");
                     return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
                 }
             }
             else
             {
-                AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_MalformedParameter, "`profile` argument must be a string expression");
+                AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_MalformedParameter, "`profile` argument must be a string expression");
                 return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
             }
         }
@@ -6594,7 +6594,7 @@ private:
         // Validate the CodeBlock
         if (CodeBlockClause->Exprs().Num() == 0)
         {
-            AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_MalformedMacro, "`profile` codeblock must not be empty");
+            AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_MalformedMacro, "`profile` codeblock must not be empty");
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
 
@@ -6612,20 +6612,20 @@ private:
         return Move(ProfileBlockAst);
     }
 
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Dictate(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Dictate(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
     {
         // rewrite `dictate { BODY }` to `if ((/Verse.org/Predicts:)IsServer[]) { BODY }`
 
         if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCallAst))
         {
             AppendGlitch(MacroCallAst,
-                         uLang::EDiagnostic::ErrSemantic_MalformedMacro,
+                         EDiagnostic::ErrSemantic_MalformedMacro,
                          "Malformed `dictate` macro invocation. Expected: `dictate { Code ... }`.");
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
 
         const Verse::Vst::Node* MacroVSTNode = MacroCallAst.GetMappedVstNode();
-        auto&& MapVSTNodeTo = [MacroVSTNode](TSPtr<uLang::CExpressionBase> Expr)
+        auto&& MapVSTNodeTo = [MacroVSTNode](TSPtr<CExpressionBase> Expr)
         {
             if (!MacroVSTNode)
             {
@@ -6643,7 +6643,7 @@ private:
         }
 
         TSRef<CExprIdentifierFunction> Callee = TSRef<CExprIdentifierFunction>::New(*IsRunningOnServerFunc, IsRunningOnServerFunc->_Signature.GetFunctionType());
-        TSRef<uLang::CExpressionBase> IsRunningOnServerCall = TSRef<CExprInvocation>::New(
+        TSRef<CExpressionBase> IsRunningOnServerCall = TSRef<CExprInvocation>::New(
             CExprInvocation::EBracketingStyle::SquareBrackets,
             Move(Callee),
             TSRef<CExprMakeTuple>::New()
@@ -6656,7 +6656,7 @@ private:
             SExprArgs{});
 
 
-        TSPtr<uLang::CExpressionBase> ThenClause;
+        TSPtr<CExpressionBase> ThenClause;
         {
             // `dictate` re-adds the <dictates> effect
             SAllowedEffects AllowedEffects = ExprCtx.AllowedEffects | EEffect::dictates;
@@ -6676,12 +6676,12 @@ private:
 
         TSRef<CExprCodeBlock> IfConditionBlock = MakeCodeBlock();
         IfConditionBlock->AppendSubExpr(IsRunningOnServerCall);
-        return TSRef<uLang::CExprIf>::New(Move(IfConditionBlock), Move(ThenClause))
-            .Map(&uLang::CExpressionBase::SetResultType, &_Program->_voidType);
+        return TSRef<CExprIf>::New(Move(IfConditionBlock), Move(ThenClause))
+            .Map(&CExpressionBase::SetResultType, &_Program->_voidType);
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Type(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Type(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
     {
         if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCallAst))
         {
@@ -6690,7 +6690,7 @@ private:
         CExprMacroCall::CClause& Clause = MacroCallAst.Clauses()[0];
         if (Clause.Exprs().Num() != 1)
         {
-            AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_MalformedMacro, "`type` clause must contain a single expression.");
+            AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_MalformedMacro, "`type` clause must contain a single expression.");
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
 
@@ -6699,11 +6699,11 @@ private:
         // Create a new CTypedefScope and use it as the current scope when analyzing the
         // abstract value expression.
         TSRef<CTypeScope> TypeScope = _Context._Scope->CreateNestedTypeScope();
-        TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, TypeScope.Get());
+        TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, TypeScope.Get());
 
         // Analyze the abstract value subexpression.
-        TSRef<uLang::CExpressionBase> AbstractValueAst = Clause.Exprs()[0];
-        if (TSPtr<uLang::CExpressionBase> NewAbstractValueAst = AnalyzeExpressionAst(AbstractValueAst, SExprCtx::Default().With(EffectSets::Computes).AllowReservedUnderscoreFunctionIdentifier()))
+        TSRef<CExpressionBase> AbstractValueAst = Clause.Exprs()[0];
+        if (TSPtr<CExpressionBase> NewAbstractValueAst = AnalyzeExpressionAst(AbstractValueAst, SExprCtx::Default().With(EffectSets::Computes).AllowReservedUnderscoreFunctionIdentifier()))
         {
             AbstractValueAst = Move(NewAbstractValueAst.AsRef());
         }
@@ -6713,7 +6713,7 @@ private:
         // accept subexpressions we can't precisely represent in the type system.
         const CTypeBase* NegativeType;
         const CTypeBase* PositiveType;
-        if (AbstractValueAst->GetNodeType() == uLang::EAstNodeType::Definition_Function)
+        if (AbstractValueAst->GetNodeType() == EAstNodeType::Definition_Function)
         {
             const CExprFunctionDefinition& FunctionDefinitionAst = *AbstractValueAst.As<CExprFunctionDefinition>();
             const CFunction& Function = *FunctionDefinitionAst._Function;
@@ -6725,7 +6725,7 @@ private:
             {
                 AppendGlitch(
                     FunctionDefinitionAst,
-                    uLang::EDiagnostic::ErrSemantic_Unsupported,
+                    EDiagnostic::ErrSemantic_Unsupported,
                     "`type` does not yet support function definitions with a body");
             }
             else
@@ -6734,7 +6734,7 @@ private:
                     "Expected CExprFunctionDefinition to have a ValueDomain because it doesn't have a Value");
             }
         }
-        else if (AbstractValueAst->GetNodeType() == uLang::EAstNodeType::Definition_Where)
+        else if (AbstractValueAst->GetNodeType() == EAstNodeType::Definition_Where)
         {
             PositiveType = AbstractValueAst->GetResultType(*_Program);
             const CNormalType& PositiveNormalType = PositiveType->GetNormalType();
@@ -6747,7 +6747,7 @@ private:
             {
                 AppendGlitch(
                     *AbstractValueAst,
-                    uLang::EDiagnostic::ErrSemantic_Unsupported,
+                    EDiagnostic::ErrSemantic_Unsupported,
                     "type does not yet support subexpressions other than function declarations and 'where' clauses.");
             }
             TSRef<CExprError> ErrorNode = TSRef<CExprError>::New();
@@ -6762,35 +6762,35 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CScopedAccessLevelDefinition> CreateNewScopedAttributeClass(TOptional<CSymbol> Name)
+    TSRef<CScopedAccessLevelDefinition> CreateNewScopedAttributeClass(TOptional<CSymbol> Name)
     {
-        TSRef<uLang::CScopedAccessLevelDefinition> NewAccessLevel = _Context._Scope->CreateScopedAccessLevelDefinition(Name);
+        TSRef<CScopedAccessLevelDefinition> NewAccessLevel = _Context._Scope->CreateScopedAccessLevelDefinition(Name);
         GetProgram()->AddStandardAccessLevelAttributes(&NewAccessLevel->GetAttributes());
         
         return NewAccessLevel;
     };
 
-    void ResolveScopedModulePaths(uLang::CScopedAccessLevelDefinition* AccessLevelDefinition, TArray<TSRef<uLang::CExpressionBase>>& ModuleRefExprs, const Vst::Node* VstNode, const SExprCtx& ExprCtx)
+    void ResolveScopedModulePaths(CScopedAccessLevelDefinition* AccessLevelDefinition, TArray<TSRef<CExpressionBase>>& ModuleRefExprs, const Vst::Node* VstNode, const SExprCtx& ExprCtx)
     {
         // We need to defer analyzing module refs to allow module import
         for (int32_t ModuleRefExprIdx = 0; ModuleRefExprIdx < ModuleRefExprs.Num(); ModuleRefExprIdx++)
         {
-            TSRef<uLang::CExpressionBase> ModuleRefExpr = ModuleRefExprs[ModuleRefExprIdx];
+            TSRef<CExpressionBase> ModuleRefExpr = ModuleRefExprs[ModuleRefExprIdx];
 
             const CModule* Module = nullptr;
 
-            if (ModuleRefExpr->GetNodeType() == uLang::EAstNodeType::Literal_Path)
+            if (ModuleRefExpr->GetNodeType() == EAstNodeType::Literal_Path)
             {
                 // Figure module from the path expression
                 CExprPath& PathExpr = static_cast<CExprPath&>(*ModuleRefExpr);
                 AnalyzePathLiteral(PathExpr, ExprCtx.WithResultIsImported(_Program->_pathType));
                 Module = ResolvePathToModule(PathExpr._Path, PathExpr);
             }
-            else if (ModuleRefExpr->GetNodeType() == uLang::EAstNodeType::Identifier_Unresolved)
+            else if (ModuleRefExpr->GetNodeType() == EAstNodeType::Identifier_Unresolved)
             {
                 // Probably just a module reference, so do a generic semantic analysis and see if what comes back is a module
                 SExprCtx ContextExprCtx = ExprCtx.With(InUsingContext).WithResultIsDotted();
-                TSPtr<uLang::CExpressionBase> AnalyzedPath = AnalyzeExpressionAst(ModuleRefExpr, ContextExprCtx);
+                TSPtr<CExpressionBase> AnalyzedPath = AnalyzeExpressionAst(ModuleRefExpr, ContextExprCtx);
 
                 if (AnalyzedPath.IsValid())
                 {
@@ -6804,7 +6804,7 @@ private:
                 if (!Module && !SemanticTypeUtils::IsUnknownType(&ResultType))
                 {
                     AppendGlitch(VstNode,
-                        uLang::EDiagnostic::ErrSemantic_ExpectedModule,
+                        EDiagnostic::ErrSemantic_ExpectedModule,
                         CUTF8String("Found %s in scoped-macro and expected a module reference", ModuleRefExpr->GetErrorDesc().AsCString()));
                 }
             }
@@ -6812,7 +6812,7 @@ private:
             {
                 // Whatever is here, it isn't a module path or resolvable to a module path
                 AppendGlitch(*ModuleRefExpr,
-                    uLang::EDiagnostic::ErrSemantic_ExpectedModule,
+                    EDiagnostic::ErrSemantic_ExpectedModule,
                     CUTF8String("Found %s in scoped-macro and expected a module reference", ModuleRefExpr->GetErrorDesc().AsCString()));
             }
 
@@ -6841,7 +6841,7 @@ private:
             {
                 bIsAccessSpecifierType = true;
             }
-            else if (Attribute._Expression->GetNodeType() == uLang::EAstNodeType::Identifier_Unresolved)
+            else if (Attribute._Expression->GetNodeType() == EAstNodeType::Identifier_Unresolved)
             {
                 // Unresolved expressions that aren't known access types might be scoped{} access definitions.
                 // This is different than the _scopedClass case above which is are unnamed inline scoped{} definitions.
@@ -6863,7 +6863,7 @@ private:
                 if (Definitions.Num() == 1)
                 {
                     const SResolvedDefinition &ResolvedDefinition = Definitions[0];
-                    if (uLang::CClassDefinition* ClassDefinition = ResolvedDefinition._Definition->AsNullable<uLang::CClassDefinition>())
+                    if (CClassDefinition* ClassDefinition = ResolvedDefinition._Definition->AsNullable<CClassDefinition>())
                     {
                         if (ClassDefinition->IsSubclassOf(*_Program->_scopedClass))
                         {
@@ -6884,14 +6884,14 @@ private:
         }
     }
 
-    TSRef<uLang::CExpressionBase> AnalyzeScopedAccessLevelDefinition(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
+    TSRef<CExpressionBase> AnalyzeScopedAccessLevelDefinition(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
     {
         CExprMacroCall::CClause& MacroClause = MacroCallAst.Clauses()[0];
-        TArray<TSRef<uLang::CExpressionBase>> ModuleRefExprs = Move(MacroClause.Exprs());
+        TArray<TSRef<CExpressionBase>> ModuleRefExprs = Move(MacroClause.Exprs());
 
         bool bScopeIsNamed = ExprArgs.MacroCallDefinitionContext != nullptr;
 
-        TSRef<uLang::CScopedAccessLevelDefinition> AccessLevelDefinition = CreateNewScopedAttributeClass(bScopeIsNamed ? ExprArgs.MacroCallDefinitionContext->_Name : TOptional<CSymbol>());
+        TSRef<CScopedAccessLevelDefinition> AccessLevelDefinition = CreateNewScopedAttributeClass(bScopeIsNamed ? ExprArgs.MacroCallDefinitionContext->_Name : TOptional<CSymbol>());
 
         if (bScopeIsNamed)
         {
@@ -6924,9 +6924,9 @@ private:
 
         EnqueueDeferredTask(Deferred_ModuleReferences, [this, AccessLevelDefinition, InModuleRefExprs = ModuleRefExprs, NewAccessLevel, VstNode = MacroCallAst.GetMappedVstNode(), ExprCtx]()
             {
-                TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, &AccessLevelDefinition->_EnclosingScope);
+                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &AccessLevelDefinition->_EnclosingScope);
 
-                TArray<TSRef<uLang::CExpressionBase>> ModuleRefExprs = InModuleRefExprs;
+                TArray<TSRef<CExpressionBase>> ModuleRefExprs = InModuleRefExprs;
                 ResolveScopedModulePaths(AccessLevelDefinition, ModuleRefExprs, VstNode, ExprCtx);
 
                 NewAccessLevel->_ScopeReferenceExprs = ModuleRefExprs;
@@ -6935,7 +6935,7 @@ private:
         return NewAccessLevel;
     }
 
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Scoped(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Scoped(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
     {
         if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCallAst))
         {
@@ -6944,7 +6944,7 @@ private:
 
         if (MacroCallAst.Clauses()[0].Exprs().IsEmpty())
         {
-            AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_MalformedMacro, "`scoped` clause must contain 1 or more module references.");
+            AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_MalformedMacro, "`scoped` clause must contain 1 or more module references.");
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
 
@@ -6952,7 +6952,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TArray<CInterface*> GetAllInheritedInterfaces(const uLang::CClass* Class, TArray<CInterface*>& OutRedundantInterfaces)
+    TArray<CInterface*> GetAllInheritedInterfaces(const CClass* Class, TArray<CInterface*>& OutRedundantInterfaces)
     {
         TArray<CInterface*> InheritedInterfaces;
 
@@ -6960,7 +6960,7 @@ private:
         VisitAllInheritedInterfaces(true, Class->_SuperInterfaces, InheritedInterfaces, OutRedundantInterfaces);
 
         // Follow the class inheritence
-        for (const uLang::CClass* SuperClass = Class->_Superclass; SuperClass; SuperClass = SuperClass->_Superclass)
+        for (const CClass* SuperClass = Class->_Superclass; SuperClass; SuperClass = SuperClass->_Superclass)
         {
             VisitAllInheritedInterfaces(false, SuperClass->_SuperInterfaces, InheritedInterfaces, OutRedundantInterfaces);
         }
@@ -7025,7 +7025,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Interface(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Interface(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
     {
         if (!ValidateMacroForm<ESimpleMacroForm::m1m2>(MacroCallAst))
         {
@@ -7036,14 +7036,14 @@ private:
             // Require that the MacroCall occurs directly as the Value subexpression of a Definition node.
             if (!ExprArgs.MacroCallDefinitionContext)
             {
-                AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_NominalTypeInAnonymousContext);
+                AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_NominalTypeInAnonymousContext);
                 return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
             }
 
             // For now, only allow interface definitions at module scope.
             if (_Context._Self || (_Context._Function && !_Context._Function->GetParentScope()->IsModuleOrSnippet()))
             {
-                AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_Unimplemented, "Interface definitions are not yet implemented outside of a module scope.");
+                AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_Unimplemented, "Interface definitions are not yet implemented outside of a module scope.");
                 return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
             }
 
@@ -7056,7 +7056,7 @@ private:
             // Create the interface type.
             CInterface* Interface = &_Context._Scope->CreateInterface(InterfaceName);
 
-            TGuardValue<TArray<const uLang::CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
+            TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
             _Context._EnclosingDefinitions.Add(Interface);
 
             TArray<SAttribute> AllNameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
@@ -7069,7 +7069,7 @@ private:
             // Create the interface definition AST node.
             TSRef<CExprInterfaceDefinition> DefinitionAst = TSRef<CExprInterfaceDefinition>::New(
                 *Interface,
-                SuperInterfacesClause ? Move(SuperInterfacesClause->Exprs()) : TArray<TSRef<uLang::CExpressionBase>>{},
+                SuperInterfacesClause ? Move(SuperInterfacesClause->Exprs()) : TArray<TSRef<CExpressionBase>>{},
                 Move(MembersClause.Exprs()));
 
             // Analyze the interface definition.
@@ -7106,7 +7106,7 @@ private:
             EnqueueDeferredTask(Deferred_AccessSpecifiers,
                 [this, Interface, bIsParametric]()
                 {
-                    TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, Interface->GetParentScope());
+                    TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Interface->GetParentScope());
                     if (bIsParametric)
                     {
                         // Set parametric interfaces as public, which will be combined with the access level of the outer function.
@@ -7130,7 +7130,7 @@ private:
                 [this, Interface]()
                 {
                     // TODO: We can probably calculate this access early
-                    TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, Interface->GetParentScope());
+                    TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Interface->GetParentScope());
                     Interface->_ConstructorAccessLevel = GetAccessLevelFromAttributes(*Interface->GetAstNode()->GetMappedVstNode(), Interface->_EffectAttributable);
                     ULANG_ASSERTF((Interface->DerivedConstructorAccessLevel()._Kind != Cases<SAccessLevel::EKind::Private, SAccessLevel::EKind::Protected>), "GetAccessLevelFromAttributes should have already handled this glitch.");
                 });
@@ -7142,7 +7142,7 @@ private:
     //-------------------------------------------------------------------------------------------------
     void AnalyzeInterface(CInterface* Interface, const TSRef<CExprInterfaceDefinition>& DefinitionAst, const Vst::Node* MacroCallVst, const SExprCtx& ExprCtx)
     {
-        if (_Context._Scope->GetKind() == uLang::CScope::EKind::Function)
+        if (_Context._Scope->GetKind() == CScope::EKind::Function)
         {
             CFunction* Function = static_cast<CFunction*>(_Context._Scope);
             Function->_bIsParametricTypeScope = true;
@@ -7166,18 +7166,18 @@ private:
 
         EnqueueDeferredTask(Deferred_Type, [this, DefinitionAst, Interface, ExprCtx]()
         {
-            TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, Interface);
+            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Interface);
 
             // Process the super interfaces.
             for (int32_t SuperInterfaceIndex = 0; SuperInterfaceIndex < DefinitionAst->SuperInterfaces().Num(); ++SuperInterfaceIndex)
             {
-                TSRef<uLang::CExpressionBase> SuperInterfaceAst = DefinitionAst->SuperInterfaces()[SuperInterfaceIndex];
+                TSRef<CExpressionBase> SuperInterfaceAst = DefinitionAst->SuperInterfaces()[SuperInterfaceIndex];
 
                 // Analyze the super interface expression.
-                if (TSPtr<uLang::CExpressionBase> NewSuperInterfaceAst = AnalyzeExpressionAst(SuperInterfaceAst, ExprCtx.WithResultIsUsedAsType()))
+                if (TSPtr<CExpressionBase> NewSuperInterfaceAst = AnalyzeExpressionAst(SuperInterfaceAst, ExprCtx.WithResultIsUsedAsType()))
                 {
                     SuperInterfaceAst = Move(NewSuperInterfaceAst.AsRef());
-                    DefinitionAst->SetSuperInterface(TSRef<uLang::CExpressionBase>(SuperInterfaceAst), SuperInterfaceIndex);
+                    DefinitionAst->SetSuperInterface(TSRef<CExpressionBase>(SuperInterfaceAst), SuperInterfaceIndex);
                 }
 
                 // Interpret each super interface expression as a type.
@@ -7193,7 +7193,7 @@ private:
                     }
                     else
                     {
-                        AppendGlitch(*SuperInterfaceAst, uLang::EDiagnostic::ErrSemantic_ExpectedInterface);
+                        AppendGlitch(*SuperInterfaceAst, EDiagnostic::ErrSemantic_ExpectedInterface);
                     }
                 }
             }
@@ -7211,7 +7211,7 @@ private:
                 Interface->_NegativeInterface->_SuperInterfaces = { };
                 AppendGlitch(
                     MacroCallVst,
-                    uLang::EDiagnostic::ErrSemantic_InterfaceOrClassInheritsFromItself,
+                    EDiagnostic::ErrSemantic_InterfaceOrClassInheritsFromItself,
                     CUTF8String("Interface `%s` inherits from itself.", Interface->AsNameCString()));
             }
             else
@@ -7220,7 +7220,7 @@ private:
                 {
                     AppendGlitch(
                         MacroCallVst,
-                        uLang::EDiagnostic::ErrSemantic_RedundantInterfaceInheritance,
+                        EDiagnostic::ErrSemantic_RedundantInterfaceInheritance,
                         CUTF8String("Interface `%s` redundantly inherits from interface `%s` (or '%s' is part of a cycle).", Interface->AsNameCString(), RedundantInterface->AsNameCString(), RedundantInterface->AsNameCString()));
                 }
             }
@@ -7245,17 +7245,17 @@ private:
                 {
                     AppendGlitch(
                         *DataMember->GetAstNode(),
-                        uLang::EDiagnostic::ErrSemantic_IncorrectOverride,
+                        EDiagnostic::ErrSemantic_IncorrectOverride,
                         CUTF8String(
                             "Instance data member cannot use <override>: `%s`",
                             GetQualifiedNameString(*DataMember).AsCString()));
                 }
                 // Verify that there is no overridden definition
-                if (const uLang::CDefinition* OverriddenMember = DataMember->GetOverriddenDefinition())
+                if (const CDefinition* OverriddenMember = DataMember->GetOverriddenDefinition())
                 {
                     AppendGlitch(
                         *DataMember->GetAstNode(),
-                        uLang::EDiagnostic::ErrSemantic_AmbiguousDefinition,
+                        EDiagnostic::ErrSemantic_AmbiguousDefinition,
                         CUTF8String(
                             "Interface data member `%s` is already defined in `%s`, and <override> of data members is not allowed in interfaces",
                             GetQualifiedNameString(*DataMember).AsCString(),
@@ -7272,12 +7272,12 @@ private:
     // that we create the class or function's type. However, that runs during the types phase, which is before
     // the attributes phase.
     // If the same effect is decoded more than once, then bReportDuplicate should only be true for one calls to reduce redundant error messages.
-    CExprIdentifierBase* GetBuiltInAttributeHack(const CAttributable& Attributable, const uLang::CClass* AttributeClass, bool bReportDuplicates)
+    CExprIdentifierBase* GetBuiltInAttributeHack(const CAttributable& Attributable, const CClass* AttributeClass, bool bReportDuplicates)
     {
         return GetBuiltInAttributeHack(Attributable._Attributes, AttributeClass, bReportDuplicates);
     }
 
-    CExprIdentifierBase* GetBuiltInAttributeHack(const TArray<SAttribute>& Attributes, const uLang::CClass* AttributeClass, bool bReportDuplicates)
+    CExprIdentifierBase* GetBuiltInAttributeHack(const TArray<SAttribute>& Attributes, const CClass* AttributeClass, bool bReportDuplicates)
     {
         auto First = Attributes.GetData();
         auto Last = Attributes.GetData() + Attributes.Num();
@@ -7294,7 +7294,7 @@ private:
             {
                 AppendGlitch(
                     *I->_Expression,
-                    uLang::EDiagnostic::ErrSemantic_InvalidEffectDeclaration,
+                    EDiagnostic::ErrSemantic_InvalidEffectDeclaration,
                     CUTF8String("Redundant effect attribute <%s>", AttributeClass->Definition()->AsNameCString()));
             }
         }
@@ -7304,21 +7304,21 @@ private:
     struct SAttributeIdentiferSearchResult
     {
         CExprIdentifierBase* _Identifier;
-        const uLang::CClass* _Class;
+        const CClass* _Class;
     };
 
-    TArray<SAttributeIdentiferSearchResult> FindAllAttributeIdentifiersHack(const CAttributable& Attributable, const TArray<const uLang::CClass*>& AttributeClasses, bool bReportDuplicates)
+    TArray<SAttributeIdentiferSearchResult> FindAllAttributeIdentifiersHack(const CAttributable& Attributable, const TArray<const CClass*>& AttributeClasses, bool bReportDuplicates)
     {
         return FindAllAttributeIdentifiersHack(Attributable._Attributes, AttributeClasses, bReportDuplicates);
     }
 
-    TArray<SAttributeIdentiferSearchResult> FindAllAttributeIdentifiersHack(const TArray<SAttribute>& Attributes, const TArray<const uLang::CClass*>& AttributeClasses, bool bReportDuplicates)
+    TArray<SAttributeIdentiferSearchResult> FindAllAttributeIdentifiersHack(const TArray<SAttribute>& Attributes, const TArray<const CClass*>& AttributeClasses, bool bReportDuplicates)
     {
         TArray<SAttributeIdentiferSearchResult> Result;
 
         for (const SAttribute& Attribute : Attributes)
         {
-            for (const uLang::CClass* AttributeClass : AttributeClasses)
+            for (const CClass* AttributeClass : AttributeClasses)
             {
                 if (IsAttributeHack(Attribute, AttributeClass, *_Program))
                 {
@@ -7339,7 +7339,7 @@ private:
                     {
                         AppendGlitch(
                             *Result[i]._Identifier,
-                            uLang::EDiagnostic::ErrSemantic_InvalidEffectDeclaration,
+                            EDiagnostic::ErrSemantic_InvalidEffectDeclaration,
                             CUTF8String("Redundant effect attribute <%s>", Result[i]._Class->Definition()->AsNameCString()));
                     }
                 }
@@ -7349,12 +7349,12 @@ private:
         return Result;
     }
 
-    SEffectSet GetEffectsFromAttributes(const uLang::CExpressionBase& AttributedNode, SEffectSet DefaultEffects)
+    SEffectSet GetEffectsFromAttributes(const CExpressionBase& AttributedNode, SEffectSet DefaultEffects)
     {
         const TArray<SAttributeIdentiferSearchResult> AttributesFound =
             FindAllAttributeIdentifiersHack(AttributedNode._Attributes, _Program->GetAllEffectClasses(), true);
 
-        TArray<const uLang::CClass*> EffectClassesFound;
+        TArray<const CClass*> EffectClassesFound;
         for (const auto& AttributePair : AttributesFound)
         {
             EffectClassesFound.Add(AttributePair._Class);
@@ -7374,7 +7374,7 @@ private:
         if (Error.InvalidPairs.IsEmpty())
         {
             AppendGlitch(AttributedNode,
-                         uLang::EDiagnostic::ErrSemantic_Internal,
+                         EDiagnostic::ErrSemantic_Internal,
                          CUTF8String("Encountered unknown error converting effect classes to effect set."));
         }
         else
@@ -7382,7 +7382,7 @@ private:
             // only surface the first glitch (ie. don't over-report)
             AppendGlitch(
                 AttributedNode,
-                uLang::EDiagnostic::ErrSemantic_InvalidEffectDeclaration,
+                EDiagnostic::ErrSemantic_InvalidEffectDeclaration,
                 CUTF8String("Effect attribute <%s> cannot be combined with <%s>",
                             Error.InvalidPairs[0].First->AsCode().AsCString(),
                             Error.InvalidPairs[0].Second->AsCode().AsCString()));
@@ -7391,7 +7391,7 @@ private:
         return Error.ResultSet;
     }
 
-    void RequireEffects(uLang::CAstNode& Node, SEffectSet RequiredEffects, const SEffectSet AllowedEffects, const char* RequiredEffectSourceString, const char* AllowedEffectSourceString = "its context", EDiagnostic Diagnostic = uLang::EDiagnostic::ErrSemantic_EffectNotAllowed)
+    void RequireEffects(CAstNode& Node, SEffectSet RequiredEffects, const SEffectSet AllowedEffects, const char* RequiredEffectSourceString, const char* AllowedEffectSourceString = "its context", EDiagnostic Diagnostic = EDiagnostic::ErrSemantic_EffectNotAllowed)
     {
         if (!VerseFN::UploadedAtFNVersion::EnforceEffects(_Context._Package->_UploadedAtFNVersion))
         {
@@ -7400,7 +7400,7 @@ private:
 
         TArray<const char*> MissingEffectNames;
 
-        if (uLang::CExpressionBase* Expression = Node.AsExpression())
+        if (CExpressionBase* Expression = Node.AsExpression())
         {
             Expression->Effects |= RequiredEffects;
         }
@@ -7467,14 +7467,14 @@ private:
     }
 
     enum class EClassOrInterface {Class, Interface};
-    SEffectSet GetAndValidateClassOrInterfaceEffectsFromAttributes(uLang::CExpressionBase& AttributedNode, EClassOrInterface ClassOrInterface)
+    SEffectSet GetAndValidateClassOrInterfaceEffectsFromAttributes(CExpressionBase& AttributedNode, EClassOrInterface ClassOrInterface)
     {
         SEffectSet Effects = GetEffectsFromAttributes(AttributedNode, EffectSets::ClassAndInterfaceDefault);
 
         // Don't allow any interface or class to have the converges effect.
         if (!Effects[EEffect::diverges])
         {
-            AppendGlitch(AttributedNode, uLang::EDiagnostic::ErrSemantic_InvalidEffectDeclaration, "The 'converges' effect is only allowed on native definitions.");
+            AppendGlitch(AttributedNode, EDiagnostic::ErrSemantic_InvalidEffectDeclaration, "The 'converges' effect is only allowed on native definitions.");
         }
 
         // Don't allow any interface or class to have more effects than transacts.
@@ -7583,7 +7583,7 @@ private:
         if (ParamAnalysis.AnalysisResult != EDefinitionElementAnalysisResult::Definition)
         {
             // Assignment or malformed definition
-            AppendGlitch(ParamAst, uLang::EDiagnostic::ErrSemantic_MalformedParameter, "Parameter is malformed - expected `ParamName:type`.");
+            AppendGlitch(ParamAst, EDiagnostic::ErrSemantic_MalformedParameter, "Parameter is malformed - expected `ParamName:type`.");
             if (!Function)
             {
                 return nullptr;
@@ -7595,13 +7595,13 @@ private:
         }
 
         const CExprIdentifierUnresolved* IdentifierAst = ParamAnalysis.IdentifierAst;
-        uLang::CExpressionBase* Value = ParamAst.Value();
+        CExpressionBase* Value = ParamAst.Value();
 
         if (Value)
         {
             AppendGlitch(
                 *Value,
-                uLang::EDiagnostic::ErrSemantic_DefaultMustBeNamed,
+                EDiagnostic::ErrSemantic_DefaultMustBeNamed,
                 CUTF8String(
                     "Implicit parameter`%s` may not have a default value - not supported.",
                     IdentifierAst->GetErrorDesc().AsCString()));
@@ -7611,7 +7611,7 @@ private:
         {
             AppendGlitch(
                 *ParamAnalysis.VarAst,
-                uLang::EDiagnostic::ErrSemantic_Unsupported,
+                EDiagnostic::ErrSemantic_Unsupported,
                 "Mutable implicit parameters are unsupported.");
         }
 
@@ -7619,7 +7619,7 @@ private:
         {
             AppendGlitch(
                 ParamAst,
-                uLang::EDiagnostic::ErrSemantic_Unsupported,
+                EDiagnostic::ErrSemantic_Unsupported,
                 "Live implicit parameters are unsupported.");
         }
 
@@ -7627,7 +7627,7 @@ private:
         {
             AppendGlitch(
                 *ParamAnalysis.InvocationAst,
-                uLang::EDiagnostic::ErrSemantic_Unsupported,
+                EDiagnostic::ErrSemantic_Unsupported,
                 "Function implicit parameters are unsupported.");
         }
 
@@ -7649,10 +7649,10 @@ private:
         const TArray<SAttribute>& DefAttributes = ParamAst._Attributes;
         if (NameAttributes.Num() || DefAttributes.Num())
         {
-            const uLang::CExpressionBase* AttributeExpr = DefAttributes.Num() ? DefAttributes[0]._Expression : NameAttributes[0]._Expression;
+            const CExpressionBase* AttributeExpr = DefAttributes.Num() ? DefAttributes[0]._Expression : NameAttributes[0]._Expression;
             AppendGlitch(
                 *AttributeExpr,
-                uLang::EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                EDiagnostic::ErrSemantic_InvalidAttributeScope,
                 "Attributes are not allowed on parameters.");
         }
 
@@ -7669,10 +7669,10 @@ private:
 
     void AddImplicitParamTypeVariableFromExpression(
         CFunction* Function,
-        uLang::CExpressionBase& ParamAst,
+        CExpressionBase& ParamAst,
         TArray<SImplicitParam>& ImplicitParams)
     {
-        if (ParamAst.GetNodeType() == uLang::EAstNodeType::Definition)
+        if (ParamAst.GetNodeType() == EAstNodeType::Definition)
         {
             AddImplicitParamTypeVariable(
                 Function,
@@ -7683,7 +7683,7 @@ private:
         {
             AppendGlitch(
                 ParamAst.GetMappedVstNode(),
-                uLang::EDiagnostic::ErrSemantic_MalformedImplicitParameter,
+                EDiagnostic::ErrSemantic_MalformedImplicitParameter,
                 CUTF8String("Implicit parameter is malformed."));
         }
     }
@@ -7693,7 +7693,7 @@ private:
         const CExprMakeTuple& ParamAst,
         const SExprCtx& ExprCtx)
     {
-        for (const TSRef<uLang::CExpressionBase>& SubExpr : ParamAst.GetSubExprs())
+        for (const TSRef<CExpressionBase>& SubExpr : ParamAst.GetSubExprs())
         {
             AddParamDefinitionsFromExpression(ParamsInfo, *SubExpr, ExprCtx);
         }
@@ -7708,7 +7708,7 @@ private:
 
         if (ParamsInfo._Function)
         {
-            for (const TSPtr<uLang::CExpressionBase>& ImplicitParam : ParamAst.Rhs())
+            for (const TSPtr<CExpressionBase>& ImplicitParam : ParamAst.Rhs())
             {
                 AddImplicitParamTypeVariableFromExpression(
                     ParamsInfo._Function,
@@ -7720,7 +7720,7 @@ private:
         {
             AppendGlitch(
                 ParamAst,
-                uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                EDiagnostic::ErrSemantic_Unimplemented,
                 "Higher-rank types aren't yet implemented");
         }
     }
@@ -7740,7 +7740,7 @@ private:
             {
                 AppendGlitch(
                     ParamAst,
-                    uLang::EDiagnostic::ErrSemantic_NamedMustFollowNamed,
+                    EDiagnostic::ErrSemantic_NamedMustFollowNamed,
                     CUTF8String(
                         "Parameter #%d must be named. Once an earlier parameter is named (prefixed with `?`) any parameters that follow must also be named.",
                         ParamsInfo._ExplicitIndex));
@@ -7765,7 +7765,7 @@ private:
             // Assignment or malformed definition
             AppendGlitch(
                 ParamAst,
-                uLang::EDiagnostic::ErrSemantic_MalformedParameter,
+                EDiagnostic::ErrSemantic_MalformedParameter,
                 CUTF8String("Parameter #%d is malformed - expected `[?]ParamName:type[= DefaultExpr]`.", ParamsInfo._ExplicitIndex));
 
             if (!ParamsInfo._Function)
@@ -7796,7 +7796,7 @@ private:
             {
                 AppendGlitch(
                     ParamAst,
-                    uLang::EDiagnostic::ErrSemantic_NamedMustFollowNamed,
+                    EDiagnostic::ErrSemantic_NamedMustFollowNamed,
                     CUTF8String(
                         "Parameter #%d must be named `?%s`. Once an earlier parameter is named (prefixed with `?`) any parameters that follow must also be named.",
                         ParamsInfo._ExplicitIndex,
@@ -7807,13 +7807,13 @@ private:
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
         // Check for default value
-        uLang::CExpressionBase* Value = ParamAst.Value();
+        CExpressionBase* Value = ParamAst.Value();
 
         if (Value && !ParamAst.IsNamed())
         {
             AppendGlitch(
                 ParamAst,
-                uLang::EDiagnostic::ErrSemantic_DefaultMustBeNamed,
+                EDiagnostic::ErrSemantic_DefaultMustBeNamed,
                 CUTF8String(
                     "Parameter #%d should be `?%s` with a prefixed question mark indicating it matches with a named argument when specifying a value other than the default.",
                     ParamsInfo._ExplicitIndex,
@@ -7828,7 +7828,7 @@ private:
         {
             AppendGlitch(
                 *ParamAnalysis.VarAst,
-                uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                EDiagnostic::ErrSemantic_Unimplemented,
                 CUTF8String(
                     "Parameter #%d %s - mutable parameters are not yet implemented.",
                     ParamsInfo._ExplicitIndex,
@@ -7862,7 +7862,7 @@ private:
         EnqueueDeferredTask(Deferred_Type,
             [this, ParamDefinition, &ParamAst, ParamAnalysis, ExprCtx]()
             {
-                TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, &ParamDefinition->_EnclosingScope);
+                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &ParamDefinition->_EnclosingScope);
                 AnalyzeDefinitionQualifier(ParamAnalysis.IdentifierAst->Qualifier(), *ParamDefinition, ParamAst, ExprCtx);
             });
 
@@ -7873,10 +7873,10 @@ private:
         const TArray<SAttribute>& DefAttributes = ParamAst._Attributes;
         if (NameAttributes.Num() || DefAttributes.Num())
         {
-            const uLang::CExpressionBase* AttributeExpr = DefAttributes.Num() ? DefAttributes[0]._Expression : NameAttributes[0]._Expression;
+            const CExpressionBase* AttributeExpr = DefAttributes.Num() ? DefAttributes[0]._Expression : NameAttributes[0]._Expression;
             AppendGlitch(
                 *AttributeExpr,
-                uLang::EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                EDiagnostic::ErrSemantic_InvalidAttributeScope,
                 "Attributes are not allowed on parameters.");
         }
 
@@ -7885,18 +7885,18 @@ private:
 
     void AddParamDefinitionsFromExpression(
         SParamsInfo& ParamsInfo,
-        uLang::CExpressionBase& ParamAst,
+        CExpressionBase& ParamAst,
         const SExprCtx& ExprCtx)
     {
-        if (ParamAst.GetNodeType() == uLang::EAstNodeType::Invoke_MakeTuple)
+        if (ParamAst.GetNodeType() == EAstNodeType::Invoke_MakeTuple)
         {
             AddParamDefinitions(ParamsInfo, static_cast<const CExprMakeTuple&>(ParamAst), ExprCtx);
         }
-        else if (ParamAst.GetNodeType() == uLang::EAstNodeType::Definition_Where)
+        else if (ParamAst.GetNodeType() == EAstNodeType::Definition_Where)
         {
             AddParamDefinitions(ParamsInfo, static_cast<CExprWhere&>(ParamAst), ExprCtx);
         }
-        else if (ParamAst.GetNodeType() == uLang::EAstNodeType::Definition)
+        else if (ParamAst.GetNodeType() == EAstNodeType::Definition)
         {
             ParamsInfo._ExplicitParams.Add(CreateExplicitParamDataDefinition(ParamsInfo, static_cast<CExprDefinition&>(ParamAst), ExprCtx));
         }
@@ -7904,7 +7904,7 @@ private:
         {
             AppendGlitch(
                 FindMappedVstNode(ParamAst),
-                uLang::EDiagnostic::ErrSemantic_MalformedParameter,
+                EDiagnostic::ErrSemantic_MalformedParameter,
                 CUTF8String("Parameter is malformed."));
         }
     }
@@ -7918,7 +7918,7 @@ private:
         const CTypeBase* PositiveParamType;
         if (ParamAst.ValueDomain())
         {
-            if (TSPtr<uLang::CExpressionBase> NewTypeAst = AnalyzeExpressionAst(
+            if (TSPtr<CExpressionBase> NewTypeAst = AnalyzeExpressionAst(
                 ParamAst.ValueDomain().AsRef(),
                 SExprCtx::Default().WithResultIsUsedAsType()))
             {
@@ -7932,7 +7932,7 @@ private:
             {
                 AppendGlitch(
                     ParamAst,
-                    uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                    EDiagnostic::ErrSemantic_Unimplemented,
                     "Implicit parameters of non-`type` and non-`subtype` type aren't yet implemented.");
                 NegativeParamType = _Program->GetDefaultUnknownType();
                 PositiveParamType = _Program->GetDefaultUnknownType();
@@ -7942,7 +7942,7 @@ private:
         {
             AppendGlitch(
                 ParamAst,
-                uLang::EDiagnostic::ErrSemantic_MalformedImplicitParameter,
+                EDiagnostic::ErrSemantic_MalformedImplicitParameter,
                 CUTF8String("Implicit parameter missing type."));
             NegativeParamType = _Program->GetDefaultUnknownType();
             PositiveParamType = _Program->GetDefaultUnknownType();
@@ -7958,7 +7958,7 @@ private:
             {
                 AppendGlitch(
                     ParamAst,
-                    uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                    EDiagnostic::ErrSemantic_IncompatibleArgument,
                     CUTF8String(
                         "Implicit type parameter use requires type %s, but is known to only be %s.",
                         TypeVariable->GetPositiveType()->AsCode().AsCString(),
@@ -7968,7 +7968,7 @@ private:
             {
                 AppendGlitch(
                     ParamAst,
-                    uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                    EDiagnostic::ErrSemantic_IncompatibleArgument,
                     CUTF8String(
                         "Implicit type parameter use requires type %s, but is known to only be %s.",
                         TypeVariable->GetNegativeType()->AsCode().AsCString(),
@@ -7979,11 +7979,11 @@ private:
     }
 
     void AnalyzeImplicitParamExpression(
-        uLang::CExpressionBase& ParamAst,
+        CExpressionBase& ParamAst,
         const TArray<SImplicitParam>& Params,
         int32_t& ParamOffset)
     {
-        if (ParamAst.GetNodeType() == uLang::EAstNodeType::Definition)
+        if (ParamAst.GetNodeType() == EAstNodeType::Definition)
         {
             AnalyzeImplicitParam(
                 static_cast<CExprDefinition&>(ParamAst),
@@ -8002,7 +8002,7 @@ private:
         CExprMakeTuple& ParamAst,
         SParamsInfo& ParamsInfo)
     {
-        const TArray<TSRef<uLang::CExpressionBase>>& SubExprs = ParamAst.GetSubExprs();
+        const TArray<TSRef<CExpressionBase>>& SubExprs = ParamAst.GetSubExprs();
         int32_t NumSubExprs = SubExprs.Num();
         CTupleType::ElementArray NegativeElementTypes;
         NegativeElementTypes.Reserve(NumSubExprs);
@@ -8011,7 +8011,7 @@ private:
         int32_t FirstNamedIndex = NumSubExprs;
         for (int32_t SubExprIndex = 0; SubExprIndex < SubExprs.Num(); ++SubExprIndex)
         {
-            TSRef<uLang::CExpressionBase> SubExpr = SubExprs[SubExprIndex];
+            TSRef<CExpressionBase> SubExpr = SubExprs[SubExprIndex];
             SParamType ElementType = AnalyzeParamExpression(SubExpr, ParamsInfo);
             NegativeElementTypes.Add(ElementType._NegativeType);
             PositiveElementTypes.Add(ElementType._PositiveType);
@@ -8039,7 +8039,7 @@ private:
         SParamType ParamType = AnalyzeParamExpression(ParamAst.Lhs().AsRef(), ParamsInfo);
         if (ParamsInfo._Function)
         {
-            for (const TSPtr<uLang::CExpressionBase>& ImplicitParam : ParamAst.Rhs())
+            for (const TSPtr<CExpressionBase>& ImplicitParam : ParamAst.Rhs())
             {
                 AnalyzeImplicitParamExpression(
                     *ImplicitParam,
@@ -8060,7 +8060,7 @@ private:
         const CTypeBase* PositiveParamType;
         if (ParamAst->ValueDomain())
         {
-            if (TSPtr<uLang::CExpressionBase> NewTypeAst = AnalyzeExpressionAst(
+            if (TSPtr<CExpressionBase> NewTypeAst = AnalyzeExpressionAst(
                 ParamAst->ValueDomain().AsRef(),
                 SExprCtx::Default().WithResultIsUsedAsType()))
             {
@@ -8074,7 +8074,7 @@ private:
         {
             AppendGlitch(
                 *ParamAst,
-                uLang::EDiagnostic::ErrSemantic_MalformedParameter,
+                EDiagnostic::ErrSemantic_MalformedParameter,
                 CUTF8String("Parameter missing type."));
             const CUnknownType* UnknownType = _Program->GetDefaultUnknownType();
             NegativeParamType = UnknownType;
@@ -8185,7 +8185,7 @@ private:
             {
                 AppendGlitch(
                     *ParamAst->ValueDomain(),
-                    uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                    EDiagnostic::ErrSemantic_Unimplemented,
                     "Parameters of a function without a specified return type must be of type `type`.");
             }
 
@@ -8215,16 +8215,16 @@ private:
                 }
 
                 SExprCtx Ctx = SExprCtx::Default().With(FunctionEffects).WithResultIsUsed(NegativeParamType);
-                if (TSPtr<uLang::CExpressionBase> NewValueAst = AnalyzeExpressionAst(ParamAst->Value().AsRef(), Ctx))
+                if (TSPtr<CExpressionBase> NewValueAst = AnalyzeExpressionAst(ParamAst->Value().AsRef(), Ctx))
                 {
                     ParamAst->SetValue(Move(NewValueAst.AsRef()));
                 }
 
-                if (TSPtr<uLang::CExpressionBase> NewValue = ApplyTypeToExpression(
+                if (TSPtr<CExpressionBase> NewValue = ApplyTypeToExpression(
                     *NegativeParamType,
                     PositiveParamType,
                     ParamAst->Value().AsRef(),
-                    uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                    EDiagnostic::ErrSemantic_IncompatibleArgument,
                     "This parameter expects to have a default of", "this default value"))
                 {
                     ParamAst->SetValue(Move(NewValue.AsRef()));
@@ -8243,18 +8243,18 @@ private:
     }
 
     SParamType AnalyzeParamExpression(
-        const TSRef<uLang::CExpressionBase>& ParamAst,
+        const TSRef<CExpressionBase>& ParamAst,
         SParamsInfo& ParamsInfo)
     {
-        if (ParamAst->GetNodeType() == uLang::EAstNodeType::Invoke_MakeTuple)
+        if (ParamAst->GetNodeType() == EAstNodeType::Invoke_MakeTuple)
         {
             return AnalyzeParam(static_cast<CExprMakeTuple&>(*ParamAst), ParamsInfo);
         }
-        else if (ParamAst->GetNodeType() == uLang::EAstNodeType::Definition_Where)
+        else if (ParamAst->GetNodeType() == EAstNodeType::Definition_Where)
         {
             return AnalyzeParam(static_cast<CExprWhere&>(*ParamAst), ParamsInfo);
         }
-        else if (ParamAst->GetNodeType() == uLang::EAstNodeType::Definition)
+        else if (ParamAst->GetNodeType() == EAstNodeType::Definition)
         {
             return AnalyzeParam(ParamAst.As<CExprDefinition>(), ParamsInfo);
         }
@@ -8262,7 +8262,7 @@ private:
         return {UnknownType, UnknownType};
     }
 
-    CSymbol GetFunctionBodyMacroName(const uLang::CAstNode& AstNode, const CFunction& Function)
+    CSymbol GetFunctionBodyMacroName(const CAstNode& AstNode, const CFunction& Function)
     {
         CUTF8StringBuilder Builder;
         Builder.Append(Function.AsNameStringView());
@@ -8291,36 +8291,36 @@ private:
     {
         const CTypeBase& NegativeReturnType = Function._NegativeType->GetReturnType();
         const CTypeBase& PositiveReturnType = Function._Signature.GetFunctionType()->GetReturnType();
-        const TSPtr<uLang::CExpressionBase>& Value = Function.GetAstNode()->Value();
-        if (_Context._Scope->GetPackage()->_Role == uLang::EPackageRole::External)
+        const TSPtr<CExpressionBase>& Value = Function.GetAstNode()->Value();
+        if (_Context._Scope->GetPackage()->_Role == EPackageRole::External)
         {
-            if (Value->GetNodeType() != uLang::EAstNodeType::External)
+            if (Value->GetNodeType() != EAstNodeType::External)
             {
-                AppendGlitch(*Function.GetAstNode(), uLang::EDiagnostic::ErrSemantic_ExpectedExternal);
+                AppendGlitch(*Function.GetAstNode(), EDiagnostic::ErrSemantic_ExpectedExternal);
             }
         }
-        else if (Value->GetNodeType() == uLang::EAstNodeType::Invoke_ArchetypeInstantiation)
+        else if (Value->GetNodeType() == EAstNodeType::Invoke_ArchetypeInstantiation)
         {
             const CTypeBase* ResultType = Value->GetResultType(*_Program);
-            if (const uLang::CClass* ResultClass = ResultType->GetNormalType().AsNullable<uLang::CClass>())
+            if (const CClass* ResultClass = ResultType->GetNormalType().AsNullable<CClass>())
             {
                 if (!Constrain(&PositiveReturnType, ResultClass->_NegativeClass) || !Constrain(ResultClass, &NegativeReturnType))
                 {
-                    AppendGlitch(*Value, uLang::EDiagnostic::ErrSemantic_ConstructorFunctionBodyResultType);
+                    AppendGlitch(*Value, EDiagnostic::ErrSemantic_ConstructorFunctionBodyResultType);
                 }
             }
         }
         else
         {
-            AppendGlitch(*Value, uLang::EDiagnostic::ErrSemantic_ConstructorFunctionBody);
+            AppendGlitch(*Value, EDiagnostic::ErrSemantic_ConstructorFunctionBody);
         }
-        if (const uLang::CClass* ReturnClassType = PositiveReturnType.GetNormalType().AsNullable<uLang::CClass>())
+        if (const CClass* ReturnClassType = PositiveReturnType.GetNormalType().AsNullable<CClass>())
         {
             if (ReturnClassType->IsStruct())
             {
                 AppendGlitch(
                     *Value,
-                    uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                    EDiagnostic::ErrSemantic_Unimplemented,
                     "Struct constructor functions are not yet implemented.");
             }
         }
@@ -8330,12 +8330,12 @@ private:
     {
         if (Function.GetReturnTypeAst())
         {
-            if (_Context._Scope->GetPackage()->_Role == uLang::EPackageRole::External)
+            if (_Context._Scope->GetPackage()->_Role == EPackageRole::External)
             {
                 // If this package is external the function body must be a single external{} macro
-                if (Function.GetAstNode()->Value()->GetNodeType() != uLang::EAstNodeType::External)
+                if (Function.GetAstNode()->Value()->GetNodeType() != EAstNodeType::External)
                 {
-                    AppendGlitch(*Function.GetAstNode(), uLang::EDiagnostic::ErrSemantic_ExpectedExternal);
+                    AppendGlitch(*Function.GetAstNode(), EDiagnostic::ErrSemantic_ExpectedExternal);
                 }
             }
             else
@@ -8360,11 +8360,11 @@ private:
                 else
                 {
                     // Validate the body's result against the return type.
-                    if (TSPtr<uLang::CExpressionBase> NewBodyAst = ApplyTypeToExpression(
+                    if (TSPtr<CExpressionBase> NewBodyAst = ApplyTypeToExpression(
                         Function._NegativeType->GetReturnType(),
                         Function._Signature.GetReturnType(),
                         Function.GetAstNode()->Value().AsRef(),
-                        uLang::EDiagnostic::ErrSemantic_IncompatibleReturnValue,
+                        EDiagnostic::ErrSemantic_IncompatibleReturnValue,
                         "This function returns", "the function body's result"))
                     {
                         Function.GetAstNode()->SetValue(Move(NewBodyAst.AsRef()));
@@ -8374,14 +8374,14 @@ private:
         }
         else
         {
-            const TSPtr<uLang::CExpressionBase>& Value = Function.GetAstNode()->Value();
+            const TSPtr<CExpressionBase>& Value = Function.GetAstNode()->Value();
 
             ValidateControlFlow(Value);
             
             ConstrainExpressionToType(
                 Value.AsRef(),
                 Function._NegativeType->GetReturnType(),
-                uLang::EDiagnostic::ErrSemantic_IncompatibleReturnValue,
+                EDiagnostic::ErrSemantic_IncompatibleReturnValue,
                 "This function returns", "the function body's result");
 
             if (MaybeFunctionTypes(*Value)._Tag != Cases<ETypeTypesTag::Type, ETypeTypesTag::Error>)
@@ -8390,14 +8390,14 @@ private:
                 // to a type - i.e., is a parametric type.
                 AppendGlitch(
                     *Function.GetDefineeAst(),
-                    uLang::EDiagnostic::ErrSemantic_InvalidReturnType,
+                    EDiagnostic::ErrSemantic_InvalidReturnType,
                     "Missing return type for function.");
             }
         }
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeFunctionDefinition(CExprDefinition& DefinitionAst, const SDefinitionElementAnalysis& ElementAnalysis, const SExprCtx& InExprCtx)
+    TSPtr<CExpressionBase> AnalyzeFunctionDefinition(CExprDefinition& DefinitionAst, const SDefinitionElementAnalysis& ElementAnalysis, const SExprCtx& InExprCtx)
     {
         // All definitions are of the form: Element:ValueDomain=Value, Element:ValueDomain, or Element=Value
         // For a function definition 'f(x:Int):Int={return x*x}' this looks as follows:
@@ -8413,7 +8413,7 @@ private:
         {
             AppendGlitch(
                 DefinitionAst,
-                uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                EDiagnostic::ErrSemantic_Unimplemented,
                 "Function mutable variables with `var F()` syntax are not yet implemented.");
         }
 
@@ -8452,7 +8452,7 @@ private:
                 {
                     AppendGlitch(
                         DefinitionAst,
-                        uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                        EDiagnostic::ErrSemantic_Unimplemented,
                         CUTF8String("Functions representing parametric types may not have any effect other than `converges`."));
                 }
             }
@@ -8468,7 +8468,7 @@ private:
         {
             AppendGlitch(
                 DefinitionAst,
-                uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                EDiagnostic::ErrSemantic_Unimplemented,
                 CUTF8String("Functions declared at this scope are not supported."));
         }
 
@@ -8476,7 +8476,7 @@ private:
         CSymbol FuncName = ElementAnalysis.IdentifierAst->_Symbol;
         TSRef<CFunction> Function = _Context._Scope->CreateFunction(FuncName);
 
-        TGuardValue<TArray<const uLang::CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
+        TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
         _Context._EnclosingDefinitions.Add(Function.Get());
 
         if (ElementAnalysis.IdentifierSymbol != FuncName)
@@ -8484,7 +8484,7 @@ private:
             Function->_ExtensionFieldAccessorKind = EExtensionFieldAccessorKind::ExtensionMethod;
         }
 
-        if (uLang::CScope* NegativeScope = _Context._Scope->GetNegativeScope())
+        if (CScope* NegativeScope = _Context._Scope->GetNegativeScope())
         {
             Function->CreateNegativeDefinition(*NegativeScope);
         }
@@ -8502,7 +8502,7 @@ private:
         ULANG_ASSERTF(Function->GetDefineeAst(), "This should have been set above. If this is null in some lambda it's probably because that lambda isn't capturing FunctionDefinitionAst");
         ReplaceMapping(DefinitionAst, *FunctionDefinitionAst);
 
-        DeferredRequireOverrideDoesntChangeAccessLevel(FunctionDefinitionAst.As<uLang::CExpressionBase>(), *Function);
+        DeferredRequireOverrideDoesntChangeAccessLevel(FunctionDefinitionAst.As<CExpressionBase>(), *Function);
 
         if (AllNameAttributes.Num() || AllDefAttributes.Num() || !Effects[EEffect::diverges])
         {
@@ -8510,28 +8510,28 @@ private:
             // Queue up process to validate function attributes
             EnqueueDeferredTask(Deferred_ValidateAttributes, [this, Function, FunctionDefinitionAst, DefaultEffects, Effects]
             {
-                uLang::CScope::EKind ScopeKind = Function->_EnclosingScope.GetLogicalScope().GetKind();
+                CScope::EKind ScopeKind = Function->_EnclosingScope.GetLogicalScope().GetKind();
                 const bool bHasNativeAttribute = Function->IsNative();
                 const bool bHasNativeCallAttribute = Function->HasAttributeClass(_Program->_nativeCallClass, *_Program);
                 const bool bHasConstructorAttribute = Function->HasAttributeClass(_Program->_constructorClass, *_Program);
 
-                if (ScopeKind == uLang::CScope::EKind::Class)
+                if (ScopeKind == CScope::EKind::Class)
                 {
                     // If the function has the native or native_call attribute, verify that the parent class also has the native attribute.
                     if (bHasNativeAttribute || bHasNativeCallAttribute)
                     {
-                        const uLang::CClass& ScopeClass = static_cast<const uLang::CClass&>(Function->_EnclosingScope.GetLogicalScope());
+                        const CClass& ScopeClass = static_cast<const CClass&>(Function->_EnclosingScope.GetLogicalScope());
                         if (!ScopeClass.IsNative())
                         {
-                            AppendGlitch(*FunctionDefinitionAst, uLang::EDiagnostic::ErrSemantic_NativeMemberOfNonNativeClass);
+                            AppendGlitch(*FunctionDefinitionAst, EDiagnostic::ErrSemantic_NativeMemberOfNonNativeClass);
                         }
                     }
                 }
-                else if (ScopeKind == uLang::CScope::EKind::Interface)
+                else if (ScopeKind == CScope::EKind::Interface)
                 {
                     if (bHasNativeAttribute)
                     {
-                        AppendGlitch(*FunctionDefinitionAst, uLang::EDiagnostic::ErrSemantic_Unimplemented, "Interface functions cannot be marked as `<native>`.");
+                        AppendGlitch(*FunctionDefinitionAst, EDiagnostic::ErrSemantic_Unimplemented, "Interface functions cannot be marked as `<native>`.");
                     }
                 }
 
@@ -8554,7 +8554,7 @@ private:
                 else if (DefaultEffects[EEffect::diverges] && !Effects[EEffect::diverges] && Function->GetBodyAst())
                 {
                     // Don't allow the converges effect on non-native functions.
-                    AppendGlitch(*FunctionDefinitionAst, uLang::EDiagnostic::ErrSemantic_InvalidEffectDeclaration, "The 'converges' effect is only allowed on native functions.");
+                    AppendGlitch(*FunctionDefinitionAst, EDiagnostic::ErrSemantic_InvalidEffectDeclaration, "The 'converges' effect is only allowed on native functions.");
                 }
 
                 if (bHasConstructorAttribute)
@@ -8563,21 +8563,21 @@ private:
                     {
                         AppendGlitch(
                             *FunctionDefinitionAst,
-                            uLang::EDiagnostic::ErrSemantic_AttributeNotAllowed,
+                            EDiagnostic::ErrSemantic_AttributeNotAllowed,
                             "Constructor functions cannot be marked `<native_callable>`.");
                     }
                     if (Effects[EEffect::suspends])
                     {
                         AppendGlitch(
                             *FunctionDefinitionAst,
-                            uLang::EDiagnostic::ErrSemantic_AttributeNotAllowed,
+                            EDiagnostic::ErrSemantic_AttributeNotAllowed,
                             "Constructor functions cannot be marked `<suspends>`.");
                     }
                     if (!Function->_EnclosingScope.IsModuleOrSnippet())
                     {
                         AppendGlitch(
                             *FunctionDefinitionAst,
-                            uLang::EDiagnostic::ErrSemantic_AttributeNotAllowed,
+                            EDiagnostic::ErrSemantic_AttributeNotAllowed,
                             "Only module functions may be marked <constructor>.");
                     }
                 }
@@ -8589,7 +8589,7 @@ private:
         EnqueueDeferredTask(Deferred_Type, [this, bMarkedAsConstructor, Effects, bClosed, Function, FunctionDefinitionAst, ElementAnalysis, ExprCtx]
         {
             TGuardValue<const CFunction*> CurrentFunctionGuard(_Context._Function, Function);
-            TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, &Function->_EnclosingScope);
+            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &Function->_EnclosingScope);
 
             //
             // Analyze explicit qualifier
@@ -8613,7 +8613,7 @@ private:
             const CTypeBase* NegativeParamType;
             const CTypeBase* PositiveParamType;
             {
-                TGuardValue<uLang::CScope*> FunctionScopeGuard(_Context._Scope, Function);
+                TGuardValue<CScope*> FunctionScopeGuard(_Context._Scope, Function);
                 ParamsInfo.ResetIndices();
                 SParamType ParamType = AnalyzeParamExpression(DefinitionInvocation.GetArgument(), ParamsInfo);
                 NegativeParamType = ParamType._NegativeType;
@@ -8634,17 +8634,17 @@ private:
             if (Function->GetReturnTypeAst())
             {
                 {
-                    TGuardValue<uLang::CScope*> FunctionScopeGuard(_Context._Scope, Function);
-                    if (TSPtr<uLang::CExpressionBase> NewReturnTypeAst = AnalyzeExpressionAst(Function->GetReturnTypeAst().AsRef(), SExprCtx::Default().WithResultIsUsedAsType()))
+                    TGuardValue<CScope*> FunctionScopeGuard(_Context._Scope, Function);
+                    if (TSPtr<CExpressionBase> NewReturnTypeAst = AnalyzeExpressionAst(Function->GetReturnTypeAst().AsRef(), SExprCtx::Default().WithResultIsUsedAsType()))
                     {
                         Function->GetAstNode()->SetValueDomain(Move(NewReturnTypeAst.AsRef()));
                     }
                 }
-                if (Function->GetReturnTypeAst()->GetNodeType() == uLang::EAstNodeType::Flow_CodeBlock)
+                if (Function->GetReturnTypeAst()->GetNodeType() == EAstNodeType::Flow_CodeBlock)
                 {
                     AppendGlitch(
                         *Function->GetReturnTypeAst(),
-                        uLang::EDiagnostic::ErrSemantic_MultipleReturnValuesUnsupported,
+                        EDiagnostic::ErrSemantic_MultipleReturnValuesUnsupported,
                         CUTF8String("Multiple return values are not yet supported for function %s.", Function->AsNameCString()));
                 }
                 STypeTypes ReturnTypes = GetTypeTypes(*Function->GetReturnTypeAst());
@@ -8654,7 +8654,7 @@ private:
                 // @HACK: SOL-972, need better (fuller) support for attributes
                 EnqueueDeferredTask(Deferred_ValidateType, [this, PositiveReturnType, Function]
                 {
-                    if (_Context._Scope->GetKind() == uLang::CScope::EKind::Class && !static_cast<const uLang::CClass*>(_Context._Scope)->IsClass(*_Program->_attributeClass))
+                    if (_Context._Scope->GetKind() == CScope::EKind::Class && !static_cast<const CClass*>(_Context._Scope)->IsClass(*_Program->_attributeClass))
                     {
                         ValidateNonAttributeType(PositiveReturnType, Function->GetReturnTypeAst()->GetMappedVstNode());
                     }
@@ -8675,13 +8675,13 @@ private:
             {
                 if (Function->HasAttributeClass(_Program->_constructorClass, *_Program))
                 {
-                    if (_Context._Scope->GetPackage()->_Role == uLang::EPackageRole::External)
+                    if (_Context._Scope->GetPackage()->_Role == EPackageRole::External)
                     {
                         if (!Function->GetReturnTypeAst())
                         {
                             AppendGlitch(
                                 *FunctionDefinitionAst,
-                                uLang::EDiagnostic::ErrSemantic_InvalidReturnType,
+                                EDiagnostic::ErrSemantic_InvalidReturnType,
                                 "External constructor functions must declare a return type.");
                         }
                     }
@@ -8689,14 +8689,14 @@ private:
                     {
                         AppendGlitch(
                             *FunctionDefinitionAst,
-                            uLang::EDiagnostic::ErrSyntax_Unimplemented,
+                            EDiagnostic::ErrSyntax_Unimplemented,
                             "Native constructor functions are not currently supported.");
                     }
                     else if (Function->GetReturnTypeAst())
                     {
                         AppendGlitch(
                             *FunctionDefinitionAst,
-                            uLang::EDiagnostic::ErrSemantic_InvalidReturnType,
+                            EDiagnostic::ErrSemantic_InvalidReturnType,
                             "Constructor functions must not declare a return type.");
                     }
                 }
@@ -8772,14 +8772,14 @@ private:
             [this, DefVst, Function]
             {
                 // Not inside the function yet
-                TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, &Function->_EnclosingScope);
+                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &Function->_EnclosingScope);
                 AnalyzeFinalAttribute(*Function->GetDefineeAst(), *Function);
 
                 // This relies on the fact that we process bodies of functions that have a single
                 // class as their body inside Deferred_Type stage, and therefore we have a body
                 // for such functions by the Deferred_Attributes stage.
 
-                uLang::CDefinition* AttributePropagationTarget = nullptr;
+                CDefinition* AttributePropagationTarget = nullptr;
                 if (TSPtr<CExprClassDefinition> InnerClass = Function->GetBodyClassDefinitionAst())
                 {
                     AttributePropagationTarget = InnerClass->_Class._Definition;
@@ -8825,11 +8825,11 @@ private:
                 }
 
                 if (!Function->HasImplementation()
-                    && _Context._Scope->GetKind() != uLang::CScope::EKind::Class
-                    && _Context._Scope->GetKind() != uLang::CScope::EKind::Interface
-                    && _Context._Scope->GetKind() != uLang::CScope::EKind::Type)
+                    && _Context._Scope->GetKind() != CScope::EKind::Class
+                    && _Context._Scope->GetKind() != CScope::EKind::Interface
+                    && _Context._Scope->GetKind() != CScope::EKind::Type)
                 {
-                    AppendGlitch(DefVst, uLang::EDiagnostic::ErrSemantic_UnexpectedAbstractFunction);
+                    AppendGlitch(DefVst, EDiagnostic::ErrSemantic_UnexpectedAbstractFunction);
                 }
 
                 ValidateLocalAccessLevelAttributes(Function);
@@ -8839,14 +8839,14 @@ private:
         EnqueueDeferredTask(Deferred_FinalValidation,
             [this, DefVst, Function]
             {
-                if (const TSPtr<uLang::CExpressionBase>& BodyAst = Function->GetBodyAst())
+                if (const TSPtr<CExpressionBase>& BodyAst = Function->GetBodyAst())
                 {
                     // Does this assignment-type declaration have the <native> attribute?
-                    if (BodyAst->GetNodeType() != Cases<uLang::EAstNodeType::Definition_Class, uLang::EAstNodeType::Definition_Interface>
+                    if (BodyAst->GetNodeType() != Cases<EAstNodeType::Definition_Class, EAstNodeType::Definition_Interface>
                         && Function->IsNative())
                     {
                         // Yes - we don't allow that
-                        AppendGlitch(DefVst, uLang::EDiagnostic::ErrSemantic_NativeWithBody);
+                        AppendGlitch(DefVst, EDiagnostic::ErrSemantic_NativeWithBody);
                     }
                 }
             });
@@ -8856,7 +8856,7 @@ private:
         EnqueueDeferredTask(Deferred_ValidateAttributes, 
             [this, DefVst, Function, FunctionDefinitionAst, Effects]
             {
-                TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, &Function->_EnclosingScope);
+                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &Function->_EnclosingScope);
                 DetectIncorrectOverrideAttribute(*Function);
 
                 // Check dependency on task class if async
@@ -8864,14 +8864,14 @@ private:
                 {
                     if (!_Program->GetTaskFunction())
                     {
-                        AppendGlitch(*Function->GetDefineeAst(), uLang::EDiagnostic::ErrSemantic_AsyncRequiresTaskClass);
+                        AppendGlitch(*Function->GetDefineeAst(), EDiagnostic::ErrSemantic_AsyncRequiresTaskClass);
                     }
 
                     if (Effects[EEffect::decides])
                     {
                         AppendGlitch(
                             *Function->GetDefineeAst(),
-                            uLang::EDiagnostic::ErrSemantic_MutuallyExclusiveEffects,
+                            EDiagnostic::ErrSemantic_MutuallyExclusiveEffects,
                             "The suspends and decides effects are mutually exclusive and may not be used together.");
                     }
                 }
@@ -8903,7 +8903,7 @@ private:
             {
                 TGuardValue<SContext> ContextGuard(_Context, Context);
                 TGuardValue<const CFunction*> CurrentFunctionGuard(_Context._Function, Function);
-                TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, Function.Get());
+                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Function.Get());
 
                 const CTypeBase& NegativeReturnType = Function->_NegativeType->GetReturnType();
                 SExprCtx BodyExprCtx = ExprCtx.WithResultIsReturned(&NegativeReturnType).With(Function->_Signature.GetEffects());
@@ -8911,7 +8911,7 @@ private:
                 SMacroCallDefinitionContext BodyMacroCallDefinitionContext(GetFunctionBodyMacroName(*FunctionDefinitionAst, *Function));
                 BodyMacroCallDefinitionContext._bIsParametric = true;
                 BodyExprArgs.MacroCallDefinitionContext = &BodyMacroCallDefinitionContext;
-                if (TSPtr<uLang::CExpressionBase> NewValueAst = AnalyzeExpressionAst(
+                if (TSPtr<CExpressionBase> NewValueAst = AnalyzeExpressionAst(
                     Function->GetAstNode()->Value().AsRef(),
                     BodyExprCtx,
                     BodyExprArgs))
@@ -8967,7 +8967,7 @@ private:
                     if (VerseFN::UploadedAtFNVersion::EnableFinalSpecifierFixes(_Context._Package->_UploadedAtFNVersion))
                     {
                         AppendGlitch(*Function->GetDefineeAst(),
-                            uLang::EDiagnostic::ErrSemantic_MissingFinalFieldInitializer,
+                            EDiagnostic::ErrSemantic_MissingFinalFieldInitializer,
                             CUTF8String("Final function '%s' is not initialized. Since it cannot be overridden, it must be initialized here.",
                                 Function->AsNameCString()));
                     }
@@ -8979,7 +8979,7 @@ private:
         // to compare against things that aren't directly user-controlled such as native function implementations etc.
         // Also don't bother counting `epic_internal` functions as part of the statistics since it's definitely not
         // from user code either.
-        if (uLang::CAstPackage* Package = Function->GetPackage(); Package && Package->_VerseScope == EVerseScope::PublicUser && !Function->IsAuthoredByEpic())
+        if (CAstPackage* Package = Function->GetPackage(); Package && Package->_VerseScope == EVerseScope::PublicUser && !Function->IsAuthoredByEpic())
         {
             _Diagnostics->AppendFunctionDefinition(1);
         }
@@ -9025,7 +9025,7 @@ private:
 
     using SAttributesRefs = std::initializer_list<SAttributesRef>;
 
-    const uLang::CClass* TryGetFunctionReturnTypeClass(TSPtr<uLang::CExpressionBase> Expr)
+    const CClass* TryGetFunctionReturnTypeClass(TSPtr<CExpressionBase> Expr)
     {
         auto Func = AsNullable<CExprIdentifierFunction>(Expr);
         if (!Func)
@@ -9034,10 +9034,10 @@ private:
         }
 
         const CTypeBase* ReturnType = Func->_Function._Signature.GetReturnType();
-        return ReturnType->GetNormalType().AsNullable<uLang::CClass>();
+        return ReturnType->GetNormalType().AsNullable<CClass>();
     }
 
-    bool IsAccessorFunctionAttributeClass(const uLang::CClass* X)
+    bool IsAccessorFunctionAttributeClass(const CClass* X)
     {
         return X == _Program->_getterClass || X == _Program->_setterClass;
     }
@@ -9053,7 +9053,7 @@ private:
                 continue;
             }
 
-            const uLang::CClass* AttrClass = TryGetFunctionReturnTypeClass(Invocation->GetCallee());
+            const CClass* AttrClass = TryGetFunctionReturnTypeClass(Invocation->GetCallee());
             if (!IsAccessorFunctionAttributeClass(AttrClass))
             {
                 continue;
@@ -9067,7 +9067,7 @@ private:
                     if (Func->Context().IsValid() || Func->Qualifier().IsValid())
                     {
                         AppendGlitch(*Func,
-                            uLang::EDiagnostic::ErrSemantic_CustomClassVarAccessorNonBareIdentifier,
+                            EDiagnostic::ErrSemantic_CustomClassVarAccessorNonBareIdentifier,
                             CUTF8String("Accessors must contain bare function identifiers. Contexts or qualifiers are not allowed (ie 'Getter<A.func>' or 'Getter<(A:)func>')."));
                         return false;
                     }
@@ -9080,14 +9080,14 @@ private:
                     if (OverloadedFunc->Context().IsValid() || OverloadedFunc->Qualifier().IsValid())
                     {
                         AppendGlitch(*OverloadedFunc,
-                            uLang::EDiagnostic::ErrSemantic_CustomClassVarAccessorNonBareIdentifier,
+                            EDiagnostic::ErrSemantic_CustomClassVarAccessorNonBareIdentifier,
                             CUTF8String("Accessors must contain bare function identifiers. Contexts or qualifiers are not allowed (ie 'Getter<A.func>' or 'Getter<(A:)func>')."));
                         return false;
                     }
                     for (const auto& Overload : OverloadedFunc->_FunctionOverloads)
                     {
                         // ignore any overloads which don't start with the 'EAccessor' enum
-                        CEnumeration* AccessorEnumDef = _Program->FindDefinitionByVersePath<uLang::CEnumeration>("/Verse.org/Verse/accessor");
+                        CEnumeration* AccessorEnumDef = _Program->FindDefinitionByVersePath<CEnumeration>("/Verse.org/Verse/accessor");
                         if (Overload->_Signature.GetParamType(0) == AccessorEnumDef)
                         {
                             Accessors.Insert(Overload->_Signature.NumParams(), Overload);
@@ -9122,7 +9122,7 @@ private:
         if (!((NumGetterAttrs == 0 || NumGetterAttrs == 1) && NumGetterAttrs == NumSetterAttrs))
         {
             AppendGlitch(*Expr,
-                         uLang::EDiagnostic::ErrSemantic_InvalidAttribute,
+                         EDiagnostic::ErrSemantic_InvalidAttribute,
                          "<getter(...)> and <setter(...)> may appear at most once.");
             return false;
         }
@@ -9130,7 +9130,7 @@ private:
         if (Result && Expr->_DataMember->IsNative())
         {
             AppendGlitch(*Expr,
-                         uLang::EDiagnostic::ErrSemantic_InvalidAttribute,
+                         EDiagnostic::ErrSemantic_InvalidAttribute,
                          "Data definitions that use <getter(...)> and <setter(...)> "
                          "cannot also be <native> (it has no effect).");
             return false;
@@ -9146,10 +9146,10 @@ private:
         SClassVarAccessorFunctions& Accessors,
         SExprCtx ExprCtx)
     {
-        if (!Var || DataDefAst->_DataMember->_EnclosingScope.GetKind() != Cases<uLang::CScope::EKind::Class, uLang::CScope::EKind::Interface>)
+        if (!Var || DataDefAst->_DataMember->_EnclosingScope.GetKind() != Cases<CScope::EKind::Class, CScope::EKind::Interface>)
         {
             AppendGlitch(*DataDefAst,
-                         uLang::EDiagnostic::ErrSemantic_InvalidAttribute,
+                         EDiagnostic::ErrSemantic_InvalidAttribute,
                          "<getter(...)> and <setter(...)> attributes may only be used with class and interface `var` fields.");
             return {};
         }
@@ -9164,7 +9164,7 @@ private:
             auto MacroAst = AsNullable<CExprMacroCall>(DataDefAst->Value());
             if (!MacroAst)
             {
-                AppendGlitch(*DataDefAst, uLang::EDiagnostic::ErrSemantic_MissingDataMemberInitializer, InitializerErrorMessage);
+                AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_MissingDataMemberInitializer, InitializerErrorMessage);
                 return {};
             }
 
@@ -9176,7 +9176,7 @@ private:
 
             if (!(MacroName && MacroName->_Symbol == _InnateMacros._external))
             {
-                AppendGlitch(*MacroAst, uLang::EDiagnostic::ErrSemantic_MissingDataMemberInitializer, InitializerErrorMessage);
+                AppendGlitch(*MacroAst, EDiagnostic::ErrSemantic_MissingDataMemberInitializer, InitializerErrorMessage);
                 return {};
             }
         }
@@ -9184,7 +9184,7 @@ private:
         if (!Accessors)
         {
             AppendGlitch(*DataDefAst,
-                         uLang::EDiagnostic::ErrSemantic_InvalidAttribute,
+                         EDiagnostic::ErrSemantic_InvalidAttribute,
                          "Both <getter(...)> and <setter(...)> must be present (or neither).");
             return {};
         }
@@ -9197,7 +9197,7 @@ private:
         if (!VarType.Positive->CanBeCustomAccessorDataType())
         {
             AppendGlitch(*DataDefAst,
-                         uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                         EDiagnostic::ErrSemantic_Unimplemented,
                          CUTF8String("The type `%s` does not support `<getter(...)>` and `<setter(...)>` attributes.",
                                      VarType.Positive->AsCode().AsCString()));
             return {};
@@ -9209,7 +9209,7 @@ private:
         {
             if (!Getter->IsInstanceMember())
             {
-                AppendGlitch(*Getter->GetAstNode(), uLang::EDiagnostic::ErrSemantic_CustomClassVarAccessorNonInstanceAccessor, CUTF8String("Accessor functions must be defined on a class or interface"));
+                AppendGlitch(*Getter->GetAstNode(), EDiagnostic::ErrSemantic_CustomClassVarAccessorNonInstanceAccessor, CUTF8String("Accessor functions must be defined on a class or interface"));
                 bError = true;
             }
         }
@@ -9217,7 +9217,7 @@ private:
         {
             if (!Setter->IsInstanceMember())
             {
-                AppendGlitch(*Setter->GetAstNode(), uLang::EDiagnostic::ErrSemantic_CustomClassVarAccessorNonInstanceAccessor, CUTF8String("Accessor functions must be defined on a class or interface"));
+                AppendGlitch(*Setter->GetAstNode(), EDiagnostic::ErrSemantic_CustomClassVarAccessorNonInstanceAccessor, CUTF8String("Accessor functions must be defined on a class or interface"));
                 bError = true;
             }
         }
@@ -9285,7 +9285,7 @@ private:
                 {
                     MakeNode(Node, NewDepth, Map->GetKeyType(), STypePair{Map->GetValueType(), Map->GetValueType()});
                 }
-                else if (const auto* Class = Node->OutputType.Positive->GetNormalType().AsNullable<uLang::CClass>();
+                else if (const auto* Class = Node->OutputType.Positive->GetNormalType().AsNullable<CClass>();
                          Class && Class->IsStruct())
                 {
                     for (const auto& Field : Class->GetDefinitionsOfKind<CDataDefinition>())
@@ -9320,7 +9320,7 @@ private:
         if (!ULANG_ENSURE(Sentinel))
         {
             AppendGlitch(*DataDefAst,
-                         uLang::EDiagnostic::ErrSemantic_Internal,
+                         EDiagnostic::ErrSemantic_Internal,
                          CUTF8String("Unable to find `accessor` at: /Verse.org/Verse/accessor. "
                                      "This can happen when the Verse standard library doesn't load properly. "
                                      "Does your project have any stale temporary files?"));
@@ -9496,7 +9496,7 @@ private:
         }
 
         AppendGlitch(*DataDefAst,
-                     uLang::EDiagnostic::ErrSemantic_CustomClassVarAccessorTypeMismatch,
+                     EDiagnostic::ErrSemantic_CustomClassVarAccessorTypeMismatch,
                      CUTF8String("`%s`'s accessors contain the following errors:\n%s\n%s",
                                  VarName.AsCString(),
                                  MissingDefinitions.MoveToString().AsCString(),
@@ -9505,7 +9505,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void DeferredAnalyzeAttributes(EDeferredPri Priority, uLang::CScope* Scope, TArray<SAttribute> Attributes, TFunction<void(TArray<SAttribute>& Attributes)> CompletionLambda)
+    void DeferredAnalyzeAttributes(EDeferredPri Priority, CScope* Scope, TArray<SAttribute> Attributes, TFunction<void(TArray<SAttribute>& Attributes)> CompletionLambda)
     {
         if (Attributes.IsEmpty())
         {
@@ -9516,25 +9516,25 @@ private:
         EnqueueDeferredTask(Priority, 
             [this, Scope, Attributes = Move(Attributes), CompletionLambda = Move(CompletionLambda)]() mutable
             {
-                TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, Scope);
+                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Scope);
 
                 AnalyzeAttributes(Attributes);
                 CompletionLambda(Attributes);
             });
     }
 
-    const CTypeBase* GetAttributeType(const uLang::CExpressionBase& AttributeExpr)
+    const CTypeBase* GetAttributeType(const CExpressionBase& AttributeExpr)
     {
         const CTypeBase* AttrType = nullptr;
         // @HACK: SOL-972, need better (fuller) support for attribute functions/ctors
 
-        const uLang::EAstNodeType AstNodeType = AttributeExpr.GetNodeType();
-        if (AstNodeType == uLang::EAstNodeType::Invoke_Invocation)
+        const EAstNodeType AstNodeType = AttributeExpr.GetNodeType();
+        if (AstNodeType == EAstNodeType::Invoke_Invocation)
         {
             // attribute with a single string argument
             // example: @doc("Do the thing!")
-            const uLang::CExpressionBase& AttrCalleeAst = *static_cast<const CExprInvocation&>(AttributeExpr).GetCallee();
-            if (AttrCalleeAst.GetNodeType() == uLang::EAstNodeType::Identifier_Function)
+            const CExpressionBase& AttrCalleeAst = *static_cast<const CExprInvocation&>(AttributeExpr).GetCallee();
+            if (AttrCalleeAst.GetNodeType() == EAstNodeType::Identifier_Function)
             {
                 const CExprIdentifierFunction& CalleeFunctionAst = static_cast<const CExprIdentifierFunction&>(AttrCalleeAst);
                 const CTypeBase* AttrFunctionReturnType = CalleeFunctionAst._Function._Signature.GetReturnType();
@@ -9543,11 +9543,11 @@ private:
 
             if (!AttrType)
             {
-                AppendGlitch(AttributeExpr, uLang::EDiagnostic::ErrSemantic_InvalidAttribute);
+                AppendGlitch(AttributeExpr, EDiagnostic::ErrSemantic_InvalidAttribute);
                 AttrType = _Program->GetDefaultUnknownType();
             }
         }
-        else if (AstNodeType == uLang::EAstNodeType::Invoke_ArchetypeInstantiation)
+        else if (AstNodeType == EAstNodeType::Invoke_ArchetypeInstantiation)
         {
             // attribute with a class type and named fields
             // example: @editable{ToolTip:="Some Text", MinValue:=123}
@@ -9572,9 +9572,9 @@ private:
         {
             SAttribute& Attribute = Attributes[AttributeIndex];
 
-            TSRef<uLang::CExpressionBase>& AttributeExprRef = Attribute._Expression;
+            TSRef<CExpressionBase>& AttributeExprRef = Attribute._Expression;
 
-            uLang::CScope* AttributeScope = _Context._Scope;
+            CScope* AttributeScope = _Context._Scope;
             const CTypeBase* AttributeSelf = _Context._Self;
 
             // Attributes cannot see the instance of the class they're in
@@ -9583,16 +9583,16 @@ private:
                 // Using Self is not allowed, no exceptions
                 AttributeSelf = nullptr;
 
-                if (uLang::CLogicalScope* InstanceScope = AttributeScope->GetEnclosingClassOrInterface())
+                if (CLogicalScope* InstanceScope = AttributeScope->GetEnclosingClassOrInterface())
                 {
                     // This attribute is inside a class - hide the class scope from it
                     AttributeScope = InstanceScope->GetParentScope();
 
                     // Make a special exception for the getter and setter attributes though
-                    if (AttributeExprRef->GetNodeType() == uLang::EAstNodeType::Invoke_Invocation)
+                    if (AttributeExprRef->GetNodeType() == EAstNodeType::Invoke_Invocation)
                     {
-                        const uLang::CExpressionBase* Callee = static_cast<const CExprInvocation*>(AttributeExprRef.Get())->GetCallee();
-                        if (Callee->GetNodeType() == uLang::EAstNodeType::Identifier_Unresolved)
+                        const CExpressionBase* Callee = static_cast<const CExprInvocation*>(AttributeExprRef.Get())->GetCallee();
+                        if (Callee->GetNodeType() == EAstNodeType::Identifier_Unresolved)
                         {
                             const CSymbol CalleeName = static_cast<const CExprIdentifierUnresolved*>(Callee)->_Symbol;
                             if (CalleeName == _Program->_Getter->GetName() || CalleeName == _Program->_Setter->GetName())
@@ -9604,11 +9604,11 @@ private:
                 }
             }
 
-            TGuardValue<uLang::CScope*> AttributeScopeGuard(_Context._Scope, AttributeScope);
+            TGuardValue<CScope*> AttributeScopeGuard(_Context._Scope, AttributeScope);
             TGuardValue<const CTypeBase*> AttributeSelfGuard(_Context._Self, AttributeSelf);
 
             // Analyze the attribute.
-            if (TSPtr<uLang::CExpressionBase> NewAttributeExpr = AnalyzeExpressionAst(AttributeExprRef, ExprCtx.With(EffectSets::Computes)))
+            if (TSPtr<CExpressionBase> NewAttributeExpr = AnalyzeExpressionAst(AttributeExprRef, ExprCtx.With(EffectSets::Computes)))
             {
                 AttributeExprRef = Move(NewAttributeExpr);
             }
@@ -9624,7 +9624,7 @@ private:
                 {
                     const SAttribute& Attribute = Attributes[AttributeIndex];
 
-                    uLang::CExpressionBase& AttributeExpr = *Attribute._Expression;
+                    CExpressionBase& AttributeExpr = *Attribute._Expression;
                     const CTypeBase* AttrType = GetAttributeType(AttributeExpr);
 
                     if (!SemanticTypeUtils::IsAttributeType(AttrType))
@@ -9633,7 +9633,7 @@ private:
                         {
                             AppendGlitch(
                                 AttributeExpr,
-                                uLang::EDiagnostic::ErrSemantic_InvalidAttribute,
+                                EDiagnostic::ErrSemantic_InvalidAttribute,
                                 CUTF8String("Incompatible attribute expression result - expected subclass of type `attribute` and got `%s`.", AttrType->AsCode().AsCString()));
                         }
                         continue;
@@ -9641,7 +9641,7 @@ private:
 
                     EnqueueDeferredTask(Deferred_ValidateAttributes, [this, Attribute, AttributedExprType, AttributeSource, &AttributeExpr, AttrType]()
                         {
-                            const uLang::CClass* AttrClass = &AttrType->GetNormalType().AsChecked<uLang::CClass>();
+                            const CClass* AttrClass = &AttrType->GetNormalType().AsChecked<CClass>();
 
                             // Call out cases of deprecated <varies>
                             if (AttrClass == _Program->_variesClassDeprecated)
@@ -9652,7 +9652,7 @@ private:
                                     // error
                                     AppendGlitch(
                                         AttributeExpr,
-                                        uLang::EDiagnostic::ErrSemantic_InvalidEffectDeclaration,
+                                        EDiagnostic::ErrSemantic_InvalidEffectDeclaration,
                                         CUTF8String(
                                             "The `<%s>` effect has been removed. It can be replaced with `<reads><allocates>`.",
                                             AttrClass->AsCode().AsCString()));
@@ -9662,7 +9662,7 @@ private:
                                     // warning
                                     AppendGlitch(
                                         AttributeExpr,
-                                        uLang::EDiagnostic::WarnSemantic_UseOfDeprecatedDefinition,
+                                        EDiagnostic::WarnSemantic_UseOfDeprecatedDefinition,
                                         CUTF8String(
                                             "The `<%s>` effect has been deprecated. It can be replaced with `<reads><allocates>`.",
                                             AttrClass->AsCode().AsCString()));
@@ -9678,7 +9678,7 @@ private:
                             {
                                 AppendGlitch(
                                     AttributeExpr,
-                                    uLang::EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                    EDiagnostic::ErrSemantic_InvalidAttributeScope,
                                     CUTF8String(
                                         "Attribute %s should be used on the class macro name, like `c := class<%s> ...`.",
                                         AttrClass->AsCode().AsCString(), AttrClass->AsCode().AsCString()));
@@ -9691,7 +9691,7 @@ private:
                             {
                                 AppendGlitch(
                                     AttributeExpr,
-                                    uLang::EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                    EDiagnostic::ErrSemantic_InvalidAttributeScope,
                                     CUTF8String(
                                         "Attribute %s should be used on the struct macro name, like `s := struct<%s> ...`.",
                                         AttrClass->AsCode().AsCString(), AttrClass->AsCode().AsCString()));
@@ -9704,7 +9704,7 @@ private:
                             {
                                 AppendGlitch(
                                     AttributeExpr,
-                                    uLang::EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                    EDiagnostic::ErrSemantic_InvalidAttributeScope,
                                     CUTF8String(
                                         "Attribute %s should be used on the interface macro name, like `i := interface<%s> ...`.",
                                         AttrClass->AsCode().AsCString(), AttrClass->AsCode().AsCString()));
@@ -9717,7 +9717,7 @@ private:
                             {
                                 AppendGlitch(
                                     AttributeExpr,
-                                    uLang::EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                    EDiagnostic::ErrSemantic_InvalidAttributeScope,
                                     CUTF8String(
                                         "Attribute %s should be used on the enum macro name, like `e := enum<%s> ...`.",
                                         AttrClass->AsCode().AsCString(), AttrClass->AsCode().AsCString()));
@@ -9729,7 +9729,7 @@ private:
                             {
                                 AppendGlitch(
                                     AttributeExpr,
-                                    uLang::EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                    EDiagnostic::ErrSemantic_InvalidAttributeScope,
                                     CUTF8String(
                                         "Attribute abstract is disallowed on functions; a function is abstract iff it lacks a body.",
                                         AttrClass->AsCode().AsCString(), AttrClass->AsCode().AsCString()));
@@ -9742,7 +9742,7 @@ private:
                             {
                                 AppendGlitch(
                                     AttributeExpr,
-                                    uLang::EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                    EDiagnostic::ErrSemantic_InvalidAttributeScope,
                                     CUTF8String("`<predicts>` cannot be used with a function's name; to write a <predicts> function, "
                                         "add `<predicts>` to the function's list of effects instead."));
                                 return;
@@ -9808,7 +9808,7 @@ private:
                             {
                                 AppendGlitch(
                                     AttributeExpr,
-                                    uLang::EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                    EDiagnostic::ErrSemantic_InvalidAttributeScope,
                                     CUTF8String("Attribute %s cannot be used with %s.", AttrClass->AsCode().AsCString(), AttributedExprTypeDesc));
                                 return;
                             }
@@ -9820,7 +9820,7 @@ private:
                                 {
                                     AppendGlitch(
                                         AttributeExpr,
-                                        uLang::EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
                                         CUTF8String("Attribute %s can only be used as a <specifier>.", AttrClass->AsCode().AsCString()));
                                     return;
                                 }
@@ -9831,7 +9831,7 @@ private:
                                 {
                                     AppendGlitch(
                                         AttributeExpr,
-                                        uLang::EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
                                         CUTF8String("Attribute %s can only be used as an @attribute.", AttrClass->AsCode().AsCString()));
                                     return;
                                 }
@@ -9849,7 +9849,7 @@ private:
                                 {
                                     AppendGlitch(
                                         AttributeExpr,
-                                        uLang::EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
                                         CUTF8String("Attribute %s cannot be used with names.", AttrClass->AsCode().AsCString()));
                                 }
                                 break;
@@ -9858,7 +9858,7 @@ private:
                                 {
                                     AppendGlitch(
                                         AttributeExpr,
-                                        uLang::EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
                                         CUTF8String("Attribute %s cannot be used as an effect.", AttrClass->AsCode().AsCString()));
                                 }
                                 break;
@@ -9868,7 +9868,7 @@ private:
                                 {
                                     AppendGlitch(
                                         AttributeExpr,
-                                        uLang::EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
                                         CUTF8String("Attribute %s cannot be used as a `class` effect.", AttrClass->AsCode().AsCString()));
                                 }
                                 break;
@@ -9878,7 +9878,7 @@ private:
                                 {
                                     AppendGlitch(
                                         AttributeExpr,
-                                        uLang::EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
                                         CUTF8String("Attribute %s cannot be used as a `struct` effect.", AttrClass->AsCode().AsCString()));
                                 }
                                 break;
@@ -9888,7 +9888,7 @@ private:
                                 {
                                     AppendGlitch(
                                         AttributeExpr,
-                                        uLang::EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
                                         CUTF8String("Attribute %s cannot be used as an `interface` effect.", AttrClass->AsCode().AsCString()));
                                 }
                                 break;
@@ -9897,7 +9897,7 @@ private:
                                 {
                                     AppendGlitch(
                                         AttributeExpr,
-                                        uLang::EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
                                         CUTF8String("Attribute %s cannot be used as an `enum` effect.", AttrClass->AsCode().AsCString()));
                                 }
                                 break;
@@ -9906,14 +9906,14 @@ private:
                                 {
                                     AppendGlitch(
                                         AttributeExpr,
-                                        uLang::EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
                                         CUTF8String("Attribute %s can only be used with names.", AttrClass->AsCode().AsCString()));
                                 }
                                 if (AttrClassAttributes.HasAttributeClass(_Program->_attributeScopeEffect, *_Program))
                                 {
                                     AppendGlitch(
                                         AttributeExpr,
-                                        uLang::EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
                                         CUTF8String("Attribute %s can only be used as an effect.", AttrClass->AsCode().AsCString()));
                                 }
                                 break;
@@ -9923,7 +9923,7 @@ private:
                                 {
                                     AppendGlitch(
                                         AttributeExpr,
-                                        uLang::EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
                                         CUTF8String("Attribute %s cannot be used with identifiers.", AttrClass->AsCode().AsCString()));
                                 }
                                 break;
@@ -9932,7 +9932,7 @@ private:
                                 {
                                     AppendGlitch(
                                         AttributeExpr,
-                                        uLang::EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
                                         CUTF8String("Attribute %s cannot be used with var.", AttrClass->AsCode().AsCString()));
                                 }
                                 break;
@@ -9949,7 +9949,7 @@ private:
                             {
                                 AppendGlitch(
                                     AttributeExpr,
-                                    uLang::EDiagnostic::ErrSemantic_InvalidAttribute,
+                                    EDiagnostic::ErrSemantic_InvalidAttribute,
                                     CUTF8String("Native attributes are not allowed for package %s.", *_Context._Scope->GetPackage()->_Name));
                                 return;
                             }
@@ -9962,7 +9962,7 @@ private:
                                 {
                                     AppendGlitch(
                                         AttributeExpr,
-                                        uLang::EDiagnostic::ErrSemantic_AttributeNotAllowedOnLocalVars,
+                                        EDiagnostic::ErrSemantic_AttributeNotAllowedOnLocalVars,
                                         CUTF8String("Attribute %s is not allowed on local variables.", AttrClass->AsCode().AsCString()));
                                     return;
                                 }
@@ -9971,7 +9971,7 @@ private:
 
                     EnqueueDeferredTask(Deferred_PropagateAttributes, [this, AttrType, &AttributeExpr]()
                         {
-                            const uLang::CClass* AttrClass = &AttrType->GetNormalType().AsChecked<uLang::CClass>();
+                            const CClass* AttrClass = &AttrType->GetNormalType().AsChecked<CClass>();
 
                             // Attributes of attributes are not propagated, nor should they necessarily be. However, because
                             // we need to be able to detect whether or not we should enqueue a deferred linking task, so we copy over the
@@ -9987,7 +9987,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void AnalyzeFinalAttribute(uLang::CExpressionBase& AstNode, uLang::CDefinition& Definition)
+    void AnalyzeFinalAttribute(CExpressionBase& AstNode, CDefinition& Definition)
     {
         if (Definition.IsFinal(_Context._Package->_UploadedAtFNVersion) && !Definition.IsInstanceMember())
         {
@@ -9995,14 +9995,14 @@ private:
                 || VerseFN::UploadedAtFNVersion::EnableFinalSpecifierFixes(_Context._Package->_UploadedAtFNVersion))
             {
                 AppendGlitch(AstNode,
-                    uLang::EDiagnostic::ErrSemantic_FinalNonFieldDefinition,
+                    EDiagnostic::ErrSemantic_FinalNonFieldDefinition,
                     CUTF8String("Definition '%s' has the final specifier, but 'final' is only meaningful for fields of classes and structs.",
                         Definition.AsNameCString()));
             }
         }
     }
 
-    TSPtr<uLang::CExpressionBase> DecayReference(const TSPtr<uLang::CExpressionBase>& Expr)
+    TSPtr<CExpressionBase> DecayReference(const TSPtr<CExpressionBase>& Expr)
     {
         if (!Expr)
         {
@@ -10023,13 +10023,13 @@ private:
         {
             return nullptr;
         }
-        uLang::CExpressionBase& OldExpr = *Expr;
-        TSRef<uLang::CExpressionBase> DecayedExpr = ReplaceMapping(OldExpr, TSRef<CExprReferenceToValue>::New(Expr));
+        CExpressionBase& OldExpr = *Expr;
+        TSRef<CExpressionBase> DecayedExpr = ReplaceMapping(OldExpr, TSRef<CExprReferenceToValue>::New(Expr));
         DecayedExpr->SetResultType(ReferenceType->PositiveValueType());
         return Move(DecayedExpr);
     }
 
-    TSPtr<uLang::CExpressionBase> DecayReference(const TSPtr<uLang::CExpressionBase>& Expr, EReferenceableContext ReferenceableContext)
+    TSPtr<CExpressionBase> DecayReference(const TSPtr<CExpressionBase>& Expr, EReferenceableContext ReferenceableContext)
     {
         if (ReferenceableContext != NotInReferenceableContext)
         {
@@ -10038,32 +10038,32 @@ private:
         return DecayReference(Expr);
     }
 
-    TSPtr<uLang::CExpressionBase> AnalyzeExpressionAst(
-        const TSRef<uLang::CExpressionBase>& AstNode,
+    TSPtr<CExpressionBase> AnalyzeExpressionAst(
+        const TSRef<CExpressionBase>& AstNode,
         const SExprCtx& ExprCtx,
         const SExprArgs& ExprArgs = {})
     {
-        if (TSPtr<uLang::CExpressionBase> Result = AnalyzeExpressionAstImpl(AstNode, ExprCtx, ExprArgs))
+        if (TSPtr<CExpressionBase> Result = AnalyzeExpressionAstImpl(AstNode, ExprCtx, ExprArgs))
         {
-            if (TSPtr<uLang::CExpressionBase> DecayedResult = DecayReference(Result, ExprCtx.ReferenceableContext))
+            if (TSPtr<CExpressionBase> DecayedResult = DecayReference(Result, ExprCtx.ReferenceableContext))
             {
                 return DecayedResult;
             }
             return Result;
         }
-        if (TSPtr<uLang::CExpressionBase> DecayedAstNode = DecayReference(AstNode, ExprCtx.ReferenceableContext))
+        if (TSPtr<CExpressionBase> DecayedAstNode = DecayReference(AstNode, ExprCtx.ReferenceableContext))
         {
             return DecayedAstNode;
         }
         return nullptr;
     }
 
-    TSPtr<uLang::CExpressionBase> AnalyzeExpressionAstImpl(
-        const TSRef<uLang::CExpressionBase>& AstNode,
+    TSPtr<CExpressionBase> AnalyzeExpressionAstImpl(
+        const TSRef<CExpressionBase>& AstNode,
         const SExprCtx& ExprCtx,
         const SExprArgs& ExprArgs = {})
     {
-        const uLang::EAstNodeType NodeType = AstNode->GetNodeType();
+        const EAstNodeType NodeType = AstNode->GetNodeType();
         if (!AstNode->MayHaveAttributes())
         {
             MaybeAppendAttributesNotAllowedError(*AstNode);
@@ -10071,154 +10071,154 @@ private:
 
         TGuardValue VstNodeGuard(_Context._VstNode, AstNode->GetMappedVstNode() ? AstNode->GetMappedVstNode() : _Context._VstNode);
 
-        bool bCouldBeAnalyzingArgument = NodeType == Cases<uLang::EAstNodeType::Invoke_MakeNamed, uLang::EAstNodeType::Invoke_MakeTuple>;
+        bool bCouldBeAnalyzingArgument = NodeType == Cases<EAstNodeType::Invoke_MakeNamed, EAstNodeType::Invoke_MakeTuple>;
         TGuardValue<bool> MightBeAnalyzingArgument(_Context._bIsAnalyzingArgumentsInInvocation, bCouldBeAnalyzingArgument ? _Context._bIsAnalyzingArgumentsInInvocation : false);
 
         switch (NodeType)
         {
-            case uLang::EAstNodeType::Error_:
+            case EAstNodeType::Error_:
                 // Ignore errors, as they correspond to a glitch produced during desugaring.
                 return nullptr;
 
-            case uLang::EAstNodeType::Noop_:
+            case EAstNodeType::Noop_:
                 return nullptr;
 
-            case uLang::EAstNodeType::Placeholder_: return AnalyzePlaceholder(static_cast<CExprPlaceholder&>(*AstNode), ExprCtx);
+            case EAstNodeType::Placeholder_: return AnalyzePlaceholder(static_cast<CExprPlaceholder&>(*AstNode), ExprCtx);
 
             // Helper expressions
-            case uLang::EAstNodeType::External: goto analysis_error;
-            case uLang::EAstNodeType::PathPlusSymbol: return AnalyzePathPlusSymbol(static_cast<CExprPathPlusSymbol&>(*AstNode), ExprCtx);
+            case EAstNodeType::External: goto analysis_error;
+            case EAstNodeType::PathPlusSymbol: return AnalyzePathPlusSymbol(static_cast<CExprPathPlusSymbol&>(*AstNode), ExprCtx);
 
             // Literals
-            case uLang::EAstNodeType::Literal_Logic: return nullptr; 
-            case uLang::EAstNodeType::Literal_Number: return AnalyzeNumberLiteral(static_cast<CExprNumber&>(*AstNode), ExprCtx);
-            case uLang::EAstNodeType::Literal_Char: return AnalyzeCharLiteral(static_cast<CExprChar&>(*AstNode), ExprCtx);
-            case uLang::EAstNodeType::Literal_String: return AnalyzeStringLiteral(static_cast<CExprString&>(*AstNode), ExprCtx);
-            case uLang::EAstNodeType::Literal_Path: return AnalyzePathLiteral(static_cast<CExprPath&>(*AstNode), ExprCtx);
-            case uLang::EAstNodeType::Literal_Enum: goto analysis_error;
-            case uLang::EAstNodeType::Literal_Type: goto analysis_error;
-            case uLang::EAstNodeType::Literal_Function: return AnalyzeFunctionLiteral(static_cast<CExprFunctionLiteral&>(*AstNode), ExprCtx);
+            case EAstNodeType::Literal_Logic: return nullptr; 
+            case EAstNodeType::Literal_Number: return AnalyzeNumberLiteral(static_cast<CExprNumber&>(*AstNode), ExprCtx);
+            case EAstNodeType::Literal_Char: return AnalyzeCharLiteral(static_cast<CExprChar&>(*AstNode), ExprCtx);
+            case EAstNodeType::Literal_String: return AnalyzeStringLiteral(static_cast<CExprString&>(*AstNode), ExprCtx);
+            case EAstNodeType::Literal_Path: return AnalyzePathLiteral(static_cast<CExprPath&>(*AstNode), ExprCtx);
+            case EAstNodeType::Literal_Enum: goto analysis_error;
+            case EAstNodeType::Literal_Type: goto analysis_error;
+            case EAstNodeType::Literal_Function: return AnalyzeFunctionLiteral(static_cast<CExprFunctionLiteral&>(*AstNode), ExprCtx);
 
             // Identifiers
-            case uLang::EAstNodeType::Identifier_Unresolved: return AnalyzeIdentifier(static_cast<CExprIdentifierUnresolved&>(*AstNode), ExprCtx, ExprArgs);
-            case uLang::EAstNodeType::Identifier_Class: goto analysis_error;
-            case uLang::EAstNodeType::Identifier_Module: goto analysis_error;
-            case uLang::EAstNodeType::Identifier_ModuleAlias: goto analysis_error;
-            case uLang::EAstNodeType::Identifier_Enum: goto analysis_error;
-            case uLang::EAstNodeType::Identifier_Interface: goto analysis_error;
-            case uLang::EAstNodeType::Identifier_Data: goto analysis_error;
-            case uLang::EAstNodeType::Identifier_TypeAlias: goto analysis_error;
-            case uLang::EAstNodeType::Identifier_TypeVariable: goto analysis_error;
+            case EAstNodeType::Identifier_Unresolved: return AnalyzeIdentifier(static_cast<CExprIdentifierUnresolved&>(*AstNode), ExprCtx, ExprArgs);
+            case EAstNodeType::Identifier_Class: goto analysis_error;
+            case EAstNodeType::Identifier_Module: goto analysis_error;
+            case EAstNodeType::Identifier_ModuleAlias: goto analysis_error;
+            case EAstNodeType::Identifier_Enum: goto analysis_error;
+            case EAstNodeType::Identifier_Interface: goto analysis_error;
+            case EAstNodeType::Identifier_Data: goto analysis_error;
+            case EAstNodeType::Identifier_TypeAlias: goto analysis_error;
+            case EAstNodeType::Identifier_TypeVariable: goto analysis_error;
 
             // this returns nullptr because it can be validly encountered if you create a CExprInvocation with an already resolved 
             // CExprIdentifierFunction callee, and there is not currently any work the analyzer needs to do to a CExprIdentifierFunction
-            case uLang::EAstNodeType::Identifier_Function: return nullptr;
+            case EAstNodeType::Identifier_Function: return nullptr;
 
-            case uLang::EAstNodeType::Identifier_OverloadedFunction: goto analysis_error;
-            case uLang::EAstNodeType::Identifier_Self: goto analysis_error;
-            case uLang::EAstNodeType::Identifier_BuiltInMacro: goto analysis_error;
-            case uLang::EAstNodeType::Identifier_Local: goto analysis_error;
+            case EAstNodeType::Identifier_OverloadedFunction: goto analysis_error;
+            case EAstNodeType::Identifier_Self: goto analysis_error;
+            case EAstNodeType::Identifier_BuiltInMacro: goto analysis_error;
+            case EAstNodeType::Identifier_Local: goto analysis_error;
 
             // Multi purpose syntax
-            case uLang::EAstNodeType::Definition: return AnalyzeDefinition(static_cast<CExprDefinition&>(*AstNode), ExprCtx);
+            case EAstNodeType::Definition: return AnalyzeDefinition(static_cast<CExprDefinition&>(*AstNode), ExprCtx);
 
             // Macro
-            case uLang::EAstNodeType::MacroCall: return AnalyzeMacroCall(AstNode.As<CExprMacroCall>(), ExprCtx, ExprArgs);
+            case EAstNodeType::MacroCall: return AnalyzeMacroCall(AstNode.As<CExprMacroCall>(), ExprCtx, ExprArgs);
 
             // Invocations
-            case uLang::EAstNodeType::Invoke_Invocation: return AnalyzeInvocation(AstNode.As<CExprInvocation>(), ExprCtx, ExprArgs);
-            case uLang::EAstNodeType::Invoke_UnaryArithmetic: return AnalyzeUnaryArithmetic(AstNode.As<CExprUnaryArithmetic>(), ExprCtx);
-            case uLang::EAstNodeType::Invoke_BinaryArithmetic: return AnalyzeBinaryArithmetic(AstNode.As<CExprBinaryArithmetic>(), ExprCtx);
-            case uLang::EAstNodeType::Invoke_ShortCircuitAnd: return AnalyzeBinaryOpLogicalAnd(static_cast<CExprShortCircuitAnd&>(*AstNode), ExprCtx);
-            case uLang::EAstNodeType::Invoke_ShortCircuitOr: return AnalyzeBinaryOpLogicalOr(static_cast<CExprShortCircuitOr&>(*AstNode), ExprCtx);
-            case uLang::EAstNodeType::Invoke_LogicalNot: return AnalyzeLogicalNot(static_cast<CExprLogicalNot&>(*AstNode), ExprCtx);
-            case uLang::EAstNodeType::Invoke_Comparison: return AnalyzeComparison(AstNode.As<CExprComparison>(), ExprCtx);
-            case uLang::EAstNodeType::Invoke_QueryValue: return AnalyzeQueryValue(AstNode.As<CExprQueryValue>(), ExprCtx);
-            case uLang::EAstNodeType::Invoke_MakeOption: goto analysis_error;
-            case uLang::EAstNodeType::Invoke_MakeArray: goto analysis_error;
-            case uLang::EAstNodeType::Invoke_MakeMap: goto analysis_error;
-            case uLang::EAstNodeType::Invoke_MakeTuple: return AnalyzeTupleValue(static_cast<CExprMakeTuple&>(*AstNode), ExprCtx, ExprArgs);
-            case uLang::EAstNodeType::Invoke_TupleElement: goto analysis_error;
-            case uLang::EAstNodeType::Invoke_MakeRange: return AnalyzeMakeRange(static_cast<CExprMakeRange&>(*AstNode), ExprCtx);
-            case uLang::EAstNodeType::Invoke_Type: goto analysis_error;
-            case uLang::EAstNodeType::Invoke_PointerToReference: return AnalyzePointerToReference(AstNode.As<CExprPointerToReference>(), ExprCtx);
-            case uLang::EAstNodeType::Invoke_Set: return AnalyzeSet(AstNode.As<CExprSet>(), ExprCtx);
-            case uLang::EAstNodeType::Invoke_NewPointer: goto analysis_error;
-            case uLang::EAstNodeType::Invoke_ReferenceToValue: goto analysis_error;
+            case EAstNodeType::Invoke_Invocation: return AnalyzeInvocation(AstNode.As<CExprInvocation>(), ExprCtx, ExprArgs);
+            case EAstNodeType::Invoke_UnaryArithmetic: return AnalyzeUnaryArithmetic(AstNode.As<CExprUnaryArithmetic>(), ExprCtx);
+            case EAstNodeType::Invoke_BinaryArithmetic: return AnalyzeBinaryArithmetic(AstNode.As<CExprBinaryArithmetic>(), ExprCtx);
+            case EAstNodeType::Invoke_ShortCircuitAnd: return AnalyzeBinaryOpLogicalAnd(static_cast<CExprShortCircuitAnd&>(*AstNode), ExprCtx);
+            case EAstNodeType::Invoke_ShortCircuitOr: return AnalyzeBinaryOpLogicalOr(static_cast<CExprShortCircuitOr&>(*AstNode), ExprCtx);
+            case EAstNodeType::Invoke_LogicalNot: return AnalyzeLogicalNot(static_cast<CExprLogicalNot&>(*AstNode), ExprCtx);
+            case EAstNodeType::Invoke_Comparison: return AnalyzeComparison(AstNode.As<CExprComparison>(), ExprCtx);
+            case EAstNodeType::Invoke_QueryValue: return AnalyzeQueryValue(AstNode.As<CExprQueryValue>(), ExprCtx);
+            case EAstNodeType::Invoke_MakeOption: goto analysis_error;
+            case EAstNodeType::Invoke_MakeArray: goto analysis_error;
+            case EAstNodeType::Invoke_MakeMap: goto analysis_error;
+            case EAstNodeType::Invoke_MakeTuple: return AnalyzeTupleValue(static_cast<CExprMakeTuple&>(*AstNode), ExprCtx, ExprArgs);
+            case EAstNodeType::Invoke_TupleElement: goto analysis_error;
+            case EAstNodeType::Invoke_MakeRange: return AnalyzeMakeRange(static_cast<CExprMakeRange&>(*AstNode), ExprCtx);
+            case EAstNodeType::Invoke_Type: goto analysis_error;
+            case EAstNodeType::Invoke_PointerToReference: return AnalyzePointerToReference(AstNode.As<CExprPointerToReference>(), ExprCtx);
+            case EAstNodeType::Invoke_Set: return AnalyzeSet(AstNode.As<CExprSet>(), ExprCtx);
+            case EAstNodeType::Invoke_NewPointer: goto analysis_error;
+            case EAstNodeType::Invoke_ReferenceToValue: goto analysis_error;
 
-            case uLang::EAstNodeType::Assignment: return AnalyzeAssignment(AsNullable<CExprAssignment>(AstNode), ExprCtx);
+            case EAstNodeType::Assignment: return AnalyzeAssignment(AsNullable<CExprAssignment>(AstNode), ExprCtx);
 
             // TypeFormers
-            case uLang::EAstNodeType::Invoke_ArrayFormer: return AnalyzeArrayTypeFormer(static_cast<CExprArrayTypeFormer&>(*AstNode), ExprCtx);
-            case uLang::EAstNodeType::Invoke_GeneratorFormer: goto analysis_error;
-            case uLang::EAstNodeType::Invoke_MapFormer: return AnalyzeMapTypeFormer(static_cast<CExprMapTypeFormer&>(*AstNode), ExprCtx);
-            case uLang::EAstNodeType::Invoke_OptionFormer: return AnalyzeOptionTypeFormer(static_cast<CExprOptionTypeFormer&>(*AstNode), ExprCtx);
-            case uLang::EAstNodeType::Invoke_Subtype: goto analysis_error;
-            case uLang::EAstNodeType::Invoke_TupleType: goto analysis_error;
-            case uLang::EAstNodeType::Invoke_Arrow: return AnalyzeArrow(static_cast<CExprArrow&>(*AstNode), ExprCtx);
+            case EAstNodeType::Invoke_ArrayFormer: return AnalyzeArrayTypeFormer(static_cast<CExprArrayTypeFormer&>(*AstNode), ExprCtx);
+            case EAstNodeType::Invoke_GeneratorFormer: goto analysis_error;
+            case EAstNodeType::Invoke_MapFormer: return AnalyzeMapTypeFormer(static_cast<CExprMapTypeFormer&>(*AstNode), ExprCtx);
+            case EAstNodeType::Invoke_OptionFormer: return AnalyzeOptionTypeFormer(static_cast<CExprOptionTypeFormer&>(*AstNode), ExprCtx);
+            case EAstNodeType::Invoke_Subtype: goto analysis_error;
+            case EAstNodeType::Invoke_TupleType: goto analysis_error;
+            case EAstNodeType::Invoke_Arrow: return AnalyzeArrow(static_cast<CExprArrow&>(*AstNode), ExprCtx);
 
-            case uLang::EAstNodeType::Invoke_ArchetypeInstantiation:  goto analysis_error;
+            case EAstNodeType::Invoke_ArchetypeInstantiation:  goto analysis_error;
 
-            case uLang::EAstNodeType::Invoke_MakeNamed: return AnalyzeMakeNamed(static_cast<CExprMakeNamed&>(*AstNode), ExprCtx);
+            case EAstNodeType::Invoke_MakeNamed: return AnalyzeMakeNamed(static_cast<CExprMakeNamed&>(*AstNode), ExprCtx);
 
             // Flow Control
-            case uLang::EAstNodeType::Flow_CodeBlock: AnalyzeCodeBlock(static_cast<CExprCodeBlock&>(*AstNode), ExprCtx); return nullptr;
-            case uLang::EAstNodeType::Flow_Let: goto analysis_error;
-            case uLang::EAstNodeType::Flow_Defer: goto analysis_error;
-            case uLang::EAstNodeType::Flow_Return: return AnalyzeReturn(static_cast<CExprReturn&>(*AstNode), ExprCtx);
-            case uLang::EAstNodeType::Flow_If: return AnalyzeIf(static_cast<uLang::CExprIf&>(*AstNode), ExprCtx);
-            case uLang::EAstNodeType::Flow_First: goto analysis_error;
-            case uLang::EAstNodeType::Flow_Iteration: goto analysis_error;
-            case uLang::EAstNodeType::Flow_Loop: goto analysis_error;
-            case uLang::EAstNodeType::Flow_Break: return AnalyzeBreak(static_cast<CExprBreak&>(*AstNode), ExprCtx);
-            case uLang::EAstNodeType::Flow_ProfileBlock: goto analysis_error;
+            case EAstNodeType::Flow_CodeBlock: AnalyzeCodeBlock(static_cast<CExprCodeBlock&>(*AstNode), ExprCtx); return nullptr;
+            case EAstNodeType::Flow_Let: goto analysis_error;
+            case EAstNodeType::Flow_Defer: goto analysis_error;
+            case EAstNodeType::Flow_Return: return AnalyzeReturn(static_cast<CExprReturn&>(*AstNode), ExprCtx);
+            case EAstNodeType::Flow_If: return AnalyzeIf(static_cast<CExprIf&>(*AstNode), ExprCtx);
+            case EAstNodeType::Flow_First: goto analysis_error;
+            case EAstNodeType::Flow_Iteration: goto analysis_error;
+            case EAstNodeType::Flow_Loop: goto analysis_error;
+            case EAstNodeType::Flow_Break: return AnalyzeBreak(static_cast<CExprBreak&>(*AstNode), ExprCtx);
+            case EAstNodeType::Flow_ProfileBlock: goto analysis_error;
 
             // Concurrency Primitives
-            case uLang::EAstNodeType::Concurrent_Sync: goto analysis_error;
-            case uLang::EAstNodeType::Concurrent_Rush: goto analysis_error;
-            case uLang::EAstNodeType::Concurrent_Race: goto analysis_error;
-            case uLang::EAstNodeType::Concurrent_SyncIterated: goto analysis_error;
-            case uLang::EAstNodeType::Concurrent_RushIterated: goto analysis_error;
-            case uLang::EAstNodeType::Concurrent_RaceIterated: goto analysis_error;
-            case uLang::EAstNodeType::Concurrent_Branch: goto analysis_error;
-            case uLang::EAstNodeType::Concurrent_Spawn: goto analysis_error;
-            case uLang::EAstNodeType::Concurrent_Await: goto analysis_error;
-            case uLang::EAstNodeType::Concurrent_Batch: goto analysis_error;
-            case uLang::EAstNodeType::Concurrent_Upon: goto analysis_error;
-            case uLang::EAstNodeType::Concurrent_When: goto analysis_error;
+            case EAstNodeType::Concurrent_Sync: goto analysis_error;
+            case EAstNodeType::Concurrent_Rush: goto analysis_error;
+            case EAstNodeType::Concurrent_Race: goto analysis_error;
+            case EAstNodeType::Concurrent_SyncIterated: goto analysis_error;
+            case EAstNodeType::Concurrent_RushIterated: goto analysis_error;
+            case EAstNodeType::Concurrent_RaceIterated: goto analysis_error;
+            case EAstNodeType::Concurrent_Branch: goto analysis_error;
+            case EAstNodeType::Concurrent_Spawn: goto analysis_error;
+            case EAstNodeType::Concurrent_Await: goto analysis_error;
+            case EAstNodeType::Concurrent_Batch: goto analysis_error;
+            case EAstNodeType::Concurrent_Upon: goto analysis_error;
+            case EAstNodeType::Concurrent_When: goto analysis_error;
 
             // Definitions
-            case uLang::EAstNodeType::Definition_Module: goto analysis_error;
-            case uLang::EAstNodeType::Definition_Enum: goto analysis_error;
-            case uLang::EAstNodeType::Definition_Interface: goto analysis_error;
-            case uLang::EAstNodeType::Definition_Class: goto analysis_error;
-            case uLang::EAstNodeType::Definition_Data: goto analysis_error;
-            case uLang::EAstNodeType::Definition_IterationPair: goto analysis_error;
-            case uLang::EAstNodeType::Definition_Function: goto analysis_error;
-            case uLang::EAstNodeType::Definition_TypeAlias: goto analysis_error;
-            case uLang::EAstNodeType::Definition_Using: goto analysis_error;
-            case uLang::EAstNodeType::Definition_Import: goto analysis_error;
-            case uLang::EAstNodeType::Definition_Where: return AnalyzeWhere(static_cast<CExprWhere&>(*AstNode), ExprCtx);
-            case uLang::EAstNodeType::Definition_Var: return AnalyzeVar(static_cast<CExprVar&>(*AstNode), ExprCtx);
-            case uLang::EAstNodeType::Definition_Live: return AnalyzeLive(static_cast<CExprLive&>(*AstNode), ExprCtx);
-            case uLang::EAstNodeType::Definition_ScopedAccessLevel: goto analysis_error;
+            case EAstNodeType::Definition_Module: goto analysis_error;
+            case EAstNodeType::Definition_Enum: goto analysis_error;
+            case EAstNodeType::Definition_Interface: goto analysis_error;
+            case EAstNodeType::Definition_Class: goto analysis_error;
+            case EAstNodeType::Definition_Data: goto analysis_error;
+            case EAstNodeType::Definition_IterationPair: goto analysis_error;
+            case EAstNodeType::Definition_Function: goto analysis_error;
+            case EAstNodeType::Definition_TypeAlias: goto analysis_error;
+            case EAstNodeType::Definition_Using: goto analysis_error;
+            case EAstNodeType::Definition_Import: goto analysis_error;
+            case EAstNodeType::Definition_Where: return AnalyzeWhere(static_cast<CExprWhere&>(*AstNode), ExprCtx);
+            case EAstNodeType::Definition_Var: return AnalyzeVar(static_cast<CExprVar&>(*AstNode), ExprCtx);
+            case EAstNodeType::Definition_Live: return AnalyzeLive(static_cast<CExprLive&>(*AstNode), ExprCtx);
+            case EAstNodeType::Definition_ScopedAccessLevel: goto analysis_error;
 
             // Containing Context - may contain expressions though they aren't expressions themselves
-            case uLang::EAstNodeType::Context_Project: goto analysis_error;
-            case uLang::EAstNodeType::Context_CompilationUnit: goto analysis_error;
-            case uLang::EAstNodeType::Context_Package: goto analysis_error;
-            case uLang::EAstNodeType::Context_Snippet: goto analysis_error;
+            case EAstNodeType::Context_Project: goto analysis_error;
+            case EAstNodeType::Context_CompilationUnit: goto analysis_error;
+            case EAstNodeType::Context_Package: goto analysis_error;
+            case EAstNodeType::Context_Snippet: goto analysis_error;
 
             // IR nodes should not be here
-            case uLang::EAstNodeType::Ir_AllOne: goto analysis_error;
-            case uLang::EAstNodeType::Ir_For: goto analysis_error;
-            case uLang::EAstNodeType::Ir_IteratedBody: goto analysis_error;
-            case uLang::EAstNodeType::Ir_ArrayAdd: goto analysis_error;
-            case uLang::EAstNodeType::Ir_MapAdd: goto analysis_error;
-            case uLang::EAstNodeType::Ir_ArrayUnsafeCall: goto analysis_error;
-            case uLang::EAstNodeType::Ir_ConvertToDynamic: goto analysis_error;
-            case uLang::EAstNodeType::Ir_ConvertFromDynamic: goto analysis_error;
-            case uLang::EAstNodeType::Ir_DataOfDynamic: goto analysis_error;
+            case EAstNodeType::Ir_AllOne: goto analysis_error;
+            case EAstNodeType::Ir_For: goto analysis_error;
+            case EAstNodeType::Ir_IteratedBody: goto analysis_error;
+            case EAstNodeType::Ir_ArrayAdd: goto analysis_error;
+            case EAstNodeType::Ir_MapAdd: goto analysis_error;
+            case EAstNodeType::Ir_ArrayUnsafeCall: goto analysis_error;
+            case EAstNodeType::Ir_ConvertToDynamic: goto analysis_error;
+            case EAstNodeType::Ir_ConvertFromDynamic: goto analysis_error;
+            case EAstNodeType::Ir_DataOfDynamic: goto analysis_error;
 
             default:
             analysis_error:
@@ -10230,7 +10230,7 @@ private:
                     AstNode->GetMappedVstNode()->Whence().BeginColumn() + 1,
                     AstNode->GetMappedVstNode()->Whence().EndRow() + 1,
                     AstNode->GetMappedVstNode()->Whence().EndColumn() + 1);
-                return TSPtr<uLang::CExpressionBase>();
+                return TSPtr<CExpressionBase>();
             }
         }
     }
@@ -10242,7 +10242,7 @@ private:
         {
             CodeBlock._AssociatedScope = _Context._Scope->CreateNestedControlScope();
         }
-        TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, CodeBlock._AssociatedScope);
+        TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, CodeBlock._AssociatedScope);
 
         const SExprCtx LeadingStatementExprCtx = ExprCtx.AllowReturnFromLeadingStatementsAsSubexpressionOfReturn().WithResultIsIgnored();
         const SExprCtx LastStatementExprCtx =
@@ -10254,7 +10254,7 @@ private:
         for (int32_t StatementIndex = 0; StatementIndex < CodeBlock.GetSubExprs().Num(); ++StatementIndex)
         {
             const bool bIsLastExpression = StatementIndex == CodeBlock.GetSubExprs().Num() - 1;
-            if (TSPtr<uLang::CExpressionBase> NewStatement = AnalyzeExpressionAst(
+            if (TSPtr<CExpressionBase> NewStatement = AnalyzeExpressionAst(
                 CodeBlock.GetSubExprs()[StatementIndex],
                 bIsLastExpression ? LastStatementExprCtx : LeadingStatementExprCtx))
             {
@@ -10266,21 +10266,21 @@ private:
         //        (approaching on n^2) -- there should be a better way to check this on the initial ProcessExpression()
         // NOTE: The converse (i.e. async expressions used in an immediate context) is handled at the locus where it occurs
         if (ExprCtx.ResultContext == ResultIsSpawned
-            && CodeBlock.DetermineInvokeTime(*_Program) != uLang::EInvokeTime::Async
+            && CodeBlock.DetermineInvokeTime(*_Program) != EInvokeTime::Async
             && !SemanticTypeUtils::IsUnknownType(CodeBlock.GetResultType(*_Program)))
         {
             AppendGlitch(
                 CodeBlock,
-                uLang::EDiagnostic::ErrSemantic_ExpectedAsyncExprs,
+                EDiagnostic::ErrSemantic_ExpectedAsyncExprs,
                 "Expected async expression(s) (such as a coroutine or concurrency primitive) and only found immediate expression(s) (such as an immediate function call).");
         }
-        // NOTE: We've switched to testing for errors in the `Args._ExpectedInvokeTime == uLang::EInvokeTime::Immediate`
+        // NOTE: We've switched to testing for errors in the `Args._ExpectedInvokeTime == EInvokeTime::Immediate`
         //       scenario with each of the async expression types instead. This allows for us to catch multiple
         //       erroring expressions (not just the first), and saves us on the re-traversal cost of 
         //       `FindFirstAsyncSubExpr()`
     }
 
-    TSRef<CExprMakeTuple> WrapExpressionListAsTuple(TArray<TSRef<uLang::CExpressionBase>>&& Expressions, const Vst::Node* NonReciprocalVstNode)
+    TSRef<CExprMakeTuple> WrapExpressionListAsTuple(TArray<TSRef<CExpressionBase>>&& Expressions, const Vst::Node* NonReciprocalVstNode)
     {
         TSRef<CExprMakeTuple> Tuple = TSRef<CExprMakeTuple>::New(Expressions.Num());
         Tuple->SetSubExprs(Move(Expressions));
@@ -10288,7 +10288,7 @@ private:
         return Tuple;
     }
 
-    TSRef<CExprCodeBlock> WrapExpressionListAsCodeBlock(TArray<TSRef<uLang::CExpressionBase>>&& Expressions, const Vst::Node* NonReciprocalVstNode)
+    TSRef<CExprCodeBlock> WrapExpressionListAsCodeBlock(TArray<TSRef<CExpressionBase>>&& Expressions, const Vst::Node* NonReciprocalVstNode)
     {
         TSRef<CExprCodeBlock> Block = TSRef<CExprCodeBlock>::New(Expressions.Num());
         Block->SetSubExprs(Move(Expressions));
@@ -10302,8 +10302,8 @@ private:
         const SExprCtx& ExprCtx,
         const bool bIsClassBlockClause = false)
     {
-        TArray<TSRef<uLang::CExpressionBase>> Expressions;
-        for (TSRef<uLang::CExpressionBase>& Expression : Clause.Exprs())
+        TArray<TSRef<CExpressionBase>> Expressions;
+        for (TSRef<CExpressionBase>& Expression : Clause.Exprs())
         {
             Expressions.Add(Move(Expression));
         }
@@ -10312,7 +10312,7 @@ private:
         {
             // If there are multiple comma separated subexpressions, wrap them in a CExprMakeTuple that is
             // the sole subexpression of the resulting code block.
-            TSRef<uLang::CExpressionBase> Tuple = WrapExpressionListAsTuple(Move(Expressions), NonReciprocalVstNode);
+            TSRef<CExpressionBase> Tuple = WrapExpressionListAsTuple(Move(Expressions), NonReciprocalVstNode);
             Expressions = { Tuple };
         }
 
@@ -10326,15 +10326,15 @@ private:
         return CodeBlock;
     }
 
-    TSRef<uLang::CExpressionBase> InterpretMacroClauseAsExpression(CExprMacroCall::CClause& Clause, const Vst::Node* NonReciprocalVstNode)
+    TSRef<CExpressionBase> InterpretMacroClauseAsExpression(CExprMacroCall::CClause& Clause, const Vst::Node* NonReciprocalVstNode)
     {
-        TArray<TSRef<uLang::CExpressionBase>> Expressions;
-        for (TSRef<uLang::CExpressionBase>& Expression : Clause.Exprs())
+        TArray<TSRef<CExpressionBase>> Expressions;
+        for (TSRef<CExpressionBase>& Expression : Clause.Exprs())
         {
             Expressions.Add(Move(Expression));
         }
 
-        TSPtr<uLang::CExpressionBase> Result;
+        TSPtr<CExpressionBase> Result;
         if (Expressions.Num() == 1)
         {
             // If this is a single expression, use it directly.
@@ -10353,26 +10353,26 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzePlaceholder(CExprPlaceholder& Placeholder, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzePlaceholder(CExprPlaceholder& Placeholder, const SExprCtx& ExprCtx)
     {
         // TODO: see SOL-2765.  The related error message should incorporate context.
-        AppendGlitch(Placeholder, uLang::EDiagnostic::ErrSemantic_Placeholder);
+        AppendGlitch(Placeholder, EDiagnostic::ErrSemantic_Placeholder);
         return nullptr;
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzePathPlusSymbol(CExprPathPlusSymbol& PathPlusSymbolAst, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzePathPlusSymbol(CExprPathPlusSymbol& PathPlusSymbolAst, const SExprCtx& ExprCtx)
     {
         // SOL-3214: this should get replaced with a CExprPath once the path data type is implemented
         TSRef<CExprString> Result = TSRef<CExprString>::New(
             CUTF8String(
                 "%s%s%s",
-                _Context._Scope->GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator).AsCString(),
+                _Context._Scope->GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString(),
                 PathPlusSymbolAst._Symbol.IsNull() ? "" : "/",
                 PathPlusSymbolAst._Symbol.AsCString()));
         Result->SetNonReciprocalMappedVstNode(_Context._VstNode);
 
-        if (TSPtr<uLang::CExpressionBase> ReplaceResult = AnalyzeStringLiteral(*Result, ExprCtx))
+        if (TSPtr<CExpressionBase> ReplaceResult = AnalyzeStringLiteral(*Result, ExprCtx))
         {
             return ReplaceResult;
         }
@@ -10380,48 +10380,48 @@ private:
     }
 
     // Produce an error message for a skipping jump (break/return) that is in an invalid context.
-    bool ValidateSkippingJumpContext(uLang::CAstNode& AstNode)
+    bool ValidateSkippingJumpContext(CAstNode& AstNode)
     {
         if (_Context._Breakable)
         {
-            if (_Context._Breakable->GetNodeType() == uLang::EAstNodeType::Flow_Defer)
+            if (_Context._Breakable->GetNodeType() == EAstNodeType::Flow_Defer)
             {
-                AppendGlitch(AstNode, uLang::EDiagnostic::ErrSemantic_MayNotSkipOutOfDefer);
+                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfDefer);
                 return true;
             }
-            else if (_Context._Breakable->GetNodeType() == uLang::EAstNodeType::Concurrent_Spawn)
+            else if (_Context._Breakable->GetNodeType() == EAstNodeType::Concurrent_Spawn)
             {
-                AppendGlitch(AstNode, uLang::EDiagnostic::ErrSemantic_MayNotSkipOutOfSpawn);
+                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfSpawn);
                 return true;
             }
-            else if (_Context._Breakable->GetNodeType() == uLang::EAstNodeType::Concurrent_Branch)
+            else if (_Context._Breakable->GetNodeType() == EAstNodeType::Concurrent_Branch)
             {
-                AppendGlitch(AstNode, uLang::EDiagnostic::ErrSemantic_MayNotSkipOutOfBranch);
+                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfBranch);
                 return true;
             }
-            else if (_Context._Breakable->GetNodeType() == uLang::EAstNodeType::Invoke_ArchetypeInstantiation)
+            else if (_Context._Breakable->GetNodeType() == EAstNodeType::Invoke_ArchetypeInstantiation)
             {
-                AppendGlitch(AstNode, uLang::EDiagnostic::ErrSemantic_MayNotSkipOutOfArchetype);
+                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfArchetype);
                 return true;
             }
-            else if (_Context._Breakable->GetNodeType() == uLang::EAstNodeType::Concurrent_When)
+            else if (_Context._Breakable->GetNodeType() == EAstNodeType::Concurrent_When)
             {
-                AppendGlitch(AstNode, uLang::EDiagnostic::ErrSemantic_MayNotSkipOutOfWhen);
+                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfWhen);
                 return true;
             }
-            else if (_Context._Breakable->GetNodeType() == uLang::EAstNodeType::Concurrent_Upon)
+            else if (_Context._Breakable->GetNodeType() == EAstNodeType::Concurrent_Upon)
             {
-                AppendGlitch(AstNode, uLang::EDiagnostic::ErrSemantic_MayNotSkipOutOfUpon);
+                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfUpon);
                 return true;
             }
-            else if (_Context._Breakable->GetNodeType() == uLang::EAstNodeType::Assignment)
+            else if (_Context._Breakable->GetNodeType() == EAstNodeType::Assignment)
             {
-                AppendGlitch(AstNode, uLang::EDiagnostic::ErrSemantic_MayNotSkipOutOfSetLive);
+                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfSetLive);
                 return true;
             }
-            else if (_Context._Breakable->GetNodeType() == uLang::EAstNodeType::Definition_Data)
+            else if (_Context._Breakable->GetNodeType() == EAstNodeType::Definition_Data)
             {
-                AppendGlitch(AstNode, uLang::EDiagnostic::ErrSemantic_MayNotSkipOutOfVarLive);
+                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfVarLive);
                 return true;
             }
         }
@@ -10429,13 +10429,13 @@ private:
         return false;
     }
 
-    TSPtr<uLang::CExpressionBase> AnalyzeBreak(CExprBreak& Break, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeBreak(CExprBreak& Break, const SExprCtx& ExprCtx)
     {       
         if (!_Context._Function)
         {
             AppendGlitch(
                 Break,
-                uLang::EDiagnostic::ErrSemantic_UnexpectedIdentifier,
+                EDiagnostic::ErrSemantic_UnexpectedIdentifier,
                 "`break` may only be used in a function.");
             return ReplaceMapping(Break, TSRef<CExprError>::New());
         }
@@ -10448,15 +10448,15 @@ private:
             {
                 // If there wasn't an error about this specific context, check for a generic error
                 // about breaking out of a non-breakable context.
-                if (!_Context._Breakable || _Context._Breakable->GetNodeType() != uLang::EAstNodeType::Flow_Loop)
+                if (!_Context._Breakable || _Context._Breakable->GetNodeType() != EAstNodeType::Flow_Loop)
                 {
-                    AppendGlitch(Break, uLang::EDiagnostic::ErrSemantic_BreakNotInBreakableContext);
+                    AppendGlitch(Break, EDiagnostic::ErrSemantic_BreakNotInBreakableContext);
                 }
             }
 
             if (ExprCtx.AllowedEffects[EEffect::decides])
             {
-                AppendGlitch(Break, uLang::EDiagnostic::ErrSemantic_BreakInFailureContext);
+                AppendGlitch(Break, EDiagnostic::ErrSemantic_BreakInFailureContext);
             }
 
             // Link the associated control flow to the break AST node.
@@ -10480,12 +10480,12 @@ private:
         {
             AppendGlitch(
                 Expression,
-                uLang::EDiagnostic::ErrSemantic_NamedMustBeInApplicationContext,
+                EDiagnostic::ErrSemantic_NamedMustBeInApplicationContext,
                 CUTF8String("Named parameter '%s' only supported in a function application context", 
                     Expression.GetName().AsCString()));
         }
 
-        if (TSPtr<uLang::CExpressionBase> Argument = AnalyzeExpressionAst(Expression.GetValue().AsRef(), ExprCtx))
+        if (TSPtr<CExpressionBase> Argument = AnalyzeExpressionAst(Expression.GetValue().AsRef(), ExprCtx))
         {
             Expression.SetValue(Move(Argument));
         }
@@ -10495,13 +10495,13 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeReturn(CExprReturn& Return, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeReturn(CExprReturn& Return, const SExprCtx& ExprCtx)
     {
         if (!_Context._Function)
         {
             AppendGlitch(
                 Return,
-                uLang::EDiagnostic::ErrSemantic_UnexpectedIdentifier,
+                EDiagnostic::ErrSemantic_UnexpectedIdentifier,
                 "`return` may only be used in a routine.");
             return ReplaceMapping(Return, TSRef<CExprError>::New());
         }
@@ -10511,11 +10511,11 @@ private:
         {
             if (ExprCtx.ReturnContext & ReturnIsDisallowedDueToFailureContext)
             {
-                AppendGlitch(Return, uLang::EDiagnostic::ErrSemantic_ReturnInFailureContext);
+                AppendGlitch(Return, EDiagnostic::ErrSemantic_ReturnInFailureContext);
             }
             else if (ExprCtx.ReturnContext & ReturnIsDisallowedDueToSubexpressionOfAnotherReturn)
             {
-                AppendGlitch(Return, uLang::EDiagnostic::ErrSemantic_InvalidPositionForReturn);
+                AppendGlitch(Return, EDiagnostic::ErrSemantic_InvalidPositionForReturn);
             }
         }
 
@@ -10529,7 +10529,7 @@ private:
         if (Return.Result())
         {
             const EReturnContext ResultReturnContext = ExprCtx.ReturnContext | ReturnIsDisallowedDueToSubexpressionOfAnotherReturn;
-            if (TSPtr<uLang::CExpressionBase> NewResult = AnalyzeExpressionAst(Return.Result().AsRef(), ExprCtx.WithResultIsReturned(&NegativeReturnType).With(ResultReturnContext)))
+            if (TSPtr<CExpressionBase> NewResult = AnalyzeExpressionAst(Return.Result().AsRef(), ExprCtx.WithResultIsReturned(&NegativeReturnType).With(ResultReturnContext)))
             {
                 Return.SetResult(Move(NewResult));
             }
@@ -10540,16 +10540,16 @@ private:
                 const CTypeBase* ResultType = Return.Result()->GetResultType(*_Program);
                 if (!IsSubtype(ResultType, &_Program->_trueType))
                 {
-                    AppendGlitch(*Return.Result(), uLang::EDiagnostic::WarnSemantic_VoidFunctionReturningValue);
+                    AppendGlitch(*Return.Result(), EDiagnostic::WarnSemantic_VoidFunctionReturningValue);
                 }
             }
 
             // Validate the result subexpression's type, and apply the return functor/type.
-            if (TSPtr<uLang::CExpressionBase> NewResult = ApplyTypeToExpression(
+            if (TSPtr<CExpressionBase> NewResult = ApplyTypeToExpression(
                 NegativeReturnType,
                 PositiveReturnType,
                 Return.Result().AsRef(),
-                uLang::EDiagnostic::ErrSemantic_IncompatibleReturnValue,
+                EDiagnostic::ErrSemantic_IncompatibleReturnValue,
                 "This function returns", "this return's argument"))
             {
                 Return.SetResult(Move(NewResult));
@@ -10559,7 +10559,7 @@ private:
         {
             AppendGlitch(
                 Return,
-                uLang::EDiagnostic::ErrSemantic_IncompatibleReturnValue,
+                EDiagnostic::ErrSemantic_IncompatibleReturnValue,
                 CUTF8String("This function returns a value of type %s, but this return does provide a value to return.",
                     NegativeReturnType.AsCode().AsCString()));
         }
@@ -10575,22 +10575,22 @@ private:
         return nullptr;
     }
 
-    TSRef<uLang::CExpressionBase> ReplaceWhereWithError(CExprWhere& Where)
+    TSRef<CExpressionBase> ReplaceWhereWithError(CExprWhere& Where)
     {
         TSRef<CExprError> Error = TSRef<CExprError>::New();
 
         // Retain the where lhs+rhses as children of the error to ensure they are around for deferred
-        // error reporting: e.g. reporting ambiguous definition errors using uLang::CDefinition::GetAstNode
+        // error reporting: e.g. reporting ambiguous definition errors using CDefinition::GetAstNode
         // for a definition introduced by the LHS of the where.
         Error->AppendChild(Where.Lhs());
-        for (const TSPtr<uLang::CExpressionBase>& Rhs : Where.Rhs())
+        for (const TSPtr<CExpressionBase>& Rhs : Where.Rhs())
         {
             Error->AppendChild(Rhs);
         }
         return ReplaceMapping(Where, Move(Error));
     }
 
-    TSRef<uLang::CExpressionBase> ReplaceNodeWithError(const TSRef<uLang::CExpressionBase>& Node)
+    TSRef<CExpressionBase> ReplaceNodeWithError(const TSRef<CExpressionBase>& Node)
     {
         TSRef<CExprError> Error = TSRef<CExprError>::New();
         Error->AppendChild(Node);
@@ -10599,27 +10599,27 @@ private:
 
     // Note this function will update in place the values for MaybeImmediate and MaybeIdentifier this is important because we expect the analyzed nodes to be alive for later analysis.
     template<typename OutNumberType>
-    TSPtr<uLang::CExpressionBase> AnalyzeAndExtractWhereBound(CExprWhere& Where, TSRef<uLang::CExpressionBase>& Definition, TSRef<uLang::CExpressionBase>& MaybeImmediate, TSRef<uLang::CExpressionBase>& MaybeIdentifier, OutNumberType& BoundOut, Vst::BinaryOpCompare::op& Comparator)
+    TSPtr<CExpressionBase> AnalyzeAndExtractWhereBound(CExprWhere& Where, TSRef<CExpressionBase>& Definition, TSRef<CExpressionBase>& MaybeImmediate, TSRef<CExpressionBase>& MaybeIdentifier, OutNumberType& BoundOut, Vst::BinaryOpCompare::op& Comparator)
     {
-        auto NotRange = [this, &Where](const char* context = "") -> TSPtr<uLang::CExpressionBase>
+        auto NotRange = [this, &Where](const char* context = "") -> TSPtr<CExpressionBase>
         {
-            AppendGlitch(Where, uLang::EDiagnostic::ErrSemantic_Unimplemented, CUTF8String("The 'where' operator is limited to numeric range-like clauses with literal bounds. e.g. `type{X:int where 0 <= X, X < 256}` or `type{X:int where X > 0}`. %s", context));
+            AppendGlitch(Where, EDiagnostic::ErrSemantic_Unimplemented, CUTF8String("The 'where' operator is limited to numeric range-like clauses with literal bounds. e.g. `type{X:int where 0 <= X, X < 256}` or `type{X:int where X > 0}`. %s", context));
             return ReplaceWhereWithError(Where);
         };
 
-        auto IsInf = [&](TSRef<uLang::CExpressionBase> Expression) -> bool 
+        auto IsInf = [&](TSRef<CExpressionBase> Expression) -> bool 
         {
             if constexpr (std::is_same_v<OutNumberType, double>)
             {
                 bool IsNegative = false;
 
-                if (Expression->GetNodeType() == uLang::EAstNodeType::Invoke_UnaryArithmetic)
+                if (Expression->GetNodeType() == EAstNodeType::Invoke_UnaryArithmetic)
                 {
                     IsNegative = true;
                     Expression = Expression.As<CExprUnaryArithmetic>()->Operand();
                 }
 
-                if (Expression->GetNodeType() != uLang::EAstNodeType::Identifier_Data)
+                if (Expression->GetNodeType() != EAstNodeType::Identifier_Data)
                 {
                     return false;
                 }
@@ -10634,9 +10634,9 @@ private:
             return false;
         };
 
-        auto IsLhsDataDefinition = [&](const TSPtr<uLang::CExpressionBase>& Expression)
+        auto IsLhsDataDefinition = [&](const TSPtr<CExpressionBase>& Expression)
         {
-            if (Expression->GetNodeType() != uLang::EAstNodeType::Identifier_Data)
+            if (Expression->GetNodeType() != EAstNodeType::Identifier_Data)
             {
                 return false;
             }
@@ -10644,7 +10644,7 @@ private:
             return &Expression.As<CExprIdentifierData>()->_DataDefinition == Definition.As<CExprDataDefinition>()->_DataMember;
         };
 
-        TSPtr<uLang::CExpressionBase> GetDefinition = AnalyzeExpressionAst(MaybeIdentifier, SExprCtx::Default());
+        TSPtr<CExpressionBase> GetDefinition = AnalyzeExpressionAst(MaybeIdentifier, SExprCtx::Default());
         if (GetDefinition)
         {
             MaybeIdentifier = Move(GetDefinition);
@@ -10677,7 +10677,7 @@ private:
             return nullptr;
         }
 
-        if (MaybeImmediate->GetNodeType() == uLang::EAstNodeType::Literal_Number)
+        if (MaybeImmediate->GetNodeType() == EAstNodeType::Literal_Number)
         {
             const TSPtr<CExprNumber>& Immediate = MaybeImmediate.As<CExprNumber>();
             if constexpr (std::is_same_v<int64_t, OutNumberType>)
@@ -10709,20 +10709,20 @@ private:
     }
 
     template<typename BoundType, typename Functor> 
-    TSPtr<uLang::CExpressionBase> AnalyzeWhereRhsExpressions(CExprWhere& Where, TSRef<uLang::CExpressionBase>& Definition, Functor& UpdateBounds)
+    TSPtr<CExpressionBase> AnalyzeWhereRhsExpressions(CExprWhere& Where, TSRef<CExpressionBase>& Definition, Functor& UpdateBounds)
     {
-        auto NotRange = [this, &Where](const char* context = "") -> TSPtr<uLang::CExpressionBase>
+        auto NotRange = [this, &Where](const char* context = "") -> TSPtr<CExpressionBase>
         {
-            AppendGlitch(Where, uLang::EDiagnostic::ErrSemantic_Unimplemented, CUTF8String("The 'where' operator is limited to numeric range-like clauses with literal bounds. e.g. `type{X:int where 0 <= X, X < 256}` or `type{X:int where X > 0}`. %s", context));
+            AppendGlitch(Where, EDiagnostic::ErrSemantic_Unimplemented, CUTF8String("The 'where' operator is limited to numeric range-like clauses with literal bounds. e.g. `type{X:int where 0 <= X, X < 256}` or `type{X:int where X > 0}`. %s", context));
             return ReplaceWhereWithError(Where);
         };
 
-        TSPtrArray<uLang::CExpressionBase>& Rhs = Where.Rhs();
+        TSPtrArray<CExpressionBase>& Rhs = Where.Rhs();
 
         for (int32_t i = 0; i < Rhs.Num(); ++i)
         {
-            TSPtr<uLang::CExpressionBase> RightHandAst = Rhs[i];
-            if (RightHandAst->GetNodeType() != uLang::EAstNodeType::Invoke_Comparison)
+            TSPtr<CExpressionBase> RightHandAst = Rhs[i];
+            if (RightHandAst->GetNodeType() != EAstNodeType::Invoke_Comparison)
             {
                 return NotRange("A clause in the right hand side of the `where` is not a comparison");
             }
@@ -10731,24 +10731,24 @@ private:
             TSPtr<CExprMakeTuple> Tuple = ComparisonAst->GetArgument().As<CExprMakeTuple>();
 
             Vst::BinaryOpCompare::op Comparator = ComparisonAst->Op();
-            ULANG_ASSERTF(Tuple->GetNodeType() == uLang::EAstNodeType::Invoke_MakeTuple && Tuple->GetSubExprs().Num() == 2, "Comparison should be invoked with a tuple of size 2");
+            ULANG_ASSERTF(Tuple->GetNodeType() == EAstNodeType::Invoke_MakeTuple && Tuple->GetSubExprs().Num() == 2, "Comparison should be invoked with a tuple of size 2");
 
-            TSRef<uLang::CExpressionBase> CompareLhs = Tuple->GetSubExprs()[0];
-            TSRef<uLang::CExpressionBase> CompareRhs = Tuple->GetSubExprs()[1];
+            TSRef<CExpressionBase> CompareLhs = Tuple->GetSubExprs()[0];
+            TSRef<CExpressionBase> CompareRhs = Tuple->GetSubExprs()[1];
             BoundType Bound;
 
-            if (CompareLhs->GetNodeType() != uLang::EAstNodeType::Identifier_Unresolved)
+            if (CompareLhs->GetNodeType() != EAstNodeType::Identifier_Unresolved)
             {
                 // Canonicalize so that comparisons are X <op> <number>
                 Comparator = BinaryCompareOpFlip(Comparator);
-                if (TSPtr<uLang::CExpressionBase> Error = AnalyzeAndExtractWhereBound(Where, Definition, CompareLhs, CompareRhs, Bound, Comparator))
+                if (TSPtr<CExpressionBase> Error = AnalyzeAndExtractWhereBound(Where, Definition, CompareLhs, CompareRhs, Bound, Comparator))
                 {
                     return Error;
                 }
             }
             else
             {
-                if (TSPtr<uLang::CExpressionBase> Error = AnalyzeAndExtractWhereBound(Where, Definition, CompareRhs, CompareLhs, Bound, Comparator))
+                if (TSPtr<CExpressionBase> Error = AnalyzeAndExtractWhereBound(Where, Definition, CompareRhs, CompareLhs, Bound, Comparator))
                 {
                     return Error;
                 }
@@ -10760,7 +10760,7 @@ private:
             Tuple->ReplaceSubExpr(Move(CompareLhs), 0);
             Tuple->ReplaceSubExpr(Move(CompareRhs), 1);
 
-            if (TSPtr<uLang::CExpressionBase> Error = UpdateBounds(Comparator, Bound))
+            if (TSPtr<CExpressionBase> Error = UpdateBounds(Comparator, Bound))
             {
                 return Error;
             }
@@ -10770,23 +10770,23 @@ private:
     }
 
     // To work around the fact that we only support constrained numerics in 'where' this analysis does the hacky thing of just deleting part of the AST below the 'where'
-    TSPtr<uLang::CExpressionBase> AnalyzeWhere(CExprWhere& Where, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeWhere(CExprWhere& Where, const SExprCtx& ExprCtx)
     {
-        auto NotRange = [this, &Where](const char* context = "") -> TSPtr<uLang::CExpressionBase>
+        auto NotRange = [this, &Where](const char* context = "") -> TSPtr<CExpressionBase>
         {
-            AppendGlitch(Where, uLang::EDiagnostic::ErrSemantic_Unimplemented, CUTF8String("The 'where' operator is limited to numeric range-like clauses with literal bounds. e.g. `type{X:int where 0 <= X, X < 256}` or `type{X:int where X > 0}`. %s", context));
+            AppendGlitch(Where, EDiagnostic::ErrSemantic_Unimplemented, CUTF8String("The 'where' operator is limited to numeric range-like clauses with literal bounds. e.g. `type{X:int where 0 <= X, X < 256}` or `type{X:int where X > 0}`. %s", context));
             return ReplaceWhereWithError(Where);
         };
 
-        const TSPtrArray<uLang::CExpressionBase> Rhs = Where.Rhs();
+        const TSPtrArray<CExpressionBase> Rhs = Where.Rhs();
 
-        TSRef<uLang::CExpressionBase> Definition = Where.Lhs().AsRef();
-        if (TSPtr<uLang::CExpressionBase> NewDefinition = AnalyzeExpressionAst(Definition, SExprCtx::Default()))
+        TSRef<CExpressionBase> Definition = Where.Lhs().AsRef();
+        if (TSPtr<CExpressionBase> NewDefinition = AnalyzeExpressionAst(Definition, SExprCtx::Default()))
         {
             Definition = Move(NewDefinition.AsRef());
         }
         Where.SetLhs(Definition);
-        if (Definition->GetNodeType() != uLang::EAstNodeType::Definition_Data)
+        if (Definition->GetNodeType() != EAstNodeType::Definition_Data)
         {
             return NotRange("The left hand side of the `where` should be a data definition");
         }
@@ -10799,7 +10799,7 @@ private:
             FIntOrNegativeInfinity MinConstraint = FIntOrNegativeInfinity::Infinity();
             FIntOrPositiveInfinity MaxConstraint = FIntOrPositiveInfinity::Infinity();
 
-            auto UpdateBounds = [&](Vst::BinaryOpCompare::op Comparator, int64_t Bound) -> TSPtr<uLang::CExpressionBase>
+            auto UpdateBounds = [&](Vst::BinaryOpCompare::op Comparator, int64_t Bound) -> TSPtr<CExpressionBase>
             {
                 switch (Comparator)
                 {
@@ -10808,7 +10808,7 @@ private:
                     // Avoid underflow, since constraints are inclusive of the range.
                     if (Bound == INT64_MIN)
                     {
-                        AppendGlitch(Where, uLang::EDiagnostic::ErrSemantic_Unimplemented, "ints are currently only 64-bit so it's not possible for an int to be strictly less than the minimum int64");
+                        AppendGlitch(Where, EDiagnostic::ErrSemantic_Unimplemented, "ints are currently only 64-bit so it's not possible for an int to be strictly less than the minimum int64");
                         return ReplaceWhereWithError(Where);
                     }
                     --Bound;
@@ -10824,7 +10824,7 @@ private:
                     // Avoid overflow, since constraints are inclusive of the range.
                     if (Bound == INT64_MAX)
                     {
-                        AppendGlitch(Where, uLang::EDiagnostic::ErrSemantic_Unimplemented, "ints are currently only 64-bit so it's not possible for an int to be strictly greater than the maximum int64");
+                        AppendGlitch(Where, EDiagnostic::ErrSemantic_Unimplemented, "ints are currently only 64-bit so it's not possible for an int to be strictly greater than the maximum int64");
                         return ReplaceWhereWithError(Where);
                     }
                     ++Bound;
@@ -10846,7 +10846,7 @@ private:
                 return nullptr;
             };
 
-            if (TSPtr<uLang::CExpressionBase> Error = AnalyzeWhereRhsExpressions<int64_t>(Where, Definition, UpdateBounds))
+            if (TSPtr<CExpressionBase> Error = AnalyzeWhereRhsExpressions<int64_t>(Where, Definition, UpdateBounds))
             {
                 return Error;
             }
@@ -10863,7 +10863,7 @@ private:
             double Min = -INFINITY;
             double Max = INFINITY;
 
-            auto UpdateBounds = [&](Vst::BinaryOpCompare::op Comparator, double Bound) -> TSPtr<uLang::CExpressionBase>
+            auto UpdateBounds = [&](Vst::BinaryOpCompare::op Comparator, double Bound) -> TSPtr<CExpressionBase>
             {
                 switch (Comparator)
                 {
@@ -10872,7 +10872,7 @@ private:
                     // Avoid underflow, since constraints are inclusive of the range.
                     if (Bound == -INFINITY)
                     {
-                        AppendGlitch(Where, uLang::EDiagnostic::ErrSemantic_Unimplemented, "It's not possible for a float to be strictly less than negative infinity");
+                        AppendGlitch(Where, EDiagnostic::ErrSemantic_Unimplemented, "It's not possible for a float to be strictly less than negative infinity");
                         return ReplaceMapping(Where, TSRef<CExprError>::New());
                     }
                     if (Bound == INFINITY)
@@ -10897,7 +10897,7 @@ private:
                     // Avoid overflow, since constraints are inclusive of the range.
                     if (Bound == INFINITY)
                     {
-                        AppendGlitch(Where, uLang::EDiagnostic::ErrSemantic_Unimplemented, "It's not possible for a float to be strictly greater than infinity");
+                        AppendGlitch(Where, EDiagnostic::ErrSemantic_Unimplemented, "It's not possible for a float to be strictly greater than infinity");
                         return ReplaceMapping(Where, TSRef<CExprError>::New());
                     }
                     if (Bound == -INFINITY)
@@ -10928,7 +10928,7 @@ private:
                 return nullptr;
             };
 
-            if (TSPtr<uLang::CExpressionBase> Error = AnalyzeWhereRhsExpressions<double>(Where, Definition, UpdateBounds))
+            if (TSPtr<CExpressionBase> Error = AnalyzeWhereRhsExpressions<double>(Where, Definition, UpdateBounds))
             {
                 return Error;
             }
@@ -10944,32 +10944,32 @@ private:
         }
 
         // where is not yet implemented as a general expression.
-        AppendGlitch(Where, uLang::EDiagnostic::ErrSemantic_Unimplemented, "The 'where' operator is only supported in function parameter definitions, or as a range-like condition on numerics");
+        AppendGlitch(Where, EDiagnostic::ErrSemantic_Unimplemented, "The 'where' operator is only supported in function parameter definitions, or as a range-like condition on numerics");
         return ReplaceWhereWithError(Where);
     }
 
-    TSPtr<uLang::CExpressionBase> AnalyzeVar(CExprVar& Var, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeVar(CExprVar& Var, const SExprCtx& ExprCtx)
     {
         // `var` is not yet implemented as a general expression.
         AppendGlitch(
             Var,
-            uLang::EDiagnostic::ErrSemantic_Unimplemented,
+            EDiagnostic::ErrSemantic_Unimplemented,
             "`var` is only supported on the left-hand side of a definition.");
         return ReplaceMapping(Var, TSRef<CExprError>::New());
     }
 
-    TSPtr<uLang::CExpressionBase> AnalyzeLive(CExprLive& Live, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeLive(CExprLive& Live, const SExprCtx& ExprCtx)
     {
         // `live` is not yet implemented as a general expression.
         AppendGlitch(
             Live,
-            uLang::EDiagnostic::ErrSemantic_Unimplemented,
+            EDiagnostic::ErrSemantic_Unimplemented,
             "`live` is only supported on the left-hand side of a definition.");
         return ReplaceMapping(Live, TSRef<CExprError>::New());
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeNumberLiteral( CExprNumber& NumLiteralAst, const SExprCtx& ExprCtx, bool bIsNegative=false )
+    TSPtr<CExpressionBase> AnalyzeNumberLiteral( CExprNumber& NumLiteralAst, const SExprCtx& ExprCtx, bool bIsNegative=false )
     {
         const Vst::Node* VstNode = NumLiteralAst.GetMappedVstNode();
 
@@ -10984,7 +10984,7 @@ private:
             {
                 AppendGlitch(
                     VstNode,
-                    uLang::EDiagnostic::ErrSemantic_Unsupported,
+                    EDiagnostic::ErrSemantic_Unsupported,
                     FloatLiteral._Format == Vst::FloatLiteral::EFormat::Unspecified
                     ? CUTF8String("Rational number literal '%s' isn't supported", String.AsCString())
                     : "Unsupported float format, only 'f64' is supported");
@@ -11000,7 +11000,7 @@ private:
                 {
                     AppendGlitch(
                         VstNode,
-                        uLang::EDiagnostic::ErrSemantic_FloatLiteralOutOfRange,
+                        EDiagnostic::ErrSemantic_FloatLiteralOutOfRange,
                         "Float literal must be smaller than 1.7976931348623158e+308.");
                     ValueF64 = 0.0;
                     return ReplaceMapping(NumLiteralAst, TSRef<CExprError>::New());
@@ -11043,7 +11043,7 @@ private:
                 const unsigned long long PossiblyOctalValueMagnitude = ::strtoull(String.AsCString(), &StringEnd, 0);
                 if (PossiblyOctalValueMagnitude != CorrectValueMagnitude)
                 {
-                    AppendGlitch(NumLiteralAst, uLang::EDiagnostic::WarnSemantic_DeprecatedOctalLiteral);
+                    AppendGlitch(NumLiteralAst, EDiagnostic::WarnSemantic_DeprecatedOctalLiteral);
                 }
 
                 ValueMagnitude = PossiblyOctalValueMagnitude;
@@ -11077,7 +11077,7 @@ private:
             {
                 AppendGlitch(
                     NumLiteralAst,
-                    uLang::EDiagnostic::ErrSemantic_IntegerLiteralOutOfRange,
+                    EDiagnostic::ErrSemantic_IntegerLiteralOutOfRange,
                     CUTF8String("Integer literal must be in the range %lld to %lld.", Int64Min, Int64Max));
                 return ReplaceMapping(NumLiteralAst, TSRef<CExprError>::New());
             }
@@ -11103,7 +11103,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeCharLiteral(CExprChar& CharLiteral, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeCharLiteral(CExprChar& CharLiteral, const SExprCtx& ExprCtx)
     {
         switch (CharLiteral._Type)
         {
@@ -11121,27 +11121,27 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeStringLiteral(CExprString& StringLiteral, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeStringLiteral(CExprString& StringLiteral, const SExprCtx& ExprCtx)
     {
         StringLiteral.SetResultType(_Program->_stringAlias->GetType());
         return nullptr;
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzePathLiteral(CExprPath& PathLiteral, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzePathLiteral(CExprPath& PathLiteral, const SExprCtx& ExprCtx)
     {
         if (ExprCtx.ResultContext != Cases<ResultIsImported, ResultIsUsedAsQualifier>)
         {
-            AppendGlitch(PathLiteral, uLang::EDiagnostic::ErrSemantic_Unimplemented, "Path literals are only implemented for use as a qualifier, or as an argument to the using macro or import function.");
+            AppendGlitch(PathLiteral, EDiagnostic::ErrSemantic_Unimplemented, "Path literals are only implemented for use as a qualifier, or as an argument to the using macro or import function.");
         }
         PathLiteral.SetResultType(&_Program->_pathType);
         return nullptr;
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeFunctionLiteral(CExprFunctionLiteral& FunctionLiteralAst, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeFunctionLiteral(CExprFunctionLiteral& FunctionLiteralAst, const SExprCtx& ExprCtx)
     {
-        AppendGlitch(FunctionLiteralAst, uLang::EDiagnostic::ErrSemantic_Unimplemented, "Function literals are not yet implemented.");
+        AppendGlitch(FunctionLiteralAst, EDiagnostic::ErrSemantic_Unimplemented, "Function literals are not yet implemented.");
         return ReplaceMapping(FunctionLiteralAst, TSRef<CExprError>::New());
     }
 
@@ -11150,7 +11150,7 @@ private:
     {
         if (IdentifierAst.Qualifier())
         {
-            AppendGlitch(IdentifierAst, uLang::EDiagnostic::ErrSemantic_Unsupported, "Qualified identifiers are not yet supported");
+            AppendGlitch(IdentifierAst, EDiagnostic::ErrSemantic_Unsupported, "Qualified identifiers are not yet supported");
             return false;
         }
         return true;
@@ -11184,7 +11184,7 @@ private:
         CUTF8StringBuilder StringBuilder;
         for (int32_t DefinitionIndex = 0; DefinitionIndex < Definitions.Num(); ++DefinitionIndex)
         {
-            const uLang::CDefinition* Definition = Definitions[DefinitionIndex];
+            const CDefinition* Definition = Definitions[DefinitionIndex];
             if (DefinitionIndex != 0)
             {
                 StringBuilder.Append(Definitions.Num() > 2 ? ", " : " ");
@@ -11231,7 +11231,7 @@ private:
     };
 
     //-------------------------------------------------------------------------------------------------
-    static CUTF8String DescribeAmbiguousDefinition(const uLang::CDefinition& Definition)
+    static CUTF8String DescribeAmbiguousDefinition(const CDefinition& Definition)
     {
         CUTF8StringBuilder StringBuilder;
         StringBuilder.Append(DefinitionKindAsCString(Definition.GetKind()));
@@ -11246,13 +11246,13 @@ private:
                 StringBuilder.Append(')');
             }
         }
-        const uLang::CAstPackage* Package = Definition._EnclosingScope.GetPackage();
+        const CAstPackage* Package = Definition._EnclosingScope.GetPackage();
         if (Package)
         {
             StringBuilder.Append(" in package ");
             StringBuilder.Append(Package->_Name);
         }
-        else if (Definition.GetKind() == uLang::CDefinition::EKind::Module)
+        else if (Definition.GetKind() == CDefinition::EKind::Module)
         {
             const CModule& Module = static_cast<const CModule&>(Definition);
             StringBuilder.Append(Module.GetParts().Num() == 1 ? " in package " : " in packages ");
@@ -11318,29 +11318,29 @@ private:
         return FormatOverloadList(Overloads);
     }
 
-    bool IsQualifierNamed(const TSRef<uLang::CExpressionBase>& Qualifier, const CSymbol& Name)
+    bool IsQualifierNamed(const TSRef<CExpressionBase>& Qualifier, const CSymbol& Name)
     {
-        const uLang::EAstNodeType QualifierNodeType = Qualifier->GetNodeType();
-        if (QualifierNodeType == uLang::EAstNodeType::Identifier_Unresolved)
+        const EAstNodeType QualifierNodeType = Qualifier->GetNodeType();
+        if (QualifierNodeType == EAstNodeType::Identifier_Unresolved)
         {
             CExprIdentifierUnresolved& QualifierIdentifier = static_cast<CExprIdentifierUnresolved&>(*Qualifier);
             return QualifierIdentifier._Symbol == Name;
         }
         // TODO: (yiliang.siew) This will need to become more generic as we support qualifiers on more identifier types.
-        else if (QualifierNodeType != uLang::EAstNodeType::Literal_Path)
+        else if (QualifierNodeType != EAstNodeType::Literal_Path)
         {
-            AppendGlitch(*Qualifier, uLang::EDiagnostic::ErrSemantic_Unsupported, CUTF8String{"Unsupported qualifier: %s", Qualifier->GetErrorDesc().AsCString()});
+            AppendGlitch(*Qualifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String{"Unsupported qualifier: %s", Qualifier->GetErrorDesc().AsCString()});
         }
         return false;
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> ResolveIdentifierToDefinitions(
+    TSPtr<CExpressionBase> ResolveIdentifierToDefinitions(
         CExprIdentifierUnresolved& Identifier,
         bool bIsExtensionField, 
         const SResolvedDefinitionArray& Definitions,
-        TSPtr<uLang::CExpressionBase> Context, 
-        TSPtr<uLang::CExpressionBase>&& Qualifier,
+        TSPtr<CExpressionBase> Context, 
+        TSPtr<CExpressionBase>&& Qualifier,
         const SExprCtx& ExprCtx,
         const SExprArgs ExprArgs)
     {
@@ -11351,7 +11351,7 @@ private:
         // Handle overloaded functions.
         if (Definitions.Num() > 1)
         {
-            const uLang::CDefinition* TypeDefinition = nullptr;
+            const CDefinition* TypeDefinition = nullptr;
             int NumberOfTypeDefinitions = 0;
             bool bAreAllDefinitionsFunctions = true; // Small lie, one type is ok
             for (const SResolvedDefinition& ResolvedDefn : Definitions)
@@ -11374,7 +11374,7 @@ private:
             {
                 AppendGlitch(
                     VstNode,
-                    uLang::EDiagnostic::ErrSemantic_AmbiguousIdentifier,
+                    EDiagnostic::ErrSemantic_AmbiguousIdentifier,
                     CUTF8String(NumberOfTypeDefinitions == Definitions.Num()
                         ? "Identifier %s could be one of many types: %s"
                         : "Identifier %s could be either type or function: %s",
@@ -11393,7 +11393,7 @@ private:
                     {
                         AppendGlitch(
                             VstNode,
-                            uLang::EDiagnostic::ErrSemantic_AmbiguousIdentifier,
+                            EDiagnostic::ErrSemantic_AmbiguousIdentifier,
                             CUTF8String("Ambiguous identifier; there are %d types with the name %s.", NumberOfTypeDefinitions, Identifier._Symbol.AsCString()));
                         return ReplaceMapping(Identifier, TSRef<CExprError>::New(TURef<CUnknownType>::New(Identifier._Symbol, *_Context._Scope)));
                     }
@@ -11416,7 +11416,7 @@ private:
                         {
                             AppendGlitch(
                                 VstNode,
-                                uLang::EDiagnostic::ErrSemantic_AmbiguousIdentifier,
+                                EDiagnostic::ErrSemantic_AmbiguousIdentifier,
                                 CUTF8String(
                                     "The type %s is ambiguous with the following functions: %s",
                                     DescribeAmbiguousDefinition(*TypeDefinition).AsCString(),
@@ -11441,7 +11441,7 @@ private:
                     {
                         AppendGlitch(
                             VstNode,
-                            uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                            EDiagnostic::ErrSemantic_Unimplemented,
                             CUTF8String(
                                 "Referencing an overloaded function without immediately calling it is not yet implemented; %s",
                                 FormatDefinitionPairs(Definitions, "or ").AsCString())
@@ -11468,7 +11468,7 @@ private:
                         }
                     }
 
-                    if (TSPtr<uLang::CExpressionBase> DecayedContext = DecayReference(Context))
+                    if (TSPtr<CExpressionBase> DecayedContext = DecayReference(Context))
                     {
                         Context = Move(DecayedContext);
                     }
@@ -11509,7 +11509,7 @@ private:
                         EnqueueDeferredTask(Deferred_ValidateAttributes, [this, FunctionIdentifier, VstNode, ExprArgs] {
                             if (FunctionIdentifier->_bConstructor && ExprArgs.ArchetypeInstantiationContext != ConstructorInvocationCallee)
                             {
-                                AppendGlitch(VstNode, uLang::EDiagnostic::ErrSemantic_IdentifierConstructorAttribute);
+                                AppendGlitch(VstNode, EDiagnostic::ErrSemantic_IdentifierConstructorAttribute);
                             }
                         });
                     }
@@ -11524,13 +11524,13 @@ private:
                 // Is there some ambiguity?
                 AppendGlitch(
                     VstNode,
-                    uLang::EDiagnostic::ErrSemantic_AmbiguousIdentifier,
+                    EDiagnostic::ErrSemantic_AmbiguousIdentifier,
                     CUTF8String("Ambiguous identifier; could be %s", FormatDefinitionPairs(Definitions, "or ").AsCString()));
 
                 // If only one isn't a module, use that one. It isn't correct in any way but it generates less spurious errors 
                 // in the case this is old code that didn't know modules could clash with other identifiers.
                 // The same is true for new code that by accident defines a new local identifier that clashes with a module identifier.
-                const uLang::CDefinition* PreferredDefinition = nullptr;
+                const CDefinition* PreferredDefinition = nullptr;
                 int NonModule = 0;
                 for (const SResolvedDefinition& ResolvedDefn : Definitions)
                 {
@@ -11567,20 +11567,20 @@ private:
         return ResolveIdentifierToDefinition(Identifier, bIsExtensionField, ResolvedDefn._Definition, Move(Context), Move(Qualifier), ExprCtx, ExprArgs);
     }
 
-    void ValidateDefinitionUseOrOverride(const uLang::CDefinition& Definition, const Vst::Node* VstNode)
+    void ValidateDefinitionUseOrOverride(const CDefinition& Definition, const Vst::Node* VstNode)
     {
         EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &Definition, VstNode]
         {
-            const uLang::CDefinition& DefinitionAccessibilityRoot = Definition.GetDefinitionAccessibilityRoot();
+            const CDefinition& DefinitionAccessibilityRoot = Definition.GetDefinitionAccessibilityRoot();
             const bool bIsDeprecated = DefinitionAccessibilityRoot.IsDeprecated();
             const bool bIsExperimental = DefinitionAccessibilityRoot.IsExperimental();
             if (bIsDeprecated || bIsExperimental)
             {
                 bool bAllowDeprecated = false;
                 bool bAllowExperimental = _Context._Package->_bAllowExperimental;
-                for (const uLang::CDefinition* UsingDefinition : _Context._EnclosingDefinitions)
+                for (const CDefinition* UsingDefinition : _Context._EnclosingDefinitions)
                 {
-                    const uLang::CDefinition& UsingDefinitionAccessibilityRoot = UsingDefinition->GetDefinitionAccessibilityRoot();
+                    const CDefinition& UsingDefinitionAccessibilityRoot = UsingDefinition->GetDefinitionAccessibilityRoot();
                     if (&UsingDefinitionAccessibilityRoot != &DefinitionAccessibilityRoot || UsingDefinition == &Definition)
                     {
                         bAllowExperimental = bAllowExperimental || UsingDefinitionAccessibilityRoot.IsExperimental();
@@ -11592,7 +11592,7 @@ private:
                 {
                     AppendGlitch(
                         VstNode,
-                        uLang::EDiagnostic::WarnSemantic_UseOfDeprecatedDefinition,
+                        EDiagnostic::WarnSemantic_UseOfDeprecatedDefinition,
                         CUTF8String("'%s' is deprecated", GetQualifiedNameString(Definition).AsCString()));
                 }
 
@@ -11602,7 +11602,7 @@ private:
                     {
                         AppendGlitch(
                             VstNode,
-                            uLang::EDiagnostic::WarnSemantic_UseOfExperimentalDefinition,
+                            EDiagnostic::WarnSemantic_UseOfExperimentalDefinition,
                             CUTF8String("'%s' is experimental, and its use will prevent you from publishing your project.", GetQualifiedNameString(Definition).AsCString()));
                     }
 
@@ -11611,7 +11611,7 @@ private:
                     {
                         _Diagnostics->AppendUseOfExperimentalDefinition(CUTF8String(
                             "%s/%s",
-                            Definition._EnclosingScope.GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator).AsCString(),
+                            Definition._EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString(),
                             Definition.AsNameCString()));
                     }
                 }
@@ -11619,7 +11619,7 @@ private:
         });
     }
 
-    void DeferredValidateExperimentalAttribute(EDeferredPri Priority, uLang::CDefinition& Definition)
+    void DeferredValidateExperimentalAttribute(EDeferredPri Priority, CDefinition& Definition)
     {
         EnqueueDeferredTask(Priority, [this, &Definition]()
             {
@@ -11627,7 +11627,7 @@ private:
             });
     }
 
-    void ValidateExperimentalAttribute(uLang::CDefinition& Definition)
+    void ValidateExperimentalAttribute(CDefinition& Definition)
     {
         ULANG_ASSERT(_CurrentTaskPhase >= EDeferredPri::Deferred_AttributeClassAttributes);
 
@@ -11635,19 +11635,19 @@ private:
         {
             if (Definition.GetOverriddenDefinition())
             {
-                AppendGlitch(*Definition.GetAstNode(), uLang::EDiagnostic::ErrSemantic_InvalidAttribute, "The @experimental attribute cannot be used on overrides.");
+                AppendGlitch(*Definition.GetAstNode(), EDiagnostic::ErrSemantic_InvalidAttribute, "The @experimental attribute cannot be used on overrides.");
             }
             else if (Definition._EnclosingScope.IsControlScope())
             {
-                AppendGlitch(*Definition.GetAstNode(), uLang::EDiagnostic::ErrSemantic_InvalidAttribute, "The @experimental attribute cannot be used on local definitions.");
+                AppendGlitch(*Definition.GetAstNode(), EDiagnostic::ErrSemantic_InvalidAttribute, "The @experimental attribute cannot be used on local definitions.");
             }
         }
     }
 
     //-------------------------------------------------------------------------------------------------
     enum class EPredictsVarAccess { Read, Write };
-    TSRef<uLang::CExpressionBase> SynthesizePredictsVarAccess(EPredictsVarAccess AccessType,
-                                                       TSPtr<uLang::CExpressionBase> Context,
+    TSRef<CExpressionBase> SynthesizePredictsVarAccess(EPredictsVarAccess AccessType,
+                                                       TSPtr<CExpressionBase> Context,
                                                        const CDataDefinition* DataDefinition)
     {
         DataDefinition = DataDefinition->GetPrototypeDefinition();
@@ -11682,7 +11682,7 @@ private:
         {
             ULANG_ASSERT(_Context._Self);
         }
-        TSRef<uLang::CExpressionBase> SelfID = Context ? Context.AsRef() : TSRef<CExprSelf>::New(_Context._Self);
+        TSRef<CExpressionBase> SelfID = Context ? Context.AsRef() : TSRef<CExprSelf>::New(_Context._Self);
 
         return
             // PredictsGetData[Value, Ref](SelfID, "FieldName")
@@ -11698,14 +11698,14 @@ private:
                 // arg 2: "FieldName"
                 .Map(&CExprMakeTuple::AppendSubExpr,
                      TSRef<CExprString>::New(DataDefinition->AsNameStringView())
-                     .Map(&uLang::CExpressionBase::SetResultType, _Program->_stringAlias->GetType()))
-                .Map(&uLang::CExpressionBase::SetResultType, &ArgsType)
+                     .Map(&CExpressionBase::SetResultType, _Program->_stringAlias->GetType()))
+                .Map(&CExpressionBase::SetResultType, &ArgsType)
             )
-            .Map(&uLang::CExpressionBase::SetResultType, VarAccessType)
+            .Map(&CExpressionBase::SetResultType, VarAccessType)
             .Map(&CExprInvocation::SetResolvedCalleeType, &VarAccessFuncType);
     }
 
-    void MaybeAddCapture(const uLang::CDefinition& Definition)
+    void MaybeAddCapture(const CDefinition& Definition)
     {
         if (Definition.IsInstanceMember())
         {
@@ -11721,7 +11721,7 @@ private:
 
     bool IsDeeplyMutable(const CReferenceType& Type)
     {
-        const uLang::CClass* PositiveClass = Type.PositiveValueType()->GetNormalType().AsNullable<uLang::CClass>();
+        const CClass* PositiveClass = Type.PositiveValueType()->GetNormalType().AsNullable<CClass>();
         if (!PositiveClass)
         {
             return false;
@@ -11747,12 +11747,12 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> ResolveIdentifierToDefinition(
+    TSPtr<CExpressionBase> ResolveIdentifierToDefinition(
         CExprIdentifierUnresolved& Identifier,
         bool bIsExtensionField,
-        const uLang::CDefinition* Definition,
-        TSPtr<uLang::CExpressionBase> Context,
-        TSPtr<uLang::CExpressionBase>&& Qualifier,
+        const CDefinition* Definition,
+        TSPtr<CExpressionBase> Context,
+        TSPtr<CExpressionBase>&& Qualifier,
         const SExprCtx& ExprCtx,
         const SExprArgs& ExprArgs)
     {
@@ -11774,10 +11774,10 @@ private:
         // Resolve the definition to the appropriate identifier node.
         switch (Definition->GetKind())
         {
-        case uLang::CDefinition::EKind::Class:
+        case CDefinition::EKind::Class:
         {
             // Is it a class type identifier?
-            const uLang::CClassDefinition* Class = &Definition->AsChecked<uLang::CClassDefinition>();
+            const CClassDefinition* Class = &Definition->AsChecked<CClassDefinition>();
 
             MaybeAppendAttributesNotAllowedError(Identifier);
             if (ExprCtx.ResultContext != ResultIsUsedAsType
@@ -11790,7 +11790,7 @@ private:
                     {
                         AppendGlitch(
                             VstNode,
-                            uLang::EDiagnostic::ErrSemantic_IncorrectUseOfAttributeType,
+                            EDiagnostic::ErrSemantic_IncorrectUseOfAttributeType,
                             CUTF8String("The identifier '%s' is an attribute, not a class", Class->GetScopeName().AsCString()));
                     }
                 });
@@ -11798,7 +11798,7 @@ private:
 
             return ReplaceMapping(Identifier, TSRef<CExprIdentifierClass>::New(Class->GetTypeType(), Move(Context), Move(Qualifier)));
         }
-        case uLang::CDefinition::EKind::Enumeration:
+        case CDefinition::EKind::Enumeration:
         {
             // Is it an enumeration type identifier?
             const CEnumeration* Enumeration = &Definition->AsChecked<CEnumeration>();
@@ -11808,7 +11808,7 @@ private:
             const CTypeType& TypeType = _Program->GetOrCreateTypeType(Enumeration, Enumeration);
             return ReplaceMapping(Identifier, TSRef<CExprEnumerationType>::New(&TypeType, Move(Context), Move(Qualifier)));
         }
-        case uLang::CDefinition::EKind::Enumerator:
+        case CDefinition::EKind::Enumerator:
         {
             // Is it an enumerator literal?
             const CEnumerator* Enumerator = &Definition->AsChecked<CEnumerator>();
@@ -11817,7 +11817,7 @@ private:
 
             return ReplaceMapping(Identifier, TSRef<CExprEnumLiteral>::New(Enumerator, Move(Context)));
         }
-        case uLang::CDefinition::EKind::Interface:
+        case CDefinition::EKind::Interface:
         {
             // Is it a interface type identifier?
             const CInterface* Interface = &Definition->AsChecked<CInterface>();
@@ -11827,7 +11827,7 @@ private:
             const CTypeType& TypeType = _Program->GetOrCreateTypeType(Interface->_NegativeInterface, Interface);
             return ReplaceMapping(Identifier, TSRef<CExprInterfaceType>::New(&TypeType, Move(Context), Move(Qualifier)));
         }
-        case uLang::CDefinition::EKind::Function:
+        case CDefinition::EKind::Function:
         {
             // Is it a function identifier?
             const CFunction* Function = &Definition->AsChecked<CFunction>();
@@ -11839,7 +11839,7 @@ private:
                 if (!SuperFunction)
                 {
                     CUTF8String ErrorMessage("Not possible to use (super:) on %s since it doesn't override another function.", Function->AsNameCString());
-                    AppendGlitch(VstNode, uLang::EDiagnostic::ErrSemantic_Unsupported, Move(ErrorMessage));
+                    AppendGlitch(VstNode, EDiagnostic::ErrSemantic_Unsupported, Move(ErrorMessage));
                     TSRef<CExprError> Error = TSRef<CExprError>::New();
                     return ReplaceMapping(Identifier, Move(Error));
                 }
@@ -11870,7 +11870,7 @@ private:
                     {
                         AppendGlitch(
                             VstNode,
-                            uLang::EDiagnostic::ErrSemantic_IncorrectUseOfAttributeType,
+                            EDiagnostic::ErrSemantic_IncorrectUseOfAttributeType,
                             CUTF8String("The identifier '%s' is an attribute, not a function", Function->AsNameCString()));
                     }
                 });
@@ -11878,7 +11878,7 @@ private:
 
             MaybeAddCapture(*Function);
 
-            if (TSPtr<uLang::CExpressionBase> DecayedContext = DecayReference(Context))
+            if (TSPtr<CExpressionBase> DecayedContext = DecayReference(Context))
             {
                 Context = Move(DecayedContext);
             }
@@ -11912,7 +11912,7 @@ private:
                 {
                     if (FunctionIdentifier->_ConstructorNegativeReturnType && ExprArgs.ArchetypeInstantiationContext != ConstructorInvocationCallee)
                     {
-                        AppendGlitch(VstNode, uLang::EDiagnostic::ErrSemantic_IdentifierConstructorAttribute);
+                        AppendGlitch(VstNode, EDiagnostic::ErrSemantic_IdentifierConstructorAttribute);
                     }
                 });
             }
@@ -11930,7 +11930,7 @@ private:
                 else
                 {
                     // We can't represent this function reference yet, so emit an error.
-                    AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_Unimplemented, "References to overloaded, super qualified, and intrinsic functions are not yet implemented.");
+                    AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unimplemented, "References to overloaded, super qualified, and intrinsic functions are not yet implemented.");
                     TSRef<CExprError> Error = TSRef<CExprError>::New();
                     Error->AppendChild(Move(FunctionIdentifier));
                     return ReplaceMapping(Identifier, Move(Error));
@@ -11948,7 +11948,7 @@ private:
                         TSRef<CExprMakeTuple>::New());
 
                     // Analyze the invocation node.
-                    if (TSPtr<uLang::CExpressionBase> Result = AnalyzeInvocation(InvocationAst, ExprCtx.WithResultIsCalled()))
+                    if (TSPtr<CExpressionBase> Result = AnalyzeInvocation(InvocationAst, ExprCtx.WithResultIsCalled()))
                     {
                         return ReplaceMapping(Identifier, Move(Result.AsRef()));
                     }
@@ -11963,21 +11963,21 @@ private:
                 }
             }
         }
-        case uLang::CDefinition::EKind::Data:
+        case CDefinition::EKind::Data:
         {
             // Is it a data definition?
             const CDataDefinition* DataDefinition = &Definition->AsChecked<CDataDefinition>();
 
             MaybeAppendAttributesNotAllowedError(Identifier);
 
-            const uLang::CLogicalScope& EnclosingLogicalScope = DataDefinition->_EnclosingScope.GetLogicalScope();
+            const CLogicalScope& EnclosingLogicalScope = DataDefinition->_EnclosingScope.GetLogicalScope();
             const CSnippet* EnclosingSnippet = DataDefinition->_EnclosingScope.GetSnippet();
 
             // Don't allow a variable initializer to reference other variables
             // that precede them. This reflects the evaluation order of
             // initializers.
             if (!DataDefinition->IsInstanceMember() &&
-                uLang::AnyOf(_Context._DataMembers, [&](const CDataDefinition* DataMember)
+                AnyOf(_Context._DataMembers, [&](const CDataDefinition* DataMember)
                 {
                     return
                         !DataMember->IsInstanceMember() &&
@@ -11989,7 +11989,7 @@ private:
             {
                 AppendGlitch(
                     VstNode,
-                    uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                    EDiagnostic::ErrSemantic_Unimplemented,
                     "Accessing a variable from the initializer of a variable that precedes it in the same snippet, or is located in a different snippet, isn't implemented yet. "
                     "You can fix this by either (1) changing the order of definitions in the same snippet, or (2) moving definitions from another snippet to this one, or (3) place the definitions in the other snippet into a submodule.");
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New(TURef<CUnknownType>::New(Identifier._Symbol, *_Context._Scope)));
@@ -12005,14 +12005,14 @@ private:
                     {
                         AssertDeeplyMutable(*ReferenceType);
                     }
-                    else if (TSPtr<uLang::CExpressionBase> DecayedContext = DecayReference(Context.AsRef()))
+                    else if (TSPtr<CExpressionBase> DecayedContext = DecayReference(Context.AsRef()))
                     {
                         Context = Move(DecayedContext);
                     }
                 }
             }
 
-            TSRef<uLang::CExpressionBase> Result = ReplaceMapping(Identifier, TSRef<CExprIdentifierData>::New(
+            TSRef<CExpressionBase> Result = ReplaceMapping(Identifier, TSRef<CExprIdentifierData>::New(
                 *_Program,
                 *DataDefinition,
                 Context,
@@ -12020,7 +12020,7 @@ private:
 
             if (DataDefinition->IsVar())
             {
-                TSRef<uLang::CExpressionBase> IdentifierData = Result;
+                TSRef<CExpressionBase> IdentifierData = Result;
                 Result = ReplaceMapping(
                     *IdentifierData,
                     TSRef<CExprPointerToReference>::New(Move(Result),
@@ -12054,18 +12054,18 @@ private:
                     RequireEffects(*Result, RequiredEffects, ExprCtx.AllowedEffects, "mutable data read");
                 }
 
-                if (DataDefinition->_EnclosingScope.GetLogicalScope().GetKind() == uLang::CScope::EKind::Module
+                if (DataDefinition->_EnclosingScope.GetLogicalScope().GetKind() == CScope::EKind::Module
                     && ExprArgs.ReadWriteContext != EReadWriteContext::Partial)
                 {
                     AppendGlitch(
                         *Result,
-                        uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                        EDiagnostic::ErrSemantic_Unimplemented,
                         "Module-scoped `var` may only be partially read or written, e.g. `ModuleVar[Player]` or `set ModuleVar[Player] = ...`.");
                 }
             }
             else if (DataDefinition->IsLive())
             {
-				TSRef<uLang::CExpressionBase> IdentifierData = Result;
+				TSRef<CExpressionBase> IdentifierData = Result;
                 Result = ReplaceMapping(*IdentifierData, TSRef<CExprPointerToReference>::New(Move(Result), /*bWritable*/ false));
                 RequireEffects(*Result, EEffect::reads, ExprCtx.AllowedEffects, "live data read");
             }
@@ -12075,7 +12075,7 @@ private:
                 {
                     if (!DataDefinition->GetType())
                     {
-                        AppendGlitch(*Result, uLang::EDiagnostic::ErrSemantic_Unimplemented, "Can't access a data definition's value from a preceding expression.");
+                        AppendGlitch(*Result, EDiagnostic::ErrSemantic_Unimplemented, "Can't access a data definition's value from a preceding expression.");
                     }
                 });
             }
@@ -12083,7 +12083,7 @@ private:
             // Explicit `Move` required because conversion constructor is required.
             return Move(Result);
         }
-        case uLang::CDefinition::EKind::TypeAlias:
+        case CDefinition::EKind::TypeAlias:
         {
             const CTypeAlias* TypeAlias = &Definition->AsChecked<CTypeAlias>();
 
@@ -12091,18 +12091,18 @@ private:
 
             if (_CurrentTaskPhase < Deferred_Type)
             {
-                AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_Unimplemented, "Using a type alias here is unimplemented.");
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unimplemented, "Using a type alias here is unimplemented.");
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else if (!TypeAlias->IsInitialized())
             {
-                AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_Unimplemented, "Can't access a type alias from a preceding expression.");
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unimplemented, "Can't access a type alias from a preceding expression.");
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
 
             return ReplaceMapping(Identifier, TSRef<CExprIdentifierTypeAlias>::New(*TypeAlias, Move(Context), Move(Qualifier)));
         }
-        case uLang::CDefinition::EKind::TypeVariable:
+        case CDefinition::EKind::TypeVariable:
         {
             const CTypeVariable* TypeVariable = &Definition->AsChecked<CTypeVariable>();
 
@@ -12118,7 +12118,7 @@ private:
             TSRef<CExprIdentifierTypeVariable> TypeVariableIdentifier = TSRef<CExprIdentifierTypeVariable>::New(*TypeVariable, Move(Context), Move(Qualifier));
             return ReplaceMapping(Identifier, Move(TypeVariableIdentifier));
         }
-        case uLang::CDefinition::EKind::Module:
+        case CDefinition::EKind::Module:
         {
             const CModule* Module = &Definition->AsChecked<CModule>();
 
@@ -12128,13 +12128,13 @@ private:
             {
                 AppendGlitch(
                     VstNode,
-                    uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                    EDiagnostic::ErrSemantic_Unimplemented,
                     "Unexpected module.");
             }
 
             return ReplaceMapping(Identifier, TSRef<CExprIdentifierModule>::New(Module, Move(Context), Move(Qualifier)));
         }
-        case uLang::CDefinition::EKind::ModuleAlias:
+        case CDefinition::EKind::ModuleAlias:
         {
             const CModuleAlias* ModuleAlias = &Definition->AsChecked<CModuleAlias>();
 
@@ -12144,7 +12144,7 @@ private:
             {
                 AppendGlitch(
                     VstNode,
-                    uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                    EDiagnostic::ErrSemantic_Unimplemented,
                     "Unexpected module alias.");
             }
 
@@ -12175,21 +12175,21 @@ private:
         
         // Find the class of the function implied when this function calls (super:)function.
         //  It's not always the _SuperClass of this function's class
-        const uLang::CClassDefinition* NextOverrideClass = nullptr;
+        const CClassDefinition* NextOverrideClass = nullptr;
         {
             if (const CFunction* OverriddenFunctionDefinition = _Context._Function->GetOverriddenDefinition())
             {
-                if (const uLang::CScope* OverriddenFunctionClassScope = OverriddenFunctionDefinition->GetScopeOfKind(uLang::CScope::EKind::Class))
+                if (const CScope* OverriddenFunctionClassScope = OverriddenFunctionDefinition->GetScopeOfKind(CScope::EKind::Class))
                 {
-                    if (const uLang::CDefinition* OverriddenClass = OverriddenFunctionClassScope->ScopeAsDefinition())
+                    if (const CDefinition* OverriddenClass = OverriddenFunctionClassScope->ScopeAsDefinition())
                     {
-                        NextOverrideClass = OverriddenClass->AsNullable<uLang::CClassDefinition>();
+                        NextOverrideClass = OverriddenClass->AsNullable<CClassDefinition>();
                     }
                 }
             }
         }
         
-        if (const uLang::CClassDefinition* CallQualifierTargetClass = QualifierType->AsNullable<uLang::CClassDefinition>())
+        if (const CClassDefinition* CallQualifierTargetClass = QualifierType->AsNullable<CClassDefinition>())
         {
             // Explicitly referencing the current class doesn't warn
             if (_Context._Self != CallQualifierTargetClass)
@@ -12199,7 +12199,7 @@ private:
                     // user is calling the base of the immediate override this function sits on - they probably intended to use super
                     AppendGlitch(
                         FindMappedVstNode(Identifier),
-                        uLang::EDiagnostic::WarnSemantic_ScopeQualifierShouldBeSuper,
+                        EDiagnostic::WarnSemantic_ScopeQualifierShouldBeSuper,
                         CUTF8String("Class-scope qualifier (%s:) won't invoke the base-method. Perhaps (super:) was intended.",
                             QualifierType->AsCode().AsCString()));
                 }
@@ -12208,7 +12208,7 @@ private:
                     // user is calling a non-immediate base. They can't use super in this case, while the call-result is similar, we can't make the same suggestions
                     AppendGlitch(
                         FindMappedVstNode(Identifier),
-                        uLang::EDiagnostic::WarnSemantic_ScopeQualifierBeyondSuper,
+                        EDiagnostic::WarnSemantic_ScopeQualifierBeyondSuper,
                         CUTF8String("Class-scope qualifier (%s:) won't invoke the base-method. Explicitly calling ancestor-versions of overridden functions beyond the immediate base is not allowed.",
                             QualifierType->AsCode().AsCString()));
                 }
@@ -12216,9 +12216,9 @@ private:
         }
     }
 
-    bool ValidateBuiltInQualifier(const uLang::CExpressionBase& Qualifier, const CSymbol& Symbol)
+    bool ValidateBuiltInQualifier(const CExpressionBase& Qualifier, const CSymbol& Symbol)
     {
-        if (Qualifier.GetNodeType() == uLang::EAstNodeType::Identifier_Unresolved)
+        if (Qualifier.GetNodeType() == EAstNodeType::Identifier_Unresolved)
         {
             const CExprIdentifierUnresolved& Identifier = static_cast<const CExprIdentifierUnresolved&>(Qualifier);
 
@@ -12227,7 +12227,7 @@ private:
             if (Identifier.Qualifier())
             {
                 AppendGlitch(*Identifier.Qualifier(),
-                    uLang::EDiagnostic::ErrSemantic_InvalidQualifierCombination,
+                    EDiagnostic::ErrSemantic_InvalidQualifierCombination,
                     CUTF8String("Cannot qualify  a `(%s:)` qualifier.", Symbol.AsCString()));
                 ReplaceMapping(*Identifier.Qualifier(), TSRef<CExprError>::New());
 
@@ -12237,7 +12237,7 @@ private:
             if (Identifier.Context())
             {
                 AppendGlitch(*Identifier.Context(),
-                    uLang::EDiagnostic::ErrSemantic_InvalidQualifierCombination,
+                    EDiagnostic::ErrSemantic_InvalidQualifierCombination,
                     CUTF8String("A `(%s:) qualifier cannot have a context.`", Identifier.Context()->GetErrorDesc().AsCString(), Identifier._Symbol.AsCString()));
                 ReplaceMapping(*Identifier.Context(), TSRef<CExprError>::New());
 
@@ -12294,7 +12294,7 @@ private:
     {
         if (Definitions.Num() >= 2)
         {
-            const uLang::CAstPackage* Package = _Context._Scope->GetPackage();
+            const CAstPackage* Package = _Context._Scope->GetPackage();
             for (int32_t Index = Definitions.Num() - 1; Index >= 0; --Index)
             {
                 if (!Package->CanSeeDefinition(*Definitions[Index]._Definition))
@@ -12312,14 +12312,14 @@ private:
     //-------------------------------------------------------------------------------------------------
     CUTF8String CreateContextString() const
     {
-        for (const uLang::CScope* Scope = _Context._Scope; Scope; Scope = Scope->_Parent)
+        for (const CScope* Scope = _Context._Scope; Scope; Scope = Scope->_Parent)
         {
-            if (Scope->GetKind() == Cases<uLang::CScope::EKind::Module, uLang::CScope::EKind::ModulePart, uLang::CScope::EKind::Class, uLang::CScope::EKind::Function, uLang::CScope::EKind::Interface, uLang::CScope::EKind::Enumeration>)
+            if (Scope->GetKind() == Cases<CScope::EKind::Module, CScope::EKind::ModulePart, CScope::EKind::Class, CScope::EKind::Function, CScope::EKind::Interface, CScope::EKind::Enumeration>)
             {
-                uLang::CScope::EKind Kind = Scope->GetKind();
+                CScope::EKind Kind = Scope->GetKind();
                 return CUTF8String(
                     "\nUsed inside %s %s.\n",
-                    Kind == uLang::CScope::EKind::ModulePart ? "module" : uLang::CScope::KindToCString(Kind),
+                    Kind == CScope::EKind::ModulePart ? "module" : CScope::KindToCString(Kind),
                     Scope->GetScopePath('/', EPathMode::PrefixSeparator).AsCString());
             }
         }
@@ -12336,13 +12336,13 @@ private:
         {
             // Test if the definition comes from the same Verse path as the current context.
             // In this case a relative path can be used, but not if it's an extension method.
-            const uLang::CDefinition* Definition = PossibleDefinition._Definition;
+            const CDefinition* Definition = PossibleDefinition._Definition;
             if ((!Definition->IsA<CFunction>() || Definition->AsChecked<CFunction>()._ExtensionFieldAccessorKind == EExtensionFieldAccessorKind::Function) &&
                 Definition->_EnclosingScope.GetPackage() && _Context._Scope->GetPackage() &&
                 Definition->_EnclosingScope.GetPackage()->_VersePath == _Context._Scope->GetPackage()->_VersePath)
             {
-                CUTF8String ScopePath = _Context._Scope->GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator);
-                CUTF8String DefinitionPath = Definition->_EnclosingScope.GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator);
+                CUTF8String ScopePath = _Context._Scope->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+                CUTF8String DefinitionPath = Definition->_EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator);
                 CUTF8String RelativeVersePath = ConvertFullVersePathToRelativeDotSyntax(DefinitionPath, ScopePath);
 
                 if (!RelativeVersePath.IsEmpty())
@@ -12355,7 +12355,7 @@ private:
             else
             {
                 // We need a using statement
-                UsingStatements.Insert(Definition->_EnclosingScope.GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator).AsCString());
+                UsingStatements.Insert(Definition->_EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString());
             }
         }
         // Make something readable from the available information.
@@ -12405,7 +12405,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeIdentifier(
+    TSPtr<CExpressionBase> AnalyzeIdentifier(
         CExprIdentifierUnresolved& Identifier,
         const SExprCtx& ExprCtx,
         const SExprArgs& ExprArgs)
@@ -12419,7 +12419,7 @@ private:
         {
             AppendGlitch(
                 VstNode,
-                uLang::EDiagnostic::ErrSemantic_ReservedOperatorName,
+                EDiagnostic::ErrSemantic_ReservedOperatorName,
                 CUTF8String("The operator name %s is reserved for future use.", Identifier._Symbol.AsCString()));
             return ReplaceMapping(Identifier, TSRef<CExprError>::New());
         }
@@ -12451,10 +12451,10 @@ private:
             }
             if (Qualifier._Type == SQualifier::EType::Local)
             {
-                // This is a copy from VerifyQualificationIsOk that needs a uLang::CDefinition we don't have here
-                if (!_Context._Scope->GetScopeOfKind(uLang::CScope::EKind::Function) && !_Context._Scope->GetScopeOfKind(uLang::CScope::EKind::ControlScope))
+                // This is a copy from VerifyQualificationIsOk that needs a CDefinition we don't have here
+                if (!_Context._Scope->GetScopeOfKind(CScope::EKind::Function) && !_Context._Scope->GetScopeOfKind(CScope::EKind::ControlScope))
                 {
-                    AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("The (%s:) qualifier should only be used on identifiers within functions.", _LocalName.AsCString()));
+                    AppendGlitch(Identifier, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("The (%s:) qualifier should only be used on identifiers within functions.", _LocalName.AsCString()));
                     return ReplaceMapping(Identifier, TSRef<CExprError>::New());
                 }
             }
@@ -12465,12 +12465,12 @@ private:
         {
             if (bIsExplicitlySuperQualified)
             {
-                AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on macros (in this case '%s')", _SuperName.AsCString(), Identifier._Symbol.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on macros (in this case '%s')", _SuperName.AsCString(), Identifier._Symbol.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else if (!Qualifier.IsUnspecified())
             {
-                AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on macros (in this case '%s')", Qualifier.GetNominalType()->AsCode().AsCString(), Identifier._Symbol.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on macros (in this case '%s')", Qualifier.GetNominalType()->AsCode().AsCString(), Identifier._Symbol.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else
@@ -12486,7 +12486,7 @@ private:
         if (Identifier.Context())
         {
             // Analyze the context subexpression.
-            TSPtr<uLang::CExpressionBase> Context = Identifier.TakeContext();
+            TSPtr<CExpressionBase> Context = Identifier.TakeContext();
             if (ExprArgs.AnalysisContext != EAnalysisContext::ContextAlreadyAnalyzed)
             {
 #if WITH_VERSE_VM
@@ -12494,7 +12494,7 @@ private:
 #else
                 SExprCtx ContextExprCtx = ExprCtx.WithResultIsDotted();
 #endif
-                if (TSPtr<uLang::CExpressionBase> NewContext = AnalyzeExpressionAst(Context.AsRef(), ContextExprCtx))
+                if (TSPtr<CExpressionBase> NewContext = AnalyzeExpressionAst(Context.AsRef(), ContextExprCtx))
                 {
                     Context = Move(NewContext);
                 }
@@ -12519,7 +12519,7 @@ private:
             {
                 AppendGlitch(
                     VstNode,
-                    uLang::EDiagnostic::ErrSemantic_UnknownIdentifier,
+                    EDiagnostic::ErrSemantic_UnknownIdentifier,
                     CUTF8String("Qualifier (%s:) cannot be used when an identifier already has a context.", _SuperName.AsCString()));
             }
             else if (const CNominalType* QualifierNominalType = GetQualifierNominalType(VstNode, Qualifier); 
@@ -12529,7 +12529,7 @@ private:
             {
                 AppendGlitch(
                     VstNode,
-                    uLang::EDiagnostic::ErrSemantic_UnknownIdentifier,
+                    EDiagnostic::ErrSemantic_UnknownIdentifier,
                     CUTF8String("`%s` is not a subtype of qualifier `%s`.", ContextResultType->AsCode().AsCString(), QualifierNominalType->AsCode().AsCString()));
             }
             else
@@ -12569,7 +12569,7 @@ private:
                 }
                 else
                 {
-                    uLang::CScope::ResolvedDefnsAppend(&Definitions, ContextNormalValueType->FindInstanceMember(
+                    CScope::ResolvedDefnsAppend(&Definitions, ContextNormalValueType->FindInstanceMember(
                         Identifier._Symbol,
                         EMemberOrigin::InheritedOrOriginal,
                         Qualifier,
@@ -12590,10 +12590,10 @@ private:
                                 EMemberOrigin::InheritedOrOriginal,
                                 Qualifier,
                                 _Context._Package);
-                            auto EqualsResolvedPrototypeDefinition = [&](const uLang::CDefinition* NegativeDefinition) {
+                            auto EqualsResolvedPrototypeDefinition = [&](const CDefinition* NegativeDefinition) {
                                 return NegativeDefinition->GetPrototypeDefinition() == ResolvedDefinition->GetPrototypeDefinition();
                             };
-                            if (uLang::CDefinition** NegativeDefinition = NegativeDefinitions.FindByPredicate(EqualsResolvedPrototypeDefinition))
+                            if (CDefinition** NegativeDefinition = NegativeDefinitions.FindByPredicate(EqualsResolvedPrototypeDefinition))
                             {
                                 NegativeScopeType = (*NegativeDefinition)->_EnclosingScope.ScopeAsType();
                                 ULANG_ASSERT(NegativeScopeType);
@@ -12604,7 +12604,7 @@ private:
                             }
                             NegativeScopeType = &_Program->GetOrCreateReferenceType(PositiveScopeType, NegativeScopeType);
                         }
-                        else if (const uLang::CClass* PositiveScopeClass = PositiveScopeType->GetNormalType().AsNullable<uLang::CClass>())
+                        else if (const CClass* PositiveScopeClass = PositiveScopeType->GetNormalType().AsNullable<CClass>())
                         {
                             NegativeScopeType = PositiveScopeClass->_NegativeClass;
                         }
@@ -12629,8 +12629,8 @@ private:
 
                         if (Definitions.IsEmpty())
                         {
-                            _Program->IterateRecurseLogicalScopes([this, &OutOfScopeDefinitions, &ExtensionName, &Qualifier](const uLang::CLogicalScope& LogicalScope) {
-                                if (LogicalScope.GetKind() != uLang::CScope::EKind::Module)
+                            _Program->IterateRecurseLogicalScopes([this, &OutOfScopeDefinitions, &ExtensionName, &Qualifier](const CLogicalScope& LogicalScope) {
+                                if (LogicalScope.GetKind() != CScope::EKind::Module)
                                 {
                                     return EVisitResult::Continue;
                                 }
@@ -12651,7 +12651,7 @@ private:
                 else if (!SemanticTypeUtils::IsUnknownType(ContextNormalValueType))
                 {
                     CUTF8String Message("Unknown member `%s` in `%s`.", Identifier._Symbol.AsCString(), ContextNormalType.AsCode().AsCString());
-                    CreateGlitchForMissingUsing(VstNode, uLang::EDiagnostic::ErrSemantic_UnknownIdentifier, Message, OutOfScopeDefinitions);
+                    CreateGlitchForMissingUsing(VstNode, EDiagnostic::ErrSemantic_UnknownIdentifier, Message, OutOfScopeDefinitions);
                 }
             }
 
@@ -12693,7 +12693,7 @@ private:
         {
             if (ExprCtx.ResultContext != ResultIsCalledAsMacro)
             {
-                AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_Unimplemented, "Can't use built-in macros other than to invoke them.");
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unimplemented, "Can't use built-in macros other than to invoke them.");
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             return AnalyzeInnateMacroCalledAsMacro();
@@ -12712,12 +12712,12 @@ private:
 
             if (bIsExplicitlySuperQualified)
             {
-                AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (super:) cannot be used on '%s')", _LogicLitSym_True.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (super:) cannot be used on '%s')", _LogicLitSym_True.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else if (!Qualifier.IsUnspecified())
             {
-                AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on '%s'", Qualifier.GetNominalType()->AsCode().AsCString(), _LogicLitSym_True.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on '%s'", Qualifier.GetNominalType()->AsCode().AsCString(), _LogicLitSym_True.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else if(ExprCtx.RequiredType && ExprCtx.RequiredType->GetNormalType().IsA<CTypeType>())
@@ -12741,12 +12741,12 @@ private:
 
             if (bIsExplicitlySuperQualified)
             {
-                AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (super:) cannot be used on '%s')", _LogicLitSym_False.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (super:) cannot be used on '%s')", _LogicLitSym_False.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else if (!Qualifier.IsUnspecified())
             {
-                AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on '%s'", Qualifier.GetNominalType()->AsCode().AsCString(), _LogicLitSym_False.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on '%s'", Qualifier.GetNominalType()->AsCode().AsCString(), _LogicLitSym_False.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else if (ExprCtx.RequiredType && ExprCtx.RequiredType->GetNormalType().IsA<COptionType>())
@@ -12774,29 +12774,29 @@ private:
 
             if (bIsExplicitlySuperQualified)
             {
-                AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (super:) cannot be used on '%s')", _SelfName.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (super:) cannot be used on '%s')", _SelfName.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else if (!Qualifier.IsUnspecified())
             {
-                AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on '%s'", Qualifier.GetNominalType()->AsCode().AsCString(), _SelfName.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on '%s'", Qualifier.GetNominalType()->AsCode().AsCString(), _SelfName.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else if (!_Context._Self)
             {
                 AppendGlitch(
                     VstNode,
-                    uLang::EDiagnostic::ErrSemantic_UnexpectedIdentifier,
+                    EDiagnostic::ErrSemantic_UnexpectedIdentifier,
                     CUTF8String("`%s` may only be used in an instance scope.", _SelfName.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else
             {
-                if (uLang::AnyOf(_Context._DataMembers, &uLang::CDefinition::IsInstanceMember))
+                if (AnyOf(_Context._DataMembers, &CDefinition::IsInstanceMember))
                 {
                     AppendGlitch(
                         VstNode,
-                        uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                        EDiagnostic::ErrSemantic_Unimplemented,
                         CUTF8String("`%s` in an instance variable initializer is not yet implemented.", _SelfName.AsCString()));
                 }
 
@@ -12811,40 +12811,40 @@ private:
 
             if (bIsExplicitlySuperQualified)
             {
-                AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (super:) cannot be used on '%s')", _SuperName.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (super:) cannot be used on '%s')", _SuperName.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else if (!Qualifier.IsUnspecified())
             {
-                AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on %s", Qualifier.GetNominalType()->AsCode().AsCString(), _SuperName.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on %s", Qualifier.GetNominalType()->AsCode().AsCString(), _SuperName.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else if (!_Context._Function)
             {
                 AppendGlitch(
                     VstNode,
-                    uLang::EDiagnostic::ErrSemantic_UnexpectedIdentifier,
+                    EDiagnostic::ErrSemantic_UnexpectedIdentifier,
                     "`super` may only be used in a routine.");
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
 
-            if (!_Context._Self || !_Context._Self->GetNormalType().IsA<uLang::CClass>())
+            if (!_Context._Self || !_Context._Self->GetNormalType().IsA<CClass>())
             {
                 AppendGlitch(
                     VstNode,
-                    uLang::EDiagnostic::ErrSemantic_UnexpectedIdentifier,
+                    EDiagnostic::ErrSemantic_UnexpectedIdentifier,
                     CUTF8String("`%s` may only be used for classes.", _SuperName.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
 
-            const uLang::CClass* FunctionClass = static_cast<const uLang::CClass*>(_Context._Self);
-            const uLang::CClass* SuperClass = FunctionClass->_Superclass;
+            const CClass* FunctionClass = static_cast<const CClass*>(_Context._Self);
+            const CClass* SuperClass = FunctionClass->_Superclass;
 
             if (SuperClass == nullptr)
             {
                 AppendGlitch(
                     VstNode,
-                    uLang::EDiagnostic::ErrSemantic_NoSuperclass,
+                    EDiagnostic::ErrSemantic_NoSuperclass,
                     CUTF8String("Class `%s` does not have a superclass.", FunctionClass->Definition()->AsNameCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
@@ -12861,22 +12861,22 @@ private:
             MaybeAppendAttributesNotAllowedError(Identifier);
             if (!_Context._Function
                 && !_Context._ClassBlockClause
-                && _Context._Scope->GetKind() != Cases<uLang::CScope::EKind::Function, uLang::CScope::EKind::ControlScope>)
+                && _Context._Scope->GetKind() != Cases<CScope::EKind::Function, CScope::EKind::ControlScope>)
             {
-                AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("You can only use (%s:) in a function.", _LocalName.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("You can only use (%s:) in a function.", _LocalName.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             if (ExprCtx.ResultContext != EResultContext::ResultIsUsedAsQualifier)
             {
-                AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_LocalMustBeUsedAsQualifier);
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_LocalMustBeUsedAsQualifier);
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else if (!Qualifier.IsUnspecified())
             {
-                AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("You cannot use: (%s:) to qualify a built-in qualifier.", Qualifier.GetNominalType()->AsCode().AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("You cannot use: (%s:) to qualify a built-in qualifier.", Qualifier.GetNominalType()->AsCode().AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
-            return ReplaceMapping(Identifier, TSRef<CExprLocal>::New(_Context._Function ? *static_cast<const uLang::CScope*>(_Context._Function) : *_Context._Scope));
+            return ReplaceMapping(Identifier, TSRef<CExprLocal>::New(_Context._Function ? *static_cast<const CScope*>(_Context._Function) : *_Context._Scope));
         }
         else
         {
@@ -12887,17 +12887,17 @@ private:
             {
                 if (!_Context._Function || _Context._Function->GetName() != Identifier._Symbol)
                 {
-                    AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_InvalidQualifier, "Only possible to use (super:) on the same function as being defined.");
+                    AppendGlitch(Identifier, EDiagnostic::ErrSemantic_InvalidQualifier, "Only possible to use (super:) on the same function as being defined.");
                     return ReplaceMapping(Identifier, TSRef<CExprError>::New());
                 }
                 else if (!_Context._Function->GetOverriddenDefinition())
                 {
-                    AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_InvalidQualifier, "Only possible to use (super:) on overridden function.");
+                    AppendGlitch(Identifier, EDiagnostic::ErrSemantic_InvalidQualifier, "Only possible to use (super:) on overridden function.");
                     return ReplaceMapping(Identifier, TSRef<CExprError>::New());
                 }
                 else if (!_Context._Function->GetOverriddenDefinition()->HasImplementation())
                 {
-                    AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_InvalidQualifier, "Not possible to use (super:) when overriding function has no implementation.");
+                    AppendGlitch(Identifier, EDiagnostic::ErrSemantic_InvalidQualifier, "Not possible to use (super:) when overriding function has no implementation.");
                     return ReplaceMapping(Identifier, TSRef<CExprError>::New());
                 }
                 else
@@ -12923,15 +12923,15 @@ private:
             if (!Definitions.Num())
             {
                 // No definition was found; try to find the definition in another module that could be imported to solve the problem.
-                _Program->IterateRecurseLogicalScopes([&Definitions, &Identifier](const uLang::CLogicalScope& LogicalScope)
+                _Program->IterateRecurseLogicalScopes([&Definitions, &Identifier](const CLogicalScope& LogicalScope)
                 {
-                    if (LogicalScope.GetKind() != uLang::CScope::EKind::Module)
+                    if (LogicalScope.GetKind() != CScope::EKind::Module)
                     {
                         return EVisitResult::Continue;
                     }
                     else
                     {
-                        uLang::CScope::ResolvedDefnsAppend(&Definitions, LogicalScope.FindDefinitions(Identifier._Symbol));
+                        CScope::ResolvedDefnsAppend(&Definitions, LogicalScope.FindDefinitions(Identifier._Symbol));
                         return EVisitResult::Continue;
                     }
                 });
@@ -12939,11 +12939,11 @@ private:
                 if (Definitions.Num())
                 {
                     CUTF8String Message("Unknown identifier `%s`.", Identifier._Symbol.AsCString());
-                    CreateGlitchForMissingUsing(VstNode, uLang::EDiagnostic::ErrSemantic_UnknownIdentifier, Message, Definitions);
+                    CreateGlitchForMissingUsing(VstNode, EDiagnostic::ErrSemantic_UnknownIdentifier, Message, Definitions);
                 }
                 else
                 {
-                    AppendGlitch(VstNode, uLang::EDiagnostic::ErrSemantic_UnknownIdentifier, CUTF8String("Unknown identifier `%s`.%s", Identifier._Symbol.AsCString(),
+                    AppendGlitch(VstNode, EDiagnostic::ErrSemantic_UnknownIdentifier, CUTF8String("Unknown identifier `%s`.%s", Identifier._Symbol.AsCString(),
                         CreateContextString().AsCString()));
                 }
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New(TURef<CUnknownType>::New(Identifier._Symbol, *_Context._Scope)));
@@ -12976,7 +12976,7 @@ private:
 
                     for (int32_t DefinitionIndex = 0; DefinitionIndex < Definitions.Num(); DefinitionIndex++)
                     {
-                        uLang::CDefinition* Definition = Definitions[DefinitionIndex]._Definition;
+                        CDefinition* Definition = Definitions[DefinitionIndex]._Definition;
                         ULANG_ASSERTF(_CurrentTaskPhase > Deferred_AccessSpecifiers, "Should not reach here until access specifier attributes have been analyzed.");
 
                         if (Definition->IsAccessibleFrom(*_Context._Scope) || Identifier._bAllowUnrestrictedAccess)
@@ -12992,7 +12992,7 @@ private:
 
                         AppendGlitch(
                             VstNode,
-                            uLang::EDiagnostic::ErrSemantic_Inaccessible,
+                            EDiagnostic::ErrSemantic_Inaccessible,
                             CUTF8String("All references to `%s` are inaccessible from context `%s` in module `%s`.",
                                 Identifier._Symbol.AsCString(),
                                 _Context._Scope->GetScopePath().AsCString(),
@@ -13010,11 +13010,11 @@ private:
 
                 for (const SResolvedDefinition& ResolvedDefn : Definitions)
                 {
-                    if (ResolvedDefn._Definition->IsInstanceMember() && uLang::AnyOf(_Context._DataMembers, &uLang::CDefinition::IsInstanceMember))
+                    if (ResolvedDefn._Definition->IsInstanceMember() && AnyOf(_Context._DataMembers, &CDefinition::IsInstanceMember))
                     {
                         AppendGlitch(
                             VstNode,
-                            uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                            EDiagnostic::ErrSemantic_Unimplemented,
                             CUTF8String(
                                 "Accessing instance member `%s` from this scope is not yet implemented.",
                                 ResolvedDefn._Definition->AsNameCString()));
@@ -13036,25 +13036,25 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeOptionTypeFormer(CExprOptionTypeFormer& OptionTypeFormer, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeOptionTypeFormer(CExprOptionTypeFormer& OptionTypeFormer, const SExprCtx& ExprCtx)
     {
         // Analyze the inner type expression.
-        if (TSPtr<uLang::CExpressionBase> NewInnerTypeAst = AnalyzeExpressionAst(OptionTypeFormer.GetInnerTypeAst(), ExprCtx.WithResultIsUsedAsType()))
+        if (TSPtr<CExpressionBase> NewInnerTypeAst = AnalyzeExpressionAst(OptionTypeFormer.GetInnerTypeAst(), ExprCtx.WithResultIsUsedAsType()))
         {
             OptionTypeFormer.SetInnerTypeAst(Move(NewInnerTypeAst.AsRef()));
         }
 
-        const TSRef<uLang::CExpressionBase>& ValueExpr = OptionTypeFormer.GetInnerTypeAst();
+        const TSRef<CExpressionBase>& ValueExpr = OptionTypeFormer.GetInnerTypeAst();
         STypeTypes ValueTypes = MaybeFunctionTypes(*ValueExpr);
 
         if (ValueTypes._Tag != Cases<ETypeTypeTag::Type, ETypeTypeTag::Error>)
         {
             // Could have tried to specify a named parameter - which is also an error since `?` is not needed
-            if (ValueExpr->GetNodeType() == uLang::EAstNodeType::Identifier_Data)
+            if (ValueExpr->GetNodeType() == EAstNodeType::Identifier_Data)
             {
                 AppendGlitch(
                     *ValueExpr,
-                    uLang::EDiagnostic::ErrSemantic_NamedOrOptNonType,
+                    EDiagnostic::ErrSemantic_NamedOrOptNonType,
                     CUTF8String(
                         "Either `%s` should be a type or it is mistakenly a `?named` argument without a `:= Value`. Also note that parameters variables do not need to be named with a `?` in their function body.",
                         static_cast<const CExprIdentifierData&>(*ValueExpr)._DataDefinition.AsNameCString()));
@@ -13064,7 +13064,7 @@ private:
 
             AppendGlitch(
                 *ValueExpr,
-                uLang::EDiagnostic::ErrSemantic_ExpectedType,
+                EDiagnostic::ErrSemantic_ExpectedType,
                 CUTF8String("Expected a type, got %s instead.", ValueExpr->GetErrorDesc().AsCString()));
         }
 
@@ -13078,10 +13078,10 @@ private:
     }
     
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeArrayTypeFormer(CExprArrayTypeFormer& ArrayTypeFormer, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeArrayTypeFormer(CExprArrayTypeFormer& ArrayTypeFormer, const SExprCtx& ExprCtx)
     {
         // Analyze the inner type expression.
-        if (TSPtr<uLang::CExpressionBase> NewInnerTypeAst = AnalyzeExpressionAst(ArrayTypeFormer.GetInnerTypeAst(), ExprCtx.WithResultIsUsedAsType()))
+        if (TSPtr<CExpressionBase> NewInnerTypeAst = AnalyzeExpressionAst(ArrayTypeFormer.GetInnerTypeAst(), ExprCtx.WithResultIsUsedAsType()))
         {
             ArrayTypeFormer.SetInnerTypeAst(Move(NewInnerTypeAst.AsRef()));
         }
@@ -13098,13 +13098,13 @@ private:
 
     //-------------------------------------------------------------------------------------------------
     // Transform a CExprInvocation into a CExprGeneratorTypeFormer.
-    TSPtr<uLang::CExpressionBase> AnalyzeGeneratorTypeFormer(CExprInvocation& Invocation, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeGeneratorTypeFormer(CExprInvocation& Invocation, const SExprCtx& ExprCtx)
     {
         if (Invocation._CallsiteBracketStyle == CExprInvocation::EBracketingStyle::SquareBrackets)
         {
             AppendGlitch(
                 Invocation,
-                uLang::EDiagnostic::ErrSemantic_IncompatibleFailure,
+                EDiagnostic::ErrSemantic_IncompatibleFailure,
                 CUTF8String("`generator` uses round brackets / parentheses `generator(..)` rather than square or curly brackets."));
             // Continue as generator to give additional context...
         }
@@ -13116,7 +13116,7 @@ private:
         Invocation.GetMappedVstNode()->AddMapping(&GeneratorAst);
 
         // Analyze the inner type expression.
-        if (TSPtr<uLang::CExpressionBase> NewInnerTypeAst = AnalyzeExpressionAst(GeneratorAst.GetInnerTypeAst(), ExprCtx.WithResultIsUsedAsType()))
+        if (TSPtr<CExpressionBase> NewInnerTypeAst = AnalyzeExpressionAst(GeneratorAst.GetInnerTypeAst(), ExprCtx.WithResultIsUsedAsType()))
         {
             GeneratorAst.SetInnerTypeAst(Move(NewInnerTypeAst.AsRef()));
         }
@@ -13132,7 +13132,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void ValidateMapKeyType(const CTypeBase* KeyType, const uLang::CAstNode& ErrorNode, bool bIsInferred)
+    void ValidateMapKeyType(const CTypeBase* KeyType, const CAstNode& ErrorNode, bool bIsInferred)
     {
         const Vst::Node* ErrorNodeVst = ErrorNode.GetMappedVstNode();
         ULANG_ASSERT(ErrorNodeVst);
@@ -13168,7 +13168,7 @@ private:
             case EComparability::Incomparable:
                 AppendGlitch(
                     ErrorNodeVst,
-                    uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                    EDiagnostic::ErrSemantic_IncompatibleArgument,
                     CUTF8String("%s'%s' cannot be used as the type of map keys because it is not comparable for equality.",
                         bIsInferred ? "Inferred key type " : "",
                         KeyType->AsCode().AsCString()));
@@ -13177,7 +13177,7 @@ private:
                 // Temporarily, some types are comparable but not hashable and can't be used as a key.
                 AppendGlitch(
                     ErrorNodeVst,
-                    uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                    EDiagnostic::ErrSemantic_Unimplemented,
                     CUTF8String("Use of %s'%s' as a map key is not yet implemented.",
                         bIsInferred ? "inferred key type " : "",
                         KeyType->AsCode().AsCString()));
@@ -13191,7 +13191,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeMapTypeFormer(CExprMapTypeFormer& MapTypeFormer, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeMapTypeFormer(CExprMapTypeFormer& MapTypeFormer, const SExprCtx& ExprCtx)
     {
         // Produce an error if there is not exactly one key type expression.
         // The desugarer should only produce a CExprMapTypeFormer if there's a non-zero number of
@@ -13199,16 +13199,16 @@ private:
         ULANG_ASSERTF(MapTypeFormer.KeyTypeAsts().Num() > 0, "Expected at least one key type subexpression in CExprMapTypeFormer");
         if (MapTypeFormer.KeyTypeAsts().Num() != 1)
         {
-            AppendGlitch(MapTypeFormer, uLang::EDiagnostic::ErrSemantic_IncompatibleArgument, "Map type constructor expects exactly one key type argument");
+            AppendGlitch(MapTypeFormer, EDiagnostic::ErrSemantic_IncompatibleArgument, "Map type constructor expects exactly one key type argument");
             return ReplaceMapping(MapTypeFormer, TSRef<CExprError>::New());
         }
 
         // Analyze the key and value type expressions.
-        if (TSPtr<uLang::CExpressionBase> KeyTypeAst = AnalyzeExpressionAst(MapTypeFormer.KeyTypeAsts()[0], ExprCtx.WithResultIsUsedAsType()))
+        if (TSPtr<CExpressionBase> KeyTypeAst = AnalyzeExpressionAst(MapTypeFormer.KeyTypeAsts()[0], ExprCtx.WithResultIsUsedAsType()))
         {
             MapTypeFormer.SetKeyTypeAst(Move(KeyTypeAst.AsRef()), 0);
         }
-        if (TSPtr<uLang::CExpressionBase> ValueTypeAst = AnalyzeExpressionAst(MapTypeFormer.ValueTypeAst(), ExprCtx.WithResultIsUsedAsType()))
+        if (TSPtr<CExpressionBase> ValueTypeAst = AnalyzeExpressionAst(MapTypeFormer.ValueTypeAst(), ExprCtx.WithResultIsUsedAsType()))
         {
             MapTypeFormer.SetValueTypeAst(Move(ValueTypeAst.AsRef()));
         }
@@ -13232,13 +13232,13 @@ private:
 
     //-------------------------------------------------------------------------------------------------
     // Transform an invocation into a tuple type
-    TSPtr<uLang::CExpressionBase> AnalyzeTupleType(CExprInvocation& Invocation, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeTupleType(CExprInvocation& Invocation, const SExprCtx& ExprCtx)
     {
         if (Invocation._CallsiteBracketStyle == CExprInvocation::EBracketingStyle::SquareBrackets)
         {
             AppendGlitch(
                 Invocation,
-                uLang::EDiagnostic::ErrSemantic_IncompatibleFailure,
+                EDiagnostic::ErrSemantic_IncompatibleFailure,
                 CUTF8String("Tuple type uses round brackets / parentheses `tuple(..)` rather than square `[]` or curly `{}` brackets."));
 
             // Continue as tuple type to give additional context...
@@ -13246,12 +13246,12 @@ private:
 
         TSPtr<CExprTupleType> TupleTypeExprPtr;
         CExprTupleType* TupleTypeExpr;
-        TSPtrArray<uLang::CExpressionBase>* TypeExprs;
-        TSPtr<uLang::CExpressionBase> Argument = Invocation.TakeArgument();
-        if (Argument->GetNodeType() == uLang::EAstNodeType::Invoke_MakeTuple)
+        TSPtrArray<CExpressionBase>* TypeExprs;
+        TSPtr<CExpressionBase> Argument = Invocation.TakeArgument();
+        if (Argument->GetNodeType() == EAstNodeType::Invoke_MakeTuple)
         {
             const CExprMakeTuple& Arguments = static_cast<const CExprMakeTuple&>(*Argument);
-            const TArray<TSRef<uLang::CExpressionBase>>& SubExprs = Arguments.GetSubExprs();
+            const TArray<TSRef<CExpressionBase>>& SubExprs = Arguments.GetSubExprs();
             TupleTypeExprPtr = TSRef<CExprTupleType>::New(SubExprs.Num());
             TupleTypeExpr = TupleTypeExprPtr.Get();
             TypeExprs = &TupleTypeExpr->GetElementTypeExprs();
@@ -13281,7 +13281,7 @@ private:
         // Iterate through elements and replace with any more fully analyzed versions
         for (int32_t Idx = 0; Idx < ArgNum; Idx++)
         {
-            if (TSPtr<uLang::CExpressionBase> NewSubExpr = AnalyzeExpressionAst((*TypeExprs)[Idx].AsRef(), ExprCtx.WithResultIsUsedAsType()))
+            if (TSPtr<CExpressionBase> NewSubExpr = AnalyzeExpressionAst((*TypeExprs)[Idx].AsRef(), ExprCtx.WithResultIsUsedAsType()))
             {
                 TupleTypeExpr->ReplaceElementTypeExpr(Move(NewSubExpr), Idx);
             }
@@ -13302,14 +13302,14 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeArrow(CExprArrow& Arrow, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeArrow(CExprArrow& Arrow, const SExprCtx& ExprCtx)
     {
         // Analyze the domain and range type expressions.
-        if (TSPtr<uLang::CExpressionBase> DomainTypeAst = AnalyzeExpressionAst(Arrow.Domain(), ExprCtx.WithResultIsUsedAsType()))
+        if (TSPtr<CExpressionBase> DomainTypeAst = AnalyzeExpressionAst(Arrow.Domain(), ExprCtx.WithResultIsUsedAsType()))
         {
             Arrow.SetDomain(Move(DomainTypeAst.AsRef()));
         }
-        if (TSPtr<uLang::CExpressionBase> RangeTypeAst = AnalyzeExpressionAst(Arrow.Range(), ExprCtx.WithResultIsUsedAsType()))
+        if (TSPtr<CExpressionBase> RangeTypeAst = AnalyzeExpressionAst(Arrow.Range(), ExprCtx.WithResultIsUsedAsType()))
         {
             Arrow.SetRange(Move(RangeTypeAst.AsRef()));
         }
@@ -13343,7 +13343,7 @@ private:
         {
             return true;
         }
-		if (StrippedType.IsA<uLang::CClass>())
+		if (StrippedType.IsA<CClass>())
 		{
 			return true;
 		}
@@ -13365,7 +13365,7 @@ private:
             {
                 AppendGlitch(
                     InnerTypeVst,
-                    uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                    EDiagnostic::ErrSemantic_IncompatibleArgument,
                     CUTF8String("castable_subtype argument `%s` must be a class or interface type.", NormalType.AsCode().AsCString()));
             }
         });
@@ -13379,7 +13379,7 @@ private:
         {
             return true;
         }
-        if (StrippedType.IsA<uLang::CClass>())
+        if (StrippedType.IsA<CClass>())
         {
             return true;
         }
@@ -13405,7 +13405,7 @@ private:
             {
                 AppendGlitch(
                     InnerTypeVst,
-                    uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                    EDiagnostic::ErrSemantic_IncompatibleArgument,
                     CUTF8String("concrete_subtype argument `%s` must be a class or interface type.", NormalType.AsCode().AsCString()));
             }
         });
@@ -13413,7 +13413,7 @@ private:
 
     //-------------------------------------------------------------------------------------------------
     // Transform a CExprInvocation into a CExprSubtype.
-    TSPtr<uLang::CExpressionBase> AnalyzeSubtype(CExprInvocation& Invocation, const SExprCtx& ExprCtx, const ETypeConstraintFlags ConstraintFlags)
+    TSPtr<CExpressionBase> AnalyzeSubtype(CExprInvocation& Invocation, const SExprCtx& ExprCtx, const ETypeConstraintFlags ConstraintFlags)
     {
         const char* SubtypeKeywordString = GetConstraintTypeAsCString(ConstraintFlags, true);
 
@@ -13421,7 +13421,7 @@ private:
         {
             AppendGlitch(
                 Invocation,
-                uLang::EDiagnostic::ErrSemantic_IncompatibleFailure,
+                EDiagnostic::ErrSemantic_IncompatibleFailure,
                 CUTF8String("`%s` uses round brackets / parentheses `%s(..)` rather than square or curly brackets.", SubtypeKeywordString, SubtypeKeywordString));
             // Continue as subtype to give additional context...
         }
@@ -13433,7 +13433,7 @@ private:
         Invocation.GetMappedVstNode()->AddMapping(&SubtypeAst);
 
         // Analyze the inner type expression.
-        if (TSPtr<uLang::CExpressionBase> NewInnerTypeAst = AnalyzeExpressionAst(SubtypeAst.GetInnerTypeAst(), ExprCtx.WithResultIsUsedAsType()))
+        if (TSPtr<CExpressionBase> NewInnerTypeAst = AnalyzeExpressionAst(SubtypeAst.GetInnerTypeAst(), ExprCtx.WithResultIsUsedAsType()))
         {
             SubtypeAst.SetInnerTypeAst(Move(NewInnerTypeAst.AsRef()));
         }
@@ -13445,7 +13445,7 @@ private:
         STypeTypes InnerTypes = GetTypeTypes(*SubtypeAst.GetInnerTypeAst());
         if (InnerTypes._Tag == ETypeTypeTag::Type)
         {
-            if (const uLang::CClass* Superclass = InnerTypes._NegativeType->GetNormalType().AsNullable<uLang::CClass>())
+            if (const CClass* Superclass = InnerTypes._NegativeType->GetNormalType().AsNullable<CClass>())
             {
                 const Vst::Node* InnerTypeVst = SubtypeAst.GetInnerTypeAst()->GetMappedVstNode();
                 // After the class hierarchy has been constructed, validate that the class isn't a struct and doesn't inherit from attribute.
@@ -13455,7 +13455,7 @@ private:
                     {
                         AppendGlitch(
                             InnerTypeVst,
-                            uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                            EDiagnostic::ErrSemantic_IncompatibleArgument,
                             CUTF8String("`%s` expects its argument to be a class.", SubtypeKeywordString));
                     }
                 });
@@ -13502,7 +13502,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeQueryValue(const TSRef<CExprQueryValue>& QueryValue, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeQueryValue(const TSRef<CExprQueryValue>& QueryValue, const SExprCtx& ExprCtx)
     {
         // Analyze the query operator as a call to the appropriate overloaded operator function.
         QueryValue->SetCallee(TSRef<CExprIdentifierUnresolved>::New(_Program->_IntrinsicSymbols._OpNameQuery));
@@ -13510,13 +13510,13 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzePointerToReference(const TSRef<CExprPointerToReference>& PointerToReference, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzePointerToReference(const TSRef<CExprPointerToReference>& PointerToReference, const SExprCtx& ExprCtx)
     {
         if (_CurrentTaskPhase < Deferred_NonFunctionExpressions)
         {
             AppendGlitch(
                 *PointerToReference,
-                uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                EDiagnostic::ErrSemantic_Unimplemented,
                 "Support for the '^' postfix operator in this context is not yet implemented.");
             return ReplaceNodeWithError(PointerToReference);
         }
@@ -13541,7 +13541,7 @@ private:
             PositiveValueType = _Program->GetDefaultUnknownType();
             if (!SemanticTypeUtils::IsUnknownType(&OperandType))
             {
-                AppendGlitch(*PointerToReference, uLang::EDiagnostic::ErrSemantic_ExpectedPointerType);
+                AppendGlitch(*PointerToReference, EDiagnostic::ErrSemantic_ExpectedPointerType);
             }
         }
 
@@ -13551,7 +13551,7 @@ private:
         return nullptr;
     }
 
-    const CReferenceType* ValidateReferenceType(const uLang::CExpressionBase& Expression)
+    const CReferenceType* ValidateReferenceType(const CExpressionBase& Expression)
     {
         const CTypeBase* Type = Expression.GetResultType(*_Program);
         if (SemanticTypeUtils::IsUnknownType(Type))
@@ -13563,7 +13563,7 @@ private:
         {
             AppendGlitch(
                 Expression,
-                uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                EDiagnostic::ErrSemantic_IncompatibleArgument,
                 CUTF8String(
                     "The assignment's left hand expression type `%s` cannot be assigned to",
                     NormalType.AsCode().AsCString()));
@@ -13572,7 +13572,7 @@ private:
         return &NormalType.AsChecked<CReferenceType>();
     }
 
-    TSPtr<uLang::CExpressionBase> AnalyzeSet(const TSRef<CExprSet>& Set, SExprCtx ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeSet(const TSRef<CExprSet>& Set, SExprCtx ExprCtx)
     {
         if (Set->_bIsLive)
         {
@@ -13580,7 +13580,7 @@ private:
             {
                 AppendGlitch(
                     *Set,
-                    uLang::EDiagnostic::ErrSemantic_UnknownIdentifier,
+                    EDiagnostic::ErrSemantic_UnknownIdentifier,
                     CUTF8String("Unknown identifier `live`."));
                 return ReplaceNodeWithError(Set);
             }
@@ -13595,7 +13595,7 @@ private:
             {
                 AppendGlitch(
                     *Set,
-                    uLang::EDiagnostic::ErrSemantic_SetExprUsedOutsideAssignment,
+                    EDiagnostic::ErrSemantic_SetExprUsedOutsideAssignment,
                     CUTF8String("`set ...` cannot appear on its own; it can only be used in the "
                                 "left-hand side of an assignment, e.g. `set X = 2`"));
                 return ReplaceNodeWithError(Set);
@@ -13617,9 +13617,9 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    static bool IsIdentifierSymbol(const uLang::CExpressionBase& MaybeIdentifier, const CSymbol Symbol)
+    static bool IsIdentifierSymbol(const CExpressionBase& MaybeIdentifier, const CSymbol Symbol)
     {
-        if (MaybeIdentifier.GetNodeType() != uLang::EAstNodeType::Identifier_Unresolved) { return false; }
+        if (MaybeIdentifier.GetNodeType() != EAstNodeType::Identifier_Unresolved) { return false; }
         const CExprIdentifierUnresolved& Identifier = static_cast<const CExprIdentifierUnresolved&>(MaybeIdentifier);
         return !Identifier.Context()
             && !Identifier.Qualifier()
@@ -13627,15 +13627,15 @@ private:
     }
     
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeInvokeType(
+    TSPtr<CExpressionBase> AnalyzeInvokeType(
         CExprInvocation& Invocation,
         const CTypeBase* NegativeType,
         const CTypeBase* PositiveType,
         const SExprCtx& ExprCtx)
     {
         // Analyze the argument subexpressions.
-        TSPtr<uLang::CExpressionBase> Argument = Invocation.TakeArgument();
-        if (TSPtr<uLang::CExpressionBase> NewArgumentAst = AnalyzeExpressionAst(Argument.AsRef(), ExprCtx.WithResultIsUsed(nullptr)))
+        TSPtr<CExpressionBase> Argument = Invocation.TakeArgument();
+        if (TSPtr<CExpressionBase> NewArgumentAst = AnalyzeExpressionAst(Argument.AsRef(), ExprCtx.WithResultIsUsed(nullptr)))
         {
             Argument = Move(NewArgumentAst);
         }
@@ -13643,9 +13643,9 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeInvokeType(
+    TSPtr<CExpressionBase> AnalyzeInvokeType(
         CExprInvocation& Invocation,
-        TSPtr<uLang::CExpressionBase> Argument,
+        TSPtr<CExpressionBase> Argument,
         const CTypeBase* NegativeType,
         const CTypeBase* PositiveType,
         const SExprCtx& ExprCtx)
@@ -13662,7 +13662,7 @@ private:
             {
                 AppendGlitch(
                     Invocation,
-                    uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                    EDiagnostic::ErrSemantic_IncompatibleArgument,
                     CUTF8String("This type predicate expects a value of type %s, but this argument is an incompatible value of type %s.",
                         NegativeType->AsCode().AsCString(),
                         ArgumentType->AsCode().AsCString()));
@@ -13679,7 +13679,7 @@ private:
             if (SemanticTypeUtils::IsUnknownType(NegativeType) || SemanticTypeUtils::IsUnknownType(PositiveType))
             {
                 AppendGlitch(Invocation,
-                    uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                    EDiagnostic::ErrSemantic_IncompatibleArgument,
                     CUTF8String("Dynamic cast must be to a type, instead got: %s.", NegativeType->AsCode().AsCString()));
                 return ReplaceMapping(Invocation, TSRef<CExprError>::New());
             }
@@ -13696,7 +13696,7 @@ private:
             ETypeConstraintFlags ConstraintFlags = ETypeConstraintFlags::None;
             PositiveType = &SemanticTypeUtils::StripCastableAndConcrete(*PositiveType, ConstraintFlags);
             const CNormalType& PositiveNormalType = PositiveType->GetNormalType();
-            const uLang::CClass* PositiveClassType = PositiveNormalType.AsNullable<uLang::CClass>();
+            const CClass* PositiveClassType = PositiveNormalType.AsNullable<CClass>();
             const CInterface* PositiveInterfaceType = PositiveNormalType.AsNullable<CInterface>();
             if (PositiveClassType || PositiveInterfaceType)
             {
@@ -13712,15 +13712,15 @@ private:
                 }
 
                 // Check that the argument is a non-attribute class instance.
-                if ((!ArgNormalType.IsA<uLang::CClass>()
-                        || ArgNormalType.AsChecked<uLang::CClass>().IsStruct()
+                if ((!ArgNormalType.IsA<CClass>()
+                        || ArgNormalType.AsChecked<CClass>().IsStruct()
                         || SemanticTypeUtils::IsAttributeType(&ArgNormalType))
                     && !ArgNormalType.IsA<CInterface>())
                 {
                     const CUTF8String ArgTypeString = ArgType->AsCode();
                     AppendGlitch(
                         *Argument,
-                        uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                        EDiagnostic::ErrSemantic_IncompatibleArgument,
                         CUTF8String("Dynamic cast %s to `%s`: argument type `%s` must be a class.",
                                     ArgTypeString.AsCString(), PositiveType->AsCode().AsCString(), ArgTypeString.AsCString()));
                 }
@@ -13733,7 +13733,7 @@ private:
                 {
                     AppendGlitch(
                         *Argument,
-                        uLang::EDiagnostic::ErrSemantic_Unsupported,
+                        EDiagnostic::ErrSemantic_Unsupported,
                         CUTF8String("Cast target `%s` must be an interface or a class.", PositiveType->AsCode().AsCString()));
                 }
 
@@ -13742,7 +13742,7 @@ private:
                 {
                     AppendGlitch(
                         *Argument,
-                        uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                        EDiagnostic::ErrSemantic_Unimplemented,
                         CUTF8String("Dynamic casting to a parametric type is not yet supported. In cast to `%s`.", PositiveType->AsCode().AsCString()));
                 }
 
@@ -13752,7 +13752,7 @@ private:
                 if (!ArgNormalType.IsA<CIntType>())
                 {
                     AppendGlitch(*Argument,
-                        uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                        EDiagnostic::ErrSemantic_IncompatibleArgument,
                         CUTF8String("Dynamic cast to `%s` takes an int as its parameter, instead got %s", NegativeType->AsCode().AsCString(), ArgType->AsCode().AsCString()));
                 }
             }
@@ -13761,7 +13761,7 @@ private:
                 if (!ArgNormalType.IsA<CFloatType>())
                 {
                     AppendGlitch(*Argument,
-                        uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                        EDiagnostic::ErrSemantic_IncompatibleArgument,
                         CUTF8String("Dynamic cast to `%s` takes an float as its parameter, instead got %s", NegativeType->AsCode().AsCString(), ArgType->AsCode().AsCString()));
                 }
             }
@@ -13769,7 +13769,7 @@ private:
             {
                 AppendGlitch(
                     *Argument,
-                    uLang::EDiagnostic::ErrSemantic_Unsupported,
+                    EDiagnostic::ErrSemantic_Unsupported,
                     CUTF8String("Cast target `%s` must be an interface, class, int, or float.", NegativeType->AsCode().AsCString()));
             }
         }
@@ -13836,12 +13836,12 @@ private:
         CExprIdentifierOverloadedFunction& OverloadedCallee,
         const CTypeBase& ArgumentsType,
         const CTypeBase* ExtensionArgumentsType,
-        TSPtr<uLang::CExpressionBase>&& ExtensionArgument)
+        TSPtr<CExpressionBase>&& ExtensionArgument)
     {
         if (OverloadedCallee.Qualifier() && IsQualifierNamed(OverloadedCallee.Qualifier().AsRef(), _SuperName))
         {
             CUTF8String ErrorMessage("Qualifier (super:) cannot be used on overloaded functions");
-            AppendGlitch(Invocation, uLang::EDiagnostic::ErrSemantic_Unsupported, Move(ErrorMessage));
+            AppendGlitch(Invocation, EDiagnostic::ErrSemantic_Unsupported, Move(ErrorMessage));
         }
 
         // Gather the list of overloads that match the provided arguments.
@@ -13884,7 +13884,7 @@ private:
                     ResolvedOverload._FunctionType,
                     OverloadedCallee._bConstructor ? ResolvedOverload._NegativeReturnType : nullptr,
                     OverloadedCallee._bConstructor ? static_cast<CCaptureControlScope*>(_Context._Scope) : nullptr,
-                    TSPtr<uLang::CExpressionBase>(), // Context is used as first argument
+                    TSPtr<CExpressionBase>(), // Context is used as first argument
                     OverloadedCallee.TakeQualifier(),
                     false)));
                 Invocation.SetArgument(Move(ExtensionArgument.AsRef()));
@@ -13908,22 +13908,22 @@ private:
                 if (OverloadedCallee._FunctionOverloads.Num() && OverloadedCallee._FunctionOverloads[0]->_ExtensionFieldAccessorKind == EExtensionFieldAccessorKind::ExtensionMethod)
                 {
                     TOptional<CSymbol> ExtensionName = _Program->GetSymbols()->Find(_Program->_IntrinsicSymbols.MakeExtensionFieldOpName(OverloadedCallee._Symbol));
-                    _Program->IterateRecurseLogicalScopes([&OutOfScopeDefinitions, ExtensionName](const uLang::CLogicalScope& LogicalScope)
+                    _Program->IterateRecurseLogicalScopes([&OutOfScopeDefinitions, ExtensionName](const CLogicalScope& LogicalScope)
                         {
-                            if (LogicalScope.GetKind() == uLang::CScope::EKind::Module)
+                            if (LogicalScope.GetKind() == CScope::EKind::Module)
                             {
-                                uLang::CScope::ResolvedDefnsAppend(&OutOfScopeDefinitions, LogicalScope.FindDefinitions(*ExtensionName));
+                                CScope::ResolvedDefnsAppend(&OutOfScopeDefinitions, LogicalScope.FindDefinitions(*ExtensionName));
                             }
                             return EVisitResult::Continue;
                         });
                 }
                 else
                 {
-                    _Program->IterateRecurseLogicalScopes([&OutOfScopeDefinitions, &OverloadedCallee](const uLang::CLogicalScope& LogicalScope)
+                    _Program->IterateRecurseLogicalScopes([&OutOfScopeDefinitions, &OverloadedCallee](const CLogicalScope& LogicalScope)
                         {
-                            if (LogicalScope.GetKind() == uLang::CScope::EKind::Module)
+                            if (LogicalScope.GetKind() == CScope::EKind::Module)
                             {
-                                uLang::CScope::ResolvedDefnsAppend(&OutOfScopeDefinitions, LogicalScope.FindDefinitions(OverloadedCallee._Symbol));
+                                CScope::ResolvedDefnsAppend(&OutOfScopeDefinitions, LogicalScope.FindDefinitions(OverloadedCallee._Symbol));
                             }
                             return EVisitResult::Continue;
                         });
@@ -13950,7 +13950,7 @@ private:
                     CUTF8String Message("No overload of the function `%s` matches the provided arguments (%s)",
                         OverloadedCallee._Symbol.AsCString(),
                         FormatParameterList(CFunctionType::AsParamTypes(&ArgumentsType)).AsCString());
-                    CreateGlitchForMissingUsing(Invocation, uLang::EDiagnostic::ErrSemantic_IncompatibleArgument, Message, OutOfScopeResolvedOverloads);
+                    CreateGlitchForMissingUsing(Invocation, EDiagnostic::ErrSemantic_IncompatibleArgument, Message, OutOfScopeResolvedOverloads);
                     return nullptr;
                 }
             }
@@ -13960,7 +13960,7 @@ private:
                 // Produce an error if none of the overloads matched the provided arguments.
                 AppendGlitch(
                     Invocation,
-                    uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                    EDiagnostic::ErrSemantic_IncompatibleArgument,
                     CUTF8String(
                         "No overload of the function `%s` matches the provided arguments (%s). Could be any of:%s",
                         (*OverloadedCallee._FunctionOverloads.GetData())->AsNameCString(),
@@ -13970,7 +13970,7 @@ private:
                 {
                     AppendGlitch(
                         Invocation,
-                        uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                        EDiagnostic::ErrSemantic_IncompatibleArgument,
                         CUTF8String(
                             "(Also tried with extension function arguments (%s))",
                             FormatParameterList(CFunctionType::AsParamTypes(ExtensionArgumentsType)).AsCString()));
@@ -13990,7 +13990,7 @@ private:
             // Produce an error if more than one of the overloads matched the provided arguments.
             AppendGlitch(
                 Invocation,
-                uLang::EDiagnostic::ErrSemantic_AmbiguousOverload,
+                EDiagnostic::ErrSemantic_AmbiguousOverload,
                 CUTF8String(
                     "Multiple overloads of the function match the provided arguments (%s). Could be any of:%s",
                     FormatParameterList(CFunctionType::AsParamTypes(&ArgumentsType)).AsCString(),
@@ -14001,7 +14001,7 @@ private:
 
     //-------------------------------------------------------------------------------------------------
     // Transform an invocation into a tuple element access
-    TSPtr<uLang::CExpressionBase> AnalyzeTupleElement(CExprInvocation& Invocation, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeTupleElement(CExprInvocation& Invocation, const SExprCtx& ExprCtx)
     {
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
         // Start replacing invocation with tuple element access
@@ -14013,7 +14013,7 @@ private:
         {
             AppendGlitch(
                 *TupleElemExpr,
-                uLang::EDiagnostic::ErrSemantic_IncompatibleFailure,
+                EDiagnostic::ErrSemantic_IncompatibleFailure,
                 CUTF8String("Tuple element access uses round brackets / parentheses `MyTuple(Idx)` rather than square `[]` or curly `{}` brackets."));
 
             // Continue to give additional context...
@@ -14024,16 +14024,16 @@ private:
         TupleElemExpr->_ElemIdxExpr = Invocation.GetArgument();
 
         // Do further analysis of argument
-        if (TSPtr<uLang::CExpressionBase> NewSubExpr = AnalyzeExpressionAst(TupleElemExpr->_ElemIdxExpr.AsRef(), ExprCtx.WithResultIsUsed(_Program->_intType)))
+        if (TSPtr<CExpressionBase> NewSubExpr = AnalyzeExpressionAst(TupleElemExpr->_ElemIdxExpr.AsRef(), ExprCtx.WithResultIsUsed(_Program->_intType)))
         {
             TupleElemExpr->_ElemIdxExpr = NewSubExpr;
         }
 
-        if ((TupleElemExpr->_ElemIdxExpr->GetNodeType() != uLang::EAstNodeType::Literal_Number) || (static_cast<CExprNumber&>(*TupleElemExpr->_ElemIdxExpr).IsFloat()))
+        if ((TupleElemExpr->_ElemIdxExpr->GetNodeType() != EAstNodeType::Literal_Number) || (static_cast<CExprNumber&>(*TupleElemExpr->_ElemIdxExpr).IsFloat()))
         {
             AppendGlitch(
                 *TupleElemExpr->_ElemIdxExpr,
-                uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                EDiagnostic::ErrSemantic_IncompatibleArgument,
                 CUTF8String("Tuple element access expected an integer literal and instead got %s.", TupleElemExpr->_ElemIdxExpr->GetErrorDesc().AsCString()));
 
             TupleElemExpr->SetResultType(_Program->GetDefaultUnknownType());
@@ -14062,7 +14062,7 @@ private:
         {
             AppendGlitch(
                 *TupleElemExpr->_ElemIdxExpr,
-                uLang::EDiagnostic::ErrSemantic_TupleElementIdxRange,
+                EDiagnostic::ErrSemantic_TupleElementIdxRange,
                 CUTF8String("%s element access expected an integer literal within the range 0..%i and got %i.", TupleType.AsCode().AsCString(), NumElements, TupleElemExpr->_ElemIdx));
             TupleElemExpr->SetResultType(_Program->GetDefaultUnknownType());
             return TupleElemExpr;
@@ -14077,9 +14077,9 @@ private:
 
     //-------------------------------------------------------------------------------------------------
 
-    TSPtr<uLang::CExpressionBase> GetContextOfCallee(const uLang::CExpressionBase* Callee)
+    TSPtr<CExpressionBase> GetContextOfCallee(const CExpressionBase* Callee)
     {
-        if (Callee->GetNodeType() == Cases<uLang::EAstNodeType::Identifier_Function, uLang::EAstNodeType::Identifier_OverloadedFunction, uLang::EAstNodeType::Identifier_Unresolved>)
+        if (Callee->GetNodeType() == Cases<EAstNodeType::Identifier_Function, EAstNodeType::Identifier_OverloadedFunction, EAstNodeType::Identifier_Unresolved>)
         {
             return static_cast<const CExprIdentifierBase*>(Callee)->Context();
         }
@@ -14088,10 +14088,10 @@ private:
 
     //-------------------------------------------------------------------------------------------------
 
-    TSPtr<uLang::CExpressionBase> CreateExtensionArguments(CExprInvocation& Invocation, TSRef<uLang::CExpressionBase> ExtensionArgument)
+    TSPtr<CExpressionBase> CreateExtensionArguments(CExprInvocation& Invocation, TSRef<CExpressionBase> ExtensionArgument)
     {
         // a0.callee(a1, a2, ..) => callee(a0, (a1, a2, ..))
-        TSRef<uLang::CExpressionBase> Argument = Invocation.GetArgument();
+        TSRef<CExpressionBase> Argument = Invocation.GetArgument();
 
         TSPtr<CExprMakeTuple> NewArgument = TSRef<CExprMakeTuple>::New();
         NewArgument->SetNonReciprocalMappedVstNode(Invocation.GetMappedVstNode());
@@ -14105,11 +14105,11 @@ private:
     
     // Create extension method argument, if possible, i.e, from a0.callee(a1 ..) create callee(a0, (a1, ...))
     // If not return nullptr
-    TSPtr <uLang::CExpressionBase> CreateExtensionArgument(CExprInvocation& Invocation)
+    TSPtr <CExpressionBase> CreateExtensionArgument(CExprInvocation& Invocation)
     {
-        if (TSPtr<uLang::CExpressionBase> Context = GetContextOfCallee(Invocation.GetCallee().Get()))
+        if (TSPtr<CExpressionBase> Context = GetContextOfCallee(Invocation.GetCallee().Get()))
         {
-            if (TSPtr<uLang::CExpressionBase> DecayedContext = DecayReference(Context.AsRef()))
+            if (TSPtr<CExpressionBase> DecayedContext = DecayReference(Context.AsRef()))
             {
                 Context = DecayedContext;
             }
@@ -14122,7 +14122,7 @@ private:
 
     // Create extension method argument by prepending Self, if in a context where Self is available.  
     // If not return nullptr
-    TSPtr <uLang::CExpressionBase> PrependImplicitSelfArgument(CExprInvocation& Invocation)
+    TSPtr <CExpressionBase> PrependImplicitSelfArgument(CExprInvocation& Invocation)
     {
         if (_Context._Self)
         {
@@ -14136,7 +14136,7 @@ private:
     {
         CTupleType::ElementArray ElementTypes;
         ElementTypes.Reserve(Tuple.SubExprNum());
-        for (const TSRef<uLang::CExpressionBase>& SubExpr : Tuple.GetSubExprs())
+        for (const TSRef<CExpressionBase>& SubExpr : Tuple.GetSubExprs())
         {
             ElementTypes.Add(SubExpr->GetResultType(*_Program));
         }
@@ -14146,7 +14146,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeInvocation(
+    TSPtr<CExpressionBase> AnalyzeInvocation(
         const TSRef<CExprInvocation>& Invocation,
         const SExprCtx& ExprCtx,
         const SExprArgs& ExprArgs = SExprArgs())
@@ -14210,7 +14210,7 @@ private:
             {
                 CalleeArgs.AnalysisContext = ExprArgs.AnalysisContext;
             }
-            if (TSPtr<uLang::CExpressionBase> NewCallee = AnalyzeExpressionAst(
+            if (TSPtr<CExpressionBase> NewCallee = AnalyzeExpressionAst(
                 Invocation->GetCallee().AsRef(),
                 CalleeCtx,
                 CalleeArgs))
@@ -14241,7 +14241,7 @@ private:
             {
                 AppendGlitch(
                     *Invocation->GetCallee(),
-                    uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                    EDiagnostic::ErrSemantic_IncompatibleArgument,
                     CUTF8String("Tuple element access expects a value of type %s, but this tuple is an incompatible value of type %s.",
                         TupleType.AsCode().AsCString(),
                         CalleeType->AsCode().AsCString()));
@@ -14265,25 +14265,25 @@ private:
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
         // Transform non-function callee from <expr>[<args>] to operator'()'[<expr>, (args)]
-        if (Invocation->GetCallee()->GetNodeType() != uLang::EAstNodeType::Identifier_OverloadedFunction
+        if (Invocation->GetCallee()->GetNodeType() != EAstNodeType::Identifier_OverloadedFunction
             && !SemanticTypeUtils::IsUnknownType(CalleeType)
             && !DecayedCalleeType->GetNormalType().IsA<CFunctionType>())
         {
-            TSPtr<uLang::CExpressionBase> Callee = Invocation->TakeCallee();
-            TSRef<uLang::CExpressionBase> Argument = Invocation->TakeArgument();
+            TSPtr<CExpressionBase> Callee = Invocation->TakeCallee();
+            TSRef<CExpressionBase> Argument = Invocation->TakeArgument();
             Invocation->SetArgument(TSRef<CExprMakeTuple>::New(
                 Move(Callee.AsRef()),
                 Move(Argument)));
             ArgumentArgs.AnalysisContext = EAnalysisContext::FirstTupleElementAlreadyAnalyzed;
 
             Invocation->SetCallee(TSRef<CExprIdentifierUnresolved>::New(_Program->_IntrinsicSymbols._OpNameCall, nullptr, nullptr, true));
-            if (TSPtr<uLang::CExpressionBase> NewCallee = AnalyzeExpressionAst(Invocation->GetCallee().AsRef(), ExprCtx.WithResultIsCalled()))
+            if (TSPtr<CExpressionBase> NewCallee = AnalyzeExpressionAst(Invocation->GetCallee().AsRef(), ExprCtx.WithResultIsCalled()))
             {
                 Invocation->SetCallee(Move(NewCallee));
             }
             CalleeType = Invocation->GetCallee()->GetResultType(*_Program);
         }
-        else if (TSPtr<uLang::CExpressionBase> DecayedCallee = DecayReference(Invocation->GetCallee().AsRef()))
+        else if (TSPtr<CExpressionBase> DecayedCallee = DecayReference(Invocation->GetCallee().AsRef()))
         {
             CalleeType = DecayedCallee->GetResultType(*_Program);
             Invocation->SetCallee(Move(DecayedCallee));
@@ -14294,16 +14294,16 @@ private:
         const CFunctionType* FunctionType = CalleeType->GetNormalType().AsNullable<CFunctionType>();
         if (!FunctionType
             && !SemanticTypeUtils::IsUnknownType(CalleeType)
-            && Invocation->GetCallee()->GetNodeType() != uLang::EAstNodeType::Identifier_OverloadedFunction)
+            && Invocation->GetCallee()->GetNodeType() != EAstNodeType::Identifier_OverloadedFunction)
         {
-            AppendGlitch(*Invocation->GetCallee(), uLang::EDiagnostic::ErrSemantic_ExpectedFunction);
+            AppendGlitch(*Invocation->GetCallee(), EDiagnostic::ErrSemantic_ExpectedFunction);
         }
 
         {
             TGuardValue<bool> IsAnalyzingArgument(_Context._bIsAnalyzingArgumentsInInvocation, true);
 
             const CTypeBase* ParamsType = FunctionType ? &FunctionType->GetParamsType() : nullptr;
-            if (TSPtr<uLang::CExpressionBase> NewArgument = AnalyzeExpressionAst(
+            if (TSPtr<CExpressionBase> NewArgument = AnalyzeExpressionAst(
                 Invocation->GetArgument(),
                 ExprCtx
                   .WithResultIsUsed(ParamsType)
@@ -14317,7 +14317,7 @@ private:
             }
         }
 
-        TSPtr<uLang::CExpressionBase> ExtensionArgument = CreateExtensionArgument(*Invocation);
+        TSPtr<CExpressionBase> ExtensionArgument = CreateExtensionArgument(*Invocation);
         bool bExplicitExtensionArgument = ExtensionArgument;
         if (!ExtensionArgument)
         {   // No explicit extension argument, try with implicit Self
@@ -14326,9 +14326,9 @@ private:
 
         // If the function type is overloaded or generic, resolve the overload or the generic type of the function.
         const bool bSquareBracketInvoke = (Invocation->_CallsiteBracketStyle == CExprInvocation::EBracketingStyle::SquareBrackets);
-        if (Invocation->GetCallee()->GetNodeType() == uLang::EAstNodeType::Identifier_OverloadedFunction)
+        if (Invocation->GetCallee()->GetNodeType() == EAstNodeType::Identifier_OverloadedFunction)
         {
-            const TSPtr<uLang::CExpressionBase>& Argument = Invocation->GetArgument();
+            const TSPtr<CExpressionBase>& Argument = Invocation->GetArgument();
             const CTypeBase* ArgumentType = Argument->GetResultType(*_Program);
             CExprIdentifierOverloadedFunction& OverloadedFunctionIdentifier = *Invocation->GetCallee().As<CExprIdentifierOverloadedFunction>();
             const CTypeBase* ExtensionArgumentType = ExtensionArgument ? ExtensionArgument->GetResultType(*_Program) : nullptr;
@@ -14362,7 +14362,7 @@ private:
         if (VerseFN::UploadedAtFNVersion::EnforceEffects(_Context._Package->_UploadedAtFNVersion) &&
             ExprCtx.ResultContext != Cases<ResultIsUsedAsType, ResultIsCalledAsMacro> &&
             FunctionType->GetEffects()[EEffect::diverges] &&
-            uLang::AnyOf(_Context._DataMembers, EnclosingScopeIsNotControl))
+            AnyOf(_Context._DataMembers, EnclosingScopeIsNotControl))
         {
             // We previously only allowed calling pure functions(which could only be defined as
             // intrinsics) in default initializers to ensure that you can't call something that
@@ -14397,7 +14397,7 @@ private:
             // initializers.
             AppendGlitch(
                 *Invocation,
-                uLang::EDiagnostic::ErrSemantic_CannotInitDataMemberWithSideEffect,
+                EDiagnostic::ErrSemantic_CannotInitDataMemberWithSideEffect,
                 CUTF8String("Divergent calls (calls that might not complete) cannot be used to define data-members.", FunctionType->AsCode().AsCString()));
 
             // @HACK: Where we process data-member value expressions (where 
@@ -14417,7 +14417,7 @@ private:
             {
                 AppendGlitch(
                     *Invocation,
-                    uLang::EDiagnostic::ErrSemantic_IncompatibleFailure,
+                    EDiagnostic::ErrSemantic_IncompatibleFailure,
                     "This call uses square brackets to call a function that does not have the 'decides' effect. "
                     "Functions that may fail, which is indicated by the 'decides' effect, must be called with square brackets: 'Function[]', "
                     "while functions that always succeed must be called with parentheses: 'Function()'.");
@@ -14426,7 +14426,7 @@ private:
             {
                 AppendGlitch(
                     *Invocation,
-                    uLang::EDiagnostic::ErrSemantic_IncompatibleFailure,
+                    EDiagnostic::ErrSemantic_IncompatibleFailure,
                     "This call uses parentheses to call a function that has the 'decides' effect. "
                     "Functions that may fail, which is indicated by the 'decides' effect, must be called with square brackets, "
                     "while functions that always succeed must be called with parentheses.");
@@ -14449,7 +14449,7 @@ private:
         // Also need to handle the case where it wasn't overloaded but used in a context with an implicit Self.
         if (ExtensionArgument)
         {
-            if (Invocation->GetCallee()->GetNodeType() == uLang::EAstNodeType::Identifier_Function)
+            if (Invocation->GetCallee()->GetNodeType() == EAstNodeType::Identifier_Function)
             {
                 CExprIdentifierFunction* ExprFunction = static_cast<CExprIdentifierFunction*>(Invocation->GetCallee().Get());
                 if (ExprFunction->_Function._ExtensionFieldAccessorKind == EExtensionFieldAccessorKind::ExtensionMethod)
@@ -14457,7 +14457,7 @@ private:
                     Invocation->SetArgument(Move(ExtensionArgument.AsRef()));
                     if (bExplicitExtensionArgument)
                     {
-                        ExprFunction->SetContext(TSPtr<uLang::CExpressionBase>()); // Context is the explicit extension argument, and is now in the arguments
+                        ExprFunction->SetContext(TSPtr<CExpressionBase>()); // Context is the explicit extension argument, and is now in the arguments
                     }
                 }
             }
@@ -14470,12 +14470,12 @@ private:
             auto Args = AsNullable<CExprMakeTuple>(Invocation->GetArgument());
             if (MapType && Args && Args->SubExprNum() == 2)
             {
-                TSPtr<uLang::CExpressionBase> KeyArg = Args->GetSubExprs()[1];
+                TSPtr<CExpressionBase> KeyArg = Args->GetSubExprs()[1];
                 const CTypeBase* KeyArgType = KeyArg->GetResultType(*_Program);
                 const CTypeBase* MapKeyType = MapType->GetKeyType();
                 if (ETypeKind::False == Meet(KeyArgType, MapKeyType)->GetNormalType().GetKind())
                 {
-                    AppendGlitch(*KeyArg, uLang::EDiagnostic::WarnSemantic_ContainerLookupAlwaysFails);
+                    AppendGlitch(*KeyArg, EDiagnostic::WarnSemantic_ContainerLookupAlwaysFails);
                 }
             }
         }
@@ -14483,27 +14483,27 @@ private:
         ConstrainExpressionToType(
             Invocation->GetArgument(),
             FunctionType->GetParamsType(),
-            uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+            EDiagnostic::ErrSemantic_IncompatibleArgument,
             "This function parameter expects", "this argument");
 
         return nullptr;
     }
 
     //-------------------------------------------------------------------------------------------------
-    void RequireExpressionCanFail(const uLang::CExpressionBase& Expression, const char* Context)
+    void RequireExpressionCanFail(const CExpressionBase& Expression, const char* Context)
     {
         if (!Expression.CanFail(_Context._Package)
             && !SemanticTypeUtils::IsUnknownType(Expression.GetResultType(*_Program)))
         {
             AppendGlitch(
                 Expression,
-                uLang::EDiagnostic::ErrSemantic_ExpectedFallibleExpression,
+                EDiagnostic::ErrSemantic_ExpectedFallibleExpression,
                 CUTF8String("Expected an expression that can fail in %s", Context));
         }
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeLogicalNot(CExprLogicalNot& LogicalNot, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeLogicalNot(CExprLogicalNot& LogicalNot, const SExprCtx& ExprCtx)
     {
         // If the context doesn't allow failure, produce an error.
         RequireEffects(LogicalNot, EEffect::decides, ExprCtx.AllowedEffects, "logical not operation");
@@ -14512,8 +14512,8 @@ private:
         // might prevent initialization of definitions, and since not "hides" failure evaluation will continue.
         {
             TSRef<CControlScope> ControlScope = _Context._Scope->CreateNestedControlScope();
-            TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
-            if (TSPtr<uLang::CExpressionBase> NewOperand = AnalyzeExpressionAst(LogicalNot.Operand().AsRef(), ExprCtx.WithDecides().WithResultIsIgnored()))
+            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
+            if (TSPtr<CExpressionBase> NewOperand = AnalyzeExpressionAst(LogicalNot.Operand().AsRef(), ExprCtx.WithDecides().WithResultIsIgnored()))
             {
                 LogicalNot.SetOperand(Move(NewOperand));
             }
@@ -14526,13 +14526,13 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeBinaryOpLogicalAnd(CExprShortCircuitAnd& AndAst, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeBinaryOpLogicalAnd(CExprShortCircuitAnd& AndAst, const SExprCtx& ExprCtx)
     {
         // Need a new scope since  a and b ~> if(a) {b} else {false?}
         // Definition in LHS is visible in RHS, but nothing is visible outside of &&
         {
             TSRef<CControlScope> ControlScope = _Context._Scope->CreateNestedControlScope();
-            TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get()); 
+            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get()); 
             auto NewLhs = AnalyzeExpressionAst(AndAst.Lhs().AsRef(), ExprCtx.WithResultIsIgnored());
             if (NewLhs) { AndAst.SetLhs(Move(NewLhs)); }
 
@@ -14542,11 +14542,11 @@ private:
             if (NewRhs)
             {
                 // Ensure defer is called as a statement rather than an expression - generally within a code block: routine, do, if then/else, for, loop, branch, spawn and not as the last expression
-                if (NewRhs->GetNodeType() == uLang::EAstNodeType::Flow_Defer)
+                if (NewRhs->GetNodeType() == EAstNodeType::Flow_Defer)
                 {
                     AppendGlitch(
                         *NewRhs,
-                        uLang::EDiagnostic::ErrSemantic_DeferLocation,
+                        EDiagnostic::ErrSemantic_DeferLocation,
                         "A `defer` will not work as intended within an `and` - place the `defer` before or after this expression and place any conditional within the body of the `defer`.");
                 }
 
@@ -14557,17 +14557,17 @@ private:
 
         AndAst.SetResultType(AndAst.Rhs().AsRef()->GetResultType(*_Program));
         
-        return TSPtr<uLang::CExpressionBase>();
+        return TSPtr<CExpressionBase>();
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeBinaryOpLogicalOr(CExprShortCircuitOr& OrAst, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeBinaryOpLogicalOr(CExprShortCircuitOr& OrAst, const SExprCtx& ExprCtx)
     {
         // Need separate scopes for LHS and RHS since a or b ~> if(x:=a) {x} else {b}
         // This is also needed since initialization of definitions in LHS might not be evaluated, SOL-1830
         {
             TSRef<CControlScope> LhsControlScope = _Context._Scope->CreateNestedControlScope();
-            TGuardValue<uLang::CScope*> LhsCurrentScopeGuard(_Context._Scope, LhsControlScope.Get());
+            TGuardValue<CScope*> LhsCurrentScopeGuard(_Context._Scope, LhsControlScope.Get());
             SExprCtx LhsExprCtx = ExprCtx.WithDecides().With(NotInReferenceableContext);
             if (auto NewLhs = AnalyzeExpressionAst(OrAst.Lhs().AsRef(), LhsExprCtx))
             {
@@ -14579,16 +14579,16 @@ private:
 
         {   // Need a new scope since definitions in this part might not be evaluated, SOL-1830
             TSRef<CControlScope> RhsControlScope = _Context._Scope->CreateNestedControlScope();
-            TGuardValue<uLang::CScope*> RhsCurrentScopeGuard(_Context._Scope, RhsControlScope.Get()); 
+            TGuardValue<CScope*> RhsCurrentScopeGuard(_Context._Scope, RhsControlScope.Get()); 
             SExprCtx RhsExprCtx = ExprCtx.With(NotInReferenceableContext);
             if (auto NewRhs = AnalyzeExpressionAst(OrAst.Rhs().AsRef(), RhsExprCtx))
             {
                 // Ensure defer is called as a statement rather than an expression - generally within a code block: routine, do, if then/else, for, loop, branch, spawn and not as the last expression
-                if (NewRhs->GetNodeType() == uLang::EAstNodeType::Flow_Defer)
+                if (NewRhs->GetNodeType() == EAstNodeType::Flow_Defer)
                 {
                     AppendGlitch(
                         *NewRhs,
-                        uLang::EDiagnostic::ErrSemantic_DeferLocation,
+                        EDiagnostic::ErrSemantic_DeferLocation,
                         "A `defer` will not work as intended within an `or` - place the `defer` before or after this expression and place any conditional within the body of the `defer`.");
                 }
 
@@ -14606,7 +14606,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeComparison(const TSRef<CExprComparison>& AstCompare, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeComparison(const TSRef<CExprComparison>& AstCompare, const SExprCtx& ExprCtx)
     {
         // Resolve the function name for the comparison operator.
         CSymbol OpFunctionName = _Program->_IntrinsicSymbols.GetComparisonOpName(AstCompare->Op());
@@ -14617,22 +14617,22 @@ private:
     }
      
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeUnaryArithmetic(const TSRef<CExprUnaryArithmetic>& Arithmetic, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeUnaryArithmetic(const TSRef<CExprUnaryArithmetic>& Arithmetic, const SExprCtx& ExprCtx)
     {
         // Analyze Unary Arithmetic of the form '-expr'
-        auto AnalyzeHelper_Negation = [&](const TSRef<CExprUnaryArithmetic>& Arithmetic, const SExprCtx& ExprCtx, bool bIsNegative )->TSPtr<uLang::CExpressionBase>
+        auto AnalyzeHelper_Negation = [&](const TSRef<CExprUnaryArithmetic>& Arithmetic, const SExprCtx& ExprCtx, bool bIsNegative )->TSPtr<CExpressionBase>
         {
-            const uLang::EAstNodeType OperandExprType = Arithmetic->Operand()->GetNodeType();
-            if (OperandExprType == uLang::EAstNodeType::Literal_Number)
+            const EAstNodeType OperandExprType = Arithmetic->Operand()->GetNodeType();
+            if (OperandExprType == EAstNodeType::Literal_Number)
             {
                 // Fold the negation node into the literal.
                 bIsNegative = !bIsNegative;
-                if (TSPtr<uLang::CExpressionBase> Failure = AnalyzeNumberLiteral(static_cast<CExprNumber&>(*Arithmetic->Operand()), ExprCtx, bIsNegative))
+                if (TSPtr<CExpressionBase> Failure = AnalyzeNumberLiteral(static_cast<CExprNumber&>(*Arithmetic->Operand()), ExprCtx, bIsNegative))
                     return Failure;
                 Vst::Node::RemoveMapping(Arithmetic.Get());
                 return Arithmetic->TakeOperand();
             }
-            else if (OperandExprType == uLang::EAstNodeType::Invoke_UnaryArithmetic)
+            else if (OperandExprType == EAstNodeType::Invoke_UnaryArithmetic)
             {
                 CExprUnaryArithmetic& NegationOperand = static_cast<CExprUnaryArithmetic&>(*Arithmetic->Operand());
                 // We have a sequence of two negations. e.g. '- - a' or '-(-a)'
@@ -14640,7 +14640,7 @@ private:
                 ULANG_ASSERTF(NegationOperand.Op() == CExprUnaryArithmetic::EOp::Negate, "Only negation curently supported by Unary Arithmetic");
                 Vst::Node::RemoveMapping(Arithmetic.Get());
                 Vst::Node::RemoveMapping(&NegationOperand);
-                TSRef<uLang::CExpressionBase> DoublyNegatedOperand = NegationOperand.Operand();
+                TSRef<CExpressionBase> DoublyNegatedOperand = NegationOperand.Operand();
                 auto OperandReplacement = AnalyzeExpressionAst(DoublyNegatedOperand, ExprCtx);
                 
                 // If the analysis did not have any requests to replace the double negated operand
@@ -14656,13 +14656,13 @@ private:
             {
                 // Analyze the negation as a call to the overloaded negation operator.
                 Arithmetic->SetCallee(TSRef<CExprIdentifierUnresolved>::New(_Program->_IntrinsicSymbols._OpNameNegate));
-                TSPtr<uLang::CExpressionBase> NewInvocation = AnalyzeInvocation(Arithmetic, ExprCtx);
+                TSPtr<CExpressionBase> NewInvocation = AnalyzeInvocation(Arithmetic, ExprCtx);
                 if (!NewInvocation)
                 {
                     NewInvocation = Arithmetic;
                 }
 
-                if (NewInvocation->GetNodeType() != uLang::EAstNodeType::Invoke_UnaryArithmetic)
+                if (NewInvocation->GetNodeType() != EAstNodeType::Invoke_UnaryArithmetic)
                 {
                     return NewInvocation;
                 }
@@ -14696,7 +14696,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeBinaryArithmetic(const TSRef<CExprBinaryArithmetic>& Arithmetic, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeBinaryArithmetic(const TSRef<CExprBinaryArithmetic>& Arithmetic, const SExprCtx& ExprCtx)
     {
         // Resolve the function name for the arithmetic operator.
         CSymbol OpFunctionName = _Program->_IntrinsicSymbols.GetArithmeticOpName(Arithmetic->Op());
@@ -14729,7 +14729,7 @@ private:
         return &_Program->GetOrCreateTupleType(Move(NegativeElementTypes));
     }
 
-    const CTupleType* GetRequiredTupleType(const CTypeBase& RequiredType, const TArray<TSRef<uLang::CExpressionBase>>& Elements, int32_t FirstNamedIndex)
+    const CTupleType* GetRequiredTupleType(const CTypeBase& RequiredType, const TArray<TSRef<CExpressionBase>>& Elements, int32_t FirstNamedIndex)
     {
         int32_t NumElements = Elements.Num();
         CTupleType::ElementArray NegativeElementTypes;
@@ -14747,8 +14747,8 @@ private:
         }
         for (int32_t I = FirstNamedIndex; I != NumElements; ++I)
         {
-            const TSPtr<uLang::CExpressionBase>& Element = Elements[I];
-            ULANG_ASSERTF(Element->GetNodeType() == uLang::EAstNodeType::Invoke_MakeNamed, "Unexpected unnamed element");
+            const TSPtr<CExpressionBase>& Element = Elements[I];
+            ULANG_ASSERTF(Element->GetNodeType() == EAstNodeType::Invoke_MakeNamed, "Unexpected unnamed element");
             CSymbol Name = static_cast<const CExprMakeNamed&>(*Element).GetName();
             const CFlowType& NegativeType = _Program->CreateNegativeFlowType();
             const CFlowType& PositiveType = _Program->CreatePositiveFlowType();
@@ -14769,14 +14769,14 @@ private:
             FirstNamedIndex);
     }
 
-    int32_t GetFirstNamedIndex(const TArray<TSRef<uLang::CExpressionBase>>& Elements)
+    int32_t GetFirstNamedIndex(const TArray<TSRef<CExpressionBase>>& Elements)
     {
         auto First = Elements.begin();
         auto Last = Elements.end();
         auto I = First;
         for (; I != Last; ++I)
         {
-            if ((*I)->GetNodeType() == uLang::EAstNodeType::Invoke_MakeNamed)
+            if ((*I)->GetNodeType() == EAstNodeType::Invoke_MakeNamed)
             {
                 break;
             }
@@ -14784,12 +14784,12 @@ private:
         int32_t FirstNamedIndex = static_cast<int32_t>(I - First);
         for (; I != Last; ++I)
         {
-            if ((*I)->GetNodeType() == uLang::EAstNodeType::Invoke_MakeNamed)
+            if ((*I)->GetNodeType() == EAstNodeType::Invoke_MakeNamed)
             {
                 CSymbol Name = static_cast<const CExprMakeNamed&>(**I).GetName();
-                auto J = uLang::FindIf(I + 1, Last, [=](const TSPtr<uLang::CExpressionBase>& Element)
+                auto J = FindIf(I + 1, Last, [=](const TSPtr<CExpressionBase>& Element)
                 {
-                    if (Element->GetNodeType() == uLang::EAstNodeType::Invoke_MakeNamed)
+                    if (Element->GetNodeType() == EAstNodeType::Invoke_MakeNamed)
                     {
                         return Element.As<CExprMakeNamed>()->GetName() == Name;
                     }
@@ -14799,7 +14799,7 @@ private:
                 {
                     AppendGlitch(
                         *Elements[static_cast<int32_t>(J - First)],
-                        uLang::EDiagnostic::ErrSemantic_DuplicateNamedValueName,
+                        EDiagnostic::ErrSemantic_DuplicateNamedValueName,
                         CUTF8String("Duplicate named value name %s.", Name.AsCString()));
                 }
             }
@@ -14808,7 +14808,7 @@ private:
                 FirstNamedIndex = static_cast<int32_t>(I - First) + 1;
                 AppendGlitch(
                     **I,
-                    uLang::EDiagnostic::ErrSemantic_NamedMustFollowNamed,
+                    EDiagnostic::ErrSemantic_NamedMustFollowNamed,
                     CUTF8String(
                         "Tuple element #%d must be named. Once an earlier element is named (prefixed with `?`) any elements that follow must also be named.",
                         FirstNamedIndex));
@@ -14818,12 +14818,12 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeTupleValue(
+    TSPtr<CExpressionBase> AnalyzeTupleValue(
         CExprMakeTuple& TupleExpr,
         const SExprCtx& ExprCtx,
         const SExprArgs& ExprArgs)
     {
-        TArray<TSRef<uLang::CExpressionBase>>& Elements = TupleExpr.GetSubExprs();
+        TArray<TSRef<CExpressionBase>>& Elements = TupleExpr.GetSubExprs();
         int32_t NumElements = Elements.Num();
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -14855,7 +14855,7 @@ private:
             const CTypeBase* RequiredType = (RequiredTypeCount > Idx) ? (*RequiredTypes)[Idx] : nullptr;
             if ((ExprArgs.AnalysisContext != EAnalysisContext::FirstTupleElementAlreadyAnalyzed) || Idx != 0)
             {
-                if (TSPtr<uLang::CExpressionBase> NewSubExpr = AnalyzeExpressionAst(Elements[Idx], ExprCtx.WithResultIsUsed(RequiredType)))
+                if (TSPtr<CExpressionBase> NewSubExpr = AnalyzeExpressionAst(Elements[Idx], ExprCtx.WithResultIsUsed(RequiredType)))
                 {
                     TupleExpr.ReplaceSubExpr(Move(NewSubExpr.AsRef()), Idx);
                 }
@@ -14873,11 +14873,11 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeMakeRange(CExprMakeRange& MakeRange, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeMakeRange(CExprMakeRange& MakeRange, const SExprCtx& ExprCtx)
     {
         if (ExprCtx.ResultContext != ResultIsIterated)
         {
-            AppendGlitch(MakeRange, uLang::EDiagnostic::ErrSemantic_Unsupported, "Ranges only supported as iterated expression of `for`, `sync`, `rush`, or `race`.");
+            AppendGlitch(MakeRange, EDiagnostic::ErrSemantic_Unsupported, "Ranges only supported as iterated expression of `for`, `sync`, `rush`, or `race`.");
         }
         if (auto NewLhs = AnalyzeExpressionAst(MakeRange._Lhs, ExprCtx.WithResultIsUsed(_Program->_intType))) { MakeRange.SetLhs(Move(NewLhs.AsRef())); }
         if (auto NewRhs = AnalyzeExpressionAst(MakeRange._Rhs, ExprCtx.WithResultIsUsed(_Program->_intType))) { MakeRange.SetRhs(Move(NewRhs.AsRef())); }
@@ -14888,7 +14888,7 @@ private:
             MakeRange._Rhs->GetResultType(*_Program));
         if (!ItemType || !Constrain(ItemType, _Program->_intType))
         {
-            AppendGlitch(MakeRange, uLang::EDiagnostic::ErrSemantic_Unsupported, "Non-integer ranges are not supported");
+            AppendGlitch(MakeRange, EDiagnostic::ErrSemantic_Unsupported, "Non-integer ranges are not supported");
         }
 
         MakeRange.SetResultType(&_Program->_rangeType);
@@ -14903,7 +14903,7 @@ private:
         {
             FilterBlock._AssociatedScope = _Context._Scope->CreateNestedControlScope();
         }
-        TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, FilterBlock._AssociatedScope);
+        TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, FilterBlock._AssociatedScope);
 
         const SExprCtx SubExprCtx = ExprCtx.WithDecides().WithResultIsIgnored();
 
@@ -14915,11 +14915,11 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeIf(uLang::CExprIf& If, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeIf(CExprIf& If, const SExprCtx& ExprCtx)
     {
         if (_CurrentTaskPhase < Deferred_NonFunctionExpressions)
         {
-            AppendGlitch(If, uLang::EDiagnostic::ErrSemantic_Unimplemented, "Support for 'if' in this context is not yet implemented.");
+            AppendGlitch(If, EDiagnostic::ErrSemantic_Unimplemented, "Support for 'if' in this context is not yet implemented.");
             return ReplaceMapping(If, TSRef<CExprError>::New());
         }
 
@@ -14936,9 +14936,9 @@ private:
             : ExprCtx.AllowReturnFromLeadingStatementsAsSubexpressionOfReturn().WithResultIsIgnored();
         if (If.GetThenClause())
         {
-            TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, If.GetCondition()->_AssociatedScope);
+            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, If.GetCondition()->_AssociatedScope);
 
-            if (TSPtr<uLang::CExpressionBase> NewThenClause = AnalyzeExpressionAst(If.GetThenClause().AsRef(), ClauseExprCtx))
+            if (TSPtr<CExpressionBase> NewThenClause = AnalyzeExpressionAst(If.GetThenClause().AsRef(), ClauseExprCtx))
             {
                 If.SetThenClause(Move(NewThenClause.AsRef()));
             }
@@ -14947,13 +14947,13 @@ private:
         // Analyze the option else clause subexpression.
         if (If.GetElseClause())
         {
-            if (TSPtr<uLang::CExpressionBase> NewElseClause = AnalyzeExpressionAst(If.GetElseClause().AsRef(), ClauseExprCtx))
+            if (TSPtr<CExpressionBase> NewElseClause = AnalyzeExpressionAst(If.GetElseClause().AsRef(), ClauseExprCtx))
             {
                 If.SetElseClause(Move(NewElseClause.AsRef()));
             }
         }
 
-        // If either the then or else clause is not present, the result of the uLang::CExprIf is of type void.
+        // If either the then or else clause is not present, the result of the CExprIf is of type void.
         const CTypeBase* ResultType = &_Program->_voidType;
         if (bHasBothClauses)
         {
@@ -14970,7 +14970,7 @@ private:
 
     //-------------------------------------------------------------------------------------------------
     // Iterated collection form - e.g. sync(itemName:collection) {expr1 expr2}
-    TSRef<uLang::CExpressionBase> AnalyzeAnyIterated(const TSRef<CExprMacroCall>& MacroCallAst, const TSRef<CExprIteration>& Iteration, const CSymbol& ScopeName, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeAnyIterated(const TSRef<CExprMacroCall>& MacroCallAst, const TSRef<CExprIteration>& Iteration, const CSymbol& ScopeName, const SExprCtx& ExprCtx)
     {
         ULANG_ASSERTF(MacroCallAst->Clauses().Num() == 2, "Expected caller to validate macro form");
 
@@ -14978,7 +14978,7 @@ private:
         {
             AppendGlitch(
                 *MacroCallAst,
-                uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                EDiagnostic::ErrSemantic_Unimplemented,
                 CUTF8String("Support for macro '%s' in this context is not yet implemented.", ScopeName.AsCString()));
             return ReplaceNodeWithError(MacroCallAst);
         }
@@ -14991,7 +14991,7 @@ private:
         {
             AppendGlitch(
                 *MacroCallAst,
-                uLang::EDiagnostic::ErrSemantic_MalformedMacro,
+                EDiagnostic::ErrSemantic_MalformedMacro,
                 CUTF8String("The macro '%s' cannot have zero arguments - it expects iterator mapping such as %s(Value:Iterable).", ScopeName.AsCString(), ScopeName.AsCString()));
         }
 
@@ -15003,10 +15003,10 @@ private:
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
         // Analyze body
-        TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, Iteration->_Filters->_AssociatedScope);
+        TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Iteration->_Filters->_AssociatedScope);
         // Propagate the required type into the body subexpression.
         const CTypeBase* RequiredBodyType = nullptr;
-        if (Iteration->GetNodeType() == uLang::EAstNodeType::Concurrent_SyncIterated || Iteration->GetNodeType() == uLang::EAstNodeType::Flow_Iteration)
+        if (Iteration->GetNodeType() == EAstNodeType::Concurrent_SyncIterated || Iteration->GetNodeType() == EAstNodeType::Flow_Iteration)
         {
             if (ExprCtx.RequiredType)
             {
@@ -15032,7 +15032,7 @@ private:
         const CTypeBase* ElemType = Iteration->_Body->GetResultType(*_Program);
         ULANG_ASSERTF(ElemType, "Iteration body result type is null");
         const CTypeBase* ResultType = 
-            (Iteration->GetNodeType() == uLang::EAstNodeType::Concurrent_SyncIterated || Iteration->GetNodeType() == uLang::EAstNodeType::Flow_Iteration)
+            (Iteration->GetNodeType() == EAstNodeType::Concurrent_SyncIterated || Iteration->GetNodeType() == EAstNodeType::Flow_Iteration)
             // If 'for' or iterating `sync` - then the result is an array of element type
             ? &_Program->GetOrCreateArrayType(ElemType)
             // Other iterating forms result in one task
@@ -15040,11 +15040,11 @@ private:
 
         Iteration->SetResultType(ResultType);
     
-        return ReplaceMapping(*MacroCallAst, TSRef<uLang::CExpressionBase>(Iteration));
+        return ReplaceMapping(*MacroCallAst, TSRef<CExpressionBase>(Iteration));
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_External(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_External(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
     {
         // Verify that macro is of the form 'm1{}'
         if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCallAst))
@@ -15055,18 +15055,18 @@ private:
         if (_Context._Scope->GetPackage()->_Role != ExternalPackageRole
             && !ExprCtx.bAllowExternalMacroCallInNonExternalRole)
         {
-            AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_ExternalNotAllowed);
+            AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_ExternalNotAllowed);
         }
 
         return ReplaceMapping(MacroCallAst, TSRef<CExprExternal>::New(*_Program));
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Case(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Case(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx)
     {
         if (_CurrentTaskPhase < Deferred_NonFunctionExpressions)
         {
-            AppendGlitch(*MacroCallAst, uLang::EDiagnostic::ErrSemantic_Unimplemented, "Support for 'case' in this context is not yet implemented.");
+            AppendGlitch(*MacroCallAst, EDiagnostic::ErrSemantic_Unimplemented, "Support for 'case' in this context is not yet implemented.");
             return ReplaceMapping(*MacroCallAst, TSRef<CExprError>::New());
         }
 
@@ -15077,7 +15077,7 @@ private:
         }
         else if (!MacroCallAst->Clauses()[1].Exprs().Num())
         {
-            AppendGlitch(*MacroCallAst, uLang::EDiagnostic::ErrSemantic_NoCasePatterns);
+            AppendGlitch(*MacroCallAst, EDiagnostic::ErrSemantic_NoCasePatterns);
             return ReplaceNodeWithError(MacroCallAst);
         }
         else
@@ -15113,21 +15113,21 @@ private:
             CExprMacroCall::CClause& ValueClause = MacroCallAst->Clauses()[0]; //-V758
             if (ValueClause.Exprs().Num() == 0)
             {
-                AppendGlitch(*MacroCallAst, uLang::EDiagnostic::ErrSemantic_EmptyValueClause);
+                AppendGlitch(*MacroCallAst, EDiagnostic::ErrSemantic_EmptyValueClause);
                 return ReplaceNodeWithError(MacroCallAst);
             }
             CExprMacroCall::CClause& PatternsClause = MacroCallAst->Clauses()[1]; //-V758
             TSRef<CExprCodeBlock> ResultAst = TSRef<CExprCodeBlock>::New(2);
             
             ResultAst->_AssociatedScope = _Context._Scope->CreateNestedControlScope();
-            TGuardValue<uLang::CScope*> OuterScopeGuard(_Context._Scope, ResultAst->_AssociatedScope);
+            TGuardValue<CScope*> OuterScopeGuard(_Context._Scope, ResultAst->_AssociatedScope);
             
             TSRef<CDataDefinition> ValueVar = _Context._Scope->CreateDataDefinition(CSymbol());
             TSRef<CExprCodeBlock> ValueValue = AnalyzeMacroClauseAsCodeBlock(ValueClause, MacroCallAst->GetMappedVstNode(), ExprCtx);
             const CTypeBase* ValueType = ValueValue->GetResultType(*_Program);
             ValueVar->SetType(ValueType);
             ResultAst->AppendSubExpr(TSRef<CExprDataDefinition>::New(ValueVar, nullptr, nullptr, Move(ValueValue)));
-            TSPtr<uLang::CExprIf> OwnerOfDanglingElse;
+            TSPtr<CExprIf> OwnerOfDanglingElse;
             
             TArray<const CEnumerator*> RemainingEnumerators;
             const CNormalType& ValueNormalType = ValueType->GetNormalType();
@@ -15149,19 +15149,19 @@ private:
             const CTypeBase* LubType = nullptr;
             for (int32_t Index = 0; Index < PatternsClause.Exprs().Num(); ++Index)
             {
-                TSRef<uLang::CExpressionBase> Expression = PatternsClause.Exprs()[Index];
-                if (Expression->GetNodeType() != uLang::EAstNodeType::Literal_Function)
+                TSRef<CExpressionBase> Expression = PatternsClause.Exprs()[Index];
+                if (Expression->GetNodeType() != EAstNodeType::Literal_Function)
                 {
-                    AppendGlitch(*Expression, uLang::EDiagnostic::ErrSemantic_BadCasePattern);
+                    AppendGlitch(*Expression, EDiagnostic::ErrSemantic_BadCasePattern);
                 }
                 else
                 {
                     TSRef<CExprFunctionLiteral> Callback = Expression.As<CExprFunctionLiteral>();
-                    TSRef<uLang::CExpressionBase> Range = Callback->Range();
-                    if (TSPtr<uLang::CExpressionBase> NewRange = AnalyzeExpressionAst(Range, ExprCtx))
+                    TSRef<CExpressionBase> Range = Callback->Range();
+                    if (TSPtr<CExpressionBase> NewRange = AnalyzeExpressionAst(Range, ExprCtx))
                     {
                         Range = Move(NewRange).AsRef();
-                        Callback->SetRange(TSRef<uLang::CExpressionBase>(Range));
+                        Callback->SetRange(TSRef<CExpressionBase>(Range));
                     }
                     if (LubType)
                     {
@@ -15174,7 +15174,7 @@ private:
                 }
             }
             
-            auto IsWildcardCase = [this](const uLang::CExpressionBase* CallbackExpression) -> bool
+            auto IsWildcardCase = [this](const CExpressionBase* CallbackExpression) -> bool
                 {
                     if (const CExprFunctionLiteral* Callback = AsNullable<CExprFunctionLiteral>(CallbackExpression))
                     {
@@ -15186,7 +15186,7 @@ private:
                     return false;
                 };
 
-            auto FillDanglingElse = [&OwnerOfDanglingElse, &ResultAst] (TSRef<uLang::CExpressionBase>&& Expr)
+            auto FillDanglingElse = [&OwnerOfDanglingElse, &ResultAst] (TSRef<CExpressionBase>&& Expr)
             {
                 if (OwnerOfDanglingElse)
                 {
@@ -15200,7 +15200,7 @@ private:
 
             for (int32_t Index = 0; Index < PatternsClause.Exprs().Num(); ++Index)
             {
-                TSRef<uLang::CExpressionBase> Expression = PatternsClause.Exprs()[Index];
+                TSRef<CExpressionBase> Expression = PatternsClause.Exprs()[Index];
 
                 const CExprFunctionLiteral* Callback = AsNullable<CExprFunctionLiteral>(Expression);
                 if (Callback == nullptr )
@@ -15208,14 +15208,14 @@ private:
                     return ReplaceNodeWithError(MacroCallAst);
                 }
 
-                TSRef<uLang::CExpressionBase> PatternRange = Callback->Range();
+                TSRef<CExpressionBase> PatternRange = Callback->Range();
 
                 if (IsWildcardCase(Callback))
                 {
                     TSRef<CExprIdentifierUnresolved> Identifier = Callback->Domain().As<CExprIdentifierUnresolved>();
                     if (Identifier->Qualifier())
                     {
-                        AppendGlitch(*PatternsClause.Exprs()[Index], uLang::EDiagnostic::ErrSemantic_UnexpectedQualifier,
+                        AppendGlitch(*PatternsClause.Exprs()[Index], EDiagnostic::ErrSemantic_UnexpectedQualifier,
                             CUTF8String("You do not need to explicitly qualify the built-in wildcard (`%s`) identifier since there isn't any disambiguation.", _Program->_IntrinsicSymbols._Wildcard.AsCString()));
                     }
                     // i.e. `A._`
@@ -15223,7 +15223,7 @@ private:
                     {
                         AppendGlitch(
                             *PatternsClause.Exprs()[Index],
-                            uLang::EDiagnostic::ErrSemantic_BadCasePattern,
+                            EDiagnostic::ErrSemantic_BadCasePattern,
                             CUTF8String("Wildcard (`%s`) identifiers cannot have a prefix.", _Program->_IntrinsicSymbols._Wildcard.AsCString()));
                     }
                     else
@@ -15232,7 +15232,7 @@ private:
                         {
                             AppendGlitch(
                                 *PatternsClause.Exprs()[Index],
-                                uLang::EDiagnostic::ErrSemantic_UnreachableCases,
+                                EDiagnostic::ErrSemantic_UnreachableCases,
                                 CUTF8String("The wildcard ('%s') case should come last in order to avoid unreachable cases", _Program->_IntrinsicSymbols._Wildcard.AsCString()));
                         }
                         FillDanglingElse(Move(PatternRange));
@@ -15240,8 +15240,8 @@ private:
                     }
                 }
 
-                TSRef<uLang::CExpressionBase> CaseDomain = Callback->Domain();
-                if (TSPtr<uLang::CExpressionBase> NewCaseDomain = AnalyzeExpressionAst(CaseDomain, ExprCtx))
+                TSRef<CExpressionBase> CaseDomain = Callback->Domain();
+                if (TSPtr<CExpressionBase> NewCaseDomain = AnalyzeExpressionAst(CaseDomain, ExprCtx))
                 {
                     CaseDomain = Move(NewCaseDomain).AsRef();
                 }
@@ -15250,13 +15250,13 @@ private:
                 // We're currently opting in only certain literals. In the future we can dramatically relax this
                 // filter.
                 if (CaseDomain->GetNodeType() != Cases<
-                    uLang::EAstNodeType::Literal_Logic,
-                    uLang::EAstNodeType::Literal_Number,
-                    uLang::EAstNodeType::Literal_Char,
-                    uLang::EAstNodeType::Literal_String,
-                    uLang::EAstNodeType::Literal_Enum>)
+                    EAstNodeType::Literal_Logic,
+                    EAstNodeType::Literal_Number,
+                    EAstNodeType::Literal_Char,
+                    EAstNodeType::Literal_String,
+                    EAstNodeType::Literal_Enum>)
                 {
-                    AppendGlitch(*Callback, uLang::EDiagnostic::ErrSemantic_InvalidCasePattern, CUTF8String("The case pattern type: %s was not valid. Currently, only logic/number/char/string/enum literals are supported.", CaseType->AsCode().AsCString()));
+                    AppendGlitch(*Callback, EDiagnostic::ErrSemantic_InvalidCasePattern, CUTF8String("The case pattern type: %s was not valid. Currently, only logic/number/char/string/enum literals are supported.", CaseType->AsCode().AsCString()));
                 }
                 // Even if the case domain is an unresolved identifier, we still want to process its sub-expressions.
                 if (!SemanticTypeUtils::IsUnknownType(ValueType) &&
@@ -15264,7 +15264,7 @@ private:
                     !IsSubtype(CaseType, ValueType))
                 {
                     AppendGlitch(
-                        *Callback, uLang::EDiagnostic::ErrSemantic_CaseTypeMismatch,
+                        *Callback, EDiagnostic::ErrSemantic_CaseTypeMismatch,
                         CUTF8String("The case condition value has type `%s`, but this case has an incompatible type `%s`.", ValueType->AsCode().AsCString(), CaseType->AsCode().AsCString()));
                     // NOTE: (yiliang.siew) We specifically use the `ResultAst` node here, because the earlier call to `AnalyzeMacroClauseAsCodeBlock`
                     // indirectly enqueues a deferred task that contains references to the AST nodes that would otherwise be de-allocated by the time
@@ -15303,7 +15303,7 @@ private:
                     {
                         if (!Expression->HasAttributeClassHack(GetProgram()->_ignore_unreachable, *GetProgram()))
                         {
-                            AppendGlitch(*Callback, uLang::EDiagnostic::ErrSemantic_UnreachableCases, CUTF8String("Duplicate (and unreachable) enum case"));
+                            AppendGlitch(*Callback, EDiagnostic::ErrSemantic_UnreachableCases, CUTF8String("Duplicate (and unreachable) enum case"));
                         }
                     }
 
@@ -15318,7 +15318,7 @@ private:
                             // Look at all the unreachable cases that are left. If any of them aren't marked ignore_unreachable, then output a diagnostic
                             for (int32_t UnreachableIndex = Index + 1; UnreachableIndex < PatternsClause.Exprs().Num(); ++UnreachableIndex)
                             {
-                                TSRef<uLang::CExpressionBase> UnreachablePattern = PatternsClause.Exprs()[UnreachableIndex];
+                                TSRef<CExpressionBase> UnreachablePattern = PatternsClause.Exprs()[UnreachableIndex];
 
                                 // check for @ignore_unreachable attribute
                                 if (UnreachablePattern->HasAttributeClassHack(GetProgram()->_ignore_unreachable, *GetProgram()))
@@ -15332,14 +15332,14 @@ private:
                                     // if there was exactly one extra case and it's the wildcard case, then it's just a warning
                                     AppendGlitch(
                                         *PatternsClause.Exprs()[UnreachableIndex],
-                                        uLang::EDiagnostic::WarnSemantic_UnreachableCases,
+                                        EDiagnostic::WarnSemantic_UnreachableCases,
                                         CUTF8String("Unreachable wildcard ('%s') case when using a closed enumerator.", _Program->_IntrinsicSymbols._Wildcard.AsCString()));
                                 }
                                 else
                                 {
                                     AppendGlitch(
                                         *PatternsClause.Exprs()[UnreachableIndex],
-                                        uLang::EDiagnostic::ErrSemantic_UnreachableCases,
+                                        EDiagnostic::ErrSemantic_UnreachableCases,
                                         "Unreachable enum case");
                                     return ReplaceNodeWithError(MacroCallAst);
                                 }
@@ -15350,7 +15350,7 @@ private:
                 }
                 else if (CaseNormalType.IsA<CFloatType>())
                 {
-                    AppendGlitch(*Callback, uLang::EDiagnostic::ErrSemantic_InvalidCasePattern, CUTF8String("Floating-point literals are not currently supported in case patterns.", CaseType->AsCode().AsCString()));
+                    AppendGlitch(*Callback, EDiagnostic::ErrSemantic_InvalidCasePattern, CUTF8String("Floating-point literals are not currently supported in case patterns.", CaseType->AsCode().AsCString()));
                 }
                 
                 // Given a final case pattern like:
@@ -15389,16 +15389,16 @@ private:
                 
                 TSRef<CExprCodeBlock> CaseConditionBlock = TSRef<CExprCodeBlock>::New(1);
                 CaseConditionBlock->_AssociatedScope = ResultAst->_AssociatedScope->CreateNestedControlScope();
-                TGuardValue<uLang::CScope*> AssociatedScopeGuard(_Context._Scope, CaseConditionBlock->_AssociatedScope);
-                TSRef<uLang::CExpressionBase> ValueUse = TSRef<CExprIdentifierData>::New(*_Program, *ValueVar);
-                if (TSPtr<uLang::CExpressionBase> NewValueUse = ApplyTypeToExpression(
-                        *ExpectedType, ValueUse, uLang::EDiagnostic::ErrSemantic_CaseTypeMismatch,
+                TGuardValue<CScope*> AssociatedScopeGuard(_Context._Scope, CaseConditionBlock->_AssociatedScope);
+                TSRef<CExpressionBase> ValueUse = TSRef<CExprIdentifierData>::New(*_Program, *ValueVar);
+                if (TSPtr<CExpressionBase> NewValueUse = ApplyTypeToExpression(
+                        *ExpectedType, ValueUse, EDiagnostic::ErrSemantic_CaseTypeMismatch,
                         "This case expects", "the case value"))
                 {
                     ValueUse = Move(NewValueUse).AsRef();
                 }
-                if (TSPtr<uLang::CExpressionBase> NewCaseDomain = ApplyTypeToExpression(
-                        *ExpectedType, CaseDomain, uLang::EDiagnostic::ErrSemantic_CaseTypeMismatch,
+                if (TSPtr<CExpressionBase> NewCaseDomain = ApplyTypeToExpression(
+                        *ExpectedType, CaseDomain, EDiagnostic::ErrSemantic_CaseTypeMismatch,
                         "This case expects", "the case pattern value"))
                 {
                     CaseDomain = Move(NewCaseDomain).AsRef();
@@ -15425,7 +15425,7 @@ private:
                     TSRef<CExprCodeBlock> CaseBlock = TSRef<CExprCodeBlock>::New(1);
 
                     CaseBlock->_AssociatedScope = _Context._Scope->CreateNestedControlScope();
-                    TGuardValue<uLang::CScope*> LastCaseScopeGuard(_Context._Scope, CaseBlock->_AssociatedScope);
+                    TGuardValue<CScope*> LastCaseScopeGuard(_Context._Scope, CaseBlock->_AssociatedScope);
 
                     // We could let QueryValue to this check for us but then we'd have to map it to a VST node.
                     if (!ExprCtx.AllowedEffects[EEffect::decides])
@@ -15433,25 +15433,25 @@ private:
                         if (bEnumeratorIsOpen)
                         {
                             AppendGlitch(
-                                *MacroCallAst, uLang::EDiagnostic::ErrSemantic_EffectNotAllowed,
+                                *MacroCallAst, EDiagnostic::ErrSemantic_EffectNotAllowed,
                                 CUTF8String("Case might fail because its argument is an open enumeration type `%s`, and doesn't have a default clause (e.g. _ => {}).", EnumValueNormalType->AsNameCString()));
                         }
                         else
                         {
                             AppendGlitch(
-                                *MacroCallAst, uLang::EDiagnostic::ErrSemantic_EffectNotAllowed,
+                                *MacroCallAst, EDiagnostic::ErrSemantic_EffectNotAllowed,
                                 CUTF8String("Case might fail because it doesn't handle all possible values and doesn't have a default clause (e.g. _ => {})."));
                         }
                     }
                     else
                     {
-                        TSRef<uLang::CExpressionBase> QueryValue = TSRef<CExprQueryValue>::New(TSRef<CExprLogic>::New(*_Program, false));
+                        TSRef<CExpressionBase> QueryValue = TSRef<CExprQueryValue>::New(TSRef<CExprLogic>::New(*_Program, false));
                         QueryValue->SetNonReciprocalMappedVstNode(Expression->GetMappedVstNode());
-                        if (TSPtr<uLang::CExpressionBase> NewQueryValue = AnalyzeExpressionAst(QueryValue, ExprCtx))
+                        if (TSPtr<CExpressionBase> NewQueryValue = AnalyzeExpressionAst(QueryValue, ExprCtx))
                         {
                             QueryValue = Move(NewQueryValue).AsRef();
                         }
-                        TSRef<uLang::CExprIf> CaseIf = TSRef<uLang::CExprIf>::New(Move(CaseConditionBlock), Move(QueryValue));
+                        TSRef<CExprIf> CaseIf = TSRef<CExprIf>::New(Move(CaseConditionBlock), Move(QueryValue));
                         CaseIf->SetResultType(&_Program->_voidType);
                         CaseBlock->AppendSubExpr(CaseIf);
                     }
@@ -15462,9 +15462,9 @@ private:
                 }
                 else
                 {
-                    TSRef<uLang::CExprIf> CaseIf = TSRef<uLang::CExprIf>::New(Move(CaseConditionBlock), Move(PatternRange));
+                    TSRef<CExprIf> CaseIf = TSRef<CExprIf>::New(Move(CaseConditionBlock), Move(PatternRange));
                     CaseIf->SetResultType(LubType);
-                    TSRef<uLang::CExprIf> CaseIfCopy = CaseIf;
+                    TSRef<CExprIf> CaseIfCopy = CaseIf;
                     FillDanglingElse(ReplaceMapping(*Callback, Move(CaseIf)));
                     OwnerOfDanglingElse = Move(CaseIfCopy);
                 }
@@ -15477,25 +15477,25 @@ private:
     // Returns an identifier with the value of the expression.
     // If the expression is one of 'X : e', 'I->X : e', or 'X := e`, then 'X' is returned,
     // otherwise the expression is rewritten as an assignment to a new identifier which is returned.
-    TSRef<CExprIdentifierUnresolved> BindExpressionResultToFreshIdentifier(TSRef<uLang::CExpressionBase>& Expr)
+    TSRef<CExprIdentifierUnresolved> BindExpressionResultToFreshIdentifier(TSRef<CExpressionBase>& Expr)
     {
-        if (Expr->GetNodeType() == uLang::EAstNodeType::Definition)
+        if (Expr->GetNodeType() == EAstNodeType::Definition)
         {
             // Case 1: Expression is a definition - return the defined variable
             CExprDefinition& Def = static_cast<CExprDefinition&>(*Expr);
             if (Def.Element())
             {
-                if (Def.Element()->GetNodeType() == uLang::EAstNodeType::Identifier_Unresolved)
+                if (Def.Element()->GetNodeType() == EAstNodeType::Identifier_Unresolved)
                 {
                     // X:C or X:=expr - body is X
                     CSymbol Sym = static_cast<CExprIdentifierUnresolved&>(*Def.Element())._Symbol;
                     return TSRef<CExprIdentifierUnresolved>::New(Sym);
                 }
-                else if (Def.Element()->GetNodeType() == uLang::EAstNodeType::Invoke_Arrow)
+                else if (Def.Element()->GetNodeType() == EAstNodeType::Invoke_Arrow)
                 {
                     // I->X:C - body is X (the Range/value part of the arrow)
                     CExprArrow& Arrow = static_cast<CExprArrow&>(*Def.Element());
-                    if (Arrow.Range()->GetNodeType() == uLang::EAstNodeType::Identifier_Unresolved)
+                    if (Arrow.Range()->GetNodeType() == EAstNodeType::Identifier_Unresolved)
                     {
                         CSymbol Sym = static_cast<CExprIdentifierUnresolved&>(*Arrow.Range())._Symbol;
                         return TSRef<CExprIdentifierUnresolved>::New(Sym);
@@ -15526,16 +15526,16 @@ private:
     bool DesugarBraceIterationForm(CExprMacroCall& MacroCallAst, const char* MacroName)
     {
         CExprMacroCall::CClause& Clause = MacroCallAst.Clauses()[0];
-        TArray<TSRef<uLang::CExpressionBase>>& Exprs = Clause.Exprs();
+        TArray<TSRef<CExpressionBase>>& Exprs = Clause.Exprs();
 
         if (Exprs.Num() == 0)
         {
-            AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSyntax_UnexpectedClauseTag, CUTF8String("Empty clause, must be at least one expression in %s{...}.", MacroName));
+            AppendGlitch(MacroCallAst, EDiagnostic::ErrSyntax_UnexpectedClauseTag, CUTF8String("Empty clause, must be at least one expression in %s{...}.", MacroName));
             return false;
         }
 
         // The new body
-        TSPtr<uLang::CExpressionBase> BodyExpr;
+        TSPtr<CExpressionBase> BodyExpr;
 
         // If the separator is ',' then the result is a tuple
         bool bMakeTuple = Exprs.Num() > 1 && Clause.Form() == CExprMacroCall::CClause::EForm::NoSemicolonOrNewline;
@@ -15544,7 +15544,7 @@ private:
         {
             // Bind each part to a new local variable and create a tuple for the body
             TSRef<CExprMakeTuple> MakeTuple = TSRef<CExprMakeTuple>::New(Exprs.Num());
-            for (TSRef<uLang::CExpressionBase>& Expr : Exprs)
+            for (TSRef<CExpressionBase>& Expr : Exprs)
             {
                 MakeTuple->AppendSubExpr(BindExpressionResultToFreshIdentifier(Expr));
             }
@@ -15562,7 +15562,7 @@ private:
         }
 
         // Append body as second clause
-        TArray<TSRef<uLang::CExpressionBase>> BodyExprs;
+        TArray<TSRef<CExpressionBase>> BodyExprs;
         BodyExprs.Add(Move(BodyExpr.AsRef()));
         MacroCallAst.AppendClause(CExprMacroCall::CClause(
             EMacroClauseTag::None,
@@ -15573,7 +15573,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_First(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_First(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx)
     {
         // Verify that macro is of the form 'first{}', 'first(){}' or 'first() do {}'
         if (!ValidateMacroForm<ESimpleMacroForm::m1m2, EMacroClauseTag::Do | EMacroClauseTag::None>(*MacroCallAst))
@@ -15591,13 +15591,13 @@ private:
         }
 
         TSRef<CExprIteration> ResultAst = TSRef<CExprFirst>::New();
-        TGuardValue<const uLang::CExpressionBase*> LoopGuard(_Context._Loop, ResultAst.Get());
+        TGuardValue<const CExpressionBase*> LoopGuard(_Context._Loop, ResultAst.Get());
         RequireEffects(*MacroCallAst, EEffect::decides, ExprCtx.AllowedEffects, "first");
         return AnalyzeAnyIterated(MacroCallAst, ResultAst, _Symbol_first, ExprCtx);
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_For(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_For(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx)
     {
         // Verify that macro is of the form 'for{}', 'for(){}' or 'for() do {}'
         if (!ValidateMacroForm<ESimpleMacroForm::m1m2, EMacroClauseTag::Do|EMacroClauseTag::None>(*MacroCallAst))
@@ -15615,25 +15615,25 @@ private:
         }
 
         TSRef<CExprIteration> ResultAst = TSRef<CExprIteration>::New();
-        TGuardValue<const uLang::CExpressionBase*> LoopGuard(_Context._Loop, ResultAst.Get());
+        TGuardValue<const CExpressionBase*> LoopGuard(_Context._Loop, ResultAst.Get());
         return AnalyzeAnyIterated(MacroCallAst, ResultAst, _Symbol_for, ExprCtx);
     }
 
     //-------------------------------------------------------------------------------------------------
     bool IsTypeIterator(const CExprDefinition& DefinitionAst) {
-        return DefinitionAst.Value() && DefinitionAst.Value()->GetNodeType() == uLang::EAstNodeType::Invoke_MakeRange;
+        return DefinitionAst.Value() && DefinitionAst.Value()->GetNodeType() == EAstNodeType::Invoke_MakeRange;
     }
 
     bool IsRangeIterator(const CExprDefinition& DefinitionAst) {
         return !DefinitionAst.Value()
             && DefinitionAst.Element()
-            && DefinitionAst.Element()->GetNodeType() == Cases<uLang::EAstNodeType::Invoke_Arrow, uLang::EAstNodeType::Identifier_Unresolved>;
+            && DefinitionAst.Element()->GetNodeType() == Cases<EAstNodeType::Invoke_Arrow, EAstNodeType::Identifier_Unresolved>;
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeFilterExpressionAst(const char* ScopeName, TSRef<uLang::CExpressionBase>&& AstNode, const SExprCtx& ExprCtx, bool bExpectGenerator, bool bIsInsideFor)
+    TSRef<CExpressionBase> AnalyzeFilterExpressionAst(const char* ScopeName, TSRef<CExpressionBase>&& AstNode, const SExprCtx& ExprCtx, bool bExpectGenerator, bool bIsInsideFor)
     {
-        bool bIsDefinition = AstNode->GetNodeType() == uLang::EAstNodeType::Definition;
+        bool bIsDefinition = AstNode->GetNodeType() == EAstNodeType::Definition;
         if (bIsDefinition)
         {
             CExprDefinition& DefinitionAst = *AstNode.As<CExprDefinition>();
@@ -15653,9 +15653,9 @@ private:
                 }
 
                 // If the definition node is in the form x^ :??= ??, then it's something we don't want in an iteration.
-                if (DefinitionAst.Element()->GetNodeType() == uLang::EAstNodeType::Invoke_PointerToReference)
+                if (DefinitionAst.Element()->GetNodeType() == EAstNodeType::Invoke_PointerToReference)
                 {
-                    AppendGlitch(DefinitionAst, uLang::EDiagnostic::ErrSemantic_IncompatibleArgument, CUTF8String("No mutable variables inside %s", ScopeName));
+                    AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_IncompatibleArgument, CUTF8String("No mutable variables inside %s", ScopeName));
                     return ReplaceMapping(DefinitionAst, TSRef<CExprError>::New());
                 }
 
@@ -15665,7 +15665,7 @@ private:
                 if (DefinitionAst.Value())
                 {
                     // We have a value, special case for range since type should be an item type in that case.
-                    if (TSPtr<uLang::CExpressionBase> NewRhsAst = AnalyzeExpressionAst(DefinitionAst.Value().AsRef(), ExprCtx.WithDecides().WithResultIsIterated()))
+                    if (TSPtr<CExpressionBase> NewRhsAst = AnalyzeExpressionAst(DefinitionAst.Value().AsRef(), ExprCtx.WithDecides().WithResultIsIterated()))
                     {
                         DefinitionAst.SetValue(Move(NewRhsAst.AsRef()));
                     }
@@ -15673,7 +15673,7 @@ private:
                     const CTypeBase* ValueType = DefinitionAst.Value()->GetResultType(*_Program);
                     if (!ValueType)
                     {
-                        AppendGlitch(FindMappedVstNode(DefinitionAst), uLang::EDiagnostic::ErrSemantic_ExpectedIterationIterable);
+                        AppendGlitch(FindMappedVstNode(DefinitionAst), EDiagnostic::ErrSemantic_ExpectedIterationIterable);
                     }
                     else if (ValueType->GetNormalType().IsA<CRangeType>())
                     {
@@ -15683,7 +15683,7 @@ private:
                     {
                         if (bExpectGenerator)
                         {
-                            AppendGlitch(DefinitionAst, uLang::EDiagnostic::ErrSemantic_ExpectIterable, CUTF8String("First argument to %s must be a generator, X:=range, X:array, or X:map", ScopeName));
+                            AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_ExpectIterable, CUTF8String("First argument to %s must be a generator, X:=range, X:array, or X:map", ScopeName));
                         }
                         IterationValueType = ValueType;
                     }
@@ -15693,12 +15693,12 @@ private:
                         // We have a legal range and ValueDomain is set, check that they agree on type.
                         auto AnalyzeType = [this, &DefinitionAst, IterationValueType]()
                             {
-                                if (TSPtr<uLang::CExpressionBase> NewTypeAst = AnalyzeExpressionAst(DefinitionAst.ValueDomain().AsRef(), SExprCtx::Default().WithResultIsUsedAsType()))
+                                if (TSPtr<CExpressionBase> NewTypeAst = AnalyzeExpressionAst(DefinitionAst.ValueDomain().AsRef(), SExprCtx::Default().WithResultIsUsedAsType()))
                                 {
                                     DefinitionAst.SetValueDomain(MoveIfPossible(NewTypeAst.AsRef()));
                                 }
 
-                                const TSPtr<uLang::CExpressionBase>& TypeAst = DefinitionAst.ValueDomain();
+                                const TSPtr<CExpressionBase>& TypeAst = DefinitionAst.ValueDomain();
                                 const CTypeBase* DesiredValueType = GetTypeNegativeType(*TypeAst)._Type;
                                 ValidateNonAttributeType(DesiredValueType, TypeAst->GetMappedVstNode());
 
@@ -15706,7 +15706,7 @@ private:
                                 {
                                     AppendGlitch(
                                         DefinitionAst,
-                                        uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                                        EDiagnostic::ErrSemantic_IncompatibleArgument,
                                         CUTF8String("The definition's right hand type `%s` is not compatible with the expected type `%s`"
                                             , IterationValueType->AsCode().AsCString()
                                             , DesiredValueType->AsCode().AsCString())
@@ -15719,7 +15719,7 @@ private:
                 else
                 {
                     // We only have a ValueDomain, it must be an array, map, or generator
-                    if (TSPtr<uLang::CExpressionBase> NewRhsAst = AnalyzeExpressionAst(DefinitionAst.ValueDomain().AsRef(), ExprCtx.WithDecides().WithResultIsUsed(nullptr)))
+                    if (TSPtr<CExpressionBase> NewRhsAst = AnalyzeExpressionAst(DefinitionAst.ValueDomain().AsRef(), ExprCtx.WithDecides().WithResultIsUsed(nullptr)))
                     {
                         DefinitionAst.SetValueDomain(Move(NewRhsAst.AsRef()));
                     }
@@ -15727,7 +15727,7 @@ private:
 
                     if (!DomainType)
                     {
-                        AppendGlitch(FindMappedVstNode(DefinitionAst), uLang::EDiagnostic::ErrSemantic_ExpectedIterationIterable);
+                        AppendGlitch(FindMappedVstNode(DefinitionAst), EDiagnostic::ErrSemantic_ExpectedIterationIterable);
                     }
                     else if (const CArrayType* DomainArrayType = DomainType->GetNormalType().AsNullable<CArrayType>())
                     {
@@ -15746,12 +15746,12 @@ private:
                     }
                     else
                     {
-                        AppendGlitch(DefinitionAst, uLang::EDiagnostic::ErrSemantic_ExpectIterable, CUTF8String("Must be an array, map, or generator after ':' inside %s", ScopeName));
+                        AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_ExpectIterable, CUTF8String("Must be an array, map, or generator after ':' inside %s", ScopeName));
                     }
                 }
 
                 // Analyze the LHS of the definition.
-                if (DefinitionAst.Element()->GetNodeType() == uLang::EAstNodeType::Identifier_Unresolved)
+                if (DefinitionAst.Element()->GetNodeType() == EAstNodeType::Identifier_Unresolved)
                 {
                     // If the LHS is an identifier, use it as the name of the iteration value.
                     CExprIdentifierUnresolved& Identifier = static_cast<CExprIdentifierUnresolved&>(*DefinitionAst.Element());
@@ -15765,7 +15765,7 @@ private:
                     EnqueueDeferredTask(Deferred_Type,
                         [this, IterationValueDefinition, &DefinitionAst, Qualifier = Identifier.Qualifier(), ExprCtx]()
                         {
-                            TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, &IterationValueDefinition->_EnclosingScope);
+                            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &IterationValueDefinition->_EnclosingScope);
                             AnalyzeDefinitionQualifier(Qualifier, *IterationValueDefinition, DefinitionAst, ExprCtx);
                         });
 
@@ -15782,7 +15782,7 @@ private:
                         DefinitionAst.TakeValueDomain(),
                         MoveIfPossible(DefinitionAst.TakeValue())));
                 }
-                else if (DefinitionAst.Element()->GetNodeType() == uLang::EAstNodeType::Invoke_Arrow)
+                else if (DefinitionAst.Element()->GetNodeType() == EAstNodeType::Invoke_Arrow)
                 {
                     TSPtr<CDataDefinition> IterationKeyDefinition;
                     TSPtr<CDataDefinition> IterationValueDefinition;
@@ -15790,13 +15790,13 @@ private:
                     CExprArrow& ArrowAst = static_cast<CExprArrow&>(*DefinitionAst.Element());
                     if (!IterationKeyType)
                     {
-                        AppendGlitch(ArrowAst, uLang::EDiagnostic::ErrSemantic_ExpectedIdentifier, "Expected identifier: definition pattern does not match value");
+                        AppendGlitch(ArrowAst, EDiagnostic::ErrSemantic_ExpectedIdentifier, "Expected identifier: definition pattern does not match value");
                         IterationKeyType = _Program->GetDefaultUnknownType();
                     }
 
                     // If the LHS is in the form identifier->identifier, use the first identifier as the
                     // name of iteration key, and the second as the name of the iteration value.
-                    if (ArrowAst.Domain()->GetNodeType() == uLang::EAstNodeType::Identifier_Unresolved)
+                    if (ArrowAst.Domain()->GetNodeType() == EAstNodeType::Identifier_Unresolved)
                     {
                         CExprIdentifierUnresolved& DomainIdentifier = static_cast<CExprIdentifierUnresolved&>(*ArrowAst.Domain());
                         ValidateDefinitionIdentifier(DomainIdentifier, *_Context._Scope);
@@ -15810,9 +15810,9 @@ private:
                     }
                     else
                     {
-                        AppendGlitch(FindMappedVstNode(*ArrowAst.Domain()), uLang::EDiagnostic::ErrSemantic_ExpectedIdentifier);
+                        AppendGlitch(FindMappedVstNode(*ArrowAst.Domain()), EDiagnostic::ErrSemantic_ExpectedIdentifier);
                     }
-                    if (ArrowAst.Range()->GetNodeType() == uLang::EAstNodeType::Identifier_Unresolved)
+                    if (ArrowAst.Range()->GetNodeType() == EAstNodeType::Identifier_Unresolved)
                     {
                         CExprIdentifierUnresolved& RangeIdentifier = static_cast<CExprIdentifierUnresolved&>(*ArrowAst.Range());
                         ValidateDefinitionIdentifier(RangeIdentifier, *_Context._Scope);
@@ -15826,7 +15826,7 @@ private:
                     }
                     else
                     {
-                        AppendGlitch(FindMappedVstNode(*ArrowAst.Range()), uLang::EDiagnostic::ErrSemantic_ExpectedIdentifier);
+                        AppendGlitch(FindMappedVstNode(*ArrowAst.Range()), EDiagnostic::ErrSemantic_ExpectedIdentifier);
                     }
 
                     if (IterationKeyDefinition && IterationValueDefinition)
@@ -15856,14 +15856,14 @@ private:
                 }
                 else
                 {
-                    AppendGlitch(FindMappedVstNode(*DefinitionAst.Element()), uLang::EDiagnostic::ErrSemantic_ExpectedIdentifier);
+                    AppendGlitch(FindMappedVstNode(*DefinitionAst.Element()), EDiagnostic::ErrSemantic_ExpectedIdentifier);
                 }
                 return Move(AstNode);
             }
 
            // When 'first' got implemented it also fixed an incorrect binding behaviour in the implementation of 'for'.
            // This is here to restore that error if uploaded before
-            if (!VerseFN::UploadedAtFNVersion::EnableFirstMacro(_Context._Package->_UploadedAtFNVersion) && DefinitionAst.Element() && DefinitionAst.Element()->GetNodeType() == uLang::EAstNodeType::Identifier_Unresolved && DefinitionAst.Value())
+            if (!VerseFN::UploadedAtFNVersion::EnableFirstMacro(_Context._Package->_UploadedAtFNVersion) && DefinitionAst.Element() && DefinitionAst.Element()->GetNodeType() == EAstNodeType::Identifier_Unresolved && DefinitionAst.Value())
             {
                 // We know RHS is "unresolved_identifier := <expr>" with possibly an explicit type.
                 // and it isn't an iterator
@@ -15871,11 +15871,11 @@ private:
 
                 if (bExpectGenerator)
                 {
-                    AppendGlitch(DefinitionAst, uLang::EDiagnostic::ErrSemantic_ExpectIterable, CUTF8String("First argument to %s must be a generator, X:=range, X:array, or X:map", ScopeName));
+                    AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_ExpectIterable, CUTF8String("First argument to %s must be a generator, X:=range, X:array, or X:map", ScopeName));
                 }
 
                 // This is the error, we analyze the rhs before the lhs.
-                if (TSPtr<uLang::CExpressionBase> NewRhsAst = AnalyzeExpressionAst(DefinitionAst.Value().AsRef(), ExprCtx.WithDecides().WithResultIsIterated()))
+                if (TSPtr<CExpressionBase> NewRhsAst = AnalyzeExpressionAst(DefinitionAst.Value().AsRef(), ExprCtx.WithDecides().WithResultIsIterated()))
                 {
                     DefinitionAst.SetValue(Move(NewRhsAst.AsRef()));
                 }
@@ -15883,7 +15883,7 @@ private:
                 const CTypeBase* ValueType = DefinitionAst.Value()->GetResultType(*_Program);
                 if (!ValueType)
                 {
-                    AppendGlitch(FindMappedVstNode(DefinitionAst), uLang::EDiagnostic::ErrSemantic_ExpectedIterationIterable);
+                    AppendGlitch(FindMappedVstNode(DefinitionAst), EDiagnostic::ErrSemantic_ExpectedIterationIterable);
                 }
 
                 if (ValueType && DefinitionAst.ValueDomain())
@@ -15891,12 +15891,12 @@ private:
                     // We have a legal range and ValueDomain is set, check that they agree on type.
                     auto AnalyzeType = [this, &DefinitionAst, ValueType]()
                         {
-                            if (TSPtr<uLang::CExpressionBase> NewTypeAst = AnalyzeExpressionAst(DefinitionAst.ValueDomain().AsRef(), SExprCtx::Default().WithResultIsUsedAsType()))
+                            if (TSPtr<CExpressionBase> NewTypeAst = AnalyzeExpressionAst(DefinitionAst.ValueDomain().AsRef(), SExprCtx::Default().WithResultIsUsedAsType()))
                             {
                                 DefinitionAst.SetValueDomain(MoveIfPossible(NewTypeAst.AsRef()));
                             }
 
-                            const TSPtr<uLang::CExpressionBase>& TypeAst = DefinitionAst.ValueDomain();
+                            const TSPtr<CExpressionBase>& TypeAst = DefinitionAst.ValueDomain();
                             const CTypeBase* DesiredValueType = GetTypeNegativeType(*TypeAst)._Type;
                             ValidateNonAttributeType(DesiredValueType, TypeAst->GetMappedVstNode());
 
@@ -15904,7 +15904,7 @@ private:
                             {
                                 AppendGlitch(
                                     DefinitionAst,
-                                    uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                                    EDiagnostic::ErrSemantic_IncompatibleArgument,
                                     CUTF8String("The definition's right hand type `%s` is not compatible with the expected type `%s`"
                                         , ValueType->AsCode().AsCString()
                                         , DesiredValueType->AsCode().AsCString())
@@ -15925,7 +15925,7 @@ private:
                 EnqueueDeferredTask(Deferred_Type,
                     [this, ValueDefinition, &DefinitionAst, Qualifier = Identifier.Qualifier(), ExprCtx]()
                     {
-                        TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, &ValueDefinition->_EnclosingScope);
+                        TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &ValueDefinition->_EnclosingScope);
                         AnalyzeDefinitionQualifier(Qualifier, *ValueDefinition, DefinitionAst, ExprCtx);
                     });
 
@@ -15947,15 +15947,15 @@ private:
 
         }
 
-        TSRef<uLang::CExpressionBase> Condition = Move(AstNode);
-        if (TSPtr<uLang::CExpressionBase> NewCondition = AnalyzeExpressionAst(Condition, ExprCtx))
+        TSRef<CExpressionBase> Condition = Move(AstNode);
+        if (TSPtr<CExpressionBase> NewCondition = AnalyzeExpressionAst(Condition, ExprCtx))
         {
             Condition = Move(NewCondition);
         }
 
         if (bExpectGenerator)
         {
-            AppendGlitch(FindMappedVstNode(*Condition), uLang::EDiagnostic::ErrSemantic_ExpectIterable, CUTF8String("First argument to %s must be a generator, X:=range, X:array, or X:map", ScopeName));
+            AppendGlitch(FindMappedVstNode(*Condition), EDiagnostic::ErrSemantic_ExpectIterable, CUTF8String("First argument to %s must be a generator, X:=range, X:array, or X:map", ScopeName));
         }
         else if (!bIsDefinition && bIsInsideFor)
         {
@@ -15966,7 +15966,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Loop(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Loop(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
     {
         // Validate that the macro is the right form.
         if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCallAst))
@@ -15975,12 +15975,12 @@ private:
         }
 
         // Create the loop AST node.
-        TSRef<uLang::CExprLoop> LoopAst = TSRef<uLang::CExprLoop>::New();
+        TSRef<CExprLoop> LoopAst = TSRef<CExprLoop>::New();
         MacroCallAst.GetMappedVstNode()->AddMapping(LoopAst);
         LoopAst->SetResultType(&_Program->_trueType);
 
-        TGuardValue<const uLang::CExpressionBase*> BreakableGuard(_Context._Breakable, LoopAst.Get());
-        TGuardValue<const uLang::CExpressionBase*> LoopGuard(_Context._Loop, LoopAst.Get());
+        TGuardValue<const CExpressionBase*> BreakableGuard(_Context._Breakable, LoopAst.Get());
+        TGuardValue<const CExpressionBase*> LoopGuard(_Context._Loop, LoopAst.Get());
 
         // Analyze the macro clause as a code block, and set it as the loop body.
         const SExprCtx BodyExprCtx = ExprCtx
@@ -15996,7 +15996,7 @@ private:
     struct SDataMemberInfo
     {
         const CDataDefinition* Member;
-        const uLang::CClass* MemberClass;
+        const CClass* MemberClass;
         bool bNeedsToBeInitialized;
         bool bHasInitializer{false};
     };
@@ -16019,7 +16019,7 @@ private:
         TArray<SDataMemberInfo> _DataMemberInfos;
     };
 
-    void PopulateArchetypeInstantiationMemberIndex(SDataMemberIndex& DataMemberIndex, CVisitSet& VisitSet, const uLang::CClass* IndexingClass, const CInterface& Interface)
+    void PopulateArchetypeInstantiationMemberIndex(SDataMemberIndex& DataMemberIndex, CVisitSet& VisitSet, const CClass* IndexingClass, const CInterface& Interface)
     {
         for (CInterface* SuperInterface : Interface._SuperInterfaces)
         {
@@ -16041,13 +16041,13 @@ private:
         }
     }
 
-    SDataMemberIndex PopulateArchetypeInstantiationMemberIndex(const uLang::CClass& Class)
+    SDataMemberIndex PopulateArchetypeInstantiationMemberIndex(const CClass& Class)
     {
         SDataMemberIndex DataMemberIndex;
 
         CVisitSet VisitSet;
 
-        for (const uLang::CClass* IndexingClass = &Class; IndexingClass; IndexingClass = IndexingClass->_Superclass)
+        for (const CClass* IndexingClass = &Class; IndexingClass; IndexingClass = IndexingClass->_Superclass)
         {
             for (const TSRef<CDataDefinition>& DataMember : IndexingClass->GetDefinitionsOfKind<CDataDefinition>())
             {
@@ -16073,30 +16073,30 @@ private:
 
     void AnalyzeArchetypeDefinitionArgument(
         CExprArchetypeInstantiation& InstantiationAst,
-        const uLang::CClass& Class,
+        const CClass& Class,
         SDataMemberIndex& DataMemberIndex,
         const TSRef<CExprDefinition>& Definition,
         const SExprCtx& ExprCtx)
     {
-        if (Definition->Element()->GetNodeType() != uLang::EAstNodeType::Identifier_Unresolved)
+        if (Definition->Element()->GetNodeType() != EAstNodeType::Identifier_Unresolved)
         {
-            AppendGlitch(*Definition->Element(), uLang::EDiagnostic::ErrSemantic_ExpectedIdentifier);
+            AppendGlitch(*Definition->Element(), EDiagnostic::ErrSemantic_ExpectedIdentifier);
             return;
         }
 
         if (Definition->ValueDomain())
         {
-            AppendGlitch(*Definition->ValueDomain(), uLang::EDiagnostic::ErrSemantic_UnexpectedExpression);
+            AppendGlitch(*Definition->ValueDomain(), EDiagnostic::ErrSemantic_UnexpectedExpression);
         }
 
         SDataMemberInfo* MemberInfo;
         {
-            ULANG_ASSERT(Definition->Element()->GetNodeType() == uLang::EAstNodeType::Identifier_Unresolved);
+            ULANG_ASSERT(Definition->Element()->GetNodeType() == EAstNodeType::Identifier_Unresolved);
             CExprIdentifierUnresolved& Identifier = static_cast<CExprIdentifierUnresolved&>(*Definition->Element());
 
             if (Identifier.Context())
             {
-                AppendGlitch(Identifier, uLang::EDiagnostic::ErrSemantic_LhsNotDefineable);
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_LhsNotDefineable);
             }
 
             RequireUnqualifiedIdentifier(Identifier);
@@ -16107,7 +16107,7 @@ private:
             {
                 AppendGlitch(
                     *Definition,
-                    uLang::EDiagnostic::ErrSemantic_UnknownIdentifier,
+                    EDiagnostic::ErrSemantic_UnknownIdentifier,
                     CUTF8String("`%s` is not an instance data-member of `%s`.", Identifier._Symbol.AsCString(), Class.Definition()->AsNameCString()));
                 return;
             }
@@ -16120,7 +16120,7 @@ private:
         {
             AppendGlitch(
                 *Definition,
-                uLang::EDiagnostic::ErrSemantic_AmbiguousDefinition,
+                EDiagnostic::ErrSemantic_AmbiguousDefinition,
                 CUTF8String("`%s.%s` already defined.", Class.Definition()->AsNameCString(), MemberInfo->Member->AsNameCString()));
         }
         MemberInfo->bHasInitializer = true;
@@ -16153,7 +16153,7 @@ private:
         {
             SExprArgs DefinitionArgs;
             DefinitionArgs.ArchetypeInstantiationContext = ArchetypeInstantiationArgument;
-            if (TSPtr<uLang::CExpressionBase> NewValue = AnalyzeExpressionAst(
+            if (TSPtr<CExpressionBase> NewValue = AnalyzeExpressionAst(
                 Definition->Value().AsRef(),
                 ExprCtx.WithResultIsUsed(NegativeMemberValueType).With(ExprCtx.AllowedEffects.With(EEffect::suspends, false)),
                 DefinitionArgs))
@@ -16162,11 +16162,11 @@ private:
             }
 
             // Check the type of the value against the data member's type.
-            if (TSPtr<uLang::CExpressionBase> NewValue = ApplyTypeToExpression(
+            if (TSPtr<CExpressionBase> NewValue = ApplyTypeToExpression(
                 *NegativeMemberValueType,
                 PositiveMemberValueType,
                 Definition->Value().AsRef(),
-                uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                EDiagnostic::ErrSemantic_IncompatibleArgument,
                 "This variable expects to be initialized with", "this initializer"))
             {
                 Definition->SetValue(Move(NewValue.AsRef()));
@@ -16177,33 +16177,33 @@ private:
         Definition->SetResultType(PositiveMemberValueType);
     }
 
-    void MaybeAppendUnsupportedAttributeValueErrors(const TSPtr<uLang::CExpressionBase>& Value)
+    void MaybeAppendUnsupportedAttributeValueErrors(const TSPtr<CExpressionBase>& Value)
     {
         auto&& AppendUnsupportedAttributeValueError = [&]()
         {
             AppendGlitch(
                 Value->GetMappedVstNode(),
-                uLang::EDiagnostic::ErrAssembler_AttributeError,
+                EDiagnostic::ErrAssembler_AttributeError,
                 CUTF8String("Unsupported attribute value expression: %s", Value->GetErrorDesc().AsCString()));
         };
 
         if (Value->GetNodeType() == Cases<
-            uLang::EAstNodeType::Literal_String,
-            uLang::EAstNodeType::Literal_Number,
-            uLang::EAstNodeType::Literal_Char,
-            uLang::EAstNodeType::Literal_Logic>)
+            EAstNodeType::Literal_String,
+            EAstNodeType::Literal_Number,
+            EAstNodeType::Literal_Char,
+            EAstNodeType::Literal_Logic>)
         {
         }
         else if (auto MakeArray = AsNullable<CExprMakeArray>(Value))
         {
-            for (const TSRef<uLang::CExpressionBase>& Element : MakeArray->GetSubExprs())
+            for (const TSRef<CExpressionBase>& Element : MakeArray->GetSubExprs())
             {
                 MaybeAppendUnsupportedAttributeValueErrors(Element);
             }
         }
         else if (auto ArchetypeInstantiation = AsNullable<CExprArchetypeInstantiation>(Value))
         {
-            for (const TSRef<uLang::CExpressionBase>& Argument : ArchetypeInstantiation->Arguments())
+            for (const TSRef<CExpressionBase>& Argument : ArchetypeInstantiation->Arguments())
             {
                 if (auto ExprDef = AsNullable<CExprDefinition>(Argument))
                 {
@@ -16224,7 +16224,7 @@ private:
         }
         else if (auto MakeOption = AsNullable<CExprMakeOption>(Value))
         {
-            if (const TSPtr<uLang::CExpressionBase>& Operand = MakeOption->Operand())
+            if (const TSPtr<CExpressionBase>& Operand = MakeOption->Operand())
             {
                 MaybeAppendUnsupportedAttributeValueErrors(Operand);
             }
@@ -16232,7 +16232,7 @@ private:
         else if (auto Identifier = AsNullable<CExprIdentifierData>(Value))
         {
             const CExprDataDefinition* Definition = static_cast<const CExprDataDefinition*>(Identifier->_DataDefinition.GetAstNode());
-            if (Definition && Definition->Value()->GetNodeType() == uLang::EAstNodeType::Invoke_Type)
+            if (Definition && Definition->Value()->GetNodeType() == EAstNodeType::Invoke_Type)
             {
                 MaybeAppendUnsupportedAttributeValueErrors(Definition->Value());
             }
@@ -16270,21 +16270,21 @@ private:
         // Archetype instantiations are not really breakable, but the code
         // generator requires the code generated in archetype instantiations to
         // form a SESE region due to use of `InstantiateObject`.
-        TGuardValue<const uLang::CExpressionBase*> BreakableGuard(_Context._Breakable, &InstantiationAst);
+        TGuardValue<const CExpressionBase*> BreakableGuard(_Context._Breakable, &InstantiationAst);
 
         // Scope used by any argument `let`s.
         TSRef<CControlScope> ControlScope = _Context._Scope->CreateNestedControlScope();
-        TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
+        TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
 
         ULANG_ASSERTF(InstantiationAst._bIsDynamicConcreteType, "Non-concrete_subtype archetype instantiation shouldn't call AnalyzeConcreteSubtypeArchetypeInstantiation")
 
         if (InstantiationAst._BodyAst.Exprs().IsFilled())
         {
-            TSRef<uLang::CExpressionBase>& Expr = InstantiationAst._BodyAst.Exprs()[0];
+            TSRef<CExpressionBase>& Expr = InstantiationAst._BodyAst.Exprs()[0];
             AppendGlitch(
                 *Expr,
-                uLang::EDiagnostic::ErrSemantic_Unsupported,
-                uLang::CUTF8String("Cannot initialize archetype values through a concrete_subtype definition `%s`", InstantiationAst._ClassAst->GetErrorDesc().AsCString()));
+                EDiagnostic::ErrSemantic_Unsupported,
+                CUTF8String("Cannot initialize archetype values through a concrete_subtype definition `%s`", InstantiationAst._ClassAst->GetErrorDesc().AsCString()));
             Expr = ReplaceNodeWithError(Expr);
 
             return;
@@ -16292,24 +16292,24 @@ private:
     }
 
 
-    void AnalyzeArchetypeInstantiation(CExprArchetypeInstantiation& InstantiationAst, const uLang::CClass* Class, SDataMemberIndex& DataMemberIndex, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
+    void AnalyzeArchetypeInstantiation(CExprArchetypeInstantiation& InstantiationAst, const CClass* Class, SDataMemberIndex& DataMemberIndex, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
     {
         // Archetype instantiations are not really breakable, but the code
         // generator requires the code generated in archetype instantiations to
         // form a SESE region due to use of `InstantiateObject`.
-        TGuardValue<const uLang::CExpressionBase*> BreakableGuard(_Context._Breakable, &InstantiationAst);
+        TGuardValue<const CExpressionBase*> BreakableGuard(_Context._Breakable, &InstantiationAst);
 
         // Scope used by any argument `let`s.
         TSRef<CControlScope> ControlScope = _Context._Scope->CreateNestedControlScope();
-        TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
+        TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
 
         if (!InstantiationAst._bIsDynamicConcreteType && Class == nullptr)
         {
-            TSRef<uLang::CExpressionBase>& Expr = InstantiationAst._BodyAst.Exprs()[0];
+            TSRef<CExpressionBase>& Expr = InstantiationAst._BodyAst.Exprs()[0];
             AppendGlitch(
                 *Expr,
-                uLang::EDiagnostic::ErrSemantic_Unsupported,
-                uLang::CUTF8String("Instantiating an archetype through an interface requires using concrete_subtype()"));
+                EDiagnostic::ErrSemantic_Unsupported,
+                CUTF8String("Instantiating an archetype through an interface requires using concrete_subtype()"));
             Expr = ReplaceNodeWithError(Expr);
 
             return;
@@ -16318,11 +16318,11 @@ private:
         // A concrete_subtype() instantiation cannot have arguments
         if (InstantiationAst._bIsDynamicConcreteType && InstantiationAst._BodyAst.Exprs().IsFilled())
         {
-            TSRef<uLang::CExpressionBase>& Expr = InstantiationAst._BodyAst.Exprs()[0];
+            TSRef<CExpressionBase>& Expr = InstantiationAst._BodyAst.Exprs()[0];
             AppendGlitch(
                 *Expr,
-                uLang::EDiagnostic::ErrSemantic_Unsupported,
-                uLang::CUTF8String("Cannot initialize archetype values through a concrete_subtype definition `%s`", InstantiationAst._ClassAst->GetErrorDesc().AsCString()));
+                EDiagnostic::ErrSemantic_Unsupported,
+                CUTF8String("Cannot initialize archetype values through a concrete_subtype definition `%s`", InstantiationAst._ClassAst->GetErrorDesc().AsCString()));
             Expr = ReplaceNodeWithError(Expr);
 
             return;
@@ -16331,7 +16331,7 @@ private:
         if (Class && SemanticTypeUtils::IsLeaderboardType(Class, _Context._Package->_UploadedAtFNVersion) && !ExprArgs.bIsValidLeaderboard)
         {
             AppendGlitch(InstantiationAst,
-                uLang::EDiagnostic::ErrSemantic_NonModuleLeaderboardInstantiation);
+                EDiagnostic::ErrSemantic_NonModuleLeaderboardInstantiation);
         }
 
         const CTypeBase* ConstructorPositiveReturnType = nullptr;
@@ -16341,7 +16341,7 @@ private:
         if (Class)
         {
             // Analyze each expression in the body of the archetype.
-            for (TSRef<uLang::CExpressionBase>& Expr : InstantiationAst._BodyAst.Exprs())
+            for (TSRef<CExpressionBase>& Expr : InstantiationAst._BodyAst.Exprs())
             {
                 // Check that the expression is a definition: i.e. id := ...
                 if (TSPtr<CExprDefinition> Definition = AsNullable<CExprDefinition>(Expr))
@@ -16364,30 +16364,30 @@ private:
                     if (VerseFN::UploadedAtFNVersion::EnforceAllInitializersBeforeDelegatingConstructor(_Context._Package->_UploadedAtFNVersion) &&
                         ConstructorPositiveReturnType)
                     {
-                        AppendGlitch(*Expr, uLang::EDiagnostic::ErrSemantic_FieldInitializerAfterConstructorInvocation);
+                        AppendGlitch(*Expr, EDiagnostic::ErrSemantic_FieldInitializerAfterConstructorInvocation);
                     }
                 }
                 else if (ExprCtx.ResultContext == ResultIsUsedAsAttribute)
                 {
                     AppendGlitch(
                         *Expr,
-                        uLang::EDiagnostic::ErrAssembler_AttributeError,
-                        uLang::CUTF8String("Unsupported attribute value expression: %s", Expr->GetErrorDesc().AsCString()));
+                        EDiagnostic::ErrAssembler_AttributeError,
+                        CUTF8String("Unsupported attribute value expression: %s", Expr->GetErrorDesc().AsCString()));
                     Expr = ReplaceNodeWithError(Expr);
                 }
                 else
                 {
                     // Wrap delegating <constructor> calls in a capture scope. If they construct the superclass, the scope will
                     // be lifted to a function that is passed to the current class's body.
-                    TOptional<TGuardValue<uLang::CScope*>> MaybeScopeGuard;
-                    if (Expr->GetNodeType() == uLang::EAstNodeType::Invoke_Invocation)
+                    TOptional<TGuardValue<CScope*>> MaybeScopeGuard;
+                    if (Expr->GetNodeType() == EAstNodeType::Invoke_Invocation)
                     {
                         MaybeScopeGuard.Emplace(_Context._Scope, _Context._Scope->CreateNestedCaptureControlScope().Get());
                     }
 
                     SExprArgs AnalyzeExprArgs;
                     AnalyzeExprArgs.ArchetypeInstantiationContext = ArchetypeInstantiationArgument;
-                    if (TSPtr<uLang::CExpressionBase> NewExpr = AnalyzeExpressionAst(
+                    if (TSPtr<CExpressionBase> NewExpr = AnalyzeExpressionAst(
                         Expr,
                         ExprCtx.WithResultIsIgnored().With(ExprCtx.AllowedEffects.With(EEffect::suspends, false)),
                         AnalyzeExprArgs))
@@ -16395,7 +16395,7 @@ private:
                         Expr = NewExpr.AsRef();
                     }
 
-                    if (Expr->GetNodeType() == Cases<uLang::EAstNodeType::Flow_CodeBlock, uLang::EAstNodeType::Flow_Let>)
+                    if (Expr->GetNodeType() == Cases<EAstNodeType::Flow_CodeBlock, EAstNodeType::Flow_Let>)
                     {
                         // Allow but do nothing
                     }
@@ -16403,7 +16403,7 @@ private:
                     {
                         if (ConstructorPositiveReturnType)
                         {
-                            AppendGlitch(*Expr, uLang::EDiagnostic::ErrSemantic_MultipleConstructorInvocations);
+                            AppendGlitch(*Expr, EDiagnostic::ErrSemantic_MultipleConstructorInvocations);
                         }
                         ConstructorPositiveReturnType = &static_cast<const CFunctionType*>(ConstructorIdentifier->GetResultType(*_Program))->GetReturnType();
                         if (VerseFN::UploadedAtFNVersion::StrictConstructorFunctionInvocation(_Context._Package->_UploadedAtFNVersion))
@@ -16412,14 +16412,14 @@ private:
                             {
                                 AppendGlitch(
                                     *Expr,
-                                    uLang::EDiagnostic::ErrSemantic_ConstructorInvocationResultType,
+                                    EDiagnostic::ErrSemantic_ConstructorInvocationResultType,
                                     "Constructor invocation in archetype instantiation must be the same class or immediate superclass of the instantiated class.");
                             }
                             if (Class->_Superclass && !Constrain(ConstructorPositiveReturnType, Class->_Superclass->_NegativeClass))
                             {
                                 AppendGlitch(
                                     *Expr,
-                                    uLang::EDiagnostic::ErrSemantic_ConstructorInvocationResultType,
+                                    EDiagnostic::ErrSemantic_ConstructorInvocationResultType,
                                     "Constructor invocation in archetype instantiation must be the same class or immediate superclass of the instantiated class.");
                             }
                         }
@@ -16429,7 +16429,7 @@ private:
                             {
                                 AppendGlitch(
                                     *Expr,
-                                    uLang::EDiagnostic::ErrSemantic_ConstructorInvocationResultType,
+                                    EDiagnostic::ErrSemantic_ConstructorInvocationResultType,
                                     "Constructor invocation in archetype instantiation must be the same class or superclass of the instantiated class.");
                             }
                         }
@@ -16437,10 +16437,10 @@ private:
                     // NOTE: (yiliang.siew) This preserves the mistake we shipped in `28.20` where mixed use of separators in
                     // archetype instantiations wrapped the sub-expressions into an implicit `block`, but in other places, it
                     // did not.
-                    else if (Expr->GetNodeType() == uLang::EAstNodeType::Invoke_MakeTuple
+                    else if (Expr->GetNodeType() == EAstNodeType::Invoke_MakeTuple
                         && VerseFN::UploadedAtFNVersion::EnforceDontMixCommaAndSemicolonInBlocks(_Context._Package->_UploadedAtFNVersion))
                     {
-                        AppendGlitch(*Expr, uLang::EDiagnostic::WarnSemantic_StricterErrorCheck, "Mixing comma and semicolon/newline in an instantiation is incorrect. In a future version of Verse this will be an error, now the parts deliminated by comma will not be used when instaniating.");
+                        AppendGlitch(*Expr, EDiagnostic::WarnSemantic_StricterErrorCheck, "Mixing comma and semicolon/newline in an instantiation is incorrect. In a future version of Verse this will be an error, now the parts deliminated by comma will not be used when instaniating.");
                         // Wrap the MakeTuple in a code block to mimic the old behavior and keep
                         // the later compiler stages from asserting on the unexpected node type.
                         TSPtr<CExprCodeBlock> Block = MakeCodeBlock();
@@ -16452,7 +16452,7 @@ private:
                     {
                         AppendGlitch(
                             *Expr,
-                            uLang::EDiagnostic::ErrSemantic_Unsupported,
+                            EDiagnostic::ErrSemantic_Unsupported,
                             "Unsupported argument to archetype instantiation.");
                         Expr = ReplaceNodeWithError(Expr);
                     }
@@ -16481,7 +16481,7 @@ private:
 
             AppendGlitch(
                 InstantiationAst,
-                uLang::EDiagnostic::ErrSemantic_MissingDataMemberInitializer,
+                EDiagnostic::ErrSemantic_MissingDataMemberInitializer,
                 CUTF8String(
                     "Object archetype must initialize data member `%s`.",
                     MemberInfo.Member->AsNameCString()));
@@ -16489,7 +16489,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_InstantiateClass(const TSRef<CExprMacroCall>& MacroCallAst, const CTypeBase& Class, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
+    TSRef<CExpressionBase> AnalyzeMacroCall_InstantiateClass(const TSRef<CExprMacroCall>& MacroCallAst, const CTypeBase& Class, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
     {
         // Validate that the macro is the right form.
         if (!ValidateMacroForm<ESimpleMacroForm::m1>(*MacroCallAst))
@@ -16499,13 +16499,13 @@ private:
 
         // Take the clause from the macro node and allocate a new archetype data object to hold it.
         // The archetype data object has shared ownership via TSRef so a reference to it can be captured by the below lambda.
-        TSRef<uLang::CExpressionBase> ClassAst = MacroCallAst->TakeName();
+        TSRef<CExpressionBase> ClassAst = MacroCallAst->TakeName();
         TArray<CExprMacroCall::CClause> MacroClauses = MacroCallAst->TakeClauses();
         ULANG_ASSERTF(MacroClauses.Num() == 1, "Expected a single macro clause after calling ValidateMacroForm");
 
         bool bIsConcreteType = false;
-        const uLang::CTypeBase* ClassType = &Class;
-        if (const uLang::CConcreteType* ConcreteType = Class.GetNormalType().AsNullable<CConcreteType>())
+        const CTypeBase* ClassType = &Class;
+        if (const CConcreteType* ConcreteType = Class.GetNormalType().AsNullable<CConcreteType>())
         {
             ClassType = ConcreteType->GetInnerType();
             bIsConcreteType = true;
@@ -16536,14 +16536,14 @@ private:
             const bool bIsConcreteType = InstantiationAst->_bIsDynamicConcreteType;
 
             const CNominalType* NominalType = InstantiationAst->GetClassOrInterface(*_Program);
-            const uLang::CClass* Class = NominalType->AsNullable<uLang::CClass>();
+            const CClass* Class = NominalType->AsNullable<CClass>();
             const CInterface* Interface = NominalType->AsNullable<CInterface>();
 
             if (!Class && !Interface)
             {
                 AppendGlitch(
                     *InstantiationAst,
-                    uLang::EDiagnostic::ErrSemantic_Unsupported,
+                    EDiagnostic::ErrSemantic_Unsupported,
                     CUTF8String("Archetype constructors are only supported for classes and structs."));
             }
             else if (!bIsConcreteType && Interface)
@@ -16551,26 +16551,26 @@ private:
                 // Can't do archetype instancing though an interface type unless we're using a concrete_subtype(interface)
                 AppendGlitch(
                     *InstantiationAst,
-                    uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                    EDiagnostic::ErrSemantic_Unimplemented,
                     CUTF8String("Archetype construction of interface types is not allowed."));
             }
             else if (!bIsConcreteType && Class && Class->_Definition->_EffectAttributable.HasAttributeClass(_Program->_abstractClass, *_Program))
             {
                 AppendGlitch(
                     *InstantiationAst,
-                    uLang::EDiagnostic::ErrSemantic_UnexpectedAbstractClass,
+                    EDiagnostic::ErrSemantic_UnexpectedAbstractClass,
                     CUTF8String(
                         "Cannot instantiate class `%s` because it has the `abstract` attribute. Use a subclass of it.",
                         Class->Definition()->AsNameCString()));
             }
             // Don't allow instantiating a class while initializing its defaults.
-            else if (Class && uLang::AnyOf(
+            else if (Class && AnyOf(
                 _Context._DataMembers,
-                [=](const uLang::CDefinition* DataMember) { return ClassIsEnclosingScope(DataMember, *Class); }))
+                [=](const CDefinition* DataMember) { return ClassIsEnclosingScope(DataMember, *Class); }))
             {
                 AppendGlitch(
                     *InstantiationAst,
-                    uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                    EDiagnostic::ErrSemantic_Unimplemented,
                     CUTF8String("Constructing an instance of a class while initializing its defaults is not implemented."));
             }
             else
@@ -16584,7 +16584,7 @@ private:
                         {
                             AppendGlitch(
                                 *InstantiationAst,
-                                uLang::EDiagnostic::ErrSemantic_IncorrectUseOfAttributeType,
+                                EDiagnostic::ErrSemantic_IncorrectUseOfAttributeType,
                                 CUTF8String("Attribute class types can only be used as attributes."));
                         }
                     });
@@ -16638,11 +16638,11 @@ private:
 
     //-------------------------------------------------------------------------------------------------
     // Non-iterating form - e.g. sync {expr1 expr2}
-    void AnalyzeConcurrentBlock(CExprMacroCall& MacroCallAst, uLang::CExprConcurrentBlockBase* CoPrimitiveAst, const char* AsyncCStr, const SExprCtx& ExprCtx)
+    void AnalyzeConcurrentBlock(CExprMacroCall& MacroCallAst, CExprConcurrentBlockBase* CoPrimitiveAst, const char* AsyncCStr, const SExprCtx& ExprCtx)
     {
         ULANG_ASSERTF(MacroCallAst.Clauses().Num() == 1, "Expected caller to validate macro form");
 
-        TGuardValue<const uLang::CExpressionBase*> BreakableGuard(_Context._Breakable, CoPrimitiveAst);
+        TGuardValue<const CExpressionBase*> BreakableGuard(_Context._Breakable, CoPrimitiveAst);
 
         // Analyze each subexpression in the body clause.
         const CTypeBase* JoinedResultType = &_Program->_falseType;
@@ -16654,11 +16654,11 @@ private:
         {
             AppendGlitch(
                 MacroCallAst,
-                uLang::EDiagnostic::ErrSemantic_ExpectedAsyncExprNumber,
+                EDiagnostic::ErrSemantic_ExpectedAsyncExprNumber,
                 CUTF8String("The %s must have two or more top-level expressions to run concurrently and this has %s.", AsyncCStr, TopExprNum == 1 ? "only one expression" : "no expressions"));
         }
 
-        const bool bSyncExpr = CoPrimitiveAst->GetNodeType() == uLang::EAstNodeType::Concurrent_Sync;
+        const bool bSyncExpr = CoPrimitiveAst->GetNodeType() == EAstNodeType::Concurrent_Sync;
         const CTypeBase* RequiredType = ExprCtx.RequiredType;
         const bool bRequiredVoid = ExprCtx.RequiredType && ExprCtx.RequiredType->GetNormalType().IsA<CVoidType>();
         const CTupleType* SyncRequiredType = nullptr;
@@ -16679,18 +16679,18 @@ private:
 
         int32_t Idx = 0;
         int32_t AsyncCount = 0;  // Determine number of async top-level subexpressions for `sync`
-        uLang::CExpressionBase* FirstImmediateExpr = nullptr;
+        CExpressionBase* FirstImmediateExpr = nullptr;
 
-        for (TSRef<uLang::CExpressionBase>& SubExprAst : BodyClause.Exprs())
+        for (TSRef<CExpressionBase>& SubExprAst : BodyClause.Exprs())
         {
             // Analyze the subexpression, in a local scope.
             TSRef<CControlScope> Scope(_Context._Scope->CreateNestedControlScope());
-            TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope,
+            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope,
                 VerseFN::UploadedAtFNVersion::ConcurrencyAddScope(_Context._Package->_UploadedAtFNVersion)
                 ? Scope
                 : _Context._Scope);
 
-            if (TSPtr<uLang::CExpressionBase> NewSubExprAst = AnalyzeExpressionAst(SubExprAst, ExprCtx.WithResultIsSpawned(SyncRequiredType ? (*SyncRequiredType)[Idx] : RequiredType)))
+            if (TSPtr<CExpressionBase> NewSubExprAst = AnalyzeExpressionAst(SubExprAst, ExprCtx.WithResultIsSpawned(SyncRequiredType ? (*SyncRequiredType)[Idx] : RequiredType)))
             {
                 SubExprAst = Move(NewSubExprAst.AsRef());
             }
@@ -16698,7 +16698,7 @@ private:
             // Determine if it is async
             // @TODO: SOL-1423, DetermineInvokeTime() re-traverses the expression tree, which could add up time wise 
             //        (approaching on n^2) -- there should be a beter way to check this on the initial ProcessExpression()
-            bool bImmediate = SubExprAst->DetermineInvokeTime(*_Program) == uLang::EInvokeTime::Immediate
+            bool bImmediate = SubExprAst->DetermineInvokeTime(*_Program) == EInvokeTime::Immediate
                 && !SemanticTypeUtils::IsUnknownType(SubExprAst->GetResultType(*_Program));
 
             if (bSyncExpr)
@@ -16723,7 +16723,7 @@ private:
                 {
                     AppendGlitch(
                         *SubExprAst,
-                        uLang::EDiagnostic::ErrSemantic_ExpectedAsyncExprs,
+                        EDiagnostic::ErrSemantic_ExpectedAsyncExprs,
                         CUTF8String("All the top level expressions in a `%s` must be async (such as a coroutine call) and not immediate.", AsyncCStr));
                 }
 
@@ -16742,7 +16742,7 @@ private:
             ULANG_ASSERT(FirstImmediateExpr);
             AppendGlitch(
                 *FirstImmediateExpr, // Use first immediate expression encountered
-                uLang::EDiagnostic::ErrSemantic_ExpectedAsyncExprs,
+                EDiagnostic::ErrSemantic_ExpectedAsyncExprs,
                 "At least two top level expressions in a `sync` must be async (such as a coroutine call) and not immediate. Have more async expressions or do not use a `sync`.");
         }
 
@@ -16766,7 +16766,7 @@ private:
     {
         ULANG_ASSERTF(MacroCallAst.Clauses().Num() == 1, "Expected caller to validate macro form");
 
-        TGuardValue<const uLang::CExpressionBase*> BreakableGuard(_Context._Breakable, CoPrimitiveExpr);
+        TGuardValue<const CExpressionBase*> BreakableGuard(_Context._Breakable, CoPrimitiveExpr);
 
         // `WithResultIsSpawned` allows `suspends` effect if the body is an
         // invocation, but not generally `suspends` effect.  `branch` analysis
@@ -16777,12 +16777,12 @@ private:
         CExprMacroCall::CClause& BodyClause = MacroCallAst.Clauses()[0];
         if (BodyClause.Exprs().Num() == 0)
         {
-            AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_ExpectedAsyncExprNumber, "Expected one or more async expressions and found none.");
+            AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_ExpectedAsyncExprNumber, "Expected one or more async expressions and found none.");
         }
         else if (BodyClause.Exprs().Num() == 1)
         {
-            TSRef<uLang::CExpressionBase> ExprAst = Move(BodyClause.Exprs()[0]);
-            if (TSPtr<uLang::CExpressionBase> NewExprAst = AnalyzeExpressionAst(ExprAst, BodyExprCtx))
+            TSRef<CExpressionBase> ExprAst = Move(BodyClause.Exprs()[0]);
+            if (TSPtr<CExpressionBase> NewExprAst = AnalyzeExpressionAst(ExprAst, BodyExprCtx))
             {
                 ExprAst = Move(NewExprAst.AsRef());
             }
@@ -16790,12 +16790,12 @@ private:
             // Determine if it is async
             // @TODO: SOL-1423, DetermineInvokeTime() re-traverses the expression tree, which could add up time wise 
             //        (approaching on n^2) -- there should be a better way to check this on the initial ProcessExpression()
-            if (ExprAst->DetermineInvokeTime(*_Program) != uLang::EInvokeTime::Async
+            if (ExprAst->DetermineInvokeTime(*_Program) != EInvokeTime::Async
                 && !SemanticTypeUtils::IsUnknownType(ExprAst->GetResultType(*_Program)))
             {
                 AppendGlitch(
                     *ExprAst,
-                    uLang::EDiagnostic::ErrSemantic_ExpectedAsyncExprs,
+                    EDiagnostic::ErrSemantic_ExpectedAsyncExprs,
                     "Found immediate expression (such as an immediate function call) when an async expression (such as a coroutine call) was desired.");
             }
             
@@ -16810,7 +16810,7 @@ private:
 
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Option(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Option(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
     {
         // Verify that macro is of the form 'm1{}'
         if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCallAst))
@@ -16830,15 +16830,15 @@ private:
 
             if (MacroCallAst.Clauses()[0].Exprs().Num())
             {
-                TSRef<uLang::CExpressionBase> ValueAst = InterpretMacroClauseAsExpression(MacroCallAst.Clauses()[0], MacroCallAst.GetMappedVstNode());
+                TSRef<CExpressionBase> ValueAst = InterpretMacroClauseAsExpression(MacroCallAst.Clauses()[0], MacroCallAst.GetMappedVstNode());
 
                 // Need a new scope since initialization of definitions in this part might not be evaluated, SOL-1830
                 {
                     TSRef<CControlScope> ControlScope = _Context._Scope->CreateNestedControlScope();
-                    TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
+                    TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
 
                     // Process the value subexpressions in a failure context.
-                    if (TSPtr<uLang::CExpressionBase> NewValueAst = AnalyzeExpressionAst(ValueAst, ExprCtx.WithDecides().WithResultIsUsed(DesiredValueType)))
+                    if (TSPtr<CExpressionBase> NewValueAst = AnalyzeExpressionAst(ValueAst, ExprCtx.WithDecides().WithResultIsUsed(DesiredValueType)))
                     {
                         ValueAst = Move(NewValueAst.AsRef());
                     }
@@ -16850,7 +16850,7 @@ private:
             }
             else
             {
-                AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_EmptyOption);
+                AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_EmptyOption);
                 return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
             }
         }
@@ -16858,7 +16858,7 @@ private:
 
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Logic(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Logic(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx)
     {
         // Verify that macro is of the form 'm1{}'
         if (!ValidateMacroForm<ESimpleMacroForm::m1>(*MacroCallAst))
@@ -16871,18 +16871,18 @@ private:
 
             if (!PredicateClause.Exprs().Num())
             {
-                AppendGlitch(*MacroCallAst, uLang::EDiagnostic::ErrSemantic_LogicWithoutExpression);
+                AppendGlitch(*MacroCallAst, EDiagnostic::ErrSemantic_LogicWithoutExpression);
                 return ReplaceNodeWithError(MacroCallAst);
             }
 
-            TSRef<uLang::CExpressionBase> PredicateAst = InterpretMacroClauseAsExpression(PredicateClause, MacroCallAst->GetMappedVstNode());
+            TSRef<CExpressionBase> PredicateAst = InterpretMacroClauseAsExpression(PredicateClause, MacroCallAst->GetMappedVstNode());
 
             // Analyze the predicate
             // Need a new scope since initialization of definitions in this part might not be evaluated, SOL-1830
             {
                 TSRef<CControlScope> ControlScope = _Context._Scope->CreateNestedControlScope();
-                TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
-                if (TSPtr<uLang::CExpressionBase> NewPredicateAst = AnalyzeExpressionAst(PredicateAst, ExprCtx.WithDecides().WithResultIsIgnored()))
+                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
+                if (TSPtr<CExpressionBase> NewPredicateAst = AnalyzeExpressionAst(PredicateAst, ExprCtx.WithDecides().WithResultIsIgnored()))
                 {
                     PredicateAst = Move(NewPredicateAst.AsRef());
                 }
@@ -16904,7 +16904,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Array(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Array(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
     {
         // Verify that macro is of the form 'm1{}'
         if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCallAst))
@@ -16915,7 +16915,7 @@ private:
         {
             using namespace Verse;
 
-            TArray<TSRef<uLang::CExpressionBase>>& Args = MacroCallAst.Clauses()[0].Exprs();
+            TArray<TSRef<CExpressionBase>>& Args = MacroCallAst.Clauses()[0].Exprs();
             const int32_t NumArgs = Args.Num();
 
             const CTypeBase* RequiredElementType = nullptr;
@@ -16933,8 +16933,8 @@ private:
             const CTypeBase* ElementType = &_Program->_falseType;
             for (int32_t i = 0; i < NumArgs; i += 1)
             {
-                TSRef<uLang::CExpressionBase> CurArgAst = Move(Args[i]);
-                if (TSPtr<uLang::CExpressionBase> NewArgAst = AnalyzeExpressionAst(CurArgAst, ExprCtx.WithResultIsUsed(RequiredElementType)))
+                TSRef<CExpressionBase> CurArgAst = Move(Args[i]);
+                if (TSPtr<CExpressionBase> NewArgAst = AnalyzeExpressionAst(CurArgAst, ExprCtx.WithResultIsUsed(RequiredElementType)))
                 {
                     //  NewArgAst->GetResultType(*_Program)
                     MakeArrayAst->AppendSubExpr(Move(NewArgAst.AsRef()));
@@ -16954,13 +16954,13 @@ private:
 
     }
 
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Await(CExprMacroCall& MacroCall, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Await(CExprMacroCall& MacroCall, const SExprCtx& ExprCtx)
     {
         if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
         {
             AppendGlitch(
                 MacroCall,
-                uLang::EDiagnostic::ErrSemantic_UnknownIdentifier,
+                EDiagnostic::ErrSemantic_UnknownIdentifier,
                 CUTF8String("Unknown identifier `await`."));
             return ReplaceMapping(MacroCall, TSRef<CExprError>::New());
         }
@@ -16969,7 +16969,7 @@ private:
             return ReplaceMapping(MacroCall, TSRef<CExprError>::New());
         }
         RequireEffects(MacroCall, EEffect::suspends, ExprCtx.AllowedEffects, "'await' macro");
-        const TArray<TSRef<uLang::CExpressionBase>>& SubExprs = MacroCall.Clauses()[0].Exprs();
+        const TArray<TSRef<CExpressionBase>>& SubExprs = MacroCall.Clauses()[0].Exprs();
         TSRef<CExprAwait> Await = TSRef<CExprAwait>::New(SubExprs.Num());
         const CTypeBase* ResultType = &_Program->_voidType;
         SExprCtx SubExprCtx = ExprCtx
@@ -16977,10 +16977,10 @@ private:
             .With(ExprCtx.AllowedEffects & (EffectSets::Computes | EffectSets::Reads) | EffectSets::Decides);
         {
             TSRef<CControlScope> ControlScope = _Context._Scope->CreateNestedControlScope();
-            TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
-            for (TSRef<uLang::CExpressionBase> SubExpr : SubExprs)
+            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
+            for (TSRef<CExpressionBase> SubExpr : SubExprs)
             {
-                if (TSPtr<uLang::CExpressionBase> NewSubExpr = AnalyzeExpressionAst(SubExpr, SubExprCtx))
+                if (TSPtr<CExpressionBase> NewSubExpr = AnalyzeExpressionAst(SubExpr, SubExprCtx))
                 {
                     SubExpr = NewSubExpr.AsRef();
                 }
@@ -16992,13 +16992,13 @@ private:
         return ReplaceMapping(MacroCall, Move(Await));
     }
 
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Batch(CExprMacroCall& MacroCall, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Batch(CExprMacroCall& MacroCall, const SExprCtx& ExprCtx)
     {
         if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
         {
             AppendGlitch(
                 MacroCall,
-                uLang::EDiagnostic::ErrSemantic_UnknownIdentifier,
+                EDiagnostic::ErrSemantic_UnknownIdentifier,
                 CUTF8String("Unknown identifier `batch`."));
             return ReplaceMapping(MacroCall, TSRef<CExprError>::New());
         }
@@ -17006,7 +17006,7 @@ private:
         {
             return ReplaceMapping(MacroCall, TSRef<CExprError>::New());
         }
-        const TArray<TSRef<uLang::CExpressionBase>>& SubExprs = MacroCall.Clauses()[0].Exprs();
+        const TArray<TSRef<CExpressionBase>>& SubExprs = MacroCall.Clauses()[0].Exprs();
         TSRef<CExprBatch> Batch = TSRef<CExprBatch>::New(SubExprs.Num());
         const CTypeBase* ResultType = &_Program->_voidType;
         SExprCtx SubExprCtx = ExprCtx
@@ -17014,10 +17014,10 @@ private:
             .With(ExprCtx.AllowedEffects & (EffectSets::NoRollback | EffectSets::Transacts | EffectSets::Decides));
         {
             TSRef<CControlScope> ControlScope = _Context._Scope->CreateNestedControlScope();
-            TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
-            for (TSRef<uLang::CExpressionBase> SubExpr : SubExprs)
+            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
+            for (TSRef<CExpressionBase> SubExpr : SubExprs)
             {
-                if (TSPtr<uLang::CExpressionBase> NewSubExpr = AnalyzeExpressionAst(SubExpr, SubExprCtx))
+                if (TSPtr<CExpressionBase> NewSubExpr = AnalyzeExpressionAst(SubExpr, SubExprCtx))
                 {
                     SubExpr = NewSubExpr.AsRef();
                 }
@@ -17030,7 +17030,7 @@ private:
     }
 
     template <typename T, typename TTransformRangeResultType>
-    TSRef<uLang::CExpressionBase> AnalyzeBinaryAwaitMacro(
+    TSRef<CExpressionBase> AnalyzeBinaryAwaitMacro(
         CExprMacroCall& MacroCall,
         const SExprCtx& ExprCtx,
         char const* UnknownIdentifierErrorMessage,
@@ -17042,7 +17042,7 @@ private:
         {
             AppendGlitch(
                 MacroCall,
-                uLang::EDiagnostic::ErrSemantic_UnknownIdentifier,
+                EDiagnostic::ErrSemantic_UnknownIdentifier,
                 UnknownIdentifierErrorMessage);
             return ReplaceMapping(MacroCall, TSRef<CExprError>::New());
         }
@@ -17052,20 +17052,20 @@ private:
         }
 		SEffectSet RequiredEffects = EffectSets::Transacts & ~EffectSets::Dictates;
         RequireEffects(MacroCall, RequiredEffects, ExprCtx.AllowedEffects, EffectErrorMessage);
-        const TArray<TSRef<uLang::CExpressionBase>>& DomainExprs = MacroCall.Clauses()[0].Exprs();
-        const TArray<TSRef<uLang::CExpressionBase>>& RangeExprs = MacroCall.Clauses()[1].Exprs();
+        const TArray<TSRef<CExpressionBase>>& DomainExprs = MacroCall.Clauses()[0].Exprs();
+        const TArray<TSRef<CExpressionBase>>& RangeExprs = MacroCall.Clauses()[1].Exprs();
         TSRef<T> NewExpr = TSRef<T>::New(DomainExprs.Num(), RangeExprs.Num());
-        TGuardValue<const uLang::CExpressionBase*> BreakableGuard{_Context._Breakable, NewExpr.Get()};
+        TGuardValue<const CExpressionBase*> BreakableGuard{_Context._Breakable, NewExpr.Get()};
         TSRef<CCaptureControlScope> DomainScope = _Context._Scope->CreateNestedCaptureControlScope();
         NewExpr->_DomainScope = DomainScope.Get();
-        TGuardValue<uLang::CScope*> DomainScopeGuard(_Context._Scope, DomainScope.Get());
+        TGuardValue<CScope*> DomainScopeGuard(_Context._Scope, DomainScope.Get());
         {
             SExprCtx DomainCtx = ExprCtx
                 .WithResultIsIgnored()
                 .With(ExprCtx.AllowedEffects & (EffectSets::Computes | EffectSets::Reads) | EffectSets::Decides);
-            for (TSRef<uLang::CExpressionBase> SubExpr : DomainExprs)
+            for (TSRef<CExpressionBase> SubExpr : DomainExprs)
             {
-                if (TSPtr<uLang::CExpressionBase> NewSubExpr = AnalyzeExpressionAst(SubExpr, DomainCtx))
+                if (TSPtr<CExpressionBase> NewSubExpr = AnalyzeExpressionAst(SubExpr, DomainCtx))
                 {
                     SubExpr = NewSubExpr.AsRef();
                 }
@@ -17078,10 +17078,10 @@ private:
                 .With(ExprCtx.AllowedEffects & ~EffectSets::NoRollback)
                 .WithResultIsSpawned(nullptr);
             TSRef<CControlScope> RangeControlScope = _Context._Scope->CreateNestedControlScope();;
-            TGuardValue<uLang::CScope*> RangeCurrentScopeGuard(_Context._Scope, RangeControlScope.Get());
-            for (TSRef<uLang::CExpressionBase> SubExpr : RangeExprs)
+            TGuardValue<CScope*> RangeCurrentScopeGuard(_Context._Scope, RangeControlScope.Get());
+            for (TSRef<CExpressionBase> SubExpr : RangeExprs)
             {
-                if (TSPtr<uLang::CExpressionBase> NewSubExpr = AnalyzeExpressionAst(SubExpr, RangeCtx))
+                if (TSPtr<CExpressionBase> NewSubExpr = AnalyzeExpressionAst(SubExpr, RangeCtx))
                 {
                     SubExpr = NewSubExpr.AsRef();
                 }
@@ -17092,14 +17092,14 @@ private:
         const CTypeBase* ResultType = _Program->InstantiateTaskType(TransformRangeResultType(RangeResultType));
         if (!ResultType)
         {
-            AppendGlitch(MacroCall, uLang::EDiagnostic::ErrSemantic_AsyncRequiresTaskClass);
+            AppendGlitch(MacroCall, EDiagnostic::ErrSemantic_AsyncRequiresTaskClass);
             ResultType = _Program->GetDefaultUnknownType();
         }
         NewExpr->SetResultType(ResultType);
         return ReplaceMapping(MacroCall, Move(NewExpr));
     }
 
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Upon(CExprMacroCall& MacroCall, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Upon(CExprMacroCall& MacroCall, const SExprCtx& ExprCtx)
     {
         return AnalyzeBinaryAwaitMacro<CExprUpon>(
             MacroCall,
@@ -17110,7 +17110,7 @@ private:
             [](const CTypeBase* RangeResultType) { return RangeResultType; });
     }
 
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_When(CExprMacroCall& MacroCall, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_When(CExprMacroCall& MacroCall, const SExprCtx& ExprCtx)
     {
         return AnalyzeBinaryAwaitMacro<CExprWhen>(
             MacroCall,
@@ -17132,7 +17132,7 @@ private:
     }
     
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Map(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Map(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
     {
         // Verify that macro is of the form 'm1{}'
         if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCallAst))
@@ -17141,7 +17141,7 @@ private:
         }
         else
         {
-            TArray<TSRef<uLang::CExpressionBase>>& Pairs = MacroCallAst.Clauses()[0].Exprs();
+            TArray<TSRef<CExpressionBase>>& Pairs = MacroCallAst.Clauses()[0].Exprs();
             const int32_t NumPairs = Pairs.Num();
 
             const CMapType* RequiredMapType = nullptr;
@@ -17163,23 +17163,23 @@ private:
             const CTypeBase* ValueType = &_Program->_falseType;
             for (int32_t PairIndex = 0; PairIndex < NumPairs; ++PairIndex)
             {
-                TSRef<uLang::CExpressionBase> PairAst = Move(Pairs[PairIndex]);
-                if (PairAst->GetNodeType() != uLang::EAstNodeType::Literal_Function)
+                TSRef<CExpressionBase> PairAst = Move(Pairs[PairIndex]);
+                if (PairAst->GetNodeType() != EAstNodeType::Literal_Function)
                 {
                     AppendGlitch(
                         *PairAst,
-                        uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                        EDiagnostic::ErrSemantic_IncompatibleArgument,
                         CUTF8String("Expected map pair literal (key=>value), but found %s", PairAst->GetErrorDesc().AsCString()));
                 }
                 else
                 {
                     CExprFunctionLiteral& PairLiteralAst = static_cast<CExprFunctionLiteral&>(*PairAst);
 
-                    if (TSPtr<uLang::CExpressionBase> NewKeyAst = AnalyzeExpressionAst(PairLiteralAst.Domain(), ExprCtx.WithResultIsUsed(RequiredKeyType)))
+                    if (TSPtr<CExpressionBase> NewKeyAst = AnalyzeExpressionAst(PairLiteralAst.Domain(), ExprCtx.WithResultIsUsed(RequiredKeyType)))
                     {
                         PairLiteralAst.SetDomain(Move(NewKeyAst.AsRef()));
                     }
-                    if (TSPtr<uLang::CExpressionBase> NewValueAst = AnalyzeExpressionAst(PairLiteralAst.Range(), ExprCtx.WithResultIsUsed(RequiredValueType)))
+                    if (TSPtr<CExpressionBase> NewValueAst = AnalyzeExpressionAst(PairLiteralAst.Range(), ExprCtx.WithResultIsUsed(RequiredValueType)))
                     {
                         PairLiteralAst.SetRange(Move(NewValueAst.AsRef()));
                     }
@@ -17188,11 +17188,11 @@ private:
                     {
                         if (_Context._Package->_EffectiveVerseVersion < Verse::Version::MapLiteralKeysHandleIterationAndFailure)
                         {
-                            AppendGlitch(*PairLiteralAst.Domain(), uLang::EDiagnostic::WarnSemantic_DeprecatedFailureInMapLiteralKey);
+                            AppendGlitch(*PairLiteralAst.Domain(), EDiagnostic::WarnSemantic_DeprecatedFailureInMapLiteralKey);
                         }
                         else
                         {
-                            AppendGlitch(*PairLiteralAst.Domain(), uLang::EDiagnostic::ErrSemantic_Unimplemented, "Failure in map literal keys is not yet implemented.");
+                            AppendGlitch(*PairLiteralAst.Domain(), EDiagnostic::ErrSemantic_Unimplemented, "Failure in map literal keys is not yet implemented.");
                         }
                     }
 
@@ -17217,7 +17217,7 @@ private:
 
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Spawn(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Spawn(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
     {
         if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCallAst))
         {
@@ -17230,7 +17230,7 @@ private:
         }
         RequireEffects(MacroCallAst, RequiredEffects, ExprCtx.AllowedEffects, "'spawn' macro");
         TSRef<CExprSpawn> ResultAst = TSRef<CExprSpawn>::New();
-        uLang::CScope* Scope;
+        CScope* Scope;
         if (VerseFN::UploadedAtFNVersion::ConcurrencyAddScope(_Context._Package->_UploadedAtFNVersion))
         {
             CCaptureControlScope* CaptureControlScope = _Context._Scope->CreateNestedCaptureControlScope().Get();
@@ -17241,15 +17241,15 @@ private:
         {
             Scope = _Context._Scope;
         }
-        TGuardValue<uLang::CScope*> ScopeGuard(_Context._Scope, Scope);
+        TGuardValue<CScope*> ScopeGuard(_Context._Scope, Scope);
         SExprCtx ExprExprCtx = ExprCtx;
         if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
         {
-            TArray<TSRef<uLang::CExpressionBase>>& Exprs = MacroCallAst.Clauses()[0].Exprs();
+            TArray<TSRef<CExpressionBase>>& Exprs = MacroCallAst.Clauses()[0].Exprs();
             if (Exprs.Num() > 1)
             {
                 // Non-fatal error.
-                AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_UnexpectedNumberOfArguments,
+                AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_UnexpectedNumberOfArguments,
                     "Too many arguments. `spawn` will ignore everything except the first argument.");
                 Exprs = {Exprs[0]};
             }
@@ -17259,12 +17259,12 @@ private:
             ExprExprCtx = ExprExprCtx.With(ExprExprCtx.AllowedEffects | EEffect::suspends);
         }
         AnalyzeConcurrentExpr(MacroCallAst, ResultAst, ExprExprCtx);
-        const uLang::CExpressionBase* Expr = ResultAst->Expr().Get();
+        const CExpressionBase* Expr = ResultAst->Expr().Get();
         if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
         {
-            if (Expr && Expr->GetNodeType() != uLang::EAstNodeType::Invoke_Invocation)
+            if (Expr && Expr->GetNodeType() != EAstNodeType::Invoke_Invocation)
             {
-                AppendGlitch(*Expr, uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                AppendGlitch(*Expr, EDiagnostic::ErrSemantic_Unimplemented,
                     "Non-Coroutine argument. Currently, `spawn` expects a single coroutine call as an argument.");
             }
         }
@@ -17280,7 +17280,7 @@ private:
         const CTypeBase* ResultType = _Program->InstantiateTaskType(ExprResultType);
         if (!ResultType)
         {
-            AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_AsyncRequiresTaskClass);
+            AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_AsyncRequiresTaskClass);
             ResultType = _Program->GetDefaultUnknownType();
         }
         ResultAst->SetResultType(ResultType);
@@ -17289,10 +17289,10 @@ private:
 
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeMacroCall(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
+    TSPtr<CExpressionBase> AnalyzeMacroCall(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
     {
         // Analyze the macro name.
-        if (TSPtr<uLang::CExpressionBase> NewMacroName = AnalyzeExpressionAst(MacroCallAst->Name(), ExprCtx.WithResultIsCalledAsMacro()))
+        if (TSPtr<CExpressionBase> NewMacroName = AnalyzeExpressionAst(MacroCallAst->Name(), ExprCtx.WithResultIsCalledAsMacro()))
         {
             MacroCallAst->SetName(Move(NewMacroName.AsRef()));
         }
@@ -17303,7 +17303,7 @@ private:
             MaybeAppendAttributesNotAllowedError(*MacroCallAst->Name());
             return AnalyzeTypeMacroCall(MacroCallAst, NameTypeTypes._NegativeType, NameTypeTypes._PositiveType, ExprCtx, ExprArgs);
         }
-        else if (MacroCallAst->Name()->GetNodeType() == Cases<uLang::EAstNodeType::Identifier_Function, uLang::EAstNodeType::Identifier_OverloadedFunction>)
+        else if (MacroCallAst->Name()->GetNodeType() == Cases<EAstNodeType::Identifier_Function, EAstNodeType::Identifier_OverloadedFunction>)
         {
             // Interpret a macro in the form parametric_type(...){...} as (parametric_type(...)){...}
             if (!ValidateMacroForm<ESimpleMacroForm::m2>(*MacroCallAst))
@@ -17314,9 +17314,9 @@ private:
             // Interpret the first, parenthesized clause as the parametric type arguments.
             TArray<CExprMacroCall::CClause> Clauses = MacroCallAst->TakeClauses();
             CExprMacroCall::CClause& ArgumentClause = Clauses[0];
-            TSRef<uLang::CExpressionBase> Argument = InterpretMacroClauseAsExpression(ArgumentClause, MacroCallAst->GetMappedVstNode());
+            TSRef<CExpressionBase> Argument = InterpretMacroClauseAsExpression(ArgumentClause, MacroCallAst->GetMappedVstNode());
 
-            TSRef<uLang::CExpressionBase> NewMacroName = TSRef<CExprInvocation>::New(
+            TSRef<CExpressionBase> NewMacroName = TSRef<CExprInvocation>::New(
                 CExprInvocation::EBracketingStyle::Parentheses,
                 MacroCallAst->TakeName(),
                 Move(Argument));
@@ -17324,7 +17324,7 @@ private:
 
             SExprArgs MacroNameArgs;
             MacroNameArgs.AnalysisContext = EAnalysisContext::CalleeAlreadyAnalyzed;
-            if (TSPtr<uLang::CExpressionBase> NewInvocation = AnalyzeInvocation(
+            if (TSPtr<CExpressionBase> NewInvocation = AnalyzeInvocation(
                 NewMacroName.As<CExprInvocation>(),
                 ExprCtx.WithResultIsUsedAsType(),
                 MacroNameArgs))
@@ -17338,7 +17338,7 @@ private:
             MacroCallAst->AppendClause(Move(Clauses[1]));
             return AnalyzeTypeMacroCall(MacroCallAst, ResultTypes._NegativeType, ResultTypes._PositiveType, ExprCtx, ExprArgs);
         }
-        else if (MacroCallAst->Name()->GetNodeType() == uLang::EAstNodeType::Identifier_BuiltInMacro)
+        else if (MacroCallAst->Name()->GetNodeType() == EAstNodeType::Identifier_BuiltInMacro)
         {
             const CSymbol MacroName = static_cast<CExprIdentifierBuiltInMacro&>(*MacroCallAst->Name())._Symbol;
             // The class/struct/interface macros can have attributes on the macro name: class<abstract><transacts>(...){...}
@@ -17389,13 +17389,13 @@ private:
         {
             if (!SemanticTypeUtils::IsUnknownType(MacroCallAst->Name()->GetResultType(*_Program)))
             {
-                AppendGlitch(*MacroCallAst->Name(), uLang::EDiagnostic::ErrSemantic_UnrecognizedMacro, "Macro name must be an identifier");
+                AppendGlitch(*MacroCallAst->Name(), EDiagnostic::ErrSemantic_UnrecognizedMacro, "Macro name must be an identifier");
             }
             return ReplaceNodeWithError(MacroCallAst);
         }
     }
 
-    TSPtr<uLang::CExpressionBase> AnalyzeTypeMacroCall(const TSRef<CExprMacroCall>& MacroCallAst, const CTypeBase* NegativeType, const CTypeBase* PositiveType, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
+    TSPtr<CExpressionBase> AnalyzeTypeMacroCall(const TSRef<CExprMacroCall>& MacroCallAst, const CTypeBase* NegativeType, const CTypeBase* PositiveType, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
     {
         const CNormalType& NegativeNormalType = NegativeType->GetNormalType();
         const CNormalType& PositiveNormalType = PositiveType->GetNormalType();
@@ -17403,10 +17403,10 @@ private:
         {
             return AnalyzeMacroCall_Logic(MacroCallAst, ExprCtx);
         }
-        else if (NegativeNormalType.IsA<uLang::CClass>() && PositiveNormalType.IsA<uLang::CClass>())
+        else if (NegativeNormalType.IsA<CClass>() && PositiveNormalType.IsA<CClass>())
         {
-            const uLang::CClass& NegativeClass = NegativeNormalType.AsChecked<uLang::CClass>();
-            const uLang::CClass& PositiveClass = PositiveNormalType.AsChecked<uLang::CClass>();
+            const CClass& NegativeClass = NegativeNormalType.AsChecked<CClass>();
+            const CClass& PositiveClass = PositiveNormalType.AsChecked<CClass>();
             if (NegativeClass._NegativeClass == &PositiveClass)
             {
                 return AnalyzeMacroCall_InstantiateClass(MacroCallAst, PositiveClass, ExprCtx, ExprArgs);
@@ -17415,7 +17415,7 @@ private:
             {
                 AppendGlitch(
                     *MacroCallAst->Name(),
-                    uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                    EDiagnostic::ErrSemantic_Unimplemented,
                     CUTF8String(
                         "Cannot instantiate unknown class bounded below by %s and above by %s.",
                         NegativeType->AsCode().AsCString(),
@@ -17428,7 +17428,7 @@ private:
             const CTypeBase* InnerConcreteType = PositiveConcreteType->GetInnerType();
             const CNormalType& InnerConcreteNormalType = InnerConcreteType->GetNormalType();
 
-            if (InnerConcreteNormalType.IsA<uLang::CClass>() || InnerConcreteNormalType.IsA<CInterface>())
+            if (InnerConcreteNormalType.IsA<CClass>() || InnerConcreteNormalType.IsA<CInterface>())
             {
                 // If the positive type is concrete, then we know we can instantiate the type without failure
                 // and looking up the type at runtime.
@@ -17438,7 +17438,7 @@ private:
             {
                 AppendGlitch(
                     *MacroCallAst->Name(),
-                    uLang::EDiagnostic::ErrSemantic_UnrecognizedMacro,
+                    EDiagnostic::ErrSemantic_UnrecognizedMacro,
                     CUTF8String("%s is not a macro.", PositiveType->AsCode().AsCString()));
                 return ReplaceNodeWithError(MacroCallAst);
             }
@@ -17449,14 +17449,14 @@ private:
             {
                 AppendGlitch(
                     *MacroCallAst->Name(),
-                    uLang::EDiagnostic::ErrSemantic_UnrecognizedMacro,
+                    EDiagnostic::ErrSemantic_UnrecognizedMacro,
                     CUTF8String("%s is not a macro.", NegativeType->AsCode().AsCString()));
             }
             else if (!SemanticTypeUtils::IsUnknownType(PositiveType))
             {
                 AppendGlitch(
                     *MacroCallAst->Name(),
-                    uLang::EDiagnostic::ErrSemantic_UnrecognizedMacro,
+                    EDiagnostic::ErrSemantic_UnrecognizedMacro,
                     CUTF8String("%s is not a macro.", PositiveType->AsCode().AsCString()));
             }
             return ReplaceNodeWithError(MacroCallAst);
@@ -17464,33 +17464,33 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeMacroCall_AssertKeep(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeMacroCall_AssertKeep(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
     {
         // Only compiler generated, minimal validation
         ULANG_ASSERTF((MacroCallAst.Clauses().Num() == 1), "'assert keep' can only have one clause");
         ULANG_ASSERTF((MacroCallAst.Clauses()[0].Exprs().Num() == 1), "'assert keep' can only have one expression");
-        TSRef<uLang::CExpressionBase> Expr = MacroCallAst.Clauses()[0].Exprs()[0];
-        ULANG_ASSERTF(Expr->GetNodeType() == uLang::EAstNodeType::Literal_String, "'assert keep' expected a string");
+        TSRef<CExpressionBase> Expr = MacroCallAst.Clauses()[0].Exprs()[0];
+        ULANG_ASSERTF(Expr->GetNodeType() == EAstNodeType::Literal_String, "'assert keep' expected a string");
         // Replace with a no operation, it's a place holder used by the toolchain.
         TSRef<CNoop> Noop = TSRef<CNoop>::New(*_Program);
         return Noop;
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Block(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Block(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
     {
         if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCallAst))
         {
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
-        else if (!_Context._Scope->IsControlScope() && _Context._Scope->GetKind() != uLang::CScope::EKind::Class)
+        else if (!_Context._Scope->IsControlScope() && _Context._Scope->GetKind() != CScope::EKind::Class)
         {
-            AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_InvalidContextForBlock);
+            AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_InvalidContextForBlock);
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
         else
         {
-            const bool bIsClassBlockClause = _Context._Scope->GetKind() == uLang::CScope::EKind::Class;
+            const bool bIsClassBlockClause = _Context._Scope->GetKind() == CScope::EKind::Class;
 
             // Analyze the macro clause as a code block.
             // If this is in a class 'block' clause, we need to defer the analysis until analyzing all
@@ -17502,12 +17502,12 @@ private:
 
             if (bIsClassBlockClause)
             {
-                uLang::CClass* Class = static_cast<uLang::CClass*>(_Context._Scope);
+                CClass* Class = static_cast<CClass*>(_Context._Scope);
 
                 if(Class->IsStruct())
                 {
                     // 'block' clauses are disallowed on structs
-                    AppendGlitch(MacroCallAst, uLang::EDiagnostic::ErrSemantic_InvalidContextForBlock);
+                    AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_InvalidContextForBlock);
                     return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
                 }
             }
@@ -17516,7 +17516,7 @@ private:
         }
     }
 
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Let(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Let(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
     {
         if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCallAst))
         {
@@ -17526,7 +17526,7 @@ private:
         {
             AppendGlitch(
                 MacroCallAst,
-                uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                EDiagnostic::ErrSemantic_Unimplemented,
                 "`let` is currently only supported as argument to an archetype instantiation.");
         }
         CExprMacroCall::CClause& Clause = MacroCallAst.Clauses()[0];
@@ -17535,20 +17535,20 @@ private:
         {
             AppendGlitch(
                 MacroCallAst,
-                uLang::EDiagnostic::ErrSemantic_Unsupported,
+                EDiagnostic::ErrSemantic_Unsupported,
                 "Definitions inside `let` should be separated by semicolons or newlines.");
         }
         TSRef<CExprLet> Result = TSRef<CExprLet>::New(NumExprs);
         // Note, no control scope is added.  The archetype instantiation will
         // add a control scope.  Any `let`-bound names are available within the
         // archetype instantiation.
-        for (TSRef<uLang::CExpressionBase>& Expr : Clause.Exprs())
+        for (TSRef<CExpressionBase>& Expr : Clause.Exprs())
         {
-            if (Expr->GetNodeType() == uLang::EAstNodeType::Definition)
+            if (Expr->GetNodeType() == EAstNodeType::Definition)
             {
                 CExprDefinition& Definition = static_cast<CExprDefinition&>(*Expr);
                 SDefinitionElementAnalysis ElementAnalysis = TryAnalyzeDefinitionLhs(Definition, /*bNameCanHaveAttributes=*/true);
-                if (TSPtr<uLang::CExpressionBase> NewExpr = AnalyzeDefinition(Definition, ElementAnalysis, ExprCtx.WithResultIsIgnored()))
+                if (TSPtr<CExpressionBase> NewExpr = AnalyzeDefinition(Definition, ElementAnalysis, ExprCtx.WithResultIsIgnored()))
                 {
                     Expr = Move(NewExpr.AsRef());
                 }
@@ -17563,7 +17563,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Defer(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Defer(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
     {
         // Validate that the macro is the right form.
         if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCallAst))
@@ -17577,7 +17577,7 @@ private:
         DeferAst->SetResultType(&_Program->_trueType);
 
         TGuardValue<const CExprDefer*> DeferGuard(_Context._Defer, DeferAst.Get());
-        TGuardValue<const uLang::CExpressionBase*> BreakableGuard(_Context._Breakable, DeferAst.Get());
+        TGuardValue<const CExpressionBase*> BreakableGuard(_Context._Breakable, DeferAst.Get());
 
         // Analyze the macro clause as a code block, and set it as the defer body.
         // Do not pass on failure context since a fail may not cross the `defer` boundary.
@@ -17591,13 +17591,13 @@ private:
 
         if (static_cast<CExprCodeBlock*>(DeferAst->Expr().Get())->IsEmpty())
         {
-            AppendGlitch(*DeferAst, uLang::EDiagnostic::WarnSemantic_EmptyBlock, "Expected one or more expressions in the `defer` block but it is empty.");
+            AppendGlitch(*DeferAst, EDiagnostic::WarnSemantic_EmptyBlock, "Expected one or more expressions in the `defer` block but it is empty.");
         }
 
         // Ensure defer is called as a statement rather than an expression - generally within a code block: routine, do, if then/else, for, loop, branch, spawn and not as the last expression
         if (ExprCtx.ResultContext != ResultIsIgnored)
         {
-            AppendGlitch(*DeferAst, uLang::EDiagnostic::ErrSemantic_DeferLocation);
+            AppendGlitch(*DeferAst, EDiagnostic::ErrSemantic_DeferLocation);
         }
 
         return Move(DeferAst);
@@ -17606,7 +17606,7 @@ private:
     
     //-------------------------------------------------------------------------------------------------
     template<typename NodeType, typename IteratedNodeType>
-    TSRef<uLang::CExpressionBase> AnalyzePossiblyIteratedConcurrentMacroCall(const TSRef<CExprMacroCall>& MacroCallAst, const char* MacroName, const CSymbol& ScopeName, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzePossiblyIteratedConcurrentMacroCall(const TSRef<CExprMacroCall>& MacroCallAst, const char* MacroName, const CSymbol& ScopeName, const SExprCtx& ExprCtx)
     {
         if (!ValidateMacroForm<ESimpleMacroForm::m1m2, EMacroClauseTag::None>(*MacroCallAst))
         {
@@ -17629,7 +17629,7 @@ private:
                 // This is not yet supported by the code generator, SOL-5706.
                 AppendGlitch(
                     *MacroCallAst,
-                    uLang::EDiagnostic::ErrSemantic_Unsupported,
+                    EDiagnostic::ErrSemantic_Unsupported,
                     "Concurrent macro with iterator is not currently supported.");
                 return ReplaceNodeWithError(MacroCallAst);
             }
@@ -17637,19 +17637,19 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Sync(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Sync(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx)
     {
-        return AnalyzePossiblyIteratedConcurrentMacroCall<uLang::CExprSync, uLang::CExprSyncIterated>(MacroCallAst, "'sync' macro", _InnateMacros._sync, ExprCtx);
+        return AnalyzePossiblyIteratedConcurrentMacroCall<CExprSync, CExprSyncIterated>(MacroCallAst, "'sync' macro", _InnateMacros._sync, ExprCtx);
     }
     
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Rush(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Rush(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx)
     {
         if (_Context._Loop != nullptr)
         {
             AppendGlitch(
                 *MacroCallAst,
-                uLang::EDiagnostic::ErrSemantic_Unsupported,
+                EDiagnostic::ErrSemantic_Unsupported,
                 "'rush' is not currently supported in loops.");
 
             return ReplaceMapping(*MacroCallAst, TSRef<CExprError>::New());
@@ -17659,19 +17659,19 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Race(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Race(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx)
     {
         return AnalyzePossiblyIteratedConcurrentMacroCall<CExprRace, CExprRaceIterated>(MacroCallAst, "'race' macro", _InnateMacros._race, ExprCtx);
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<uLang::CExpressionBase> AnalyzeMacroCall_Branch(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_Branch(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
     {
         if (_Context._Loop != nullptr && (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal()))
         {
             AppendGlitch(
                 MacroCallAst,
-                uLang::EDiagnostic::ErrSemantic_Unsupported,
+                EDiagnostic::ErrSemantic_Unsupported,
                 "'branch' is not currently supported in loops.");
 
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
@@ -17688,7 +17688,7 @@ private:
         RequireEffects(MacroCallAst, RequiredEffects, ExprCtx.AllowedEffects, "'branch' macro");
         TSRef<CExprBranch> ResultAst = TSRef<CExprBranch>::New();
         ResultAst->SetResultType(&_Program->_anyType);
-        uLang::CScope* Scope;
+        CScope* Scope;
         if (VerseFN::UploadedAtFNVersion::ConcurrencyAddScope(_Context._Package->_UploadedAtFNVersion))
         {
             CCaptureControlScope* CaptureControlScope = _Context._Scope->CreateNestedCaptureControlScope().Get();
@@ -17699,18 +17699,18 @@ private:
         {
             Scope = _Context._Scope;
         }
-        TGuardValue<uLang::CScope*> ScopeGuard(_Context._Scope, Scope);
+        TGuardValue<CScope*> ScopeGuard(_Context._Scope, Scope);
         AnalyzeConcurrentExpr(MacroCallAst, ResultAst, ExprCtx.With(ExprCtx.AllowedEffects | EEffect::suspends));
         return ReplaceMapping(MacroCallAst, Move(ResultAst));
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeDefinitionExpression(const TSRef<uLang::CExpressionBase>& ExpressionAst, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeDefinitionExpression(const TSRef<CExpressionBase>& ExpressionAst, const SExprCtx& ExprCtx)
     {
         TGuardValue<const Vst::Node*> VstNodeGuard(_Context._VstNode, ExpressionAst->GetMappedVstNode() ? ExpressionAst->GetMappedVstNode() : _Context._VstNode);
 
         // Handle definitions.
-        if (ExpressionAst->GetNodeType() == uLang::EAstNodeType::Definition)
+        if (ExpressionAst->GetNodeType() == EAstNodeType::Definition)
         {
             CExprDefinition& DefinitionAst = static_cast<CExprDefinition&>(*ExpressionAst);
             SDefinitionElementAnalysis ElementAnalysis = TryAnalyzeDefinitionLhs(DefinitionAst, /*bNameCanHaveAttributes=*/true);
@@ -17718,10 +17718,10 @@ private:
         }
 
         // Handle using and block macros.
-        if (ExpressionAst->GetNodeType() == uLang::EAstNodeType::MacroCall)
+        if (ExpressionAst->GetNodeType() == EAstNodeType::MacroCall)
         {
             CExprMacroCall& MacroCallAst = static_cast<CExprMacroCall&>(*ExpressionAst);
-            if (MacroCallAst.Name()->GetNodeType() == uLang::EAstNodeType::Identifier_Unresolved)
+            if (MacroCallAst.Name()->GetNodeType() == EAstNodeType::Identifier_Unresolved)
             {
                 const CSymbol MacroName = static_cast<CExprIdentifierUnresolved&>(*MacroCallAst.Name())._Symbol;
                 if (MacroName == _InnateMacros._using
@@ -17736,7 +17736,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeDefinition(CExprDefinition& DefinitionAst, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeDefinition(CExprDefinition& DefinitionAst, const SExprCtx& ExprCtx)
     {
         SDefinitionElementAnalysis ElementAnalysis = TryAnalyzeDefinitionLhs(DefinitionAst, /*bNameCanHaveAttributes=*/true);
 
@@ -17750,12 +17750,12 @@ private:
             {
                 AppendGlitch(
                     DefinitionAst,
-                    uLang::EDiagnostic::ErrSemantic_InvalidQualifier,
+                    EDiagnostic::ErrSemantic_InvalidQualifier,
                     CUTF8String("Illegal qualifier, if the intention is to qualify with a module, use (M.c:) instead of (M:c:)"));
             }
             else
             {
-                AppendGlitch(DefinitionAst, uLang::EDiagnostic::ErrSemantic_LhsNotDefineable);
+                AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_LhsNotDefineable);
             }
             TSRef<CExprError> ErrorNode = TSRef<CExprError>::New();
             ErrorNode->AppendChild(DefinitionAst.TakeElement());
@@ -17765,7 +17765,7 @@ private:
         }
     }
 
-    SQualifier AnalyzeQualifier(TSPtr<uLang::CExpressionBase> Qualifier, uLang::CExpressionBase& ExpressionForGlitch, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs = {})
+    SQualifier AnalyzeQualifier(TSPtr<CExpressionBase> Qualifier, CExpressionBase& ExpressionForGlitch, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs = {})
     {
         if (Qualifier)
         {
@@ -17773,11 +17773,11 @@ private:
             // If we are in a `using` macro, the type definitions would not have been analyzed yet at this point, so we relax this requirement.
             if (_CurrentTaskPhase < Deferred_Type && ExprCtx.UsingContext != EUsingContext::InUsingContext)
             {
-                AppendGlitch(ExpressionForGlitch, uLang::EDiagnostic::ErrSemantic_InvalidQualifier, "A qualified identifier was unable to be resolved.");
+                AppendGlitch(ExpressionForGlitch, EDiagnostic::ErrSemantic_InvalidQualifier, "A qualified identifier was unable to be resolved.");
                 return SQualifier::Unknown();
             }
 
-            if (TSPtr<uLang::CExpressionBase> AnalyzedQualifier = AnalyzeExpressionAst(Qualifier.AsRef(), ExprCtx.WithResultIsUsedAsQualifier(), ExprArgs))
+            if (TSPtr<CExpressionBase> AnalyzedQualifier = AnalyzeExpressionAst(Qualifier.AsRef(), ExprCtx.WithResultIsUsedAsQualifier(), ExprArgs))
             {
                 Qualifier = AnalyzedQualifier;
             }
@@ -17794,7 +17794,7 @@ private:
                 }
                 else
                 {
-                    AppendGlitch(ExpressionForGlitch, uLang::EDiagnostic::ErrSemantic_InvalidQualifier, "Qualifier does not refer to a scope.");
+                    AppendGlitch(ExpressionForGlitch, EDiagnostic::ErrSemantic_InvalidQualifier, "Qualifier does not refer to a scope.");
                 }
             }
             else if (QualifierTypeType._Tag != ETypeTypesTag::Error)
@@ -17803,7 +17803,7 @@ private:
                 {
                     return SQualifier::LogicalScope(&IdentifierFunction->_Function); 
                 }
-                else if (Qualifier->GetNodeType() == uLang::EAstNodeType::Identifier_Module)
+                else if (Qualifier->GetNodeType() == EAstNodeType::Identifier_Module)
                 {
                     const CModule* Module = static_cast<const CExprIdentifierModule&>(*Qualifier).GetModule(*_Program);
                     if (ULANG_ENSUREF(Module, "Could not determine the module referred to by this qualifier."))
@@ -17811,7 +17811,7 @@ private:
                         return SQualifier::NominalType(Module);
                     }
                 }
-                else if (Qualifier->GetNodeType() == uLang::EAstNodeType::Identifier_ModuleAlias)
+                else if (Qualifier->GetNodeType() == EAstNodeType::Identifier_ModuleAlias)
                 {
                     if (const CModule* Module = static_cast<const CExprIdentifierModuleAlias&>(*Qualifier)._ModuleAlias.Module())
                     {
@@ -17819,13 +17819,13 @@ private:
                     }
                     else
                     {
-                        AppendGlitch(ExpressionForGlitch, uLang::EDiagnostic::ErrSemantic_InvalidQualifier, "Could not determine the aliased module referred to by this qualifier.");
+                        AppendGlitch(ExpressionForGlitch, EDiagnostic::ErrSemantic_InvalidQualifier, "Could not determine the aliased module referred to by this qualifier.");
                     }
                 }
-                else if (Qualifier->GetNodeType() == uLang::EAstNodeType::Literal_Path)
+                else if (Qualifier->GetNodeType() == EAstNodeType::Literal_Path)
                 {
                     CExprPath& Path = static_cast<CExprPath&>(*Qualifier);
-                    if (const uLang::CLogicalScope* LogicalScope = ResolvePathToLogicalScope(Path._Path, Path))
+                    if (const CLogicalScope* LogicalScope = ResolvePathToLogicalScope(Path._Path, Path))
                     {
                         if (const CTypeBase* ScopeAsType = LogicalScope->ScopeAsType())
                         {
@@ -17841,13 +17841,13 @@ private:
                     }
                     // Error already reported in ResolvePathToLogicalScope
                 }
-                else if (Qualifier->GetNodeType() == uLang::EAstNodeType::Identifier_Local)
+                else if (Qualifier->GetNodeType() == EAstNodeType::Identifier_Local)
                 {
                     return SQualifier::Local();
                 }
                 else
                 {
-                    AppendGlitch(ExpressionForGlitch, uLang::EDiagnostic::ErrSemantic_InvalidQualifier, "Could not determine the type referred to by this qualifier.");
+                    AppendGlitch(ExpressionForGlitch, EDiagnostic::ErrSemantic_InvalidQualifier, "Could not determine the type referred to by this qualifier.");
                 }
             }
         }
@@ -17855,7 +17855,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void AnalyzeDefinitionQualifier(const TSPtr<uLang::CExpressionBase>& Qualifier, uLang::CDefinition& Definition, CExprDefinition& DefinitionAst, const SExprCtx& ExprCtx)
+    void AnalyzeDefinitionQualifier(const TSPtr<CExpressionBase>& Qualifier, CDefinition& Definition, CExprDefinition& DefinitionAst, const SExprCtx& ExprCtx)
     {
         if (!Qualifier)
         {
@@ -17867,7 +17867,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    const CNominalType* GetQualifierNominalType(const uLang::CExpressionBase& AstNode, const SQualifier Qualifier)
+    const CNominalType* GetQualifierNominalType(const CExpressionBase& AstNode, const SQualifier Qualifier)
     {
         return GetQualifierNominalType(FindMappedVstNode(AstNode), Qualifier);
     }
@@ -17886,26 +17886,26 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    const CNominalType* LogicalScopeToNominalType(const uLang::CLogicalScope* LogicalScope)
+    const CNominalType* LogicalScopeToNominalType(const CLogicalScope* LogicalScope)
     {
         if (const CTypeBase* Type = LogicalScope->ScopeAsType())
         {
             return Type->GetNormalType().AsNominalType();
         }
-        const uLang::CDefinition* Definition = LogicalScope->ScopeAsDefinition();
-        if (Definition->GetKind() != uLang::CDefinition::EKind::Function)
+        const CDefinition* Definition = LogicalScope->ScopeAsDefinition();
+        if (Definition->GetKind() != CDefinition::EKind::Function)
         {
             return nullptr;
         }
         const CFunction* Function = static_cast<const CFunction*>(Definition);
         const CExprDefinition* FunctionExpr = Function->GetAstNode();
-        const uLang::CExpressionBase* FunctionBody = FunctionExpr->Value().Get();
-        if (FunctionBody->GetNodeType() == uLang::EAstNodeType::Definition_Class)
+        const CExpressionBase* FunctionBody = FunctionExpr->Value().Get();
+        if (FunctionBody->GetNodeType() == EAstNodeType::Definition_Class)
         {
             const CExprClassDefinition* ClassExpr = static_cast<const CExprClassDefinition*>(FunctionBody);
             return &ClassExpr->_Class;
         }
-        if (FunctionBody->GetNodeType() == uLang::EAstNodeType::Definition_Interface)
+        if (FunctionBody->GetNodeType() == EAstNodeType::Definition_Interface)
         {
             const CExprInterfaceDefinition* InterfaceExpr = static_cast<const CExprInterfaceDefinition*>(FunctionBody);
             return &InterfaceExpr->_Interface;
@@ -17930,7 +17930,7 @@ private:
         return false;
     }
     //-------------------------------------------------------------------------------------------------
-    bool IsQualifierValidForClass(const CNominalType* Qualifier, const uLang::CClass* Class)
+    bool IsQualifierValidForClass(const CNominalType* Qualifier, const CClass* Class)
     {
         if (Class == Qualifier)
         {
@@ -17951,7 +17951,7 @@ private:
         // Parametric complicates things!
         if (EnclosingType->GetNormalType().GetKind() == ETypeKind::Class)
         {
-            return IsQualifierValidForClass(QualifiedType, static_cast<const uLang::CClass*>(&EnclosingType->GetNormalType())->_GeneralizedClass);
+            return IsQualifierValidForClass(QualifiedType, static_cast<const CClass*>(&EnclosingType->GetNormalType())->_GeneralizedClass);
         }
         else if (EnclosingType->GetNormalType().GetKind() == ETypeKind::Interface)
         {
@@ -17964,7 +17964,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void VerifyQualificationIsOk(const SQualifier QualifierType, uLang::CDefinition& Definition, uLang::CExpressionBase& DefinitionAst, const SExprCtx& ExprCtx)
+    void VerifyQualificationIsOk(const SQualifier QualifierType, CDefinition& Definition, CExpressionBase& DefinitionAst, const SExprCtx& ExprCtx)
     {
         switch (QualifierType._Type)
         {
@@ -17981,17 +17981,17 @@ private:
                         QualifiedType = LogicalScopeToNominalType(QualifierType.GetLogicalScope());
                         if (!QualifiedType)
                         {
-                            AppendGlitch(DefinitionAst, uLang::EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("Qualifier could not be resolved to anything usable."));
+                            AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("Qualifier could not be resolved to anything usable."));
                             return;
                         }
                     }
                     
-                    const uLang::CScope* ParentScope = &Definition._EnclosingScope;
+                    const CScope* ParentScope = &Definition._EnclosingScope;
                     if (ParentScope->IsModuleOrSnippet())
                     {
                         if (QualifiedType != ParentScope->GetModule()->ScopeAsType())
                         {
-                            AppendGlitch(DefinitionAst, uLang::EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("Qualifier on definition '%s' in module '%s' must be the module itself, not '%s'.",
+                            AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("Qualifier on definition '%s' in module '%s' must be the module itself, not '%s'.",
                                 Definition.AsNameCString(),
                                 ParentScope->GetModule()->Definition()->AsNameCString(),
                                 QualifiedType->Definition()->AsNameCString()
@@ -18000,18 +18000,18 @@ private:
                     }
                     else if (const CTypeBase* EnclosingType = ParentScope->ScopeAsType(); EnclosingType && !IsOkQualifier(QualifiedType, EnclosingType))
                     {
-                        AppendGlitch(DefinitionAst, uLang::EDiagnostic::ErrSemantic_InvalidQualifier,
+                        AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_InvalidQualifier,
                             CUTF8String("Qualifier on definition is invalid, `%s` doesn't inherit from or implement `%s`", EnclosingType->AsCode().AsCString(), QualifiedType->AsCode().AsCString()));
                     }
                     // NOTE: (yiliang.siew) For qualifiers that refer to a class, we check if that class actually has a definition that matches.
                     // Add same test for interfaces?
-                    else if (QualifiedType->IsA<uLang::CClassDefinition>())
+                    else if (QualifiedType->IsA<CClassDefinition>())
                     {
-                        const uLang::CClassDefinition& ClassDefinition = QualifiedType->AsChecked<uLang::CClassDefinition>();
-                        const SmallDefinitionArray DefinitionsFound = ClassDefinition.uLang::CLogicalScope::FindDefinitions(Definition.GetName());
+                        const CClassDefinition& ClassDefinition = QualifiedType->AsChecked<CClassDefinition>();
+                        const SmallDefinitionArray DefinitionsFound = ClassDefinition.CLogicalScope::FindDefinitions(Definition.GetName());
                         if (DefinitionsFound.Num() == 0)
                         {
-                            AppendGlitch(DefinitionAst, uLang::EDiagnostic::ErrSemantic_InvalidQualifier,
+                            AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_InvalidQualifier,
                                 CUTF8String("Qualifier on definition is invalid; the class `%s` doesn't define `%s`.", ClassDefinition.GetName().AsCString(), Definition.GetName().AsCString()));
                         }
                     }
@@ -18022,10 +18022,10 @@ private:
                 [this, &Definition, &DefinitionAst]()
                 {
                     if (VerseFN::UploadedAtFNVersion::ImprovedCheckForIncorrectUseOfLocal(_Context._Package->_UploadedAtFNVersion)
-                        ? Definition._EnclosingScope.GetKind() != Cases<uLang::CScope::EKind::Function, uLang::CScope::EKind::ControlScope>
-                        : !Definition._EnclosingScope.GetScopeOfKind(uLang::CScope::EKind::Function))
+                        ? Definition._EnclosingScope.GetKind() != Cases<CScope::EKind::Function, CScope::EKind::ControlScope>
+                        : !Definition._EnclosingScope.GetScopeOfKind(CScope::EKind::Function))
                     {
-                        AppendGlitch(DefinitionAst, uLang::EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("The (%s:) qualifier should only be used on identifiers within functions.", _LocalName.AsCString()));
+                        AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("The (%s:) qualifier should only be used on identifiers within functions.", _LocalName.AsCString()));
                     }
                 });
             break;
@@ -18038,9 +18038,9 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    const uLang::CClass* GetAsLeaderboardType(CExprDataDefinition& DataDefAst)
+    const CClass* GetAsLeaderboardType(CExprDataDefinition& DataDefAst)
     {
-        if (const uLang::CClass* LeaderboardType = DataDefAst.GetResultType(*_Program)->GetNormalType().AsNullable<uLang::CClass>())
+        if (const CClass* LeaderboardType = DataDefAst.GetResultType(*_Program)->GetNormalType().AsNullable<CClass>())
         {
             if (SemanticTypeUtils::IsLeaderboardType(LeaderboardType, _Context._Package->_UploadedAtFNVersion))
             {
@@ -18051,19 +18051,19 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    bool ValidateLeaderboard(CExprDataDefinition& DataDefAst, const uLang::CClass& LeaderboardType)
+    bool ValidateLeaderboard(CExprDataDefinition& DataDefAst, const CClass& LeaderboardType)
     {
         // Leaderboards can only exist at module and class scope
         switch (_Context._Scope->GetKind())
         {
-        case uLang::CScope::EKind::Module:
-        case uLang::CScope::EKind::ModulePart:
-        case uLang::CScope::EKind::Snippet:
+        case CScope::EKind::Module:
+        case CScope::EKind::ModulePart:
+        case CScope::EKind::Snippet:
         {
             // Find the leaderboard's internal 'VersePath' member and fill in the value
-            if (uLang::CExpressionBase* LeaderboardValueExpression = DataDefAst.Value())
+            if (CExpressionBase* LeaderboardValueExpression = DataDefAst.Value())
             {
-                if (LeaderboardValueExpression->GetNodeType() == uLang::EAstNodeType::MacroCall)
+                if (LeaderboardValueExpression->GetNodeType() == EAstNodeType::MacroCall)
                 {
                     CExprMacroCall* LeaderboardValueMacroCall = static_cast<CExprMacroCall*>(LeaderboardValueExpression);
                     if (LeaderboardValueMacroCall->Clauses().Num() != 1)
@@ -18080,10 +18080,10 @@ private:
 
                         TSRef<CExprIdentifierUnresolved> MemberPathElementExpression = TSRef<CExprIdentifierUnresolved>::New(_Program->_IntrinsicSymbols._VersePath);
 
-                        CUTF8String ScopedMemberPath = DataDefAst._DataMember->GetScopePath('/', uLang::CScope::EPathMode::PackageRelative);
+                        CUTF8String ScopedMemberPath = DataDefAst._DataMember->GetScopePath('/', CScope::EPathMode::PackageRelative);
                         TSRef<CExprString> MemberPathValueExpression = TSRef<CExprString>::New(Move(ScopedMemberPath));
 
-                        LeaderboardValueMacroCall->Clauses()[0].Exprs().Add(TSRef<CExprDefinition>::New(Move(MemberPathElementExpression), TSPtr<uLang::CExpressionBase>(), Move(MemberPathValueExpression)));
+                        LeaderboardValueMacroCall->Clauses()[0].Exprs().Add(TSRef<CExprDefinition>::New(Move(MemberPathElementExpression), TSPtr<CExpressionBase>(), Move(MemberPathValueExpression)));
 
                         return true;
                     }
@@ -18091,14 +18091,14 @@ private:
             }
             break;
         }
-        case uLang::CScope::EKind::Class:
-        case uLang::CScope::EKind::Interface:
-        case uLang::CScope::EKind::ControlScope:
-        case uLang::CScope::EKind::Function:
-        case uLang::CScope::EKind::Program:
-        case uLang::CScope::EKind::CompatConstraintRoot:
-        case uLang::CScope::EKind::Type:
-        case uLang::CScope::EKind::Enumeration:
+        case CScope::EKind::Class:
+        case CScope::EKind::Interface:
+        case CScope::EKind::ControlScope:
+        case CScope::EKind::Function:
+        case CScope::EKind::Program:
+        case CScope::EKind::CompatConstraintRoot:
+        case CScope::EKind::Type:
+        case CScope::EKind::Enumeration:
             break;
         default:
             ULANG_UNREACHABLE();
@@ -18108,7 +18108,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeDefinition(CExprDefinition& DefinitionAst, SDefinitionElementAnalysis ElementAnalysis, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeDefinition(CExprDefinition& DefinitionAst, SDefinitionElementAnalysis ElementAnalysis, const SExprCtx& ExprCtx)
     {
         if (!DefinitionAst.Element())
         {
@@ -18117,7 +18117,7 @@ private:
 
         if (ElementAnalysis.AnalysisResult != EDefinitionElementAnalysisResult::Definition)
         {
-            AppendGlitch(DefinitionAst, uLang::EDiagnostic::ErrSemantic_LhsNotDefineable);
+            AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_LhsNotDefineable);
             TSRef<CExprError> ErrorNode = TSRef<CExprError>::New();
             ErrorNode->AppendChild(DefinitionAst.TakeElement());
             if (DefinitionAst.ValueDomain()) { ErrorNode->AppendChild(DefinitionAst.TakeValueDomain()); }
@@ -18133,17 +18133,17 @@ private:
         if (DefinitionAst.Value())
         {
             if (DefinitionAst.Value()->GetNodeType() == Cases<
-                uLang::EAstNodeType::Invoke_ArrayFormer,
-                uLang::EAstNodeType::Invoke_GeneratorFormer,
-                uLang::EAstNodeType::Invoke_MapFormer,
-                uLang::EAstNodeType::Invoke_OptionFormer,
-                uLang::EAstNodeType::Invoke_Subtype,
-                uLang::EAstNodeType::Invoke_TupleType,
-                uLang::EAstNodeType::Invoke_Arrow>)
+                EAstNodeType::Invoke_ArrayFormer,
+                EAstNodeType::Invoke_GeneratorFormer,
+                EAstNodeType::Invoke_MapFormer,
+                EAstNodeType::Invoke_OptionFormer,
+                EAstNodeType::Invoke_Subtype,
+                EAstNodeType::Invoke_TupleType,
+                EAstNodeType::Invoke_Arrow>)
             {
                 return AnalyzeTypeDefinition(DefinitionAst, ElementAnalysis, ExprCtx);
             }
-            else if (DefinitionAst.Value()->GetNodeType() == uLang::EAstNodeType::Invoke_Invocation)
+            else if (DefinitionAst.Value()->GetNodeType() == EAstNodeType::Invoke_Invocation)
             {
                 // @jira SOL-1651 : We should probably remove CExprSubtype
                 const CExprInvocation& Invocation = static_cast<const CExprInvocation&>(*DefinitionAst.Value());
@@ -18161,10 +18161,10 @@ private:
                     return AnalyzeImport(DefinitionAst, ElementAnalysis, ExprCtx);
                 }
             }
-            else if (DefinitionAst.Value()->GetNodeType() == uLang::EAstNodeType::MacroCall)
+            else if (DefinitionAst.Value()->GetNodeType() == EAstNodeType::MacroCall)
             {
                 const CExprMacroCall& MacroCallAst = *DefinitionAst.Value().As<CExprMacroCall>();;
-                if (MacroCallAst.Name()->GetNodeType() == uLang::EAstNodeType::Identifier_Unresolved)
+                if (MacroCallAst.Name()->GetNodeType() == EAstNodeType::Identifier_Unresolved)
                 {
                     const CExprIdentifierUnresolved& MacroNameId = *MacroCallAst.Name().As<CExprIdentifierUnresolved>();
                     if (!MacroNameId.Context() && !MacroNameId.Qualifier())
@@ -18193,9 +18193,9 @@ private:
         return AnalyzeDataDefinition(DefinitionAst, ElementAnalysis, ExprCtx);
     }
 
-    const uLang::CClass* AsModuleScopedVarWeakMapKeyType(const CTypeBase& Type)
+    const CClass* AsModuleScopedVarWeakMapKeyType(const CTypeBase& Type)
     {
-        const uLang::CClass* Class = Type.GetNormalType().AsNullable<uLang::CClass>();
+        const CClass* Class = Type.GetNormalType().AsNullable<CClass>();
         if (!Class)
         {
             return nullptr;
@@ -18231,10 +18231,10 @@ private:
         {
             AppendGlitch(
                 *DataDefAst,
-                uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                EDiagnostic::ErrSemantic_Unimplemented,
                 "Module-scoped `var` must have `weak_map` type.");
         }
-        else if (const uLang::CClass* KeyClass = AsModuleScopedVarWeakMapKeyType(KeyType))
+        else if (const CClass* KeyClass = AsModuleScopedVarWeakMapKeyType(KeyType))
         {
             if (KeyClass->IsPersistent())
             {
@@ -18242,25 +18242,25 @@ private:
                 {
                     AppendGlitch(
                         *DataDefAst,
-                        uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                        EDiagnostic::ErrSemantic_Unimplemented,
                         "Persistent `var` `weak_map` type must have `persistable` value type.  "
                         "`persistable` types include primitive types; array, map, and option types "
                         "made up of `persistable` types;  `class`es defined as `class<persistable>`; "
                         "and `struct`s defined as `struct<persistable>`.");
                 }
-                uLang::CAstPackage* Package = GetPackage(*DataDefinition);
+                CAstPackage* Package = GetPackage(*DataDefinition);
                 ULANG_ASSERTF(Package != nullptr, "Package was null for data definition");
 
-                if (const uLang::CClass* Class = ValueType.GetChild()->GetNormalType().AsNullable<uLang::CClass>())
+                if (const CClass* Class = ValueType.GetChild()->GetNormalType().AsNullable<CClass>())
                 {
                     AssertConstrain(&ValueType, Class->_NegativeClass);
-                    if (Package->_Role == uLang::EPackageRole::Source && !Class->IsStruct())
+                    if (Package->_Role == EPackageRole::Source && !Class->IsStruct())
                     {
                         _HasPersistentClass = true;
                     }
                 }
 
-                if (Package->_Role == uLang::EPackageRole::Source)
+                if (Package->_Role == EPackageRole::Source)
                 {
                     ++Package->_NumPersistentVars;
                 }
@@ -18271,7 +18271,7 @@ private:
                     {
                         AppendGlitch(
                             *DataDefAst,
-                            uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                            EDiagnostic::ErrSemantic_Unimplemented,
                             CUTF8String("If at the limit of allowed persistent `var`s, at least one persistent `var`'s `weak_map` value must be a `class`."));
                     }
 
@@ -18279,7 +18279,7 @@ private:
                     {
                         AppendGlitch(
                             *DataDefAst,
-                            uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                            EDiagnostic::ErrSemantic_Unimplemented,
                             CUTF8String("Only %d persistent `var`s allowed (used %d).", _BuildParams._MaxNumPersistentVars, Package->_NumPersistentVars));
                     }
                 });
@@ -18291,7 +18291,7 @@ private:
         {
             AppendGlitch(
                 *DataDefAst,
-                uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                EDiagnostic::ErrSemantic_Unimplemented,
                 // Too specific (just anything with `module_scoped_var_weak_map_key`
                 // specifier is sufficient), but it improves the error message for
                 // all current uses.
@@ -18302,14 +18302,14 @@ private:
     void ValidateEditableDataDefinitionCanBeInstantiated(const CTypeBase* EditableType, TSRef<CExprDataDefinition> DataDefAst)
     {
         // Class and Interface types need to chase their inheritance chains fully. 
-        if (const uLang::CClass* ClassType = EditableType->GetNormalType().AsNullable<uLang::CClass>())
+        if (const CClass* ClassType = EditableType->GetNormalType().AsNullable<CClass>())
         {
-            TSet<const uLang::CLogicalScope*> Visited;
+            TSet<const CLogicalScope*> Visited;
             TArray<const CInterface*> Interfaces;
 
             if (!ClassType->IsExplicitlyConcrete())
             {
-                for (const uLang::CClass* C = ClassType; C; C = C->_Superclass)
+                for (const CClass* C = ClassType; C; C = C->_Superclass)
                 {
                     if (!Visited.Contains(C))
                     {
@@ -18372,12 +18372,12 @@ private:
         }
     }
 
-    void ValidateScopeDataDefinitionCanBeInstantiated(const uLang::CLogicalScope* Scope, TSRef<CExprDataDefinition> DataDefAst)
+    void ValidateScopeDataDefinitionCanBeInstantiated(const CLogicalScope* Scope, TSRef<CExprDataDefinition> DataDefAst)
     {
-        const uLang::CClass* EditableAttrClass = _Program->_editable.Get();
+        const CClass* EditableAttrClass = _Program->_editable.Get();
         ULANG_ASSERT(EditableAttrClass != nullptr);
         // This class is not available in all packages as it is <epic_internal>, so make sure not to block the normal @editable checks on it
-        const uLang::CClass* EditableNonConcreteAttrClass = _Program->_editable_non_concrete.Get();
+        const CClass* EditableNonConcreteAttrClass = _Program->_editable_non_concrete.Get();
 
         for (const CDataDefinition* DataMember : Scope->GetDefinitionsOfKind<CDataDefinition>())
         {
@@ -18389,19 +18389,19 @@ private:
             {
                 AppendGlitch(
                     *DataDefAst,
-                    uLang::EDiagnostic::ErrSemantic_MissingDataMemberInitializer,
+                    EDiagnostic::ErrSemantic_MissingDataMemberInitializer,
                     CUTF8String("Non-editable member `%s` of editable data member `%s.%s` must have a default value, be initialized here, or marked editable.",
-                        DataMember->GetScopePath('.', uLang::CScope::EPathMode::PackageRelative).AsCString(),
+                        DataMember->GetScopePath('.', CScope::EPathMode::PackageRelative).AsCString(),
                         DataDefAst->_DataMember->GetEnclosingDefinition()->AsNameCString(),
                         DataDefAst->_DataMember->AsNameCString()));
             }
         }
     }
 
-    void ValidateLocalAccessLevelAttributes(TSRef<uLang::CDefinition> Definition)
+    void ValidateLocalAccessLevelAttributes(TSRef<CDefinition> Definition)
     {
         // Disallow access level attributes on function local definitions.
-        if (Definition->GetAttributes().HasAttributes() && _Context._Scope->GetKind() == uLang::CScope::EKind::ControlScope)
+        if (Definition->GetAttributes().HasAttributes() && _Context._Scope->GetKind() == CScope::EKind::ControlScope)
         {
             EnqueueDeferredTask(Deferred_ValidateAttributes, [this, Definition]
             {
@@ -18409,7 +18409,7 @@ private:
                 {
                     AppendGlitch(
                         *Definition->GetAstNode(),
-                        uLang::EDiagnostic::ErrSemantic_AccessSpecifierNotAllowedOnLocal,
+                        EDiagnostic::ErrSemantic_AccessSpecifierNotAllowedOnLocal,
                         CUTF8String(
                             "Function-local definition '%s' is not allowed to use access level attributes (e.g. <public>, <internal>)",
                             Definition->AsNameCString()));
@@ -18419,7 +18419,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeDataDefinition(CExprDefinition& DefinitionAst, const SDefinitionElementAnalysis& ElementAnalysis, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeDataDefinition(CExprDefinition& DefinitionAst, const SDefinitionElementAnalysis& ElementAnalysis, const SExprCtx& ExprCtx)
     {
         ULANG_ASSERTF(!ElementAnalysis.InvocationAst, "Expected function definition to be handled by caller");
 
@@ -18428,7 +18428,7 @@ private:
             // Don't allow extension data members.
             AppendGlitch(
                 *ElementAnalysis.IdentifierAst,
-                uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                EDiagnostic::ErrSemantic_Unimplemented,
                 "Data member extension fields are not yet implemented.");
             return TSRef<CExprError>::New();
         }
@@ -18450,35 +18450,35 @@ private:
             {
                 AppendGlitch(
                     DefinitionAst,
-                    uLang::EDiagnostic::ErrSemantic_UnknownIdentifier,
+                    EDiagnostic::ErrSemantic_UnknownIdentifier,
                     CUTF8String("Unknown identifier `live`."));
             }
-            if (_Context._Scope->GetKind() == uLang::CScope::EKind::Class)
+            if (_Context._Scope->GetKind() == CScope::EKind::Class)
             {
                 AppendGlitch(
                     DefinitionAst,
-                    uLang::EDiagnostic::ErrSemantic_Unsupported,
+                    EDiagnostic::ErrSemantic_Unsupported,
                     "`live` is not supported on `class` definitions.");
             }
             DataDefinition->SetIsLiveValue(true);
         }
 
         // Data definitions in interfaces need special care
-        if (_Context._Scope->GetKind() == uLang::CScope::EKind::Interface)
+        if (_Context._Scope->GetKind() == CScope::EKind::Interface)
         {
             if (DataDefinition->HasAttributeClass(_Program->_overrideClass, *_Program))
             {
                 AppendGlitch(DefinitionAst,
-                    uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                    EDiagnostic::ErrSemantic_Unimplemented,
                     CUTF8String("Fields in interfaces can not be overridden: %s.", VarName.AsCString()).AsCString());
                 return TSRef<CExprError>::New();
             }
         }
 
-        TGuardValue<TArray<const uLang::CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
+        TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
         _Context._EnclosingDefinitions.Add(DataDefinition.Get());
 
-        if (uLang::CScope* NegativeScope = _Context._Scope->GetNegativeScope())
+        if (CScope* NegativeScope = _Context._Scope->GetNegativeScope())
         {
             DataDefinition->CreateNegativeDefinition(*NegativeScope);
         }
@@ -18497,7 +18497,7 @@ private:
 
         if (DataDefinition->IsVar())
         {
-            if (_Context._Scope->GetLogicalScope().GetKind() == uLang::CScope::EKind::Module)
+            if (_Context._Scope->GetLogicalScope().GetKind() == CScope::EKind::Module)
             {
                 EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DataDefAst]
                 {
@@ -18510,14 +18510,14 @@ private:
                 // Verse version V0 -> V1
                 SEffectSet RequiredEffects = EEffect::allocates;
                 RequireEffects(*DataDefAst, RequiredEffects, ExprCtx.AllowedEffects, "mutable data definition");
-                if (_Context._Scope->GetKind() == uLang::CScope::EKind::Interface)
+                if (_Context._Scope->GetKind() == CScope::EKind::Interface)
                 {
                     const CInterface* Interface = static_cast<const CInterface*>(_Context._Scope);
-                    if (Interface->GetParentScope()->GetKind() == uLang::CScope::EKind::Function)
+                    if (Interface->GetParentScope()->GetKind() == CScope::EKind::Function)
                     {
                         AppendGlitch(
                             *DataDefAst,
-                            uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                            EDiagnostic::ErrSemantic_Unimplemented,
                             "Mutable members in parametric interfaces are not yet implemented.");
                     }
                 }
@@ -18526,21 +18526,21 @@ private:
 
         if (DataDefinition->IsLive())
         {
-            if (_Context._Scope->GetLogicalScope().GetKind() == uLang::CScope::EKind::Module)
+            if (_Context._Scope->GetLogicalScope().GetKind() == CScope::EKind::Module)
             {
                 AppendGlitch(
                     *DataDefAst,
-                    uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                    EDiagnostic::ErrSemantic_Unimplemented,
                     "Module-scoped `live` is not yet implemented.");
             }
         }
 
-        DeferredRequireOverrideDoesntChangeAccessLevel(DataDefAst.As<uLang::CExpressionBase>(), *DataDefinition);
+        DeferredRequireOverrideDoesntChangeAccessLevel(DataDefAst.As<CExpressionBase>(), *DataDefinition);
 
         // Analyze the explicit qualifier
         EnqueueDeferredTask(Deferred_Type, [this, DataDefinition, DataDefAst, ElementAnalysis, ExprCtx]()
         {
-            TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, &DataDefinition->_EnclosingScope);
+            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &DataDefinition->_EnclosingScope);
 
             AnalyzeDefinitionQualifier(
                 ElementAnalysis.IdentifierAst->Qualifier(),
@@ -18557,14 +18557,14 @@ private:
         {
             auto AnalyzeType = [this, DataDefAst, DefinitionAst = SharedThis(DefinitionAst), ExprCtx]
             {
-                TGuardValue<uLang::CScope*> ScopeGuard(_Context._Scope, &DataDefAst->_DataMember->_EnclosingScope);
+                TGuardValue<CScope*> ScopeGuard(_Context._Scope, &DataDefAst->_DataMember->_EnclosingScope);
 				_Context._DataMembers.Push(DataDefAst->_DataMember.Get());
 				TGuard DataMembersGuard([this] { _Context._DataMembers.Pop(); });
-                if (TSPtr<uLang::CExpressionBase> NewTypeAst = AnalyzeExpressionAst(DataDefAst->ValueDomain().AsRef(), ExprCtx.WithResultIsUsedAsType()))
+                if (TSPtr<CExpressionBase> NewTypeAst = AnalyzeExpressionAst(DataDefAst->ValueDomain().AsRef(), ExprCtx.WithResultIsUsedAsType()))
                 {
                     DataDefAst->SetValueDomain(MoveIfPossible(NewTypeAst.AsRef()));
                 }
-                const TSPtr<uLang::CExpressionBase>& TypeAst = DataDefAst->ValueDomain();
+                const TSPtr<CExpressionBase>& TypeAst = DataDefAst->ValueDomain();
                 STypeTypes DataTypes = GetFunctionTypes(*TypeAst);
                 const CTypeBase* NegativeDataType = DataTypes._NegativeType;
                 const CTypeBase* PositiveDataType = DataTypes._PositiveType;
@@ -18584,7 +18584,7 @@ private:
                 if (DataDefAst->_DataMember->IsLiveValueDomain() && !DataDefAst->_DataMember->IsVar() && !DataDefAst->_DataMember->IsLiveValue())
                 {
                     AppendGlitch(*DataDefAst,
-                        uLang::EDiagnostic::ErrSemantic_Unsupported,
+                        EDiagnostic::ErrSemantic_Unsupported,
                         "Functions with `reads` effect may only be used in type position on mutable data.");
                 }
 
@@ -18596,13 +18596,13 @@ private:
                             if (DataDefAst->_DataMember->IsNativeRepresentation())
                             {
                                 AppendGlitch(*DataDefAst,
-                                    uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                                    EDiagnostic::ErrSemantic_Unimplemented,
                                     "Functions in type position on natively-represented mutable data is not yet implemented.");
                             }
                             if (DataDefAst->_DataMember->_OptionalAccessors)
                             {
                                 AppendGlitch(*DataDefAst,
-                                    uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                                    EDiagnostic::ErrSemantic_Unimplemented,
                                     "Functions in type position on mutable data with custom accessors is not yet implemented.");
                             }
                         });
@@ -18615,7 +18615,7 @@ private:
                     DataDefAst->_DataMember->SetType(&PositivePointerType);
                     DataDefAst->SetResultType(PositiveDataType);
                     DataDefAst->Element()->SetResultType(&PositiveReferenceType);
-                    auto VarOrLive = Cases<uLang::EAstNodeType::Definition_Var, uLang::EAstNodeType::Definition_Live>;
+                    auto VarOrLive = Cases<EAstNodeType::Definition_Var, EAstNodeType::Definition_Live>;
                     if (DataDefAst->Element()->GetNodeType() == VarOrLive)
                     {
                         DataDefAst->Element().As<CExprUnaryOp>()->Operand()->SetResultType(&PositivePointerType);
@@ -18643,7 +18643,7 @@ private:
         }
         else if (ElementAnalysis.VarAst || ElementAnalysis.bIsLive)
         {
-            AppendGlitch(*DataDefAst, uLang::EDiagnostic::ErrSemantic_MutableMissingType);
+            AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_MutableMissingType);
             DataDefAst->_DataMember->_NegativeType = &_Program->GetOrCreatePointerType(
                 &_Program->_falseType,
                 &_Program->_anyType);
@@ -18657,8 +18657,8 @@ private:
             if (!_Context._Scope->IsControlScope())
             {
                 AppendGlitch(*DataDefAst,
-                    uLang::EDiagnostic::ErrSemantic_ExpectedType,
-                    CUTF8String("Data definition %s at %s scope must specify a value domain.", VarName.AsCString(), uLang::CScope::KindToCString(_Context._Scope->GetKind())));
+                    EDiagnostic::ErrSemantic_ExpectedType,
+                    CUTF8String("Data definition %s at %s scope must specify a value domain.", VarName.AsCString(), CScope::KindToCString(_Context._Scope->GetKind())));
                 const CTypeBase* DataType = _Program->GetDefaultUnknownType();
                 DataDefAst->_DataMember->_NegativeType = DataType;
                 DataDefAst->_DataMember->SetType(DataType);
@@ -18677,7 +18677,7 @@ private:
             SContext SavedContext = _Context;
             auto AnalyzeValueExpression = [this, DataDefAst, ExprCtx]
             {
-                TGuardValue<uLang::CScope*> ScopeGuard(_Context._Scope, &DataDefAst->_DataMember->_EnclosingScope);
+                TGuardValue<CScope*> ScopeGuard(_Context._Scope, &DataDefAst->_DataMember->_EnclosingScope);
                 _Context._DataMembers.Push(DataDefAst->_DataMember.Get());
                 TGuard DataMembersGuard([this] { _Context._DataMembers.Pop(); });
 
@@ -18703,7 +18703,7 @@ private:
                     // Analyze the value expression.
                     RightCtx = RightCtx.WithResultIsUsed(NegativeValueType);
 
-                    if (const uLang::CClass* DataMemberType = GetAsLeaderboardType(*DataDefAst))
+                    if (const CClass* DataMemberType = GetAsLeaderboardType(*DataDefAst))
                     {
                         AssertConstrain(DataMemberType, _Program->GetLeaderboardClassDefinition());
                         RightExprArgs.bIsValidLeaderboard = ValidateLeaderboard(*DataDefAst, *DataMemberType);
@@ -18714,8 +18714,8 @@ private:
                         RightCtx = RightCtx.With(RightCtx.AllowedEffects & (EffectSets::Computes | EffectSets::Allocates | EffectSets::Reads));
                     }
 
-                    TOptional<TGuardValue<uLang::CScope*>> MaybeScopeGuard;
-                    if (uLang::AnyOf(_Context._DataMembers, EnclosingScopeIsNotControl))
+                    TOptional<TGuardValue<CScope*>> MaybeScopeGuard;
+                    if (AnyOf(_Context._DataMembers, EnclosingScopeIsNotControl))
                     {
                         if (VerseFN::UploadedAtFNVersion::EnforceConvergesInDefaultInitializers(_Context._Package->_UploadedAtFNVersion))
                         {
@@ -18731,22 +18731,22 @@ private:
                         LiveScope = _Context._Scope->CreateNestedCaptureControlScope().Get();
                         MaybeScopeGuard.Emplace(_Context._Scope, LiveScope);
                     }
-                    TGuardValue<const uLang::CExpressionBase*> BreakableGuard{_Context._Breakable, DataDefAst->_DataMember->IsLiveValue()?
+                    TGuardValue<const CExpressionBase*> BreakableGuard{_Context._Breakable, DataDefAst->_DataMember->IsLiveValue()?
                         DataDefAst.Get() :
                         _Context._Breakable};
-                    if (TSPtr<uLang::CExpressionBase> NewValueAst = AnalyzeExpressionAst(DataDefAst->Value().AsRef(), RightCtx, RightExprArgs))
+                    if (TSPtr<CExpressionBase> NewValueAst = AnalyzeExpressionAst(DataDefAst->Value().AsRef(), RightCtx, RightExprArgs))
                     {
                         DataDefAst->SetValue(Move(NewValueAst.AsRef()));
                     }
                     RequireEffects(*DataDefAst, DataDefAst->_DataMember->ValueDomainEffects(), RightCtx.AllowedEffects, "default value");
                 }
 
-                if (_Context._Scope->GetPackage()->_Role == uLang::EPackageRole::External)
+                if (_Context._Scope->GetPackage()->_Role == EPackageRole::External)
                 {
                     // If this package is external the value of the definition must be a single external{} macro
-                    if (DataDefAst->Value()->GetNodeType() != uLang::EAstNodeType::External)
+                    if (DataDefAst->Value()->GetNodeType() != EAstNodeType::External)
                     {
-                        AppendGlitch(*DataDefAst, uLang::EDiagnostic::ErrSemantic_ExpectedExternal);
+                        AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_ExpectedExternal);
                     }
                 }
                 else
@@ -18762,11 +18762,11 @@ private:
                         DataDefAst->SetResultType(RhsType);
                         DataDefAst->Element()->SetResultType(RhsType);
                     }
-                    else if (TSPtr<uLang::CExpressionBase> NewValue = ApplyTypeToExpression(
+                    else if (TSPtr<CExpressionBase> NewValue = ApplyTypeToExpression(
                         *NegativeValueType,
                         PositiveValueType,
                         DataDefAst->Value().AsRef(),
-                        uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                        EDiagnostic::ErrSemantic_IncompatibleArgument,
                         "This variable expects to be initialized with", "this initializer"))
                     {
                         DataDefAst->SetValue(Move(NewValue.AsRef()));
@@ -18794,7 +18794,7 @@ private:
               && !_Context._Scope->IsInsideTypeScope()) // Initiation not needed inside type scope
         {
             AppendGlitch(*DataDefAst,
-                uLang::EDiagnostic::ErrSemantic_MissingValueInitializer,
+                EDiagnostic::ErrSemantic_MissingValueInitializer,
                 "Data definitions at this scope must be initialized with a value.");
         }
         else
@@ -18806,7 +18806,7 @@ private:
                     if (VerseFN::UploadedAtFNVersion::EnableFinalSpecifierFixes(_Context._Package->_UploadedAtFNVersion))
                     {
                         AppendGlitch(*DataDefAst,
-                            uLang::EDiagnostic::ErrSemantic_MissingFinalFieldInitializer,
+                            EDiagnostic::ErrSemantic_MissingFinalFieldInitializer,
                             CUTF8String("Final data member '%s' is not initialized. Since it cannot be overridden, it must be initialized here.",
                                 DataDefinition->AsNameCString()));
                     }
@@ -18819,7 +18819,7 @@ private:
         CExprVar* Var = ElementAnalysis.VarAst;
         EnqueueDeferredTask(Deferred_Attributes, [this, DataDefAst, IdentifierAst = SharedThis(*ElementAnalysis.IdentifierAst), DefinitionAst = SharedThis(DefinitionAst), Var, DataDefinition, ExprCtx, VarName]
         {
-            TGuardValue<uLang::CScope*> ScopeGuard(_Context._Scope, &DataDefAst->_DataMember->_EnclosingScope);
+            TGuardValue<CScope*> ScopeGuard(_Context._Scope, &DataDefAst->_DataMember->_EnclosingScope);
             TArray<SAttribute> NameAttributes = Move(IdentifierAst->_Attributes);
             TArray<SAttribute> DefAttributes = Move(DefinitionAst->_Attributes);
             DataDefAst->_DataMember->GetAttributes()._Attributes = AnalyzeNameAndDefAttributes(NameAttributes, DefAttributes, CAttributable::EAttributableScope::Data);
@@ -18848,26 +18848,26 @@ private:
                     CAttributable::EAttributableScope AttributableScope;
                     switch (DataDefAst->_DataMember->_EnclosingScope.GetKind())
                     {
-                    case uLang::CScope::EKind::Module:
-                    case uLang::CScope::EKind::ModulePart:
-                    case uLang::CScope::EKind::Snippet:
+                    case CScope::EKind::Module:
+                    case CScope::EKind::ModulePart:
+                    case CScope::EKind::Snippet:
                         AttributableScope = CAttributable::EAttributableScope::Module;
                         break;
-                    case uLang::CScope::EKind::Class:
+                    case CScope::EKind::Class:
                         AttributableScope = CAttributable::EAttributableScope::Class;
                         break;
-                    case uLang::CScope::EKind::Interface:
+                    case CScope::EKind::Interface:
                         AttributableScope = CAttributable::EAttributableScope::Interface;
                         break;
-                    case uLang::CScope::EKind::Program:
-                    case uLang::CScope::EKind::CompatConstraintRoot:
-                    case uLang::CScope::EKind::Function:
-                    case uLang::CScope::EKind::ControlScope:
-                    case uLang::CScope::EKind::Type:
-                    case uLang::CScope::EKind::Enumeration:
+                    case CScope::EKind::Program:
+                    case CScope::EKind::CompatConstraintRoot:
+                    case CScope::EKind::Function:
+                    case CScope::EKind::ControlScope:
+                    case CScope::EKind::Type:
+                    case CScope::EKind::Enumeration:
                         AppendGlitch(
                             *DataDefAst,
-                            uLang::EDiagnostic::ErrSemantic_VarAttributeMustBeInClassOrModule);
+                            EDiagnostic::ErrSemantic_VarAttributeMustBeInClassOrModule);
                         AttributableScope = CAttributable::EAttributableScope::Module;
                         break;
                     default:
@@ -18894,7 +18894,7 @@ private:
                 if (DataDefAst->_DataMember->HasAttributeClass(_Program->_overrideClass, *_Program))
                 {
                     AppendGlitch(*DataDefAst,
-                                 uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                                 EDiagnostic::ErrSemantic_Unimplemented,
                                  "<override> cannot be used with <predicts> yet.");
                     return;
                 }
@@ -18907,7 +18907,7 @@ private:
                     if (!DataType->CanBePredictsVarDataType())
                     {
                         AppendGlitch(*DataDefAst,
-                                     uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                                     EDiagnostic::ErrSemantic_Unimplemented,
                                      CUTF8String("<predicts> data members of type `%s` are not supported yet.",
                                                  DataType->AsCode().AsCString()));
                         return;
@@ -18917,26 +18917,26 @@ private:
                 if (DataDefAst->_DataMember->_OptionalAccessors)
                 {
                     AppendGlitch(*DataDefAst,
-                                 uLang::EDiagnostic::ErrSemantic_AttributeNotAllowed,
+                                 EDiagnostic::ErrSemantic_AttributeNotAllowed,
                                  CUTF8String("<predicts> cannot be used with <getter(...)><setter(...)>."));
                     return;
                 }
 
-                if (uLang::CScope::EKind::Class != DataDefAst->_DataMember->_EnclosingScope.GetKind())
+                if (CScope::EKind::Class != DataDefAst->_DataMember->_EnclosingScope.GetKind())
                 {
                     AppendGlitch(*DataDefAst,
-                                 uLang::EDiagnostic::ErrSemantic_AttributeNotAllowed,
+                                 EDiagnostic::ErrSemantic_AttributeNotAllowed,
                                  CUTF8String("The <predicts> attribute cannot be used with this data field; it can only be used "
                                              "with data fields that are class members."));
                     return;
                 }
                 else
                 {
-                    auto* Class = &static_cast<const uLang::CClass&>(DataDefAst->_DataMember->_EnclosingScope);
+                    auto* Class = &static_cast<const CClass&>(DataDefAst->_DataMember->_EnclosingScope);
                     if (Class->IsStruct())
                     {
                         AppendGlitch(*DataDefAst,
-                                     uLang::EDiagnostic::ErrSemantic_AttributeNotAllowed,
+                                     EDiagnostic::ErrSemantic_AttributeNotAllowed,
                                      CUTF8String("Structs cannot have <predicts> data members."));
                         return;
                     }
@@ -18945,12 +18945,12 @@ private:
 
 
             // Fetch @editable class, if it's available
-            const uLang::CClass* EditableAttrClass = _Program->_editable.Get();
+            const CClass* EditableAttrClass = _Program->_editable.Get();
 
             // This class is not available in all packages as it is <epic_internal>, so make sure not to block the normal @editable checks on it
-            const uLang::CClass* EditableNonConcreteAttrClass = _Program->_editable_non_concrete.Get();
+            const CClass* EditableNonConcreteAttrClass = _Program->_editable_non_concrete.Get();
 
-            const uLang::CClass* ReplicatedAttrClass = _Program->_replicated.Get();
+            const CClass* ReplicatedAttrClass = _Program->_replicated.Get();
 
             // If we are processing editable and the data member has the editable attribute, check that it's an approved type
             // Must defer until after all attributes have been processed
@@ -18960,7 +18960,7 @@ private:
                 const bool bHasEditableNonConcreteAttrClass = EditableNonConcreteAttrClass && DataDefAst->_DataMember->HasAttributeClass(EditableNonConcreteAttrClass, *_Program);
                 if (bHasEditableAttrClass && bHasEditableNonConcreteAttrClass)
                 {
-                    AppendGlitch(*DataDefAst, uLang::EDiagnostic::ErrSemantic_AttributeNotAllowed, CUTF8String("@editable and @editable_non_concrete are mutually exclusive and not both allowed on the same data definition."));
+                    AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_AttributeNotAllowed, CUTF8String("@editable and @editable_non_concrete are mutually exclusive and not both allowed on the same data definition."));
                 }
 
                 if (bHasEditableAttrClass || bHasEditableNonConcreteAttrClass)
@@ -18970,7 +18970,7 @@ private:
                             SemanticTypeUtils::EIsEditable IsEditable = SemanticTypeUtils::IsEditableType(DataDefAst->_DataMember->GetType(), _Context._Package);
                             if (IsEditable != SemanticTypeUtils::EIsEditable::Yes)
                             {
-                                AppendGlitch(*DataDefAst, uLang::EDiagnostic::ErrSemantic_AttributeNotAllowed, SemanticTypeUtils::IsEditableToCMessage(IsEditable));
+                                AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_AttributeNotAllowed, SemanticTypeUtils::IsEditableToCMessage(IsEditable));
                             }
                         });
 
@@ -18994,16 +18994,16 @@ private:
                         {
                             if (EditableAttrClass)
                             {
-                                const uLang::CDataDefinition* OverriddenMember = DataDefAst->_DataMember->GetOverriddenDefinition();
+                                const CDataDefinition* OverriddenMember = DataDefAst->_DataMember->GetOverriddenDefinition();
                                 while (OverriddenMember != nullptr)
                                 {
                                     if ((OverriddenMember->GetPrototypeDefinition()->HasAttributeClass(EditableAttrClass, *_Program)
                                         || (EditableNonConcreteAttrClass && OverriddenMember->GetPrototypeDefinition()->HasAttributeClass(EditableNonConcreteAttrClass, *_Program)))
-                                        && !uLang::SemanticTypeUtils::Matches(OverriddenMember->GetType(), DataDefAst->_DataMember->GetType(), _Context._Package->_UploadedAtFNVersion))
+                                        && !SemanticTypeUtils::Matches(OverriddenMember->GetType(), DataDefAst->_DataMember->GetType(), _Context._Package->_UploadedAtFNVersion))
                                     {
                                         AppendGlitch(
                                             *DataDefAst,
-                                            uLang::EDiagnostic::ErrSemantic_AttributeNotAllowed,
+                                            EDiagnostic::ErrSemantic_AttributeNotAllowed,
                                             CUTF8String("Overriding an @editable member with a different type is not supported (editable-type: %s, overriding-type: %s).",
                                                 OverriddenMember->GetType()->AsCode(ETypeSyntaxPrecedence::Definition).AsCString(),
                                                 DataDefAst->_DataMember->GetType()->AsCode(ETypeSyntaxPrecedence::Definition).AsCString()));
@@ -19022,15 +19022,15 @@ private:
 
                 if (bHasReplicatedAttrClass)
                 {
-                    if (_Context._Scope->GetKind() == uLang::CScope::EKind::Class)
+                    if (_Context._Scope->GetKind() == CScope::EKind::Class)
                     {
                         EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DataDefAst]
                             {
-                                const uLang::CClass* ScopeAsClass = &static_cast<const uLang::CClass&>(DataDefAst->_DataMember->_EnclosingScope);
+                                const CClass* ScopeAsClass = &static_cast<const CClass&>(DataDefAst->_DataMember->_EnclosingScope);
 
                                 if (!ScopeAsClass->IsNativeRepresentation())
                                 {
-                                    AppendGlitch(*DataDefAst, uLang::EDiagnostic::ErrSemantic_NativeMemberOfNonNativeClass);
+                                    AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_NativeMemberOfNonNativeClass);
                                 }
 
                                 ValidateTypeIsNative(DataDefAst->_DataMember->GetType(), EValidateTypeIsNativeContext::NativeMember, *DataDefAst);
@@ -19043,15 +19043,15 @@ private:
             // verify that the parent class also has the native attribute.
             if (DataDefAst->_DataMember->IsNative())
             {
-                if (_Context._Scope->GetKind() == uLang::CScope::EKind::Class)
+                if (_Context._Scope->GetKind() == CScope::EKind::Class)
                 {
                     EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DataDefAst]()
                         {
-                            const uLang::CClass* ScopeAsClass = &static_cast<const uLang::CClass&>(DataDefAst->_DataMember->_EnclosingScope);
+                            const CClass* ScopeAsClass = &static_cast<const CClass&>(DataDefAst->_DataMember->_EnclosingScope);
 
                             if (!ScopeAsClass->IsNative())
                             {
-                                AppendGlitch(*DataDefAst, uLang::EDiagnostic::ErrSemantic_NativeMemberOfNonNativeClass);
+                                AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_NativeMemberOfNonNativeClass);
                             }
 
                             ValidateTypeIsNative(DataDefAst->_DataMember->GetType(), EValidateTypeIsNativeContext::NativeMember, *DataDefAst);
@@ -19059,11 +19059,11 @@ private:
                 }
                 else if (_Context._Scope->IsModuleOrSnippet())
                 {
-                    AppendGlitch(*DataDefAst, uLang::EDiagnostic::ErrSemantic_Unimplemented, "Module data definitions cannot be marked as `<native>`.");
+                    AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_Unimplemented, "Module data definitions cannot be marked as `<native>`.");
                 }
                 else
                 {
-                    AppendGlitch(*DataDefAst, uLang::EDiagnostic::ErrSemantic_AttributeNotAllowed, "Data definitions at this scope cannot be marked as `<native>`.");
+                    AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_AttributeNotAllowed, "Data definitions at this scope cannot be marked as `<native>`.");
                 }
             }
 
@@ -19076,11 +19076,11 @@ private:
             if (!DataDefAst->Value())
             {
                 TOptional<SAccessibilityScope> ConstructorAccessibilityScope;
-                if (_Context._Scope->GetKind() == uLang::CScope::EKind::Class)
+                if (_Context._Scope->GetKind() == CScope::EKind::Class)
                 {
-                    ConstructorAccessibilityScope.Emplace(GetConstructorAccessibilityScope(*static_cast<const uLang::CClassDefinition*>(_Context._Scope)));
+                    ConstructorAccessibilityScope.Emplace(GetConstructorAccessibilityScope(*static_cast<const CClassDefinition*>(_Context._Scope)));
                 }
-                else if (_Context._Scope->GetKind() == uLang::CScope::EKind::Interface
+                else if (_Context._Scope->GetKind() == CScope::EKind::Interface
                          && VerseFN::UploadedAtFNVersion::EnforceInterfaceDataMustBeInitializedOrAccessible(_Context._Package->_UploadedAtFNVersion))
                 {
                     ConstructorAccessibilityScope.Emplace(GetConstructorAccessibilityScope(*static_cast<const CInterface*>(_Context._Scope)));
@@ -19101,7 +19101,7 @@ private:
                         // omits fields that don't have a default value from the digest definition of a class/interface that the user can construct.
                         AppendGlitch(
                             *DataDefAst,
-                            uLang::EDiagnostic::ErrSemantic_Inaccessible,
+                            EDiagnostic::ErrSemantic_Inaccessible,
                             CUTF8String("Data member '%s', as accessible %s, which is less accessible than the constructor, which is accessible %s. Scopes that have access to the constructor but not the data member will be unable to create an instance of the class.",
                                 DataDefinition.AsNameCString(),
                                 DataMemberAccessibilityScope.Describe().AsCString(),
@@ -19117,33 +19117,33 @@ private:
                 if (DataDefinition.IsVar() && DataDefinition.SelfVarAccessLevel().IsSet())
                 {
                     AppendGlitch(*DataDefAst,
-                        uLang::EDiagnostic::ErrSemantic_OverrideCantChangeAccessLevel,
+                        EDiagnostic::ErrSemantic_OverrideCantChangeAccessLevel,
                         CUTF8String("Overridden var %s cannot specify an access level. Access levels are inherited from the parent definition.", DataDefinition.AsNameCString()));
                 }
             }
 
             // If data definition is a nominal type, that type must be native if the containing scope requires all members to be native.
-            if (_Context._Scope->GetKind() == uLang::CScope::EKind::Class && static_cast<const uLang::CClass&>(*_Context._Scope).IsNative())
+            if (_Context._Scope->GetKind() == CScope::EKind::Class && static_cast<const CClass&>(*_Context._Scope).IsNative())
             {
                 const CTypeBase* DataMemberType = DataDefinition.GetType();
                 ULANG_ASSERTF(DataMemberType, "`DataMemberType` is `nullptr`");
                 ValidateTypeIsNative(DataMemberType, EValidateTypeIsNativeContext::Member, *DataDefAst);
             }
 
-            TSet<const uLang::CDefinition*> VisitedDependencies;
+            TSet<const CDefinition*> VisitedDependencies;
             DetectInaccessibleTypeDependencies(
                 *DataDefAst->_DataMember,
                 DataDefAst->_DataMember->GetType(),
                 DataDefAst->GetMappedVstNode(),
                 VisitedDependencies);
-            const uLang::CAstPackage* Package = DataDefAst->_DataMember->_EnclosingScope.GetPackage();
-            if (const uLang::CExpressionBase* ValueDomain = DataDefAst->ValueDomain();
+            const CAstPackage* Package = DataDefAst->_DataMember->_EnclosingScope.GetPackage();
+            if (const CExpressionBase* ValueDomain = DataDefAst->ValueDomain();
                 ValueDomain && ValueDomain->GetResultType(*_Program)->GetNormalType().IsA<CFunctionType>())
             {
                 VisitAllDefinitions(
                     *ValueDomain,
                     Package,
-                    [&](const uLang::CDefinition& Definition) {
+                    [&](const CDefinition& Definition) {
                         uint32_t Num = VisitedDependencies.Num();
                         VisitedDependencies.Insert(&Definition);
                         if (Num == VisitedDependencies.Num())
@@ -19162,7 +19162,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    bool RequireTypeIsNotRecursive(const CTypeBase* Type, const uLang::CAstNode* AstNode)
+    bool RequireTypeIsNotRecursive(const CTypeBase* Type, const CAstNode* AstNode)
     {
         TArray<const CTypeBase*> PathStack;
         TArray<const CTypeBase*> NonRecursiveTypes;
@@ -19172,11 +19172,11 @@ private:
         TArray<const CTypeBase*>& PathStack,
         TArray<const CTypeBase*>& NonRecursiveTypes,
         const CTypeBase* Type,
-        const uLang::CAstNode* AstNode)
+        const CAstNode* AstNode)
     {
         if (PathStack.Contains(Type))
         {
-            AppendGlitch(*AstNode, uLang::EDiagnostic::ErrSemantic_Unimplemented, "Recursive types are not yet implemented.");
+            AppendGlitch(*AstNode, EDiagnostic::ErrSemantic_Unimplemented, "Recursive types are not yet implemented.");
             return false;
         }
         if (NonRecursiveTypes.Contains(Type))
@@ -19353,7 +19353,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeTypeDefinition(CExprDefinition& DefinitionAst, const SDefinitionElementAnalysis& ElementAnalysis, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeTypeDefinition(CExprDefinition& DefinitionAst, const SDefinitionElementAnalysis& ElementAnalysis, const SExprCtx& ExprCtx)
     {
         // Require that the definition is of the form 'id := ...' or 'id(...) := ...'
         CExprIdentifierUnresolved& Identifier = *ElementAnalysis.IdentifierAst;
@@ -19361,7 +19361,7 @@ private:
             || Identifier.Context()
             || DefinitionAst.ValueDomain())
         {
-            AppendGlitch(*DefinitionAst.Element(), uLang::EDiagnostic::ErrSemantic_LhsNotDefineable);
+            AppendGlitch(*DefinitionAst.Element(), EDiagnostic::ErrSemantic_LhsNotDefineable);
             return TSRef<CExprError>::New();
         }
 
@@ -19371,11 +19371,11 @@ private:
         // For now, only allow type definitions at module scope.
         if (!_Context._Scope->IsModuleOrSnippet())
         {
-            AppendGlitch(DefinitionAst, uLang::EDiagnostic::ErrSemantic_Unimplemented, "Type definitions are not yet implemented outside of a module scope.");
+            AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_Unimplemented, "Type definitions are not yet implemented outside of a module scope.");
             return ReplaceMapping(DefinitionAst, TSRef<CExprError>::New());
         }
 
-        if (DefinitionAst.Value()->GetNodeType() == uLang::EAstNodeType::MacroCall)
+        if (DefinitionAst.Value()->GetNodeType() == EAstNodeType::MacroCall)
         {
             const TSRef<CExprMacroCall>& MacroCallAst = DefinitionAst.Value().As<CExprMacroCall>().AsRef();
             CExprIdentifierUnresolved& MacroNameId = static_cast<CExprIdentifierUnresolved&>(*MacroCallAst->Name());
@@ -19403,7 +19403,7 @@ private:
             SMacroCallDefinitionContext MacroCallDefinitionContext(Identifier._Symbol, Identifier.Qualifier(), Move(Identifier._Attributes), Move(DefinitionAst._Attributes));
             SExprArgs ExprArgs;
             ExprArgs.MacroCallDefinitionContext = &MacroCallDefinitionContext;
-            if (TSPtr<uLang::CExpressionBase> NewValue = AnalyzeMacroCall(MacroCallAst, ExprCtx.WithResultIsUsedAsType(), ExprArgs))
+            if (TSPtr<CExpressionBase> NewValue = AnalyzeMacroCall(MacroCallAst, ExprCtx.WithResultIsUsedAsType(), ExprArgs))
             {
                 DefinitionAst.SetValue(Move(NewValue.AsRef()));
             }
@@ -19418,7 +19418,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeTypeAlias(CExprDefinition& DefinitionAst, const SDefinitionElementAnalysis& ElementAnalysis, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeTypeAlias(CExprDefinition& DefinitionAst, const SDefinitionElementAnalysis& ElementAnalysis, const SExprCtx& ExprCtx)
     {
         CExprIdentifierUnresolved& Identifier = *ElementAnalysis.IdentifierAst;
 
@@ -19428,7 +19428,7 @@ private:
         // Process the type alias's qualifier.
         ProcessQualifier(_Context._Scope, TypeAlias.Get(), Identifier.Qualifier(), &DefinitionAst, ExprCtx);
 
-        TGuardValue<TArray<const uLang::CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
+        TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
         _Context._EnclosingDefinitions.Add(TypeAlias.Get());
 
         TArray<SAttribute> AccessNameAttributes;
@@ -19461,7 +19461,7 @@ private:
 
         EnqueueDeferredTask(Deferred_ValidateAttributes, [this, TypeAlias, DefinitionVst]()
         {
-            TGuardValue<uLang::CScope*> CurrentScopeGuard(_Context._Scope, &TypeAlias->_EnclosingScope);
+            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &TypeAlias->_EnclosingScope);
 
             // Check accessibility of the type
             DetectInaccessibleTypeDependencies(*TypeAlias, TypeAlias->GetTypeType(), DefinitionVst);
@@ -19473,8 +19473,8 @@ private:
         // Analyze the RHS subexpression in a Deferred_Type task.
         EnqueueDeferredTask(Deferred_Type, [this, TypeAliasDefinitionAst, &Identifier, TypeAlias, ExprCtx]()
         {
-            TGuardValue<uLang::CScope*> ScopeGuard(_Context._Scope, &TypeAlias->_EnclosingScope);
-            if (TSPtr<uLang::CExpressionBase> NewValue = AnalyzeExpressionAst(TypeAliasDefinitionAst->Value().AsRef(), ExprCtx.WithResultIsUsedAsType()))
+            TGuardValue<CScope*> ScopeGuard(_Context._Scope, &TypeAlias->_EnclosingScope);
+            if (TSPtr<CExpressionBase> NewValue = AnalyzeExpressionAst(TypeAliasDefinitionAst->Value().AsRef(), ExprCtx.WithResultIsUsedAsType()))
             {
                 TypeAliasDefinitionAst->SetValue(Move(NewValue.AsRef()));
             }
@@ -19494,15 +19494,15 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSPtr<uLang::CExpressionBase> AnalyzeImport(CExprDefinition& DefinitionAst, const SDefinitionElementAnalysis& ElementAnalysis, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeImport(CExprDefinition& DefinitionAst, const SDefinitionElementAnalysis& ElementAnalysis, const SExprCtx& ExprCtx)
     {
         // Require that the LHS is a simple identifier.
-        if (DefinitionAst.Element()->GetNodeType() != uLang::EAstNodeType::Identifier_Unresolved
+        if (DefinitionAst.Element()->GetNodeType() != EAstNodeType::Identifier_Unresolved
             || DefinitionAst.ValueDomain())
         {
-            if (DefinitionAst.Element()->GetNodeType() != uLang::EAstNodeType::Error_)
+            if (DefinitionAst.Element()->GetNodeType() != EAstNodeType::Error_)
             {
-                AppendGlitch(*DefinitionAst.Element(), uLang::EDiagnostic::ErrSemantic_LhsNotDefineable);
+                AppendGlitch(*DefinitionAst.Element(), EDiagnostic::ErrSemantic_LhsNotDefineable);
             }
             return ReplaceMapping(DefinitionAst, TSRef<CExprError>::New());
         }
@@ -19511,14 +19511,14 @@ private:
         // Don't allow identifiers in the form `context.id`
         if (LhsIdentifier->Context())
         {
-            AppendGlitch(*LhsIdentifier, uLang::EDiagnostic::ErrSemantic_LhsNotDefineable);
+            AppendGlitch(*LhsIdentifier, EDiagnostic::ErrSemantic_LhsNotDefineable);
             return ReplaceMapping(DefinitionAst, TSRef<CExprError>::New());
         }
 
         // For now, only allow imports at module scope.
         if (!_Context._Scope->IsModuleOrSnippet())
         {
-            AppendGlitch(DefinitionAst, uLang::EDiagnostic::ErrSemantic_Unimplemented, "`import` may currently only occur in module scope.");
+            AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_Unimplemented, "`import` may currently only occur in module scope.");
             return ReplaceMapping(DefinitionAst, TSRef<CExprError>::New());
         }
 
@@ -19527,29 +19527,29 @@ private:
 
         // Analyze RHS function call
         const CExprInvocation& Invocation = static_cast<const CExprInvocation&>(*DefinitionAst.Value());
-        ULANG_ASSERTF(Invocation.GetNodeType() == uLang::EAstNodeType::Invoke_Invocation, "Caller must ensure this!");
+        ULANG_ASSERTF(Invocation.GetNodeType() == EAstNodeType::Invoke_Invocation, "Caller must ensure this!");
 
         // Disallow failure semantics
         if (Invocation.CanFail(_Context._Package))
         {
-            AppendGlitch(DefinitionAst, uLang::EDiagnostic::ErrSemantic_IncompatibleFailure, "`import` must be invoked with parentheses rather than square brackets.");
+            AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_IncompatibleFailure, "`import` must be invoked with parentheses rather than square brackets.");
             return ReplaceMapping(DefinitionAst, TSRef<CExprError>::New());
         }
 
         // Make sure the argument is a path literal
-        if (Invocation.GetArgument()->GetNodeType() != uLang::EAstNodeType::Literal_Path)
+        if (Invocation.GetArgument()->GetNodeType() != EAstNodeType::Literal_Path)
         {
-            AppendGlitch(DefinitionAst, uLang::EDiagnostic::ErrSemantic_IncompatibleArgument, "`import` must take a single path as argument.");
+            AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_IncompatibleArgument, "`import` must take a single path as argument.");
             return ReplaceMapping(DefinitionAst, TSRef<CExprError>::New());
         }
 
         TSRef<CModuleAlias> ModuleAlias = _Context._Scope->CreateModuleAlias(LhsIdentifier->_Symbol);
 
-        TGuardValue<TArray<const uLang::CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
+        TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
         _Context._EnclosingDefinitions.Add(ModuleAlias.Get());
 
         // Defer analysis of the path to a deferred task
-        TSRef<uLang::CExpressionBase> Argument = Invocation.GetArgument();
+        TSRef<CExpressionBase> Argument = Invocation.GetArgument();
         CExprPath& Path = static_cast<CExprPath&>(*Argument);
         EnqueueDeferredTask(Deferred_Import, [this, LhsIdentifier, &Path, ExprCtx, ModuleAlias]()
             {
@@ -19598,9 +19598,9 @@ private:
 
     //-------------------------------------------------------------------------------------------------
 
-    const uLang::CExpressionBase* StripWhere(const uLang::CExpressionBase* Lhs)
+    const CExpressionBase* StripWhere(const CExpressionBase* Lhs)
     {
-        while (Lhs->GetNodeType() == uLang::EAstNodeType::Definition_Where)
+        while (Lhs->GetNodeType() == EAstNodeType::Definition_Where)
         {
             Lhs = static_cast<const CExprWhere*>(Lhs)->Lhs().Get();
         }
@@ -19632,22 +19632,22 @@ private:
 
         if (DefinitionAst.Element())
         {
-            uLang::CExpressionBase* ResidualElement = DefinitionAst.Element().Get();
+            CExpressionBase* ResidualElement = DefinitionAst.Element().Get();
 
-            if (ResidualElement->GetNodeType() == uLang::EAstNodeType::Definition_Var)
+            if (ResidualElement->GetNodeType() == EAstNodeType::Definition_Var)
             {
                 Var = static_cast<CExprVar*>(ResidualElement);
                 bIsLive = Var->_bIsLive;
                 ResidualElement = Var->Operand().Get();
             }
-            else if (ResidualElement->GetNodeType() == uLang::EAstNodeType::Definition_Live)
+            else if (ResidualElement->GetNodeType() == EAstNodeType::Definition_Live)
             {
                 CExprLive* Live = static_cast<CExprLive*>(ResidualElement);
                 bIsLive = true;
                 ResidualElement = Live->Operand().Get();
             }
 
-            if (ResidualElement->GetNodeType() == uLang::EAstNodeType::Invoke_Invocation)
+            if (ResidualElement->GetNodeType() == EAstNodeType::Invoke_Invocation)
             {
                 Invocation = static_cast<CExprInvocation*>(ResidualElement);
                 ULANG_ASSERTF(Invocation->_CallsiteBracketStyle != CExprInvocation::EBracketingStyle::Undefined, "Invocation bracketing style must be defined here");
@@ -19655,7 +19655,7 @@ private:
                 ResidualElement = Invocation->GetCallee().Get();
             }
 
-            if (ResidualElement->GetNodeType() != uLang::EAstNodeType::Identifier_Unresolved)
+            if (ResidualElement->GetNodeType() != EAstNodeType::Identifier_Unresolved)
             {
                 Result = EDefinitionElementAnalysisResult::Failure;
             }
@@ -19668,8 +19668,8 @@ private:
                 {
                     if (Invocation)
                     {
-                        const uLang::CExpressionBase* ContextCore = StripWhere(ResidualIdentifier->Context().Get());
-                        if (ContextCore->GetNodeType() == uLang::EAstNodeType::Definition)
+                        const CExpressionBase* ContextCore = StripWhere(ResidualIdentifier->Context().Get());
+                        if (ContextCore->GetNodeType() == EAstNodeType::Definition)
                         {
                             CUTF8String NewName(_Program->_IntrinsicSymbols.MakeExtensionFieldOpName(ResidualIdentifier->_Symbol));
                             const CSymbol OperatorName = VerifyAddSymbol(*ResidualIdentifier, NewName);
@@ -19680,8 +19680,8 @@ private:
                             // to
                             // operator'.Name'(lhs, (...rhs)) : T = E 
 
-                            TSPtr<uLang::CExpressionBase> Context = ResidualIdentifier->TakeContext();
-                            TSRef<uLang::CExpressionBase> Argument = Invocation->TakeArgument();
+                            TSPtr<CExpressionBase> Context = ResidualIdentifier->TakeContext();
+                            TSRef<CExpressionBase> Argument = Invocation->TakeArgument();
 
                             ULANG_ASSERTF(DefinitionAst.GetMappedVstNode(), "Cannot process extension method due to missing VstNode (will fail later).");
 
@@ -19691,11 +19691,11 @@ private:
                             NewArgument->AppendSubExpr(Move(Argument)); // this may be an empty CExprMakeTuple... we append this still to accommodate named args - JIRA #SOL-6937
                             Invocation->SetArgument(Move(NewArgument));
                         }
-                        else if (ContextCore->GetNodeType() == uLang::EAstNodeType::Invoke_MakeTuple)
+                        else if (ContextCore->GetNodeType() == EAstNodeType::Invoke_MakeTuple)
                         {
                             CExprMakeTuple* TupleContext = static_cast<CExprMakeTuple*>(ResidualIdentifier->Context().Get());
                             AppendGlitch(DefinitionAst,
-                                uLang::EDiagnostic::ErrSyntax_Unimplemented,
+                                EDiagnostic::ErrSyntax_Unimplemented,
                                 TupleContext->IsEmpty() 
                                 ? "For now write context as (:tuple()) instead of ()."
                                 : "For now write context with explicit tuple type (Arg:tuple(Type1, Type2, ..)) instead of (Arg1:Type1, Arg2:Type2, ..)."
@@ -19713,7 +19713,7 @@ private:
 
         if (Result == EDefinitionElementAnalysisResult::Definition && bSawSquareBrackets)
         {
-            AppendGlitch(DefinitionAst, uLang::EDiagnostic::ErrSemantic_SquareBracketFuncDefsDisallowed);
+            AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_SquareBracketFuncDefsDisallowed);
         }
 
         if (Invocation && Invocation->HasAttributes())
@@ -19744,14 +19744,14 @@ private:
             return false;
         }
 
-        for (uLang::CScope* Scope = &Def._EnclosingScope; Scope; Scope = Scope->GetParentScope())
+        for (CScope* Scope = &Def._EnclosingScope; Scope; Scope = Scope->GetParentScope())
         {
-            const uLang::CScope::EKind Kind = Scope->GetKind();
-            if (Kind == uLang::CScope::EKind::ControlScope)
+            const CScope::EKind Kind = Scope->GetKind();
+            if (Kind == CScope::EKind::ControlScope)
             {
                 continue;
             }
-            else if (Kind == uLang::CScope::EKind::Function)
+            else if (Kind == CScope::EKind::Function)
             {
                 return true;
             }
@@ -19775,7 +19775,7 @@ private:
             return false;
         }
 
-        const uLang::CExpressionBase* Operand = RemoveSubscripts(SetExpr->Operand(), *_Program);
+        const CExpressionBase* Operand = RemoveSubscripts(SetExpr->Operand(), *_Program);
 
         auto PtrToRef = AsNullable<CExprPointerToReference>(Operand);
         if (!PtrToRef)
@@ -19822,7 +19822,7 @@ private:
         TSPtr<CExprIdentifierData> IdentifierData;
     };
 
-    TOptional<SCustomAccessorClassVarLhs> CustomAccessorClassVarFromSetLhs(TSPtr<uLang::CExpressionBase> Lhs)
+    TOptional<SCustomAccessorClassVarLhs> CustomAccessorClassVarFromSetLhs(TSPtr<CExpressionBase> Lhs)
     {
         auto SetExpr = AsNullable<CExprSet>(Lhs);
         if (!SetExpr)
@@ -19851,7 +19851,7 @@ private:
     }
 
     // Convert an expression written in a referenceable context to one that can be used elsewhere.
-    TSRef<uLang::CExpressionBase> ToValue(const TSRef<uLang::CExpressionBase>& ReferenceValue)
+    TSRef<CExpressionBase> ToValue(const TSRef<CExpressionBase>& ReferenceValue)
     {
         const CNormalType& Type = ReferenceValue->GetResultType(*_Program)->GetNormalType();
         if (const CReferenceType* ReferenceType = Type.AsNullable<CReferenceType>())
@@ -19866,7 +19866,7 @@ private:
         }
     }
 
-    TSRef<CExprIdentifierData> MakeFreshLocal(CExprCodeBlock& Block, TSRef<uLang::CExpressionBase> Value)
+    TSRef<CExprIdentifierData> MakeFreshLocal(CExprCodeBlock& Block, TSRef<CExpressionBase> Value)
     {
         CSymbol VarName = GenerateUniqueName("fresh", *Block._AssociatedScope);
         TSRef<CExprIdentifierUnresolved> Element = TSRef<CExprIdentifierUnresolved>::New(VarName);
@@ -19889,7 +19889,7 @@ private:
         return TSRef<CExprIdentifierData>::New(*_Program, *Definition);
     }
 
-    TSRef<CExprPointerToReference> MakeFreshLocalVar(CExprCodeBlock& Block, const CTypeBase* NegativeDataType, const CTypeBase* PositiveDataType, TSRef<uLang::CExpressionBase> Value)
+    TSRef<CExprPointerToReference> MakeFreshLocalVar(CExprCodeBlock& Block, const CTypeBase* NegativeDataType, const CTypeBase* PositiveDataType, TSRef<CExpressionBase> Value)
     {
         CSymbol VarName = GenerateUniqueName("fresh", *Block._AssociatedScope);
         TSRef<CExprVar> Element = TSRef<CExprVar>::New(false, TSRef<CExprIdentifierUnresolved>::New(VarName));
@@ -19933,13 +19933,13 @@ private:
     }
 
     template <typename TValue, typename TAnalyze, typename... TArgs>
-    TSPtr<uLang::CExpressionBase> AnalyzeInPlace(TSPtr<TValue> Expr, TAnalyze Analyze, TArgs&&... Args)
+    TSPtr<CExpressionBase> AnalyzeInPlace(TSPtr<TValue> Expr, TAnalyze Analyze, TArgs&&... Args)
     {
         return AnalyzeInPlace(Expr.AsRef(), Analyze, std::forward<TArgs>(Args)...);
     }
 
     template <typename TValue, typename TAnalyze, typename... TArgs>
-    TSRef<uLang::CExpressionBase> AnalyzeInPlace(TSRef<TValue> Expr, TAnalyze Analyze, TArgs&&... Args)
+    TSRef<CExpressionBase> AnalyzeInPlace(TSRef<TValue> Expr, TAnalyze Analyze, TArgs&&... Args)
     {
         if constexpr (std::is_invocable_v<TAnalyze, CSemanticAnalyzerImpl*, TSRef<TValue>, TArgs...>)
         {
@@ -19974,13 +19974,13 @@ private:
             return {};
         }
 
-        const uLang::CScope& Scope = IdentifierData->_DataDefinition._EnclosingScope;
-        if (Scope.GetKind() != uLang::CScope::EKind::Class)
+        const CScope& Scope = IdentifierData->_DataDefinition._EnclosingScope;
+        if (Scope.GetKind() != CScope::EKind::Class)
         {
             return {};
         }
 
-        const uLang::CClassDefinition* Class = static_cast<const uLang::CClassDefinition*>(Scope.ScopeAsDefinition());
+        const CClassDefinition* Class = static_cast<const CClassDefinition*>(Scope.ScopeAsDefinition());
         if (!IsPropertyChangedInterfaceSubclass(Class))
         {
             return {};
@@ -19989,7 +19989,7 @@ private:
         return IdentifierData;
     }
 
-    TSPtr<uLang::CExpressionBase> TryAnalyzePropertyInterfaceVarAssignment(TSPtr<CExprAssignment> Assignment, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> TryAnalyzePropertyInterfaceVarAssignment(TSPtr<CExprAssignment> Assignment, const SExprCtx& ExprCtx)
     {
         TSPtr<CExprIdentifierData> PropertyInterfaceChangedVarLhs = FindPropertyInterfaceChangedVarLhs(Assignment);
         if (!PropertyInterfaceChangedVarLhs)
@@ -20010,7 +20010,7 @@ private:
         //     R
 
         const Verse::Vst::Node* AssignmentVSTNode = Assignment->GetMappedVstNode();
-        auto&& MapAssignmentVSTNodeTo = [AssignmentVSTNode](TSPtr<uLang::CExpressionBase> Expr)
+        auto&& MapAssignmentVSTNodeTo = [AssignmentVSTNode](TSPtr<CExpressionBase> Expr)
         {
             if (!AssignmentVSTNode)
             {
@@ -20020,7 +20020,7 @@ private:
             AssignmentVSTNode->AddMapping(Expr);
         };
 
-        TSPtr<uLang::CExpressionBase> MaybeObj = PropertyInterfaceChangedVarLhs->Context();
+        TSPtr<CExpressionBase> MaybeObj = PropertyInterfaceChangedVarLhs->Context();
         TSPtr<CExprCodeBlock> Block = MakeCodeBlock();                                     // block:
         MapAssignmentVSTNodeTo(Block);
         {
@@ -20037,14 +20037,14 @@ private:
 
             TSPtr<CExprIdentifierData> Result;                                             //    R := set Context.X = Y
             {
-                TSPtr<uLang::CExpressionBase> AssignmentResult = AnalyzeInPlace(
+                TSPtr<CExpressionBase> AssignmentResult = AnalyzeInPlace(
                     Assignment, &CSemanticAnalyzerImpl::AnalyzeAssignment_Internal, ExprCtx
                 );
 
                 Result = MakeFreshLocal(*Block, AssignmentResult.AsRef());
             }
 
-            TSPtr<uLang::CExpressionBase> HookCall;                                               //    Context.OnPropertyChangedFromVerse("X")
+            TSPtr<CExpressionBase> HookCall;                                               //    Context.OnPropertyChangedFromVerse("X")
             {
                 HookCall = MakePropertyChangedInterfaceFuncInvocation(
                     PropertyInterfaceChangedVarLhs->_DataDefinition.GetName().AsString(), MaybeContext
@@ -20063,7 +20063,7 @@ private:
         return Block;
     }
 
-    TSPtr<uLang::CExpressionBase> AnalyzeAssignment(TSPtr<CExprAssignment> Assignment, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeAssignment(TSPtr<CExprAssignment> Assignment, const SExprCtx& ExprCtx)
     {
         Assignment->SetLhs(
             AnalyzeInPlace(
@@ -20072,7 +20072,7 @@ private:
                 ExprCtx.WithOuterIsAssignmentLhs(true).With(InReferenceableContext),
                 SExprArgs{}));
 
-        if (TSPtr<uLang::CExpressionBase> Replacement = TryAnalyzePropertyInterfaceVarAssignment(Assignment, ExprCtx))
+        if (TSPtr<CExpressionBase> Replacement = TryAnalyzePropertyInterfaceVarAssignment(Assignment, ExprCtx))
         {
             return Replacement;
         }
@@ -20080,7 +20080,7 @@ private:
         return AnalyzeAssignment_Internal(*Assignment, ExprCtx);
     }
 
-    TSPtr<uLang::CExpressionBase> AnalyzeAssignment_Internal(CExprAssignment& Assignment, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeAssignment_Internal(CExprAssignment& Assignment, const SExprCtx& ExprCtx)
     {
         // we assume the LHS subexpression has already been analyzed
 
@@ -20094,18 +20094,18 @@ private:
 
         // Ensure that these effectful assignment operators aren't used in a
         // non-control-scope data member initializer.
-        if (uLang::AnyOf(_Context._DataMembers, EnclosingScopeIsNotControl))
+        if (AnyOf(_Context._DataMembers, EnclosingScopeIsNotControl))
         {
             AppendGlitch(
                 Assignment,
-                uLang::EDiagnostic::ErrSemantic_CannotInitDataMemberWithSideEffect,
+                EDiagnostic::ErrSemantic_CannotInitDataMemberWithSideEffect,
                 "Expressions with side effects cannot be used when defining data-members.");
         }
 
-        TOptional<TGuardValue<uLang::CScope*>> MaybeScopeGuard;
+        TOptional<TGuardValue<CScope*>> MaybeScopeGuard;
         SExprCtx RightExprCtx{ExprCtx};
         bool bIsLive = false;
-        if (ULANG_ENSURE(Assignment.Lhs()->GetNodeType() == uLang::EAstNodeType::Invoke_Set))
+        if (ULANG_ENSURE(Assignment.Lhs()->GetNodeType() == EAstNodeType::Invoke_Set))
         {
             CExprSet& Set = static_cast<CExprSet&>(*Assignment.Lhs());
             if (Set._bIsLive)
@@ -20123,8 +20123,8 @@ private:
         {
             // Analyze the RHS subexpression.
             {
-                TGuardValue<const uLang::CExpressionBase*> BreakableGuard{_Context._Breakable, bIsLive ? &Assignment : _Context._Breakable};
-                if (TSPtr<uLang::CExpressionBase> NewRhs = AnalyzeExpressionAst(Assignment.Rhs(), RightExprCtx.WithResultIsUsed(LhsReferenceType->NegativeValueType())))
+                TGuardValue<const CExpressionBase*> BreakableGuard{_Context._Breakable, bIsLive ? &Assignment : _Context._Breakable};
+                if (TSPtr<CExpressionBase> NewRhs = AnalyzeExpressionAst(Assignment.Rhs(), RightExprCtx.WithResultIsUsed(LhsReferenceType->NegativeValueType())))
                 {
                     Assignment.SetRhs(Move(NewRhs.AsRef()));
                 }
@@ -20135,21 +20135,21 @@ private:
             {
                 if (ULANG_ENSURE(_Context._Package) && _Context._Package->_EffectiveVerseVersion < Verse::Version::SetMutatesFallibility)
                 {
-                    AppendGlitch(*Assignment.Rhs(), uLang::EDiagnostic::WarnSemantic_DeprecatedFailureOnSetRhs);
+                    AppendGlitch(*Assignment.Rhs(), EDiagnostic::WarnSemantic_DeprecatedFailureOnSetRhs);
                 }
                 else
                 {
                     // Note that in the future, when implementing this, bumping the language version is not required.
-                    AppendGlitch(*Assignment.Rhs(), uLang::EDiagnostic::ErrSemantic_Unimplemented, "Failure in the right operand of 'set ... = ...' is not yet implemented.");
+                    AppendGlitch(*Assignment.Rhs(), EDiagnostic::ErrSemantic_Unimplemented, "Failure in the right operand of 'set ... = ...' is not yet implemented.");
                 }
             }
 
             // Apply the LHS pointer's value type to the RHS value.
-            if (TSPtr<uLang::CExpressionBase> NewRhs = ApplyTypeToExpression(
+            if (TSPtr<CExpressionBase> NewRhs = ApplyTypeToExpression(
                 *LhsReferenceType->NegativeValueType(),
                 LhsReferenceType->PositiveValueType(),
                 Assignment.Rhs(),
-                uLang::EDiagnostic::ErrSemantic_IncompatibleArgument,
+                EDiagnostic::ErrSemantic_IncompatibleArgument,
                 "This assignment expects", "the assigned value"))
             {
                 Assignment.SetRhs(Move(NewRhs.AsRef()));
@@ -20171,11 +20171,11 @@ private:
             {
                 AppendGlitch(
                     Assignment,
-                    uLang::EDiagnostic::ErrSemantic_Unsupported,
+                    EDiagnostic::ErrSemantic_Unsupported,
                     "`set live` may only be used with `=`.");
             }
 
-            auto SynthesizeAssignOpCall = [this, &Assignment, &ExprCtx](TSRef<uLang::CExpressionBase> Lhs, TSRef<uLang::CExpressionBase> Rhs) -> TSRef<uLang::CExpressionBase> {
+            auto SynthesizeAssignOpCall = [this, &Assignment, &ExprCtx](TSRef<CExpressionBase> Lhs, TSRef<CExpressionBase> Rhs) -> TSRef<CExpressionBase> {
                 // Determine the name of the function to call for this assignment op.
                 CSymbol OpFunctionName = _Program->_IntrinsicSymbols.GetAssignmentOpName(Assignment.Op());
 
@@ -20200,7 +20200,7 @@ private:
                 // Analyze the invocation node, the Lhs has already been analyzed.
                 SExprArgs InvocationArgs;
                 InvocationArgs.AnalysisContext = EAnalysisContext::FirstTupleElementAlreadyAnalyzed;
-                if (TSPtr<uLang::CExpressionBase> Result = AnalyzeInvocation(InvocationAst, ExprCtx, InvocationArgs))
+                if (TSPtr<CExpressionBase> Result = AnalyzeInvocation(InvocationAst, ExprCtx, InvocationArgs))
                 {
                     return Result.AsRef();
                 }
@@ -20231,7 +20231,7 @@ private:
             TSPtr<CExprCodeBlock> Block = MakeCodeBlock();
             {
                 // Evaluate the context once and cache the result in a local.
-                if (TSPtr<uLang::CExpressionBase> LhsContext = ClassVarLhs->IdentifierData->Context())
+                if (TSPtr<CExpressionBase> LhsContext = ClassVarLhs->IdentifierData->Context())
                 {
                     // Note: The context may have a reference type, if it is itself (projected from) a var.
                     // The local should store the object (pointer) itself, not a reference to it.
@@ -20251,8 +20251,8 @@ private:
                 Block->AppendSubExpr(SynthesizeAssignOpCall(OpLhs, Assignment.Rhs()));
 
                 {
-                    TSRef<uLang::CExpressionBase> Lhs = Assignment.Lhs();
-                    TSRef<uLang::CExpressionBase> Rhs = TSRef<CExprReferenceToValue>::New(AssignOpResult);
+                    TSRef<CExpressionBase> Lhs = Assignment.Lhs();
+                    TSRef<CExpressionBase> Rhs = TSRef<CExprReferenceToValue>::New(AssignOpResult);
                     Rhs->SetResultType(LhsReferenceType->PositiveValueType());
                     TSRef<CExprAssignment> AssignmentExpr = TSRef<CExprAssignment>::New(CExprAssignment::EOp::assign, Move(Lhs), Move(Rhs));
                     AssignmentExpr->SetResultType(LhsReferenceType->PositiveValueType());
@@ -20273,7 +20273,7 @@ private:
 
     //-------------------------------------------------------------------------------------------------
     // Validate control after all expressions have been analyzed.
-    SConditionalSkipFlags ValidateControlFlow(uLang::CExpressionBase* RootExpression)
+    SConditionalSkipFlags ValidateControlFlow(CExpressionBase* RootExpression)
     {
         // Iterate recursively across all expressions in routine
         SReachabilityAnalysisVisitor Visitor(*_Program, *_Diagnostics);
@@ -20298,11 +20298,11 @@ private:
         SEffectSet _Effects;
     };
 
-    void AppendExpectedTypeGlitch(const uLang::CExpressionBase& Expression)
+    void AppendExpectedTypeGlitch(const CExpressionBase& Expression)
     {
         AppendGlitch(
             Expression,
-            uLang::EDiagnostic::ErrSemantic_ExpectedType,
+            EDiagnostic::ErrSemantic_ExpectedType,
             CUTF8String("Expected a type, got %s instead.", Expression.GetErrorDesc().AsCString()));
     }
 
@@ -20363,9 +20363,9 @@ private:
             EffectSets::Bot};
     }
 
-    STypeTypes MaybeFunctionTypes(const uLang::CExpressionBase& Expression)
+    STypeTypes MaybeFunctionTypes(const CExpressionBase& Expression)
     {
-        if (Expression.GetNodeType() == uLang::EAstNodeType::Error_)
+        if (Expression.GetNodeType() == EAstNodeType::Error_)
         {
             const CTypeBase* Type = _Program->GetDefaultUnknownType();
             return {ETypeTypesTag::Error, Type, Type};
@@ -20383,7 +20383,7 @@ private:
         return MaybeFunctionTypes(Type);
     }
 
-    STypeTypes GetFunctionTypes(const uLang::CExpressionBase& Expression)
+    STypeTypes GetFunctionTypes(const CExpressionBase& Expression)
     {
         STypeTypes Result = MaybeFunctionTypes(Expression);
         if (Result._Tag == ETypeTypesTag::NotFunction)
@@ -20393,7 +20393,7 @@ private:
         return Result;
     }
 
-    STypeTypes GetTypeTypes(const uLang::CExpressionBase& Expression)
+    STypeTypes GetTypeTypes(const CExpressionBase& Expression)
     {
         STypeTypes Result = MaybeFunctionTypes(Expression);
         if (Result._Tag != Cases<ETypeTypesTag::Type, ETypeTypesTag::Error>)
@@ -20411,13 +20411,13 @@ private:
         const CTypeBase* _Type;
     };
 
-    STypeType MaybeFunctionNegativeType(const uLang::CExpressionBase& Expression)
+    STypeType MaybeFunctionNegativeType(const CExpressionBase& Expression)
     {
         STypeTypes Result = MaybeFunctionTypes(Expression);
         return {Result._Tag, Result._NegativeType};
     }
 
-    STypeType GetTypeNegativeType(const uLang::CExpressionBase& Expression)
+    STypeType GetTypeNegativeType(const CExpressionBase& Expression)
     {
         STypeType Result = MaybeFunctionNegativeType(Expression);
         if (Result._Tag != Cases<ETypeTypesTag::Type, ETypeTypesTag::Error>)
@@ -20427,13 +20427,13 @@ private:
         return Result;
     }
 
-    STypeType MaybeFunctionPositiveType(const uLang::CExpressionBase& Expression)
+    STypeType MaybeFunctionPositiveType(const CExpressionBase& Expression)
     {
         STypeTypes Result = MaybeFunctionTypes(Expression);
         return {Result._Tag, Result._PositiveType};
     }
 
-    STypeType GetTypePositiveType(const uLang::CExpressionBase& Expression)
+    STypeType GetTypePositiveType(const CExpressionBase& Expression)
     {
         STypeType Result = MaybeFunctionPositiveType(Expression);
         if (Result._Tag != Cases<ETypeTypesTag::Type, ETypeTypesTag::Error>)
@@ -20450,11 +20450,11 @@ private:
         if (ReservedResult == EIsReservedSymbolResult::Reserved)
         {
             // If the identifier is a reserved symbol, produce an error and generate a deduped name.
-            AppendGlitch(IdentifierAst, uLang::EDiagnostic::ErrSemantic_RedefinitionOfReservedIdentifier, CUTF8String("Cannot use reserved identifier `%s` as definition name.", DefinitionSymbol.AsCString()));
+            AppendGlitch(IdentifierAst, EDiagnostic::ErrSemantic_RedefinitionOfReservedIdentifier, CUTF8String("Cannot use reserved identifier `%s` as definition name.", DefinitionSymbol.AsCString()));
         }
         else if (ReservedResult == EIsReservedSymbolResult::ReservedFuture)
         {
-            AppendGlitch(IdentifierAst, uLang::EDiagnostic::WarnSemantic_ReservedFutureIdentifier, CUTF8String("The identifier: `%s` has been reserved in a future version of Verse. You should rename this identifier.", DefinitionSymbol.AsCString()));
+            AppendGlitch(IdentifierAst, EDiagnostic::WarnSemantic_ReservedFutureIdentifier, CUTF8String("The identifier: `%s` has been reserved in a future version of Verse. You should rename this identifier.", DefinitionSymbol.AsCString()));
         }
     }
 
@@ -20464,13 +20464,13 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void ValidateDefinitionIdentifier(const CExprIdentifierUnresolved& IdentifierAst, const uLang::CScope& /*EnclosingScope*/)
+    void ValidateDefinitionIdentifier(const CExprIdentifierUnresolved& IdentifierAst, const CScope& /*EnclosingScope*/)
     {
         RequireNonReservedSymbol(IdentifierAst);
     }
 
     //-------------------------------------------------------------------------------------------------
-    CSymbol GenerateUniqueName(const CUTF8StringView& BaseName, const uLang::CScope& EnclosingScope)
+    CSymbol GenerateUniqueName(const CUTF8StringView& BaseName, const CScope& EnclosingScope)
     {
         CSymbol Result;
         // Generate a unique symbol using a prefix ("__dupe_"), the original identifier, and a number suffix.
@@ -20533,7 +20533,7 @@ private:
         {
             AppendGlitch(
                 *Function.GetDefineeAst(),
-                uLang::EDiagnostic::ErrSemantic_Unimplemented,
+                EDiagnostic::ErrSemantic_Unimplemented,
                 "Can't access a function from a preceding type.");
             return {{}, nullptr, nullptr};
         }
@@ -20571,7 +20571,7 @@ private:
             // Ensure a recursive type is not created.
             if (!Function.GetReturnTypeAst())
             {
-                const TSPtr<uLang::CExpressionBase>& FunctionDefinee = Function.GetDefineeAst();
+                const TSPtr<CExpressionBase>& FunctionDefinee = Function.GetDefineeAst();
                 if (!RequireTypeIsNotRecursive(Function._NegativeType, FunctionDefinee.Get()) ||
                     !RequireTypeIsNotRecursive(FunctionType, FunctionDefinee.Get()))
                 {
@@ -20629,7 +20629,7 @@ private:
     }
 
     void ConstrainExpressionToType(
-        const TSRef<uLang::CExpressionBase>& Expression,
+        const TSRef<CExpressionBase>& Expression,
         const CTypeBase& Type,
         EDiagnostic TypeError,
         const char* TypeDescription,
@@ -20668,9 +20668,9 @@ private:
     // expression that encodes the application void(<expr>).
     // If a new expression is produced, it is returned. If the type is an identity function, null will
     // be returned to indicate that the input expression should be used.
-    TSPtr<uLang::CExpressionBase> ApplyTypeToExpression(
+    TSPtr<CExpressionBase> ApplyTypeToExpression(
         const CTypeBase& NegativeType,
-        const TSRef<uLang::CExpressionBase>& Expression,
+        const TSRef<CExpressionBase>& Expression,
         EDiagnostic TypeError,
         const char* TypeDescription,
         const char* ExpressionDescription)
@@ -20684,12 +20684,12 @@ private:
             ExpressionDescription);
     }
 
-    TSPtr<uLang::CExpressionBase> ApplyTypeToExpression(
+    TSPtr<CExpressionBase> ApplyTypeToExpression(
         // Type to be constrained against.
         const CTypeBase& NegativeType,
         // Type to produce.
         const CTypeBase* PositiveType,
-        const TSRef<uLang::CExpressionBase>& Expression,
+        const TSRef<CExpressionBase>& Expression,
         EDiagnostic TypeError,
         const char* TypeDescription,
         const char* ExpressionDescription)
@@ -20704,12 +20704,12 @@ private:
             &NegativeType,
             PositiveType,
             false,
-            TSPtr<uLang::CExpressionBase>(),
-            TSRef<uLang::CExpressionBase>(Expression));
+            TSPtr<CExpressionBase>(),
+            TSRef<CExpressionBase>(Expression));
     }
 
     //-------------------------------------------------------------------------------------------------
-    const Vst::Node* FindMappedVstNode(const uLang::CExpressionBase& Expression)
+    const Vst::Node* FindMappedVstNode(const CExpressionBase& Expression)
     {
         if (const Vst::Node* MappedVstNode = Expression.GetMappedVstNode())
         {
@@ -20722,7 +20722,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void ReplaceMapping(const uLang::CExpressionBase& OldAstNode, uLang::CExpressionBase& NewAstNode)
+    void ReplaceMapping(const CExpressionBase& OldAstNode, CExpressionBase& NewAstNode)
     {
         NewAstNode.Effects |= OldAstNode.Effects;
         const Vst::Node* VstNode = OldAstNode.GetMappedVstNode();
@@ -20732,7 +20732,7 @@ private:
         }
     }
 
-    TSRef<uLang::CExpressionBase> ReplaceMapping(const uLang::CExpressionBase& OldAstNode, TSRef<uLang::CExpressionBase>&& NewAstNode)
+    TSRef<CExpressionBase> ReplaceMapping(const CExpressionBase& OldAstNode, TSRef<CExpressionBase>&& NewAstNode)
     {
         ReplaceMapping(OldAstNode, *NewAstNode);
         return Move(NewAstNode);
@@ -20744,7 +20744,7 @@ private:
         TOptional<CSymbol> OptionalSymbol = _Program->GetSymbols()->Add(Text);
         if (!OptionalSymbol.IsSet())
         {
-            AppendGlitch(VstNode, uLang::EDiagnostic::ErrSemantic_TooLongIdentifier);
+            AppendGlitch(VstNode, EDiagnostic::ErrSemantic_TooLongIdentifier);
             OptionalSymbol = _Program->GetSymbols()->Add(Text.SubViewBegin(CSymbolTable::MaxSymbolLength - 1), true);
             ULANG_ASSERTF(OptionalSymbol.IsSet(), "Truncated name is too long");
         }
@@ -20752,12 +20752,12 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    CSymbol VerifyAddSymbol(const uLang::CAstNode& AstNode, const CUTF8StringView& Text)
+    CSymbol VerifyAddSymbol(const CAstNode& AstNode, const CUTF8StringView& Text)
     {
         TOptional<CSymbol> OptionalSymbol = _Program->GetSymbols()->Add(Text);
         if (!OptionalSymbol.IsSet())
         {
-            AppendGlitch(AstNode, uLang::EDiagnostic::ErrSemantic_TooLongIdentifier);
+            AppendGlitch(AstNode, EDiagnostic::ErrSemantic_TooLongIdentifier);
             OptionalSymbol = _Program->GetSymbols()->Add(Text.SubViewBegin(CSymbolTable::MaxSymbolLength - 1), true);
             ULANG_ASSERTF(OptionalSymbol.IsSet(), "Truncated name is too long");
         }
@@ -20768,24 +20768,24 @@ private:
     template<typename... ResultArgsType>
     void AppendGlitch(const Vst::Node* VstNode, ResultArgsType&&... ResultArgs)
     {
-        uLang::SGlitchResult Glitch(uLang::ForwardArg<ResultArgsType>(ResultArgs)...);
+        SGlitchResult Glitch(ForwardArg<ResultArgsType>(ResultArgs)...);
         ULANG_ENSUREF(
             VstNode && VstNode->Whence().IsValid(),
             "Expected valid whence for node used as glitch locus on %i - %s",
             GetDiagnosticInfo(Glitch._Id).ReferenceCode,
             Glitch._Message.AsCString());
-        _Diagnostics->AppendGlitch(Move(Glitch), uLang::SGlitchLocus(VstNode));
+        _Diagnostics->AppendGlitch(Move(Glitch), SGlitchLocus(VstNode));
     }
 
     //-------------------------------------------------------------------------------------------------
     template<typename... ResultArgsType>
-    void AppendGlitch(const uLang::CAstNode& AstNode, ResultArgsType&&... ResultArgs)
+    void AppendGlitch(const CAstNode& AstNode, ResultArgsType&&... ResultArgs)
     {
-        uLang::SGlitchResult Glitch(uLang::ForwardArg<ResultArgsType>(ResultArgs)...);
-        if (AstNode.GetNodeType() == Cases<uLang::EAstNodeType::Context_Package, uLang::EAstNodeType::Definition_Module>
+        SGlitchResult Glitch(ForwardArg<ResultArgsType>(ResultArgs)...);
+        if (AstNode.GetNodeType() == Cases<EAstNodeType::Context_Package, EAstNodeType::Definition_Module>
             && (!AstNode.GetMappedVstNode() || !AstNode.GetMappedVstNode()->Whence().IsValid()))
         {
-            _Diagnostics->AppendGlitch(Move(Glitch), uLang::SGlitchLocus());
+            _Diagnostics->AppendGlitch(Move(Glitch), SGlitchLocus());
         }
         else
         {
@@ -20795,58 +20795,58 @@ private:
                 AstNode.GetErrorDesc().AsCString(),
                 GetDiagnosticInfo(Glitch._Id).ReferenceCode,
                 Glitch._Message.AsCString());
-            _Diagnostics->AppendGlitch(Move(Glitch), uLang::SGlitchLocus(&AstNode));
+            _Diagnostics->AppendGlitch(Move(Glitch), SGlitchLocus(&AstNode));
         }
     }
     
     //-------------------------------------------------------------------------------------------------
-    void AppendExpectedDefinitionError(const uLang::CExpressionBase& ExpressionAst)
+    void AppendExpectedDefinitionError(const CExpressionBase& ExpressionAst)
     {
         // Check if the expression is of the form a=b, and provide an error message with the suggestion
         // to change = to :=
-        if (ExpressionAst.GetNodeType() == uLang::EAstNodeType::Invoke_Comparison
+        if (ExpressionAst.GetNodeType() == EAstNodeType::Invoke_Comparison
             && static_cast<const CExprComparison&>(ExpressionAst).Op() == Vst::BinaryOpCompare::op::eq)
         {
             AppendGlitch(
                 ExpressionAst,
-                uLang::EDiagnostic::ErrSemantic_ExpectedDefinition,
+                EDiagnostic::ErrSemantic_ExpectedDefinition,
                 CUTF8String("Expected definition but found %s. Did you mean to use ':=' instead of '='?",
                     ExpressionAst.GetErrorDesc().AsCString()));
         }
         // If the expression is an invocation, assume that a function declaration was intended and produce an error
         // that the return type is missing.
-        else if (ExpressionAst.GetNodeType() == uLang::EAstNodeType::Invoke_Invocation)
+        else if (ExpressionAst.GetNodeType() == EAstNodeType::Invoke_Invocation)
         {
-            AppendGlitch(ExpressionAst, uLang::EDiagnostic::ErrSemantic_FunctionSignatureMustDeclareReturn);
+            AppendGlitch(ExpressionAst, EDiagnostic::ErrSemantic_FunctionSignatureMustDeclareReturn);
         }
-        else if (ExpressionAst.GetNodeType() == uLang::EAstNodeType::Definition)
+        else if (ExpressionAst.GetNodeType() == EAstNodeType::Definition)
         {   // This is to get rid of the error message "Expected definition but found definition."
             // AnalyzeExpressionAst called on :array{} ends up here.
             AppendGlitch(
                 ExpressionAst,
-                uLang::EDiagnostic::ErrSemantic_ExpectedDefinition,
+                EDiagnostic::ErrSemantic_ExpectedDefinition,
                 CUTF8String("Expected definition but found ':' operator.", ExpressionAst.GetErrorDesc().AsCString()));
         }
         else
         {
             AppendGlitch(
                 ExpressionAst,
-                uLang::EDiagnostic::ErrSemantic_ExpectedDefinition,
+                EDiagnostic::ErrSemantic_ExpectedDefinition,
                 CUTF8String("Expected definition but found %s.", ExpressionAst.GetErrorDesc().AsCString()));
         }
     }
 
     //-------------------------------------------------------------------------------------------------
-    void AppendAttributesNotAllowedError(const uLang::CExpressionBase& ExpressionAst)
+    void AppendAttributesNotAllowedError(const CExpressionBase& ExpressionAst)
     {
         AppendGlitch(
             ExpressionAst,
-            uLang::EDiagnostic::ErrSemantic_AttributeNotAllowed,
+            EDiagnostic::ErrSemantic_AttributeNotAllowed,
             CUTF8String("Attributes are not allowed on %s expressions.", ExpressionAst.GetErrorDesc().AsCString()));
     }
 
     //-------------------------------------------------------------------------------------------------
-    void MaybeAppendAttributesNotAllowedError(const uLang::CExpressionBase& ExpressionAst)
+    void MaybeAppendAttributesNotAllowedError(const CExpressionBase& ExpressionAst)
     {
         // Produce an error if an expression that doesn't support attributes has attributes.
         if(ExpressionAst.HasAttributes())
@@ -20941,7 +20941,7 @@ private:
                     // @TODO: SOL-972, need better (fuller) support for attributes
                     AppendGlitch(
                         Context,
-                        uLang::EDiagnostic::ErrSemantic_Unsupported,
+                        EDiagnostic::ErrSemantic_Unsupported,
                         CUTF8String("Attributes cannot be used as data types. Attribute types are meant to be used in attribute expressions: @%s or <%s>",
                             Type->GetNormalType().AsNominalType()->Definition()->AsNameCString(),
                             Type->GetNormalType().AsNominalType()->Definition()->AsNameCString())
@@ -20951,34 +20951,34 @@ private:
         } 
     }
 
-    void AppendUnusedTypeVariableGlitch(const CTypeVariable& TypeVariable, const uLang::CAstNode& AstNode)
+    void AppendUnusedTypeVariableGlitch(const CTypeVariable& TypeVariable, const CAstNode& AstNode)
     {
         AppendGlitch(
             AstNode,
-            uLang::EDiagnostic::ErrSemantic_AmbiguousTypeVariable,
+            EDiagnostic::ErrSemantic_AmbiguousTypeVariable,
             CUTF8String(
                 "Type variable %s is unused.  To avoid an ambiguous type for %s, ensure it is used in an argument position.",
                 TypeVariable.AsNameCString(), TypeVariable.AsNameCString()));
     }
 
-    void AppendAmbiguousTypeVariableGlitch(const CTypeVariable& TypeVariable, const uLang::CAstNode& AstNode)
+    void AppendAmbiguousTypeVariableGlitch(const CTypeVariable& TypeVariable, const CAstNode& AstNode)
     {
         AppendGlitch(
             AstNode,
-            uLang::EDiagnostic::ErrSemantic_AmbiguousTypeVariable,
+            EDiagnostic::ErrSemantic_AmbiguousTypeVariable,
             CUTF8String(
                 "Type variable %s used only in a result position.  To avoid an ambiguous type for %s, ensure it is also used in an argument position.",
                 TypeVariable.AsNameCString(), TypeVariable.AsNameCString()));
     }
 
-    void ValidateFunctionTypeVariablePolarityUse(const CFunctionType& FunctionType, const uLang::CAstNode& AstNode)
+    void ValidateFunctionTypeVariablePolarityUse(const CFunctionType& FunctionType, const CAstNode& AstNode)
     {
         TArray<const CTypeVariable*> TypeVariables = FunctionType.GetTypeVariables();
         TypeVariables.RemoveAll([](const CTypeVariable* Arg) { return Arg->_ExplicitParam; });
-        uLang::Algo::Sort(TypeVariables);
+        Algo::Sort(TypeVariables);
         STypeVariablePolarities TypesVariablePolarities;
         SemanticTypeUtils::FillTypeVariablePolarities(&FunctionType, ETypePolarity::Positive, TypesVariablePolarities);
-        uLang::Algo::Sort(TypesVariablePolarities);
+        Algo::Sort(TypesVariablePolarities);
         auto CurrentTypeVariablePolarity = TypesVariablePolarities.begin();
         auto LastTypeVariablePolarity = TypesVariablePolarities.end();
         for (auto CurrentTypeVariable = TypeVariables.begin(), LastTypeVariable = TypeVariables.end();
@@ -21032,7 +21032,7 @@ private:
         }
     }
 
-    void ValidateFunctionTypeVariableVarUse(const CFunction& Function, const CFunctionType& FunctionType, const uLang::CAstNode& AstNode)
+    void ValidateFunctionTypeVariableVarUse(const CFunction& Function, const CFunctionType& FunctionType, const CAstNode& AstNode)
     {
         if (!Function.GetReturnTypeAst())
         {
@@ -21063,8 +21063,8 @@ private:
             &InstFunctionType, ETypePolarity::Positive,
             [&](const CTypeBase* Type, ETypePolarity TypePolarity) {
                 const CNormalType& NormalType = Type->GetNormalType();
-                const uLang::CLogicalScope* LogicalScope;
-                if (const uLang::CClass* Class = NormalType.AsNullable<uLang::CClass>())
+                const CLogicalScope* LogicalScope;
+                if (const CClass* Class = NormalType.AsNullable<CClass>())
                 {
                     LogicalScope = Class;
                 }
@@ -21076,7 +21076,7 @@ private:
                 {
                     return;
                 }
-                for (const TSRef<uLang::CDefinition>& Definition : LogicalScope->GetDefinitions())
+                for (const TSRef<CDefinition>& Definition : LogicalScope->GetDefinitions())
                 {
                     const CDataDefinition* DataDefinition = Definition->AsNullable<CDataDefinition>();
                     if (!DataDefinition)
@@ -21105,11 +21105,11 @@ private:
                                 {
                                     AppendGlitch(
                                         AstNode,
-                                        uLang::EDiagnostic::ErrSemantic_Unsupported,
+                                        EDiagnostic::ErrSemantic_Unsupported,
                                         CUTF8String(
                                             "An implicit type parameter (`%s`) used in the type of mutable data (`%s.%s`) may not be used in the type of a function.",
                                             TypeVariable->AsNameCString(),
-                                            DataDefinition->_EnclosingScope.GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator).AsCString(),
+                                            DataDefinition->_EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString(),
                                             DataDefinition->AsNameCString()));
                                     bAppendedGlitch = true;
                                     return;
@@ -21122,8 +21122,8 @@ private:
 
     static constexpr const char * const _MissingTypeString = "<INDETERMINATE>";
 
-    TSRef<uLang::CSemanticProgram> _Program;
-    TSRef<uLang::CDiagnostics> _Diagnostics;
+    TSRef<CSemanticProgram> _Program;
+    TSRef<CDiagnostics> _Diagnostics;
     SemanticRevision _NextRevision;
 
     const TArray<CUTF8String> _BuiltInPackageNames;
@@ -21153,7 +21153,7 @@ private:
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     struct SInnateMacro
     {
-        SInnateMacro(const TSPtr<uLang::CSemanticProgram>& InProgram)
+        SInnateMacro(const TSPtr<CSemanticProgram>& InProgram)
             : _assert_keep(InProgram->GetSymbols()->AddChecked(CUTF8String("assert keep")))
             , _array(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Array)))
             , _await(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Await)))
@@ -21230,18 +21230,18 @@ private:
     // Must be transferred to deferred tasks to ensure proper context
     struct SContext
     {
-        uLang::CScope* _Scope = nullptr;
+        CScope* _Scope = nullptr;
         const CTypeBase* _Self = nullptr;
         const CFunction* _Function = nullptr;
         TArray<const CDataDefinition*> _DataMembers;
-        const uLang::CExpressionBase* _Breakable = nullptr;
-        const uLang::CExpressionBase* _Loop = nullptr;
+        const CExpressionBase* _Breakable = nullptr;
+        const CExpressionBase* _Loop = nullptr;
         const CExprDefer* _Defer = nullptr;
         const CExprCodeBlock* _ClassBlockClause = nullptr;
         const Vst::Node* _VstNode{nullptr};
-        uLang::CAstPackage* _Package{nullptr};
+        CAstPackage* _Package{nullptr};
         bool _bIsAnalyzingArgumentsInInvocation{false};
-        TArray<const uLang::CDefinition*> _EnclosingDefinitions;
+        TArray<const CDefinition*> _EnclosingDefinitions;
     } _Context;
 
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -21359,7 +21359,7 @@ private:
 //====================================================================================
 
 //-------------------------------------------------------------------------------------------------
-CSemanticAnalyzer::CSemanticAnalyzer(const TSRef<uLang::CSemanticProgram>& Program, const SBuildContext& BuildContext)
+CSemanticAnalyzer::CSemanticAnalyzer(const TSRef<CSemanticProgram>& Program, const SBuildContext& BuildContext)
     : _SemaImpl(TURef<CSemanticAnalyzerImpl>::New(Program, BuildContext))
 {    
 }
@@ -21421,7 +21421,7 @@ bool CSemanticAnalyzer::ProcessVst(const Vst::Project& VstProject, const ESemant
 }
 
 //-------------------------------------------------------------------------------------------------
-const TSRef<uLang::CSemanticProgram>& CSemanticAnalyzer::GetSemanticProgram() const
+const TSRef<CSemanticProgram>& CSemanticAnalyzer::GetSemanticProgram() const
 {
     return _SemaImpl->GetProgram();
 }
