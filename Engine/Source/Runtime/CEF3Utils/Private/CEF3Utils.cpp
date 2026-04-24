@@ -13,8 +13,11 @@
 #if WITH_CEF3
 #  include "include/cef_version.h"
 #  define CEF_VERSION_DIR TEXT("/") TEXT(CEF_VERSION)
-#  define CEF_VERSION_SUFFIX TEXT("+v2")
-
+#  if CEF3_USE_EXPERIMENTAL_VERSION
+#    define CEF_VERSION_SUFFIX TEXT("")
+#  else
+#    define CEF_VERSION_SUFFIX TEXT("+v2")
+#  endif
 #  if PLATFORM_MAC
 #    include "include/wrapper/cef_library_loader.h"
 #    define CEF3_BIN_DIR TEXT("Binaries/ThirdParty/CEF3/Mac")

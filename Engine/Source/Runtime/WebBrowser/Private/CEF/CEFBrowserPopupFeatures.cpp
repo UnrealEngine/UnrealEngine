@@ -25,7 +25,7 @@ FCEFBrowserPopupFeatures::FCEFBrowserPopupFeatures()
 }
 
 
-FCEFBrowserPopupFeatures::FCEFBrowserPopupFeatures( const CefPopupFeatures& PopupFeatures )
+FCEFBrowserPopupFeatures::FCEFBrowserPopupFeatures(const CefPopupFeatures& PopupFeatures)
 {
 	X = PopupFeatures.x;
 	bXSet = PopupFeatures.xSet ? true : false;
@@ -35,17 +35,10 @@ FCEFBrowserPopupFeatures::FCEFBrowserPopupFeatures( const CefPopupFeatures& Popu
 	bWidthSet = PopupFeatures.widthSet ? true : false;
 	Height = PopupFeatures.height;
 	bHeightSet = PopupFeatures.heightSet ? true : false;
-#if CEF_VERSION_MAJOR < 128
-	bMenuBarVisible = PopupFeatures.menuBarVisible ? true : false;
-	bStatusBarVisible = PopupFeatures.statusBarVisible ? true : false;
-	bToolBarVisible = PopupFeatures.toolBarVisible ? true : false;
-	bScrollbarsVisible = PopupFeatures.scrollbarsVisible ? true : false;
-#else
 	bMenuBarVisible = PopupFeatures.isPopup ? false : true;
 	bStatusBarVisible = PopupFeatures.isPopup ? false : true;
 	bToolBarVisible = PopupFeatures.isPopup ? false : true;
 	bScrollbarsVisible = PopupFeatures.isPopup ? false : true;
-#endif
 	
 	// no longer set by the CEF API so default them here to their historic value
 	bLocationBarVisible = false;

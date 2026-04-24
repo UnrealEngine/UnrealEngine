@@ -68,7 +68,11 @@ THIRD_PARTY_INCLUDES_END
 // Define some platform-dependent file locations
 #if WITH_CEF3
 #	define CEF_VERSION_DIR TEXT("/") TEXT(CEF_VERSION)
-#	define CEF_VERSION_SUFFIX TEXT("+v2")
+#	if CEF3_USE_EXPERIMENTAL_VERSION
+#		define CEF_VERSION_SUFFIX TEXT("")
+#	else
+#		define CEF_VERSION_SUFFIX TEXT("+v2")
+#	endif
 #	define CEF3_BIN_DIR TEXT("Binaries/ThirdParty/CEF3")
 #	if PLATFORM_WINDOWS && PLATFORM_CPU_ARM_FAMILY
 #		if PLATFORM_WINDOWS_ARM64EC
@@ -320,12 +324,6 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 		CefMainArgs MainArgs;
 #endif
 
-#if CEF_VERSION_MAJOR < 128
-		// Enable high-DPI support early in CEF startup. For this to work it also depends
-		//  on FPlatformApplicationMisc::SetHighDPIMode() being called already which should happen by default
-		CefEnableHighDPISupport();
-#endif
-
 		bool bVerboseLogging = FParse::Param(FCommandLine::Get(), TEXT("cefverbose")) || FParse::Param(FCommandLine::Get(), TEXT("debuglog"));
 		// CEFBrowserApp implements application-level callbacks.
 		CEFBrowserApp = new FCEFBrowserApp;
@@ -439,7 +437,6 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 				break;
 			}
 
-#if CEF_VERSION_MAJOR >= 128
 			const int CefExitCode = CefGetExitCode();
 			// There's a race condition that can occur when two UE instances are started close together:
 			// We check the presence of a lockfile inside the CEF cache dir to detect if that cache is already in use by another UE instance,
@@ -482,7 +479,6 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 #endif // PLATFORM_WINDOWS
 			}
 			UE_LOGF(LogWebBrowser, Error, "CEF initialization for cache dir %ls failed with exit code %d!", *CachePath, CefExitCode);
-#endif // CEF_VERSION_MAJOR >= 128
 			break;
 		}
 		// this will upload a report to our online crash tool so we can find out why the initialization failed
@@ -661,12 +657,6 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 		// if bUseTransparency is false then you get the background color defined by your RGB setting here
 		BrowserSettings.background_color = CefColorSetARGB(WindowSettings.bUseTransparency ? 0 : WindowSettings.BackgroundColor.A, WindowSettings.BackgroundColor.R, WindowSettings.BackgroundColor.G, WindowSettings.BackgroundColor.B);
 
-#if CEF_VERSION_MAJOR < 128
-		// Disable plugins
-		BrowserSettings.plugins = STATE_DISABLED;
-#endif
-
-
 #if PLATFORM_WINDOWS
 		// Create the widget as a child window on windows when passing in a parent window
 		if (WindowSettings.OSWindowHandle != nullptr)
@@ -676,9 +666,6 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 			{
 				UE_LOGF(LogWebBrowser, Error, "Failed to get client rect");
 			}
-#if CEF_VERSION_MAJOR < 128
-			WindowInfo.SetAsChild((CefWindowHandle)WindowSettings.OSWindowHandle, ClientRect);
-#else
 			RECT WindowRect = {};
 			float DPIScale = 1.0f;
 			if (!GetWindowRect((HWND)WindowSettings.OSWindowHandle, &WindowRect))
@@ -690,7 +677,6 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 				DPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(WindowRect.left, WindowRect.top);
 			}
 			WindowInfo.SetAsChild((CefWindowHandle)WindowSettings.OSWindowHandle, { 0, 0, static_cast<int>((ClientRect.right - ClientRect.left) / DPIScale), static_cast<int>((ClientRect.bottom - ClientRect.top) / DPIScale) });
-#endif
 		}
 		else
 #endif
@@ -732,9 +718,6 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 				CefString(&RequestContextSettings.accept_language_list) = Context.AcceptLanguageList.IsEmpty() ? TCHAR_TO_WCHAR(*GetCurrentLocaleCode()) : TCHAR_TO_WCHAR(*Context.AcceptLanguageList);
 				CefString(&RequestContextSettings.cache_path) = TCHAR_TO_WCHAR(*GenerateWebCacheFolderName(Context.CookieStorageLocation));
 				RequestContextSettings.persist_session_cookies = Context.bPersistSessionCookies;
-#if CEF_VERSION_MAJOR < 128
-				RequestContextSettings.ignore_certificate_errors = Context.bIgnoreCertificateErrors;
-#endif
 
 				CefRefPtr<FCEFResourceContextHandler> ResourceContextHandler = new FCEFResourceContextHandler(this);
 				ResourceContextHandler->OnBeforeLoad() = Context.OnBeforeContextResourceLoad;
@@ -1054,8 +1037,7 @@ FString FWebBrowserSingleton::GenerateWebCacheFolderName(const FString& InputPat
 	// this means each new CEF build gets its own cache folder, making downgrading safe
 	FString VersionedCachePath = InputPath + "_" + MAKE_STRING(CHROME_VERSION_BUILD);
 
-#if CEF_VERSION_MAJOR >= 128
-	// CEF v128 prevents concurrent browser cache access between multiple processes.
+	// CEF prevents concurrent browser cache access between multiple processes.
 	// It locks the cache folder by creating a lockfile in it during initialization,
 	// so that other CEF initializations will fail as long as the cache folder is locked.
 	for (uint32 CacheNumber = 0; CacheNumber < 32; ++CacheNumber) {
@@ -1096,9 +1078,8 @@ FString FWebBrowserSingleton::GenerateWebCacheFolderName(const FString& InputPat
 		}
 #endif // PLATFORM_WINDOWS
 	}
-	// just fall back to the base path and let CEF initialization fail if we've reached the limit
-#endif // CEF_VERSION_MAJOR >= 128
 
+	// just fall back to the base path and let CEF initialization fail if we've reached the limit
 	return VersionedCachePath;
 }
 #endif
@@ -1154,9 +1135,6 @@ bool FWebBrowserSingleton::RegisterContext(const FBrowserContextSettings& Settin
 		CefString(&RequestContextSettings.accept_language_list) = Settings.AcceptLanguageList.IsEmpty() ? TCHAR_TO_WCHAR(*GetCurrentLocaleCode()) : TCHAR_TO_WCHAR(*Settings.AcceptLanguageList);
 		CefString(&RequestContextSettings.cache_path) = TCHAR_TO_WCHAR(*GenerateWebCacheFolderName(Settings.CookieStorageLocation));
 		RequestContextSettings.persist_session_cookies = Settings.bPersistSessionCookies;
-#if CEF_VERSION_MAJOR < 128
-		RequestContextSettings.ignore_certificate_errors = Settings.bIgnoreCertificateErrors;
-#endif
 
 		//Create a new one
 		CefRefPtr<FCEFResourceContextHandler> ResourceContextHandler = new FCEFResourceContextHandler(this);

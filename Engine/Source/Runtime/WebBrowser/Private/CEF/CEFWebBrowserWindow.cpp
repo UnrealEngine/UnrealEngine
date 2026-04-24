@@ -278,7 +278,7 @@ namespace {
 class FBrowserBufferedVideo
 {
 public:
-	FBrowserBufferedVideo(uint32 NumFrames) 
+	FBrowserBufferedVideo(uint32 NumFrames)
 		: FrameWriteIndex(0)
 		, FrameReadIndex(0)
 		, FrameCountThisEngineTick(0)
@@ -334,14 +334,14 @@ public:
 		// Grab the next available frame if available. Ensure we don't grab more than one frame per engine tick
 		check(IsInGameThread());
 		FSlateTextureData* SlateTextureData = nullptr;
-		if ( FrameCount > 0 )
+		if (FrameCount > 0)
 		{
 			// Grab the first frame we haven't submitted yet 
 			FFrame& Frame = Frames[FrameReadIndex];
 			SlateTextureData = Frame.SlateTextureData;
 			
 			// Set this to NULL because the renderthread is taking ownership
-			Frame.SlateTextureData = nullptr; 
+			Frame.SlateTextureData = nullptr;
 			FrameReadIndex = (FrameReadIndex + 1) % Frames.Num();
 			FrameCount--;
 		}
@@ -353,7 +353,7 @@ private:
 	struct FFrame
 	{
 		FFrame()
-			: SlateTextureData(nullptr) 
+			: SlateTextureData(nullptr)
 		{}
 		
 		~FFrame()
@@ -626,7 +626,7 @@ bool FCEFWebBrowserWindow::BlockInputInDirectHwndMode() const
 void FCEFWebBrowserWindow::SetViewportSize(FIntPoint WindowSize, FIntPoint WindowPos)
 {
 	// SetViewportSize is called from the browser viewport tick method, which means that since we are receiving ticks, we can mark the browser as visible.
-	if (! bIsDisabled)
+	if (!bIsDisabled)
 	{
 		SetIsHidden(false);
 	}
@@ -949,7 +949,7 @@ void FCEFWebBrowserWindow::PopulateCefKeyEvent(const FKeyEvent& InKeyEvent, CefK
 	OutKeyEvent.native_key_code = InKeyEvent.GetKeyCode();
 	FKey Key = InKeyEvent.GetKey();
 	// helper macro so we can fill in all the A-Z, 0-9 keys
-#define LETTER_KEY_MACRO(val, vkey) else if(Key == EKeys::val) \
+#define LETTER_KEY_MACRO(val, vkey) else if (Key == EKeys::val) \
 	{ \
 		OutKeyEvent.unmodified_character = InKeyEvent.GetCharacter(); \
 		OutKeyEvent.windows_key_code = vkey; \
@@ -1099,43 +1099,43 @@ void FCEFWebBrowserWindow::PopulateCefKeyEvent(const FKeyEvent& InKeyEvent, CefK
 	{
 		OutKeyEvent.windows_key_code = VKEY_CONTROL;
 	}
-	else if(Key == EKeys::NumPadOne)
+	else if (Key == EKeys::NumPadOne)
 	{
 		OutKeyEvent.windows_key_code = VKEY_NUMPAD1;
 	}
-	else if(Key == EKeys::NumPadTwo)
+	else if (Key == EKeys::NumPadTwo)
 	{
 		OutKeyEvent.windows_key_code = VKEY_NUMPAD2;
 	}
-	else if(Key == EKeys::NumPadThree)
+	else if (Key == EKeys::NumPadThree)
 	{
 		OutKeyEvent.windows_key_code = VKEY_NUMPAD3;
 	}
-	else if(Key == EKeys::NumPadFour)
+	else if (Key == EKeys::NumPadFour)
 	{
 		OutKeyEvent.windows_key_code = VKEY_NUMPAD4;
 	}
-	else if(Key == EKeys::NumPadFive)
+	else if (Key == EKeys::NumPadFive)
 	{
 		OutKeyEvent.windows_key_code = VKEY_NUMPAD5;
 	}
-	else if(Key == EKeys::NumPadSix)
+	else if (Key == EKeys::NumPadSix)
 	{
 		OutKeyEvent.windows_key_code = VKEY_NUMPAD6;
 	}
-	else if(Key == EKeys::NumPadSeven)
+	else if (Key == EKeys::NumPadSeven)
 	{
 		OutKeyEvent.windows_key_code = VKEY_NUMPAD7;
 	}
-	else if(Key == EKeys::NumPadEight)
+	else if (Key == EKeys::NumPadEight)
 	{
 		OutKeyEvent.windows_key_code = VKEY_NUMPAD8;
 	}
-	else if(Key == EKeys::NumPadNine)
+	else if (Key == EKeys::NumPadNine)
 	{
 		OutKeyEvent.windows_key_code = VKEY_NUMPAD9;
 	}
-	else if(Key == EKeys::NumPadZero)
+	else if (Key == EKeys::NumPadZero)
 	{
 		OutKeyEvent.windows_key_code = VKEY_NUMPAD0;
 	}
@@ -1192,7 +1192,7 @@ void FCEFWebBrowserWindow::PopulateCefKeyEvent(const FKeyEvent& InKeyEvent, CefK
 #if PLATFORM_MAC
 bool FilterSystemKeyChord(const FKeyEvent& InKeyEvent)
 {
-	if(InKeyEvent.IsControlDown())
+	if (InKeyEvent.IsControlDown())
 	{
 		// Special case for Mac - make sure Cmd+~ is always passed back to the OS
 		if (InKeyEvent.GetKey() == EKeys::Tilde)
@@ -1200,7 +1200,7 @@ bool FilterSystemKeyChord(const FKeyEvent& InKeyEvent)
 			return true;
 		}
 		// Special case for Mac - make sure Cmd+H is always ignored by CEF
-		if (InKeyEvent.GetKey() == EKeys::H )
+		if (InKeyEvent.GetKey() == EKeys::H)
 		{
 			return true;
 		}
@@ -1214,8 +1214,10 @@ bool FCEFWebBrowserWindow::OnKeyDown(const FKeyEvent& InKeyEvent)
 	if (IsValid() && !BlockInputInDirectHwndMode() && !bIgnoreKeyDownEvent)
 	{
 #if PLATFORM_MAC
-		if(FilterSystemKeyChord(InKeyEvent))
+		if (FilterSystemKeyChord(InKeyEvent))
+		{
 			return false;
+		}
 #endif
 		PreviousKeyDownEvent = InKeyEvent;
 		CefKeyEvent KeyEvent;
@@ -1232,8 +1234,10 @@ bool FCEFWebBrowserWindow::OnKeyUp(const FKeyEvent& InKeyEvent)
 	if (IsValid() && !BlockInputInDirectHwndMode() && !bIgnoreKeyUpEvent)
 	{
 #if PLATFORM_MAC
-		if(FilterSystemKeyChord(InKeyEvent))
+		if (FilterSystemKeyChord(InKeyEvent))
+		{
 			return false;
+		}
 #endif
 		PreviousKeyUpEvent = InKeyEvent;
 		CefKeyEvent KeyEvent;
@@ -1308,7 +1312,7 @@ bool FCEFWebBrowserWindow::OnUnhandledKeyEvent(const CefKeyEvent& CefEvent)
 	{
 		CefWindowHandle NativeHandle = InternalCefBrowser->GetHost()->GetWindowHandle();
 
-		switch (CefEvent.type) 
+		switch (CefEvent.type)
 		{
 		case KEYEVENT_RAWKEYDOWN:
 		case KEYEVENT_KEYDOWN:
@@ -1401,7 +1405,7 @@ bool FCEFWebBrowserWindow::OnUnhandledKeyEvent(const CefKeyEvent& CefEvent)
 bool FCEFWebBrowserWindow::OnJSDialog(CefJSDialogHandler::JSDialogType DialogType, const CefString& MessageText, const CefString& DefaultPromptText, CefRefPtr<CefJSDialogCallback> Callback, bool& OutSuppressMessage)
 {
 	bool Retval = false;
-	if ( OnShowDialog().IsBound() )
+	if (OnShowDialog().IsBound())
 	{
 		TSharedPtr<IWebBrowserDialog> Dialog(new FCEFWebBrowserDialog(DialogType, MessageText, DefaultPromptText, Callback));
 		EWebBrowserDialogEventResponse EventResponse = OnShowDialog().Execute(TWeakPtr<IWebBrowserDialog>(Dialog));
@@ -1436,14 +1440,7 @@ bool FCEFWebBrowserWindow::OnJSDialog(CefJSDialogHandler::JSDialogType DialogTyp
 	return Retval;
 }
 
-bool FCEFWebBrowserWindow::OnFileDialog(CefDialogHandler::FileDialogMode Mode, const CefString& DialogTitle, const CefString& DefaultFilePath, const std::vector<CefString>& AcceptFilters,
-#if CEF_VERSION_MAJOR < 128
-		int SelectedAcceptFilter,
-#else
-		const std::vector<CefString>& AcceptExtensions,
-		const std::vector<CefString>& AcceptDescriptions,
-#endif
-		CefRefPtr<CefFileDialogCallback> Callback)
+bool FCEFWebBrowserWindow::OnFileDialog(CefDialogHandler::FileDialogMode Mode, const CefString& DialogTitle, const CefString& DefaultFilePath, const std::vector<CefString>& AcceptFilters, const std::vector<CefString>& AcceptExtensions, const std::vector<CefString>& AcceptDescriptions, CefRefPtr<CefFileDialogCallback> Callback)
 {
 	// This would prevent a file dialog from opening.
 	UE_LOGF(LogWebBrowser, Error, "FileDialogs are prevented.");
@@ -1453,7 +1450,7 @@ bool FCEFWebBrowserWindow::OnFileDialog(CefDialogHandler::FileDialogMode Mode, c
 bool FCEFWebBrowserWindow::OnBeforeUnloadDialog(const CefString& MessageText, bool IsReload, CefRefPtr<CefJSDialogCallback> Callback)
 {
 	bool Retval = false;
-	if ( OnShowDialog().IsBound() )
+	if (OnShowDialog().IsBound())
 	{
 		TSharedPtr<IWebBrowserDialog> Dialog(new FCEFWebBrowserDialog(MessageText, IsReload, Callback));
 		EWebBrowserDialogEventResponse EventResponse = OnShowDialog().Execute(TWeakPtr<IWebBrowserDialog>(Dialog));
@@ -1486,7 +1483,7 @@ void FCEFWebBrowserWindow::OnResetDialogState()
 
 void FCEFWebBrowserWindow::OnRenderProcessTerminated(CefRequestHandler::TerminationStatus Status)
 {
-	if(bRecoverFromRenderProcessCrash)
+	if (bRecoverFromRenderProcessCrash)
 	{
 		bRecoverFromRenderProcessCrash = false;
 		NotifyDocumentError((int)ERR_FAILED); // Only attempt a single recovery at a time
@@ -1505,7 +1502,7 @@ FReply FCEFWebBrowserWindow::OnMouseButtonDown(const FGeometry& MyGeometry, cons
 		// CEF only supports left, right, and middle mouse buttons
 		bool bIsCefSupportedButton = (Button == EKeys::LeftMouseButton || Button == EKeys::RightMouseButton || Button == EKeys::MiddleMouseButton);
 
-		if(bIsCefSupportedButton)
+		if (bIsCefSupportedButton)
 		{
 			CefBrowserHost::MouseButtonType Type =
 				(Button == EKeys::LeftMouseButton ? MBT_LEFT : (
@@ -1535,7 +1532,7 @@ FReply FCEFWebBrowserWindow::OnMouseButtonUp(const FGeometry& MyGeometry, const 
 		// CEF only supports left, right, and middle mouse buttons
 		bool bIsCefSupportedButton = (Button == EKeys::LeftMouseButton || Button == EKeys::RightMouseButton || Button == EKeys::MiddleMouseButton);
 
-		if(bIsCefSupportedButton)
+		if (bIsCefSupportedButton)
 		{
 			CefBrowserHost::MouseButtonType Type =
 				(Button == EKeys::LeftMouseButton ? MBT_LEFT : (
@@ -1550,18 +1547,18 @@ FReply FCEFWebBrowserWindow::OnMouseButtonUp(const FGeometry& MyGeometry, const 
 			InternalCefBrowser->GetHost()->SendMouseClickEvent(Event, Type, true, 1);
 			Reply = FReply::Handled();
 		}
-		else if(Button == EKeys::ThumbMouseButton && bThumbMouseButtonNavigation)
+		else if (Button == EKeys::ThumbMouseButton && bThumbMouseButtonNavigation)
 		{
-			if(CanGoBack())
+			if (CanGoBack())
 			{
 				GoBack();
 				Reply = FReply::Handled();
 			}
 
 		}
-		else if(Button == EKeys::ThumbMouseButton2 && bThumbMouseButtonNavigation)
+		else if (Button == EKeys::ThumbMouseButton2 && bThumbMouseButtonNavigation)
 		{
-			if(CanGoForward())
+			if (CanGoForward())
 			{
 				GoForward();
 				Reply = FReply::Handled();
@@ -1581,7 +1578,7 @@ FReply FCEFWebBrowserWindow::OnMouseButtonDoubleClick(const FGeometry& MyGeometr
 		// CEF only supports left, right, and middle mouse buttons
 		bool bIsCefSupportedButton = (Button == EKeys::LeftMouseButton || Button == EKeys::RightMouseButton || Button == EKeys::MiddleMouseButton);
 
-		if(bIsCefSupportedButton)
+		if (bIsCefSupportedButton)
 		{
 			CefBrowserHost::MouseButtonType Type =
 				(Button == EKeys::LeftMouseButton ? MBT_LEFT : (
@@ -1654,11 +1651,11 @@ bool FCEFWebBrowserWindow::GetSupportsMouseWheel() const
 FReply FCEFWebBrowserWindow::OnTouchGesture(const FGeometry& MyGeometry, const FPointerEvent& GestureEvent, bool bIsPopup)
 {
 	FReply Reply = FReply::Unhandled();
-	if(IsValid() && bSupportsMouseWheel && !BlockInputInDirectHwndMode())
+	if (IsValid() && bSupportsMouseWheel && !BlockInputInDirectHwndMode())
 	{
 		const EGestureEvent GestureType = GestureEvent.GetGestureType();
 		const FVector2D& GestureDelta = GestureEvent.GetGestureDelta();
-		if ( GestureType == EGestureEvent::Scroll )
+		if (GestureType == EGestureEvent::Scroll)
 		{
 			CefMouseEvent Event = GetCefMouseEvent(MyGeometry, GestureEvent, bIsPopup);
 			InternalCefBrowser->GetHost()->SendMouseWheelEvent(Event, GestureDelta.X, GestureDelta.Y);
@@ -1672,7 +1669,7 @@ FReply FCEFWebBrowserWindow::OnTouchGesture(const FGeometry& MyGeometry, const F
 FReply FCEFWebBrowserWindow::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, bool bIsPopup)
 {
 	FReply Reply = FReply::Unhandled();
-	if(IsValid() && bSupportsMouseWheel && !BlockInputInDirectHwndMode())
+	if (IsValid() && bSupportsMouseWheel && !BlockInputInDirectHwndMode())
 	{
 #if PLATFORM_WINDOWS
 		// The original delta is reduced so this should bring it back to what CEF expects
@@ -1714,11 +1711,7 @@ void FCEFWebBrowserWindow::OnFocus(bool SetFocus, bool bIsPopup)
 	// Only notify focus if there is no popup menu with focus, as SetFocus will dismiss any popup menus.
 	if (IsValid() && !bPopupHasFocus)
 	{
-#if CEF_VERSION_MAJOR < 128
-		InternalCefBrowser->GetHost()->SendFocusEvent(bMainHasFocus);
-#else
 		InternalCefBrowser->GetHost()->SetFocus(bMainHasFocus);
-#endif
 	}
 }
 
@@ -1810,7 +1803,9 @@ void FCEFWebBrowserWindow::CloseBrowser(bool bForce, bool bBlockTillClosed)
 		{
 			NSView *browserView = CAST_CEF_WINDOW_HANDLE_TO_NSVIEW(NativeWindowHandle);
 			if (browserView != nil)
+			{
 				[browserView removeFromSuperview];
+			}
 		}
 #endif
 		// In case this is called from inside a CEF event handler, use CEF's task mechanism to
@@ -1837,7 +1832,7 @@ void FCEFWebBrowserWindow::CloseBrowser(bool bForce, bool bBlockTillClosed)
 			const double StartWaitAppTime = FPlatformTime::Seconds();
 			while (InternalCefBrowser != nullptr)
 			{
-				if (FPlatformTime::Seconds() - StartWaitAppTime > CloseWaitTimeout )
+				if (FPlatformTime::Seconds() - StartWaitAppTime > CloseWaitTimeout)
 				{
 					UE_LOGF(LogWebBrowser, Error, "CloseBrowser - took more than %0.2f second to close. Abandoning wait...", CloseWaitTimeout);
 					break; // don't spin forever
@@ -1888,8 +1883,8 @@ void FCEFWebBrowserWindow::GetViewRect(CefRect& Rect)
 	else
 	{
 		// CEF requires a minimum of a 1px in each dimension to correctly run
-		Rect.width = FMath::Max( ViewportSize.X, 1);
-		Rect.height = FMath::Max( ViewportSize.Y, 1);
+		Rect.width = FMath::Max(ViewportSize.X, 1);
+		Rect.height = FMath::Max(ViewportSize.Y, 1);
 	}
 }
 
@@ -1948,7 +1943,7 @@ void FCEFWebBrowserWindow::NotifyDocumentError(int InErrorCode)
 
 void FCEFWebBrowserWindow::NotifyDocumentLoadingStateChange(bool IsLoading)
 {
-	if (! IsLoading)
+	if (!IsLoading)
 	{
 		bIsInitialized = true;
 
@@ -2070,7 +2065,7 @@ void FCEFWebBrowserWindow::OnPaint(CefRenderHandler::PaintElementType Type, cons
 
 	if (UpdatableTextures[Type] != nullptr)
 	{
-		if (Type == PET_VIEW && BufferedVideo.IsValid() )
+		if (Type == PET_VIEW && BufferedVideo.IsValid())
 		{
 			// If we're using bufferedVideo, submit the frame to it
 			bNeedsRedraw = BufferedVideo->SubmitFrame(Width, Height, Buffer, DirtyRect);
@@ -2109,12 +2104,7 @@ void FCEFWebBrowserWindow::OnPaint(CefRenderHandler::PaintElementType Type, cons
 	}
 }
 
-void FCEFWebBrowserWindow::OnAcceleratedPaint(CefRenderHandler::PaintElementType Type, const CefRenderHandler::RectList& DirtyRects,
-#if CEF_VERSION_MAJOR < 128
-	void* SharedHandle)
-#else
-	const CefAcceleratedPaintInfo& Info)
-#endif
+void FCEFWebBrowserWindow::OnAcceleratedPaint(CefRenderHandler::PaintElementType Type, const CefRenderHandler::RectList& DirtyRects, const CefAcceleratedPaintInfo& Info)
 {
 	FIntRect DirtyRect = (DirtyRects.size() == 1) ? FIntRect(DirtyRects[0].x, DirtyRects[0].y, DirtyRects[0].x + DirtyRects[0].width, DirtyRects[0].y + DirtyRects[0].height) : FIntRect();
 	FIntRect ViewportRect = FIntRect(0, 0, ViewportSize.X, ViewportSize.Y).Scale(ViewportDPIScaleFactor);
@@ -2141,7 +2131,6 @@ void FCEFWebBrowserWindow::OnAcceleratedPaint(CefRenderHandler::PaintElementType
 		}
 	}
 
-#if CEF_VERSION_MAJOR >= 128
 #  if PLATFORM_WINDOWS
 	void* SharedHandle = Info.shared_texture_handle;
 #  elif PLATFORM_MAC
@@ -2149,7 +2138,6 @@ void FCEFWebBrowserWindow::OnAcceleratedPaint(CefRenderHandler::PaintElementType
 #  else
 	void* SharedHandle = nullptr;
 #  endif
-#endif
 
 #if PLATFORM_MAC
 	// an IOSurface backs the handle here and its texture is automatically updated if changed, so we only need to
@@ -2163,19 +2151,24 @@ void FCEFWebBrowserWindow::OnAcceleratedPaint(CefRenderHandler::PaintElementType
 	if (Type == PET_VIEW)
 	{
 		bool bWasCorrectNativeCefBuffer = bHasCorrectNativeCefBuffer;
-		bHasCorrectNativeCefBuffer = (DirtyRect == ViewportRect);
+#if CEF_VERSION_MAJOR >= 147
+		const FIntRect SourceRect = FIntRect(Info.extra.content_rect.x, Info.extra.content_rect.y, Info.extra.content_rect.x + Info.extra.content_rect.width, Info.extra.content_rect.y + Info.extra.content_rect.height);
+#else
+		const FIntRect SourceRect = DirtyRect;
+#endif
+		bHasCorrectNativeCefBuffer = (SourceRect == ViewportRect);
 		if (!bHasCorrectNativeCefBuffer)
 		{
-			UE_LOGF(LogWebBrowser, Verbose, "FCEFWebBrowserWindow::OnAcceleratedPaint: Frame size still wrong after %zu frames: %dx%d -> %dx%d (%d, %d)", NumFramesSinceViewportResize, ViewportRect.Width(), ViewportRect.Height(), DirtyRect.Width(), DirtyRect.Height(), DirtyRect.Min.X, DirtyRect.Min.Y);
+			UE_LOGF(LogWebBrowser, Verbose, "FCEFWebBrowserWindow::OnAcceleratedPaint: Frame size still wrong after %zu frames: %dx%d -> %dx%d (%d, %d)", NumFramesSinceViewportResize, ViewportRect.Width(), ViewportRect.Height(), SourceRect.Width(), SourceRect.Height(), SourceRect.Min.X, SourceRect.Min.Y);
 		}
 		else if (!bWasCorrectNativeCefBuffer)
 		{
-			UE_LOGF(LogWebBrowser, Verbose, "FCEFWebBrowserWindow::OnAcceleratedPaint: Frame size OK again after %zu frames: %dx%d -> %dx%d (%d, %d)", NumFramesSinceViewportResize, ViewportRect.Width(), ViewportRect.Height(), DirtyRect.Width(), DirtyRect.Height(), DirtyRect.Min.X, DirtyRect.Min.Y);
+			UE_LOGF(LogWebBrowser, Verbose, "FCEFWebBrowserWindow::OnAcceleratedPaint: Frame size OK again after %zu frames: %dx%d -> %dx%d (%d, %d)", NumFramesSinceViewportResize, ViewportRect.Width(), ViewportRect.Height(), SourceRect.Width(), SourceRect.Height(), SourceRect.Min.X, SourceRect.Min.Y);
 		}
 
 		// During resizing, CEF occasionally sends textures with black bars either above/below or left/right and distorted content in between, we want to ignore these textures.
-		// Fortunately, the DirtyRect for these textures (and only these) has a non-zero X/Y depending on the black bars orientation, so we can detect them without inspecting the content.
-		if (DirtyRect.Min.X > 0 || DirtyRect.Min.Y > 0)
+		// Fortunately, the SourceRect for these textures (and only these) has a non-zero X/Y depending on the black bars orientation, so we can detect them without inspecting the content.
+		if (SourceRect.Min.X > 0 || SourceRect.Min.Y > 0)
 		{
 			// force a CEF resize even if we were below the threshold, as CEF considers those "good" frames and will stop sending more until requested
 			NumFramesSinceViewportResize = MIN_FRAMES_FOR_CEF_RESIZE;
@@ -2205,10 +2198,10 @@ void FCEFWebBrowserWindow::OnAcceleratedPaint(CefRenderHandler::PaintElementType
 
 void FCEFWebBrowserWindow::UpdateVideoBuffering()
 {
-	if (BufferedVideo.IsValid() && UpdatableTextures[PET_VIEW] != nullptr )
+	if (BufferedVideo.IsValid() && UpdatableTextures[PET_VIEW] != nullptr)
 	{
 		FSlateTextureData* SlateTextureData = BufferedVideo->GetNextFrameTextureData();
-		if (SlateTextureData != nullptr )
+		if (SlateTextureData != nullptr)
 		{
 			UpdatableTextures[PET_VIEW]->UpdateTextureThreadSafeWithTextureData(SlateTextureData);
 			HandleRenderingError();
@@ -2426,14 +2419,14 @@ EWebTransitionSourceQualifier TransitionTypeToSourceQualifierEnum(const CefReque
 	}
 }
 
-bool FCEFWebBrowserWindow::OnBeforeBrowse( CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request, bool user_gesture, bool bIsRedirect )
+bool FCEFWebBrowserWindow::OnBeforeBrowse(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request, bool user_gesture, bool bIsRedirect)
 {
 	if (InternalCefBrowser != nullptr && InternalCefBrowser->IsSame(Browser))
 	{
 		CefRefPtr<CefFrame> MainFrame = InternalCefBrowser->GetMainFrame();
 		if (MainFrame.get() != nullptr)
 		{
-			if(OnBeforeBrowse().IsBound())
+			if (OnBeforeBrowse().IsBound())
 			{
 				FString Url = WCHAR_TO_TCHAR(Request->GetURL().ToWString().c_str());
 				bool bIsMainFrame = Frame->IsMain();
@@ -2546,7 +2539,7 @@ void FCEFWebBrowserWindow::HandleOnConsoleMessage(CefRefPtr<CefBrowser> Browser,
 	ConsoleMessageDelegate.ExecuteIfBound(WCHAR_TO_TCHAR(Message.ToWString().c_str()), WCHAR_TO_TCHAR(Source.ToWString().c_str()), Line, CefLogSeverityToWebBrowser(Level));
 }
 
-TOptional<FString> FCEFWebBrowserWindow::GetResourceContent( CefRefPtr< CefFrame > Frame, CefRefPtr< CefRequest > Request)
+TOptional<FString> FCEFWebBrowserWindow::GetResourceContent(CefRefPtr< CefFrame > Frame, CefRefPtr< CefRequest > Request)
 {
 	if (ContentsToLoad.IsSet())
 	{
@@ -2559,7 +2552,7 @@ TOptional<FString> FCEFWebBrowserWindow::GetResourceContent( CefRefPtr< CefFrame
 		FString Method = WCHAR_TO_TCHAR(Request->GetMethod().ToWString().c_str());
 		FString Url = WCHAR_TO_TCHAR(Request->GetURL().ToWString().c_str());
 		FString Response;
-		if ( OnLoadUrl().Execute(Method, Url, Response))
+		if (OnLoadUrl().Execute(Method, Url, Response))
 		{
 			return Response;
 		}
@@ -2792,12 +2785,12 @@ void FCEFWebBrowserWindow::ProcessPendingNavigation()
 
 void FCEFWebBrowserWindow::SetIsHidden(bool bValue)
 {
-	if( bIsHidden == bValue )
+	if (bIsHidden == bValue)
 	{
 		return;
 	}
 	bIsHidden = bValue;
-	if ( IsValid() )
+	if (IsValid())
 	{
 		CefRefPtr<CefBrowserHost> BrowserHost = InternalCefBrowser->GetHost();
 #if PLATFORM_WINDOWS
@@ -2807,7 +2800,7 @@ void FCEFWebBrowserWindow::SetIsHidden(bool bValue)
 			// When rendering directly into a subwindow, we must hide the native window when fully obscured
 			::ShowWindow(NativeWindowHandle, bIsHidden ? SW_HIDE : SW_SHOW);
 
-			if (bIsHidden )
+			if (bIsHidden)
 			{
 				TSharedPtr<SWindow> ParentWindowPtr = ParentWindow.Pin();
 				if (::IsWindowEnabled(NativeWindowHandle) && ParentWindowPtr.IsValid())
@@ -2842,7 +2835,7 @@ void FCEFWebBrowserWindow::SetIsHidden(bool bValue)
 		if (NativeWindowHandle != nullptr)
 		{
 			NSView *browserView = CAST_CEF_WINDOW_HANDLE_TO_NSVIEW(NativeWindowHandle);
-			if(bIsHidden)
+			if (bIsHidden)
 			{
 				[browserView setHidden:YES];
 			}
@@ -2981,13 +2974,11 @@ bool FCEFWebBrowserWindow::OnProcessMessageReceived(CefRefPtr<CefBrowser> Browse
 		UE_LOGF(LogWebBrowser, Warning, "Received a process message for a browser window in invalid state, ignoring.");
 		return false;
 	}
-#if CEF_VERSION_MAJOR >= 128
 	if (!Browser || !Browser->IsValid())
 	{
 		UE_LOGF(LogWebBrowser, Warning, "Received a process message with an invalid browser state, ignoring.");
 		return false;
 	}
-#endif
 
 	bool bHandled = Scripting->OnProcessMessageReceived(Browser, SourceProcess, Message);
 
@@ -3037,7 +3028,7 @@ void FCEFWebBrowserWindow::OnBrowserClosing()
 
 void FCEFWebBrowserWindow::OnBrowserClosed()
 {
-	if(OnCloseWindow().IsBound())
+	if (OnCloseWindow().IsBound())
 	{
 		OnCloseWindow().Execute(TWeakPtr<IWebBrowserWindow>(SharedThis(this)));
 	}
