@@ -392,6 +392,24 @@ EEditAction::Type FEditorModeTools::GetActionEditDuplicate()
 	return ReturnedAction;
 }
 
+EEditAction::Type FEditorModeTools::GetActionDragDuplicate()
+{
+	EEditAction::Type ReturnedAction = EEditAction::Skip;
+	ForEachEdMode([&ReturnedAction](UEdMode* Mode)
+		{
+			const EEditAction::Type EditAction = Mode->GetActionDragDuplicate();
+			if (EditAction == EEditAction::Process || EditAction == EEditAction::Halt)
+			{
+				ReturnedAction = EditAction;
+				return false;
+			}
+
+			return true;
+		});
+
+	return ReturnedAction;
+}
+
 EEditAction::Type FEditorModeTools::GetActionEditDelete()
 {
 	EEditAction::Type ReturnedAction = EEditAction::Skip;

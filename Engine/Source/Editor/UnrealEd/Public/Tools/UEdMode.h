@@ -90,6 +90,7 @@ public:
 	virtual EEditAction::Type GetActionEditCut() { return EEditAction::Skip; }
 	virtual EEditAction::Type GetActionEditCopy() { return EEditAction::Skip; }
 	virtual EEditAction::Type GetActionEditPaste() { return EEditAction::Skip; }
+	virtual EEditAction::Type GetActionDragDuplicate() { return GetActionEditDuplicate(); }
 	virtual bool ProcessEditDuplicate() { return false; }
 	UNREALED_API virtual bool ProcessEditDelete();
 	virtual bool ProcessEditCut() { return false; }

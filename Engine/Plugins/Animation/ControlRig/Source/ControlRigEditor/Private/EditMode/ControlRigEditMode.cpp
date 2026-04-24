@@ -4645,11 +4645,10 @@ void FControlRigEditMode::PostUndo()
 
 }
 
-EEditAction::Type FControlRigEditMode::GetActionEditDuplicate()
+EEditAction::Type FControlRigEditMode::GetActionDragDuplicate()
 {
-	// Halt edit duplicate while tracking.
-	// e.g. Alt + Drag duplicate will not work with Control Rig Ed Mode, but Ctrl + D will
-	return bIsTracking ? EEditAction::Halt : EEditAction::Skip;
+	// Halt edit duplicate from a gizmo alt-drag action.
+	return EEditAction::Halt;
 }
 
 void FControlRigEditMode::ClearOutHidden(UControlRig* InControlRig)

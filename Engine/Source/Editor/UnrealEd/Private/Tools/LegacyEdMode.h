@@ -43,6 +43,7 @@ public:
 	UNREALED_API virtual EEditAction::Type GetActionEditCut() override;
 	UNREALED_API virtual EEditAction::Type GetActionEditCopy() override;
 	UNREALED_API virtual EEditAction::Type GetActionEditPaste() override;
+	UNREALED_API virtual EEditAction::Type GetActionDragDuplicate() override;
 	UNREALED_API virtual bool IsSnapRotationEnabled() override;
 	UNREALED_API virtual bool SnapRotatorToGridOverride(FRotator& Rotation) override;
 	UNREALED_API virtual void ActorsDuplicatedNotify(TArray<AActor*>& PreDuplicateSelection, TArray<AActor*>& PostDuplicateSelection, bool bOffsetLocations) override;

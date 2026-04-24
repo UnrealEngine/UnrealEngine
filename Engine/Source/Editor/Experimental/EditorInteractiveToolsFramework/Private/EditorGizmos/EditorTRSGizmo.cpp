@@ -1404,6 +1404,16 @@ void UEditorTRSGizmo::SetupBehaviors()
 	UMouseHoverBehavior* HoverBehavior = NewObject<UMouseHoverBehavior>();
 	HoverBehavior->Initialize(this);
 	HoverBehavior->SetDefaultPriority(FInputCapturePriority(FInputCapturePriority::DEFAULT_GIZMO_PRIORITY));
+	HoverBehavior->HoverModifierCheckFunc = [this](const FInputDeviceState& InputDeviceState)
+	{
+		// Filter out Alt unless we need it for duplication
+		if (FInputDeviceState::IsAltKeyDown(InputDeviceState))
+		{
+			return AllowsDragDuplicate();
+		}
+
+		return true;
+	};
 	AddInputBehavior(HoverBehavior);
 
 	// Add default mouse input behavior
@@ -3956,7 +3966,7 @@ void UEditorTRSGizmo::DuplicateSelection(bool bDroppingDuplicate) const
 
 	const bool bIsGlobalModeTools = &GLevelEditorModeTools() == ModeTools;
 	// "Active" Component visualizers process inputs, so they might want to handle Alt + Drag differently (e.g. spline points editing)
-	if ((bIsGlobalModeTools && GUnrealEd->ComponentVisManager.IsActive()) || ModeTools->GetActionEditDuplicate() != EEditAction::Skip)
+	if ((bIsGlobalModeTools && GUnrealEd->ComponentVisManager.IsActive()) || ModeTools->GetActionDragDuplicate() != EEditAction::Skip)
 	{
 		return;
 	}
@@ -4012,14 +4022,74 @@ void UEditorTRSGizmo::DuplicateSelection(bool bDroppingDuplicate) const
 bool UEditorTRSGizmo::AllowsDragDuplicate() const
 {
 	const bool bDuplicateInCurrentMode = CurrentMode == EGizmoTransformMode::Translate || (CurrentMode == EGizmoTransformMode::Rotate && GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.bDragDuplicateOnRotation);
-
-	bool bUpdatingPivot = bOnlyUpdatePivot;
-	if (ActiveTarget)
+	if (!bDuplicateInCurrentMode)
 	{
-		bUpdatingPivot |= ActiveTarget->bSetPivotMode;
+		return false;
+	}
+	
+	if (CurrentMode == EGizmoTransformMode::Scale)
+	{
+		return false;
+	}
+	
+	if (CurrentMode == EGizmoTransformMode::Rotate && !GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.bDragDuplicateOnRotation)
+	{
+		return false;
 	}
 
-	return bDuplicateInCurrentMode && !bUpdatingPivot;
+	if (bOnlyUpdatePivot)
+	{
+		return false;
+	}
+	
+	if (ActiveTarget && ActiveTarget->bSetPivotMode)
+	{
+		return false;
+	}
+
+	// Mirror the checks in `DuplicateSelection`. If the duplication would be skipped, don't allow it.
+	IAssetEditorContextInterface* AssetEditorContext = nullptr;
+
+	if (const UInteractiveGizmoManager* const GizmoManager = GetGizmoManager())
+	{
+		if (const UContextObjectStore* const ContextObjectStore = GizmoManager->GetContextObjectStore())
+		{
+			AssetEditorContext = ContextObjectStore->FindContext<IAssetEditorContextInterface>();
+		}
+	}
+
+	if (!AssetEditorContext)
+	{
+		return false;
+	}
+	
+	UTypedElementCommonActions* CommonActions = AssetEditorContext->GetCommonActions();
+	UTypedElementSelectionSet* ModeToolsSelectionSet = AssetEditorContext->GetMutableSelectionSet();
+
+	if (!CommonActions || !CommonActions->CanDuplicateSelectedElements(ModeToolsSelectionSet))
+	{
+		return false;
+	}
+
+	FEditorModeTools* ModeTools = nullptr;
+	if (const IToolkitHost* const ToolkitHost = AssetEditorContext->GetToolkitHost())
+	{
+		ModeTools = &ToolkitHost->GetEditorModeManager();
+	}
+
+	if (!ModeTools)
+	{
+		return false;
+	}
+
+	const bool bIsGlobalModeTools = &GLevelEditorModeTools() == ModeTools;
+	// "Active" Component visualizers process inputs, so they might want to handle Alt + Drag differently (e.g. spline points editing)
+	if ((bIsGlobalModeTools && GUnrealEd->ComponentVisManager.IsActive()) || ModeTools->GetActionDragDuplicate() != EEditAction::Skip)
+	{
+		return false;
+	}
+	
+	return true;
 }
 
 bool UEditorTRSGizmo::IsRotationPrecisionMode() const

@@ -533,6 +533,7 @@ public:
 	UNREALED_API EEditAction::Type  GetActionEditCut();
 	UNREALED_API EEditAction::Type  GetActionEditCopy();
 	UNREALED_API EEditAction::Type GetActionEditPaste();
+	UNREALED_API EEditAction::Type GetActionDragDuplicate();
 
 	UE_DEPRECATED(5.0, "This function is redundant, and is handled as part of a call to ActivateMode.")
 	UNREALED_API void DeactivateOtherVisibleModes(FEditorModeID InMode);

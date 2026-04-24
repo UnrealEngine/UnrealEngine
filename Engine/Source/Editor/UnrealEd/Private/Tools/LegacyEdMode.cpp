@@ -71,6 +71,11 @@ EEditAction::Type ULegacyEdModeWrapper::GetActionEditDuplicate()
 	return LegacyEditorMode->GetActionEditDuplicate();
 }
 
+EEditAction::Type ULegacyEdModeWrapper::GetActionDragDuplicate()
+{
+	return LegacyEditorMode->GetActionDragDuplicate();
+}
+
 EEditAction::Type ULegacyEdModeWrapper::GetActionEditDelete()
 {
 	return LegacyEditorMode->GetActionEditDelete();
