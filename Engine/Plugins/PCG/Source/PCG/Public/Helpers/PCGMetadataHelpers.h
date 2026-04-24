@@ -121,7 +121,9 @@ namespace PCGMetadataHelpers
 			case EPCGMetadataTypes::Quaternion:     // fall-through
 			case EPCGMetadataTypes::Transform:      // fall-through
 			case EPCGMetadataTypes::SoftObjectPath: // fall-through
+			case EPCGMetadataTypes::SoftObject:     // fall-through
 			case EPCGMetadataTypes::SoftClassPath:  // fall-through
+			case EPCGMetadataTypes::SoftClass:
 				return true;
 			// This is automatically converted in the accessor to a Double
 			case EPCGMetadataTypes::Float: // fall-through

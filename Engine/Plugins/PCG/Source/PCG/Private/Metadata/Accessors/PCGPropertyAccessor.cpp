@@ -9,15 +9,6 @@
 
 namespace PCGPropertyAccessor
 {
-	void LogErrorNotGameThread(const FSoftObjectPath& Value)
-	{
-#if !NO_LOGGING
-		PCGLog::LogErrorOnGraph(FText::Format(
-			LOCTEXT("NotGameThread", "[FPCGPropertyObjectPtrAccessor::SetRange] Tried to write '{0}' into an Object property, but it wasn't loaded and it is not on the game thread. We can't load objects outside of the game thread."),
-			FText::FromString(Value.ToString())));
-#endif // !NO_LOGGING
-	}
-	
 	void LogErrorForInvalidObjectWrite(const UClass* PropertyClass, const UClass* ObjectClass, const FSoftObjectPath& Value)
 	{
 #if !NO_LOGGING
