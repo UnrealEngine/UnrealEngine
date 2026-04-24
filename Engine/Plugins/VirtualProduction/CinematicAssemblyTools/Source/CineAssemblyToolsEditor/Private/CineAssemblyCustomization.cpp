@@ -2,31 +2,54 @@
 
 #include "CineAssemblyCustomization.h"
 
-#include "Algo/Contains.h"
-#include "Algo/IndexOf.h"
 #include "Algo/Find.h"
 #include "CineAssembly.h"
 #include "CineAssemblyNamingTokens.h"
+#include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "MovieSceneMetaData.h"
 #include "ProductionSettings.h"
 #include "PropertyCustomizationHelpers.h"
 #include "SNamingTokensEditableTextBox.h"
 #include "STemplateStringEditableTextBox.h"
+#include "UI/CineAssembly/CineAssemblyMetadataWidgets.h"
 #include "UI/SAssemblyMetadataLink.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Input/SNumericEntryBox.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "CineAssemblyCustomization"
+
+namespace UE::CineAssemblyTools::Private
+{
+	constexpr float AssetRowIndentWidth = 24.0f;
+	constexpr float AssetRowLabelColumnWidth = 120.0f;
+
+	/** Walk the ParentAssembly chain upward toward the RootAssembly (the one being customized). Return false if any parent will not be created, true otherwise */
+	bool IsAncestryEnabled(UCineAssembly* ParentAssembly, UCineAssembly* RootAssembly)
+	{
+		UCineAssembly* CurrentAssembly = ParentAssembly;
+		while (CurrentAssembly && CurrentAssembly != RootAssembly)
+		{
+			if (!CurrentAssembly->bShouldCreate)
+			{
+				return false;
+			}
+			CurrentAssembly = CurrentAssembly->GetParentAssembly().Get();
+		}
+		return true;
+	}
+}
 
 TSharedRef<IDetailCustomization> FCineAssemblyCustomization::MakeInstance()
 {
@@ -58,7 +81,7 @@ void FCineAssemblyCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBu
 
 	CustomizeDefaultCategory(DetailBuilder);
 	CustomizeMetadataCategory(DetailBuilder);
-	CustomizeSubsequenceCategory(DetailBuilder);
+	CustomizeManagedAssetsCategory(DetailBuilder);
 }
 
 void FCineAssemblyCustomization::CustomizeDefaultCategory(IDetailLayoutBuilder& DetailBuilder)
@@ -248,55 +271,6 @@ void FCineAssemblyCustomization::CustomizeMetadataCategory(IDetailLayoutBuilder&
 	}
 }
 
-void FCineAssemblyCustomization::CustomizeSubsequenceCategory(IDetailLayoutBuilder& DetailBuilder)
-{
-	const UCineAssemblySchema* BaseSchema = CustomizedCineAssembly->GetSchema();
-	if (!BaseSchema)
-	{
-		return;
-	}
-
-	// Add a new category for Schema Subsequences
-	const FText SubsequencesCategoryName = LOCTEXT("SchemaSubseuqnecesCategoryName", "Subsequences");
-	IDetailCategoryBuilder& SubsequenceCategory = DetailBuilder.EditCategory("SchemaSubsequences", SubsequencesCategoryName);
-
-	SubAssemblyNames.Reset();
-	// TODO: Fix this customization to display the SubAssembly names from the Customized Assembly's SubSequences
-
-	for (int32 Index = 0; Index < SubAssemblyNames.Num(); ++Index)
-	{
-		SubsequenceCategory.AddCustomRow(FText::GetEmpty())
-			.RowTag(GET_MEMBER_NAME_CHECKED(UCineAssembly, SubAssemblyNames))
-			.NameContent()
-			.HAlign(HAlign_Right)
-			[
-				SNew(SCheckBox)
-					.IsChecked_Raw(this, &FCineAssemblyCustomization::IsSubAssemblyChecked, Index)
-					.OnCheckStateChanged_Raw(this, &FCineAssemblyCustomization::SubAssemblyCheckStateChanged, Index)
-			]
-			.ValueContent()
-			.HAlign(HAlign_Fill)
-			[
-				SNew(SNamingTokensEditableTextBox)
-					.Contexts({ NamingTokenContext.Get() })
-					.FilterArgs(FilterArgs)
-					.EvaluationFrequency(1.0f)
-					.Text_Lambda([this, Index]()
-						{
-							return GetSubAssemblyTemplateName(Index);
-						})
-					.OnTextCommitted_Lambda([this, Index](const FText& InText, ETextCommit::Type InCommitType)
-						{
-							SetSubAssemblyTemplateName(Index, InText, ETemplateStringType::Template);
-						})
-					.OnTokenizedTextEvaluated_Lambda([this, Index](const FText& InText)
-						{
-							SetSubAssemblyTemplateName(Index, InText, ETemplateStringType::Resolved);
-						})
-			];
-	}
-}
-
 TSharedRef<SWidget> FCineAssemblyCustomization::MakeMetadataWidget(IDetailLayoutBuilder& DetailBuilder, const FAssemblyMetadataDesc& MetadataDesc)
 {
 	auto WrapWidgetInMetadataLink = [this, &MetadataDesc](TSharedRef<SWidget> WidgetToWrap) -> TSharedRef<SWidget>
@@ -482,35 +456,6 @@ bool FCineAssemblyCustomization::ShouldFilterAssetBySchema(const FAssetData& InA
 	return false;
 }
 
-ECheckBoxState FCineAssemblyCustomization::IsSubAssemblyChecked(int32 Index) const
-{
-	if (SubAssemblyNames.IsValidIndex(Index))
-	{
-		const FTemplateString& SubAssemblyName = SubAssemblyNames[Index];
-		const bool bResult = Algo::ContainsBy(CustomizedCineAssembly->SubAssemblyNames, SubAssemblyName.Template, &FTemplateString::Template);
-		return bResult ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-	}
-	return ECheckBoxState::Undetermined;
-}
-
-void FCineAssemblyCustomization::SubAssemblyCheckStateChanged(ECheckBoxState CheckBoxState, int32 Index)
-{
-	if (SubAssemblyNames.IsValidIndex(Index))
-	{
-		FTemplateString& SubAssemblyName = SubAssemblyNames[Index];
-
-		if (CheckBoxState == ECheckBoxState::Checked)
-		{
-			CustomizedCineAssembly->SubAssemblyNames.Add(SubAssemblyName);
-		}
-		else if (CheckBoxState == ECheckBoxState::Unchecked)
-		{
-			const int32 IndexToRemove = Algo::IndexOfBy(CustomizedCineAssembly->SubAssemblyNames, SubAssemblyName.Template, &FTemplateString::Template);
-			CustomizedCineAssembly->SubAssemblyNames.RemoveAt(IndexToRemove);
-		}
-	}
-}
-
 TSharedRef<SWidget> FCineAssemblyCustomization::BuildProductionNameMenu()
 {
 	FMenuBuilder MenuBuilder(true, nullptr);
@@ -555,39 +500,6 @@ TSharedRef<SWidget> FCineAssemblyCustomization::BuildProductionNameMenu()
 	return MenuBuilder.MakeWidget();
 }
 
-FText FCineAssemblyCustomization::GetSubAssemblyTemplateName(int32 Index) const
-{
-	if (SubAssemblyNames.IsValidIndex(Index))
-	{
-		const FTemplateString& SubAssemblyName = SubAssemblyNames[Index];
-		return FText::FromString(FPaths::GetBaseFilename(SubAssemblyName.Template));
-	}
-	return FText::GetEmpty();
-}
-
-void FCineAssemblyCustomization::SetSubAssemblyTemplateName(int32 Index, const FText& InText, ETemplateStringType InTemplateStringType)
-{
-	if (SubAssemblyNames.IsValidIndex(Index))
-	{
-		FTemplateString& SubAssemblyName = SubAssemblyNames[Index];
-		if (FTemplateString* TemplateString = Algo::FindBy(CustomizedCineAssembly->SubAssemblyNames, SubAssemblyName.Template, &FTemplateString::Template))
-		{
-			const FString Path = FPaths::GetPath(SubAssemblyName.Template);
-
-			if (InTemplateStringType == ETemplateStringType::Template)
-			{
-				SubAssemblyName.Template = Path / InText.ToString();
-				TemplateString->Template = SubAssemblyName.Template;
-			}
-			else if (InTemplateStringType == ETemplateStringType::Resolved)
-			{
-				SubAssemblyName.Resolved = FText::FromString(Path / InText.ToString());
-				TemplateString->Resolved = SubAssemblyName.Resolved;
-			}
-		}
-	}
-}
-
 FText FCineAssemblyCustomization::GetMetadataTokenStringValue(const FString& InMetadataKey) const
 {
 	FTemplateString Value;
@@ -613,6 +525,267 @@ void FCineAssemblyCustomization::SetMetadataTokenStringValue(const FString& InMe
 	}
 
 	CustomizedCineAssembly->SetMetadataAsTokenString(InMetadataKey, TemplateString);
+}
+
+void FCineAssemblyCustomization::CustomizeManagedAssetsCategory(IDetailLayoutBuilder& DetailBuilder)
+{
+	if (!bIsBeingConfigured)
+	{
+		return;
+	}
+
+	if (CustomizedCineAssembly->SubAssemblies.IsEmpty() && CustomizedCineAssembly->AssociatedAssets.IsEmpty())
+	{
+		return;
+	}
+
+	IDetailCategoryBuilder& Category = DetailBuilder.EditCategory("ManagedAssets", LOCTEXT("ManagedAssetsCategory", "Managed Assets"));
+
+	ManagedAssetRowTokenContexts.Reset();
+
+	constexpr int32 StartingDepth = 1;
+	AddAssetRowsRecursive(Category, CustomizedCineAssembly, StartingDepth);
+}
+
+void FCineAssemblyCustomization::AddAssetRowsRecursive(IDetailCategoryBuilder& Category, UCineAssembly* Assembly, int32 Depth)
+{
+	if (!Assembly)
+	{
+		return;
+	}
+
+	for (UCineAssembly* SubAssembly : Assembly->GetSubAssemblies())
+	{
+		AddSubAssemblyRow(Category, SubAssembly, Depth);
+		AddAssetRowsRecursive(Category, SubAssembly, Depth + 1);
+	}
+
+	for (const FAssemblyAssociatedAssetDesc& AssetDesc : Assembly->AssociatedAssets)
+	{
+		AddAssociatedAssetRow(Category, Assembly, AssetDesc.AssetID, Depth);
+	}
+}
+
+void FCineAssemblyCustomization::AddSubAssemblyRow(IDetailCategoryBuilder& Category, UCineAssembly* SubAssembly, int32 Depth)
+{
+	using namespace UE::CineAssemblyTools::Private;
+
+	if (!SubAssembly)
+	{
+		return;
+	}
+
+	UCineAssembly* RootAssembly = CustomizedCineAssembly;
+
+	// Naming Token Context used by this Row to evaluate the SubAssembly name
+	TStrongObjectPtr<UCineAssemblyNamingTokensContext>& RowContext = ManagedAssetRowTokenContexts.Emplace_GetRef(NewObject<UCineAssemblyNamingTokensContext>());
+	RowContext->Assembly = SubAssembly;
+
+	const float IndentAmount = FMath::Max(0, Depth - 1) * AssetRowIndentWidth;
+
+	TSharedRef<SHorizontalBox> SubAssemblyRow = SNew(SHorizontalBox)
+		.IsEnabled_Lambda([SubAssembly, RootAssembly]() { return IsAncestryEnabled(SubAssembly->GetParentAssembly().Get(), RootAssembly); })
+
+		// Checkbox to control the SubAssembly's bShouldCreate property
+		+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(IndentAmount, 0.0f, 6.0f, 0.0f))
+			[
+				SNew(SCheckBox)
+					.IsChecked_Lambda([SubAssembly]() { return SubAssembly->bShouldCreate ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+					.OnCheckStateChanged_Lambda([SubAssembly](ECheckBoxState CheckBoxState) { SubAssembly->bShouldCreate = (CheckBoxState == ECheckBoxState::Checked); })
+			]
+
+		// Naming Tokens TextBox to display the SubAssembly's name
+		+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SNamingTokensEditableTextBox)
+					.Contexts({ RowContext.Get() })
+					.FilterArgs(FilterArgs)
+					.EvaluationFrequency(1.0f)
+					.ShowUnresolvedTokenWarning(true)
+					.Text_Lambda([SubAssembly]() { return FText::FromString(SubAssembly->AssemblyName.Template); })
+					.OnTextCommitted_Lambda([SubAssembly](const FText& InText, ETextCommit::Type) { SubAssembly->AssemblyName.Template = InText.ToString(); })
+					.OnTokenizedTextEvaluated_Lambda([SubAssembly](const FText& InText) { SubAssembly->AssemblyName.Resolved = InText; })
+			]
+
+		// TextBlock to display the SubAssembly's label
+		+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(8.0f, 0.0f, 0.0f, 0.0f))
+			[
+				// Fixed-width box so every row's label starts at the same x-position, giving a clean column appearance
+				SNew(SBox)
+					.MinDesiredWidth(AssetRowLabelColumnWidth)
+					.HAlign(HAlign_Left)
+					[
+						SNew(STextBlock)
+							.Font(FCoreStyle::GetDefaultFontStyle("Italic", 10))
+							.ColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f, 0.3f))
+							.Text_Lambda([SubAssembly]() -> FText
+								{
+									const FName Label = SubAssembly->GetLabel();
+									return Label.IsNone() ? FText::GetEmpty() : FText::Format(LOCTEXT("LabelOnly", "[{0}]"), FText::FromName(Label));
+								})
+					]
+			];
+
+	Category.AddCustomRow(FText::GetEmpty())
+		.WholeRowContent()
+		.HAlign(HAlign_Fill)
+		[
+			// Wrap row content in an SBorder to handle right-click to summon the metadata edit menu
+			SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("NoBorder"))
+				.Padding(0.0f)
+				.OnMouseButtonUp(this, &FCineAssemblyCustomization::OnSubAssemblyRowClicked, SubAssembly)
+				[
+					SubAssemblyRow
+				]
+		];
+}
+
+void FCineAssemblyCustomization::AddAssociatedAssetRow(IDetailCategoryBuilder& Category, UCineAssembly* OwnerAssembly, const FGuid& AssetID, int32 Depth)
+{
+	using namespace UE::CineAssemblyTools::Private;
+
+	if (!OwnerAssembly)
+	{
+		return;
+	}
+
+	UCineAssembly* RootAssembly = CustomizedCineAssembly;
+
+	// Naming Token Context used by this Row to evaluate the associated asset name
+	TStrongObjectPtr<UCineAssemblyNamingTokensContext>& RowContext = ManagedAssetRowTokenContexts.Emplace_GetRef(NewObject<UCineAssemblyNamingTokensContext>());
+	RowContext->Assembly = OwnerAssembly;
+
+	const float IndentAmount = FMath::Max(0, Depth - 1) * AssetRowIndentWidth;
+
+	/** Finds the mutable AssetDesc for the given AssetID on the owner, or nullptr if missing. */
+	auto FindAssetDesc = [OwnerAssembly, AssetID]()
+		{
+			return Algo::FindBy(OwnerAssembly->AssociatedAssets, AssetID, &FAssemblyAssociatedAssetDesc::AssetID);
+		};
+
+	TSharedRef<SHorizontalBox> AssociatedAssetRow = SNew(SHorizontalBox)
+		.IsEnabled_Lambda([OwnerAssembly, RootAssembly]() { return IsAncestryEnabled(OwnerAssembly, RootAssembly); })
+
+		// Checkbox to control the associated asset's bShouldCreate property
+		+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(IndentAmount, 0.0f, 6.0f, 0.0f))
+			[
+				SNew(SCheckBox)
+					.IsChecked_Lambda([FindAssetDesc]()
+						{
+							const FAssemblyAssociatedAssetDesc* Desc = FindAssetDesc();
+							return (Desc && Desc->bShouldCreate) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						})
+					.OnCheckStateChanged_Lambda([FindAssetDesc](ECheckBoxState CheckBoxState)
+						{
+							if (FAssemblyAssociatedAssetDesc* Desc = FindAssetDesc())
+							{
+								Desc->bShouldCreate = (CheckBoxState == ECheckBoxState::Checked);
+							}
+						})
+			]
+
+		// Naming Tokens TextBox to display the associated asset's name
+		+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SNamingTokensEditableTextBox)
+					.Contexts({ RowContext.Get() })
+					.FilterArgs(FilterArgs)
+					.EvaluationFrequency(1.0f)
+					.ShowUnresolvedTokenWarning(true)
+					.Text_Lambda([FindAssetDesc]()
+						{
+							const FAssemblyAssociatedAssetDesc* Desc = FindAssetDesc();
+							return Desc ? FText::FromString(Desc->AssetName.Template) : FText::GetEmpty();
+						})
+					.OnTextCommitted_Lambda([FindAssetDesc](const FText& InText, ETextCommit::Type)
+						{
+							if (FAssemblyAssociatedAssetDesc* Desc = FindAssetDesc())
+							{
+								Desc->AssetName.Template = InText.ToString();
+							}
+						})
+					.OnTokenizedTextEvaluated_Lambda([FindAssetDesc](const FText& InText)
+						{
+							if (FAssemblyAssociatedAssetDesc* Desc = FindAssetDesc())
+							{
+								Desc->AssetName.Resolved = InText;
+							}
+						})
+			]
+
+		// TextBlock to display the associated asset's label
+		+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(8.0f, 0.0f, 0.0f, 0.0f))
+			[
+				// Fixed-width box so every row's label starts at the same x-position, giving a clean column appearance
+				SNew(SBox)
+					.MinDesiredWidth(AssetRowLabelColumnWidth)
+					.HAlign(HAlign_Left)
+					[
+						SNew(STextBlock)
+							.Font(FCoreStyle::GetDefaultFontStyle("Italic", 10))
+							.ColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f, 0.3f))
+							.Text_Lambda([FindAssetDesc]() -> FText
+								{
+									const FAssemblyAssociatedAssetDesc* Desc = FindAssetDesc();
+									const FName Label = Desc ? Desc->Label : NAME_None;
+									return Label.IsNone() ? FText::GetEmpty() : FText::Format(LOCTEXT("LabelOnly", "[{0}]"), FText::FromName(Label));
+								})
+					]
+			];
+
+	Category.AddCustomRow(FText::GetEmpty())
+		.WholeRowContent()
+		.HAlign(HAlign_Fill)
+		[
+			AssociatedAssetRow
+		];
+}
+
+FReply FCineAssemblyCustomization::OnSubAssemblyRowClicked(const FGeometry&, const FPointerEvent& MouseEvent, UCineAssembly* SubAssembly)
+{
+	if (MouseEvent.GetEffectingButton() != EKeys::RightMouseButton || !SubAssembly)
+	{
+		return FReply::Unhandled();
+	}
+
+	const UCineAssemblySchema* Schema = SubAssembly->GetSchema();
+	if (!Schema || Schema->AssemblyMetadata.IsEmpty())
+	{
+		return FReply::Unhandled();
+	}
+
+	const FWidgetPath* EventPath = MouseEvent.GetEventPath();
+	if (!EventPath)
+	{
+		return FReply::Unhandled();
+	}
+
+	FSlateApplication::Get().PushMenu(
+		EventPath->GetLastWidget(),
+		*EventPath,
+		FCineAssemblyMetadataWidgets::MakeEditMenu(SubAssembly),
+		MouseEvent.GetScreenSpacePosition(),
+		FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
+	);
+
+	return FReply::Handled();
 }
 
 #undef LOCTEXT_NAMESPACE

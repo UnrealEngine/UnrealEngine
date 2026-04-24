@@ -5,13 +5,15 @@
 #include "IDetailCustomization.h"
 
 #include "CineAssemblyNamingTokens.h"
+#include "Input/Reply.h"
 #include "LeadingZeroNumericTypeInterface.h"
 #include "NamingTokensEngineSubsystem.h"
-#include "Styling/SlateTypes.h"
-#include "UObject/TemplateString.h"
 
+class IDetailCategoryBuilder;
 class UCineAssembly;
 struct FAssemblyMetadataDesc;
+struct FGeometry;
+struct FPointerEvent;
 
 /**
  * Detail customization for UCineAssembly
@@ -30,7 +32,7 @@ private:
 	/** Utility functions to customize each of the categories */
 	void CustomizeDefaultCategory(IDetailLayoutBuilder& DetailBuilder);
 	void CustomizeMetadataCategory(IDetailLayoutBuilder& DetailBuilder);
-	void CustomizeSubsequenceCategory(IDetailLayoutBuilder& DetailBuilder);
+	void CustomizeManagedAssetsCategory(IDetailLayoutBuilder& DetailBuilder);
 
 	/** Creates the appropriate widget for a metadata field based on its type */
 	TSharedRef<SWidget> MakeMetadataWidget(IDetailLayoutBuilder& DetailBuilder, const FAssemblyMetadataDesc& MetadataDesc);
@@ -40,12 +42,6 @@ private:
 	* and a SMultiLineEditableTextBox for a string value that has bEvaluateTokens set to false.
 	*/
 	TSharedRef<SWidget> MakeStringValueWidget(const FAssemblyMetadataDesc& MetadataDesc);
-
-	/** Checks if the customized CineAssembly contains a SubAssembly name in its list of assets to create */
-	ECheckBoxState IsSubAssemblyChecked(int32 Index) const;
-
-	/** Adds/Removes a SubAssembly name from the custmoized CineAssembly's list of SubAssemblies */
-	void SubAssemblyCheckStateChanged(ECheckBoxState CheckBoxState, int32 Index);
 
 	/** Builds the drop-down menu list of productions */
 	TSharedRef<SWidget> BuildProductionNameMenu();
@@ -60,27 +56,30 @@ private:
 		Resolved
 	};
 
-	/** Returns the template text for a SubAssembly */
-	FText GetSubAssemblyTemplateName(int32 Index) const;
-
-	/** Updates either the template text or resolved text for a SubAssembly */
-	void SetSubAssemblyTemplateName(int32 Index, const FText& InText, ETemplateStringType InTemplateStringType);
-
 	/** Returns the template text for a token string metadata property */
 	FText GetMetadataTokenStringValue(const FString& InMetadataKey) const;
 
 	/** Updates either the template text or resolved text for a token string metadata property */
 	void SetMetadataTokenStringValue(const FString& InMetadataKey, const FText& InValue, ETemplateStringType InTemplateStringType);
 
+	/** Recursively adds rows to the input category for the input Assembly's SubAssemblies and AssociatedAssets, using the recursion depth to indent properly */
+	void AddAssetRowsRecursive(IDetailCategoryBuilder& Category, UCineAssembly* Assembly, int32 Depth);
+
+	/** Adds an asset row for a managed SubAssembly */
+	void AddSubAssemblyRow(IDetailCategoryBuilder& Category, UCineAssembly* SubAssembly, int32 Depth);
+
+	/** Adds an asset row for a managed Associated Asset */
+	void AddAssociatedAssetRow(IDetailCategoryBuilder& Category, UCineAssembly* OwnerAssembly, const FGuid& AssetID, int32 Depth);
+
+	/** Callback when a SubAssembly asset row is clicked. Right-click shows a menu to edit the SubAssembly's metadata */
+	FReply OnSubAssemblyRowClicked(const FGeometry&, const FPointerEvent& MouseEvent, UCineAssembly* SubAssembly);
+
 private:
 	/** The assembly being customized */
 	UCineAssembly* CustomizedCineAssembly;
 
-	/** Array of template names from the customized CineAssembly's schema */
-	TArray<FTemplateString> SubAssemblyNames;
-
-	/** The last time the naming tokens were updated */
-	FDateTime LastTokenUpdateTime;
+	/** Naming Token Contexts for each asset row, referencing the correct SubAssembly for token resolution */
+	TArray<TStrongObjectPtr<UCineAssemblyNamingTokensContext>> ManagedAssetRowTokenContexts;
 
 	/** Type interface for a numeric entry box that supports leading zeroes */
 	TSharedPtr<FLeadingZeroNumericTypeInterface> LeadingZeroTypeInterface;

@@ -350,6 +350,9 @@ void UCineAssemblyFactory::CreateConfiguredAssembly(UCineAssembly* ConfiguredAss
 
 void UCineAssemblyFactory::CreateConfiguredSubAssemblies(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath)
 {
+	// Any SubAssemblies that are not created will be removed from the Assembly's SubAssemblies list and MovieScene at the end
+	TArray<UMovieSceneSubSection*> SectionsToRemove;
+
 	for (UMovieSceneTrack* Track : ConfiguredAssembly->GetMovieScene()->GetTracks())
 	{
 		if (UMovieSceneSubTrack* SubTrack = Cast<UMovieSceneSubTrack>(Track))
@@ -362,6 +365,12 @@ void UCineAssemblyFactory::CreateConfiguredSubAssemblies(UCineAssembly* Configur
 					UCineAssembly* SubAssembly = Cast<UCineAssembly>(SubSection->GetSequence());
 					if (SubAssembly && SubAssembly->GetPackage() == GetTransientPackage())
 					{
+						if (!SubAssembly->bShouldCreate)
+						{
+							SectionsToRemove.Add(SubSection);
+							continue;
+						}
+
 						SubAssembly->ParentAssembly = ConfiguredAssembly;
 						SubAssembly->Level = ConfiguredAssembly->Level;
 						SubAssembly->Production = ConfiguredAssembly->Production;
@@ -374,6 +383,26 @@ void UCineAssemblyFactory::CreateConfiguredSubAssemblies(UCineAssembly* Configur
 				}
 			}
 		}
+	}
+
+	// Remove skipped sections from their tracks and from the SubAssemblies array.
+	for (UMovieSceneSubSection* SectionToRemove : SectionsToRemove)
+	{
+		if (UMovieSceneTrack* OwningTrack = SectionToRemove->GetTypedOuter<UMovieSceneTrack>())
+		{
+			OwningTrack->RemoveSection(*SectionToRemove);
+			if (OwningTrack->GetAllSections().IsEmpty())
+			{
+				ConfiguredAssembly->GetMovieScene()->RemoveTrack(*OwningTrack);
+			}
+		}
+		ConfiguredAssembly->SubAssemblies.Remove(SectionToRemove);
+	}
+
+	// Clean up any MetadataLinks entries that referenced the removed SubAssemblies' GUIDs.
+	if (!SectionsToRemove.IsEmpty())
+	{
+		ConfiguredAssembly->ValidateMetadataLinks();
 	}
 }
 
@@ -397,6 +426,13 @@ void UCineAssemblyFactory::CreateAssociatedAssets(UCineAssembly* ConfiguredAssem
 	ConfiguredAssembly->GetAssetPathAndRootFolder(AssetPath, AssemblyRootFolder);
 
 	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+
+	// Remove any associated asset descs that should not be created, and clean up any stale metadata links that might be referencing them
+	const int32 NumAssociatedAssetsRemoved = ConfiguredAssembly->AssociatedAssets.RemoveAll([](const FAssemblyAssociatedAssetDesc& AssetDesc) { return !AssetDesc.bShouldCreate; });
+	if (NumAssociatedAssetsRemoved > 0)
+	{
+		ConfiguredAssembly->ValidateMetadataLinks();
+	}
 
 	for (FAssemblyAssociatedAssetDesc& AssetDesc : ConfiguredAssembly->AssociatedAssets)
 	{
