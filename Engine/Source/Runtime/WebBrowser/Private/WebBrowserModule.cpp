@@ -8,7 +8,11 @@
 #include "Misc/Paths.h"
 #if WITH_CEF3
 #	include "CEF3Utils.h"
-#	include "include/cef_version.h"
+#	if CEF_VERSION_MAJOR >= 147
+#		include "include/cef_version_info.h"
+#	else
+#		include "include/cef_version.h"
+#	endif
 #	if PLATFORM_MAC
 #		include "include/wrapper/cef_library_loader.h"
 #	endif

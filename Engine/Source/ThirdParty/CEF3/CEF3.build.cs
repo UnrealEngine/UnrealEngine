@@ -24,13 +24,13 @@ public class CEF3 : ModuleRules
 		{
 			if (Target.Architecture == UnrealArch.Arm64)
 			{
-				CEFVersion = "128.4.13+ge76af7e+chromium-128.0.6613.138";
+				CEFVersion = bUseExperimentalVersion ? "147.1.5+g68529a5+chromium-147.0.7727.49" : "128.4.13+ge76af7e+chromium-128.0.6613.138";
 				CEFPlatform = "windowsarm64";
 				RuntimePlatform = "WinArm64";
 			}
 			else
 			{
-				CEFVersion = "128.4.13+ge76af7e+chromium-128.0.6613.138+v2";
+				CEFVersion = bUseExperimentalVersion ? "147.1.5+g68529a5+chromium-147.0.7727.49" : "128.4.13+ge76af7e+chromium-128.0.6613.138+v2";
 				CEFPlatform = "windows64";
 			}
 		}
@@ -42,7 +42,7 @@ public class CEF3 : ModuleRules
 		}
 		else if(Target.Platform == UnrealTargetPlatform.Linux)
 		{
-			CEFVersion = "128.4.13+ge76af7e+chromium-128.0.6613.138";
+			CEFVersion = bUseExperimentalVersion ? "147.1.5+g68529a5+chromium-147.0.7727.49" : "128.4.13+ge76af7e+chromium-128.0.6613.138";
 			CEFPlatform = "linux64";
 		}
 
@@ -108,8 +108,11 @@ public class CEF3 : ModuleRules
 				RuntimeDependencies.Add(Path.Combine(RuntimePath, "resources.pak"));
 
 				// Add the V8 binary data files as well
-				RuntimeDependencies.Add(Path.Combine(RuntimePath, "snapshot_blob.bin"));
 				RuntimeDependencies.Add(Path.Combine(RuntimePath, "v8_context_snapshot.bin"));
+				if (!bUseExperimentalVersion)
+				{
+					RuntimeDependencies.Add(Path.Combine(RuntimePath, "snapshot_blob.bin"));
+				}
 
 				// And the entire Resources folder. Enumerate the entire directory instead of mentioning each file manually here.
 				foreach (string FilePath in Directory.EnumerateFiles(Path.Combine(RuntimePath, "Resources"), "*", SearchOption.AllDirectories))
@@ -171,8 +174,11 @@ public class CEF3 : ModuleRules
 				RuntimeDependencies.Add(Path.Combine(RuntimePath, "vk_swiftshader_icd.json"));
 
 				// Add the V8 binary data files as well
-				RuntimeDependencies.Add(Path.Combine(RuntimePath, "snapshot_blob.bin"));
 				RuntimeDependencies.Add(Path.Combine(RuntimePath, "v8_context_snapshot.bin"));
+				if (!bUseExperimentalVersion)
+				{
+					RuntimeDependencies.Add(Path.Combine(RuntimePath, "snapshot_blob.bin"));
+				}
 
 				// Add the Resources and Swiftshader folders, enumerating the directory contents programmatically rather than listing each file manually here
 				List<string> AdditionalDirs = new List<string>();
