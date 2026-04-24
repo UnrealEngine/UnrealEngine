@@ -21,6 +21,7 @@
 #include "CanvasTypes.h"
 #include "Camera/CameraComponent.h"
 #include "ComponentVisualizer.h"
+#include "EditorModeManager.h"
 #include "EngineUtils.h"
 #include "ISCSEditorCustomization.h"
 #include "SSubobjectEditor.h"
@@ -38,9 +39,15 @@
 #include "SnappingUtils.h"
 
 FDisplayClusterConfiguratorSCSEditorViewportClient::FDisplayClusterConfiguratorSCSEditorViewportClient(
-	TWeakPtr<FBlueprintEditor>& InBlueprintEditorPtr, FPreviewScene* InPreviewScene,
-	const TSharedRef<SDisplayClusterConfiguratorSCSEditorViewport>& InSCSEditorViewport): FEditorViewportClient(nullptr, InPreviewScene, StaticCastSharedRef<SEditorViewport>(InSCSEditorViewport)),
-	BlueprintEditorPtr(StaticCastSharedPtr<FDisplayClusterConfiguratorBlueprintEditor>(InBlueprintEditorPtr.Pin()))
+	TWeakPtr<FBlueprintEditor>& InBlueprintEditorPtr,
+	FPreviewScene* InPreviewScene,
+	const TSharedRef<SDisplayClusterConfiguratorSCSEditorViewport>& InSCSEditorViewport
+)
+	: FEditorViewportClient(
+		InBlueprintEditorPtr.Pin() ? &StaticCastSharedPtr<FDisplayClusterConfiguratorBlueprintEditor>(InBlueprintEditorPtr.Pin())->GetModeTools().Get() : nullptr,
+		InPreviewScene,
+		StaticCastSharedRef<SEditorViewport>(InSCSEditorViewport))
+	, BlueprintEditorPtr(StaticCastSharedPtr<FDisplayClusterConfiguratorBlueprintEditor>(InBlueprintEditorPtr.Pin()))
 	, PreviewActorBounds(ForceInitToZero)
 	, bIsManipulating(false)
 	, ScopedTransaction(nullptr)
