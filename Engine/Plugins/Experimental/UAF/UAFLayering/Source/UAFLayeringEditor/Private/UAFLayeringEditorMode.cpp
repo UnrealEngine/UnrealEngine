@@ -30,7 +30,7 @@ void UUAFLayeringEditorMode::Exit()
 
 void UUAFLayeringEditorMode::CreateToolkit()
 {
-	Toolkit = MakeShareable(new FUAFLayeringEditorModeToolkit());
+	Toolkit = MakeShared<FUAFLayeringEditorModeToolkit>();
 }
 
 #undef LOCTEXT_NAMESPACE // "UAFLayeringEditorMode"
