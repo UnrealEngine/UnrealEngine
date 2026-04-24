@@ -602,7 +602,7 @@ namespace UE::UAF::Transformers
 			if (OutputMap == nullptr)
 			{
 				const FBoundValueMap::FConstructArgs Args(InputMap->GetTypedSet(), InputMap->GetValueType(), OutputAllocator);
-				OutputMap = MakeBoundValueMap<FBoneTransformAnimationAttribute>(Args);
+				OutputMap = MakeBoundValueMap<FQuaternionAnimationAttribute>(Args);
 			}
 
 			check(InputMap->GetTypedSet() == OutputMap->GetTypedSet());
