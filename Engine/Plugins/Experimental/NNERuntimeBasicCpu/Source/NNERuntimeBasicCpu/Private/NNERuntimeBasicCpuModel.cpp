@@ -6138,7 +6138,7 @@ namespace UE::NNE::RuntimeBasic
 		const bool bActivationOnFinalLayer,
 		const FLinearLayerSettings& LinearLayerSettings)
 	{
-		check(LayerNum >= 2);
+		check(LayerNum >= 1);
 
 		// Reserve space for Linear + Activation on each layer, minus the final activation if it is not required.
 		const int32 TotalLayerNum = 2 * LayerNum - (bActivationOnFinalLayer ? 0 : 1);
@@ -6173,7 +6173,7 @@ namespace UE::NNE::RuntimeBasic
 		const bool bActivationOnFinalLayer,
 		const FLinearLayerSettings& LinearLayerSettings)
 	{
-		check(LayerNum >= 2);
+		check(LayerNum >= 1);
 
 		// Reserve space for Linear + Activation on each layer, minus the final activation if it is not required, 
 		// plus the LayerNorm in between each layer.
