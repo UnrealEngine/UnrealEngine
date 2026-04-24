@@ -159,6 +159,10 @@
 		Engine/Plugins/Experimental/MoverAnimNext/README.md
 		Engine/Plugins/Runtime/GameplayAbilities/README.md
 		Engine/Plugins/Experimental/RazerChromaDevices/README.txt
+
+		<!-- Add Directory.Build files -->
+		Directory.Build.targets
+		Directory.Build.props
 </Property>
 	
 	<!-- Files which can exist under any engine or engine-platform directory -->
