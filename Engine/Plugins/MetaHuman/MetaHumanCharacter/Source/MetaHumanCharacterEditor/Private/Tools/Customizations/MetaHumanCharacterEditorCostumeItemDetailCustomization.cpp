@@ -371,7 +371,7 @@ void FMetaHumanCharacterEditorCostumeItemDetailCustomization::CustomizeDetails(I
 		const TSharedRef<IPropertyHandle> InstanceParametersHandle = InDetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorCostumeItem, InstanceParameters));
 		InstanceParametersHandle->MarkHiddenByCustomization();
 
-		IDetailCategoryBuilder& OverridesCategory = InDetailLayout.EditCategory(TEXT("Overrides"));
+		IDetailCategoryBuilder& OverridesCategory = InDetailLayout.EditCategory(TEXT("Overrides"), LOCTEXT("OverridesCategoryDisplayName", "Overrides"));
 		const TSharedRef<FCostumeParametersOverridesDetails> OverridesDetails = MakeShared<FCostumeParametersOverridesDetails>(InstanceParametersHandle, InDetailLayout.GetPropertyUtilities(), Item);
 		OverridesCategory.AddCustomBuilder(OverridesDetails);
 	}

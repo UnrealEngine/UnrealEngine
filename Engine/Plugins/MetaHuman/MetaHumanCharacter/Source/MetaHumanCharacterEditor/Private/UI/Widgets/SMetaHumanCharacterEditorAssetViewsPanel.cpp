@@ -819,7 +819,7 @@ void SMetaHumanCharacterEditorAssetsView::Construct(const FArguments& InArgs)
 				[
 					SNew(STextBlock)
 					.AutoWrapText(true)
-					.Text(FText::FromString("Drag a Folder or compatible Asset here."))
+					.Text(LOCTEXT("DragAssetHint", "Drag a Folder or compatible Asset here."))
 					.Font(IDetailLayoutBuilder::GetDetailFontItalic())
 					.ColorAndOpacity(FStyleColors::AccentGray)
 					.TextStyle(FAppStyle::Get(), "DetailsView.CategoryTextStyle")
