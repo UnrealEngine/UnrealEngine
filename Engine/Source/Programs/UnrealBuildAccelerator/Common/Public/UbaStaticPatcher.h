@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if PLATFORM_LINUX
+
 #include "UbaStringBuffer.h"
 
 namespace uba
@@ -31,3 +33,5 @@ namespace uba
 	// shipped alongside UbaCli / UbaAgent).
 	bool PatchStaticBinary(Logger& logger, const tchar* inputPath, const tchar* outputPath, const tchar* stubBlobPath);
 }
+
+#endif
