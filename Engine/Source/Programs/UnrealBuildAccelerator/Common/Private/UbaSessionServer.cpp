@@ -1641,7 +1641,12 @@ namespace uba
 		if (res)
 		{
 			StringKey createdDirKey = CaseInsensitiveFs ? ToStringKeyLower(createdDir) : ToStringKey(createdDir);
+			StringKey dirKey;
+			const tchar* lastSlash;
+			StringBuffer<> dirName;
+			GetDirKey(dirKey, dirName, lastSlash, createdDir);
 			RegisterCreateFileForWrite(createdDirKey, createdDir, 0, 0, DefaultDirAttributes(), true, true);
+			WriteDirectoryEntries(dirKey, dirName);
 		}
 		else if (GetLastError() == ERROR_ALREADY_EXISTS)
 			res = true;

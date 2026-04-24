@@ -1996,7 +1996,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	{
 		if (closeId)
 		{
-			UBA_ASSERTF(false, TC("We should never end up here.. previous directory table checking should prevent that: %s. This would likely be a race condition between multiple processes (%s)"), tempFileName.data, ToString(res).data);
+			UBA_ASSERTF(false, TC("We should never end up here.. previous directory table checking should prevent that: %s (CreateDisposition: %u CreateOptions: %u DesiredAccess: %u). This would likely be a race condition between multiple processes (%s)"), tempFileName.data, CreateDisposition, CreateOptions, DesiredAccess, ToString(res).data);
 			info.lastDesiredAccess = lastDesiredAccess;
 			Rpc_UpdateCloseHandle(L"", closeId, false, L"", {}, 0, 0, 0, false);
 		}

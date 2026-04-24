@@ -2926,7 +2926,7 @@ namespace uba
 
 		{
 			SCOPED_FUTEX(shared.writtenFilesLock, lock);
-			UBA_ASSERTF(writtenFiles.find(msg.toKey) == writtenFiles.end(), TC("Not implemented, please fix"));
+			UBA_ASSERTF(writtenFiles.find(msg.toKey) == writtenFiles.end(), TC("Not implemented, please fix (%s to %s)"), fromName.data, toName.data);
 			auto findIt = writtenFiles.find(msg.fromKey);
 			if (findIt != writtenFiles.end())
 				out.fromName.Clear().Append(findIt->second.backedName);
@@ -3100,9 +3100,22 @@ namespace uba
 
 		out.directoryTableSize = GetDirectoryTableSize(&overlay);
 
-		// TODO: Remove?
+		// TODO: Remove
+		// For now we create directories directly and add them to the real directory table.
+		// This is wrong but since we write output files directly in right position locally we have to do this.
+		// Needed for UBT compress mode
 		if (!m_runningRemote)
-			uba::CreateDirectoryW(msg.name.data);
+		{
+			if (uba::CreateDirectoryW(msg.name.data) || GetLastError() == ERROR_ALREADY_EXISTS)
+			{
+				StringKey dirKey;
+				const tchar* lastSlash;
+				StringBuffer<> dirName;
+				GetDirKey(dirKey, dirName, lastSlash, msg.name);
+				RegisterCreateFileForWrite(msg.nameKey, msg.name, 0, 0, DefaultDirAttributes(), true, true);
+				WriteDirectoryEntries(dirKey, dirName);
+			}
+		}
 		return true;
 	}
 
