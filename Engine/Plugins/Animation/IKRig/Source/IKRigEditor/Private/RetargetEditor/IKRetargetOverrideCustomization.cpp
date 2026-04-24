@@ -9,6 +9,7 @@
 #include "IPropertyUtilities.h"
 #include "RetargetEditor/IKRetargeterController.h"
 #include "Retargeter/IKRetargeter.h"
+#include "Retargeter/IKRetargetOps.h"
 #include "Retargeter/IKRetargetOverrides.h"
 #include "RigEditor/IKRigStructViewer.h"
 #include "Widgets/Input/SButton.h"
@@ -157,8 +158,59 @@ void FRetargetOverrideCustomization::CustomizeChildren(TSharedRef<IPropertyHandl
 			const FString& GroupName = Group.Key;
 			const TArray<int32>& OverrideIndices = Group.Value;
 
+			// resolve the group display label: if the group is an array element like
+			// "ChainsToAlign[3]", try to substitute "[3]" with the element's TitleProperty
+			// value (e.g. the TargetChainName) read from live op settings. Falls back to
+			// the raw GroupName on any parse/lookup failure.
+			FText GroupDisplayLabel = FText::FromString(GroupName);
+			{
+				int32 BracketOpen = INDEX_NONE;
+				int32 BracketClose = INDEX_NONE;
+				if (GroupName.FindLastChar(TEXT('['), BracketOpen)
+					&& GroupName.FindLastChar(TEXT(']'), BracketClose)
+					&& BracketClose > BracketOpen + 1)
+				{
+					const FString ArrayName = GroupName.Left(BracketOpen);
+					const FString IndexStr = GroupName.Mid(BracketOpen + 1, BracketClose - BracketOpen - 1);
+					int32 ElementIndex = INDEX_NONE;
+					if (LexTryParseString(ElementIndex, *IndexStr) && ElementIndex >= 0)
+					{
+						if (FArrayProperty* ArrayProp = FindFProperty<FArrayProperty>(OpSettingsType, FName(*ArrayName)))
+						{
+							const FString TitleMeta = ArrayProp->GetMetaData(TEXT("TitleProperty"));
+							FStructProperty* InnerStructProp = !TitleMeta.IsEmpty() ? CastField<FStructProperty>(ArrayProp->Inner) : nullptr;
+							if (InnerStructProp && LocalController.IsValid())
+							{
+								if (const FIKRetargetOpBase* Op = LocalController->GetRetargetOpByName(OpName))
+								{
+									if (const uint8* OpSettingsData = reinterpret_cast<const uint8*>(Op->GetSettingsConst()))
+									{
+										FScriptArrayHelper ArrayHelper(ArrayProp, ArrayProp->ContainerPtrToValuePtr<void>(OpSettingsData));
+										if (ElementIndex < ArrayHelper.Num())
+										{
+											if (FProperty* TitleProp = FindFProperty<FProperty>(InnerStructProp->Struct, FName(*TitleMeta)))
+											{
+												FString Exported;
+												TitleProp->ExportTextItem_Direct(
+													Exported,
+													TitleProp->ContainerPtrToValuePtr<void>(ArrayHelper.GetRawPtr(ElementIndex)),
+													nullptr, nullptr, PPF_None);
+												if (!Exported.IsEmpty() && Exported != TEXT("None"))
+												{
+													GroupDisplayLabel = FText::FromString(Exported);
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+
 			// add the group
-			IDetailGroup& PropertyGroup = OpGroup.AddGroup(FName(GroupName), FText::FromString(GroupName));
+			IDetailGroup& PropertyGroup = OpGroup.AddGroup(FName(GroupName), GroupDisplayLabel);
 
 			// add all the property overrides in this group
 			for (int32 OverrideIndex : OverrideIndices)

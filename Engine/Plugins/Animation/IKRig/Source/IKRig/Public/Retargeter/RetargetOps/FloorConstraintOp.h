@@ -153,7 +153,7 @@ struct FIKRetargetFloorConstraintOpSettings : public FIKRetargetOpSettingsBase
 	GENERATED_BODY()
 
 	/** The per-chain settings (exposed indirectly to the UI through a detail customization) */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(ReinitializeOnEdit, TitleProperty="TargetChainName"))
 	TArray<FFloorConstraintChainSettings> ChainsToAffect;
 
 	/** Range 0 to 1. Default is 1. Blend the effect of the entire op on/off. */

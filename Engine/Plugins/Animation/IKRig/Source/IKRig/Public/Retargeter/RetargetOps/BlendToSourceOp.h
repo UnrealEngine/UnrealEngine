@@ -61,7 +61,7 @@ struct FIKRetargetBlendToSourceOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(ReinitializeOnEdit, TitleProperty="TargetChainName"))
 	TArray<FIKRetargetBlendToSourceChainSettings> Chains;
 
 	/** Range 0 to 1. Default 1. Blends IK goal transform from retargeted transform (0) to source bone transform (1).

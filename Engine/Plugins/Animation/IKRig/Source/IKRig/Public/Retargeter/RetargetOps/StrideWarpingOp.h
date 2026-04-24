@@ -50,7 +50,7 @@ struct FIKRetargetStrideWarpingOpSettings : public FIKRetargetOpSettingsBase
 	GENERATED_BODY()
 
 	/** The chains to apply stride warping to */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Setup, meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(ReinitializeOnEdit, TitleProperty="TargetChainName"))
 	TArray<FRetargetStrideWarpChainSettings> ChainSettings;
 
 	/** Range 0 to 1. Default 1. Blends the effect of all stride warping on/off. At 0, there is no effect. */

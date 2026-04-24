@@ -76,7 +76,7 @@ struct FIKRetargetStretchChainOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IK Rig Asset", meta=(ReinitializeOnEdit))
 	TObjectPtr<const UIKRigDefinition> IKRigAsset = nullptr;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stretch Chain Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(TitleProperty="TargetChainName"))
 	TArray<FRetargetStretchChainSettings> ChainsToStretch;
 
 	virtual const UClass* GetControllerType() const override;

@@ -50,7 +50,7 @@ struct FIKRetargetSpeedPlantingOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(ReinitializeOnEdit, TitleProperty="TargetChainName"))
 	TArray<FRetargetSpeedPlantingSettings> ChainsToSpeedPlant;
 
 	/** Range 0 to 1. Default 1. Blends the effect of the speed planting. At 0, there is no effect. */
