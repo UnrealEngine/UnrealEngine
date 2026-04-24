@@ -36,6 +36,10 @@
 #define FOG_MATERIALBLENDING_OVERRIDE 0
 #endif
 
+#ifndef NEEDS_BASEPASS_VERTEX_FOGGING
+#define NEEDS_BASEPASS_VERTEX_FOGGING 0
+#endif
+
 #if MOBILE_MULTI_VIEW && SHADING_PATH_MOBILE && PIXELSHADER
 	#define FogStructISR MobileBasePass.Fog
 #elif INSTANCED_STEREO
@@ -429,10 +433,21 @@ half4 CalculateHeightFog(float3 WorldPositionRelativeToCamera, uint EyeIndex, Vi
 
 	float ExcludeDistance = 0;
 #if PERMUTATION_SUPPORT_VOLUMETRIC_FOG
-	// Volumetric fog covers up to MaxDistance along ViewZ, exclude analytical fog from this range
 	float CosAngle = dot(normalize(WorldPositionRelativeToCamera), InView.ViewForward);
-	float InvCosAngle = (CosAngle > FLT_EPSILON) ? rcp(CosAngle) : 0;
-	ExcludeDistance = InView.VolumetricFogMaxDistance * InvCosAngle;
+
+	#if NEEDS_BASEPASS_VERTEX_FOGGING
+		// When vertex fogging is used, we need to make sure that the fog applied in base pass and the fog applied in pixel match as much as possible.
+		// We however do not want the popping resulting from the per pixel math below due to undefined behavior when ZDepth=0, or we do not want to have full fog InvCosAngle = 0 when a vertex is behind the camera projection plane.
+		// Per vertex fog cannot match volumetric fog blending plane anyway since it is simply lerp over triangles. So in this case we simply exlude the fog from the sphere around the camera with radius VolumetricFogMaxDistance.
+		ExcludeDistance = InView.VolumetricFogMaxDistance;
+	#else
+		// Volumetric fog covers up to MaxDistance along ViewZ, exclude analytical fog from this range.
+		// So when we evaluate per pixel fog, we can compute the exact distance along the view ray to not have fog integrated for as (StartDistance / CosAngle).
+		// This is basically the distance along the view ray to the point on the start distance plane, which is parallel to the camera plane (not a sphere around the camera)
+		// That is how current height fog works and blends in from no fog before start distance, or volumetric fog, into height fog.
+		float InvCosAngle = (CosAngle > FLT_EPSILON) ? rcp(CosAngle) : 0; // If behind the camera we do remove fog, but that should not happen for per pixel fog.
+		ExcludeDistance = InView.VolumetricFogMaxDistance * InvCosAngle;
+	#endif
 #endif
 
 	half4 FogInscatteringAndOpacity = GetExponentialHeightFog(WorldPositionRelativeToCamera, ExcludeDistance, EyeIndex, InView);
