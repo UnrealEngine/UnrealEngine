@@ -85,6 +85,9 @@
       <ManifestResourceName>VSPackage</ManifestResourceName>
       <SubType>Designer</SubType>
     </EmbeddedResource>
+    <EmbeddedResource Include="Resources\watch.json">
+      <LogicalName>UnrealVS.Resources.watch</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
   <ItemGroup>
     <None Include="..\..\..\..\Extras\UnrealVS\VS2022\UnrealVS.vsix">

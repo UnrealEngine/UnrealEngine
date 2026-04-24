@@ -301,6 +301,9 @@ namespace UnrealVS
 			// Create 'CopyIncludePath' instance
 			CopyIncludePath = new CopyIncludePath();
 
+			// Create 'WatchQuickAdd' instance
+			WatchQuickAdd = new WatchQuickAdd();
+
 			// Call parent implementation
 			base.Initialize();
 
@@ -464,6 +467,9 @@ namespace UnrealVS
 
 			CopyIncludePath?.Dispose();
 			CopyIncludePath = null;
+
+			WatchQuickAdd?.Dispose();
+			WatchQuickAdd = null;
 
 			CommandLineEditor?.Dispose();
 			CommandLineEditor = null;
@@ -1136,6 +1142,9 @@ namespace UnrealVS
 
 		/// CopyIncludePath feature
 		private CopyIncludePath CopyIncludePath;
+
+		/// WatchQuickAdd feature
+		private WatchQuickAdd WatchQuickAdd;
 
 		/// Perforce features
 		private P4Commands P4CommandsGroup;

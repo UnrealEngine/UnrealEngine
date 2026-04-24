@@ -27,6 +27,7 @@ namespace UnrealVS
 		private bool bClearFilter;
 		private bool bIsRefreshing;
 		private ListBox ActiveFilesListBox;
+		private DispatcherTimer RefreshListViewDebounce;
 
 		public class FileItem
 		{
@@ -65,6 +66,8 @@ namespace UnrealVS
 				FileListBox.MouseDoubleClick += ListView_MouseDoubleClick;
 				FileListBox.SelectionMode = SelectionMode.Extended;
 			}
+			RefreshListViewDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+			RefreshListViewDebounce.Tick += (S, E) => { RefreshListViewDebounce.Stop(); RefreshListViews(); };
 			FilterEditBox.TextChanged += FilterEditBox_TextChanged;
 			FilterEditBox.KeyDown += FilterEditBox_KeyDown;
 			FilterEditBox.PreviewKeyDown += FilterEditBox_PreviewKeyDown;
@@ -513,7 +516,8 @@ namespace UnrealVS
 
 		private void FilterEditBox_TextChanged(object Sender, TextChangedEventArgs E)
 		{
-			RefreshListViews();
+			RefreshListViewDebounce.Stop();
+			RefreshListViewDebounce.Start();
 			//AllFilesListBox.SelectedIndex = 0;
 		}
 

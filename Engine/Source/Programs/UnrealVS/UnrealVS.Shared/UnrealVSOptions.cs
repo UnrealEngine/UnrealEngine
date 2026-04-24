@@ -67,6 +67,16 @@ namespace UnrealVS
 		[Description("When enabled, the File Browser window stays open after opening a file instead of closing automatically.")]
 		public bool FileBrowserKeepOpenAfterSelection { get; set; } = true;
 
+		[Category("Watch")]
+		[DisplayName("Enable Watch Quick-Add")]
+		[Description("Shows the UE Watch Expressions button in the Watch window toolbar.")]
+		public bool WatchQuickAddEnabled { get; set; } = true;
+
+		[Category("Watch")]
+		[DisplayName("Additional Watch Files")]
+		[Description("Semicolon-separated list of paths to additional watch.json files merged into the Watch Quick-Add dropdown. On conflict, the most recently modified file wins.")]
+		public string WatchQuickAddAdditionalFiles { get; set; } = "";
+
 		protected override void OnApply(PageApplyEventArgs e)
 		{
 			base.OnApply(e);
