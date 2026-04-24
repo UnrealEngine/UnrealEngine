@@ -31,6 +31,7 @@ namespace uba
 #include "UbaEventMachSemaphore.inl"
 #include "UbaEventDispatchSemaphore.inl"
 #include "UbaEventPosixSemaphore.inl"
+#include "UbaEventFutex.inl"
 #include "UbaEventWin32.inl"
 
 
@@ -39,9 +40,11 @@ namespace uba
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	// Local event type
-	using SharedEventDefaultImpl = 
+	using SharedEventDefaultImpl =
 	#if PLATFORM_WINDOWS
 		EventWin32;
+	#elif PLATFORM_LINUX
+		EventFutex;
 	#else
 		EventPThread;
 	#endif
@@ -58,9 +61,11 @@ namespace uba
 	#endif
 
 	// Default local event
-	using LocalEventDefaultImpl = 
+	using LocalEventDefaultImpl =
 	#if PLATFORM_WINDOWS
 		EventWin32;
+	#elif PLATFORM_LINUX
+		EventFutex;
 	#else
 		EventPThread;
 	#endif
@@ -210,6 +215,9 @@ namespace uba
 		*((u8*)m_data) = 0;
 		static_assert(sizeof(m_data) >= sizeof(SharedEventDefaultImpl));
 		static_assert(sizeof(m_data) >= sizeof(SharedEventSemaphoreImpl));
+		#if PLATFORM_LINUX
+		static_assert(sizeof(m_data) >= sizeof(EventFutex));
+		#endif
 	}
 
 	SharedEvent::~SharedEvent()
@@ -219,13 +227,23 @@ namespace uba
 
 	bool SharedEvent::Create(EventResetType resetType)//, bool shared)
 	{
+		// Tag byte layout at offset 0:
+		//   0 = uninitialized / destroyed (owned by SharedEvent's ctor + Destroy)
+		//   1 = EventWin32 / EventPThread (SharedEventDefaultImpl elsewhere; stamped here)
+		//   2 = SharedEventSemaphoreImpl (Create(name, isOwner) path; stamped there)
+		//   3 = EventFutex (Linux default; written by EventFutex's own ctor so the
+		//       static-detour stub — which ships its own SharedEvent::Set/IsSet for
+		//       tag 3 only — can identify shm slots without a higher-level handshake)
 		UBA_ASSERT(*((u8*)m_data) == 0);
 		new (m_data) SharedEventDefaultImpl();
-		UBA_ASSERT(*((u8*)m_data) == 0);
+		#if !PLATFORM_LINUX
+		// EventWin32/EventPThread don't self-stamp; we still need a non-zero,
+		// non-2 tag so Destroy/Set/IsSet route to the default impl.
 		*((u8*)m_data) = 1;
+		#endif
 		if (!((SharedEventDefaultImpl&)m_data).Create(resetType, true))
 			return false;
-		UBA_ASSERT(*((u8*)m_data) == 1);
+		UBA_ASSERT(*((u8*)m_data) != 0 && *((u8*)m_data) != 2);
 		return true;
 	}
 
@@ -291,8 +309,8 @@ namespace uba
 	void* SharedEvent::GetHandle()
 	{
 		UBA_ASSERT(!IsSemaphore());
-		#if PLATFORM_WINDOWS
-		return ((SharedEventDefaultImpl*)m_data)->GetHandle();
+		#if PLATFORM_WINDOWS || PLATFORM_LINUX
+		return ((SharedEventDefaultImpl&)m_data).GetHandle();
 		#else
 		UBA_ASSERTF(false, "Event::GetHandle not available");
 		return nullptr;
