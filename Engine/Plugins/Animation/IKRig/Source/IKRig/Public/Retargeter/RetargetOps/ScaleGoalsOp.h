@@ -48,7 +48,7 @@ struct FIKRetargetScaleGoalsOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(ReinitializeOnEdit, TitleProperty="TargetChainName"))
 	TArray<FIKRetargetScaleGoalsChainSettings> Chains;
 
 	/** Range 0 to 1. Default 1. Blend the effect on all chains on/off. */

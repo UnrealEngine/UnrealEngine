@@ -75,7 +75,7 @@ struct FIKRetargetRunIKRigOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(ReinitializeOnEdit, TitleProperty="TargetChainName"))
 	TArray<FIKRetargetRunIKRigChainSettings> Chains;
 
 	/** The IK Rig asset to run when this op is executed. */
