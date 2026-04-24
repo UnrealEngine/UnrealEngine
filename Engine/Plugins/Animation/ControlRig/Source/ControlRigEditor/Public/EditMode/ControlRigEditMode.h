@@ -204,7 +204,7 @@ public:
 	UE_API virtual bool MouseEnter( FEditorViewportClient* ViewportClient,FViewport* Viewport,int32 x, int32 y ) override;
 	UE_API virtual bool MouseLeave(FEditorViewportClient* ViewportClient, FViewport* Viewport) override;
 	UE_API virtual void PostUndo() override;
-	virtual EEditAction::Type GetActionEditDuplicate() override;
+	virtual EEditAction::Type GetActionDragDuplicate() override;
 
 	/* IPersonaEditMode interface */
 	virtual bool GetCameraTarget(FSphere& OutTarget) const override { return false; }
