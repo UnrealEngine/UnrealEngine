@@ -758,40 +758,6 @@ void FAnimNode_Inertialization::ResetDynamics(ETeleportType InTeleportType)
 	// Note: InTeleportType is unused and teleports are detected automatically (UE-78594)
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-// DEPRECATED: See FAnimNode_Inertialization::InitFrom
-void FAnimNode_Inertialization::StartInertialization(FPoseContext& Context, FInertializationPose& PreviousPose1, FInertializationPose& PreviousPose2, float Duration, TArrayView<const float> DurationPerBone, /*OUT*/ FInertializationPoseDiff& OutPoseDiff)
-{
-	// Determine if this skeletal mesh's actor is attached to another actor
-	FName AttachParentName = NAME_None;
-	if (AActor* Owner = Context.AnimInstanceProxy->GetSkelMeshComponent()->GetOwner())
-	{
-		if (AActor* AttachParentActor = Owner->GetAttachParentActor())
-		{
-			AttachParentName = AttachParentActor->GetFName();
-		}
-	}
-
-	// Initialize curve filter if required 
-	if (FilteredCurves.Num() != CurveFilter.Num())
-	{
-		CurveFilter.Empty();
-		CurveFilter.SetFilterMode(UE::Anim::ECurveFilterMode::DisallowFiltered);
-		CurveFilter.AppendNames(FilteredCurves);
-	}
-	
-	OutPoseDiff.InitFrom(Context.Pose, Context.Curve, Context.AnimInstanceProxy->GetComponentTransform(), AttachParentName, PreviousPose1, PreviousPose2, CurveFilter);
-}
-
-// DEPRECATED: See FAnimNode_Inertialization::ApplyTo
-void FAnimNode_Inertialization::ApplyInertialization(FPoseContext& Context, const FInertializationPoseDiff& PoseDiff, float ElapsedTime, float Duration, TArrayView<const float> DurationPerBone)
-{
-	PoseDiff.ApplyTo(Context.Pose, Context.Curve, ElapsedTime, Duration, DurationPerBone);
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 void FAnimNode_Inertialization::InitFrom(
 	const FCompactPose& InPose, 
 	const FBlendedCurve& InCurves, 

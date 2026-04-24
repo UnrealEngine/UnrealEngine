@@ -597,13 +597,6 @@ void UAnimStreamable::RequestCompressedData(const ITargetPlatform* Platform)
 
 	const FString BaseDDCKey = GetBaseDDCKey(NumChunks, Platform);
 
-	const bool bInAllowAlternateCompressor = false;
-	const bool bInOutput				   = false;
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	TSharedRef<FAnimCompressContext> CompressContext = MakeShared<FAnimCompressContext>(bInAllowAlternateCompressor, bInOutput);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	for (uint32 ChunkIndex = 0; ChunkIndex < NumChunks; ++ChunkIndex)
 	{
 		FString ChunkDDCKey = GetChunkDDCKey(BaseDDCKey, ChunkIndex);
@@ -612,7 +605,7 @@ void UAnimStreamable::RequestCompressedData(const ITargetPlatform* Platform)
 		const uint32 FrameStart = ChunkIndex * FramesPerChunk;
 		const uint32 FrameEnd = bLastChunk ? NumFramesToChunk : (ChunkIndex + 1) * FramesPerChunk;
 
-		RequestCompressedDataForChunk(ChunkDDCKey, PlatformData.Chunks[ChunkIndex], ChunkIndex, FrameStart, FrameEnd, CompressContext, Platform);
+		RequestCompressedDataForChunk(ChunkDDCKey, PlatformData.Chunks[ChunkIndex], ChunkIndex, FrameStart, FrameEnd, Platform);
 	}
 
 	if (bIsRunningPlatform)
@@ -657,11 +650,7 @@ void MakeKeyChunk(const TArray<KeyInType>& SrcKeys, TArray<KeyOutType>& DestKeys
 	}
 }
 
-void UAnimStreamable::RequestCompressedDataForChunk(const FString& ChunkDDCKey, FAnimStreamableChunk& Chunk, const int32 ChunkIndex, const uint32 FrameStart, const uint32 FrameEnd,
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	TSharedRef<FAnimCompressContext> CompressContext,
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	const ITargetPlatform* Platform)
+void UAnimStreamable::RequestCompressedDataForChunk(const FString& ChunkDDCKey, FAnimStreamableChunk& Chunk, const int32 ChunkIndex, const uint32 FrameStart, const uint32 FrameEnd, const ITargetPlatform* Platform)
 {
 	// Need to unify with Anim Sequence!
 
@@ -670,7 +659,7 @@ void UAnimStreamable::RequestCompressedDataForChunk(const FString& ChunkDDCKey, 
 		COOK_STAT(auto Timer = AnimStreamableCookStats::UsageStats.TimeSyncWork());
 
 		bool bNeedToCleanUpAnimCompressor = true;
-		FDerivedDataAnimationCompression* AnimCompressor = new FDerivedDataAnimationCompression(TEXT("StreamAnim"), ChunkDDCKey, CompressContext);
+		FDerivedDataAnimationCompression* AnimCompressor = new FDerivedDataAnimationCompression(TEXT("StreamAnim"), ChunkDDCKey);
 
 		const FString FinalDDCKey = FDerivedDataCacheInterface::BuildCacheKey(AnimCompressor->GetPluginName(), AnimCompressor->GetVersionString(), *AnimCompressor->GetPluginSpecificCacheKeySuffix());
 

@@ -66,13 +66,6 @@ public:
 	// Add a copy to the property access library we are compiling
 	// @return an integer handle to the pending copy. This can be resolved to a true copy index by calling GetCompiledHandle
 	UE_API FPropertyAccessHandle AddCopy(TArrayView<FString> InSourcePath, TArrayView<FString> InDestPath, const FName& InContextId, UObject* InObject = nullptr);
-	
-	UE_DEPRECATED(5.0, "Please use AddCopy with a context ID")
-	int32 AddCopy(TArrayView<FString> InSourcePath, TArrayView<FString> InDestPath, EPropertyAccessBatchType InBatchType, UObject* InObject = nullptr)
-	{
-		FPropertyAccessHandle Handle = AddCopy(InSourcePath, InDestPath, FName(NAME_None), InObject);
-		return Handle.GetId();
-	}
 
 	// Add an access to the property access library we are compiling
 	// @return an integer handle to the pending access. This can be resolved to a true access index by calling GetCompiledHandle

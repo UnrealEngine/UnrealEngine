@@ -190,9 +190,6 @@ public:
 	 */
 	ENGINE_API float GetBoneBlendScale(const FName& InBoneName) const;
 	
-	UE_DEPRECATED(5.0, "Please use the overload that takes a skeleton bone index")
-	ENGINE_API int32 GetEntryIndex(const int32 InBoneIdx) const;
-
 	/** Get the index of the entry for the specified bone
 	 *  @param InBoneIdx Skeleton index of the bone
 	 */
@@ -240,9 +237,6 @@ public:
 	 * @param OutDurationPerBone Must be sized to the number bones in the skeleton pose. It will be filled with the durations of each bone as setup in the blend profile editor.
 	 * @param Duration The duration of the blend.
 	 */
-	UE_DEPRECATED(5.4, "Please use the FillSkeletonBoneDurationsArray that takes a target skeleton as parameter.")
-	ENGINE_API void FillSkeletonBoneDurationsArray(TCustomBoneIndexArrayView<float, FSkeletonPoseBoneIndex> OutDurationPerBone, float Duration) const;
-
 	/** Fill an array of floats with the bone duration values. One for each bone in the skeleton pose.
 	 * @param OutDurationPerBone Must be sized to the number bones in the skeleton pose. It will be filled with the durations of each bone as setup in the blend profile editor.
 	 * @param Duration The duration of the blend.

@@ -33,19 +33,8 @@ public:
 	/** Access the curve we are editing */
 	const FFloatCurve* GetFloatCurve() { return FloatCurve; }
 
-	UE_DEPRECATED(5.3, "This function is longer used")
-	static FText GetFloatCurveName(const TSharedRef<FAnimModel>& InModel, const FSmartName& InSmartName) { return FText::GetEmpty(); }
-
 	/** Get this curves name */
 	FName GetFName() const { return CurveName; }
-	
-	UE_DEPRECATED(5.3, "Please use GetFName instead.")
-	FSmartName GetName() const
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return FSmartName(CurveName, 0);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
 
 private:
 	void ConvertCurveToMetaData();

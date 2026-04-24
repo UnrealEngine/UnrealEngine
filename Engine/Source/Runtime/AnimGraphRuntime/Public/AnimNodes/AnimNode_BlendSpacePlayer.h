@@ -69,10 +69,6 @@ public:
 	// Get the play rate multiplier. Can be negative, which will cause the animation to play in reverse.
 	virtual float GetPlayRate() const PURE_VIRTUAL(FAnimNode_BlendSpacePlayerBase::GetPlayRate, return 1.0f;);
 
-	// Should the animation loop back to the start when it reaches the end?
-	UE_DEPRECATED(5.3, "Please use IsLooping instead.")
-	virtual bool GetLoop() const final { return IsLooping(); }
-
 	// Get whether we should reset the current play time when the blend space changes
 	virtual bool ShouldResetPlayTimeWhenBlendSpaceChanges() const PURE_VIRTUAL(FAnimNode_BlendSpacePlayerBase::ShouldResetPlayTimeWhenBlendSpaceChanges, return true;);
 

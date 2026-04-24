@@ -62,19 +62,6 @@ class UAnimBoneCompressionCodec : public UObject
 	 */
 	ENGINE_API virtual void PopulateDDCKey(const UE::Anim::Compression::FAnimDDCKeyArgs& KeyArgs, FArchive& Ar);
 
-	/*
-	 * Called to generate a unique DDC key for this codec instance and input anim sequence.
-	 * A suitable key should be generated from: the InstanceGuid, a codec version, and all relevant properties that drive the behavior.
-	 */
-	UE_DEPRECATED(5.2, "This function has been deprecated. Override the one above instead.")
-	ENGINE_API virtual void PopulateDDCKey(const UAnimSequenceBase& AnimSeq, FArchive& Ar);
-
-	/*
-	 * Called to generate a unique DDC key for this codec instance.
-	 * A suitable key should be generated from: the InstanceGuid, a codec version, and all relevant properties that drive the behavior.
-	 */
-	UE_DEPRECATED(5.1, "This function has been deprecated. Override the one above instead.")
-	ENGINE_API virtual void PopulateDDCKey(FArchive& Ar);
 #endif
 
 	/** Allow us to convert DDC serialized path back into codec object */

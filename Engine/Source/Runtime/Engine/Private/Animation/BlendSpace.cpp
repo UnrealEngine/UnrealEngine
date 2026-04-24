@@ -1189,17 +1189,6 @@ void UBlendSpace::GetAnimationPose(TArray<FBlendSampleData>& BlendSampleDataCach
 	GetAnimationPose(BlendSampleDataCache, DefaultBlendSpaceExtractionContext, AnimationPoseData);
 }
 
-void UBlendSpace::GetAnimationPose(TArray<FBlendSampleData>& BlendSampleDataCache, /*out*/ FAnimationPoseData& OutAnimationPoseData) const
-{
-	GetAnimationPose_Internal(BlendSampleDataCache, TArrayView<FPoseLink>(), nullptr, false, DefaultBlendSpaceExtractionContext, OutAnimationPoseData);
-}
-
-void UBlendSpace::GetAnimationPose(TArray<FBlendSampleData>& BlendSampleDataCache, TArrayView<FPoseLink> InPoseLinks, /*out*/ FPoseContext& Output) const
-{
-	FAnimationPoseData AnimationPoseData(Output);
-	GetAnimationPose_Internal(BlendSampleDataCache, InPoseLinks, Output.AnimInstanceProxy, Output.ExpectsAdditivePose(), DefaultBlendSpaceExtractionContext, AnimationPoseData);
-}
-
 void UBlendSpace::GetAnimationPose(TArray<FBlendSampleData>& BlendSampleDataCache, const FAnimExtractContext& ExtractionContext, /*out*/ FAnimationPoseData& OutAnimationPoseData) const
 {
 	GetAnimationPose_Internal(BlendSampleDataCache, TArrayView<FPoseLink>(), nullptr, false, ExtractionContext, OutAnimationPoseData);
@@ -1753,26 +1742,6 @@ bool UBlendSpace::EditSampleValue(const int32 BlendSampleIndex, const FVector& N
 	}
 
 	return bValidValue;
-}
-
-bool UBlendSpace::UpdateSampleAnimation(UAnimSequence* AnimationSequence, const FVector& SampleValue)
-{
-	int32 UpdateSampleIndex = INDEX_NONE;
-	for (int32 SampleIndex = 0; SampleIndex < SampleData.Num(); ++SampleIndex)
-	{
-		if (IsSameSamplePoint(SampleValue, SampleData[SampleIndex].SampleValue))
-		{
-			UpdateSampleIndex = SampleIndex;
-			break;
-		}
-	}
-
-	if (UpdateSampleIndex != INDEX_NONE)
-	{
-		SampleData[UpdateSampleIndex].Animation = AnimationSequence;
-	}
-
-	return UpdateSampleIndex != INDEX_NONE;
 }
 
 bool UBlendSpace::ReplaceSampleAnimation(const int32 BlendSampleIndex, UAnimSequence* AnimationSequence)

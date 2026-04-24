@@ -973,18 +973,10 @@ private:
 protected:
 	/** Map between Active Montages and their FAnimMontageInstance */
 	TMap<class UAnimMontage*, struct FAnimMontageInstance*> ActiveMontagesMap;
-	
-
-	UE_DEPRECATED(5.5, "This property is deprecated. Please use SlotGroupInertializationRequestDataMap instead")
-	TMap<FName, UE::Anim::FSlotInertializationRequest> SlotGroupInertializationRequestMap;
 
 	/**  Inertialization requests gathered this frame. Gets reset in UpdateMontageEvaluationData */
 	UPROPERTY(Transient)
 	TMap<FName, FInertializationRequest> SlotGroupInertializationRequestDataMap;
-
-	/* StopAllMontagesByGroupName needs a BlendMode and BlendProfile to function properly if using non-default ones in your montages. If you want default BlendMode/BlendProfiles, you need to update the calling code to do so. */
-	UE_DEPRECATED(5.0, "Use StopAllMontagesByGroupName with other signature.")
-	ENGINE_API void StopAllMontagesByGroupName(FName InGroupName, const FAlphaBlend& BlendOut);
 
 	/** Stop all active montages belonging to 'InGroupName' */
 	ENGINE_API void StopAllMontagesByGroupName(FName InGroupName, const FMontageBlendSettings& BlendOutSettings);
@@ -1232,13 +1224,6 @@ public:
 
 	/** Gets the runtime instance desc of the state machine specified by name */
 	ENGINE_API const FBakedAnimationStateMachine* GetStateMachineInstanceDesc(FName MachineName) const;
-
-	/** Gets the most relevant asset player in a specified state */
-	UE_DEPRECATED(5.1, "Please use GetRelevantAssetPlayerInterfaceFromState")
-	const FAnimNode_AssetPlayerBase* GetRelevantAssetPlayerFromState(int32 MachineIndex, int32 StateIndex) const
-	{
-		return nullptr;
-	}
 
 	/** Gets the most relevant asset player in a specified state */
 	ENGINE_API const FAnimNode_AssetPlayerRelevancyBase* GetRelevantAssetPlayerInterfaceFromState(int32 MachineIndex, int32 StateIndex) const;
@@ -1621,9 +1606,6 @@ public:
 	* Recalculate Required Curves based on Required Bones [RequiredBones]
 	*/
 	ENGINE_API void RecalcRequiredCurves(const UE::Anim::FCurveFilterSettings& CurveFilterSettings);
-	
-	UE_DEPRECATED(5.3, "Please use RecalcRequiredCurves that takes a FCurveFilterSettings.")
-	ENGINE_API void RecalcRequiredCurves(const FCurveEvaluationOption& CurveEvalOption);
 
 	/** Returns the associated skeletal mesh component. This will always be non-NULL. */
 	inline USkeletalMeshComponent* GetSkelMeshComponent() const
@@ -1644,12 +1626,6 @@ public:
 
 	/** Triggers end on active notify states and clears the array */
 	ENGINE_API void EndNotifyStates();
-
-	UE_DEPRECATED(5.3, "Please use AddCurveValue that takes a CurveName")
-	void AddCurveValue(const SmartName::UID_Type Uid, float Value) {}
-
-	UE_DEPRECATED(5.3, "Please use AddCurveValue that takes a CurveName")
-	void AddCurveValue(const FSmartNameMapping& Mapping, const FName& CurveName, float Value) {}
 
 	/** Given a machine index, record a state machine weight for this frame */
 	ENGINE_API void RecordMachineWeight(const int32 InMachineClassIndex, const float InMachineWeight);

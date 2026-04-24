@@ -231,11 +231,6 @@ void FAnimTickRecord::AllocateContextDataContainer()
 	ContextData = MakeShared<TArray<TUniquePtr<const UE::Anim::IAnimNotifyEventContextDataInterface>>>();
 }
 
-FAnimTickRecord::FAnimTickRecord(UAnimSequenceBase* InSequence, bool bInLooping, float InPlayRate, float InFinalBlendWeight, float& InCurrentTime, FMarkerTickRecord& InMarkerTickRecord)
-	: FAnimTickRecord(InSequence, bInLooping, InPlayRate, /*bInIsEvaluator*/ false, InFinalBlendWeight, InCurrentTime, InMarkerTickRecord)
-{
-}
-
 FAnimTickRecord::FAnimTickRecord(UAnimSequenceBase* InSequence, bool bInLooping, float InPlayRate, bool bInIsEvaluator, float InFinalBlendWeight, float& InCurrentTime, FMarkerTickRecord& InMarkerTickRecord)
 {
 	SourceAsset = InSequence;
@@ -263,11 +258,6 @@ FAnimTickRecord::FAnimTickRecord(
 	EffectiveBlendWeight = InFinalBlendWeight;
 	bLooping = bInLooping;
 	bIsEvaluator = bInIsEvaluator;
-}
-
-FAnimTickRecord::FAnimTickRecord(UAnimMontage* InMontage, float InCurrentPosition, float, float, float InWeight, TArray<FPassedMarker>& InMarkersPassedThisTick, FMarkerTickRecord& InMarkerTickRecord)
-	: FAnimTickRecord(InMontage, InCurrentPosition, InWeight, InMarkersPassedThisTick, InMarkerTickRecord)
-{
 }
 
 FAnimTickRecord::FAnimTickRecord(UAnimMontage* InMontage, float InCurrentPosition, float InWeight, TArray<FPassedMarker>& InMarkersPassedThisTick, FMarkerTickRecord& InMarkerTickRecord)
@@ -339,13 +329,6 @@ void UAnimationAsset::PostLoad()
 #if WITH_EDITOR
 	UpdateParentAsset();
 #endif // WITH_EDITOR
-}
-
-void UAnimationAsset::ResetSkeleton(USkeleton* NewSkeleton)
-{
-#if WITH_EDITOR
-	ReplaceSkeleton(NewSkeleton);
-#endif
 }
 
 void UAnimationAsset::Serialize(FArchive& Ar)
@@ -754,13 +737,6 @@ void UAnimationAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
-void UAnimationAsset::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 }
 
 void UAnimationAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const

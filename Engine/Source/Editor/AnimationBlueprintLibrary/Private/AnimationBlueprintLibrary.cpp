@@ -227,12 +227,6 @@ FTransform UAnimationBlueprintLibrary::ExtractRootTrackTransform(const UAnimSequ
 	return AnimationSequenceBase->ExtractRootTrackTransform(FAnimExtractContext(static_cast<double>(Time)), nullptr);
 }
 
-const FRawAnimSequenceTrack& UAnimationBlueprintLibrary::GetRawAnimationTrackByName(const UAnimSequenceBase* AnimationSequenceBase, const FName TrackName)
-{
-	static FRawAnimSequenceTrack TempTrack;
-	return TempTrack;
-}
-
 void UAnimationBlueprintLibrary::GetBoneCompressionSettings(const UAnimSequence* AnimationSequence, UAnimBoneCompressionSettings*& CompressionSettings)
 {
 	if (AnimationSequence == nullptr)
