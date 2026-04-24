@@ -13,6 +13,7 @@
 #include "GeometryMaskCanvasSharedData.h"
 #include "GeometryMaskSubsystem.h"
 #include "GeometryMaskWorldSubsystem.h"
+#include "Components/PrimitiveComponent.h"
 #include "MaterialBridge/AvaMaterialBridge.h"
 #include "MaterialBridge/AvaMaterialBridgeRegistry.h"
 #include "MaterialBridge/Context/AvaMaterialBridgeApplyStateContext.h"
@@ -242,18 +243,44 @@ bool UAvaMask2DReadModifier::ApplyRead(TNotNull<UObject*> InMaterialContainer, T
 		}
 	}
 
+	TSet<TObjectKey<UPrimitiveComponent>> DirtiedComponentKeys;
+
 	MaterialBridge->AccessSlots(UE::Ava::FMaterialBridgeWriteSlotContext(InMaterialContainer)
-		, [This=this, &MaskedState](const UE::Ava::FMaterialBridgeWriteSlotContext& InContext, UE::Ava::FMaterialBridgeWriteSlot& InSlot)->UE::Ava::EControlFlow
+		, [This=this, &MaskedState, &DirtiedComponentKeys](const UE::Ava::FMaterialBridgeWriteSlotContext& InContext, UE::Ava::FMaterialBridgeWriteSlot& InSlot)->UE::Ava::EControlFlow
 		{
-			This->ApplyMaskState(InContext, InSlot, MaskedState);
+			if (This->ApplyMaskState(InContext, InSlot, MaskedState))
+			{
+				UObject* const MaterialContainer = InContext.GetMaterialContainerObject();
+				check(MaterialContainer); // ApplyMask succeeded. MaterialContainer should be valid.
+
+				UPrimitiveComponent* Component = Cast<UPrimitiveComponent>(MaterialContainer);
+				if (!Component)
+				{
+					Component = MaterialContainer->GetTypedOuter<UPrimitiveComponent>();
+				}
+				// Components that are already marked render state dirty will not get the RenderStateDirty delegate called.
+				// Systems like cloners rely on this event to correctly update their materials.
+				if (Component && Component->IsRenderStateDirty())
+				{
+					DirtiedComponentKeys.Add(Component);
+				}
+			}
 			return UE::Ava::EControlFlow::Continue;
 		}
 		, /*Options*/{});
 
+	for (TObjectKey<UPrimitiveComponent> DirtiedComponentKey : DirtiedComponentKeys)
+	{
+		if (UPrimitiveComponent* DirtiedComponent = DirtiedComponentKey.ResolveObjectPtr())
+		{
+			UActorComponent::MarkRenderStateDirtyEvent.Broadcast(*DirtiedComponent);
+		}
+	}
+
 	return true;
 }
 
-void UAvaMask2DReadModifier::ApplyMaskState(const UE::Ava::FMaterialBridgeWriteSlotContext& InContext, UE::Ava::FMaterialBridgeWriteSlot& InSlot, const FAvaMask2DMaskState& InMaskState)
+bool UAvaMask2DReadModifier::ApplyMaskState(const UE::Ava::FMaterialBridgeWriteSlotContext& InContext, UE::Ava::FMaterialBridgeWriteSlot& InSlot, const FAvaMask2DMaskState& InMaskState)
 {
 	UE::ActorModifierCore::FRenderStateDirtyReasonScope Scope(UE::ActorModifierCore::ERenderStateDirtyReason::Material);
 
@@ -266,13 +293,13 @@ void UAvaMask2DReadModifier::ApplyMaskState(const UE::Ava::FMaterialBridgeWriteS
 	UMaterialInterface* const SlotMaterial = InSlot.GetMaterial() ? InSlot.GetMaterial() : UAvaMaskSubsystem::StaticGetDefaultMaskMaterial();
 	if (!SlotMaterial)
 	{
-		return;
+		return false;
 	}
 
 	UObject* const MaterialContainer = InContext.GetMaterialContainerObject();
 	if (!ensure(MaterialContainer))
 	{
-		return;
+		return false;
 	}
 
 	UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(SlotMaterial);
@@ -297,6 +324,7 @@ void UAvaMask2DReadModifier::ApplyMaskState(const UE::Ava::FMaterialBridgeWriteS
 
 	InSlot.SetMaterial(MID);
 	InMaskState.Apply(MID);
+	return true;
 }
 
 bool UAvaMask2DReadModifier::ApplyRead(AActor* InActor, FAvaMask2DActorData& InActorData)
