@@ -81,10 +81,16 @@ void FToolableTimelineMenuExtension::AddExtension(const TSharedRef<FSimpleViewTi
 					return;
 				}
 
+				const TSharedRef<SBox> SettingsWidget = SNew(SBox)
+					.MinDesiredWidth(300)
+					[
+						CreateSettingsDetailsView(Timeline.ToSharedRef())
+					];
+
 				InMenu->AddSection(TEXT("SimpleViewSettings"), LOCTEXT("SimpleViewSettings", "Simple View Settings"));
 				InMenu->AddMenuEntry(TEXT("SimpleViewSettings")
 					, FToolMenuEntry::InitWidget(TEXT("SimpleViewSettings")
-					, CreateSettingsDetailsView(Timeline.ToSharedRef())
+					, SettingsWidget
 					, FText::GetEmpty()));
 			})
 		, FUIAction()
@@ -118,7 +124,7 @@ TSharedRef<IDetailsView> FToolableTimelineMenuExtension::CreateSettingsDetailsVi
 	DetailsViewArgs.bHideSelectionTip = true;
 	DetailsViewArgs.bLockable = false;
 	DetailsViewArgs.bUpdatesFromSelection = false;
-	DetailsViewArgs.ColumnWidth = .5f;
+	DetailsViewArgs.ColumnWidth = .3f;
 	DetailsViewArgs.bAllowSearch = false;
 	DetailsViewArgs.DefaultsOnlyVisibility = EEditDefaultsOnlyNodeVisibility::Automatic;
 

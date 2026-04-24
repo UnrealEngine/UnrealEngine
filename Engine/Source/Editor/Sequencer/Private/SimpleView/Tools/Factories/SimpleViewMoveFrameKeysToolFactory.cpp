@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SimpleViewMoveFrameKeysToolFactory.h"
+#include "SimpleView/SimpleViewUtils.h"
 #include "SimpleView/Tools/SimpleViewMoveFrameKeysTool.h"
 #include "ToolableTimeline/MouseInputData.h"
 #include "ToolableTimeline/ToolableTimeline.h"
@@ -25,7 +26,7 @@ bool FSimpleViewMoveFrameKeysToolFactory::WantsToActivate(const FMouseInputData&
 {
 	return bInMouseHitKeyFrame
 		&& InMouseInput.PointerEvent.GetEffectingButton() == EKeys::LeftMouseButton
-		&& InMouseInput.PointerEvent.IsControlDown();
+		&& (!Utils::ShouldUseControlModifierToMoveKeys() || InMouseInput.PointerEvent.IsControlDown());
 }
 
 TSharedRef<FToolableTimelineBaseTool> FSimpleViewMoveFrameKeysToolFactory::CreateTool(FToolableTimeline& InTimeline) const

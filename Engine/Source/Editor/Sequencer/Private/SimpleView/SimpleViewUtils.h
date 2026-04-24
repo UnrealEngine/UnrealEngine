@@ -51,4 +51,6 @@ EVisibility GetSimpleViewVisibility(const TWeakPtr<FSimpleViewTimeline> InWeakTi
 bool IsSimpleViewToolMenuVisible(const TWeakPtr<FSimpleViewTimeline> InWeakTimeline);
 EVisibility GetSimpleViewToolMenuVisibility(const TWeakPtr<FSimpleViewTimeline> InWeakTimeline);
 
+bool ShouldUseControlModifierToMoveKeys();
+
 } // namespace UE::Sequencer::SimpleView::Utils

@@ -5,6 +5,7 @@
 #include "Framework/Commands/UICommandList.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "Sequencer.h"
+#include "SimpleView/SimpleViewUtils.h"
 #include "SimpleView/Tools/Factories/SimpleViewMoveFrameKeysToolFactory.h"
 #include "ToolableTimeline/Caches/MultiChannelKeyCache.h"
 #include "ToolableTimeline/Drawing/ToolableTimelineDrawer.h"
@@ -59,7 +60,7 @@ void FSimpleViewMoveFrameKeysTool::NotifyToolDeactivated()
 
 bool FSimpleViewMoveFrameKeysTool::WantsInputPrepass(const FMouseInputData& InMouseInput) const
 {
-	return InMouseInput.PointerEvent.IsControlDown()
+	return (!Utils::ShouldUseControlModifierToMoveKeys() || InMouseInput.PointerEvent.IsControlDown())
 		&& (InMouseInput.PointerEvent.GetEffectingButton() == EKeys::LeftMouseButton
 		|| InMouseInput.PointerEvent.IsMouseButtonDown(EKeys::LeftMouseButton));
 }
@@ -186,19 +187,22 @@ FReply FSimpleViewMoveFrameKeysTool::OnMouseButtonDown(SWidget& OwnerWidget
 	FToolableTimelineKeySelection& KeySelection = MouseInput.Timeline->GetKeySelection();
 	const TSet<FSequencerSelectedKey> SelectedKeys = KeySelection.GetSelectedKeys();
 
-	const bool bCtrlDown = InPointerEvent.IsControlDown();
-	const bool bClickedAlreadySelectedKey = HoveredKeysAtMouse.Intersect(SelectedKeys).Num() > 0;
+	const bool bClickedAlreadySelectedKey = !SelectedKeys.IsEmpty()
+		&& HoveredKeysAtMouse.Intersect(SelectedKeys).Num() > 0;
+	const bool bShouldDragCurrentSelection = bClickedAlreadySelectedKey
+		&& (!Utils::ShouldUseControlModifierToMoveKeys() || InPointerEvent.IsControlDown());
 
 	TSet<FSequencerSelectedKey> KeysToDrag = HoveredKeysAtMouse;
 
-	// Ctrl + click on an already selected key should drag the entire current selection
-	if (bCtrlDown && bClickedAlreadySelectedKey && !SelectedKeys.IsEmpty())
+	// If direct dragging is enabled, clicking an already selected key should drag the current selection.
+	// Otherwise preserve the existing Ctrl + drag gesture for moving the full selection.
+	if (bShouldDragCurrentSelection)
 	{
 		KeysToDrag = SelectedKeys;
 	}
 	else
 	{
-		// Preserve the normal selection behavior for non-ctrl, or ctrl on an unselected key
+		// Preserve the normal selection behavior when clicking an unselected key
 		KeySelection.SelectKeys(HoveredKeysAtMouse, InPointerEvent.IsShiftDown());
 	}
 
