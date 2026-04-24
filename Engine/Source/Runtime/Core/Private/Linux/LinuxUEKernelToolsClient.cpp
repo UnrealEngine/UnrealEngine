@@ -76,7 +76,7 @@ struct LinuxUEKernelToolsIPCReceiver : public LinuxUEKernelToolsIPC
 			{
 				return Result / sizeof(BPFEvent);
 			}
-			if (Result != EAGAIN && Result != EWOULDBLOCK)
+			if (errno != EAGAIN && errno != EWOULDBLOCK)
 			{
 				UE_LOGF(LogLinuxUEKernelTools, Error, "recvfrom failed, %d:%s", errno, strerror(errno));
 			}
