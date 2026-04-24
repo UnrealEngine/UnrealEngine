@@ -961,7 +961,9 @@ void FAutomationTestFramework::GetValidTestNames( TArray<FAutomationTestInfo>& T
 			TestNames.Sort([](const FString& A, const FString& B) { return A.Compare(B) < 0; });
 			for (int Idx = 0; Idx < TestNames.Num() - 1; Idx++)
 			{
-				if (TestNames[Idx + 1].StartsWith(TestNames[Idx]) && TestNames[Idx + 1][TestNames[Idx].Len()] == '.')
+				FString& LastName = TestNames[Idx];
+				FString& NextName = TestNames[Idx + 1];
+				if (NextName.StartsWith(LastName) && NextName.Len() > LastName.Len() && NextName[LastName.Len()] == '.')
 				{
 					UE_LOGF(LogAutomationTest, Error,
 						"Test '%ls' full test path is a prefix of '%ls'. This can cause problems with test discovery and execution. Consider renaming one of these tests to avoid this overlap.",
