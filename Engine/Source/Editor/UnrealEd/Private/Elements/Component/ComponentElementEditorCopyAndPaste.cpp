@@ -265,6 +265,7 @@ bool UComponentElementsExporterT3D::ExportText(const FExportObjectInnerContext* 
 void FComponentElementEditorPasteImporter::Import(FContext& Context)
 {
 	using namespace UE::ElementCopyPasteUtil;
+	check(Context.CurrentSelection->HasElements());
 	FTypedElementHandle FirstSelectedElement = Context.CurrentSelection->GetElementHandleAt(0);
 
 	FPotentialSelection PotentialSelection = GetPotentialSelection(Context.CurrentSelection);
