@@ -37,6 +37,7 @@ public class MetaHumanCrowdEditor : ModuleRules
 			"SkeletalMeshUtilitiesCommon",
 			"StaticMeshDescription",
 			"DerivedDataCache",
+			"DNACalibModule",
 		});
 	}
 }

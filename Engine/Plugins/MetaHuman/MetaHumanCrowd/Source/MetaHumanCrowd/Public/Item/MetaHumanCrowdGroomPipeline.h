@@ -4,7 +4,9 @@
 
 #include "MetaHumanItemPipeline.h"
 #include "MetaHumanPaletteItemKey.h"
+#include "MetaHumanCrowdTypes.h"
 #include "Item/MetaHumanMaterialPipelineCommon.h"
+#include "Item/MetaHumanCrowdOutfitPipeline.h"
 
 #include "MetaHumanCrowdGroomPipeline.generated.h"
 
@@ -14,23 +16,14 @@ class USkeletalMesh;
 class FObjectPreSaveContext;
 
 USTRUCT()
-struct FMetaHumanCrowdGroomBuildData
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY()
-	TObjectPtr<USkeletalMesh> CardsMesh;
-};
-
-USTRUCT()
 struct FMetaHumanCrowdGroomBuildOutput
 {
 	GENERATED_BODY()
 
 public:
+	// This map is to be consumed by the Collection pipeline and not stored in the Collection built data in this format
 	UPROPERTY()
-	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdGroomBuildData> ItemToGroomData;
+	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle> ItemToGroomGeometryMap;
 };
 
 USTRUCT()
@@ -49,11 +42,13 @@ struct FMetaHumanCrowdGroomAssemblyOutput
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TObjectPtr<USkeletalMesh> CardsMesh;
-
+	/** MID overrides for actor mesh components, keyed by material slot name. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;
+
+	/** Per-slot ISKM material and custom data for instanced meshes. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TMap<FName, FMetaHumanCrowdInstancedMeshMaterialData> InstancedMaterialData;
 };
 
 UCLASS()
@@ -104,13 +99,15 @@ public:
 
 	virtual void AssembleItem(const FAssembleItemParams& Params, const FOnAssemblyComplete& OnComplete) const override;
 	
-	virtual void SetInstanceParameters(const FInstancedStruct& ParameterContext, const FInstancedPropertyBag& Parameters) const override;
-
 	virtual void SetPostAssemblyParameters(const FSetPostAssemblyParametersParams& Params, FInstancedStruct& InOutItemAssemblyOutput) const override;
 	virtual TNotNull<const UMetaHumanCharacterPipelineSpecification*> GetSpecification() const override;
 
 	UPROPERTY(EditAnywhere, Category = "Pipeline")
 	TObjectPtr<UMetaHumanWardrobeItem> SourceGroomItem;
+
+	// Key is material slot name
+	UPROPERTY(EditAnywhere, Category = "Pipeline")
+	TMap<FName, FMetaHumanCrowdOutfitInstancedMaterial> InstancedComponentOverrideMaterials;
 
 #if WITH_EDITORONLY_DATA
 	/**

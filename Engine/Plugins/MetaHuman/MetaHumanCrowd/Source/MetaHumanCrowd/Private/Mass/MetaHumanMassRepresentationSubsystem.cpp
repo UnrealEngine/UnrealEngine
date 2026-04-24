@@ -84,29 +84,29 @@ TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanc
 				// characters stay in sync and motion vectors are set correctly on all parts.
 				constexpr float AlwaysAnimate = -1.0f;
 
-				if (AssemblyOutput->FaceMesh)
+				if (AssemblyOutput->InstancedFaceMesh)
 				{
 					FMassSkinnedMeshInstanceVisualizationMeshDesc FaceMeshDescription;
 					FaceMeshDescription.bCastShadows = true;
 					FaceMeshDescription.AnimationMinScreenSize = AlwaysAnimate;
-					FaceMeshDescription.Asset = AssemblyOutput->FaceMesh;
-					FaceMeshDescription.TransformProvider = GetTransformProvider(AssemblyOutput->FaceMesh);
+					FaceMeshDescription.Asset = AssemblyOutput->InstancedFaceMesh;
+					FaceMeshDescription.TransformProvider = GetTransformProvider(AssemblyOutput->InstancedFaceMesh);
 					FaceMeshDescription.MaterialOverrides = HeadMaterialOverrides;
 					MetaHumanSkinnedMeshInstanceDesc.Meshes.Add(FaceMeshDescription);
 				}
 
-				if (AssemblyOutput->BodyMesh && AssemblyOutput->bBodyMeshVisible)
+				if (AssemblyOutput->bIsBodyMeshVisible && AssemblyOutput->InstancedBodyMesh)
 				{
 					FMassSkinnedMeshInstanceVisualizationMeshDesc BodyMeshDescription;
 					BodyMeshDescription.bCastShadows = true;
 					BodyMeshDescription.AnimationMinScreenSize = AlwaysAnimate;
-					BodyMeshDescription.Asset = AssemblyOutput->BodyMesh;
-					BodyMeshDescription.TransformProvider = GetTransformProvider(AssemblyOutput->BodyMesh);
+					BodyMeshDescription.Asset = AssemblyOutput->InstancedBodyMesh;
+					BodyMeshDescription.TransformProvider = GetTransformProvider(AssemblyOutput->InstancedBodyMesh);
 					MetaHumanSkinnedMeshInstanceDesc.Meshes.Add(BodyMeshDescription);
 				}
 
 				// Create grooms as ISKM
-				for (const FMetaHumanCrowdGroomAssemblyOutput& GroomAssembly : AssemblyOutput->Grooms)
+				for (const FMetaHumanCrowdInstancedGroomAssemblyOutput& GroomAssembly : AssemblyOutput->InstancedGrooms)
 				{
 					if (GroomAssembly.CardsMesh)
 					{
@@ -115,12 +115,16 @@ TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanc
 						GroomMeshDescription.AnimationMinScreenSize = AlwaysAnimate;
 						GroomMeshDescription.Asset = GroomAssembly.CardsMesh;
 						GroomMeshDescription.TransformProvider = GetTransformProvider(GroomAssembly.CardsMesh);
-						GroomAssembly.OverrideMaterials.GenerateValueArray(GroomMeshDescription.MaterialOverrides);
+						for (const TPair<FName, FMetaHumanCrowdInstancedMeshMaterialData>& MatDataPair : GroomAssembly.InstancedMaterialData)
+						{
+							GroomMeshDescription.MaterialOverrides.Add(MatDataPair.Value.Material);
+							// TODO: Support setting per-instance custom floats from MatDataPair.Value.CustomDataFloats
+						}
 						MetaHumanSkinnedMeshInstanceDesc.Meshes.Add(GroomMeshDescription);
 					}
 				}
 
-				for (const FMetaHumanCrowdClothingAssemblyOutput& ClothingInfo : AssemblyOutput->Clothing)
+				for (const FMetaHumanCrowdInstancedClothingAssemblyOutput& ClothingInfo : AssemblyOutput->InstancedClothing)
 				{
 					if (ClothingInfo.OutfitMesh)
 					{
@@ -129,8 +133,11 @@ TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanc
 						OutfitPartDescription.AnimationMinScreenSize = AlwaysAnimate;
 						OutfitPartDescription.Asset = ClothingInfo.OutfitMesh;
 						OutfitPartDescription.TransformProvider = GetTransformProvider(ClothingInfo.OutfitMesh);
-						// TODO: this is probably wrong, but gives us something to start with...
-						ClothingInfo.OverrideMaterials.GenerateValueArray(OutfitPartDescription.MaterialOverrides);
+						for (const TPair<FName, FMetaHumanCrowdInstancedMeshMaterialData>& MatDataPair : ClothingInfo.InstancedMaterialData)
+						{
+							OutfitPartDescription.MaterialOverrides.Add(MatDataPair.Value.Material);
+							// TODO: Support setting per-instance custom floats from MatDataPair.Value.CustomDataFloats
+						}
 						MetaHumanSkinnedMeshInstanceDesc.Meshes.Add(OutfitPartDescription);
 					}
 				}

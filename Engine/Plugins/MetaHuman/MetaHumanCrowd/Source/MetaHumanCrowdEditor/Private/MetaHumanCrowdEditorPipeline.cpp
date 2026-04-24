@@ -2,6 +2,7 @@
 
 #include "MetaHumanCrowdEditorPipeline.h"
 #include "MetaHumanCrowdBodyMerge.h"
+#include "MetaHumanCrowdTypes.h"
 #include "MetaHumanPipelineBuiltDataCollection.h"
 
 #include "Item/MetaHumanCrowdCharacterEditorPipeline.h"
@@ -22,10 +23,10 @@
 #include "MetaHumanStructHost.h"
 #include "MetaHumanCrowdAnimationConfig.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
+#include "Subsystem/MetaHumanCharacterSkinMaterials.h"
 
 #include "Engine/SkeletalMesh.h"
 #include "Logging/LogMacros.h"
-#include "SkeletalMeshTypes.h"
 #include "Misc/NotNull.h"
 #include "Animation/Skeleton.h"
 #include "Animation/AnimSequence.h"
@@ -141,15 +142,9 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				GroomFitTarget.OptionalCharacter = Cast<UMetaHumanCharacter>(PrincipalAsset);
 				GroomFitTarget.TargetMesh = CharacterOutput->FaceMesh;
 
-				// Transform the character pipeline's build output into the collection-level head build output
-				FMetaHumanPaletteBuiltData HeadBuiltData;
-				FMetaHumanPipelineBuiltData& HeadPipelineBuiltData = HeadBuiltData.ItemBuiltData.Edit().Add(ItemPath);
-				FMetaHumanCrowdCollectionHeadBuildOutput& HeadBuildOutput = HeadPipelineBuiltData.BuildOutput.InitializeAs<FMetaHumanCrowdCollectionHeadBuildOutput>();
-				HeadBuildOutput.FaceMesh = CharacterOutput->FaceMesh;
-				HeadPipelineBuiltData.DefaultUnpackSubfolder = ItemBuiltData.ItemBuiltData.View()[ItemPath].DefaultUnpackSubfolder;
-				HeadPipelineBuiltData.Metadata = MoveTemp(ItemBuiltData.ItemBuiltData.MutableView()[ItemPath].Metadata);
-
-				BuiltData->PaletteBuiltData.IntegrateItemBuiltData(ItemPath, Item.SlotName, MoveTemp(HeadBuiltData));
+				// Hold the raw character-pipeline build output until the collection-level head build
+				// output is synthesised and integrated at the end of the build (Phase 6).
+				Locals.HeadCharacterBuildOutputs.Add(ItemKey, *CharacterOutput);
 			}
 		}
 	}
@@ -229,9 +224,11 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 					Locals.OutfitFitTargets.Add(ItemKey, FitTarget);
 				}
-			}
 
-			BuiltData->PaletteBuiltData.IntegrateItemBuiltData(ItemPath, Item.SlotName, MoveTemp(ItemBuiltData));
+				// Hold the raw character-pipeline build output until the collection-level body build
+				// output is synthesised and integrated at the end of the build (Phase 6).
+				Locals.BodyCharacterBuildOutputs.Add(ItemKey, *CharacterOutput);
+			}
 		}
 	}
 
@@ -280,9 +277,6 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			FInstancedStruct ItemBuildInput;
 			FMetaHumanCrowdOutfitBuildInput& OutfitBuildInput = ItemBuildInput.InitializeAs<FMetaHumanCrowdOutfitBuildInput>();
 			OutfitBuildInput.FitTargets = Locals.OutfitFitTargets;
-			OutfitBuildInput.TargetSkeleton = TargetSkeleton;
-			OutfitBuildInput.LODsToKeep = BodyLODsToKeep;
-			OutfitBuildInput.bGenerateNaniteMeshes = bGenerateNaniteMeshes;
 			OutfitBuildInput.OutfitResizeDataflowAsset = OutfitResizeDataflowAsset;
 
 			FMetaHumanPaletteBuiltData ItemBuiltData;
@@ -301,7 +295,11 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 			if (ItemBuiltData.ContainsOnlyValidBuildOutputForItem(ItemPath))
 			{
-				BuiltData->PaletteBuiltData.IntegrateItemBuiltData(ItemPath, Item.SlotName, MoveTemp(ItemBuiltData));
+				// Defer integration until the item build output is transformed into the
+				// collection-level outfit build output in Phase 3c+4c.
+				FMetaHumanCrowdDeferredItemBuild& Deferred = Locals.DeferredOutfitBuilds.Add(ItemPath);
+				Deferred.SlotName = Item.SlotName;
+				Deferred.BuiltData = MoveTemp(ItemBuiltData);
 			}
 		}
 		else if (RealSlotName == UE::MetaHuman::CharacterPipelineSlots::Hair
@@ -332,9 +330,6 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			FInstancedStruct ItemBuildInput;
 			FMetaHumanCrowdGroomBuildInput& GroomBuildInput = ItemBuildInput.InitializeAs<FMetaHumanCrowdGroomBuildInput>();
 			GroomBuildInput.FitTargets = Locals.HeadGroomFitTargets;
-			GroomBuildInput.TargetSkeleton = TargetSkeleton;
-			GroomBuildInput.GroomLODsToUse = FaceLODsToKeep;
-			GroomBuildInput.bGenerateNaniteMeshes = bGenerateNaniteMeshes;
 
 			FMetaHumanPaletteBuiltData ItemBuiltData;
 
@@ -352,93 +347,65 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 			if (ItemBuiltData.ContainsOnlyValidBuildOutputForItem(ItemPath))
 			{
-				BuiltData->PaletteBuiltData.IntegrateItemBuiltData(ItemPath, Item.SlotName, MoveTemp(ItemBuiltData));
+				// Defer integration until the item build output is transformed into the
+				// collection-level groom build output in Phase 3d+4d.
+				FMetaHumanCrowdDeferredItemBuild& Deferred = Locals.DeferredGroomBuilds.Add(ItemPath);
+				Deferred.SlotName = Item.SlotName;
+				Deferred.BuiltData = MoveTemp(ItemBuiltData);
 			}
 		}
 	}
 
-	// Apply post pipeline steps to body meshes
-	for (const FMetaHumanPipelineBuiltDataCollectionPair& Pair : BuiltData->PaletteBuiltData.ItemBuiltData.View().SortedElements)
+	// -------------------------------------------------------------------------
+	// Phase 1: Extract geometry bundles from character build outputs
+	// -------------------------------------------------------------------------
+
+	// Face geometry bundles (keyed by head item key)
+	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle> FaceGeometryBundles;
+	for (const TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdCharacterBuildOutput>& Pair : Locals.HeadCharacterBuildOutputs)
 	{
-		if (Pair.Value.SlotName != UMetaHumanCrowdPipeline::BodySlotName)
+		if (Pair.Value.FaceMesh)
 		{
-			continue;
-		}
-
-		if (const FMetaHumanCrowdCharacterBuildOutput* CharacterOutput = Pair.Value.BuildOutput.GetPtr<FMetaHumanCrowdCharacterBuildOutput>())
-		{
-			USkeletalMesh* Mesh = CharacterOutput->BodyMesh;
-			if (Mesh)
-			{
-				FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(Mesh);
-
-				FMetaHumanCharacterEditorBuild::StripLODsFromMesh(Mesh, BodyLODsToKeep);
-			
-				if (bGenerateNaniteMeshes)
-				{
-					UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(Mesh);
-				}
-
-				UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(Mesh);
-				if (!UE::MetaHuman::CrowdEditorUtilities::TryRebindToSkeleton(Mesh, TargetSkeleton))
-				{
-					OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
-					return;
-				}
-			}
+			FMetaHumanCrowdMeshGeometryBundle& Bundle = FaceGeometryBundles.Add(Pair.Key);
+			UE::MetaHuman::CrowdEditorUtilities::ExtractGeometryBundle(Pair.Value.FaceMesh, Bundle);
 		}
 	}
 
-	// Apply post pipeline steps to head meshes
-	for (const FMetaHumanPipelineBuiltDataCollectionPair& Pair : BuiltData->PaletteBuiltData.ItemBuiltData.View().SortedElements)
+	// Body geometry bundles (keyed by body item key)
+	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle> BodyGeometryBundles;
+	for (const TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdCharacterBuildOutput>& Pair : Locals.BodyCharacterBuildOutputs)
 	{
-		if (Pair.Value.SlotName != UMetaHumanCrowdPipeline::HeadSlotName)
+		if (Pair.Value.BodyMesh)
 		{
-			continue;
-		}
-
-		if (const FMetaHumanCrowdCollectionHeadBuildOutput* HeadOutput = Pair.Value.BuildOutput.GetPtr<FMetaHumanCrowdCollectionHeadBuildOutput>())
-		{
-			USkeletalMesh* Mesh = HeadOutput->FaceMesh;
-			if (Mesh)
-			{
-				FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(Mesh);
-
-				FMetaHumanCharacterEditorBuild::StripLODsFromMesh(Mesh, FaceLODsToKeep);
-			
-				if (bGenerateNaniteMeshes)
-				{
-					UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(Mesh);
-				}
-
-				UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(Mesh);
-				if (!UE::MetaHuman::CrowdEditorUtilities::TryRebindToSkeleton(Mesh, TargetSkeleton))
-				{
-					OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
-					return;
-				}
-			}
+			FMetaHumanCrowdMeshGeometryBundle& Bundle = BodyGeometryBundles.Add(Pair.Key);
+			UE::MetaHuman::CrowdEditorUtilities::ExtractGeometryBundle(Pair.Value.BodyMesh, Bundle);
 		}
 	}
-	
-	// Merge body geometry onto outfit meshes
+
+	// -------------------------------------------------------------------------
+	// Phase 2: CrowdBodyMerge on geometry bundles
+	// -------------------------------------------------------------------------
+
 	CollectionBuildOutput.bBodyGeometryMergedOntoClothing = false;
 	if (Params.Collection->GetQuality() == EMetaHumanCharacterPaletteBuildQuality::Production
 		&& bApplyHiddenFaceMaps)
 	{
 		using namespace UE::MetaHuman;
 
-		TMap<FMetaHumanPaletteItemKey, USkeletalMesh*> BodyMeshMap;
+		// Build body bundle pointer map for the merge
+		TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle*> BodyBundlePtrMap;
+		for (TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle>& Pair : BodyGeometryBundles)
+		{
+			BodyBundlePtrMap.Add(Pair.Key, &Pair.Value);
+		}
+
 		bool bAnySlotHasFaceMap = false;
 
-		// Build SlotArray from the pipeline specification, iterating slots whose build output is FMetaHumanCrowdOutfitBuildOutput.
-		// The order of slots in the pipeline spec determines slot priority during the merge process (lower index = higher priority).
 		const UMetaHumanCharacterPipelineSpecification* PipelineSpec = GetRuntimePipeline()->GetSpecification();
 		TArray<CrowdBodyMerge::FSlotData> SlotArray;
 		{
 			for (const TPair<FName, FMetaHumanCharacterPipelineSlot>& SpecSlotPair : PipelineSpec->Slots)
 			{
-				// Resolve virtual slots to their real slot to check the build output struct.
 				const TOptional<FName> RealSlotName = PipelineSpec->ResolveRealSlotName(SpecSlotPair.Key);
 				if (!RealSlotName.IsSet())
 				{
@@ -461,31 +428,29 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 					break;
 				}
 			}
-		}
 
-		// Collect body meshes from built data
-		for (const FMetaHumanPipelineBuiltDataCollectionPair& Pair : BuiltData->PaletteBuiltData.ItemBuiltData.View().SortedElements)
-		{
-			if (Pair.Value.SlotName == UMetaHumanCrowdPipeline::BodySlotName)
-			{
-				const FMetaHumanCrowdCharacterBuildOutput* BodyOutput = Pair.Value.BuildOutput.GetPtr<FMetaHumanCrowdCharacterBuildOutput>();
-				if (BodyOutput && BodyOutput->BodyMesh)
+			SlotArray.Sort([](const CrowdBodyMerge::FSlotData& A, const CrowdBodyMerge::FSlotData& B)
 				{
-					BodyMeshMap.Add(Pair.Key.GetPathEntry(Pair.Key.GetNumPathEntries() - 1), BodyOutput->BodyMesh);
-				}
-			}
+					return A.VirtualSlotName.Compare(B.VirtualSlotName) < 0;
+				});
 		}
 
-		// Collect outfit items grouped by virtual slot name
-		for (const FMetaHumanPipelineBuiltDataCollectionPair& Pair : BuiltData->PaletteBuiltData.ItemBuiltData.View().SortedElements)
+		// Collect outfit bundles grouped by virtual slot name.
+		// Outfit item builds are held in Locals.DeferredOutfitBuilds, not integrated yet.
+		for (TPair<FMetaHumanPaletteItemPath, FMetaHumanCrowdDeferredItemBuild>& DeferredPair : Locals.DeferredOutfitBuilds)
 		{
-			const FMetaHumanCrowdOutfitBuildOutput* OutfitOutput = Pair.Value.BuildOutput.GetPtr<FMetaHumanCrowdOutfitBuildOutput>();
+			FMetaHumanPipelineBuiltData* ItemPipelineBuiltData = DeferredPair.Value.BuiltData.ItemBuiltData.MutableView().Find(DeferredPair.Key);
+			if (!ItemPipelineBuiltData)
+			{
+				continue;
+			}
+			FMetaHumanCrowdOutfitBuildOutput* OutfitOutput = ItemPipelineBuiltData->BuildOutput.GetMutablePtr<FMetaHumanCrowdOutfitBuildOutput>();
 			if (!OutfitOutput)
 			{
 				continue;
 			}
 
-			const FName VirtualSlotName = Pair.Value.SlotName;
+			const FName VirtualSlotName = DeferredPair.Value.SlotName;
 			CrowdBodyMerge::FSlotData* SlotData = SlotArray.FindByPredicate([VirtualSlotName](const CrowdBodyMerge::FSlotData& S) { return S.VirtualSlotName == VirtualSlotName; });
 			if (!SlotData)
 			{
@@ -494,9 +459,9 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 			CrowdBodyMerge::FSlotItemData& ItemData = SlotData->Items.AddDefaulted_GetRef();
 
-			for (const TPair<FMetaHumanPaletteItemKey, TObjectPtr<USkeletalMesh>>& OutfitPair : OutfitOutput->BodyToOutfitMeshMap)
+			for (TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle>& OutfitPair : OutfitOutput->BodyToOutfitGeometryMap)
 			{
-				ItemData.BodyToOutfitMeshMap.Add(OutfitPair.Key, OutfitPair.Value);
+				ItemData.BodyToOutfitGeometryMap.Add(OutfitPair.Key, &OutfitPair.Value);
 			}
 
 			// Convert hidden face map texture to CPU image
@@ -518,48 +483,353 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			}
 		}
 
-		// Only perform the merge if at least one slot has a face map
-		if (bAnySlotHasFaceMap && BodyMeshMap.Num() > 0)
+		if (bAnySlotHasFaceMap && BodyBundlePtrMap.Num() > 0)
 		{
+			// LODs to process = union of actor and instanced body LODs
+			TSet<int32> LODSet;
+			for (int32 LOD : ActorBodyLODs)
+			{
+				LODSet.Add(LOD);
+			}
+			for (int32 LOD : InstancedBodyLODs)
+			{
+				LODSet.Add(LOD);
+			}
+			TArray<int32> LODIndicesToProcess = LODSet.Array();
+			LODIndicesToProcess.Sort();
+
 			const FString DebugImagePath = FPaths::ProjectSavedDir() / FString::Printf(TEXT("SlotOwnership_%s.png"), *Params.Collection->GetName());
 
-			CrowdBodyMerge::MergeBodyOntoOutfits(BodyMeshMap, SlotArray, TargetSkeleton, DebugImagePath);
+			CrowdBodyMerge::MergeBodyOntoOutfits(BodyBundlePtrMap, SlotArray, LODIndicesToProcess, TargetSkeleton, DebugImagePath);
 			CollectionBuildOutput.bBodyGeometryMergedOntoClothing = true;
 		}
 	}
+
+	// -------------------------------------------------------------------------
+	// Phase 3: Construct INSTANCED meshes from geometry bundles
+	// -------------------------------------------------------------------------
+
+	using namespace UE::MetaHuman;
+
+	// Collection-level head/body outputs, accumulated across Phases 3 - 5 and integrated at the end.
+	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdCollectionHeadBuildOutput> HeadCollectionBuildOutputs;
+	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdCollectionBodyBuildOutput> BodyCollectionBuildOutputs;
+
+	// 3a. Instanced face meshes
+	for (TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle>& FacePair : FaceGeometryBundles)
+	{
+
+		CrowdEditorUtilities::FMeshConstructionParams InstancedFaceParams;
+		InstancedFaceParams.LODsToKeep = InstancedFaceLODs;
+		InstancedFaceParams.TargetSkeleton = TargetSkeleton;
+		InstancedFaceParams.bEnableNanite = true;
+		InstancedFaceParams.bOptimizeForInstancing = true;
+		InstancedFaceParams.BoneInfluenceLimit = 4;
+		InstancedFaceParams.bRemoveTranslucentSections = true;
+		InstancedFaceParams.SectionsToDisableShadow = {
+			FMetaHumanCharacterSkinMaterials::EyeLeftSlotName,
+			FMetaHumanCharacterSkinMaterials::EyeRightSlotName,
+			FMetaHumanCharacterSkinMaterials::TeethSlotName };
+		if (!bKeepTeethInInstancedMeshes)
+		{
+			InstancedFaceParams.SectionsToRemove = { FMetaHumanCharacterSkinMaterials::TeethSlotName };
+		}
+
+		FMetaHumanCrowdCollectionHeadBuildOutput& HeadBuildOutput = HeadCollectionBuildOutputs.FindOrAdd(FacePair.Key);
+		HeadBuildOutput.InstancedFaceMesh = CrowdEditorUtilities::ConstructMeshFromBundle(
+			FacePair.Value, InstancedFaceParams, Params.OuterForGeneratedAssets);
+	}
+
+	// 3b. Instanced body meshes
+	for (TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle>& BodyPair : BodyGeometryBundles)
+	{
+		FMetaHumanCrowdCollectionBodyBuildOutput& BodyBuildOutput = BodyCollectionBuildOutputs.FindOrAdd(BodyPair.Key);
+
+		// Skip instanced body mesh if body geometry was merged onto clothing
+		if (!CollectionBuildOutput.bBodyGeometryMergedOntoClothing)
+		{
+			CrowdEditorUtilities::FMeshConstructionParams InstancedBodyParams;
+			InstancedBodyParams.LODsToKeep = InstancedBodyLODs;
+			InstancedBodyParams.TargetSkeleton = TargetSkeleton;
+			InstancedBodyParams.bEnableNanite = true;
+			InstancedBodyParams.bOptimizeForInstancing = true;
+			InstancedBodyParams.BoneInfluenceLimit = 4;
+			InstancedBodyParams.bRemoveTranslucentSections = true;
+
+			BodyBuildOutput.InstancedBodyMesh = CrowdEditorUtilities::ConstructMeshFromBundle(
+				BodyPair.Value, InstancedBodyParams, Params.OuterForGeneratedAssets);
+		}
+	}
+
+	// 3c+4c. Outfit meshes (both instanced and actor, built from deferred item builds, then
+	// the item-pipeline build output is transformed into the collection-level output and integrated).
+	for (TPair<FMetaHumanPaletteItemPath, FMetaHumanCrowdDeferredItemBuild>& DeferredPair : Locals.DeferredOutfitBuilds)
+	{
+		const FMetaHumanPaletteItemPath& OutfitItemPath = DeferredPair.Key;
+		FMetaHumanCrowdDeferredItemBuild& Deferred = DeferredPair.Value;
+
+		FMetaHumanPipelineBuiltData* ItemPipelineBuiltData = Deferred.BuiltData.ItemBuiltData.MutableView().Find(OutfitItemPath);
+		if (!ItemPipelineBuiltData)
+		{
+			continue;
+		}
+		const FMetaHumanCrowdOutfitBuildOutput* OutfitOutput = ItemPipelineBuiltData->BuildOutput.GetPtr<FMetaHumanCrowdOutfitBuildOutput>();
+		if (!OutfitOutput)
+		{
+			continue;
+		}
+
+		TMap<FMetaHumanPaletteItemKey, TObjectPtr<USkeletalMesh>> ActorMeshMap;
+		TMap<FMetaHumanPaletteItemKey, TObjectPtr<USkeletalMesh>> InstancedMeshMap;
+
+		for (const TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle>& BundlePair : OutfitOutput->BodyToOutfitGeometryMap)
+		{
+			// Instanced outfit mesh
+			{
+				CrowdEditorUtilities::FMeshConstructionParams InstancedParams;
+				InstancedParams.LODsToKeep = InstancedBodyLODs;
+				InstancedParams.TargetSkeleton = TargetSkeleton;
+				InstancedParams.bEnableNanite = true;
+				InstancedParams.bOptimizeForInstancing = true;
+				InstancedParams.BoneInfluenceLimit = 4;
+				InstancedParams.bRemoveTranslucentSections = true;
+
+				USkeletalMesh* Mesh = CrowdEditorUtilities::ConstructMeshFromBundle(
+					BundlePair.Value, InstancedParams, Params.OuterForGeneratedAssets);
+				if (Mesh)
+				{
+					InstancedMeshMap.Add(BundlePair.Key, Mesh);
+				}
+			}
+
+			// Actor outfit mesh
+			{
+				CrowdEditorUtilities::FMeshConstructionParams ActorParams;
+				ActorParams.LODsToKeep = ActorBodyLODs;
+				ActorParams.TargetSkeleton = TargetSkeleton;
+
+				USkeletalMesh* Mesh = CrowdEditorUtilities::ConstructMeshFromBundle(
+					BundlePair.Value, ActorParams, Params.OuterForGeneratedAssets);
+				if (Mesh)
+				{
+					ActorMeshMap.Add(BundlePair.Key, Mesh);
+				}
+			}
+		}
+
+		// Build a new palette built data containing the collection-level outfit output and
+		// integrate it into the main built data. Preserve DefaultUnpackSubfolder and Metadata
+		// from the original item build so unpack paths and asset tracking survive.
+		FMetaHumanPaletteBuiltData CollectionLevelBuiltData;
+		FMetaHumanPipelineBuiltData& CollectionLevelPipelineBuiltData = CollectionLevelBuiltData.ItemBuiltData.Edit().Add(OutfitItemPath);
+		FMetaHumanCrowdCollectionOutfitBuildOutput& CollectionOutfitOutput = CollectionLevelPipelineBuiltData.BuildOutput.InitializeAs<FMetaHumanCrowdCollectionOutfitBuildOutput>();
+		CollectionOutfitOutput.BodyToActorOutfitMeshMap = MoveTemp(ActorMeshMap);
+		CollectionOutfitOutput.BodyToInstancedOutfitMeshMap = MoveTemp(InstancedMeshMap);
+		CollectionLevelPipelineBuiltData.DefaultUnpackSubfolder = MoveTemp(ItemPipelineBuiltData->DefaultUnpackSubfolder);
+		CollectionLevelPipelineBuiltData.bDefaultSubfolderIsAbsolute = ItemPipelineBuiltData->bDefaultSubfolderIsAbsolute;
+		CollectionLevelPipelineBuiltData.Metadata = MoveTemp(ItemPipelineBuiltData->Metadata);
+		CollectionLevelPipelineBuiltData.AssemblyParameters = MoveTemp(ItemPipelineBuiltData->AssemblyParameters);
+
+		BuiltData->PaletteBuiltData.IntegrateItemBuiltData(OutfitItemPath, Deferred.SlotName, MoveTemp(CollectionLevelBuiltData));
+	}
+	Locals.DeferredOutfitBuilds.Empty();
+
+	// 3d+4d. Groom meshes (both instanced and actor, built from deferred item builds, then
+	// the item-pipeline build output is transformed into the collection-level output and integrated).
+	for (TPair<FMetaHumanPaletteItemPath, FMetaHumanCrowdDeferredItemBuild>& DeferredPair : Locals.DeferredGroomBuilds)
+	{
+		const FMetaHumanPaletteItemPath& GroomItemPath = DeferredPair.Key;
+		FMetaHumanCrowdDeferredItemBuild& Deferred = DeferredPair.Value;
+
+		FMetaHumanPipelineBuiltData* ItemPipelineBuiltData = Deferred.BuiltData.ItemBuiltData.MutableView().Find(GroomItemPath);
+		if (!ItemPipelineBuiltData)
+		{
+			continue;
+		}
+		const FMetaHumanCrowdGroomBuildOutput* GroomOutput = ItemPipelineBuiltData->BuildOutput.GetPtr<FMetaHumanCrowdGroomBuildOutput>();
+		if (!GroomOutput)
+		{
+			continue;
+		}
+
+		TMap<FMetaHumanPaletteItemKey, TObjectPtr<USkeletalMesh>> ActorMeshMap;
+		TMap<FMetaHumanPaletteItemKey, TObjectPtr<USkeletalMesh>> InstancedMeshMap;
+
+		for (const TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle>& BundlePair : GroomOutput->ItemToGroomGeometryMap)
+		{
+			// Instanced groom mesh
+			{
+				CrowdEditorUtilities::FMeshConstructionParams InstancedParams;
+				InstancedParams.TargetSkeleton = TargetSkeleton;
+				InstancedParams.bEnableNanite = true;
+				InstancedParams.bOptimizeForInstancing = true;
+				InstancedParams.BoneInfluenceLimit = 4;
+				InstancedParams.bRemoveTranslucentSections = true;
+
+				// Request any LODs that the groom has available
+				InstancedParams.LODsToKeep.Reserve(InstancedFaceLODs.Num());
+				for (const int32 FaceLOD : InstancedFaceLODs)
+				{
+					if (BundlePair.Value.MeshDescriptions.IsValidIndex(FaceLOD))
+					{
+						InstancedParams.LODsToKeep.Add(FaceLOD);
+					}
+					else
+					{
+						// Bail out at the first missing LOD, so that the groom LOD indices are
+						// aligned with the face LOD indices.
+						break;
+					}
+				}
+
+				USkeletalMesh* Mesh = CrowdEditorUtilities::ConstructMeshFromBundle(
+					BundlePair.Value, InstancedParams, Params.OuterForGeneratedAssets);
+				if (Mesh)
+				{
+					InstancedMeshMap.Add(BundlePair.Key, Mesh);
+				}
+			}
+
+			// Actor groom mesh
+			{
+				CrowdEditorUtilities::FMeshConstructionParams ActorParams;
+				ActorParams.LODsToKeep = ActorFaceLODs;
+				ActorParams.TargetSkeleton = TargetSkeleton;
+
+				USkeletalMesh* Mesh = CrowdEditorUtilities::ConstructMeshFromBundle(
+					BundlePair.Value, ActorParams, Params.OuterForGeneratedAssets);
+				if (Mesh)
+				{
+					ActorMeshMap.Add(BundlePair.Key, Mesh);
+				}
+			}
+		}
+
+		// Build a new palette built data containing the collection-level groom output and
+		// integrate it into the main built data.
+		FMetaHumanPaletteBuiltData CollectionLevelBuiltData;
+		FMetaHumanPipelineBuiltData& CollectionLevelPipelineBuiltData = CollectionLevelBuiltData.ItemBuiltData.Edit().Add(GroomItemPath);
+		FMetaHumanCrowdCollectionGroomBuildOutput& CollectionGroomOutput = CollectionLevelPipelineBuiltData.BuildOutput.InitializeAs<FMetaHumanCrowdCollectionGroomBuildOutput>();
+		CollectionGroomOutput.ItemToActorGroomMeshMap = MoveTemp(ActorMeshMap);
+		CollectionGroomOutput.ItemToInstancedGroomMeshMap = MoveTemp(InstancedMeshMap);
+		CollectionLevelPipelineBuiltData.DefaultUnpackSubfolder = MoveTemp(ItemPipelineBuiltData->DefaultUnpackSubfolder);
+		CollectionLevelPipelineBuiltData.bDefaultSubfolderIsAbsolute = ItemPipelineBuiltData->bDefaultSubfolderIsAbsolute;
+		CollectionLevelPipelineBuiltData.Metadata = MoveTemp(ItemPipelineBuiltData->Metadata);
+		CollectionLevelPipelineBuiltData.AssemblyParameters = MoveTemp(ItemPipelineBuiltData->AssemblyParameters);
+
+		BuiltData->PaletteBuiltData.IntegrateItemBuiltData(GroomItemPath, Deferred.SlotName, MoveTemp(CollectionLevelBuiltData));
+	}
+	Locals.DeferredGroomBuilds.Empty();
+
+	// -------------------------------------------------------------------------
+	// Phase 4: Construct ACTOR meshes from geometry bundles
+	// -------------------------------------------------------------------------
+
+	// 4a. Actor face meshes (with DNA preservation)
+	for (TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle>& FacePair : FaceGeometryBundles)
+	{
+		const FMetaHumanPaletteItemKey& ItemKey = FacePair.Key;
+
+		USkeletalMesh* SourceDNAMesh = Locals.HeadCharacterBuildOutputs.Contains(ItemKey)
+			? Locals.HeadCharacterBuildOutputs[ItemKey].FaceMesh
+			: nullptr;
+
+		CrowdEditorUtilities::FMeshConstructionParams ActorFaceParams;
+		ActorFaceParams.LODsToKeep = ActorFaceLODs;
+		ActorFaceParams.TargetSkeleton = TargetSkeleton;
+		ActorFaceParams.bPreserveDNA = (SourceDNAMesh != nullptr);
+		ActorFaceParams.SourceDNAMesh = SourceDNAMesh;
+
+		FMetaHumanCrowdCollectionHeadBuildOutput& HeadBuildOutput = HeadCollectionBuildOutputs.FindOrAdd(ItemKey);
+		HeadBuildOutput.ActorFaceMesh = CrowdEditorUtilities::ConstructMeshFromBundle(
+			FacePair.Value, ActorFaceParams, Params.OuterForGeneratedAssets);
+
+		// Copy the post-process anim BP (and its LOD threshold) from the original character
+		// pipeline face mesh -- the actor head mesh drives RigLogic on the actor, so it must
+		// retain the post-process anim graph that the character pipeline set up.
+		if (HeadBuildOutput.ActorFaceMesh && SourceDNAMesh)
+		{
+			HeadBuildOutput.ActorFaceMesh->SetPostProcessAnimBlueprint(SourceDNAMesh->GetPostProcessAnimBlueprint());
+			HeadBuildOutput.ActorFaceMesh->SetPostProcessAnimGraphLODThreshold(SourceDNAMesh->GetPostProcessAnimGraphLODThreshold());
+		}
+
+		// Set mobile MinLOD -- on mobile, only use the last (lowest-quality) LOD in the actor set.
+		// Desktop keeps the default (0) so the LOD system selects freely.
+		if (HeadBuildOutput.ActorFaceMesh && ActorFaceLODs.Num() > 1)
+		{
+			FPerPlatformInt MinLod;
+			MinLod.Default = 0;
+			MinLod.PerPlatform.Add(TEXT("Mobile"), ActorFaceLODs.Num() - 1);
+			HeadBuildOutput.ActorFaceMesh->SetMinLod(MoveTemp(MinLod));
+		}
+	}
+
+	// 4b. Actor body meshes
+	for (TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle>& BodyPair : BodyGeometryBundles)
+	{
+		USkeletalMesh* SourceDNAMesh = Locals.BodyCharacterBuildOutputs.Contains(BodyPair.Key)
+			? Locals.BodyCharacterBuildOutputs[BodyPair.Key].BodyMesh
+			: nullptr;
+
+		CrowdEditorUtilities::FMeshConstructionParams ActorBodyParams;
+		ActorBodyParams.LODsToKeep = ActorBodyLODs;
+		ActorBodyParams.TargetSkeleton = TargetSkeleton;
+		ActorBodyParams.bPreserveDNA = (SourceDNAMesh != nullptr);
+		ActorBodyParams.SourceDNAMesh = SourceDNAMesh;
+
+		FMetaHumanCrowdCollectionBodyBuildOutput& BodyBuildOutput = BodyCollectionBuildOutputs.FindOrAdd(BodyPair.Key);
+		BodyBuildOutput.ActorBodyMesh = CrowdEditorUtilities::ConstructMeshFromBundle(
+			BodyPair.Value, ActorBodyParams, Params.OuterForGeneratedAssets);
+	}
+
+
+	// -------------------------------------------------------------------------
+	// Phase 5: Animation baking
+	// -------------------------------------------------------------------------
+
+	// Metadata produced during baking, accumulated per head item key and applied at Phase 6 integration.
+	TMap<FMetaHumanPaletteItemKey, TArray<FMetaHumanGeneratedAssetMetadata>> HeadBakedMetadata;
 
 	if (AnimationConfig)
 	{
 		for (TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdGroomFitTarget>& HeadGroomFitTarget : Locals.HeadGroomFitTargets)
 		{
-			// This is non-const because BakeAnimation requires it, but in practice BakeAnimation 
-			// is not expected to modify it.
-			USkeletalMesh* HeadMesh = HeadGroomFitTarget.Value.TargetMesh;
-			if (!HeadMesh)
+			const FMetaHumanPaletteItemKey& HeadItemKey = HeadGroomFitTarget.Key;
+			FMetaHumanCrowdMeshGeometryBundle* FaceBundle = FaceGeometryBundles.Find(HeadItemKey);
+			if (!FaceBundle)
 			{
 				continue;
 			}
 
-			const FMetaHumanPaletteItemPath HeadItemPath(HeadGroomFitTarget.Key);
-			FMetaHumanPipelineBuiltData* HeadItemBuiltData = BuiltData->PaletteBuiltData.ItemBuiltData.MutableView().Find(HeadItemPath);
-			if (!HeadItemBuiltData)
-			{
-				continue;
-			}
-
-			FMetaHumanCrowdCollectionHeadBuildOutput* HeadBuildOutput = HeadItemBuiltData->BuildOutput.GetMutablePtr<FMetaHumanCrowdCollectionHeadBuildOutput>();
+			FMetaHumanCrowdCollectionHeadBuildOutput* HeadBuildOutput = HeadCollectionBuildOutputs.Find(HeadItemKey);
 			if (!HeadBuildOutput)
+			{
+				continue;
+			}
+
+			// Build a transient face mesh from the geometry bundle for animation baking.
+			// Uses instanced LODs since baked animations play on ISKMs.
+			// Needs DNA for RigLogic evaluation in the post-process ABP.
+			USkeletalMesh* SourceDNAMesh = HeadGroomFitTarget.Value.TargetMesh;
+
+			CrowdEditorUtilities::FMeshConstructionParams BakeMeshParams;
+			BakeMeshParams.LODsToKeep = InstancedFaceLODs;
+			BakeMeshParams.TargetSkeleton = TargetSkeleton;
+			BakeMeshParams.bPreserveDNA = (SourceDNAMesh != nullptr);
+			BakeMeshParams.SourceDNAMesh = SourceDNAMesh;
+
+			USkeletalMesh* TransientBakeMesh = CrowdEditorUtilities::ConstructMeshFromBundle(
+				*FaceBundle, BakeMeshParams, GetTransientPackage());
+
+			if (!TransientBakeMesh)
 			{
 				continue;
 			}
 
 			const FString HeadCharacterName = HeadGroomFitTarget.Value.OptionalCharacter
 				? HeadGroomFitTarget.Value.OptionalCharacter->GetName()
-				: HeadMesh->GetName();
+				: TransientBakeMesh->GetName();
 
-			// Bake face animations (after RebindToSkeleton so the mesh is already on TargetSkeleton),
-			// then merge with the corresponding body animation into a single sequence on TargetSkeleton.
-			// Collect all merged sequences in order matching AnimationsToBake, then build one ASTPD.
 			TArray<TObjectPtr<UAnimSequence>> MergedSequences;
 
 			// TODO: No API currently available to set this directly, so using reflection here
@@ -568,19 +838,16 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			{
 				continue;
 			}
-
 			FStructProperty* SeqStructProp = CastField<FStructProperty>(SequencesProp->Inner);
 			if (!ensure(SeqStructProp))
 			{
 				continue;
 			}
-
 			FObjectPropertyBase* AnimSeqProp = CastField<FObjectPropertyBase>(SeqStructProp->Struct->FindPropertyByName(TEXT("Sequence")));
 			if (!ensure(AnimSeqProp))
 			{
 				continue;
 			}
-
 			FArrayProperty* LayersProp = CastField<FArrayProperty>(UAnimSequenceTransformProviderData::StaticClass()->FindPropertyByName(TEXT("Layers")));
 			if (!ensure(LayersProp))
 			{
@@ -594,17 +861,13 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 					continue;
 				}
 
-				// Bake face animation through PostProcess ABP (RigLogic) if provided.
 				UAnimSequence* BakedFaceAnim = nullptr;
-
 				if (AnimEntry.FaceAnimSequence)
 				{
 					const FString FaceAnimAssetName = FString::Format(TEXT("{0}_{1}_face"), { HeadCharacterName, AnimEntry.FaceAnimSequence->GetName() });
-					
-					// Use GetTransientPackage() so the intermediate face-only asset is never saved or unpacked.
-					BakedFaceAnim = UE::MetaHuman::CrowdEditorUtilities::BakeAnimation(
+					BakedFaceAnim = CrowdEditorUtilities::BakeAnimation(
 						AnimEntry.FaceAnimSequence,
-						HeadMesh,
+						TransientBakeMesh,
 						FaceAnimAssetName,
 						GetTransientPackage());
 
@@ -616,10 +879,8 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 					}
 				}
 
-				// Merge body animation with baked face tracks on top.
 				const FString MergedAssetName = FString::Format(TEXT("{0}_{1}"), { HeadCharacterName, AnimEntry.Name.ToString() });
-
-				UAnimSequence* MergedAnimation = UE::MetaHuman::CrowdEditorUtilities::MergeAnimations(
+				UAnimSequence* MergedAnimation = CrowdEditorUtilities::MergeAnimations(
 					BakedFaceAnim,
 					AnimEntry.BodyAnimSequence,
 					TargetSkeleton,
@@ -630,35 +891,87 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				if (MergedAnimation)
 				{
 					MergedSequences.Add(MergedAnimation);
-					HeadItemBuiltData->Metadata.Emplace(
+					HeadBakedMetadata.FindOrAdd(HeadItemKey).Emplace(
 						MergedAnimation,
 						TEXT("Animations"),
 						MergedAssetName);
 				}
 			}
 
-			// Create the root ASTPD as a saved asset in the collection
 			if (!MergedSequences.IsEmpty())
 			{
 				UAnimSequenceTransformProviderData* RootProvider = NewObject<UAnimSequenceTransformProviderData>(Params.OuterForGeneratedAssets, *HeadCharacterName, RF_Public);
 
 				FScriptArrayHelper SequencesHelper(SequencesProp, SequencesProp->ContainerPtrToValuePtr<void>(RootProvider));
-
 				for (UAnimSequence* Sequence : MergedSequences)
 				{
 					const int32 NewIdx = SequencesHelper.AddValue();
 					AnimSeqProp->SetObjectPropertyValue_InContainer(SequencesHelper.GetRawPtr(NewIdx), Sequence);
 				}
 
-				// Adds one default-constructed FAnimSequenceTransformProviderLayer
 				FScriptArrayHelper LayersHelper(LayersProp, LayersProp->ContainerPtrToValuePtr<void>(RootProvider));
 				LayersHelper.AddValue();
 
 				HeadBuildOutput->BakedAnimRootProvider = RootProvider;
-
-				HeadItemBuiltData->Metadata.Emplace(RootProvider, TEXT("Animations"), HeadCharacterName);
+				HeadBakedMetadata.FindOrAdd(HeadItemKey).Emplace(RootProvider, TEXT("Animations"), HeadCharacterName);
 			}
 		}
+	}
+
+	// -------------------------------------------------------------------------
+	// Phase 6: Integrate collection-level head and body build outputs
+	// -------------------------------------------------------------------------
+
+	for (TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdCollectionHeadBuildOutput>& HeadPair : HeadCollectionBuildOutputs)
+	{
+		const FMetaHumanPaletteItemPath HeadItemPath(HeadPair.Key);
+		FMetaHumanPaletteBuiltData HeadBuiltData;
+		FMetaHumanPipelineBuiltData& HeadPipelineBuiltData = HeadBuiltData.ItemBuiltData.Edit().Add(HeadItemPath);
+
+		const FString HeadAssetName = HeadPair.Key.ToAssetNameString();
+		HeadPipelineBuiltData.DefaultUnpackSubfolder = FString(TEXT("Heads")) / HeadAssetName;
+		
+		if (HeadPair.Value.ActorFaceMesh)
+		{
+			HeadPipelineBuiltData.Metadata.Emplace(HeadPair.Value.ActorFaceMesh, HeadPipelineBuiltData.DefaultUnpackSubfolder, FString::Format(TEXT("SKM_{0}_Actor"), { HeadAssetName }));
+		}
+
+		if (HeadPair.Value.InstancedFaceMesh)
+		{
+			HeadPipelineBuiltData.Metadata.Emplace(HeadPair.Value.InstancedFaceMesh, HeadPipelineBuiltData.DefaultUnpackSubfolder, FString::Format(TEXT("SKM_{0}_Inst"), { HeadAssetName }));
+		}
+
+		// Add animation metadata from phase 5
+		if (TArray<FMetaHumanGeneratedAssetMetadata>* BakedMetadata = HeadBakedMetadata.Find(HeadPair.Key))
+		{
+			HeadPipelineBuiltData.Metadata.Append(MoveTemp(*BakedMetadata));
+		}
+
+		HeadPipelineBuiltData.BuildOutput.InitializeAs<FMetaHumanCrowdCollectionHeadBuildOutput>(MoveTemp(HeadPair.Value));
+		BuiltData->PaletteBuiltData.IntegrateItemBuiltData(HeadItemPath, UMetaHumanCrowdPipeline::HeadSlotName, MoveTemp(HeadBuiltData));
+	}
+
+	for (TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdCollectionBodyBuildOutput>& BodyPair : BodyCollectionBuildOutputs)
+	{
+		const FMetaHumanPaletteItemPath BodyItemPath(BodyPair.Key);
+		FMetaHumanPaletteBuiltData BodyBuiltData;
+		FMetaHumanPipelineBuiltData& BodyPipelineBuiltData = BodyBuiltData.ItemBuiltData.Edit().Add(BodyItemPath);
+
+		const FString BodyAssetName = BodyPair.Key.ToAssetNameString();
+		BodyPipelineBuiltData.DefaultUnpackSubfolder = FString(TEXT("Bodies")) / BodyAssetName;
+		
+		if (BodyPair.Value.ActorBodyMesh)
+		{
+			BodyPipelineBuiltData.Metadata.Emplace(BodyPair.Value.ActorBodyMesh, BodyPipelineBuiltData.DefaultUnpackSubfolder, FString::Format(TEXT("SKM_{0}_Actor"), { BodyAssetName }));
+		}
+		
+		if (BodyPair.Value.InstancedBodyMesh)
+		{
+			BodyPipelineBuiltData.Metadata.Emplace(BodyPair.Value.InstancedBodyMesh, BodyPipelineBuiltData.DefaultUnpackSubfolder, FString::Format(TEXT("SKM_{0}_Inst"), { BodyAssetName }));
+		}
+
+		BodyPipelineBuiltData.BuildOutput.InitializeAs<FMetaHumanCrowdCollectionBodyBuildOutput>(MoveTemp(BodyPair.Value));
+		BuiltData->PaletteBuiltData.IntegrateItemBuiltData(BodyItemPath, UMetaHumanCrowdPipeline::BodySlotName, MoveTemp(BodyBuiltData));
 	}
 
 	TSharedRef<FMetaHumanCollectionBuiltData> BuildDataShared = MakeShared<FMetaHumanCollectionBuiltData>();
