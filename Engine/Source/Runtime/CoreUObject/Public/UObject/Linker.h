@@ -318,7 +318,7 @@ public:
 	 * @param ExportIdx			Export index
 	 * @return Class name of the export at specified index
 	 */
-	COREUOBJECT_API FName GetExportClassName(int32 ExportIdx);
+	COREUOBJECT_API FName GetExportClassName(int32 ExportIdx) const;
 	/** 
 	 * Gets the class name for the specified index in the export map.
 	 * @param PackageIndex		PackageIndex that represents the export index

@@ -1071,37 +1071,42 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::Tick( float InTimeLimit, bool bInUseTime
 {
 	ELinkerStatus Status = LINKER_Loaded;
 
-	if( bHasFinishedInitialization == false )
+	if (!bHasFinishedInitialization.load(std::memory_order_acquire))
 	{
-		// Store variables used by functions below.
-		TickStartTime		= FPlatformTime::Seconds();
-		bTimeLimitExceeded	= false;
-		bUseTimeLimit		= bInUseTimeLimit;
-		bUseFullTimeLimit	= bInUseFullTimeLimit;
-		TimeLimit			= InTimeLimit;
-
-		do
+		UE::TUniqueLock UniqueLock(Mutex);
+		// Now that we have the lock, double check that someone didn't finish init for us after checking above
+		if (!bHasFinishedInitialization.load(std::memory_order_relaxed))
 		{
-			bool bCanSerializePackageFileSummary = false;
-			{
-				// Create loader, aka FArchive used for serialization and also precache the package file summary.
-				// false is returned until any precaching is complete.
-				SCOPED_LOADTIMER(LinkerLoad_CreateLoader);
-				Status = CreateLoader(TFunction<void()>([]() {}));
+			// Store variables used by functions below.
+			TickStartTime = FPlatformTime::Seconds();
+			bTimeLimitExceeded = false;
+			bUseTimeLimit = bInUseTimeLimit;
+			bUseFullTimeLimit = bInUseFullTimeLimit;
+			TimeLimit = InTimeLimit;
 
-				bCanSerializePackageFileSummary = (Status == LINKER_Loaded);
-			}
-
-			// Serialize the package file summary and presize the various arrays (name, import & export map)
-			if (bCanSerializePackageFileSummary)
+			do
 			{
-				Status = ProcessPackageSummary(ObjectNameWithOuterToExportMap);
+				bool bCanSerializePackageFileSummary = false;
+				{
+					// Create loader, aka FArchive used for serialization and also precache the package file summary.
+					// false is returned until any precaching is complete.
+					SCOPED_LOADTIMER(LinkerLoad_CreateLoader);
+					Status = CreateLoader(TFunction<void()>([]() {}));
+
+					bCanSerializePackageFileSummary = (Status == LINKER_Loaded);
+				}
+
+				// Serialize the package file summary and presize the various arrays (name, import & export map)
+				if (bCanSerializePackageFileSummary)
+				{
+					Status = ProcessPackageSummary(ObjectNameWithOuterToExportMap);
+				}
 			}
+			// Loop till we are done if no time limit is specified, or loop until the real time limit is up if we want to use full time
+			while (Status == LINKER_TimedOut &&
+				(!bUseTimeLimit || (bUseFullTimeLimit && !IsTimeLimitExceeded(TEXT("Checking Full Timer"))))
+				);
 		}
-		// Loop till we are done if no time limit is specified, or loop until the real time limit is up if we want to use full time
-		while (Status == LINKER_TimedOut &&
-			(!bUseTimeLimit || (bUseFullTimeLimit && !IsTimeLimitExceeded(TEXT("Checking Full Timer"))))
-			);
 	}
 
 	if (Status == LINKER_Failed)
@@ -1158,6 +1163,8 @@ FLinkerLoad::FLinkerLoad(UPackage* InParent, const FPackagePath& InPackagePath, 
 #endif
 , DependsMapIndex(0)
 , ExportHashIndex(0)
+, bHasFoundExistingExports(false)
+, bHasFinishedInitialization(false)
 , bHasSerializedPackageFileSummary(false)
 , bHasSerializedPackageTrailer(false)
 , bHasConstructedExportsReaders(false)
@@ -1167,8 +1174,6 @@ FLinkerLoad::FLinkerLoad(UPackage* InParent, const FPackagePath& InPackagePath, 
 , bHasRelocatedReferences(false)
 , bHasAppliedInstancingContext(false)
 , bFixupExportMapDone(false)
-, bHasFoundExistingExports(false)
-, bHasFinishedInitialization(false)
 , bIsGatheringDependencies(false)
 , bTimeLimitExceeded(false)
 , bUseTimeLimit(false)
@@ -3152,7 +3157,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FindExistingExports()
 {
 	DECLARE_SCOPE_CYCLE_COUNTER( TEXT( "FLinkerLoad::FindExistingExports" ), STAT_LinkerLoad_FindExistingExports, STATGROUP_LinkerLoad );
 
-	if( bHasFoundExistingExports == false )
+	if (!bHasFoundExistingExports.load(std::memory_order_acquire))
 	{
 		// only look for existing exports in the editor after it has started up
 #if WITH_EDITOR
@@ -3161,7 +3166,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FindExistingExports()
 			UE_SERIALIZE_ACCCESS_SCOPE_SUSPEND();
 			LoadProgressScope->EnterProgressFrame(1);
 		}
-		if( GIsEditor && GIsRunning )
+		if (GIsEditor && GIsRunning)
 		{
 			// Hunt down any existing objects and hook them up to this linker unless the user is either currently opening this
 			// package manually via the generic browser or the package is a map package. We want to overwrite (aka load on top)
@@ -3180,7 +3185,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FindExistingExports()
 #endif // WITH_EDITOR
 
 		// Avoid duplicate work in the case of async linker creation.
-		bHasFoundExistingExports = true;
+		bHasFoundExistingExports.store(true, std::memory_order_release);
 	}
 	return IsTimeLimitExceeded( TEXT("finding existing exports") ) ? LINKER_TimedOut : LINKER_Loaded;
 }
@@ -3192,7 +3197,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FinalizeCreation(TMap<TPair<FName, FPack
 {
 	DECLARE_SCOPE_CYCLE_COUNTER( TEXT( "FLinkerLoad::FinalizeCreation" ), STAT_LinkerLoad_FinalizeCreation, STATGROUP_LinkerLoad );
 
-	if( bHasFinishedInitialization == false )
+	if (!bHasFinishedInitialization.load(std::memory_order_acquire))
 	{
 #if WITH_EDITOR
 		if (LoadProgressScope)
@@ -3222,7 +3227,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FinalizeCreation(TMap<TPair<FName, FPack
 		}
 
 		// Avoid duplicate work in the case of async linker creation.
-		bHasFinishedInitialization = true;
+		bHasFinishedInitialization.store(true, std::memory_order_release);
 
 #if WITH_EDITOR
 		if (LoadProgressScope)
@@ -4327,11 +4332,10 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 		// if we do not have a linker, then this import is native/in memory only
 		if( Import.SourceLinker )
 		{
-			// Prevents any other serialization function from modifying this linker while we're doing operations on it.
-			UE::TUniqueLock UniqueLock(Import.SourceLinker->Mutex);
-
-			if (!Import.SourceLinker->bHasFoundExistingExports)
+			if (!Import.SourceLinker->bHasFoundExistingExports.load(std::memory_order_acquire))
 			{
+				// Prevents any other serialization function from modifying this linker while we're doing operations on it.
+				UE::TUniqueLock UniqueLock(Import.SourceLinker->Mutex);
 				UE_ASSET_LOG(LogLinker, Log, PackagePath, TEXT("Source linker '%s' has not processed all header information, ticking it now"), *GetNameSafe(Import.SourceLinker->LinkerRoot));
 				// This means that the source linker timed out during it's async loading tick and that the header information hasn't been fully processed yet.
 				// Make sure that the header information is available but don't process any imports or exports (LOAD_NoVerify).
@@ -4342,6 +4346,7 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 					return false;
 				}
 			}
+			checkf(Import.SourceLinker->bHasFoundExistingExports.load(std::memory_order_acquire), TEXT("Imported linker (%s) should have had its exports discovered by the time we are verifying imports."), *GetNameSafe(Import.SourceLinker->LinkerRoot));
 
 			// Assign the linker root of the source linker as the package we are looking for.
 			Pkg = Import.SourceLinker->LinkerRoot;
@@ -4358,7 +4363,7 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 				}
 				else
 				{
-					FObjectExport& SourceExport = Import.SourceLinker->ExportMap[ j ];
+					const FObjectExport& SourceExport = Import.SourceLinker->ExportMap[ j ];
 					if
 					(
 						SourceExport.ObjectName == Import.ObjectName
@@ -4370,7 +4375,7 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 						// matches the FObjectImport we're trying to load - double check that we have the correct one
 						if( Import.OuterIndex.IsImport() )
 						{
-							FObjectImport& OuterImport = Imp(Import.OuterIndex);
+							const FObjectImport& OuterImport = Imp(Import.OuterIndex);
 
 							// OuterImport is the FObjectImport for this resource's Outer
 							if( OuterImport.SourceLinker )
@@ -4400,7 +4405,7 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 								{
 									// if the import and its outer do not share a source linker, validate the import entry of the outer in the source linker matches otherwise skip resolveing the outer
 									check(SourceExport.OuterIndex.IsImport())
-									FObjectImport& SourceExportOuter = Import.SourceLinker->Imp(SourceExport.OuterIndex);
+									const FObjectImport& SourceExportOuter = Import.SourceLinker->Imp(SourceExport.OuterIndex);
 									if (SourceExportOuter.ObjectName != OuterImport.ObjectName)
 									{
 										continue;
@@ -4432,7 +4437,7 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 							FPackageIndex FoundIndex = FPackageIndex::FromImport(ImportIndex);
 							for ( int32 i = 0; i < Summary.ExportCount; i++ )
 							{
-								FObjectExport& Export = ExportMap[i];
+								const FObjectExport& Export = ExportMap[i];
 								if ( Export.SuperIndex == FoundIndex )
 								{
 									UE_ASSET_LOG(LogLinker, Log, PackagePath, TEXT("Private import was referenced by export '%s' (parent)"), *Export.ObjectName.ToString());
@@ -4453,7 +4458,7 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 							{
 								if ( i != ImportIndex )
 								{
-									FObjectImport& TestImport = ImportMap[i];
+									const FObjectImport& TestImport = ImportMap[i];
 									if ( TestImport.OuterIndex == FoundIndex )
 									{
 										UE_ASSET_LOG(LogLinker, Log, PackagePath, TEXT("Private import was referenced by import '%s' (outer)"), *ImportObjectName);
