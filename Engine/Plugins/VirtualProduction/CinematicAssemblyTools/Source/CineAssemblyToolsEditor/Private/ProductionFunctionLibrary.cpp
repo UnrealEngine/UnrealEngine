@@ -2,14 +2,7 @@
 
 #include "ProductionFunctionLibrary.h"
 
-#include "Algo/Find.h"
-#include "CineAssembly.h"
 #include "CineAssemblyEditorFunctionLibrary.h"
-#include "CineAssemblyFactory.h"
-#include "CineAssemblyNamingTokens.h"
-#include "CineAssemblySchema.h"
-#include "Misc/PackageName.h"
-#include "UObject/Package.h"
 
 UProductionSettings* UProductionFunctionLibrary::GetProductionSettings()
 {
@@ -117,47 +110,6 @@ bool UProductionFunctionLibrary::SetProductionExtendedData(FGuid ProductionID, c
 
 UCineAssembly* UProductionFunctionLibrary::CreateAssembly(UCineAssemblySchema* Schema, TSoftObjectPtr<UWorld> Level, TSoftObjectPtr<UCineAssembly> ParentAssembly, const TMap<FString, FString>& Metadata, const FString& Path, const FString& Name, bool bUseDefaultNameFromSchema)
 {
-	// If the supplied path is a virtual path, strip off the "/All" from the beginning before proceeding
-	FString CreatePath = Path;
-	if (CreatePath.StartsWith(TEXT("/All/")))
-	{
-		CreatePath.RemoveFromStart(TEXT("/All"));
-	}
-
-	// Now, make sure that the supplied path is actually valid.
-	if (!FPackageName::IsValidPath(CreatePath))
-	{
-		UE_LOGF(LogTemp, Error, "Could not create Cine Assembly asset because the path '%ls' is not valid", *Path);
-		return nullptr;
-	}
-
-	UCineAssembly* NewAssembly = NewObject<UCineAssembly>(GetTransientPackage(), NAME_None, RF_Transient);
-	NewAssembly->InitializeFromSchema(Schema);
-
-	NewAssembly->SetLevel(Level);
-	NewAssembly->SetParentAssembly(ParentAssembly);
-
-	// Associate the current active production with this assembly
-	const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
-	TOptional<const FCinematicProduction> ActiveProduction = ProductionSettings->GetActiveProduction();
-	if (ActiveProduction.IsSet())
-	{
-		NewAssembly->Production = ActiveProduction->ProductionID;
-		NewAssembly->ProductionName = ActiveProduction->ProductionName;
-	}
-
-	NewAssembly->ApplyMetadata(Metadata);
-
-	if (!Schema || !bUseDefaultNameFromSchema)
-	{
-		NewAssembly->AssemblyName.Template = Name;
-		NewAssembly->AssemblyName.Resolved = FText::FromString(Name);
-	}
-
-	UCineAssemblyFactory::CreateConfiguredAssembly(NewAssembly, CreatePath);
-
-	UCineAssemblyFactory::DuplicateSubsequences(NewAssembly);
-	UCineAssemblyFactory::DuplicateAssociatedAssets(NewAssembly);
-
-	return NewAssembly;
+	const FString NameOverride = (Schema && bUseDefaultNameFromSchema) ? FString() : Name;
+	return UCineAssemblyEditorFunctionLibrary::CreateAssembly(Schema, Level, ParentAssembly, Metadata, Path, NameOverride);
 }

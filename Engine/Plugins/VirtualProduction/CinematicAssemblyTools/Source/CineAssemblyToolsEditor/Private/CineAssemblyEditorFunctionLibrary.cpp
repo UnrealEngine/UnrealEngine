@@ -3,14 +3,18 @@
 #include "CineAssemblyEditorFunctionLibrary.h"
 
 #include "CineAssembly.h"
+#include "CineAssemblyFactory.h"
 #include "CineAssemblySchema.h"
 #include "CineAssemblySchemaFactory.h"
 #include "Editor.h"
 #include "FileHelpers.h"
+#include "Misc/PackageName.h"
 #include "MovieScene.h"
 #include "MovieSceneSubAssemblySection.h"
 #include "MovieSceneSubAssemblyTrack.h"
+#include "ProductionSettings.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "UObject/Package.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCineAssemblyEditorFunctionLibrary, Log, All)
 
@@ -53,6 +57,17 @@ namespace UE::CineAssemblyTools::Private
 
 		Schema->MarkPackageDirty();
 		return NewSection;
+	}
+
+	/** Strips /All/ prefix and validates the path for content-browser use. Returns true on success. */
+	bool NormalizeAndValidateContentPath(const FString& InPath, FString& OutPath)
+	{
+		OutPath = InPath;
+		if (OutPath.StartsWith(TEXT("/All/")))
+		{
+			OutPath.RemoveFromStart(TEXT("/All"));
+		}
+		return FPackageName::IsValidPath(OutPath);
 	}
 }
 
@@ -113,28 +128,104 @@ bool UCineAssemblyEditorFunctionLibrary::OpenAssociatedLevel(UCineAssembly* Cine
 	return true;
 }
 
+UCineAssembly* UCineAssemblyEditorFunctionLibrary::CreateAssembly(UCineAssemblySchema* Schema, TSoftObjectPtr<UWorld> Level, TSoftObjectPtr<UCineAssembly> ParentAssembly, const TMap<FString, FString>& Metadata, const FString& Path, const FString& NameOverride)
+{
+	UCineAssembly* NewAssembly = CreateAssemblyToConfigure(Schema, Level, ParentAssembly, Metadata);
+	if (!NewAssembly)
+	{
+		return nullptr;
+	}
+
+	return FinalizeConfiguredAssembly(NewAssembly, Path, NameOverride);
+}
+
+UCineAssembly* UCineAssemblyEditorFunctionLibrary::CreateAssemblyToConfigure(UCineAssemblySchema* Schema, TSoftObjectPtr<UWorld> Level, TSoftObjectPtr<UCineAssembly> ParentAssembly, const TMap<FString, FString>& Metadata)
+{
+	// Create a new transient assembly to configure. Call FinalizeConfiguredAssembly() to persist it as an asset.
+	UCineAssembly* NewAssembly = NewObject<UCineAssembly>(GetTransientPackage(), NAME_None, RF_Transient);
+	NewAssembly->InitializeFromSchema(Schema);
+
+	NewAssembly->SetLevel(Level);
+	NewAssembly->SetParentAssembly(ParentAssembly);
+
+	// Associate the current active production with this assembly
+	const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
+	TOptional<const FCinematicProduction> ActiveProduction = ProductionSettings->GetActiveProduction();
+	if (ActiveProduction.IsSet())
+	{
+		NewAssembly->Production = ActiveProduction->ProductionID;
+		NewAssembly->ProductionName = ActiveProduction->ProductionName;
+	}
+
+	NewAssembly->ApplyMetadata(Metadata);
+
+	return NewAssembly;
+}
+
+UCineAssembly* UCineAssemblyEditorFunctionLibrary::FinalizeConfiguredAssembly(UCineAssembly* ConfiguredAssembly, const FString& Path, const FString& NameOverride)
+{
+	if (!ConfiguredAssembly)
+	{
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Could not persist Cine Assembly because the input assembly is null");
+		return nullptr;
+	}
+
+	if (ConfiguredAssembly->GetPackage() != GetTransientPackage())
+	{
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Could not persist Cine Assembly '%ls' because it is not a transient assembly", *ConfiguredAssembly->GetName());
+		return nullptr;
+	}
+
+	FString CreatePath;
+	bool bPathIsValid = UE::CineAssemblyTools::Private::NormalizeAndValidateContentPath(Path, CreatePath);
+	if (!bPathIsValid)
+	{
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Could not create Cine Assembly asset because the path '%ls' is not valid", *Path);
+		return nullptr;
+	}
+
+	if (!NameOverride.IsEmpty())
+	{
+		ConfiguredAssembly->AssemblyName.Template = NameOverride;
+		ConfiguredAssembly->AssemblyName.Resolved = FText::FromString(NameOverride);
+	}
+
+	UCineAssemblyFactory::CreateConfiguredAssembly(ConfiguredAssembly, CreatePath);
+
+	// Check to see if the factory failed to create an asset for the configured assembly
+	if (ConfiguredAssembly->GetPackage() == GetTransientPackage())
+	{
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Factory failed to create a new CineAssembly asset for '%ls' at '%ls'", *ConfiguredAssembly->GetName(), *CreatePath);
+		return nullptr;
+	}
+
+	// The new top-level assembly has nothing to duplicate, but its SubAssemblies might have been created as duplicates of existing assets.
+	// These steps will handle duplicating an subsequences and associated assets of such SubAssemblies (if any exist)
+	UCineAssemblyFactory::DuplicateSubsequences(ConfiguredAssembly);
+	UCineAssemblyFactory::DuplicateAssociatedAssets(ConfiguredAssembly);
+
+	return ConfiguredAssembly;
+}
+
 UCineAssembly* UCineAssemblyEditorFunctionLibrary::DuplicateAssembly(UCineAssembly* SourceAssembly, const FString& DuplicatePath, const TMap<FString, FString>& Metadata, bool bDuplicateSubsequences, bool bDuplicateAssociatedAssets, const FString& NameOverride, EDuplicateExternalSequencePreference ExternalSequencePreference)
+{
+	UCineAssembly* DuplicatedAssembly = DuplicateAssemblyToConfigure(SourceAssembly, Metadata, bDuplicateSubsequences);
+	if (!DuplicatedAssembly)
+	{
+		return nullptr;
+	}
+
+	return FinalizeDuplicateAssembly(DuplicatedAssembly, DuplicatePath, NameOverride, bDuplicateSubsequences, bDuplicateAssociatedAssets, ExternalSequencePreference);
+}
+
+UCineAssembly* UCineAssemblyEditorFunctionLibrary::DuplicateAssemblyToConfigure(UCineAssembly* SourceAssembly, const TMap<FString, FString>& Metadata, bool bDuplicateSubsequences)
 {
 	if (!SourceAssembly)
 	{
 		return nullptr;
 	}
 
-	// If the supplied path is a virtual path, strip off the "/All" from the beginning before proceeding
-	FString CreatePath = DuplicatePath;
-	if (CreatePath.StartsWith(TEXT("/All/")))
-	{
-		CreatePath.RemoveFromStart(TEXT("/All"));
-	}
-
-	// Now, make sure that the supplied path is actually valid.
-	if (!FPackageName::IsValidPath(CreatePath))
-	{
-		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Could not duplicate Cine Assembly asset because the path '%ls' is not valid", *DuplicatePath);
-		return nullptr;
-	}
-
-	// Create a transient duplicate of the source assembly to configure. The Factory will create a valid package for it later. 
+	// Create a transient duplicate of the source assembly to configure. Call FinalizeDuplicateAssembly() to persist it as an asset.
 	UCineAssembly* DuplicatedAssembly = Cast<UCineAssembly>(StaticDuplicateObject(SourceAssembly, GetTransientPackage(), NAME_None, RF_Transient));
 	if (!DuplicatedAssembly)
 	{
@@ -143,38 +234,66 @@ UCineAssembly* UCineAssemblyEditorFunctionLibrary::DuplicateAssembly(UCineAssemb
 
 	DuplicatedAssembly->ApplyMetadata(Metadata);
 
-	// Override the assembly name (if an override was provided)
-	if (!NameOverride.IsEmpty())
-	{
-		DuplicatedAssembly->AssemblyName.Template = NameOverride;
-		DuplicatedAssembly->AssemblyName.Resolved = FText::FromString(NameOverride);
-	}
-
 	if (bDuplicateSubsequences)
 	{
-		// Set the original path so DuplicateSubsequences can compute correct relative positions
+		// Set the original path so DuplicateSubsequences can compute correct relative positions during persist
 		DuplicatedAssembly->SourceAssemblyPath = FPaths::GetPath(SourceAssembly->GetPathName());
 
-		// Recursively create transient duplicates of each managed SubAssembly, which will also be given valid packages by the Factory.
+		// Recursively create transient duplicates of each managed SubAssembly, which will also be given valid packages during persist
 		DuplicatedAssembly->DuplicateManagedSubAssemblies();
 	}
 
-	// Create valid packages for the duplicate assembly and all duplicate SubAssemblies
-	UCineAssemblyFactory::CreateConfiguredAssembly(DuplicatedAssembly, CreatePath);
+	return DuplicatedAssembly;
+}
+
+UCineAssembly* UCineAssemblyEditorFunctionLibrary::FinalizeDuplicateAssembly(UCineAssembly* ConfiguredDuplicateAssembly, const FString& DuplicatePath, const FString& NameOverride, bool bDuplicateSubsequences, bool bDuplicateAssociatedAssets, EDuplicateExternalSequencePreference ExternalSequencePreference)
+{
+	if (!ConfiguredDuplicateAssembly)
+	{
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Could not persist Cine Assembly because the input assembly is null");
+		return nullptr;
+	}
+
+	if (ConfiguredDuplicateAssembly->GetPackage() != GetTransientPackage())
+	{
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Could not persist Cine Assembly '%ls' because it is not a transient assembly", *ConfiguredDuplicateAssembly->GetName());
+		return nullptr;
+	}
+
+	FString CreatePath;
+	bool bPathIsValid = UE::CineAssemblyTools::Private::NormalizeAndValidateContentPath(DuplicatePath, CreatePath);
+	if (!bPathIsValid)
+	{
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Could not create Cine Assembly asset because the path '%ls' is not valid", *DuplicatePath);
+		return nullptr;
+	}
+
+	if (!NameOverride.IsEmpty())
+	{
+		ConfiguredDuplicateAssembly->AssemblyName.Template = NameOverride;
+		ConfiguredDuplicateAssembly->AssemblyName.Resolved = FText::FromString(NameOverride);
+	}
+
+	UCineAssemblyFactory::CreateConfiguredAssembly(ConfiguredDuplicateAssembly, CreatePath);
+
+	// Check to see if the factory failed to create an asset for the configured assembly
+	if (ConfiguredDuplicateAssembly->GetPackage() == GetTransientPackage())
+	{
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Factory failed to create a new CineAssembly asset for '%ls' at '%ls'", *ConfiguredDuplicateAssembly->GetName(), *CreatePath);
+		return nullptr;
+	}
 
 	if (bDuplicateSubsequences)
 	{
-		// Duplicate the remaining subsequences
-		UCineAssemblyFactory::DuplicateSubsequences(DuplicatedAssembly, ExternalSequencePreference);
+		UCineAssemblyFactory::DuplicateSubsequences(ConfiguredDuplicateAssembly, ExternalSequencePreference);
 	}
 
 	if (bDuplicateAssociatedAssets)
 	{
-		// Duplicate the associated assets of the original assembly
-		UCineAssemblyFactory::DuplicateAssociatedAssets(DuplicatedAssembly);
+		UCineAssemblyFactory::DuplicateAssociatedAssets(ConfiguredDuplicateAssembly);
 	}
 
-	return DuplicatedAssembly;
+	return ConfiguredDuplicateAssembly;
 }
 
 UCineAssemblySchema* UCineAssemblyEditorFunctionLibrary::CreateSchema(const FString& SchemaName, const FString& AssetPath, const FString& DefaultAssemblyName, const FString& RelativeAssemblyPath, const FString& Description, UCineAssemblySchema* ParentSchema, UTexture2D* ThumbnailImage, bool bIsDataOnly, bool bIsHidden)
@@ -185,14 +304,9 @@ UCineAssemblySchema* UCineAssemblyEditorFunctionLibrary::CreateSchema(const FStr
 		return nullptr;
 	}
 
-	// If the supplied path is a virtual path, strip off the "/All" from the beginning before proceeding
-	FString CreatePath = AssetPath;
-	if (CreatePath.StartsWith(TEXT("/All/")))
-	{
-		CreatePath.RemoveFromStart(TEXT("/All"));
-	}
-
-	if (!FPackageName::IsValidPath(CreatePath))
+	FString CreatePath;
+	bool bPathIsValid = UE::CineAssemblyTools::Private::NormalizeAndValidateContentPath(AssetPath, CreatePath);
+	if (!bPathIsValid)
 	{
 		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Could not create Schema because the path '%ls' is not valid", *AssetPath);
 		return nullptr;
