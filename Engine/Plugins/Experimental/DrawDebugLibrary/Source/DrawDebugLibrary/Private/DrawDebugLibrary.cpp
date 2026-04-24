@@ -1589,6 +1589,14 @@ void UDrawDebugLibrary::DrawDebugCone(const FDebugDrawer& Drawer, const FVector&
 	DrawDebugLinesPairsArrayView(Drawer, LineSegments, LineStyle, bDepthTest);
 }
 
+void UDrawDebugLibrary::DrawDebugConeLookAt(const FDebugDrawer& Drawer, const FVector& Location, const FVector& Direction, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float Length, const float Angle, const int32 Segments)
+{
+	const FRotator ConeRotation = (Direction.Rotation().Quaternion() * FQuat::MakeFromRotationVector(FVector(0.0f, -UE_PI / 2.0f, 0.0f))).Rotator();
+	const FVector ConeLocation = Location + Direction.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector) * Length / 2.0f;
+	const float ConeRadius = Length * FMath::Tan(FMath::DegreesToRadians(Angle));
+	DrawDebugCone(Drawer, ConeLocation, ConeRotation, LineStyle, bDepthTest, Length, ConeRadius, Segments);
+}
+
 void UDrawDebugLibrary::DrawDebugArc(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const float Angle, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float Radius, const int32 Segments)
 {
 	TArray<TPair<FVector, FVector>, TInlineAllocator<17>> LineSegments;
@@ -1996,6 +2004,105 @@ void UDrawDebugLibrary::DrawDebugFrustum(const FDebugDrawer& Drawer, const FMatr
 		}, LineStyle, bDepthTest);
 }
 
+void UDrawDebugLibrary::DrawDebugArrowHead(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const EDrawDebugArrowHead Type, const float Size)
+{
+	switch (Type)
+	{
+	case EDrawDebugArrowHead::None: { break; }
+
+	case EDrawDebugArrowHead::Simple:
+	{
+		DrawDebugLinesPairsArrayView(Drawer, {
+			{ Location, Location + Rotation.RotateVector(FVector(+Size, +Size, 0.0f)) },
+			{ Location, Location + Rotation.RotateVector(FVector(+Size, -Size, 0.0f)) },
+			}, LineStyle, bDepthTest);
+		break;
+	}
+
+	case EDrawDebugArrowHead::FourWay:
+	{
+		DrawDebugLinesPairsArrayView(Drawer, {
+			{ Location, Location + Rotation.RotateVector(FVector(+Size, +Size, 0)) },
+			{ Location, Location + Rotation.RotateVector(FVector(+Size, -Size, 0)) },
+			{ Location, Location + Rotation.RotateVector(FVector(+Size, 0, +Size)) },
+			{ Location, Location + Rotation.RotateVector(FVector(+Size, 0, -Size)) },
+			}, LineStyle, bDepthTest);
+		break;
+	}
+
+	case EDrawDebugArrowHead::TriangularPyramid:
+	{
+		DrawDebugTriangularBasePyramid(Drawer,
+			Location + Rotation.RotateVector(FVector(+Size / 2, 0, 0)),
+			(Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0, -UE_PI / 2, 0))).Rotator(),
+			LineStyle, bDepthTest, Size, Size);
+		break;
+	}
+
+	case EDrawDebugArrowHead::SquarePyramid:
+	{
+		DrawDebugSquareBasePyramid(Drawer,
+			Location + Rotation.RotateVector(FVector(+Size / 2, 0, 0)),
+			(Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0, -UE_PI / 2, 0))).Rotator(),
+			LineStyle, bDepthTest, Size, Size);
+		break;
+	}
+
+	case EDrawDebugArrowHead::Cone:
+	{
+		DrawDebugCone(Drawer,
+			Location + Rotation.RotateVector(FVector(+Size / 2, 0, 0)),
+			(Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0, -UE_PI / 2, 0))).Rotator(),
+			LineStyle, bDepthTest, Size, Size / 2, 7);
+		break;
+	}
+
+	case EDrawDebugArrowHead::Triangle:
+	{
+		DrawDebugLinesPairsArrayView(Drawer, {
+			{ Location, Location + Rotation.RotateVector(FVector(+Size, +Size / 2.0f, 0.0f)) },
+			{ Location, Location + Rotation.RotateVector(FVector(+Size, -Size / 2.0f, 0.0f)) },
+			{
+				Location + Rotation.RotateVector(FVector(+Size, -Size / 2.0f, 0.0f)),
+				Location + Rotation.RotateVector(FVector(+Size, +Size / 2.0f, 0.0f)) },
+			}, LineStyle, bDepthTest);
+		break;
+	}
+
+	case EDrawDebugArrowHead::Square:
+	{
+		DrawDebugSquare(Drawer, Location, Rotation, LineStyle, bDepthTest, Size);
+		break;
+	}
+
+	case EDrawDebugArrowHead::Diamond:
+	{
+		DrawDebugDiamond(Drawer, Location, Rotation, LineStyle, bDepthTest, Size);
+		break;
+	}
+
+	case EDrawDebugArrowHead::Circle:
+	{
+		DrawDebugCircle(Drawer, Location, Rotation, LineStyle, bDepthTest, Size);
+		break;
+	}
+
+	case EDrawDebugArrowHead::Sphere:
+	{
+		DrawDebugSimpleSphere(Drawer, Location, Rotation, LineStyle, bDepthTest, Size);
+		break;
+	}
+
+	case EDrawDebugArrowHead::Box:
+	{
+		DrawDebugBox(Drawer, Location, Rotation, LineStyle, bDepthTest, FVector(Size, Size, Size));
+		break;
+	}
+
+	default: checkNoEntry();
+	}
+}
+
 void UDrawDebugLibrary::DrawDebugArrow(
 	const FDebugDrawer& Drawer,
 	const FVector& StartLocation,
@@ -2029,202 +2136,17 @@ void UDrawDebugLibrary::DrawDebugOrientedArrow(
 
 	DrawDebugLine(Drawer, LineStartLocation, LineEndLocation, LineStyle, bDepthTest);
 
+	const FRotator HeadStartRotation = Rotation;
+	const FRotator HeadEndRotation = (Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0.0f, 0.0f, UE_PI))).Rotator();
+
 	if (Settings.bArrowheadOnStart)
 	{
-		switch (Settings.ArrowHeadStartType)
-		{
-		case EDrawDebugArrowHead::None: { break; }
-
-		case EDrawDebugArrowHead::Simple:
-		{
-			DrawDebugLinesPairsArrayView(Drawer, {
-				{ HeadStartLocation, HeadStartLocation + Rotation.RotateVector(FVector(+Settings.ArrowHeadStartSize, +Settings.ArrowHeadStartSize, 0.0f)) },
-				{ HeadStartLocation, HeadStartLocation + Rotation.RotateVector(FVector(+Settings.ArrowHeadStartSize, -Settings.ArrowHeadStartSize, 0.0f)) },
-				}, LineStyle, bDepthTest);
-			break;
-		}
-
-		case EDrawDebugArrowHead::FourWay:
-		{
-			DrawDebugLinesPairsArrayView(Drawer, {
-				{ HeadStartLocation, HeadStartLocation + Rotation.RotateVector(FVector(+Settings.ArrowHeadStartSize, +Settings.ArrowHeadStartSize, 0)) },
-				{ HeadStartLocation, HeadStartLocation + Rotation.RotateVector(FVector(+Settings.ArrowHeadStartSize, -Settings.ArrowHeadStartSize, 0)) },
-				{ HeadStartLocation, HeadStartLocation + Rotation.RotateVector(FVector(+Settings.ArrowHeadStartSize, 0, +Settings.ArrowHeadStartSize)) },
-				{ HeadStartLocation, HeadStartLocation + Rotation.RotateVector(FVector(+Settings.ArrowHeadStartSize, 0, -Settings.ArrowHeadStartSize)) },
-				}, LineStyle, bDepthTest);
-			break;
-		}
-
-		case EDrawDebugArrowHead::TriangularPyramid:
-		{
-			DrawDebugTriangularBasePyramid(Drawer,
-				HeadStartLocation + Rotation.RotateVector(FVector(+Settings.ArrowHeadStartSize / 2, 0, 0)),
-				(Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0, -UE_PI / 2, 0))).Rotator(),
-				LineStyle, bDepthTest, Settings.ArrowHeadStartSize, Settings.ArrowHeadStartSize);
-			break;
-		}
-
-		case EDrawDebugArrowHead::SquarePyramid:
-		{
-			DrawDebugSquareBasePyramid(Drawer,
-				HeadStartLocation + Rotation.RotateVector(FVector(+Settings.ArrowHeadStartSize / 2, 0, 0)),
-				(Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0, -UE_PI / 2, 0))).Rotator(),
-				LineStyle, bDepthTest, Settings.ArrowHeadStartSize, Settings.ArrowHeadStartSize);
-			break;
-		}
-
-		case EDrawDebugArrowHead::Cone:
-		{
-			DrawDebugCone(Drawer,
-				HeadStartLocation + Rotation.RotateVector(FVector(+Settings.ArrowHeadStartSize / 2, 0, 0)),
-				(Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0, -UE_PI / 2, 0))).Rotator(),
-				LineStyle, bDepthTest, Settings.ArrowHeadStartSize, Settings.ArrowHeadStartSize / 2, 7);
-			break;
-		}
-		
-		case EDrawDebugArrowHead::Triangle:
-		{
-			DrawDebugLinesPairsArrayView(Drawer, {
-				{ HeadStartLocation, HeadStartLocation + Rotation.RotateVector(FVector(+Settings.ArrowHeadStartSize, +Settings.ArrowHeadStartSize / 2.0f, 0.0f)) },
-				{ HeadStartLocation, HeadStartLocation + Rotation.RotateVector(FVector(+Settings.ArrowHeadStartSize, -Settings.ArrowHeadStartSize / 2.0f, 0.0f)) },
-				{ 
-					HeadStartLocation + Rotation.RotateVector(FVector(+Settings.ArrowHeadStartSize, -Settings.ArrowHeadStartSize / 2.0f, 0.0f)),
-					HeadStartLocation + Rotation.RotateVector(FVector(+Settings.ArrowHeadStartSize, +Settings.ArrowHeadStartSize / 2.0f, 0.0f)) },
-				}, LineStyle, bDepthTest);
-			break;
-		}
-
-		case EDrawDebugArrowHead::Square:
-		{
-			DrawDebugSquare(Drawer, HeadStartLocation, Rotation, LineStyle, bDepthTest, Settings.ArrowHeadStartSize);
-			break;
-		}
-
-		case EDrawDebugArrowHead::Diamond:
-		{
-			DrawDebugDiamond(Drawer, HeadStartLocation, Rotation, LineStyle, bDepthTest, Settings.ArrowHeadStartSize);
-			break;
-		}
-
-		case EDrawDebugArrowHead::Circle:
-		{
-			DrawDebugCircle(Drawer, HeadStartLocation, Rotation, LineStyle, bDepthTest, Settings.ArrowHeadStartSize);
-			break;
-		}
-
-		case EDrawDebugArrowHead::Sphere:
-		{
-			DrawDebugSimpleSphere(Drawer, HeadStartLocation, Rotation, LineStyle, bDepthTest, Settings.ArrowHeadStartSize);
-			break;
-		}
-
-		case EDrawDebugArrowHead::Box:
-		{
-			DrawDebugBox(Drawer, HeadStartLocation, Rotation, LineStyle, bDepthTest, FVector(Settings.ArrowHeadStartSize, Settings.ArrowHeadStartSize, Settings.ArrowHeadStartSize));
-			break;
-		}
-
-		default: checkNoEntry();
-		}
+		DrawDebugArrowHead(Drawer, HeadStartLocation, HeadStartRotation, LineStyle, bDepthTest, Settings.ArrowHeadStartType, Settings.ArrowHeadStartSize);
 	}
 
 	if (Settings.bArrowheadOnEnd)
 	{
-		switch (Settings.ArrowHeadEndType)
-		{
-		case EDrawDebugArrowHead::None: { break; }
-
-		case EDrawDebugArrowHead::Simple:
-		{
-			DrawDebugLinesPairsArrayView(Drawer, {
-				{ HeadEndLocation, HeadEndLocation + Rotation.RotateVector(FVector(-Settings.ArrowHeadEndSize, +Settings.ArrowHeadEndSize, 0.0f)) },
-				{ HeadEndLocation, HeadEndLocation + Rotation.RotateVector(FVector(-Settings.ArrowHeadEndSize, -Settings.ArrowHeadEndSize, 0.0f)) },
-				}, LineStyle, bDepthTest);
-			break;
-		}
-
-		case EDrawDebugArrowHead::FourWay:
-		{
-			DrawDebugLinesPairsArrayView(Drawer, {
-				{ HeadEndLocation, HeadEndLocation + Rotation.RotateVector(FVector(-Settings.ArrowHeadEndSize, +Settings.ArrowHeadEndSize, 0)) },
-				{ HeadEndLocation, HeadEndLocation + Rotation.RotateVector(FVector(-Settings.ArrowHeadEndSize, -Settings.ArrowHeadEndSize, 0)) },
-				{ HeadEndLocation, HeadEndLocation + Rotation.RotateVector(FVector(-Settings.ArrowHeadEndSize, 0, +Settings.ArrowHeadEndSize)) },
-				{ HeadEndLocation, HeadEndLocation + Rotation.RotateVector(FVector(-Settings.ArrowHeadEndSize, 0, -Settings.ArrowHeadEndSize)) },
-				}, LineStyle, bDepthTest);
-			break;
-		}
-
-		case EDrawDebugArrowHead::TriangularPyramid:
-		{
-			DrawDebugTriangularBasePyramid(Drawer,
-				HeadEndLocation + Rotation.RotateVector(FVector(-Settings.ArrowHeadEndSize / 2, 0, 0)),
-				(Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0, +UE_PI / 2, 0))).Rotator(),
-				LineStyle, bDepthTest, Settings.ArrowHeadEndSize, Settings.ArrowHeadEndSize);
-			break;
-		}
-
-		case EDrawDebugArrowHead::SquarePyramid:
-		{
-			DrawDebugSquareBasePyramid(Drawer,
-				HeadEndLocation + Rotation.RotateVector(FVector(-Settings.ArrowHeadEndSize / 2, 0, 0)),
-				(Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0, +UE_PI / 2, 0))).Rotator(),
-				LineStyle, bDepthTest, Settings.ArrowHeadEndSize, Settings.ArrowHeadEndSize);
-			break;
-		}
-
-		case EDrawDebugArrowHead::Cone:
-		{
-			DrawDebugCone(Drawer,
-				HeadEndLocation + Rotation.RotateVector(FVector(-Settings.ArrowHeadEndSize / 2, 0, 0)),
-				(Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0, +UE_PI / 2, 0))).Rotator(),
-				LineStyle, bDepthTest, Settings.ArrowHeadEndSize, Settings.ArrowHeadEndSize / 2, 7);
-			break;
-		}
-
-		case EDrawDebugArrowHead::Triangle:
-		{
-			DrawDebugLinesPairsArrayView(Drawer, {
-				{ HeadEndLocation, HeadEndLocation + Rotation.RotateVector(FVector(-Settings.ArrowHeadEndSize, +Settings.ArrowHeadEndSize / 2.0f, 0.0f)) },
-				{ HeadEndLocation, HeadEndLocation + Rotation.RotateVector(FVector(-Settings.ArrowHeadEndSize, -Settings.ArrowHeadEndSize / 2.0f, 0.0f)) },
-				{
-					HeadEndLocation + Rotation.RotateVector(FVector(-Settings.ArrowHeadEndSize, -Settings.ArrowHeadEndSize / 2.0f, 0.0f)),
-					HeadEndLocation + Rotation.RotateVector(FVector(-Settings.ArrowHeadEndSize, +Settings.ArrowHeadEndSize / 2.0f, 0.0f)) },
-				}, LineStyle, bDepthTest);
-			break;
-		}
-
-		case EDrawDebugArrowHead::Square:
-		{
-			DrawDebugSquare(Drawer, HeadEndLocation, Rotation, LineStyle, bDepthTest, Settings.ArrowHeadEndSize);
-			break;
-		}
-
-		case EDrawDebugArrowHead::Diamond:
-		{
-			DrawDebugDiamond(Drawer, HeadEndLocation, Rotation, LineStyle, bDepthTest, Settings.ArrowHeadEndSize);
-			break;
-		}
-
-		case EDrawDebugArrowHead::Circle:
-		{
-			DrawDebugCircle(Drawer, HeadEndLocation, Rotation, LineStyle, bDepthTest, Settings.ArrowHeadEndSize);
-			break;
-		}
-
-		case EDrawDebugArrowHead::Sphere:
-		{
-			DrawDebugSimpleSphere(Drawer, HeadEndLocation, Rotation, LineStyle, bDepthTest, Settings.ArrowHeadEndSize);
-			break;
-		}
-
-		case EDrawDebugArrowHead::Box:
-		{
-			DrawDebugBox(Drawer, HeadEndLocation, Rotation, LineStyle, bDepthTest, FVector(Settings.ArrowHeadEndSize, Settings.ArrowHeadEndSize, Settings.ArrowHeadEndSize));
-			break;
-		}
-
-		default: checkNoEntry();
-		}
+		DrawDebugArrowHead(Drawer, HeadEndLocation, HeadEndRotation, LineStyle, bDepthTest, Settings.ArrowHeadEndType, Settings.ArrowHeadEndSize);
 	}
 }
 
@@ -2277,6 +2199,39 @@ void UDrawDebugLibrary::DrawDebugCircleArrow(const FDebugDrawer& Drawer, const F
 	const FVector Start = Location + Rotation.RotateVector(Radius * FVector(FMath::Cos(FMath::DegreesToRadians(Angle)), FMath::Sin(FMath::DegreesToRadians(Angle)), 0.0f));
 	const FVector End = Location + Rotation.RotateVector((Radius + Length) * FVector(FMath::Cos(FMath::DegreesToRadians(Angle)), FMath::Sin(FMath::DegreesToRadians(Angle)), 0.0f));
 	DrawDebugArrow(Drawer, Start, End, LineStyle, bDepthTest, Settings);
+}
+
+void UDrawDebugLibrary::DrawDebugArcArrow(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const float Angle, const FDrawDebugLineStyle& LineStyle , const bool bDepthTest, const float Radius, const int32 Segments, const FDrawDebugArrowSettings& Settings)
+{
+	const float AngleStartOffset = Settings.bArrowLineEndsAtStartHead ? FMath::Min(Settings.ArrowHeadStartSize / FMath::Max(Radius, UE_SMALL_NUMBER), FMath::DegreesToRadians(Angle) / 2.0f) : 0.0f;
+	const float AngleEndOffset = Settings.bArrowLineEndsAtEndHead ? FMath::Min(Settings.ArrowHeadEndSize / FMath::Max(Radius, UE_SMALL_NUMBER), FMath::DegreesToRadians(Angle) / 2.0f) : 0.0f;
+	const FRotator ArcRotation = (Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0.0f, 0.0f, AngleStartOffset))).Rotator();
+
+	DrawDebugArc(Drawer, Location, ArcRotation, Angle - FMath::RadiansToDegrees(AngleStartOffset) - FMath::RadiansToDegrees(AngleEndOffset), LineStyle, bDepthTest, Radius, Segments);
+
+	if (Settings.bArrowheadOnStart)
+	{
+		DrawDebugArrowHead(
+			Drawer,
+			Location + Rotation.RotateVector(Radius * FVector::ForwardVector),
+			(Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0.0f, 0.0f, UE_PI / 2.0f))).Rotator(),
+			LineStyle,
+			bDepthTest,
+			Settings.ArrowHeadStartType,
+			Settings.ArrowHeadStartSize);
+	}
+
+	if (Settings.bArrowheadOnEnd)
+	{
+		DrawDebugArrowHead(
+			Drawer,
+			Location + Rotation.RotateVector(Radius * FVector(FMath::Cos(FMath::DegreesToRadians(Angle)), FMath::Sin(FMath::DegreesToRadians(Angle)), 0.0f)),
+			(Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0.0f, 0.0f, FMath::DegreesToRadians(Angle) - UE_PI / 2.0f))).Rotator(),
+			LineStyle,
+			bDepthTest,
+			Settings.ArrowHeadEndType,
+			Settings.ArrowHeadEndSize);
+	}
 }
 
 void UDrawDebugLibrary::DrawDebugCatmullRomSplineStart(const FDebugDrawer& Drawer, const FVector& V0, const FVector& V1, const FVector& V2, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const bool bMonotonic, const int32 Segments)
@@ -2420,6 +2375,24 @@ void UDrawDebugLibrary::DrawDebugAngle(const FDebugDrawer& Drawer, const FVector
 		{ Location, Location + Rotation.RotateVector(FVector(LineLength, 0, 0)) },
 		{ Location, Location + Rotation.RotateVector(LineLength * FVector(FMath::Cos(FMath::DegreesToRadians(Angle)), FMath::Sin(FMath::DegreesToRadians(Angle)), 0)) }
 		}, LineStyle, bDepthTest);
+}
+
+void UDrawDebugLibrary::DrawDebugAngleBetween(const FDebugDrawer& Drawer, const FVector& P0, const FVector& P1, const FVector& P2, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float AngleRadius, const int32 Segments)
+{
+	const float Angle = FMath::Acos((P0 - P1).GetSafeNormal().Dot((P2 - P1).GetSafeNormal()));
+
+	FVector AxisX = (P0 - P1).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+	FVector AxisY = (P2 - P1).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
+	FVector AxisZ = AxisX.Cross(AxisY).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+	AxisY = AxisZ.Cross(AxisX).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
+	
+	FMatrix RotationMatrix = FMatrix::Identity;
+	RotationMatrix.SetAxis(0, AxisX);
+	RotationMatrix.SetAxis(1, AxisY);
+	RotationMatrix.SetAxis(2, AxisZ);
+
+	DrawDebugArc(Drawer, P1, RotationMatrix.ToQuat().Rotator(), FMath::RadiansToDegrees(Angle), LineStyle, bDepthTest, AngleRadius, Segments);
+	DrawDebugLinesPairsArrayView(Drawer, {{ P0, P1 }, { P1, P2 }}, LineStyle, bDepthTest);
 }
 
 void UDrawDebugLibrary::DrawDebugLocation(const FDebugDrawer& Drawer, const FVector& Location, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float DrawRadius, const int32 Segments)

@@ -602,6 +602,48 @@ struct FRigUnit_DrawDebugCone : public FRigUnit_DrawDebugLibraryBase
 	int32 Segments = 9;
 };
 
+// Debug Draw a cone starting from the point oriented on the forward axis, with the given angle
+USTRUCT(meta = (DisplayName = "Draw Debug Cone Look At"))
+struct FRigUnit_DrawDebugConeLookAt : public FRigUnit_DrawDebugLibraryBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+		UE_API virtual void Execute() override;
+
+	// Debug Drawer
+	UPROPERTY(meta = (Input))
+	FDebugDrawer Drawer;
+
+	// Draw Location
+	UPROPERTY(meta = (Input))
+	FVector Location = FVector::ZeroVector;
+
+	// Draw Direction
+	UPROPERTY(meta = (Input))
+	FVector Direction = FVector::ForwardVector;
+
+	// Line Style
+	UPROPERTY(meta = (Input))
+	FDrawDebugLineStyle LineStyle;
+
+	// If to use depth testing while drawing
+	UPROPERTY(meta = (Input))
+	bool bDepthTest = true;
+
+	// Cone Length
+	UPROPERTY(meta = (Input, ForceUnits = "cm"))
+	float Length = 20.0f;
+
+	// Cone Angle
+	UPROPERTY(meta = (Input, ForceUnits = "deg"))
+	float Angle = 10.0f;
+
+	// Number of segments
+	UPROPERTY(meta = (Input))
+	int32 Segments = 9;
+};
+
 // Debug Draw an arc around the XY axis
 USTRUCT(meta = (DisplayName = "Draw Debug Arc"))
 struct FRigUnit_DrawDebugArc : public FRigUnit_DrawDebugLibraryBase
@@ -1643,6 +1685,44 @@ struct FRigUnit_DrawDebugFrustum : public FRigUnit_DrawDebugLibraryBase
 	bool bDepthTest = true;
 };
 
+// Debug Draw an arrow head
+USTRUCT(meta = (DisplayName = "Draw Debug Arrow Head"))
+struct FRigUnit_DrawDebugArrowHead : public FRigUnit_DrawDebugLibraryBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// Debug Drawer
+	UPROPERTY(meta = (Input))
+	FDebugDrawer Drawer;
+
+	// Draw Location
+	UPROPERTY(meta = (Input))
+	FVector Location = FVector::ZeroVector;
+
+	// Draw Rotation
+	UPROPERTY(meta = (Input))
+	FRotator Rotation = FRotator::ZeroRotator;
+
+	// Line Style
+	UPROPERTY(meta = (Input))
+	FDrawDebugLineStyle LineStyle;
+
+	// If to use depth testing while drawing
+	UPROPERTY(meta = (Input))
+	bool bDepthTest = true;
+
+	// Arrow Head Type
+	UPROPERTY(meta = (Input))
+	EDrawDebugArrowHead Type = EDrawDebugArrowHead::Simple;
+	
+	// Arrow Head Size
+	UPROPERTY(meta = (Input))
+	float Size = 5.0f;
+};
+
 // Debug Draw an arrow
 USTRUCT(meta = (DisplayName = "Draw Debug Arrow"))
 struct FRigUnit_DrawDebugArrow : public FRigUnit_DrawDebugLibraryBase
@@ -1835,6 +1915,52 @@ struct FRigUnit_DrawDebugCircleArrow : public FRigUnit_DrawDebugLibraryBase
 	// Length of the arrow
 	UPROPERTY(meta = (Input, ForceUnits = "cm"))
 	float Length = 20.0f;
+
+	// Arrow Settings
+	UPROPERTY(meta = (Input))
+	FDrawDebugArrowSettings Settings;
+};
+
+// Debug Draw an arc around the XY axis with arrow heads
+USTRUCT(meta = (DisplayName = "Draw Debug Arc Arrow"))
+struct FRigUnit_DrawDebugArcArrow : public FRigUnit_DrawDebugLibraryBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// Debug Drawer
+	UPROPERTY(meta = (Input))
+	FDebugDrawer Drawer;
+
+	// Draw Location
+	UPROPERTY(meta = (Input))
+	FVector Location = FVector::ZeroVector;
+
+	// Draw Rotation
+	UPROPERTY(meta = (Input))
+	FRotator Rotation = FRotator::ZeroRotator;
+
+	// Angle at which to draw the arrow
+	UPROPERTY(meta = (Input, ForceUnits = "deg"))
+	float Angle = 0.0f;
+
+	// Line Style
+	UPROPERTY(meta = (Input))
+	FDrawDebugLineStyle LineStyle;
+
+	// If to use depth testing while drawing
+	UPROPERTY(meta = (Input))
+	bool bDepthTest = true;
+
+	// Radius of the circle
+	UPROPERTY(meta = (Input, ForceUnits = "cm"))
+	float Radius = 10.0f;
+
+	// Number of segments in the arc
+	UPROPERTY(meta = (Input))
+	int32 Segments = 17;
 
 	// Arrow Settings
 	UPROPERTY(meta = (Input))
@@ -2042,6 +2168,48 @@ struct FRigUnit_DrawDebugAngle : public FRigUnit_DrawDebugLibraryBase
 	// Length of the line
 	UPROPERTY(meta = (Input, ForceUnits = "cm"))
 	float LineLength = 10.0f;
+
+	// Radius of the angular arc
+	UPROPERTY(meta = (Input, ForceUnits = "cm"))
+	float AngleRadius = 10.0f;
+
+	// Number of segments in the arc
+	UPROPERTY(meta = (Input))
+	int32 Segments = 17;
+};
+
+// Debug Draw the angle between the vectors P0 - P1 and P2 - P1
+USTRUCT(meta = (DisplayName = "Draw Debug Angle Between"))
+struct FRigUnit_DrawDebugAngleBetween : public FRigUnit_DrawDebugLibraryBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// Debug Drawer
+	UPROPERTY(meta = (Input))
+	FDebugDrawer Drawer;
+
+	// Draw Point P0
+	UPROPERTY(meta = (Input))
+	FVector P0 = FVector::ZeroVector;
+
+	// Draw Point P1
+	UPROPERTY(meta = (Input))
+	FVector P1 = FVector::ZeroVector;
+
+	// Draw Point P2
+	UPROPERTY(meta = (Input))
+	FVector P2 = FVector::ZeroVector;
+
+	// Line Style
+	UPROPERTY(meta = (Input))
+	FDrawDebugLineStyle LineStyle;
+
+	// If to use depth testing while drawing
+	UPROPERTY(meta = (Input))
+	bool bDepthTest = true;
 
 	// Radius of the angular arc
 	UPROPERTY(meta = (Input, ForceUnits = "cm"))

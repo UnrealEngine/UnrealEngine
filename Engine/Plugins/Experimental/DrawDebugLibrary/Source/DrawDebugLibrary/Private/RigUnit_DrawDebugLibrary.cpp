@@ -109,6 +109,11 @@ FRigUnit_DrawDebugCone_Execute()
 	UDrawDebugLibrary::DrawDebugCone(Drawer, Location, Rotation, LineStyle, bDepthTest, Length, Radius, Segments);
 }
 
+FRigUnit_DrawDebugConeLookAt_Execute()
+{
+	UDrawDebugLibrary::DrawDebugConeLookAt(Drawer, Location, Direction, LineStyle, bDepthTest, Length, Angle, Segments);
+}
+
 FRigUnit_DrawDebugArc_Execute()
 {
 	UDrawDebugLibrary::DrawDebugArc(Drawer, Location, Rotation, Angle, LineStyle, bDepthTest, Radius, Segments);
@@ -249,6 +254,11 @@ FRigUnit_DrawDebugFrustum_Execute()
 	UDrawDebugLibrary::DrawDebugFrustum(Drawer, FrustumToWorld, LineStyle, bDepthTest);
 }
 
+FRigUnit_DrawDebugArrowHead_Execute()
+{
+	UDrawDebugLibrary::DrawDebugArrowHead(Drawer, Location, Rotation, LineStyle, bDepthTest, Type, Size);
+}
+
 FRigUnit_DrawDebugArrow_Execute()
 {
 	UDrawDebugLibrary::DrawDebugArrow(Drawer, StartLocation, EndLocation, LineStyle, bDepthTest, Settings);
@@ -274,6 +284,11 @@ FRigUnit_DrawDebugCircleArrow_Execute()
 	UDrawDebugLibrary::DrawDebugCircleArrow(Drawer, Location, Rotation, Angle, LineStyle, bDepthTest, Radius, Length, Settings);
 }
 
+FRigUnit_DrawDebugArcArrow_Execute()
+{
+	UDrawDebugLibrary::DrawDebugArcArrow(Drawer, Location, Rotation, Angle, LineStyle, bDepthTest, Radius, Segments, Settings);
+}
+
 FRigUnit_DrawDebugCatmullRomSplineStart_Execute()
 {
 	UDrawDebugLibrary::DrawDebugCatmullRomSplineStart(Drawer, V0, V1, V2, LineStyle, bDepthTest, bMonotonic, Segments);
@@ -297,6 +312,11 @@ FRigUnit_DrawDebugCatmullRomSpline_Execute()
 FRigUnit_DrawDebugAngle_Execute()
 {
 	UDrawDebugLibrary::DrawDebugAngle(Drawer, Location, Rotation, Angle, LineStyle, bDepthTest, LineLength, AngleRadius, Segments);
+}
+
+FRigUnit_DrawDebugAngleBetween_Execute()
+{
+	UDrawDebugLibrary::DrawDebugAngleBetween(Drawer, P0, P1, P2, LineStyle, bDepthTest, AngleRadius, Segments);
 }
 
 FRigUnit_DrawDebugLocation_Execute()
