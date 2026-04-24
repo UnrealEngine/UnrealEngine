@@ -9,7 +9,14 @@ TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> FDisplayCluster
 	const FString& ProjectionPolicyId,
 	const FDisplayClusterConfigurationProjection* InConfigurationProjectionPolicy)
 {
-	check(InConfigurationProjectionPolicy != nullptr);
+	if (!InConfigurationProjectionPolicy)
+	{
+		if (CanShowMsgOnce(ProjectionPolicyId))
+		{
+			UE_LOGF(LogDisplayClusterProjectionReference, Error, "Reference policy '%ls': null configuration", *ProjectionPolicyId);
+		}
+		return nullptr;
+	}
 
 	UE_LOGF(LogDisplayClusterProjectionReference, Verbose,
 		"Instantiating projection policy <%ls> id='%ls'", *InConfigurationProjectionPolicy->Type, *ProjectionPolicyId);
