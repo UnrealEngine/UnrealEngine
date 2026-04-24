@@ -315,6 +315,12 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 				SetCommonProperties(Capsule, SphylElem);
 				Collision.Capsules.Add(Capsule);
 			}
+			for (const FKConvexElem& ConvexElem : AggGeom.ConvexElems)
+			{
+				FRigPhysicsCollisionConvex Convex(ConvexElem.GetTransform(), ConvexElem.VertexData);
+				SetCommonProperties(Convex, ConvexElem);
+				Collision.Convexes.Add(Convex);
+			}
 
 			const UPhysicalMaterial* Material = SkeletalBodySetup->GetPhysMaterial();
 			Material = Material ? Material : GetDefault<UPhysicalMaterial>();
@@ -624,6 +630,12 @@ FRigUnit_HierarchyImportCollisionFromPhysicsAsset_Execute()
 				FRigPhysicsCollisionCapsule Capsule(TM, SphylElem.Radius, SphylElem.Length);
 				SetCommonProperties(Capsule, SphylElem);
 				Collision.Capsules.Add(Capsule);
+			}
+			for (const FKConvexElem& ConvexElem : AggGeom.ConvexElems)
+			{
+				FRigPhysicsCollisionConvex Convex(ConvexElem.GetTransform(), ConvexElem.VertexData);
+				SetCommonProperties(Convex, ConvexElem);
+				Collision.Convexes.Add(Convex);
 			}
 
 			const UPhysicalMaterial* Material = SkeletalBodySetup->GetPhysMaterial();
