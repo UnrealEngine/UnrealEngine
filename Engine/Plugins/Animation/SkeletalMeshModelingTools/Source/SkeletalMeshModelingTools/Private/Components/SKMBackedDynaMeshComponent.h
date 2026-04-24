@@ -21,6 +21,9 @@ namespace UE::Geometry
 
 class USkeletonModifier;
 
+struct FTransactionContext;
+enum class ETransactionStateEventType : uint8;
+
 
 UCLASS(MinimalAPI, Transient)
 class USkeletalMeshBackedDynamicMeshComponent :
@@ -128,6 +131,8 @@ public:
 	void FlushPendingEvents();
 	FSimpleMulticastDelegate& OnChanged() {return OnChangedEvent; };
 	FSimpleMulticastDelegate& OnSkeletonChanged() {return OnSkeletonChangedEvent; };
+
+	virtual void BeginDestroy() override;
 protected:
 	void ResetTrackersDirect();
 	FName GetAvailableMorphTargetName(FName InNewName, FName InOldName = NAME_None) const;
@@ -165,7 +170,13 @@ protected:
 	FSimpleMulticastDelegate OnSkeletonChangedEvent;
 
 	FOnRequestingVisibilityChange OnRequestingVisibilityChangeDelegate;
-	
+
+	// Fires pending change events when the containing transaction settles (forward commit,
+	// undo/redo replay, or cancel). Replaces the previous Tick-driven flush so observers
+	// see a coherent post-transaction state before subsequent code reads it.
+	void OnTransactionStateChanged(const FTransactionContext& Context, ETransactionStateEventType EventType);
+	FDelegateHandle TransactionStateChangedHandle;
+
 	class FTrackerChange : public FToolCommandChange
 	{
 	public:

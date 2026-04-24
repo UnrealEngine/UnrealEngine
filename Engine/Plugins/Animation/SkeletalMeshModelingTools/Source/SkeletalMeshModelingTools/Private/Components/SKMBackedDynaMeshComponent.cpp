@@ -13,6 +13,8 @@
 #include "ScopedTransaction.h"
 #include "SkeletalMeshTypes.h"
 #include "Misc/ITransaction.h"
+#include "Editor.h"
+#include "Editor/TransBuffer.h"
 #include "SkeletalMeshEditorSubsystem.h"
 #include "Parameterization/MeshPlanarSymmetry.h"
 #include "ToolTargets/SkeletalMeshToolTarget.h"
@@ -209,6 +211,23 @@ EMeshLODIdentifier USkeletalMeshBackedDynamicMeshComponent::Init(USkeletalMesh* 
 
 	// Additional Trackers
 	ResetTrackersDirect();
+
+	// Subscribe to transaction-state changes so we can flush pending change events the moment
+	// the enclosing transaction settles, instead of relying on the editor mode's Tick. This
+	// keeps observers (e.g. USkeletalMeshEditingCache::RefSkeletonPoser) coherent across tool
+	// switches, which happen between frames.
+	if (GEditor && GEditor->Trans)
+	{
+		if (UTransBuffer* TransBuffer = Cast<UTransBuffer>(GEditor->Trans))
+		{
+			// Support for calling init multiple times is future work ( could be useful for keeping undo history across LOD changes)
+			if (ensure(!TransBuffer->OnTransactionStateChanged().IsBoundToObject(this)))
+			{
+				TransactionStateChangedHandle = TransBuffer->OnTransactionStateChanged().AddUObject(
+					this, &USkeletalMeshBackedDynamicMeshComponent::OnTransactionStateChanged);
+			}
+		}
+	}
 
 	return static_cast<EMeshLODIdentifier>(LODIndex);
 }
@@ -924,6 +943,47 @@ void USkeletalMeshBackedDynamicMeshComponent::FlushPendingEvents()
 	{
 		bPendingSkeletonChangeEvent = false;
 		OnSkeletonChangedEvent.Broadcast();
+	}
+}
+
+void USkeletalMeshBackedDynamicMeshComponent::BeginDestroy()
+{
+	if (TransactionStateChangedHandle.IsValid())
+	{
+		if (GEditor && GEditor->Trans)
+		{
+			if (UTransBuffer* TransBuffer = Cast<UTransBuffer>(GEditor->Trans))
+			{
+				TransBuffer->OnTransactionStateChanged().Remove(TransactionStateChangedHandle);
+			}
+		}
+		TransactionStateChangedHandle.Reset();
+	}
+
+	Super::BeginDestroy();
+}
+
+void USkeletalMeshBackedDynamicMeshComponent::OnTransactionStateChanged(
+	const FTransactionContext& /*Context*/, ETransactionStateEventType EventType)
+{
+	switch (EventType)
+	{
+	case ETransactionStateEventType::TransactionFinalized:
+	case ETransactionStateEventType::UndoRedoFinalized:
+		FlushPendingEvents();
+		break;
+
+	// On cancel, the transaction record is dropped without invoking Apply/Revert, but any live
+	// mutations made inside the scope are still in our Trackers — they are NOT auto-rolled back.
+	// We broadcast so observers reflect the actual post-mutation state. Callers should avoid
+	// mutating this component until they're certain the transaction can close; cancelling
+	// after mutating leaves the component in the post-mutation state with no built-in rollback.
+	case ETransactionStateEventType::TransactionCanceled:
+		FlushPendingEvents();
+		break;
+
+	default:
+		break;
 	}
 }
 

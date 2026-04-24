@@ -552,6 +552,8 @@ void USkeletalMeshModelingToolsEditorMode::BindToolSkeletonTree(ISkeletalMeshEdi
 	}
 	
 	bIsUsingToolSkeletonWidget = TypedToolkit.Pin()->BindToolSkeletonTree(InEditingInterface);
+
+	SkeletonTreeHostStateUpdater.CheckAndUpdate();
 }
 
 void USkeletalMeshModelingToolsEditorMode::UnbindToolSkeletonTree()
@@ -570,12 +572,16 @@ void USkeletalMeshModelingToolsEditorMode::UnbindToolSkeletonTree()
 
 	bIsUsingToolSkeletonWidget = false;
 	bActiveToolModifiesSkeleton = false;
+
+	SkeletonTreeHostStateUpdater.CheckAndUpdate();
 }
 
 
 void USkeletalMeshModelingToolsEditorMode::ToggleBoneManipulation(bool bEnable)
 {
 	DesiredSkeletonState.bManipulation = bEnable;
+
+	SkeletonStateUpdater.CheckAndUpdate();
 }
 
 USkeletonModifier* USkeletalMeshModelingToolsEditorMode::GetSkeletonReader()
@@ -909,13 +915,10 @@ UGeometrySelectionManager* USkeletalMeshModelingToolsEditorMode::GetSelectionMan
 	return SelectionManager;
 }
 
-void USkeletalMeshModelingToolsEditorMode::FlushPendingEvents()
+void USkeletalMeshModelingToolsEditorMode::UpdateGeometrySelectionDerivedState()
 {
-	if (bPendingPreviewMeshDeformedEvent)
-	{
-		bPendingPreviewMeshDeformedEvent = false;
-		SelectionTransformTweaker->UpdateSelectionFrameTransform();
-	}
+	GeometrySelectionStateWatcher.CheckAndUpdate();
+	SkeletonStateUpdater.CheckAndUpdate();
 }
 
 void USkeletalMeshModelingToolsEditorMode::HandleEditingCacheComponentChanged()
@@ -927,11 +930,13 @@ void USkeletalMeshModelingToolsEditorMode::HandleEditingCacheSkeletonChanged()
 {
 	SkeletonReader->ExternalUpdate(GetCurrentEditingCache()->GetEditingMeshComponent()->GetRefSkeleton());
 	TypedToolkit.Pin()->RefreshDynamicMeshSkeletonTreeIfNeeded();
+
+	SkeletonTreeHostStateUpdater.CheckAndUpdate();
 }
 
 void USkeletalMeshModelingToolsEditorMode::HandleEditingCachePreviewMeshDeformed()
 {
-	bPendingPreviewMeshDeformedEvent = true;
+	SelectionTransformTweaker->UpdateSelectionFrameTransform();
 }
 
 void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
@@ -1220,6 +1225,8 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 					}
 					WeakThis->SelectionManager->SetMeshSelectionTypeAndMode(ElementMode, TopoMode,  TopoMode != UGeometrySelectionManager::EMeshTopologyMode::None);
 					TransactionsAPI->EndUndoTransaction();
+
+					WeakThis->UpdateGeometrySelectionDerivedState();
 					
 					if (UModelingToolsModeCustomizationSettings* ModelingEditorSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>())
 					{
@@ -1340,17 +1347,11 @@ void USkeletalMeshModelingToolsEditorMode::Tick(FEditorViewportClient* ViewportC
 {
 	Super::Tick(ViewportClient, DeltaTime);
 
-	GeometrySelectionStateWatcher.CheckAndUpdate();
-	SkeletonStateUpdater.CheckAndUpdate();
-
+	// Watchers fire causally from mutation sites; Tick only forwards per-frame work to the cache.
 	if (GetCurrentEditingCache())
 	{
 		GetCurrentEditingCache()->Tick();
 	}
-
-	SkeletonTreeHostStateUpdater.CheckAndUpdate();
-	
-	FlushPendingEvents();
 }
 
 bool USkeletalMeshModelingToolsEditorMode::HandleClick(FEditorViewportClient* InViewportClient, HHitProxy *HitProxy, const FViewportClick &Click)
@@ -1519,6 +1520,8 @@ void USkeletalMeshModelingToolsEditorMode::OnToolPostBuild( UInteractiveToolMana
 
 	// Disable element selection modes while tool is active
 	bSuspendGeometrySelection = true;
+
+	UpdateGeometrySelectionDerivedState();
 }
 
 void USkeletalMeshModelingToolsEditorMode::OnToolEndedWithStatus(UInteractiveToolManager* Manager, UInteractiveTool* Tool,
@@ -1570,6 +1573,8 @@ void USkeletalMeshModelingToolsEditorMode::OnToolEndedWithStatus(UInteractiveToo
 	ToggleBoneManipulation(true);
 
 	bSuspendGeometrySelection = false;
+
+	UpdateGeometrySelectionDerivedState();
 
 	if (bApplyChangesToAssetOnToolEnd)
 	{
@@ -2139,11 +2144,13 @@ void USkeletalMeshModelingToolsEditorMode::SetToolAcceptAction(EToolAcceptAction
 void USkeletalMeshModelingToolsEditorMode::HideSkeletonForTool()
 {
 	DesiredSkeletonState.bVisible = false;
+	SkeletonStateUpdater.CheckAndUpdate();
 }
 
 void USkeletalMeshModelingToolsEditorMode::ShowSkeletonForTool()
 {
 	DesiredSkeletonState.bVisible = true;
+	SkeletonStateUpdater.CheckAndUpdate();
 }
 
 ISkeletalMeshEditingInterface* USkeletalMeshModelingToolsEditorMode::GetSkeletonInterface(UInteractiveTool* InTool)

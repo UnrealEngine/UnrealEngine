@@ -165,11 +165,6 @@ protected:
 	FDelegates Delegates;
 	IToolsContextTransactionsAPI* TransactionsAPI = nullptr;
 
-	void FlushPendingEvents();
-	bool bPendingComponentChangeEvent = false;
-	bool bPendingSkeletonChangeEvent = false;
-	bool bPendingPreviewMeshDeformedEvent = false;
-	
 	bool bShouldDeformPreviewMesh = false;
 	
 	// Flags that drives both dyna mesh and skeletal mesh
@@ -178,19 +173,11 @@ protected:
 	bool bCacheBoneManipulation = true;
 
 	bool bForceEnableDynamicMesh = false;
-	
-	struct FDynamicMeshStateFactors
-	{
-		int32 ChangeCount = 0;
-		bool bForceEnable = false;
-		friend bool operator==(const FDynamicMeshStateFactors&, const FDynamicMeshStateFactors&) = default;	
-	};
-	
-	TValueWatcher<FDynamicMeshStateFactors> DynamicMeshStateUpdater;
-	bool bIsDynamicMeshEnabled = false;
 
-	TValueWatcher<int32> SkeletonChangeCountWatcher;
-	bool bIsDynamicMeshSkeletonEnabled = false;
+	bool IsDynamicMeshEnabled() const;
+
+	// Rebinds the skeletal-mesh notifier scope when IsDynamicMeshSkeletonEnabled() transitions.
+	TValueWatcher<bool> SkeletonChangeCountWatcher;
 
 	struct FMeshVisibilityFactors
 	{
@@ -248,9 +235,6 @@ protected:
 	TArray<int32> SelectedBoneIndices;
 	void UpdateSelectedBoneIndices();
 
-	
-	ESkeletonDrawMode DynamicMeshSkeletonDrawMode = ESkeletonDrawMode::Hidden;
-	
 	void SetSkeletalMeshSkeletonDrawMode(ESkeletonDrawMode DrawMode) const;
 	ESkeletonDrawMode GetCurrentSkeletonDrawMode() const;
 	
