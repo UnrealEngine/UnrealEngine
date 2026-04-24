@@ -113,18 +113,22 @@ bool FOpenXRHMDModule::PreInit()
 			if (XR_ENSURE(xrGetInstanceProcAddr(Instance, "xrGetAudioInputDeviceGuidOculus", (PFN_xrVoidFunction*)&GetAudioInputDeviceGuidOculus)))
 			{
 				WCHAR DeviceGuid[XR_MAX_AUDIO_DEVICE_STR_SIZE_OCULUS];
-				GetAudioInputDeviceGuidOculus(Instance, DeviceGuid);
-				OculusAudioInputDevice = FString(XR_MAX_AUDIO_DEVICE_STR_SIZE_OCULUS, DeviceGuid);
-				OculusAudioInputDevice.TrimToNullTerminator();
+				if (XR_SUCCEEDED(GetAudioInputDeviceGuidOculus(Instance, DeviceGuid)))
+				{
+					OculusAudioInputDevice = FString(XR_MAX_AUDIO_DEVICE_STR_SIZE_OCULUS, DeviceGuid);
+					OculusAudioInputDevice.TrimToNullTerminator();
+				}
 			}
 
 			PFN_xrGetAudioOutputDeviceGuidOculus GetAudioOutputDeviceGuidOculus = nullptr;
 			if (XR_ENSURE(xrGetInstanceProcAddr(Instance, "xrGetAudioOutputDeviceGuidOculus", (PFN_xrVoidFunction*)&GetAudioOutputDeviceGuidOculus)))
 			{
 				WCHAR DeviceGuid[XR_MAX_AUDIO_DEVICE_STR_SIZE_OCULUS];
-				GetAudioOutputDeviceGuidOculus(Instance, DeviceGuid);
-				OculusAudioOutputDevice = FString::ConstructFromPtrSize(DeviceGuid, XR_MAX_AUDIO_DEVICE_STR_SIZE_OCULUS);
-				OculusAudioOutputDevice.TrimToNullTerminator();
+				if (XR_SUCCEEDED(GetAudioOutputDeviceGuidOculus(Instance, DeviceGuid)))
+				{
+					OculusAudioOutputDevice = FString::ConstructFromPtrSize(DeviceGuid, XR_MAX_AUDIO_DEVICE_STR_SIZE_OCULUS);
+					OculusAudioOutputDevice.TrimToNullTerminator();
+				}
 			}
 		}
 		if (!CVarRetainPreInitInstance.GetValueOnAnyThread())
