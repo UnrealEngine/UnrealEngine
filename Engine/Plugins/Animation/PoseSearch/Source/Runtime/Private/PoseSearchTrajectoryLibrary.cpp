@@ -242,6 +242,33 @@ void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(FTransformTraj
                                                                   const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
                                                                   float DeltaTime)
 {
+	UpdateHistory_TransformHistoryInternal(Trajectory, CurrentPosition, CurrentVelocity,
+		FQuat::Identity, FVector::ZeroVector, /*bApplyAngularCorrection*/ false,
+		TrajectoryDataSampling, DeltaTime);
+}
+
+void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistoryWithRotation(FTransformTrajectory& Trajectory,
+                                                                  FVector CurrentPosition,
+                                                                  FVector CurrentVelocity,
+                                                                  FQuat CurrentFacing,
+                                                                  FVector CurrentAngularVelocityDegrees,
+                                                                  const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
+                                                                  float DeltaTime)
+{
+	UpdateHistory_TransformHistoryInternal(Trajectory, CurrentPosition, CurrentVelocity,
+		CurrentFacing, CurrentAngularVelocityDegrees, /*bApplyAngularCorrection*/ true,
+		TrajectoryDataSampling, DeltaTime);
+}
+
+void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistoryInternal(FTransformTrajectory& Trajectory,
+                                                                  FVector CurrentPosition,
+                                                                  FVector CurrentVelocity,
+                                                                  FQuat CurrentFacing,
+                                                                  FVector CurrentAngularVelocityDegrees,
+                                                                  bool bApplyAngularCorrection,
+                                                                  const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
+                                                                  float DeltaTime)
+{
 	const int32 NumHistorySamples = TrajectoryDataSampling.NumHistorySamples;
 	if (NumHistorySamples > 0)
 	{
@@ -255,8 +282,27 @@ void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(FTransformTraj
 		const FVector CurrentTranslationFromMover = CurrentVelocity * DeltaTime;
 		const FVector TranslationSinceLastFrame = CurrentPosition - Trajectory.Samples[NumHistorySamples].Position;
 		const FVector InferredGroundTranslation = TranslationSinceLastFrame - CurrentTranslationFromMover;
-		float TimeShift = Trajectory.Samples[NumHistorySamples].TimeInSeconds;	// This works out as the delta time of the last frame  
-		
+
+		// Angular analogue of the translation ground-delta: subtract the character's rotational intent from the actual
+		// frame-over-frame rotation to isolate the platform's angular contribution
+		FQuat InferredGroundRotation = FQuat::Identity;
+		if (bApplyAngularCorrection)
+		{
+			const FQuat LastFrameFacing = Trajectory.Samples[NumHistorySamples].Facing;
+			const FQuat ActualRotationDelta = CurrentFacing * LastFrameFacing.Inverse();
+			const FVector AngularIntentRadians = FMath::DegreesToRadians(CurrentAngularVelocityDegrees) * DeltaTime;
+			const FQuat AngularIntent = FQuat::MakeFromRotationVector(AngularIntentRadians);
+			InferredGroundRotation = (ActualRotationDelta * AngularIntent.Inverse()).GetNormalized();
+		}
+
+		auto ApplyGroundDelta = [&InferredGroundTranslation, &InferredGroundRotation, &CurrentPosition](FVector& InOutPosition, FQuat& InOutFacing)
+		{
+			const FVector Translated = InOutPosition + InferredGroundTranslation;
+			InOutPosition = CurrentPosition + InferredGroundRotation.RotateVector(Translated - CurrentPosition);
+			InOutFacing = (InferredGroundRotation * InOutFacing).GetNormalized();
+		};
+
+		const float TimeShift = Trajectory.Samples[NumHistorySamples].TimeInSeconds;	// This works out as the delta time of the last frame
 
 		// Shift history Samples when it's time to record a new one.
 		if (SecondsPerHistorySample <= 0.f || FMath::Abs(Trajectory.Samples[NumHistorySamples - 1].TimeInSeconds) >= SecondsPerHistorySample)
@@ -264,8 +310,9 @@ void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(FTransformTraj
 			for (int32 Index = 0; Index < NumHistorySamples - 1; ++Index)
 			{
 				Trajectory.Samples[Index].TimeInSeconds = Trajectory.Samples[Index + 1].TimeInSeconds - TimeShift;
-				Trajectory.Samples[Index].Position = Trajectory.Samples[Index + 1].Position + InferredGroundTranslation;
+				Trajectory.Samples[Index].Position = Trajectory.Samples[Index + 1].Position;
 				Trajectory.Samples[Index].Facing = Trajectory.Samples[Index + 1].Facing;
+				ApplyGroundDelta(Trajectory.Samples[Index].Position, Trajectory.Samples[Index].Facing);
 			}
 
 			// Adding a new history record
@@ -273,15 +320,18 @@ void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(FTransformTraj
 			Trajectory.Samples[NumHistorySamples - 1].TimeInSeconds = 0.0f;
 			Trajectory.Samples[NumHistorySamples - 1].Position = Trajectory.Samples[NumHistorySamples].Position;
 			Trajectory.Samples[NumHistorySamples - 1].Facing = Trajectory.Samples[NumHistorySamples].Facing;
+
+			// And apply ground delta to this record
+			ApplyGroundDelta(Trajectory.Samples[NumHistorySamples - 1].Position, Trajectory.Samples[NumHistorySamples - 1].Facing);
 		}
 		else
 		{
-			// Didn't record a new history position, update timers and shift by ground translation
+			// Didn't record a new history position, update timers and shift by ground delta
 
 			for (int32 Index = 0; Index < NumHistorySamples; ++Index)
 			{
 				Trajectory.Samples[Index].TimeInSeconds -= TimeShift;
-				Trajectory.Samples[Index].Position += InferredGroundTranslation;
+				ApplyGroundDelta(Trajectory.Samples[Index].Position, Trajectory.Samples[Index].Facing);
 			}
 		}
 	}
@@ -740,15 +790,19 @@ void UPoseSearchTrajectoryLibrary::PoseSearchGenerateTransformTrajectoryWithPred
 
 	FVector CurrentPosition = FVector::ZeroVector;
 	FVector CurrentVelocity = FVector::ZeroVector;
+	FVector CurrentAngularVelocityDegrees = FVector::ZeroVector;
 	FQuat CurrentFacing = FQuat::Identity;
 
 	if (InPredictor != nullptr)
 	{
 		InPredictor->GetCurrentState(CurrentPosition, CurrentFacing, CurrentVelocity);
+		InPredictor->GetAngularVelocity(CurrentAngularVelocityDegrees);
 	}
 
 	InitTrajectorySamples(InOutTrajectory, CurrentPosition, CurrentFacing, TrajectoryDataSampling, InDeltaTime);
-	UpdateHistory_TransformHistory(InOutTrajectory, CurrentPosition, CurrentVelocity, TrajectoryDataSampling, InDeltaTime);
+	UpdateHistory_TransformHistoryWithRotation(InOutTrajectory, CurrentPosition, CurrentVelocity,
+		CurrentFacing, CurrentAngularVelocityDegrees,
+		TrajectoryDataSampling, InDeltaTime);
 
 	// Set the current position at i == NumHistoryCount at t == delta time
 	// Remember: t == 0 is the previous position, t == delta time is the current frame's position
