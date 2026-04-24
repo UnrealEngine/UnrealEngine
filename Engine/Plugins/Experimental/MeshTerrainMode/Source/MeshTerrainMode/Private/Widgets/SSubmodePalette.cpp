@@ -442,7 +442,7 @@ void SSubmodeToolPanel::UpdateToolsPalette()
 					[
 						// tool text
 						SNew(STextBlock)
-						.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+						.OverflowPolicy(ETextOverflowPolicy::Clip)
 						.Text(Command->GetLabel())
 						.Font(Font)
 					];
@@ -482,7 +482,7 @@ void SSubmodeToolPanel::UpdateToolsPalette()
 
 				if (IsLabelVisible())
 				{
-					// when icon only, center check box content
+					// when icon and text, align to the left
 					CheckBox = SNew(SCheckBox)
 						.Padding(4.f)
 						.ToolTipText(Command->GetDescription())
@@ -497,7 +497,7 @@ void SSubmodeToolPanel::UpdateToolsPalette()
 				}
 				else
 				{
-					// when icon and text, align to the left
+					// when icon only, center check box content
 					CheckBox = SNew(SCheckBox)
 						.Padding(4.f)
 						.ToolTipText(Command->GetDescription())
