@@ -7,6 +7,7 @@
 
 #include "Message.h"
 #include "Platform.h"
+#include "ThreadRegistry.h"
 #include "Trace/Detail/Atomic.h"
 #include "Trace/Detail/Channel.h"
 #include "Trace/Detail/Protocol.h"
@@ -73,6 +74,10 @@ void			Writer_ClearPendingHandle();
 static void		Writer_Close();
 static void		Writer_CloseNoFlush();
 
+////////////////////////////////////////////////////////////////////////////////
+void Writer_LogThreadGroupBegin(const ANSICHAR*, uint32);
+void Writer_LogThreadGroupEnd();
+void Writer_LogThreadInfo(uint32, uint32, int32, const ANSICHAR*, uint32);
 
 ////////////////////////////////////////////////////////////////////////////////
 struct FTraceGuid
@@ -652,7 +657,41 @@ static void Writer_DescribeAnnounce()
 	Writer_DescribeEvents(FEventNode::ReadNew());
 }
 
+////////////////////////////////////////////////////////////////////////////////
+void EmitThreadGroups(volatile FThreadGroupNode* Group)
+{
+    // Emit GroupBegin
+	Writer_LogThreadGroupBegin((const ANSICHAR*)Group->GroupName, (uint32)strlen((const ANSICHAR*)Group->GroupName) + 1);
 
+	// Emit ThreadInfo for each thread in this group
+	for (volatile FThreadInfoNode* Thread = AtomicLoadRelaxed(&Group->ThreadInfoHead); Thread != nullptr; Thread = AtomicLoadRelaxed(&Thread->Next))
+	{
+		Writer_LogThreadInfo(Thread->ThreadId, Thread->SystemId, Thread->SortHint, (const ANSICHAR*)Thread->Name, (uint32)strlen((const ANSICHAR*)Thread->Name) + 1);
+	}
+
+	// Emit GroupEnd if we know this group has ended
+	volatile FThreadGroupNode* CurrentGroup = Writer_GetCurrentGroup();
+    if (Group != CurrentGroup)
+    {
+	    Writer_LogThreadGroupEnd();
+    }
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void EmitUngroupedThreads(volatile FThreadInfoNode* Thread)
+{
+	Writer_LogThreadInfo(Thread->ThreadId, Thread->SystemId, Thread->SortHint, (const ANSICHAR*)Thread->Name, (uint32)strlen((const ANSICHAR*)Thread->Name) + 1);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+static void Writer_EnumerateThreadEventsOnConnect()
+{
+	FProfilerScope _(__func__);
+
+	// Enumerate ungrouped first as the last thread group emitted may still be open.
+	Writer_EnumerateUngroupedThreads(&EmitUngroupedThreads);
+	Writer_EnumerateThreadGroups(&EmitThreadGroups);
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 static int8				GSyncPacketCountdown; // = 0
@@ -983,6 +1022,9 @@ void Writer_CallbackOnConnect()
 	// Issue callback. We assume any events emitted here are not marked as
 	// important and emitted on this thread.
 	GOnConnection();
+
+	// Send thread events
+	Writer_EnumerateThreadEventsOnConnect();
 
 	// Write the contents of the redirect buffers to the stream
 	Writer_DrainBufferList(ETransportTid::PseudoImportants, OnConnectEvents.Head);

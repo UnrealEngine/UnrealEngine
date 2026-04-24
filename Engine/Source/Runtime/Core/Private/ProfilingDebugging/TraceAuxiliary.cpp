@@ -1635,20 +1635,23 @@ static void TraceAuxiliaryStatus()
 	// Stats
 	UE::Trace::FStatistics Stats;
 	UE::Trace::GetStatistics(Stats);
-	constexpr double MiB = 1.0 / (1024.0 * 1024.0);
-	UE_LOGF(LogConsoleResponse, Display, "Memory Used: %.02f MiB",
+	constexpr double KiB = 1.0 / 1024.0;
+	constexpr double MiB = KiB / 1024.0;
+	UE_LOGF(LogConsoleResponse, Display, "Memory Used: %.04f MiB",
 		double(Stats.MemoryUsed) * MiB);
-	UE_LOGF(LogConsoleResponse, Display, "Block Pool: %.02f MiB",
+	UE_LOGF(LogConsoleResponse, Display, "Block Pool: %.04f MiB",
 		double(Stats.BlockPoolAllocated) * MiB);
-	UE_LOGF(LogConsoleResponse, Display, "Fixed Buffers: %.02f MiB",
+	UE_LOGF(LogConsoleResponse, Display, "Fixed Buffers: %.04f MiB",
 		double(Stats.FixedBufferAllocated) * MiB);
-	UE_LOGF(LogConsoleResponse, Display, "Shared Buffers: %.02f MiB",
+	UE_LOGF(LogConsoleResponse, Display, "Shared Buffers: %.04f MiB",
 		double(Stats.SharedBufferAllocated) * MiB);
-	UE_LOGF(LogConsoleResponse, Display, "Important Events Cache: %.02f MiB (%.02f MiB used + %0.02f MiB unused | %0.02f MiB waste)",
+	UE_LOGF(LogConsoleResponse, Display, "Important Events Cache: %.04f MiB (%.02f MiB used + %0.02f MiB unused | %0.02f MiB waste)",
 		double(Stats.CacheAllocated) * MiB,
 		double(Stats.CacheUsed) * MiB,
 		double(Stats.CacheAllocated - Stats.CacheUsed) * MiB,
 		double(Stats.CacheWaste) * MiB);
+	UE_LOGF(LogConsoleResponse, Display, "Thread Registry: %.04f KiB",
+		double(Stats.ThreadRegistryAllocated) * KiB);
 	UE_LOGF(LogConsoleResponse, Display, "Emitted: %.02f MiB",
 		double(Stats.BytesEmitted) * MiB);
 	UE_LOGF(LogConsoleResponse, Display, "Traced: %.02f MiB",

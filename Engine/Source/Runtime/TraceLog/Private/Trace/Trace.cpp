@@ -5,12 +5,45 @@
 
 #if TRACE_PRIVATE_MINIMAL_ENABLED
 
+#include "Platform.h"
 #include "Misc/CString.h"
+#include "ThreadRegistry.h"
 #include "Trace/Detail/Channel.h"
 
 
 namespace UE {
 namespace Trace {
+
+////////////////////////////////////////////////////////////////////////////////
+UE_TRACE_MINIMAL_CHANNEL_EXTERN(TraceLogChannel)
+
+UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, ThreadInfo, MaybeImportant|NoSync)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, ThreadId)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, SystemId)
+	UE_TRACE_MINIMAL_EVENT_FIELD(int32, SortHint)
+	UE_TRACE_MINIMAL_EVENT_FIELD(AnsiString, Name)
+UE_TRACE_MINIMAL_EVENT_END()
+
+UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, ThreadGroupBegin, MaybeImportant|NoSync)
+	UE_TRACE_MINIMAL_EVENT_FIELD(AnsiString, Name)
+UE_TRACE_MINIMAL_EVENT_END()
+
+UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, ThreadGroupEnd, MaybeImportant|NoSync)
+UE_TRACE_MINIMAL_EVENT_END()
+
+////////////////////////////////////////////////////////////////////////////////
+struct FThreadEventsRegistrator
+{
+	FThreadEventsRegistrator()
+	{
+		F$TraceThreadInfoFields::GetUid();
+		F$TraceThreadGroupBeginFields::GetUid();
+		F$TraceThreadGroupEndFields::GetUid();
+	}
+};
+
+// Static registration to provoke event descriptions as these events can be first emitted after events have been described but sent in the same update loop.
+static FThreadEventsRegistrator GThreadEventsRegistrator;
 
 namespace Private
 {
@@ -48,6 +81,26 @@ void LogStall(uint64 Start, uint64 End)
 	UE_TRACE_MINIMAL_LOG($Trace, TraceStall, true)
 		<< TraceStall.StartCycle(Start)
 		<< TraceStall.EndCycle(End);
+}
+
+void Writer_LogThreadInfo(uint32 ThreadId, uint32 SystemId, int32 SortHint, const ANSICHAR* Name, uint32 NameLen)
+{
+	UE_TRACE_MINIMAL_LOG($Trace, ThreadInfo, TraceLogChannel)
+		<< ThreadInfo.ThreadId(ThreadId)
+		<< ThreadInfo.SystemId(SystemId)
+		<< ThreadInfo.SortHint(SortHint)
+		<< ThreadInfo.Name(Name, NameLen);
+}
+
+void Writer_LogThreadGroupBegin(const ANSICHAR* GroupName, uint32 NameLen)
+{
+	UE_TRACE_MINIMAL_LOG($Trace, ThreadGroupBegin, TraceLogChannel)
+		<< ThreadGroupBegin.Name(GroupName, NameLen);
+}
+
+void Writer_LogThreadGroupEnd()
+{
+	UE_TRACE_MINIMAL_LOG($Trace, ThreadGroupEnd, TraceLogChannel);
 }
 
 } // namespace Private
@@ -139,6 +192,7 @@ void GetStatistics(FStatistics& Out)
 	Out.CacheAllocated = Private::AtomicLoadRelaxed(&Private::GTraceStatistics.CacheAllocated);
 	Out.CacheUsed = Private::AtomicLoadRelaxed(&Private::GTraceStatistics.CacheUsed);
 	Out.CacheWaste = Private::AtomicLoadRelaxed(&Private::GTraceStatistics.CacheWaste);
+	Out.ThreadRegistryAllocated = Private::AtomicLoadRelaxed(&Private::GTraceStatistics.ThreadRegistryAllocated);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -266,53 +320,52 @@ FChannel* FindChannel(FChannelId ChannelId)
 	return FChannel::FindChannel(ChannelId);
 }
 
-
-////////////////////////////////////////////////////////////////////////////////
-UE_TRACE_MINIMAL_CHANNEL_EXTERN(TraceLogChannel)
-
-UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, ThreadInfo, NoSync|Important)
-	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, ThreadId)
-	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, SystemId)
-	UE_TRACE_MINIMAL_EVENT_FIELD(int32, SortHint)
-	UE_TRACE_MINIMAL_EVENT_FIELD(AnsiString, Name)
-UE_TRACE_MINIMAL_EVENT_END()
-
-UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, ThreadGroupBegin, NoSync|Important)
-	UE_TRACE_MINIMAL_EVENT_FIELD(AnsiString, Name)
-UE_TRACE_MINIMAL_EVENT_END()
-
-UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, ThreadGroupEnd, NoSync|Important)
-UE_TRACE_MINIMAL_EVENT_END()
-
-
 ////////////////////////////////////////////////////////////////////////////////
 void ThreadRegister(const TCHAR* Name, uint32 SystemId, int32 SortHint)
 {
+	using namespace Private;
+	FProfilerScope _(__func__);
+
 	ANSICHAR NameA[96];
 
-	uint32 ThreadId = Private::Writer_GetThreadId();
+	uint32 ThreadId = Writer_GetThreadId();
 	uint32 NameLen = ToAnsiCheap(NameA, Name);
-	UE_TRACE_MINIMAL_LOG($Trace, ThreadInfo, TraceLogChannel, NameLen * sizeof(ANSICHAR))
-		<< ThreadInfo.ThreadId(ThreadId)
-		<< ThreadInfo.SystemId(SystemId)
-		<< ThreadInfo.SortHint(SortHint)
-		<< ThreadInfo.Name(NameA, NameLen);
+
+	const ANSICHAR* GroupName = Writer_AddThreadInfo(ThreadId, SystemId, SortHint, NameA);
+	if (Writer_IsTracing())
+	{
+		if (GroupName)
+		{
+			// We need to always emit the group the thread belongs to as we cannot guarantee thread synchronization.
+			Writer_LogThreadGroupBegin(GroupName, (uint32)strlen(GroupName) + 1);
+			Writer_LogThreadInfo(ThreadId, SystemId, SortHint, NameA, NameLen);
+			Writer_LogThreadGroupEnd();
+		}
+		else
+		{
+			Writer_LogThreadInfo(ThreadId, SystemId, SortHint, NameA, NameLen);
+		}
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 void ThreadGroupBegin(const TCHAR* Name)
 {
-	ANSICHAR NameA[96];
+	using namespace Private;
+	FProfilerScope _(__func__);
 
-	uint32 NameLen = ToAnsiCheap(NameA, Name);
-	UE_TRACE_MINIMAL_LOG($Trace, ThreadGroupBegin, TraceLogChannel, NameLen * sizeof(ANSICHAR))
-		<< ThreadGroupBegin.Name(Name, NameLen);
+	ANSICHAR NameA[96];
+	ToAnsiCheap(NameA, Name);
+	Writer_AddThreadGroupBegin(NameA);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 void ThreadGroupEnd()
 {
-	UE_TRACE_MINIMAL_LOG($Trace, ThreadGroupEnd, TraceLogChannel);
+	using namespace Private;
+	FProfilerScope _(__func__);
+
+	Writer_AddThreadGroupEnd();
 }
 
 } // namespace Trace
