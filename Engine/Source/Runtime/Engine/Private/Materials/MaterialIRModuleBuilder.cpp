@@ -839,11 +839,11 @@ struct FMaterialIRModuleBuilderImpl
 				}
 				else if (Property == MP_FrontMaterial)
 				{
-					// Just check that we get a struct for now.
-					// SUBSTRATE_TODO We should probably add a proper SubstrateData struct enum?
-					if (InputDesc.Type != UE::Shader::EValueType::Struct)
+					// FrontMaterial must receive a SubstrateData value.
+					if (!PropertyValue->Type.IsSubstrateData())
 					{
-						Emitter.Error(TEXT("FrontMaterial must be fed with a Struct"));
+						Emitter.Error(PropertyValue, TEXT("FrontMaterial must receive a SubstrateData value. Connect a Substrate BSDF node to this input."));
+						PropertyValue = Emitter.SubstrateDefaultSlab();
 					}
 				}
 				else
