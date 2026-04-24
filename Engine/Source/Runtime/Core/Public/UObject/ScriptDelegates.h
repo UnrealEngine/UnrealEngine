@@ -24,12 +24,18 @@
 
 /* Specifies whether or not dynamic delegates can have payloads. */
 #ifndef UE_USE_DYNAMIC_DELEGATE_PAYLOADS
-	#define UE_USE_DYNAMIC_DELEGATE_PAYLOADS 0
+	#define UE_USE_DYNAMIC_DELEGATE_PAYLOADS 1
 
 	/* Dynamic delegates with payloads and return values need special handling. */
 	#ifndef UE_USE_DYNAMIC_DELEGATE_PAYLOADS_RETVAL
 		#define UE_USE_DYNAMIC_DELEGATE_PAYLOADS_RETVAL 0
 	#endif
+#endif
+
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+	#define UE_IF_DYNAMIC_DELEGATE_PAYLOADS(...) __VA_ARGS__
+#else
+	#define UE_IF_DYNAMIC_DELEGATE_PAYLOADS(...)
 #endif
 
 /* A hack to force unscoped enums to be a TEnumAsByte.  This should be enforced by UHT but it wasn't being caught
@@ -192,9 +198,10 @@ namespace UE::Core::Private
 	{
 		[[nodiscard]] virtual TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>> Create(FWeakObjectPtr Object, FName FunctionName, FDelegatePayloadSchema&& Schema, const void* ElementPtrs, int32 NumElements) const = 0;
 		virtual void Serialize(FArchive& Ar, const IDynamicDelegatePayload<FWeakObjectPtr>& Payload) const = 0;
-		[[nodiscard]] virtual TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>> Deserialize(FArchive& Ar) const = 0;
+		// TargetSchema is the migration target (declared signature); nullptr trusts the serialized schema as-is.
+		[[nodiscard]] virtual TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>> Deserialize(FArchive& Ar, const FDelegatePayloadSchema* TargetSchema) const = 0;
 		virtual void SerializeSlot(FStructuredArchiveSlot Slot, const IDynamicDelegatePayload<FWeakObjectPtr>& Payload) const = 0;
-		[[nodiscard]] virtual TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>> DeserializeSlot(FStructuredArchiveSlot Slot) const = 0;
+		[[nodiscard]] virtual TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>> DeserializeSlot(FStructuredArchiveSlot Slot, const FDelegatePayloadSchema* TargetSchema) const = 0;
 
 		virtual ~IDelegatePayloadCoreUObjectOps() = default;
 	};
@@ -575,8 +582,13 @@ public:
 		return TEXT( "<Unbound>" );
 	}
 
-	/** Delegate serialization */
-	friend FArchive& operator<<( FArchive& Ar, TScriptDelegate& D )
+private:
+	// TargetSchema is the migration target from FDelegateProperty::SignatureFunction; nullptr means no migration.
+	friend void SerializeScriptDelegateWithSchema(FArchive& Ar, TScriptDelegate& D
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+		, const UE::Core::Private::FDelegatePayloadSchema* TargetSchema = nullptr
+#endif
+	)
 	{
 		FReadAccessScope ReadScope = D.GetReadAccessScope();
 
@@ -633,7 +645,7 @@ public:
 				// CoreUObject must be initialized before any asset containing a delegate payload is loaded.
 				// If this fires, the module load order is wrong — not a recoverable state.
 				check(Ops);
-				D.Payload = Ops->Deserialize(Ar);
+				D.Payload = Ops->Deserialize(Ar, TargetSchema);
 #else
 				ensureMsgf(false, TEXT("Trying to deserialize a dynamic delegate payload when payloads are disabled"));
 				D.Unbind();
@@ -651,12 +663,22 @@ public:
 			}
 #endif
 		}
+	}
 
+public:
+	/** Delegate serialization */
+	friend FArchive& operator<<( FArchive& Ar, TScriptDelegate& D )
+	{
+		SerializeScriptDelegateWithSchema(Ar, D);
 		return Ar;
 	}
 
-	/** Delegate serialization */
-	friend void operator<<(FStructuredArchive::FSlot Slot, TScriptDelegate& D)
+private:
+	friend void SerializeScriptDelegateWithSchema(FStructuredArchive::FSlot Slot, TScriptDelegate& D
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+		, const UE::Core::Private::FDelegatePayloadSchema* TargetSchema = nullptr
+#endif
+	)
 	{
 		FReadAccessScope ReadScope = D.GetReadAccessScope();
 
@@ -708,7 +730,7 @@ public:
 		}
 
 		// Serialize payload data
-		auto SerializePayload = [&UnderlyingAr, &D](FStructuredArchiveSlot PayloadSlot)
+		auto SerializePayload = [&UnderlyingAr, &D UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, &TargetSchema)](FStructuredArchiveSlot PayloadSlot)
 		{
 			if (UnderlyingAr.IsLoading())
 			{
@@ -717,7 +739,7 @@ public:
 				// CoreUObject must be initialized before any asset containing a delegate payload is loaded.
 				// If this fires, the module load order is wrong — not a recoverable state.
 				check(Ops);
-				D.Payload = Ops->DeserializeSlot(PayloadSlot);
+				D.Payload = Ops->DeserializeSlot(PayloadSlot, TargetSchema);
 #else
 				ensureMsgf(false, TEXT("Trying to deserialize a dynamic delegate payload when payloads are disabled"));
 				D.Unbind();
@@ -755,6 +777,13 @@ public:
 				}
 			}
 		}
+	}
+
+public:
+	/** Delegate serialization */
+	friend void operator<<(FStructuredArchive::FSlot Slot, TScriptDelegate& D)
+	{
+		SerializeScriptDelegateWithSchema(Slot, D);
 	}
 
 	/** Comparison operators */
