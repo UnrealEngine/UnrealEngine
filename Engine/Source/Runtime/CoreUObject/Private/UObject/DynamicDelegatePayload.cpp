@@ -496,11 +496,8 @@ namespace UE::CoreUObject::Private
 			ConcretePayload.Struct->SerializeBin(Ar, ConcretePayload.Data);
 		}
 
-		virtual TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> Deserialize(FArchive& Ar, const UE::Core::Private::FDelegatePayloadSchema* TargetSchema) const override
+		virtual TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> Deserialize(FArchive& Ar) const override
 		{
-			// TargetSchema is accepted but not yet consulted; migration against it is wired up in a follow-up.
-			(void)TargetSchema;
-
 			UE::Core::Private::FDelegatePayloadSchema Schema;
 			Ar << Schema.Fields;
 			if (Ar.IsError())
@@ -535,10 +532,10 @@ namespace UE::CoreUObject::Private
 			Adapter.Close();
 		}
 
-		virtual TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> DeserializeSlot(FStructuredArchiveSlot Slot, const UE::Core::Private::FDelegatePayloadSchema* TargetSchema) const override
+		virtual TSharedPtr<UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>> DeserializeSlot(FStructuredArchiveSlot Slot) const override
 		{
 			FArchiveUObjectFromStructuredArchive Adapter(Slot);
-			auto Result = Deserialize(Adapter.GetArchive(), TargetSchema);
+			auto Result = Deserialize(Adapter.GetArchive());
 			Adapter.Close();
 			return Result;
 		}

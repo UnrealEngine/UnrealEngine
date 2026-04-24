@@ -192,10 +192,9 @@ namespace UE::Core::Private
 	{
 		[[nodiscard]] virtual TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>> Create(FWeakObjectPtr Object, FName FunctionName, FDelegatePayloadSchema&& Schema, const void* ElementPtrs, int32 NumElements) const = 0;
 		virtual void Serialize(FArchive& Ar, const IDynamicDelegatePayload<FWeakObjectPtr>& Payload) const = 0;
-		// TargetSchema is the migration target (declared signature); nullptr trusts the serialized schema as-is.
-		[[nodiscard]] virtual TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>> Deserialize(FArchive& Ar, const FDelegatePayloadSchema* TargetSchema) const = 0;
+		[[nodiscard]] virtual TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>> Deserialize(FArchive& Ar) const = 0;
 		virtual void SerializeSlot(FStructuredArchiveSlot Slot, const IDynamicDelegatePayload<FWeakObjectPtr>& Payload) const = 0;
-		[[nodiscard]] virtual TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>> DeserializeSlot(FStructuredArchiveSlot Slot, const FDelegatePayloadSchema* TargetSchema) const = 0;
+		[[nodiscard]] virtual TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>> DeserializeSlot(FStructuredArchiveSlot Slot) const = 0;
 
 		virtual ~IDelegatePayloadCoreUObjectOps() = default;
 	};
@@ -576,8 +575,8 @@ public:
 		return TEXT( "<Unbound>" );
 	}
 
-	// TargetSchema is the migration target from FDelegateProperty::SignatureFunction; nullptr means no migration.
-	friend void SerializeScriptDelegateWithSchema(FArchive& Ar, TScriptDelegate& D, const UE::Core::Private::FDelegatePayloadSchema* TargetSchema)
+	/** Delegate serialization */
+	friend FArchive& operator<<( FArchive& Ar, TScriptDelegate& D )
 	{
 		FReadAccessScope ReadScope = D.GetReadAccessScope();
 
@@ -634,7 +633,7 @@ public:
 				// CoreUObject must be initialized before any asset containing a delegate payload is loaded.
 				// If this fires, the module load order is wrong — not a recoverable state.
 				check(Ops);
-				D.Payload = Ops->Deserialize(Ar, TargetSchema);
+				D.Payload = Ops->Deserialize(Ar);
 #else
 				ensureMsgf(false, TEXT("Trying to deserialize a dynamic delegate payload when payloads are disabled"));
 				D.Unbind();
@@ -652,16 +651,12 @@ public:
 			}
 #endif
 		}
-	}
 
-	/** Delegate serialization */
-	friend FArchive& operator<<( FArchive& Ar, TScriptDelegate& D )
-	{
-		SerializeScriptDelegateWithSchema(Ar, D, nullptr);
 		return Ar;
 	}
 
-	friend void SerializeScriptDelegateWithSchema(FStructuredArchive::FSlot Slot, TScriptDelegate& D, const UE::Core::Private::FDelegatePayloadSchema* TargetSchema)
+	/** Delegate serialization */
+	friend void operator<<(FStructuredArchive::FSlot Slot, TScriptDelegate& D)
 	{
 		FReadAccessScope ReadScope = D.GetReadAccessScope();
 
@@ -713,7 +708,7 @@ public:
 		}
 
 		// Serialize payload data
-		auto SerializePayload = [&UnderlyingAr, &D, TargetSchema](FStructuredArchiveSlot PayloadSlot)
+		auto SerializePayload = [&UnderlyingAr, &D](FStructuredArchiveSlot PayloadSlot)
 		{
 			if (UnderlyingAr.IsLoading())
 			{
@@ -722,7 +717,7 @@ public:
 				// CoreUObject must be initialized before any asset containing a delegate payload is loaded.
 				// If this fires, the module load order is wrong — not a recoverable state.
 				check(Ops);
-				D.Payload = Ops->DeserializeSlot(PayloadSlot, TargetSchema);
+				D.Payload = Ops->DeserializeSlot(PayloadSlot);
 #else
 				ensureMsgf(false, TEXT("Trying to deserialize a dynamic delegate payload when payloads are disabled"));
 				D.Unbind();
@@ -760,12 +755,6 @@ public:
 				}
 			}
 		}
-	}
-
-	/** Delegate serialization */
-	friend void operator<<(FStructuredArchive::FSlot Slot, TScriptDelegate& D)
-	{
-		SerializeScriptDelegateWithSchema(Slot, D, nullptr);
 	}
 
 	/** Comparison operators */
