@@ -23,7 +23,8 @@ namespace UnrealBuildTool.Rules
 				{
 					"CoreUObject",
 					"DeveloperSettings",
-					"Engine"
+					"Engine",
+					"MotionWarping"
 				}
 			);
 

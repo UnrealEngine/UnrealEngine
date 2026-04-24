@@ -48,7 +48,10 @@ void UChaosCompositeMovementMode::Activate(const FMoverEventContext& Context, FN
 
 	if (MoveSource && Simulation)
 	{
-		MoveSource->OnStart_Async(Simulation->GetBlackboard_Mutable(), Context.EventTimeMs);
+		FMoverTime SimTime;
+		SimTime.TimeMs     = Context.EventTimeMs;
+		SimTime.FrameCount = Context.ServerFrame;
+		MoveSource->OnStart_Async(Simulation->GetBlackboard_Mutable(), SimTime);
 	}
 }
 

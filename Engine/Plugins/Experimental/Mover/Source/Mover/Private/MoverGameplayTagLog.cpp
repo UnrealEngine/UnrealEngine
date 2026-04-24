@@ -13,7 +13,7 @@ void LogGameplayTagDriftDetect(
 	const FGameplayTagContainer& PreviousTags,
 	const FGameplayTagContainer& NewTags)
 {
-	if (!MoverCVars::EnableGameplayTagLog)
+	if (!MoverCVars::bEnableGameplayTagLog)
 	{
 		return;
 	}
