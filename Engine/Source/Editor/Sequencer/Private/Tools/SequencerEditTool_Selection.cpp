@@ -370,6 +370,16 @@ public:
 	{
 		using namespace UE::Sequencer;
 
+		// Both the pinned and non-pinned track areas share the same FTrackAreaViewModel and
+		// thus the same edit tool, so OnPaint is invoked for both. Only draw the marquee in
+		// the track area that owns this drag operation.
+		const FVector2D OwnerOrigin = TrackArea.GetCachedGeometry().GetAccumulatedLayoutTransform().GetTranslation();
+		const FVector2D PaintOrigin = AllottedGeometry.GetAccumulatedLayoutTransform().GetTranslation();
+		if (!PaintOrigin.Equals(OwnerOrigin))
+		{
+			return LayerId;
+		}
+
 		// convert to physical space for rendering
 		const FVirtualTrackArea VirtualTrackArea = SequencerWidget->GetVirtualTrackArea(&TrackArea);
 
@@ -530,12 +540,15 @@ FReply FSequencerEditTool_Selection::OnMouseMove(SWidget& OwnerWidget, const FGe
 		FReply Reply = FReply::Handled();
 
 		TSharedRef<SSequencer> SequencerWidget = Sequencer.GetUnderlyingSequencerWidget();
-		const FVirtualTrackArea VirtualTrackArea = SequencerWidget->GetVirtualTrackArea(&TrackArea);
+		// Use the track area that actually received this event so the drag operates in the
+		// correct coordinate space (pinned or non-pinned) and selects the right set of keys.
+		STrackAreaView& EventTrackArea = static_cast<STrackAreaView&>(OwnerWidget);
+		const FVirtualTrackArea VirtualTrackArea = SequencerWidget->GetVirtualTrackArea(&EventTrackArea);
 
 		if (DragOperation.IsValid())
 		{
 			FVector2D LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-			DragOperation->OnDrag(MouseEvent, LocalPosition, VirtualTrackArea );
+			DragOperation->OnDrag(MouseEvent, LocalPosition, VirtualTrackArea);
 		}
 		else if (DelayedDrag->AttemptDragStart(MouseEvent))
 		{
@@ -552,11 +565,11 @@ FReply FSequencerEditTool_Selection::OnMouseMove(SWidget& OwnerWidget, const FGe
 			{
 				if (bIsScrubbingTime)
 				{
-					DragOperation = MakeShareable(new FScrubTimeDragOperation(Sequencer, TrackArea));
+					DragOperation = MakeShareable(new FScrubTimeDragOperation(Sequencer, EventTrackArea));
 				}
 				else
 				{
-					DragOperation = MakeShareable(new FMarqueeDragOperation(Sequencer, TrackArea));
+					DragOperation = MakeShareable(new FMarqueeDragOperation(Sequencer, EventTrackArea));
 				}
 			}
 
@@ -576,6 +589,8 @@ FReply FSequencerEditTool_Selection::OnMouseMove(SWidget& OwnerWidget, const FGe
 
 FReply FSequencerEditTool_Selection::OnMouseButtonUp(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
+	using namespace UE::Sequencer;
+
 	if (ThrottleSlateCounter > 0)
 	{
 		--ThrottleSlateCounter;
@@ -589,7 +604,8 @@ FReply FSequencerEditTool_Selection::OnMouseButtonUp(SWidget& OwnerWidget, const
 	{
 		const TSharedRef<SSequencer> SequencerWidget = Sequencer.GetUnderlyingSequencerWidget();
 		FVector2D LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-		DragOperation->OnEndDrag(MouseEvent, LocalPosition, SequencerWidget->GetVirtualTrackArea(&TrackArea));
+		STrackAreaView& EventTrackArea = static_cast<STrackAreaView&>(OwnerWidget);
+		DragOperation->OnEndDrag(MouseEvent, LocalPosition, SequencerWidget->GetVirtualTrackArea(&EventTrackArea));
 		DragOperation = nullptr;
 
 		CursorDecorator = nullptr;
