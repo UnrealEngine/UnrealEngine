@@ -1094,7 +1094,6 @@ bool MetaHumanCreatorBodyAPI::SetTargetScaleAndRigidSolve(State& state,
 bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
        const ArbitraryFitSolveOptions& options,
        const BodyShapeEditorTarget& solveTarget,
-       av::ConstArrayView<float> jointRotations,
        IterationFunc iterationFunc) const
 {
 	struct FCancelled {};
@@ -1149,7 +1148,6 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
 		m->ptr.SolveForArbitraryMeshWithICP(*newState,
 			solveTarget,
 			bseSolveConfiguration,
-			jointRotations,
 			{},
 			iterationBodyCallback);
     
@@ -1301,7 +1299,6 @@ bool MetaHumanCreatorBodyAPI::PipelineFitToArbitraryTarget(State& state,
        const std::string& pipelineName,
        const ArbitraryFitSolveOptions& options,
        const BodyShapeEditorTarget& solveTarget,
-       av::ConstArrayView<float> jointRotations,
        IterationFunc iterationFunc) const
 {
 	struct FCancelled {};

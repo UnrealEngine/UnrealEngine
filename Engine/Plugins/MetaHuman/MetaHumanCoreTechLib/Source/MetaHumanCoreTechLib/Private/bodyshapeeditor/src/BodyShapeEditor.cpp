@@ -2214,12 +2214,12 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
     solveTarget.SetMesh(BodyShapeEditorTarget::MeshSlot::Combined, std::make_shared<Mesh<float>>());
     for (const auto& [vIdx, tgt] : keypointCorrespondences)
         solveTarget.AddKeypoint(vIdx, tgt);
+    solveTarget.SetJointRotations(inJointRotations);
 
     Vector<float> result = SolveForArbitraryMeshWithICP(
         State,
         solveTarget,
         solveConfig,
-        inJointRotations,
         {},
         iterationFunc
     );
@@ -2906,7 +2906,6 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
     State& state,
     const BodyShapeEditorTarget& target,
     const BodySolveConfiguration& options,
-    ConstArrayView<float> inJointRotations,
     const std::vector<int>& lockedControlIndices,
     IterationFunc iterationFunc)
 {
@@ -3066,8 +3065,9 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
     std::vector<int> constantIndices{};
     const bool useSymmetry = options.body["symmetry"].Value<bool>();
 
-    // Initialize pose from external joint rotations if provided
-    if (inJointRotations.size() == static_cast<std::size_t>(m->rigGeometry->NumJoints()) * 3u)
+    // Initialize pose from joint rotations stored on the target, if provided
+    const auto targetJointRotations = target.JointRotations();
+    if (targetJointRotations.size() == static_cast<std::size_t>(m->rigGeometry->NumJoints()) * 3u)
     {
         Vector<float> poseWithLockedValues = pose.Value();
 
@@ -3095,7 +3095,7 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
                 localTransform = jointMatrices[jointIndex];
             }
 
-            Eigen::Matrix<float, 3, 3> InJointRotation = EulerXYZ(inJointRotations[jointIndex * 3 + 0], inJointRotations[jointIndex * 3 + 1], inJointRotations[jointIndex * 3 + 2]);
+            Eigen::Matrix<float, 3, 3> InJointRotation = EulerXYZ(targetJointRotations[jointIndex * 3 + 0], targetJointRotations[jointIndex * 3 + 1], targetJointRotations[jointIndex * 3 + 2]);
             Eigen::Vector3f euler = RotationMatrixToEulerXYZ<float>(localTransform.linear().inverse() * InJointRotation);
             jointRotations[jointIndex * 3 + 0] = euler[0];
             jointRotations[jointIndex * 3 + 1] = euler[1];
@@ -3837,7 +3837,7 @@ void BodyShapeEditor::RunPipeline(
                 break;
             case StepKind::BodySolve:
                 progressFunc(stepIdx + 1, totalSteps, "Body Solve");
-                SolveForArbitraryMeshWithICP(state, stepTarget, stepConfig, {}, lockedControls, iterationFunc);
+                SolveForArbitraryMeshWithICP(state, stepTarget, stepConfig, lockedControls, iterationFunc);
                 break;
             case StepKind::FaceSolve:
                 progressFunc(stepIdx + 1, totalSteps, "Face Solve");

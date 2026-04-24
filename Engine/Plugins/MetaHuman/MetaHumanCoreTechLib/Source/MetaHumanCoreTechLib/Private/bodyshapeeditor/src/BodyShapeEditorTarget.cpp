@@ -22,6 +22,7 @@ struct BodyShapeEditorTarget::Impl
     std::vector<std::pair<int, Eigen::Vector3f>> joints;
     std::vector<ViewportConstraints2D> viewports;
     std::shared_ptr<LandmarkConstraints2D<float>> landmarks2D;
+    std::vector<float> jointRotations;
 };
 
 BodyShapeEditorTarget::BodyShapeEditorTarget() : m(std::make_unique<Impl>()) {}
@@ -86,6 +87,12 @@ BodyShapeEditorTarget& BodyShapeEditorTarget::AddViewportConstraints(std::vector
     return *this;
 }
 
+BodyShapeEditorTarget& BodyShapeEditorTarget::SetJointRotations(av::ConstArrayView<float> jointRotations)
+{
+    m->jointRotations.assign(jointRotations.begin(), jointRotations.end());
+    return *this;
+}
+
 std::shared_ptr<const Mesh<float>> BodyShapeEditorTarget::MeshFor(MeshSlot slot) const
 {
     const auto idx = static_cast<size_t>(slot);
@@ -111,5 +118,6 @@ const std::vector<std::pair<int, Eigen::Vector3f>>& BodyShapeEditorTarget::Keypo
 const std::vector<std::pair<int, Eigen::Vector3f>>& BodyShapeEditorTarget::Joints() const { return m->joints; }
 const std::vector<ViewportConstraints2D>& BodyShapeEditorTarget::Viewports() const { return m->viewports; }
 std::shared_ptr<LandmarkConstraints2D<float>> BodyShapeEditorTarget::Landmarks2D() const { return m->landmarks2D; }
+av::ConstArrayView<float> BodyShapeEditorTarget::JointRotations() const { return {m->jointRotations.data(), m->jointRotations.size()}; }
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)
