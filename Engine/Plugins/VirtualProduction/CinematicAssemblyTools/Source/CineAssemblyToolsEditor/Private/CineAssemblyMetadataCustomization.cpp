@@ -50,7 +50,7 @@ TSharedRef<SWidget> FCineAssemblyMetadataCustomization::MakeStringDefaultValueWi
 	TSharedPtr<SWidgetSwitcher> StringValueWidget = SNew(SWidgetSwitcher)
 		.WidgetIndex_Lambda([MetadataEvaluateTokensHandle]()
 			{
-				bool bValue;
+				bool bValue = false;
 				MetadataEvaluateTokensHandle->GetValue(bValue);
 				return static_cast<int32>(bValue);
 			});
@@ -188,7 +188,7 @@ void FCineAssemblyMetadataCustomization::CustomizeChildren(TSharedRef<IPropertyH
 		TSharedPtr<SWidgetSwitcher> DefaultValueWidget = SNew(SWidgetSwitcher)
 			.WidgetIndex_Lambda([MetadataTypeHandle]()
 				{
-					uint8 Value;
+					uint8 Value = 0;
 					MetadataTypeHandle->GetValue(Value);
 					return Value;
 				});
