@@ -36,12 +36,32 @@ TAutoConsoleVariable<int> CVarControlRigDynamicsShowAngleLimitsOverride(
 	TEXT("ControlRig.Dynamics.ShowAngleLimitsOverride"), -1,
 	TEXT("Whether to draw per-particle angle limits (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
 
+TAutoConsoleVariable<FString> CVarControlRigDynamicsParticleValueDisplayOverride(
+	TEXT("ControlRig.Dynamics.ParticleValueDisplayOverride"), TEXT(""),
+	TEXT("Override for the per-particle numeric overlay. Empty string uses the visualization setting; otherwise the name of an ERigDynamicsParticleValueDisplay value (None, Radius, Mass, GravityMultiplier, Strength, DampingRatio, ExtraDamping, Drag, TargetMode, AngleLimit, AngleLimitStrength). Invalid strings silently fall back to the setting."));
+
+//======================================================================================================================
 inline bool GetControlRigDynamicsShow(const bool SettingsValue, const TAutoConsoleVariable<int>& CVar)
 {
 	const int32 ShowOverride = CVar.GetValueOnAnyThread();
 	return ShowOverride < 0 ? SettingsValue : (ShowOverride != 0);
 }
 
+//======================================================================================================================
+inline ERigDynamicsParticleValueDisplay GetControlRigDynamicsParticleValueDisplay(
+	ERigDynamicsParticleValueDisplay SettingsValue, const TAutoConsoleVariable<FString>& CVar)
+{
+	const FString OverrideString = CVar.GetValueOnAnyThread();
+	if (OverrideString.IsEmpty())
+	{
+		return SettingsValue;
+	}
+	const UEnum* EnumPtr = StaticEnum<ERigDynamicsParticleValueDisplay>();
+	const int64 Value = EnumPtr ? EnumPtr->GetValueByNameString(OverrideString) : INDEX_NONE;
+	return Value == INDEX_NONE ? SettingsValue : static_cast<ERigDynamicsParticleValueDisplay>(Value);
+}
+
+//======================================================================================================================
 namespace RigDynamicsSolverDraw
 {
 	const FLinearColor SimulatedParticleColor = FColor::Yellow;
@@ -378,9 +398,11 @@ void FRigDynamicsSolver::Draw(
 			const RigParticleSimulation::FParticle& Particle = SimulationState.Particles[Index];
 			const RigParticleSimulation::FParticleCollider& ParticleCollider = SimulationState.ParticleColliders[Index];
 
-			FTransform ParticleComponentTM = Hierarchy.GetGlobalTransform(ParticleOwnerComponents[Index].GetElementKey());
+			FTransform ParticleComponentTM = Hierarchy.GetGlobalTransform(
+				ParticleOwnerComponents[Index].GetElementKey());
 			ParticleComponentTM.SetTranslation(
 				SimulationSpaceState.ConvertSimSpacePositionToComponentSpace(Particle.Position));
+
 			DI->DrawSphere(
 				ParticleComponentTM,
 				FTransform(),
@@ -393,7 +415,11 @@ void FRigDynamicsSolver::Draw(
 		}
 	}
 
-	if (VisualizationSettings.ParticleValueDisplay != ERigDynamicsParticleValueDisplay::None)
+	const ERigDynamicsParticleValueDisplay EffectiveValueDisplay =
+		GetControlRigDynamicsParticleValueDisplay(
+			VisualizationSettings.ParticleValueDisplay, CVarControlRigDynamicsParticleValueDisplayOverride);
+
+	if (EffectiveValueDisplay != ERigDynamicsParticleValueDisplay::None)
 	{
 		const int32 NumParticles = SimulationState.Particles.Num();
 		for (int32 Index = 0; Index != NumParticles; ++Index)
@@ -406,7 +432,7 @@ void FRigDynamicsSolver::Draw(
 			}
 
 			const float Value = RigDynamicsSolverDraw::GetParticlePropertyValue(
-				ParticleComponent->ParticleProperties, VisualizationSettings.ParticleValueDisplay);
+				ParticleComponent->ParticleProperties, EffectiveValueDisplay);
 
 			const RigParticleSimulation::FParticle& Particle = SimulationState.Particles[Index];
 			const FVector ComponentSpacePos =
