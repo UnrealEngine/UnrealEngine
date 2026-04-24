@@ -1300,20 +1300,6 @@ namespace Gauntlet
 				Log.Warning("Failed to save artifacts. {Exception}", Ex);
 			}
 
-			if (UnrealApp != null && CurrentPass + 1 == NumPasses)
-			{
-				try
-				{
-					// Artifacts have been saved, release devices back to pool for other tests to use
-					UnrealApp.ReleaseSessionDevices();
-				}
-				catch (Exception Ex)
-				{
-					Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to release devices. {Exception}", Ex);
-				}
-			}
-
-
 			// Create results from all roles from these artifacts
 			RoleResults = CreateRoleResultsFromArtifacts(InReason, SessionArtifacts);
 

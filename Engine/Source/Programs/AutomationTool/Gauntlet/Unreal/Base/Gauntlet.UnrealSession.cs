@@ -780,7 +780,7 @@ namespace Gauntlet
 					// TODO: dispose managed state (managed objects).
 				}
 
-				ShutdownSession();
+				ShutdownSession(true);
 				disposedValue = true;
 			}
 		}
@@ -1021,11 +1021,11 @@ namespace Gauntlet
 		/// Shuts down the current session (if any)
 		/// </summary>
 		/// <returns></returns>
-		public void ShutdownSession()
+		public void ShutdownSession(bool bReleaseDevices = false)
 		{
 			ShutdownInstance();
 
-			if (!ShouldRetainDevices)
+			if (!ShouldRetainDevices || bReleaseDevices)
 			{
 				ReleaseSessionDevices();
 			}
