@@ -480,14 +480,9 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaShape(
 					Mesh.GetEdgeV(eid, A,B);
 					A = WorldTransform.TransformPosition(A);
 					B = WorldTransform.TransformPosition(B);
-					bool bFullyContained = false;
 					if ( ShapeInfo.Convex.IntersectLineSegment(A,B) )
 					{
-						bFullyContained = ShapeInfo.Convex.IntersectPoint(A) && ShapeInfo.Convex.IntersectPoint(B);
-						if (bFullyContained)
-						{
-							InsideElements.Add( FGeoSelectionID::MeshEdge( Mesh.GetTriEdgeIDFromEdgeID(eid) ).Encoded() );
-						}
+						InsideElements.Add( FGeoSelectionID::MeshEdge( Mesh.GetTriEdgeIDFromEdgeID(eid) ).Encoded() );
 					}
 				}
 			});
@@ -507,10 +502,7 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaShape(
 					bool bFullyContained = false;
 					if ( ShapeInfo.Convex.IntersectTriangle(A,B,C, bFullyContained) )
 					{
-						if (bFullyContained)
-						{
-							InsideElements.Add( FGeoSelectionID::MeshTriangle(tid).Encoded() );
-						}
+						InsideElements.Add( FGeoSelectionID::MeshTriangle(tid).Encoded() );
 					}
 				}
 			});
@@ -543,23 +535,20 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaShape(
 				for ( int32 GroupEdgeID = 0; GroupEdgeID < NumEdges; ++GroupEdgeID)
 				{
 					const FGroupTopology::FGroupEdge& Edge = UseGroupTopology->Edges[GroupEdgeID];
-					bool bAllInside = true;
+					bool bAnyIntersects = false;
 					for (int32 eid : Edge.Span.Edges)
 					{
 						FVector3d A,B;
 						Mesh.GetEdgeV(eid, A,B);
 						A = WorldTransform.TransformPosition(A);
 						B = WorldTransform.TransformPosition(B);
-						bool bFullyContained = false;
-						bool bIntersects = ShapeInfo.Convex.IntersectLineSegment(A,B);
-						bFullyContained = bIntersects && ShapeInfo.Convex.IntersectPoint(A) && ShapeInfo.Convex.IntersectPoint(B);
-						if ( ! bFullyContained )
+						if (ShapeInfo.Convex.IntersectLineSegment(A,B))
 						{
-							bAllInside = false;
+							bAnyIntersects = true;
 							break;
 						}
 					}
-					if (bAllInside)
+					if (bAnyIntersects)
 					{
 						FMeshTriEdgeID EdgeTriID = Mesh.GetTriEdgeIDFromEdgeID(Edge.Span.Edges[0]);
 						InsideElements.Add( FGeoSelectionID( EdgeTriID.Encoded(), GroupEdgeID).Encoded());
@@ -573,7 +562,7 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaShape(
 			{
 				for (const FGroupTopology::FGroup& Group : UseGroupTopology->Groups)
 				{
-					bool bAllInside = true;
+					bool bAnyIntersects = false;
 					for (int32 tid : Group.Triangles)
 					{
 						FVector3d A,B,C;
@@ -582,14 +571,13 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaShape(
 						B = WorldTransform.TransformPosition(B);
 						C = WorldTransform.TransformPosition(C);
 						bool bFullyContained = false;
-						bool bIntersects = ShapeInfo.Convex.IntersectTriangle(A,B,C, bFullyContained);
-						if ( ! (bIntersects && bFullyContained) )
+						if (ShapeInfo.Convex.IntersectTriangle(A,B,C, bFullyContained))
 						{
-							bAllInside = false;
+							bAnyIntersects = true;
 							break;
 						}
 					}
-					if (bAllInside)
+					if (bAnyIntersects)
 					{
 						InsideElements.Add( FGeoSelectionID(Group.Triangles[0], Group.GroupID).Encoded());
 					}
