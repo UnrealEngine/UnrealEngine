@@ -34,7 +34,7 @@ void TSTickerPerfTest()
 	}
 }
 
-TEST_CASE_NAMED(FTSTickerTest,"System::Core::Containers::TSTicker", "[ApplicationContextMask][EngineFilter]")
+TEST_CASE_NAMED(FTSTickerTest,"System::Core::Containers::TSTicker::Base", "[ApplicationContextMask][EngineFilter]")
 {
 	{	// a delegate returning false is executed once
 		FTSTicker Ticker;

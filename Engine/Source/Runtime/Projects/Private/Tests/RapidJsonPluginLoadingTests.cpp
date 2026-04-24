@@ -15,7 +15,7 @@
 #endif
 
 /** Ensure RapidJsonUtils parses with the same quirks as the default Json loader, e.g. converting between types correctly **/
-TEST_CASE_NAMED(FProjectsLoadingRapidJsonPluginLoading, "System::Engine::Projects::Loading::RapidJsonPluginLoading", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE_NAMED(FProjectsLoadingRapidJsonPluginLoading, "System::Engine::Projects::Loading::RapidJsonPluginLoading::Base", "[ApplicationContextMask][SmokeFilter]")
 {
 	const TCHAR JsonText[] = TEXT(R"json(
 {

@@ -14,7 +14,7 @@
 
 namespace UE
 {
-TEST_CASE_NAMED(FFormatStringValidatorTest, "System::Core::String::FormatStringSan", "[Core][String][FormatStringSan]")
+TEST_CASE_NAMED(FFormatStringValidatorTest, "System::Core::String::FormatStringSan::Common", "[Core][String][FormatStringSan]")
 {
 	using namespace UE::Core::Private;
 	using E = FormatStringSan::EFormatStringSanStatus;

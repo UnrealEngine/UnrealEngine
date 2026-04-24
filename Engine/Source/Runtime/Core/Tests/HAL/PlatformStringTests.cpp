@@ -8,7 +8,7 @@
 
 #include "Tests/TestHarnessAdapter.h"
 
-TEST_CASE_NAMED(FHALPlatformStringTest, "System::Core::HAL::PlatformString", "[Core]")
+TEST_CASE_NAMED(FHALPlatformStringTest, "System::Core::HAL::PlatformString::Common", "[Core]")
 {
 	SECTION("Strupr TCHAR null-termination")
 	{

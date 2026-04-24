@@ -476,7 +476,7 @@ namespace UE { namespace TasksTests
 	template<uint32 SpawnerGroupsNum, uint32 SpawnersPerGroupNum>
 	void PipeStressTest();
 
-	TEST_CASE_NAMED(FTasksPipeTest, "System::Core::Tasks::Pipe", "[.][ApplicationContextMask][EngineFilter]")
+	TEST_CASE_NAMED(FTasksPipeTest, "System::Core::Tasks::Pipe::Base", "[.][ApplicationContextMask][EngineFilter]")
 	{
 		if (!FPlatformProcess::SupportsMultithreading())
 		{
@@ -1052,7 +1052,7 @@ namespace UE { namespace TasksTests
 			N11.IsCompleted() && N12.IsCompleted() && N21.IsCompleted() && N22.IsCompleted());
 	}
 
-	TEST_CASE_NAMED(FTasksDeepRetractionTest, "System::Core::Tasks::DeepRetraction", "[.][ApplicationContextMask][EngineFilter]")
+	TEST_CASE_NAMED(FTasksDeepRetractionTest, "System::Core::Tasks::DeepRetraction::Base", "[.][ApplicationContextMask][EngineFilter]")
 	{
 		FPlatformProcess::Sleep(0.1f); // give workers time to fall asleep
 
@@ -1642,7 +1642,7 @@ namespace UE { namespace TasksTests
 		//check(ActualMaxConcurrency.load(std::memory_order_relaxed) == MaxConcurrency);
 	}
 
-	TEST_CASE_NAMED(FTasksConcurrencyLimiterTest, "System::Core::Async::Tasks::TaskConcurrencyLimiter", "[.][ApplicationContextMask][EngineFilter]")
+	TEST_CASE_NAMED(FTasksConcurrencyLimiterTest, "System::Core::Async::Tasks::TaskConcurrencyLimiter::Base", "[.][ApplicationContextMask][EngineFilter]")
 	{
 		UE_BENCHMARK(5, TaskConcurrencyLimiterStressTest<8, 1'000'000, 10>);
 	}
