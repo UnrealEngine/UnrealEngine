@@ -156,6 +156,8 @@ void FSubAssemblySectionDetailCustomization::CustomizeDetails(IDetailLayoutBuild
 			return (SubAssemblySection->SectionType == ESubAssemblySectionType::Template) ? EVisibility::Visible : EVisibility::Collapsed;
 		}));
 
+	const UCineAssemblySchema* OwningSchema = SubAssemblySection ? SubAssemblySection->GetTypedOuter<UCineAssemblySchema>() : nullptr;
+
 	// Further customize the AssemblyTemplate property so that the asset picker widget only allows Level Sequences, Cine Assemblies, and Schemas
 	AssemblyTemplatePropertyRow.CustomWidget()
 		.NameContent()
@@ -168,7 +170,10 @@ void FSubAssemblySectionDetailCustomization::CustomizeDetails(IDetailLayoutBuild
 				.AllowedClass(UObject::StaticClass())
 				.ThumbnailPool(DetailBuilder.GetThumbnailPool())
 				.AllowCreate(true)
-				.OnShouldFilterAsset_Raw(this, &FSubAssemblySectionDetailCustomization::OnShouldFilterAsset)
+				.OnShouldFilterAsset_Lambda([this, OwningSchema](const FAssetData& InAssetData)
+					{
+						return OnShouldFilterAsset(InAssetData, OwningSchema);
+					})
 				.ObjectPath_Lambda([SubAssemblySection]()
 					{			
 						return (SubAssemblySection->GetAssemblyTemplate()) ? SubAssemblySection->GetAssemblyTemplate()->GetPathName() : TEXT("");
@@ -181,12 +186,23 @@ void FSubAssemblySectionDetailCustomization::CustomizeDetails(IDetailLayoutBuild
 		];
 }
 
-bool FSubAssemblySectionDetailCustomization::OnShouldFilterAsset(const FAssetData& InAssetData)
+bool FSubAssemblySectionDetailCustomization::OnShouldFilterAsset(const FAssetData& InAssetData, const UCineAssemblySchema* OwningSchema)
 {
-	// If none of these classes match, filter out the asset
-	return (InAssetData.GetClass() != ULevelSequence::StaticClass()) 
-		&& (InAssetData.GetClass() != UCineAssembly::StaticClass()) 
-		&& (InAssetData.GetClass() != UCineAssemblySchema::StaticClass());
+	// Filter out assets that aren't a supported sequence or schema type
+	if ((InAssetData.GetClass() != ULevelSequence::StaticClass())
+		&& (InAssetData.GetClass() != UCineAssembly::StaticClass())
+		&& (InAssetData.GetClass() != UCineAssemblySchema::StaticClass()))
+	{
+		return true;
+	}
+
+	// Filter out the Schema that owns this section; selecting it as the template would cause infinite recursion at assembly creation time
+	if (OwningSchema && InAssetData.GetSoftObjectPath() == FSoftObjectPath(OwningSchema))
+	{
+		return true;
+	}
+
+	return false;
 }
 
 void FSubAssemblySectionDetailCustomization::AddMetadataOverrideRow(IDetailCategoryBuilder& Category, UMovieSceneSubAssemblySection* Section, const FAssemblyMetadataDesc& MetadataDesc)
