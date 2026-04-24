@@ -244,7 +244,7 @@ void FKeyContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FExtend
 				LOCTEXT("DeleteKeys.Description", "Deletes the selected keys"),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
 				FUIAction(
-					FExecuteAction::CreateLambda([WeakSequencer = ContextObject->WeakSequencer]
+					FExecuteAction::CreateLambda([WeakSequencer = TWeakPtr<ISequencer>(Sequencer)]
 					{
 						if (const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin()))
 						{
