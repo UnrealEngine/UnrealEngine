@@ -436,6 +436,10 @@ private:
 	/** Current index into export hash map, used by async linker creation for spreading out hashing exports.					*/
 	int32						ExportHashIndex;
 
+	/** Whether we already matched up existing exports.																		*/
+	std::atomic<bool> bHasFoundExistingExports;
+	/** Whether we are already fully initialized.																			*/
+	std::atomic<bool> bHasFinishedInitialization;
 
 	/** Whether we already serialized the package file summary.																*/
 	bool					bHasSerializedPackageFileSummary:1;
@@ -455,10 +459,6 @@ private:
 	bool					bHasAppliedInstancingContext : 1;
 	/** Used for ActiveClassRedirects functionality */
 	bool					bFixupExportMapDone:1;
-	/** Whether we already matched up existing exports.																		*/
-	bool					bHasFoundExistingExports:1;
-	/** Whether we are already fully initialized.																			*/
-	bool					bHasFinishedInitialization:1;
 	/** Whether we are gathering dependencies, can be used to streamline VerifyImports, etc									*/
 	bool					bIsGatheringDependencies:1;
 	/** Whether time limit is/ has been exceeded in current/ last tick.														*/

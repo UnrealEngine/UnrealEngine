@@ -128,11 +128,11 @@ void FLinkerTables::SerializeSearchableNamesMap(FStructuredArchive::FSlot Slot)
 	Slot << SearchableNamesMap;
 }
 
-FName FLinkerTables::GetExportClassName(int32 ExportIndex)
+FName FLinkerTables::GetExportClassName(int32 ExportIndex) const
 {
 	if (ExportMap.IsValidIndex(ExportIndex))
 	{
-		FObjectExport& Export = ExportMap[ExportIndex];
+		const FObjectExport& Export = ExportMap[ExportIndex];
 		if( !Export.ClassIndex.IsNull() )
 		{
 			return ImpExp(Export.ClassIndex).ObjectName;
