@@ -383,12 +383,10 @@ void UStateTree::MarkAsModified(const bool bPubliclyModified)
 		EditorDataDirtyStatus = EDirtyStatus::Internal;
 	}
 
-#if WITH_EDITOR
 	if (PreviousDirtyStatus != EditorDataDirtyStatus)
 	{
 		UE::StateTree::Delegates::Private::OnStateTreeMarkedAsModified.ExecuteIfBound(this);
 	}
-#endif
 }
 
 void UStateTree::PreSave(FObjectPreSaveContext Context)
@@ -776,9 +774,19 @@ bool UStateTree::ValidateInstanceData()
 
 bool UStateTree::Link()
 {
+	// Make sure the StateTreeCompilationManager is aware that the asset fails to compile, so that it can retry compilation when necessary (e.g. when PIE starts).
+	auto Failure = [this]()
+		{
+#if WITH_EDITOR
+			constexpr bool bPubliclyModified = false;
+			MarkAsModified(bPubliclyModified);
+#endif //WITH_EDITOR
+			return false;
+		};
+
 	if (CompileStatus == ECompileStatus::Public || CompileStatus == ECompileStatus::Internal)
 	{
-		return false;
+		return Failure();
 	}
 
 	// Initialize the instance data default value.
@@ -788,7 +796,7 @@ bool UStateTree::Link()
 	// Validate that all the source instance data types matches the node instance data types
 	if (!ValidateInstanceData())
 	{
-		return false;
+		return Failure();
 	}
 
 	if (States.Num() > 0 && Nodes.Num() > 0)
@@ -799,7 +807,7 @@ bool UStateTree::Link()
 			if (!Node.IsValid())
 			{
 				UE_LOGF(LogStateTree, Error, "%ls: State Tree asset was not properly loaded (missing node). See log for loading failures, or recompile the StateTree asset.", *GetPathName());
-				return false;
+				return Failure();
 			}
 		}
 	}
@@ -818,7 +826,7 @@ bool UStateTree::Link()
 				if (!bLinkSucceeded || Linker.GetStatus() == EStateTreeLinkerStatus::Failed)
 				{
 					UE_LOGF(LogStateTree, Error, "%ls: node '%ls' failed to resolve its references.", *GetPathName(), *NodePtr->StaticStruct()->GetName());
-					return false;
+					return Failure();
 				}
 			}
 		}
@@ -830,7 +838,7 @@ bool UStateTree::Link()
 			if (!bSchemaLinkSucceeded || Linker.GetStatus() == EStateTreeLinkerStatus::Failed)
 			{
 				UE_LOGF(LogStateTree, Error, "%ls: schema failed to resolve its references.", *GetPathName());
-				return false;
+				return Failure();
 			}
 		}
 
@@ -843,7 +851,7 @@ bool UStateTree::Link()
 				if (!bLinkSucceeded || Linker.GetStatus() == EStateTreeLinkerStatus::Failed)
 				{
 					UE_LOGF(LogStateTree, Error, "%ls: extension failed to resolve its references.", *GetPathName());
-					return false;
+					return Failure();
 				}
 			}
 		}
@@ -856,36 +864,36 @@ bool UStateTree::Link()
 	if (!DefaultInstanceData.AreAllInstancesValid())
 	{
 		UE_LOGF(LogStateTree, Error, "%ls: State Tree asset was not properly loaded (missing instance data). See log for loading failures, or recompile the StateTree asset.", *GetPathName());
-		return false;
+		return Failure();
 	}
 
 	if (!SharedInstanceData.AreAllInstancesValid())
 	{
 		UE_LOGF(LogStateTree, Error, "%ls: State Tree asset was not properly loaded (missing shared instance data). See log for loading failures, or recompile the StateTree asset.", *GetPathName());
-		return false;
+		return Failure();
 	}
 
 	if (!DefaultEvaluationScopeInstanceData.AreAllInstancesValid())
 	{
 		UE_LOGF(LogStateTree, Error, "%ls: State Tree asset was not properly loaded (missing evaluation scope instance data). See log for loading failures, or recompile the StateTree asset.", *GetPathName());
-		return false;
+		return Failure();
 	}
 
 	if (!GetDefaultExecutionRuntimeData().AreAllInstancesValid())
 	{
 		UE_LOGF(LogStateTree, Error, "%ls: State Tree asset was not properly loaded (missing execution runtime data). See log for loading failures, or recompile the StateTree asset.", *GetPathName());
-		return false;
+		return Failure();
 	}
 	
 	if (!PatchBindings())
 	{
-		return false;
+		return Failure();
 	}
 
 	// Resolves property paths used by bindings a store property pointers
 	if (!PropertyBindings.ResolvePaths())
 	{
-		return false;
+		return Failure();
 	}
 
 	// Link succeeded, setup tree to be ready to run
