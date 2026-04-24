@@ -7,6 +7,7 @@
 
 UMovieGraphWarmUpSettingNode::UMovieGraphWarmUpSettingNode()
 	: NumWarmUpFrames(0)
+	, LayerWarmUpFrames(0)
 	, bEmulateMotionBlur(false)
 {}
 

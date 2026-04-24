@@ -50,6 +50,7 @@ namespace UE::MovieGraph::Rendering
 			, AntiAliasingMethod(EAntiAliasingMethod::AAM_None)
 			, ShowFlags(ESFIM_Game)
 			, ViewModeIndex(VMI_Lit)
+			, bIsCameraCut(false)
 		{
 		}
 
@@ -63,6 +64,7 @@ namespace UE::MovieGraph::Rendering
 		FEngineShowFlags ShowFlags;
 		EViewModeIndex ViewModeIndex;
 		TEnumAsByte<ECameraProjectionMode::Type> ProjectionMode;
+		bool bIsCameraCut;
 	};
 	
 

@@ -9,6 +9,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphRenderLayerNode)
 
 UMovieGraphRenderLayerNode::UMovieGraphRenderLayerNode()
+	: LayerWarmUpFrames(0)
 {
 	LayerName = TEXT("beauty");
 }

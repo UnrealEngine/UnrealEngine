@@ -35,6 +35,7 @@ public:
 		, bIsFirstTemporalSampleForFrame(false)
 		, bIsLastTemporalSampleForFrame(false)
 		, bDiscardOutput(false)
+		, bIsCameraCut(false)
 		, bRequiresAccumulator(false)
 	{}
 
@@ -115,6 +116,14 @@ public:
 	*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Movie Graph")
 	bool bDiscardOutput;
+
+	/**
+	 * When true, signals to the renderer that this sample is a camera cut. The velocity rendering pass
+	 * skips most primitives (suppressing motion blur and TSR/TAA ghosting from stale previous-frame
+	 * transform data), and TAA/TSR history buffers are cleared to force a fresh temporal accumulation.
+	 */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Movie Graph")
+	bool bIsCameraCut;
 
 	/**
 	* Should be set to true for every sample if there is more than one temporal sample

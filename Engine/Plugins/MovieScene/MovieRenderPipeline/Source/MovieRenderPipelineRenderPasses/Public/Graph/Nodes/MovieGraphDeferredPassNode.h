@@ -2,11 +2,17 @@
 
 #pragma once
 
+#include "Graph/MovieGraphTimeStepData.h"
 #include "Graph/Nodes/MovieGraphImagePassBaseNode.h"
 #include "MoviePipelineDeferredPasses.h"
 #include "MovieGraphDeferredPassNode.generated.h"
 
 class UMovieGraphEvaluatedConfig;
+
+namespace UE::MovieGraph::Private
+{
+	struct FLumenCvarCache;
+}
 
 #define UE_API MOVIERENDERPIPELINERENDERPASSES_API
 
@@ -20,6 +26,7 @@ class UMovieGraphDeferredRenderPassNode : public UMovieGraphImagePassBaseNode
 
 public:
 	UE_API UMovieGraphDeferredRenderPassNode();
+	UE_API virtual ~UMovieGraphDeferredRenderPassNode() override;
 
 	UE_API virtual void GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const override;
 	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
@@ -65,6 +72,7 @@ public:
 protected:
 	// UMovieGraphRenderPassNode Interface
 	UE_API virtual void SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData) override;
+	UE_API virtual void RenderImpl(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) override;
 	UE_API virtual TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> CreateInstance() const override;
 	UE_API virtual bool GetWriteAllSamples() const override;
 	UE_API virtual TArray<FMoviePipelinePostProcessPass> GetAdditionalPostProcessMaterials() const override;
@@ -84,6 +92,14 @@ protected:
 	// UMovieGraphImagePassBaseNode Interface
 	UE_API virtual EViewModeIndex GetViewModeIndex() const override;
 	UE_API virtual bool GetWriteBeautyPassToDisk() const override;
+	UE_API virtual void PreLayerRender(
+		const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InInstance,
+		const FMovieGraphTraversalContext& InFrameTraversalContext,
+		const FMovieGraphTimeStepData& InTimeData) override;
+	UE_API virtual void PostLayerRender(
+		const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InInstance,
+		const FMovieGraphTraversalContext& InFrameTraversalContext,
+		const FMovieGraphTimeStepData& InTimeData) override;
 	// ~UMovieGraphImagePassBaseNode Interface
 
 public:
@@ -268,6 +284,20 @@ private:
 
 	/** The pass instance factories that have been registered. */
 	static TArray<FNamedPassFactory> PassInstanceFactories;
+
+	/**
+	 * Lumen cvar caches, one per pass instance, populated by PreLayerRender and consumed by
+	 * PostLayerRender. Keyed by the instance pointer so that layers are isolated from one another.
+	 * TUniquePtr guarantees the cache's destructor runs on removal (as a safety net).
+	 */
+	TMap<const UE::MovieGraph::Rendering::FMovieGraphImagePassBase*, TUniquePtr<UE::MovieGraph::Private::FLumenCvarCache>> ActiveLayerCaches;
+
+	/**
+	 * Shared across every PreLayerRender call within a single RenderImpl invocation so its
+	 * RenderedFrameNumber accumulates monotonically across all layers' warm-up renders. That
+	 * monotonic progression is required for stable Lumen lighting.
+	 */
+	FMovieGraphTimeStepData CurrentWarmUpTimeStepData;
 };
 
 #undef UE_API
