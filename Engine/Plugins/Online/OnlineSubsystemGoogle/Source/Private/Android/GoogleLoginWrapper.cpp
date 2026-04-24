@@ -10,7 +10,11 @@
 
 bool FGoogleLoginWrapper::Init(const FString& ServerClientId, bool bRequestServerAuthCode)
 {
-	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+	JNIEnv* Env = FAndroidApplication::GetJavaEnv();
+	bool bEnabled = false;
+	GConfig->GetBool(TEXT("OnlineSubsystemGoogle"), TEXT("bEnabled"), bEnabled, GEngineIni);
+	
+	if (Env && bEnabled)
 	{
 		if (!GoogleLoginInstance)
 		{
