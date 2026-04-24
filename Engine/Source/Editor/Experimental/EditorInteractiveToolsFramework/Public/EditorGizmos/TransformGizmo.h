@@ -363,7 +363,7 @@ struct FGizmosParameters
 /**
  * FGizmoInteractionDescription provides a way to pass some interaction description in and out before/after starting/ending a gizmo manipulation
  */
-struct UE_INTERNAL FGizmoInteractionDescription
+struct FGizmoInteractionDescription
 {
 	// ray based on the current input device
 	FInputDeviceRay Ray;
