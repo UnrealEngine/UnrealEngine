@@ -243,23 +243,45 @@ void USkeletalMeshEditingCache::Destroy()
 
 void USkeletalMeshEditingCache::ApplyChanges()
 {
-
-
+	// Convention: callers must guard with HasUnappliedChanges() before invoking. Transaction
+	// scope is the caller's responsibility — only UI / top-level APIs open transactions so the
+	// undo record gets a descriptive title from the invoking context.
+	bool bCommitted = false;
 	if (SkeletalMeshComponent.IsValid())
 	{
 		// See USkeletalMeshComponentToolTarget
-		
 		// Unregister the component while we update its skeletal mesh
 		FComponentReregisterContext ComponentReregisterContext(SkeletalMeshComponent.Get());
 
-		EditingMeshComponent->CommitToSkeletalMesh();
+		bCommitted = EditingMeshComponent->CommitToSkeletalMesh();
 
 		// this rebuilds physics, but it doesn't undo!
 		SkeletalMeshComponent->RecreatePhysicsState();
 	}
 	else
 	{
-		EditingMeshComponent->CommitToSkeletalMesh();
+		bCommitted = EditingMeshComponent->CommitToSkeletalMesh();
+	}
+
+	if (!bCommitted)
+	{
+		return;
+	}
+
+	// Re-apply preview weights against the now-committed morph target names so user intent
+	// survives the asset rebuild.
+	if (UDebugSkelMeshComponent* Mesh = GetDebugSkelMeshComponent())
+	{
+		if (GUndo)
+		{
+			Mesh->SetFlags(RF_Transactional);
+			Mesh->Modify();
+		}
+		constexpr bool bRemoveZeroWeight = false;
+		for (const TPair<FName, float>& MorphTargetOverride : MorphTargetOverrides)
+		{
+			Mesh->SetMorphTarget(MorphTargetOverride.Key, MorphTargetOverride.Value, bRemoveZeroWeight);
+		}
 	}
 }
 

@@ -543,17 +543,15 @@ TSharedPtr<FTabManager> USkeletalMeshModelingToolsEditorMode::GetAssociatedTabMa
 
 void USkeletalMeshModelingToolsEditorMode::BindToolSkeletonTree(ISkeletalMeshEditingInterface* InEditingInterface)
 {
-	bActiveToolModifiesSkeleton = InEditingInterface->CanModifySkeleton();
+	SetActiveToolModifiesSkeleton(InEditingInterface->CanModifySkeleton());
 	if (InEditingInterface->CanModifySkeleton())
 	{
 		// If the tool owns/modifies a skeleton, it should directly interface with the tool skeleton tree, so unbind notifier for the editing cache skeleton
 		EditingCacheNotifierBindScope.Reset();
 		GetCurrentEditingCache()->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::BonesSelected);
 	}
-	
-	bIsUsingToolSkeletonWidget = TypedToolkit.Pin()->BindToolSkeletonTree(InEditingInterface);
 
-	SkeletonTreeHostStateUpdater.CheckAndUpdate();
+	SetIsUsingToolSkeletonWidget(TypedToolkit.Pin()->BindToolSkeletonTree(InEditingInterface));
 }
 
 void USkeletalMeshModelingToolsEditorMode::UnbindToolSkeletonTree()
@@ -570,10 +568,8 @@ void USkeletalMeshModelingToolsEditorMode::UnbindToolSkeletonTree()
 		GetCurrentEditingCache()->GetNotifier()->HandleNotification(GetSelectedBones(), ESkeletalMeshNotifyType::BonesSelected);
 	}
 
-	bIsUsingToolSkeletonWidget = false;
-	bActiveToolModifiesSkeleton = false;
-
-	SkeletonTreeHostStateUpdater.CheckAndUpdate();
+	SetIsUsingToolSkeletonWidget(false);
+	SetActiveToolModifiesSkeleton(false);
 }
 
 
@@ -921,6 +917,39 @@ void USkeletalMeshModelingToolsEditorMode::UpdateGeometrySelectionDerivedState()
 	SkeletonStateUpdater.CheckAndUpdate();
 }
 
+void USkeletalMeshModelingToolsEditorMode::SetSuspendGeometrySelection(bool bSuspend)
+{
+	if (bSuspendGeometrySelection == bSuspend)
+	{
+		return;
+	}
+	bSuspendGeometrySelection = bSuspend;
+
+	UpdateGeometrySelectionDerivedState();
+}
+
+void USkeletalMeshModelingToolsEditorMode::SetIsUsingToolSkeletonWidget(bool bUsing)
+{
+	if (bIsUsingToolSkeletonWidget == bUsing)
+	{
+		return;
+	}
+	bIsUsingToolSkeletonWidget = bUsing;
+
+	SkeletonTreeHostStateUpdater.CheckAndUpdate();
+}
+
+void USkeletalMeshModelingToolsEditorMode::SetActiveToolModifiesSkeleton(bool bModifies)
+{
+	if (bActiveToolModifiesSkeleton == bModifies)
+	{
+		return;
+	}
+	bActiveToolModifiesSkeleton = bModifies;
+
+	SkeletonTreeHostStateUpdater.CheckAndUpdate();
+}
+
 void USkeletalMeshModelingToolsEditorMode::HandleEditingCacheComponentChanged()
 {
 	OnMorphTargetDataChangedDelegate.Broadcast();
@@ -955,6 +984,12 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 		SelectorFactory->Init(this);
 		SelectionManager->RegisterSelectorFactory(MoveTemp(SelectorFactory));
 	}
+
+	// Any selection-manager-driven state change (mode, selection content, undo/redo replay of
+	// ChangeSelectionMode transactions) re-settles the derived state. Combined with the setter
+	// for bSuspendGeometrySelection, every input to IsGeometrySelectionActive() has a causal fire.
+	SelectionManager->OnSelectionModified.AddUObject(
+		this, &USkeletalMeshModelingToolsEditorMode::UpdateGeometrySelectionDerivedState);
 	// Matches ModelingToolsEditorMode, might be giving too much access... probably better wrap it in a interface
 	GetInteractiveToolsContext()->ContextObjectStore->AddContextObject(SelectionManager);
 
@@ -1225,8 +1260,6 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 					}
 					WeakThis->SelectionManager->SetMeshSelectionTypeAndMode(ElementMode, TopoMode,  TopoMode != UGeometrySelectionManager::EMeshTopologyMode::None);
 					TransactionsAPI->EndUndoTransaction();
-
-					WeakThis->UpdateGeometrySelectionDerivedState();
 					
 					if (UModelingToolsModeCustomizationSettings* ModelingEditorSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>())
 					{
@@ -1519,9 +1552,7 @@ void USkeletalMeshModelingToolsEditorMode::OnToolPostBuild( UInteractiveToolMana
 	ToggleBoneManipulation(false);
 
 	// Disable element selection modes while tool is active
-	bSuspendGeometrySelection = true;
-
-	UpdateGeometrySelectionDerivedState();
+	SetSuspendGeometrySelection(true);
 }
 
 void USkeletalMeshModelingToolsEditorMode::OnToolEndedWithStatus(UInteractiveToolManager* Manager, UInteractiveTool* Tool,
@@ -1572,17 +1603,18 @@ void USkeletalMeshModelingToolsEditorMode::OnToolEndedWithStatus(UInteractiveToo
 	
 	ToggleBoneManipulation(true);
 
-	bSuspendGeometrySelection = false;
-
-	UpdateGeometrySelectionDerivedState();
+	SetSuspendGeometrySelection(false);
 
 	if (bApplyChangesToAssetOnToolEnd)
 	{
 		bApplyChangesToAssetOnToolEnd = false;
-		// Unfortunately this is currently a separate transaction because tools construct their own shutdown transaction
-		// in different ways and there isn't a reliable place to inject this transaction into those transactions.
-		FScopedTransaction Transaction(LOCTEXT("ApplyChangesToAssetOnToolEnd","Apply Changes To Skeletal Mesh"));
-		ApplyChanges();
+		if (HasUnappliedChanges())
+		{
+			// Unfortunately this is currently a separate transaction because tools construct their own shutdown transaction
+			// in different ways and there isn't a reliable place to inject this transaction into those transactions.
+			FScopedTransaction Transaction(LOCTEXT("ApplyChangesToAssetOnToolEnd","Apply Changes To Skeletal Mesh"));
+			ApplyChanges();
+		}
 	}
 }
 
@@ -1947,9 +1979,10 @@ void USkeletalMeshModelingToolsEditorMode::HandleSkeletalMeshPreChange()
 		if (!GetCurrentEditingCache()->GetEditingMeshComponent()->IsExpectingAssetChange())
 		{
 			// Apply pending changes before applying external changes on top
-			if (GetCurrentEditingCache()->GetEditingMeshComponent()->GetChangeCount() > 0)
+			if (HasUnappliedChanges())
 			{
 				bExternalChangeDetected = true;
+				FScopedTransaction Transaction(LOCTEXT("ApplyPendingBeforeExternalChange", "Apply Pending Changes To Skeletal Mesh"));
 				GetCurrentEditingCache()->ApplyChanges();
 			}
 		}
@@ -2009,8 +2042,9 @@ bool USkeletalMeshModelingToolsEditorMode::CanSetEditingLOD()
 
 void USkeletalMeshModelingToolsEditorMode::SetEditingLOD(EMeshLODIdentifier InEditingLOD)
 {
-	if (GetCurrentEditingCache())
+	if (GetCurrentEditingCache() && HasUnappliedChanges())
 	{
+		FScopedTransaction Transaction(LOCTEXT("ApplyChangesBeforeLODChange", "Apply Changes Before LOD Change"));
 		GetCurrentEditingCache()->ApplyChanges();
 	}
 	RecreateEditingCache(InEditingLOD);

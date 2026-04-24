@@ -77,7 +77,7 @@ public:
 
 	EMeshLODIdentifier Init(USkeletalMesh* InSkeletalMesh, EMeshLODIdentifier InLOD);
 	EMeshLODIdentifier GetLOD() const;
-	void CommitToSkeletalMesh();
+	bool CommitToSkeletalMesh();
 
 	void DiscardChanges();
 
