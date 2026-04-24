@@ -1102,6 +1102,10 @@ UE::Slate::FDeprecateVector2DResult FSlateApplication::GetLastCursorPos() const
 void FSlateApplication::SetCursorPos(const FVector2D& MouseCoordinate)
 {
 	GetCursorUser()->SetCursorPosition(UE::Slate::CastToVector2f(MouseCoordinate));
+	if (PlatformApplication->Cursor.IsValid())
+	{
+		LastPlatformCursorPosition = UE::Slate::CastToVector2f(PlatformApplication->Cursor->GetPosition());
+	}
 }
 
 void FSlateApplication::OverridePlatformTextField(TUniquePtr<IPlatformTextField> PlatformTextField)
