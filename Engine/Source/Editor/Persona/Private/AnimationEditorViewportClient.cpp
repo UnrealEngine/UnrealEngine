@@ -2106,8 +2106,7 @@ void FAnimationViewportClient::DrawBones(
 		InSelectedBones,
 		BoneColors,
 		HitProxies,
-		DrawConfig,
-		BonesToDraw
+		DrawConfig
 	);
 }
 
