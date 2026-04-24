@@ -194,6 +194,7 @@ void InitIndirectArgsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 /** Filter pass ouputs. */
 RWTexture3D<float4> RWTranslucencyLightingVolumeAmbient;
 RWTexture3D<float4> RWTranslucencyLightingVolumeDirectional;
+RWTexture3D<float4> RWTranslucencySpecularDirection;
 
 /** Filter pass inputs. */
 Texture3D TranslucencyLightingVolumeAmbient;
@@ -210,6 +211,8 @@ SamplerState HistoryDirectionalSampler;
 
 Texture3D<uint> HistoryMark;
 
+Texture3D HistorySpecularDirection;
+
 // MegaLights injection
 Texture3D<float4> MegaLightsAmbient;
 Texture3D<float4> MegaLightsDirectional;
@@ -225,6 +228,12 @@ float3 HistoryTextureBilinearUVMax;
 
 float HistoryWeight;
 
+uint OutputSpecularDirection;
+float SpecularDirectionHistoryWeight;
+
+uint HasSpecularDirectionHistory;
+uint HasMarkHistory;
+
 /** Filters the volume lighting to reduce aliasing. */
 [numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, THREADGROUP_SIZE_Z)]
 void FilterTranslucentVolumeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
@@ -237,21 +246,48 @@ void FilterTranslucentVolumeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	}
 
 	#if USE_MARK_TEXTURE
+	if (TranslucencyLightingVolumeMarkTexture[VolumeCoord] == 0)
 	{
 		// Skip empty voxels
-		if (TranslucencyLightingVolumeMarkTexture[VolumeCoord] == 0)
+		RWTranslucencyLightingVolumeAmbient[VolumeCoord] = 0.0f;
+		RWTranslucencyLightingVolumeDirectional[VolumeCoord] = 0.0f;
+		if (OutputSpecularDirection)
 		{
-			RWTranslucencyLightingVolumeAmbient[VolumeCoord] = 0.0f;
-			RWTranslucencyLightingVolumeDirectional[VolumeCoord] = 0.0f;
-			return;
+			RWTranslucencySpecularDirection[VolumeCoord] = 0.5f;
 		}
+		return;
 	}
 	#endif
 
+	float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromVolumeCoord(VolumeCoord);
 	const float3 VolumeUV = (VolumeCoord + 0.5f) * TexelSize;
+
 	float4 TextureValue0 = 0.0f;
 	float4 TextureValue1 = 0.0f;
 	float InvWeight = 1.0f;
+
+	// Temporal filter state - declared outside USE_TEMPORAL_FILTER scope so specular direction filtering can access them
+	int3 HistoryCoord = (TranslatedWorldPosition - PrevTranslucencyLightingVolumeMin.xyz) / PrevTranslucencyLightingVolumeInvSize.w;
+	float HistoryAlpha = 1.0f;
+
+	if (any(HistoryCoord < 0) || any(HistoryCoord >= VolumeSize))
+	{
+		HistoryAlpha = 0;
+	}
+
+	#if USE_MARK_TEXTURE
+	if (HasMarkHistory && HistoryMark[HistoryCoord] == 0)
+	{
+		// don't use history if it was not computed
+		HistoryAlpha = 0;
+	}
+	#endif
+
+	if (VolumeCascadeIndex == 1)
+	{
+		// fade out at border to prevent issues with usage of clamped sampler during shading passes
+		HistoryAlpha *= GetBorderLerpFactorFromVolumeUVs(VolumeUV, VolumeCascadeIndex);
+	}
 
 	#if !USE_SPATIAL_FILTER
 	{
@@ -269,37 +305,11 @@ void FilterTranslucentVolumeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	#if USE_TEMPORAL_FILTER
 	{
-		float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromVolumeCoord(VolumeCoord);
-		int3 HistoryCoord = (TranslatedWorldPosition - PrevTranslucencyLightingVolumeMin.xyz) / PrevTranslucencyLightingVolumeInvSize.w;
-
 		float4 HistoryTextureValue0 = HistoryAmbient[HistoryCoord];
 		float4 HistoryTextureValue1 = HistoryDirectional[HistoryCoord];
 
-		float HistoryAlpha = HistoryWeight;
-
-		if (any(HistoryCoord < 0) || any(HistoryCoord >= VolumeSize))
-		{
-			HistoryAlpha = 0;
-		}
-
-		#if USE_MARK_TEXTURE
-		{
-			// don't use history if it was not computed
-			if (HistoryMark[HistoryCoord] == 0)
-			{
-				HistoryAlpha = 0;
-			}
-		}
-		#endif
-
-		if (VolumeCascadeIndex == 1)
-		{
-			// fade out at border to prevent issues with usage of clamped sampler during shading passes
-			HistoryAlpha *= GetBorderLerpFactorFromVolumeUVs(VolumeUV, VolumeCascadeIndex);
-		}
-
-		TextureValue0 = lerp(TextureValue0, HistoryTextureValue0, HistoryAlpha);
-		TextureValue1 = lerp(TextureValue1, HistoryTextureValue1, HistoryAlpha);
+		TextureValue0 = lerp(TextureValue0, HistoryTextureValue0, HistoryWeight * HistoryAlpha);
+		TextureValue1 = lerp(TextureValue1, HistoryTextureValue1, HistoryWeight * HistoryAlpha);
 	}
 	#elif USE_SPATIAL_FILTER
 	{
@@ -331,6 +341,26 @@ void FilterTranslucentVolumeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	
 	RWTranslucencyLightingVolumeAmbient[VolumeCoord] = TextureValue0 * InvWeight;
 	RWTranslucencyLightingVolumeDirectional[VolumeCoord] = TextureValue1 * InvWeight;
+
+	if (OutputSpecularDirection)
+	{
+		// Compute specular direction from filtered SH band 1 coefficients
+		float3 FilteredSH1 = TextureValue1.rgb * InvWeight;
+		float FilteredSH1Length = length(FilteredSH1);
+		float3 SpecularDir = FilteredSH1Length > 0 ? FilteredSH1 / FilteredSH1Length : 0;
+		SpecularDir = float3(-SpecularDir.z, -SpecularDir.x, SpecularDir.y);
+
+		if (HasSpecularDirectionHistory)
+		{
+			// Temporal filter the specular direction independently
+			float3 HistoryDir = HistorySpecularDirection[HistoryCoord].rgb * 2.0f - 1.0f;
+			float3 BlendedDir = lerp(SpecularDir, HistoryDir, SpecularDirectionHistoryWeight * HistoryAlpha); // TODO: Use slerp instead?
+			float BlendedDirLength = length(BlendedDir);
+			SpecularDir = BlendedDirLength > 0 ? BlendedDir / BlendedDirLength : 0;
+		}
+
+		RWTranslucencySpecularDirection[VolumeCoord] = float4(SpecularDir * 0.5f + 0.5f, 0);
+	}
 }
 
 #endif // FilterTranslucentVolumeCS
@@ -417,6 +447,11 @@ StructuredBuffer<uint> FrustumCullVoxelAllocator0;
 StructuredBuffer<uint> FrustumCullVoxelAllocator1;
 
 uint NumVoxels;
+
+Texture3D<float3> SpecularDirectionTexture0;
+Texture3D<float3> SpecularDirectionTexture1;
+uint DrawSpecularDirection;
+float ProbeRadiusScale;
 
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, THREADGROUP_SIZE)]
 void DebugTranslucencyLightingVolumeCS(
@@ -517,6 +552,26 @@ void DebugTranslucencyLightingVolumeCS(
 		const float3 VoxelExtent = View.TranslucencyLightingVolumeInvSize[1].w / 2;
 
 		AddAABBTWS(Context, TranslatedWorldPosition - VoxelExtent, TranslatedWorldPosition + VoxelExtent, float4(1, 1, 0, 1));
+	}
+
+	// draw specular direction
+	if (DrawSpecularDirection)
+	{
+		if (VolumeCascadeIndex == -1 || VolumeCascadeIndex == 0)
+		{
+			const float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromVolumeCoord(DispatchThreadId, 0);
+			const float3 SpecularDirection = SpecularDirectionTexture0[DispatchThreadId] * 2.0f - 1.0f;
+
+			AddLineTWS(Context, TranslatedWorldPosition, TranslatedWorldPosition + SpecularDirection * ProbeRadiusScale * 2, float4(1, 0, 0, 1));
+		}
+
+		if (VolumeCascadeIndex == -1 || VolumeCascadeIndex == 1)
+		{
+			const float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromVolumeCoord(DispatchThreadId, 1);
+			const float3 SpecularDirection = SpecularDirectionTexture1[DispatchThreadId] * 2.0f - 1.0f;
+
+			AddLineTWS(Context, TranslatedWorldPosition, TranslatedWorldPosition + SpecularDirection * ProbeRadiusScale * 2, float4(1, 0, 0, 1));
+		}
 	}
 }
 #endif // DebugTranslucencyLightingVolumeCS
