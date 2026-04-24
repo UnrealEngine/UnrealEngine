@@ -126,5 +126,5 @@ Now both sides normalize to the same atomic constraint with an identical argumen
 compiler can prove that every constraint in `CThing<const T>` appears in `CThing<T>`, so
 subsumption works, and overload resolution works as expected without ambiguity.
 
-See [this online example](https://godbolt.org/z/njErevrob), or Concepts/SoftClassPtr.h as a
+See [this online example](https://godbolt.org/z/njErevrob), or Concepts/TSoftClassPtr.h as a
 canonical example of this pattern in UE.
