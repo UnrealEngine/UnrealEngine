@@ -21,7 +21,11 @@ namespace CommonBlackboard
 {
 	const FName LastFloorResult = TEXT("LastFloor");
 	const FName LastWaterResult = TEXT("LastWater");
+
 	const FName LastFoundDynamicMovementBase = TEXT("LastFoundDynamicMovementBase");
+	const FName LastFinalizedMovementBase = TEXT("LastFinalizedMovementBase");
+	const FName LastMovementBaseDelta = TEXT("LastMovementBaseDelta");
+
 	const FName TimeSinceSupported = TEXT("TimeSinceSupported");
 
 	const FName LastModeChangeRecord = TEXT("LastModeChangeRecord");

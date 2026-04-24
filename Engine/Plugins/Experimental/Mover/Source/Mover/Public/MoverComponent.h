@@ -22,6 +22,7 @@
 struct FMoverTimeStep;
 struct FInstantMovementEffect;
 struct FMoverSimulationEventData;
+struct FMovementBaseTransformDelta;
 class UMovementModeStateMachine;
 class UMovementMixer;
 class URollbackBlackboard;
@@ -78,6 +79,10 @@ DECLARE_DYNAMIC_DELEGATE_ThreeParams(FMover_ProcessGeneratedMovement, const FMov
 // via a dedicated dynamic delegate (like OnMovementModeChanged).
 DECLARE_MULTICAST_DELEGATE_OneParam(FMover_OnPostSimEventReceived, const FMoverSimulationEventData&);
 
+// Fired when we've updated our kinematic based movement for the frame. (See @bSupportsKinematicBasedMovement)
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMover_OnBasedMovementUpdated, const FMovementBaseTransformDelta&, TransformDeltaInfo);
+
+
 /**
  * 
  */
@@ -125,6 +130,11 @@ public:
 	// Broadcast when a teleport has failed
 	UPROPERTY(BlueprintAssignable, Category = Mover)
 	FMover_OnTeleportFailed OnTeleportFailed;
+
+	// Broadcast after any based movement for the frame has updated. This is always on the game 
+	// thread, after the base has moved or when the current base is lost. (see @bSupportsKinematicBasedMovement)
+	UPROPERTY(BlueprintAssignable, Category = Mover)
+	FMover_OnBasedMovementUpdated OnBasedMovementUpdated;
 
 	// Broadcast when a gameplay tag becomes active, whether driven by the simulation internally or applied externally via AddGameplayTag. Fired on the game thread.
 	UPROPERTY(BlueprintAssignable, Category = Mover)

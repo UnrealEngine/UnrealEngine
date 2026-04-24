@@ -32,7 +32,11 @@ namespace CommonBlackboard
 {
 	extern MOVER_API const FName LastFloorResult;
 	extern MOVER_API const FName LastWaterResult;
+
 	extern MOVER_API const FName LastFoundDynamicMovementBase;
+	extern MOVER_API const FName LastFinalizedMovementBase;
+	extern MOVER_API const FName LastMovementBaseDelta;
+
 	extern MOVER_API const FName TimeSinceSupported;
 
 	extern MOVER_API const FName LastModeChangeRecord;
