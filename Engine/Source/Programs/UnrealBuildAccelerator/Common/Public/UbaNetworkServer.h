@@ -9,6 +9,7 @@
 #include "UbaNetworkBackend.h"
 #include "UbaLogger.h"
 #include "UbaThread.h"
+#include "UbaUnorderedMap.h"
 #include "UbaWorkManager.h"
 
 namespace uba
