@@ -628,7 +628,8 @@ namespace UE::AnimDatabase
 			const Learning::FIndexSet BoneRotationIndices,
 			const Learning::FIndexSet BoneScaleIndices,
 			const float RootWeight = 10.0f,
-			const float BoneBaseWeightMultiplier = 1.0f);
+			const float BoneBaseWeightMultiplier = 1.0f,
+			const float AttributeWeight = 10.0f);
 
 		/** Makes the provided pose data loop seamlessly */
 		UE_API void MakeLooped(
@@ -1037,6 +1038,10 @@ public:
 	/** Get if the given attribute type in the pose state */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API EAnimDatabaseAttributeType PoseStateAttributeType(const FAnimDatabasePoseState& PoseState, const int32 AttributeIndex);
+
+	/** Gets a string representation of the given attribute in the pose state */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FString PoseStateAttributeString(const FAnimDatabasePoseState& PoseState, const int32 AttributeIndex);
 
 	/** Get the given attribute as a bool */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")

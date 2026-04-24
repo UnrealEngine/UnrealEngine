@@ -192,6 +192,7 @@ namespace UE::AnimGen::Editor
 		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenAutoEncoderTrainingSettings, ExcludedBones), UAnimGenAutoEncoderTrainingSettings::StaticClass());
 		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenAutoEncoderTrainingSettings, bExcludeVirtualBones), UAnimGenAutoEncoderTrainingSettings::StaticClass());
 		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenAutoEncoderTrainingSettings, RootWeightMultiplier), UAnimGenAutoEncoderTrainingSettings::StaticClass());
+		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenAutoEncoderTrainingSettings, AttributeWeightMultiplier), UAnimGenAutoEncoderTrainingSettings::StaticClass());
 		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenAutoEncoderTrainingSettings, BaseWeightMultiplier), UAnimGenAutoEncoderTrainingSettings::StaticClass());
 		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenAutoEncoderTrainingSettings, FrameAttributes), UAnimGenAutoEncoderTrainingSettings::StaticClass());
 
@@ -1063,7 +1064,8 @@ namespace UE::AnimGen::Editor
 						AutoEncoder->AutoEncodedBoneRotationIndices,
 						AutoEncoder->AutoEncodedBoneScaleIndices,
 						AutoEncoder->TrainingSettings->RootWeightMultiplier,
-						AutoEncoder->TrainingSettings->BaseWeightMultiplier);
+						AutoEncoder->TrainingSettings->BaseWeightMultiplier,
+						AutoEncoder->TrainingSettings->AttributeWeightMultiplier);
 				}
 
 				// Controls

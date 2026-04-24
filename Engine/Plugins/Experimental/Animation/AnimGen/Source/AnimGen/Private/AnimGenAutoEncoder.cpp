@@ -26,11 +26,13 @@ void UAnimGenAutoEncoderDebugDraw::InitializeDrawDebug_Implementation(const UAni
 
 void UAnimGenAutoEncoderDebugDraw::DrawDebug_Implementation(
 	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
 	const FAnimDatabasePoseState& InOriginalPoseState,
 	const FAnimDatabasePoseState& InReconstructedPoseState,
 	const UAnimDatabase* InDatabase,
 	const FAnimDatabaseFrameRanges& InFrameRanges,
 	const UAnimGenAutoEncoder* InAutoEncoder,
+	const int32 CharacterIdx,
 	const int32 SequenceIdx,
 	const float SequenceTime,
 	const int32 RangeStart,
@@ -476,11 +478,13 @@ void UAnimGenAutoEncoder::ClampPoseVectors(TLearningArrayView<2, float> InOutPos
 
 void UAnimGenAutoEncoderDebugDraw_ContactTimings::DrawDebug_Implementation(
 	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
 	const FAnimDatabasePoseState& InOriginalPoseState,
 	const FAnimDatabasePoseState& InReconstructedPoseState,
 	const UAnimDatabase* InDatabase,
 	const FAnimDatabaseFrameRanges& InFrameRanges,
 	const UAnimGenAutoEncoder* InAutoEncoder,
+	const int32 CharacterIdx,
 	const int32 SequenceIdx,
 	const float SequenceTime,
 	const int32 RangeStart,
@@ -531,6 +535,65 @@ void UAnimGenAutoEncoderDebugDraw_ContactTimings::DrawDebug_Implementation(
 			UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(ReconstructedColor),
 			true,
 			ContactCircleRadius * UAnimDatabasePoseStateLibrary::PoseStateFloatAttribute(InReconstructedPoseState, RightToeContactAttributeIndex));
+	}
+}
+
+void UAnimGenAutoEncoderDebugDraw_Attributes::DrawDebug_Implementation(
+	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
+	const FAnimDatabasePoseState& InOriginalPoseState,
+	const FAnimDatabasePoseState& InReconstructedPoseState,
+	const UAnimDatabase* InDatabase,
+	const FAnimDatabaseFrameRanges& InFrameRanges,
+	const UAnimGenAutoEncoder* InAutoEncoder,
+	const int32 CharacterIdx,
+	const int32 SequenceIdx,
+	const float SequenceTime,
+	const int32 RangeStart,
+	const int32 RangeLength,
+	const FLinearColor& IdentifierColor,
+	const FLinearColor& OriginalColor,
+	const FLinearColor& ReconstructedColor)
+{
+	const int32 AttributeNum = InAutoEncoder->GetAttributeNum();
+
+	const float Offset = VerticalSpacing + CharacterIdx * 2 * AttributeNum * VerticalSpacing;
+
+	FDrawDebugCanvasTextSettings Settings;
+	Settings.bShadow = true;
+
+	for (int32 AttributeIdx = 0; AttributeIdx < AttributeNum; AttributeIdx++)
+	{
+		UDrawDebugLibrary::DrawDebugCanvasStringView(
+			CanvasDrawer,
+			FVector2D(VerticalSpacing, Offset + AttributeIdx * 2 * VerticalSpacing),
+			FString::Printf(TEXT("%s (%s)"),
+				*InAutoEncoder->GetAttributeName(AttributeIdx).ToString(),
+				UAnimDatabaseFrameAttributeLibrary::AttributeTypeNameInternal(InAutoEncoder->GetAttributeType(AttributeIdx))),
+			IdentifierColor,
+			Settings);
+	}
+
+	for (int32 AttributeIdx = 0; AttributeIdx < AttributeNum; AttributeIdx++)
+	{
+		UDrawDebugLibrary::DrawDebugCanvasStringView(
+			CanvasDrawer,
+			FVector2D(VerticalSpacing + PropertyHorizontalOffset, Offset + AttributeIdx * 2 * VerticalSpacing),
+			UAnimDatabasePoseStateLibrary::PoseStateIsAttributeActive(InOriginalPoseState, AttributeIdx) ?
+			*UAnimDatabasePoseStateLibrary::PoseStateAttributeString(InOriginalPoseState, AttributeIdx) : TEXT("Inactive"),
+			OriginalColor,
+			Settings);
+	}
+
+	for (int32 AttributeIdx = 0; AttributeIdx < AttributeNum; AttributeIdx++)
+	{
+		UDrawDebugLibrary::DrawDebugCanvasStringView(
+			CanvasDrawer,
+			FVector2D(VerticalSpacing + PropertyHorizontalOffset, Offset + AttributeIdx * 2 * VerticalSpacing + VerticalSpacing),
+			UAnimDatabasePoseStateLibrary::PoseStateIsAttributeActive(InReconstructedPoseState, AttributeIdx) ?
+			*UAnimDatabasePoseStateLibrary::PoseStateAttributeString(InReconstructedPoseState, AttributeIdx) : TEXT("Inactive"),
+			ReconstructedColor,
+			Settings);
 	}
 }
 

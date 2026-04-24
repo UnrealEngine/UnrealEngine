@@ -1046,11 +1046,13 @@ namespace UE::AnimGen::Editor
 
 					TrainingBehavior->DrawDebugControl(
 						FDebugDrawer::MakeDebugDrawer(PDI),
+						FDebugDrawer::MakeDebugDrawer(static_cast<AnimDatabase::Editor::FViewportClient*>(Viewport->GetClient())->GetOrMakeDebugDrawBuffer()),
 						ToolKit->Controller->TrainingSettings->ControlObject,
 						ToolKit->Controller->TrainingSettings->ControlSets[CharacterControlSetIndices[CharacterIdx]].Data->Controls[FlatIndex],
 						PoseState,
 						ToolKit->Controller->TrainingSettings->Database.Get(),
 						ToolKit->Controller->TrainingSettings->AutoEncoder.Get(),
+						CharacterIdx,
 						CharacterSequenceIndices[CharacterIdx],
 						CharacterRangeTimes[CharacterIdx],
 						CharacterRangeStarts[CharacterIdx],

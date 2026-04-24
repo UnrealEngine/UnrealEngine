@@ -50,11 +50,13 @@ public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "AnimGen", meta = (ForceAsFunction))
 	UE_API void DrawDebug(
 		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
 		const FAnimDatabasePoseState& InOriginalPoseState,
 		const FAnimDatabasePoseState& InReconstructedPoseState,
 		const UAnimDatabase* InDatabase,
 		const FAnimDatabaseFrameRanges& InFrameRanges,
 		const UAnimGenAutoEncoder* InAutoEncoder,
+		const int32 CharacterIdx,
 		const int32 SequenceIdx,
 		const float SequenceTime,
 		const int32 RangeStart,
@@ -379,6 +381,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Data", meta = (ClampMin = "0.0", UIMin = "0.0"))
 	float BaseWeightMultiplier = 1.0f;
 
+	/** Increase this if the attributes are not being accurately reproduced */
+	UPROPERTY(EditAnywhere, Category = "Data", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float AttributeWeightMultiplier = 1.0f;
+
 public:
 
 	/** List of Frame Attributes to train the network to reproduce */
@@ -401,8 +407,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Network", meta = (ClampMin = "1", UIMin = "1"))
 	int32 HiddenUnitNum = 512;
 
-	/** The number of layers used by the auto-encoder */
-	UPROPERTY(EditAnywhere, Category = "Network", meta = (ClampMin = "2", UIMin = "2"))
+	/** The number of layers used by the encoder and decoder networks */
+	UPROPERTY(EditAnywhere, Category = "Network", meta = (ClampMin = "1", UIMin = "1"))
 	int32 LayerNum = 2;
 
 	/**
@@ -786,11 +792,57 @@ public:
 
 	virtual void DrawDebug_Implementation(
 		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
 		const FAnimDatabasePoseState& InOriginalPoseState,
 		const FAnimDatabasePoseState& InReconstructedPoseState,
 		const UAnimDatabase* InDatabase,
 		const FAnimDatabaseFrameRanges& InFrameRanges,
 		const UAnimGenAutoEncoder* InAutoEncoder,
+		const int32 CharacterIdx,
+		const int32 SequenceIdx,
+		const float SequenceTime,
+		const int32 RangeStart,
+		const int32 RangeLength,
+		const FLinearColor& IdentifierColor,
+		const FLinearColor& OriginalColor,
+		const FLinearColor& ReconstructedColor) override;
+
+#endif
+};
+
+/** Debug Draw class for drawing attributes and their reproductions */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Attributes"))
+class UAnimGenAutoEncoderDebugDraw_Attributes : public UAnimGenAutoEncoderDebugDraw
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Spacing for text lines vertically */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float VerticalSpacing = 16.0f;
+
+	/** Pixel offset to display the properties */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float PropertyHorizontalOffset = 250.0f;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	virtual void DrawDebug_Implementation(
+		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
+		const FAnimDatabasePoseState& InOriginalPoseState,
+		const FAnimDatabasePoseState& InReconstructedPoseState,
+		const UAnimDatabase* InDatabase,
+		const FAnimDatabaseFrameRanges& InFrameRanges,
+		const UAnimGenAutoEncoder* InAutoEncoder,
+		const int32 CharacterIdx,
 		const int32 SequenceIdx,
 		const float SequenceTime,
 		const int32 RangeStart,

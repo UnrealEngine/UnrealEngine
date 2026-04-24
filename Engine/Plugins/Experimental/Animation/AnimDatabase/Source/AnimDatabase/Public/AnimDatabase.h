@@ -1873,10 +1873,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "bAddFootSpeedCurves || bAddContactCurves", HideEditConditionToggle))
 	bool bSparseKeys = true;
 
-	/** At what threshold of the contact curve to use to detect Anim Notifies and Sync Markers */
-	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "bAddAnimNotifies || bAddSyncMarkers", HideEditConditionToggle))
-	float EventThreshold = 0.5f;
-
 	/** The amount of time before the contact (in seconds) to place the location of Anim Notifies and Sync Markers */
 	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "bAddAnimNotifies || bAddSyncMarkers", HideEditConditionToggle, ForceUnits="s"))
 	float EventOffset = 0.0f;
@@ -2393,10 +2389,12 @@ public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "AnimDatabase", meta = (ForceAsFunction))
 	UE_API void DrawDebug(
 		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
 		const FAnimDatabasePoseState& InPoseState,
 		const UAnimDatabase* InDatabase,
 		const FAnimDatabaseFrameRanges& InFrameRanges,
 		const FTransform& RangeViewportTransform,
+		const int32 CharacterIdx,
 		const int32 SequenceIdx,
 		const float SequenceTime,
 		const int32 RangeStart, 
@@ -2454,10 +2452,12 @@ public:
 
 	virtual void DrawDebug_Implementation(
 		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
 		const FAnimDatabasePoseState& InPoseState,
 		const UAnimDatabase* InDatabase,
 		const FAnimDatabaseFrameRanges& InFrameRanges,
 		const FTransform& RangeViewportTransform,
+		const int32 CharacterIdx,
 		const int32 SequenceIdx,
 		const float SequenceTime,
 		const int32 RangeStart,
@@ -2492,10 +2492,12 @@ public:
 
 	virtual void DrawDebug_Implementation(
 		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
 		const FAnimDatabasePoseState& InPoseState,
 		const UAnimDatabase* InDatabase,
 		const FAnimDatabaseFrameRanges& InFrameRanges,
 		const FTransform& RangeViewportTransform,
+		const int32 CharacterIdx,
 		const int32 SequenceIdx,
 		const float SequenceTime,
 		const int32 RangeStart,
@@ -2535,10 +2537,12 @@ public:
 
 	virtual void DrawDebug_Implementation(
 		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
 		const FAnimDatabasePoseState& InPoseState,
 		const UAnimDatabase* InDatabase,
 		const FAnimDatabaseFrameRanges& InFrameRanges,
 		const FTransform& RangeViewportTransform,
+		const int32 CharacterIdx,
 		const int32 SequenceIdx,
 		const float SequenceTime,
 		const int32 RangeStart,
@@ -2590,10 +2594,12 @@ public:
 
 	virtual void DrawDebug_Implementation(
 		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
 		const FAnimDatabasePoseState& InPoseState,
 		const UAnimDatabase* InDatabase,
 		const FAnimDatabaseFrameRanges& InFrameRanges,
 		const FTransform& RangeViewportTransform,
+		const int32 CharacterIdx,
 		const int32 SequenceIdx,
 		const float SequenceTime,
 		const int32 RangeStart,
@@ -2637,10 +2643,12 @@ public:
 
 	virtual void DrawDebug_Implementation(
 		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
 		const FAnimDatabasePoseState& InPoseState,
 		const UAnimDatabase* InDatabase,
 		const FAnimDatabaseFrameRanges& InFrameRanges,
 		const FTransform& RangeViewportTransform,
+		const int32 CharacterIdx,
 		const int32 SequenceIdx,
 		const float SequenceTime,
 		const int32 RangeStart,
@@ -2701,10 +2709,12 @@ public:
 
 	virtual void DrawDebug_Implementation(
 		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
 		const FAnimDatabasePoseState& InPoseState,
 		const UAnimDatabase* InDatabase,
 		const FAnimDatabaseFrameRanges& InFrameRanges,
 		const FTransform& RangeViewportTransform,
+		const int32 CharacterIdx,
 		const int32 SequenceIdx,
 		const float SequenceTime,
 		const int32 RangeStart,
@@ -2750,10 +2760,12 @@ public:
 
 	virtual void DrawDebug_Implementation(
 		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
 		const FAnimDatabasePoseState& InPoseState,
 		const UAnimDatabase* InDatabase,
 		const FAnimDatabaseFrameRanges& InFrameRanges,
 		const FTransform& RangeViewportTransform,
+		const int32 CharacterIdx,
 		const int32 SequenceIdx,
 		const float SequenceTime,
 		const int32 RangeStart,
@@ -2797,10 +2809,12 @@ public:
 
 	virtual void DrawDebug_Implementation(
 		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
 		const FAnimDatabasePoseState& InPoseState,
 		const UAnimDatabase* InDatabase,
 		const FAnimDatabaseFrameRanges& InFrameRanges,
 		const FTransform& RangeViewportTransform,
+		const int32 CharacterIdx,
 		const int32 SequenceIdx,
 		const float SequenceTime,
 		const int32 RangeStart,
