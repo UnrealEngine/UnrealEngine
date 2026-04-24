@@ -551,6 +551,36 @@ void UVerseClass::SetupObjectInitializer(FObjectInitializer& ObjectInitializer) 
 			}
 		}
 #endif
+		// Exclude any additional properties that were bound by Verse field semantics. This allows us to bypass instancing
+		// when constructing class default object exports on load in a cooked build, where the class is not recompiled on load.
+		//
+		// For the same reasons as noted above, this is required for <override> to work with @field semantics in a cooked class.
+		//
+		// Note that this will not currently support "partial" exclusion of e.g. a subset of values in a container property.
+		// In practice, this would only be an issue if we default-initialized the field as part of the native C++ class ctor.
+		// However, the current implementation replaces any native ctor default-initialized value (see PrePopulateVerseFields).
+		for (FProperty* RefProp = RefLink; RefProp; RefProp = RefProp->NextRef)
+		{
+			const UVerseClass* OwnerAsVerseClass = RefProp->GetOwner<UVerseClass>();
+			if (!OwnerAsVerseClass)
+			{
+				continue;
+			}
+
+			// Note: Field mappings are always scoped to the owning class for <override>
+			const TFieldPath<FProperty>* VerseFieldPtr = OwnerAsVerseClass->VerseFields.Find(RefProp);
+			if (!VerseFieldPtr)
+			{
+				continue;
+			}
+
+			const FProperty* VerseField = VerseFieldPtr->Get();
+			if (VerseField
+				&& !ObjectInitializer.IsPropertyInSubobjectExclusionList(VerseField))
+			{
+				ObjectInitializer.AddPropertyToSubobjectExclusionList(VerseField);
+			}
+		}
 	}
 }
 
@@ -1341,9 +1371,9 @@ void UVerseClass::PrePopulateVerseFields(UObject* CDO)
 		FProperty* FieldProperty = nullptr;
 		if (UVerseClass* VerseClass = Property->GetOwner<UVerseClass>())
 		{
-			if (FProperty** Value = VerseClass->VerseFields.Find(Property))
+			if (TFieldPath<FProperty>* Value = VerseClass->VerseFields.Find(Property))
 			{
-				FieldProperty = *Value;
+				FieldProperty = Value->Get();
 			}
 		}
 		if (!FieldProperty)
