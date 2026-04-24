@@ -54,9 +54,7 @@ void FSmartNameMapping::Serialize(FArchive& Ar)
 
 FArchive& operator<<(FArchive& Ar, FSmartNameMapping& Elem)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Elem.Serialize(Ar);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	return Ar;
 }
