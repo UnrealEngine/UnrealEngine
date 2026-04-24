@@ -73,6 +73,8 @@ public:
 	//~ Begin FToolableTimelineBaseTool
 	virtual bool IsDragging() const override;
 	virtual bool HasHoverHit() const override;
+	virtual bool CanPersistThroughChannelRecache() const override;
+	virtual void OnChannelModelsRecached() override;
 	//~ End FToolableTimelineBaseTool
 
 	//~ Begin ISequencerInputHandler

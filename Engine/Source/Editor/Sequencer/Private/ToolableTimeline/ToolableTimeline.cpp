@@ -202,7 +202,13 @@ void FToolableTimeline::RecacheChannelModels()
 {
 	KeySelection.ClearSelectedAndHoveredKeys();
 
-	if (TimeSliderController->GetActiveTool().IsValid())
+	const TSharedPtr<FToolableTimelineBaseTool> ActiveTool = TimeSliderController->GetActiveTool();
+	const bool bKeepActiveTool = ActiveTool.IsValid()
+		&& !ActiveTool->IsCloseRequested()
+		&& ActiveTool->CanPersistThroughChannelRecache()
+		&& !ActiveTool->IsDragging();
+
+	if (ActiveTool.IsValid() && !bKeepActiveTool)
 	{
 		TimeSliderController->DeactivateTool();
 	}
@@ -214,6 +220,11 @@ void FToolableTimeline::RecacheChannelModels()
 	TimeSliderController->ReinitializeKeyRenderer(WeakChannelModels);
 
 	ChannelModelsChangedEvent.Broadcast(WeakChannelModels);
+
+	if (bKeepActiveTool && ActiveTool == TimeSliderController->GetActiveTool())
+	{
+		ActiveTool->OnChannelModelsRecached();
+	}
 }
 
 TArray<FRegisteredChannelFilter>& FToolableTimeline::GetChannelFilters()

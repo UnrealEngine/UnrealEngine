@@ -42,6 +42,12 @@ public:
 
 	virtual bool HasHoverHit() const { return false; }
 
+	/** @return True if this tool should remain active while channel models are rebuilt */
+	virtual bool CanPersistThroughChannelRecache() const { return false; }
+
+	/** Called after channel models are rebuilt while this tool remains active */
+	virtual void OnChannelModelsRecached() {}
+
 	static bool IsValidToolRange(const TRange<FFrameNumber>& InRange);
 	bool HasValidToolRange() const;
 
