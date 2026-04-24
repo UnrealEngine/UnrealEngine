@@ -31,6 +31,18 @@ public class GRDK : ModuleRules
 
 			bHasGRDK = true;
 		}
+		else if (!IsTargetArchitectureValid(Target))
+		{
+			// give a more detailed reason why the GDK is unavailable
+			if (GetGDKEdition() >= 260400 && IsLegacyFolderStructure())
+			{
+				Logger.LogInformation("NOTE: The new cross-platform GDK folder layout is required to use the GDK with ARM64. The legacy layout doesn't include ARM64 support.");
+			}
+			else
+			{
+				Logger.LogInformation("NOTE: April 2026 GDK or higher is required to use the GDK runtime with ARM64. Current GDK is {0}", GetGDKEdition());
+			}
+		}
 
 		PublicDefinitions.Add($"WITH_GRDK={(bHasGRDK ? "1" : "0")}");
 		PublicDefinitions.Add($"WITH_LEGACY_GDK_FOLDER_STRUCTURE={(bHasGRDK && IsLegacyFolderStructure() ? "1" : "0")}" );
@@ -38,9 +50,9 @@ public class GRDK : ModuleRules
 
 	public static bool IsTargetArchitectureValid(ReadOnlyTargetRules Target)
 	{
-		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Architecture == UnrealArch.Arm64)
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
-			return false;
+			return GDKExports.IsArchitectureSupported(Target.Architecture);
 		}
 
 		return true;
