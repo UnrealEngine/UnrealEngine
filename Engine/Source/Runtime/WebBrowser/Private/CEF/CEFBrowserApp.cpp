@@ -93,17 +93,13 @@ void FCEFBrowserApp::OnBeforeCommandLineProcessing(const CefString& ProcessType,
 	//CommandLine->AppendSwitchWithValue("net-log-capture-mode", "IncludeCookiesAndCredentials");
 }
 
-#if CEF_VERSION_MAJOR < 128
-void FCEFBrowserApp::OnScheduleMessagePumpWork(int64 delay_ms)
-#else
 void FCEFBrowserApp::OnScheduleMessagePumpWork(int64_t delay_ms)
-#endif
 {
 	FScopeLock Lock(&MessagePumpCountdownCS);
 
 	// As per CEF documentation, if delay_ms is <= 0, then the call to CefDoMessageLoopWork should happen reasonably soon.  If delay_ms is > 0, then the call
 	//  to CefDoMessageLoopWork should be scheduled to happen after the specified delay and any currently pending scheduled call should be canceled.
-	if(delay_ms < 0)
+	if (delay_ms < 0)
 	{
 		delay_ms = 0;
 	}
@@ -163,12 +159,10 @@ bool FCEFBrowserApp::TickMessagePump(float DeltaTime, bool bForce)
 	return false;
 }
 
-#if CEF_VERSION_MAJOR >= 128
 bool FCEFBrowserApp::OnAlreadyRunningAppRelaunch(CefRefPtr<CefCommandLine> CommandLine, const CefString& CurrentDirectory)
 {
 	// nothing to do, except report the relaunch as handled to prevent the default handler from opening a new browser window
 	return true;
 }
-#endif
 
 #endif

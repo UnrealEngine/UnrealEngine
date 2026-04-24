@@ -30,25 +30,10 @@ public:
 public:
 
 	// CefResourceRequestHandler Interface
-	virtual CefResourceRequestHandler::ReturnValue OnBeforeResourceLoad(
-		CefRefPtr<CefBrowser> Browser,
-		CefRefPtr<CefFrame> Frame,
-		CefRefPtr<CefRequest> Request,
-#if CEF_VERSION_MAJOR < 128
-		CefRefPtr<CefRequestCallback> Callback) override;
-#else
-		CefRefPtr<CefCallback> Callback) override;
-#endif
+	virtual CefResourceRequestHandler::ReturnValue OnBeforeResourceLoad(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request, CefRefPtr<CefCallback> Callback) override;
 
 	// CefRequestContextHandler Interface
-	virtual CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(
-		CefRefPtr<CefBrowser> browser,
-		CefRefPtr<CefFrame> frame,
-		CefRefPtr<CefRequest> request,
-		bool is_navigation,
-		bool is_download,
-		const CefString& request_initiator,
-		bool& disable_default_handling) override;
+	virtual CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, bool is_navigation, bool is_download, const CefString& request_initiator, bool& disable_default_handling) override;
 
 
 public:
