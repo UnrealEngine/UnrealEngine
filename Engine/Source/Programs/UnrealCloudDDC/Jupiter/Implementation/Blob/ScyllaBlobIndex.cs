@@ -372,8 +372,9 @@ public class ScyllaBlobIndex : IBlobIndex
 		bool noReferencesFound = true;
 
 		IEnumerable<ScyllaBlobIncomingReference>? references = null;
-		const int MaxRetryAttempts = 3;
+		const int MaxRetryAttempts = 5;
 		Exception? timeoutException = null;
+		int delaySeconds = 2;
 		for (int i = 0; i < MaxRetryAttempts; i++)
 		{
 			try
@@ -385,8 +386,9 @@ public class ScyllaBlobIndex : IBlobIndex
 			}
 			catch (ReadTimeoutException e)
 			{
-				// wait 2 seconds and try again as the Db is under heavy load right now
-				await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+				// wait delay seconds and try again as the Db is under heavy load right now
+				await Task.Delay(TimeSpan.FromSeconds(delaySeconds), cancellationToken);
+				delaySeconds *= 2; // increase back of time to ease load
 				timeoutException = e;
 			}
 			catch (QueryExecutionException e)
