@@ -61,6 +61,7 @@ private:
 	static UE_API const FString InputsNodeName;
 	static UE_API const FString FeaturesNodeName;
 	static UE_API const FString MultiplyNodeName;
+	static UE_API const FString MathNodeName;
 	static UE_API const FString WsNodeName;
 	static UE_API const FString SdkNodeName;
 	static UE_API const FString OutputNodeName;

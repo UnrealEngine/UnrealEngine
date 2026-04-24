@@ -44,6 +44,10 @@ bool FRigMapperFeature::IsValid(const TArray<FString>& InputNames, bool bWarn) c
 
 		for (const FString& Input : FeatureInputs)
 		{
+			if (GetFeatureType() == ERigMapperFeatureType::MathOp && Input.IsEmpty())
+			{
+				continue; // MathOp is allowed to have empty inputs
+			}
 			if (!InputNames.Contains(Input))
 			{
 				UE_LOGF(LogRigMapper, Warning, "Undefined input or feature %ls referenced in feature %ls", *Input, *Name)
@@ -241,6 +245,141 @@ bool FRigMapperSdkFeature::IsValid(const TArray<FString>& InputNames, bool bWarn
 	return bValid;
 }
 
+static const TMap<FString, ERigMapperMathOperation> MathOpStringToEnum = {
+	{ TEXT("min"),      ERigMapperMathOperation::Min },
+	{ TEXT("max"),      ERigMapperMathOperation::Max },
+	{ TEXT("abs"),      ERigMapperMathOperation::Abs },
+	{ TEXT("negate"),   ERigMapperMathOperation::Negate },
+	{ TEXT("floor"),    ERigMapperMathOperation::Floor },
+	{ TEXT("ceil"),     ERigMapperMathOperation::Ceil },
+	{ TEXT("round"),    ERigMapperMathOperation::Round },
+	{ TEXT("divide"),   ERigMapperMathOperation::Divide },
+	{ TEXT("multiply"), ERigMapperMathOperation::Multiply },
+	{ TEXT("sum"),      ERigMapperMathOperation::Sum },
+	{ TEXT("clamp"),    ERigMapperMathOperation::Clamp },
+	{ TEXT("lerp"),     ERigMapperMathOperation::Lerp },
+	{ TEXT("average"),  ERigMapperMathOperation::Average },
+};
+
+static const TMap<ERigMapperMathOperation, FString> MathOpEnumToString = {
+	{ ERigMapperMathOperation::Min,      TEXT("min") },
+	{ ERigMapperMathOperation::Max,      TEXT("max") },
+	{ ERigMapperMathOperation::Abs,      TEXT("abs") },
+	{ ERigMapperMathOperation::Negate,   TEXT("negate") },
+	{ ERigMapperMathOperation::Floor,    TEXT("floor") },
+	{ ERigMapperMathOperation::Ceil,     TEXT("ceil") },
+	{ ERigMapperMathOperation::Round,    TEXT("round") },
+	{ ERigMapperMathOperation::Divide,   TEXT("divide") },
+	{ ERigMapperMathOperation::Multiply, TEXT("multiply") },
+	{ ERigMapperMathOperation::Sum,      TEXT("sum") },
+	{ ERigMapperMathOperation::Clamp,    TEXT("clamp") },
+	{ ERigMapperMathOperation::Lerp,     TEXT("lerp") },
+	{ ERigMapperMathOperation::Average,  TEXT("average") },
+};
+
+bool FRigMapperMathFeature::LoadFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject)
+{
+	const FString OperationStr = JsonObject->GetStringField(TEXT("operation"));
+	if (const ERigMapperMathOperation* FoundOp = MathOpStringToEnum.Find(OperationStr))
+	{
+		Operation = *FoundOp;
+	}
+	else
+	{
+		UE_LOGF(LogRigMapper, Warning, "Unknown math operation '%ls' for feature %ls", *OperationStr, *Name);
+		return false;
+	}
+
+	TArray<TSharedPtr<FJsonValue>> JsonInputs;
+	if (!GetJsonArray(JsonObject, JsonInputs, TEXT("input_features")))
+	{
+		return false;
+	}
+
+	TArray<TSharedPtr<FJsonValue>> JsonConstants;
+	if (!GetJsonArray(JsonObject, JsonConstants, TEXT("constants"), TEXT("params")))
+	{
+		return false;
+	}
+	if (JsonConstants.Num() != JsonInputs.Num())
+	{
+		UE_LOGF(LogRigMapper, Warning, "Number of inputs does not match number of constant values for math feature %ls", *Name)
+			return false;
+	}
+	for (int32 InputIndex = 0; InputIndex < JsonInputs.Num(); InputIndex++)
+	{
+		FRigMapperMathInput& Input = Inputs.AddDefaulted_GetRef();
+		Input.NodeName = JsonInputs[InputIndex]->AsString();
+		Input.ConstantValue = JsonConstants[InputIndex]->AsNumber();
+	}
+	return true;
+}
+
+
+bool FRigMapperMathFeature::IsValid(const TArray<FString>& InputNames, bool bWarn) const
+{
+	bool bValid = FRigMapperFeature::IsValid(InputNames, bWarn);
+
+	const int32 MinInputs = GetMinInputCount(Operation);
+	if (Inputs.Num() < MinInputs)
+	{
+		UE_LOG(LogRigMapper, Warning, TEXT("MathOp %s requires at least %d inputs"), *Name, MinInputs);
+		bValid = false;
+	}
+	return bValid;
+}
+
+void FRigMapperMathFeature::GetInputs(TArray<FString>& OutInputs) const
+{
+	// Get only named nodes as inputs
+	OutInputs.Reset();
+	for (const FRigMapperMathInput& Input : Inputs)
+	{
+		OutInputs.Add(Input.NodeName);
+	}
+}
+
+bool FRigMapperMathFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const
+{
+	const FString BakedInputName = FString::Printf(TEXT("%s:%d"), *Name, DefinitionIndex);
+
+	const TSharedPtr<FRigMapperMathFeature> BakedMathFeature = MakeShared<FRigMapperMathFeature>(BakedInputName);
+	OutBakedInput.Key = BakedMathFeature;
+	OutBakedInput.Value.Empty();
+	bool bMissingIsNotNullOutput = false;
+
+	for (const FRigMapperMathInput& FeatureInput : Inputs)
+	{
+		if (FeatureInput.NodeName.IsEmpty())
+		{
+			// Constant-only input — preserve in baked output with its value
+			BakedMathFeature->Inputs.Add(FRigMapperMathInput(TEXT(""), FeatureInput.ConstantValue));
+			continue;
+		}
+
+		FBakedInput SubFeatureBakedInput;
+		if (!LinkedDefinitions->GetBakedInputRec(FeatureInput.NodeName, DefinitionIndex, SubFeatureBakedInput, bMissingIsNotNullOutput))
+		{
+			continue;
+		}
+
+		if (SubFeatureBakedInput.Key->GetFeatureType() == ERigMapperFeatureType::MathOp)
+		{
+			const FRigMapperMathFeature* SubFeatureMathBakedInput = static_cast<FRigMapperMathFeature*>(SubFeatureBakedInput.Key.Get());
+			BakedMathFeature->Inputs.Append(SubFeatureMathBakedInput->Inputs);
+		}
+		else
+		{
+			FRigMapperMathInput& NewInput = BakedMathFeature->Inputs.AddDefaulted_GetRef();
+			NewInput.NodeName = SubFeatureBakedInput.Key->Name;
+			OutBakedInput.Value.Add(SubFeatureBakedInput.Key);
+		}
+		OutBakedInput.Value.Append(SubFeatureBakedInput.Value);
+	}
+
+	return OutBakedInput.Key.IsValid() && !bMissingIsNotNullOutput; // if we have a missing definition which is not defined as a NullOutput, flag a failure
+}
+
 bool FRigMapperFeatureDefinitions::AddFromJsonObject(const FString& FeatureName, const TSharedPtr<FJsonObject>& JsonObject)
 {
 	if (!JsonObject->HasTypedField<EJson::String>(TEXT("type")))
@@ -267,6 +406,11 @@ bool FRigMapperFeatureDefinitions::AddFromJsonObject(const FString& FeatureName,
 		Multiply.Add(FRigMapperMultiplyFeature(FeatureName));
 		bValidFeature = Multiply.Last().LoadFromJsonObject(JsonObject);
 	}
+	else if (FeatureType == "math_op")
+	{
+		MathOps.Add(FRigMapperMathFeature(FeatureName));
+		bValidFeature = MathOps.Last().LoadFromJsonObject(JsonObject);
+	}
 	else
 	{
 		UE_LOGF(LogRigMapper, Warning, "Invalid type for feature %ls (%ls)", *FeatureName, *FeatureType)
@@ -291,6 +435,11 @@ bool FRigMapperFeatureDefinitions::GetFeatureNames(TArray<FString>& OutFeatureNa
 		OutFeatureNames.Add(Feature.Name);
 	}
 	for (const FRigMapperWsFeature& Feature : WeightedSums)
+	{
+		bFoundDuplicate |= OutFeatureNames.Contains(Feature.Name);
+		OutFeatureNames.Add(Feature.Name);
+	}
+	for (const FRigMapperMathFeature& Feature : MathOps)
 	{
 		bFoundDuplicate |= OutFeatureNames.Contains(Feature.Name);
 		OutFeatureNames.Add(Feature.Name);
@@ -341,6 +490,10 @@ bool FRigMapperFeatureDefinitions::IsValid(const TArray<FString>& InputNames, bo
 	{
 		bValid &= Feature.IsValid(FeatureAndInputNames, bWarn);
 	}
+	for (const FRigMapperMathFeature& Feature : MathOps)
+	{
+		bValid &= Feature.IsValid(FeatureAndInputNames, bWarn);
+	}
 	
 	return bValid;
 }
@@ -350,6 +503,7 @@ void FRigMapperFeatureDefinitions::Empty()
 	Multiply.Empty();
 	WeightedSums.Empty();
 	SDKs.Empty();
+	MathOps.Empty();
 }
 
 FRigMapperFeature* FRigMapperFeatureDefinitions::Find(const FString& FeatureName, ERigMapperFeatureType& OutFeatureType)
@@ -369,6 +523,12 @@ FRigMapperFeature* FRigMapperFeatureDefinitions::Find(const FString& FeatureName
 	if (FRigMapperSdkFeature* Feature = SDKs.FindByPredicate([FeatureName](const FRigMapperSdkFeature& Other) { return Other.Name == FeatureName; }))
 	{
 		OutFeatureType = ERigMapperFeatureType::SDK;
+		return Feature;
+	}
+
+	if (FRigMapperMathFeature* Feature = MathOps.FindByPredicate([FeatureName](const FRigMapperMathFeature& Other) { return Other.Name == FeatureName; }))
+	{
+		OutFeatureType = ERigMapperFeatureType::MathOp;
 		return Feature;
 	}
 
@@ -650,6 +810,29 @@ bool URigMapperDefinition::ExportAsJsonString(FString& OutJsonString) const
 		}
 		JsonWriter->WriteValue(TEXT("in_val"), Keys);
 		JsonWriter->WriteValue(TEXT("out_val"), Values);	
+		JsonWriter->WriteObjectEnd();
+		JsonWriter->WriteObjectEnd();
+	}
+	for (const FRigMapperMathFeature& Feature : Features.MathOps)
+	{
+		JsonWriter->WriteObjectStart(Feature.Name);
+		JsonWriter->WriteValue(TEXT("type"), TEXT("math_op"));
+		JsonWriter->WriteValue(TEXT("operation"), MathOpEnumToString[Feature.Operation]);
+		int32 InputCount = Feature.Inputs.Num();
+		TArray<FString> InputNames;
+		InputNames.Reserve(InputCount);
+		TArray<double> InputConstants;
+		InputConstants.Reserve(InputCount);
+		for (const FRigMapperMathInput& Input : Feature.Inputs)
+		{
+			InputNames.Add(Input.NodeName);
+			InputConstants.Add(Input.ConstantValue);
+		}
+		JsonWriter->WriteValue(TEXT("input_features"), InputNames);
+		JsonWriter->WriteArrayStart(TEXT("input_params"));
+		JsonWriter->WriteArrayEnd();
+		JsonWriter->WriteObjectStart(TEXT("params"));
+		JsonWriter->WriteValue(TEXT("constants"), InputConstants);
 		JsonWriter->WriteObjectEnd();
 		JsonWriter->WriteObjectEnd();
 	}
@@ -993,32 +1176,6 @@ bool FRigMapperMultiplyFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDef
 	return OutBakedInput.Key.IsValid() && !bMissingIsNotNullOutput; // if we have a missing definition which is not defined as a NullOutput, flag a failure
 }
 
-void FRigMapperMultiplyFeature::AddNewInputLink(const FString& InNewInput)
-{
-	Inputs.Add(InNewInput);
-}
-
-void FRigMapperMultiplyFeature::RemoveInput(const FString& InInput)
-{
-	Inputs.RemoveAll([InInput](const FString& Other) { return Other == InInput; });
-}
-
-void FRigMapperMultiplyFeature::ClearInputs()
-{
-	Inputs.Empty();
-}
-
-void FRigMapperMultiplyFeature::RenameInput(const FString& InOldInput, const FString& InNewInput)
-{
-	for (int32 i = 0; i < Inputs.Num(); i++)
-	{
-		if (Inputs[i] == InOldInput)
-		{
-			Inputs[i] = InNewInput;
-		}
-	}
-}
-
 bool FRigMapperWsFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const
 {
 	const FString BakedInputName = FString::Printf(TEXT("%s:%d"), *Name, DefinitionIndex);
@@ -1063,45 +1220,6 @@ bool FRigMapperWsFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDefinitio
 	return OutBakedInput.Key.IsValid() && !bMissingIsNotNullOutput; // if we have a missing definition which is not defined as a NullOutput, flag a failure
 }
 
-void FRigMapperWsFeature::AddNewInputLink(const FString& InNewInput)
-{
-	if (!Inputs.Contains(InNewInput))
-	{
-		Inputs.Add(InNewInput, 0.0f);
-	}
-}
-
-void FRigMapperWsFeature::RemoveInput(const FString& InInput)
-{
-	Inputs.Remove(InInput);
-}
-
-void FRigMapperWsFeature::ClearInputs()
-{
-	Inputs.Empty();
-}
-
-void FRigMapperWsFeature::RenameInput(const FString& InOldInput, const FString& InNewInput)
-{
-	if (InOldInput.IsEmpty())
-	{
-		return;
-	}
-	if (double* Weight = Inputs.Find(InOldInput))
-	{
-		double TempValue = MoveTemp(*Weight);
-		Inputs.Remove(InOldInput);
-		if (!Inputs.Contains(InNewInput))
-		{
-			Inputs.Add(InNewInput, TempValue);
-		}
-		else
-		{
-			Inputs[InNewInput] += TempValue;
-		}
-	}
-}
-
 bool FRigMapperSdkFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const
 {
 	const FString BakedInputName = FString::Printf(TEXT("%s:%d"), *Name, DefinitionIndex);
@@ -1132,32 +1250,6 @@ bool FRigMapperSdkFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDefiniti
 	OutBakedInput.Value.Append(SubFeatureBakedInput.Value);
 
 	return OutBakedInput.Key.IsValid() && !bMissingIsNotNullOutput; // if we have a missing definition which is not defined as a NullOutput, flag a failure
-}
-
-void FRigMapperSdkFeature::AddNewInputLink(const FString& InNewInput)
-{
-	Input = InNewInput;
-}
-
-void FRigMapperSdkFeature::RemoveInput(const FString& InInput)
-{
-	if (Input == InInput)
-	{
-		Input = TEXT("");
-	}
-}
-
-void FRigMapperSdkFeature::ClearInputs()
-{
-	Input = TEXT("");
-}
-
-void FRigMapperSdkFeature::RenameInput(const FString& InOldInput, const FString& InNewInput)
-{
-	if (Input == InOldInput)
-	{
-		Input = InNewInput;
-	}
 }
 
 bool FRigMapperSdkFeature::BakeKeys(const FRigMapperSdkFeature& InSdk, const FRigMapperSdkFeature& OutSdk, TArray<FRigMapperSdkKey>& BakedKeys)
@@ -1414,30 +1506,4 @@ bool URigMapperLinkedDefinitions::AreLinkedDefinitionsValid() const
 	}
 	
 	return bOk;
-}
-
-void FRigMapperOutputFeature::AddNewInputLink(const FString& InNewInput)
-{
-	Input = InNewInput;
-}
-
-void FRigMapperOutputFeature::RemoveInput(const FString& InInput)
-{
-	if (Input == InInput)
-	{
-		Input = TEXT("");
-	}
-}
-
-void FRigMapperOutputFeature::ClearInputs()
-{
-	Input = TEXT("");
-}
-
-void FRigMapperOutputFeature::RenameInput(const FString& InOldInput, const FString& InNewInput)
-{
-	if (Input == InOldInput)
-	{
-		Input = InNewInput;
-	}
 }

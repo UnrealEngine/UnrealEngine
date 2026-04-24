@@ -7,6 +7,7 @@
 const TMap<ERigMapperFeatureType, FString> FeatureTypePrefixMap = {
 	{ ERigMapperFeatureType::WeightedSum, TEXT("ws:") },
 	{ ERigMapperFeatureType::Multiply, TEXT("mul:") },
+	{ ERigMapperFeatureType::MathOp, TEXT("math:") },
 	{ ERigMapperFeatureType::SDK, TEXT("sdk:") },
 	{ ERigMapperFeatureType::Input, TEXT("in:") },
 	{ ERigMapperFeatureType::Output, TEXT("out:") },
@@ -30,6 +31,7 @@ FString FRigMapperUtils::GenerateUniqueFeatureName(const TArray<FString>& InExis
 						return InDesiredName;
 					}
 					if ((InFeatureType != ERigMapperFeatureType::Multiply && InDesiredName.RemoveFromStart(FeatureTypePrefixMap[ERigMapperFeatureType::Multiply])) ||
+						(InFeatureType != ERigMapperFeatureType::MathOp && InDesiredName.RemoveFromStart(FeatureTypePrefixMap[ERigMapperFeatureType::MathOp])) ||
 						(InFeatureType != ERigMapperFeatureType::WeightedSum && InDesiredName.RemoveFromStart(FeatureTypePrefixMap[ERigMapperFeatureType::WeightedSum])) ||
 						(InFeatureType != ERigMapperFeatureType::SDK && InDesiredName.RemoveFromStart(FeatureTypePrefixMap[ERigMapperFeatureType::SDK])))
 					{
