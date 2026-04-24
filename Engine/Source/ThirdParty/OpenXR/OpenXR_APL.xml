@@ -3,7 +3,7 @@
 <root xmlns:android="http://schemas.android.com/apk/res/android">
 	<!-- init section is always evaluated once per architecture -->
 	<init>		
-		<setBoolIsEqual result="bCookFlavor_OpenXR" arg1="$S(CookFlavor)" arg2="_OpenXR"/>
+		
 		<setBoolFromProperty result="bPackageForMetaQuest" ini="Engine" section="/Script/AndroidRuntimeSettings.AndroidRuntimeSettings" property="bPackageForMetaQuest" default="false"/>
 		<setBoolFromProperty result="bPackageForOpenXRImmersive" ini="Engine" section="/Script/AndroidRuntimeSettings.AndroidRuntimeSettings" property="bPackageForOpenXRImmersive" default="false"/>
 		<setBoolFromProperty result="bStartInVR" ini="Game" section="/Script/EngineSettings.GeneralProjectSettings" property="bStartInVR" default="false"/>
