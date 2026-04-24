@@ -177,7 +177,7 @@ private:
 	 */
 	TSet<TWeakObjectPtr<UObject>> ModifiedObjectCache;
 
-	/** Sidebar for left panel (category tree) and right panel (details view) */
-	TSharedPtr<SSidebarContainer> SidebarContainer;
+	/** Sidebar (category tree) and sidebar panel (details view) */
 	TSharedPtr<SSidebar> Sidebar;
+	TSharedPtr<SWidget> SidebarPanel;
 };

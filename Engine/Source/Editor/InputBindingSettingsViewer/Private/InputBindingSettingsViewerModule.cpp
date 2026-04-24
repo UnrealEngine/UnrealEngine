@@ -36,7 +36,7 @@ void FInputBindingSettingsViewerModule::StartupModule()
 	}
 
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(SettingsTabName, FOnSpawnTab::CreateRaw(this, &FInputBindingSettingsViewerModule::HandleSpawnSettingsTab))
-		.SetDisplayName(LOCTEXT("InputBindingSettingsTabTitle", "Input Settings"))
+		.SetDisplayName(LOCTEXT("InputBindingSettingsTabTitle", "Keyboard Shortcuts"))
 		.SetMenuType(ETabSpawnerMenuType::Hidden)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "SystemWideCommands.OpenKeyboardShortcuts"));
 }
