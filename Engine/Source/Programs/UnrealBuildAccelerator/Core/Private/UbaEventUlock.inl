@@ -124,6 +124,23 @@ namespace uba
 			WakeOne(&m_autoCount);
 		}
 
+		void Reset()
+		{
+			if (!m_initialized.load(std::memory_order_acquire))
+				return;
+
+			if (m_resetType.value == EventResetType_Manual)
+			{
+				u32 expected = EventUlockState_Signaled;
+				m_state.compare_exchange_strong(expected, EventUlockState_Reset,
+					std::memory_order_acq_rel, std::memory_order_relaxed);
+			}
+			else
+			{
+				m_autoCount.store(0, std::memory_order_release);
+			}
+		}
+
 		bool IsSet(u32 timeoutMs = ~0u)
 		{
 			if (!m_initialized.load(std::memory_order_acquire))
