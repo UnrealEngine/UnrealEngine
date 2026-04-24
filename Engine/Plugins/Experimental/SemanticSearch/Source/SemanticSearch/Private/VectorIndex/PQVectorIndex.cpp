@@ -174,12 +174,14 @@ TArray<FSearchResult> FPQVectorIndex::Search(TConstArrayView<float> QueryVector,
 {
 	check(QueryVector.Num() == Dimension);
 
-
-
 	// IndexPQ::search does not support IDSelector (throws on non-SearchParametersPQ params).
 	// Work around by searching all vectors and post-filtering.
 	const bool bHasFilter = IDFilter.Num() > 0;
-	const int32 FetchK = bHasFilter ? static_cast<int32>(IndexWithIDs->ntotal) : K;
+	int32 FetchK = bHasFilter ? static_cast<int32>(IndexWithIDs->ntotal) : K;
+
+	// Clamp FetchK to the actual index size to avoid FAISS exceptions
+	FetchK = FMath::Min(FetchK, static_cast<int32>(IndexWithIDs->ntotal));
+
 	if (FetchK == 0) { return {}; }
 
 	TArray<float> Distances;

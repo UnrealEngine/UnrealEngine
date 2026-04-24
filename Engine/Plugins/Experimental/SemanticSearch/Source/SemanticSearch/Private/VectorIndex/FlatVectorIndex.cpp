@@ -61,12 +61,29 @@ TArray<FSearchResult> FFlatVectorIndex::Search(TConstArrayView<float> QueryVecto
 {
 	check(QueryVector.Num() == Dimension);
 
+	// Clamp K to avoid requesting more results than possible
+	int32 EffectiveK = K;
+	if (IDFilter.Num() > 0)
+	{
+		// When filtering, we can't return more results than the filter size (or number in index)
+		EffectiveK = FMath::Min(FMath::Min(K, IDFilter.Num()),static_cast<int32>(IndexWithIDs->ntotal));
+	}
+	else
+	{
+		// Without a filter, clamp to the total number of indexed vectors
+		EffectiveK = FMath::Min(K, static_cast<int32>(IndexWithIDs->ntotal));
+	}
+
+	// Early out if no results are possible
+	if (EffectiveK <= 0)
+	{
+		return {};
+	}
+
 	TArray<float> Distances;
 	TArray<faiss::idx_t> Labels;
-	Distances.SetNumUninitialized(K);
-	Labels.SetNumUninitialized(K);
-
-
+	Distances.SetNumUninitialized(EffectiveK);
+	Labels.SetNumUninitialized(EffectiveK);
 
 	if (IDFilter.Num() > 0)
 	{
@@ -74,16 +91,16 @@ TArray<FSearchResult> FFlatVectorIndex::Search(TConstArrayView<float> QueryVecto
 		faiss::IDSelectorBatch Selector(IDFilter.Num(), reinterpret_cast<const faiss::idx_t*>(IDFilter.GetData()));
 		faiss::SearchParameters Params;
 		Params.sel = &Selector;
-		IndexWithIDs->search(1, QueryVector.GetData(), K, Distances.GetData(), Labels.GetData(), &Params);
+		IndexWithIDs->search(1, QueryVector.GetData(), EffectiveK, Distances.GetData(), Labels.GetData(), &Params);
 	}
 	else
 	{
-		IndexWithIDs->search(1, QueryVector.GetData(), K, Distances.GetData(), Labels.GetData());
+		IndexWithIDs->search(1, QueryVector.GetData(), EffectiveK, Distances.GetData(), Labels.GetData());
 	}
 
 	TArray<FSearchResult> Results;
-	Results.Reserve(K);
-	for (int32 i = 0; i < K; ++i)
+	Results.Reserve(EffectiveK);
+	for (int32 i = 0; i < EffectiveK; ++i)
 	{
 		if (Labels[i] >= 0)
 		{
