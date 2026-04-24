@@ -4,10 +4,28 @@
 
 #include "UbaMemory.h"
 #include <initializer_list>
+#include <string.h>
+#include <type_traits>
 #include <utility>
 
 namespace uba
 {
+	namespace detail
+	{
+		// Detect whether an allocator exposes `try_grow_in_place(p, oldN, newN)`. Enables
+		// Vector to extend in-place on bump allocators (GrowingAllocator[NoLock]) without
+		// reallocating + copying the old buffer.
+		template<typename A, typename = void>
+		struct has_try_grow_in_place : std::false_type {};
+
+		template<typename A>
+		struct has_try_grow_in_place<A, std::void_t<
+			decltype(std::declval<A&>().try_grow_in_place(
+				std::declval<typename A::value_type*>(),
+				std::declval<u64>(),
+				std::declval<u64>()))>> : std::true_type {};
+	}
+
 	// Minimal std::vector replacement. Contiguous storage; doubles capacity on grow.
 	template<typename T, typename Alloc = Allocator<T>>
 	class Vector
@@ -150,14 +168,35 @@ namespace uba
 		void reserve(size_type n)
 		{
 			if (n <= m_capacity) return;
+
+			// Bump-allocator fast path: extend the existing buffer in place when it sits at
+			// the allocator's tail. Zero copies, no wasted old buffer left behind.
+			if constexpr (detail::has_try_grow_in_place<Alloc>::value)
+			{
+				if (m_data && m_alloc.try_grow_in_place(m_data, m_capacity, n))
+				{
+					m_capacity = n;
+					return;
+				}
+			}
+
 			T* newData = m_alloc.allocate(n);
 			if (m_data)
 			{
-				for (size_type i = 0; i < m_size; ++i)
+				if constexpr (std::is_trivially_copyable_v<T>)
 				{
-					new (&newData[i]) T(std::move(m_data[i]));
-					if constexpr (!std::is_trivially_destructible_v<T>)
-						m_data[i].~T();
+					// Single memcpy matches what std::vector does for trivially-copyable T;
+					// faster than the per-element move loop (which may or may not vectorize).
+					if (m_size) memcpy(newData, m_data, m_size * sizeof(T));
+				}
+				else
+				{
+					for (size_type i = 0; i < m_size; ++i)
+					{
+						new (&newData[i]) T(std::move(m_data[i]));
+						if constexpr (!std::is_trivially_destructible_v<T>)
+							m_data[i].~T();
+					}
 				}
 				m_alloc.deallocate(m_data, m_capacity);
 			}
@@ -175,7 +214,7 @@ namespace uba
 			}
 			else if (n > m_size)
 			{
-				reserve(n);
+				grow_to(n);
 				for (size_type i = m_size; i < n; ++i) new (&m_data[i]) T();
 				m_size = n;
 			}
@@ -191,7 +230,7 @@ namespace uba
 			}
 			else if (n > m_size)
 			{
-				reserve(n);
+				grow_to(n);
 				for (size_type i = m_size; i < n; ++i) new (&m_data[i]) T(v);
 				m_size = n;
 			}
@@ -276,7 +315,7 @@ namespace uba
 			size_type count = 0;
 			for (InputIt it = first; it != last; ++it) ++count;
 			if (count == 0) return m_data + idx;
-			reserve(m_size + count);
+			grow_to(m_size + count);
 			// Shift tail right by `count`.
 			for (size_type i = m_size; i-- > idx; )
 			{
@@ -324,7 +363,17 @@ namespace uba
 		}
 
 	private:
-		void grow_one() { reserve(m_capacity ? m_capacity * 2 : 4); }
+		// Geometric growth helper used by resize/insert/push_back. Matches std::vector's
+		// policy: capacity at least doubles on every grow, so N successive resize(1..N)
+		// calls cost O(N) amortized instead of O(N^2) that a plain reserve(n) would give.
+		void grow_to(size_type n)
+		{
+			if (n <= m_capacity) return;
+			size_type doubled = m_capacity ? m_capacity * 2 : 4;
+			reserve(n > doubled ? n : doubled);
+		}
+
+		void grow_one() { grow_to(m_capacity + 1); }
 
 		T* m_data = nullptr;
 		size_type m_size = 0;
