@@ -44,12 +44,18 @@ FAutoConsoleVariableRef CVarEnableCompileSynchronouslyInPIESession(
 	TEXT("Any new asset will be compile synchronously event is async was requested.")
 );
 
-bool bEnableCompileAllIfChangedOnBeginPIE = false;
+bool bEnableCompileAllIfChangedOnBeginPIE = true;
 FAutoConsoleVariableRef CVarEnableCompileAllIfChangedOnBeginPIE(
 	TEXT("StateTree.Compiler.EnableCompileAllIfChangedOnBeginPIE"),
 	bEnableCompileAllIfChangedOnBeginPIE,
 	TEXT("When PIE starts, compile all state tree asset (if needed).")
-	TEXT(" They should be added automatically. Use this setting for backward compatibility.\n")
+);
+
+bool bEnableCompileAllIfChangedOnBeginPIE_UseCachedList = true;
+FAutoConsoleVariableRef CVarEnableCompileAllIfChangedOnBeginPIE_UseCachedList(
+	TEXT("StateTree.Compiler.EnableCompileAllIfChangedOnBeginPIE_UseCachedList"),
+	bEnableCompileAllIfChangedOnBeginPIE_UseCachedList,
+	TEXT("Use the cached list instead of iterating over all assets.")
 );
 
 int32 NumberOfQueuedCompilationPerBatch = 1;
@@ -757,40 +763,43 @@ void FCompilerManagerImpl::HandlePreBeginPIE(const bool bIsSimulating)
 {
 	check(IsInGameThread());
 
-	TArray<TNotNull<UStateTree*>> DirtyStateTrees;
+	if (Private::bEnableCompileAllIfChangedOnBeginPIE)
 	{
-		UE::TScopeLock _(QueueLock);
-		if (Private::bEnableCompileAllIfChangedOnBeginPIE)
+		TArray<TNotNull<UStateTree*>> DirtyStateTrees;
 		{
-			DirtyStateTrees.Reserve(DirtyStateTrees_AnyThread.Num());
-			for (const TObjectKey<UStateTree>& StateTreeKey : DirtyStateTrees_AnyThread)
+			UE::TScopeLock _(QueueLock);
+			if (Private::bEnableCompileAllIfChangedOnBeginPIE_UseCachedList)
 			{
-				if (UStateTree* StateTree = StateTreeKey.ResolveObjectPtr())
+				DirtyStateTrees.Reserve(DirtyStateTrees_AnyThread.Num());
+				for (const TObjectKey<UStateTree>& StateTreeKey : DirtyStateTrees_AnyThread)
 				{
-					check(!StateTree->HasAnyFlags(RF_ClassDefaultObject));
-					DirtyStateTrees.Add(StateTree);
+					if (UStateTree* StateTree = StateTreeKey.ResolveObjectPtr())
+					{
+						check(!StateTree->HasAnyFlags(RF_ClassDefaultObject));
+						DirtyStateTrees.Add(StateTree);
+					}
+				}
+			}
+			DirtyStateTrees_AnyThread.Reset();
+		}
+
+		if (!Private::bEnableCompileAllIfChangedOnBeginPIE_UseCachedList)
+		{
+			for (TObjectIterator<UStateTree> It; It; ++It)
+			{
+				check(!It->HasAnyFlags(RF_ClassDefaultObject));
+				if (It->IsEditorDataDirty())
+				{
+					DirtyStateTrees.Add(*It);
 				}
 			}
 		}
-		DirtyStateTrees_AnyThread.Reset();
-	}
 
-	if (Private::bEnableCompileAllIfChangedOnBeginPIE)
-	{
-		for (TObjectIterator<UStateTree> It; It; ++It)
+		// Add all dirty StateTrees to the compilation queue. It will respect the compilation order base on the dependencies between StateTree assets.
+		for (TNotNull<UStateTree*> StateTree : DirtyStateTrees)
 		{
-			check(!It->HasAnyFlags(RF_ClassDefaultObject));
-			if (It->IsEditorDataDirty())
-			{
-				DirtyStateTrees.Add(*It);
-			}
+			QueueForCompilation(StateTree);
 		}
-	}
-
-	// Add all dirty StateTrees to the compilation queue. It will respect the compilation order base on the dependencies between StateTree assets.
-	for (TNotNull<UStateTree*> StateTree : DirtyStateTrees)
-	{
-		QueueForCompilation(StateTree);
 	}
 
 	bCanQueueCompilation = !Private::bEnableForceCompileSynchronouslyInPIESession;
@@ -804,20 +813,34 @@ void FCompilerManagerImpl::HandleEndPIE(const bool bIsSimulating)
 
 void FCompilerManagerImpl::HandleObjectsReinstanced(const FReplacementObjectMap& ObjectMap)
 {
-	// When a Blueprint used by a StateTree is recompiled, the object is reinstanced. All instances including the one in the compiled StateTree asset.
-	// There are three scenarios to handle:
+	// When a Blueprint used by a StateTree is recompiled, the object is reinstanced. All instances of Blueprint, including those in the compiled StateTree asset.
+	// This callback only tells us that some changed and not what changed.
+	// There are different scenarios to handle:
 	//
 	// 1. Blueprint Graph changed: If the StateTree is not running, then there is nothing to do.
-	//    If there is a running StateTree instance that use the Blueprint, the runtime behavior is undefined depending on
+	//    If there is a running StateTree instance that uses the Blueprint, the runtime behavior is undefined depending on
 	//    what was modified but usually fine. This will be fixed the next time the StateTree starts.
 	//
-	// 2. Memory layout changed:The bindings may have sources or targets that are no longer valid, or their memory locations have changed.
-	//    We must link to get the latest memory locations.
+	// 2. Property list changed: The StateTree asset may have a binding to a property that doesn't exist anymore.
+	//    Link the asset. The bindings won't be able to link, and it will fail.
+	// 
+	// 3. Property list changed: The StateTree asset may have a binding to a property that got renamed.
+	//    Link the asset. The binding system will attempt to find the new property by its ID; otherwise, it will fail.
 	//
-	// 3. Special flags changed: Some Blueprint flags are checked during Link(), and some are checked on node PostLoad()
+	// 4. Memory layout changed: The property memory locations have changed.
+	//    Link the asset to get the latest memory locations.
+	// 
+	// @TODO
+	// 5. Property usage changed: A property used to be an Output and is now an Input (or any possible combination).
+	//    There is currently no way to detect that. The StateTree will have undefined behavior:
+	//    The binding might not behave as expected. It will be fixed the next time the asset is loaded/compiled.
+	//    Link the asset to get the latest memory locations.
+	// 
+	// @TODO
+	// 6. Special flags changed: Some Blueprint flags are checked during Link(), and some are checked on node PostLoad()
 	//    or Compile() overrides. If a special flag changed on a StateTree node or a Tick event was added to a
 	//    StateTreeBlueprintTask, there is currently no way to detect that. The StateTree will have undefined behavior:
-	//    it may not tick or may tick incorrectly. This will be fixed the next time the asset is loaded.
+	//    it may not tick or may tick incorrectly. This will be fixed the next time the asset is loaded/compiled.
 
 	if (ObjectMap.IsEmpty())
 	{
