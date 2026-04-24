@@ -283,6 +283,23 @@ static FAutoConsoleVariableRef CVarVulkanEvictionLimitPercentageReenableLimit(
 	ECVF_RenderThreadSafe
 );
 
+#if (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT)
+static int32 GVulkanEvictionAllowBuffers = 0;
+static FAutoConsoleVariableRef CVarVulkanEvictionAllowBuffers(
+	TEXT("r.Vulkan.EvictionAllowBuffers"),
+	GVulkanEvictionAllowBuffers,
+	TEXT("Allow for buffers to be evicted.  Used to debug memory peaks. (default: 0)"),
+	ECVF_RenderThreadSafe
+);
+
+static int32 GVulkanEvictionAllowRenderTargets = 0;
+static FAutoConsoleVariableRef CVarVulkanEvictionAllowRenderTargets(
+	TEXT("r.Vulkan.EvictionAllowRenderTargets"),
+	GVulkanEvictionAllowRenderTargets,
+	TEXT("Allow for render targets to be evicted.  Used to debug memory peaks. (default: 0)"),
+	ECVF_RenderThreadSafe
+);
+#endif
 
 RENDERCORE_API	void DumpRenderTargetPoolMemory(FOutputDevice& OutputDevice);
 
@@ -699,6 +716,12 @@ namespace VulkanRHI
 		switch(MetaType)
 		{
 			case EVulkanAllocationMetaImageOther: return true;
+
+#if (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT)
+			case EVulkanAllocationMetaMultiBuffer: return (GVulkanEvictionAllowBuffers != 0);
+			case EVulkanAllocationMetaImageRenderTarget: return (GVulkanEvictionAllowRenderTargets != 0);
+#endif
+
 			default: return false;
 		}
 	}
@@ -2795,6 +2818,16 @@ namespace VulkanRHI
 			Size = PoolSizes[PoolSize];
 		}
 
+		const bool bHasUnifiedMemory = DeviceMemoryManager->HasUnifiedMemory();
+
+#if (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT)
+		const bool bCanEvict = MetaTypeCanEvict(MetaType);
+		if (!bHasUnifiedMemory && bCanEvict && (MemoryPropertyFlags == VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) && UpdateEvictThreshold(false))
+		{
+			MemoryPropertyFlags = DeviceMemoryManager->GetEvictedMemoryProperties();
+		}
+#endif
+
 		FScopeLock ScopeLock(&UsedFreeBufferAllocationsLock);
 
 		for (int32 Index = 0; Index < UsedBufferAllocations[PoolSize].Num(); ++Index)
@@ -2840,7 +2873,6 @@ namespace VulkanRHI
 		uint32 MemoryTypeIndex;	
 		VERIFYVULKANRESULT(Device.GetDeviceMemoryManager().GetMemoryTypeFromProperties(MemReqs.memoryTypeBits, MemoryPropertyFlags, &MemoryTypeIndex));
 
-		bool bHasUnifiedMemory = DeviceMemoryManager->HasUnifiedMemory();
 		FDeviceMemoryAllocation* DeviceMemoryAllocation = DeviceMemoryManager->Alloc(true, MemReqs.size, MemoryTypeIndex, nullptr, Priority, false, File, Line);
 		if(!DeviceMemoryAllocation)
 		{
