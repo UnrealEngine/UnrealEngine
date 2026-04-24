@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "DNACommon.h"
 #include "CoreMinimal.h"
 #include "InterchangeTranslatorBase.h"
 #include "Mesh/InterchangeMeshPayload.h"
@@ -116,7 +117,7 @@ private:
 	UE_API FString GetJointHierarchyName(TSharedPtr<IDNAReader> InDNAReader, int32 JointIndex) const;
 
 	/** Add the hard-coded joints that are missing in the DNA file but is expected by the import */
-	UE_API FString AddDNAMissingJoints(UInterchangeBaseNodeContainer& NodeContainer, const FString& InLastNodeId, FTransform& OutCombinedTransform) const;
+	UE_API FString AddDNAMissingJoints(UInterchangeBaseNodeContainer& NodeContainer, const FString& InLastNodeId, FTransform& OutCombinedTransform, const FDNAConfig& DNAConfig) const;
 
 	/** A helper function to do sanity checks and further call Fetch payload data on PayloadContexts */
 	UE_API bool FetchMeshPayloadData(const FString& PayloadKey, const FTransform& MeshGlobalTransform, UE::Interchange::FMeshPayloadData& OutMeshPayloadData) const;
