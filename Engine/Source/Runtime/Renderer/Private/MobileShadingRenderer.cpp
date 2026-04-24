@@ -1873,6 +1873,11 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 					}
 				}
 			}
+
+			if (ViewFamilyTexture)
+			{
+				GVRSImageManager.DrawDebugPreview(GraphBuilder, ViewFamily, ViewFamilyTexture);
+			}
 		}
 	}
 
