@@ -426,6 +426,8 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 
 	constexpr  bool bDisableFilter = false;
 
+	const UCustomizableObjectEditorSettings* EditorSettings = GetMutableDefault<UCustomizableObjectEditorSettings>();
+	
 	// return true if Filter is passed.
 	const auto Filter = [bDisableFilter](UCustomizableObjectNode* TemplateNode, FGraphContextMenuBuilder& ContextMenuBuilder) -> bool
 	{
@@ -534,15 +536,25 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCONodeRemoveMesh>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeTransformWithBone>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeTransformInMesh>(),
-			// ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshModify>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshBreak>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMake>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshMake>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMerge>(),
-			// ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMorph>(),
 		};
 
 		AddNewNodeCategoryActionsFiltered(MeshTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Mesh), GeneralGrouping, Filter);
+		
+		if (EditorSettings->bEnableDeveloperOptions)
+		{
+			UCustomizableObjectNode* DeveloperModeMeshTemplateNodes[]
+			{
+				ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshModify>(),
+				ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMorph>(),
+			};
+			
+			AddNewNodeCategoryActionsFiltered(DeveloperModeMeshTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Mesh), GeneralGrouping, Filter);
+		}
+		
 	}
 	
 	{
