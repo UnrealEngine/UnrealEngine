@@ -1230,7 +1230,6 @@ static int32 UploadCommandEntry(const FContext& Context)
 	{
 		FString Reason = Status.ToString();
 		Context.Abort(*Reason);
-		return -1;
 	}
 
 	// Delete the input file(s)
@@ -1243,7 +1242,6 @@ static int32 UploadCommandEntry(const FContext& Context)
 			{
 				FString Reason = FString::Printf(TEXT("Failed to delete '%s'"), *Path);
 				Context.Abort(*Reason);
-				return -1;
 			}
 		}
 	}
