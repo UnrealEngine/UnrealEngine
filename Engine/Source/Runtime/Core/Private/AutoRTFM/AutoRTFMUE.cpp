@@ -179,11 +179,15 @@ static FAutoConsoleVariable CVarAutoRTFMRetryTransactions(
 #if AUTORTFM_SANITIZER
 static FAutoConsoleVariable CVarAutoRTFMSanitizerMode(
 	TEXT("AutoRTFMSanitizerMode"),
-	static_cast<int>(AutoRTFM::Sanitizer::GetMode()),
+	TEXT("default"),
 	TEXT("Detects potential memory corruption due to writes made both by a transaction and open-code"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
 	{
 		FString Value = Variable->GetString().ToLower();
+		if (Value == "default")
+		{
+			return;
+		}
 		if (IsDisable(Value))
 		{
 			AutoRTFM::Sanitizer::SetMode(AutoRTFM::Sanitizer::EMode::Disabled);
