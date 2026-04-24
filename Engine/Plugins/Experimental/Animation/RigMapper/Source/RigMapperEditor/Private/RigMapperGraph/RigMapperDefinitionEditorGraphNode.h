@@ -25,7 +25,7 @@ public:
 		virtual TSharedPtr<SGraphNode> CreateNode(UEdGraphNode* Node) const override;
 	};
 
-	UPROPERTY(EditAnywhere, Category = "Rig Mapper", meta = (DisplayPriority = 1))
+	UPROPERTY(EditAnywhere, Category = "Rig Mapper", meta = (DisplayPriority = 0))
 	FString NodeName;
 
 	// UEdGraphNode implementation
@@ -36,7 +36,7 @@ public:
 	UE_API virtual void AllocateDefaultPins() override;
 	void PinConnectionListChanged(UEdGraphPin* Pin) override;
 	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
-	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& Event) override;
 	UE_API virtual void PostLoad() override;
 	// !UEdGraphNode implementation
 
@@ -50,6 +50,8 @@ public:
 
 	UE_API virtual int32 GetMinInputPinCount() const { return 0; }
 	UE_API virtual int32 GetMaxInputPinCount() const { return MAX_int32; }  // unlimited by default
+	virtual int32 GetInputPinCount() const { return InputPins.Num(); }
+	virtual FString GetNodeNameFromInputPin(int32 PinIndex) const { return TEXT(""); };
 	/** Updates node body */
 	UE_API virtual void UpdateNodeFields();
 	UE_API UEdGraphPin* CreateInputPin();
@@ -145,6 +147,10 @@ public:
 	UE_API virtual void UpdateNodeFields() override;
 
 	UE_API virtual int32 GetMinInputPinCount() const { return 1; }
+
+	virtual int32 GetInputPinCount() const override { return WeightedInputs.Num(); }
+
+	virtual FString GetNodeNameFromInputPin(int32 PinIndex) const override;
 };
 
 UCLASS(MinimalAPI)
@@ -179,6 +185,33 @@ public:
 	UE_API virtual void UpdateNodeFields() override;
 
 	UE_API virtual int32 GetMinInputPinCount() const override { return 2; }
+};
+
+UCLASS(MinimalAPI)
+class URigMapperDefinitionEditorGraphNode_MathOp : public URigMapperDefinitionEditorGraphNode
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, Category = "Rig Mapper", meta = (DisplayPriority = 1))
+	ERigMapperMathOperation Operation = ERigMapperMathOperation::Min;
+
+	UPROPERTY(EditAnywhere, Category = "Rig Mapper", meta = (DisplayPriority = 2))
+	TArray<FRigMapperMathInput> Inputs;
+
+	virtual void LoadFromFeature(const FRigMapperFeature* InFeature) override;
+
+	virtual void ApplyToDefinition(URigMapperDefinition* OutDefinition) const override;
+
+	UE_API virtual void UpdateNodeFields() override;
+
+	UE_API virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.969, 0.466, 0.65); }
+
+	UE_API virtual int32 GetMinInputPinCount() const override;
+
+	virtual int32 GetInputPinCount() const override { return Inputs.Num(); }
+
+	virtual FString GetNodeNameFromInputPin(int32 PinIndex) const override;
 };
 
 UCLASS(MinimalAPI)

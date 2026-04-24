@@ -143,7 +143,9 @@ bool URigMapperDefinitionEditorGraphSchema::SupportsDropPinOnNode(UEdGraphNode* 
 
 	if (const URigMapperDefinitionEditorGraphNode* GraphNode = Cast<URigMapperDefinitionEditorGraphNode>(InTargetNode))
 	{
-		if (GraphNode->GetNodeType() == ERigMapperFeatureType::Multiply || GraphNode->GetNodeType() == ERigMapperFeatureType::WeightedSum)
+		if (GraphNode->GetNodeType() == ERigMapperFeatureType::Multiply 
+			|| GraphNode->GetNodeType() == ERigMapperFeatureType::WeightedSum
+			|| GraphNode->GetNodeType() == ERigMapperFeatureType::MathOp)
 		{
 			OutErrorMessage = LOCTEXT("RigMapperDefinitionEditor_CreateNewConnection_DropPinOnNode", "Create new input pin and connect.");
 			return true;
@@ -221,6 +223,11 @@ void URigMapperDefinitionEditorGraphSchema::GetGraphContextActions(FGraphContext
 	ContextMenuBuilder.AddAction(MakeShared<FSchemaAction_SpawnRigMapperNode>(ERigMapperFeatureType::WeightedSum, Category,
 		LOCTEXT("RigMapperDefinitionEditor_AddWeightedSumNode", "Add WeightedSum Node"),
 		LOCTEXT("RigMapperDefinitionEditor_AddWeightedSumNodeTooltip", "Spawn WeightedSum node (at the end of the connector, if available)"),
+		/*Grouping=*/0));
+
+	ContextMenuBuilder.AddAction(MakeShared<FSchemaAction_SpawnRigMapperNode>(ERigMapperFeatureType::MathOp, Category,
+		LOCTEXT("RigMapperDefinitionEditor_AddMathOpNode", "Add MathOp Node"),
+		LOCTEXT("RigMapperDefinitionEditor_AddMathOpNodeTooltip", "Spawn Math Operation node"),
 		/*Grouping=*/0));
 
 	if (!FromPin)

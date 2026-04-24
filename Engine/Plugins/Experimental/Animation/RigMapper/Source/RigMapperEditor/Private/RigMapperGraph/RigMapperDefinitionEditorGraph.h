@@ -80,6 +80,7 @@ private:
 	TMap<FString, URigMapperDefinitionEditorGraphNode*> InputNodes;
 	TMap<FString, URigMapperDefinitionEditorGraphNode*> SDKNodes;
 	TMap<FString, URigMapperDefinitionEditorGraphNode*> WSNodes;
+	TMap<FString, URigMapperDefinitionEditorGraphNode*> MultiplyNodes;
 	TMap<FString, URigMapperDefinitionEditorGraphNode*> MathNodes;
 	TMap<FString, URigMapperDefinitionEditorGraphNode*> OutputNodes;
 	TMap<FString, URigMapperDefinitionEditorGraphNode*> NullOutputNodes;
