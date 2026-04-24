@@ -677,7 +677,7 @@ int32 SFrameTrack::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeom
 
 		NumDrawSamples = Helper.GetNumDrawSamples();
 
-		TSharedPtr<FFrameTrackSeries> GameFrameSeries = FindSeries(ETraceFrameType::TraceFrameType_Game);
+		TSharedPtr<FFrameTrackSeries> GameFrameSeries = FindSeries(TraceFrameType_Game);
 		if (GameFrameSeries.IsValid())
 		{
 			TSharedPtr<STimingView> TimingView = GetTimingView();
@@ -1401,19 +1401,11 @@ void SFrameTrack::ShowContextMenu(const FPointerEvent& MouseEvent)
 
 	MenuBuilder.BeginSection("Frames", LOCTEXT("ContextMenu_Section_Frames", "Frames"));
 	{
-		struct FLocal
-		{
-			static bool ReturnFalse()
-			{
-				return false;
-			}
-		};
-
 		FUIAction Action_ShowGameFrames
 		(
-			FExecuteAction::CreateSP(this, &SFrameTrack::ContextMenu_ShowGameFrames_Execute),
-			FCanExecuteAction::CreateSP(this, &SFrameTrack::ContextMenu_ShowGameFrames_CanExecute),
-			FIsActionChecked::CreateSP(this, &SFrameTrack::ContextMenu_ShowGameFrames_IsChecked)
+			FExecuteAction::CreateSP(this, &SFrameTrack::ContextMenu_ShowFrameSeries_Execute, TraceFrameType_Game),
+			FCanExecuteAction::CreateSP(this, &SFrameTrack::ContextMenu_ShowFrameSeries_CanExecute, TraceFrameType_Game),
+			FIsActionChecked::CreateSP(this, &SFrameTrack::ContextMenu_ShowFrameSeries_IsChecked, TraceFrameType_Game)
 		);
 		MenuBuilder.AddMenuEntry
 		(
@@ -1428,9 +1420,9 @@ void SFrameTrack::ShowContextMenu(const FPointerEvent& MouseEvent)
 
 		FUIAction Action_ShowRenderingFrames
 		(
-			FExecuteAction::CreateSP(this, &SFrameTrack::ContextMenu_ShowRenderingFrames_Execute),
-			FCanExecuteAction::CreateSP(this, &SFrameTrack::ContextMenu_ShowRenderingFrames_CanExecute),
-			FIsActionChecked::CreateSP(this, &SFrameTrack::ContextMenu_ShowRenderingFrames_IsChecked)
+			FExecuteAction::CreateSP(this, &SFrameTrack::ContextMenu_ShowFrameSeries_Execute, TraceFrameType_Rendering),
+			FCanExecuteAction::CreateSP(this, &SFrameTrack::ContextMenu_ShowFrameSeries_CanExecute, TraceFrameType_Rendering),
+			FIsActionChecked::CreateSP(this, &SFrameTrack::ContextMenu_ShowFrameSeries_IsChecked, TraceFrameType_Rendering)
 		);
 		MenuBuilder.AddMenuEntry
 		(
@@ -1921,9 +1913,9 @@ void SFrameTrack::CreateSelectedFrameMenu(FMenuBuilder& MenuBuilder)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SFrameTrack::ContextMenu_ShowGameFrames_Execute()
+void SFrameTrack::ContextMenu_ShowFrameSeries_Execute(ETraceFrameType FrameType)
 {
-	TSharedPtr<FFrameTrackSeries> Series = FindSeries(ETraceFrameType::TraceFrameType_Game);
+	TSharedPtr<FFrameTrackSeries> Series = FindSeries(FrameType);
 	if (Series.IsValid())
 	{
 		Series->SetVisibility(!Series->IsVisible());
@@ -1932,42 +1924,16 @@ void SFrameTrack::ContextMenu_ShowGameFrames_Execute()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool SFrameTrack::ContextMenu_ShowGameFrames_CanExecute()
+bool SFrameTrack::ContextMenu_ShowFrameSeries_CanExecute(ETraceFrameType FrameType) const
 {
 	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool SFrameTrack::ContextMenu_ShowGameFrames_IsChecked()
+bool SFrameTrack::ContextMenu_ShowFrameSeries_IsChecked(ETraceFrameType FrameType) const
 {
-	TSharedPtr<FFrameTrackSeries> Series = FindSeries(ETraceFrameType::TraceFrameType_Game);
-	return Series.IsValid() ? Series->IsVisible() : false;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void SFrameTrack::ContextMenu_ShowRenderingFrames_Execute()
-{
-	TSharedPtr<FFrameTrackSeries> Series = FindSeries(ETraceFrameType::TraceFrameType_Rendering);
-	if (Series.IsValid())
-	{
-		Series->SetVisibility(!Series->IsVisible());
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-bool SFrameTrack::ContextMenu_ShowRenderingFrames_CanExecute()
-{
-	return true;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-bool SFrameTrack::ContextMenu_ShowRenderingFrames_IsChecked()
-{
-	TSharedPtr<FFrameTrackSeries> Series = FindSeries(ETraceFrameType::TraceFrameType_Rendering);
+	TSharedPtr<FFrameTrackSeries> Series = FindSeries(FrameType);
 	return Series.IsValid() ? Series->IsVisible() : false;
 }
 
@@ -1984,14 +1950,14 @@ void SFrameTrack::ContextMenu_ShowFrameStats_Execute(ETraceFrameType FrameType, 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool SFrameTrack::ContextMenu_ShowFrameStats_CanExecute(ETraceFrameType FrameType, uint32 TimerId)
+bool SFrameTrack::ContextMenu_ShowFrameStats_CanExecute(ETraceFrameType FrameType, uint32 TimerId) const
 {
 	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool SFrameTrack::ContextMenu_ShowFrameStats_IsChecked(ETraceFrameType FrameType, uint32 TimerId)
+bool SFrameTrack::ContextMenu_ShowFrameStats_IsChecked(ETraceFrameType FrameType, uint32 TimerId) const
 {
 	TSharedPtr<FFrameTrackSeries> Series = FindFrameStatsSeries(FrameType, TimerId);
 	return Series.IsValid() ? Series->IsVisible() : false;
@@ -2011,14 +1977,14 @@ void SFrameTrack::ContextMenu_AutoZoom_Execute()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool SFrameTrack::ContextMenu_AutoZoom_CanExecute()
+bool SFrameTrack::ContextMenu_AutoZoom_CanExecute() const
 {
 	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool SFrameTrack::ContextMenu_AutoZoom_IsChecked()
+bool SFrameTrack::ContextMenu_AutoZoom_IsChecked() const
 {
 	return bIsAutoZoomEnabled;
 }
@@ -2085,14 +2051,14 @@ void SFrameTrack::ContextMenu_ZoomTimingViewOnFrameSelection_Execute()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool SFrameTrack::ContextMenu_ZoomTimingViewOnFrameSelection_CanExecute()
+bool SFrameTrack::ContextMenu_ZoomTimingViewOnFrameSelection_CanExecute() const
 {
 	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool SFrameTrack::ContextMenu_ZoomTimingViewOnFrameSelection_IsChecked()
+bool SFrameTrack::ContextMenu_ZoomTimingViewOnFrameSelection_IsChecked() const
 {
 	return bZoomTimingViewOnFrameSelection;
 }
@@ -2123,7 +2089,7 @@ void SFrameTrack::ContextMenu_ScrollLogView_Execute()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool SFrameTrack::ContextMenu_ScrollLogView_CanExecute()
+bool SFrameTrack::ContextMenu_ScrollLogView_CanExecute() const
 {
 	if (!SelectedSample.IsValid())
 	{
