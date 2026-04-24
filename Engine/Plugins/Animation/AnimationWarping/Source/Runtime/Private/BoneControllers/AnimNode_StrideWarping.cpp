@@ -82,7 +82,11 @@ void FAnimNode_StrideWarping::EvaluateSkeletalControl_AnyThread(FComponentSpaceP
 	if (Mode == EWarpingEvaluationMode::Graph)
 	{
 		bGraphDrivenWarping = !!RootMotionProvider;
-		ensureMsgf(bGraphDrivenWarping, TEXT("Graph driven Stride Warping expected a valid root motion delta provider interface."));
+		if (!bGraphDrivenWarping)
+		{
+			UE_LOGF(LogAnimation, Error, "FAnimNode_StrideWarping, Graph-driven mode expected a valid root motion delta provider interface");
+			return;
+		}
 	}
 	
 	if (!bGraphDrivenWarping)
@@ -130,8 +134,18 @@ void FAnimNode_StrideWarping::EvaluateSkeletalControl_AnyThread(FComponentSpaceP
 
 	const FBoneContainer& RequiredBones = Output.Pose.GetPose().GetBoneContainer();
 	const FTransform IKFootRootTransform = Output.Pose.GetComponentSpaceTransform(IKFootRootBone.GetCompactPoseIndex(RequiredBones));
-	const FVector ResolvedFloorNormal = FloorNormalDirection.AsComponentSpaceDirection(AnimInstanceProxy, IKFootRootTransform);
-	const FVector ResolvedGravityDirection = GravityDirection.AsComponentSpaceDirection(AnimInstanceProxy, IKFootRootTransform);
+	FVector ResolvedFloorNormal = FloorNormalDirection.AsComponentSpaceDirection(AnimInstanceProxy, IKFootRootTransform);
+	if (ResolvedFloorNormal.ContainsNaN())
+	{
+		UE_LOGF(LogAnimation, Error, "FAnimNode_StrideWarping, Resolved FloorNormal contains NaN (%ls); falling back to UpVector", *ResolvedFloorNormal.ToCompactString());
+		ResolvedFloorNormal = FVector::UpVector;
+	}
+	FVector ResolvedGravityDirection = GravityDirection.AsComponentSpaceDirection(AnimInstanceProxy, IKFootRootTransform);
+	if (ResolvedGravityDirection.ContainsNaN())
+	{
+		UE_LOGF(LogAnimation, Error, "FAnimNode_StrideWarping, Resolved GravityDirection contains NaN (%ls); falling back to DownVector", *ResolvedGravityDirection.ToCompactString());
+		ResolvedGravityDirection = FVector::DownVector;
+	}
 
 	if (bOrientStrideDirectionUsingFloorNormal)
 	{
@@ -198,14 +212,22 @@ void FAnimNode_StrideWarping::EvaluateSkeletalControl_AnyThread(FComponentSpaceP
 
 	// Allow the opportunity for stride scale clamping and interpolation regardless of evaluation mode
 	ActualStrideScale = StrideScaleModifierState.ApplyTo(StrideScaleModifier, ActualStrideScale, CachedDeltaTime);
-	check(FMath::IsFinite(ActualStrideScale));
+	if (!FMath::IsFinite(ActualStrideScale))
+	{
+		UE_LOGF(LogAnimation, Error, "FAnimNode_StrideWarping, ActualStrideScale is non-finite (%f); falling back to 1.0", ActualStrideScale);
+		ActualStrideScale = 1.0f;
+	}
 
 	if (bGraphDrivenWarping)
 	{
 		// Forward the side effects of stride warping on the root motion contribution for this sub-graph
 		RootMotionTransformDelta.ScaleTranslation(ActualStrideScale);
 		const bool bRootMotionOverridden = RootMotionProvider->OverrideRootMotion(RootMotionTransformDelta, Output.CustomAttributes);
-		ensureMsgf(bRootMotionOverridden, TEXT("Graph driven Stride Warping expected a root motion delta to be present in the attribute stream prior to warping/overriding it."));
+		if (!bRootMotionOverridden)
+		{
+			UE_LOGF(LogAnimation, Error, "FAnimNode_StrideWarping, Graph-driven mode expected a root motion delta to be present in the attribute stream prior to warping/overriding it");
+			return;
+		}
 	}
 
 	// Scale IK feet bones along Stride Warping Axis, from the Thigh bone location.
@@ -392,7 +414,6 @@ void FAnimNode_StrideWarping::EvaluateSkeletalControl_AnyThread(FComponentSpaceP
 			AnimInstanceProxy->AnimDrawDebugSphere(AnimInstanceProxy->GetComponentTransform().TransformPosition(Foot.IKFootBoneTransform.GetLocation()), 8.f * DebugDrawScale, 16, FColor::Blue);
 		}
 #endif
-		check(!Foot.IKFootBoneTransform.ContainsNaN());
 		OutBoneTransforms.Add(FBoneTransform(Foot.IKFootBoneIndex, Foot.IKFootBoneTransform));
 	}
 
