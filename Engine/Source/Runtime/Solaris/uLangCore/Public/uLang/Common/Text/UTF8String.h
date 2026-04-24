@@ -210,18 +210,29 @@ private:
         size_t OldLength = ByteLen();
 
         UTF8Char* NewMemory = (UTF8Char*)GetAllocator().Allocate(ByteLength + 1);
-        
-        if (_String._Begin)
+
+        if (ULANG_UNLIKELY(ByteLength < OldLength))
         {
-            memcpy(NewMemory, _String._Begin, (ByteLength < OldLength ? ByteLength : OldLength));
-            Release();
+            ::memcpy(NewMemory, _String._Begin, ByteLength);
+
+            // re-null-terminate - this effectively clips the old end of the existing string off.
+            NewMemory[ByteLength] = 0;
+        }
+        else
+        {
+            if (ULANG_LIKELY(OldLength > 0))
+            {
+                // Firstly copy over all the bytes from the old (smaller) length.
+                ::memcpy(NewMemory, _String._Begin, OldLength);
+            }
+            
+            // Then 0 out all other bytes in the allocation (so that none are uninitialized memory).
+            ::memset(NewMemory + OldLength, 0, (ByteLength + 1) - OldLength);
         }
 
+        Release();
         _String._Begin = NewMemory;
         _String._End = NewMemory + ByteLength;
-
-        // re-null-terminate
-        NewMemory[ByteLength] = 0;
 
         return NewMemory;
     }
@@ -233,7 +244,7 @@ private:
 
         if (ByteLength)
         {
-            memcpy(Memory, String, ByteLength);
+            ::memcpy(Memory, String, ByteLength);
         }
         Memory[ByteLength] = 0; // Add null termination
     }
