@@ -112,7 +112,13 @@ struct FSplineCurves
 		return !(*this == Other);
 	}
 
-	/** 
+	/** Returns true if Position, Rotation, and Scale have equal point counts. Logs warning on mismatch. */
+	ENGINE_API bool ValidateRotScale() const;
+
+	/** Returns true if Position input keys are strictly ascending. Logs warning on violation. */
+	ENGINE_API bool ValidateMonotonicity() const;
+
+	/**
 	 * Update the spline's internal data according to the passed-in params 
 	 * @param	bClosedLoop				Whether the spline is to be considered as a closed loop.
 	 * @param	bStationaryEndpoints	Whether the endpoints of the spline are considered stationary when traversing the spline at non-constant velocity.  Essentially this sets the endpoints' tangents to zero vectors.
@@ -359,7 +365,7 @@ public:
 	//~ Begin UObject Interface
 	ENGINE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
-	ENGINE_API virtual void PostLoad() override;
+	ENGINE_API virtual void PostEditImport() override;
 	ENGINE_API virtual void OnRegister() override;
 	ENGINE_API virtual bool GetIgnoreBoundsForEditorFocus() const override;
 #if WITH_EDITOR
@@ -1079,10 +1085,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY()
 	ELastAuthority LastAuthority = ELastAuthority::Unset;
-	
-	/** Checks for consistency between Spline and SplineCurves. */
-	ENGINE_API bool Validate() const;
-	
+
+	/** Validates that Position, Rotation, and Scale point counts agree in the authoritative data structure. */
+	ENGINE_API bool ValidateNumPoints() const;
+
+	/** Validates that input keys are strictly ascending in the authoritative data structure. */
+	bool ValidateMonotonicity() const;
+
+	/** Checks for consistency between Spline and SplineCurves representations. */
+	ENGINE_API bool ValidateConsistency() const;
+
+	/** Validates point counts, optionally validates consistency, and broadcasts OnSplineChanged. Call after any mutation. */
+	void PostSplineChanged();
+
 	/** Set the SplineCurves with the default shape i.e. a spline of two points (Used by default constructor) */
 	ENGINE_API void SetDefaultSpline();
 
@@ -1102,6 +1117,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// AFunctionalSplineTestBase accesses private methods for functional testing.
 	friend class AFunctionalSplineTestBase;
+
+	// AFunctionalSplineTest_T3DImport access private data for t3d import testing.
+	friend class AFunctionalSplineTest_T3DImport;
 };
 
 /** Used to store spline data during RerunConstructionScripts */

@@ -169,6 +169,9 @@ public:
 	uint32 GetVersion() const { return Version; }
 	void SetVersion(uint32 InVersion) { Version = InVersion; }
 
+	static inline const FName RotationAttrName = FName("Rotation");
+	static inline const FName ScaleAttrName = FName("Scale");
+
 private:
 
 	/** Inspired by FDynamicMesh3::FChangeStamp. */
@@ -211,9 +214,6 @@ private:
 	FChangeStamp ReparamTableNextVersion;
 	mutable uint32 ReparamTableVersion = 0;
 	mutable FTransactionallySafeRWLock ReparamTableRWLock;
-
-	static inline const FName RotationAttrName = FName("Rotation");
-	static inline const FName ScaleAttrName = FName("Scale");
 
 	/** Legacy Curves: */
 	mutable FInterpCurveVector PositionCurve;
@@ -262,8 +262,10 @@ private:
 	 */
 	int32 ConvertInternalParameterToNearestPointIndex(float Parameter) const;
 
-	void ValidateRotScale() const;
+public:
+	bool ValidateRotScale(bool bValidateParameterMapping = true) const;
 
+private:
 	// Helper functions for keeping attribute channels stable when reparameterizing.
 	template <typename AttrType> TArray<AttrType> CacheChannelKnots(const FName& InName) const;
 	template <typename AttrType> void RestoreChannelKnots(const FName& InName, const TArray<AttrType>& InKnots);
