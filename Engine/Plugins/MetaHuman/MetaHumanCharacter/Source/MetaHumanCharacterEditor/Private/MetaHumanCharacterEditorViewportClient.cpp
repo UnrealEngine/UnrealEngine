@@ -581,7 +581,7 @@ void FMetaHumanCharacterViewportClient::DrawInfos(FCanvas* InCanvas, const FText
 
 	for (const TPair<FText, FText>& Info : Infos)
 	{
-		FText Key = FText::Format(FText::FromString(TEXT("{0}: ")), Info.Get<0>());
+		FText Key = FText::Format(LOCTEXT("ViewportInfoKeyFormat", "{0}: "), Info.Get<0>());
 		FCanvasTextItem TextItemKey(FVector2D(X, Y), Key, GEngine->GetSmallFont(), InDrawInfoOptions.KeyTextColor);
 		
 		TextItemKey.SetColor(FLinearColor::Transparent);
@@ -652,7 +652,7 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 					TextureSourceStatus = LOCTEXT("TextureSourcesNeeedsDownload", "Needs download");
 				}
 
-				StatusInfos.Add({ INVTEXT("Texture Sources"), TextureSourceStatus });
+				StatusInfos.Add({ TextureSourcesInfo, TextureSourceStatus });
 
 				auto GetTextureResolutionText = [](const FInt32Point& Res) -> FText
 				{
@@ -661,7 +661,7 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 					{
 						return LOCTEXT("TextureSourcesUnavailable", "Unavailable");
 					}
-					return FText::Format(INVTEXT("{0}k"), ResK);
+					return FText::Format(LOCTEXT("TextureResolutionFormat", "{0}k"), ResK);
 				};
 
 				const FText FaceTexturesInfo1 = FText::Format(LOCTEXT("FaceTexturesSourcesInfo1", "Albedo: {0} Normal: {1}"),
@@ -680,9 +680,9 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 															 GetTextureResolutionText(BodyCavityResolution),
 															 GetTextureResolutionText(BodyMasksResolution));
 
-				StatusInfos.Add({ INVTEXT("Face"), FaceTexturesInfo1});
+				StatusInfos.Add({ LOCTEXT("FaceTexturesKey", "Face"), FaceTexturesInfo1});
 				StatusInfos.Add({ FText::GetEmpty(), FaceTexturesInfo2 });
-				StatusInfos.Add({ INVTEXT("Body"), BodyTextureInfo1 });
+				StatusInfos.Add({ LOCTEXT("BodyTexturesKey", "Body"), BodyTextureInfo1 });
 				StatusInfos.Add({ FText::GetEmpty(), BodyTextureInfo2 });
 			}
 
