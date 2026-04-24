@@ -78,6 +78,8 @@ void FPropertyBagPropertyMetadata_Common::PostEditChange(const FPropertyChangedE
 
 void FPropertyBagPropertyMetadata_Numeric::PostEditChange(const FPropertyChangedEvent& PropertyChangedEvent, TSharedPtr<FPropertyBagHierarchyPropertyViewModel> PropertyViewModel)
 {
+	using namespace UE::StructUtils::Metadata::Specifiers;
+	
 	if (!PropertyViewModel.IsValid())
 	{
 		return;
@@ -108,7 +110,7 @@ void FPropertyBagPropertyMetadata_Numeric::PostEditChange(const FPropertyChanged
 		
 		// Generic function to treat a property change event. 
 		TSharedPtr<IPropertyHandle> PropertyHandle = ViewModel->GetPropertyBagHandle();
-		auto TreatPropertyChange = [ChangeType = PropertyChangedEvent.ChangeType, &PropertyHandle, PropertyDesc, this]<typename PropType>(const SessionName& InSessionName, bool bUsePropValue, PropType (FPropertyBagPropertyMetadata_Numeric::*PropMemberPtr) , const PropType& PropDefaultValue, const FName& PropName, const auto& SanitizePropertyFunc)
+		auto TreatPropertyChange = [ChangeType = PropertyChangedEvent.ChangeType, &PropertyHandle, PropertyDesc, this]<typename PropType>(const SessionName& InSessionName, bool bUsePropValue, PropType (FPropertyBagPropertyMetadata_Numeric::*PropMemberPtr) , const PropType& PropDefaultValue, const TArray<FName>& PropNames, const auto& SanitizePropertyFunc)
 			{
 				static_assert(std::is_invocable_v<decltype(SanitizePropertyFunc), PropType>);
 				static_assert(std::is_same_v<decltype(SanitizePropertyFunc(std::declval<PropType>())), FString>);
@@ -125,15 +127,21 @@ void FPropertyBagPropertyMetadata_Numeric::PostEditChange(const FPropertyChanged
 						InSessionName.UsePropSessionName,
 						*PropertyDesc,
 						PropertyHandle,
-						[&SanitizePropertyFunc, bUsePropValue, PropValue = this->*PropMemberPtr, PropName](FPropertyBagPropertyDesc& Desc)
+						[&SanitizePropertyFunc, bUsePropValue, PropValue = this->*PropMemberPtr, &PropNames](FPropertyBagPropertyDesc& Desc)
 							{
 								if (bUsePropValue)
 								{
-									Desc.SetMetaData(PropName, SanitizePropertyFunc(PropValue));
+									for (FName PropName : PropNames)
+									{
+										Desc.SetMetaData(PropName, SanitizePropertyFunc(PropValue));
+									}
 								}
 								else
 								{
-									Desc.RemoveMetadata(PropName);
+									for (FName PropName : PropNames)
+									{
+										Desc.RemoveMetadata(PropName);
+									}
 								}
 							});
 				}
@@ -143,9 +151,12 @@ void FPropertyBagPropertyMetadata_Numeric::PostEditChange(const FPropertyChanged
 						InSessionName.PropSessionName,
 						*PropertyDesc,
 						PropertyHandle,
-						[&SanitizePropertyFunc, PropValue = this->*PropMemberPtr, PropName](FPropertyBagPropertyDesc& Desc)
+						[&SanitizePropertyFunc, PropValue = this->*PropMemberPtr, &PropNames](FPropertyBagPropertyDesc& Desc)
 							{
-								Desc.SetMetaData(PropName, SanitizePropertyFunc(PropValue));
+								for (FName PropName : PropNames)
+								{
+									Desc.SetMetaData(PropName, SanitizePropertyFunc(PropValue));
+								}
 							});
 				}
 			};
@@ -158,7 +169,7 @@ void FPropertyBagPropertyMetadata_Numeric::PostEditChange(const FPropertyChanged
 				bUseClampMin, 
 				&FPropertyBagPropertyMetadata_Numeric::ClampMin, 
 				DefaultClampMin,
-				UE::StructUtils::Metadata::Specifiers::ClampMinName,
+				{ClampMinName},
 				SanitizeFloatFunc);
 		}
 
@@ -168,7 +179,7 @@ void FPropertyBagPropertyMetadata_Numeric::PostEditChange(const FPropertyChanged
 				bUseClampMax, 
 				&FPropertyBagPropertyMetadata_Numeric::ClampMax,
 				DefaultClampMax,
-				UE::StructUtils::Metadata::Specifiers::ClampMaxName,
+				{ClampMaxName},
 				SanitizeFloatFunc);
 		}
 
@@ -178,7 +189,7 @@ void FPropertyBagPropertyMetadata_Numeric::PostEditChange(const FPropertyChanged
 				bUseUIMin, 
 				&FPropertyBagPropertyMetadata_Numeric::UIMin, 
 				DefaultUIMin,
-				UE::StructUtils::Metadata::Specifiers::UIMinName,
+				{UIMinName},
 				SanitizeFloatFunc);
 		}
 
@@ -188,7 +199,7 @@ void FPropertyBagPropertyMetadata_Numeric::PostEditChange(const FPropertyChanged
 				bUseUIMax, 
 				&FPropertyBagPropertyMetadata_Numeric::UIMax,
 				DefaultUIMax,
-				UE::StructUtils::Metadata::Specifiers::UIMaxName,
+				{UIMaxName},
 				SanitizeFloatFunc);
 		}
 
@@ -198,7 +209,7 @@ void FPropertyBagPropertyMetadata_Numeric::PostEditChange(const FPropertyChanged
 				bUseUnit, 
 				&FPropertyBagPropertyMetadata_Numeric::Unit,
 				DefaultUnit,
-				UE::StructUtils::Metadata::Specifiers::UnitsName,
+				{UnitsName, ForceUnitsName},
 				SanitizeUnitFunc);
 		}
 	}

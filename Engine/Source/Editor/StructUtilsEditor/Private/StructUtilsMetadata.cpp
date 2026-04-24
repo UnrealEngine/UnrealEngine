@@ -86,6 +86,7 @@ namespace UE::StructUtils::Metadata
 		const FLazyName UIMinName = "UIMin";
 		const FLazyName UIMaxName = "UIMax";
 		const FLazyName UnitsName = "Units";
+		const FLazyName ForceUnitsName = "ForceUnits";
 
 		bool SupportsClamping(const FPropertyBagPropertyDesc& InDesc)
 		{
