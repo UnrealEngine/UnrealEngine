@@ -121,6 +121,7 @@ void FMeshTerrainDetailsSections::RegisterSculptSubmodeTabs()
 		TMap<FName, FName> HSculptToolTargetPlaneBrushTab;
 		HSculptToolTargetPlaneBrushTab.Add("TargetPlane", "Brush");
 		AllSectionMappings.Add(FName("WorkPlaneProperties"), HSculptToolTargetPlaneBrushTab);
+		AllSectionMappings.Add(FName("HeightSculptWorkPlaneProperties"), HSculptToolTargetPlaneBrushTab);
 	}
 }
 
