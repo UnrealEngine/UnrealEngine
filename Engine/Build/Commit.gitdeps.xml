@@ -43384,6 +43384,8 @@
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/ReverbEffect_64.svg" Hash="ddc709796a0d26995f77225efc9e0c2346753fc3" />
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/RotatingMovementComponent_16.svg" Hash="84db67784dd8bb7dd7f8db7b15838b4f384758bc" />
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/RotatingMovementComponent_64.svg" Hash="eb5fcec5693eb61b5f27af98668f866ed2477fa0" />
+    <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/RuntimeVirtualTexture_16.svg" Hash="ede464428416c4512f696185c437190e56bfcacf" />
+    <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/RuntimeVirtualTexture_64.svg" Hash="8fdf6d1b2c92ac07c42f9cfd2d3bfcb39a98b9ec" />
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/SceneCapture2D_16.svg" Hash="4cacabcc151beea95c5a7b33413c997af1741342" />
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/SceneCapture2D_64.svg" Hash="ea48a85ad698abd011d0858abded12c2a378e410" />
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/SceneCaptureCube_16.svg" Hash="3a8cde7a95f2bdceeacbd4802b7b23e0c0608a0f" />
@@ -43457,12 +43459,22 @@
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/TemplateSequence_64.svg" Hash="5c7824ec4eb5b7874b4523864a068a8478404c6f" />
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/TextRenderActor_16.svg" Hash="7183d5481d6052ff7c0f883e95623de0aa7436fc" />
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/TextRenderActor_64.svg" Hash="2026b19afd390a53cba6e03b62b95ca66f48dfd5" />
+    <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/Texture2DArray_16.svg" Hash="ede464428416c4512f696185c437190e56bfcacf" />
+    <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/Texture2DArray_64.svg" Hash="8fdf6d1b2c92ac07c42f9cfd2d3bfcb39a98b9ec" />
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/Texture2D_16.svg" Hash="ede464428416c4512f696185c437190e56bfcacf" />
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/Texture2D_64.svg" Hash="8fdf6d1b2c92ac07c42f9cfd2d3bfcb39a98b9ec" />
+    <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/TextureCubeArray_16.svg" Hash="862ecb10fc9902a6f1cea4c577ceb1bed7c2cefc" />
+    <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/TextureCubeArray_64.svg" Hash="c23e1821355d368a02d2a37ae0fc8300c412f90c" />
+    <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/TextureCube_16.svg" Hash="862ecb10fc9902a6f1cea4c577ceb1bed7c2cefc" />
+    <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/TextureCube_64.svg" Hash="c23e1821355d368a02d2a37ae0fc8300c412f90c" />
+    <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/TextureRenderTarget2DArray_16.svg" Hash="ede464428416c4512f696185c437190e56bfcacf" />
+    <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/TextureRenderTarget2DArray_64.svg" Hash="8fdf6d1b2c92ac07c42f9cfd2d3bfcb39a98b9ec" />
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/TextureRenderTarget2D_16.svg" Hash="4e961393cd738b32f81b653dfadcbe255a94031c" />
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/TextureRenderTarget2D_64.svg" Hash="0d4024382aecb965e40ad2353c9a0fa3b347746f" />
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/TextureRenderTargetCube_16.svg" Hash="862ecb10fc9902a6f1cea4c577ceb1bed7c2cefc" />
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/TextureRenderTargetCube_64.svg" Hash="c23e1821355d368a02d2a37ae0fc8300c412f90c" />
+    <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/TextureRenderTargetVolume_16.svg" Hash="3504210a242bdeea99e3d19956082b7ec54f3fb5" />
+    <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/TextureRenderTargetVolume_64.svg" Hash="3504210a242bdeea99e3d19956082b7ec54f3fb5" />
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/TimeCodeSynchronizer_64.svg" Hash="dfd9655433d69f57dde2669ee87cdd18c8435818" />
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/TimecodeSynchronizer_16.svg" Hash="c60895afce036759c8defd69c450c808ed8a8d98" />
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/TouchInterface_16.svg" Hash="755e029be5d1b43471bedcf6059296e60a02072c" />
@@ -43491,6 +43503,10 @@
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/VectorFieldVolume_64.svg" Hash="056d416cca6abe623d898fdf22c0d12887b6e58e" />
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/VectorField_16.svg" Hash="37a319c1b2d4509c2100249b5dd5115558667ccd" />
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/VectorField_64.svg" Hash="68406debc36cfa55728de90e9c4626e9677b1c88" />
+    <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/VirtualTextureBuilder_16.svg" Hash="ede464428416c4512f696185c437190e56bfcacf" />
+    <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/VirtualTextureBuilder_64.svg" Hash="8fdf6d1b2c92ac07c42f9cfd2d3bfcb39a98b9ec" />
+    <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/VolumeTexture_16.svg" Hash="3504210a242bdeea99e3d19956082b7ec54f3fb5" />
+    <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/VolumeTexture_64.svg" Hash="3504210a242bdeea99e3d19956082b7ec54f3fb5" />
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/Volume_16.svg" Hash="aded26afb98dd7e9741844233df5054d48d3220f" />
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/Volume_64.svg" Hash="72c846a3ea5d349b8ef0a344c8bb4fc657891896" />
     <File Name="Engine/Content/Editor/Slate/Starship/AssetIcons/VolumetricCloudComponent_16.svg" Hash="e95a9b849a37962d4cc228f43cf3647c71812863" />
