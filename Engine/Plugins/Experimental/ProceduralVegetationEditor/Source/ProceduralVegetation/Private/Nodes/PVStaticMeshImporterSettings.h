@@ -29,7 +29,7 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 
 public:
-	UPROPERTY(EditAnywhere, Category="Importer Settings", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category="Settings", meta = (ShowOnlyInnerProperties))
 	FPVImportStaticMeshParams Params;
 
 	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "bDebug", EditConditionHides))
