@@ -63,6 +63,14 @@
 		{
 			"Name": "SmartObjects",
 			"Enabled": true
+		},
+		{
+			"Name": "UAF",
+			"Enabled": true
+		},
+		{
+			"Name": "UAFMass",
+			"Enabled": true
 		}
 	]
 }
