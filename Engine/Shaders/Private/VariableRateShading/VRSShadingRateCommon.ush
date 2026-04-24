@@ -61,7 +61,7 @@ float AxisShadingRateToFragmentDensity(uint AxisShadingRate)
 		AxisFragmentDensity = 0.25f;
 	}
 
-	return AxisFragmentDensity
+	return AxisFragmentDensity;
 }
 
 uint AxisFragmentDensityToShadingRate(float AxisFragmentDensity)
