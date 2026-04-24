@@ -2,12 +2,16 @@
 
 #include "MetaHumanCharacterExportBlueprintLibrary.h"
 
+#include "AssetToolsModule.h"
+#include "ContentBrowserModule.h"
 #include "DNA.h"
 #include "DNAUtils.h"
+#include "IContentBrowserSingleton.h"
 #include "SkelMeshDNAUtils.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Engine/Texture2D.h"
+#include "HAL/PlatformFileManager.h"
 #include "Logging/MessageLog.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInterface.h"
@@ -17,7 +21,6 @@
 
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterAnalytics.h"
-#include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterGeneratedAssets.h"
 #include "MetaHumanCharacterPaletteUnpackHelpers.h"
@@ -76,15 +79,52 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportDCC(UMetaHumanCharacter* I
 	FMetaHumanCharacterEditorDCCExport::ExportCharacterForDCC(InCharacter, ExportParams);
 }
 
+namespace UE::MetaHuman::ExportUtilInternal
+{
+
+/**
+ * Resolves the package and asset name for export, ensuring no class mismatch with existing assets.
+ * When overwriting is disabled, always generates a unique name.
+ * When overwriting is enabled, checks if an existing asset at the target path is a different class
+ * and falls back to a unique name if so, since overwriting with a mismatched class causes a fatal crash.
+ */
+static void ResolveExportAssetName(const FString& InPackagePath, FString& OutPackageName, FString& OutAssetName, const UClass* InExpectedClass, bool bInOverwriteExisting)
+{
+	OutPackageName = InPackagePath;
+
+	if (!bInOverwriteExisting)
+	{
+		const FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
+		AssetToolsModule.Get().CreateUniqueAssetName(InPackagePath, TEXT(""), OutPackageName, OutAssetName);
+		return;
+	}
+
+	const FSoftObjectPath AssetPath(OutPackageName + TEXT(".") + OutAssetName);
+	const FAssetData ExistingAsset = IAssetRegistry::Get()->GetAssetByObjectPath(AssetPath);
+	if (ExistingAsset.IsValid() && !ExistingAsset.GetClass()->IsChildOf(InExpectedClass))
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName).Warning(FText::Format(
+			LOCTEXT("Export_ClassMismatch", "An asset of a different type already exists at '{0}'. Creating with a unique name."),
+			FText::FromString(OutPackageName)));
+		const FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
+		AssetToolsModule.Get().CreateUniqueAssetName(InPackagePath, TEXT(""), OutPackageName, OutAssetName);
+	}
+}
+
+} // namespace UE::MetaHuman::ExportUtilInternal
 // DNA Export
 
 namespace UE::MetaHuman::DNAExportInternal
 {
 
-static UDNA* CreateDNAAsset(const FString& InPackagePath, const FString& InAssetName, TSharedPtr<IDNAReader> InDNAReader)
+static UDNA* CreateDNAAsset(const FString& InPackagePath, const FString& InAssetName, const TSharedPtr<IDNAReader>& InDNAReader, const bool bInOverwriteExisting)
 {
-	UPackage* NewPackage = CreatePackage(*InPackagePath);
-	UDNA* NewDNA = NewObject<UDNA>(NewPackage, FName(*InAssetName));
+	FString AssetName = InAssetName;
+	FString PackageName = InPackagePath;
+	ExportUtilInternal::ResolveExportAssetName(InPackagePath, PackageName, AssetName, UDNA::StaticClass(), bInOverwriteExisting);
+
+	UPackage* NewPackage = CreatePackage(*PackageName);
+	UDNA* NewDNA = NewObject<UDNA>(NewPackage, FName(*AssetName));
 	NewDNA->SetDNAReader(InDNAReader);
 	NewDNA->ConvertDNAReaderToInitialSource();
 	NewDNA->SetFlags(RF_Public | RF_Transactional | RF_Standalone);
@@ -93,6 +133,18 @@ static UDNA* CreateDNAAsset(const FString& InPackagePath, const FString& InAsset
 	NewDNA->MarkPackageDirty();
 
 	return NewDNA;
+}
+
+static bool WriteDNAFile(const FString& InDirectoryPath, const FString& InFileName, const IDNAReader* InDNAReader)
+{
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+	if (!PlatformFile.CreateDirectoryTree(*InDirectoryPath))
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName).Error(FText::Format(LOCTEXT("DNAExport_CreateDirectoryFailed", "Failed to create directory '{0}' for DNA export."), FText::FromString(InDirectoryPath)));
+		return false;
+	}
+	WriteDNAToFile(InDNAReader, EDNADataLayer::All, FPaths::Combine(InDirectoryPath, InFileName));
+	return true;
 }
 
 } // namespace UE::MetaHuman::DNAExportInternal
@@ -106,9 +158,12 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportDNA(UMetaHumanCharacter* I
 		return;
 	}
 
-	if (!FPackageName::IsValidLongPackageName(InParams.ProjectPath))
+	const bool bValidProjectPath = FPackageName::IsValidLongPackageName(InParams.ProjectPath);
+	const bool bValidExternalPath = !InParams.ExternalPath.IsEmpty() && FPaths::ValidatePath(InParams.ExternalPath);
+
+	if (!bValidProjectPath && !bValidExternalPath)
 	{
-		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DNAExport_InvalidPath", "Please specify a valid project path for the DNA export."));
+		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DNAExport_InvalidPaths", "Please specify a valid external path and/or project path for DNA export."));
 		FMessageLog(UE::MetaHuman::MessageLogName).Open(EMessageSeverity::Error, /*bForce=*/ false);
 		return;
 	}
@@ -117,9 +172,9 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportDNA(UMetaHumanCharacter* I
 	check(Subsystem);
 
 	const FString CharacterName = InCharacter->GetName();
-	const FString ExportPath = InParams.ProjectPath / FString::Printf(TEXT("%s_DNAExport"), *CharacterName);
 
 	bool bHasErrors = false;
+	TArray<UObject*> AssetToSyncContentBrowser;
 
 	// Export Head DNA
 	if (InParams.bDNAHead)
@@ -135,7 +190,24 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportDNA(UMetaHumanCharacter* I
 			if (TSharedPtr<IDNAReader> FaceDNAReader = ReadDNAFromBuffer(&FaceDNABuffer))
 			{
 				const FString HeadAssetName = FString::Printf(TEXT("%s_Head"), *CharacterName);
-				UE::MetaHuman::DNAExportInternal::CreateDNAAsset(ExportPath / HeadAssetName, HeadAssetName, FaceDNAReader);
+				if (bValidProjectPath)
+				{
+					const FString HeadPackagePath = InParams.ProjectPath / HeadAssetName;
+					UDNA* NewHeadDNAAsset = UE::MetaHuman::DNAExportInternal::CreateDNAAsset(HeadPackagePath, HeadAssetName, FaceDNAReader, InParams.bOverwriteExistingAssets);
+					if (IsValid(NewHeadDNAAsset))
+					{
+						AssetToSyncContentBrowser.Add(NewHeadDNAAsset);
+					}
+					else
+					{
+						FMessageLog(UE::MetaHuman::MessageLogName).Error(FText::Format(LOCTEXT("DNAExportFailure_HeadAssetCreation", "Failed to create head DNA asset at '{0}'."), FText::FromString(HeadPackagePath)));
+						bHasErrors = true;
+					}
+				}
+				if (bValidExternalPath)
+				{
+					bHasErrors |= !UE::MetaHuman::DNAExportInternal::WriteDNAFile(InParams.ExternalPath, FString::Printf(TEXT("%s_Head.dna"), *CharacterName), FaceDNAReader.Get());
+				}
 				UE::MetaHuman::Analytics::RecordSaveFaceDNAEvent(InCharacter);
 			}
 			else
@@ -155,7 +227,25 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportDNA(UMetaHumanCharacter* I
 		{
 			TSharedRef<IDNAReader> BodyDnaReader = Subsystem->GetBodyState(InCharacter)->StateToDna(DNAReader->Unwrap());
 			const FString BodyAssetName = FString::Printf(TEXT("%s_Body"), *CharacterName);
-			UE::MetaHuman::DNAExportInternal::CreateDNAAsset(ExportPath / BodyAssetName, BodyAssetName, BodyDnaReader);
+			if (bValidProjectPath)
+			{
+				const FString BodyPackagePath = InParams.ProjectPath / BodyAssetName;
+				UDNA* NewBodyDNAAsset = UE::MetaHuman::DNAExportInternal::CreateDNAAsset(BodyPackagePath, BodyAssetName, BodyDnaReader, InParams.bOverwriteExistingAssets);
+				if (IsValid(NewBodyDNAAsset))
+				{
+					AssetToSyncContentBrowser.Add(NewBodyDNAAsset);
+				}
+				else
+				{
+					FMessageLog(UE::MetaHuman::MessageLogName).Error(FText::Format(LOCTEXT("DNAExportFailure_BodyAssetCreation", "Failed to create body DNA asset at '{0}'."), FText::FromString(BodyPackagePath)));
+					bHasErrors = true;
+				}
+			}
+			if (bValidExternalPath)
+			{
+				bHasErrors |= !UE::MetaHuman::DNAExportInternal::WriteDNAFile(InParams.ExternalPath, FString::Printf(TEXT("%s_Body.dna"), *CharacterName), &BodyDnaReader.Get());
+			}
+
 			UE::MetaHuman::Analytics::RecordSaveBodyDNAEvent(InCharacter);
 		}
 		else
@@ -181,6 +271,11 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportDNA(UMetaHumanCharacter* I
 		{
 			Notification->SetCompletionState(SNotificationItem::CS_Success);
 		}
+
+		if (bValidProjectPath)
+		{
+			IAssetTools::Get().SyncBrowserToAssets(AssetToSyncContentBrowser);
+		}
 	}
 }
 
@@ -189,15 +284,19 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportDNA(UMetaHumanCharacter* I
 namespace UE::MetaHuman::GeometryExportInternal
 {
 
-static USkeletalMesh* DuplicateSkeletalMeshToPackage(const USkeletalMesh* InSourceMesh, const FString& InPackagePath, const FString& InAssetName)
+static USkeletalMesh* DuplicateSkeletalMeshToPackage(const USkeletalMesh* InSourceMesh, const FString& InPackagePath, const FString& InAssetName, const bool bInOverwriteExisting)
 {
 	if (!IsValid(InSourceMesh))
 	{
 		return nullptr;
 	}
 
-	UPackage* NewPackage = CreatePackage(*InPackagePath);
-	USkeletalMesh* NewMesh = DuplicateObject(InSourceMesh, NewPackage, FName(*InAssetName));
+	FString AssetName = InAssetName;
+	FString PackageName = InPackagePath;
+	ExportUtilInternal::ResolveExportAssetName(InPackagePath, PackageName, AssetName, USkeletalMesh::StaticClass(), bInOverwriteExisting);
+
+	UPackage* NewPackage = CreatePackage(*PackageName);
+	USkeletalMesh* NewMesh = DuplicateObject(InSourceMesh, NewPackage, FName(*AssetName));
 
 	if (!IsValid(NewMesh))
 	{
@@ -288,18 +387,17 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportGeometry(UMetaHumanCharact
 
 	const TSharedRef<FMetaHumanCharacterEditorData>& CharacterData = *CharacterDataPtr;
 	const FString CharacterName = InCharacter->GetName();
-	const FString ExportPath = InParams.ProjectPath / FString::Printf(TEXT("%s_GeometryExport"), *CharacterName);
 
 	bool bHasErrors = false;
+	TArray<UObject*> AssetToSyncContentBrowser;
 
 	// Export Head Skeletal Mesh
 	if (InParams.bHeadSkeletalMesh)
 	{
 		const FString HeadAssetName = FString::Printf(TEXT("%s_Head"), *CharacterName);
-		const FString HeadPackagePath = ExportPath / HeadAssetName;
 
 		USkeletalMesh* ExportedHeadMesh = UE::MetaHuman::GeometryExportInternal::DuplicateSkeletalMeshToPackage(
-			CharacterData->FaceMesh, HeadPackagePath, HeadAssetName);
+			CharacterData->FaceMesh, InParams.ProjectPath / HeadAssetName, HeadAssetName, InParams.bOverwriteExistingAssets);
 
 		if (!IsValid(ExportedHeadMesh))
 		{
@@ -309,6 +407,7 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportGeometry(UMetaHumanCharact
 		else
 		{
 			UE::MetaHuman::GeometryExportInternal::ApplyTopologyMaterials(ExportedHeadMesh);
+			AssetToSyncContentBrowser.Add(ExportedHeadMesh);
 		}
 	}
 
@@ -316,10 +415,9 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportGeometry(UMetaHumanCharact
 	if (InParams.bBodySkeletalMesh)
 	{
 		const FString BodyAssetName = FString::Printf(TEXT("%s_Body"), *CharacterName);
-		const FString BodyPackagePath = ExportPath / BodyAssetName;
 
 		USkeletalMesh* ExportedBodyMesh = UE::MetaHuman::GeometryExportInternal::DuplicateSkeletalMeshToPackage(
-			CharacterData->BodyMesh, BodyPackagePath, BodyAssetName);
+			CharacterData->BodyMesh, InParams.ProjectPath / BodyAssetName, BodyAssetName, InParams.bOverwriteExistingAssets);
 
 		if (!IsValid(ExportedBodyMesh))
 		{
@@ -329,6 +427,7 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportGeometry(UMetaHumanCharact
 		else
 		{
 			UE::MetaHuman::GeometryExportInternal::ApplyTopologyMaterials(ExportedBodyMesh);
+			AssetToSyncContentBrowser.Add(ExportedBodyMesh);
 		}
 	}
 
@@ -336,9 +435,8 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportGeometry(UMetaHumanCharact
 	if (InParams.bFullBodySkeletalMesh)
 	{
 		const FString FullBodyAssetName = FString::Printf(TEXT("%s_FullBody"), *CharacterName);
-		const FString FullBodyPackagePath = ExportPath / FullBodyAssetName;
 
-		USkeletalMesh* FullBodyMesh = Subsystem->CreateCombinedFaceAndBodyMesh(InCharacter, FullBodyPackagePath, /* bOverwriteExisting */ true);
+		USkeletalMesh* FullBodyMesh = Subsystem->CreateCombinedFaceAndBodyMesh(InCharacter, InParams.ProjectPath / FullBodyAssetName, InParams.bOverwriteExistingAssets);
 		if (!IsValid(FullBodyMesh))
 		{
 			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("GeometryExportFailure_FullBody", "Failed to export full body skeletal mesh."));
@@ -347,6 +445,7 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportGeometry(UMetaHumanCharact
 		else
 		{
 			UE::MetaHuman::GeometryExportInternal::ApplyTopologyMaterials(FullBodyMesh);
+			AssetToSyncContentBrowser.Add(FullBodyMesh);
 		}
 	}
 
@@ -366,6 +465,8 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportGeometry(UMetaHumanCharact
 		{
 			Notification->SetCompletionState(SNotificationItem::CS_Success);
 		}
+
+		IAssetTools::Get().SyncBrowserToAssets(AssetToSyncContentBrowser);
 	}
 }
 
