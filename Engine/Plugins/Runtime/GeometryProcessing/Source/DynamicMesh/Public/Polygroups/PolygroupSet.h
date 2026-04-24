@@ -45,6 +45,9 @@ struct FPolygroupLayer
 
 	/** @return true if the specified layer (default or extended) exist and is initialized on the given Mesh */
 	UE_API bool CheckExists(const FDynamicMesh3* Mesh) const;
+
+	/** Enable the specified layer on the given Mesh, if it's not already there */
+	UE_API void EnableOnMesh(FDynamicMesh3& Mesh) const;
 };
 
 

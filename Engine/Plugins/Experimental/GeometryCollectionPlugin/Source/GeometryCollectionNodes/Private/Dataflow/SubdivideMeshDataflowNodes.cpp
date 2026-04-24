@@ -8,6 +8,7 @@
 #if WITH_EDITOR
 #include "Operations/SubdividePoly.h"
 #include "Polygroups/PolygroupSet.h"
+#include "Polygroups/PolygroupsGenerator.h"
 #include "GroupTopology.h"
 #endif
 
@@ -58,40 +59,82 @@ void FSubdivideMeshCatmullClarkDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 				OutDynamicMesh.Copy(*InDynamicMesh);
 
 				const FPolygroupLayer InputGroupLayer{ bDefaultLayer, ExtendedLayerIndex };
+
+				bool bGeneratedQuads = false;
+				auto GenerateQuads = [&InputGroupLayer, &OutDynamicMesh, &bGeneratedQuads]()
+				{
+					InputGroupLayer.EnableOnMesh(OutDynamicMesh);
+
+					FPolygroupSet OutputGroups(&OutDynamicMesh, InputGroupLayer);
+					FPolygroupsGenerator Generator(&OutDynamicMesh);
+					Generator.bApplyPostProcessing = false;
+					Generator.bCopyToMesh = false;
+					Generator.FindSourceMeshPolygonPolygroups();
+					Generator.CopyPolygroupsToPolygroupSet(OutputGroups, OutDynamicMesh);
+					bGeneratedQuads = true;
+				};
+
+				const bool bInitiallyMissing = !InputGroupLayer.CheckExists(&OutDynamicMesh)
+					// consider single-group for the entire mesh as missing groups, for default layer groups
+					|| (InputGroupLayer.bIsDefaultLayer && OutDynamicMesh.MaxGroupID() < 2);
+				if (AutogenPolygroups == EDataflowSubdivideAutogenPolygroupsMode::Always ||
+					(bInitiallyMissing && 
+					(AutogenPolygroups == EDataflowSubdivideAutogenPolygroupsMode::IfMissing || AutogenPolygroups == EDataflowSubdivideAutogenPolygroupsMode::IfMissingOrInvalid)))
+				{
+					GenerateQuads();
+				}
+
 				if (!InputGroupLayer.CheckExists(&OutDynamicMesh))
 				{
 					Context.Error(TEXT("Target Polygroup Layer does not exist"), this, Out);
 				}
 				else
 				{
-					TUniquePtr<FGroupTopology> Topo = bDefaultLayer
-						? MakeUnique<FGroupTopology>(&OutDynamicMesh, true)
-						: MakeUnique<FGroupTopology>(&OutDynamicMesh, OutDynamicMesh.Attributes()->GetPolygroupLayer(ExtendedLayerIndex), true);
+					bool bShouldRetry = false;
+					auto ApplySubdiv = [this, &OutDynamicMesh, SubdivLevel, &bGeneratedQuads, &Context, Out, &InMesh, &bShouldRetry]() -> bool
+					{
+						TUniquePtr<FGroupTopology> Topo = bDefaultLayer
+							? MakeUnique<FGroupTopology>(&OutDynamicMesh, true)
+							: MakeUnique<FGroupTopology>(&OutDynamicMesh, OutDynamicMesh.Attributes()->GetPolygroupLayer(ExtendedLayerIndex), true);
 
-					FSubdividePoly SubD(*Topo, OutDynamicMesh, SubdivLevel);
-					if (SubD.ValidateTopology() != FSubdividePoly::ETopologyCheckResult::Ok)
-					{
-						Context.Error(TEXT("Target Polygroup Layer does not define valid Polygons for Subdivision"), this, Out);
-					}
-					else
-					{
+						FSubdividePoly SubD(*Topo, OutDynamicMesh, SubdivLevel);
+						if (SubD.ValidateTopology() != FSubdividePoly::ETopologyCheckResult::Ok)
+						{
+							bShouldRetry = AutogenPolygroups == EDataflowSubdivideAutogenPolygroupsMode::IfMissingOrInvalid && !bGeneratedQuads;
+							if (!bShouldRetry)
+							{
+								Context.Error(TEXT("Target Polygroup Layer does not define valid Polygons for Subdivision"), this, Out);
+							}
+							return false;
+						}
+
 						SubD.SubdivisionScheme = ESubdivisionScheme::CatmullClark;
 						SubD.NormalComputationMethod = ESubdivisionOutputNormals::Interpolated;
 						SubD.UVComputationMethod = ESubdivisionOutputUVs::Interpolated;
 
 						FDynamicMesh3 SubDMesh;
-						if (SubD.ComputeTopologySubdivision() && SubD.ComputeSubdividedMesh(SubDMesh))
-						{
-							TObjectPtr<UDataflowMesh> OutMesh = NewObject<UDataflowMesh>();
-							OutMesh->SetDynamicMesh(MoveTemp(SubDMesh));
-							OutMesh->SetMaterials(InMesh->GetMaterials());
-							SetValue(Context, OutMesh, &Mesh);
-							return;
-						}
-						else
+						if (!SubD.ComputeTopologySubdivision() || !SubD.ComputeSubdividedMesh(SubDMesh))
 						{
 							Context.Error(TEXT("Subdivision Failed"), this, Out);
+							return false;
 						}
+
+						TObjectPtr<UDataflowMesh> OutMesh = NewObject<UDataflowMesh>();
+						OutMesh->SetDynamicMesh(MoveTemp(SubDMesh));
+						OutMesh->SetMaterials(InMesh->GetMaterials());
+						SetValue(Context, OutMesh, &Mesh);
+						return true;
+					};
+					bool bSucceeded = ApplySubdiv();
+					if (!bSucceeded && bShouldRetry)
+					{
+						GenerateQuads();
+						bSucceeded = ApplySubdiv();
+					}
+
+					if (bSucceeded)
+					{
+						return;
 					}
 				}
 #else
