@@ -464,7 +464,11 @@ void SSidebarContainer::OpenDrawer_Internal(const TSharedRef<FSidebarDrawer>& In
 	PendingTabToOpen.Reset();
 	bAnimatePendingTabOpen = false;
 
-	CreateDrawerWidget(InDrawer);
+	// Skip creating a new widget if one is already animating closed
+	if (!InDrawer->DrawerWidget.IsValid() || !ClosingDrawerWidgets.Contains(InDrawer->DrawerWidget))
+	{
+		CreateDrawerWidget(InDrawer);
+	}
 	AddDrawerOverlaySlot(InDrawer);
 
 	InDrawer->DrawerWidget->Open(bInAnimate);
