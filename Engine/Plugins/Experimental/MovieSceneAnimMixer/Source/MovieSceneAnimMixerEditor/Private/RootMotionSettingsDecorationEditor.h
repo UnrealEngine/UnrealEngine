@@ -65,13 +65,13 @@ private:
 		UMovieSceneRootMotionSettingsDecoration* Settings,
 		TWeakPtr<ISequencer> Sequencer);
 
-	void OpenBoneMatchDialog(
+	static void OpenBoneMatchDialog(
 		UMovieSceneSection* Section,
 		UMovieSceneRootMotionSettingsDecoration* Settings,
 		FGuid ObjectBinding,
 		TWeakPtr<ISequencer> Sequencer);
 
-	void OnBoneMatchAccepted(
+	static void OnBoneMatchAccepted(
 		const FMovieSceneBoneMatchData& MatchSettings,
 		UMovieSceneSection* Section,
 		UMovieSceneRootMotionSettingsDecoration* Settings,
