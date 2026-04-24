@@ -47,7 +47,8 @@ public:
 		, _Draggable(true)
 		, _Resizable(EResizeEdges::None)
 		, _ResizeHandleThickness(5.f)
-		, _MinimumBoxSize(FVector2f(20.f, 20.f))
+		, _MinimumBoxWidth(TOptional<float>(20.f))
+		, _MinimumBoxHeight(TOptional<float>(20.f))
 	{}
 	/** Use this to specify whether to align to the left or right. Center and Fill prevent repositioning horizontally. */
 	SLATE_ARGUMENT(EHorizontalAlignment, HAlign)
@@ -73,8 +74,18 @@ public:
 	SLATE_ARGUMENT(EResizeEdges, Resizable)
 	/** Thickness (in local pixels) of the invisible resize hit-target at each enabled edge. */
 	SLATE_ARGUMENT(float, ResizeHandleThickness)
-	/** Minimum allowed box size when the user resizes. */
-	SLATE_ARGUMENT(FVector2f, MinimumBoxSize)
+	/** Minimum allowed box width when the user resizes. */
+	SLATE_ATTRIBUTE(TOptional<float>, MinimumBoxWidth)
+	/** Minimum allowed box height when the user resizes. */
+	SLATE_ATTRIBUTE(TOptional<float>, MinimumBoxHeight)
+	/** Maximum allowed box width when the user resizes. */
+	SLATE_ATTRIBUTE(TOptional<float>, MaximumBoxWidth)
+	/** Maximum allowed box height when the user resizes. */
+	SLATE_ATTRIBUTE(TOptional<float>, MaximumBoxHeight)
+	/** Explicit width override. Unset (default) means the box sizes itself to its content width. */
+	SLATE_ARGUMENT(TOptional<float>, WidthOverride)
+	/** Explicit height override. Unset (default) means the box sizes itself to its content height. */
+	SLATE_ARGUMENT(TOptional<float>, HeightOverride)
 	/** Invoked when the user finishes a resize operation. */
 	SLATE_EVENT(FSimpleDelegate, OnUserResized)
 
@@ -110,14 +121,15 @@ public:
 	UE_DEPRECATED(5.8, "Use SetDragBoxPosition instead.")
 	UE_API void RestoreFromDragBoxPosition(const FToolWidget_DragBoxPosition& InWidgetPosition);
 
-	/**
-	 * Returns the size override for the box set by a user resize, or an unset optional if no resize
-	 * has occurred (meaning the box is sized by its content). Useful for saving panel size persistently.
-	 */
-	UE_API TOptional<FVector2f> GetBoxSize() const;
+	/** Returns the explicit width override set by a user resize, or unset if the box is content-sized on this axis. */
+	UE_API TOptional<float> GetWidthOverride() const;
+	/** Sets an explicit width override. Pass an unset optional to revert to content sizing on this axis. */
+	UE_API void SetWidthOverride(const TOptional<float>& NewWidth);
 
-	/** Sets an size override for the box. Pass an unset optional to revert to content sizing. */
-	UE_API void SetBoxSize(TOptional<FVector2f> NewSize);
+	/** Returns the explicit height override set by a user resize, or unset if the box is content-sized on this axis. */
+	UE_API TOptional<float> GetHeightOverride() const;
+	/** Sets an explicit height override. Pass an unset optional to revert to content sizing on this axis. */
+	UE_API void SetHeightOverride(const TOptional<float>& NewHeight);
 
 protected:
 
@@ -126,10 +138,18 @@ protected:
 	/** Contains the content and handles the drag-drop behaviour. */
 	TSharedPtr<SWidget> DraggableBox;
 
-	/** Box size override set by a user resize operation. Unset means the box sizes itself to its content. */
-	TOptional<FVector2f> BoxSizeOverride;
-	/** Minimum allowed box size when the user resizes. */
-	FVector2f MinimumBoxSize;
+	/** Width override set by a user resize operation. Unset means the box sizes itself to its content on this axis. */
+	TOptional<float> WidthOverride;
+	/** Height override set by a user resize operation. Unset means the box sizes itself to its content on this axis. */
+	TOptional<float> HeightOverride;
+	/** Minimum allowed box width when the user resizes. */
+	TAttribute<TOptional<float>> MinimumBoxWidth;
+	/** Minimum allowed box height when the user resizes. */
+	TAttribute<TOptional<float>> MinimumBoxHeight;
+	/** Maximum allowed box width when the user resizes. */
+	TAttribute<TOptional<float>> MaximumBoxWidth;
+	/** Maximum allowed box height when the user resizes. */
+	TAttribute<TOptional<float>> MaximumBoxHeight;
 
 	/** Affects the horizontal alignment of the content widget relative to the parent widget. */
 	EHorizontalAlignment HorizontalAlignment = HAlign_Fill;
