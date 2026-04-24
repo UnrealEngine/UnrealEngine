@@ -29,7 +29,6 @@ public:
 		, _DragOverridesCenterAlignment(false)
 		, _Resizable(EResizeEdges::None)
 		, _ResizeHandleThickness(5.f)
-		, _MinimumBoxSize(FVector2f(20.f, 20.f))
 	{}
 	SLATE_DEFAULT_SLOT(FArguments, Content)
 
@@ -47,9 +46,6 @@ public:
 		
 	/** Thickness (in local pixels) of the invisible resize hit-target at each enabled edge. */
 	SLATE_ARGUMENT(float, ResizeHandleThickness)
-		
-	/** Minimum allowed box size when the user resizes. */
-	SLATE_ARGUMENT(FVector2f, MinimumBoxSize)
 		
 	/** Invoked when the user finishes a resize drag. */
 	SLATE_EVENT(FSimpleDelegate, OnUserResized)
@@ -102,7 +98,6 @@ private:
 
 	EResizeEdges    ResizeEdges            = EResizeEdges::None;
 	float           ResizeHandleThickness  = 5.f;
-	FVector2f       MinimumBoxSize         = FVector2f(20.f, 20.f);
 	FSimpleDelegate OnUserResizedDelegate;
 
 	/** Edge(s) the cursor is currently hovering over (no button held). Used for cursor feedback. */

@@ -60,9 +60,8 @@ void SDraggableBox::Construct(const FArguments& InArgs, const TSharedRef<SDragga
 	DragOverridesCenterAlignmentAttr = InArgs._DragOverridesCenterAlignment;
 	OnUserDraggedToNewPositionDelegate = InArgs._OnUserDraggedToNewPosition;
 
-	ResizeEdges        = InArgs._Resizable;
+	ResizeEdges           = InArgs._Resizable;
 	ResizeHandleThickness = InArgs._ResizeHandleThickness;
-	MinimumBoxSize        = InArgs._MinimumBoxSize;
 	OnUserResizedDelegate = InArgs._OnUserResized;
 
 	ChildSlot
@@ -161,26 +160,26 @@ FOptionalSize SDraggableBox::GetWidthOverride() const
 {
 	if (const TSharedPtr<SDraggableBoxOverlay> Overlay = DraggableOverlayWeak.Pin())
 	{
-		TOptional<FVector2f> ExplicitSize = Overlay->GetBoxSize();
-		if (ExplicitSize.IsSet())
+		TOptional<float> Width = Overlay->GetWidthOverride();
+		if (Width.IsSet())
 		{
-			return FOptionalSize(ExplicitSize.GetValue().X);
+			return FOptionalSize(Width.GetValue());
 		}
 	}
-	return FOptionalSize(); // unset - SBox passes size through to content
+	return FOptionalSize();
 }
 
 FOptionalSize SDraggableBox::GetHeightOverride() const
 {
 	if (const TSharedPtr<SDraggableBoxOverlay> Overlay = DraggableOverlayWeak.Pin())
 	{
-		TOptional<FVector2f> ExplicitSize = Overlay->GetBoxSize();
-		if (ExplicitSize.IsSet())
+		TOptional<float> Height = Overlay->GetHeightOverride();
+		if (Height.IsSet())
 		{
-			return FOptionalSize(ExplicitSize.GetValue().Y);
+			return FOptionalSize(Height.GetValue());
 		}
 	}
-	return FOptionalSize(); // unset - SBox passes size through to content
+	return FOptionalSize();
 }
 
 EResizeEdges SDraggableBox::GetEdgeAtLocalPosition(FVector2f LocalPos, FVector2f WidgetSize) const
@@ -246,9 +245,10 @@ FReply SDraggableBox::OnMouseButtonDown(const FGeometry& InGeometry, const FPoin
 
 			if (const TSharedPtr<SDraggableBoxOverlay> Overlay = DraggableOverlayWeak.Pin())
 			{
-				TOptional<FVector2f> ExistingSize = Overlay->GetBoxSize();
-				// If no explicit size has been set yet, seed from the current geometry so the first resize feels right.
-				ResizeStartBoxSize        = ExistingSize.IsSet() ? ExistingSize.GetValue() : FVector2f(GetTickSpaceGeometry().GetLocalSize());
+				// Seed each axis independently: use the explicit override if set, otherwise the current rendered size.
+				const FVector2f CurrentGeomSize = FVector2f(GetTickSpaceGeometry().GetLocalSize());
+				ResizeStartBoxSize.X       = Overlay->GetWidthOverride().Get(CurrentGeomSize.X);
+				ResizeStartBoxSize.Y       = Overlay->GetHeightOverride().Get(CurrentGeomSize.Y);
 				ResizeStartAlignmentOffset = Overlay->GetBoxAlignmentOffset();
 			}
 
@@ -293,7 +293,10 @@ FReply SDraggableBox::OnMouseMove(const FGeometry& MyGeometry, const FPointerEve
 				// Horizontal resize
 				if (EnumHasAnyFlags(ActiveResizeEdge, EResizeEdges::Right))
 				{
-					NewSize.X = FMath::Max(ResizeStartBoxSize.X + MouseDelta.X, MinimumBoxSize.X);
+					// Use Set/GetWidthOverride to clamp the width.
+					Overlay->SetWidthOverride(ResizeStartBoxSize.X + MouseDelta.X);
+					NewSize.X = Overlay->GetWidthOverride().GetValue();
+					
 					// HAlign_Right: the right edge is the anchor; as the box widens the right
 					// edge moves toward the overlay boundary, so Padding.Right decreases.
 					if (Overlay->GetBoxHorizontalAlignment() == HAlign_Right)
@@ -306,7 +309,10 @@ FReply SDraggableBox::OnMouseMove(const FGeometry& MyGeometry, const FPointerEve
 				if (EnumHasAnyFlags(ActiveResizeEdge, EResizeEdges::Left))
 				{
 					// Moving left (negative delta) grows the box.
-					NewSize.X = FMath::Max(ResizeStartBoxSize.X - MouseDelta.X, MinimumBoxSize.X);
+					// Use Set/GetWidthOverride to clamp the width.
+					Overlay->SetWidthOverride(ResizeStartBoxSize.X - MouseDelta.X);
+					NewSize.X = Overlay->GetWidthOverride().GetValue();
+					
 					// HAlign_Left: the left edge follows the mouse; as the box widens the left
 					// edge moves away from the overlay boundary, so Padding.Left decreases.
 					if (Overlay->GetBoxHorizontalAlignment() == HAlign_Left)
@@ -320,7 +326,10 @@ FReply SDraggableBox::OnMouseMove(const FGeometry& MyGeometry, const FPointerEve
 				// Vertical resize
 				if (EnumHasAnyFlags(ActiveResizeEdge, EResizeEdges::Bottom))
 				{
-					NewSize.Y = FMath::Max(ResizeStartBoxSize.Y + MouseDelta.Y, MinimumBoxSize.Y);
+					// Use Set/GetHeightOverride to clamp the height
+					Overlay->SetHeightOverride(ResizeStartBoxSize.Y + MouseDelta.Y);
+					NewSize.Y = Overlay->GetHeightOverride().GetValue();
+					
 					// VAlign_Bottom: the bottom edge follows the mouse; as the box grows the
 					// bottom edge moves toward the overlay boundary, so Padding.Bottom decreases.
 					if (Overlay->GetBoxVerticalAlignment() == VAlign_Bottom)
@@ -333,7 +342,10 @@ FReply SDraggableBox::OnMouseMove(const FGeometry& MyGeometry, const FPointerEve
 				if (EnumHasAnyFlags(ActiveResizeEdge, EResizeEdges::Top))
 				{
 					// Moving up (negative delta) grows the box.
-					NewSize.Y = FMath::Max(ResizeStartBoxSize.Y - MouseDelta.Y, MinimumBoxSize.Y);
+					// Use Set/GetHeightOverride to clamp the height
+					Overlay->SetHeightOverride(ResizeStartBoxSize.Y - MouseDelta.Y);
+					NewSize.Y = Overlay->GetHeightOverride().GetValue();
+					
 					// VAlign_Top: the top edge follows the mouse; as the box grows the top
 					// edge moves away from the overlay boundary, so Padding.Top decreases.
 					if (Overlay->GetBoxVerticalAlignment() == VAlign_Top)
@@ -344,7 +356,6 @@ FReply SDraggableBox::OnMouseMove(const FGeometry& MyGeometry, const FPointerEve
 					// VAlign_Bottom: bottom edge is the anchor - offset unchanged.
 				}
 
-				Overlay->SetBoxSize(NewSize);
 				// Suppress RecomputeAnchorPoints during resize: flipping HAlign/VAlign mid-drag
 				// would cause the dragged edge to jump and grow in the wrong direction.
 				Overlay->SetBoxAlignmentOffset(NewOffset, /* bInRecomputeAnchorPoints = */ false);
