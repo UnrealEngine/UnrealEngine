@@ -22,6 +22,7 @@
 #include "SequencerContextMenus.h"
 #include "SequencerSettings.h"
 #include "SequencerToolMenuContext.h"
+#include "SimpleView/SimpleViewUtils.h"
 #include "SSequencer.h"
 #include "SSequencerSection.h"
 #include "Styling/AppStyle.h"
@@ -873,9 +874,28 @@ TSharedPtr<SWidget> FToolableTimeSliderController::OpenContextMenu(const FGeomet
 		TSet<FSequencerSelectedKey> KeysUnderMouse;
 		GetKeysUnderMouse(MouseInput, InPointerEvent.GetScreenSpacePosition(), KeysUnderMouse);
 
-		const TSet<FSequencerSelectedKey> SelectedKeys = Timeline.GetKeySelection().GetSelectedKeys();
+		FToolableTimelineKeySelection& KeySelection = Timeline.GetKeySelection();
+		const USequencerSettings* const SequencerSettings = Timeline.GetSequencerSettings();
+
+		const bool bShouldSelectRightClickedKeys = SequencerSettings
+			&& SequencerSettings->IsSimpleView()
+			&& !SimpleView::Utils::ShouldUseControlModifierToMoveKeys()
+			&& !KeysUnderMouse.IsEmpty();
+
+		if (bShouldSelectRightClickedKeys)
+		{
+			const TSet<FSequencerSelectedKey> SelectedKeys = KeySelection.GetSelectedKeys();
+
+			// Preserve existing multi-selection if the clicked key is already selected
+			if (KeysUnderMouse.Intersect(SelectedKeys).Num() == 0)
+			{
+				KeySelection.SelectKeys(KeysUnderMouse, /*bInAddToSelection=*/false);
+			}
+		}
 
 		// Only generate the key context menu if the keys under the mouse match the selected keys
+		const TSet<FSequencerSelectedKey> SelectedKeys = Timeline.GetKeySelection().GetSelectedKeys();
+
 		if (!KeysUnderMouse.IsEmpty() && KeysUnderMouse.Intersect(SelectedKeys).Num() > 0)
 		{
 			return FToolableTimelineKeyContextMenu::GenerateWidget(MouseInput);

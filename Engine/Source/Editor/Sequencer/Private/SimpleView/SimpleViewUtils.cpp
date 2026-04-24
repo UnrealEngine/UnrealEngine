@@ -5,9 +5,9 @@
 #include "Sequencer.h"
 #include "SequencerCommands.h"
 #include "MVVM/Selection/Selection.h"
+#include "SequencerSimpleViewSettings.h"
 #include "SimpleView/SimpleViewTimeline.h"
 #include "ToolableTimeline/ToolableTimeSliderController.h"
-#include "ToolableTimeline/Tools/ToolableTimelineBaseTool.h"
 
 #define LOCTEXT_NAMESPACE "SimpleViewUtils"
 
@@ -115,6 +115,12 @@ EVisibility GetSimpleViewToolMenuVisibility(const TWeakPtr<FSimpleViewTimeline> 
 {
 	return IsSimpleViewToolMenuVisible(InWeakTimeline) ? EVisibility::Visible : EVisibility::Collapsed;
 }
+
+bool ShouldUseControlModifierToMoveKeys()
+{
+	const USequencerSimpleViewSettings* const SimpleViewSettings = GetDefault<USequencerSimpleViewSettings>();
+	return !SimpleViewSettings || SimpleViewSettings->bUseControlModifierToMoveKeys;
+};
 
 } // namespace UE::Sequencer::SimpleView::Utils
 
