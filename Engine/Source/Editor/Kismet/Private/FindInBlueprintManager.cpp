@@ -53,7 +53,6 @@
 #include "BlueprintAssetHandler.h"
 
 #include "JsonObjectConverter.h"
-#include "UObject/EditorObjectVersion.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Application/ThrottleManager.h"
@@ -135,13 +134,14 @@ inline UObject* GetAssetObject(UObject* InObject)
 
 ////////////////////////////////////
 // FSearchDataVersionInfo
-FSearchDataVersionInfo FSearchDataVersionInfo::Current =
+FSearchDataVersionInfo FSearchDataVersionInfo::Current()
 {
-	/** FiBDataVersion */
-	EFiBVersion::FIB_VER_LATEST,
-	/** EditorObjectVersion */
-	FEditorObjectVersion::LatestVersion
-};
+	return
+	{
+		.FiBDataVersion = EFiBVersion::FIB_VER_LATEST,
+		.CustomVersions = FCurrentCustomVersions::GetAll()
+	};
+}
 
 ////////////////////////////////////
 // FStreamSearch
@@ -406,7 +406,7 @@ namespace FiBSerializationHelpers
 	/** Helper function to validate search data version info */
 	bool ValidateSearchDataVersionInfo(const FSearchDataVersionInfo& InVersionInfo)
 	{
-		return InVersionInfo.FiBDataVersion != EFiBVersion::FIB_VER_NONE && InVersionInfo.EditorObjectVersion >= 0;
+		return InVersionInfo.FiBDataVersion != EFiBVersion::FIB_VER_NONE && InVersionInfo.CustomVersions.GetAllVersions().Num() > 0;
 	}
 
 	/** Helper function to validate and/or deserialize version info if necessary */
@@ -425,9 +425,9 @@ namespace FiBSerializationHelpers
 			}
 		}
 
-		if (InOutVersionInfo.EditorObjectVersion < 0)
+		if (InOutVersionInfo.CustomVersions.GetAllVersions().Num() == 0)
 		{
-			// Determine the editor object version that the asset package was last serialized with
+			// Determine the custom versions that the asset package was last serialized with
 			FString PackageFilename;
 			const FString PackageName = FPackageName::ObjectPathToPackageName(InAssetPath);
 			if (ensureMsgf(FPackageName::DoesPackageExist(PackageName, &PackageFilename), TEXT("FiB: Failed to map package to filename.")))
@@ -443,11 +443,8 @@ namespace FiBSerializationHelpers
 					// Close the file
 					delete PackageFile;
 
-					// If an editor object version exists in the package file summary, record it
-					if (const FCustomVersion* const EditorObjectVersion = PackageFileSummary.GetCustomVersionContainer().GetVersion(FEditorObjectVersion::GUID))
-					{
-						InOutVersionInfo.EditorObjectVersion = EditorObjectVersion->Version;
-					}
+					// Record all custom versions from the package file summary
+					InOutVersionInfo.CustomVersions = PackageFileSummary.GetCustomVersionContainer();
 				}
 			}
 		}
@@ -2713,7 +2710,7 @@ void FFindInBlueprintSearchManager::AddOrUpdateBlueprintSearchMetadata(UBlueprin
 		SearchData.ClearEncodedValue();
 
 		// Update version info stored in database. This indicates which format to use when regenerating the tag value.
-		SearchData.VersionInfo = FSearchDataVersionInfo::Current;
+		SearchData.VersionInfo = FSearchDataVersionInfo::Current();
 		if (InVersion != EFiBVersion::FIB_VER_NONE)
 		{
 			SearchData.VersionInfo.FiBDataVersion = InVersion;
@@ -3701,8 +3698,8 @@ TSharedPtr< FJsonObject > FFindInBlueprintSearchManager::ConvertJsonStringToObje
 		ensureMsgf(Version == InVersionInfo.FiBDataVersion, TEXT("FiB: JSON stream data does not match search data version from database. This is unexpected."));
 	}
 
-	// Configure the JSON stream with the proper object version for FText serialization when reading the LUT
-	ReaderStream.SetCustomVersion(FEditorObjectVersion::GUID, InVersionInfo.EditorObjectVersion, TEXT("Dev-Editor"));
+	// Configure the JSON stream with the proper custom versions for serialization when reading the LUT
+	ReaderStream.SetCustomVersions(InVersionInfo.CustomVersions);
 
  	// Read, as a byte string, the number of characters composing the Lookup Table for the Json.
 	SizeOfData = FiBSerializationHelpers::Deserialize<int32>(ReaderStream);
