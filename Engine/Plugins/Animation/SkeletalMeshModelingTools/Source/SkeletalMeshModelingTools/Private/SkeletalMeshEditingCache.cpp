@@ -105,9 +105,7 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 	
 	EditingMeshComponent->SetVisibility(false);
 	PreviewMesh->SetVisible(false);
-	bIsDynamicMeshEnabled = false;
 	bForceEnableDynamicMesh = false;
-	bIsDynamicMeshSkeletonEnabled = false;
 
 	bCacheVisibility = true;
 	CacheSkeletonDrawMode = ESkeletonDrawMode::Default;
@@ -123,29 +121,14 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 			new FSkeletalMeshNotifierBindScope(GetNotifier(), SkeletalMeshSkeletonNotifier));
 	}
 	
-	DynamicMeshStateUpdater.Initialize(
-		[this]()
-			{
-				FDynamicMeshStateFactors Factors;
-				Factors.ChangeCount = GetEditingMeshComponent()->GetChangeCount();
-				Factors.bForceEnable = bForceEnableDynamicMesh;
-				return Factors;
-			},
-		[this](FDynamicMeshStateFactors Factors)
-			{
-				bIsDynamicMeshEnabled = Factors.bForceEnable || Factors.ChangeCount > 0;
-			},
-		FDynamicMeshStateFactors(GetEditingMeshComponent()->GetChangeCount(), bForceEnableDynamicMesh));
-
 	SkeletonChangeCountWatcher.Initialize(
 		[this]()
 			{
-				return GetEditingMeshComponent()->GetSkeletonChangeTracker().GetChangeCount();
+				return IsDynamicMeshSkeletonEnabled();
 			},
-		[this](int32 SkeletonChangeCount)
+		[this](bool bNewDynamicMeshSkeletonEnabled)
 			{
-				bIsDynamicMeshSkeletonEnabled = SkeletonChangeCount > 0;
-				if (bIsDynamicMeshSkeletonEnabled)
+				if (bNewDynamicMeshSkeletonEnabled)
 				{
 					SkeletalMeshSkeletonNotifierBindScope.Reset();
 				}
@@ -159,13 +142,13 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 					SkeletalMeshSkeletonNotifier->HandleNotification(GetSelectedBones(), ESkeletalMeshNotifyType::BonesSelected);
 				}
 			},
-		GetEditingMeshComponent()->GetSkeletonChangeTracker().GetChangeCount());
+		IsDynamicMeshSkeletonEnabled());
 
 	MeshVisibilityUpdater.Initialize(
 		[this]()
 			{
 				FMeshVisibilityFactors Factors;
-				Factors.bIsDynamicMeshEnabled = bIsDynamicMeshEnabled;
+				Factors.bIsDynamicMeshEnabled = IsDynamicMeshEnabled();
 				Factors.bCacheVisibility = bCacheVisibility;
 				return Factors;
 			},
@@ -179,14 +162,16 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 					SkeletalMeshComponent->SetVisibility(
 						!Factors.bIsDynamicMeshEnabled && Factors.bCacheVisibility);
 				}
+
+				PreviewMeshVisibilityWatcher.CheckAndUpdate();
 			},
-		FMeshVisibilityFactors(bIsDynamicMeshEnabled, bCacheVisibility));
+		FMeshVisibilityFactors(IsDynamicMeshEnabled(), bCacheVisibility));
 
 	SkeletonVisibilityUpdater.Initialize(
 		[this]()
 			{
 				FSkeletonVisibilityFactors Factors;
-				Factors.bIsDynamicMeshSkeletonEnabled = bIsDynamicMeshSkeletonEnabled;
+				Factors.bIsDynamicMeshSkeletonEnabled = IsDynamicMeshSkeletonEnabled();
 				Factors.CacheSkeletonDrawMode = CacheSkeletonDrawMode;
 				return Factors;
 			},
@@ -194,23 +179,21 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 			{
 				if (Factors.bIsDynamicMeshSkeletonEnabled)
 				{
-					DynamicMeshSkeletonDrawMode = Factors.CacheSkeletonDrawMode;
 					SetSkeletalMeshSkeletonDrawMode(ESkeletonDrawMode::Hidden);
 				}
 				else
 				{
-					DynamicMeshSkeletonDrawMode = ESkeletonDrawMode::Hidden;
 					SetSkeletalMeshSkeletonDrawMode(Factors.CacheSkeletonDrawMode);
 				}
 			},
-		FSkeletonVisibilityFactors(bIsDynamicMeshSkeletonEnabled, CacheSkeletonDrawMode)
+		FSkeletonVisibilityFactors(IsDynamicMeshSkeletonEnabled(), CacheSkeletonDrawMode)
 	);
 
 	BoneManipulationUpdater.Initialize(
 		[this]()
 			{
 				FBoneManipulationFactors Factors;
-				Factors.bIsDynamicMeshSkeletonEnabled = bIsDynamicMeshSkeletonEnabled;
+				Factors.bIsDynamicMeshSkeletonEnabled = IsDynamicMeshSkeletonEnabled();
 				Factors.bCacheBoneManipulation = bCacheBoneManipulation;
 				return Factors;
 			},
@@ -219,7 +202,7 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 				Delegates.ToggleSkeletalMeshBoneManipulationDelegate.ExecuteIfBound(
 					!Factors.bIsDynamicMeshSkeletonEnabled && bCacheBoneManipulation);
 			},
-		FBoneManipulationFactors(bIsDynamicMeshSkeletonEnabled, bCacheBoneManipulation)
+		FBoneManipulationFactors(IsDynamicMeshSkeletonEnabled(), bCacheBoneManipulation)
 	);
 
 	PreviewMeshVisibilityWatcher.Initialize(
@@ -288,7 +271,9 @@ void USkeletalMeshEditingCache::DiscardChanges()
 void USkeletalMeshEditingCache::HandleComponentChanged()
 {
 	RebuildPreviewMesh();
-	bPendingComponentChangeEvent = true;
+	MeshVisibilityUpdater.CheckAndUpdate();
+
+	Delegates.OnComponentChangedEvent.Broadcast();
 }
 
 void USkeletalMeshEditingCache::HandleSkeletonChanged()
@@ -296,39 +281,32 @@ void USkeletalMeshEditingCache::HandleSkeletonChanged()
 	RefSkeletonPoser->SetRefSkeleton(GetEditingMeshComponent()->GetRefSkeleton());
 	UpdateSelectedBoneIndices();
 
-	bPendingSkeletonChangeEvent = true;
+	SkeletonChangeCountWatcher.CheckAndUpdate();
+	SkeletonVisibilityUpdater.CheckAndUpdate();
+	BoneManipulationUpdater.CheckAndUpdate();
+
+	Delegates.OnSkeletonChangedEvent.Broadcast();
 }
 
 void USkeletalMeshEditingCache::Tick()
 {
-	EditingMeshComponent->FlushPendingEvents();
-	
-	DynamicMeshStateUpdater.CheckAndUpdate();
-	SkeletonChangeCountWatcher.CheckAndUpdate();
-	MeshVisibilityUpdater.CheckAndUpdate();
-	SkeletonVisibilityUpdater.CheckAndUpdate();
-	BoneManipulationUpdater.CheckAndUpdate();
-	PreviewMeshVisibilityWatcher.CheckAndUpdate();
-	
 	const TArray<FTransform>& BoneTransforms = GetComponentSpaceBoneTransforms();
 	const TMap<FName, float>& MorphWeights = GetMorphTargetWeights();
-	if (bIsDynamicMeshEnabled)
+	if (IsDynamicMeshEnabled())
 	{
-		PoseChangeDetector.CheckPose(BoneTransforms ,  MorphWeights);
+		PoseChangeDetector.CheckPose(BoneTransforms, MorphWeights);
 	}
-	
+
 	if (bShouldDeformPreviewMesh)
 	{
 		bShouldDeformPreviewMesh = false;
 		DeformPreviewMesh(BoneTransforms, MorphWeights);
 	}
-	
-	FlushPendingEvents();
 }
 
 bool USkeletalMeshEditingCache::HandleClick(HHitProxy* HitProxy)
 {
-	if (bIsDynamicMeshSkeletonEnabled)
+	if (IsDynamicMeshSkeletonEnabled())
 	{
 		TArray<FName> SelectedBones;	
 		if (const HBoneHitProxy* BoneHitProxy = HitProxyCast<HBoneHitProxy>(HitProxy))
@@ -346,6 +324,8 @@ bool USkeletalMeshEditingCache::HandleClick(HHitProxy* HitProxy)
 
 void USkeletalMeshEditingCache::Render(FPrimitiveDrawInterface* PDI, TFunction<void(FSkelDebugDrawConfig&)> OverrideBoneDrawConfigFunc)
 {
+	const ESkeletonDrawMode DynamicMeshSkeletonDrawMode =
+		IsDynamicMeshSkeletonEnabled() ? CacheSkeletonDrawMode : ESkeletonDrawMode::Hidden;
 	if (DynamicMeshSkeletonDrawMode == ESkeletonDrawMode::Hidden)
 	{
 		return;
@@ -413,7 +393,7 @@ void USkeletalMeshEditingCache::Render(FPrimitiveDrawInterface* PDI, TFunction<v
 
 void USkeletalMeshEditingCache::DrawHUD(FEditorViewportClient* ViewportClient, FViewport* Viewport, const FSceneView* View, FCanvas* Canvas)
 {
-	if (bIsDynamicMeshSkeletonEnabled)
+	if (IsDynamicMeshSkeletonEnabled())
 	{
 		// See FSkeletonSelectionEditMode::DrawHUD
 		const FReferenceSkeleton& RefSkeleton = GetEditingMeshComponent()->GetRefSkeleton();
@@ -466,7 +446,13 @@ void USkeletalMeshEditingCache::HandleNotification(const TArray<FName>& BoneName
 
 void USkeletalMeshEditingCache::ToggleForceEnableDynamicMesh(bool bEnable)
 {
+	if (bForceEnableDynamicMesh == bEnable) 
+	{
+		return;
+	}
 	bForceEnableDynamicMesh = bEnable;
+
+	MeshVisibilityUpdater.CheckAndUpdate();
 }
 
 USkeletalMeshBackedDynamicMeshComponent* USkeletalMeshEditingCache::GetEditingMeshComponent() const
@@ -482,7 +468,13 @@ UPrimitiveComponent* USkeletalMeshEditingCache::GetPreviewMeshComponent() const
 
 void USkeletalMeshEditingCache::HandleVisibilityChangeRequest(bool bVisible)
 {
+	if (bCacheVisibility == bVisible)
+	{
+		return;
+	}
 	bCacheVisibility = bVisible;
+
+	MeshVisibilityUpdater.CheckAndUpdate();
 }
 
 
@@ -500,7 +492,7 @@ void USkeletalMeshEditingCache::HandlePoseChangeDetectorEvent(SkeletalMeshToolsH
 
 const TArray<FTransform>& USkeletalMeshEditingCache::GetComponentSpaceBoneTransforms() const
 {
-	if (bIsDynamicMeshSkeletonEnabled)
+	if (IsDynamicMeshSkeletonEnabled())
 	{
 		return RefSkeletonPoser->GetComponentSpaceTransforms();
 	}
@@ -515,17 +507,34 @@ FTransform USkeletalMeshEditingCache::GetTransform()
 
 void USkeletalMeshEditingCache::ToggleBoneManipulation(bool bEnable)
 {
+	if (bCacheBoneManipulation == bEnable)
+	{
+		return;
+	}
 	bCacheBoneManipulation = bEnable;
+
+	BoneManipulationUpdater.CheckAndUpdate();
 }
 
 void USkeletalMeshEditingCache::SetSkeletonDrawMode(ESkeletonDrawMode InSkeletonDrawMode)
 {
+	if (CacheSkeletonDrawMode == InSkeletonDrawMode)
+	{
+		return;
+	}
 	CacheSkeletonDrawMode = InSkeletonDrawMode;
+
+	SkeletonVisibilityUpdater.CheckAndUpdate();
+}
+
+bool USkeletalMeshEditingCache::IsDynamicMeshEnabled() const
+{
+	return bForceEnableDynamicMesh || GetEditingMeshComponent()->GetChangeCount() > 0;
 }
 
 bool USkeletalMeshEditingCache::IsDynamicMeshSkeletonEnabled() const
 {
-	return bIsDynamicMeshSkeletonEnabled;
+	return GetEditingMeshComponent()->GetSkeletonChangeTracker().GetChangeCount() > 0;
 }
 
 bool USkeletalMeshEditingCache::IsDynamicMeshBoneManipulationEnabled() const
@@ -545,7 +554,7 @@ TArray<FName> USkeletalMeshEditingCache::GetSelectedBones() const
 
 void USkeletalMeshEditingCache::ResetDynamicMeshBoneTransforms(bool bSelectedOnly)
 {
-	if (!bIsDynamicMeshSkeletonEnabled)
+	if (!IsDynamicMeshSkeletonEnabled())
 	{
 		return;
 	}
@@ -865,9 +874,9 @@ void USkeletalMeshEditingCache::DeformPreviewMesh(const TArray<FTransform>& Comp
 	constexpr bool bNormals = true;
 	constexpr bool bColors = false;
 	constexpr bool bUVs = false;
-	DynamicMeshComponent->FastNotifyPositionsUpdated(bNormals, bColors, bUVs);	
-	
-	bPendingPreviewMeshDeformedEvent = true;
+	DynamicMeshComponent->FastNotifyPositionsUpdated(bNormals, bColors, bUVs);
+
+	Delegates.OnPreviewMeshDeformedEvent.Broadcast();
 }
 
 void USkeletalMeshEditingCache::UpdateSelectedBoneIndices()
@@ -1175,27 +1184,6 @@ void USkeletalMeshEditingCache::SetTriangleIsolation(TArray<int32> InFullMeshTri
 void USkeletalMeshEditingCache::RequestDeformPreviewMesh()
 {
 	bShouldDeformPreviewMesh = true;
-}
-
-void USkeletalMeshEditingCache::FlushPendingEvents()
-{
-	if (bPendingComponentChangeEvent)
-	{
-		bPendingComponentChangeEvent = false;
-		Delegates.OnComponentChangedEvent.Broadcast();
-	}
-	
-	if (bPendingSkeletonChangeEvent)
-	{
-		bPendingSkeletonChangeEvent = false;
-		Delegates.OnSkeletonChangedEvent.Broadcast();
-	}
-	
-	if (bPendingPreviewMeshDeformedEvent)
-	{
-		bPendingPreviewMeshDeformedEvent = false;
-		Delegates.OnPreviewMeshDeformedEvent.Broadcast();
-	}
 }
 
 void USkeletalMeshEditingCache::RebuildPreviewMesh()

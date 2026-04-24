@@ -290,13 +290,14 @@ private:
 	UPROPERTY(NonTransactional)
 	TObjectPtr<USkeletalMeshGeometrySelectionTransformTweaker> SelectionTransformTweaker;
 	
-	void FlushPendingEvents();
-	bool bPendingPreviewMeshDeformedEvent = false;
-
-	// Handlers for USkeletalMeshEditingCache events. Wired up in RecreateEditingCache
+	// Handlers for USkeletalMeshEditingCache events. Wired up in RecreateEditingCache.
 	void HandleEditingCacheComponentChanged();
 	void HandleEditingCacheSkeletonChanged();
 	void HandleEditingCachePreviewMeshDeformed();
+
+	// GeometrySelectionStateWatcher writes DesiredSkeletonState.bManipulation, which
+	// SkeletonStateUpdater reads — run them in order so the cascade settles in one pass.
+	void UpdateGeometrySelectionDerivedState();
 
 	bool bSuspendGeometrySelection = false;
 
