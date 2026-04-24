@@ -627,6 +627,7 @@ protected:
 	TSet<int> VertexSetBuffer;
 	TSet<int> TriangleROI;
 	UE_API void UpdateROI(const FSculptBrushStamp& CurrentStamp, int32 BrushTriangleID);
+	UE_API void ExpandROIToBorderVertices();
 
 	UE_API bool UpdateStampPosition(const FRay& WorldRay);
 	UE_API bool ApplyStamp(const FSculptBrushStamp& InStamp);

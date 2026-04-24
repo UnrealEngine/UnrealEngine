@@ -37,6 +37,8 @@ public:
 	bool bApplyRadiusLimit = true;
 
 	virtual bool IgnoreZeroMovements() const override;
+
+	virtual bool WantsBorderVerticesExpanded() const { return false; }
 };
 
 
@@ -125,6 +127,8 @@ public:
 		const FVector Center,
 		const float Radius, 
 		FalloffFunction FalloffFunc = {});
+
+	virtual bool WantsBorderVerticesExpanded() const override { return true; }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
