@@ -90,7 +90,7 @@ bool FPVStaticMeshImporterElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		TArray<FPVVisualizationSettings> OutVisualizationSettings;
 
-		if (Settings->Params.bShowFoundTips)
+		if (Settings->DebugParams.bShowFoundTips)
 		{
 			FPVVisualizationSettings& TipVisualization = OutVisualizationSettings.AddDefaulted_GetRef();
 			TipVisualization.DebugType = EPVDebugType::Custom;
@@ -104,7 +104,7 @@ bool FPVStaticMeshImporterElement::ExecuteInternal(FPCGContext* InContext) const
 			TipVisualization.GizmoScale = 6.5f;
 		}
 
-		if (Settings->Params.bShowFoundBranchCurves)
+		if (Settings->DebugParams.bShowFoundBranchCurves)
 		{
 			FPVVisualizationSettings& BranchHierarchyVisualization = OutVisualizationSettings.AddDefaulted_GetRef();
 			BranchHierarchyVisualization.DebugType = EPVDebugType::Custom;
