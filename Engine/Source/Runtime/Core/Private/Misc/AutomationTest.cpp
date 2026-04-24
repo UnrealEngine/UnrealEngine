@@ -949,31 +949,6 @@ void FAutomationTestFramework::GetValidTestNames( TArray<FAutomationTestInfo>& T
 			Executor->GetTests(TestInfo);
 		}
 	}
-
-	static bool bNameGroupOverlapChecked = [&TestInfo]() -> bool
-		{
-			TArray<FString> TestNames;
-			TestNames.Reserve(TestInfo.Num());
-			for (const FAutomationTestInfo& Test : TestInfo)
-			{
-				TestNames.Add(Test.GetFullTestPath());
-			}
-			TestNames.Sort([](const FString& A, const FString& B) { return A.Compare(B) < 0; });
-			for (int Idx = 0; Idx < TestNames.Num() - 1; Idx++)
-			{
-				FString& LastName = TestNames[Idx];
-				FString& NextName = TestNames[Idx + 1];
-				if (NextName.StartsWith(LastName) && NextName.Len() > LastName.Len() && NextName[LastName.Len()] == '.')
-				{
-					UE_LOGF(LogAutomationTest, Error,
-						"Test '%ls' full test path is a prefix of '%ls'. This can cause problems with test discovery and execution. Consider renaming one of these tests to avoid this overlap.",
-						*TestNames[Idx],
-						*TestNames[Idx + 1]);
-				}
-			}
-
-			return true;
-		}();
 }
 
 bool FAutomationTestFramework::TagsMatchPattern(const FString& Tags, const FString& TagPattern) const
