@@ -626,6 +626,10 @@ struct FRayTracingSceneBuildParams
 	// Any referenced geometry is kept alive while the scene is alive.
 	TConstArrayView<FRHIRayTracingGeometry*> ReferencedGeometries;
 
+	// Unique list of buffers referenced by instances in this scene.
+	// Any referenced buffer is kept alive while the scene is alive.
+	TConstArrayView<FRHIBuffer*> ReferencedBuffers;
+
 	EAccelerationStructureBuildMode BuildMode = EAccelerationStructureBuildMode::Build;
 };
 

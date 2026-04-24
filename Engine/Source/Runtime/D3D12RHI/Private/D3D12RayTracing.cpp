@@ -4817,6 +4817,16 @@ void PrepareAccelerationStructureBuild(
 				}
 			}
 		}
+
+		const int32 NumReferencedBuffers = Scene.ReferencedBuffers.Num();
+		for (int32 Index = 0; Index < NumReferencedBuffers; ++Index)
+		{
+			FD3D12Buffer* Buffer = CommandContext.RetrieveObject<FD3D12Buffer>(Scene.ReferencedBuffers[Index].GetReference());
+
+			CommandContext.UpdateResidency(Buffer->GetResource());
+
+			AddResidencyHandleForResource(Buffer->GetResource());
+		}
 	}
 
 	if (ShouldRunRayTracingGPUValidation())
@@ -5117,12 +5127,7 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 		FD3D12Buffer* ScratchBuffer = RetrieveObject<FD3D12Buffer>(SceneBuildParams.ScratchBuffer);
 		FD3D12Buffer* InstanceBuffer = RetrieveObject<FD3D12Buffer>(SceneBuildParams.InstanceBuffer);
 
-		Scene->ReferencedGeometries.Empty(SceneBuildParams.ReferencedGeometries.Num());
-
-		for (FRHIRayTracingGeometry* ReferencedGeometry : SceneBuildParams.ReferencedGeometries)
-		{
-			Scene->ReferencedGeometries.Add(ReferencedGeometry);
-		}
+		Scene->SetReferencedResources(SceneBuildParams.ReferencedGeometries, SceneBuildParams.ReferencedBuffers);
 
 		D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& BuildDesc = BuildDescs.AddDefaulted_GetRef();
 

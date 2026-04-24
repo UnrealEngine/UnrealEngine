@@ -3531,7 +3531,7 @@ public:
 		}
 		else
 		{
-			// Copy the params themselves as well their ReferencedGeometries, if there are any.
+			// Copy the params themselves as well their ReferencedGeometries/ReferencedBuffers, if there are any.
 			// AllocArray() can't be used here directly, as we have to modify the params after copy.
 			size_t DataSize = sizeof(FRayTracingSceneBuildParams) * Params.Num();
 			FRayTracingSceneBuildParams* InlineParams = (FRayTracingSceneBuildParams*)Alloc(DataSize, alignof(FRayTracingSceneBuildParams));
@@ -3541,6 +3541,11 @@ public:
 				if (Params[Index].ReferencedGeometries.Num())
 				{
 					InlineParams[Index].ReferencedGeometries = AllocArray(Params[Index].ReferencedGeometries);
+				}
+
+				if (Params[Index].ReferencedBuffers.Num())
+				{
+					InlineParams[Index].ReferencedBuffers = AllocArray(Params[Index].ReferencedBuffers);
 				}
 			}
 

@@ -93,10 +93,11 @@ public:
 
 	inline const FRayTracingSceneInitializer& GetInitializer() const override final { return Initializer; }
 
-	// Unique list of geometries referenced by all instances in this scene.
-	// Any referenced geometry is kept alive while the scene is alive.
-	TArray<TRefCountPtr<FRHIRayTracingGeometry>> ReferencedGeometries;
-	
+	using FRHIRayTracingAccelerationStructure::SizeInfo;
+	using FRHIRayTracingScene::ReferencedGeometries;
+	using FRHIRayTracingScene::ReferencedBuffers;
+	using FRHIRayTracingScene::SetReferencedResources;
+
 	FMetalAccelerationStructure* GetAccelerationStructure()
 	{
 		check(AccelerationStructureBuffer && AccelerationStructureBuffer->AccelerationStructure);

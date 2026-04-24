@@ -491,6 +491,7 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 
 BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingSceneBuildPassParams, )
 	RDG_BUFFER_ACCESS_ARRAY(TLASBuildBuffers)
+	RDG_BUFFER_ACCESS_ARRAY(NaniteDependencies)
 	RDG_BUFFER_ACCESS(DynamicGeometryScratchBuffer, ERHIAccess::UAVCompute)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -527,7 +528,7 @@ void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePas
 
 	// Add Nanite acceleration structure buffers as dependencies so RDG inserts proper
 	// BVHWrite->BVHRead barriers between BLAS/CLAS builds/moves and the TLAS build.
-	Nanite::GRayTracingManager.GetTLASBuildDependencies(GraphBuilder, PassParams->TLASBuildBuffers);
+	Nanite::GRayTracingManager.GetTLASBuildDependencies(GraphBuilder, PassParams->NaniteDependencies);
 
 	GraphBuilder.AddPass(RDG_EVENT_NAME("RayTracingBuildScene"), PassParams, ComputePassFlags,
 		[PassParams, this](FRHICommandList& RHICmdList)
@@ -535,6 +536,14 @@ void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePas
 			const bool bUseBatchedBuild = CVarRayTracingSceneBatchedBuild.GetValueOnRenderThread();
 			const bool bCompactInstanceBuffer = IsRayTracingSceneCompactInstancesEnabled();
 			const uint32 MaxNumViews = ActiveViews.GetMaxIndex();
+
+			TArray<FRHIBuffer*> ReferencedBuffers;
+			ReferencedBuffers.Reserve(PassParams->NaniteDependencies.Num());
+
+			for (const FRDGBufferAccess& BufferAccess : PassParams->NaniteDependencies)
+			{
+				ReferencedBuffers.Add(BufferAccess->GetRHI());
+			}
 
 			TArray<FRayTracingSceneBuildParams> BatchedBuildParams;
 			BatchedBuildParams.Reserve(NumLayers); // TODO: should also take num views into account
@@ -569,6 +578,7 @@ void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePas
 					
 					BuildParams.NumInstances = LayerView.MaxNumInstances;
 					BuildParams.ReferencedGeometries = LayerView.InstanceBufferBuilder.GetReferencedGeometries();
+					BuildParams.ReferencedBuffers = ReferencedBuffers;
 
 					RHICmdList.BindAccelerationStructureMemory(LayerView.RayTracingSceneRHI, LayerView.RayTracingSceneBufferRDG->GetRHI(), 0);
 

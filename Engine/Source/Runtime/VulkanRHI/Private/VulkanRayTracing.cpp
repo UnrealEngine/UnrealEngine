@@ -1300,12 +1300,7 @@ void FVulkanCommandListContext::RHIBuildAccelerationStructures(TConstArrayView<F
 		FVulkanBuffer* const ScratchBuffer = ResourceCast(SceneBuildParams.ScratchBuffer);
 		FVulkanBuffer* const InstanceBuffer = ResourceCast(SceneBuildParams.InstanceBuffer);
 
-		Scene->ReferencedGeometries.Reserve(SceneBuildParams.ReferencedGeometries.Num());
-
-		for (FRHIRayTracingGeometry* ReferencedGeometry : SceneBuildParams.ReferencedGeometries)
-		{
-			Scene->ReferencedGeometries.Add(ReferencedGeometry);
-		}
+		Scene->SetReferencedResources(SceneBuildParams.ReferencedGeometries, SceneBuildParams.ReferencedBuffers);
 
 		BuildAccelerationStructure(
 			*this,

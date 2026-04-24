@@ -3785,6 +3785,17 @@ public:
 	{}
 
 	virtual const FRayTracingSceneInitializer& GetInitializer() const = 0;
+
+protected:
+	RHI_API void SetReferencedResources(TConstArrayView<FRHIRayTracingGeometry*> InReferencedGeometries, TConstArrayView<FRHIBuffer*> InReferencedBuffers);
+
+	// Unique list of geometries referenced by all instances in this scene.
+	// Any referenced geometry is kept alive while the scene is alive.
+	TArray<TRefCountPtr<FRHIRayTracingGeometry>> ReferencedGeometries;
+
+	// Unique list of buffers referenced by all instances in this scene.
+	// Any referenced buffer is kept alive while the scene is alive.
+	TArray<TRefCountPtr<FRHIBuffer>> ReferencedBuffers;
 };
 
 struct FRayTracingClusterOperationSize
