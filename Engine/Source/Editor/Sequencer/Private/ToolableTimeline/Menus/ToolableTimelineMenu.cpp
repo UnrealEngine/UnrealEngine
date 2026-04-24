@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ToolableTimelineMenu.h"
 #include "Compilation/MovieSceneCompiledDataManager.h"
@@ -76,7 +76,6 @@ void FToolableTimelineMenu::PopulateMenu(UToolMenu* const InMenu)
 	AddKeyDisplaySection(InMenu);
 	AddSnapSection(InMenu);
 	AddGeneralSection(InMenu);
-	AddEditSection(InMenu);
 }
 
 void FToolableTimelineMenu::AddPlaybackRangeSection(UToolMenu* const InMenu)
@@ -533,18 +532,6 @@ void FToolableTimelineMenu::AddGeneralSection(UToolMenu* const InMenu)
 
 	FToolMenuEntry& ScrubToFrameEntry = TimelineOptionsSection.AddMenuEntry(TimelineEditorCommands.GoToFrame);
 	ScrubToFrameEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.SimpleView.GoToFrame"));
-
-	if (const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*Sequencer))
-	{
-		const TSharedPtr<FUICommandList> CurveEditorCommandList = CurveEditor->GetCommands();
-		const FCurveEditorCommands& CurveEditorCommands = FCurveEditorCommands::Get();
-
-		TimelineOptionsSection.AddMenuEntryWithCommandList(CurveEditorCommands.FlattenTangents, CurveEditorCommandList);
-		TimelineOptionsSection.AddMenuEntryWithCommandList(CurveEditorCommands.StraightenTangents, CurveEditorCommandList);
-
-		FToolMenuEntry& SmartSnapEntry = TimelineOptionsSection.AddMenuEntryWithCommandList(CurveEditorCommands.SmartSnapKeys, CurveEditorCommandList);
-		SmartSnapEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.SimpleView.SmartSnap"));
-	}
 }
 
 void FToolableTimelineMenu::AddKeyDisplaySection(UToolMenu* const InMenu)
@@ -616,24 +603,6 @@ void FToolableTimelineMenu::AddSnapSection(UToolMenu* const InMenu)
 				})
 		, LOCTEXT("PlayRate", "Play Rate"));
 	Section.AddEntry(PlayRateEntry);
-}
-
-void FToolableTimelineMenu::AddEditSection(UToolMenu* const InMenu)
-{
-	const TSharedPtr<FToolableTimeline> Timeline = GetTimelineFromMenu(InMenu);
-	if (!Timeline.IsValid())
-	{
-		return;
-	}
-
-	FToolMenuSection& EditSection = InMenu->FindOrAddSection(TEXT("Edit"), LOCTEXT("EditSection", "Edit"));
-
-	const FGenericCommands& GenericCommands = FGenericCommands::Get();
-
-	EditSection.AddMenuEntry(GenericCommands.Cut);
-	EditSection.AddMenuEntry(GenericCommands.Copy);
-	EditSection.AddMenuEntry(GenericCommands.Paste);
-	EditSection.AddMenuEntry(GenericCommands.Delete);
 }
 
 void FToolableTimelineMenu::AddSettingsSection(UToolMenu* const InMenu)

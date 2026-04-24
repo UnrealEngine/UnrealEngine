@@ -39,7 +39,6 @@ protected:
 	static void AddGeneralSection(UToolMenu* const InMenu);
 	static void AddKeyDisplaySection(UToolMenu* const InMenu);
 	static void AddSnapSection(UToolMenu* const InMenu);
-	static void AddEditSection(UToolMenu* const InMenu);
 	static void AddSettingsSection(UToolMenu* const InMenu);
 
 	static TSharedRef<IDetailsView> CreateSettingsDetailsView(const TSharedRef<FToolableTimeline>& InTimeline);
