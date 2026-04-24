@@ -342,7 +342,7 @@ TOptional<EItemDropZone> ProcessHierarchyDragDrop(const FDragDropEvent& DragDrop
 
 					if (FWidgetBlueprintOperationUtils::MoveWidget(Blueprint, TemplateWidget, NewParent, Index.IsSet() ? Index.GetValue() : -1, OutErrorMessage))
 					{
-						if (Index.IsSet())
+						if (Index.IsSet() && NewParent)
 						{
 							Index = NewParent->GetChildIndex(TemplateWidget) + 1;
 						}
