@@ -82,6 +82,11 @@ UTakeRecorderSource* UTakeRecorderSources::AddSource(TSubclassOf<UTakeRecorderSo
 
 void UTakeRecorderSources::RemoveSource(UTakeRecorderSource* InSource)
 {
+	if (InSource != nullptr)
+	{
+		InSource->PreRemove();
+	}
+
 	Sources.Remove(InSource);
 
 	// Remove the entry from the sub-sequence map as we won't be needing it anymore.
