@@ -186,6 +186,9 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 			{
 				if (UStaticMeshComponent* CharacterMeshComponent = CharacterMeshes[InIndex])
 				{
+					// Group the movement updates into one
+					FScopedMovementUpdate ScopedMovementUpdate(CharacterMeshComponent);
+					CharacterMeshComponent->ResetRelativeTransform();
 					CharacterMeshComponent->SetRelativeTransform(CharacterTransform);
 				}
 				else

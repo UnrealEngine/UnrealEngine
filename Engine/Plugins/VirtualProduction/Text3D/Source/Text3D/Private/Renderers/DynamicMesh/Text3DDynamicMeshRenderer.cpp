@@ -131,6 +131,12 @@ void UText3DDynamicMeshRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePar
 			}
 		});
 
+		MeshEditor.ProcessMesh(
+			[this](const UE::Geometry::FDynamicMesh3& InMesh)
+			{
+				OriginalMesh = InMesh;
+			});
+
 		RefreshBounds();
 	}
 	else if (InParameters.CurrentFlag == EText3DRendererFlags::Layout)
@@ -451,10 +457,20 @@ void UText3DDynamicMeshRenderer::SetGlyphMeshTransform(FScopedMeshEditor& InMesh
 		return;
 	}
 
-	InMeshEditor.EditMesh([InIndex, &GlyphData, &TargetTransform](FDynamicMesh3& InEditMesh)
+	const bool bUseOriginalMesh = OriginalMesh.IsSet();
+
+	const FTransform3d InverseTransform = bUseOriginalMesh ? FTransform3d::Identity : GlyphData.CurrentTransform.Inverse();
+	const FQuat DeltaRotation = bUseOriginalMesh ? TargetTransform.GetRotation() : TargetTransform.GetRotation() * GlyphData.CurrentTransform.GetRotation().Inverse();
+
+	InMeshEditor.EditMesh([InIndex, &GlyphData, &InverseTransform, &DeltaRotation, &TargetTransform, &OriginalMesh=OriginalMesh, bUseOriginalMesh](FDynamicMesh3& InEditMesh)
 	{
+		const FDynamicMesh3& ReferenceMesh = bUseOriginalMesh ? *OriginalMesh : InEditMesh;
+
 		FDynamicMeshNormalOverlay* Normals = InEditMesh.Attributes()->PrimaryNormals();
 		FDynamicMeshNormalOverlay* Tangents = InEditMesh.Attributes()->PrimaryTangents();
+
+		const FDynamicMeshNormalOverlay* ReferenceNormals = ReferenceMesh.Attributes()->PrimaryNormals();
+		const FDynamicMeshNormalOverlay* ReferenceTangents = ReferenceMesh.Attributes()->PrimaryTangents();
 
 		TSet<int32> VerticesToTransform;
 		TSet<int32> NormalsToTransform;
@@ -479,20 +495,18 @@ void UText3DDynamicMeshRenderer::SetGlyphMeshTransform(FScopedMeshEditor& InMesh
 			}
 		}
 
-		const FTransform3d Inverse = GlyphData.CurrentTransform.Inverse();
 		for (const int32 VId : VerticesToTransform)
 		{
-			FVector3d LocalPos = Inverse.TransformPosition(InEditMesh.GetVertex(VId));
+			FVector3d LocalPos = InverseTransform.TransformPosition(ReferenceMesh.GetVertex(VId));
 			FVector3d NewWorldPos = TargetTransform.TransformPosition(LocalPos);
 			InEditMesh.SetVertex(VId, NewWorldPos);
 		}
 
-		const FQuat DeltaRotation = TargetTransform.GetRotation() * GlyphData.CurrentTransform.GetRotation().Inverse();
 		for (const int32 NId : NormalsToTransform)
 		{
 			if (NId != FDynamicMesh3::InvalidID)
 			{
-				FVector3f Normal = Normals->GetElement(NId);
+				FVector3f Normal = ReferenceNormals->GetElement(NId);
 				FVector3d NewNormal = DeltaRotation.RotateVector((FVector3d)Normal);
 				Normals->SetElement(NId, (FVector3f)NewNormal.GetSafeNormal());
 			}
@@ -502,7 +516,7 @@ void UText3DDynamicMeshRenderer::SetGlyphMeshTransform(FScopedMeshEditor& InMesh
 		{
 			if (TId != FDynamicMesh3::InvalidID)
 			{
-				FVector3f Tangent = Tangents->GetElement(TId);
+				FVector3f Tangent = ReferenceTangents->GetElement(TId);
 				FVector3d NewTangent = DeltaRotation.RotateVector((FVector3d)Tangent);
 				Tangents->SetElement(TId, (FVector3f)NewTangent.GetSafeNormal());	
 			}
