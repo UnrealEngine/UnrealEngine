@@ -87,6 +87,7 @@ UObject* UAnimCompositeFactory::FactoryCreateNew(UClass* Class, UObject* InParen
 
 			AnimComposite->AnimationTrack.AnimSegments.Add(NewSegment);
 			AnimComposite->SetCompositeLength(AnimComposite->AnimationTrack.GetLength());
+			AnimComposite->UpdateCommonTargetFrameRate();
 		}
 		
 		AnimComposite->SetSkeleton( TargetSkeleton );
