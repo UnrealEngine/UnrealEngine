@@ -108,7 +108,7 @@ public:
 	float MeshOpacity = 1.f;
 
 	UPROPERTY(EditAnywhere, DisplayName = "Matcap Color", Category = "Visualization | Custom Mesh")
-	FLinearColor MeshColor = FLinearColor(0.f, 0.3f, 0.4f, 1.f);
+	FLinearColor MeshColor = FLinearColor(0.3f, 0.4f, 1.0f, 1.f);
 
 	UPROPERTY(EditAnywhere, Category = "Body Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float BodyDelta = 1.0f;

@@ -590,7 +590,7 @@ FToolMenuEntry Create2DViewFacialTracingToggle()
 								return false;
 							})
 					)),
-					LOCTEXT("ViewportToolbar2DViewFacialTracingToggle_Label", "2D View - Facial Tracing"),
+					LOCTEXT("ViewportToolbar2DViewFacialTracingToggle_Label", "2D View"),
 					LOCTEXT("ViewportToolbar2DViewFacialTracingToggle_ToolTip", "Switch to 2D View for facial tracing editing"),
 					FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), "Viewport.Icons.Camera"),
 					EUserInterfaceActionType::ToggleButton
