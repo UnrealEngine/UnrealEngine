@@ -8,6 +8,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"
 #include "ScopedTransaction.h"
+#include "tdm/TDM.h"
 
 #define LOCTEXT_NAMESPACE "CoordinateSystemCustomization"
 
@@ -80,6 +81,9 @@ void FCoordinateSystemCustomization::CustomizeHeader(TSharedRef<IPropertyHandle>
 
 	// Read current committed values into staged state
 	ReadFromProperty();
+
+	// Re-sync staged state whenever the property is reset to defaults, undone, or changed externally
+	StructPropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FCoordinateSystemCustomization::ReadFromProperty));
 
 	static const FText AxisLabels[] = {
 		LOCTEXT("XAxis", "X"),
@@ -160,7 +164,7 @@ void FCoordinateSystemCustomization::CustomizeHeader(TSharedRef<IPropertyHandle>
 								if (!IsValid())
 								{
 									return LOCTEXT("InvalidTooltip",
-										"Each axis must use a different spatial dimension (Left/Right, Up/Down, Front/Back)");
+										"Each axis must use a different spatial dimension (Left/Right, Up/Down, Front/Back). The chosen system must be left handed.");
 								}
 								if (!HasPendingChanges())
 								{
@@ -213,7 +217,13 @@ bool FCoordinateSystemCustomization::IsValid() const
 	const int32 DimX = GetDimensionIndex(StagedAxes[0]);
 	const int32 DimY = GetDimensionIndex(StagedAxes[1]);
 	const int32 DimZ = GetDimensionIndex(StagedAxes[2]);
-	return (DimX != DimY) && (DimX != DimZ) && (DimY != DimZ);
+	bool isValid = (DimX != DimY) && (DimX != DimZ) && (DimY != DimZ);
+	if (isValid)
+	{
+		const tdm::coord_sys CoordSys = {static_cast<tdm::axis_dir>(StagedAxes[0]), static_cast<tdm::axis_dir>(StagedAxes[1]), static_cast<tdm::axis_dir>(StagedAxes[2])};
+		isValid = CoordSys.handedness<float>() == tdm::chirality::left;
+	}
+	return isValid;
 }
 
 FReply FCoordinateSystemCustomization::OnApplyClicked()
