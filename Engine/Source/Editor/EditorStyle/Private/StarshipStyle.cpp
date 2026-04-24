@@ -2562,7 +2562,6 @@ void FStarshipEditorStyle::FStyle::SetupSequencerStyles()
 		Set("Sequencer.SimpleView.FrameAllKeys", new IMAGE_BRUSH_SVG("Sequencer/FrameAllKeys_16", Icon16x16));
 		Set("Sequencer.SimpleView.ResetViewRange", new IMAGE_BRUSH_SVG("Sequencer/ResetViewRange_16", Icon16x16));
 		Set("Sequencer.SimpleView.GoToFrame", new IMAGE_BRUSH_SVG("Sequencer/GoToFrame_16", Icon16x16));
-		Set("Sequencer.SimpleView.SmartSnap", new IMAGE_BRUSH_SVG("Sequencer/SnapSmart_16", Icon16x16));
 	}
 
 
@@ -8046,6 +8045,8 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 		Set("GenericCurveEditor.Select", new IMAGE_BRUSH("GenericCurveEditor/Icons/SelectButton", Icon16x16));
 		
 		Set("GenericCurveEditor.Curves", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/CurveSettings_20", Icon20x20)); 
+
+		Set("GenericCurveEditor.SmartSnapKeys", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/SmartSnapKeys_16", Icon16x16));
 	}
 
 	// Generic Curve Editor Tools

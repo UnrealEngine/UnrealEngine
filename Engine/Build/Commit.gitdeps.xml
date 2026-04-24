@@ -43013,7 +43013,6 @@
     <File Name="Engine/Content/Editor/Slate/Sequencer/SelectedTrackTint.png" Hash="dc8140cb0be3c2d2ded4e1dc97d49ee28b5b9f5c" />
     <File Name="Engine/Content/Editor/Slate/Sequencer/SetPlayEnd.png" Hash="94f9f899e920b5b730c4d17a35239616bf21813a" />
     <File Name="Engine/Content/Editor/Slate/Sequencer/SetPlayStart.png" Hash="cd2c219b21ee073796ce3df50ebd18f2392633b2" />
-    <File Name="Engine/Content/Editor/Slate/Sequencer/SnapSmart_16.svg" Hash="7ef41128b5a028ca1a4f67f4208e5d677b8a0774" />
     <File Name="Engine/Content/Editor/Slate/Sequencer/SpawnableDynamicBindingIconOverlay.png" Hash="9d46a9f90cc82fff72037e1fa9be3451eac4d040" />
     <File Name="Engine/Content/Editor/Slate/Sequencer/SpawnableIconOverlay.png" Hash="706fb38f7ae249564ae4a45b73d5c1cfa72ed97d" />
     <File Name="Engine/Content/Editor/Slate/Sequencer/Star.png" Hash="0a4a90c312905b9190bfefc3da3156a8c676fce4" />
@@ -44028,6 +44027,7 @@
     <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/PreInfinityOffset_20.svg" Hash="bd3a35ea5869e4febe0df788233cb66d522f49c6" />
     <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/PreInfinityOscillate_20.svg" Hash="7e2301cf8b592eeef8565d9e1ffa726ca4c3ed54" />
     <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/Select.svg" Hash="a32ab081be8f940f383999fb005afede5faf01a7" />
+    <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/SmartSnapKeys_16.svg" Hash="7ef41128b5a028ca1a4f67f4208e5d677b8a0774" />
     <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/TangentsConstant.svg" Hash="3e978165a597b01f0a1b291e79e5eb850f838ef4" />
     <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/TangentsCubicAuto.svg" Hash="94b33c15bc5f3a3b26a365475dc3d97a2f1e2add" />
     <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/TangentsCubicBreak.svg" Hash="53869517169cc662c9a7c376d5db34d7391e43b6" />
