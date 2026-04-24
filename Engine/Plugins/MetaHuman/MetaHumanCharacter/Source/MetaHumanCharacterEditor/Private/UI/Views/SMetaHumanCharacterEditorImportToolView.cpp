@@ -368,7 +368,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorImportFromDNAToolView::CreateImport
 	UMetaHumanCharacterImportFromDNAProperties* ImportFromDNAProperties = Cast<UMetaHumanCharacterImportFromDNAProperties>(GetToolProperties());
 	FConformBodyParams* BodyParams = IsValid(ImportFromDNAProperties) ? &ImportFromDNAProperties->BodyParams : nullptr;
 	FImportFromDNAParams* ImportFromDNAParams = IsValid(ImportFromDNAProperties) ? &ImportFromDNAProperties->ImportOptions : nullptr;
-	if (!BodyParams ||!ImportFromDNAParams)
+	if (!BodyParams || !ImportFromDNAParams)
 	{
 		return SNullWidget::NullWidget;
 	}
@@ -733,7 +733,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorImportFromIdentityToolView::CreateI
 
 FText SMetaHumanCharacterEditorImportFromIdentityToolView::GetWarningText() const
 {
-	return LOCTEXT("IdentityImportMeshFitWarningText", "Use a MetaHuman Identity asset with a head scan or custom head mesh to generate a fully rigged, animation-ready MetaHuman that matches your source.");
+	return LOCTEXT("IdentityImportMeshFitWarningText", "Use a MetaHuman Identity asset to generate a fully rigged, animation-ready MetaHuman.");
 }
 
 void SMetaHumanCharacterEditorImportFromTemplateToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorImportTool* InTool)
@@ -797,13 +797,6 @@ void SMetaHumanCharacterEditorImportFromTemplateToolView::MakeToolView()
 				.AutoHeight()
 				[
 					CreateImportBodyJointsSection()
-				]
-
-				+ SVerticalBox::Slot()
-				.Padding(4.f)
-				.AutoHeight()
-				[
-					CreateImportAdvancedSection()
 				]
 			];
 	}
@@ -872,7 +865,7 @@ FText SMetaHumanCharacterEditorImportFromTemplateToolView::GetWarningText() cons
 		case EMetaHumanImportToolMode::MeshFit:
 			return LOCTEXT("TemplateImportMeshFitWarningText", "Use a modified MetaHuman template mesh to reshape the existing MetaHuman so it matches your custom template.");
 		case EMetaHumanImportToolMode::Replace:
-			return LOCTEXT("TemplateImportReplaceWarningText", "Use a custom mesh and/or joints to replace the current MetaHuman head and/or body while keeping the existing structure intact. This workflow maps your mesh onto the MetaHuman framework without rebuilding the character from scratch.");
+			return LOCTEXT("TemplateImportReplaceWarningText", "Use a custom mesh and/or joints to replace the current MetaHuman body while keeping the existing structure intact. This workflow maps your mesh onto the MetaHuman framework without rebuilding the character from scratch.");
 		}
 	}
 
@@ -1036,18 +1029,21 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorImportFromTemplateToolView::CreateI
 {
 	UMetaHumanCharacterImportFromTemplateProperties* ImportFromTemplateProperties = Cast<UMetaHumanCharacterImportFromTemplateProperties>(GetToolProperties());
 	FConformBodyParams* BodyParams = IsValid(ImportFromTemplateProperties) ? &ImportFromTemplateProperties->BodyParams : nullptr;
-	if (!BodyParams)
+	FImportFromTemplateParams* ImportParams = IsValid(ImportFromTemplateProperties) ? &ImportFromTemplateProperties->ImportOptions : nullptr;
+	if (!BodyParams || !ImportParams)
 	{
 		return SNullWidget::NullWidget;
 	}
 
-	UStruct* Struct = FConformBodyParams::StaticStruct();
+	UStruct* BodyStruct = FConformBodyParams::StaticStruct();
+	UStruct* ImportStruct = FImportFromTemplateParams::StaticStruct();
 
-	FProperty* TargetIsInMetaHumanAPoseProperty = Struct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FConformBodyParams, bTargetIsInMetaHumanAPose));
-	FProperty* EstimateJointsFromMeshProperty = Struct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FConformBodyParams, bEstimateJointsFromMesh));
-	FProperty* BlendNeckToBodyProperty = Struct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FConformBodyParams, bBlendNeckToBody));
+	FProperty* TargetIsInMetaHumanAPoseProperty = BodyStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FConformBodyParams, bTargetIsInMetaHumanAPose));
+	FProperty* EstimateJointsFromMeshProperty = BodyStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FConformBodyParams, bEstimateJointsFromMesh));
+	FProperty* AdoptCustomNeckProperty = ImportStruct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FImportFromTemplateParams, bAdoptCustomNeck));
 
 	const void* BodyParamsDefault = &ImportFromTemplateProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterImportFromTemplateProperties>()->BodyParams;
+	const void* ImportOptionsDefault = &ImportFromTemplateProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterImportFromTemplateProperties>()->ImportOptions;
 
 	const TSharedRef<SWidget> BodyMeshSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
@@ -1083,11 +1079,11 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorImportFromTemplateToolView::CreateI
 						CreatePropertyCheckBoxWidget(EstimateJointsFromMeshProperty->GetDisplayNameText(), EstimateJointsFromMeshProperty, BodyParams, BodyParamsDefault)
 					]
 
-					// Blend Neck to Body
+					// Adopt Custom Neck
 					+ SVerticalBox::Slot()
 					.AutoHeight()
 					[
-						CreatePropertyCheckBoxWidget(BlendNeckToBodyProperty->GetDisplayNameText(), BlendNeckToBodyProperty, BodyParams, BodyParamsDefault)
+						CreatePropertyCheckBoxWidget(AdoptCustomNeckProperty->GetDisplayNameText(), AdoptCustomNeckProperty, ImportParams, ImportOptionsDefault)
 					]
 				]
 			]
@@ -1176,55 +1172,22 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorImportFromTemplateToolView::CreateI
 		[
 			SNew(SVerticalBox)
 
-			// Replace Body Joints
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				ReplaceBodyJointsWidget
-			]
+				// Replace Body Joints
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					ReplaceBodyJointsWidget
+				]
 
-			// Import Helper Joints
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				ImportHelperJointsWidget
-			]
+				// Import Helper Joints
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					ImportHelperJointsWidget
+				]
 		];
 
 	return BodyJointsSectionWidget;
-}
-
-TSharedRef<SWidget> SMetaHumanCharacterEditorImportFromTemplateToolView::CreateImportAdvancedSection()
-{
-	UMetaHumanCharacterImportFromTemplateProperties* ImportFromTemplateProperties = Cast<UMetaHumanCharacterImportFromTemplateProperties>(GetToolProperties());
-	FImportFromTemplateParams* ImportParams = IsValid(ImportFromTemplateProperties) ? &ImportFromTemplateProperties->ImportOptions : nullptr;
-	if (!ImportParams)
-	{
-		return SNullWidget::NullWidget;
-	}
-
-	UStruct* Struct = FImportFromTemplateParams::StaticStruct();
-
-	FProperty* AdoptCustomNeckProperty = Struct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FImportFromTemplateParams, bAdoptCustomNeck));
-
-	const void* ImportParamsDefault = &ImportFromTemplateProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterImportFromTemplateProperties>()->ImportOptions;
-	const TSharedRef<SWidget> AdvancedSectionWidget =
-		SNew(SMetaHumanCharacterEditorToolPanel)
-		.Label(LOCTEXT("ImportFromTemplateAdvancedSectionLabel", "Advanced"))
-		.Visibility(this, &SMetaHumanCharacterEditorImportFromTemplateToolView::GetImportToolModeVisibility, EMetaHumanImportToolMode::Replace)
-		.Content()
-		[
-			SNew(SVerticalBox)
-
-			// Adopt Custom Neck
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				CreatePropertyCheckBoxWidget(AdoptCustomNeckProperty->GetDisplayNameText(), AdoptCustomNeckProperty, ImportParams, ImportParamsDefault)
-			]
-		];
-
-	return AdvancedSectionWidget;
 }
 
 bool SMetaHumanCharacterEditorImportFromTemplateToolView::IsHeadMeshPropertyEnabledByClass(TSubclassOf<UStreamableRenderAsset> Class) const

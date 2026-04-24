@@ -197,9 +197,6 @@ private:
 	/** Creates the section widget for showing the Body Joints properties */
 	TSharedRef<SWidget> CreateImportBodyJointsSection();
 
-	/** Creates the section widget for showing the Advanced properties */
-	TSharedRef<SWidget> CreateImportAdvancedSection();
-
 	/** True if the head mesh properties should be enabled. */
 	bool IsHeadMeshPropertyEnabledByClass(TSubclassOf<UStreamableRenderAsset> Class) const;
 
