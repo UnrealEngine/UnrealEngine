@@ -26,7 +26,10 @@ enum class ECompositeStateChangeType : uint8
 	Release
 };
 
-/** Base class for defining a composite layer object, and its associated render proxy. */
+/**
+ * Base class for a composite layer: a named unit that merges an input into the composite stack and runs sub-passes on it.
+ * Subclasses spawn a per-frame render proxy via GetProxy() and own a list of UCompositePassBase to apply after merging.
+ */
 UCLASS(MinimalAPI, Abstract, EditInlineNew)
 class UCompositeLayerBase : public UCompositePassBase
 {

@@ -28,7 +28,10 @@ enum class ECompositePassScaleMode : uint8
 	Manual,
 };
 
-/** 2D transform pass: scale, rotate, and translate footage in UV space. */
+/**
+ * Scales, rotates and translates the layer input in UV space.
+ * Supports aspect-ratio fit, padding removal and manual scale modes.
+ */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Transform 2D"))
 class UCompositePassTransform2D : public UCompositePassBase
 {

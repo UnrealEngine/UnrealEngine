@@ -35,9 +35,9 @@ struct FCompositeTemperatureSettings
 };
 
 /**
- * Color grade pass.
- * Assumes input is in linear working color space.
-*/
+ * Applies exposure, contrast, saturation, temperature and color-wheel adjustments to the layer input.
+ * Assumes input is in the linear working color space.
+ */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Color Grading"))
 class UCompositePassColorGrading : public UCompositePassBase
 {

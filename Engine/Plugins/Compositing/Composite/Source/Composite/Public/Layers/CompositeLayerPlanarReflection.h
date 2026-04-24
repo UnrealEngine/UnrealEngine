@@ -13,8 +13,9 @@ class ACompositeActor;
 class USceneCaptureComponent2D;
 
 /**
-* Layer for planar reflection of selected actors.
-*/
+ * Layer that renders a planar reflection of selected actors via a mirrored scene capture.
+ * The result is blended as a reflection contribution onto the layer below.
+ */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Planar Reflection"))
 class UCompositeLayerPlanarReflection : public UCompositeLayerBase
 {

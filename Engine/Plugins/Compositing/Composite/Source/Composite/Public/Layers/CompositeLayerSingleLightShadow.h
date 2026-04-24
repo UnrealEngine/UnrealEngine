@@ -22,11 +22,11 @@ class ALight;
 class UCompositeSceneCapture2DComponent;
 
 /**
-* Layer for catching shadows from a single light.
-* 
-* Classic shadow map percentage-closer filtering technique (without cascades), defaulting to 5x5.
-* Implemented with custom render passes for minimal performance cost.
-*/
+ * Layer that catches shadows cast by registered actors from a single specified light.
+ *
+ * Uses classic shadow-map percentage-closer filtering (5x5 by default, no cascades).
+ * Implemented with custom render passes for minimal performance cost.
+ */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Single Light Shadow"))
 class UCompositeLayerSingleLightShadow : public UCompositeLayerBase
 {

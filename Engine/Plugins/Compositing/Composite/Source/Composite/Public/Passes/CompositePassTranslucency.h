@@ -26,7 +26,10 @@ enum class ECompositeAlphaOverride : uint8
 	One,
 };
 
-/** Translucency pass to modify alpha. */
+/**
+ * Modifies the layer alpha channel.
+ * Supports alpha-premultiplication toggles, fade and explicit alpha overrides.
+ */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Translucency"))
 class UCompositePassTranslucency : public UCompositePassBase
 {

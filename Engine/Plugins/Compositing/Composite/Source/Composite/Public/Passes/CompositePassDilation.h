@@ -21,7 +21,10 @@ enum class ECompositeDilationChannel : uint8
 };
 ENUM_CLASS_FLAGS(ECompositeDilationChannel);
 
-/** Morphological dilation/erosion composite pass. */
+/**
+ * Morphologically dilates or erodes selected channels of the layer input by a configurable pixel radius.
+ * Used to grow or shrink mattes before downstream compositing operations.
+ */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Dilation Pass"))
 class UCompositePassDilation : public UCompositePassBase
 {

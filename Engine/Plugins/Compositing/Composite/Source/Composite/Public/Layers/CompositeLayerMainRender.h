@@ -9,8 +9,9 @@
 #define UE_API COMPOSITE_API
 
 /**
-* Main render layer fetching scene color at current post-processing location (SSR Input and/or After Tonemap).
-*/
+ * Layer that fetches scene color from the main render during post-processing after tonemap.
+ * Preferable (for performance and rendering systems) to use the main render instead of additional scene captures.
+ */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Main Render"))
 class UCompositeLayerMainRender : public UCompositeLayerBase
 {
