@@ -18,6 +18,7 @@
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Framework/TypedElementRegistry.h"
+#include "TedsActorTableNames.h"
 #include "TEDS/ChaosVDParentDataStorageFactory.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "TEDS/ChaosVDParticleEditorDataFactory.h"
@@ -34,12 +35,22 @@ void FChaosVDWorldOutlinerTab::CreateWorldOutlinerWidget()
 	}
 
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 	using namespace UE::Editor::Outliner;
+
+	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (DataStorage == nullptr)
+	{
+		return;
+	}
+	const UScriptStruct* ActorTableTag = DataStorage->GetTagForTable(StandardActorTableName);
+	checkf(ActorTableTag, TEXT("Actor table tag not found. Ensure the table is registered before this query is first built."));
 
 	FQueryDescription OutlinerQueryDescription =
 		Select()
 			.ReadOnly<FTypedElementLabelColumn>()
-		.Where((TColumn<FChaosVDObjectDataTag>() || TColumn<FTypedElementActorTag>()) && TColumn<FTypedElementFromCVDWorldTag>() && TColumn<FChaosVDActiveObjectTag>())
+		.Where((TColumn<FChaosVDObjectDataTag>() || TColumn(ActorTableTag)) && 
+			TColumn<FTypedElementFromCVDWorldTag>() && TColumn<FChaosVDActiveObjectTag>())
 		.Compile();
 
 	FSceneOutlinerInitializationOptions InitOptions;

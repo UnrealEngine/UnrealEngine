@@ -6,6 +6,7 @@
 #include "Elements/Columns/TypedElementIconOverrideColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "TedsActorTableNames.h"
 #include "GameFramework/Actor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsActorIconOverrideQueries)
@@ -13,6 +14,7 @@
 void UActorIconOverrideDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -29,8 +31,9 @@ void UActorIconOverrideDataStorageFactory::RegisterQueries(UE::Editor::DataStora
 					}
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementSyncFromWorldTag, FTypedElementActorTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 			.None<FTypedElementIconOverrideColumn>()
 		.Compile());
 
@@ -56,7 +59,8 @@ void UActorIconOverrideDataStorageFactory::RegisterQueries(UE::Editor::DataStora
 					}
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementSyncFromWorldTag, FTypedElementActorTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 		.Compile());
 }

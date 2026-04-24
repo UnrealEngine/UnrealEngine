@@ -19,6 +19,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementSelectionInterface.h"
+#include "TedsActorTableNames.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDParticleEditorDataFactory)
 
@@ -39,6 +40,7 @@ void UChaosVDParticleEditorDataFactory::RegisterTables(UE::Editor::DataStorage::
 	Registry->RegisterElementInterface<ITedsTypedElementBridgeInterface>(NAME_CVD_StructDataElement, NewObject<UChaosVDTedsTypedElementBridgeInterface>());
 
 	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	TableHandle ObjectTable = DataStorage.RegisterTable
 		<
@@ -51,7 +53,7 @@ void UChaosVDParticleEditorDataFactory::RegisterTables(UE::Editor::DataStorage::
 	TableHandle ActorTable = DataStorage.RegisterTable
 		<FChaosVDObjectDataTag, FTypedElementFromCVDWorldTag, FVisibleInEditorColumn, FChaosVDTableRowParentColumn, FChaosVDActiveObjectTag>(
 		FName("CVD_ActorDataTable"),
-		FTableRegistrationOptions{ .SourceTable = DataStorage.FindTable(FName("Editor_StandardActorTable")) });
+		FTableRegistrationOptions{ .SourceTable = DataStorage.FindTable(StandardActorTableName) });
 
 	DataStorageCompatibility.RegisterTypeTableAssociation(FChaosVDBaseSceneObject::StaticStruct(), ObjectTable);
 	DataStorageCompatibility.RegisterTypeTableAssociation(AChaosVDSolverInfoActor::StaticClass(), ActorTable);

@@ -14,12 +14,12 @@
 #include "TedsOutlinerHelpers.h"
 #include "TedsOutlinerModule.h"
 #include "TedsOutlinerImpl.h"
-#include "Columns/TedsActorComponentCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
+#include "TedsActorTableNames.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
@@ -208,6 +208,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetFilters(UE::Editor::DataStorage::IC
 void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage, TMap<FName, TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const
 {
 	using namespace UE::Editor::Outliner;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	auto IsLevelALevelInstance = [](const FTypedElementLevelColumn& LevelColumn, const FTypedElementWorldColumn& WorldColumn)
 	{
@@ -352,8 +353,8 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 		DataStorage->RegisterQuery(
 			Select()
 			.Where()
-			.None<FActorComponentTypeTag>()
-			.Compile()), 
+			.None(DataStorage->GetTagForTable(ActorComponentTableName))
+			.Compile()),
 		true,
 		true
 		));

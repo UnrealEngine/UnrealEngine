@@ -52,6 +52,7 @@ public class ChaosVD : ModuleRules
 				"PropertyEditor",
 				"CommonMenuExtensions", 
 				"EditorWidgets", 
+				"TedsActorCompatibility",
 				"TedsOutliner",
 				"ChaosSolverEngine",
 				"Sockets",

@@ -8,7 +8,7 @@
 #include "Components/LightComponent.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/Handles.h"
-#include "Elements/Columns/TypedElementCompatibilityColumns.h" // FTypedElementActorTag
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
@@ -217,13 +217,19 @@ namespace LevelEditorActionsHelpers
 		// Note: this query currently never gets unregistered because it is constantly used in CanExecute calls
 		//  while the visibility submenu is open, and we can't unregister on module shutdown because the level
 		//  editor isn't really a module that would be deactivated. 
-		static QueryHandle Query = DataStorage->RegisterQuery(
-			Select()
-			.ReadOnly<FTypedElementWorldColumn, FVisibleInEditorColumn>()
-			.Where()
-			.None<FTypedElementActorTag>()
-			.All<FTypedElementSelectionColumn>()
-			.Compile());
+		static QueryHandle Query = [DataStorage]()
+		{
+			// StandardActorTableName can't be used due to circular dependencies
+			const UScriptStruct* ActorTableTag = DataStorage->GetTagForTable("Editor_StandardActorTable");
+			checkf(ActorTableTag, TEXT("Actor table tag not found. Ensure the table is registered before this query is first built."));
+			return DataStorage->RegisterQuery(
+				Select()
+					.ReadOnly<FTypedElementWorldColumn, FVisibleInEditorColumn>()
+				.Where()
+					.All<FTypedElementSelectionColumn>()
+					.None(ActorTableTag)
+				.Compile());
+		}();
 
 		FQueryResult QueryResult = DataStorage->RunQuery(Query, ERunQueryFlags::Default,  
 			[WorldIn, &VisitFn](EFlowControl& Flow, const FTypedElementWorldColumn& WorldColumn, const FVisibleInEditorColumn& VisibilityColumn)

@@ -3,7 +3,6 @@
 #include "TedsActorCompatibilityModule.h"
 
 #include "ActorComponentDebugHierarchyWidget/ActorComponentTree.h"
-#include "Columns/TedsActorComponentCompatibilityColumns.h"
 #include "GameFramework/Actor.h"
 #include "Components/ActorComponent.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"

@@ -3,11 +3,11 @@
 #include "Compatibility/TedsActorUIDisplayQueries.h"
 
 #include "ActorEditorUtils.h"
-#include "Columns/TedsActorComponentCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "TedsActorTableNames.h"
 #include "GameFramework/Actor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsActorUIDisplayQueries)
@@ -20,6 +20,7 @@ void UActorUIDisplayDataStorageFactory::RegisterQueries(UE::Editor::DataStorage:
 void UActorUIDisplayDataStorageFactory::RegisterSyncActorHideRowFromUITagQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 	
 	DataStorage.RegisterQuery(
 		Select(
@@ -37,8 +38,9 @@ void UActorUIDisplayDataStorageFactory::RegisterSyncActorHideRowFromUITagQuery(U
 					Context.AddColumns<FHideRowFromUITag>(Row);
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementSyncFromWorldTag, FTypedElementActorTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()
 	);
 	DataStorage.RegisterQuery(
@@ -60,8 +62,9 @@ void UActorUIDisplayDataStorageFactory::RegisterSyncActorHideRowFromUITagQuery(U
 					}
 				}
 			})
+		.From(ActorComponentTableName)
 		.Where()
-			.All<FTypedElementSyncFromWorldTag, FActorComponentTypeTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()
 	);
 }

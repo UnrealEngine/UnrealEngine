@@ -5,6 +5,7 @@
 #include "TedsTypedElementBridge/TedsTypedElementBridgeCapabilities.h"
 #include "Elements/Columns/TypedElementHandleColumn.h"
 #include "DataStorage/Features.h"
+#include "TedsActorTableNames.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementList.h"
@@ -37,17 +38,18 @@ void UTypedElementActorHandleDataStorageFactory::RegisterQueries(UE::Editor::Dat
 	}
 
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 	GetAllActorsQuery = DataStorage.RegisterQuery(
 	Select()
 		.ReadOnly<FTypedElementUObjectColumn>()
-	.Where()
-		.All<FTypedElementActorTag>()
+	.From(StandardActorTableName)
 	.Compile());
 }
 
 void UTypedElementActorHandleDataStorageFactory::RegisterQuery_ActorHandlePopulate(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	if (!ensureMsgf(ActorHandlePopulateQuery == InvalidQueryHandle, TEXT("Already registered query")))
 	{
@@ -69,8 +71,7 @@ void UTypedElementActorHandleDataStorageFactory::RegisterQuery_ActorHandlePopula
 				});
 			}
 		})
-	.Where()
-		.All<FTypedElementActorTag>()
+	.From(StandardActorTableName)
 	.Compile());
 }
 

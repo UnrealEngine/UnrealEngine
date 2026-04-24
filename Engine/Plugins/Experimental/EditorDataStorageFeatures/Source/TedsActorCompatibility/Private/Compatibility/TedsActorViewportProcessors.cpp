@@ -8,6 +8,7 @@
 #include "Elements/Columns/TypedElementViewportColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "TedsActorTableNames.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "HAL/IConsoleManager.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
@@ -23,7 +24,7 @@ namespace UE::Editor::DataStorage::Private
 		FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Output)
 			{
 				using namespace UE::Editor::DataStorage::Queries;
-
+				
 				TRACE_CPUPROFILER_EVENT_SCOPE(TEDS.Debug.AddOverlayColorToSelectionCommand);
 
 				if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
@@ -134,7 +135,7 @@ namespace UE::Editor::DataStorage::Private
 		FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Output)
 			{
 				using namespace UE::Editor::DataStorage::Queries;
-
+	
 				TRACE_CPUPROFILER_EVENT_SCOPE(TEDS.Debug.AddOverlayColorToSelectionCommand);
 
 				if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
@@ -179,6 +180,7 @@ void UActorViewportDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::
 void UActorViewportDataStorageFactory::RegisterOutlineColorColumnToActor(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -196,14 +198,16 @@ void UActorViewportDataStorageFactory::RegisterOutlineColorColumnToActor(UE::Edi
 					});
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncBackToWorldTag>()
+			.All<FTypedElementSyncBackToWorldTag>()
 		.Compile());
 }
 
 void UActorViewportDataStorageFactory::RegisterOverlayColorColumnToActor(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 	
 	auto RefreshActorOverlayColor = [](FTypedElementUObjectColumn& Actor, const FTypedElementViewportOverlayColorColumn& ViewportColor)
 		{
@@ -225,8 +229,7 @@ void UActorViewportDataStorageFactory::RegisterOverlayColorColumnToActor(UE::Edi
 				.SetExecutionMode(EExecutionMode::GameThread),
 				RefreshActorOverlayColor
 			)
-		.Where()
-			.All<FTypedElementActorTag>()
+		.From(StandardActorTableName)
 		.Compile());
 
 	DataStorage.RegisterQuery(
@@ -236,8 +239,9 @@ void UActorViewportDataStorageFactory::RegisterOverlayColorColumnToActor(UE::Edi
 				.SetExecutionMode(EExecutionMode::GameThread),
 				RefreshActorOverlayColor
 			)
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementViewportOverlayColorDirtyFlag>()
+			.All<FTypedElementViewportOverlayColorDirtyFlag>()
 		.Compile());
 
 	DataStorage.RegisterQuery(
@@ -250,8 +254,9 @@ void UActorViewportDataStorageFactory::RegisterOverlayColorColumnToActor(UE::Edi
 					ActorQueryContext.RemoveColumns<FTypedElementViewportOverlayColorDirtyFlag>(ObjectRow);
 				}
 			)
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementViewportOverlayColorDirtyFlag>()
+			.All<FTypedElementViewportOverlayColorDirtyFlag>()
 		.Compile());
 
 	DataStorage.RegisterQuery(
@@ -270,7 +275,6 @@ void UActorViewportDataStorageFactory::RegisterOverlayColorColumnToActor(UE::Edi
 					});
 				}
 			})
-		.Where()
-			.All<FTypedElementActorTag>()
+		.From(StandardActorTableName)
 		.Compile());
 }

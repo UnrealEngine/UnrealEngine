@@ -8,6 +8,7 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "TedsActorTableNames.h"
 #include "GameFramework/Actor.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerInstance.h"
@@ -74,6 +75,7 @@ void UActorWorldPartitionDataLayerDataStorageFactory::RegisterQueries(UE::Editor
 void UActorWorldPartitionDataLayerDataStorageFactory::RegisterActorAddWorldPartitionDataLayerColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -92,8 +94,9 @@ void UActorWorldPartitionDataLayerDataStorageFactory::RegisterActorAddWorldParti
 					Context.AddColumn(Row, FWorldPartitionDataLayerColumn{ .DataLayers = UE::Editor::DataStorage::Private::BuildDataLayerString(Actor) });
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag, FLevelColumn>()
+			.All<FTypedElementSyncFromWorldTag, FLevelColumn>()
 			.None<FWorldPartitionDataLayerColumn>()
 		.Compile()
 	);
@@ -102,6 +105,7 @@ void UActorWorldPartitionDataLayerDataStorageFactory::RegisterActorAddWorldParti
 void UActorWorldPartitionDataLayerDataStorageFactory::RegisterActorWorldPartitionDataLayerToColumnQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -114,8 +118,9 @@ void UActorWorldPartitionDataLayerDataStorageFactory::RegisterActorWorldPartitio
 					DataLayerColumn.DataLayers = UE::Editor::DataStorage::Private::BuildDataLayerString(Actor);
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()
 	);
 }

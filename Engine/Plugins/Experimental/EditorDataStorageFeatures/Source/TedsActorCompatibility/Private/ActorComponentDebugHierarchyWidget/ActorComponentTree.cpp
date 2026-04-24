@@ -3,6 +3,7 @@
 #include "ActorComponentTree.h"
 
 #include "SActorComponentTreeWidget.h"
+#include "TedsActorTableNames.h"
 #include "TedsHierarchyNode.h"
 #include "TedsQueryNode.h"
 #include "TedsQueryNode.h"
@@ -35,6 +36,7 @@ namespace UE::Editor::DataStorage::ActorCompatibility
 			{
 				using namespace  UE::Editor::DataStorage;
 				using namespace UE::Editor::DataStorage::Queries;
+				using namespace UE::Editor::DataStorage::ActorCompatibility;
 				const TSharedRef<SDockTab> MajorTab = SNew(SDockTab)
 					.TabRole(ETabRole::MajorTab);
 
@@ -49,8 +51,7 @@ namespace UE::Editor::DataStorage::ActorCompatibility
 					QueryNode->SetQuery(
 						Select()
 						.ReadOnly<FTypedElementSelectionColumn>()
-						.Where()
-							.All<FTypedElementActorTag>()
+						.From(StandardActorTableName)
 						.Compile());
 
 					auto FilterRowsBySelectionSet = [](

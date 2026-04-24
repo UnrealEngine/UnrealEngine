@@ -6,6 +6,7 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "TedsActorTableNames.h"
 #include "GameFramework/Actor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsActorVisibilityQueries)
@@ -20,6 +21,7 @@ void UActorVisibilityDataStorageFactory::RegisterQueries(UE::Editor::DataStorage
 void UActorVisibilityDataStorageFactory::RegisterActorAddVisibilityColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -32,8 +34,9 @@ void UActorVisibilityDataStorageFactory::RegisterActorAddVisibilityColumn(UE::Ed
 					Context.AddColumn(Row, FVisibleInEditorColumn{ .bIsVisibleInEditor = !ActorInstance->IsTemporarilyHiddenInEditor() });
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 			.None<FVisibleInEditorColumn>()
 		.Compile()
 	);
@@ -42,6 +45,7 @@ void UActorVisibilityDataStorageFactory::RegisterActorAddVisibilityColumn(UE::Ed
 void UActorVisibilityDataStorageFactory::RegisterActorVisibilityToColumnQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -54,8 +58,9 @@ void UActorVisibilityDataStorageFactory::RegisterActorVisibilityToColumnQuery(UE
 					VisibilityColumn.bIsVisibleInEditor = !ActorInstance->IsTemporarilyHiddenInEditor();
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()
 	);
 }
@@ -63,6 +68,7 @@ void UActorVisibilityDataStorageFactory::RegisterActorVisibilityToColumnQuery(UE
 void UActorVisibilityDataStorageFactory::RegisterVisibilityColumnToActorQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	struct FSetActorVisibilityCommand
 	{
@@ -94,8 +100,9 @@ void UActorVisibilityDataStorageFactory::RegisterVisibilityColumnToActorQuery(UE
 							});
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FVisibilityChangedTag>()
+			.All<FVisibilityChangedTag>()
 		.Compile()
 	);
 }

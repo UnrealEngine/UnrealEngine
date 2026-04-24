@@ -8,6 +8,7 @@
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "TedsActorTableNames.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
@@ -98,6 +99,7 @@ void UActorParentDataStorageFactory::RegisterActorParentQueries(UE::Editor::Data
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	InDataStorage.RegisterQuery(
 		Select(
@@ -128,8 +130,9 @@ void UActorParentDataStorageFactory::RegisterActorParentQueries(UE::Editor::Data
 				}
 			})
 		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementSyncFromWorldTag, FTypedElementActorTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 			.None(InDataStorage.GetChildTagType(EditorActorHierarchyHandle))
 		.Compile());
 
@@ -169,8 +172,9 @@ void UActorParentDataStorageFactory::RegisterActorParentQueries(UE::Editor::Data
 				Context.SetParentRow(TargetRow, InvalidRowHandle);
 			})
 		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 		.Compile());
 }
 

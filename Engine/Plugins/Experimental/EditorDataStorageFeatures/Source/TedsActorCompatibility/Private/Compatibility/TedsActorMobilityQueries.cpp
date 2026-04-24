@@ -6,6 +6,7 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Columns/TedsActorMobilityColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "TedsActorTableNames.h"
 #include "GameFramework/Actor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsActorMobilityQueries)
@@ -20,6 +21,7 @@ void UActorMobilityDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::
 void UActorMobilityDataStorageFactory::RegisterActorAddMobilityColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -36,8 +38,9 @@ void UActorMobilityDataStorageFactory::RegisterActorAddMobilityColumn(UE::Editor
 					}
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 			.None<FTedsActorMobilityColumn>()
 		.Compile()
 	);
@@ -46,6 +49,7 @@ void UActorMobilityDataStorageFactory::RegisterActorAddMobilityColumn(UE::Editor
 void UActorMobilityDataStorageFactory::RegisterActorMobilityToColumnQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -62,8 +66,9 @@ void UActorMobilityDataStorageFactory::RegisterActorMobilityToColumnQuery(UE::Ed
 					}
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()
 	);
 }
@@ -71,6 +76,7 @@ void UActorMobilityDataStorageFactory::RegisterActorMobilityToColumnQuery(UE::Ed
 void UActorMobilityDataStorageFactory::RegisterMobilityColumnToActorQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -86,8 +92,9 @@ void UActorMobilityDataStorageFactory::RegisterMobilityColumnToActorQuery(UE::Ed
 						}
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncBackToWorldTag>()
+			.All<FTypedElementSyncBackToWorldTag>()
 		.Compile()
 	);
 }

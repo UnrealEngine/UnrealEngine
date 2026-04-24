@@ -143,11 +143,14 @@ namespace UE::EditorActor::Private
 		TFunction<void(const ICoreProvider& Context, RowHandle Owner, RowHandle Target)> VisitFn)
 	{
 		// Gather selected rows with matching world
+		// StandardActorTableName can't be used due to circular dependencies
+		const UScriptStruct* ActorTableTag = DataStorage.GetTagForTable("Editor_StandardActorTable");
+		checkf(ActorTableTag, TEXT("Actor table tag not found. Ensure the table is registered before this query is first built."));
 		QueryHandle Query = DataStorage.RegisterQuery(
 			Select()
 			.ReadOnly<FTypedElementWorldColumn>()
 			.Where()
-			.None<FTypedElementActorTag>()
+			.None(ActorTableTag)
 			.All<FTypedElementSelectionColumn>()
 			.Compile());
 		ON_SCOPE_EXIT{ DataStorage.UnregisterQuery(Query); };
@@ -191,11 +194,14 @@ namespace UE::EditorActor::Private
 			// This is the simpler case- just change the selected items.
 
 			// Query gets world and visibility columns for all selected non-actors
+			// StandardActorTableName can't be used due to circular dependencies
+			const UScriptStruct* ActorTableTag = DataStorage->GetTagForTable("Editor_StandardActorTable");
+			checkf(ActorTableTag, TEXT("Actor table tag not found. Ensure the table is registered before this query is first built."));
 			QueryHandle Query = DataStorage->RegisterQuery(
 				Select()
 				.ReadOnly<FTypedElementWorldColumn, FVisibleInEditorColumn>()
 				.Where()
-				.None<FTypedElementActorTag>()
+				.None(ActorTableTag)
 				.All<FTypedElementSelectionColumn>()
 				.Compile());
 			ON_SCOPE_EXIT{ DataStorage->UnregisterQuery(Query); };
@@ -244,11 +250,14 @@ namespace UE::EditorActor::Private
 			return;
 		}
 		
+		// StandardActorTableName can't be used due to circular dependencies
+		const UScriptStruct* ActorTableTag = DataStorage->GetTagForTable("Editor_StandardActorTable");
+		checkf(ActorTableTag, TEXT("Actor table tag not found. Ensure the table is registered before this query is first built."));
 		QueryHandle Query = DataStorage->RegisterQuery(
 			Select()
 			.ReadOnly<FTypedElementWorldColumn, FVisibleInEditorColumn>()
 			.Where()
-			.None<FTypedElementActorTag>()
+			.None(ActorTableTag)
 			.Compile());
 		ON_SCOPE_EXIT{ DataStorage->UnregisterQuery(Query); };
 		RunSetVisibilityQuery(*DataStorage, Query, WorldIn, bVisible);
@@ -285,11 +294,14 @@ namespace UE::EditorActor::Private
 		if (!bIncludeHierarchy)
 		{
 			// Query gets world and visibility columns for all selected non-actors
+			// StandardActorTableName can't be used due to circular dependencies
+			const UScriptStruct* ActorTableTag = DataStorage->GetTagForTable("Editor_StandardActorTable");
+			checkf(ActorTableTag, TEXT("Actor table tag not found. Ensure the table is registered before this query is first built."));
 			QueryHandle Query = DataStorage->RegisterQuery(
 				Select()
 				.ReadOnly<FTypedElementWorldColumn, FVisibleInEditorColumn>()
 				.Where()
-				.None<FTypedElementActorTag>()
+				.None(ActorTableTag)
 				.All<FTypedElementSelectionColumn>()
 				.Compile());
 			ON_SCOPE_EXIT{ DataStorage->UnregisterQuery(Query); };

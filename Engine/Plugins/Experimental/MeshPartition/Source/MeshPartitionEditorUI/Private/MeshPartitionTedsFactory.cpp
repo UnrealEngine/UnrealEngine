@@ -20,6 +20,7 @@
 #include "Elements/Framework/TypedElementIndexHasher.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Framework/TypedElementRowHandleArray.h"
+#include "TedsActorTableNames.h"
 
 #include "Columns/LayerOutlinerColumns.h"
 #include "Columns/TedsOutlinerColumns.h"
@@ -90,12 +91,13 @@ void UMegaMeshTedsFactory::RegisterTables(Editor::DataStorage::ICoreProvider& Da
 	Editor::DataStorage::ICompatibilityProvider& CompatibilityDataStorage)
 {
 	using namespace Editor::DataStorage;
-	
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
+
 	MegaMeshTable = DataStorage.RegisterTable<
 		FTypedElementUObjectColumn, FIsMegaMeshObjectTag, FMegaMeshRowParentColumn,
 		FMegaMeshDrawBoundsColumn, FMegaMeshBuildToStatus, FMegaMeshTimingStatistics>(
 			UMegaMeshEditorUISubsystem::Local::SceneMegaMeshesTableName,
-			FTableRegistrationOptions{ .SourceTable = DataStorage.FindTable(FName(TEXT("Editor_StandardActorTable"))) });
+			FTableRegistrationOptions{ .SourceTable = DataStorage.FindTable(StandardActorTableName) });
 
 	MegaMeshDefinitionTable = DataStorage.RegisterTable<FTypedElementUObjectColumn, FIsMegaMeshDefinitionObjectTag>(
 		UMegaMeshEditorUISubsystem::Local::SceneMegaMeshDefinitionTableName,

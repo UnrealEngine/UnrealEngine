@@ -63,12 +63,9 @@ struct FTypedElementClassDefaultObjectTag final : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
-/**
- * Tag to identify a row with an actor. If there's a FTypedElementUObjectColumn, the stored object will be
- * an actor if this tag is present.
- */
-USTRUCT(meta = (DisplayName = "Actor"))
-struct FTypedElementActorTag final : public FEditorDataStorageTag
+USTRUCT(meta = (DisplayName = "Actor", Deprecated = "5.8",
+	DeprecationMessage = "Use GetTagForTable(StandardActorTableName) instead."))
+struct UE_DEPRECATED(5.8, "Use GetTagForTable(StandardActorTableName) instead.") FTypedElementActorTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };

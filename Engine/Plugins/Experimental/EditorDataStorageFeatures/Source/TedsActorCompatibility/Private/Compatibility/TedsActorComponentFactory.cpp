@@ -2,7 +2,6 @@
 
 #include "TedsActorComponentFactory.h"
 
-#include "Columns/TedsActorComponentCompatibilityColumns.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
@@ -13,6 +12,7 @@
 #include "Engine/Level.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
 #include "GameFramework/Actor.h"
+#include "TedsActorTableNames.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsActorComponentFactory)
 
@@ -26,12 +26,13 @@ static bool bEnableActorComponentCompatibility = true;
 void UTedsActorComponentFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage;
-	
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
+
 	if (bEnableActorComponentCompatibility)
 	{
-		TableHandle ActorComponentTable = 
-			DataStorage.RegisterTable<FActorComponentTypeTag, FLevelColumn, FTypedElementLabelColumn, FTypedElementLabelHashColumn>(
-				FName("Editor_ActorComponentTable"),
+		TableHandle ActorComponentTable =
+			DataStorage.RegisterTable<FLevelColumn, FTypedElementLabelColumn, FTypedElementLabelHashColumn>(
+				ActorComponentTableName,
 				FTableRegistrationOptions
 				{ 
 					.SourceTable = DataStorage.FindTable(FName(TEXT("Editor_StandardUObjectTable"))) 
@@ -48,6 +49,7 @@ void UTedsActorComponentFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 	
 	if (bEnableActorComponentCompatibility)
 	{
@@ -108,8 +110,9 @@ void UTedsActorComponentFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 						}
 					}
 				})
+			.From(StandardActorTableName)
 			.Where()
-				.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+				.All<FTypedElementSyncFromWorldTag>()
 			.Compile());
 
 		// 2. For components that aren't a child, which means they don't have an associated owner, set up that owner
@@ -148,8 +151,9 @@ void UTedsActorComponentFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 					}
 				})
 				.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
+				.From(ActorComponentTableName)
 				.Where()
-					.All<FActorComponentTypeTag, FTypedElementSyncFromWorldTag>()
+					.All<FTypedElementSyncFromWorldTag>()
 				.Compile());
 
 		// Sync Actor Component Label
@@ -172,8 +176,9 @@ void UTedsActorComponentFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 					}
 				}
 			)
+			.From(ActorComponentTableName)
 			.Where()
-				.All<FActorComponentTypeTag, FTypedElementSyncFromWorldTag>()
+				.All<FTypedElementSyncFromWorldTag>()
 			.Compile());
 
 		// Sync Actor Component ULevel
@@ -193,8 +198,9 @@ void UTedsActorComponentFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 					}
 				}
 			)
+			.From(ActorComponentTableName)
 			.Where()
-				.All<FActorComponentTypeTag, FTypedElementSyncFromWorldTag>()
+				.All<FTypedElementSyncFromWorldTag>()
 			.Compile());
 	}
 }

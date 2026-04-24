@@ -7,6 +7,7 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "TedsActorTableNames.h"
 #include "GameFramework/Actor.h"
 #include "WorldPartition/LoaderAdapter/LoaderAdapterPinnedActors.h"
 #include "WorldPartition/WorldPartition.h"
@@ -23,6 +24,7 @@ void UActorWorldPartitionPinnedDataStorageFactory::RegisterQueries(UE::Editor::D
 void UActorWorldPartitionPinnedDataStorageFactory::RegisterActorAddWorldPartitionPinnedColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -46,8 +48,9 @@ void UActorWorldPartitionPinnedDataStorageFactory::RegisterActorAddWorldPartitio
 					}
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag, FLevelColumn>()
+			.All<FTypedElementSyncFromWorldTag, FLevelColumn>()
 			.None<FWorldPartitionPinnedColumn>()
 		.Compile()
 	);
@@ -56,6 +59,7 @@ void UActorWorldPartitionPinnedDataStorageFactory::RegisterActorAddWorldPartitio
 void UActorWorldPartitionPinnedDataStorageFactory::RegisterActorWorldPartitionPinnedToColumnQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -74,8 +78,9 @@ void UActorWorldPartitionPinnedDataStorageFactory::RegisterActorWorldPartitionPi
 					}
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()
 	);
 }
@@ -83,6 +88,7 @@ void UActorWorldPartitionPinnedDataStorageFactory::RegisterActorWorldPartitionPi
 void UActorWorldPartitionPinnedDataStorageFactory::RegisterWorldPartitionPinnedColumnToActorQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	struct FSetActorPinnedCommand
 	{
@@ -127,8 +133,9 @@ void UActorWorldPartitionPinnedDataStorageFactory::RegisterWorldPartitionPinnedC
 					});
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncBackToWorldTag>()
+			.All<FTypedElementSyncBackToWorldTag>()
 		.Compile()
 	);
 }

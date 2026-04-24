@@ -79,8 +79,8 @@ void UTedsActorFolderFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProv
 						}
 					}
 				})
+			.From("Editor_StandardActorTable") // StandardActorTableName can't be used due to circular dependencies
 			.Where()
-				.All<FTypedElementActorTag>()
 				.None<FHideRowFromUITag>() // We only want folders for actors visible in the UI
 			.Compile());
 	}

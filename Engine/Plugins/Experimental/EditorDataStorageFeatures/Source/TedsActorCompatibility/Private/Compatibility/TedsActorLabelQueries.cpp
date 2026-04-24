@@ -10,6 +10,7 @@
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Hash/CityHash.h"
 #include "ScopedTransaction.h"
+#include "TedsActorTableNames.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsActorLabelQueries)
 
@@ -24,6 +25,7 @@ void UActorLabelDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICo
 void UActorLabelDataStorageFactory::RegisterActorLabelToColumnQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 	
 	DataStorage.RegisterQuery(
 		Select(
@@ -44,14 +46,16 @@ void UActorLabelDataStorageFactory::RegisterActorLabelToColumnQuery(UE::Editor::
 				}
 			}
 		)
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 		.Compile());
 }
 
 void UActorLabelDataStorageFactory::RegisterLabelColumnToActorQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	struct FRenameActorCommand
 	{
@@ -91,8 +95,9 @@ void UActorLabelDataStorageFactory::RegisterLabelColumnToActorQuery(UE::Editor::
 				}
 			}
 		)
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncBackToWorldTag>()
+			.All<FTypedElementSyncBackToWorldTag>()
 		.Compile());
 }
 

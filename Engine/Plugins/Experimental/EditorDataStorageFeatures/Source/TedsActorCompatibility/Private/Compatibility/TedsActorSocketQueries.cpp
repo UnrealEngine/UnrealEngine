@@ -6,6 +6,7 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Columns/TedsActorSocketColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "TedsActorTableNames.h"
 #include "GameFramework/Actor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsActorSocketQueries)
@@ -19,6 +20,7 @@ void UActorSocketDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::IC
 void UActorSocketDataStorageFactory::RegisterActorAddSocketColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -36,8 +38,9 @@ void UActorSocketDataStorageFactory::RegisterActorAddSocketColumn(UE::Editor::Da
 					}
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 			.None<FTedsActorSocketColumn>()
 		.Compile()
 	);
@@ -46,6 +49,7 @@ void UActorSocketDataStorageFactory::RegisterActorAddSocketColumn(UE::Editor::Da
 void UActorSocketDataStorageFactory::RegisterActorSocketToColumnQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -66,8 +70,9 @@ void UActorSocketDataStorageFactory::RegisterActorSocketToColumnQuery(UE::Editor
 					}
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()
 	);
 }

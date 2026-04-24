@@ -9,6 +9,7 @@
 #include "Columns/TedsActorMobilityColumns.h"
 #include "DataStorage/Features.h"
 #include "GameFramework/Actor.h"
+#include "TedsActorTableNames.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsActorCompatibilityFactory)
 
@@ -34,14 +35,15 @@ void UTedsActorCompatibilityFactory::PreRegister(UE::Editor::DataStorage::ICoreP
 void UTedsActorCompatibilityFactory::RegisterTable(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	TableHandle UObjectTable = DataStorage.FindTable("Editor_StandardUObjectTable");
 	checkf(DataStorage.IsTableValid(UObjectTable), TEXT("Actor factor is unable to retrieve the UObject table, "
 		"which is a required template for the actor table."))
 
 	StandardActorTable = DataStorage.RegisterTable<
-		FTypedElementLabelColumn, FTypedElementLabelHashColumn, FTedsActorMobilityColumn, FTypedElementActorTag, FLevelColumn>(
-		FName("Editor_StandardActorTable"), FTableRegistrationOptions{ .SourceTable = UObjectTable });
+		FTypedElementLabelColumn, FTypedElementLabelHashColumn, FTedsActorMobilityColumn, FLevelColumn>(
+		StandardActorTableName, FTableRegistrationOptions{ .SourceTable = UObjectTable });
 
 	DataStorageCompatibility->RegisterTypeTableAssociation(AActor::StaticClass(), StandardActorTable);
 }

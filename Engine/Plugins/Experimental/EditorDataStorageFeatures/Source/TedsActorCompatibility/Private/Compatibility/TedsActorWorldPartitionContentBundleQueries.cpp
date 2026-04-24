@@ -7,6 +7,7 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "TedsActorTableNames.h"
 #include "GameFramework/Actor.h"
 #include "WorldPartition/ContentBundle/ContentBundleDescriptor.h"
 #include "WorldPartition/ContentBundle/ContentBundleEngineSubsystem.h"
@@ -41,6 +42,7 @@ void UActorWorldPartitionContentBundleDataStorageFactory::RegisterActorAddWorldP
 	UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -57,8 +59,9 @@ void UActorWorldPartitionContentBundleDataStorageFactory::RegisterActorAddWorldP
 						});
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag, FLevelColumn>()
+			.All<FTypedElementSyncFromWorldTag, FLevelColumn>()
 			.None<FWorldPartitionContentBundleColumn>()
 		.Compile()
 	);
@@ -68,6 +71,7 @@ void UActorWorldPartitionContentBundleDataStorageFactory::RegisterActorWorldPart
 	UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -82,8 +86,9 @@ void UActorWorldPartitionContentBundleDataStorageFactory::RegisterActorWorldPart
 					ContentBundleColumn.ContentBundle = UE::Editor::DataStorage::Private::BuildContentBundleString(Actor);
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()
 	);
 }

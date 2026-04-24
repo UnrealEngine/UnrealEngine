@@ -26,6 +26,8 @@ public class TedsRevisionControl : ModuleRules
 					"TypedElementFramework",
 				});
 
+			PrivateDependencyModuleNames.AddRange(new string[] { "TedsActorCompatibility" });
+
 			DynamicallyLoadedModuleNames.AddRange(new string[] {});
 		}
 	}

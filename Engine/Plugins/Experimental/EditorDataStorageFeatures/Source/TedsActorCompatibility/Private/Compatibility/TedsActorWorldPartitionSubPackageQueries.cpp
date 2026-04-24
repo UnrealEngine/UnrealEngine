@@ -7,6 +7,7 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "TedsActorTableNames.h"
 #include "GameFramework/Actor.h"
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "Engine/World.h"
@@ -22,6 +23,7 @@ void UActorWorldPartitionSubPackageDataStorageFactory::RegisterQueries(UE::Edito
 void UActorWorldPartitionSubPackageDataStorageFactory::RegisterActorAddWorldPartitionSubPackageColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -40,8 +42,9 @@ void UActorWorldPartitionSubPackageDataStorageFactory::RegisterActorAddWorldPart
 					Context.AddColumn(Row, FWorldPartitionSubPackageColumn{ .SubPackage = LevelInstance->GetWorldAssetPackage() });
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag, FTypedElementLevelColumn>()
+			.All<FTypedElementSyncFromWorldTag, FTypedElementLevelColumn>()
 			.None<FWorldPartitionSubPackageColumn>()
 		.Compile()
 	);
@@ -50,6 +53,7 @@ void UActorWorldPartitionSubPackageDataStorageFactory::RegisterActorAddWorldPart
 void UActorWorldPartitionSubPackageDataStorageFactory::RegisterActorWorldPartitionSubPackageToColumnQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -62,8 +66,9 @@ void UActorWorldPartitionSubPackageDataStorageFactory::RegisterActorWorldPartiti
 					SubPackageColumn.SubPackage = LevelInstance->GetWorldAssetPackage();
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()
 	);
 }
