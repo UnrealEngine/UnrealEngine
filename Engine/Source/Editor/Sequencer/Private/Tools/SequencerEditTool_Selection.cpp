@@ -371,10 +371,15 @@ public:
 		using namespace UE::Sequencer;
 
 		// Both the pinned and non-pinned track areas share the same FTrackAreaViewModel and
-		// thus the same edit tool, so OnPaint is invoked for both. Only draw the marquee in
-		// the track area that owns this drag operation.
-		const FVector2D OwnerOrigin = TrackArea.GetCachedGeometry().GetAccumulatedLayoutTransform().GetTranslation();
+		// thus the same edit tool, so OnPaint is invoked for both areas. Only draw the
+		// marquee in the owner track area.
+		//
+		// SWidget::Paint sets GetPaintSpaceGeometry() (PersistentState.AllottedGeometry)
+		// before calling OnPaint, so when the owner area is currently executing its OnPaint,
+		// TrackArea.GetPaintSpaceGeometry() == AllottedGeometry. For the non-owner area,
+		// AllottedGeometry is that area's own geometry, which differs from TrackArea's.
 		const FVector2D PaintOrigin = AllottedGeometry.GetAccumulatedLayoutTransform().GetTranslation();
+		const FVector2D OwnerOrigin = TrackArea.GetPaintSpaceGeometry().GetAccumulatedLayoutTransform().GetTranslation();
 		if (!PaintOrigin.Equals(OwnerOrigin))
 		{
 			return LayerId;
