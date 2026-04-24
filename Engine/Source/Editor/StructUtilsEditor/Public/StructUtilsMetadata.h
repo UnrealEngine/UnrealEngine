@@ -85,6 +85,7 @@ namespace UE::StructUtils::Metadata
 		extern STRUCTUTILSEDITOR_API const FLazyName UIMinName;
 		extern STRUCTUTILSEDITOR_API const FLazyName UIMaxName;
 		extern STRUCTUTILSEDITOR_API const FLazyName UnitsName;
+		extern STRUCTUTILSEDITOR_API const FLazyName ForceUnitsName;
 
 		STRUCTUTILSEDITOR_API bool SupportsClamping(const FPropertyBagPropertyDesc& InDesc);
 		STRUCTUTILSEDITOR_API bool SupportsSettingUnits(const FPropertyBagPropertyDesc& InDesc);
