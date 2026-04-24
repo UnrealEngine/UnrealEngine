@@ -1733,11 +1733,8 @@ void FEditorFileUtils::SaveAssetsAs(const TArray<UObject*>& Assets, TArray<UObje
 			if (DuplicatedAsset != nullptr)
 			{
 				// update duplicated asset & notify asset registry
-				if (Asset->HasAnyFlags(RF_Transient))
-				{
-					DuplicatedAsset->ClearFlags(RF_Transient);
-					DuplicatedAsset->SetFlags(RF_Public | RF_Standalone);
-				}
+				DuplicatedAsset->ClearFlags(RF_Transient);
+				DuplicatedAsset->SetFlags(RF_Public | RF_Standalone);
 
 				if (Asset->GetOutermost()->HasAnyPackageFlags(PKG_DisallowExport))
 				{
