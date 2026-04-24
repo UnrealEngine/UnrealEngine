@@ -76,12 +76,6 @@ FRigUnit_SetupShapeLibraryFromLayer_Execute()
 	{
 		return;
 	}
-
-	URigHierarchyController* Controller = ExecuteContext.Hierarchy->GetController(true);
-	if (!Controller)
-	{
-		return;
-	}
 	
 	USkeletalMeshComponent* SkeletalMeshComponent = ExecuteContext.UnitContext.RequestDataSource<USkeletalMeshComponent>(UControlRig::OwnerComponent);
 	USkeletalMesh* SkeletalMesh = SkeletalMeshComponent ? SkeletalMeshComponent->GetSkeletalMeshAsset() : nullptr;
@@ -114,45 +108,64 @@ FRigUnit_SetupShapeLibraryFromLayer_Execute()
 		FString LibraryName(SkeletalMeshPath.GetSubPathUtf8String());
 		LibraryName += LayerName.ToString();
 	
-		UControlRig* ControlRig = ExecuteContext.ControlRig;
-		const TMap<FString, FString>& LibraryNames = ControlRig->GetShapeLibraryNameMap();
-		if (!LibraryNames.Contains(LibraryName))
-		{
-			UObjectBase* Found = FindObjectWithOuter(SkeletalMesh, UControlRigShapeLibrary::StaticClass(), LayerName);
-			if (!Found)
-			{
-				// replace with a dmc factory placeholder
-				UControlRigShapeLibrary* NewDMCShapeLibrary = NewObject<UControlRigShapeLibrary>(SkeletalMesh, LayerName, RF_NoFlags);
-				NewDMCShapeLibrary->DefaultShape.ShapeName = NAME_None;
-				NewDMCShapeLibrary->Shapes.Reserve(GroupNames.Num());
-				NewDMCShapeLibrary->DefaultMaterial = UE::DMC::GetMaterial();
-				NewDMCShapeLibrary->XRayMaterial = UE::DMC::GetMaterial();
-				NewDMCShapeLibrary->MaterialHoveredParameter = TEXT("Hovered");
-				NewDMCShapeLibrary->MaterialHoveredColorParameter = TEXT("HoveredColor");
-
-				const FGroupSubMeshes& GroupSubMeshes = UE::DMC::GetSubMeshes(SkeletalMesh, &DynaMesh, LayerName);
-				const TArray<TObjectPtr<USkeletalMesh>>& SubMeshes = GroupSubMeshes.GetSubSkeletalMeshes();
+		const FGroupSubMeshes& GroupSubMeshes = UE::DMC::GetSubMeshes(SkeletalMesh, &DynaMesh, LayerName);
+		const TArray<TObjectPtr<USkeletalMesh>>& SubMeshes = GroupSubMeshes.GetSubSkeletalMeshes();
 		
-				TArray<TPair<int32, int32>> GroupIdToSubMesh = GroupSubMeshes.GetGroupIdToSubMesh().Array();
-				Algo::SortBy(GroupIdToSubMesh, [&LabelAdapter](const TPair<int32, int32>& In)
+		UControlRigShapeLibrary* ShapeLibrary = [SkeletalMesh, LayerName, &SubMeshes]()
+		{
+			if (UObjectBase* Found = FindObjectWithOuter(SkeletalMesh, UControlRigShapeLibrary::StaticClass(), LayerName))
+			{
+				UControlRigShapeLibrary* ShapeLibrary = static_cast<UControlRigShapeLibrary*>(Found);
+				auto ShouldReset = [ShapeLibrary, &SubMeshes]()
 				{
-					return LabelAdapter.GetValueFromGroup(In.Key);
-				},
-				FNameLexicalLess());
+					if (ShapeLibrary->Shapes.Num() != SubMeshes.Num())
+					{
+						return true;
+					}
+						
+					return ShapeLibrary->Shapes.ContainsByPredicate([&SubMeshes](const FControlRigShapeDefinition& ShapeDefinition)
+					{
+						UObject* Proxy = ShapeDefinition.ShapeProxy.Get();
+						USkeletalMesh* SkeletalMesh = Proxy ? Proxy->GetTypedOuter<USkeletalMesh>() : nullptr;
+						if (!SkeletalMesh)
+						{
+							return true;
+						}
+						return !SubMeshes.Contains(SkeletalMesh);
+					});
+				};
 				
-				for (int32 Index = 0; Index < SubMeshes.Num(); ++Index)
+				if (ShouldReset())
 				{
-					const auto& [GroudID, SubMeshIndex] = GroupIdToSubMesh[Index];
-					
+					ShapeLibrary->Shapes.Reset();
+				}
+				return ShapeLibrary;
+			}
+			
+			return NewObject<UControlRigShapeLibrary>(SkeletalMesh, LayerName, RF_Public | RF_Standalone);
+		}();
+		
+		if (ShapeLibrary)
+		{
+			if (ShapeLibrary->Shapes.IsEmpty())
+			{
+				ShapeLibrary->DefaultShape.ShapeName = NAME_None;
+				ShapeLibrary->Shapes.Reserve(GroupNames.Num());
+				ShapeLibrary->DefaultMaterial = UE::DMC::GetMaterial();
+				ShapeLibrary->XRayMaterial = UE::DMC::GetMaterial();
+				ShapeLibrary->MaterialHoveredParameter = TEXT("Hovered");
+				ShapeLibrary->MaterialHoveredColorParameter = TEXT("HoveredColor");
+			
+				for (const auto& [GroudID, SubMeshIndex]: GroupSubMeshes.GetGroupIdToSubMesh())
+				{
 					ensure(SubMeshes.IsValidIndex(SubMeshIndex));
-					
+				
 					USkeletalMesh* SubSkeletalMesh = SubMeshes.IsValidIndex(SubMeshIndex) ? SubMeshes[SubMeshIndex].Get() : nullptr;
 					if (ensure(SubSkeletalMesh))
 					{
-						FControlRigShapeDefinition& ShapeDefinition = NewDMCShapeLibrary->Shapes.Emplace_GetRef();
+						FControlRigShapeDefinition& ShapeDefinition = ShapeLibrary->Shapes.Emplace_GetRef();
 						ShapeDefinition.ShapeName = LabelAdapter.GetValueFromGroup(GroudID);
-						// ShapeDefinition.ShapeProxy = SubSkeletalMesh;
-						ShapeDefinition.ShapeProxy = NewObject<UDirectMeshControlProxy>(SubSkeletalMesh);
+						ShapeDefinition.ShapeProxy = NewObject<UDirectMeshControlProxy>(SubSkeletalMesh, NAME_None, RF_Public | RF_Standalone);
 						ShapeDefinition.PostSetupFunction = [GroudID](AControlRigShapeActor* InShape)
 						{
 							if (USkeletalMeshComponent* DMCComponent = InShape ? Cast<USkeletalMeshComponent>(InShape->ProxyComponent.Get()) : nullptr)
@@ -195,16 +208,15 @@ FRigUnit_SetupShapeLibraryFromLayer_Execute()
 						};
 					}
 				}
+				
+				Algo::SortBy(ShapeLibrary->Shapes, [](const FControlRigShapeDefinition& ShapeDefinition)
+				{
+					return ShapeDefinition.ShapeName;
+				}, FNameLexicalLess());
+			}
 
-				constexpr bool bDoNotLogResults = false;
-				ExecuteContext.OnAddShapeLibraryDelegate.Execute(&ExecuteContext, LibraryName, NewDMCShapeLibrary, bDoNotLogResults);
-			}
-			else
-			{
-				UControlRigShapeLibrary* FoundDMCShapeLibrary = static_cast<UControlRigShapeLibrary*>(Found);
-				constexpr bool bDoNotLogResults = false;
-				ExecuteContext.OnAddShapeLibraryDelegate.Execute(&ExecuteContext, LibraryName, FoundDMCShapeLibrary, bDoNotLogResults);
-			}
+			constexpr bool bDoNotLogResults = false;
+			ExecuteContext.OnAddShapeLibraryDelegate.Execute(&ExecuteContext, LibraryName, ShapeLibrary, bDoNotLogResults);
 		}
 	}
 }
