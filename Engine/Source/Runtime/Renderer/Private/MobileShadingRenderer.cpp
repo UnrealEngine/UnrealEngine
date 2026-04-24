@@ -1239,12 +1239,11 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	}
 
 	// Substrate initialization is always run even when not enabled.
+	ShadingEnergyConservation::Init(GraphBuilder, Views);
 	if (Substrate::IsSubstrateEnabled())
 	{
 		for (FViewInfo& View : Views)
 		{
-			ShadingEnergyConservation::Init(GraphBuilder, View);
-
 			FGlintShadingLUTsStateData::Init(GraphBuilder, View);
 		}
 	}

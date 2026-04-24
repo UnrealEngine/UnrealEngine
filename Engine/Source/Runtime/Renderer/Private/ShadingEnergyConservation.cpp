@@ -419,40 +419,49 @@ IMPLEMENT_SHADER_TYPE(, FBuildShadingEnergyConservationTableCS, TEXT("/Engine/Pr
 namespace ShadingEnergyConservation
 {
 
-void Init(FRDGBuilder& GraphBuilder, const FViewInfo& View)
+void Init(FRDGBuilder& GraphBuilder, TArray<FViewInfo>& Views)
 {
-	if (GetSettings(View).bNeedData)
+	FShadingEnergyConservationResources& Out = GShadingEnergyConservationResources;
+
+	// Change this to true in order to regenerate the energy tables, and manually copy the coefficients into ShadingEnergyConservationData.h
+	const bool bRuntimeGeneration = CVarShadingEnergyConservation_RuntimeGeneration.GetValueOnRenderThread() > 0;
+	const int Size2D = FMath::Clamp(CVarShadingEnergyConservation_TableResolution.GetValueOnRenderThread(), 16, 512);
+	const int Size2DMaxLUT = 32; // Must match GGX_MAX_LUT_RESOLUTION
+
+	bool bNeedEnergyConservationLutData = false;
+	for (auto& View : Views)
 	{
-		FShadingEnergyConservationResources& Out = GShadingEnergyConservationResources;
-
-		// Change this to true in order to regenerate the energy tables, and manually copy the coefficients into ShadingEnergyConservationData.h
-		const bool bRuntimeGeneration = CVarShadingEnergyConservation_RuntimeGeneration.GetValueOnRenderThread() > 0;
-		const int Size2D = FMath::Clamp(CVarShadingEnergyConservation_TableResolution.GetValueOnRenderThread(), 16, 512);
-		const int Size2DMaxLUT = 32; // Must match GGX_MAX_LUT_RESOLUTION
-
-		EPixelFormat Format = PF_R8G8;
-		// for low roughness we would get banding with PF_R8G8 but for low spec it could be used, for now we don't do this optimization
-		if (GPixelFormats[PF_G16R16].Supported && UE::PixelFormat::HasCapabilities(PF_G16R16, EPixelFormatCapabilities::TextureFilterable))
+		bNeedEnergyConservationLutData |= GetSettings(View).bNeedData;
+		if (bNeedEnergyConservationLutData)
 		{
-			Format = PF_G16R16;
+			break;
 		}
+	}
 
-		const bool bRG16Supported = GPixelFormats[PF_G16R16].Supported && UE::PixelFormat::HasCapabilities(PF_G16R16, EPixelFormatCapabilities::TextureFilterable);
-		const bool bR16Supported = GPixelFormats[PF_G16].Supported && UE::PixelFormat::HasCapabilities(PF_G16, EPixelFormatCapabilities::TextureFilterable);
+	const bool bR16Supported = GPixelFormats[PF_G16].Supported && UE::PixelFormat::HasCapabilities(PF_G16, EPixelFormatCapabilities::TextureFilterable);
+	const bool bRG16Supported = GPixelFormats[PF_G16R16].Supported && UE::PixelFormat::HasCapabilities(PF_G16R16, EPixelFormatCapabilities::TextureFilterable);
+	const bool bRGBA16Supported = GPixelFormats[PF_A16B16G16R16].Supported && UE::PixelFormat::HasCapabilities(PF_A16B16G16R16, EPixelFormatCapabilities::TextureFilterable);
 
-		const EPixelFormat SpecFormat = bRuntimeGeneration && CVarShadingEnergyConservation_TableFormat.GetValueOnRenderThread() > 0 ? PF_G32R32F : (bRG16Supported ? PF_G16R16 : PF_R8G8);
-		const EPixelFormat MaxSpecFormat = bRuntimeGeneration ? PF_FloatRGBA : (bRG16Supported ? PF_A16B16G16R16 : PF_R8G8B8A8);
-		const EPixelFormat DiffFormat = bR16Supported ? PF_G16 : PF_R8;
-		const bool bBuildTable = 
-			bRuntimeGeneration ||
+	const EPixelFormat SpecFormat = bRuntimeGeneration && CVarShadingEnergyConservation_TableFormat.GetValueOnRenderThread() > 0 ? PF_G32R32F : (bRG16Supported ? PF_G16R16 : PF_R8G8);
+	const EPixelFormat MaxSpecFormat = bRuntimeGeneration ? PF_FloatRGBA : (bRGBA16Supported ? PF_A16B16G16R16 : PF_R8G8B8A8);
+	const EPixelFormat DiffFormat = bR16Supported ? PF_G16 : PF_R8;
+
+	const bool bBuildTable =
+		Out.GGXMaxSpecEnergyTexture == nullptr ||	// This texture is always loaded on GPU as it needs to always be available for Toon shading.
+		bRuntimeGeneration ||						// A developer is running runtime generation
+		(bNeedEnergyConservationLutData && 
+			(
 			Out.Format != SpecFormat ||
 			Out.GGXSpecEnergyTexture == nullptr ||
 			Out.GGXGlassEnergyTexture == nullptr ||
-			Out.ClothEnergyTexture ==  nullptr ||
+			Out.ClothEnergyTexture == nullptr ||
 			Out.DiffuseEnergyTexture == nullptr ||
 			Out.GGXMaxSpecEnergyTexture == nullptr ||
-			Out.GGXSpecEnergyTexture->GetDesc().Extent.X != Size2D;
+			Out.GGXSpecEnergyTexture->GetDesc().Extent.X != Size2D
+			)
+		);
 
+	{
 		if (bBuildTable)
 		{
 			Out.Format = SpecFormat;
@@ -466,13 +475,14 @@ void Init(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 				FRDGTextureRef DiffuseEnergyTexture		= GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(Size2D, Size2D),         DiffFormat,    FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Shading.DiffuseEnergy"),   ERDGTextureFlags::MultiFrame);
 				FRDGTextureRef GGXMaxSpecEnergyTexture	= GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(Size2D, Size2D),         MaxSpecFormat, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Shading.GGXMaxSpecEnergy"),ERDGTextureFlags::MultiFrame);
 			
-				const uint32 NumSamples = 1u << 14u;
+				const uint32 NumSamples = 1u << 14u; 
+				auto GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 				// GGX
 				{
 					FBuildShadingEnergyConservationTableCS::FPermutationDomain PermutationVector;
 					PermutationVector.Set<FBuildShadingEnergyConservationTableCS::FEnergyTableDim>(FBuildShadingEnergyConservationTableCS::EEnergyTableType::GGXSpecular);
-					TShaderMapRef<FBuildShadingEnergyConservationTableCS> ComputeShader(View.ShaderMap, PermutationVector);
+					TShaderMapRef<FBuildShadingEnergyConservationTableCS> ComputeShader(GlobalShaderMap, PermutationVector);
 					FBuildShadingEnergyConservationTableCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBuildShadingEnergyConservationTableCS::FParameters>();
 					PassParameters->NumSamples = NumSamples;
 					PassParameters->EnergyTableResolution = Size2D;
@@ -489,7 +499,7 @@ void Init(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 				{
 					FBuildShadingEnergyConservationTableCS::FPermutationDomain PermutationVector;
 					PermutationVector.Set<FBuildShadingEnergyConservationTableCS::FEnergyTableDim>(FBuildShadingEnergyConservationTableCS::EEnergyTableType::GGXGlass);
-					TShaderMapRef<FBuildShadingEnergyConservationTableCS> ComputeShader(View.ShaderMap, PermutationVector);
+					TShaderMapRef<FBuildShadingEnergyConservationTableCS> ComputeShader(GlobalShaderMap, PermutationVector);
 					FBuildShadingEnergyConservationTableCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBuildShadingEnergyConservationTableCS::FParameters>();
 					PassParameters->NumSamples = NumSamples;
 					PassParameters->EnergyTableResolution = Size3D;
@@ -506,7 +516,7 @@ void Init(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 				{
 					FBuildShadingEnergyConservationTableCS::FPermutationDomain PermutationVector;
 					PermutationVector.Set<FBuildShadingEnergyConservationTableCS::FEnergyTableDim>(FBuildShadingEnergyConservationTableCS::EEnergyTableType::Cloth);
-					TShaderMapRef<FBuildShadingEnergyConservationTableCS> ComputeShader(View.ShaderMap, PermutationVector);
+					TShaderMapRef<FBuildShadingEnergyConservationTableCS> ComputeShader(GlobalShaderMap, PermutationVector);
 					FBuildShadingEnergyConservationTableCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBuildShadingEnergyConservationTableCS::FParameters>();
 					PassParameters->NumSamples = NumSamples;
 					PassParameters->EnergyTableResolution = Size2D;
@@ -523,7 +533,7 @@ void Init(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 				{
 					FBuildShadingEnergyConservationTableCS::FPermutationDomain PermutationVector;
 					PermutationVector.Set<FBuildShadingEnergyConservationTableCS::FEnergyTableDim>(FBuildShadingEnergyConservationTableCS::EEnergyTableType::Diffuse);
-					TShaderMapRef<FBuildShadingEnergyConservationTableCS> ComputeShader(View.ShaderMap, PermutationVector);
+					TShaderMapRef<FBuildShadingEnergyConservationTableCS> ComputeShader(GlobalShaderMap, PermutationVector);
 					FBuildShadingEnergyConservationTableCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBuildShadingEnergyConservationTableCS::FParameters>();
 					PassParameters->NumSamples = NumSamples;
 					PassParameters->EnergyTableResolution = Size2D;
@@ -540,7 +550,7 @@ void Init(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 				{
 					FBuildShadingEnergyConservationTableCS::FPermutationDomain PermutationVector;
 					PermutationVector.Set<FBuildShadingEnergyConservationTableCS::FEnergyTableDim>(FBuildShadingEnergyConservationTableCS::EEnergyTableType::GGXMaxSpecular);
-					TShaderMapRef<FBuildShadingEnergyConservationTableCS> ComputeShader(View.ShaderMap, PermutationVector);
+					TShaderMapRef<FBuildShadingEnergyConservationTableCS> ComputeShader(GlobalShaderMap, PermutationVector);
 					FBuildShadingEnergyConservationTableCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBuildShadingEnergyConservationTableCS::FParameters>();
 					PassParameters->NumSamples = NumSamples;
 					PassParameters->EnergyTableResolution = Size2DMaxLUT;
@@ -566,10 +576,15 @@ void Init(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 				check(DiffFormat == PF_G16 || DiffFormat == PF_R8);
 				check(MaxSpecFormat == PF_A16B16G16R16 || MaxSpecFormat == PF_R8G8B8A8);
 
-				Out.GGXSpecEnergyTexture    = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, GEngine->GGXReflectionEnergyTexture,   SpecFormat,    TEXT("Shading.GGXReflectionEnergy"));
-				Out.GGXGlassEnergyTexture   = ShadingEnergyConservationData::CreateTexture3D(GraphBuilder.RHICmdList, GEngine->GGXTransmissionEnergyTexture, SpecFormat,    TEXT("Shading.GGXTransmissionEnergy"));
-				Out.ClothEnergyTexture      = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, GEngine->SheenEnergyTexture,           SpecFormat,    TEXT("Shading.SheenEnergy"));
-				Out.DiffuseEnergyTexture    = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, GEngine->DiffuseEnergyTexture,         DiffFormat,    TEXT("Shading.DiffuseEnergy"));
+				if (bNeedEnergyConservationLutData)
+				{
+					Out.GGXSpecEnergyTexture    = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, GEngine->GGXReflectionEnergyTexture,   SpecFormat,    TEXT("Shading.GGXReflectionEnergy"));
+					Out.GGXGlassEnergyTexture   = ShadingEnergyConservationData::CreateTexture3D(GraphBuilder.RHICmdList, GEngine->GGXTransmissionEnergyTexture, SpecFormat,    TEXT("Shading.GGXTransmissionEnergy"));
+					Out.ClothEnergyTexture      = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, GEngine->SheenEnergyTexture,           SpecFormat,    TEXT("Shading.SheenEnergy"));
+					Out.DiffuseEnergyTexture    = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, GEngine->DiffuseEnergyTexture,         DiffFormat,    TEXT("Shading.DiffuseEnergy"));
+				}
+
+				// LUTs that are always loaded.
 				Out.GGXMaxSpecEnergyTexture = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, GEngine->GGXMaxSpecEnergyTexture,      MaxSpecFormat, TEXT("Shading.GGXMaxSpecEnergyTexture"));
 
 				// Fallback

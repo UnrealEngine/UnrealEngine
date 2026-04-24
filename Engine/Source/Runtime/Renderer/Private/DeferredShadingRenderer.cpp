@@ -1996,12 +1996,11 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			PrepareDistanceFieldScene(GraphBuilder, ExternalAccessQueue, *SceneUpdateInputs);
 		}
 
+		ShadingEnergyConservation::Init(GraphBuilder, Views);
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{
 			FViewInfo& View = Views[ViewIndex];
 			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
-
-			ShadingEnergyConservation::Init(GraphBuilder, View);
 
 			FGlintShadingLUTsStateData::Init(GraphBuilder, View);
 		}
