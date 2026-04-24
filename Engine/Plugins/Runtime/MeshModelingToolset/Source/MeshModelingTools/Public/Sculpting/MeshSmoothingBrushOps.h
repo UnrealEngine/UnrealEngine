@@ -273,10 +273,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = FlattenBrush, meta = (DisplayName = "Falloff", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float Falloff = 0.5;
 
-	/** Depth of Brush into surface along surface normal */
-	UPROPERTY(EditAnywhere, Category = FlattenBrush, meta = (UIMin = "-0.5", UIMax = "0.5", ClampMin = "-1.0", ClampMax = "1.0"))
-	float Depth = 0;
-
 	/** Control whether effect of brush should be limited to one side of the Plane  */
 	UPROPERTY(EditAnywhere, Category = FlattenBrush)
 	EPlaneBrushSideMode WhichSide = EPlaneBrushSideMode::BothSides;
@@ -284,7 +280,6 @@ public:
 	virtual float GetStrength() override { return Strength; }
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
-	virtual float GetDepth() override { return Depth; }
 	virtual bool SupportsStrengthPressure() override { return true; }
 };
 
