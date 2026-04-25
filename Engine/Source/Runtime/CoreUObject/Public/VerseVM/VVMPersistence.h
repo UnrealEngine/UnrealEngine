@@ -196,7 +196,7 @@ public:
 	/**
 	 * Notify of the construction of a persistent `var` `weak_map`
 	 */
-	virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, VPersistentMap& Map) = 0;
+	virtual void AddPersistentMap(const FString& Path, const FString& RelativePath, EExternalAccess, const FString& MountPointName, VPersistentMap& Map) = 0;
 #endif
 
 	/**

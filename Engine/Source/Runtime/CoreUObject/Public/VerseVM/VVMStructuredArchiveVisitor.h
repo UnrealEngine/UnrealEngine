@@ -124,6 +124,11 @@ struct FStructuredArchiveVisitor
 		WithSlot(Slot(ElementName).EnterStream(), VisitElements);
 	}
 
+	FString GetArchiveName()
+	{
+		return Archive.GetArchiveName();
+	}
+
 	bool IsLoading()
 	{
 		return Archive.IsLoading();

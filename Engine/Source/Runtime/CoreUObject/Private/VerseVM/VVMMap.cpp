@@ -3,6 +3,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/VVMMap.h"
+#include "Misc/PackageName.h"
 #include "Templates/TypeHash.h"
 #include "VerseVM/Inline/VVMEqualInline.h"
 #include "VerseVM/Inline/VVMMapInline.h"
@@ -388,16 +389,12 @@ FOpResult VMutableMap::FreezeImpl(FAllocationContext Context, VTask* Task)
 	V_RETURN(Result);
 }
 
-VPersistentMap& VPersistentMap::New(FAllocationContext Context)
-{
-	return New(Context, {}, {}, {}, {});
-}
-
-VPersistentMap& VPersistentMap::New(FAllocationContext Context, FString Path, FString RelativePath, EPersistenceExternalAccess ExternalAccess, VValue ValueType)
+VPersistentMap& VPersistentMap::Register(FAllocationContext Context, FString Path, FString RelativePath, EPersistenceExternalAccess ExternalAccess, UObject* Outer, VValue ValueType)
 {
 	std::byte* Buffer = Context.Allocate(FHeap::DestructorSpace, sizeof(VPersistentMap));
-	VPersistentMap& Result = *(new (Buffer) VPersistentMap(Context, Path, RelativePath, ExternalAccess, ValueType));
-	Result.RegisterWithSaveService();
+	VPersistentMap& Result = *new (Buffer) VPersistentMap(Context, Path, RelativePath, ExternalAccess, ValueType);
+	FString PackagePath = Outer->GetPackage()->GetName();
+	Result.RegisterWithSaveService(FPackageName::GetPackageMountPoint(PackagePath));
 	return Result;
 }
 
@@ -405,7 +402,7 @@ void VPersistentMap::SerializeLayout(FAllocationContext Context, VPersistentMap*
 {
 	if (Visitor.IsLoading())
 	{
-		This = &VPersistentMap::New(Context);
+		This = new (Context.Allocate(FHeap::DestructorSpace, sizeof(VPersistentMap))) VPersistentMap(Context);
 	}
 }
 
@@ -425,7 +422,8 @@ void VPersistentMap::SerializeImpl(FAllocationContext Context, FStructuredArchiv
 		uint8 ScratchExternalAccess;
 		Visitor.Visit(ScratchExternalAccess, TEXT("ExternalAccess"));
 		ExternalAccess = static_cast<EPersistenceExternalAccess>(ScratchExternalAccess);
-		RegisterWithSaveService();
+		FString PackagePath = Visitor.GetArchiveName();
+		RegisterWithSaveService(FPackageName::GetPackageMountPoint(PackagePath));
 	}
 	else
 	{
@@ -468,9 +466,9 @@ void VPersistentMap::VisitReferencesImpl(TVisitor& Visitor)
 	V_DIE_UNLESS_MSG(UpdatedPairs.IsEmpty(), "GC run before updated pairs were cleared - was it not cleared in the transaction?");
 }
 
-void VPersistentMap::RegisterWithSaveService()
+void VPersistentMap::RegisterWithSaveService(FName MountPointName)
 {
-	VerseVM::GetEngineEnvironment()->GetPersistence()->AddPersistentMap(Path, RelativePath, ExternalAccess, *this);
+	VerseVM::GetEngineEnvironment()->GetPersistence()->AddPersistentMap(Path, RelativePath, ExternalAccess, MountPointName.ToString(), *this);
 }
 
 DEFINE_DERIVED_VCPPCLASSINFO(VMap);
