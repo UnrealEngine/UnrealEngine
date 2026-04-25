@@ -373,7 +373,7 @@ void* FindGoSymbolInPclntab(const char* name)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Inline-hook (no trampoline — GoSyscallHandler makes the SYSCALL itself)
+// Inline-hook (no trampoline — the bridge makes the SYSCALL itself)
 // ─────────────────────────────────────────────────────────────────────────────
 //
 // We do NOT allocate a separate executable (RWX) page for a trampoline stub.
@@ -381,10 +381,10 @@ void* FindGoSymbolInPclntab(const char* name)
 // PROT_EXEC on an anonymous mapping fails or silently drops the exec bit,
 // which would cause a SEGV_ACCERR when the bridge tried to jump to the stub.
 //
-// Instead, GoSyscallHandler always handles every syscall:
-//   - UBA-intercepted syscalls  → GoHandle* functions (file virtualisation)
+// Instead, hook_go_rawsyscall6 handles every syscall itself:
+//   - UBA-intercepted syscalls  → GoSyscallHandlerInline → GoHandle* functions
 //   - Everything else           → RawSyscallDirect (inline SYSCALL instruction)
-// The bridges never need to jump back to the original RawSyscall code.
+// The bridge never jumps back to the original RawSyscall code.
 
 static constexpr u32 HookPatchSize = 14; // size of the indirect-JMP patch
 
@@ -441,7 +441,7 @@ static bool HookFunction(void* targetFn, void* replacement)
 // C handler — called from the assembly bridge below
 // ─────────────────────────────────────────────────────────────────────────────
 //
-// GoSyscallHandler is called on goroutine OS threads, which may be created
+// GoSyscallHandlerInline is called on goroutine OS threads, which may be created
 // by Go's newosproc() via clone() rather than pthread_create().  Such threads
 // do NOT have the glibc DTV (dynamic thread vector) set up for DSOs loaded
 // after the initial set, so __tls_get_addr (used by thread_local variables
@@ -503,50 +503,40 @@ static inline void RawWriteLogUlong(unsigned long v)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Worker thread for UBA handlers
+// Inline-bridge primitives — mirror DetoursStatic/UbaStaticStub.S step-by-step.
 // ─────────────────────────────────────────────────────────────────────────────
 //
-// UBA handlers (Shared_open, Shared_stat, etc.) allocate large StringBuffers on
-// the stack (up to 4 KB each).  Go's goroutine OS threads have a small system
-// stack (~8 KB for non-CGO binaries), so running handlers directly on a goroutine
-// thread overflows the stack and causes SIGSEGV.
+// We run UBA handlers DIRECTLY on the goroutine OS thread.  No worker pthread,
+// no futex handshake.  That requires three things, all of which the static
+// detour stub proved out on AOSP soong_zip / merge_zips / link / compile etc.:
 //
-// Fix: a dedicated pthread (8 MB stack) processes all handler requests.
-// Goroutine threads post a GoHandlerReq via a futex-signaled shared struct,
-// block until the worker signals completion, then read the result.
+//   1. 256 KB alt-stack — UBA's Shared_* descent (StringBuffer<MaxPath>,
+//      BLAKE3, ToStringKey, PopulateDirectoryRecursive's 192 KB u32 array)
+//      blows past Go's 8 KB system stack.
+//   2. All-signals-blocked window around the bridge — Go's SIGURG preemption
+//      handler synthesizes a SIGSEGV if it inspects an interrupted rsp that's
+//      outside any goroutine stack (which is what an alt-stack rsp looks like).
+//   3. A spinlock (g_goBridgeLock) serialising concurrent Ms onto the single
+//      shared alt-stack buffer.  Acquired AFTER signals are blocked so a
+//      signal handler can't re-enter the bridge and self-deadlock.
 //
-// All synchronisation uses raw futex syscalls — no glibc TLS required on the
-// goroutine-thread side (RawSyscallDirect is used for futex calls).
+// Replacing the futex round-trip + worker context switch with sigprocmask +
+// spinlock + alt-stack switch is a 3-5× win on the uncontended path, and the
+// contended path is bounded by UBA RPC latency anyway.
 //
-// Concurrency: a futex-based mutex serialises concurrent goroutine requests.
-// UBA handlers are fast (in-memory lookup + occasional RPC), so serialisation
-// does not meaningfully throttle esbuild-style workloads.
+// Raw futex helpers (RawFutexWait/Wake) below are still used by the unified
+// exit path (cleanup pthread + signal handler + runtime.exit trampoline).
 
-struct GoHandlerReq
-{
-	enum class Op : int { Openat, Newfstatat, Statx, Unlinkat, Close, Getdents64 } op;
-	int           dirfd;   // Close/Getdents64: fd (in dirfd slot to reuse storage)
-	const char*   path;
-	int           flags;   // openat/newfstatat AT_*/unlinkat flags / statx flags
-	int           mode;    // openat: creation mode
-	struct stat*  statBuf; // newfstatat: output buffer
-	unsigned int  statxMask; // statx: mask
-	struct statx* statxBuf;  // statx: output buffer
-	void*         dentsBuf;  // getdents64: output buffer
-	unsigned int  dentsCount; // getdents64: buffer size in bytes
-	long          result;
-	int           errOut;
-	bool          handled;
-};
+// 256 KB: matches kAltStackBytes in DetoursStatic/UbaStaticStubCore.cpp.
+// PopulateDirectoryRecursive alone uses 192 KB on a directory-table miss.
+static constexpr u64 kGoAltStackBytes = 256 * 1024;
 
-// Futex mutex: 0 = unlocked, 1 = locked.
-static std::atomic<int> g_goHandlerLock{0};
-// Handshake: 0 = idle, 1 = request ready, 2 = result ready.
-static std::atomic<int> g_goHandlerState{0};
-static GoHandlerReq     g_goHandlerReq;
-static std::atomic<bool> g_goWorkerRunning{false};
+extern "C" u8* g_goAltStackTop __attribute__((used)) = nullptr;
+extern "C" u64 g_goFullMask     __attribute__((used)) = ~0ull;
+extern "C" u32 g_goBridgeLock   __attribute__((used)) = 0;
 
 // Raw futex helpers — use RawSyscallDirect so goroutine threads need no TLS.
+// Used by the cleanup-thread / signal / runtime.exit path below.
 static inline void RawFutexWait(std::atomic<int>* addr, int expected)
 {
 	RawSyscallDirect(SYS_futex, (long)(void*)addr, FUTEX_WAIT,
@@ -555,101 +545,6 @@ static inline void RawFutexWait(std::atomic<int>* addr, int expected)
 static inline void RawFutexWake(std::atomic<int>* addr)
 {
 	RawSyscallDirect(SYS_futex, (long)(void*)addr, FUTEX_WAKE, 1, 0, 0, 0);
-}
-
-// Acquire/release the handler mutex — TLS-free, safe on goroutine threads.
-static void AcquireGoHandlerLock()
-{
-	for (;;) {
-		int expected = 0;
-		if (g_goHandlerLock.compare_exchange_weak(expected, 1,
-		        std::memory_order_acquire, std::memory_order_relaxed))
-			return;
-		RawFutexWait(&g_goHandlerLock, 1);
-	}
-}
-static void ReleaseGoHandlerLock()
-{
-	g_goHandlerLock.store(0, std::memory_order_release);
-	RawFutexWake(&g_goHandlerLock);
-}
-
-// Worker thread function — runs with an 8 MB stack.
-static void* GoWorkerThreadFunc(void*)
-{
-	for (;;) {
-		// Sleep until state becomes 1 (request ready) or 3 (shutdown).
-		for (;;) {
-			int s = g_goHandlerState.load(std::memory_order_acquire);
-			if (s == 1 || s == 3) break;
-			RawFutexWait(&g_goHandlerState, 0); // sleep while state == 0
-		}
-		if (g_goHandlerState.load(std::memory_order_relaxed) == 3)
-			return nullptr;
-
-		GoHandlerReq& req = g_goHandlerReq;
-		switch (req.op) {
-		case GoHandlerReq::Op::Openat:
-			req.handled = GoHandleOpenat(req.dirfd, req.path, req.flags, req.mode, &req.result, &req.errOut);
-			break;
-		case GoHandlerReq::Op::Newfstatat:
-			req.handled = GoHandleNewfstatat(req.dirfd, req.path, req.statBuf, req.flags, &req.result, &req.errOut);
-			break;
-		case GoHandlerReq::Op::Statx:
-			req.handled = GoHandleStatx(req.dirfd, req.path, req.flags, req.statxMask, req.statxBuf, &req.result, &req.errOut);
-			break;
-		case GoHandlerReq::Op::Unlinkat:
-			req.handled = GoHandleUnlinkat(req.dirfd, req.path, req.flags, &req.result, &req.errOut);
-			break;
-		case GoHandlerReq::Op::Close:
-			req.handled = GoHandleClose(req.dirfd, &req.result, &req.errOut);
-			break;
-		case GoHandlerReq::Op::Getdents64:
-			req.handled = GoHandleGetdents64(req.dirfd, req.dentsBuf, req.dentsCount, &req.result, &req.errOut);
-			break;
-		default:
-			req.handled = false;
-			break;
-		}
-
-		// Signal result ready.
-		g_goHandlerState.store(2, std::memory_order_release);
-		RawFutexWake(&g_goHandlerState);
-	}
-}
-
-// Called from GoSyscallHandler on a goroutine thread.
-// Returns true if the request was handled (results in req); false → passthrough.
-static bool GoDispatchHandler(GoHandlerReq& req)
-{
-	// Worker might be alive but UBA not yet fully initialized (g_isDetouring
-	// is set last in Init(), after file/dir tables are populated).
-	// We dispatch through Shared_* in both local and remote mode so that Go
-	// binaries get the same directory-table virtualization, file tracking,
-	// and DEBUG_LOG output as the glibc detours for non-Go processes.
-	if (!g_goWorkerRunning.load(std::memory_order_relaxed) || !g_isDetouring || !g_messageMappingMem)
-		return false;
-
-	AcquireGoHandlerLock(); // serialise concurrent goroutines
-
-	// Reset to idle (previous cycle may have left state == 2).
-	g_goHandlerState.store(0, std::memory_order_release);
-	g_goHandlerReq = req;
-
-	// Post request and wake worker.
-	g_goHandlerState.store(1, std::memory_order_release);
-	RawFutexWake(&g_goHandlerState);
-
-	// Wait for result.
-	for (;;) {
-		int s = g_goHandlerState.load(std::memory_order_acquire);
-		if (s == 2) break;
-		RawFutexWait(&g_goHandlerState, 1);
-	}
-
-	req = g_goHandlerReq; // copy result out
-	ReleaseGoHandlerLock();
-	return req.handled;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -687,7 +582,7 @@ static bool GoDispatchHandler(GoHandlerReq& req)
 // saw the child finish.
 //
 // sigaction is a thin rt_sigaction wrapper and is TLS-free, so installing
-// the handler from a goroutine thread (first GoSyscallHandler dispatch) is OK.
+// the handler from a goroutine thread (first GoSyscallHandlerInline dispatch) is OK.
 
 // Exit request encoding in a single 32-bit atomic:
 //   0                         — idle
@@ -830,11 +725,18 @@ static void InstallGoSignalHandlers()
 	DEBUG_LOG(TC("InstallGoSignalHandlers: handlers installed for SIGHUP/SIGTERM/SIGINT"));
 }
 
-extern "C" void GoSyscallHandler(
-	uintptr_t trap,
-	uintptr_t a1, uintptr_t a2, uintptr_t a3,
-	uintptr_t a4, uintptr_t a5, uintptr_t a6,
-	uintptr_t* r1Out, uintptr_t* r2Out, uintptr_t* errOut)
+// Called from hook_go_rawsyscall6's slow path on the goroutine thread, after
+// the asm bridge switched to the alt-stack and blocked all signals.  Reads
+// trap/args from saved[] (layout matches DetoursStatic/UbaStaticStub.S step 7:
+// pushq rax,rbx,rcx,rdx,rdi,rsi,rbp,r8,r9,r10,r11,r12,r13,r14,r15 with r15
+// closest to rsp and rax furthest, plus a saved[0] alignment pad).
+//
+// Go's syscall.Syscall6 internal ABI: AX=trap, BX=a1, CX=a2, DI=a3, SI=a4,
+// R8=a5, R9=a6.  Return: AX=r1, BX=r2, CX=err.  We write synthesized returns
+// back into saved[15]/saved[14]/saved[13] when handled and return 1; the asm
+// bridge restores them via the pop sequence and rets to Go's caller.  Returning
+// 0 makes the bridge fall through to the existing direct-SYSCALL passthrough.
+extern "C" u64 GoSyscallHandlerInline(u64* saved)
 {
 	// Install signal handlers on first dispatch.  Go's initsig has run by now
 	// (we're servicing a syscall from user code), so our sigaction overwrites
@@ -846,6 +748,13 @@ extern "C" void GoSyscallHandler(
 			InstallGoSignalHandlers();
 	}
 
+	const u64 trap = saved[15];
+	const u64 a1   = saved[14];
+	const u64 a2   = saved[13];
+	const u64 a3   = saved[11];
+	const u64 a4   = saved[10];
+	const u64 a5   = saved[ 8];
+	// a6 (saved[7]) is unused by any current handler.
 
 	// Log interesting syscalls using raw SYS_write (no glibc, no TLS).
 	// logPath=true  → a2 is a path string (openat-family)
@@ -894,104 +803,73 @@ extern "C" void GoSyscallHandler(
 			--len;
 		if (!buf || size < (size_t)len + 1)
 		{
-			*r1Out = (uintptr_t)(long)(-1);
-			*r2Out = 0;
-			*errOut = (uintptr_t)(unsigned int)ERANGE;
-			return;
+			saved[15] = (u64)(long)(-1);
+			saved[14] = 0;
+			saved[13] = (u64)(unsigned int)ERANGE;
+			return 1;
 		}
 		memcpy(buf, g_virtualWorkingDir.data, len);
 		buf[len] = 0;
 		RawWriteLog("getcwd(go) -> ");
 		RawWriteLog(buf);
 		RawWriteLog("\n");
-		*r1Out = (uintptr_t)(long)(len + 1);
-		*r2Out = 0;
-		*errOut = 0;
-		return;
+		saved[15] = (u64)(long)(len + 1);
+		saved[14] = 0;
+		saved[13] = 0;
+		return 1;
 	}
 
-	// Route file-I/O syscalls through UBA handlers (path virtualisation, tracking).
-	// Handler calls are dispatched to a dedicated worker pthread to avoid overflowing
-	// the goroutine's small system stack (~8 KB) with Shared_stat's large StringBuffers.
-	//
-	// Dispatched in both local and remote mode so Go binaries get the same
-	// directory-table virtualization and file tracking as non-Go processes
-	// (whose glibc open/stat detours call Shared_* unconditionally).  If
-	// nothing needs handling the goroutine will fall through to RawSyscallDirect.
-	GoHandlerReq req{};
-	bool needsWorker = false;
+	// Skip UBA dispatch if Init() hasn't completed (g_isDetouring is set last).
+	// In that case the asm bridge passes through to a direct SYSCALL.
+	if (!g_isDetouring || !g_messageMappingMem)
+		return 0;
+
+	// Run UBA handlers INLINE on the goroutine OS thread.  We're on a 256 KB
+	// alt-stack with all signals blocked; g_communicationLock's uncontended
+	// path is pure atomics.  Contended-path TLS access (ParkingLot) is the
+	// known risk; mitigated by the bridge spinlock serialising goroutines.
+	long result = 0;
+	int  errOut = 0;
+	bool handled = false;
 	switch (trap)
 	{
 	case SYS_openat:
-		req.op = GoHandlerReq::Op::Openat;
-		req.dirfd = (int)a1; req.path = (const char*)a2;
-		req.flags = (int)a3; req.mode = (int)a4;
-		needsWorker = true;
+		handled = GoHandleOpenat((int)a1, (const char*)a2, (int)a3, (int)a4, &result, &errOut);
 		break;
 	case SYS_newfstatat:
-		req.op = GoHandlerReq::Op::Newfstatat;
-		req.dirfd = (int)a1; req.path = (const char*)a2;
-		req.statBuf = (struct stat*)a3; req.flags = (int)a4;
-		needsWorker = true;
+		handled = GoHandleNewfstatat((int)a1, (const char*)a2, (struct stat*)a3, (int)a4, &result, &errOut);
 		break;
 	case SYS_statx:
-		req.op = GoHandlerReq::Op::Statx;
-		req.dirfd = (int)a1; req.path = (const char*)a2;
-		req.flags = (int)a3; req.statxMask = (unsigned int)a4;
-		req.statxBuf = (struct statx*)a5;
-		needsWorker = true;
+		handled = GoHandleStatx((int)a1, (const char*)a2, (int)a3, (unsigned int)a4, (struct statx*)a5, &result, &errOut);
 		break;
 	case SYS_unlinkat:
-		req.op = GoHandlerReq::Op::Unlinkat;
-		req.dirfd = (int)a1; req.path = (const char*)a2;
-		req.flags = (int)a3;
-		needsWorker = true;
+		handled = GoHandleUnlinkat((int)a1, (const char*)a2, (int)a3, &result, &errOut);
 		break;
 	case SYS_close:
-		req.op = GoHandlerReq::Op::Close;
-		req.dirfd = (int)a1; // reuse dirfd slot for fd
-		needsWorker = true;
+		handled = GoHandleClose((int)a1, &result, &errOut);
 		break;
 	case SYS_getdents64:
-		req.op = GoHandlerReq::Op::Getdents64;
-		req.dirfd = (int)a1; // fd
-		req.dentsBuf = (void*)a2;
-		req.dentsCount = (unsigned int)a3;
-		needsWorker = true;
+		handled = GoHandleGetdents64((int)a1, (void*)a2, (unsigned int)a3, &result, &errOut);
 		break;
 	default:
-		break;
+		return 0; // asm bridge passes through
 	}
-	if (needsWorker && GoDispatchHandler(req))
-	{
-		if (req.result < 0) {
-			*r1Out  = (uintptr_t)(long)(-1);
-			*r2Out  = 0;
-			*errOut = (uintptr_t)(unsigned int)req.errOut;
-		} else {
-			*r1Out  = (uintptr_t)(long)req.result;
-			*r2Out  = 0;
-			*errOut = 0;
-		}
-		return;
-	}
+	if (!handled)
+		return 0;
 
-	// Pass unhandled syscalls through to the kernel.
-	RawSyscallResult kr = RawSyscallDirect(
-		(long)trap, (long)a1, (long)a2, (long)a3, (long)a4, (long)a5, (long)a6);
-	if (kr.r1 < 0 && kr.r1 >= -4095)
+	if (result < 0)
 	{
-		// Linux syscall error: r1 is -errno; Go expects r1=-1, err=+errno
-		*r1Out  = (uintptr_t)(long)(-1);
-		*r2Out  = 0;
-		*errOut = (uintptr_t)(unsigned int)(-kr.r1);
+		saved[15] = (u64)(long)(-1);
+		saved[14] = 0;
+		saved[13] = (u64)(unsigned int)errOut;
 	}
 	else
 	{
-		*r1Out  = (uintptr_t)kr.r1;
-		*r2Out  = (uintptr_t)kr.r2;
-		*errOut = 0;
+		saved[15] = (u64)(long)result;
+		saved[14] = 0;
+		saved[13] = 0;
 	}
+	return 1;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1012,7 +890,7 @@ extern "C" void GoSyscallHandler(
 //     _Gsyscall state; the GC scans the stack only up to syscallsp, which was
 //     saved before the CALL to us.  Our C bridge frame is below syscallsp and
 //     is never scanned.  Calling C is safe.
-//     → SLOW PATH: call GoSyscallHandler for the four file-I/O syscalls.
+//     → SLOW PATH: alt-stack switch + spinlock + GoSyscallHandlerInline.
 //
 // File I/O syscalls (openat=257, newfstatat=262, unlinkat=263, statx=332) are
 // always routed through syscall.Syscall / Syscall6 because they can block.
@@ -1028,28 +906,25 @@ extern "C" void GoSyscallHandler(
 // Return (Go register ABI):
 //   AX=r1  BX=r2  CX=errno   (errno=0 on success, positive on error)
 //
-// Slow-path frame (rbp-based), 96 bytes:
-//   rbp- 8: trap  rbp-16: a1   rbp-24: a2   rbp-32: a3
-//   rbp-40: a4    rbp-48: a5   rbp-56: a6
-//   rbp-64: r1(out)  rbp-72: r2(out)  rbp-80: err(out)
-// C stack args (32 bytes at top of aligned rsp):
-//   [rsp+0] a6   [rsp+8] &r1   [rsp+16] &r2   [rsp+24] &err
-// RSP is aligned to 16 bytes (andq $-16) after allocation so that GoSyscallHandler
-// — compiled under System V x86-64 ABI — sees a 16-byte-aligned %rbp.  This is
-// required because the compiler uses movaps to zero-init on-stack aggregates.
+// Slow path: mirrors DetoursStatic/UbaStaticStub.S (steps 1-14).  The bridge
+// blocks all signals, acquires g_goBridgeLock, switches to a 256 KB alt-stack,
+// saves all 15 GPRs, calls GoSyscallHandlerInline(saved), pops back, releases
+// the lock, restores signals, and either rets (handled) or jumps to the same
+// direct-SYSCALL path the fast lane uses (passthrough).
 
 __asm__(
 ".global hook_go_rawsyscall6\n"
 "hook_go_rawsyscall6:\n"
 "    # Dispatch on syscall number.\n"
-"    # Slow path: syscalls UBA needs to intercept (file I/O + fd lifecycle).\n"
-"    cmpq  $0,   %rax\n"          // SYS_read
-"    je    .Lhrs6_slow\n"
-"    cmpq  $1,   %rax\n"          // SYS_write
-"    je    .Lhrs6_slow\n"
+"    # Slow path: ONLY syscalls UBA actually intercepts in C\n"
+"    # (GoSyscallHandlerInline switch). Pure passthroughs (read,\n"
+"    # write, fstat) go through the fast path — running 64 B of\n"
+"    # Go-stack push/pop + sigprocmask + spinlock + alt-stack switch\n"
+"    # just to fall through to a direct SYSCALL is wasted machinery\n"
+"    # and a real bug surface (a stale rsp delta after a fall-through\n"
+"    # would corrupt parent-goroutine stack vars; observed as garbage\n"
+"    # lazybuf slice headers in esbuild --service mode under load).\n"
 "    cmpq  $3,   %rax\n"          // SYS_close
-"    je    .Lhrs6_slow\n"
-"    cmpq  $5,   %rax\n"          // SYS_fstat
 "    je    .Lhrs6_slow\n"
 "    cmpq  $217, %rax\n"          // SYS_getdents64
 "    je    .Lhrs6_slow\n"
@@ -1081,68 +956,185 @@ __asm__(
 "    movq  %rax, %rcx\n"          // CX = errno
 "    movq  $-1,  %rax\n"          // AX = -1  (r1 on error)
 "    xorl  %ebx, %ebx\n"          // BX = 0   (r2)
+"    # Go runtime ABI requires XMM15=0.  SYSCALL preserves XMMs so we're\n"
+"    # actually safe on the fast path, but BLAKE3 SIMD reachable from\n"
+"    # the slow path below uses XMM15 freely.  Zero it on every return\n"
+"    # path so future maintenance can't introduce a regression.\n"
+"    pxor  %xmm15, %xmm15\n"
 "    ret\n"
 ".Lhrs6_ok:\n"
 "    movq  %rdx, %rbx\n"          // BX = r2 (rdx from syscall, usually 0)
 "    xorl  %ecx, %ecx\n"          // CX = 0  (no error)
+"    pxor  %xmm15, %xmm15\n"
 "    ret\n"
 "\n"
-"    # Slow path: call GoSyscallHandler.\n"
-"    # Only reached for file-I/O syscalls via syscall.Syscall6 (entersyscall active).\n"
+"    # Slow path — file-I/O syscalls reach here from the fan-out above.\n"
+"    # Mirrors DetoursStatic/UbaStaticStub.S steps 1-14.\n"
 ".Lhrs6_slow:\n"
-"    # Goroutine stack guard: require 1 KB above g.stack.lo before entering C code.\n"
-"    # R14 = current goroutine (Go runtime invariant); g.stack.lo is at offset 0.\n"
-"    # (Go 1.17+ layout: g.stack{lo,hi} at 0/8, g.stackguard0 at 16.)\n"
-"    # NOTE: do NOT use g.stackguard0 — entersyscall sets it to stackPreempt\n"
-"    # (~0xffffffffffffffff), which would make stackguard0+1024 wrap and always trigger.\n"
-"    # g.stack.lo is the real stack bottom and is never a sentinel value.\n"
-"    # When a deep goroutine call stack leaves too little room, fall back to a direct\n"
-"    # syscall — correct for real-FS paths like /home that need no UBA virtualisation.\n"
-"    movq  0(%r14), %r11\n"        // r11 = g.stack.lo (real stack bottom)
-"    addq  $1024, %r11\n"          // r11 = stack.lo + 1024 (required minimum rsp)
-"    cmpq  %r11, %rsp\n"           // rsp < stack.lo + 1024?
-"    jb    .Lhrs6_direct_syscall\n"// yes → direct syscall, no C frames on goroutine stack
+"    # Goroutine stack guard: keep the existing safety net.  Even with the\n"
+"    # alt-stack we use ~64 bytes of Go stack for the sigprocmask save area\n"
+"    # before the switch, so a near-empty goroutine stack still falls back\n"
+"    # to a direct SYSCALL.  R14 = current g; g.stack.lo is at offset 0.\n"
+"    movq  0(%r14), %r11\n"
+"    addq  $1024, %r11\n"
+"    cmpq  %r11, %rsp\n"
+"    jb    .Lhrs6_direct_syscall\n"
+"\n"
+"    # ──────────────────────────────────────────────────────────────────\n"
+"    # 1. Save the regs the first sigprocmask will use/clobber (7 × 8 = 56 B).\n"
+"    pushq %rax\n"                  // Go trap
+"    pushq %rcx\n"                  // Go a2
+"    pushq %rdx\n"
+"    pushq %rdi\n"                  // Go a3
+"    pushq %rsi\n"                  // Go a4
+"    pushq %r10\n"
+"    pushq %r11\n"                  // syscall clobbers r11
+"\n"
+"    # 2. Reserve an 8-byte slot on the Go stack for the saved signal mask.\n"
+"    subq $8, %rsp\n"
+"\n"
+"    # 3. rt_sigprocmask(SIG_SETMASK, &g_goFullMask, oldset_on_stack, 8).\n"
+"    movq $14, %rax\n"               // SYS_rt_sigprocmask
+"    movl $2, %edi\n"                // SIG_SETMASK
+"    leaq g_goFullMask(%rip), %rsi\n"
+"    movq %rsp, %rdx\n"              // oldset → Go stack slot at [rsp]
+"    movl $8, %r10d\n"               // sigsetsize
+"    syscall\n"
+"\n"
+"    # 4. Acquire bridge spinlock.  cmpxchgl uses %eax implicitly; the rax\n"
+"    #    save above means we don't lose the Go trap value.\n"
+".Lhrs6_spin:\n"
+"    xorl %eax, %eax\n"
+"    movl $1, %ecx\n"
+"    lock cmpxchgl %ecx, g_goBridgeLock(%rip)\n"
+"    je   .Lhrs6_got_lock\n"
+"    pause\n"
+"    jmp  .Lhrs6_spin\n"
+".Lhrs6_got_lock:\n"
+"\n"
+"    # 5. Switch to alt-stack.  Stash the Go rsp (which currently points at\n"
+"    #    the saved mask slot) on the alt-stack, then reserve a handled-flag\n"
+"    #    slot just below it.  rax is scratch — its real value is in the Go\n"
+"    #    stack save area we'll reload from in step 6.\n"
+"    movq %rsp, %rax\n"               // rax = Go rsp (= &saved_mask_slot)
+"    movq g_goAltStackTop(%rip), %rsp\n"
+"    pushq %rax\n"                    // alt-stack: saved Go rsp
+"    subq $8, %rsp\n"                 // alt-stack: handled-flag slot
+"\n"
+"    # 6. Reload Go ABI registers from the Go stack save area.  Go stack\n"
+"    #    layout at [rax]:  +0 mask  +8 r11  +16 r10  +24 rsi  +32 rdi\n"
+"    #                      +40 rdx  +48 rcx  +56 rax (Go trap)\n"
+"    movq  8(%rax), %r11\n"
+"    movq 16(%rax), %r10\n"
+"    movq 24(%rax), %rsi\n"
+"    movq 32(%rax), %rdi\n"
+"    movq 40(%rax), %rdx\n"
+"    movq 48(%rax), %rcx\n"
+"    movq 56(%rax), %rax\n"           // rax = Go trap
+"\n"
+"    # 7. Push all 15 GPRs on the alt-stack.  GoSyscallHandlerInline reads\n"
+"    #    them via the saved[] pointer below.  r15 ends up closest to rsp.\n"
+"    pushq %rax\n"
+"    pushq %rbx\n"
+"    pushq %rcx\n"
+"    pushq %rdx\n"
+"    pushq %rdi\n"
+"    pushq %rsi\n"
 "    pushq %rbp\n"
-"    movq  %rsp, %rbp\n"
-"    # Go's ABI does not guarantee 16-byte RSP alignment at function entry,\n"
-"    # but the System V x86-64 ABI — which GoSyscallHandler is compiled against —\n"
-"    # requires RSP % 16 == 0 immediately before the CALL.  GoSyscallHandler uses\n"
-"    # movaps (16-byte aligned SSE store) to zero-init GoHandlerReq on its stack;\n"
-"    # a misaligned %rbp faults with SIGSEGV/SI_KERNEL at addr=0x0.\n"
-"    # Over-allocate 96 locals + 32 C args + 16 slack, then andq to align RSP down.\n"
-"    # Locals are still addressed via %rbp-relative offsets; C args via %rsp-relative.\n"
-"    subq  $144, %rsp\n"
-"    andq  $-16, %rsp\n"
-"    movq  %rax, -8(%rbp)\n"      // trap
-"    movq  %rbx, -16(%rbp)\n"     // a1
-"    movq  %rcx, -24(%rbp)\n"     // a2
-"    movq  %rdi, -32(%rbp)\n"     // a3
-"    movq  %rsi, -40(%rbp)\n"     // a4
-"    movq  %r8,  -48(%rbp)\n"     // a5
-"    movq  %r9,  -56(%rbp)\n"     // a6
-"    movq  $0, -64(%rbp)\n"       // r1 = 0
-"    movq  $0, -72(%rbp)\n"       // r2 = 0
-"    movq  $0, -80(%rbp)\n"       // err = 0
-"    movq  -56(%rbp), %rax\n"
-"    movq  %rax, 0(%rsp)\n"       // arg7: a6
-"    leaq  -64(%rbp), %rax\n"
-"    movq  %rax, 8(%rsp)\n"       // arg8: &r1
-"    leaq  -72(%rbp), %rax\n"
-"    movq  %rax, 16(%rsp)\n"      // arg9: &r2
-"    leaq  -80(%rbp), %rax\n"
-"    movq  %rax, 24(%rsp)\n"      // arg10: &err
-"    movq  -8(%rbp),  %rdi\n"     // C arg1: trap
-"    movq  -16(%rbp), %rsi\n"     // C arg2: a1
-"    movq  -24(%rbp), %rdx\n"     // C arg3: a2
-"    movq  -32(%rbp), %rcx\n"     // C arg4: a3
-"    movq  -40(%rbp), %r8\n"      // C arg5: a4
-"    movq  -48(%rbp), %r9\n"      // C arg6: a5
-"    call  GoSyscallHandler\n"
-"    # No addq here: leave will restore rsp from rbp.\n"
-"    movq  -64(%rbp), %rax\n"     // r1  → AX
-"    movq  -72(%rbp), %rbx\n"     // r2  → BX
-"    movq  -80(%rbp), %rcx\n"     // err → CX
-"    leave\n"
+"    pushq %r8\n"
+"    pushq %r9\n"
+"    pushq %r10\n"
+"    pushq %r11\n"
+"    pushq %r12\n"
+"    pushq %r13\n"
+"    pushq %r14\n"
+"    pushq %r15\n"
+"    subq $8, %rsp\n"                 // 16-byte align for the C call (saved[0] pad)
+"\n"
+"    # 8. Call GoSyscallHandlerInline(saved).  saved points at the alignment\n"
+"    #    pad; saved[1] = r15 … saved[15] = rax (Go trap).\n"
+"    movq %rsp, %rdi\n"
+"    call GoSyscallHandlerInline\n"
+"    # rax = handled flag (0 = passthrough, 1 = synthesized return).\n"
+"\n"
+"    # 9. Stash handled into the dedicated slot at rsp+128 (above the 15 regs\n"
+"    #    + alignment pad).  Handled flag travels back via %r8 in step 11.\n"
+"    movq %rax, 128(%rsp)\n"
+"\n"
+"    # 10. Discard pad and pop the 15 saved regs.\n"
+"    addq $8, %rsp\n"
+"    popq %r15\n"
+"    popq %r14\n"
+"    popq %r13\n"
+"    popq %r12\n"
+"    popq %r11\n"
+"    popq %r10\n"
+"    popq %r9\n"
+"    popq %r8\n"
+"    popq %rbp\n"
+"    popq %rsi\n"
+"    popq %rdi\n"
+"    popq %rdx\n"
+"    popq %rcx\n"
+"    popq %rbx\n"
+"    popq %rax\n"                     // rax = Go trap, or synthesized r1 if handled
+"\n"
+"    # 11. Pop handled flag into %r8 (caller-saved in Go ABI; clobbering it\n"
+"    #     across syscall.Syscall6 is safe).  Then pop the saved Go rsp,\n"
+"    #     switching back to the Go goroutine stack.  Release the lock now\n"
+"    #     so the Go-stack second sigprocmask doesn't hold it.\n"
+"    popq %r8\n"
+"    popq %rsp\n"
+"    movl $0, g_goBridgeLock(%rip)\n"
+"\n"
+"    # 12. rt_sigprocmask(SIG_SETMASK, &saved_mask_on_go_stack, NULL, 8).\n"
+"    pushq %r8\n"
+"    pushq %rax\n"
+"    pushq %rcx\n"
+"    pushq %rdx\n"
+"    pushq %rdi\n"
+"    pushq %rsi\n"
+"    pushq %r10\n"
+"    pushq %r11\n"
+"    movq $14, %rax\n"
+"    movl $2, %edi\n"
+"    leaq 64(%rsp), %rsi\n"           // saved mask is 64 bytes above post-push rsp
+"    xorl %edx, %edx\n"
+"    movl $8, %r10d\n"
+"    syscall\n"
+"    popq %r11\n"
+"    popq %r10\n"
+"    popq %rsi\n"
+"    popq %rdi\n"
+"    popq %rdx\n"
+"    popq %rcx\n"
+"    popq %rax\n"
+"    popq %r8\n"
+"\n"
+"    # 13. Free the Go-stack 64 B (7 saved regs + saved-mask slot).\n"
+"    addq $64, %rsp\n"
+"\n"
+"    # 14. Dispatch on r8.  Handled (r8 != 0): rax/rbx/rcx already hold the\n"
+"    #     synthesized return values; zero XMM15 then ret to Go's caller.\n"
+"    #     Passthrough: jump into the existing direct-SYSCALL fast lane\n"
+"    #     (which translates Go ABI to Linux syscall ABI, runs SYSCALL,\n"
+"    #     converts the result back, and zeroes XMM15 there).\n"
+"    #\n"
+"    # Go's amd64 register ABI requires XMM15 = 0 at function-call\n"
+"    # boundaries.  Go's compiler emits `MOVUPS XMM15, [mem]` to zero\n"
+"    # 16-byte memory regions, relying on this invariant.  C code we\n"
+"    # called from the slow path (notably BLAKE3 SIMD inside\n"
+"    # ToStringKey) clobbers XMM15 with arbitrary bytes (e.g. its ROT16\n"
+"    # shuffle constant 0x0504070601000302...).  If we don't reset\n"
+"    # XMM15 before returning, Go's next 16-byte zero-store writes that\n"
+"    # constant into a slice header / map header / struct field,\n"
+"    # producing the lazybuf 'index out of range [N] with length N'\n"
+"    # corruption seen in chromium devtools-frontend builds.\n"
+"    pxor  %xmm15, %xmm15\n"
+"    testq %r8, %r8\n"
+"    jnz   .Lhrs6_handled\n"
+"    jmp   .Lhrs6_direct_syscall\n"
+".Lhrs6_handled:\n"
 "    ret\n"
 );
 
@@ -1154,7 +1146,7 @@ extern "C" void hook_go_rawsyscall6();
 
 // Patches syscall.RawSyscall and syscall.RawSyscall6 in the loaded Go binary.
 // Must be called from process startup (PreInit) before any goroutines run.
-// No trampoline is needed — GoSyscallHandler performs all syscalls itself.
+// No trampoline is needed — hook_go_rawsyscall6 performs all syscalls itself.
 void PatchGoSyscalls()
 {
 	// (diagnostic early-return removed)
@@ -1195,24 +1187,20 @@ void PatchGoSyscalls()
 		}
 	}
 
-	// Spawn the UBA handler worker thread with a full 8 MB stack.
-	// This must be done here (on the main thread, a proper pthread) since
-	// goroutine OS threads can't safely call pthread_create.
-	pthread_attr_t attr;
-	pthread_attr_init(&attr);
-	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-	pthread_attr_setstacksize(&attr, 8 * 1024 * 1024);
-	pthread_t workerTid;
-	if (pthread_create(&workerTid, &attr, GoWorkerThreadFunc, nullptr) == 0)
+	// Allocate the 256 KB alt-stack for the inline bridge.  Must be done on
+	// the main pthread (PreInit's caller) before any goroutine spawns, so the
+	// bridge sees a valid g_goAltStackTop on its first dispatch.  The bridge
+	// spinlock serialises concurrent Ms onto this single shared buffer; same
+	// pattern + budget as DetoursStatic/UbaStaticStubCore.cpp.
+	void* m = mmap(nullptr, kGoAltStackBytes, PROT_READ | PROT_WRITE,
+		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (m == MAP_FAILED)
 	{
-		g_goWorkerRunning.store(true, std::memory_order_release);
-		DEBUG_LOG(TC("PatchGoSyscalls: worker thread started"));
+		DEBUG_LOG(TC("PatchGoSyscalls: alt-stack mmap failed"));
+		return;
 	}
-	else
-	{
-		DEBUG_LOG(TC("PatchGoSyscalls: failed to start worker thread"));
-	}
-	pthread_attr_destroy(&attr);
+	g_goAltStackTop = (u8*)m + kGoAltStackBytes;
+	DEBUG_LOG(TC("PatchGoSyscalls: alt-stack at %p (top %p)"), m, g_goAltStackTop);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

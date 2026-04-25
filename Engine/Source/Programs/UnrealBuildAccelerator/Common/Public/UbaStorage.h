@@ -357,7 +357,7 @@ namespace uba
 		Futex m_deferredCasCreationLookupLock;
 		struct DeferredSource { CasKey key; TString fileName; u64 fileSize = InvalidValue; u64 lastWriteTime = 0; bool manualDelete = false; };
 		using NameToCas = UnorderedMap<StringKey, DeferredSource>;
-		struct DeferredCasCreation { Futex lock; List<NameToCas::iterator> sources; u32 refCount = 0; };
+		struct DeferredCasCreation { Futex lock; List<StringKey> sources; u32 refCount = 0; };
 		UnorderedMap<CasKey, DeferredCasCreation> m_deferredCasCreationLookup;
 		NameToCas m_deferredCasCreationLookupByName;
 

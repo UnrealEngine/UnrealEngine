@@ -982,13 +982,14 @@ namespace uba
 			if (findIt != writtenFiles.end())
 			{
 				UBA_ASSERT(msg.toKey != StringKeyZero);
+				auto temp = std::move(findIt->second);
+				writtenFiles.erase(findIt);
 				auto insres = writtenFiles.try_emplace(msg.toKey);
 				WrittenFile& toFile = insres.first->second;
-				toFile = findIt->second; // Copy all state first and then fixup
+				toFile = std::move(temp); // Copy all state first and then fixup
 				toFile.key = msg.toKey;
 				toFile.name = toName.ToString();
 				toFile.ownerId = process.m_id;
-				writtenFiles.erase(findIt);
 			}
 			else if (!fromName.StartsWith(m_tempPath) || !toName.StartsWith(m_tempPath))
 			{
@@ -1006,9 +1007,10 @@ namespace uba
 			auto findIt = m_outputFiles.find(fromName.data);
 			if (findIt != m_outputFiles.end())
 			{
-				auto insres = m_outputFiles.try_emplace(toName.ToString());
-				insres.first->second = findIt->second;
+				auto temp = std::move(findIt->second);
 				m_outputFiles.erase(findIt);
+				auto insres = m_outputFiles.try_emplace(toName.ToString());
+				insres.first->second = std::move(temp);
 			}
 		}
 
