@@ -245,7 +245,7 @@ struct VPersistentMap : VMutableMap
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VMutableMap);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	AUTORTFM_DISABLE static VPersistentMap& New(FAllocationContext Context, FString Path, FString RelativePath, EPersistenceExternalAccess, VValue ValueType);
+	AUTORTFM_DISABLE static VPersistentMap& Register(FAllocationContext Context, FString Path, FString RelativePath, EPersistenceExternalAccess, UObject* Outer, VValue ValueType);
 
 	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VPersistentMap*& This, FStructuredArchiveVisitor& Visitor);
 
@@ -262,8 +262,6 @@ struct VPersistentMap : VMutableMap
 	TMap<VValue, VValue> UpdatedPairs;
 
 private:
-	AUTORTFM_DISABLE static VPersistentMap& New(FAllocationContext Context);
-
 	AUTORTFM_DISABLE VPersistentMap(FAllocationContext Context, FString Path, FString RelativePath, EPersistenceExternalAccess ExternalAccess, VValue ValueType)
 		: VMutableMap(Context, 0, &GlobalTrivialEmergentType.Get(Context))
 		, Path(::MoveTemp(Path))
@@ -273,7 +271,12 @@ private:
 	{
 	}
 
-	void RegisterWithSaveService();
+	AUTORTFM_DISABLE VPersistentMap(FAllocationContext Context)
+		: VMutableMap(Context, 0, &GlobalTrivialEmergentType.Get(Context))
+	{
+	}
+
+	void RegisterWithSaveService(FName MountPointName);
 };
 
 } // namespace Verse
