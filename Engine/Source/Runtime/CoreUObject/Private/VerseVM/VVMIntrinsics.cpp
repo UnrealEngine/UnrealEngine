@@ -11,6 +11,7 @@
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMFloat.h"
 #include "VerseVM/VVMGlobalProgram.h"
+#include "VerseVM/VVMInstantiationContext.h"
 #include "VerseVM/VVMInt.h"
 #include "VerseVM/VVMMap.h"
 #include "VerseVM/VVMOpResult.h"
@@ -157,8 +158,9 @@ FNativeCallResult VIntrinsics::MakePersistentMapImpl(FRunningContext Context, VV
 	FString Path = FString(Arguments[1].StaticCast<VUniqueString>().AsStringView());
 	FString RelativePath = FString(Arguments[2].StaticCast<VUniqueString>().AsStringView());
 	EPersistenceExternalAccess ExternalAccess = static_cast<EPersistenceExternalAccess>(Arguments[3].AsInt32());
+	UObject* Outer = FInstantiationScope::Context.Outer;
 	VValue ValueType = Arguments[4];
-	Out.SetNonTransactionally(Context, VPersistentMap::New(Context, ::MoveTemp(Path), ::MoveTemp(RelativePath), ExternalAccess, ValueType));
+	Out.SetNonTransactionally(Context, VPersistentMap::Register(Context, ::MoveTemp(Path), ::MoveTemp(RelativePath), ExternalAccess, Outer, ValueType));
 
 	V_RETURN(VValue());
 }
