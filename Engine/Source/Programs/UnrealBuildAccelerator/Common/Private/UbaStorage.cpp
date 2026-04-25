@@ -748,8 +748,8 @@ namespace uba
 				deferredLock.Enter();
 				for (auto i = dcc.sources.begin(); i!=dcc.sources.end();)
 				{
-					auto findIt = m_deferredCasCreationLookupByName.find(*i);
-					if (findIt != m_deferredCasCreationLookupByName.end() && findIt->second.manualDelete)
+					auto findIt3 = m_deferredCasCreationLookupByName.find(*i);
+					if (findIt3 != m_deferredCasCreationLookupByName.end() && findIt3->second.manualDelete)
 					{
 						++i;
 						continue;
