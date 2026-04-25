@@ -74,6 +74,7 @@ inline bool IsTerminal(EOpcode Opcode)
 		case EOpcode::Err:
 		case EOpcode::ResumeUnwind:
 		case EOpcode::Return:
+		case EOpcode::ReturnTrailed:
 			return true;
 		default:
 			return false;
