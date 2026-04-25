@@ -25,7 +25,7 @@ namespace uba
 	// stripped statics land here — we can't hook by name without a
 	// symtab), and any parse error. All errors are logged at Info level
 	// so this can be called speculatively on every launch.
-	bool RequiresPatching(Logger& logger, const tchar* path);
+	bool BinaryRequiresPatching(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize);
 
 	// Produces a patched copy of a statically-linked ELF binary with the
 	// UBA static-detour stub embedded. Internally dispatches to the
@@ -43,7 +43,7 @@ namespace uba
 	//   - UbaCli -patchbinary=<in> -out=<out>
 	//   - UbaSession::CookProcessAndIo (local/native launches)
 	//   - UbaSessionServer remote-binary serving path
-	bool PatchStaticBinary(Logger& logger, const tchar* inputPath, const tchar* outputPath, const tchar* stubBlobPath);
+	bool PatchStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView outputPath, StringView stubBlobPath);
 
 	// -------------------------------------------------------------------------
 	// Granular predicates / per-flavour patchers.
@@ -55,10 +55,10 @@ namespace uba
 	// dispatcher swallows that distinction.
 	// -------------------------------------------------------------------------
 
-	bool IsGoStaticBinary(Logger& logger, const tchar* path);
-	bool IsGlibcStaticBinary(Logger& logger, const tchar* path);
-	bool PatchStaticBinary(Logger& logger, const tchar* inputPath, const tchar* outputPath, const tchar* stubBlobPath);
-	bool PatchGlibcStaticBinary(Logger& logger, const tchar* inputPath, const tchar* outputPath, const tchar* stubBlobPath);
+	bool IsGoStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize);
+	bool IsGlibcStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize);
+	bool PatchStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView outputPath, StringView stubBlobPath);
+	bool PatchGlibcStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView outputPath, StringView stubBlobPath);
 }
 
 #endif

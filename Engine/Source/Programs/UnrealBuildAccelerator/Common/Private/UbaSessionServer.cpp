@@ -1277,35 +1277,11 @@ namespace uba
 		}
 		#endif
 
-		// If the application is a statically-linked Linux ELF, patch it on
-		// the server side — StoreCasFile below reads the patched bytes while
-		// the module path/name sent to the client stays the original. The
-		// client treats the binary as ordinary: same filename on disk, same
-		// command line. Only the bytes differ, carrying the detour stub.
-		// binaryAndDeps.modules[0] is always the application itself; a
-		// static binary has no shared-library imports, and CopyImports's
-		// early-return guarantees modules.size() == 1 in this case.
-		TString patchedModule0Path;
 		#if PLATFORM_LINUX
-		if (isClientLinux && !binaryAndDeps.modules.empty())
-		{
-			const BinaryModule& app = binaryAndDeps.modules[0];
-			if (RequiresPatching(m_logger, app.path.c_str()))
-			{
-				StringBuffer<> stubPath;
-				if (!GetDirectoryOfCurrentModule(m_logger, stubPath))
-					return m_logger.Error(TC("Failed to resolve stub blob directory"));
-				stubPath.EnsureEndsWithSlash().Append(TCV("UbaStaticStub.bin"));
-
-				StringBuffer<> patchedPath;
-				patchedPath.Append(app.path.c_str()).Append(TCV(".uba"));
-
-				if (!PatchStaticBinary(m_logger, app.path.c_str(), patchedPath.data, stubPath.data))
-					return m_logger.Error(TC("Failed to produce static-detoured copy of %s"), app.path.c_str());
-
-				patchedModule0Path = patchedPath.data;
-			}
-		}
+		StringBuffer<> patchedModule0Path;
+		if (!binaryAndDeps.modules.empty())
+			if (!TryPatchBinary(patchedModule0Path, binaryAndDeps.modules[0].path))
+				return false;
 		#endif
 
 		#if !PLATFORM_WINDOWS
@@ -1318,7 +1294,7 @@ namespace uba
 		for (BinaryModule& m : binaryAndDeps.modules)
 		{
 			CasKey casKey;
-			const tchar* path = m.path.c_str();
+			StringView path = m.path;
 			u32 fileAttributes = m.fileAttributes;
 
 			#if PLATFORM_WINDOWS
@@ -1328,7 +1304,7 @@ namespace uba
 				bool execute = true;
 				tmp = m.path;
 				Replace(tmp.data(), NonPathSeparator, PathSeparator);
-				path = tmp.c_str();
+				path = tmp;
 				fileAttributes = 0644 | (execute ? 0100 : 0);
 			}
 			#endif
@@ -1336,11 +1312,11 @@ namespace uba
 			// Redirect only the CAS read to the patched on-disk copy. The
 			// module path we send to the client stays as m.path — the
 			// client has no idea it's running a detoured binary.
-			if (isFirstModule && !patchedModule0Path.empty())
-				path = patchedModule0Path.c_str();
+			if (isFirstModule && !patchedModule0Path.count)
+				path = patchedModule0Path;
 			isFirstModule = false;
 
-			if (!StoreCasFile(casKey, StringKeyZero, path))
+			if (!StoreCasFile(casKey, StringKeyZero, path.data))
 				return false;
 			writer.WriteString(m.path);
 			writer.WriteU32(fileAttributes);

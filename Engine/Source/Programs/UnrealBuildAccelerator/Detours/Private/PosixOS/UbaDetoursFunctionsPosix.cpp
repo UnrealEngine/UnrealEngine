@@ -1881,13 +1881,14 @@ UBA_EXPORT int UBA_WRAPPER(openat)(int dirfd, const char* pathname, int flags, .
 	va_end(args);
 	UBA_INIT_DETOUR(openat, dirfd, pathname, flags, mode);
 
-	if (dirfd == AT_FDCWD)
-		return Shared_open("openat", pathname, flags, mode, [](const char* realFile, int flags, int mode) { return TRUE_WRAPPER(open)(realFile, flags, mode); });
+	StringBuffer<> temp;
+	if (const char* resolvedPath = ResolvePath(dirfd, pathname, temp))
+		return Shared_open("openat", resolvedPath, flags, mode, [](const char* realFile, int flags, int mode) { return TRUE_WRAPPER(open)(realFile, flags, mode); });
 
 	UBA_ASSERT(!g_runningRemote);
 	
 	int res = TRUE_WRAPPER(openat)(dirfd, pathname, flags, mode);
-	DEBUG_LOG_TRUE("openat", "(NODETOUR) %s -> %s", pathname, res);
+	DEBUG_LOG_TRUE("openat", "(NODETOUR) %s -> %i (%s)", pathname, res, StrError(res, errno));
 	if (res)
 		TrackInput(ToView(pathname));
 	return res;
@@ -2079,10 +2080,17 @@ UBA_EXPORT int UBA_WRAPPER(fclose)(FILE* stream)
 	UBA_INIT_DETOUR(fclose, stream);
 
 	#define FCLOSE_STD(x) if (stream == x) { DEBUG_LOG_TRUE("fclose", "(" #x ")"); return TRUE_WRAPPER(fclose)(stream); }
-
 	FCLOSE_STD(stdin)
 	FCLOSE_STD(stdout)
 	FCLOSE_STD(stderr)
+
+	if (!stream)
+	{
+		int res = TRUE_WRAPPER(fclose)(stream);
+		DEBUG_LOG_TRUE("fclose", "(null) -> %i (%s)", res, StrError(res, errno));
+		return res;
+	}
+
 	return Shared_close("fclose", fileno(stream), [&]() { return TRUE_WRAPPER(fclose)(stream); });
 }
 

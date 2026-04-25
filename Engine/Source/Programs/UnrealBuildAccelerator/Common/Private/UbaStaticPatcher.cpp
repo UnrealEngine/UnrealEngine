@@ -127,9 +127,9 @@ namespace uba
 		// Read entire file via FileAccessor memory-map into a plain buffer.
 		// We need to grow the buffer with appended data, so we can't work
 		// directly against the mmap — copy it out.
-		bool ReadAll(Logger& logger, const tchar* path, Vector<u8>& out)
+		bool ReadAll(Logger& logger, StringView path, Vector<u8>& out)
 		{
-			FileAccessor fa(logger, path);
+			FileAccessor fa(logger, path.CheckTerminated());
 			if (!fa.OpenMemoryRead())
 				return false;
 			out.resize(fa.GetSize());
@@ -137,9 +137,9 @@ namespace uba
 			return true;
 		}
 
-		bool WriteAll(Logger& logger, const tchar* path, const u8* data, u64 size)
+		bool WriteAll(Logger& logger, StringView path, const u8* data, u64 size)
 		{
-			FileAccessor fa(logger, path);
+			FileAccessor fa(logger, path.CheckTerminated());
 			if (!fa.CreateWrite(false, DefaultAttributes(), size))
 				return false;
 			if (size && !fa.Write(data, size, 0, true))
@@ -514,27 +514,21 @@ namespace uba
 	// defined at the bottom of this file. These remain at namespace
 	// scope (rather than getting moved into an anonymous namespace) to
 	// keep the diff small and the existing implementations in place.
-	bool IsGoStaticBinary(Logger& logger, const tchar* path);
-	bool IsGlibcStaticBinary(Logger& logger, const tchar* path);
-	bool PatchGoStaticBinary(Logger& logger, const tchar* inputPath, const tchar* outputPath, const tchar* stubBlobPath);
-	bool PatchGlibcStaticBinary(Logger& logger, const tchar* inputPath, const tchar* outputPath, const tchar* stubBlobPath);
+	bool IsGoStaticBinary(Logger& logger, StringView path, const u8* inputData, u32 inputSize);
+	bool IsGlibcStaticBinary(Logger& logger, StringView path, const u8* inputData, u32 inputSize);
+	bool PatchGoStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView outputPath, StringView stubBlobPath);
+	bool PatchGlibcStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView outputPath, StringView stubBlobPath);
 
-	bool IsGoStaticBinary(Logger& logger, const tchar* path)
+	bool IsGoStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize)
 	{
-		FileAccessor fa(logger, path);
-		if (!fa.OpenMemoryRead(0, false))
-			return false;
-
-		const u8* data = fa.GetData();
-		u64 size = fa.GetSize();
-		if (!IsBareElf64StaticImage(data, size))
+		if (!IsBareElf64StaticImage(inputData, inputSize))
 			return false;
 
 		// Go-static binaries always export internal/runtime/syscall.Syscall6.
 		// We don't require it to be FUNC/GLOBAL — the Go linker emits it as
 		// a STT_FUNC global today, but matching by name is enough; the
 		// existing patcher just reads its st_value either way.
-		return FindSymbolValue(data, size, Syscall6SymbolName) != 0;
+		return FindSymbolValue(inputData, inputSize, Syscall6SymbolName) != 0;
 	}
 
 	namespace
@@ -557,16 +551,13 @@ namespace uba
 		// original-entry sentinel, and update e_entry/e_phoff/e_phnum.
 		// Does NOT write the file; callers may further patch the blob and
 		// the image (e.g. with libc-wrapper JMPs) before WriteAll().
-		bool InjectStubBlob(Logger& logger,
-		                    const tchar* inputPath,
-		                    const tchar* stubBlobPath,
-		                    InjectedStub& out)
+		bool InjectStubBlob(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView stubBlobPath, InjectedStub& out)
 		{
 			using namespace ElfX64;
 
 			Vector<u8> image;
-			if (!ReadAll(logger, inputPath, image))
-				return logger.Error(TC("Failed to read input ELF: %s"), inputPath);
+			image.resize(inputSize);
+			memcpy(image.data(), inputData, inputSize);
 
 			Vector<u8> blob;
 			if (!ReadAll(logger, stubBlobPath, blob))
@@ -712,12 +703,12 @@ namespace uba
 		}
 	}
 
-	bool PatchGoStaticBinary(Logger& logger, const tchar* inputPath, const tchar* outputPath, const tchar* stubBlobPath)
+	bool PatchGoStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView outputPath, StringView stubBlobPath)
 	{
 		using namespace ElfX64;
 
 		InjectedStub stub;
-		if (!InjectStubBlob(logger, inputPath, stubBlobPath, stub))
+		if (!InjectStubBlob(logger, inputPath, inputData, inputSize, stubBlobPath, stub))
 			return false;
 
 		u8* blobOut = stub.out.data() + stub.blobFileOff;
@@ -771,21 +762,15 @@ namespace uba
 		if (!WriteAll(logger, outputPath, stub.out.data(), stub.out.size()))
 			return logger.Error(TC("Failed to write output: %s"), outputPath);
 
-		#if !PLATFORM_WINDOWS
-		chmod(outputPath, 0755);
-		#endif
+		if (chmod(outputPath.CheckTerminated(), 0755) == -1)
+			return logger.Error(TC("chmod failed!"));
+
 		return true;
 	}
 
-	bool IsGlibcStaticBinary(Logger& logger, const tchar* path)
+	bool IsGlibcStaticBinary(Logger& logger, StringView path, const u8* inputData, u32 inputSize)
 	{
-		FileAccessor fa(logger, path);
-		if (!fa.OpenMemoryRead(0, false))
-			return false;
-
-		const u8* data = fa.GetData();
-		u64 size = fa.GetSize();
-		if (!IsBareElf64StaticImage(data, size))
+		if (!IsBareElf64StaticImage(inputData, inputSize))
 			return false;
 
 		// Stripped-of-symtab: LocateSymtab fails. This is the musl-static
@@ -793,7 +778,7 @@ namespace uba
 		// a symtab, so we explicitly reject here. The caller can still
 		// fall back to a clear error from the patcher.
 		SymtabInfo dummy;
-		if (!LocateSymtab(data, size, dummy))
+		if (!LocateSymtab(inputData, inputSize, dummy))
 		{
 			logger.Info(TC("%s has no .symtab — glibc-static detector cannot identify hooks (likely musl-static or stripped)"), path);
 			return false;
@@ -812,14 +797,14 @@ namespace uba
 		{
 			SymbolHit h{};
 			const char* matchedName = nullptr;
-			if (!ResolveGlibcAlias(data, size, kGlibcAliasTable[r], h, matchedName))
+			if (!ResolveGlibcAlias(inputData, inputSize, kGlibcAliasTable[r], h, matchedName))
 				continue;
 			if (!IsHookableFunc(h.info))
 				continue;
-			u64 fileOff = VaddrToFileOffset(data, size, h.value);
-			if (fileOff == ~0ULL || fileOff + 5 > size)
+			u64 fileOff = VaddrToFileOffset(inputData, inputSize, h.value);
+			if (fileOff == ~0ULL || fileOff + 5 > inputSize)
 				continue;
-			if (!IsFirstByteSafeForJmpRel32(data + fileOff))
+			if (!IsFirstByteSafeForJmpRel32(inputData + fileOff))
 				continue;
 			++hits;
 		}
@@ -831,12 +816,12 @@ namespace uba
 		return true;
 	}
 
-	bool PatchGlibcStaticBinary(Logger& logger, const tchar* inputPath, const tchar* outputPath, const tchar* stubBlobPath)
+	bool PatchGlibcStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView outputPath, StringView stubBlobPath)
 	{
 		using namespace ElfX64;
 
 		InjectedStub stub;
-		if (!InjectStubBlob(logger, inputPath, stubBlobPath, stub))
+		if (!InjectStubBlob(logger, inputPath, inputData, inputSize, stubBlobPath, stub))
 			return false;
 
 		u8* outData  = stub.out.data();
@@ -995,9 +980,9 @@ namespace uba
 		if (!WriteAll(logger, outputPath, stub.out.data(), stub.out.size()))
 			return logger.Error(TC("Failed to write output: %s"), outputPath);
 
-		#if !PLATFORM_WINDOWS
-		chmod(outputPath, 0755);
-		#endif
+		if (chmod(outputPath.CheckTerminated(), 0755) == -1)
+			return logger.Error(TC("chmod failed!"));
+
 		return true;
 	}
 
@@ -1005,25 +990,25 @@ namespace uba
 	// Public dispatch
 	// -----------------------------------------------------------------------
 
-	bool RequiresPatching(Logger& logger, const tchar* path)
+	bool BinaryRequiresPatching(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize)
 	{
 		// Flavour-aware: only true for static ELFs that we can actually
 		// hook — Go-static (Syscall6 hook) or glibc-static (libc wrapper
 		// JMPs). Plain static ELFs that match neither fingerprint return
 		// false and take the normal launch path.
-		return IsGoStaticBinary(logger, path) || IsGlibcStaticBinary(logger, path);
+		return IsGoStaticBinary(logger, inputPath, inputData, inputSize) || IsGlibcStaticBinary(logger, inputPath, inputData, inputSize);
 	}
 
-	bool PatchStaticBinary(Logger& logger, const tchar* inputPath, const tchar* outputPath, const tchar* stubBlobPath)
+	bool PatchStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView outputPath, StringView stubBlobPath)
 	{
 		// Glibc-static binaries (qemu-system-* etc.) need the per-libc-
 		// wrapper JMP-injection path; Go-static binaries use the
 		// internal/runtime/syscall.Syscall6 rewrite path. Same blob,
 		// different patcher entry point.
-		if (IsGlibcStaticBinary(logger, inputPath))
-			return PatchGlibcStaticBinary(logger, inputPath, outputPath, stubBlobPath);
-		if (IsGoStaticBinary(logger, inputPath))
-			return PatchGoStaticBinary(logger, inputPath, outputPath, stubBlobPath);
+		if (IsGlibcStaticBinary(logger, inputPath, inputData, inputSize))
+			return PatchGlibcStaticBinary(logger, inputPath, inputData, inputSize, outputPath, stubBlobPath);
+		if (IsGoStaticBinary(logger, inputPath, inputData, inputSize))
+			return PatchGoStaticBinary(logger, inputPath, inputData, inputSize, outputPath, stubBlobPath);
 		return logger.Error(TC("PatchBinary: %s is not a recognised static-detour target (neither Go-static nor glibc-static)"), inputPath);
 	}
 }

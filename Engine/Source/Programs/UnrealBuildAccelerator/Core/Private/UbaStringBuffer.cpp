@@ -497,6 +497,12 @@ namespace uba
 		return sv;
 	}
 
+	const tchar* StringView::CheckTerminated() const
+	{
+		UBA_ASSERTF(IsTerminated(), TC("StringView is not terminated (%.*s)"), count, data);
+		return data;
+	}
+
 	bool StringView::Parse(u64& out) const
 	{
 		return uba::Parse(out, data, count);

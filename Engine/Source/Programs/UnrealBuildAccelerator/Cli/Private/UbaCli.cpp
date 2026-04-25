@@ -1174,7 +1174,10 @@ namespace uba
 			GetDirectoryOfCurrentModule(logger, stubPath);
 			stubPath.EnsureEndsWithSlash().Append(TCV("UbaStaticStub.bin"));
 
-			return PatchStaticBinary(logger, patchBinaryIn.c_str(), patchBinaryOut.c_str(), stubPath.data);
+			FileAccessor fa(logger, patchBinaryIn.c_str());
+			if (!fa.OpenMemoryRead(0, false))
+				return logger.Error(TC("Failed to open file %s (%s)"), patchBinaryIn.c_str(), LastErrorToText().data);
+			return PatchStaticBinary(logger, patchBinaryIn, fa.GetData(), fa.GetSize(), patchBinaryOut, stubPath);
 		}
 		#endif
 
