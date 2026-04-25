@@ -1023,6 +1023,8 @@ namespace UnrealBuildTool
 
 			Inst("Return")
 				.Arg("Value", Role.Use);
+			Inst("ReturnTrailed")
+				.Arg("Value", Role.Use);
 			Inst("ResumeUnwind");
 
 			Inst("NewRef")

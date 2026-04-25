@@ -1014,13 +1014,21 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 	}
 
-	static ECompares DefTrailed(FRunningContext Context, FTrail& Trail, VReturnSlot& ReturnSlot, VValue Value, VSuspension*& SuspensionsToFire)
+	template <bool bTrailed>
+	V_FORCEINLINE static ECompares DefReturnSlotImpl(FRunningContext Context, FTrail& Trail, VReturnSlot& ReturnSlot, VValue Value, VSuspension*& SuspensionsToFire)
 	{
 		if (ReturnSlot.Kind == VReturnSlot::EReturnKind::RestValue)
 		{
 			if (ReturnSlot.RestValue)
 			{
-				return DefTrailed(Context, Trail, *ReturnSlot.RestValue, Value, SuspensionsToFire);
+				if constexpr (bTrailed)
+				{
+					return DefTrailed(Context, Trail, *ReturnSlot.RestValue, Value, SuspensionsToFire);
+				}
+				else
+				{
+					return Def(Context, Trail, *ReturnSlot.RestValue, Value, SuspensionsToFire);
+				}
 			}
 			else
 			{
@@ -1030,13 +1038,19 @@ class AUTORTFM_DISABLE FInterpreter
 		else
 		{
 			checkSlow(ReturnSlot.Kind == VReturnSlot::EReturnKind::Value);
+			// If this ends up doing a placeholder unification, placeholder unifications are always trailed.
 			return Def(Context, Trail, ReturnSlot.Value.Get(), Value, SuspensionsToFire);
 		}
 	}
 
-	ECompares DefTrailed(FTrail& Trail, VReturnSlot& ReturnSlot, VValue Value)
+	ECompares DefReturnSlotTrailed(FTrail& Trail, VReturnSlot& ReturnSlot, VValue Value)
 	{
-		return DefTrailed(Context, Trail, ReturnSlot, Value, UnblockedSuspensionQueue);
+		return DefReturnSlotImpl<true>(Context, Trail, ReturnSlot, Value, UnblockedSuspensionQueue);
+	}
+
+	ECompares DefReturnSlot(FTrail& Trail, VReturnSlot& ReturnSlot, VValue Value)
+	{
+		return DefReturnSlotImpl<false>(Context, Trail, ReturnSlot, Value, UnblockedSuspensionQueue);
 	}
 
 	// ValueForOp returns a reference for the value of the given operand.
@@ -4823,6 +4837,59 @@ class AUTORTFM_DISABLE FInterpreter
 	DECLARE_COMPARISON_OP_IMPL(Gt)
 	DECLARE_COMPARISON_OP_IMPL(Gte)
 
+	// TODO SOL-4461: Return should work with lenient execution of failure contexts.
+	// We can't just logically execute the first Return we encounter during lenient
+	// execution if the then/else when executed would've returned.
+	//
+	// We also need to figure out how to properly pop a frame off if the
+	// failure context we're leniently executing returns. We could continue
+	// to execute the current frame and just not thread through the effect
+	// token, so no effects could happen. But that's inefficient.
+	template <bool bTrailed, typename OpType>
+	V_FORCEINLINE ECompares ReturnImpl(OpType& Op, FOp*& NextPC)
+	{
+		FTrail& Trail = GetTrailFor(Op);
+		VValue IncomingEffectToken = EffectToken.Get(Context);
+
+		{
+			ECompares Result;
+			if constexpr (bTrailed)
+			{
+				Result = DefTrailed(Trail, State.Frame->ReturnSlot.EffectToken, IncomingEffectToken);
+			}
+			else
+			{
+				Result = Def(Trail, State.Frame->ReturnSlot.EffectToken, IncomingEffectToken);
+			}
+			checkSlow(Result == ECompares::Eq);
+		}
+
+		VValue Value = GetOperand(Op.Value);
+		VFrame* Frame = State.Frame;
+
+		if (VFrame* CallerFrame = Frame->CallerFrame.Get())
+		{
+			NextPC = Frame->CallerPC;
+			State = FExecutionState(NextPC, CallerFrame);
+		}
+		else
+		{
+			NextPC = &StopInterpreterSentry;
+		}
+
+		// TODO: Add a test where this unification fails at the top level with no return continuation.
+		ECompares Result;
+		if constexpr (bTrailed)
+		{
+			Result = DefReturnSlotTrailed(Trail, Frame->ReturnSlot, Value);
+		}
+		else
+		{
+			Result = DefReturnSlot(Trail, Frame->ReturnSlot, Value);
+		}
+		return Result;
+	}
+
 #undef ENQUEUE_SUSPENSION
 #undef FAIL
 #undef YIELD
@@ -5609,7 +5676,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 			ResumeAwaiter(Awaiter);
 			Task->ExecNativeDefer(Context);
-			if (DefTrailed(GetTrailFor(Op), Task->ResumeSlot, Result) != ECompares::Eq)
+			if (DefReturnSlotTrailed(GetTrailFor(Op), Task->ResumeSlot, Result) != ECompares::Eq)
 			{
 				V_DIE("Failed unifying the result of `Await` or `Cancel`");
 			}
@@ -5776,34 +5843,15 @@ class AUTORTFM_DISABLE FInterpreter
 
 	BEGIN_OP_CASE(Return)
 	{
-		// TODO SOL-4461: Return should work with lenient execution of failure contexts.
-		// We can't just logically execute the first Return we encounter during lenient
-		// execution if the then/else when executed would've returned.
-		//
-		// We also need to figure out how to properly pop a frame off if the
-		// failure context we're leniently executing returns. We could continue
-		// to execute the current frame and just not thread through the effect
-		// token, so no effects could happen. But that's inefficient.
-
-		VValue IncomingEffectToken = EffectToken.Get(Context);
-		DEF_RESULT_HELPER(DefTrailed(GetTrailFor(Op), State.Frame->ReturnSlot.EffectToken, IncomingEffectToken)); // This can't fail.
-
-		VValue Value = GetOperand(Op.Value);
-		VFrame* Frame = State.Frame;
-
-		if (VFrame* CallerFrame = Frame->CallerFrame.Get())
-		{
-			UPDATE_EXECUTION_STATE(Frame->CallerPC, CallerFrame);
-		}
-		else
-		{
-			NextPC = &StopInterpreterSentry;
-		}
-
-		// TODO: Add a test where this unification fails at the top level with no return continuation.
-		DEF_RESULT_HELPER(DefTrailed(GetTrailFor(Op), Frame->ReturnSlot, Value));
+		DEF_RESULT_HELPER(ReturnImpl<false>(Op, NextPC));
 	}
 	END_OP_CASE(Return)
+
+	BEGIN_OP_CASE(ReturnTrailed)
+	{
+		DEF_RESULT_HELPER(ReturnImpl<true>(Op, NextPC));
+	}
+	END_OP_CASE(ReturnTrailed)
 
 	BEGIN_OP_CASE(ResumeUnwind)
 	{
@@ -6435,7 +6483,7 @@ public:
 		Task.ExecNativeDefer(Context);
 
 		bool bExecute = true;
-		switch (FInterpreter::DefTrailed(Context, Interpreter.FailureContext()->Trail, Task.ResumeSlot, ResumeArgument, Interpreter.UnblockedSuspensionQueue))
+		switch (Interpreter.DefReturnSlotTrailed(Interpreter.FailureContext()->Trail, Task.ResumeSlot, ResumeArgument))
 		{
 			case ECompares::Eq:
 				break;
