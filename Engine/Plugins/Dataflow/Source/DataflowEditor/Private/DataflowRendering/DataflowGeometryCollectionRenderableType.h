@@ -9,6 +9,8 @@
 #include "DataflowGeometryCollectionRenderableType.generated.h"
 
 class UMaterialInterface;
+struct FManagedArrayCollection;
+namespace GeometryCollection::Facades { class FBoundsFacade; }
 
 UCLASS(MinimalAPI, AutoExpandCategories = "Surface|Selection, Surface|Attribute, Surface|Curves")
 class UDataflowGeometryCollectionSurfaceRenderSettings : public UDataflowRenderableTypeSettings
@@ -73,6 +75,9 @@ public:
 	FVector CenterOffset = FVector::ZeroVector;
 
 	FVector ComputeExplodedVector(const FVector& Point, const FVector& Center) const;
+	void ComputePerTransformExplodedVectors(const FManagedArrayCollection& Collection, TArray<FVector>& OutExplodedVectors) const;
+	void ComputePerTransformExplodedVectors(const GeometryCollection::Facades::FBoundsFacade& BoundsFacade, TArray<FVector>& OutExplodedVectors) const;
+	
 };
 
 namespace UE::Dataflow::Private

@@ -270,6 +270,30 @@ FVector UDataflowExplodedViewRenderSettings::ComputeExplodedVector(const FVector
 	return ExplodedVector;
 }
 
+void UDataflowExplodedViewRenderSettings::ComputePerTransformExplodedVectors(const GeometryCollection::Facades::FBoundsFacade& BoundsFacade, TArray<FVector>& OutExplodedVectors) const
+{
+	if (bExplodedView)
+	{
+		const TArray<FVector> CollectionSpaceCentroids = BoundsFacade.GetTransformCentroidsInCollectionSpace();
+		const FBox CollectionSpaceBounds = BoundsFacade.GetBoundingBoxInCollectionSpace();
+
+		const int32 NumTransforms = CollectionSpaceCentroids.Num();
+
+		OutExplodedVectors.Init(FVector::ZeroVector, NumTransforms);
+		for (int32 TransformIndex = 0; TransformIndex < NumTransforms; ++TransformIndex)
+		{
+			const FVector TransformCentroid = CollectionSpaceCentroids[TransformIndex];
+			OutExplodedVectors[TransformIndex] = ComputeExplodedVector(TransformCentroid, CollectionSpaceBounds.GetCenter());
+		}
+	}
+}
+
+void UDataflowExplodedViewRenderSettings::ComputePerTransformExplodedVectors(const FManagedArrayCollection& Collection, TArray<FVector>& OutExplodedVectors) const
+{
+	const GeometryCollection::Facades::FBoundsFacade BoundsFacade(Collection);
+	ComputePerTransformExplodedVectors(BoundsFacade, OutExplodedVectors);
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 namespace UE::Dataflow::Private
@@ -423,24 +447,13 @@ namespace UE::Dataflow::Private
 					? Settings->SelectionMaterial.Get()
 					: LoadObject<UMaterialInterface>(nullptr, GeometryCollectionSurfaceRenderableType::Private::DefaultDataflowSelectionMaterialName);
 
-				const GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(Collection);
-				const GeometryCollection::Facades::FBoundsFacade BoundsFacade(Collection);
-				const TArray<FVector> CollectionSpaceCentroids = BoundsFacade.GetTransformCentroidsInCollectionSpace();
-				const FBox CollectionSpaceBounds = BoundsFacade.GetBoundingBoxInCollectionSpace();
-
 				TArray<FVector> PerTransformOffsets;
-				PerTransformOffsets.Init(FVector::ZeroVector, TransformFacade.Num());
-				if (ExplodedViewSettings && ExplodedViewSettings->bExplodedView)
+				if (ExplodedViewSettings)
 				{
-					for (int32 TransformIndex = 0; TransformIndex < PerTransformOffsets.Num(); ++TransformIndex)
-					{
-						if (CollectionSpaceCentroids.IsValidIndex(TransformIndex))
-						{
-							const FVector TransformCentroid = CollectionSpaceCentroids[TransformIndex];
-							PerTransformOffsets[TransformIndex] = ExplodedViewSettings->ComputeExplodedVector(TransformCentroid, CollectionSpaceBounds.GetCenter());
-						}
-					}
+					ExplodedViewSettings->ComputePerTransformExplodedVectors(Collection, PerTransformOffsets);
 				}
+
+				const GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(Collection);
 			
 				// generate dynamic mesh components
 				static FName BaseParentName = TEXT("Collection");
