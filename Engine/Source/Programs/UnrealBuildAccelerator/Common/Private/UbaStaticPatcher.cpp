@@ -516,7 +516,7 @@ namespace uba
 	// keep the diff small and the existing implementations in place.
 	bool IsGoStaticBinary(Logger& logger, const tchar* path);
 	bool IsGlibcStaticBinary(Logger& logger, const tchar* path);
-	bool PatchStaticBinary(Logger& logger, const tchar* inputPath, const tchar* outputPath, const tchar* stubBlobPath);
+	bool PatchGoStaticBinary(Logger& logger, const tchar* inputPath, const tchar* outputPath, const tchar* stubBlobPath);
 	bool PatchGlibcStaticBinary(Logger& logger, const tchar* inputPath, const tchar* outputPath, const tchar* stubBlobPath);
 
 	bool IsGoStaticBinary(Logger& logger, const tchar* path)
@@ -712,7 +712,7 @@ namespace uba
 		}
 	}
 
-	bool PatchStaticBinary(Logger& logger, const tchar* inputPath, const tchar* outputPath, const tchar* stubBlobPath)
+	bool PatchGoStaticBinary(Logger& logger, const tchar* inputPath, const tchar* outputPath, const tchar* stubBlobPath)
 	{
 		using namespace ElfX64;
 
@@ -1023,7 +1023,7 @@ namespace uba
 		if (IsGlibcStaticBinary(logger, inputPath))
 			return PatchGlibcStaticBinary(logger, inputPath, outputPath, stubBlobPath);
 		if (IsGoStaticBinary(logger, inputPath))
-			return PatchStaticBinary(logger, inputPath, outputPath, stubBlobPath);
+			return PatchGoStaticBinary(logger, inputPath, outputPath, stubBlobPath);
 		return logger.Error(TC("PatchBinary: %s is not a recognised static-detour target (neither Go-static nor glibc-static)"), inputPath);
 	}
 }
