@@ -382,7 +382,7 @@ namespace uba
 
 		for (auto i=dcc.sources.begin(), e=dcc.sources.end(); i!=e; ++i)
 		{
-			if (*i != it)
+			if (*i != fileNameKey)
 				continue;
 			dcc.sources.erase(i);
 			break;
@@ -704,7 +704,7 @@ namespace uba
 			deferredLock.Leave();
 
 			SCOPED_FUTEX(dcc.lock, dccLock);
-			dcc.sources.emplace_back(res2.first);
+			dcc.sources.emplace_back(fileNameKey);
 
 			deferredLock.Enter();
 			--dcc.refCount;
@@ -748,7 +748,8 @@ namespace uba
 				deferredLock.Enter();
 				for (auto i = dcc.sources.begin(); i!=dcc.sources.end();)
 				{
-					if ((*i)->second.manualDelete)
+					auto findIt = m_deferredCasCreationLookupByName.find(*i);
+					if (findIt != m_deferredCasCreationLookupByName.end() && findIt->second.manualDelete)
 					{
 						++i;
 						continue;
@@ -2178,7 +2179,8 @@ namespace uba
 				deferredLock.Enter();
 				for (auto i = dcc.sources.begin(); i!=dcc.sources.end();)
 				{
-					if ((*i)->second.manualDelete)
+					auto sourceIt = m_deferredCasCreationLookupByName.find(*i);
+					if (sourceIt != m_deferredCasCreationLookupByName.end() && sourceIt->second.manualDelete)
 					{
 						++i;
 						continue;
@@ -2196,9 +2198,13 @@ namespace uba
 		if (dcc.sources.empty())
 			return false;
 
-		auto& sourceIt = dcc.sources.front();
-		StringKey fileNameKey = sourceIt->first;
-		StringBuffer<> deferredCreation(sourceIt->second.fileName);
+		StringKey fileNameKey = dcc.sources.front();
+		deferredLock.Enter();
+		auto sourceFindIt = m_deferredCasCreationLookupByName.find(fileNameKey);
+		UBA_ASSERT(sourceFindIt != m_deferredCasCreationLookupByName.end());
+		DeferredSource* source = &sourceFindIt->second;
+		deferredLock.Leave();
+		StringBuffer<> deferredCreation(source->fileName);
 		//u64 deferredFileSize = findIt->second.fileSize;
 
 		if (casEntry.beingWritten)
@@ -2211,7 +2217,7 @@ namespace uba
 
 		casEntry.verified = true;
 		WriteCasResult res;
-		if (!WriteCasFile(res, deferredCreation.data, casKey, useMapping, &sourceIt->second, allowFail))
+		if (!WriteCasFile(res, deferredCreation.data, casKey, useMapping, source, allowFail))
 			return m_logger.Logf(allowFail?LogEntryType_Debug:LogEntryType_Error, TC("Failed to write deferred cas %s (%s)"), CasKeyString(casKey).str, deferredCreation.data).ToFalse();
 
 		dccGuard.Execute();

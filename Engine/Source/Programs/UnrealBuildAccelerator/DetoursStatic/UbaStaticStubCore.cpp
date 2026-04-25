@@ -138,6 +138,13 @@ static UbaStubExitSlot g_runtimeExit = { 0xDEADBEEFEEEEE500ULL, 0xCAFEBABE876543
 #define g_runtimeExitAddr (g_runtimeExit.addr)
 
 // --- raw syscall wrappers --------------------------------------------------
+static inline s64 raw_syscall0(s64 num)
+{
+    s64 r;
+    __asm__ volatile("syscall" : "=a"(r) : "0"(num) : "rcx", "r11", "memory");
+    return r;
+}
+
 static inline s64 raw_syscall1(s64 num, s64 a)
 {
     s64 r;
@@ -328,26 +335,141 @@ extern "C" int clock_gettime(int clk_id, struct timespec* tp)
 {
     return (int)raw_syscall3(228 /* SYS_clock_gettime */, (s64)clk_id, (s64)tp, 0);
 }
+// When the stub blob is injected into a glibc-static target (qemu-system-* etc.)
+// the target's GLIBC has its own per-thread `__errno_location` returning a TLS
+// int.  Our glibc handlers (UbaGlibcHandlers.cpp) need to set that SAME int so
+// the target's user-code reads the errno we wrote.  But the stub blob can't
+// directly call into the target's libc — symbol resolution happened at the
+// stub's link time, and the target's `__errno_location` address is unknown
+// then.
+//
+// Solution: a writable function-pointer slot the patcher fills in.  The
+// patcher locates the slot via an entry in the GlibcHandlerTable (kind =
+// ImportSlot, name = "__errno_location") whose `offset` Build.sh stamps to
+// the blob-relative VA of g_glibc_errno_hook_fn.  At injection time the
+// patcher looks up the target's `__errno_location` in its `.symtab` and
+// writes the address into the slot.  Our stub's `__errno_location` then
+// defers to the target's per-thread errno when set, or falls back to a
+// shared int (used by stub-only callers in pre-init paths or when injecting
+// into a Go-static target that has no glibc errno).
+//
+// Not const so the slot is in .data (the linker script folds .data into
+// the extracted .text blob).  The patcher updates it at injection time.
+extern "C" int* (*g_glibc_errno_hook_fn)(void) __attribute__((used)) = nullptr;
+
 extern "C" int* __errno_location()
 {
-    // We don't track errno per-thread; callers in shared UBA core only read
-    // errno for logging-on-failure paths that we don't execute. Return a
-    // shared static int that's always zero.
+    if (auto fn = __atomic_load_n(&g_glibc_errno_hook_fn, __ATOMIC_ACQUIRE))
+        return fn();
     static int errval = 0;
     return &errval;
 }
-// thread_local access in ParkingLot compiles down to __tls_get_addr calls.
-// We never enter ParkingLot's slow path (uncontended CAS wins), but the
-// compiled code still has references. Stub returns a single 256-byte buffer
-// shared across all threads — safe-ish because we don't reach slow path.
-extern "C" void* __tls_get_addr(void*)
+// __tls_get_addr — per-thread TLS for the tiny .tbss the stub really uses
+// (ParkingLot::parkingLotExecutingFunction, ThreadLocalData + its guard,
+// getCurrentThreadId::threadId + its guard — total 0x25 bytes per thread).
+//
+// Why we need a real implementation instead of a shared scratch buffer:
+//   getCurrentThreadId() caches its tid in TLS. With shared scratch, the
+//   first thread's tid leaks to every other thread, and CriticalSection /
+//   ParkingLot reentrance checks fire incorrectly. ParkingLot's slow path
+//   would also corrupt across threads. The "we never reach the slow
+//   path" claim only held for trivial single-threaded targets like
+//   `qemu --help`; a real workload reaches it.
+//
+// Implementation: a tiny tid-keyed hash table with linear probing. 64
+// slots × 64 bytes = 4 KB total. The .tbss is 0x25 bytes so 64 is more
+// than enough; if the table ever fills we fall back to a shared buffer
+// (degenerate but no worse than the old behaviour). Slot ownership is
+// claimed via a single atomic CAS on `ownerTid`. After ownership the
+// thread reads/writes its 64-byte block without further synchronization.
+namespace
 {
-    static char stubTlsScratch[256];
-    return stubTlsScratch;
+    constexpr int kTlsSlots   = 64;
+    constexpr int kTlsBufSize = 64;   // total .tbss is 0x25; 64 leaves headroom
+
+    struct alignas(64) StubTlsSlot
+    {
+        // 0 = unowned. Set once via CAS to the syscall-returned tid.
+        u32  ownerTid;
+        // 64-byte per-thread block; offsets handed out match .tbss layout
+        // (parkingLotExecutingFunction at 0x0, threadLocalData at 0x8, ...).
+        char data[kTlsBufSize];
+    };
+
+    static StubTlsSlot g_tlsSlots[kTlsSlots] = {};
+
+    // Last-resort fallback when all slots are owned by other threads.
+    // Used only if tens of threads churn through the stub — shared, so
+    // hitting it is observably wrong, but better than crashing.
+    static char g_tlsFallback[kTlsBufSize];
+}
+
+extern "C" void* __tls_get_addr(void* arg)
+{
+    struct TlsIndex { unsigned long mod; unsigned long off; };
+    auto*     idx = (TlsIndex*)arg;
+    const u64 off = idx ? idx->off : 0;
+    if (off >= kTlsBufSize)
+        return &g_tlsFallback[0]; // unexpected oversize TLS — degrade safely
+
+    const u32 tid = (u32)raw_syscall0(186 /* SYS_gettid */);
+    const u32 hash = tid % kTlsSlots;
+
+    for (int probe = 0; probe < kTlsSlots; ++probe)
+    {
+        const int slot = (hash + probe) % kTlsSlots;
+        u32 cur = __atomic_load_n(&g_tlsSlots[slot].ownerTid, __ATOMIC_ACQUIRE);
+        if (cur == tid)
+            return &g_tlsSlots[slot].data[off];
+        if (cur == 0)
+        {
+            u32 expected = 0;
+            if (__atomic_compare_exchange_n(&g_tlsSlots[slot].ownerTid,
+                    &expected, tid, false,
+                    __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+            {
+                // Fresh slot — already zero-initialized via BSS, no work.
+                return &g_tlsSlots[slot].data[off];
+            }
+            // Lost the CAS race. Re-read this slot below.
+            cur = expected;
+            if (cur == tid) return &g_tlsSlots[slot].data[off];
+        }
+        // owned by someone else — keep probing
+    }
+
+    // Table saturated. Old shared-scratch behaviour.
+    return &g_tlsFallback[off];
 }
 // __cxa_thread_atexit is emitted for thread_local destructors. We never
 // exit threads cleanly (the process just dies), so make it a no-op.
 extern "C" int __cxa_thread_atexit(void(*)(void*), void*, void*) { return 0; }
+// __assert_fail is referenced by libc's <assert.h>, by libstdc++ debug
+// modes, and by BLAKE3's `assert()` calls.  Without a strong definition
+// in the blob, the compiler emits the assert path as `callq *(GOT slot)`
+// — and the stub linker script does NOT capture .got/.dynamic into the
+// extracted blob, so the slot reads zero at runtime and the call jumps
+// to address 0 (segfault).  Provide a strong definition so the call
+// resolves at link time to a direct RIP-relative call.  The body just
+// writes a one-line diagnostic and exit_group(2)s — invariants tripping
+// inside the stub are not recoverable.
+__attribute__((noreturn))
+extern "C" void __assert_fail(const char* expr, const char* file,
+                              unsigned int line, const char* fn)
+{
+    static const char pre[] __attribute__((section(".text"))) = "[uba_stub] assert: ";
+    static const char nl[]  __attribute__((section(".text"))) = "\n";
+    auto slen = [](const char* s){ if(!s) return 0; int n=0; while(s[n]) ++n; return n; };
+    raw_syscall3(1 /* SYS_write */, 2, (s64)pre,  sizeof(pre)-1);
+    if (expr) raw_syscall3(1, 2, (s64)expr, slen(expr));
+    raw_syscall3(1, 2, (s64)" at ", 4);
+    if (file) raw_syscall3(1, 2, (s64)file, slen(file));
+    if (fn)   { raw_syscall3(1, 2, (s64)" in ", 4); raw_syscall3(1, 2, (s64)fn, slen(fn)); }
+    raw_syscall3(1, 2, (s64)nl,   sizeof(nl)-1);
+    (void)line;
+    raw_syscall1(231 /* SYS_exit_group */, 134);  // SIGABRT-ish
+    __builtin_unreachable();
+}
 // Minimal strerror — shared UBA core uses it only inside FatalError format
 // strings. Return a fixed string so the output doesn't dereference null.
 extern "C" char* strerror(int) { return (char*)"(stub: strerror not linked)"; }
@@ -420,13 +542,13 @@ extern "C" int vsnprintf(char* out, size_t cap, const char* fmt, va_list ap)
             if (pad > total && left) for (int i = 0; i < pad - total; ++i) put(' ');
             break;
         }
-        case 'u': case 'x': case 'X': case 'p': {
+        case 'o': case 'u': case 'x': case 'X': case 'p': {
             unsigned long long u;
             if (spec == 'p') { u = (unsigned long long)va_arg(ap, void*); put('0'); put('x'); }
             else if (longs == 2) u = va_arg(ap, unsigned long long);
             else if (longs == 1) u = va_arg(ap, unsigned long);
             else u = va_arg(ap, unsigned int);
-            int base = (spec == 'u') ? 10 : 16;
+            int base = (spec == 'u') ? 10 : (spec == 'o') ? 8 : 16;
             nlen = stub_itoa_u(u, nbuf, base);
             if (pad > nlen && !left) for (int i = 0; i < pad - nlen; ++i) put(zero ? '0' : ' ');
             puts_n(nbuf, nlen);
@@ -823,7 +945,11 @@ static int g_logFd = -1;
 // Set after the Init RPC succeeds. Once non-zero, the RPC plumbing (events,
 // message region) is live and ready for additional messages like CreateFile.
 // Consulted by the syscall bridge so it doesn't try to RPC before attach.
-static u32 g_initDone = 0;
+//
+// Linkage: extern "C" so the glibc-static handlers in UbaGlibcHandlers.cpp can
+// gate their RPC paths on the same flag without pulling the variable through
+// a wrapper function (Phase 1 — F1.B/C/D handlers all consult this).
+extern "C" u32 g_initDone __attribute__((used)) = 0;
 
 // Serialization of concurrent openat RPC requests is now provided by
 // uba::g_communicationLock + SCOPED_FUTEX inside the RPC_MESSAGE macro —

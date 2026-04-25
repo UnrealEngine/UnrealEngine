@@ -119,6 +119,7 @@ using namespace uba;
 	DETOURED_FUNCTION(unlinkat) \
 	DETOURED_FUNCTION(symlink) \
 	DETOURED_FUNCTION(access) \
+	DETOURED_FUNCTION(eaccess) \
 	DETOURED_FUNCTION(posix_spawn) \
 	DETOURED_FUNCTION(posix_spawnp) \
 	DETOURED_FUNCTION(wait) \
@@ -1242,7 +1243,7 @@ int Shared_stat(const char* funcName, const char* file, struct stat* attr, const
 
 	int res = fileAttr.lastError == 0 ? 0 : -1;
 
-	DEBUG_LOG_DETOURED(funcName, "%s (%s size: %llu id: %llu dev: %u)-> %i (%s)", file, realName, fileAttr.data.st_size, fileAttr.data.st_ino, fileAttr.data.st_dev, res, StrError(res, fileAttr.lastError));
+	DEBUG_LOG_DETOURED(funcName, "%s (%s size: %llu id: %llu dev: %u mode: %u)-> %i (%s)", file, realName, fileAttr.data.st_size, fileAttr.data.st_ino, fileAttr.data.st_dev, fileAttr.data.st_mode, res, StrError(res, fileAttr.lastError));
 
 	if (res == 0) // If success and original path had ".." in path, we need to verify that the path that leads to the ".." actually exists.
 	{
@@ -1356,7 +1357,10 @@ int Shared_statx(const char* funcName, int dirfd, const char* pathname, int flag
 #endif
 
 //template<typename True_stat>
-int Shared_access(const char* funcName, const char* pathname, int mode)
+// strict=true honours R_OK/W_OK/X_OK against the directory-table mode bits as POSIX
+// access(2)/eaccess(3) require. Used by the eaccess wrapper because callers (notably
+// bash's PATH search) rely on X_OK actually rejecting non-executable files.
+int Shared_access(const char* funcName, const char* pathname, int mode, bool strict = false)
 {
 	StringView original(ToView(pathname));
 
@@ -1366,7 +1370,7 @@ int Shared_access(const char* funcName, const char* pathname, int mode)
 		TimerScope ts(g_kernelStats.getFileInfo);
 		auto res = TRUE_WRAPPER(access)(original.data, mode);
 		ts.Leave();
-		DEBUG_LOG_TRUE("access", "%s %i -> %i (%s)", original.data, mode, res, StrError(res, errno));
+		DEBUG_LOG_TRUE(funcName, "%s %i -> %i (%s)", original.data, mode, res, StrError(res, errno));
 		return res;
 	}
 
@@ -1399,8 +1403,29 @@ int Shared_access(const char* funcName, const char* pathname, int mode)
 	const char* realName = Shared_GetFileAttributes(attr, fixedPath, checkIfDir);
 
 	int res = attr.lastError == 0 ? 0 : -1;
-	
-	DEBUG_LOG_DETOURED(funcName, "%s %i (%s) -> %i %s", original.data, mode, realName, res, StrError(res, attr.lastError));
+
+	// Strict mode (eaccess): apply each requested permission bit against st_mode the way
+	// POSIX access(2) does. UBA's directory table fills st_uid/st_gid with the current
+	// process's uid/gid, so the owner bits are what apply for every check (matches what
+	// a real eaccess would compute when the caller owns the file). Skip the check for
+	// directories — caller wants traverse permission, which we always grant for entries
+	// in the table.
+	if (strict && res == 0 && S_ISREG(attr.data.st_mode))
+	{
+		const u32 m = attr.data.st_mode;
+		bool deny = false;
+		if ((mode & X_OK) && !(m & (S_IXUSR | S_IXGRP | S_IXOTH))) deny = true;
+		if ((mode & R_OK) && !(m & (S_IRUSR | S_IRGRP | S_IROTH))) deny = true;
+		if ((mode & W_OK) && !(m & (S_IWUSR | S_IWGRP | S_IWOTH))) deny = true;
+		if (deny)
+		{
+			errno = EACCES;
+			DEBUG_LOG_DETOURED(funcName, "%s %i (%s mode: %o) -> -1 (EACCES)", original.data, mode, realName, m);
+			return -1;
+		}
+	}
+
+	DEBUG_LOG_DETOURED(funcName, "%s %i (%s mode: %o) -> %i %s", original.data, mode, realName, attr.data.st_mode, res, StrError(res, attr.lastError));
 
 	#if UBA_DEBUG_VALIDATE
 	if (!g_runningRemote)
@@ -1597,17 +1622,17 @@ UBA_EXPORT char* UBA_WRAPPER(getcwd)(char* buf, size_t size)
 
 	if (size == 0)
 	{
-		DEBUG_LOG_DETOURED("getcwd", "-> null (Size 0)");
-
 		if (buf == nullptr)
 		{
 			buf = (char*)malloc(len + 1);
 			memcpy(buf, g_virtualWorkingDir.data, len);
 			buf[len] = 0;
+			DEBUG_LOG_DETOURED("getcwd", "(null) -> %s ", buf);
 			return buf;
 		}
 
 		errno = EINVAL;
+		DEBUG_LOG_DETOURED("getcwd", "(null) -> null (EINVAL)");
 		return nullptr;
 	}
 	if (size < len + 1)
@@ -2561,11 +2586,21 @@ UBA_EXPORT int UBA_WRAPPER(access)(const char* pathname, int mode)
 	return Shared_access("access", pathname, mode);
 }
 
+UBA_EXPORT int UBA_WRAPPER(eaccess)(const char* pathname, int mode)
+{
+	UBA_INIT_DETOUR(eaccess, pathname, mode);
+	return Shared_access("eaccess", pathname, mode, /*strict=*/true);
+}
+
 UBA_EXPORT int UBA_WRAPPER(faccessat)(int dirfd, const char *pathname, int mode, int flags)
 {
 	UBA_INIT_DETOUR(faccessat, dirfd, pathname, mode, flags);
-	if (dirfd == AT_FDCWD)
-		return Shared_access("faccessat", pathname, mode);
+	StringBuffer<> temp;
+	if (const char* resolvedPath = ResolvePath(dirfd, pathname, temp))
+	{
+		UBA_ASSERT(flags == 0);
+		return Shared_access("faccessat", resolvedPath, mode);
+	}
 	UBA_ASSERT(!g_runningRemote);
 	return TRUE_WRAPPER(faccessat)(dirfd, pathname, mode, flags);
 }
@@ -3998,12 +4033,12 @@ UBA_EXPORT char* UBA_WRAPPER(fgets)(char* str, int count, FILE* stream)
 		str[toWrite] = 0;
 		g_activePopenReadPos += toWrite;
 
-		DEBUG_LOG_DETOURED("fgets", "%s", str);
+		//DEBUG_LOG_DETOURED("fgets", "%s", str);
 		return str;
 	}
 
 	auto res = TRUE_WRAPPER(fgets)(str, count, stream);
-	DEBUG_LOG_TRUE("fgets", "%s", str);
+	//DEBUG_LOG_TRUE("fgets", "%s", str);
 	return res;
 }
 
@@ -4200,7 +4235,6 @@ namespace uba
 	{
 		if (!GoHandlesPath(dirfd, path))
 			return false;
-		SuppressDetourScope s;
 		int capturedErr = 0;
 		*result = Shared_open("openat(go)", path, flags, mode,
 			[&capturedErr](const char* realFile, int flg, int mod) -> int {
@@ -4216,7 +4250,6 @@ namespace uba
 	{
 		if (!GoHandlesPath(dirfd, path))
 			return false;
-		SuppressDetourScope s;
 		// Use a raw syscall in the lambda to avoid glibc writing to errno TLS.
 		// On goroutine OS threads the FS segment points at Go's M struct, not a glibc TCB,
 		// so __errno_location() returns a wrong address — writing errno would corrupt the runtime.
@@ -4236,7 +4269,6 @@ namespace uba
 	{
 		if (!GoHandlesPath(dirfd, path))
 			return false;
-		SuppressDetourScope s;
 		// Shared_statx currently requires dirfd == AT_FDCWD; pass AT_FDCWD so that
 		// Shared_statx's FixPath resolves relative paths against g_virtualWorkingDir.
 		*result = Shared_statx("statx(go)", AT_FDCWD, path, flags, mask, statxbuf);
@@ -4251,7 +4283,6 @@ namespace uba
 			return false; // directory removal — not a tracked file operation
 		if (!GoHandlesPath(dirfd, path))
 			return false;
-		SuppressDetourScope s;
 		*result = Shared_DeleteFile("unlinkat(go)", path);
 		*errOut = (*result < 0) ? errno : 0;
 		return true;
@@ -4268,7 +4299,6 @@ namespace uba
 			if (g_fileHandles.find(fd) == g_fileHandles.end())
 				return false;
 		}
-		SuppressDetourScope s;
 		*result = Shared_close("close(go)", fd, [fd]() {
 			RawSyscallResult r = RawSyscallDirect(SYS_close, fd, 0, 0);
 			if (r.r1 < 0 && r.r1 >= -4095) { errno = (int)(-r.r1); return -1; }
@@ -4283,7 +4313,6 @@ namespace uba
 		// Only intercept fds UBA knows about AND that hold a DirInfo (i.e. came from
 		// Shared_open's $d placeholder branch).  Regular file fds and untracked fds
 		// pass through to the kernel's getdents64 — which returns ENOTDIR for files.
-		SuppressDetourScope s;
 		int capturedErr = 0;
 		long r = ::Shared_getdents64("getdents64(go)", fd, buf, count, &capturedErr);
 		if (r < 0 && capturedErr == 0)
@@ -4434,11 +4463,13 @@ namespace uba
 		g_isDetouring = true;
 		DEBUG_LOG("Detouring enabled");
 
-		//char** envs = environ;
-		//while (char* env = *envs++)
-		//{
-		//	UBA_STDOUT("ENV %s", env);
-		//}
+		#if 0
+		char** envs = environ;
+		while (char* env = *envs++)
+		{
+			DEBUG_LOG("  ENV %s", env);
+		}
+		#endif
 
 	}
 

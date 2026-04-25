@@ -436,6 +436,15 @@ namespace uba
 		UBA_TEST_CHECK(arguments11.size() == 3, "ParseArguments 11 failed");
 		UBA_TEST_CHECK(Equals(arguments11[1].data(), TC("\"c\\\\d\"")), "ParseArguments 11 failed");
 		UBA_TEST_CHECK(Equals(arguments11[2].data(), TC("meh")), "ParseArguments 11 failed");
+		#else
+		// POSIX: backslash-escaped apostrophe outside quotes is literal, must not toggle single-quote mode.
+		// Regression for UbaNinja truncating Chromium rustc env args at d\'Antras.
+		Vector<TString> arguments12;
+		ParseArguments(arguments12, TC("--env CARGO=Alex\\ d\\'Antras FOO=bar"));
+		UBA_TEST_CHECK(arguments12.size() == 3, "ParseArguments 12 failed (size=%llu)", arguments12.size());
+		UBA_TEST_CHECK(Equals(arguments12[0].data(), TC("--env")), "ParseArguments 12 failed");
+		UBA_TEST_CHECK(Equals(arguments12[1].data(), TC("CARGO=Alex d'Antras")), "ParseArguments 12 failed");
+		UBA_TEST_CHECK(Equals(arguments12[2].data(), TC("FOO=bar")), "ParseArguments 12 failed");
 		#endif
 		return true;
 	}
