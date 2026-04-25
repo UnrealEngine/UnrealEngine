@@ -38,6 +38,7 @@ public:
 	*/
 	virtual ~SMorphTargetManager();
 
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	void BindCommands();
 	void RefreshList();
 	void SelectMorphTargets(const TArray<FName>& MorphTargets);
