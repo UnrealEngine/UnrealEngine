@@ -13,9 +13,12 @@
 #include "DataflowRendering/DataflowRenderableTypeRegistry.h"
 #include "DataflowRendering/DataflowRenderableTypeUtils.h"
 
+#include "GeometryCollection/Facades/CollectionBoundsFacade.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/GeometryCollectionAlgo.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
+
+#include "DataflowRendering/DataflowGeometryCollectionRenderableType.h"
 
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
@@ -31,7 +34,12 @@ namespace UE::Dataflow::Private
 		UE_DATAFLOW_IRENDERABLE_PRIMARY_TYPE(FManagedArrayCollection, Collection);
 		UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(Proximity);
 		UE_DATAFLOW_IRENDERABLE_VIEW_MODE(FDataflowConstruction3DViewMode);
-		UE_DATAFLOW_IRENDERABLE_SETTINGS(UDataflowGeometryCollectionProximityRenderSettings);
+
+		virtual void GetSettingsClasses(TArray<const UClass*>& OutArray) const
+		{
+			OutArray.Add(UDataflowExplodedViewRenderSettings::StaticClass());
+			OutArray.Add(UDataflowGeometryCollectionProximityRenderSettings::StaticClass());
+		}
 
 	public:
 		FGeometryCollectionProximityRenderableType()
@@ -53,7 +61,8 @@ namespace UE::Dataflow::Private
 		virtual void GetPrimitiveComponents(const FRenderableTypeInstance& Instance, FRenderableComponents& OutComponents) const override
 		{
 			const UDataflowGeometryCollectionProximityRenderSettings* Settings = Instance.GetTypedRenderSettings<UDataflowGeometryCollectionProximityRenderSettings>();
-			
+			const UDataflowExplodedViewRenderSettings* ExplodedViewSettings = Instance.GetTypedRenderSettings<UDataflowExplodedViewRenderSettings>();
+
 			const bool bShowCenters = Settings ? Settings->bShowCenters : true;
 			const bool bShowConnections = Settings ? Settings->bShowConnections : true;
 
@@ -62,54 +71,40 @@ namespace UE::Dataflow::Private
 			if (Collection.HasAttribute(ProximityAttributeName, FGeometryCollection::GeometryGroup) &&
 				Collection.HasAttribute(BoundingBoxAttributeName, FGeometryCollection::GeometryGroup))
 			{
-				const TManagedArray<TSet<int32>>& Proximity = Collection.GetAttribute<TSet<int32>>(ProximityAttributeName, FGeometryCollection::GeometryGroup);
-				const TManagedArray<FBox>& BoundingBox = Collection.GetAttribute<FBox>(BoundingBoxAttributeName, FGeometryCollection::GeometryGroup);
-				const TManagedArray<FTransform3f>* Transform = Collection.FindAttributeTyped<FTransform3f>(FGeometryCollection::TransformAttribute, FGeometryCollection::TransformGroup);
-				const TManagedArray<int32>* Parent = Collection.FindAttributeTyped<int32>(FGeometryCollection::ParentAttribute, FGeometryCollection::TransformGroup);
-				const TManagedArray<int32>* GeometryToTransformIndex = Collection.FindAttributeTyped<int32>(FGeometryCollection::TransformIndexAttribute, FGeometryCollection::GeometryGroup);
+				const GeometryCollection::Facades::FBoundsFacade BoundsFacade(Collection);
+				const TArray<FVector> CollectionSpaceCentroids = BoundsFacade.GetTransformCentroidsInCollectionSpace();
 
-				// compute transforms in collection space 
-				TArray<FTransform> GlobalTransformArray;
-				if (Transform && Parent)
+				TArray<FVector> PerTransformOffsets;
+				if (ExplodedViewSettings)
 				{
-					GeometryCollectionAlgo::GlobalMatrices(*Transform, *Parent, GlobalTransformArray);
+					ExplodedViewSettings->ComputePerTransformExplodedVectors(BoundsFacade, PerTransformOffsets);
 				}
 
-				auto GetGeometryTransform =
-					[&GeometryToTransformIndex, &GlobalTransformArray](int32 GeoIndex) -> FTransform
-					{
-						if (GeometryToTransformIndex && GeometryToTransformIndex->IsValidIndex(GeoIndex))
-						{
-							const int32 TransformIndex = (*GeometryToTransformIndex)[GeoIndex];
-							if (GlobalTransformArray.IsValidIndex(TransformIndex))
-							{
-								return GlobalTransformArray[TransformIndex];
-							}
-						}
-						return FTransform::Identity;
-					};
+				const TManagedArray<TSet<int32>>& Proximity = Collection.GetAttribute<TSet<int32>>(ProximityAttributeName, FGeometryCollection::GeometryGroup);
+				const TManagedArray<int32>* GeometryToTransformIndex = Collection.FindAttributeTyped<int32>(FGeometryCollection::TransformIndexAttribute, FGeometryCollection::GeometryGroup);
 
 				const int32 NumGeometry = Collection.NumElements(FGeometryCollection::GeometryGroup);
 				TArray<FVector> Centers;
 				if (bShowCenters)
 				{
-					Centers.Reserve(NumGeometry);
+					Centers.Reserve(CollectionSpaceCentroids.Num());
 				}
 				TArray<FVector> LineStarts;
 				TArray<FVector> LineEnds;
 				if (bShowConnections)
 				{
 					// rough estimate of number of connection
-					LineStarts.Reserve(NumGeometry * 2);
-					LineEnds.Reserve(NumGeometry * 2);
+					LineStarts.Reserve(CollectionSpaceCentroids.Num() * 2);
+					LineEnds.Reserve(CollectionSpaceCentroids.Num() * 2);
 				}
 
 				for (int32 GeoIndex = 0; GeoIndex < NumGeometry; ++GeoIndex)
 				{
-					if (Proximity[GeoIndex].Num() > 0)
+					if (GeometryToTransformIndex && GeometryToTransformIndex->IsValidIndex(GeoIndex) && Proximity[GeoIndex].Num() > 0)
 					{
-						const FTransform GeometryTransform = GetGeometryTransform(GeoIndex);
-						const FVector Center = GeometryTransform.TransformPosition(BoundingBox[GeoIndex].GetCenter());
+						const int32 TransformIndex = (*GeometryToTransformIndex)[GeoIndex];
+						const FVector Offset = PerTransformOffsets.IsValidIndex(TransformIndex)? PerTransformOffsets[TransformIndex] : FVector::ZeroVector;
+						const FVector Center = Offset + (CollectionSpaceCentroids.IsValidIndex(TransformIndex) ? CollectionSpaceCentroids[TransformIndex] : FVector::ZeroVector);
 
 						if (bShowCenters)
 						{
@@ -120,10 +115,11 @@ namespace UE::Dataflow::Private
 						{
 							for (const int32 OtherGeoIndex : Proximity[GeoIndex])
 							{
-								if (OtherGeoIndex > GeoIndex)
+								if (OtherGeoIndex > GeoIndex && GeometryToTransformIndex->IsValidIndex(OtherGeoIndex))
 								{
-									const FTransform OtherGeometryTransform = GetGeometryTransform(OtherGeoIndex);
-									const FVector OtherCenter = OtherGeometryTransform.TransformPosition(BoundingBox[OtherGeoIndex].GetCenter());
+									const int32 OtherTransformIndex = (*GeometryToTransformIndex)[OtherGeoIndex];
+									const FVector OtherOffset = PerTransformOffsets.IsValidIndex(OtherTransformIndex) ? PerTransformOffsets[OtherTransformIndex] : FVector::ZeroVector;
+									const FVector OtherCenter = OtherOffset + (CollectionSpaceCentroids.IsValidIndex(OtherTransformIndex) ? CollectionSpaceCentroids[OtherTransformIndex] : FVector::ZeroVector);
 
 									LineStarts.Add(Center);
 									LineEnds.Add(OtherCenter);
