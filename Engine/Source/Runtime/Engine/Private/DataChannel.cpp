@@ -1758,6 +1758,7 @@ IMPLEMENT_CONTROL_CHANNEL_MESSAGE(BeaconNetGUIDAck);
 IMPLEMENT_CONTROL_CHANNEL_MESSAGE(IrisProtocolMismatch);
 IMPLEMENT_CONTROL_CHANNEL_MESSAGE(IrisNetRefHandleError);
 IMPLEMENT_CONTROL_CHANNEL_MESSAGE(IrisNetRefHandleErrorWithDiagnosticMessage);
+IMPLEMENT_CONTROL_CHANNEL_MESSAGE(IrisProtocolMismatchWithCDOState);
 
 void UControlChannel::Init( UNetConnection* InConnection, int32 InChannelIndex, EChannelCreateFlags CreateFlags )
 {
@@ -1969,6 +1970,18 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 				UE::Net::FNetPing::HandleNetPingControlMessage(Connection, NetPingMessageType, MessageStr);
 			}
 		}
+		else if (MessageType == NMT_IrisProtocolMismatchWithCDOState)
+		{
+			uint64 NetRefHandleId = 0;
+			TArray<uint8> ClientCDOStateBytes;
+			if (FNetControlMessage<NMT_IrisProtocolMismatchWithCDOState>::Receive(Bunch, NetRefHandleId, ClientCDOStateBytes))
+			{
+				if (UReplicationSystem* IrisRepSystem = Connection->Driver->GetReplicationSystem())
+				{
+					IrisRepSystem->ReportProtocolMismatch(NetRefHandleId, Connection->GetConnectionHandle().GetParentConnectionId(), ClientCDOStateBytes);
+				}
+			}
+		}
 		else if (MessageType == NMT_IrisProtocolMismatch)
 		{
 			uint64 NetRefHandleId = 0;
@@ -1976,7 +1989,7 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 			{
 				if (UReplicationSystem* IrisRepSystem = Connection->Driver->GetReplicationSystem())
 				{
-					IrisRepSystem->ReportProtocolMismatch(NetRefHandleId, Connection->GetConnectionHandle().GetParentConnectionId());
+					IrisRepSystem->ReportProtocolMismatch(NetRefHandleId, Connection->GetConnectionHandle().GetParentConnectionId(), TArray<uint8>());
 				}
 			}
 		}
@@ -2114,6 +2127,9 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 					break;
 				case NMT_IrisNetRefHandleErrorWithDiagnosticMessage:
 					FNetControlMessage<NMT_IrisNetRefHandleErrorWithDiagnosticMessage>::Discard(Bunch);
+					break;
+				case NMT_IrisProtocolMismatchWithCDOState:
+					FNetControlMessage<NMT_IrisProtocolMismatchWithCDOState>::Discard(Bunch);
 					break;
 				default:
 					// if this fails, a case is missing above for an implemented message type
