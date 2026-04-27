@@ -308,6 +308,9 @@ void ApplyMedianFilter(
  * @param OverscanFraction    - Overscan fraction for progress bar positioning
  * @param bDrawPreviewLabel   - Whether to draw "Accumulation DOF Preview" label (level editor only)
  * @param bIsFrozen           - Whether preview is frozen (appends "(FROZEN)" to label)
+ * @param bApplyAspectFit     - When true, letterbox/pillarbox if the accumulator and viewport
+ *                              aspects differ. Set false when the caller has already shrunk
+ *                              the ViewRect to the target aspect.
  */
 ACCUMULATIONDOF_API void InjectToSceneColor(
 	FRDGBuilder& GraphBuilder,
@@ -318,7 +321,8 @@ ACCUMULATIONDOF_API void InjectToSceneColor(
 	bool bDrawProgressBar = false,
 	float OverscanFraction = 0.0f,
 	bool bDrawPreviewLabel = false,
-	bool bIsFrozen = false
+	bool bIsFrozen = false,
+	bool bApplyAspectFit = true
 );
 
 /**
@@ -464,6 +468,7 @@ class FAccumulationDOFInjectPS : public FGlobalShader
 		SHADER_PARAMETER(float, OverscanFraction)
 		SHADER_PARAMETER(uint32, bDrawPreviewLabel)
 		SHADER_PARAMETER(uint32, bIsFrozen)
+		SHADER_PARAMETER(uint32, bApplyAspectFit)
 		SHADER_PARAMETER_TEXTURE(Texture2D, MiniFontTexture)
 		SHADER_PARAMETER(uint32, FrameCounter)
 		SHADER_PARAMETER(float, DitherStrength)

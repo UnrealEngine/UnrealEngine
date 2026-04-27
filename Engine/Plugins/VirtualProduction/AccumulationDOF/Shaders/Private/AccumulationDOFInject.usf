@@ -57,6 +57,7 @@ float2 ViewportSize;        // Viewport dimensions in pixels
 float OverscanFraction;     // Overscan fraction for progress bar positioning (0.0 = none, 0.1 = 10%)
 uint bDrawPreviewLabel;     // Non-zero to draw "Accumulation DOF Preview" label
 uint bIsFrozen;             // Non-zero to append "(FROZEN)" to preview label
+uint bApplyAspectFit;       // Non-zero to letterbox/pillarbox when accumulator and viewport aspects differ
 
 // Dithering parameters to counter tone curve quantization, although the 64-bit one is working out well
 uint FrameCounter;
@@ -86,33 +87,38 @@ void MainPS(
 	out float4 OutColor   : SV_Target0
 )
 {
-	// Compute aspect ratios to handle letterboxing when camera aspect differs from the viewport's
-	float AccumAspect = AccumulatedTextureSize.x / AccumulatedTextureSize.y;
-	float ViewportAspect = ViewportSize.x / ViewportSize.y;
-
 	// Remap UV to maintain source aspect ratio
 	float2 RemappedUV = UV;
 	bool bOutsideLetterbox = false;
 
-	if (AccumAspect > ViewportAspect + 0.001)
+	// Letterbox/pillarbox the accumulator into the viewport when their aspects differ. Skipped
+	// when the caller's ViewRect is already shrunk to the target aspect.
+	if (bApplyAspectFit != 0)
 	{
-		// When source is wider, use top/bottom black bars
-		
-		float LetterboxHeight = ViewportAspect / AccumAspect;
-		float LetterboxMargin = (1.0 - LetterboxHeight) * 0.5;
-		
-		RemappedUV.y = (UV.y - LetterboxMargin) / LetterboxHeight;
-		bOutsideLetterbox = (UV.y < LetterboxMargin || UV.y > 1.0 - LetterboxMargin);
-	}
-	else if (AccumAspect < ViewportAspect - 0.001)
-	{
-		// When source is taller, use left/right black bars
-		
-		float PillarboxWidth = AccumAspect / ViewportAspect;
-		float PillarboxMargin = (1.0 - PillarboxWidth) * 0.5;
-		
-		RemappedUV.x = (UV.x - PillarboxMargin) / PillarboxWidth;
-		bOutsideLetterbox = (UV.x < PillarboxMargin || UV.x > 1.0 - PillarboxMargin);
+		// Compute aspect ratios to handle letterboxing when camera aspect differs from the viewport's
+		float AccumAspect = AccumulatedTextureSize.x / AccumulatedTextureSize.y;
+		float ViewportAspect = ViewportSize.x / ViewportSize.y;
+
+		if (AccumAspect > ViewportAspect + 0.001)
+		{
+			// When source is wider, use top/bottom black bars
+
+			float LetterboxHeight = ViewportAspect / AccumAspect;
+			float LetterboxMargin = (1.0 - LetterboxHeight) * 0.5;
+
+			RemappedUV.y = (UV.y - LetterboxMargin) / LetterboxHeight;
+			bOutsideLetterbox = (UV.y < LetterboxMargin || UV.y > 1.0 - LetterboxMargin);
+		}
+		else if (AccumAspect < ViewportAspect - 0.001)
+		{
+			// When source is taller, use left/right black bars
+
+			float PillarboxWidth = AccumAspect / ViewportAspect;
+			float PillarboxMargin = (1.0 - PillarboxWidth) * 0.5;
+
+			RemappedUV.x = (UV.x - PillarboxMargin) / PillarboxWidth;
+			bOutsideLetterbox = (UV.x < PillarboxMargin || UV.x > 1.0 - PillarboxMargin);
+		}
 	}
 
 	if (bOutsideLetterbox)
