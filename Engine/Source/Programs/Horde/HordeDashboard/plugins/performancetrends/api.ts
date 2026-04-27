@@ -91,7 +91,7 @@ export async function getMetrics<T extends MetricConstraint>(metricProvider: ISu
         params["endCommitIdOrdered"] = endCommit;
     }
 
-    const response = await backend.fetch.get(`/api/v1/buildhealth/performancetrends/metrics`,
+    const response = await backend.fetch.get(`/api/v1/performancetrends/metrics`,
         {
             params,
             signal: performanceTrendsCancellationManager.getSignal("getMetrics")
@@ -106,7 +106,7 @@ export async function getMetrics<T extends MetricConstraint>(metricProvider: ISu
  * @returns A list of test projects across all known metric types.
  */
 export async function getTestProjects(): Promise<GetTestProjectResponse[]> {
-    return await backend.fetch.get(`/api/v1/buildhealth/performancetrends/testprojects`,
+    return await backend.fetch.get(`/api/v1/performancetrends/testprojects`,
         {
             signal: performanceTrendsCancellationManager.getSignal("getTestProjects")
         }
@@ -144,7 +144,7 @@ export async function getPlatforms(testProject: string, testIdentity: string, me
         params["streams"] = streams;
     }
 
-    return await backend.fetch.get(`/api/v1/buildhealth/performancetrends/platforms`,
+    return await backend.fetch.get(`/api/v1/performancetrends/platforms`,
         {
             params: { ...params },
             signal: performanceTrendsCancellationManager.getSignal("getPlatforms")
@@ -178,7 +178,7 @@ export async function getCommits(testProject: string, testIdentity: string, metr
     }
 
     return backend.fetch.get(
-        `/api/v1/buildhealth/performancetrends/commits`,
+        `/api/v1/performancetrends/commits`,
         {
             params,
             signal: performanceTrendsCancellationManager.getSignal("getCommits")
@@ -200,7 +200,7 @@ export async function getCommits(testProject: string, testIdentity: string, metr
  * @returns The created budget response.
  */
 export async function createBudget(request: PerformanceBudgetAddRequest): Promise<PerformanceBudgetResponse> {
-    const response = await backend.fetch.post(`/api/v1/buildhealth/performancetrends/budgets`, request);
+    const response = await backend.fetch.post(`/api/v1/performancetrends/budgets`, request);
     return response.data as PerformanceBudgetResponse;
 }
 
@@ -217,7 +217,7 @@ export async function getBudgets(computedStream: string, testProject?: string, p
     if (testProject) params.testProject = testProject;
     if (platform) params.platform = platform;
 
-    const response = await backend.fetch.get(`/api/v1/buildhealth/performancetrends/budgets`, { params });
+    const response = await backend.fetch.get(`/api/v1/performancetrends/budgets`, { params });
     return response.data as PerformanceBudgetResponse[];
 }
 
@@ -227,7 +227,7 @@ export async function getBudgets(computedStream: string, testProject?: string, p
  * @returns The budget response.
  */
 export async function getBudget(budgetId: string): Promise<PerformanceBudgetResponse> {
-    const response = await backend.fetch.get(`/api/v1/buildhealth/performancetrends/budgets/${budgetId}`);
+    const response = await backend.fetch.get(`/api/v1/performancetrends/budgets/${budgetId}`);
     return response.data as PerformanceBudgetResponse;
 }
 
@@ -238,7 +238,7 @@ export async function getBudget(budgetId: string): Promise<PerformanceBudgetResp
  * @returns The updated budget response.
  */
 export async function updateBudget(budgetId: string, request: PerformanceBudgetUpdateRequest): Promise<PerformanceBudgetResponse> {
-    const response = await backend.fetch.put(`/api/v1/buildhealth/performancetrends/budgets/${budgetId}`, request);
+    const response = await backend.fetch.put(`/api/v1/performancetrends/budgets/${budgetId}`, request);
     return response.data as PerformanceBudgetResponse;
 }
 
@@ -247,7 +247,7 @@ export async function updateBudget(budgetId: string, request: PerformanceBudgetU
  * @param budgetId The budget ID to delete.
  */
 export async function deleteBudget(budgetId: string): Promise<void> {
-    await backend.fetch.delete(`/api/v1/buildhealth/performancetrends/budgets/${budgetId}`);
+    await backend.fetch.delete(`/api/v1/performancetrends/budgets/${budgetId}`);
 }
 
 // #endregion -- Budget API --
