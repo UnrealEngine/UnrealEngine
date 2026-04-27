@@ -8,11 +8,13 @@
 #include "MetaHumanCharacterPalette.h"
 #include "MetaHumanPaletteItemKey.h"
 #include "MetaHumanPaletteItemPath.h"
+#include "MetaHumanCrowdAnimationConfig.h"
 
 #include "MetaHumanCrowdEditorPipelineLocals.generated.h"
 
 class UMetaHumanCharacter;
 class USkeletalMesh;
+class UAnimSequence;
 
 /**
  * An item-pipeline build result held temporarily by the collection editor pipeline so that its
@@ -32,6 +34,24 @@ public:
 	/** The raw item-pipeline built data, containing e.g. FMetaHumanCrowdOutfitBuildOutput. */
 	UPROPERTY()
 	FMetaHumanPaletteBuiltData BuiltData;
+};
+
+/**
+ * A bake-config entry paired with the merged UAnimSequence it produced.
+ */
+USTRUCT()
+struct FMetaHumanCrowdBakedAnimEntry
+{
+	GENERATED_BODY()
+
+public:
+	/** Source bake config that drove the merge. */
+	UPROPERTY()
+	FMetaHumanCrowdBakeAnimationData Config;
+
+	/** Merged animation produced for this entry. */
+	UPROPERTY()
+	TObjectPtr<UAnimSequence> AnimSequence;
 };
 
 USTRUCT()
@@ -67,4 +87,8 @@ public:
 	 */
 	UPROPERTY()
 	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdCharacterBuildOutput> BodyCharacterBuildOutputs;
+
+	/** Merged animation cache keyed by config entry name. */
+	UPROPERTY()
+	TMap<FName, FMetaHumanCrowdBakedAnimEntry> AnimSequencePerEntry;
 };

@@ -5,6 +5,8 @@
 #include "Engine/DataAsset.h"
 #include "MetaHumanCrowdAnimationConfig.generated.h"
 
+class UAnimSequence;
+
 USTRUCT(BlueprintType)
 struct FMetaHumanCrowdBakeAnimationData
 {
@@ -15,13 +17,46 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Crowd")
 	FName Name;
 
-	/** Source animation to bake through the face mesh post-process ABP (RigLogic). */
+	/** Toggles the animation input mode */
 	UPROPERTY(EditAnywhere, Category = "Crowd")
-	TObjectPtr<class UAnimSequence> FaceAnimSequence;
+	bool bUseMergedAnimation = false;
+
+	/** Source animation to bake through the face mesh post-process ABP (RigLogic). */
+	UPROPERTY(EditAnywhere, Category = "Crowd", meta = (EditCondition = "!bUseMergedAnimation", EditConditionHides))
+	TObjectPtr<UAnimSequence> FaceAnimSequence;
 
 	/** Source animation for the body. Bone tracks are sampled directly and merged with the baked face animation. */
+	UPROPERTY(EditAnywhere, Category = "Crowd", meta = (EditCondition = "!bUseMergedAnimation", EditConditionHides))
+	TObjectPtr<UAnimSequence> BodyAnimSequence;
+
+	/** Merged animation, containing both face animation curves and body animation */
+	UPROPERTY(EditAnywhere, Category = "Crowd", meta = (EditCondition = "bUseMergedAnimation", EditConditionHides))
+	TObjectPtr<UAnimSequence> MergedAnimSequence;
+
+	/** Whether to set the output animation sequence asset to loop by default */
 	UPROPERTY(EditAnywhere, Category = "Crowd")
-	TObjectPtr<class UAnimSequence> BodyAnimSequence;
+	bool bLoop = true;
+
+	/** Whether to set the root motion flags */
+	UPROPERTY(EditAnywhere, Category = "Crowd")
+	bool bRootMotion = true;
+
+	bool IsValid() const
+	{
+		if (Name.IsNone())
+		{
+			return false;
+		}
+
+		if (bUseMergedAnimation)
+		{
+			return MergedAnimSequence != nullptr;
+		}
+		else
+		{
+			return FaceAnimSequence && BodyAnimSequence;
+		}
+	}
 };
 
 UCLASS(BlueprintType)

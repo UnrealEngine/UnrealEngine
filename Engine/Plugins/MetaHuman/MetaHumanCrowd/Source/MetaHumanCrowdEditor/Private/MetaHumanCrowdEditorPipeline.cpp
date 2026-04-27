@@ -601,6 +601,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			InstancedBodyParams.bOptimizeForInstancing = true;
 			InstancedBodyParams.BoneInfluenceLimit = 4;
 			InstancedBodyParams.bRemoveTranslucentSections = true;
+			InstancedBodyParams.ForceKeepBoneNames = BodyForceKeepBones;
 
 			BodyBuildOutput.InstancedBodyMesh = CrowdEditorUtilities::ConstructMeshFromBundle(
 				BodyPair.Value, InstancedBodyParams, Params.OuterForGeneratedAssets);
@@ -639,6 +640,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				InstancedParams.bOptimizeForInstancing = true;
 				InstancedParams.BoneInfluenceLimit = 4;
 				InstancedParams.bRemoveTranslucentSections = true;
+				InstancedParams.ForceKeepBoneNames = BodyForceKeepBones;
 
 				USkeletalMesh* Mesh = CrowdEditorUtilities::ConstructMeshFromBundle(
 					BundlePair.Value, InstancedParams, Params.OuterForGeneratedAssets);
@@ -653,6 +655,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				CrowdEditorUtilities::FMeshConstructionParams ActorParams;
 				ActorParams.LODsToKeep = ActorBodyLODs;
 				ActorParams.TargetSkeleton = TargetSkeleton;
+				ActorParams.ForceKeepBoneNames = BodyForceKeepBones;
 
 				USkeletalMesh* Mesh = CrowdEditorUtilities::ConstructMeshFromBundle(
 					BundlePair.Value, ActorParams, Params.OuterForGeneratedAssets);
@@ -711,6 +714,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				InstancedParams.bOptimizeForInstancing = true;
 				InstancedParams.BoneInfluenceLimit = 4;
 				InstancedParams.bRemoveTranslucentSections = true;
+				InstancedParams.ForceKeepBoneNames = BodyForceKeepBones;
 
 				// Request any LODs that the groom has available
 				InstancedParams.LODsToKeep.Reserve(InstancedFaceLODs.Num());
@@ -822,6 +826,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		ActorBodyParams.TargetSkeleton = TargetSkeleton;
 		ActorBodyParams.bPreserveDNA = (SourceDNAMesh != nullptr);
 		ActorBodyParams.SourceDNAMesh = SourceDNAMesh;
+		ActorBodyParams.ForceKeepBoneNames = BodyForceKeepBones;
 
 		FMetaHumanCrowdCollectionBodyBuildOutput& BodyBuildOutput = BodyCollectionBuildOutputs.FindOrAdd(BodyPair.Key);
 		BodyBuildOutput.ActorBodyMesh = CrowdEditorUtilities::ConstructMeshFromBundle(
@@ -844,6 +849,88 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 	if (AnimationConfig)
 	{
+		auto ApplyEntrySettings = [](const FMetaHumanCrowdBakeAnimationData& Entry, UAnimSequence* Anim)
+		{
+			Anim->bLoop = Entry.bLoop;
+			Anim->bEnableRootMotion = Entry.bRootMotion;
+			Anim->bForceRootLock = Entry.bRootMotion;
+		};
+
+		// Generate merged animation for each valid animation config entry
+		Locals.AnimSequencePerEntry.Empty();
+		TSet<FName> ProcessedAnimNames;
+
+		for (int32 AnimEntryIndex = 0; AnimEntryIndex < AnimationConfig->AnimationsToBake.Num(); ++AnimEntryIndex)
+		{
+			const FMetaHumanCrowdBakeAnimationData& AnimEntry = AnimationConfig->AnimationsToBake[AnimEntryIndex];
+
+			if (!AnimEntry.IsValid())
+			{
+				UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "Skipping AnimConfig invalid entry at index {AnimEntryIndex}.", AnimEntryIndex);
+				continue;
+			}
+
+			bool bAnimNameExists = false;
+			ProcessedAnimNames.Add(AnimEntry.Name, &bAnimNameExists);
+
+			if (bAnimNameExists)
+			{
+				UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Found duplicate entry name in the AnimConfig at index {AnimEntryIndex}: {AnimName}", AnimEntryIndex, AnimEntry.Name);
+				continue;
+			}
+
+			// Body animation merged with face curves, on TargetSkeleton. RigLogic baking
+			// happens later, per-head, in the bake loop below.
+			UAnimSequence* MergedAnimSequence = nullptr;
+			const FString MergedAnimationAssetName = FString::Format(TEXT("AS_{0}"), { AnimEntry.Name.ToString() });
+
+			if (AnimEntry.MergedAnimSequence)
+			{
+				// If we have merged anim sequence, just made a duplicate of it and make sure it's on the proper skeleton
+				MergedAnimSequence = DuplicateObject<UAnimSequence>(AnimEntry.MergedAnimSequence, Params.OuterForGeneratedAssets, FName(MergedAnimationAssetName));
+
+				if (MergedAnimSequence)
+				{
+					MergedAnimSequence->SetSkeleton(TargetSkeleton);
+				}
+			}
+			else
+			{
+				// We need to copy face animation curves to the body animation
+				MergedAnimSequence = UE::MetaHuman::CrowdEditorUtilities::CopyAnimationCurves(
+					AnimEntry.FaceAnimSequence,
+					AnimEntry.BodyAnimSequence,
+					TargetSkeleton,
+					MergedAnimationAssetName,
+					Params.OuterForGeneratedAssets);
+			}
+
+			if (!MergedAnimSequence)
+			{
+				UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "Failed to produce merged animation for entry '{AnimName}'.", AnimEntry.Name);
+				continue;
+			}
+
+			ApplyEntrySettings(AnimEntry, MergedAnimSequence);
+
+			Locals.AnimSequencePerEntry.Add(AnimEntry.Name, FMetaHumanCrowdBakedAnimEntry{ AnimEntry, MergedAnimSequence });
+			CollectionBuildOutput.SharedAnimBPAnimations.Add(AnimEntry.Name, MergedAnimSequence);
+
+			// Register the shared merged animation in the collection-level metadata so it gets
+			// saved with the collection. Re-fetch the entry rather than using the reference
+			// captured at the top of BuildCollection: CollectionBuildData lives inside a TArray
+			// (ItemBuiltData.SortedElements) and IntegrateItemBuiltData() calls during earlier
+			// item loops can reallocate that array, invalidating the reference.
+			if (FMetaHumanPipelineBuiltData* CollectionBuildDataEntry = BuiltData->PaletteBuiltData.ItemBuiltData.MutableView().Find(FMetaHumanPaletteItemPath()))
+			{
+				const FString SharedAnimAssetName = FString::Format(TEXT("AS_{0}"), { AnimEntry.Name.ToString() });
+				CollectionBuildDataEntry->Metadata.Emplace(
+					MergedAnimSequence,
+					TEXT("Animations"),
+					SharedAnimAssetName);
+			}
+		}
+
 		for (TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdGroomFitTarget>& HeadGroomFitTarget : Locals.HeadGroomFitTargets)
 		{
 			const FMetaHumanPaletteItemKey& HeadItemKey = HeadGroomFitTarget.Key;
@@ -878,11 +965,18 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				continue;
 			}
 
+			// Propagate the source mesh's PostProcess Anim Blueprint so RigLogic runs during
+			// the bake and ctrl_expressions_* curves drive FACIAL_* bones (eye blinks etc.).
+			// ConstructMeshFromBundle builds a fresh skeletal mesh and doesn't carry this over.
+			if (SourceDNAMesh)
+			{
+				TransientBakeMesh->SetPostProcessAnimBlueprint(SourceDNAMesh->GetPostProcessAnimBlueprint());
+				TransientBakeMesh->SetPostProcessAnimGraphLODThreshold(SourceDNAMesh->GetPostProcessAnimGraphLODThreshold());
+			}
+
 			const FString HeadCharacterName = HeadGroomFitTarget.Value.OptionalCharacter
 				? HeadGroomFitTarget.Value.OptionalCharacter->GetName()
 				: TransientBakeMesh->GetName();
-
-			TArray<TObjectPtr<UAnimSequence>> MergedSequences;
 
 			// TODO: No API currently available to set this directly, so using reflection here
 			FArrayProperty* SequencesProp = CastField<FArrayProperty>(UAnimSequenceTransformProviderData::StaticClass()->FindPropertyByName(TEXT("Sequences")));
@@ -906,56 +1000,44 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				continue;
 			}
 
-			for (const FMetaHumanCrowdBakeAnimationData& AnimEntry : AnimationConfig->AnimationsToBake)
+			TArray<TObjectPtr<UAnimSequence>> BakedSequences;
+
+			for (const TPair<FName, FMetaHumanCrowdBakedAnimEntry>& AnimIt : Locals.AnimSequencePerEntry)
 			{
-				if (AnimEntry.Name.IsNone() || (!AnimEntry.FaceAnimSequence && !AnimEntry.BodyAnimSequence))
-				{
-					continue;
-				}
+				const FMetaHumanCrowdBakeAnimationData& AnimEntry = AnimIt.Value.Config;
+				TObjectPtr<UAnimSequence> MergedAnimSequence = AnimIt.Value.AnimSequence;
+				
+				const FString BakedAnimationName = FString::Format(TEXT("AS_{0}_{1}_Baked"), { HeadCharacterName, AnimEntry.Name.ToString() });
 
-				UAnimSequence* BakedFaceAnim = nullptr;
-				if (AnimEntry.FaceAnimSequence)
-				{
-					const FString FaceAnimAssetName = FString::Format(TEXT("{0}_{1}_face"), { HeadCharacterName, AnimEntry.FaceAnimSequence->GetName() });
-					BakedFaceAnim = CrowdEditorUtilities::BakeAnimation(
-						AnimEntry.FaceAnimSequence,
-						TransientBakeMesh,
-						FaceAnimAssetName,
-						GetTransientPackage());
-
-					if (!BakedFaceAnim)
-					{
-						UE_LOGF(LogMetaHumanCrowdEditor, Warning, "Failed to bake face animation '%ls' for '%ls'. Merged animation will contain body tracks only.",
-							*AnimEntry.FaceAnimSequence->GetName(),
-							*HeadCharacterName);
-					}
-				}
-
-				const FString MergedAssetName = FString::Format(TEXT("{0}_{1}"), { HeadCharacterName, AnimEntry.Name.ToString() });
-				UAnimSequence* MergedAnimation = CrowdEditorUtilities::MergeAnimations(
-					BakedFaceAnim,
-					AnimEntry.BodyAnimSequence,
-					TargetSkeleton,
-					MergedAssetName,
+				UAnimSequence* BakedAnimation = UE::MetaHuman::CrowdEditorUtilities::BakeAnimation(
+					MergedAnimSequence,
+					TransientBakeMesh,
+					BakedAnimationName,
 					Params.OuterForGeneratedAssets,
 					AnimationConfig->FaceRootBoneName);
 
-				if (MergedAnimation)
+				if (BakedAnimation)
 				{
-					MergedSequences.Add(MergedAnimation);
+					ApplyEntrySettings(AnimEntry, BakedAnimation);
+
+					BakedSequences.Add(BakedAnimation);
 					HeadBakedMetadata.FindOrAdd(HeadItemKey).Emplace(
-						MergedAnimation,
+						BakedAnimation,
 						TEXT("Animations"),
-						MergedAssetName);
+						BakedAnimationName);
+				}
+				else
+				{
+					UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "Failed to bake animation '{AnimName}' for '{CharacterName}'", AnimEntry.Name, HeadCharacterName);
 				}
 			}
 
-			if (!MergedSequences.IsEmpty())
+			if (!BakedSequences.IsEmpty())
 			{
 				UAnimSequenceTransformProviderData* RootProvider = NewObject<UAnimSequenceTransformProviderData>(Params.OuterForGeneratedAssets, *HeadCharacterName, RF_Public);
 
 				FScriptArrayHelper SequencesHelper(SequencesProp, SequencesProp->ContainerPtrToValuePtr<void>(RootProvider));
-				for (UAnimSequence* Sequence : MergedSequences)
+				for (UAnimSequence* Sequence : BakedSequences)
 				{
 					const int32 NewIdx = SequencesHelper.AddValue();
 					AnimSeqProp->SetObjectPropertyValue_InContainer(SequencesHelper.GetRawPtr(NewIdx), Sequence);

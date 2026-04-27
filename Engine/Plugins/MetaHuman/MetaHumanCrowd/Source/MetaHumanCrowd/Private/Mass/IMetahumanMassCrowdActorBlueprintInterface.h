@@ -16,6 +16,8 @@ class UMetahumanMassCrowdActorBlueprintInterface : public UInterface
 	GENERATED_UINTERFACE_BODY()
 };
 
+class UAnimSequence;
+
 /**
  * Blueprint interface for Actor classes used in the MetaHuman Mass crowd system on the Actor representation path.
  * Implement this interface on any Actor Blueprint that should be driven by Mass.
@@ -34,5 +36,8 @@ public:
 
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Animation")
 	void SetTrajectory(const FTransformTrajectory& NewTrajectory);
+
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Animation")
+	void SetAnimations(const TMap<FName, UAnimSequence*>& Animations);
 };
 

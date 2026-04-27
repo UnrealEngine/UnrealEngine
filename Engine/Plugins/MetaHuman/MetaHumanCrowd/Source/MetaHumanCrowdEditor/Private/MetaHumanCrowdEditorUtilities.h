@@ -39,24 +39,35 @@ namespace UE::MetaHuman::CrowdEditorUtilities
 	bool TryRebindToSkeleton(TNotNull<USkeletalMesh*> Mesh, TNotNull<USkeleton*> NewSkeleton);
 
 	/**
-	 * Bake a source animation through a target mesh's post-process ABP, producing a UAnimSequence
-	 * with standard bone transforms evaluated per-frame.
+	 * Bake a source animation (bone tracks + float curves) through TargetMesh's post-process ABP.
 	 *
 	 * Per-frame evaluation drives the source animation through the mesh's post-process ABP
-	 * (e.g. RigLogic or control rig) to produce final bone transforms. Meshes without a
-	 * post-process ABP are baked as-is (bone transforms only).
+	 * (e.g. RigLogic) to produce final bone transforms.
 	 *
-	 * @param SourceAnim		The animation to evaluate (float curves drive the ABP, bone tracks body).
-	 * @param TargetMesh		The mesh whose skeleton and optional post-process ABP drive the bake.
-	 * @param AnimAssetName		Asset name for the new UAnimSequence.
+	 * Output bone tracks for the strict descendants of FaceRootBoneName come from the baked
+	 * head mesh pose (so RigLogic-driven facial bones are captured correctly). Tracks for all
+	 * other bones - including FaceRootBoneName itself - are copied verbatim from the source
+	 * animation. The face root bone is intentionally excluded from the bake so any body-driven
+	 * head motion in the source survives untouched. The head mesh component only produces
+	 * component-space transforms for bones it has skin weights on, so body bones aren't in its
+	 * evaluated pose and must come from the source instead.
+	 *
+	 * @param SourceAnim		Source animation; may carry bone tracks, float curves, or both.
+	 * @param TargetMesh		Mesh whose post-process ABP drives the bake (typically the head mesh).
+	 * @param AnimAssetName		Name of the output UAnimSequence asset.
 	 * @param Outer				Outer object for the new UAnimSequence.
+	 * @param FaceRootBoneName	Strict descendants of this bone come from the baked head pose;
+	 *							the bone itself and everything outside the sub-tree pass through
+	 *							from the source animation. If NAME_None, every bone present in
+	 *							the head mesh comes from the bake.
 	 * @return					The baked UAnimSequence, or nullptr on failure.
 	 */
 	UAnimSequence* BakeAnimation(
 		TNotNull<UAnimSequence*> SourceAnim,
 		TNotNull<USkeletalMesh*> TargetMesh,
 		const FString& AnimAssetName,
-		UObject* Outer);
+		UObject* Outer,
+		FName FaceRootBoneName = NAME_None);
 
 	/**
 	 * Merge a baked face animation and/or a raw body animation into a single UAnimSequence on
@@ -104,6 +115,14 @@ namespace UE::MetaHuman::CrowdEditorUtilities
 
 		/** Material slot names whose sections should be removed entirely. */
 		TArray<FName> SectionsToRemove;
+
+		/**
+		 * Bones to keep in the pruned skeleton even if no vertices are weighted to them.
+		 * Their ancestor chain up to the skeleton root is also preserved.
+		 * Use for bones the runtime animation references (e.g. head/neck_01/neck_02 on a body
+		 * mesh) so ISKM and ABP playback agree on world-space bone positions.
+		 */
+		TArray<FName> ForceKeepBoneNames;
 
 		/** Material slot names whose sections should have shadow casting disabled. */
 		TArray<FName> SectionsToDisableShadow;
@@ -204,4 +223,30 @@ namespace UE::MetaHuman::CrowdEditorUtilities
 		// when the outermost scope exits.
 		FScopedSkeletalMeshPostEditChange EngineScope;
 	};
+
+	/**
+	 * Combine a body animation's bone tracks with a face animation's float curves into a single
+	 * UAnimSequence on TargetSkeleton. Body bone tracks are copied verbatim (no rest-pose rebase);
+	 * face float curves are layered on top. Bone tracks from FaceAnim and float curves from
+	 * BodyAnim are ignored.
+	 *
+	 * Intended for pipelines where face motion is driven by curves (e.g. RigLogic) rather than
+	 * explicit face bone tracks, so the output can be evaluated on a mesh whose post-process ABP
+	 * consumes those curves.
+	 *
+	 * @param FaceAnim			Animation whose float curves should be copied.
+	 * @param BodyAnim			Animation whose bone tracks should be copied (and used as length/rate).
+	 * @param TargetSkeleton	The merged skeleton covering all bones.
+	 * @param AnimAssetName		Name of the output UAnimSequence asset.
+	 * @param Outer				Outer object for the new UAnimSequence.
+	 * @return					The combined UAnimSequence, or nullptr on failure.
+	 */
+	UAnimSequence* CopyAnimationCurves(
+		TNotNull<UAnimSequence*> FaceAnim,
+		TNotNull<UAnimSequence*> BodyAnim,
+		TNotNull<USkeleton*> TargetSkeleton,
+		const FString& AnimAssetName,
+		UObject* Outer);
+
+
 };
