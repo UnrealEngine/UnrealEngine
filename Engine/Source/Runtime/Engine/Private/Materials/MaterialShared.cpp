@@ -669,6 +669,16 @@ int32 FColorMaterialInput::CompileWithDefault(class FMaterialCompiler* Compiler,
 
 	if (UseConstant && bValidPropertyForInlineConstant)
 	{
+		// TWOSIDEDFOLIAGE_SUBSURFACECOLOR_HACK
+		// For TwoSidedFoliage we default SubsurfaceColor to (0,0,0).
+		// When the inline constant is the generic SubsurfaceColor default (1,1,1) then apply the modified default value.
+		if (Property == MP_SubsurfaceColor && 
+			Compiler->GetCompiledShadingModels().HasShadingModel(MSM_TwoSidedFoliage) &&
+			FLinearColor(Constant.R, Constant.G, Constant.B, 0.f) == FLinearColor(FMaterialAttributeDefinitionMap::GetDefaultValue(MP_SubsurfaceColor)))
+		{
+			return Compiler->Constant3(0.f, 0.f, 0.f);
+		}
+
 		return Compiler->Constant3(Constant.R, Constant.G, Constant.B);
 	}
 	else if (Expression)
