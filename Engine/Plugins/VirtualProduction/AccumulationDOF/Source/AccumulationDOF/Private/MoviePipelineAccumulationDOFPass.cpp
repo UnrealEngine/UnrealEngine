@@ -840,7 +840,7 @@ UE::MoviePipeline::FImagePassCameraViewData UMoviePipelineAccumulationDOFPass::G
 
 		FMatrix ProjectionMatrix;
 
-		if (ApertureSampler->ComputeProjectionMatrix(CurrentApertureSampleIndex, CurrentFocusDistanceOverride, ProjectionMatrix))
+		if (ApertureSampler->ComputeProjectionMatrix(CurrentApertureSampleIndex, CurrentFocusDistanceOverride, CameraData.ViewInfo, ProjectionMatrix))
 		{
 			CameraData.bUseCustomProjectionMatrix = true;
 			CameraData.CustomProjectionMatrix = ProjectionMatrix;
