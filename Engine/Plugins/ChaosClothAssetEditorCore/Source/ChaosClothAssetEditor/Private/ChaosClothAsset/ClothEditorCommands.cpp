@@ -38,10 +38,11 @@ void FChaosClothAssetEditorCommands::RegisterCommands()
 {
 	TBaseCharacterFXEditorCommands::RegisterCommands();
 
-	UI_COMMAND(OpenClothEditor, "Cloth Editor", "Open the Cloth Editor window", EUserInterfaceActionType::Button, FInputChord());
-
-	UI_COMMAND(OpenClothAssetInClothPanelEditor, "Open in Cloth Panel Editor", "Open the Cloth Asset in the Cloth Panel Editor instead of the unified Dataflow one", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND(OpenClothAssetInDataflowEditor, "Open in Dataflow Editor", "Open the Cloth Asset in the Unified Dataflow Editor instead of the Cloth Panel one", EUserInterfaceActionType::Button, FInputChord());
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.8, "The Cloth Panel Editor is now deprecated, use the Dataflow Editor instead.")
+	UI_COMMAND(OpenClothEditor, "Cloth Editor", "Open the Cloth Editor window", EUserInterfaceActionType::Button, FInputChord());  // This looks redundant, it should have probably be deprecated when OpenClothAssetInClothPanelEditor was added
+	UI_COMMAND(OpenClothAssetInClothPanelEditor, "Edit in Cloth Panel Editor (Deprecated)", "Open the Cloth Asset in the deprecated Cloth Panel Editor instead of the unified Dataflow one", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(OpenClothAssetInDataflowEditor, "Edit in Dataflow Editor", "Open the Cloth Asset in the Dataflow Editor", EUserInterfaceActionType::Button, FInputChord());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UI_COMMAND(BeginRemeshTool, "Remesh", "Remesh the selected mesh", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(BeginAttributeEditorTool, "AttrEd", "Edit/configure mesh attributes", EUserInterfaceActionType::Button, FInputChord());
