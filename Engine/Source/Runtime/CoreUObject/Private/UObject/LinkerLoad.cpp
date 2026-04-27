@@ -3917,13 +3917,32 @@ void StaticFindAllImportObjects(TArray<FObjectImport>& InOutImportMap, FPackageI
 					}
 					else
 					{
-						UE_ASSET_LOG(LogLinker, Warning, PathOfPackageBeingLoaded, TEXT("Failed to resolve import '%s' ('%d') in outer '%s' ('%d') within cooked package '%s'"),
-							*ObjectImport.ObjectName.ToString(),
-							Inner.ToImport(),
-							*OuterObject->GetName(),
-							Outer.ToImport(),
-							*FAssetMsg::FormatPathForAssetLog(Package)
-							);
+						// Suppress warning when the missing import's declared class, or the import path itself (if a class), is registered as known-missing via CoreRedirects.
+						const FCoreRedirectObjectName ImportClassName(ObjectImport.ClassName, NAME_None, ObjectImport.ClassPackage);
+
+						// Check if the object's class is known-missing
+						bool bClassInstanceDeleted = FCoreRedirects::IsKnownMissing(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Category_InstanceOnly, ImportClassName);
+						if (!bClassInstanceDeleted)
+						{
+							// Check if the object itself is a class that is known-missing
+							ImportClassTemp.Reset();
+							OuterObject->GetPathName(nullptr, ImportClassTemp);
+							ImportClassTemp << TEXT(".");
+							ImportClassTemp << ObjectImport.ObjectName.ToString();
+
+							bClassInstanceDeleted = FCoreRedirects::IsKnownMissing(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Category_InstanceOnly, FCoreRedirectObjectName(ImportClassTemp.ToString()));
+						}
+															
+						if (!bClassInstanceDeleted)
+						{
+							UE_ASSET_LOG(LogLinker, Warning, PathOfPackageBeingLoaded, TEXT("Failed to resolve import '%s' ('%d') in outer '%s' ('%d') within cooked package '%s'"),
+								*ObjectImport.ObjectName.ToString(),
+								Inner.ToImport(),
+								*OuterObject->GetName(),
+								Outer.ToImport(),
+								*FAssetMsg::FormatPathForAssetLog(Package)
+								);
+						}
 					}
 				}
 			}
