@@ -66,6 +66,11 @@ private:
 	TWeakObjectPtr<UInteractiveToolManager> ToolManager;
 };
 
+bool UMetaHumanCharacterEditorBodyToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
+{
+	return Super::CanBuildTool(InSceneState) && !IsCharacterRigged(InSceneState);
+}
+
 UInteractiveTool* UMetaHumanCharacterEditorBodyToolBuilder::BuildTool(const FToolBuilderState& InSceneState) const
 {
 	UToolTarget* Target = InSceneState.TargetManager->BuildFirstSelectedTargetable(InSceneState, GetTargetRequirements());
@@ -89,18 +94,6 @@ UInteractiveTool* UMetaHumanCharacterEditorBodyToolBuilder::BuildTool(const FToo
 	}
 
 	return nullptr;
-}
-
-const FToolTargetTypeRequirements& UMetaHumanCharacterEditorBodyToolBuilder::GetTargetRequirements() const
-{
-	static FToolTargetTypeRequirements TypeRequirements(
-		TArray<const UClass*>
-		{
-			UPrimitiveComponentBackedTarget::StaticClass()
-		}
-	);
-
-	return TypeRequirements;
 }
 
 void FMetaHumanCharacterClothVisibilityBase::UpdateClothVisibility(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, bool bStartBodyModeling, bool bUpdateMaterialHiddenFaces /*= true*/)

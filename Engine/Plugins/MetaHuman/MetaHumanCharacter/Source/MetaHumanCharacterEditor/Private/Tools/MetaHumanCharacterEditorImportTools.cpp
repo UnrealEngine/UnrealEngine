@@ -169,13 +169,7 @@ protected:
 
 bool UMetaHumanCharacterEditorImportFromDNAToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
 {
-	const int32 NumTargets = InSceneState.TargetManager->CountSelectedAndTargetableWithPredicate(InSceneState, GetTargetRequirements(), [](UActorComponent& Component)
-		{
-			return Component.GetOwner()->Implements<UMetaHumanCharacterEditorActorInterface>();
-		});
-
-	// Restrict the tool to a single target
-	return NumTargets == 1;
+	return Super::CanBuildTool(InSceneState) && !IsCharacterRigged(InSceneState);
 }
 
 UInteractiveTool* UMetaHumanCharacterEditorImportFromDNAToolBuilder::BuildTool(const FToolBuilderState& InSceneState) const
@@ -189,27 +183,9 @@ UInteractiveTool* UMetaHumanCharacterEditorImportFromDNAToolBuilder::BuildTool(c
 	return ImportFromDNATool;
 }
 
-const FToolTargetTypeRequirements& UMetaHumanCharacterEditorImportFromDNAToolBuilder::GetTargetRequirements() const
-{
-	static FToolTargetTypeRequirements TypeRequirements(
-		TArray<const UClass*>
-	{
-		UPrimitiveComponentBackedTarget::StaticClass(),
-	}
-	);
-
-	return TypeRequirements;
-}
-
 bool UMetaHumanCharacterEditorImportFromIdentityToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
 {
-	const int32 NumTargets = InSceneState.TargetManager->CountSelectedAndTargetableWithPredicate(InSceneState, GetTargetRequirements(), [](UActorComponent& Component)
-		{
-			return Component.GetOwner()->Implements<UMetaHumanCharacterEditorActorInterface>();
-		});
-
-	// Restrict the tool to a single target
-	return NumTargets == 1;
+	return Super::CanBuildTool(InSceneState) && !IsCharacterRigged(InSceneState);
 }
 
 UInteractiveTool* UMetaHumanCharacterEditorImportFromIdentityToolBuilder::BuildTool(const FToolBuilderState& InSceneState) const
@@ -223,27 +199,9 @@ UInteractiveTool* UMetaHumanCharacterEditorImportFromIdentityToolBuilder::BuildT
 	return ImportFromIdentityTool;
 }
 
-const FToolTargetTypeRequirements& UMetaHumanCharacterEditorImportFromIdentityToolBuilder::GetTargetRequirements() const
-{
-	static FToolTargetTypeRequirements TypeRequirements(
-		TArray<const UClass*>
-	{
-		UPrimitiveComponentBackedTarget::StaticClass(),
-	}
-	);
-
-	return TypeRequirements;
-}
-
 bool UMetaHumanCharacterEditorImportFromTemplateToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
 {
-	const int32 NumTargets = InSceneState.TargetManager->CountSelectedAndTargetableWithPredicate(InSceneState, GetTargetRequirements(), [](UActorComponent& Component)
-		{
-			return Component.GetOwner()->Implements<UMetaHumanCharacterEditorActorInterface>();
-		});
-
-	// Restrict the tool to a single target
-	return NumTargets == 1;
+	return Super::CanBuildTool(InSceneState) && !IsCharacterRigged(InSceneState);
 }
 
 UInteractiveTool* UMetaHumanCharacterEditorImportFromTemplateToolBuilder::BuildTool(const FToolBuilderState& InSceneState) const
@@ -255,18 +213,6 @@ UInteractiveTool* UMetaHumanCharacterEditorImportFromTemplateToolBuilder::BuildT
 	ImportFromTemplateTool->SetTarget(Target);
 
 	return ImportFromTemplateTool;
-}
-
-const FToolTargetTypeRequirements& UMetaHumanCharacterEditorImportFromTemplateToolBuilder::GetTargetRequirements() const
-{
-	static FToolTargetTypeRequirements TypeRequirements(
-		TArray<const UClass*>
-	{
-		UPrimitiveComponentBackedTarget::StaticClass(),
-	}
-	);
-
-	return TypeRequirements;
 }
 
 void UMetaHumanCharacterImportSubToolBase::DisplayConformError(const FText& ErrorMessageText) const

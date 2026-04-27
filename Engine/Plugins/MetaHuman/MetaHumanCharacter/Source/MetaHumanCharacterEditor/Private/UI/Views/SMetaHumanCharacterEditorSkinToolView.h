@@ -84,9 +84,6 @@ private:
 	/** True if skin editing is enabled in this tool view. */
 	bool IsSkinEditEnabled() const;
 
-	/** Returns whether the warning for skin editing should be visible. */
-	EVisibility GetSkinEditWarningVisibility() const;
-
 	/** Returns the visibility of a property. */
 	virtual EVisibility GetPropertyVisibility(FProperty* Property, void* PropertyContainerPtr) const override;
 

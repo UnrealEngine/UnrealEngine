@@ -40,6 +40,13 @@ static TAutoConsoleVariable<bool> CVarMHCharacterShowSculptingVertices
 };
 
 
+bool UMetaHumanCharacterEditorFaceEditingToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
+{
+	return Super::CanBuildTool(InSceneState)
+		&& !IsCharacterRigged(InSceneState)
+		&& !IsCharacterRequestingHighResTextures(InSceneState);
+}
+
 UInteractiveTool* UMetaHumanCharacterEditorFaceEditingToolBuilder::BuildTool(const FToolBuilderState& InSceneState) const
 {
 	UToolTarget* Target = InSceneState.TargetManager->BuildFirstSelectedTargetable(InSceneState, GetTargetRequirements());
@@ -70,18 +77,6 @@ UInteractiveTool* UMetaHumanCharacterEditorFaceEditingToolBuilder::BuildTool(con
 
 
 	return nullptr;
-}
-
-const FToolTargetTypeRequirements& UMetaHumanCharacterEditorFaceEditingToolBuilder::GetTargetRequirements() const
-{
-	static FToolTargetTypeRequirements TypeRequirements(
-		TArray<const UClass*>
-		{
-			UPrimitiveComponentBackedTarget::StaticClass(),
-		}
-	);
-
-	return TypeRequirements;
 }
 
 // -----------------------------------------------------
