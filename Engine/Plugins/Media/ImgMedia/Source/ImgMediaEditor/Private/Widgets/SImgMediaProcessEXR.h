@@ -8,6 +8,8 @@
 #include "UObject/StrongObjectPtr.h"
 #include "Widgets/SCompoundWidget.h"
 
+enum class EMediaEvent;
+
 class IDetailsView;
 struct FImage;
 class SButton;
@@ -174,6 +176,20 @@ private:
 	void HandleProcessing();
 
 	/**
+	 * Handles media events from the player (e.g. MediaOpenFailed).
+	 *
+	 * @param InEvent The media event received from the player.
+	 */
+	void HandleMediaPlayerEvent(EMediaEvent InEvent);
+
+	/**
+	 * Cancels processing and reports an error in the notification and log.
+	 *
+	 * @param InMessage Human-readable error message.
+	 */
+	void CancelWithError(const FText& InMessage);
+
+	/**
 	 * Creates a render target.
 	 */
 	void CreateRenderTarget();
@@ -201,6 +217,8 @@ private:
 
 	/** Used to read in media. */
 	TObjectPtr<UMediaPlayer> MediaPlayer;
+	/** Handle for OnMediaEvent subscription on MediaPlayer. */
+	FDelegateHandle MediaEventHandle;
 	/** Texture for the player. */
 	TObjectPtr<UMediaTexture> MediaTexture;
 	/** Source for the player. */
@@ -213,6 +231,8 @@ private:
 	FTimespan FrameDuration;
 	/** Current frame index we are processing. */
 	int32 CurrentFrameIndex = 0;
+	/** Wall-clock time of the last forward progress (frame processed or player ready). Used to time out stuck players. */
+	double LastProgressTimeSeconds = 0.0;
 
 	/** True if we are currently processing. */
 	bool bIsProcessing = false;
