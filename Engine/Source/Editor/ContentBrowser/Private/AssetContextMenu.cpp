@@ -1329,6 +1329,18 @@ void FAssetContextMenu::ExecuteBulkSetAssetAccessSpecifier(EAssetAccessSpecifier
 						continue;
 					}
 
+					if (DestScope != EAssetAccessSpecifier::Private)
+					{
+						const FNameBuilder ItemInternalPath(ItemData.GetInternalPath());
+						const FStringView AssetPath(ItemInternalPath);
+						const bool bCanBePublic = IAssetTools::Get().CanAssetBePublic(AssetPath);
+						if (!bCanBePublic)
+						{
+							// Assets without public permissions might end up in our bulk selection. Make sure to skip those.
+							continue;
+						}
+					}
+
 					const int32 Result = CompareAssetAccessSpecifiers(DestScope, ItemAssetData.GetAssetAccessSpecifier());
 					if (Result > 0)
 					{
