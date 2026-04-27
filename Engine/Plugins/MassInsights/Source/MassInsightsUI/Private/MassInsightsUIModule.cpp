@@ -22,6 +22,9 @@ namespace MassInsightsUI
 	
 	void FMassInsightsUIModule::StartupModule()
 	{
+		// MassDeveloper module is required to process Mass traces
+		FModuleManager::LoadModuleChecked<IModuleInterface>("MassDeveloper");
+
 		IModularFeatures::Get().RegisterModularFeature(UE::Insights::Timing::TimingViewExtenderFeatureName, &TimingViewExtender);
 
 		IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");

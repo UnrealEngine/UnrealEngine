@@ -17,8 +17,7 @@ namespace UnrealBuildTool.Rules
 				"TraceInsights",
 				"TraceInsightsCore",
 				"TraceServices",
-				"MassDeveloper",
-				"MassInsightsAnalysis",
+				"MassDeveloper"
 			});
 		}
 	}
