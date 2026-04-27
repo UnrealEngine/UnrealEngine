@@ -537,7 +537,7 @@ static void LoadDDPIIniSettings(const FConfigFile& IniFile, FDataDrivenPlatformI
 	Info.bHasCompiledTargetSupport = FDataDrivenPlatformInfoRegistry::HasCompiledSupportForPlatform(PlatformName, FDataDrivenPlatformInfoRegistry::EPlatformNameType::TargetPlatform);
 
 	// Skip Preview Platform parsing if the Platforms are disabled
-	// Exception: Fake Platforms that have no real ShaderPlatform and only PreviewShaderPlatform for previewing.
+	// Exception: Fake Platforms that have no real ShaderPlatform and only PreviewShaderPlatform for previewing or fake Platforms (e.g. VulkanPC).
 	auto IniHasRealShaderPlatforms = [&IniFile]()
 	{
 		for (const auto& Section : IniFile)
@@ -550,7 +550,7 @@ static void LoadDDPIIniSettings(const FConfigFile& IniFile, FDataDrivenPlatformI
 		return false;
 	};
 
-	if (Info.bEnabledForUse || !IniHasRealShaderPlatforms())
+	if (Info.bEnabledForUse || Info.bIsFakePlatform || !IniHasRealShaderPlatforms())
 	{
 		ParsePreviewPlatforms(IniFile);
 	}
