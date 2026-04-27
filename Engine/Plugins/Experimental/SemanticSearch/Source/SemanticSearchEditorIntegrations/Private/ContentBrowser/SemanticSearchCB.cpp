@@ -5,6 +5,7 @@
 #include "AssetProcessorManager.h"
 #include "AssetViewTypes.h"
 #include "Async/Async.h"
+#include "Async/ParallelFor.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
@@ -67,8 +68,8 @@ namespace Private
 		{
 			CurrentItems.Append(Items);
 
-			// When the search completed with zero matches, PublishScores left
-			// bHasInFlightRequest true so the CB keeps ticking.  Finalize here
+			// When the search completed with zero matches, the SearchAsync callback
+			// left bHasInFlightRequest true so the CB keeps ticking.  Finalize here
 			// so the amortization counter can reset on this tick.
 			if (bHasActiveResults && bHasInFlightRequest)
 			{
@@ -124,7 +125,7 @@ namespace Private
 			TArray<float> Embedding = MoveTemp(*PendingQueryEmbedding);
 			const uint32 Epoch = PendingQueryEmbeddingEpoch;
 			PendingQueryEmbedding.Reset();
-			OnQueryEmbeddingReady(MoveTemp(Embedding), Epoch);
+			DispatchHybridSearch(MoveTemp(Embedding), Epoch);
 		}
 
 	protected:
@@ -199,14 +200,14 @@ namespace Private
 					UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] Find Similar: extracted embedding for '%ls' (Epoch=%u, Dim=%d, VectorCount=%d)",
 						*AssetPath, Epoch, Dimension, IDs.Num());
 					TArray<float> Embedding(Vectors.GetData(), Dimension);
-					Self->OnQueryEmbeddingReady(MoveTemp(Embedding), Epoch);
+					Self->DispatchHybridSearch(MoveTemp(Embedding), Epoch);
 				});
 		}
 
-		// Route a "no matches" outcome through the same path PublishScores uses for
-		// zero-match hybrid searches: keep bHasInFlightRequest=true and mark results
-		// active so OnItemsAvailable finalizes on the next tick.  Skipping this
-		// leaves the CB stuck on "Applying filter…" forever.
+		// Route a "no matches" outcome through the same path the SearchAsync callback
+		// uses for zero-match hybrid searches: keep bHasInFlightRequest=true and mark
+		// results active so OnItemsAvailable finalizes on the next tick.  Skipping
+		// this leaves the CB stuck on "Applying filter…" forever.
 		void FinalizeEmptyResults()
 		{
 			LastMatchedItems.Reset();
@@ -252,7 +253,7 @@ namespace Private
 					{
 						UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] Query embedding generated (Epoch=%u, Query='%ls', EmbeddingSize=%d)",
 							Epoch, *Self->ActiveQuery.ToString(), Response.Embedding.Num());
-						Self->OnQueryEmbeddingReady(MoveTemp(Response.Embedding), Epoch);
+						Self->DispatchHybridSearch(MoveTemp(Response.Embedding), Epoch);
 					}
 					else
 					{
@@ -263,7 +264,7 @@ namespace Private
 			}, nullptr);
 		}
 
-		void OnQueryEmbeddingReady(TArray<float> QueryEmbedding, uint32 Epoch)
+		void DispatchHybridSearch(TArray<float>&& QueryEmbedding, uint32 Epoch)
 		{
 			if (ActiveEpoch != Epoch)
 			{
@@ -281,7 +282,7 @@ namespace Private
 				return;
 			}
 
-			UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] OnQueryEmbeddingReady: running hybrid search (Epoch=%u, Query='%ls', CurrentItems=%d, Similarity=%ls)",
+			UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] DispatchHybridSearch: running hybrid search (Epoch=%u, Query='%ls', CurrentItems=%d, Similarity=%ls)",
 				Epoch, *ActiveQuery.ToString(), CurrentItems.Num(), bIsSimilaritySearch ? TEXT("yes") : TEXT("no"));
 			if (CurrentItems.IsEmpty())
 			{
@@ -289,98 +290,159 @@ namespace Private
 				return;
 			}
 
-			// Build ID filter and ID→Item map from current visible items
-			TArray<int64> IDFilter;
-			TMap<int64, TSharedPtr<FAssetViewItem>> IDToItem;
-			IDFilter.Reserve(CurrentItems.Num());
+			// Build ItemPaths and ItemPtrs on the game thread. 
+			// Content browser data sourceaccess and CurrentItems iteration both assume GT ownership but blocking the GT while quering them is fine
+			const int32 NumItems = CurrentItems.Num();
+			TArray<FString> ItemPaths;
+			ItemPaths.SetNum(NumItems);
+			TArray<TSharedPtr<FAssetViewItem>> ItemPtrs;
+			ItemPtrs.SetNum(NumItems);
 
-			for (const TSharedPtr<FAssetViewItem>& Item : CurrentItems)
-			{
-				FAssetData AssetData;
-				if (Item->GetItem().Legacy_TryGetAssetData(AssetData))
+			constexpr int32 MinBatchSize = 8192;
+			ParallelFor(TEXT("SemanticSearchCB_BuildIDFilter"), NumItems, MinBatchSize,
+				[this, &ItemPaths, &ItemPtrs](int32 Index)
 				{
-					const int64 ID = GetAssetIndexID(AssetData);
-					IDFilter.Add(ID);
-					IDToItem.Add(ID, Item);
-				}
-			}
-
-			// Async hybrid search via the command queue (prioritized over mutations)
-			// For similarity search, use empty query text to get vector-only results (no BM25)
-			const FString QueryText = bIsSimilaritySearch ? FString() : ActiveQuery.ToString();
-			const int32 K = IDFilter.Num();
-			TWeakPtr<FSemanticSearchAssetViewOverride> WeakSelf = AsShared();
-			const bool bSimilarity = bIsSimilaritySearch;
-
-			ISemanticSearchModule::Get().SearchAsync(
-				QueryText, QueryEmbedding, K, IDFilter,
-				[WeakSelf, Epoch, bSimilarity, IDToItem = MoveTemp(IDToItem)](TArray<FHybridSearchResult>&& Results) mutable
-				{
-					TSharedPtr<FSemanticSearchAssetViewOverride> Self = WeakSelf.Pin();
-					if (!Self || Self->ActiveEpoch != Epoch)
+					const TSharedPtr<FAssetViewItem>& Item = CurrentItems[Index];
+					if (!Item.IsValid())
 					{
 						return;
 					}
-
-					// Map results back to FAssetViewItems, filtering out low-relevance noise
-					const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
-					const float DistanceCutoff = bSimilarity
-						? (Settings ? Settings->SimilarityDistanceCutoff : 0.8f)
-						: (Settings ? Settings->VectorDistanceCutoff : 1.25f);
-
-					using FScoreEntry = TPair<TSharedPtr<FAssetViewItem>, float>;
-					TArray<FScoreEntry> Scores;
-					Scores.Reserve(Results.Num());
-					for (const FHybridSearchResult& Result : Results)
+					const FContentBrowserItem& CBItem = Item->GetItem();
+					if (!CBItem.IsFile())
 					{
-						const bool bHasKeywordMatch = !bSimilarity && Result.BM25Score > 0.0f;
-						const bool bHasSemanticMatch = Result.VectorDistance >= 0.0f
-							&& Result.VectorDistance < DistanceCutoff;
+						return;
+					}
+					FString Path;
+					if (!CBItem.AppendItemObjectPath(Path))
+					{
+						return;
+					}
+					ItemPaths[Index] = MoveTemp(Path);
+					ItemPtrs[Index] = Item;
+				});
 
-						if (!bHasKeywordMatch && !bHasSemanticMatch)
+			// UObject and FText reads must happen on the game thread.
+			// Everything downstream runs on a worker.
+			FString QueryText = bIsSimilaritySearch ? FString() : ActiveQuery.ToString();
+			TWeakPtr<FSemanticSearchAssetViewOverride> WeakSelf = AsShared();
+			const bool bSimilarity = bIsSimilaritySearch;
+			const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+			const float DistanceCutoff = bSimilarity
+				? (Settings ? Settings->SimilarityDistanceCutoff : 0.8f)
+				: (Settings ? Settings->VectorDistanceCutoff : 1.25f);
+
+			AsyncTask(ENamedThreads::AnyBackgroundHiPriTask,
+				[WeakSelf, Epoch, bSimilarity, DistanceCutoff, NumItems,
+				 QueryText = MoveTemp(QueryText),
+				 QueryEmbedding = MoveTemp(QueryEmbedding),
+				 ItemPaths = MoveTemp(ItemPaths),
+				 ItemPtrs = MoveTemp(ItemPtrs)]() mutable
+				{
+					TMap<int64, TWeakPtr<FAssetViewItem>> IDToItem;
+					IDToItem.Reserve(NumItems);
+					for (int32 i = 0; i < NumItems; ++i)
+					{
+						const FString& ItemPath = ItemPaths[i];
+						if (ItemPath.IsEmpty())
 						{
 							continue;
 						}
-
-						if (const TSharedPtr<FAssetViewItem>* ItemPtr = IDToItem.Find(Result.ID))
-						{
-							Scores.Add({*ItemPtr, Result.RRFScore});
-						}
+						const int64 ID = GetAssetIndexID(ItemPath);
+						IDToItem.Add(ID, ItemPtrs[i]);
 					}
 
-					Self->PublishScores(MoveTemp(Scores));
-				});
-		}
+					TArray<int64> IDFilter;
+					IDToItem.GetKeys(IDFilter);
 
-		void PublishScores(TArray<TPair<TSharedPtr<FAssetViewItem>, float>>&& Scores)
-		{
-			Scores.Sort([](const TPair<TSharedPtr<FAssetViewItem>, float>& A,
-			               const TPair<TSharedPtr<FAssetViewItem>, float>& B)
-			{
-				return A.Value > B.Value;
+					// Empty QueryText on similarity search forces vector-only ranking (skips BM25).
+					const int32 K = IDFilter.Num();
+					ISemanticSearchModule::Get().SearchAsync(
+						QueryText, QueryEmbedding, K, IDFilter,
+						[WeakSelf, Epoch, bSimilarity, DistanceCutoff, IDToItem = MoveTemp(IDToItem)](TArray<FHybridSearchResult>&& Results) mutable
+						{
+							// Bail out if the search is cancel
+							TSharedPtr<FSemanticSearchAssetViewOverride> Self = WeakSelf.Pin();
+							if (!Self || Self->ActiveEpoch != Epoch)
+							{
+								return;
+							}
+
+							AsyncTask(ENamedThreads::AnyBackgroundHiPriTask,
+								[WeakSelf, Epoch, bSimilarity, DistanceCutoff,
+								 IDToItem = MoveTemp(IDToItem),
+								 Results = MoveTemp(Results)]() mutable
+								{
+									using FScoreEntry = TPair<TSharedPtr<FAssetViewItem>, float>;
+
+								
+									const int32 NumResults = Results.Num();
+									TArray<FScoreEntry> RawScores;
+									RawScores.SetNum(NumResults);
+
+									constexpr int32 ResultsMinBatchSize = 8192;
+									ParallelFor(TEXT("SemanticSearchCB_MapResults"), NumResults, ResultsMinBatchSize,
+										[&Results, &IDToItem, &RawScores, bSimilarity, DistanceCutoff](int32 i)
+										{
+											const FHybridSearchResult& Result = Results[i];
+											const bool bHasKeywordMatch = !bSimilarity && Result.BM25Score > 0.0f;
+											const bool bHasSemanticMatch = Result.VectorDistance >= 0.0f
+												&& Result.VectorDistance < DistanceCutoff;
+
+											if (!bHasKeywordMatch && !bHasSemanticMatch)
+											{
+												return;
+											}
+
+											if (const TWeakPtr<FAssetViewItem>* WeakItem = IDToItem.Find(Result.ID))
+											{
+												if (TSharedPtr<FAssetViewItem> Item = WeakItem->Pin())
+												{
+													RawScores[i] = {MoveTemp(Item), Result.RRFScore};
+												}
+											}
+										});
+
+									TArray<FScoreEntry> Scores;
+									Scores.Reserve(NumResults);
+									for (FScoreEntry& Entry : RawScores)
+									{
+										if (Entry.Key.IsValid())
+										{
+											Scores.Add(MoveTemp(Entry));
+										}
+									}
+
+									// Sort runs in the worker. O(N log N) dominates for large result sets
+									Scores.Sort([](const FScoreEntry& A, const FScoreEntry& B)
+									{
+										return A.Value > B.Value;
+									});
+
+									AsyncTask(ENamedThreads::GameThread,
+										[WeakSelf, Epoch, Scores = MoveTemp(Scores)]() mutable
+										{
+											// Bail if canceled
+											TSharedPtr<FSemanticSearchAssetViewOverride> GTSelf = WeakSelf.Pin();
+											if (!GTSelf || GTSelf->ActiveEpoch != Epoch)
+											{
+												return;
+											}
+
+											GTSelf->LastMatchedItems.Reset(Scores.Num());
+											for (auto& [Item, Score] : Scores)
+											{
+												GTSelf->LastMatchedItems.Add(MoveTemp(Item));
+											}
+
+											GTSelf->bHasActiveResults = true;
+											UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] Publish: publishing %d matching items (Epoch=%u, Query='%ls', Similarity=%ls)",
+												GTSelf->LastMatchedItems.Num(), GTSelf->ActiveEpoch, *GTSelf->ActiveQuery.ToString(), GTSelf->bIsSimilaritySearch ? TEXT("yes") : TEXT("no"));
+											GTSelf->bHasInFlightRequest = false;
+											GTSelf->PublishMatchingItems();
+										});
+								});
+					});
 			});
-
-			LastMatchedItems.Reset(Scores.Num());
-			for (auto& [Item, Score] : Scores)
-			{
-				LastMatchedItems.Add(MoveTemp(Item));
-			}
-
-			bHasActiveResults = true;
-
-			if (LastMatchedItems.IsEmpty())
-			{
-				// Keep bHasInFlightRequest true so the CB's HasItemsPendingFilter()
-				// returns true for one more ProcessItemsPendingFilter tick — that lets
-				// the amortization counter (InitialNumAmortizedTasks) reach the reset
-				// path.  OnItemsAvailable() will finalize on the next tick.
-				return;
-			}
-
-			UE_LOGF(LogSemanticSearchCB, Log, "[TempCrashInvestigation] PublishScores: publishing %d matching items (Epoch=%u, Query='%ls', Similarity=%ls)",
-				LastMatchedItems.Num(), ActiveEpoch, *ActiveQuery.ToString(), bIsSimilaritySearch ? TEXT("yes") : TEXT("no"));
-			bHasInFlightRequest = false;
-			PublishMatchingItems();
 		}
 
 		void PublishMatchingItems()
@@ -401,6 +463,7 @@ namespace Private
 			FoldersAndFailed.Reserve(Items.Num());
 			IDs.Reserve(Items.Num());
 
+			FString PathBuf;
 			for (const TSharedPtr<FAssetViewItem>& Item : Items)
 			{
 				const FContentBrowserItem& ItemRef = Item->GetItem();
@@ -410,13 +473,13 @@ namespace Private
 					continue;
 				}
 
-				FAssetData AssetData;
-				if (!ItemRef.Legacy_TryGetAssetData(AssetData))
+				PathBuf.Reset();
+				if (!ItemRef.AppendItemObjectPath(PathBuf))
 				{
 					continue;
 				}
 
-				const int64 ID = GetAssetIndexID(AssetData);
+				const int64 ID = GetAssetIndexID(PathBuf);
 				IDs.Add(ID);
 				IDToItem.Add(ID, Item);
 			}
