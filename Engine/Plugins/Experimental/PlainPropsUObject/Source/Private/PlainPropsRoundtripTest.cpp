@@ -50,9 +50,10 @@
 namespace PlainProps::UE
 {
 
-static FString GetSavePackageFilename(UPackage* Package, const TCHAR* SubDir=TEXT("PlainProps"))
+enum class EMarkupFormat { Yaml, Json };
+
+static FString GetSavePackageFilename(FStringView PackageName, bool bContainsMap, const TCHAR* SubDir)
 {
-	FString PackageName = Package->GetName();
 	check(PackageName.Len() > 0);
 
 	FStringView MountView(PackageName);
@@ -74,8 +75,22 @@ static FString GetSavePackageFilename(UPackage* Package, const TCHAR* SubDir=TEX
 		MountView = FApp::GetProjectName();
 	}
 
-	const FString& Extension = Package->ContainsMap() ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension();
+	const FString& Extension =
+		bContainsMap ?  FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension();
 	return FPaths::Combine(*FPaths::ProjectSavedDir(), SubDir, MountView, TEXT("Content"), PathView) + Extension;
+}
+
+static FString GetSavePackageFilename(UPackage* Package, const TCHAR* SubDir=TEXT("PlainProps"))
+{
+	return GetSavePackageFilename(Package->GetName(), Package->ContainsMap(), SubDir);
+}
+
+static FString GetTextFilename(
+	FStringView Filename, EMarkupFormat MarkupFormat, const TCHAR* SubDir=TEXT("PlainProps"))
+{
+	const TCHAR* Extension = (MarkupFormat == EMarkupFormat::Yaml) ? TEXT(".yaml") : TEXT(".json");
+	FString Out = GetSavePackageFilename(Filename, false, SubDir);
+	return FPathViews::ChangeExtension(Out, Extension);
 }
 
 struct FMemoryPropertyBatch
@@ -643,8 +658,8 @@ public:
 
 	static void PrintDebugInfo()
 	{
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Loaded {NumLoaded} exports", NumLoaded);
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Updated {NumUpdates} dynamic load plans", NumUpdates);
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Loaded exports:     {NumLoaded}", NumLoaded);
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Updated load plans: {NumUpdates}", NumUpdates);
 	}
 
 private:
@@ -897,8 +912,6 @@ FORCENOINLINE void LoadArchive(FPropertyReader& Archive, TConstArrayView<FInstan
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-enum class EMarkupFormat { Yaml, Json };
-
 class FStableNameBatchIds final : public FStableBatchIds
 {
 	TConstArrayView<FSensitiveName> Names;
@@ -941,44 +954,31 @@ public:
 	return Batch;
 }
 
-static void RoundtripText(
+static uint32 RoundtripText(
 	const FBatchIds& BatchIds,
 	TConstArrayView<FStructView> Objects,
 	TConstArrayView<FInstance> Instances,
 	ESchemaFormat Format,
-	FStringView AssetName = {},
-	EMarkupFormat MarkupFormat = EMarkupFormat::Yaml)
+	EMarkupFormat MarkupFormat,
+	FUtf8StringBuilderBase& OutMarkup)
 {
 	// Print markup
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Printing to PlainProps text using {Format}...", ToString(Format));
-	TUtf8StringBuilder<256> Markup;
-	Markup.Reserve(INT_MAX);
+	UE_LOGFMT(LogPlainPropsUObject, Log, "Printing to PlainProps text using {Format}...", ToString(Format));
+	OutMarkup.Reserve(INT_MAX);
 	switch (MarkupFormat)
 	{
-	case EMarkupFormat::Yaml: PrintYamlBatch(Markup, BatchIds, Objects); break;
-	case EMarkupFormat::Json: PrintJsonBatch(Markup, BatchIds, Objects); break;
+	case EMarkupFormat::Yaml: PrintYamlBatch(OutMarkup, BatchIds, Objects); break;
+	case EMarkupFormat::Json: PrintJsonBatch(OutMarkup, BatchIds, Objects); break;
 	}
-	FUtf8StringView MarkupView = Markup.ToView();
-
-	// Write to file
-	if (AssetName.Len() == 0)
-	{
-		AssetName = (Format == ESchemaFormat::InMemoryNames ? TEXTVIEW("DiffTest_InMemoryNames") : TEXTVIEW("DiffTest_StableNames"));
-	}
-	const TCHAR* Extension = (MarkupFormat == EMarkupFormat::Yaml) ? TEXT(".yaml") : TEXT(".json");
-	const FString MarkupPath = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("PlainProps"), AssetName) + Extension;
-	if (TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(*MarkupPath)); FileWriter)
-	{
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Writing {KB}KB {Format} as {MarkupPath}...", Markup.Len() >> 10, Extension + 1, *MarkupPath);
-		FileWriter->Serialize((void*)MarkupView.GetData(), MarkupView.Len());
-	}
+	FUtf8StringView MarkupView = OutMarkup.ToView();
 
 	// Parse text markup
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Parsing PlainProps text using {Format}...", ToString(Format));
+	UE_LOGFMT(LogPlainPropsUObject, Log, "Parsing PlainProps text using {Format}...", ToString(Format));
 	TArray64<uint8> Data;
 	TArray<FStructView> ParsedObjects;
 	FSchemaBatchId ParsedBatch = ParseBatch(Data, ParsedObjects, MarkupView, MarkupFormat);
 
+	uint32 NumDiffs = 0;
 	if (Format == ESchemaFormat::StableNames && Instances.Num())
 	{
 		UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing PlainProps parsed objects using {Format}...", ToString(Format));
@@ -990,7 +990,6 @@ static void RoundtripText(
 		check(Objects.Num() == ParsedObjects.Num());
 		check(Objects.Num() == Instances.Num());
 		const int32 NumObjects = FMath::Min(Objects.Num(), ParsedObjects.Num());
-		uint32 NumDiffs = 0;
 		TUtf8StringBuilder<256> Diffs;
 		for (int32 I = 0; I < NumObjects; ++I)
 		{
@@ -1006,13 +1005,15 @@ static void RoundtripText(
 				++NumDiffs;
 			}
 		}
+		const TCHAR* Extension = (MarkupFormat == EMarkupFormat::Yaml) ? TEXT("yaml") : TEXT("json");
 		UE_LOGFMT(LogPlainPropsUObject, Display,
 			"Detected {Diffs} diffs in {Objs} PlainProps parsed objects from {KB}KB {Format} text using StableNames\n{Diffs}",
-			NumDiffs, NumObjects, Markup.Len() >> 10, Extension + 1, Diffs.ToString());
+			NumDiffs, NumObjects, OutMarkup.Len() >> 10, Extension, Diffs.ToString());
 	}
 
 	// Unmount parsed schemas
 	UnmountReadSchemas(ParsedBatch);
+	return NumDiffs;
 }
 
 class FBatchTextRoundtripper
@@ -1082,14 +1083,33 @@ public:
 		UnmountReadSchemas(BatchIds->GetBatchId());
 	}
 
-	void RoundtripTextForDiffTest(TConstArrayView<FInstance> Instances) const
+
+	static void WriteTextFile(FUtf8StringView MarkupView, const FString& MarkupPath)
 	{
-		PlainProps::UE::RoundtripText(*BatchIds, Objects, Instances, Format, {}, MarkupFormat);
+		if (TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(*MarkupPath)); FileWriter)
+		{
+			UE_LOGFMT(LogPlainPropsUObject, Display, "Writing {MarkupPath} ({KB}KB)",
+				*MarkupPath, MarkupView.Len() >> 10);
+			FileWriter->Serialize((void*)MarkupView.GetData(), MarkupView.Len());
+		}
 	}
 
-	void RoundtripTextForPackage(FStringView PackageName) const
+	uint32 RoundtripTextForDiffTest(TConstArrayView<FInstance> Instances) const
 	{
-		PlainProps::UE::RoundtripText(*BatchIds, Objects, {}, Format, PackageName, MarkupFormat);
+		TUtf8StringBuilder<64> Markup;
+		uint32 NumDiffs = PlainProps::UE::RoundtripText(*BatchIds, Objects, Instances, Format, MarkupFormat, Markup);
+		const TCHAR* PackageName = (Format == ESchemaFormat::InMemoryNames) ?
+			TEXT("/Game/DiffTest_InMemoryNames") : TEXT("/Game/DiffTest_StableNames");
+		WriteTextFile(Markup.ToView(), GetTextFilename(PackageName, MarkupFormat));
+		return NumDiffs;
+	}
+
+	uint32 RoundtripTextForPackage(FStringView PackageName) const
+	{
+		TUtf8StringBuilder<64> Markup;
+		uint32 NumDiffs = PlainProps::UE::RoundtripText(*BatchIds, Objects, {}, Format, MarkupFormat, Markup);
+		WriteTextFile(Markup.ToView(), GetTextFilename(PackageName, MarkupFormat));
+		return NumDiffs;
 	}
 
 	void PrintPackageToFile(FStringView PackageName) const
@@ -1101,16 +1121,7 @@ public:
 		case EMarkupFormat::Yaml: PrintYamlBatch(Markup, *BatchIds, Objects); break;
 		case EMarkupFormat::Json: PrintJsonBatch(Markup, *BatchIds, Objects); break;
 		}
-		FUtf8StringView MarkupView = Markup.ToView();
-
-		// Write to file
-		const TCHAR* Extension = (MarkupFormat == EMarkupFormat::Yaml) ? TEXT(".yaml") : TEXT(".json");
-		const FString Path = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("PlainProps"), PackageName) + Extension;
-		if (TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*Path)); Ar)
-		{
-			UE_LOGFMT(LogPlainPropsUObject, Log, "Writing {KB}KB {Format} as {Path}...", Markup.Len() >> 10, Extension + 1, *Path);
-			Ar->Serialize((void*)MarkupView.GetData(), MarkupView.Len());
-		}
+		WriteTextFile(Markup.ToView(), GetTextFilename(PackageName, MarkupFormat));
 	}
 
 private:
@@ -1691,13 +1702,14 @@ struct FPlainPropsLinkerSandbox
 		return nullptr;
 	}
 
-	static void RoundtripToTextFromMemory(FName PackageName, EMarkupFormat MarkupFormat)
+	static uint32 RoundtripToTextFromMemory(FName PackageName, EMarkupFormat MarkupFormat)
 	{
 		if (FSavedPackage* SavedData = SavedPackages.Find(PackageName))
 		{
 			FBatchTextRoundtripper StableBatch(MakeMemoryView(SavedData->PlainPropsData), ESchemaFormat::StableNames, MarkupFormat);
 			StableBatch.RoundtripTextForPackage(PackageName.ToString());
 		}
+		return 0;
 	}
 
 	static void PrintPackageToFile(FName PackageName, EMarkupFormat MarkupFormat)
@@ -2056,6 +2068,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 	}
 
 	// Save
+	uint32 NumTextDiffs = 0;
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Saving UObjects to PlainProps with InMemoryNames...");
 	{
 		FBatchSaver Batch(Customs.Overlay, GUObjectArray.GetObjectArrayNum());
@@ -2066,7 +2079,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 		{
 			EMarkupFormat MarkupFormat = EnumHasAnyFlags(Options, ERoundtrip::JSON) ? EMarkupFormat::Json : EMarkupFormat::Yaml;
 			FBatchTextRoundtripper MemoryBatch(MakeMemoryView(Plain.Data), ESchemaFormat::InMemoryNames, MarkupFormat);
-			MemoryBatch.RoundtripTextForDiffTest(Instances);
+			NumTextDiffs += MemoryBatch.RoundtripTextForDiffTest(Instances);
 		}
 		if (EnumHasAnyFlags(Options, ERoundtrip::TextStable))
 		{
@@ -2075,7 +2088,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 
 			EMarkupFormat MarkupFormat = EnumHasAnyFlags(Options, ERoundtrip::JSON) ? EMarkupFormat::Json : EMarkupFormat::Yaml;
 			FBatchTextRoundtripper StableBatch(MakeMemoryView(StableData), ESchemaFormat::StableNames, MarkupFormat);
-			StableBatch.RoundtripTextForDiffTest(Instances);
+			NumTextDiffs += StableBatch.RoundtripTextForDiffTest(Instances);
 		}
 	}
 
@@ -2182,7 +2195,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 		UE_LOGFMT(LogPlainPropsUObject, Display, "Detected {Diffs} diffs in {Objs} UObjects saved in a {KB}KB value stream using UPS", UpsDiffIdxs.Num(), Instances.Num(), Ups.Data.NumBytes() / 1024);
 	}
 
-	return NumPpDiffs;
+	return NumTextDiffs + NumPpDiffs;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2441,6 +2454,9 @@ int32 RoundtripViaLinkerBatch(
 	}
 	check(SavedPackages.Num() == PackageNames.Num());
 	const int32 NumPackages = SavedPackages.Num();
+	uint32 NumIgnoredDiffs = 0;
+	uint32 NumDetectedDiffs = 0;
+	uint32 NumTextDiffs = 0;
 
 	// Roundtrip to text, also dumping all packages as yaml to disk
 	if (EnumHasAnyFlags(Options, ERoundtrip::TextMemory | ERoundtrip::TextStable))
@@ -2450,7 +2466,7 @@ int32 RoundtripViaLinkerBatch(
 		UE_LOGFMT(LogPlainPropsUObject, Display, "Roundtripping {SaveNum} packages to text...", NumPackages);
 		for (FName PackageName : PackageNames)
 		{
-			FPlainPropsLinkerSandbox::RoundtripToTextFromMemory(PackageName, MarkupFormat);
+			NumTextDiffs += FPlainPropsLinkerSandbox::RoundtripToTextFromMemory(PackageName, MarkupFormat);
 		}
 	}
 
@@ -2609,18 +2625,23 @@ int32 RoundtripViaLinkerBatch(
 					}
 				}
 			}, Flags);
-
-			RoundtripResult = NumDiffs;
-			UE_LOGFMT(LogPlainPropsUObject, Display, "----------------------------------------");
-			UE_LOGFMT(LogPlainPropsUObject, Display, "Roundtrippped {Num} packages", PackageNames.Num());
-			FPersistentBatchLoader::PrintDebugInfo();
-			UE_LOGFMT(LogPlainPropsUObject, Display, "Ignored {NumIgnored} package diffs", NumIgnored);
-			UE_LOGFMT(LogPlainPropsUObject, Display, "Detected {NumDiffs} package diffs", NumDiffs);
-			UE_LOGFMT(LogPlainPropsUObject, Display, "----------------------------------------");
-			UE_LOGFMT(LogPlainPropsUObject, Display, "Linker override: {Status}", PP_OVERRIDE_OBJECT_LOADING ? "LoadObject" : "LoadProperties");
-			UE_LOGFMT(LogPlainPropsUObject, Display, "Result: {Status}", RoundtripResult ? "Failure" : "Success");
+			NumIgnoredDiffs = NumIgnored;
+			NumDetectedDiffs = NumDiffs;
 		}
 	}
+
+	RoundtripResult = NumDetectedDiffs + NumTextDiffs;
+	UE_LOGFMT(LogPlainPropsUObject, Display, "----------------------------------------");
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Linker {Mode} Roundtripping", PP_OVERRIDE_OBJECT_LOADING ? "LoadObject" : "LoadProperties");
+	UE_LOGFMT(LogPlainPropsUObject, Display, "----------------------------------------");
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Loaded packages:    {Num}", PackageNames.Num());
+	FPersistentBatchLoader::PrintDebugInfo();
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Ignored diffs:      {NumIgnored}", NumIgnoredDiffs);
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Detected diffs:     {NumDiffs}", NumDetectedDiffs);
+	UE_CLOGFMT(EnumHasAnyFlags(Options, ERoundtrip::TextMemory | ERoundtrip::TextStable),
+			  LogPlainPropsUObject, Display, "Text diffs:         {NumTextDiffs}", NumTextDiffs);
+	UE_LOGFMT(LogPlainPropsUObject, Display, "----------------------------------------");
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Result: {Status}", RoundtripResult ? "Failure" : "Success");
 
 	TRACE_CPUPROFILER_EVENT_FLUSH();
 	
