@@ -3,6 +3,7 @@ This is a modified version of the ICU source tree that has the following changes
   - UProperty has been renamed to UCharProperty to avoid conflicts with the Unreal version of UProperty.
   - The u_setDataFileFunctions function has been added to allow ICU data to be loaded with the Unreal Filesystem (see urename.h, uclean.h, and umapfile.cpp).
   - The U_PLATFORM_HAS_GETENV macro has been added which can be defined to 0 in platform build scripts to disable code that calls getenv() for platforms that don't have this function.
+  - The __cpp_char8_t guard in ucol.h and coll.h has been changed to __cpp_lib_char8_t to correctly condition std::u8string_view operator overloads on standard library support rather than compiler support.
 
 These changes must be reapplied to any new versions of ICU, then, the header files found in source/common/unicode and source/i18n/unicode should be copied to include/unicode.
 
@@ -23,6 +24,8 @@ Note: Building ICU data requires Python 3 and Visual Studio to be installed and 
  3) Run BuildForUE/Data/BuildICUData.bat from the copied location.
  4) Copy the built ICU data from icu-data to Engine/Content/Internationalization (these are used by packaged projects).
  5) Copy the ICU data folder from the "All" data set to directly under Engine/Content/Internationalization (this is used by the editor).
+ 6) For each target platform, update ICUDataVersion in the platform's DataDrivenPlatformInfo.ini to reference the new data folder name so the correct set is staged and packaged during a cook.
+      e.g. Engine/Config/Windows/DataDrivenPlatformInfo.ini: ICUDataVersion=icudt78l
 
 === DATA FILTER NOTES ===
 
@@ -100,3 +103,29 @@ Patch 2: u_setDataFileFunctions (custom VFS data loading)
 Patch 3: U_PLATFORM_HAS_GETENV guard (console platform getenv support)
   source/common/putil.cpp
   source/i18n/japancal.cpp
+
+Patch 4: __cpp_lib_char8_t guard for u8string_view operators
+  source/i18n/unicode/ucol.h
+  source/i18n/unicode/coll.h
+  include/unicode/ucol.h
+  include/unicode/coll.h
+
+  ICU 78 added operator overloads accepting std::u8string_view to ucol.h and coll.h, guarded
+  by #if defined(__cpp_char8_t). __cpp_char8_t is the compiler language feature macro — it is
+  defined whenever the compiler recognises char8_t as a distinct type (i.e. in C++20 mode).
+  However, std::u8string_view is a standard library type, not a compiler type. On platforms
+  that ship an older or partial C++20 standard library, char8_t is a valid keyword and
+  __cpp_char8_t is defined, but the library's <string_view> does not provide std::u8string_view.
+  In those cases the original guard passes, the code attempts to use a type that doesn't exist,
+  and compilation fails.
+
+  The correct guard is __cpp_lib_char8_t, the standard library feature test macro defined to
+  201907L when the library provides std::u8string_view and the rest of the char8_t library
+  support. This is the same pattern already used elsewhere in ICU (e.g. stringpiece.h) to
+  distinguish compiler-level char8_t support from library-level char8_t support.
+
+  Changed both guards from __cpp_char8_t to __cpp_lib_char8_t. Platforms with a full C++20
+  standard library define __cpp_lib_char8_t and are unaffected (e.g Windows,, Linux,, Android)
+  the operators compile identically. Platforms where the standard library predates or omits
+  std::u8string_view will have __cpp_lib_char8_t undefined, causing the operators to be
+  compiled out cleanly with no impact on the rest of ICU.
