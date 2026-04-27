@@ -115,6 +115,8 @@ namespace UnrealBuildTool
 			return ResolveVersion(AppleToolchainDir, Logger);
 		}
 
+		private static bool s_hasLoggedMapping = false; 
+
 		private static string? ResolveVersion(DirectoryReference AppleToolchainDir, ILogger Logger)
 		{
 			string? MainVersion = GetConfigValue("MainVersion");
@@ -178,7 +180,12 @@ namespace UnrealBuildTool
 				if (Version.TryParse(Parts[0], out Version? MappingVersion) && XcodeVersion >= MappingVersion)
 				{
 					ToolchainPrefix = Parts[1];
-					Logger.LogInformation("Xcode {XcodeVersion} mapped to toolchain prefix {Prefix}", XcodeVersion, ToolchainPrefix);
+					if (!s_hasLoggedMapping)
+					{
+						// We only need to log this once, as the installed Xcode version isn't going to change within one run.
+						Logger.LogInformation("Xcode {XcodeVersion} mapped to toolchain prefix {Prefix}", XcodeVersion, ToolchainPrefix);
+						s_hasLoggedMapping = true;
+					}
 					break;
 				}
 			}
