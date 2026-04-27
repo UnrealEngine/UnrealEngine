@@ -2120,6 +2120,19 @@ bool FSubstrateTranslatorData::GenerateSubstrateTreeHLSLCode(bool bSubstrateFron
 	return true;
 }
 
+void FSubstrateTranslatorData::PostAnalyzeApplyAnisotropy(bool bUsesAnisotropy)
+{
+	if (bSubstrateMaterialUsesLegacyMaterialCompilation && bUsesAnisotropy)
+	{
+		MaterialCompilationOutput->SubstrateMaterialCompilationOutput.SubstrateMaterialType = SUBSTRATE_MATERIAL_TYPE_COMPLEX;
+		MaterialCompilationOutput->SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures |= ESubstrateBsdfFeature::Anisotropy;
+	}
+	// Substrate Toon BSDF paired with anisotropy requires bUsesAnisotropy regardless of the legacy property.
+	if (uint16(MaterialCompilationOutput->SubstrateMaterialCompilationOutput.SubstrateMaterialBsdfFeatures & (ESubstrateBsdfFeature::Toon | ESubstrateBsdfFeature::Anisotropy)) == uint16(ESubstrateBsdfFeature::Toon | ESubstrateBsdfFeature::Anisotropy))
+	{
+		MaterialCompilationOutput->bUsesAnisotropy = true;
+	}
+}
 
 void FSubstrateTranslatorData::GeneratePixelMemberDeclarationHLSLCode(FString& OutHLSLCode, const FString& FrontMaterialSubstrateDataHLSLType)
 {
