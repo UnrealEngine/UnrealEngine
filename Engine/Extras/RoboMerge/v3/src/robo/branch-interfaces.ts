@@ -379,6 +379,7 @@ export type NagBlockageEvent = {
 	triager: string
 	triagerEmail: Promise<string>
 	ownerEmail: Promise<string>
+	acknowledgerEmail?: Promise<string>
 }
 
 export type PauseEvent = {

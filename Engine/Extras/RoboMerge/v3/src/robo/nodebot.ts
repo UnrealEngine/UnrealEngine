@@ -2531,7 +2531,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 							conflict,
 							triager,
 							triagerEmail: triager && this.findEmail(triager),
-							ownerEmail: this.findEmail(conflict.owner)
+							ownerEmail: this.findEmail(conflict.owner),
+							acknowledgerEmail: conflict.acknowledger ? this.findEmail(conflict.acknowledger) : undefined
 						})
 					}
 				}

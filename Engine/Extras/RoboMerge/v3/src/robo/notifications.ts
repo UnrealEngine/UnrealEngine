@@ -964,7 +964,9 @@ export class BotNotifications implements BotEventHandler {
 			}
 
 			const triager = await this.getTriager(evt.triager, evt.triagerEmail)
-			const channelPing = await this.slackMessages.getPingTarget(evt.ownerEmail, conflict.owner)
+			const pingUser = conflict.acknowledger || conflict.owner
+			const pingEmail = (conflict.acknowledger && evt.acknowledgerEmail) || evt.ownerEmail
+			const channelPing = await this.slackMessages.getPingTarget(pingEmail, pingUser)
 
 			let messageTargets = []
 			let loggerTargets = []
@@ -974,7 +976,7 @@ export class BotNotifications implements BotEventHandler {
 			}
 			if (channelPing != "") {
 				messageTargets.push(channelPing)
-				loggerTargets.push(conflict.owner)
+				loggerTargets.push(pingUser)
 			}
 			messageTargets.push("Robomerge")
 
