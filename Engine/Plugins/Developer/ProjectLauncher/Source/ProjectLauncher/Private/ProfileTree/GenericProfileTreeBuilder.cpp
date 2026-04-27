@@ -1199,8 +1199,10 @@ namespace ProjectLauncher
 
 	void FGenericProfileTreeBuilder::FBuildCookRun::SetContentScheme(EContentScheme InContentScheme)
 	{
+		FProjectSettings ProjectSettings = Model->GetProjectSettings(Owner.Profile);
+
 		ELauncherProfileDeploymentModes::Type DeploymentMode = GetDeployToDevice() ? ELauncherProfileDeploymentModes::CopyToDevice : ELauncherProfileDeploymentModes::DoNotDeploy;
-		Model->SetProfileContentScheme(InContentScheme, BuildCookRun, bShouldCook, DeploymentMode );
+		Model->SetProfileContentScheme(InContentScheme, ProjectSettings, BuildCookRun, bShouldCook, DeploymentMode );
 
 		// refresh the cached content scheme in case the option that was selected is not available
 		ContentScheme = Model->DetermineProfileContentScheme(BuildCookRun);
