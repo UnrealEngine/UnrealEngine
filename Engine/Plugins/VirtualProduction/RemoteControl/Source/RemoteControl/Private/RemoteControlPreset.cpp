@@ -2380,7 +2380,7 @@ void URemoteControlPreset::OnObjectTransacted(UObject* InObject, const FTransact
 			bIsObjectBound = true;
 			break;
 		}
-		else if (bHasRootComponentChanged)
+		if (bHasRootComponentChanged && Binding)
 		{
 			if (UActorComponent* Component = Cast<UActorComponent>(Binding->Resolve()))
 			{
