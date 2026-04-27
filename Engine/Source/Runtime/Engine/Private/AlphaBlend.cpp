@@ -253,6 +253,7 @@ void FAlphaBlend::SetValueRange(float Begin, float Desired)
 
 	bNeedsToResetAlpha = true;
 	bNeedsToResetCachedDesiredBlendedValue = true;
+	bNeedsToResetBlendTime = true;
 }
 
 /** Sets the final desired value for the blended value */
