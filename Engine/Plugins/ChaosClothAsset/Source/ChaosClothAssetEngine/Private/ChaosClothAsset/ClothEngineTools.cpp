@@ -2,15 +2,20 @@
 
 #include "ChaosClothAsset/ClothEngineTools.h"
 #include "Chaos/CollectionPropertyFacade.h"
+#include "ChaosClothAsset/ClothAssetBase.h"
 #include "ChaosClothAsset/ClothAssetPrivate.h"
-#include "ChaosClothAsset/CollectionClothFacade.h"
-#include "ChaosClothAsset/CollectionClothSelectionFacade.h"
 #include "ChaosClothAsset/ClothCollectionGroup.h"
 #include "ChaosClothAsset/ClothGeometryTools.h"
-#include "ClothTetherData.h"
+#include "ChaosClothAsset/ClothSimulationModel.h"
+#include "ChaosClothAsset/CollectionClothFacade.h"
+#include "ChaosClothAsset/CollectionClothSelectionFacade.h"
 #include "Engine/SkeletalMesh.h"
-#include "ReferenceSkeleton.h"
+#include "Materials/MaterialInterface.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "UObject/SoftObjectPath.h"
+#include "ClothTetherData.h"
+#include "ClothVertBoneData.h"
+#include "ReferenceSkeleton.h"
 
 #define LOCTEXT_NAMESPACE "ChaosClothAssetEngineTools"
 
@@ -590,6 +595,181 @@ int32 FClothEngineTools::CopySimMeshToSimAccessoryMesh(const FName& AccessoryMes
 	return AccessoryFacade.GetSimAccessoryMeshIndex();
 
 }
+
+#if WITH_EDITOR
+TUniquePtr<FSkeletalMeshRenderData> FClothEngineTools::BuildSimPreviewRenderData(const UChaosClothAssetBase& Asset)
+{
+	const int32 NumModels = Asset.GetNumClothSimulationModels();
+	if (!NumModels)
+	{
+		return nullptr;
+	}
+
+	TUniquePtr<FSkeletalMeshRenderData> RenderData = MakeUnique<FSkeletalMeshRenderData>();
+	RenderData->LODRenderData.Add(new FSkeletalMeshLODRenderData());
+	FSkeletalMeshLODRenderData& LODRenderData = RenderData->LODRenderData[0];
+
+	TArray<FVector3f> AllPositions;
+	TArray<FVector3f> AllNormals;
+	TArray<uint32> AllIndices;
+	TArray<FSkinWeightInfo> AllSkinWeights;
+
+	for (int32 ModelIndex = 0; ModelIndex < NumModels; ++ModelIndex)
+	{
+		const TSharedPtr<const FChaosClothSimulationModel> SimModel = Asset.GetClothSimulationModel(ModelIndex);
+		if (!SimModel || !SimModel->GetNumLods())
+		{
+			continue;
+		}
+
+		constexpr int32 PreviewLodIndex = 0;
+		const TConstArrayView<FVector3f> Positions = SimModel->GetPositions(PreviewLodIndex);
+		const TConstArrayView<FVector3f> Normals = SimModel->GetNormals(PreviewLodIndex);
+		const TConstArrayView<uint32> Indices = SimModel->GetIndices(PreviewLodIndex);
+		const TConstArrayView<FClothVertBoneData> BoneData = SimModel->GetBoneData(PreviewLodIndex);
+
+		if (!Positions.Num() || !Indices.Num())
+		{
+			continue;
+		}
+
+		const uint32 VertexOffset = AllPositions.Num();
+
+		AllPositions.Append(Positions.GetData(), Positions.Num());
+		AllNormals.Append(Normals.GetData(), Normals.Num());
+
+		const uint32 IndexOffset = AllIndices.Num();
+		AllIndices.Reserve(AllIndices.Num() + Indices.Num());
+		for (const uint32 Index : Indices)
+		{
+			AllIndices.Add(Index + VertexOffset);
+		}
+
+		// Collect unique bone indices for the section bone map
+		TArray<FBoneIndexType> SectionBoneMap;
+		TMap<FBoneIndexType, FBoneIndexType> BoneIndexRemap;
+
+		for (const FClothVertBoneData& VertBoneData : BoneData)
+		{
+			const int32 NumInfluences = FMath::Min(VertBoneData.NumInfluences, (int32)MAX_TOTAL_INFLUENCES);
+			for (int32 InfluenceIndex = 0; InfluenceIndex < NumInfluences; ++InfluenceIndex)
+			{
+				const FBoneIndexType GlobalIndex = static_cast<FBoneIndexType>(VertBoneData.BoneIndices[InfluenceIndex]);
+				if (!BoneIndexRemap.Contains(GlobalIndex))
+				{
+					BoneIndexRemap.Add(GlobalIndex, static_cast<FBoneIndexType>(SectionBoneMap.Num()));
+					SectionBoneMap.Add(GlobalIndex);
+				}
+			}
+		}
+
+		// Ensure at least one bone in the map (required by the skinning system)
+		if (!SectionBoneMap.Num())
+		{
+			constexpr FBoneIndexType RootBoneIndex = 0;
+			SectionBoneMap.Add(RootBoneIndex);
+		}
+
+		// Convert FClothVertBoneData to FSkinWeightInfo with section-local bone indices
+		for (const FClothVertBoneData& VertBoneData : BoneData)
+		{
+			FSkinWeightInfo& SkinWeight = AllSkinWeights.AddDefaulted_GetRef();
+			FMemory::Memset(SkinWeight.InfluenceBones, 0, sizeof(SkinWeight.InfluenceBones));
+			FMemory::Memset(SkinWeight.InfluenceWeights, 0, sizeof(SkinWeight.InfluenceWeights));
+
+			const int32 NumInfluences = FMath::Min(VertBoneData.NumInfluences, (int32)MAX_TOTAL_INFLUENCES);
+			for (int32 InfluenceIndex = 0; InfluenceIndex < NumInfluences; ++InfluenceIndex)
+			{
+				const FBoneIndexType GlobalIndex = static_cast<FBoneIndexType>(VertBoneData.BoneIndices[InfluenceIndex]);
+				SkinWeight.InfluenceBones[InfluenceIndex] = BoneIndexRemap[GlobalIndex];
+				SkinWeight.InfluenceWeights[InfluenceIndex] =
+					static_cast<uint16>(FMath::Clamp(VertBoneData.BoneWeights[InfluenceIndex] * 65535.f, 0.f, 65535.f));
+			}
+		}
+
+		// Create render section for this model
+		FSkelMeshRenderSection& Section = LODRenderData.RenderSections.AddDefaulted_GetRef();
+		Section.MaterialIndex = 0;
+		Section.BaseIndex = IndexOffset;
+		Section.NumTriangles = (uint32)Indices.Num() / 3;
+		Section.BaseVertexIndex = VertexOffset;
+		Section.NumVertices = Positions.Num();
+		Section.MaxBoneInfluences = MAX_TOTAL_INFLUENCES;
+		Section.BoneMap = MoveTemp(SectionBoneMap);
+		Section.ClothingData.AssetGuid = Asset.GetAssetGuid(ModelIndex);
+		Section.DuplicatedVerticesBuffer.Init(0, TMap<int32, TArray<int32>>());
+	}
+
+	const uint32 NumVertices = AllPositions.Num();
+	if (NumVertices)
+	{
+		// Position buffer
+		LODRenderData.StaticVertexBuffers.PositionVertexBuffer.Init(NumVertices);
+		for (uint32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+		{
+			LODRenderData.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(VertexIndex) = AllPositions[VertexIndex];
+		}
+
+		// Static mesh vertex buffer (tangents + UVs)
+		LODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer.Init(NumVertices, 1);
+		for (uint32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+		{
+			LODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer.SetVertexTangents(
+				VertexIndex, FVector3f::ZeroVector, FVector3f::ZeroVector, AllNormals[VertexIndex]);
+			LODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer.SetVertexUV(VertexIndex, 0, FVector2f::ZeroVector);
+		}
+
+		// Index buffer
+		const uint8 DataTypeSize = (NumVertices < static_cast<uint32>(TNumericLimits<uint16>::Max())) ? sizeof(uint16) : sizeof(uint32);
+		LODRenderData.MultiSizeIndexContainer.RebuildIndexBuffer(DataTypeSize, AllIndices);
+
+		// Skin weight buffer
+		LODRenderData.SkinWeightVertexBuffer.SetMaxBoneInfluences(MAX_TOTAL_INFLUENCES);
+		LODRenderData.SkinWeightVertexBuffer = AllSkinWeights;
+
+		// Skin weight profiles
+		LODRenderData.SkinWeightProfilesData.Init(&LODRenderData.SkinWeightVertexBuffer);
+
+		// Collect all referenced bone indices across all sections, including the full parent chain
+		const FReferenceSkeleton& RefSkeleton = Asset.GetRefSkeleton();
+		TSet<FBoneIndexType> AllBoneIndices;
+		AllBoneIndices.Add(0);
+		for (const FSkelMeshRenderSection& Section : LODRenderData.RenderSections)
+		{
+			for (const FBoneIndexType BoneIndex : Section.BoneMap)
+			{
+				int32 CurrentBone = BoneIndex;
+				while (CurrentBone != INDEX_NONE && !AllBoneIndices.Contains(static_cast<FBoneIndexType>(CurrentBone)))
+				{
+					AllBoneIndices.Add(static_cast<FBoneIndexType>(CurrentBone));
+					CurrentBone = RefSkeleton.GetParentIndex(CurrentBone);
+				}
+			}
+		}
+		LODRenderData.ActiveBoneIndices.Reset(AllBoneIndices.Num());
+		LODRenderData.RequiredBones.Reset(AllBoneIndices.Num());
+		for (const FBoneIndexType BoneIndex : AllBoneIndices)
+		{
+			LODRenderData.ActiveBoneIndices.Add(BoneIndex);
+			LODRenderData.RequiredBones.Add(BoneIndex);
+		}
+		LODRenderData.ActiveBoneIndices.Sort();
+		LODRenderData.RequiredBones.Sort();
+
+		return RenderData;
+	}
+
+	return nullptr;
+}
+
+UMaterialInterface* FClothEngineTools::GetSimPreviewMaterial()
+{
+	static const FSoftObjectPath MaterialPath(
+		TEXT("/Engine/EditorMaterials/Cloth/CameraLitDoubleSided.CameraLitDoubleSided"));
+	return Cast<UMaterialInterface>(MaterialPath.TryLoad());
+}
+#endif  // #if WITH_EDITOR
+
 }  // End namespace UE::Chaos::ClothAsset
 
 #undef LOCTEXT_NAMESPACE

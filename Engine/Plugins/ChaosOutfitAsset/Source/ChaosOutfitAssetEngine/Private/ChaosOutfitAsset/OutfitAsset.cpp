@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosOutfitAsset/OutfitAsset.h"
+#if WITH_EDITOR
+#include "ChaosClothAsset/ClothEngineTools.h"
+#endif
 #include "ChaosClothAsset/ClothSimulationModel.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosOutfitAsset/CollectionOutfitFacade.h"
@@ -347,18 +350,57 @@ FString UChaosOutfitAsset::BuildDerivedDataKey(const ITargetPlatform* TargetPlat
 }
 #endif // #if WITH_EDITOR
 
-void UChaosOutfitAsset::CalculateBounds()
+#if WITH_EDITOR
+UChaosClothAssetBase* UChaosOutfitAsset::CreatePreviewAssetCopy(
+	UObject* Outer,
+	EObjectFlags Flags,
+	bool bFilterToSingleSize,
+	bool bBuildSimModelRenderData) const
 {
-	FBox BoundingBox(ForceInit);
-	for (const FSkeletalMeshLODRenderData& LODRenderDatum : GetResourceForRendering()->LODRenderData)
-	{
-		const FPositionVertexBuffer& PositionVertexBuffer = LODRenderDatum.StaticVertexBuffers.PositionVertexBuffer;
+	using namespace UE::Chaos::ClothAsset;
+	using namespace UE::Chaos::OutfitAsset;
 
-		for (uint32 VertexIndex = 0; VertexIndex < PositionVertexBuffer.GetNumVertices(); ++VertexIndex)
+	UChaosOutfitAsset* PreviewAsset = nullptr;
+
+	// Filter to a single body size for multi-size outfits
+	const FCollectionOutfitConstFacade OutfitFacade(GetOutfitCollection());
+	if (bFilterToSingleSize && OutfitFacade.IsValid() && OutfitFacade.GetNumBodySizes() >= 2)
+	{
+		const FString& SizeName = OutfitFacade.GetBodySizeName(0);
+		if (!SizeName.IsEmpty())
 		{
-			const FVector3f& VertexPosition = PositionVertexBuffer.VertexPosition(VertexIndex);
-			BoundingBox += (FVector)VertexPosition;
+			UChaosOutfit* const FullOutfit = NewObject<UChaosOutfit>();
+			FullOutfit->Add(*this);
+
+			UChaosOutfit* const FilteredOutfit = NewObject<UChaosOutfit>();
+			FilteredOutfit->Append(*FullOutfit, SizeName);
+
+			PreviewAsset = NewObject<UChaosOutfitAsset>(Outer, StaticClass(), NAME_None, Flags);
+			PreviewAsset->Build(FilteredOutfit);
 		}
 	}
-	Bounds = FBoxSphereBounds(BoundingBox);
+
+	if (!bBuildSimModelRenderData)
+	{
+		return PreviewAsset;
+	}
+
+	// Build a fresh sim-model preview when the asset to preview has no render data
+	const UChaosClothAssetBase* const AssetToPreview = PreviewAsset ? PreviewAsset : this;
+	FSkeletalMeshRenderData* const RenderData = AssetToPreview->GetResourceForRendering();
+	const bool bHasRenderData = RenderData &&
+		RenderData->LODRenderData.Num() &&
+		RenderData->LODRenderData[0].GetTotalFaces();
+
+	if (!bHasRenderData && AssetToPreview->HasValidClothSimulationModels())
+	{
+		if (UChaosClothAssetBase* const SimPreview = CreateSimModelPreviewAsset(
+			*AssetToPreview, Outer, Flags, FClothEngineTools::GetSimPreviewMaterial()))
+		{
+			PreviewAsset = CastChecked<UChaosOutfitAsset>(SimPreview);
+		}
+	}
+
+	return PreviewAsset;
 }
+#endif
