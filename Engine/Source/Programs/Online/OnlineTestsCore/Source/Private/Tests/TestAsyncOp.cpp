@@ -530,3 +530,80 @@ ASYNCOP_TEST_CASE("Verify that wrapped handle completion delegate is called with
 	RunToCompletion();
 }
 
+ASYNCOP_TEST_CASE("Verify that Then called from inside a running step appends and runs the new step")
+{
+	FTestPipeline& TestPipeline = GetPipeline();
+	TSharedPtr<TArray<int32>> ExecutionOrder = MakeShared<TArray<int32>>();
+	TestPipeline.EmplaceAsyncLambda([ExecutionOrder](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+	{
+		FOnlineServicesCommon& ServicesCommon = static_cast<FOnlineServicesCommon&>(*Services);
+		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetOp<FTestOp>(FTestOp::Params());
+
+		// Only one step is chained before Enqueue. It appends two more steps to the op while running.
+		Op->Then([ExecutionOrder, Promise](TOnlineAsyncOp<FTestOp>& InAsyncOp)
+		{
+			ExecutionOrder->Add(1);
+
+			InAsyncOp.Then([ExecutionOrder](TOnlineAsyncOp<FTestOp>& InAsyncOp)
+			{
+				ExecutionOrder->Add(2);
+			})
+			.Then([ExecutionOrder](TOnlineAsyncOp<FTestOp>& InAsyncOp)
+			{
+				ExecutionOrder->Add(3);
+				InAsyncOp.SetResult(FTestOp::Result());
+			});
+		})
+		.Enqueue(ServicesCommon.GetParallelQueue());
+		Op->GetHandle().OnComplete([ExecutionOrder, Promise](const TOnlineResult<FTestOp>& Result)
+			{
+				CHECK(*ExecutionOrder == TArray<int32>({ 1, 2, 3 }));
+				Promise->SetValue(true);
+			});
+	});
+
+	RunToCompletion();
+}
+
+ASYNCOP_TEST_CASE("Verify that Then appended from inside a running step is enqueued at the tail (FIFO order)")
+{
+	FTestPipeline& TestPipeline = GetPipeline();
+	TSharedPtr<TArray<int32>> ExecutionOrder = MakeShared<TArray<int32>>();
+	TestPipeline.EmplaceAsyncLambda([ExecutionOrder](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
+	{
+		FOnlineServicesCommon& ServicesCommon = static_cast<FOnlineServicesCommon&>(*Services);
+		TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetOp<FTestOp>(FTestOp::Params());
+
+		// Pre-built chain: A -> B. A appends C -> D while it runs.
+		// AddStep appends to the tail of the Steps array, so the expected order is A, B, C, D
+		// (not A, C, D, B). The appended steps run after any step already queued past A.
+		Op->Then([ExecutionOrder, Promise](TOnlineAsyncOp<FTestOp>& InAsyncOp)
+		{
+			ExecutionOrder->Add(1); // A
+
+			InAsyncOp.Then([ExecutionOrder](TOnlineAsyncOp<FTestOp>& InAsyncOp)
+			{
+				ExecutionOrder->Add(3); // C
+			})
+			.Then([ExecutionOrder](TOnlineAsyncOp<FTestOp>& InAsyncOp)
+			{
+				ExecutionOrder->Add(4); // D
+				InAsyncOp.SetResult(FTestOp::Result());
+			});
+		})
+		.Then([ExecutionOrder](TOnlineAsyncOp<FTestOp>& InAsyncOp)
+		{
+			ExecutionOrder->Add(2); // B - runs before the dynamically appended C and D
+		})
+		.Enqueue(ServicesCommon.GetParallelQueue());
+
+		Op->GetHandle().OnComplete([ExecutionOrder, Promise](const TOnlineResult<FTestOp>& Result)
+			{
+				CHECK(*ExecutionOrder == TArray<int32>({ 1, 2, 3, 4 }));
+				Promise->SetValue(true);
+			});
+	});
+
+	RunToCompletion();
+}
+
