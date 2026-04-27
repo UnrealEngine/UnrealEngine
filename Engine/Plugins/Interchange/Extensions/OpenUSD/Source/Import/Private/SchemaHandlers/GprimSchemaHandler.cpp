@@ -175,8 +175,6 @@ namespace UE::GeomGprimSchemaHandler::Private
 		const FString PrimPath = MeshPrim.GetPrimPath().GetString();
 		const FString NodeName{MeshPrim.GetName().ToString()};
 
-		UE::Interchange::USD::SetPrimPath(*MeshNode, PrimPath);
-
 		FString PayloadKey = PrimPath;
 		if (Info.bInsideLODVariant)
 		{
@@ -364,7 +362,7 @@ namespace UE::GeomGprimSchemaHandler::Private
 		// Interchange can instance skeletal meshes we should use the line below to obtain the node uid
 		//  (in the same way static mesh does already).
 		// const FString& MeshNodeUid = MeshPrefix + UsdUtils::GetPrototypePrimPath(Prim).GetString();
-		const FString& MeshNodeUid = MakeNodeUid(MeshPrefix + Prim.GetPrimPath().GetString());
+		const FString MeshNodeUid = UsdContext.MakeAssetNodeUid(Prim, MeshPrefix);
 
 		UsdToUnreal::FUsdMeshConversionOptions OptionsCopy = Options;
 
@@ -388,7 +386,12 @@ namespace UE::GeomGprimSchemaHandler::Private
 
 			// The above fields are associated to the mesh *asset* node Uid (hence the prefix),
 			// while the joint names are associated to the skeleton *scene* node Uid, so no prefix
-			const FString& SkeletonNodeUid = MakeNodeUid(*MeshInfo->BoundSkeletonPrimPath);
+			UE::FUsdPrim SkeletonPrim = UsdContext.GetUsdStage().GetPrimAtPath(UE::FSdfPath(**MeshInfo->BoundSkeletonPrimPath));
+			if (!SkeletonPrim)
+			{
+				return false;
+			}
+			const FString SkeletonNodeUid = UsdContext.MakeSceneNodeUid(SkeletonPrim);
 			const FTraversalInfo* SkeletonInfo = UsdContext.NodeUidToCachedTraversalInfo.Find(SkeletonNodeUid);
 			if (!SkeletonInfo)
 			{
@@ -585,7 +588,7 @@ namespace UE::GeomGprimSchemaHandler::Private
 			{
 				FReadScopeLock ReadLock{UsdContext.NodeUidToCachedTraversalInfoLock};
 
-				const FString& MeshNodeUid = MakeNodeUid(MeshPrefix + UsdUtils::GetPrototypePrimPath(MeshPrim).GetString());
+				const FString MeshNodeUid = UsdContext.MakeAssetNodeUid(MeshPrim, MeshPrefix);
 				const FTraversalInfo* MeshInfo = UsdContext.NodeUidToCachedTraversalInfo.Find(MeshNodeUid);
 				if (MeshInfo)
 				{
@@ -714,8 +717,7 @@ namespace UE::Interchange::USD
 			));
 		}
 
-		const FString PrototypePrimPath = PrototypePrim.GetPrimPath().GetString();
-		const FString NewNodeUid = MakeNodeUid(MeshPrefix + PrototypePrimPath);
+		const FString NewNodeUid = UsdContext.MakeAssetNodeUid(Prim, MeshPrefix);
 		const FString NewNodeName{PrototypePrim.GetName().ToString()};
 		UInterchangeMeshNode* AssetNode = AccumulatedInfo.GetOrCreateAssetNode<UInterchangeMeshNode>(
 			*UsdContext.GetNodeContainer(),
@@ -726,6 +728,7 @@ namespace UE::Interchange::USD
 		{
 			return false;
 		}
+		UE::Interchange::USD::SetPrimPath(*AssetNode, Prim.GetPrimPath().GetString());
 
 		ConvertMeshNode(PrototypePrim, bIsSkinned, bIsPrimitiveShape, bIsAnimated, AssetNode, TraversalInfo, AccumulatedInfo, UsdContext);
 

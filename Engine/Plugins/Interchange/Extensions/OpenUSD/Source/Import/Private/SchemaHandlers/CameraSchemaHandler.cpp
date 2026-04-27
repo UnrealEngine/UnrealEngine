@@ -213,7 +213,7 @@ namespace UE::Interchange::USD
 
 		using namespace UE::GeomCameraSchemaHandler::Private;
 
-		const FString NewNodeUid = MakeNodeUid(CameraPrefix + Prim.GetPrimPath().GetString());
+		const FString NewNodeUid = UsdContext.MakeAssetNodeUid(Prim, CameraPrefix);
 		const FString NewNodeName{Prim.GetName().ToString()};
 
 		// Let's try reusing whatever camera node was provided
