@@ -117,7 +117,8 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"LevelSequenceEditor",
 			"StructUtilsEditor",
 			"MetaHumanImageViewerEditor",
-			"MetaHumanImageViewer"
+			"MetaHumanImageViewer",
+			"SourceControl"
 		});
 	}
 }
