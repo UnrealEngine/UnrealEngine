@@ -4,13 +4,13 @@
 
 #include "DeltaViewportExtensions/PCGPointTransformViewportExtensionBase.h"
 
-/** Viewport extension for FPCGPointEditDelta: overrides point transforms via gizmo manipulation. */
-class FPCGPointEditViewportExtension : public FPCGPointTransformViewportExtensionBase
+/** Viewport extension for FPCGPointTransformDelta: overrides point transforms via gizmo manipulation. */
+class FPCGPointTransformViewportExtension : public FPCGPointTransformViewportExtensionBase
 {
 public:
 	// ~Begin IPCGDeltaViewportExtension interface
-	virtual FText GetDisplayName() const override { return NSLOCTEXT("PCGPointEditViewportExtension", "PointEditDisplayName", "Point Edit"); }
-	virtual FName GetDeltaName() const override { return FPCGPointEditDelta::GetDeltaNameStatic(); }
+	virtual FText GetDisplayName() const override { return NSLOCTEXT("PCGPointTransformViewportExtension", "PointTransformDisplayName", "Point Transform"); }
+	virtual FName GetDeltaName() const override { return FPCGPointTransformDelta::GetDeltaNameStatic(); }
 	virtual int32 GetSortPriority() const override { return 0; }
 	virtual FLinearColor GetDisplayColor(bool bIsSelected) const override;
 	virtual FTransform GetDisplayTransform(const FTransform& SourceElementTransform, FConstStructView DeltaStruct) const override;
