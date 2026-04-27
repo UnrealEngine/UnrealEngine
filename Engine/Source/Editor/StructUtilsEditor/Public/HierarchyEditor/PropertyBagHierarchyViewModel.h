@@ -18,13 +18,15 @@ class UPropertyBagSchema;
  *  If you wish to add properties to your usecase for editor purposes, consider subclassing either property, section or category.
  *  If your property is generic and should be functioning for every property bag, consider adding them in the base classes here.
  */
+DECLARE_MULTICAST_DELEGATE(FOnPropertyBagHierarchyModified);
+
 UCLASS(MinimalAPI)
 class UPropertyBagHierarchyRoot : public UHierarchyRoot
 {
 	GENERATED_BODY()
 	
 public:
-	// Add generic future properties for the root here
+	FOnPropertyBagHierarchyModified OnHierarchyModified;
 };
 
 UCLASS(MinimalAPI)
@@ -270,6 +272,15 @@ private:
 	uint64 LastHash = 0;
 	
 	TSharedPtr<IPropertyHandle> GeneratedPropertyBagHandle;
+};
+
+struct FPropertyBagHierarchyScriptRootViewModel : public FHierarchyRootViewModel
+{
+	FPropertyBagHierarchyScriptRootViewModel(UHierarchyRoot* Root, TWeakObjectPtr<UPropertyBagHierarchyViewModel> ViewModel, bool bInIsForHierarchy)
+		: FHierarchyRootViewModel(Root, ViewModel, bInIsForHierarchy)
+	{}
+
+	STRUCTUTILSEDITOR_API virtual void PostEditHierarchyStructure() override;
 };
 
 class FPropertyBagHierarchyViewModelPropertyEditorPolicy : public PropertyEditorPolicy::IArchetypePolicy
