@@ -24,6 +24,7 @@ public class VEUVEditor : ModuleRules
 			"WorkspaceMenuStructure",
 			"ToolMenus",
 			"InputCore",
+			"PropertyEditor",
 		});
 	}
 }

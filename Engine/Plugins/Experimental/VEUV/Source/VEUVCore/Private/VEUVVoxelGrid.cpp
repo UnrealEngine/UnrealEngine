@@ -49,7 +49,7 @@ void VEUV::FNormalization::Denormalize(TArray<Eigen::Vector3f>& Vertices) const
 	}
 }
 
-void VEUV::FVoxelGrid::Distribute(const TArray<Eigen::Vector3f>& Vertices, const FConfig& InConfig)
+void VEUV::FVoxelGrid::Distribute(const TArray<Eigen::Vector3f>& Vertices, const FVEUVConfig& InConfig)
 {
 	Config = InConfig;
 	

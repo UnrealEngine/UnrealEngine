@@ -13,7 +13,11 @@ namespace VEUV
 	{
 		FString SectionName;
 		FDateTime Timestamp;
-		FConfig Config;
+		FVEUVConfig Config;
+		
+		TArray<float> R78ErrorHistory;
+		TArray<float> R9ErrorHistory;
+		TArray<float> R9GradNormHistory;
 
 		/** The full VEUV result */
 		FResult Result;
@@ -76,7 +80,7 @@ namespace VEUV
 			Captures.Reset();
 		}
 
-		int32 MaxHistory = 10;
+		int32 MaxHistory = 32;
 
 		DECLARE_MULTICAST_DELEGATE(FOnCaptureAdded);
 		FOnCaptureAdded OnCaptureAdded;

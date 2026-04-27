@@ -24,7 +24,7 @@ namespace VEUV
 		 */
 		static void SampleVoxels(
 			FVoxelGrid& Grid,
-			const FConfig& Config,
+			const FVEUVConfig& Config,
 			const FNormalization& Norm,
 			const TArray<Eigen::Vector3f>& Vertices,
 			const TArray<Eigen::Vector3i>& Faces
@@ -41,11 +41,26 @@ namespace VEUV
 		 */
 		static int32 AdaptiveResample(
 			FVoxelGrid& Grid,
-			const FConfig& Config,
+			const FVEUVConfig& Config,
 			const FNormalization& Norm,
 			const FSolveRegion& Region,
 			const TArray<Eigen::Vector3f>& Vertices,
 			const TArray<Eigen::Vector3i>& Faces
+		);
+
+		/**
+		 * Evaluate a sample error
+    	 * @param Grid Parent grid
+		 * @param Region The solve region to evaluate error against
+		 * @param Voxel Voxel of the sample
+		 * @param Sample Sample to evaluate
+		 * @return 
+		 */
+		static float EvaluateSampleErrorR78(
+			const FVoxelGrid& Grid,
+			const FSolveRegion& Region,
+			const FVoxelData& Voxel,
+			const FSampleData& Sample 
 		);
 	};
 }
