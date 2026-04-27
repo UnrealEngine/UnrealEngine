@@ -5,8 +5,9 @@
 #include "Editor.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
-#include "Framework/Commands/GenericCommands.h"
+#include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "FolderTreeItem.h"
+#include "Framework/Commands/GenericCommands.h"
 #include "DragAndDrop/TedsDragDropOp.h"
 #include "DragAndDrop/TedsDragDropOpUtility.h"
 #include "DragAndDrop/DropOperationInput.h"
@@ -503,6 +504,95 @@ bool FTedsOutlinerMode::CanRenameItem(const ISceneOutlinerTreeItem& Item) const
 	//  label widget's TEDS row for this item has a FWidgetEnterEditModeColumn. However we currently
 	//  add the column right before binding to this event, so this check should be sufficient.
 	return Item.RenameRequestEvent.IsBound();
+}
+
+bool FTedsOutlinerMode::CanDelete() const
+{
+	if (UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance())
+	{
+		if (UTypedElementSelectionSet* SelectionSet = TedsOutlinerImpl->GetSelectionSet())
+		{
+			bool bCanDelete = true;
+			SelectionSet->ForEachSelectedElementHandle([&Registry, &bCanDelete](const FTypedElementHandle& Handle)
+			{
+				if (TTypedElement<ITypedElementWorldInterface> WorldElement = Registry->GetElement<ITypedElementWorldInterface>(Handle))
+				{
+					bCanDelete &= WorldElement.CanDeleteElement();
+				}
+				return true;
+			});
+	
+			return bCanDelete;
+		}
+	}
+	return false;
+}
+
+bool FTedsOutlinerMode::CanCut() const
+{
+	if (UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance())
+	{
+		if (UTypedElementSelectionSet* SelectionSet = TedsOutlinerImpl->GetSelectionSet())
+		{
+			bool bCanCut = true;
+			SelectionSet->ForEachSelectedElementHandle([&Registry, &bCanCut](const FTypedElementHandle& Handle)
+			{
+				if (TTypedElement<ITypedElementWorldInterface> WorldElement = Registry->GetElement<ITypedElementWorldInterface>(Handle))
+				{
+					bCanCut &= WorldElement.CanCopyElement();
+				}
+				return true;
+			});
+		
+			return bCanCut;
+		}
+	}
+	return false;
+}
+
+bool FTedsOutlinerMode::CanCopy() const
+{
+	if (UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance())
+	{
+		if (UTypedElementSelectionSet* SelectionSet = TedsOutlinerImpl->GetSelectionSet())
+		{
+			bool bCanCopy = true;
+			SelectionSet->ForEachSelectedElementHandle([&Registry, &bCanCopy](const FTypedElementHandle& Handle)
+			{
+				if (TTypedElement<ITypedElementWorldInterface> WorldElement = Registry->GetElement<ITypedElementWorldInterface>(Handle))
+				{
+					bCanCopy &= WorldElement.CanCopyElement();
+				}
+				return true;
+			});
+			
+			return bCanCopy;
+		}
+	}
+	return false;
+}
+
+bool FTedsOutlinerMode::CanPaste() const
+{
+	if (UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance())
+	{
+		if (UTypedElementSelectionSet* SelectionSet = TedsOutlinerImpl->GetSelectionSet())
+		{
+			bool bCanPaste = true;
+			SelectionSet->ForEachSelectedElementHandle([&Registry, &bCanPaste](const FTypedElementHandle& Handle)
+			{
+				if (TTypedElement<ITypedElementWorldInterface> WorldElement = Registry->GetElement<ITypedElementWorldInterface>(Handle))
+				{
+					// TODO: There isn't a CanPasteElement and we can't get the paste importer from here, so just assuming CanCopy implies CanPaste for now
+					bCanPaste &= WorldElement.CanCopyElement();
+				}
+				return true;
+			});
+	
+			return bCanPaste;
+		}
+	}
+	return false;
 }
 
 int32 FTedsOutlinerMode::GetFilteredRowCount() const

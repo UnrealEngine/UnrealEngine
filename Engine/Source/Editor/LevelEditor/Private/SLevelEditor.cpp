@@ -92,10 +92,13 @@
 #include "ViewportInteractions/LevelViewportClickSelection.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "ViewportInteractions/ViewportInteractionsUtilities.h"
+#include "ActorFolders/TypedElements/ActorFolderTypedElementSupport.h"
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "DataStorage/Scope/EditorDataScopeColumns.h"
 #include "DataStorage/Features.h"
+#include "Elements/ActorFolder/ActorFolderElementLevelEditorCommonActionsCustomization.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
+#include "Elements/CommonActions/LevelEditorCommonActions.h"
 
 #define LOCTEXT_NAMESPACE "SLevelEditor"
 
@@ -354,7 +357,7 @@ void SLevelEditor::Initialize( const TSharedRef<SDockTab>& OwnerTab, const TShar
 	// Setup a callback to deselect instances of Instanced Static Meshes so there are no lingering references.
 	FSMInstanceElementIdMap::Get().OnInstancePreRemoval().AddSP(this, &SLevelEditor::OnIsmInstanceRemoving);
 
-	CommonActions = NewObject<UTypedElementCommonActions>();
+	CommonActions = NewObject<ULevelEditorCommonActions>();
 	CommonActions->AddToRoot();
 
 	// Register the level editor specific selection behavior
@@ -367,6 +370,11 @@ void SLevelEditor::Initialize( const TSharedRef<SDockTab>& OwnerTab, const TShar
 		TUniquePtr<FComponentElementLevelEditorCommonActionsCustomization> ComponentCustomization = MakeUnique<FComponentElementLevelEditorCommonActionsCustomization>();
 		ComponentCustomization->SetToolkitHost(this);
 		CommonActions->RegisterInterfaceCustomizationByTypeName(NAME_Components, MoveTemp(ComponentCustomization));
+	}
+	{
+		TUniquePtr<FActorFolderElementLevelEditorCommonActionsCustomization> FolderCustomization = MakeUnique<FActorFolderElementLevelEditorCommonActionsCustomization>();
+		FolderCustomization->SetToolkitHost(this);
+		CommonActions->RegisterInterfaceCustomizationByTypeName(UE::Editor::ActorFolders::NAME_ActorFolder, MoveTemp(FolderCustomization));
 	}
 
 	// Bind the level editor tab's label to the currently loaded level name string in the main frame
