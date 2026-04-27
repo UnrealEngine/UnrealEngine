@@ -12,9 +12,8 @@
 #include "Utils/TakeDiscoveryExpressionParser.h"
 #include "Utils/VideoDeviceThumbnailExtractor.h"
 
-#include "VideoLiveLinkDeviceLog.h"
+DEFINE_LOG_CATEGORY_STATIC(LogStereoVideoIngestDevice, Log, All);
 
-DEFINE_LOG_CATEGORY(LogVideoLiveLinkDevice);
 #define LOCTEXT_NAMESPACE "StereoVideoLLDevice"
 
 namespace UE::StereoVideoLiveLinkDevice::Private
@@ -116,7 +115,7 @@ void UStereoVideoIngestDevice::RunConvertAndUploadTake(const UIngestCapability_P
 
 			if (!This.IsValid())
 			{
-				UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to ingest take, the device has been destroyed");
+				UE_LOGF(LogStereoVideoIngestDevice, Warning, "Failed to ingest take, the device has been destroyed");
 				return;
 			}
 
@@ -183,7 +182,7 @@ void UStereoVideoIngestDevice::RunUpdateTakeList(UIngestCapability_UpdateTakeLis
 
 		if (!TakeAsExpected)
 		{
-			UE_LOGF(LogVideoLiveLinkDevice, Warning, "Invalid take at '%ls'. Take should have exactly two video files or two image sequences. Optionally, one audio file.", *TakeWithComponents.TakePath);
+			UE_LOGF(LogStereoVideoIngestDevice, Warning, "Invalid take at '%ls'. Take should have exactly two video files or two image sequences. Optionally, one audio file.", *TakeWithComponents.TakePath);
 			continue;
 		}
 
@@ -556,7 +555,7 @@ TOptional<FTakeMetadata> UStereoVideoIngestDevice::CreateTakeMetadata(const FTak
 
 	if (Result.HasError())
 	{
-		UE_LOGF(LogVideoLiveLinkDevice, Error, "Failed to extract stereo metadata for take at '%ls'", *InTakeWithComponents.TakePath);
+		UE_LOGF(LogStereoVideoIngestDevice, Error, "Failed to extract stereo metadata for take at '%ls'", *InTakeWithComponents.TakePath);
 		return {};
 	}
 
@@ -578,12 +577,12 @@ TOptional<FTakeMetadata> UStereoVideoIngestDevice::CreateTakeMetadata(const FTak
 		{
 			if (!TakeMetadata.Video[VideoIndex].TimecodeStart.IsSet())
 			{
-				UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to determine the timecode for the video file %ls.", *VideoComponents[VideoIndex].Path);
+				UE_LOGF(LogStereoVideoIngestDevice, Warning, "Failed to determine the timecode for the video file %ls.", *VideoComponents[VideoIndex].Path);
 			}
 
 			if (FMath::IsNearlyZero(TakeMetadata.Video[VideoIndex].FrameRate))
 			{
-				UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to determine frame rate for video file: %ls", *VideoComponents[VideoIndex].Path);
+				UE_LOGF(LogStereoVideoIngestDevice, Warning, "Failed to determine frame rate for video file: %ls", *VideoComponents[VideoIndex].Path);
 			}
 		}
 	}
