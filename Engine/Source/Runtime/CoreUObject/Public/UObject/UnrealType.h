@@ -81,6 +81,7 @@ namespace UE::GC
 	class FPropertyStack;
 	class FSchemaBuilder;
 }
+enum class ECookLoadType : uint8;
 enum class EPropertyVisitorControlFlow : uint8;
 struct FPropertyVisitorPath;
 
@@ -165,6 +166,10 @@ namespace UE::CoreUObject::Private
 	const TCHAR* ImportEnumFromBuffer(UEnum* Enum, const FProperty* PropertyToSet, const FNumericProperty* UnderlyingProp, const TCHAR* PropertyClassName, const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, FOutputDevice* ErrorText);
 
 	void ExportEnumToBuffer(const UEnum* Enum, const FProperty* Prop, const FNumericProperty* NumericProp, FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope);
+
+	// Can be used to load a softptr during serialization for converting from soft to hard ptrs.
+	// Not guaranteed to return a usable object since this may need to invoke async loading and therefor resolve it later
+	UE_INTERNAL UE_API UObject* LoadObjectFromSoftObjectPtr(FSoftObjectPtr SoftObjectPtr, ECookLoadType CookLoadType, const TCHAR* Context, bool* bLazyResolve = nullptr);
 }
 
 //

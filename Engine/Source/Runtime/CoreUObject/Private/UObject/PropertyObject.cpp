@@ -15,6 +15,70 @@
 #include "UObject/ObjectPathId.h"
 #include "UObject/PackedObjectRef.h"
 
+namespace UE::CoreUObject::Private
+{
+
+	UObject* LoadObjectFromSoftObjectPtr(FSoftObjectPtr SoftObjectPtr, ECookLoadType CookLoadType, const TCHAR* Context, bool* bLazyResolve)
+	{
+		using namespace UE::CoreUObject::Private;
+		UObject* Object = nullptr;
+
+		// If we're async loading, only zenloader supports synchronous loads from the async loading thread.
+		// Other loaders are not safe to do a sync load because they may crash or fail to set the variable, so throw an error if it's not already in memory
+		if (!IsInGameThread())
+		{
+			Object = SoftObjectPtr.Get();
+
+			if (!Object && !SoftObjectPtr.IsNull())
+			{
+				const ELoaderType LoaderType = GetLoaderType();
+				if (LoaderType != ELoaderType::ZenLoader)
+				{
+					UE_LOGF(LogClass, Error, "Failed to convert soft path %ls to unloaded object as this is not supported during async loading with the currently active loader '%ls'. Load and resave %ls in the editor to fix!", *SoftObjectPtr.ToString(), LexToString(LoaderType), Context);
+				}
+#if WITH_EDITOR && UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
+				// Only for the parallel loading path first so that we can do some opt-in testing
+				else if (IsInParallelLoadingThread())
+				{
+					const FSoftObjectPath SoftObjectPath = SoftObjectPtr.ToSoftObjectPath();
+
+					const FObjectRef ImportRef(SoftObjectPath.GetLongPackageFName(), NAME_None, NAME_None, FObjectPathId(SoftObjectPtr.GetAssetName()));
+					const FPackedObjectRef PackedObjectRef = MakePackedObjectRef(ImportRef);
+					Object = (UObject*)PackedObjectRef.EncodedRef;
+
+					UE_LOGF(LogProperty, Log, "ConvertFromType is replacing softobjectpath %ls with lazyref %p", *SoftObjectPath.GetLongPackageFName().ToString(), Object);
+
+					SoftObjectPath.LoadAsync(
+						FLoadSoftObjectPathAsyncDelegate(),
+						FLoadAssetAsyncOptionalParams
+						{
+							.PackagePriority = MAX_int32
+						}
+					);
+
+					if (bLazyResolve)
+					{
+						*bLazyResolve = true;
+					}
+				}
+#endif
+				else
+				{
+					FCookLoadScope CookLoadScope(CookLoadType);
+					Object = SoftObjectPtr.LoadSynchronous();
+				}
+			}
+		}
+		else
+		{
+			FCookLoadScope CookLoadScope(CookLoadType);
+			Object = SoftObjectPtr.LoadSynchronous();
+		}
+
+		return Object;
+	}
+}
+
 /*-----------------------------------------------------------------------------
 	FObjectProperty.
 -----------------------------------------------------------------------------*/
@@ -68,58 +132,11 @@ EConvertFromTypeResult FObjectProperty::ConvertFromType(const FPropertyTag& Tag,
 		// This property used to be a TSoftObjectPtr<Foo> but is now a raw FObjectProperty Foo*, we can convert without loss of data
 		FSoftObjectPtr PreviousValue;
 		Slot << PreviousValue;
-		ECookLoadType CookLoadType = this->IsEditorOnlyProperty() ? ECookLoadType::EditorOnly : ECookLoadType::UsedInGame;
 
-		UObject* PreviousValueObj = nullptr;
+		const ECookLoadType CookLoadType = this->IsEditorOnlyProperty() ? ECookLoadType::EditorOnly : ECookLoadType::UsedInGame;
 
 		bool bLazyResolve = false;
-		// If we're async loading, only zenloader supports synchronous loads from the async loading thread.
-		// Other loaders are not safe to do a sync load because they may crash or fail to set the variable, so throw an error if it's not already in memory
-		ELoaderType LoaderType = GetLoaderType();
-		if (!IsInGameThread())
-		{
-			PreviousValueObj = PreviousValue.Get();
-
-			if (!PreviousValueObj && !PreviousValue.IsNull())
-			{
-				if (LoaderType != ELoaderType::ZenLoader)
-				{
-					UE_LOGF(LogClass, Error, "Failed to convert soft path %ls to unloaded object as this is not supported during async loading with the currently active loader '%ls'. Load and resave %ls in the editor to fix!", *PreviousValue.ToString(), LexToString(LoaderType), *Slot.GetUnderlyingArchive().GetArchiveName());
-				}
-#if WITH_EDITOR && UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
-				// Only for the parallel loading path first so that we can do some opt-in testing
-				else if (IsInParallelLoadingThread())
-				{
-					const FSoftObjectPath SoftObjectPath = PreviousValue.ToSoftObjectPath();
-
-					const FObjectRef ImportRef(SoftObjectPath.GetLongPackageFName(), NAME_None, NAME_None, FObjectPathId(PreviousValue.GetAssetName()));
-					const FPackedObjectRef PackedObjectRef = MakePackedObjectRef(ImportRef);
-					PreviousValueObj = (UObject*)PackedObjectRef.EncodedRef;
-
-					UE_LOGF(LogProperty, Log, "ConvertFromType is replacing softobjectpath %ls with lazyref %p", *SoftObjectPath.GetLongPackageFName().ToString(), PreviousValueObj);
-
-					SoftObjectPath.LoadAsync(
-						FLoadSoftObjectPathAsyncDelegate(),
-						FLoadAssetAsyncOptionalParams
-						{
-							.PackagePriority = MAX_int32
-						}
-					);
-					bLazyResolve = true;
-				}
-#endif
-				else
-				{
-					FCookLoadScope CookLoadScope(CookLoadType);
-					PreviousValueObj = PreviousValue.LoadSynchronous();
-				}
-			}
-		}
-		else
-		{
-			FCookLoadScope CookLoadScope(CookLoadType);
-			PreviousValueObj = PreviousValue.LoadSynchronous();
-		}
+		UObject* PreviousValueObj = LoadObjectFromSoftObjectPtr(PreviousValue, CookLoadType, *Slot.GetUnderlyingArchive().GetArchiveName(), &bLazyResolve);
 
 		// Now copy the value into the object's address space
 		SetPropertyValue_InContainer(Data, PreviousValueObj, Tag.ArrayIndex);
@@ -150,6 +167,7 @@ EConvertFromTypeResult FObjectProperty::ConvertFromType(const FPropertyTag& Tag,
 
 	return EConvertFromTypeResult::UseSerializeItem;
 }
+
 bool FObjectProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
 	// We never return Identical when duplicating for PIE because we want to be sure to serialize everything. An example is the LevelScriptActor being serialized against its CDO,
