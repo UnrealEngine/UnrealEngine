@@ -61,7 +61,6 @@ void FDisplaceDataflowMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context
 					{
 						if (const FDataflowFloatSampler* FloatSampler = GetValue(Context, &Sampler).TryGet <FDataflowFloatSampler>())
 						{
-
 							TArray<float> Values;
 							Values.SetNumUninitialized(NumVertices);
 
@@ -133,7 +132,7 @@ void FDisplaceDataflowMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context
 				}
 			}
 
-			SafeForwardInput(Context, &InDataflowMesh, &Mesh);
+			SafeForwardInput(Context, &Mesh, &Mesh);
 		}
 	}
 }
