@@ -369,8 +369,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 	async processQueuedChange(fromQueue: QueuedChange) {
 		if (this.previewMode) {
-			//this._log_action(`(PREVIEW MODE) - Skipping manually queued change ${fromQueue.cl} on ${this.fullName}, requested by ${fromQueue.who}`)
-			//return
+			this._log_action(`(PREVIEW MODE) - Skipping manually queued change ${fromQueue.cl} on ${this.fullName}, requested by ${fromQueue.who}`)
+			return
 		}
 		let logMessage = `Processing manually queued change ${fromQueue.cl} on ${this.fullName}, requested by ${fromQueue.who}`
 		if (fromQueue.workspace) {
