@@ -416,6 +416,8 @@ namespace UE::Mutable::Private
 
     	/** User parameter */
 		SK_PARAMETER,
+
+		SK_MERGE,
     
 		/** Apply a morph to a Skeletal Mesh */
 		SK_MORPH,
@@ -1436,6 +1438,12 @@ namespace UE::Mutable::Private
     		CONSTANT_LIST_UINT32 MaterialSlotExternalIds;
     		CONSTANT_LIST_ADDRESS LODs;
     	};
+
+		struct FSkeletalMeshMergeArgs
+		{
+			ADDRESS BaseMesh;
+			ADDRESS AddedMesh;
+		};
     
     	struct FSkeletalMeshMorphArgs
     	{

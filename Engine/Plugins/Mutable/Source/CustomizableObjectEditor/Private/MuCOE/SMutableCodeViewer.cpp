@@ -1800,6 +1800,17 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 				break;
 			}
 
+		case UE::Mutable::Private::EOpType::SK_MERGE:
+		{
+			uint32 ChildIndex = 0;
+
+			UE::Mutable::Private::FOperation::FSkeletalMeshMergeArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::FSkeletalMeshMergeArgs>(Address);
+			AddOpFunc(Address, Args.BaseMesh, TEXT("Base "), ChildIndex);
+			AddOpFunc(Address, Args.AddedMesh, TEXT("Added "), ChildIndex);
+
+			break;
+		}
+
 		case UE::Mutable::Private::EOpType::IN_ADDSKELETALMESH:
 			{
 				uint32 ChildIndex = 0;

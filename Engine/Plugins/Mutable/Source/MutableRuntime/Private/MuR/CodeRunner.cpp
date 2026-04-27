@@ -51,6 +51,7 @@
 #include "MuR/OpMeshTransformWithMesh.h"
 #include "MuR/OpMeshTransformWithBone.h"
 #include "MuR/OpMeshOptimizeSkinning.h"
+#include "MuR/OpSkeletalMeshMerge.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
 #include "MuR/System.h"
@@ -2767,23 +2768,25 @@ namespace UE::Mutable::Private
 
 				TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source, Item));
 
-				if (Source->IsReference())
-				{
-					StoreMesh(Item, Source);
-				}
-
-				TManagedPtr<FMesh> Result = CreateMesh();
-
-				bool bOutSuccess = false;
-				MeshOptimizeSkinning(Result.Get(), Source.Get(), bOutSuccess);
-
-				if (!bOutSuccess)
+				if (!Source || Source->IsReference())
 				{
 					StoreMesh(Item, Source);
 				}
 				else
 				{
-					StoreMesh(Item, Result);
+					TManagedPtr<FMesh> Result = CreateMesh();
+
+					bool bOutSuccess = false;
+					MeshOptimizeSkinning(Result.Get(), Source.Get(), bOutSuccess);
+
+					if (!bOutSuccess)
+					{
+						StoreMesh(Item, Source);
+					}
+					else
+					{
+						StoreMesh(Item, Result);
+					}
 				}
 
 				break;
@@ -7109,7 +7112,93 @@ namespace UE::Mutable::Private
 				StoreSkeletalMesh(Item, Result);
 				break;
 			}
-			
+
+		case EOpType::SK_MERGE:
+		{
+			FOperation::FSkeletalMeshMergeArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshMergeArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				AddOp(FScheduledOp(Item.At, Item, 1),
+					FScheduledOp(Args.BaseMesh, Item),
+					FScheduledOp(Args.AddedMesh, Item));
+				break;
+			}
+			case 1:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(SK_MERGE_1);
+
+				TManagedPtr<const FSkeletalMesh> BaseMesh = LoadSkeletalMesh(FCacheAddress(Args.BaseMesh, Item));
+				TManagedPtr<const FSkeletalMesh> AddedMesh = LoadSkeletalMesh(FCacheAddress(Args.AddedMesh, Item));
+
+				check(!BaseMesh || !BaseMesh->PassthroughObject);
+				check(!AddedMesh || !AddedMesh->PassthroughObject);
+
+				if (BaseMesh && AddedMesh)
+				{
+					TManagedPtr<FSkeletalMesh> Result = MakeManaged<FSkeletalMesh>();
+
+					SkeletalMeshMerge(*Result.Get(), *BaseMesh.Get(), *AddedMesh.Get());
+
+					const int32 NumLODs = FMath::Max(BaseMesh->LODs.Num(), AddedMesh->LODs.Num());
+					Result->LODs.SetNum(NumLODs);
+
+					FMeshMergeScratchMeshes Scratch;
+					Scratch.FirstReformat = CreateMesh();
+					Scratch.SecondReformat = CreateMesh();
+
+					for (int32 Index = 0; Index < NumLODs; ++Index)
+					{
+						TManagedPtr<FLOD> ResultLOD = MakeManaged<FLOD>();
+						Result->LODs[Index] = ResultLOD;
+
+						TManagedPtr<const FLOD> BaseLOD = BaseMesh->LODs.IsValidIndex(Index) ? BaseMesh->LODs[Index] : nullptr;
+						TManagedPtr<const FLOD> AddedLOD = AddedMesh->LODs.IsValidIndex(Index) ? AddedMesh->LODs[Index] : nullptr;
+
+						// Currently LODs only can have one FMesh. Run old MeshMerge code until we can keep meshes as is without merging until the end
+						check(!BaseLOD || BaseLOD->Meshes.Num() <= 1);
+						check(!AddedLOD || AddedLOD->Meshes.Num() <= 1);
+
+						TManagedPtr<const FMesh> BaseLODMesh = BaseLOD && BaseLOD->Meshes.Num() ? BaseLOD->Meshes[0] : nullptr;
+						TManagedPtr<const FMesh> AddedLODMesh = AddedLOD && AddedLOD->Meshes.Num() ? AddedLOD->Meshes[0] : nullptr;
+
+						if (BaseLODMesh && AddedLODMesh && BaseLODMesh->GetVertexCount() && AddedLODMesh->GetVertexCount())
+						{
+							TManagedPtr<FMesh> ResultLODMesh = CreateMesh(BaseLODMesh->GetDataSize() + AddedLODMesh->GetDataSize());
+
+							MeshMerge(ResultLODMesh.Get(), BaseLODMesh.Get(), AddedLODMesh.Get(), false, Scratch);
+
+							ResultLOD->Meshes.Add(ResultLODMesh);
+						}
+						else if (BaseLODMesh && BaseLODMesh->GetVertexCount())
+						{
+							ResultLOD->Meshes.Add(BaseLODMesh);
+						}
+						else if (AddedLODMesh && AddedLODMesh->GetVertexCount())
+						{
+							ResultLOD->Meshes.Add(AddedLODMesh);
+						}
+					}
+
+					Scratch.FirstReformat = nullptr;
+					Scratch.SecondReformat = nullptr;
+
+					StoreSkeletalMesh(Item, Result);
+				}
+				else
+				{
+					StoreSkeletalMesh(Item, BaseMesh ? BaseMesh : AddedMesh);
+				}
+
+				break;
+			}
+			default:
+				check(false);
+			}
+
+			break;
+		}
 		case EOpType::LD_NEW:
 			{
 				MUTABLE_CPUPROFILER_SCOPE(LD_NEW);

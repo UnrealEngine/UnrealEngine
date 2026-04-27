@@ -29,8 +29,8 @@ namespace UE::Mutable::Private
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef) const override;
 		virtual void Link(FProgram&, FLinkerOptions*) override;
 		virtual FBoolEvalResult EvaluateBool(ASTOpList& Facts, FEvaluateBoolCache*) const override;
+
+		static bool IsConstantBool(const Ptr<ASTOp>& Op, bool& bOutValue);
 	};
-
-
 }
 
