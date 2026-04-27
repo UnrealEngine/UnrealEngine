@@ -1301,12 +1301,7 @@ namespace Audio
 
 			if (!Debugger.IsSubmixMuteOrSoloActive())
 			{
-				SubmixCommand([this]()
-				{
-					AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
-					DebugVolume = 1.0f;
-				});
-				
+				DebugVolume.store(1.0f, std::memory_order_relaxed);
 				return;
 			}
 
@@ -1315,20 +1310,13 @@ namespace Audio
 			FString Reason;
 
 			Debugger.QuerySoloMuteSubmix(SubmixName, bIsSoloed, bIsMuted, Reason);
-			SubmixCommand([this, bIsMuted]()
-			{
-				AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
-				DebugVolume = bIsMuted ? 0.0f : 1.0f;
-			});
+
+			DebugVolume.store(bIsMuted ? 0.0f : 1.0f, std::memory_order_relaxed);
 			return;
 		}
 #endif // ENABLE_AUDIO_DEBUG
 
-		SubmixCommand([this]()
-		{
-			AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
-			DebugVolume = 1.0f;
-		});
+		DebugVolume.store(1.0f, std::memory_order_relaxed);
 	}
 
 	void FMixerSubmix::ProcessAudio(FAlignedFloatBuffer& OutAudioBuffer)
