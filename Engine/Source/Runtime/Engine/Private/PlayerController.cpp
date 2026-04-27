@@ -1025,8 +1025,12 @@ void APlayerController::GetPlayerViewPoint( FVector& out_Location, FRotator& out
 			Super::GetPlayerViewPoint(out_Location,out_Rotation);
 		}
 
+		// DiagnosticCheckNaN is an empty function when ENABLE_NAN_DIAGNOSTIC is 0,
+		// but we check the macro here to skip the string operations also.
+#if ENABLE_NAN_DIAGNOSTIC
 		out_Location.DiagnosticCheckNaN(*FString::Printf(TEXT("APlayerController::GetPlayerViewPoint: out_Location, ViewTarget=%s"), *GetNameSafe(TheViewTarget)));
 		out_Rotation.DiagnosticCheckNaN(*FString::Printf(TEXT("APlayerController::GetPlayerViewPoint: out_Rotation, ViewTarget=%s"), *GetNameSafe(TheViewTarget)));
+#endif
 	}
 }
 
