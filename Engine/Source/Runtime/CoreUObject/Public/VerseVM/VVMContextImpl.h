@@ -103,8 +103,6 @@ struct AUTORTFM_DISABLE FNativeFrame
 	VFrame* CallerFrame = nullptr;
 	FNativeFrame* PreviousNativeFrame = nullptr;
 
-	COREUOBJECT_API ~FNativeFrame();
-
 	COREUOBJECT_API void Start(FRunningContext Context) const;
 	COREUOBJECT_API bool IsCurrent(FAccessContext Context) const;
 	COREUOBJECT_API void CommitIfNoAbort(FRunningContext Context) const;
@@ -113,13 +111,21 @@ struct AUTORTFM_DISABLE FNativeFrame
 	// reaching and returning the root VFailureContext.
 	COREUOBJECT_API VFailureContext* RootFailureContext() const;
 
+	// Walks frames in this order:
+	// - 'this' native frame if its caller is 'Frame' to handle native call's being the starting point
+	// - Loops over VFrame->CallerFrame till we hit a null CallerFrame:
+	//   - if we hit the 'root frame' of the current task during this loop, swaps to Yield Task/Frame and continues
+	// - If 'PreviousNativeFrame', recurses at end with CallerFrame and Task
+	template <typename VFrameCallback, typename NativeFrameCallback>
+	void WalkCallstackFrames(VFrame* InFrame, VTask* InTask, VFrameCallback FrameCallback, NativeFrameCallback NativeCallback);
+
 	template <typename FrameCallback>
 	void WalkTaskFrames(VTask* InTask, FrameCallback Callback) const
 	{
 		for (const FNativeFrame* I = this; I && I->Task == InTask; I = I->PreviousNativeFrame)
 		{
 			Callback(*I);
-		};
+		}
 	}
 };
 
@@ -526,6 +532,7 @@ private:
 	friend struct FStoppedWorld;
 	friend struct FThreadLocalContextHolder;
 	friend struct TWriteBarrier<VValue>;
+	friend struct FSamplingProfiler;
 
 	std::byte* AllocateFastCell_Internal(size_t NumBytes, FastAllocatorArray& Allocators, FSubspace* Subspace)
 	{

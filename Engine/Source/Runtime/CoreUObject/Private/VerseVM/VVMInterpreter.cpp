@@ -2565,7 +2565,7 @@ class AUTORTFM_DISABLE FInterpreter
 						if (Sampler->SampleRequested.compare_exchange_weak(bExpected, false, std::memory_order_relaxed))
 						{
 							// We have sample here to know when we are in a native func
-							Sampler->Sample(Context, State.PC, State.Frame, Task);
+							Sampler->Sample(Context, nullptr, nullptr, Task);
 						}
 					}
 				});
@@ -5398,7 +5398,7 @@ class AUTORTFM_DISABLE FInterpreter
 	{
 		VValue ParentValue = GetOperand(Op.Parent);
 		VTask* Parent = ParentValue ? &ParentValue.StaticCast<VTask>() : nullptr;
-		Task = &VTask::New(Context, Op.OnYield.GetLabeledPC(), State.Frame, Task, Parent);
+		Task = &VTask::New(Context, Op.OnYield.GetLabeledPC(), State.Frame, Task, Parent, State.Frame);
 		if (Op.bAddToTaskGroup)
 		{
 			Task->AddToTaskGroup(Context);
@@ -5417,15 +5417,16 @@ class AUTORTFM_DISABLE FInterpreter
 
 		TArrayView<FValueOperand> Arguments = GetOperands(Op.Arguments);
 
-		Task = &VTask::New(Context, NextPC, State.Frame, Task, Parent);
-		Task->AddToTaskGroup(Context);
-
-		DEF(Op.Dest, *Task);
-
 		VProcedure& Procedure = Callee.Procedure.Get().StaticCast<VProcedure>();
 		VFrame& Frame = MakeFrameForCallee(
 			Context, nullptr, nullptr, VValue{}, Procedure, Callee.Self.Follow(), Callee.ParentScope.Get(),
 			[&](uint32 Arg) { return GetOperand(Arguments[Arg]); });
+
+		Task = &VTask::New(Context, NextPC, State.Frame, Task, Parent, &Frame);
+		Task->AddToTaskGroup(Context);
+
+		DEF(Op.Dest, *Task);
+
 		UPDATE_EXECUTION_STATE(Procedure.GetOpsBegin(), &Frame);
 	}
 	END_OP_CASE(CallTask)

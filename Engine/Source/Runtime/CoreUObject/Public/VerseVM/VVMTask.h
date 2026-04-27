@@ -71,6 +71,11 @@ struct VTask : VValueObject
 	TWriteBarrier<VFrame> YieldFrame;
 	TWriteBarrier<VTask> YieldTask;
 
+	// First VFrame of this task (created with null CallerFrame by CallTask).
+	// When walking VFrame::CallerFrame's we need this to determine where a task
+	// boundary is via 'CurrentFrame == RootFrame' in which case we follow our tasks YieldFrame
+	TWriteBarrier<VFrame> RootFrame;
+
 	// Where execution should continue when complete.
 	TWriteBarrier<VValue> Result;
 	TWriteBarrier<VTask> LastAwait;
@@ -87,11 +92,11 @@ struct VTask : VValueObject
 	AUTORTFM_DISABLE COREUOBJECT_API static void BindStruct(FAllocationContext Context, VClass& TaskClass);
 	AUTORTFM_DISABLE COREUOBJECT_API static void BindStructTrivial(FAllocationContext Context);
 
-	AUTORTFM_DISABLE static VTask& New(FAllocationContext Context, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent)
+	AUTORTFM_DISABLE static VTask& New(FAllocationContext Context, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent, VFrame* InRootFrame = nullptr)
 	{
 		VEmergentType& TaskEmergentType = *EmergentType;
 		uint64 NumIndexedFields = TaskEmergentType.Shape->NumIndexedFields;
-		VTask& Result = *new (AllocateCell(Context, StaticCppClassInfo, NumIndexedFields)) VTask(Context, TaskEmergentType, YieldPC, YieldFrame, YieldTask, Parent);
+		VTask& Result = *new (AllocateCell(Context, StaticCppClassInfo, NumIndexedFields)) VTask(Context, TaskEmergentType, YieldPC, YieldFrame, YieldTask, Parent, InRootFrame);
 		if (FDebugger* Debugger = GetDebugger())
 		{
 			Debugger->AddTask(Context, Result);
@@ -248,7 +253,7 @@ private:
 		__MAX
 	};
 
-	AUTORTFM_DISABLE COREUOBJECT_API VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent);
+	AUTORTFM_DISABLE COREUOBJECT_API VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent, VFrame* InRootFrame);
 
 	AUTORTFM_DISABLE COREUOBJECT_API void Await(FAllocationContext Context, VTaskNativeHook& Hook);
 
