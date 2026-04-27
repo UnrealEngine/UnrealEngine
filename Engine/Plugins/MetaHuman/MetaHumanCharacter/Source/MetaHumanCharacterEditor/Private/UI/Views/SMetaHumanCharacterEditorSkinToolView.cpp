@@ -44,20 +44,6 @@ void SMetaHumanCharacterEditorSkinToolView::MakeToolView()
 			[
 				SNew(SVerticalBox)
 
-				// Build warning label
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				[
-					SNew(SBox)
-					.Padding(4.f)
-					[
-						SNew(SWarningOrErrorBox)
-						.AutoWrapText(true)
-						.MessageStyle(EMessageStyle::Warning)
-						.Visibility(this, &SMetaHumanCharacterEditorSkinToolView::GetSkinEditWarningVisibility)
-						.Message(LOCTEXT("SkinEditDisabledWarningMessage", "Skin editing is disabled. Enable the MetaHuman Content option in the UE installer to enable skin editing."))
-					]
-				]
 
 				+ SVerticalBox::Slot()
 				.Padding(4.f)
@@ -163,18 +149,28 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 											  MetaHumanCharacterSubsystem->GetOrCreateSkinToneTexture().Get())
 		];
 
-	// Body texture index section
+	// Body texture index section. CreatePropertySpinBoxWidget builds its own label which does not
+	// consult IsPropertyEnabled, so wrap the whole row so the label also greys out when rigged.
 	VerticalBox->AddSlot()
 		.AutoHeight()
 		[
-			CreatePropertySpinBoxWidget(BodyTextureIndexProperty->GetDisplayNameText(), BodyTextureIndexProperty, SkinProperties, SkinPropertiesDefault, 4)
+			SNew(SBox)
+			.IsEnabled_UObject(SkinToolProperties, &UMetaHumanCharacterEditorSkinToolProperties::CanEditRigRestrictedProperties)
+			[
+				CreatePropertySpinBoxWidget(BodyTextureIndexProperty->GetDisplayNameText(), BodyTextureIndexProperty, SkinProperties, SkinPropertiesDefault, 4)
+			]
 		];
 
-	// Texture spinbox section
+	// Texture spinbox section. The filter checkbox does not consult IsPropertyEnabled, so gate it
+	// explicitly on the rigging state.
 	VerticalBox->AddSlot()
 		.AutoHeight()
 		[
-			CreatePropertyCheckBoxWidget(SkinFilterEnabledProperty->GetDisplayNameText(), SkinFilterEnabledProperty, SkinToolProperties, SkinToolPropertiesDefault)
+			SNew(SBox)
+			.IsEnabled_UObject(SkinToolProperties, &UMetaHumanCharacterEditorSkinToolProperties::CanEditRigRestrictedProperties)
+			[
+				CreatePropertyCheckBoxWidget(SkinFilterEnabledProperty->GetDisplayNameText(), SkinFilterEnabledProperty, SkinToolProperties, SkinToolPropertiesDefault)
+			]
 		];
 
 	for (int32 Idx = 0; Idx < NumTextureAttributes; ++Idx)
@@ -183,6 +179,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 			.AutoHeight()
 			[
 				SNew(SHorizontalBox)
+				// Attribute combos drive FaceTextureIndex, so disable them while rigged.
+				.IsEnabled_UObject(SkinToolProperties, &UMetaHumanCharacterEditorSkinToolProperties::CanEditRigRestrictedProperties)
 				.Visibility_Lambda([this]() -> EVisibility 
 					{
 						if (UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties()))
@@ -239,6 +237,9 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 		.AutoHeight()
 		[
 			SNew(SVerticalBox)
+			// Face Filter Index drives FaceTextureIndex so disable the whole row (label included)
+			// when rigged.
+			.IsEnabled_UObject(SkinToolProperties, &UMetaHumanCharacterEditorSkinToolProperties::CanEditRigRestrictedProperties)
 			.Visibility_Lambda([this]() -> EVisibility {
 				if (UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties()))
 				{
@@ -274,10 +275,27 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 			]
 		];
 
+	// Face texture index section. Wrap so the row label greys out with the spin box when rigged.
 	VerticalBox->AddSlot()
 		.AutoHeight()
 		[
-			CreatePropertySpinBoxWidget(FaceTextureIndexProperty->GetDisplayNameText(), FaceTextureIndexProperty, SkinProperties, SkinPropertiesDefault, 4)
+			SNew(SBox)
+			.IsEnabled_UObject(SkinToolProperties, &UMetaHumanCharacterEditorSkinToolProperties::CanEditRigRestrictedProperties)
+			[
+				CreatePropertySpinBoxWidget(FaceTextureIndexProperty->GetDisplayNameText(), FaceTextureIndexProperty, SkinProperties, SkinPropertiesDefault, 4)
+			]
+		];
+
+	// Texture Position Offset (HighFrequencyDelta) — shown directly after Face Texture Index since
+	// it also feeds the synthesized face texture.
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			SNew(SBox)
+			.IsEnabled_UObject(SkinToolProperties, &UMetaHumanCharacterEditorSkinToolProperties::CanEditRigRestrictedProperties)
+			[
+				CreatePropertySpinBoxWidget(HighFrequencyDeltaProperty->GetDisplayNameText(), HighFrequencyDeltaProperty, FaceEvaluationProperties, FaceEvaluationPropertiesDefault)
+			]
 		];
 
 	// Roughness spinbox section
@@ -292,13 +310,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 		.AutoHeight()
 		[
 			CreatePropertyCheckBoxWidget(ShowTopUnderwearProperty->GetDisplayNameText(), ShowTopUnderwearProperty, SkinProperties, SkinPropertiesDefault)
-		];
-
-	// Geometry HF Delta spinbox section
-	VerticalBox->AddSlot()
-		.AutoHeight()
-		[
-			CreatePropertySpinBoxWidget(HighFrequencyDeltaProperty->GetDisplayNameText(), HighFrequencyDeltaProperty, FaceEvaluationProperties, FaceEvaluationPropertiesDefault)
 		];
 
 	// Hands & Feet Subsection
@@ -905,11 +916,6 @@ bool SMetaHumanCharacterEditorSkinToolView::IsSkinEditEnabled() const
 	return MetaHumanCharacterSubsystem->IsTextureSynthesisEnabled();
 }
 
-EVisibility SMetaHumanCharacterEditorSkinToolView::GetSkinEditWarningVisibility() const
-{
-	return IsSkinEditEnabled() ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
-}
-
 EVisibility SMetaHumanCharacterEditorSkinToolView::GetPropertyVisibility(FProperty* Property, void* PropertyContainerPtr) const
 {
 	return SMetaHumanCharacterEditorToolView::GetPropertyVisibility(Property, PropertyContainerPtr);
@@ -917,6 +923,17 @@ EVisibility SMetaHumanCharacterEditorSkinToolView::GetPropertyVisibility(FProper
 
 bool SMetaHumanCharacterEditorSkinToolView::IsPropertyEnabled(FProperty* Property, void* PropertyContainerPtr) const
 {
+	// Lock rig-restricted properties (face/body texture indices, texture-attribute filter,
+	// Texture Position Offset) while the character is rigged.
+	if (const UMetaHumanCharacterEditorSkinToolProperties* RiggedCheckProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties()))
+	{
+		if (UMetaHumanCharacterEditorSkinToolProperties::IsRigRestrictedProperty(Property)
+			&& !RiggedCheckProperties->CanEditRigRestrictedProperties())
+		{
+			return false;
+		}
+	}
+
 	if (Property->GetName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, SkinFilterIndex))
 	{
 		UMetaHumanCharacterEditorSkinToolProperties* ToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties());

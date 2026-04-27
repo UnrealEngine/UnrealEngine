@@ -156,7 +156,7 @@ void UMetaHumanCharacterEditorMode::OnDownloadingTexturesStateChanged(TNotNull<c
 	{
 		if (GetInteractiveToolsContext()->HasActiveTool())
 		{
-			const TArray<FString> ToolsToDeactivate = { "BeginPresetsTool", "BeginSkinTool"};
+			const TArray<FString> ToolsToDeactivate = { "BeginPresetsTool" };
 			if (ToolsToDeactivate.Contains(GetInteractiveToolsContext()->GetActiveToolName()))
 			{
 				GetToolManager()->DeactivateTool(EToolSide::Mouse, EToolShutdownType::Accept);

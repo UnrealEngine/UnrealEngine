@@ -18,12 +18,6 @@ public:
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& InSceneState) const override;
 	virtual bool CanBuildTool(const FToolBuilderState& InSceneState) const override;
 	//~End UInteractiveToolWithToolTargetsBuilder interface
-
-protected:
-
-	//~Begin UInteractiveToolWithToolTargetsBuilder interface
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
-	//~End UInteractiveToolWithToolTargetsBuilder interface
 };
 
 UENUM()

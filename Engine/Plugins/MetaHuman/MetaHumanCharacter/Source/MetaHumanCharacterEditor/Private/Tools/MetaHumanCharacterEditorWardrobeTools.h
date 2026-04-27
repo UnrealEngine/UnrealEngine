@@ -4,6 +4,7 @@
 
 #include "InteractiveTool.h"
 #include "InteractiveToolBuilder.h"
+#include "MetaHumanCharacterEditorSubTools.h"
 #include "BaseTools/SingleTargetWithSelectionTool.h"
 #include "AssetRegistry/AssetData.h"
 
@@ -19,24 +20,18 @@ enum class EMetaHumanCharacterWardrobeEditingTool : uint8
 };
 
 UCLASS()
-class UMetaHumanCharacterEditorWardrobeToolBuilder : public UInteractiveToolWithToolTargetsBuilder
+class UMetaHumanCharacterEditorWardrobeToolBuilder : public UMetaHumanCharacterEditorToolWithToolTargetsBuilder
 {
 	GENERATED_BODY()
 
 public:
 
 	//~Begin UInteractiveToolWithToolTargetsBuilder interface
-	virtual bool CanBuildTool(const FToolBuilderState& InSceneState) const override;
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& InSceneState) const override;
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 
 	UPROPERTY()
 	EMetaHumanCharacterWardrobeEditingTool ToolType = EMetaHumanCharacterWardrobeEditingTool::Wardrobe;
-
-protected:
-	//~Begin UInteractiveToolWithToolTargetsBuilder interface
-	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
-	//~End UInteractiveToolWithToolTargetsBuilder interface
 };
 
 /**

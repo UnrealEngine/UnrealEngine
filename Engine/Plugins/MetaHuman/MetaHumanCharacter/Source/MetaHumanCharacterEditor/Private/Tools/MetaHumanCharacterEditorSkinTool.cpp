@@ -156,37 +156,6 @@ UInteractiveTool* UMetaHumanCharacterEditorSkinToolBuilder::BuildTool(const FToo
 	return SkinTool;
 }
 
-bool UMetaHumanCharacterEditorSkinToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
-{
-	bool bCanBuildTool = Super::CanBuildTool(InSceneState);
-
-	UActorComponent* Component = ToolBuilderUtil::FindFirstComponent(InSceneState, [&](UActorComponent* Component)
-	{
-		return IsValid(Component) && Component->GetOwner()->Implements<UMetaHumanCharacterEditorActorInterface>();;
-	});
-
-	if (Component)
-	{
-		IMetaHumanCharacterEditorActorInterface* CharacterActorInterface = Cast<IMetaHumanCharacterEditorActorInterface>(Component->GetOwner());
-		bool bIsRequestingHighResTextures = UMetaHumanCharacterEditorSubsystem::Get()->IsRequestingHighResolutionTextures(CharacterActorInterface->GetCharacter());
-		bCanBuildTool = bCanBuildTool && !bIsRequestingHighResTextures;
-	}
-
-	return bCanBuildTool;
-}
-
-const FToolTargetTypeRequirements& UMetaHumanCharacterEditorSkinToolBuilder::GetTargetRequirements() const
-{
-	static FToolTargetTypeRequirements TypeRequirements(
-		TArray<const UClass*>
-		{
-			UPrimitiveComponentBackedTarget::StaticClass(),
-		}
-	);
-
-	return TypeRequirements;
-}
-
 void UMetaHumanCharacterEditorSkinToolProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	// Override function to process EPropertyChangeType::ValueSet events for the edited properties
@@ -214,9 +183,61 @@ bool UMetaHumanCharacterEditorSkinToolProperties::CanEditChange(const FProperty*
 			const bool bIsRequestingTextures = UMetaHumanCharacterEditorSubsystem::Get()->IsRequestingHighResolutionTextures(Character);
 			bIsEditable = !bIsRequestingTextures;
 		}
+
+		// Disable rig-restricted properties (face/body texture indices, texture-attribute filter,
+		// Texture Position Offset) when the character is rigged, since editing them would
+		// regenerate the synthesized skin texture in ways that invalidate the rig.
+		if (bIsEditable && IsRigRestrictedProperty(InProperty) && !CanEditRigRestrictedProperties())
+		{
+			bIsEditable = false;
+		}
 	}
 
 	return bIsEditable;
+}
+
+bool UMetaHumanCharacterEditorSkinToolProperties::CanEditRigRestrictedProperties() const
+{
+	UMetaHumanCharacterEditorSkinTool* SkinTool = GetTypedOuter<UMetaHumanCharacterEditorSkinTool>();
+	if (!SkinTool)
+	{
+		return true;
+	}
+
+	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(SkinTool->GetTarget());
+	if (!Character)
+	{
+		return true;
+	}
+
+	const EMetaHumanCharacterRigState RiggingState = UMetaHumanCharacterEditorSubsystem::Get()->GetRiggingState(Character);
+	return RiggingState == EMetaHumanCharacterRigState::Unrigged;
+}
+
+bool UMetaHumanCharacterEditorSkinToolProperties::IsRigRestrictedProperty(const FProperty* InProperty)
+{
+	if (!InProperty)
+	{
+		return false;
+	}
+
+	const FName PropertyName = InProperty->GetFName();
+
+	// Properties that regenerate the synthesized skin texture in ways that affect the rig:
+	// face/body texture indices, the texture-attribute filter (which drives FaceTextureIndex),
+	// and Texture Position Offset (HighFrequencyDelta). Skin tone (U/V) is safe on a rigged
+	// character so it is not in this list.
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, FaceTextureIndex) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, BodyTextureIndex) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, bIsSkinFilterEnabled) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, SkinFilterValues) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, SkinFilterIndex) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterFaceEvaluationSettings, HighFrequencyDelta))
+	{
+		return true;
+	}
+
+	return false;
 }
 
 void UMetaHumanCharacterEditorSkinToolProperties::CopyTo(FMetaHumanCharacterSkinSettings& OutSkinSettings)
@@ -511,6 +532,12 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 	{
 		Subsystem->UpdateCharacterPreviewMaterial(Character, EMetaHumanCharacterSkinPreviewMaterial::Editable);
 	}
+
+	// Post a warning to the mode toolkit when the character is rigged so the user knows that
+	// face/body texture selection is locked. Keep it in sync with the character's rigging state
+	// for the lifetime of the tool.
+	RiggingStateChangedHandle = Character->OnRiggingStateChanged.AddUObject(this, &UMetaHumanCharacterEditorSkinTool::UpdateRiggedWarning);
+	UpdateRiggedWarning();
 }
 
 void UMetaHumanCharacterEditorSkinTool::Shutdown(EToolShutdownType InShutdownType)
@@ -556,6 +583,24 @@ void UMetaHumanCharacterEditorSkinTool::Shutdown(EToolShutdownType InShutdownTyp
 	}
 
 	SetShowHandsPose(false);
+
+	// Stop listening for rigging state changes and clear any warning we may have posted.
+	Character->OnRiggingStateChanged.Remove(RiggingStateChangedHandle);
+	RiggingStateChangedHandle.Reset();
+	GetToolManager()->DisplayMessage(FText::GetEmpty(), EToolMessageLevel::UserWarning);
+}
+
+void UMetaHumanCharacterEditorSkinTool::UpdateRiggedWarning()
+{
+	if (!SkinToolProperties || SkinToolProperties->CanEditRigRestrictedProperties())
+	{
+		GetToolManager()->DisplayMessage(FText::GetEmpty(), EToolMessageLevel::UserWarning);
+		return;
+	}
+
+	GetToolManager()->DisplayMessage(
+		LOCTEXT("SkinEditRiggedWarningMessage", "Face and body texture selection are locked while the character is rigged. Unrig to modify them."),
+		EToolMessageLevel::UserWarning);
 }
 
 void UMetaHumanCharacterEditorSkinTool::UpdateSkinState() const

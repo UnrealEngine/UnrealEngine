@@ -226,6 +226,11 @@ private:
 // UMetaHumanCharacterEditorMeshImportToolBuilder implementation -----------
 // -------------------------------------------------------------------------
 
+bool UMetaHumanCharacterEditorMeshImportToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
+{
+	return Super::CanBuildTool(InSceneState) && !IsCharacterRigged(InSceneState);
+}
+
 UInteractiveTool* UMetaHumanCharacterEditorMeshImportToolBuilder::BuildTool(const FToolBuilderState& InSceneState) const
 {
 	UToolTarget* Target = InSceneState.TargetManager->BuildFirstSelectedTargetable(InSceneState, GetTargetRequirements());
@@ -236,18 +241,6 @@ UInteractiveTool* UMetaHumanCharacterEditorMeshImportToolBuilder::BuildTool(cons
 	MeshImportTool->SetWorld(InSceneState.World);
 
 	return MeshImportTool;
-}
-
-const FToolTargetTypeRequirements& UMetaHumanCharacterEditorMeshImportToolBuilder::GetTargetRequirements() const
-{
-	static FToolTargetTypeRequirements TypeRequirements(
-		TArray<const UClass*>
-		{
-			UPrimitiveComponentBackedTarget::StaticClass(),
-		}
-	);
-
-	return TypeRequirements;
 }
 
 // -----------------------------------------------------------------------------
