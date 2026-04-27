@@ -36,6 +36,10 @@ TAutoConsoleVariable<int> CVarControlRigDynamicsShowAngleLimitsOverride(
 	TEXT("ControlRig.Dynamics.ShowAngleLimitsOverride"), -1,
 	TEXT("Whether to draw per-particle angle limits (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
 
+TAutoConsoleVariable<int> CVarControlRigDynamicsShowConeLimitsOverride(
+	TEXT("ControlRig.Dynamics.ShowConeLimitsOverride"), -1,
+	TEXT("Whether to draw cone limits (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
+
 TAutoConsoleVariable<FString> CVarControlRigDynamicsParticleValueDisplayOverride(
 	TEXT("ControlRig.Dynamics.ParticleValueDisplayOverride"), TEXT(""),
 	TEXT("Override for the per-particle numeric overlay. Empty string uses the visualization setting; otherwise the name of an ERigDynamicsParticleValueDisplay value (None, Radius, Mass, GravityMultiplier, Strength, DampingRatio, ExtraDamping, Drag, TargetMode, AngleLimit, AngleLimitStrength). Invalid strings silently fall back to the setting."));
@@ -71,6 +75,15 @@ namespace RigDynamicsSolverDraw
 	const FLinearColor ConstraintColor        = FColor::White;  // target/satisfied portion
 	const FLinearColor StretchColor           = FColor::Green;  // over-extended portion
 	const FLinearColor CompressColor          = FColor::Red;    // "needs to grow" overhang
+
+	// Angle-limit and cone-limit cones share a primitive but use different colour families so they
+	// can be told apart at a glance when both are enabled. The "exceeded" variants are red with the
+	// same amount of the inside-tint channel mixed in, so each cone keeps its identity even
+	// after the limit is broken.
+	const FLinearColor AngleLimitInsideColor  = FLinearColor(0.7f, 1.0f, 0.7f);  // pale green
+	const FLinearColor AngleLimitOutsideColor = FLinearColor(1.0f, 0.3f, 0.0f);  // red + green
+	const FLinearColor ConeLimitInsideColor   = FLinearColor(0.7f, 0.7f, 1.0f);  // pale blue
+	const FLinearColor ConeLimitOutsideColor  = FLinearColor(1.0f, 0.0f, 0.3f);  // red + blue
 
 	static float GetParticlePropertyValue(
 		const FRigDynamicsParticleProperties& Props, ERigDynamicsParticleValueDisplay Which)
@@ -156,12 +169,12 @@ namespace RigDynamicsSolverDraw
 	}
 
 	//==================================================================================================================
-	// Draws a wireframe cone representing a per-particle angle limit. Apex is at the parent, axis
-	// is along TargetDir, and the cone's slant (apex-to-rim) equals the current bone length so the
-	// child particle sits exactly on the rim when its direction is at the limit. Valid for all
-	// angles from 0 to 180 degrees; the mouth slides back past the apex for angles > 90 (the
-	// "cone" points backwards), which is visually ambiguous but well-defined. White when the
-	// current bone direction is within the limit, red when it has swung outside.
+	// Draws a wireframe cone representing an angle limit. Apex is at the parent, axis is along
+	// TargetDir, and the cone's slant (apex-to-rim) equals the current bone length so the child
+	// particle sits exactly on the rim when its direction is at the limit. Valid for all angles
+	// from 0 to 180 degrees; the mouth slides back past the apex for angles > 90 (the "cone"
+	// points backwards), which is visually ambiguous but well-defined. Drawn in InsideColor when
+	// the current bone direction is within the limit, OutsideColor when it has swung outside.
 	static void DrawAngleLimit(
 		FRigVMDrawInterface* DI,
 		const FVector&       ParentPos,
@@ -170,7 +183,9 @@ namespace RigDynamicsSolverDraw
 		const float          CosAngleLimit,
 		const float          SinAngleLimit,
 		const float          Thickness,
-		const int32          NumSides)
+		const int32          NumSides,
+		const FLinearColor&  InsideColor,
+		const FLinearColor&  OutsideColor)
 	{
 		const FVector Bone = ChildPos - ParentPos;
 		const float BoneLength = Bone.Size();
@@ -181,7 +196,7 @@ namespace RigDynamicsSolverDraw
 
 		const FVector CurrentDir = Bone / BoneLength;
 		const bool bInside = FVector::DotProduct(CurrentDir, TargetDir) >= CosAngleLimit;
-		const FLinearColor& Color = bInside ? ConstraintColor : CompressColor;
+		const FLinearColor& Color = bInside ? InsideColor : OutsideColor;
 
 		// Orthonormal basis around TargetDir.
 		const FVector UpGuess = (FMath::Abs(TargetDir.Z) < 0.9f)
@@ -245,9 +260,7 @@ void FRigDynamicsSolver::Draw(
 				{
 					DI->DrawPlane(
 						SimulationSpaceState.ConvertSimSpaceTransformToComponentSpace(PlaneShape.TM * Collider.TM),
-						FVector2D(PlaneShape.Extents * 0.5f),
-						RigDynamicsSolverDraw::ColliderColor,
-						true,
+						FVector2D(PlaneShape.Extents * 0.5f), RigDynamicsSolverDraw::ColliderColor, true,
 						RigDynamicsSolverDraw::ColliderColor,
 						GEngine->ConstraintLimitMaterialPrismatic->GetRenderProxy());
 				}
@@ -257,8 +270,7 @@ void FRigDynamicsSolver::Draw(
 				DI->DrawBox(
 					SimulationSpaceState.ConvertSimSpaceTransformToComponentSpace(BoxShape.TM * Collider.TM),
 					FTransform(FQuat::Identity, FVector::ZeroVector, FVector(BoxShape.Extents)),
-					RigDynamicsSolverDraw::ColliderColor,
-					VisualizationSettings.LineThickness);
+					RigDynamicsSolverDraw::ColliderColor, VisualizationSettings.LineThickness);
 			}
 			for (const RigParticleSimulation::FCapsuleShape& CapsuleShape : Collider.CapsuleShapes)
 			{
@@ -267,15 +279,13 @@ void FRigDynamicsSolver::Draw(
 				if (CapsuleShape.Length < KINDA_SMALL_NUMBER)
 				{
 					DI->DrawSphere(ShapeTM, FTransform(), CapsuleShape.Radius,
-						RigDynamicsSolverDraw::ColliderColor,
-						VisualizationSettings.LineThickness,
+						RigDynamicsSolverDraw::ColliderColor, VisualizationSettings.LineThickness,
 						VisualizationSettings.ShapeDetail);
 				}
 				else
 				{
 					DI->DrawCapsule(ShapeTM, FTransform(), CapsuleShape.Radius, CapsuleShape.Length,
-						RigDynamicsSolverDraw::ColliderColor,
-						VisualizationSettings.LineThickness,
+						RigDynamicsSolverDraw::ColliderColor, VisualizationSettings.LineThickness,
 						VisualizationSettings.ShapeDetail);
 				}
 			}
@@ -294,10 +304,8 @@ void FRigDynamicsSolver::Draw(
 				{
 					DI->DrawPlane(
 						SimulationSpaceState.ConvertSimSpaceTransformToComponentSpace(PlaneShape.TM * Confiner.TM),
-						FVector2D(PlaneShape.Extents * 0.5f),
-						RigDynamicsSolverDraw::ConfinerColor,
-						true,
-						RigDynamicsSolverDraw::ConfinerColor,
+						FVector2D(PlaneShape.Extents * 0.5f), RigDynamicsSolverDraw::ConfinerColor,
+						true, RigDynamicsSolverDraw::ConfinerColor, 
 						GEngine->ConstraintLimitMaterialPrismatic->GetRenderProxy());
 				}
 			}
@@ -306,8 +314,7 @@ void FRigDynamicsSolver::Draw(
 				DI->DrawBox(
 					SimulationSpaceState.ConvertSimSpaceTransformToComponentSpace(BoxShape.TM * Confiner.TM),
 					FTransform(FQuat::Identity, FVector::ZeroVector, FVector(BoxShape.Extents)),
-					RigDynamicsSolverDraw::ConfinerColor,
-					VisualizationSettings.LineThickness);
+					RigDynamicsSolverDraw::ConfinerColor, VisualizationSettings.LineThickness);
 			}
 			for (const RigParticleSimulation::FCapsuleShape& CapsuleShape : Confiner.CapsuleShapes)
 			{
@@ -316,15 +323,13 @@ void FRigDynamicsSolver::Draw(
 				if (CapsuleShape.Length < KINDA_SMALL_NUMBER)
 				{
 					DI->DrawSphere(ShapeTM, FTransform(), CapsuleShape.Radius,
-						RigDynamicsSolverDraw::ConfinerColor,
-						VisualizationSettings.LineThickness,
+						RigDynamicsSolverDraw::ConfinerColor, VisualizationSettings.LineThickness,
 						VisualizationSettings.ShapeDetail);
 				}
 				else
 				{
 					DI->DrawCapsule(ShapeTM, FTransform(), CapsuleShape.Radius, CapsuleShape.Length,
-						RigDynamicsSolverDraw::ConfinerColor,
-						VisualizationSettings.LineThickness,
+						RigDynamicsSolverDraw::ConfinerColor, VisualizationSettings.LineThickness,
 						VisualizationSettings.ShapeDetail);
 				}
 			}
@@ -386,7 +391,50 @@ void FRigDynamicsSolver::Draw(
 
 			RigDynamicsSolverDraw::DrawAngleLimit(
 				DI, ParentPos, ChildPos, TargetDirCS, Target.CosAngleLimit, Target.SinAngleLimit,
-				VisualizationSettings.LineThickness, VisualizationSettings.ShapeDetail);
+				VisualizationSettings.LineThickness, VisualizationSettings.ShapeDetail,
+				RigDynamicsSolverDraw::AngleLimitInsideColor, RigDynamicsSolverDraw::AngleLimitOutsideColor);
+		}
+	}
+
+	// Cone limits (triple-particle grandparent/parent/child angular constraint). Apex at the parent,
+	// axis along the incoming bone direction (grandparent->parent), slant = current parent->child
+	// length so the child sits exactly on the rim when its direction is at the limit.
+	if (GetControlRigDynamicsShow(
+		VisualizationSettings.bShowConeLimits, CVarControlRigDynamicsShowConeLimitsOverride))
+	{
+		const int32 NumConeLimits = SimulationState.ConeLimits.Num();
+		for (int32 Index = 0; Index < NumConeLimits; ++Index)
+		{
+			const RigParticleSimulation::FConeLimitInfo& Info = SimulationState.ConeLimitInfos[Index];
+			const RigParticleSimulation::FConeLimit&     ConeLimit = SimulationState.ConeLimits[Index];
+
+			const RigParticleSimulation::FSimVector& SimGrandparent =
+				SimulationState.Particles[Info.GrandparentIndex].Position;
+			const RigParticleSimulation::FSimVector& SimParent =
+				SimulationState.Particles[Info.ParentIndex].Position;
+
+			const FVector GrandparentPos =
+				SimulationSpaceState.ConvertSimSpacePositionToComponentSpace(SimGrandparent);
+			const FVector ParentPos =
+				SimulationSpaceState.ConvertSimSpacePositionToComponentSpace(SimParent);
+			const FVector ChildPos = SimulationSpaceState.ConvertSimSpacePositionToComponentSpace(
+				SimulationState.Particles[Info.ChildIndex].Position);
+
+			const FVector IncomingBone = ParentPos - GrandparentPos;
+			const float   IncomingLen  = IncomingBone.Size();
+			if (IncomingLen < KINDA_SMALL_NUMBER)
+			{
+				continue;  // Grandparent and parent colocated; no axis to draw against.
+			}
+			const FVector TargetDirCS = IncomingBone / IncomingLen;
+
+			const float CosAngle = FMath::Cos(ConeLimit.Angle);
+			const float SinAngle = FMath::Sin(ConeLimit.Angle);
+
+			RigDynamicsSolverDraw::DrawAngleLimit(
+				DI, ParentPos, ChildPos, TargetDirCS, CosAngle, SinAngle,
+				VisualizationSettings.LineThickness, VisualizationSettings.ShapeDetail,
+				RigDynamicsSolverDraw::ConeLimitInsideColor, RigDynamicsSolverDraw::ConeLimitOutsideColor);
 		}
 	}
 
@@ -404,14 +452,9 @@ void FRigDynamicsSolver::Draw(
 				SimulationSpaceState.ConvertSimSpacePositionToComponentSpace(Particle.Position));
 
 			DI->DrawSphere(
-				ParticleComponentTM,
-				FTransform(),
-				ParticleCollider.Radius,
-				Particle.InvMass != 0.0f
-				? RigDynamicsSolverDraw::SimulatedParticleColor
-				: RigDynamicsSolverDraw::KinematicParticleColor,
-				VisualizationSettings.LineThickness,
-				VisualizationSettings.ShapeDetail);
+				ParticleComponentTM, FTransform(), ParticleCollider.Radius, Particle.InvMass != 0.0f 
+				? RigDynamicsSolverDraw::SimulatedParticleColor : RigDynamicsSolverDraw::KinematicParticleColor,
+				VisualizationSettings.LineThickness, VisualizationSettings.ShapeDetail);
 		}
 	}
 
@@ -439,9 +482,7 @@ void FRigDynamicsSolver::Draw(
 				SimulationSpaceState.ConvertSimSpacePositionToComponentSpace(Particle.Position);
 
 			DI->DrawText(
-				FTransform::Identity, ComponentSpacePos,
-				FString::Printf(TEXT("%.2f"), Value),
-				FLinearColor::White);
+				FTransform::Identity, ComponentSpacePos, FString::Printf(TEXT("%.2f"), Value), FLinearColor::White);
 		}
 	}
 }

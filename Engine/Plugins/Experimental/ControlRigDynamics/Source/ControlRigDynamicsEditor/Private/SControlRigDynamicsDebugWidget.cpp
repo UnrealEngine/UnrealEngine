@@ -35,6 +35,7 @@ namespace ControlRigDynamicsDebugWidgetPrivate
 		TEXT("ControlRig.Dynamics.ShowHardConstraintsOverride"),
 		TEXT("ControlRig.Dynamics.ShowSoftConstraintsOverride"),
 		TEXT("ControlRig.Dynamics.ShowAngleLimitsOverride"),
+		TEXT("ControlRig.Dynamics.ShowConeLimitsOverride"),
 	};
 
 	constexpr int32 ColOverride = 0;
@@ -93,6 +94,8 @@ void SControlRigDynamicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 		"Overrides whether user-authored soft distance constraints are drawn.");
 	const FText ShowAngleLimitsTooltip = LOCTEXT("ShowAngleLimitsTooltip",
 		"Overrides whether per-particle angle-limit cones are drawn.");
+	const FText ShowConeLimitsTooltip = LOCTEXT("ShowConeLimitsTooltip",
+		"Overrides whether triple-particle cone-limit cones are drawn.");
 	const FText ParticleValueDisplayTooltip = LOCTEXT("ParticleValueDisplayTooltip",
 		"Overrides which particle property the numeric overlay prints (None/Radius/Mass/Drag/...).");
 
@@ -118,6 +121,8 @@ void SControlRigDynamicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 		TEXT("ControlRig.Dynamics.ShowSoftConstraintsOverride"), ShowSoftConstraintsTooltip);
 	ShowAngleLimitsBinding = MakeShared<FCVarOverrideToggleBinding>(
 		TEXT("ControlRig.Dynamics.ShowAngleLimitsOverride"), ShowAngleLimitsTooltip);
+	ShowConeLimitsBinding = MakeShared<FCVarOverrideToggleBinding>(
+		TEXT("ControlRig.Dynamics.ShowConeLimitsOverride"), ShowConeLimitsTooltip);
 	ParticleValueDisplayBinding = MakeShared<FCVarEnumDropdownBinding>(
 		TEXT("ControlRig.Dynamics.ParticleValueDisplayOverride"), ParticleValueDisplayTooltip,
 		StaticEnum<ERigDynamicsParticleValueDisplay>(), TEXT("Mass"));
@@ -234,6 +239,11 @@ void SControlRigDynamicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 		ShowAngleLimitsBinding->BuildValueCell());
 
 	AddBindingRow(
+		ShowConeLimitsBinding->BuildOverrideCell(),
+		LOCTEXT("ShowConeLimitsLabel", "Show Cone Limits"), ShowConeLimitsTooltip,
+		ShowConeLimitsBinding->BuildValueCell());
+
+	AddBindingRow(
 		ParticleValueDisplayBinding->BuildOverrideCell(),
 		LOCTEXT("ParticleValueDisplayLabel", "Particle Value Display"), ParticleValueDisplayTooltip,
 		ParticleValueDisplayBinding->BuildValueCell());
@@ -296,6 +306,7 @@ void SControlRigDynamicsDebugWidget::Construct(const FArguments& /*InArgs*/)
 	ShowHardConstraintsBinding->Initialize(WeakSelf);
 	ShowSoftConstraintsBinding->Initialize(WeakSelf);
 	ShowAngleLimitsBinding->Initialize(WeakSelf);
+	ShowConeLimitsBinding->Initialize(WeakSelf);
 	ParticleValueDisplayBinding->Initialize(WeakSelf);
 }
 
