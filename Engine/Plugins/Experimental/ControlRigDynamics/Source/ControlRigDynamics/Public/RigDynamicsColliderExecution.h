@@ -48,6 +48,48 @@ struct FRigUnit_SpawnDynamicsCollider : public FRigUnit_DynamicsBaseMutable
 };
 
 //======================================================================================================================
+// Replaces the entire shape collection on a Dynamics collider. Construction-event only because the
+// solver's parallel arrays are sized at Instantiate time and cannot grow or shrink at runtime; for
+// editing existing shapes during simulation use the per-shape Set nodes (by Name) instead.
+USTRUCT(meta = (DisplayName = "Set Dynamics Collider Shapes", Varying))
+struct FRigUnit_HierarchySetDynamicsColliderShapes : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Collider to be updated
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
+	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
+
+	// The new shape collection (replaces the existing one wholesale)
+	UPROPERTY(meta = (Input))
+	FRigDynamicsShapeCollection Shapes;
+};
+
+//======================================================================================================================
+// Reads the entire shape collection from a Dynamics collider.
+USTRUCT(meta = (DisplayName = "Get Dynamics Collider Shapes", Varying))
+struct FRigUnit_HierarchyGetDynamicsColliderShapes : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Collider to query
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
+	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
+
+	// The collider's shape collection. If the component is missing the output is left empty.
+	UPROPERTY(meta = (Output))
+	FRigDynamicsShapeCollection Shapes;
+};
+
+//======================================================================================================================
 // Sets the properties of a named box shape on a Dynamics collider. Name is used to find the shape.
 USTRUCT(meta = (DisplayName = "Set Dynamics Collider Box", Varying))
 struct FRigUnit_HierarchySetDynamicsColliderBox : public FRigUnit_DynamicsBaseMutable
@@ -64,6 +106,30 @@ struct FRigUnit_HierarchySetDynamicsColliderBox : public FRigUnit_DynamicsBaseMu
 
 	// The box shape data (Name is used to find the shape to update)
 	UPROPERTY(meta = (Input))
+	FRigDynamicsShapeBox Box;
+};
+
+//======================================================================================================================
+// Gets the properties of a named box shape on a Dynamics collider. The shape is looked up by Name.
+USTRUCT(meta = (DisplayName = "Get Dynamics Collider Box", Varying))
+struct FRigUnit_HierarchyGetDynamicsColliderBox : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Collider to query
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
+	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
+
+	// The name of the box shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// The box shape data. If no matching shape is found, the output is left at its default.
+	UPROPERTY(meta = (Output))
 	FRigDynamicsShapeBox Box;
 };
 
@@ -88,6 +154,30 @@ struct FRigUnit_HierarchySetDynamicsColliderCapsule : public FRigUnit_DynamicsBa
 };
 
 //======================================================================================================================
+// Gets the properties of a named capsule shape on a Dynamics collider. The shape is looked up by Name.
+USTRUCT(meta = (DisplayName = "Get Dynamics Collider Capsule", Varying))
+struct FRigUnit_HierarchyGetDynamicsColliderCapsule : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Collider to query
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
+	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
+
+	// The name of the capsule shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// The capsule shape data. If no matching shape is found, the output is left at its default.
+	UPROPERTY(meta = (Output))
+	FRigDynamicsShapeCapsule Capsule;
+};
+
+//======================================================================================================================
 // Sets the properties of a named plane shape on a Dynamics collider. Name is used to find the shape.
 USTRUCT(meta = (DisplayName = "Set Dynamics Collider Plane", Varying))
 struct FRigUnit_HierarchySetDynamicsColliderPlane : public FRigUnit_DynamicsBaseMutable
@@ -104,6 +194,30 @@ struct FRigUnit_HierarchySetDynamicsColliderPlane : public FRigUnit_DynamicsBase
 
 	// The plane shape data (Name is used to find the shape to update)
 	UPROPERTY(meta = (Input))
+	FRigDynamicsShapePlane Plane;
+};
+
+//======================================================================================================================
+// Gets the properties of a named plane shape on a Dynamics collider. The shape is looked up by Name.
+USTRUCT(meta = (DisplayName = "Get Dynamics Collider Plane", Varying))
+struct FRigUnit_HierarchyGetDynamicsColliderPlane : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Collider to query
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
+	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
+
+	// The name of the plane shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// The plane shape data. If no matching shape is found, the output is left at its default.
+	UPROPERTY(meta = (Output))
 	FRigDynamicsShapePlane Plane;
 };
 
@@ -132,6 +246,31 @@ struct FRigUnit_HierarchySetDynamicsColliderBoxTM : public FRigUnit_DynamicsBase
 };
 
 //======================================================================================================================
+// Gets the transform of a named box shape on a Dynamics collider
+USTRUCT(meta = (DisplayName = "Get Dynamics Collider Box TM", Varying))
+struct FRigUnit_HierarchyGetDynamicsColliderBoxTM : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Collider to query
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
+	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
+
+	// The name of the box shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// Position and orientation (scale is ignored). If no matching shape is found, the output is
+	// left at its default.
+	UPROPERTY(meta = (Output))
+	FTransform TM;
+};
+
+//======================================================================================================================
 // Sets the extents of a named box shape on a Dynamics collider
 USTRUCT(meta = (DisplayName = "Set Dynamics Collider Box Extents", Varying))
 struct FRigUnit_HierarchySetDynamicsColliderBoxExtents : public FRigUnit_DynamicsBaseMutable
@@ -152,6 +291,31 @@ struct FRigUnit_HierarchySetDynamicsColliderBoxExtents : public FRigUnit_Dynamic
 
 	// Full extents of the box in each axis
 	UPROPERTY(meta = (Input))
+	FVector Extents = FVector::OneVector * RigDynamicsDefaultShapeSize;
+};
+
+//======================================================================================================================
+// Gets the extents of a named box shape on a Dynamics collider
+USTRUCT(meta = (DisplayName = "Get Dynamics Collider Box Extents", Varying))
+struct FRigUnit_HierarchyGetDynamicsColliderBoxExtents : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Collider to query
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
+	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
+
+	// The name of the box shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// Full extents of the box in each axis. If no matching shape is found, the output is left at
+	// its default.
+	UPROPERTY(meta = (Output))
 	FVector Extents = FVector::OneVector * RigDynamicsDefaultShapeSize;
 };
 
@@ -180,6 +344,31 @@ struct FRigUnit_HierarchySetDynamicsColliderCapsuleTM : public FRigUnit_Dynamics
 };
 
 //======================================================================================================================
+// Gets the transform of a named capsule shape on a Dynamics collider
+USTRUCT(meta = (DisplayName = "Get Dynamics Collider Capsule TM", Varying))
+struct FRigUnit_HierarchyGetDynamicsColliderCapsuleTM : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Collider to query
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
+	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
+
+	// The name of the capsule shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// Position and orientation (scale is ignored), main axis along +Z. If no matching shape is
+	// found, the output is left at its default.
+	UPROPERTY(meta = (Output))
+	FTransform TM;
+};
+
+//======================================================================================================================
 // Sets the radius of a named capsule shape on a Dynamics collider
 USTRUCT(meta = (DisplayName = "Set Dynamics Collider Capsule Radius", Varying))
 struct FRigUnit_HierarchySetDynamicsColliderCapsuleRadius : public FRigUnit_DynamicsBaseMutable
@@ -200,6 +389,30 @@ struct FRigUnit_HierarchySetDynamicsColliderCapsuleRadius : public FRigUnit_Dyna
 
 	// Capsule radius
 	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Centimeters"))
+	float Radius = RigDynamicsDefaultShapeSize;
+};
+
+//======================================================================================================================
+// Gets the radius of a named capsule shape on a Dynamics collider
+USTRUCT(meta = (DisplayName = "Get Dynamics Collider Capsule Radius", Varying))
+struct FRigUnit_HierarchyGetDynamicsColliderCapsuleRadius : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Collider to query
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
+	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
+
+	// The name of the capsule shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// Capsule radius. If no matching shape is found, the output is left at its default.
+	UPROPERTY(meta = (Output, Units = "Centimeters"))
 	float Radius = RigDynamicsDefaultShapeSize;
 };
 
@@ -228,6 +441,31 @@ struct FRigUnit_HierarchySetDynamicsColliderCapsuleLength : public FRigUnit_Dyna
 };
 
 //======================================================================================================================
+// Gets the length of a named capsule shape on a Dynamics collider
+USTRUCT(meta = (DisplayName = "Get Dynamics Collider Capsule Length", Varying))
+struct FRigUnit_HierarchyGetDynamicsColliderCapsuleLength : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Collider to query
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
+	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
+
+	// The name of the capsule shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// Core length of the capsule (total length is Length + 2 * Radius). If no matching shape is
+	// found, the output is left at its default.
+	UPROPERTY(meta = (Output, Units = "Centimeters"))
+	float Length = RigDynamicsDefaultShapeSize;
+};
+
+//======================================================================================================================
 // Sets the transform of a named plane shape on a Dynamics collider
 USTRUCT(meta = (DisplayName = "Set Dynamics Collider Plane TM", Varying))
 struct FRigUnit_HierarchySetDynamicsColliderPlaneTM : public FRigUnit_DynamicsBaseMutable
@@ -252,6 +490,31 @@ struct FRigUnit_HierarchySetDynamicsColliderPlaneTM : public FRigUnit_DynamicsBa
 };
 
 //======================================================================================================================
+// Gets the transform of a named plane shape on a Dynamics collider
+USTRUCT(meta = (DisplayName = "Get Dynamics Collider Plane TM", Varying))
+struct FRigUnit_HierarchyGetDynamicsColliderPlaneTM : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Collider to query
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
+	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
+
+	// The name of the plane shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// Position defines a point on the plane, plane faces +Z. If no matching shape is found, the
+	// output is left at its default.
+	UPROPERTY(meta = (Output))
+	FTransform TM;
+};
+
+//======================================================================================================================
 // Sets the extents of a named plane shape on a Dynamics collider
 USTRUCT(meta = (DisplayName = "Set Dynamics Collider Plane Extents", Varying))
 struct FRigUnit_HierarchySetDynamicsColliderPlaneExtents : public FRigUnit_DynamicsBaseMutable
@@ -272,6 +535,30 @@ struct FRigUnit_HierarchySetDynamicsColliderPlaneExtents : public FRigUnit_Dynam
 
 	// Extents of the plane
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	FVector2D Extents = FVector2D(RigDynamicsDefaultShapeSize * 10.0f);
+};
+
+//======================================================================================================================
+// Gets the extents of a named plane shape on a Dynamics collider
+USTRUCT(meta = (DisplayName = "Get Dynamics Collider Plane Extents", Varying))
+struct FRigUnit_HierarchyGetDynamicsColliderPlaneExtents : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Collider to query
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
+	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
+
+	// The name of the plane shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// Extents of the plane. If no matching shape is found, the output is left at its default.
+	UPROPERTY(meta = (Output))
 	FVector2D Extents = FVector2D(RigDynamicsDefaultShapeSize * 10.0f);
 };
 
