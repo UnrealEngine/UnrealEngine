@@ -102,7 +102,7 @@ static FAutoConsoleVariableRef CVarD3D12RayTracingGPUValidation(
 	TEXT("Whether to perform validation of ray tracing geometry and other structures on the GPU. Requires Shader Model 6. (default = 0)")
 );
 
-// This is required to avoid redundent code static analysis warnings
+// This is required to avoid redundant code static analysis warnings
 // If the static_assert fires the assumptions it is predicated on have been
 // violated and the code should be revisited
 #if WITH_MGPU
@@ -783,7 +783,7 @@ FD3D12RayTracingCompactionRequestHandler::FD3D12RayTracingCompactionRequestHandl
 void FD3D12RayTracingCompactionRequestHandler::RequestCompact(FD3D12RayTracingGeometry* InRTGeometry)
 {
 	uint32 GPUIndex = GetParentDevice()->GetGPUIndex();
-	check(InRTGeometry->AccelerationStructureBuffers[GPUIndex]);
+	check(InRTGeometry->PerGPUData[GPUIndex].AccelerationStructureBuffer);
 	ERayTracingAccelerationStructureFlags GeometryBuildFlags = GetRayTracingAccelerationStructureBuildFlags(InRTGeometry->Initializer);
 	check(EnumHasAllFlags(GeometryBuildFlags, ERayTracingAccelerationStructureFlags::AllowCompaction) &&
 		EnumHasAllFlags(GeometryBuildFlags, ERayTracingAccelerationStructureFlags::FastTrace) &&
@@ -856,7 +856,7 @@ void FD3D12RayTracingCompactionRequestHandler::Update(FD3D12CommandContext& Cont
 	{
 		ActiveRequests.Add(RTGeometry);
 
-		FD3D12ResourceLocation& ResourceLocation = RTGeometry->AccelerationStructureBuffers[GPUIndex].GetReference()->ResourceLocation;
+		FD3D12ResourceLocation& ResourceLocation = RTGeometry->PerGPUData[GPUIndex].AccelerationStructureBuffer.GetReference()->ResourceLocation;
 		ActiveBLASGPUAddresses.Add(ResourceLocation.GetGPUVirtualAddress());
 
 		Context.UpdateResidency(ResourceLocation.GetResource());
@@ -2020,7 +2020,7 @@ public:
 			check(InGeometry == Geometry);
 
 			uint32 GPUIndex = ShaderTable->Device->GetGPUIndex();
-			FD3D12HitGroupSystemParameters SystemParameters = Geometry->HitGroupSystemParameters[GPUIndex][SegmentIndex];
+			FD3D12HitGroupSystemParameters SystemParameters = Geometry->PerGPUData[GPUIndex].HitGroupSystemParameters[SegmentIndex];
 			SystemParameters.RootConstants.UserData = UserData;
 
 			uint32 InlineRecordIndex = ShaderTable->GetInlineRecordIndex(RecordIndex);
@@ -2229,7 +2229,7 @@ public:
 
 		if (Geometry != nullptr)
 		{
-			SystemParameters = Geometry->HitGroupSystemParameters[Device->GetGPUIndex()][GeometrySegmentIndex];
+			SystemParameters = Geometry->PerGPUData[Device->GetGPUIndex()].HitGroupSystemParameters[GeometrySegmentIndex];
 		}
 		else
 		{
@@ -3757,8 +3757,7 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 	DebugName = !Initializer.DebugName.IsNone() ? Initializer.DebugName : NAME_BLAS;
 	OwnerName = Initializer.OwnerName;
 	
-	FMemory::Memzero(bHasPendingCompactionRequests);
-	FMemory::Memzero(bRegisteredAsRenameListener);
+	PerGPUData.SetNum(GNumExplicitGPUsForRendering);
 
 	RegisterD3D12RayTracingGeometry(this);
 
@@ -3822,20 +3821,22 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 	}
 
 	// Allocate acceleration structure buffer
-	FOREACH_GPU(GPUIndex < MAX_NUM_GPUS && GPUIndex < GNumExplicitGPUsForRendering,
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
 	{
-		AccelerationStructureBuffers[GPUIndex] = CreateRayTracingBuffer(Adapter, GPUIndex, SizeInfo.ResultSize, ERayTracingBufferType::AccelerationStructure, DebugName);
-		AccelerationStructureBuffers[GPUIndex]->SetOwnerName(OwnerName);
+		FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
 
-		INC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, AccelerationStructureBuffers[GPUIndex]->GetSize());
-		INC_MEMORY_STAT_BY(STAT_D3D12RayTracingBLASMemory, AccelerationStructureBuffers[GPUIndex]->GetSize());
+		PerGPUState.AccelerationStructureBuffer = CreateRayTracingBuffer(Adapter, GPUIndex, SizeInfo.ResultSize, ERayTracingBufferType::AccelerationStructure, DebugName);
+		PerGPUState.AccelerationStructureBuffer->SetOwnerName(OwnerName);
+
+		INC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
+		INC_MEMORY_STAT_BY(STAT_D3D12RayTracingBLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
 		if (Initializer.bAllowUpdate)
 		{
-			INC_MEMORY_STAT_BY(STAT_D3D12RayTracingDynamicBLASMemory, AccelerationStructureBuffers[GPUIndex]->GetSize());
+			INC_MEMORY_STAT_BY(STAT_D3D12RayTracingDynamicBLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
 		}
 		else
 		{
-			INC_MEMORY_STAT_BY(STAT_D3D12RayTracingStaticBLASMemory, AccelerationStructureBuffers[GPUIndex]->GetSize());
+			INC_MEMORY_STAT_BY(STAT_D3D12RayTracingStaticBLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
 		}
 	});
 
@@ -3857,11 +3858,12 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 
 		RHICmdList.EnqueueLambda([this, SrcResourceLoc = MoveTemp(SrcResourceLoc), bForRendering](FRHICommandListBase& ExecutingCmdList)
 		{
-			FOREACH_GPU(GPUIndex < MAX_NUM_GPUS && GPUIndex < GNumExplicitGPUsForRendering,
+			FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
 			{
 				FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, GPUIndex);
+				FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
 
-				FD3D12Buffer* AccelerationStructure = AccelerationStructureBuffers[GPUIndex];
+				FD3D12Buffer* AccelerationStructure = PerGPUState.AccelerationStructureBuffer;
 
 				Context.RayTracingCommandList()->CopyRaytracingAccelerationStructure(
 					AccelerationStructure->ResourceLocation.GetGPUVirtualAddress(),
@@ -3888,7 +3890,7 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 	else
 	{
 		// Offline data already registered via FD3D12RHICommandInitializeRayTracingGeometry
-		FOREACH_GPU(GPUIndex < MAX_NUM_GPUS && GPUIndex < GNumExplicitGPUsForRendering,
+		FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
 		{
 			RegisterAsRenameListener(GPUIndex);
 		});
@@ -3897,14 +3899,14 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 
 void FD3D12RayTracingGeometry::Swap(FD3D12RayTracingGeometry& Other)
 {
-	FOREACH_GPU(GPUIndex < MAX_NUM_GPUS,
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
 	{
-		::Swap(AccelerationStructureBuffers[GPUIndex], Other.AccelerationStructureBuffers[GPUIndex]);
-		::Swap(bIsAccelerationStructureDirty[GPUIndex], Other.bIsAccelerationStructureDirty[GPUIndex]);
+		::Swap(PerGPUData[GPUIndex].AccelerationStructureBuffer, Other.PerGPUData[GPUIndex].AccelerationStructureBuffer);
+		::Swap(PerGPUData[GPUIndex].bIsAccelerationStructureDirty, Other.PerGPUData[GPUIndex].bIsAccelerationStructureDirty);
 	});
 	::Swap(AccelerationStructureCompactedSize, Other.AccelerationStructureCompactedSize);
 
-	FOREACH_GPU(GPUIndex < MAX_NUM_GPUS && GPUIndex < GNumExplicitGPUsForRendering,
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
 	{
 		UnregisterAsRenameListener(GPUIndex);
 	});
@@ -3915,7 +3917,7 @@ void FD3D12RayTracingGeometry::Swap(FD3D12RayTracingGeometry& Other)
 
 	checkf(Initializer.Segments.Num() > 0, TEXT("Ray tracing geometry must be initialized with at least one segment."));
 
-	FOREACH_GPU(GPUIndex < MAX_NUM_GPUS && GPUIndex < GNumExplicitGPUsForRendering,
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
 	{
 		RegisterAsRenameListener(GPUIndex);
 		SetupHitGroupSystemParameters(GPUIndex);
@@ -3927,42 +3929,44 @@ void FD3D12RayTracingGeometry::ReleaseUnderlyingResource()
 	UnregisterD3D12RayTracingGeometry(this);
 
 	// Remove compaction request if still pending
-	FOREACH_GPU(GPUIndex < MAX_NUM_GPUS,
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
 	{
-		if (bHasPendingCompactionRequests[GPUIndex])
+		FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
+		if (PerGPUState.bHasPendingCompactionRequests)
 		{
-			check(AccelerationStructureBuffers[GPUIndex]);
-			FD3D12Device* Device = AccelerationStructureBuffers[GPUIndex].GetReference()->GetParentDevice();
+			check(PerGPUState.AccelerationStructureBuffer);
+			FD3D12Device* Device = PerGPUState.AccelerationStructureBuffer.GetReference()->GetParentDevice();
 			bool bRequestFound = Device->GetRayTracingCompactionRequestHandler()->ReleaseRequest(this);
 			check(bRequestFound);
-			bHasPendingCompactionRequests[GPUIndex] = false;
+			PerGPUState.bHasPendingCompactionRequests = false;
 		}
 	});
 
 	// Unregister as dependent resource on vertex and index buffers & clear the SRVs
-	FOREACH_GPU(GPUIndex < MAX_NUM_GPUS,
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
 	{
-		HitGroupSystemIndexBufferSRV[GPUIndex].Reset();
-		HitGroupSystemSegmentVertexBufferSRVs[GPUIndex].Empty();
+		FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
+		PerGPUState.HitGroupSystemIndexBufferSRV.Reset();
+		PerGPUState.HitGroupSystemSegmentVertexBufferSRVs.Empty();
 
 		UnregisterAsRenameListener(GPUIndex);
 	});
 
-	for (TRefCountPtr<FD3D12Buffer>& Buffer : AccelerationStructureBuffers)
+	for (FPerGPUState& GPUState : PerGPUData)
 	{
-		if (Buffer)
+		if (GPUState.AccelerationStructureBuffer)
 		{
-			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, Buffer->GetSize());
-			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingBLASMemory, Buffer->GetSize());
+			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, GPUState.AccelerationStructureBuffer->GetSize());
+			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingBLASMemory, GPUState.AccelerationStructureBuffer->GetSize());
 
 			ERayTracingAccelerationStructureFlags BuildFlags = GetRayTracingAccelerationStructureBuildFlags(Initializer);
 			if (EnumHasAllFlags(BuildFlags, ERayTracingAccelerationStructureFlags::AllowUpdate))
 			{
-				DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingDynamicBLASMemory, Buffer->GetSize());
+				DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingDynamicBLASMemory, GPUState.AccelerationStructureBuffer->GetSize());
 			}
 			else
 			{
-				DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingStaticBLASMemory, Buffer->GetSize());
+				DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingStaticBLASMemory, GPUState.AccelerationStructureBuffer->GetSize());
 			}
 		}
 	}
@@ -3980,18 +3984,15 @@ void FD3D12RayTracingGeometry::ReleaseUnderlyingResource()
 	}
 
 	// Reset members
-	for (TRefCountPtr<FD3D12Buffer>& Buffer : AccelerationStructureBuffers)
+	for (FPerGPUState& GPUState : PerGPUData)
 	{
-		Buffer.SafeRelease();
+		GPUState.AccelerationStructureBuffer.SafeRelease();
+		GPUState.HitGroupSystemParameters.Empty();
 	}
 
 	Initializer = {};
 
 	AccelerationStructureCompactedSize = 0;
-	for (TArray<FD3D12HitGroupSystemParameters>& HitGroupParametersForGPU : HitGroupSystemParameters)
-	{
-		HitGroupParametersForGPU.Empty();
-	}
 }
 
 FD3D12RayTracingGeometry::~FD3D12RayTracingGeometry()
@@ -4011,11 +4012,13 @@ bool FD3D12RayTracingGeometry::AllocateBufferSRVs(uint32 InGPUIndex)
 {
 	bool bAnyBuffersUpdated = false;
 
+	FPerGPUState& PerGPUState = PerGPUData[InGPUIndex];
+
 	// Procedural doesn't need any SRVs for index buffer
 	if (Initializer.IndexBuffer && (Initializer.GeometryType == RTGT_Triangles || Initializer.GeometryType == RTGT_LinearSweptSpheres)
 #if !DO_CHECK
 		// if checks are not enabled then simply early out when HitGroupSystemIndexBufferSRV is already created because we don't support updating them
-		&& HitGroupSystemIndexBufferSRV[InGPUIndex] == nullptr		
+		&& PerGPUState.HitGroupSystemIndexBufferSRV == nullptr		
 #endif	
 		)
 	{
@@ -4044,27 +4047,27 @@ bool FD3D12RayTracingGeometry::AllocateBufferSRVs(uint32 InGPUIndex)
 		SRVDesc.Buffer.StructureByteStride = 0;
 
 #if DO_CHECK
-		if (HitGroupSystemIndexBufferSRV[InGPUIndex])
+		if (PerGPUState.HitGroupSystemIndexBufferSRV)
 		{
 			// Validate that current index buffer view hasn't changed
-			D3D12_SHADER_RESOURCE_VIEW_DESC CurrentSRVDesc = HitGroupSystemIndexBufferSRV[InGPUIndex]->GetD3DDesc();
+			D3D12_SHADER_RESOURCE_VIEW_DESC CurrentSRVDesc = PerGPUState.HitGroupSystemIndexBufferSRV->GetD3DDesc();
 			check(SRVDesc.Buffer.FirstElement == CurrentSRVDesc.Buffer.FirstElement &&
 				SRVDesc.Buffer.NumElements == CurrentSRVDesc.Buffer.NumElements &&
-				IndexBuffer == HitGroupSystemIndexBufferSRV[InGPUIndex]->GetShaderResource());
+				IndexBuffer == PerGPUState.HitGroupSystemIndexBufferSRV->GetShaderResource());
 		}
 		else
 #endif // DO_CHECK
 		{
-			HitGroupSystemIndexBufferSRV[InGPUIndex] = MakeShared<FD3D12ShaderResourceView>(GetParentAdapter()->GetDevice(InGPUIndex), InGPUIndex > 0 ? HitGroupSystemIndexBufferSRV[0].Get() : nullptr, ERHIDescriptorType::BufferSRV);
-			HitGroupSystemIndexBufferSRV[InGPUIndex]->CreateView(IndexBuffer, SRVDesc, FD3D12ShaderResourceView::EFlags::None);
+			PerGPUState.HitGroupSystemIndexBufferSRV = MakeShared<FD3D12ShaderResourceView>(GetParentAdapter()->GetDevice(InGPUIndex), InGPUIndex > 0 ? PerGPUData[0].HitGroupSystemIndexBufferSRV.Get() : nullptr, ERHIDescriptorType::BufferSRV);
+			PerGPUState.HitGroupSystemIndexBufferSRV->CreateView(IndexBuffer, SRVDesc, FD3D12ShaderResourceView::EFlags::None);
 		
 			bAnyBuffersUpdated = true;
 		}
 	}
 
-	if (HitGroupSystemSegmentVertexBufferSRVs[InGPUIndex].Num() != Initializer.Segments.Num())
+	if (PerGPUState.HitGroupSystemSegmentVertexBufferSRVs.Num() != Initializer.Segments.Num())
 	{		
-		HitGroupSystemSegmentVertexBufferSRVs[InGPUIndex].SetNum(Initializer.Segments.Num());
+		PerGPUState.HitGroupSystemSegmentVertexBufferSRVs.SetNum(Initializer.Segments.Num());
 	}
 
 	for (int32 SegmentIndex = 0; SegmentIndex < Initializer.Segments.Num(); ++SegmentIndex)
@@ -4091,7 +4094,7 @@ bool FD3D12RayTracingGeometry::AllocateBufferSRVs(uint32 InGPUIndex)
 		SRVDesc.Buffer.StructureByteStride = 0;
 
 		bool bCreateNewSRV = true;
-		FD3D12ShaderResourceView* CurrentVertexBufferSRV = SegmentIndex < HitGroupSystemSegmentVertexBufferSRVs[InGPUIndex].Num() ? HitGroupSystemSegmentVertexBufferSRVs[InGPUIndex][SegmentIndex].Get() : nullptr;
+		FD3D12ShaderResourceView* CurrentVertexBufferSRV = SegmentIndex < PerGPUState.HitGroupSystemSegmentVertexBufferSRVs.Num() ? PerGPUState.HitGroupSystemSegmentVertexBufferSRVs[SegmentIndex].Get() : nullptr;
 		if (CurrentVertexBufferSRV)
 		{
 			D3D12_SHADER_RESOURCE_VIEW_DESC CurrentSRVDesc = CurrentVertexBufferSRV->GetD3DDesc();
@@ -4108,14 +4111,14 @@ bool FD3D12RayTracingGeometry::AllocateBufferSRVs(uint32 InGPUIndex)
 			FD3D12ShaderResourceView* FirstLinkedObject = nullptr;
 			if (InGPUIndex > 0)
 			{
-				if (HitGroupSystemSegmentVertexBufferSRVs[0].Num() > SegmentIndex)
+				if (PerGPUData[0].HitGroupSystemSegmentVertexBufferSRVs.Num() > SegmentIndex)
 				{
-					FirstLinkedObject = HitGroupSystemSegmentVertexBufferSRVs[0][SegmentIndex].Get();
+					FirstLinkedObject = PerGPUData[0].HitGroupSystemSegmentVertexBufferSRVs[SegmentIndex].Get();
 				}
 			}
 			TSharedPtr<FD3D12ShaderResourceView> VertexBufferSRV = MakeShared<FD3D12ShaderResourceView>(GetParentAdapter()->GetDevice(InGPUIndex), FirstLinkedObject, ERHIDescriptorType::BufferSRV);
 			VertexBufferSRV->CreateView(VertexBuffer, SRVDesc, FD3D12ShaderResourceView::EFlags::None);
-			HitGroupSystemSegmentVertexBufferSRVs[InGPUIndex][SegmentIndex] = VertexBufferSRV;
+			PerGPUState.HitGroupSystemSegmentVertexBufferSRVs[SegmentIndex] = VertexBufferSRV;
 
 			bAnyBuffersUpdated = true;
 		}
@@ -4131,8 +4134,10 @@ void FD3D12RayTracingGeometry::RegisterAsRenameListener(uint32 InGPUIndex)
 	{
 		return;
 	}
+
+	FPerGPUState& PerGPUState = PerGPUData[InGPUIndex];
 	
-	check(!bRegisteredAsRenameListener[InGPUIndex]);
+	check(!PerGPUState.bRegisteredAsRenameListener);
 
 	FD3D12Buffer* IndexBuffer = FD3D12DynamicRHI::ResourceCast(Initializer.IndexBuffer.GetReference(), InGPUIndex);
 	if (IndexBuffer)
@@ -4152,12 +4157,14 @@ void FD3D12RayTracingGeometry::RegisterAsRenameListener(uint32 InGPUIndex)
 		}
 	}
 
-	bRegisteredAsRenameListener[InGPUIndex] = true;
+	PerGPUState.bRegisteredAsRenameListener = true;
 }
 
 void FD3D12RayTracingGeometry::UnregisterAsRenameListener(uint32 InGPUIndex)
 {
-	if (!bRegisteredAsRenameListener[InGPUIndex])
+	FPerGPUState& PerGPUState = PerGPUData[InGPUIndex];
+
+	if (!PerGPUState.bRegisteredAsRenameListener)
 	{
 		return;
 	}
@@ -4182,7 +4189,7 @@ void FD3D12RayTracingGeometry::UnregisterAsRenameListener(uint32 InGPUIndex)
 		}
 	}
 
-	bRegisteredAsRenameListener[InGPUIndex] = false;
+	PerGPUState.bRegisteredAsRenameListener = false;
 }
 
 void FD3D12RayTracingGeometry::ResourceRenamed(FD3D12ContextArray const& Contexts, FD3D12BaseShaderResource* InRenamedResource, FD3D12ResourceLocation* InNewResourceLocation)
@@ -4240,7 +4247,7 @@ void FD3D12RayTracingGeometry::UpdateResidency(FD3D12CommandContext& CommandCont
 	}
 
 	const uint32 GPUIndex = CommandContext.GetGPUIndex();
-	CommandContext.UpdateResidency(AccelerationStructureBuffers[GPUIndex]->GetResource());
+	CommandContext.UpdateResidency(PerGPUData[GPUIndex].AccelerationStructureBuffer->GetResource());
 }
 
 void FD3D12RayTracingGeometry::SetupHitGroupSystemParameters(uint32 InGPUIndex)
@@ -4256,7 +4263,9 @@ void FD3D12RayTracingGeometry::SetupHitGroupSystemParameters(uint32 InGPUIndex)
 
 	if (bAnyBuffersUpdated)
 	{
-		TArray<FD3D12HitGroupSystemParameters>& HitGroupSystemParametersForThisGPU = HitGroupSystemParameters[InGPUIndex];
+		FPerGPUState& PerGPUState = PerGPUData[InGPUIndex];
+
+		TArray<FD3D12HitGroupSystemParameters>& HitGroupSystemParametersForThisGPU = PerGPUState.HitGroupSystemParameters;
 		HitGroupSystemParametersForThisGPU.Reset(Initializer.Segments.Num());
 
 		FD3D12Buffer* IndexBuffer = FD3D12DynamicRHI::ResourceCast(Initializer.IndexBuffer.GetReference(), InGPUIndex);
@@ -4271,7 +4280,7 @@ void FD3D12RayTracingGeometry::SetupHitGroupSystemParameters(uint32 InGPUIndex)
 			SystemParameters.RootConstants.SetVertexAndIndexStride(Segment.VertexBufferStride, IndexStride);
 			if (bBindless)
 			{
-				SystemParameters.BindlessHitGroupSystemVertexBuffer = HitGroupSystemSegmentVertexBufferSRVs[InGPUIndex][SegmentIndex]->GetBindlessHandle().GetIndex();
+				SystemParameters.BindlessHitGroupSystemVertexBuffer = PerGPUState.HitGroupSystemSegmentVertexBufferSRVs[SegmentIndex]->GetBindlessHandle().GetIndex();
 			}
 			else
 			{
@@ -4282,7 +4291,7 @@ void FD3D12RayTracingGeometry::SetupHitGroupSystemParameters(uint32 InGPUIndex)
 			{
 				if (bBindless)
 				{
-					SystemParameters.BindlessHitGroupSystemIndexBuffer = HitGroupSystemIndexBufferSRV[InGPUIndex]->GetBindlessHandle().GetIndex();
+					SystemParameters.BindlessHitGroupSystemIndexBuffer = PerGPUState.HitGroupSystemIndexBufferSRV->GetBindlessHandle().GetIndex();
 				}
 				else
 				{
@@ -4319,7 +4328,7 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDesc(FD3D12Comman
 
 	FD3D12Buffer* IndexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Initializer.IndexBuffer.GetReference());
 		
-	const TArray<FD3D12HitGroupSystemParameters>& HitGroupSystemParametersForThisGPU = HitGroupSystemParameters[GPUIndex];
+	const TArray<FD3D12HitGroupSystemParameters>& HitGroupSystemParametersForThisGPU = PerGPUData[GPUIndex].HitGroupSystemParameters;
 	check(HitGroupSystemParametersForThisGPU.Num() == Initializer.Segments.Num());
 
 	ERayTracingAccelerationStructureFlags BuildFlags = GetRayTracingAccelerationStructureBuildFlags(Initializer);
@@ -4422,10 +4431,10 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDesc(FD3D12Comman
 
 	D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC BuildDesc = {};
 	BuildDesc.Inputs = PrebuildDescInputs;
-	BuildDesc.DestAccelerationStructureData = AccelerationStructureBuffers[GPUIndex]->ResourceLocation.GetGPUVirtualAddress();
+	BuildDesc.DestAccelerationStructureData = PerGPUData[GPUIndex].AccelerationStructureBuffer->ResourceLocation.GetGPUVirtualAddress();
 	BuildDesc.ScratchAccelerationStructureData = ScratchBufferAddress;
 	BuildDesc.SourceAccelerationStructureData = bIsUpdate
-		? AccelerationStructureBuffers[GPUIndex]->ResourceLocation.GetGPUVirtualAddress()
+		? PerGPUData[GPUIndex].AccelerationStructureBuffer->ResourceLocation.GetGPUVirtualAddress()
 		: D3D12_GPU_VIRTUAL_ADDRESS(0);
 
 	OutDesc = BuildDesc;
@@ -4450,7 +4459,7 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDescEx(FD3D12Comm
 
 	FD3D12Buffer* IndexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Initializer.IndexBuffer.GetReference());
 		
-	const TArray<FD3D12HitGroupSystemParameters>& HitGroupSystemParametersForThisGPU = HitGroupSystemParameters[GPUIndex];
+	const TArray<FD3D12HitGroupSystemParameters>& HitGroupSystemParametersForThisGPU = PerGPUData[GPUIndex].HitGroupSystemParameters;
 	check(HitGroupSystemParametersForThisGPU.Num() == Initializer.Segments.Num());
 
 	TranslateRayTracingGeometryDescsEx(Initializer, OutGeometryDescsEx);
@@ -4530,10 +4539,10 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDescEx(FD3D12Comm
 	OutDescEx.inputs.geometryDescStrideInBytes = sizeof(NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX);
 	OutDescEx.inputs.pGeometryDescs = OutGeometryDescsEx.GetData();
 
-	OutDescEx.destAccelerationStructureData = AccelerationStructureBuffers[GPUIndex]->ResourceLocation.GetGPUVirtualAddress();
+	OutDescEx.destAccelerationStructureData = PerGPUData[GPUIndex].AccelerationStructureBuffer->ResourceLocation.GetGPUVirtualAddress();
 	OutDescEx.scratchAccelerationStructureData = ScratchBufferAddress;
 	OutDescEx.sourceAccelerationStructureData = bIsUpdate
-		? AccelerationStructureBuffers[GPUIndex]->ResourceLocation.GetGPUVirtualAddress()
+		? PerGPUData[GPUIndex].AccelerationStructureBuffer->ResourceLocation.GetGPUVirtualAddress()
 		: D3D12_GPU_VIRTUAL_ADDRESS(0);
 }
 #endif
@@ -4547,9 +4556,12 @@ static bool ShouldCompactAfterBuild(ERayTracingAccelerationStructureFlags BuildF
 void FD3D12RayTracingGeometry::CompactAccelerationStructure(FD3D12CommandContext& CommandContext, uint32 InGPUIndex, uint64 InSizeAfterCompaction)
 {
 	LLM_SCOPE_BYNAME(TEXT("FD3D12RT/CompactBLAS"));
+
+	FPerGPUState& PerGPUState = PerGPUData[InGPUIndex];
+
 	// Should have a pending request
-	check(bHasPendingCompactionRequests[InGPUIndex]);
-	bHasPendingCompactionRequests[InGPUIndex] = false;
+	check(PerGPUState.bHasPendingCompactionRequests);
+	PerGPUState.bHasPendingCompactionRequests = false;
 
 	ensureMsgf(InSizeAfterCompaction > 0, TEXT("Compacted acceleration structure size is expected to be non-zero. This error suggests that GPU readback synchronization is broken."));
 	if (InSizeAfterCompaction == 0)
@@ -4557,27 +4569,27 @@ void FD3D12RayTracingGeometry::CompactAccelerationStructure(FD3D12CommandContext
 		return;
 	}
 
-	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, AccelerationStructureBuffers[InGPUIndex]->GetSize());
-	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingBLASMemory, AccelerationStructureBuffers[InGPUIndex]->GetSize());
-	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingStaticBLASMemory, AccelerationStructureBuffers[InGPUIndex]->GetSize());
+	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
+	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingBLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
+	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingStaticBLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
 
 	UnregisterD3D12RayTracingGeometry(this);
 
 	// Move old AS into this temporary variable which gets released when this function returns
-	TRefCountPtr<FD3D12Buffer> OldAccelerationStructure = AccelerationStructureBuffers[InGPUIndex];
+	TRefCountPtr<FD3D12Buffer> OldAccelerationStructure = PerGPUState.AccelerationStructureBuffer;
 
-	AccelerationStructureBuffers[InGPUIndex] = CreateRayTracingBuffer(CommandContext.GetParentAdapter(), InGPUIndex, InSizeAfterCompaction, ERayTracingBufferType::AccelerationStructure, DebugName);
-	AccelerationStructureBuffers[InGPUIndex]->SetOwnerName(OwnerName);
+	PerGPUState.AccelerationStructureBuffer = CreateRayTracingBuffer(CommandContext.GetParentAdapter(), InGPUIndex, InSizeAfterCompaction, ERayTracingBufferType::AccelerationStructure, DebugName);
+	PerGPUState.AccelerationStructureBuffer->SetOwnerName(OwnerName);
 
-	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, AccelerationStructureBuffers[InGPUIndex]->GetSize());
-	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingBLASMemory, AccelerationStructureBuffers[InGPUIndex]->GetSize());
-	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingStaticBLASMemory, AccelerationStructureBuffers[InGPUIndex]->GetSize());
+	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
+	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingBLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
+	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingStaticBLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
 
 	CommandContext.UpdateResidency(OldAccelerationStructure->GetResource());
-	CommandContext.UpdateResidency(AccelerationStructureBuffers[InGPUIndex]->GetResource());
+	CommandContext.UpdateResidency(PerGPUState.AccelerationStructureBuffer->GetResource());
 
 	CommandContext.RayTracingCommandList()->CopyRaytracingAccelerationStructure(
-		AccelerationStructureBuffers[InGPUIndex]->ResourceLocation.GetGPUVirtualAddress(),
+		PerGPUState.AccelerationStructureBuffer->ResourceLocation.GetGPUVirtualAddress(),
 		OldAccelerationStructure->ResourceLocation.GetGPUVirtualAddress(),
 		D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE_COMPACT
 	);
@@ -4590,6 +4602,8 @@ void FD3D12RayTracingGeometry::CompactAccelerationStructure(FD3D12CommandContext
 FD3D12RayTracingScene::FD3D12RayTracingScene(FD3D12Adapter* Adapter, FRayTracingSceneInitializer InInitializer)
 	: FD3D12AdapterChild(Adapter), Initializer(MoveTemp(InInitializer))
 {
+	PerGPUData.SetNum(GNumExplicitGPUsForRendering);
+
 	INC_DWORD_STAT(STAT_D3D12RayTracingAllocatedTLAS);
 
 	checkf(Initializer.Lifetime == RTSL_SingleFrame, TEXT("Only single-frame ray tracing scenes are currently implemented."));
@@ -4607,15 +4621,15 @@ FD3D12RayTracingScene::~FD3D12RayTracingScene()
 
 void FD3D12RayTracingScene::ReleaseBuffer()
 {
-	for (auto& AccelerationStructureBuffer : AccelerationStructureBuffers)
+	for (FPerGPUState& GPUState : PerGPUData)
 	{
-		if (AccelerationStructureBuffer)
+		if (GPUState.AccelerationStructureBuffer)
 		{
-			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, AccelerationStructureBuffer->GetSize());
-			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingTLASMemory, AccelerationStructureBuffer->GetSize());
+			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, GPUState.AccelerationStructureBuffer->GetSize());
+			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingTLASMemory, GPUState.AccelerationStructureBuffer->GetSize());
 		}
 
-		AccelerationStructureBuffer = nullptr;
+		GPUState.AccelerationStructureBuffer = nullptr;
 	}
 }
 
@@ -4623,19 +4637,21 @@ void FD3D12RayTracingScene::BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOffs
 {
 	check(SizeInfo.ResultSize + InBufferOffset <= InBuffer->GetSize());
 
-	for (uint32 GPUIndex = 0; GPUIndex < GNumExplicitGPUsForRendering; ++GPUIndex)
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
 	{
-		if (AccelerationStructureBuffers[GPUIndex])
+		FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
+
+		if (PerGPUState.AccelerationStructureBuffer)
 		{
-			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, AccelerationStructureBuffers[GPUIndex]->GetSize());
-			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingTLASMemory, AccelerationStructureBuffers[GPUIndex]->GetSize());
+			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
+			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingTLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
 		}
 
-		AccelerationStructureBuffers[GPUIndex] = FD3D12CommandContext::RetrieveObject<FD3D12Buffer>(InBuffer, GPUIndex);
+		PerGPUState.AccelerationStructureBuffer = FD3D12CommandContext::RetrieveObject<FD3D12Buffer>(InBuffer, GPUIndex);
 
-		INC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, AccelerationStructureBuffers[GPUIndex]->GetSize());
-		INC_MEMORY_STAT_BY(STAT_D3D12RayTracingTLASMemory, AccelerationStructureBuffers[GPUIndex]->GetSize());
-	}
+		INC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
+		INC_MEMORY_STAT_BY(STAT_D3D12RayTracingTLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
+	});
 
 	BufferOffset = InBufferOffset;
 }
@@ -4730,7 +4746,7 @@ void PrepareAccelerationStructureBuild(
 
 	// Make necessary resources resident
 
-	TRefCountPtr<FD3D12Buffer>& AccelerationStructureBuffer = Scene.AccelerationStructureBuffers[GPUIndex];
+	TRefCountPtr<FD3D12Buffer>& AccelerationStructureBuffer = Scene.PerGPUData[GPUIndex].AccelerationStructureBuffer;
 	checkf(AccelerationStructureBuffer.IsValid(),
 		TEXT("Acceleration structure buffer must be set for this scene using RHIBindAccelerationStructureMemory() before build command is issued."));
 
@@ -4742,7 +4758,7 @@ void PrepareAccelerationStructureBuild(
 		// at the same time also gather resources that need to be resident when using TLAS
 		TRACE_CPUPROFILER_EVENT_SCOPE(UpdateTLASResidency);
 
-		TArray<const FD3D12Resource*>& ResourcesToMakeResidentForThisGPU = Scene.ResourcesToMakeResident[GPUIndex];
+		TArray<const FD3D12Resource*>& ResourcesToMakeResidentForThisGPU = Scene.PerGPUData[GPUIndex].ResourcesToMakeResident;
 
 		ResourcesToMakeResidentForThisGPU.Reset(0);
 
@@ -4792,9 +4808,9 @@ void PrepareAccelerationStructureBuild(
 			checkf(!Geometry->IsDirty(CommandContext.GetGPUIndex()),
 				TEXT("Acceleration structures for all geometries must be built before building the top level acceleration structure for the scene."));
 
-			CommandContext.UpdateResidency(Geometry->AccelerationStructureBuffers[GPUIndex]->ResourceLocation.GetResource());
+			CommandContext.UpdateResidency(Geometry->PerGPUData[GPUIndex].AccelerationStructureBuffer->ResourceLocation.GetResource());
 
-			AddResidencyHandleForResource(Geometry->AccelerationStructureBuffers[GPUIndex]->GetResource());
+			AddResidencyHandleForResource(Geometry->PerGPUData[GPUIndex].AccelerationStructureBuffer->GetResource());
 
 			if (GRHIGlobals.RayTracing.SupportsShaders || GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT)
 			{
@@ -4890,8 +4906,9 @@ void FD3D12RayTracingScene::UpdateResidency(FD3D12CommandContext& CommandContext
 {
 #if ENABLE_RESIDENCY_MANAGEMENT
 	const uint32 GPUIndex = CommandContext.GetGPUIndex();
-	CommandContext.UpdateResidency(AccelerationStructureBuffers[GPUIndex]->GetResource());
-	for (const FD3D12Resource* Resource : ResourcesToMakeResident[GPUIndex])
+	const FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
+	CommandContext.UpdateResidency(PerGPUState.AccelerationStructureBuffer->GetResource());
+	for (const FD3D12Resource* Resource : PerGPUState.ResourcesToMakeResident)
 	{
 		CommandContext.UpdateResidency(Resource);
 	}
@@ -5095,7 +5112,7 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 			if (ShouldCompactAfterBuild(GeometryBuildFlags))
 			{
 				GetParentDevice()->GetRayTracingCompactionRequestHandler()->RequestCompact(Geometry);
-				Geometry->bHasPendingCompactionRequests[GPUIndex] = true;
+				Geometry->PerGPUData[GPUIndex].bHasPendingCompactionRequests = true;
 			}
 
 			Geometry->SetDirty(GetGPUMask(), false);
