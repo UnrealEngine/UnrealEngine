@@ -1214,9 +1214,8 @@ void UNavigationSystemV1::ConstructNavOctree()
 
 bool UNavigationSystemV1::ConditionalPopulateNavOctree()
 {
-	// Discard all navigation updates caused by octree construction
-	UE_LOGF(LogNavigationDirtyArea, VeryVerbose, "%s: Reseting Dirty Areas added during octree construction. DirtyAreas.Num = [%d].", __FUNCTION__, DefaultDirtyAreasController.DirtyAreas.Num());
-	TGuardValue<TArray<FNavigationDirtyArea>> DirtyGuard(DefaultDirtyAreasController.DirtyAreas, TArray<FNavigationDirtyArea>());
+	// Suppress dirty areas that are side-effects of registering elements into the octree.
+	FGuardValue_Bitfield(DefaultDirtyAreasController.bIsSuppressingDirtyAreas, true);
 
 	// See if any of registered navigation data need navoctree
 	bSupportRebuilding = RequiresNavOctree();

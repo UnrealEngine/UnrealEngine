@@ -34,6 +34,10 @@ struct FNavigationDirtyAreasController
 	uint8 bCanAccumulateDirtyAreas : 1;
 	uint8 bUseWorldPartitionedDynamicMode : 1;
 
+	/** When true, AddArea/AddAreas calls are skipped.
+	 * Used during octree construction to avoid accumulating dirty areas that are side-effects of registering elements into the octree. */
+	uint8 bIsSuppressingDirtyAreas : 1;
+
 #if !UE_BUILD_SHIPPING
 	uint8 bDirtyAreasReportedWhileAccumulationLocked : 1;
 private:
