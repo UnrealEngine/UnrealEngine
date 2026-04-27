@@ -48,6 +48,8 @@ public:
 	virtual EPCGEditorPermissionMode GetPermissionMode() const { return PermissionMode; }
 	virtual void TransferPropertyBagMetadataIntoHierarchy(UPCGGraph* Graph) const override;
 	virtual UObject* CreatePropertyBagHierarchyRootObject(UPCGGraph* Graph) const override;
+	virtual void ConnectPropertyBagHierarchyRootObjectModifyDelegate(UPCGGraph* Graph) const override;
+	virtual void GraphIsBeingDestroyed(UPCGGraph* Graph) const override;
 
 	static const FPCGDeltaVisualizationRegistry& GetConstDeltaVisualizationRegistry();
 	static FPCGDeltaVisualizationRegistry& GetMutableDeltaVisualizationRegistry();
