@@ -217,17 +217,14 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? TScriptInterfaceProperty(UhtPropertyResolveArgs args)
 		{
-			UhtClass? propertyClass = args.ParseTemplateObject(UhtTemplateObjectMode.PreserveNativeInterface);
-			if (propertyClass == null)
+			return args.ParseTemplateClassProperty(UhtTemplateObjectMode.PreserveNativeInterface, (propertyClass, typeStartPos) =>
 			{
-				return null;
-			}
-
-			if (propertyClass.ClassFlags.HasAnyFlags(EClassFlags.Interface))
-			{
-				return new UhtInterfaceProperty(args.PropertySettings, propertyClass);
-			}
-			return new UhtObjectProperty(args.PropertySettings, UhtObjectCppForm.NativeObject, propertyClass, EPropertyFlags.UObjectWrapper);
+				if (propertyClass.ClassFlags.HasAnyFlags(EClassFlags.Interface))
+				{
+					return new UhtInterfaceProperty(args.PropertySettings, propertyClass);
+				}
+				return new UhtObjectProperty(args.PropertySettings, UhtObjectCppForm.NativeObject, propertyClass, EPropertyFlags.UObjectWrapper);
+			});
 		}
 		#endregion
 	}

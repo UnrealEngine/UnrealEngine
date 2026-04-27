@@ -32,12 +32,18 @@ namespace EpicGames.UHT.Utils
 	public enum UhtTemplateObjectMode
 	{
 		/// <summary>
-		/// If the specified type.  If the type is a native interface, return the UInterface
+		/// Any class, but if the type is a native interface, return the UInterface
 		/// </summary>
-		Normal,
+		Class,
 
 		/// <summary>
-		/// If a native interface is specified, return it
+		/// Any class, but if the type is a native interface, return the UInterface.
+		/// "const" isn't allowed in the type definition.
+		/// </summary>
+		ClassNoConst,
+
+		/// <summary>
+		/// Any class, but if a native interface is specified, return it
 		/// </summary>
 		PreserveNativeInterface,
 
@@ -209,7 +215,7 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		/// <param name="mode">Adjust what is returned and/or what is searched</param>
 		/// <returns>Referenced class</returns>
-		public readonly UhtClass? ParseTemplateObject(UhtTemplateObjectMode mode)
+		public readonly UhtClass? ParseTemplateClass(UhtTemplateObjectMode mode)
 		{
 			if (TokenReader.TryOptional("const"))
 			{
@@ -225,10 +231,10 @@ namespace EpicGames.UHT.Utils
 			UhtTokenList? identifier = null;
 			TokenReader
 				.Require('<')
-				.Optional("const", () => { isNativeConstTemplateArg = true; })
+				.If(mode != UhtTemplateObjectMode.ClassNoConst, (tokenReader) => tokenReader.Optional("const", () => { isNativeConstTemplateArg = true; }))
 				.Optional("class")
 				.RequireCppIdentifier(UhtCppIdentifierOptions.None, tokenList => { identifier = tokenList; })
-				.Optional("const", () => { isNativeConstTemplateArg = true; })
+				.If(mode != UhtTemplateObjectMode.ClassNoConst, (tokenReader) => tokenReader.Optional("const", () => { isNativeConstTemplateArg = true; }))
 				.Require('>');
 
 			if (identifier == null)
@@ -258,9 +264,12 @@ namespace EpicGames.UHT.Utils
 			}
 
 			UhtClass? returnClass = PropertySettings.Outer.FindType(UhtFindOptions.SourceName | UhtFindOptions.Class, identifier, TokenReader) as UhtClass;
-			if (returnClass != null && returnClass.AlternateObject != null && mode == UhtTemplateObjectMode.Normal)
+			if (mode == UhtTemplateObjectMode.Class || mode == UhtTemplateObjectMode.ClassNoConst)
 			{
-				returnClass = returnClass.AlternateObject as UhtClass;
+				if (returnClass != null && returnClass.AlternateObject != null)
+				{
+					returnClass = returnClass.AlternateObject as UhtClass;
+				}
 			}
 			return returnClass;
 		}
@@ -271,53 +280,16 @@ namespace EpicGames.UHT.Utils
 		/// <param name="mode">Adjust what is returned and/or what is searched</param>
 		/// <param name="propertyFactory">Factory invoked to create the property</param>
 		/// <returns>Created property or null on error</returns>
-		public readonly UhtProperty? ParseTemplateObjectProperty(UhtTemplateObjectMode mode, Func<UhtClass, int, UhtProperty?> propertyFactory)
+		public readonly UhtProperty? ParseTemplateClassProperty(UhtTemplateObjectMode mode, Func<UhtClass, int, UhtProperty?> propertyFactory)
 		{
 			int typeStartPos = TokenReader.PeekToken().InputStartPos;
-			UhtClass? referencedClass = ParseTemplateObject(mode);
+			UhtClass? referencedClass = ParseTemplateClass(mode);
 			if (referencedClass == null)
 			{
 				return null;
 			}
 
 			return propertyFactory(referencedClass, typeStartPos);
-		}
-
-		/// <summary>
-		/// Parse a template type
-		/// </summary>
-		/// <returns>Referenced class</returns>
-		public readonly UhtClass? ParseTemplateClass()
-		{
-			if (TokenReader.TryOptional("const"))
-			{
-				PropertySettings.MetaData.Add(UhtNames.NativeConst, "");
-			}
-
-			if (!SkipExpectedType())
-			{
-				return null;
-			}
-
-			UhtTokenList? identifier = null;
-			TokenReader
-				.Require('<')
-				.Optional("class")
-				.RequireCppIdentifier(UhtCppIdentifierOptions.None, tokenList => { identifier = tokenList; })
-				.Require('>');
-
-			if (identifier == null)
-			{
-				throw new UhtIceException("Expected an identifier list");
-			}
-			identifier.RedirectTypeIdentifier(Config);
-
-			UhtClass? returnClass = PropertySettings.Outer.FindType(UhtFindOptions.SourceName | UhtFindOptions.Class, identifier, TokenReader) as UhtClass;
-			if (returnClass != null && returnClass.AlternateObject != null)
-			{
-				returnClass = returnClass.AlternateObject as UhtClass;
-			}
-			return returnClass;
 		}
 
 		/// <summary>

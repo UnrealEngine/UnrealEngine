@@ -91,16 +91,12 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "TSoftClassPtr")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtSoftClassProperty? SoftClassPtrProperty(UhtPropertyResolveArgs args)
+		private static UhtProperty? SoftClassPtrProperty(UhtPropertyResolveArgs args)
 		{
-			UhtClass? metaClass = args.ParseTemplateClass();
-			if (metaClass == null)
+			return args.ParseTemplateClassProperty(UhtTemplateObjectMode.ClassNoConst, (propertyClass, typeStartPos) =>
 			{
-				return null;
-			}
-
-			// With TSubclassOf, MetaClass is used as a class limiter.  
-			return new UhtSoftClassProperty(args.PropertySettings, metaClass);
+				return new UhtSoftClassProperty(args.PropertySettings, propertyClass);
+			});
 		}
 		#endregion
 	}

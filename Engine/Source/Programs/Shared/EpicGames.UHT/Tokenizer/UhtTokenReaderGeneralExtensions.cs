@@ -15,6 +15,22 @@ namespace EpicGames.UHT.Tokenizer
 	{
 
 		/// <summary>
+		/// Optionally execute action
+		/// </summary>
+		/// <param name="tokenReader">Token reader</param>
+		/// <param name="enable">If true, invoke the action</param>
+		/// <param name="action">Action to invoke if enabled</param>
+		/// <returns>Token reader</returns>
+		public static IUhtTokenReader If(this IUhtTokenReader tokenReader, bool enable, Action<IUhtTokenReader> action)
+		{
+			if (enable)
+			{
+				action(tokenReader);
+			}
+			return tokenReader;
+		}
+
+		/// <summary>
 		/// Try to parse the given text
 		/// </summary>
 		/// <param name="tokenReader">Token reader</param>
