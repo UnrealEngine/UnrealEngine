@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ValidatorBase.h"
+#include "Logic/Validators/ValidatorBase.h"
 #include "HAL/FileManagerGeneric.h"
 #include "Internationalization/Regex.h"
 #include "Misc/Paths.h"
@@ -9,13 +9,14 @@
 #include "AnalyticsEventAttribute.h"
 #include "CommandLine/CmdLineParameters.h"
 #include "Configuration/Configuration.h"
-#include "Logic/DialogFactory.h"
+#include "Logic/Services/Interfaces/IChangelistService.h"
 #include "Logic/Services/Interfaces/ITagService.h"
-#include "Logic/PreflightService.h"
+#include "Logic/Services/Interfaces/IPreflightService.h"
+#include "Logic/Services/Interfaces/ITelemetryService.h"
 #include "Logic/Services/Interfaces/ICacheDataService.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
+#include "Logic/Services/Interfaces/IDialogService.h"
 #include "SubmitToolCoreUtils.h"
-#include "Telemetry/TelemetryService.h"
 
 FValidatorBase::FValidatorBase(const FName& InNameId, const FSubmitToolParameters& InParameters, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition) :
 	ValidatorNameID(InNameId),
@@ -118,7 +119,7 @@ void FValidatorBase::StartValidation()
 		if (bIsValidSetup)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Validate);
-			const TSharedPtr<FPreflightService>& PreflightService = ServiceProvider.Pin()->GetService<FPreflightService>();
+			const TSharedPtr<IPreflightService>& PreflightService = ServiceProvider.Pin()->GetService<IPreflightService>();
 			if (!Definition->PreflightTemplate.IsEmpty())
 			{
 				for (const FPreflightData* PreflightData : PreflightService->GetTaggedPreflights())
@@ -156,11 +157,11 @@ void FValidatorBase::StartValidation()
 						Buttons.Add(TEXT("Request Preflight"));
 					}
 
-					EDialogFactoryResult Result = FDialogFactory::ShowDialog(FText::FromString(GetValidatorName() + TEXT(" - Not Enough Memory")), FText::FromString(FinalMessage), Buttons, nullptr);
-					
-					if (Result != EDialogFactoryResult::FirstButton)
-					{						
-						if(Definition->bAllowSkippingOnMemoryFail && Result == EDialogFactoryResult::SecondButton)
+					EDialogFactoryResult Result = ServiceProvider.Pin()->GetService<IDialogService>()->ShowDialog(FText::FromString(GetValidatorName() + TEXT(" - Not Enough Memory")), FText::FromString(FinalMessage), Buttons);
+
+					if (Result != EDialogFactoryResult::FirstButton) // Not "Retry"
+					{
+						if(Definition->bAllowSkippingOnMemoryFail && Result == EDialogFactoryResult::SecondButton) // "Skip Validation"
 						{
 							FailureReason = EFailureReason::SkippedOOM;
 							UE_LOGF(LogSubmitTool, Log, "[%ls] Skipped due to lack of memory.\n%ls", *GetValidatorName(), *FinalMessage);
@@ -169,7 +170,7 @@ void FValidatorBase::StartValidation()
 						}
 
 						LogFailure(FString::Printf(TEXT("[%s] %s"), *GetValidatorName(), *FinalMessage));
-						if (Result == EDialogFactoryResult::ThirdButton)
+						if (Result == EDialogFactoryResult::ThirdButton) // "Request Preflight"
 						{
 							PreflightService->RequestPreflight(Definition->PreflightTemplate);
 						}
@@ -282,7 +283,7 @@ bool FValidatorBase::CanStartTask() const
 
 	if (!Definition->PreflightTemplate.IsEmpty())
 	{
-		bCanRun &= ServiceProvider.Pin()->GetService<FPreflightService>()->GetIsHordeInformationReady();
+		bCanRun &= ServiceProvider.Pin()->GetService<IPreflightService>()->GetIsHordeInformationReady();
 	}
 
 	return bCanRun;
@@ -356,7 +357,7 @@ const FString FValidatorBase::GetStatusText() const
 			AdditionalInformation = TEXT("Waiting Shelf");
 		}
 
-		if (!Definition->PreflightTemplate.IsEmpty() && !ServiceProvider.Pin()->GetService<FPreflightService>()->GetIsHordeInformationReady())
+		if (!Definition->PreflightTemplate.IsEmpty() && !ServiceProvider.Pin()->GetService<IPreflightService>()->GetIsHordeInformationReady())
 		{
 			AdditionalInformation = TEXT("Waiting Horde");
 		}
@@ -491,9 +492,9 @@ void FValidatorBase::ValidationFinished(const bool bPassed)
 	SetValidationFinished(NewState);
 }
 
-void FValidatorBase::LogFailure(const FString& FormattedMsg) const
+void FValidatorBase::LogFailure(const FString& FormattedMsg, bool bForceWarning) const
 {
-	if (Definition->IsRequired)
+	if (Definition->IsRequired && !bForceWarning)
 	{
 		if (Definition->bIsStealthMode)
 		{
@@ -525,13 +526,16 @@ void FValidatorBase::LogFailure(const FString& FormattedMsg) const
 	}
 
 	// Launch the telemetry on the game thread
-	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, FormattedMsg]() mutable
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, FormattedMsg, bForceWarning]() mutable
 	{
 		FString TelemetryMsg = FormattedMsg;
 		ProcessSingleMessageForTelemetry(TelemetryMsg);
-		FString EventName = Definition->IsRequired ? TEXT("SubmitTool.Task.Error") : TEXT("SubmitTool.Task.Warning");
+		FString EventName = (Definition->IsRequired && !bForceWarning) ? TEXT("SubmitTool.Task.Error") : TEXT("SubmitTool.Task.Warning");
 
-		FTelemetryService::Get()->CustomEvent(MoveTemp(EventName), GetSingleMessageTelemetryAttributes(TelemetryMsg));
+		if (TSharedPtr<ITelemetryService> TelemetryService = ServiceProvider.Pin()->GetService<ITelemetryService>())
+		{
+			TelemetryService->CustomEvent(MoveTemp(EventName), GetSingleMessageTelemetryAttributes(TelemetryMsg));
+		}
 	}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 }
 

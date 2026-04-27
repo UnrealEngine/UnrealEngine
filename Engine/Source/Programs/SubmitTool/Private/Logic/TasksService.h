@@ -6,6 +6,7 @@
 #include "Logic/Validators/ValidatorBase.h"
 #include "Parameters/SubmitToolParameters.h"
 #include "Logic/Services/Interfaces/ISubmitToolService.h"
+#include "Logic/Services/SubmitToolServiceProvider.h"
 
 class FChangelistService;
 class FTagService;
@@ -19,7 +20,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnTaskRunStateChanged, bool /*bValid*/)
 class FTasksService : public ISubmitToolService
 {
 public:
-	FTasksService(const TMap<FString, FString>& Tasks, const FString& InTelemetryCustomEvent);
+	FTasksService(const TMap<FString, FString>& Tasks, const FString& InTelemetryCustomEvent, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider);
 	virtual ~FTasksService();
 
 	virtual void InitializeTasks(const TArray<TSharedRef<FValidatorBase>>& InTasks);
@@ -69,6 +70,7 @@ protected:
 
 	const FString TelemetryBaseId;
 	uint64_t Execution = 1;
+	TWeakPtr<FSubmitToolServiceProvider> ServiceProvider;
 
 	FTSTicker::FDelegateHandle TickerHandle;
 };

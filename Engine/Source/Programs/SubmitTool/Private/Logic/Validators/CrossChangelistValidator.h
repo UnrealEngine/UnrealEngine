@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ValidatorBase.h"
+#include "Logic/Validators/ValidatorBase.h"
 
 namespace SubmitToolParseConstants
 {

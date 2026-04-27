@@ -2,11 +2,11 @@
 
 #include "JiraService.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
-#include "Logic/DialogFactory.h"
+#include "Logic/Services/Interfaces/IDialogService.h"
 #include "Logging/SubmitToolLog.h"
 #include "SubmitToolCoreUtils.h"
 #include "Logic/Services/Interfaces/ITagService.h"
-#include "Logic/PreflightService.h"
+#include "Logic/Services/Interfaces/IPreflightService.h"
 #include "Logic/Services/SubmitToolServiceProvider.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
 
@@ -696,7 +696,7 @@ void FJiraService::CreateServiceDeskRequest(TSharedPtr<FJsonObject> InBaseJiraJs
 			{
 				if(!PreflightTagValue.Contains(TEXT("/job/")))
 				{
-					RequestFieldValuesJson->SetStringField(Definition.PreflightField, FString::Format(TEXT("{0}job/{1}"), { ServiceProvider.Pin()->GetService<FPreflightService>()->GetHordeServerAddress(), PreflightTagValue }));
+					RequestFieldValuesJson->SetStringField(Definition.PreflightField, FString::Format(TEXT("{0}job/{1}"), { ServiceProvider.Pin()->GetService<IPreflightService>()->GetHordeServerAddress(), PreflightTagValue }));
 				}
 				else
 				{
@@ -819,13 +819,13 @@ void FJiraService::CreateServiceDeskRequest_HttpRequestComplete(FHttpRequestPtr 
 			// If the service desk request was created successfully
 			UE_LOGF(LogSubmitTool, Log, "Jira service desk ticket creation was successful: %ls %ls", *CreatedTicketId, *WebLink);
 			UE_LOGF(LogSubmitToolDebug, Log, "Jira service desk ticket creation was successful\n%ls", *HttpResponse->GetContentAsString());
-			FDialogFactory::ShowInformationDialog(FText::FromString(TEXT("Integration Request Successful")), FText::FromString(TEXT("The Integration has sucessfully been requested!")));			
+			ServiceProvider.Pin()->GetService<IDialogService>()->ShowInformationDialog(FText::FromString(TEXT("Integration Request Successful")), FText::FromString(TEXT("The Integration has sucessfully been requested!")));			
 			OnComplete.ExecuteIfBound(true);
 		}
 		else
 		{
 			UE_LOGF(LogSubmitTool, Error, "Unable to create JIRA service desk. Failed with code %d\nResponse: %ls", HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
-			FDialogFactory::ShowInformationDialog(FText::FromString(TEXT("Integration Request FAILED")), FText::FromString(TEXT("Unable to create JIRA service desk ticket.\nPlease check the logs for more info.")));
+			ServiceProvider.Pin()->GetService<IDialogService>()->ShowInformationDialog(FText::FromString(TEXT("Integration Request FAILED")), FText::FromString(TEXT("Unable to create JIRA service desk ticket.\nPlease check the logs for more info.")));
 			OnComplete.ExecuteIfBound(false);
 		}
 	}

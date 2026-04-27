@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "ValidatorBase.h"
+#include "Logic/Validators/ValidatorBase.h"
 #include "Models/PreflightData.h"
 
-class FPreflightService;
+class IPreflightService;
 
 namespace SubmitToolParseConstants
 {

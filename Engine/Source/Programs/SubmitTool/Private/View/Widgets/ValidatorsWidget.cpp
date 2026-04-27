@@ -2,6 +2,7 @@
 
 #include "ValidatorsWidget.h"
 
+#include "Logic/Services/Interfaces/IDialogService.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
@@ -498,7 +499,7 @@ public:
 									.Text(FText::FromString(TEXT("Don't show again in this submit tool instance")))
 								];
 
-							bConfirmed = FDialogFactory::ShowConfirmDialog(Title, MessageBody, AdditionalContent) == EDialogFactoryResult::Confirm;
+							bConfirmed = ModelInterface->GetServiceProvider()->GetService<IDialogService>()->ShowConfirmDialog(Title, MessageBody, AdditionalContent) == EDialogFactoryResult::Confirm;
 						}
 
 						if (bConfirmed)

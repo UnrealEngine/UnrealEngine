@@ -1,12 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ProcessWrapper.h"
+#include "Logic/ProcessWrapper.h"
 
 #include "GenericPlatform/GenericPlatformTime.h"
 #include "HAL/PlatformProcess.h"
 #include "Logging/SubmitToolLog.h"
 #include "Misc/DateTime.h"
-#include "ProcessPipes.h"
 
 FProcessWrapper::FProcessWrapper(const FString& InProcessName, const FString& InPath, const FString& InArgs, const FOnCompleted& InOnCompleted, const FOnOutputLine& InOnOutputLine, const FString& InWorkingDir, const bool InbLaunchHidden, const bool bLaunchReallyHidden, const bool InbLaunchDetached, bool InbOwnsProcessLifetime)
 	: ProcessName(InProcessName)
@@ -77,6 +76,7 @@ bool FProcessWrapper::Start(bool bWaitForExit)
 		OutputLine(FString::Format(TEXT("Error creating process {0}"), { *ProcessName }), EProcessOutputType::ProcessError);
 		ExitCode = 11;
 		bIsComplete = true;
+		OnCompleted.ExecuteIfBound(ExitCode);
 		return false;
 	}
 

@@ -31,7 +31,7 @@ public:
 	EValidatorOptionType GetOptionType(const FString& InOptionName) const;
 
 	void SetSelectedOption(const FString& InOptionName, const FString& InOptionValue);
-	FString GetUserPrefsKey(const FString& InOptionName);
+	FString GetUserPrefsKey(const FString& InOptionName) const;
 
 private:
 	const FName ValidatorId;

@@ -14,7 +14,7 @@
 #include "Logic/SwarmService.h"
 #include "Logic/Services/Interfaces/ICacheDataService.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
-#include "Logic/DialogFactory.h"
+#include "Logic/Services/Interfaces/IDialogService.h"
 #include "Internationalization/Regex.h"
 
 #include "Models/IntegrationOptions.h"
@@ -135,7 +135,7 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 
 			if(ChangelistService->HasShelvedFiles())
 			{
-				EDialogFactoryResult Result = FDialogFactory::ShowConfirmDialog(FText::FromString(TEXT("Shelve files")), FText::FromString(TEXT("Submit tool will shelve your local files to update or create the swarm review.\nThis will replace the existing shelve entirely so you could lose any shelved changes that are not local, do you want to continue?")));
+				EDialogFactoryResult Result = ServiceProvider.Pin()->GetService<IDialogService>()->ShowConfirmDialog(FText::FromString(TEXT("Shelve files")), FText::FromString(TEXT("Submit tool will shelve your local files to update or create the swarm review.\nThis will replace the existing shelve entirely so you could lose any shelved changes that are not local, do you want to continue?")));
 				if(Result == EDialogFactoryResult::Confirm)
 				{
 					ChangelistService->ReplaceShelvedFiles([this, CreateSwarm](const FSCCommand& InCmd)

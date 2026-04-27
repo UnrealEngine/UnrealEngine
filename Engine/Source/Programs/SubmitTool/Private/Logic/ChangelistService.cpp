@@ -2,6 +2,7 @@
 
 #include "ChangelistService.h"
 
+#include "Logic/Services/Interfaces/IDialogService.h"
 #include "Algo/Compare.h"
 #include "Algo/Find.h"
 #include "Configuration/Configuration.h"
@@ -485,7 +486,7 @@ void FChangelistService::ReplaceShelvedFiles(TFunction<void(const FSCCommand&)> 
 				UE_LOGF(LogSubmitToolP4, Log, "CL %ls replace shelf operation succeeded", *GetCLID());
 				Changelist.ShelvedFiles = ParseShelvedFilesFromP4(Cmd);
 
-				TSharedPtr<ICacheDataService> CacheService = ServiceProvider->GetService<ICacheDataService>();
+				TSharedPtr<ICacheDataService> CacheService = ServiceProvider.Pin()->GetService<ICacheDataService>();
 
 				if (CacheService.IsValid())
 				{
@@ -527,7 +528,7 @@ void FChangelistService::CreateShelvedFiles(TFunction<void(const FSCCommand&)> O
 				UE_LOGF(LogSubmitToolP4, Log, "CL %ls create shelf operation succeeded", *GetCLID());
 				Changelist.ShelvedFiles = ParseShelvedFilesFromP4(Cmd);
 
-				TSharedPtr<ICacheDataService> CacheService = ServiceProvider->GetService<ICacheDataService>();
+				TSharedPtr<ICacheDataService> CacheService = ServiceProvider.Pin()->GetService<ICacheDataService>();
 				if (CacheService.IsValid())
 				{
 					CacheService->SetLastShelfKnownUpToDate(GetCLID(), FDateTime::UtcNow());
@@ -567,7 +568,7 @@ void FChangelistService::UpdateShelvedFiles(TArray<FString> InFiles, TFunction<v
 
 			if (Cmd.bSuccess)
 			{
-				TSharedPtr<ICacheDataService> CacheService = ServiceProvider->GetService<ICacheDataService>();
+				TSharedPtr<ICacheDataService> CacheService = ServiceProvider.Pin()->GetService<ICacheDataService>();
 
 				if (CacheService.IsValid())
 				{
@@ -847,7 +848,7 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 	}
 	
 	// If submit tool has ever known the shelf state for this CL, use that datetime and check if we know that local files have not changed since
-	TSharedPtr<ICacheDataService> CacheService = ServiceProvider->GetService<ICacheDataService>();
+	TSharedPtr<ICacheDataService> CacheService = ServiceProvider.Pin()->GetService<ICacheDataService>();
 	if (CacheService)
 	{
 		FDateTime LastShelf = CacheService->GetLastKnownShelfUpToDate(GetCLID());
@@ -928,7 +929,7 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 				// If we've checked that there are no diffs, register it to avoid future diffs
 				if (bIsShelfReady)
 				{
-					ServiceProvider->GetService<ICacheDataService>()->SetLastShelfKnownUpToDate(CLID, FDateTime::UtcNow());
+					ServiceProvider.Pin()->GetService<ICacheDataService>()->SetLastShelfKnownUpToDate(CLID, FDateTime::UtcNow());
 				}
 
 				if (OnComplete)
@@ -965,8 +966,8 @@ void FChangelistService::EnsureShelfIsCurrent()
 						TextDescription = FText::FromString(FString::Printf(TEXT("The following files are not up to date in the shelf. They need to be re-shelved:\n\n%s"), *FString::Join(InFilesOutOfDate, TEXT("\n"))));
 					}
 
-					DialogResult = FDialogFactory::ShowDialog(
-						TextTitle, 
+					DialogResult = ServiceProvider.Pin()->GetService<IDialogService>()->ShowDialog(
+						TextTitle,
 						TextDescription,
 						TArray<FString>{ TEXT("Re-shelve files"), TEXT("I will reshelve in P4V")},
 						FSubmitToolUtils::BuildUserPrefCheckboxUI(FSubmitToolUserPrefs::Get()->bAutoStompShelf, FText::FromString(TEXT("Always stomp a shelf when it doesn't match local state, don't ask again"))));
@@ -998,10 +999,10 @@ void FChangelistService::EnsureShelfIsCurrent()
 			const FText TextTitle = FText::FromString(TEXT("Create Shelf"));
 			const FText TextDescription = FText::FromString(TEXT("Submit tool needs a shelf. Do you want to create your shelf?"));
 		
-			DialogResult = FDialogFactory::ShowDialog(
-				TextTitle, 
-				TextDescription, 
-				TArray<FString>{ TEXT("Create shelf"), TEXT("Cancel")}, 
+			DialogResult = ServiceProvider.Pin()->GetService<IDialogService>()->ShowDialog(
+				TextTitle,
+				TextDescription,
+				TArray<FString>{ TEXT("Create shelf"), TEXT("Cancel")},
 				FSubmitToolUtils::BuildUserPrefCheckboxUI(FSubmitToolUserPrefs::Get()->bAutoCreateShelf, FText::FromString(TEXT("Always create a shelf when it's empty, don't ask again"))));
 		}
 

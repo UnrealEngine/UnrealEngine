@@ -12,7 +12,7 @@
 #include "Models/SCFile.h"
 #include "Logic/Services/SubmitToolServiceProvider.h"
 #include "Logic/Validators/ValidatorDefinition.h"
-#include "ValidatorOptionsProvider.h"
+#include "Logic/Validators/ValidatorOptionsProvider.h"
 
 #include "ValidatorBase.generated.h"
 
@@ -228,7 +228,7 @@ public:
 protected:
 	FName ValidatorNameID;
 	FString ValidatorName;
-	EFailureReason FailureReason;
+	EFailureReason FailureReason = EFailureReason::None;
 	FValidatorOptionsProvider OptionsProvider;
 	TWeakPtr<FSubmitToolServiceProvider> ServiceProvider;
 	TArray<FSCFileRef> FilteredFiles;
@@ -257,7 +257,7 @@ protected:
 	{};
 	virtual void ValidationFinished(const bool bHasPassed);
 
-	virtual void LogFailure(const FString& FormattedMsg) const;
+	virtual void LogFailure(const FString& FormattedMsg, bool bForceWarning = false) const;
 
 	virtual void Skip();
 	virtual TArray<FString> ProcessMessagesForTelemetry(const TArray<FString>& InMessages) const;

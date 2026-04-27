@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ValidatorOptionsProvider.h"
+#include "Logic/Validators/ValidatorOptionsProvider.h"
 
 #include "Models/SubmitToolUserPrefs.h"
 
@@ -87,7 +87,7 @@ void FValidatorOptionsProvider::SetSelectedOption(const FString& InOptionName, c
 }
 
 
-FString FValidatorOptionsProvider::GetUserPrefsKey(const FString& InOptionName)
+FString FValidatorOptionsProvider::GetUserPrefsKey(const FString& InOptionName) const
 {
 	return FString::Printf(TEXT("Validator_%s_%s"), *ValidatorId.ToString(), *InOptionName);
 }

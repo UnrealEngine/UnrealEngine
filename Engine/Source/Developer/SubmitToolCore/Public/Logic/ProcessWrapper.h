@@ -28,7 +28,7 @@ public:
 	const FString& GetExecutable() const { return Path; }
 	const FString& GetArgs() const { return Args; }
 
-	int32 ExitCode;
+	int32 ExitCode = INT32_MAX;
 	float ExecutingTime = 0;
 	bool bIsComplete = false;
 	bool bStarted = false;

@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "ITelemetry.h"
+#include "Logic/Services/Interfaces/ITelemetryService.h"
 
-class FSubmitToolStudioTelemetry : public ITelemetry
+class FSubmitToolStudioTelemetry : public ITelemetryService
 {
 public:
 	FSubmitToolStudioTelemetry();
@@ -14,4 +14,7 @@ public:
 	virtual void SubmitSucceeded(TArray<FAnalyticsEventAttribute>&& InAttribs) const override;
 	virtual void CustomEvent(const FString& InEventId, const TArray<FAnalyticsEventAttribute>& InAttribs) const override;
 	virtual void Exit() override;
+
+private:
+	bool bExiting = false;
 };

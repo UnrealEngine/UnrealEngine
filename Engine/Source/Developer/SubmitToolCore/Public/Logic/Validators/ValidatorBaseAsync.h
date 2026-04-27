@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ValidatorBase.h"
+#include "Logic/Validators/ValidatorBase.h"
 #include "Tasks/Task.h"
 
 class FValidatorBaseAsync : public FValidatorBase

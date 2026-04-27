@@ -2,20 +2,17 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "Logic/Services/Interfaces/ISubmitToolService.h"
+#include "AnalyticsEventAttribute.h"
 
-struct FAnalyticsEventAttribute;
-
-class ITelemetry
+class ITelemetryService : public ISubmitToolService
 {
 public:
 	virtual void Start(const FString& InCurrentStream) const = 0;
 	virtual void BlockFlush(float InTimeout) const = 0;
 	virtual void SubmitSucceeded(TArray<FAnalyticsEventAttribute>&& InAttribs) const = 0;
-	virtual void CustomEvent(const FString& InEventId, const TArray<FAnalyticsEventAttribute>& InAttribs) const = 0;
+	virtual void CustomEvent(const FString& InEventName, const TArray<FAnalyticsEventAttribute>& InAttributes) const = 0;
 	virtual void Exit() = 0;
-
-
-protected:
-	bool bExiting = false;
 };
+
+Expose_TNameOf(ITelemetryService);

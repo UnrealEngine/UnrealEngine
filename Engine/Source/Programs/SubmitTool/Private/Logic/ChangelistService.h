@@ -146,7 +146,7 @@ private:
 	const FOnChangelistRefreshDelegate& CLRefreshCallback;
 
 	const FTSTicker::FDelegateHandle TickHandle;
-	const TSharedPtr<FSubmitToolServiceProvider> ServiceProvider;
+	const TWeakPtr<FSubmitToolServiceProvider> ServiceProvider;
 	const TSharedPtr<ISTSourceControlService> SourceControlService;
 
 	FChangelistData Changelist;

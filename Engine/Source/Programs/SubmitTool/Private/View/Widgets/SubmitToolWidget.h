@@ -5,8 +5,6 @@
 #include "ConfirmDialogWidget.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Layout/SSplitter.h"
-#include "Logic/DialogFactory.h"
-
 class FModelInterface;
 class SMultiLineEditableTextBox;
 class SDockTab;

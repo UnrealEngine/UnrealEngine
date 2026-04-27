@@ -5,17 +5,18 @@
 
 #include "Logging/SubmitToolLog.h"
 #include "Models/ModelInterface.h"
-#include "Telemetry/TelemetryService.h"
+#include "Logic/Services/Interfaces/ITelemetryService.h"
 #include "AnalyticsEventAttribute.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonWriter.h"
 
 
 
-FTasksService::FTasksService(const TMap<FString, FString>& InTasks, const FString& InTelemetryEventsId) :
+FTasksService::FTasksService(const TMap<FString, FString>& InTasks, const FString& InTelemetryEventsId, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider) :
 	bLastTasksRunState(false),
 	bLastRunningTasks(false),
-	TelemetryBaseId(InTelemetryEventsId)
+	TelemetryBaseId(InTelemetryEventsId),
+	ServiceProvider(MoveTemp(InServiceProvider))
 {
 }
 
@@ -25,6 +26,11 @@ FTasksService::~FTasksService()
 	OnTasksRunResultUpdated.Clear();
 	OnSingleTaskFinished.Clear();
 	OnTasksQueueFinished.Clear();
+
+	for (const TPair<FName, TSharedPtr<FValidatorBase>>& Task : Tasks)
+	{
+		Task.Value->OnValidationFinished.Clear();
+	}
 
 	StopTasks(); 
 }
@@ -166,13 +172,19 @@ bool FTasksService::QueueForExecution(const TSharedPtr<FValidatorBase>& InTask, 
 
 void FTasksService::OnTaskFinishedCallback(const FValidatorBase& InTask)
 {
-	if (InTask.GetFailureReason() != EFailureReason::Cancelled)
+	if (TSharedPtr<FSubmitToolServiceProvider> SharedProvider = ServiceProvider.Pin())
 	{
-		FTelemetryService::Get()->CustomEvent(TelemetryBaseId + TEXT(".Finished"), InTask.GetTelemetryAttributes());
-	}
-	else
-	{
-		FTelemetryService::Get()->CustomEvent(TelemetryBaseId + TEXT(".Cancelled"), InTask.GetTelemetryAttributes());
+		if (TSharedPtr<ITelemetryService> TelemetryService = ServiceProvider.Pin()->GetService<ITelemetryService>())
+		{
+			if (InTask.GetFailureReason() != EFailureReason::Cancelled)
+			{
+				TelemetryService->CustomEvent(TelemetryBaseId + TEXT(".Finished"), InTask.GetTelemetryAttributes());
+			}
+			else
+			{
+				TelemetryService->CustomEvent(TelemetryBaseId + TEXT(".Cancelled"), InTask.GetTelemetryAttributes());
+			}
+		}
 	}
 
 	if(OnSingleTaskFinished.IsBound())
@@ -461,7 +473,10 @@ bool FTasksService::Tick(float InDeltaTime)
 			}
 
 			++Execution;
-			FTelemetryService::Get()->CustomEvent(TelemetryBaseId + TEXT(".FullRun"), ValidationRunResults);
+			if (TSharedPtr<ITelemetryService> TelemetryService = ServiceProvider.Pin()->GetService<ITelemetryService>())
+			{
+				TelemetryService->CustomEvent(TelemetryBaseId + TEXT(".FullRun"), ValidationRunResults);
+			}
 
 			UE_LOGF(LogSubmitToolDebug, Verbose, "Task queue finished");
 			OnTasksQueueFinished.Broadcast(bCurrentCLValidState);

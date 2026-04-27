@@ -13,6 +13,7 @@ public class SubmitToolCore : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"Analytics",
 				"AppFramework",
 				"Core",
 				"CoreUObject",

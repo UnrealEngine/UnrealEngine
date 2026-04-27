@@ -20,7 +20,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Async/Async.h"
 #include "Misc/StringOutputDevice.h"
-#include "Telemetry/TelemetryService.h"
+#include "Logic/Services/Interfaces/ITelemetryService.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -29,6 +29,7 @@
 #include "Logic/Validators/ValidatorFactory.h"
 #include "Logic/Services/CacheDataService.h"
 #include "Logic/Services/SourceControl/SubmitToolPerforce.h"
+#include "Logic/Services/DialogService.h"
 #include "SubmitToolCoreUtils.h"
 
 ESubmitToolAppState FModelInterface::SubmitToolState = ESubmitToolAppState::Initializing;
@@ -60,9 +61,9 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 
 	SourceControlService->InitializeParameters(Parameters);
 	ServiceProvider->RegisterService<ISTSourceControlService>(SourceControlService.ToSharedRef());
-	ValidationService = MakeShared<FTasksService>(Parameters.Validators, TEXT("SubmitTool.StandAlone.Validator"));
+	ValidationService = MakeShared<FTasksService>(Parameters.Validators, TEXT("SubmitTool.StandAlone.Validator"), ServiceProvider);
 	ServiceProvider->RegisterService<FTasksService>(ValidationService.ToSharedRef(), TEXT("ValidationService"));
-	PresubmitOperationsService = MakeShared<FTasksService>(Parameters.PresubmitOperations, TEXT("SubmitTool.StandAlone.PresubmitOperation"));
+	PresubmitOperationsService = MakeShared<FTasksService>(Parameters.PresubmitOperations, TEXT("SubmitTool.StandAlone.PresubmitOperation"), ServiceProvider);
 	ServiceProvider->RegisterService<FTasksService>(PresubmitOperationsService.ToSharedRef(), TEXT("PresubmitOperationsService"));
 	CredentialsService = MakeShared<FCredentialsService>(Parameters);
 	ServiceProvider->RegisterService<ICredentialsService>(CredentialsService.ToSharedRef());
@@ -75,13 +76,14 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 	SwarmService = MakeShared<FSwarmService>(ServiceProvider);
 	ServiceProvider->RegisterService<FSwarmService>(SwarmService.ToSharedRef());
 	PreflightService = MakeShared<FPreflightService>(Parameters.HordeParameters, this, ServiceProvider);
-	ServiceProvider->RegisterService<FPreflightService>(PreflightService.ToSharedRef());
+	ServiceProvider->RegisterService<IPreflightService>(PreflightService.ToSharedRef());
 	JiraService = MakeShared<FJiraService>(Parameters.JiraParameters, 512, ServiceProvider);
 	ServiceProvider->RegisterService<FJiraService>(JiraService.ToSharedRef());
 	IntegrationService = MakeShared<FIntegrationService>(Parameters.IntegrationParameters, ServiceProvider);
 	ServiceProvider->RegisterService<FIntegrationService>(IntegrationService.ToSharedRef());
 	UpdateService = MakeShared<FUpdateService>(Parameters.HordeParameters, Parameters.AutoUpdateParameters, ServiceProvider);
 	ServiceProvider->RegisterService<FUpdateService>(UpdateService.ToSharedRef());
+	ServiceProvider->RegisterService<IDialogService>(MakeShared<FDialogService>());
 
 	ParseTasksConfig(Parameters.Validators, ValidationService.ToSharedRef());
 	ParseTasksConfig(Parameters.PresubmitOperations, PresubmitOperationsService.ToSharedRef());
@@ -155,7 +157,7 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 					else
 					{
 						UE_LOGF(LogSubmitTool, Warning, "User has opted in to automatically submit on validation successful but not all validations succeeded. Fix optional validation errors or submit manually if you want to bypass them.");
-						FDialogFactory::ShowInformationDialog(FText::FromString(TEXT("Auto-Submit Cancelled")), FText::FromString(TEXT("Submit tool couldn't auto submit because there were optional validations that failed.\n\nFix these errors or manually submit if you are certain that you should ignore them.")));
+						ServiceProvider->GetService<IDialogService>()->ShowInformationDialog(FText::FromString(TEXT("Auto-Submit Cancelled")), FText::FromString(TEXT("Submit tool couldn't auto submit because there were optional validations that failed.\n\nFix these errors or manually submit if you are certain that you should ignore them.")));
 						bSubmitOnSuccessfulValidation = false;
 					}
 				}
@@ -308,11 +310,14 @@ void FModelInterface::GenerateCLDescription()
 
 		FOnCompleted CompleteHandler = FOnCompleted::CreateLambda([this](const int& InExitCode)
 		{
-			FTelemetryService::Get()->CustomEvent(TEXT("SubmitTool.StandAlone.GenerateDescription.Complete"),
-				MakeAnalyticsEventAttributeArray(
-					TEXT("ExitCode"), InExitCode
-				)
-			);
+			if (TSharedPtr<ITelemetryService> TelemetryService = ServiceProvider->GetService<ITelemetryService>())
+			{
+				TelemetryService->CustomEvent(TEXT("SubmitTool.StandAlone.GenerateDescription.Complete"),
+					MakeAnalyticsEventAttributeArray(
+						TEXT("ExitCode"), InExitCode
+					)
+				);
+			}
 
 			if(InExitCode == 0 && !GeneratedDescription.IsEmpty())
 			{
@@ -675,7 +680,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 				return true;
 			};
 
-			EDialogFactoryResult DialogResult = FDialogFactory::ShowDialog(FText::FromString(TEXT("Submit with failed validators")), FText::FromString(SubmitOverFailedValidatorsMessages.ToString()), Buttons, ConfirmSubmission, BtnEnabledFunc);
+			EDialogFactoryResult DialogResult = ServiceProvider->GetService<IDialogService>()->ShowDialog(FText::FromString(TEXT("Submit with failed validators")), FText::FromString(SubmitOverFailedValidatorsMessages.ToString()), Buttons, ConfirmSubmission, BtnEnabledFunc);
 
 			if (DialogResult != EDialogFactoryResult::Confirm)
 			{
@@ -718,13 +723,13 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 
 					if (FileGroup.bIsError)
 					{
-						FDialogFactory::ShowInformationDialog(TextTitle, TextDescription);
+						ServiceProvider->GetService<IDialogService>()->ShowInformationDialog(TextTitle, TextDescription);
 						UE_LOGF(LogSubmitTool, Log, "Submission canceled due to incompatible files");
 						return;
 					}
 					else
 					{
-						if (FDialogFactory::ShowDialog(TextTitle, TextDescription, TArray<FString>{TEXT("Submit"), TEXT("Cancel")}) != EDialogFactoryResult::FirstButton)
+						if (ServiceProvider->GetService<IDialogService>()->ShowDialog(TextTitle, TextDescription, TArray<FString>{TEXT("Submit"), TEXT("Cancel")}) != EDialogFactoryResult::FirstButton)
 						{
 							UE_LOGF(LogSubmitTool, Log, "Submission canceled by user");
 							return;
@@ -794,7 +799,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 						FString::Printf(TEXT("The shelve filelist does not match the local filelist, due to p4 restrictions submit tool can only submit local content do you want to continue with the submit?\nLocal Files:\n - %s\n\nShelved Files:\n - %s"),
 							*LocalListString,
 							*ShelveListString);
-					if (FDialogFactory::ShowDialog(TextTitle, FText::FromString(Description), TArray<FString>{TEXT("Delete Shelve and Submit"), TEXT("Cancel")}) != EDialogFactoryResult::Confirm)
+					if (ServiceProvider->GetService<IDialogService>()->ShowDialog(TextTitle, FText::FromString(Description), TArray<FString>{TEXT("Delete Shelve and Submit"), TEXT("Cancel")}) != EDialogFactoryResult::Confirm)
 					{
 						UE_LOGF(LogSubmitTool, Log, "Submission canceled by user");
 						return;
@@ -1079,11 +1084,14 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 		{
 			if (Task.Pin()->Definition->bIsDisabled)
 			{
-				FTelemetryService::Get()->CustomEvent(TEXT("SubmitTool.StandAlone.Submit.ValidatorDisabled"),
-					MakeAnalyticsEventAttributeArray(
-						TEXT("TaskId"), Task.Pin()->GetValidatorName()
-					)
-				);
+				if (TSharedPtr<ITelemetryService> TelemetryService = ServiceProvider->GetService<ITelemetryService>())
+				{
+					TelemetryService->CustomEvent(TEXT("SubmitTool.StandAlone.Submit.ValidatorDisabled"),
+						MakeAnalyticsEventAttributeArray(
+							TEXT("TaskId"), Task.Pin()->GetValidatorName()
+						)
+					);
+				}
 			}
 		}	
 
@@ -1116,7 +1124,10 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 			}
 		}
 
-		FTelemetryService::Get()->SubmitSucceeded(MoveTemp(SubmitSuccessAttribs));
+		if (TSharedPtr<ITelemetryService> TelemetryService = ServiceProvider->GetService<ITelemetryService>())
+		{
+			TelemetryService->SubmitSucceeded(MoveTemp(SubmitSuccessAttribs));
+		}
 		
 		// We've submitted, or tried to submit and failed so we only let the user close the app
 		ChangeState(ESubmitToolAppState::Finished);

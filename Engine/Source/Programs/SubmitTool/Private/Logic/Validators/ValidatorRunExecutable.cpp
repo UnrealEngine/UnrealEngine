@@ -8,6 +8,7 @@
 #include "Configuration/Configuration.h"
 #include "HAL/FileManagerGeneric.h"
 #include "Internationalization/Regex.h"
+#include "Logic/Services/Interfaces/ITelemetryService.h"
 #include "Logic/Validators/ValidatorFactory.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PathViews.h"
@@ -20,7 +21,6 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
-#include "Telemetry/TelemetryService.h"
 
 // Both "CustomValidator" and "Executable" will resolve to this same type, CustomValidator will eventually be deprecated
 REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::CustomValidator, FValidatorRunExecutable)
@@ -286,7 +286,10 @@ void FValidatorRunExecutable::OnProcessOutputLine(const FString& ProcessId, FStr
 			FString TelemetryMsg = FormattedMessage;
 			ProcessSingleMessageForTelemetry(TelemetryMsg);
 
-			FTelemetryService::Get()->CustomEvent(TEXT("SubmitTool.Task.Warning"), GetSingleMessageTelemetryAttributes(TelemetryMsg));
+			if (TSharedPtr<ITelemetryService> TelemetryService = ServiceProvider.Pin()->GetService<ITelemetryService>())
+			{
+				TelemetryService->CustomEvent(TEXT("SubmitTool.Task.Warning"), GetSingleMessageTelemetryAttributes(TelemetryMsg));
+			}
 		}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 	}
 	else
