@@ -192,7 +192,6 @@ FCoreUObjectDelegates::FCompiledInUObjectsRemovedDelegate FCoreUObjectDelegates:
 FCoreUObjectDelegates::FIsPackageOKToSaveDelegate FCoreUObjectDelegates::IsPackageOKToSaveDelegate;
 FCoreUObjectDelegates::FOnPostInitSparseClassData FCoreUObjectDelegates::OnPostInitSparseClassData;
 FCoreUObjectDelegates::FOnHotfixableAssetLoaded FCoreUObjectDelegates::OnHotfixableAssetLoaded;
-FCoreUObjectDelegates::FOnPackageLoadCompleted FCoreUObjectDelegates::OnPackageLoadCompleted;
 FCoreUObjectDelegates::FOnPackageReloaded FCoreUObjectDelegates::OnPackageReloaded;
 FCoreUObjectDelegates::FNetworkFileRequestPackageReload FCoreUObjectDelegates::NetworkFileRequestPackageReload;
 #if WITH_EDITOR
@@ -210,9 +209,13 @@ FCoreUObjectDelegates::FOnVerseDeadReferences FCoreUObjectDelegates::OnVerseDead
 FCoreUObjectDelegates::FOnObjectPostCDOCompiled FCoreUObjectDelegates::OnObjectPostCDOCompiled;
 FCoreUObjectDelegates::FOnAssetLoaded FCoreUObjectDelegates::OnAssetLoaded;
 FCoreUObjectDelegates::FOnObjectConstructed FCoreUObjectDelegates::OnObjectConstructed;
-FCoreUObjectDelegates::FOnEndLoadPackage FCoreUObjectDelegates::OnEndLoadPackage;
 FCoreUObjectDelegates::FOnObjectPreSave FCoreUObjectDelegates::OnObjectPreSave;
 #endif // WITH_EDITOR
+
+// Enabled in editor and non-shipping builds
+#if UE_ENABLE_ASSET_READ_LOGGER 
+FCoreUObjectDelegates::FOnEndLoadPackage FCoreUObjectDelegates::OnEndLoadPackage;
+#endif // UE_ENABLE_ASSET_READ_LOGGER
 
 // This map holds raw UClass pointers. It is the responsibility of the callers
 // of Register/UnregisterHotfixableAssetClass to keep these pointers alive.

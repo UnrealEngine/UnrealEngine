@@ -2,17 +2,18 @@
 
 #pragma once
 
-#include "HAL/Platform.h"
+#include "Misc/AssetReadLoggerConfig.h"
 
-// Define UE_ENABLE_ASSET_READ_LOGGER to compile this in shipping builds.
-#if (!UE_BUILD_SHIPPING || defined(UE_ENABLE_ASSET_READ_LOGGER))
+#if UE_ENABLE_ASSET_READ_LOGGER
 
 #include "CoreMinimal.h"
 #include "Containers/Set.h"
 #include "HAL/CriticalSection.h"
 #include "IO/PackageId.h"
+#include "Misc/PackagePath.h"
 #include "Misc/ScopeLock.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 
 class IPakFile;
 
@@ -105,9 +106,6 @@ public:
 	/** Sweep + flush without stopping the logger */
 	COREUOBJECT_API void SweepAndFlushToFile();
 
-	COREUOBJECT_API int64 GetUniqueAssetCount() const;
-	COREUOBJECT_API int64 GetTotalReadAttempts() const;
-
 	/** Must be called from GameThread */
 	COREUOBJECT_API void SweepForMissedPackages();
 
@@ -118,18 +116,52 @@ private:
 	FAssetReadLogger(const FAssetReadLogger&) = delete;
 	FAssetReadLogger& operator=(const FAssetReadLogger&) = delete;
 
+	/** Data extracted from a UPackage on GameThread so the async processing task does not retain a UObject reference. */
+	struct FPackageLoadSnapshot
+	{
+		FString AssetPath;
+		FString PackageName;
+		FPackagePath LoadedPath;
+		FPackageId PackageId;
+		int64 PreloadedFileSize = 0;
+		FString ThreadName;
+	};
+
 	void RegisterAssetLoadingHooks();
 	void UnregisterAssetLoadingHooks();
 
-	void OnPackageLoaded(UPackage* Package);
+	/** Bound to FCoreUObjectDelegates::OnEndLoadPackage. Snapshots each package on GameThread and dispatches container detection / logging to a background task. */
+	void OnEndLoadPackage(const FEndLoadPackageContext& Context);
+
+	/** Runs on a background thread. Performs container detection, size lookup, and logging for a batch of snapshots. */
+	void ProcessSnapshotsAsync(TArray<FPackageLoadSnapshot> Snapshots);
+
+	/**
+	 * Populates a snapshot from a UPackage on the GameThread. Returns false if Package is null or its
+	 * path is not trackable. ThreadName is left empty — the caller assigns it (thread attribution for
+	 * delegate-driven loads, or a fixed tag like "PreInit"/"Sweep" for bulk scans).
+	 */
+	static bool TryCapturePackageSnapshot(UPackage* Package, FPackageLoadSnapshot& OutSnapshot);
+
+	/**
+	 * Launches ProcessSnapshotsAsync on a background task and bumps PendingAsyncTasks so Shutdown /
+	 * SweepAndFlushToFile can drain before reading final counts. No-op on empty input.
+	 */
+	void DispatchSnapshotsForProcessing(TArray<FPackageLoadSnapshot> Snapshots);
+
+	/**
+	 * Spin-waits for PendingAsyncTasks to reach zero with a 5s timeout. Used by Shutdown and
+	 * SweepAndFlushToFile before flushing the output file / reading final counts. Emits a warning
+	 * including ContextLabel if the timeout elapses (e.g., "shutdown", "flush").
+	 */
+	void WaitForPendingAsyncTasks(const TCHAR* ContextLabel);
 
 	/** GameThread only */
 	void OnSyncLoadPackageStarted(const FString& PackageName);
 
-	void ProcessPackageByName(const FString& PackageName);
 	static FString GetCurrentThreadName();
 
-	FAssetContainerInfo DetectAssetContainer(UPackage* Package) const;
+	FAssetContainerInfo DetectAssetContainer(const FPackageLoadSnapshot& Snapshot) const;
 	FAssetContainerInfo GetIoStoreContainerInfo(FPackageId PackageId, const FString& PackageName) const;
 	FAssetContainerInfo GetPakContainerInfo(const FString& PackageFileName) const;
 
@@ -144,7 +176,7 @@ private:
 	/** e.g., "pakchunk10-WindowsClient.pak" -> 10 */
 	int32 ExtractChunkIDFromPakFilename(const FString& FileName) const;
 
-	int64 GetPackageSizeBytes(UPackage* Package) const;
+	int64 GetPackageSizeBytes(const FPackageLoadSnapshot& Snapshot) const;
 	FString FormatCSVLine(const FAssetReadInfo& Asset) const;
 	static FString EscapeCSVField(const FString& Field);
 	void PrintContainerStatistics() const;
@@ -186,7 +218,7 @@ private:
 	FDelegateHandle PackageLoadedDelegateHandle;
 	FDelegateHandle SyncLoadPackageDelegateHandle;      // GameThread only
 
-	// Tracks sync loads that may not trigger OnPackageLoadCompleted immediately
+	// Tracks sync loads that may not trigger OnEndLoadPackage immediately
 	TSet<FString> PendingSyncLoadPackages;
 	mutable FCriticalSection PendingSyncLoadLock;
 
@@ -211,6 +243,9 @@ private:
 	mutable FCriticalSection AsyncLoadRequestLock;
 
 	FDelegateHandle EngineInitCompleteDelegateHandle;  // For deferred backfill
+
+	/** Number of background processing tasks in flight. Shutdown spin-waits on this before releasing owned state. */
+	std::atomic<int32> PendingAsyncTasks{0};
 };
 
-#endif // (!UE_BUILD_SHIPPING || defined(UE_ENABLE_ASSET_READ_LOGGER))
+#endif // UE_ENABLE_ASSET_READ_LOGGER
