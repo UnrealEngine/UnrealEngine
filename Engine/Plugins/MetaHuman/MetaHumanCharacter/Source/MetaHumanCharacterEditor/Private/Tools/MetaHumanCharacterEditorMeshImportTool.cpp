@@ -1078,26 +1078,7 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 		Subsystem->SetGuideTexturesOnActor(MetaHumanCharacter, MeshImportProperties->bUseGuidesTextureOnMetaHuman);
 	}
 
-	if(MeshImportProperties->bUseGrayMaterialOnMesh && MeshImportProperties->bUseGrayMaterialOnMetaHuman)
-	{
-		switch (MeshImportProperties->Overlay)
-		{
-			case EMetaHumanCharacterOverlay::OverlayMesh:
-				MeshTargetScene->SetMeshOverlay(true);
-				UMetaHumanCharacterEditorSubsystem::Get()->UpdateOverlayOnActor(MetaHumanCharacter, false);
-				break;
-			case EMetaHumanCharacterOverlay::OverlayMetaHuman:
-				MeshTargetScene->SetMeshOverlay(false);
-				UMetaHumanCharacterEditorSubsystem::Get()->UpdateOverlayOnActor(MetaHumanCharacter, true);
-				break;
-			case EMetaHumanCharacterOverlay::NoOverlay:
-				MeshTargetScene->SetMeshOverlay(false);
-				UMetaHumanCharacterEditorSubsystem::Get()->UpdateOverlayOnActor(MetaHumanCharacter, false);
-				break;
-			default:
-				break;
-		}
-	}
+	ApplyOverlayState();
 
 	// Register right-click drag behavior for keypoint interaction.
     // Left-click (from base class) handles character mesh; both require Ctrl to create/remove keypoints.
@@ -1414,6 +1395,9 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 				Subsystem->UpdateCharacterPreviewMaterial(MetaHumanCharacter, LastUsedPreviewMaterial.GetValue());
 			}
 		}
+
+		// Enabling/disabling MH matcap changes whether the overlay should be active
+		ApplyOverlayState();
 	}
 	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MeshOpacity))
 	{
@@ -1433,23 +1417,7 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 	}
 	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, Overlay))
 	{
-		switch (MeshImportProperties->Overlay)
-		{
-			case EMetaHumanCharacterOverlay::OverlayMesh:
-				MeshTargetScene->SetMeshOverlay(true);
-				Subsystem->UpdateOverlayOnActor(MetaHumanCharacter, false);
-				break;
-			case EMetaHumanCharacterOverlay::OverlayMetaHuman:
-				MeshTargetScene->SetMeshOverlay(false);
-				Subsystem->UpdateOverlayOnActor(MetaHumanCharacter, true);
-				break;
-			case EMetaHumanCharacterOverlay::NoOverlay:
-				MeshTargetScene->SetMeshOverlay(false);
-				Subsystem->UpdateOverlayOnActor(MetaHumanCharacter, false);
-				break;
-			default:
-				break;
-		}
+		ApplyOverlayState();
 	}
 	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bUseGuidesTextureOnMetaHuman))
 	{
@@ -1951,6 +1919,42 @@ void UMetaHumanCharacterEditorMeshImportTool::UpdateTargetMeshMaterial()
 			UObject* Mesh = MeshImportProperties->CombinedMesh.LoadSynchronous();
 			MeshTargetScene->SetTargetMaterialFromMesh(Mesh);
 		}
+	}
+
+	ApplyOverlayState();
+}
+
+void UMetaHumanCharacterEditorMeshImportTool::ApplyOverlayState()
+{
+	if (!MeshTargetScene || !MeshImportProperties)
+	{
+		return;
+	}
+
+	// Overlay is meaningful only when BOTH the target mesh and the MH character are rendering with the matcap/Gray preview material.
+	const bool bOverlayActive = MeshImportProperties->bUseGrayMaterialOnMesh
+	                         && MeshImportProperties->bUseGrayMaterialOnMetaHuman;
+	if (!bOverlayActive)
+	{
+		MeshTargetScene->SetMeshDepthOffset(0.f);
+		return;
+	}
+
+	constexpr float TargetMeshOverlayOffset = 100.f;
+	switch (MeshImportProperties->Overlay)
+	{
+		case EMetaHumanCharacterOverlay::OverlayMesh:
+			// Pull target toward camera so it renders in front of the MH.
+			MeshTargetScene->SetMeshDepthOffset(-TargetMeshOverlayOffset);
+			break;
+		case EMetaHumanCharacterOverlay::OverlayMetaHuman:
+			// Push target away from camera so the MH renders in front of it.
+			MeshTargetScene->SetMeshDepthOffset(+TargetMeshOverlayOffset);
+			break;
+		case EMetaHumanCharacterOverlay::NoOverlay:
+		default:
+			MeshTargetScene->SetMeshDepthOffset(0.f);
+			break;
 	}
 }
 

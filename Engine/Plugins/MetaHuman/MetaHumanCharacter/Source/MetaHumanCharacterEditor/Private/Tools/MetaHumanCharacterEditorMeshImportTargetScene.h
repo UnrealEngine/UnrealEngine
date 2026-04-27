@@ -36,7 +36,8 @@ public:
 	void SetMaterialColor(FLinearColor InColor);
 	void SetTargetMaterialFromMesh(UObject* InMesh);
 	void SetTargetMaterialsFromMeshes(UObject* InBodyMesh, UObject* InHeadMesh);
-	void SetMeshOverlay(bool bShouldOverlay);
+
+	void SetMeshDepthOffset(float InDepthOffset);
 	
 	bool HitTestMesh(const FRay& InRay, bool bInTestTarget, bool bInTestCharacter, bool bSelectVertexId, FMetaHumanTargetHitResult& OutHitResult);
 	
