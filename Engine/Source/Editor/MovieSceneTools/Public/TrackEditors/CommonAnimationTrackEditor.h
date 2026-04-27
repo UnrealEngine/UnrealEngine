@@ -136,6 +136,12 @@ protected:
 	/** Can Open the linked Anim Sequence*/
 	UE_API bool CanOpenLinkedAnimSequence(FGuid Binding);
 
+	/** Resolve the linked AnimSequence for the given binding and unlink it from the LevelSequence*/
+	UE_API void HandleDeleteLinkedAnimSequence(FGuid Binding);
+
+	/** Whether a linked AnimSequence exists for the given binding*/
+	UE_API bool CanDeleteLinkedAnimSequence(FGuid Binding);
+
 	/** Set Up The AutoBake for the specified bindings*/
 	UE_API void ConfigureAutoBake(TArray<FGuid> Bindings);
 
@@ -148,12 +154,26 @@ protected:
 	/** If we can isolate baked anim tracks since they exists*/
 	UE_API bool HasNoLinkedTracks(TArray<FGuid> Bindings);
 
+	/** Whether any binding has a linked track with bAutoBake == true */
+	UE_API bool HasAutoBakedLinkedTracks(TArray<FGuid> Bindings);
+
+	/** Remove all auto-baked linked sequences and the linked anim track for each binding */
+	UE_API void HandleRemoveAutoBake(TArray<FGuid> Bindings);
+
 	friend class FMovieSceneSkeletalAnimationParamsDetailCustomization;
 
 public:
 
 	/** Create a linked animation sequence for the binding. Used by linked anim track providers. */
 	UE_API void CreateLinkedAnimationSequence(USkeletalMeshComponent* SkelMeshComp, USkeleton* Skeleton, FGuid Binding, bool bCreateSoftLink);
+
+	/** Remove the bidirectional link between an AnimSequence and its owning LevelSequence. */
+	UE_API static bool UnlinkLinkedAnimSequence(UAnimSequence* AnimSequence);
+
+	/** Remove linked AnimSequence link(s) and the LinkedAnimTrack for the given binding.
+	 *  If bOnlyAutoBaked is true, only removes items where bAutoBake == true. */
+	UE_API static bool DeleteLinkedAnimTrackForBinding(const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID, bool bOnlyAutoBaked);
+
 	UE_API static TArray<FLevelSequenceAnimSequenceLinkItem*> GetLinkedAnimSequences(const TWeakPtr<ISequencer>& InSequencer, FGuid Binding);
 	//isolate the linked anim track by muting other tracks here, return true if items were changed
 	UE_API static bool IsolateLinkedAnimTrack(const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID, bool bIsolate);

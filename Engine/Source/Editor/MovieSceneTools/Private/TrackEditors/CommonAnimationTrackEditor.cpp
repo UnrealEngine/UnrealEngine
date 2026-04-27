@@ -2465,6 +2465,11 @@ bool FCommonAnimationTrackEditor::HasNoLinkedTracks(TArray<FGuid> Bindings)
 	return true;
 }
 
+bool FCommonAnimationTrackEditor::HasAutoBakedLinkedTracks(TArray<FGuid> Bindings)
+{
+	return !HasNoLinkedTracks(Bindings);
+}
+
 ECheckBoxState FCommonAnimationTrackEditor::IsLinkedAnimTrackIsolated(FGuid ObjectGuid) const
 {
 	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
@@ -2604,6 +2609,150 @@ bool FCommonAnimationTrackEditor::CanOpenLinkedAnimSequence(FGuid Binding)
 	return false;
 }
 
+bool FCommonAnimationTrackEditor::CanDeleteLinkedAnimSequence(FGuid Binding)
+{
+	return CanOpenLinkedAnimSequence(Binding);
+}
+
+void FCommonAnimationTrackEditor::HandleDeleteLinkedAnimSequence(FGuid Binding)
+{
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+	if (!SequencerPtr.IsValid())
+	{
+		return;
+	}
+	ULevelSequence* LevelSequence = Cast<ULevelSequence>(SequencerPtr->GetFocusedMovieSceneSequence());
+	if (LevelSequence && LevelSequence->GetClass()->ImplementsInterface(UInterface_AssetUserData::StaticClass()))
+	{
+		if (IInterface_AssetUserData* AssetUserDataInterface = Cast<IInterface_AssetUserData>(LevelSequence))
+		{
+			ULevelSequenceAnimSequenceLink* LevelAnimLink = AssetUserDataInterface->GetAssetUserData<ULevelSequenceAnimSequenceLink>();
+			if (LevelAnimLink)
+			{
+				for (FLevelSequenceAnimSequenceLinkItem& Item : LevelAnimLink->AnimSequenceLinks)
+				{
+					if (Item.SkelTrackGuid == Binding)
+					{
+						if (UAnimSequence* AnimSequence = Item.ResolveAnimSequence())
+						{
+							UnlinkLinkedAnimSequence(AnimSequence);
+						}
+						break;
+					}
+				}
+			}
+		}
+	}
+}
+
+bool FCommonAnimationTrackEditor::UnlinkLinkedAnimSequence(UAnimSequence* AnimSequence)
+{
+	bool bDidUnlink = false;
+	if (IInterface_AssetUserData* AnimAssetUserData = Cast<IInterface_AssetUserData>(AnimSequence))
+	{
+		UAnimSequenceLevelSequenceLink* AnimLevelLink = AnimAssetUserData->GetAssetUserData<UAnimSequenceLevelSequenceLink>();
+		if (AnimLevelLink)
+		{
+			ULevelSequence* LevelSequence = AnimLevelLink->ResolveLevelSequence();
+			if (LevelSequence)
+			{
+				if (IInterface_AssetUserData* LevelSequenceUserData = Cast<IInterface_AssetUserData>(LevelSequence))
+				{
+					ULevelSequenceAnimSequenceLink* LevelAnimLink = LevelSequenceUserData->GetAssetUserData<ULevelSequenceAnimSequenceLink>();
+					if (LevelAnimLink)
+					{
+						for (int32 Index = 0; Index < LevelAnimLink->AnimSequenceLinks.Num(); ++Index)
+						{
+							if (LevelAnimLink->AnimSequenceLinks[Index].ResolveAnimSequence() == AnimSequence)
+							{
+								LevelAnimLink->AnimSequenceLinks.RemoveAtSwap(Index);
+								bDidUnlink = true;
+								break;
+							}
+						}
+						if (LevelAnimLink->AnimSequenceLinks.Num() == 0)
+						{
+							LevelSequenceUserData->RemoveUserDataOfClass(ULevelSequenceAnimSequenceLink::StaticClass());
+						}
+					}
+				}
+			}
+			AnimAssetUserData->RemoveUserDataOfClass(UAnimSequenceLevelSequenceLink::StaticClass());
+		}
+	}
+	return bDidUnlink;
+}
+
+void FCommonAnimationTrackEditor::HandleRemoveAutoBake(TArray<FGuid> Bindings)
+{
+	FScopedTransaction Transaction(LOCTEXT("RemoveAutoBake_Transaction", "Remove AutoBake"));
+	TWeakPtr<ISequencer> WeakSequencer = GetSequencer();
+	for (const FGuid& Binding : Bindings)
+	{
+		DeleteLinkedAnimTrackForBinding(WeakSequencer, Binding, /*bOnlyAutoBaked=*/true);
+	}
+}
+
+bool FCommonAnimationTrackEditor::DeleteLinkedAnimTrackForBinding(
+	const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID, bool bOnlyAutoBaked)
+{
+	TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin();
+	if (!SequencerPtr.IsValid())
+	{
+		return false;
+	}
+	ULevelSequence* LevelSequence = Cast<ULevelSequence>(SequencerPtr->GetFocusedMovieSceneSequence());
+	if (!LevelSequence)
+	{
+		return false;
+	}
+
+	// Collect matching anim sequences before unlinking to avoid mutating the array during iteration
+	TArray<UAnimSequence*> SequencesToUnlink;
+	if (IInterface_AssetUserData* AssetUserDataInterface = Cast<IInterface_AssetUserData>(LevelSequence))
+	{
+		ULevelSequenceAnimSequenceLink* LevelAnimLink = AssetUserDataInterface->GetAssetUserData<ULevelSequenceAnimSequenceLink>();
+		if (LevelAnimLink)
+		{
+			for (FLevelSequenceAnimSequenceLinkItem& Item : LevelAnimLink->AnimSequenceLinks)
+			{
+				if (Item.SkelTrackGuid == BindingID && (!bOnlyAutoBaked || Item.bAutoBake))
+				{
+					if (UAnimSequence* AnimSequence = Item.ResolveAnimSequence())
+					{
+						SequencesToUnlink.Add(AnimSequence);
+					}
+				}
+			}
+		}
+	}
+
+	bool bRemovedTrack = false;
+	// Remove the linked anim track from the MovieScene
+	if (IMovieSceneLinkedAnimTrackProvider* Provider = FindProviderForBinding(InSequencer, BindingID))
+	{
+		if (UMovieSceneTrack* Track = Provider->GetLinkedAnimTrack(InSequencer, BindingID))
+		{
+			if (UMovieScene* MovieScene = LevelSequence->GetMovieScene())
+			{
+				MovieScene->Modify();
+				MovieScene->RemoveTrack(*Track);
+				bRemovedTrack = true;
+			}
+		}
+	}
+
+	if(SequencesToUnlink.Num() >0)
+	{
+		for (UAnimSequence* AnimSequence : SequencesToUnlink)
+		{
+			UnlinkLinkedAnimSequence(AnimSequence);
+		}
+	}
+
+	return bRemovedTrack;
+}
+
 void FCommonAnimationTrackEditor::ConstructObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings)
 {
 
@@ -2617,6 +2766,17 @@ void FCommonAnimationTrackEditor::ConstructObjectBindingTrackMenu(FMenuBuilder& 
 			FUIAction(
 				FExecuteAction::CreateRaw(this, &FCommonAnimationTrackEditor::ConfigureAutoBake, InObjectBindings),
 				FCanExecuteAction::CreateRaw(this, &FCommonAnimationTrackEditor::HasNoLinkedTracks, InObjectBindings)
+			),
+			NAME_None,
+			EUserInterfaceActionType::Button);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("RemoveAutoBake", "Remove AutoBake"),
+			LOCTEXT("RemoveAutoBakeTooltip", "Remove the auto-baked Animation Sequence link and delete the linked animation track for this binding."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateRaw(this, &FCommonAnimationTrackEditor::HandleRemoveAutoBake, InObjectBindings),
+				FCanExecuteAction::CreateRaw(this, &FCommonAnimationTrackEditor::HasAutoBakedLinkedTracks, InObjectBindings)
 			),
 			NAME_None,
 			EUserInterfaceActionType::Button);
@@ -2638,6 +2798,17 @@ void FCommonAnimationTrackEditor::ConstructObjectBindingTrackMenu(FMenuBuilder& 
 				LOCTEXT("CreateLinkAnimSequenceTooltip", "Create Animation Sequence for this Skeletal Mesh and have this Track Own that Anim Sequence. Note it will create it based upon the Sequencer Display Range and Display Frame Rate"),
 				FSlateIcon(),
 				FUIAction(FExecuteAction::CreateRaw(this, &FCommonAnimationTrackEditor::HandleCreateAnimationSequence, SkelMeshComp, Skeleton, ObjectBindings[0], true)),
+				NAME_None,
+				EUserInterfaceActionType::Button);
+
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("DeleteLinkAnimSequence", "Delete Linked Animation Sequence"),
+				LOCTEXT("DeleteLinkAnimSequenceTooltip", "Remove the link between this track and its owned Animation Sequence."),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateRaw(this, &FCommonAnimationTrackEditor::HandleDeleteLinkedAnimSequence, ObjectBindings[0]),
+					FCanExecuteAction::CreateRaw(this, &FCommonAnimationTrackEditor::CanDeleteLinkedAnimSequence, ObjectBindings[0])
+				),
 				NAME_None,
 				EUserInterfaceActionType::Button);
 
