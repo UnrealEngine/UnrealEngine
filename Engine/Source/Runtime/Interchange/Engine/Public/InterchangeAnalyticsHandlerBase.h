@@ -45,6 +45,7 @@ enum class EInterchangeAnalyticsDefaultCategory : uint8
 	SkeletalMeshesAndAnimations,
 	GeometryCaches,
 	Grooms,
+	Physics,
 	InterchangeAnalyticsCategory_COUNT
 };
 

@@ -450,7 +450,10 @@ namespace UE::Chaos::ClothAsset::Private
 		{
 			if (MeshChildPrim.IsA(TEXT("GeomSubset")) && MeshChildPrim.HasAPI(PatternAPI))
 			{
-				if (GeomSubsets.Contains(MeshChildPrim.GetName()))
+				// Make a pattern name that won't collide between sim mesh and render mesh
+				const FName PatternName{MeshPrim.GetName().ToString() + TEXT("__") + MeshChildPrim.GetName().ToString()};
+
+				if (GeomSubsets.Contains(PatternName))
 				{
 					OutErrorText = FText::Format(LOCTEXT("DuplicatePatternGeomSubsetName", "Duplicate pattern name for GeomSubset '{0}'. The name needs to be unique."), FText::FromString(MeshChildPrim.GetPrimPath().GetString()));
 					return false;
@@ -481,9 +484,6 @@ namespace UE::Chaos::ClothAsset::Private
 					OutErrorText = FText::Format(LOCTEXT("WrongPatternGeomSubsetIndexType", "Wrong pattern index type for GeomSubset '{0}'. Needs to be 'int[]'."), FText::FromString(MeshChildPrim.GetPrimPath().GetString()));
 					return false;
 				}
-
-				// Make a pattern name that won't collide between sim mesh and render mesh
-				const FName PatternName(MeshChildPrim.GetParent().GetName().ToString() + TEXT("__") + MeshChildPrim.GetName().ToString());
 
 				GeomSubsets.Emplace(PatternName, GeomSubset);
 			}
@@ -2273,10 +2273,6 @@ bool FChaosClothAssetUSDImportNode_v3::ImportSimStaticMesh(const TSharedRef<FMan
 			return true;  // Empty mesh
 		}
 
-		const TConstArrayView<TArray<int32>> OriginalTriangles =
-			ClothFacade.GetUserDefinedAttribute<TArray<int32>>(Private::OriginalIndicesName, ClothCollectionGroup::SimFaces);
-		const TArray<int32> OriginalToNewFaceIndices = FClothDataflowTools::GetOriginalToNewIndices(OriginalTriangles, TriangleToVertexIndex.Num());
-
 		const TConstArrayView<TArray<int32>> OriginalVertices =
 			ClothFacade.GetUserDefinedAttribute<TArray<int32>>(Private::OriginalIndicesName, ClothCollectionGroup::SimVertices2D);
 		const TArray<int32> OriginalToNewVertexIndices = FClothDataflowTools::GetOriginalToNewIndices(OriginalVertices, RestPositions2D.Num());
@@ -2438,30 +2434,8 @@ bool FChaosClothAssetUSDImportNode_v3::ImportRenderStaticMesh(const TSharedRef<F
 
 			const TArray<FStaticMaterial>& StaticMaterials = ImportedRenderStaticMesh->GetStaticMaterials();
 			RenderMeshImport.AddRenderSections(ClothCollection, StaticMaterials, Private::OriginalIndicesName, Private::OriginalIndicesName);
+			RenderMeshImport.AddRenderPatternSelectionSets(ClothCollection, UsdClothData.RenderPatterns, Private::OriginalIndicesName);
 
-			// Create pattern selection sets
-			const TConstArrayView<TArray<int32>> OriginalTriangles =
-				ClothFacade.GetUserDefinedAttribute<TArray<int32>>(Private::OriginalIndicesName, ClothCollectionGroup::RenderFaces);
-
-			if (OriginalTriangles.Num())
-			{
-				const TConstArrayView<FIntVector3> TriangleToVertexIndex = ClothFacade.GetRenderIndices();
-				const TArray<int32> OriginalToNewTriangles = FClothDataflowTools::GetOriginalToNewIndices<TArray<int32>>(OriginalTriangles, TriangleToVertexIndex.Num());
-
-				for (const TPair<FName, TSet<int32>>& PatternNameFaces : UsdClothData.RenderPatterns)
-				{
-					// Add the pattern triangle list as a selection set
-					TSet<int32>& SelectionSet = ClothSelectionFacade.FindOrAddSelectionSet(PatternNameFaces.Key, ClothCollectionGroup::RenderFaces);
-					SelectionSet.Empty(PatternNameFaces.Value.Num());
-					for (const int32 Index : PatternNameFaces.Value)
-					{
-						if (OriginalToNewTriangles.IsValidIndex(Index) && OriginalToNewTriangles[Index] != INDEX_NONE)
-						{
-							SelectionSet.Emplace(OriginalToNewTriangles[Index]);
-						}
-					}
-				}
-			}
 			// TODO: Proxy deformer
 		}
 		else

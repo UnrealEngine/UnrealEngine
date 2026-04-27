@@ -21,6 +21,7 @@ FString UInterchangeAnalyticsHandlerBase::GetDefaultAnalyticsCategoryName(EInter
 		Category(SkeletalMeshesAndAnimations),
 		Category(GeometryCaches),
 		Category(Grooms),
+		Category(Physics),
 
 	#undef Category
 	};

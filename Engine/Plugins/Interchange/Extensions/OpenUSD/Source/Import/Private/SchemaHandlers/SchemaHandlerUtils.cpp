@@ -9,6 +9,7 @@
 #include "SchemaHandlers/SchemaHandler.h"
 #include "SchemaHandlers/SchemaHandlerEntry.h"
 #include "Usd/InterchangeUsdDefinitions.h"
+#include "USDAttributeUtils.h"
 #include "USDErrorUtils.h"
 #include "USDNaniteAssemblyUtils.h"
 #include "USDObjectUtils.h"
@@ -148,7 +149,7 @@ namespace UE::USDSchemaHandlerUtils::Private
 	};
 
 	template<typename USDType, typename InterchangeType = USDType>
-	void AddUserAttribute(const FString& KeyName, const UE::FVtValue& VtValue, UInterchangeSceneNode* Node)
+	void AddUserAttribute(const FString& KeyName, const UE::FVtValue& VtValue, UInterchangeBaseNode* Node)
 	{
 		const USDType USDValue = VtValue.Get<USDType>();
 		const TOptional<FString> PayloadKey;
@@ -185,7 +186,7 @@ namespace UE::USDSchemaHandlerUtils::Private
 	// - https://openusd.org/docs/api/_usd__page__datatypes.html
 	// - EAttributeTypes declaration
 	// - Engine/Source/Runtime/Interchange/Core/Private/Tests/StorageTest.cpp
-	using AddUserAttributeFunc = TFunction<void(const FString&, const UE::FVtValue&, UInterchangeSceneNode*)>;
+	using AddUserAttributeFunc = TFunction<void(const FString&, const UE::FVtValue&, UInterchangeBaseNode*)>;
 	static TMap<FName, AddUserAttributeFunc> AddUserAttributeFuncs = {
 		{TEXT("bool"), AddUserAttribute<bool>},
 
@@ -507,7 +508,54 @@ namespace UE::Interchange::USD
 		return SceneNode;
 	}
 
-	void TranslateAttributes(const UE::FUsdPrim& Prim, UInterchangeSceneNode* Node, const FString& AllowedAttributeRegex)
+	void TranslateAttributeAsUserAttribute(
+		const UE::FUsdPrim& Prim,
+		const FString& AttributeName,
+		UInterchangeBaseNode* Node,
+		const double TimeCode,
+		bool bAuthoredOnly
+	)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SchemaHandlerUtils::TranslateAttributeAsUserAttribute)
+
+		using namespace UE::USDSchemaHandlerUtils::Private;
+
+		if (!Node || !Prim)
+		{
+			return;
+		}
+
+
+		UE::FUsdAttribute Attribute = Prim.GetAttribute(*AttributeName);
+		if (!Attribute)
+		{
+			return;
+		}
+
+		if (bAuthoredOnly)
+		{
+			if (!Attribute.HasAuthoredValue())
+			{
+				return;
+			}
+
+			if (TimeCode == UsdUtils::GetDefaultTimeCode() && !UsdUtils::HasAuthoredDefaultOpinion(Attribute))
+			{
+				return;
+			}
+		}
+
+		if (AddUserAttributeFunc Func = AddUserAttributeFuncs.FindRef(Attribute.GetTypeName()))
+		{
+			UE::FVtValue Value;
+			if (Attribute.Get(Value, TimeCode))
+			{
+				Func(AttributeName, Value, Node);
+			}
+		}
+	};
+
+	void TranslateAttributes(const UE::FUsdPrim& Prim, UInterchangeBaseNode* Node, const FString& AllowedAttributeRegex)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SchemaHandlerUtils::TranslateAttributes)
 
@@ -541,7 +589,22 @@ namespace UE::Interchange::USD
 		}
 	}
 
-	void TranslateMetadata(const UE::FUsdPrim& Prim, UInterchangeSceneNode* Node, const FString& AllowedMetadataRegex)
+	bool TranslateAPISchemaAttributes(const UE::FUsdPrim& Prim, const FString& AppliedAPISchemaName, UInterchangeBaseNode* Node)
+	{
+		if (Prim && Prim.HasAPI(*AppliedAPISchemaName))
+		{
+			for (const FString& PropertyName : UsdUtils::GetAppliedAPISchemaPropertyNames(AppliedAPISchemaName))
+			{
+				TranslateAttributeAsUserAttribute(Prim, PropertyName, Node);
+			}
+
+			return true;
+		}
+
+		return false;
+	}
+
+	void TranslateMetadata(const UE::FUsdPrim& Prim, UInterchangeBaseNode* Node, const FString& AllowedMetadataRegex)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SchemaHandlerUtils::TranslateMetadata)
 
