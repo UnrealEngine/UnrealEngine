@@ -5,6 +5,7 @@
 #include "AnimNextExecuteContext.h"
 #include "Graph/RigUnit_AnimNextBase.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeClusterConfig.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDataEx.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
@@ -25,6 +26,10 @@ struct FRunAnimNodeWorkData_v2
 	TSharedPtr<UE::UAF::FUAFAnimNodeReferenceCollector> GCReferences;
 
 	uint64 DebugInstanceId = 0;
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+	bool bUsingClusters = false;
+#endif
 };
 
 /** Runs an AnimNode */

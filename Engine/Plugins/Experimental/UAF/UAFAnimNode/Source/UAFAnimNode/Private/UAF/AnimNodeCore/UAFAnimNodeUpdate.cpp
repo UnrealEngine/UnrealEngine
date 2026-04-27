@@ -6,10 +6,16 @@
 #include "Graph/AnimNext_LODPose.h"
 #include "Misc/MemStack.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeCluster.h"
 #include "UAF/AnimOpCore/UAFAnimOpNotifyEvaluator.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
+
+#ifdef _MSC_VER
+	#pragma warning (push)
+	#pragma warning (disable : 4146) // unary minus operator applied to unsigned type, result still unsigned
+#endif
 
 namespace UE::UAF
 {
@@ -283,6 +289,613 @@ namespace UE::UAF
 		return TArray<FUAFAnimOp*>(AnimOps);	// Copy with an exact size
 	}
 
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+	namespace Private
+	{
+		// Represents an entry during the update traversal
+		struct FUAFUpdateTraversalEntry
+		{
+			union
+			{
+				// The node represented by this entry
+				FUAFAnimNode* Node = nullptr;
+
+				// The cluster represented by this entry
+				FUAFAnimNodeCluster* Cluster;
+			};
+
+			// Which update step we desire next
+			// TODO: We could pack 1 bit in the LSB of our Node pointer for this and avoid the padding
+			EUAFUpdateStep DesiredStep = EUAFUpdateStep::PreUpdate;
+
+			// Whether or not this entry is a cluster
+			bool bIsCluster = false;
+
+			// These pointers are mutually exclusive
+			// An entry is either part of the pending stack, the free list, or neither
+			union
+			{
+				// Next entry in the linked list of free entries
+				FUAFUpdateTraversalEntry* NextFreeEntry = nullptr;
+
+				// Previous entry below us in the nodes pending stack
+				FUAFUpdateTraversalEntry* PrevStackEntry;
+			};
+
+			FUAFUpdateTraversalEntry() = default;
+			FUAFUpdateTraversalEntry(FUAFAnimNode* InNode, EUAFUpdateStep InDesiredStep, FUAFUpdateTraversalEntry* InPrevStackEntry = nullptr);
+			FUAFUpdateTraversalEntry(FUAFAnimNodeCluster* InCluster, EUAFUpdateStep InDesiredStep, FUAFUpdateTraversalEntry* InPrevStackEntry = nullptr);
+		};
+
+		FUAFUpdateTraversalEntry::FUAFUpdateTraversalEntry(FUAFAnimNode* InNode, EUAFUpdateStep InDesiredStep, FUAFUpdateTraversalEntry* InPrevStackEntry)
+			: Node(InNode)
+			, DesiredStep(InDesiredStep)
+			, bIsCluster(false)
+			, PrevStackEntry(InPrevStackEntry)
+		{
+		}
+
+		FUAFUpdateTraversalEntry::FUAFUpdateTraversalEntry(FUAFAnimNodeCluster* InCluster, EUAFUpdateStep InDesiredStep, FUAFUpdateTraversalEntry* InPrevStackEntry)
+			: Cluster(InCluster)
+			, DesiredStep(InDesiredStep)
+			, bIsCluster(true)
+			, PrevStackEntry(InPrevStackEntry)
+		{
+		}
+
+		struct FUAFUpdateTraversalContext
+		{
+			FMemStack& MemStack;
+
+			FUAFAnimGraphUpdateContext& UpdateContext;
+
+			TArray<FUAFAnimOp*, TMemStackAllocator<>>& AnimOps;
+
+			FUAFUpdateTraversalEntry* FreeEntryList = nullptr;
+			FUAFUpdateTraversalEntry* NodesPendingUpdateStackTop = nullptr;
+
+			FUAFUpdateTraversalContext(FMemStack& InMemStack, FUAFAnimGraphUpdateContext& InUpdateContext, TArray<FUAFAnimOp*, TMemStackAllocator<>>& InAnimOps)
+				: MemStack(InMemStack)
+				, UpdateContext(InUpdateContext)
+				, AnimOps(InAnimOps)
+			{
+			}
+		};
+	}
+
+	struct FUAFAnimNodeUpdater
+	{
+		static void TryAppendNodeToCluster(
+			Private::FUAFUpdateTraversalContext& TraversalContext,
+			FUAFAnimNodeCluster*& PreviousCluster,
+			FUAFAnimNode* CurrentNode)
+		{
+			using namespace Private;
+
+			if (CurrentNode->TopologyChangeRate != EUAFAnimNodeChangeRate::Always)
+			{
+				// The topology doesn't always update, add our node to a cluster
+				FUAFAnimNodeCluster* Cluster;
+				if (PreviousCluster != nullptr && !PreviousCluster->bIsFinal)
+				{
+					// Previous cluster has room
+					Cluster = PreviousCluster;
+
+					// Since this is an existing cluster, we'll be visited for PostUpdate through it
+					// Pop our entry from the stack
+					FUAFUpdateTraversalEntry* NodeEntry = TraversalContext.NodesPendingUpdateStackTop;
+					TraversalContext.NodesPendingUpdateStackTop = NodeEntry->PrevStackEntry;
+
+					// This entry is no longer used, add it to the free list
+					NodeEntry->NextFreeEntry = TraversalContext.FreeEntryList;
+					TraversalContext.FreeEntryList = NodeEntry;
+				}
+				else
+				{
+					// Previous cluster doesn't exist, is full, or our parent isn't the previous node
+					// Create a new one
+					Cluster = new FUAFAnimNodeCluster();
+					PreviousCluster = Cluster;
+
+					// Since this is a new cluster, add it as an entry to ensure we get visited for PostUpdate
+					// We can re-use the current entry on top of the stack, it is ours
+					check(TraversalContext.NodesPendingUpdateStackTop->Node == CurrentNode);
+					FUAFUpdateTraversalEntry* ClusterEntry = TraversalContext.NodesPendingUpdateStackTop;
+					ClusterEntry->Cluster = Cluster;
+					ClusterEntry->bIsCluster = true;
+
+					UE_UAF_ANIM_NODE_CLUSTER_LOG(Display, TEXT("[0x%p] Creating cluster"), Cluster);
+				}
+
+				FUAFAnimNodeCluster::Add(*Cluster, *CurrentNode);
+			}
+		}
+
+		static void AppendSingleNodeChildren(
+			Private::FUAFUpdateTraversalContext& TraversalContext,
+			FUAFAnimNode* CurrentNode)
+		{
+			using namespace Private;
+
+			// Append our children in reverse order so that they are visited in the same order they were added
+			const TArray<FUAFAnimNodePtr, TInlineAllocator<2>>& Children = CurrentNode->GetChildren();
+
+			const int32 NumChildren = Children.Num();
+			for (int32 ChildIndex = NumChildren - 1; ChildIndex >= 0; --ChildIndex)
+			{
+				const FUAFAnimNodePtr& Child = Children[ChildIndex];
+				if (!Child) [[unlikely]]
+				{
+					// Skip null entries
+					continue;
+				}
+
+				// Insert our new child on top of the stack
+				{
+					FUAFUpdateTraversalEntry* ChildEntry;
+
+					// First few append operations are during PreUpdate and we won't have free entries yet
+					if (TraversalContext.FreeEntryList != nullptr) [[unlikely]]
+					{
+						// Grab an entry from the free list
+						ChildEntry = TraversalContext.FreeEntryList;
+						TraversalContext.FreeEntryList = ChildEntry->NextFreeEntry;
+					}
+					else
+					{
+						// Allocate a new entry
+						ChildEntry = (FUAFUpdateTraversalEntry*)TraversalContext.MemStack.PushBytes(sizeof(FUAFUpdateTraversalEntry), alignof(FUAFUpdateTraversalEntry));
+					}
+
+					ChildEntry->Node = Child.GetReference();
+					ChildEntry->bIsCluster = false;
+					ChildEntry->DesiredStep = EUAFUpdateStep::PreUpdate;
+					ChildEntry->PrevStackEntry = TraversalContext.NodesPendingUpdateStackTop;
+
+					TraversalContext.NodesPendingUpdateStackTop = ChildEntry;
+				}
+
+				// Most nodes have a single child
+				if (NumChildren == 1) [[likely]]
+				{
+					// If we had a single child, it inherits our blend weight
+					Child->SetTotalWeight(CurrentNode->GetTotalWeight());
+				}
+
+				// Always inherit whether we are blending out
+				Child->SetIsBlendingOut(CurrentNode->IsBlendingOut());
+			}
+		}
+
+		static void PreUpdateSingleNode(
+			Private::FUAFUpdateTraversalContext& TraversalContext,
+			FUAFAnimNodeCluster*& PreviousCluster,
+			FUAFAnimNode* CurrentNode)
+		{
+			using namespace Private;
+			UE_UAF_ANIM_NODE_CLUSTER_LOG(Display, TEXT("[0x%p] PreUpdate node (%s)"), CurrentNode, *CurrentNode->GetDebugName());
+
+			FUAFAnimGraphUpdateContext& UpdateContext = TraversalContext.UpdateContext;
+
+#if DO_CHECK
+			checkf(CurrentNode->PreUpdateCounter == CurrentNode->PostUpdateCounter, TEXT("Pre/Post update counters mismatch."));
+#endif
+
+			UAF_TRACE_ANIMNODE(UpdateContext, CurrentNode);
+
+			// Before we update, try to add our node to a cluster
+			TryAppendNodeToCluster(TraversalContext, PreviousCluster, CurrentNode);
+
+			// Call PreUpdate before our children have the chance to update
+			CurrentNode->PreUpdate(UpdateContext);
+
+#if DO_CHECK
+			CurrentNode->PreUpdateCounter = UpdateContext.GetUpdateCounter();
+#endif
+
+			// Append the AnimOps that need to execute before those of our children
+			// PreAnimOps are uncommon
+			if (FUAFAnimOp* AnimOp = CurrentNode->GetPreAnimOp()) [[unlikely]]
+			{
+				TraversalContext.AnimOps.Add(AnimOp);
+			}
+
+			AppendSingleNodeChildren(TraversalContext, CurrentNode);
+
+			// Break and continue to the next top-most entry
+			// It is either a child ready for its pre-update or our current entry ready for its post-update (leaf)
+		}
+
+		static void TryAppendClusterNodeChildren(
+			Private::FUAFUpdateTraversalContext& TraversalContext,
+			FUAFAnimNodeCluster* CurrentCluster,
+			FUAFAnimNode* AnimNode)
+		{
+			using namespace Private;
+
+			const TArray<FUAFAnimNodePtr, TInlineAllocator<2>>& Children = AnimNode->GetChildren();
+
+			// Append our children in reverse order so that they are visited in the same order they were added
+			const int32 NumChildren = Children.Num();
+			for (int32 ChildIndex = NumChildren - 1; ChildIndex >= 0; --ChildIndex)
+			{
+				const FUAFAnimNodePtr& Child = Children[ChildIndex];
+				if (!Child) [[unlikely]]
+				{
+					// Skip null entries
+					continue;
+				}
+
+				FUAFAnimNodeCluster* ChildCluster = Child->ClusterHandle.GetCluster();
+				if (ChildCluster == CurrentCluster)
+				{
+					// This child belongs within the same cluster as its parent, no need to queue it
+					continue;
+				}
+
+				// Insert our new child on top of the stack
+				{
+					FUAFUpdateTraversalEntry* ChildEntry;
+
+					// First few append operations are during PreUpdate and we won't have free entries yet
+					if (TraversalContext.FreeEntryList != nullptr) [[unlikely]]
+					{
+						// Grab an entry from the free list
+						ChildEntry = TraversalContext.FreeEntryList;
+						TraversalContext.FreeEntryList = ChildEntry->NextFreeEntry;
+					}
+					else
+					{
+						// Allocate a new entry
+						ChildEntry = (FUAFUpdateTraversalEntry*)TraversalContext.MemStack.PushBytes(sizeof(FUAFUpdateTraversalEntry), alignof(FUAFUpdateTraversalEntry));
+					}
+
+					if (ChildCluster != nullptr)
+					{
+						ChildEntry->Cluster = ChildCluster;
+						ChildEntry->bIsCluster = true;
+					}
+					else
+					{
+						ChildEntry->Node = Child.GetReference();
+						ChildEntry->bIsCluster = false;
+					}
+
+					ChildEntry->DesiredStep = EUAFUpdateStep::PreUpdate;
+					ChildEntry->PrevStackEntry = TraversalContext.NodesPendingUpdateStackTop;
+
+					TraversalContext.NodesPendingUpdateStackTop = ChildEntry;
+				}
+
+				// TODO: How to query total weight?
+#if 0
+				if (NumChildren == 1)
+				{
+					// If we had a single child, it inherits our blend weight
+					Child->SetTotalWeight(AnimNode->GetTotalWeight());
+				}
+#endif
+
+				// TODO: How to inherit our blending out flag?
+#if 0
+					// Always inherit whether we are blending out
+				Child->SetIsBlendingOut(AnimNode->IsBlendingOut());
+#endif
+			}
+		}
+
+		static void PreUpdateCluster(
+			Private::FUAFUpdateTraversalContext& TraversalContext,
+			FUAFAnimNodeCluster* Cluster)
+		{
+			using namespace Private;
+			UE_UAF_ANIM_NODE_CLUSTER_LOG(Display, TEXT("[0x%p] PreUpdate cluster"), Cluster);
+
+			FUAFAnimGraphUpdateContext& UpdateContext = TraversalContext.UpdateContext;
+
+			// This will cache miss, we cannot hide it
+			uint32 NumNodes = Cluster->NumNodes;
+
+			// Prefetch 64 bytes ahead in the cluster
+			// The first cache line contains the metadata and a few node pointers, the next cache
+			// live will cover most of the remaining node pointers
+			FPlatformMisc::Prefetch(Cluster, 64);
+
+			{
+				// Call PreUpdate on each node except the last
+				uint32 NodeIndex = 0;
+
+				// Don't cache the NumNodes as topology can change during the update and our cluster
+				// could be updated (nodes could be evicted)
+				while (NodeIndex + 1 < NumNodes)
+				{
+					// Prefetch the next node
+					FPlatformMisc::Prefetch(Cluster->Nodes[NodeIndex + 1]);
+					FPlatformMisc::Prefetch(Cluster->Nodes[NodeIndex + 1], 64);
+
+					FUAFAnimNode* AnimNode = Cluster->Nodes[NodeIndex];
+
+#if DO_CHECK
+					checkf(AnimNode->PreUpdateCounter == AnimNode->PostUpdateCounter, TEXT("Pre/Post update counters mismatch."));
+#endif
+
+					UE_UAF_ANIM_NODE_CLUSTER_LOG(Display, TEXT("[0x%p] PreUpdate cluster node [0x%p] (%s)"), Cluster, AnimNode, *AnimNode->GetDebugName());
+					UAF_TRACE_ANIMNODE(UpdateContext, AnimNode);
+
+					// Call PreUpdate before our children have the chance to update
+					AnimNode->PreUpdate(UpdateContext);
+
+#if DO_CHECK
+					AnimNode->PreUpdateCounter = UpdateContext.GetUpdateCounter();
+#endif
+
+					// Move to the next node and refresh our count as it might have changed if nodes were evicted
+					NodeIndex++;
+					NumNodes = Cluster->NumNodes;
+				}
+
+				// Call PreUpdate on the last node if we haven't updated it above (it could have evicted nodes)
+				if (NodeIndex < NumNodes)
+				{
+					FUAFAnimNode* AnimNode = Cluster->Nodes[NodeIndex];
+
+#if DO_CHECK
+					checkf(AnimNode->PreUpdateCounter == AnimNode->PostUpdateCounter, TEXT("Pre/Post update counters mismatch."));
+#endif
+
+					UAF_TRACE_ANIMNODE(UpdateContext, AnimNode);
+
+					// Call PreUpdate before our children have the chance to update
+					AnimNode->PreUpdate(UpdateContext);
+
+#if DO_CHECK
+					AnimNode->PreUpdateCounter = UpdateContext.GetUpdateCounter();
+#endif
+
+					// No need to refresh NumNodes since the last node of the cluster has nothing to evict
+				}
+			}
+
+			// Prefetch our PreAnimOp pointers while we append children
+			FPlatformMisc::Prefetch(&Cluster->AnimOps[FUAFAnimNodeCluster::PRE_ANIM_OP_INDEX][0]);
+			FPlatformMisc::Prefetch(&Cluster->AnimOps[FUAFAnimNodeCluster::PRE_ANIM_OP_INDEX][0], 64);
+
+			const uint32 LastNodeIndex = NumNodes - 1;
+
+			// Push the children of each node with more than 2 children, except the last node
+			const uint16 ExcessMask = ~(1 << LastNodeIndex);
+			uint32 HasMultipleChildren = ExcessMask & Cluster->HasMultipleChildren;
+			while (HasMultipleChildren != 0)
+			{
+				const uint32 LowestSetBit = HasMultipleChildren & -HasMultipleChildren;
+				const uint32 NodeIndex = FMath::CountTrailingZeros(HasMultipleChildren);
+
+				// Mask out the bit we just consumed
+				HasMultipleChildren ^= LowestSetBit;
+
+				FUAFAnimNode* AnimNode = Cluster->Nodes[NodeIndex];
+				TryAppendClusterNodeChildren(TraversalContext, Cluster, AnimNode);
+			}
+
+			// Push the children of our last node
+			{
+				FUAFAnimNode* AnimNode = Cluster->Nodes[LastNodeIndex];
+				TryAppendClusterNodeChildren(TraversalContext, Cluster, AnimNode);
+			}
+
+			// Prefetch the top most entry, we'll visit it next
+			FPlatformMisc::Prefetch(TraversalContext.NodesPendingUpdateStackTop->Node);
+
+			// Append our PreAnimOps
+			TraversalContext.AnimOps.Append(&Cluster->AnimOps[FUAFAnimNodeCluster::PRE_ANIM_OP_INDEX][0], Cluster->NumAnimOps[FUAFAnimNodeCluster::PRE_ANIM_OP_INDEX]);
+		}
+
+		static void PostUpdateSingleNode(
+			Private::FUAFUpdateTraversalContext& TraversalContext,
+			FUAFAnimNode* CurrentNode)
+		{
+			UE_UAF_ANIM_NODE_CLUSTER_LOG(Display, TEXT("[0x%p] PostUpdate node (%s)"), CurrentNode, *CurrentNode->GetDebugName());
+
+			// We've already visited this node once, time to post-update
+			CurrentNode->PostUpdate(TraversalContext.UpdateContext);
+
+#if DO_CHECK
+			checkf(CurrentNode->ReferenceCount != 0, TEXT("The last reference to this node was removed during the traversal."));
+			CurrentNode->PostUpdateCounter = TraversalContext.UpdateContext.GetUpdateCounter();
+			checkf(CurrentNode->PreUpdateCounter == CurrentNode->PostUpdateCounter, TEXT("Pre/Post update counters mismatch."));
+#endif
+
+			// Append the AnimOps that need to execute after those of our children
+			// PostAnimOps are common
+			if (FUAFAnimOp* AnimOp = CurrentNode->GetPostAnimOp()) [[likely]]
+			{
+				TraversalContext.AnimOps.Add(AnimOp);
+			}
+#if DO_CHECK
+			else
+			{
+				checkf(CurrentNode->GetNumChildren() != 0, TEXT("Leaf nodes without children must have a PostAnimOp to produce an output."));
+			}
+#endif
+
+			// Now that we have been visited, we are no longer newly relevant
+			CurrentNode->bIsNewlyRelevant = false;
+		}
+
+		static void PostUpdateCluster(
+			Private::FUAFUpdateTraversalContext& TraversalContext,
+			FUAFAnimNodeCluster* Cluster)
+		{
+			using namespace Private;
+			UE_UAF_ANIM_NODE_CLUSTER_LOG(Display, TEXT("[0x%p] PostUpdate cluster"), Cluster);
+
+			// Prefetch our PostAnimOp pointers
+			FPlatformMisc::Prefetch(&Cluster->AnimOps[FUAFAnimNodeCluster::POST_ANIM_OP_INDEX][0]);
+			FPlatformMisc::Prefetch(&Cluster->AnimOps[FUAFAnimNodeCluster::POST_ANIM_OP_INDEX][8]);
+
+			FUAFAnimGraphUpdateContext& UpdateContext = TraversalContext.UpdateContext;
+
+			// PostUpdate could evict nodes, cache the initial count
+			// Because we iterate backwards starting at the leaves, eviction is fine
+			const uint32 NumNodes = Cluster->NumNodes;
+
+			// Call PostUpdate on nodes that implement it
+			const uint16 ExcessMask = ~(1 << NumNodes);
+			const uint32 LastNodeIndex = NumNodes - 1;
+			uint32 HasPostUpdateBitset = ExcessMask & Cluster->HasPostUpdateBitset;
+			while (HasPostUpdateBitset != 0)
+			{
+				const uint32 LowestSetBit = HasPostUpdateBitset & -HasPostUpdateBitset;
+
+				// Because we call PostUpdate in the opposite order from PreUpdate, our bit set is reversed
+				const uint32 NodeIndex = LastNodeIndex - FMath::CountTrailingZeros(HasPostUpdateBitset);
+
+				// Mask out the bit we just consumed
+				HasPostUpdateBitset ^= LowestSetBit;
+
+				FUAFAnimNode* AnimNode = Cluster->Nodes[NodeIndex];
+
+				UE_UAF_ANIM_NODE_CLUSTER_LOG(Display, TEXT("[0x%p] PostUpdate cluster node [0x%p] (%s)"), Cluster, AnimNode, *AnimNode->GetDebugName());
+
+				// We've already visited this node once, time to post-update
+				AnimNode->PostUpdate(UpdateContext);
+
+				// TODO
+#if 0
+				// Now that we have been visited, we are no longer newly relevant
+				AnimNode->bIsNewlyRelevant = false;
+#endif
+			}
+
+#if DO_CHECK
+			// When checks are enabled, we process each node
+			for (uint32 NodeIndex = 0; NodeIndex < NumNodes; ++NodeIndex)
+			{
+				FUAFAnimNode* AnimNode = Cluster->Nodes[NodeIndex];
+
+				checkf(AnimNode->ReferenceCount != 0, TEXT("The last reference to this node was removed during the traversal."));
+				AnimNode->PostUpdateCounter = UpdateContext.GetUpdateCounter();
+				checkf(AnimNode->PreUpdateCounter == AnimNode->PostUpdateCounter, TEXT("Pre/Post update counters mismatch."));
+				checkf(AnimNode->GetPostAnimOp() || AnimNode->GetNumChildren() != 0, TEXT("Leaf nodes without children must have a PostAnimOp to produce an output."));
+			}
+#endif
+
+			// Append our PostAnimOps
+			TraversalContext.AnimOps.Append(&Cluster->AnimOps[FUAFAnimNodeCluster::POST_ANIM_OP_INDEX][FUAFAnimNodeCluster::MAX_NODES_PER_CLUSTER - Cluster->NumAnimOps[FUAFAnimNodeCluster::POST_ANIM_OP_INDEX]], Cluster->NumAnimOps[FUAFAnimNodeCluster::POST_ANIM_OP_INDEX]);
+		}
+	};
+
+	TArray<FUAFAnimOp*> UpdateGraphWithClusters(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode)
+	{
+		using namespace Private;
+
+		SCOPED_NAMED_EVENT(AnimNode_UpdateGraph, FColor::Orange);
+
+		FMemStack& MemStack = FMemStack::Get();
+		FMemMark Mark(MemStack);
+
+		TArray<FUAFAnimOp*, TMemStackAllocator<>> AnimOps;
+		AnimOps.Reserve(32);
+
+		// Our root always has full weight
+		RootNode.SetTotalWeight(1.0f);
+
+		// The last cluster we processed
+		FUAFAnimNodeCluster* PreviousCluster = nullptr;
+
+		// Add the graph root to kick start the evaluation process
+		FUAFUpdateTraversalEntry RootEntry;
+		if (RootNode.ClusterHandle.IsValid())
+		{
+			PreviousCluster = RootNode.ClusterHandle.GetCluster();
+			RootEntry = FUAFUpdateTraversalEntry(PreviousCluster, EUAFUpdateStep::PreUpdate);
+		}
+		else
+		{
+			RootEntry = FUAFUpdateTraversalEntry(&RootNode, EUAFUpdateStep::PreUpdate);
+		}
+
+		FUAFUpdateTraversalContext TraversalContext(MemStack, UpdateContext, AnimOps);
+		TraversalContext.NodesPendingUpdateStackTop = &RootEntry;
+
+		// Process every node twice: pre-update and post-update
+		while (TraversalContext.NodesPendingUpdateStackTop != nullptr)
+		{
+			// Grab the top most entry
+			FUAFUpdateTraversalEntry* Entry = TraversalContext.NodesPendingUpdateStackTop;
+
+			if (Entry->DesiredStep == EUAFUpdateStep::PreUpdate)
+			{
+				// Leave our entry on top of the stack, we'll need to call PostUpdate once the children
+				// we'll push on top finish
+				Entry->DesiredStep = EUAFUpdateStep::PostUpdate;
+
+				if (Entry->bIsCluster)
+				{
+					FUAFAnimNodeUpdater::PreUpdateCluster(TraversalContext, Entry->Cluster);
+					PreviousCluster = Entry->Cluster;
+				}
+				else
+				{
+					FUAFAnimNodeUpdater::PreUpdateSingleNode(TraversalContext, PreviousCluster, Entry->Node);
+				}
+			}
+			else
+			{
+				if (Entry->bIsCluster)
+				{
+					FUAFAnimNodeUpdater::PostUpdateCluster(TraversalContext, Entry->Cluster);
+				}
+				else
+				{
+					FUAFAnimNodeUpdater::PostUpdateSingleNode(TraversalContext, Entry->Node);
+				}
+
+				// Now that we are done processing this entry, we can pop it
+				TraversalContext.NodesPendingUpdateStackTop = Entry->PrevStackEntry;
+
+				// This entry is no longer used, add it to the free list
+				Entry->NextFreeEntry = TraversalContext.FreeEntryList;
+				TraversalContext.FreeEntryList = Entry;
+
+				// Break and continue to the next top-most entry
+				// It is either a sibling ready for its post-update or our parent entry ready for its post-update
+			}
+		}
+
+		// Now that the root has updated, it is no longer newly relevant
+		RootNode.bIsNewlyRelevant = false;
+
+		return TArray<FUAFAnimOp*>(AnimOps);	// Copy with an exact size
+	}
+
+	void DestroyClusters(FUAFAnimNode& RootNode)
+	{
+		TArray<FUAFAnimNode*> AnimNodeStack;
+		AnimNodeStack.Add(&RootNode);
+
+		while (!AnimNodeStack.IsEmpty())
+		{
+			FUAFAnimNode* AnimNode = AnimNodeStack.Pop();
+			if (AnimNode == nullptr)
+			{
+				continue;
+			}
+
+			if (AnimNode->ClusterHandle.IsOwner())
+			{
+				FUAFAnimNodeCluster::ReleaseCluster(*AnimNode);
+			}
+			AnimNode->ClusterHandle.Reset();
+
+			for (FUAFAnimNode* ChildNode : AnimNode->GetChildren())
+			{
+				AnimNodeStack.Add(ChildNode);
+			}
+		}
+	}
+#endif
+
 	FUAFEvaluateValuesArgs::FUAFEvaluateValuesArgs(
 		UObject* InHostObject,
 		UAbstractSkeletonSetBinding& InSkeletonSetBinding, FName InSkeletonSetName, USkeletalMesh* InSkeletalMesh, int32 InLOD,
@@ -500,3 +1113,7 @@ namespace UE::UAF
 		return TArray<FUAFSyncContributor>();
 	}
 }
+
+#ifdef _MSC_VER
+	#pragma warning (pop)
+#endif

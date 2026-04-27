@@ -106,14 +106,14 @@ class FUAFOffsetRootBoneNode : public FUAFModifierAnimNode
 public:
 	UE_API FUAFOffsetRootBoneNode(FUAFAnimGraphUpdateContext& Context, const FUAFOffsetRootBoneNodeData& InData);
 
+	virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
+
 #if UAF_TRACE_ENABLED
 	virtual FString GetDebugName() const override;
 	virtual UStruct* GetDebugStruct() const override;
 #endif
 
 protected:
-	virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
-
 	const FUAFOffsetRootBoneNodeData* Data;
 
 	FUAFOffsetRootBoneAnimOp OffsetRootBoneAnimOp;

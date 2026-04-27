@@ -102,7 +102,26 @@ FRigUnit_RunAnimNode_v2_Execute()
 
 	if (WorkData.AnimNodeInstance)
 	{
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		TArray<FUAFAnimOp*> AnimOpList;
+		if (bEnableAnimNodeClusters)
+		{
+			AnimOpList = UpdateGraphWithClusters(Context, *WorkData.AnimNodeInstance);
+			WorkData.bUsingClusters = true;
+		}
+		else
+		{
+			if (WorkData.bUsingClusters)
+			{
+				DestroyClusters(*WorkData.AnimNodeInstance);
+				WorkData.bUsingClusters = false;
+			}
+
+			AnimOpList = UpdateGraph(Context, *WorkData.AnimNodeInstance);
+		}
+#else
 		const TArray<FUAFAnimOp*> AnimOpList = UpdateGraph(Context, *WorkData.AnimNodeInstance);
+#endif
 
 		UAF_TRACE_ANIMOPS(AnimOpList, ModuleInstance, ModuleInstance.GetObject());
 

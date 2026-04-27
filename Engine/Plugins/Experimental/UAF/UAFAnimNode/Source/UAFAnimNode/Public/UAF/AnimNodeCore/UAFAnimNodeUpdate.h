@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "LODPose.h"
 #include "UAFAnimNodeTrace.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeClusterConfig.h"
 
 #define UE_API UAFANIMNODE_API
 
@@ -119,6 +120,11 @@ namespace UE::UAF
 	// Updates the specified animation graph and advances time forward
 	// This populates a list of AnimOps
 	UE_API TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+	UE_API TArray<FUAFAnimOp*> UpdateGraphWithClusters(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
+	UE_API void DestroyClusters(FUAFAnimNode& RootNode);
+#endif
 
 	/**
 	 * FUAFEvaluateValuesArgs

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -64,6 +64,9 @@ namespace UE::UAF
 	public:
 
 		UE_API explicit FUAFMirrorNode(FUAFAnimGraphUpdateContext& GraphContext, const FUAFMirrorNodeData& InData);
+
+		// FUAFAnimNode impl
+		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 
 #if UAF_TRACE_ENABLED
@@ -72,9 +75,6 @@ namespace UE::UAF
 #endif
 
 	protected:
-
-		// FUAFAnimNode impl
-		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
 		
 		// Inlined operation for node
 		FUAFMirrorAnimOp MirrorAnimOp;

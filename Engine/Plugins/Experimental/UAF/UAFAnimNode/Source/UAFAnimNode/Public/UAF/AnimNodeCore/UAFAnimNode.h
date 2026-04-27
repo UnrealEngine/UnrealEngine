@@ -5,11 +5,13 @@
 #include "CoreMinimal.h"
 #include "EvaluationVM/EvaluationProgram.h"
 #include "Templates/RefCounting.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeCluster.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeClusterHandle.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceId.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
-#include "UAF/AnimOpCore/UAFAnimOp.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeTrace.h"
+#include "UAF/AnimOpCore/UAFAnimOp.h"
 
 #define UE_API UAFANIMNODE_API
 
@@ -20,6 +22,21 @@ namespace UE::UAF
 {
 	// Smart pointer to an instance of FUAFAnimNode
 	using FUAFAnimNodePtr = TRefCountPtr<class FUAFAnimNode>;
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+	// Encodes how often anim node properties change
+	enum class EUAFAnimNodeChangeRate : uint8
+	{
+		// The property never changes after construction
+		Never = 0,
+
+		// The property changes on demand (e.g. in reaction to an event)
+		OnDemand = 1,
+
+		// The property changes each update or extremely often
+		Always = 2,
+	};
+#endif
 
 	/**
 	 * FUAFAnimNode
@@ -206,6 +223,11 @@ namespace UE::UAF
 		FUAFAnimOp* PreAnimOp = nullptr;
 		FUAFAnimOp* PostAnimOp = nullptr;
 
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		// The cluster that contains us, if any
+		FUAFAnimNodeClusterHandle ClusterHandle;
+#endif
+
 		// The current total weight factoring in all inherited blend weights
 		// Nodes with a single child will automatically propagate this value
 		float TotalWeight = 0.0f;
@@ -220,6 +242,17 @@ namespace UE::UAF
 
 		// Whether or not this node implements AddReferencedObjects(..)
 		bool bHasAddReferencedObjects : 1 = false;
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		// Whether or not this node implements PreUpdate(..)
+		bool bHasPreUpdate : 1 = false;
+
+		// Whether or not this node implements PostUpdate(..)
+		bool bHasPostUpdate : 1 = false;
+
+		// How often the topology of this node changes
+		EUAFAnimNodeChangeRate TopologyChangeRate : 2 = EUAFAnimNodeChangeRate::OnDemand;
+#endif
 
 #if DO_CHECK
 		// Whether or not InitializeAs<T>(..) has been called
@@ -244,6 +277,13 @@ namespace UE::UAF
 		
 		template <class AnimNodeType>
 		friend class TUAFInlineAnimNode;
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		friend UE_API TArray<FUAFAnimOp*> UpdateGraphWithClusters(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
+		friend UE_API void DestroyClusters(FUAFAnimNode& RootNode);
+		friend struct FUAFAnimNodeCluster;
+		friend struct FUAFAnimNodeUpdater;
+#endif
 	};
 
 	// Constructs a new anim node of the specified type with the provided arguments and returns a smart pointer to it
@@ -262,6 +302,11 @@ namespace UE::UAF
 	{
 		// Cannot use std::same_v with static functions since their signature is the same
 		bHasAddReferencedObjects = std::conditional_t<&AnimNodeType::AddReferencedObjects != &FUAFAnimNode::AddReferencedObjects, std::true_type, std::false_type>::value;
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		bHasPreUpdate = !std::is_same_v<decltype(&AnimNodeType::PreUpdate), decltype(&FUAFAnimNode::PreUpdate)>;
+		bHasPostUpdate = !std::is_same_v<decltype(&AnimNodeType::PostUpdate), decltype(&FUAFAnimNode::PostUpdate)>;
+#endif
 
 #if DO_CHECK
 		bIsInitialized = true;
@@ -380,6 +425,13 @@ namespace UE::UAF
 		checkf(PreAnimOp == nullptr || !HasPreUpdated(), TEXT("Attempted to set the pre-AnimOp after PreUpdate has been called. The previous AnimOp has already been queued."));
 #endif
 
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		if (ClusterHandle.IsValid() && PreAnimOp != AnimOp)
+		{
+			FUAFAnimNodeCluster::SetPreAnimOp(*this, AnimOp);
+		}
+#endif
+
 		PreAnimOp = AnimOp;
 	}
 
@@ -397,6 +449,13 @@ namespace UE::UAF
 	{
 #if DO_CHECK
 		checkf(PostAnimOp == nullptr || !HasPostUpdated(), TEXT("Attempted to set the post-AnimOp after PostUpdate has been called. The previous AnimOp has already been queued."));
+#endif
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		if (ClusterHandle.IsValid() && PostAnimOp != AnimOp)
+		{
+			FUAFAnimNodeCluster::SetPostAnimOp(*this, AnimOp);
+		}
 #endif
 
 		PostAnimOp = AnimOp;

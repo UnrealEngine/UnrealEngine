@@ -12,6 +12,13 @@ namespace UE::UAF
 		checkf(bIsInitialized, TEXT("Attempting to destroy an anim node that was not initialized. Did you forget to call InitializeAs?"));
 #endif
 
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		if (ClusterHandle.IsOwner())
+		{
+			FUAFAnimNodeCluster::ReleaseCluster(*this);
+		}
+#endif
+
 		if (bHasAddReferencedObjects)
 		{
 			FUAFAnimGraphUpdateContext* UpdateContext = FUAFAnimGraphUpdateContext::GetCurrentFromTLS();
@@ -50,6 +57,14 @@ namespace UE::UAF
 		TotalWeight = 0.0f;
 		bIsBlendingOut = false;
 		bIsNewlyRelevant = true;
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		if (ClusterHandle.IsValid())
+		{
+			FUAFAnimNodeCluster::RemoveChildren(*this);
+			ClusterHandle.Reset();
+		}
+#endif
 	}
 
 	int32 FUAFAnimNode::AddChild(FUAFAnimNodePtr&& Child)
@@ -60,6 +75,13 @@ namespace UE::UAF
 		{
 			checkf(Child->Parent == nullptr, TEXT("Attempting to add a child that already has a parent."));
 			Child->SetParent(this);
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+			if (ClusterHandle.IsValid())
+			{
+				FUAFAnimNodeCluster::RemoveChildren(*this);
+			}
+#endif
 		}
 
 		return Children.Add(MoveTemp(Child));
@@ -73,6 +95,13 @@ namespace UE::UAF
 		{
 			checkf(Child->Parent == nullptr, TEXT("Attempting to add a child that already has a parent."));
 			Child->SetParent(this);
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+			if (ClusterHandle.IsValid())
+			{
+				FUAFAnimNodeCluster::RemoveChildren(*this);
+			}
+#endif
 		}
 
 		return Children.Add(Child);
@@ -96,6 +125,13 @@ namespace UE::UAF
 			return false;
 		}
 
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		if (ClusterHandle.IsValid())
+		{
+			FUAFAnimNodeCluster::RemoveChildren(*this);
+		}
+#endif
+
 		const int32 ChildIndex = Children.IndexOfByKey(Child);
 		check(ChildIndex != INDEX_NONE);
 
@@ -114,6 +150,13 @@ namespace UE::UAF
 		if (FUAFAnimNodePtr& Child = Children[ChildIndex])
 		{
 			Child->ClearParent();
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+			if (ClusterHandle.IsValid())
+			{
+				FUAFAnimNodeCluster::RemoveChildren(*this);
+			}
+#endif
 		}
 
 		Children.RemoveAt(ChildIndex, EAllowShrinking::No);
@@ -123,11 +166,20 @@ namespace UE::UAF
 	{
 		checkf(!Child || !Children.Contains(Child), TEXT("Attempting to add a duplicate child entry."));
 
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		bool bTopologyChanged = false;
+#endif
+
 		if (FUAFAnimNodePtr& PrevChild = Children[ChildIndex])
 		{
 #if DO_CHECK
 			checkf(!HasPreUpdated(), TEXT("Attempted to replace a child after PreUpdate has been called. Its children have already updated and queued their work."));
-#endif			
+#endif
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+			bTopologyChanged = true;
+#endif
+
 			PrevChild->ClearParent();
 		}
 
@@ -135,7 +187,18 @@ namespace UE::UAF
 		{
 			checkf(Child->Parent == nullptr, TEXT("Attempting to add a child that already has a parent."));
 			Child->SetParent(this);
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+			bTopologyChanged = true;
+#endif
 		}
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		if (bTopologyChanged && ClusterHandle.IsValid())
+		{
+			FUAFAnimNodeCluster::RemoveChildren(*this);
+		}
+#endif
 
 		Children[ChildIndex] = Child;
 	}
@@ -144,6 +207,13 @@ namespace UE::UAF
 	{
 #if DO_CHECK
 		checkf(!HasPreUpdated(), TEXT("Attempted to reset a node after PreUpdate has been called. It has already updated and queued its work."));
+#endif
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		if (ClusterHandle.IsValid())
+		{
+			FUAFAnimNodeCluster::RemoveChildren(*this);
+		}
 #endif
 
 		// Detach our children and reset
