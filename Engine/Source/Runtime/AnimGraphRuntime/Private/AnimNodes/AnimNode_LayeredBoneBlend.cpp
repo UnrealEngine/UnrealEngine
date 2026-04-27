@@ -66,7 +66,10 @@ void FAnimNode_LayeredBoneBlend::RebuildPerBoneBlendWeights(const USkeleton* InS
 
 bool FAnimNode_LayeredBoneBlend::ArePerBoneBlendWeightsValid(const USkeleton* InSkeleton) const
 {
-	return (InSkeleton != nullptr && InSkeleton->GetGuid() == SkeletonGuid && InSkeleton->GetVirtualBoneGuid() == VirtualBoneGuid);
+	return InSkeleton != nullptr
+		&& InSkeleton->GetGuid() == SkeletonGuid
+		&& InSkeleton->GetVirtualBoneGuid() == VirtualBoneGuid
+		&& PerBoneBlendWeights.Num() == InSkeleton->GetReferenceSkeleton().GetNum();
 }
 
 void FAnimNode_LayeredBoneBlend::UpdateCachedBoneData(const FBoneContainer& RequiredBones, const USkeleton* Skeleton)
