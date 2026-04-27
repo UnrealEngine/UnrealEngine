@@ -634,9 +634,8 @@ void UIpConnection::SendToRemote(uint8* DataToSend, int32 CountBits, FOutPacketT
 					}
 #endif
 				}
-				else
+				else if (ISocketSubsystem* const SocketSubsystem = Driver->GetSocketSubsystem())
 				{
-					ISocketSubsystem* const SocketSubsystem = Driver->GetSocketSubsystem();
 					SendResult.Error = SocketSubsystem->GetLastErrorCode();
 
 					HandleSocketSendResult(SendResult, SocketSubsystem);
