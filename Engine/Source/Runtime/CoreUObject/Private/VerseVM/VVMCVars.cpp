@@ -47,4 +47,6 @@ TAutoConsoleVariable<bool> CVarForceCompileFramework(TEXT("verse.ForceCompileFra
 
 TAutoConsoleVariable<bool> CVarBreakOnVerseRuntimeError(TEXT("verse.Diagnostics.BreakOnVerseRuntimeError"), false, TEXT("If set to `true`, will break into the debugger on encountering a Verse runtime error."));
 
+TAutoConsoleVariable<int32> CVarTruncatedCallstackMaxDepth(TEXT("Verse.Diagnostics.TruncatedCallstackMaxDepth"), 18, TEXT("If we're taking a truncated Callstack, this is the max depth of the callstack."));
+
 } // namespace Verse
