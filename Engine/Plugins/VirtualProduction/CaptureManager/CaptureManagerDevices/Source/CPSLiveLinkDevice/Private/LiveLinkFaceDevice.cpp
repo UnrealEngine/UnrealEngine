@@ -388,6 +388,8 @@ void ULiveLinkFaceDevice::HandleConnectionChanged(TSharedPtr<const UE::CaptureMa
 			RtspMediaSource->DecoderBufferSize = 1; // Using 1 for minimum latency
 			RtspMediaSource->bProvideCpuBuffer = true;
 
+			ConfigureMediaSource(RtspMediaSource);
+
 			SetMediaSource(RtspMediaSource);
 			SetMediaSourceName(GetDisplayName().ToString());
 		}
