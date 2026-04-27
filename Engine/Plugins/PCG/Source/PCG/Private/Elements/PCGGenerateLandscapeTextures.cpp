@@ -247,7 +247,8 @@ namespace PCGGenerateLandscapeTextures
 
 				HeightMap = GraphBuilder.CreateTexture(HeightMapDesc, TEXT("PCGLandscapeHeightMapUnpacked"));
 
-				bHeightMapRequiresExport = true;
+				// Only needs export if we're generating the heightmap.
+				bHeightMapRequiresExport = bGenerateHeightMap;
 			}
 
 
@@ -269,7 +270,8 @@ namespace PCGGenerateLandscapeTextures
 
 				GrassMap = GraphBuilder.CreateTexture(GrassMapDesc, TEXT("PCGLandscapeGrassMapUnpacked"));
 
-				bGrassMapRequiresExport = true;
+				// Only needs export if we're generating grass maps.
+				bGrassMapRequiresExport = bGenerateGrassMaps;
 			}
 
 			// Unpack the generated results to simple world aligned textures.
@@ -405,8 +407,15 @@ namespace PCGGenerateLandscapeTextures
 				OutputTextureData->GrassMapHandle = GraphBuilder.ConvertToExternalTexture(GrassMap);
 			}
 
-			GraphBuilder.SetTextureAccessFinal(HeightMap, ERHIAccess::SRVCompute);
-			GraphBuilder.SetTextureAccessFinal(GrassMap, ERHIAccess::SRVCompute);
+			if (OutputTextureData->HeightMapHandle)
+			{
+				GraphBuilder.SetTextureAccessFinal(HeightMap, ERHIAccess::SRVCompute);
+			}
+
+			if (OutputTextureData->GrassMapHandle)
+			{
+				GraphBuilder.SetTextureAccessFinal(GrassMap, ERHIAccess::SRVCompute);
+			}
 
 			GraphBuilder.Execute();
 
