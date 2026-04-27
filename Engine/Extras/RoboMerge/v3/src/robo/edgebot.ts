@@ -23,7 +23,7 @@ import { PauseState } from "./state-interfaces";
 import { BlockagePauseInfo, EdgeStatusFields } from "./status-types";
 import { getIntegrationOwner } from "./targets";
 
-const FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS = 15 * 60
+const FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS = 5 * 60
 const JIRA_REGEX = /^\s*#jira\s+(.*)/i
 const UE_JIRA_REGEX = /(?:^|[^a-z0-9])((?:ue)-\d+)(?=$|[^a-z0-9])/gi
 
