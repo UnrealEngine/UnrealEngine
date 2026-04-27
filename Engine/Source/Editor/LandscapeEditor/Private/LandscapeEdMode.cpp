@@ -3590,11 +3590,16 @@ void FEdModeLandscape::ImportData(const FLandscapeTargetListInfo& TargetInfo, co
 void FEdModeLandscape::DeleteLandscapeComponents(ULandscapeInfo* LandscapeInfo, TSet<ULandscapeComponent*> ComponentsToDelete)
 {
 	LandscapeInfo->Modify();
-	ALandscapeProxy* Proxy = LandscapeInfo->GetLandscapeProxy();
-	Proxy->Modify();
+	ALandscapeProxy* MainLandscapeProxy = LandscapeInfo->GetLandscapeProxy();
+	check(MainLandscapeProxy != nullptr);
 
+	TSet<ALandscapeProxy*> AffectedProxies;
 	for (ULandscapeComponent* Component : ComponentsToDelete)
 	{
+		if (ALandscapeProxy* Proxy = Component->GetLandscapeProxy())
+		{
+			AffectedProxies.Add(Proxy);
+		}
 		Component->Modify();
 		ULandscapeHeightfieldCollisionComponent* CollisionComp = Component->GetCollisionComponent();
 		if (CollisionComp)
@@ -3658,7 +3663,7 @@ void FEdModeLandscape::DeleteLandscapeComponents(ULandscapeInfo* LandscapeInfo, 
 		ULandscapeHeightfieldCollisionComponent* CollisionComp = Component->GetCollisionComponent();
 		if (CollisionComp)
 		{
-			AInstancedFoliageActor::DeleteInstancesForComponent(Proxy->GetWorld(), CollisionComp);
+			AInstancedFoliageActor::DeleteInstancesForComponent(MainLandscapeProxy->GetWorld(), CollisionComp);
 		}
 	}
 
@@ -3761,6 +3766,12 @@ void FEdModeLandscape::DeleteLandscapeComponents(ULandscapeInfo* LandscapeInfo, 
 			CollisionComp->DestroyComponent();
 		}
 		Component->DestroyComponent();
+
+		// The deletion of components will affect the Nanite landscape components, which therefore need to be ticked so that they can appropriately update if needed 
+		for (ALandscapeProxy* AffectedProxy : AffectedProxies)
+		{
+			AffectedProxy->UpdateRenderingMethod();
+		}
 	}
 
 	{
