@@ -23,7 +23,7 @@
 
 UE_TRACE_CHANNEL_DEFINE(CpuChannel, "CPU profiler scoping events and timing data. Captures hierarchical timing information for CPU-bound operations on all threads.")
 
-UE_TRACE_EVENT_BEGIN(CpuProfiler, EventSpec, NoSync|Important)
+UE_TRACE_EVENT_BEGIN(CpuProfiler, EventSpec, NoSync | Important)
 	UE_TRACE_EVENT_FIELD(uint32, Id)
 	UE_TRACE_EVENT_FIELD(UE::Trace::AnsiString, Name)
 	#if CPUPROFILERTRACE_FILE_AND_LINE_ENABLED
@@ -32,14 +32,14 @@ UE_TRACE_EVENT_BEGIN(CpuProfiler, EventSpec, NoSync|Important)
 	#endif
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(CpuProfiler, MetadataSpec, NoSync | Important)
+UE_TRACE_EVENT_BEGIN(CpuProfiler, MetadataSpec, NoSync | Important) // added in UE 5.6
 	UE_TRACE_EVENT_FIELD(uint32, Id)
 	UE_TRACE_EVENT_FIELD(UE::Trace::AnsiString, Name)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, NameFormat)
 	UE_TRACE_EVENT_FIELD(uint8[], FieldNames)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(CpuProfiler, Metadata, NoSync)
+UE_TRACE_EVENT_BEGIN(CpuProfiler, Metadata, NoSync) // added in UE 5.6
 	UE_TRACE_EVENT_FIELD(uint32, Id)
 	UE_TRACE_EVENT_FIELD(uint32, SpecId)
 	UE_TRACE_EVENT_FIELD(uint8[], Metadata)
@@ -92,11 +92,20 @@ struct FCpuProfilerTraceInternal
 		}
 	};
 
+	enum class EThreadState
+	{
+		Uninitialized,
+		Created,
+		Destroyed
+	};
+	static thread_local EThreadState ThreadState;
+
 	struct FThreadBuffer
 		: public FTlsAutoCleanup
 	{
 		FThreadBuffer()
 		{
+			ThreadState = EThreadState::Created;
 		}
 
 		virtual ~FThreadBuffer()
@@ -111,6 +120,7 @@ struct FCpuProfilerTraceInternal
 			// FTLSAutoCleanup instances. In that case a new buffer is created for that event only. There is no way of
 			// controlling the order of destruction for FTLSAutoCleanup types.
 			ThreadBuffer = nullptr;
+			ThreadState = EThreadState::Destroyed;
 		}
 
 		uint64 LastCycle = 0;
@@ -140,9 +150,14 @@ struct FCpuProfilerTraceInternal
 thread_local TArray<FCpuProfilerTraceInternal::FSuspendScopes, TInlineAllocator<3>> FCpuProfilerTraceInternal::NestedTimerScopeDepths;
 thread_local FCpuProfilerTraceInternal::FThreadBuffer* FCpuProfilerTraceInternal::ThreadBuffer = nullptr;
 thread_local uint32 FCpuProfilerTraceInternal::ThreadDepth = 0;
+thread_local FCpuProfilerTraceInternal::EThreadState FCpuProfilerTraceInternal::ThreadState = FCpuProfilerTraceInternal::EThreadState::Uninitialized;
 
 FCpuProfilerTraceInternal::FThreadBuffer* FCpuProfilerTraceInternal::CreateThreadBuffer()
 {
+	if (FCpuProfilerTraceInternal::ThreadState == FCpuProfilerTraceInternal::EThreadState::Destroyed)
+	{
+		return nullptr;
+	}
 	LLM_SCOPE_BYNAME(TEXT("Trace/CpuProfiler"));
 	ThreadBuffer = new FThreadBuffer();
 	ThreadBuffer->Register();
@@ -163,7 +178,11 @@ void FCpuProfilerTraceInternal::FlushThreadBuffer(FThreadBuffer* InThreadBuffer)
 	if (!ThreadBuffer) \
 	{ \
 		ThreadBuffer = FCpuProfilerTraceInternal::CreateThreadBuffer(); \
-	} \
+		if (!ThreadBuffer) \
+		{ \
+			return; \
+		} \
+	}
 
 #define CPUPROFILERTRACE_OUTPUTBEGINEVENT_EPILOGUE(InSpecId) \
 	uint64 Cycle = FPlatformTime::Cycles64(); \
@@ -359,14 +378,20 @@ void FCpuProfilerTrace::OutputBeginDynamicEventWithId(FNameParam Id, const TCHAR
 void FCpuProfilerTrace::OutputResumeEvent(uint64 SpecId, uint32& TimerScopeDepth)
 {
 	INSIGHTS_AUTORTFM_UNREACHABLE();
-	FCpuProfilerTraceInternal::NestedTimerScopeDepths.Push({&TimerScopeDepth, FCpuProfilerTraceInternal::ThreadDepth});
-	FCpuProfilerTraceInternal::ThreadDepth = FCpuProfilerTraceInternal::ThreadDepth + TimerScopeDepth;
 
 	FCpuProfilerTraceInternal::FThreadBuffer* ThreadBuffer = FCpuProfilerTraceInternal::ThreadBuffer;
 	if (!ThreadBuffer)
 	{
 		ThreadBuffer = FCpuProfilerTraceInternal::CreateThreadBuffer();
+		if (!ThreadBuffer)
+		{
+			return;
+		}
 	}
+
+	FCpuProfilerTraceInternal::NestedTimerScopeDepths.Push({&TimerScopeDepth, FCpuProfilerTraceInternal::ThreadDepth});
+	FCpuProfilerTraceInternal::ThreadDepth = FCpuProfilerTraceInternal::ThreadDepth + TimerScopeDepth;
+
 	uint64 Cycle = FPlatformTime::Cycles64();
 	uint64 CycleDiff = Cycle - ThreadBuffer->LastCycle;
 	ThreadBuffer->LastCycle = Cycle;
@@ -375,6 +400,7 @@ void FCpuProfilerTrace::OutputResumeEvent(uint64 SpecId, uint32& TimerScopeDepth
 	FTraceUtils::Encode7bit(SpecId, BufferPtr);
 	FTraceUtils::Encode7bit(TimerScopeDepth, BufferPtr);
 	ThreadBuffer->BufferSize = (uint16)(BufferPtr - ThreadBuffer->Buffer);
+
 	if (ThreadBuffer->BufferSize >= FCpuProfilerTraceInternal::FullBufferThreshold)
 	{
 		FCpuProfilerTraceInternal::FlushThreadBuffer(ThreadBuffer);
@@ -384,15 +410,21 @@ void FCpuProfilerTrace::OutputResumeEvent(uint64 SpecId, uint32& TimerScopeDepth
 void FCpuProfilerTrace::OutputSuspendEvent()
 {
 	INSIGHTS_AUTORTFM_UNREACHABLE();
-	auto [TimerScopeDepth, SavedThreadDepth] = FCpuProfilerTraceInternal::NestedTimerScopeDepths.Pop();
-	*TimerScopeDepth = FCpuProfilerTraceInternal::ThreadDepth - SavedThreadDepth;
-	FCpuProfilerTraceInternal::ThreadDepth = SavedThreadDepth;
 
 	FCpuProfilerTraceInternal::FThreadBuffer* ThreadBuffer = FCpuProfilerTraceInternal::ThreadBuffer;
 	if (!ThreadBuffer)
 	{
 		ThreadBuffer = FCpuProfilerTraceInternal::CreateThreadBuffer();
+		if (!ThreadBuffer)
+		{
+			return;
+		}
 	}
+
+	auto [TimerScopeDepth, SavedThreadDepth] = FCpuProfilerTraceInternal::NestedTimerScopeDepths.Pop();
+	*TimerScopeDepth = FCpuProfilerTraceInternal::ThreadDepth - SavedThreadDepth;
+	FCpuProfilerTraceInternal::ThreadDepth = SavedThreadDepth;
+
 	uint64 Cycle = FPlatformTime::Cycles64();
 	uint64 CycleDiff = Cycle - ThreadBuffer->LastCycle;
 	ThreadBuffer->LastCycle = Cycle;
@@ -400,7 +432,9 @@ void FCpuProfilerTrace::OutputSuspendEvent()
 	FTraceUtils::Encode7bit(CycleDiff << 2 | 2ull, BufferPtr);
 	FTraceUtils::Encode7bit(uint64(*TimerScopeDepth), BufferPtr);
 	ThreadBuffer->BufferSize = (uint16)(BufferPtr - ThreadBuffer->Buffer);
-	if ((FCpuProfilerTraceInternal::ThreadDepth == 0) | (ThreadBuffer->BufferSize >= FCpuProfilerTraceInternal::FullBufferThreshold))
+
+	if ((FCpuProfilerTraceInternal::ThreadDepth == 0) ||
+		(ThreadBuffer->BufferSize >= FCpuProfilerTraceInternal::FullBufferThreshold))
 	{
 		FCpuProfilerTraceInternal::FlushThreadBuffer(ThreadBuffer);
 	}
@@ -449,19 +483,28 @@ void FCpuProfilerTrace::OutputEndEvent()
 
 		return;
 	}
-	--FCpuProfilerTraceInternal::ThreadDepth;
+
 	FCpuProfilerTraceInternal::FThreadBuffer* ThreadBuffer = FCpuProfilerTraceInternal::ThreadBuffer;
 	if (!ThreadBuffer)
 	{
 		ThreadBuffer = FCpuProfilerTraceInternal::CreateThreadBuffer();
+		if (!ThreadBuffer)
+		{
+			return;
+		}
 	}
+
+	--FCpuProfilerTraceInternal::ThreadDepth;
+
 	uint64 Cycle = FPlatformTime::Cycles64();
 	uint64 CycleDiff = Cycle - ThreadBuffer->LastCycle;
 	ThreadBuffer->LastCycle = Cycle;
 	uint8* BufferPtr = ThreadBuffer->Buffer + ThreadBuffer->BufferSize;
 	FTraceUtils::Encode7bit(CycleDiff << 2, BufferPtr);
 	ThreadBuffer->BufferSize = (uint16)(BufferPtr - ThreadBuffer->Buffer);
-	if ((FCpuProfilerTraceInternal::ThreadDepth == 0) | (ThreadBuffer->BufferSize >= FCpuProfilerTraceInternal::FullBufferThreshold))
+
+	if ((FCpuProfilerTraceInternal::ThreadDepth == 0) ||
+		(ThreadBuffer->BufferSize >= FCpuProfilerTraceInternal::FullBufferThreshold))
 	{
 		FCpuProfilerTraceInternal::FlushThreadBuffer(ThreadBuffer);
 	}
@@ -496,6 +539,7 @@ uint32 FCpuProfilerTrace::OutputEventType(const TCHAR* Name, const ANSICHAR* Fil
 	uint16 FileLen = (File != nullptr) ? uint16(strlen(File)) : 0;
 	DataSize += FileLen * sizeof(ANSICHAR);
 #endif
+
 	UE_TRACE_LOG(CpuProfiler, EventSpec, CpuChannel, DataSize)
 		<< EventSpec.Id(SpecId)
 		<< EventSpec.Name(Name, NameLen)
@@ -577,6 +621,7 @@ uint32 FCpuProfilerTrace::OutputEventType(const ANSICHAR* Name, const ANSICHAR* 
 	uint16 FileLen = (File != nullptr) ? uint16(strlen(File)) : 0;
 	DataSize += FileLen * sizeof(ANSICHAR);
 #endif
+
 	UE_TRACE_LOG(CpuProfiler, EventSpec, CpuChannel, DataSize)
 		<< EventSpec.Id(SpecId)
 		<< EventSpec.Name(Name, NameLen)
@@ -627,7 +672,12 @@ uint32 FCpuProfilerTrace::OutputDynamicEventType(const ANSICHAR* Name, const ANS
 	if (!ThreadBuffer)
 	{
 		ThreadBuffer = FCpuProfilerTraceInternal::CreateThreadBuffer();
+		if (!ThreadBuffer)
+		{
+			return 0;
+		}
 	}
+
 	uint32 SpecId = ThreadBuffer->DynamicAnsiScopeNamesMap.FindRef(Name);
 	if (!SpecId)
 	{
@@ -655,7 +705,12 @@ uint32 FCpuProfilerTrace::OutputDynamicEventType(const TCHAR* Name, const ANSICH
 	if (!ThreadBuffer)
 	{
 		ThreadBuffer = FCpuProfilerTraceInternal::CreateThreadBuffer();
+		if (!ThreadBuffer)
+		{
+			return 0;
+		}
 	}
+
 	uint32 SpecId = ThreadBuffer->DynamicTCharScopeNamesMap.FindRef(Name);
 	if (!SpecId)
 	{
@@ -683,7 +738,12 @@ uint32 FCpuProfilerTrace::OutputDynamicEventType(FNameParam Name, const ANSICHAR
 	if (!ThreadBuffer)
 	{
 		ThreadBuffer = FCpuProfilerTraceInternal::CreateThreadBuffer();
+		if (!ThreadBuffer)
+		{
+			return 0;
+		}
 	}
+
 	uint32 SpecId = ThreadBuffer->DynamicFNameScopeNamesMap.FindRef(Name.GetComparisonIndex());
 	if (!SpecId)
 	{
@@ -708,7 +768,12 @@ uint32 FCpuProfilerTrace::OutputDynamicEventTypeWithId(FNameParam Id, const ANSI
 	if (!ThreadBuffer)
 	{
 		ThreadBuffer = FCpuProfilerTraceInternal::CreateThreadBuffer();
+		if (!ThreadBuffer)
+		{
+			return 0;
+		}
 	}
+
 	uint32 SpecId = ThreadBuffer->DynamicFNameScopeNamesMap.FindRef(Id.GetComparisonIndex());
 	if (!SpecId)
 	{
@@ -740,7 +805,12 @@ uint32 FCpuProfilerTrace::OutputDynamicEventTypeWithId(FNameParam Id, const TCHA
 	if (!ThreadBuffer)
 	{
 		ThreadBuffer = FCpuProfilerTraceInternal::CreateThreadBuffer();
+		if (!ThreadBuffer)
+		{
+			return 0;
+		}
 	}
+
 	uint32 SpecId = ThreadBuffer->DynamicFNameScopeNamesMap.FindRef(Id.GetComparisonIndex());
 	if (!SpecId)
 	{
