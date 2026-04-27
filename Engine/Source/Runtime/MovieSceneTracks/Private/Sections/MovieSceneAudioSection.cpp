@@ -384,6 +384,14 @@ void UMovieSceneAudioSection::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 }
 
+bool UMovieSceneAudioSection::IsPostLoadThreadSafe() const
+{
+	// Postload can call the postload for other types as part of UpdateCompletionMode
+	// and those types may not be thread-safe so we cannot run as threadsafe until we
+	// are confident that all referencing types are also thread safe. (e.g. USoundCue, UE-376676)
+	return false;
+}
+
 void UMovieSceneAudioSection::PostLoad()
 {
 	Super::PostLoad();
