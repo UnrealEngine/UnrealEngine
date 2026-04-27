@@ -74,8 +74,12 @@ void UAssetValidator_AssetReferenceRestrictions::ValidateAssetInternal(const FAs
 		for (const FAssetReferenceError& Error : Result.GetError())
 		{
 			TSharedRef<FTokenizedMessage> TokenizedMessage = AssetMessage(InAssetData, Error.bTreatErrorAsWarning ? EMessageSeverity::Warning : EMessageSeverity::Error, Error.Message)
-				->AddToken(FAssetDataToken::Create(Error.ReferencedAsset))
-				->AddToken(FTextToken::Create(FText::FormatNamed(LOCTEXT("ValidatorClassSuffix", ". ({ValidatorName})"), TEXT("ValidatorName"), FText::AsCultureInvariant(GetClass()->GetName()))));
+				->AddToken(FAssetDataToken::Create(Error.ReferencedAsset));
+			if (!Error.Suffix.IsEmpty())
+			{
+				TokenizedMessage->AddToken(FTextToken::Create(Error.Suffix));
+			}
+			TokenizedMessage->AddToken(FTextToken::Create(FText::FormatNamed(LOCTEXT("ValidatorClassSuffix", ". ({ValidatorName})"), TEXT("ValidatorName"), FText::AsCultureInvariant(GetClass()->GetName()))));
 
 			if (Error.Type == EAssetReferenceErrorType::Illegal)
 			{
