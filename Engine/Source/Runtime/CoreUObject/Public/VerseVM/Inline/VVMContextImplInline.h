@@ -12,27 +12,30 @@ namespace Verse
 {
 
 template <typename VFrameCallback, typename NativeFrameCallback>
-void FNativeFrame::WalkCallstackFrames(VFrame* InFrame, VTask* InTask, VFrameCallback FrameCallback, NativeFrameCallback NativeCallback)
+void FNativeFrame::WalkCallstackFrames(const FOp* InPC, VFrame* InFrame, VTask* InTask, VFrameCallback FrameCallback, NativeFrameCallback NativeCallback)
 {
 	for (const FNativeFrame* NativeFrame = this; NativeFrame; NativeFrame = NativeFrame->PreviousNativeFrame)
 	{
 		while (InFrame)
 		{
-			FrameCallback(InFrame);
+			FrameCallback(InPC, InFrame);
 			if (InTask && InFrame == InTask->RootFrame.Get())
 			{
 				// InTask-spawn boundary: pivot to parent InTask's YieldFrame.
+				InPC = InTask->YieldPC;
 				InFrame = InTask->YieldFrame.Get();
 				InTask = InTask->YieldTask.Get();
 			}
 			else
 			{
+				InPC = InFrame->CallerPC;
 				InFrame = InFrame->CallerFrame.Get();
 			}
 		}
 
 		NativeCallback(NativeFrame);
 
+		InPC = NativeFrame->CallerPC;
 		InFrame = NativeFrame->CallerFrame;
 		InTask = NativeFrame->Task;
 	}

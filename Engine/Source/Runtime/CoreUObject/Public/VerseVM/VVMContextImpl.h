@@ -116,8 +116,13 @@ struct AUTORTFM_DISABLE FNativeFrame
 	// - Loops over VFrame->CallerFrame till we hit a null CallerFrame:
 	//   - if we hit the 'root frame' of the current task during this loop, swaps to Yield Task/Frame and continues
 	// - If 'PreviousNativeFrame', recurses at end with CallerFrame and Task
+	//
+	// FrameCallback receives (const FOp* PC, VFrame*) where PC is the bytecode op
+	// at which that VFrame is paused: InPC for the topmost frame, the previous
+	// frame's CallerPC walking down the chain, the parent task's YieldPC across
+	// a task-spawn pivot, or the native frame's CallerPC across a native boundary.
 	template <typename VFrameCallback, typename NativeFrameCallback>
-	void WalkCallstackFrames(VFrame* InFrame, VTask* InTask, VFrameCallback FrameCallback, NativeFrameCallback NativeCallback);
+	void WalkCallstackFrames(const FOp* InPC, VFrame* InFrame, VTask* InTask, VFrameCallback FrameCallback, NativeFrameCallback NativeCallback);
 
 	template <typename FrameCallback>
 	void WalkTaskFrames(VTask* InTask, FrameCallback Callback) const
