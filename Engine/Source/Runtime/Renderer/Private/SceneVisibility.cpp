@@ -4865,25 +4865,8 @@ void FVisibilityTaskData::SetupMeshPasses(FExclusiveDepthStencil::Type BasePassD
 		FViewInfo& View = *Views[ViewIndex];
 
 	#if WITH_EDITOR
-		{
-			// Sort the selected Nanite hit proxy IDs
-			Algo::Sort(View.EditorSelectedNaniteHitProxyIds);
-
-			// Make sure it is power of 2 as it is searched in the shader with binary search that only works with power2 buffer sizes
-			int32 PreviousCount = View.EditorSelectedNaniteHitProxyIds.Num();
-			int32 NewCount = FMath::RoundUpToPowerOfTwo(PreviousCount);
-			
-			if (PreviousCount > 0)
-			{
-				const uint32 LastValue = View.EditorSelectedNaniteHitProxyIds.Last();
-				View.EditorSelectedNaniteHitProxyIds.SetNumUninitialized(NewCount);
-				// Pad the end with the last value to ensure still sorted
-				for (int32 Index = PreviousCount; Index < NewCount; ++Index)
-				{
-					View.EditorSelectedNaniteHitProxyIds[Index] = LastValue;
-				}
-			}
-		}
+		// Sort the selected Nanite hit proxy IDs
+		Algo::Sort(View.EditorSelectedNaniteHitProxyIds);
 	#endif
 
 	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)

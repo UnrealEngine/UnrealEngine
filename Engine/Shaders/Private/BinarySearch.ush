@@ -11,24 +11,32 @@ struct TDefaultCompare
 	}
 };
 
-// BufferCount must be a power of 2
+// Returns the smallest index in the sorted list such that SearchBuffer[i] >= Key, or BufferOffset + BufferCount if no such index exists.
+// The input range must be sorted in ascending order according to the supplied compare.
 template<typename TBuffer, typename T, typename TCompare>
 T LowerBound(TBuffer SearchBuffer, uint BufferOffset, uint BufferCount, T Key)
 {
 	TCompare Comp = (TCompare)0;
-	uint Index = BufferOffset;
-	uint Width = BufferCount >> 1;
-	
-	while (Width > 0)
+	uint Lo = BufferOffset;
+	uint Hi = BufferOffset + BufferCount;
+
+	while (Lo < Hi)
 	{
-		Index += Comp.Compare(Key, SearchBuffer[Index + Width]) < 0 ? 0 : Width;
-		Width = Width >> 1;
+		const uint Mid = Lo + ((Hi - Lo) >> 1u);
+		if (Comp.Compare(SearchBuffer[Mid], Key) < 0)
+		{
+			Lo = Mid + 1u;
+		}
+		else
+		{
+			Hi = Mid;
+		}
 	}
-	
-	return Index;
+
+	return Lo;
 }
 
-// BufferCount must be a power of 2
+// Searches the sorted range for a given Key and retrieves the index if found
 template<typename TBuffer, typename T, typename TCompare>
 bool BinarySearch(TBuffer SearchBuffer, uint BufferOffset, uint BufferCount, T Key, inout uint OutIndex)
 {
@@ -36,11 +44,11 @@ bool BinarySearch(TBuffer SearchBuffer, uint BufferOffset, uint BufferCount, T K
 	{
 		return false;
 	}
+	const uint EndIndex = BufferOffset + BufferCount;
 	OutIndex = LowerBound<TBuffer, T, TCompare>(SearchBuffer, BufferOffset, BufferCount, Key);
-	return SearchBuffer[OutIndex] == Key;
+	return OutIndex < EndIndex && SearchBuffer[OutIndex] == Key;
 }
 
-// BufferCount must be a power of 2
 template<typename TBuffer, typename T, typename TCompare>
 bool BinarySearch(TBuffer SearchBuffer, uint BufferOffset, uint BufferCount, T Key)
 {
@@ -48,14 +56,12 @@ bool BinarySearch(TBuffer SearchBuffer, uint BufferOffset, uint BufferCount, T K
 	return BinarySearch<TBuffer, T, TCompare>(SearchBuffer, BufferOffset, BufferCount, Key, Index);
 }
 
-// BufferCount must be a power of 2
 template<typename TBuffer, typename T>
 bool BinarySearch(TBuffer SearchBuffer, uint BufferOffset, uint BufferCount, T Key, inout uint OutIndex)
 {
 	return BinarySearch< TBuffer, T, TDefaultCompare<T> >(SearchBuffer, BufferOffset, BufferCount, Key, OutIndex);
 }
 
-// BufferCount must be a power of 2
 template<typename TBuffer, typename T>
 bool BinarySearch(TBuffer SearchBuffer, uint BufferOffset, uint BufferCount, T Key)
 {
