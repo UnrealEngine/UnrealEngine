@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Factories/Factory.h"
 #include "StructUtils/InstancedStruct.h"
+#include "Widgets/SWindow.h"
 
 #include "BlendProfileStandaloneFactory.generated.h"
 
@@ -29,6 +30,8 @@ private:
 	bool ConfigureBlendProfileHierarchy();
 
 	EBlendProfileStandaloneType BlendProfileType;
+
+	TSharedPtr<SWindow> PickerWindow;
 
 	FInstancedStruct TableMetadata;
 
