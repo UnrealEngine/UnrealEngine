@@ -25,7 +25,7 @@ namespace UE::MetaHuman::Private
 	static const FName BlendToolViewNameID = FName(TEXT("BlendToolView"));
 }
 
-FName SMetaHumanCharacterEditorBlendToolView::AssetsSlotName(TEXT("Blend"));
+FName SMetaHumanCharacterEditorBlendToolView::AssetsSlotName(TEXT("Presets Library"));
 
 SLATE_IMPLEMENT_WIDGET(SMetaHumanCharacterEditorBlendToolView)
 void SMetaHumanCharacterEditorBlendToolView::PrivateRegisterAttributes(FSlateAttributeInitializer& InAttributeInitializer)
