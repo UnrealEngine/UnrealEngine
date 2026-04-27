@@ -94,7 +94,10 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 	}
 
 	auto ValidateDependencies = 
-		[PackageFName, &InAssetData, &AssetRegistry, &AllDependencyAssets, &Errors](const UE::AssetRegistry::EDependencyQuery DependenciesQueryFlags, const FText& MissingRefMsg, const FText& UnsavedRefMsg, const bool bReportErrors = true)
+		[PackageFName, &InAssetData, &AssetRegistry, &AllDependencyAssets, &Errors](const UE::AssetRegistry::EDependencyQuery DependenciesQueryFlags, 
+			const FText& MissingRefMsg, const FText& MissingRefSuffix, 
+			const FText& UnsavedRefMsg, const FText& UnsavedRefSuffix, 
+			const bool bReportErrors = true)
 		{
 			TArray<FName> PackageDependencies;
 			AssetRegistry.GetDependencies(PackageFName, PackageDependencies, UE::AssetRegistry::EDependencyCategory::Package, DependenciesQueryFlags);
@@ -121,16 +124,19 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 						if (bReportErrors && PackageDependency != TransientName && !InAssetData.IsRedirector()) // Skip "does not exist" for redirectors as they may redirect to not-loaded plugins
 						{
 							FText ErrorMsg = MissingRefMsg;
+							FText SuffixMsg = MissingRefSuffix;
 							if (const UPackage* ExistingPackage = FindObjectFast<UPackage>(nullptr, PackageDependency);
 								ExistingPackage && ExistingPackage->HasAnyPackageFlags(PKG_NewlyCreated))
 							{
 								ErrorMsg = UnsavedRefMsg;
+								SuffixMsg = UnsavedRefSuffix;
 							}
 							
 							Errors.Add(FAssetReferenceError{
 								.Type = EAssetReferenceErrorType::DoesNotExist,
 								.ReferencedAsset = FAssetData(PackageDependency, FName(FPathViews::GetPath(PackageDependencyStr)), FName(FPackageName::GetLongPackageAssetName(PackageDependencyStr.ToString())), UObject::StaticClass()->GetClassPathName()),
 								.Message = MoveTemp(ErrorMsg),
+								.Suffix = MoveTemp(SuffixMsg),
 								});
 						}
 					}
@@ -144,13 +150,13 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 
 	ValidateDependencies(
 		UE::AssetRegistry::EDependencyQuery::Soft | QueryFlags, 
-		LOCTEXT("IllegalReference_MissingSoftRef", "soft references a missing package:"), 
-		LOCTEXT("IllegalReference_UnsavedSoftRef", "soft references an unsaved package:")
+		LOCTEXT("IllegalReference_MissingSoftRef", "soft references a missing package:"), FText(),
+		LOCTEXT("IllegalReference_UnsavedSoftRef", "soft references an unsaved package:"), FText()
 		);
 	ValidateDependencies(
 		UE::AssetRegistry::EDependencyQuery::Hard | QueryFlags, 
-		LOCTEXT("IllegalReference_MissingHardRef", "hard references a missing package (resave to clear this reference):"), 
-		LOCTEXT("IllegalReference_UnsavedHardRef", "hard references an unsaved package:"), 
+		LOCTEXT("IllegalReference_MissingHardRef", "hard references a missing package:"), LOCTEXT("IllegalReference_MissingHardRefSuffix", "(resave to clear this reference)"),
+		LOCTEXT("IllegalReference_UnsavedHardRef", "hard references an unsaved package:"), FText(), 
 		AssetReferencingPolicySubsystem::Private::bCheckForMissingHardRefs
 		);
 
@@ -201,15 +207,21 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 						if (TSharedPtr<IPlugin> ReferencedPlugin = PluginManager.GetModuleOwnerPlugin(ReferencedModuleName))
 						{
 							ErrorMsg = FText::Format(
-								LOCTEXT("IllegalReference_AssetFilterFailCpp", "Illegally references C++ code in plugin '{0}'. The module package is '{1}'. {2}"), 
-								FText::FromString(ReferencedPlugin->GetName()), FText::FromStringView(DependencyStr), FailureReason
-								);
+								LOCTEXT("IllegalReference_AssetFilterFailCpp", "illegally references C++ code in plugin '{0}' (module package: '{1}') via:"),
+								FText::FromString(ReferencedPlugin->GetName()), FText::FromStringView(DependencyStr)
+							);
 						}
 					}
 
 					if (ErrorMsg.IsEmpty())
 					{
-						ErrorMsg = FText::Format(LOCTEXT("IllegalReference_AssetFilterFail", "Illegal reference: {0}"), FailureReason);
+						ErrorMsg = LOCTEXT("IllegalReference_AssetFilterFail", "illegally references:");
+					}
+
+					FText SuffixMsg;
+					if (!FailureReason.IsEmpty())
+					{
+						SuffixMsg = FText::Format(LOCTEXT("IllegalReference_SuffixFmt", "- {0}"), FailureReason);
 					}
 
 					Errors.Add(FAssetReferenceError{
@@ -217,6 +229,7 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 						.Type = EAssetReferenceErrorType::Illegal,
 						.ReferencedAsset = Dependency,
 						.Message = MoveTemp(ErrorMsg),
+						.Suffix = MoveTemp(SuffixMsg),
 					});
 				}
 			}
