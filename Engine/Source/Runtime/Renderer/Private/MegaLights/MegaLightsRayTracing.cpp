@@ -107,6 +107,13 @@ static TAutoConsoleVariable<float> CVarMegaLightsScreenTracesRelativeDepthThickn
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarMegaLightsScreenTracesNormalBias(
+	TEXT("r.MegaLights.ScreenTraces.NormalBias"),
+	0.05f,
+	TEXT("Normal bias for screen space shadow rays."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsDistantScreenTraces(
 	TEXT("r.MegaLights.DistantScreenTraces"),
 	2,
@@ -1128,6 +1135,7 @@ class FScreenSpaceRayTraceLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWLightSamples)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWLightSampleRays)
+		SHADER_PARAMETER(float, RayTracingNormalBias)
 		SHADER_PARAMETER(float, HairScreenTraceBias)
 		SHADER_PARAMETER(float, MaxHierarchicalScreenTraceIterations)
 		SHADER_PARAMETER(float, MaxTraceDistance)
@@ -1954,6 +1962,7 @@ void MegaLights::RayTraceLightSamples(
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
 		PassParameters->RWLightSamples = GraphBuilder.CreateUAV(LightSamples);
 		PassParameters->RWLightSampleRays = GraphBuilder.CreateUAV(LightSampleRays);
+		PassParameters->RayTracingNormalBias = CVarMegaLightsScreenTracesNormalBias.GetValueOnRenderThread();
 		PassParameters->HairScreenTraceBias = CVarMegaLightsScreenTracesHairBias.GetValueOnRenderThread();
 		PassParameters->MaxHierarchicalScreenTraceIterations = CVarMegaLightsScreenTracesMaxIterations.GetValueOnRenderThread();
 		PassParameters->MaxTraceDistance = CVarMegaLightsScreenTracesMaxDistance.GetValueOnRenderThread();
