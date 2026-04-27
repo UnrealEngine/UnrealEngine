@@ -28,10 +28,12 @@ public:
 
 public:
 
+	UE_DEPRECATED(5.8, "The Cloth Panel Editor is now deprecated, use the Dataflow Editor instead.")
 	TSharedPtr<FUICommandInfo> OpenClothEditor;
-
+	UE_DEPRECATED(5.8, "The Cloth Panel Editor is now deprecated, use the Dataflow Editor instead.")
 	TSharedPtr<FUICommandInfo> OpenClothAssetInClothPanelEditor;
-	TSharedPtr<FUICommandInfo> OpenClothAssetInDataflowEditor;
+	UE_DEPRECATED(5.8, "The Cloth Panel Editor is now deprecated, use the Dataflow Editor instead.")
+	TSharedPtr<FUICommandInfo> OpenClothAssetInDataflowEditor;  // The Dataflow Editor command is no longer needed once the deprecation is completed
 
 	const static FString BeginRemeshToolIdentifier;
 	TSharedPtr<FUICommandInfo> BeginRemeshTool;

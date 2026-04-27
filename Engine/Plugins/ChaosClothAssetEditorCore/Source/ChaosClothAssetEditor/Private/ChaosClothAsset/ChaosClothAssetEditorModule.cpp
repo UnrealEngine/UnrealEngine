@@ -64,73 +64,76 @@ namespace UE::Chaos::ClothAsset
 		// Allows cleanup when module unloads.
 		FToolMenuOwnerScoped OwnerScoped(this);
 
-		// Enable opening ChaosClothAssets in the Dataflow Editor via the Content Browser context menu
-		// (Note: this should be temporary until the Dataflow Editor becomes *the* editor for ChaosClothAssets)
-
-		UToolMenu* const ClothContextMenu = UToolMenus::Get()->ExtendMenu("ContentBrowser.AssetContextMenu.ChaosClothAsset");
-		FToolMenuSection& Section = ClothContextMenu->FindOrAddSection("GetAssetActions");
-		Section.AddDynamicEntry("OpenInAlternateEditor", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.8, "The Cloth Panel Editor is now deprecated, use the Dataflow Editor instead.")
+		if (UAssetDefinition_ClothAsset::AllowClothPanelEditor())
 		{
-			// We'll need to get the target assets out of the context
-			if (const UContentBrowserAssetContextMenuContext* const Context = Section.FindContext<UContentBrowserAssetContextMenuContext>())
+			// Enable opening ChaosClothAssets in the Dataflow Editor via the Content Browser context menu
+			UToolMenu* const ClothContextMenu = UToolMenus::Get()->ExtendMenu("ContentBrowser.AssetContextMenu.ChaosClothAsset");
+			FToolMenuSection& Section = ClothContextMenu->FindOrAddSection("GetAssetActions");
+			Section.AddDynamicEntry("OpenInAlternateEditor", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
 			{
-				// We are deliberately not using Context->GetSelectedObjects() here to avoid triggering a load from right clicking
-				// an asset in the content browser.
-				const bool bAllSelectedAssetsAreCloth = Algo::AllOf(Context->SelectedAssets, [](const FAssetData& Asset)
+				// We'll need to get the target assets out of the context
+				if (const UContentBrowserAssetContextMenuContext* const Context = Section.FindContext<UContentBrowserAssetContextMenuContext>())
 				{
-					return Asset.AssetClassPath == UChaosClothAsset::StaticClass()->GetClassPathName();
-				});
+					// We are deliberately not using Context->GetSelectedObjects() here to avoid triggering a load from right clicking
+					// an asset in the content browser.
+					const bool bAllSelectedAssetsAreCloth = Algo::AllOf(Context->SelectedAssets, [](const FAssetData& Asset)
+					{
+						return Asset.AssetClassPath == UChaosClothAsset::StaticClass()->GetClassPathName();
+					});
 
-				if (bAllSelectedAssetsAreCloth)
-				{
-					UDataflowEditorUISubsystem* const DataflowEditorSubsystem = GEditor->GetEditorSubsystem<UDataflowEditorUISubsystem>();
-					check(DataflowEditorSubsystem);
+					if (bAllSelectedAssetsAreCloth)
+					{
+						UDataflowEditorUISubsystem* const DataflowEditorSubsystem = GEditor->GetEditorSubsystem<UDataflowEditorUISubsystem>();
+						check(DataflowEditorSubsystem);
 
-					const TSharedPtr<class FUICommandList> CommandListToBind = MakeShared<FUICommandList>();
+						const TSharedPtr<class FUICommandList> CommandListToBind = MakeShared<FUICommandList>();
 
-					const bool bLaunchDataflowEditorAsAlternative = UAssetDefinition_ClothAsset::UseClothPanelEditorByDefault();
+						const bool bLaunchDataflowEditorAsAlternative = UAssetDefinition_ClothAsset::UseClothPanelEditorByDefault();
 
-					TSharedPtr<FUICommandInfo> LaunchCommand =
-						bLaunchDataflowEditorAsAlternative
-						? FChaosClothAssetEditorCommands::Get().OpenClothAssetInDataflowEditor
-						: FChaosClothAssetEditorCommands::Get().OpenClothAssetInClothPanelEditor
-						;
+						TSharedPtr<FUICommandInfo> LaunchCommand =
+							bLaunchDataflowEditorAsAlternative
+							? FChaosClothAssetEditorCommands::Get().OpenClothAssetInDataflowEditor
+							: FChaosClothAssetEditorCommands::Get().OpenClothAssetInClothPanelEditor
+							;
 
-					CommandListToBind->MapAction(
-						LaunchCommand,
-						FExecuteAction::CreateWeakLambda(DataflowEditorSubsystem, 
-							[Context, DataflowEditorSubsystem, bLaunchDataflowEditorAsAlternative]()
-							{
-								// When we actually do want to open the editor, trigger the load to get the objects
-								TArray<TObjectPtr<UObject>> AssetsToEdit;
-								AssetsToEdit.Append(Context->LoadSelectedObjects<UObject>());
-								if (AssetsToEdit.Num() > 0)
+						CommandListToBind->MapAction(
+							LaunchCommand,
+							FExecuteAction::CreateWeakLambda(DataflowEditorSubsystem, 
+								[Context, DataflowEditorSubsystem, bLaunchDataflowEditorAsAlternative]()
 								{
-									if (UChaosClothAsset* const ClothAsset = CastChecked<UChaosClothAsset>(AssetsToEdit[0]))
+									// When we actually do want to open the editor, trigger the load to get the objects
+									TArray<TObjectPtr<UObject>> AssetsToEdit;
+									AssetsToEdit.Append(Context->LoadSelectedObjects<UObject>());
+									if (AssetsToEdit.Num() > 0)
 									{
-										if (bLaunchDataflowEditorAsAlternative)
+										if (UChaosClothAsset* const ClothAsset = CastChecked<UChaosClothAsset>(AssetsToEdit[0]))
 										{
-											UAssetDefinition_ClothAsset::LaunchClothDataflowAssetEditor(ClothAsset);
-										}
-										else
-										{
-											UAssetDefinition_ClothAsset::LaunchClothPanelAssetEditor(ClothAsset);
+											if (bLaunchDataflowEditorAsAlternative)
+											{
+												UAssetDefinition_ClothAsset::LaunchClothDataflowAssetEditor(ClothAsset);
+											}
+											else
+											{
+												UAssetDefinition_ClothAsset::LaunchClothPanelAssetEditor(ClothAsset);
+											}
 										}
 									}
-								}
-							}),
-						FCanExecuteAction::CreateWeakLambda(Context, [Context]() { return Context->bCanBeModified; }));
+								}),
+							FCanExecuteAction::CreateWeakLambda(Context, [Context]() { return Context->bCanBeModified; }));
 
-					const TAttribute<FText> ToolTipOverride = Context->bCanBeModified ? TAttribute<FText>() : LOCTEXT("ReadOnlyAssetWarning", "The selected asset(s) are read-only and cannot be edited.");
-					Section.AddMenuEntryWithCommandList(
-						LaunchCommand,
-						CommandListToBind,
-						TAttribute<FText>(),
-						ToolTipOverride,
-						FSlateIcon());		// TODO: If DataflowEditorStyle.h was public we could do this: FSlateIcon(FDataflowEditorStyle::Get().GetStyleSetName(), "ClassThumbnail.Dataflow")
+						const TAttribute<FText> ToolTipOverride = Context->bCanBeModified ? TAttribute<FText>() : LOCTEXT("ReadOnlyAssetWarning", "The selected asset(s) are read-only and cannot be edited.");
+						Section.AddMenuEntryWithCommandList(
+							LaunchCommand,
+							CommandListToBind,
+							TAttribute<FText>(),
+							ToolTipOverride,
+							FSlateIcon());		// TODO: If DataflowEditorStyle.h was public we could do this: FSlateIcon(FDataflowEditorStyle::Get().GetStyleSetName(), "ClassThumbnail.Dataflow")
+					}
 				}
-			}
-		}));
+			}));
+		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	void FChaosClothAssetEditorModule::StartupModule()

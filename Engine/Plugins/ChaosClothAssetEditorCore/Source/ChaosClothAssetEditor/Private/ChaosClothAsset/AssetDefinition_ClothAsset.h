@@ -13,10 +13,17 @@ class UAssetDefinition_ClothAsset : public UAssetDefinitionDefault
 	GENERATED_BODY()
 
 public:
-	static bool LaunchClothPanelAssetEditor(UChaosClothAsset* ClothAsset);
 	static bool LaunchClothDataflowAssetEditor(UChaosClothAsset* ClothAsset);
+
+	UE_DEPRECATED(5.8, "The Cloth Panel Editor is now deprecated, use the Dataflow Editor instead.")
+	static bool LaunchClothPanelAssetEditor(UChaosClothAsset* ClothAsset);
+
+	UE_DEPRECATED(5.8, "The Cloth Panel Editor is now deprecated, use the Dataflow Editor instead.")
 	static bool UseClothPanelEditorByDefault();
-	
+
+	UE_DEPRECATED(5.8, "The Cloth Panel Editor is now deprecated, use the Dataflow Editor instead.")
+	static bool AllowClothPanelEditor();
+
 private:
 	virtual FText GetAssetDisplayName() const override;
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override;
