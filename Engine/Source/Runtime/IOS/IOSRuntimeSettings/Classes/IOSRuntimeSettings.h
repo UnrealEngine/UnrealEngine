@@ -75,6 +75,21 @@ enum class EIOSCloudKitSyncStrategy : uint8
 };
 
 /**
+ *	Screen edges where the app suppresses iOS system gestures (home indicator, notification
+ *	center, control center) on the first swipe so the app receives the touch. Selected edges
+ *	require the user to swipe twice before the system gesture fires.
+ */
+UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+enum class EIOSScreenEdge : uint8
+{
+	Top    = 1 << 0 UMETA(DisplayName = "Top"),
+	Left   = 1 << 1 UMETA(DisplayName = "Left"),
+	Bottom = 1 << 2 UMETA(DisplayName = "Bottom"),
+	Right  = 1 << 3 UMETA(DisplayName = "Right"),
+};
+ENUM_CLASS_FLAGS(EIOSScreenEdge);
+
+/**
  *	IOS Build resource file struct, used to serialize filepaths to the configs for use in the build system,
  */
 USTRUCT()
@@ -373,7 +388,11 @@ public:
 	// Disables usage of device motion data. If application does not use motion data disabling it will improve battery life
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = Input, meta = (DisplayName = "Disable Motion Controls"))
 	bool bDisableMotionData;
-	
+
+	// Screen edges where iOS should defer its system gestures so the app receives the first swipe.
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = Input, meta = (DisplayName = "Screen Edges Deferred Gestures", Bitmask, BitmaskEnum = "/Script/IOSRuntimeSettings.EIOSScreenEdge"))
+	int32 ScreenEdgesDeferredGestures;
+
 	// Supports default portrait orientation. Landscape will not be supported.
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = DeviceOrientations)
 	uint32 bSupportsPortraitOrientation : 1;

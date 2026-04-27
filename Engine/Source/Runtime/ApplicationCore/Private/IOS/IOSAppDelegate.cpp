@@ -400,6 +400,10 @@ static IOSAppDelegate* CachedDelegate = nil;
 	{
 		[IOSAppDelegate UpdateSupportedInterfaceOrientations];
 	});
+	
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[[IOSAppDelegate GetDelegate].IOSController setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
+	});
 #endif
 
 	// put a render thread job to turn off the splash screen after the first render flip
