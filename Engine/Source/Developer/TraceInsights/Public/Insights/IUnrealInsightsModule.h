@@ -396,6 +396,15 @@ public:
 
 	/** Returns the currently registered ObjectProfiler IAssetInfoProvider, or nullptr. */
 	virtual TSharedPtr<UE::Insights::ObjectProfiler::IAssetInfoProvider> GetAssetInfoProvider() const = 0;
+
+	/**
+	 * Opens the Memory Profiler's allocations view at the specified time with optional package filtering.
+	 * @param InTimeA Query time for live allocations (aAf rule).
+	 * @param InTabDisplayName The new tab's title.
+	 * @param InPackageFilter If non-empty, restricts displayed allocations to these package names.
+	 */
+	UE_EXPERIMENTAL(5.8, "OpenMemoryAllocationsView may change or be removed in future releases.")
+	virtual void OpenMemoryAllocationsView(double InTimeA, const FText& InTabDisplayName, const TSet<FString>& InPackageFilter = {}) { }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

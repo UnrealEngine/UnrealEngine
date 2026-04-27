@@ -351,6 +351,39 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
+TSharedPtr<SMemAllocTableTreeView> SMemoryProfilerWindow::OpenNewMemAllocTableTreeViewTab(const FText& InTabDisplayName)
+{
+	if (!GetTabManager().IsValid())
+	{
+		return nullptr;
+	}
+	FTabManager* TabManagerPtr = GetTabManager().Get();
+
+	++LastMemAllocTableTreeViewIndex;
+	FName TabId = FMemoryProfilerTabs::MemAllocTableTreeViewID;
+	TabId.SetNumber(LastMemAllocTableTreeViewIndex);
+
+	check(GetWorkspaceMenuGroup().IsValid());
+	const TSharedRef<FWorkspaceItem> Group = GetWorkspaceMenuGroup().ToSharedRef();
+
+	TabManagerPtr->RegisterTabSpawner(TabId, FOnSpawnTab::CreateRaw(this, &SMemoryProfilerWindow::SpawnTab_MemAllocTableTreeView, LastMemAllocTableTreeViewIndex))
+		.SetDisplayName(InTabDisplayName)
+		.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.MemAllocTableTreeView"))
+		.SetGroup(Group);
+
+	TSharedPtr<SDockTab> Tab = TabManagerPtr->TryInvokeTab(TabId);
+	if (!Tab.IsValid())
+	{
+		return nullptr;
+	}
+
+	return StaticCastSharedRef<SMemAllocTableTreeView>(Tab->GetContent());
+}
+END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<SDockTab> SMemoryProfilerWindow::SpawnTab_ModulesView(const FSpawnTabArgs& Args)
 {
 	FMemoryProfilerManager::Get()->SetModulesViewVisible(true);
