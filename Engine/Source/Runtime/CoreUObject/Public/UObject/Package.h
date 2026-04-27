@@ -12,6 +12,7 @@
 #include "IO/IoHash.h"
 #include "IO/PackageId.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/AssetReadLoggerConfig.h"
 #include "Misc/DateTime.h"
 #include "Misc/Guid.h"
 #include "Misc/ObjectThumbnail.h"
@@ -326,7 +327,10 @@ public:
         *   Note: This flag is accessed on different threads, do not mix with other bitfields above as the value returned might get corrupted.
         */
 	bool bIsCookedForEditor{ false };
+#endif
 
+	/** Enabled in editor and non-shipping builds */
+#if UE_ENABLE_ASSET_READ_LOGGER
 private:
 	/** This flag is manipulated on different threads, do not mix with other bitfields above as they might get corrupted. */
 	std::atomic<bool> bHasBeenEndLoaded{ false };
