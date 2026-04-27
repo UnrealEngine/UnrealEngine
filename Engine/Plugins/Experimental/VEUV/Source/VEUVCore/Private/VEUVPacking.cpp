@@ -2,6 +2,7 @@
 
 #include "VEUVPacking.h"
 #include "TextureLayout.h"
+#include "Async/ParallelFor.h"
 
 static VEUV::FEVBounds ComputeEVBounds(const Eigen::MatrixXf& SampleData)
 {
@@ -35,30 +36,117 @@ static VEUV::FEVBounds ComputeEVBounds(const Eigen::MatrixXf& SampleData)
 	return Out;
 }
 
+static void SampleChartUVs(
+	VEUV::FVoxelGrid& Grid, 
+	VEUV::FChartContext& Chart, 
+	TArray<Eigen::Vector2f>& UVs)
+{
+	TArray<uint32, TInlineAllocator<64>> SamplePrefixes;
+	
+	// Get sample prefix array
+	uint32 TotalSampleCount = 0;
+	for (int32 VoxelIndex : Chart.VoxelIndices)
+	{
+		const VEUV::FVoxelData& Voxel = Grid.Voxels[VoxelIndex];
+		SamplePrefixes.Add(TotalSampleCount);
+		TotalSampleCount += Voxel.Samples.Num();
+	}
+	
+	UVs.SetNumUninitialized(TotalSampleCount);
+	
+	// Visit voxels within chart
+	ParallelFor(Chart.VoxelIndices.Num(), [&](int32 VoxelChartIndex)
+	{
+		int32 VoxelIndex = Chart.VoxelIndices[VoxelChartIndex];
+			
+		// Get the prefix
+		const VEUV::FVoxelData& Voxel = Grid.Voxels[VoxelIndex];
+		uint32 SamplePrefix = SamplePrefixes[VoxelChartIndex];
+
+		// Sample UVs for all samples
+		ParallelFor(Voxel.Samples.Num(), [&](int32 SampleIndex)
+		{
+			const VEUV::FSampleData& Sample = Voxel.Samples[SampleIndex];
+			
+			uint32 WriteOffset = SamplePrefix + SampleIndex;
+			UVs[WriteOffset] = Grid.SampleUV(Chart.SolvedUV, VoxelIndex, Sample.Position);
+		});
+	});
+}
+
+static void SampleChartAABounds(
+	VEUV::FVoxelGrid& Grid,
+	VEUV::FChartContext& Chart,
+	const TArray<Eigen::Vector3f>& Vertices,
+	const TArray<Eigen::Vector3i>& Faces)
+{
+	TArray<VEUV::FAABounds> VoxelAA;
+	VoxelAA.SetNum(Chart.VoxelIndices.Num());
+	
+	// Visit voxels within chart
+	ParallelFor(Chart.VoxelIndices.Num(), [&](int32 VoxelChartIndex)
+	{
+		int32 VoxelIndex = Chart.VoxelIndices[VoxelChartIndex];
+		const VEUV::FVoxelData& Voxel = Grid.Voxels[VoxelIndex];
+		
+		// Collect unique vertices
+		TSet<uint32> UniqueVertices;
+		for (int32 FaceIdx : Voxel.Faces)
+		{
+			const Eigen::Vector3i& Face = Faces[FaceIdx];
+			UniqueVertices.Add(Face.x());
+			UniqueVertices.Add(Face.y());
+			UniqueVertices.Add(Face.z());
+		}
+		
+		TArray<uint32> Iterable = UniqueVertices.Array();
+			
+		TArray<Eigen::Vector2f> UVs;
+		UVs.SetNumUninitialized(Iterable.Num());
+	
+		// Build UVs in parallel
+		ParallelFor(Iterable.Num(), [&](int32 VertexIndex)
+		{
+			UVs[VertexIndex] = Grid.SampleUV(Chart.SolvedUV, VoxelIndex, Vertices[Iterable[VertexIndex]]);
+		});
+			
+		VEUV::FAABounds& Bounds = VoxelAA[VoxelChartIndex];
+
+		// Get the bounds
+		for (const Eigen::Vector2f& UV : UVs)
+		{
+			Bounds.Min = Bounds.Min.cwiseMin(UV);
+			Bounds.Max = Bounds.Max.cwiseMax(UV);
+		}
+	});
+	
+	// Reduce voxel bounds
+	for (int32 i = 0; i < Chart.VoxelIndices.Num(); i++)
+	{
+		Chart.AABounds.Min = Chart.AABounds.Min.cwiseMin(VoxelAA[i].Min);
+		Chart.AABounds.Max = Chart.AABounds.Max.cwiseMax(VoxelAA[i].Max);
+	}
+}
+
 void VEUV::FPacking::ReorientCharts(
 	FVoxelGrid& Grid,
 	FGlobalSolveContext& SolveContext,
 	const TArray<Eigen::Vector3f>& Vertices,
 	const TArray<Eigen::Vector3i>& Faces)
 {
-	// We need to normalize chart area, so keep track of that
-	float TotalArea = 0.0f;
-
-	// First pass
-	for (FChartContext& Chart : SolveContext.Charts)
+	// Pack charts in parallel
+	ParallelFor(SolveContext.Charts.Num(), [&](int32 ChartIndex)
 	{
+		FChartContext& Chart = SolveContext.Charts[ChartIndex];
+		
+		// Sample UVs
 		TArray<Eigen::Vector2f> UVs;
+		SampleChartUVs(Grid, Chart, UVs);
 
 		// Traverse voxels in chart
 		for (int32 VoxelIndex : Chart.VoxelIndices)
 		{
 			const FVoxelData& Voxel = Grid.Voxels[VoxelIndex];
-
-			// Add UV samples
-			for (const FSampleData& Sample : Voxel.Samples)
-			{
-				UVs.Add(Grid.SampleUV(Chart.SolvedUV, VoxelIndex, Sample.Position));
-			}
 			
 			// Accumulate triangle area
 			for (int32 FaceIdx : Voxel.Faces)
@@ -67,9 +155,6 @@ void VEUV::FPacking::ReorientCharts(
 				Chart.Area += 0.5f * (Vertices[Face.y()] - Vertices[Face.x()]).cross(Vertices[Face.z()] - Vertices[Face.x()]).norm();
 			}
 		}
-
-		// Append total area
-		TotalArea += Chart.Area;
 
 		// Create sample set
 		Eigen::MatrixXf Samples(UVs.Num(), 2);
@@ -100,24 +185,18 @@ void VEUV::FPacking::ReorientCharts(
 		Chart.EVBounds.EV1 = Rot * Chart.EVBounds.EV1;
 
 		// Axis aligned bounds
-		Chart.AAMin = Eigen::Vector2f::Constant(FLT_MAX);
-		Chart.AAMax = Eigen::Vector2f::Constant(-FLT_MAX);
+		Chart.AABounds.Min = Eigen::Vector2f::Constant(FLT_MAX);
+		Chart.AABounds.Max = Eigen::Vector2f::Constant(-FLT_MAX);
 
 		// Re-sample the rotated UVs for their bounds
-		for (int32 VoxelIndex : Chart.VoxelIndices)
-		{
-			const FVoxelData& Voxel = Grid.Voxels[VoxelIndex];
-			for (int32 FaceIdx : Voxel.Faces)
-			{
-				const Eigen::Vector3i& Face = Faces[FaceIdx];
-				for (int32 V : {Face.x(), Face.y(), Face.z()})
-				{
-					Eigen::Vector2f UV = Grid.SampleUV(Chart.SolvedUV, VoxelIndex, Vertices[V]);
-					Chart.AAMin = Chart.AAMin.cwiseMin(UV);
-					Chart.AAMax = Chart.AAMax.cwiseMax(UV);
-				}
-			}
-		}
+		SampleChartAABounds(Grid, Chart, Vertices, Faces);
+	});
+	
+	// Aggregate total area
+	float TotalArea = 0.0f;
+	for (FChartContext& Chart : SolveContext.Charts)
+	{
+		TotalArea += Chart.Area;
 	}
 
 	// Normalize chart areas
@@ -154,7 +233,7 @@ void VEUV::FPacking::PackCharts(
 
 			// Get the normalized extent, the only thing that matters is that it preserves the relative area in UV space
 			// and its w/h extent ratio
-			Eigen::Vector2f ProportionalExtent = (Chart.AAMax - Chart.AAMin).normalized();
+			Eigen::Vector2f ProportionalExtent = (Chart.AABounds.Max - Chart.AABounds.Min).normalized();
 			Eigen::Vector2f NormExtent = std::sqrt(Chart.Area) * ProportionalExtent * Power;
 
 			// To atlas space
@@ -174,25 +253,25 @@ void VEUV::FPacking::PackCharts(
 			Eigen::Vector2f PackedScale(static_cast<float>(Width) / AtlasWidth, static_cast<float>(Height) / AtlasWidth);
 			Eigen::VectorXf AtlasUV(Chart.SolvedUV.size());
 			
-			Eigen::Vector2f AAExtent = Chart.AAMax - Chart.AAMin;
+			Eigen::Vector2f AAExtent = Chart.AABounds.Max - Chart.AABounds.Min;
 
 			// Transform the UVs to its allocated space
 			for (int32 i = 0; i < Chart.SolvedUV.size() / 2; i++)
 			{
 				Eigen::Vector2f UV(Chart.SolvedUV[i * 2 + 0], Chart.SolvedUV[i * 2 + 1]);
-				UV = PackedOffset + (UV - Chart.AAMin).cwiseQuotient(AAExtent).cwiseProduct(PackedScale);
+				UV = PackedOffset + (UV - Chart.AABounds.Min).cwiseQuotient(AAExtent).cwiseProduct(PackedScale);
 				AtlasUV[i * 2 + 0] = UV.x();
 				AtlasUV[i * 2 + 1] = UV.y();
 			}
 			
 			// Transform EVs
-			Chart.PackedEVBounds.Mean = PackedOffset + (Chart.EVBounds.Mean - Chart.AAMin).cwiseQuotient(AAExtent).cwiseProduct(PackedScale);
+			Chart.PackedEVBounds.Mean = PackedOffset + (Chart.EVBounds.Mean - Chart.AABounds.Min).cwiseQuotient(AAExtent).cwiseProduct(PackedScale);
 			Chart.PackedEVBounds.EV0 = Chart.EVBounds.EV0.cwiseQuotient(AAExtent).cwiseProduct(PackedScale);
 			Chart.PackedEVBounds.EV1 = Chart.EVBounds.EV1.cwiseQuotient(AAExtent).cwiseProduct(PackedScale);
 
 			// Add them
-			Chart.PackedMin = PackedOffset;
-			Chart.PackedMax = PackedOffset + PackedScale;
+			Chart.PackedAABounds.Min = PackedOffset;
+			Chart.PackedAABounds.Max = PackedOffset + PackedScale;
 			AtlasUVs.Add(AtlasUV);
 		}
 

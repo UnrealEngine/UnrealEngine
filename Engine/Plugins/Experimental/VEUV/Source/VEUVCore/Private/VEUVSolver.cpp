@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VEUVSolver.h"
-
 #include "VEUVCharting.h"
 #include "VEUVGeometry.h"
+#include "Async/ParallelFor.h"
 
 struct FResidualMatrix
 {
@@ -77,10 +77,10 @@ static void SortControl(VEUV::FSparseResidualArray& Array, VEUV::FSparseResidual
 
 static void SortArray(VEUV::FSparseResidualArray& Array)
 {
-	for (int32 I = 0; I < Array.ControlOffset; I++)
+	ParallelFor(Array.ControlOffset, [&](int32 i)
 	{
-		SortControl(Array, Array.Controls[I]);
-	}
+		SortControl(Array, Array.Controls[i]);
+	});
 }
 
 FResidualMatrix CreateResidualMatrix(uint32 UnknownCount)
@@ -106,6 +106,12 @@ void MultiplyLocalResidualsWithGlobalScatter(const VEUV::FSparseResidualArray& A
 	{
 		const VEUV::FSparseResidualRowControl& Control = Array.Controls[i];
 		const int32 InfluenceCountUV = Control.InfluenceCount * 2;
+		
+		// May be skipped for parallelism
+		if (!InfluenceCountUV)
+		{
+			continue;
+		}
 
 		// Get the global indices
 		int32 GlobalIndices[16];
@@ -264,9 +270,21 @@ static void ComputeSampleResidual78(
 {
 	Eigen::Vector3f VoxelExtent = Voxel.LogicalMax - Voxel.LogicalMin;
 
-	// Computed per sample
-	for (const VEUV::FSampleData& Sample : Voxel.Samples)
+	TArray<int32> ControlIndices;
+	ControlIndices.SetNumUninitialized(Voxel.Samples.Num());
+	
+	// Preallocate control structures
+	for (int32 i = 0; i < Voxel.Samples.Num(); i++)
 	{
+		ControlIndices[i] = LocalSolve.SparseResiduals.ControlOffset;
+		AllocateControl(LocalSolve.SparseResiduals, 8, 6);
+	}
+	
+	// Computed per sample
+	ParallelFor(Voxel.Samples.Num(), [&](int32 SampleIndex)
+	{
+		const VEUV::FSampleData& Sample = Voxel.Samples[SampleIndex];
+		
 		Eigen::Vector3f NormPos = (Sample.Position - Voxel.LogicalMin).cwiseQuotient(VoxelExtent);
 
 		struct FUnknown
@@ -339,14 +357,16 @@ static void ComputeSampleResidual78(
 				}
 			}
 		}
+			
+		// Overwrite the actual influence count
+		VEUV::FSparseResidualRowControl& Control = LocalSolve.SparseResiduals.Controls[ControlIndices[SampleIndex]];
+		Control.InfluenceCount = UnknownCount;
 
 		// All solved?
 		if (UnknownCount == 0)
 		{
-			continue;
+			return;
 		}
-
-		VEUV::FSparseResidualRowControl& Control = AllocateControl(LocalSolve.SparseResiduals, UnknownCount, 6);
 
 		// Get rows
 		VEUV::FSparseResidualRow& R7x = LocalSolve.SparseResiduals.Rows[Control.RowOffset + 0];
@@ -384,7 +404,7 @@ static void ComputeSampleResidual78(
 			LocalSolve.SparseResiduals.JacobianResiduals[R8z.JacobianResidualOffset + Idx * 2 + 0] = -Unknown.J_c.z();
 			LocalSolve.SparseResiduals.JacobianResiduals[R8z.JacobianResidualOffset + Idx * 2 + 1] = Unknown.JxNc.z();
 		}
-	}
+	});
 
 	// Sort the control structure for sparse multiplications
 	SortArray(LocalSolve.SparseResiduals);
@@ -398,9 +418,20 @@ static void ComputeSampleResidual9(
 {
 	Eigen::Vector3f VoxelExtent = Voxel.LogicalMax - Voxel.LogicalMin;
 
-	// Computed per sample
-	for (const VEUV::FSampleData& Sample : Voxel.Samples)
+	TArray<VEUV::FSparseResidualRowControl> Controls;
+	Controls.SetNumUninitialized(Voxel.Samples.Num());
+	
+	// Preallocate control structures
+	for (int32 i = 0; i < Voxel.Samples.Num(); i++)
 	{
+		Controls[i] = AllocateControl(LocalSolve.SparseResiduals, 8, 6);
+	}
+	
+	// Computed per sample
+	ParallelFor(Voxel.Samples.Num(), [&](int32 SampleIndex)
+	{
+		const VEUV::FSampleData& Sample = Voxel.Samples[SampleIndex];
+			
 		Eigen::Vector3f NormPos = (Sample.Position - Voxel.LogicalMin).cwiseQuotient(VoxelExtent);
 
 		Eigen::Vector3f G_U = Eigen::Vector3f::Zero();
@@ -446,7 +477,7 @@ static void ComputeSampleResidual9(
 			V = -V;
 		}
 
-		VEUV::FSparseResidualRowControl& Control = AllocateControl(LocalSolve.SparseResiduals, 8, 6);
+		VEUV::FSparseResidualRowControl& Control = Controls[SampleIndex];
 
 		// Get rows
 		VEUV::FSparseResidualRow& R9Ax = LocalSolve.SparseResiduals.Rows[Control.RowOffset + 0];
@@ -501,7 +532,7 @@ static void ComputeSampleResidual9(
 		}
 
 		check(IndexOffset == Control.InfluenceCount);
-	}
+	});
 
 	// TODO: Should be able to pre-sort this key indices
 	SortArray(LocalSolve.SparseResiduals);
