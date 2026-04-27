@@ -65,7 +65,6 @@
 
 #include "FramePathResolver.h"
 #include "MetaHumanCommonDataUtils.h"
-#include "ProfilingDebugging/ScopedTimers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanPerformance)
 
@@ -435,8 +434,6 @@ bool UMetaHumanPerformance::ShouldFilterControlRigAsset(const FAssetData& InAsse
 
 bool UMetaHumanPerformance::ShouldFilterVisualizationObject(const FAssetData& InAssetData)
 {
-	UE_SCOPED_TIMER(TEXT("ShouldFilterVisualizationObject"), LogMetaHumanPerformance, Display);
-
 	if (InAssetData.AssetClassPath == USkeletalMesh::StaticClass()->GetClassPathName())
 	{
 		return false;
