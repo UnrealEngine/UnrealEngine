@@ -685,7 +685,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			UE_LOGF(LogAssetData, Log, "                 %d", Chunk);
 		}
 
-		UE_LOGF(LogAssetData, Log, "        PackageFlags: %d", PackageFlags);
+		UE_LOGF(LogAssetData, Log, "        PackageFlags: 0x%08X", PackageFlags);
 	}
 
 	/** Get the first FAssetData of a particular class from an Array of FAssetData */
