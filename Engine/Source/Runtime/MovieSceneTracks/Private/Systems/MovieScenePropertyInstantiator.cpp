@@ -1157,7 +1157,7 @@ UE::MovieScene::FPropertyRecomposerPropertyInfo UMovieScenePropertyInstantiatorS
 	}
 
 	const int32 PropertyIndex = GroupID->GroupIndex;
-	if (PropertyIndex != INDEX_NONE && ensure(ResolvedProperties.IsValidIndex(PropertyIndex)))
+	if (PropertyIndex != INDEX_NONE && ResolvedProperties.IsValidIndex(PropertyIndex))
 	{
 		const uint16 BlendChannel = ResolvedProperties[PropertyIndex].BlendChannel;
 		const FObjectPropertyInfo& PropertyInfo = ResolvedProperties[PropertyIndex];
