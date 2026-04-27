@@ -34,6 +34,9 @@
 #include "Insights/LoadingProfiler/LoadingProfilerManager.h"
 #include "Insights/Log.h"
 #include "Insights/MemoryProfiler/MemoryProfilerManager.h"
+#include "Insights/MemoryProfiler/ViewModels/MemorySharedState.h"
+#include "Insights/MemoryProfiler/Widgets/SMemAllocTableTreeView.h"
+#include "Insights/MemoryProfiler/Widgets/SMemoryProfilerWindow.h"
 #include "Insights/NetworkingProfiler/NetworkingProfilerManager.h"
 #include "Insights/ObjectProfiler/ObjectProfilerManager.h"
 #include "Insights/ObjectProfiler/Widgets/SObjectProfilerWindow.h"
@@ -655,6 +658,58 @@ TSharedPtr<UE::Insights::ObjectProfiler::IAssetInfoProvider>
 FTraceInsightsModule::GetAssetInfoProvider() const
 {
 	return AssetInfoProvider;
+}
+
+void FTraceInsightsModule::OpenMemoryAllocationsView(double InTimeA, const FText& InTabDisplayName, const TSet<FString>& InPackageFilter)
+{
+	using namespace UE::Insights::MemoryProfiler;
+
+	check(IsInGameThread());
+
+	TSharedPtr<FMemoryProfilerManager> Manager = FMemoryProfilerManager::Get();
+	if (!Manager.IsValid())
+	{
+		UE_LOGF(TraceInsights, Warning, "Cannot open Memory allocations view: Memory Profiler is not loaded.");
+		return;
+	}
+
+	TSharedPtr<SMemoryProfilerWindow> Window = Manager->GetProfilerWindow();
+	if (!Window.IsValid())
+	{
+		UE_LOGF(TraceInsights, Warning, "Cannot open Memory allocations view: Memory Profiler window is not open.");
+		return;
+	}
+
+	FMemorySharedState& SharedState = Window->GetSharedState();
+
+	TSharedPtr<FMemoryRuleSpec> ActiveAllocsRule;
+	for (const TSharedPtr<FMemoryRuleSpec>& Rule : SharedState.GetMemoryRules())
+	{
+		if (Rule.IsValid() && Rule->GetValue() == TraceServices::IAllocationsProvider::EQueryRule::aAf)
+		{
+			ActiveAllocsRule = Rule;
+			break;
+		}
+	}
+
+	if (!ActiveAllocsRule.IsValid())
+	{
+		UE_LOGF(TraceInsights, Warning, "Cannot open Memory allocations view: 'aAf' rule not registered.");
+		return;
+	}
+
+	TSharedPtr<SMemAllocTableTreeView> MemAllocTableTreeView = Window->OpenNewMemAllocTableTreeViewTab(InTabDisplayName);
+	if (!MemAllocTableTreeView.IsValid())
+	{
+		UE_LOGF(TraceInsights, Warning, "Cannot open Memory allocations view: failed to create allocations tab.");
+		return;
+	}
+
+	SMemAllocTableTreeView::FQueryParams QueryParams;
+	QueryParams.Rule = ActiveAllocsRule;
+	QueryParams.TimeMarkers[0] = InTimeA;
+	QueryParams.PackageFilter = InPackageFilter;
+	MemAllocTableTreeView->SetQueryParams(QueryParams);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
