@@ -30,19 +30,11 @@ namespace VEUV
 		{ { 1, 0, 1 }, { 1, 1, 1 } },
 	};
 	
-	enum class ESampleType : uint8
-	{
-		None,
-		Area,
-		Complexity,
-		Adaptive
-	};
-
 	struct FSampleData
 	{
 		Eigen::Vector3f Position;
 		Eigen::Vector3f Normal;
-		ESampleType Type = ESampleType::None;
+		EVEUVSampleType Type = EVEUVSampleType::None;
 	};
 
 	struct FVoxelData

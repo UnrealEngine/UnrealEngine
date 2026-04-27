@@ -311,7 +311,7 @@ static bool SampleFace(
 	const Eigen::Vector3i& Face,
 	const Eigen::Vector3f& Min,
 	const Eigen::Vector3f& Max,
-	VEUV::ESampleType Type)
+	EVEUVSampleType Type)
 {
 	float U = Dist(Generator);
 	float V = Dist(Generator);
@@ -393,7 +393,7 @@ static void SampleSingleVoxel(
 			uint32 FaceIndex = Voxel.Faces[AreaDist(Generator)];
 			const Eigen::Vector3i& Face = Faces[FaceIndex];
 
-			if (SampleFace(Generator, BarycentricDistribution, Vertices, Voxel, Face, Voxel.LogicalMin, Voxel.LogicalMax, VEUV::ESampleType::Area))
+			if (SampleFace(Generator, BarycentricDistribution, Vertices, Voxel, Face, Voxel.LogicalMin, Voxel.LogicalMax, EVEUVSampleType::Area))
 			{
 				Count++;
 			}
@@ -469,7 +469,7 @@ static void SampleSingleVoxel(
 					uint32 FaceIndex = Bin.Faces[BinDist(Generator)];
 					const Eigen::Vector3i& Face = Faces[FaceIndex];
 
-					if (SampleFace(Generator, BarycentricDistribution, Vertices, Voxel, Face, Voxel.LogicalMin, Voxel.LogicalMax, VEUV::ESampleType::Complexity))
+					if (SampleFace(Generator, BarycentricDistribution, Vertices, Voxel, Face, Voxel.LogicalMin, Voxel.LogicalMax, EVEUVSampleType::Complexity))
 					{
 						Count++;
 					}
@@ -574,7 +574,7 @@ static int32 AdaptiveSampleSubCell(
 		uint32 FaceIndex = Voxel.Faces[FaceDist(Gen)];
 		const Eigen::Vector3i& Face = Faces[FaceIndex];
 
-		if (SampleFace(Gen, BarycentricDistribution, Vertices, Voxel, Face, SubCellMin, SubCellMax, VEUV::ESampleType::Adaptive))
+		if (SampleFace(Gen, BarycentricDistribution, Vertices, Voxel, Face, SubCellMin, SubCellMax, EVEUVSampleType::Adaptive))
 		{
 			Count++;
 		}

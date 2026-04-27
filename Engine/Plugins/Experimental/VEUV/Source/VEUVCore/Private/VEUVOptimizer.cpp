@@ -297,17 +297,21 @@ static void FinalizeDebugCapture(
 			
 			switch (Sample.Type)
 			{
-			case VEUV::ESampleType::None:
+			case EVEUVSampleType::None:
 				S.Color = FColor::Black;
+				S.Type = EVEUVSampleType::None;
 				break;
-			case VEUV::ESampleType::Area:
+			case EVEUVSampleType::Area:
 				S.Color = FColor::White;
+				S.Type = EVEUVSampleType::Area;
 				break;
-			case VEUV::ESampleType::Complexity:
+			case EVEUVSampleType::Complexity:
 				S.Color = FColor::Orange;
+				S.Type = EVEUVSampleType::Complexity;
 				break;
-			case VEUV::ESampleType::Adaptive:
+			case EVEUVSampleType::Adaptive:
 				S.Color = FColor::Blue;
+				S.Type = EVEUVSampleType::Adaptive;
 				break;
 			}
 			

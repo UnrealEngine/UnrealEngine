@@ -538,7 +538,7 @@ static FImplicitGradients ImplicitGradientResidualR78_9ab(
 		Eigen::Vector3f V;
 			
 		// R9ab samples only run per area sample, any other form of sample biasing requires voronoi area normalization or equiv.
-		bool bR9ab = Sample.Type == VEUV::ESampleType::Area;
+		bool bR9ab = Sample.Type == EVEUVSampleType::Area;
 		if (bR9ab)
 		{
 			R9a = Eigen::Vector3f::Zero();
@@ -658,7 +658,7 @@ static float ComputeSampleResidual9(
 	// Filter all area samples
 	for (int32 i = 0; i < Voxel.Samples.Num(); i++)
 	{
-		if (Voxel.Samples[i].Type == VEUV::ESampleType::Area)
+		if (Voxel.Samples[i].Type == EVEUVSampleType::Area)
 		{
 			AreaSamples.Add(i);
 		}
