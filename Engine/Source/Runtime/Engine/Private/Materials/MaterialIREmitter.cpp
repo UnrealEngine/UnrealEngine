@@ -1739,7 +1739,19 @@ static FValueRef EmitAggregateCompositeImpl(FEmitter& Em, UMaterialInterface* Ma
 		}
 		else
 		{
-			Components[i] = EmitAttributeDefaultValue(Em, Material, InAggregate->Attributes[i]);
+			// TWOSIDEDFOLIAGE_SUBSURFACECOLOR_HACK
+			// For TwoSidedFoliage we default SubsurfaceColor to (0,0,0).
+			if (InAggregate == MaterialAttributesAggregate::Get() &&
+				Material &&
+				Material->GetShadingModels().HasShadingModel(MSM_TwoSidedFoliage) &&
+				MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i) == MP_SubsurfaceColor)
+			{
+				Components[i] = Em.ConstantFloat3({0.0f, 0.0f, 0.0f});
+			}
+			else
+			{
+				Components[i] = EmitAttributeDefaultValue(Em, Material, InAggregate->Attributes[i]);
+			}
 		}
 	}
 

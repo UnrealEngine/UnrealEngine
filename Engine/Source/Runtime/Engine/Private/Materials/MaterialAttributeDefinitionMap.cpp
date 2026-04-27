@@ -45,7 +45,8 @@ int32 FMaterialAttributeDefintion::CompileDefaultValue(FMaterialCompiler* Compil
 {
 	int32 Ret;
 
-	// TODO: Temporarily preserving hack from 4.13 to change default value for two-sided foliage model 
+	// TWOSIDEDFOLIAGE_SUBSURFACECOLOR_HACK
+	// For TwoSidedFoliage we default SubsurfaceColor to (0,0,0) instead of the DefaultValue (1,1,1).
 	if (Property == MP_SubsurfaceColor && Compiler->GetCompiledShadingModels().HasShadingModel(MSM_TwoSidedFoliage))
 	{
 		check(ValueType == MCT_Float3);
