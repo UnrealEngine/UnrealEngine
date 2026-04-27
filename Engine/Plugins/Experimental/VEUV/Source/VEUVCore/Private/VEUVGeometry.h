@@ -10,7 +10,6 @@ namespace VEUV
 	struct FEigenMesh
 	{
 		TArray<Eigen::Vector3f> Vertices;
-		TArray<Eigen::Vector3f> Normals;
 		TArray<Eigen::Vector3i> Faces;
 	};
 }
@@ -331,10 +330,8 @@ namespace VEUV::Geometry
 
 	inline void ClipTriangleToVoxelAndTriangulate(
 		const Eigen::Vector3f& A, const Eigen::Vector3f& B, const Eigen::Vector3f& C,
-		const Eigen::Vector3f& NA, const Eigen::Vector3f& NB, const Eigen::Vector3f& NC,
 		const Eigen::Vector3f& BoxMin, const Eigen::Vector3f& BoxMax,
 		TArray<Eigen::Vector3f>& OutVertices,
-		TArray<Eigen::Vector3f>& OutNormals,
 		TArray<Eigen::Vector3i>& OutFaces)
 	{
 		TArray<Eigen::Vector3f> ClippedPoints;
@@ -344,36 +341,11 @@ namespace VEUV::Geometry
 		{
 			return;
 		}
-
-		Eigen::Vector3f EAB = B - A;
-		Eigen::Vector3f EAC = C - A;
-
-		float DAB = EAB.dot(EAB);
-		float DAC = EAB.dot(EAC);
-		float DCC = EAC.dot(EAC);
-		float Denom = DAB * DCC - DAC * DAC;
 		
 		int32 IndexOffset = OutVertices.Num();
 		for (const Eigen::Vector3f& Point : ClippedPoints)
 		{
 			OutVertices.Add(Point);
-
-			if (std::abs(Denom) > FLT_EPSILON)
-			{
-				Eigen::Vector3f P2 = Point - A;
-				float DPB = P2.dot(EAB);
-				float DPC = P2.dot(EAC);
-				
-				float V = (DCC * DPB - DAC * DPC) / Denom;
-				float W = (DAB * DPC - DAC * DPB) / Denom;
-				float U = 1.0f - V - W;
-				
-				OutNormals.Add((NA * U + NB * V + NC * W).normalized());
-			}
-			else
-			{
-				OutNormals.Add(NA);
-			}
 		}
 
 		for (int32 i = 1; i < ClippedPoints.Num() - 1; i++)

@@ -8,13 +8,6 @@
 
 namespace VEUV
 {
-	struct FEVBounds
-	{
-		Eigen::VectorXf Mean;
-		Eigen::VectorXf EV0;
-		Eigen::VectorXf EV1;
-	};
-
 	class FPacking
 	{
 	public:

@@ -17,8 +17,8 @@ static VEUV::FEVBounds ComputeEVBounds(const Eigen::MatrixXf& SampleData)
 	// For now, just select the two primary EVs
 	VEUV::FEVBounds Out;
 	Out.Mean = Mean;
-	Out.EV0 = EV.col(0).normalized();
-	Out.EV1 = EV.col(1).normalized();
+	Out.EV0 = EV.col(EV.cols() - 1).normalized();
+	Out.EV1 = EV.col(EV.cols() - 2).normalized();
 
 	// Compute projections on two primary EVs
 	float D0 = 0, D1 = 0;
@@ -79,11 +79,11 @@ void VEUV::FPacking::ReorientCharts(
 		}
 
 		// Extract the EV bounds
-		FEVBounds Bounds = ComputeEVBounds(Samples);
-		
+		Chart.EVBounds = ComputeEVBounds(Samples);
+
 		// Rotate the bounds so they're axis aligned
-		Eigen::Rotation2Df Rot(-std::atan2(Bounds.EV0.y(), Bounds.EV0.x()));
-		Eigen::Vector2f MeanVec(Bounds.Mean.x(), Bounds.Mean.y());
+		Eigen::Rotation2Df Rot(-std::atan2(Chart.EVBounds.EV0.y(), Chart.EVBounds.EV0.x()));
+		Eigen::Vector2f MeanVec(Chart.EVBounds.Mean.x(), Chart.EVBounds.Mean.y());
 
 		// Apply the transformation on all UVs
 		for (int32 i = 0; i < Chart.SolvedUV.size() / 2; i++)
@@ -93,6 +93,11 @@ void VEUV::FPacking::ReorientCharts(
 			Chart.SolvedUV[i * 2 + 0] = UV.x();
 			Chart.SolvedUV[i * 2 + 1] = UV.y();
 		}
+		
+		// Transform EVs
+		Chart.EVBounds.Mean = MeanVec + Rot * (Chart.EVBounds.Mean - MeanVec);
+		Chart.EVBounds.EV0 = Rot * Chart.EVBounds.EV0;
+		Chart.EVBounds.EV1 = Rot * Chart.EVBounds.EV1;
 
 		// Axis aligned bounds
 		Chart.AAMin = Eigen::Vector2f::Constant(FLT_MAX);
@@ -168,16 +173,22 @@ void VEUV::FPacking::PackCharts(
 			Eigen::Vector2f PackedOffset(static_cast<float>(PosX) / AtlasWidth, static_cast<float>(PosY) / AtlasWidth);
 			Eigen::Vector2f PackedScale(static_cast<float>(Width) / AtlasWidth, static_cast<float>(Height) / AtlasWidth);
 			Eigen::VectorXf AtlasUV(Chart.SolvedUV.size());
+			
+			Eigen::Vector2f AAExtent = Chart.AAMax - Chart.AAMin;
 
 			// Transform the UVs to its allocated space
 			for (int32 i = 0; i < Chart.SolvedUV.size() / 2; i++)
 			{
 				Eigen::Vector2f UV(Chart.SolvedUV[i * 2 + 0], Chart.SolvedUV[i * 2 + 1]);
-				UV = (UV - Chart.AAMin).cwiseQuotient(Chart.AAMax - Chart.AAMin);
-				UV = PackedOffset + UV.cwiseProduct(PackedScale);
+				UV = PackedOffset + (UV - Chart.AAMin).cwiseQuotient(AAExtent).cwiseProduct(PackedScale);
 				AtlasUV[i * 2 + 0] = UV.x();
 				AtlasUV[i * 2 + 1] = UV.y();
 			}
+			
+			// Transform EVs
+			Chart.PackedEVBounds.Mean = PackedOffset + (Chart.EVBounds.Mean - Chart.AAMin).cwiseQuotient(AAExtent).cwiseProduct(PackedScale);
+			Chart.PackedEVBounds.EV0 = Chart.EVBounds.EV0.cwiseQuotient(AAExtent).cwiseProduct(PackedScale);
+			Chart.PackedEVBounds.EV1 = Chart.EVBounds.EV1.cwiseQuotient(AAExtent).cwiseProduct(PackedScale);
 
 			// Add them
 			Chart.PackedMin = PackedOffset;
