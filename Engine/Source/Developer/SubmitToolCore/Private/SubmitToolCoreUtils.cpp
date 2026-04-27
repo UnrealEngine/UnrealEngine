@@ -144,4 +144,27 @@ bool FSubmitToolCoreUtils::IsFileInHierarchy(const FString& InWildcard, const FS
 	return bFound;
 }
 
+FString FSubmitToolCoreUtils::SectionToText(const FConfigSection& InSection)
+{
+	TArray<FString> Lines;
+	for (const TPair<FName, FConfigValue>& Item : InSection.Array())
+	{
+		FString Value = Item.Value.GetValue();
+
+		// If it's an array/map/struct, only quote the key; otherwise quote both key and value.
+		if ((Value.IsNumeric() && !Value.Equals(TEXT("-"))) ||
+			(Value.StartsWith(TEXT("(")) && Value.EndsWith(TEXT(")")) &&
+			 !Item.Key.ToString().Contains(TEXT("Regex"), ESearchCase::IgnoreCase)))
+		{
+			Lines.Add(FString::Printf(TEXT("\"%s\"=%s"), *Item.Key.ToString(), *Item.Value.GetValue()));
+		}
+		else
+		{
+			Lines.Add(FString::Printf(TEXT("\"%s\"=\"%s\""), *Item.Key.ToString(), *Item.Value.GetValue()));
+		}
+	}
+
+	return TEXT("(") + FString::Join(Lines, TEXT(",")) + TEXT(")");
+}
+
 #undef LOCTEXT_NAMESPACE

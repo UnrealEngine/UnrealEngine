@@ -32,6 +32,5 @@ private:
 	FHordeParameters BuildHordeParameters(const FConfigFile& InConfigFile);
 	FAutoUpdateParameters BuildAutoUpdateParameters(const FConfigFile& InConfigFile);
 
-	
-	FString SectionToText(const FConfigSection& InSection) const;
 };
+
