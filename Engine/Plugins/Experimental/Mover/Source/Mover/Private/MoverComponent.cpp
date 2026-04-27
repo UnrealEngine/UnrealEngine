@@ -227,6 +227,8 @@ void UMoverComponent::OnRegister()
 
 	Super::OnRegister();
 
+	RefreshSharedSettings();
+	
 	FindAndRegisterDefaults();
 }
 
