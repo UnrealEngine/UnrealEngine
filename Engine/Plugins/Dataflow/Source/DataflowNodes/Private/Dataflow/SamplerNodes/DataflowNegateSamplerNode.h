@@ -38,7 +38,7 @@ public:
 /**
  * Output an Negate float sampler
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowNegateSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()

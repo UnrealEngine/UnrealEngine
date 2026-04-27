@@ -32,7 +32,7 @@ public:
 /**
  * Output a transform sampler
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowTransformFloatSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()
