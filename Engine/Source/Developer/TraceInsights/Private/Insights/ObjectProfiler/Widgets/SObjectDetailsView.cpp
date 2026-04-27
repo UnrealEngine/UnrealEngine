@@ -306,27 +306,6 @@ void SObjectDetailsView::Construct(const FArguments& InArgs)
 		.Padding(FMargin(8.0f, 12.0f, 8.0f, 4.0f))
 		[
 			SNew(STextBlock)
-			.Visibility(this, &SObjectDetailsView::GetValidationIssuesVisibility)
-			//.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
-			.Text(LOCTEXT("ValidationIssues", "Issues"))
-		]
-
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.HAlign(HAlign_Left)
-		.Padding(FMargin(8.0f, 4.0f, 8.0f, 4.0f))
-		[
-			SNew(STextBlock)
-			.Visibility(this, &SObjectDetailsView::GetValidationIssuesVisibility)
-			.Text(this, &SObjectDetailsView::GetValidationIssuesText)
-		]
-
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.HAlign(HAlign_Left)
-		.Padding(FMargin(8.0f, 12.0f, 8.0f, 4.0f))
-		[
-			SNew(STextBlock)
 			.Visibility(this, &SObjectDetailsView::GetActorsVisibility)
 			//.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
 			.Text(LOCTEXT("RefBy", "Referenced by"))
@@ -505,20 +484,6 @@ const FSlateBrush* SObjectDetailsView::GetThumbnail() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-EVisibility SObjectDetailsView::GetValidationIssuesVisibility() const
-{
-	return ValidationIssues.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FText SObjectDetailsView::GetValidationIssuesText() const
-{
-	return FText::Join(FText::FromString(TEXT("\n")), ValidationIssues);
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 EVisibility SObjectDetailsView::GetActorsVisibility() const
 {
 	return AssetEntries.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed;
@@ -534,7 +499,6 @@ void SObjectDetailsView::SetSelectedNodes(const TArray<TSharedPtr<FTableTreeNode
 	SelectedObjectNode = nullptr;
 	SelectedAssetData = FAssetData();
 	SelectedAssetClassName = NAME_None;
-	ValidationIssues.Reset();
 	UniqueActors.Reset();
 	AssetEntries.Reset();
 
@@ -589,11 +553,6 @@ void SObjectDetailsView::AddObjectNode(TSharedPtr<FObjectNode> InObjectNode)
 	}
 
 	AssetInfoProvider->GetAssetData(*InObjectNode.Get(), SelectedAssetData);
-
-	if (SelectedAssetData.IsValid())
-	{
-		AssetInfoProvider->GetValidationIssues(SelectedAssetData, ValidationIssues);
-	}
 
 	const TSet<FActorInfo>& Actors = InObjectNode->GetMatchedActors();
 	for (const FActorInfo& Actor : Actors)
