@@ -89,7 +89,10 @@ namespace VEUV
 	public:
 		/** Build config */
 		FConfig Config;
-		
+
+		/** Active voxel count per axis. Equal to Config.VoxelCount except along near-flat axes */
+		FIntVector VoxelCount = FIntVector::ZeroValue;
+
 		/** All allocated voxels */
 		TArray<FVoxelData> Voxels;
 		

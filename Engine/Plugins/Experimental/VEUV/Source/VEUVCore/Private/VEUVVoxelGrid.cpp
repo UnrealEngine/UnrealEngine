@@ -68,19 +68,43 @@ void VEUV::FVoxelGrid::Distribute(const TArray<Eigen::Vector3f>& Vertices, const
 	LogicalMax += Eigen::Vector3f::Constant(1e-4f);
 	Eigen::Vector3f Extent = LogicalMax - LogicalMin;
 
+	// Detect near-flat axes and collapse them
+	// Also pad bounds on collapsed axes to ~ non-collapsed axis voxel thickness
+	constexpr float CollapseRatio = 1e-2f;
+	int32 MaxAxisCount = Config.VoxelCount.GetMax();
+	float MaxExtent = Extent.maxCoeff();
+	float MinThickness = MaxExtent / (float)FMath::Max(1, MaxAxisCount);
+	
+	VoxelCount = Config.VoxelCount;
+	for (int32 Axis = 0; Axis < 3; Axis++)
+	{
+		if (Extent[Axis] < MaxExtent * CollapseRatio)
+		{
+			VoxelCount[Axis] = 1;
+
+			const float ExpandBy = (MinThickness - Extent[Axis]) * .5f;
+			if (ExpandBy > 0.0f)
+			{
+				LogicalMin[Axis] -= ExpandBy;
+				LogicalMax[Axis] += ExpandBy;
+			}
+		}
+	}
+	Extent = LogicalMax - LogicalMin;
+
 	// Allocate voxels and map
-	Voxels.SetNum(Config.VoxelCount.X * Config.VoxelCount.Y * Config.VoxelCount.Z);
-	VoxelIndexMap.Reserve(Config.VoxelCount.X * Config.VoxelCount.Y * Config.VoxelCount.Z);
+	Voxels.SetNum(VoxelCount.X * VoxelCount.Y * VoxelCount.Z);
+	VoxelIndexMap.Reserve(VoxelCount.X * VoxelCount.Y * VoxelCount.Z);
 
 	// Distribute the voxels uniformly
-	for (int32 z = 0; z < Config.VoxelCount.Z; z++)
+	for (int32 z = 0; z < VoxelCount.Z; z++)
 	{
-		for (int32 y = 0; y < Config.VoxelCount.Y; y++)
+		for (int32 y = 0; y < VoxelCount.Y; y++)
 		{
-			for (int32 x = 0; x < Config.VoxelCount.X; x++)
+			for (int32 x = 0; x < VoxelCount.X; x++)
 			{
 				// TODO: You have the same indexing schema scattered around VEUV, merge it
-				int32 VoxelIndex = z * Config.VoxelCount.Y * Config.VoxelCount.X + y * Config.VoxelCount.X + x;
+				int32 VoxelIndex = z * VoxelCount.Y * VoxelCount.X + y * VoxelCount.X + x;
 				FVoxelData& Voxel = Voxels[VoxelIndex];
 
 				// Add lookup
@@ -89,16 +113,16 @@ void VEUV::FVoxelGrid::Distribute(const TArray<Eigen::Vector3f>& Vertices, const
 
 				// Assign min bounds
 				Voxel.LogicalMin = LogicalMin + Extent.cwiseProduct(Eigen::Vector3f(
-					static_cast<float>(x) / Config.VoxelCount.X,
-					static_cast<float>(y) / Config.VoxelCount.Y,
-					static_cast<float>(z) / Config.VoxelCount.Z
+					static_cast<float>(x) / VoxelCount.X,
+					static_cast<float>(y) / VoxelCount.Y,
+					static_cast<float>(z) / VoxelCount.Z
 				));
 
 				// Assign max bounds
 				Voxel.LogicalMax = Voxel.LogicalMin + Extent.cwiseProduct(Eigen::Vector3f(
-					1.0f / Config.VoxelCount.X,
-					1.0f / Config.VoxelCount.Y,
-					1.0f / Config.VoxelCount.Z
+					1.0f / VoxelCount.X,
+					1.0f / VoxelCount.Y,
+					1.0f / VoxelCount.Z
 				));
 			}
 		}
@@ -108,7 +132,7 @@ void VEUV::FVoxelGrid::Distribute(const TArray<Eigen::Vector3f>& Vertices, const
 	CornerAllocator = 0;
 	
 	// +1 since we need the upper trilinear part too
-	CornerIndices.SetNumUninitialized((Config.VoxelCount.X + 1) * (Config.VoxelCount.Y + 1) * (Config.VoxelCount.Z + 1));
+	CornerIndices.SetNumUninitialized((VoxelCount.X + 1) * (VoxelCount.Y + 1) * (VoxelCount.Z + 1));
 	
 	for (int32& Index : CornerIndices)
 	{
@@ -120,21 +144,21 @@ void VEUV::FVoxelGrid::FindOverlappingVoxels(const Eigen::Vector3f& A, const Eig
 {
 	// TODO: Invariants, hoist them
 	Eigen::Vector3f Extent = LogicalMax - LogicalMin;
-	Eigen::Vector3f VoxelCount(Config.VoxelCount.X, Config.VoxelCount.Y, Config.VoxelCount.Z);
-	Eigen::Vector3f VoxelExtent = Extent.cwiseQuotient(VoxelCount);
+	Eigen::Vector3f VoxelCountF(VoxelCount.X, VoxelCount.Y, VoxelCount.Z);
+	Eigen::Vector3f VoxelExtent = Extent.cwiseQuotient(VoxelCountF);
 
 	// Face bounds
 	Eigen::Vector3f FaceMin = A.cwiseMin(B).cwiseMin(C);
 	Eigen::Vector3f FaceMax = A.cwiseMax(B).cwiseMax(C);
 
 	// Voxel min/max
-	Eigen::Vector3i Min = (FaceMin - LogicalMin).cwiseQuotient(VoxelExtent).cast<int>().cwiseMax(Eigen::Vector3i::Zero()).cwiseMin(VoxelCount.cast<int>() - Eigen::Vector3i::Ones());
-	Eigen::Vector3i Max = (FaceMax - LogicalMin).cwiseQuotient(VoxelExtent).cast<int>().cwiseMax(Eigen::Vector3i::Zero()).cwiseMin(VoxelCount.cast<int>() - Eigen::Vector3i::Ones());
+	Eigen::Vector3i Min = (FaceMin - LogicalMin).cwiseQuotient(VoxelExtent).cast<int>().cwiseMax(Eigen::Vector3i::Zero()).cwiseMin(VoxelCountF.cast<int>() - Eigen::Vector3i::Ones());
+	Eigen::Vector3i Max = (FaceMax - LogicalMin).cwiseQuotient(VoxelExtent).cast<int>().cwiseMax(Eigen::Vector3i::Zero()).cwiseMin(VoxelCountF.cast<int>() - Eigen::Vector3i::Ones());
 
 	// If the same, just a single voxel, no expensive test needed
 	if (Min == Max)
 	{
-		OutVoxelIndices.Add(Min.z() * Config.VoxelCount.Y * Config.VoxelCount.X + Min.y() * Config.VoxelCount.X + Min.x());
+		OutVoxelIndices.Add(Min.z() * VoxelCount.Y * VoxelCount.X + Min.y() * VoxelCount.X + Min.x());
 		return;
 	}
 
@@ -145,7 +169,7 @@ void VEUV::FVoxelGrid::FindOverlappingVoxels(const Eigen::Vector3f& A, const Eig
 		{
 			for (int32 x = Min.x(); x <= Max.x(); x++)
 			{
-				int32 VoxelIdx = z * Config.VoxelCount.Y * Config.VoxelCount.X + y * Config.VoxelCount.X + x;
+				int32 VoxelIdx = z * VoxelCount.Y * VoxelCount.X + y * VoxelCount.X + x;
 				const FVoxelData& Voxel = Voxels[VoxelIdx];
 
 				// Intersect it
@@ -160,7 +184,7 @@ void VEUV::FVoxelGrid::FindOverlappingVoxels(const Eigen::Vector3f& A, const Eig
 
 int32 VEUV::FVoxelGrid::AllocateCornerIndex(int32 X, int32 Y, int32 Z)
 {
-	int32 Idx = Z * (Config.VoxelCount.Y + 1) * (Config.VoxelCount.X + 1) + Y * (Config.VoxelCount.X + 1) + X;
+	int32 Idx = Z * (VoxelCount.Y + 1) * (VoxelCount.X + 1) + Y * (VoxelCount.X + 1) + X;
 	
 	// Reuse if already allocated
 	if (CornerIndices[Idx] != INDEX_NONE)
@@ -176,7 +200,7 @@ int32 VEUV::FVoxelGrid::AllocateCornerIndex(int32 X, int32 Y, int32 Z)
 
 int32 VEUV::FVoxelGrid::GetCornerIndex(int32 X, int32 Y, int32 Z) const
 {
-	int32 Idx = Z * (Config.VoxelCount.Y + 1) * (Config.VoxelCount.X + 1) + Y * (Config.VoxelCount.X + 1) + X;
+	int32 Idx = Z * (VoxelCount.Y + 1) * (VoxelCount.X + 1) + Y * (VoxelCount.X + 1) + X;
 	return CornerIndices[Idx];
 }
 
