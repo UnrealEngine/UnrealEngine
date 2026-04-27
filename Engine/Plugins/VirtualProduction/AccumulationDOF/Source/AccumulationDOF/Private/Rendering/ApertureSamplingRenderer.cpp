@@ -300,6 +300,10 @@ bool UApertureSamplingRenderer::RenderWithInjection(
 		CameraView.GetFinalPerspectiveNearClipPlane()
 	);
 
+	// FSceneViewInitOptions::FOV is consumed directly by hair strand rasterization.
+	ViewInitOptions.FOV = CameraView.FOV;
+	ViewInitOptions.DesiredFOV = CameraView.FOV;
+
 	// Assign scene view state for temporal history
 	ViewInitOptions.SceneViewStateInterface = SceneViewState.GetReference();
 
@@ -378,8 +382,8 @@ TSharedRef<FSceneViewFamilyContext> UApertureSamplingRenderer::CreateViewFamily(
 
 	// TAA configuration based on AA method
 
-	const bool bUseTemporalAA = 
-		   (Params.AntiAliasing == EAntiAliasingMethod::AAM_TemporalAA) 
+	const bool bUseTemporalAA =
+		   (Params.AntiAliasing == EAntiAliasingMethod::AAM_TemporalAA)
 		|| (Params.AntiAliasing == EAntiAliasingMethod::AAM_TSR);
 
 	ShowFlags.SetTemporalAA(bUseTemporalAA);
@@ -482,6 +486,10 @@ FSceneViewInitOptions UApertureSamplingRenderer::CreateViewInitOptions(
 
 	// Use pre-computed off-axis projection matrix
 	ViewInitOptions.ProjectionMatrix = Params.ProjectionMatrix;
+
+	// Set FOV. Certain graphics features (e.g. groom) expect an explicit FOV and do not try to derived it from the projection matrix.
+	ViewInitOptions.FOV = Params.FOVDegrees;
+	ViewInitOptions.DesiredFOV = Params.FOVDegrees;
 
 	// Assign scene view state for temporal history
 	ViewInitOptions.SceneViewStateInterface = SceneViewState.GetReference();

@@ -37,6 +37,11 @@ struct FApertureSampleParams
 	/** Pre-computed off-axis projection matrix for this sample */
 	FMatrix ProjectionMatrix = FMatrix::Identity;
 
+	/** On-axis horizontal field of view in degrees.
+	 *  Default mirrors FSceneViewInitOptions::FOV's own default (90). 
+	 */
+	float FOVDegrees = 90.0f;
+
 	/** Focal length in mm */
 	float FocalLengthMm = 35.0f;
 

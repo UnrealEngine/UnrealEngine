@@ -818,11 +818,15 @@ FApertureSampleParams UApertureSampler::ComputeSampleParams(int32 SampleIndex, f
 		return Params;
 	}
 
+	// Single GetCameraView per sample.
+	FMinimalViewInfo CameraView;
+	CineCam->GetCameraView(0.0f, CameraView);
+
 	const FVector2f ApertureOffsetCm = GetApertureOffset(SampleIndex);
 
 	// Compute projection matrix
 	FMatrix ProjectionMatrix;
-	if (!ComputeProjectionMatrix(SampleIndex, FocusDistanceOverride, ProjectionMatrix))
+	if (!ComputeProjectionMatrix(SampleIndex, FocusDistanceOverride, CameraView, ProjectionMatrix))
 	{
 		return Params;
 	}
@@ -857,11 +861,12 @@ FApertureSampleParams UApertureSampler::ComputeSampleParams(int32 SampleIndex, f
 		DOFSplatsFStop = AccumulationDOFMath::ComputeDOFSplatsFStop(ApertureRadiusCm, FocalLengthMm, Config.DOFSplatSize);
 	}
 
-	// Build parameters
+	// Build parameters.
 	Params.CameraLocation     = CameraState.CameraLocation;
 	Params.CameraRotation     = CameraState.CameraRotation;
 	Params.ApertureOffsetCm   = ApertureOffsetCm;
 	Params.ProjectionMatrix   = ProjectionMatrix;
+	Params.FOVDegrees         = CameraView.FOV;              // Used by groom
 	Params.FocalLengthMm      = FocalLengthMm;
 	Params.FStop              = FStop;
 	Params.FocusDistanceCm    = FocusDistanceCm;
@@ -914,6 +919,7 @@ FApertureSampleParams UApertureSampler::ComputeSampleParams(int32 SampleIndex, f
 bool UApertureSampler::ComputeProjectionMatrix(
 	int32 SampleIndex,
 	float FocusDistanceOverride,
+	const FMinimalViewInfo& InCameraView,
 	FMatrix& OutMatrix
 ) const
 {
@@ -975,10 +981,7 @@ bool UApertureSampler::ComputeProjectionMatrix(
 		}
 	}
 
-	FMinimalViewInfo CameraView;
-	CineCam->GetCameraView(0.0f, CameraView);
-
-	const float NearCm = CameraView.GetFinalPerspectiveNearClipPlane();
+	const float NearCm = InCameraView.GetFinalPerspectiveNearClipPlane();
 	const float FarCm = NearCm;  // Infinite far plane
 
 	// Apply overscan to sensor dimensions (expands frustum to capture overscanned region)
