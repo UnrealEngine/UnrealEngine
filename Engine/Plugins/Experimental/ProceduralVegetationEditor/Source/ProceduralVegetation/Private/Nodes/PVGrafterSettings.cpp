@@ -138,6 +138,12 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 	}
 
 	FManagedArrayCollection SourceSkeletonCollection = SkeletonInputData->GetCollection();
+	if (!PV::Utilities::IsValidGrowthData(SourceSkeletonCollection))
+	{
+		PCGLog::InputOutput::LogInvalidInputDataError(InContext);
+		return true;
+	}
+
 	const TArray<TObjectPtr<UPVGrowthData>>& GraftPaletteElements = GraftPaletteInputData->GetGrowthDataElements();
 	if (GraftPaletteElements.IsEmpty())
 	{
