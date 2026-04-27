@@ -99,13 +99,13 @@ namespace UE::NNE::RuntimeBasic
 			UE_API FWeightInitializationSettings();
 
 			// Type of initialization to use
-			EWeightInitializationType Type = EWeightInitializationType::KaimingGaussian;
+			EWeightInitializationType Type = EWeightInitializationType::KaimingUniform;
 
 			// Overall scale of the weight initialization
 			float Scale = 1.0f;
 
 			// If true, initializes biases using the given initialization method, otherwise initializes them to zeros
-			bool bInitializeBiases = false;
+			bool bInitializeBiases = true;
 		};
 
 		/** Linear Layer settings including the type of layer and the way the weights are initialized */
