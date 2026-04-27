@@ -350,18 +350,6 @@ struct FNameEntryHandle
 	explicit operator bool() const { return Block | Offset; }
 };
 
-static uint32 GetTypeHash(FNameEntryHandle Handle)
-{
-	return (Handle.Block << (32 - FNameMaxBlockBits)) + Handle.Block // Let block index impact most hash bits
-		+ (Handle.Offset << FNameBlockOffsetBits) + Handle.Offset // Let offset impact most hash bits
-		+ (Handle.Offset >> 4); // Reduce impact of non-uniformly distributed entry name lengths 
-}
-
-uint32 GetTypeHash(FNameEntryId Id)
-{
-	return GetTypeHash(FNameEntryHandle(Id));
-}
-
 FArchive& operator<<(FArchive& Ar, FNameEntryId& Id)
 {
 	if (Ar.IsLoading())
