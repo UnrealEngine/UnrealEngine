@@ -123,6 +123,7 @@ void FGameFeaturesToolsetSpec::Define()
 					GEngine->GetEngineSubsystem<UGameFeaturesSubsystem>() : nullptr;
 				if (TestNotNull(TEXT("game features subsystem"), Subsystem))
 				{
+					check(Subsystem); // Silence static analysis warning about Subsystem being null.
 					const TArray<FString> Names = UGameFeaturesToolset::ListEnabledGameFeaturePlugins();
 					for (const FString& Name : Names)
 					{
@@ -215,6 +216,7 @@ void FGameFeaturesToolsetSpec::Define()
 
 				if (TestNotNull(TEXT("game features subsystem"), Subsystem))
 				{
+					check(Subsystem); // Silence static analysis warning about Subsystem being null.
 					Subsystem->ForEachActiveGameFeature<UGameFeatureData>(
 						[this](const UGameFeatureData* Data)
 					{
@@ -264,6 +266,7 @@ void FGameFeaturesToolsetSpec::Define()
 
 				if (TestNotNull(TEXT("game features subsystem"), Subsystem))
 				{
+					check(Subsystem); // Silence static analysis warning about Subsystem being null.
 					Subsystem->ForEachActiveGameFeature<UGameFeatureData>(
 						[this](const UGameFeatureData* Data)
 					{
