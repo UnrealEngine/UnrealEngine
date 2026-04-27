@@ -749,6 +749,17 @@ namespace UE::Mutable::Private
 					break;
 				}
 
+			case EOpType::SK_MERGE:
+			{
+				check(!Item.bEvaluate);
+
+				FOperation::FSkeletalMeshMergeArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshMergeArgs>(Item.At);
+				PushOp(FScheduledOpInline(Args.BaseMesh, Item));
+				PushOp(FScheduledOpInline(Args.AddedMesh, Item));
+
+				break;
+			}
+
 			case EOpType::IN_ADDSKELETALMESH:
 				{
 					check(Item.bEvaluate);

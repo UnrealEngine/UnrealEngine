@@ -57,6 +57,7 @@ namespace UE::Mutable::Private
         case EOpType::SC_CONDITIONAL:
         case EOpType::CO_CONDITIONAL:
         case EOpType::IM_CONDITIONAL:
+        case EOpType::SK_CONDITIONAL:
         case EOpType::ME_CONDITIONAL:
         case EOpType::LA_CONDITIONAL:
         case EOpType::IN_CONDITIONAL:
@@ -781,6 +782,15 @@ namespace UE::Mutable::Private
 			
 			f(Args.SkeletalMesh);
 			f(Args.NewMaterial);
+
+			break;
+		}
+
+		case EOpType::SK_MERGE:
+		{
+			FOperation::FSkeletalMeshMergeArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshMergeArgs>(at);
+			f(Args.BaseMesh);
+			f(Args.AddedMesh);
 
 			break;
 		}

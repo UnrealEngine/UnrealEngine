@@ -73,4 +73,18 @@ namespace UE::Mutable::Private
 		return bValue ? BET_TRUE : BET_FALSE;
 	}
 
+
+	bool ASTOpConstantBool::IsConstantBool(const Ptr<ASTOp>& Op, bool& bOutValue)
+	{
+		if (Op && Op->GetOpType() == EOpType::BO_CONSTANT)
+		{
+			const ASTOpConstantBool* TypedOp = static_cast<const ASTOpConstantBool*>(Op.get());
+			bOutValue = TypedOp->bValue;
+
+			return true;
+		}
+
+		return false;
+	}
+
 }

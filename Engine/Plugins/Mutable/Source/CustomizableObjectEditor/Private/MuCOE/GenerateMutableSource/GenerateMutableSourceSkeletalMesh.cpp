@@ -99,14 +99,11 @@ namespace UE::Mutable::Private
 	}
 
 	
-	Ptr<NodeSkeletalMeshNew> GenerateMutableSourceSkeletalMeshNew(const UCONodeSkeletalMeshMake& Node, FMutableGraphGenerationContext& GenerationContext)
+	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMeshNew(const UCONodeSkeletalMeshMake& Node, FMutableGraphGenerationContext& GenerationContext)
 	{
-		if (UEdGraphPin* ConnectedPin = FollowInputPin(*Node.SkeletalMeshPin.Get()))
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*Node.SkeletalMeshPin.Get()))
 		{
-			if (UCONodeMutableSkeletalMeshMake* CONodeMutableSkeletalMeshMake = Cast<UCONodeMutableSkeletalMeshMake>(ConnectedPin->GetOwningNode()))
-			{
-				return GenerateMutableSourceSkeletalMeshNew(*CONodeMutableSkeletalMeshMake, GenerationContext);
-			}
+			return GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext);
 		}
 		
 		NodeSkeletalMeshNew* Result = new NodeSkeletalMeshNew();
@@ -253,6 +250,10 @@ namespace UE::Mutable::Private
 		if (const UCONodeSkeletalMeshMake* CONodeSkeletalMeshMake = Cast<UCONodeSkeletalMeshMake>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshNew(*CONodeSkeletalMeshMake, GenerationContext);
+		}
+		else if (const UCONodeMutableSkeletalMeshMake* MutableSkeletalMeshNew = Cast<UCONodeMutableSkeletalMeshMake>(Node))
+		{
+			Result = GenerateMutableSourceSkeletalMeshNew(*MutableSkeletalMeshNew, GenerationContext);
 		}
 		else if (const UCONodeMutableSkeletalMeshMerge* SkeletalMeshMergeNode = Cast<UCONodeMutableSkeletalMeshMerge>(Node))
 		{

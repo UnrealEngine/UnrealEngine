@@ -31,6 +31,7 @@
 #include "MuT/NodeSurfaceSwitch.h"
 #include "MuT/NodeScalarEnumParameter.h"
 #include "MuT/NodeSkeletalMeshNew.h"
+#include "MuT/NodeSkeletalMeshMerge.h"
 
 namespace UE::Mutable::Private
 {
@@ -39,17 +40,15 @@ namespace UE::Mutable::Private
 	FirstPassGenerator::FirstPassGenerator()
 	{
 		// Default conditions when there is no restriction accumulated.
-		FConditionContext noCondition;
-        CurrentCondition.Add(noCondition);
-        CurrentStateCondition.Add(StateCondition());
+		CurrentStateCondition.Add(StateCondition());
 	}
 
 
 	//---------------------------------------------------------------------------------------------
-    void FirstPassGenerator::Generate( TSharedPtr<FErrorLog> InErrorLog,
-                                       const Node* Root,
-									   bool bIgnoreStates,
-									   CodeGenerator* InGenerator )
+	void FirstPassGenerator::Generate(TSharedPtr<FErrorLog> InErrorLog,
+		const Node* Root,
+		bool bIgnoreStates,
+		CodeGenerator* InGenerator)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(FirstPassGenerate);
 
@@ -57,22 +56,22 @@ namespace UE::Mutable::Private
 		ErrorLog = InErrorLog;
 
 		// Step 1: collect all objects, surfaces and object conditions
-        if (Root)
+		if (Root)
 		{
- 			Generate_Generic(Root);
- 		}
+			Generate_Generic(Root);
+		}
 
 		// Step 2: Collect all tags and a list of the surfaces and modifiers that activate them
-		for (int32 s=0; s<Surfaces.Num(); ++s)
+		for (int32 s = 0; s < Surfaces.Num(); ++s)
 		{
 			// Collect the tags in new surfaces
-			for (int32 t=0; t< Surfaces[s].Node->Tags.Num(); ++t)
+			for (int32 t = 0; t < Surfaces[s].Node->Tags.Num(); ++t)
 			{
 				int32 tag = -1;
-                const FString& tagStr = Surfaces[s].Node->Tags[t];
-                for (int32 i = 0; i<Tags.Num() && tag<0; ++i)
+				const FString& tagStr = Surfaces[s].Node->Tags[t];
+				for (int32 i = 0; i < Tags.Num() && tag < 0; ++i)
 				{
-                    if (Tags[i].Tag == tagStr)
+					if (Tags[i].Tag == tagStr)
 					{
 						tag = i;
 					}
@@ -81,15 +80,15 @@ namespace UE::Mutable::Private
 				// New tag?
 				if (tag < 0)
 				{
-                    tag = Tags.Num();
+					tag = Tags.Num();
 					FTag newTag;
-                    newTag.Tag = tagStr;
-                    Tags.Add(newTag);
+					newTag.Tag = tagStr;
+					Tags.Add(newTag);
 				}
 
-                if (Tags[tag].Surfaces.Find(s)==INDEX_NONE)
+				if (Tags[tag].Surfaces.Find(s) == INDEX_NONE)
 				{
-                    Tags[tag].Surfaces.Add(s);
+					Tags[tag].Surfaces.Add(s);
 				}
 			}
 		}
@@ -98,10 +97,10 @@ namespace UE::Mutable::Private
 		for (int32 ModifierIndex = 0; ModifierIndex < Modifiers.Num(); ++ModifierIndex)
 		{
 			// Collect the tags in the modifiers
-			for (const FString& ModifierTag: Modifiers[ModifierIndex].Node->EnableTags)
+			for (const FString& ModifierTag : Modifiers[ModifierIndex].Node->EnableTags)
 			{
 				int32 TagIndex = Tags.IndexOfByPredicate([&](const FTag& Candidate)
-					{ 
+					{
 						return Candidate.Tag == ModifierTag;
 					});
 
@@ -121,17 +120,17 @@ namespace UE::Mutable::Private
 		}
 
 		// Step 3: Create default state if necessary
-        if ( bIgnoreStates )
-        {
-            States.Empty();
-        }
+		if (bIgnoreStates)
+		{
+			States.Empty();
+		}
 
-        if ( States.IsEmpty() )
-        {
-            FObjectState Data;
-            Data.Name = "Default";
-            States.Add( Data );
-        }
+		if (States.IsEmpty())
+		{
+			FObjectState Data;
+			Data.Name = "Default";
+			States.Add(Data);
+		}
 	}
 
 
@@ -142,7 +141,7 @@ namespace UE::Mutable::Private
 			return;
 		}
 
-		if (Root->GetType()==NodeSurfaceNew::GetStaticType())
+		if (Root->GetType() == NodeSurfaceNew::GetStaticType())
 		{
 			Generate_SurfaceNew(static_cast<const NodeSurfaceNew*>(Root));
 		}
@@ -194,6 +193,10 @@ namespace UE::Mutable::Private
 		{
 			// Do nothing.
 		}
+		else if (Root->GetType() == NodeSkeletalMeshMerge::GetStaticType())
+		{
+			Generate_SkeletalMeshMerge(static_cast<const NodeSkeletalMeshMerge*>(Root));
+		}
 		else
 		{
 			// This node type is not supported in this pass.
@@ -205,13 +208,14 @@ namespace UE::Mutable::Private
 	void FirstPassGenerator::Generate_Modifier(const NodeModifier* InNode)
 	{
 		// Add the data about this modifier
-		FModifier thisData;
-		thisData.Node = InNode;
-		thisData.ObjectCondition = CurrentCondition.Last().ObjectCondition;
-		thisData.StateCondition = CurrentStateCondition.Last();
-		thisData.PositiveTags = CurrentPositiveTags;
-		thisData.NegativeTags = CurrentNegativeTags;
-		Modifiers.Add(thisData);
+		FModifier ThisData;
+		ThisData.Node = InNode;
+		Ptr<ASTOp> Dummy;
+		ConditionContext.GetCurrent(ThisData.ObjectCondition, Dummy);
+		ThisData.StateCondition = CurrentStateCondition.Last();
+		ThisData.PositiveTags = CurrentPositiveTags;
+		ThisData.NegativeTags = CurrentNegativeTags;
+		Modifiers.Add(ThisData);
 	}
 
 
@@ -219,157 +223,168 @@ namespace UE::Mutable::Private
 	void FirstPassGenerator::Generate_SurfaceNew(const NodeSurfaceNew* InNode)
 	{
 		// Add the data about this surface
-		FSurface thisData;
-		thisData.Node = InNode;
-		thisData.Component = CurrentComponent;
-		thisData.LOD = CurrentLOD;
-		thisData.ObjectCondition = CurrentCondition.Last().ObjectCondition;
-		thisData.StateCondition = CurrentStateCondition.Last();
-		thisData.PositiveTags = CurrentPositiveTags;
-		thisData.NegativeTags = CurrentNegativeTags;
-		Surfaces.Add(thisData);
+		FSurface ThisData;
+		ThisData.Node = InNode;
+		ThisData.Component = CurrentComponent;
+		ThisData.LOD = CurrentLOD;
+		Ptr<ASTOp> Dummy;
+		ConditionContext.GetCurrent(ThisData.ObjectCondition, ThisData.MeshCondition);
+		ThisData.StateCondition = CurrentStateCondition.Last();
+		ThisData.PositiveTags = CurrentPositiveTags;
+		ThisData.NegativeTags = CurrentNegativeTags;
+		const int32 SurfaceIndex = Surfaces.Add(ThisData);
+
+		if (ensure(SkeletalMeshes.Num() && CurrentLOD >= 0))
+		{
+			if (!SkeletalMeshes.Last().SurfacesPerLOD.IsValidIndex(CurrentLOD))
+			{
+				SkeletalMeshes.Last().SurfacesPerLOD.SetNum(CurrentLOD + 1);
+			}
+
+			SkeletalMeshes.Last().SurfacesPerLOD[CurrentLOD].Add(SurfaceIndex);
+		}
 	}
 
 
 	//---------------------------------------------------------------------------------------------
 	void FirstPassGenerator::Generate_SurfaceVariation(const NodeSurfaceVariation* InNode)
 	{
-        switch(InNode->Type)
-        {
+		switch (InNode->Type)
+		{
 
-        case NodeSurfaceVariation::VariationType::Tag:
-        {
+		case NodeSurfaceVariation::VariationType::Tag:
+		{
 			// Process the default case
-        		
-            // Make the default case nodes not active if any of the variation tags is enabled.
+
+			// Make the default case nodes not active if any of the variation tags is enabled.
 			TArray<FString> OldNegativeTags = CurrentNegativeTags;
-            {
-				for (int32 VariationIndex=0; VariationIndex< InNode->Variations.Num(); ++VariationIndex)
+			{
+				for (int32 VariationIndex = 0; VariationIndex < InNode->Variations.Num(); ++VariationIndex)
 				{
 					CurrentNegativeTags.Add(InNode->Variations[VariationIndex].Tag);
-            }
+				}
 
-				for(const Ptr<NodeSurface>& SurfaceNode: InNode->DefaultSurfaces)
-            {
+				for (const Ptr<NodeSurface>& SurfaceNode : InNode->DefaultSurfaces)
+				{
 					Generate_Generic(SurfaceNode.get());
-			}
-				for(const Ptr<NodeModifier>& ModifierNode: InNode->DefaultModifiers)
-            {
+				}
+				for (const Ptr<NodeModifier>& ModifierNode : InNode->DefaultModifiers)
+				{
 					Generate_Modifier(ModifierNode.get());
-            }
+				}
 
 				// Restore the NegativeTags to be able to process the non default cases
-            CurrentNegativeTags = OldNegativeTags;
+				CurrentNegativeTags = OldNegativeTags;
 			}
 
 
-        	// Process the variations so each node generated from each of them does have as the activation tag the one defined in the variation.
-            for (int32 VariationIndex=0; VariationIndex< InNode->Variations.Num(); ++VariationIndex)
-            {
-                CurrentPositiveTags.Add(InNode->Variations[VariationIndex].Tag);
-                {
-                	for (const Ptr<NodeSurface>& SurfaceNode : InNode->Variations[VariationIndex].Surfaces)
-                	{
-                		Generate_Generic(SurfaceNode.get());
-                }
+			// Process the variations so each node generated from each of them does have as the activation tag the one defined in the variation.
+			for (int32 VariationIndex = 0; VariationIndex < InNode->Variations.Num(); ++VariationIndex)
+			{
+				CurrentPositiveTags.Add(InNode->Variations[VariationIndex].Tag);
+				{
+					for (const Ptr<NodeSurface>& SurfaceNode : InNode->Variations[VariationIndex].Surfaces)
+					{
+						Generate_Generic(SurfaceNode.get());
+					}
 
-                	for (const Ptr<NodeModifier>& ModifierNode : InNode->Variations[VariationIndex].Modifiers)
-                {
-                		Generate_Modifier(ModifierNode.get());
+					for (const Ptr<NodeModifier>& ModifierNode : InNode->Variations[VariationIndex].Modifiers)
+					{
+						Generate_Modifier(ModifierNode.get());
+					}
 				}
-                }
-                CurrentPositiveTags.Pop();		// Restore the state prior to processing this variation
+				CurrentPositiveTags.Pop();		// Restore the state prior to processing this variation
 
-                // Tags have an order in a variation node: the current tag should prevent any following
-                // variation surface
-                CurrentNegativeTags.Add(InNode->Variations[VariationIndex].Tag);
-            }
+				// Tags have an order in a variation node: the current tag should prevent any following
+				// variation surface
+				CurrentNegativeTags.Add(InNode->Variations[VariationIndex].Tag);
+			}
 
-            CurrentNegativeTags = OldNegativeTags;
+			CurrentNegativeTags = OldNegativeTags;
 
-            break;
-        }
+			break;
+		}
 
 
-        case NodeSurfaceVariation::VariationType::State:
-        {
-            const int32 StateCount = States.Num();
+		case NodeSurfaceVariation::VariationType::State:
+		{
+			const int32 StateCount = States.Num();
 
-            // Default
-            {
-                // Store the states for the default branch here
-                StateCondition DefaultStates;
-                {
+			// Default
+			{
+				// Store the states for the default branch here
+				StateCondition DefaultStates;
+				{
 					StateCondition AllTrue;
 					AllTrue.Init(true, StateCount);
 					DefaultStates = CurrentStateCondition.Last().IsEmpty()
-                            ? AllTrue
-                            : CurrentStateCondition.Last();
+						? AllTrue
+						: CurrentStateCondition.Last();
 
-                    for (const NodeSurfaceVariation::FVariation& Variation: InNode->Variations)
-                    {
-                        for( int32 StateIndex=0; StateIndex < StateCount; ++StateIndex)
-                        {
-                            if (States[StateIndex].Name==Variation.Tag)
-                            {
-                                // Remove this state from the default options, since it has its own variation
+					for (const NodeSurfaceVariation::FVariation& Variation : InNode->Variations)
+					{
+						for (int32 StateIndex = 0; StateIndex < StateCount; ++StateIndex)
+						{
+							if (States[StateIndex].Name == Variation.Tag)
+							{
+								// Remove this state from the default options, since it has its own variation
 								DefaultStates[StateIndex] = false;
-                            }
-                        }
-                    }
-                }
+							}
+						}
+					}
+				}
 
-                CurrentStateCondition.Add(DefaultStates);
+				CurrentStateCondition.Add(DefaultStates);
 
-                for (const Ptr<NodeSurface>& SurfaceNode : InNode->DefaultSurfaces)
-                {
+				for (const Ptr<NodeSurface>& SurfaceNode : InNode->DefaultSurfaces)
+				{
 					Generate_Generic(SurfaceNode.get());
 				}
-                for (const Ptr<NodeModifier>& ModifierNode : InNode->DefaultModifiers)
-                {
+				for (const Ptr<NodeModifier>& ModifierNode : InNode->DefaultModifiers)
+				{
 					Generate_Modifier(ModifierNode.get());
 				}
 
-                CurrentStateCondition.Pop();
-            }
+				CurrentStateCondition.Pop();
+			}
 
-            // Variation branches
-            for (const auto& v: InNode->Variations)
-            {
-                // Store the states for this variation here
+			// Variation branches
+			for (const auto& v : InNode->Variations)
+			{
+				// Store the states for this variation here
 				StateCondition variationStates;
-				variationStates.Init(false,StateCount);
+				variationStates.Init(false, StateCount);
 
-                for( int32 StateIndex=0; StateIndex< StateCount; ++StateIndex)
-                {
-                    if (States[StateIndex].Name==v.Tag)
-                    {
-                        variationStates[StateIndex] = true;
-                    }
-                }
+				for (int32 StateIndex = 0; StateIndex < StateCount; ++StateIndex)
+				{
+					if (States[StateIndex].Name == v.Tag)
+					{
+						variationStates[StateIndex] = true;
+					}
+				}
 
-                CurrentStateCondition.Add(variationStates);
+				CurrentStateCondition.Add(variationStates);
 
-                for (const Ptr<NodeSurface>& SurfaceNode : v.Surfaces)
-                {
+				for (const Ptr<NodeSurface>& SurfaceNode : v.Surfaces)
+				{
 					Generate_Generic(SurfaceNode.get());
 				}
-                for (const Ptr<NodeModifier>& ModifierNode : v.Modifiers)
-                {
+				for (const Ptr<NodeModifier>& ModifierNode : v.Modifiers)
+				{
 					Generate_Modifier(ModifierNode.get());
 				}
 
-                CurrentStateCondition.Pop();
-            }
+				CurrentStateCondition.Pop();
+			}
 
-            break;
-        }
+			break;
+		}
 
-        default:
-            // Case not implemented.
-            check(false);
-            break;
-        }
+		default:
+			// Case not implemented.
+			check(false);
+			break;
+		}
 	}
 
 
@@ -387,7 +402,7 @@ namespace UE::Mutable::Private
 		CodeGenerator::FScalarGenerationResult ScalarResult;
 		if (InNode->Parameter)
 		{
-			Generator->GenerateScalar( ScalarResult, Options, InNode->Parameter );
+			Generator->GenerateScalar(ScalarResult, Options, InNode->Parameter);
 		}
 		else
 		{
@@ -398,32 +413,20 @@ namespace UE::Mutable::Private
 		// Parse the options
 		for (int32 t = 0; t < InNode->Options.Num(); ++t)
 		{
-			// Create a comparison operation as the boolean parameter for the child
-			Ptr<ASTOpBoolEqualIntConst> ParamOp = new ASTOpBoolEqualIntConst;
-			ParamOp->Value = ScalarResult.op;
-			ParamOp->Constant = t;
-
-			Ptr<ASTOp> CurrentOp = ParamOp;
-
-			// Combine the new condition with previous conditions coming from parent objects
-			if (CurrentCondition.Last().ObjectCondition)
-			{
-				Ptr<ASTOpBoolAnd> op = new ASTOpBoolAnd();
-				op->A = CurrentCondition.Last().ObjectCondition;
-				op->B = CurrentOp;
-				CurrentOp = op;
-			}
-
-			FConditionContext data;
-			data.ObjectCondition = CurrentOp;
-			CurrentCondition.Push(data);
-
 			if (InNode->Options[t])
 			{
-				Generate_Generic(InNode->Options[t].get());
-			}
+				// Create a comparison operation as the boolean parameter for the child
+				Ptr<ASTOpBoolEqualIntConst> ParamOp = new ASTOpBoolEqualIntConst;
+				ParamOp->Value = ScalarResult.op;
+				ParamOp->Constant = t;
 
-			CurrentCondition.Pop();
+				ConditionContext.Push(ParamOp);
+
+
+				Generate_Generic(InNode->Options[t].get());
+
+				ConditionContext.Pop();
+			}
 		}
 	}
 
@@ -434,15 +437,24 @@ namespace UE::Mutable::Private
 		// Add the data about this surface
 		FComponent ThisData;
 		ThisData.Component = InNode;
-		ThisData.ObjectCondition = CurrentCondition.Last().ObjectCondition;
+
+		Ptr<ASTOp> Dummy;
+		ConditionContext.GetCurrent(ThisData.ObjectCondition, Dummy);
+
 		ThisData.PositiveTags = CurrentPositiveTags;
 		ThisData.NegativeTags = CurrentNegativeTags;
 		Components.Add(ThisData);
 
-        CurrentComponent = InNode;
+		CurrentComponent = InNode;
+		ConditionContext.Push(nullptr, true);
+
+		bIsSkeletalMeshEntryPoint = true;
 
 		Generate_Generic(InNode->SkeletalMesh.get());
 
+		bIsSkeletalMeshEntryPoint = false;
+
+		ConditionContext.Pop();
 		CurrentComponent = nullptr;
 	}
 
@@ -451,9 +463,11 @@ namespace UE::Mutable::Private
 	void FirstPassGenerator::Generate_ComponentEdit(const NodeComponentEdit* InNode)
 	{
 		CurrentComponent = InNode->GetParentComponentNew();
+		bIsSkeletalMeshEntryPoint = true;
 
 		Generate_Generic(InNode->SkeletalMesh.get());
 
+		bIsSkeletalMeshEntryPoint = false;
 		CurrentComponent = nullptr;
 	}
 
@@ -486,9 +500,23 @@ namespace UE::Mutable::Private
 		CurrentNegativeTags = OldNegativeTags;
 	}
 
-	
+
+	void FirstPassGenerator::AddSkeletalMeshDataForNode(const NodeSkeletalMesh* InNode)
+	{
+		FSkeletalMeshData SkeletalMeshData;
+		SkeletalMeshData.ParentComponent = CurrentComponent;
+		SkeletalMeshData.SkeletalMeshNode = InNode;
+		Ptr<ASTOp> Dummy;
+		ConditionContext.GetCurrent(SkeletalMeshData.ObjectCondition, Dummy);
+		SkeletalMeshData.bIsEntryPoint = bIsSkeletalMeshEntryPoint;
+		SkeletalMeshes.Add(SkeletalMeshData);
+	}
+
+
 	void FirstPassGenerator::Generate_SkeletalMeshNew(const NodeSkeletalMeshNew* InNode)
 	{
+		AddSkeletalMeshDataForNode(InNode);
+
 		CurrentLOD = 0;
 		for (const Ptr<NodeLOD>& c : InNode->LODs)
 		{
@@ -499,6 +527,24 @@ namespace UE::Mutable::Private
 			++CurrentLOD;
 		}
 		CurrentLOD = -1;
+	}
+
+
+	void FirstPassGenerator::Generate_SkeletalMeshMerge(const NodeSkeletalMeshMerge* InNode)
+	{
+		AddSkeletalMeshDataForNode(InNode);
+
+		ConditionContext.Push(nullptr, true);
+
+		const bool bOldIsSkeletalMeshEntryPoint = bIsSkeletalMeshEntryPoint;
+		bIsSkeletalMeshEntryPoint = false;
+
+		Generate_Generic(InNode->BaseSkeletalMesh.get());
+		Generate_Generic(InNode->ToAddSkeletalMesh.get());
+
+		bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;
+
+		ConditionContext.Pop();
 	}
 
 
@@ -535,24 +581,14 @@ namespace UE::Mutable::Private
 			Ptr<ASTOp> CurrentOp = ParamOp;
 
 			// Combine the new condition with previous conditions coming from parent objects
-			if (CurrentCondition.Last().ObjectCondition)
-			{
-				Ptr<ASTOpBoolAnd> op = new ASTOpBoolAnd();
-				op->A = CurrentCondition.Last().ObjectCondition;
-				op->B = CurrentOp;
-				CurrentOp = op;
-			}
-
-			FConditionContext data;
-			data.ObjectCondition = CurrentOp;
-			CurrentCondition.Push(data);
+			ConditionContext.Push(ParamOp);
 
 			if (InNode->Options[t])
 			{
 				Generate_Generic(InNode->Options[t].get());
 			}
 
-			CurrentCondition.Pop();
+			ConditionContext.Pop();
 		}
 	}
 
@@ -574,24 +610,25 @@ namespace UE::Mutable::Private
 	void FirstPassGenerator::Generate_ObjectNew(const NodeObjectNew* InNode)
 	{
 		// Add the data about this object
-		FObject thisData;
-		thisData.Node = InNode;
-        thisData.Condition = CurrentCondition.Last().ObjectCondition;
-		Objects.Add(thisData);
+		FObject ThisData;
+		ThisData.Node = InNode;
+		Ptr<ASTOp> Dummy;
+		ConditionContext.GetCurrent(ThisData.Condition, Dummy);
+		Objects.Add(ThisData);
 
-        // Accumulate the model states
-        for ( const FObjectState& s: InNode->States )
-        {
-            States.Add( s );
+		// Accumulate the model states
+		for (const FObjectState& s : InNode->States)
+		{
+			States.Add(s);
 
-            if ( s.RuntimeParams.Num() > MUTABLE_MAX_RUNTIME_PARAMETERS_PER_STATE )
-            {
-                FString Msg = FString::Printf( TEXT("State [%s] has more than %d runtime parameters. Their update may fail."), 
+			if (s.RuntimeParams.Num() > MUTABLE_MAX_RUNTIME_PARAMETERS_PER_STATE)
+			{
+				FString Msg = FString::Printf(TEXT("State [%s] has more than %d runtime parameters. Their update may fail."),
 					*s.Name,
-                    MUTABLE_MAX_RUNTIME_PARAMETERS_PER_STATE);
+					MUTABLE_MAX_RUNTIME_PARAMETERS_PER_STATE);
 				ErrorLog->Add(Msg, ELMT_ERROR, InNode->GetMessageContext());
-            }
-        }
+			}
+		}
 
 		// Process the components
 		for (const Ptr<NodeComponent>& Component : InNode->Components)
@@ -626,10 +663,10 @@ namespace UE::Mutable::Private
 	void FirstPassGenerator::Generate_ObjectGroup(const NodeObjectGroup* Node)
 	{
 		// Prepare the enumeration parameter if necessary
-        Ptr<ASTOpParameter> enumOp;
-        if (Node->Type==NodeObjectGroup::CS_ALWAYS_ONE ||
-			Node->Type==NodeObjectGroup::CS_ONE_OR_NONE )
-        {
+		Ptr<ASTOpParameter> enumOp;
+		if (Node->Type == NodeObjectGroup::CS_ALWAYS_ONE ||
+			Node->Type == NodeObjectGroup::CS_ONE_OR_NONE)
+		{
 			UE::TUniqueLock Lock(ParameterNodes.Mutex);
 			Ptr<ASTOpParameter>* Found = ParameterNodes.GenericParametersCache.Find(Node);
 
@@ -661,105 +698,146 @@ namespace UE::Mutable::Private
 			{
 				enumOp = *Found;
 			}
-        }
+		}
 
 
-        // Parse the child objects
-		for ( int32 t=0; t< Node->Children.Num(); ++t )
-        {
-            if ( UE::Mutable::Private::Ptr<const NodeObject> ChildNode = Node->Children[t] )
-            {
-                // Overwrite the implicit condition
-                Ptr<ASTOp> paramOp = new ASTOpConstantBool(true);
-                switch (Node->Type )
-                {
-                    case NodeObjectGroup::CS_TOGGLE_EACH:
-                    {           
-						if (ChildNode->GetType() == NodeObjectGroup::GetStaticType())
+		// Parse the child objects
+		for (int32 t = 0; t < Node->Children.Num(); ++t)
+		{
+			if (UE::Mutable::Private::Ptr<const NodeObject> ChildNode = Node->Children[t])
+			{
+				// Overwrite the implicit condition
+				Ptr<ASTOp> paramOp = new ASTOpConstantBool(true);
+				switch (Node->Type)
+				{
+				case NodeObjectGroup::CS_TOGGLE_EACH:
+				{
+					if (ChildNode->GetType() == NodeObjectGroup::GetStaticType())
+					{
+						FString Msg = FString::Printf(TEXT("The Group Node [%s] has type Toggle and its direct child is a Group node, which is not allowed. Change the type or add a Child Object node in between them."), *Node->Name);
+						ErrorLog->Add(Msg, ELMT_ERROR, Node->GetMessageContext());
+					}
+					else
+					{
+						// Create a new boolean parameter			
+						UE::TUniqueLock Lock(ParameterNodes.Mutex);
+						Ptr<ASTOpParameter>* Found = ParameterNodes.GenericParametersCache.Find(ChildNode);
+
+						if (!Found)
 						{
-							FString Msg = FString::Printf(TEXT("The Group Node [%s] has type Toggle and its direct child is a Group node, which is not allowed. Change the type or add a Child Object node in between them."), *Node->Name);
-							ErrorLog->Add(Msg, ELMT_ERROR, Node->GetMessageContext());
+							Ptr<ASTOpParameter> op = new ASTOpParameter();
+							op->Type = EOpType::BO_PARAMETER;
+
+							op->Parameter.Name = ChildNode->GetName();
+							bool bParseOk = FGuid::Parse(ChildNode->GetUid(), op->Parameter.UID);
+							check(bParseOk);
+							op->Parameter.Type = EParameterType::Bool;
+							op->Parameter.DefaultValue.Set<FParamBoolType>(false);
+
+							ParameterNodes.GenericParametersCache.Add(ChildNode, op);
+
+							paramOp = op;
 						}
 						else
 						{
-							// Create a new boolean parameter			
-							UE::TUniqueLock Lock(ParameterNodes.Mutex);
-							Ptr<ASTOpParameter>* Found = ParameterNodes.GenericParametersCache.Find(ChildNode);
-
-							if (!Found)
-							{
-								Ptr<ASTOpParameter> op = new ASTOpParameter();
-								op->Type = EOpType::BO_PARAMETER;
-
-								op->Parameter.Name = ChildNode->GetName();
-								bool bParseOk = FGuid::Parse(ChildNode->GetUid(), op->Parameter.UID);
-								check(bParseOk);
-								op->Parameter.Type = EParameterType::Bool;
-								op->Parameter.DefaultValue.Set<FParamBoolType>(false);
-
-								ParameterNodes.GenericParametersCache.Add(ChildNode, op);
-
-								paramOp = op;
-							}
-							else
-							{
-								paramOp = *Found;
-							}
+							paramOp = *Found;
 						}
+					}
 
-                        break;
-                    }
+					break;
+				}
 
-                    case NodeObjectGroup::CS_ALWAYS_ALL:
-                    {
-                        // Create a constant true boolean that the optimiser will remove later.
-                        paramOp = new ASTOpConstantBool(true);
-                        break;
-                    }
+				case NodeObjectGroup::CS_ALWAYS_ALL:
+				{
+					// Create a constant true boolean that the optimiser will remove later.
+					paramOp = new ASTOpConstantBool(true);
+					break;
+				}
 
-                    case NodeObjectGroup::CS_ONE_OR_NONE:
-                    case NodeObjectGroup::CS_ALWAYS_ONE:
-                    {
-                        // Add the option to the enumeration parameter
-                        FParameterDesc::FIntValueDesc value;
-                        value.Value = (int16)t;
-                        value.Name = ChildNode->GetName();
-                        enumOp->Parameter.PossibleValues.Add( value );
+				case NodeObjectGroup::CS_ONE_OR_NONE:
+				case NodeObjectGroup::CS_ALWAYS_ONE:
+				{
+					// Add the option to the enumeration parameter
+					FParameterDesc::FIntValueDesc value;
+					value.Value = (int16)t;
+					value.Name = ChildNode->GetName();
+					enumOp->Parameter.PossibleValues.Add(value);
 
-                        check(enumOp);
+					check(enumOp);
 
-                        // Create a comparison operation as the boolean parameter for the child
-                        Ptr<ASTOpBoolEqualIntConst> op = new ASTOpBoolEqualIntConst();
-                        op->Value = enumOp;
-                        op->Constant = t;
+					// Create a comparison operation as the boolean parameter for the child
+					Ptr<ASTOpBoolEqualIntConst> op = new ASTOpBoolEqualIntConst();
+					op->Value = enumOp;
+					op->Constant = t;
 
-                        paramOp = op;
-                        break;
-                    }
+					paramOp = op;
+					break;
+				}
 
-                    default:
-                        check( false );
-                }
+				default:
+					check(false);
+				}
 
-                // Combine the new condition with previous conditions coming from parent objects
-                if (CurrentCondition.Last().ObjectCondition)
-                {
-                    Ptr<ASTOpBoolAnd> op = new ASTOpBoolAnd();
-                    op->A = CurrentCondition.Last().ObjectCondition;
-                    op->B = paramOp;
-                    paramOp = op;
-                }
-
-				FConditionContext data;
-                data.ObjectCondition = paramOp;
-                CurrentCondition.Add( data );
+				// Combine the new condition with previous conditions coming from parent objects
+				ConditionContext.Push(paramOp);
 
 				Generate_Generic(ChildNode.get());
 
-                CurrentCondition.Pop();
-            }
-        }
- 	}
+				ConditionContext.Pop();
+			}
+		}
+	}
 
+	void FirstPassGenerator::FConditionContext::Push(Ptr<ASTOp> InNewCondition, bool bStartLocalPath)
+	{
+		auto CombineConditions = [](Ptr<ASTOp> ConditionA, Ptr<ASTOp> ConditionB) -> Ptr<ASTOp>
+			{
+				bool bValue = true;
+				if (ConditionA && ASTOpConstantBool::IsConstantBool(ConditionA, bValue) && bValue)
+				{
+					ConditionA = nullptr;
+				}
+
+				if (ConditionB && ASTOpConstantBool::IsConstantBool(ConditionB, bValue) && bValue)
+				{
+					ConditionB = nullptr;
+				}
+
+				if (ConditionA && ConditionB)
+				{
+					Ptr<ASTOpBoolAnd> Op = new ASTOpBoolAnd();
+					Op->A = ConditionA;
+					Op->B = ConditionB;
+					return Op;
+				}
+
+				return ConditionA ? ConditionA : ConditionB;
+			};
+
+		Ptr<ASTOp> PathCondition = PathConditions.Num() ? PathConditions.Last() : nullptr;
+		PathConditions.Push(CombineConditions(PathCondition, InNewCondition));
+
+		Ptr<ASTOp> LocalPathCondition = LocalPathConditions.Num() ? LocalPathConditions.Last() : nullptr;
+		LocalPathConditions.Push(bStartLocalPath ? InNewCondition : CombineConditions(LocalPathCondition, InNewCondition));
+	}
+
+	void FirstPassGenerator::FConditionContext::Pop()
+	{
+		PathConditions.Pop();
+		LocalPathConditions.Pop();
+	}
+
+	void FirstPassGenerator::FConditionContext::GetCurrent(Ptr<ASTOp>& OutPathCondition, Ptr<ASTOp>& OutLocalPathCondition)
+	{
+		if (PathConditions.Num())
+		{
+			OutPathCondition = PathConditions.Last();
+		}
+
+		if (LocalPathConditions.Num())
+		{
+			OutLocalPathCondition = LocalPathConditions.Last();
+		}
+
+	}
 }
-
