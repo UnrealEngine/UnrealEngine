@@ -405,6 +405,7 @@ namespace UnrealBuildTool
 		/// When enabled, will stop compiling targets after a compile error occurs.
 		/// </summary>
 		[XmlConfigFile(Category = "ParallelExecutor")]
+		[CommandLine("-StopCompilationAfterErrors")]
 		public bool bStopCompilationAfterErrors { get; set; } = false;
 
 		/// <summary>
