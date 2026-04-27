@@ -62,6 +62,15 @@ namespace Chaos
 		// Whether to enable the experimental soft collisions
 		bool bChaos_Collision_EnableSoftCollisions = true;
 		FAutoConsoleVariableRef CVarChaosCollisionEnableSoftCollisions(TEXT("p.Chaos.PBDCollisionSolver.EnableSoftCollisions"), bChaos_Collision_EnableSoftCollisions, TEXT(""));
+
+		// When true, the restitution target is computed against the contact velocity with this
+		// frame's Acceleration*Dt subtracted — i.e. against the body's pre-integrate velocity.
+		// Default false preserves existing behavior.
+		bool bChaos_Collision_RestitutionUsePreIntegrateVelocity = false;
+		FAutoConsoleVariableRef CVarChaosCollisionRestitutionUsePreIntegrateVelocity(
+			TEXT("p.Chaos.PBDCollisionSolver.RestitutionUsePreIntegrateVelocity"),
+			bChaos_Collision_RestitutionUsePreIntegrateVelocity,
+			TEXT("Experimental: when true, the restitution target velocity is computed against the contact velocity with this frame's Acceleration*Dt subtracted — i.e. against the body's pre-integrate velocity. Applied on every contact (initial and persistent) since empirical testing showed per-frame compensation is helpful for sustained/rolling contacts on curved geometry. Default false preserves existing behavior. Only affects the restitution target; friction/tangent direction still uses post-integrate velocity."));
 	}
 
 
@@ -160,9 +169,24 @@ namespace Chaos
 		FRealSingle WorldContactTargetVelocityNormal = FRealSingle(0);
 		if (Restitution > FRealSingle(0))
 		{
-			if (ContactVelocityNormal < -RestitutionVelocityThreshold)
+			// Optionally back out this frame's Acceleration*Dt from the contact velocity so the
+			// restitution target is computed against pre-integrate velocity. See CVar description above.
+			FRealSingle RestitutionContactVelocityNormal = ContactVelocityNormal;
+			if (CVars::bChaos_Collision_RestitutionUsePreIntegrateVelocity)
 			{
-				WorldContactTargetVelocityNormal = -Restitution * ContactVelocityNormal;
+				const FGeometryParticleHandle* Particle0 = Constraint->GetParticle0();
+				const FGeometryParticleHandle* Particle1 = Constraint->GetParticle1();
+				const FPBDRigidParticleHandle* Rigid0 = Particle0 ? Particle0->CastToRigidParticle() : nullptr;
+				const FPBDRigidParticleHandle* Rigid1 = Particle1 ? Particle1->CastToRigidParticle() : nullptr;
+				const FVec3 Accel0 = Rigid0 ? Rigid0->Acceleration() : FVec3(0);
+				const FVec3 Accel1 = Rigid1 ? Rigid1->Acceleration() : FVec3(0);
+				const FRealSingle AccelDeltaVelocityNormal = FVec3f::DotProduct(FVec3f((Accel0 - Accel1) * FReal(Dt)), WorldContactNormal);
+				RestitutionContactVelocityNormal -= AccelDeltaVelocityNormal;
+			}
+
+			if (RestitutionContactVelocityNormal < -RestitutionVelocityThreshold)
+			{
+				WorldContactTargetVelocityNormal = -Restitution * RestitutionContactVelocityNormal;
 			}
 		}
 
