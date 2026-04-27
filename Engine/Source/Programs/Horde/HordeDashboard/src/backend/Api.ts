@@ -4657,6 +4657,9 @@ export type GetServerInfoResponse = {
 
 	/// The plugins on the server
 	plugins: ServerPluginInfoResponse[];
+
+	/// The environment that the server is running in (e.g. "Development", "Production")
+	environment?: string;
 }
 
 /// Information about a span within an issue

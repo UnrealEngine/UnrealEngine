@@ -1,8 +1,6 @@
 FROM node:20.11.0 as build-env
 ARG VersionInfo
-ARG DashboardConfig
 ENV VITE_VERSION_INFO=${VersionInfo}
-ENV VITE_DASHBOARD_CONFIG=${DashboardConfig}
 WORKDIR /app
 RUN wget https://s3.amazonaws.com/rds-downloads/rds-combined-ca-bundle.pem
 COPY Source/Programs/Horde/HordeDashboard ./Dashboard

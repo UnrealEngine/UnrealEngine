@@ -69,13 +69,19 @@ const Main: React.FC = () => {
       return <HordeSetupView />
    }
 
-   const config = getSiteConfig();
-
    if (!init) {
 
-      console.log("Initializing " + config.environment + " dashboard");
-
       backend.init().then(() => {
+
+         const config = getSiteConfig();
+         console.log("Initializing " + config.environment + " dashboard");
+
+         if (config.environment === "dev") {
+            const link = document.querySelector("link[rel~='icon']") as HTMLLinkElement;
+            if (link) {
+               link.href = "/images/horde_black.svg";
+            }
+         }
 
          backend.getCurrentUser().then(() => {
 
@@ -115,7 +121,7 @@ const Main: React.FC = () => {
    }
 
    // legacy plugins
-   hordePlugins.loadPlugins(config.plugins);
+   hordePlugins.loadPlugins(getSiteConfig().plugins);
 
    const enabledPlugins = backend.enabledPlugins;
    if (enabledPlugins.length) {
