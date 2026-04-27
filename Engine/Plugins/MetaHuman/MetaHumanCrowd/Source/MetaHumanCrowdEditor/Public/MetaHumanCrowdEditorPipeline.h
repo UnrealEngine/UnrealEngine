@@ -75,12 +75,23 @@ public:
 
 	/**
 	 * Animation configuration asset defining which animations to bake and merge for this crowd collection.
-	 * Each entry specifies a face animation (baked through the character's RigLogic post-process ABP)
-	 * and/or a body animation, which are merged into a single sequence on the shared TargetSkeleton.
+	 * Each entry produces one merged UAnimSequence per head character, on the shared TargetSkeleton.
+	 * Two input modes are supported: a face + body pair that gets merged here (face curves are baked
+	 * through the head mesh post-process ABP, then merged with body bone tracks), or a pre-merged
+	 * sequence that is duplicated and rebound to TargetSkeleton.
 	 * If not set, no animation baking is performed during BuildCollection.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Crowd")
 	TObjectPtr<UMetaHumanCrowdAnimationConfig> AnimationConfig;
+
+	/**
+	 * Bones that should remain in the reference skeleton of body, outfit, and groom meshes
+	 * even when no geometry is weighted to them. Keeps the bone hierarchy consistent across
+	 * every variant the pipeline produces (instanced and actor) so ISKM playback (which
+	 * skips runtime retargeting) lines up with ABP playback.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Crowd")
+	TArray<FName> BodyForceKeepBones = { TEXT("neck_01"), TEXT("neck_02"), TEXT("head") };
 
 
 private:
