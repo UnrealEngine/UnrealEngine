@@ -5,19 +5,13 @@
 #include "CoreMinimal.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "Framework/Commands/UICommandList.h"
-#include "Templates/SubclassOf.h"
 #include "UObject/StrongObjectPtr.h"
-#include "UObject/WeakObjectPtr.h"
 #include "Widgets/SWindow.h"
 
-class UBlueprint;
 class UEditorUtilityDialogWidget;
 
 /** Delegate fired when an SEditorUtilityDialog is closed (used by the non-modal Show path). */
 DECLARE_DELEGATE_OneParam(FOnEditorUtilityDialogSlateClosedNative, EAppReturnType::Type /*Result*/);
-
-/** Delegate fired when the hosted widget is rebuilt after a Blueprint recompile. Callers that cached the widget pointer should refresh it. */
-DECLARE_DELEGATE_OneParam(FOnEditorUtilityDialogWidgetRebuilt, UEditorUtilityDialogWidget* /*NewInstance*/);
 
 /**
  * A modal (or non-modal) dialog window that hosts an Editor Utility Widget.
@@ -37,36 +31,12 @@ public:
 		SLATE_ARGUMENT(FVector2D, ClientSize)
 	SLATE_END_ARGS()
 
-	virtual ~SEditorUtilityDialog();
-
 	void Construct(const FArguments& InArgs);
-
-	/**
-	 * Host the given widget in this dialog. Safe to call multiple times:
-	 * tears down any prior hosted widget, installs the new one, wires ownership,
-	 * and (re)subscribes to the widget's Blueprint compile delegate so the dialog
-	 * rebuilds its content when the user recompiles the widget Blueprint.
-	 */
 	void SetContent(UEditorUtilityDialogWidget* InWidget);
-
 	EAppReturnType::Type ShowModal();
 	void Show(FOnEditorUtilityDialogSlateClosedNative OnClosed);
 	void CloseWithResult(EAppReturnType::Type Result);
 	EAppReturnType::Type GetResult() const { return LastPressedButton; }
-
-	/** Current hosted widget, or nullptr. After a Blueprint recompile this returns the rebuilt instance. */
-	UEditorUtilityDialogWidget* GetHostedWidget() const { return HostedWidget.Get(); }
-
-	/** Fires after the hosted widget has been rebuilt due to a Blueprint recompile. */
-	FOnEditorUtilityDialogWidgetRebuilt& GetOnWidgetRebuilt() { return OnWidgetRebuiltDelegate; }
-
-	/**
-	 * Create a dialog widget instance suitable for hosting in an SEditorUtilityDialog.
-	 * Single source of truth for world resolution, CreateWidget, RF_Transient flagging,
-	 * and error logging. Returns nullptr and logs on failure.
-	 */
-	static UEditorUtilityDialogWidget* CreateHostedWidget(TSubclassOf<UEditorUtilityDialogWidget> WidgetClass);
-
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
@@ -77,15 +47,6 @@ private:
 	bool CanExecuteHotkey() const;
 	static bool IsPositiveResult(EAppReturnType::Type Result);
 
-	/** Subscribe to the hosted widget's UBlueprint::OnCompiled so we can rebuild on recompile. Idempotent. */
-	void SubscribeToBlueprintCompile(UEditorUtilityDialogWidget* ForWidget);
-
-	/** Unsubscribe from the currently-watched UBlueprint's OnCompiled delegate, if any. */
-	void UnsubscribeFromBlueprintCompile();
-
-	/** Rebuild-on-compile handler. Replaces the hosted widget with a fresh instance of the recompiled class. */
-	void HandleHostedBlueprintCompiled(UBlueprint* RecompiledBlueprint);
-
 	EAppReturnType::Type LastPressedButton = EAppReturnType::Cancel;
 	EAppReturnType::Type CancelResult = EAppReturnType::Cancel;
 	bool bIsClosing = false;
@@ -93,8 +54,4 @@ private:
 	TSharedPtr<SVerticalBox> ContentBox;
 	TSharedPtr<FUICommandList> CommandList;
 	FOnEditorUtilityDialogSlateClosedNative OnClosedDelegate;
-
-	TWeakObjectPtr<UBlueprint> WatchedBlueprint;
-	FDelegateHandle OnBlueprintCompiledHandle;
-	FOnEditorUtilityDialogWidgetRebuilt OnWidgetRebuiltDelegate;
 };
