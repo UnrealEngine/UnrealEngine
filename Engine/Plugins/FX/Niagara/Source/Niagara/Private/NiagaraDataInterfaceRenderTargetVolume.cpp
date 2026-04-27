@@ -586,7 +586,7 @@ bool UNiagaraDataInterfaceRenderTargetVolume::GetExposedVariableValue(const FNia
 
 UObject* UNiagaraDataInterfaceRenderTargetVolume::SimCacheBeginWrite(UObject* InSimCache, FNiagaraSystemInstance* NiagaraSystemInstance, const void* OptionalPerInstanceData, FNiagaraSimCacheFeedbackContext& FeedbackContext) const
 {
-	if (!OptionalPerInstanceData)
+	if (!OptionalPerInstanceData || !NDIRenderTargetVolumeLocal::GSimCacheEnabled)
 	{
 		return nullptr;
 	}
@@ -600,7 +600,7 @@ UObject* UNiagaraDataInterfaceRenderTargetVolume::SimCacheBeginWrite(UObject* In
 
 		return CurrCache;
 	}	
-	else if (NDIRenderTargetVolumeLocal::GSimCacheEnabled)
+	else if (NDIRenderTargetVolumeLocal::GSimCacheDataStorageMode == NDIRenderTargetVolumeLocal::SimCacheStorageMode::Dense)
 	{
 		UNDIRenderTargetSimCacheData* SimCacheData = NewObject<UNDIRenderTargetSimCacheData>(InSimCache);
 		SimCacheData->CompressionType = NDIRenderTargetVolumeLocal::GetSimCacheCompressionType();
@@ -643,7 +643,7 @@ bool UNiagaraDataInterfaceRenderTargetVolume::SimCacheWriteFrame(UObject* Storag
 					int32 RowPitchInPixels;
 					int32 BufferHeight;
 					const uint8* LockedData = (const uint8*) RenderTargetReadback.Lock(RowPitchInPixels, &BufferHeight);
-					
+
 					uint32 BlockBytes = GPixelFormats[InstanceData_RT->RenderTarget->GetRHI()->GetFormat()].BlockBytes;
 					int32 Count = InstanceData_RT->Size.X * InstanceData_RT->Size.Y * InstanceData_RT->Size.Z * BlockBytes;
 					RT_TextureData->AddUninitialized(Count);

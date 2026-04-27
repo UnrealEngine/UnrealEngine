@@ -8,6 +8,7 @@
 #include "Misc/Paths.h"
 #include "ImageCoreUtils.h"
 #include "ImageUtils.h"
+#include "RHIGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NDIRenderTargetSimCacheData)
 
@@ -254,9 +255,10 @@ void UNDIRenderTargetSimCacheData::GetPixelData(int32 FrameIndex, uint8* DestPix
 	const uint32 BlockBytes = GPixelFormats[FrameData.Format].BlockBytes;
 	const int32 SrcRowPitch = FrameData.Size.X * BlockBytes;
 	const int32 SrcSlicePitch = FrameData.Size.Y * SrcRowPitch;
+	const bool bCanDecompressDirectly = FrameData.CompressedSize == 0 || GRHIDeviceIsCacheCoherentUMA;
 
 	// Fast path (direct copy / decompress)
-	if (DestRowPitch == SrcRowPitch && (FrameData.Size.Z == 1 || DestSlicePitch == SrcSlicePitch))
+	if (bCanDecompressDirectly && DestRowPitch == SrcRowPitch && (FrameData.Size.Z == 1 || DestSlicePitch == SrcSlicePitch))
 	{
 		if (FrameData.CompressedSize > 0)
 		{
