@@ -11,6 +11,8 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
+#include "Materials/Material.h"
+#include "MaterialDomain.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorMeshImportTargetScene"
 
@@ -76,16 +78,19 @@ namespace UE::MetaHuman
 		{
 			return;
 		}
-		
+
+		// Resolve nullptr material slots (common when the user deletes the DCC material on import) to the engine's default surface material. Without this, slots were silently skipped and the downstream matcap/overlay loops would iterate zero times 
+		auto ResolveMaterial = [](UMaterialInterface* InMat) -> UMaterialInterface*
+		{
+			return InMat ? InMat : UMaterial::GetDefaultMaterial(MD_Surface);
+		};
+
 		if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(InMesh))
 		{
 			const TArray<FStaticMaterial>& StaticMats = StaticMesh->GetStaticMaterials();
 			for (int32 i = 0; i < StaticMats.Num(); ++i)
 			{
-				if (UMaterialInterface* Mat = StaticMats[i].MaterialInterface)
-				{
-					InDynamicMeshComponent->SetMaterial(i, Mat);
-				}
+				InDynamicMeshComponent->SetMaterial(i, ResolveMaterial(StaticMats[i].MaterialInterface));
 			}
 		}
 		else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(InMesh))
@@ -93,10 +98,7 @@ namespace UE::MetaHuman
 			const TArray<FSkeletalMaterial>& SkelMats = SkeletalMesh->GetMaterials();
 			for (int32 i = 0; i < SkelMats.Num(); ++i)
 			{
-				if (UMaterialInterface* Mat = SkelMats[i].MaterialInterface)
-				{
-					InDynamicMeshComponent->SetMaterial(i, Mat);
-				}
+				InDynamicMeshComponent->SetMaterial(i, ResolveMaterial(SkelMats[i].MaterialInterface));
 			}
 		}
 	}
@@ -307,7 +309,8 @@ void UMetaHumanCharacterEditorMeshImportTargetScene::SetTargetTranslucentMateria
 	if (BodyDynamicMeshComponent && ImportMeshBodyMaterial)
 	{
 		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(ImportMeshBodyMaterial, BodyDynamicMeshComponent);
-		for (int32 Slot = 0; Slot < BodyDynamicMeshComponent->GetMaterials().Num(); ++Slot)
+		const int32 NumSlots = FMath::Max(1, BodyDynamicMeshComponent->GetNumMaterials());
+		for (int32 Slot = 0; Slot < NumSlots; ++Slot)
 		{
 			BodyDynamicMeshComponent->SetMaterial(Slot, MID);
 		}
@@ -316,7 +319,8 @@ void UMetaHumanCharacterEditorMeshImportTargetScene::SetTargetTranslucentMateria
 	if (HeadDynamicMeshComponent && ImportMeshFaceMaterial)
 	{
 		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(ImportMeshFaceMaterial, HeadDynamicMeshComponent);
-		for (int32 Slot = 0; Slot < HeadDynamicMeshComponent->GetMaterials().Num(); ++Slot)
+		const int32 NumSlots = FMath::Max(1, HeadDynamicMeshComponent->GetNumMaterials());
+		for (int32 Slot = 0; Slot < NumSlots; ++Slot)
 		{
 			HeadDynamicMeshComponent->SetMaterial(Slot, MID);
 		}
@@ -385,17 +389,15 @@ void UMetaHumanCharacterEditorMeshImportTargetScene::SetTargetMaterialsFromMeshe
 	UE::MetaHuman::SetMeshMaterialOnComponent(InHeadMesh, HeadDynamicMeshComponent);
 }
 
-void UMetaHumanCharacterEditorMeshImportTargetScene::SetMeshOverlay(bool bShouldOverlay)
+void UMetaHumanCharacterEditorMeshImportTargetScene::SetMeshDepthOffset(float InDepthOffset)
 {
-	const float DepthOffset = bShouldOverlay ? 0.f : 100.f;
-
 	if (BodyDynamicMeshComponent)
 	{
 		for (int32 Slot = 0; Slot < BodyDynamicMeshComponent->GetMaterials().Num(); ++Slot)
 		{
 			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(BodyDynamicMeshComponent->GetMaterial(Slot)))
 			{
-				MID->SetScalarParameterValue(TEXT("DepthOffset"), DepthOffset);
+				MID->SetScalarParameterValue(TEXT("DepthOffset"), InDepthOffset);
 			}
 		}
 	}
@@ -406,7 +408,7 @@ void UMetaHumanCharacterEditorMeshImportTargetScene::SetMeshOverlay(bool bShould
 		{
 			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(HeadDynamicMeshComponent->GetMaterial(Slot)))
 			{
-				MID->SetScalarParameterValue(TEXT("DepthOffset"), DepthOffset);
+				MID->SetScalarParameterValue(TEXT("DepthOffset"), InDepthOffset);
 			}
 		}
 	}

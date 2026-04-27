@@ -3637,14 +3637,6 @@ void UMetaHumanCharacterEditorSubsystem::UpdateMatcapMaterialColorOnActor(TNotNu
 	BodyPreviewMaterialInstance->SetVectorParameterValue(TEXT("BaseColor"), InColor);
 }
 
-void UMetaHumanCharacterEditorSubsystem::UpdateOverlayOnActor(TNotNull<UMetaHumanCharacter*> InCharacter, bool InOverlay)
-{
-	ForEachCharacterActor(CharacterDataMap[InCharacter], [InOverlay](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
-		{
-			Actor->SetOverlayForActor(InOverlay);
-		});
-}
-
 void UMetaHumanCharacterEditorSubsystem::SetGuideTexturesOnActor(TNotNull<UMetaHumanCharacter*> InCharacter, bool bShowGuides)
 {
 	UTexture* BodyGuidesTexture = LoadObject<UTexture>(nullptr, TEXT("/MetaHumanCharacter/Textures/T_Gray_Body_D_Guides_4k.T_Gray_Body_D_Guides_4k"));

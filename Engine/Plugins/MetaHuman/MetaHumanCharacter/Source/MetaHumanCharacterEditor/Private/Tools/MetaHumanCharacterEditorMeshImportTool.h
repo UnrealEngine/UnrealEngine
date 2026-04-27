@@ -251,6 +251,8 @@ private:
 	void OnTargetMeshChange();
 	void OnTargetMeshLoaded();
 	void UpdateTargetMeshMaterial();
+
+	void ApplyOverlayState();
 	void UpdateMeshLocationFromOffset() const;
 	void Initialize3DKeyPoints();
 	void UpdateSelectedPointFromMechanic();
