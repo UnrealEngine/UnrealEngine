@@ -436,7 +436,7 @@ void USharedMemoryMediaCapture::AddCopyToSharedGpuTexturePass(FRDGBuilder& Graph
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(SharedMemMediaOutputFenceBusy);
 
-				UE_LOGF(LogSharedMemoryMedia, Verbose, "bTextureReadyFenceBusy[%d] for frame %d was busy, so we wait",
+				UE_LOGF(LogSharedMemoryMedia, Verbose, "bTextureReadyFenceBusy[%d] for frame %lld was busy, so we wait",
 					SharedTextureIdx, GFrameCounterRenderThread
 				);
 
@@ -465,7 +465,7 @@ void USharedMemoryMediaCapture::AddCopyToSharedGpuTexturePass(FRDGBuilder& Graph
 					RunningTasksCount--;
 				};
 
-				const FString CopyThreadName = FString::Printf(TEXT("SharedMemMediaOutputGpuTextureInTransitForFrame_%d"), FrameNumber % 100);
+				const FString CopyThreadName = FString::Printf(TEXT("SharedMemMediaOutputGpuTextureInTransitForFrame_%lld"), FrameNumber % 100);
 				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*CopyThreadName);
 
 				// Wait for fence that indicates that the gpu texture has the data
@@ -505,7 +505,7 @@ void USharedMemoryMediaCapture::AddCopyToSharedGpuTexturePass(FRDGBuilder& Graph
 						if ((FPlatformTime::Seconds() - StartTimeSeconds) > TimeoutSeconds)
 						{
 							UE_LOGF(LogSharedMemoryMedia, Warning, 
-								"FSharedMemoryMediaCapture timed out waiting for its receiver to ack frame %d", FrameNumber
+								"FSharedMemoryMediaCapture timed out waiting for its receiver to ack frame %lld", FrameNumber
 							);
 
 							// We break this while loop because we will not be waiting any longer, 

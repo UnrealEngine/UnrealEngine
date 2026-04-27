@@ -434,7 +434,7 @@ namespace UE::MovieGraph
 	FFrameTime FMovieGraphSequenceTimeController::OnRequestCurrentTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate)
 	{
 		FFrameTime RequestTime = FFrameRate::TransformTime(TimeCache.Time, TimeCache.Rate, InCurrentTime.Rate);
-		UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "[%d] OnRequestCurrentTime: %d %f", GFrameCounter, RequestTime.FloorToFrame().Value, RequestTime.GetSubFrame());
+		UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "[%lld] OnRequestCurrentTime: %d %f", GFrameCounter, RequestTime.FloorToFrame().Value, RequestTime.GetSubFrame());
 
 		return RequestTime;
 	}

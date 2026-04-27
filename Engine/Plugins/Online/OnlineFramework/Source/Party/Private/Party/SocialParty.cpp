@@ -1990,7 +1990,7 @@ void USocialParty::RequestJoinInProgress(const UPartyMember& TargetMember, const
 	Request.Target = TargetMember.GetPrimaryNetId();
 	Request.Time = FDateTime::UtcNow().ToUnixTimestamp();
 
-	UE_LOGF(LogParty, Log, "RequestJoinInProgress: Sending request Target=%ls Time=%d", *Request.Target.ToDebugString(), Request.Time);
+	UE_LOGF(LogParty, Log, "RequestJoinInProgress: Sending request Target=%ls Time=%lld", *Request.Target.ToDebugString(), Request.Time);
 	for (UPartyMember* RequestingMember : GetLocalPartyMembersForJoinInProgress())
 	{
 		if (RequestingMember && ensure(RequestingMember->IsLocalPlayer()))
@@ -2036,7 +2036,7 @@ void USocialParty::HandleJoinInProgressDataRequestChanged(const FPartyMemberJoin
 	const UPartyMember* TargetPartyMember = GetPartyMember(Request.Target);
 	if (!TargetPartyMember)
 	{
-		UE_LOGF(LogParty, Warning, "HandleJoinInProgressDataRequestChanged: Could not find member for request Target=%ls Time=%d", *Request.Target.ToDebugString(), Request.Time);
+		UE_LOGF(LogParty, Warning, "HandleJoinInProgressDataRequestChanged: Could not find member for request Target=%ls Time=%lld", *Request.Target.ToDebugString(), Request.Time);
 		return;
 	}
 
@@ -2046,7 +2046,7 @@ void USocialParty::HandleJoinInProgressDataRequestChanged(const FPartyMemberJoin
 		return;
 	}
 
-	UE_LOGF(LogParty, Log, "HandleJoinInProgressDataRequestChanged: Received request Requester=%ls Time=%d", *Member->GetPrimaryNetId().ToDebugString(), Request.Time);
+	UE_LOGF(LogParty, Log, "HandleJoinInProgressDataRequestChanged: Received request Requester=%ls Time=%lld", *Member->GetPrimaryNetId().ToDebugString(), Request.Time);
 	FPendingMemberApproval PendingApproval;
 	PendingApproval.RecipientId = OwningLocalUserId;
 	PendingApproval.Members.Emplace(Member->GetPrimaryNetId(), Member->GetRepData().GetPlatformDataPlatform());
@@ -2079,7 +2079,7 @@ void USocialParty::RespondToJoinInProgressRequest(const FPendingMemberApproval& 
 	Response.ResponseTime = FDateTime::UtcNow().ToUnixTimestamp();
 	Response.DenialReason = static_cast<uint8>(DenialReason);
 
-	UE_LOGF(LogParty, Log, "RespondToJoinInProgressRequest: Sending response Requester=%ls RequestTime=%d ResponseTime=%d DenialReason=%ls",
+	UE_LOGF(LogParty, Log, "RespondToJoinInProgressRequest: Sending response Requester=%ls RequestTime=%lld ResponseTime=%lld DenialReason=%ls",
 		*Response.Requester.ToDebugString(), Response.RequestTime, Response.ResponseTime, ToString(DenialReason));
 	TArray<FPartyMemberJoinInProgressResponse> Responses = GetOwningLocalMember().GetRepData().GetJoinInProgressDataResponses();
 	Responses.Add(Response);
@@ -2133,7 +2133,7 @@ void USocialParty::HandleJoinInProgressDataResponsesChanged(const TArray<FPartyM
 
 		if (!RequestingMember)
 		{
-			UE_LOGF(LogParty, Warning, "HandleJoinInProgressDataResponsesChanged: Could not find member for response Requester=%ls RequestTime=%d ResponseTime=%d DenialReason=%ls",
+			UE_LOGF(LogParty, Warning, "HandleJoinInProgressDataResponsesChanged: Could not find member for response Requester=%ls RequestTime=%lld ResponseTime=%lld DenialReason=%ls",
 				*Response.Requester.ToDebugString(), Response.RequestTime, Response.ResponseTime, ToString(DenialReason));
 			continue;
 		}
@@ -2146,7 +2146,7 @@ void USocialParty::HandleJoinInProgressDataResponsesChanged(const TArray<FPartyM
 
 		// Responses are ordered newest first, so use the first one we find.
 		const int64 Now = FDateTime::UtcNow().ToUnixTimestamp();
-		UE_LOGF(LogParty, Log, "HandleJoinInProgressDataResponsesChanged: Received response Requester=%ls RequestTime=%d ResponseTime=%d DenialReason=%ls RTT=%d",
+		UE_LOGF(LogParty, Log, "HandleJoinInProgressDataResponsesChanged: Received response Requester=%ls RequestTime=%lld ResponseTime=%lld DenialReason=%ls RTT=%lld",
 			*Response.Requester.ToDebugString(), Response.RequestTime, Response.ResponseTime, ToString(DenialReason), Now - Response.RequestTime);
 		CallJoinInProgressComplete(DenialReason);
 		break;
@@ -2214,7 +2214,7 @@ void USocialParty::RunJoinInProgressTimer()
 
 	if (NextTimer > 0)
 	{
-		UE_LOGF(LogParty, Verbose, "RunJoinInProgressTimer: Running again in %d seconds", NextTimer);
+		UE_LOGF(LogParty, Verbose, "RunJoinInProgressTimer: Running again in %lld seconds", NextTimer);
 		GetWorld()->GetTimerManager().SetTimer(JoinInProgressTimerHandle, this, &USocialParty::RunJoinInProgressTimer, static_cast<float>(NextTimer));
 	}
 }

@@ -1830,7 +1830,7 @@ static void ParsePackageAssetsFromFiles(TArray<FCookedPackage*>& Packages, const
 			}
 
 			uint64 LocalFileIndex = CurrentFileIndex.IncrementExchange() + 1;
-			UE_CLOGF(LocalFileIndex % 1000 == 0, LogIoStore, Display, "Reading %d/%d: '%ls'", LocalFileIndex, Packages.Num(), *Package->FileName);
+			UE_CLOGF(LocalFileIndex % 1000 == 0, LogIoStore, Display, "Reading %lld/%d: '%ls'", LocalFileIndex, Packages.Num(), *Package->FileName);
 		}, EParallelForFlags::Unbalanced);
 
 		double EndTime = FPlatformTime::Seconds();
@@ -2510,7 +2510,7 @@ void LogWriterResults(
 
 	for (const FIoStoreWriterResult& Result : Results)
 	{
-		UE_LOGF(LogIoStore, Display, "%-*ls %16d %16d %16d %16.2lf %16.2lf", ColumnWidth, *Result.ContainerName, Result.TocEntryCount, Result.ModifiedChunksCount, Result.AddedChunksCount, Result.ModifiedChunksSize / 1024.0 / 1024.0, Result.AddedChunksSize / 1024.0 / 1024.0);
+		UE_LOGF(LogIoStore, Display, "%-*ls %16lld %16lld %16lld %16.2lf %16.2lf", ColumnWidth, *Result.ContainerName, Result.TocEntryCount, Result.ModifiedChunksCount, Result.AddedChunksCount, Result.ModifiedChunksSize / 1024.0 / 1024.0, Result.AddedChunksSize / 1024.0 / 1024.0);
 	}
 
 	if (GeneralIoWriterSettings.bUsePatchInPlaceLayout && GeneralIoWriterSettings.PatchInPlaceMaximumTotalGrowth > 0)
@@ -5765,10 +5765,10 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 	UE_LOGF(LogIoStore, Display, "Input:  %ls UExp",   *FormatMemoryString(UExpSize));
 	UE_LOGF(LogIoStore, Display, "Input:  %ls UAsset", *FormatMemoryString(UAssetSize));
 	UE_LOGF(LogIoStore, Display, "Input:  %ls UBulk",  *FormatMemoryString(UBulkSize));
-	UE_LOGF(LogIoStore, Display, "Input:  %ls for %d Global shaders", *FormatMemoryString(GlobalShaderSize), GlobalShaderCount);
-	UE_LOGF(LogIoStore, Display, "Input:  %ls for %d Shared shaders", *FormatMemoryString(SharedShaderSize), SharedShaderCount);
-	UE_LOGF(LogIoStore, Display, "Input:  %ls for %d Unique shaders", *FormatMemoryString(UniqueShaderSize), UniqueShaderCount);
-	UE_LOGF(LogIoStore, Display, "Input:  %ls for %d Inline shaders", *FormatMemoryString(InlineShaderSize), InlineShaderCount);
+	UE_LOGF(LogIoStore, Display, "Input:  %ls for %lld Global shaders", *FormatMemoryString(GlobalShaderSize), GlobalShaderCount);
+	UE_LOGF(LogIoStore, Display, "Input:  %ls for %lld Shared shaders", *FormatMemoryString(SharedShaderSize), SharedShaderCount);
+	UE_LOGF(LogIoStore, Display, "Input:  %ls for %lld Unique shaders", *FormatMemoryString(UniqueShaderSize), UniqueShaderCount);
+	UE_LOGF(LogIoStore, Display, "Input:  %ls for %lld Inline shaders", *FormatMemoryString(InlineShaderSize), InlineShaderCount);
 	UE_LOGF(LogIoStore, Display, "");
 
 	if (bIsLegacyStage)
@@ -5778,7 +5778,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 
 	UE_LOGF(LogIoStore, Display, "Output: %8llu Imported package entries", ImportedPackagesCount);
 	UE_LOGF(LogIoStore, Display, "Output: %8llu Packages without imports", NoImportedPackagesCount);
-	UE_LOGF(LogIoStore, Display, "Output: %8d Public runtime script objects", PackageStoreOptimizer.GetTotalScriptObjectCount());
+	UE_LOGF(LogIoStore, Display, "Output: %8lld Public runtime script objects", PackageStoreOptimizer.GetTotalScriptObjectCount());
 	
 	if (bIsLegacyStage)
 	{
@@ -5979,7 +5979,7 @@ bool DumpIoStoreContainerInfo(const TCHAR* InContainerFilename, const FKeyChain&
 	UE_LOGF(LogIoStore, Display, "    Compressed: %d", bIsCompressed);
 	if (bIsCompressed)
 	{
-		UE_LOGF(LogIoStore, Display, "    CompressionBlockSize: %llu", Reader->GetCompressionBlockSize());
+		UE_LOGF(LogIoStore, Display, "    CompressionBlockSize: %u", Reader->GetCompressionBlockSize());
 		UE_LOGF(LogIoStore, Display, "    CompressionMethods:");
 		for (FName Method : Reader->GetCompressionMethods())
 		{
@@ -6739,7 +6739,7 @@ bool LegacyListIoStoreContainer(
 	{
 		if (Entry.Size >= InSizeFilter)
 		{
-			UE_LOGF(LogIoStore, Display, "\"%ls\" offset: %lld, size: %d bytes, hash: %ls, compression: %ls.",
+			UE_LOGF(LogIoStore, Display, "\"%ls\" offset: %lld, size: %lld bytes, hash: %ls, compression: %ls.",
 				*Entry.FileName,
 				Entry.Offset,
 				Entry.Size,
@@ -7711,7 +7711,7 @@ int32 Describe(
 			}
 			else if (PackageObjectIndex.IsExport())
 			{
-				return FString::Printf(TEXT("%d"), PackageObjectIndex.Value());
+				return FString::Printf(TEXT("%lld"), PackageObjectIndex.Value());
 			}
 			else
 			{
@@ -9700,9 +9700,9 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 		}
 	}
 
-	UE_LOGF(LogIoStore, Display, "Using memory mapping alignment '%ld'", WriterSettings.MemoryMappingAlignment);
-	UE_LOGF(LogIoStore, Display, "Using compression block size '%ld'", WriterSettings.CompressionBlockSize);
-	UE_LOGF(LogIoStore, Display, "Using compression block alignment '%ld'", WriterSettings.CompressionBlockAlignment);
+	UE_LOGF(LogIoStore, Display, "Using memory mapping alignment '%lld'", WriterSettings.MemoryMappingAlignment);
+	UE_LOGF(LogIoStore, Display, "Using compression block size '%lld'", WriterSettings.CompressionBlockSize);
+	UE_LOGF(LogIoStore, Display, "Using compression block alignment '%lld'", WriterSettings.CompressionBlockAlignment);
 	UE_LOGF(LogIoStore, Display, "Using compression min bytes saved '%d'", WriterSettings.CompressionMinBytesSaved);
 	UE_LOGF(LogIoStore, Display, "Using compression min percent saved '%d'", WriterSettings.CompressionMinPercentSaved);
 	UE_LOGF(LogIoStore, Display, "Using max partition size '%lld'", WriterSettings.MaxPartitionSize);

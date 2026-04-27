@@ -317,7 +317,7 @@ void PrintDwmStats(uint32 FrameNum)
 	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFrame:                 %llu", FrameNum, TimingInfo.cFrame);
 	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cDXPresent:             %u", FrameNum, TimingInfo.cDXPresent);
 	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cRefreshFrame:          %llu", FrameNum, TimingInfo.cRefreshFrame);
-	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cDXRefreshConfirmed:    %llu", FrameNum, TimingInfo.cDXRefreshConfirmed);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cDXRefreshConfirmed:    %u", FrameNum, TimingInfo.cDXRefreshConfirmed);
 	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFramesLate:            %llu", FrameNum, TimingInfo.cFramesLate);
 	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFramesOutstanding:     %u", FrameNum, TimingInfo.cFramesOutstanding);
 	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFrameDisplayed:        %llu", FrameNum, TimingInfo.cFrameDisplayed);

@@ -1007,7 +1007,7 @@ VkResult FVulkanAndroidPlatform::CreateSwapchainKHR(FVulkanPlatformWindowContext
 				SwappyVk_setWindow(Device, *Swapchain, WindowHandle);	
 				SwappyVk_setAutoSwapInterval(false);
 				AndroidVulkan::SetSwappyPostWaitCallback();
-				UE_LOGF(LogVulkanRHI, Log, "SwappyVk_initAndGetRefreshCycleDuration: %ull", RefreshDuration);
+				UE_LOGF(LogVulkanRHI, Log, "SwappyVk_initAndGetRefreshCycleDuration: %llu", RefreshDuration);
 			}
 
 			GVulkanExtensionFramePacer = 0;
@@ -2029,7 +2029,7 @@ VkPipelineCache FVulkanAndroidPlatform::PrecompilePSO(
 				}
 				else
 				{
-					UE_LOGF(LogRHI, Error, "Failed to alloc %d bytes for external PSO compile: %d",
+					UE_LOGF(LogRHI, Error, "Failed to alloc %lld bytes for external PSO compile: %d",
 						TotalSHMSizeAligned,
 						errno
 						);
@@ -2038,7 +2038,7 @@ VkPipelineCache FVulkanAndroidPlatform::PrecompilePSO(
 			}
 			else
 			{
-				UE_LOGF(LogRHI, Error, "Failed to alloc %d bytes for external PSO compile: %d (%ls)",
+				UE_LOGF(LogRHI, Error, "Failed to alloc %lld bytes for external PSO compile: %d (%ls)",
 					TotalSHMSizeAligned,
 					errno,
 					(errno == EMFILE) ? TEXT("too many open file descriptors") : TEXT("unknown")
@@ -2232,7 +2232,7 @@ void FVulkanAndroidPlatform::SetupImageMemoryRequirementWorkaround(const FVulkan
 
 		if (AFBCWorkaroundOption != 0)
 		{
-			UE_LOGF(LogRHI, Display, "Enabling workaround to reduce memory requirement for BGRA textures (%ls flag). 128x128 - 8 Mips BGRA texture: %u KiB -> %u KiB",
+			UE_LOGF(LogRHI, Display, "Enabling workaround to reduce memory requirement for BGRA textures (%ls flag). 128x128 - 8 Mips BGRA texture: %llu KiB -> %llu KiB",
 				AFBCWorkaroundOption == 1 ? TEXT("MUTABLE") : TEXT("STORAGE"),
 				Image0Mem.size / 1024,
 				AFBCWorkaroundOption == 1 ? ImageMutableMem.size / 1024 : ImageStorageMem.size / 1024
@@ -2272,7 +2272,7 @@ void FVulkanAndroidPlatform::SetupImageMemoryRequirementWorkaround(const FVulkan
 		{
 			ASTCWorkaroundOption = 1;
 
-			UE_LOGF(LogRHI, Display, "Enabling workaround to reduce memory requirement for ASTC textures (VK_IMAGE_TILING_LINEAR). 128x128 - 8 Mips ASTC_8x8 texture: %u KiB -> %u KiB",
+			UE_LOGF(LogRHI, Display, "Enabling workaround to reduce memory requirement for ASTC textures (VK_IMAGE_TILING_LINEAR). 128x128 - 8 Mips ASTC_8x8 texture: %llu KiB -> %llu KiB",
 				ImageOptimalMem_ASTC.size / 1024,
 				ImageLinearMem_ASTC.size / 1024
 			);

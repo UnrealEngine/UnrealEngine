@@ -375,7 +375,7 @@ TOnlineAsyncOpHandle<FUpdateStats> FStatsXbl::UpdateStats(FUpdateStats::Params&&
 					uint64 XUID = FOnlineAccountIdRegistryXbl::Get().Find(UserStats.AccountId);
 					if (!GDKContext.IsValid())
 					{
-						UE_LOGF(LogOnlineServices, Warning, "[%s]: No context for user [%d], are they local ?", __FUNCTION__, XUID);
+						UE_LOGF(LogOnlineServices, Warning, "[%s]: No context for user [%lld], are they local ?", __FUNCTION__, XUID);
 						continue;
 					}
 					TArray<TArray<ANSICHAR>> CharBuffers;

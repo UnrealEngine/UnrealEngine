@@ -1738,7 +1738,7 @@ bool FAppleARKitSystem::Run(UARSessionConfig* SessionConfig)
 		}
 #endif
 
-		UE_LOGF(LogAppleARKit, Log, "Starting session: %p with options %d", this, options);
+		UE_LOGF(LogAppleARKit, Log, "Starting session: %p with options %lld", this, options);
 
 		// Start the session with the configuration
 		[Session runWithConfiguration : Configuration options : options];

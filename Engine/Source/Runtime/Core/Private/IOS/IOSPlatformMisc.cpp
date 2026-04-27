@@ -144,7 +144,7 @@ void FIOSPlatformMisc::PlatformInit()
 
 	
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
-	UE_LOGF(LogInit, Log, "CPU Page size=%i, Cores=%i", MemoryConstants.PageSize, FPlatformMisc::NumberOfCores() );
+	UE_LOGF(LogInit, Log, "CPU Page size=%zu, Cores=%i", MemoryConstants.PageSize, FPlatformMisc::NumberOfCores() );
 
 	// Timer resolution.
 	UE_LOGF(LogInit, Log, "High frequency timer resolution =%f MHz", 0.000001 / FPlatformTime::GetSecondsPerCycle() );

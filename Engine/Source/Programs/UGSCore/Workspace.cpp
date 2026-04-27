@@ -1114,11 +1114,11 @@ FString FWorkspace::FormatTime(long Seconds)
 {
 	if(Seconds >= 60)
 	{
-		return FString::Printf(TEXT("%3dm %02ds"), Seconds / 60, Seconds % 60);
+		return FString::Printf(TEXT("%3ldm %02lds"), Seconds / 60, Seconds % 60);
 	}
 	else
 	{
-		return FString::Printf(TEXT("     %02ds"), Seconds);
+		return FString::Printf(TEXT("     %02lds"), Seconds);
 	}
 }
 

@@ -218,7 +218,7 @@ bool UUAFRigVMAsset::ExecuteParameterlessFunction(UE::UAF::FFunctionHandle InHan
 			else
 			{
 				UE_LOGF(LogAnimation, Error,
-					"ExecuteParameterlessFunction: Unsupported floating point value size %zu calling function %ls",
+					"ExecuteParameterlessFunction: Unsupported floating point value size %u calling function %ls",
 					ReturnValueSize, *Function.Name.ToString());
 				return false;
 			}

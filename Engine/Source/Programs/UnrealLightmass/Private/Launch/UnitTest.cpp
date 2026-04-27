@@ -215,7 +215,7 @@ void TestLightmass()
 		TestMatrix.M[3][0], TestMatrix.M[3][1], TestMatrix.M[3][2], TestMatrix.M[3][3]
 		);
 
-	UE_LOGF(LogLightmass, Display, "sizeof FDirectionalLight = %d, FLight = %d, FDirectionalLightData = %d", sizeof(FDirectionalLight), sizeof(FLight), sizeof(FDirectionalLightData));
+	UE_LOGF(LogLightmass, Display, "sizeof FDirectionalLight = %zu, FLight = %zu, FDirectionalLightData = %zu", sizeof(FDirectionalLight), sizeof(FLight), sizeof(FDirectionalLightData));
 
 	TOctree<float, FTestOctreeSemantics> TestOctree(FVector4f(0), 10.0f);
 	TestOctree.AddElement(5);

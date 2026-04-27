@@ -36,7 +36,7 @@ void FOnlineAchievementsIOS::QueryAchievements(const FUniqueNetId& PlayerId, con
 				// Write the achievements back to our Achievements array
 				[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 				{
-					UE_LOG_ONLINE_ACHIEVEMENTS(Display, TEXT("Loaded %d achievements"), [loadedAchievements count]);
+					UE_LOG_ONLINE_ACHIEVEMENTS(Display, TEXT("Loaded %lld achievements"), [loadedAchievements count]);
 					Achievements.Empty();
 
 					for( int32 AchievementIdx = 0; AchievementIdx < [loadedAchievements count]; AchievementIdx++ )
@@ -56,7 +56,7 @@ void FOnlineAchievementsIOS::QueryAchievements(const FUniqueNetId& PlayerId, con
 			}
 			else
 			{
-				UE_LOG_ONLINE_ACHIEVEMENTS(Warning, TEXT("Failed to load achievements with error [%d]"), [error code]);
+				UE_LOG_ONLINE_ACHIEVEMENTS(Warning, TEXT("Failed to load achievements with error [%lld]"), [error code]);
 
 				// Report back to the game thread this failed.
 				[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
@@ -115,7 +115,7 @@ void FOnlineAchievementsIOS::QueryAchievementDescriptions(const FUniqueNetId& Pl
 			}
 			else
 			{
-				UE_LOG_ONLINE_ACHIEVEMENTS(Warning, TEXT("Failed to load achievement descriptions with error [%d]"), [error code]);
+				UE_LOG_ONLINE_ACHIEVEMENTS(Warning, TEXT("Failed to load achievement descriptions with error [%lld]"), [error code]);
 
 				// Report the failure back to the game thread
 				[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
@@ -210,7 +210,7 @@ void FOnlineAchievementsIOS::WriteAchievements(const FUniqueNetId& PlayerId, FOn
 				}
 				else
 				{
-					UE_LOG_ONLINE_ACHIEVEMENTS(Warning, TEXT("Failed to report achievements with error[%d]"), [Error code]);
+					UE_LOG_ONLINE_ACHIEVEMENTS(Warning, TEXT("Failed to report achievements with error[%lld]"), [Error code]);
 				}
 
 				// Release any handle of the achievements back to the IOS gc

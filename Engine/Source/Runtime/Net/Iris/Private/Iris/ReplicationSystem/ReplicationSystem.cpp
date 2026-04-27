@@ -2452,7 +2452,7 @@ UReplicationSystem* FReplicationSystemFactory::CreateReplicationSystem(const URe
 		return ReplicationSystem;
 	}
 
-	LowLevelFatalError(TEXT("Too many ReplicationSystems have already been created (%u)"), FNetRefHandle::MaxReplicationSystemCount);
+	LowLevelFatalError(TEXT("Too many ReplicationSystems have already been created (%llu)"), FNetRefHandle::MaxReplicationSystemCount);
 	return nullptr;
 }
 

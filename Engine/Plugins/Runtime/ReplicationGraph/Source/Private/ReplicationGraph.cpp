@@ -3058,7 +3058,7 @@ void UNetReplicationGraphConnection::NotifyRemoveDestructionInfo(FActorDestructi
 	while(true)
 	{
 		DuplicateIdx = PendingDestructInfoList.IndexOfByKey(DestructInfo);
-		if (!ensureMsgf(DuplicateIdx == INDEX_NONE, TEXT("::NotifyRemoveDestructionInfo list STILL contains DestructInfo: 0x%X (%s)"), (int64)DestructInfo, *DestructInfo->PathName))
+		if (!ensureMsgf(DuplicateIdx == INDEX_NONE, TEXT("::NotifyRemoveDestructionInfo list STILL contains DestructInfo: 0x%llX (%s)"), (int64)DestructInfo, *DestructInfo->PathName))
 		{
 			PendingDestructInfoList.RemoveAtSwap(DuplicateIdx, EAllowShrinking::No);
 			continue;
@@ -4298,7 +4298,7 @@ void UReplicationGraphNode_DynamicSpatialFrequency::GatherActorListsForConnectio
 
 		if (CVar_RepGraph_DynamicSpatialFrequency_UncapBandwidth > 0)
 		{
-			UE_LOGF(LogReplicationGraph, Warning, "Uncapped bandwidth usage of UReplicationGraphNode_DynamicSpatialFrequency = %d bits -> %d bytes -> %.2f KBytes/sec", BitsWritten, (BitsWritten+7) >> 3,  ((float)((BitsWritten+7)>>3)/1024.f) * ((float)GraphGlobals->ReplicationGraph->NetDriver->GetNetServerMaxTickRate()));
+			UE_LOGF(LogReplicationGraph, Warning, "Uncapped bandwidth usage of UReplicationGraphNode_DynamicSpatialFrequency = %lld bits -> %lld bytes -> %.2f KBytes/sec", BitsWritten, (BitsWritten+7) >> 3,  ((float)((BitsWritten+7)>>3)/1024.f) * ((float)GraphGlobals->ReplicationGraph->NetDriver->GetNetServerMaxTickRate()));
 		}
 	}
 #endif // WITH_SERVER_CODE

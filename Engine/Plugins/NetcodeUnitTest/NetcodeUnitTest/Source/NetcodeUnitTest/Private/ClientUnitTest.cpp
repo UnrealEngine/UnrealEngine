@@ -101,7 +101,7 @@ void UClientUnitTest::NotifyControlMessage(FInBunch& Bunch, uint8 MessageType)
 {
 	if (!!(UnitTestFlags & EUnitTestFlags::DumpControlMessages))
 	{
-		UNIT_LOG(ELogType::StatusDebug, TEXT("NotifyControlMessage: MessageType: %i (%s), Data Length: %i (%i), Raw Data:"), MessageType,
+		UNIT_LOG(ELogType::StatusDebug, TEXT("NotifyControlMessage: MessageType: %i (%s), Data Length: %lli (%lli), Raw Data:"), MessageType,
 					(FNetControlMessageInfo::IsRegistered(MessageType) ? FNetControlMessageInfo::GetName(MessageType) :
 					TEXT("UNKNOWN")), Bunch.GetBytesLeft(), Bunch.GetBitsLeft());
 

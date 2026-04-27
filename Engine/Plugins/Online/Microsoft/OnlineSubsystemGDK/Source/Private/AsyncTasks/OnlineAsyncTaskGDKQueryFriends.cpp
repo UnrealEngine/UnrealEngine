@@ -749,8 +749,8 @@ void FOnlineAsyncTaskGDKQueryFriendSessionDetails::ProcessResults()
 					UE_LOG_ONLINE(VeryVerbose, TEXT("  OwnerXboxUserId: %lld"), UserActivity.xuid);
 					UE_LOG_ONLINE(VeryVerbose, TEXT("  ConnectString: %ls"), UTF8_TO_TCHAR(UserActivity.connectionString));
 					UE_LOG_ONLINE(VeryVerbose, TEXT("  JoinRestriction: %ld"), UserActivity.joinRestriction);
-					UE_LOG_ONLINE(VeryVerbose, TEXT("  CurrentPlayers: %d"), UserActivity.currentPlayers);
-					UE_LOG_ONLINE(VeryVerbose, TEXT("  MaxPlayers: %d"), UserActivity.maxPlayers);
+					UE_LOG_ONLINE(VeryVerbose, TEXT("  CurrentPlayers: %lld"), UserActivity.currentPlayers);
+					UE_LOG_ONLINE(VeryVerbose, TEXT("  MaxPlayers: %lld"), UserActivity.maxPlayers);
 
 
 					FoundFriend->Presence.SessionId = FUniqueNetIdString::Create(FString(UserActivity.connectionString), GDK_SUBSYSTEM);

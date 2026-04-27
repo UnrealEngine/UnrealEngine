@@ -357,7 +357,7 @@ public:
 					*WriteToString<32>(Name, '[', IndexDigits, ']'), StringCast<TCHAR>(Format).Get());
 				int32 ArrayIndex = 0;
 				LexFromString(ArrayIndex, IndexDigits);
-				checkf(ArrayIndex < Array.Num(), TEXT("Log format requires item at index %d in array '%s' but the array only contains %d items. [[%s]]"),
+				checkf(ArrayIndex < Array.Num(), TEXT("Log format requires item at index %d in array '%s' but the array only contains %lld items. [[%s]]"),
 					ArrayIndex, *WriteToString<32>(Name), Array.Num(), StringCast<TCHAR>(Format).Get());
 				for (FCbFieldView ArrayIt : Array)
 				{

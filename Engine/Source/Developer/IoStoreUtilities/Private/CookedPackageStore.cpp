@@ -62,7 +62,7 @@ FIoStatus FCookedPackageStore::LoadManifest(const TCHAR* ManifestFilename)
 	{
 		OplogObject = ManifestObject["oplog"].AsObject();
 	}
-	UE_LOGF(LogIoStore, Display, "Fetched %d oplog items from %ls in %.2lf seconds",
+	UE_LOGF(LogIoStore, Display, "Fetched %lld oplog items from %ls in %.2lf seconds",
 		OplogObject["entries"].AsArrayView().Num(),
 		HasZenStoreClient() ? TEXT("Zen") : TEXT("Manifest"),
 		FPlatformTime::Seconds() - StartTime);
@@ -109,7 +109,7 @@ FIoStatus FCookedPackageStore::LoadProjectStore(const TCHAR* ProjectStoreFilenam
 				}
 				FCbObject OplogObject = OplogStatus.ConsumeValueOrDie();
 
-				UE_LOGF(LogIoStore, Display, "Fetched %d oplog items from Zen in %.2lf seconds",
+				UE_LOGF(LogIoStore, Display, "Fetched %lld oplog items from Zen in %.2lf seconds",
 					OplogObject["entries"].AsArrayView().Num(),
 					FPlatformTime::Seconds() - StartTime);
 
@@ -215,7 +215,7 @@ void FCookedPackageStore::ParseOplog(FCbObject& OplogObject)
 		PackageIdToEntry.Add(PackageStoreEntry.GetPackageId(), MoveTemp(PackageStoreEntry));
 	}
 
-	UE_LOGF(LogIoStore, Display, "Parsed %d oplog items %.2lf seconds, %d chunks",
+	UE_LOGF(LogIoStore, Display, "Parsed %lld oplog items %.2lf seconds, %d chunks",
 		EntriesArray.Num(),
 		FPlatformTime::Seconds() - StartTime,
 		ChunkInfoMap.Num());

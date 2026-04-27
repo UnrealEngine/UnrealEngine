@@ -546,7 +546,7 @@ namespace BuildPatchServices
 			FParse::Value(FCommandLine::Get(), TEXT("MinCompressionBytes="), MinCompressionBytes);
 
 			UE_LOGF(LogChunkData, Display, "Using MinCompressionPct=%d", MinCompressionPct);
-			UE_LOGF(LogChunkData, Display, "Using MinCompressionBytes=%d", MinCompressionBytes);
+			UE_LOGF(LogChunkData, Display, "Using MinCompressionBytes=%lld", MinCompressionBytes);
 		}
 
 		~FChunkDataSerialization()

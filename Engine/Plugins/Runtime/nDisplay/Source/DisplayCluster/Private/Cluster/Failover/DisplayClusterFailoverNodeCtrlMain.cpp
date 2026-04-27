@@ -729,7 +729,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 
 	const uint64 CurrentTransactionNum = GetTransactionCounter(TransactionName);
 
-	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn GET beg: %ls [%lu]",
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn GET beg: %ls [%llu]",
 		*TransactionName.ToString(), CurrentTransactionNum);
 
 	// We need to run until the transaction is done, or exit requested. Every
@@ -746,7 +746,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 			// If data is available in cache, use it
 			if (::Invoke(OpIsCached))
 			{
-				UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn GET@%ls: %ls [%lu] - using cached data",
+				UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn GET@%ls: %ls [%llu] - using cached data",
 					*TxnTargetNode, *TransactionName.ToString(), CurrentTransactionNum);
 
 				::Invoke(OpCacheLoad);
@@ -763,7 +763,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 				// Update context so this node will be used as destination
 				FDisplayClusterCtrlContext::Get().TargetNodeId = *TxnTargetNode;
 
-				UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn GET@%ls: %ls [%lu] - sending request",
+				UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn GET@%ls: %ls [%llu] - sending request",
 					*TxnTargetNode, *TransactionName.ToString(), CurrentTransactionNum);
 
 				// Perform transaction
@@ -778,14 +778,14 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 			}
 		}
 
-		UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn GET@%ls: %ls [%lu] - request failed",
+		UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn GET@%ls: %ls [%llu] - request failed",
 			*TxnTargetNode, *TransactionName.ToString(), CurrentTransactionNum);
 
 		// Being here means the primary node has failed. Trigger the drop procedure.
 		GDisplayCluster->GetPrivateClusterMgr()->DropNode(TxnTargetNode, IPDisplayClusterClusterManager::ENodeDropReason::Failed);
 	}
 
-	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn GET end: %ls [%lu]", *TransactionName.ToString(), CurrentTransactionNum);
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn GET end: %ls [%llu]", *TransactionName.ToString(), CurrentTransactionNum);
 
 	IncrementTransactionCounter(TransactionName);
 
@@ -800,7 +800,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 
 	const uint64 CurrentTransactionNum = GetTransactionCounter(TransactionName);
 
-	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn PUSH beg: %ls [%lu]",
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn PUSH beg: %ls [%llu]",
 		*TransactionName.ToString(), CurrentTransactionNum);
 
 	// We need to run until the transaction is done, or exit requested. Every
@@ -820,7 +820,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 			// Update context so this node will be used as destination
 			FDisplayClusterCtrlContext::Get().TargetNodeId = *TxnTargetNode;
 
-			UE_LOGF(LogDisplayClusterFailover, VeryVerbose, "Txn PUSH@%ls: %ls [%lu] - sending request",
+			UE_LOGF(LogDisplayClusterFailover, VeryVerbose, "Txn PUSH@%ls: %ls [%llu] - sending request",
 				*TxnTargetNode, *TransactionName.ToString(), CurrentTransactionNum);
 
 			// Perform transaction
@@ -833,14 +833,14 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 			}
 		}
 
-		UE_LOGF(LogDisplayClusterFailover, Log, "Txn PUSH@%ls: %ls [%lu] - request failed",
+		UE_LOGF(LogDisplayClusterFailover, Log, "Txn PUSH@%ls: %ls [%llu] - request failed",
 			*TxnTargetNode, *TransactionName.ToString(), CurrentTransactionNum);
 
 		// Being here means the primary node has failed. Trigger the drop procedure.
 		GDisplayCluster->GetPrivateClusterMgr()->DropNode(TxnTargetNode, IPDisplayClusterClusterManager::ENodeDropReason::Failed);
 	}
 
-	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn PUSH end: %ls [%lu]", *TransactionName.ToString(), CurrentTransactionNum);
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn PUSH end: %ls [%llu]", *TransactionName.ToString(), CurrentTransactionNum);
 
 	IncrementTransactionCounter(TransactionName);
 
@@ -857,7 +857,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 
 	const uint64 CurrentTransactionNum = GetTransactionCounter(TransactionName);
 
-	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn SYNC beg: %ls [%lu]",
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn SYNC beg: %ls [%llu]",
 		*TransactionName.ToString(), CurrentTransactionNum);
 
 	// We need to run until the transaction is done, or exit requested. Every
@@ -874,7 +874,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 			// Check if this barrier has been opened. If so, we should skip synchronization on it.
 			if (::Invoke(OpGetBarrierOpen, BarrierId, CallerId))
 			{
-				UE_LOGF(LogDisplayClusterFailover, VeryVerbose, "Txn SYNC@%ls: %ls [%lu] - using cached data",
+				UE_LOGF(LogDisplayClusterFailover, VeryVerbose, "Txn SYNC@%ls: %ls [%llu] - using cached data",
 					*TxnTargetNode, *TransactionName.ToString(), CurrentTransactionNum);
 
 				// Update local barrier history
@@ -892,7 +892,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 				// Update context so this node will be used as destination
 				FDisplayClusterCtrlContext::Get().TargetNodeId = *TxnTargetNode;
 
-				UE_LOGF(LogDisplayClusterFailover, VeryVerbose, "Txn SYNC@%ls: %ls [%lu] - sending request",
+				UE_LOGF(LogDisplayClusterFailover, VeryVerbose, "Txn SYNC@%ls: %ls [%llu] - sending request",
 					*TxnTargetNode, *TransactionName.ToString(), CurrentTransactionNum);
 
 				// Perform transaction
@@ -908,14 +908,14 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 			}
 		}
 
-		UE_LOGF(LogDisplayClusterFailover, Log, "Txn SYNC@%ls: %ls [%lu] - request failed",
+		UE_LOGF(LogDisplayClusterFailover, Log, "Txn SYNC@%ls: %ls [%llu] - request failed",
 			*TxnTargetNode, *TransactionName.ToString(), CurrentTransactionNum);
 
 		// Being here means the primary node has failed. Trigger the drop procedure.
 		GDisplayCluster->GetPrivateClusterMgr()->DropNode(TxnTargetNode, IPDisplayClusterClusterManager::ENodeDropReason::Failed);
 	}
 
-	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn SYNC end: %ls [%lu]", *TransactionName.ToString(), CurrentTransactionNum);
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn SYNC end: %ls [%llu]", *TransactionName.ToString(), CurrentTransactionNum);
 
 	IncrementTransactionCounter(TransactionName);
 
@@ -931,7 +931,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 
 	const uint64 CurrentTransactionNum = GetTransactionCounter(TransactionName);
 
-	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn MCAST beg: %ls [%lu]",
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn MCAST beg: %ls [%llu]",
 		*TransactionName.ToString(), CurrentTransactionNum);
 
 	// For each target there will be a separate transaction
@@ -950,7 +950,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 			// Update context so this node will be used as destination
 			FDisplayClusterCtrlContext::Get().TargetNodeId = *TxnTargetNode;
 
-			UE_LOGF(LogDisplayClusterFailover, VeryVerbose, "Txn MCAST@%ls: %ls [%lu] - sending request",
+			UE_LOGF(LogDisplayClusterFailover, VeryVerbose, "Txn MCAST@%ls: %ls [%llu] - sending request",
 				*TxnTargetNode, *TransactionName.ToString(), CurrentTransactionNum);
 
 			// Perform transaction
@@ -963,14 +963,14 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 			}
 		}
 
-		UE_LOGF(LogDisplayClusterFailover, Log, "Txn MCAST@%ls: %ls [%lu] - request failed",
+		UE_LOGF(LogDisplayClusterFailover, Log, "Txn MCAST@%ls: %ls [%llu] - request failed",
 			*TxnTargetNode, *TransactionName.ToString(), CurrentTransactionNum);
 
 		// Being here means the primary node has failed. Trigger the drop procedure.
 		GDisplayCluster->GetPrivateClusterMgr()->DropNode(TxnTargetNode, IPDisplayClusterClusterManager::ENodeDropReason::Failed);
 	}
 
-	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn MCAST end: %ls [%lu]", *TransactionName.ToString(), CurrentTransactionNum);
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "Txn MCAST end: %ls [%llu]", *TransactionName.ToString(), CurrentTransactionNum);
 
 	IncrementTransactionCounter(TransactionName);
 
@@ -986,7 +986,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 
 	const uint64 CurrentTransactionNum = GetTransactionCounter(TransactionName);
 
-	UE_LOGF(LogDisplayClusterFailover, Verbose, "RECOVERY beg: %ls [%lu] - requesting data from '%ls'",
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "RECOVERY beg: %ls [%llu] - requesting data from '%ls'",
 		*TransactionName.ToString(), CurrentTransactionNum, *TxnTargetNode);
 
 	// Update context so this node will be used as destination
@@ -995,7 +995,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::ProcessTransactio
 	// Perform transaction
 	const EDisplayClusterCommResult CommResult = ::Invoke(OpSendReq);
 
-	UE_LOGF(LogDisplayClusterFailover, Verbose, "RECOVERY end: %ls [%lu]",
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "RECOVERY end: %ls [%llu]",
 		*TransactionName.ToString(), CurrentTransactionNum);
 
 	IncrementTransactionCounter(TransactionName);

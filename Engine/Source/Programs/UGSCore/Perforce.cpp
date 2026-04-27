@@ -1523,7 +1523,7 @@ bool FPerforceConnection::RunCommandWithBinaryOutput(const FString& CommandLine,
 
 	int ExitCode = -1;
 
-	checkf(BufferPos == BufferEnd, TEXT("%d bytes of incomplete record data received from P4"), BufferEnd - BufferPos);
+	checkf(BufferPos == BufferEnd, TEXT("%zu bytes of incomplete record data received from P4"), BufferEnd - BufferPos);
 	FPlatformProcess::GetProcReturnCode(P4Proc, &ExitCode);
 
 	return ExitCode == 0;

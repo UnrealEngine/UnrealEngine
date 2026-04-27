@@ -579,7 +579,7 @@ void UUsdAssetCache2::FCachedAssetInfo::Serialize(FArchive& Ar, UObject* Owner)
 	UE_LOGF(
 		LogUsd,
 		Verbose,
-		"Serializing Asset Info '%ls' (%ls) with version %d, storage type: %d, disk bytes: %d, memory bytes: %d, bulkdata size: %d, saving? %d, "
+		"Serializing Asset Info '%ls' (%ls) with version %d, storage type: %d, disk bytes: %lld, memory bytes: %lld, bulkdata size: %lld, saving? %d, "
 			 "persistent? %d, "
 			 "transacting? %d, duplicating? %d, cooking? %d",
 		*AssetName,
@@ -1409,7 +1409,7 @@ void UUsdAssetCache2::RefreshStorage()
 				UE_LOGF(
 					LogUsd,
 					Verbose,
-					"Updated unreferenced sum to %.3f out of max %u MB",
+					"Updated unreferenced sum to %.3f out of max %llu MB",
 					UnreferencedAssetsSumBytes / 1000000.0,
 					MaxUnreferencedTransientBytes / 1000000
 				);
@@ -1432,7 +1432,7 @@ void UUsdAssetCache2::RefreshStorage()
 				UE_LOGF(
 					LogUsd,
 					Verbose,
-					"Updated persistent sum to %.3f out of max %u MB",
+					"Updated persistent sum to %.3f out of max %llu MB",
 					PersistentAssetSumBytes / 1000000.0,
 					MaxPersistentBytes / 1000000
 				);
@@ -1517,7 +1517,7 @@ void UUsdAssetCache2::RefreshStorage()
 	UE_LOGF(
 		LogUsd,
 		Log,
-		"Finished asset cache '%ls' storage refresh in %.3f seconds: %.3f out of max %u MB of unreferenced assets, %.3f out of max %u MB of "
+		"Finished asset cache '%ls' storage refresh in %.3f seconds: %.3f out of max %llu MB of unreferenced assets, %.3f out of max %llu MB of "
 			 "persistent assets",
 		*GetName(),
 		ElapsedSeconds,
@@ -1760,7 +1760,7 @@ void UUsdAssetCache2::Serialize(FArchive& Ar)
 						UE_LOGF(
 							LogUsd,
 							Verbose,
-							"Serializing asset '%ls' (%ls) to %d bulk data bytes",
+							"Serializing asset '%ls' (%ls) to %lld bulk data bytes",
 							*Info.AssetName,
 							*Info.Hash,
 							Info.SizeOnDiskInBytes

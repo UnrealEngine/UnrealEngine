@@ -1824,7 +1824,7 @@ namespace UE::UsdShadeConversion::Private
 				if (NumSamples != SampleSize->X * SampleSize->Y)
 				{
 					USD_LOG_WARNING(
-						TEXT("Skipping material property %d as it has an unexpected number of samples (%d instead of %d)."),
+						TEXT("Skipping material property %d as it has an unexpected number of samples (%lld instead of %d)."),
 						Property,
 						NumSamples,
 						SampleSize->X * SampleSize->Y

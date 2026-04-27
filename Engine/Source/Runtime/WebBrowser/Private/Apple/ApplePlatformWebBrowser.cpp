@@ -1547,7 +1547,7 @@ private:
 			{
 				if(Error != nil) 
 				{
-					UE_LOGF(LogAppleWebBrowser, Error, "takeSnapshotWithConfiguration errored with NSError %d!", Error.code);
+					UE_LOGF(LogAppleWebBrowser, Error, "takeSnapshotWithConfiguration errored with NSError %lld!", Error.code);
 				}
 				else if(Is3DBrowser)
 				{

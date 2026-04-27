@@ -4081,7 +4081,7 @@ FName TextureName(const FInstanceUpdateData::FImage& Image, bool bBake)
 	FString MutableTextureName;
 	{
 		const uint32 MutableImageHash = UE::Mutable::Private::GetTypeHashPersistent(Image.ImageID);
-		MutableTextureName = FString::Printf(TEXT("T_%s_h%llu"), *Image.ParameterName.ToString(), MutableImageHash);
+		MutableTextureName = FString::Printf(TEXT("T_%s_h%u"), *Image.ParameterName.ToString(), MutableImageHash);
 		MutableTextureName.ReplaceInline(TEXT(" "), TEXT("_"));
 
 #if WITH_EDITOR

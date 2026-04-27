@@ -174,7 +174,7 @@ bool UMetaHumanRobustFeatureMatcher::DetectFeatures(int64 InFrame)
 		const TArray<FString>& CameraFramePaths = CameraFrames.Value;
 		if (!CameraFrames.Value.IsValidIndex(InFrame))
 		{
-			UE_LOGF(LogMetaHumanRobustFeatureMatcher, Error, "Camera %ls doesn't contain the frame %d.", *CameraFrames.Key, InFrame);
+			UE_LOGF(LogMetaHumanRobustFeatureMatcher, Error, "Camera %ls doesn't contain the frame %lld.", *CameraFrames.Key, InFrame);
 			return false;
 		}
 
@@ -182,7 +182,7 @@ bool UMetaHumanRobustFeatureMatcher::DetectFeatures(int64 InFrame)
 
 		if (CameraImage.IsEmpty())
 		{
-			UE_LOGF(LogMetaHumanRobustFeatureMatcher, Error, "Image %d for camera %ls couldn't be read.", InFrame, *CameraFrames.Key);
+			UE_LOGF(LogMetaHumanRobustFeatureMatcher, Error, "Image %lld for camera %ls couldn't be read.", InFrame, *CameraFrames.Key);
 			return false;
 		}
 

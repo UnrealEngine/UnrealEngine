@@ -111,7 +111,7 @@ void* LoadPhysicsLibrary(const FString& PathEnd)
 
 			UE_LOGF(LogPhysicsCore, Warning, "Failed to load module '%ls'", *Path);
 			UE_LOGF(LogPhysicsCore, Warning, "\tExists: %ls", bExists ? TEXT("true") : TEXT("false"));
-			UE_LOGF(LogPhysicsCore, Warning, "\tFileSize: %d", ModuleFileSize);
+			UE_LOGF(LogPhysicsCore, Warning, "\tFileSize: %lld", ModuleFileSize);
 			UE_LOGF(LogPhysicsCore, Warning, "\tAble to read: %ls", bCouldRead ? TEXT("true") : TEXT("false"));
 
 			if(!bExists)

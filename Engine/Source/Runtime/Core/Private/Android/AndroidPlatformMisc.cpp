@@ -204,7 +204,7 @@ static void OverrideCpuThermalSensorFileFromCVar(IConsoleVariable* Var)
 		return;
 	}
 
-	UE_LOGF(LogAndroid, Display, "Thermal sensor's filepath is too long, max path is `%u`", UE_ARRAY_COUNT(AndroidCpuThermalSensorFileBuf));
+	UE_LOGF(LogAndroid, Display, "Thermal sensor's filepath is too long, max path is `%zu`", UE_ARRAY_COUNT(AndroidCpuThermalSensorFileBuf));
 }
 
 static void InitCpuThermalSensor()

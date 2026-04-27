@@ -290,17 +290,17 @@ bool DeviceNativeTask::WaitFor(int32 Seconds)
 			/// Must be higher TaskPriority than this particular task
 			check(PrevTask->IsHigherPriorityThan(*this));
 
-			UE_LOGF(LogDevice, VeryVerbose, "[%u] Begin Wait::%ls", PrevTask->GetTaskId(), *PrevTask->GetName());
+			UE_LOGF(LogDevice, VeryVerbose, "[%llu] Begin Wait::%ls", PrevTask->GetTaskId(), *PrevTask->GetName());
 			std::future_status Status = PrevTask->GetFuture().wait_for(std::chrono::seconds(Seconds));
 
 			if (Status == std::future_status::timeout)
 			{
 				FString WaitChain = DebugWaitChain();
-				UE_LOGF(LogDevice, VeryVerbose, "[%u] Timed out wait for task::%ls. Chain: %ls", PrevTask->GetTaskId(), *PrevTask->GetName(), *WaitChain);
+				UE_LOGF(LogDevice, VeryVerbose, "[%llu] Timed out wait for task::%ls. Chain: %ls", PrevTask->GetTaskId(), *PrevTask->GetName(), *WaitChain);
 				return false;
 			}
 
-			UE_LOGF(LogDevice, VeryVerbose, "[%u] End Wait::%ls", PrevTask->GetTaskId(), *PrevTask->GetName());
+			UE_LOGF(LogDevice, VeryVerbose, "[%llu] End Wait::%ls", PrevTask->GetTaskId(), *PrevTask->GetName());
 		}
 	}
 

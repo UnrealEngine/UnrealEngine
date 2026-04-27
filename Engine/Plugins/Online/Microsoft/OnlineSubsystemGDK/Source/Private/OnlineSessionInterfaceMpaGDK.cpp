@@ -1853,7 +1853,7 @@ void FOnlineSessionMpaGDK::SaveSessionInvite(uint64 SenderXuid, FGDKUserHandle A
 	uint64 UserId;
 	ensure(SUCCEEDED(XUserGetId(AcceptingUser, &UserId)));
 
-	UE_LOG_ONLINE_SESSION(Log, TEXT("[FOnlineSessionMpaGDK::SaveSessionInvite] AcceptingUser=[%d] ConnectionString=[%s]"), UserId, *ConnectionString);
+	UE_LOG_ONLINE_SESSION(Log, TEXT("[FOnlineSessionMpaGDK::SaveSessionInvite] AcceptingUser=[%lld] ConnectionString=[%s]"), UserId, *ConnectionString);
 
 	PendingInvite = FPendingInviteData();
 	PendingInvite.Sender = SenderXuid;

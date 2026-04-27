@@ -1402,7 +1402,7 @@ FRemoteWorkPriority FRemoteWorkPriority::CreateRootWorkPriority(FRemoteServerId 
 	checkf(WorkType == Result.GetWorkType(), TEXT("Work type (%u) was not properly encoded (%d)"), (uint32)WorkType, (uint32)Result.GetWorkType());
 	checkf(ServerId == Result.GetRootServerId(), TEXT("Server id (%s) was not properly encoded (%s)"), *ServerId.ToString(), *Result.GetRootServerId().ToString());
 	checkf(RawWorkDepth == Result.GetWorkDepth(), TEXT("Work depth (%llu) was not properly encoded (%u)"), RawWorkDepth, Result.GetWorkDepth());
-	checkf(RawUniqueId == Result.GetUniqueId(), TEXT("Unique id (%llu) was not properly encoded (%llu)"), RawUniqueId, Result.GetUniqueId());
+	checkf(RawUniqueId == Result.GetUniqueId(), TEXT("Unique id (%llu) was not properly encoded (%u)"), RawUniqueId, Result.GetUniqueId());
 
 	return Result;
 }
@@ -1421,7 +1421,7 @@ FRemoteWorkPriority FRemoteWorkPriority::CreateDependentWorkPriority() const
 	checkf(GetWorkType() == Result.GetWorkType(), TEXT("Work type (%u) was not properly encoded (%d)"), (uint32)GetWorkType(), (uint32)Result.GetWorkType());
 	checkf(GetRootServerId() == Result.GetRootServerId(), TEXT("Server id (%s) was not properly encoded (%s)"), *GetRootServerId().ToString(), *Result.GetRootServerId().ToString());
 	checkf(RawWorkDepth == Result.GetWorkDepth(), TEXT("Work depth (%llu) was not properly encoded (%u)"), RawWorkDepth, Result.GetWorkDepth());
-	checkf(RawUniqueId == Result.GetUniqueId(), TEXT("Unique id (%llu) was not properly encoded (%llu)"), RawUniqueId, Result.GetUniqueId());
+	checkf(RawUniqueId == Result.GetUniqueId(), TEXT("Unique id (%llu) was not properly encoded (%u)"), RawUniqueId, Result.GetUniqueId());
 
 	return Result;
 }

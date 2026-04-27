@@ -108,7 +108,7 @@ namespace BuildEvaluationStats
 				UE_LOGF(LogWorldPartitionHLODsBuilder, Display, " * ReusedFromParentBranch = %d", ReusedFromParentBranch);
 				UE_LOGF(LogWorldPartitionHLODsBuilder, Display, " * NotFoundInParentBranch = %d", NotFoundInParentBranch);
 				UE_LOGF(LogWorldPartitionHLODsBuilder, Display, " * Built = %d", Built);
-				UE_LOGF(LogWorldPartitionHLODsBuilder, Display, " * DataSyncedBytes = %d", DataSyncedBytes);
+				UE_LOGF(LogWorldPartitionHLODsBuilder, Display, " * DataSyncedBytes = %lld", DataSyncedBytes);
 				UE_LOGF(LogWorldPartitionHLODsBuilder, Display, " * TimeEvaluate = %f", TimeEvaluate);
 				UE_LOGF(LogWorldPartitionHLODsBuilder, Display, " * TimeSyncParent = %f", TimeSyncParent);
 				UE_LOGF(LogWorldPartitionHLODsBuilder, Display, " * TimeLoadParent = %f", TimeLoadParent);

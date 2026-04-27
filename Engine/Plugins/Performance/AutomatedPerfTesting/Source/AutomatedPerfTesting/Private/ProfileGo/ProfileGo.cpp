@@ -1506,7 +1506,7 @@ void UProfileGo::RegisterInternalGeneratedScenarioDelegates()
 								{
 									ScenarioName.Appendf(TEXT("x%i"), NumAngles);
 								}
-								ScenarioName.Appendf(TEXT("-%ix%i"), i, j);
+								ScenarioName.Appendf(TEXT("-%llix%lli"), i, j);
 								if (NumAngles > 1)
 								{
 									ScenarioName.Appendf(TEXT("x%i"), SavedRotations + 1);

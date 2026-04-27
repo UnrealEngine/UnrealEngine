@@ -156,7 +156,7 @@ static UPTRINT Ssl_ContextCreate(FMemoryView PemData)
 
 	auto* Method = TLS_client_method();
 	SSL_CTX* Context = SSL_CTX_new(Method);
-	checkf(Context != nullptr, TEXT("ERR_get_error() == %d"), ERR_get_error());
+	checkf(Context != nullptr, TEXT("ERR_get_error() == %ld"), ERR_get_error());
 
 	SSL_CTX_set_options(Context, SSL_OP_NO_SSLv2|SSL_OP_NO_SSLv3);
 

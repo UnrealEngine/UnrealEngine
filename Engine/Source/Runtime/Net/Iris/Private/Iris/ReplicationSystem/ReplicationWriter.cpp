@@ -1277,7 +1277,7 @@ void FReplicationWriter::HandleDeliveredRecord(const FReplicationRecord::FRecord
 		if (Info.LastAckedBaselineIndex != FDeltaCompressionBaselineManager::InvalidBaselineIndex)
 		{			
 			BaselineManager->DestroyBaseline(Parameters.ConnectionId, InternalIndex, Info.LastAckedBaselineIndex);
-			UE_LOG_REPWRITER(VeryVerbose, TEXT("Destroyed old baseline %u for ( InternalIndex: %u )"), Info.LastAckedBaselineIndex, InternalIndex);			
+			UE_LOG_REPWRITER(VeryVerbose, TEXT("Destroyed old baseline %llu for ( InternalIndex: %u )"), Info.LastAckedBaselineIndex, InternalIndex);			
 		}
 		Info.LastAckedBaselineIndex = RecordInfo.NewBaselineIndex;
 		Info.PendingBaselineIndex = FDeltaCompressionBaselineManager::InvalidBaselineIndex;
@@ -4345,7 +4345,7 @@ void FReplicationWriter::Update(const UDataStream::FUpdateParameters& Params)
 			if (UnreliableCount >= GMaxUnsentOrderedUnreliableAttachmentAtEndOfTick)
 			{
 				Attachments.DropUnreliableAttachments(ENetObjectAttachmentType::OutOfBand, ObjectIndexForOOBAttachment, bHasUnsentReliable);
-				UE_LOGF(LogIris, Warning, "FReplicationWriter::Discarded %d unsent ordered unreliable attachments", UnreliableCount);
+				UE_LOGF(LogIris, Warning, "FReplicationWriter::Discarded %zu unsent ordered unreliable attachments", UnreliableCount);
 			}
 		}
 	}

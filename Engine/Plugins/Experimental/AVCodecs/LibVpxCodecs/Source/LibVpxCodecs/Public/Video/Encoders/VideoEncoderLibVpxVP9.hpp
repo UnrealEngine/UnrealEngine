@@ -1351,7 +1351,7 @@ void TVideoEncoderLibVpxVP9<TResource>::FillReferenceIndices(const vpx_codec_cx_
 			}
 		}
 
-		FAVResult::Log(EAVResult::Success, FString::Printf(TEXT("Frame %d S%dT%d referenced buffers %hs"), PicNum, LayerId.spatial_layer_id, LayerId.temporal_layer_id, RefBufFlags), TEXT("LibVpx"));
+		FAVResult::Log(EAVResult::Success, FString::Printf(TEXT("Frame %zu S%dT%d referenced buffers %hs"), PicNum, LayerId.spatial_layer_id, LayerId.temporal_layer_id, RefBufFlags), TEXT("LibVpx"));
 	}
 	else if (!bIsKeyFrame)
 	{
@@ -1438,7 +1438,7 @@ void TVideoEncoderLibVpxVP9<TResource>::UpdateReferenceBuffers(const vpx_codec_c
 			}
 		}
 
-		FAVResult::Log(EAVResult::Success, FString::Printf(TEXT("Frame %d S%dT%d updated buffers %s"), PicNum, LayerId.spatial_layer_id, LayerId.temporal_layer_id, *BitArray.ToString()), TEXT("LibVpx"));
+		FAVResult::Log(EAVResult::Success, FString::Printf(TEXT("Frame %zu S%dT%d updated buffers %s"), PicNum, LayerId.spatial_layer_id, LayerId.temporal_layer_id, *BitArray.ToString()), TEXT("LibVpx"));
 	}
 	else
 	{

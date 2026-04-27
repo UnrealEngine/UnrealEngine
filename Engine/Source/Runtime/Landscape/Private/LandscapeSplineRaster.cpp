@@ -191,7 +191,7 @@ private:
 
 		if ((TextureSource.GetSizeX() * TextureSource.GetSizeY()) <= 0)
 		{
-			UE_LOGF(LogLandscape, Error, "Invalid source data for spline falloff modulation texture (%ls) of layer %ls: incorrect texture size (%i x %i). Alpha modulation will be disabled.",
+			UE_LOGF(LogLandscape, Error, "Invalid source data for spline falloff modulation texture (%ls) of layer %ls: incorrect texture size (%lli x %lli). Alpha modulation will be disabled.",
 				*InLayerInfo->GetSplineFalloffModulationTexture()->GetPathName(), *InLayerInfo->GetLayerName().ToString(), TextureSource.GetSizeX(), TextureSource.GetSizeY());
 			return false;
 		}

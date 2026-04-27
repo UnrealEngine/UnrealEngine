@@ -157,7 +157,7 @@ namespace FileConstructorHelpers
 		const double Duration = FStatsCollector::CyclesToSeconds(ActivityRecord.CyclesEnd - ActivityRecord.CyclesStart);
 		if (Duration > RWDurationThresholdSec)
 		{
-			UE_LOGF(LogBuildPatchServices, Warning, "FBuildPatchFileConstructor: %ls time of %.3f seconds (%d bytes)", ProcedureType, Duration, ActivityRecord.Size);
+			UE_LOGF(LogBuildPatchServices, Warning, "FBuildPatchFileConstructor: %ls time of %.3f seconds (%lld bytes)", ProcedureType, Duration, ActivityRecord.Size);
 		}
 	}
 }
@@ -762,7 +762,7 @@ class FChunkBackingStore : IConstructorChunkSource
 
 			if (!BackingStoreFileHandle->Write(InChunk.ChunkData.GetData(), InChunk.ChunkData.Num()))
 			{
-				UE_LOGF(LogBuildPatchServices, Error, "Failed to write %llu bytes to disk backing store at %llu", InChunk.ChunkData.Num(), UsedSpan.Offset());
+				UE_LOGF(LogBuildPatchServices, Error, "Failed to write %u bytes to disk backing store at %llu", InChunk.ChunkData.Num(), UsedSpan.Offset());
 				return false;
 			}
 		}
@@ -780,7 +780,7 @@ class FChunkBackingStore : IConstructorChunkSource
 			Zeroes.AddZeroed(Wastage);
 			if (!BackingStoreFileHandle->Write(Zeroes.GetData(), Zeroes.Num()))
 			{
-				UE_LOGF(LogBuildPatchServices, Error, "Failed to write %llu bytes of zeroes to disk backing store at %llu", Zeroes.Num(), UsedSpan.Offset());
+				UE_LOGF(LogBuildPatchServices, Error, "Failed to write %u bytes of zeroes to disk backing store at %llu", Zeroes.Num(), UsedSpan.Offset());
 				return false;
 			}
 		}

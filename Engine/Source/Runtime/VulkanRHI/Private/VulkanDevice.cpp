@@ -1428,7 +1428,7 @@ void FVulkanDevice::InitGPU()
 
 	ChooseVariableRateShadingMethod();
 
-	UE_LOGF(LogVulkanRHI, Display, "Device properties: Geometry %d BufferAtomic64 %d ImageAtomic64 %d", 
+	UE_LOGF(LogVulkanRHI, Display, "Device properties: Geometry %d BufferAtomic64 %lld ImageAtomic64 %lld", 
 		PhysicalDeviceFeatures.Core_1_0.geometryShader, OptionalDeviceExtensions.HasKHRShaderAtomicInt64, OptionalDeviceExtensions.HasImageAtomicInt64);
 
 	CreateDevice(DeviceLayers, UEExtensions);

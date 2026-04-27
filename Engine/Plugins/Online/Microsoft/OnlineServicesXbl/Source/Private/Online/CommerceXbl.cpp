@@ -66,7 +66,7 @@ namespace UE::Online {
 		if (static_cast<uint32>(Product->productKind & XStoreProductKind::Pass) != 0)
 		{
 			// For passes, we include the XUID, productId, and the acquired date to make each purchase unique.
-			NewEntitlement.EntitlementId = FString::Printf(TEXT("%d:%s:%lld"), XUID, *NewEntitlement.ProductId, CollectionData->acquiredDate);
+			NewEntitlement.EntitlementId = FString::Printf(TEXT("%lld:%s:%lld"), XUID, *NewEntitlement.ProductId, CollectionData->acquiredDate);
 		}
 		else
 		{

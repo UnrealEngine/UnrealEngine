@@ -4815,7 +4815,7 @@ FZenServiceInstance::GetWorkspaces(FZenWorkspaces& Workspaces) const
 				{
 					FCbArrayView WorkspaceShares = WorkspaceObject["shares"].AsArrayView();
 
-					UE_LOGF(LogZenServiceInstance, Warning, "Number of shares %d", WorkspaceShares.Num());
+					UE_LOGF(LogZenServiceInstance, Warning, "Number of shares %lld", WorkspaceShares.Num());
 
 					for (int32 Idx = 0; Idx < WorkspaceShares.Num(); ++Idx)
 					{

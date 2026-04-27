@@ -272,7 +272,7 @@ namespace Private
 		{
 			if (PermDescriptor.ActivePerSlot[Idx])
 			{
-				checkf(Perm.Slots[Idx] < TotalNumberOfShaderKeys, TEXT("Slot %d contains impossible stable shader key index %lld (more than %lld we have)"),
+				checkf(Perm.Slots[Idx] < TotalNumberOfShaderKeys, TEXT("Slot %d contains impossible stable shader key index %d (more than %lld we have)"),
 					Idx, Perm.Slots[Idx], TotalNumberOfShaderKeys);
 				WriteVarIntToArchive(Ar, Perm.Slots[Idx]);
 			}
@@ -654,7 +654,7 @@ bool UE::PipelineCacheUtilities::LoadStablePipelineCacheFile(const FString& File
 
 	if (Header.Magic != SupportedHeader.Magic)
 	{
-		UE_LOGF(LogPipelineCacheUtilities, Warning, "Rejecting %ls, wrong magic (0x%llx vs expected 0x%llx).", *Filename, int(Header.Magic), int(SupportedHeader.Magic));
+		UE_LOGF(LogPipelineCacheUtilities, Warning, "Rejecting %ls, wrong magic (0x%x vs expected 0x%x).", *Filename, int(Header.Magic), int(SupportedHeader.Magic));
 		return false;
 	}
 

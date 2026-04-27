@@ -366,7 +366,7 @@ namespace UE::PixelStreaming2
 			// Process video source stats
 			if (!VideoSourceSinks.Contains(i))
 			{
-				FName SinkName = FName(*FString::Printf(TEXT("%s [%u]"), *RTCStatCategories::VideoSource, i));
+				FName SinkName = FName(*FString::Printf(TEXT("%s [%llu]"), *RTCStatCategories::VideoSource, i));
 				VideoSourceSinks.Add(i, MakeUnique<FVideoSourceStatsSink>(SinkName));
 			}
 
@@ -375,7 +375,7 @@ namespace UE::PixelStreaming2
 			// Process video codec stats
 			if (!VideoCodecSinks.Contains(i))
 			{
-				FName SinkName = FName(*FString::Printf(TEXT("%s [%u]"), *RTCStatCategories::VideoCodec, i));
+				FName SinkName = FName(*FString::Printf(TEXT("%s [%llu]"), *RTCStatCategories::VideoCodec, i));
 				VideoCodecSinks.Add(i, MakeUnique<FVideoCodecStatsSink>(SinkName));
 			}
 
@@ -394,7 +394,7 @@ namespace UE::PixelStreaming2
 
 				if (!SsrcSinks.Contains(RtpStats._local._ssrc))
 				{
-					FName SinkName = FName(*FString::Printf(TEXT("%s [%u] (%s)"), *RTCStatCategories::LocalVideoTrack, i, *ToString(RtpStats._local._rid)));
+					FName SinkName = FName(*FString::Printf(TEXT("%s [%llu] (%s)"), *RTCStatCategories::LocalVideoTrack, i, *ToString(RtpStats._local._rid)));
 					SsrcSinks.Add(RtpStats._local._ssrc, MakeUnique<FRTPLocalVideoTrackStatsSink>(SinkName));
 				}
 
@@ -410,7 +410,7 @@ namespace UE::PixelStreaming2
 			// Process audio source stats
 			if (!AudioSourceSinks.Contains(i))
 			{
-				FName SinkName = FName(*FString::Printf(TEXT("%s [%u]"), *RTCStatCategories::AudioSource, i));
+				FName SinkName = FName(*FString::Printf(TEXT("%s [%llu]"), *RTCStatCategories::AudioSource, i));
 				AudioSourceSinks.Add(i, MakeUnique<FAudioSourceStatsSink>(SinkName));
 			}
 
@@ -419,7 +419,7 @@ namespace UE::PixelStreaming2
 			// Process audio codec stats
 			if (!AudioCodecSinks.Contains(i))
 			{
-				FName SinkName = FName(*FString::Printf(TEXT("%s [%u]"), *RTCStatCategories::AudioCodec, i));
+				FName SinkName = FName(*FString::Printf(TEXT("%s [%llu]"), *RTCStatCategories::AudioCodec, i));
 				AudioCodecSinks.Add(i, MakeUnique<FAudioCodecStatsSink>(SinkName));
 			}
 
@@ -436,7 +436,7 @@ namespace UE::PixelStreaming2
 
 			if (!SsrcSinks.Contains(RtpStats._local._ssrc))
 			{
-				FName SinkName = FName(*FString::Printf(TEXT("%s [%u] (%s)"), *RTCStatCategories::LocalAudioTrack, i, *ToString(RtpStats._local._rid)));
+				FName SinkName = FName(*FString::Printf(TEXT("%s [%llu] (%s)"), *RTCStatCategories::LocalAudioTrack, i, *ToString(RtpStats._local._rid)));
 				SsrcSinks.Add(RtpStats._local._ssrc, MakeUnique<FRTPLocalAudioTrackStatsSink>(SinkName));
 			}
 
@@ -459,7 +459,7 @@ namespace UE::PixelStreaming2
 
 			if (!SsrcSinks.Contains(RtpStats._local._ssrc))
 			{
-				FName SinkName = FName(*FString::Printf(TEXT("%s [%u] (%u)"), *RTCStatCategories::RemoteVideoTrack, i, RtpStats._local._ssrc));
+				FName SinkName = FName(*FString::Printf(TEXT("%s [%llu] (%u)"), *RTCStatCategories::RemoteVideoTrack, i, RtpStats._local._ssrc));
 				SsrcSinks.Add(RtpStats._local._ssrc, MakeUnique<FRTPRemoteTrackStatsSink>(SinkName));
 			}
 
@@ -482,7 +482,7 @@ namespace UE::PixelStreaming2
 
 			if (!SsrcSinks.Contains(RtpStats._local._ssrc))
 			{
-				FName SinkName = FName(*FString::Printf(TEXT("%s [%u] (%u)"), *RTCStatCategories::RemoteAudioTrack, i, RtpStats._local._ssrc));
+				FName SinkName = FName(*FString::Printf(TEXT("%s [%llu] (%u)"), *RTCStatCategories::RemoteAudioTrack, i, RtpStats._local._ssrc));
 				SsrcSinks.Add(RtpStats._local._ssrc, MakeUnique<FRTPRemoteTrackStatsSink>(SinkName));
 			}
 
@@ -497,7 +497,7 @@ namespace UE::PixelStreaming2
 			// Process data track stats
 			if (!DataTrackSinks.Contains(i))
 			{
-				FName SinkName = FName(*FString::Printf(TEXT("%s [%u]"), *RTCStatCategories::DataChannel, i));
+				FName SinkName = FName(*FString::Printf(TEXT("%s [%llu]"), *RTCStatCategories::DataChannel, i));
 				DataTrackSinks.Add(i, MakeUnique<FDataTrackStatsSink>(SinkName));
 			}
 

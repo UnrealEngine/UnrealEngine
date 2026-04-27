@@ -124,8 +124,8 @@ void FAutomationExpectedErrorTest::Define()
 			AddExpectedError(TEXT("Response \\(-?\\d+\\)"), EAutomationExpectedErrorFlags::Contains, 4);
 			AddError(TEXT("Response (0)"));
 			AddError(TEXT("Response (1)"));
-			AddError(FString::Printf(TEXT("Response (%d)"), MIN_int64));
-			AddError(FString::Printf(TEXT("Response (%d)"), MAX_uint64));
+			AddError(FString::Printf(TEXT("Response (%lld)"), MIN_int64));
+			AddError(FString::Printf(TEXT("Response (%lld)"), MAX_uint64));
 		});
 
 		It("will match a regex pattern as case insensitive", [this]()

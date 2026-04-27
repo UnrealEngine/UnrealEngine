@@ -723,7 +723,7 @@ bool FAppleHttpRequest::SetupRequest()
 	// set the content-length and user-agent (it is possible that the OS ignores this value)
 	if(GetContentLength() > 0)
 	{
-		UE_LOGF(LogHttp, VeryVerbose, "Setting content length: %d", GetContentLength());
+		UE_LOGF(LogHttp, VeryVerbose, "Setting content length: %lld", GetContentLength());
 		SetHeader(TEXT("Content-Length"), FString::Printf(TEXT("%llu"), GetContentLength()));
 	}
 

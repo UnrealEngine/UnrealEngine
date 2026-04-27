@@ -633,7 +633,7 @@ void ULearningAgentsPolicy::EncodeObservations()
 
 	if (EncoderObject->GetNeuralNetwork()->GetOutputSize() != ObservationVectorsEncoded.Num<1>())
 	{
-		UE_LOGF(LogLearning, Error, "%ls: Encoder Network Output size don't match. Network output size is %i but Encoder expects %i.", *GetName(),
+		UE_LOGF(LogLearning, Error, "%ls: Encoder Network Output size don't match. Network output size is %i but Encoder expects %lli.", *GetName(),
 			EncoderObject->GetNeuralNetwork()->GetOutputSize(), ObservationVectorsEncoded.Num<1>());
 		return;
 	}
@@ -687,14 +687,14 @@ void ULearningAgentsPolicy::EvaluatePolicy()
 
 	if (PolicyObject->GetNeuralNetwork()->GetInputSize() != ObservationVectorsEncoded.Num<1>() + MemoryState.Num<1>())
 	{
-		UE_LOGF(LogLearning, Error, "%ls: Policy Network Input size doesn't match. Network input size is %i but Policy expects %i.", *GetName(),
+		UE_LOGF(LogLearning, Error, "%ls: Policy Network Input size doesn't match. Network input size is %i but Policy expects %lli.", *GetName(),
 			PolicyObject->GetNeuralNetwork()->GetInputSize(), ObservationVectorsEncoded.Num<1>() + MemoryState.Num<1>());
 		return;
 	}
 
 	if (PolicyObject->GetNeuralNetwork()->GetOutputSize() != ActionVectorsEncoded.Num<1>() + MemoryState.Num<1>())
 	{
-		UE_LOGF(LogLearning, Error, "%ls: Policy Network Output size don't match. Network output size is %i but Policy expects %i.", *GetName(),
+		UE_LOGF(LogLearning, Error, "%ls: Policy Network Output size don't match. Network output size is %i but Policy expects %lli.", *GetName(),
 			PolicyObject->GetNeuralNetwork()->GetOutputSize(), ActionVectorsEncoded.Num<1>() + MemoryState.Num<1>());
 		return;
 	}
@@ -758,14 +758,14 @@ void ULearningAgentsPolicy::DecodeAndSampleActions(const float ActionNoiseScale)
 
 	if (DecoderObject->GetNeuralNetwork()->GetInputSize() != ActionVectorsEncoded.Num<1>())
 	{
-		UE_LOGF(LogLearning, Error, "%ls: Decoder Network Input size doesn't match. Network input size is %i but Decoder expects %i.", *GetName(),
+		UE_LOGF(LogLearning, Error, "%ls: Decoder Network Input size doesn't match. Network input size is %i but Decoder expects %lli.", *GetName(),
 			DecoderObject->GetNeuralNetwork()->GetInputSize(), ActionVectorsEncoded.Num<1>());
 		return;
 	}
 
 	if (DecoderObject->GetNeuralNetwork()->GetOutputSize() != ActionDistributionVectors.Num<1>())
 	{
-		UE_LOGF(LogLearning, Error, "%ls: Decoder Network Output size don't match. Network output size is %i but Decoder expects %i.", *GetName(),
+		UE_LOGF(LogLearning, Error, "%ls: Decoder Network Output size don't match. Network output size is %i but Decoder expects %lli.", *GetName(),
 			DecoderObject->GetNeuralNetwork()->GetOutputSize(), ActionDistributionVectors.Num<1>());
 		return;
 	}
@@ -846,7 +846,7 @@ void ULearningAgentsPolicy::SetMemoryState(const int32 AgentId, const TArray<flo
 
 	if (InMemoryState.Num() != MemoryState.Num<1>())
 	{
-		UE_LOGF(LogLearning, Error, "%ls: Memory State is incorrect size. Expected %i, got %i.", *GetName(), MemoryState.Num<1>(), InMemoryState.Num());
+		UE_LOGF(LogLearning, Error, "%ls: Memory State is incorrect size. Expected %lli, got %i.", *GetName(), MemoryState.Num<1>(), InMemoryState.Num());
 		return;
 	}
 
