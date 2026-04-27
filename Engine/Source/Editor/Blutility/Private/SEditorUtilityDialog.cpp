@@ -4,6 +4,8 @@
 #include "EditorUtilityDialogWidget.h"
 
 #include "Dialog/DialogCommands.h"
+#include "Editor.h"
+#include "Engine/Blueprint.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "Misc/App.h"
@@ -17,6 +19,11 @@
 #include "Blueprint/UserWidget.h"
 
 #define LOCTEXT_NAMESPACE "SEditorUtilityDialog"
+
+SEditorUtilityDialog::~SEditorUtilityDialog()
+{
+	UnsubscribeFromBlueprintCompile();
+}
 
 void SEditorUtilityDialog::Construct(const FArguments& InArgs)
 {
@@ -121,7 +128,26 @@ void SEditorUtilityDialog::Construct(const FArguments& InArgs)
 void SEditorUtilityDialog::SetContent(UEditorUtilityDialogWidget* InWidget)
 {
 	check(InWidget);
+
+	// Release the current Slate tree's reference to any prior UMG widget before we drop
+	// the UObject-side pin. This is the critical ordering for the recompile-during-dialog
+	// case: SListView/Details views inside the old tree hash UObject refs on paint, and
+	// those refs can become stale as soon as the Blueprint reinstancer runs.
+	if (ContentBox.IsValid())
+	{
+		ContentBox->GetSlot(0)
+		[
+			SNullWidget::NullWidget
+		];
+	}
+
+	if (UEditorUtilityDialogWidget* OldWidget = HostedWidget.Get())
+	{
+		OldWidget->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors);
+	}
+
 	HostedWidget.Reset(InWidget);
+	InWidget->SetOwningDialog(SharedThis(this));
 
 	if (ContentBox.IsValid())
 	{
@@ -130,6 +156,99 @@ void SEditorUtilityDialog::SetContent(UEditorUtilityDialogWidget* InWidget)
 			InWidget->TakeWidget()
 		];
 	}
+
+	SubscribeToBlueprintCompile(InWidget);
+}
+
+UEditorUtilityDialogWidget* SEditorUtilityDialog::CreateHostedWidget(TSubclassOf<UEditorUtilityDialogWidget> WidgetClass)
+{
+	if (!WidgetClass)
+	{
+		UE_LOGF(LogEditorUtilityBlueprint, Error, "CreateHostedWidget: WidgetClass is null.");
+		return nullptr;
+	}
+
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (!World)
+	{
+		UE_LOGF(LogEditorUtilityBlueprint, Error, "CreateHostedWidget: No editor world available.");
+		return nullptr;
+	}
+
+	UEditorUtilityDialogWidget* Widget = CreateWidget<UEditorUtilityDialogWidget>(World, WidgetClass);
+	if (!Widget)
+	{
+		UE_LOGF(LogEditorUtilityBlueprint, Error, "CreateHostedWidget: Failed to create widget of class %ls.", *WidgetClass->GetName());
+		return nullptr;
+	}
+
+	Widget->SetFlags(RF_Transient);
+	return Widget;
+}
+
+void SEditorUtilityDialog::SubscribeToBlueprintCompile(UEditorUtilityDialogWidget* ForWidget)
+{
+	UnsubscribeFromBlueprintCompile();
+
+	if (!ForWidget)
+	{
+		return;
+	}
+
+	// Classes produced by Blueprint compilation carry a back-pointer to their source UBlueprint.
+	// Native-only classes (or cooked runtime classes) do not, in which case there is nothing to
+	// recompile against - skip the subscription silently.
+	UBlueprint* Blueprint = Cast<UBlueprint>(ForWidget->GetClass()->ClassGeneratedBy);
+	if (!Blueprint)
+	{
+		return;
+	}
+
+	WatchedBlueprint = Blueprint;
+	OnBlueprintCompiledHandle = Blueprint->OnCompiled().AddSP(this, &SEditorUtilityDialog::HandleHostedBlueprintCompiled);
+}
+
+void SEditorUtilityDialog::UnsubscribeFromBlueprintCompile()
+{
+	if (UBlueprint* Blueprint = WatchedBlueprint.Get())
+	{
+		Blueprint->OnCompiled().Remove(OnBlueprintCompiledHandle);
+	}
+	OnBlueprintCompiledHandle.Reset();
+	WatchedBlueprint.Reset();
+}
+
+void SEditorUtilityDialog::HandleHostedBlueprintCompiled(UBlueprint* RecompiledBlueprint)
+{
+	// A compile event can still fire after the user has dismissed the dialog but before
+	// the SWindow tears down. Ignore it - HandleWindowClosed already unsubscribed, but
+	// be defensive in case the order flips.
+	if (bIsClosing)
+	{
+		return;
+	}
+
+	UClass* NewClass = RecompiledBlueprint ? RecompiledBlueprint->GeneratedClass : nullptr;
+	UEditorUtilityDialogWidget* NewWidget = CreateHostedWidget(NewClass);
+	if (!NewWidget)
+	{
+		// Compile produced no usable class, or editor world is gone. Clear the stale
+		// widget tree BEFORE initiating close, so any paint pass between here and
+		// window destruction cannot hash zombie TObjectPtrs from the pre-reinstance tree.
+		if (ContentBox.IsValid())
+		{
+			ContentBox->GetSlot(0)
+			[
+				SNullWidget::NullWidget
+			];
+		}
+		HandleButtonResult(CancelResult);
+		return;
+	}
+
+	SetContent(NewWidget);
+	NewWidget->OnDialogOpened();
+	OnWidgetRebuiltDelegate.ExecuteIfBound(NewWidget);
 }
 
 EAppReturnType::Type SEditorUtilityDialog::ShowModal()
@@ -293,6 +412,11 @@ void SEditorUtilityDialog::HandleButtonResult(EAppReturnType::Type Result)
 
 void SEditorUtilityDialog::HandleWindowClosed(const TSharedRef<SWindow>& /*ClosedWindow*/)
 {
+	// Stop listening for Blueprint compiles before firing close callbacks - otherwise a
+	// compile that lands during teardown could rebuild content into a window that is
+	// already unwinding.
+	UnsubscribeFromBlueprintCompile();
+
 	if (!bIsClosing)
 	{
 		bIsClosing = true;
