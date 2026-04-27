@@ -4,8 +4,8 @@
 
 #include "DeltaVisualizations/PCGDeltaVisualization.h"
 
-/** Visualizer for FPCGPointEditDelta. Extends base columns with transform override info. */
-class FPCGPointEditDeltaVisualization : public IPCGDeltaVisualization
+/** Visualizer for FPCGPointTransformDelta. Extends base columns with transform override info. */
+class FPCGPointTransformDeltaVisualization : public IPCGDeltaVisualization
 {
 public:
 	virtual TArray<FPCGDeltaVisualizerColumnInfo> GetColumnInfos() const override;
