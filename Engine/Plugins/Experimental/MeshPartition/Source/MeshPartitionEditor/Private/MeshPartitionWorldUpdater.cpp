@@ -11,6 +11,7 @@
 #include "Engine/Texture2DArray.h"
 #include "MeshPartitionEditorUtils.h"
 #include "MeshPartitionWorldPartitionHelpers.h"
+#include "MeshPartition.h"
 
 #define LOCTEXT_NAMESPACE "FMeshPartitionWorldUpdater"
 
@@ -97,7 +98,7 @@ namespace UE::MeshPartition
 				// add an entry for this mesh partition
 				FMeshPartitionUpdater& MeshPartitionUpdater = MeshPartitionUpdaters.Add(
 					MeshPartitionGUID,
-					FMeshPartitionUpdater(BuildKey, *MPDefinition, MeshPartitionAllCachedDescriptors, TConstArrayView<FName>(BuildVariantNames), *AssetRegistry, InWorld));
+					FMeshPartitionUpdater(BuildKey, MeshPartition, *MPDefinition, MeshPartitionAllCachedDescriptors, TConstArrayView<FName>(BuildVariantNames), *AssetRegistry, InWorld));
 
 				// in PIE, we create placeholders for any missing bases.  In cook, we just warn that they are missing.
 				if (UpdateMode == EUpdateMode::ForCook)
@@ -118,7 +119,7 @@ namespace UE::MeshPartition
 		}
 	}
 
-	FMeshPartitionUpdater::FMeshPartitionUpdater(const FGuid& InBuildKey, const UMeshPartitionDefinition& InMeshPartitionDefinition, TSharedPtr<MeshPartition::FCachedDescriptors> InMeshPartitionAllCachedDescriptors, TConstArrayView<FName> InTargetBuildVariantNames, IAssetRegistry& InAssetRegistry, const UWorld* InWorld)
+	FMeshPartitionUpdater::FMeshPartitionUpdater(const FGuid& InBuildKey, const AMeshPartition* InMeshPartition, const UMeshPartitionDefinition& InMeshPartitionDefinition, TSharedPtr<MeshPartition::FCachedDescriptors> InMeshPartitionAllCachedDescriptors, TConstArrayView<FName> InTargetBuildVariantNames, IAssetRegistry& InAssetRegistry, const UWorld* InWorld)
 		: AllCachedDescriptors(InMeshPartitionAllCachedDescriptors)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FMeshPartitionUpdater::FMeshPartitionUpdater);
@@ -136,7 +137,7 @@ namespace UE::MeshPartition
 			else
 			{
 				check(TargetGrouping->GetBuildVariantName() == TargetBuildVariantName);
-				BuildVariantUpdaters.Emplace(TargetBuildVariantName, FBuildVariantUpdater(InBuildKey, InMeshPartitionDefinition, *TargetGrouping, AllCachedDescriptors, InAssetRegistry, InWorld));
+				BuildVariantUpdaters.Emplace(TargetBuildVariantName, FBuildVariantUpdater(InBuildKey, InMeshPartition, InMeshPartitionDefinition, *TargetGrouping, AllCachedDescriptors, InAssetRegistry, InWorld));
 			}
 		}
 
@@ -288,7 +289,7 @@ namespace UE::MeshPartition
 		}
 	}
 
-	FBuildVariantUpdater::FBuildVariantUpdater(	const FGuid& InBuildKey, const UMeshPartitionDefinition& InMeshPartitionDefinition, const MeshPartition::FModifierGrouping& InTargetGrouping, TSharedPtr<MeshPartition::FCachedDescriptors> InAllMeshPartitionDescriptors, IAssetRegistry& InAssetRegistry, const UWorld* InWorld)
+	FBuildVariantUpdater::FBuildVariantUpdater(	const FGuid& InBuildKey, const AMeshPartition* InMeshPartition, const UMeshPartitionDefinition& InMeshPartitionDefinition, const MeshPartition::FModifierGrouping& InTargetGrouping, TSharedPtr<MeshPartition::FCachedDescriptors> InAllMeshPartitionDescriptors, IAssetRegistry& InAssetRegistry, const UWorld* InWorld)
 		: AllMeshPartitionDescriptors(InAllMeshPartitionDescriptors)
 		, TargetGrouping(InTargetGrouping)
 	{
@@ -299,6 +300,7 @@ namespace UE::MeshPartition
 		check(&TargetGrouping != nullptr);
 		check(&InMeshPartitionDefinition != nullptr);
 		check(AllMeshPartitionDescriptors.IsValid());
+		check(InMeshPartition != nullptr);
 
 		// construct the BuildInfo
 		{
@@ -310,6 +312,7 @@ namespace UE::MeshPartition
 				const MeshPartition::FCompiledSectionBuildVariant& BuildVariant = InMeshPartitionDefinition.GetCompiledSectionBuildVariantByName(BuildInfo.BuildVariantName);
 
 				FDependencyHash DependencyHash;
+				InMeshPartition->GatherDependencies(DependencyHash);
 				InMeshPartitionDefinition.GatherDependencies(DependencyHash, BuildInfo.BuildVariantName);
 
 				// Resolve and hash grid cell size to match the main builder
