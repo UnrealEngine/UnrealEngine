@@ -1106,6 +1106,8 @@ EMovieSceneSectionMovedResult UMovieSceneAnimationMixerTrack::OnSectionMoved(UMo
 		}
 
 		const bool bWasValid = MatchData.bIsValid;
+
+		OtherDecoration->Modify();
 		OtherDecoration->BoneMatchChannel.NotifyReferenceChanged(NewTime);
 
 		// Dirty the decoration proxy when validity flips so the channel
@@ -1119,13 +1121,25 @@ EMovieSceneSectionMovedResult UMovieSceneAnimationMixerTrack::OnSectionMoved(UMo
 
 	InvalidateAccumulatedOffsetCache();
 
-	if (Params.MoveType == EPropertyChangeType::ValueSet)
+	if (UMovieSceneRootMotionSettingsDecoration* Decoration = Section.FindDecoration<UMovieSceneRootMotionSettingsDecoration>())
 	{
-		// Dirty the moved section's decoration proxy so any bone match
-		// validity change is reflected in the channel display.
-		if (UMovieSceneRootMotionSettingsDecoration* Decoration = Section.FindDecoration<UMovieSceneRootMotionSettingsDecoration>())
+		if (Decoration->HasBoneMatch())
 		{
-			if (Decoration->HasBoneMatch())
+			TOptional<FFrameNumber> NewStart;
+			TOptional<FFrameNumber> NewEnd;
+			if (Section.HasStartFrame())
+			{
+				NewStart = Section.GetInclusiveStartFrame();
+			}
+			if (Section.HasEndFrame())
+			{
+				NewEnd = Section.GetExclusiveEndFrame() - 1;
+			}
+
+			Decoration->Modify();
+			Decoration->BoneMatchChannel.ApplyOwningSectionRange(NewStart, NewEnd);
+
+			if (Params.MoveType == EPropertyChangeType::ValueSet)
 			{
 				Decoration->InvalidateDecorationChannelProxy();
 			}

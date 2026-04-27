@@ -67,23 +67,30 @@ void FMovieSceneBoneMatchChannel::Reset()
 	GetData().Reset();
 }
 
-void FMovieSceneBoneMatchChannel::Offset(FFrameNumber DeltaPosition)
+void FMovieSceneBoneMatchChannel::ApplyOwningSectionRange(TOptional<FFrameNumber> NewStart, TOptional<FFrameNumber> NewEnd)
 {
-	// Section-relative modes move with the section; other modes keep
-	// their key time fixed (they are anchored to a reference section
-	// or to the playhead).
 	TArray<FKeyMoveEventItem> Items;
 	for (int32 i = 0; i < Times.Num(); ++i)
 	{
-		const FFrameNumber OldTime = Times[i];
 		const EBoneMatchTimeMode Mode = Values[i].MatchTimeMode;
 
-		if (Mode == EBoneMatchTimeMode::AtStartOfSelectedSection ||
-			Mode == EBoneMatchTimeMode::AtEndOfSelectedSection)
+		TOptional<FFrameNumber> Target;
+		if (Mode == EBoneMatchTimeMode::AtStartOfSelectedSection && NewStart.IsSet())
 		{
-			Times[i] = OldTime + DeltaPosition;
+			Target = NewStart.GetValue();
+		}
+		else if (Mode == EBoneMatchTimeMode::AtEndOfSelectedSection && NewEnd.IsSet())
+		{
+			Target = NewEnd.GetValue();
 		}
 
+		if (!Target.IsSet() || Times[i] == Target.GetValue())
+		{
+			continue;
+		}
+
+		const FFrameNumber OldTime = Times[i];
+		Times[i] = Target.GetValue();
 		Items.Add(FKeyMoveEventItem(i, OldTime, i, Times[i]));
 	}
 
