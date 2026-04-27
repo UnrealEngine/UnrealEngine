@@ -7,8 +7,10 @@
 
 class UChaosOutfit;
 
-/** Merge multiple outfits into a single outfits. */
-USTRUCT(Meta = (Experimental, DataflowOutfit))
+/**
+ * Merge multiple Outfits into a single Outfit.
+ */
+USTRUCT(Meta = (DataflowOutfit))
 struct FChaosOutfitAssetMergeOutfitsNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -36,9 +38,11 @@ private:
 
 	UE::Dataflow::TConnectionReference<TObjectPtr<const UChaosOutfit>> GetConnectionReference(int32 Index) const;
 
+	/** The Outfit inputs to merge into a single Outfit. */
 	UPROPERTY()
 	TArray<TObjectPtr<const UChaosOutfit>> Outfits;
 
+	/** The Outfit output. */
 	UPROPERTY(Meta = (DataflowOutput, DataflowPassthrough = "Outfits[0]"))
 	TObjectPtr<const UChaosOutfit> Outfit;
 
