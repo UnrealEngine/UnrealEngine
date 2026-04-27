@@ -231,7 +231,17 @@ private:
 	int32 LastSelectedChart = INDEX_NONE;
 	EVEUVVisualizationMode CurrentMode = EVEUVVisualizationMode::UVLayout;
 
-	bool bShowSamples = true;
+	/** Sample visibility filter */
+	enum class ESampleFilter : uint8
+	{
+		None,
+		All,
+		Area,
+		Complexity,
+		Adaptive
+	};
+	ESampleFilter SampleFilter = ESampleFilter::All;
+
 	bool bShowVoxels = true;
 	bool bShowSettings = false;
 

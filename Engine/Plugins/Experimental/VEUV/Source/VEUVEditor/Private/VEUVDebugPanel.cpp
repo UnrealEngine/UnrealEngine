@@ -8,6 +8,8 @@
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/SBoxPanel.h"
 #include "Rendering/DrawElementTypes.h"
 #include "Styling/CoreStyle.h"
@@ -215,36 +217,44 @@ int32 SVEUVCanvas::DrawGrid(
 	FSlateFontInfo TickFont = FCoreStyle::Get().GetFontStyle("SmallFont");
 	TickFont.Size = 11;
 
-	// Vertical grid lines + X tick labels
-	for (float X = FMath::FloorToFloat(ViewMin.X / GridStep) * GridStep; X <= ViewMax.X; X += GridStep)
-	{
-		DrawLine(UVToScreen(FVector2f(X, ViewMin.Y), Scale, Origin), UVToScreen(FVector2f(X, ViewMax.Y), Scale, Origin), GridColor);
+	constexpr int32 MaxGridLines = 128;
 
-		FVector2f TickPos = UVToScreen(FVector2f(X, 0), Scale, Origin);
-		FString XLabel = FormatTick(X);
-		float CharY = TickPos.Y + 4.0f;
-		for (int32 CharIdx = 0; CharIdx < XLabel.Len(); CharIdx++)
+	// Vertical grid lines + X tick labels
+	{
+		int32 Count = 0;
+		for (float X = FMath::FloorToFloat(ViewMin.X / GridStep) * GridStep; X <= ViewMax.X && Count < MaxGridLines; X += GridStep, Count++)
 		{
-			FSlateDrawElement::MakeText(
-				OutDrawElements, LayerId,
-				FPaintGeometry(FVector2D(TickPos.X - 4, CharY), FVector2D(14, 14), 1.0f),
-				XLabel.Mid(CharIdx, 1), TickFont, ESlateDrawEffect::None, GridColor);
-			CharY += 12.0f;
+			DrawLine(UVToScreen(FVector2f(X, ViewMin.Y), Scale, Origin), UVToScreen(FVector2f(X, ViewMax.Y), Scale, Origin), GridColor);
+
+			FVector2f TickPos = UVToScreen(FVector2f(X, 0), Scale, Origin);
+			FString XLabel = FormatTick(X);
+			float CharY = TickPos.Y + 4.0f;
+			for (int32 CharIdx = 0; CharIdx < XLabel.Len(); CharIdx++)
+			{
+				FSlateDrawElement::MakeText(
+					OutDrawElements, LayerId,
+					FPaintGeometry(FVector2D(TickPos.X - 4, CharY), FVector2D(14, 14), 1.0f),
+					XLabel.Mid(CharIdx, 1), TickFont, ESlateDrawEffect::None, GridColor);
+				CharY += 12.0f;
+			}
 		}
 	}
 
 	// Horizontal grid lines + Y tick labels
-	for (float Y = FMath::FloorToFloat(ViewMin.Y / GridStep) * GridStep; Y <= ViewMax.Y; Y += GridStep)
 	{
-		DrawLine(UVToScreen(FVector2f(ViewMin.X, Y), Scale, Origin), UVToScreen(FVector2f(ViewMax.X, Y), Scale, Origin), GridColor);
+		int32 Count = 0;
+		for (float Y = FMath::FloorToFloat(ViewMin.Y / GridStep) * GridStep; Y <= ViewMax.Y && Count < MaxGridLines; Y += GridStep, Count++)
+		{
+			DrawLine(UVToScreen(FVector2f(ViewMin.X, Y), Scale, Origin), UVToScreen(FVector2f(ViewMax.X, Y), Scale, Origin), GridColor);
 
-		FVector2f TickPos = UVToScreen(FVector2f(0, Y), Scale, Origin);
-		FString YLabel = FormatTick(Y);
-		float LabelWidth = YLabel.Len() * 7.0f;
-		FSlateDrawElement::MakeText(
-			OutDrawElements, LayerId,
-			FPaintGeometry(FVector2D(TickPos.X - LabelWidth - 4.0f, TickPos.Y - 7.0f), FVector2D(LabelWidth + 4.0f, 14), 1.0f),
-			YLabel, TickFont, ESlateDrawEffect::None, GridColor);
+			FVector2f TickPos = UVToScreen(FVector2f(0, Y), Scale, Origin);
+			FString YLabel = FormatTick(Y);
+			float LabelWidth = YLabel.Len() * 7.0f;
+			FSlateDrawElement::MakeText(
+				OutDrawElements, LayerId,
+				FPaintGeometry(FVector2D(TickPos.X - LabelWidth - 4.0f, TickPos.Y - 7.0f), FVector2D(LabelWidth + 4.0f, 14), 1.0f),
+				YLabel, TickFont, ESlateDrawEffect::None, GridColor);
+		}
 	}
 
 	// UV 0-1 unit box
@@ -833,16 +843,70 @@ void SVEUVDebugPanel::Construct(const FArguments&)
 			+ SHorizontalBox::Slot().FillWidth(1.0f) [ SNullWidget::NullWidget ]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)
 			[
-				SNew(SCheckBox)
-				.IsChecked_Lambda([this] { return bShowSamples ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-				.OnCheckStateChanged_Lambda([this](ECheckBoxState State) { bShowSamples = (State == ECheckBoxState::Checked); DrawWorldDebug(); })
-				[SNew(STextBlock).Text(FText::FromString(TEXT("Show Samples")))]
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 4, 0)
+				[ SNew(STextBlock).Text(FText::FromString(TEXT("Samples:"))) ]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SNew(SComboButton)
+					.OnGetMenuContent_Lambda([this]() -> TSharedRef<SWidget>
+					{
+						FMenuBuilder MenuBuilder(true, nullptr);
+						auto AddEntry = [&](const FText& Label, ESampleFilter Filter)
+						{
+							MenuBuilder.AddMenuEntry(Label, FText(), FSlateIcon(),
+								FUIAction(
+									FExecuteAction::CreateLambda([this, Filter]
+									{
+										SampleFilter = Filter;
+										DrawWorldDebug();
+									}),
+									FCanExecuteAction(),
+									FIsActionChecked::CreateLambda([this, Filter]
+									{
+										return SampleFilter == Filter;
+									})
+								),
+								NAME_None, EUserInterfaceActionType::RadioButton);
+						};
+							
+						AddEntry(NSLOCTEXT("VEUV", "SamplesNone", "None"), ESampleFilter::None);
+						AddEntry(NSLOCTEXT("VEUV", "SamplesAll", "All"), ESampleFilter::All);
+						AddEntry(NSLOCTEXT("VEUV", "SamplesArea", "Area"), ESampleFilter::Area);
+						AddEntry(NSLOCTEXT("VEUV", "SamplesComplexity", "Complexity"), ESampleFilter::Complexity);
+						AddEntry(NSLOCTEXT("VEUV", "SamplesAdaptive", "Adaptive"), ESampleFilter::Adaptive);
+
+						return MenuBuilder.MakeWidget();
+					})
+					.ButtonContent()
+					[
+						SNew(STextBlock).Text_Lambda([this]
+						{
+							switch (SampleFilter)
+							{
+							case ESampleFilter::None:       return FText::FromString(TEXT("None"));
+							case ESampleFilter::All:        return FText::FromString(TEXT("All"));
+							case ESampleFilter::Area:       return FText::FromString(TEXT("Area"));
+							case ESampleFilter::Complexity: return FText::FromString(TEXT("Complexity"));
+							case ESampleFilter::Adaptive:   return FText::FromString(TEXT("Adaptive"));
+							default:                        return FText::FromString(TEXT("?"));
+							}
+						})
+					]
+				]
 			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)
 			[
 				SNew(SCheckBox)
-				.IsChecked_Lambda([this] { return bShowVoxels ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-				.OnCheckStateChanged_Lambda([this](ECheckBoxState State) { bShowVoxels = (State == ECheckBoxState::Checked); DrawWorldDebug(); })
+				.IsChecked_Lambda([this]
+				{
+					return bShowVoxels ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
+				{
+					bShowVoxels = (State == ECheckBoxState::Checked); 
+					DrawWorldDebug();
+				})
 				[SNew(STextBlock).Text(FText::FromString(TEXT("Show Voxels")))]
 			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)
@@ -1207,11 +1271,24 @@ void SVEUVDebugPanel::DrawWorldDebug()
 
 		const TSharedPtr<VEUV::FDebugCapture>& Capture = This->Captures[This->SelectedCaptureIndex];
 
-		if (This->bShowSamples)
+		if (This->SampleFilter != ESampleFilter::None)
 		{
 			for (const VEUV::FDebugCapture::FDebugSample& S : Capture->Samples)
 			{
-				DrawDebugPoint(DebugWorld, S.Position, 6.5f, S.Color, true, -1.0f, SDPG_Foreground);
+				bool bShow = false;
+				switch (This->SampleFilter)
+				{
+				case ESampleFilter::All:        bShow = true; break;
+				case ESampleFilter::Area:       bShow = (S.Type == EVEUVSampleType::Area); break;
+				case ESampleFilter::Complexity: bShow = (S.Type == EVEUVSampleType::Complexity); break;
+				case ESampleFilter::Adaptive:   bShow = (S.Type == EVEUVSampleType::Adaptive); break;
+				default: break;
+				}
+
+				if (bShow)
+				{
+					DrawDebugPoint(DebugWorld, S.Position, 6.5f, S.Color, true, -1.0f, SDPG_Foreground);
+				}
 			}
 		}
 

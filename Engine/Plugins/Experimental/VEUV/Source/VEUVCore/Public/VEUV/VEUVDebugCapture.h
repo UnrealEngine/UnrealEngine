@@ -27,6 +27,7 @@ namespace VEUV
 		{
 			FVector Position;
 			FColor Color;
+			EVEUVSampleType Type = EVEUVSampleType::None;
 		};
 
 		/** Per-chart EV-orientation debug data */
