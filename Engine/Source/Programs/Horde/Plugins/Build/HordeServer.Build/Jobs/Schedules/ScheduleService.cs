@@ -376,7 +376,7 @@ namespace HordeServer.Jobs.Schedules
 				scheduleLogger.LogInformation("Skipping trigger of {StreamId} template {TemplateId} - already have maximum number of jobs running ({NumJobs})", stream.Id, templateId, schedule.MaxActive);
 				foreach (JobId jobId in schedule.ActiveJobs)
 				{
-					_logger.LogInformation("Active job for {StreamId} template {TemplateId}: {JobId}", stream.Id, templateId, jobId);
+					scheduleLogger.LogInformation("Active job for {StreamId} template {TemplateId}: {JobId}", stream.Id, templateId, jobId);
 				}
 				return;
 			}
