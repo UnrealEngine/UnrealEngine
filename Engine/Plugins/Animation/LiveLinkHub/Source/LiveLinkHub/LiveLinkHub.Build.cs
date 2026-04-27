@@ -34,6 +34,7 @@ public class LiveLinkHub : ModuleRules
 				"LiveLinkHubMessaging",
 				"LiveLinkInterface",
 				"LiveLinkMessageBusFramework",
+				"MediaProfile",
 				"Messaging",
 				"ProjectSettingsViewer",
 				"SharedSettingsWidgets",
@@ -51,7 +52,6 @@ public class LiveLinkHub : ModuleRules
 				"NamingTokens",
 				"MessageBusTesterEditor",
 				"TimedDataMonitorEditor"
-
 			});
 
 		if (Target.Configuration != UnrealTargetConfiguration.Shipping)
