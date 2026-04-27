@@ -8,6 +8,8 @@
 #include "SchemaHandlers/HandlerAccumulatedInfo.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
 
+#include "InterchangeGenericPayloadData.h"
+
 #define LOCTEXT_NAMESPACE "UsdSchemaHandler"
 
 namespace UE::Interchange::USD
@@ -139,6 +141,17 @@ namespace UE::Interchange::USD
 	)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSchemaHandler::OnGetAudioPayloadData)
+
+		return false;
+	}
+
+	bool FSchemaHandler::OnGetGenericPayloadData(
+		const FString& PayloadKey,
+		UInterchangeUsdContext& UsdContext,
+		TObjectPtr<UInterchangeGenericPayloadData>& InOutPayloadData
+	)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSchemaHandler::OnGetGenericPayloadData)
 
 		return false;
 	}

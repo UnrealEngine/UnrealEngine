@@ -787,4 +787,30 @@ TOptional<UE::Interchange::FInterchangeAudioPayloadData> UInterchangeUSDTranslat
 	return Result;
 }
 
+TObjectPtr<UInterchangeGenericPayloadData> UInterchangeUSDTranslator::GetGenericPayloadData(const FString& PayloadKey) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeUSDTranslator::GetGenericPayloadData)
+
+	using namespace UE::InterchangeUsdTranslator::Private;
+	using namespace UE::Interchange;
+
+	TObjectPtr<UInterchangeGenericPayloadData> Result;
+
+#if USE_USD_SDK
+	UInterchangeUSDTranslatorImpl* ImplPtr = Impl.Get();
+	if (ImplPtr && UsdContext)
+	{
+		for (const TSharedRef<FSchemaHandler>& Handler : ImplPtr->SchemaHandlers)
+		{
+			if (Handler->IsEnabled())
+			{
+				Handler->OnGetGenericPayloadData(PayloadKey, *UsdContext, Result);
+			}
+		}
+	}
+#endif	  // USE_USD_SDK
+
+	return Result;
+}
+
 #undef LOCTEXT_NAMESPACE
