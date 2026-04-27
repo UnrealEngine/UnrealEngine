@@ -48,6 +48,9 @@ private:
 	static UE_API TPair<UEditorUtilityDialogWidget*, TSharedPtr<SEditorUtilityDialog>> CreateDialogInternal(TSubclassOf<UEditorUtilityDialogWidget> WidgetClass, const FText& Title, EAppMsgType::Type ButtonLayout, const FVector2D& Size);
 
 	static UE_API TSharedPtr<SEditorUtilityDialog> WrapWidgetInDialog(UEditorUtilityDialogWidget* Widget, const FText& Title, EAppMsgType::Type ButtonLayout, const FVector2D& Size);
+
+	/** Show the dialog non-modally and route the close callback through a holder that tracks rebuilds. */
+	static UE_API void BindNonModalCloseCallback(SEditorUtilityDialog& Dialog, UEditorUtilityDialogWidget* InitialWidget, const FOnEditorUtilityDialogClosed& OnClosed);
 };
 
 #undef UE_API
