@@ -328,6 +328,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Body")
 	class TSoftClassPtr<UAnimInstance> PostProcessAnimBp;
 
+	/**Unpack the body's RigLogic data (RBF solvers and Swing/Twist setup) into standard UE animation assets - PoseAssets/AnimSequences, PoseDriver nodes in the PostProcess AnimBlueprint, and a Control Rig - using the options below. When disabled, RigLogic is evaluated at runtime instead.*/
 	UPROPERTY(EditAnywhere, Category = "Body")
 	bool bUnpackRigLogic = false;
 
