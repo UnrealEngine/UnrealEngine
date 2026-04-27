@@ -1346,6 +1346,15 @@ public: // Poses / Skeletons
 		const bool bDepthTest = true,
 		const FDrawDebugStringSettings& Settings = FDrawDebugStringSettings());
 
+	/** Draws all of the active curve values from a skeletal mesh component as CanvasText. Only does anything with Screen or Canvas drawers. */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Settings"))
+	static UE_API void DrawDebugCurvesToCanvasFromSkeletalMeshComponent(
+		const FDebugDrawer& Drawer,
+		const USkeletalMeshComponent* SkeletalMeshComponent,
+		const FVector2D& Location,
+		const FLinearColor Color = FLinearColor(1.0f, 0.0f, 1.0f, 1.0f),
+		const FDrawDebugCanvasTextSettings& Settings = FDrawDebugCanvasTextSettings());
+
 public: // Objects
 
 	/** Debug Draw the bounding box of a static mesh */
