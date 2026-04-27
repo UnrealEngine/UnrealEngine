@@ -6,6 +6,28 @@
 
 FBox FDataflowLerpFloatSampler::GetRenderBounds() const
 {
+	FBox RenderBounds = FBox(ForceInit);
+
+	if (FloatSamplerA.IsValid() || FloatSamplerB.IsValid() || BlendSampler.IsValid())
+	{
+		if (FloatSamplerA.IsValid())
+		{
+			RenderBounds += FloatSamplerA->GetRenderBounds();
+		}
+
+		if (FloatSamplerB.IsValid())
+		{
+			RenderBounds += FloatSamplerB->GetRenderBounds();
+		}
+
+		if (BlendSampler.IsValid())
+		{
+			RenderBounds += BlendSampler->GetRenderBounds();
+		}
+
+		return RenderBounds;
+	}
+
 	return FBox(FVector(-50.0), FVector(50.0));
 }
 
@@ -54,6 +76,28 @@ void FDataflowLerpFloatSampler::Sample(TArrayView<const FVector3f> Positions, TA
 
 FBox FDataflowLerpVectorSampler::GetRenderBounds() const
 {
+	FBox RenderBounds = FBox(ForceInit);
+
+	if (VectorSamplerA.IsValid() || VectorSamplerB.IsValid() || BlendSampler.IsValid())
+	{
+		if (VectorSamplerA.IsValid())
+		{
+			RenderBounds += VectorSamplerA->GetRenderBounds();
+		}
+
+		if (VectorSamplerB.IsValid())
+		{
+			RenderBounds += VectorSamplerB->GetRenderBounds();
+		}
+
+		if (BlendSampler.IsValid())
+		{
+			RenderBounds += BlendSampler->GetRenderBounds();
+		}
+
+		return RenderBounds;
+	}
+
 	return FBox(FVector(-50.0), FVector(50.0));
 }
 
