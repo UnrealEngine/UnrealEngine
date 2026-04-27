@@ -16,6 +16,7 @@
 #include "TEDS/ChaosVDStructTypedElementData.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/SToolTip.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SChaosVDCollisionDataInspector.h"
 #include "Widgets/SChaosVDDetailsView.h"
@@ -87,16 +88,28 @@ TSharedRef<SDockTab> FChaosVDStandAloneObjectDetailsTab::HandleTabSpawnRequest(c
 	UpdateTreeDetailsSplit(nullptr);
 
 	DetailsPanelTab->SetTabIcon(FChaosVDStyle::Get().GetBrush("TabIconDetailsPanel"));
-	
+
+	SpawnedTab = DetailsPanelTab;
+
 	HandleTabSpawned(DetailsPanelTab);
-	
+
 	return DetailsPanelTab;
+}
+
+void FChaosVDStandAloneObjectDetailsTab::UpdateTabLabel(const FText& NewLabel)
+{
+	if (TSharedPtr<SDockTab> Tab = SpawnedTab.Pin())
+	{
+		Tab->SetLabel(NewLabel);
+		Tab->SetTabToolTipWidget(SNew(SToolTip).Text(NewLabel));
+	}
 }
 
 void FChaosVDStandAloneObjectDetailsTab::HandleTabClosed(TSharedRef<SDockTab> InTabClosed)
 {
 	FChaosVDTabSpawnerBase::HandleTabClosed(InTabClosed);
-	
+
+	SpawnedTab.Reset();
 	GeometryTreeWidget.Reset();
 	DetailsSplitter.Reset();
 	DetailsPanelView.Reset();
