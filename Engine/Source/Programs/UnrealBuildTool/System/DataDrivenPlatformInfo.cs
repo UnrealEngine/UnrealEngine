@@ -47,6 +47,11 @@ namespace UnrealBuildTool
 			public string? HardwareCompressionFormat = null;
 
 			/// <summary>
+			/// The ICU data directory name this platform ships (e.g. "icudt64l", "icudt78l"). Null if unset.
+			/// </summary>
+			public string? ICUDataVersion = null;
+
+			/// <summary>
 			/// The online account can't be set from the command line
 			/// </summary>
 			public bool bNoAccountOverride = false;
@@ -142,6 +147,11 @@ namespace UnrealBuildTool
 								if (ParsedSection.TryGetValue("HardwareCompressionFormat", out NewInfo.HardwareCompressionFormat) == false)
 								{
 									NewInfo.HardwareCompressionFormat = null;
+								}
+
+								if (ParsedSection.TryGetValue("ICUDataVersion", out NewInfo.ICUDataVersion) == false)
+								{
+									NewInfo.ICUDataVersion = null;
 								}
 
 								NewInfo.bNoAccountOverride = false;
