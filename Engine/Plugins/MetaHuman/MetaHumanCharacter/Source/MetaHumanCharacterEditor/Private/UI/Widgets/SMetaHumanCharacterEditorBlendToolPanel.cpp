@@ -990,40 +990,14 @@ FReply SMetaHumanCharacterEditorBlendToolPanel::OnSavePresetButtonClicked()
 		return FReply::Handled();
 	}
 	
-	// Save the parent character's package so the CharacterIndividualAssets map persists
+	if (!Subsystem->TryAddObjectToEdit(NewCharacter))
 	{
-		UPackage* CharacterPackage = Character->GetPackage();
-		const FString PackageFilename = FPackageName::LongPackageNameToFilename(
-			CharacterPackage->GetName(), FPackageName::GetAssetPackageExtension());
-		FSavePackageArgs SaveArgs;
-		SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
-		UPackage::SavePackage(CharacterPackage, Character, *PackageFilename, SaveArgs);
+		return FReply::Handled();
 	}
-
-	// Copy thumbnails from the source character to the new character's package.
-	// MetaHuman stores thumbnails at custom paths per camera position; DuplicateAsset
-	// copies the package but the keys reference the old object path, so we re-key them.
+	ON_SCOPE_EXIT
 	{
-		const FString SourceObjectPath = Character->GetPathName();
-		const FString NewObjectPath = NewCharacter->GetPathName();
-
-		for (EMetaHumanCharacterThumbnailCameraPosition CamPos : {
-			EMetaHumanCharacterThumbnailCameraPosition::Face,
-			EMetaHumanCharacterThumbnailCameraPosition::Body,
-			EMetaHumanCharacterThumbnailCameraPosition::Character_Face,
-			EMetaHumanCharacterThumbnailCameraPosition::Character_Body })
-		{
-			const FName SourcePath = UMetaHumanCharacter::GetThumbnailPathInPackage(SourceObjectPath, CamPos);
-			FThumbnailMap ThumbnailMap;
-			ThumbnailTools::ConditionallyLoadThumbnailsForObjects({ SourcePath }, ThumbnailMap);
-
-			if (FObjectThumbnail* Thumbnail = ThumbnailMap.Find(SourcePath))
-			{
-				const FName NewPath = UMetaHumanCharacter::GetThumbnailPathInPackage(NewObjectPath, CamPos);
-				ThumbnailTools::CacheThumbnail(NewPath.ToString(), Thumbnail, NewPackage);
-			}
-		}
-	}
+		Subsystem->RemoveObjectToEdit(NewCharacter);
+	};
 
 	// Save the new character's package to disk (removes asterisk, persists across restarts)
 	{
@@ -1033,13 +1007,14 @@ FReply SMetaHumanCharacterEditorBlendToolPanel::OnSavePresetButtonClicked()
 		SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
 		UPackage::SavePackage(NewPackage, NewCharacter, *PackageFilename, SaveArgs);
 	}
-
-	// Add the new character to our individual assets so it appears in the "Individual Assets" section
-	FMetaHumanCharacterIndividualAssets& IndividualAssets = Character->CharacterIndividualAssets.FindOrAdd(VirtualFolderSlotName);
+	
+	// Add to "Individual Assets"
+	FMetaHumanCharacterIndividualAssets& IndividualAssets =
+	Character->CharacterIndividualAssets.FindOrAdd(VirtualFolderSlotName);
 	if (!IndividualAssets.Characters.Contains(NewCharacter))
 	{
-		Character->Modify();
 		IndividualAssets.Characters.Insert(TNotNull<UMetaHumanCharacter*>(NewCharacter), 0);
+		Character->Modify();
 	}
 
 	// Refresh the asset views panel to show individual assets on top
@@ -1066,7 +1041,7 @@ FReply SMetaHumanCharacterEditorBlendToolPanel::OnSavePresetButtonClicked()
 		// was already true (UpdateAssetViewsPanelStatus only rebuilds on a change).
 		AssetViewsPanel->RequestRefresh();
 	}
-
+	
 	return FReply::Handled();
 }
 

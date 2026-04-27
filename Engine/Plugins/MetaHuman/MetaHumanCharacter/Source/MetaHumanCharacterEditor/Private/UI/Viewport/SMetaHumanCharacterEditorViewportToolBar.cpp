@@ -1101,6 +1101,27 @@ FToolMenuEntry CreateCameraSelectionSubmenu()
 								ViewSection.AddEntry(ResetEntry);
 
 								ViewSection.Visibility = UE::UnrealEd::GetIsPerspectiveAttribute(MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient());
+
+								FToolMenuSection& SpeedSection = Submenu->AddSection("Speed", LOCTEXT("CameraSpeedSection", "Speed"));
+								FToolMenuEntry ScaleByDistanceEntry = FToolMenuEntry::InitWidget(
+									"ScaleCameraSpeedByDistance",
+									SNew(SCheckBox)
+									.IsChecked_Lambda([]()
+									{
+										return GetDefault<UMetaHumanCharacterEditorSettings>()->bScaleCameraSpeedByDistance
+											? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+									})
+									.OnCheckStateChanged_Lambda([](ECheckBoxState NewState)
+									{
+										GetMutableDefault<UMetaHumanCharacterEditorSettings>()->bScaleCameraSpeedByDistance = (NewState == ECheckBoxState::Checked);
+									})
+									[
+										SNew(STextBlock)
+										.Text(LOCTEXT("ScaleCameraSpeedByDistanceLabel", "Scale Speed by Distance"))
+									],
+									FText::GetEmpty()
+								);
+								SpeedSection.AddEntry(ScaleByDistanceEntry);
 							}
 						}
 					),
