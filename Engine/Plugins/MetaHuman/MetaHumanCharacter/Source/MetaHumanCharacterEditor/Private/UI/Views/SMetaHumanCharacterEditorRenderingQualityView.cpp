@@ -2,15 +2,88 @@
 
 #include "SMetaHumanCharacterEditorRenderingQualityView.h"
 
-#include "PropertyEditorModule.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
+#include "ISourceControlModule.h"
+#include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
+#include "SourceControlHelpers.h"
+#include "Templates/GuardValueAccessors.h"
+#include "Misc/NotNull.h"
 #include "Widgets/Input/SButton.h"
 
+#include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorRenderingQualitySettings.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorTextComboBox.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorRenderingQualityView"
+
+namespace UE::MetaHuman::Private
+{
+	/**
+	 * Persists UMetaHumanCharacterEditorSettings to its default config file (e.g.
+	 * <Project>/Config/DefaultMetaHumanCharacter.ini).
+	 *
+	 * Bare UObject::SaveConfig() ignores the `defaultconfig` UCLASS specifier and writes to the
+	 * per-platform destination ini under <Project>/Saved/Config/<Platform>/, which is not what we
+	 * want for shared/checked-in settings. TryUpdateDefaultConfigFile() targets the default layer
+	 * directly, mirroring how the Project Settings UI (SSettingsEditor::HandleSettingsPropertyChanged)
+	 * saves edits.
+	 *
+	 * If the target file is read-only we first try to check it out via source control so the user
+	 * ends up with a properly tracked edit. If source control isn't available or the checkout
+	 * fails, the RAII guard below temporarily clears the read-only attribute for the duration of
+	 * the save and restores the original state on scope exit, so we don't silently leave a
+	 * checked-in file marked writable.
+	 *
+	 * NOTE: UMetaHumanCharacterEditorSettings MUST keep the `defaultconfig` UCLASS specifier
+	 * (CLASS_DefaultConfig) for this to do the right thing. The check() below enforces it.
+	 */
+	static void SaveDefaultConfig(TNotNull<UMetaHumanCharacterEditorSettings*> InSettings)
+	{
+		check(InSettings->GetClass()->HasAnyClassFlags(CLASS_DefaultConfig));
+
+		const FString FullPath = FPaths::ConvertRelativePathToFull(InSettings->GetDefaultConfigFilename());
+
+		// Best-effort source-control checkout. If it succeeds the file is now writable and tracked,
+		// and the RAII guard below becomes a no-op (it captures the post-checkout state).
+		const bool bFileExists = FPaths::FileExists(FullPath);
+		const bool bFileIsReadOnly = bFileExists && IFileManager::Get().IsReadOnly(*FullPath);
+		const bool bSourceControlEnabled = ISourceControlModule::Get().IsEnabled();
+
+		if (bFileIsReadOnly && bSourceControlEnabled)
+		{
+			const bool bSilentCheckout = false;
+			const bool bCheckedOut = USourceControlHelpers::CheckOutOrAddFile(FullPath, bSilentCheckout);
+			if (!bCheckedOut)
+			{
+				UE_LOGF(LogMetaHumanCharacterEditor, Warning,
+					"Could not check out '%ls' from source control; falling back to a local read-only override for this save.",
+					*FullPath);
+			}
+		}
+
+		// Force the file writable for the duration of the save and restore the original read-only
+		// state on scope exit (RAII). TGuardValueAccessors captures the current read-only state via
+		// the getter, applies the scoped value (false = writable), and on destruction calls the
+		// setter again with the originally captured value to restore it.
+		const bool bSetReadOnly = false;
+		TGuardValueAccessors<bool> ReadOnlyGuard(
+			[&FullPath]()
+			{
+				return IFileManager::Get().IsReadOnly(*FullPath);
+			},
+			[&FullPath](const bool bNewReadOnly)
+			{
+				FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*FullPath, bNewReadOnly);
+			},
+			bSetReadOnly);
+
+		InSettings->TryUpdateDefaultConfigFile();
+	}
+}
 
 void SMetaHumanCharacterEditorRenderingQualityView::Construct(const FArguments& InArgs, const int32 InActiveProfileIndex)
 {
@@ -223,7 +296,7 @@ FReply SMetaHumanCharacterEditorRenderingQualityView::OnRemoveOrResetProfileClic
 			Settings->SetRenderingQualityProfile(Proxy->ActiveProfileIndex, FMetaHumanCharacterRenderingQualityProfile::Medium);
 		}
 
-		Settings->SaveConfig();
+		UE::MetaHuman::Private::SaveDefaultConfig(Settings);
 		SwitchToProfile(Proxy->ActiveProfileIndex);
 	}
 	else
@@ -231,7 +304,7 @@ FReply SMetaHumanCharacterEditorRenderingQualityView::OnRemoveOrResetProfileClic
 		const int32 UserProfileIndex = Settings->GetUserRenderingQualityProfileIndex(Proxy->ActiveProfileIndex);
 		Settings->RemoveUserRenderingQualityProfile(UserProfileIndex);
 
-		Settings->SaveConfig();
+		UE::MetaHuman::Private::SaveDefaultConfig(Settings);
 
 		RebuildProfileNames();
 		ProfileComboBox->SetOptions(ProfileNames);
@@ -264,7 +337,7 @@ void SMetaHumanCharacterEditorRenderingQualityView::CreateAndSelectNewProfile(FM
 
 	InRenderingQuality.ProfileName = UniqueProfileName;
 	Settings->AddUserRenderingQualityProfile(InRenderingQuality);
-	Settings->SaveConfig();
+	UE::MetaHuman::Private::SaveDefaultConfig(Settings);
 
 	RebuildProfileNames();
 	ProfileComboBox->SetOptions(ProfileNames);
