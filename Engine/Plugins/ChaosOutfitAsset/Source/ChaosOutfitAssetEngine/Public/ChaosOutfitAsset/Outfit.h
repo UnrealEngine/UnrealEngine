@@ -80,7 +80,7 @@ struct TStructOpsTypeTraits<FChaosOutfitPiece> : public TStructOpsTypeTraitsBase
 /**
  * Outfit class to handle the assembly of an outfit asset.
  */
-UCLASS(Experimental, MinimalAPI, BlueprintType)
+UCLASS(MinimalAPI, BlueprintType)
 class UChaosOutfit final : public UObject
 {
 	GENERATED_BODY()
