@@ -174,10 +174,8 @@
 #include "Subsystems/BrushEditingSubsystem.h"
 #include "EdMode.h"
 #include "LevelEditorSubsystem.h"
-#include "ActorFolders/TedsActorFolderUtils.h"
 #include "Elements/Actor/ActorElementData.h"
 #include "Elements/Component/ComponentElementData.h"
-#include "Elements/Framework/TypedElementCommonActions.h"
 
 #include "Serialization/StructuredArchive.h"
 #include "Serialization/Formatters/JsonArchiveInputFormatter.h"
@@ -3704,15 +3702,7 @@ void UEditorEngine::PasteSelectedActorsFromClipboard( UWorld* InWorld, const FTe
 
 		for (FSelectionIterator It(GetSelectedActorIterator()); It; ++It)
 		{
-			AActor* Actor = static_cast<AActor*>( *It );
-			
-			// If TypedElements copy paste for actors is enabled, the fixup happens in ULevelEditorCommonActions::PasteNormalizedElements
-			if (!TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled())
-			{
-				UE::Editor::DataStorage::ActorFolders::FixupActorPostDuplicate(Actor);
-			}
-			
-			if (ABrush* Brush = Cast<ABrush>(Actor))
+			if (ABrush* Brush = Cast<ABrush>(*It))
 			{
 				if (Brush->IsStaticBrush())
 				{

@@ -59,10 +59,6 @@ namespace UE::Editor::DataStorage::ActorFolders
 	// Get the mapping key for a given folder
 	UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.")
 	UE_API FMapKey GetFolderIndex(const FFolder& Folder);
-	
-	// When an actor is pasted/duplicated, fixup the parent folder if it was part of the operation too
-	UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.")
-	UE_API void FixupActorPostDuplicate(AActor* Actor);
 }
 
 #undef UE_API

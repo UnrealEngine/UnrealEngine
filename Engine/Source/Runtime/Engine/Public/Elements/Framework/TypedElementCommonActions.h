@@ -180,7 +180,7 @@ public:
 	 *  into the clipboard and then deleting them, but it does go through a customization endpoint that may adjust the
 	 *  behavior (e.g. for actors, this fires a different delegate than copy/delete would).
 	 */
-	ENGINE_API bool CutSelectedElements(UTypedElementSelectionSet* SelectionSet, UWorld* World, const FTypedElementDeletionOptions& DeletionOptions, FString* OptionalOutputString = nullptr);
+	ENGINE_API bool CutSelectedElements(UTypedElementSelectionSet* SelectionSet, UWorld* World, const FTypedElementDeletionOptions& DeletionOptions);
 
 	/**
 	 * Given an input string (or use clipboard if null string), determine if it is possible to use the string to create elements.
@@ -291,7 +291,7 @@ private:
 
 	// We might expose this as we do for copy/delete, but we can wait to do so until needed.
 	bool CutNormalizedElements(const FTypedElementListConstPtr& ElementListPtr, 
-		UWorld* World, UTypedElementSelectionSet* InSelectionSet, const FTypedElementDeletionOptions& DeletionOptions, FString* OptionalOutputString = nullptr);
+		UWorld* World, UTypedElementSelectionSet* InSelectionSet, const FTypedElementDeletionOptions& DeletionOptions);
 };
 
 namespace TypedElementCommonActionsUtils
