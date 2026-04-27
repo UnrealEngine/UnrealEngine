@@ -127,8 +127,6 @@ namespace UE::UAF
 				checkf(SampleState.RootNode.IsValid(), TEXT("Blend space selected a sample without an animation sequence."));
 				SampleState.RootNode->HintNewlyRelevant(!bSampledLastFrame);
 
-				SampleState.RootNode->SetTotalWeight(GetTotalWeight() * Sample.TotalWeight);
-
 				FUAFScalePlayRate* ScalePlayRateNode = static_cast<FUAFScalePlayRate*>(SampleState.RootNode.GetReference());
 				ScalePlayRateNode->SetPlayRate(Sample.SamplePlayRate * AxisScaleFactor);
 

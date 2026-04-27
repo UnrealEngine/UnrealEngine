@@ -51,20 +51,6 @@ namespace UE::UAF
 		}
 	}
 
-	void FUAFMakeDynamicAdditiveNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
-	{
-		FUAFAnimNode::PreUpdate(GraphContext);
-
-		check(Data);
-		// If I have any children, it means I have both children.
-		if (HasChildren())
-		{
-			// Both inputs have full weight.
-			GetChildAt(BaseChildIndex)->SetTotalWeight(GetTotalWeight());
-			GetChildAt(SourceChildIndex)->SetTotalWeight(GetTotalWeight());
-		}
-	}
-
 	void* FUAFMakeDynamicAdditiveNode::GetInterface(FUAFAnimNodeInterfaceId Id)
 	{
 		if (!HasChildren())

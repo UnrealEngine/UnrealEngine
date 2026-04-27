@@ -78,8 +78,6 @@ namespace UE::UAF
 
 		if (!IsComplete())
 		{
-			const float CurrentWeight = GetTotalWeight();
-
 			TimeRemaining -= GraphContext.GetDeltaTime();
 
 			if (TimeRemaining <= 0.0f)
@@ -124,9 +122,6 @@ namespace UE::UAF
 				const float TargetWeight = 1.0f - SourceWeight;
 
 				UAF_TRACE_ANIMNODE_VALUE(GraphContext, this, "TransitionTargetWeight", TargetWeight);
-
-				GetChildAt(SourceChildIndex)->SetTotalWeight(CurrentWeight * SourceWeight);
-				GetChildAt(TargetChildIndex)->SetTotalWeight(CurrentWeight * TargetWeight);
 			}
 		}
 		else

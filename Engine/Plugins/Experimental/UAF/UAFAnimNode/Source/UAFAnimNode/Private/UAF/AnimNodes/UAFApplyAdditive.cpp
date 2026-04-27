@@ -62,12 +62,9 @@ namespace UE::UAF
 
 		if (const FUAFAnimNodePtr Base = GetChildAt(BaseChildIndex))
 		{
-			Base->SetTotalWeight(GetTotalWeight());
-			
 			if (const FUAFAnimNodePtr Additive = GetChildAt(AdditiveChildIndex))
 			{
 				const float ActiveAdditiveWeight = Data.AdditiveWeight.GetValue(GraphContext.GetVariablesOwner());
-				Additive->SetTotalWeight(GetTotalWeight() * ActiveAdditiveWeight);
 				
 				// Update relevant values for our AnimOp
 				AdditiveAnimOp.SetAdditiveWeight(ActiveAdditiveWeight);

@@ -153,9 +153,6 @@ namespace UE::UAF
 		TArray<FUAFAnimOp*, TMemStackAllocator<>> AnimOps;
 		AnimOps.Reserve(32);
 
-		// Our root always has full weight
-		RootNode.SetTotalWeight(1.0f);
-
 		// Add the graph root to kick start the evaluation process
 		FUAFUpdateNodeEntry RootEntry(&RootNode, EUAFUpdateStep::PreUpdate);
 		FUAFUpdateNodeEntry* NodesPendingUpdateStackTop = &RootEntry;
@@ -226,13 +223,6 @@ namespace UE::UAF
 					{
 						// Allocate a new entry
 						ChildEntry = new(MemStack) FUAFUpdateNodeEntry(Child.GetReference(), EUAFUpdateStep::PreUpdate, NodesPendingUpdateStackTop);
-					}
-
-					// Most nodes have a single child
-					if (NumChildren == 1) [[likely]]
-					{
-						// If we had a single child, it inherits our blend weight
-						Child->SetTotalWeight(CurrentNode->GetTotalWeight());
 					}
 
 					// Always inherit whether we are blending out
@@ -567,18 +557,9 @@ namespace UE::UAF
 					TraversalContext.NodesPendingUpdateStackTop = ChildEntry;
 				}
 
-				// TODO: How to query total weight?
-#if 0
-				if (NumChildren == 1)
-				{
-					// If we had a single child, it inherits our blend weight
-					Child->SetTotalWeight(AnimNode->GetTotalWeight());
-				}
-#endif
-
 				// TODO: How to inherit our blending out flag?
 #if 0
-					// Always inherit whether we are blending out
+				// Always inherit whether we are blending out
 				Child->SetIsBlendingOut(AnimNode->IsBlendingOut());
 #endif
 			}

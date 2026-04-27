@@ -54,7 +54,6 @@ namespace UE::UAF
 
 		PreAnimOp = nullptr;
 		PostAnimOp = nullptr;
-		TotalWeight = 0.0f;
 		bIsBlendingOut = false;
 		bIsNewlyRelevant = true;
 

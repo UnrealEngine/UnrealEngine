@@ -27,7 +27,6 @@ UE_TRACE_EVENT_BEGIN(UAFAnimNode, AnimNodeUpdate)
 	UE_TRACE_EVENT_FIELD(uint64, RootGraphId)
 	UE_TRACE_EVENT_FIELD(uint64, ParentNodeId)
 	UE_TRACE_EVENT_FIELD(uint64, NodeId)
-	UE_TRACE_EVENT_FIELD(float, TotalWeight)
 UE_TRACE_EVENT_END()
 
 
@@ -100,8 +99,7 @@ namespace UE::UAF
 					<< AnimNodeUpdate.RecordingTime(RecordingTime)
 					<< AnimNodeUpdate.NodeId(Node->GetDebugInstanceId())
 					<< AnimNodeUpdate.ParentNodeId(ParentNodeId)
-					<< AnimNodeUpdate.RootGraphId(Context.GetOuterDebugInstanceId())
-					<< AnimNodeUpdate.TotalWeight(Node->GetTotalWeight());
+					<< AnimNodeUpdate.RootGraphId(Context.GetOuterDebugInstanceId());
 			}
 		}
 	}

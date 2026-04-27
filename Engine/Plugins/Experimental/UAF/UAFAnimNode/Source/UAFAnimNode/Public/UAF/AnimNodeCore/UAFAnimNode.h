@@ -74,12 +74,6 @@ namespace UE::UAF
 		// Returns the list of children held by this node
 		[[nodiscard]] const TArray<FUAFAnimNodePtr, TInlineAllocator<2>>& GetChildren() const;
 
-		// Returns the current total weight factoring in all inherited blend weights
-		[[nodiscard]] float GetTotalWeight() const;
-
-		// Sets the total weight
-		void SetTotalWeight(float Weight);
-
 		// Returns whether or not we are blending out
 		[[nodiscard]] bool IsBlendingOut() const;
 
@@ -228,10 +222,6 @@ namespace UE::UAF
 		FUAFAnimNodeClusterHandle ClusterHandle;
 #endif
 
-		// The current total weight factoring in all inherited blend weights
-		// Nodes with a single child will automatically propagate this value
-		float TotalWeight = 0.0f;
-
 		// Whether or not we are blending out
 		// Nodes with a single child will automatically propagate this value
 		bool bIsBlendingOut : 1 = false;
@@ -369,20 +359,6 @@ namespace UE::UAF
 	inline void FUAFAnimNode::ReserveChildren(int32 Capacity)
 	{
 		Children.Reserve(Capacity);
-	}
-
-	inline float FUAFAnimNode::GetTotalWeight() const
-	{
-		return TotalWeight;
-	}
-
-	inline void FUAFAnimNode::SetTotalWeight(float Weight)
-	{
-#if DO_CHECK
-		checkf(!HasPreUpdated(), TEXT("Attempted to set the total weight after PreUpdate has been called. The weight has already propagated down towards its children."));
-#endif
-
-		TotalWeight = FMath::Clamp(Weight, 0.0f, 1.0f);
 	}
 
 	inline bool FUAFAnimNode::IsBlendingOut() const
