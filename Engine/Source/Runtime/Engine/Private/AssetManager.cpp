@@ -422,6 +422,7 @@ struct FPrimaryAssetTypeData
 	FPrimaryAssetData& FindOrAddAsset(FName AssetName, const FSoftObjectPtr& AssetPtr, const FSoftObjectPath& ARLookupPath,
 		TMap<FSoftObjectPath, FPrimaryAssetId>& InOutReverseMap);
 	void RemoveAsset(FName AssetName, TMap<FSoftObjectPath, FPrimaryAssetId>& InOutReverseMap);
+	void RemoveAssets(TConstArrayView<FName> AssetNames, TMap<FSoftObjectPath, FPrimaryAssetId>& InOutReverseMap);
 	void ResetAssets(TMap<FSoftObjectPath, FPrimaryAssetId>& InOutReverseMap);
 	void ShrinkAssets();
 
@@ -496,6 +497,24 @@ void FPrimaryAssetTypeData::RemoveAsset(FName AssetName, TMap<FSoftObjectPath, F
 	}
 	Info.NumberOfAssets = AssetMap.Num();
 }
+
+void FPrimaryAssetTypeData::RemoveAssets(TConstArrayView<FName> AssetNames, TMap<FSoftObjectPath, FPrimaryAssetId>& InOutReverseMap)
+{
+	FPrimaryAssetData ExistingAssetData;
+	for (FName AssetName : AssetNames)
+	{
+		if (AssetMap.RemoveAndCopyValue(AssetName, ExistingAssetData))
+		{
+			const FSoftObjectPath& OldAssetRef = ExistingAssetData.AssetPtr.ToSoftObjectPath();
+			if (!OldAssetRef.IsNull()) // Dynamic types can have null asset refs
+			{
+				InOutReverseMap.Remove(OldAssetRef);
+			}
+		}
+	}
+	Info.NumberOfAssets = AssetMap.Num();
+}
+
 
 void FPrimaryAssetTypeData::ResetAssets(TMap<FSoftObjectPath, FPrimaryAssetId>& InOutReverseMap)
 {
@@ -1516,8 +1535,34 @@ void UAssetManager::RemovePrimaryAssetType(FPrimaryAssetType PrimaryAssetType)
 		TSharedPtr<FPrimaryAssetTypeData> TypeDataPtr = *TypeDataRef;
 		AssetTypeMap.Remove(PrimaryAssetType);
 		TypeDataPtr->ResetAssets(AssetPathMap);
-		bObjectReferenceListDirty = true;
+		OnObjectReferenceListInvalidated();
 	}
+}
+
+void UAssetManager::RemovePrimaryAssetsForTypeInMountPoint(FPrimaryAssetType PrimaryAssetType, FStringView RootPath)
+{
+	TSharedRef<FPrimaryAssetTypeData>* FoundType = AssetTypeMap.Find(PrimaryAssetType);
+
+	if (!FoundType)
+	{
+		return;
+	}
+
+	FPrimaryAssetTypeData& TypeData = FoundType->Get();
+
+	TArray<FName> AssetsToRemove;
+	AssetsToRemove.Reserve(TypeData.GetAssets().Num());
+	for (const TPair<FName, FPrimaryAssetData>& Pair : TypeData.GetAssets())
+	{
+		FNameBuilder PackageName(Pair.Value.GetAssetPtr().GetLongPackageFName());
+		if (PackageName.ToView().StartsWith(RootPath))
+		{
+			AssetsToRemove.Add(Pair.Key);
+		}
+	}
+
+	TypeData.RemoveAssets(AssetsToRemove, AssetPathMap);
+	OnObjectReferenceListInvalidated();
 }
 
 void UAssetManager::StartBulkScanning()
