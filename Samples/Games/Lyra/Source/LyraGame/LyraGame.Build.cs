@@ -74,6 +74,7 @@ public class LyraGame : ModuleRules
 				"EngineSettings",
 				"DTLSHandlerComponent",
 				"Json",
+			"PlatformDLC",
 			}
 		);
 
