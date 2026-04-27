@@ -423,7 +423,10 @@ void UInterchangeEditorScriptLibrary::ResetSceneImportAsset(UInterchangeSceneImp
 #if WITH_EDITOR
 									// Make sure transformation is up to date after registration as its possible LevelInstance actor can get unregistered when editing properties
 									// through Details panel. In this case the ULevelInstanceComponent might not be able to update the ALevelInstanceEditorInstanceActor transform.
-									LevelInstance->GetLevelInstanceComponent()->UpdateEditorInstanceActor();
+									if (ULevelInstanceComponent* LevelInstanceComponent = LevelInstance->GetLevelInstanceComponent())
+									{
+										LevelInstanceComponent->UpdateEditorInstanceActor();
+									}
 #endif
 									if (LevelInstance->CanExitEdit())
 									{
