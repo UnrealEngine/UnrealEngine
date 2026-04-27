@@ -151,9 +151,16 @@ namespace UE::UAF::Editor
 		FName Label;
 	};
 
+	SLabelCollection::~SLabelCollection()
+	{
+		LabelCollection->UnregisterOnLabelsChanged(OnLabelsChangedDelegateHandle);
+	}
+	
 	void SLabelCollection::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonLabelCollection> InLabelCollection)
 	{
 		LabelCollection = InLabelCollection;
+
+		OnLabelsChangedDelegateHandle = LabelCollection->RegisterOnLabelsChanged(FSimpleMulticastDelegate::FDelegate::CreateSP(this, &SLabelCollection::HandleLabelsChanged));
 
 		ChildSlot
 		[
@@ -170,7 +177,7 @@ namespace UE::UAF::Editor
 							SNew(SPositiveActionButton)
 								.OnClicked_Lambda([this]()
 								{
-									OnAddLabel();
+									HandleAddLabel();
 									return FReply::Handled();
 								})
 								.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
@@ -215,16 +222,15 @@ namespace UE::UAF::Editor
 		BindCommands();
 	}
 
-	void SLabelCollection::PostUndo(bool bSuccess)
+	void SLabelCollection::Tick(const FGeometry& AllocatedGeometry, const double InCurrentTime, const float InDeltaTime)
 	{
-		RepopulateListData();
+		if (bListDirty)
+		{
+			RepopulateListData();
+			bListDirty = false;
+		}
 	}
-
-	void SLabelCollection::PostRedo(bool bSuccess)
-	{
-		RepopulateListData();
-	}
-
+	
 	FReply SLabelCollection::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 	{
 		if (CommandList->ProcessCommandBindings(InKeyEvent))
@@ -292,45 +298,19 @@ namespace UE::UAF::Editor
 					if (DragDropOp.IsValid())
 					{
 						const FScopedTransaction Transaction(LOCTEXT("MoveLabel", "Move Label"));
-						LabelCollection->Modify();
-
 
 						if (DropZone == EItemDropZone::OntoItem)
 						{
-							TArray<FName>& Labels = LabelCollection->GetMutableLabels();
-
-							const int32 A = Labels.Find(TargetTreeItem->Label);
-							const int32 B = Labels.Find(DragDropOp->Label);
-						
-							// Swap labels
-							if (ensure(A != INDEX_NONE && B != INDEX_NONE))
-							{
-								Labels[A] = DragDropOp->Label;
-								Labels[B] = TargetTreeItem->Label;
-							}
+							LabelCollection->SwapLabels(DragDropOp->Label, TargetTreeItem->Label);
 						}
 						else if (DropZone == EItemDropZone::BelowItem)
 						{
-							LabelCollection->RemoveLabel(DragDropOp->Label);
-
-							TArray<FName>& Labels = LabelCollection->GetMutableLabels();
-
-							const int32 A = Labels.Find(TargetTreeItem->Label);
-
-							Labels.Insert(DragDropOp->Label, A + 1);
+							LabelCollection->MoveLabelAfter(DragDropOp->Label, TargetTreeItem->Label);
 						}
 						else
 						{
-							LabelCollection->RemoveLabel(DragDropOp->Label);
-
-							TArray<FName>& Labels = LabelCollection->GetMutableLabels();
-
-							const int32 A = Labels.Find(TargetTreeItem->Label);
-
-							Labels.Insert(DragDropOp->Label, A);
+							LabelCollection->MoveLabelBefore(DragDropOp->Label, TargetTreeItem->Label);
 						}
-
-						RepopulateListData();
 
 						return FReply::Handled();
 					}
@@ -403,7 +383,7 @@ namespace UE::UAF::Editor
 			LOCTEXT("AddLabel_Description", "Add a new label"),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Plus"),
 			FUIAction(
-				FExecuteAction::CreateSP(this, &SLabelCollection::OnAddLabel)
+				FExecuteAction::CreateSP(this, &SLabelCollection::HandleAddLabel)
 			));
 
 		if (bIsLabelSelected)
@@ -429,7 +409,7 @@ namespace UE::UAF::Editor
 		InItem->OnRequestRename.ExecuteIfBound();
 	}
 
-	void SLabelCollection::OnAddLabel()
+	void SLabelCollection::HandleAddLabel()
 	{
 		SearchText = FText();
 		
@@ -461,7 +441,7 @@ namespace UE::UAF::Editor
 		ListView->RequestScrollIntoView(*LabelItem);
 	}
 
-	void SLabelCollection::OnRenameLabel()
+	void SLabelCollection::HandleRenameLabel()
 	{
 		const TArray<FListItemPtr> SelectedItems = ListView->GetSelectedItems();
 		if (!SelectedItems.IsEmpty())
@@ -473,7 +453,7 @@ namespace UE::UAF::Editor
 		}
 	}
 
-	void SLabelCollection::OnRemoveLabel()
+	void SLabelCollection::HandleRemoveLabel()
 	{
 		const TArray<FListItemPtr> SelectedItems = ListView->GetSelectedItems();
 		if (!SelectedItems.IsEmpty())
@@ -498,7 +478,7 @@ namespace UE::UAF::Editor
 		{
 			FListItemPtr LabelItem = MakeShared<FListItem>();
 			LabelItem->Label = Label;
-			LabelItem->OnRenamed = FListItem::FOnRenamed::CreateSP(this, &SLabelCollection::OnItemRenamed);
+			LabelItem->OnRenamed = FListItem::FOnRenamed::CreateSP(this, &SLabelCollection::HandleItemRenamed);
 			LabelItem->CanRenameTo = FListItem::FCanRenameTo::CreateSP(this, &SLabelCollection::CanRenameItem);
 
 			ListItems.Add(MoveTemp(LabelItem));
@@ -515,22 +495,20 @@ namespace UE::UAF::Editor
 
 		CommandList->MapAction(
 			FGenericCommands::Get().Rename,
-			FExecuteAction::CreateSP(this, &SLabelCollection::OnRenameLabel)
+			FExecuteAction::CreateSP(this, &SLabelCollection::HandleRenameLabel)
 		);
 		CommandList->MapAction(
 			FGenericCommands::Get().Delete,
-			FExecuteAction::CreateSP(this, &SLabelCollection::OnRemoveLabel)
+			FExecuteAction::CreateSP(this, &SLabelCollection::HandleRemoveLabel)
 		);
 	}
 
-	void SLabelCollection::OnItemRenamed(const FName OldLabel, const FName NewLabel)
+	void SLabelCollection::HandleItemRenamed(const FName OldLabel, const FName NewLabel)
 	{
 		if (NewLabel != OldLabel)
 		{
 			const bool bSuccess = LabelCollection->RenameLabel(OldLabel, NewLabel);
 			check(bSuccess);
-
-			RepopulateListData();
 		}
 	}
 
@@ -549,6 +527,11 @@ namespace UE::UAF::Editor
 		});
 
 		ListView->RequestListRefresh();
+	}
+
+	void SLabelCollection::HandleLabelsChanged()
+	{
+		bListDirty = true;
 	}
 }
 

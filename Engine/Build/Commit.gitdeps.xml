@@ -91335,9 +91335,11 @@
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Resources/Icons/Archive_16.svg" Hash="40630ec26e912804d30d6e0adffc0dbdc99a1120" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Resources/Icons/LabelBinding_16.svg" Hash="da3b193e24d8968a9d25dd3866b53faa3429afb5" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Resources/Icons/LabelCollection_16.svg" Hash="cdc8214151efcbbdda1890cb8091343c1b3c891e" />
+    <File Name="Engine/Plugins/Experimental/UAF/UAF/Resources/Icons/Label_16.svg" Hash="cdc8214151efcbbdda1890cb8091343c1b3c891e" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Resources/Icons/SelectAll_16.svg" Hash="25e2f8426514c3cc49409bb32f0014fe5d40393b" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Resources/Icons/SetBinding_16.svg" Hash="78d463af9df6cad13eb8655c7729d2e909f7a462" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Resources/Icons/SetCollection_16.svg" Hash="b4aec165e91918fd085f1541959d141fa82a5639" />
+    <File Name="Engine/Plugins/Experimental/UAF/UAF/Resources/Icons/Set_16.svg" Hash="7a57a255ca1bbc63dbf145461abafdb57f11bbeb" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Resources/Icons/Weight_16.svg" Hash="a2bd1a2d3f01e68fd1e642e4757554c5bb1bf74e" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Resources/Icons/Wizard/OpenExternal.svg" Hash="ed2de05b74df079f98fa1a52ffa02a5fc43207cf" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Resources/Icons/Wizard/Template.svg" Hash="3a34d5b4fa6b4b5c7be0aa6237f8b68d7ed40a70" />

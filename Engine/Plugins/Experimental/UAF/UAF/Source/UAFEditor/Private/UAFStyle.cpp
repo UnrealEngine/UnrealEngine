@@ -124,6 +124,9 @@ void FUAFStyle::SetBlendProfileStyles()
 
 	Set("BlendProfiles.TimeProfile", new IMAGE_BRUSH_SVG("Starship/Common/Realtime", Icon16x16));
 	Set("BlendProfiles.WeightProfile", new FSlateVectorImageBrush(InResources("Icons/Weight_16.svg"),Icon16x16));
+
+	Set("AbstractSkeleton.Set", new FSlateVectorImageBrush(InResources("Icons/Set_16.svg"), Icon16x16));
+	Set("AbstractSkeleton.Label", new FSlateVectorImageBrush(InResources("Icons/Label_16.svg"), Icon16x16));
 }
 
 FUAFStyle& FUAFStyle::Get()

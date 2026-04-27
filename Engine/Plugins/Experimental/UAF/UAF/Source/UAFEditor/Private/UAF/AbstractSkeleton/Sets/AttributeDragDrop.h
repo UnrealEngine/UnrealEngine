@@ -8,15 +8,24 @@
 
 namespace UE::UAF::Editor
 {
-	class FAttributeDragDropOp : public FDecoratedDragDropOp
+	class FSetBindingEditor_AttributesDragDropOp : public FDecoratedDragDropOp
 	{
 	public:
-		DRAG_DROP_OPERATOR_TYPE(FAttributeDragDropOp, FDecoratedDragDropOp)
+		DRAG_DROP_OPERATOR_TYPE(FSetBindingEditor_AttributesDragDropOp, FDecoratedDragDropOp)
 
-		static TSharedRef<FAttributeDragDropOp> New(TArray<FAnimationAttributeIdentifier>&& InAttributes);
+		static TSharedRef<FSetBindingEditor_AttributesDragDropOp> New(TArray<FAnimationAttributeIdentifier>&& InAttributes);
 
 		TSharedPtr<SWidget> GetDefaultDecorator() const override;
 
+		void SetHoveredLabel(const FName InLabel)
+		{
+			HoveredLabel = InLabel;
+		}
+		
 		TArray<FAnimationAttributeIdentifier> Attributes;
+		
+	private:
+		FName HoveredLabel;
 	};
 }
+

@@ -1,0 +1,52 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "WorkflowOrientedApp/WorkflowCentricApplication.h"
+
+class IPersonaToolkit;
+class UAbstractSkeletonLabelBinding;
+class UAbstractSkeletonSetBinding;
+
+namespace UE::UAF::Editor
+{
+	class SSetsSkeletonTree;
+	class SSetsAttributesList;
+	class SSetBinding;
+
+	class FSetBindingEditor : public FWorkflowCentricApplication
+	{
+	public:
+		virtual ~FSetBindingEditor();
+		
+		void InitEditor(const TArray<UObject*>& InObjects, const TSharedPtr<IToolkitHost> InToolkitHost);
+		
+		// Begin FWorkflowCentricApplication
+		virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
+		virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
+		virtual void CreateEditorModeManager() override;
+		virtual FText GetToolkitToolTipText() const override;
+		virtual FName GetToolkitFName() const override;
+		virtual FText GetBaseToolkitName() const override;
+		virtual FString GetWorldCentricTabPrefix() const override;
+		virtual FLinearColor GetWorldCentricTabColorScale() const override { return {}; }
+		// End FWorkflowCentricApplication
+
+	private:
+		void ExtendToolbar();
+
+		TObjectPtr<UAbstractSkeletonSetBinding> SetBinding;
+
+		TSharedPtr<IPersonaToolkit> PersonaToolkit;
+
+		TSharedPtr<SSetsSkeletonTree> SkeletonTreeWidget;
+		
+		TSharedPtr<SSetsAttributesList> AttributesListWidget;
+		
+		TSharedPtr<SSetBinding> SetBindingWidget;
+
+		FDelegateHandle OnSkeletonChangedDelegateHandle;
+	};
+
+}

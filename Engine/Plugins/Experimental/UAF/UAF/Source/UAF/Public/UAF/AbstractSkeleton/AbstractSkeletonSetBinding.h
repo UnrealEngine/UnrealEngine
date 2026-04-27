@@ -48,7 +48,13 @@ class UAbstractSkeletonSetBinding : public UObject
 
 public:
 	// UObject implementation
+#if WITH_EDITOR
 	virtual void PostLoad() override;
+	virtual void PreEditUndo() override;
+	virtual void PostEditUndo() override;
+	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
 	virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 
 	UE_API bool SetSkeleton(const TObjectPtr<USkeleton> InSkeleton);
@@ -104,12 +110,18 @@ public:
 	UE_API const TConstArrayView<FAbstractSkeleton_AttributeBinding> GetAttributeBindings() const;
 
 #if WITH_EDITOR
-	UE_API FDelegateHandle RegisterOnBindingsChanged(FSimpleMulticastDelegate::FDelegate&& InDelegate);
+	[[nodiscard]] UE_API FDelegateHandle RegisterOnBindingsChanged(FSimpleMulticastDelegate::FDelegate&& InDelegate);
 	UE_API bool UnregisterOnBindingsChanged(const FDelegateHandle InHandle);
+
+	// Delegate to allow external systems to respond to whenever the skeleton this set binding is bound to changes
+	[[nodiscard]] UE_API FDelegateHandle RegisterOnSkeletonChanged(FSimpleMulticastDelegate::FDelegate&& InDelegate);
+	UE_API bool UnregisterOnSkeletonChanged(const FDelegateHandle InHandle);
 #endif
 
 private:
 #if WITH_EDITOR
+	// Called whenever the skeleton asset we are bound to is changed to another skeleton
+	// or if the skeleton's hierarchy is changed.
 	void OnSkeletonChanged();
 
 	void OnSetCollectionChanged();
@@ -119,15 +131,25 @@ private:
 	void FilterOrphanedBindings();
 #endif
 
+	void ClearBindings();
+
 	// Called internally whenever a change is made to the attribute bindings (bones + attributes)
 	void OnBindingsChanged();
 
 	void RebuildBindingData();
 
-	UPROPERTY()
+#if WITH_EDITOR
+	void RegisterSkeletonDelegates();
+	void UnregisterSkeletonDelegates();
+
+	void RegisterSetCollectionDelegates();
+	void UnregisterSetCollectionDelegates();
+#endif
+
+	UPROPERTY(EditAnywhere, Category = Default, meta = (NoResetToDefault))
 	TObjectPtr<UAbstractSkeletonSetCollection> SetCollection;
 	
-	UPROPERTY(AssetRegistrySearchable)
+	UPROPERTY(EditAnywhere, Category = Default, meta = (NoResetToDefault), AssetRegistrySearchable)
 	TObjectPtr<USkeleton> Skeleton;
 
 	UPROPERTY()
@@ -142,6 +164,10 @@ private:
 	FDelegateHandle SetCollectionChangedHandle;
 
 	FSimpleMulticastDelegate OnBindingsChangedDelegate;
+
+	// Called to notify external systems when the skeleton asset this set binding links to changes
+	// OR if the bound skeleton's hierarchy changes
+	FSimpleMulticastDelegate OnSkeletonChangedDelegate;
 #endif
 };
 

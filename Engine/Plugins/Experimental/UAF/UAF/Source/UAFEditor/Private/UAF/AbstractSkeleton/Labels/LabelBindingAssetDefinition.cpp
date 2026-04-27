@@ -2,7 +2,7 @@
 
 #include "UAF/AbstractSkeleton/Labels/LabelBindingAssetDefinition.h"
 
-#include "UAF/AbstractSkeleton/AbstractSkeletonEditor.h"
+#include "UAF/AbstractSkeleton/LabelBindingEditor.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 
 #define LOCTEXT_NAMESPACE "UE::UAF::UAssetDefinition_AbstractSkeletonLabelBinding"
@@ -28,7 +28,7 @@ EAssetCommandResult UAssetDefinition_AbstractSkeletonLabelBinding::OpenAssets(co
 	{
 		TArray<UObject*> Assets = OpenArgs.LoadObjects<UObject>();
 
-		MakeShared<UE::UAF::Editor::FAbstractSkeletonEditor>()->InitEditor(Assets, OpenArgs.ToolkitHost);
+		MakeShared<UE::UAF::Editor::FLabelBindingEditor>()->InitEditor(Assets, OpenArgs.ToolkitHost);
 	}
 
 	return EAssetCommandResult::Handled;

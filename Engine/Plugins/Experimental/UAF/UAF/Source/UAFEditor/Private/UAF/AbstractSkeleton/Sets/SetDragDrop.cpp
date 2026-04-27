@@ -8,9 +8,9 @@
 
 namespace UE::UAF::Editor
 {
-	TSharedRef<FSetDragDropOp> FSetDragDropOp::New(TArray<FAbstractSkeletonSet>&& InSets)
+	TSharedRef<FSetCollectionEditor_SetDragDropOp> FSetCollectionEditor_SetDragDropOp::New(TArray<FAbstractSkeletonSet>&& InSets)
 	{
-		TSharedRef<FSetDragDropOp> Operation = MakeShared<FSetDragDropOp>();
+		TSharedRef<FSetCollectionEditor_SetDragDropOp> Operation = MakeShared<FSetCollectionEditor_SetDragDropOp>();
 		Operation->Sets = InSets;
 
 		Operation->Construct();
@@ -18,7 +18,7 @@ namespace UE::UAF::Editor
 		return Operation;
 	}
 
-	void FSetDragDropOp::Construct()
+	void FSetCollectionEditor_SetDragDropOp::Construct()
 	{
 		FDecoratedDragDropOp::Construct();
 
@@ -28,7 +28,7 @@ namespace UE::UAF::Editor
 			: FText::Format(LOCTEXT("MultipleSetsTooltip", "{0} and {1} more"), FText::FromName(Sets[0].SetName), FText::AsNumber(Sets.Num() - 1));
 	}
 
-	TSharedPtr<SWidget> FSetDragDropOp::GetDefaultDecorator() const
+	TSharedPtr<SWidget> FSetCollectionEditor_SetDragDropOp::GetDefaultDecorator() const
 	{
 		return SNew(SBorder)
 			.Visibility(EVisibility::Visible)
@@ -68,21 +68,91 @@ namespace UE::UAF::Editor
 			];
 	}
 
-	void FSetDragDropOp::SetOperation(const EOperation InOperation, const FName InOperationSetName)
+	void FSetCollectionEditor_SetDragDropOp::SetOperation(const EOperation InOperation, const FName InOperationSetName)
 	{
 		Operation = InOperation;
 		OperationSetName = InOperationSetName;
 	}
 	
-	void FSetDragDropOp::ClearOperation()
+	void FSetCollectionEditor_SetDragDropOp::ClearOperation()
 	{
 		Operation = EOperation::None;
 		OperationSetName = NAME_None;
 	}
 
-	const TArray<FAbstractSkeletonSet>& FSetDragDropOp::GetDraggedSets() const
+	const TArray<FAbstractSkeletonSet>& FSetCollectionEditor_SetDragDropOp::GetDraggedSets() const
 	{
 		return Sets;
+	}
+
+	TSharedRef<FSetBindingEditor_SetDragDropOp> FSetBindingEditor_SetDragDropOp::New(FName SetName)
+	{
+		TSharedRef<FSetBindingEditor_SetDragDropOp> Operation = MakeShared<FSetBindingEditor_SetDragDropOp>();
+		Operation->SetName = SetName;
+
+		Operation->Construct();
+
+		return Operation;
+	}
+
+	TSharedPtr<SWidget> FSetBindingEditor_SetDragDropOp::GetDefaultDecorator() const
+	{
+		return SNew(SBorder)
+		.Visibility(EVisibility::Visible)
+		.BorderImage(FAppStyle::GetBrush("Menu.Background"))
+		.Padding(FMargin(8.0f, 4.0f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(FMargin(2.0f))
+			[
+				SNew(SImage)
+				.Visibility_Lambda([this]()
+					{
+						return HoveredLabel != NAME_None ? EVisibility::Collapsed : EVisibility::Visible;
+					})
+				.Image(FAppStyle::Get().GetBrush("ClassIcon.GroupActor"))
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(FMargin(2.0f))
+			[
+				SNew(STextBlock)
+				.Visibility_Lambda([this]()
+					{
+						return HoveredLabel != NAME_None ? EVisibility::Collapsed : EVisibility::Visible;
+					})
+				.Text(FText::FromName(SetName))
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(FMargin(2.0f))
+			[
+				SNew(SImage)
+				.Visibility_Lambda([this]()
+					{
+						return HoveredLabel == NAME_None ? EVisibility::Collapsed : EVisibility::Visible;
+					})
+				.Image(FAppStyle::Get().GetBrush("Icons.Link"))
+				.ColorAndOpacity(FAppStyle::Get().GetSlateColor("Colors.AccentBlue"))
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(FMargin(2.0f))
+			[
+				SNew(SRichTextBlock)
+				.DecoratorStyleSet(&FAppStyle::Get())
+				.Visibility_Lambda([this]()
+					{
+						return HoveredLabel == NAME_None ? EVisibility::Collapsed : EVisibility::Visible;
+					})
+				.Text_Lambda([this]()
+					{
+						return FText::Format(LOCTEXT("BindAttributesToSetTooltip_SingleSet", "Bind <RichTextBlock.Bold>{0}</> to <RichTextBlock.Bold>{1}</>"), FText::FromName(HoveredLabel), FText::FromName(SetName));
+					})
+			]
+		];
 	}
 }
 

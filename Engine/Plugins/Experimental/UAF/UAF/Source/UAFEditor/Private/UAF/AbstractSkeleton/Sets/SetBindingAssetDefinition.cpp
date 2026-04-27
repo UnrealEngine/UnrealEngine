@@ -2,7 +2,7 @@
 
 #include "UAF/AbstractSkeleton/Sets/SetBindingAssetDefinition.h"
 
-#include "UAF/AbstractSkeleton/AbstractSkeletonEditor.h"
+#include "UAF/AbstractSkeleton/SetBindingEditor.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 
 #define LOCTEXT_NAMESPACE "UE::UAF"
@@ -28,7 +28,7 @@ EAssetCommandResult UAssetDefinition_AbstractSkeletonSetBinding::OpenAssets(cons
 	{
 		TArray<UObject*> Assets = OpenArgs.LoadObjects<UObject>();
 		
-		MakeShared<UE::UAF::Editor::FAbstractSkeletonEditor>()->InitEditor(Assets, OpenArgs.ToolkitHost);
+		MakeShared<UE::UAF::Editor::FSetBindingEditor>()->InitEditor(Assets, OpenArgs.ToolkitHost);
 	}
 
 	return EAssetCommandResult::Handled;

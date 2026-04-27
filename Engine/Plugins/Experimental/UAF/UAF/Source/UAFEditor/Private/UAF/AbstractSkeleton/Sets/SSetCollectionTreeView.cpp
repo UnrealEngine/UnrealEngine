@@ -67,7 +67,7 @@ namespace UE::UAF::Editor
 						{
 							Sets.Add(Selected->Set);
 						}
-						const TSharedRef<FSetDragDropOp> DragDropOp = FSetDragDropOp::New(MoveTemp(Sets));
+						const TSharedRef<FSetCollectionEditor_SetDragDropOp> DragDropOp = FSetCollectionEditor_SetDragDropOp::New(MoveTemp(Sets));
 						return FReply::Handled().BeginDragDrop(DragDropOp);
 					}
 
@@ -75,15 +75,15 @@ namespace UE::UAF::Editor
 				})
 			.OnDragEnter_Lambda([InItem, this](const FDragDropEvent& DragDropEvent)
 			{
-				const TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>();
+				const TSharedPtr<FSetCollectionEditor_SetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetCollectionEditor_SetDragDropOp>();
 				if (DragDropOp.IsValid())
 				{
-					DragDropOp->SetOperation(FSetDragDropOp::EOperation::Reparent, InItem->Set.SetName);
+					DragDropOp->SetOperation(FSetCollectionEditor_SetDragDropOp::EOperation::Reparent, InItem->Set.SetName);
 				}
 			})
 			.OnDragLeave_Lambda([this](const FDragDropEvent& DragDropEvent)
 			{
-				const TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>();
+				const TSharedPtr<FSetCollectionEditor_SetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetCollectionEditor_SetDragDropOp>();
 				if (DragDropOp.IsValid())
 				{
 					DragDropOp->ClearOperation();
@@ -95,7 +95,7 @@ namespace UE::UAF::Editor
 
 				TOptional<EItemDropZone> ReturnedDropZone;
 
-				const TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>();
+				const TSharedPtr<FSetCollectionEditor_SetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetCollectionEditor_SetDragDropOp>();
 				if (DragDropOp.IsValid())
 				{
 					bool bAnyDraggedSetAncestorOfTarget = false;
@@ -115,7 +115,7 @@ namespace UE::UAF::Editor
 			})
 			.OnAcceptDrop_Lambda([this](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, FSetCollectionTreeItemPtr TargetTreeItem) -> FReply
 				{
-					const TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>();
+					const TSharedPtr<FSetCollectionEditor_SetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetCollectionEditor_SetDragDropOp>();
 					if (DragDropOp.IsValid())
 					{
 						const FScopedTransaction Transaction(LOCTEXT("ReparentSets", "Reparent Set(s)"));
@@ -394,9 +394,9 @@ namespace UE::UAF::Editor
 
 	FReply SSetCollectionTreeView::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 	{
-		if (TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>())
+		if (TSharedPtr<FSetCollectionEditor_SetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetCollectionEditor_SetDragDropOp>())
 		{
-			DragDropOp->SetOperation(FSetDragDropOp::EOperation::Reparent, NAME_None);
+			DragDropOp->SetOperation(FSetCollectionEditor_SetDragDropOp::EOperation::Reparent, NAME_None);
 
 			return FReply::Handled();
 		}
@@ -405,7 +405,7 @@ namespace UE::UAF::Editor
 	
 	void SSetCollectionTreeView::OnDragLeave(const FDragDropEvent& DragDropEvent)
 	{
-		if (TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>())
+		if (TSharedPtr<FSetCollectionEditor_SetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetCollectionEditor_SetDragDropOp>())
 		{
 			DragDropOp->ClearOperation();
 		}
@@ -413,7 +413,7 @@ namespace UE::UAF::Editor
 	
 	FReply SSetCollectionTreeView::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 	{
-		if (TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>())
+		if (TSharedPtr<FSetCollectionEditor_SetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetCollectionEditor_SetDragDropOp>())
 		{
 			const FScopedTransaction Transaction(LOCTEXT("UnparentSets", "Unparent Set(s)"));
 			SetCollection->Modify();

@@ -95,11 +95,16 @@ public:
 					+ SOverlay::Slot()
 					.VAlign(VAlign_Center)
 					.HAlign(HAlign_Center)
-					.Padding(FMargin(28.f, 4.f))
 					[
-						SNew(SImage)
-						.ColorAndOpacity(this, &SAssetShortcut::GetAssetTint)
-						.Image(this, &SAssetShortcut::GetAssetIcon)
+						SNew(SBorder)
+						.BorderImage(FAppStyle::GetBrush("NoBorder"))
+						.Padding(FMargin(28.0f, 4.0f))
+						[
+							SNew(SImage)
+							.DesiredSizeOverride(FVector2D(20.0f, 20.0f))
+							.ColorAndOpacity(this, &SAssetShortcut::GetAssetTint)
+							.Image(this, &SAssetShortcut::GetAssetIcon)
+						]
 					]
 
 					+ SOverlay::Slot()
@@ -131,11 +136,16 @@ public:
 					+ SOverlay::Slot()
 					.VAlign(VAlign_Center)
 					.HAlign(HAlign_Center)
-					.Padding(FMargin(16.f, 4.f))
 					[
-						SNew(SImage)
-						.ColorAndOpacity(this, &SAssetShortcut::GetAssetTint)
-						.Image(this, &SAssetShortcut::GetAssetIcon)
+						SNew(SBorder)
+						.BorderImage(FAppStyle::GetBrush("NoBorder"))
+						.Padding(FMargin(18.0f, 4.0f))
+						[
+							SNew(SImage)
+							.DesiredSizeOverride(FVector2D(20.0f, 20.0f))
+							.ColorAndOpacity(this, &SAssetShortcut::GetAssetTint)
+							.Image(this, &SAssetShortcut::GetAssetIcon)
+						]
 					]
 
 					+ SOverlay::Slot()
@@ -564,24 +574,28 @@ void SAssetFamilyShortcutBar::BuildShortcuts()
 		FAssetData AssetData = AssetFamily->FindAssetOfType(Class);
 		HorizontalBox->AddSlot()
 		.AutoWidth()
-		.Padding(0.0f, 4.0f, 16.0f, 4.0f)
 		[
-			SNew(SAssetShortcut, WeakHostingApp.Pin().ToSharedRef(), AssetFamily.ToSharedRef(), AssetData, ThumbnailPool.ToSharedRef())
-			.Visibility_Lambda([Class]()
-			{
-				IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-
-				bool bIsVisible = false;
-				TWeakPtr<IAssetTypeActions> AssetTypeActions = AssetTools.GetAssetTypeActionsForClass(Class);
-				if (AssetTypeActions.IsValid())
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("NoBorder"))
+			.Padding(FMargin(0.0f, 4.0f, 16.0f, 4.0f))
+			[
+				SNew(SAssetShortcut, WeakHostingApp.Pin().ToSharedRef(), AssetFamily.ToSharedRef(), AssetData, ThumbnailPool.ToSharedRef())
+				.Visibility_Lambda([Class]()
 				{
-					if (const UClass* SupportedClass = AssetTypeActions.Pin()->GetSupportedClass())
+					IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+
+					bool bIsVisible = false;
+					TWeakPtr<IAssetTypeActions> AssetTypeActions = AssetTools.GetAssetTypeActionsForClass(Class);
+					if (AssetTypeActions.IsValid())
 					{
-						bIsVisible = AssetTools.GetAssetClassPathPermissionList(EAssetClassAction::ViewAsset)->PassesFilter(SupportedClass->GetClassPathName().ToString());
+						if (const UClass* SupportedClass = AssetTypeActions.Pin()->GetSupportedClass())
+						{
+							bIsVisible = AssetTools.GetAssetClassPathPermissionList(EAssetClassAction::ViewAsset)->PassesFilter(SupportedClass->GetClassPathName().ToString());
+						}
 					}
-				}
-				return bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
-			})
+					return bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+			]
 		];
 	}
 }

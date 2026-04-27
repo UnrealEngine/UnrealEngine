@@ -17,7 +17,7 @@ class UAbstractSkeletonSetBinding;
 
 namespace UE::UAF::Editor
 {
-	class SSetBinding : public SCompoundWidget, public FSelfRegisteringEditorUndoClient
+	class SSetBinding : public SCompoundWidget
 	{
 		SLATE_BEGIN_ARGS(SSetBinding) {}
 		SLATE_END_ARGS()
@@ -117,16 +117,10 @@ namespace UE::UAF::Editor
 
 		void Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonSetBinding> InSetBinding);
 
-		void SetSetBinding(TWeakObjectPtr<UAbstractSkeletonSetBinding> InSetBinding);
-
 	private:
 		/** SCompoundWidget */
 		virtual void Tick(const FGeometry& AllocatedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 		virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
-
-		/** FSelfRegisteringEditorUndoClient interface */
-		virtual void PostUndo(bool bSuccess) override;
-		virtual void PostRedo(bool bSuccess) override;
 
 		void RepopulateTreeData();
 
@@ -152,7 +146,6 @@ namespace UE::UAF::Editor
 	public:
 		TWeakObjectPtr<UAbstractSkeletonSetBinding> SetBinding;
 
-	private:
 		TSharedPtr<STreeView<TSharedPtr<ITreeItem>>> TreeView;
 
 		TArray<TSharedPtr<ITreeItem>> RootItems;
@@ -164,6 +157,8 @@ namespace UE::UAF::Editor
 		FDelegateHandle OnBindingsChangedHandle;
 
 		bool bTreeDirty = false;
+
+		friend ITreeItem;
 	};
 
 }

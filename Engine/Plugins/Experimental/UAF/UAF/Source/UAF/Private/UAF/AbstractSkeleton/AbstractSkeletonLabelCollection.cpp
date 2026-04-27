@@ -6,53 +6,118 @@
 
 #if WITH_EDITOR
 
-bool UAbstractSkeletonLabelCollection::AddLabel(const FName InLabel)
+void UAbstractSkeletonLabelCollection::PostEditUndo()
 {
-	if (!HasLabel(InLabel))
-	{
-		Labels.Add(InLabel);
-		return true;
-	}
-	else
-	{
-		return false;
-	}
+	Super::PostEditUndo();
+
+	OnLabelsChanged();
 }
 
-bool UAbstractSkeletonLabelCollection::RenameLabel(const FName InOldLabel, const FName InNewLabel)
+bool UAbstractSkeletonLabelCollection::AddLabel(const FName InLabel)
 {
-	const int32 ExistingLabelIndex = Labels.Find(InOldLabel);
+	if (HasLabel(InLabel))
+	{
+		return false;
+	}
+
+	Modify();
+	Labels.Add(InLabel);
+	OnLabelsChanged();
 	
-	if (ExistingLabelIndex == INDEX_NONE)
+	return true;
+}
+
+bool UAbstractSkeletonLabelCollection::MoveLabelBefore(const FName LabelToInsert, const FName ExistingLabel)
+{
+	if (!HasLabel(ExistingLabel))
 	{
 		return false;
 	}
 
-	if (HasLabel(InNewLabel))
+	Modify();
+	Labels.Remove(LabelToInsert);
+	const int32 ExistingLabelIndex = Labels.IndexOfByKey(ExistingLabel);
+	Labels.Insert(LabelToInsert, ExistingLabelIndex);
+	OnLabelsChanged();
+
+	return true;
+}
+
+bool UAbstractSkeletonLabelCollection::MoveLabelAfter(const FName LabelToInsert, const FName ExistingLabel)
+{
+	if (!HasLabel(ExistingLabel))
 	{
 		return false;
 	}
 
-	Labels[ExistingLabelIndex] = InNewLabel;
+	Modify();
+	Labels.Remove(LabelToInsert);
+	const int32 ExistingLabelIndex = Labels.IndexOfByKey(ExistingLabel);
+	Labels.Insert(LabelToInsert, ExistingLabelIndex + 1);
+	OnLabelsChanged();
+
+	return true;
+}
+
+bool UAbstractSkeletonLabelCollection::SwapLabels(const FName LabelA, const FName LabelB)
+{
+	const int32 LabelAIndex = Labels.IndexOfByKey(LabelA);
+	const int32 LabelBIndex = Labels.IndexOfByKey(LabelB);
+
+	if (LabelAIndex == INDEX_NONE || LabelBIndex == INDEX_NONE)
+	{
+		return false;
+	}
+
+	Modify();
+	Labels.Swap(LabelAIndex, LabelBIndex);
+	OnLabelsChanged();
+
+	return true;
+}
+
+bool UAbstractSkeletonLabelCollection::RenameLabel(const FName OldLabel, const FName NewLabel)
+{
+	const int32 OldLabelIndex = Labels.IndexOfByKey(OldLabel);
+	if (OldLabelIndex == INDEX_NONE)
+	{
+		return false;
+	}
+
+	if (HasLabel(NewLabel))
+	{
+		return false;
+	}
+
+	Modify();
+	Labels[OldLabelIndex] = NewLabel;
+	OnLabelsChanged();
+
 	return true;
 }
 
 bool UAbstractSkeletonLabelCollection::RemoveLabel(const FName InLabel)
 {
-	if (HasLabel(InLabel))
-	{
-		Labels.Remove(InLabel);
-		return true;
-	}
-	else
+	if (!HasLabel(InLabel))
 	{
 		return false;
 	}
+	
+	Modify();
+	Labels.Remove(InLabel);
+	OnLabelsChanged();
+	
+	return true;
 }
 
-TArray<FName>& UAbstractSkeletonLabelCollection::GetMutableLabels()
+FDelegateHandle UAbstractSkeletonLabelCollection::RegisterOnLabelsChanged(FSimpleMulticastDelegate::FDelegate&& InDelegate)
 {
-	return Labels;
+	return OnLabelsChangedDelegate.Add(InDelegate);
+}
+
+bool UAbstractSkeletonLabelCollection::UnregisterOnLabelsChanged(const FDelegateHandle InHandle)
+{
+	return OnLabelsChangedDelegate.Remove(InHandle);
 }
 
 #endif // WITH_EDITOR
@@ -66,3 +131,11 @@ TConstArrayView<FName> UAbstractSkeletonLabelCollection::GetLabels() const
 {
 	return Labels;
 }
+
+void UAbstractSkeletonLabelCollection::OnLabelsChanged() const
+{
+#if WITH_EDITOR
+	OnLabelsChangedDelegate.Broadcast();	
+#endif // WITH_EDITOR
+}
+

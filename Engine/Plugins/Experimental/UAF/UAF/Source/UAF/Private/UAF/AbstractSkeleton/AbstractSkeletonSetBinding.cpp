@@ -9,28 +9,76 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AbstractSkeletonSetBinding)
 
+#if WITH_EDITOR
+
 void UAbstractSkeletonSetBinding::PostLoad()
 {
 	Super::PostLoad();
 
-#if WITH_EDITOR
 	AddDefaultAttributes();
 	FilterOrphanedBindings();
-#endif
 
-#if WITH_EDITOR
-	if (Skeleton)
-	{
-		Skeleton->RegisterOnSkeletonHierarchyChanged(USkeleton::FOnSkeletonHierarchyChanged::CreateUObject(this, &UAbstractSkeletonSetBinding::OnSkeletonChanged));
-		Skeleton->RegisterOnReferenceSkeletonChanged(USkeleton::FOnReferenceSkeletonChanged::CreateUObject(this, &UAbstractSkeletonSetBinding::OnSkeletonChanged));
-	}
-
-	if (SetCollection)
-	{
-		SetCollectionChangedHandle = SetCollection->RegisterOnSetsChanged(FSimpleMulticastDelegate::FDelegate::CreateUObject(this, &UAbstractSkeletonSetBinding::OnSetCollectionChanged));
-	}
-#endif
+	RegisterSkeletonDelegates();
+	RegisterSetCollectionDelegates();
 }
+
+void UAbstractSkeletonSetBinding::PreEditUndo()
+{
+	Super::PreEditUndo();
+
+	UnregisterSkeletonDelegates();
+	UnregisterSetCollectionDelegates();
+}
+
+void UAbstractSkeletonSetBinding::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	RegisterSkeletonDelegates();
+	RegisterSetCollectionDelegates();
+
+	OnBindingsChanged();
+}
+
+void UAbstractSkeletonSetBinding::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+
+	if (PropertyAboutToChange)
+	{
+		const FName PropertyName = PropertyAboutToChange->GetFName();
+
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(UAbstractSkeletonSetBinding, Skeleton))
+		{
+			UnregisterSkeletonDelegates();
+		}
+		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UAbstractSkeletonSetBinding, SetCollection))
+		{
+			UnregisterSetCollectionDelegates();
+		}
+	}
+}
+
+void UAbstractSkeletonSetBinding::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UAbstractSkeletonSetBinding, Skeleton))
+	{
+		ClearBindings();
+		RegisterSkeletonDelegates();
+		OnSkeletonChanged();
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UAbstractSkeletonSetBinding, SetCollection))
+	{
+		ClearBindings();
+		RegisterSetCollectionDelegates();
+	}
+}
+
+#endif // WITH_EDITOR
 
 void UAbstractSkeletonSetBinding::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 {
@@ -275,6 +323,14 @@ const TConstArrayView<FAbstractSkeleton_AttributeBinding> UAbstractSkeletonSetBi
 	return AttributeBindings;
 }
 
+void UAbstractSkeletonSetBinding::ClearBindings()
+{
+	BoneBindings.Empty();
+	AttributeBindings.Empty();
+
+	OnBindingsChanged();
+}
+
 void UAbstractSkeletonSetBinding::OnBindingsChanged()
 {
 	RebuildBindingData();
@@ -292,8 +348,44 @@ void UAbstractSkeletonSetBinding::RebuildBindingData()
 
 #if WITH_EDITOR
 
+void UAbstractSkeletonSetBinding::RegisterSkeletonDelegates()
+{
+	if (Skeleton)
+	{
+		Skeleton->RegisterOnSkeletonHierarchyChanged(USkeleton::FOnSkeletonHierarchyChanged::CreateUObject(this, &UAbstractSkeletonSetBinding::OnSkeletonChanged));
+		Skeleton->RegisterOnReferenceSkeletonChanged(USkeleton::FOnReferenceSkeletonChanged::CreateUObject(this, &UAbstractSkeletonSetBinding::OnSkeletonChanged));
+	}
+}
+
+void UAbstractSkeletonSetBinding::UnregisterSkeletonDelegates()
+{
+	if (Skeleton)
+	{
+		Skeleton->UnregisterOnSkeletonHierarchyChanged(this);
+		Skeleton->UnregisterOnReferenceSkeletonChanged(this);
+	}
+}
+
+void UAbstractSkeletonSetBinding::RegisterSetCollectionDelegates()
+{
+	if (SetCollection)
+	{
+		SetCollectionChangedHandle = SetCollection->RegisterOnSetsChanged(FSimpleMulticastDelegate::FDelegate::CreateUObject(this, &UAbstractSkeletonSetBinding::OnSetCollectionChanged));
+	}
+}
+
+void UAbstractSkeletonSetBinding::UnregisterSetCollectionDelegates()
+{
+	if (SetCollection)
+	{
+		SetCollection->UnregisterOnSetsChanged(SetCollectionChangedHandle);
+	}
+}
+
 void UAbstractSkeletonSetBinding::FilterOrphanedBindings()
 {
+	Modify();
+	
 	TSet<FName> ValidSetNames;
 
 	// While 'None' is not a valid set name, it is used internally
@@ -322,12 +414,13 @@ void UAbstractSkeletonSetBinding::FilterOrphanedBindings()
 
 	if (CountRemoved > 0)
 	{
-		OnBindingsChanged();
 		UE_LOGF(LogAnimation, Warning, "Removed %d bindings whilst loading '%ls' due to those sets no longer existing in Set Collection '%ls'",
 			CountRemoved,
 			*GetFullName(),
 			SetCollection ? *SetCollection->GetFullName() : TEXT("None"));
 	}
+
+	OnBindingsChanged();
 }
 
 #endif // WITH_EDITOR
@@ -341,25 +434,15 @@ bool UAbstractSkeletonSetBinding::SetSkeleton(const TObjectPtr<USkeleton> InSkel
 	}
 
 #if WITH_EDITOR
-	if (Skeleton)
-	{
-		Skeleton->UnregisterOnSkeletonHierarchyChanged(this);
-		Skeleton->UnregisterOnReferenceSkeletonChanged(this);
-	}
+	UnregisterSkeletonDelegates();
 #endif
 
+	Modify();
 	Skeleton = InSkeleton;
-	BoneBindings.Empty();
-	AttributeBindings.Empty();
-
-	OnBindingsChanged();
+	ClearBindings();
 
 #if WITH_EDITOR
-	if (InSkeleton)
-	{
-		InSkeleton->RegisterOnSkeletonHierarchyChanged(USkeleton::FOnSkeletonHierarchyChanged::CreateUObject(this, &UAbstractSkeletonSetBinding::OnSkeletonChanged));
-		InSkeleton->RegisterOnReferenceSkeletonChanged(USkeleton::FOnReferenceSkeletonChanged::CreateUObject(this, &UAbstractSkeletonSetBinding::OnSkeletonChanged));
-	}
+	RegisterSkeletonDelegates();
 #endif
 
 	return true;
@@ -379,23 +462,14 @@ bool UAbstractSkeletonSetBinding::SetSetCollection(const TObjectPtr<UAbstractSke
 	}
 
 #if WITH_EDITOR
-	if (SetCollection)
-	{
-		SetCollection->UnregisterOnSetsChanged(SetCollectionChangedHandle);
-	}
+	UnregisterSetCollectionDelegates();
 #endif
 
 	SetCollection = InSetCollection;
-	BoneBindings.Empty();
-	AttributeBindings.Empty();
-
-	OnBindingsChanged();
+	ClearBindings();
 
 #if WITH_EDITOR
-	if (InSetCollection)
-	{
-		SetCollectionChangedHandle = InSetCollection->RegisterOnSetsChanged(FSimpleMulticastDelegate::FDelegate::CreateUObject(this, &UAbstractSkeletonSetBinding::OnSetCollectionChanged));
-	}
+	RegisterSetCollectionDelegates();
 #endif
 
 	return true;
@@ -411,11 +485,17 @@ TObjectPtr<const UAbstractSkeletonSetCollection> UAbstractSkeletonSetBinding::Ge
 void UAbstractSkeletonSetBinding::OnSkeletonChanged()
 {
 	RebuildBindingData();
+
+#if WITH_EDITOR
+	// Notify external listeners a change has been made
+	OnSkeletonChangedDelegate.Broadcast();
+#endif
 }
 
 void UAbstractSkeletonSetBinding::OnSetCollectionChanged()
 {
 	FilterOrphanedBindings();
+	OnBindingsChanged();
 	RebuildBindingData();
 }
 
@@ -427,6 +507,16 @@ FDelegateHandle UAbstractSkeletonSetBinding::RegisterOnBindingsChanged(FSimpleMu
 bool UAbstractSkeletonSetBinding::UnregisterOnBindingsChanged(const FDelegateHandle InHandle)
 {
 	return OnBindingsChangedDelegate.Remove(InHandle);
+}
+
+FDelegateHandle UAbstractSkeletonSetBinding::RegisterOnSkeletonChanged(FSimpleMulticastDelegate::FDelegate&& InDelegate)
+{
+	return OnSkeletonChangedDelegate.Add(InDelegate);
+}
+
+bool UAbstractSkeletonSetBinding::UnregisterOnSkeletonChanged(const FDelegateHandle InHandle)
+{
+	return OnSkeletonChangedDelegate.Remove(InHandle);
 }
 
 #endif // WITH_EDITOR
