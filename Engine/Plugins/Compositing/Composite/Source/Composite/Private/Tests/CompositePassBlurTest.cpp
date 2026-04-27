@@ -45,16 +45,17 @@ struct FBlurScenario
 {
 	const TCHAR* Label;
 	FLinearColor  Input;
-	int32         Radius;
+	FIntPoint     Radius;
 	bool          bAlphaOnly;
 };
 
 static const FBlurScenario GScenarios[] =
 {
 	// Uniform inputs: blurring any constant field returns the same constant.
-	{ TEXT("UniformSmallRadius"),  { 0.5f, 0.3f, 0.7f, 0.8f }, 4,  false },
-	{ TEXT("UniformLargeRadius"),  { 0.2f, 0.6f, 0.4f, 1.0f }, 16, false },
-	{ TEXT("AlphaOnlyUniform"),    { 0.8f, 0.4f, 0.2f, 0.6f }, 8,  true  },
+	{ TEXT("UniformSmallRadius"),      { 0.5f, 0.3f, 0.7f, 0.8f }, { 4,  4  }, false },
+	{ TEXT("UniformLargeRadius"),      { 0.2f, 0.6f, 0.4f, 1.0f }, { 16, 16 }, false },
+	{ TEXT("AlphaOnlyUniform"),        { 0.8f, 0.4f, 0.2f, 0.6f }, { 8,  8  }, true  },
+	{ TEXT("UniformAsymmetricRadius"), { 0.3f, 0.7f, 0.5f, 0.9f }, { 8,  2  }, false },
 };
 
 }  // namespace Blur
@@ -79,7 +80,7 @@ bool FCompositeBlurPassTest::RunTest(const FString& Parameter)
 	{
 		const FBlurScenario& S = GScenarios[i];
 		FCompositePassBlurProxy Proxy(GetDefaultInputDeclArray());
-		Proxy.Radius    = S.Radius;
+		Proxy.Radius     = S.Radius;
 		Proxy.bAlphaOnly = S.bAlphaOnly;
 		Proxies.Emplace(MoveTemp(Proxy));
 	}
@@ -210,7 +211,7 @@ bool FCompositeBlurStepPassTest::RunTest(const FString& Parameter)
 	ResultRDG.SetNumZeroed(4);
 
 	FCompositePassBlurProxy BlurProxy(GetDefaultInputDeclArray());
-	BlurProxy.Radius    = BlurRadius;
+	BlurProxy.Radius     = FIntPoint(BlurRadius, BlurRadius);
 	BlurProxy.bAlphaOnly = false;
 
 	FCompositeTestView TestView;
@@ -341,7 +342,7 @@ bool FCompositeBlurAlphaOnlyPassTest::RunTest(const FString& Parameter)
 	ResultRDG.SetNumZeroed(4);
 
 	FCompositePassBlurProxy BlurProxy(GetDefaultInputDeclArray());
-	BlurProxy.Radius     = BlurRadius;
+	BlurProxy.Radius     = FIntPoint(BlurRadius, BlurRadius);
 	BlurProxy.bAlphaOnly = true;
 
 	FCompositeTestView TestView;
