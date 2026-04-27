@@ -26,6 +26,7 @@ const FString FChaosClothAssetEditorCommands::ToggleConstructionViewSeamsIdentif
 const FString FChaosClothAssetEditorCommands::ToggleConstructionViewSeamsCollapseIdentifier = TEXT("ToggleConstructionViewSeamsCollapse");
 const FString FChaosClothAssetEditorCommands::ToggleConstructionViewSurfaceNormalsIdentifier = TEXT("ToggleConstructionViewSurfaceNormals");
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // For OpenClothEditor
 FChaosClothAssetEditorCommands::FChaosClothAssetEditorCommands()
 	: TBaseCharacterFXEditorCommands<FChaosClothAssetEditorCommands>("ChaosClothAssetEditor",
 		LOCTEXT("ContextDescription", "Cloth Editor"), 
@@ -33,6 +34,9 @@ FChaosClothAssetEditorCommands::FChaosClothAssetEditorCommands()
 		FChaosClothAssetEditorStyle::Get().GetStyleSetName())
 {
 }
+
+FChaosClothAssetEditorCommands::~FChaosClothAssetEditorCommands() = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FChaosClothAssetEditorCommands::RegisterCommands()
 {

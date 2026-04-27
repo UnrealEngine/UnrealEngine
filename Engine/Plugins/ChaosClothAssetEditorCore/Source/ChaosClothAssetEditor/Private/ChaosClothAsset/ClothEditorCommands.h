@@ -11,6 +11,14 @@ class CHAOSCLOTHASSETEDITOR_API FChaosClothAssetEditorCommands : public TBaseCha
 public:
 
 	FChaosClothAssetEditorCommands();
+	~FChaosClothAssetEditorCommands();
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // For OpenClothEditor
+	FChaosClothAssetEditorCommands(const FChaosClothAssetEditorCommands&) = default;
+	FChaosClothAssetEditorCommands(FChaosClothAssetEditorCommands&&) = default;
+	FChaosClothAssetEditorCommands& operator=(const FChaosClothAssetEditorCommands&) = default;
+	FChaosClothAssetEditorCommands& operator=(FChaosClothAssetEditorCommands&&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// TBaseCharacterFXEditorCommands<> interface
 	virtual void RegisterCommands() override;
