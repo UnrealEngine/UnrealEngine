@@ -743,27 +743,47 @@ namespace UE::Mutable::Private
         	
         case EOpType::SK_NEW:
         {
-        		FOperation::FSkeletalMeshNewArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshNewArgs>(at);
+			FOperation::FSkeletalMeshNewArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshNewArgs>(at);
+			
+			const TArray<FOperation::ADDRESS>& MaterialAddresses = program.ConstantUInt32Lists[Args.MaterialSlotMaterials];
+			const TArray<FOperation::ADDRESS>& LODsAddresses = program.ConstantUInt32Lists[Args.LODs];
 				
-        		const TArray<FOperation::ADDRESS>& MaterialAddresses = program.ConstantUInt32Lists[Args.MaterialSlotMaterials];
-        		const TArray<FOperation::ADDRESS>& LODsAddresses = program.ConstantUInt32Lists[Args.LODs];
+			for (int32 MaterialIndex = 0; MaterialIndex < MaterialAddresses.Num(); ++MaterialIndex)
+			{
+				const FOperation::ADDRESS MaterialAddress = MaterialAddresses[MaterialIndex];
+			
+				f(MaterialAddress); 
+			}
 					
-        		for (int32 MaterialIndex = 0; MaterialIndex < MaterialAddresses.Num(); ++MaterialIndex)
-        		{
-        			const FOperation::ADDRESS MaterialAddress = MaterialAddresses[MaterialIndex];
-        		
-        			f(MaterialAddress); 
-        		}
-						
-        		for (uint8 LODIndex = 0; LODIndex < LODsAddresses.Num(); ++LODIndex)
-        		{
-        			const FOperation::ADDRESS LODAddress = LODsAddresses[LODIndex];
-								
-        			f(LODAddress); 
-        		}
+			for (uint8 LODIndex = 0; LODIndex < LODsAddresses.Num(); ++LODIndex)
+			{
+				const FOperation::ADDRESS LODAddress = LODsAddresses[LODIndex];
+							
+				f(LODAddress); 
+			}
 
-        		break;
+			break;
         }
+
+		case EOpType::SK_MORPH:
+		{
+			FOperation::FSkeletalMeshMorphArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshMorphArgs>(at);
+			
+			f(Args.Base);
+			f(Args.Factor);
+
+			break;
+		}
+
+		case EOpType::SK_MATERIALMODIFY:
+		{
+			FOperation::FSkeletalMeshMaterialModifyArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshMaterialModifyArgs>(at);
+			
+			f(Args.SkeletalMesh);
+			f(Args.NewMaterial);
+
+			break;
+		}
 
 		case EOpType::IN_ADDEXTENSIONDATA:
 		{
@@ -777,12 +797,12 @@ namespace UE::Mutable::Private
 
 		case EOpType::IN_ADDOVERRIDEMATERIAL:
 		{
-        		const FOperation::InstanceAddOverrideMaterialArgs Args = program.GetOpArgs<FOperation::InstanceAddOverrideMaterialArgs>(at);
+			const FOperation::InstanceAddOverrideMaterialArgs Args = program.GetOpArgs<FOperation::InstanceAddOverrideMaterialArgs>(at);
 
-        		f(Args.Instance);
-        		f(Args.Material);
+			f(Args.Instance);
+			f(Args.Material);
 
-        		break;
+			break;
 		}
 
 		case EOpType::IN_ADDOVERLAYMATERIAL:
