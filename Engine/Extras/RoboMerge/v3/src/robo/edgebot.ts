@@ -232,7 +232,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			this.updateLastCl(changesFetched, changeIndex, targetCl)
 		}
 		else {
-			this.gate.calcNumChangesRemaining(changesFetched, changeIndex)
+			this.gate.numChangesRemaining = this.gate.calcNumChangesRemaining(changesFetched, changeIndex)
 		}
 	}
 
