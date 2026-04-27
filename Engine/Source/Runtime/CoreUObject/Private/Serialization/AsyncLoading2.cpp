@@ -3298,8 +3298,8 @@ public:
 				}
 				else
 				{
-					UE_LOGF(LogSerialization, Warning, "Memory map bulk data from chunk '%ls', offset '%lld', size '%lld' FAILED",
-						*LexToString(BulkData.BulkChunkId), Meta.GetOffset(), Meta.GetSize());
+					UE_LOGF(LogSerialization, Warning, "Memory map bulk data from chunk '%ls', offset '%lld', size '%lld' FAILED: %ls",
+						*LexToString(BulkData.BulkChunkId), Meta.GetOffset(), Meta.GetSize(), *Status.Status().ToString());
 
 					BulkData.ForceBulkDataResident();
 				}
