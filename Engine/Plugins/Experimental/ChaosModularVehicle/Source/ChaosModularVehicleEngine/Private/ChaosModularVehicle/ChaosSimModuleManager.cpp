@@ -399,10 +399,14 @@ void FChaosSimModuleManager::ParallelUpdateVehicles()
 			// We process all events we find to never miss one
 			for (int32 VehicleIdx = 0; VehicleIdx < NextAsyncOutput->VehicleOutputs.Num(); ++VehicleIdx)
 			{
-				TArray<Chaos::FCreatedModule>& NewlyCreatedModuleGuids = NextAsyncOutput->VehicleOutputs[VehicleIdx]->VehicleSimOutput.NewlyCreatedModuleGuids;
-				if (NewlyCreatedModuleGuids.Num() > 0 && VehicleIdx < CombinedNewlyCreatedModuleGuids.Num())
+				if (NextAsyncOutput->VehicleOutputs[VehicleIdx])
 				{
-					CombinedNewlyCreatedModuleGuids[VehicleIdx].ModuleEvents.Append(NewlyCreatedModuleGuids);
+					TArray<Chaos::FCreatedModule>&NewlyCreatedModuleGuids =
+						NextAsyncOutput->VehicleOutputs[VehicleIdx]->VehicleSimOutput.NewlyCreatedModuleGuids;
+					if (NewlyCreatedModuleGuids.Num() > 0 && VehicleIdx < CombinedNewlyCreatedModuleGuids.Num())
+					{
+						CombinedNewlyCreatedModuleGuids[VehicleIdx].ModuleEvents.Append(NewlyCreatedModuleGuids);
+					}
 				}
 			}
 			OutputRecord.ConsumeOutput(MoveTemp(NextAsyncOutput));
