@@ -6,6 +6,23 @@
 
 FBox FDataflowScaleVectorSampler::GetRenderBounds() const
 {
+	FBox RenderBounds = FBox(ForceInit);
+
+	if (VectorSampler.IsValid() || FloatSampler.IsValid())
+	{
+		if (VectorSampler.IsValid())
+		{
+			RenderBounds += VectorSampler->GetRenderBounds();
+		}
+
+		if (FloatSampler.IsValid())
+		{
+			RenderBounds += FloatSampler->GetRenderBounds();
+		}
+
+		return RenderBounds;
+	}
+
 	return FBox(FVector(-50.0), FVector(50.0));
 }
 

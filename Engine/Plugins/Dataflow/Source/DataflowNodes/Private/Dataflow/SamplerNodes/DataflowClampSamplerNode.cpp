@@ -6,6 +6,11 @@
 
 FBox FDataflowClampFloatSampler::GetRenderBounds() const
 {
+	if (Sampler.IsValid())
+	{
+		return Sampler->GetRenderBounds();
+	}
+
 	return FBox(FVector(-50.0), FVector(50.0));
 }
 

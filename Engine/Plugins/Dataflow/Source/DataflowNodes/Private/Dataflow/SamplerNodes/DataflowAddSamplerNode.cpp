@@ -9,7 +9,28 @@
 
 FBox FDataflowAddFloatSampler::GetRenderBounds() const
 {
-	return FBox(FVector(-50.0), FVector(50.0));
+	FBox RenderBounds = FBox(ForceInit);
+
+	int32 NumAddedRenderBounds = 0;
+
+	for (const TSharedPtr<const FDataflowFloatSamplerBase>& Sampler : Samplers)
+	{
+		if (Sampler.IsValid())
+		{
+			RenderBounds += Sampler->GetRenderBounds();
+		}
+
+		NumAddedRenderBounds++;
+	}
+
+	if (NumAddedRenderBounds)
+	{
+		return RenderBounds;
+	}
+	else
+	{
+		return FBox(FVector(-50.0), FVector(50.0));
+	}
 }
 
 void FDataflowAddFloatSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const
@@ -37,7 +58,28 @@ void FDataflowAddFloatSampler::Sample(TArrayView<const FVector3f> Positions, TAr
 
 FBox FDataflowAddVectorSampler::GetRenderBounds() const
 {
-	return FBox(FVector(-50.0), FVector(50.0));
+	FBox RenderBounds = FBox(ForceInit);
+
+	int32 NumAddedRenderBounds = 0;
+
+	for (const TSharedPtr<const FDataflowVectorSamplerBase>& Sampler : Samplers)
+	{
+		if (Sampler.IsValid())
+		{
+			RenderBounds += Sampler->GetRenderBounds();
+		}
+
+		NumAddedRenderBounds++;
+	}
+
+	if (NumAddedRenderBounds)
+	{
+		return RenderBounds;
+	}
+	else
+	{
+		return FBox(FVector(-50.0), FVector(50.0));
+	}
 }
 
 void FDataflowAddVectorSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<FVector3f> OutValues) const
