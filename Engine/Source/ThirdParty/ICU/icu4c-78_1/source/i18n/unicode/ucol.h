@@ -1582,7 +1582,7 @@ class Predicate {
         return match(lhs, rhs);
     }
 
-#if defined(__cpp_char8_t)
+#if defined(__cpp_lib_char8_t)
     /** @internal */
     bool operator()(std::u8string_view lhs, std::u8string_view rhs) const {
         return match({reinterpret_cast<const char*>(lhs.data()), lhs.length()},
