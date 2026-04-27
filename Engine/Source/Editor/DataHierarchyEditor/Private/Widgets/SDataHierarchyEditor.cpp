@@ -24,6 +24,7 @@
 #include "ToolMenus.h"
 #include "DataHierarchyEditorStyle.h"
 #include "SPositiveActionButton.h"
+#include "Algo/AnyOf.h"
 #include "Styling/SlateIconFinder.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -1189,6 +1190,20 @@ TSharedPtr<SWidget> SDataHierarchyEditor::SummonContextMenuForSelectedRows(bool 
 		return nullptr;
 	}
 	
+	// In the hierarchy view, if there is no source view, items will no have anything in their context menu.
+	const bool bOneViewModelIsItem = Algo::AnyOf(ViewModels, [](const TSharedPtr<FHierarchyElementViewModel>& ElementView) -> bool
+	{
+		if (const UHierarchyElement* HierachyElementData = ElementView && ElementView.IsValid() ? ElementView->GetData() : nullptr)
+		{
+			return HierachyElementData->IsA<UHierarchyItem>();
+		}
+		return false;
+	});
+	if (bFromHierarchy && !SourceTreeView && bOneViewModelIsItem)
+	{
+		return nullptr;
+	}
+
 	return SummonContextMenu(ViewModels);
 }
 
