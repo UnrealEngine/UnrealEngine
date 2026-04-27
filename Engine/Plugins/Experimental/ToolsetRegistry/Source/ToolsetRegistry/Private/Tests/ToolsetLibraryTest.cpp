@@ -136,6 +136,24 @@ void FToolsetLibrarySpec::Define()
 		TestFalse("Property not modified", TestObject->DefaultsOnlyProperty);
 	});
 
+	It("Returns false when property value cannot be deserialized.", [this]()
+	{
+		UToolsetJsonTestObject* TestObject = NewObject<UToolsetJsonTestObject>();
+		TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+		JsonObject->SetStringField(TEXT("structProperty"), TEXT("not-a-vector"));
+		AddExpectedError(TEXT("Unable to import JSON string into Vector property StructProperty"),
+			EAutomationExpectedErrorFlags::Contains, 1);
+		FToolCallExceptionHandler ExceptionHandler;
+		ExceptionHandler.CaptureErrorsIn(
+			[&]()
+			{
+				TestFalse("SetProp", UToolsetLibrary::SetObjectProperties(
+					TestObject, JsonToString(JsonObject.ToSharedRef())));
+			});
+		TestEqual("Property not modified", TestObject->StructProperty, FVector::ZeroVector);
+		TestNotEqual(TEXT("Raised error"), *ExceptionHandler.GetException(), TEXT(""));
+	});
+
 	It("Returns false when setting instance-only properties on templates.", [this]()
 	{
 		UToolsetJsonTestObject* TestObject =
