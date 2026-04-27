@@ -129,6 +129,10 @@ namespace GenerateStaticMeshLODProcessHelpers
 			{
 				MaterialIndex = PolygonGroupID.GetValue();
 			}
+			if (!MaterialSet.IsValidIndex(MaterialIndex))
+			{
+				MaterialIndex = 0;
+			}
 			PolygonGroupToMaterialIndex.Add(PolygonGroupID, MaterialIndex);
 		}
 
