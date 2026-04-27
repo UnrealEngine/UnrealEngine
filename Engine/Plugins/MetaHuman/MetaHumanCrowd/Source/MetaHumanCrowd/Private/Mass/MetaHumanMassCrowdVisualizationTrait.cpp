@@ -80,7 +80,7 @@ void UMetaHumanMassCrowdVisualizationTrait::BuildTemplate(FMassEntityTemplateBui
 		FMetaHumanAppearanceSharedFragment SharedFragmentValues;
 		if (LIKELY(BuildContext.IsInspectingData() == false))
 		{
-			SharedFragmentValues.AssignedAppearanceIndices = RepresentationSubsystem->InitializeMetaHumanInstanceRegistry(CharacterInstances, ParentAnimSequence, HeadMaterialOverrides);
+			SharedFragmentValues.AssignedAppearanceIndices = RepresentationSubsystem->InitializeMetaHumanInstanceRegistry(CharacterInstances, HeadMaterialOverrides);
 		}
 		BuildContext.AddSharedFragment(EntityManager.GetOrCreateSharedFragment<FMetaHumanAppearanceSharedFragment>(SharedFragmentValues));
 		BuildContext.AddFragment<FMetaHumanMassIdentityFragment>();
