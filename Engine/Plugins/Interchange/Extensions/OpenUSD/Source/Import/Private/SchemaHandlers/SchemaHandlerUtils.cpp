@@ -9,6 +9,7 @@
 #include "SchemaHandlers/SchemaHandler.h"
 #include "SchemaHandlers/SchemaHandlerEntry.h"
 #include "Usd/InterchangeUsdDefinitions.h"
+#include "USDAttributeUtils.h"
 #include "USDErrorUtils.h"
 #include "USDNaniteAssemblyUtils.h"
 #include "USDObjectUtils.h"
@@ -148,7 +149,7 @@ namespace UE::USDSchemaHandlerUtils::Private
 	};
 
 	template<typename USDType, typename InterchangeType = USDType>
-	void AddUserAttribute(const FString& KeyName, const UE::FVtValue& VtValue, UInterchangeSceneNode* Node)
+	void AddUserAttribute(const FString& KeyName, const UE::FVtValue& VtValue, UInterchangeBaseNode* Node)
 	{
 		const USDType USDValue = VtValue.Get<USDType>();
 		const TOptional<FString> PayloadKey;
@@ -185,7 +186,7 @@ namespace UE::USDSchemaHandlerUtils::Private
 	// - https://openusd.org/docs/api/_usd__page__datatypes.html
 	// - EAttributeTypes declaration
 	// - Engine/Source/Runtime/Interchange/Core/Private/Tests/StorageTest.cpp
-	using AddUserAttributeFunc = TFunction<void(const FString&, const UE::FVtValue&, UInterchangeSceneNode*)>;
+	using AddUserAttributeFunc = TFunction<void(const FString&, const UE::FVtValue&, UInterchangeBaseNode*)>;
 	static TMap<FName, AddUserAttributeFunc> AddUserAttributeFuncs = {
 		{TEXT("bool"), AddUserAttribute<bool>},
 
@@ -438,7 +439,7 @@ namespace UE::Interchange::USD
 			return nullptr;
 		}
 
-		const FString SceneNodeUid = MakeNodeUid(Prim.GetPrimPath().GetString());
+		const FString SceneNodeUid = UsdContext.MakeSceneNodeUid(Prim);
 		const FName TypeName = Prim.GetTypeName();
 
 		// Only prims that require rendering (and have a renderable parent) get a scene node.
@@ -507,7 +508,54 @@ namespace UE::Interchange::USD
 		return SceneNode;
 	}
 
-	void TranslateAttributes(const UE::FUsdPrim& Prim, UInterchangeSceneNode* Node, const FString& AllowedAttributeRegex)
+	void TranslateAttributeAsUserAttribute(
+		const UE::FUsdPrim& Prim,
+		const FString& AttributeName,
+		UInterchangeBaseNode* Node,
+		const double TimeCode,
+		bool bAuthoredOnly
+	)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SchemaHandlerUtils::TranslateAttributeAsUserAttribute)
+
+		using namespace UE::USDSchemaHandlerUtils::Private;
+
+		if (!Node || !Prim)
+		{
+			return;
+		}
+
+
+		UE::FUsdAttribute Attribute = Prim.GetAttribute(*AttributeName);
+		if (!Attribute)
+		{
+			return;
+		}
+
+		if (bAuthoredOnly)
+		{
+			if (!Attribute.HasAuthoredValue())
+			{
+				return;
+			}
+
+			if (TimeCode == UsdUtils::GetDefaultTimeCode() && !UsdUtils::HasAuthoredDefaultOpinion(Attribute))
+			{
+				return;
+			}
+		}
+
+		if (AddUserAttributeFunc Func = AddUserAttributeFuncs.FindRef(Attribute.GetTypeName()))
+		{
+			UE::FVtValue Value;
+			if (Attribute.Get(Value, TimeCode))
+			{
+				Func(AttributeName, Value, Node);
+			}
+		}
+	};
+
+	void TranslateAttributes(const UE::FUsdPrim& Prim, UInterchangeBaseNode* Node, const FString& AllowedAttributeRegex)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SchemaHandlerUtils::TranslateAttributes)
 
@@ -541,7 +589,22 @@ namespace UE::Interchange::USD
 		}
 	}
 
-	void TranslateMetadata(const UE::FUsdPrim& Prim, UInterchangeSceneNode* Node, const FString& AllowedMetadataRegex)
+	bool TranslateAPISchemaAttributes(const UE::FUsdPrim& Prim, const FString& AppliedAPISchemaName, UInterchangeBaseNode* Node)
+	{
+		if (Prim && Prim.HasAPI(*AppliedAPISchemaName))
+		{
+			for (const FString& PropertyName : UsdUtils::GetAppliedAPISchemaPropertyNames(AppliedAPISchemaName))
+			{
+				TranslateAttributeAsUserAttribute(Prim, PropertyName, Node);
+			}
+
+			return true;
+		}
+
+		return false;
+	}
+
+	void TranslateMetadata(const UE::FUsdPrim& Prim, UInterchangeBaseNode* Node, const FString& AllowedMetadataRegex)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SchemaHandlerUtils::TranslateMetadata)
 
@@ -589,7 +652,7 @@ namespace UE::Interchange::USD
 		const FString PrimPath = Prim.GetPrimPath().GetString();
 		const FString UniquePath = PrimPath + TEXT("\\") + UnrealIdentifiers::TransformPropertyName.ToString();
 		const FString AnimTrackNodeUid = MakeNodeUid(AnimationTrackPrefix + UniquePath);
-		const FString SceneNodeUid = MakeNodeUid(PrimPath);
+		const FString SceneNodeUid = UsdContext.MakeSceneNodeUid(Prim);
 
 		UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer();
 		if (!NodeContainer)
@@ -636,7 +699,8 @@ namespace UE::Interchange::USD
 		// so that if e.g. both "intensity" and "exposure" are animated we make a single track for
 		// the Intensity UE property. Plus, when retrieving the payloads we will use the UEPropertyName as well
 		const FString PayloadKey = PrimPath + TEXT("\\") + UEPropertyName.ToString();
-		const FString SceneNodeUid = MakeNodeUid(PrimPath);
+		UE::FUsdPrim AnimPrim = UsdContext.GetUsdStage().GetPrimAtPath(UE::FSdfPath(*PrimPath));
+		const FString SceneNodeUid = AnimPrim ? UsdContext.MakeSceneNodeUid(AnimPrim) : MakeNodeUid(PrimPath);
 		const FString AnimTrackNodeUid = MakeNodeUid(AnimationTrackPrefix + PayloadKey);
 
 		UInterchangeAnimationTrackNode* TrackNode = GetExistingNode<UInterchangeAnimationTrackNode>(*NodeContainer, AnimTrackNodeUid);
@@ -1766,7 +1830,7 @@ namespace UE::Interchange::USD
 
 		// Get Nanite assembly static mesh data, if available
 
-		const FString MeshNodeUid = MakeNodeUid(MeshPrefix + Prim.GetPrimPath().GetString());
+		const FString MeshNodeUid = UsdContext.MakeAssetNodeUid(Prim, MeshPrefix);
 		FTraversalInfo* MeshInfo;
 		{
 			FReadScopeLock ReadLock{ UsdContext.NodeUidToCachedTraversalInfoLock };
@@ -1875,20 +1939,19 @@ namespace UE::Interchange::USD
 
 	void SetPrimPath(UInterchangeBaseNode& BaseNode, const FString& PrimPath)
 	{
-		BaseNode.AddStringAttribute(PrimPathAttributeKeyString, PrimPath);
+		TOptional<FString> PayloadKey;
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute(&BaseNode, PrimPathAttributeKeyString, PrimPath, PayloadKey);
 	}
 
-	FString GetPrimPath(UInterchangeBaseNode& BaseNode)
+	FString GetPrimPath(const UInterchangeBaseNode& BaseNode)
 	{
 		FString PrimPath;
-		if (BaseNode.HasAttribute(UE::Interchange::FAttributeKey(PrimPathAttributeKeyString)))
-		{
-			BaseNode.GetStringAttribute(PrimPathAttributeKeyString, PrimPath);
-		}
+		TOptional<FString> PayloadKey;
+		UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute(&BaseNode, PrimPathAttributeKeyString, PrimPath, PayloadKey);
 		return PrimPath;
 	}
 
-	FString GetMeshPrimPath(UInterchangeBaseNode& BaseNode)
+	FString GetMeshPrimPath(const UInterchangeBaseNode& BaseNode)
 	{
 		FString MeshPrimPath = GetPrimPath(BaseNode);
 		if (MeshPrimPath.IsEmpty())

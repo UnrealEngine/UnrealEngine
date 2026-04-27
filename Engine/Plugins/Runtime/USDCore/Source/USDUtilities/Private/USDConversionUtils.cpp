@@ -1461,6 +1461,29 @@ TArray<UE::FUsdAttribute> UsdUtils::GetAnimatedAttributes(const pxr::UsdPrim& Pr
 	return Attributes;
 }
 
+TArray<FString> UsdUtils::GetAppliedAPISchemaPropertyNames(const FString& SchemaName)
+{
+	const pxr::UsdSchemaRegistry& Registry = pxr::UsdSchemaRegistry::GetInstance();
+
+	const pxr::UsdPrimDefinition* Definition = Registry.FindAppliedAPIPrimDefinition(UnrealToUsd::ConvertToken(*SchemaName).Get());
+	if (!Definition)
+	{
+		return {};
+	}
+
+	const TUsdStore<std::vector<pxr::TfToken>> PxrPropertyNames = Definition->GetPropertyNames();
+
+	TArray<FString> PropertyNames;
+	PropertyNames.Reserve(PxrPropertyNames->size());
+
+	for (const pxr::TfToken& PxrPropertyName : *PxrPropertyNames)
+	{
+		PropertyNames.Add(UsdToUnreal::ConvertToken(PxrPropertyName));
+	}
+
+	return PropertyNames;
+}
+
 bool UsdUtils::HasAuthoredKind(const pxr::UsdPrim& Prim)
 {
 	FScopedUsdAllocs Allocs;
