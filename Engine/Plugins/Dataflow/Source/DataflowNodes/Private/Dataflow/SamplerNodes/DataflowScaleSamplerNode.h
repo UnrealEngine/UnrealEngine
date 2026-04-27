@@ -27,7 +27,7 @@ public:
 /**
  * Output a scale vector sampler
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowScaleVectorSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()

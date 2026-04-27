@@ -46,7 +46,7 @@ public:
 /**
  * Output a normalize vector sampler
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowNormalizeSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()

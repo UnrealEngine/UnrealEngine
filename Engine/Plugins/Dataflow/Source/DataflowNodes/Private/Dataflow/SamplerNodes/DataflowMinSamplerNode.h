@@ -36,7 +36,7 @@ public:
 /**
 * Min sampler results together
 */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowMinSamplerNode : public FDataflowMultiInputSamplerNodeBase
 {
 	GENERATED_USTRUCT_BODY()
