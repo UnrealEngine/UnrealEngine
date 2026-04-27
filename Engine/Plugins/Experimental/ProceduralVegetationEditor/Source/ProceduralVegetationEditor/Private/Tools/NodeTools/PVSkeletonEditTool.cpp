@@ -382,16 +382,21 @@ void UPVSkeletonEditTool::Setup()
 	const TObjectPtr<UPVSkeletonEditSettings> SkeletonEditSettings = GetNodeSettings<UPVSkeletonEditSettings>();
 	TArray<FVector3f>& Offsets = SkeletonEditSettings->SkeletonEditSettings.RelativeOffsets;
 
-	const int32* MaxBudNumber = Algo::MaxElement(PointFacade.GetBudNumbersAttribute());
-	if (Offsets.Num() < (*MaxBudNumber + 1))
+	const int32* MaxBudNumber = PointFacade.IsValid() 
+		? Algo::MaxElement(PointFacade.GetBudNumbersAttribute()) 
+		: nullptr;
+	if (MaxBudNumber)
 	{
-		Offsets.SetNumZeroed(*MaxBudNumber + 1);
-	}
+		if (Offsets.Num() < (*MaxBudNumber + 1))
+		{
+			Offsets.SetNumZeroed(*MaxBudNumber + 1);
+		}
 
-	TArray<bool>& RemovedPoints = SkeletonEditSettings->SkeletonEditSettings.RemovedPoints;
-	if (RemovedPoints.Num() < (*MaxBudNumber + 1))
-	{
-		RemovedPoints.SetNumZeroed(*MaxBudNumber + 1);
+		TArray<bool>& RemovedPoints = SkeletonEditSettings->SkeletonEditSettings.RemovedPoints;
+		if (RemovedPoints.Num() < (*MaxBudNumber + 1))
+		{
+			RemovedPoints.SetNumZeroed(*MaxBudNumber + 1);
+		}
 	}
 
 	USingleClickInputBehavior* Behavior = NewObject<USingleClickInputBehavior>(this);
