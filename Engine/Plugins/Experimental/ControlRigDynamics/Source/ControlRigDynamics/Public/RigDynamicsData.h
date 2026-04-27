@@ -372,11 +372,18 @@ struct FRigDynamicsVisualizationSettings
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization)
 	bool bShowSoftConstraints = false;
 
-	// Show the per-particle angle-limit cones. Cone apex is at the parent particle, axis along the
-	// target direction, length = current bone length. White when the simulated direction is within
-	// the limit, red when it has swung outside.
+	// Show the per-particle angle-limit cones (with green tint). Cone apex is at the parent
+	// particle, axis along the target direction, length = current bone length. Pale green when the
+	// simulated direction is within the limit, red-with-green-mixed-in when it has swung outside.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization)
 	bool bShowAngleLimits = false;
+
+	// Show the per-cone-limit cones (with blue tint). Cone apex is at the parent particle, axis
+	// along the incoming bone direction (grandparent->parent), length = current parent->child
+	// distance. Pale blue when the child direction is within the limit, red-with-blue-mixed-in when
+	// it has swung outside.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization)
+	bool bShowConeLimits = false;
 
 	// When not None, the selected particle property is drawn as text next to each particle.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization)
