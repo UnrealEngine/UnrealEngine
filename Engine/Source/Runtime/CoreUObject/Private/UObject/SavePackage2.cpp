@@ -3,6 +3,7 @@
 #include "AutoRTFM.h"
 #include "UObject/SavePackage.h"
 #include "UObject/LinkerLoad.h"
+#include "Misc/AssetReadLoggerConfig.h"
 
 #if UE_WITH_SAVEPACKAGE
 #include "AssetRegistry/AssetData.h"
@@ -3958,7 +3959,7 @@ AUTORTFM_DISABLE ESavePackageResult InnerSaveInternal(FSaveContext& SaveContext)
 	// Mark the Package RF_Loaded after its been serialized. 
 	// This was already done for each object in the package in SaveHarvestedRealms
 	SaveContext.GetPackage()->SetFlags(RF_WasLoaded | RF_LoadCompleted);
-#if WITH_EDITORONLY_DATA
+#if UE_ENABLE_ASSET_READ_LOGGER
 	SaveContext.GetPackage()->SetHasBeenEndLoaded(true);
 #endif // WITH_EDITORONLY_DATA
 
