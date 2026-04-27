@@ -5,6 +5,7 @@ import { SlackInteractivePayload } from './slack'
 import { dispatchSlackInteractivePayload, extractHostFromSlackPayload, SlackDispatchContext } from './slack-actions'
 
 const RECONNECT_DELAY_MS = 5000
+const HELLO_TIMEOUT_MS = 10000
 
 // Slack requires view_submission ACK within 3 s. Keep our peer-forward deadline
 // well under that so we still have time to post the envelope back.
@@ -14,6 +15,7 @@ export class SlackSocket {
 	private ws: WebSocket | null = null
 	private reconnectTimer: ReturnType<typeof setTimeout> | null = null
 	private stopped = false
+	private softReconnecting = false
 
 	constructor(
 		private appToken: string,
@@ -25,11 +27,18 @@ export class SlackSocket {
 		this.stopped = false
 		try {
 			const wsUrl = await this.getWebSocketUrl()
-			this.connect(wsUrl)
+			this.dispatchContext.logger.info('Slack Socket Mode: connecting...')
+			const ws = await this.connectAndAwaitHello(wsUrl)
+			if (this.stopped) {
+				ws.close()
+				return
+			}
+			this.ws = ws
+			this.dispatchContext.logger.info('Slack Socket Mode: connected')
 		}
 		catch (err) {
-			this.dispatchContext.logger.error(`Slack Socket Mode: failed to get WebSocket URL: ${err}`)
-			this.scheduleReconnect()
+			this.dispatchContext.logger.error(`Slack Socket Mode: failed to connect: ${err}`)
+			if (!this.stopped) this.scheduleReconnect()
 		}
 	}
 
@@ -58,29 +67,92 @@ export class SlackSocket {
 		return json.url
 	}
 
-	private connect(url: string) {
-		this.dispatchContext.logger.info('Slack Socket Mode: connecting...')
-		const ws = new WebSocket(url)
-		this.ws = ws
+	// Open a WebSocket and resolve only once Slack sends `hello`. Until then the socket
+	// is not ready to dispatch — Slack rejects auth via close before hello if the token is bad.
+	// Once resolved, the runtime close handler is in place and the socket is ready to be
+	// promoted to `this.ws` by the caller.
+	private connectAndAwaitHello(url: string): Promise<WebSocket> {
+		return new Promise((resolve, reject) => {
+			const ws = new WebSocket(url)
+			let helloReceived = false
+			const helloTimer = setTimeout(() => {
+				if (!helloReceived) {
+					ws.close()
+					reject(new Error(`hello not received within ${HELLO_TIMEOUT_MS}ms`))
+				}
+			}, HELLO_TIMEOUT_MS)
 
-		ws.addEventListener('open', () => {
-			this.dispatchContext.logger.info('Slack Socket Mode: connected')
-		})
+			ws.addEventListener('message', (event: MessageEvent) => {
+				if (!helloReceived) {
+					try {
+						const msg = JSON.parse(event.data as string)
+						if (msg.type === 'hello') {
+							helloReceived = true
+							clearTimeout(helloTimer)
+							resolve(ws)
+							return
+						}
+					}
+					catch { /* fall through to dispatch */ }
+				}
+				this.handleMessage(event.data as string)
+			})
 
-		ws.addEventListener('message', (event: MessageEvent) => {
-			this.handleMessage(event.data as string)
-		})
+			ws.addEventListener('close', (event: Event) => {
+				if (!helloReceived) {
+					clearTimeout(helloTimer)
+					reject(new Error(`socket closed before hello (code=${(event as any).code})`))
+					return
+				}
+				if (this.ws !== ws) return  // already replaced (e.g. by soft-reconnect)
+				if (this.softReconnecting) {
+					this.dispatchContext.logger.warn(`Slack Socket Mode: closed during soft-reconnect (code=${(event as any).code})`)
+					this.ws = null
+					return
+				}
+				this.dispatchContext.logger.warn(`Slack Socket Mode: closed (code=${(event as any).code}), reconnecting...`)
+				this.ws = null
+				this.scheduleReconnect()
+			})
 
-		ws.addEventListener('close', (event: Event) => {
-			if (this.ws !== ws) return  // already replaced
-			this.dispatchContext.logger.warn(`Slack Socket Mode: closed (code=${(event as any).code}), reconnecting...`)
-			this.ws = null
-			this.scheduleReconnect()
+			ws.addEventListener('error', () => {
+				if (!helloReceived) return  // reject path will handle
+				this.dispatchContext.logger.error('Slack Socket Mode: WebSocket error')
+			})
 		})
+	}
 
-		ws.addEventListener('error', () => {
-			this.dispatchContext.logger.error('Slack Socket Mode: WebSocket error')
-		})
+	// Open a replacement WebSocket while the current one is still alive, then close the old
+	// one once the replacement has received `hello`. Eliminates the routine reconnect-window
+	// gap on Slack-initiated disconnects (~12h cadence) where button clicks would otherwise
+	// be dropped.
+	private async softReconnect() {
+		if (this.stopped || this.softReconnecting) return
+		this.softReconnecting = true
+		const oldWs = this.ws
+		try {
+			const wsUrl = await this.getWebSocketUrl()
+			this.dispatchContext.logger.info('Slack Socket Mode: opening replacement connection...')
+			const newWs = await this.connectAndAwaitHello(wsUrl)
+			if (this.stopped) {
+				newWs.close()
+				return
+			}
+			this.ws = newWs
+			this.dispatchContext.logger.info('Slack Socket Mode: replacement connected, closing old socket')
+			oldWs?.close()
+		}
+		catch (err) {
+			this.dispatchContext.logger.error(`Slack Socket Mode: replacement failed (${err}); falling back to reconnect`)
+			if (this.ws === oldWs) {
+				this.ws = null
+			}
+			oldWs?.close()
+			if (!this.stopped) this.scheduleReconnect()
+		}
+		finally {
+			this.softReconnecting = false
+		}
 	}
 
 	private handleMessage(data: string) {
@@ -98,8 +170,8 @@ export class SlackSocket {
 		}
 
 		if (msg.type === 'disconnect') {
-			this.dispatchContext.logger.info('Slack Socket Mode: server requested disconnect, reconnecting...')
-			this.ws?.close()
+			this.dispatchContext.logger.info('Slack Socket Mode: server requested disconnect, opening replacement...')
+			this.softReconnect().catch(() => { /* already logged inside */ })
 			return
 		}
 
