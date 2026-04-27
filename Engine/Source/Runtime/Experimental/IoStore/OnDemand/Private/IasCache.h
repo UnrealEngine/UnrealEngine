@@ -55,6 +55,9 @@ public:
 
 	/** Evict an item from the cache. For example it might be corrupt */
 	virtual FIoStatus Evict(const FIoHash& Key) = 0;
+
+	/** Update the value initially provided by FIasCacheConfig::JournalMagic */
+	virtual void UpdateMagicValue(uint32 MagicValue) = 0;
 };
 
 struct FIasCacheConfig

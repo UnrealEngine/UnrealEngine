@@ -80,6 +80,8 @@ static FAutoConsoleVariableRef CVar_IaxDevModeEnabled (
 	TEXT("Whether IAX development mode is enabled or not.")
 );
 
+extern int32 GIasHttpCacheJournalMagic;
+
 ///////////////////////////////////////////////////////////////////////////////
 bool IsDevModeEnabled()
 {
@@ -398,11 +400,13 @@ FIoStatus FOnDemandIoStore::Initialize()
 	{
 		TUniquePtr<IIasCache> HttpCache;
 		FIasCacheConfig CacheConfig = Config::GetStreamingCacheConfig(FCommandLine::Get());
-
+		
 		if (CacheConfig.DiskQuota > 0)
 		{
 			if (FPaths::HasProjectPersistentDownloadDir())
 			{
+				CacheConfig.JournalMagic = GIasHttpCacheJournalMagic;
+
 				FString CacheDir = FPaths::ProjectPersistentDownloadDir();
 				HttpCache = MakeIasCache(*CacheDir, CacheConfig, DiskCacheGovernor);
 

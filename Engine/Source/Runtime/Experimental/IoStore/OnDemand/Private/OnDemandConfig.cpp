@@ -197,7 +197,6 @@ FIasCacheConfig GetStreamingCacheConfig(const TCHAR* CommandLine)
 	GetConfigInt(TEXT("DiskQuota"),				Ret.DiskQuota);
 	GetConfigInt(TEXT("MemoryQuota"),			Ret.MemoryQuota);
 	GetConfigInt(TEXT("JournalQuota"),			Ret.JournalQuota);
-	GetConfigInt(TEXT("JournalMagic"),			Ret.JournalMagic);
 	GetConfigInt(TEXT("DemandThreshold"),		Ret.Demand.Threshold);
 	GetConfigInt(TEXT("DemandBoost"),			Ret.Demand.Boost);
 	GetConfigInt(TEXT("DemandSuperBoost"),		Ret.Demand.SuperBoost);
