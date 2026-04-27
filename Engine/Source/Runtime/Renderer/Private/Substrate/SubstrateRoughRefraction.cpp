@@ -11,6 +11,8 @@
 #include "SceneTextureParameters.h"
 #include "ScreenPass.h"
 #include "ShaderCompiler.h"
+#include "LogRenderer.h"
+#include "MegaLights/MegaLights.h"
 
 
 static TAutoConsoleVariable<float> CVarSubstrateOpaqueMaterialRoughRefractionBlurScale(
@@ -61,6 +63,17 @@ BEGIN_SHADER_PARAMETER_STRUCT(FOpaqueRoughRefractionParameters, )
 	SHADER_PARAMETER_STRUCT(Substrate::FSubstrateTilePassVS::FParameters, VS)
 END_SHADER_PARAMETER_STRUCT()
 
+bool IsOpaqueRoughRefractionEnabled(TArrayView<const FViewInfo> Views)
+{
+	for (const FViewInfo& View : Views)
+	{
+		if (IsOpaqueRoughRefractionEnabled(View.GetShaderPlatform()))
+		{
+			return true;
+		}
+	}
+	return false;
+}
 
 void AddSubstrateOpaqueRoughRefractionPasses(
 	FRDGBuilder& GraphBuilder,
@@ -69,17 +82,20 @@ void AddSubstrateOpaqueRoughRefractionPasses(
 {
 	const uint32 ViewCount = Views.Num();
 
-	bool bOpaqueRoughRefractionEnabled = false;
-	for (uint32 ViewIndex = 0; ViewIndex < ViewCount; ++ViewIndex)
-	{
-		const FViewInfo& View = Views[ViewIndex];
-		bOpaqueRoughRefractionEnabled |= IsOpaqueRoughRefractionEnabled(View.GetShaderPlatform());;
-	}
+	const bool bOpaqueRoughRefractionEnabled = IsOpaqueRoughRefractionEnabled(Views);
 	if (!bOpaqueRoughRefractionEnabled)
 	{
 		return;
 	}
 	RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, bOpaqueRoughRefractionEnabled, "Substrate::OpaqueRoughRefraction");
+
+	// Opaque rough refraction support is not implemented for Megalights. Issue a warning into the log
+	static bool bWarningIssued = false;
+	if (ViewCount > 0 && Views[0].Family && MegaLights::IsEnabled(*Views[0].Family) && !bWarningIssued)
+	{
+		UE_LOGF(LogRenderer, Warning, "Substrate::OpaqueRoughRefraction is enabled at the same time as MegaLights, which is currently not supported with opaque rough refraction. The visual output might be incorrect.");
+		bWarningIssued = true;
+	}
 
 	FRDGTextureRef SceneColorTexture = SceneTextures.Color.Target;
 	FRDGTextureRef TempTexture = nullptr;
