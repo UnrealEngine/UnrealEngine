@@ -519,6 +519,36 @@ void IRigVMEditorAssetInterface::InitializeModelIfRequired(bool bRecompileVM)
 
 		GetFunctionLibraryEdGraph()->InitializeFromAsset(GetObject());
 	}
+
+	// Rebuild the function-library EdGraphs from the model when FunctionGraphs is empty.
+	// FunctionGraphs is transient (so it's wiped every load) but HandleModifiedEvent's
+	// NodeAdded/NodeRemoved cases keep it consistent at runtime — meaning a non-empty
+	// FunctionGraphs is already in sync and a rebuild would just be O(N²) wasted work.
+	// Sits outside the gate above because the gate's signals (Controller(0), RootEdGraphs)
+	// don't predict transient state.
+	if (GetFunctionGraphs().IsEmpty())
+	{
+		if (URigVMFunctionLibrary* FunctionLibrary = RigVMClient->GetFunctionLibrary())
+		{
+			TGuardValue<bool> SelfGuard(bSuspendModelNotificationsForSelf, true);
+			TGuardValue<bool> ClientIgnoreModificationsGuard(RigVMClient->bIgnoreModelNotifications, true);
+
+			TArray<URigVMGraph*> FunctionLibraryGraphs;
+			FunctionLibraryGraphs.Add(FunctionLibrary);
+			FunctionLibraryGraphs.Append(FunctionLibrary->GetContainedGraphs(true /* recursive */));
+
+			for (URigVMGraph* Graph : FunctionLibraryGraphs)
+			{
+				for (URigVMNode* Node : Graph->GetNodes())
+				{
+					if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Node))
+					{
+						CreateEdGraphForCollapseNodeIfNeeded(CollapseNode, /*bForce=*/false);
+					}
+				}
+			}
+		}
+	}
 }
 
 bool IRigVMEditorAssetInterface::ExportGraphToText(UEdGraph* InEdGraph, FString& OutText)
