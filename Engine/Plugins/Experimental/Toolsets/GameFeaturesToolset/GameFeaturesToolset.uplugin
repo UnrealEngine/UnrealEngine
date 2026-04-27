@@ -7,7 +7,6 @@
 	"Category": "Other",
 	"EditorOnly": true,
 	"IsExperimentalVersion": true,
-	"NoRedist": true,
 	"EnabledByDefault": false,
 	"Modules": [
 		{
