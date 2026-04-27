@@ -555,7 +555,7 @@ bool UMaterialInterface::GetStaticSwitchParameterValue(const FHashedMaterialPara
 bool UMaterialInterface::GetStaticComponentMaskParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, bool& R, bool& G, bool& B, bool& A, FGuid& OutExpressionGuid, bool bOveriddenOnly /*= false*/) const
 {
 	FMaterialParameterMetadata Result;
-	if (GetParameterValue(EMaterialParameterType::StaticSwitch, ParameterInfo, Result, MakeParameterValueFlags(bOveriddenOnly)))
+	if (GetParameterValue(EMaterialParameterType::StaticComponentMask, ParameterInfo, Result, MakeParameterValueFlags(bOveriddenOnly)))
 	{
 		OutExpressionGuid = Result.ExpressionGuid;
 		R = Result.Value.Bool[0];
