@@ -20,7 +20,7 @@ struct FChaosOutfitBodySizeBodyParts
 /**
  * Extract the Body Part Skeletal Meshes from an Outfit.
  */
-USTRUCT(Meta = (Experimental, DataflowOutfit))
+USTRUCT(Meta = (DataflowOutfit))
 struct FChaosGetOutfitBodyPartsNode final : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -34,11 +34,11 @@ private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	//~ End FDataflowNode interface
 
-	/** The source outfit. */
+	/** The source Outfit. */
 	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Outfit"))
 	TObjectPtr<const UChaosOutfit> Outfit;
 
-	/** The outfit body parts grouped by BodySize. */
+	/** The Outfit body parts grouped by BodySize. */
 	UPROPERTY(Meta = (DataflowOutput))
 	TArray<FChaosOutfitBodySizeBodyParts> BodySizeParts;
 };

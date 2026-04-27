@@ -12,7 +12,7 @@ class USkeletalMesh;
 /**
  * Select a single size for the passed Outfit and filter out all non matching sizes.
  */
-USTRUCT(Meta = (Experimental, DataflowOutfit))
+USTRUCT(Meta = (DataflowOutfit))
 struct FChaosOutfitAssetFilterSizedOutfitNode final : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -26,11 +26,11 @@ private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	//~ End FDataflowNode interface
 
-	/** The outfit to filter. */
+	/** The Outfit to filter. */
 	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Outfit"))
 	TObjectPtr<const UChaosOutfit> Outfit;
 
-	/** The outfit collection output, provided for convenience as a view into the outfit object metadata. */
+	/** The Outfit Collection output, provided for convenience as a view into the Outfit object metadata. */
 	UPROPERTY(Meta = (DataflowOutput))
 	FManagedArrayCollection OutfitCollection;
 
@@ -42,7 +42,7 @@ private:
 	FString SizeName;
 
 	/**
-	 * The target body skeletal mesh containing the measurements to select the required size to use to filter.
+	 * The target body Skeletal Mesh containing the measurements to select the required size to use to filter.
 	 * The target body is unused if Size Name is a valid name.
 	 */
 	UPROPERTY(EditAnywhere, Category = "FilterSizedOutfit", Meta = (DataflowInput))
