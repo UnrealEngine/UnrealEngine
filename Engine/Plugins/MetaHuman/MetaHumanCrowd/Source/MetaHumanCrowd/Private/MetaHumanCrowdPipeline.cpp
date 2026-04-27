@@ -227,6 +227,7 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 			{
 				AssemblyOutput.ActorFaceMesh = HeadBuildOutput->ActorFaceMesh;
 				AssemblyOutput.InstancedFaceMesh = HeadBuildOutput->InstancedFaceMesh;
+				AssemblyOutput.InstancedFaceMeshTransformProvider = HeadBuildOutput->InstancedFaceMeshTransformProvider;
 				AssemblyOutput.BakedAnimRootProvider = HeadBuildOutput->BakedAnimRootProvider;
 			}
 		}
@@ -246,6 +247,7 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 				AssemblyOutput.ActorBodyMesh = BodyBuildOutput->ActorBodyMesh;
 				// Note that this will be nullptr if bBodyGeometryMergedOntoClothing is true
 				AssemblyOutput.InstancedBodyMesh = BodyBuildOutput->InstancedBodyMesh;
+				AssemblyOutput.InstancedBodyMeshTransformProvider = BodyBuildOutput->InstancedBodyMeshTransformProvider;
 				AssemblyOutput.bIsBodyMeshVisible = !CollectionBuildOutput.bBodyGeometryMergedOntoClothing;
 			}
 		}
@@ -328,6 +330,10 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 					FMetaHumanCrowdInstancedClothingAssemblyOutput& InstancedClothing = AssemblyOutput.InstancedClothing.AddDefaulted_GetRef();
 					const TObjectPtr<USkeletalMesh>* InstancedMesh = CollectionOutfitBuildOutput->BodyToInstancedOutfitMeshMap.Find(BodyItemKey);
 					InstancedClothing.OutfitMesh = InstancedMesh ? *InstancedMesh : nullptr;
+					if (const TObjectPtr<UAnimSequenceTransformProviderData>* InstancedProvider = CollectionOutfitBuildOutput->BodyToInstancedOutfitTransformProviderMap.Find(BodyItemKey))
+					{
+						InstancedClothing.TransformProvider = *InstancedProvider;
+					}
 					InstancedClothing.InstancedMaterialData = OutfitAssemblyOutput->InstancedMaterialData;
 					
 					Result.Metadata.Append(MoveTemp(ItemAssemblyOutput.Metadata));
@@ -406,6 +412,10 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 					FMetaHumanCrowdInstancedGroomAssemblyOutput& InstancedGroom = AssemblyOutput.InstancedGrooms.AddDefaulted_GetRef();
 					const TObjectPtr<USkeletalMesh>* InstancedMesh = CollectionGroomBuildOutput->ItemToInstancedGroomMeshMap.Find(HeadItemKey);
 					InstancedGroom.CardsMesh = InstancedMesh ? *InstancedMesh : nullptr;
+					if (const TObjectPtr<UAnimSequenceTransformProviderData>* InstancedProvider = CollectionGroomBuildOutput->ItemToInstancedGroomTransformProviderMap.Find(HeadItemKey))
+					{
+						InstancedGroom.TransformProvider = *InstancedProvider;
+					}
 					InstancedGroom.InstancedMaterialData = GroomAssemblyOutput->InstancedMaterialData;
 					
 					Result.Metadata.Append(MoveTemp(ItemAssemblyOutput.Metadata));

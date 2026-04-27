@@ -10,8 +10,6 @@
 #include "MassRepresentationFragments.h"
 #include "MassSkinnedMeshRepresentationTypes.h"
 #include "Logging/StructuredLog.h"
-#include "Animation/Skeleton.h"
-#include "Animation/AnimSequenceTransformProviderData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanMassRepresentationSubsystem)
 
@@ -32,7 +30,7 @@ UMetaHumanCharacterInstance* UMetaHumanMassRepresentationSubsystem::GetMetaHuman
 	return InstanceRegistryData.InstanceRepresentations[AppearanceId].SourceInstance.Get();
 }
 
-TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanceRegistry(const TArray<UMetaHumanCharacterInstance*>& InstanceData, UAnimSequenceTransformProviderData* ParentAnimSequence, TArray<TObjectPtr<UMaterialInterface>> HeadMaterialOverrides)
+TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanceRegistry(const TArray<UMetaHumanCharacterInstance*>& InstanceData, TArray<TObjectPtr<UMaterialInterface>> HeadMaterialOverrides)
 {
 	TArray<uint32> UsedIds;
 	for (UMetaHumanCharacterInstance* Instance : InstanceData)
@@ -67,16 +65,6 @@ TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanc
 		{
 			if (const FMetaHumanCrowdAssemblyOutput* AssemblyOutput = Instance->GetAssemblyOutput().GetPtr<FMetaHumanCrowdAssemblyOutput>())
 			{
-				auto GetTransformProvider = [&](USkeletalMesh* Mesh) -> UAnimSequenceTransformProviderData*
-				{
-					UAnimSequenceTransformProviderData* ParentASTPD = AssemblyOutput->BakedAnimRootProvider
-						? AssemblyOutput->BakedAnimRootProvider.Get()
-						: ParentAnimSequence;
-
-					return GetSequence(Mesh, ParentASTPD);
-				};
-
-				TArray<TObjectPtr<USkeletalMesh>> AllMeshes;
 				// Build an instance description from the Instance data
 				FSkinnedMeshInstanceVisualizationDesc MetaHumanSkinnedMeshInstanceDesc;
 
@@ -90,7 +78,7 @@ TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanc
 					FaceMeshDescription.bCastShadows = true;
 					FaceMeshDescription.AnimationMinScreenSize = AlwaysAnimate;
 					FaceMeshDescription.Asset = AssemblyOutput->InstancedFaceMesh;
-					FaceMeshDescription.TransformProvider = GetTransformProvider(AssemblyOutput->InstancedFaceMesh);
+					FaceMeshDescription.TransformProvider = AssemblyOutput->InstancedFaceMeshTransformProvider;
 					FaceMeshDescription.MaterialOverrides = HeadMaterialOverrides;
 					MetaHumanSkinnedMeshInstanceDesc.Meshes.Add(FaceMeshDescription);
 				}
@@ -101,7 +89,7 @@ TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanc
 					BodyMeshDescription.bCastShadows = true;
 					BodyMeshDescription.AnimationMinScreenSize = AlwaysAnimate;
 					BodyMeshDescription.Asset = AssemblyOutput->InstancedBodyMesh;
-					BodyMeshDescription.TransformProvider = GetTransformProvider(AssemblyOutput->InstancedBodyMesh);
+					BodyMeshDescription.TransformProvider = AssemblyOutput->InstancedBodyMeshTransformProvider;
 					MetaHumanSkinnedMeshInstanceDesc.Meshes.Add(BodyMeshDescription);
 				}
 
@@ -114,7 +102,7 @@ TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanc
 						GroomMeshDescription.bCastShadows = true;
 						GroomMeshDescription.AnimationMinScreenSize = AlwaysAnimate;
 						GroomMeshDescription.Asset = GroomAssembly.CardsMesh;
-						GroomMeshDescription.TransformProvider = GetTransformProvider(GroomAssembly.CardsMesh);
+						GroomMeshDescription.TransformProvider = GroomAssembly.TransformProvider;
 						for (const TPair<FName, FMetaHumanCrowdInstancedMeshMaterialData>& MatDataPair : GroomAssembly.InstancedMaterialData)
 						{
 							GroomMeshDescription.MaterialOverrides.Add(MatDataPair.Value.Material);
@@ -132,7 +120,7 @@ TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanc
 						OutfitPartDescription.bCastShadows = true;
 						OutfitPartDescription.AnimationMinScreenSize = AlwaysAnimate;
 						OutfitPartDescription.Asset = ClothingInfo.OutfitMesh;
-						OutfitPartDescription.TransformProvider = GetTransformProvider(ClothingInfo.OutfitMesh);
+						OutfitPartDescription.TransformProvider = ClothingInfo.TransformProvider;
 						for (const TPair<FName, FMetaHumanCrowdInstancedMeshMaterialData>& MatDataPair : ClothingInfo.InstancedMaterialData)
 						{
 							OutfitPartDescription.MaterialOverrides.Add(MatDataPair.Value.Material);
@@ -157,32 +145,4 @@ TArray<uint32> UMetaHumanMassRepresentationSubsystem::InitializeMetaHumanInstanc
 		}
 	}
 	return UsedIds;
-}
-
-UAnimSequenceTransformProviderData* UMetaHumanMassRepresentationSubsystem::GetSequence(USkeletalMesh* SkelMesh, UAnimSequenceTransformProviderData* BaseSequence)
-{
-	// TODO: Hash collision risks?
-	uint32 Key = HashCombine(PointerHash(SkelMesh), PointerHash(BaseSequence));
-	if (TObjectPtr<UAnimSequenceTransformProviderData>* Entry = SequenceRegistryData.AnimSequenceMap.Find(Key))
-	{
-		return *Entry;
-	}
-
-	UAnimSequenceTransformProviderData* SequenceProviderData = NewObject<UAnimSequenceTransformProviderData>();
-
-	// Copy skinned asset and sequences from the base provider
-	FObjectPropertyBase* SkinnedAssetProperty = CastField<FObjectPropertyBase>(UAnimSequenceTransformProviderData::StaticClass()->FindPropertyByName(TEXT("SkinnedAsset")));
-	check(SkinnedAssetProperty);
-	SkinnedAssetProperty->SetObjectPropertyValue_InContainer(SequenceProviderData, SkelMesh);
-
-	FProperty* SequencesProperty = UAnimSequenceTransformProviderData::StaticClass()->FindPropertyByName(TEXT("Sequences"));
-	check(SequencesProperty);
-	SequencesProperty->CopyCompleteValue_InContainer(SequenceProviderData, BaseSequence);
-
-	FProperty* LayersProperty = UAnimSequenceTransformProviderData::StaticClass()->FindPropertyByName(TEXT("Layers"));
-	check(LayersProperty);
-	LayersProperty->CopyCompleteValue_InContainer(SequenceProviderData, BaseSequence);
-
-	SequenceRegistryData.AnimSequenceMap.Add(Key, SequenceProviderData);
-	return SequenceProviderData;
 }

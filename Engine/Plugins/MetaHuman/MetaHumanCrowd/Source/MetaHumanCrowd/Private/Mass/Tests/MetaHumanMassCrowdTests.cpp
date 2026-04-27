@@ -199,22 +199,6 @@ bool FInstanceRegistryDataDefault::RunTest(const FString& Parameters)
 
 
 //----------------------------------------------------------------------//
-// FMetaHumanMassSequenceRegistryData Tests
-//----------------------------------------------------------------------//
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSequenceRegistryDataDefault,
-	"MetaHumanMassCrowd.RepresentationTypes.SequenceRegistryData.Default",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-
-bool FSequenceRegistryDataDefault::RunTest(const FString& Parameters)
-{
-	FMetaHumanMassSequenceRegistryData Data;
-	TestEqual(TEXT("AnimSequenceMap should be empty by default"), Data.AnimSequenceMap.Num(), 0);
-	return true;
-}
-
-
-//----------------------------------------------------------------------//
 // FMassInstancedSkinnedMeshComponentSharedData Tests
 //----------------------------------------------------------------------//
 
