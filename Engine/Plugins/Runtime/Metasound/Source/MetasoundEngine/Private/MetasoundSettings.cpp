@@ -655,8 +655,9 @@ bool UMetaSoundSettings::SetTargetPage(FName PageName)
 		const FName TargetPage = TargetPageNameOverride.IsSet() ? *TargetPageNameOverride : TargetPageName;
 		if (TargetPage != PageSetting->Name)
 		{
-			UE_LOGF(LogMetaSound, Display, "Target page override set to '%ls'.", *TargetPage.ToString());
 			TargetPageNameOverride = PageSetting->Name;
+			UE_LOGF(LogMetaSound, Display, "Target page override set to '%ls'.", *PageSetting->Name.ToString());
+			UpdateCachedPageOrder();
 			return true;
 		}
 	}
@@ -722,14 +723,14 @@ TArray<FName> UMetaSoundSettings::GetQualityNames()
 	return { };
 }
 
-void UMetaSoundSettings::UpdateCachedPageOrder() 
+#endif // WITH_EDITOR
+
+void UMetaSoundSettings::UpdateCachedPageOrder()
 {
-	// In editor builds, we should only be updating the CachedPageOrder on the 
-	// GameThread. 
+	// CachedPageOrder should only be updated on the GameThread.
 	check(IsInGameThread());
 	CachedPageOrder = GeneratePageOrder();
 }
-#endif // WITH_EDITOR
 
 FName UMetaSoundSettings::GetCategoryName() const
 {
