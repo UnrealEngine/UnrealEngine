@@ -49,7 +49,7 @@ namespace UE::Editor::ActorFolders::TypedElements::Private
 	
 	// Internal function to handle duplicate and paste of folders since they follow the same logic. 
 	// Mostly mirrors how the logic worked using legacy delegates in SSceneOutliner.cpp
-	void DuplicateFolders_Internal(DataStorage::ICoreProvider& Storage, TArray<FFolderData> FoldersToDuplicate, UWorld* InWorld, TArray<FTypedElementHandle>& OutDuplicatedFolders)
+	void DuplicateFolders_Internal(DataStorage::ICoreProvider& Storage, TArray<FFolderData> FoldersToDuplicate, UWorld& InWorld, TArray<FTypedElementHandle>& OutDuplicatedFolders)
 	{
 		using namespace UE::Editor::DataStorage;
 		using namespace UE::Editor::DataStorage::ActorFolders;
@@ -58,9 +58,7 @@ namespace UE::Editor::ActorFolders::TypedElements::Private
 		
 		// Mirrors FActorMode::GetPasteTargetRootObject
 		FFolder::FRootObject FoldersEditRootObject 
-				= InWorld 
-				? FFolder::GetOptionalFolderRootObject(InWorld->GetCurrentLevel()).Get(FFolder::GetWorldRootFolder(InWorld).GetRootObject())
-				: FFolder::GetInvalidRootObject();
+				= FFolder::GetOptionalFolderRootObject(InWorld.GetCurrentLevel()).Get(FFolder::GetWorldRootFolder(&InWorld).GetRootObject());
 
 		// Sort in ascending order so parents appear before children
 		FoldersToDuplicate.Sort([](const FFolderData& FolderA, const FFolderData& FolderB)
@@ -82,7 +80,7 @@ namespace UE::Editor::ActorFolders::TypedElements::Private
 				{
 					ParentPath = *NewParentPath;
 				}
-				FFolder NewFolderPath = FActorFolders::Get().GetFolderName(*InWorld, FFolder(FoldersEditRootObject, ParentPath), LeafName);
+				FFolder NewFolderPath = FActorFolders::Get().GetFolderName(InWorld, FFolder(FoldersEditRootObject, ParentPath), LeafName);
 				CacheFolderMap.Add(FolderPath, NewFolderPath.GetPath());
 			}
 		}
@@ -95,7 +93,7 @@ namespace UE::Editor::ActorFolders::TypedElements::Private
 			{
 				FFolder NewFolder(FoldersEditRootObject, *NewFolderName);
 				// When using Actor Folder, duplicated actors might already have created the actor folder (when destination rootobject is different)
-				if (FActorFolders::Get().CreateFolder(*InWorld, NewFolder))
+				if (FActorFolders::Get().CreateFolder(InWorld, NewFolder))
 				{
 					OutDuplicatedFolders.Add(AcquireTypedElementHandle(LookupMappedRow(&Storage, NewFolder), true));
 					
@@ -288,13 +286,16 @@ void UActorFolderElementWorldInterface::DuplicateElements(TArrayView<const FType
 	using namespace UE::Editor::ActorFolders;
 	using namespace UE::Editor::ActorFolders::TypedElements::Private;
 	
-	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	if (InWorld)
 	{
-		// Grab the FFolder from the row handles - we don't handle duplication by just removing the TEDS row yet
-		TArray<FFolderData> FoldersToDuplicate;
-		GetFolderDataFromHandles(Storage, InElementHandles, FoldersToDuplicate);
+		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		{
+			// Grab the FFolder from the row handles - we don't handle duplication by just removing the TEDS row yet
+			TArray<FFolderData> FoldersToDuplicate;
+			GetFolderDataFromHandles(Storage, InElementHandles, FoldersToDuplicate);
 		
-		DuplicateFolders_Internal(*Storage, FoldersToDuplicate, InWorld, OutNewElements);
+			DuplicateFolders_Internal(*Storage, FoldersToDuplicate, *InWorld, OutNewElements);
+		}
 	}
 }
 
@@ -346,55 +347,58 @@ void FActorFolderElementPasteImporter::Import(FContext& Context)
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::ActorFolders::TypedElements::Private;
 	
-	ImportedFolders.Empty();
-	
-	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	if (Context.World)
 	{
-		FStringView InText = Context.Text;
+		ImportedFolders.Empty();
 	
-		int32 Index = InText.Find(TEXT("Begin FolderList"));
-		
-		TArray<FFolderData> FoldersToDuplicate;
-	
-		if (Index != INDEX_NONE)
+		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
-			FStringView TmpStr = InText.RightChop(Index);
-			const TCHAR* Buffer = TmpStr.GetData();
-
-			FString StrLine;
-			while (FParse::Line(&Buffer, StrLine))
+			FStringView InText = Context.Text;
+	
+			int32 Index = InText.Find(TEXT("Begin FolderList"));
+		
+			TArray<FFolderData> FoldersToDuplicate;
+	
+			if (Index != INDEX_NONE)
 			{
-				const TCHAR* Str = *StrLine;				
-				FString FolderName;
+				FStringView TmpStr = InText.RightChop(Index);
+				const TCHAR* Buffer = TmpStr.GetData();
 
-				if (FParse::Command(&Str, TEXT("Begin")) && FParse::Command(&Str, TEXT("FolderList")))
+				FString StrLine;
+				while (FParse::Line(&Buffer, StrLine))
 				{
-					continue;
-				}
-				else if (FParse::Command(&Str, TEXT("End")) && FParse::Command(&Str, TEXT("FolderList")))
-				{
-					break;
-				}
-				else if (FParse::Value(Str, TEXT("Folder="), FolderName))
-				{
-					// Need the root object to construct the FFolder and lookup the row in TEDS to add the duplicate event column
-					FFolder::FRootObject RootObjectKey = FFolder::GetInvalidRootObject();
-					FString RootObjectPath;
-					if (FParse::Value(Str, TEXT("RootObject="), RootObjectPath))
+					const TCHAR* Str = *StrLine;				
+					FString FolderName;
+
+					if (FParse::Command(&Str, TEXT("Begin")) && FParse::Command(&Str, TEXT("FolderList")))
 					{
-						if (UObject* RootObject = FindObject<UObject>(nullptr, RootObjectPath))
-						{
-							RootObjectKey = RootObject;
-						}
+						continue;
 					}
+					else if (FParse::Command(&Str, TEXT("End")) && FParse::Command(&Str, TEXT("FolderList")))
+					{
+						break;
+					}
+					else if (FParse::Value(Str, TEXT("Folder="), FolderName))
+					{
+						// Need the root object to construct the FFolder and lookup the row in TEDS to add the duplicate event column
+						FFolder::FRootObject RootObjectKey = FFolder::GetInvalidRootObject();
+						FString RootObjectPath;
+						if (FParse::Value(Str, TEXT("RootObject="), RootObjectPath))
+						{
+							if (UObject* RootObject = FindObject<UObject>(nullptr, RootObjectPath))
+							{
+								RootObjectKey = RootObject;
+							}
+						}
 				
-					FFolder Folder(RootObjectKey, FName(FolderName));
-					FoldersToDuplicate.Add(FFolderData{.Folder = Folder, .FolderRow = ActorFolders::LookupMappedRow(Storage, Folder)});
+						FFolder Folder(RootObjectKey, FName(FolderName));
+						FoldersToDuplicate.Add(FFolderData{.Folder = Folder, .FolderRow = ActorFolders::LookupMappedRow(Storage, Folder)});
+					}
 				}
 			}
-		}
 		
-		DuplicateFolders_Internal(*Storage, FoldersToDuplicate, Context.World, ImportedFolders);
+			DuplicateFolders_Internal(*Storage, FoldersToDuplicate, *Context.World, ImportedFolders);
+		}
 	}
 	
 }
