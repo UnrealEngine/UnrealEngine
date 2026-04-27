@@ -134,11 +134,11 @@ struct FFloorConstraintChainSettings : public FIKRetargetOpSkeletonProvider
 	bool bUseToes = false;
 
 	/** Define the proportions of the target foot. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Foot Settings", meta=(EditCondition="bUseFoot"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Foot Settings", meta=(ReinitializeOnEdit, EditCondition="bUseFoot"))
 	FFloorConstraintFootDefinition Foot;
 
 	/** Define the proportions of the target foot. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Foot Settings", meta=(EditCondition="bUseToes"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Foot Settings", meta=(ReinitializeOnEdit, EditCondition="bUseToes"))
 	FFloorConstraintToesDefinition Toes;
 
 	UE_API bool operator==(const FFloorConstraintChainSettings& Other) const;
