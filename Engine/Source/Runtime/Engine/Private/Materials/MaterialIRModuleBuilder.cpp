@@ -54,6 +54,10 @@ static inline bool IsMaterialPropertyCustomizedUV(EMaterialProperty Property)
 	return Property >= MP_CustomizedUVs0 && Property <= MP_LastCustomizedUVs;
 }
 
+// Declare some property names referenced in multiple places below.
+constexpr FStringView SubstrateFrontMaterialName = TEXTVIEW("SubstrateFrontMaterial");
+constexpr FStringView SubstrateFrontMaterialFullySimplifiedName = TEXTVIEW("SubstrateFrontMaterialFullySimplified");
+
 // Identifies a subgraph scope. The (SubgraphExpression, Parent) pair uniquely identifies
 // every instantiation, including nested and duplicate subgraphs.
 struct FSubgraphContext
@@ -227,7 +231,7 @@ struct FMaterialIRModuleBuilderImpl
 
 		bool bDoClearFunctionStack = false;
 
-		UMaterialExpression* MaterialGraphNodePreviewExpression = nullptr; // SUBSTRATE_TODO use Builder->Material->GetMaterialGraphNodePreviewExpression();
+		UMaterialExpression* MaterialGraphNodePreviewExpression = nullptr; // SUBSTRATE_TODO: per-node preview not yet implemented for MIR
 		SubstrateTranslatorData.ProcessSubstrateTreeAndTopology(MaterialShadingModels, MaterialGraphNodePreviewExpression, bDoClearFunctionStack);
 	}
 
@@ -373,9 +377,25 @@ struct FMaterialIRModuleBuilderImpl
 
 		if (SubstrateTranslatorData.FrontMaterialExpr)
 		{
+			// FrontMaterial may not have been built yet.
+			// PushRootExpressionDependencies() skips individual properties when bUseMaterialAttributes is true.
+			{
+				FMaterialInputDescription MaterialInputDesc;
+				GetExpressionInputDescription(MP_FrontMaterial, MaterialInputDesc);
+				if (!RequestInputValue(MaterialInputDesc.Input).IsSet())
+				{
+					// Drain the stack seeded by RequestInputValue above.
+					while (!ExpressionStack.IsEmpty() && Module->IsValid())
+					{
+						FMemMark MemMark{ FMemStack::Get() };
+						BuildTopMaterialExpression();
+					}
+				}
+			}
+
 			// Save the FrontMaterial to a custom output.
 			MIR::FValueRef SubstrateFrontMaterial = MIR::FValueRef(GetFrontMaterialValue());
-			Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterial"), { &SubstrateFrontMaterial, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
+			Emitter.SetCustomOutputs(SubstrateFrontMaterialName, { &SubstrateFrontMaterial, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 		}
 
 		// Un-mark Substrate BSDF nodes so they can be re-processed for the fully simplified pass.
@@ -417,7 +437,7 @@ struct FMaterialIRModuleBuilderImpl
 			{
 				// Save the output to the FrontMaterial, now fully simplified, to the custom output representing fully simplified.
 				MIR::FValueRef SubstrateFullySimplified = MIR::FValueRef(GetFrontMaterialValue());
-				Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterialFullySimplified"), { &SubstrateFullySimplified, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
+				Emitter.SetCustomOutputs(SubstrateFrontMaterialFullySimplifiedName, { &SubstrateFullySimplified, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 
 				SubstrateTranslatorData.CurrentSubstrateCompilationContext = Substrate::ESubstrateCompilationContext::SCC_Default;
 			}
@@ -426,7 +446,19 @@ struct FMaterialIRModuleBuilderImpl
 		{
 			// No BSDF nodes to re-process. Use the default value for the fully simplified output too.
 			MIR::FValueRef Fallback = MIR::FValueRef(GetFrontMaterialValue());
-			Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterialFullySimplified"), { &Fallback, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
+			Emitter.SetCustomOutputs(SubstrateFrontMaterialFullySimplifiedName, { &Fallback, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
+		}
+
+		// SubstrateFrontMaterial must always be registered when Substrate is enabled. 
+		// Because GeneratePixelInputInitializerHLSLCode() unconditionally references it.
+		// Fall back to a default slab when no FrontMaterial or hidden conversion provided one.
+		if (SubstrateTranslatorData.bSubstrateEnabled
+			&& !SubstrateTranslatorData.FrontMaterialExpr
+			&& !SubstrateTranslatorData.bMaterialUsesRootNodeToSubstrateHiddenConversion)
+		{
+			MIR::FValueRef DefaultSlab = Emitter.SubstrateDefaultSlab();
+			Emitter.SetCustomOutputs(SubstrateFrontMaterialFullySimplifiedName, { &DefaultSlab, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
+			Emitter.SetCustomOutputs(SubstrateFrontMaterialName, { &DefaultSlab, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 		}
 
 		return Module->IsValid();
@@ -1007,18 +1039,19 @@ struct FMaterialIRModuleBuilderImpl
 				return FrontMaterialPropertyValue;
 				//	return UMaterialExpressionSubstrateUI::CompileCommon(this, EditorOnlyData->EmissiveColor, EditorOnlyData->Opacity, EditorOnlyData);
 			}
-			else
+			else if (BaseMaterial)
 			{
 				Emitter.Error(TEXT("Substrate could not compile the material."));
 				return FrontMaterialPropertyValue;
 			}
+			// else: MaterialInterface is null (e.g. a material function preview). Fall through to the default slab below.
 
 
 			// When we are running hidden conversion (bMaterialUsesRootNodeToSubstrateHiddenConversion),
 			// We know that we will only ever have a single BSDF and shared local bases. So simply use the same non-fully-simplified as the fully-simplified version of the material too.
 			MIR::FValueRef PropertyValueRef = MIR::FValueRef(FrontMaterialPropertyValue);
-			Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterialFullySimplified"), { &PropertyValueRef, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
-			Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterial"), { &PropertyValueRef, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
+			Emitter.SetCustomOutputs(SubstrateFrontMaterialFullySimplifiedName, { &PropertyValueRef, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
+			Emitter.SetCustomOutputs(SubstrateFrontMaterialName, { &PropertyValueRef, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 			// We also copy the copy the shared local bases structure from within GeneratePixelInputInitializerHLSLCode.
 		}
 
