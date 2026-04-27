@@ -1802,13 +1802,8 @@ class AUTORTFM_DISABLE FInterpreter
 		return FOpResult{FOpResult::Fail};
 	}
 
-	template <typename OpType, typename GetFailureContextType>
-	FOpResult FastAppendToArrayImpl(
-		OpType& Op,
-		FOp*& NextPC,
-		VValue IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask)
+	template <typename OpType>
+	FOpResult FastAppendToArrayImpl(OpType& Op, FOp*& NextPC, VValue IncomingEffectToken)
 	{
 		VValue LeftSource = GetOperand(Op.LeftSource);
 		VValue RightSource = GetOperand(Op.RightSource);
@@ -2126,25 +2121,19 @@ class AUTORTFM_DISABLE FInterpreter
 		return {FOpResult::Return};
 	}
 
-	template <typename OpType, typename GetFailureContextType>
-	FOpResult FreezeImpl(
-		OpType& Op,
-		FOp*& NextPC,
-		VValue& IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
-		VBatchedRefs* CurrentBatchedRefs)
+	template <typename OpType>
+	FOpResult FreezeImpl(OpType& Op, FOp*& NextPC, VValue& IncomingEffectToken, VBatchedRefs* CurrentBatchedRefs)
 	{
 		VValue Value = GetOperand(Op.Value);
 		REQUIRE_CONCRETE(Value);
 		if (VAccessorRef* AccessorRef = Value.DynamicCast<VAccessorRef>())
 		{
-			return CallGetter(Op, *AccessorRef, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs);
+			return CallGetter(Op, *AccessorRef, NextPC, IncomingEffectToken, CurrentBatchedRefs);
 		}
 		else
 		{
 			REQUIRE_CONCRETE(IncomingEffectToken);
-			FOpResult Result = VValue::Freeze(Context, Value, CurrentTask);
+			FOpResult Result = VValue::Freeze(Context, Value, Task);
 			if (Result.IsReturn())
 			{
 				DEF(Op.Dest, Result.Value);
@@ -2153,22 +2142,17 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 	}
 
-	template <typename OpType, typename GetFailureContextType>
-	FOpResult RefGetImpl(
-		OpType& Op,
-		FOp*& NextPC,
-		VValue IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask)
+	template <typename OpType>
+	FOpResult RefGetImpl(OpType& Op, FOp*& NextPC, VValue IncomingEffectToken)
 	{
 		VValue RefValue = GetOperand(Op.Ref);
 		REQUIRE_CONCRETE(RefValue);
 		VValue Result;
 		if (VRef* Ref = RefValue.DynamicCast<VRef>())
 		{
-			if (CurrentTask->AwaitPC)
+			if (Task->AwaitPC)
 			{
-				Ref->AddAwaitTask(Context, *CurrentTask);
+				Ref->AddAwaitTask(Context, *Task);
 			}
 			Result = Ref->Get(Context);
 		}
@@ -2189,8 +2173,7 @@ class AUTORTFM_DISABLE FInterpreter
 		return {FOpResult::Return};
 	}
 
-	template <typename GetFailureContextType>
-	bool EndBatch(GetFailureContextType GetFailureContext, VTask* CurrentTask, VBatchedRefs& CurrentBatchedRefs)
+	bool EndBatch(VBatchedRefs& CurrentBatchedRefs)
 	{
 		CurrentBatchedRefs.EndBatch();
 		if (CurrentBatchedRefs.Batched())
@@ -2205,7 +2188,7 @@ class AUTORTFM_DISABLE FInterpreter
 		});
 		for (VTask* AwaitTask : AwaitTasks)
 		{
-			if (!SignalAwaiter(VValue::EffectDoneMarker(), GetFailureContext, CurrentTask, *AwaitTask, &CurrentBatchedRefs))
+			if (!SignalAwaiter(VValue::EffectDoneMarker(), *AwaitTask, &CurrentBatchedRefs))
 			{
 				return false;
 			}
@@ -2241,17 +2224,11 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 	}
 
-	template <typename GetFailureContextType>
-	bool SignalAwaiter(
-		VValue IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
-		VTask& AwaitTask,
-		VBatchedRefs* CurrentBatchedRefs)
+	bool SignalAwaiter(VValue IncomingEffectToken, VTask& AwaitTask, VBatchedRefs* CurrentBatchedRefs)
 	{
 		FOpResult::EKind Result = Context.PushNativeFrame(
-			GetFailureContext(),
-			CurrentTask,
+			FailureContext(),
+			Task,
 			CurrentBatchedRefs,
 			IncomingEffectToken,
 			nullptr,
@@ -2272,13 +2249,7 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 	}
 
-	template <typename GetFailureContextType>
-	bool SignalAwaiters(
-		VRef& Ref,
-		VValue IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
-		VBatchedRefs* CurrentBatchedRefs)
+	bool SignalAwaiters(VRef& Ref, VValue IncomingEffectToken, VBatchedRefs* CurrentBatchedRefs)
 	{
 		if (CurrentBatchedRefs && CurrentBatchedRefs->Batched())
 		{
@@ -2286,22 +2257,14 @@ class AUTORTFM_DISABLE FInterpreter
 			return true;
 		}
 		return !Ref.AnyAwaitTask([&](VTask& AwaitTask) {
-			return !SignalAwaiter(
-				IncomingEffectToken,
-				GetFailureContext,
-				CurrentTask,
-				AwaitTask,
-				CurrentBatchedRefs);
+			return !SignalAwaiter(IncomingEffectToken, AwaitTask, CurrentBatchedRefs);
 		});
 	}
 
-	template <typename GetFailureContextType>
 	FOpResult RefSetImpl(
 		VRef& Ref,
 		VValue Value,
 		VValue& IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
 		VBatchedRefs* CurrentBatchedRefs,
 		VValue CurrentLiveTask)
 	{
@@ -2315,20 +2278,18 @@ class AUTORTFM_DISABLE FInterpreter
 			Ref.SetLiveTask(Context, &CurrentLiveTask.StaticCast<VTask>());
 		}
 		Ref.Set(Context, Value);
-		if (!SignalAwaiters(Ref, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs))
+		if (!SignalAwaiters(Ref, IncomingEffectToken, CurrentBatchedRefs))
 		{
 			RUNTIME_ERROR();
 		}
 		return {FOpResult::Return};
 	}
 
-	template <typename OpType, typename GetFailureContextType>
+	template <typename OpType>
 	FOpResult RefSetImpl(
 		OpType& Op,
 		FOp*& NextPC,
 		VValue& IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
 		VBatchedRefs* CurrentBatchedRefs,
 		VValue CurrentLiveTask)
 	{
@@ -2337,7 +2298,7 @@ class AUTORTFM_DISABLE FInterpreter
 		REQUIRE_CONCRETE(RefValue);
 		if (VRef* Ref = RefValue.DynamicCast<VRef>())
 		{
-			return RefSetImpl(*Ref, Value, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
+			return RefSetImpl(*Ref, Value, IncomingEffectToken, CurrentBatchedRefs, CurrentLiveTask);
 		}
 		if (VNativeRef* NativeRef = RefValue.DynamicCast<VNativeRef>())
 		{
@@ -2348,19 +2309,17 @@ class AUTORTFM_DISABLE FInterpreter
 		if (VAccessorRef* AccessorRef = RefValue.DynamicCast<VAccessorRef>())
 		{
 			V_DIE_IF(CurrentLiveTask);
-			return CallSetter(Op, *AccessorRef, Value, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs);
+			return CallSetter(Op, *AccessorRef, Value, NextPC, IncomingEffectToken, CurrentBatchedRefs);
 		}
 		VCell* Cell = RefValue.ExtractCell();
 		V_DIE("Unexpected ref type %s", Cell ? *Cell->DebugName() : TEXT("VValue"));
 	}
 
-	template <typename OpType, typename GetFailureContextType>
+	template <typename OpType>
 	FOpResult CallSetImpl(
 		OpType& Op,
 		FOp*& NextPC,
 		VValue& IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
 		VBatchedRefs* CurrentBatchedRefs,
 		VValue CurrentLiveTask)
 	{
@@ -2374,7 +2333,7 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			V_DIE_IF(CurrentLiveTask);
 			VAccessorRef& NewAccessorRef = VAccessorRef::New(Context, *AccessorRef, Argument);
-			return CallSetter(Op, NewAccessorRef, ValueToSet, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs);
+			return CallSetter(Op, NewAccessorRef, ValueToSet, NextPC, IncomingEffectToken, CurrentBatchedRefs);
 		}
 		if (VNativeRef* NativeRef = Container.DynamicCast<VNativeRef>())
 		{
@@ -2399,7 +2358,7 @@ class AUTORTFM_DISABLE FInterpreter
 			Array->ConvertDataToVValues<EWriteMode::NonTransactional>(Context); // This is needed for live variables to work. See comment above in FastAppendToArrayImpl.
 			if (VRef* Ref = Array->GetValue(Index).ExtractTransparentRef())
 			{
-				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
+				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, CurrentBatchedRefs, CurrentLiveTask);
 			}
 			Array->SetValueTransactionally(Context, Index, ValueToSet);
 			return {FOpResult::Return};
@@ -2417,7 +2376,7 @@ class AUTORTFM_DISABLE FInterpreter
 			VValue ExistingValue = PMap->Find(Context, Argument);
 			if (VRef* Ref = ExistingValue.ExtractTransparentRef())
 			{
-				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
+				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, CurrentBatchedRefs, CurrentLiveTask);
 			}
 			PMap->AddTransactionally(Context, Argument, ValueToSet);
 
@@ -2437,8 +2396,6 @@ class AUTORTFM_DISABLE FInterpreter
 					Dest,
 					NextPC,
 					IncomingEffectToken,
-					GetFailureContext,
-					CurrentTask,
 					CurrentBatchedRefs);
 			}
 
@@ -2449,7 +2406,7 @@ class AUTORTFM_DISABLE FInterpreter
 			REQUIRE_CONCRETE(IncomingEffectToken);
 			if (VRef* Ref = Map->Find(Context, Argument).ExtractTransparentRef())
 			{
-				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
+				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, CurrentBatchedRefs, CurrentLiveTask);
 			}
 			Map->AddTransactionally(Context, Argument, ValueToSet);
 			return {FOpResult::Return};
@@ -2457,14 +2414,8 @@ class AUTORTFM_DISABLE FInterpreter
 		V_DIE("Unsupported container type passed!");
 	}
 
-	template <typename OpType, typename GetFailureContextType>
-	FOpResult RefCallDomainImpl(
-		OpType& Op,
-		FOp*& NextPC,
-		VValue& IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
-		VBatchedRefs* CurrentBatchedRefs)
+	template <typename OpType>
+	FOpResult RefCallDomainImpl(OpType& Op, FOp*& NextPC, VValue& IncomingEffectToken, VBatchedRefs* CurrentBatchedRefs)
 	{
 		VValue RefValue = GetOperand(Op.Ref);
 		REQUIRE_CONCRETE(RefValue);
@@ -2489,8 +2440,6 @@ class AUTORTFM_DISABLE FInterpreter
 				Op.Dest,
 				NextPC,
 				IncomingEffectToken,
-				GetFailureContext,
-				CurrentTask,
 				CurrentBatchedRefs);
 		}
 		if (VNativeRef* NativeRef = RefValue.DynamicCast<VNativeRef>())
@@ -2509,7 +2458,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 	// Caution: This function may return with a different frame, so register to
 	// value lookups must be performed before calling.
-	template <typename OpType, typename ArgumentType, typename NamedArgumentType, typename NamedArgumentValueType, typename DestOperandType, typename GetFailureContextType>
+	template <typename OpType, typename ArgumentType, typename NamedArgumentType, typename NamedArgumentValueType, typename DestOperandType>
 	FOpResult CallFunction(
 		OpType& Op,
 		VFunction& Function,
@@ -2520,8 +2469,6 @@ class AUTORTFM_DISABLE FInterpreter
 		DestOperandType Dest,
 		FOp*& NextPC,
 		VValue& IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
 		VBatchedRefs* CurrentBatchedRefs)
 	{
 		if (VProcedure* Procedure = Function.Procedure.Get().DynamicCast<VProcedure>())
@@ -2553,8 +2500,8 @@ class AUTORTFM_DISABLE FInterpreter
 					Context,
 					FExecutionState(Procedure->GetOpsBegin(), &NewFrame),
 					IncomingEffectToken,
-					GetFailureContext(),
-					CurrentTask,
+					FailureContext(),
+					Task,
 					CurrentBatchedRefs);
 				FOpResult::EKind Result = Interpreter.Execute();
 				IncomingEffectToken = Interpreter.EffectToken.Get(Context);
@@ -2571,8 +2518,6 @@ class AUTORTFM_DISABLE FInterpreter
 				Dest,
 				NextPC,
 				IncomingEffectToken,
-				GetFailureContext,
-				CurrentTask,
 				CurrentBatchedRefs);
 		}
 		else
@@ -2581,7 +2526,7 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 	}
 
-	template <typename OpType, typename ArgumentType, typename DestOperandType, typename GetFailureContextType>
+	template <typename OpType, typename ArgumentType, typename DestOperandType>
 	FOpResult CallNativeFunction(
 		OpType& Op,
 		VNativeProcedure* NativeProcedure,
@@ -2590,8 +2535,6 @@ class AUTORTFM_DISABLE FInterpreter
 		DestOperandType Dest,
 		FOp*& NextPC,
 		VValue& IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
 		VBatchedRefs* CurrentBatchedRefs)
 	{
 		REQUIRE_CONCRETE(Self);
@@ -2607,8 +2550,8 @@ class AUTORTFM_DISABLE FInterpreter
 
 		// We do not REQUIRE_CONCRETE(IncomingEffectToken) here- the native function glue does that only when necessary.
 		FNativeCallResult Result = Context.PushNativeFrame(
-			GetFailureContext(),
-			CurrentTask,
+			FailureContext(),
+			Task,
 			CurrentBatchedRefs,
 			IncomingEffectToken,
 			NativeProcedure,
@@ -2639,7 +2582,7 @@ class AUTORTFM_DISABLE FInterpreter
 	}
 
 	template <typename OpType>
-	FOpResult CallImpl(OpType& Op, VValue Callee, VTask* CurrentTask)
+	FOpResult CallImpl(OpType& Op, VValue Callee)
 	{
 		// Handles FOpCall for all non-function calls
 		check(!Callee.IsPlaceholder());
@@ -2686,14 +2629,10 @@ class AUTORTFM_DISABLE FInterpreter
 			{
 				FAIL();
 			}
-			VValue Element = UnwrapTransparentRef(
-				Context,
-				MutableArray->GetValue(Index),
-				CurrentTask,
-				[&](VValue Element) {
-					AUTORTFM_SANITIZER_DISABLE_SCOPE();
-					MutableArray->SetValue(Context, Index, Element);
-				});
+			VValue Element = UnwrapTransparentRef(Context, MutableArray->GetValue(Index), Task, [&](VValue Element) {
+				AUTORTFM_SANITIZER_DISABLE_SCOPE();
+				MutableArray->SetValue(Context, Index, Element);
+			});
 			DEF(Op.Dest, Element);
 		}
 		else if (VMap* Map = Callee.DynamicCast<VMap>())
@@ -2726,14 +2665,10 @@ class AUTORTFM_DISABLE FInterpreter
 			{
 				FAIL();
 			}
-			VValue Value = UnwrapTransparentRef(
-				Context,
-				WrappedValue,
-				CurrentTask,
-				[&](VValue Value) {
-					AUTORTFM_SANITIZER_DISABLE_SCOPE();
-					MutableMap->GetPairTable()[Slot].Value.Set(Context, Value);
-				});
+			VValue Value = UnwrapTransparentRef(Context, WrappedValue, Task, [&](VValue Value) {
+				AUTORTFM_SANITIZER_DISABLE_SCOPE();
+				MutableMap->GetPairTable()[Slot].Value.Set(Context, Value);
+			});
 			DEF(Op.Dest, Value);
 		}
 		else if (VType* Type = Callee.DynamicCast<VType>())
@@ -2758,14 +2693,12 @@ class AUTORTFM_DISABLE FInterpreter
 
 	// Caution: This function may return with a different frame, so register to
 	// value lookups must be performed before calling.
-	template <typename OpType, typename GetFailureContextType>
+	template <typename OpType>
 	FOpResult CallGetter(
 		OpType& Op,
 		VAccessorRef& AccessorRef,
 		FOp*& NextPC,
 		VValue& IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
 		VBatchedRefs* CurrentBatchedRefs)
 	{
 		auto& Dest = Op.Dest;
@@ -2773,20 +2706,18 @@ class AUTORTFM_DISABLE FInterpreter
 		VAccessorRef& Field = AccessorRef.Flatten(Context, Arguments, 0);
 		VAccessor& Accessor = Field.Member.Get().StaticCast<VAccessor>();
 		VUniqueString& FieldName = *Accessor.FindGetter(Arguments.Num());
-		return CallAccessor(Op, Dest, Field.Base.Follow(), FieldName, Arguments, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs);
+		return CallAccessor(Op, Dest, Field.Base.Follow(), FieldName, Arguments, NextPC, IncomingEffectToken, CurrentBatchedRefs);
 	}
 
 	// Caution: This function may return with a different frame, so register to
 	// value lookups must be performed before calling.
-	template <typename OpType, typename GetFailureContextType>
+	template <typename OpType>
 	FOpResult CallSetter(
 		OpType& Op,
 		VAccessorRef& AccessorRef,
 		VValue Value,
 		FOp*& NextPC,
 		VValue& IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
 		VBatchedRefs* CurrentBatchedRefs)
 	{
 		VRestValue* Dest = nullptr;
@@ -2795,12 +2726,12 @@ class AUTORTFM_DISABLE FInterpreter
 		Arguments.Emplace(Context, Value);
 		VAccessor& Accessor = Field.Member.Get().StaticCast<VAccessor>();
 		VUniqueString& FieldName = *Accessor.FindSetter(Arguments.Num());
-		return CallAccessor(Op, Dest, Field.Base.Follow(), FieldName, Arguments, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs);
+		return CallAccessor(Op, Dest, Field.Base.Follow(), FieldName, Arguments, NextPC, IncomingEffectToken, CurrentBatchedRefs);
 	}
 
 	// Caution: This function may return with a different frame, so register to
 	// value lookups must be performed before calling.
-	template <typename OpType, typename DestOperandType, typename GetFailureContextType>
+	template <typename OpType, typename DestOperandType>
 	FOpResult CallAccessor(
 		OpType& Op,
 		DestOperandType Dest,
@@ -2809,8 +2740,6 @@ class AUTORTFM_DISABLE FInterpreter
 		TArrayView<TWriteBarrier<VValue>> Arguments,
 		FOp*& NextPC,
 		VValue& IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
 		VBatchedRefs* CurrentBatchedRefs)
 	{
 		REQUIRE_CONCRETE(Self);
@@ -2843,8 +2772,6 @@ class AUTORTFM_DISABLE FInterpreter
 			Dest,
 			NextPC,
 			IncomingEffectToken,
-			GetFailureContext,
-			CurrentTask,
 			CurrentBatchedRefs);
 	}
 
@@ -3227,14 +3154,8 @@ class AUTORTFM_DISABLE FInterpreter
 		return {FOpResult::Return};
 	}
 
-	template <typename OpType, typename GetFailureContextType>
-	FOpResult NewObjectImpl(
-		OpType& Op,
-		FOp*& NextPC,
-		VValue& IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
-		VBatchedRefs* CurrentBatchedRefs)
+	template <typename OpType>
+	FOpResult NewObjectImpl(OpType& Op, FOp*& NextPC, VValue& IncomingEffectToken, VBatchedRefs* CurrentBatchedRefs)
 	{
 		VValue ArchetypeOperand = GetOperand(Op.Archetype);
 		REQUIRE_CONCRETE(ArchetypeOperand);
@@ -3309,8 +3230,8 @@ class AUTORTFM_DISABLE FInterpreter
 					return {FOpResult::Error};
 				}
 
-				// TODO: Consider eliding this GetFailureContext() when the object can be allocated entirely in the open.
-				FOpResult Result = Context.PushNativeFrame(GetFailureContext(), CurrentTask, CurrentBatchedRefs, IncomingEffectToken, /*Callee*/ nullptr, State.PC, State.Frame, [&] {
+				// TODO: Consider eliding this FailureContext() when the object can be allocated entirely in the open.
+				FOpResult Result = Context.PushNativeFrame(FailureContext(), Task, CurrentBatchedRefs, IncomingEffectToken, /*Callee*/ nullptr, State.PC, State.Frame, [&] {
 					return Class.NewUObject(Context, Archetype);
 				});
 				if (!Result.IsReturn())
@@ -3338,7 +3259,7 @@ class AUTORTFM_DISABLE FInterpreter
 	}
 
 	template <typename OpType>
-	FOpResult LoadFieldImpl(OpType& Op, VTask* CurrentTask)
+	FOpResult LoadFieldImpl(OpType& Op)
 	{
 		VValue ObjectOperand = GetOperand(Op.Object);
 		REQUIRE_CONCRETE(ObjectOperand);
@@ -3361,14 +3282,10 @@ class AUTORTFM_DISABLE FInterpreter
 					if constexpr (std::is_same_v<OpType, FOpLoadFieldICOffset>)
 					{
 						VRestValue* RestValue = BitCast<VRestValue*>(BitCast<char*>(&Cell) + Op.ICPayload);
-						Result = UnwrapTransparentRef(
-							Context,
-							RestValue->Get(Context),
-							CurrentTask,
-							[&](VValue Value) {
-								AUTORTFM_SANITIZER_DISABLE_SCOPE();
-								RestValue->Set(Context, Value);
-							});
+						Result = UnwrapTransparentRef(Context, RestValue->Get(Context), Task, [&](VValue Value) {
+							AUTORTFM_SANITIZER_DISABLE_SCOPE();
+							RestValue->Set(Context, Value);
+						});
 					}
 					if constexpr (std::is_same_v<OpType, FOpLoadFieldICConstant>)
 					{
@@ -3472,14 +3389,10 @@ class AUTORTFM_DISABLE FInterpreter
 			VValue Result = FieldResult.Value;
 			if (Field.Type != EFieldType::Constant)
 			{
-				Result = UnwrapTransparentRef(
-					Context,
-					Result,
-					CurrentTask,
-					[&](VValue Value) {
-						AUTORTFM_SANITIZER_DISABLE_SCOPE();
-						Object->SetField(Context, FieldName, Value);
-					});
+				Result = UnwrapTransparentRef(Context, Result, Task, [&](VValue Value) {
+					AUTORTFM_SANITIZER_DISABLE_SCOPE();
+					Object->SetField(Context, FieldName, Value);
+				});
 			}
 
 			DEF(Op.Dest, Result);
@@ -3627,13 +3540,11 @@ class AUTORTFM_DISABLE FInterpreter
 		return {FOpResult::Return};
 	}
 
-	template <typename OpType, typename GetFailureContextType>
+	template <typename OpType>
 	FOpResult UnifyFieldImpl(
 		OpType& Op,
 		FOp*& NextPC,
 		const VValue& IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
 		EExecutionLoopKind ExecutionLoopKind)
 	{
 		if (ExecutionLoopKind == EExecutionLoopKind::Main && !CVarUObjectLeniency.GetValueOnAnyThread())
@@ -3773,13 +3684,11 @@ class AUTORTFM_DISABLE FInterpreter
 		return {FOpResult::Return};
 	}
 
-	template <typename OpType, typename GetFailureContextType>
+	template <typename OpType>
 	FOpResult InitializeVarImpl(
 		OpType& Op,
 		FOp*& NextPC,
 		VValue& IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
 		VBatchedRefs* CurrentBatchedRefs,
 		EExecutionLoopKind ExecutionLoopKind)
 	{
@@ -3864,7 +3773,7 @@ class AUTORTFM_DISABLE FInterpreter
 					VAccessorRef& Ref = VAccessorRef::New(Context, Self, Accessor);
 					if (CVarUObjectLeniency.GetValueOnAnyThread())
 					{
-						FOpResult Result = CallSetter(Op, Ref, ValueOperand, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs);
+						FOpResult Result = CallSetter(Op, Ref, ValueOperand, NextPC, IncomingEffectToken, CurrentBatchedRefs);
 						OP_RESULT_HELPER(Result);
 					}
 					else
@@ -3959,7 +3868,7 @@ class AUTORTFM_DISABLE FInterpreter
 					VAccessorRef& Ref = VAccessorRef::New(Context, Self, Accessor);
 					if (CVarUObjectLeniency.GetValueOnAnyThread())
 					{
-						FOpResult Result = CallSetter(Op, Ref, ValueOperand, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs);
+						FOpResult Result = CallSetter(Op, Ref, ValueOperand, NextPC, IncomingEffectToken, CurrentBatchedRefs);
 						OP_RESULT_HELPER(Result);
 					}
 					else
@@ -4002,13 +3911,11 @@ class AUTORTFM_DISABLE FInterpreter
 		return {FOpResult::Return};
 	}
 
-	template <typename OpType, typename GetFailureContextType>
+	template <typename OpType>
 	FOpResult SetFieldImpl(
 		OpType& Op,
 		FOp*& NextPC,
 		VValue& IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
 		VBatchedRefs* CurrentBatchedRefs,
 		VValue CurrentLiveTask)
 	{
@@ -4032,7 +3939,7 @@ class AUTORTFM_DISABLE FInterpreter
 				VRestValue& FieldValue = Object->GetFieldData(*EmergentType->CppClassInfo)[Field->Index];
 				if (VRef* Ref = FieldValue.GetRaw().ExtractTransparentRef())
 				{
-					return RefSetImpl(*Ref, Value, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
+					return RefSetImpl(*Ref, Value, IncomingEffectToken, CurrentBatchedRefs, CurrentLiveTask);
 				}
 				FieldValue.SetTransactionally(Context, Value);
 				return FOpResult{FOpResult::Return};
@@ -4048,7 +3955,7 @@ class AUTORTFM_DISABLE FInterpreter
 				VRestValue* FieldValue = Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo));
 				if (VRef* Ref = FieldValue->GetRaw().ExtractTransparentRef())
 				{
-					return RefSetImpl(*Ref, Value, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
+					return RefSetImpl(*Ref, Value, IncomingEffectToken, CurrentBatchedRefs, CurrentLiveTask);
 				}
 				FieldValue->SetTransactionally(Context, Value);
 			}
@@ -4073,7 +3980,7 @@ class AUTORTFM_DISABLE FInterpreter
 			// we must trim the verse-path from our field names
 			VUniqueString& Field = VUniqueString::New(Context, Verse::Names::RemoveQualifier(FieldName.AsStringView()));
 			VAccessorRef& NewAccessorRef = VAccessorRef::New(Context, *AccessorRef, Field);
-			return CallSetter(Op, NewAccessorRef, Value, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs);
+			return CallSetter(Op, NewAccessorRef, Value, NextPC, IncomingEffectToken, CurrentBatchedRefs);
 		}
 		if (VNativeRef* NativeRef = ObjectOperand.DynamicCast<VNativeRef>())
 		{
@@ -4084,13 +3991,11 @@ class AUTORTFM_DISABLE FInterpreter
 		V_DIE("Unsupported operand to a `SetField` operation!");
 	}
 
-	template <typename OpType, typename GetFailureContextType>
+	template <typename OpType>
 	FOpResult CreateFieldImpl(
 		OpType& Op,
 		FOp*& NextPC,
 		const VValue& IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
 		EExecutionLoopKind ExecutionLoopKind)
 	{
 		if (ExecutionLoopKind == EExecutionLoopKind::Main && !CVarUObjectLeniency.GetValueOnAnyThread())
@@ -4244,27 +4149,16 @@ class AUTORTFM_DISABLE FInterpreter
 		return Result;
 	}
 
-	template <typename OpType, typename GetFailureContextType>
-	FOpResult CreateFieldSuspensionImpl(
-		OpType& Op,
-		FOp*& NextPC,
-		const VValue& IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask)
+	template <typename OpType>
+	FOpResult CreateFieldSuspensionImpl(OpType& Op, FOp*& NextPC, const VValue& IncomingEffectToken)
 	{
 		return FastFailSuspensionHelper(Op, [&](auto& Op, auto NextPC) {
-			return CreateFieldImpl(Op, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, EExecutionLoopKind::Suspension);
+			return CreateFieldImpl(Op, NextPC, IncomingEffectToken, EExecutionLoopKind::Suspension);
 		});
 	}
 
-	template <typename OpType, typename GetFailureContextType>
-	FOpResult UnifyNativeObjectImpl(
-		OpType& Op,
-		FOp*& NextPC,
-		VValue& IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
-		VBatchedRefs* CurrentBatchedRefs)
+	template <typename OpType>
+	FOpResult UnifyNativeObjectImpl(OpType& Op, FOp*& NextPC, VValue& IncomingEffectToken, VBatchedRefs* CurrentBatchedRefs)
 	{
 		VValue TokenOperand = GetOperand(Op.Token);
 		REQUIRE_CONCRETE(TokenOperand);
@@ -4292,7 +4186,7 @@ class AUTORTFM_DISABLE FInterpreter
 				VAccessorSuspension* Setter = Setters;
 				do
 				{
-					FOpResult Result = CallSetter(Op, *Setter->Ref, Setter->Value.Get(), NullNextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs);
+					FOpResult Result = CallSetter(Op, *Setter->Ref, Setter->Value.Get(), NullNextPC, IncomingEffectToken, CurrentBatchedRefs);
 					OP_RESULT_HELPER(Result);
 
 					Setter = Setter->Next.Get();
@@ -4338,8 +4232,6 @@ class AUTORTFM_DISABLE FInterpreter
 					Dest,
 					NullNextPC,
 					IncomingEffectToken,
-					GetFailureContext,
-					CurrentTask,
 					CurrentBatchedRefs);
 				OP_RESULT_HELPER(Result)
 			}
@@ -4415,36 +4307,36 @@ class AUTORTFM_DISABLE FInterpreter
 		return FOpResult{FOpResult::Return};
 	}
 
-	template <typename OpType, typename GetFailureContextType>
-	FOpResult BeginAwaitImpl(OpType& Op, FOp*& NextPC, VValue IncomingEffectToken, GetFailureContextType GetFailureContext, VTask* CurrentTask)
+	template <typename OpType>
+	FOpResult BeginAwaitImpl(OpType& Op, FOp*& NextPC, VValue IncomingEffectToken)
 	{
-		V_DIE_IF(CurrentTask->bAwaitInitializing);
-		V_DIE_IF(CurrentTask->AwaitPC);
-		CurrentTask->bAwaitInitializing = true;
-		CurrentTask->AwaitPC = NextPC;
+		V_DIE_IF(Task->bAwaitInitializing);
+		V_DIE_IF(Task->AwaitPC);
+		Task->bAwaitInitializing = true;
+		Task->AwaitPC = NextPC;
 		return {FOpResult::Return};
 	}
 
-	template <typename OpType, typename GetFailureContextType>
-	FOpResult AwaitSuccessImpl(OpType& Op, FOp*& NextPC, VValue IncomingEffectToken, GetFailureContextType GetFailureContext, VTask* CurrentTask)
+	template <typename OpType>
+	FOpResult AwaitSuccessImpl(OpType& Op, FOp*& NextPC, VValue IncomingEffectToken)
 	{
-		if (CurrentTask->bAwaitInitializing)
+		if (Task->bAwaitInitializing)
 		{
 			FAIL();
 		}
 		else
 		{
-			CurrentTask->AwaitPC = nullptr;
+			Task->AwaitPC = nullptr;
 		}
 		return {FOpResult::Return};
 	}
 
-	template <typename OpType, typename GetFailureContextType>
-	FOpResult EndAwaitImpl(OpType& Op, FOp*& NextPC, VValue IncomingEffectToken, GetFailureContextType GetFailureContext, VTask* CurrentTask)
+	template <typename OpType>
+	FOpResult EndAwaitImpl(OpType& Op, FOp*& NextPC, VValue IncomingEffectToken)
 	{
-		V_DIE_UNLESS(CurrentTask->AwaitPC);
-		CurrentTask->bAwaitInitializing = false;
-		CurrentTask->AwaitPC = nullptr;
+		V_DIE_UNLESS(Task->AwaitPC);
+		Task->bAwaitInitializing = false;
+		Task->AwaitPC = nullptr;
 		return {FOpResult::Return};
 	}
 
@@ -4684,7 +4576,7 @@ class AUTORTFM_DISABLE FInterpreter
 	}
 
 	template <typename OpType>
-	FOpResult ArrayIndexFastFailImpl(OpType& Op, FOp*& NextPC, VTask* CurrentTask)
+	FOpResult ArrayIndexFastFailImpl(OpType& Op, FOp*& NextPC)
 	{
 		return FastFailHelper(Op, NextPC, Op.Array, Op.Index, [&](VValue Callee, VValue Argument) {
 			if (VArray* Array = Callee.DynamicCast<VArray>())
@@ -4708,14 +4600,10 @@ class AUTORTFM_DISABLE FInterpreter
 				{
 					FAIL();
 				}
-				VValue Element = UnwrapTransparentRef(
-					Context,
-					MutableArray->GetValue(Index),
-					CurrentTask,
-					[&](VValue Element) {
-						AUTORTFM_SANITIZER_DISABLE_SCOPE();
-						MutableArray->SetValue(Context, Index, Element);
-					});
+				VValue Element = UnwrapTransparentRef(Context, MutableArray->GetValue(Index), Task, [&](VValue Element) {
+					AUTORTFM_SANITIZER_DISABLE_SCOPE();
+					MutableArray->SetValue(Context, Index, Element);
+				});
 				return FOpResult{FOpResult::Return, Element};
 			}
 			V_DIE("Got non-array for `FOpArrayIndexFastFail`");
@@ -4723,12 +4611,12 @@ class AUTORTFM_DISABLE FInterpreter
 	}
 
 	template <typename OpType>
-	FOpResult ArrayIndexFastFailSuspensionImpl(OpType& Op, VTask* CurrentTask)
+	FOpResult ArrayIndexFastFailSuspensionImpl(OpType& Op)
 	{
 		return FastFailSuspensionHelper(
 			Op,
 			[&](auto& Op, auto NextPC) {
-				return ArrayIndexFastFailImpl(Op, NextPC, CurrentTask);
+				return ArrayIndexFastFailImpl(Op, NextPC);
 			});
 	}
 
@@ -4947,19 +4835,20 @@ class AUTORTFM_DISABLE FInterpreter
 		[[clang::musttail]] return (this->*Fn)(bHasOutermostPCBounds);
 	}
 
-// Macros to be used in both the interpreter loops.
-// Parameterized over the implementation of BEGIN/END_OP_CASE as well as ENQUEUE_SUSPENSION, FAIL, YIELD, and RUNTIME_ERROR
+	// Macros to be used in both the interpreter loops.
+	// Parameterized over the implementation of BEGIN/END_OP_CASE as well as ENQUEUE_SUSPENSION, FAIL, YIELD, and RUNTIME_ERROR
+
 #define OP_IMPL_HELPER(OpImpl, ...)                                 \
 	FOpResult Result{FOpResult::Error};                             \
 	V_INLINE_UNLESS_DEBUG_BUILD Result = OpImpl(Op, ##__VA_ARGS__); \
 	OP_RESULT_HELPER(Result)
 
-/// Define an opcode implementation that may suspend as part of execution.
+// Define an opcode implementation that may suspend as part of execution.
+#define OP(OpName, ...) OP_WITH_IMPL(OpName, OpName##Impl, ##__VA_ARGS__)
 #define OP_WITH_IMPL(OpName, OpImpl, ...) \
 	BEGIN_OP_CASE(OpName)                 \
 	OP_IMPL_HELPER(OpImpl, ##__VA_ARGS__) \
 	END_OP_CASE(OpName)
-#define OP(OpName, ...) OP_WITH_IMPL(OpName, OpName##Impl, ##__VA_ARGS__)
 
 // Macro definitions to be used in the main interpreter loop.
 
@@ -4967,27 +4856,27 @@ class AUTORTFM_DISABLE FInterpreter
 // the incoming effect token. If the incoming effect token is a placeholder, we will
 // suspend, and we'll only resume after it becomes concrete.
 #define OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN(OpName, ...) OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(OpName, OpName##Impl, ##__VA_ARGS__)
-#define OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(OpName, OpImpl, ...)                                                       \
-	BEGIN_OP_CASE(OpName)                                                                                                         \
-	{                                                                                                                             \
-		VValue IncomingEffectToken = EffectToken.Get(Context);                                                                    \
-		BumpEffectEpoch();                                                                                                        \
-		REQUIRE_CONCRETE(IncomingEffectToken);                                                                                    \
-		OP_IMPL_HELPER(OpImpl, NextPC, static_cast<const VValue&>(IncomingEffectToken), GET_FAILURE_CONTEXT, Task, ##__VA_ARGS__) \
-		DEF(EffectToken, IncomingEffectToken);                                                                                    \
-	}                                                                                                                             \
+#define OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(OpName, OpImpl, ...)                            \
+	BEGIN_OP_CASE(OpName)                                                                              \
+	{                                                                                                  \
+		VValue IncomingEffectToken = EffectToken.Get(Context);                                         \
+		BumpEffectEpoch();                                                                             \
+		REQUIRE_CONCRETE(IncomingEffectToken);                                                         \
+		OP_IMPL_HELPER(OpImpl, NextPC, static_cast<const VValue&>(IncomingEffectToken), ##__VA_ARGS__) \
+		DEF(EffectToken, IncomingEffectToken);                                                         \
+	}                                                                                                  \
 	END_OP_CASE(OpName)
 
 #define OP_IMPL_CAPTURES_EFFECT_TOKENS(OpName, ...) OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(OpName, OpName##Impl, ##__VA_ARGS__)
-#define OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(OpName, OpImpl, ...)                                                           \
-	BEGIN_OP_CASE(OpName)                                                                                                       \
-	{                                                                                                                           \
-		VValue IncomingEffectToken = EffectToken.Get(Context);                                                                  \
-		FOpResult Result{FOpResult::Error};                                                                                     \
-		V_INLINE_UNLESS_DEBUG_BUILD Result = OpImpl(Op, NextPC, IncomingEffectToken, GET_FAILURE_CONTEXT, Task, ##__VA_ARGS__); \
-		EffectToken.Set(Context, IncomingEffectToken);                                                                          \
-		OP_RESULT_HELPER(Result);                                                                                               \
-	}                                                                                                                           \
+#define OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(OpName, OpImpl, ...)                                \
+	BEGIN_OP_CASE(OpName)                                                                            \
+	{                                                                                                \
+		VValue IncomingEffectToken = EffectToken.Get(Context);                                       \
+		FOpResult Result{FOpResult::Error};                                                          \
+		V_INLINE_UNLESS_DEBUG_BUILD Result = OpImpl(Op, NextPC, IncomingEffectToken, ##__VA_ARGS__); \
+		EffectToken.Set(Context, IncomingEffectToken);                                               \
+		OP_RESULT_HELPER(Result);                                                                    \
+	}                                                                                                \
 	END_OP_CASE(OpName)
 
 #define NEXT_OP(bSuspended, bFailed)   \
@@ -5066,10 +4955,6 @@ class AUTORTFM_DISABLE FInterpreter
 	NextPC = PC;                          \
 	State = FExecutionState(NextPC, Frame)
 
-#define GET_FAILURE_CONTEXT [this] { \
-	return FailureContext();         \
-}
-
 	OP(Add)
 	OP(Sub)
 	OP(Mul)
@@ -5091,7 +4976,7 @@ class AUTORTFM_DISABLE FInterpreter
 	OP(GteFastFail, NextPC)
 	OP(EqFastFail, NextPC)
 	OP(NeqFastFail, NextPC)
-	OP(ArrayIndexFastFail, NextPC, Task)
+	OP(ArrayIndexFastFail, NextPC)
 	OP(TypeCastFastFail, NextPC)
 	OP(QueryFastFail, NextPC)
 
@@ -5266,21 +5151,21 @@ class AUTORTFM_DISABLE FInterpreter
 	OP(LoadConstructor)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(NewObject, NewObjectImpl, BatchedRefs)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(NewObjectICClass, NewObjectImpl, BatchedRefs)
-	OP_WITH_IMPL(CreateField, CreateFieldImpl, NextPC, EffectToken.Get(Context), GET_FAILURE_CONTEXT, Task, EExecutionLoopKind::Main)
-	OP_WITH_IMPL(CreateFieldICValueObjectConstant, CreateFieldImpl, NextPC, EffectToken.Get(Context), GET_FAILURE_CONTEXT, Task, EExecutionLoopKind::Main)
-	OP_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldImpl, NextPC, EffectToken.Get(Context), GET_FAILURE_CONTEXT, Task, EExecutionLoopKind::Main)
-	OP_WITH_IMPL(CreateFieldICNativeStruct, CreateFieldImpl, NextPC, EffectToken.Get(Context), GET_FAILURE_CONTEXT, Task, EExecutionLoopKind::Main)
-	OP_WITH_IMPL(CreateFieldICUObject, CreateFieldImpl, NextPC, EffectToken.Get(Context), GET_FAILURE_CONTEXT, Task, EExecutionLoopKind::Main)
-	OP_WITH_IMPL(UnifyField, UnifyFieldImpl, NextPC, EffectToken.Get(Context), GET_FAILURE_CONTEXT, Task, EExecutionLoopKind::Main)
+	OP_WITH_IMPL(CreateField, CreateFieldImpl, NextPC, EffectToken.Get(Context), EExecutionLoopKind::Main)
+	OP_WITH_IMPL(CreateFieldICValueObjectConstant, CreateFieldImpl, NextPC, EffectToken.Get(Context), EExecutionLoopKind::Main)
+	OP_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldImpl, NextPC, EffectToken.Get(Context), EExecutionLoopKind::Main)
+	OP_WITH_IMPL(CreateFieldICNativeStruct, CreateFieldImpl, NextPC, EffectToken.Get(Context), EExecutionLoopKind::Main)
+	OP_WITH_IMPL(CreateFieldICUObject, CreateFieldImpl, NextPC, EffectToken.Get(Context), EExecutionLoopKind::Main)
+	OP_WITH_IMPL(UnifyField, UnifyFieldImpl, NextPC, EffectToken.Get(Context), EExecutionLoopKind::Main)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS(InitializeVar, BatchedRefs, EExecutionLoopKind::Main)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS(UnifyNativeObject, BatchedRefs)
 	OP(UnwrapNativeConstructorWrapper)
 
-	OP_WITH_IMPL(LoadField, LoadFieldImpl, Task)
-	OP_WITH_IMPL(LoadFieldICOffset, LoadFieldImpl, Task)
-	OP_WITH_IMPL(LoadFieldICConstant, LoadFieldImpl, Task)
-	OP_WITH_IMPL(LoadFieldICFunction, LoadFieldImpl, Task)
-	OP_WITH_IMPL(LoadFieldICAccessor, LoadFieldImpl, Task)
+	OP_WITH_IMPL(LoadField, LoadFieldImpl)
+	OP_WITH_IMPL(LoadFieldICOffset, LoadFieldImpl)
+	OP_WITH_IMPL(LoadFieldICConstant, LoadFieldImpl)
+	OP_WITH_IMPL(LoadFieldICFunction, LoadFieldImpl)
+	OP_WITH_IMPL(LoadFieldICAccessor, LoadFieldImpl)
 	OP(LoadFieldFromSuper)
 
 	OP(NewScope)
@@ -5714,7 +5599,7 @@ class AUTORTFM_DISABLE FInterpreter
 	{
 		V_DIE_UNLESS(BatchedRefs);
 		REQUIRE_CONCRETE(EffectToken.Get(Context));
-		if (!EndBatch(GET_FAILURE_CONTEXT, Task, *BatchedRefs))
+		if (!EndBatch(*BatchedRefs))
 		{
 			RUNTIME_ERROR();
 		}
@@ -5771,14 +5656,12 @@ class AUTORTFM_DISABLE FInterpreter
 				Op.Dest,
 				NextPC,
 				IncomingEffectToken,
-				GET_FAILURE_CONTEXT,
-				Task,
 				BatchedRefs);
 			OP_RESULT_HELPER(Result)
 		}
 		else
 		{
-			OP_IMPL_HELPER(CallImpl, Callee, Task);
+			OP_IMPL_HELPER(CallImpl, Callee);
 		}
 	}
 	END_OP_CASE(Call)
@@ -5811,8 +5694,6 @@ class AUTORTFM_DISABLE FInterpreter
 				Op.Dest,
 				NextPC,
 				IncomingEffectToken,
-				GET_FAILURE_CONTEXT,
-				Task,
 				BatchedRefs);
 			OP_RESULT_HELPER(Result)
 		}
@@ -5828,8 +5709,6 @@ class AUTORTFM_DISABLE FInterpreter
 				Op.Dest,
 				NextPC,
 				IncomingEffectToken,
-				GET_FAILURE_CONTEXT,
-				Task,
 				BatchedRefs);
 			OP_RESULT_HELPER(Result)
 		}
@@ -5868,27 +5747,27 @@ class AUTORTFM_DISABLE FInterpreter
 #undef YIELD
 
 // Macro definitions to be used in the suspension interpreter loop.
-#define OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(OpName, OpImpl, ...)                                                   \
-	BEGIN_OP_CASE(OpName)                                                                                                     \
-	{                                                                                                                         \
-		FOp* NextPC = nullptr;                                                                                                \
-		const VValue IncomingEffectToken = VValue::EffectDoneMarker();                                                        \
-		OP_IMPL_HELPER(OpImpl, NextPC, IncomingEffectToken, GetFailureContext, BytecodeSuspension.Task.Get(), ##__VA_ARGS__); \
-		DEF(Op.ReturnEffectToken, IncomingEffectToken);                                                                       \
-	}                                                                                                                         \
+#define OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(OpName, OpImpl, ...) \
+	BEGIN_OP_CASE(OpName)                                                   \
+	{                                                                       \
+		FOp* NextPC = nullptr;                                              \
+		const VValue IncomingEffectToken = VValue::EffectDoneMarker();      \
+		OP_IMPL_HELPER(OpImpl, NextPC, IncomingEffectToken, ##__VA_ARGS__); \
+		DEF(Op.ReturnEffectToken, IncomingEffectToken);                     \
+	}                                                                       \
 	END_OP_CASE()
 
-#define OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(OpName, OpImpl, ...)                                                                                  \
-	BEGIN_OP_CASE(OpName)                                                                                                                              \
-	{                                                                                                                                                  \
-		FOp* NextPC = nullptr;                                                                                                                         \
-		VValue IncomingEffectToken = GetOperand(Op.IncomingEffectToken);                                                                               \
-		FOpResult Result{FOpResult::Error};                                                                                                            \
-		V_INLINE_UNLESS_DEBUG_BUILD Result = OpImpl(Op, NextPC, IncomingEffectToken, GetFailureContext, BytecodeSuspension.Task.Get(), ##__VA_ARGS__); \
-		Op.IncomingEffectToken.Set(Context, IncomingEffectToken);                                                                                      \
-		OP_RESULT_HELPER(Result)                                                                                                                       \
-		DEF(Op.ReturnEffectToken, IncomingEffectToken);                                                                                                \
-	}                                                                                                                                                  \
+#define OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(OpName, OpImpl, ...)                                \
+	BEGIN_OP_CASE(OpName)                                                                            \
+	{                                                                                                \
+		FOp* NextPC = nullptr;                                                                       \
+		VValue IncomingEffectToken = GetOperand(Op.IncomingEffectToken);                             \
+		FOpResult Result{FOpResult::Error};                                                          \
+		V_INLINE_UNLESS_DEBUG_BUILD Result = OpImpl(Op, NextPC, IncomingEffectToken, ##__VA_ARGS__); \
+		Op.IncomingEffectToken.Set(Context, IncomingEffectToken);                                    \
+		OP_RESULT_HELPER(Result)                                                                     \
+		DEF(Op.ReturnEffectToken, IncomingEffectToken);                                              \
+	}                                                                                                \
 	END_OP_CASE(OpName)
 
 #define BEGIN_OP_CASE(Name)                                                                              \
@@ -5900,18 +5779,18 @@ class AUTORTFM_DISABLE FInterpreter
 			BeginTrace(Op, BytecodeSuspension);                                                          \
 		}
 
-#define END_OP_CASE(Name)                                              \
-	BytecodeSuspension.FailureContext->Trail.Exit(Context);            \
-	FinishedExecutingSuspensionIn(*BytecodeSuspension.FailureContext); \
-	if constexpr (bPrintTrace)                                         \
-	{                                                                  \
-		EndTraceWithCaptures(Op, BytecodeSuspension, false, false);    \
-	}                                                                  \
-	break;                                                             \
+#define END_OP_CASE(Name)                                           \
+	_FailureContext->Trail.Exit(Context);                           \
+	FinishedExecutingSuspensionIn(*_FailureContext);                \
+	if constexpr (bPrintTrace)                                      \
+	{                                                               \
+		EndTraceWithCaptures(Op, BytecodeSuspension, false, false); \
+	}                                                               \
+	break;                                                          \
 	}
 
 #define ENQUEUE_SUSPENSION(Value)                                  \
-	BytecodeSuspension.FailureContext->Trail.Exit(Context);        \
+	_FailureContext->Trail.Exit(Context);                          \
 	Value.EnqueueSuspension(Context, *CurrentSuspension);          \
 	if constexpr (bPrintTrace)                                     \
 	{                                                              \
@@ -5919,287 +5798,281 @@ class AUTORTFM_DISABLE FInterpreter
 	}                                                              \
 	break
 
-#define FAIL()                                                        \
-	if constexpr (bPrintTrace)                                        \
-	{                                                                 \
-		EndTraceWithCaptures(Op, BytecodeSuspension, false, true);    \
-	}                                                                 \
-	if (Fail(*BytecodeSuspension.FailureContext) == FOpResult::Error) \
-	{                                                                 \
-		return FOpResult::Error;                                      \
-	}                                                                 \
+#define FAIL()                                                     \
+	if constexpr (bPrintTrace)                                     \
+	{                                                              \
+		EndTraceWithCaptures(Op, BytecodeSuspension, false, true); \
+	}                                                              \
+	if (Fail(*_FailureContext) == FOpResult::Error)                \
+	{                                                              \
+		return FOpResult::Error;                                   \
+	}                                                              \
 	break
 
-#define YIELD()                                                        \
-	BytecodeSuspension.FailureContext->Trail.Exit(Context);            \
-	FinishedExecutingSuspensionIn(*BytecodeSuspension.FailureContext); \
-	if constexpr (bPrintTrace)                                         \
-	{                                                                  \
-		EndTraceWithCaptures(Op, BytecodeSuspension, false, false);    \
-	}                                                                  \
-	Suspend(*BytecodeSuspension.Task, MakeReturnSlot(Op));             \
+#define YIELD()                                                     \
+	_FailureContext->Trail.Exit(Context);                           \
+	FinishedExecutingSuspensionIn(*_FailureContext);                \
+	if constexpr (bPrintTrace)                                      \
+	{                                                               \
+		EndTraceWithCaptures(Op, BytecodeSuspension, false, false); \
+	}                                                               \
+	Suspend(*Task, MakeReturnSlot(Op));                             \
 	break
 
 	// Don't inline to keep suspension handling from bloating the icache when not needed.
 	template <bool bPrintTrace>
 	V_PRESERVE_NONE FORCENOINLINE FOpResult::EKind DispatchSuspension(bool bHasOutermostPCBounds)
 	{
+		check(!!UnblockedSuspensionQueue);
+
 		EscapeFailureContext();
+
 		do
 		{
-			check(!!UnblockedSuspensionQueue);
-
-			// We want the enqueueing of newly-unblocked suspensions to go onto the unblocked suspension
-			// queue, while also allowing newly-blocked suspensions to be enqueued on a different suspension queue instead.
-			// This allows us to avoid linking both suspension queues together, which would form an execution cycle.
+			// Remove the suspension from the queue first- it may re-suspend onto a placeholder's queue,
+			// and other suspensions may be added to the unblocked queue. These operations would corrupt
+			// the queues if we tried to leave the suspension in place while running it.
 			VSuspension* CurrentSuspension = UnblockedSuspensionQueue;
 			UnblockedSuspensionQueue = UnblockedSuspensionQueue->Next.Get();
 			CurrentSuspension->Next.Set(Context, nullptr);
 
-			if (!CurrentSuspension->FailureContext->bFailed)
+			if (CurrentSuspension->FailureContext->bFailed)
 			{
+				continue;
+			}
+
 #if WITH_EDITORONLY_DATA
-				FPackageScope PackageScope = Context.SetCurrentPackage(CurrentSuspension->CurrentPackage.Get());
+			FPackageScope PackageScope = Context.SetCurrentPackage(CurrentSuspension->CurrentPackage.Get());
 #endif
-				FInstantiationScope InitCtx(FInstantiationContext(CurrentSuspension->CurrentOuter.Get().ExtractUObject(), CurrentSuspension->CurrentFlags));
+			FInstantiationScope InitCtx(FInstantiationContext(CurrentSuspension->CurrentOuter.Get().ExtractUObject(), CurrentSuspension->CurrentFlags));
+			TGuardValue<VFailureContext*> GuardFailureContext(_FailureContext, CurrentSuspension->FailureContext.Get());
+			TGuardValue<VTask*> GuardTask(Task, CurrentSuspension->Task.Get());
 
-				if (VLambdaSuspension* LambdaSuspension = CurrentSuspension->DynamicCast<VLambdaSuspension>())
+			if (VLambdaSuspension* LambdaSuspension = CurrentSuspension->DynamicCast<VLambdaSuspension>())
+			{
+				LambdaSuspension->Callback(Context, *LambdaSuspension, UnblockedSuspensionQueue);
+				continue;
+			}
+
+			VBytecodeSuspension& BytecodeSuspension = CurrentSuspension->StaticCast<VBytecodeSuspension>();
+
+			switch (BytecodeSuspension.Opcode)
+			{
+				OP(Add)
+				OP(Sub)
+				OP(Mul)
+				OP(Div)
+				OP(Mod)
+				OP(Neg)
+
+				OP(MutableAdd)
+
+				OP(Neq)
+				OP(Lt)
+				OP(Lte)
+				OP(Gt)
+				OP(Gte)
+
+				OP_WITH_IMPL(LtFastFail, LtFastFailSuspensionImpl)
+				OP_WITH_IMPL(LteFastFail, LteFastFailSuspensionImpl)
+				OP_WITH_IMPL(GtFastFail, GtFastFailSuspensionImpl)
+				OP_WITH_IMPL(GteFastFail, GteFastFailSuspensionImpl)
+				OP_WITH_IMPL(EqFastFail, EqFastFailSuspensionImpl)
+				OP_WITH_IMPL(NeqFastFail, NeqFastFailSuspensionImpl)
+				OP_WITH_IMPL(ArrayIndexFastFail, ArrayIndexFastFailSuspensionImpl)
+				OP_WITH_IMPL(TypeCastFastFail, TypeCastFastFailSuspensionImpl)
+				OP_WITH_IMPL(QueryFastFail, QueryFastFailSuspensionImpl)
+
+				OP(Query)
+
+				OP(Melt)
+				OP_IMPL_CAPTURES_EFFECT_TOKENS(Freeze, Op.BatchedRefs.Get())
+
+				OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN(RefGet)
+				OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(RefSet, RefSetImpl, Op.BatchedRefs.Get(), {})
+				OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(RefSetLive, RefSetImpl, Op.BatchedRefs.Get(), GetOperand(Op.Task))
+				OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(SetField, SetFieldImpl, Op.BatchedRefs.Get(), {})
+				OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(SetFieldLive, SetFieldImpl, Op.BatchedRefs.Get(), GetOperand(Op.Task))
+				OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(CallSet, CallSetImpl, Op.BatchedRefs.Get(), {})
+				OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(CallSetLive, CallSetImpl, Op.BatchedRefs.Get(), GetOperand(Op.Task))
+				OP_IMPL_CAPTURES_EFFECT_TOKENS(RefCallDomain, Op.BatchedRefs.Get())
+
+				OP_WITH_IMPL(CanFastAppendToArrayFastFail, CanFastAppendToArrayFastFailSuspensionImpl)
+				OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN(FastAppendToArray)
+
+				OP(Length)
+				OP(NewMutableArrayWithCapacity)
+				OP(ArrayAdd)
+				OP(InPlaceMakeImmutable)
+				OP(NewMap)
+				OP(MapKey)
+				OP(MapValue)
+
+				OP(NewClass)
+				OP(BindNativeClass)
+				OP(EndModuleData)
+
+				OP(LoadConstructor)
+				OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(NewObject, NewObjectImpl, Op.BatchedRefs.Get())
+				OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(NewObjectICClass, NewObjectImpl, Op.BatchedRefs.Get())
+				OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(CreateField, CreateFieldSuspensionImpl)
+				OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(CreateFieldICValueObjectConstant, CreateFieldSuspensionImpl)
+				OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldSuspensionImpl)
+				OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(CreateFieldICNativeStruct, CreateFieldSuspensionImpl)
+				OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(CreateFieldICUObject, CreateFieldSuspensionImpl)
+				OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(UnifyField, UnifyFieldImpl, EExecutionLoopKind::Suspension)
+				OP_IMPL_CAPTURES_EFFECT_TOKENS(InitializeVar, Op.BatchedRefs.Get(), EExecutionLoopKind::Suspension)
+				OP_IMPL_CAPTURES_EFFECT_TOKENS(UnifyNativeObject, Op.BatchedRefs.Get())
+				OP(UnwrapNativeConstructorWrapper)
+
+				OP_WITH_IMPL(LoadField, LoadFieldImpl)
+				OP_WITH_IMPL(LoadFieldICOffset, LoadFieldImpl)
+				OP_WITH_IMPL(LoadFieldICConstant, LoadFieldImpl)
+				OP_WITH_IMPL(LoadFieldICFunction, LoadFieldImpl)
+				OP_WITH_IMPL(LoadFieldICAccessor, LoadFieldImpl)
+				OP(LoadFieldFromSuper)
+
+				OP(NewScope)
+				OP(NewFunction)
+				OP(LoadParentScope)
+				OP(LoadCapture)
+
+				OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN(BeginAwait)
+				OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN(AwaitSuccess)
+				OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN(EndAwait)
+
+				// An indexed access (i.e. `B := A[10]`) is just the same as `Call(B, A, 10)`.
+				BEGIN_OP_CASE(Call)
 				{
-					LambdaSuspension->Callback(Context, *LambdaSuspension, UnblockedSuspensionQueue);
-				}
-				else
-				{
-					VBytecodeSuspension& BytecodeSuspension = CurrentSuspension->StaticCast<VBytecodeSuspension>();
+					VValue Callee = GetOperand(Op.Callee);
+					REQUIRE_CONCRETE(Callee);
 
-					auto GetFailureContext = [&] {
-						return BytecodeSuspension.FailureContext.Get();
-					};
+					TArrayView<TWriteBarrier<VValue>> Arguments = GetOperands(Op.Arguments);
+					TArrayView<TWriteBarrier<VUniqueString>> NamedArguments(Op.NamedArguments);
+					TArrayView<TWriteBarrier<VValue>> NamedArgumentValues = GetOperands(Op.NamedArgumentValues);
 
-					switch (BytecodeSuspension.Opcode)
+					VValue IncomingEffectToken = GetOperand(Op.IncomingEffectToken);
+
+					FOp* NextPC = nullptr;
+					FOpResult Result = FOpResult::Error;
+					if (VFunction* Function = Callee.DynamicCast<VFunction>())
 					{
-						OP(Add)
-						OP(Sub)
-						OP(Mul)
-						OP(Div)
-						OP(Mod)
-						OP(Neg)
+						Result = CallFunction(
+							Op,
+							*Function,
+							Function->Self.Follow(),
+							Arguments,
+							NamedArguments,
+							NamedArgumentValues, Op.Dest,
+							NextPC,
+							IncomingEffectToken,
+							Op.BatchedRefs.Get());
+					}
+					else
+					{
+						Result = CallImpl(Op, Callee);
+					}
+					switch (Result.Kind)
+					{
+						case FOpResult::Return:
+						case FOpResult::Yield:
+							DEF(Op.ReturnEffectToken, IncomingEffectToken);
+							break;
 
-						OP(MutableAdd)
+						case FOpResult::Block:
+						case FOpResult::Fail:
+						case FOpResult::Error:
+							break;
+					}
+					OP_RESULT_HELPER(Result)
+				}
+				END_OP_CASE(Call)
 
-						OP(Neq)
-						OP(Lt)
-						OP(Lte)
-						OP(Gt)
-						OP(Gte)
+				BEGIN_OP_CASE(CallWithSelf)
+				{
+					VValue Callee = GetOperand(Op.Callee);
+					REQUIRE_CONCRETE(Callee);
 
-						OP_WITH_IMPL(LtFastFail, LtFastFailSuspensionImpl)
-						OP_WITH_IMPL(LteFastFail, LteFastFailSuspensionImpl)
-						OP_WITH_IMPL(GtFastFail, GtFastFailSuspensionImpl)
-						OP_WITH_IMPL(GteFastFail, GteFastFailSuspensionImpl)
-						OP_WITH_IMPL(EqFastFail, EqFastFailSuspensionImpl)
-						OP_WITH_IMPL(NeqFastFail, NeqFastFailSuspensionImpl)
-						OP_WITH_IMPL(ArrayIndexFastFail, ArrayIndexFastFailSuspensionImpl, BytecodeSuspension.Task.Get())
-						OP_WITH_IMPL(TypeCastFastFail, TypeCastFastFailSuspensionImpl)
-						OP_WITH_IMPL(QueryFastFail, QueryFastFailSuspensionImpl)
+					VValue Self = GetOperand(Op.Self);
+					REQUIRE_CONCRETE(Self);
 
-						OP(Query)
+					TArrayView<TWriteBarrier<VValue>> Arguments = GetOperands(Op.Arguments);
+					TArrayView<TWriteBarrier<VUniqueString>> NamedArguments(Op.NamedArguments);
+					TArrayView<TWriteBarrier<VValue>> NamedArgumentValues = GetOperands(Op.NamedArgumentValues);
 
-						OP(Melt)
-						OP_IMPL_CAPTURES_EFFECT_TOKENS(Freeze, Op.BatchedRefs.Get())
+					VValue IncomingEffectToken = GetOperand(Op.IncomingEffectToken);
 
-						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN(RefGet)
-						OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(RefSet, RefSetImpl, Op.BatchedRefs.Get(), {})
-						OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(RefSetLive, RefSetImpl, Op.BatchedRefs.Get(), GetOperand(Op.Task))
-						OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(SetField, SetFieldImpl, Op.BatchedRefs.Get(), {})
-						OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(SetFieldLive, SetFieldImpl, Op.BatchedRefs.Get(), GetOperand(Op.Task))
-						OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(CallSet, CallSetImpl, Op.BatchedRefs.Get(), {})
-						OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(CallSetLive, CallSetImpl, Op.BatchedRefs.Get(), GetOperand(Op.Task))
-						OP_IMPL_CAPTURES_EFFECT_TOKENS(RefCallDomain, Op.BatchedRefs.Get())
+					FOp* NextPC = nullptr;
+					FOpResult Result = FOpResult::Error;
+					if (VFunction* Function = Callee.DynamicCast<VFunction>())
+					{
+						V_DIE_IF(Function->HasSelf());
 
-						OP_WITH_IMPL(CanFastAppendToArrayFastFail, CanFastAppendToArrayFastFailSuspensionImpl)
-						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN(FastAppendToArray)
+						Result = CallFunction(
+							Op,
+							*Function,
+							Self,
+							Arguments,
+							NamedArguments,
+							NamedArgumentValues,
+							Op.Dest,
+							NextPC,
+							IncomingEffectToken,
+							Op.BatchedRefs.Get());
+					}
+					else if (VNativeProcedure* NativeProcedure = Callee.DynamicCast<VNativeProcedure>())
+					{
+						// This branch is only used when invoking a native function from its wrapper procedure, if it has one.
+						// This saves an extra VFunction allocation for those native functions.
+						Result = CallNativeFunction(
+							Op,
+							NativeProcedure,
+							Self,
+							Arguments,
+							Op.Dest,
+							NextPC,
+							IncomingEffectToken,
+							Op.BatchedRefs.Get());
+					}
+					else
+					{
+						V_DIE("Unsupported operand passed to `CallWithSelf`!");
+					}
+					switch (Result.Kind)
+					{
+						case FOpResult::Return:
+						case FOpResult::Yield:
+							DEF(Op.ReturnEffectToken, IncomingEffectToken);
+							break;
 
-						OP(Length)
-						OP(NewMutableArrayWithCapacity)
-						OP(ArrayAdd)
-						OP(InPlaceMakeImmutable)
-						OP(NewMap)
-						OP(MapKey)
-						OP(MapValue)
+						case FOpResult::Block:
+						case FOpResult::Fail:
+						case FOpResult::Error:
+							break;
+					}
+					OP_RESULT_HELPER(Result)
+				}
+				END_OP_CASE(CallWithSelf) // CallWithSelf
 
-						OP(NewClass)
-						OP(BindNativeClass)
-						OP(EndModuleData)
+				BEGIN_OP_CASE(BeginBatch)
+				{
+					V_DIE_UNLESS(Op.BatchedRefs);
+					Op.BatchedRefs->BeginBatch();
+				}
+				END_OP_CASE(BeginBatch)
 
-						OP(LoadConstructor)
-						OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(NewObject, NewObjectImpl, Op.BatchedRefs.Get())
-						OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(NewObjectICClass, NewObjectImpl, Op.BatchedRefs.Get())
-						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(CreateField, CreateFieldSuspensionImpl)
-						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(CreateFieldICValueObjectConstant, CreateFieldSuspensionImpl)
-						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldSuspensionImpl)
-						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(CreateFieldICNativeStruct, CreateFieldSuspensionImpl)
-						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(CreateFieldICUObject, CreateFieldSuspensionImpl)
-						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(UnifyField, UnifyFieldImpl, EExecutionLoopKind::Suspension)
-						OP_IMPL_CAPTURES_EFFECT_TOKENS(InitializeVar, Op.BatchedRefs.Get(), EExecutionLoopKind::Suspension)
-						OP_IMPL_CAPTURES_EFFECT_TOKENS(UnifyNativeObject, Op.BatchedRefs.Get())
-						OP(UnwrapNativeConstructorWrapper)
-
-						OP_WITH_IMPL(LoadField, LoadFieldImpl, BytecodeSuspension.Task.Get())
-						OP_WITH_IMPL(LoadFieldICOffset, LoadFieldImpl, BytecodeSuspension.Task.Get())
-						OP_WITH_IMPL(LoadFieldICConstant, LoadFieldImpl, BytecodeSuspension.Task.Get())
-						OP_WITH_IMPL(LoadFieldICFunction, LoadFieldImpl, BytecodeSuspension.Task.Get())
-						OP_WITH_IMPL(LoadFieldICAccessor, LoadFieldImpl, BytecodeSuspension.Task.Get())
-						OP(LoadFieldFromSuper)
-
-						OP(NewScope)
-						OP(NewFunction)
-						OP(LoadParentScope)
-						OP(LoadCapture)
-
-						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN(BeginAwait)
-						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN(AwaitSuccess)
-						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN(EndAwait)
-
-						// An indexed access (i.e. `B := A[10]`) is just the same as `Call(B, A, 10)`.
-						BEGIN_OP_CASE(Call)
-						{
-							VValue Callee = GetOperand(Op.Callee);
-							REQUIRE_CONCRETE(Callee);
-
-							TArrayView<TWriteBarrier<VValue>> Arguments = GetOperands(Op.Arguments);
-							TArrayView<TWriteBarrier<VUniqueString>> NamedArguments(Op.NamedArguments);
-							TArrayView<TWriteBarrier<VValue>> NamedArgumentValues = GetOperands(Op.NamedArgumentValues);
-
-							VValue IncomingEffectToken = GetOperand(Op.IncomingEffectToken);
-
-							FOp* NextPC = nullptr;
-							FOpResult Result = FOpResult::Error;
-							if (VFunction* Function = Callee.DynamicCast<VFunction>())
-							{
-								Result = CallFunction(
-									Op,
-									*Function,
-									Function->Self.Follow(),
-									Arguments,
-									NamedArguments,
-									NamedArgumentValues, Op.Dest,
-									NextPC,
-									IncomingEffectToken,
-									GetFailureContext,
-									BytecodeSuspension.Task.Get(),
-									Op.BatchedRefs.Get());
-							}
-							else
-							{
-								Result = CallImpl(Op, Callee, BytecodeSuspension.Task.Get());
-							}
-							switch (Result.Kind)
-							{
-								case FOpResult::Return:
-								case FOpResult::Yield:
-									DEF(Op.ReturnEffectToken, IncomingEffectToken);
-									break;
-
-								case FOpResult::Block:
-								case FOpResult::Fail:
-								case FOpResult::Error:
-									break;
-							}
-							OP_RESULT_HELPER(Result)
-						}
-						END_OP_CASE(Call)
-
-						BEGIN_OP_CASE(CallWithSelf)
-						{
-							VValue Callee = GetOperand(Op.Callee);
-							REQUIRE_CONCRETE(Callee);
-
-							VValue Self = GetOperand(Op.Self);
-							REQUIRE_CONCRETE(Self);
-
-							TArrayView<TWriteBarrier<VValue>> Arguments = GetOperands(Op.Arguments);
-							TArrayView<TWriteBarrier<VUniqueString>> NamedArguments(Op.NamedArguments);
-							TArrayView<TWriteBarrier<VValue>> NamedArgumentValues = GetOperands(Op.NamedArgumentValues);
-
-							VValue IncomingEffectToken = GetOperand(Op.IncomingEffectToken);
-
-							FOp* NextPC = nullptr;
-							FOpResult Result = FOpResult::Error;
-							if (VFunction* Function = Callee.DynamicCast<VFunction>())
-							{
-								V_DIE_IF(Function->HasSelf());
-
-								Result = CallFunction(
-									Op,
-									*Function,
-									Self,
-									Arguments,
-									NamedArguments,
-									NamedArgumentValues,
-									Op.Dest,
-									NextPC,
-									IncomingEffectToken,
-									GetFailureContext,
-									BytecodeSuspension.Task.Get(),
-									Op.BatchedRefs.Get());
-							}
-							else if (VNativeProcedure* NativeProcedure = Callee.DynamicCast<VNativeProcedure>())
-							{
-								// This branch is only used when invoking a native function from its wrapper procedure, if it has one.
-								// This saves an extra VFunction allocation for those native functions.
-								Result = CallNativeFunction(
-									Op,
-									NativeProcedure,
-									Self,
-									Arguments,
-									Op.Dest,
-									NextPC,
-									IncomingEffectToken,
-									GetFailureContext,
-									BytecodeSuspension.Task.Get(),
-									Op.BatchedRefs.Get());
-							}
-							else
-							{
-								V_DIE("Unsupported operand passed to `CallWithSelf`!");
-							}
-							switch (Result.Kind)
-							{
-								case FOpResult::Return:
-								case FOpResult::Yield:
-									DEF(Op.ReturnEffectToken, IncomingEffectToken);
-									break;
-
-								case FOpResult::Block:
-								case FOpResult::Fail:
-								case FOpResult::Error:
-									break;
-							}
-							OP_RESULT_HELPER(Result)
-						}
-						END_OP_CASE(CallWithSelf) // CallWithSelf
-
-						BEGIN_OP_CASE(BeginBatch)
-						{
-							V_DIE_UNLESS(Op.BatchedRefs);
-							Op.BatchedRefs->BeginBatch();
-						}
-						END_OP_CASE(BeginBatch)
-
-						BEGIN_OP_CASE(EndBatch)
-						{
-							V_DIE_UNLESS(Op.BatchedRefs);
-							if (!EndBatch(GetFailureContext, BytecodeSuspension.Task.Get(), *Op.BatchedRefs))
-							{
-								RUNTIME_ERROR();
-							}
-						}
-						END_OP_CASE(EndBatch)
-
-						default:
-							V_DIE("Invalid opcode: %u", static_cast<FOpcodeInt>(State.PC->Opcode));
+				BEGIN_OP_CASE(EndBatch)
+				{
+					V_DIE_UNLESS(Op.BatchedRefs);
+					if (!EndBatch(*Op.BatchedRefs))
+					{
+						RUNTIME_ERROR();
 					}
 				}
+				END_OP_CASE(EndBatch)
+
+				default:
+					V_DIE("Invalid opcode: %u", static_cast<FOpcodeInt>(State.PC->Opcode));
 			}
 		}
 		while (UnblockedSuspensionQueue);
