@@ -48,6 +48,12 @@ public:
 	UMeshPartitionDefinition* GetMeshPartitionDefinition() const { return MegaMeshDefinition;	}
 	UE_API void SetMeshPartitionDefinition(UMeshPartitionDefinition* InMeshPartitionDefinition);
 
+#if WITH_EDITORONLY_DATA
+	// Attach target for transient editor-only section actors (APreviewSection, AInteractiveSection).
+	// Attaching temporary section actors keeps these actors' attachments off of undo-tracked state.
+	USceneComponent* GetTransientSectionAttachAnchor() const { return TransientSectionAttachAnchor; }
+#endif
+
 private:
 	void InitializeDefinition();
 	
@@ -57,6 +63,11 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = "MeshPartition", meta=(DisplayName="Mesh Partition Definition"))
 	TObjectPtr<UMeshPartitionDefinition> MegaMeshDefinition;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Transient)
+	TObjectPtr<USceneComponent> TransientSectionAttachAnchor;
+#endif
 };
 } // namespace UE::MeshPartition
 
