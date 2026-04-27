@@ -539,6 +539,16 @@ static bool ParseCodecRFC_HEVC(Electra::FCodecTypeFormat& InOut)
 
 static bool ParseCodecRFC_VPx(Electra::FCodecTypeFormat& InOut)
 {
+	if (InOut.RFC6381.StartsWith(TEXT("vp9")))
+	{
+		InOut.RFC6381.RightChopInline(3);
+		InOut.RFC6381.InsertAt(0, TEXT("vp09"));
+	}
+	else if (InOut.RFC6381.StartsWith(TEXT("vp8")))
+	{
+		InOut.RFC6381.RightChopInline(3);
+		InOut.RFC6381.InsertAt(0, TEXT("vp08"));
+	}
 	FString rfc(InOut.RFC6381);
 	if (rfc.Len() < 4)
 	{
@@ -549,7 +559,7 @@ static bool ParseCodecRFC_VPx(Electra::FCodecTypeFormat& InOut)
 	{
 		InOut.Properties.Emplace<Electra::FCodecTypeFormat::FVideo>();
 	}
-	uint32 Codec4CC = (rfc.StartsWith(TEXT("vp08")) || rfc.StartsWith(TEXT("vp8"))) ? Make4CC('v','p','0','8') : Make4CC('v','p','0','9');
+	uint32 Codec4CC = rfc.StartsWith(TEXT("vp08")) ? Make4CC('v','p','0','8') : Make4CC('v','p','0','9');
 	if (InOut.FourCC == 0)
 	{
 		InOut.FourCC = Codec4CC;
