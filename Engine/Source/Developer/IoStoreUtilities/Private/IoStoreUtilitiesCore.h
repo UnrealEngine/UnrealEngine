@@ -265,8 +265,15 @@ struct FContainerTargetFile
 	TArray<uint8> PackageHeaderData;
 	EContainerChunkType ChunkType;
 	bool bForceUncompressed = false;
-
+	FIoChunkId DuplicateOfChunkId = {}; // when valid, is source byte identical to provided chunkid, including alignment requirements
 	TArray<FFileRegion> FileRegions;
+};
+
+struct FPackageRedirectRequest
+{
+	FPackageId SourcePackageId;
+	FPackageId TargetPackageId;
+	FName      SourcePackageName;
 };
 
 struct FContainerTargetSpec
@@ -290,6 +297,8 @@ struct FContainerTargetSpec
 	TSet<FShaderInfo*> SharedShaders;
 	TSet<FShaderInfo*> UniqueShaders;
 	TSet<FShaderInfo*> InlineShaders;
+	TArray<FPackageRedirectRequest> PackageRedirects;
+	TArray<FPackageRedirectRequest> OptionalSegmentPackageRedirects;
 	bool bGenerateDiffPatch = false;
 };
 

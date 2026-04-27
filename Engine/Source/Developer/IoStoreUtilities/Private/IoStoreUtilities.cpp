@@ -2290,7 +2290,30 @@ static void InitializeContainerTargetsAndPackages(
 	});
 };
 
-void LogWriterResults(const FIoStoreWriterSettings& GeneralIoWriterSettings, const TArray<FIoStoreWriterResult>& Results)
+struct FDetectDuplicatesStats
+{
+	uint64 DeduplicatedChunks = 0;     // chunks with DuplicateOfChunkId set (partial-package dedup)
+	uint64 Redirects = 0;              // full-package FPackageRedirectRequest entries emitted
+	uint64 PriorReleaseCanonicals = 0; // canonicals chosen from patch-in-place reference DB
+	uint64 SizedButNoHash = 0;         // chunks excluded from dedup due to missing zen hash
+	uint64 SizedButNoHashBytes = 0;    // sum of their SourceSize (missed-opportunity bytes)
+	// on-disk savings are tracked in FIoStoreWriterResult::DeduplicatedSavedBytes, which can only be computed post-compression.
+
+	FDetectDuplicatesStats& operator+=(const FDetectDuplicatesStats& O)
+	{
+		DeduplicatedChunks     += O.DeduplicatedChunks;
+		Redirects              += O.Redirects;
+		PriorReleaseCanonicals += O.PriorReleaseCanonicals;
+		SizedButNoHash         += O.SizedButNoHash;
+		SizedButNoHashBytes    += O.SizedButNoHashBytes;
+		return *this;
+	}
+};
+
+void LogWriterResults(
+	const FIoStoreWriterSettings& GeneralIoWriterSettings,
+	const TArray<FIoStoreWriterResult>& Results,
+	const TMap<FIoContainerId, FDetectDuplicatesStats>& PerWriterDedupStats)
 {
 	struct FContainerStats
 	{
@@ -2363,7 +2386,17 @@ void LogWriterResults(const FIoStoreWriterSettings& GeneralIoWriterSettings, con
 			EnumHasAnyFlags(Result.ContainerFlags, EIoContainerFlags::Indexed) ? TEXT("I") : TEXT("-"),
 			EnumHasAnyFlags(Result.ContainerFlags, EIoContainerFlags::OnDemand) ? TEXT("O") : TEXT("-"));
 
-		UE_LOGF(LogIoStore, Display, "%-*ls %10ls %15llu %15.2lf %20.2lf %20.2lf%ls %ls", ColumnWidth,
+		FString DeduplicationInfo = TEXT("");
+		if (const FDetectDuplicatesStats* DedupEntry = PerWriterDedupStats.Find(Result.ContainerId);
+			DedupEntry && (DedupEntry->DeduplicatedChunks > 0 || DedupEntry->Redirects > 0))
+		{
+			DeduplicationInfo = FString::Printf(TEXT(" (Dedup: %llu chunks, %llu pkg redirects, %.2lf MiB saved)"),
+				DedupEntry->DeduplicatedChunks,
+				DedupEntry->Redirects,
+				(double)Result.DeduplicatedSavedBytes / 1024.0 / 1024.0);
+		}
+
+		UE_LOGF(LogIoStore, Display, "%-*ls %10ls %15llu %15.2lf %20.2lf %20.2lf%ls %ls%ls", ColumnWidth,
 			*Result.ContainerName,
 			*ContainerSettings,
 			Result.TocEntryCount,
@@ -2371,7 +2404,8 @@ void LogWriterResults(const FIoStoreWriterSettings& GeneralIoWriterSettings, con
 			(double)Result.UncompressedContainerSize / 1024.0 / 1024.0,
 			(double)Result.CompressedContainerSize / 1024.0 / 1024.0,
 			*PatchInPlaceInfo,
-			*CompressionInfo);
+			*CompressionInfo,
+			*DeduplicationInfo);
 
 		if (EnumHasAnyFlags(Result.ContainerFlags, EIoContainerFlags::OnDemand))
 		{
@@ -2427,6 +2461,26 @@ void LogWriterResults(const FIoStoreWriterSettings& GeneralIoWriterSettings, con
 		(double)TotalStats.UncompressedContainerSize / 1024.0 / 1024.0,
 		(double)TotalStats.CompressedContainerSize / 1024.0 / 1024.0,
 		*PatchInPlaceTotal);
+
+	{
+		uint64 TotalDeduplicatedChunks = 0;
+		uint64 TotalDeduplicatedRedirects = 0;
+		uint64 TotalDeduplicatedSavedBytes = 0;
+		for (const FIoStoreWriterResult& Result : Results)
+		{
+			TotalDeduplicatedSavedBytes += Result.DeduplicatedSavedBytes;
+			if (const FDetectDuplicatesStats* DedupEntry = PerWriterDedupStats.Find(Result.ContainerId))
+			{
+				TotalDeduplicatedChunks    += DedupEntry->DeduplicatedChunks;
+				TotalDeduplicatedRedirects += DedupEntry->Redirects;
+			}
+		}
+		if (TotalDeduplicatedChunks > 0 || TotalDeduplicatedRedirects > 0)
+		{
+			UE_LOGF(LogIoStore, Display, "Dedup total: %llu chunks, %llu pkg redirects, %.2lf MiB saved",
+				TotalDeduplicatedChunks, TotalDeduplicatedRedirects, (double)TotalDeduplicatedSavedBytes / 1024.0 / 1024.0);
+		}
+	}
 
 	UE_LOGF(LogIoStore, Display, "");
 	UE_LOGF(LogIoStore, Display, "** Flags: (C)ompressed / (E)ncrypted / (S)igned) / (I)ndexed) / (O)nDemand **");
@@ -4555,10 +4609,420 @@ void CreateContainerHeader(FContainerTargetSpec& ContainerTarget, bool bIsOption
 
 		SoftRefsWriter.Flush(Header.SoftPackageReferences);
 	}
+
+	// Inject dedup-originated package redirects (see DetectDuplicatesForContainer).
+	const TArray<FPackageRedirectRequest>& DedupRedirects = bIsOptional
+		? ContainerTarget.OptionalSegmentPackageRedirects
+		: ContainerTarget.PackageRedirects;
+	for (const FPackageRedirectRequest& Req : DedupRedirects)
+	{
+		RedirectsNameMapBuilder.MarkNameAsReferenced(Req.SourcePackageName);
+		FMappedName Mapped = RedirectsNameMapBuilder.MapName(Req.SourcePackageName);
+		Header.PackageRedirects.Add({ Req.SourcePackageId, Req.TargetPackageId, Mapped });
+	}
+
 	Header.RedirectsNameMap = RedirectsNameMapBuilder.GetNameMap();
 
 	StoreEntriesWriter.Flush(Header.StoreEntries);
 	OptionalSegmentStoreEntriesWriter.Flush(Header.OptionalSegmentStoreEntries);
+}
+
+static FIoChunkId GetEffectiveTargetFileChunkId(const FContainerTargetFile& TF, bool* bOutGoesToOptionalWriter = nullptr)
+{
+	switch (TF.ChunkType)
+	{
+	case EContainerChunkType::OptionalSegmentPackageData:
+	{
+		if (bOutGoesToOptionalWriter)
+		{
+			*bOutGoesToOptionalWriter = true;
+		}
+		if (TF.Package && TF.Package->PackageStoreEntry.IsAutoOptional())
+		{
+			return CreateIoChunkId(TF.Package->GlobalPackageId.Value(), 0, EIoChunkType::ExportBundleData);
+		}
+		return TF.ChunkId;
+	}
+	case EContainerChunkType::OptionalSegmentBulkData:
+	{
+		if (bOutGoesToOptionalWriter)
+		{
+			*bOutGoesToOptionalWriter = true;
+		}
+		if (TF.Package && TF.Package->PackageStoreEntry.IsAutoOptional())
+		{
+			return CreateBulkDataIoChunkId(TF.Package->GlobalPackageId.Value(), 0, TF.BulkDataCookedIndex.GetValue(), EIoChunkType::BulkData);
+		}
+		return TF.ChunkId;
+	}
+	default:
+	{
+		if (bOutGoesToOptionalWriter)
+		{
+			*bOutGoesToOptionalWriter = false;
+		}
+		return TF.ChunkId;
+	}
+	}
+}
+
+static void DetectDuplicatesForContainer(
+	FContainerTargetSpec& ContainerTarget,
+	FCookedPackageStore& PackageStore,
+	IIoStoreWriterReferenceChunkDatabase* ReferenceChunkDatabase,
+	TMap<FIoContainerId, FDetectDuplicatesStats>& OutPerWriterStats)
+{
+	if (!ContainerTarget.IoStoreWriter || ContainerTarget.TargetFiles.IsEmpty())
+	{
+		return;
+	}
+
+	// per-writer stats (main=0, optional=1)
+	OutPerWriterStats.FindOrAdd(ContainerTarget.ContainerId);
+	if (ContainerTarget.OptionalSegmentIoStoreWriter)
+	{
+		OutPerWriterStats.FindOrAdd(ContainerTarget.OptionalSegmentContainerId);
+	}
+	FDetectDuplicatesStats DiscardedOpt;
+	FDetectDuplicatesStats* Stats[2] = {
+		&OutPerWriterStats.FindChecked(ContainerTarget.ContainerId),
+		ContainerTarget.OptionalSegmentIoStoreWriter
+			? &OutPerWriterStats.FindChecked(ContainerTarget.OptionalSegmentContainerId)
+			: &DiscardedOpt
+	};
+
+	TMap<FIoHash, TArray<int32>> Groups[2]; // chunk hash -> targetfile[]
+	Groups[0].Reserve(ContainerTarget.TargetFiles.Num());
+
+	// collect chunks into groups of matching source data hash
+	for (int32 i = 0; i < ContainerTarget.TargetFiles.Num(); ++i)
+	{
+		const FContainerTargetFile& TF = ContainerTarget.TargetFiles[i];
+
+		if (TF.ChunkHash.IsZero() || TF.SourceSize == 0)
+		{
+			// count and report chunks that have size but no hash
+			if (TF.SourceSize > 0 && TF.ChunkHash.IsZero())
+			{
+				// TODO should we hash them ourselves?
+				++Stats[0]->SizedButNoHash;
+				Stats[0]->SizedButNoHashBytes += TF.SourceSize;
+			}
+
+			continue;
+		}
+
+		// skip target files with invalid or not-yet-assigned ChunkIds, e.g. ShaderCodeLibrary placeholders
+		if (!TF.ChunkId.IsValid() || TF.ChunkId.GetChunkType() == EIoChunkType::Invalid)
+		{
+			continue;
+		}
+
+		bool bGoesToOptional = false;
+		GetEffectiveTargetFileChunkId(TF, &bGoesToOptional);
+		if (bGoesToOptional && !ContainerTarget.OptionalSegmentIoStoreWriter)
+		{
+			continue;
+		}
+
+		Groups[bGoesToOptional ? 1 : 0].FindOrAdd(TF.ChunkHash).Add(i);
+	}
+
+	for (int32 WriterIdx = 0; WriterIdx < 2; ++WriterIdx)
+	{
+		const bool bGoesToOptional = (WriterIdx == 1);
+		FDetectDuplicatesStats& PassStats = *Stats[WriterIdx];
+		const FIoContainerId WriterContainerId = bGoesToOptional
+			? ContainerTarget.OptionalSegmentContainerId
+			: ContainerTarget.ContainerId;
+
+		// for each chunk in a group, select canonical chunk which bytes will stay in the container, deduplicate the rest
+		for (TPair<FIoHash, TArray<int32>>& Pair : Groups[WriterIdx])
+		{
+			TArray<int32>& Candidates = Pair.Value;
+
+			// skip hashes with no duplicates
+			if (Candidates.Num() < 2)
+			{
+				continue;
+			}
+
+			// order by chunkid to make it deterministic across builds
+			Candidates.Sort([&](int32 A, int32 B)
+			{
+				return ContainerTarget.TargetFiles[A].ChunkId < ContainerTarget.TargetFiles[B].ChunkId;
+			});
+
+			// canonical chunk must be as strict as any deduplicated chunk in independent dimensions:
+			// - mmap: if any member is mmap, the canonical must be mmap, non-mmap dups can safely read from an mmap-aligned offset
+			//         the reverse would leave mmap dups pointing at an unaligned offset
+			// - uncompressed: if any member is bForceUncompressed, the canonical must be stored uncompressed
+			const bool bGroupHasMmap = Algo::AnyOf(Candidates, [&](int32 Idx)
+			{
+				return ContainerTarget.TargetFiles[Idx].ChunkType == EContainerChunkType::MemoryMappedBulkData;
+			});
+			const bool bGroupHasForceUncompressed = Algo::AnyOf(Candidates, [&](int32 Idx)
+			{
+				return ContainerTarget.TargetFiles[Idx].bForceUncompressed;
+			});
+			auto IsEligibleCanonical = [&](int32 Idx)
+			{
+				const FContainerTargetFile& TF = ContainerTarget.TargetFiles[Idx];
+				const bool bTFIsMmap = TF.ChunkType == EContainerChunkType::MemoryMappedBulkData;
+
+				if (bGroupHasMmap && !bTFIsMmap) // must be mmap to be eligible
+				{
+					return false;
+				}
+
+				if (bGroupHasForceUncompressed
+					&& !TF.bForceUncompressed
+					&& !bTFIsMmap) // a mmaped entry will also be uncompressed
+				{
+					return false;
+				}
+
+				return true;
+			};
+
+			int32 CanonicalIdx = INDEX_NONE;
+
+			// prefer a chunk present in the previous release so patch-in-place deltas stay small
+			if (ReferenceChunkDatabase)
+			{
+				for (const int32 Idx : Candidates)
+				{
+					if (!IsEligibleCanonical(Idx))
+					{
+						continue;
+					}
+
+					const FContainerTargetFile& CandidateTargetFile = ContainerTarget.TargetFiles[Idx];
+					const FIoChunkId CandidateEffectiveId = GetEffectiveTargetFileChunkId(CandidateTargetFile);
+
+					int32 CandidateOutBlocks = 0;
+					if (ReferenceChunkDatabase->ChunkExists(WriterContainerId, CandidateTargetFile.ChunkHash, CandidateEffectiveId, CandidateOutBlocks))
+					{
+						CanonicalIdx = Idx;
+						++PassStats.PriorReleaseCanonicals;
+						break;
+					}
+				}
+			}
+
+			// otherwise pick first eligible
+			if (CanonicalIdx == INDEX_NONE)
+			{
+				for (const int32 Idx : Candidates)
+				{
+					if (IsEligibleCanonical(Idx))
+					{
+						CanonicalIdx = Idx;
+						break;
+					}
+				}
+			}
+
+			// ignore dedup if no eligible was found
+			if (CanonicalIdx == INDEX_NONE)
+			{
+				continue;
+			}
+
+			const FIoChunkId CanonicalEffectiveId = GetEffectiveTargetFileChunkId(ContainerTarget.TargetFiles[CanonicalIdx]);
+
+			// memcmp every candidate against each other to ensure no hash collisions
+			FIoBuffer ReferenceBytes;
+			bool bGroupVerified = true;
+			for (const int32 Idx : Candidates)
+			{
+				const FContainerTargetFile& CandidateTargetFile = ContainerTarget.TargetFiles[Idx];
+				TIoStatusOr<FIoBuffer> CandidateRead = PackageStore.ReadChunk(CandidateTargetFile.ChunkId);
+				if (!CandidateRead.IsOk())
+				{
+					UE_LOGF(LogIoStore, Warning, "DetectDuplicates: failed to read candidate chunk (hash %ls): %ls - skipping whole group", *LexToString(Pair.Key), *CandidateRead.Status().ToString());
+					bGroupVerified = false;
+					break;
+				}
+
+				FIoBuffer CandidateBytes = CandidateRead.ConsumeValueOrDie();
+				if (ReferenceBytes.DataSize() == 0)
+				{
+					ReferenceBytes = CandidateBytes;
+					continue;
+				}
+
+				if (CandidateBytes.DataSize() != ReferenceBytes.DataSize() ||
+					FMemory::Memcmp(ReferenceBytes.Data(), CandidateBytes.Data(), CandidateBytes.DataSize()) != 0)
+				{
+					UE_LOGF(LogIoStore, Warning, "DetectDuplicates: hash collision on %ls - skipping whole group", *LexToString(Pair.Key));
+					bGroupVerified = false;
+					break;
+				}
+			}
+
+			if (!bGroupVerified)
+			{
+				continue;
+			}
+
+			// set DuplicateOfChunkId on deduplicated chunks
+			for (const int32 Idx : Candidates)
+			{
+				if (Idx == CanonicalIdx)
+				{
+					continue;
+				}
+
+				FContainerTargetFile& CandidateTargetFile = ContainerTarget.TargetFiles[Idx];
+				CandidateTargetFile.DuplicateOfChunkId = CanonicalEffectiveId;
+
+				PassStats.DeduplicatedChunks++;
+			}
+		}
+	}
+
+	// per package/target-file signature entry: positional bytes (ChunkIndex + Group + ChunkType) + content hash.
+	struct FSigEntry
+	{
+		uint8 ChunkIdTail[4]; // ChunkId bytes [8..11]: ChunkIndex (2) + Group (1) + Type (1)
+		FIoHash ChunkHash;
+
+		bool operator<(const FSigEntry& Other) const
+		{
+			const int32 IdCmp = FMemory::Memcmp(ChunkIdTail, Other.ChunkIdTail, sizeof(ChunkIdTail));
+			if (IdCmp != 0)
+			{
+				return IdCmp < 0;
+			}
+			else
+			{
+				return ChunkHash < Other.ChunkHash;
+			}
+		}
+
+		bool operator==(const FSigEntry& Other) const
+		{
+			return FMemory::Memcmp(ChunkIdTail, Other.ChunkIdTail, sizeof(ChunkIdTail)) == 0 && ChunkHash == Other.ChunkHash;
+		}
+	};
+
+	// emit full-package redirects via signature-based equivalence classes.
+	for (int32 WriterIdx = 0; WriterIdx < 2; ++WriterIdx)
+	{
+		const bool bGoesToOptional = (WriterIdx == 1);
+		if (bGoesToOptional && !ContainerTarget.OptionalSegmentIoStoreWriter)
+		{
+			continue;
+		}
+
+		TMap<FCookedPackage*, TArray<FSigEntry>> PackageEntries;
+		for (const FContainerTargetFile& TF : ContainerTarget.TargetFiles)
+		{
+			// look for ChunkId's that belong to a package with name, have size and hash, and are of valid type and of [package_id, bytes] structure
+			if (!TF.Package ||
+				TF.Package->PackageName.IsNone() ||
+				TF.ChunkHash.IsZero() ||
+				TF.SourceSize == 0 ||
+				!TF.ChunkId.IsValid() ||
+				TF.ChunkId.GetChunkType() == EIoChunkType::Invalid ||
+				TF.ChunkId.GetChunkType() == EIoChunkType::ExternalFile) // ExternalFile's ChunkId is a filename hash, not PackageId+position
+			{
+				continue;
+			}
+
+			bool bTFGoesToOptional = false;
+			const FIoChunkId EffectiveId = GetEffectiveTargetFileChunkId(TF, &bTFGoesToOptional);
+			if (bTFGoesToOptional != bGoesToOptional)
+			{
+				continue;
+			}
+
+			// signature construction assumes EffectiveId's first 8 bytes are the owning PackageId, e.g. CreateIoChunkId / CreateBulkDataIoChunkId
+			// sanity check that schema is correct
+			const uint64 ExpectedPackageId = TF.Package->GlobalPackageId.Value();
+			ensureMsgf(
+				FMemory::Memcmp(EffectiveId.GetData(), &ExpectedPackageId, sizeof(uint64)) == 0,
+				TEXT("EffectiveId prefix does not match owning PackageId for chunk %s"),
+				*LexToString(EffectiveId));
+
+			FSigEntry Entry = {};
+			FMemory::Memcpy(Entry.ChunkIdTail, EffectiveId.GetData() + 8, sizeof(Entry.ChunkIdTail));
+			Entry.ChunkHash = TF.ChunkHash;
+			PackageEntries.FindOrAdd(TF.Package).Add(Entry);
+		}
+
+		// sort each package's entries then hash to collapse equivalents into the same bucket
+		TMap<FIoHash, TArray<FCookedPackage*>> EquivalenceClasses;
+		for (TPair<FCookedPackage*, TArray<FSigEntry>>& KV : PackageEntries)
+		{
+			KV.Value.Sort(); // ensure stable hash between packages
+
+			FIoHashBuilder Builder = {};
+			for (const FSigEntry& E : KV.Value)
+			{
+				Builder.Update(E.ChunkIdTail, sizeof(E.ChunkIdTail));
+				Builder.Update(E.ChunkHash.GetBytes(), sizeof(FIoHash::ByteArray));
+			}
+
+			EquivalenceClasses.FindOrAdd(Builder.Finalize()).Add(KV.Key);
+		}
+
+		// for each class pick lowest PackageId as target to make it deterministic across builds, and redirect the rest 
+		for (TPair<FIoHash, TArray<FCookedPackage*>>& Class : EquivalenceClasses)
+		{
+			TArray<FCookedPackage*>& Packages = Class.Value;
+			if (Packages.Num() < 2)
+			{
+				continue;
+			}
+
+			Packages.Sort([](const FCookedPackage& A, const FCookedPackage& B)
+			{
+				return A.GlobalPackageId < B.GlobalPackageId;
+			});
+
+			FCookedPackage* TargetPackage = Packages[0];
+			const TArray<FSigEntry>& TargetEntries = PackageEntries.FindChecked(TargetPackage);
+			for (int32 i = 1; i < Packages.Num(); ++i)
+			{
+				FCookedPackage* SourcePackage = Packages[i];
+
+				// EquivalenceClasses hash collision check
+				const TArray<FSigEntry>& SourceEntries = PackageEntries.FindChecked(SourcePackage);
+				if (!ensureMsgf(SourceEntries == TargetEntries,
+						TEXT("DetectDuplicates: signature hash collision between %ls and %ls — skipping redirect"),
+						*SourcePackage->PackageName.ToString(), *TargetPackage->PackageName.ToString()))
+				{
+					continue;
+				}
+
+				FPackageRedirectRequest Redirect = {};
+				Redirect.SourcePackageId = SourcePackage->GlobalPackageId;
+				Redirect.TargetPackageId = TargetPackage->GlobalPackageId;
+				Redirect.SourcePackageName = SourcePackage->PackageName;
+
+				if (bGoesToOptional)
+				{
+					ContainerTarget.OptionalSegmentPackageRedirects.Add(Redirect);
+				}
+				else
+				{
+					ContainerTarget.PackageRedirects.Add(Redirect);
+				}
+
+				Stats[WriterIdx]->Redirects++;
+			}
+		}
+	}
+
+	// deterministic sorting of package redirects
+	auto SortPackageRedirects = [](const FPackageRedirectRequest& A, const FPackageRedirectRequest& B)
+	{
+		return A.SourcePackageId < B.SourcePackageId;
+	};
+	ContainerTarget.PackageRedirects.Sort(SortPackageRedirects);
+	ContainerTarget.OptionalSegmentPackageRedirects.Sort(SortPackageRedirects);
 }
 
 static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSettings& GeneralIoWriterSettings)
@@ -4767,6 +5231,39 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 
 	FIoStoreWriteRequestManager WriteRequestManager(PackageStoreOptimizer, Arguments.PackageStore.Get());
 
+	TMap<FIoContainerId, FDetectDuplicatesStats> PerWriterDedupStats;
+
+	if (GeneralIoWriterSettings.bDeduplicateChunks && Arguments.PackageStore.IsValid() && Arguments.PackageStore->HasZenStoreClient())
+	{
+		IOSTORE_CPU_SCOPE(DetectDuplicates);
+		UE_LOGF(LogIoStore, Display, "Detecting duplicate chunks...");
+
+		FCookedPackageStore& PackageStore = *Arguments.PackageStore;
+		// use PatchInPlaceChunkDatabase if available
+		IIoStoreWriterReferenceChunkDatabase* RefDb = PatchInPlaceChunkDatabase.IsValid() ? PatchInPlaceChunkDatabase.Get() : ChunkDatabase.Get();
+		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+		{
+			DetectDuplicatesForContainer(*ContainerTarget, PackageStore, RefDb, PerWriterDedupStats);
+		}
+
+		FDetectDuplicatesStats Totals = {};
+		for (const TPair<FIoContainerId, FDetectDuplicatesStats>& Entry : PerWriterDedupStats)
+		{
+			Totals += Entry.Value;
+		}
+
+		FString TotalExtra;
+		if (Totals.PriorReleaseCanonicals > 0)
+		{
+			TotalExtra += FString::Printf(TEXT(" [%llu canonicals matched prior release]"), Totals.PriorReleaseCanonicals);
+		}
+		if (Totals.SizedButNoHash > 0)
+		{
+			TotalExtra += FString::Printf(TEXT(" [%llu chunks missing hash, %.2f MiB skipped from dedup]"), Totals.SizedButNoHash, Totals.SizedButNoHashBytes / (1024.0 * 1024.0));
+		}
+		UE_LOGF(LogIoStore, Display, "DetectDuplicates total: %llu chunks, %llu pkg redirects%ls", Totals.DeduplicatedChunks, Totals.Redirects, *TotalExtra);
+	}
+
 	auto AppendTargetFileChunk = [&WriteRequestManager](FContainerTargetSpec* ContainerTarget, const FContainerTargetFile& TargetFile)
 	{
 		FIoWriteOptions WriteOptions;
@@ -4774,31 +5271,9 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 		WriteOptions.bForceUncompressed = TargetFile.bForceUncompressed;
 		WriteOptions.bIsMemoryMapped = TargetFile.ChunkType == EContainerChunkType::MemoryMappedBulkData;
 		WriteOptions.FileName = TargetFile.DestinationPath;
-		FIoChunkId ChunkId = TargetFile.ChunkId;
+		WriteOptions.DuplicateOf = TargetFile.DuplicateOfChunkId;
 		bool bIsOptionalSegmentChunk = false;
-		switch (TargetFile.ChunkType)
-		{
-		case EContainerChunkType::OptionalSegmentPackageData:
-		{
-			if (TargetFile.Package->PackageStoreEntry.IsAutoOptional())
-			{
-				// Auto optional packages replace the non-optional part when the container is mounted
-				ChunkId = CreateIoChunkId(TargetFile.Package->GlobalPackageId.Value(), 0, EIoChunkType::ExportBundleData);
-			}
-			bIsOptionalSegmentChunk = true;
-			break;
-		}
-		case EContainerChunkType::OptionalSegmentBulkData:
-		{
-			if (TargetFile.Package->PackageStoreEntry.IsAutoOptional())
-			{
-				// Auto optional packages replace the non-optional part when the container is mounted
-				ChunkId = CreateBulkDataIoChunkId(TargetFile.Package->GlobalPackageId.Value(), 0, TargetFile.BulkDataCookedIndex.GetValue(), EIoChunkType::BulkData);
-			}
-			bIsOptionalSegmentChunk = true;
-			break;
-		}
-		}
+		const FIoChunkId ChunkId = GetEffectiveTargetFileChunkId(TargetFile, &bIsOptionalSegmentChunk);
 
 		if (bIsOptionalSegmentChunk)
 		{
@@ -4813,7 +5288,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 		}
 		else
 		{
-			ContainerTarget->IoStoreWriter->Append(TargetFile.ChunkId, WriteRequestManager.Read(TargetFile), WriteOptions);
+			ContainerTarget->IoStoreWriter->Append(ChunkId, WriteRequestManager.Read(TargetFile), WriteOptions);
 		}
 	};
 
@@ -5283,7 +5758,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 		}
 	}
 
-	LogWriterResults(GeneralIoWriterSettings, IoStoreWriterResults);
+	LogWriterResults(GeneralIoWriterSettings, IoStoreWriterResults, PerWriterDedupStats);
 	LogContainerPackageInfo(ContainerTargets);
 
 	UE_LOGF(LogIoStore, Display, "Input:  %8d Packages", Packages.Num());
@@ -5621,7 +6096,7 @@ int32 CreateContentPatch(const FIoStoreArguments& Arguments, const FIoStoreWrite
 		Results.Emplace(IoStoreWriter->GetResult().ConsumeValueOrDie());
 	}
 
-	LogWriterResults(GeneralIoWriterSettings, Results);
+	LogWriterResults(GeneralIoWriterSettings, Results, TMap<FIoContainerId, FDetectDuplicatesStats>());
 
 	return 0;
 }
@@ -9176,6 +9651,8 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 
 	WriterSettings.bContainerMetaEnabled = FParse::Param(FCommandLine::Get(), TEXT("ContainerMeta"));
 	WriterSettings.bPerContainerMeta = Arguments.IsDLC();
+
+	WriterSettings.bDeduplicateChunks = FParse::Param(FCommandLine::Get(), TEXT("DeduplicateChunks"));
 
 	WriterSettings.bUsePatchInPlaceLayout = FParse::Param(FCommandLine::Get(), TEXT("UsePatchInPlaceLayout"));
 
