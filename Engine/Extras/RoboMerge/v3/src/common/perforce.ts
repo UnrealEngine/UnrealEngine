@@ -551,7 +551,7 @@ export class PerforceContext {
 				PerforceContext._execP4(logger, null, ["-u", resp.User, "-ztag", "-F", "%value%", "property", "-l", "-n", "P4.Swarm.URL"], { serverAddress })
 			])
 
-			const match = rawServerVersion.match(/.*\/(\d+\.\d+)\/.*/)
+			const match = rawServerVersion.match(/.*\/(\d+\.\d+)(?:\.[^\/]+)?\/.*/)
 			if (!match) {
 				throw new Error(`Unable to parse server version from ${rawServerVersion}`)
 			}
