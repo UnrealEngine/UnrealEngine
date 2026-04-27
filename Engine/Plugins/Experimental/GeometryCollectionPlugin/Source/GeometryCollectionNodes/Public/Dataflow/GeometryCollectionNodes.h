@@ -448,7 +448,7 @@ struct FExpandVectorDataflowNode : public FDataflowNode
 	DATAFLOW_NODE_DEFINE_INTERNAL(FExpandVectorDataflowNode, "BreakVector", "Utilities|Vector", "Expand X Y Z")
 
 public:
-	UPROPERTY(meta = (DataflowInput))
+	UPROPERTY(meta = (DataflowInput, GizmoType = Translate))
 	FVector Vector = FVector(0.0);
 
 	UPROPERTY(meta = (DataflowOutput))
@@ -772,7 +772,7 @@ public:
 	FDataflowTransformSelection TransformSelection;
 
 	/** Translation */
-	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput, GizmoType = Translate));
 	FVector Translate = FVector(0.0);
 
 	/** Rotation Order */
@@ -780,11 +780,11 @@ public:
 	ERotationOrderEnum RotationOrder = ERotationOrderEnum::Dataflow_RotationOrder_XYZ;
 
 	/** Rotation */
-	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput, GizmoType = Rotate, GizmoPosition = Translate));
 	FVector Rotate = FVector(0.0);
 
 	/** Scale */
-	UPROPERTY(EditAnywhere, Category = "Transform", meta = (UIMin = 0.001f), meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (UIMin = 0.001f), meta = (DataflowInput, GizmoType = Scale, GizmoPosition = Translate));
 	FVector Scale = FVector(1.0);
 
 	/** Uniform scale */
@@ -855,7 +855,7 @@ public:
 	TObjectPtr<UDynamicMesh> Mesh;
 
 	/** Translation */
-	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput, GizmoType = Translate));
 	FVector Translate = FVector(0.0);
 
 	/** Rotation Order */
@@ -863,11 +863,11 @@ public:
 	ERotationOrderEnum RotationOrder = ERotationOrderEnum::Dataflow_RotationOrder_XYZ;
 
 	/** Rotation */
-	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput, GizmoType = Rotate, GizmoPosition = Translate));
 	FVector Rotate = FVector(0.0);
 
 	/** Scale */
-	UPROPERTY(EditAnywhere, Category = "Transform", meta = (UIMin = 0.001f, DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (UIMin = 0.001f, DataflowInput, GizmoType = Scale, GizmoPosition = Translate));
 	FVector Scale = FVector(1.0);
 
 	/** Shear */
