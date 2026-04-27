@@ -1500,7 +1500,10 @@ bool FRemoteServerId::Serialize(FArchive& Ar)
 	}
 
 	Ar << SerializedId;
-	checkf(SerializedId != (uint32)ERemoteServerIdConstants::Local, TEXT("Local server id should never be serialized"));
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	checkf(!Ar.IsMigratingRemoteObjects() || (SerializedId != (uint32)ERemoteServerIdConstants::Local), TEXT("Local server id should never be serialized"));
+#endif
 
 	if (Ar.IsLoading())
 	{
