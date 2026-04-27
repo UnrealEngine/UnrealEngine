@@ -41,7 +41,6 @@ namespace UE::MeshPartition::TestUtils
 	{
 		AMeshPartition* MeshPartition = InWorld->SpawnActor<AMeshPartition>(AMeshPartition::StaticClass(), FTransform::Identity);
 		UMeshPartitionEditorComponent* MeshPartitionEditorComponent = NewObject<UMeshPartitionEditorComponent>(MeshPartition, UMeshPartitionEditorComponent::StaticClass(), TEXT("MegaMeshEditorComponent"));
-		MeshPartitionEditorComponent->SetForceSynchronousPreviewSectionBuild(true);
 		MeshPartition->SetMeshPartitionComponent(MeshPartitionEditorComponent);
 
 		const FString TestAutomationDefaultDefinitionPath = TEXT("/MeshPartition/UnitTests/DataAssets/MPD_AutomationTestDefault.MPD_AutomationTestDefault");
@@ -194,8 +193,16 @@ namespace UE::MeshPartition::TestUtils
 	{
 		AMeshPartition* MeshPartition = InWorld->SpawnActor<AMeshPartition>(AMeshPartition::StaticClass(), FTransform::Identity);
 		UMeshPartitionEditorComponent* MeshPartitionEditorComponent = NewObject<UMeshPartitionEditorComponent>(MeshPartition, UMeshPartitionEditorComponent::StaticClass(), TEXT("MegaMeshEditorComponent"));
-		MeshPartitionEditorComponent->SetForceSynchronousPreviewSectionBuild(true);
 		MeshPartition->SetMeshPartitionComponent(MeshPartitionEditorComponent);
+		
+		const FString TestAutomationDefaultDefinitionPath = TEXT("/MeshPartition/UnitTests/DataAssets/MPD_AutomationTestDefault.MPD_AutomationTestDefault");
+		UMeshPartitionDefinition* MeshPartitionDefinition = LoadObject<UMeshPartitionDefinition>(nullptr, TestAutomationDefaultDefinitionPath);
+		if (!MeshPartitionDefinition)
+		{
+			UE_LOGF(LogMegaMeshEditor, Warning,
+				"CreateTestMesh: Failed to load MeshPartitionDefinition (%ls)", *TestAutomationDefaultDefinitionPath);
+		}
+		MeshPartition->SetMeshPartitionDefinition(MeshPartitionDefinition);
 
 		for (int SectionIndexY = 0; SectionIndexY < InSectionCountY; ++SectionIndexY)
 		{

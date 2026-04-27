@@ -102,6 +102,7 @@ TEST_CLASS_WITH_FLAGS(TexturePatchGoldenPath, "MeshPartition.Modifier", EAutomat
 		TexturePatchHeightEntry->SetTextureAsset(Texture);
 
 		TexturePatchModifier->SetHeightChannel(TexturePatchHeightEntry);
+		TexturePatchModifier->OnChanged(TexturePatchModifier->ComputeBounds(), EChangeType::StateChange);
 
 		// Load WorldPartition Region
 		const bool bSuccessfullyLoadedWorldPartition = TestUtils::LoadWorldPartitionRegion(World);
@@ -141,6 +142,8 @@ TEST_CLASS_WITH_FLAGS(TexturePatchGoldenPath, "MeshPartition.Modifier", EAutomat
 				{
 					const FVector2D NewUnscaledCoverage = {800.0, 800.0};
 					TexturePatchModifier->SetUnscaledCoverage(NewUnscaledCoverage);
+
+					TexturePatchModifier->OnChanged(TexturePatchModifier->ComputeBounds(), EChangeType::StateChange);
 				})
 			.Until(TEXT("Wait for preview build completion"), [this]()
 				{
@@ -227,6 +230,8 @@ TEST_CLASS_WITH_FLAGS(TexturePatchGoldenPath, "MeshPartition.Modifier", EAutomat
 					// We pick alpha (3) for texture channel to project
 					constexpr int32 NewTextureChannelIndex = 3;
 					TexturePatchHeightEntry->SetTextureChannelIndex(NewTextureChannelIndex);
+
+					TexturePatchModifier->OnChanged(TexturePatchModifier->ComputeBounds(), EChangeType::StateChange);
 				})
 			.Until(TEXT("Wait for preview build completion"), [this]()
 				{
@@ -254,6 +259,8 @@ TEST_CLASS_WITH_FLAGS(TexturePatchGoldenPath, "MeshPartition.Modifier", EAutomat
 				{
 					constexpr ETexturePatchAlphaMode NewAlphaMode = ETexturePatchAlphaMode::ThisAlphaChannel;
 					TexturePatchHeightEntry->SetAlphaBlendingMode(NewAlphaMode);
+
+					TexturePatchModifier->OnChanged(TexturePatchModifier->ComputeBounds(), EChangeType::StateChange);
 				})
 			.Until(TEXT("Wait for preview build completion"), [this]()
 				{
@@ -281,6 +288,8 @@ TEST_CLASS_WITH_FLAGS(TexturePatchGoldenPath, "MeshPartition.Modifier", EAutomat
 				{
 					constexpr ETexturePatchBlendMode NewBlendMode = ETexturePatchBlendMode::Max;
 					TexturePatchHeightEntry->SetTexturePatchBlendMode(NewBlendMode);
+
+					TexturePatchModifier->OnChanged(TexturePatchModifier->ComputeBounds(), EChangeType::StateChange);
 				})
 			.Until(TEXT("Wait for preview build completion"), [this]()
 				{
@@ -308,6 +317,8 @@ TEST_CLASS_WITH_FLAGS(TexturePatchGoldenPath, "MeshPartition.Modifier", EAutomat
 				{
 					constexpr bool bApplyComponentZScale = true;
 					TexturePatchModifier->SetApplyComponentZScale(bApplyComponentZScale);
+
+					TexturePatchModifier->OnChanged(TexturePatchModifier->ComputeBounds(), EChangeType::StateChange);
 				})
 			.Until(TEXT("Wait for preview build completion"), [this]()
 				{
@@ -350,6 +361,8 @@ TEST_CLASS_WITH_FLAGS(TexturePatchGoldenPath, "MeshPartition.Modifier", EAutomat
 					ASSERT_THAT(IsNotNull(NewModifierCurve, TEXT("Failed to load modifier float curve asset")));
 
 					TexturePatchHeightEntry->SetValueCurve(NewModifierCurve);
+
+					TexturePatchModifier->OnChanged(TexturePatchModifier->ComputeBounds(), EChangeType::StateChange);
 				})
 			.Until(TEXT("Wait for preview build completion"), [this]()
 				{
@@ -377,6 +390,8 @@ TEST_CLASS_WITH_FLAGS(TexturePatchGoldenPath, "MeshPartition.Modifier", EAutomat
 				{
 					constexpr ETexturePatchTessellationMode TessellationMode = ETexturePatchTessellationMode::AdaptiveFast;
 					TexturePatchModifier->SetAdaptiveTessellationMode(TessellationMode);
+
+					TexturePatchModifier->OnChanged(TexturePatchModifier->ComputeBounds(), EChangeType::StateChange);
 				})
 			.Until(TEXT("Wait for preview build completion"), [this]()
 				{

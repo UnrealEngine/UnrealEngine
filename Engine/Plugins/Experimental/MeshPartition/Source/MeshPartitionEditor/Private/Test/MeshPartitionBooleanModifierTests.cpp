@@ -110,15 +110,30 @@ TEST_CLASS_WITH_FLAGS(BooleanModifierTests, "MeshPartition.Modifier", EAutomatio
 					BooleanModifier = CreateBooleanModifier(BooleanModifierActor);
 					ASSERT_THAT(IsNotNull(BooleanModifier, TEXT("Failed to create BooleanModifier")));
 				})
+			.Until(TEXT("Wait for preview build completion"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsAnyPreviewSectionBuildActive();
+				})
 			.Then(TEXT("Undo creation of BooleanModifier actor"), [this]()
 				{
 					GEditor->UndoTransaction();
 					ASSERT_THAT(IsFalse(IsValid(BooleanModifier), TEXT("Undo operation didn't remove BooleanModifier")));
 					ASSERT_THAT(IsFalse(IsValid(BooleanModifierActor), TEXT("Undo operation didn't remove BooleanModifier actor")));
 				})
+			.Until(TEXT("Wait for preview build completion"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsAnyPreviewSectionBuildActive();
+				})
 			.Then(TEXT("Redo creation of BooleanModifier actor"), [this]()
 				{
 					GEditor->RedoTransaction();
+				})
+			.Until(TEXT("Wait for preview build completion"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsAnyPreviewSectionBuildActive();
+				})
+			.Then(TEXT("Verify redo operation re-creates modifier and it's actor"), [this]()
+				{
 					ASSERT_THAT(IsTrue(IsValid(BooleanModifier), TEXT("Redo operation didn't recreate BooleanModifier")));
 					ASSERT_THAT(IsTrue(IsValid(BooleanModifierActor), TEXT("Redo operation didn't recreate BooleanModifier actor")));
 				});
@@ -532,6 +547,12 @@ TEST_CLASS_WITH_FLAGS(BooleanModifierTests, "MeshPartition.Modifier", EAutomatio
 					const FVector NewLocation = { 1100., 0., 0. };
 					MeshPartition2->SetActorLocation(NewLocation);
 					MeshPartitionEditorComponent2->SetPauseTransformerPipeline(true);
+
+					MeshPartitionEditorComponent2->OnModifierAssigned();
+				})
+			.Until(TEXT("Wait for preview build completion"), [this]()
+				{
+					return !MeshPartitionEditorComponent2->IsAnyPreviewSectionBuildActive();
 				})
 			.Then(TEXT("Create Boolean actor and modifier"), [this]()
 				{
@@ -549,6 +570,7 @@ TEST_CLASS_WITH_FLAGS(BooleanModifierTests, "MeshPartition.Modifier", EAutomatio
 					BooleanModifier->SetStaticMesh(CylinderMesh);
 
 					MeshPartitionEditorComponent->OnModifierAssigned();
+					MeshPartitionEditorComponent2->OnModifierAssigned();
 				})
 			.Until(TEXT("Wait for preview build completion"), [this]()
 				{
@@ -604,8 +626,14 @@ TEST_CLASS_WITH_FLAGS(BooleanModifierTests, "MeshPartition.Modifier", EAutomatio
 					const FVector NewLocation = { 1100., 0., 0. };
 					MeshPartition2->SetActorLocation(NewLocation);
 					MeshPartitionEditorComponent2->SetPauseTransformerPipeline(true);
+					
+					MeshPartitionEditorComponent2->OnModifierAssigned();
 				})
-			.Then(TEXT("Create Boolean actor and modifier and assign it to second MeshPartition"), [this]()
+			.Until(TEXT("Wait for preview build completion"), [this]()
+				{
+					return !MeshPartitionEditorComponent2->IsAnyPreviewSectionBuildActive();
+				})
+			.Then(TEXT("Create Boolean actor and modifier"), [this]()
 				{
 					BooleanModifierActor = CreateBooleanModifierActor();
 					ASSERT_THAT(IsNotNull(BooleanModifierActor, TEXT("Failed to create BooleanModifier actor")));
@@ -620,9 +648,20 @@ TEST_CLASS_WITH_FLAGS(BooleanModifierTests, "MeshPartition.Modifier", EAutomatio
 
 					BooleanModifier->SetStaticMesh(CylinderMesh);
 
-					BooleanModifier->SetAffectedMeshPartition(MeshPartition2);
+					MeshPartitionEditorComponent->OnModifierAssigned();
+					MeshPartitionEditorComponent2->OnModifierAssigned();
+				})
+			.Until(TEXT("Wait for preview build completion"), [this]()
+				{
+					return !IsActiveBuild(BooleanModifier, MeshPartitionEditorComponent, MeshPartitionEditorComponent2);
+				})
+			.Then(TEXT("Assign BooleanModifier to second MeshPartition"), [this]()
+				{
+					BooleanModifier->SetAffectedMeshPartition(nullptr);
+					MeshPartitionEditorComponent->OnModifierAssigned();
 
-					BooleanModifier->OnChanged(BooleanModifier->ComputeBounds(), EChangeType::StateChange);
+					BooleanModifier->SetAffectedMeshPartition(MeshPartition2);
+					MeshPartitionEditorComponent2->OnModifierAssigned();
 				})
 			.Until(TEXT("Wait for preview build completion"), [this]()
 				{
@@ -1267,7 +1306,7 @@ private:
 	template <typename... Components>
 	static bool IsActiveBuild(const UBooleanModifier* Modifier, Components*... Comps)
 	{
-		return (... && Comps->IsModifierParticipatingInActivePreviewSectionBuild(Modifier));
+		return (... || Comps->IsModifierParticipatingInActivePreviewSectionBuild(Modifier));
 	}
 
 	AActor* CreateBooleanModifierActor(const FActorSpawnParameters& InSpawnParams = FActorSpawnParameters()) const
