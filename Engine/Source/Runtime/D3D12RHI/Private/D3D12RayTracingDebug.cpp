@@ -149,7 +149,7 @@ static void DebugSerializeScene(const FD3D12RayTracingScene& Scene, FD3D12Buffer
 	for (int32 GeometryIndex = 0; GeometryIndex < NumReferencedGeometries; ++GeometryIndex)
 	{
 		FD3D12RayTracingGeometry* Geometry = FD3D12DynamicRHI::ResourceCast(Scene.ReferencedGeometries[GeometryIndex].GetReference());
-		TRefCountPtr<FD3D12Buffer> BlasBuffer = Geometry->AccelerationStructureBuffers[0];
+		TRefCountPtr<FD3D12Buffer> BlasBuffer = Geometry->PerGPUData[0].AccelerationStructureBuffer;
 		D3D12_GPU_VIRTUAL_ADDRESS Address = BlasBuffer->ResourceLocation.GetGPUVirtualAddress();
 		GeometryMap.FindOrAdd(Address, GeometryMap.Num());
 	}
@@ -217,7 +217,7 @@ static void DebugSerializeScene(const FD3D12RayTracingScene& Scene, FD3D12Buffer
 			GeometryHeader.NameString = StringMap.FindOrAdd(DebugName, StringMap.Num());
 			GeometryHeader.OwnerString = StringMap.FindOrAdd(OwnerName, StringMap.Num());
 
-			TRefCountPtr<FD3D12Buffer> BlasBuffer = Geometry->AccelerationStructureBuffers[0];
+			TRefCountPtr<FD3D12Buffer> BlasBuffer = Geometry->PerGPUData[0].AccelerationStructureBuffer;
 
 			D3D12_GPU_VIRTUAL_ADDRESS Address = BlasBuffer->ResourceLocation.GetGPUVirtualAddress();
 			const uint32& FoundId = GeometryMap.FindChecked(Address);
