@@ -968,7 +968,7 @@ uint32 ANavigationData::LogMemUsed() const
 	const uint32 MemUsed = IntCastChecked<uint32>(ActivePathsMemSize + SupportedAreas.GetAllocatedSize() +
 		QueryFilters.GetAllocatedSize() + AreaClassToIdMap.GetAllocatedSize());
 
-	UE_VLOG_UELOG(this, LogNavigation, Display, TEXT("%s: ANavigationData: %u\n    self: %d"), *GetName(), MemUsed, sizeof(ANavigationData));
+	UE_VLOG_UELOG(this, LogNavigation, Display, TEXT("%s: ANavigationData: %u\n    self: %zu"), *GetName(), MemUsed, sizeof(ANavigationData));
 
 	if (NavDataGenerator.IsValid())
 	{

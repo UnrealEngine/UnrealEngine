@@ -2696,7 +2696,7 @@ void FNiagaraWorldManager::SetTickGroupPriority(const int32 NiagaraTickGroupInde
 void FNiagaraWorldManager::DumpScalabilityState()
 {
 	UE_LOGF(LogNiagara, Display, "========================================================================");
-	UE_LOGF(LogNiagara, Display, "Niagara World Manager Scalability State. %0xP - %ls", World, *World->GetPathName());
+	UE_LOGF(LogNiagara, Display, "Niagara World Manager Scalability State. 0x%p - %ls", World, *World->GetPathName());
 	UE_LOGF(LogNiagara, Display, "========================================================================");
 
 	for (auto& Pair : ScalabilityManagers)

@@ -135,7 +135,7 @@ public:
 			}
 			else
 			{
-				UE_LOGF(LogParty, Warning, "%ls - PlatformDescription: %x (%ls) - PrimaryUserInterface: %x", ANSI_TO_TCHAR(__FUNCTION__), PlatformDescription, PlatformDescription ? *PlatformDescription->Name : TEXT("N/A"), PrimaryUserInterface.Get());
+				UE_LOGF(LogParty, Warning, "%ls - PlatformDescription: %llx (%ls) - PrimaryUserInterface: %llx", ANSI_TO_TCHAR(__FUNCTION__), PlatformDescription, PlatformDescription ? *PlatformDescription->Name : TEXT("N/A"), PrimaryUserInterface.Get());
 			}
 		}
 		else

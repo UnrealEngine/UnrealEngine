@@ -142,8 +142,8 @@ namespace FractureToolBrickLocals
 			Dimensions = SafeDimensions;
 			NumBricks = SafeNumBricks;
 
-			UE_LOGF(LogFractureTool, Warning, "Brick Fracture: Current brick dimensions of %f x %f x %f would result in %d bricks. "
-				"Reduced brick dimensions to %f x %f x %f resulting in %d bricks to stay within maximum number of %d bricks.",
+			UE_LOGF(LogFractureTool, Warning, "Brick Fracture: Current brick dimensions of %f x %f x %f would result in %lld bricks. "
+				"Reduced brick dimensions to %f x %f x %f resulting in %lld bricks to stay within maximum number of %lld bricks.",
 				BrickSettings->BrickLength, BrickSettings->BrickDepth, BrickSettings->BrickHeight, InputNumBricks,
 				Dimensions.X, Dimensions.Y, Dimensions.Z, NumBricks, NumBricksLimit);
 		}

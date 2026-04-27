@@ -1391,7 +1391,7 @@ void FBlueprintCompileReinstancer::FinishUpdateBytecodeReferences(
 		if (ReplaceInBPAr.GetCount())
 		{
 			UE_LOGF(LogBlueprint, Log, 
-				"UpdateBytecodeReferences: %d references were replaced in BP %ls", 
+				"UpdateBytecodeReferences: %lld references were replaced in BP %ls", 
 				ReplaceInBPAr.GetCount(), *GetPathNameSafe(DependentBP));
 		}
 	}

@@ -458,7 +458,7 @@ void TessellateAdaptiveNative(Geometry::FDynamicMesh3& Mesh,
 
 	TessellatorT Tessellator(DynamicMesh3Policy, DynamicMeshDisplacementPolicy, Options);
 
-	UE_LOGF(LogMegaMeshEditor, Verbose, "Adaptive tessellation increased number of vertices from %d to %d (#triangles: %d)",
+	UE_LOGF(LogMegaMeshEditor, Verbose, "Adaptive tessellation increased number of vertices from %zu to %d (#triangles: %d)",
 		VerticesBefore, Mesh.VertexCount(), Mesh.TriangleCount() );
 
 	AttributeSet->RemoveAttribute(LayerName);

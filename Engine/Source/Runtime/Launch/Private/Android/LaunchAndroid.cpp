@@ -1313,7 +1313,7 @@ static int32_t HandleInputCB(struct android_app* app, AInputEvent* event)
 				float y = FMath::Min<float>(AMotionEvent_getY(event, actionPointer) / Height, 1.f);
 				y *= (ScreenRect.Bottom - 1);
 
-				UE_LOGF(LogAndroid, Verbose, "Received targeted motion event from pointer %u (id %d) action %d: (%.2f, %.2f)", actionPointer, pointerId, action, x, y);
+				UE_LOGF(LogAndroid, Verbose, "Received targeted motion event from pointer %zu (id %d) action %d: (%.2f, %.2f)", actionPointer, pointerId, action, x, y);
 
 				TouchInput TouchMessage;
 				TouchMessage.DeviceId = device;
@@ -1334,7 +1334,7 @@ static int32_t HandleInputCB(struct android_app* app, AInputEvent* event)
 					float y = FMath::Min<float>(AMotionEvent_getY(event, i) / Height, 1.f);
 					y *= (ScreenRect.Bottom - 1);
 
-					UE_LOGF(LogAndroid, Verbose, "Received motion event from index %u (id %d) action %d: (%.2f, %.2f)", i, pointerId, action, x, y);
+					UE_LOGF(LogAndroid, Verbose, "Received motion event from index %zu (id %d) action %d: (%.2f, %.2f)", i, pointerId, action, x, y);
 
 					TouchInput TouchMessage;
 					TouchMessage.DeviceId = device;

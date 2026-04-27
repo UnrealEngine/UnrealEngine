@@ -756,7 +756,7 @@ void UMovieGraphPipeline::TickPostFinalizeExport(const bool bInForceFinish)
 	// This step assumes you have produced data and filled the data structures.
 	check(PipelineState == EMovieRenderPipelineState::Export);
 	
-	UE_LOGF(LogMovieRenderPipeline, Verbose, "[%d] PostFinalize Export (Start).", GFrameCounter);
+	UE_LOGF(LogMovieRenderPipeline, Verbose, "[%lld] PostFinalize Export (Start).", GFrameCounter);
 
 	// Loop through any extensions (such as XML export) and let them export using all of the
 	// data that was generated during this run such as containers, output names and lengths.
@@ -786,7 +786,7 @@ void UMovieGraphPipeline::TickPostFinalizeExport(const bool bInForceFinish)
 		FPlatformProcess::Sleep(1.f);
 	} while (true);
 
-	UE_LOGF(LogMovieRenderPipeline, Verbose, "[%d] PostFinalize Export (End).", GFrameCounter);
+	UE_LOGF(LogMovieRenderPipeline, Verbose, "[%lld] PostFinalize Export (End).", GFrameCounter);
 
 	// If an output container is still working, we'll early out to keep the UI responsive.
 	// If they've forced a finish this will have to be true before we can reach this block.

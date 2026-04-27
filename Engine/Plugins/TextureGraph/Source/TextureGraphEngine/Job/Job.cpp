@@ -1101,7 +1101,7 @@ void Job::MarkJobDone()
 	{
 		RunInfo.Batch->OnJobDone(this, GetJobId());
 		
-		UE_LOGF(LogJob, VeryVerbose, "Job::Done: %llu.%d.%ls", RunInfo.Batch->GetBatchId(), GetJobId(), *Transform->GetName());
+		UE_LOGF(LogJob, VeryVerbose, "Job::Done: %llu.%lld.%ls", RunInfo.Batch->GetBatchId(), GetJobId(), *Transform->GetName());
 	}
 
 	DeviceNativeTask::bIsDone = true;

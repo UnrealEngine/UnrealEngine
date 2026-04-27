@@ -543,7 +543,7 @@ namespace UE::Dataflow
 					OnNodeBeginEvaluateMulticast.Broadcast(Node, Output);
 				}
 
-				UE_LOGF(LogChaosDataflow, Verbose, "FDataflowNode::Evaluate(): Node [%ls], Output [nullptr], NodeTimestamp [%lu]", *Node->GetName().ToString(), Node->GetTimestamp().Value);
+				UE_LOGF(LogChaosDataflow, Verbose, "FDataflowNode::Evaluate(): Node [%ls], Output [nullptr], NodeTimestamp [%llu]", *Node->GetName().ToString(), Node->GetTimestamp().Value);
 				Node->Evaluate(*this, nullptr);
 
 				if (!IsThreaded() && OnNodeFinishEvaluateMulticast.IsBound())

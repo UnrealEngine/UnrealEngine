@@ -340,7 +340,7 @@ void UAppleProResEncoderProtocol::ProcessFrame(FCapturedFrameData InFrame)
 	}
 	else
 	{
-		UE_LOGF(LogAppleProResMedia, Error, "Unable to encode Frame:%d", CurrentTime.value);
+		UE_LOGF(LogAppleProResMedia, Error, "Unable to encode Frame:%lld", CurrentTime.value);
 	}
 }
 

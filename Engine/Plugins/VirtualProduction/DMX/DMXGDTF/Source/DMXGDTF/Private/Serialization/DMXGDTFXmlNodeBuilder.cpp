@@ -160,7 +160,7 @@ namespace UE::DMX::GDTF
 		const uint64 AbsoluteAddress = GDTFAddress.GetUniverse() * UniverseSize + GDTFAddress.GetChannel();
 		if (AbsoluteAddress <= std::numeric_limits<uint32>::max())
 		{
-			Attributes.Add(FXmlAttribute(AttributeName, FString::Printf(TEXT("%i"), AbsoluteAddress)));
+			Attributes.Add(FXmlAttribute(AttributeName, FString::Printf(TEXT("%lli"), AbsoluteAddress)));
 		}
 		else
 		{

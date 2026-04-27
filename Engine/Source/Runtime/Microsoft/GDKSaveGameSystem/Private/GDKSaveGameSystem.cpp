@@ -781,7 +781,7 @@ void FGDKSaveGameSystem::DebugListSavesForUser( const int32 UserIndex )
 		FString ModifiedAgo = (FDateTime::UtcNow() - ModifiedTime).ToString(TEXT("%dd %hh %mmin %ss ago"));
 		ModifiedAgo.RemoveFromStart(TEXT("+"));
 
-		UE_LOGF(LogGDKSaveGame, Display, "\t%lsContainer: '%ls' %d bytes (%ls)", bIsXDKCompatibleContainer ? TEXT("XDK-Compatible ") : TEXT(""), Info->name ? UTF8_TO_TCHAR(Info->name) : TEXT("<null>"), Info->totalSize, Info->needsSync ? TEXT("needs sync") : TEXT("synced"));
+		UE_LOGF(LogGDKSaveGame, Display, "\t%lsContainer: '%ls' %lld bytes (%ls)", bIsXDKCompatibleContainer ? TEXT("XDK-Compatible ") : TEXT(""), Info->name ? UTF8_TO_TCHAR(Info->name) : TEXT("<null>"), Info->totalSize, Info->needsSync ? TEXT("needs sync") : TEXT("synced"));
 		if (Info->name != nullptr)
 		{
 			// create this container

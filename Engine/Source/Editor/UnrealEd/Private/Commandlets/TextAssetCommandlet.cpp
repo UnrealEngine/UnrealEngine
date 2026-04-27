@@ -491,7 +491,7 @@ bool UTextAssetCommandlet::DoTextAssetProcessing(const FProcessingArgs& InArgs)
 			{
 			case ETextAssetCommandletMode::RoundTrip:
 			{
-				UE_LOGF(LogTextAsset, Display, "Starting roundtrip test for '%ls' [%d/%d]", *SourceLongPackageName, NumFiles + 1, FilesToProcess.Num());
+				UE_LOGF(LogTextAsset, Display, "Starting roundtrip test for '%ls' [%lld/%d]", *SourceLongPackageName, NumFiles + 1, FilesToProcess.Num());
 				UE_LOGF(LogTextAsset, Display, "-----------------------------------------------------------------------------------------");
 
 				const FString WorkingFilenames[2] = { SourceFilename, FPaths::ChangeExtension(SourceFilename, FPackageName::GetTextAssetPackageExtension()) };
@@ -910,7 +910,7 @@ bool UTextAssetCommandlet::DoTextAssetProcessing(const FProcessingArgs& InArgs)
 		MaxFileTime = MaxTime;
 
 		UE_LOGF(LogTextAsset, Display, "\tTotal Time:\t%.2fs", TotalTime);
-		UE_LOGF(LogTextAsset, Display, "\tTotal Files:\t%i", NumFiles);
+		UE_LOGF(LogTextAsset, Display, "\tTotal Files:\t%lli", NumFiles);
 		UE_LOGF(LogTextAsset, Display, "\tAvg File Time:  \t%.2fms", AvgFileTime * 1000.0);
 		UE_LOGF(LogTextAsset, Display, "\tMin File Time:  \t%.2fms (%ls)", MinFileTime * 1000.0, *MinTimePackage);
 		UE_LOGF(LogTextAsset, Display, "\tMax File Time:  \t%.2fms (%ls)", MaxFileTime * 1000.0, *MaxTimePackage);

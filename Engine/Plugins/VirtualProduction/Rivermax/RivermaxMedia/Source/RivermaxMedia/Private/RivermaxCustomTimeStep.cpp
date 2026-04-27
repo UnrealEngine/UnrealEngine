@@ -144,7 +144,7 @@ bool URivermaxCustomTimeStep::WaitForSync()
 		&& (NewFrameNumber != (PreviousFrameNumber + ExpectedFramesPerWait)))
 	{
 		UE_LOGF(LogRivermaxMedia, Warning,
-			"The Engine couldn't run fast enough to keep up with the CustomTimeStep Sync. '%d' frame(s) dropped.",
+			"The Engine couldn't run fast enough to keep up with the CustomTimeStep Sync. '%lld' frame(s) dropped.",
 			NewFrameNumber - PreviousFrameNumber - ExpectedFramesPerWait);
 	}
 

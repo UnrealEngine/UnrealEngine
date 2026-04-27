@@ -114,7 +114,7 @@ namespace
 		uint64 NumSessionMembers = 0;
 		HRESULT Result = XblMultiplayerSessionMembers(GDKSession, &SessionMembers, &NumSessionMembers);
 			
-		DebugOut(*FString::Printf(TEXT("  Members->Size=[%u/%u]. Members:"),
+		DebugOut(*FString::Printf(TEXT("  Members->Size=[%llu/%u]. Members:"),
 			NumSessionMembers,
 			SessionConstants->MaxMembersInSession));
 		
@@ -2691,7 +2691,7 @@ void FOnlineSessionMpsdGDK::SaveSessionInvite(FGDKUserHandle AcceptingUser, cons
 		uint64 UserId;
 		ensure(SUCCEEDED(XUserGetId(AcceptingUser, &UserId)));
 
-		UE_LOG_ONLINE_SESSION(Log, TEXT("[FOnlineSessionMpsdGDK::SaveSessionInvite] AcceptingUser=[%d] SessionHandle=[%s]"), UserId, *SessionHandleDataString);
+		UE_LOG_ONLINE_SESSION(Log, TEXT("[FOnlineSessionMpsdGDK::SaveSessionInvite] AcceptingUser=[%lld] SessionHandle=[%s]"), UserId, *SessionHandleDataString);
 
 		// Set the invite data on the game thread since that's where it will be consumed
 		GDKSubsystem->ExecuteNextTick([this, AcceptingUser, SessionHandle]

@@ -329,7 +329,7 @@ void FTexture2DResource::GetData( uint32 MipIndex, void* Dest, uint32 DestPitch,
 	#if !WITH_EDITORONLY_DATA
 		// only checking when !WITH_EDITORONLY_DATA ? because in Editor BulkDataSize == 0 , so not possible to check
 		checkf((int64)EffectiveSize == DataSize, 
-			TEXT("Texture '%s', mip %d, has a DataSize [%d] that doesn't match calculated size [%d]. Texture size %dx%d, format %d"),
+			TEXT("Texture '%s', mip %d, has a DataSize [%lld] that doesn't match calculated size [%d]. Texture size %dx%d, format %d"),
 			*TextureName.ToString(), MipIndex, DataSize, EffectiveSize, GetSizeX(), GetSizeY(), (int32)PixelFormat);
 	#endif
 

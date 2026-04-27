@@ -481,7 +481,7 @@ void UDiffAssetRegistriesCommandlet::ConsistencyCheck(const FString& OldPath, co
 			ChangeBytes += Data->DiskSize;
 			if (bIsVerbose)
 			{
-				UE_LOGF(LogDiffAssets, Display, "%ls : %d bytes", *Package.ToString(), Data->DiskSize);
+				UE_LOGF(LogDiffAssets, Display, "%ls : %lld bytes", *Package.ToString(), Data->DiskSize);
 			}
 		}
 	}
@@ -504,7 +504,7 @@ void UDiffAssetRegistriesCommandlet::ConsistencyCheck(const FString& OldPath, co
 	Rescale(ChangeBytes, ChangeValue, ChangeExp);
 
 	UE_LOGF(LogDiffAssets, Display, "Summary:");
-	UE_LOGF(LogDiffAssets, Display, "%d nondeterministic cooks, %8.3f %cB", Changes, ChangeValue, TCHAR(" KMGTP"[ChangeExp]));
+	UE_LOGF(LogDiffAssets, Display, "%lld nondeterministic cooks, %8.3f %cB", Changes, ChangeValue, TCHAR(" KMGTP"[ChangeExp]));
 }
 
 bool	UDiffAssetRegistriesCommandlet::IsInRelevantChunk(FAssetRegistryState& InRegistryState, FName InAssetPath)
@@ -844,12 +844,12 @@ void UDiffAssetRegistriesCommandlet::LogChangedFiles(FArchive *CSVFile, FString 
 		{
 			if (CSVFile)
 			{
-				CSVFile->Logf(TEXT("a,%s,%s,%d,0,%d,%s"), *AssetPath.ToString(), *ClassName.ToString(), ChangeInfo.AddedBytes, Changelist, *GetChunkIDString(NewState));
+				CSVFile->Logf(TEXT("a,%s,%s,%lld,0,%d,%s"), *AssetPath.ToString(), *ClassName.ToString(), ChangeInfo.AddedBytes, Changelist, *GetChunkIDString(NewState));
 			}
 
 			if (bIsVerbose)
 			{
-				UE_LOGF(LogDiffAssets, Display, "a %ls : (Class=%ls,NewSize=%d bytes)", *AssetPath.ToString(), *ClassName.ToString(), ChangeInfo.AddedBytes);
+				UE_LOGF(LogDiffAssets, Display, "a %ls : (Class=%ls,NewSize=%lld bytes)", *AssetPath.ToString(), *ClassName.ToString(), ChangeInfo.AddedBytes);
 			}
 		}
 		else if (ChangeInfo.Changes)
@@ -883,12 +883,12 @@ void UDiffAssetRegistriesCommandlet::LogChangedFiles(FArchive *CSVFile, FString 
 
 			if (CSVFile)
 			{
-				CSVFile->Logf(TEXT("%c,%s,%s,%d,%d,%d,%s"), TCHAR(classification), *AssetPath.ToString(), *ClassName.ToString(), ChangeInfo.ChangedBytes, PrevData->DiskSize, Changelist, *GetChunkIDString(NewState));
+				CSVFile->Logf(TEXT("%c,%s,%s,%lld,%lld,%d,%s"), TCHAR(classification), *AssetPath.ToString(), *ClassName.ToString(), ChangeInfo.ChangedBytes, PrevData->DiskSize, Changelist, *GetChunkIDString(NewState));
 			}
 
 			if (bIsVerbose)
 			{
-				UE_LOGF(LogDiffAssets, Display, "%c %ls : (Class=%ls,NewSize=%d bytes,OldSize=%d bytes)", TCHAR(classification), *AssetPath.ToString(), *ClassName.ToString(), ChangeInfo.ChangedBytes, PrevData->DiskSize);
+				UE_LOGF(LogDiffAssets, Display, "%c %ls : (Class=%ls,NewSize=%lld bytes,OldSize=%lld bytes)", TCHAR(classification), *AssetPath.ToString(), *ClassName.ToString(), ChangeInfo.ChangedBytes, PrevData->DiskSize);
 			}
 		}
 		else if (ChangeInfo.Deletes)
@@ -897,12 +897,12 @@ void UDiffAssetRegistriesCommandlet::LogChangedFiles(FArchive *CSVFile, FString 
 
 			if (CSVFile)
 			{
-				CSVFile->Logf(TEXT("r,%s,%s,0,%d,0,0"), *AssetPath.ToString(), *ClassName.ToString(), PrevData->DiskSize);
+				CSVFile->Logf(TEXT("r,%s,%s,0,%lld,0,0"), *AssetPath.ToString(), *ClassName.ToString(), PrevData->DiskSize);
 			}
 
 			if (bIsVerbose)
 			{
-				UE_LOGF(LogDiffAssets, Display, "r %ls : (Class=%ls,OldSize=%d bytes)", *AssetPath.ToString(), *ClassName.ToString(), PrevData->DiskSize);
+				UE_LOGF(LogDiffAssets, Display, "r %ls : (Class=%ls,OldSize=%lld bytes)", *AssetPath.ToString(), *ClassName.ToString(), PrevData->DiskSize);
 			}
 		}
 	}
@@ -1021,20 +1021,20 @@ void UDiffAssetRegistriesCommandlet::LogClassSummary(FArchive *CSVFile, const FS
 
 		if (Changes.Adds)
 		{
-			UE_LOGF(LogDiffAssets, Display, "\t%d packages added,    %8.3f MB", Changes.Adds, Changes.AddedBytes * InvToMB);
+			UE_LOGF(LogDiffAssets, Display, "\t%lld packages added,    %8.3f MB", Changes.Adds, Changes.AddedBytes * InvToMB);
 		}
 
 		if (Changes.Changes)
 		{
-			UE_LOGF(LogDiffAssets, Display, "\t%d packages modified, %8.3f MB", Changes.Changes, Changes.ChangedBytes * InvToMB);
+			UE_LOGF(LogDiffAssets, Display, "\t%lld packages modified, %8.3f MB", Changes.Changes, Changes.ChangedBytes * InvToMB);
 		}
 
 		if (Changes.Deletes)
 		{
-			UE_LOGF(LogDiffAssets, Display, "\t%d packages removed,  %8.3f MB", Changes.Deletes, Changes.DeletedBytes * InvToMB);
+			UE_LOGF(LogDiffAssets, Display, "\t%lld packages removed,  %8.3f MB", Changes.Deletes, Changes.DeletedBytes * InvToMB);
 		}
 
-		UE_LOGF(LogDiffAssets, Display, "\t%d packages unchanged,  %8.3f MB", Changes.Unchanged, Changes.UnchangedBytes * InvToMB);
+		UE_LOGF(LogDiffAssets, Display, "\t%lld packages unchanged,  %8.3f MB", Changes.Unchanged, Changes.UnchangedBytes * InvToMB);
 
 		// Warn on a certain % of changes if that's enabled
 		if (bDoWarnings 
@@ -1346,7 +1346,7 @@ void UDiffAssetRegistriesCommandlet::DiffAssetRegistries(const FString& OldPath,
 	// start summary
 	UE_LOGF(LogDiffAssets, Display, "Summary:");
 	UE_LOGF(LogDiffAssets, Display, "Old AssetRegistry: %ls", *OldPath);
-	UE_LOGF(LogDiffAssets, Display, "%d packages total, %d uncooked, %d cooked assets", oldtotal, olduncooked, oldassets);
+	UE_LOGF(LogDiffAssets, Display, "%lld packages total, %lld uncooked, %lld cooked assets", oldtotal, olduncooked, oldassets);
 	UE_LOGF(LogDiffAssets, Display, "New AssetRegistry: %ls", *NewPath);
 
 	const float InvToMB = 1.0 / (1024 * 1024);
@@ -1424,15 +1424,15 @@ void UDiffAssetRegistriesCommandlet::DiffAssetRegistries(const FString& OldPath,
 	}
 #endif
 	// these are parsed by scripts, so please don't modify :)
-	UE_LOGF(LogDiffAssets, Display, "%d total packages, %d uncooked, %d cooked assets", newtotal, newuncooked, newassets);
-	UE_LOGF(LogDiffAssets, Display, "%d total unchanged,         %8.3f MB", ChangeSummary.Unchanged, ChangeSummary.UnchangedBytes * InvToMB);
-	UE_LOGF(LogDiffAssets, Display, "%d total packages added,    %8.3f MB", ChangeSummary.Adds, ChangeSummary.AddedBytes * InvToMB);
-	UE_LOGF(LogDiffAssets, Display, "%d total packages modified, %8.3f MB", ChangeSummary.Changes, ChangeSummary.ChangedBytes * InvToMB);
-	UE_LOGF(LogDiffAssets, Display, "%d total packages removed,  %8.3f MB", ChangeSummary.Deletes, ChangeSummary.DeletedBytes * InvToMB);
+	UE_LOGF(LogDiffAssets, Display, "%lld total packages, %lld uncooked, %lld cooked assets", newtotal, newuncooked, newassets);
+	UE_LOGF(LogDiffAssets, Display, "%lld total unchanged,         %8.3f MB", ChangeSummary.Unchanged, ChangeSummary.UnchangedBytes * InvToMB);
+	UE_LOGF(LogDiffAssets, Display, "%lld total packages added,    %8.3f MB", ChangeSummary.Adds, ChangeSummary.AddedBytes * InvToMB);
+	UE_LOGF(LogDiffAssets, Display, "%lld total packages modified, %8.3f MB", ChangeSummary.Changes, ChangeSummary.ChangedBytes * InvToMB);
+	UE_LOGF(LogDiffAssets, Display, "%lld total packages removed,  %8.3f MB", ChangeSummary.Deletes, ChangeSummary.DeletedBytes * InvToMB);
 
 	UE_LOGF(LogDiffAssets, Display, "Nondeterministic summary:");
-	UE_LOGF(LogDiffAssets, Display, "direct   %d total packages modified, %8.3f MB", NondeterministicSummary.Changes, NondeterministicSummary.ChangedBytes * InvToMB);
-	UE_LOGF(LogDiffAssets, Display, "indirect %d total packages modified, %8.3f MB", IndirectNondeterministicSummary.Changes, IndirectNondeterministicSummary.ChangedBytes * InvToMB);
+	UE_LOGF(LogDiffAssets, Display, "direct   %lld total packages modified, %8.3f MB", NondeterministicSummary.Changes, NondeterministicSummary.ChangedBytes * InvToMB);
+	UE_LOGF(LogDiffAssets, Display, "indirect %lld total packages modified, %8.3f MB", IndirectNondeterministicSummary.Changes, IndirectNondeterministicSummary.ChangedBytes * InvToMB);
 
 	//Warn when meeting or exceeding a certain total changed size, if that's enabled
 	if (WarnTotalChangedSizeMB > 0

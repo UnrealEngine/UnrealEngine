@@ -163,7 +163,7 @@ void Device_FX::GetStatArray(TArray<FString>& ResourceArrayTiled,
 				size_t Size = RT->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal);
 
 				FString Info(FString::Printf(TEXT("[Unused] Name : %s "), *RT->GetName()));
-				FString Tooltip(FString::Printf(TEXT("Ptr : %x , Hash : %llu, Memory Size : %0.2fKB"), RT, Iter->first, (float)Size / (1024.0f)));
+				FString Tooltip(FString::Printf(TEXT("Ptr : %llx , Hash : %llu, Memory Size : %0.2fKB"), RT, Iter->first, (float)Size / (1024.0f)));
 
 				ResourceArrayUnTiled.Add(Info);
 				TooltipListUnTiled.Add(Tooltip);
@@ -180,7 +180,7 @@ void Device_FX::GetStatArray(TArray<FString>& ResourceArrayTiled,
 		auto PixelFormat = TextureHelper::GetPixelFormatFromRenderTargetFormat(RTFormat);
 		size_t Size = RT->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal);
 		FString Info(FString::Printf(TEXT("[Used] Name : %s"), *RT->GetName()));
-		FString Tooltip(FString::Printf(TEXT("Ptr : %x , Memory Size : %0.2fKB"), RT.Get(), (float)Size / (1024.0f)));
+		FString Tooltip(FString::Printf(TEXT("Ptr : %llx , Memory Size : %0.2fKB"), RT.Get(), (float)Size / (1024.0f)));
 
 		ResourceArrayUnTiled.Add(Info);
 		TooltipListUnTiled.Add(Tooltip);

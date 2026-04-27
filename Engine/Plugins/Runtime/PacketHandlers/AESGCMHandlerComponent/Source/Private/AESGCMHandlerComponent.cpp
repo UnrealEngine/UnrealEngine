@@ -209,7 +209,7 @@ void FAESGCMHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits& Tra
 	{
 		if (bEncryptionEnabled)
 		{
-			UE_LOGF(PacketHandlerLog, VeryVerbose, "AESGCM packet handler sending %ld bits before encryption.", Packet.GetNumBits());
+			UE_LOGF(PacketHandlerLog, VeryVerbose, "AESGCM packet handler sending %lld bits before encryption.", Packet.GetNumBits());
 
 			TStaticArray<uint8, AuthTagSizeInBytes> AuthTag;
 			TArrayView<uint8> Payload { Packet.GetData(), static_cast<int32>(Packet.GetNumBytes()) };

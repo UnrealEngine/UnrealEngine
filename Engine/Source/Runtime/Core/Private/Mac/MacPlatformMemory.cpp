@@ -312,7 +312,7 @@ FPlatformMemory::FSharedMemoryRegion* FMacPlatformMemory::MapNamedSharedMemoryRe
 		if (Res != 0)
 		{
 			int ErrNo = errno;
-			UE_LOGF(LogHAL, Warning, "ftruncate(fd=%d, size=%d) failed with errno = %d (%ls)", SharedMemoryFd, Size, ErrNo, 
+			UE_LOGF(LogHAL, Warning, "ftruncate(fd=%d, size=%zu) failed with errno = %d (%ls)", SharedMemoryFd, Size, ErrNo,
 				StringCast< TCHAR >(strerror(ErrNo)).Get());
 			shm_unlink(NameUTF8.Get());
 			return NULL;
@@ -335,7 +335,7 @@ FPlatformMemory::FSharedMemoryRegion* FMacPlatformMemory::MapNamedSharedMemoryRe
 	if (Ptr == MAP_FAILED)
 	{
 		int ErrNo = errno;
-		UE_LOGF(LogHAL, Warning, "mmap(addr=NULL, length=%d, prot=0x%x, flags=MAP_SHARED, fd=%d, 0) failed with errno = %d (%ls)", Size, MmapProtFlags, SharedMemoryFd, ErrNo, 
+		UE_LOGF(LogHAL, Warning, "mmap(addr=NULL, length=%zu, prot=0x%x, flags=MAP_SHARED, fd=%d, 0) failed with errno = %d (%ls)", Size, MmapProtFlags, SharedMemoryFd, ErrNo,
 			StringCast< TCHAR >(strerror(ErrNo)).Get());
 
 		if (bCreate)
@@ -361,7 +361,7 @@ bool FMacPlatformMemory::UnmapNamedSharedMemoryRegion(FSharedMemoryRegion * Memo
 			bAllSucceeded = false;
 
 			int ErrNo = errno;
-			UE_LOGF(LogHAL, Warning, "munmap(addr=%p, len=%d) failed with errno = %d (%ls)", MacRegion->GetAddress(), MacRegion->GetSize(), ErrNo, 
+			UE_LOGF(LogHAL, Warning, "munmap(addr=%p, len=%zu) failed with errno = %d (%ls)", MacRegion->GetAddress(), MacRegion->GetSize(), ErrNo,
 				StringCast< TCHAR >(strerror(ErrNo)).Get());
 		}
 

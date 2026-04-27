@@ -623,16 +623,16 @@ void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 			if (RenderSmoothingLagSeconds < 0.250f)
 			{
 				RenderSmoothingLagSeconds += 0.005f;
-				UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "(%d) Smoothed Render Time too close to actual render time. Bumping up smoothing lag! (%f)", LastRenderPosSampleCount, RenderSmoothingLagSeconds);
+				UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "(%lld) Smoothed Render Time too close to actual render time. Bumping up smoothing lag! (%f)", LastRenderPosSampleCount, RenderSmoothingLagSeconds);
 			}
 			else
 			{
-				UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "(%d) Smoothed Render Time too close to actual render time. ALREADY MAX SMOOTHING LAG! (%f)", LastRenderPosSampleCount, RenderSmoothingLagSeconds);
+				UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "(%lld) Smoothed Render Time too close to actual render time. ALREADY MAX SMOOTHING LAG! (%f)", LastRenderPosSampleCount, RenderSmoothingLagSeconds);
 			}
 		}
 		else
 		{
-			UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "(%d) Smoothed Render Time too close to actual render time. WAITING!", LastRenderPosSampleCount);
+			UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "(%lld) Smoothed Render Time too close to actual render time. WAITING!", LastRenderPosSampleCount);
 		}
 		return;
 	}

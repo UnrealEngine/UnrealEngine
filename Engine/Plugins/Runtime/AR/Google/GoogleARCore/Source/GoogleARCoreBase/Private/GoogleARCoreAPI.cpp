@@ -2012,7 +2012,7 @@ const FTrackedGeometryGroup* UGoogleARCoreUObjectManager::GetBaseTrackableFromHa
 		// Add the new object to the record
 		TrackableHandleMap.Add(TrackableHandle, TrackedGeometryGroup);
 		
-		UE_LOGF(LogGoogleARCoreAPI, Log, "Added NewTrackableObject: %ls %ls for handle 0x%x of type %i, current total number of trackables: %d",
+		UE_LOGF(LogGoogleARCoreAPI, Log, "Added NewTrackableObject: %ls %ls for handle 0x%llx of type %i, current total number of trackables: %d",
 			*NewTrackableObject->GetName(), *NewTrackableObject->GetDebugName().ToString(), TrackableHandle, (int32)TrackableType, TrackableHandleMap.Num());
 		
 		const auto Guid = TrackableHandleToGuid(TrackableHandle);

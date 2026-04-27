@@ -1654,7 +1654,7 @@ const int32 FAbcImporter::PerformSVDCompression(const TArray64<float>& OriginalM
 	EigenHelpers::ConvertEigenMatrixToArray(NormalsUMatrix, OutNormalsU, OutNumColumns, OutNumRows);
 	SlowTask.EnterProgressFrame(1.0f);
 
-	UE_LOGF(LogAbcImporter, Log, "Decomposed animation and reconstructed with %i number of bases (full %i, percentage %f, calculated %i)", NumUsedSingularValues, OutS.Num(), PercentageBasesUsed * 100.0f, NumUsedSingularValues);	
+	UE_LOGF(LogAbcImporter, Log, "Decomposed animation and reconstructed with %i number of bases (full %lli, percentage %f, calculated %i)", NumUsedSingularValues, OutS.Num(), PercentageBasesUsed * 100.0f, NumUsedSingularValues);	
 	
 	return NumUsedSingularValues;
 }

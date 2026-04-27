@@ -215,7 +215,7 @@ int64 FMP4DataLoader::ReadData(void* InOutBuffer, int64 InNumBytes, int64 InFrom
 
 			if (TargetBuffer->Num() < InNumBytes)
 			{
-				LastError = FString::Printf(TEXT("Got only %d bytes instead of %lld"), TargetBuffer->Num(), (long long int)InNumBytes);
+				LastError = FString::Printf(TEXT("Got only %lld bytes instead of %lld"), TargetBuffer->Num(), (long long int)InNumBytes);
 				return EResult::ReadError;
 			}
 			if (bReadViaTempBuffer)

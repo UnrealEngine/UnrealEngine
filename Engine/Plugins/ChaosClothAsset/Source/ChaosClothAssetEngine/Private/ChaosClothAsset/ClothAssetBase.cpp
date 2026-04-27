@@ -95,12 +95,12 @@ namespace UE::Chaos::ClothAsset::Private
 				{
 					FResourceSizeEx LODRenderDataResourceSize;
 					Obj->GetResourceForRendering()->LODRenderData[LodIndex].GetResourceSizeEx(LODRenderDataResourceSize);
-					MemoryReport.Appendf(TEXT("\n LODRenderData LOD%d size: %ld bytes"), LodIndex, LODRenderDataResourceSize.GetTotalMemoryBytes());
+					MemoryReport.Appendf(TEXT("\n LODRenderData LOD%d size: %zu bytes"), LodIndex, LODRenderDataResourceSize.GetTotalMemoryBytes());
 				}
 
 				Obj->GetResourceForRendering()->GetResourceSizeEx(RenderDataResourceSize);
 			}
-			MemoryReport.Appendf(TEXT("\n Total RenderData size: %ld bytes"), RenderDataResourceSize.GetTotalMemoryBytes());
+			MemoryReport.Appendf(TEXT("\n Total RenderData size: %zu bytes"), RenderDataResourceSize.GetTotalMemoryBytes());
 
 			FResourceSizeEx ClothSimulationModelsResourceSize;
 			for (int32 ModelIndex = 0; ModelIndex < Obj->GetNumClothSimulationModels(); ++ModelIndex)
@@ -111,17 +111,17 @@ namespace UE::Chaos::ClothAsset::Private
 					{
 						FResourceSizeEx ClothSimulationLodModelResourceSize;
 						ClothSimulationModel->ClothSimulationLodModels[LodIndex].GetResourceSizeEx(ClothSimulationLodModelResourceSize);
-						MemoryReport.Appendf(TEXT("\n ClothSimulationModel%d LOD%d size: %ld bytes"), ModelIndex, LodIndex, ClothSimulationLodModelResourceSize.GetTotalMemoryBytes());
+						MemoryReport.Appendf(TEXT("\n ClothSimulationModel%d LOD%d size: %zu bytes"), ModelIndex, LodIndex, ClothSimulationLodModelResourceSize.GetTotalMemoryBytes());
 					}
 
 					ClothSimulationModel->GetResourceSizeEx(ClothSimulationModelsResourceSize);
 				}
 			}
-			MemoryReport.Appendf(TEXT("\n Total ClothSimulationModel(s) size: %ld bytes"), ClothSimulationModelsResourceSize.GetTotalMemoryBytes());
+			MemoryReport.Appendf(TEXT("\n Total ClothSimulationModel(s) size: %zu bytes"), ClothSimulationModelsResourceSize.GetTotalMemoryBytes());
 
 			const int64 TotalResourceSize = RenderDataResourceSize.GetTotalMemoryBytes() + ClothSimulationModelsResourceSize.GetTotalMemoryBytes();
 			MemoryReport.Appendf(
-				TEXT("\n Total resource size for Cloth Asset [%s]: %ld bytes (%.3f MB)"),
+				TEXT("\n Total resource size for Cloth Asset [%s]: %lld bytes (%.3f MB)"),
 				*Obj->GetName(),
 				TotalResourceSize,
 				(float)TotalResourceSize / (1024.f * 1024.f));
@@ -130,7 +130,7 @@ namespace UE::Chaos::ClothAsset::Private
 			Obj->GetResourceSizeEx(CumulativeResourceSize);
 			const int64 TotalSize = CumulativeResourceSize.GetTotalMemoryBytes();
 			MemoryReport.Appendf(
-				TEXT("\n Total size for Cloth Asset [%s]: %ld bytes (%.3f MB)"),
+				TEXT("\n Total size for Cloth Asset [%s]: %lld bytes (%.3f MB)"),
 				*Obj->GetName(),
 				TotalSize,
 				(float)TotalSize / (1024.f * 1024.f));

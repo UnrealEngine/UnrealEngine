@@ -2052,7 +2052,7 @@ void UCookOnTheFlyServer::UpdateDisplay(UE::Cook::FTickStackData& StackData, boo
 			if (!(StackData.TickFlags & ECookTickFlags::HideProgressDisplay) && (GCookProgressDisplay != (int32)ECookProgressDisplayMode::Nothing))
 			{
 				const FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
-				UE_LOGF(LogCook, Display, "Cook Diagnostics: OpenFileHandles=%d, VirtualMemory=%dMiB, VirtualMemoryAvailable=%dMiB",
+				UE_LOGF(LogCook, Display, "Cook Diagnostics: OpenFileHandles=%d, VirtualMemory=%lldMiB, VirtualMemoryAvailable=%lldMiB",
 					OpenFileHandles,
 					MemoryStats.UsedVirtual / 1024 / 1024,
 					MemoryStats.AvailableVirtual / 1024 / 1024
@@ -2077,10 +2077,10 @@ FString UCookOnTheFlyServer::GetCookSettingsForMemoryLogText() const
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return FString::Printf(
-		TEXT("\n\tMemoryMaxUsedVirtual %dMiB")
-		TEXT("\n\tMemoryMaxUsedPhysical %dMiB")
-		TEXT("\n\tMemoryMinFreeVirtual %dMiB")
-		TEXT("\n\tMemoryMinFreePhysical %dMiB")
+		TEXT("\n\tMemoryMaxUsedVirtual %lldMiB")
+		TEXT("\n\tMemoryMaxUsedPhysical %lldMiB")
+		TEXT("\n\tMemoryMinFreeVirtual %lldMiB")
+		TEXT("\n\tMemoryMinFreePhysical %lldMiB")
 		TEXT("\n\tMemoryTriggerGCAtPressureLevel %s")
 		TEXT("\n\tSoftGCMemoryUseTrigger %s%s")
 		TEXT("\n\tSoftGCTimeBudgetTrigger %s%s"),
@@ -9922,7 +9922,7 @@ void UCookOnTheFlyServer::PrintFinishStats()
 		- PackageDatas->GetNumCooked(ECookResult::NeverCookPlaceholder) - PackageDataFromBaseGameNum;
 
 	const FPlatformMemoryStats MemStats = FPlatformMemory::GetStats();
-	UE_LOGF(LogCook, Display, "Peak Used virtual %u MiB Peak Used physical %u MiB", MemStats.PeakUsedVirtual / 1024 / 1024, MemStats.PeakUsedPhysical / 1024 / 1024);
+	UE_LOGF(LogCook, Display, "Peak Used virtual %llu MiB Peak Used physical %llu MiB", MemStats.PeakUsedVirtual / 1024 / 1024, MemStats.PeakUsedPhysical / 1024 / 1024);
 
 	COOK_STAT(UE_LOGF(LogCook, Display,
 		"Packages Cooked: %d,%ls Packages Skipped by Platform: %d, Total Packages: %d",

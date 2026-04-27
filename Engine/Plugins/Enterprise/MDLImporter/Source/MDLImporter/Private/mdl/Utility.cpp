@@ -130,7 +130,7 @@ namespace Mdl
 					const mi::neuraylib::IMessage* Message = Context->get_error_message(Index);
 					if (Message)
 					{
-						UE_LOGF(LogMDLImporter, Error, "Error %u: '%ls'", Index, ANSI_TO_TCHAR(Message->get_string()));
+						UE_LOGF(LogMDLImporter, Error, "Error %llu: '%ls'", Index, ANSI_TO_TCHAR(Message->get_string()));
 					}
 				}
 				return false;

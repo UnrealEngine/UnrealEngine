@@ -4086,7 +4086,7 @@ UObject* UTextureFactory::FactoryCreateBinary
 		}
 		else
 		{
-			UE_LOGF(LogEditorFactories, Warning, "Texture [%ls] is too large for non-VT (%d x %d) but is not a UTexture2D.",
+			UE_LOGF(LogEditorFactories, Warning, "Texture [%ls] is too large for non-VT (%lld x %lld) but is not a UTexture2D.",
 				*Texture->GetName(),
 				Texture->Source.GetSizeX() , Texture->Source.GetSizeY());
 		}
@@ -4103,7 +4103,7 @@ UObject* UTextureFactory::FactoryCreateBinary
 			bool bLargeTextureMustBeVT = MaxDimension > UTexture::GetMaximumDimensionOfNonVT();
 			if ( bLargeTextureMustBeVT )
 			{
-				UE_LOGF(LogEditorFactories, Warning, "Texture is too large for non-VT (%d x %d) but VT is not enabled in this project.",
+				UE_LOGF(LogEditorFactories, Warning, "Texture is too large for non-VT (%lld x %lld) but VT is not enabled in this project.",
 					Texture->Source.GetSizeX() , Texture->Source.GetSizeY());
 			}
 			else if ( Texture->Source.GetNumBlocks() > 1 )

@@ -171,7 +171,7 @@ void FShaderStatsAggregator::ClientTick(UE::Cook::FMPCollectorClientTickContext&
 		LocalStats.WriteToCompactBinary(Writer);
 
 		Writer.EndObject();
-		UE_LOGF(LogCook, Verbose, "Synching shader compile stats to cook director; message size %d bytes", Writer.GetSaveSize());
+		UE_LOGF(LogCook, Verbose, "Synching shader compile stats to cook director; message size %lld bytes", Writer.GetSaveSize());
 
 		Context.AddMessage(Writer.Save().AsObject());
 	}

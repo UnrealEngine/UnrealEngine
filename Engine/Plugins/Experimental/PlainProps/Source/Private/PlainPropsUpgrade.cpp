@@ -1849,7 +1849,7 @@ void FInstanceUpgrader::Flush()
 			if (Deps)
 			{
 				// todo: recoverable error handling? 
-				checkf(Deps->MissingRequired == 0, TEXT("Required input missing for op %d when upgrading version %d of %s"),
+				checkf(Deps->MissingRequired == 0, TEXT("Required input missing for op %d when upgrading version %lld of %s"),
 													OpIdx, DebugVersionNo(Struct, Current), *Ctx.Debug.Print(Struct.Id));
 				check(Deps->MissingOptional > 0);
 				FOp Op =  Current->GetOps()[OpIdx];

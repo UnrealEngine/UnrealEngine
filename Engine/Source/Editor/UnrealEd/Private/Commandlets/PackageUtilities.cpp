@@ -2299,7 +2299,7 @@ int32 UReplaceActorCommandlet::Main(const FString& Params)
 						FArchiveReplaceObjectRef<UClass> ReplaceAr(OldObject, ReplaceMap);
 						if( ReplaceAr.GetCount() > 0 )
 						{
-							UE_LOGF(LogPackageUtilities, Display, "Replaced %i class references in an Object: %ls", ReplaceAr.GetCount(), *OldObject->GetName() );
+							UE_LOGF(LogPackageUtilities, Display, "Replaced %lli class references in an Object: %ls", ReplaceAr.GetCount(), *OldObject->GetName() );
 							Package->MarkPackageDirty();
 						}
 					}
@@ -2384,7 +2384,7 @@ int32 UReplaceActorCommandlet::Main(const FString& Params)
 						FArchiveReplaceObjectRef<AActor> ReplaceAr(World, ReplaceMap);
 						if (ReplaceAr.GetCount() > 0)
 						{
-							UE_LOGF(LogPackageUtilities, Display, "Replaced %i actor references in %ls", ReplaceAr.GetCount(), *It->GetName());
+							UE_LOGF(LogPackageUtilities, Display, "Replaced %lli actor references in %ls", ReplaceAr.GetCount(), *It->GetName());
 							Package->MarkPackageDirty();
 						}
 					}
@@ -2396,7 +2396,7 @@ int32 UReplaceActorCommandlet::Main(const FString& Params)
 						FArchiveReplaceObjectRef<UClass> ReplaceAr(*It, ReplaceMap);
 						if (ReplaceAr.GetCount() > 0)
 						{
-							UE_LOGF(LogPackageUtilities, Display, "Replaced %i class references in actor %ls", ReplaceAr.GetCount(), *It->GetName());
+							UE_LOGF(LogPackageUtilities, Display, "Replaced %lli class references in actor %ls", ReplaceAr.GetCount(), *It->GetName());
 							Package->MarkPackageDirty();
 							bIsDirty = true;
 						}

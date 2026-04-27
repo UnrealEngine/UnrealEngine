@@ -321,7 +321,7 @@ void FDTLSHandlerComponent::DoHandshake()
 	const int32 GetTimeoutResult = DTLSv1_get_timeout(SSLPtr, &TimeLeft);
 	if (GetTimeoutResult != 0)
 	{
-		UE_LOGF(LogDTLSHandler, VeryVerbose, "DoHandshake:  Timeout: %d / %d", TimeLeft.sec, TimeLeft.usec);
+		UE_LOGF(LogDTLSHandler, VeryVerbose, "DoHandshake:  Timeout: %ld / %ld", TimeLeft.sec, TimeLeft.usec);
 
 		if (TimeLeft.sec <= 0 && TimeLeft.usec <= 0)
 		{
@@ -434,7 +434,7 @@ void FDTLSHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits& Trait
 				}
 				else if (BytesWritten != Packet.GetNumBytes())
 				{
-					UE_LOGF(LogDTLSHandler, Warning, "Failed to write entire outgoing packet to SSL: %d / %d", BytesWritten, Packet.GetNumBytes());
+					UE_LOGF(LogDTLSHandler, Warning, "Failed to write entire outgoing packet to SSL: %d / %lld", BytesWritten, Packet.GetNumBytes());
 					Packet.SetError();
 					return;
 				}

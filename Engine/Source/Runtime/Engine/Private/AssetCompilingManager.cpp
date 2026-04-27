@@ -235,14 +235,14 @@ public:
 
 			const FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
 			const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
-			UE_LOGF(LogAsyncCompilation, Display, "MemorySharingInfo: UsedMemory=%dMiB, MaxMemoryAvailable=%dMiB", MemoryStats.UsedVirtual / 1024ull / 1024ull,	MemoryConstants.TotalVirtual / 1024ull / 1024ull);
+			UE_LOGF(LogAsyncCompilation, Display, "MemorySharingInfo: UsedMemory=%lldMiB, MaxMemoryAvailable=%lldMiB", MemoryStats.UsedVirtual / 1024ull / 1024ull,	MemoryConstants.TotalVirtual / 1024ull / 1024ull);
 		}	
 
 		void LogMemoryInfo() const
 		{
 			const FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
 			const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
-			UE_LOGF(LogAsyncCompilation, Display, "MemorySharingInfo: UsedMemory=%dMiB, MaxMemoryAvailable=%dMiB Currently Available=%dMiB", MemoryStats.UsedVirtual / 1024 / 1024,	MemoryConstants.TotalVirtual / 1024 / 1024, GetAvailableMemory() / 1024 / 1024);
+			UE_LOGF(LogAsyncCompilation, Display, "MemorySharingInfo: UsedMemory=%lldMiB, MaxMemoryAvailable=%lldMiB Currently Available=%lldMiB", MemoryStats.UsedVirtual / 1024 / 1024,	MemoryConstants.TotalVirtual / 1024 / 1024, GetAvailableMemory() / 1024 / 1024);
 		}
 
 		bool IsSCWMemoryWithinLimit() const 
@@ -352,7 +352,7 @@ public:
 
 		Work->TraceRegionId = TRACE_BEGIN_REGION_WITH_ID(*FString::Printf(TEXT("%s (%.3f MiB)"), DebugName, Work->RequiredMemory/(1024*1024.f)), TEXT("AsyncCompilation"));
 
-		UE_LOGF(LogAsyncCompilation, Verbose, "OnScheduled [%ls] Work->RequiredMemory = %.3f MB TotalEstimatedMemory = %.3f MB (TraceId %d)",
+		UE_LOGF(LogAsyncCompilation, Verbose, "OnScheduled [%ls] Work->RequiredMemory = %.3f MB TotalEstimatedMemory = %.3f MB (TraceId %lld)",
 				DebugName,
 				Work->RequiredMemory/(1024.f*1024.f),
 				TotalEstimatedMemory/(1024.f*1024.f),
@@ -374,7 +374,7 @@ public:
 		}
 		
 		// don't call Work->GetDebugName , it's gone now
-		UE_LOGF(LogAsyncCompilation, Verbose, "OnUnscheduled Work->RequiredMemory = %.3f MB TotalEstimatedMemory = %.3f MB (TraceId %d)",
+		UE_LOGF(LogAsyncCompilation, Verbose, "OnUnscheduled Work->RequiredMemory = %.3f MB TotalEstimatedMemory = %.3f MB (TraceId %lld)",
 				Work->RequiredMemory/(1024.f*1024.f),
 				TotalEstimatedMemory/(1024.f*1024.f),
 				Work->TraceRegionId

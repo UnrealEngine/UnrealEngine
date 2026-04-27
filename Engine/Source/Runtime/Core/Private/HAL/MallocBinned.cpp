@@ -965,7 +965,7 @@ struct FMallocBinned::Private
 		void* Ptr = ::malloc(NewSize);
 		if (Ptr == nullptr)
 		{
-			UE_LOGF(LogTemp, Warning, "malloc failure allocating %d, error code: %d", NewSize, errno);
+			UE_LOGF(LogTemp, Warning, "malloc failure allocating %zu, error code: %d", NewSize, errno);
 		}
 		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Ptr, NewSize));
 		return Ptr;

@@ -91,7 +91,7 @@ namespace Audio
 		const EAudioOutputStreamState::Type CurrStreamState = StreamState.load(std::memory_order_acquire);
 		if (CurrStreamState == EAudioOutputStreamState::Running && InBuffer && RenderBufferView.Num() >= InNumFrames)
 		{
-			checkf(InNumFrames == RenderStreamParams.NumFrames, TEXT("InNumFrames = %d, RenderStreamParams.NumFrames = %d"), InNumFrames, RenderStreamParams.NumFrames);
+			checkf(InNumFrames == RenderStreamParams.NumFrames, TEXT("InNumFrames = %zu, RenderStreamParams.NumFrames = %d"), InNumFrames, RenderStreamParams.NumFrames);
 			const SIZE_T NumBytes = InNumFrames * AudioFormat.GetFrameSizeInBytes();
 
 			if (uint8* RenderBufferPtr = RenderBufferView.GetData())

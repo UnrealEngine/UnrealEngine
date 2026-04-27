@@ -170,7 +170,7 @@ void FOnlineAsyncTaskGDKGameSessionReady::ProcessResults()
 						{
 							for (size_t i = 0; i < deviceTokensCount; ++i)
 							{
-								UE_LOG_ONLINE_SESSION(Log, L"FOnlineAsyncTaskGDKGameSessionReady::ProcessResults - Host candidate %d = %hs", i, deviceTokens[i].Value);
+								UE_LOG_ONLINE_SESSION(Log, L"FOnlineAsyncTaskGDKGameSessionReady::ProcessResults - Host candidate %lld = %hs", i, deviceTokens[i].Value);
 								if (strcmp(deviceTokens[i].Value, CurrentUser->DeviceToken.Value) == 0)
 								{
 									UE_LOG_ONLINE_SESSION(Log, L"FOnlineAsyncTaskGDKGameSessionReady::ProcessResults - This candidate is us");

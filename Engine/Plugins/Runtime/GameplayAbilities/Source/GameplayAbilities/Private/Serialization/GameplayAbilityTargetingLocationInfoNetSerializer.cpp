@@ -435,7 +435,7 @@ void FGameplayAbilityTargetingLocationInfoNetSerializer::FNetSerializerRegistryD
 				const SIZE_T MemberIndex = &MemberProperty - MemberProperties;
 				if (MemberProperty->GetFName() == PropertyNames[PropertyIndex])
 				{
-					if (ensureAlwaysMsgf(MemberIndex < 32U, TEXT("Property %hs has a member index %u > 31U. FGameplayAbilityTargetingLocationInfoNetSerializer needs to be adjusted."), PropertyNames[PropertyIndex], MemberIndex))
+					if (ensureAlwaysMsgf(MemberIndex < 32U, TEXT("Property %hs has a member index %zu > 31U. FGameplayAbilityTargetingLocationInfoNetSerializer needs to be adjusted."), PropertyNames[PropertyIndex], MemberIndex))
 					{
 						FoundPropertyMask |= 1U << PropertyIndex;
 						PropertyToMemberIndex[PropertyIndex] = MemberIndex;

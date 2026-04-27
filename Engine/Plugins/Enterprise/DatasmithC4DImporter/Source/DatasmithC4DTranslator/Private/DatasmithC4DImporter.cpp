@@ -3102,11 +3102,11 @@ bool FDatasmithC4DImporter::OpenFile(const FString& InFilename)
 
 		if (bSuccess)
 		{
-			UE_LOGF(LogDatasmithC4DImport, Log, "Melange SDK successfully read the file '%ls' (read %ld out of %ld bytes, version %ld)", *InFilename, LastPos, Length, Version);
+			UE_LOGF(LogDatasmithC4DImport, Log, "Melange SDK successfully read the file '%ls' (read %lld out of %lld bytes, version %lld)", *InFilename, LastPos, Length, Version);
 		}
 		else
 		{
-			UE_LOGF(LogDatasmithC4DImport, Warning, "Melange SDK did not read the entire file '%ls' (read %ld out of %ld bytes, version %ld, error code: %d). Imported scene may contain errors or missing data.", *InFilename, LastPos, Length, Version, Error);
+			UE_LOGF(LogDatasmithC4DImport, Warning, "Melange SDK did not read the entire file '%ls' (read %lld out of %lld bytes, version %lld, error code: %d). Imported scene may contain errors or missing data.", *InFilename, LastPos, Length, Version, Error);
 		}
 	}
 	else

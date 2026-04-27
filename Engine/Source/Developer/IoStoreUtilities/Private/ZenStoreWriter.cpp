@@ -650,7 +650,7 @@ void FZenStoreWriter::EndCook(const FCookInfo& Info)
 			UE_CLOGF(!Status.IsOk(), LogZenStoreWriter, Error, "Failed to append OpLog and end the build pass. Reason: %ls", *Status.Status().ToString());
 		}
 	}
-	UE_LOGF(LogZenStoreWriter, Display, "Output:\t%d Public runtime script objects", PackageStoreOptimizer->GetTotalScriptObjectCount());
+	UE_LOGF(LogZenStoreWriter, Display, "Output:\t%lld Public runtime script objects", PackageStoreOptimizer->GetTotalScriptObjectCount());
 }
 
 FZenStoreWriter::ZenHostInfo FZenStoreWriter::GetHostInfo() const

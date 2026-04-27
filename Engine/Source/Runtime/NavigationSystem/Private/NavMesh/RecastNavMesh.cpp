@@ -3266,7 +3266,7 @@ uint32 ARecastNavMesh::LogMemUsed() const
 		}
 	}
 
-	UE_LOGF(LogNavigation, Warning, "%ls: ARecastNavMesh: %u\n    self: %d", *GetName(), MemUsed, sizeof(ARecastNavMesh));	
+	UE_LOGF(LogNavigation, Warning, "%ls: ARecastNavMesh: %u\n    self: %zu", *GetName(), MemUsed, sizeof(ARecastNavMesh));
 
 	return MemUsed + SuperMemUsed;
 }

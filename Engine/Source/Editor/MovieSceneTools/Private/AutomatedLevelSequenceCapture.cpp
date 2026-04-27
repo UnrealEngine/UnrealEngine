@@ -663,23 +663,23 @@ void UAutomatedLevelSequenceCapture::OnTick(float DeltaSeconds)
 
 	if (GShaderCompilingManager && GShaderCompilingManager->GetNumRemainingJobs() > 0)
 	{
-		UE_LOGF(LogMovieSceneCapture, Log, "[%d] Waiting for %d shaders to finish compiling...", GFrameCounter, GShaderCompilingManager->GetNumRemainingJobs());
+		UE_LOGF(LogMovieSceneCapture, Log, "[%lld] Waiting for %d shaders to finish compiling...", GFrameCounter, GShaderCompilingManager->GetNumRemainingJobs());
 		GShaderCompilingManager->FinishAllCompilation();
-		UE_LOGF(LogMovieSceneCapture, Log, "[%d] Done waiting for shaders to finish.", GFrameCounter);
+		UE_LOGF(LogMovieSceneCapture, Log, "[%lld] Done waiting for shaders to finish.", GFrameCounter);
 	}
 
 	if (GDistanceFieldAsyncQueue && GDistanceFieldAsyncQueue->GetNumOutstandingTasks() > 0)
 	{
-		UE_LOGF(LogMovieSceneCapture, Log, "[%d] Waiting for %d Mesh Distance Fields to finish building...", GFrameCounter, GDistanceFieldAsyncQueue->GetNumOutstandingTasks());
+		UE_LOGF(LogMovieSceneCapture, Log, "[%lld] Waiting for %d Mesh Distance Fields to finish building...", GFrameCounter, GDistanceFieldAsyncQueue->GetNumOutstandingTasks());
 		GDistanceFieldAsyncQueue->BlockUntilAllBuildsComplete();
-		UE_LOGF(LogMovieSceneCapture, Log, "[%d] Done waiting for Mesh Distance Fields to build.", GFrameCounter);
+		UE_LOGF(LogMovieSceneCapture, Log, "[%lld] Done waiting for Mesh Distance Fields to build.", GFrameCounter);
 	}
 
 	if (GCardRepresentationAsyncQueue && GCardRepresentationAsyncQueue->GetNumOutstandingTasks() > 0)
 	{
-		UE_LOGF(LogMovieSceneCapture, Log, "[%d] Waiting for %d Mesh Cards to finish building...", GFrameCounter, GCardRepresentationAsyncQueue->GetNumOutstandingTasks());
+		UE_LOGF(LogMovieSceneCapture, Log, "[%lld] Waiting for %d Mesh Cards to finish building...", GFrameCounter, GCardRepresentationAsyncQueue->GetNumOutstandingTasks());
 		GCardRepresentationAsyncQueue->BlockUntilAllBuildsComplete();
-		UE_LOGF(LogMovieSceneCapture, Log, "[%d] Done waiting for Mesh Cards to build.", GFrameCounter);
+		UE_LOGF(LogMovieSceneCapture, Log, "[%lld] Done waiting for Mesh Cards to build.", GFrameCounter);
 	}
 
 	// Setup the automated capture

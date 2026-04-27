@@ -74,7 +74,7 @@ bool FIoChunkEncoding::Encode(const FIoChunkEncodingParams& Params, FMemoryView 
 
 	check(IsAligned(BlockSize, FAES::AESBlockSize));
 	checkf(FMath::IsPowerOfTwo(BlockSize) && BlockSize <= MAX_uint32,
-		TEXT("BlockSize must be a 32-bit power of two but was %" UINT64_FMT "."), BlockSize);
+		TEXT("BlockSize must be a 32-bit power of two but was %u."), BlockSize);
 	checkf(Params.EncryptionKey.IsEmpty() || Params.EncryptionKey.GetSize() == FAES::FAESKey::KeySize, TEXT("Encryption key must be zero or %d bytes (AES)"), FAES::FAESKey::KeySize);
 
 	if (RawData.GetSize() == 0)
@@ -90,7 +90,7 @@ bool FIoChunkEncoding::Encode(const FIoChunkEncodingParams& Params, FMemoryView 
 
 	const int64 BlockCount = FMath::DivideAndRoundUp(RawData.GetSize(), uint64(BlockSize));
 	check(BlockCount > 0);
-	checkf(BlockCount <= FIoChunkEncoding::MaxBlockCount, TEXT("Raw data of size %" UINT64_FMT " with block size %" UINT64_FMT " requires "
+	checkf(BlockCount <= FIoChunkEncoding::MaxBlockCount, TEXT("Raw data of size %" UINT64_FMT " with block size %u requires "
 		"%" UINT64_FMT " blocks, but the limit is %d."), RawData.GetSize(), BlockSize, BlockCount, FIoChunkEncoding::MaxBlockCount);
 
 	struct FBlock

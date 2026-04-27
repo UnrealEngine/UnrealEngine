@@ -1640,7 +1640,7 @@ void FMetalStateCache::SetShaderTexture(EMetalShaderStages const Frequency, MTL:
 	check(Index < ML_MaxTextures);
 
 #if (PLATFORM_IOS || PLATFORM_TVOS)
-	UE_CLOGF(Texture->storageMode() == MTL::StorageModeMemoryless, LogMetal, Fatal, "FATAL: Attempting to bind a memoryless texture. Stage %u Index %u Texture %ls", Frequency, Index, *NSStringToFString(Texture->description()));
+	UE_CLOGF(Texture->storageMode() == MTL::StorageModeMemoryless, LogMetal, Fatal, "FATAL: Attempting to bind a memoryless texture. Stage %u Index %llu Texture %ls", Frequency, Index, *NSStringToFString(Texture->description()));
 #endif
 	
 	if (ShaderTextures[Frequency].Textures[Index] != Texture

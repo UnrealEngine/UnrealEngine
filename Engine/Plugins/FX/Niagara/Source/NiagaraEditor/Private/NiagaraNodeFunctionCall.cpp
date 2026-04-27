@@ -306,7 +306,7 @@ UEdGraphPin* UNiagaraNodeFunctionCall::AddStaticSwitchInputPin(FNiagaraVariable 
 	TOptional<FGuid> ScriptVariableGuid = Graph->GetScriptVariableGuid(Input);
 	if (SwitchDefaultValue.IsSet() && ScriptVariableGuid.IsSet())
 	{
-		checkf(Input.GetType().GetSize() == sizeof(FNiagaraInt32), TEXT("Incorrectly sized Input variable for UNiagaraNodeFunctionCall::AddStaticSwitchInputPin().  Size: %d (should be %d). Type: %s. Name: %s. Node: %s. ScriptVariableGuid: %s"),
+		checkf(Input.GetType().GetSize() == sizeof(FNiagaraInt32), TEXT("Incorrectly sized Input variable for UNiagaraNodeFunctionCall::AddStaticSwitchInputPin().  Size: %d (should be %zu). Type: %s. Name: %s. Node: %s. ScriptVariableGuid: %s"),
 			Input.GetType().GetSize(), sizeof(FNiagaraInt32),
 			*Input.GetType().GetName(),
 			*Input.GetName().ToString(),

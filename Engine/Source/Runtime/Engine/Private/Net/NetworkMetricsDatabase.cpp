@@ -438,7 +438,7 @@ void UNetworkMetricsLog::Report(const UE::Net::FNetworkMetricSnapshot& Snapshot)
 
 	for (const UE::Net::FNetworkMetric<int64>& Metric : Snapshot.MetricInts)
 	{
-		MetricsStr += FString::Printf(TEXT("%s=%d "), *Metric.Name.ToString(), Metric.Value);
+		MetricsStr += FString::Printf(TEXT("%s=%lld "), *Metric.Name.ToString(), Metric.Value);
 	}
 
 	for (const UE::Net::FNetworkMetric<float>& Metric : Snapshot.MetricFloats)

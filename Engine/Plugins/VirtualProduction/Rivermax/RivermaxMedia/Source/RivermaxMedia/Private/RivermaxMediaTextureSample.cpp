@@ -119,7 +119,7 @@ void FRivermaxMediaTextureSample::SetReceptionState(ESampleState NewState)
 	{
 		const TCHAR*& PreviousStateString = SampleStateToStringRef(GetReceptionState());
 		const TCHAR*& NewStateString = SampleStateToStringRef(NewState);
-		UE_LOGF(LogRivermaxMedia, VeryVerbose, "Changing state for frame number: %u , Preivous State: %ls, New state: %ls", GetFrameNumber(), PreviousStateString, NewStateString);
+		UE_LOGF(LogRivermaxMedia, VeryVerbose, "Changing state for frame number: %llu , Preivous State: %ls, New state: %ls", GetFrameNumber(), PreviousStateString, NewStateString);
 	}
 	
 	UE::RivermaxCore::IRivermaxVideoSample::SetReceptionState(NewState);

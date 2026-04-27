@@ -553,7 +553,7 @@ void FReplicationProtocolManager::InternalDestroyReplicationProtocol(const FRepl
 {
 	if (Protocol)
 	{
-		UE_LOG_PROTOCOLMANAGER(Verbose, TEXT("FReplicationProtocolManager::InternalDestroyReplicationProtocol Destroyed protocol %s with ProtocolId:0x%" UINT64_x_FMT), ToCStr(Protocol->DebugName), Protocol->ProtocolIdentifier);
+		UE_LOG_PROTOCOLMANAGER(Verbose, TEXT("FReplicationProtocolManager::InternalDestroyReplicationProtocol Destroyed protocol %s with ProtocolId:0x%x"), ToCStr(Protocol->DebugName), Protocol->ProtocolIdentifier);
 
 		// Remove tracked descriptors
 		for (const FReplicationStateDescriptor* Descriptor : MakeArrayView(Protocol->ReplicationStateDescriptors, Protocol->ReplicationStateCount))

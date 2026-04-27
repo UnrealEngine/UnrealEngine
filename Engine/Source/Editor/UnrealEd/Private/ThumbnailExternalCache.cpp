@@ -251,7 +251,7 @@ void FSaveThumbnailCache::Save(FArchive& Ar, FCombinedThumbnailCacheToSave& Comb
 		{
 			ThumbnailNameString.Reset();
 			PackageThumbnailRecord.Name.AppendString(ThumbnailNameString);
-			UE_LOGF(LogThumbnailExternalCache, Verbose, "\t[%d] %ls", Index++, *ThumbnailNameString);
+			UE_LOGF(LogThumbnailExternalCache, Verbose, "\t[%lld] %ls", Index++, *ThumbnailNameString);
 			Ar << ThumbnailNameString;
 			Ar << PackageThumbnailRecord.Offset;
 		}

@@ -245,7 +245,7 @@ struct FDebugDumpIRState
 			Temp.Empty();
 			if (Instr->Kind != VK_SetMaterialOutput)
 			{
-				Temp.Appendf(TEXT("%%%llu = "), ReferenceInstruction(Instr));
+				Temp.Appendf(TEXT("%%%u = "), ReferenceInstruction(Instr));
 			}
 
 			// Print indentation, then Temp aligned to the right.
@@ -380,7 +380,7 @@ struct FDebugDumpIRState
 	{
 		if (ValueToIdMap.Contains(Value))
 		{
-			Out.Appendf(TEXT("%%%llu"), ValueToIdMap[Value]);
+			Out.Appendf(TEXT("%%%u"), ValueToIdMap[Value]);
 			return;
 		}
 

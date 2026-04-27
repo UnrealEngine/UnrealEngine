@@ -389,7 +389,7 @@ bool UAssetRegUtilCommandlet::MergeOrderFiles(TMap<FString, int64>& NewOrderMap,
 {
 	int64 PrevEntryCount = PrevOrderMap.Num() + 1;
 
-	UE_LOGF(LogAssetRegUtil, Display, "Merge File Open Order intital count: %d.", PrevEntryCount);
+	UE_LOGF(LogAssetRegUtil, Display, "Merge File Open Order intital count: %lld.", PrevEntryCount);
 
 	NewOrderMap.ValueSort([](const uint64& A, const uint64& B) { return A < B; });
 
@@ -405,7 +405,7 @@ bool UAssetRegUtilCommandlet::MergeOrderFiles(TMap<FString, int64>& NewOrderMap,
 		}
 	}
 
-	UE_LOGF(LogAssetRegUtil, Display, "Merge File Open Order final count: %d.", PrevEntryCount);
+	UE_LOGF(LogAssetRegUtil, Display, "Merge File Open Order final count: %lld.", PrevEntryCount);
 
 	return true;
 }

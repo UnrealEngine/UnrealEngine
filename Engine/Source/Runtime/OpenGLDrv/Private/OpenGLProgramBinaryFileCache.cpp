@@ -750,7 +750,7 @@ void FOpenGLProgramBinaryCache::ScanProgramCacheFile()
 		bBinaryFileIsValid = BinaryCacheHeader.IsValid(&CurrentShaderPipelineProperties.CacheVersionGuid);
 		if (!bBinaryFileIsValid)
 		{
-			UE_LOGF(LogRHI, Warning, "ScanProgramCacheFile - invalid binary cache file encountered (%ls, %d). Rebuilding binary program cache.", *BinaryCacheHeader.ToString(), Ar.TotalSize());
+			UE_LOGF(LogRHI, Warning, "ScanProgramCacheFile - invalid binary cache file encountered (%ls, %lld). Rebuilding binary program cache.", *BinaryCacheHeader.ToString(), Ar.TotalSize());
 			BinaryProgramReader->Close();
 			PlatformFile.DeleteFile(*ProgramCacheFilenameTemp);
 		}
@@ -887,7 +887,7 @@ bool FOpenGLProgramBinaryCache::MarkValidContent(int32 NumPrograms)
 		int64 CurrPos = Ar.Tell();
 		Ar.Seek(0);
 		UE::OpenGL::FBinaryCacheFileHeader OutHeader = UE::OpenGL::FBinaryCacheFileHeader::CreateHeader(CurrentShaderPipelineProperties.CacheVersionGuid, NumPrograms, (int32)CurrPos);
-		UE_LOGF(LogRHI, Verbose, "MarkValidContent, file valid at %d Programs, %d bytes.", NumPrograms, CurrPos);
+		UE_LOGF(LogRHI, Verbose, "MarkValidContent, file valid at %d Programs, %lld bytes.", NumPrograms, CurrPos);
 		Ar << OutHeader;
 		Ar.Seek(CurrPos);
 		Ar.Flush();

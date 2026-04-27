@@ -843,7 +843,7 @@ void TOctree<ElementType,OctreeSemantics>::DumpStats(bool bDetailed) const
 	if (NumElements > 0)
 	{
 		UE_LOGF(LogLightmass, Log, "Octree overview:");
-		UE_LOGF(LogLightmass, Log, "\t%u bytes per node", sizeof(FNode));
+		UE_LOGF(LogLightmass, Log, "\t%zu bytes per node", sizeof(FNode));
 		UE_LOGF(LogLightmass, Log, "\t%i nodes, for %.1f Mb", NumNodes, NodeBytes / 1048576.0f);
 		UE_LOGF(LogLightmass, Log, "\t%i leaves", NumLeaves);
 		UE_LOGF(LogLightmass, Log, "\t%i elements", NumElements);

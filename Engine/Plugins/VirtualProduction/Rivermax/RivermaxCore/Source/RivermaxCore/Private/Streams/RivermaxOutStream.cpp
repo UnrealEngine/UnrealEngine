@@ -582,7 +582,7 @@ namespace UE::RivermaxCore::Private
 
 		if (bIsActive && CurrentFrame->ChunkNumber == 0 && CachedCVars.bShowOutputStats)
 		{
-			UE_LOGF(LogRivermax, Verbose, "Committed frame [%u]. Scheduled for '%llu'. Aligned with '%llu'. Current time '%llu'. Was late: %d. Slack: %llu. Errorcount: %d"
+			UE_LOGF(LogRivermax, Verbose, "Committed frame [%llu]. Scheduled for '%llu'. Aligned with '%llu'. Current time '%llu'. Was late: %d. Slack: %llu. Errorcount: %d"
 				, CurrentFrame->GetFrameCounter()
 				, ScheduleTime
 				, StreamData.NextAlignmentPointNanosec
@@ -866,7 +866,7 @@ namespace UE::RivermaxCore::Private
 			if (!StreamMemory.bUseIntermediateBuffer)
 			{
 				// No frame to send, keep last one and restart its internal counters
-				UE_LOGF(LogRivermax, Verbose, "No frame to send. Reusing last frame with Frame Counter: %u", CurrentFrame->GetFrameCounter());
+				UE_LOGF(LogRivermax, Verbose, "No frame to send. Reusing last frame with Frame Counter: %llu", CurrentFrame->GetFrameCounter());
 
 				// Since we want to resend last frame, we need to fast forward chunk pointer to re-point to the one we just sent
 				SkipChunks(StreamMemory.ChunksPerFrameField * (Options.NumberOfBuffers - 1));

@@ -548,7 +548,7 @@ void ULearningAgentsPPOTrainer::ProcessExperience(const bool bResetAgentsOnUpdat
 			Interactor->GetObservationIteration(AgentId) != TrainingEnvironment->GetRewardIteration(AgentId) ||
 			Interactor->GetObservationIteration(AgentId) != TrainingEnvironment->GetCompletionIteration(AgentId))
 		{
-			UE_LOGF(LogLearning, Warning, "%ls: Agent with id %i has non-matching iteration numbers (observation: %i, action: %i, action modifiers: %i, reward: %i, completion: %i). Experience will not be processed for it.", *GetName(), AgentId,
+			UE_LOGF(LogLearning, Warning, "%ls: Agent with id %i has non-matching iteration numbers (observation: %lli, action: %lli, action modifiers: %lli, reward: %lli, completion: %lli). Experience will not be processed for it.", *GetName(), AgentId,
 				Interactor->GetObservationIteration(AgentId),
 				Interactor->GetActionIteration(AgentId),
 				Interactor->GetActionModifierIteration(AgentId),

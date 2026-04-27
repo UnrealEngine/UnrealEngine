@@ -570,7 +570,7 @@ AsyncDeviceBufferRef TiledBlob::TransferTo(Device* Target)
 
 			if (!Tile->GetBufferRef()->IsCompatible(Target))
 			{
-				UE_LOGF(LogData, Log, "TransferTo %ls TiledBlob: %ls Tile [%d, %d]", *TargetName, *Desc.Name, RowId, ColId);
+				UE_LOGF(LogData, Log, "TransferTo %ls TiledBlob: %ls Tile [%zu, %zu]", *TargetName, *Desc.Name, RowId, ColId);
 				Promises.emplace_back(Tile->TransferTo(Target));
 			}
 		}

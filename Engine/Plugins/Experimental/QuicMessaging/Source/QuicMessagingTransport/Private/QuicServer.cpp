@@ -298,7 +298,7 @@ void FQuicServer::AddConnectionAttempt(const FIPv4Endpoint& ConnectingEndpoint)
 	ConnectionCooldown.Add(ClearedEndpoint, CooldownExpires);
 
 	UE_LOGF(LogQuicMessagingTransport, Warning,
-		"Connection cooldown of %d seconds for IP %ls.",
+		"Connection cooldown of %llu seconds for IP %ls.",
 		CooldownSeconds, *ClearedEndpoint.ToInternetAddr()->ToString(false));
 }
 
@@ -853,7 +853,7 @@ void FQuicServer::OnConnectionShutdownByPeer(HQUIC Connection, QUIC_UINT62 Error
 	}
 
 	UE_LOGF(LogQuicMessagingTransport, Verbose,
-		"[QuicServer] Connection end (by peer). Handler: %ls / Error code: %d.",
+		"[QuicServer] Connection end (by peer). Handler: %ls / Error code: %lld.",
 		*HandlerEndpoint.ToString(), ErrorCode);
 }
 
@@ -904,7 +904,7 @@ void FQuicServer::OnConnectionPeerStreamStarted(HQUIC Connection, HQUIC Stream)
 	}
 
 	UE_LOGF(LogQuicMessagingTransport, VeryVerbose,
-		"[QuicServer] Peer stream started. Handler: %ls / StreamId: %d.",
+		"[QuicServer] Peer stream started. Handler: %ls / StreamId: %lld.",
 		*HandlerEndpoint.ToString(), StreamId);
 }
 
@@ -1018,7 +1018,7 @@ bool FQuicServer::ReceiveFromStream(const FInboundQuicBuffer& QuicBuffer)
 	if (!Buffer)
 	{
 		UE_LOGF(LogQuicMessagingTransport, Error,
-			"[QuicServer] Invalid inbound buffer in ReceiveFromStream %d.",
+			"[QuicServer] Invalid inbound buffer in ReceiveFromStream %lld.",
 			QuicBuffer.StreamId);
 
 		return false;
@@ -1128,7 +1128,7 @@ void FQuicServer::ReachedEndOfStream(const FInboundQuicBuffer& QuicBuffer)
 	if (InboundData->Num() < static_cast<int32>(MessageHeader.SerializedMessageSize))
 	{
 		UE_LOGF(LogQuicMessagingTransport, Error,
-			"[QuicServer] Transmitted message size smaller than expected %d / %d / %d.",
+			"[QuicServer] Transmitted message size smaller than expected %lld / %d / %d.",
 			QuicBuffer.StreamId, InboundData->Num(), MessageHeader.SerializedMessageSize);
 
 		return;

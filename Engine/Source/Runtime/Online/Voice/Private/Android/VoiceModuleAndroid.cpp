@@ -353,7 +353,7 @@ public:
 			return false;
 		}
 		
-		UE_LOGF( LogVoiceCapture, Warning, "OpenSLES SL_RecorderBufferQueue %d", SL_RecorderBufferQueue);
+		UE_LOGF( LogVoiceCapture, Warning, "OpenSLES SL_RecorderBufferQueue %lld", SL_RecorderBufferQueue);
 		
 		result = (*SL_RecorderBufferQueue)->RegisterCallback(SL_RecorderBufferQueue, OpenSLRecordBufferQueueCallback, (void*)this);
 

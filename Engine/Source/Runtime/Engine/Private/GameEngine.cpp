@@ -1816,7 +1816,7 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 
 	if ((GSlowFrameLoggingThreshold > 0.0f) && (DeltaSeconds > GSlowFrameLoggingThreshold))
 	{
-		UE_LOGF(LogEngine, Log, "Slow GT frame detected (GT frame %u, delta time %f s)", GFrameCounter - 1, DeltaSeconds);
+		UE_LOGF(LogEngine, Log, "Slow GT frame detected (GT frame %llu, delta time %f s)", GFrameCounter - 1, DeltaSeconds);
 	}
 
 	if (IsRunningDedicatedServer())

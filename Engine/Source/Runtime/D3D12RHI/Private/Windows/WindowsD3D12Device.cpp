@@ -965,7 +965,7 @@ void FD3D12DynamicRHIModule::FindAdapter()
 						const uint64 Minor = ((WarpVersion >> 32) & 0xffff);
 						const uint64 Build = ((WarpVersion >> 16) & 0xffff);
 						const uint64 Revision = (WarpVersion & 0xffff);
-						UE_LOGF(LogD3D12RHI, Log, "  D3D10Warp Version: %d.%d.%d.%d", Major, Minor, Build, Revision);
+						UE_LOGF(LogD3D12RHI, Log, "  D3D10Warp Version: %lld.%lld.%lld.%lld", Major, Minor, Build, Revision);
 					}
 				}
 

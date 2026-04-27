@@ -2162,7 +2162,7 @@ public:
 		if (InReferenceChunkDatabase->GetCompressionBlockSize() != WriterContext->GetSettings().CompressionBlockSize)
 		{
 			UE_LOGF(LogIoStore, Warning, "Reference chunk database has a different compression block size than the current writer!");
-			UE_LOGF(LogIoStore, Warning, "No chunks will match, so ignoring. ReferenceChunkDb: %d, IoStoreWriter: %d", InReferenceChunkDatabase->GetCompressionBlockSize(), WriterContext->GetSettings().CompressionBlockSize);
+			UE_LOGF(LogIoStore, Warning, "No chunks will match, so ignoring. ReferenceChunkDb: %d, IoStoreWriter: %lld", InReferenceChunkDatabase->GetCompressionBlockSize(), WriterContext->GetSettings().CompressionBlockSize);
 			return;
 		}
 
@@ -2583,7 +2583,7 @@ public:
 						// Unable to resolve collisions for this bucket, put items in the overflow list and
 						// save the negative index of the first item in the bucket as the seed
 						// (-ChunkCount - 1 to separate from the single item buckets below)
-						UE_LOGF(LogIoStore, Verbose, "%ls: Failed finding seed for bucket with %d items after %d iterations.", ContainerDebugName, Bucket.Num(), BucketIterationCount);
+						UE_LOGF(LogIoStore, Verbose, "%ls: Failed finding seed for bucket with %d items after %lld iterations.", ContainerDebugName, Bucket.Num(), BucketIterationCount);
 						bFoundSeedForBucket = false;
 						OutTocChunkHashSeeds[BucketHash % SeedCount] = -OutTocChunkIndicesWithoutPerfectHash.Num() - ChunkCount - 1;
 						OutTocChunkIndicesWithoutPerfectHash.Append(Bucket);
@@ -2644,7 +2644,7 @@ public:
 		if (!OutTocChunkIndicesWithoutPerfectHash.IsEmpty())
 		{
 			// Put overflow items in the remaining free slots and update the index for each overflow entry
-			UE_LOGF(LogIoStore, Display, "%ls: Failed finding perfect hashmap for %d items. %d overflow buckets with %d items.", ContainerDebugName, ChunkCount, TotalOverflowBucketsCount, OutTocChunkIndicesWithoutPerfectHash.Num());
+			UE_LOGF(LogIoStore, Display, "%ls: Failed finding perfect hashmap for %d items. %lld overflow buckets with %d items.", ContainerDebugName, ChunkCount, TotalOverflowBucketsCount, OutTocChunkIndicesWithoutPerfectHash.Num());
 			for (int32& OverflowEntryIndex : OutTocChunkIndicesWithoutPerfectHash)
 			{
 				uint32 Slot = FreeSlotIt.GetIndex();

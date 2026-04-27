@@ -684,7 +684,7 @@ void FMediaIOCorePlayerBase::RegisterSampleBuffer(const TSharedPtr<FMediaIOCoreT
 				TextureStride *= 4;
 			}
 
-			UE_LOGF(LogMediaIOCore, Verbose, "Registering buffer %u", reinterpret_cast<uintptr_t>(InSample->GetMutableBuffer()));
+			UE_LOGF(LogMediaIOCore, Verbose, "Registering buffer %llu", reinterpret_cast<uintptr_t>(InSample->GetMutableBuffer()));
 			UE::GPUTextureTransfer::FRegisterDMABufferArgs Args;
 			Args.Buffer = InSample->GetMutableBuffer();
 			Args.Width = TextureWidth;
@@ -696,7 +696,7 @@ void FMediaIOCorePlayerBase::RegisterSampleBuffer(const TSharedPtr<FMediaIOCoreT
 	}
 	else
 	{
-		UE_LOGF(LogMediaIOCore, VeryVerbose, "Buffer already registered: %u", reinterpret_cast<uintptr_t>(InSample->GetMutableBuffer()));
+		UE_LOGF(LogMediaIOCore, VeryVerbose, "Buffer already registered: %llu", reinterpret_cast<uintptr_t>(InSample->GetMutableBuffer()));
 	}
 }
 
@@ -794,7 +794,7 @@ void FMediaIOCorePlayerBase::CreateAndRegisterTextures()
 
 				RHITexture = CommandList.CreateTexture(CreateDesc);
 
-				UE_LOGF(LogMediaIOCore, Verbose, "Registering texture %u", reinterpret_cast<uintptr_t>(RHITexture->GetNativeResource()));
+				UE_LOGF(LogMediaIOCore, Verbose, "Registering texture %llu", reinterpret_cast<uintptr_t>(RHITexture->GetNativeResource()));
 
 				UE::GPUTextureTransfer::FRegisterDMATextureArgs Args;
 				Args.RHITexture = RHITexture.GetReference();
@@ -828,7 +828,7 @@ void FMediaIOCorePlayerBase::UnregisterTextures()
 			{
 				for (const TRefCountPtr<FRHITexture>& RHITexture : TexturesToUnregister)
 				{
-					UE_LOGF(LogMediaIOCore, Verbose, "Unregistering texture %u", reinterpret_cast<uintptr_t>(RHITexture->GetNativeResource()));
+					UE_LOGF(LogMediaIOCore, Verbose, "Unregistering texture %llu", reinterpret_cast<uintptr_t>(RHITexture->GetNativeResource()));
 					TextureTransfer->UnregisterTexture(RHITexture.GetReference());
 				}
 			}
@@ -875,7 +875,7 @@ void FMediaIOCorePlayerBase::PreGPUTransfer(const TSharedPtr<FMediaIOCoreTexture
 	}
 	else
 	{
-		UE_LOGF(LogMediaIOCore, Display, "Unregistered texture %u encountered while doing a gpu texture transfer.", Texture ? reinterpret_cast<uintptr_t>(Texture->GetNativeResource()) : 0);
+		UE_LOGF(LogMediaIOCore, Display, "Unregistered texture %llu encountered while doing a gpu texture transfer.", Texture ? reinterpret_cast<uintptr_t>(Texture->GetNativeResource()) : 0);
 	}
 }
 
@@ -906,7 +906,7 @@ void FMediaIOCorePlayerBase::PreGPUTransferJITR(const TSharedPtr<FMediaIOCoreTex
 	}
 	else
 	{
-		UE_LOGF(LogMediaIOCore, Display, "Unregistered texture %u encountered while doing a gpu texture transfer.", Texture ? reinterpret_cast<uintptr_t>(Texture->GetNativeResource()) : 0);
+		UE_LOGF(LogMediaIOCore, Display, "Unregistered texture %llu encountered while doing a gpu texture transfer.", Texture ? reinterpret_cast<uintptr_t>(Texture->GetNativeResource()) : 0);
 	}
 }
 
@@ -921,7 +921,7 @@ void FMediaIOCorePlayerBase::ExecuteGPUTransfer(const TSharedPtr<FMediaIOCoreTex
 				MediaPlayerPtr != nullptr && MediaPlayerPtr->GPUTextureTransfer != nullptr)
 			{
 				void* Buffer = InSample->GetMutableBuffer();
-				UE_LOGF(LogMediaIOCore, Verbose, "Starting Transfer with buffer %u", reinterpret_cast<uintptr_t>(Buffer));
+				UE_LOGF(LogMediaIOCore, Verbose, "Starting Transfer with buffer %llu", reinterpret_cast<uintptr_t>(Buffer));
 				MediaPlayerPtr->GPUTextureTransfer->TransferTexture(Buffer, InSample->GetTexture(), UE::GPUTextureTransfer::ETransferDirection::CPU_TO_GPU);
 				MediaPlayerPtr->GPUTextureTransfer->BeginSync((InSample)->GetMutableBuffer(), UE::GPUTextureTransfer::ETransferDirection::CPU_TO_GPU);
 				MediaPlayerPtr->AddVideoSampleAfterGPUTransfer_RenderThread(InSample.ToSharedRef());
@@ -1372,7 +1372,7 @@ TSharedPtr<FMediaIOCoreTextureSampleBase> FMediaIOCorePlayerBase::PickSampleToRe
 		}
 	}
 
-	UE_LOGF(LogMediaIOCore, Warning, "Timeout waiting for frame #%u to be rendered.", FrameNumber);
+	UE_LOGF(LogMediaIOCore, Warning, "Timeout waiting for frame #%llu to be rendered.", FrameNumber);
 	// Just return the most recent sample available in the queue
 	return nullptr;
 }

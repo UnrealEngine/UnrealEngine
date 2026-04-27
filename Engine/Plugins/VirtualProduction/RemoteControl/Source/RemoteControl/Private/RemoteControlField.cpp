@@ -736,7 +736,7 @@ FArchive& operator<<(FArchive& Ar, FRemoteControlFunction& RCFunction)
 				&& NumSerializedBytesFromArchive != 0
 				&& (Ar.Tell() - ArgsBegin) != NumSerializedBytesFromArchive)
 			{
-				UE_LOGF(LogRemoteControl, Warning, "Arguments size mismatch from size serialized in asset. Expected %d, Actual: %d", NumSerializedBytesFromArchive, Ar.Tell() - ArgsBegin);
+				UE_LOGF(LogRemoteControl, Warning, "Arguments size mismatch from size serialized in asset. Expected %lld, Actual: %lld", NumSerializedBytesFromArchive, Ar.Tell() - ArgsBegin);
 				Ar.SetError();
 			}
 		}

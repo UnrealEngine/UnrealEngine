@@ -425,7 +425,7 @@ bool FUnixPlatformProcess::SetProcessLimits(EProcessResource::Type Resource, uin
 	if (setrlimit(NativeResource, &NativeLimit) != 0)
 	{
 		int ErrNo = errno;
-		UE_LOGF(LogHAL, Warning, "setrlimit(%d, limit_cur=%d, limit_max=%d) failed with error %d (%ls)\n", NativeResource, NativeLimit.rlim_cur, NativeLimit.rlim_max, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+		UE_LOGF(LogHAL, Warning, "setrlimit(%d, limit_cur=%ld, limit_max=%ld) failed with error %d (%ls)\n", NativeResource, NativeLimit.rlim_cur, NativeLimit.rlim_max, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
 		return false;
 	}
 
