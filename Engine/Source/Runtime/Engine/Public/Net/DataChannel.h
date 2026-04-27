@@ -243,3 +243,6 @@ DEFINE_CONTROL_CHANNEL_MESSAGE(CloseChildConnection, 34, int32);
 
 // a specific handle caused an error and we want the remote connection to log all information it has on it
 DEFINE_CONTROL_CHANNEL_MESSAGE(IrisNetRefHandleErrorWithDiagnosticMessage, 35, UE::Net::ENetRefHandleError, uint64, TArray<uint64>, FString);
+
+// Protocol mismatch with client CDO state data for server-side comparison
+DEFINE_CONTROL_CHANNEL_MESSAGE(IrisProtocolMismatchWithCDOState, 36, uint64, TArray<uint8>);

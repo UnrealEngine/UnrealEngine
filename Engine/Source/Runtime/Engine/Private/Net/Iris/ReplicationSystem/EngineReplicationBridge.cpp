@@ -289,6 +289,7 @@ void UEngineReplicationBridge::Deinitialize()
 	}
 	Super::Deinitialize();
 	ObjectReferencePackageMap = nullptr;
+	bProtocolMismatchMessageSent = false;
 }
 
 void UEngineReplicationBridge::OnPreSeamlessTravelGarbageCollect()
@@ -1124,21 +1125,31 @@ void UEngineReplicationBridge::FlushDeferred()
 	DeferredStartStopCallsComponents.Reset();
 }
 
-void UEngineReplicationBridge::OnProtocolMismatchDetected(FNetRefHandle ObjectHandle)
+void UEngineReplicationBridge::OnProtocolMismatchDetected(FNetRefHandle ObjectHandle, const TArray<uint8>& CDOStateBytes)
 {
-	Super::OnProtocolMismatchDetected(ObjectHandle);
+	Super::OnProtocolMismatchDetected(ObjectHandle, CDOStateBytes);
 
 	// As a client tell the server we could not bind this specific NetRefHandle
 	if (NetDriver && NetDriver->ServerConnection)
 	{
 		uint64 RawHandleId = ObjectHandle.GetId();
-		FNetControlMessage<NMT_IrisProtocolMismatch>::Send(NetDriver->ServerConnection, RawHandleId);
+
+		if (!bProtocolMismatchMessageSent && CDOStateBytes.Num() > 0)
+		{
+			// We must const_cast because Send requires non-const. CDOStateBytes is NOT modified.
+			FNetControlMessage<NMT_IrisProtocolMismatchWithCDOState>::Send(NetDriver->ServerConnection, RawHandleId, const_cast<TArray<uint8>&>(CDOStateBytes));
+			bProtocolMismatchMessageSent = true;
+		}
+		else
+		{
+			FNetControlMessage<NMT_IrisProtocolMismatch>::Send(NetDriver->ServerConnection, RawHandleId);
+		}
 	}
 }
 
-void UEngineReplicationBridge::OnProtocolMismatchReported(FNetRefHandle RefHandle, uint32 ConnectionId)
+void UEngineReplicationBridge::OnProtocolMismatchReported(FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<uint8>& ClientCDOStateBytes)
 {
-	Super::OnProtocolMismatchReported(RefHandle, ConnectionId);
+	Super::OnProtocolMismatchReported(RefHandle, ConnectionId, ClientCDOStateBytes);
 
 	// If we are the server force the client to disconnect since not replicating a critical class will prevent the game from working.
 	if (NetDriver && NetDriver->IsServer())
