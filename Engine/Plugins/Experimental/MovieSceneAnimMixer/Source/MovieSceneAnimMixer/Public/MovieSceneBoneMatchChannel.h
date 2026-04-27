@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Misc/FrameNumber.h"
+#include "Misc/Optional.h"
 #include "Channels/MovieSceneChannel.h"
 #include "Channels/MovieSceneChannelData.h"
 #include "Channels/MovieSceneChannelTraits.h"
@@ -39,8 +40,8 @@ struct FMovieSceneBoneMatchChannel : public FMovieSceneChannel
 	MOVIESCENEANIMMIXER_API virtual TRange<FFrameNumber> ComputeEffectiveRange() const override;
 	MOVIESCENEANIMMIXER_API virtual int32 GetNumKeys() const override;
 	MOVIESCENEANIMMIXER_API virtual void Reset() override;
-	MOVIESCENEANIMMIXER_API virtual void Offset(FFrameNumber DeltaPosition) override;
 	MOVIESCENEANIMMIXER_API void NotifyReferenceChanged(FFrameNumber NewResolvedTime);
+	MOVIESCENEANIMMIXER_API void ApplyOwningSectionRange(TOptional<FFrameNumber> NewStart, TOptional<FFrameNumber> NewEnd);
 	MOVIESCENEANIMMIXER_API virtual void Optimize(const FKeyDataOptimizationParams& InParameters) override;
 	MOVIESCENEANIMMIXER_API virtual void ClearDefault() override;
 	MOVIESCENEANIMMIXER_API virtual FKeyHandle GetHandle(int32 Index) override;
