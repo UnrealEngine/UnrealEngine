@@ -11,6 +11,7 @@
 #include "Chaos/PhysicsObjectInternalInterface.h"
 #include "Chaos/ResimConsoleVariables.h"
 #include "ChaosMover/ChaosMovementMode.h"
+#include "ChaosMover/ChaosCompositeMovementMode.h"
 #include "ChaosMover/ChaosMovementModeTransition.h"
 #include "ChaosMover/ChaosMoverConsoleVariables.h"
 #include "ChaosMover/ChaosMoverLog.h"
@@ -20,6 +21,8 @@
 #include "ChaosMover/Utilities/ChaosGroundMovementUtils.h"
 #include "ChaosMover/Utilities/ChaosMoverQueryUtils.h"
 #include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
+#include "DefaultMovementSet/MoverMontageSimulationTypes.h"
+#include "DefaultMovementSet/LayeredMoves/MontageStateProvider.h"
 #include "Engine/World.h"
 #include "Framework/Threading.h"
 #include "MoveLibrary/FloorQueryUtils.h"
@@ -785,6 +788,7 @@ void UChaosMoverSimulation::PostSimulationTickCharacter(const IChaosCharacterMov
 
 	FChaosWaterResultData& WaterData = OutputData.AdditionalOutputData.FindOrAddMutableDataByType<FChaosWaterResultData>();
 	WaterData.WaterResult = WaterResult;
+
 }
 
 void UChaosMoverSimulation::PostSimulationTickCharacterConstraint(const IChaosCharacterConstraintMovementModeInterface& CharacterConstraintMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)
@@ -1104,6 +1108,35 @@ void UChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeStep,
 		}
 	}
 
+	// Collect simulation-authoritative montage state from all active layered moves that produce
+	// montage output (FLayeredMove_MontageStateProvider). Runs unconditionally so that modes that
+	// do not implement IChaosCharacterMovementModeInterface (e.g. UChaosCompositeMovementMode) still
+	// populate FMoverSimDrivenMontageData and trigger Montage_Stop on the game thread.
+	{
+		FMoverSimDrivenMontageData& MontageOutputData = OutputData.AdditionalOutputData.FindOrAddMutableDataByType<FMoverSimDrivenMontageData>();
+		MontageOutputData.MontageStates.Reset();
+
+		OutputData.SyncState.LayeredMoves.ForEachActiveMoveOfType<FLayeredMove_MontageStateProvider>(
+			[&MontageOutputData, &TimeStep](const FLayeredMove_MontageStateProvider& Move)
+			{
+				Move.AppendMontageOutputEntry(MontageOutputData.MontageStates, TimeStep);
+			});
+
+		// Also collect from the active mode's source. UChaosLayeredMoveSource wraps an
+		// FLayeredMoveBase directly rather than going through FLayeredMoveGroup, so it is
+		// invisible to the ForEachActiveMoveOfType pass above.
+		if (TStrongObjectPtr<UBaseMovementMode> CurrentModePtr = StateMachine.GetCurrentMode().Pin())
+		{
+			if (const UChaosCompositeMovementMode* CompositeMode = Cast<UChaosCompositeMovementMode>(CurrentModePtr.Get()))
+			{
+				if (CompositeMode->MoveSource)
+				{
+					CompositeMode->MoveSource->AppendMontageOutputEntry(MontageOutputData.MontageStates, TimeStep);
+				}
+			}
+		}
+	}
+
 	CurrentSyncState = OutputData.SyncState;
 
 	// Extract the events into the output data
@@ -1198,15 +1231,31 @@ void UChaosMoverSimulation::TraceMoverData(const FMoverTimeStep& TimeStep, const
 			NetworkPhysicsDebugData.Set(SimInputs->AsyncNetworkPhysicsComponent);
 		}
 
+		// Trace simulation events
+		{
+			FChaosMoverSimulationEventsDebugData& EventsDebugData = DebugSimData.FindOrAddMutableDataByType<FChaosMoverSimulationEventsDebugData>();
+			EventsDebugData.Events.Reset(OutputData.Events.Num());
+			for (const TSharedPtr<FMoverSimulationEventData>& Event : OutputData.Events)
+			{
+				if (Event.IsValid())
+				{
+					FInstancedStruct& Slot = EventsDebugData.Events.AddDefaulted_GetRef();
+					Slot.InitializeAs(Event->GetScriptStruct(), reinterpret_cast<const uint8*>(Event.Get()));
+				}
+			}
+		}
+
 		// Prepare tracing of LocalSimInput, InternalSimData and DebugSimData
-		static FName NAME_LocalSimImput("LocalSimImput");
+		static FName NAME_LocalSimInput("LocalSimInput");
 		static FName NAME_InternalSimData("InternalSimData");
 		static FName NAME_DebugSimData("DebugSimData");
+		static FName NAME_AdditionalOutputData("AdditionalOutputData");
 		UE::MoverUtils::NamedDataCollections LocalSimDataCollections (
-			{				
-				{ NAME_LocalSimImput, &LocalSimInput},
+			{
+				{ NAME_LocalSimInput, &LocalSimInput},
 				{ NAME_InternalSimData, &InternalSimData},
-				{ NAME_DebugSimData, &DebugSimData}
+				{ NAME_DebugSimData, &DebugSimData},
+				{ NAME_AdditionalOutputData, &OutputData.AdditionalOutputData}
 			});
 
 		Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
@@ -1214,6 +1263,9 @@ void UChaosMoverSimulation::TraceMoverData(const FMoverTimeStep& TimeStep, const
 		int32 ParticleID = ParticleHandle ? ParticleHandle->UniqueIdx().Idx : INDEX_NONE;
 
 		int32 SolverID = CVD_TRACE_GET_SOLVER_ID_FROM_WORLD(World);
+
+		// Populate reflected mirrors of TSharedPtr move arrays so CVD can display active layered moves.
+		OutputData.SyncState.LayeredMoves.PrepareCVDMirror();
 
 		UE::MoverUtils::FMoverCVDRuntimeTrace::TraceMoverData(SolverID, ParticleID, &OutputData.LastUsedInputCmd, &OutputData.SyncState, &LocalSimDataCollections);
 

@@ -291,7 +291,15 @@ struct FChaosMoverSimulationDefaultInputs : public FMoverDataStructBase
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=ChaosMover)
 	float PawnCollisionRadius;
 
-	ECollisionChannel CollisionChannel;
+	// Relative transform of the primary visual (skeletal mesh) component with respect to the actor root.
+	// Populated each physics frame by the backend from UMoverComponent::GetBaseVisualComponentTransform().
+	// Used by async layered moves (e.g. AnimRootMotion) to convert mesh-local root motion into world space
+	// without touching game-thread-only objects.
+	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
+	FTransform PrimaryVisualComponentRelativeTransform = FTransform::Identity;
+
+	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
+	TEnumAsByte<ECollisionChannel> CollisionChannel = ECC_WorldDynamic;
 };
 
 // This will be replaced eventually by the Chaos Visual Debugger supporting the display of this information
@@ -348,6 +356,33 @@ struct FNetworkPhysicsDebugData : public FMoverDataStructBase
 
 	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
 	float CurrentInputDecay = -1.0f;
+};
+
+// CVD-only debug wrapper for simulation events emitted during a substep. Stored in DebugSimData.
+// Each element holds a full copy of the concrete event type with all UPROPERTY fields visible.
+USTRUCT()
+struct FChaosMoverSimulationEventsDebugData : public FMoverDataStructBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
+	TArray<FInstancedStruct> Events;
+
+	virtual FMoverDataStructBase* Clone() const override
+	{
+		return new FChaosMoverSimulationEventsDebugData(*this);
+	}
+
+	virtual UScriptStruct* GetScriptStruct() const override
+	{
+		return StaticStruct();
+	}
+};
+
+template<>
+struct TStructOpsTypeTraits<FChaosMoverSimulationEventsDebugData> : public TStructOpsTypeTraitsBase2<FChaosMoverSimulationEventsDebugData>
+{
+	enum { WithCopy = true };
 };
 
 USTRUCT(BlueprintType)
@@ -489,8 +524,18 @@ struct FStanceModifiedEventData : public FMoverSimulationEventData
 		}
 	}
 
+	UPROPERTY(VisibleAnywhere, Category = Mover)
 	EStanceMode OldStance = EStanceMode::Invalid;
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
 	EStanceMode NewStance = EStanceMode::Invalid;
+};
+
+// WithCopy = true: inherited std::function in FMoverSimulationEventData requires operator= for safe copying via FInstancedStruct.
+template<>
+struct TStructOpsTypeTraits<FStanceModifiedEventData> : public TStructOpsTypeTraitsBase2<FStanceModifiedEventData>
+{
+	enum { WithCopy = true };
 };
 
 // Version of a FScheduledInstantMovementEffect bShouldRollBack flag

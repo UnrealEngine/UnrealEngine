@@ -1,15 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosMover/ChaosLayeredMoveSource.h"
+#include "DefaultMovementSet/LayeredMoves/MontageStateProvider.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosLayeredMoveSource)
 
 
-void UChaosLayeredMoveSource::OnStart_Async(UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs)
+void UChaosLayeredMoveSource::OnStart_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime)
 {
 	if (FLayeredMoveBase* Move = LayeredMove.GetMutablePtr<FLayeredMoveBase>())
 	{
-		Move->StartMove_Async(SimBlackboard, CurrentSimTimeMs);
+		Move->StartMove_Async(SimBlackboard, SimTime);
 	}
 }
 
@@ -36,5 +37,13 @@ void UChaosLayeredMoveSource::OnEnd_Async(UMoverBlackboard* SimBlackboard, doubl
 	if (FLayeredMoveBase* Move = LayeredMove.GetMutablePtr<FLayeredMoveBase>())
 	{
 		Move->EndMove_Async(SimBlackboard, CurrentSimTimeMs);
+	}
+}
+
+void UChaosLayeredMoveSource::AppendMontageOutputEntry(TArray<FMoverSimDrivenMontageEntry>& OutEntries, const FMoverTimeStep& TimeStep) const
+{
+	if (const FLayeredMove_MontageStateProvider* MontageMove = LayeredMove.GetPtr<FLayeredMove_MontageStateProvider>())
+	{
+		MontageMove->AppendMontageOutputEntry(OutEntries, TimeStep);
 	}
 }

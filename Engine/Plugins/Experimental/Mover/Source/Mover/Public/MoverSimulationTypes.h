@@ -42,7 +42,6 @@ namespace CommonBlackboard
 	extern MOVER_API const FName LastModeChangeRecord;
 }
 
-
 /**
  * Filled out by a MovementMode during simulation tick to indicate its ending state, allowing for a residual time step and switching modes mid-tick
  */
@@ -636,13 +635,24 @@ private:
 	FEventProcessedCallbackPtr EventProcessedCallback = nullptr;
 
 public:
+	UPROPERTY(VisibleAnywhere, Category = Mover)
 	FMoverEventContext Context;
 
 	// If true, this event will always re-emit during resimulation and is never added to the
 	// ProcessedEvents dedup list. Set this on event types that represent state changes which
 	// must be faithfully replayed on resim (e.g. gameplay tag adds/removes). Leave false for
 	// punctual one-shot events that the Game Thread has already received and must not see again.
+	UPROPERTY(VisibleAnywhere, Category = Mover)
 	bool bReEmitOnResim = false;
+};
+
+// WithCopy = true: EventProcessedCallback is a std::function. FInstancedStruct::InitializeAs falls back to
+// FMemory::Memcpy when WithCopy is absent, which is UB for std::function (shallow copy of internal heap storage).
+// operator= must be used instead so std::function copies correctly.
+template<>
+struct TStructOpsTypeTraits<FMoverSimulationEventData> : public TStructOpsTypeTraitsBase2<FMoverSimulationEventData>
+{
+	enum { WithCopy = true };
 };
 
 USTRUCT()
@@ -676,8 +686,18 @@ struct FMovementModeChangedEventData : public FMoverSimulationEventData
 		}
 	}
 
+	UPROPERTY(VisibleAnywhere, Category = Mover)
 	FName PreviousModeName = NAME_None;
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
 	FName NewModeName = NAME_None;
+};
+
+// WithCopy = true: inherited std::function in FMoverSimulationEventData requires operator= for safe copying via FInstancedStruct.
+template<>
+struct TStructOpsTypeTraits<FMovementModeChangedEventData> : public TStructOpsTypeTraitsBase2<FMovementModeChangedEventData>
+{
+	enum { WithCopy = true };
 };
 
 USTRUCT()
@@ -714,10 +734,24 @@ struct FTeleportSucceededEventData : public FMoverSimulationEventData
 		}
 	}
 
-	FVector FromLocation;
-	FQuat FromRotation;
-	FVector ToLocation;
-	FQuat ToRotation;
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	FVector FromLocation = FVector::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	FQuat FromRotation = FQuat::Identity;
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	FVector ToLocation = FVector::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	FQuat ToRotation = FQuat::Identity;
+};
+
+// WithCopy = true: inherited std::function in FMoverSimulationEventData requires operator= for safe copying via FInstancedStruct.
+template<>
+struct TStructOpsTypeTraits<FTeleportSucceededEventData> : public TStructOpsTypeTraitsBase2<FTeleportSucceededEventData>
+{
+	enum { WithCopy = true };
 };
 
 UENUM(BlueprintType)
@@ -761,11 +795,27 @@ struct FTeleportFailedEventData : public FMoverSimulationEventData
 		}
 	}
 
-	FVector FromLocation;
-	FQuat FromRotation;
-	FVector ToLocation;
-	FQuat ToRotation;
-	ETeleportFailureReason TeleportFailureReason;
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	FVector FromLocation = FVector::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	FQuat FromRotation = FQuat::Identity;
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	FVector ToLocation = FVector::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	FQuat ToRotation = FQuat::Identity;
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
+	ETeleportFailureReason TeleportFailureReason = ETeleportFailureReason::Reason_NotAvailable;
+};
+
+// WithCopy = true: inherited std::function in FMoverSimulationEventData requires operator= for safe copying via FInstancedStruct.
+template<>
+struct TStructOpsTypeTraits<FTeleportFailedEventData> : public TStructOpsTypeTraitsBase2<FTeleportFailedEventData>
+{
+	enum { WithCopy = true };
 };
 
 USTRUCT()
@@ -800,11 +850,22 @@ struct FMoverGameplayTagChangeEventData : public FMoverSimulationEventData
 		return false;
 	}
 
+	UPROPERTY(VisibleAnywhere, Category = Mover)
 	FGameplayTag Tag;
+
+	UPROPERTY(VisibleAnywhere, Category = Mover)
 	bool bWasAdded = false;
 
 	// Was this event triggered by an externally-added tag (via AddGameplayTag/RemoveGameplayTag), rather than from within the simulation?
+	UPROPERTY(VisibleAnywhere, Category = Mover)
 	bool bIsExternalTag = false;
+};
+
+// WithCopy = true: inherited std::function in FMoverSimulationEventData requires operator= for safe copying via FInstancedStruct.
+template<>
+struct TStructOpsTypeTraits<FMoverGameplayTagChangeEventData> : public TStructOpsTypeTraitsBase2<FMoverGameplayTagChangeEventData>
+{
+	enum { WithCopy = true };
 };
 
 namespace UE::Mover
@@ -863,7 +924,7 @@ namespace UE::Mover
 
 		// Tracks accumulated post-event InternalGameplayTags across multiple calls to
 		// CreateInterpolatedResult for the same interpolation window. Incremented by
-		// Add() whenever new PT data arrives; compared in CreateInterpolatedResult to
+		// Add() whenever new simulation data arrives; compared in CreateInterpolatedResult to
 		// detect whether the Prev..Curr window has changed since the last call.
 		int32 NextInterpolatedGeneration = 0;
 		int32 LastInterpolatedGeneration = INDEX_NONE;

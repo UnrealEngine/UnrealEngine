@@ -8,7 +8,7 @@
 // across the worker thread (WT:*) and game thread (GT:*) steps.
 namespace MoverCVars
 {
-	MOVER_API extern bool EnableGameplayTagLog;
+	MOVER_API extern bool bEnableGameplayTagLog;
 }
 
 // Logs the [GT:DriftDetect] header line and a [GT:DriftDetect:Event] line per queued event.
@@ -33,5 +33,5 @@ MOVER_API void LogGameplayTagDriftDetect(
 	#define MOVER_TAG_LOG(Category, Format, ...) do {} while (0)
 #else
 	#define MOVER_TAG_LOG(Category, StepAndFormat, ...) \
-		UE_CLOG(MoverCVars::EnableGameplayTagLog, Category, Log, TEXT("[GameplayTagLog]" StepAndFormat), ##__VA_ARGS__)
+		UE_CLOG(MoverCVars::bEnableGameplayTagLog, Category, Log, TEXT("[GameplayTagLog]" StepAndFormat), ##__VA_ARGS__)
 #endif

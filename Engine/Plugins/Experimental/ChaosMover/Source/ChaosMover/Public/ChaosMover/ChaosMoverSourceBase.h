@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DefaultMovementSet/MoverMontageSimulationTypes.h"
 #include "ChaosMoverSourceBase.generated.h"
 
 #define UE_API CHAOSMOVER_API
@@ -10,6 +11,7 @@
 class UMoverBlackboard;
 struct FMoverTickStartData;
 struct FMoverTimeStep;
+struct FMoverTime;
 struct FProposedMove;
 
 /**
@@ -29,7 +31,7 @@ class UChaosMoverSourceBase : public UObject
 
 public:
 	/** Called once when the owning mode is activated. Async-safe. */
-	UE_API virtual void OnStart_Async(UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs) {}
+	UE_API virtual void OnStart_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime) {}
 
 	/**
 	 * Produces a proposed move from the current simulation state. Called during the mode's
@@ -46,6 +48,14 @@ public:
 
 	/** Called when the owning mode is deactivated or when IsFinished() returns true. Async-safe. */
 	UE_API virtual void OnEnd_Async(UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs) {}
+
+	/**
+	 * Append simulation-authoritative montage state to OutEntries so the game thread can drive
+	 * FAnimMontageInstance from this source's output. Called once per substep from
+	 * UChaosMoverSimulation::SimulationTick alongside the equivalent call on FLayeredMoveGroup.
+	 * Default implementation is a no-op: sources with no montage output need not override.
+	 */
+	UE_API virtual void AppendMontageOutputEntry(TArray<FMoverSimDrivenMontageEntry>& OutEntries, const FMoverTimeStep& TimeStep) const {}
 };
 
 #undef UE_API

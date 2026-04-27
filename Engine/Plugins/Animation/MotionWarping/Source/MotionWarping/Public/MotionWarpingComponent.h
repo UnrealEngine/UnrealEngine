@@ -149,10 +149,13 @@ public:
 	UE_API URootMotionModifier* AddModifierFromTemplate(URootMotionModifier* Template, const UAnimSequenceBase* Animation, float StartTime, float EndTime);
 
 	/** Find the target associated with a specified name */
-	inline const FMotionWarpingTarget* FindWarpTarget(const FName& WarpTargetName) const 
-	{ 
+	inline const FMotionWarpingTarget* FindWarpTarget(const FName& WarpTargetName) const
+	{
 		return WarpTargets.FindByPredicate([&WarpTargetName](const FMotionWarpingTarget& WarpTarget){ return WarpTarget.Name == WarpTargetName; });
 	}
+
+	/** Returns the full list of warp targets */
+	inline TConstArrayView<FMotionWarpingTarget> GetWarpTargets() const { return WarpTargets; }
 
 	/** Adds or update a warp target */
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")

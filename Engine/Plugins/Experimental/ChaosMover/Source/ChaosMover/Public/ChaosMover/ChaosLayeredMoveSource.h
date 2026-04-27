@@ -29,10 +29,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = Mover)
 	TInstancedStruct<FLayeredMoveBase> LayeredMove;
 
-	UE_API virtual void OnStart_Async(UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs) override;
+	UE_API virtual void OnStart_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime) override;
 	UE_API virtual void GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
 	UE_API virtual bool IsFinished(double CurrentSimTimeMs) const override;
 	UE_API virtual void OnEnd_Async(UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs) override;
+	UE_API virtual void AppendMontageOutputEntry(TArray<FMoverSimDrivenMontageEntry>& OutEntries, const FMoverTimeStep& TimeStep) const override;
 };
 
 #undef UE_API

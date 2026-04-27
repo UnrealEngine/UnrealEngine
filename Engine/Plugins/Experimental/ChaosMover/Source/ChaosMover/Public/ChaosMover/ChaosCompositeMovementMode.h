@@ -24,7 +24,7 @@
  * Derive from UChaosCharacterCompositeMovementMode instead if the executor
  * needs to participate in the Chaos character ground constraint system.
  */
-UCLASS(MinimalAPI, Abstract, Blueprintable, BlueprintType)
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
 class UChaosCompositeMovementMode : public UChaosMovementMode
 {
 	GENERATED_BODY()

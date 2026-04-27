@@ -106,7 +106,7 @@ protected:
 	FVector LaunchVelocityOrImpulse = FVector::ZeroVector;
 	EChaosMoverVelocityEffectMode LaunchMode = EChaosMoverVelocityEffectMode::AdditiveVelocity;
 
-	// Queued immediate mode transition, it will be transmitted to the PT next time ProduceInput is called
+	// Queued immediate mode transition, it will be transmitted to the simulation next time ProduceInput is called
 	FName QueuedModeTransitionName = NAME_None;
 
 	// Batch accumulation for stance dispatch: avoids spurious visual transitions caused by
