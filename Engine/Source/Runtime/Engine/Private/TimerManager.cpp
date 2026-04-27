@@ -61,6 +61,12 @@ static FAutoConsoleVariableRef CVarTimerManagerGuaranteeEngineTickDelay(
 	GuaranteeEngineTickDelay,
 	TEXT("If true, timers delayed until next tick will guarantee the engine tick has advanced. If false, these could run during the same engine tick (default behavior prior to 5.5)."));
 
+static bool bEnableTransactionalTimers = true;
+static FAutoConsoleVariableRef CVarTimerManagerEnableTransactionalTimers(
+	TEXT("TimerManager.EnableTransactionalTimers"),
+	bEnableTransactionalTimers,
+	TEXT("If false, the AutoRTFM transactional timer path will be disabled."));
+
 #ifndef UE_ENABLE_DUMPALLTIMERLOGSTHRESHOLD
 #define UE_ENABLE_DUMPALLTIMERLOGSTHRESHOLD !UE_BUILD_SHIPPING
 #endif
@@ -686,7 +692,7 @@ void FTimerManager::InternalSetTimer(FTimerHandle& InOutHandle, FTimerUnifiedDel
 
 		FTimerHandle NewTimerHandle;
 #if UE_AUTORTFM
-		if (AutoRTFM::IsClosed())
+		if (bEnableTransactionalTimers && AutoRTFM::IsClosed())
 		{
 			// Reserve a slot in Timers for this transactional timer.
 			NewTimerHandle = GenerateReservedHandleForTransaction();
@@ -697,7 +703,7 @@ void FTimerManager::InternalSetTimer(FTimerHandle& InOutHandle, FTimerUnifiedDel
 			TransactionalTimers.Add(NewTimerHandle, FTransactionalTimer
 				{
 					.NewData = MoveTemp(NewTimerData),
-					.Status = FTransactionalTimer::Pending,
+					.Status = HasBeenTickedThisFrame() ? FTransactionalTimer::Active : FTransactionalTimer::Pending,
 				});
 			MaybeRegisterTransactionalCallbacks();
 		}
@@ -755,7 +761,7 @@ FTimerHandle FTimerManager::InternalSetTimerForNextTick(FTimerUnifiedDelegate&& 
 	FTimerHandle NewTimerHandle;
 	
 #if UE_AUTORTFM
-	if (AutoRTFM::IsClosed())
+	if (bEnableTransactionalTimers && AutoRTFM::IsClosed())
 	{
 		// Reserve a slot in Timers for this transactional timer.
 		NewTimerHandle = GenerateReservedHandleForTransaction();
@@ -765,7 +771,7 @@ FTimerHandle FTimerManager::InternalSetTimerForNextTick(FTimerUnifiedDelegate&& 
 		TransactionalTimers.FindOrAdd(NewTimerHandle, FTransactionalTimer
 			{
 				.NewData = MoveTemp(NewTimerData),
-				.Status = FTransactionalTimer::Pending,
+				.Status = bQueueForCurrentFrame ? FTransactionalTimer::Active : FTransactionalTimer::Pending,
 			});
 		MaybeRegisterTransactionalCallbacks();
 	}
@@ -799,7 +805,7 @@ void FTimerManager::InternalClearTimer(FTimerHandle InHandle)
 	check(IsInGameThread());
 
 #if UE_AUTORTFM
-	if (AutoRTFM::IsClosed())
+	if (bEnableTransactionalTimers && AutoRTFM::IsClosed())
 	{
 		// Add or replace the transactional timer with the canceled status.
 		FTransactionalTimer& Timer = TransactionalTimers.FindOrAdd(InHandle);
@@ -871,7 +877,7 @@ void FTimerManager::InternalClearAllTimers(void const* Object)
 	}
 
 #if UE_AUTORTFM
-	if (AutoRTFM::IsClosed())
+	if (bEnableTransactionalTimers && AutoRTFM::IsClosed())
 	{
 		for (TTuple<FTimerHandle, FTransactionalTimer>& It : TransactionalTimers)
 		{
@@ -960,7 +966,7 @@ void FTimerManager::PauseTimer(FTimerHandle InHandle)
 	check(IsInGameThread());
 
 #if UE_AUTORTFM
-	if (AutoRTFM::IsClosed())
+	if (bEnableTransactionalTimers && AutoRTFM::IsClosed())
 	{
 		// Add or replace the transactional timer with the paused status (if it
 		// didn't exist with a canceled status).
@@ -1043,14 +1049,14 @@ void FTimerManager::UnPauseTimer(FTimerHandle InHandle)
 	check(IsInGameThread());
 
 #if UE_AUTORTFM
-	if (AutoRTFM::IsClosed())
+	if (bEnableTransactionalTimers && AutoRTFM::IsClosed())
 	{
 		// Add or replace the transactional timer with the pending status (if it
 		// didn't exist with a canceled status).
 		FTransactionalTimer& Timer = TransactionalTimers.FindOrAdd(InHandle);
 		if (Timer.Status != FTransactionalTimer::Canceled)
 		{
-			Timer.Status = FTransactionalTimer::Pending;
+			Timer.Status = HasBeenTickedThisFrame() ? FTransactionalTimer::Active : FTransactionalTimer::Pending;
 		}
 		MaybeRegisterTransactionalCallbacks();
 		return;
@@ -1495,7 +1501,7 @@ void FTimerManager::RemoveTimer(FTimerHandle Handle)
 	}
 
 #if UE_AUTORTFM
-	if (AutoRTFM::IsTransactional() && TransactionalTimers.Find(Handle))
+	if (bEnableTransactionalTimers && AutoRTFM::IsTransactional() && TransactionalTimers.Find(Handle))
 	{
 		// Removing a timer in the transactional open that has been modified in
 		// the transaction. The timer slot cannot be released until the
@@ -1608,18 +1614,15 @@ void FTimerManager::MaybeRegisterTransactionalCallbacks()
 
 				switch (TransactionalTimer.Status)
 				{
+				case FTransactionalTimer::Active:
+					TimerData.ExpireTime += InternalTime;
+					TimerData.Status = ETimerStatus::Active;
+					ActiveTimerHeap.HeapPush(TimerData.Handle, FTimerHeapOrder(Timers));
+					break;
+
 				case FTransactionalTimer::Pending:
-					if (HasBeenTickedThisFrame())
-					{
-						TimerData.ExpireTime += InternalTime;
-						TimerData.Status = ETimerStatus::Active;
-						ActiveTimerHeap.HeapPush(TimerData.Handle, FTimerHeapOrder(Timers));
-					}
-					else
-					{
-						TimerData.Status = ETimerStatus::Pending;
-						PendingTimerSet.Add(TimerData.Handle);
-					}
+					TimerData.Status = ETimerStatus::Pending;
+					PendingTimerSet.Add(TimerData.Handle);
 					break;
 
 				case FTransactionalTimer::Paused:
@@ -1642,9 +1645,34 @@ void FTimerManager::MaybeRegisterTransactionalCallbacks()
 			{
 				switch (TransactionalTimer.Status)
 				{
+				case FTransactionalTimer::Active:
 				case FTransactionalTimer::Pending:
-					UnPauseTimer(Handle);
+				{
+					// The code in this block mirrors UnPauseTimer() but with
+					// the HasBeenTickedThisFrame() conditional replaced with
+					// TransactionalTimer.Status
+					FTimerData* TimerToUnPause = FindTimer(Handle);
+					if (TimerToUnPause && TimerToUnPause->Status == ETimerStatus::Paused)
+					{
+						// Move it out of paused list and into proper TArray
+						if (TransactionalTimer.Status == FTransactionalTimer::Active)
+						{
+							// Convert from time remaining back to a valid ExpireTime
+							TimerToUnPause->ExpireTime += InternalTime;
+							TimerToUnPause->Status = ETimerStatus::Active;
+							ActiveTimerHeap.HeapPush(Handle, FTimerHeapOrder(Timers));
+						}
+						else
+						{
+							TimerToUnPause->Status = ETimerStatus::Pending;
+							PendingTimerSet.Add(Handle);
+						}
+
+						// remove from paused list
+						PausedTimerSet.Remove(Handle);
+					}
 					break;
+				}
 
 				case FTransactionalTimer::Paused:
 					PauseTimer(Handle);
