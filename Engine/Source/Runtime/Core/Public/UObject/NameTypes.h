@@ -137,15 +137,15 @@ private:
 public:
 	friend uint32 GetTypeHash(FNameEntryId Id)
 	{
-		const uint32 AsUnstableInt = Id.ToUnstableInt();
-		return HashCombineFast(AsUnstableInt, AsUnstableInt);
+		const uint32 UnstableInt = Id.ToUnstableInt();
+		return HashCombineFast(UnstableInt, UnstableInt);
 	}
 
 #if !UE_FNAME_OUTLINE_NUMBER
 	friend uint32 GetTypeHashWithNumber(FNameEntryId Id, uint32 Number)
 	{
-		const uint32 AsUnstableInt = Id.ToUnstableInt();
-		return HashCombineFast(AsUnstableInt + Number, AsUnstableInt);
+		const uint32 UnstableInt = Id.ToUnstableInt();
+		return HashCombineFast(UnstableInt + Number, UnstableInt);
 	}
 #endif
 
