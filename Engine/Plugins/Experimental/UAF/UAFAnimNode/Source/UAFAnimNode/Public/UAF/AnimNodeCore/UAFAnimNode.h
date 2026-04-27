@@ -111,15 +111,8 @@ namespace UE::UAF
 		UE_API virtual FString GetDebugName() const;
 		UE_API virtual UStruct* GetDebugStruct() const;
 		
-		uint64 GetDebugInstanceId() const
-		{
-			return DebugInstanceId;
-		}
-
-		void SetDebugInstanceId(uint64 Id)
-		{
-			DebugInstanceId = Id;
-		}
+		uint64 GetDebugInstanceId() const;
+		void SetDebugInstanceId(uint64 Id);
 #endif
 
 #if DO_CHECK
@@ -183,9 +176,6 @@ namespace UE::UAF
 		// Must be used by leaf nodes to produce an output
 		void SetPostAnimOp(FUAFAnimOp* AnimOp);
 
-#if UAF_TRACE_ENABLED
-		uint64 DebugInstanceId = 0;
-#endif
 	private:
 		// Increments the reference count
 		// TRefCountPtr API
@@ -261,6 +251,10 @@ namespace UE::UAF
 		// We are always created with one reference
 		mutable uint8 ReferenceCount = 1;
 
+#if UAF_TRACE_ENABLED
+		uint64 DebugInstanceId = 0;
+#endif
+
 		friend UE_API TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
 		friend FUAFAnimGraphUpdateContext;
 		friend FUAFAnimNodePtr;
@@ -323,6 +317,18 @@ namespace UE::UAF
 	{
 		// The counter is updated to match after PostUpdate is called
 		return PostUpdateCounter == FUAFAnimGraphUpdateContext::GetCurrentFromTLS()->GetUpdateCounter();
+	}
+#endif
+
+#if UAF_TRACE_ENABLED
+	inline uint64 FUAFAnimNode::GetDebugInstanceId() const
+	{
+		return DebugInstanceId;
+	}
+
+	inline void FUAFAnimNode::SetDebugInstanceId(uint64 Id)
+	{
+		DebugInstanceId = Id;
 	}
 #endif
 

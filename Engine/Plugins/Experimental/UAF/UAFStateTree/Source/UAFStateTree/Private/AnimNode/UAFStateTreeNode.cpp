@@ -48,7 +48,7 @@ FUAFStateTreeNode::FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, TObjec
 
 #if UAF_TRACE_ENABLED
 		UAF_TRACE_ANIMNODE(Context, this);
-		StateTreeExecutionContext.SetOuterTraceId(DebugInstanceId);
+		StateTreeExecutionContext.SetOuterTraceId(GetDebugInstanceId());
 #endif
 
 		const FInstancedPropertyBag& StateTreeParameters = StateTree->GetDefaultParameters();
