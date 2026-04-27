@@ -4,6 +4,7 @@
 #include "ChaosClothAsset/ClothAssetBuilder.h"
 #include "ChaosClothAsset/ClothAssetPrivate.h"
 #include "ChaosClothAsset/ClothCollectionGroup.h"
+#include "ChaosClothAsset/ClothEngineTools.h"
 #include "ChaosClothAsset/ClothGeometryTools.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
@@ -485,28 +486,6 @@ void UChaosClothAsset::FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Cont
 #endif
 }
 
-#if WITH_EDITOR
-void UChaosClothAsset::CalculateBounds()
-{
-	using namespace UE::Chaos::ClothAsset;
-
-	FBox BoundingBox(ForceInit);
-
-	for (const TSharedRef<const FManagedArrayCollection>& ClothCollection : const_cast<const UChaosClothAsset*>(this)->GetClothCollections())
-	{
-		const FCollectionClothConstFacade Cloth(ClothCollection);
-		const TConstArrayView<FVector3f> RenderPositionArray = Cloth.GetRenderPosition();
-
-		for (const FVector3f& RenderPosition : RenderPositionArray)
-		{
-			BoundingBox += (FVector)RenderPosition;
-		}
-	}
-
-	Bounds = FBoxSphereBounds(BoundingBox);
-}
-#endif
-
 void UChaosClothAsset::SetClothCollections(TArray<TSharedRef<const FManagedArrayCollection>>&& InClothCollections, bool bReregisterComponents)
 {
 	WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ClothCollection, ESkinnedAssetAsyncPropertyLockType::WriteOnly);
@@ -697,11 +676,11 @@ void UChaosClothAsset::Build(TArray<FChaosClothAssetLodTransitionDataCache>* InO
 	BuildClothSimulationModel(InOutTransitionCache);
 
 #if WITH_EDITOR
-	// Update bounds
-	CalculateBounds();
-
 	// Load/save render data from/to DDC
 	ExecuteBuildInternal(Context);
+
+	// Update bounds (must be after render data is built, since CalculateBounds reads the position buffer)
+	CalculateBounds();
 #endif
 
 	if (FApp::CanEverRender())
@@ -927,5 +906,21 @@ void UChaosClothAsset::CopySimMeshToRenderMesh(UMaterialInterface* Material)
 		}
 	}
 }
+
+#if WITH_EDITOR
+UChaosClothAssetBase* UChaosClothAsset::CreatePreviewAssetCopy(UObject* Outer, EObjectFlags Flags) const
+{
+	using namespace UE::Chaos::ClothAsset;
+
+	FSkeletalMeshRenderData* const RenderData = GetResourceForRendering();
+	const bool bHasRenderData = RenderData &&
+		RenderData->LODRenderData.Num() &&
+		RenderData->LODRenderData[0].GetTotalFaces();
+
+	return !bHasRenderData && HasValidClothSimulationModels() ?
+		CreateSimModelPreviewAsset(*this, Outer, Flags, FClothEngineTools::GetSimPreviewMaterial()) :
+		nullptr;  // The asset already has render data; the thumbnail renderer will use the asset itself.
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE

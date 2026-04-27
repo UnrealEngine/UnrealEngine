@@ -182,6 +182,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if WITH_EDITOR
 	/** Load render data from DDC if the data is cached, otherwise generate render data and save into DDC */
 	UE_API virtual void CacheDerivedData(FSkinnedAssetCompilationContext* Context) override;
+	UE_API virtual UChaosClothAssetBase* CreatePreviewAssetCopy(UObject* Outer, EObjectFlags Flags) const override;
 #endif
 	UE_DEPRECATED(5.6, "SetReferenceSkeleton is deprecated. Skeletons must only been set through the cloth collections.")
 	virtual void SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton) override
@@ -215,9 +216,6 @@ private:
 	//~ End USkinnedAsset interface
 
 #if WITH_EDITOR
-	/** Re-calculate the bounds for this asset. */
-	UE_API void CalculateBounds();
-
 	/** Prepare the SkeletalMeshLODModel for the CacheDerivedData call. */
 	UE_API void PrepareMeshModel();
 #endif

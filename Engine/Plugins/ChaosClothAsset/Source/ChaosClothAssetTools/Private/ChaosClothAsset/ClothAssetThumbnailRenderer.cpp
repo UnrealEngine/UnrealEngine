@@ -2,10 +2,8 @@
 
 #include "ChaosClothAsset/ClothAssetThumbnailRenderer.h"
 
-#include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothAssetBase.h"
 #include "ChaosClothAsset/ClothComponent.h"
-#include "ChaosClothAsset/ClothGeometryTools.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "HAL/IConsoleManager.h"
@@ -106,54 +104,15 @@ void UChaosClothAssetThumbnailRenderer_Internal::Draw(UObject* Object, int32 X, 
 	{
 		return;
 	}
-	
+
 	const TSharedRef<UE::Chaos::ClothAsset::FThumbnailScene_Internal> ThumbnailScene = ClothThumbnailSceneCache.EnsureThumbnailScene(Object);
 
-	// Check if the cloth asset has render data, if not render the sim mesh instead
-	FSkeletalMeshRenderData* const RenderData = ClothAsset->GetResourceForRendering();
-	const bool bHasRenderData = RenderData && RenderData->LODRenderData.Num() && RenderData->LODRenderData[0].GetTotalFaces();
+	// Create a preview copy for assets that need special handling (sim-mesh-only cloth assets, multi-size outfits, etc.)
+	UChaosClothAssetBase* const PreviewCopy = ClothAsset->CreatePreviewAssetCopy(GetTransientPackage(), RF_Transient | RF_TextExportTransient | RF_DuplicateTransient);
 
-	if (!bHasRenderData && ClothAsset->HasValidClothSimulationModels() && ClothAsset->GetCollections(0).Num())
-	{
-		// Render sim mesh
-		const FSoftObjectPath RenderMaterialPathName(TEXT("/Engine/EditorMaterials/Cloth/CameraLitDoubleSided.CameraLitDoubleSided"));
+	ThumbnailScene->SetClothAsset(PreviewCopy ? PreviewCopy : ClothAsset);
 
-		const TSharedRef<const FManagedArrayCollection>& Collection = ClothAsset->GetCollections(0)[0];
-		UChaosClothAsset* const ClothAssetCopy = NewObject<UChaosClothAsset>(this, UChaosClothAsset::StaticClass());
-
-		TSharedRef<FManagedArrayCollection> CollectionCopy = MakeShared<FManagedArrayCollection>(*Collection);
-
-		// Reverse mesh normals to keep the same render look as inverted sim mesh in flat shaded visualization
-		constexpr bool bReverseSimMeshNormals = true;
-		constexpr bool bReverseSimMeshWindingOrder = false;
-		constexpr bool bReverseRenderMeshNormals = false;
-		constexpr bool bReverseRenderMeshWindingOrder = false;
-		const TArray<int32> EmptySelection;
-
-		UE::Chaos::ClothAsset::FClothGeometryTools::ReverseMesh(
-			CollectionCopy,
-			bReverseSimMeshNormals,
-			bReverseSimMeshWindingOrder,
-			bReverseRenderMeshNormals,
-			bReverseRenderMeshWindingOrder,
-			EmptySelection,
-			EmptySelection);
-
-		constexpr bool bSingleRenderPattern = true;
-		UE::Chaos::ClothAsset::FClothGeometryTools::CopySimMeshToRenderMesh(CollectionCopy, RenderMaterialPathName, bSingleRenderPattern);
-
-		const TArray<TSharedRef<const FManagedArrayCollection>> ClothCollectionsCopy = { MoveTemp(CollectionCopy) };
-
-		ClothAssetCopy->Build(ClothCollectionsCopy);
-		ThumbnailScene->SetClothAsset(ClothAssetCopy);
-	}
-	else
-	{
-		// Render render mesh
-		ThumbnailScene->SetClothAsset(ClothAsset);
-	}
-
-	FSceneViewFamilyContext ViewFamily( FSceneViewFamily::ConstructionValues( Viewport, ThumbnailScene->GetScene(), FEngineShowFlags(ESFIM_Game) )
+	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(Viewport, ThumbnailScene->GetScene(), FEngineShowFlags(ESFIM_Game))
 		.SetTime(UThumbnailRenderer::GetTime())
 		.SetAdditionalViewFamily(bAdditionalViewFamily));
 
@@ -174,8 +133,8 @@ bool UChaosClothAssetThumbnailRenderer_Internal::CanVisualizeAsset(UObject* Obje
 
 EThumbnailRenderFrequency UChaosClothAssetThumbnailRenderer_Internal::GetThumbnailRenderFrequency(UObject* Object) const
 {
-	UChaosClothAssetBase* const AsClothAsset = Cast<UChaosClothAssetBase>(Object);
-	return AsClothAsset && AsClothAsset->GetResourceForRendering() ? EThumbnailRenderFrequency::Realtime : EThumbnailRenderFrequency::OnPropertyChange;
+	// OnAssetSave caches the thumbnail in the package and re-renders when the user saves
+	return EThumbnailRenderFrequency::OnAssetSave;
 }
 
 void UChaosClothAssetThumbnailRenderer_Internal::BeginDestroy()
