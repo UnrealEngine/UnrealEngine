@@ -255,7 +255,7 @@ export class SlackMessages {
 			}
 		}
 		else {
-			this.smLogger.error(`Failed to find message record for ${cl}:${branchArg}:${message.channel}`)
+			this.smLogger.error(`Failed to find message record for ${PersistedSlackMessages.generateKey(cl, branchArg, message.channel)}`)
 			return undefined
 		}
 	}
@@ -263,7 +263,7 @@ export class SlackMessages {
 	async postButtonReply(cl: number, branchArg: BranchArg, message: SlackMessage) {
 		const persistedMsg = await this.find(cl, branchArg, message.channel)
 		if (!persistedMsg) {
-			this.smLogger.error(`Failed to find message record for ${cl}:${branchArg}:${message.channel}`)
+			this.smLogger.error(`Failed to find message record for ${PersistedSlackMessages.generateKey(cl, branchArg, message.channel)}`)
 				return
 			}
 		try {
@@ -279,7 +279,7 @@ export class SlackMessages {
 	async updateButtonReply(cl: number, branchArg: BranchArg, message: SlackMessage) {
 		const persistedMsg = await this.find(cl, branchArg, message.channel)
 		if (!persistedMsg) {
-			this.smLogger.error(`Failed to find message record for ${cl}:${branchArg}:${message.channel}`)
+			this.smLogger.error(`Failed to find message record for ${PersistedSlackMessages.generateKey(cl, branchArg, message.channel)}`)
 			return
 		}
 		if (persistedMsg.buttonReplyTimestamp) {
@@ -336,16 +336,14 @@ export class SlackMessages {
 			}
 		}
 		else {
-			this.smLogger.error(`Failed to find message record for ${cl}:${branchArg}:${file.channels}`)
+			this.smLogger.error(`Failed to find message record for ${PersistedSlackMessages.generateKey(cl, branchArg, file.channels)}`)
 		}
 	}
 
 	private async getDMChannelId(emailAddress: string|Promise<string|null>|null, cl: number) {
 		// The Slack API requires a user ID to open a direct message with users.
 		// The most consistent way to do this is getting their email address out of P4.
-		if (emailAddress && typeof(emailAddress) !== 'string') {
-			emailAddress = await emailAddress
-		}
+		emailAddress = await emailAddress
 		if (!emailAddress) {
 			this.smLogger.error("Failed to get email address during notifications for CL " + cl)
 			return
@@ -371,6 +369,7 @@ export class SlackMessages {
 
 	async postDM(emailAddress: string|Promise<string|null>|null, cl: number, branchArg: BranchArg, dm: SlackMessage, persistMessage = true) {
 
+		emailAddress = await emailAddress
 		const channelId = await this.getDMChannelId(emailAddress, cl)
 		if (channelId) {
 			dm.channel = channelId
@@ -382,6 +381,7 @@ export class SlackMessages {
 
 	async postFileToDM(emailAddress: string|Promise<string|null>|null, cl: number, branchArg: BranchArg, file: SlackFile) {
 
+		emailAddress = await emailAddress
 		const channelId = await this.getDMChannelId(emailAddress, cl)
 		if (!channelId) {
 			return
