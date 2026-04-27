@@ -97,10 +97,18 @@ public:
 		FObjectActions* ObjectActionList = GetActionsForObject(InActionObject);
 		if ((ObjectActionList != nullptr) && (ObjectActionList->ActionList.Num(UUID) > 0))
 		{
+			const FWeakObjectAndActions* const PendingRemovalEntry = ActionsToRemoveMap.FindByPredicate([InActionObject](const FWeakObjectAndActions& Entry) { return Entry.Key == InActionObject; });
+			const TArray<FUuidAndAction>* const PendingRemovalActionsForObject = PendingRemovalEntry != nullptr ? PendingRemovalEntry->Value.Get() : nullptr;
+
 			for (auto It = ObjectActionList->ActionList.CreateKeyIterator(UUID); It; ++It)
 			{
 				ActionType* Item = (ActionType*)(It.Value());
-				if (FilterPredicate(Item))
+
+				const bool bPendingRemoval = Item != nullptr
+											&& PendingRemovalActionsForObject != nullptr
+											&& PendingRemovalActionsForObject->ContainsByPredicate([Item](const FUuidAndAction& PendingActionToKill) { return PendingActionToKill.Value == Item; });
+
+				if (!bPendingRemoval && FilterPredicate(Item))
 				{
 					return Item;
 				}
