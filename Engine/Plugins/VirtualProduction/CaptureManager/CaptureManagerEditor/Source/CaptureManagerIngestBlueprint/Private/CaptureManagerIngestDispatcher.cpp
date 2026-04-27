@@ -151,7 +151,7 @@ void FCaptureManagerIngestDispatcher::TryLaunchNext()
 				}
 				else
 				{
-					UE_LOG(LogCaptureManagerIngest, Warning, TEXT("Ingest failed (IngestId=%d, %s): %s"),
+					UE_LOG(LogCaptureManagerIngest, Error, TEXT("Ingest failed (IngestId=%d, %s): %s"),
 						Pending.IngestId, *UEnum::GetValueAsString(IngestType), *ErrorMessage.ToString());
 				}
 
@@ -181,7 +181,7 @@ void FCaptureManagerIngestDispatcher::TryLaunchNext()
 								OnFailure.ExecuteIfBound(IngestId, IngestType, ErrorMessage);
 							}
 
-							return false; // One-shot
+							return false;
 						}
 					)
 				);
