@@ -237,6 +237,23 @@ TSharedRef<const FCompositeFont> FLegacySlateFontInfoCache::GetDefaultFont()
 			APPEND_EDITOR_FONT(SubFont.Typeface, "VeryLight", "NanumGothic.ttf", EFontHinting::Default);
 		}
 
+		// Devanagari  (editor-only)
+		if (GIsEditor)
+		{
+			FCompositeSubFont& SubFont = MutableDefaultFont->SubTypefaces.AddDefaulted_GetRef();
+			APPEND_RANGE(SubFont, Devanagari);
+			APPEND_RANGE(SubFont, DevanagariExtended);
+			APPEND_EDITOR_FONT(SubFont.Typeface, "Regular", "NotoSansDevanagari-Regular.ttf", EFontHinting::Default);
+		}
+
+		// Gurmukhi  (editor-only)
+		if (GIsEditor)
+		{
+			FCompositeSubFont& SubFont = MutableDefaultFont->SubTypefaces.AddDefaulted_GetRef();
+			APPEND_RANGE(SubFont, Gurmukhi);
+			APPEND_EDITOR_FONT(SubFont.Typeface, "Regular", "NotoSansGurmukhi-Regular.ttf", EFontHinting::Default);
+		}
+
 		// Math (editor-only)
 		if (GIsEditor)
 		{
