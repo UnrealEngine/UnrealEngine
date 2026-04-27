@@ -2506,7 +2506,7 @@ namespace Substrate
 	{
 		static FShaderPlatformCachedIniValue<int32> CVar(TEXT("r.Substrate.OpaqueMaterialRoughRefraction"));
 
-		const bool bIsSubstrateBlendableGBufferEnabled = !IsSubstrateBlendableGBufferEnabled(InPlatform);
+		const bool bIsSubstrateBlendableGBufferEnabled = IsSubstrateBlendableGBufferEnabled(InPlatform);
 
 		// By default sample closures from cvars using highest material quality level. 
 		// If even the highest level does not have many closures then we assume lower levels won't neither.
