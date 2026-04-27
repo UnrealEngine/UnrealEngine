@@ -42,7 +42,15 @@ void UPCGSkinnedMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& In
 {
 	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this, InNode);
 
+	const bool bProduceOutputPoints = !InNode || InNode->IsOutputPinConnected(PCGPinConstants::DefaultOutputLabel) || bIsInspecting || bDebug;
+
+	if (!bProduceOutputPoints)
+	{
+		CreateParams.NodeOutputPinsToWire.Empty();
+	}
+
 	UPCGSkinnedMeshSpawnerKernel* SpawnerKernel = PCGKernelHelpers::CreateKernel<UPCGSkinnedMeshSpawnerKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
+	SpawnerKernel->SetProduceOutputPoints(bProduceOutputPoints);
 
 	// If doing by-attribute selection, add analysis kernel that will count how many instances of each mesh are present.
 	if (const UPCGSkinnedMeshSelector* Selector = Cast<UPCGSkinnedMeshSelector>(MeshSelectorParameters); ensure(Selector))
