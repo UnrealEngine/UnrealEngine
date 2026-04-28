@@ -23,7 +23,7 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UAnimGraphNode_Base* InNode);
+	ANIMATIONBLUEPRINTEDITOR_API void Construct(const FArguments& InArgs, UAnimGraphNode_Base* InNode);
 
 protected:
 	EVisibility GetBlendSpaceVisibility() const;
