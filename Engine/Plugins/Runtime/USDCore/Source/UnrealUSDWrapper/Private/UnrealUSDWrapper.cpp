@@ -100,6 +100,9 @@ namespace UnrealIdentifiers
 	const TfToken SubdivisionAPI("SubdivisionAPI");
 	const TfToken SubdivisionLevel = TfToken("unreal:subdivisionLevel");
 
+	const FString StaticMeshBuildSettingsAPI(TEXT("StaticMeshBuildSettingsAPI"));
+	const FString NaniteBuildSettingsAPI(TEXT("NaniteBuildSettingsAPI"));
+
 	const TfToken MaterialAssignment = TfToken("unrealMaterial");
 	const TfToken Unreal = TfToken("unreal");
 
