@@ -22,6 +22,7 @@
 #include "MetaHumanGeometryRemoval.h"
 #include "MetaHumanStructHost.h"
 #include "MetaHumanCrowdAnimationConfig.h"
+#include "MetaHumanWardrobeItem.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
 #include "Subsystem/MetaHumanCharacterSkinMaterials.h"
 
@@ -118,6 +119,9 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		return;
 	}
 
+	// Key is head item key, value is body item key of the head's CompatibleBody
+	TMap<FMetaHumanPaletteItemKey, FMetaHumanPaletteItemKey> CompatibleBodyMap;
+
 	// Heads
 	for (const FMetaHumanCharacterPaletteItem& Item : Params.Collection->GetItems())
 	{
@@ -191,6 +195,22 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				// Hold the raw character-pipeline build output until the collection-level head build
 				// output is synthesised and integrated at the end of the build (Phase 6).
 				Locals.HeadCharacterBuildOutputs.Add(ItemKey, *CharacterOutput);
+
+				// Add the head's compatible body to CompatibleBodyMap, if any was specified
+				if (CharacterOutput->CompatibleBody)
+				{
+					const FMetaHumanCharacterPaletteItem* BodyItem = Params.Collection->GetItems().FindByPredicate(
+						[Body = CharacterOutput->CompatibleBody](const FMetaHumanCharacterPaletteItem& Element)
+						{
+							return Element.SlotName == UMetaHumanCrowdPipeline::BodySlotName
+								&& Element.WardrobeItem->PrincipalAsset == Body;
+						});
+
+					if (BodyItem)
+					{
+						CompatibleBodyMap.Add(ItemKey, BodyItem->GetItemKey());
+					}
+				}
 			}
 		}
 	}
@@ -1234,7 +1254,12 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			HeadPipelineBuiltData.Metadata.Append(MoveTemp(*BakedMetadata));
 		}
 
-		HeadPipelineBuiltData.BuildOutput.InitializeAs<FMetaHumanCrowdCollectionHeadBuildOutput>(MoveTemp(HeadPair.Value));
+		FMetaHumanCrowdCollectionHeadBuildOutput& HeadBuildOutput = HeadPipelineBuiltData.BuildOutput.InitializeAs<FMetaHumanCrowdCollectionHeadBuildOutput>(MoveTemp(HeadPair.Value));
+		if (const FMetaHumanPaletteItemKey* CompatibleBodyKey = CompatibleBodyMap.Find(HeadPair.Key))
+		{
+			HeadBuildOutput.CompatibleBody = *CompatibleBodyKey;
+		}
+
 		BuiltData->PaletteBuiltData.IntegrateItemBuiltData(HeadItemPath, UMetaHumanCrowdPipeline::HeadSlotName, MoveTemp(HeadBuiltData));
 	}
 
