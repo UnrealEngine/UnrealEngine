@@ -492,6 +492,9 @@
 		Engine/Build/BatchFiles/RunUAT.sh
 		Engine/Build/BatchFiles/RunUBT.sh
 
+		<!-- Build utilities -->
+		Engine/Source/ThirdParty/Intel/ISPC/bin/Linux/ispc
+
 		<!-- Steam Deck files -->
 		Engine/Build/SteamDeck/...
 
