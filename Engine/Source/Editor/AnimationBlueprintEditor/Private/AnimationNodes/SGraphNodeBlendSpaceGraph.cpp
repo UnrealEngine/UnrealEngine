@@ -27,7 +27,7 @@
 #include "Modules/ModuleManager.h"
 #include "PersonaDelegates.h"
 #include "PersonaModule.h"
-#include "SBlendSpacePreview.h"
+#include "AnimationNodes/SBlendSpacePreview.h"
 #include "SLevelOfDetailBranchNode.h"
 #include "SNodePanel.h"
 #include "SPoseWatchOverlay.h"
