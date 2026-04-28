@@ -211,6 +211,11 @@ public:
 	 */
 	UE_API virtual FDataRegistryCacheGetResult GetAllCachedItems(TMap<FDataRegistryId, const uint8*>& OutItemMap, const UScriptStruct*& OutItemStruct) const;
 
+	/** Returns the list of data sources. */
+	const TArray<TObjectPtr<UDataRegistrySource>>& GetDataSources() const { return DataSources; }
+
+	/** Returns the data sources obtained during runtime. */
+	const TArray<TObjectPtr<UDataRegistrySource>>& GetRuntimeSources() const { return RuntimeSources; }
 
 	// Internal functions called from sources and subclasses
 	
