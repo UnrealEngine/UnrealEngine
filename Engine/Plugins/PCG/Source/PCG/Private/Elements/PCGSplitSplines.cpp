@@ -181,7 +181,8 @@ namespace PCGSplitSpline
 			++CurrentSegmentIndex;
 			EndTangentAdjustmentRatio = -1.0;
 
-			if (CurrentKey < (Segment.Get<0>() - KeyEpsilon) || CurrentKey > Segment.Get<1>() + KeyEpsilon)
+			ensure(CurrentKey >= Segment.Get<0>() - KeyEpsilon);
+			if (CurrentSegmentIndex < ControlPointsInfo.Num() - 1 && CurrentKey >= Segment.Get<1>() - KeyEpsilon)
 			{
 				continue;
 			}
