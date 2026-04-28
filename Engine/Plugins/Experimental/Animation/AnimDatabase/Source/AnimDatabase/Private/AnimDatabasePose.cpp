@@ -7,6 +7,15 @@
 
 #include "Async/ParallelFor.h"
 
+#ifndef UE_ANIMDATABASE_ISPC
+#define UE_ANIMDATABASE_ISPC INTEL_ISPC
+//#define UE_ANIMDATABASE_ISPC 0
+#endif
+
+#if UE_ANIMDATABASE_ISPC
+#include "AnimDatabase.ispc.generated.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimDatabasePose)
 
 namespace UE::AnimDatabase
@@ -3272,6 +3281,26 @@ namespace UE::AnimDatabase
 			const int32 FrameNum = InOutPose.GetFrameNum();
 			const int32 BoneNum = InOutPose.GetBoneNum();
 
+#if UE_ANIMDATABASE_ISPC
+			ispc::AnimDatabasePoseDampInplaceUsingVelocityIntegrationMix(
+				(float*)InOutPose.BoneLocations.GetData(),
+				(float*)InOutPose.BoneRotations.GetData(),
+				(float*)InOutPose.BoneScales.GetData(),
+				(float*)InOutPose.BoneLinearVelocities.GetData(),
+				(float*)InOutPose.BoneAngularVelocities.GetData(),
+				(float*)InOutPose.BoneScalarVelocities.GetData(),
+				(const float*)InTargetPose.BoneLocations.GetData(),
+				(const float*)InTargetPose.BoneRotations.GetData(),
+				(const float*)InTargetPose.BoneScales.GetData(),
+				(const float*)InTargetPose.BoneLinearVelocities.GetData(),
+				(const float*)InTargetPose.BoneAngularVelocities.GetData(),
+				(const float*)InTargetPose.BoneScalarVelocities.GetData(),
+				DeltaTime,
+				PoseSmoothingTime,
+				FrameNum,
+				BoneNum);
+#else
+
 			const float Factor = 1.0f - FMath::InvExpApprox(DeltaTime / FMath::Max(PoseSmoothingTime, UE_SMALL_NUMBER));
 
 			for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
@@ -3295,6 +3324,7 @@ namespace UE::AnimDatabase
 					InOutPose.BoneScalarVelocities[FrameIdx][BoneIdx] = InTargetPose.BoneScalarVelocities[FrameIdx][BoneIdx];
 				}
 			}
+#endif
 		}
 
 		void DampInplaceUsingAdaptiveVelocityIntegrationMix(
@@ -4449,3 +4479,5 @@ bool UAnimDatabasePoseStateLibrary::PoseStateHasEventHappened(const FAnimDatabas
 		(CurrTimeUntilEvent < Apprehension) &&
 		(FMath::Abs(PrevTimeUntilEvent - CurrTimeUntilEvent) < MaxDeltaTime);
 }
+
+#undef UE_ANIMDATABASE_ISPC

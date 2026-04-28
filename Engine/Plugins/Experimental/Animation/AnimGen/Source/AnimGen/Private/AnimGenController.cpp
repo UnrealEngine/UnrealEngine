@@ -8,6 +8,7 @@
 #include "AnimGenBehavior.h"
 
 #include "AnimDatabaseFrameRanges.h"
+#include "AnimDatabaseMath.h"
 
 #include "UObject/Package.h"
 #include "Misc/ScopedSlowTask.h"
@@ -157,9 +158,6 @@ bool UAnimGenControllerTrainingSettings::Update()
 
 		if (bControlSetsUpdateRequired)
 		{
-			FScopedSlowTask SlowTask(0.0f, LOCTEXT("RebuildingControlSets", "Rebuilding Control Sets"));
-			SlowTask.MakeDialog();
-
 			// Rebuild Frame Ranges
 
 			if (!FrameRanges)
@@ -168,16 +166,10 @@ bool UAnimGenControllerTrainingSettings::Update()
 			}
 			else
 			{
-				if (FrameRanges)
-				{
-					QueryRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(DatabaseObject, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromDatabase(DatabaseObject), FrameRanges);
-					if (!QueryRanges.IsValid()) { QueryRanges = UAnimDatabaseFrameRangesLibrary::MakeEmptyFrameRanges(); }
-				}
-				else
-				{
-					QueryRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromDatabase(DatabaseObject);
-				}
+				FScopedSlowTask SlowTask(0.0f, LOCTEXT("RebuildingTrainingRanges", "Rebuilding Training Frame Ranges"));
+				SlowTask.MakeDialog();
 
+				QueryRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(DatabaseObject, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromDatabase(DatabaseObject), FrameRanges);
 				if (!QueryRanges.IsValid()) { QueryRanges = UAnimDatabaseFrameRangesLibrary::MakeEmptyFrameRanges(); }
 			}
 
@@ -185,6 +177,9 @@ bool UAnimGenControllerTrainingSettings::Update()
 
 			if (Behavior)
 			{
+				FScopedSlowTask SlowTask(0.0f, LOCTEXT("RebuildingControlSets", "Rebuilding Control Sets"));
+				SlowTask.MakeDialog();
+
 				ControlSchema = UAnimGenControls::MakeControlSchema();
 				ControlObject = UAnimGenControls::MakeControlObject();
 				ControlSchemaElement = FAnimGenControlSchemaElement();
@@ -303,13 +298,8 @@ void UAnimGenController::NormalizeEncodedPoseVectors(
 	check(DimNum == InUnnormalizedEncodedPoseVectors.Num<1>());
 	check(DimNum == EncodedPoseMeans.Num());
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
-	{
-		for (int32 DimIdx = 0; DimIdx < DimNum; DimIdx++)
-		{
-			OutNormalizedEncodedPoseVectors[FrameIdx][DimIdx] = (InUnnormalizedEncodedPoseVectors[FrameIdx][DimIdx] - EncodedPoseMeans[DimIdx]) / FMath::Max(EncodedPoseNormalizationScale, UE_SMALL_NUMBER);
-		}
-	}
+	UE::Learning::Array::Copy(OutNormalizedEncodedPoseVectors, InUnnormalizedEncodedPoseVectors);
+	UE::AnimDatabase::Math::NormalizeInplace(OutNormalizedEncodedPoseVectors, EncodedPoseMeans, EncodedPoseNormalizationScale);
 }
 
 void UAnimGenController::NormalizeEncodedPoseVectorsInplace(const TLearningArrayView<2, float> InOutEncodedPoseVectors) const
@@ -318,13 +308,7 @@ void UAnimGenController::NormalizeEncodedPoseVectorsInplace(const TLearningArray
 	const int32 DimNum = InOutEncodedPoseVectors.Num<1>();
 	check(DimNum == EncodedPoseMeans.Num());
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
-	{
-		for (int32 DimIdx = 0; DimIdx < DimNum; DimIdx++)
-		{
-			InOutEncodedPoseVectors[FrameIdx][DimIdx] = (InOutEncodedPoseVectors[FrameIdx][DimIdx] - EncodedPoseMeans[DimIdx]) / FMath::Max(EncodedPoseNormalizationScale, UE_SMALL_NUMBER);
-		}
-	}
+	UE::AnimDatabase::Math::NormalizeInplace(InOutEncodedPoseVectors, EncodedPoseMeans, EncodedPoseNormalizationScale);
 }
 
 void UAnimGenController::DenormalizeEncodedPoseVectors(
@@ -337,49 +321,27 @@ void UAnimGenController::DenormalizeEncodedPoseVectors(
 	check(DimNum == InNormalizedEncodedPoseVectors.Num<1>());
 	check(DimNum == EncodedPoseMeans.Num());
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
-	{
-		for (int32 DimIdx = 0; DimIdx < DimNum; DimIdx++)
-		{
-			OutUnnormalizedEncodedPoseVectors[FrameIdx][DimIdx] = InNormalizedEncodedPoseVectors[FrameIdx][DimIdx] * EncodedPoseNormalizationScale + EncodedPoseMeans[DimIdx];
-		}
-	}
+	UE::Learning::Array::Copy(OutUnnormalizedEncodedPoseVectors, InNormalizedEncodedPoseVectors);
+	UE::AnimDatabase::Math::DenormalizeInplace(OutUnnormalizedEncodedPoseVectors, EncodedPoseMeans, EncodedPoseNormalizationScale);
 }
 
 void UAnimGenController::ClampNormalizedPoseVectorsInplace(
 	const TLearningArrayView<2, float> InOutNormalizedEncodedPoseVectors) const
 {
-	const int32 FrameNum = InOutNormalizedEncodedPoseVectors.Num<0>();
 	const int32 DimNum = InOutNormalizedEncodedPoseVectors.Num<1>();
 	check(DimNum == EncodedPoseMeans.Num());
 	check(DimNum == EncodedPoseMins.Num());
 	check(DimNum == EncodedPoseMaxs.Num());
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
-	{
-		for (int32 DimIdx = 0; DimIdx < DimNum; DimIdx++)
-		{
-			InOutNormalizedEncodedPoseVectors[FrameIdx][DimIdx] = FMath::Clamp(
-				InOutNormalizedEncodedPoseVectors[FrameIdx][DimIdx],
-				(EncodedPoseMins[DimIdx] - EncodedPoseMeans[DimIdx]) / FMath::Max(EncodedPoseNormalizationScale, UE_SMALL_NUMBER),
-				(EncodedPoseMaxs[DimIdx] - EncodedPoseMeans[DimIdx]) / FMath::Max(EncodedPoseNormalizationScale, UE_SMALL_NUMBER));
-		}
-	}
+	UE::AnimDatabase::Math::ClampNormalizedInplace(InOutNormalizedEncodedPoseVectors, EncodedPoseMeans, EncodedPoseNormalizationScale, EncodedPoseMins, EncodedPoseMaxs);
 }
 
 void UAnimGenController::ScaleSamplingNoiseInplace(const TLearningArrayView<2, float> InOutSamplingNoise) const
 {
-	const int32 FrameNum = InOutSamplingNoise.Num<0>();
 	const int32 DimNum = InOutSamplingNoise.Num<1>();
 	check(DimNum == NormalizedPoseStds.Num());
 
-	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
-	{
-		for (int32 DimIdx = 0; DimIdx < DimNum; DimIdx++)
-		{
-			InOutSamplingNoise[FrameIdx][DimIdx] *= NormalizedPoseStds[DimIdx];
-		}
-	}
+	UE::AnimDatabase::Math::ScaleInplace(InOutSamplingNoise, NormalizedPoseStds);
 }
 
 #undef LOCTEXT_NAMESPACE

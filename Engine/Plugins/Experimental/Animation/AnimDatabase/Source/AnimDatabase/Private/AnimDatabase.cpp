@@ -2406,11 +2406,11 @@ bool UAnimDatabaseQuery::Update()
 
 		if (bQueryUpdateRequired)
 		{
-			FScopedSlowTask SlowTask(0.0f, LOCTEXT("RebuildingQueryRanges", "Rebuilding Query Frame Ranges"));
-			SlowTask.MakeDialog();
-
 			if (FrameRanges)
 			{
+				FScopedSlowTask SlowTask(0.0f, LOCTEXT("RebuildingQueryRanges", "Rebuilding Query Frame Ranges"));
+				SlowTask.MakeDialog();
+
 				QueryRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromDatabase(Database), FrameRanges);
 				if (!QueryRanges.IsValid()) { QueryRanges = UAnimDatabaseFrameRangesLibrary::MakeEmptyFrameRanges(); }
 			}
@@ -2427,15 +2427,12 @@ bool UAnimDatabaseQuery::Update()
 
 		// Update Debug Drawer
 
-		if (bQueryUpdateRequired)
+		if (bQueryUpdateRequired && DebugDrawer)
 		{
 			FScopedSlowTask SlowTask(0.0f, LOCTEXT("ReinitializingDebugDrawData", "Reinitializing Debug Draw"));
 			SlowTask.MakeDialog();
 
-			if (DebugDrawer)
-			{
-				DebugDrawer->InitializeDrawDebug(Database, QueryRanges);
-			}
+			DebugDrawer->InitializeDrawDebug(Database, QueryRanges);
 		}
 
 		// Update Selection
@@ -6329,6 +6326,79 @@ void UAnimDatabaseLibrary::DatabaseAddAnimNotifiesFromArrayViews(UAnimDatabase* 
 #endif
 }
 
+void UAnimDatabaseLibrary::DatabaseRemoveAnimNotifiesFromTrack(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName AnimNotifyTrackName, const bool bShouldTransact)
+{
+	DatabaseRemoveAnimNotifiesFromTracksArrayView(Database, FrameRanges, { AnimNotifyTrackName }, bShouldTransact);
+}
+
+void UAnimDatabaseLibrary::DatabaseRemoveAnimNotifiesFromTracks(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FName>& AnimNotifyTrackNames, const bool bShouldTransact)
+{
+	DatabaseRemoveAnimNotifiesFromTracksArrayView(Database, FrameRanges, AnimNotifyTrackNames, bShouldTransact);
+}
+
+void UAnimDatabaseLibrary::DatabaseRemoveAnimNotifiesFromTracksArrayView(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> AnimNotifyTrackNames, const bool bShouldTransact )
+{
+#if WITH_EDITOR
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseRemoveAnimNotifiesFromTracksArrayView);
+
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseRemoveAnimNotifiesFromTracksArrayView: Database is nullptr.");
+		return;
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseRemoveAnimNotifiesFromTracksArrayView: Invalid FrameRanges.");
+		return;
+	}
+
+	const int32 TrackNum = AnimNotifyTrackNames.Num();
+
+	for (int32 TrackIdx = 0; TrackIdx < TrackNum; TrackIdx++)
+	{
+		const FAnimDatabaseFrameRanges FilteredFrameRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotMirrored(Database, FrameRanges);
+
+		const int32 EntryNum = FilteredFrameRanges.FrameRangeSet->GetEntryNum();
+
+		for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+		{
+			check(!Database->GetIsMirrored(FilteredFrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx)));
+
+			const int32 SequenceIdx = FilteredFrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
+
+			if (UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx))
+			{
+				FScopedTransaction Transaction(LOCTEXT("RemoveAnimNotifiesTransaction", "Removing Anim Notifies"), bShouldTransact);
+				AnimSequence->Modify();
+
+				int32 AnimNotifyTrack = AnimSequence->AnimNotifyTracks.IndexOfByPredicate(
+					[&](const FAnimNotifyTrack& Track)
+					{
+						return Track.TrackName == AnimNotifyTrackNames[TrackIdx];
+					});
+
+				if (AnimNotifyTrack == INDEX_NONE) { continue; }
+
+				AnimSequence->Notifies.RemoveAll([SequenceIdx, AnimNotifyTrack, &FilteredFrameRanges, Database](const FAnimNotifyEvent& AnimNotify) {
+
+					return (
+						AnimNotify.TrackIndex == AnimNotifyTrack &&
+						AnimNotify.Notify != nullptr &&
+						AnimNotify.NotifyStateClass == nullptr &&
+						FilteredFrameRanges.FrameRangeSet->ContainsTime(
+							SequenceIdx, AnimNotify.GetTime(), 1.0f / FMath::Max(Database->GetFrameRate().AsDecimal(), UE_SMALL_NUMBER)));
+					});
+
+				AnimSequence->RefreshCacheData();
+				AnimSequence->MarkPackageDirty();
+			}
+		}
+	}
+#endif
+}
+
 void UAnimDatabaseLibrary::DatabaseAddSyncMarker(UAnimDatabase* Database, const FName SyncMarkerTrackName, const FName SyncMarkerName, const FAnimDatabaseFrames& Frames, const FLinearColor Color, const bool bShouldTransact)
 {
 	DatabaseAddSyncMarkersFromArrayViews(Database, { SyncMarkerTrackName }, { SyncMarkerName }, { Frames }, { Color }, bShouldTransact);
@@ -6413,7 +6483,76 @@ void UAnimDatabaseLibrary::DatabaseAddSyncMarkersFromArrayViews(UAnimDatabase* D
 #endif
 }
 
+void UAnimDatabaseLibrary::DatabaseRemoveSyncMarkerFromTrack(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName SyncMarkerTrackName, const bool bShouldTransact)
+{
+	DatabaseRemoveSyncMarkerFromTracksArrayView(Database, FrameRanges, { SyncMarkerTrackName }, bShouldTransact);
+}
 
+void UAnimDatabaseLibrary::DatabaseRemoveSyncMarkerFromTracks(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FName>& SyncMarkerTrackNames, const bool bShouldTransact)
+{
+	DatabaseRemoveSyncMarkerFromTracksArrayView(Database, FrameRanges, SyncMarkerTrackNames, bShouldTransact);
+}
+
+void UAnimDatabaseLibrary::DatabaseRemoveSyncMarkerFromTracksArrayView(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> SyncMarkerTrackNames, const bool bShouldTransact)
+{
+#if WITH_EDITOR
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseRemoveSyncMarkerFromTracksArrayView);
+
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseRemoveSyncMarkerFromTracksArrayView: Database is nullptr.");
+		return;
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseRemoveSyncMarkerFromTracksArrayView: Invalid FrameRanges.");
+		return;
+	}
+
+	const int32 TrackNum = SyncMarkerTrackNames.Num();
+
+	for (int32 TrackIdx = 0; TrackIdx < TrackNum; TrackIdx++)
+	{
+		const FAnimDatabaseFrameRanges FilteredFrameRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotMirrored(Database, FrameRanges);
+
+		const int32 EntryNum = FilteredFrameRanges.FrameRangeSet->GetEntryNum();
+
+		for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+		{
+			check(!Database->GetIsMirrored(FilteredFrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx)));
+
+			const int32 SequenceIdx = FilteredFrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
+
+			if (UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx))
+			{
+				FScopedTransaction Transaction(LOCTEXT("RemoveSyncMarkersTransaction", "Removing Sync Markers"), bShouldTransact);
+				AnimSequence->Modify();
+
+				int32 AnimNotifyTrack = AnimSequence->AnimNotifyTracks.IndexOfByPredicate(
+					[&](const FAnimNotifyTrack& Track)
+					{
+						return Track.TrackName == SyncMarkerTrackNames[TrackIdx];
+					});
+
+				if (AnimNotifyTrack == INDEX_NONE) { continue; }
+
+				AnimSequence->AuthoredSyncMarkers.RemoveAll([SequenceIdx, AnimNotifyTrack, &FilteredFrameRanges, Database](const FAnimSyncMarker& SyncMarker) {
+					
+					return (
+						SyncMarker.TrackIndex == AnimNotifyTrack && 
+						FilteredFrameRanges.FrameRangeSet->ContainsTime(
+							SequenceIdx, SyncMarker.Time, 1.0f / FMath::Max(Database->GetFrameRate().AsDecimal(), UE_SMALL_NUMBER)));
+					});
+
+				AnimSequence->RefreshCacheData();
+				AnimSequence->MarkPackageDirty();
+			}
+		}
+	}
+#endif
+}
 
 void UAnimDatabaseLibrary::DatabaseSetLocalBoneTransform(UAnimDatabase* Database, const FName BoneName, const FAnimDatabaseFrameAttribute& TransformFrameAttribute, const bool bShouldTransact)
 {
@@ -7075,9 +7214,9 @@ void UAnimDatabaseFunction_SetRootFromLookAt::Run_Implementation(UAnimDatabase* 
 			RootDirectionBone,
 			RootDirectionBoneDirection,
 			RootDirection,
-			FMath::RoundToInt(LocationSavGolFilterWidth * InDatabase->GetFrameRate().AsDecimal()),
+			bApplySmoothing ? FMath::RoundToInt(LocationSavGolFilterWidth * InDatabase->GetFrameRate().AsDecimal()) : 0,
 			LocationSavGolPolynomialDegree,
-			FMath::RoundToInt(DirectionSavGolFilterWidth * InDatabase->GetFrameRate().AsDecimal()),
+			bApplySmoothing ? FMath::RoundToInt(DirectionSavGolFilterWidth * InDatabase->GetFrameRate().AsDecimal()) : 0,
 			DirectionSavGolPolynomialDegree,
 			bUseGaussianWindowedSavGolFilter) :
 		
@@ -7088,8 +7227,8 @@ void UAnimDatabaseFunction_SetRootFromLookAt::Run_Implementation(UAnimDatabase* 
 			RootDirectionBone,
 			RootDirectionBoneDirection,
 			RootDirection,
-			LocationSmoothingTime * InDatabase->GetFrameRate().AsDecimal(),
-			DirectionSmoothingTime * InDatabase->GetFrameRate().AsDecimal());
+			bApplySmoothing ? LocationSmoothingTime * InDatabase->GetFrameRate().AsDecimal() : 0.0f,
+			bApplySmoothing ? DirectionSmoothingTime * InDatabase->GetFrameRate().AsDecimal() : 0.0f);
 
 	const FAnimDatabaseFrameAttribute PelvisTransform = UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalTransformFrameAttributeFromName(InDatabase, InFrameRanges, PelvisBone);
 
@@ -7099,6 +7238,22 @@ void UAnimDatabaseFunction_SetRootFromLookAt::Run_Implementation(UAnimDatabase* 
 		{
 			SmoothedRootTransform,
 			UAnimDatabaseFrameAttributeLibrary::FrameAttributeMultiplyInverse(PelvisTransform, SmoothedRootTransform),
+		}, bShouldTransact);
+}
+
+void UAnimDatabaseFunction_SetRootFromPelvis::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
+{
+	const FAnimDatabaseFrameAttribute PelvisTransform = UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalTransformFrameAttributeFromName(InDatabase, InFrameRanges, PelvisBone);
+	const FAnimDatabaseFrameAttribute RootTransform = bApplyInLocalSpace ?
+		UAnimDatabaseFrameAttributeLibrary::FrameAttributeTransformMultiply(Offset, PelvisTransform) :
+		UAnimDatabaseFrameAttributeLibrary::FrameAttributeMultiplyTransform(PelvisTransform, Offset);
+
+	UAnimDatabaseLibrary::DatabaseSetLocalBoneTransformsFromArrayViews(
+		InDatabase,
+		{ RootBone, PelvisBone },
+		{
+			RootTransform,
+			UAnimDatabaseFrameAttributeLibrary::FrameAttributeMultiplyInverse(PelvisTransform, RootTransform),
 		}, bShouldTransact);
 }
 
@@ -7286,7 +7441,9 @@ void UAnimDatabaseFunction_ProcessContacts::Run_Implementation(UAnimDatabase* In
 
 	if (bAddContactCurves || bAddAnimNotifies || bAddSyncMarkers)
 	{
-		LeftContactRanges = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, InDatabase, InFrameRanges]() {
+		const int32 MajorityVoteFilterWidth = FMath::Max(FMath::RoundToInt(2.0f * ContactFilterTime * InDatabase->GetFrameRate().AsDecimal()), 0);
+
+		LeftContactRanges = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, MajorityVoteFilterWidth, InDatabase, InFrameRanges]() {
 
 			return UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactRanges(
 				InDatabase,
@@ -7298,7 +7455,7 @@ void UAnimDatabaseFunction_ProcessContacts::Run_Implementation(UAnimDatabase* In
 				MajorityVoteFilterWidth);
 			});
 
-		RightContactRanges = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, InDatabase, InFrameRanges]() {
+		RightContactRanges = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, MajorityVoteFilterWidth, InDatabase, InFrameRanges]() {
 
 			return UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactRanges(
 				InDatabase,
@@ -7338,18 +7495,29 @@ void UAnimDatabaseFunction_ProcessContacts::Run_Implementation(UAnimDatabase* In
 
 	if (bAddAnimNotifies || bAddSyncMarkers)
 	{
-		FAnimDatabaseFrames LeftNotifyFrames = UAnimDatabaseFramesLibrary::FramesBefore(InDatabase, UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(LeftContactRanges.GetResult()), 
-			FMath::RoundToInt(InDatabase->GetFrameRate().AsDecimal() * EventOffset), EAnimDatabaseFrameShiftBehavior::Clamp);
-
-		FAnimDatabaseFrames RightNotifyFrames = UAnimDatabaseFramesLibrary::FramesBefore(InDatabase, UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(RightContactRanges.GetResult()), 
-			FMath::RoundToInt(InDatabase->GetFrameRate().AsDecimal() * EventOffset), EAnimDatabaseFrameShiftBehavior::Clamp);
-
-		const FAnimDatabaseFrames FrameRangeStartFrames = UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(InFrameRanges);
-		LeftNotifyFrames = UAnimDatabaseFramesLibrary::FramesDifference(LeftNotifyFrames, FrameRangeStartFrames);
-		RightNotifyFrames = UAnimDatabaseFramesLibrary::FramesDifference(RightNotifyFrames, FrameRangeStartFrames);
-
 		if (bAddAnimNotifies)
 		{
+			FAnimDatabaseFrames LeftNotifyFrames = UAnimDatabaseFramesLibrary::FramesBefore(InDatabase, UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(LeftContactRanges.GetResult()),
+				FMath::RoundToInt(InDatabase->GetFrameRate().AsDecimal() * AnimNotifyOffset), EAnimDatabaseFrameShiftBehavior::Clamp);
+
+			FAnimDatabaseFrames RightNotifyFrames = UAnimDatabaseFramesLibrary::FramesBefore(InDatabase, UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(RightContactRanges.GetResult()),
+				FMath::RoundToInt(InDatabase->GetFrameRate().AsDecimal() * AnimNotifyOffset), EAnimDatabaseFrameShiftBehavior::Clamp);
+
+			if (bRemoveFirstFrameContactEvent)
+			{
+				const FAnimDatabaseFrames FrameRangeStartFrames = UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(InFrameRanges);
+				LeftNotifyFrames = UAnimDatabaseFramesLibrary::FramesDifference(LeftNotifyFrames, FrameRangeStartFrames);
+				RightNotifyFrames = UAnimDatabaseFramesLibrary::FramesDifference(RightNotifyFrames, FrameRangeStartFrames);
+			}
+
+			if (bClearAnimNotifyTracks)
+			{
+				UAnimDatabaseLibrary::DatabaseRemoveAnimNotifiesFromTracksArrayView(
+					InDatabase, InFrameRanges,
+					{ LeftContactAnimNotifyTrackName, RightContactAnimNotifyTrackName },
+					bShouldTransact);
+			}
+
 			UAnimDatabaseLibrary::DatabaseAddAnimNotifyObjectsFromArrayViews(
 				InDatabase,
 				{ LeftContactAnimNotifyTrackName, RightContactAnimNotifyTrackName },
@@ -7361,11 +7529,32 @@ void UAnimDatabaseFunction_ProcessContacts::Run_Implementation(UAnimDatabase* In
 
 		if (bAddSyncMarkers)
 		{
+			FAnimDatabaseFrames LeftSyncMarkerFrames = UAnimDatabaseFramesLibrary::FramesBefore(InDatabase, UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(LeftContactRanges.GetResult()),
+				FMath::RoundToInt(InDatabase->GetFrameRate().AsDecimal() * SyncMarkerOffset), EAnimDatabaseFrameShiftBehavior::Clamp);
+
+			FAnimDatabaseFrames RightSyncMarkerFrames = UAnimDatabaseFramesLibrary::FramesBefore(InDatabase, UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(RightContactRanges.GetResult()),
+				FMath::RoundToInt(InDatabase->GetFrameRate().AsDecimal() * SyncMarkerOffset), EAnimDatabaseFrameShiftBehavior::Clamp);
+
+			if (bRemoveFirstFrameContactEvent)
+			{
+				const FAnimDatabaseFrames FrameRangeStartFrames = UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(InFrameRanges);
+				LeftSyncMarkerFrames = UAnimDatabaseFramesLibrary::FramesDifference(LeftSyncMarkerFrames, FrameRangeStartFrames);
+				RightSyncMarkerFrames = UAnimDatabaseFramesLibrary::FramesDifference(RightSyncMarkerFrames, FrameRangeStartFrames);
+			}
+
+			if (bClearSyncMarkerTracks)
+			{
+				UAnimDatabaseLibrary::DatabaseRemoveSyncMarkerFromTracksArrayView(
+					InDatabase, InFrameRanges,
+					{ LeftContactSyncMarkerTrackName, RightContactSyncMarkerTrackName },
+					bShouldTransact);
+			}
+
 			UAnimDatabaseLibrary::DatabaseAddSyncMarkersFromArrayViews(
 				InDatabase,
 				{ LeftContactSyncMarkerTrackName, RightContactSyncMarkerTrackName },
 				{ LeftContactSyncMarker, RightContactSyncMarker },
-				{ LeftNotifyFrames, RightNotifyFrames },
+				{ LeftSyncMarkerFrames, RightSyncMarkerFrames },
 				{ LeftContactSyncMarkerColor, RightContactSyncMarkerColor },
 				bShouldTransact);
 		}
@@ -7657,6 +7846,343 @@ void UAnimDatabaseDebugDraw_ContactCurves::DrawDebug_Implementation(
 			UAnimDatabasePoseStateLibrary::PoseStateBoneWorldLocation(InPoseState, RightToeBoneIndex) + FVector(20.0f, 0.0f, 20.0f), 
 			FRotator(0.0f, -90.0f, 0.0f),
 			UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(IdentifierColor));
+	}
+}
+
+void UAnimDatabaseDebugDraw_ContactThresholds::InitializeDrawDebug_Implementation(const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges)
+{
+	const int32 LeftContactIndex = InDatabase->FindBoneIndex(LeftToeBoneName);
+	const int32 RightContactIndex = InDatabase->FindBoneIndex(RightToeBoneName);
+
+	if (LeftContactIndex == INDEX_NONE || RightContactIndex == INDEX_NONE) { return; }
+
+	TArray<FAnimDatabaseFrameAttribute, TInlineAllocator<2>> Locations, Velocities;
+	Locations.SetNum(2); Velocities.SetNum(2);
+
+	UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalFrameAttributesFromArrayViews(
+		Locations, {}, {},
+		Velocities, {}, {},
+		InDatabase, InFrameRanges,
+		{ LeftContactIndex, RightContactIndex }, {}, {},
+		{ LeftContactIndex, RightContactIndex }, {}, {});
+
+	LeftContactVelocity = UAnimDatabaseFrameAttributeLibrary::FrameAttributeLength(Velocities[0]);
+	RightContactVelocity = UAnimDatabaseFrameAttributeLibrary::FrameAttributeLength(Velocities[1]);
+	LeftContactHeight = UAnimDatabaseFrameAttributeLibrary::FrameAttributeZ(Locations[0]);
+	RightContactHeight = UAnimDatabaseFrameAttributeLibrary::FrameAttributeZ(Locations[1]);
+}
+
+void UAnimDatabaseDebugDraw_ContactThresholds::DrawDebug_Implementation(
+	const FDebugDrawer& Drawer,
+	const FDebugDrawer& CanvasDrawer,
+	const FAnimDatabasePoseState& InPoseState,
+	const UAnimDatabase* InDatabase,
+	const FAnimDatabaseFrameRanges& InFrameRanges,
+	const FTransform& RangeViewportTransform,
+	const int32 CharacterIdx,
+	const int32 SequenceIdx,
+	const float SequenceTime,
+	const int32 RangeStart,
+	const int32 RangeLength,
+	const FLinearColor& IdentifierColor)
+{
+	const int32 LeftContactIndex = InDatabase->FindBoneIndex(LeftToeBoneName);
+	const int32 RightContactIndex = InDatabase->FindBoneIndex(RightToeBoneName);
+
+	if (LeftContactIndex == INDEX_NONE || RightContactIndex == INDEX_NONE) { return; }
+
+	if (!LeftContactVelocity.IsValid() || 
+		!RightContactVelocity.IsValid() || 
+		!LeftContactHeight.IsValid() || 
+		!RightContactHeight.IsValid()) { return; }
+
+	const FDrawDebugLineStyle GraphTextStyle = UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(IdentifierColor);
+	const FDrawDebugLineStyle GraphAxisStyle = UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(IdentifierColor);
+	const FDrawDebugLineStyle GraphPlotStyle = UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(IdentifierColor);
+	
+	FDrawDebugCanvasTextSettings CanvasTextSettings;
+	CanvasTextSettings.bShadow = true;
+	CanvasTextSettings.bCenterVertically = true;
+	CanvasTextSettings.bCenterHorizontally = true;
+
+	FDrawDebugLineStyle ThresholdLineStyle;
+	ThresholdLineStyle.Color = FLinearColor::Red;
+	ThresholdLineStyle.LineType = EDrawDebugLineType::Dashed;
+	ThresholdLineStyle.DashSpacing = 2.0f;
+
+	FDrawDebugLineStyle VerticalLineStyle;
+	VerticalLineStyle.Color = IdentifierColor;
+	VerticalLineStyle.LineType = EDrawDebugLineType::Dotted;
+	VerticalLineStyle.DotSpacing = 4.0f;
+
+	const float StartTime = SequenceTime - (0.5f * GraphFrameNum) / InDatabase->GetFrameRate().AsDecimal();
+	const float EndTime = SequenceTime + (0.5f * GraphFrameNum) / InDatabase->GetFrameRate().AsDecimal();
+
+	TimeValues.SetNumUninitialized(GraphFrameNum);
+	LeftVelocityValues.SetNumUninitialized(GraphFrameNum);
+	LeftHeightValues.SetNumUninitialized(GraphFrameNum);
+	RightVelocityValues.SetNumUninitialized(GraphFrameNum);
+	RightHeightValues.SetNumUninitialized(GraphFrameNum);
+	UDrawDebugLibrary::MakeLinearlySpacedFloatArrayView(TimeValues);
+	UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleFloatRangeToArrayView(LeftVelocityValues, LeftContactVelocity, SequenceIdx, StartTime, EndTime, GraphFrameNum, InDatabase->GetFrameRate());
+	UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleFloatRangeToArrayView(LeftHeightValues, LeftContactHeight, SequenceIdx, StartTime, EndTime, GraphFrameNum, InDatabase->GetFrameRate());
+	UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleFloatRangeToArrayView(RightVelocityValues, RightContactVelocity, SequenceIdx, StartTime, EndTime, GraphFrameNum, InDatabase->GetFrameRate());
+	UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleFloatRangeToArrayView(RightHeightValues, RightContactHeight, SequenceIdx, StartTime, EndTime, GraphFrameNum, InDatabase->GetFrameRate());
+
+	for (int32 Idx = 0; Idx < GraphFrameNum; Idx++)
+	{
+		LeftVelocityValues[Idx] = FMath::Min(LeftVelocityValues[Idx], GraphMaxVelocity);
+		RightVelocityValues[Idx] = FMath::Min(RightVelocityValues[Idx], GraphMaxVelocity);
+		LeftHeightValues[Idx] = FMath::Min(LeftHeightValues[Idx], GraphMaxHeight);
+		RightHeightValues[Idx] = FMath::Min(RightHeightValues[Idx], GraphMaxHeight);
+	}
+
+	float CurrentLeftVelocity, CurrentRightVelocity, CurrentLeftHeight, CurrentRightHeight;
+	UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleFloat(CurrentLeftVelocity, LeftContactVelocity, SequenceIdx, SequenceTime, InDatabase->GetFrameRate());
+	UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleFloat(CurrentRightVelocity, RightContactVelocity, SequenceIdx, SequenceTime, InDatabase->GetFrameRate());
+	UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleFloat(CurrentLeftHeight, LeftContactHeight, SequenceIdx, SequenceTime, InDatabase->GetFrameRate());
+	UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleFloat(CurrentRightHeight, RightContactHeight, SequenceIdx, SequenceTime, InDatabase->GetFrameRate());
+
+	const FVector2D ScreenOffset = FVector2D(30.0f, 60.0f) + FVector2D(0.0f, CharacterIdx * (GraphHeight + 50.0f));
+
+
+	FVector CanvasLocation; FRotator CanvasRotation;
+	FDrawDebugGraphAxesSettings AxisSettings;
+	AxisSettings.bDrawAxesBox = true;
+
+	UDrawDebugLibrary::DrawDebugCanvasStringView(
+		CanvasDrawer,
+		ScreenOffset + FVector2D(GraphWidth / 2.0f, -20.0f),
+		FString::Printf(TEXT("%s velocity: %3.2f cm/s"), *LeftToeBoneName.ToString(), CurrentLeftVelocity),
+		CurrentLeftVelocity < VelocityThreshold ? IdentifierColor : FLinearColor::Red,
+		CanvasTextSettings);
+
+	UDrawDebugLibrary::DrawDebugOrientUprightToCanvas(CanvasLocation, CanvasRotation, ScreenOffset + FVector2D(0.0f, GraphHeight));
+	UDrawDebugLibrary::DrawDebugGraphArrayView(
+		CanvasDrawer,
+		CanvasLocation,
+		CanvasRotation,
+		TimeValues,
+		LeftVelocityValues,
+		0.0f, 1.0f,
+		0.0f, GraphMaxVelocity,
+		GraphWidth, GraphHeight,
+		GraphTextStyle,
+		GraphAxisStyle,
+		GraphPlotStyle,
+		false,
+		AxisSettings);
+
+	UDrawDebugLibrary::DrawDebugLine(CanvasDrawer,
+		FVector(ScreenOffset.X + GraphWidth / 2.0f, ScreenOffset.Y + GraphHeight, 0.0f),
+		FVector(ScreenOffset.X + GraphWidth / 2.0f, ScreenOffset.Y + GraphHeight - GraphHeight, 0.0f),
+		VerticalLineStyle,
+		false);
+
+	UDrawDebugLibrary::DrawDebugLine(CanvasDrawer,
+		FVector(ScreenOffset.X, ScreenOffset.Y + GraphHeight - GraphHeight * FMath::Min(VelocityThreshold / FMath::Max(GraphMaxVelocity, UE_SMALL_NUMBER), 1.0f), 0.0f),
+		FVector(ScreenOffset.X + GraphWidth, ScreenOffset.Y + GraphHeight - GraphHeight * FMath::Min(VelocityThreshold / FMath::Max(GraphMaxVelocity, UE_SMALL_NUMBER), 1.0f), 0.0f),
+		ThresholdLineStyle,
+		false);
+
+	UDrawDebugLibrary::DrawDebugCanvasStringView(
+		CanvasDrawer,
+		ScreenOffset + FVector2D(GraphWidth / 2.0f + GraphWidth + 30.0f, -20.0f),
+		FString::Printf(TEXT("%s height: %3.2f cm"), *LeftToeBoneName.ToString(), CurrentLeftHeight),
+		CurrentLeftHeight < HeightThreshold ? IdentifierColor : FLinearColor::Red,
+		CanvasTextSettings);
+
+	UDrawDebugLibrary::DrawDebugOrientUprightToCanvas(CanvasLocation, CanvasRotation, ScreenOffset + FVector2D(GraphWidth + 30.0f, GraphHeight));
+	UDrawDebugLibrary::DrawDebugGraphArrayView(
+		CanvasDrawer,
+		CanvasLocation,
+		CanvasRotation,
+		TimeValues,
+		LeftHeightValues,
+		0.0f, 1.0f,
+		0.0f, GraphMaxHeight,
+		GraphWidth, GraphHeight,
+		GraphTextStyle,
+		GraphAxisStyle,
+		GraphPlotStyle,
+		false,
+		AxisSettings);
+
+	UDrawDebugLibrary::DrawDebugLine(CanvasDrawer,
+		FVector(ScreenOffset.X + GraphWidth + 30.0f + GraphWidth / 2.0f, ScreenOffset.Y + GraphHeight, 0.0f),
+		FVector(ScreenOffset.X + GraphWidth + 30.0f + GraphWidth / 2.0f, ScreenOffset.Y + GraphHeight - GraphHeight, 0.0f),
+		VerticalLineStyle,
+		false);
+
+	UDrawDebugLibrary::DrawDebugLine(CanvasDrawer,
+		FVector(ScreenOffset.X + GraphWidth + 30.0f, ScreenOffset.Y + GraphHeight - GraphHeight * FMath::Min(HeightThreshold / FMath::Max(GraphMaxHeight, UE_SMALL_NUMBER), 1.0f), 0.0f),
+		FVector(ScreenOffset.X + GraphWidth + 30.0f + GraphWidth, ScreenOffset.Y + GraphHeight - GraphHeight * FMath::Min(HeightThreshold / FMath::Max(GraphMaxHeight, UE_SMALL_NUMBER), 1.0f), 0.0f),
+		ThresholdLineStyle,
+		false);
+
+	UDrawDebugLibrary::DrawDebugCanvasStringView(
+		CanvasDrawer,
+		ScreenOffset + FVector2D(GraphWidth / 2.0f + 2.0f * (GraphWidth + 30.0f), -20.0f),
+		FString::Printf(TEXT("%s velocity: %3.2f cm/s"), *RightToeBoneName.ToString(), CurrentRightVelocity),
+		CurrentRightVelocity < VelocityThreshold ? IdentifierColor : FLinearColor::Red,
+		CanvasTextSettings);
+
+	UDrawDebugLibrary::DrawDebugOrientUprightToCanvas(CanvasLocation, CanvasRotation, ScreenOffset + FVector2D(2.0f * (GraphWidth + 30.0f), GraphHeight));
+	UDrawDebugLibrary::DrawDebugGraphArrayView(
+		CanvasDrawer,
+		CanvasLocation,
+		CanvasRotation,
+		TimeValues,
+		RightVelocityValues,
+		0.0f, 1.0f,
+		0.0f, GraphMaxVelocity,
+		GraphWidth, GraphHeight,
+		GraphTextStyle,
+		GraphAxisStyle,
+		GraphPlotStyle,
+		false,
+		AxisSettings);
+
+	UDrawDebugLibrary::DrawDebugLine(CanvasDrawer,
+		FVector(ScreenOffset.X + 2.0f * (GraphWidth + 30.0f) + GraphWidth / 2.0f, ScreenOffset.Y + GraphHeight, 0.0f),
+		FVector(ScreenOffset.X + 2.0f * (GraphWidth + 30.0f) + GraphWidth / 2.0f, ScreenOffset.Y + GraphHeight - GraphHeight, 0.0f),
+		VerticalLineStyle,
+		false);
+
+	UDrawDebugLibrary::DrawDebugLine(CanvasDrawer,
+		FVector(ScreenOffset.X + 2.0f * (GraphWidth + 30.0f), ScreenOffset.Y + GraphHeight - GraphHeight * FMath::Min(VelocityThreshold / FMath::Max(GraphMaxVelocity, UE_SMALL_NUMBER), 1.0f), 0.0f),
+		FVector(ScreenOffset.X + 2.0f * (GraphWidth + 30.0f) + GraphWidth, ScreenOffset.Y + GraphHeight - GraphHeight * FMath::Min(VelocityThreshold / FMath::Max(GraphMaxVelocity, UE_SMALL_NUMBER), 1.0f), 0.0f),
+		ThresholdLineStyle,
+		false);
+
+	UDrawDebugLibrary::DrawDebugCanvasStringView(
+		CanvasDrawer,
+		ScreenOffset  + FVector2D(GraphWidth / 2.0f + 3.0f * (GraphWidth + 30.0f), -20.0f),
+		FString::Printf(TEXT("%s height: %3.2f cm"), *RightToeBoneName.ToString(), CurrentRightHeight),
+		CurrentRightHeight < HeightThreshold ? IdentifierColor : FLinearColor::Red,
+		CanvasTextSettings);
+
+	UDrawDebugLibrary::DrawDebugOrientUprightToCanvas(CanvasLocation, CanvasRotation, ScreenOffset + FVector2D(3.0f * (GraphWidth + 30.0f), GraphHeight));
+	UDrawDebugLibrary::DrawDebugGraphArrayView(
+		CanvasDrawer,
+		CanvasLocation,
+		CanvasRotation,
+		TimeValues,
+		RightHeightValues,
+		0.0f, 1.0f,
+		0.0f, GraphMaxHeight,
+		GraphWidth, GraphHeight,
+		GraphTextStyle,
+		GraphAxisStyle,
+		GraphPlotStyle,
+		false,
+		AxisSettings);
+
+	UDrawDebugLibrary::DrawDebugLine(CanvasDrawer,
+		FVector(ScreenOffset.X + 3.0f * (GraphWidth + 30.0f) + GraphWidth / 2.0f, ScreenOffset.Y + GraphHeight, 0.0f),
+		FVector(ScreenOffset.X + 3.0f * (GraphWidth + 30.0f) + GraphWidth / 2.0f, ScreenOffset.Y + GraphHeight - GraphHeight, 0.0f),
+		VerticalLineStyle,
+		false);
+
+	UDrawDebugLibrary::DrawDebugLine(CanvasDrawer,
+		FVector(ScreenOffset.X + 3.0f * (GraphWidth + 30.0f), ScreenOffset.Y + GraphHeight - GraphHeight * FMath::Min(HeightThreshold / FMath::Max(GraphMaxHeight, UE_SMALL_NUMBER), 1.0f), 0.0f),
+		FVector(ScreenOffset.X + 3.0f * (GraphWidth + 30.0f) + GraphWidth, ScreenOffset.Y + GraphHeight - GraphHeight * FMath::Min(HeightThreshold / FMath::Max(GraphMaxHeight, UE_SMALL_NUMBER), 1.0f), 0.0f),
+		ThresholdLineStyle,
+		false);
+
+	const FVector LeftToeLocation = UAnimDatabasePoseStateLibrary::PoseStateBoneWorldLocation(InPoseState, LeftContactIndex);
+	const FVector RightToeLocation = UAnimDatabasePoseStateLibrary::PoseStateBoneWorldLocation(InPoseState, RightContactIndex);
+	const FVector LeftToeVelocity = UAnimDatabasePoseStateLibrary::PoseStateBoneWorldLinearVelocity(InPoseState, LeftContactIndex);
+	const FVector RightToeVelocity = UAnimDatabasePoseStateLibrary::PoseStateBoneWorldLinearVelocity(InPoseState, RightContactIndex);
+
+	UDrawDebugLibrary::DrawDebugVelocity(
+		Drawer,
+		LeftToeLocation,
+		LeftToeVelocity,
+		UDrawDebugLibrary::MakeDrawDebugLineStyleFromColorAndThickness(IdentifierColor, VelocityLineThickness),
+		false,
+		VelocityLineScale);
+
+	UDrawDebugLibrary::DrawDebugVelocity(
+		Drawer,
+		RightToeLocation,
+		RightToeVelocity,
+		UDrawDebugLibrary::MakeDrawDebugLineStyleFromColorAndThickness(IdentifierColor, VelocityLineThickness),
+		false,
+		VelocityLineScale);
+
+	FDrawDebugStringSettings WorldStringSettings;
+	WorldStringSettings.bCenterHorizontally = true;
+	WorldStringSettings.bCenterVertically = true;
+
+	UDrawDebugLibrary::DrawDebugStringView(
+		Drawer,
+		FString::Printf(TEXT("velocity: %3.2f cm/s"), CurrentLeftVelocity),
+		LeftToeLocation + FVector(0.0f, 0.0f, 20.0f),
+		FRotator(0.0f, -90.0f, 0.0f),
+		CurrentLeftVelocity < VelocityThreshold ?
+		UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(IdentifierColor) :
+		UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(FLinearColor::Red),
+		false,
+		WorldStringSettings);
+
+	UDrawDebugLibrary::DrawDebugStringView(
+		Drawer,
+		FString::Printf(TEXT("height: %3.2f cm"), CurrentLeftHeight),
+		LeftToeLocation + FVector(0.0f, 0.0f, 10.0f),
+		FRotator(0.0f, -90.0f, 0.0f),
+		CurrentLeftHeight < HeightThreshold ?
+		UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(IdentifierColor) :
+		UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(FLinearColor::Red),
+		false,
+		WorldStringSettings);
+
+	UDrawDebugLibrary::DrawDebugStringView(
+		Drawer,
+		FString::Printf(TEXT("velocity: %3.2f cm/s"), CurrentRightVelocity),
+		RightToeLocation + FVector(0.0f, 0.0f, 20.0f),
+		FRotator(0.0f, -90.0f, 0.0f),
+		CurrentRightVelocity < VelocityThreshold ?
+		UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(IdentifierColor) :
+		UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(FLinearColor::Red),
+		false,
+		WorldStringSettings);
+
+	UDrawDebugLibrary::DrawDebugStringView(
+		Drawer,
+		FString::Printf(TEXT("height: %3.2f cm"), CurrentRightHeight),
+		RightToeLocation + FVector(0.0f, 0.0f, 10.0f),
+		FRotator(0.0f, -90.0f, 0.0f),
+		CurrentRightHeight < HeightThreshold ?
+		UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(IdentifierColor) :
+		UDrawDebugLibrary::MakeDrawDebugLineStyleFromColor(FLinearColor::Red),
+		false,
+		WorldStringSettings);
+
+	if (CurrentLeftVelocity < VelocityThreshold && CurrentLeftHeight < HeightThreshold)
+	{
+		const FVector LeftFloorLocation = FVector(LeftToeLocation.X, LeftToeLocation.Y, ContactCircleThickness);
+
+		UDrawDebugLibrary::DrawDebugCircle(
+			Drawer,
+			LeftFloorLocation,
+			FRotator::ZeroRotator,
+			UDrawDebugLibrary::MakeDrawDebugLineStyleFromColorAndThickness(IdentifierColor, ContactCircleThickness),
+			true,
+			ContactCircleRadius);
+	}
+
+	if (CurrentRightVelocity < VelocityThreshold && CurrentRightHeight < HeightThreshold)
+	{
+		const FVector RightFloorLocation = FVector(RightToeLocation.X, RightToeLocation.Y, ContactCircleThickness);
+
+		UDrawDebugLibrary::DrawDebugCircle(
+			Drawer,
+			RightFloorLocation,
+			FRotator::ZeroRotator,
+			UDrawDebugLibrary::MakeDrawDebugLineStyleFromColorAndThickness(IdentifierColor, ContactCircleThickness),
+			true,
+			ContactCircleRadius);
 	}
 }
 

@@ -229,6 +229,14 @@ namespace UE::AnimDatabase::Math
 		const int32 RowNum = InOut.Num<0>();
 		const int32 ColNum = InOut.Num<1>();
 
+#if UE_ANIMDATABASE_ISPC
+		ispc::AnimDatabaseLerpToTargetInplace(
+			InOut.GetData(),
+			Target.GetData(),
+			Alpha,
+			RowNum,
+			ColNum);
+#else
 		for (int32 RowIdx = 0; RowIdx < RowNum; RowIdx++)
 		{
 			for (int32 ColIdx = 0; ColIdx < ColNum; ColIdx++)
@@ -236,6 +244,7 @@ namespace UE::AnimDatabase::Math
 				InOut[RowIdx][ColIdx] = FMath::Lerp(InOut[RowIdx][ColIdx], Target[RowIdx][ColIdx], Alpha);
 			}
 		}
+#endif
 	}
 
 	float HalfLifeToDamping(const float HalfLife)
@@ -3973,6 +3982,37 @@ namespace UE::AnimDatabase::Math
 		}
 	}
 
+	void ScaleInplace(
+		const TLearningArrayView<2, float> InOutData,
+		const TLearningArrayView<1, const float> Scale)
+	{
+		const int64 SampleNum = InOutData.Num<0>();
+		const int64 DimNum = InOutData.Num<1>();
+
+		check(Scale.Num() == DimNum);
+
+		if (UE_ANIMDATABASE_ISPC && InOutData.NumBytes() < MAX_int32)
+		{
+#if UE_ANIMDATABASE_ISPC
+			ispc::AnimDatabaseScaleInplace(
+				InOutData.GetData(),
+				Scale.GetData(),
+				SampleNum,
+				DimNum);
+#endif
+		}
+		else
+		{
+			for (int64 SampleIdx = 0; SampleIdx < SampleNum; SampleIdx++)
+			{
+				for (int64 DimIdx = 0; DimIdx < DimNum; DimIdx++)
+				{
+					InOutData[SampleIdx][DimIdx] = InOutData[SampleIdx][DimIdx] * Scale[DimIdx];
+				}
+			}
+		}
+	}
+
 	void NormalizeInplace(
 		const TLearningArrayView<2, float> InOutData,
 		const TLearningArrayView<1, const float> Mean,
@@ -4009,6 +4049,41 @@ namespace UE::AnimDatabase::Math
 		}
 	}
 
+	void NormalizeInplace(
+		const TLearningArrayView<2, float> InOutData,
+		const TLearningArrayView<1, const float> Mean,
+		const float Std,
+		const float Eps)
+	{
+		const int64 SampleNum = InOutData.Num<0>();
+		const int64 DimNum = InOutData.Num<1>();
+
+		check(Mean.Num() == DimNum);
+
+		if (UE_ANIMDATABASE_ISPC && InOutData.NumBytes() < MAX_int32)
+		{
+#if UE_ANIMDATABASE_ISPC
+			ispc::AnimDatabaseNormalizeSingleScaleInplace(
+				InOutData.GetData(),
+				Mean.GetData(),
+				Std,
+				SampleNum,
+				DimNum,
+				Eps);
+#endif
+		}
+		else
+		{
+			for (int64 SampleIdx = 0; SampleIdx < SampleNum; SampleIdx++)
+			{
+				for (int64 DimIdx = 0; DimIdx < DimNum; DimIdx++)
+				{
+					InOutData[SampleIdx][DimIdx] = (InOutData[SampleIdx][DimIdx] - Mean[DimIdx]) / FMath::Max(Std, Eps);
+				}
+			}
+		}
+	}
+
 	void DenormalizeInplace(
 		const TLearningArrayView<2, float> InOutData,
 		const TLearningArrayView<1, const float> Mean,
@@ -4038,6 +4113,39 @@ namespace UE::AnimDatabase::Math
 				for (int64 DimIdx = 0; DimIdx < DimNum; DimIdx++)
 				{
 					InOutData[SampleIdx][DimIdx] = InOutData[SampleIdx][DimIdx] * Std[DimIdx] + Mean[DimIdx];
+				}
+			}
+		}
+	}
+
+	void DenormalizeInplace(
+		const TLearningArrayView<2, float> InOutData,
+		const TLearningArrayView<1, const float> Mean,
+		const float Std)
+	{
+		const int64 SampleNum = InOutData.Num<0>();
+		const int64 DimNum = InOutData.Num<1>();
+
+		check(Mean.Num() == DimNum);
+
+		if (UE_ANIMDATABASE_ISPC && InOutData.NumBytes() < MAX_int32)
+		{
+#if UE_ANIMDATABASE_ISPC
+			ispc::AnimDatabaseDenormalizeSingleScaleInplace(
+				InOutData.GetData(),
+				Mean.GetData(),
+				Std,
+				SampleNum,
+				DimNum);
+#endif
+		}
+		else
+		{
+			for (int64 SampleIdx = 0; SampleIdx < SampleNum; SampleIdx++)
+			{
+				for (int64 DimIdx = 0; DimIdx < DimNum; DimIdx++)
+				{
+					InOutData[SampleIdx][DimIdx] = InOutData[SampleIdx][DimIdx] * Std + Mean[DimIdx];
 				}
 			}
 		}
@@ -4101,6 +4209,42 @@ namespace UE::AnimDatabase::Math
 				}
 			}
 		}
+	}
+
+	void ClampNormalizedInplace(
+		const TLearningArrayView<2, float> InOutData,
+		const TLearningArrayView<1, const float> Mean,
+		const float Std,
+		const TLearningArrayView<1, const float> Min,
+		const TLearningArrayView<1, const float> Max)
+	{
+		const int64 SampleNum = InOutData.Num<0>();
+		const int64 DimNum = InOutData.Num<1>();
+		check(DimNum == Mean.Num());
+		check(DimNum == Min.Num());
+		check(DimNum == Max.Num());
+
+#if UE_ANIMDATABASE_ISPC
+		ispc::AnimDatabaseClampNormalizedSingleScaleInplace(
+			InOutData.GetData(),
+			Mean.GetData(),
+			Std,
+			Min.GetData(),
+			Max.GetData(),
+			SampleNum,
+			DimNum);
+#else
+		for (int64 SampleIdx = 0; SampleIdx < SampleNum; SampleIdx++)
+		{
+			for (int64 DimIdx = 0; DimIdx < DimNum; DimIdx++)
+			{
+				InOutData[FrameIdx][DimIdx] = FMath::Clamp(
+					InOutData[FrameIdx][DimIdx],
+					(Min[DimIdx] - Mean[DimIdx]) / FMath::Max(Std, UE_SMALL_NUMBER),
+					(Max[DimIdx] - Mean[DimIdx]) / FMath::Max(Std, UE_SMALL_NUMBER));
+			}
+		}
+#endif
 	}
 
 	bool AnyBoneIndicesInvalid(const UE::Learning::FIndexSet Indices)

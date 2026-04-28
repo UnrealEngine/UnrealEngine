@@ -15,7 +15,7 @@
 
 #define UE_API ANIMGEN_API
 
-
+namespace UE::Anim { class IAnimRootMotionProvider; }
 namespace UE::Learning
 {
 	struct FNeuralNetworkInference;
@@ -204,6 +204,20 @@ public:
 
 public:
 
+	/** If to clamp to zero root velocities that are below a given threshold */
+	UPROPERTY(EditAnywhere, Category = "Root Velocity Deadzone")
+	bool bApplyRootVelocityDeadzone = true;
+
+	/** Minimum linear velocity under which it will be clamped to zero when clamping is enabled */
+	UPROPERTY(EditAnywhere, Category = "Root Velocity Deadzone", meta = (EditCondition = "bApplyRootVelocityDeadzone", HideEditConditionToggle, ClampMin = "0.0", UIMin = "0.0", ForceUnits="cm/s"))
+	float RootLinearVelocityDeadzone = 1.0f;
+
+	/** Minimum angular velocity under which it will be clamped to zero when clamping is enabled */
+	UPROPERTY(EditAnywhere, Category = "Root Velocity Deadzone", meta = (EditCondition = "bApplyRootVelocityDeadzone", HideEditConditionToggle, ClampMin = "0.0", UIMin = "0.0", ForceUnits = "deg/s"))
+	float RootAngularVelocityDeadzone = 0.1f;
+
+public:
+
 	// FAnimNode_Base interface
 	virtual UE_API void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
 	virtual UE_API void Update_AnyThread(const FAnimationUpdateContext& Context) override;
@@ -264,6 +278,12 @@ private:
 	TSharedPtr<UE::Learning::FNeuralNetworkInference> LOD2Inference;
 	TSharedPtr<UE::Learning::FNeuralNetworkInference> EncoderInference;
 	TSharedPtr<UE::Learning::FNeuralNetworkInference> DecoderInference;
+
+	// Root Motion Provider
+	const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = nullptr;
+
+	// Map for skeleton bones to auto-encoder bones
+	TArray<int32> RequiredBoneAutoEncoderMap;
 };
 
 #undef UE_API
