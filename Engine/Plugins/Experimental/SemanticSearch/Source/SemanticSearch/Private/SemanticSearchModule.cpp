@@ -562,7 +562,7 @@ void FSemanticSearchModule::OnIndexingStarted()
 	if (!ProgressHandle.IsValid())
 	{
 		ProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(
-			FText::FromString(FString::Printf(TEXT("Processed 0/%d"), IndexingTotal)), IndexingTotal);
+			FText::FromString(FString::Printf(TEXT("Indexed 0/%d"), IndexingTotal)), IndexingTotal);
 
 		if (GEditor && !ProgressUpdateTimerHandle.IsValid())
 		{
@@ -586,7 +586,7 @@ void FSemanticSearchModule::OnBatchIndexingStarted(int32 Count)
 	if (!ProgressHandle.IsValid())
 	{
 		ProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(
-			FText::FromString(FString::Printf(TEXT("Processed 0/%d"), IndexingTotal)), IndexingTotal);
+			FText::FromString(FString::Printf(TEXT("Indexed 0/%d"), IndexingTotal)), IndexingTotal);
 
 		if (GEditor && !ProgressUpdateTimerHandle.IsValid())
 		{
@@ -623,14 +623,13 @@ void FSemanticSearchModule::OnIndexingFinished(bool bSuccess, uint32 Epoch, EAss
 		{
 			++IndexingPreProcessorFailed;
 		}
-		else if (Reason == EAssetIndexFailureReason::Provider)
-		{
-			++IndexingFailed;
-		}
 		else
 		{
-			// Reason == None: cancellation or cache-miss-without-buildOnMiss.
-			--IndexingTotal;
+			// Provider failures and the None-fallback outcomes (cancel, cache miss) both land here.
+			// Keeping None-reason outcomes out of the progress chip entirely would require propagating
+			// Reason through every OnIndexingFinished site; for now they count as "Failed" (matches
+			// historical behavior for the non-failure cases).
+			++IndexingFailed;
 		}
 
 		const int32 DoneCount = IndexingCompleted + IndexingFailed + IndexingPreProcessorFailed;
@@ -657,8 +656,22 @@ void FSemanticSearchModule::UpdateProgressNotification()
 	}
 
 	const int32 DoneCount = IndexingCompleted + IndexingFailed + IndexingPreProcessorFailed;
-	
-	FString Text = FString::Printf(TEXT("Processed %d/%d"), DoneCount, IndexingTotal);
+
+	// Keep the text short — the Slate progress notification has a narrow fixed width
+	// and longer formats (e.g. " | Failed N | Errors M") overflow the widget.
+	FString Text = FString::Printf(TEXT("Indexed %d/%d"), IndexingCompleted, IndexingTotal);
+	if (IndexingFailed > 0 && IndexingPreProcessorFailed > 0)
+	{
+		Text += FString::Printf(TEXT(" (%d failed, %d errors)"), IndexingFailed, IndexingPreProcessorFailed);
+	}
+	else if (IndexingFailed > 0)
+	{
+		Text += FString::Printf(TEXT(" (%d failed)"), IndexingFailed);
+	}
+	else if (IndexingPreProcessorFailed > 0)
+	{
+		Text += FString::Printf(TEXT(" (%d errors)"), IndexingPreProcessorFailed);
+	}
 
 	FSlateNotificationManager::Get().UpdateProgressNotification(
 		ProgressHandle, DoneCount, IndexingTotal,
@@ -677,9 +690,8 @@ void FSemanticSearchModule::DismissProgressNotification()
 		FSlateNotificationManager::Get().CancelProgressNotification(ProgressHandle);
 		ProgressHandle = FProgressNotificationHandle();
 	}
-	
-	const int32 PersistableOutcomes = IndexingCompleted + IndexingPreProcessorFailed;
-	if (PersistableOutcomes >= SaveIndexThreshold)
+
+	if (IndexingCompleted >= SaveIndexThreshold)
 	{
 		SaveIndex();
 	}
@@ -831,12 +843,6 @@ void FSemanticSearchModule::CancelIndexing()
 	{
 		FSlateNotificationManager::Get().CancelProgressNotification(ProgressHandle);
 		ProgressHandle = FProgressNotificationHandle();
-	}
-	
-	const int32 PersistableOutcomes = IndexingCompleted + IndexingPreProcessorFailed;
-	if (PersistableOutcomes > 0 && !IsEngineExitRequested())
-	{
-		SaveIndex();
 	}
 
 	IndexingTotal = 0;
@@ -1044,11 +1050,10 @@ void FSemanticSearchModule::SwitchToQuantizedIndex(ESemanticSearchIndexType NewT
 void FSemanticSearchModule::IndexAllAssets(bool bForceBuild)
 {
 	ResetProgressState();
-	
+	FHybridSearchIndex::Get().ResetBM25AndFailedState();
+
 	if (bForceBuild)
 	{
-		FHybridSearchIndex::Get().ResetBM25AndFailedState();
-		
 		// Clear cached build tasks so fresh DDC lookups are triggered
 		FAssetProcessorManager::Get().ClearBuildCache();
 
@@ -1193,18 +1198,9 @@ void FSemanticSearchModule::IndexAssetsBatch(TArray<FAssetData> AssetsToIndex, b
 					{
 						if (bBuildOnMiss)
 						{
-							if (IsPreProcessorFailure(Reason))
-							{
-								UE_LOG(LogSemanticSearch, Verbose, TEXT("Indexing failed for %s: %s"),
-									*Asset.GetObjectPathString(),
-									Error.IsEmpty() ? TEXT("empty embedding") : *Error);
-							}
-							else
-							{
-								UE_LOG(LogSemanticSearch, Warning, TEXT("Indexing failed for %s: %s"),
-									*Asset.GetObjectPathString(),
-									Error.IsEmpty() ? TEXT("empty embedding") : *Error);
-							}
+							UE_LOG(LogSemanticSearch, Warning, TEXT("Indexing failed for %s: %s"),
+								*Asset.GetObjectPathString(),
+								Error.IsEmpty() ? TEXT("empty embedding") : *Error);
 						}
 						FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset), Reason, CurIndexId);
 					}

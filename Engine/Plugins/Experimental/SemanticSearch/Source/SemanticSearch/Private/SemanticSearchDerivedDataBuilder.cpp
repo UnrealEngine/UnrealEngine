@@ -963,14 +963,8 @@ void FSemanticSearchBuildCacheTask::BatchGetRecordData(
 			}
 			else if (Response.Status != EStatus::Canceled)
 			{
-				// The chunk owner is separate from the per-task FRequestOwner cancelled by CancelAllTasks,
-				// so a miss can still land after cancel. so Early exit before dispatching a build.
-				if (Entry.Task && Entry.Task->IsCanceled())
-				{
-					BatchState->Callback(Entry.Asset, FEmbeddingDerivedData(), FCaptionDerivedData(), FString(TEXT("Cancelled")), EAssetIndexFailureReason::None);
-				}
 				// We already know DDC missed from the batch Get, so skip the redundant lookup and go straight to a build.
-				else if (BatchState->bBuildOnMiss && Entry.Task)
+				if (BatchState->bBuildOnMiss && Entry.Task)
 				{
 					Entry.Task->BuildRecordData(
 						[Asset = FAssetData(Entry.Asset), Callback = BatchState->Callback](
@@ -1134,7 +1128,7 @@ void FSemanticSearchBuildCacheTask::BatchGetQuantizedRecordData(
 				FScopeLock ScopeLock(&Tracker.Lock);
 				Tracker.CaptionResult = MoveTemp(CapData);
 			}
-			else if (Response.Status != EStatus::Canceled && BatchState->bBuildOnMiss && Entry.Task && !Entry.Task->IsCanceled())
+			else if (Response.Status != EStatus::Canceled && BatchState->bBuildOnMiss && Entry.Task)
 			{
 				// We already know DDC missed from the batch Get, so skip the redundant lookup and go straight to a build.
 				Entry.Task->BuildCaptionData(
@@ -1195,7 +1189,7 @@ void FSemanticSearchBuildCacheTask::BatchGetQuantizedRecordData(
 					Tracker.QuantizedResult = MoveTemp(QData);
 				}
 			}
-			else if (Response.Status != EStatus::Canceled && BatchState->bBuildOnMiss && Entry.Task && !Entry.Task->IsCanceled())
+			else if (Response.Status != EStatus::Canceled && BatchState->bBuildOnMiss && Entry.Task)
 			{
 				// We already know DDC missed from the batch Get, so skip the redundant lookup and go straight to a build.
 				Entry.Task->BuildQuantizedEmbeddingData(BatchState->CodebookHash,
