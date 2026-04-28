@@ -284,10 +284,24 @@ namespace UE::Audio::Insights
 			{
 				return IAudioInsightsModule::IsLiveSession();
 			})
-			.ToolTipText(ResumeCacheTooltipText)
-			.OnClicked_Lambda([]()
+			.ToolTipText_Lambda([this]()
 			{
-				IAudioInsightsModule::GetChecked().GetTimingViewExtender().ResumeTimeMarker();
+				return bIsPaused ? ResumeCacheTooltipText : CachePauseTooltipText;
+			})
+			.OnClicked_Lambda([this]()
+			{
+				FAudioInsightsTimingViewExtender& TimingViewExtender = IAudioInsightsModule::GetChecked().GetTimingViewExtender();
+
+				if (bIsPaused)
+				{
+					TimingViewExtender.ResumeTimeMarker();
+				}
+				else
+				{
+					const double PauseTime = IAudioInsightsModule::GetChecked().GetCacheManager().GetCacheEndTimeStamp();
+					TimingViewExtender.PauseTimeMarker(PauseTime, ESystemControllingTimeMarker::External);
+				}
+
 				return FReply::Handled();
 			})
 			[
