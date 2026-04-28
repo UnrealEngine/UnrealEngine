@@ -465,8 +465,11 @@ void FTrackRowModel::RefreshLayout(bool bChildrenNeedLayout)
 					bChildrenNeedLayout |= SectionModel->NeedsLayout();
 				}
 
-				GetSectionModels().InsertChild(SectionModel, SectionsTail);
-				SectionsTail = SectionModel;
+				if (SectionModel)
+				{
+					GetSectionModels().InsertChild(SectionModel, SectionsTail);
+					SectionsTail = SectionModel;
+				}
 			}
 		}
 	}
