@@ -350,6 +350,12 @@ bool UMetaHumanCharacterPalette::TryResolvePipeline(const FMetaHumanPaletteItemP
 
 	OutPipeline = Item.WardrobeItem->GetPipeline();
 
+	// Principal assets aren't guaranteed to be cooked, so we can't rely on loading them outside 
+	// the editor.
+	//
+	// This should be refactored to work outside the editor, or the whole function should be made
+	// editor-only.
+#if WITH_EDITORONLY_DATA
 	if (OutPipeline == nullptr)
 	{
 		if (const UMetaHumanCollectionPipeline* CollectionPipeline = Cast<UMetaHumanCollectionPipeline>(GetPalettePipeline()))
@@ -360,6 +366,7 @@ bool UMetaHumanCharacterPalette::TryResolvePipeline(const FMetaHumanPaletteItemP
 			}
 		}
 	}
+#endif // WITH_EDITORONLY_DATA
 
 	return OutPipeline != nullptr;
 }

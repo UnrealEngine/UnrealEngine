@@ -1623,7 +1623,7 @@ void SMetaHumanCharacterEditorWardrobeToolView::GetSlotSelectionItemForGivenItem
 {
 	for (const FMetaHumanPipelineSlotSelectionData& SlotSelectionData : InSlotSelectionData)
 	{
-		TSoftObjectPtr<UMetaHumanWardrobeItem> OutWardrobeItem;
+		FEditorOnlyAssetReference OutWardrobeItem;
 		if (SlotSelectionData.Selection.SelectedItem.TryGetExternalWardrobeItem(OutWardrobeItem) && OutWardrobeItem.IsValid() && OutWardrobeItem.ToSoftObjectPath() == ItemPath)
 		{
 			InOutSlotSelectionItem = SlotSelectionData.Selection;

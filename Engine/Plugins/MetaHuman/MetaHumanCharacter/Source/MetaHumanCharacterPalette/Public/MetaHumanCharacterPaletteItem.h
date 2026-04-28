@@ -30,8 +30,15 @@ public:
 	 */
 	METAHUMANCHARACTERPALETTE_API FText GetOrGenerateDisplayName() const;
 
-	/** Convenience function for calling LoadSynchronous on the Wardrobe Item's principal asset */
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Convenience function for calling LoadSynchronous on the Wardrobe Item's principal asset.
+	 * 
+	 * Editor only because principal assets are not guaranteed to be cooked, so we shouldn't rely
+	 * on loading them outside the editor.
+	 */
 	METAHUMANCHARACTERPALETTE_API UObject* LoadPrincipalAssetSynchronous() const;
+#endif // WITH_EDITORONLY_DATA
 
 	/** 
 	 * The Wardrobe Item that this item represents.
