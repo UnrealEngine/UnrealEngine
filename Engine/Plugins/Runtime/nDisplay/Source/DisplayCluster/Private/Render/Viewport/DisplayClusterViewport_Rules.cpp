@@ -136,7 +136,7 @@ void FDisplayClusterViewport::ResetRuntimeParameters(const UDisplayClusterConfig
 	RenderSettings.AssignMediaStates(AllMediaStates);
 
 	// Read general settings from the configuration
-	if (InConfigurationViewport)
+	if (InConfigurationViewport && Configuration->IsICVFXEnabled())
 	{
 		if (const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = Configuration->GetStageSettings())
 		{
@@ -372,11 +372,46 @@ bool FDisplayClusterViewport::CanSplitIntoTiles() const
 		return false;
 	}
 
+	// nDisplay tile splitting is ignored when MRP is active; MRP has its own tile rendering system.
+	if (Configuration->IsMoviePipelineRendering())
+	{
+		return false;
+	}
+
 	return true;
 }
 
 bool FDisplayClusterViewport::IsResourceUsedImpl(const EDisplayClusterViewportResource InResourceType) const
 {
+	if (Configuration->IsMoviePipelineRendering())
+	{
+		// In MRP rendering mode, MRP manages all standard viewport resources itself.
+		// The only resources allocated here are the two warp-blend temporaries:
+		//   InputShaderResources          - warp shader input  (RTT copy-in)
+		//   AdditionalTargetableResources - warp shader output (RTT copy-out)
+		// All other resource types are suppressed.
+		if (ProjectionPolicy.IsValid() && ProjectionPolicy->IsWarpBlendSupported(this))
+		{
+			switch (InResourceType)
+			{
+			case EDisplayClusterViewportResource::InputShaderResources:
+				return true;
+
+			case EDisplayClusterViewportResource::AdditionalTargetableResources:
+				if (ProjectionPolicy->ShouldUseAdditionalTargetableResource(this))
+				{
+					return true;
+				}
+				break;
+
+			default:
+				break;
+			};
+		}
+
+		return false;
+	}
+
 	if (RenderSettings.TileSettings.GetType() == EDisplayClusterViewportTileType::Tile)
 	{
 		// The tiled viewport does not use internal resources.
@@ -556,7 +591,7 @@ bool FDisplayClusterViewport::ShouldUseFullSizeFrameTargetableResource() const
 bool FDisplayClusterViewport::ShouldFreezeRender() const
 {
 	// Never freeze when the DCRA is exclusively locked.
-	if (Configuration->IsExclusiveLocked())
+	if (Configuration->IsRootActorExclusivelyLocked())
 	{
 		return false;
 	}

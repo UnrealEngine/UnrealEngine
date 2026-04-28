@@ -764,50 +764,48 @@ private:
 	FOnPreviewUpdated DeprecatedPreviewDelegate;
 #endif
 
-public:
+private:
+	// The exclusive lock is a symmetric relationship:
+	//   - This DCRA tracks its holders in RootActorExclusiveLockOwners (Add/RemoveRootActorExclusiveLockOwner).
+	//   - Each holder can be queried from the other side via IDisplayClusterViewportConfiguration::IsRootActorLockedByThis().
+	friend class FDisplayClusterViewportConfiguration;
+
 	/**
-	 * Registers an owner acquiring an exclusive lock on this DCRA.
-	 * While exclusively locked:
-	 *  - No proxy actors may use this DCRA simultaneously (ICVFX panel, StageApp, etc).
-	 *  - Default scene preview rendering is disabled.
-	 *  - PIE rendering is disabled.
+	 * Adds InOwner to the exclusive lock holder set.
+	 * The DCRA remains locked while at least one live holder is registered.
 	 *
-	 * Intended for scenarios where a system (e.g. Movie Pipeline) requires
-	 * sole ownership of the DCRA without interference.
+	 * @param InOwner  The viewport manager acquiring the lock.
 	 */
-	void AddExclusiveLockOwner(const void* InOwner)
-	{
-		FScopeLock Lock(&ExclusiveLockOwnersMutex);
-		ExclusiveLockOwners.Add(InOwner);
-	}
+	void AddRootActorExclusiveLockOwner(const TSharedRef<IDisplayClusterViewportManager, ESPMode::ThreadSafe> InOwner);
 
 	/**
-	 * Unregisters an owner previously registered via AddExclusiveLockOwner().
+	 * Removes InOwner from the exclusive lock holder set.
+	 *
+	 * @param InOwner  The viewport manager releasing the lock.
 	 */
-	void RemoveExclusiveLockOwner(const void* InOwner)
-	{
-		FScopeLock Lock(&ExclusiveLockOwnersMutex);
-		ExclusiveLockOwners.Remove(InOwner);
-	}
+	void RemoveRootActorExclusiveLockOwner(const TSharedRef<IDisplayClusterViewportManager, ESPMode::ThreadSafe> InOwner);
 
 	/**
-	 * Returns true if this DCRA is under an exclusive lock.
-	 * 
-	 * While exclusively locked:
-	 *  - No proxy actors may use this DCRA simultaneously (ICVFX panel, StageApp, etc).
+	 * Purges stale entries from RootActorExclusiveLockOwners:
+	 *  - Expired weak pointers (holder was destroyed).
+	 *  - Holders that no longer claim the lock (IsRootActorLockedByThis() returns false).
+	 */
+	void RemoveRootActorExpiredLockOwners();
+
+	/**
+	 * Returns true while at least one live exclusive lock holder is registered.
+	 * While locked:
+	 *  - Proxy actors (ICVFX panel, StageApp, etc.) may not use this DCRA.
 	 *  - Default scene preview rendering is disabled.
 	 *  - PIE rendering is disabled.
 	 */
-	bool IsExclusiveLocked() const
-	{
-		FScopeLock Lock(&ExclusiveLockOwnersMutex);
-		return !ExclusiveLockOwners.IsEmpty();
-	}
+	bool IsRootActorExclusivelyLocked() const;
 
 private:
-	/** Owners holding an exclusive lock on this DCRA. See AddExclusiveLockOwner(). */
-	TSet<const void*> ExclusiveLockOwners;
+	/** Viewport managers currently holding an exclusive lock on this DCRA.
+	 *  Counterpart query: IDisplayClusterViewportConfiguration::IsRootActorLockedByThis(). */
+	TSet<TWeakPtr<IDisplayClusterViewportManager, ESPMode::ThreadSafe>> RootActorExclusiveLockOwners;
 
-	/** Mutex for ExclusiveLockOwners. */
-	mutable FCriticalSection ExclusiveLockOwnersMutex;
+	/** Mutex for RootActorExclusiveLockOwners. */
+	mutable FCriticalSection RootActorExclusiveLockOwnersMutex;
 };

@@ -56,17 +56,6 @@ static FAutoConsoleVariableRef CVarDisplayClusterMultiGPUEnable(
 	ECVF_Default
 );
 
-namespace UE::DisplayCluster::Viewport
-{
-	static inline void AdjustRect(FIntRect& InOutRect, const float multX, const float multY)
-	{
-		InOutRect.Min.X *= multX;
-		InOutRect.Max.X *= multX;
-		InOutRect.Min.Y *= multY;
-		InOutRect.Max.Y *= multY;
-	}
-};
-
 ///////////////////////////////////////////////////////////////////////////////////////
 //          FDisplayClusterViewport
 ///////////////////////////////////////////////////////////////////////////////////////
@@ -85,6 +74,7 @@ FDisplayClusterViewport::FDisplayClusterViewport(
 		InConfiguration, ViewportBaseId, InViewportFlags, ViewportId, InProjectionPolicy))
 	, ViewportPreview(MakeShared< FDisplayClusterViewportPreview, ESPMode::ThreadSafe>(InConfiguration, ViewportId))
 	, UninitializedProjectionPolicy(InProjectionPolicy)
+	, Contexts(CurrentFrameData.Contexts)
 {
 	check(!ClusterNodeId.IsEmpty());
 	check(!ViewportBaseId.IsEmpty());
@@ -156,6 +146,11 @@ IDisplayClusterViewportPreview& FDisplayClusterViewport::GetViewportPreview() co
 	return ViewportPreview.Get();
 }
 
+TSharedRef<IDisplayClusterViewportProxy, ESPMode::ThreadSafe> FDisplayClusterViewport::GetViewportProxy() const
+{
+	return ViewportProxy;
+}
+
 FDisplayClusterViewportProxyData* FDisplayClusterViewport::CreateViewportProxyData()
 {
 	FDisplayClusterViewportProxyData* OutViewportProxyData = new FDisplayClusterViewportProxyData(ViewportProxy);
@@ -178,7 +173,8 @@ FDisplayClusterViewportProxyData* FDisplayClusterViewport::CreateViewportProxyDa
 	OutViewportProxyData->RemapMesh = ViewportRemap.GetRemapMesh();
 
 	OutViewportProxyData->ProjectionPolicy = ProjectionPolicy;
-	OutViewportProxyData->Contexts = Contexts;
+	
+	OutViewportProxyData->CurrentFrameData = CurrentFrameData;
 
 	OutViewportProxyData->Resources = Resources;
 	OutViewportProxyData->ViewStates = ViewStates;
@@ -518,10 +514,12 @@ float FDisplayClusterViewport::GetCustomBufferRatio(const FDisplayClusterRenderF
 void FDisplayClusterViewport::ResetFrameContexts()
 {
 	Resources.ReleaseAllResources();
-	Contexts.Empty();
 
-	PrevFrameContextsFrameNumber = 0;
-	PrevFrameContexts.Empty();
+	// Reset means this viewport is no longer rendering. Both current and previous frame data are cleared
+	// because if rendering resumes in a future frame it has no continuity with the old frame history
+	// (e.g. temporal effects such as motion blur must not bleed across the gap).
+	CurrentFrameData.Reset();
+	PreviousFrameData.Reset();
 }
 
 bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex)
@@ -537,23 +535,9 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 		return false;
 	}
 
-	// Snapshot the current contexts as the previous frame's contexts once per frame.
-	// The frame number guard prevents redundant copies when this function is called multiple times per frame.
-	if (!Contexts.IsEmpty())
-	{
-		uint32 CurrentFrameNumber = Configuration->GetRenderFrameSettings().GetFrameNumber();
-		if (PrevFrameContextsFrameNumber != CurrentFrameNumber)
-		{
-			PrevFrameContextsFrameNumber = CurrentFrameNumber;
-			PrevFrameContexts = Contexts;
-		}
-	}
-
-	FIntRect DesiredFrameTargetRect = RenderSettings.Rect;
-
-	// Apply desired frame mult
-	const FVector2D DesiredFrameMult = InFrameSettings.GetDesiredFrameMult();
-	UE::DisplayCluster::Viewport::AdjustRect(DesiredFrameTargetRect, DesiredFrameMult.X, DesiredFrameMult.Y);
+	// Scale desired frame rect
+	const FVector2D DesiredFrameMult = InFrameSettings.GetDesiredFrameMult() * InFrameSettings.RenderResolutionScale;
+	FIntRect DesiredFrameTargetRect = FDisplayClusterViewportHelpers::ScaleViewportRect(RenderSettings.Rect, DesiredFrameMult);
 
 	// Support preview in scene rendering
 	if (InFrameSettings.IsPreviewRendering())
@@ -599,8 +583,18 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 		return true;
 	}
 
-	// Release old contexts
-	Contexts.Empty();
+	// Snapshot the current contexts as the previous frame's contexts once per frame.
+	// The frame number guard prevents redundant copies when this function is called multiple times per frame.
+	const uint32 CurrentFrameNumber = Configuration->GetRenderFrameSettings().GetFrameNumber();
+	if (CurrentFrameData.FrameNumber != CurrentFrameNumber)
+	{
+		// Cache previous frame data.
+		PreviousFrameData = CurrentFrameData;
+	}
+
+	// Initialize new frame data
+	CurrentFrameData.Reset();
+	CurrentFrameData.FrameNumber = CurrentFrameNumber;
 
 	// Free all resources
 	Resources.ReleaseAllResources();
@@ -639,6 +633,42 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 		}
 
 		return false;
+	}
+
+	// When external overscan is enabled, bypass nDisplay's own overscan configuration
+	// and apply a symmetric overscan sourced from either the explicit override value or the camera view info.
+	if (Configuration->GetRenderFrameSettings().bUseExternalOverscan)
+	{
+		// External overscan applies to Outer and InnerFrustum viewports only.
+		// ChromaKey, LightCard, and UVLightCard are excluded.
+		const bool bViewportCanUseExternalOverscan = !EnumHasAnyFlags(GetViewportFlags(),
+			EDisplayClusterViewportFlags::ICVFX_ChromaKey |
+			EDisplayClusterViewportFlags::ICVFX_LightCard  |
+			EDisplayClusterViewportFlags::ICVFX_UVLightCard);
+
+		if (bViewportCanUseExternalOverscan)
+		{
+			float CameraOverscan = 0.f;
+			if (Configuration->GetRenderFrameSettings().ExternalOverscanOverride.IsSet())
+			{
+				CameraOverscan = Configuration->GetRenderFrameSettings().ExternalOverscanOverride.GetValue();
+			}
+			else
+			{
+				FMinimalViewInfo CameraViewInfo;
+				if (GetCameraViewPoint(CameraViewInfo))
+				{
+					CameraOverscan = CameraViewInfo.GetOverscan();
+				}
+			}
+
+			// CameraOverscan is a per-side fraction of the half-frustum (UE camera convention).
+			// nDisplay margin values are fractions of the full frustum extent, so divide by 2 to convert.
+			const float FrustumMargin = CameraOverscan * 0.5f;
+
+			// Apply overscan and enlarge the render target to match.
+			RenderSettings.OverscanSettings.SetSymmetricOverscan(FrustumMargin, Configuration->GetRenderFrameSettings().bExternalOverscanOversize);
+		}
 	}
 
 	// Scale context for rendering
@@ -837,6 +867,10 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 		Context.bDisableRender = !bEnableRender;
 
 		Contexts.Add(Context);
+
+		// Update internal caches for current frame
+		FMinimalViewInfo DummyViewInfo;
+		SetupViewPoint(ContextIt, DummyViewInfo);
 	}
 
 	// Reserve for resources
