@@ -216,6 +216,7 @@ void UEnum::Serialize( FArchive& Ar )
 #if UE_WITH_CONSTINIT_UOBJECT
 		checkf(!HasAnyInternalFlags(EInternalObjectFlags::Native), TEXT("Shouldn't be loading data into a compiled-in enum %s"), *GetPathName());
 #endif
+		Names.Empty(); // calls to Initialize expect an empty FNameData 
 		if (Ar.UEVer() < VER_UE4_TIGHTLY_PACKED_ENUMS)
 		{
 			TArray<FName> TempNames;
