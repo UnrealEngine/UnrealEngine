@@ -55,16 +55,26 @@ namespace AutomationScripts.Oplog
 				string manifestPath = Path.Combine(_outputDir, manifestName);
 
 				using var writer = new StreamWriter(manifestPath, append: false, encoding: new UTF8Encoding(false));
-				foreach (string file in entry.Packages.OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+				foreach (string file in entry.CookedPackages.OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
 				{
 					writer.Write(_relativeCookDir + '\\' + file.Replace('/', '\\'));
 					writer.Write("\r\n");
 				}
 
+				if (entry.UncookedFiles != null)
+				{
+					foreach (string file in entry.UncookedFiles.OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+					{
+						writer.Write(file.Replace('/', '\\'));
+						writer.Write("\r\n");
+					}
+				}
+
 				chunkListEntries.Add(string.IsNullOrEmpty(entry.Parameters)
 					? manifestName
 					: $"{manifestName} {entry.Parameters}");
-				Log.Logger.LogInformation("Wrote {Count} files to {File}", entry.Packages.Count, manifestPath);
+				int uncookedCount = entry.UncookedFiles?.Count ?? 0;
+				Log.Logger.LogInformation("Wrote {Count} files to {File}", entry.CookedPackages.Count + uncookedCount, manifestPath);
 			}
 
 			// Write pakchunklist.txt
@@ -77,6 +87,26 @@ namespace AutomationScripts.Oplog
 			}
 
 			Log.Logger.LogInformation("Wrote pakchunklist.txt with {Count} chunks to {Dir}", chunkListEntries.Count, _outputDir);
+
+			// Write pakchunklayers.txt: one line per chunk from 1..maxChunkId, each with layer 0.
+			int maxChunkId = chunkAssignment
+				.Select(e => int.TryParse(e.ChunkId, out int n) ? n : 0)
+				.DefaultIfEmpty(0)
+				.Max();
+
+			if (maxChunkId > 0)
+			{
+				string chunkLayersPath = Path.Combine(_outputDir, "pakchunklayers.txt");
+				using var layersWriter = new StreamWriter(chunkLayersPath, append: false, encoding: new UTF8Encoding(false));
+				for (int i = 1; i <= maxChunkId; i++)
+				{
+					layersWriter.Write(i);
+					layersWriter.Write('\t');
+					layersWriter.Write('0');
+					layersWriter.Write("\r\n");
+				}
+				Log.Logger.LogInformation("Wrote pakchunklayers.txt with {Count} entries to {Dir}", maxChunkId, _outputDir);
+			}
 		}
 	}
 }

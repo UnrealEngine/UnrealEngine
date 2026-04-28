@@ -3,12 +3,14 @@
 using AutomationTool;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using Microsoft.Win32;
+using Microsoft.IdentityModel.Tokens;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 using System.Threading.Tasks;
 using UnrealBuildTool;
 
@@ -46,10 +48,12 @@ namespace AutomationScripts.Oplog
 	[Help("OplogId=<id>", "Zen oplog ID")]
 	[Help("Target=<name>", "Target name to read receipt for (e.g. MyGameClient)")]
 	[Help("Configuration=<name>", "Target configuration (default: Development)")]
-	[Help("Platform=<name>", "Target platform (e.g. WindowsClient)")]
+	[Help("Platform=<name>", "Target platform (e.g. Win64)")]
+	[Help("CookPlatform=<name>", "Target platform (e.g. WindowsClient)")]
 	[Help("CookDir=<path>", "Root of the cooked output directory")]
 	[Help("OutputDir=<path>", "Directory to write pakchunkN.txt / pakchunklist.txt")]
 	[Help("GameIni=<path>", "Optional path to a Game.ini for custom assigner selection")]
+	[Help("SkipLocalization", "If localization data should not be generated")]
 	public class OplogChunkAssigner : BuildCommand
 	{
 #nullable enable
@@ -66,16 +70,67 @@ namespace AutomationScripts.Oplog
 			string targetName = ParseParamValue("Target") ?? throw new AutomationException("-Target is required");
 			string configName = ParseParamValue("Configuration", "Development") ?? "Development";
 			string platform = ParseParamValue("Platform") ?? throw new AutomationException("-Platform is required");
+			string cookPlatform = ParseParamValue("CookPlatform") ?? throw new AutomationException("-CookPlatform is required");
 			string cookDir = ParseParamValue("CookDir") ?? throw new AutomationException("-CookDir is required");
 			string outputDir = ParseParamValue("OutputDir") ?? throw new AutomationException("-OutputDir is required");
+			bool skipLocalization = ParseParam("SkipLocalization");
 
+			Run(ProjectFile, zenHost, zenPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, this);
+		}
+
+		/// <summary>
+		/// Run OplogChunkAssigner from a staging context, deriving parameters from ProjectParams and DeploymentContext.
+		/// </summary>
+		public static void RunFromStagingContext(ProjectParams Params, DeploymentContext SC)
+		{
+			if (string.IsNullOrEmpty(SC.PackageStoreData.ZenServerStore.ProjectId) || string.IsNullOrEmpty(SC.PackageStoreData.ZenServerStore.OplogId))
+			{
+				throw new AutomationException("SC.PackageStoreData.ZenServerStore must be loaded before performing chunk assignment. Ensure LoadPackageStoreData was called.");
+			}
+
+			FileReference ProjectFile = Params.RawProjectPath;
+			string zenHost = "localhost";
+			int zenPort = 8558;
+			string projectId = SC.PackageStoreData.ZenServerStore.ProjectId;
+			string oplogId = SC.PackageStoreData.ZenServerStore.OplogId;
+			string targetName = SC.StageTargets.FirstOrDefault().Receipt.TargetName;
+			string configName = SC.StageTargetConfigurations.FirstOrDefault().ToString();
+			string platform = SC.StageTargetPlatform.PlatformType.ToString();
+			string cookPlatform = SC.CookPlatform;
+			string cookDir = SC.PlatformCookDir.FullName;
+			string outputDir = Path.Combine(SC.MetadataDir.FullName, "ChunkManifest");
+			bool skipLocalization = false;
+
+			Run(ProjectFile, zenHost, zenPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, context: null);
+		}
+
+		private static void Run(
+			FileReference ProjectFile,
+			string zenHost,
+			int zenPort,
+			string projectId,
+			string oplogId,
+			string targetName,
+			string configName,
+			string platform,
+			string cookPlatform,
+			string cookDir,
+			string outputDir,
+			bool skipLocalization,
+			BuildCommand? context)
+		{
 			Logger.LogInformation("OplogChunkAssigner starting.");
 			Logger.LogInformation("  Zen:      {Host}:{Port}, project={ProjectId}, oplog={OplogId}",
 				zenHost, zenPort, projectId, oplogId);
 			Logger.LogInformation("  Target:   {Target} {Configuration}", targetName, configName);
 			Logger.LogInformation("  Platform: {Platform}", platform);
+			Logger.LogInformation("  CookPlatform: {CookPlatform}", cookPlatform);
 			Logger.LogInformation("  CookDir:  {CookDir}", cookDir);
 			Logger.LogInformation("  OutputDir:{OutputDir}", outputDir);
+
+			Logger.LogInformation($"Clearing output dir: {outputDir}");
+			var OutputFilesDir = new DirectoryInfo(outputDir);
+			OutputFilesDir.GetFiles("*.txt", SearchOption.AllDirectories).ToList().ForEach(File => File.Delete());
 
 			// ---- Read target receipt ----
 			UnrealTargetPlatform TargetPlatform = UnrealTargetPlatform.Parse(platform);
@@ -110,9 +165,8 @@ namespace AutomationScripts.Oplog
 				ProjectFile.Directory,
 				TargetPlatform);
 			ChunkAssigner Assigner = ChunkAssigner.CreateFromConfig(ProjectFile, engineIni, gameIni);
-			Assigner.context = this;
 
-			// ----Read oplog entries from Zen server ----
+			// ---- Read oplog entries from Zen server ----
 			var reader = new OplogReader(zenHost, zenPort, projectId, oplogId, gameIni);
 			IReadOnlyList<OplogEntry> entries = reader.ReadEntries();
 
@@ -132,6 +186,37 @@ namespace AutomationScripts.Oplog
 			var writer = new ChunkManifestWriter(outputDir, relativeCookDir);
 			writer.Write(chunkAssignment);
 
+			// ---- Run Commandlet ----
+			// Commandlet is used to fixup the AssetRegistry.bin as well as write out the localization files.
+			StringBuilder CommandletArgs = new();
+			if (!skipLocalization)
+			{
+				CommandletArgs.Append(" -GenerateLocalization");
+			}
+			CommandletArgs.Append($" -CookDir=\"{normalizedCookDir}\"");
+			CommandletArgs.Append($" -Platform=\"{cookPlatform}\"");
+
+			FileReference AssetRegistryFile = new FileReference($"{normalizedCookDir}/{ProjectFile.GetFileNameWithoutAnyExtensions()}/AssetRegistry.bin");
+			if (AssetRegistryFile.ToFileInfo().Exists)
+			{
+				CommandletArgs.Append($" -AssetRegistryFile=\"{AssetRegistryFile.FullName}\"");
+			}
+			else
+			{
+				Logger.LogWarning($"AssetRegistry.bin does not exist at {AssetRegistryFile.FullName}");
+			}
+
+			FileReference DevelopmentAssetRegistryFile = new FileReference($"{normalizedCookDir}/{ProjectFile.GetFileNameWithoutAnyExtensions()}/Metadata/DevelopmentAssetRegistry.bin");
+			if (DevelopmentAssetRegistryFile.ToFileInfo().Exists)
+			{
+				CommandletArgs.Append($" -DevelopmentAssetRegistryFile=\"{DevelopmentAssetRegistryFile.FullName}\"");
+			}
+			else
+			{
+				Logger.LogWarning($"DevelopmentAssetRegistry.bin does not exist at {DevelopmentAssetRegistryFile.FullName}");
+			}
+
+			CommandUtils.RunCommandlet(ProjectFile, UnrealExe: null, "ChunkAssignerCommandlet", CommandletArgs.ToString());
 			Logger.LogInformation("OplogChunkAssigner complete.");
 		}
 
