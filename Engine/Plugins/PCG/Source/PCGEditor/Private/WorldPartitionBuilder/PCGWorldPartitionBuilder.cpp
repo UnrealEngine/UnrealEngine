@@ -1337,6 +1337,7 @@ FPCGTaskId FPCGWorldPartitionBuilder::GenerateComponent(UPCGComponent* InCompone
 
 void FPCGWorldPartitionBuilder::WaitForAllAsyncEditorProcesses(UWorld* InWorld)
 {
+	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Waiting for all async editor processes..."));
 	InWorld->BlockTillLevelStreamingCompleted();
 
 	// Quite a lot of activity can happen here..
@@ -1347,6 +1348,7 @@ void FPCGWorldPartitionBuilder::WaitForAllAsyncEditorProcesses(UWorld* InWorld)
 	FDelegateHandle ActorAddedHandle = GEngine->OnLevelActorAdded().AddLambda([&bActorsStable](AActor* InActor) { bActorsStable = false; });
 	FDelegateHandle ActorDeletedHandle = GEngine->OnLevelActorDeleted().AddLambda([&bActorsStable](AActor* InActor) { bActorsStable = false; });
 
+	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Waiting for actors to be stable..."));
 	while (!bActorsStable)
 	{
 		bActorsStable = true;
@@ -1358,10 +1360,14 @@ void FPCGWorldPartitionBuilder::WaitForAllAsyncEditorProcesses(UWorld* InWorld)
 
 	// Finalize asset compilation before we potentially use them during generation. Example: static mesh collision depends on built SMs.
 	// Done before every generation to ensure everything up until now is compiled/built.
+	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Waiting for asset compilation..."));
 	FAssetCompilingManager::Get().FinishAllCompilation();
 
 	// This may execute pending construction scripts.
+	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Waiting for async tasks..."));
 	FAssetCompilingManager::Get().ProcessAsyncTasks();
+
+	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Done waiting for all async editor processes."));
 }
 
 void FPCGWorldPartitionBuilder::SetDisablePartitionActorCreationForWorld(UWorld* InWorld, bool bDisable)
