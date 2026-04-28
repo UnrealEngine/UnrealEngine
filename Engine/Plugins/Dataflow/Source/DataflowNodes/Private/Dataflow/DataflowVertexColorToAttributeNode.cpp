@@ -35,7 +35,7 @@ void FDataflowVertexColorToAttributeNode::Evaluate(UE::Dataflow::FContext& Conte
 		const FName InAttributeName = FName(GetValue(Context, &AttributeName, AttributeName));
 		if (InAttributeName.IsNone())
 		{
-			Context.Error(LOCTEXT("NoAttributeName_Msg", "Attribute name is empty, data transfer from vertex color will be skipped"));
+			Context.Error(LOCTEXT("NoAttributeName_Msg", "Attribute name is empty, data transfer from vertex color will be skipped"), this, Out);
 			SafeForwardInput(Context, &Collection, &Collection);
 			return;
 		}
@@ -45,7 +45,7 @@ void FDataflowVertexColorToAttributeNode::Evaluate(UE::Dataflow::FContext& Conte
 		const FName InVertexGroupName = VertexGroup.Name;
 		if (!InCollection.HasGroup(InVertexGroupName))
 		{
-			Context.Error(LOCTEXT("InvalidVertexGroup_Msg", "Vertex group does not exists, data transfer from vertex color will be skipped"));
+			Context.Error(LOCTEXT("InvalidVertexGroup_Msg", "Vertex group does not exists, data transfer from vertex color will be skipped"), this, Out);
 			SafeForwardInput(Context, &Collection, &Collection);
 			return;
 		}
@@ -63,7 +63,7 @@ void FDataflowVertexColorToAttributeNode::Evaluate(UE::Dataflow::FContext& Conte
 		}
 		if (!VertexColorAttribute)
 		{
-			Context.Warning(LOCTEXT("NoVertexColor_Msg", "No vertex color could be found in this collection, no data will be transfered and the attribute will be inititialized to zeros"));
+			Context.Warning(LOCTEXT("NoVertexColor_Msg", "No vertex color could be found in this collection, no data will be transfered and the attribute will be inititialized to zeros"), this, Out);
 		}
 		else
 		{
