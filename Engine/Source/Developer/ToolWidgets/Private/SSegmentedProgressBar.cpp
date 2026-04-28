@@ -297,7 +297,7 @@ FLinearColor SSegmentedProgressBar::GetSeparatorBarColor( int32 ChildIndex ) con
 		case EState::Canceled:  return Style.CanceledColor.GetSpecifiedColor();
 		case EState::Skipped:   return Style.SkippedColor.GetSpecifiedColor();
 		case EState::Completed: return Style.CompleteColor.GetSpecifiedColor(); // line indicates previous step succeeded in this case
-		case EState::Failed:	return Style.ErrorColor.GetSpecifiedColor();
+		case EState::Failed:	return Style.CompleteColor.GetSpecifiedColor(); // failed can use complete's color
 		case EState::Pending:	return Style.PendingColor.GetSpecifiedColor();
 	}
 
