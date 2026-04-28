@@ -4,6 +4,7 @@
 	D3D12Shaders.cpp: D3D shader RHI implementation.
 =============================================================================*/
 
+#include "D3D12Shaders.h"
 #include "D3D12RHIPrivate.h"
 #include "RHICoreShader.h"
 

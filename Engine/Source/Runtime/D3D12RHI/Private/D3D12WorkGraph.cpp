@@ -7,7 +7,7 @@
 #include "D3D12ExplicitDescriptorCache.h"
 #include "D3D12RHIPrivate.h"
 #include "D3D12ResourceCollection.h"
-#include "D3D12Shader.h"
+#include "D3D12Shaders.h"
 #include "D3D12TextureReference.h"
 #include "PipelineStateCache.h"
 #include "ShaderBundles.h"

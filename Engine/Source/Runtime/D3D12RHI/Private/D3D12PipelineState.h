@@ -6,7 +6,7 @@
 
 #include "Async/AsyncWork.h"
 #include "D3D12DiskCache.h"
-#include "D3D12Shader.h"
+#include "D3D12Shaders.h"
 #include "D3D12Stats.h"
 
 class FD3D12VertexShader;

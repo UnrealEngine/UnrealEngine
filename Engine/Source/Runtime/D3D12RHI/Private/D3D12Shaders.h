@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	D3D12Shader.h: D3D12 Shaders
+	D3D12Shaders.h: D3D12 Shaders
 =============================================================================*/
 
 #pragma once
