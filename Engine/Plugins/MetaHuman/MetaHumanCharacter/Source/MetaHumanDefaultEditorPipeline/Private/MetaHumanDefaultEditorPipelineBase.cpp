@@ -1248,7 +1248,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 		if (Item.SlotName == NAME_None
 			|| Item.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character
 			|| !Item.WardrobeItem
-			|| !IsWardrobeItemCompatibleWithSlot(Item.SlotName, Item.WardrobeItem)
+			|| TestWardrobeItemCompatibilityWithSlot(Item.SlotName, Item.WardrobeItem) == EMetaHumanWardrobeItemCompatibility::None
 			|| SortedItemsToExclude.Contains(ItemPath))
 		{
 			continue;
@@ -2142,9 +2142,14 @@ bool UMetaHumanDefaultEditorPipelineBase::TryUnpackObject(
 	return TryMoveObjectToAssetPackage(Object, InOutAssetPath);
 }
 
-bool UMetaHumanDefaultEditorPipelineBase::IsWardrobeItemCompatibleWithSlot(FName InSlotName, TNotNull<const UMetaHumanWardrobeItem*> InWardrobeItem) const
+EMetaHumanWardrobeItemCompatibility UMetaHumanDefaultEditorPipelineBase::TestWardrobeItemCompatibilityWithSlot(FName InSlotName, TNotNull<const UMetaHumanWardrobeItem*> InWardrobeItem) const
 {
-	const bool bIsCompatibleWithSlot = Super::IsWardrobeItemCompatibleWithSlot(InSlotName, InWardrobeItem);
+	const EMetaHumanWardrobeItemCompatibility Compatibility = Super::TestWardrobeItemCompatibilityWithSlot(InSlotName, InWardrobeItem);
+
+	if (Compatibility == EMetaHumanWardrobeItemCompatibility::None)
+	{
+		return EMetaHumanWardrobeItemCompatibility::None;
+	}
 
 	bool bIsItemValid = true;
 	
@@ -2154,7 +2159,7 @@ bool UMetaHumanDefaultEditorPipelineBase::IsWardrobeItemCompatibleWithSlot(FName
 		bIsItemValid = ValidationContext->ValidateWardrobeItem(InWardrobeItem);
 	}	
 
-	return bIsCompatibleWithSlot && bIsItemValid;
+	return bIsItemValid ? Compatibility : EMetaHumanWardrobeItemCompatibility::None;
 }
 
 void UMetaHumanDefaultEditorPipelineBase::SetValidationContext(TScriptInterface<IMetaHumanValidationContext> InValidationContext)

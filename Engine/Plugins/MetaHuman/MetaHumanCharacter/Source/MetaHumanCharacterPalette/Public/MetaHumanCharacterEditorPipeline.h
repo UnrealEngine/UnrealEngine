@@ -29,6 +29,19 @@ enum class EMetaHumanBuildStatus : uint8
 };
 
 UENUM()
+enum class EMetaHumanWardrobeItemCompatibility : uint8
+{
+	/** The Wardrobe Item is not compatible with the slot */
+	None,
+
+	/** The Wardrobe Item can be added directly to the slot */
+	Add,
+
+	/** The Wardrobe Item can be imported into the slot by calling TryImportWardrobeItem on the Collection Pipeline */
+	Import
+};
+
+UENUM()
 enum class EMetaHumanPipelineDisplayCategory : uint8
 {
 	Advanced,
@@ -62,8 +75,11 @@ public:
 	/** Returns true if an asset of the given class can be added to the given slot on a palette. */
 	METAHUMANCHARACTERPALETTE_API bool IsPrincipalAssetClassCompatibleWithSlot(FName SlotName, TNotNull<const UClass*> AssetClass) const;
 	
-	/** Returns true if the given Wardrobe Item can be added to the given slot on a palette. */
-	METAHUMANCHARACTERPALETTE_API virtual bool IsWardrobeItemCompatibleWithSlot(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem) const;
+	/** Tests whether the given Wardrobe Item is compatible with the given slot on a palette. */
+	METAHUMANCHARACTERPALETTE_API virtual EMetaHumanWardrobeItemCompatibility TestWardrobeItemCompatibilityWithSlot(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem) const;
+
+	UE_DEPRECATED(5.8, "Use TestWardrobeItemCompatibilityWithSlot instead")
+	METAHUMANCHARACTERPALETTE_API bool IsWardrobeItemCompatibleWithSlot(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem) const;
 		
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const
 		PURE_VIRTUAL(UMetaHumanCharacterEditorPipeline::GetSpecification, return NewObject<UMetaHumanCharacterEditorPipelineSpecification>(););

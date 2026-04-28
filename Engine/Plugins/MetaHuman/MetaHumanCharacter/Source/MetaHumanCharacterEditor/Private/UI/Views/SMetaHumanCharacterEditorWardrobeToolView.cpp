@@ -474,7 +474,7 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorWardrobeToolVi
 			PaletteItemKey = FoundItem->GetItemKey();
 		}
 
-		const bool bIsItemValid = Collection->GetEditorPipeline()->IsWardrobeItemCompatibleWithSlot(SlotName, Item.Get());
+		const bool bIsItemValid = Collection->GetEditorPipeline()->TestWardrobeItemCompatibilityWithSlot(SlotName, Item.Get()) == EMetaHumanWardrobeItemCompatibility::Add;
 		
 		Items.Emplace(FMetaHumanCharacterAssetViewItem(AssetData, SlotName, PaletteItemKey, nullptr, bIsItemValid));
 	}
@@ -958,7 +958,7 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorWardrobeToolVi
 			if (WardrobeItem->PrincipalAsset.IsValid() || FoundItem)
 			{
 				// If item found in collection or the asset is loaded, validate it
-				bIsItemValid = Collection->GetEditorPipeline()->IsWardrobeItemCompatibleWithSlot(SlotName, WardrobeItem);
+				bIsItemValid = Collection->GetEditorPipeline()->TestWardrobeItemCompatibilityWithSlot(SlotName, WardrobeItem) == EMetaHumanWardrobeItemCompatibility::Add;
 			}
 		}
 
@@ -1184,7 +1184,7 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 		UMetaHumanCharacterValidationContext::FScopedReport ScopedValidationReport{ ReportParams };
 		Collection->GetMutablePipeline()->GetMutableEditorPipeline()->SetValidationContext(ScopedValidationReport.Context.Get());
 
-		const bool bIsWardrobeItemItemCompatible = Collection->GetEditorPipeline()->IsWardrobeItemCompatibleWithSlot(Item->SlotName, WardrobeItem);
+		const bool bIsWardrobeItemItemCompatible = Collection->GetEditorPipeline()->TestWardrobeItemCompatibilityWithSlot(Item->SlotName, WardrobeItem) == EMetaHumanWardrobeItemCompatibility::Add;
 
 		// Check if we can use this slot
 		if (!bIsWardrobeItemItemCompatible)

@@ -194,6 +194,16 @@ protected:
 	 * This allows subclasses to rebuild any derived data.
 	 */
 	virtual void OnItemsModified();
+
+	/**
+	 * Called by TryAddItemFromWardrobeItem when TestWardrobeItemCompatibilityWithSlot returns Import.
+	 *
+	 * Subclasses that support importing Wardrobe Items with alternative pipelines should override
+	 * this to delegate to their Collection Editor Pipeline's TryCreateItemForImport.
+	 *
+	 * @return true if the item was imported and added to the palette
+	 */
+	virtual bool TryImportWardrobeItem(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> SourceWardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey);
 #endif // WITH_EDITOR
 
 	/**
