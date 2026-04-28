@@ -274,71 +274,74 @@ namespace HordeServer.Jobs
 	/// <summary>
 	/// Record used for Job Label Summary telemetry. Models a <see cref="IJob"/> and <see cref="IGraph"/>.
 	/// </summary>
-	public record JobLabelSummaryTelemetry
+	[AnalyticsTableGen]
+	[Table("ingest.horde.state_job_label_summary")]
+	public record JobLabelSummaryTelemetry : AbstractTelemetryRecord
 	{
-		/// <summary>
-		/// The telemetry event name.
-		/// </summary>
-		public string EventName { get; init; }
-
-		/// <summary>
-		/// The schema version of the telemetry.
-		/// </summary>
-		public int SchemaVersion { get; init; }
-
 		/// <summary>
 		/// The job Id.
 		/// </summary>
+		[Column("job_id")]
 		public JobId JobId { get; init; }
 
 		/// <summary>
 		/// The graph content hash.
 		/// </summary>
+		[Column("graph_content_hash")]
 		public string GraphContentHash { get; init; }
 
 		/// <summary>
 		/// The template of the job.
 		/// </summary>
+		[Column("template_id")]
 		public TemplateId TemplateId { get; init; }
 
 		/// <summary>
 		/// The stream of the job.
 		/// </summary>
+		[Column("stream_id")]
 		public StreamId StreamId { get; init; }
 
 		/// <summary>
 		/// The commit of the job. <see cref="IJob.CommitId"/>.
 		/// </summary>
+		[Column("commit_id")]
 		public string CommitId { get; init; }
 
 		/// <summary>
 		/// Array representing all labels that were successful in the job.
 		/// </summary>
+		[Column("successful_labels")]
 		public string?[] SuccessfulLabels { get; init; }
 
 		/// <summary>
 		/// Array representing all labels that were warnings in the job.
 		/// </summary>
+		[Column("warning_labels")]
 		public string?[] WarningLabels { get; init; }
 
 		/// <summary>
 		/// Array representing all labels that were failures in the job.
 		/// </summary>
+		[Column("failed_labels")]
 		public string?[] FailedLabels { get; init; }
 
 		/// <summary>
 		/// Array representing all categories that were successful in the job.
 		/// </summary>
+		[Column("successful_categories")]
 		public string?[] SuccessfulCategories { get; init; }
 
 		/// <summary>
 		/// Array representing all categories that were warnings in the job.
 		/// </summary>
+		[Column("warning_categories")]
 		public string?[] WarningCategories { get; init; }
 
 		/// <summary>
 		/// Array representing all categories that were failures in the job.
 		/// </summary>
+		[Column("failed_categories")]
 		public string?[] FailedCategories { get; init; }
 
 		/// <summary>
@@ -352,14 +355,31 @@ namespace HordeServer.Jobs
 		public static readonly int CurrentSchemaVersion = 1;
 
 		/// <summary>
+		/// Default constructor for an empty telemetry object.
+		/// </summary>
+		/// <remarks>This constructor is effectively reserved for ORM mapping.</remarks>
+		public JobLabelSummaryTelemetry() : base(DefaultEventName, CurrentSchemaVersion)
+		{
+			JobId = JobId.Empty;
+			GraphContentHash = String.Empty;
+			TemplateId = new TemplateId(String.Empty);
+			StreamId = new StreamId(String.Empty);
+			CommitId = String.Empty;
+			SuccessfulLabels = [];
+			WarningLabels = [];
+			FailedLabels = [];
+			SuccessfulCategories = [];
+			WarningCategories = [];
+			FailedCategories = [];
+		}
+
+		/// <summary>
 		/// Constructor.
 		/// </summary>
 		/// <param name="job">The job to base the telemetry on.</param>
 		/// <param name="graph">The graph to base the telemetry on.</param>
-		public JobLabelSummaryTelemetry(IJob job, IGraph graph)
+		public JobLabelSummaryTelemetry(IJob job, IGraph graph) : base(DefaultEventName, CurrentSchemaVersion)
 		{
-			EventName = DefaultEventName;
-			SchemaVersion = CurrentSchemaVersion;
 			SuccessfulLabels = [];
 			WarningLabels = [];
 			FailedLabels = [];
@@ -411,61 +431,62 @@ namespace HordeServer.Jobs
 	/// <summary>
 	/// Record used for Job Label telemetry. Models a <see cref="IJob"/> and <see cref="IGraph"/>.
 	/// </summary>
-	public record JobLabelTelemetry
+	[AnalyticsTableGen]
+	[Table("ingest.horde.state_job_label")]
+	public record JobLabelTelemetry : AbstractTelemetryRecord
 	{
-		/// <summary>
-		/// The telemetry event name.
-		/// </summary>
-		public string EventName { get; init; }
-
-		/// <summary>
-		/// The schema version of the telemetry.
-		/// </summary>
-		public int SchemaVersion { get; init; }
-
 		/// <summary>
 		/// The job Id.
 		/// </summary>
+		[Column("job_id")]
 		public JobId JobId { get; init; }
 
 		/// <summary>
 		/// The graph content hash.
 		/// </summary>
+		[Column("graph_content_hash")]
 		public string GraphContentHash { get; init; }
 
 		/// <summary>
 		/// The template of the job.
 		/// </summary>
+		[Column("template_id")]
 		public TemplateId TemplateId { get; init; }
 
 		/// <summary>
 		/// The stream of the job.
 		/// </summary>
+		[Column("stream_id")]
 		public StreamId StreamId { get; init; }
 
 		/// <summary>
 		/// The commit of the job. <see cref="IJob.CommitId"/>.
 		/// </summary>
+		[Column("commit_id")]
 		public string CommitId { get; init; }
 
 		/// <summary>
 		/// The category of the label.
 		/// </summary>
+		[Column("category")]
 		public string? Category { get; init; }
 
 		/// <summary>
 		/// The label.
 		/// </summary>
+		[Column("label")]
 		public string? Label { get; init; }
 
 		/// <summary>
 		/// The outcome of the label.
 		/// </summary>
+		[Column("outcome")]
 		public LabelOutcome? Outcome { get; init; }
 
 		/// <summary>
 		/// The state of the label.
 		/// </summary>
+		[Column("state")]
 		public LabelState? State { get; init; }
 
 		/// <summary>
@@ -479,6 +500,19 @@ namespace HordeServer.Jobs
 		public static readonly int CurrentSchemaVersion = 1;
 
 		/// <summary>
+		/// Default constructor for an empty telemetry object.
+		/// </summary>
+		/// <remarks>This constructor is effectively reserved for ORM mapping.</remarks>
+		public JobLabelTelemetry() : base(DefaultEventName, CurrentSchemaVersion)
+		{
+			JobId = JobId.Empty;
+			GraphContentHash = String.Empty;
+			TemplateId = new TemplateId(String.Empty);
+			StreamId = new StreamId(String.Empty);
+			CommitId = String.Empty;
+		}
+
+		/// <summary>
 		/// Constructor.
 		/// </summary>
 		/// <param name="job">The job to base the job label telemetry events on.</param>
@@ -487,10 +521,8 @@ namespace HordeServer.Jobs
 		/// <param name="name">The name of the label.</param>
 		/// <param name="outcome">The outcome of the label.</param>
 		/// <param name="state">The state of the label.</param>
-		public JobLabelTelemetry(IJob job, IGraph graph, string? category, string? name, LabelOutcome? outcome, LabelState? state)
+		public JobLabelTelemetry(IJob job, IGraph graph, string? category, string? name, LabelOutcome? outcome, LabelState? state) : base(DefaultEventName, CurrentSchemaVersion)
 		{
-			EventName = DefaultEventName;
-			SchemaVersion = CurrentSchemaVersion;
 			GraphContentHash = graph.Id.ToString();
 			StreamId = job.StreamId;
 			TemplateId = job.TemplateId;
@@ -502,129 +534,144 @@ namespace HordeServer.Jobs
 			State = state;
 		}
 	}
+
 	/// <summary>
 	/// Record used for Job Step Ref telemetry. Models a Job Step Ref.
 	/// </summary>
-	public record JobStepRefTelemetry
+	[AnalyticsTableGen]
+	[Table("ingest.horde.state_job_step_ref")]
+	public record JobStepRefTelemetry : AbstractTelemetryRecord
 	{
-		/// <summary>
-		/// The telemetry event name.
-		/// </summary>
-		public string EventName { get; init; }
-
-		/// <summary>
-		/// The schema version of the telemetry.
-		/// </summary>
-		public int SchemaVersion { get; init; }
-
 		/// <summary>
 		/// The job step ref id.
 		/// </summary>
+		[Column("id")]
 		public string Id { get; init; }
 
 		/// <summary>
 		/// The job id.
 		/// </summary>
+		[Column("job_id")]
 		public string JobId { get; init; }
 
 		/// <summary>
 		/// The batch id.
 		/// </summary>
+		[Column("batch_id")]
 		public string BatchId { get; init; }
 
 		/// <summary>
 		/// The step id.
 		/// </summary>
+		[Column("step_id")]
 		public string StepId { get; init; }
 
 		/// <summary>
 		/// The init time of the batch.
 		/// </summary>
+		[Column("batch_init_time")]
 		public float BatchInitTime { get; init; }
 
 		/// <summary>
 		/// The wait time of the batch.
 		/// </summary>
+		[Column("batch_wait_time")]
 		public float BatchWaitTime { get; init; }
 
 		/// <summary>
 		/// The commit id.
 		/// </summary>
+		[Column("change")]
 		public string? Change { get; init; }
 
 		/// <summary>
 		/// The job name.
 		/// </summary>
+		[Column("job_name")]
 		public string JobName { get; init; }
 
 		/// <summary>
 		/// The step finish time.
 		/// </summary>
+		[Column("finish_time")]
 		public DateTime? FinishTime { get; init; }
 
 		/// <summary>
 		/// The owning job's start time.
 		/// </summary>
+		[Column("job_start_time")]
 		public DateTime? JobStartTime { get; init; }
 
 		/// <summary>
 		/// The step name.
 		/// </summary>
+		[Column("step_name")]
 		public string StepName { get; init; }
 
 		/// <summary>
 		/// The step state.
 		/// </summary>
+		[Column("state")]
 		public JobStepState? State { get; init; }
 
 		/// <summary>
 		/// The step outcome.
 		/// </summary>
+		[Column("outcome")]
 		public JobStepOutcome? Outcome { get; init; }
 
 		/// <summary>
 		/// The pool id of the associated agent.
 		/// </summary>
+		[Column("pool_id")]
 		public PoolId? PoolId { get; init; }
 
 		/// <summary>
 		/// The start time of the step.
 		/// </summary>
+		[Column("start_time")]
 		public DateTime? StartTime { get; init; }
 
 		/// <summary>
 		/// The stream id.
 		/// </summary>
+		[Column("stream_id")]
 		public StreamId StreamId { get; init; }
 
 		/// <summary>
 		/// The template id of the owning job.
 		/// </summary>
+		[Column("template_id")]
 		public TemplateId TemplateId { get; init; }
 
 		/// <summary>
 		/// The id of the agent that ran the step.
 		/// </summary>
+		[Column("agent_id")]
 		public AgentId? AgentId { get; init; }
 
 		/// <summary>
 		/// Whether issues have been updated or not.
 		/// </summary>
+		[Column("update_issues")]
 		public bool UpdateIssues { get; init; }
 
 		/// <summary>
 		/// The duration of the step.
 		/// </summary>
+		[Column("duration")]
 		public double? Duration { get; init; }
 
 		/// <summary>
 		/// The message from the step report, if any.
 		/// </summary>
+		[Column("message")]
 		public string? Message { get; init; }
 
 		/// <summary>
 		/// The severity from the step report message, if any.
 		/// </summary>
+		[Column("message_severity")]
 		public string? MessageSeverity { get; init; }
 
 		/// <summary>
@@ -636,6 +683,25 @@ namespace HordeServer.Jobs
 		/// Current schema version.
 		/// </summary>
 		public static readonly int CurrentSchemaVersion = 2;
+
+		/// <summary>
+		/// Default constructor for an empty telemetry object.
+		/// </summary>
+		/// <remarks>This constructor is effectively reserved for ORM mapping.</remarks>
+		public JobStepRefTelemetry() : base(DefaultEventName, CurrentSchemaVersion)
+		{
+			Id = String.Empty;
+			JobId = String.Empty;
+			BatchId = String.Empty;
+			StepId = String.Empty;
+			BatchInitTime = 0;
+			BatchWaitTime = 0;
+			JobName = String.Empty;
+			StepName = String.Empty;
+			StreamId = new StreamId(String.Empty);
+			TemplateId = new TemplateId(String.Empty);
+			UpdateIssues = false;
+		}
 
 		/// <summary>
 		/// Constructor.
@@ -662,10 +728,8 @@ namespace HordeServer.Jobs
 		/// <param name="duration">The duration of the step.</param>
 		/// <param name="message">The message from the step report, if any.</param>
 		/// <param name="messageSeverity">The severity from the step report message, if any.</param>
-		public JobStepRefTelemetry(string id, string jobId, string batchId, string stepId, AgentId? agentId, float batchInitTime, float batchWaitTime, string? change, DateTime? finishTime, string jobName, DateTime? jobStartTime, string stepName, JobStepState? state, JobStepOutcome? outcome, PoolId? poolId, DateTime? startTime, StreamId streamId, TemplateId templateId, bool updateIssues, double? duration, string? message = null, string? messageSeverity = null)
+		public JobStepRefTelemetry(string id, string jobId, string batchId, string stepId, AgentId? agentId, float batchInitTime, float batchWaitTime, string? change, DateTime? finishTime, string jobName, DateTime? jobStartTime, string stepName, JobStepState? state, JobStepOutcome? outcome, PoolId? poolId, DateTime? startTime, StreamId streamId, TemplateId templateId, bool updateIssues, double? duration, string? message = null, string? messageSeverity = null) : base(DefaultEventName, CurrentSchemaVersion)
 		{
-			EventName = DefaultEventName;
-			SchemaVersion = CurrentSchemaVersion;
 			Id = id;
 			JobId = jobId;
 			BatchId = batchId;
