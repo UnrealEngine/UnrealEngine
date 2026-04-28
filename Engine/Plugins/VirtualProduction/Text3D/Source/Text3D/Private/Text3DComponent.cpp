@@ -370,7 +370,6 @@ void UText3DComponent::Serialize(FArchive& InArchive)
 void UText3DComponent::PostEditImport()
 {
 	Super::PostEditImport();
-	CleanupRenderer();
 	RequestUpdate(EText3DRendererFlags::All);
 }
 
@@ -1092,25 +1091,6 @@ void UText3DComponent::OnFontPropertiesChanged()
 {
 	RefreshTypeface();
 	RequestUpdate(EText3DRendererFlags::All);
-}
-
-void UText3DComponent::CleanupRenderer()
-{
-	TArray<UObject*> OwnedObjects;
-	GetObjectsWithOuter(this, OwnedObjects, EGetObjectsFlags::None);
-
-	for (UObject* OwnedObject : OwnedObjects)
-	{
-		if (UText3DRendererBase* Renderer = Cast<UText3DRendererBase>(OwnedObject))
-		{
-			if (Renderer != TextRenderer)
-			{
-				Renderer->Clear();
-				Renderer->Destroy();
-				Renderer->MarkAsGarbage();
-			}
-		}
-	}
 }
 
 TArray<FName> UText3DComponent::GetTypefaceNames() const

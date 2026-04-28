@@ -515,9 +515,6 @@ protected:
 	/** Called when font options are changed */
 	void OnFontPropertiesChanged();
 
-	/** Clear renderer after duplication to avoid duplicated characters */
-	void CleanupRenderer();
-
 	/** The renderer class to use to create the text geometry */
 	UPROPERTY(EditAnywhere, Setter, Getter, Category="Text", NoClear, meta=(ShowDisplayNames, AllowPrivateAccess="true"))
 	TSubclassOf<UText3DRendererBase> TextRendererClass;

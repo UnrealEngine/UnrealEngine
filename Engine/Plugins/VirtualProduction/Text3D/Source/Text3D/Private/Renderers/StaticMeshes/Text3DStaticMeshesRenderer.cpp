@@ -371,6 +371,10 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 		return;
 	}
 
+	// Adding to/removing from the CharacterMeshesPool doesn't set/clear the transient flags
+	// so needs to be done manually here
+	constexpr EObjectFlags PoolFlags = RF_Transient | RF_DuplicateTransient | RF_TextExportTransient;
+
 	if (RemainingCharacterCount > 0)
 	{
 		FDetachmentTransformRules DetachmentRule = FDetachmentTransformRules::KeepRelativeTransform;
@@ -392,6 +396,7 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 
 				if (MeshComponent->GetOwner() == Actor)
 				{
+					MeshComponent->SetFlags(PoolFlags);
 					CharacterMeshesPool.Add(MeshComponent);
 				}
 			}
@@ -428,6 +433,7 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 			{
 				// Re-allow the component to auto register (pooled components have this changed to off)
 				MeshComponent->bAutoRegister = true;
+				MeshComponent->ClearFlags(PoolFlags);
 				Actor->AddOwnedComponent(MeshComponent);
 				CharacterMeshes.Add(MeshComponent);
 				MeshComponent->RegisterComponent();
