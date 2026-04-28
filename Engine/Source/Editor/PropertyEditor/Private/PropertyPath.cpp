@@ -5,6 +5,7 @@
 #include "UObject/PropertyPathName.h"
 #include "UObject/PropertyTypeName.h"
 #include "UObject/PropertyPathFunctions.h"
+#include "UObject/PropertyOptional.h"
 
 TArray<UE::FPropertyPathName> FPropertyPath::ToPropertyPathName() const
 {
@@ -29,6 +30,11 @@ TArray<UE::FPropertyPathName> FPropertyPath::ToPropertyPathName() const
 			{
 				ArrayIndex = Properties[PropIndex].ArrayIndex;
 			}
+		}
+		else if (Info.Property->IsA<FOptionalProperty>())
+		{
+			// FPropertyPaths store the inner type of optionals as separate entries but FPropertyPathNames don't
+			++PropIndex;
 		}
 
 		PathName.Push({ Info.Property->GetFName(), TypeName.Build(), ArrayIndex });
