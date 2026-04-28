@@ -83,6 +83,12 @@ void UMetaHumanCharacterInstance::Assemble(
 				continue;
 			}
 
+			// Skip any empty keys in case assets have been force-deleted, leaving empty keys behind
+			if (OverriddenItemPair.Key.IsEmpty())
+			{
+				continue;
+			}
+
 			if (OverriddenItemPair.Value.GetPropertyBagStruct() == ItemBuiltData->AssemblyParameters.GetPropertyBagStruct())
 			{
 				// The override struct is identical to the original struct, so use it directly
@@ -103,6 +109,12 @@ void UMetaHumanCharacterInstance::Assemble(
 
 				CurrentParams.CopyMatchingValuesByName(OverriddenItemPair.Value);
 			}
+		}
+
+		// Add overrides for the Collection's own Instance Parameters
+		if (OverriddenCollectionInstanceParameters.IsValid())
+		{
+			CurrentOverriddenAssemblyParameters.Edit().Add(FMetaHumanPaletteItemPath::Collection, OverriddenCollectionInstanceParameters);
 		}
 	}
 	
@@ -280,6 +292,7 @@ void UMetaHumanCharacterInstance::CopyContentsFrom(TNotNull<const UMetaHumanChar
 	// There aren't any subobjects under here that would need to be duplicated to a new Outer, for
 	// example.
 	OverriddenInstanceParameters = Other->OverriddenInstanceParameters;
+	OverriddenCollectionInstanceParameters = Other->OverriddenCollectionInstanceParameters;
 	SlotSelections = Other->SlotSelections;
 }
 
@@ -536,9 +549,16 @@ TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> UMetaHumanCharacterInstan
 	return Result;
 }
 
-const TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& UMetaHumanCharacterInstance::GetOverriddenInstanceParameters() const
+TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> UMetaHumanCharacterInstance::GetOverriddenInstanceParameters() const
 {
-	return OverriddenInstanceParameters;
+	TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> Result = OverriddenInstanceParameters;
+	
+	if (OverriddenCollectionInstanceParameters.IsValid())
+	{
+		Result.Add(FMetaHumanPaletteItemPath::Collection, OverriddenCollectionInstanceParameters);
+	}
+
+	return Result;
 }
 
 FInstancedPropertyBag UMetaHumanCharacterInstance::GetCurrentInstanceParametersForItem(const FMetaHumanPaletteItemPath& ItemPath) const
@@ -586,8 +606,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return FInstancedPropertyBag();
 	}
 
-	const FInstancedPropertyBag* OverriddenParameters = OverriddenInstanceParameters.Find(ItemPath);
-	if (!OverriddenParameters)
+	const FInstancedPropertyBag* OverriddenParameters = ItemPath.IsEmpty() ? &OverriddenCollectionInstanceParameters : OverriddenInstanceParameters.Find(ItemPath);
+	if (!OverriddenParameters || !OverriddenParameters->IsValid())
 	{
 		return *OriginalParameters;
 	}
@@ -607,7 +627,7 @@ EMetaHumanInstanceParameterOverrideResult UMetaHumanCharacterInstance::OverrideI
 		return Result;
 	}
 	
-	FInstancedPropertyBag& OverriddenParameters = OverriddenInstanceParameters.FindOrAdd(ItemPath);
+	FInstancedPropertyBag& OverriddenParameters = ItemPath.IsEmpty() ? OverriddenCollectionInstanceParameters : OverriddenInstanceParameters.FindOrAdd(ItemPath);
 
 	// Merge new parameter values into any existing ones
 	if (OverriddenParameters.IsValid())
@@ -808,11 +828,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 void UMetaHumanCharacterInstance::ClearAllOverriddenInstanceParameters()
 {
 	OverriddenInstanceParameters.Reset();
+	OverriddenCollectionInstanceParameters.Reset();
 }
 
 void UMetaHumanCharacterInstance::ClearOverriddenInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath)
 {
-	OverriddenInstanceParameters.Remove(ItemPath);
+	if (ItemPath == FMetaHumanPaletteItemPath::Collection)
+	{
+		OverriddenCollectionInstanceParameters.Reset();
+	}
+	else
+	{
+		OverriddenInstanceParameters.Remove(ItemPath);
+	}
 }
 
 #if WITH_EDITOR
@@ -831,13 +859,29 @@ bool UMetaHumanCharacterInstance::TryUnpack(const FString& TargetFolder)
 
 	return Pipeline->TryUnpackInstanceAssets(this, AssemblyOutput, AssemblyAssetMetadata, TargetFolder);
 }
+
+void UMetaHumanCharacterInstance::PostLoad()
+{
+	Super::PostLoad();
+
+	for (TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag>::TIterator It = OverriddenInstanceParameters.CreateIterator(); It; ++It)
+	{
+		// The Collection's parameters are stored in OverriddenCollectionInstanceParameters, so any 
+		// empty keys in here must be due to force-deleted assets.
+		if (It.Key().IsEmpty())
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
 #endif // WITH_EDITOR
 
 EMetaHumanInstanceParameterOverrideResult UMetaHumanCharacterInstance::ApplyOverriddenInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath) const
 {
-	const FInstancedPropertyBag* OverriddenParameters = OverriddenInstanceParameters.Find(ItemPath);
+	const FInstancedPropertyBag* OverriddenParameters = ItemPath.IsEmpty() ? &OverriddenCollectionInstanceParameters : OverriddenInstanceParameters.Find(ItemPath);
 
 	if (!OverriddenParameters
+		|| !OverriddenParameters->IsValid()
 		|| !Collection
 		|| !AssemblyOutput.IsValid())
 	{
