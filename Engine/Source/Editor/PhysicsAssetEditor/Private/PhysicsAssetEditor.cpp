@@ -4631,6 +4631,9 @@ void FPhysicsAssetEditor::HandlePreviewSceneCreated(const TSharedRef<IPersonaPre
 	// (example: setting a property on a body that is type "simulated" will recreate the state from USkeletalBodySetup::PostEditChangeProperty and let the body simulating (UE-107308)
 	SharedData->EditorSkelComp->RegisterOnPhysicsCreatedDelegate(FOnSkelMeshPhysicsCreated::CreateLambda([this]()
 		{
+			// Suppress details panel rebuilds while handling physics state recreation.
+			TGuardValue<bool> RecreatingGuard(bIsRecreatingPhysicsState, true);
+
 			// let's make sure nothing is simulating and that all necessary state are in proper order
 			SharedData->EnableSimulation(false);
 		}));
