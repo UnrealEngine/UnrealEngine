@@ -3,11 +3,6 @@
 #pragma once
 
 #include "Components/ListView.h"
-#include "Widgets/Views/SListView.h"
-#include "CommonButtonBase.h"
-#include "Slate/SObjectTableRow.h"
-#include "Widgets/SWindow.h"
-#include "Framework/Application/SlateUser.h"
 #include "CommonListView.generated.h"
 
 #define UE_API COMMONUI_API
@@ -26,44 +21,29 @@ public:
 	{
 		if (bScrollToSelectedOnFocus && (InFocusEvent.GetCause() == EFocusCause::Navigation || InFocusEvent.GetCause() == EFocusCause::SetDirectly))
 		{
-			if (this->HasValidItemsSource() && this->GetItems().Num() > 0)
+			// Set selection to the first item in a list if no items are selected.
+			// If bReturnFocusToSelection is true find the last selected object and focus on that.
+			if (this->GetItems().Num() > 0)
 			{
 				typename TListTypeTraits<ItemType>::NullableType ItemNavigatedTo = TListTypeTraits<ItemType>::MakeNullPtr();
-
-				if (this->bEnableProximateEntryNavigation)
+				if (this->GetNumItemsSelected() == 0)
 				{
-					// bReturnFocusToSelection takes priority; TryResolveProximateFocusEntry handles the rest.
-					if (this->bReturnFocusToSelection && TListTypeTraits<ItemType>::IsPtrValid(this->SelectorItem))
-					{
-						ItemNavigatedTo = this->SelectorItem;
-					}
-					this->TryResolveProximateFocusEntry(ItemNavigatedTo, InFocusEvent.GetUser());
+					ItemNavigatedTo = this->GetItems()[0];
 				}
-				else
+				else if (this->bReturnFocusToSelection && TListTypeTraits<ItemType>::IsPtrValid(this->SelectorItem))
 				{
-					// Original behavior unchanged.
-					if (this->GetNumItemsSelected() == 0)
-					{
-						ItemNavigatedTo = this->GetItems()[0];
-					}
-					else if (this->bReturnFocusToSelection && TListTypeTraits<ItemType>::IsPtrValid(this->SelectorItem))
-					{
-						ItemNavigatedTo = this->SelectorItem;
-					}
-					// Fallback: always land on item 0 so focus is never stranded on the container.
-					if (!TListTypeTraits<ItemType>::IsPtrValid(ItemNavigatedTo))
-					{
-						ItemNavigatedTo = this->GetItems()[0];
-					}
+					ItemNavigatedTo = this->SelectorItem;
 				}
 
 				if (TListTypeTraits<ItemType>::IsPtrValid(ItemNavigatedTo))
 				{
 					ItemType SelectedItem = TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType(ItemNavigatedTo);
 
+					// Preselect the first valid widget so these calls do not internally select something different
 					TOptional<ItemType> FirstValidItem = this->Private_FindNextSelectableOrNavigable(SelectedItem);
 					if (FirstValidItem.IsSet())
 					{
+						// Only select the item if that's desired, otherwise only update SelectorItem
 						if (this->bSelectItemOnNavigation)
 						{
 							this->SetSelection(FirstValidItem.GetValue(), ESelectInfo::OnNavigation);
@@ -72,6 +52,7 @@ public:
 						{
 							this->SelectorItem = FirstValidItem.GetValue();
 						}
+
 						this->RequestNavigateToItem(FirstValidItem.GetValue(), InFocusEvent.GetUser());
 					}
 				}
@@ -80,279 +61,6 @@ public:
 		bScrollToSelectedOnFocus = true;
 
 		return SListView<ItemType>::OnFocusReceived(MyGeometry, InFocusEvent);
-	}
-
-	virtual void OnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent) override
-	{
-		SListView<ItemType>::OnFocusChanging(PreviousFocusPath, NewWidgetPath, InFocusEvent);
-
-		if (!NewWidgetPath.IsValid())
-		{
-			return;
-		}
-
-		const TSharedPtr<SWidget> NewWidget = NewWidgetPath.GetLastWidget();
-		if (this->bEnableProximateEntryNavigation && NewWidget.IsValid() && NewWidget.Get() != this && NewWidgetPath.ContainsWidget(this))
-		{
-			if (!PreviousFocusPath.ContainsWidget(this) || !TListTypeTraits<ItemType>::IsPtrValid(this->SelectorItem))
-			{
-				this->SyncSelectorItemFromFocusPath(NewWidgetPath, InFocusEvent.GetUser());
-			}
-
-			// Keep IntraEntrySourceWidget current for intra-entry/cross-entry spatial routing.
-			// When focus lands on the row, seed from GetDesiredFocusWidget().
-			// When it lands on a sub-widget directly, cache it as-is.
-			TSharedPtr<SWidget> RowWidget;
-			if (TListTypeTraits<ItemType>::IsPtrValid(this->SelectorItem))
-			{
-				const ItemType CurrentItem = TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType(this->SelectorItem);
-				if (const TSharedPtr<ITableRow> CurrentRow = this->WidgetFromItem(CurrentItem))
-				{
-					RowWidget = CurrentRow->AsWidget();
-				}
-			}
-
-			if (RowWidget.IsValid() && NewWidget == RowWidget)
-			{
-				// Row received focus - seed from GetDesiredFocusWidget() for intra-entry spatial routing.
-				const UUserWidget* EntryWidget =
-					static_cast<const SObjectTableRow<ItemType>*>(RowWidget.Get())->GetUserWidget();
-				if (EntryWidget && !EntryWidget->IsA<UCommonButtonBase>())
-				{
-					if (const UWidget* DesiredFocus = EntryWidget->GetDesiredFocusWidget())
-					{
-						IntraEntrySourceWidget = DesiredFocus->GetCachedWidget();
-					}
-				}
-			}
-			else
-			{
-				// Sub-widget received focus - cache it directly.
-				IntraEntrySourceWidget = NewWidget;
-			}
-
-			bool bIsOutermostList = true;
-			for (int32 i = 0; i < NewWidgetPath.Widgets.Num(); ++i)
-			{
-				if (&NewWidgetPath.Widgets[i].Widget.Get() == this) break;
-				if (NewWidgetPath.Widgets[i].Widget->IsTableView())
-				{
-					bIsOutermostList = false;
-					break;
-				}
-			}
-			if (bIsOutermostList)
-			{
-				this->ScrollNestedClippedWidgetIntoView(*NewWidget);
-			}
-		}
-		else if (this->bEnableProximateEntryNavigation && NewWidget.IsValid() && NewWidget.Get() == this && InFocusEvent.GetCause() == EFocusCause::Navigation && !PreviousFocusPath.ContainsWidget(this))
-		{
-			// Focus entered this list from an external widget. The escape block in SListView::OnNavigation
-			// only fires for other lists, so no context has been written yet. Infer the navigation
-			// direction geometrically and seed the context so OnFocusReceived can find the proximate item.
-			if (!FSlateApplication::Get().GetPendingNavigationContext<UE::Slate::Private::FListViewNavigationContext>(InFocusEvent.GetUser()).IsValid())
-			{
-				if (const TSharedPtr<SWidget> PreviousWidget = PreviousFocusPath.GetLastWidget().Pin())
-				{
-					const FSlateRect SourceRect = PreviousWidget->GetCachedGeometry().GetRenderBoundingRect();
-					const FSlateRect ListRect   = this->GetCachedGeometry().GetRenderBoundingRect();
-
-					EUINavigation InferredType = EUINavigation::Invalid;
-					if      (SourceRect.Bottom <= ListRect.Top)    InferredType = EUINavigation::Down;
-					else if (SourceRect.Top    >= ListRect.Bottom) InferredType = EUINavigation::Up;
-					else if (SourceRect.Right  <= ListRect.Left)   InferredType = EUINavigation::Right;
-					else if (SourceRect.Left   >= ListRect.Right)  InferredType = EUINavigation::Left;
-
-					if (InferredType != EUINavigation::Invalid)
-					{
-						TSharedRef<UE::Slate::Private::FListViewNavigationContext> NavContext =
-							MakeShared<UE::Slate::Private::FListViewNavigationContext>();
-						NavContext->SourceWidget   = PreviousWidget;
-						NavContext->NavigationType = InferredType;
-						FSlateApplication::Get().SetPendingNavigationContext(InFocusEvent.GetUser(), NavContext);
-					}
-				}
-			}
-		}
-	}
-
-	virtual FNavigationReply OnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent) override
-	{
-		if (!this->bEnableProximateEntryNavigation)
-		{
-			return SListView<ItemType>::OnNavigation(MyGeometry, InNavigationEvent);
-		}
-
-		// Snapshot the precise source widget before calling super - SListView::OnNavigation's
-		// escape block overwrites the pending context's SourceWidget with the full row; we upgrade it below.
-		TSharedPtr<SWidget> SourceWidget = IntraEntrySourceWidget.Pin();
-		if (!SourceWidget.IsValid())
-		{
-			if (const TSharedPtr<FSlateUser> User = FSlateApplication::Get().GetUser(InNavigationEvent.GetUserIndex()))
-			{
-				SourceWidget = User->GetFocusedWidget();
-			}
-		}
-
-		// Intra-entry navigation: route focus between focusable widgets within the current entry.
-		if (SourceWidget.IsValid() && TListTypeTraits<ItemType>::IsPtrValid(this->SelectorItem))
-		{
-			const ItemType CurrentItem = TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType(this->SelectorItem);
-			if (const TSharedPtr<ITableRow> CurrentRow = this->WidgetFromItem(CurrentItem))
-			{
-				const TSharedRef<SWidget> RowWidget = CurrentRow->AsWidget();
-				const UUserWidget* EntryWidget =
-					static_cast<const SObjectTableRow<ItemType>*>(&RowWidget.Get())->GetUserWidget();
-
-				if (EntryWidget && !EntryWidget->IsA<UCommonButtonBase>())
-				{
-					if (const TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(SourceWidget.ToSharedRef()))
-					{
-						const FArrangedWidget SourceArranged(SourceWidget.ToSharedRef(), SourceWidget->GetCachedGeometry());
-						const FArrangedWidget BoundaryArranged(RowWidget, RowWidget->GetCachedGeometry());
-
-						if (const TSharedPtr<SWidget> IntraEntryTarget = Window->GetHittestGrid().FindNextFocusableWidget(
-							SourceArranged,
-							InNavigationEvent.GetNavigationType(),
-							FNavigationReply::Stop(),
-							BoundaryArranged,
-							InNavigationEvent.GetUserIndex()))
-						{
-							// Route to the intra-entry target without advancing selection.
-							IntraEntrySourceWidget.Reset();
-							FSlateApplication::Get().SetUserFocus(
-								InNavigationEvent.GetUserIndex(),
-								IntraEntryTarget.ToSharedRef(),
-								EFocusCause::Navigation);
-							return FNavigationReply::Explicit(nullptr);
-						}
-					}
-				}
-			}
-		}
-
-		// No intra-entry target found: let SListView handle navigation.
-		const FNavigationReply Reply = SListView<ItemType>::OnNavigation(MyGeometry, InNavigationEvent);
-
-		// Upgrade the pending context's SourceWidget to the precise sub-widget so the receiving
-		// list's FindProximateBoundaryItem uses the button rect rather than the full row rect.
-		if (const TSharedPtr<UE::Slate::Private::FListViewNavigationContext> NavContext =
-			FSlateApplication::Get().GetPendingNavigationContext<UE::Slate::Private::FListViewNavigationContext>(InNavigationEvent.GetUserIndex()))
-		{
-			if (const TSharedPtr<SWidget> PreciseSource = IntraEntrySourceWidget.Pin())
-			{
-				NavContext->SourceWidget = PreciseSource;
-			}
-		}
-		IntraEntrySourceWidget.Reset();
-
-		// Cross-entry proximate focus: resolve focus to the nearest focusable widget in the newly selected entry.
-		if (Reply.GetBoundaryRule() == EUINavigationRule::Explicit && SourceWidget.IsValid() && TListTypeTraits<ItemType>::IsPtrValid(this->SelectorItem))
-		{
-			// Reset any previously deferred cross-entry proximate focus state before deciding what to do this frame.
-			this->PendingScrollContextWidget.Reset();
-			this->PendingProximateNavType = EUINavigation::Invalid;
-
-			const ItemType NewItem = TListTypeTraits<ItemType>::NullableItemTypeConvertToItemType(this->SelectorItem);
-			if (const TSharedPtr<ITableRow> NewRow = this->WidgetFromItem(NewItem))
-			{
-				const TSharedRef<SWidget> RowWidget = NewRow->AsWidget();
-				const UUserWidget* EntryWidget =
-					static_cast<const SObjectTableRow<ItemType>*>(&RowWidget.Get())->GetUserWidget();
-
-				if (EntryWidget && !EntryWidget->IsA<UCommonButtonBase>())
-				{
-					if (const TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(SourceWidget.ToSharedRef()))
-					{
-						const FArrangedWidget SourceArranged(SourceWidget.ToSharedRef(), SourceWidget->GetCachedGeometry());
-						const FArrangedWidget BoundaryArranged(RowWidget, RowWidget->GetCachedGeometry());
-
-						if (const TSharedPtr<SWidget> ProximateChild = Window->GetHittestGrid().FindNextFocusableWidget(
-							SourceArranged,
-							InNavigationEvent.GetNavigationType(),
-							FNavigationReply::Stop(),
-							BoundaryArranged,
-							InNavigationEvent.GetUserIndex()))
-						{
-							const FSlateRect ListRect  = this->GetCachedGeometry().GetRenderBoundingRect();
-							const FSlateRect ChildRect = ProximateChild->GetCachedGeometry().GetRenderBoundingRect();
-							const bool bFullyVisible   = ChildRect.Top >= ListRect.Top && ChildRect.Bottom <= ListRect.Bottom &&
-							                             ChildRect.Left >= ListRect.Left && ChildRect.Right <= ListRect.Right;
-
-							if (bFullyVisible)
-							{
-								FSlateApplication::Get().SetUserFocus(
-									InNavigationEvent.GetUserIndex(),
-									ProximateChild.ToSharedRef(),
-									EFocusCause::Navigation);
-
-								// Suppress the pending RequestNavigateToItem focus override - it always
-								// routes to DesiredFocusWidget regardless of navigation direction.
-								this->bNavigateOnScrollIntoView = false;
-							}
-							else
-							{
-								// Target is partially clipped: defer cross-entry proximate focus to
-								// NotifyItemScrolledIntoView so ScrollIntoView can bring the entry fully into view first.
-								// Consumed by NotifyItemScrolledIntoView
-								this->PendingScrollContextWidget = SourceWidget;
-								this->PendingProximateNavType = InNavigationEvent.GetNavigationType();
-							}
-						}
-						else
-						{
-							// ProximateChild not found (tiles may be culled/not yet generated).
-							// Defer cross-entry proximate focus to NotifyItemScrolledIntoView.
-							// Consumed by NotifyItemScrolledIntoView
-							this->PendingScrollContextWidget = SourceWidget;
-							this->PendingProximateNavType = InNavigationEvent.GetNavigationType();
-						}
-					}
-				}
-			}
-			else
-			{
-				// Destination entry is off-screen: defer cross-entry proximate focus to NotifyItemScrolledIntoView.
-				// Consumed by NotifyItemScrolledIntoView
-				this->PendingScrollContextWidget = SourceWidget;
-				this->PendingProximateNavType = InNavigationEvent.GetNavigationType();
-			}
-		}
-
-		return Reply;
-	}
-
-	virtual void NotifyItemScrolledIntoView() override
-	{
-		if (!this->bEnableProximateEntryNavigation)
-		{
-			SListView<ItemType>::NotifyItemScrolledIntoView();
-			return;
-		}
-
-		const TSharedPtr<SWidget> Source  = this->PendingScrollContextWidget.Pin();
-		const EUINavigation       NavType = this->PendingProximateNavType;
-		this->PendingScrollContextWidget.Reset();
-		this->PendingProximateNavType = EUINavigation::Invalid;
-
-		if (Source.IsValid() && NavType != EUINavigation::Invalid)
-		{
-			TSharedRef<UE::Slate::Private::FListViewNavigationContext> NavContext =
-				MakeShared<UE::Slate::Private::FListViewNavigationContext>();
-			NavContext->SourceWidget    = Source;
-			NavContext->NavigationType  = NavType;
-
-			FSlateApplication::Get().SetPendingNavigationContext(this->UserRequestingScrollIntoView, NavContext);
-		}
-
-		SListView<ItemType>::NotifyItemScrolledIntoView();
-	}
-
-	virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override
-	{
-		SListView<ItemType>::OnFocusLost(InFocusEvent);
-		this->bNavigateOnScrollIntoView = false;
 	}
 
 	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override
@@ -385,16 +93,8 @@ public:
 		return SListView<ItemType>::OnTouchEnded(MyGeometry, InTouchEvent);
 	}
 
-
 protected:
-	/** Last sub-widget that held focus within an entry. Written by OnFocusChanging;
-	 * consumed by OnNavigation intra-entry navigation and the cross-list source precision correction.
-	 */
-	TWeakPtr<SWidget> IntraEntrySourceWidget;
-
 	bool bScrollToSelectedOnFocus = true;
-
-private:
 };
 
 //////////////////////////////////////////////////////////////////////////
