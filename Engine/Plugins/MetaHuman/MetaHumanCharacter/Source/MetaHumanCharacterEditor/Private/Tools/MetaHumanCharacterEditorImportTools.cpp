@@ -259,7 +259,12 @@ void UMetaHumanCharacterImportFromDNAProperties::PostEditChangeProperty(FPropert
 
 bool UMetaHumanCharacterImportFromDNAProperties::CanImportMesh() const
 {
-	return !DNABody.FilePath.IsEmpty() && !ImportOptions.bImportWholeRig;
+	if (ImportOptions.bImportWholeRig)
+	{
+		return !DNABody.FilePath.IsEmpty() || !DNAHead.FilePath.IsEmpty();
+	}
+	
+	return !DNABody.FilePath.IsEmpty();
 }
 
 void UMetaHumanCharacterImportFromDNAProperties::ImportMesh()
@@ -273,15 +278,12 @@ void UMetaHumanCharacterImportFromDNAProperties::ImportMesh()
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	TArray<FVector3f> OutVertices;
 	TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromFile(DNABody.FilePath, EDNADataLayer::All);
+	TSharedPtr<IDNAReader> HeadDNAReader = ReadDNAFromFile(DNAHead.FilePath, EDNADataLayer::All);
+	
 	EImportErrorCode ErrorCode = EImportErrorCode::Success;
-	if (!BodyDNAReader.IsValid())
+	if (!DNABody.FilePath.IsEmpty() && !DNAHead.FilePath.IsEmpty())
 	{
-		ErrorCode = EImportErrorCode::InvalidInputData;
-	}
-	if (ErrorCode == EImportErrorCode::Success)
-	{
-		TSharedPtr<IDNAReader> HeadDNAReader = ReadDNAFromFile(DNAHead.FilePath, EDNADataLayer::All);
-		if (HeadDNAReader.IsValid() && !DNAHead.FilePath.IsEmpty())
+		if (BodyDNAReader.IsValid() && HeadDNAReader.IsValid())
 		{
 			ErrorCode = Subsystem->GetMeshForBodyConforming(Character, BodyDNAReader.ToSharedRef(), HeadDNAReader, OutVertices);
 		}
@@ -289,6 +291,21 @@ void UMetaHumanCharacterImportFromDNAProperties::ImportMesh()
 		{
 			ErrorCode = EImportErrorCode::InvalidInputData;
 		}
+	}
+	else if (!DNABody.FilePath.IsEmpty())
+	{
+		if (BodyDNAReader.IsValid())
+		{
+			ErrorCode = Subsystem->GetMeshForBodyConforming(Character, BodyDNAReader.ToSharedRef(), nullptr, OutVertices);
+		}
+		else
+		{
+			ErrorCode = EImportErrorCode::InvalidInputData;
+		}
+	}
+	else
+	{
+		ErrorCode = EImportErrorCode::InvalidInputData;
 	}
 
 	if (ErrorCode == EImportErrorCode::Success && Subsystem->SetBodyMesh(Character, OutVertices, BodyParams.bAutoRigHelperJoints))
@@ -354,7 +371,7 @@ void UMetaHumanCharacterImportFromDNAProperties::Conform()
 	{
 		if (BodyErrorCode == EImportErrorCode::Success)
 		{
-			BodyErrorCode = Subsystem->GetMeshForBodyConforming(Character, BodyDNAReader.ToSharedRef(), bIsAligningHead ? HeadDNAReader : nullptr, OutVertices);
+			BodyErrorCode = Subsystem->GetMeshForBodyConforming(Character, BodyDNAReader.ToSharedRef(), bIsAligningHead ? nullptr : HeadDNAReader, OutVertices);
 		}
 		else
 		{
@@ -400,6 +417,7 @@ void UMetaHumanCharacterImportFromDNAProperties::Conform()
 		}
 		else
 		{
+			ImportOptions.bImportWholeRig = false;
 			Subsystem->ImportFromFaceDna(Character, HeadDNAReader.ToSharedRef(), ImportOptions);
 			bIsConforming = true;
 		}
@@ -485,7 +503,7 @@ bool UMetaHumanCharacterImportFromDNAProperties::CanImportWholeRig() const
 void UMetaHumanCharacterImportFromDNAProperties::ImportWholeRig()
 {
 	const float ImportWorkProgress = 2.0f;
-	FScopedSlowTask ImportTask(ImportWorkProgress, LOCTEXT("ImportWholeRigDnaTaskMessage", "Importing Body Whole Rig from DNA"));
+	FScopedSlowTask ImportTask(ImportWorkProgress, LOCTEXT("ImportWholeRigDnaTaskMessage", "Importing Whole Rig from DNA"));
 	ImportTask.MakeDialog();
 
 	TNotNull<UMetaHumanCharacterEditorImportTool*> OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorImportTool>();
@@ -494,22 +512,45 @@ void UMetaHumanCharacterImportFromDNAProperties::ImportWholeRig()
 	EImportErrorCode ErrorCode = EImportErrorCode::Success;
 
 	TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromFile(DNABody.FilePath, EDNADataLayer::All);
-	if (BodyDNAReader.IsValid())
+	TSharedPtr<IDNAReader> HeadDNAReader = ReadDNAFromFile(DNAHead.FilePath, EDNADataLayer::All);
+
+	if (!DNABody.FilePath.IsEmpty() && !DNAHead.FilePath.IsEmpty())
 	{
-		if (DNAHead.FilePath.IsEmpty())
+		if (BodyDNAReader.IsValid() && HeadDNAReader.IsValid())
+		{
+			ErrorCode = Subsystem->ImportBodyWholeRig(Character, BodyDNAReader.ToSharedRef(), HeadDNAReader.ToSharedRef());
+			if (ErrorCode == EImportErrorCode::Success)
+			{
+				ImportOptions.bImportWholeRig = true;
+				ErrorCode = Subsystem->ImportFromFaceDna(Character, HeadDNAReader.ToSharedRef(), ImportOptions);
+			}
+		}
+		else
+		{
+			ErrorCode = EImportErrorCode::InvalidInputData;
+		}
+	}
+	else if(!DNABody.FilePath.IsEmpty())
+	{
+		if (BodyDNAReader.IsValid())
 		{
 			ErrorCode = Subsystem->ImportBodyWholeRig(Character, BodyDNAReader.ToSharedRef(), nullptr);
 		}
 		else
 		{
-			if (TSharedPtr<IDNAReader> HeadDNAReader = ReadDNAFromFile(DNAHead.FilePath, EDNADataLayer::All); HeadDNAReader.IsValid())
-			{
-				ErrorCode = Subsystem->ImportBodyWholeRig(Character, BodyDNAReader.ToSharedRef(), HeadDNAReader.ToSharedRef());
-			}
-			else
-			{
-				ErrorCode = EImportErrorCode::InvalidInputData;
-			}
+			ErrorCode = EImportErrorCode::InvalidInputData;
+		}
+	}
+	else if(!DNAHead.FilePath.IsEmpty())
+	{
+		if (HeadDNAReader.IsValid())
+		{
+			ImportOptions.bImportWholeRig = true;
+			ErrorCode = Subsystem->ImportFromFaceDna(Character, HeadDNAReader.ToSharedRef(), ImportOptions);
+		}
+		else
+		{
+			ErrorCode = EImportErrorCode::InvalidInputData;
 		}
 	}
 	else
@@ -826,7 +867,7 @@ void UMetaHumanCharacterImportFromTemplateProperties::Conform()
 	EImportErrorCode HeadErrorCode = EImportErrorCode::Success;
 	if (ImportedMetaHumanBodyTemplate)
 	{
-		BodyErrorCode = Subsystem->GetMeshForBodyConforming(Character, ImportedMetaHumanBodyTemplate, bIsAligningHead ? ImportedMetaHumanHeadTemplate : nullptr, bMatchVerticesByUVs, OutVertices);
+		BodyErrorCode = Subsystem->GetMeshForBodyConforming(Character, ImportedMetaHumanBodyTemplate, bIsAligningHead ? nullptr : ImportedMetaHumanHeadTemplate, bMatchVerticesByUVs, OutVertices);
 		if (BodyErrorCode == EImportErrorCode::Success)
 		{
 			USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(ImportedMetaHumanBodyTemplate);

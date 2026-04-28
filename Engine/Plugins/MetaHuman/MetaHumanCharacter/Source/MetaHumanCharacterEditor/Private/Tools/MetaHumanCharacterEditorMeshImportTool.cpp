@@ -1183,6 +1183,8 @@ void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutd
 		UMetaHumanCharacterEditorSubsystem::Get()->UpdateCharacterPreviewMaterial(MetaHumanCharacter, LastUsedPreviewMaterial.GetValue());
 	}
 
+	bHasBeenShutdown = true;
+
 	Super::Shutdown(InShutdownType);
 }
 
@@ -1816,7 +1818,7 @@ void UMetaHumanCharacterEditorMeshImportTool::OnTargetMeshLoaded()
 			 BodyMeshObj, HeadMeshObj, CombinedMeshObj]()
 		{
 			UMetaHumanCharacterEditorMeshImportTool* This = WeakThis.Get();
-			if (!This)
+			if (!This || This->bHasBeenShutdown)
 			{
 				return;
 			}
