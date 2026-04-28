@@ -50,6 +50,10 @@ void UText3DDefaultCharacterExtension::AllocateTextCharacters(uint16 InCharacter
 
 	const int32 RemainingCharacterCount = TextCharacters.Num() - InCharacterCount;
 
+	// Adding to/removing from the TextCharactersPool doesn't set/clear the transient flags
+	// so needs to be done manually here
+	constexpr EObjectFlags PoolFlags = RF_Transient | RF_DuplicateTransient | RF_TextExportTransient;
+
 	if (RemainingCharacterCount > 0)
 	{
 		for (int32 CharacterIndex = InCharacterCount; CharacterIndex < TextCharacters.Num(); CharacterIndex++)
@@ -57,6 +61,7 @@ void UText3DDefaultCharacterExtension::AllocateTextCharacters(uint16 InCharacter
 			if (UText3DCharacterBase* Character = TextCharacters[CharacterIndex])
 			{
 				Character->ResetCharacterState();
+				Character->SetFlags(PoolFlags);
 				TextCharactersPool.Add(Character);
 			}
 		}
@@ -78,6 +83,7 @@ void UText3DDefaultCharacterExtension::AllocateTextCharacters(uint16 InCharacter
 				TextCharacter = NewObject<UText3DCharacterBase>(this, UText3DDefaultCharacter::StaticClass(), ObjectName, RF_NoFlags);
 			}
 
+			TextCharacter->ClearFlags(PoolFlags);
 			TextCharacters.Add(TextCharacter);
 		}
 	}
