@@ -30,6 +30,15 @@ enum class ERoundtrip : uint8
 };
 ENUM_CLASS_FLAGS(ERoundtrip);
 
+enum class EResave : uint8
+{
+	None 		= 0,
+	Stringify	= 1 << 0,
+	Yaml		= 1 << 1,
+	Json		= 1 << 2,
+};
+ENUM_CLASS_FLAGS(EResave);
+
 struct FLinkerDiffFilter
 {
 	// Structs for which to bypass the native identical function
@@ -47,7 +56,7 @@ struct FLinkerDiffFilter
 using FDropPackagesFunc = void (*)(TArray<UPackage*>&&, int32);
 
 PLAINPROPSUOBJECT_API void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchType);
-PLAINPROPSUOBJECT_API int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects);
+PLAINPROPSUOBJECT_API int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options);
 PLAINPROPSUOBJECT_API int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Options);
 PLAINPROPSUOBJECT_API int32 RoundtripViaLinkerBatch(
 	TConstArrayView<UObject*> Objects,

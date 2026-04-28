@@ -52,8 +52,14 @@ namespace PlainProps::UE
 
 enum class EMarkupFormat { Yaml, Json };
 
-static FString GetSavePackageFilename(FStringView PackageName, bool bContainsMap, const TCHAR* SubDir)
+static FStringView GetMarkupExtension(EMarkupFormat MarkupFormat)
 {
+	return (MarkupFormat == EMarkupFormat::Yaml) ? TEXTVIEW(".yaml") : TEXTVIEW(".json");
+}
+
+static FString GetSavePackageFilename(UPackage* Package, const TCHAR* SubDir=TEXT("PlainProps"))
+{
+	FString PackageName = Package->GetName();
 	check(PackageName.Len() > 0);
 
 	FStringView MountView(PackageName);
@@ -76,21 +82,36 @@ static FString GetSavePackageFilename(FStringView PackageName, bool bContainsMap
 	}
 
 	const FString& Extension =
-		bContainsMap ?  FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension();
+		Package->ContainsMap() ?  FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension();
 	return FPaths::Combine(*FPaths::ProjectSavedDir(), SubDir, MountView, TEXT("Content"), PathView) + Extension;
 }
 
-static FString GetSavePackageFilename(UPackage* Package, const TCHAR* SubDir=TEXT("PlainProps"))
+static void StringifyUObjectToJsonFile(const UObject* Object)
 {
-	return GetSavePackageFilename(Package->GetName(), Package->ContainsMap(), SubDir);
-}
+	EJsonStringifyFlags StringifyFlags = EJsonStringifyFlags::DisableDeltaEncoding | EJsonStringifyFlags::DisableNativeSerializers;
+	if (FUtf8String Json(::UE::JsonObjectGraph::Stringify({Object}, {StringifyFlags})); Json.Len())
+	{
+		TStringBuilder<256> PackageName;
+		Object->GetPackage()->GetFName().AppendString(PackageName);
+		
+		TStringBuilder<256> StringifyPath;
+		Object->GetPackage()->GetLoadedPath().AppendLocalBaseFilenameWithPath(StringifyPath);
+		// keep path, but replace base name with the in-memory name that includs 8848/8849 roundtrip numbers
+		StringifyPath.RemoveSuffix(FPathViews::GetBaseFilename(StringifyPath.ToView()).Len());
+		StringifyPath.Append(FPathViews::GetBaseFilename(PackageName));
+		if (Object->GetOuter())
+		{
+			StringifyPath.AppendChar('.');
+			Object->GetFName().AppendString(StringifyPath);
+		}
+		StringifyPath << ".Stringify.json";
 
-static FString GetTextFilename(
-	FStringView Filename, EMarkupFormat MarkupFormat, const TCHAR* SubDir=TEXT("PlainProps"))
-{
-	const TCHAR* Extension = (MarkupFormat == EMarkupFormat::Yaml) ? TEXT(".yaml") : TEXT(".json");
-	FString Out = GetSavePackageFilename(Filename, false, SubDir);
-	return FPathViews::ChangeExtension(Out, Extension);
+		UE_LOGFMT(LogPlainPropsUObject, Log, "Writing {StringifyPath} ({KB}KB)...", *StringifyPath, Json.Len() >> 10);
+		if (TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(StringifyPath.ToString())); Ar)
+		{
+			Ar->Serialize((void*)Json.GetCharArray().GetData(), Json.GetCharArray().Num() - 1);
+		}
+	}
 }
 
 struct FMemoryPropertyBatch
@@ -1084,12 +1105,12 @@ public:
 	}
 
 
-	static void WriteTextFile(FUtf8StringView MarkupView, const FString& MarkupPath)
+	static void WriteTextFile(FUtf8StringView MarkupView, const TCHAR* MarkupPath)
 	{
-		if (TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(*MarkupPath)); FileWriter)
+		if (TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(MarkupPath)); FileWriter)
 		{
-			UE_LOGFMT(LogPlainPropsUObject, Display, "Writing {MarkupPath} ({KB}KB)",
-				*MarkupPath, MarkupView.Len() >> 10);
+			UE_LOGFMT(LogPlainPropsUObject, Log, "Writing {MarkupPath} ({KB}KB)",
+				MarkupPath, MarkupView.Len() >> 10);
 			FileWriter->Serialize((void*)MarkupView.GetData(), MarkupView.Len());
 		}
 	}
@@ -1098,21 +1119,21 @@ public:
 	{
 		TUtf8StringBuilder<64> Markup;
 		uint32 NumDiffs = PlainProps::UE::RoundtripText(*BatchIds, Objects, Instances, Format, MarkupFormat, Markup);
-		const TCHAR* PackageName = (Format == ESchemaFormat::InMemoryNames) ?
-			TEXT("/Game/DiffTest_InMemoryNames") : TEXT("/Game/DiffTest_StableNames");
-		WriteTextFile(Markup.ToView(), GetTextFilename(PackageName, MarkupFormat));
+		FStringView PackageName = (Format == ESchemaFormat::InMemoryNames) ?
+			TEXTVIEW("DiffTest_InMemoryNames") : TEXTVIEW("DiffTest_StableNames");
+		FString MarkupPath = FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("PlainProps"), PackageName);
+		MarkupPath += GetMarkupExtension(MarkupFormat);
+		WriteTextFile(Markup.ToView(), *MarkupPath);
 		return NumDiffs;
 	}
 
-	uint32 RoundtripTextForPackage(FStringView PackageName) const
+	uint32 RoundtripTextForPackage() const
 	{
 		TUtf8StringBuilder<64> Markup;
-		uint32 NumDiffs = PlainProps::UE::RoundtripText(*BatchIds, Objects, {}, Format, MarkupFormat, Markup);
-		WriteTextFile(Markup.ToView(), GetTextFilename(PackageName, MarkupFormat));
-		return NumDiffs;
+		return PlainProps::UE::RoundtripText(*BatchIds, Objects, {}, Format, MarkupFormat, Markup);
 	}
 
-	void PrintPackageToFile(FStringView PackageName) const
+	void PrintPackageToFile(const FPackagePath& PackagePath) const
 	{
 		TUtf8StringBuilder<64> Markup;
 		Markup.Reserve(2 << 10);
@@ -1121,7 +1142,10 @@ public:
 		case EMarkupFormat::Yaml: PrintYamlBatch(Markup, *BatchIds, Objects); break;
 		case EMarkupFormat::Json: PrintJsonBatch(Markup, *BatchIds, Objects); break;
 		}
-		WriteTextFile(Markup.ToView(), GetTextFilename(PackageName, MarkupFormat));
+		TStringBuilder<256> MarkupPath;
+		PackagePath.AppendLocalBaseFilenameWithPath(MarkupPath);
+		MarkupPath << GetMarkupExtension(MarkupFormat);
+		WriteTextFile(Markup.ToView(), MarkupPath.ToString());
 	}
 
 private:
@@ -1147,23 +1171,6 @@ struct FDiffDebug
 	volatile const UTF8CHAR* Str;
 };
 static FDiffDebug GPpDiff, GTpsDiff, GUpsDiff;
-
-static void DumpUObjectToJsonFile(const UObject* Object)
-{
-	EJsonStringifyFlags StringifyFlags = EJsonStringifyFlags::DisableDeltaEncoding | EJsonStringifyFlags::DisableNativeSerializers;
-	if (FUtf8String Json(::UE::JsonObjectGraph::Stringify({Object}, {StringifyFlags})); Json.Len())
-	{
-		TStringBuilder<256> JsonPath;
-		JsonPath << FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("PlainProps"), Object->GetPackage()->GetName());
-		JsonPath << "." << Object->GetName() + ".json";
-
-		UE_LOGFMT(LogPlainPropsUObject, Log, "Writing {KB}KB json as {JsonPath}...", Json.Len() >> 10, *JsonPath);
-		if (TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(JsonPath.ToString())); Ar)
-		{
-			Ar->Serialize((void*)Json.GetCharArray().GetData(), Json.GetCharArray().Num() - 1);
-		}
-	}
-}
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -1707,7 +1714,7 @@ struct FPlainPropsLinkerSandbox
 		if (FSavedPackage* SavedData = SavedPackages.Find(PackageName))
 		{
 			FBatchTextRoundtripper StableBatch(MakeMemoryView(SavedData->PlainPropsData), ESchemaFormat::StableNames, MarkupFormat);
-			StableBatch.RoundtripTextForPackage(PackageName.ToString());
+			StableBatch.RoundtripTextForPackage();
 		}
 		return 0;
 	}
@@ -1717,7 +1724,7 @@ struct FPlainPropsLinkerSandbox
 		if (FSavedPackage* SavedData = SavedPackages.Find(PackageName))
 		{
 			FBatchTextRoundtripper StableBatch(MakeMemoryView(SavedData->PlainPropsData), ESchemaFormat::StableNames, MarkupFormat);
-			StableBatch.PrintPackageToFile(PackageName.ToString());
+			StableBatch.PrintPackageToFile(SavedData->PackagePath);
 		}
 	}
 
@@ -2142,8 +2149,8 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 		UE_LOGFMT(LogPlainPropsUObject, Display, "Detected {Diffs} diffs in {Objs} UObjects saved in a {KB}KB value stream using PlainProps{DiffText}", NumPpDiffs, Instances.Num(), Plain.Data.NumBytes() / 1024, PpDiffPaths.ToString());
 		for (const FInstance* Instance : GPpDiff.Instances)
 		{
-			DumpUObjectToJsonFile(Instance->Orig);
-			DumpUObjectToJsonFile(Instance->PP);
+			StringifyUObjectToJsonFile(Instance->Orig);
+			StringifyUObjectToJsonFile(Instance->PP);
 		}
 	}
 
@@ -2585,17 +2592,17 @@ int32 RoundtripViaLinkerBatch(
 					}
 
 					{
-						TRACE_CPUPROFILER_EVENT_SCOPE(DumpToJson);
+						TRACE_CPUPROFILER_EVENT_SCOPE(StringifyToJson);
 						const FDiffObjectNode& RootNode = Ctx.Diffs.Last();
 						const UObject* A = static_cast<const UObject*>(RootNode.A);
 						const UObject* B = static_cast<const UObject*>(RootNode.B);
 						if (A)
 						{
-							DumpUObjectToJsonFile(A);
+							StringifyUObjectToJsonFile(A);
 						}
 						if (B)
 						{
-							DumpUObjectToJsonFile(B);
+							StringifyUObjectToJsonFile(B);
 						}
 					}
 				}
@@ -2631,6 +2638,8 @@ int32 RoundtripViaLinkerBatch(
 	}
 
 	RoundtripResult = NumDetectedDiffs + NumTextDiffs;
+	UE_LOGFMT(LogPlainPropsUObject, Display, "");
+	UE_CLOGFMT(RoundtripResult, LogPlainPropsUObject, Display, "See log file for paths to text dumps of diffing objects.");
 	UE_LOGFMT(LogPlainPropsUObject, Display, "----------------------------------------");
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Linker {Mode} Roundtripping", PP_OVERRIDE_OBJECT_LOADING ? "LoadObject" : "LoadProperties");
 	UE_LOGFMT(LogPlainPropsUObject, Display, "----------------------------------------");
@@ -2749,7 +2758,7 @@ static bool RoundtripSavePackagesInner(UPackage* Package, const FString& Filenam
 	return bDidSave;
 }
 
-int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects)
+int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options)
 {
 #if PP_WITH_ENGINE_HOOKS
 	TArray<UObject*> GatheredObjects;
@@ -2803,6 +2812,18 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects)
 		FString FileName = GetSavePackageFilename(Package, TEXT("PlainPacks"));
 		if (RoundtripSavePackagesInner(Package, FileName, SaveArgs))
 		{
+			if (EnumHasAnyFlags(Options, EResave::Stringify))
+			{
+				StringifyUObjectToJsonFile(Package);
+			}
+			if (EnumHasAnyFlags(Options, EResave::Yaml))
+			{
+				FPlainPropsLinkerSandbox::PrintPackageToFile(Package->GetFName(), EMarkupFormat::Yaml);
+			}
+			if (EnumHasAnyFlags(Options, EResave::Json))
+			{
+				FPlainPropsLinkerSandbox::PrintPackageToFile(Package->GetFName(), EMarkupFormat::Json);
+			}
 			++NumSaved;
 		}
 	}

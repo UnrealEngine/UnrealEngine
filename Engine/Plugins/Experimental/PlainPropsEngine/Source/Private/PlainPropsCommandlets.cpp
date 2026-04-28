@@ -404,9 +404,9 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 	{
 		Options = ERoundtrip::PP | ERoundtrip::TextMemory;
 	}
-	else if (Params.Find("-text") != INDEX_NONE)
+	if (Params.Find("-text") != INDEX_NONE)
 	{
-		Options = ERoundtrip::TextMemory | ERoundtrip::TextStable;
+		Options |= ERoundtrip::TextMemory | ERoundtrip::TextStable;
 	}
 
 	if (Params.Find("-json") != INDEX_NONE)
@@ -447,11 +447,29 @@ int32 UResavePlainPropsCommandlet::Main(const FString& Params)
 	using namespace PlainProps;
 	using namespace PlainProps::UE;
 
+	EResave Options{};
+	if (Params.Find("-text") != INDEX_NONE)
+	{
+		Options = EResave::Stringify | EResave::Yaml | EResave::Json;
+	}
+	if (Params.Find("-stringify") != INDEX_NONE)
+	{
+		Options |= EResave::Stringify;
+	}
+	if (Params.Find("-yaml") != INDEX_NONE)
+	{
+		Options |= EResave::Yaml;
+	}
+	if (Params.Find("-json") != INDEX_NONE)
+	{
+		Options |= EResave::Json;
+	}
+
 	InitWorlds();
 
 	TArray<UObject*> Objects = LoadObjects(Params);
 
 	BindCustoms(EBindMode::Source, EBatchType::Linker);
 
-	return RoundtripSavePackages(MoveTemp(Objects));
+	return RoundtripSavePackages(MoveTemp(Objects), Options);
 }
