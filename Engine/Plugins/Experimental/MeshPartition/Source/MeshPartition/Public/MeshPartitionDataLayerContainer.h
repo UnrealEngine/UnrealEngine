@@ -55,6 +55,14 @@ public:
 	MESHPARTITION_API void RemoveDataLayerInstancesFromWorld() const;
 
 	MESHPARTITION_API void ClearAllDataLayers();
+
+	/**
+	 * Remove entries for definitions that are no longer in use, plus any entries with null/stale definition keys.
+	 * Data layer instances for removed entries are deleted from the world.
+	 * @return number of entries removed (0 means the container was not modified).
+	 */
+	MESHPARTITION_API int32 PruneUnusedDefinitions(const TSet<const UMeshPartitionDefinition*>& InUsedDefinitions);
+
 private:
 	UDataLayerAsset* NewVariantDataLayer(const FName& InVariantName);
 #endif // WITH_EDITOR
