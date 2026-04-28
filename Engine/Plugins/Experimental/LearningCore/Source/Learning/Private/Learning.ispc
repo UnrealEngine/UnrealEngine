@@ -223,6 +223,15 @@ inline float LearningRandomGaussian(
 		LearningRandomFloat(State ^ 0x0eedb850)) + Mean;
 }
 
+inline float LearningRandomClippedGaussian(
+	const uint32 State,
+	const float Mean = 0.0f,
+	const float Std = 1.0f,
+	const float Clip = 3.0f)
+{
+	return clamp(LearningRandomGaussian(State ^ 0xf3ce904a, Mean, Std), Mean - Std * Clip, Mean + Std * Clip);
+}
+
 export void LearningRandomIntArray(
 	uniform uint32 Output[],
 	uniform const int DimNum,
@@ -268,6 +277,20 @@ export void LearningRandomGaussianArray(
 	foreach (DimIdx = 0 ... DimNum)
 	{
 		Output[DimIdx] = LearningRandomGaussian(State ^ 0x7b5d5f62 ^ LearningRandomInt(DimIdx ^ 0x546ab965), Mean, Std);
+	}
+}
+
+export void LearningRandomClippedGaussianArray(
+	uniform float Output[],
+	uniform const int DimNum,
+	uniform const uint32 State,
+	uniform const float Mean,
+	uniform const float Std,
+	uniform const float Clip)
+{
+	foreach (DimIdx = 0 ... DimNum)
+	{
+		Output[DimIdx] = LearningRandomClippedGaussian(State ^ 0x11a760f7 ^ LearningRandomInt(DimIdx ^ 0x1dfc9b77), Mean, Std, Clip);
 	}
 }
 
@@ -2400,15 +2423,15 @@ export void LearningFilterMajorityVote(
 	uniform float Out[],
 	uniform const float In[],
 	uniform const int ValueNum,
-	uniform const int FilterWidthInFrames)
+	uniform const int FilterHalfWidth)
 {
 	foreach(ValueIdx = 0 ... ValueNum)
 	{
 		int Total = 0;
-		const int RangeMin = max(ValueIdx - FilterWidthInFrames, 0);
-		const int RangeMax = min(ValueIdx + FilterWidthInFrames, ValueNum - 1);
+		const int RangeMin = max(ValueIdx - FilterHalfWidth, 0);
+		const int RangeMax = min(ValueIdx + FilterHalfWidth, ValueNum - 1);
 
-		for (int Offset = -FilterWidthInFrames; Offset <= +FilterWidthInFrames; Offset++)
+		for (int Offset = -FilterHalfWidth; Offset <= +FilterHalfWidth; Offset++)
 		{
 			if (ValueIdx + Offset >= 0 && ValueIdx + Offset < ValueNum)
 			{
