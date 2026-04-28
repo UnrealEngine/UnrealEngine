@@ -6,7 +6,7 @@
 
 #include "TerminalSettings.generated.h"
 
-UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, defaultconfig, meta=(DisplayName="Terminal"))
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, meta=(DisplayName="Terminal"))
 class UTerminalSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
