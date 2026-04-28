@@ -997,6 +997,19 @@ void SMetaHumanCharacterEditorWardrobeToolView::OnWardrobeToolVirtualItemDeleted
 
 	if (IndividualAssets->Items.Contains(WardrobeItem))
 	{
+		const FScopedTransaction DeleteWardrobeItemTransaction(LOCTEXT("DeleteWardrobeItem", "Delete Wardrobe Item"));
+
+		// 1. If the character is currently wearing this item, unwear it first.
+		//    ApplyWearRequest is a no-op when the item isn't selected on the character.
+		ApplyWearRequest({ Item }, EWearRequest::Unwear);
+
+		// 2. If the item is prepared (in the palette), unprepare it now that it's no longer worn.
+		if (!Item->PaletteItemKey.IsNull())
+		{
+			UnprepareAsset(Item);
+		}
+
+		// 3. Remove the asset from the character's individual wardrobe assets.
 		Character->Modify();
 		IndividualAssets->Items.Remove(TNotNull<UMetaHumanWardrobeItem*>(WardrobeItem));
 
