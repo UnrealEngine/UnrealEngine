@@ -425,6 +425,12 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 bool FMediaPlayerUENode::End(const TSharedPtr<FPipelineData>& InPipelineData)
 {
 	AudioBuffer.Reset();
+	
+	if (VideoFrames)
+	{
+		VideoFrames->RequestFlush();
+		VideoFrames.Reset();
+	}
 
 	return true;
 }
@@ -684,8 +690,11 @@ bool FMediaPlayerUENode::Close()
 	// Must be done in game thread
 	check(IsInGameThread());
 	
-	// Destroy the FMediaTextureSampleQueue
-	VideoFrames = nullptr;
+	if (VideoFrames)
+	{
+		VideoFrames->RequestFlush();
+		VideoFrames.Reset();
+	}
 
 	// Don't close the video player as it is owned by the media profile
 	if (VideoPlayer && !bIsMediaProfile)
