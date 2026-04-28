@@ -224,15 +224,6 @@ FControlRigEditMode::FControlRigEditMode()
 
 	bShowControlsAsOverlay = IsControlsAsOverlayEnabled();
 
-	UControlRigEditModeSettings* Settings = GetMutableSettings();
-	Settings->GizmoScaleDelegate.AddLambda([this](float GizmoScale)
-	{
-		if (FEditorModeTools* ModeTools = GetModeManager())
-		{
-			ModeTools->SetWidgetScale(GizmoScale);
-		}
-	});
-
 	CommandBindings = MakeShareable(new FUICommandList);
 	BindCommands();
 
@@ -514,13 +505,8 @@ void FControlRigEditMode::Enter()
 	OnWorldCleanupHandle = FWorldDelegates::OnWorldCleanup.AddSP(this, &FControlRigEditMode::OnWorldCleanup);
 	SetObjects_Internal();
 
-	//set up gizmo scale to what we had last and save what it was.
-	PreviousGizmoScale = GetModeManager()->GetWidgetScale();
-	
 	if (UControlRigEditModeSettings* Settings = GetMutableSettings())
 	{
-		GetModeManager()->SetWidgetScale(Settings->GizmoScale);
-
 		if (!Settings->OnSettingsChange.IsBoundToObject(this))
 		{
 			Settings->OnSettingsChange.AddSP(this, &FControlRigEditMode::OnSettingsChanged);
@@ -679,9 +665,6 @@ void FControlRigEditMode::Exit()
 	FEditorModeTools* ModeManager = GetModeManager();
 	ModeManager->OnWidgetModeChanged().RemoveAll(this);
 	ModeManager->OnCoordSystemChanged().RemoveAll(this);
-
-	//make sure the widget is reset
-	ResetControlShapeSize();
 
 	if (UControlRigEditModeSettings* Settings = GetMutableSettings())
 	{
@@ -3262,18 +3245,6 @@ void FControlRigEditMode::BindCommands()
 	);
 
 	CommandBindings->MapAction(
-		Commands.IncreaseControlShapeSize,
-		FExecuteAction::CreateRaw(this, &FControlRigEditMode::IncreaseShapeSize));
-
-	CommandBindings->MapAction(
-		Commands.DecreaseControlShapeSize,
-		FExecuteAction::CreateRaw(this, &FControlRigEditMode::DecreaseShapeSize));
-
-	CommandBindings->MapAction(
-		Commands.ResetControlShapeSize,
-		FExecuteAction::CreateRaw(this, &FControlRigEditMode::ResetControlShapeSize));
-
-	CommandBindings->MapAction(
 		Commands.ToggleControlShapeTransformEdit,
 		FExecuteAction::CreateRaw(this, &FControlRigEditMode::ToggleControlShapeTransformEdit));
 
@@ -3489,29 +3460,6 @@ void FControlRigEditMode::FrameItems(const TArray<FRigElementKey>& InItems)
 	{
 		CurrentViewportClient->FocusViewportOnBox(Box);
 	}
-}
-
-void FControlRigEditMode::IncreaseShapeSize()
-{
-	UControlRigEditModeSettings* Settings = GetMutableSettings();
-	Settings->GizmoScale += 0.1f;
-	Settings->SaveConfig();
-
-	GetModeManager()->SetWidgetScale(Settings->GizmoScale);
-}
-
-void FControlRigEditMode::DecreaseShapeSize()
-{
-	UControlRigEditModeSettings* Settings = GetMutableSettings();
-	Settings->GizmoScale -= 0.1f;
-	Settings->SaveConfig();
-
-	GetModeManager()->SetWidgetScale(Settings->GizmoScale);
-}
-
-void FControlRigEditMode::ResetControlShapeSize()
-{
-	GetModeManager()->SetWidgetScale(PreviousGizmoScale);
 }
 
 uint8 FControlRigEditMode::GetInteractionType(const FEditorViewportClient* InViewportClient)

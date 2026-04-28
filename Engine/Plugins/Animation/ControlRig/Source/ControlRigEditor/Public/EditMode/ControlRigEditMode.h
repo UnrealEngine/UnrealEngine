@@ -414,15 +414,6 @@ private:
 	/** Whether or not we should Frame Selection or not*/
 	UE_API bool CanFrameSelection();
 
-	/** Increase Shape Size */
-	UE_API void IncreaseShapeSize();
-
-	/** Decrease Shape Size */
-	UE_API void DecreaseShapeSize();
-
-	/** Reset Shape Size */
-	UE_API void ResetControlShapeSize();
-
 	/** Pending focus handler */
 	FPendingWidgetFocus PendingFocus;
 
@@ -557,6 +548,7 @@ protected:
 	UE_API void OpenContextMenu(FEditorViewportClient* InViewportClient);
 
 	/** previous Gizmo(Widget) scale before we enter this mode, used to set it back*/
+	UE_DEPRECATED(5.8, "The ControlRigEditMode-Specific gizmo scale feature has been removed.")
 	float PreviousGizmoScale = 1.0f;
 
 	/** Per ControlRig dependencies between the selected controls during interaction. */
