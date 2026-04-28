@@ -22,6 +22,33 @@ namespace UE::ModelContextProtocol::Private
 	static constexpr const TCHAR* McpSessionIdHeader = TEXT("Mcp-Session-Id");
 	static constexpr const TCHAR* McpProtocolVersionHeader = TEXT("Mcp-Protocol-Version");
 
+	/** JSON-RPC method names dispatched by the server. Single source of truth referenced by ProcessJsonRpcCall and GetPostInitMethods. */
+	namespace Methods
+	{
+		static constexpr const TCHAR* Ping = TEXT("ping");
+		static constexpr const TCHAR* Initialize = TEXT("initialize");
+		static constexpr const TCHAR* NotificationsInitialized = TEXT("notifications/initialized");
+		static constexpr const TCHAR* NotificationsCancelled = TEXT("notifications/cancelled");
+		static constexpr const TCHAR* ToolsList = TEXT("tools/list");
+		static constexpr const TCHAR* ToolsCall = TEXT("tools/call");
+		static constexpr const TCHAR* ResourcesList = TEXT("resources/list");
+		static constexpr const TCHAR* ResourcesRead = TEXT("resources/read");
+	}
+
+	/** Methods that require a resolved session. Anything outside this list (and ping/initialize) is MethodNotFound. */
+	const TArray<FString>& GetPostInitMethods()
+	{
+		static const TArray<FString> MethodNames = {
+			Methods::NotificationsInitialized,
+			Methods::NotificationsCancelled,
+			Methods::ToolsList,
+			Methods::ToolsCall,
+			Methods::ResourcesList,
+			Methods::ResourcesRead,
+		};
+		return MethodNames;
+	}
+
 	bool GetProtocolVersionFromRequestHeaders(const FHttpServerRequest& Request, FString& OutProtocolVersion)
 	{
 		if (const TArray<FString>* Headers = Request.Headers.Find(McpProtocolVersionHeader))
@@ -504,8 +531,7 @@ bool FModelContextProtocolServer::ProcessPostRequest(const FHttpServerRequest& R
 	TSharedPtr<FJsonObject> RequestBodyObject = UE::ModelContextProtocol::Private::GetJsonObjectFromRequestBody(Request.Body);
 	if (!RequestBodyObject.IsValid())
 	{
-		UE::ModelContextProtocol::Private::CompleteWithError(
-			OnComplete, /*RequestId*/{}, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::ParseError, TEXT("Invalid JSON body!"));
+		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, /*RequestId*/{}, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::ParseError, TEXT("Invalid JSON body!"));
 		return true;
 	}
 
@@ -513,9 +539,7 @@ bool FModelContextProtocolServer::ProcessPostRequest(const FHttpServerRequest& R
 	FString RequestJsonRpcVersion;
 	if (!RequestBodyObject->TryGetStringField(TEXT("jsonrpc"), RequestJsonRpcVersion) || RequestJsonRpcVersion != UE::ModelContextProtocol::JsonRpcVersion)
 	{
-		UE::ModelContextProtocol::Private::CompleteWithError(
-			OnComplete, /*RequestId*/{}, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest,
-			FString::Printf(TEXT("Unexpected jsonrpc version %s. Must be %s"), *RequestJsonRpcVersion, UE::ModelContextProtocol::JsonRpcVersion));
+		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, /*RequestId*/{}, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, FString::Printf(TEXT("Unexpected jsonrpc version %s. Must be %s"), *RequestJsonRpcVersion, UE::ModelContextProtocol::JsonRpcVersion));
 		return true;
 	}
 
@@ -526,8 +550,7 @@ bool FModelContextProtocolServer::ProcessPostRequest(const FHttpServerRequest& R
 	FString Method;
 	if (!RequestBodyObject->TryGetStringField(TEXT("method"), Method))
 	{
-		UE::ModelContextProtocol::Private::CompleteWithError(
-			OnComplete, /*RequestId*/{}, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, TEXT("Missing required field \"method\""));
+		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, /*RequestId*/{}, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, TEXT("Missing required field \"method\""));
 		return true;
 	}
 
@@ -540,74 +563,81 @@ bool FModelContextProtocolServer::ProcessPostRequest(const FHttpServerRequest& R
 
 bool FModelContextProtocolServer::ProcessJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const FString& Method, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
 {
-	TSharedPtr<FJsonValue> Result;
-
-	// ping
-	if (Method == TEXT("ping"))
+	// ping and initialize are exempt from session validation: ping requires no session and
+	// initialize is the request that creates one.
+	if (Method == UE::ModelContextProtocol::Private::Methods::Ping)
 	{
 		return ProcessPingJsonRpcCall(Request, RequestId, OnComplete);
 	}
-	// initialize
-	if (Method == TEXT("initialize"))
+	if (Method == UE::ModelContextProtocol::Private::Methods::Initialize)
 	{
 		return ProcessInitializeJsonRpcCall(Request, RequestId, Params, OnComplete);
 	}
 
-	// Per MCP spec (2025-11-25): validate Mcp-Protocol-Version header on all post-initialize requests.
-	// If present, verify it matches the session's negotiated version.
+	// Reject unknown methods before session validation so MethodNotFound stays precise:
+	// a typo in the method name should not be masked by a session-state error.
+	if (!UE::ModelContextProtocol::Private::GetPostInitMethods().Contains(Method))
+	{
+		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::MethodNotFound, FString::Printf(TEXT("Call to unknown method \"%s\""), *Method));
+		return true;
+	}
+
+	// Per MCP Streamable HTTP spec (2025-06-18 onward): every post-initialize request must
+	// carry an Mcp-Session-Id header naming a known session. Missing header is 400; unknown
+	// id is 404, which spec-compliant clients treat as a signal to start a new session via
+	// initialize.
+	FString SessionId;
+	if (!UE::ModelContextProtocol::Private::GetSessionIdFromRequestHeaders(Request, SessionId))
+	{
+		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, FString::Printf(TEXT("Missing required Mcp-Session-Id header for '%s'"), *Method), EHttpServerResponseCodes::BadRequest);
+		return true;
+	}
+
+	TSharedPtr<FModelContextProtocolSession> Session = FindSession(SessionId);
+	if (!Session.IsValid())
+	{
+		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, FString::Printf(TEXT("Unknown session id '%s' for '%s'; client should reinitialize"), *SessionId, *Method), EHttpServerResponseCodes::NotFound);
+		return true;
+	}
+
 	FString HeaderProtocolVersion;
-	if (UE::ModelContextProtocol::Private::GetProtocolVersionFromRequestHeaders(Request, HeaderProtocolVersion))
+	if (UE::ModelContextProtocol::Private::GetProtocolVersionFromRequestHeaders(Request, HeaderProtocolVersion)
+		&& HeaderProtocolVersion != Session->NegotiatedProtocolVersion)
 	{
-		FString SessionId;
-		if (UE::ModelContextProtocol::Private::GetSessionIdFromRequestHeaders(Request, SessionId))
-		{
-			if (TSharedPtr<FModelContextProtocolSession> Session = FindSession(SessionId))
-			{
-				if (HeaderProtocolVersion != Session->NegotiatedProtocolVersion)
-				{
-					UE::ModelContextProtocol::Private::CompleteWithError(
-						OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest,
-						FString::Printf(TEXT("Mcp-Protocol-Version header '%s' does not match negotiated version '%s'"), *HeaderProtocolVersion, *Session->NegotiatedProtocolVersion));
-					return true;
-				}
-			}
-		}
+		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, FString::Printf(TEXT("Mcp-Protocol-Version header '%s' does not match negotiated version '%s'"), *HeaderProtocolVersion, *Session->NegotiatedProtocolVersion));
+		return true;
 	}
 
-	// notifications/initialized
-	if (Method == TEXT("notifications/initialized"))
+	const TSharedRef<FModelContextProtocolSession> SessionRef = Session.ToSharedRef();
+
+	if (Method == UE::ModelContextProtocol::Private::Methods::NotificationsInitialized)
 	{
-		return ProcessInitializedNotificationJsonRpcCall(Request, RequestId, Params, OnComplete);
+		return ProcessInitializedNotificationJsonRpcCall(Request, RequestId, Params, SessionRef, OnComplete);
 	}
-	// notifications/cancelled
-	else if (Method == TEXT("notifications/cancelled"))
+	
+	if (Method == UE::ModelContextProtocol::Private::Methods::NotificationsCancelled)
 	{
-		return ProcessNotificationCancelledJsonRpcCall(Request, RequestId, Params, OnComplete);
+		return ProcessNotificationCancelledJsonRpcCall(Request, RequestId, Params, SessionRef, OnComplete);
 	}
-	// tools/list
-	else if (Method == TEXT("tools/list"))
+	
+	if (Method == UE::ModelContextProtocol::Private::Methods::ToolsList)
 	{
-		return ProcessListToolsJsonRpcCall(Request, RequestId, Params, OnComplete);
+		return ProcessListToolsJsonRpcCall(Request, RequestId, Params, SessionRef, OnComplete);
 	}
-	// tools/call
-	else if (Method == TEXT("tools/call"))
+	
+	if (Method == UE::ModelContextProtocol::Private::Methods::ToolsCall)
 	{
-		return ProcessToolCallJsonRpcCall(Request, RequestId, Params, OnComplete);
+		return ProcessToolCallJsonRpcCall(Request, RequestId, Params, SessionRef, OnComplete);
 	}
-	// resources/list
-	else if (Method == TEXT("resources/list"))
+	
+	if (Method == UE::ModelContextProtocol::Private::Methods::ResourcesList)
 	{
-		return ProcessListResourcesJsonRpcCall(Request, RequestId, Params, OnComplete);
-	}
-	// resources/read
-	else if (Method == TEXT("resources/read"))
-	{
-		return ProcessReadResourceJsonRpcCall(Request, RequestId, Params, OnComplete);
+		return ProcessListResourcesJsonRpcCall(Request, RequestId, Params, SessionRef, OnComplete);
 	}
 
-	UE::ModelContextProtocol::Private::CompleteWithError(
-		OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::MethodNotFound, FString::Printf(TEXT("Call to unknown method \"%s\""), *Method));
-	return true;
+	check(Method == UE::ModelContextProtocol::Private::Methods::ResourcesRead);
+	
+	return ProcessReadResourceJsonRpcCall(Request, RequestId, Params, SessionRef, OnComplete);
 }
 
 bool FModelContextProtocolServer::ProcessPingJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const FHttpResultCallback& OnComplete)
@@ -621,6 +651,9 @@ bool FModelContextProtocolServer::ProcessPingJsonRpcCall(const FHttpServerReques
 
 bool FModelContextProtocolServer::ProcessInitializeJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
 {
+	// initialize is exempt from session validation: any Mcp-Session-Id header on this request is
+	// ignored and a brand new session is created. This is the spec-prescribed recovery path for
+	// clients that received a 404 from ProcessJsonRpcCall on a stale id.
 	FModelContextProtocolInitializeParams InitializeParams;
 	if (!UE::ModelContextProtocol::Private::ParseParamsOrError(TEXT("initialize"), RequestId, OnComplete, Params, InitializeParams))
 	{
@@ -655,22 +688,8 @@ bool FModelContextProtocolServer::ProcessInitializeJsonRpcCall(const FHttpServer
 	return true;
 }
 
-bool FModelContextProtocolServer::ProcessInitializedNotificationJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
+bool FModelContextProtocolServer::ProcessInitializedNotificationJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const TSharedRef<FModelContextProtocolSession>& Session, const FHttpResultCallback& OnComplete)
 {
-	FString SessionId;
-	if (!UE::ModelContextProtocol::Private::GetSessionIdFromRequestHeaders(Request, SessionId))
-	{
-		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, /*RequestId*/nullptr, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, TEXT("Missing Mcp-Session-Id header for notifications/initialized"), EHttpServerResponseCodes::BadRequest);
-		return true;
-	}
-
-	TSharedPtr<FModelContextProtocolSession> Session = FindSession(SessionId);
-	if (!Session.IsValid())
-	{
-		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, /*RequestId*/nullptr, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, FString::Printf(TEXT("Received notifications/initialized for unknown session: %s"), *SessionId), EHttpServerResponseCodes::BadRequest);
-		return true;
-	}
-
 	Session->Status = EModelContextProtocolSessionStatus::Initialized;
 	UE_LOGF(LogModelContextProtocol, Log, "Session initialized: %ls", *Session->ID);
 
@@ -681,55 +700,41 @@ bool FModelContextProtocolServer::ProcessInitializedNotificationJsonRpcCall(cons
 	return true;
 }
 
-bool FModelContextProtocolServer::ProcessNotificationCancelledJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
+bool FModelContextProtocolServer::ProcessNotificationCancelledJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const TSharedRef<FModelContextProtocolSession>& Session, const FHttpResultCallback& OnComplete)
 {
-	FString SessionId;
-	if (UE::ModelContextProtocol::Private::GetSessionIdFromRequestHeaders(Request, SessionId))
+	if (!Params.IsValid())
 	{
-		TSharedPtr<FModelContextProtocolSession> Session = FindSession(SessionId);
-		if (!Session.IsValid())
-		{
-			UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, /*RequestId*/nullptr, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, FString::Printf(TEXT("Received notifications/cancelled for unknown session: %s"), *SessionId), EHttpServerResponseCodes::BadRequest);
-			return true;
-		}
-
-		if (!Params.IsValid())
-		{
-			UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, /*RequestId*/nullptr, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, FString::Printf(TEXT("Expected params for notifications/cancelled for session: %s"), *SessionId), EHttpServerResponseCodes::BadRequest);
-			return true;
-		}
-
-		const TSharedPtr<FJsonValue> CancelId = Params->TryGetField(TEXT("requestId"));
-
-		if (!CancelId.IsValid())
-		{
-			UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, /*RequestId*/nullptr, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, FString::Printf(TEXT("Expected requestId for notifications/cancelled for session: %s"), *SessionId), EHttpServerResponseCodes::BadRequest);
-			return true;
-		}
-
-		FModelContextProtocolToolRequestId ToolRequestId(CancelId.ToSharedRef());
-
-		if (const FModelContextProtocolToolContext* Context = Session->ActiveRequests.Find(ToolRequestId))
-		{
-			if (Context->Tool.IsValid())
-			{
-				Context->Tool->CancelAsync(ToolRequestId);
-			}
-
-			Session->ActiveRequests.Remove(ToolRequestId);
-		}
-		else
-		{
-			// Request may have already finished, so not necessarily an error
-		}
+		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, /*RequestId*/nullptr, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, FString::Printf(TEXT("Expected params for notifications/cancelled for session: %s"), *Session->ID), EHttpServerResponseCodes::BadRequest);
+		return true;
 	}
+
+	const TSharedPtr<FJsonValue> CancelId = Params->TryGetField(TEXT("requestId"));
+
+	if (!CancelId.IsValid())
+	{
+		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, /*RequestId*/nullptr, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, FString::Printf(TEXT("Expected requestId for notifications/cancelled for session: %s"), *Session->ID), EHttpServerResponseCodes::BadRequest);
+		return true;
+	}
+
+	FModelContextProtocolToolRequestId ToolRequestId(CancelId.ToSharedRef());
+
+	if (const FModelContextProtocolToolContext* Context = Session->ActiveRequests.Find(ToolRequestId))
+	{
+		if (Context->Tool.IsValid())
+		{
+			Context->Tool->CancelAsync(ToolRequestId);
+		}
+
+		Session->ActiveRequests.Remove(ToolRequestId);
+	}
+	// else: request may have already finished, so not necessarily an error
 
 	// Accept notification
 	UE::ModelContextProtocol::Private::CompleteWithResponseCode(OnComplete, EHttpServerResponseCodes::Accepted);
 	return true;
 }
 
-bool FModelContextProtocolServer::ProcessListToolsJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
+bool FModelContextProtocolServer::ProcessListToolsJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const TSharedRef<FModelContextProtocolSession>& Session, const FHttpResultCallback& OnComplete)
 {
 	FJsonDomBuilder::FArray ToolsArray;
 
@@ -776,7 +781,7 @@ bool FModelContextProtocolServer::ProcessListToolsJsonRpcCall(const FHttpServerR
 	return true;
 }
 
-bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
+bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const TSharedRef<FModelContextProtocolSession>& Session, const FHttpResultCallback& OnComplete)
 {
 	if (!Params.IsValid())
 	{
@@ -819,46 +824,24 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 
 	FModelContextProtocolToolRequestId ToolRequestId(RequestId.ToSharedRef());
 
-	FString SessionId;
-	if (UE::ModelContextProtocol::Private::GetSessionIdFromRequestHeaders(Request, SessionId))
+	TSharedPtr<FJsonValue> ProgressToken;
+	const TSharedPtr<FJsonObject>* MetaParams = nullptr;
+	if (Params->TryGetObjectField(TEXT("_meta"), MetaParams))
 	{
-		TSharedPtr<FModelContextProtocolSession> Session = FindSession(SessionId);
-
-		if (Session.IsValid())
+		if (MetaParams && MetaParams->IsValid())
 		{
-			TSharedPtr<FJsonValue> ProgressToken;
-
-			if (Params.IsValid())
-			{
-				const TSharedPtr<FJsonObject>* MetaParams = nullptr;
-
-				if (Params->TryGetObjectField(TEXT("_meta"), MetaParams))
-				{
-					if (MetaParams && MetaParams->IsValid())
-					{
-						ProgressToken = (*MetaParams)->TryGetField(TEXT("progressToken"));
-					}
-				}
-			}
-
-			FModelContextProtocolToolContext& Context = Session->ActiveRequests.Add(ToolRequestId);
-			Context.Tool = Tool;
-			Context.ProgressToken = ProgressToken;
-			// Saving the callback for re-use with SSE event streaming
-			Context.EventStreamWrite = OnComplete;
-			Context.LastProgressSeconds = FPlatformTime::Seconds();
-		}
-		else
-		{
-			UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, FString::Printf(TEXT("Invalid session id")));
-			return true;
+			ProgressToken = (*MetaParams)->TryGetField(TEXT("progressToken"));
 		}
 	}
-	else
-	{
-		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, FString::Printf(TEXT("Missing session id")));
-		return true;
-	}
+
+	FModelContextProtocolToolContext& Context = Session->ActiveRequests.Add(ToolRequestId);
+	Context.Tool = Tool;
+	Context.ProgressToken = ProgressToken;
+	// Saving the callback for re-use with SSE event streaming
+	Context.EventStreamWrite = OnComplete;
+	Context.LastProgressSeconds = FPlatformTime::Seconds();
+
+	const FString SessionId = Session->ID;
 
 	TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(TEXT("")), UE::ModelContextProtocol::ContentTypeEventStream);
 	Response->Headers.Add(TEXT("Connection"), { TEXT("keep-alive") });
@@ -919,7 +902,7 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 	return true;
 }
 
-bool FModelContextProtocolServer::ProcessListResourcesJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
+bool FModelContextProtocolServer::ProcessListResourcesJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const TSharedRef<FModelContextProtocolSession>& Session, const FHttpResultCallback& OnComplete)
 {
 	const IModelContextProtocolModule& ModelContextProtocolModule = IModelContextProtocolModule::GetChecked();
 
@@ -956,7 +939,7 @@ bool FModelContextProtocolServer::ProcessListResourcesJsonRpcCall(const FHttpSer
 	return true;
 }
 
-bool FModelContextProtocolServer::ProcessReadResourceJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
+bool FModelContextProtocolServer::ProcessReadResourceJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const TSharedRef<FModelContextProtocolSession>& Session, const FHttpResultCallback& OnComplete)
 {
 	if (!Params.IsValid())
 	{
