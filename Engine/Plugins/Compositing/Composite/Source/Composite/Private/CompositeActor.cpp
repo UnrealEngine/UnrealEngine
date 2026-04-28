@@ -1032,7 +1032,7 @@ UCompositeShadowReflectionCatcherComponent* ACompositeActor::FindOrCreateSceneCa
 
 	TArray<TObjectPtr<UCompositeSceneCapture2DComponent>>& SceneCaptureArray = SceneCapturesPerPass[InPass].Components;
 
-	if (SceneCaptureArray.IsValidIndex(InIndex))
+	if (SceneCaptureArray.IsValidIndex(InIndex) && IsValid(SceneCaptureArray[InIndex]))
 	{
 		return Cast<UCompositeShadowReflectionCatcherComponent>(SceneCaptureArray[InIndex]);
 	}
