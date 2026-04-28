@@ -21,8 +21,6 @@ class FD3D12UnorderedAccessView_RHI;
 class FD3D12SyncPoint;
 using FD3D12SyncPointRef = TRefCountPtr<FD3D12SyncPoint>;
 
-class FRHIFrameFlipStatTrackingRunnable;
-
 class FD3D12Viewport : public FRHIViewport, public FD3D12AdapterChild
 {
 public:
@@ -294,7 +292,6 @@ private:
 	mutable FCriticalSection ExpectedBackBufferIndexLock;
 #endif
 
-	FRHIFrameFlipStatTrackingRunnable* FlipStatThread = nullptr;
 };
 
 template<>

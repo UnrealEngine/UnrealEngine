@@ -210,10 +210,12 @@ FD3D11Viewport::~FD3D11Viewport()
 {
 	check(IsInRHIThread() || IsInRenderingThread());
 
-	if (FlipStatThread)
+#if UE_INPUT_LATENCY_TRACKING
+	if (SwapChain.IsValid())
 	{
-		delete FlipStatThread;
+		FRHIFrameFlipStatTrackingRunnable::Release();
 	}
+#endif
 
 	// If the swap chain was in fullscreen mode, switch back to windowed before releasing the swap chain.
 	// DXGI throws an error otherwise.

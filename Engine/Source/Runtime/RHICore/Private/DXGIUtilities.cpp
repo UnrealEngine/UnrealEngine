@@ -142,6 +142,36 @@ HRESULT UE::DXGIUtilities::GetD3DMemoryStats(IDXGIAdapter* Adapter, FRHIMemorySt
 
 #if PLATFORM_WINDOWS
 
+FCriticalSection GFlipStatTrackingCS;
+FRHIFrameFlipStatTrackingRunnable* GFlipStatTrackingSingleton = nullptr;
+int32 GFlipStatTrackingRefCount = 0;
+
+void FRHIFrameFlipStatTrackingRunnable::Create(TRefCountPtr<IDXGISwapChain1> InSwapChain1)
+{
+	FScopeLock Lock(&GFlipStatTrackingCS);
+	if (GFlipStatTrackingRefCount++ == 0)
+	{
+		if (ensure(GFlipStatTrackingSingleton == nullptr))
+		{
+			GFlipStatTrackingSingleton = new FRHIFrameFlipStatTrackingRunnable(MoveTemp(InSwapChain1));
+		}
+	}
+}
+
+void FRHIFrameFlipStatTrackingRunnable::Release()
+{
+	FScopeLock Lock(&GFlipStatTrackingCS);
+	if (!ensure(GFlipStatTrackingRefCount > 0))
+	{
+		return;
+	}
+	if (--GFlipStatTrackingRefCount == 0)
+	{
+		delete GFlipStatTrackingSingleton;
+		GFlipStatTrackingSingleton = nullptr;
+	}
+}
+
 FRHIFrameFlipStatTrackingRunnable::FRHIFrameFlipStatTrackingRunnable(TRefCountPtr<IDXGISwapChain1> InSwapChain1)
 : SwapChain1(MoveTemp(InSwapChain1))
 {
