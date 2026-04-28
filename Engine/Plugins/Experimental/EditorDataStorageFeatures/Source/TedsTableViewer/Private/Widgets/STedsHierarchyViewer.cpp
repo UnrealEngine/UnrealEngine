@@ -81,7 +81,8 @@ namespace UE::Editor::DataStorage
 			.CellWidgetPurpose = CellWidgetPurpose,
 			.HeaderWidgetPurpose = HeaderWidgetPurpose,
 			.IsItemVisibleDelegate = FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &SHierarchyViewer::IsItemVisible),
-			.PrimaryColumn = InArgs._PrimaryColumn
+			.PrimaryColumn = InArgs._PrimaryColumn,
+			.bShowHiddenRows = InArgs._ShowHiddenRows
 		});
 
 		TopLevelRowsNode = MakeShared<QueryStack::FTopLevelRowsNode>(Model->GetDataStorageInterface(), HierarchyInterface, Model->GetRowNode());
@@ -138,11 +139,8 @@ namespace UE::Editor::DataStorage
 
 		for(const RowHandle RowHandle : Rows)
 		{
-			if(Model->IsRowDisplayable(RowHandle))
-			{
-				FTedsRowHandle TedsRowHandle{ .RowHandle = RowHandle };
-				TopLevelRows.Add(TedsRowHandle);
-			}
+			FTedsRowHandle TedsRowHandle{ .RowHandle = RowHandle };
+			TopLevelRows.Add(TedsRowHandle);
 		}
 
 		if(ICoreProvider* DataStorage = Model->GetDataStorageInterface())
