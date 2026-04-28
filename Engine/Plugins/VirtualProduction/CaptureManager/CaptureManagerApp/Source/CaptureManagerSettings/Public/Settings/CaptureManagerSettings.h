@@ -43,12 +43,12 @@ public:
 	FDirectoryPath DownloadDirectory;
 
 	/** Option to enable a third party encoder instead of the engine media readers and writers. */
-	UPROPERTY(config, EditAnywhere, Category = "Conversion")
+	UPROPERTY(config, EditAnywhere, Category = "Conversion", meta = (DisplayName = "Use Third Party Encoder"))
 	bool bEnableThirdPartyEncoder = false;
 
-	/** Location to the third party encoder executable. */
+	/** Path to the third party encoder executable. */
 	UPROPERTY(config, EditAnywhere, Category = "Conversion",
-		meta = (EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
+		meta = (DisplayName = "Third Party Encoder Path", EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
 	FFilePath ThirdPartyEncoder;
 
 	/** Custom video command arguments to be used for executing the third party encoder.
