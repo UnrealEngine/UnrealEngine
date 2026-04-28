@@ -44,7 +44,24 @@ FToolWidget_DragBoxPosition FMeshTerrainModeToolkit::GetDetailsOverlayPosition()
 	if (OverlayWidget.IsValid())
 	{
 		AlignmentOffset = OverlayWidget->GetBoxAlignmentOffset();
-		const float SubmodePaletteWidth = PaletteWidget->GetPaintSpaceGeometry().GetLocalSize().X + (2 * SubmodePalettePadding);
+		
+		float SubmodePaletteWidth = 0.f;
+		TOptional<float> OverlayWidthOverride = OverlayWidget->GetWidthOverride();
+		TOptional<float> OverlayMaxWidth = OverlayWidget->GetMaximumBoxWidth();
+		if (OverlayWidthOverride.IsSet())
+		{
+			SubmodePaletteWidth = OverlayWidthOverride.GetValue();
+		}
+		else if (OverlayMaxWidth.IsSet())
+		{
+			SubmodePaletteWidth = OverlayMaxWidth.GetValue();
+		}
+		else
+		{
+			// Fallback to reading PaintSpaceGeometry which is a tick behind.
+			SubmodePaletteWidth = PaletteWidget->GetPaintSpaceGeometry().GetLocalSize().X;
+		}
+		SubmodePaletteWidth += (2 * SubmodePalettePadding);
 		AlignmentOffset.X += SubmodePaletteWidth;
 	}
 	
