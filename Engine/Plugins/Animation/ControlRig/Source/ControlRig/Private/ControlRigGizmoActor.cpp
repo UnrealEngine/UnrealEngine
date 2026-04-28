@@ -11,6 +11,18 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigGizmoActor)
 
+namespace UE::ControlRigShape::Private
+{
+	const TCHAR* SupportAlphaName = TEXT("ControlRig.SupportAlpha");
+
+	static bool bSupportAlpha = false;
+	static FAutoConsoleVariableRef CVarSupportAlpha(
+	   SupportAlphaName,
+	   bSupportAlpha,
+	   TEXT("Support for the alpha channel of the control colors.")
+	   );
+}
+
 AControlRigShapeActor::AControlRigShapeActor(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, ControlRigIndex(INDEX_NONE)
@@ -193,7 +205,14 @@ void AControlRigShapeActor::SetShapeColor(const FLinearColor& InColor, const boo
 	{
 		if (bForce || InColor != CurrentColor)
 		{
-			Material->SetVectorParameterValue(ColorParameterName, FVector(InColor));
+			if (UE::ControlRigShape::Private::bSupportAlpha)
+			{
+				Material->SetVectorParameterValue(ColorParameterName, InColor);
+			}
+			else
+			{
+				Material->SetVectorParameterValue(ColorParameterName, FVector(InColor));
+			}
 			CurrentColor = InColor;
 		}
 	}
