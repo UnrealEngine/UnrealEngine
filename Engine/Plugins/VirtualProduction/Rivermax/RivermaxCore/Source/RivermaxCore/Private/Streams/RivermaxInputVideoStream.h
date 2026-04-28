@@ -2,16 +2,10 @@
 
 #pragma once
 
-#include "IRivermaxInputStream.h"
+#include "RivermaxInStream.h"
 
-#include <atomic>
-#include "Async/Future.h"
-#include "HAL/Runnable.h"
 #include "RHI.h"
-#include "RivermaxWrapper.h"
 #include "RivermaxTypes.h"
-
-
 
 namespace UE::RivermaxCore::Private
 {
@@ -21,16 +15,13 @@ namespace UE::RivermaxCore::Private
 
 	struct FRawRTPHeader;
 	struct FRTPHeader;
-	
+
 	struct FInputStreamBufferConfiguration
 	{
 		size_t PayloadSize = 0;
 		size_t HeaderSize = 0;
 		uint16 PayloadExpectedSize = 1500;
 		uint16 HeaderExpectedSize = 32;
-
-		/** Handle returned by Rivermax library to use the Chunk API */
-		rmx_input_chunk_handle ChunkHandle;
 
 		/** Data Sub block ID */
 		const uint8 HeaderBlockID = 0;
@@ -40,10 +31,10 @@ namespace UE::RivermaxCore::Private
 
 		/** Memory region used to store incoming payloads */
 		rmx_mem_region* DataMemory = nullptr;
-		
+
 		/** Payload stride in bytes for input stream */
 		size_t DataStride = 0;
-		
+
 		/** Memory region used to store incoming headers */
 		rmx_mem_region* HeaderMemory = nullptr;
 
@@ -83,7 +74,7 @@ namespace UE::RivermaxCore::Private
 		uint32 SizeToWriteOne = 0;
 		uint32 SizeToWriteTwo = 0;
 
-		// A map of samples for the current frame. 
+		// A map of samples for the current frame.
 		TMap<IRivermaxSample::ESampleType, TSharedPtr<IRivermaxSample>> CurrentSamples;
 	};
 
@@ -102,10 +93,10 @@ namespace UE::RivermaxCore::Private
 		bool HasDetectedValidResolution() const;
 
 	private:
-		
+
 		/** Updates current resolution detection using new RTP header. */
 		void UpdateResolutionDetection(const FRTPHeader& NewHeader);
-		
+
 		/** Updates payload sizes encountered throughout a frame */
 		void UpdatePayloadSizeTracking(const FRTPHeader& NewHeader);
 
@@ -126,36 +117,27 @@ namespace UE::RivermaxCore::Private
 		bool bHasLoggedSamplingWarning = false;
 	};
 
-	/** Struct holding different network settings in various forms to initialize Rivermax stream */
-	struct FNetworkSettings
-	{
-		sockaddr_in DeviceInterface;
-		rmx_device_iface RMXDeviceInterface;
-		rmx_ip_addr DeviceAddress;
-		sockaddr_in DestinationAddress;
-	};
-
-	class FRivermaxInputStream : public IRivermaxInputStream, public FRunnable
+	class FRivermaxInputVideoStream : public FRivermaxInStream
 	{
 	public:
-		FRivermaxInputStream();
-		virtual ~FRivermaxInputStream();
+		FRivermaxInputVideoStream();
+		virtual ~FRivermaxInputVideoStream();
 
-	public:
-
-		//~ Begin IRivermaxInputStreamListener interface
-		virtual bool Initialize(const FRivermaxInputStreamOptions& InOptions, IRivermaxInputStreamListener& InListener) override;
-		virtual void Uninitialize() override;
-		//~ End IRivermaxInputStreamListener interface 
-
-		void Process_AnyThread();
-
-		//~ Begin FRunnable interface
-		virtual bool Init() override;
-		virtual uint32 Run() override;
-		virtual void Stop() override;
-		virtual void Exit() override;
-		//~ End FRunnable interface
+	protected:
+		//~ Begin FRivermaxInStream interface
+		virtual void OnPreInitialize(IRivermaxCoreModule& RivermaxModule) override;
+		virtual void OnPreThreadStop() override;
+		virtual void OnPostThreadStop() override;
+		virtual FString GetThreadName() const override;
+		virtual bool GetGPUDirectSupported() const override;
+		virtual bool InitializeStreamParameters(FString& OutErrorMessage) override;
+		virtual void OnStreamCreated() override;
+		virtual size_t GetMaxCompletionChunkSize() const override;
+		virtual void DeallocateBuffers() override;
+		virtual void ParseChunks(const rmx_input_completion* Completion) override;
+		virtual void PrintStats() override;
+		virtual void LogStreamDescriptionOnCreation() const override;
+		//~ End FRivermaxInStream interface
 
 	private:
 
@@ -165,17 +147,11 @@ namespace UE::RivermaxCore::Private
 		/** State where we just wait to receive an end of frame in RTP. Used to align for the first frame and when an error occurs during reception */
 		void WaitForMarkerState(const FRTPHeader& RTPHeader);
 
-		/** 
-		 * State we go in when an error was detected during the reception of a frame.  
+		/**
+		 * State we go in when an error was detected during the reception of a frame.
 		 * Once the end of frame is received, will go back to frame reception state.
 		 */
 		void FrameErrorState(const FRTPHeader& RTPHeader);
-
-		/** 
-		 * Iterates over each chunks received in the Completion data structure.
-		 * For each item, its header is parsed and validated before processing data it contains
-		 */
-		void ParseChunks(const rmx_input_completion* Completion);
 
 		/** Process a SRD / packet by copying data associated to it into output buffer or tracking memory received for gpudirect */
 		void ProcessSRD(const FRTPHeader& RTPHeader, const uint8* DataPtr);
@@ -186,17 +162,11 @@ namespace UE::RivermaxCore::Private
 		/** Requests a new frame from our listener. If it fails, it will fall in error state waiting for the next one */
 		TSharedPtr<IRivermaxVideoSample> GetVideoSampleForReception(const FRTPHeader& RTPHeader);
 
-		/** If enabled, will printout reception stats to logs */
-		void LogStats();
-
-		/** Allocates system memory buffer used for reception and used by rivermax */
+		/** Allocates system or GPU memory buffer used for reception */
 		void AllocateBuffers();
 
 		/** Allocates gpu memory buffer used for reception and used by rivermax */
 		bool AllocateGPUBuffers();
-
-		/** Cleans up allocated buffers */
-		void DeallocateBuffers();
 
 		/** Gets the mapped gpu buffer for the incoming RHI buffer. Caching will occur if a new buffer is given */
 		void* GetMappedBuffer(const FBufferRHIRef& InBuffer);
@@ -204,37 +174,7 @@ namespace UE::RivermaxCore::Private
 		/** Updates frame information tracking using RTP header */
 		void UpdateFrameTracking(const FRTPHeader& NewRTPHeader);
 
-		/** Initializes network settings for desired input stream options */
-		bool InitializeNetworkSettings(FNetworkSettings& OutSettings, FString& OutErrorMessage);
-		
-		/** Configures input streams parameters*/
-		bool InitializeStreamParameters(FString& OutErrorMessage);
-
-		/** Finalize Rivermax stream initialization */
-		bool FinalizeStreamCreation(const FNetworkSettings& NetworkSettings, FString& OutErrorMessage);
-
 	private:
-
-		/** Options used for this stream, such has resolution, frame rate etc... */
-		FRivermaxInputStreamOptions Options;
-
-		/** Thread on which reception is handled */
-		FRunnableThread* RivermaxThread = nullptr;
-
-		/** Whether reception thread should keep running */
-		std::atomic<bool> bIsActive = false;
-
-		/** Stream id given back by rivermax */
-		rmx_stream_id StreamId = 0;
-
-		/** Holding stream configuration data */
-		rmx_input_stream_params StreamParameters;
-
-		/** Flow attributes used at stream creation. Used to compare incoming data to our flow and detect mismatches */
-		rmx_input_flow FlowAttribute;
-
-		/** Flow identification. Used to verify if packets belong to expected stream */
-		uint32 FlowTag = 0;
 
 		/** Memory configuration used for this stream. */
 		FInputStreamBufferConfiguration BufferConfiguration;
@@ -242,30 +182,15 @@ namespace UE::RivermaxCore::Private
 		/** Used to know when the first packet of a frame has been received. Used mostly for visualization in insights */
 		bool bIsFirstPacketReceived = false;
 
-		/** Type of stream we are creating. Only 2110-20 (video) supported at the moment */
-		ERivermaxStreamType RivermaxStreamType = ERivermaxStreamType::ST2110_20;
-
 		/** Information about the incoming frame we are receiving and general sequence numbering we are using for packet loss */
 		FInputStreamData StreamData;
 
 		/** Various stats kept for this stream */
 		FInputStreamStats StreamStats;
 
-		/** Creator / listener of this stream */
-		IRivermaxInputStreamListener* Listener;
-		
-		/** True when player has requested stream to shutdown */
-		std::atomic<bool> bIsShuttingDown = false;
-
-		/** Future used for the initialization task */
-		TFuture<void> InitTaskFuture;
-
-		/**  Timestamp used to know when to print out stats */
-		double LastLoggingTimestamp = 0.0;
-
 		/** Info about the video format that was selected such as pixel group, group size etc */
 		FVideoFormatInfo FormatInfo;
-		
+
 		/** Whether gpudirect is used for this stream. Even though listener requests it, doesn't mean it will/can be used */
 		bool bIsUsingGPUDirect = false;
 
@@ -279,7 +204,7 @@ namespace UE::RivermaxCore::Private
 		void* GPUAllocatedMemoryBaseAddress = nullptr;
 
 		/** Total allocated gpu memory. */
-		int32 GPUAllocatedMemorySize = 0;
+		size_t GPUAllocatedMemorySize = 0;
 
 		/** Used to store all the required information for mapping GPU buffers */
 		struct FCudaExternalBufferMapping
@@ -301,19 +226,19 @@ namespace UE::RivermaxCore::Private
 		};
 		TSharedPtr<FCallbackPayload> CallbackPayload;
 
-		/** Cuda stream used for our operations */ 
+		/** Cuda stream used for our operations */
 		void* GPUStream = nullptr;
 
 		/** Payload size used to initialize rivermax stream and know differences between received SRD and config */
 		uint32 ExpectedPayloadSize = 1500;
 
-		/** 
+		/**
 		 * States used to track reception of a frame
 		 */
 		enum class EReceptionState
 		{
 			/** Used for the first frame receptionand when an error happened while receiving to detect reception of the end of frame */
-			WaitingForMarker, 
+			WaitingForMarker,
 
 			/** Used while receiving a frame and processing each SampleRowData */
 			Receiving,
@@ -330,10 +255,5 @@ namespace UE::RivermaxCore::Private
 
 		/** Resolution being used by this stream. Can either be auto detected or enforced by owner */
 		FIntPoint StreamResolution = FIntPoint::ZeroValue;
-
-		/* Pointer to the rivermax API to avoid virtual calls in a hot loop. */
-		const RIVERMAX_API_FUNCTION_LIST* CachedAPI = nullptr;
 	};
 }
-
-

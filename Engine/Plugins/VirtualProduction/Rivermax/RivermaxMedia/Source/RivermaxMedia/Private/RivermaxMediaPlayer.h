@@ -4,8 +4,8 @@
 
 #include "MediaIOCorePlayerBase.h"
 #include "IRivermaxInputStream.h"
-#include "RivermaxMediaSource.h"
 #include "RivermaxMediaTextureSampleConverter.h"
+#include "RivermaxMediaTypes.h"
 #include "RivermaxTypes.h"
 #include "Templates/Function.h"
 
@@ -69,7 +69,7 @@ namespace  UE::RivermaxMedia
 #endif
 		//~ End ITimedDataInput interface
 
-		ERivermaxMediaSourcePixelFormat GetDesiredPixelFormat()
+		ERivermaxPixelFormat GetDesiredPixelFormat()
 		{
 			return DesiredPixelFormat;
 		};
@@ -95,6 +95,44 @@ namespace  UE::RivermaxMedia
 		//~ End FMediaIOCorePlayerBase interface
 
 	private:
+
+		/**
+		 * Listener forwarded to the ANC input stream.
+		 * Keeps ANC initialization separate from the video stream state machine.
+		 */
+		class FAncStreamListener : public IRivermaxInputStreamListener
+		{
+		public:
+			explicit FAncStreamListener(FRivermaxMediaPlayer& InPlayer) : Player(InPlayer) {}
+			virtual ~FAncStreamListener() = default;
+
+			virtual void OnInitializationCompleted(const FRivermaxInputInitializationResult& Result) override {}
+			virtual TSharedPtr<IRivermaxVideoSample> OnVideoFrameRequested(const FRivermaxInputVideoFrameDescriptor& FrameInfo) override { return nullptr; }
+			virtual void OnVideoFrameReceived(TSharedPtr<IRivermaxVideoSample> InReceivedVideoFrame) override {}
+			virtual void OnStreamError() override {}
+			virtual void OnVideoFormatChanged(const FRivermaxInputVideoFormatChangedInfo& NewFormatInfo) override {}
+
+			virtual TSharedPtr<IRivermaxAncSample> OnAncFrameRequested(const FRivermaxInputAncFrameDescriptor& FrameInfo) override
+			{
+				return Player.HandleAncFrameRequested(FrameInfo);
+			}
+			virtual void OnAncFrameReceived(TSharedPtr<IRivermaxAncSample> InReceivedAncFrame) override
+			{
+				Player.HandleAncFrameReceived(InReceivedAncFrame);
+			}
+			virtual void OnAncFrameReceptionError() override
+			{
+				Player.HandleAncFrameReceptionError();
+			}
+
+		private:
+			FRivermaxMediaPlayer& Player;
+		};
+
+		/** Called by FAncStreamListener when an ANC packet arrives. */
+		TSharedPtr<IRivermaxAncSample> HandleAncFrameRequested(const FRivermaxInputAncFrameDescriptor& FrameInfo);
+		void HandleAncFrameReceived(TSharedPtr<IRivermaxAncSample> InReceivedAncFrame);
+		void HandleAncFrameReceptionError();
 
 		/** Sets up stream options based on the settings of the media source */
 		bool ConfigureStream(const IMediaOptions* Options);
@@ -134,8 +172,25 @@ namespace  UE::RivermaxMedia
 		/** Maps to the current input Device */
 		TUniquePtr<IRivermaxInputStream> InputStream;
 
+		/** ANC (2110-40) input streams (one per configured ANC stream). */
+		TArray<TUniquePtr<IRivermaxInputStream>> AncInputStreams;
+
+		/** Listeners forwarded to AncInputStreams to keep ANC callbacks separate from video state. */
+		TArray<TUniquePtr<FAncStreamListener>> AncStreamListeners;
+
+		/** Decoded ANC payload for one video frame. Add a TOptional field per new ANC type. */
+		struct FVideoFrameAncData
+		{
+			// ATC LTC (see AncTimecodeDID/AncTimecodeSDID)
+			TOptional<FTimecode> Timecode;
+		};
+
+		/** Keyed by RTP timestamp (shared 90 kHz PTP clock between ST2110-20 and -40). */
+		TMap<uint32, FVideoFrameAncData> PendingAncData;
+		FCriticalSection PendingAncDataLock;
+
 		/** Pixel format provided by media source */
-		ERivermaxMediaSourcePixelFormat DesiredPixelFormat = ERivermaxMediaSourcePixelFormat::RGB_10bit;
+		ERivermaxPixelFormat DesiredPixelFormat = ERivermaxPixelFormat::RGB_10bit;
 
 		/** 
 		* Pool of samples. The pool has full management of shared pointers.

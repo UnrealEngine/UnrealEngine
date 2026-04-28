@@ -62,6 +62,12 @@ namespace UE::RivermaxCore::Private::Utils
 	* ready to be put into RTP packet.
 	*/
 	TArray<uint16> TimecodeToAtcUDW10(const FTimecode& Tc, const FFrameRate& Rate);
+
+	/**
+	 * Computes the 10-bit RFC8331 ANC checksum over DID, SDID, DataCount, and UDWs. Only the low 9 bits of each word are summed; bit 9 of the result is NOT b8.
+	 * Used by both output (packing) and input (verification).
+	 */
+	uint16 ComputeAncChecksum(uint16 DID, uint16 SDID, uint16 DataCount, const TArray<uint16>& UDWs);
 	
 	/** 
 	* A helper function that reads a json file with a packet information and its bitfields and outputs json with alignment in platform endianness.
