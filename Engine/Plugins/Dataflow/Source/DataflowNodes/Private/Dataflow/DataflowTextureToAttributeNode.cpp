@@ -85,7 +85,7 @@ void FDataflowTextureToAttributeNode::Evaluate(UE::Dataflow::FContext& Context, 
 		const FName InAttributeName = FName(GetValue(Context, &AttributeName, AttributeName));
 		if (InAttributeName.IsNone())
 		{
-			Context.Error(LOCTEXT("NoAttributeName_Msg", "Attribute name is empty, data transfer from texture will be skipped"));
+			Context.Error(LOCTEXT("NoAttributeName_Msg", "Attribute name is empty, data transfer from texture will be skipped"), this, Out);
 			SafeForwardInput(Context, &Collection, &Collection);
 			return;
 		}
@@ -95,7 +95,7 @@ void FDataflowTextureToAttributeNode::Evaluate(UE::Dataflow::FContext& Context, 
 		const FName InVertexGroupName = VertexGroup.Name;
 		if (!InCollection.HasGroup(InVertexGroupName))
 		{
-			Context.Error(LOCTEXT("InvalidVertexGroup_Msg", "Vertex group does not exists, data transfer from texture will be skipped"));
+			Context.Error(LOCTEXT("InvalidVertexGroup_Msg", "Vertex group does not exists, data transfer from texture will be skipped"), this, Out);
 			SafeForwardInput(Context, &Collection, &Collection);
 			return;
 		}
@@ -103,7 +103,7 @@ void FDataflowTextureToAttributeNode::Evaluate(UE::Dataflow::FContext& Context, 
 		const TManagedArray<float>* ExistingAttribute = InCollection.FindAttributeTyped<float>(InAttributeName, InVertexGroupName);
 		if (ExistingAttribute == nullptr && InCollection.HasAttribute(InAttributeName, InVertexGroupName))
 		{
-			Context.Warning(LOCTEXT("ExistingAttributeWrongType_Msg", "Attribute already exist but is not a float type, transfer will be skipped"));
+			Context.Warning(LOCTEXT("ExistingAttributeWrongType_Msg", "Attribute already exist but is not a float type, transfer will be skipped"), this, Out);
 			SafeForwardInput(Context, &Collection, &Collection);
 			return;
 		}
@@ -111,7 +111,7 @@ void FDataflowTextureToAttributeNode::Evaluate(UE::Dataflow::FContext& Context, 
 		const TObjectPtr<UTexture2D> InTexture = GetValue(Context, &Texture, Texture);
 		if (!InTexture)
 		{
-			Context.Warning(LOCTEXT("NoTexture_Msg", "Input texture is null, no data will be transfered and the attribute will be inititialized to zeros"));
+			Context.Warning(LOCTEXT("NoTexture_Msg", "Input texture is null, no data will be transfered and the attribute will be inititialized to zeros"), this, Out);
 		}
 
 		// Create or get the new attribute 
@@ -129,7 +129,7 @@ void FDataflowTextureToAttributeNode::Evaluate(UE::Dataflow::FContext& Context, 
 
 		if (!UvAttribute && (InUVChannel<0 || InUVChannel >= UvArrayNumChannels))
 		{
-			Context.Warning(LOCTEXT("InvalidUVChannel_Msg", "Invalid UV channel, no data will be transfered and the attribute will be inititialized to zeros"));
+			Context.Warning(LOCTEXT("InvalidUVChannel_Msg", "Invalid UV channel, no data will be transfered and the attribute will be inititialized to zeros"), this, Out);
 		}
 		else if (InTexture)
 		{
@@ -137,7 +137,7 @@ void FDataflowTextureToAttributeNode::Evaluate(UE::Dataflow::FContext& Context, 
 			const bool bGotImage = UE::Dataflow::Private::GetImageFromTexture2D(*InTexture, Image);
 			if (!bGotImage || Image.SizeX == 0 || Image.SizeY == 0)
 			{
-				Context.Warning(LOCTEXT("TextureError_Msg", "Failed to get the texture data or empty image, no data will be transfered and the attribute will be inititialized to zeros"));
+				Context.Warning(LOCTEXT("TextureError_Msg", "Failed to get the texture data or empty image, no data will be transfered and the attribute will be inititialized to zeros"), this, Out);
 			}
 			else
 			{

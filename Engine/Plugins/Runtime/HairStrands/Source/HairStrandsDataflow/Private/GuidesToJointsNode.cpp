@@ -86,7 +86,7 @@ void FDataflowGuidesToJointsNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::D
 	GeometryCollection::Facades::FCollectionCurveGeometryFacade CurvesFacade(InCollection);
 	if (!CurvesFacade.IsValid())
 	{
-		Context.Error(LOCTEXT("InvalidCurveFacade", "Invalid collection - do not contains curve information"));
+		Context.Error(LOCTEXT("InvalidCurveFacade", "Invalid collection - do not contains curve information"), this);
 		SetOutputsOnFailure();
 		return;
 	}
@@ -95,7 +95,7 @@ void FDataflowGuidesToJointsNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::D
 	const int32 NumSelectedCurves = bUseAllCurves? CurvesFacade.GetNumCurves(): InCurveSelection.NumSelected();
 	if (NumSelectedCurves > MaxNumSelectedCurves)
 	{
-		Context.Error(FText::Format(LOCTEXT("TooManyCurves", "Too many curve selected - Limit is {0}"), FText::AsNumber(MaxNumSelectedCurves)));
+		Context.Error(FText::Format(LOCTEXT("TooManyCurves", "Too many curve selected - Limit is {0}"), FText::AsNumber(MaxNumSelectedCurves)), this);
 		SetOutputsOnFailure();
 		return;
 	}
@@ -106,7 +106,7 @@ void FDataflowGuidesToJointsNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::D
 		const FString SkeletalMeshPathFromInput = GetValue(Context, &SkeletalMeshAssetPath);
 		if (InBaseSkeletalMesh == Asset || InBaseSkeletalMesh->GetPathName() == SkeletalMeshPathFromInput)
 		{
-			Context.Error(FText::Format(LOCTEXT("BaseSkeletalMeshSameAsOuput", "Base skeletal mesh is the same as the output asset : {0}"), FText::FromString(InBaseSkeletalMesh->GetPathName())));
+			Context.Error(FText::Format(LOCTEXT("BaseSkeletalMeshSameAsOuput", "Base skeletal mesh is the same as the output asset : {0}"), FText::FromString(InBaseSkeletalMesh->GetPathName())), this);
 			SetOutputsOnFailure();
 			return;
 		}
@@ -137,7 +137,7 @@ void FDataflowGuidesToJointsNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::D
 	const FString& InSkeletonAssetPath = GetAssetPath(SkeletonPathFromInput, Asset);
 	if (InSkeletonAssetPath.IsEmpty())
 	{
-		Context.Error(FText::Format(LOCTEXT("InvalidSkeletonPathOrBoundAsset", "invalid skeleton path or no skeleton bound asset : {0}"), FText::FromString(SkeletonPathFromInput)));
+		Context.Error(FText::Format(LOCTEXT("InvalidSkeletonPathOrBoundAsset", "invalid skeleton path or no skeleton bound asset : {0}"), FText::FromString(SkeletonPathFromInput)), this);
 		SetOutputsOnFailure();
 		return;
 	}

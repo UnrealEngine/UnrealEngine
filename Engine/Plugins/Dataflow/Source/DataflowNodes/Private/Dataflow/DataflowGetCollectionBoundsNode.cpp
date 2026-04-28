@@ -72,11 +72,11 @@ void FDataflowGetCollectionBoundsNode::Evaluate(UE::Dataflow::FContext& Context,
 				return;
 			}
 		
-			Context.Warning(LOCTEXT("NoVertexPosition_Msg", "No valid vertex position attribute could be found in this collection, bounds will be empty"));
+			Context.Warning(LOCTEXT("NoVertexPosition_Msg", "No valid vertex position attribute could be found in this collection, bounds will be empty"), this, Out);
 		}
 		else
 		{
-			Context.Error(LOCTEXT("InvalidVertexGroup_Msg", "Vertex group does not exists, bounds will be empty"));
+			Context.Error(LOCTEXT("InvalidVertexGroup_Msg", "Vertex group does not exists, bounds will be empty"), this, Out);
 		}
 
 		const FBox OutBounds(EForceInit::ForceInitToZero);
