@@ -1315,6 +1315,33 @@ bool UControlRigSequencerEditorLibrary::IsolateLinkedAnimTrack(const FMovieScene
 	return UE::Sequencer::FCommonAnimationTrackEditor::IsolateLinkedAnimTrack(Sequencer, InBinding.BindingID, bIsolate);
 }
 
+bool UControlRigSequencerEditorLibrary::IsolateLinkedAnimTracksForAllBindings(bool bIsolate)
+{
+	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
+	if (!Sequencer.IsValid())
+	{
+		return false;
+	}
+	UMovieSceneSequence* Sequence = Sequencer->GetFocusedMovieSceneSequence();
+	if (!Sequence)
+	{
+		return false;
+	}
+	const UMovieScene* MovieScene = Sequence->GetMovieScene();
+	if (!MovieScene)
+	{
+		return false;
+	}
+	const TArray<FMovieSceneBinding>& Bindings = MovieScene->GetBindings();
+	TArray<FGuid> Guids;
+	Guids.SetNum(Bindings.Num());
+	for (int32 Index = 0; Index < Bindings.Num(); ++Index)
+	{
+		Guids[Index] = Bindings[Index].GetObjectGuid();
+	}
+	return UE::Sequencer::FCommonAnimationTrackEditor::IsolateLinkedAnimTracks(Sequencer, Guids, bIsolate);
+}
+
 bool UControlRigSequencerEditorLibrary::BakeToControlRig(UWorld* World, ULevelSequence* LevelSequence, UClass* InClass, UAnimSeqExportOption* ExportOptions, bool bReduceKeys, float Tolerance,
 	const FMovieSceneBindingProxy& Binding, bool bResetControls)
 {

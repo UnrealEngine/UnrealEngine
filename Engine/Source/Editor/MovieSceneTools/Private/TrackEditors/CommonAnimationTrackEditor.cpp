@@ -2421,13 +2421,12 @@ void FCommonAnimationTrackEditor::ConfigureAutoBake(TArray<FGuid> Bindings)
 	}
 }
 
-void FCommonAnimationTrackEditor::IsolateLinkedAnimTracks(TArray<FGuid> Bindings, bool bIsolate)
+bool FCommonAnimationTrackEditor::IsolateLinkedAnimTracks(const TWeakPtr<ISequencer>& InSequencer, TArray<FGuid> Bindings, bool bIsolate)
 {
-
-	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+	TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin();
 	if (!SequencerPtr.IsValid())
 	{
-		return;
+		return false;
 	}
 	if (bIsolate)
 	{
@@ -2441,10 +2440,15 @@ void FCommonAnimationTrackEditor::IsolateLinkedAnimTracks(TArray<FGuid> Bindings
 	}
 	FScopedTransaction MatchSection(LOCTEXT("IsolateLinkedAnimTracks", "Isolate Linked Anim Tracks"));
 
+	bool bAnyChanged = false;
 	for (FGuid& Binding : Bindings)
 	{
-		FCommonAnimationTrackEditor::IsolateLinkedAnimTrack(SequencerPtr, Binding, bIsolate);
+		if (FCommonAnimationTrackEditor::IsolateLinkedAnimTrack(SequencerPtr, Binding, bIsolate))
+		{
+			bAnyChanged = true;
+		}
 	}
+	return bAnyChanged;
 }
 
 bool FCommonAnimationTrackEditor::HasNoLinkedTracks(TArray<FGuid> Bindings)
@@ -2507,7 +2511,7 @@ void FCommonAnimationTrackEditor::OnIsolateAnimTrackClicked(ECheckBoxState NewSt
 	{
 		SelectedObjects.Add(ObjectGuid);
 	}
-	IsolateLinkedAnimTracks(SelectedObjects, bIsolate);
+	IsolateLinkedAnimTracks(SequencerPtr,SelectedObjects, bIsolate);
 }
 
 void FCommonAnimationTrackEditor::BuildObjectBindingColumnWidgets(

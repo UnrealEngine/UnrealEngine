@@ -222,6 +222,14 @@ public:
 	static UE_API bool IsolateLinkedAnimTrack(const FMovieSceneBindingProxy& InBinding, bool bIsolate);
 
 	/**
+	 * Isolate or un-isolate the linked animation tracks for every binding in the focused Sequencer movie scene.
+	 * @param bIsolate True to isolate, false to un-isolate
+	 * @return True if any track evaluation state was changed
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
+	static UE_API bool IsolateLinkedAnimTracksForAllBindings(bool bIsolate);
+
+	/**
 	* Load anim sequence into this control rig section
 	* @param MovieSceneSection The MovieSceneSectionto load into
 	* @param AnimSequence The Sequence to load
