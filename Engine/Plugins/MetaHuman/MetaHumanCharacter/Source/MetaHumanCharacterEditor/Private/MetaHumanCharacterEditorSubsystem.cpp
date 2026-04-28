@@ -4609,6 +4609,18 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinProperties(
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to update face textures");
 	}
 
+	// Re-bind the (possibly recreated) synthesized textures to the face material. When
+	// bNeedToRecreateTextures is true above, the UTexture2D objects in InOutSynthesizedFaceTextures
+	// have been replaced with fresh transient textures, so the face MID's texture parameters would
+	// otherwise still reference the old objects. UpdateFaceTextures only refreshes pixel data, not
+	// material bindings.
+	if (!InCharacterData->HeadMaterials.Skin.IsEmpty())
+	{
+		FMetaHumanCharacterSkinMaterials::ApplySynthesizedTexturesToFaceMaterial(
+			InCharacterData->HeadMaterials,
+			InOutSynthesizedFaceTextures);
+	}
+
 	if (!InCharacterData->HeadMaterials.Skin.IsEmpty() && InCharacterData->BodyMaterial)
 	{
 		// Update the Body Material Parameters to match
