@@ -54,6 +54,7 @@ namespace UE::Editor::DataStorage
 			, _PersistUIRowsOnClose(false)
 			, _ItemHeight()
 			, _ItemPadding(FMargin(0.f))
+			, _ShowHiddenRows(false)
 		{
 			
 		}
@@ -107,6 +108,9 @@ namespace UE::Editor::DataStorage
 
 		/** The padding of the list item */
 		SLATE_ATTRIBUTE(FMargin, ItemPadding)
+
+		// If true, rows tagged with FHideRowFromUITag will still be displayed
+		SLATE_ARGUMENT(bool, ShowHiddenRows)
 
 		SLATE_END_ARGS()
 
