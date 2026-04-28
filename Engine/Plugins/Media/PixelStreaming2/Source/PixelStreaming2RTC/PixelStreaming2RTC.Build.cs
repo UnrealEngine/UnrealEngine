@@ -135,6 +135,7 @@ namespace UnrealBuildTool.Rules
             if (Target.IsInPlatformGroup(UnrealPlatformGroup.Android))
             {
                 PublicDependencyModuleNames.Add("Launch");
+                AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "PixelStreaming2RTC_UPL.xml"));
             }
 
             // When we build a Game target we also package the servers with it as runtime dependencies
