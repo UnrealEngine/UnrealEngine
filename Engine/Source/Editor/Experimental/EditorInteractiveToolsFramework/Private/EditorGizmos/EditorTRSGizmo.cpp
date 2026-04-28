@@ -7860,7 +7860,8 @@ void UEditorTRSGizmo::OnClickPressArcBallRotate(const FInputDeviceRay& PressPos)
 
 	const FVector& RayOrigin = PressPos.WorldRay.Origin;
 	const FVector& RayDir = PressPos.WorldRay.Direction;
-	const double SphereRadius = GetWorldRadius(Style.RotateStyle.ArcballStyle.Radius * Style.GetModifiedAxisSizeMultiplier()) * GetRotationPrecisionModeMultiplier();
+	const float GizmoScale = static_cast<float>(GetGizmoTransform().GetScale3D().X);
+	const double SphereRadius = GetWorldRadius(Style.RotateStyle.ArcballStyle.Radius * GizmoScale * Style.GetModifiedAxisSizeMultiplier()) * GetRotationPrecisionModeMultiplier();
 
 	StartRotation = CurrentRotation = CurrentTransform.GetRotation();
 	InteractionPlanarOrigin = CurrentTransform.GetLocation();
@@ -7921,7 +7922,8 @@ void UEditorTRSGizmo::OnClickDragArcBallRotate(const FInputDeviceRay& DragPos)
 	const FVector& RayOrigin = DragPos.WorldRay.Origin;
 	const FVector& RayDir = DragPos.WorldRay.Direction;
 
-	const double SphereRadius = GetWorldRadius(Style.RotateStyle.ArcballStyle.Radius * Style.GetModifiedAxisSizeMultiplier()) * GetRotationPrecisionModeMultiplier();
+	const float GizmoScale = static_cast<float>(GetGizmoTransform().GetScale3D().X);
+	const double SphereRadius = GetWorldRadius(Style.RotateStyle.ArcballStyle.Radius * GizmoScale * Style.GetModifiedAxisSizeMultiplier()) * GetRotationPrecisionModeMultiplier();
 
 	// Precision mode: make sure rotation keeps working when entering/leaving precision mode
 	if (bRotationPrecisionModeDirty)
