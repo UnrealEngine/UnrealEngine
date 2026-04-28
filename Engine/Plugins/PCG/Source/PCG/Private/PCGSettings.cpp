@@ -251,7 +251,7 @@ bool UPCGSettingsInterface::SetDebugged(bool bInDebugged)
 
 uint32 UPCGSettings::GetTypeNameHash() const
 {
-	return GetTypeHash(GetClass()->GetFName());
+	return GetTypeHash(GetClass()->GetName());
 }
 
 bool UPCGSettings::operator==(const UPCGSettings& Other) const
