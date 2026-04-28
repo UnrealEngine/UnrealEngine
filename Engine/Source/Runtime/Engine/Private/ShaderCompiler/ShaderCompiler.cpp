@@ -1683,68 +1683,63 @@ FProcHandle FShaderCompilingManager::LaunchWorker(const FString& WorkingDirector
 	// Use IFileManager to do path conversion to properly handle sandbox paths (outside of standard paths in particular).
 	FString WorkerAbsoluteDirectory = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*WorkingDirectory);
 	FPaths::NormalizeDirectoryName(WorkerAbsoluteDirectory);
-	FString WorkerParameters = FString("\"") + WorkerAbsoluteDirectory + TEXT("/\" ") + FString::FromInt(InParentProcessId) + TEXT(" ") + FString::FromInt(ThreadId) + TEXT(" ") + WorkerInputFile + TEXT(" ") + WorkerOutputFile;
-	WorkerParameters += FString(" -communicatethroughfile ");
-	if ( GIsBuildMachine )
+	TStringBuilder<1024> WorkerParameters;
+	WorkerParameters << TEXT("\"") << WorkerAbsoluteDirectory << TEXT("/\" ") << InParentProcessId << TEXT(" ") << ThreadId << " " << WorkerInputFile << " " << WorkerOutputFile << TEXT(" -communicatethroughfile ");
+
+	if (GIsBuildMachine)
 	{
-		WorkerParameters += FString::Printf(TEXT(" -TimeToLive=%f -buildmachine"), GBuildWorkerTimeToLive);
+		WorkerParameters.Appendf(TEXT(" -TimeToLive=%f -buildmachine"), GBuildWorkerTimeToLive);
 	}
 	else
 	{
-		WorkerParameters += FString::Printf(TEXT(" -TimeToLive=%f"), GRegularWorkerTimeToLive);
+		WorkerParameters.Appendf(TEXT(" -TimeToLive=%f"), GRegularWorkerTimeToLive);
 	}
 	if (PLATFORM_LINUX)
 	{
 		// suppress log generation as much as possible
-		WorkerParameters += FString(" -logcmds=\"Global None\" ");
+		WorkerParameters << TEXT(" -logcmds=\"Global None\"");
 
 		if (UE_BUILD_DEBUG)
 		{
 			// when running a debug build under Linux, make SCW crash with core for easier debugging
-			WorkerParameters += FString(" -core ");
+			WorkerParameters << TEXT(" -core");
 		}
 	}
-	TStringBuilder<64> SubprocessCommandLine;
-	FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::ProgramContext, false /*bOnlyInherited*/, SubprocessCommandLine);
-	WorkerParameters += SubprocessCommandLine;
+	FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::ProgramContext, false /*bOnlyInherited*/, WorkerParameters);
 
 #if USE_SHADER_COMPILER_WORKER_TRACE
 	// When doing utrace functionality we can't run with -nothreading, since it won't create the utrace thread to send events.
-	WorkerParameters += FString(" -trace=default ");
+	WorkerParameters << TEXT(" -trace=default");
 #else
-	WorkerParameters += FString(" -nothreading ");
+	WorkerParameters << TEXT(" -nothreading");
 #endif // USE_SHADER_COMPILER_WORKER_TRACE
 
 	if (GDebugDumpWorkerCrashLog)
 	{
-		WorkerParameters += TEXT(" -LogToMemory -DumpLogOnExitCrashOnly ");
+		WorkerParameters << TEXT(" -LogToMemory -DumpLogOnExitCrashOnly");
 
 		const FString WorkerLogFilename = FString::Printf(TEXT("ShaderCompileWorker-%d.log"), ThreadId);
 		if (!WorkerCrashLogBaseDirectory.IsEmpty())
 		{
-			WorkerParameters += FString::Printf(TEXT("-AbsLog=%s"), *FPaths::Combine(WorkerCrashLogBaseDirectory, WorkerLogFilename));
+			WorkerParameters.Appendf(TEXT(" -AbsLog=\"%s\""), *FPaths::Combine(WorkerCrashLogBaseDirectory, WorkerLogFilename));
 		}
 		else
 		{
-			WorkerParameters += FString::Printf(TEXT("-Log=%s"), *WorkerLogFilename);
+			WorkerParameters.Appendf(TEXT(" -Log=%s"), *WorkerLogFilename);
 		}
 	}
-
-	// Launch the worker process
-	int32 PriorityModifier = -1; // below normal
-	GConfig->GetInt(TEXT("DevOptions.Shaders"), TEXT("WorkerProcessPriority"), PriorityModifier, GEngineIni);
 
 	//Inherit the base directory from the engine process
 	FString BaseDirOverride;
 	if (FParse::Value(FCommandLine::Get(), TEXT("basedir="), BaseDirOverride))
 	{
-		WorkerParameters += FString::Printf(TEXT("-basedir=%s"), *BaseDirOverride);
+		WorkerParameters.Appendf(TEXT(" -basedir=\"%s\""), *BaseDirOverride);
 	}
 
 	FString BaseFromWorkingDirOverride;
 	if (FParse::Value(FCommandLine::Get(), TEXT("BaseFromWorkingDir="), BaseFromWorkingDirOverride))
 	{
-		WorkerParameters += FString::Printf(TEXT("-BaseFromWorkingDir=%s"), *BaseFromWorkingDirOverride);
+		WorkerParameters.Appendf(TEXT(" -BaseFromWorkingDir=\"%s\""), *BaseFromWorkingDirOverride);
 	}
 
 	if (DEBUG_SHADERCOMPILEWORKER)
@@ -1760,6 +1755,11 @@ FProcHandle FShaderCompilingManager::LaunchWorker(const FString& WorkingDirector
 #if UE_BUILD_DEBUG && PLATFORM_LINUX
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Launching shader compile worker:\n\t%s\n"), *WorkerParameters);
 #endif
+
+		// Launch the worker process
+		int32 PriorityModifier = -1; // below normal
+		GConfig->GetInt(TEXT("DevOptions.Shaders"), TEXT("WorkerProcessPriority"), PriorityModifier, GEngineIni);
+
 		// Disambiguate between SCW.exe missing vs other errors.
 		static bool bFirstLaunch = true;
 		uint32 WorkerId = 0;
