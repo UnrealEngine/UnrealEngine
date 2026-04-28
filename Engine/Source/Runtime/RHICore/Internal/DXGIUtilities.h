@@ -510,6 +510,9 @@ class FRHIFrameFlipStatTrackingRunnable : public FRunnable
 	FRHIFrameFlipStatTrackingRunnable(FRHIFrameFlipStatTrackingRunnable&&) = delete;
 	FRHIFrameFlipStatTrackingRunnable& operator=(FRHIFrameFlipStatTrackingRunnable&&) = delete;
 
+	FRHIFrameFlipStatTrackingRunnable(TRefCountPtr<IDXGISwapChain1> InSwapChain1);
+	~FRHIFrameFlipStatTrackingRunnable();
+
 	RHICORE_API virtual uint32 Run() override;
 	RHICORE_API virtual void Stop() override;
 	
@@ -517,8 +520,10 @@ class FRHIFrameFlipStatTrackingRunnable : public FRunnable
 	RHICORE_API void StopThread();
 
 public:
-	RHICORE_API FRHIFrameFlipStatTrackingRunnable(TRefCountPtr<IDXGISwapChain1> InSwapChain1);
-	RHICORE_API ~FRHIFrameFlipStatTrackingRunnable();
+	// Refcounted process-wide singleton. First Create spins up the tracker thread; the matching final Release tears it down.
+	// One tracker is sufficient because RHIFrameInfoSetVsyncDetails is a global sink, and WaitForVBlank fires per monitor vblank regardless of swap chain count.
+	static RHICORE_API void Create(TRefCountPtr<IDXGISwapChain1> InSwapChain1);
+	static RHICORE_API void Release();
 };
 
 #endif //PLATFORM_WINDOWS
