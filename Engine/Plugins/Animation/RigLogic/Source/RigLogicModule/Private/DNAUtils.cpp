@@ -54,6 +54,7 @@ dna::Configuration GetDNAConfiguration(const FDNAConfig& DNAConfig)
 	};
 	OutConfig.rotationSequence = static_cast<dna::RotationSequence>(DNAConfig.RotationSequence);
 	OutConfig.rotationSign = {ConvertRotationDir(DNAConfig.RotationSign.XAxis), ConvertRotationDir(DNAConfig.RotationSign.YAxis), ConvertRotationDir(DNAConfig.RotationSign.ZAxis)};
+	OutConfig.faceWindingOrder = static_cast<dna::FaceWindingOrder>(DNAConfig.FaceWindingOrder);
 	return OutConfig;
 }
 

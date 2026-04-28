@@ -242,7 +242,8 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 		const FDNAConfig LegacyDNAConfig = FDNAConfig::Legacy();
 		if (DstDNAConfig.CoordinateSystem == LegacyDNAConfig.CoordinateSystem &&
 			DstDNAConfig.RotationSequence == LegacyDNAConfig.RotationSequence &&
-			DstDNAConfig.RotationSign == LegacyDNAConfig.RotationSign)
+			DstDNAConfig.RotationSign == LegacyDNAConfig.RotationSign &&
+			DstDNAConfig.FaceWindingOrder == LegacyDNAConfig.FaceWindingOrder)
 		{
 			DNAReader = ReadDNAFromBuffer(&DNADataAsBuffer);
 			JointTransformer = MakeUnique<LegacyJointTransformer>();
@@ -545,7 +546,8 @@ FString UMetaHumanInterchangeDnaTranslator::AddDNAMissingJoints(UInterchangeBase
 	const FDNAConfig SrcDNAConfig;
 	if (DNAConfig.CoordinateSystem != SrcDNAConfig.CoordinateSystem ||
 		DNAConfig.RotationSequence != SrcDNAConfig.RotationSequence ||
-		DNAConfig.RotationSign != SrcDNAConfig.RotationSign)
+		DNAConfig.RotationSign != SrcDNAConfig.RotationSign ||
+		DNAConfig.FaceWindingOrder != SrcDNAConfig.FaceWindingOrder)
 	{
 		const auto AxisDir = [](EDirection Axis)
 			{

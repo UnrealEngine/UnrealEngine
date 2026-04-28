@@ -22,6 +22,7 @@ using dna::RBFDistanceMethod;
 using dna::RBFFunctionType;
 using dna::RBFNormalizeMethod;
 using dna::RBFSolverType;
+using dna::FaceWindingOrder;
 using dna::RotationDirection;
 using dna::RotationRepresentation;
 using dna::RotationSequence;

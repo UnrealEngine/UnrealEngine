@@ -42,6 +42,7 @@ public:
     CoordinateSystem getCoordinateSystem() const override;
     RotationSequence getRotationSequence() const override;
     RotationSign getRotationSign() const override;
+    FaceWindingOrder getFaceWindingOrder() const override;
     std::uint16_t getLODCount() const override;
     std::uint16_t getDBMaxLOD() const override;
     StringView getDBComplexity() const override;
@@ -344,6 +345,11 @@ inline RotationSequence ReaderImpl<TReaderBase>::getRotationSequence() const {
 template<class TReaderBase>
 inline RotationSign ReaderImpl<TReaderBase>::getRotationSign() const {
     return dna.descriptorExt.rotationSign;
+}
+
+template<class TReaderBase>
+inline FaceWindingOrder ReaderImpl<TReaderBase>::getFaceWindingOrder() const {
+    return dna.descriptorExt.faceWindingOrder;
 }
 
 template<class TReaderBase>

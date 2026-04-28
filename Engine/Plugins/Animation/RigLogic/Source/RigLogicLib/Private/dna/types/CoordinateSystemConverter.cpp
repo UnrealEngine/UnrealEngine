@@ -98,19 +98,23 @@ static void defragmentJointGroup(AlignedDynArray<float>& values,
 CoordinateSystemConverter::CoordinateSystemConverter(const CoordinateSystem& dstCoordinateSystem_,
                                                      RotationSequence dstRotationSequence_,
                                                      const RotationSign& dstRotationSigns_,
+                                                     FaceWindingOrder dstFaceWindingOrder_,
                                                      MemoryResource* memRes_) :
     dstCoordinateSystem{dstCoordinateSystem_},
     dstRotationSequence{dstRotationSequence_},
     dstRotationSigns{dstRotationSigns_},
+    dstFaceWindingOrder{dstFaceWindingOrder_},
     memRes{memRes_} {
 }
 
 void CoordinateSystemConverter::convertNeutralJointTranslations(DNA& dna,
                                                                 const CoordinateSystem& srcCoordinateSystem,
                                                                 RotationSequence srcRotationSequence,
-                                                                const RotationSign& srcRotationSigns) {
+                                                                const RotationSign& srcRotationSigns,
+                                                                FaceWindingOrder srcFaceWindingOrder) {
     UNUSED(srcRotationSequence);
     UNUSED(srcRotationSigns);
+    UNUSED(srcFaceWindingOrder);
     auto& xs = dna.definition.neutralJointTranslations.xs;
     auto& ys = dna.definition.neutralJointTranslations.ys;
     auto& zs = dna.definition.neutralJointTranslations.zs;
@@ -127,7 +131,9 @@ void CoordinateSystemConverter::convertNeutralJointTranslations(DNA& dna,
 void CoordinateSystemConverter::convertNeutralJointRotations(DNA& dna,
                                                              const CoordinateSystem& srcCoordinateSystem,
                                                              RotationSequence srcRotationSequence,
-                                                             const RotationSign& srcRotationSigns) {
+                                                             const RotationSign& srcRotationSigns,
+                                                             FaceWindingOrder srcFaceWindingOrder) {
+    UNUSED(srcFaceWindingOrder);
     const auto rotationUnit = static_cast<dna::RotationUnit>(dna.descriptor.rotationUnit);
     auto& xs = dna.definition.neutralJointRotations.xs;
     auto& ys = dna.definition.neutralJointRotations.ys;
@@ -152,7 +158,9 @@ void CoordinateSystemConverter::convertNeutralJointRotations(DNA& dna,
 void CoordinateSystemConverter::convertJointDeltas(DNA& dna,
                                                    const CoordinateSystem& srcCoordinateSystem,
                                                    RotationSequence srcRotationSequence,
-                                                   const RotationSign& srcRotationSigns) {
+                                                   const RotationSign& srcRotationSigns,
+                                                   FaceWindingOrder srcFaceWindingOrder) {
+    UNUSED(srcFaceWindingOrder);
     static constexpr auto jointAttrCount = 9ul;
     const auto jointGroupCount = static_cast<std::uint16_t>(dna.behavior.joints.jointGroups.size());
     const auto rotationUnit = static_cast<dna::RotationUnit>(dna.descriptor.rotationUnit);
@@ -263,9 +271,11 @@ void CoordinateSystemConverter::convertJointDeltas(DNA& dna,
 void CoordinateSystemConverter::convertVertexPositions(DNA& dna,
                                                        const CoordinateSystem& srcCoordinateSystem,
                                                        RotationSequence srcRotationSequence,
-                                                       const RotationSign& srcRotationSigns) {
+                                                       const RotationSign& srcRotationSigns,
+                                                       FaceWindingOrder srcFaceWindingOrder) {
     UNUSED(srcRotationSequence);
     UNUSED(srcRotationSigns);
+    UNUSED(srcFaceWindingOrder);
     const tdm::fmat3 changeOfBasis = tdm::change_of_basis<float>(srcCoordinateSystem, dstCoordinateSystem);
     for (std::size_t meshIndex = {}; meshIndex < dna.geometry.meshes.size(); ++meshIndex) {
         auto& vertices = dna.geometry.meshes[meshIndex].positions;
@@ -282,9 +292,11 @@ void CoordinateSystemConverter::convertVertexPositions(DNA& dna,
 void CoordinateSystemConverter::convertVertexNormals(DNA& dna,
                                                      const CoordinateSystem& srcCoordinateSystem,
                                                      RotationSequence srcRotationSequence,
-                                                     const RotationSign& srcRotationSigns) {
+                                                     const RotationSign& srcRotationSigns,
+                                                     FaceWindingOrder srcFaceWindingOrder) {
     UNUSED(srcRotationSequence);
     UNUSED(srcRotationSigns);
+    UNUSED(srcFaceWindingOrder);
     const tdm::fmat3 changeOfBasis = tdm::change_of_basis<float>(srcCoordinateSystem, dstCoordinateSystem);
     for (std::size_t meshIndex = {}; meshIndex < dna.geometry.meshes.size(); ++meshIndex) {
         auto& normals = dna.geometry.meshes[meshIndex].normals;
@@ -301,9 +313,11 @@ void CoordinateSystemConverter::convertVertexNormals(DNA& dna,
 void CoordinateSystemConverter::convertBlendShapeDeltas(DNA& dna,
                                                         const CoordinateSystem& srcCoordinateSystem,
                                                         RotationSequence srcRotationSequence,
-                                                        const RotationSign& srcRotationSigns) {
+                                                        const RotationSign& srcRotationSigns,
+                                                        FaceWindingOrder srcFaceWindingOrder) {
     UNUSED(srcRotationSequence);
     UNUSED(srcRotationSigns);
+    UNUSED(srcFaceWindingOrder);
     const tdm::fmat3 changeOfBasis = tdm::change_of_basis<float>(srcCoordinateSystem, dstCoordinateSystem);
     for (std::size_t meshIndex = {}; meshIndex < dna.geometry.meshes.size(); ++meshIndex) {
         auto& mesh = dna.geometry.meshes[meshIndex];
@@ -323,8 +337,9 @@ void CoordinateSystemConverter::convertBlendShapeDeltas(DNA& dna,
 void CoordinateSystemConverter::convertRBFSolverRawControlValues(DNA& dna,
                                                                  const CoordinateSystem& srcCoordinateSystem,
                                                                  RotationSequence srcRotationSequence,
-                                                                 const RotationSign& srcRotationSigns) {
-
+                                                                 const RotationSign& srcRotationSigns,
+                                                                 FaceWindingOrder srcFaceWindingOrder) {
+    UNUSED(srcFaceWindingOrder);
     const tdm::fmat3 changeOfBasis = tdm::change_of_basis<float>(srcCoordinateSystem, dstCoordinateSystem);
     for (std::size_t solverIndex = {}; solverIndex < dna.rbfBehavior.solvers.size(); ++solverIndex) {
         auto& rawControlValues = dna.rbfBehavior.solvers[solverIndex].rawControlValues;
@@ -351,6 +366,36 @@ void CoordinateSystemConverter::convertRBFSolverRawControlValues(DNA& dna,
     }
 }
 
+void CoordinateSystemConverter::convertFaceWinding(DNA& dna,
+                                                   const CoordinateSystem& srcCoordinateSystem,
+                                                   RotationSequence srcRotationSequence,
+                                                   const RotationSign& srcRotationSigns,
+                                                   FaceWindingOrder srcFaceWindingOrder) {
+    UNUSED(srcRotationSequence);
+    UNUSED(srcRotationSigns);
+    // Flip face winding if the source winding (reinterpreted in destination space) doesn't match
+    // what is requested by dstFaceWindingOrder.
+    // The source DNA carries faceWindingOrder metadata describing its winding convention as
+    // CCW/CW viewed from the outward normal in src space. After the change-of-basis is applied,
+    // an orientation-reversing basis (different handedness between src and dst) flips the
+    // operational meaning of "outward normal" relative to face vertex order: CCW-from-outward
+    // in src becomes CW-from-outward in dst, and vice versa. Pure axis permutations that keep
+    // handedness preserve the meaning. We compute what the source winding "looks like" in dst
+    // space and compare against the consumer's requested winding.
+    const auto invertWinding = [](FaceWindingOrder fwo) {
+        return (fwo == FaceWindingOrder::ccw) ? FaceWindingOrder::cw : FaceWindingOrder::ccw;
+    };
+    const bool basisPreservesOrientation = (srcCoordinateSystem.handedness<float>() == dstCoordinateSystem.handedness<float>());
+    const FaceWindingOrder srcWindingInDst = basisPreservesOrientation ? srcFaceWindingOrder : invertWinding(srcFaceWindingOrder);
+    if (srcWindingInDst != dstFaceWindingOrder) {
+        for (auto& mesh : dna.geometry.meshes) {
+            for (auto& face : mesh.faces) {
+                std::reverse(face.layoutIndices.begin(), face.layoutIndices.end());
+            }
+        }
+    }
+}
+
 void CoordinateSystemConverter::convert(DNA& dna) {
     const auto srcX = dna.descriptor.coordinateSystem.xAxis;
     const auto srcY = dna.descriptor.coordinateSystem.yAxis;
@@ -360,25 +405,31 @@ void CoordinateSystemConverter::convert(DNA& dna) {
                                                  static_cast<tdm::axis_dir>(srcZ)};
     const tdm::rot_seq srcRotationSequence = dna.descriptorExt.rotationSequence;
     const tdm::rot_sign srcRotationSigns = dna.descriptorExt.rotationSign;
+    const FaceWindingOrder srcFaceWindingOrder = dna.descriptorExt.faceWindingOrder;
 
-    convertNeutralJointTranslations(dna, srcCoordinateSystem, srcRotationSequence, srcRotationSigns);
-    convertNeutralJointRotations(dna, srcCoordinateSystem, srcRotationSequence, srcRotationSigns);
-    convertJointDeltas(dna, srcCoordinateSystem, srcRotationSequence, srcRotationSigns);
-    convertVertexPositions(dna, srcCoordinateSystem, srcRotationSequence, srcRotationSigns);
-    convertVertexNormals(dna, srcCoordinateSystem, srcRotationSequence, srcRotationSigns);
-    convertBlendShapeDeltas(dna, srcCoordinateSystem, srcRotationSequence, srcRotationSigns);
-    convertRBFSolverRawControlValues(dna, srcCoordinateSystem, srcRotationSequence, srcRotationSigns);
+    convertNeutralJointTranslations(dna, srcCoordinateSystem, srcRotationSequence, srcRotationSigns, srcFaceWindingOrder);
+    convertNeutralJointRotations(dna, srcCoordinateSystem, srcRotationSequence, srcRotationSigns, srcFaceWindingOrder);
+    convertJointDeltas(dna, srcCoordinateSystem, srcRotationSequence, srcRotationSigns, srcFaceWindingOrder);
+    convertVertexPositions(dna, srcCoordinateSystem, srcRotationSequence, srcRotationSigns, srcFaceWindingOrder);
+    convertVertexNormals(dna, srcCoordinateSystem, srcRotationSequence, srcRotationSigns, srcFaceWindingOrder);
+    convertBlendShapeDeltas(dna, srcCoordinateSystem, srcRotationSequence, srcRotationSigns, srcFaceWindingOrder);
+    convertRBFSolverRawControlValues(dna, srcCoordinateSystem, srcRotationSequence, srcRotationSigns, srcFaceWindingOrder);
+    convertFaceWinding(dna, srcCoordinateSystem, srcRotationSequence, srcRotationSigns, srcFaceWindingOrder);
 
     dna.descriptor.coordinateSystem.xAxis = static_cast<std::uint16_t>(dstCoordinateSystem.x);
     dna.descriptor.coordinateSystem.yAxis = static_cast<std::uint16_t>(dstCoordinateSystem.y);
     dna.descriptor.coordinateSystem.zAxis = static_cast<std::uint16_t>(dstCoordinateSystem.z);
     dna.descriptorExt.rotationSequence = dstRotationSequence;
     dna.descriptorExt.rotationSign = dstRotationSigns;
+    dna.descriptorExt.faceWindingOrder = dstFaceWindingOrder;
 
-    constexpr std::uint16_t minDNAGeneration = high16(static_cast<std::uint32_t>(FileVersion::v27));
-    constexpr std::uint16_t minDNAVersion = low16(static_cast<std::uint32_t>(FileVersion::v27));
+    // The faceWindingOrder field was added in v28; any DNA written by this converter must be
+    // at least v28 so that the updated winding convention is serialized.
+    constexpr std::uint16_t minDNAGeneration = high16(static_cast<std::uint32_t>(FileVersion::v28));
+    constexpr std::uint16_t minDNAVersion = low16(static_cast<std::uint32_t>(FileVersion::v28));
     if ((dna.version.generation == minDNAGeneration) && (dna.version.version < minDNAVersion)) {
-        // File format must be upgraded to 2.7 at least, since the DescriptorExt layer is only serialized from version 2.7
+        // File format must be upgraded to 2.8 at least, since that version introduces the
+        // faceWindingOrder field on DescriptorExt.
         dna.version.version = minDNAVersion;
     }
 }

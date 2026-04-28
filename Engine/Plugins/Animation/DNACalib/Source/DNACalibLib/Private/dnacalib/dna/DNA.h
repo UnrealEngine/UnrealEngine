@@ -94,6 +94,21 @@ using dna::CoordinateSystem;
 using dna::RotationDirection;
 using dna::RotationSequence;
 using dna::RotationSign;
+using dna::FaceWindingOrder;
+
+template<typename Archive>
+void load(Archive& archive, FaceWindingOrder& value) {
+    archive.label("value");
+    std::uint8_t tmp = {};
+    archive(tmp);
+    value = static_cast<FaceWindingOrder>(tmp);
+}
+
+template<typename Archive>
+void save(Archive& archive, FaceWindingOrder& value) {
+    archive.label("value");
+    archive(static_cast<std::uint8_t>(value));
+}
 
 template<typename TVersion, TVersion... Args>
 struct Dispatcher;
@@ -161,7 +176,8 @@ enum FileVersion : std::uint64_t {
     v25 = rev(2, 5),
     v26 = rev(2, 6),
     v27 = rev(2, 7),
-    latest = v27
+    v28 = rev(2, 8),
+    latest = v28
 };
 
 using Dispatch = Dispatcher<FileVersion,
@@ -171,7 +187,8 @@ using Dispatch = Dispatcher<FileVersion,
                             FileVersion::v24,
                             FileVersion::v25,
                             FileVersion::v26,
-                            FileVersion::v27>;
+                            FileVersion::v27,
+                            FileVersion::v28>;
 
 template<typename A, FileVersion B>
 using IfHigher = typename std::enable_if<(A::value() > B), void>::type;
@@ -653,19 +670,61 @@ struct RawDescriptor {
 struct RawDescriptorExt {
     RotationSequence rotationSequence;
     RotationSign rotationSign;
+    FaceWindingOrder faceWindingOrder;
 
     explicit RawDescriptorExt(MemoryResource* memRes) :
         rotationSequence{RotationSequence::xyz},
-        rotationSign{RotationDirection::positive, RotationDirection::positive, RotationDirection::positive} {
+        rotationSign{RotationDirection::positive, RotationDirection::positive, RotationDirection::positive},
+        faceWindingOrder{FaceWindingOrder::ccw} {
         UNUSED(memRes);
     }
 
     template<class Archive>
-    void serialize(Archive& archive) {
+    void serialize(Archive& archive, terse::Version<FileVersion::v21> /*unused*/) {
         archive.label("rotationSequence");
         archive(rotationSequence);
         archive.label("rotationSign");
         archive(rotationSign);
+    }
+
+    template<class Archive>
+    void serialize(Archive& archive, terse::Version<FileVersion::v22> /*unused*/) {
+        serialize(archive, terse::Version<FileVersion::v21>{});
+    }
+
+    template<class Archive>
+    void serialize(Archive& archive, terse::Version<FileVersion::v23> /*unused*/) {
+        serialize(archive, terse::Version<FileVersion::v21>{});
+    }
+
+    template<class Archive>
+    void serialize(Archive& archive, terse::Version<FileVersion::v24> /*unused*/) {
+        serialize(archive, terse::Version<FileVersion::v21>{});
+    }
+
+    template<class Archive>
+    void serialize(Archive& archive, terse::Version<FileVersion::v25> /*unused*/) {
+        serialize(archive, terse::Version<FileVersion::v21>{});
+    }
+
+    template<class Archive>
+    void serialize(Archive& archive, terse::Version<FileVersion::v26> /*unused*/) {
+        serialize(archive, terse::Version<FileVersion::v21>{});
+    }
+
+    template<class Archive>
+    void serialize(Archive& archive, terse::Version<FileVersion::v27> /*unused*/) {
+        serialize(archive, terse::Version<FileVersion::v21>{});
+    }
+
+    template<class Archive, typename AnyVersion>
+    void serialize(Archive& archive, AnyVersion /*unused*/) {
+        archive.label("rotationSequence");
+        archive(rotationSequence);
+        archive.label("rotationSign");
+        archive(rotationSign);
+        archive.label("faceWindingOrder");
+        archive(faceWindingOrder);
     }
 };
 

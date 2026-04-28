@@ -4461,6 +4461,7 @@ const RotationSequence DecodedV27::rotationSequence = RotationSequence::yzx;
 const RotationSign DecodedV27::rotationSign = {RotationDirection::positive,
                                                RotationDirection::negative,
                                                RotationDirection::positive};
+const FaceWindingOrder DecodedV27::faceWindingOrder = FaceWindingOrder::ccw;
 const std::uint16_t DecodedV27::lodCount[] = {
     2u,  // MaxLOD-0 - MinLOD-1
     1u,  // MaxLOD-1 - MinLOD-1

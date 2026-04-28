@@ -53,6 +53,7 @@ public:
     virtual void setCoordinateSystem(CoordinateSystem system) = 0;
     virtual void setRotationSequence(RotationSequence rotationSequence) = 0;
     virtual void setRotationSign(const RotationSign& rotationSign) = 0;
+    virtual void setFaceWindingOrder(FaceWindingOrder faceWindingOrder) = 0;
     /**
         @brief Available levels of detail (e.g. 6 which means the following levels are available:
             [0,1,2,3,4,5], where 0 is the LOD with the highest details, and 5 is the LOD with

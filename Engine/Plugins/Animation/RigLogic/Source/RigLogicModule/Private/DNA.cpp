@@ -190,6 +190,7 @@ void UDNA::SetDNAReader(TSharedPtr<IDNAReader> SourceDNAReader)
 	DNAConfig.CoordinateSystem = SourceDNAReader->GetCoordinateSystem();
 	DNAConfig.RotationSequence = SourceDNAReader->GetRotationSequence();
 	DNAConfig.RotationSign = SourceDNAReader->GetRotationSign();
+	DNAConfig.FaceWindingOrder = SourceDNAReader->GetFaceWindingOrder();
 	DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
 
 	DNAReader = DNA_Helpers::CopyDNALayer(SourceDNAReader.Get(), DNALayers, PredictedSize);
@@ -321,6 +322,7 @@ void UDNA::ConvertDNAReaderToInitialSource()
 	SourceDNAConfig.CoordinateSystem = {EDirection::Left, EDirection::Up, EDirection::Front};
 	SourceDNAConfig.RotationSequence = ERotationSequence::XYZ;
 	SourceDNAConfig.RotationSign = {ERotationDirection::Positive, ERotationDirection::Positive, ERotationDirection::Positive};
+	SourceDNAConfig.FaceWindingOrder = EFaceWindingOrder::CCW;
 	SourceDNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
 
 	pma::ScopedPtr<dna::MemoryStream> MemoryStream = pma::makeScoped<dna::MemoryStream>();
@@ -482,7 +484,8 @@ void UDNA::Serialize(FArchive& Ar)
 				// Handle broken asset data
 				const bool IsSameCoordinateSystem = (DNAReader->GetCoordinateSystem() == DNAConfig.CoordinateSystem &&
 													DNAReader->GetRotationSequence() == DNAConfig.RotationSequence &&
-													DNAReader->GetRotationSign() == DNAConfig.RotationSign);
+													DNAReader->GetRotationSign() == DNAConfig.RotationSign &&
+													DNAReader->GetFaceWindingOrder() == DNAConfig.FaceWindingOrder);
 				if ((Ar.CustomVer(FDNAAssetCustomVersion::GUID) >= FDNAAssetCustomVersion::GeneralizedCoordinateSystemConversion) && !IsSameCoordinateSystem)
 				{
 					if (DNAReader->GetCoordinateSystem() == DNAConfig.CoordinateSystem)

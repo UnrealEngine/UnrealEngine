@@ -90,8 +90,13 @@ public:
 	{
 		return {};
 	}
+
 	FRotationSign GetRotationSign() const override
 	{
+		return {};
+	}
+
+	EFaceWindingOrder GetFaceWindingOrder() const override {
 		return {};
 	}
 
