@@ -212,9 +212,19 @@ void FTextLocalizationResource::AddEntry(const FTextKey& InNamespace, const FTex
 
 void FTextLocalizationResource::AddEntry(const FTextKey& InNamespace, const FTextKey& InKey, const uint32 InSourceStringHash, const FTextConstDisplayStringRef& InLocalizedString, const int32 InPriority, const FTextKey& InLocResID)
 {
+	AddEntry(InNamespace, InKey, InSourceStringHash, InLocalizedString, InPriority, InLocResID, TextLocalizationResourceUtil::GetLocalizationTargetPathIdFromLocResId(InLocResID));
+}
+
+void FTextLocalizationResource::AddEntry(const FTextKey& InNamespace, const FTextKey& InKey, const FString& InSourceString, const FString& InLocalizedString, const int32 InPriority, const FTextKey& InLocResID, const int32 InLocalizationTargetPathID)
+{
+	AddEntry(InNamespace, InKey, HashString(InSourceString), MakeTextDisplayString(CopyTemp(InLocalizedString)), InPriority, InLocResID, InLocalizationTargetPathID);
+}
+
+void FTextLocalizationResource::AddEntry(const FTextKey& InNamespace, const FTextKey& InKey, const uint32 InSourceStringHash, const FTextConstDisplayStringRef& InLocalizedString, const int32 InPriority, const FTextKey& InLocResID, const int32 InLocalizationTargetPathID)
+{
 	FEntry NewEntry;
 	NewEntry.LocResID = InLocResID;
-	NewEntry.LocalizationTargetPathId = TextLocalizationResourceUtil::GetLocalizationTargetPathIdFromLocResId(InLocResID);
+	NewEntry.LocalizationTargetPathId = InLocalizationTargetPathID;
 	NewEntry.SourceStringHash = InSourceStringHash;
 	NewEntry.LocalizedString = InLocalizedString;
 	NewEntry.Priority = InPriority;
