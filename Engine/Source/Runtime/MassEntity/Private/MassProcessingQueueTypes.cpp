@@ -440,7 +440,11 @@ namespace UE::Mass
 
 	void FProcessorWorker::Cleanup()
 	{
-		OwningQueue.ReturnCommandBufferToPool(CommandBuffer);
+		if (CommandBuffer.IsValid())
+		{
+			OwningQueue.ReturnCommandBufferToPool(CommandBuffer);
+			CommandBuffer.Reset();
+		}
 	}
 
 	FChunkWorker::FChunkWorker(FProcessingQueue& InQueue, FQueuedChunk* InChunk, bool bInUseContextCommandBuffer)
@@ -591,6 +595,10 @@ namespace UE::Mass
 		DebugCurrentExecutionContext = nullptr;
 #endif
 		RunningProcessor = nullptr;
+
+		// Return the command buffer to the pool before signaling completion.
+		Cleanup();
+
 		OwningQueue.ProcessorFinished(*CompletedProcessor);
 	}
 
