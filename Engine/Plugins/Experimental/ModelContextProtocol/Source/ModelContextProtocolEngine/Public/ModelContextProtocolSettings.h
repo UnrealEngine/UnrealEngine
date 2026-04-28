@@ -13,7 +13,7 @@ namespace UE::ModelContextProtocol
 	MODELCONTEXTPROTOCOLENGINE_API FString GetServerUrlPath();
 }
 
-UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, defaultconfig, meta=(DisplayName="Model Context Protocol"))
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, meta=(DisplayName="Model Context Protocol"))
 class UModelContextProtocolSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
