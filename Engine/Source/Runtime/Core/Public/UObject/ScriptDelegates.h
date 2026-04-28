@@ -1310,18 +1310,57 @@ public:
 		return TEXT( "<Unbound>" );
 	}
 
-	/** Multi-cast delegate serialization */
-	friend FArchive& operator<<(FArchive& Ar, TMulticastScriptDelegate& D)
+private:
+	// Replicates `Ar << List` (where List is a TArray<UnicastDelegateType, ...>) so each entry can be
+	// routed through SerializeScriptDelegateWithSchema with the supplied TargetSchema.  Assumes the
+	// same binary format as TArray's operator<<: int32 element count followed by element-wise
+	// serialization.  Byte-compatible with the prior TArray-based path because TScriptDelegate's bare
+	// operator<< forwards to SerializeScriptDelegateWithSchema with a null schema.
+	template <typename ListType>
+	static void SerializeInvocationListWithSchema(FArchive& Ar, ListType& InvocationList
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+		, const UE::Core::Private::FDelegatePayloadSchema* TargetSchema = nullptr
+#endif
+	)
+	{
+		int32 NumEntries = InvocationList.Num();
+		Ar << NumEntries;
+
+		// Mirror TArray's operator<< validation: a negative count signals a corrupt or hostile archive,
+		// and continuing would allocate with a bogus size.  Set the archive into error mode so callers
+		// can detect the failure.
+		if (Ar.IsError() || NumEntries < 0)
+		{
+			Ar.SetError();
+			return;
+		}
+
+		if (Ar.IsLoading())
+		{
+			InvocationList.SetNum(NumEntries);
+		}
+		for (UnicastDelegateType& Entry : InvocationList)
+		{
+			SerializeScriptDelegateWithSchema(Ar, Entry UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, TargetSchema));
+		}
+	}
+
+	// TargetSchema is the migration target from FMulticastDelegateProperty::SignatureFunction; nullptr means no migration.
+	friend void SerializeMulticastScriptDelegateWithSchema(FArchive& Ar, TMulticastScriptDelegate& D
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+		, const UE::Core::Private::FDelegatePayloadSchema* TargetSchema = nullptr
+#endif
+	)
 	{
 		// Note that !IsSaving is not the same as IsLoading. See, e.g., FArchiveReplaceObjectRef
 		if (!Ar.IsSaving())
 		{
 			FWriteAccessScope WriteScope = D.GetWriteAccessScope();
-			Ar << D.InvocationList;
+			SerializeInvocationListWithSchema(Ar, D.InvocationList UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, TargetSchema));
 			// After loading the delegate, clean up the list to make sure there are no bad object references
 			// unless the archive is used to migrate remote objects in which case we don't want to resolve weak object pointers
 			// which may be pointing to objects that haven't been migrated yet
-			if (Ar.IsLoading() 
+			if (Ar.IsLoading()
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 				&& !Ar.HasAnyPortFlags(PPF_AvoidRemoteObjectMigration)
 #endif
@@ -1344,8 +1383,15 @@ public:
 					CompactedList.Add(Delegate);
 				}
 			}
-			Ar << CompactedList;
+			SerializeInvocationListWithSchema(Ar, CompactedList UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, TargetSchema));
 		}
+	}
+
+public:
+	/** Multi-cast delegate serialization */
+	friend FArchive& operator<<(FArchive& Ar, TMulticastScriptDelegate& D)
+	{
+		SerializeMulticastScriptDelegateWithSchema(Ar, D);
 		return Ar;
 	}
 
