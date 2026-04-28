@@ -147,7 +147,7 @@ private:
 
 		const FSlateBrush* Brush = OnGetSlateBrush.Execute(static_cast<uint8>(*InItem));
 
-		return 
+		return
 			SNew(STableRow<TSharedPtr<TEnum>>, InOwnerTable)
 			.Padding(4.0f)
 			.Style(FMetaHumanCharacterEditorStyle::Get(), "MetaHumanCharacterEditorTools.TableViewRow")
@@ -155,6 +155,10 @@ private:
 			[
 				SNew(SImage)
 				.Image(Brush)
+				.ToolTipText_Lambda([Item = *InItem]()
+				{
+					return UEnum::GetDisplayValueAsText(Item);
+				})
 			];
 	}
 
