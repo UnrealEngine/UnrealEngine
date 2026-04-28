@@ -122,6 +122,14 @@ namespace UE::ControlRigEditor
 		{
 			AddSpaceInterface->AddSpace(AdditionalSpace);
 		}
+
+		// Close menu after selection
+		if (ComboButton.IsValid())
+		{
+			constexpr bool bIsOpen = false;
+			constexpr bool bIsFocused = true;
+			ComboButton->SetIsMenuOpen(bIsOpen, bIsFocused);
+		}
 	}
 
 	bool SRigSpacePickerAddSpaceButton::IsRigTreeItemVisible(
