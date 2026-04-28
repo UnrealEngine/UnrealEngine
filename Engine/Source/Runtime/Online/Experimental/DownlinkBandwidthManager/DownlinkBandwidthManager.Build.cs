@@ -16,7 +16,6 @@ public class DownlinkBandwidthManager : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"CoreUObject",
 			"BandwidthMeasurementTool",
-			"BandwidthDebugDelegates",
 		});
 	}
 }
