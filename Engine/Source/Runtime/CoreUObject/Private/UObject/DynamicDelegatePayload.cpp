@@ -186,6 +186,71 @@ namespace UE::CoreUObject::Private
 
 	// ---- Helper functions ----
 
+	static UE::Core::Private::FDelegatePayloadFieldDesc MakeFieldDescFromProperty(const FProperty* Prop)
+	{
+		UE::Core::Private::FDelegatePayloadFieldDesc Result;
+		Result.FieldName = Prop->GetFName();
+		Result.PropertyTypeName = Prop->GetClass()->GetFName();
+
+		if (const FByteProperty* ByteProp = CastField<FByteProperty>(Prop))
+		{
+			if (ByteProp->Enum)
+			{
+				Result.ExtendedTypeName = *ByteProp->Enum->GetPathName();
+			}
+		}
+		else if (const FStructProperty* StructProp = CastField<FStructProperty>(Prop))
+		{
+			Result.ExtendedTypeName = *StructProp->Struct->GetPathName();
+		}
+		else if (const FObjectPropertyBase* ObjProp = CastField<FObjectPropertyBase>(Prop))
+		{
+			// Covers FObjectProperty, FClassProperty, FSoftObjectProperty, FSoftClassProperty,
+			// FWeakObjectProperty, FLazyObjectProperty — all use PropertyClass for the referent class.
+			Result.ExtendedTypeName = *ObjProp->PropertyClass->GetPathName();
+		}
+		else if (const FInterfaceProperty* InterfaceProp = CastField<FInterfaceProperty>(Prop))
+		{
+			Result.ExtendedTypeName = *InterfaceProp->InterfaceClass->GetPathName();
+		}
+		else if (const FEnumProperty* EnumProp = CastField<FEnumProperty>(Prop))
+		{
+			Result.ExtendedTypeName = *EnumProp->GetEnum()->GetPathName();
+		}
+		else if (const FArrayProperty* ArrayProp = CastField<FArrayProperty>(Prop))
+		{
+			Result.InnerFields.Add(MakeFieldDescFromProperty(ArrayProp->Inner));
+		}
+		else if (const FSetProperty* SetProp = CastField<FSetProperty>(Prop))
+		{
+			Result.InnerFields.Add(MakeFieldDescFromProperty(SetProp->ElementProp));
+		}
+		else if (const FMapProperty* MapProp = CastField<FMapProperty>(Prop))
+		{
+			Result.InnerFields.Add(MakeFieldDescFromProperty(MapProp->KeyProp));
+			Result.InnerFields.Add(MakeFieldDescFromProperty(MapProp->ValueProp));
+		}
+		else if (const FOptionalProperty* OptProp = CastField<FOptionalProperty>(Prop))
+		{
+			Result.InnerFields.Add(MakeFieldDescFromProperty(OptProp->GetValueProperty()));
+		}
+
+		return Result;
+	}
+
+	UE::Core::Private::FDelegatePayloadSchema BuildSchemaFromUFunction(const UFunction* Function)
+	{
+		UE::Core::Private::FDelegatePayloadSchema Result;
+		for (TFieldIterator<FProperty> It(Function); It; ++It)
+		{
+			if (!It->HasAnyPropertyFlags(CPF_ReturnParm))
+			{
+				Result.Fields.Add(MakeFieldDescFromProperty(*It));
+			}
+		}
+		return Result;
+	}
+
 	FProperty* CreatePropertyFromFieldDesc(FFieldVariant InOuter, const UE::Core::Private::FDelegatePayloadFieldDesc& Desc)
 	{
 		const FName PropName = Desc.FieldName;

@@ -53,6 +53,11 @@ namespace UE::CoreUObject::Private
 	// UScriptStruct (for top-level fields) or a container property (for inner fields).
 	COREUOBJECT_API FProperty* CreatePropertyFromFieldDesc(FFieldVariant InOuter, const UE::Core::Private::FDelegatePayloadFieldDesc& Desc);
 
+	// Builds a payload schema describing the non-return parameters of a UFunction signature.
+	// Used by FDelegateProperty / FMulticastDelegateProperty serialization to thread the declared
+	// signature into payload deserialization for migration.
+	COREUOBJECT_API UE::Core::Private::FDelegatePayloadSchema BuildSchemaFromUFunction(const UFunction* Function);
+
 	// Builds a transient UScriptStruct from a payload schema.  Returns nullptr on failure.
 	COREUOBJECT_API UScriptStruct* BuildStructFromSchema(const UE::Core::Private::FDelegatePayloadSchema& Schema);
 }
