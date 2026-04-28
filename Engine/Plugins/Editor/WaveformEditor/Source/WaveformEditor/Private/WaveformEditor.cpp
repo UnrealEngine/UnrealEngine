@@ -1103,8 +1103,13 @@ void FWaveformEditor::ExecuteOverwriteTransformations()
 
 void FWaveformEditor::ResetPlaybackToStart()
 {
+	check(WaveformView.ViewWidget);
+	check(TransportController);
+	
 	WaveformView.ViewWidget->SetPlayheadFramePosition(TransformationChainConfig.GetStartFrameOffset());
 	WaveformView.ViewWidget->ResolveFromFramePosition();
+	// Reset the cached start so the next Play() begins at the active region start, not a stale offset. Zero-based within the post-trim region.
+	TransportController->CacheStartTime(0.0f);
 }
 
 void FWaveformEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
