@@ -3667,7 +3667,8 @@ namespace HordeServer.Notifications.Sinks
 		{
 			_ = cancellationToken;
 
-			if (payload.User != null && payload.User.Id != null)
+			string? slackUserId = payload.User?.Id;
+			if (slackUserId != null)
 			{
 				if (String.Equals(payload.Type, "block_actions", StringComparison.Ordinal))
 				{
@@ -3681,13 +3682,13 @@ namespace HordeServer.Notifications.Sinks
 								int issueId = Int32.Parse(match.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture);
 								string verb = match.Groups[2].Value;
 								UserId userId = new UserId(BinaryId.Parse(match.Groups[3].Value));
-								await HandleIssueDmResponseAsync(issueId, verb, userId, payload.User.Id, cancellationToken);
+								await HandleIssueDmResponseAsync(issueId, verb, userId, slackUserId, cancellationToken);
 							}
 							else if (TryMatch(action.Value, @"^issue_(\d+)_([a-zA-Z]+)$", out match) && payload.TriggerId != null)
 							{
 								int issueId = Int32.Parse(match.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture);
 								string verb = match.Groups[2].Value;
-								await HandleIssueChannelResponseAsync(issueId, verb, payload.User.Id, payload.TriggerId, cancellationToken);
+								await HandleIssueChannelResponseAsync(issueId, verb, slackUserId, payload.TriggerId, cancellationToken);
 							}
 							else
 							{
