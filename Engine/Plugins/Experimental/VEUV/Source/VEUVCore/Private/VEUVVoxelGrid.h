@@ -121,7 +121,7 @@ namespace VEUV
 		 * Find all voxels that overlap a triangle
 		 * @param OutVoxelIndices Intersecting or contained voxel(s)
 		 */
-		void FindOverlappingVoxels(const Eigen::Vector3f& A, const Eigen::Vector3f& B, const Eigen::Vector3f& C, TArray<int32>& OutVoxelIndices) const;
+		void FindOverlappingVoxels(const Eigen::Vector3f& A, const Eigen::Vector3f& B, const Eigen::Vector3f& C, TArray<int32, TInlineAllocator<32>>& OutVoxelIndices) const;
 		
 		/**
 		 * Sample the UVs of a particular solution

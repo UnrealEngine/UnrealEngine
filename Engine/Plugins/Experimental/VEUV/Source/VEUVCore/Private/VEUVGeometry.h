@@ -338,32 +338,6 @@ namespace VEUV::Geometry
 
 		OutPoints = MoveTemp(Polygon);
 	}
-
-	inline void ClipTriangleToVoxelAndTriangulate(
-		const Eigen::Vector3f& A, const Eigen::Vector3f& B, const Eigen::Vector3f& C,
-		const Eigen::Vector3f& BoxMin, const Eigen::Vector3f& BoxMax,
-		TArray<Eigen::Vector3f>& OutVertices,
-		TArray<Eigen::Vector3i>& OutFaces)
-	{
-		TArray<Eigen::Vector3f> ClippedPoints;
-		ClipTriangleToVoxel(A, B, C, BoxMin, BoxMax, ClippedPoints);
-
-		if (ClippedPoints.Num() < 3)
-		{
-			return;
-		}
-		
-		int32 IndexOffset = OutVertices.Num();
-		for (const Eigen::Vector3f& Point : ClippedPoints)
-		{
-			OutVertices.Add(Point);
-		}
-
-		for (int32 i = 1; i < ClippedPoints.Num() - 1; i++)
-		{
-			OutFaces.Add(Eigen::Vector3i(IndexOffset, IndexOffset + i, IndexOffset + i + 1));
-		}
-	}
 	
 	inline void GetTrilinearWeights(float X, float Y, float Z, float OutW[8])
 	{
@@ -401,8 +375,8 @@ namespace VEUV::Geometry
 		float DPB = P2.dot(EAB);
 		float DPC = P2.dot(EAC);
 		float Denom = DAB * DCC - DAC * DAC;
-
-		if (std::abs(Denom) < FLT_EPSILON)
+		
+		if (std::abs(Denom) < 1e-12f)
 		{
 			return Eigen::Vector3f(1.0f, 0.0f, 0.0f);
 		}

@@ -140,7 +140,7 @@ void VEUV::FVoxelGrid::Distribute(const TArray<Eigen::Vector3f>& Vertices, const
 	}
 }
 
-void VEUV::FVoxelGrid::FindOverlappingVoxels(const Eigen::Vector3f& A, const Eigen::Vector3f& B, const Eigen::Vector3f& C, TArray<int32>& OutVoxelIndices) const
+void VEUV::FVoxelGrid::FindOverlappingVoxels(const Eigen::Vector3f& A, const Eigen::Vector3f& B, const Eigen::Vector3f& C, TArray<int32, TInlineAllocator<32>>& OutVoxelIndices) const
 {
 	// TODO: Invariants, hoist them
 	Eigen::Vector3f Extent = LogicalMax - LogicalMin;
