@@ -68,7 +68,7 @@ namespace AutomationScripts.Oplog
 				entries.Add(new ChunkAssignmentEntry
 				{
 					ChunkId = chunkId.ToString(),
-					Packages = packages,
+					CookedPackages = packages,
 					Parameters = string.Empty
 				});
 			}
