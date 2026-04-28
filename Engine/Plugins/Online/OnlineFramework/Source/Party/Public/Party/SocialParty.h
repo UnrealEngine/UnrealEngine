@@ -64,10 +64,14 @@ public:
 	UE_API void UpdatePlatformSessionInfo(FPartyPlatformSessionInfo&& SessionInfo);
 	UE_API void ClearPlatformSessionInfo(const FString& SessionType);
 
+	/** Fires after received rep data has been fully applied */
+	FSimpleMulticastDelegate& OnPostReplicationProcessed() const { return OnPostReplicationProcessedEvent; }
+
 protected:
 	UE_API virtual bool CanEditData() const override;
 	UE_API virtual void CompareAgainst(const FOnlinePartyRepDataBase& OldData) const override;
 	UE_API virtual const USocialParty* GetOwnerParty() const override;
+	UE_API virtual void PostReplication(const FOnlinePartyRepDataBase& OldData, TSharedPtr<FStreamableHandle> InResourceHandle) override;
 
 	TWeakObjectPtr<const USocialParty> OwnerParty;
 	bool bAllowOwnerless = false;
@@ -84,6 +88,7 @@ protected:
 
 private:
 	mutable FSimpleMulticastDelegate OnPlatformSessionsChangedEvent;
+	mutable FSimpleMulticastDelegate OnPostReplicationProcessedEvent;
 };
 
 using FPartyDataReplicator = TPartyDataReplicator<FPartyRepData, USocialParty>;
@@ -245,10 +250,12 @@ public:
 
 	UE_API bool CanInviteUser(const USocialUser& User, const ESocialPartyInviteMethod InviteMethod = ESocialPartyInviteMethod::Other) const;
 
+	UE_API bool IsInitialized() const;
+
 protected:
 	UE_API void InitializeParty(const TSharedRef<const FOnlineParty>& InOssParty);
-	UE_API bool IsInitialized() const;
 	UE_API void TryFinishInitialization();
+	UE_API void NotifyRepDataProcessed();
 
 	UE_API void SetIsMissingPlatformSession(bool bInIsMissingPlatformSession);
 	bool IsMissingPlatformSession() { return bIsMissingPlatformSession; }
