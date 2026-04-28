@@ -9,55 +9,17 @@
 #include "ObjectTools.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Engine/Texture.h"
-#include "Editor/EditorEngine.h"
-#include "Subsystems/AssetEditorSubsystem.h"
+#include "Engine/World.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Algo/Transform.h"
 #include "Algo/AllOf.h"
 #include "AssetRegistry/IAssetRegistry.h"
-#include "Misc/MessageDialog.h"
 #include "Interfaces/IProjectManager.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorSettings"
-
-extern UNREALED_API UEditorEngine* GEditor;
-
-namespace UE::MetaHuman::Private
-{
-	static bool CanUpdateVirtualTextureSupport(TArray<UMetaHumanCharacter*>& OutOpenCharacters)
-	{
-		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-
-		const TArray<UObject*> OpenAssets = AssetEditorSubsystem->GetAllEditedAssets();
-
-		Algo::TransformIf(OpenAssets,
-						  OutOpenCharacters,
-						  [](UObject* Asset)
-						  {
-							  return Asset->IsA<UMetaHumanCharacter>();
-						  },
-						  [](UObject* Asset)
-						  {
-							  return Cast<UMetaHumanCharacter>(Asset);
-						  });
-
-		if (!OutOpenCharacters.IsEmpty())
-		{
-			// Get confirmation from the user that its ok to proceed
-			const FText Title = LOCTEXT("UpdateVTSupport_Title", "Change Virtual Texture Support");
-			const FText Message = LOCTEXT("UpdateVTSupport_CloseAssetsMessage", "Changing Virtual Texture support for MetaHuman Characters requires"
-																				" currently opened editors to be closed and reopened. Would you like to continue?");
-			const EAppReturnType::Type Response = FMessageDialog::Open(EAppMsgCategory::Warning, EAppMsgType::YesNo, Message, Title);
-			if (Response == EAppReturnType::No)
-			{
-				return false;
-			}
-		}
-
-		return true;
-	}
-}
 
 void UMetaHumanCharacterEditorSettings::PostInitProperties()
 {
@@ -199,16 +161,6 @@ bool UMetaHumanCharacterEditorSettings::IsValidRenderingQualityProfileIndex(cons
 	return InIndex >= 0 && InIndex < GetAllRenderingQualityProfilesNum();
 }
 
-void UMetaHumanCharacterEditorSettings::PreEditChange(FProperty* InPropertyAboutToChange)
-{
-	Super::PreEditChange(InPropertyAboutToChange);
-
-	if (InPropertyAboutToChange && InPropertyAboutToChange->GetName() == GET_MEMBER_NAME_CHECKED(ThisClass, bUseVirtualTextures))
-	{
-		bPreEditChangeUseVirtualTextures = bUseVirtualTextures;
-	}
-}
-
 void UMetaHumanCharacterEditorSettings::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
@@ -247,27 +199,6 @@ void UMetaHumanCharacterEditorSettings::PostEditChangeProperty(struct FPropertyC
 		}
 
 		OnPresetsDirectoriesChanged.ExecuteIfBound();
-	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bUseVirtualTextures))
-	{
-		TArray<UMetaHumanCharacter*> OpenCharacters;
-		if (!UE::MetaHuman::Private::CanUpdateVirtualTextureSupport(OpenCharacters))
-		{
-			// Revert back to the value from PreEditChange
-			bUseVirtualTextures = bPreEditChangeUseVirtualTextures;
-		}
-		else if (!OpenCharacters.IsEmpty())
-		{
-			UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-			for (UMetaHumanCharacter* Character : OpenCharacters)
-			{
-				AssetEditorSubsystem->CloseAllEditorsForAsset(Character);
-			}
-			for (UMetaHumanCharacter* Character : OpenCharacters)
-			{
-				AssetEditorSubsystem->OpenEditorForAsset(Character);
-			}
-		}
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CustomLightPresets)
 		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CustomLightPresets))
