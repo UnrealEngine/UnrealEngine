@@ -41,6 +41,7 @@ namespace UE::Interchange::USD
 				FurthestSkelCache = MakeShared<UE::FUsdSkelCache>();
 
 				const bool bTraverseInstanceProxies = true;
+				FurthestSkelCache->Clear();
 				FurthestSkelCache->Populate(CurrentPrim, bTraverseInstanceProxies);
 				FurthestParentSkelRootPath = MakeShared<FString>(CurrentPrim.GetPrimPath().GetString());
 			}
@@ -112,6 +113,7 @@ namespace UE::Interchange::USD
 		}
 
 		const bool bTraverseInstanceProxies = true;
+		FurthestSkelCache->Clear();
 		ensure(FurthestSkelCache->Populate(SkelRootPrim, bTraverseInstanceProxies));
 	}
 }	 // namespace UE::Interchange::USD
