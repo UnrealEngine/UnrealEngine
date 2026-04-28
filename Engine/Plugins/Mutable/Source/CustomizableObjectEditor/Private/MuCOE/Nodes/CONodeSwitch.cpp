@@ -177,4 +177,10 @@ const UCONodeSwitch* CastSwitch(const UEdGraphNode* Node, FName Type)
 }
 
 
+UCONodeSwitch* CastSwitch(UEdGraphNode* Node, FName Type)
+{
+	UCONodeSwitch* NodeSwitch = Cast<UCONodeSwitch>(Node);
+	return NodeSwitch && NodeSwitch->PinType == Type ? NodeSwitch : nullptr;
+}
+
 #undef LOCTEXT_NAMESPACE

@@ -117,6 +117,7 @@
 #include "Nodes/CONodeRemoveMesh.h"
 #include "Nodes/CONodeSkeletalMeshBreak.h"
 #include "Nodes/CONodeMutableSkeletalMeshMake.h"
+#include "Nodes/CONodeSkeletalMeshVariation.h"
 #include "Nodes/CONodeMutableSkeletalMeshMerge.h"
 #include "Nodes/CONodeMutableSkeletalMeshModify.h"
 #include "Nodes/CONodeMutableSkeletalMeshMorph.h"
@@ -550,6 +551,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			{
 				ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshModify>(),
 				ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMorph>(),
+				ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshVariation>(),
 			};
 			
 			AddNewNodeCategoryActionsFiltered(DeveloperModeMeshTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Mesh), GeneralGrouping, Filter);
@@ -733,6 +735,19 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 
 		for (const FName& PinCategory : PinTypes)
 		{
+			UCONodeSwitch* NodeSwitch = ContextMenuBuilder.CreateTemplateNode<UCONodeSwitch>();
+			NodeSwitch->PinType = PinCategory;
+			
+			const FText CategoryFriendlyName = GetPinCategoryFriendlyName(PinCategory);
+			
+			AddNewNodeActionFiltered(NodeSwitch, ContextMenuBuilder, CategoryFriendlyName, GeneralGrouping, Filter);
+		}
+		
+		// Developer only node switch node types
+		if (EditorSettings->bEnableDeveloperOptions)
+		{
+			const FName PinCategory = PC_SkeletalMesh;
+			
 			UCONodeSwitch* NodeSwitch = ContextMenuBuilder.CreateTemplateNode<UCONodeSwitch>();
 			NodeSwitch->PinType = PinCategory;
 			
