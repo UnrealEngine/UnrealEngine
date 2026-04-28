@@ -77,13 +77,14 @@ bool FLayeredMove_AnimRootMotion::GenerateMove(const FMoverTickStartData& SimSta
 	// Future improvements could include:
 	//     - speeding up or slowing down slightly to match the associated montage instance
 	//     - detecting if the montage instance is interrupted and attempting to interrupt and scheduling this move to end at the same sim time
+	const float MontageRateScale = (MontageState.Montage ? MontageState.Montage->RateScale : 1.0f);
 
 	// Note that Montage 'position' equates to seconds when PlayRate is 1
 	const double SecondsSinceMontageStarted = (TimeStep.BaseSimTimeMs - StartSimTimeMs) / 1000.0;
-	const double ScaledSecondsSinceMontageStarted = SecondsSinceMontageStarted * MontageState.PlayRate;
+	const double ScaledSecondsSinceMontageStarted = SecondsSinceMontageStarted * MontageState.PlayRate * MontageRateScale;
 
 	const float ExtractionStartPosition = MontageState.StartingMontagePosition + ScaledSecondsSinceMontageStarted;
-	const float ExtractionEndPosition   = ExtractionStartPosition + (DeltaSeconds * MontageState.PlayRate);
+	const float ExtractionEndPosition   = ExtractionStartPosition + (DeltaSeconds * MontageState.PlayRate * MontageRateScale);
 
 	// Read the local transform directly from the montage
 	const FTransform LocalRootMotion = MontageState.Montage ? UMotionWarpingUtilities::ExtractRootMotionFromAnimation(MontageState.Montage, ExtractionStartPosition, ExtractionEndPosition) : FTransform::Identity;
@@ -92,7 +93,7 @@ bool FLayeredMove_AnimRootMotion::GenerateMove(const FMoverTickStartData& SimSta
 	WarpingContext.Animation = MontageState.Montage;
 	WarpingContext.CurrentPosition = ExtractionEndPosition;
 	WarpingContext.PreviousPosition = ExtractionStartPosition;
-	WarpingContext.PlayRate = MontageState.PlayRate;
+	WarpingContext.PlayRate = MontageState.PlayRate * MontageRateScale;
 	WarpingContext.Weight = 1.f;
 
 	// Note that we're forcing the use of the sync state's actor transform data. This is necessary when the movement simulation
@@ -193,11 +194,13 @@ bool FLayeredMove_AnimRootMotion_SimDriven::GenerateMove_Async(const FMoverTickS
 
 	// Compute elapsed simulation time since the montage started using frame-based arithmetic
 	// when possible. Note that Montage 'position' equates to seconds when PlayRate is 1.
+	const float MontageRateScale = (MontageState.Montage ? MontageState.Montage->RateScale : 1.0f);
+
 	const double SecondsSinceMontageStarted = StartMoverTime.ElapsedSecondsTo(TimeStep.ToStartTime(), TimeStep.StepMs * 0.001);
-	const double ScaledSecondsSinceMontageStarted = SecondsSinceMontageStarted * MontageState.PlayRate;
+	const double ScaledSecondsSinceMontageStarted = SecondsSinceMontageStarted * MontageState.PlayRate * MontageRateScale;
 
 	const float ExtractionStartPosition = MontageState.StartingMontagePosition + ScaledSecondsSinceMontageStarted;
-	const float ExtractionEndPosition = ExtractionStartPosition + (DeltaSeconds * MontageState.PlayRate);
+	const float ExtractionEndPosition = ExtractionStartPosition + (DeltaSeconds * MontageState.PlayRate * MontageRateScale);
 
 	// Read the local transform directly from the montage. Non-const so warping can modify it in place.
 	FTransform LocalRootMotion = MontageState.Montage ? UMotionWarpingUtilities::ExtractRootMotionFromAnimation(MontageState.Montage, ExtractionStartPosition, ExtractionEndPosition) : FTransform::Identity;
