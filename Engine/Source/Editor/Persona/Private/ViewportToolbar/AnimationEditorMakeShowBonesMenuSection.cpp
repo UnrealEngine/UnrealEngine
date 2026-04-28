@@ -56,40 +56,49 @@ namespace UE::Persona::ViewportToolbar
 			));
 		}
 
-		if (Flags == EShowBonesMenuEntryFlags::AllFlags ||
-			EnumHasAnyFlags(Flags, EShowBonesMenuEntryFlags::DrawAll))
+		if (Flags == (EShowBonesMenuEntryFlags::DrawAll | EShowBonesMenuEntryFlags::DrawNone) ||
+			Flags == (EShowBonesMenuEntryFlags::DrawAll | EShowBonesMenuEntryFlags::DrawNone | EShowBonesMenuEntryFlags::BoneSize))
 		{
-			Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowBoneDrawAll);
+			// Show the toggle all/none button if none or all are the only options
+			Section.AddMenuEntry(FAnimViewportShowCommands::Get().ToggleShowBoneDrawAll);
 		}
-
-		if (Flags == EShowBonesMenuEntryFlags::AllFlags ||
-			EnumHasAnyFlags(Flags, EShowBonesMenuEntryFlags::DrawSelected))
+		else
 		{
-			Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowBoneDrawSelected);
-		}
+			if (Flags == EShowBonesMenuEntryFlags::AllFlags ||
+				EnumHasAnyFlags(Flags, EShowBonesMenuEntryFlags::DrawAll))
+			{
+				Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowBoneDrawAll);
+			}
 
-		if (Flags == EShowBonesMenuEntryFlags::AllFlags ||
-			EnumHasAnyFlags(Flags, EShowBonesMenuEntryFlags::DrawSelectedAndParents))
-		{
-			Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowBoneDrawSelectedAndParents);
-		}
+			if (Flags == EShowBonesMenuEntryFlags::AllFlags ||
+				EnumHasAnyFlags(Flags, EShowBonesMenuEntryFlags::DrawSelected))
+			{
+				Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowBoneDrawSelected);
+			}
 
-		if (Flags == EShowBonesMenuEntryFlags::AllFlags ||
-			EnumHasAnyFlags(Flags, EShowBonesMenuEntryFlags::DrawSelectedAndChildren))
-		{
-			Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowBoneDrawSelectedAndChildren);
-		}
+			if (Flags == EShowBonesMenuEntryFlags::AllFlags ||
+				EnumHasAnyFlags(Flags, EShowBonesMenuEntryFlags::DrawSelectedAndParents))
+			{
+				Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowBoneDrawSelectedAndParents);
+			}
 
-		if (Flags == EShowBonesMenuEntryFlags::AllFlags ||
-			EnumHasAnyFlags(Flags, EShowBonesMenuEntryFlags::DrawSelectedAndParentsAndChildren))
-		{
-			Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowBoneDrawSelectedAndParentsAndChildren);
-		}
+			if (Flags == EShowBonesMenuEntryFlags::AllFlags ||
+				EnumHasAnyFlags(Flags, EShowBonesMenuEntryFlags::DrawSelectedAndChildren))
+			{
+				Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowBoneDrawSelectedAndChildren);
+			}
 
-		if (Flags == EShowBonesMenuEntryFlags::AllFlags ||
-			EnumHasAnyFlags(Flags, EShowBonesMenuEntryFlags::DrawNone))
-		{
-			Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowBoneDrawNone);
+			if (Flags == EShowBonesMenuEntryFlags::AllFlags ||
+				EnumHasAnyFlags(Flags, EShowBonesMenuEntryFlags::DrawSelectedAndParentsAndChildren))
+			{
+				Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowBoneDrawSelectedAndParentsAndChildren);
+			}
+
+			if (Flags == EShowBonesMenuEntryFlags::AllFlags ||
+				EnumHasAnyFlags(Flags, EShowBonesMenuEntryFlags::DrawNone))
+			{
+				Section.AddMenuEntry(FAnimViewportShowCommands::Get().ShowBoneDrawNone);
+			}
 		}
 	}
 }
