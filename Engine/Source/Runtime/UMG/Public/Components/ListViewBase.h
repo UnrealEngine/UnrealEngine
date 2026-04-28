@@ -262,6 +262,7 @@ protected:
 		bool bClearSelectionOnClick = false;
 		EConsumeMouseWheel ConsumeMouseWheel = EConsumeMouseWheel::WhenScrollingPossible;
 		bool bReturnFocusToSelection = false;
+		bool bEnableProximateEntryNavigation = false;
 		bool bClearScrollVelocityOnSelection = true;
 		EOrientation Orientation = Orient_Vertical;
 		EScrollIntoViewAlignment ScrollIntoViewAlignment = EScrollIntoViewAlignment::CenterAligned;
@@ -287,6 +288,7 @@ protected:
 			.ConsumeMouseWheel(Args.ConsumeMouseWheel)
 			.SelectionMode(Args.SelectionMode)
 			.ReturnFocusToSelection(Args.bReturnFocusToSelection)
+			.EnableProximateEntryNavigation(Args.bEnableProximateEntryNavigation)
 			.ClearScrollVelocityOnSelection(Args.bClearScrollVelocityOnSelection)
 			.Orientation(Args.Orientation)
 			.ScrollIntoViewAlignment(Args.ScrollIntoViewAlignment)
@@ -337,6 +339,7 @@ protected:
 			.WrapHorizontalNavigation(Args.bWrapDirectionalNavigation)
 			.ConsumeMouseWheel(Args.ConsumeMouseWheel)
 			.SelectionMode(Args.SelectionMode)
+			.EnableProximateEntryNavigation(Args.bEnableProximateEntryNavigation)
 			.ItemHeight(Args.EntryHeight)
 			.ItemWidth(Args.EntryWidth)
 			.ItemAlignment(Args.TileAlignment)

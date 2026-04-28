@@ -68,6 +68,9 @@ public:
 	/** @return the size for the specified column name */
 	virtual FVector2D GetRowSizeForColumn(const FName& InColumnName) const = 0;
 
+	/** @return the UUserWidget that backs this row, or nullptr if the row is not a UMG object row. */
+	virtual class UUserWidget* GetUserWidget() const { return nullptr; }
+
 protected:
 	/** Called to query the selection mode for the row */
 	virtual ESelectionMode::Type GetSelectionMode() const = 0;

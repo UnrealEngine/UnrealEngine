@@ -75,6 +75,7 @@ DECLARE_DELEGATE_OneParam(
 	FOnTableViewScrolled,
 	double );	/** Scroll offset from the beginning of the list in items */
 
+
 /** Abstracts away the need to distinguish between X or Y when calculating table layout elements */
 struct FTableViewDimensions
 {
@@ -117,6 +118,8 @@ class STableViewBase
 {
 	SLATE_DECLARE_WIDGET_API(STableViewBase, SCompoundWidget, SLATE_API)
 public:
+
+	virtual bool IsTableView() const { return true; }
 
 	/** Create the child widgets that comprise the list */
 	SLATE_API void ConstructChildren( const TAttribute<float>& InItemWidth, const TAttribute<float>& InItemHeight, const TAttribute<EListItemAlignment>& InItemAlignment, const TSharedPtr<SHeaderRow>& InHeaderRow, const TSharedPtr<SScrollBar>& InScrollBar, EOrientation InScrollOrientation, const FOnTableViewScrolled& InOnTableViewScrolled, const FScrollBarStyle* InScrollBarStyle = nullptr, const bool bInPreventThrottling = false );
