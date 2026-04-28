@@ -204,11 +204,17 @@ FCompositeCorePassProxy* UCompositeLayerShadowReflection::GetProxy(const UE::Com
 		}
 
 		DivisionProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), ECompositeCoreMergeOp::Divide, TEXT("ShadowRefl Div"), ELensDistortionHandling::Disabled);
+		DivisionProxy->bLuminanceOnly = bLuminanceOnly;
 	}
+
+	FPassInputDecl PassInput;
+	PassInput.Set<const FCompositeCorePassProxy*>(DivisionProxy);
+
+	AddChildPasses(PassInput, InContext, InFrameAllocator, LayerPasses);
 
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);
-	Inputs[0].Set<const FCompositeCorePassProxy*>(DivisionProxy);
+	Inputs[0] = PassInput;
 	Inputs[1] = GetDefaultSecondInput(InContext);
 
 	return InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("ShadowRefl Mul"));

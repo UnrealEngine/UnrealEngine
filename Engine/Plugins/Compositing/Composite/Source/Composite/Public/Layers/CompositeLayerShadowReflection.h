@@ -13,6 +13,7 @@
 
 class AActor;
 class ACompositeActor;
+class UCompositePassBase;
 class UCompositeShadowReflectionCatcherComponent;
 class USceneCaptureComponent2D;
 
@@ -127,6 +128,20 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "Composite")
 	TArray<TSoftObjectPtr<AActor>> Actors;
 
+public:
+	/** Sub-passes applied to the shadow/reflection matte before it is multiplied onto the plate. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "Composite", meta = (DisallowedClasses = "/Script/Composite.CompositeLayerBase, /Script/Composite.CompositePassDistortion"))
+	TArray<TObjectPtr<UCompositePassBase>> LayerPasses;
+
+	/**
+	 * When true, the matte is computed from a single (grayscale) luminance ratio applied uniformly to all channels,
+	 * instead of independent per-channel ratios. This can help minimize noise from divisions by values near zero,
+	 * or avoid incorrect chromaticity in Lumen reflections.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite")
+	bool bLuminanceOnly = false;
+
+private:
 #if WITH_EDITORONLY_DATA
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.8, "CachedVisibilityInSceneCapture is now deprecated.")

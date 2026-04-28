@@ -9,7 +9,9 @@
 #include "IDetailGroup.h"
 #include "IPropertyUtilities.h"
 #include "Layers/CompositeLayerSingleLightShadow.h"
+#include "UI/CompositeLayerPassListOwner.h"
 #include "UI/SCompositeActorPickerTable.h"
+#include "UI/SCompositePassTreePanel.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "FCompositeLayerSingleLightShadowCustomization"
@@ -33,22 +35,27 @@ void FCompositeLayerSingleLightShadowCustomization::CustomizeDetails(IDetailLayo
 		}),
 		MakeShared<FResolutionPropertyIdentifier>());
 
-	DetailLayout.HideProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerSingleLightShadow, ShadowCastingActors));
-	
+	static TArray<FName> HiddenProperties =
+	{
+		GET_MEMBER_NAME_CHECKED(UCompositeLayerSingleLightShadow, ShadowCastingActors),
+		GET_MEMBER_NAME_CHECKED(UCompositeLayerSingleLightShadow, LayerPasses)
+	};
+
+	for (const FName& PropertyName : HiddenProperties)
+	{
+		DetailLayout.HideProperty(PropertyName);
+	}
+
 	TArray<TWeakObjectPtr<UCompositeLayerSingleLightShadow>> Objects = DetailLayout.GetObjectsOfTypeBeingCustomized<UCompositeLayerSingleLightShadow>();
 
 	IDetailCategoryBuilder& LayerCategory = DetailLayout.EditCategory("Composite", UCompositeLayerSingleLightShadow::StaticClass()->GetDisplayNameText());
 
-	// Mark ColorGrading as customized so that it can be placed below 'Shadow Casting Content' custom group
-	TSharedPtr<IPropertyHandle> ColorGradingHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositeLayerSingleLightShadow, ColorGrading));
-	ColorGradingHandle->MarkHiddenByCustomization();
-	
 	// Add all default simple properties ahead of the custom group
 	TArray<TSharedRef<IPropertyHandle>> LayerProperties;
 	LayerCategory.GetDefaultProperties(LayerProperties, /* bSimpleProperties */ true, /* bAdvancedProperties */ false);
 	for (const TSharedRef<IPropertyHandle>& Property : LayerProperties)
 	{
-		if (!Property->IsCustomized())
+		if (!HiddenProperties.Contains(Property->GetProperty()->GetNameCPP()))
 		{
 			LayerCategory.AddProperty(Property);
 		}
@@ -57,15 +64,24 @@ void FCompositeLayerSingleLightShadowCustomization::CustomizeDetails(IDetailLayo
 	if (Objects.Num() == 1 && Objects[0].IsValid())
 	{
 		UCompositeLayerSingleLightShadow* SingleLightShadow = Cast<UCompositeLayerSingleLightShadow>(Objects[0].Get());
-		
+
 		IDetailGroup& ActorListGroup = LayerCategory.AddGroup("ActorContent", LOCTEXT("ActorListGroupName", "Shadow Casting Content"), false, true);
 		FCompositeActorPickerListRef ActorListRef(SingleLightShadow, GET_MEMBER_NAME_CHECKED(UCompositeLayerSingleLightShadow, ShadowCastingActors), &SingleLightShadow->ShadowCastingActors);
-		
+
 		ActorListGroup.SetToolTip(ActorListRef.GetToolTipText());
 		ActorListGroup.AddWidgetRow()
 		.WholeRowContent()
 		[
 			SNew(SCompositeActorPickerTable, ActorListRef)
+			.OnLayoutSizeChanged(this, &FCompositeLayerSingleLightShadowCustomization::OnLayoutSizeChanged)
+		];
+
+		IDetailGroup& PassesGroup = LayerCategory.AddGroup("Passes", LOCTEXT("PassesGroupName", "Passes"), false, true);
+
+		PassesGroup.AddWidgetRow()
+		.WholeRowContent()
+		[
+			SAssignNew(PassPanel, SCompositePassTreePanel, MakeShared<TCompositeLayerPassListOwner<UCompositeLayerSingleLightShadow>>(SingleLightShadow))
 			.OnLayoutSizeChanged(this, &FCompositeLayerSingleLightShadowCustomization::OnLayoutSizeChanged)
 		];
 	}
@@ -85,9 +101,40 @@ void FCompositeLayerSingleLightShadowCustomization::CustomizeDetails(IDetailLayo
 			.Text(LOCTEXT("MultipleValues", "Multiple Values"))
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		];
+
+		// Can't display pass panel if multiple layers are selected, so simply put a "Multiple Values" entry in the property list
+		LayerCategory.AddCustomRow(LOCTEXT("PassesGroupName", "Passes"))
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("PassesGroupName", "Passes"))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		]
+		.ValueContent()
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("MultipleValues", "Multiple Values"))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		];
+	}
+}
+
+bool FCompositeLayerSingleLightShadowCustomization::IsCustomizingObject(UObject* InObject) const
+{
+	if (TSharedPtr<IDetailLayoutBuilder> Builder = CachedDetailBuilder.Pin())
+	{
+		TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
+		Builder->GetObjectsBeingCustomized(ObjectsBeingCustomized);
+
+		return ObjectsBeingCustomized.Contains(InObject);
 	}
 
-	LayerCategory.AddProperty(ColorGradingHandle);
+	return false;
+}
+
+TSharedPtr<SCompositePassTreePanel> FCompositeLayerSingleLightShadowCustomization::GetPassPanelWidget() const
+{
+	return PassPanel.Pin();
 }
 
 void FCompositeLayerSingleLightShadowCustomization::OnLayoutSizeChanged()

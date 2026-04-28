@@ -4,60 +4,81 @@
 
 #include "CompositeActor.h"
 #include "CompositeEditorStyle.h"
+#include "Layers/CompositeLayerBase.h"
 #include "Layers/CompositeLayerPlate.h"
-#include "Layers/CompositeLayerSingleLightShadow.h"
 #include "ObjectFilter/ObjectMixerEditorActorSubObject.h"
+#include "Passes/CompositePassBase.h"
 #include "Passes/CompositePassColorGrading.h"
+#include "UObject/UnrealType.h"
+
+namespace UE::Composite::Private
+{
+	/** Collects ColorGrading passes from a named TArray<TObjectPtr<UCompositePassBase>> property on the layer, using reflection so any pass-supporting layer is handled uniformly. */
+	static void CollectColorGradingPasses(
+		UCompositeLayerBase* Layer,
+		FName PropertyName,
+		const FSlateBrush* IconBrush,
+		TArray<FObjectMixerEditorActorSubObject>& OutSubObjects)
+	{
+		const FArrayProperty* ArrayProp = FindFProperty<FArrayProperty>(Layer->GetClass(), PropertyName);
+		if (!ArrayProp)
+		{
+			return;
+		}
+
+		const FObjectProperty* InnerProp = CastField<FObjectProperty>(ArrayProp->Inner);
+		if (!InnerProp || !InnerProp->PropertyClass->IsChildOf(UCompositePassBase::StaticClass()))
+		{
+			return;
+		}
+
+		FScriptArrayHelper Helper(ArrayProp, ArrayProp->ContainerPtrToValuePtr<void>(Layer));
+		for (int32 Index = 0; Index < Helper.Num(); ++Index)
+		{
+			UCompositePassBase* Pass = Cast<UCompositePassBase>(InnerProp->GetObjectPropertyValue(Helper.GetRawPtr(Index)));
+			if (IsValid(Pass) && Pass->IsA<UCompositePassColorGrading>())
+			{
+				FObjectMixerEditorActorSubObject SubObject;
+				SubObject.Object = Pass;
+				SubObject.DisplayName = FText::FromString(Pass->GetDisplayName());
+				SubObject.bIncludeObjectStack = true;
+				SubObject.ContainerProperty.PropertyName = PropertyName;
+				SubObject.ContainerProperty.PropertyIconOverride = IconBrush;
+
+				OutSubObjects.Add(MoveTemp(SubObject));
+			}
+		}
+	}
+}
 
 TArray<FObjectMixerEditorActorSubObject> FColorGradingHierarchyConfig_Composite::GetActorSubObjects(UObject* ParentObject) const
 {
-	TArray<FObjectMixerEditorActorSubObject> SubObjects;
-	
-	if (const ACompositeActor* CompositeActor = Cast<ACompositeActor>(ParentObject))
-	{
-		for (const TObjectPtr<UCompositeLayerBase>& CompositeLayer : CompositeActor->GetCompositeLayers())
-		{
-			if (const UCompositeLayerSingleLightShadow* SingleLightShadowLayer = Cast<UCompositeLayerSingleLightShadow>(CompositeLayer))
-			{
-				FObjectMixerEditorActorSubObject SubObject;
-				SubObject.Object = CompositeLayer;
-				SubObject.DisplayName = FText::FromString(!CompositeLayer->GetDisplayName().IsEmpty() ? CompositeLayer->GetDisplayName() : CompositeLayer->GetName());
-				SubObject.bIncludeObjectStack = true;
-				
-				SubObjects.Add(SubObject);
-			}
-			else if (const UCompositeLayerPlate* PlateLayer = Cast<UCompositeLayerPlate>(CompositeLayer.Get()))
-			{
-				for (const TObjectPtr<UCompositePassBase>& Pass : PlateLayer->MediaPasses)
-				{
-					if (IsValid(Pass) && Pass->IsA<UCompositePassColorGrading>())
-					{
-						FObjectMixerEditorActorSubObject SubObject;
-						SubObject.Object = Pass.Get();
-						SubObject.DisplayName = FText::FromString(Pass->GetDisplayName());
-						SubObject.bIncludeObjectStack = true;
-						SubObject.ContainerProperty.PropertyName = GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, MediaPasses);
-						SubObject.ContainerProperty.PropertyIconOverride = FCompositeEditorStyle::Get().GetBrush("CompositeEditor.Passes.Media");
-						
-						SubObjects.Add(SubObject);
-					}
-				}
+	using namespace UE::Composite::Private;
 
-				for (const TObjectPtr<UCompositePassBase>& Pass : PlateLayer->LayerPasses)
-				{
-					if (IsValid(Pass) && Pass->IsA<UCompositePassColorGrading>())
-					{
-						FObjectMixerEditorActorSubObject SubObject;
-						SubObject.Object = Pass.Get();
-						SubObject.DisplayName = FText::FromString(Pass->GetDisplayName());
-						SubObject.bIncludeObjectStack = true;
-						SubObject.ContainerProperty.PropertyName = GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, LayerPasses);
-						SubObject.ContainerProperty.PropertyIconOverride = FCompositeEditorStyle::Get().GetBrush("CompositeEditor.Passes.Layer");
-						
-						SubObjects.Add(SubObject);
-					}
-				}
-			}
+	TArray<FObjectMixerEditorActorSubObject> SubObjects;
+
+	const ACompositeActor* CompositeActor = Cast<ACompositeActor>(ParentObject);
+	if (!CompositeActor)
+	{
+		return SubObjects;
+	}
+
+	static const FName LayerPassesName = TEXT("LayerPasses");
+	static const FName MediaPassesName = TEXT("MediaPasses");
+
+	for (const TObjectPtr<UCompositeLayerBase>& CompositeLayer : CompositeActor->GetCompositeLayers())
+	{
+		if (!IsValid(CompositeLayer))
+		{
+			continue;
+		}
+
+		CollectColorGradingPasses(CompositeLayer.Get(), LayerPassesName, FCompositeEditorStyle::Get().GetBrush("CompositeEditor.Passes.Layer"), SubObjects);
+
+		// Plate is the only layer with a separate MediaPasses array.
+		if (CompositeLayer->IsA<UCompositeLayerPlate>())
+		{
+			CollectColorGradingPasses(CompositeLayer.Get(), MediaPassesName, FCompositeEditorStyle::Get().GetBrush("CompositeEditor.Passes.Media"), SubObjects);
 		}
 	}
 
@@ -68,8 +89,8 @@ TSet<FName> FColorGradingHierarchyConfig_Composite::GetPropertiesThatRequireList
 {
 	return
 	{
-		GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, MediaPasses),
-		GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, LayerPasses),
+		TEXT("MediaPasses"),
+		TEXT("LayerPasses"),
 		GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers)
 	};
 }

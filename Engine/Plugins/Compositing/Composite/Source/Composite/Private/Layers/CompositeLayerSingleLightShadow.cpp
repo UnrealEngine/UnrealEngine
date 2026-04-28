@@ -336,27 +336,14 @@ FCompositeCorePassProxy* UCompositeLayerSingleLightShadow::GetProxy(const UE::Co
 		InputProxy = ShadowProxy;
 	}
 
-	if (ColorGrading.bEnableColorGrading)
-	{
-		using namespace UE::Composite::Private;
+	FPassInputDecl PassInput;
+	PassInput.Set<const FCompositeCorePassProxy*>(InputProxy);
 
-		FPassInputDecl InputDecl;
-		// Use the shadow result as our color grading pass input
-		InputDecl.Set<const FCompositeCorePassProxy*>(InputProxy);
-
-		// Add our color grading pass
-		FColorGradingCompositePassProxy* GradeProxy = InFrameAllocator.Create<FColorGradingCompositePassProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
-		GradeProxy->TemperatureSettings = ColorGrading.TemperatureSettings;
-		GradeProxy->ColorGradingSettings = ColorGrading.ColorGradingSettings;
-		GradeProxy->bUnpremult = ColorGrading.bUnpremult;
-
-		// We update the layer input with our color grading pass
-		InputProxy = GradeProxy;
-	}
+	AddChildPasses(PassInput, InContext, InFrameAllocator, LayerPasses);
 
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);
-	Inputs[0].Set<const FCompositeCorePassProxy*>(InputProxy);
+	Inputs[0] = PassInput;
 	Inputs[1] = GetDefaultSecondInput(InContext);
 
 	return InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("SingleLightShadowCatcher"));
