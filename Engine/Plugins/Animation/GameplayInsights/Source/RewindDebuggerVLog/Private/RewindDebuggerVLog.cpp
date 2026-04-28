@@ -5,7 +5,6 @@
 #include "Common/ProviderLock.h"
 #include "FindInBlueprintManager.h"
 #include "IRewindDebugger.h"
-#include "IRewindDebuggerModule.h"
 #include "IVisualLoggerProvider.h"
 #include "LogVisualizerSettings.h"
 #include "ObjectTrace.h"
@@ -28,6 +27,7 @@
 namespace UE::RewindDebugger::VLog
 {
 const FName MenuSectionName("Visual Logger");
+const FName CategoriesMenuName("RewindDebugger.CategoriesMenu");
 
 TAutoConsoleVariable<int32> CVarRewindDebuggerVLogUseActor(TEXT("a.RewindDebugger.VisualLogs.UseActor"), 0, TEXT("Use actor based debug renderer for visual logs"));
 }
@@ -82,14 +82,11 @@ FRewindDebuggerVLog::~FRewindDebuggerVLog()
 {
 	UDebugDrawService::Unregister(DelegateHandle);
 
-	if (const IRewindDebuggerModule* RewindDebuggerModule = FModuleManager::GetModulePtr<IRewindDebuggerModule>("RewindDebugger"))
+	if (UToolMenus* Menus = UToolMenus::Get())
 	{
-		if (UToolMenus* Menus = UToolMenus::Get())
+		if (UToolMenu* CategoriesMenu = Menus->FindMenu(UE::RewindDebugger::VLog::CategoriesMenuName))
 		{
-			if (UToolMenu* Menu = Menus->FindMenu(RewindDebuggerModule->GetMainToolbarName()))
-			{
-				Menu->RemoveSection(UE::RewindDebugger::VLog::MenuSectionName);
-			}
+			CategoriesMenu->RemoveSection(UE::RewindDebugger::VLog::MenuSectionName);
 		}
 	}
 
@@ -103,37 +100,29 @@ void FRewindDebuggerVLog::Initialize()
 {
 	ToolMenuRegistrationHandle = UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda([this]()
 		{
-			const IRewindDebuggerModule* RewindDebuggerModule = FModuleManager::GetModulePtr<IRewindDebuggerModule>("RewindDebugger");
-			if (!ensure(RewindDebuggerModule))
-			{
-				return;
-			}
+			LogCategoryFilterWidget = SNew(UE::RewindDebugger::SLogCategoryFilter);
 
-			UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(RewindDebuggerModule->GetMainToolbarName());
+			UToolMenu* CategoriesMenu = UToolMenus::Get()->ExtendMenu(UE::RewindDebugger::VLog::CategoriesMenuName);
+			TWeakPtr<UE::RewindDebugger::SLogCategoryFilter> WeakFilter = LogCategoryFilterWidget;
+			CategoriesMenu->AddDynamicSection("Visual Logger", FNewToolMenuDelegate::CreateLambda([WeakFilter](UToolMenu* InMenu)
+				{
+					if (const TSharedPtr<UE::RewindDebugger::SLogCategoryFilter> Filter = WeakFilter.Pin())
+					{
+						Filter->RefreshCategoryList();
 
-			FToolMenuSection& AnalyzerSection = Menu->AddSection(UE::RewindDebugger::VLog::MenuSectionName, LOCTEXT("Visual Logger", "Visual Logger"));
-
-			AnalyzerSection.AddSeparator("VisualLogger");
-
-			AnalyzerSection.AddEntry(FToolMenuEntry::InitComboButton(
-				"VLog Categories",
-				FUIAction(),
-				FNewToolMenuDelegate::CreateRaw(this, &FRewindDebuggerVLog::MakeCategoriesMenu),
-				LOCTEXT("VLog Categories", "VLog Categories")
-			));
-
-			AnalyzerSection.AddEntry(FToolMenuEntry::InitComboButton(
-				"VLog Level",
-				FUIAction(),
-				FNewToolMenuDelegate::CreateRaw(this, &FRewindDebuggerVLog::MakeLogLevelMenu),
-				LOCTEXT("VLog Level", "VLog Level")));
-
-			FToolMenuSection& RecordingSection = Menu->AddSection("Visual Logger Recording", LOCTEXT("Visual Logger", "Visual Logger"), FToolMenuInsert("RecordingControls", EToolMenuInsertType::After));
-			RecordingSection.AddEntry(FToolMenuEntry::InitWidget(
-				"Recording Log Verbosity",
-				SNew(UE::RewindDebugger::SLogCategoryFilter),
-				LOCTEXT("VLogRecordingVerbosityLevels", "VLog Recording Verbosity Levels")));
-		}));
+						FToolMenuSection& Section = InMenu->AddSection("Visual Logger");
+						Section.AddEntry(FToolMenuEntry::InitWidget(
+							"VLog Category Filter",
+							Filter.ToSharedRef(),
+							FText::GetEmpty(),
+							true,
+							true,
+							true));
+					}
+				})
+			);
+		})
+	);
 
 	FVisualLoggerTraceDevice& TraceDevice = FVisualLoggerTraceDevice::Get();
 	TraceDevice.ImmediateRenderDelegate.BindRaw(this, &FRewindDebuggerVLog::ImmediateRender);
@@ -150,7 +139,7 @@ void FRewindDebuggerVLog::Initialize()
 bool MatchCategoryFilters(const FName& CategoryName, ELogVerbosity::Type Verbosity)
 {
 	URewindDebuggerVLogSettings& Settings = URewindDebuggerVLogSettings::Get();
-	return Settings.DisplayCategories.Contains(CategoryName) && Verbosity <= Settings.DisplayVerbosity;
+	return Settings.DisplayCategories.Contains(CategoryName) && Verbosity <= Settings.GetCategoryVerbosity(CategoryName);
 }
 
 void FRewindDebuggerVLog::RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* Canvas)
@@ -191,79 +180,6 @@ void FRewindDebuggerVLog::ToggleCategory(const FName& Category)
 {
 	URewindDebuggerVLogSettings::Get().ToggleCategory(Category);
 
-}
-
-ELogVerbosity::Type FRewindDebuggerVLog::GetMinLogVerbosity()
-{
-	return static_cast<ELogVerbosity::Type>(URewindDebuggerVLogSettings::Get().DisplayVerbosity);
-}
-
-void FRewindDebuggerVLog::SetMinLogVerbosity(ELogVerbosity::Type Value)
-{
-	URewindDebuggerVLogSettings::Get().SetMinVerbosity(Value);
-
-}
-
-void FRewindDebuggerVLog::MakeLogLevelMenu(UToolMenu* Menu) const
-{
-	FToolMenuSection& Section = Menu->AddSection("Levels");
-
-	for (ELogVerbosity::Type LogVerbosityLevel = ELogVerbosity::All; LogVerbosityLevel > 0; LogVerbosityLevel = static_cast<ELogVerbosity::Type>(LogVerbosityLevel - 1))
-	{
-		FString Name = ToString(LogVerbosityLevel);
-		FText Label(FText::FromString(Name));
-
-		Section.AddMenuEntry(FName(Name),
-			Label,
-			FText(),
-			FSlateIcon(),
-			FUIAction(
-				FExecuteAction::CreateLambda([LogVerbosityLevel, this]() { SetMinLogVerbosity(LogVerbosityLevel); }),
-				FCanExecuteAction(),
-				FGetActionCheckState::CreateLambda([LogVerbosityLevel, this]() { return GetMinLogVerbosity() == LogVerbosityLevel ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-			),
-			EUserInterfaceActionType::Check
-		);
-	}
-}
-
-void FRewindDebuggerVLog::MakeCategoriesMenu(UToolMenu* Menu) const
-{
-	FToolMenuSection& Section = Menu->AddSection("Categories");
-	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
-
-	if (const TraceServices::IAnalysisSession* Session = RewindDebugger ? RewindDebugger->GetAnalysisSession() : nullptr)
-	{
-		if (const IVisualLoggerProvider* VisualLoggerProvider = Session->ReadProvider<IVisualLoggerProvider>("VisualLoggerProvider"))
-		{
-			// Cache category names under a tight lock scope
-			TArray<FName> Categories;
-			{
-				TraceServices::FProviderReadScopeLock ProviderReadScope(*VisualLoggerProvider);
-				VisualLoggerProvider->EnumerateCategories([&Categories](const FName& Category)
-					{
-						Categories.Add(Category);
-					});
-			}
-
-			// Build menu entries outside the lock
-			for (const FName& Category : Categories)
-			{
-				const FText CategoryAsText = FText::FromName(Category);
-				Section.AddMenuEntry(Category,
-					CategoryAsText,
-					FText::Format(LOCTEXT("CategoryDesc", "Enable/Disable {0} category"), CategoryAsText),
-					FSlateIcon(),
-					FUIAction(
-						FExecuteAction::CreateLambda([Category, this]() { ToggleCategory(Category); }),
-						FCanExecuteAction(),
-						FGetActionCheckState::CreateLambda([Category, this]() { return IsCategoryActive(Category) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-					),
-					EUserInterfaceActionType::ToggleButton
-				);
-			}
-		}
-	}
 }
 
 void FRewindDebuggerVLog::AddLogEntries(const TArray<TSharedPtr<FDebugObjectInfo>>& Components, float StartTime, float EndTime, const IVisualLoggerProvider* VisualLoggerProvider, UCanvas* Canvas)

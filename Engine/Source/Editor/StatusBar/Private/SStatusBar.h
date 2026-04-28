@@ -21,6 +21,8 @@ class SWidget;
 class SWidgetDrawer;
 class SWindow;
 struct FSlateRoundedBoxBrush;
+struct FSlateColor;
+struct FSlateBrush;
 
 namespace StatusBarDrawerIds
 {
@@ -31,14 +33,15 @@ namespace StatusBarDrawerIds
 /** Data payload for messages in the status bar */
 struct FStatusBarMessage
 {
-	FStatusBarMessage(const TAttribute<FText>& InMessageText, const TAttribute<FText>& InHintText, FStatusBarMessageHandle InHandle)
-		: MessageText(InMessageText)
-		, HintText(InHintText)
-		, Handle(InHandle)
-	{}
+	FStatusBarMessage(const TAttribute<FText>& InMessageText, const TAttribute<FText>& InHintText, FStatusBarMessageHandle InHandle);
+
+	FStatusBarMessage(const TAttribute<FText>& InMessageText, const TAttribute<FText>& InHintText, FStatusBarMessageHandle InHandle,
+		const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor);
 
 	TAttribute<FText> MessageText;
 	TAttribute<FText> HintText;
+	TAttribute<const FSlateBrush*> IconBrush;
+	TAttribute<FSlateColor> IconColor;
 	FStatusBarMessageHandle Handle;
 };
 
@@ -74,7 +77,7 @@ public:
 	virtual bool SupportsKeyboardFocus() const { return false; }
 	void Construct(const FArguments& InArgs, FName InStatusBarName, const TSharedRef<SDockTab> InParentTab, TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>&& PanelDrawerSummons);
 
-	/** 
+	/**
 	 * Pushes a new status bar message
 	 *
 	 * @param InHandle	A handle to the message for clearing it later
@@ -82,6 +85,18 @@ public:
 	 * @param InHintText	Optional hint text message.  This message will be highlighted to make it stand out
 	 */
 	void PushMessage(FStatusBarMessageHandle InHandle, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText);
+
+	/**
+	 * Pushes a new status bar message with a custom icon and color
+	 *
+	 * @param InHandle A handle to the message for clearing it later
+	 * @param InMessage The message to display
+	 * @param InHintText Optional hint text. Highlighted to stand out
+	 * @param InIconBrush Custom icon brush. Pass nullptr to use the default help icon
+	 * @param InIconColor Color/opacity for the icon, supports dynamic attributes for pulsing effects
+	 */
+	void PushMessage(FStatusBarMessageHandle InHandle, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText,
+		const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor);
 
 	/**
 	 * Removes a message from the status bar.  When messages are removed the previous message on the stack (if any) is displayed
@@ -167,8 +182,9 @@ public:
 
 private:
 
-	EVisibility GetHelpIconVisibility() const;
-
+	FSlateColor GetIconColorAndOpacity() const;
+	const FSlateBrush* GetIconBrush() const;
+	EVisibility GetIconVisibility() const;
 	FText GetStatusBarMessage() const;
 
 	TSharedRef<SWidget> MakeStatusBarToolBarWidget();

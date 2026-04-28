@@ -21,6 +21,7 @@ namespace UE::RewindDebugger
 {
 struct FLogCategoryVerbosity;
 struct FDebuggerRecordingControls;
+class SLogCategoryFilter;
 }
 
 /** Rewind debugger extension for Visual Logger support */
@@ -36,13 +37,8 @@ public:
 	}
 
 	void Initialize();
-	void MakeCategoriesMenu(UToolMenu* Menu) const;
-	void MakeLogLevelMenu(UToolMenu* Menu) const;
 	static void ToggleCategory(const FName& Category);
 	static bool IsCategoryActive(const FName& Category);
-
-	static ELogVerbosity::Type GetMinLogVerbosity();
-	static void SetMinLogVerbosity(ELogVerbosity::Type Value);
 
 protected:
 	virtual void Update(float DeltaTime, IRewindDebugger* RewindDebugger) override;
@@ -63,6 +59,7 @@ private:
 	FDelegateHandle DelegateHandle;
 	FDelegateHandle ToolMenuRegistrationHandle;
 	TStrongObjectPtr<UFont> MonospaceFont;
+	TSharedPtr<UE::RewindDebugger::SLogCategoryFilter> LogCategoryFilterWidget;
 
 	TArray<uint64> DebuggedObjectIds;
 	TArray<FVisualLogEntry> ImmediateRenderQueue;

@@ -27,7 +27,6 @@
 #include "RewindDebuggerStyle.h"
 #include "RewindDebuggerTrackCreators.h"
 #include "SessionInfo.h"
-#include "SModalSessionBrowser.h"
 #include "ToolMenuDelegates.h"
 #include "ToolMenus.h"
 #include "TraceSessionsManager.h"
@@ -600,27 +599,6 @@ void FRewindDebugger::OpenTrace()
 }
 
 
-void FRewindDebugger::AttachToSession()
-{
-	const TSharedRef<SModalSessionBrowser> SessionBrowserModal = SNew(SModalSessionBrowser);
-
-	if (SessionBrowserModal->ShowModal() != EAppReturnType::Cancel)
-	{
-		ClearTrackData();
-
-		bool bSuccess = false;
-		const SModalSessionBrowser::FTraceSessionInfo SessionInfo = SessionBrowserModal->GetSelectedTraceInfo();
-		if (SessionInfo.bIsValid)
-		{
-			bSuccess = ConnectToLiveSession(SessionInfo.TraceID, SessionBrowserModal->GetSelectedTraceStoreAddress());
-		}
-
-		if (!bSuccess)
-		{
-			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("FailedToConnectToSessionMessage", "Failed to connect to session"));
-		}
-	}
-}
 
 bool FRewindDebugger::CanClearAnalysis() const
 {
@@ -1682,151 +1660,107 @@ void FRewindDebugger::MakeWorldsMenu(UToolMenu* Menu)
 	}
 }
 
+void FRewindDebugger::RegisterPreviewMenu()
+{
+	if (!UToolMenus::Get()->IsMenuRegistered(FRewindDebuggerModule::PreviewMenuName))
+	{
+		UToolMenu* PreviewMenu = UToolMenus::Get()->RegisterMenu(FRewindDebuggerModule::PreviewMenuName);
+		PreviewMenu->AddDynamicSection("Worlds", FNewSectionConstructChoice(FNewToolMenuDelegate::CreateStatic(&FRewindDebugger::MakeWorldsMenu)));
+	}
+}
+
 void FRewindDebugger::RegisterToolBar()
 {
-	UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(FRewindDebuggerModule::MainToolBarName, NAME_None, EMultiBoxType::ToolBar);
+	UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(FRewindDebuggerModule::MainToolBarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
 
-	FToolMenuSection& Section = Menu->FindOrAddSection("PlaybackControls");
 	const FRewindDebuggerCommands& Commands = FRewindDebuggerCommands::Get();
-	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
-		Commands.FirstFrame,
-		FText(),
-		TAttribute<FText>(),
-		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.FirstFrame.small")));
 
-	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
-		Commands.PreviousFrame,
-		FText(),
-		TAttribute<FText>::CreateLambda([]()
-			{
-				FText Override;
-				if (Instance()->SelectedTrack.IsValid())
+	// Play back controls
+	{
+		FToolMenuSection& PlaybackSection = Menu->FindOrAddSection("PlaybackControls");
+		PlaybackSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+			Commands.FirstFrame,
+			FText(),
+			TAttribute<FText>(),
+			FSlateIcon("RewindDebuggerStyle", "RewindDebugger.FirstFrame")));
+
+		PlaybackSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+			Commands.PreviousFrame,
+			FText(),
+			TAttribute<FText>::CreateLambda([]()
 				{
-					Override = Instance()->SelectedTrack->GetStepCommandTooltip(RewindDebugger::EStepMode::Backward);
-				}
-
-				return Override.IsEmpty() ? FRewindDebuggerCommands::Get().PreviousFrame->GetDescription() : Override;
-			}),
-		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.PreviousFrame.small")));
-
-	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
-		Commands.ReversePlay,
-		FText(),
-		TAttribute<FText>(),
-		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.ReversePlay.small")));
-
-	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
-		Commands.Pause,
-		FText(),
-		FText::Format(LOCTEXT("PauseButtonTooltip", "{0} ({1})"), Commands.Pause->GetDescription(), Commands.PauseOrPlay->GetInputText()),
-		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.Pause.small")));
-
-	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
-		Commands.Play,
-		FText(),
-		FText::Format(LOCTEXT("PlayButtonTooltip", "{0} ({1})"), Commands.Play->GetDescription(), Commands.PauseOrPlay->GetInputText()),
-		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.Play.small")));
-
-	Section.AddEntry(
-		FToolMenuEntry::InitComboButton(
-			"PlaybackRate",
-			FToolUIActionChoice(),
-			FNewToolMenuChoice(
-				FNewToolMenuDelegate::CreateLambda([](UToolMenu* InNewToolMenu)
+					FText Override;
+					if (Instance()->SelectedTrack.IsValid())
 					{
-						FToolMenuSection& Section = InNewToolMenu->AddSection("PlaybackSpeed", LOCTEXT("Playback Speed", "Playback Speed"));
+						Override = Instance()->SelectedTrack->GetStepCommandTooltip(RewindDebugger::EStepMode::Backward);
+					}
 
-						Section.AddEntry(
-							FToolMenuEntry::InitMenuEntry(
-								"001", LOCTEXT("0.1", "0.1"), LOCTEXT("Set playback speed to 0.1", "Set playback speed to 0.1"), FSlateIcon(),
-								FUIAction(
-									FExecuteAction::CreateLambda([]()
-										{
-											URewindDebuggerSettings::Get().PlaybackRate = 0.1;
-										}),
-									FCanExecuteAction(),
-									FIsActionChecked::CreateLambda([]
-										{
-											return FMath::IsNearlyEqual(URewindDebuggerSettings::Get().PlaybackRate, 0.1);
-										})
-								)
-								, EUserInterfaceActionType::RadioButton
-							)
-						);
-						Section.AddEntry(
-							FToolMenuEntry::InitMenuEntry(
-								"025", LOCTEXT("0.25", "0.25"), LOCTEXT("Set playback speed to 0.25", "Set playback speed to 0.25"), FSlateIcon(),
-								FUIAction(
-									FExecuteAction::CreateLambda([]()
-										{
-											URewindDebuggerSettings::Get().PlaybackRate = 0.25;
-										}),
-									FCanExecuteAction(),
-									FIsActionChecked::CreateLambda([]
-										{
-											return FMath::IsNearlyEqual(URewindDebuggerSettings::Get().PlaybackRate, 0.25);
-										})
-								)
-								, EUserInterfaceActionType::RadioButton
-							)
-						);
-						Section.AddEntry(
-							FToolMenuEntry::InitMenuEntry(
-								"05", LOCTEXT("0.5", "0.5"), LOCTEXT("Set playback speed to 0.5", "Set playback speed to 0.5"), FSlateIcon(),
-								FUIAction(
-									FExecuteAction::CreateLambda([]()
-										{
-											URewindDebuggerSettings::Get().PlaybackRate = 0.5;
-										}),
-									FCanExecuteAction(),
-									FIsActionChecked::CreateLambda([]
-										{
-											return FMath::IsNearlyEqual(URewindDebuggerSettings::Get().PlaybackRate, 0.5);
-										})
-								)
-								, EUserInterfaceActionType::RadioButton
-							)
-						);
+					return Override.IsEmpty() ? FRewindDebuggerCommands::Get().PreviousFrame->GetDescription() : Override;
+				}),
+			FSlateIcon("RewindDebuggerStyle", "RewindDebugger.PreviousFrame")));
 
-						Section.AddEntry(
-							FToolMenuEntry::InitMenuEntry(
-								"1", LOCTEXT("1", "1"), LOCTEXT("Set playback speed to 1", "Set playback speed to 1"), FSlateIcon(),
-								FUIAction(
-									FExecuteAction::CreateLambda([]()
-										{
-											URewindDebuggerSettings::Get().PlaybackRate = 1;
-										}),
-									FCanExecuteAction(),
-									FIsActionChecked::CreateLambda([]
-										{
-											return FMath::IsNearlyEqual(URewindDebuggerSettings::Get().PlaybackRate, 1);
-										})
-								)
-								, EUserInterfaceActionType::RadioButton
-							)
-						);
+		PlaybackSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+			Commands.ReversePlay,
+			FText(),
+			TAttribute<FText>(),
+			FSlateIcon("RewindDebuggerStyle", "RewindDebugger.ReversePlay")));
 
-						Section.AddEntry(
-							FToolMenuEntry::InitMenuEntry(
-								"2", LOCTEXT("2", "2"), LOCTEXT("Set playback speed to 2", "Set playback speed to 2"), FSlateIcon(),
-								FUIAction(
-									FExecuteAction::CreateLambda([]()
-										{
-											URewindDebuggerSettings::Get().PlaybackRate = 2;
-										}),
-									FCanExecuteAction(),
-									FIsActionChecked::CreateLambda([]
-										{
-											return FMath::IsNearlyEqual(URewindDebuggerSettings::Get().PlaybackRate, 2);
-										})
-								)
-								, EUserInterfaceActionType::RadioButton
-							)
-						);
+		PlaybackSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+			Commands.Pause,
+			FText(),
+			FText::Format(LOCTEXT("PauseButtonTooltip", "{0} ({1})"), Commands.Pause->GetDescription(), Commands.PauseOrPlay->GetInputText()),
+			FSlateIcon("RewindDebuggerStyle", "RewindDebugger.Pause")));
 
-						Section.AddEntry(
+		PlaybackSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+			Commands.Play,
+			FText(),
+			FText::Format(LOCTEXT("PlayButtonTooltip", "{0} ({1})"), Commands.Play->GetDescription(), Commands.PauseOrPlay->GetInputText()),
+			FSlateIcon("RewindDebuggerStyle", "RewindDebugger.Play")));
+
+		FToolMenuEntry& PlayBackOptions = PlaybackSection.AddEntry(FToolMenuEntry::InitComboButton(
+			"PlaybackOptions",
+			FUIAction(),
+			FNewToolMenuChoice(FNewToolMenuWidget::CreateLambda([](const FToolMenuContext& Context)
+				{
+					static const FName MenuName = "RewindDebugger.Playback.OptionsMenu";
+					
+					if (!UToolMenus::Get()->IsMenuRegistered(MenuName))
+					{
+						UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(MenuName);
+						FToolMenuSection& OptionsSection = Menu->FindOrAddSection("PlaybackSpeed", LOCTEXT("PlaybackSpeedLabel", "Playback Speed"));
+						
+						// Preset play rate options
+						for (const float Rate : { 0.1f, 0.25f, 0.5f, 1.0f, 2.0f })
+						{
+							const FText RateLabel = FText::FromString(FString::SanitizeFloat(Rate));
+							OptionsSection.AddEntry(
+								FToolMenuEntry::InitMenuEntry(
+									FName(*FString::SanitizeFloat(Rate)),
+									RateLabel,
+									FText::Format(LOCTEXT("SetPlaybackSpeedTooltipFmt", "Set playback speed to {0}"), RateLabel),
+									FSlateIcon(),
+									FUIAction(
+										FExecuteAction::CreateLambda([Rate]()
+											{
+												URewindDebuggerSettings::Get().PlaybackRate = Rate;
+											}
+										),
+										FCanExecuteAction(),
+										FIsActionChecked::CreateLambda([Rate]()
+											{
+												return FMath::IsNearlyEqual(URewindDebuggerSettings::Get().PlaybackRate, Rate);
+											}
+										)
+									),
+									EUserInterfaceActionType::RadioButton
+								)
+							);
+						}
+						
+						// Manually set the play rate
+						OptionsSection.AddEntry(
 							FToolMenuEntry::InitWidget(
-								"EditInSequencerMenu",
+								"ManuallySetPlayRate",
 								SNew(SNumericEntryBox<float>)
 								.Value_Lambda([]()
 									{
@@ -1840,95 +1774,125 @@ void FRewindDebugger::RegisterToolBar()
 								true, false, true
 							)
 						);
-					})
+					}
+					
+					return UToolMenus::Get()->GenerateWidget(MenuName, Context);
+				})
 			),
+			FText::GetEmpty(),
+			LOCTEXT("PlaybackOptionsTooltip", "Playback options")
+		));
+		PlayBackOptions.StyleNameOverride = FName("RewindDebugger.Toolbar.Primary");
+		PlayBackOptions.ToolBarData.bSimpleComboBox = true;
+
+		PlaybackSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+			Commands.NextFrame,
 			FText(),
-			LOCTEXT("PlaybackRate_Tooltip", "Playback Options"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.PlaybackOptions")
-		)
-	);
-
-	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
-		Commands.NextFrame,
-		FText(),
-		TAttribute<FText>::CreateLambda([]()
-			{
-				FText Override;
-				if (Instance()->SelectedTrack.IsValid())
+			TAttribute<FText>::CreateLambda([]()
 				{
-					Override = Instance()->SelectedTrack->GetStepCommandTooltip(RewindDebugger::EStepMode::Forward);
-				}
+					FText Override;
+					if (Instance()->SelectedTrack.IsValid())
+					{
+						Override = Instance()->SelectedTrack->GetStepCommandTooltip(RewindDebugger::EStepMode::Forward);
+					}
 
-				return Override.IsEmpty() ? FRewindDebuggerCommands::Get().NextFrame->GetDescription() : Override;
-			}),
-		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.NextFrame.small")));
+					return Override.IsEmpty() ? FRewindDebuggerCommands::Get().NextFrame->GetDescription() : Override;
+				}),
+			FSlateIcon("RewindDebuggerStyle", "RewindDebugger.NextFrame")));
 
-	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
-		Commands.LastFrame,
-		FText(),
-		TAttribute<FText>(),
-		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.LastFrame.small")));
+		PlaybackSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+			Commands.LastFrame,
+			FText(),
+			TAttribute<FText>(),
+			FSlateIcon("RewindDebuggerStyle", "RewindDebugger.LastFrame")));
+	}
+	
+	// Trace actions
+	{
+		FToolMenuSection& TraceSection = Menu->FindOrAddSection("TraceActions");
+		TraceSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+			Commands.OpenTrace,
+			FText(),
+			TAttribute<FText>(),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FolderOpen")));
 
-	Section.AddSeparator(NAME_None);
+		TraceSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+			Commands.ClearAnalysis,
+			FText(),
+			TAttribute<FText>(),
+			FSlateIcon("RewindDebuggerStyle", "RewindDebugger.ClearAnalysis")));	
+	}
 
-	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
-		Commands.AttachToSession,
-		FText(),
-		TAttribute<FText>(),
-		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.ConnectToSession")));
-
-	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
-		Commands.OpenTrace,
-		FText(),
-		TAttribute<FText>(),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FolderOpen")));
-
-	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
-		Commands.ClearAnalysis,
-		FText(),
-		TAttribute<FText>(),
-		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.ClearAnalysis")));
-
-	Section.AddSeparator(NAME_None);
-
-	Section.AddDynamicEntry("PIEControls", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
-		{
-			const TValueOrError<bool, FText> AuthorizationResult = IPIEAuthorizer::IsPIEAuthorized(/*bIsSimulateInEditor*/false);
-			if (AuthorizationResult.HasValue()
-				&& AuthorizationResult.GetValue())
+	// PIE Controls
+	{
+		FToolMenuSection& PIESection = Menu->FindOrAddSection("PIEControls", FText::GetEmpty(), FToolMenuInsert("PlaybackControls", EToolMenuInsertType::Before));
+		PIESection.AddDynamicEntry("PIEControls", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 			{
-				const FRewindDebuggerCommands& Commands = FRewindDebuggerCommands::Get();
+				const TValueOrError<bool, FText> AuthorizationResult = IPIEAuthorizer::IsPIEAuthorized(/*bIsSimulateInEditor*/false);
+				if (AuthorizationResult.HasValue()
+					&& AuthorizationResult.GetValue())
+				{
+					const FRewindDebuggerCommands& Commands = FRewindDebuggerCommands::Get();
 
-				InSection.AddEntry(FToolMenuEntry::InitToolBarButton(
-					Commands.AutoEject,
-					FText(),
-					TAttribute<FText>(),
-					FSlateIcon("RewindDebuggerStyle", "RewindDebugger.AutoEject")));
+					InSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+						Commands.AutoEject,
+						FText(),
+						TAttribute<FText>(),
+						FSlateIcon("RewindDebuggerStyle", "RewindDebugger.AutoEject")));
 
-				InSection.AddEntry(FToolMenuEntry::InitToolBarButton(
-					Commands.AutoRecord,
-					FText(),
-					TAttribute<FText>(),
-					FSlateIcon("RewindDebuggerStyle", "RewindDebugger.AutoRecord")));
+					InSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+						Commands.AutoRecord,
+						FText(),
+						TAttribute<FText>(),
+						FSlateIcon("RewindDebuggerStyle", "RewindDebugger.AutoRecord")));
 
-				InSection.AddSeparator(NAME_None);
-			}
-		}));
+					InSection.AddSeparator(NAME_None);
+				}
+			}));
+	}
 
-	Section.AddEntry(FToolMenuEntry::InitComboButton(
-		"Display World",
-		FUIAction(
-			FExecuteAction(),
-			FCanExecuteAction::CreateLambda([]() { return !Instance()->IsPIESimulating(); })
-		),
-		FNewToolMenuDelegate::CreateStatic(&FRewindDebugger::MakeWorldsMenu),
-		LOCTEXT("Display World", "Display World"),
-		LOCTEXT("Display World Tooltip", "When loading trace files, only the objects (Such as Skeletal Meshes) from the world selected here will be spawned for preview")
-	));
+	// Preview world selector — sits after TraceActions
+	{
+		RegisterPreviewMenu();
+
+		FToolMenuSection& PreviewSection = Menu->FindOrAddSection("PreviewControls", FText::GetEmpty(), FToolMenuInsert("TraceActions", EToolMenuInsertType::After));
+		PreviewSection.AddEntry(FToolMenuEntry::InitComboButton(
+			"PreviewWorld",
+			FUIAction(
+				FExecuteAction(),
+				FCanExecuteAction::CreateLambda([]() { return !Instance()->IsPIESimulating(); })
+			),
+			FNewToolMenuChoice(FNewToolMenuWidget::CreateLambda([](const FToolMenuContext& Context)
+				{
+					return UToolMenus::Get()->GenerateWidget(FRewindDebuggerModule::PreviewMenuName, Context);
+				}
+			)),
+			LOCTEXT("DisplayWorldLabel", "Preview"),
+			LOCTEXT("DisplayWorldTooltip", "Select which world to use when spawning preview objects (e.g. Skeletal Meshes) from a trace file"),
+			FSlateIcon("RewindDebuggerStyle", "RewindDebugger.Preview")
+		));
+	}
+	
+	// Categories section — populated by the Visual Logger plugin with per-category record/display filters.
+	{
+		FToolMenuSection& CategoriesSection = Menu->FindOrAddSection("CategoriesControls");
+		CategoriesSection.AddEntry(FToolMenuEntry::InitComboButton(
+			"Categories",
+			FUIAction(),
+			FNewToolMenuChoice(FNewToolMenuWidget::CreateLambda([](const FToolMenuContext& Context)
+				{
+					return UToolMenus::Get()->GenerateWidget(FRewindDebuggerModule::CategoriesMenuName, Context);
+				}
+			)),
+			LOCTEXT("CategoriesLabel", "Categories"),
+			LOCTEXT("CategoriesTooltip", "Filter which log categories are recorded and displayed in the viewport"),
+			FSlateIcon("RewindDebuggerStyle", "RewindDebugger.Filter")
+		));
+	}
 
 	Menu->SetStyleSet(&FRewindDebuggerStyle::Get());
 	Menu->StyleName = "RewindDebugger.Toolbar";
-
+	
 	// Right toolbar
 	UToolMenu* RightMenu = UToolMenus::Get()->RegisterMenu(FRewindDebuggerModule::RightToolBarName, NAME_None, EMultiBoxType::ToolBar);
 	FToolMenuSection& RightSection = RightMenu->FindOrAddSection("PlaybackControls");
@@ -1936,8 +1900,9 @@ void FRewindDebugger::RegisterToolBar()
 		Commands.AutoScroll,
 		FText(),
 		TAttribute<FText>(),
-		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.AutoScroll")));
-
+		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.AutoScroll"))
+	);
+	
 	RightMenu->SetStyleSet(&FRewindDebuggerStyle::Get());
 	RightMenu->StyleName = "RewindDebugger.Toolbar";
 }

@@ -25,13 +25,15 @@ public:
 	static FRewindDebuggerModule& Get();
 	virtual FName GetMainTabName() const override;
 	virtual FName GetMainToolbarName() const override;
+	virtual FName GetPreviewMenuName() const override;
 	virtual FName GetDetailsTabName() const override;
 	virtual TSharedRef<SDockTab> SpawnRewindDebuggerTab(const FSpawnTabArgs& SpawnTabArgs) override;
 	virtual TSharedRef<SDockTab> SpawnRewindDebuggerDetailsTab(const FSpawnTabArgs& SpawnTabArgs) override;
 
-	static const FName MainMenuName;
 	static const FName MainToolBarName;
 	static const FName RightToolBarName;
+	static const FName CategoriesMenuName;
+	static const FName PreviewMenuName;
 	static const FName MainStatusBarName;
 	static const FName MainTabName;
 	static const FName DetailsTabName;
