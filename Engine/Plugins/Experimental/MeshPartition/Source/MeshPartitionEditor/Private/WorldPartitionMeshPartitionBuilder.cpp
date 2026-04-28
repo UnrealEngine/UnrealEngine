@@ -144,9 +144,14 @@ bool UWorldPartitionMeshPartitionBuilder::RunInternal(UWorld* InWorld, const FCe
 	TotalFailedCompiledSections = 0;
 	TotalReusedCompiledSections = 0;
 	TotalNumberOfSectionsToBuild = WorldPartitionMeshPartitionBuilderLocals::GetTotalNumberOfSectionsToBuild(DescriptorCache);
+	ModifiedFiles.Empty();
 
 	UE_LOGF(LogMegaMeshEditor, Display, "[%i / %i] Initializing compiled sections build...", 0, TotalNumberOfSectionsToBuild);
-	
+
+	// Wrap the package helper with the file-tracking adapter so all checkouts/adds/saves performed via this helper
+	// auto-record into ModifiedFiles for source control submission at the end of the build.
+	FSourceControlHelper SourceControlHelper(InPackageHelper, ModifiedFiles);
+
 	int32 TotalFailedMeshPartitions = 0;
 
 	// Track definitions referenced by mesh partitions in this world so we can prune stale container entries after the build.
@@ -164,7 +169,7 @@ bool UWorldPartitionMeshPartitionBuilder::RunInternal(UWorld* InWorld, const FCe
 		{
 			UsedDefinitions.Add(WorldPartitionMeshPartitionBuilderLocals::ResolveDefinitionOrDefault(MeshPartition));
 
-			if (!BuildMeshPartition(MeshPartition, BuildKey, *DescriptorCache, InPackageHelper))
+			if (!BuildMeshPartition(MeshPartition, BuildKey, *DescriptorCache, SourceControlHelper))
 			{
 				UE_LOGF(LogMegaMeshEditor, Error, "BuildMeshPartition failed for '%ls' (%.6ls)", *MeshPartition->GetActorNameOrLabel(), *MeshPartitionGUID.ToString());
 				++TotalFailedMeshPartitions;
@@ -183,7 +188,7 @@ bool UWorldPartitionMeshPartitionBuilder::RunInternal(UWorld* InWorld, const FCe
 			if (NumPruned > 0)
 			{
 				UE_LOGF(LogMegaMeshEditor, Display, "Pruned %d stale data layer container entries.", NumPruned);
-				SavePackages({ Container->GetPackage() }, InPackageHelper);
+				SavePackages({ Container->GetPackage() }, SourceControlHelper);
 			}
 		}
 	}
@@ -196,7 +201,7 @@ bool UWorldPartitionMeshPartitionBuilder::RunInternal(UWorld* InWorld, const FCe
 	int32 TotalFailedToRemoveCompiledSections = 0;
 	TArray<TWeakObjectPtr<AActor>> ActorsToUnload;
 	FWorldPartitionHelpers::ForEachActorDescInstance(WorldPartition, MeshPartition::ACompiledSection::StaticClass(),
-	[InWorld, WorldPartition = WorldPartition, BuildKey, CompiledSectionActorDescGuidsToKeep = CompiledSectionActorDescGuidsToKeep, &TotalRemovedCompiledSections, &TotalFailedToRemoveCompiledSections, &PackagesToCleanup, &ActorsToUnload](const FWorldPartitionActorDescInstance* ActorDescInstance)
+	[InWorld, WorldPartition = WorldPartition, BuildKey, CompiledSectionActorDescGuidsToKeep = CompiledSectionActorDescGuidsToKeep, &TotalRemovedCompiledSections, &TotalFailedToRemoveCompiledSections, &PackagesToCleanup, &ActorsToUnload, &SourceControlHelper](const FWorldPartitionActorDescInstance* ActorDescInstance)
 	{
 		const FGuid& ActorDescGuid = ActorDescInstance->GetGuid();
 		if (CompiledSectionActorDescGuidsToKeep.Contains(ActorDescGuid))
@@ -261,6 +266,15 @@ bool UWorldPartitionMeshPartitionBuilder::RunInternal(UWorld* InWorld, const FCe
 						}
 					}
 
+					// Open the package for delete in source control (auto-records as FileDeleted in ModifiedFiles).
+					if (!SourceControlHelper.Delete(CompiledSection->GetPackage()))
+					{
+						UE_LOGF(LogMegaMeshEditor, Warning,
+							"  Failed to delete compiled section %.6ls: source control could not open package '%ls' for delete.",
+							*ActorDescGuid.ToString(), *CompiledSection->GetPackage()->GetName());
+						TotalFailedToRemoveCompiledSections++;
+						return true;
+					}
 					PackagesToCleanup.Emplace(CompiledSection->GetPackage());
 					ActorsToUnload.Add(CompiledSection);
 					InWorld->DestroyActor(CompiledSection);
@@ -302,7 +316,7 @@ bool UWorldPartitionMeshPartitionBuilder::RunInternal(UWorld* InWorld, const FCe
 		if (!WorldPartition->HasRuntimeCellTransformerOfType(MeshPartition::UPlatformCellTransformer::StaticClass()))
 		{
 			WorldPartition->AddRuntimeCellTransformerOfType(TSubclassOf<UWorldPartitionRuntimeCellTransformer>(MeshPartition::UPlatformCellTransformer::StaticClass()));
-			SavePackages( { WorldPartition->GetPackage() }, InPackageHelper);
+			SavePackages( { WorldPartition->GetPackage() }, SourceControlHelper);
 		}
 	}
 
@@ -314,10 +328,16 @@ bool UWorldPartitionMeshPartitionBuilder::RunInternal(UWorld* InWorld, const FCe
 		TotalFailedToRemoveCompiledSections,
 		TotalFailedMeshPartitions);
 
-	return (TotalFailedCompiledSections == 0) && (TotalFailedMeshPartitions == 0);
+	const bool bSubmitSuccess = SubmitToSourceControl(InWorld);
+	if (!bSubmitSuccess)
+	{
+		UE_LOGF(LogMegaMeshEditor, Error, "Failed to submit Mesh Partition build results to source control for World %ls", *InWorld->GetName());
+	}
+
+	return bSubmitSuccess && (TotalFailedCompiledSections == 0) && (TotalFailedMeshPartitions == 0);
 }
 
-bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartition* InMeshPartition, const FGuid& BuildKey, MeshPartition::FModifierDescriptorCache& DescriptorCache, FPackageSourceControlHelper& InPackageHelper)
+bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartition* InMeshPartition, const FGuid& BuildKey, MeshPartition::FModifierDescriptorCache& DescriptorCache, FSourceControlHelper& InSourceControlHelper)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionMeshPartitionBuilder::BuildMeshPartition);
 
@@ -377,7 +397,7 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 			PackagesToSave.Add(World->GetWorldDataLayers()->GetPackage());
 		}
 
-		SavePackages(PackagesToSave, InPackageHelper);
+		SavePackages(PackagesToSave, InSourceControlHelper);
 	}
 
 	// Iterate over all the BuildVariants of the MeshPartition
@@ -436,7 +456,7 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 			ModifierGroupTask->State = ETaskState::Ready;
 		}
 
-		ExecuteModifierGroupTasks(ModifierGroupTasks, World, InMeshPartition, InPackageHelper);
+		ExecuteModifierGroupTasks(ModifierGroupTasks, World, InMeshPartition, InSourceControlHelper);
 
 		int32 BuiltCompiledSections = 0;
 		int32 FailedCompiledSections = 0;
@@ -664,7 +684,7 @@ void UWorldPartitionMeshPartitionBuilder::GatherDependenciesAndComputeHashes(FMo
 	InOutTask.BuildInfo.ClassHash = ComputeClassHash(Classes, &InOutTask.BuildInfo.ClassChecksums);
 }
 
-void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArray<FModifierGroupTask>& ModifierGroupTasks, UWorld* InWorld, const AMeshPartition* InMeshPartition, FPackageSourceControlHelper& InPackageHelper)
+void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArray<FModifierGroupTask>& ModifierGroupTasks, UWorld* InWorld, const AMeshPartition* InMeshPartition, FSourceControlHelper& InSourceControlHelper)
 {
 	using namespace EditorUtils;
 
@@ -909,7 +929,7 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 					}
 
 					// save and reclaim memory
-					SaveAndCollectGarbage(InWorld, InPackageHelper, Task);
+					SaveAndCollectGarbage(InWorld, InSourceControlHelper, Task);
 					Task.Result = ETaskResult::BuildSuccess;
 					Task.State = ETaskState::Completed;
 					SectionsBuilt++;
@@ -986,67 +1006,21 @@ void UWorldPartitionMeshPartitionBuilder::AssignSectionToPlatformDataLayers(Mesh
 	}
 }
 
-bool UWorldPartitionMeshPartitionBuilder::SavePackages(const TArray<UPackage*>& PackagesToSave, FPackageSourceControlHelper& InPackageHelper)
+bool UWorldPartitionMeshPartitionBuilder::SavePackages(const TArray<UPackage*>& PackagesToSave, FSourceControlHelper& InSourceControlHelper)
 {
-	TArray<FString> PackageNames;
-	Algo::Transform(PackagesToSave, PackageNames, [](const UPackage* Package) { return Package->GetName(); });
-
-	// first figure out whether the files need to be checked out or added to source control
-	TArray<FString> PackageNamesToCheckout;
-	TArray<FString> PackageNamesToAdd;
-	if (!InPackageHelper.GetDesiredStatesForModification(PackageNames, PackageNamesToCheckout, PackageNamesToAdd))
+	// FSourceControlHelper::Save handles checkout / save / add and auto-records each operation
+	// into the FBuilderModifiedFiles it was constructed with, so SubmitToSourceControl can pick them up later.
+	if (!InSourceControlHelper.Save(PackagesToSave))
 	{
-		const FString FailedPackages = FString::Join(PackageNames, TEXT(", "));
-		UE_LOGF(LogMegaMeshEditor, Error, "Cannot save packages because files are exclusively checked out or not at head revision: %ls.", *FailedPackages);
+		TArray<FString> PackageNames;
+		Algo::Transform(PackagesToSave, PackageNames, [](const UPackage* Package) { return Package->GetName(); });
+		UE_LOGF(LogMegaMeshEditor, Error, "Error saving packages: %ls.", *FString::Join(PackageNames, TEXT(", ")));
 		return false;
 	}
-
-	// second, checkout all of the files that need to be checked out (as a single operation)
-	if (!InPackageHelper.Checkout(PackageNamesToCheckout))
-	{
-		const FString FailedPackages = FString::Join(PackageNamesToCheckout, TEXT(", "));
-		UE_LOGF(LogMegaMeshEditor, Error, "Error checking out packages: %ls.", *FailedPackages);
-		return false;
-	}
-
-	// third, save all packages to disk
-	bool bResult = true;
-	TSet<FString> FailedToSaveNames;
-	for (UPackage* Package : PackagesToSave)
-	{
-		FString PackageFileName = SourceControlHelpers::PackageFilename(Package);
-		FSavePackageArgs SaveArgs;
-		SaveArgs.TopLevelFlags = RF_Standalone;
-
-		if (!UPackage::SavePackage(Package, nullptr, *PackageFileName, SaveArgs))
-		{
-			UE_LOGF(LogMegaMeshEditor, Error, "Error saving package %ls.", *Package->GetName());
-			FailedToSaveNames.Add(Package->GetName());
-			bResult = false;
-		}
-	}
-
-	// fourth, add packages to source control that need to be added (as a single operation)
-	// we do this even if some packages failed to save, so that we don't leave files on disk that were not added to source control
-	{
-		// produce a list of packages to add, filtering out those that failed to save
-		TArray<FString> FilteredPackageNamesToAdd;
-		Algo::TransformIf(PackageNamesToAdd, FilteredPackageNamesToAdd,
-			[&FailedToSaveNames](const FString& PackageName) { return !FailedToSaveNames.Contains(PackageName); },
-			[](const FString& PackageName) { return PackageName; });
-
-		if (!InPackageHelper.AddToSourceControl(FilteredPackageNamesToAdd))
-		{
-			const FString FailedPackages = FString::Join(FilteredPackageNamesToAdd, TEXT(", "));
-			UE_LOGF(LogMegaMeshEditor, Error, "Error adding packages to source control: %ls.", *FailedPackages);
-			bResult = false;
-		}
-	}
-
-	return bResult;
+	return true;
 }
 
-void UWorldPartitionMeshPartitionBuilder::SaveAndCollectGarbage(UWorld* InWorld, FPackageSourceControlHelper& InPackageHelper, FModifierGroupTask& InModifierGroupTask)
+void UWorldPartitionMeshPartitionBuilder::SaveAndCollectGarbage(UWorld* InWorld, FSourceControlHelper& InSourceControlHelper, FModifierGroupTask& InModifierGroupTask)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionMeshPartitionBuilder::SaveAndCollectGarbage);
 
@@ -1072,7 +1046,7 @@ void UWorldPartitionMeshPartitionBuilder::SaveAndCollectGarbage(UWorld* InWorld,
 
 	if (!InModifierGroupTask.ModifiedPackages.IsEmpty())
 	{
-		SavePackages(InModifierGroupTask.ModifiedPackages, InPackageHelper);
+		SavePackages(InModifierGroupTask.ModifiedPackages, InSourceControlHelper);
 	}
 
 	// Destroy all newly created compiled sections _after_ the save so they can be fully unloaded by the next GC.
@@ -1091,6 +1065,16 @@ void UWorldPartitionMeshPartitionBuilder::SaveAndCollectGarbage(UWorld* InWorld,
 	FWorldPartitionHelpers::FakeEngineTick(InWorld);
 	FWorldPartitionHelpers::DoCollectGarbage();
 }
+
+bool UWorldPartitionMeshPartitionBuilder::SubmitToSourceControl(UWorld* InWorld)
+{
+	// Wait for pending async file writes before submitting
+	UPackage::WaitForAsyncFileWrites();
+
+	const FString ChangeDescription = FString::Printf(TEXT("Rebuilt Mesh Partition Compiled Sections for %s"), *InWorld->GetPackage()->GetName());
+	return OnFilesModified(ModifiedFiles.GetAllFiles(), ChangeDescription);
+}
+
 } // namespace UE::MeshPartition
 
 #undef LOCTEXT_NAMESPACE
