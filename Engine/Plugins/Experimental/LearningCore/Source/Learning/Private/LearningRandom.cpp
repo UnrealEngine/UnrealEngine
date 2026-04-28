@@ -81,7 +81,7 @@ namespace UE::Learning::Random
 		const float Std,
 		const float Clip)
 	{
-		return FMath::Clamp(Gaussian(State ^ 0xf3ce904a, Mean, Std), -Std * Clip, Std * Clip);
+		return FMath::Clamp(Gaussian(State ^ 0xf3ce904a, Mean, Std), Mean - Std * Clip, Mean + Std * Clip);
 	}
 
 	FVector PlanarUniform(
@@ -266,10 +266,20 @@ namespace UE::Learning::Random
 
 		const int32 ElementNum = Output.Num();
 
+#if UE_LEARNING_ISPC
+		ispc::LearningRandomClippedGaussianArray(
+			Output.GetData(),
+			ElementNum,
+			State,
+			Mean,
+			Std,
+			Clip);
+#else
 		for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
 		{
 			Output[ElementIdx] = ClippedGaussian(State ^ 0x11a760f7 ^ Int(ElementIdx ^ 0x1dfc9b77), Mean, Std, Clip);
 		}
+#endif
 	}
 
 	void PlanarClippedGaussianArray(
