@@ -132,6 +132,12 @@ namespace HordeServer.Notifications.Sinks
 
 			[JsonPropertyName("view")]
 			public SlackView? View { get; set; }
+
+			[JsonPropertyName("channel")]
+			public SlackChannelRef? Channel { get; set; }
+
+			[JsonPropertyName("message")]
+			public SlackMessageRef? Message { get; set; }
 		}
 
 		class ActionInfo
@@ -144,6 +150,18 @@ namespace HordeServer.Notifications.Sinks
 
 			[JsonPropertyName("value")]
 			public string Value { get; set; } = String.Empty;
+		}
+
+		class SlackChannelRef
+		{
+			[JsonPropertyName("id")]
+			public string? Id { get; set; }
+		}
+
+		class SlackMessageRef
+		{
+			[JsonPropertyName("ts")]
+			public string? Ts { get; set; }
 		}
 
 		class MessageStateDocument
@@ -242,6 +260,7 @@ namespace HordeServer.Notifications.Sinks
 		readonly IServerInfo _serverInfo;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
 		readonly ILogger _logger;
+		readonly IReadOnlyList<ISlackActionHandler> _actionHandlers;
 
 		readonly ITicker _issueQueueTicker;
 		static readonly RedisListKey<int> s_redisIssueQueue = "slack/issue-queue";
@@ -263,7 +282,7 @@ namespace HordeServer.Notifications.Sinks
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public SlackNotificationSink(IMongoService mongoService, IRedisService redisService, IssueService issueService, ICommitService commitService, IUserCollection userCollection, ILogCollection logCollection, IExternalIssueService externalIssueService, IWebHostEnvironment environment, IOptions<BuildServerConfig> settings, IClock clock, IServerInfo serverInfo, IOptionsMonitor<BuildConfig> buildConfig, ILogger<SlackNotificationSink> logger)
+		public SlackNotificationSink(IMongoService mongoService, IRedisService redisService, IssueService issueService, ICommitService commitService, IUserCollection userCollection, ILogCollection logCollection, IExternalIssueService externalIssueService, IWebHostEnvironment environment, IOptions<BuildServerConfig> settings, IClock clock, IServerInfo serverInfo, IOptionsMonitor<BuildConfig> buildConfig, IEnumerable<ISlackActionHandler> actionHandlers, ILogger<SlackNotificationSink> logger)
 		{
 			_redisService = redisService;
 			_issueService = issueService;
@@ -279,6 +298,7 @@ namespace HordeServer.Notifications.Sinks
 			_serverInfo = serverInfo;
 			_buildConfig = buildConfig;
 			_logger = logger;
+			_actionHandlers = actionHandlers.ToList();
 
 			_escalateTicker = clock.AddSharedTicker<SlackNotificationSink>(TimeSpan.FromMinutes(1.0), EscalateAsync, _logger);
 
@@ -3671,7 +3691,26 @@ namespace HordeServer.Notifications.Sinks
 							}
 							else
 							{
-								_logger.LogWarning("Unrecognized action value: {Value}", action.Value);
+								bool handled = false;
+								foreach (ISlackActionHandler handler in _actionHandlers)
+								{
+									if (action.Value.StartsWith(handler.ActionPrefix, StringComparison.Ordinal))
+									{
+										SlackActionContext context = new(
+											ActionValue: action.Value,
+											UserId: payload.User?.Id,
+											TriggerId: payload.TriggerId,
+											Channel: payload.Channel?.Id,
+											MessageTs: payload.Message?.Ts);
+										await handler.HandleAsync(context, cancellationToken);
+										handled = true;
+										break;
+									}
+								}
+								if (!handled)
+								{
+									_logger.LogWarning("Unrecognized action value: {Value}", action.Value);
+								}
 							}
 						}
 					}
