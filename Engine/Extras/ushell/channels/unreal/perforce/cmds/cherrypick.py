@@ -208,7 +208,7 @@ class Cherrypick(flow.cmd.Cmd):
         dest_cl = P4.changes(c=info.clientName, m=1, s="pending").change
 
         server_version = 0.0
-        if m := re.match(r".*\/(20\d+\.\d+)\/.*", info.serverVersion):
+        if m := re.match(r".*\/(20\d+\.\d+)(?:\.[^\/]+)?\/.*", info.serverVersion):
             server_version = float(m.groups()[0])
 
         # Integrate or unshelve each input changelist
