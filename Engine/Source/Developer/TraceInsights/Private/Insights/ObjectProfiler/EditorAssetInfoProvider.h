@@ -70,6 +70,13 @@ public:
 	UE_API virtual bool BrowseToAsset(const FAssetInfoNode& InAssetInfo) const override;
 	UE_API virtual bool BrowseToActor(const FAssetInfoNode& InAssetInfo) const override;
 
+protected:
+	/**
+	 * Optional hook for subclasses to translate cooked-runtime paths captured in trace data
+	 * into editor-resolvable paths before AssetRegistry lookup. Default implementation is a no-op.
+	 */
+	virtual void RemapPath(FString& InOutPath) const {}
+
 private:
 	FAssetRegistryModule& AssetRegistryModule;
 	mutable TMap<FName, FEditorAssetInfoCategory> Categories; // ClassName -> Category

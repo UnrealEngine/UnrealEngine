@@ -214,7 +214,9 @@ bool FEditorAssetInfoProvider::GetAssetData(const FObjectNode& InObjectNode, FAs
 		// Exclude the Class Default Objects.
 		return false;
 	}
-	FSoftObjectPath SoftObjectPath(InObjectNode.GetObjectPath());
+	FString PathStr = InObjectNode.GetObjectPath();
+	RemapPath(PathStr);
+	FSoftObjectPath SoftObjectPath(PathStr);
 	OutAsset = AssetRegistryModule.Get().GetAssetByObjectPath(SoftObjectPath, false, false);
 	TSharedPtr<FObjectNode> ClassNode = InObjectNode.GetClass();
 	if (ClassNode)
