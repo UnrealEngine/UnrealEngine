@@ -48,6 +48,18 @@ namespace UsdUtils
 		Save
 	};
 
+	enum class EUSDZDecompressResult
+	{
+		/** Extraction failed due to invalid, unsafe, or unsupported archive contents. */
+		Failed,
+
+		/** Extraction succeeded, but some entries were skipped. */
+		SuccessWithSkippedEntries,
+
+		/** Extraction succeeded with all entries processed. */
+		Success
+	};
+
 	enum class ECanInsertSublayerResult
 	{
 		Success,
@@ -95,6 +107,12 @@ namespace UsdUtils
 	USDUTILITIES_API FString MakePathRelativeToProjectDir(const FString& Path);
 
 	/**
+	* Returns true if the given path is a zip archive, by checking the first four 'magic' bytes. This prevents a usd zip archive with a 
+	* usda or usdc suffix from eliding our unzip handling, which is required for correctness and zip safety/exploit reasons.
+	*/
+
+	USDUTILITIES_API bool IsZipArchive(const FString& InUSDZFilePath);
+	/**
 	 * If InFilePathIntoUSDZArchive is a path to something inside an USDZ file, like "C:/MyFiles/scene.usdz[0/texture.png]",
 	 * this will put "C:/MyFiles/scene.usdz" on OutUSDZFilePath, and "0/texture.png" on OutInnerAssetPath and return true.
 	 * Returns false when it can't split the provided path in that way.
@@ -102,11 +120,13 @@ namespace UsdUtils
 	USDUTILITIES_API bool SplitUSDZAssetPath(const FString& InFilePathIntoUSDZArchive, FString& OutUSDZFilePath, FString& OutInnerAssetPath);
 
 	/**
-	 * If InUSDZFilePath points at an actual USDZ file, this will decompress the archive and put its contents inside InOutputDir,
-	 * returning true if succeeding. In that case, if OutDecompressedRootLayer is not nullptr, this function will also set it to
-	 * contain the path to the root layer of the decompressed USDZ archive
+	 * If InUSDZFilePath points at an actual USDZ file, this function will decompress the archive and put its contents inside InOutputDir,
+	 * returning Success or SuccessWithSkippedEntries if succeeding. In that case OutDecompressedRootLayer will also be set to the
+	 * path of the root layer of the decompressed USDZ archive. Note that for safety reasons, InOutputDir must not exist prior to 
+	 * calling this function. The directory will be created once the zip file contents have been validated, and will be removed if
+	 * an error is encountered during decompression.
 	 */
-	USDUTILITIES_API bool DecompressUSDZFile(const FString& InUSDZFilePath, const FString& InOutputDir, FString* OutDecompressedRootLayer = nullptr);
+	USDUTILITIES_API EUSDZDecompressResult DecompressUSDZFile(const FString& InUSDZFilePath, const FString& InOutputDir, FString* OutDecompressedRootLayer = nullptr);
 
 	/** Creates a new layer with a default prim */
 	USDUTILITIES_API TUsdStore<pxr::SdfLayerRefPtr> CreateNewLayer(
