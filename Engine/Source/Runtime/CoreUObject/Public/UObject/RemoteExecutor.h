@@ -196,6 +196,11 @@ public:
 	virtual void CommitMultiServerCommit() = 0;
 
 	virtual void EndRequest(bool bTransactionCommitted) = 0;
+
+	// Called after the transaction body completes, before any commit work. The
+	// subsystem may inspect transactional state and call AbortTransactionRequiresDependencies
+	// if it determines the transaction is not safely committable. Default: no-op.
+	virtual void TickRequestPreCommit() {}
 };
 
 template<typename SubsystemType, typename RequestType>

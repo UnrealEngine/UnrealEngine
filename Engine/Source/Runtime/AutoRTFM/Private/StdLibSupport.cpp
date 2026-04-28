@@ -821,6 +821,14 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM_atexit(void (*Callback)(vo
 	return 0;
 }
 
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void RTFM_qsort(void* Pointer, size_t ElementCount, size_t ElementSize, int (*Comparator)(const void*, const void*)) throw()
+{
+	FContext* Context = FContext::Get();
+	Context->RecordWrite(Pointer, ElementCount*ElementSize); // assume we mutate the whole thing
+
+	qsort(Pointer, ElementCount, ElementSize, Comparator);
+}
+
 #if AUTORTFM_PLATFORM_WINDOWS && AUTORTFM_EXCEPTIONS_ENABLED
 extern "C" void __stdcall _CxxThrowException(void* pExceptionObject, struct _ThrowInfo* pThrowInfo);
 #endif

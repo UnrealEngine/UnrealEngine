@@ -565,6 +565,14 @@ private:
 
 							ExecutingWork->Work();
 
+							// Transactional work ran to completion - give each subsystem a chance to abort
+							// before we commit.
+							for (int32 SubsystemIndex = 0; SubsystemIndex < Subsystems.Num(); SubsystemIndex++)
+							{
+								FRemoteSubsystemBase* Subsystem = Subsystems[SubsystemIndex];
+								Subsystem->TickRequestPreCommit();
+							}
+
 							// Did we do something that should late-abort this transaction?
 							if (ExecutingWork->NumAbortsRequested > 0)
 							{
@@ -862,9 +870,11 @@ FRemoteExecutor* GRemoteExecutor = nullptr;
 void ExecuteTransactionalInternal(FName WorkName, FRemoteWorkPriority InWorkPriority, const TFunctionRef<void(void)>& InWork)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	check(!AutoRTFM::IsClosed());
-
-	if (GRemoteExecutor)
+	if (AutoRTFM::IsClosed())
+	{
+		InWork();
+	}
+	else if (GRemoteExecutor)
 	{
 		GRemoteExecutor->EnqueueWork(WorkName, InWorkPriority, true, INDEX_NONE, [&InWork]() { InWork(); });
 		UE::RemoteExecutor::ExecutePendingWork();
@@ -1283,6 +1293,11 @@ void EnqueueWorkWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPri
 #if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
 	if (GRemoteExecutor)
 	{
+		if (!WorkPriority.IsValid())
+		{
+			WorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(GRemoteExecutor->GetLocalServerId());
+		}
+		
 		GRemoteExecutor->EnqueueWork(WorkName, WorkPriority, bIsTransactional, INDEX_NONE, MoveTemp(InWork));
 	}
 	else
