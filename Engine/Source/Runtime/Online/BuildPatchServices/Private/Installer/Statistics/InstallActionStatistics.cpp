@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InstallActionStatistics.h"
-#include "IBuildManifestSet.h"
+#include "../../IBuildManifestSet.h"
 #include "Misc/ScopeLock.h"
 #include "Algo/Transform.h"
 

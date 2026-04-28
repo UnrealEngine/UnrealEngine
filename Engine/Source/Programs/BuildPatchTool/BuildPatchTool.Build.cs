@@ -20,9 +20,25 @@ public class BuildPatchTool : ModuleRules
 				"HTTP",
 			}
 		);
-		
-		PublicDefinitions.Add("WITH_GOOGLE_MOCK=0");
-		PublicDefinitions.Add("WITH_GOOGLE_TEST=0");
+
+		if (Target.bForceDisableAutomationTests == false && Target.Configuration != UnrealTargetConfiguration.Shipping)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"ApplicationCore",
+					"AutomationController",
+					"AutomationWorker",
+					"GoogleTest",
+					"Messaging",
+				}
+			);
+		}
+		else
+		{
+			PublicDefinitions.Add("WITH_GOOGLE_MOCK=0");
+			PublicDefinitions.Add("WITH_GOOGLE_TEST=0");
+		}
 		PublicDefinitions.Add("WITH_ONLINEMCP=0");
 	}
 }

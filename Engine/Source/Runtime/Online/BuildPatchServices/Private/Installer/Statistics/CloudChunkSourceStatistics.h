@@ -67,6 +67,11 @@ namespace BuildPatchServices
 		virtual uint32 GetAvgRequestCount() const = 0;
 
 		/**
+		 * @return the peak spread between oldest and newest in-flight download.
+		 */
+		virtual int32 GetPeakDownloadSpread() const = 0;
+
+		/**
 		 *  @return the A/B Experiment if applicable
 		 */
 		virtual const TCHAR* GetExperimentVariant() const = 0;
