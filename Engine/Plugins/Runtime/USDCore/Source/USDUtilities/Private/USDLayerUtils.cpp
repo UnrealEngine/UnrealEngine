@@ -321,6 +321,21 @@ FString UsdUtils::MakePathRelativeToProjectDir(const FString& Path)
 	return PathConverted;
 }
 
+bool UsdUtils::IsZipArchive(const FString& InUSDZFilePath)
+{
+	if (TUniquePtr<FArchive> Ar = TUniquePtr<FArchive>(IFileManager::Get().CreateFileReader(*InUSDZFilePath)))
+	{
+		uint32 Magic = 0;
+		if (Ar->TotalSize() >= 4)
+		{
+			Ar->Serialize(&Magic, sizeof(Magic));
+			// ZIP local file header: 0x04034B50 (Little Endian for "PK\x03\x04")
+			return Magic == 0x04034B50;
+		}
+	}
+	return false;
+}
+
 bool UsdUtils::SplitUSDZAssetPath(const FString& InFilePathIntoUSDZArchive, FString& OutUSDZFilePath, FString& OutInnerAssetPath)
 {
 	// We need at least an opening and closing bracket
@@ -347,54 +362,122 @@ bool UsdUtils::SplitUSDZAssetPath(const FString& InFilePathIntoUSDZArchive, FStr
 	return false;
 }
 
-bool UsdUtils::DecompressUSDZFile(const FString& InUSDZFilePath, const FString& InOutputDir, FString* OutDecompressedRootLayer)
+UsdUtils::EUSDZDecompressResult UsdUtils::DecompressUSDZFile(const FString& InUSDZFilePath, const FString& InOutputDir, FString* OutDecompressedRootLayer)
 {
-	if (!IFileManager::Get().FileExists(*InUSDZFilePath))
+	if (!IsZipArchive(InUSDZFilePath))
 	{
-		return false;
-	}
-
-	// Ensure directory exists
-	const bool bTree = true;
-	if (!IFileManager::Get().MakeDirectory(*InOutputDir, bTree))
-	{
-		return false;
+		return EUSDZDecompressResult::Failed;
 	}
 
 	FScopedUsdAllocs Allocs;
 
-	bool bTraversedFirstFile = false;
-
 	pxr::SdfZipFile File = pxr::SdfZipFile::Open(UnrealToUsd::ConvertString(*InUSDZFilePath).Get());
-	for (pxr::SdfZipFile::Iterator Iter = File.begin(), End = File.end(); Iter != End; ++Iter)
+	if (!File)
+	{
+		return EUSDZDecompressResult::Failed;
+	}
+
+	auto TryMakeSafeExtractionPath = [](const FString& InExtractionRoot, const FString& InArchiveEntryPath, FString& OutSafeAbsolutePath) -> bool
+	{
+		ensure(!InArchiveEntryPath.IsEmpty());
+
+		// Normalize path separators first so we can consistently reason about segments
+		FString ArchiveEntryPath = InArchiveEntryPath;
+		FPaths::NormalizeFilename(ArchiveEntryPath);
+
+		// Reject rooted / absolute / drive-qualified / UNC-like paths. Note we don't
+		// automatically reject relative '..' path components here, but instead wait
+		// for the normalized absolute path to escape the extraction directory.
+		if (ArchiveEntryPath.StartsWith(TEXT("/")) ||
+			ArchiveEntryPath.StartsWith(TEXT("\\")) ||
+			ArchiveEntryPath.Contains(TEXT(":")))
+		{
+			return false;
+		}
+
+		// Build canonical absolute extraction root
+		FString ExtractionRoot = FPaths::ConvertRelativePathToFull(InExtractionRoot);
+		FPaths::NormalizeDirectoryName(ExtractionRoot);
+
+		// Build canonical absolute candidate output path
+		FString CandidatePath = FPaths::Combine(ExtractionRoot, ArchiveEntryPath);
+		CandidatePath = FPaths::ConvertRelativePathToFull(CandidatePath);
+		FPaths::NormalizeFilename(CandidatePath);
+
+		// Check that CandidatePath remains under ExtractionRoot
+		FString ExtractionRootPrefix = ExtractionRoot;
+		FPaths::NormalizeFilename(ExtractionRootPrefix);
+		if (!ExtractionRootPrefix.EndsWith(TEXT("/")))
+		{
+			ExtractionRootPrefix += TEXT("/");
+		}
+
+#if PLATFORM_WINDOWS
+		constexpr ESearchCase::Type PathSearchCase = ESearchCase::IgnoreCase;
+#else
+		constexpr ESearchCase::Type PathSearchCase = ESearchCase::CaseSensitive;
+#endif
+
+		if (!CandidatePath.StartsWith(ExtractionRootPrefix, PathSearchCase))
+		{
+			return false;
+		}
+
+		OutSafeAbsolutePath = CandidatePath;
+		return true;
+	};
+
+	TMap<int32, FString> SafeTargetPathsByArchiveIndex;
+	TSet<FString> UnsafeArchivePaths;
+
+	bool bSawFirstFile = false;
+	FString ValidatedRootLayerPath;
+
+	// Pass 1: Validate the entire archive and compute final extraction paths.
+	int32 ArchiveIndex = 0;
+	for (pxr::SdfZipFile::Iterator Iter = File.begin(), End = File.end(); Iter != End; ++Iter, ++ArchiveIndex)
 	{
 		const pxr::SdfZipFile::FileInfo Info = Iter.GetFileInfo();
-		const std::string InnerFilePath = *Iter;
-		const FString UEInnerFilePath = UsdToUnreal::ConvertString(InnerFilePath);
-		const char* FileStart = Iter.GetFile();
-		const std::size_t InnerFileSizeBytes = Info.size;
-		const FString TargetFilePath = FPaths::Combine(InOutputDir, UEInnerFilePath);
+		const FString UEInnerFilePath = UsdToUnreal::ConvertString(*Iter);
 
-		// According to USDZ spec (https://openusd.org/release/spec_usdz.html),
-		// the very first file in the archive should be a native USD file, which will be the root layer.
-		if (!bTraversedFirstFile && OutDecompressedRootLayer != nullptr)
+		if (UEInnerFilePath.IsEmpty())
 		{
-			bTraversedFirstFile = true;
+			continue;
+		}
+
+		FString SafeTargetPath;
+		if (!TryMakeSafeExtractionPath(InOutputDir, UEInnerFilePath, SafeTargetPath))
+		{
+			UnsafeArchivePaths.Add(UEInnerFilePath);
+
+			USD_LOG_USERERROR(FText::Format(
+				LOCTEXT("UnsafeUSDZEntryPath", "Cannot decompress USDZ file '{0}': Archive entry '{1}' attempts to write outside the extraction directory."),
+				FText::FromString(InUSDZFilePath),
+				FText::FromString(UEInnerFilePath)
+			));
+			
+			continue;
+		}
+
+		// According to USDZ spec, the first file must be the root USD layer
+		if (!bSawFirstFile)
+		{
+			bSawFirstFile = true;
 
 			const bool bIncludeDot = false;
-			FString Extension = FPaths::GetExtension(UEInnerFilePath, bIncludeDot).ToLower();
+			const FString Extension = FPaths::GetExtension(UEInnerFilePath, bIncludeDot).ToLower();
 			if (Extension.StartsWith(TEXT("usd")))
 			{
-				*OutDecompressedRootLayer = TargetFilePath;
+				ValidatedRootLayerPath = SafeTargetPath;
 			}
 			else
 			{
 				USD_LOG_USERWARNING(FText::Format(
-					LOCTEXT("FailedToDecompress", "Failed to decompress {0}: First file '{1}' should always be an USD file!"),
+					LOCTEXT("FailedToDecompress", "Failed to decompress {0}: First file '{1}' should always be a USD file!"),
 					FText::FromString(InUSDZFilePath),
 					FText::FromString(UEInnerFilePath)
 				));
-				return false;
+				return EUSDZDecompressResult::Failed;
 			}
 		}
 
@@ -419,23 +502,99 @@ bool UsdUtils::DecompressUSDZFile(const FString& InUSDZFilePath, const FString& 
 			continue;
 		}
 
-		// Create any nested folder (usually a folder named "0")
-		if (!IFileManager::Get().MakeDirectory(*FPaths::GetPath(TargetFilePath), bTree))
-		{
-			continue;
-		}
-
-		TUniquePtr<FArchive> Ar{IFileManager::Get().CreateFileWriter(*TargetFilePath)};
-		if (!Ar)
-		{
-			continue;
-		}
-
-		Ar->Serialize((void*)FileStart, InnerFileSizeBytes);
-		Ar->Close();
+		SafeTargetPathsByArchiveIndex.Add(ArchiveIndex, SafeTargetPath);
 	}
 
-	return true;
+	if (!bSawFirstFile || ValidatedRootLayerPath.IsEmpty() || !UnsafeArchivePaths.IsEmpty())
+	{
+		return EUSDZDecompressResult::Failed;
+	}
+
+	IFileManager& FileManager = IFileManager::Get();
+
+	// For now we don't support extracting to a directory that exists. Symlinks and junctions 
+	// inside an existing directory can lead to unsafe extractions without additional checks.
+	if (FileManager.DirectoryExists(*InOutputDir))
+	{
+		USD_LOG_USERERROR(FText::Format(
+			LOCTEXT("USDZDirectoryExists", "Cannot decompress USDZ file '{0}': Target directory {1} already exists."),
+			FText::FromString(InUSDZFilePath),
+			FText::FromString(InOutputDir)
+		));
+		return EUSDZDecompressResult::Failed;
+	}
+
+	const bool bTree = true;
+	if (!FileManager.MakeDirectory(*InOutputDir, bTree))
+	{
+		USD_LOG_USERERROR(FText::Format(
+			LOCTEXT("USDZFailedToCreateDirectory", "Cannot decompress USDZ file '{0}': Failed to create target directory {1}."),
+			FText::FromString(InUSDZFilePath),
+			FText::FromString(InOutputDir)
+		));
+		return EUSDZDecompressResult::Failed;
+	}
+
+	EUSDZDecompressResult Result = SafeTargetPathsByArchiveIndex.Num() == ArchiveIndex
+		? EUSDZDecompressResult::Success
+		: EUSDZDecompressResult::SuccessWithSkippedEntries;
+
+	// Pass 2: Extract using only pre-validated target paths.
+	ArchiveIndex = 0;
+	for (pxr::SdfZipFile::Iterator Iter = File.begin(), End = File.end(); Iter != End; ++Iter, ++ArchiveIndex)
+	{
+		const FString* SafeTargetPath = SafeTargetPathsByArchiveIndex.Find(ArchiveIndex);
+		if (SafeTargetPath == nullptr)
+		{
+			continue;
+		}
+
+		const pxr::SdfZipFile::FileInfo Info = Iter.GetFileInfo();
+		const char* FileStart = Iter.GetFile();
+		const std::size_t TargetFileSizeBytes = Info.size;
+
+		// Create any nested folder (usually a folder named "0")
+		if (!IFileManager::Get().MakeDirectory(*FPaths::GetPath(*SafeTargetPath), bTree))
+		{
+			Result = EUSDZDecompressResult::Failed;
+			break;
+		}
+
+		TUniquePtr<FArchive> Ar{ IFileManager::Get().CreateFileWriter(**SafeTargetPath) };
+		if (!Ar)
+		{
+			Result = EUSDZDecompressResult::Failed;
+			break;
+		}
+
+		Ar->Serialize((void*)FileStart, TargetFileSizeBytes);
+		if(!Ar->Close())
+		{
+			Result = EUSDZDecompressResult::Failed;
+			break;
+		}
+	}
+
+	if (Result != EUSDZDecompressResult::Failed)
+	{
+		if (OutDecompressedRootLayer != nullptr)
+		{
+			*OutDecompressedRootLayer = ValidatedRootLayerPath;
+		}
+	}
+	else
+	{ 
+		if (!FileManager.DeleteDirectory(*InOutputDir, /*RequireExists=*/ true, /*Tree=*/ true))
+		{
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT("USDZFailedToCleanup", "Failed to clean up directory {0} while decompressing USDZ file '{1}'."),
+				FText::FromString(InOutputDir),
+				FText::FromString(InUSDZFilePath)
+			));
+		}
+	}
+
+	return Result;
 }
 
 TUsdStore<pxr::SdfLayerRefPtr> UsdUtils::CreateNewLayer(
