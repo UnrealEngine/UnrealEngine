@@ -5886,7 +5886,7 @@ void InitUObject()
 	// Object initialization.
 	StaticUObjectInit();
 
-#if UE_ENABLE_ASSET_READ_LOGGER
+#if (!UE_BUILD_SHIPPING || defined(UE_ENABLE_ASSET_READ_LOGGER))
 	// Initialize asset read logger if enabled via command line
 	FAssetReadLogger::Get().Initialize();
 #endif
@@ -5962,7 +5962,7 @@ void StaticExit()
 		return;
 	}
 
-#if UE_ENABLE_ASSET_READ_LOGGER
+#if (!UE_BUILD_SHIPPING || defined(UE_ENABLE_ASSET_READ_LOGGER))
 	// Shutdown asset read logger and write output file
 	FAssetReadLogger::Get().Shutdown();
 #endif

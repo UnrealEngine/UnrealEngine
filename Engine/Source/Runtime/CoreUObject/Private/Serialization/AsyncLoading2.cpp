@@ -28,7 +28,6 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/CommandLine.h"
 #include "Misc/App.h"
-#include "Misc/AssetReadLoggerConfig.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/PackageName.h"
@@ -4771,11 +4770,10 @@ private:
 #if WITH_EDITOR
 	/** [GAME THREAD] */
 	TArray<UObject*> EditorLoadedAssets;
+	TArray<UPackage*> EditorCompletedUPackages;
 #endif
-#if WITH_EDITOR || UE_ENABLE_ASSET_READ_LOGGER
-	/** [GAME THREAD] Packages that have completed loading, drained by ConditionalProcessCallbacks to broadcast OnEndLoadPackage. */
+	/** [GAME THREAD] Packages that have completed loading, for OnPackageLoadCompleted broadcast (all builds) */
 	TArray<UPackage*> CompletedUPackagesForBroadcast;
-#endif
 	TArray<UObject*> HotfixableLoadedAssets;
 	/** [ASYNC/GAME THREAD] Packages to be cleaned up from async thread */
 	TMpscQueue<FAsyncPackage2*> DeferredCleanupPackages;
@@ -10876,10 +10874,12 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThre
 			{
 				if (!Package->HasLoadFailed())
 				{
-#if WITH_EDITOR || UE_ENABLE_ASSET_READ_LOGGER
-					// Track completed packages for later OnEndLoadPackage broadcast (editor or logger-enabled builds)
-					CompletedUPackagesForBroadcast.Add(Package->LinkerRoot);
+#if WITH_EDITOR
+					// In the editor we need to find any assets and packages and add them to list for later callback
+					EditorCompletedUPackages.Add(Package->LinkerRoot);
 #endif
+					// Track completed packages for OnPackageLoadCompleted broadcast (all builds)
+					CompletedUPackagesForBroadcast.Add(Package->LinkerRoot);
 
 					UE_MT_SCOPED_READ_ACCESS(Package->ConstructedObjectsAccessDetector);
 					for (UObject* Object : Package->ConstructedObjects)
@@ -12558,32 +12558,26 @@ void FAsyncLoadingThread2::ConditionalProcessCallbacks()
 	TGuardValue GuardVisibilityFilter(ThreadContext.AsyncVisibilityFilter, EInternalObjectFlags::AsyncLoadingPhase1);
 
 	FBlueprintSupport::FlushReinstancingQueue();
-#endif
 
-	// Enabled in editor and non-shipping builds 
-#if UE_ENABLE_ASSET_READ_LOGGER 
-	while (!CompletedUPackagesForBroadcast.IsEmpty()
-#if WITH_EDITOR
-		|| !EditorLoadedAssets.IsEmpty()
-#endif
-		)
+	while (!EditorCompletedUPackages.IsEmpty() || !EditorLoadedAssets.IsEmpty())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncLoadingThread2::ConditionalProcessEditorCallbacks);
 
-		TArray<UPackage*> LocalCompletedUPackages;
-		Swap(LocalCompletedUPackages, CompletedUPackagesForBroadcast);
-		for (UPackage* CompletedUPackage : LocalCompletedUPackages)
+		TArray<UObject*> LocalEditorLoadedAssets;
+		Swap(LocalEditorLoadedAssets, EditorLoadedAssets);
+		TArray<UPackage*> LocalEditorCompletedUPackages;
+		Swap(LocalEditorCompletedUPackages, EditorCompletedUPackages);
+
+		// Call the global delegate for package endloads and set the bHasBeenLoaded flag that is used to
+		// check which packages have reached this state
+		for (UPackage* CompletedUPackage : LocalEditorCompletedUPackages)
 		{
 			CompletedUPackage->SetHasBeenEndLoaded(true);
 		}
-
 		FCoreUObjectDelegates::OnEndLoadPackage.Broadcast(
-			FEndLoadPackageContext{ LocalCompletedUPackages, 0, false /* bSynchronous */ });
+			FEndLoadPackageContext{ LocalEditorCompletedUPackages, 0, false /* bSynchronous */ });
 
-#if WITH_EDITOR
-		// In editor builds, call the asset load callback. This happens in both editor and standalone to match EndLoad.
-		TArray<UObject*> LocalEditorLoadedAssets;
-		Swap(LocalEditorLoadedAssets, EditorLoadedAssets);
+		// In editor builds, call the asset load callback. This happens in both editor and standalone to match EndLoad
 		for (UObject* LoadedObject : LocalEditorLoadedAssets)
 		{
 			if (LoadedObject)
@@ -12592,9 +12586,25 @@ void FAsyncLoadingThread2::ConditionalProcessCallbacks()
 				FCoreUObjectDelegates::OnAssetLoaded.Broadcast(LoadedObject);
 			}
 		}
-#endif
 	}
-#endif // UE_ENABLE_ASSET_READ_LOGGER
+#endif
+
+	// Broadcast OnPackageLoadCompleted for all completed packages (available in all builds)
+	while (!CompletedUPackagesForBroadcast.IsEmpty() && FCoreUObjectDelegates::OnPackageLoadCompleted.IsBound())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncLoadingThread2::ConditionalProcessPackageLoadCompletedCallbacks);
+
+		TArray<UPackage*> LocalCompletedUPackages;
+		Swap(LocalCompletedUPackages, CompletedUPackagesForBroadcast);
+
+		for (UPackage* CompletedPackage : LocalCompletedUPackages)
+		{
+			if (CompletedPackage)
+			{
+				FCoreUObjectDelegates::OnPackageLoadCompleted.Broadcast(CompletedPackage);
+			}
+		}
+	}
 
 	while (!HotfixableLoadedAssets.IsEmpty())
 	{
