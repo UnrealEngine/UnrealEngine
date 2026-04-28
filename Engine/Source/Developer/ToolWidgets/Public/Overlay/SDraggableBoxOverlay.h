@@ -130,6 +130,11 @@ public:
 	UE_API TOptional<float> GetHeightOverride() const;
 	/** Sets an explicit height override. Pass an unset optional to revert to content sizing on this axis. */
 	UE_API void SetHeightOverride(const TOptional<float>& NewHeight);
+	
+	UE_API TOptional<float> GetMinimumBoxWidth() const;
+	UE_API TOptional<float> GetMaximumBoxWidth() const;
+	UE_API TOptional<float> GetMinimumBoxHeight() const;
+	UE_API TOptional<float> GetMaximumBoxHeight() const;
 
 protected:
 
