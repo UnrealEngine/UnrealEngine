@@ -169,6 +169,9 @@ public:
 	uint32 GetVersion() const { return Version; }
 	void SetVersion(uint32 InVersion) { Version = InVersion; }
 
+	static inline const FName RotationAttrName = FName("Rotation");
+	static inline const FName ScaleAttrName = FName("Scale");
+
 private:
 
 	/** Inspired by FDynamicMesh3::FChangeStamp. */
@@ -211,9 +214,6 @@ private:
 	FChangeStamp ReparamTableNextVersion;
 	mutable uint32 ReparamTableVersion = 0;
 	mutable FTransactionallySafeRWLock ReparamTableRWLock;
-
-	static inline const FName RotationAttrName = FName("Rotation");
-	static inline const FName ScaleAttrName = FName("Scale");
 
 	/** Legacy Curves: */
 	mutable FInterpCurveVector PositionCurve;
@@ -262,11 +262,56 @@ private:
 	 */
 	int32 ConvertInternalParameterToNearestPointIndex(float Parameter) const;
 
-	void ValidateRotScale() const;
+public:
+	bool ValidateRotScale(bool bValidateParameterMapping = true) const;
 
+	/**
+	 * Editor-only: stamps the pathname of the owning USplineComponent so validator logs in this
+	 * struct can identify the source asset. No-op outside editor. Investigation-only; remove
+	 * along with DebugOwnerName once the point-count-mismatch class of warnings is resolved.
+	 */
+	void SetDebugOwnerName(const FString& InName)
+	{
+#if WITH_EDITORONLY_DATA
+		DebugOwnerName = InName;
+#endif
+	}
+
+	/** Returns the stamped pathname; safe to call outside editor. */
+	const FString& GetDebugOwnerName() const
+	{
+#if WITH_EDITORONLY_DATA
+		return DebugOwnerName;
+#else
+		static const FString Empty;
+		return Empty;
+#endif
+	}
+
+	/** Returns owner name formatted for log lines; safe to call outside editor. */
+	const TCHAR* GetDebugOwnerNameForLog() const
+	{
+#if WITH_EDITORONLY_DATA
+		return DebugOwnerName.IsEmpty() ? TEXT("(unknown)") : *DebugOwnerName;
+#else
+		return TEXT("(non-editor)");
+#endif
+	}
+
+private:
 	// Helper functions for keeping attribute channels stable when reparameterizing.
 	template <typename AttrType> TArray<AttrType> CacheChannelKnots(const FName& InName) const;
 	template <typename AttrType> void RestoreChannelKnots(const FName& InName, const TArray<AttrType>& InKnots);
+
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Pathname of the owning USplineComponent, stamped at mutation / load time so validator
+	 * logs can identify the source asset. Not serialized (FTangentSpline::Serialize does not
+	 * touch this). Investigation-only; remove once the point-count-mismatch class of warnings
+	 * is identified and resolved.
+	 */
+	FString DebugOwnerName;
+#endif
 };
 
 template <typename AttrType>
