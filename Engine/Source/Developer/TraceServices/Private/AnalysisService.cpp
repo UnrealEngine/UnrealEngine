@@ -14,6 +14,7 @@
 #include "Analyzers/LogTraceAnalysis.h"
 #include "Analyzers/MiscTraceAnalysis.h"
 #include "Analyzers/StringsAnalyzer.h"
+#include "Analyzers/ZenLogTraceAnalysis.h"
 #include "Model/BookmarksPrivate.h"
 #include "Model/Channel.h"
 #include "Model/CountersPrivate.h"
@@ -350,6 +351,7 @@ TSharedPtr<const IAnalysisSession> FAnalysisService::StartAnalysis(uint32 TraceI
 	Session->AddAnalyzer(new FMiscTraceAnalyzer(*Session, *ThreadProvider, *LogProvider, *FrameProvider, *ChannelProvider, *ScreenshotProvider, *RegionProvider));
 	Session->AddAnalyzer(new FBookmarksAnalyzer(*Session, *BookmarkProvider, LogProvider.Get()));
 	Session->AddAnalyzer(new FLogTraceAnalyzer(*Session, *LogProvider));
+	Session->AddAnalyzer(new FZenLogTraceAnalyzer(*Session, *LogProvider));
 	Session->AddAnalyzer(new FStringsAnalyzer(*Session));
 
 	ModuleService.OnAnalysisBegin(*Session);
