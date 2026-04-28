@@ -26,6 +26,25 @@
 
 #define LOCTEXT_NAMESPACE "RewindDebuggerTrajectory"
 
+FRewindDebuggerTrajectory::~FRewindDebuggerTrajectory()
+{
+	if (UToolMenus* Menus = UToolMenus::Get())
+	{
+		if (const IRewindDebuggerModule* RewindDebuggerModule = FModuleManager::GetModulePtr<IRewindDebuggerModule>("RewindDebugger"))
+		{
+			if (UToolMenu* Menu = Menus->FindMenu(RewindDebuggerModule->GetMainToolbarName()))
+			{
+				Menu->RemoveSection("TrajectoryWorkflows");
+			}
+			
+			if (UToolMenu* PreviewMenu = Menus->FindMenu(RewindDebuggerModule->GetPreviewMenuName()))
+			{
+				PreviewMenu->RemoveSection("PreviewTrajectories");
+			}
+		}
+	}
+}
+
 FRewindDebuggerTrajectory::FRewindDebuggerTrajectory()
 {
 }
@@ -173,67 +192,69 @@ void FRewindDebuggerTrajectory::GenerateMenu()
 		return;
 	}
 
+	// Export button lives in the main toolbar's TrajectoryWorkflows section
 	if (UToolMenu* Menu = UToolMenus::Get()->FindMenu(RewindDebuggerModule->GetMainToolbarName()))
 	{
-		FToolMenuSection& Section = Menu->FindOrAddSection("TrajectoryWorkflows", LOCTEXT("Trajectory Tools","Trajectory Tools"));
-		
+		FToolMenuSection& Section = Menu->FindOrAddSection("TrajectoryWorkflows", LOCTEXT("Trajectory Tools", "Trajectory Tools"));
 		Section.AddSeparator("TrajectoryWorkflows");
-		{
-			// Export trajectories
-			{
-				static const FName Name = "ExportToolbarMenu"; 
-				static const FText Label = LOCTEXT("ExportTrajectoriesLabel", "Export Recording");
-				static const FText Tooltip = LOCTEXT("ExportTrajectoriesTooltip", "Export recording/trajectory into a standalone asset");
-				
-				const FToolBarStyle& ToolBarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
-				
-				TSharedRef<SWidget> CustomButton = SNew(SButton)
-				.ButtonStyle(&ToolBarStyle.ButtonStyle)
-				.ToolTipText(Tooltip)
-				.IsEnabled_Lambda([]()
+
+		static const FName ExportButtonName = "ExportToolbarMenu";
+		static const FText ExportLabel = LOCTEXT("ExportTrajectoriesLabel", "Export");
+		static const FText ExportTooltip = LOCTEXT("ExportTrajectoriesTooltip", "Export recording/trajectory into a standalone asset");
+
+		const FToolBarStyle& ToolBarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
+
+		TSharedRef<SWidget> CustomButton = SNew(SButton)
+			.ButtonStyle(&ToolBarStyle.ButtonStyle)
+			.ToolTipText(ExportTooltip)
+			.IsEnabled_Lambda([]()
 				{
 					IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 					return RewindDebugger ? !RewindDebugger->IsPIESimulating() || !RewindDebugger->IsRecording() : false;
 				})
-				.OnClicked_Lambda([this]()
+			.OnClicked_Lambda([this]()
 				{
 					ShowBakeOutTrajectoryWindow();
 					return FReply::Handled();
 				})
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0.f, 0.f, 6.f, 0.f)
 				[
-					SNew(SHorizontalBox)
+					SNew(SImage)
+					.Image(FAppStyle::GetBrush("Icons.Toolbar.Export"))
+				]
 
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.Padding(0.f, 0.f, 6.f, 0.f)
-					[
-						SNew(SImage)
-						.Image(FAppStyle::GetBrush("Icons.Toolbar.Export"))
-					]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(ExportLabel)
+					.TextStyle(&ToolBarStyle.LabelStyle)
+				]
+			];
 
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					[
-						SNew(STextBlock)
-						.Text(Label)
-						.TextStyle(&ToolBarStyle.LabelStyle)
-					]
-				];
-				
-				Section.AddEntry(FToolMenuEntry::InitWidget(Name, CustomButton, Label, false, true, false, Tooltip));
-			}
-			
-			// Preview trajectories drawing
-			{
-				static const FName Name = "ToggleDebugDrawComboButton";
-				static const FText Label = LOCTEXT("ToggleDebugDrawTrajectoriesLabel", "Preview trajectories");
-				static const FText ToolTip = LOCTEXT("ToggleDebugDrawTrajectoriesTooltip", "Toggle recorded trajectories to display in viewport");
-				
-				Section.AddEntry(FToolMenuEntry::InitSubMenu(Name, Label, ToolTip, FNewToolMenuDelegate::CreateRaw(this, &FRewindDebuggerTrajectory::MakeToggleDebugDrawMenu), false, FSlateIcon(), false));
-			}
-		}
+		Section.AddEntry(FToolMenuEntry::InitWidget(ExportButtonName, CustomButton, ExportLabel, false, true, false, ExportTooltip));
+	}
+
+	// Trajectories preview lives under Preview → Trajectories in the named preview menu
+	{
+		UToolMenu* PreviewMenu = UToolMenus::Get()->ExtendMenu(RewindDebuggerModule->GetPreviewMenuName());
+		FToolMenuSection& Section = PreviewMenu->FindOrAddSection("PreviewTrajectories", LOCTEXT("OverlaysSectionLabel", "Overlays"));
+		Section.AddSubMenu(
+			"Trajectories",
+			LOCTEXT("ToggleDebugDrawTrajectoriesLabel", "Trajectories"),
+			LOCTEXT("ToggleDebugDrawTrajectoriesTooltip", "Toggle recorded trajectories to display in viewport"),
+			FNewToolMenuDelegate::CreateRaw(this, &FRewindDebuggerTrajectory::MakeToggleDebugDrawMenu),
+			false,
+			FSlateIcon(),
+			false
+		);
 	}
 }
 

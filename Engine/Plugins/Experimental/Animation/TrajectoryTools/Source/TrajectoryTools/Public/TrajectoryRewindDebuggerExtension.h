@@ -23,7 +23,7 @@ class FRewindDebuggerTrajectory : public IRewindDebuggerExtension
 public:
 	
 	FRewindDebuggerTrajectory();
-	virtual ~FRewindDebuggerTrajectory() = default;
+	virtual ~FRewindDebuggerTrajectory();
 
 	void Initialize();
 	void Shutdown();

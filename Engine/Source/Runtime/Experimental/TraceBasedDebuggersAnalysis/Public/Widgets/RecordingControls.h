@@ -32,8 +32,24 @@ enum class ELiveConnectionAttemptResult
 	Canceled
 };
 
+/** Toolbar integration options for FRecordingControls. */
+struct FRecordingControlsConfig
+{
+	/** Options menu shown by the combo button. NAME_None hides the button. */
+	FName OptionsMenuName = NAME_None;
+
+	/** Show a "Start Recording" text label next to the record icon. */
+	bool bHasRecordingLabel = true;
+
+	/** Insert position of the "RecordingControls" section within the host toolbar. */
+	FToolMenuInsert SectionInsertPosition = FToolMenuInsert();
+};
+
 struct FRecordingControls : TSharedFromThis<FRecordingControls>
 {
+	/** Parent menu plugins can extend to add entries to all debugger options menus. */
+	UE_API static const FName BaseRecordingOptionsMenuName;
+
 	UE_API FRecordingControls(const FName InStatusBarId
 		, const TSharedRef<FRemoteSessionsManager>& InRemoteSessionManager
 		, const FGuid& InDebuggerId
@@ -66,6 +82,15 @@ protected:
 	virtual void OnGenerateTargetSessionSelectorInternal(FMenuBuilder& InMenuBuilder)
 	{
 	}
+
+	/** Override to opt in to the options combo button and toolbar-style entries. Defaults keep the widget path. */
+	virtual FRecordingControlsConfig GetControlsConfig() const
+	{
+		return {};
+	}
+
+	UE_API virtual TSharedRef<SWidget> GenerateTargetSessionSelector();
+	UE_API TSharedRef<SWidget> GenerateTargetSessionDropdown();
 
 	virtual FString GetSaveDirPath() const = 0;
 
@@ -142,6 +167,7 @@ protected:
 #endif
 	const FSlateBrush* StartRecordingBrush = nullptr;
 	const FSlateBrush* StopRecordingBrush = nullptr;
+	const FSlateBrush* StatusBarRecordingBrush = nullptr;
 	FSlateIcon RecordingSessionIcon;
 
 	const FLogCategoryBase& LogCategory;
@@ -203,8 +229,6 @@ private:
 
 
 	TSharedRef<SWidget> GenerateToggleRecordingStateButton(const FText& StartRecordingTooltip);
-	TSharedRef<SWidget> GenerateTargetSessionSelector();
-	TSharedRef<SWidget> GenerateTargetSessionDropdown();
 	TSharedRef<SWidget> GenerateRecordingTimeTextBlock();
 
 	EVisibility GetRecordingTimeTextBlockVisibility() const;
