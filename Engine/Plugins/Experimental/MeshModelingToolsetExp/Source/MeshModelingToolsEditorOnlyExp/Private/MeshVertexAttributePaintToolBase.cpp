@@ -1445,6 +1445,7 @@ void UMeshVertexAttributePaintToolBase::OnEndStroke()
 		{
 			ToolProperties->BrushProperties.AttributeValue = GetCurrentWeightValueUnderBrush();
 			NotifyOfPropertyChangeByTool(ToolProperties);
+			EnableValuePicker(false);
 		}
 	}
 }
