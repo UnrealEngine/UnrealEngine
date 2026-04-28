@@ -38,6 +38,7 @@ void FMeshImportTaskRunner::StartConform(const TSharedRef<FMetaHumanCharacterBod
 	FaceState = MakeShared<FMetaHumanCharacterIdentity::FState>(*InFaceState);
 	
 	// Set body state to evaluate pose
+	BodyState->SetMetaHumanBodyType(EMetaHumanBodyType::BlendableBody);
 	BodyState->SetEvaluatePose(true);
 
 	TargetMeshKey = InTargetMeshKey;
@@ -90,6 +91,7 @@ void FMeshImportTaskRunner::StartAlignToTargetMesh(const TSharedRef<FMetaHumanCh
 	FaceState = MakeShared<FMetaHumanCharacterIdentity::FState>(*InFaceState);
 
 	// Set body state to evaluate pose
+	BodyState->SetMetaHumanBodyType(EMetaHumanBodyType::BlendableBody);
 	BodyState->SetEvaluatePose(true);
 
 	TargetMeshKey = InTargetMeshKey;
@@ -138,6 +140,7 @@ void FMeshImportTaskRunner::StartRefineVertices(const TSharedRef<FMetaHumanChara
 	FaceState = MakeShared<FMetaHumanCharacterIdentity::FState>(*InFaceState);
 	
 	// Set body state to evaluate pose
+	BodyState->SetMetaHumanBodyType(EMetaHumanBodyType::BlendableBody);
 	BodyState->SetEvaluatePose(true);
 	
 	TargetMeshKey = InTargetMeshKey;
