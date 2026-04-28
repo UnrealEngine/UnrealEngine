@@ -25,6 +25,7 @@ namespace UE::MovieGraph::Rendering
 		UE_API virtual void GatherOutputPasses(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const override;
 		UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 		UE_API virtual FName GetBranchName() const override;
+		UE_API virtual FString GetCameraName() const override;
 		UE_API virtual UMovieGraphImagePassBaseNode* GetParentNode(UMovieGraphEvaluatedConfig* InConfig) const override;
 		UE_API virtual bool ShouldDiscardOutput(const TSharedRef<FSceneViewFamilyContext>& InFamily, const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo) const override;
 		UE_API virtual int32 GetRenderCameraIndex() const override;

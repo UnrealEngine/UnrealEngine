@@ -128,6 +128,21 @@ void UMovieGraphImagePassBaseNode::GatherRenderCameraSourcesImpl(TArray<TSharedR
 	}
 }
 
+void UMovieGraphImagePassBaseNode::GetPreviewBannerMessagesImpl(const FMovieGraphRenderDataIdentifier& InIdentifier, TArray<FMovieGraphPreviewBannerMessage>& OutMessages) const
+{
+	// Forward to the pass instance that produced this preview tile. The renderer creates one instance per
+	// (branch, camera), so branch + camera uniquely identify the owning instance.
+	for (const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InstanceIt : CurrentInstances)
+	{
+		if (InstanceIt.IsValid()
+			&& InstanceIt->GetBranchName() == InIdentifier.RootBranchName
+			&& InstanceIt->GetCameraName() == InIdentifier.CameraName)
+		{
+			InstanceIt->GetPreviewBannerMessages(OutMessages);
+		}
+	}
+}
+
 EViewModeIndex UMovieGraphImagePassBaseNode::GetViewModeIndex() const
 {
 	return VMI_Lit;
