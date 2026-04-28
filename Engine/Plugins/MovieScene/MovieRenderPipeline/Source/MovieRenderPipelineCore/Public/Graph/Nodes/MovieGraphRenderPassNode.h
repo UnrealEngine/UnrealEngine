@@ -84,6 +84,13 @@ public:
 	int32 GetNumSceneViewsRendered() const { return GetNumSceneViewsRenderedImpl(); }
 
 	/**
+	* Called by the renderer when gathering preview data. Implementations should *append* any banner messages
+	* contributed by pass instances that produced the preview tile identified by InIdentifier. Default implementation
+	* contributes nothing.
+	*/
+	void GetPreviewBannerMessages(const FMovieGraphRenderDataIdentifier& InIdentifier, TArray<FMovieGraphPreviewBannerMessage>& OutMessages) const { GetPreviewBannerMessagesImpl(InIdentifier, OutMessages); }
+
+	/**
 	* Get the cooling down frame count when denoising based on temporal frames are used.
 	**/
 	virtual int32 GetCoolingDownFrameCount() const { return 0; }
@@ -144,6 +151,7 @@ protected:
 	virtual void RenderImpl(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) {}
 	virtual void GatherOutputPassesImpl(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const {}
 	virtual int32 GetNumSceneViewsRenderedImpl() const { return 0; }
+	virtual void GetPreviewBannerMessagesImpl(const FMovieGraphRenderDataIdentifier& InIdentifier, TArray<FMovieGraphPreviewBannerMessage>& OutMessages) const {}
 	virtual TArray<FSoftClassPath> GetOutputTypeRestrictionsImpl() const { return {}; } 
 	virtual TSharedPtr<FMovieGraphRenderCameraSource> CreateRenderCameraSourceImpl(const UMovieGraphPipeline* InMovieGraphPipeline, const UMovieGraphEvaluatedConfig* InEvaluatedConfig) { return nullptr; }
 	virtual TSharedPtr<FMovieGraphRenderCameraSource> GetRenderCameraSourceImpl() const { return nullptr; }

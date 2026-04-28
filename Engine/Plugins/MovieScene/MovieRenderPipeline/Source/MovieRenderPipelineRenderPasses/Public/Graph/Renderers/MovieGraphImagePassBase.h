@@ -81,7 +81,14 @@ namespace UE::MovieGraph::Rendering
 		virtual void GatherOutputPasses(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const {}
 		UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector);
 		virtual FName GetBranchName() const { return NAME_None; }
+		virtual FString GetCameraName() const { return FString(); }
 		virtual TWeakObjectPtr<UMovieGraphDefaultRenderer> GetRenderer() const { return WeakGraphRenderer; }
+
+		/**
+		* Optional per-tile banner messages to overlay on this pass's preview tile in the Render Preview window. The default
+		* implementation contributes nothing.
+		*/
+		virtual void GetPreviewBannerMessages(TArray<FMovieGraphPreviewBannerMessage>& OutMessages) const {}
 
 		/** Returns the shared camera source for this pass. Use when a shared reference is needed to extend lifetime. */
 		virtual TSharedPtr<const FMovieGraphRenderCameraSource> GetRenderCameraSource() const { return RenderCameraSource; }

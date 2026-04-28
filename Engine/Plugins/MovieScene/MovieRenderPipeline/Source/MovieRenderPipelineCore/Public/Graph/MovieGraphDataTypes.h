@@ -37,6 +37,27 @@ namespace UE::MovieGraph
 /** Convenience type for passing around pass data plus its identifier. */
 typedef TPair<FMovieGraphRenderDataIdentifier, TUniquePtr<FImagePixelData>> FMovieGraphPassData;
 
+/**
+* A message that a render pass can overlay on its preview image in the Render Preview window.
+*/
+USTRUCT(BlueprintType)
+struct FMovieGraphPreviewBannerMessage
+{
+	GENERATED_BODY()
+
+	/** The message text to display over the preview tile. */
+	UPROPERTY(BlueprintReadOnly, Category = "Movie Graph")
+	FText Message;
+
+	/** The color used by the message text. */
+	UPROPERTY(BlueprintReadOnly, Category = "Movie Graph")
+	FLinearColor TextColor = FLinearColor::White;
+
+	/** The background color of the banner behind the message text. */
+	UPROPERTY(BlueprintReadOnly, Category = "Movie Graph")
+	FLinearColor BackgroundColor = FLinearColor(0.f, 0.f, 0.f, 0.5f);
+};
+
 USTRUCT(BlueprintType)
 struct FMovieGraphImagePreviewData
 {
@@ -57,6 +78,10 @@ struct FMovieGraphImagePreviewData
 	/** If true, then there is more than one camera name being used (ie: multi-camera rendering) */
 	UPROPERTY(BlueprintReadOnly, Category = "Movie Graph")
 	bool bMultipleCameraNames = false;
+
+	/** Optional banner messages contributed by the render pass that produced this tile. */
+	UPROPERTY(BlueprintReadOnly, Category = "Movie Graph")
+	TArray<FMovieGraphPreviewBannerMessage> BannerMessages;
 };
 
 USTRUCT(BlueprintType)
