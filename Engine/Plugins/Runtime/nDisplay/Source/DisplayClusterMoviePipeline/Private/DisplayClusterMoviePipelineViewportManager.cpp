@@ -100,34 +100,39 @@ ADisplayClusterRootActor* FDisplayClusterMoviePipelineViewportManager::ResolveRo
 
 	// Pass 1: search sequence bindings.
 	ADisplayClusterRootActor* Sequence_AnyRootActor = nullptr;
-	const UMovieSceneSequence* Sequence = InSequencePlayer ? InSequencePlayer->GetSequence() : nullptr;
-	if (const UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr)
+	ADisplayClusterRootActor* Sequence_TargetClassRootActor = nullptr;
+	if (InSequencePlayer)
 	{
-		ADisplayClusterRootActor* Sequence_TargetClassRootActor = nullptr;
-
-		for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
+		// GetSequence()/GetMovieScene() may return null if the sequence asset is not loaded yet.
+		const UMovieSceneSequence* Sequence = InSequencePlayer->GetSequence();
+		if (const UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr)
 		{
-			for (const TWeakObjectPtr<UObject>& BoundObjectIt :
-				InSequencePlayer->FindBoundObjects(Binding.GetObjectGuid(), MovieSceneSequenceID::Root))
+			// Track the best sequence-scoped match separately so it doesn't compete with the world-search candidate.
+			for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
 			{
-				if (ADisplayClusterRootActor* RootActor = Cast<ADisplayClusterRootActor>(BoundObjectIt.Get()))
+				// Resolve runtime objects bound to this GUID at the root sequence level.
+				for (const TWeakObjectPtr<UObject>& BoundObjectIt :
+					InSequencePlayer->FindBoundObjects(Binding.GetObjectGuid(), MovieSceneSequenceID::Root))
 				{
-					if (ADisplayClusterRootActor* Result = FindBestMatch(RootActor, Sequence_AnyRootActor, Sequence_TargetClassRootActor))
+					if (ADisplayClusterRootActor* RootActor = Cast<ADisplayClusterRootActor>(BoundObjectIt.Get()))
 					{
-						return Result;
+						// Returns the best candidate found so far, or nullptr to keep searching.
+						if (ADisplayClusterRootActor* Result = FindBestMatch(RootActor, Sequence_AnyRootActor, Sequence_TargetClassRootActor))
+						{
+							return Result;
+						}
 					}
 				}
 			}
+			// No DCRA found in the sequence — fall through to world search.
 		}
-		// No DCRA found in the sequence — fall through to world search.
 	}
 
 	// Pass 2: search the world actor list.
 	ADisplayClusterRootActor* AnyRootActor = nullptr;
+	ADisplayClusterRootActor* TargetClassRootActor = nullptr;
 	if (const UWorld* CurrentWorld = InSequencePlayer ? InSequencePlayer->GetWorld() : nullptr)
 	{
-		ADisplayClusterRootActor* TargetClassRootActor = nullptr;
-
 		for (const TWeakObjectPtr<ADisplayClusterRootActor> RootActorIt : TActorRange<ADisplayClusterRootActor>(CurrentWorld))
 		{
 			if (ADisplayClusterRootActor* RootActor = RootActorIt.Get())
@@ -138,6 +143,16 @@ ADisplayClusterRootActor* FDisplayClusterMoviePipelineViewportManager::ResolveRo
 				}
 			}
 		}
+	}
+
+	// No exact name+class match found in either pass; settle for class-only match, sequence before world.
+	if (Sequence_TargetClassRootActor)
+	{
+		return Sequence_TargetClassRootActor;
+	}
+	else if (TargetClassRootActor)
+	{
+		return TargetClassRootActor;
 	}
 
 	// Last resort: any DCRA from sequence > any DCRA from world
