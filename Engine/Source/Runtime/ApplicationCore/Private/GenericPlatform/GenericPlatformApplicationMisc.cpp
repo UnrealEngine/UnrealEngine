@@ -44,7 +44,7 @@ TAutoConsoleVariable<bool> FGenericPlatformApplicationMisc::CVarEnableNativeGest
 	TEXT("Input.EnableNativeGestureRecognition"),
 	false,
 	TEXT("Use native platform gesture recognizers instead of the software gesture detection. Enabled via platform ini on supported platforms."),
-	ECVF_Default
+	ECVF_ReadOnly
 );
 
 bool FGenericPlatformApplicationMisc::AreNativeGesturesEnabled()

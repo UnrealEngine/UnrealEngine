@@ -135,6 +135,14 @@ struct TouchInput
 	FVector2D Position;
 };
 
+struct GestureInput
+{
+	int32 DeviceId;
+	EGestureEvent GestureType;
+	EGesturePhase Phase;
+	FVector2D Delta;
+};
+
 #define MAX_NUM_CONTROLLERS					8  // reasonable limit for now
 #define MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS	18
 #define MAX_NUM_VIRTUAL_CONTROLLER_BUTTONS	8
@@ -241,6 +249,8 @@ public:
 	void SendControllerEvents();
 
 	static void QueueTouchInput(const TArray<TouchInput>& InTouchEvents);
+	
+	static void QueueGestureInput(jint deviceId, jint gestureType, EGesturePhase phase, jfloat deltaX, jfloat deltaY);
 
 	static void ResetGamepadAssignments();
 	static void ResetGamepadAssignmentToController(int32 ControllerId);
@@ -301,6 +311,9 @@ private:
 
 	/** Find controller ID(index) corresponding to validated deviceId (returns -1 if not found) */
 	static int32 FindControllerId(int32 DeviceId);
+
+	/** Process queued gesture events through the OnNativeGesture* message handler API. */
+	void ProcessGestures(const TArray<GestureInput>& InGestureInputStack);
 
 	/** Push Vibration changes to the main device */
 	void UpdateVibeMotors();
@@ -378,6 +391,11 @@ private:
 
 	static TArray<MotionData> MotionDataStack;
 	static TArray<MouseData> MouseDataStack;
+	static TArray<GestureInput> GestureInputStack;
+	static TArray<GestureInput> PendingDiscreteGestureReleases;
+
+	// Cumulative pinch scale ratio for native gesture value conversion.
+	float CumulativePinchScale = 1.0f;
 
 	TSharedRef< FGenericApplicationMessageHandler > MessageHandler;
 	const TSharedPtr< ICursor > Cursor;

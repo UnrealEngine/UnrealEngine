@@ -282,6 +282,9 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 	private InputManager inputManager;
 	private Vibrator deviceVibrator;
 
+	// Gesture recognizer manager (delegates to GestureDetector, ScaleGestureDetector, RotationGestureDetector)
+	private GestureManager gestureManager;
+
 	private Rect safezone = new Rect(0, 0, 0, 0);
 	private RectF safezoneF = new RectF(0.0f, 0.0f, 0.0f, 0.0f);
 	
@@ -3807,6 +3810,32 @@ Trace.endSection();
 			}
 			ConfigrulesBytes = null;
 		}
+	}
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event)
+	{
+		if (gestureManager != null)
+		{
+			gestureManager.onTouchEvent(event);
+		}
+
+		return super.onTouchEvent(event);
+	}
+
+	public void initGestureManager()
+	{
+		runOnUiThread(new Runnable()
+		{
+			@Override
+			public void run()
+			{
+				if (gestureManager == null)
+				{
+					gestureManager = new GestureManager(GameActivity.this);
+				}
+			}
+		});
 	}
 
 	@Override

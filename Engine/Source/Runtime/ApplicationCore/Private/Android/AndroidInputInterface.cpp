@@ -7,6 +7,7 @@
 #include "Android/AndroidEventManager.h"
 #include "Android/AndroidJniGameActivity.h"
 #include "Android/AndroidJniGameControllerManager.h"
+#include "Android/AndroidJniGestureManager.h"
 //#include "AndroidInputDeviceMappings.h"
 #include "Misc/ConfigCacheIni.h"
 #include "IInputDevice.h"
@@ -18,6 +19,7 @@
 #include "IHapticDevice.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "GenericPlatform/InputDeviceRegistry.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Containers/Ticker.h"
 
 #ifndef ANDROID_GAMEPAD_TRIGGER_THRESHOLD
@@ -25,6 +27,8 @@
 #endif
 
 TArray<TouchInput> FAndroidInputInterface::TouchInputStack = TArray<TouchInput>();
+TArray<GestureInput> FAndroidInputInterface::GestureInputStack = TArray<GestureInput>();
+TArray<GestureInput> FAndroidInputInterface::PendingDiscreteGestureReleases = TArray<GestureInput>();
 FCriticalSection FAndroidInputInterface::TouchInputCriticalSection;
 
 TInputDeviceMap<FString> FAndroidInputInterface::InternalDeviceIdMappings;
@@ -122,6 +126,21 @@ void JNICALL UE::Jni::FGameControllerManager::nativeOnInputDeviceStateEvent(JNIE
 	FAndroidInputInterface::HandleInputDeviceStateEvent(device_id, StateEvent, DeviceType);
 }
 
+void JNICALL UE::Jni::FGestureManager::nativeGestureBegin(JNIEnv* jenv, jclass clazz, jint deviceId, jint gestureType, jfloat deltaX, jfloat deltaY)
+{
+	FAndroidInputInterface::QueueGestureInput(deviceId, gestureType, EGesturePhase::Started, deltaX, deltaY);
+}
+
+void JNICALL UE::Jni::FGestureManager::nativeGestureUpdate(JNIEnv* jenv, jclass clazz, jint deviceId, jint gestureType, jfloat deltaX, jfloat deltaY)
+{
+	FAndroidInputInterface::QueueGestureInput(deviceId, gestureType, EGesturePhase::Update, deltaX, deltaY);
+}
+
+void JNICALL UE::Jni::FGestureManager::nativeGestureEnd(JNIEnv* jenv, jclass clazz, jint deviceId, jint gestureType, jfloat deltaX, jfloat deltaY)
+{
+	FAndroidInputInterface::QueueGestureInput(deviceId, gestureType, EGesturePhase::Ended, deltaX, deltaY);
+}
+
 void FAndroidGamepadDeviceMapping::Init(const int32 InVendorId, const int32 InProductId, const FName DeviceName)
 {
 	TSharedPtr<FAndroidGameControllerMapper> ControllerMapper = FAndroidGameControllerMapper::GetInstance().Pin();
@@ -208,6 +227,18 @@ FAndroidInputInterface::FAndroidInputInterface(const TSharedRef< FGenericApplica
 		if (!AndroidThunkCpp_InitGameControllerManager())
 		{
 			UE_LOGF(LogAndroid, Error, "GameControllerManager initialization failed!");
+		}
+	}
+
+	bool bEnableGestureRecognizer = false;
+	GConfig->GetBool(TEXT("/Script/Engine.InputSettings"), TEXT("bEnableGestureRecognizer"), bEnableGestureRecognizer, GInputIni);
+	if (bEnableGestureRecognizer &&	FGenericPlatformApplicationMisc::AreNativeGesturesEnabled())
+	{
+		using namespace UE::Jni;
+		FGameActivity* Activity = FGameActivity::Get();
+		if (Activity)
+		{
+			FGameActivity::initGestureManager(Activity);
 		}
 	}
 }
@@ -1469,6 +1500,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FAndroidInputInterface::TouchInputStack.Empty(0);
 
+	// Dispatch queued gesture events through the OnNativeGesture* API.
+	TArray<GestureInput> LocalGestureInputStack;
+	{
+		FScopeLock Lock(&TouchInputCriticalSection);
+		Exchange(LocalGestureInputStack, GestureInputStack);
+	}
+	ProcessGestures(LocalGestureInputStack);
+
 	FAndroidInputInterface::MotionDataStack.Empty();
 
 	FAndroidInputInterface::MouseDataStack.Empty();
@@ -1484,6 +1523,134 @@ void FAndroidInputInterface::QueueTouchInput(const TArray<TouchInput>& InTouchEv
 	FScopeLock Lock(&TouchInputCriticalSection);
 
 	FAndroidInputInterface::TouchInputStack.Append(InTouchEvents);
+}
+
+void FAndroidInputInterface::QueueGestureInput(jint deviceId, jint gestureType, EGesturePhase phase, jfloat deltaX, jfloat deltaY)
+{
+	GestureInput Gesture;
+	Gesture.DeviceId = static_cast<int32>(deviceId);
+	Gesture.GestureType = static_cast<EGestureEvent>(gestureType);
+	Gesture.Phase = phase;
+	Gesture.Delta = FVector2D(deltaX, deltaY);
+
+	UE_LOGF(LogAndroid, VeryVerbose, "GestureEvent device=%d type=%d phase=%d delta=(%.2f, %.2f)",
+		deviceId, gestureType, static_cast<int32>(phase), deltaX, deltaY);
+
+	FScopeLock Lock(&TouchInputCriticalSection);
+
+	GestureInputStack.Add(Gesture);
+}
+
+void FAndroidInputInterface::ProcessGestures(const TArray<GestureInput>& InGestureInputStack)
+{
+	IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
+
+	// Resolve an Android device ID to FInputDeviceId via the same InputDeviceInfoMap +
+	// InternalDeviceIdMappings path used by touch input. Non-positive IDs (e.g. -1 from
+	// scrcpy) use the default input device. Positive IDs not in the device info map
+	// return INPUTDEVICEID_NONE so the caller can discard the event.
+	auto ResolveDeviceId = [&DeviceMapper](int32 AndroidDeviceId) -> FInputDeviceId
+	{
+		if (AndroidDeviceId <= 0)
+		{
+			return DeviceMapper.GetDefaultInputDevice();
+		}
+		FAndroidInputDeviceInfo* DeviceInfo = InputDeviceInfoMap.Find(AndroidDeviceId);
+		if (DeviceInfo)
+		{
+			return InternalDeviceIdMappings.FindDeviceId(DeviceInfo->Descriptor);
+		}
+		return INPUTDEVICEID_NONE;
+	};
+
+	// Inject deferred releases for discrete gestures (Tap, Flick) from the previous
+	// frame so EvaluateKeyMapState had one full tick to read the non-zero press value.
+	for (const GestureInput& Release : PendingDiscreteGestureReleases)
+	{
+		FInputDeviceId InputDeviceId = ResolveDeviceId(Release.DeviceId);
+		if (InputDeviceId == INPUTDEVICEID_NONE)
+		{
+			continue;
+		}
+		FPlatformUserId UserId = DeviceMapper.GetUserForInputDevice(InputDeviceId);
+		MessageHandler->OnNativeGestureEnd(Release.GestureType, Release.Delta, 0.0f, false, UserId, InputDeviceId);
+	}
+	PendingDiscreteGestureReleases.Reset();
+
+	for (const GestureInput& Gesture : InGestureInputStack)
+	{
+		FInputDeviceId InputDeviceId = ResolveDeviceId(Gesture.DeviceId);
+		if (InputDeviceId == INPUTDEVICEID_NONE)
+		{
+			continue;
+		}
+		FPlatformUserId UserId = DeviceMapper.GetUserForInputDevice(InputDeviceId);
+
+		// Convert gesture values to match software gesture output.
+		FVector2D ConvertedDelta = Gesture.Delta;
+
+		switch (Gesture.GestureType)
+		{
+		case EGestureEvent::Magnify:
+			if (Gesture.Phase == EGesturePhase::Started)
+			{
+				CumulativePinchScale = static_cast<float>(Gesture.Delta.X);
+			}
+			else
+			{
+				CumulativePinchScale *= static_cast<float>(Gesture.Delta.X);
+			}
+
+			ConvertedDelta = FVector2D(CumulativePinchScale, 0.0);
+			
+			if (Gesture.Phase == EGesturePhase::Ended) // reset cumulative scale at end
+			{
+				CumulativePinchScale = 1.0f;
+			}
+			break;
+
+		case EGestureEvent::Flick:
+		{
+			float VelocityMagnitude = FMath::Sqrt(static_cast<float>(Gesture.Delta.X * Gesture.Delta.X + Gesture.Delta.Y * Gesture.Delta.Y));
+			double RadianAngle = FMath::Atan2(-Gesture.Delta.Y, Gesture.Delta.X);
+			float Angle = static_cast<float>(FRotator::ClampAxis(FMath::RadiansToDegrees(RadianAngle)));
+			ConvertedDelta = FVector2D(Angle, VelocityMagnitude);
+			break;
+		}
+
+		default:
+			break;
+		}
+
+		switch (Gesture.Phase)
+		{
+		case EGesturePhase::Started:
+			MessageHandler->OnNativeGestureBegin(Gesture.GestureType, ConvertedDelta, 0.0f, false, UserId, InputDeviceId);
+			break;
+		case EGesturePhase::Update:
+			MessageHandler->OnNativeGestureUpdate(Gesture.GestureType, ConvertedDelta, 0.0f, false, UserId, InputDeviceId);
+			break;
+		case EGesturePhase::Ended:
+			MessageHandler->OnNativeGestureEnd(Gesture.GestureType, ConvertedDelta, 0.0f, false, UserId, InputDeviceId);
+			break;
+		default:
+			break;
+		}
+
+		// For discrete (one-shot) gestures, defer the release to next frame.
+		// The press sets RawValue to the gesture value; the deferred release
+		// clears it after EvaluateKeyMapState has had one tick to read it.
+		const bool bIsDiscreteGesture = (Gesture.GestureType == EGestureEvent::Tap || Gesture.GestureType == EGestureEvent::Flick);
+		if (bIsDiscreteGesture && Gesture.Phase == EGesturePhase::Started)
+		{
+			GestureInput DeferredRelease;
+			DeferredRelease.DeviceId = Gesture.DeviceId;
+			DeferredRelease.GestureType = Gesture.GestureType;
+			DeferredRelease.Phase = EGesturePhase::Ended;
+			DeferredRelease.Delta = FVector2D::ZeroVector;
+			PendingDiscreteGestureReleases.Add(DeferredRelease);
+		}
+	}
 }
 
 int32 FAndroidInputInterface::FindControllerId(int32 DeviceId)
@@ -1883,7 +2050,7 @@ void FAndroidInputInterface::JoystickButtonEvent(int32 deviceId, int32 buttonId,
 				continue;
 			}
 
-			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("JoystickButtonEvent[%d]: %d"), (int)KeyNameIndex, buttonId);
+			//FPlatformMisc::LowLevelOutputDebugStringf(TEXT("JoystickButtonEvent[%d]: %d"), (int)KeyNameIndex, buttonId);
 			DeviceData->NewControllerData.ButtonStates[KeyNameIndex] = buttonDown;
 		}
 	}
