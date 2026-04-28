@@ -2711,6 +2711,9 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	const FEyeAdaptationParameters EyeAdaptationParameters = GetEyeAdaptationParameters(GraphBuilder, View);
 	FRDGBufferRef LastEyeAdaptationBuffer = GetEyeAdaptationBuffer(GraphBuilder, View);
 
+	// Histogram SRV for the VisualizeHDR overlay; populated by the eye-adaptation setup pass.
+	FRDGBufferSRVRef VisualizeHDRHistogramSRV = nullptr;
+
 	FVisualizeBufferContext VisualizeBufferContext{};
 
 	// Local exposure state
@@ -2735,6 +2738,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		FXAA,
 		SMAA,
 		PostProcessMaterialAfterTonemapping,
+		VisualizeHDR,
 		HighResolutionScreenshotMask,
 		VisualizeSkyLightIlluminanceMeter,
 		VisualizeGBuffer,
@@ -2783,6 +2787,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		TEXT("Tonemap"),
 		TEXT("PostProcessMaterial (AfterTonemapping)"),
 		TEXT("FXAA"),
+		TEXT("VisualizeHDR"),
 		TEXT("HighResolutionScreenshotMask"),
 		TEXT("VisualizeSkyLightIlluminanceMeter"),
 		TEXT("VisualizeGBuffer"),
@@ -2838,6 +2843,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	bool bShouldPrimaryUpscale = (View.PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::SpatialUpscale && View.GetSecondaryViewRectSize() != View.ViewRect.Size()) || View.LensDistortionLUT.IsEnabled();
 
 	const bool bVisualizeGBuffer = IsVisualizeGBufferEnabled(View);
+	const bool bVisualizeHDR = View.Family->EngineShowFlags.VisualizeHDR && !View.Family->EngineShowFlags.Wireframe;
 	const bool bOutputInHDR = IsPostProcessingOutputInHDR();
 
 	PassSequence.SetEnabled(EPass::Tonemap, bUseToneMapper);
@@ -2996,6 +3002,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		PassSequence.SetEnabled(EPass::FXAA, View.AntiAliasingMethod == AAM_FXAA);
 		PassSequence.SetEnabled(EPass::SMAA, View.AntiAliasingMethod == AAM_SMAA);
 		PassSequence.SetEnabled(EPass::PostProcessMaterialAfterTonemapping, PostProcessMaterialAfterTonemappingChain.Num() != 0);
+		PassSequence.SetEnabled(EPass::VisualizeHDR, bVisualizeHDR);
 
 		for (const TSharedRef<ISceneViewExtension>& ViewExtension : View.Family->ViewExtensions)
 		{
@@ -3353,6 +3360,8 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			
 			EyeAdaptationSetupInputs.bUseBasicEyeAdaptation = bUseBasicEyeAdaptation;
 			EyeAdaptationSetupInputs.bUseHistogramEyeAdaptation = bUseHistogramEyeAdaptation;
+			// AEM_Basic doesn't produce a histogram; ask for one when the VisualizeHDR overlay is on.
+			EyeAdaptationSetupInputs.bGenerateHistogramForVisualize = bVisualizeHDR && bUseBasicEyeAdaptation;
 			EyeAdaptationSetupInputs.BloomSetup_EyeAdaptation = FScreenPassTexture(TryRegisterExternalTexture(GraphBuilder, View.PrevViewInfo.MobileBloomSetup_EyeAdaptation), View.PrevViewInfo.MobileBloomSetup_EyeAdaptationViewSize);
 			if (!EyeAdaptationSetupInputs.BloomSetup_EyeAdaptation.IsValid())
 			{
@@ -3360,6 +3369,9 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			}
 
 			FMobileEyeAdaptationSetupOutputs EyeAdaptationSetupOutputs = AddMobileEyeAdaptationSetupPass(GraphBuilder, View, EyeAdaptationParameters, EyeAdaptationSetupInputs);
+
+			// Buffer for VisualizeHDR.
+			VisualizeHDRHistogramSRV = EyeAdaptationSetupOutputs.VisualizeHDRHistogramSRV;
 
 			FMobileEyeAdaptationInputs EyeAdaptationInputs;
 			EyeAdaptationInputs.bUseBasicEyeAdaptation = bUseBasicEyeAdaptation;
@@ -3499,6 +3511,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		PassSequence.SetEnabled(EPass::FXAA, false);
 		PassSequence.SetEnabled(EPass::SMAA, false);
 		PassSequence.SetEnabled(EPass::PostProcessMaterialAfterTonemapping, false);
+		PassSequence.SetEnabled(EPass::VisualizeHDR, false);
 		PassSequence.Finalize();
 	}
 
@@ -3629,6 +3642,18 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		{
 			FPostProcessMaterialInputs PostProcessMaterialInputs = GetPostProcessMaterialInputs(FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor));
 			AddVisualizeBufferMaterialPass(GraphBuilder, View, BL_SceneColorAfterTonemapping, PostProcessMaterialInputs, bOutputInHDR, VisualizeBufferContext);
+		}
+
+		if (PassSequence.IsEnabled(EPass::VisualizeHDR))
+		{
+			FVisualizeHDRInputs PassInputs;
+			PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeHDR, PassInputs.OverrideOutput);
+			PassInputs.SceneColor = SceneColor;
+			PassInputs.SceneColorBeforeTonemap = FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorBeforeTonemapSlice);
+			PassInputs.HistogramBuffer = VisualizeHDRHistogramSRV;
+			PassInputs.EyeAdaptationBuffer = LastEyeAdaptationBuffer;
+			PassInputs.EyeAdaptationParameters = &EyeAdaptationParameters;
+			SceneColor = AddVisualizeHDRPass(GraphBuilder, View, PassInputs);
 		}
 
 	}
