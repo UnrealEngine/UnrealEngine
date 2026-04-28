@@ -1122,6 +1122,12 @@ void SAnimationEditorViewportTabBody::BindCommands()
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &SAnimationEditorViewportTabBody::IsBoneDrawModeSet, (int32)EBoneDrawMode::All));
 
+	CommandList.MapAction(
+		ViewportShowMenuCommands.ToggleShowBoneDrawAll,
+		FExecuteAction::CreateSP(this, &SAnimationEditorViewportTabBody::ToggleShowAllBones),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SAnimationEditorViewportTabBody::IsBoneDrawModeSet, (int32)EBoneDrawMode::All));
+
 	CommandList.EndGroup();
 
 	// Set bone local axes mode
@@ -1712,6 +1718,18 @@ bool SAnimationEditorViewportTabBody::IsBoneDrawModeSet(int32 BoneDrawMode) cons
 	}
 
 	return false;
+}
+
+void SAnimationEditorViewportTabBody::ToggleShowAllBones()
+{
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		const EBoneDrawMode::Type DrawMode = IsBoneDrawModeSet(static_cast<int32>(EBoneDrawMode::All)) ? 
+			EBoneDrawMode::None : 
+			EBoneDrawMode::All;
+
+		AnimViewportClient->SetBoneDrawMode(DrawMode);
+	}
 }
 
 void SAnimationEditorViewportTabBody::OnSetLocalAxesMode(int32 LocalAxesMode)
