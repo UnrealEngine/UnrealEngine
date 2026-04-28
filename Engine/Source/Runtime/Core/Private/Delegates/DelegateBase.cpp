@@ -3,6 +3,8 @@
 #include "Delegates/DelegateBase.h"
 
 #if UE_DELEGATE_CHECK_LIFETIME
+#include "Misc/ScopeLock.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Modules/ModuleManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDelegates, Log, All);
@@ -13,7 +15,7 @@ using FMulticastRegistrationsPerModule = TMap<FName, FDelegatesRegistrationsToCa
 struct FMulticastDelegateTrackerData
 {
 	FMulticastRegistrationsPerModule LiveRegistrationsPerModule;
-	FCriticalSection LiveRegistrationsPerModuleLock;
+	FTransactionallySafeCriticalSection LiveRegistrationsPerModuleLock;
 	TMpscQueue<FDelegateHandle> UnregisteredDelegates;
 };
 
@@ -38,7 +40,7 @@ void FMulticastDelegateTracker::RegisterDelegateInstance(FDelegateHandle Delegat
 
 		FMulticastDelegateTrackerData& TrackerData = GMulticastDelegateTrackerData();
 
-		FScopeLock Lock(&TrackerData.LiveRegistrationsPerModuleLock);
+		UE::TScopeLock Lock(TrackerData.LiveRegistrationsPerModuleLock);
 		FDelegatesRegistrationsToCallingFunctions& MulticastRegistrations = TrackerData.LiveRegistrationsPerModule.FindOrAdd(ModuleName);
 		MulticastRegistrations.Add(DelegateHandle, CallingFunctionName);
 	}
@@ -59,7 +61,7 @@ static void RemoveDestroyedMulticastsFromLiveSet()
 	TRACE_CPUPROFILER_EVENT_SCOPE(RemoveDestroyedMulticastsFromLiveSet);
 
 	FMulticastDelegateTrackerData& TrackerData = GMulticastDelegateTrackerData();
-	FScopeLock Lock(&TrackerData.LiveRegistrationsPerModuleLock);
+	UE::TScopeLock Lock(TrackerData.LiveRegistrationsPerModuleLock);
 
 	FDelegateHandle DelegateRegistrationToRemove;
 	while (TrackerData.UnregisteredDelegates.Dequeue(DelegateRegistrationToRemove))
@@ -85,7 +87,7 @@ void FMulticastDelegateTracker::CheckForStaleDelegatesInModules(TConstArrayView<
 		RemoveDestroyedMulticastsFromLiveSet();
 
 		FMulticastDelegateTrackerData& TrackerData = GMulticastDelegateTrackerData();
-		FScopeLock Lock(&TrackerData.LiveRegistrationsPerModuleLock);
+		UE::TScopeLock Lock(TrackerData.LiveRegistrationsPerModuleLock);
 
 		// Now find all live delegate registrations for each of those modules, and report them
 		for (FName ModuleName : ModuleNames)
