@@ -36,7 +36,7 @@ public:
 	FIntVector2 GridResolution;
 
 	/* Depth texture sent to material. */
-	UPROPERTY(EditAnywhere, Category = "Composite")
+	UPROPERTY(EditAnywhere, Category = "Composite", meta = (AllowedClasses = "/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/Engine.TextureRenderTarget2D, /Script/MediaAssets.MediaTexture"))
 	TObjectPtr<UTexture> DepthTexture;
 
 	/* Scale factor sent to material, to convert depth units into Unreal units. */
