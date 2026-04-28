@@ -215,7 +215,7 @@ struct FNiagaraGrid2DLegacyTiled2DInfo
 	void CopyTo2D(FRDGBuilder& GraphBuilder, FRDGTexture* SourceTexture, FRHITexture* DestinationTextureRHI, const TCHAR* NameIfNotRegistered) const
 	{
 		const FRHITextureDesc& DestTextureDesc = DestinationTextureRHI->GetDesc();
-		if (ensureMsgf(DestTextureDesc.Dimension != ETextureDimension::Texture2D, TEXT("Destination for Grid2D copy is invalid type (%d), copy will fail"), DestTextureDesc.Dimension))
+		if (ensureMsgf(DestTextureDesc.Dimension != ETextureDimension::Texture2D, TEXT("Destination for Grid2D copy is invalid type (%d), copy will fail"), EnumToUnderlyingType(DestTextureDesc.Dimension)))
 		{
 			return;
 		}
@@ -248,7 +248,7 @@ struct FNiagaraGrid2DLegacyTiled2DInfo
 		check(Src != nullptr && Dst != nullptr);
 
 		const FRHITextureDesc& DestTextureDesc = Dst->GetDesc();
-		if (ensureMsgf(DestTextureDesc.Dimension != ETextureDimension::Texture2D, TEXT("Destination for Grid2D copy is invalid type (%d), copy will fail"), DestTextureDesc.Dimension))
+		if (ensureMsgf(DestTextureDesc.Dimension != ETextureDimension::Texture2D, TEXT("Destination for Grid2D copy is invalid type (%d), copy will fail"), EnumToUnderlyingType(DestTextureDesc.Dimension)))
 		{
 			return;
 		}

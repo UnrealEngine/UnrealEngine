@@ -309,7 +309,7 @@ private:
 				StateStr = TEXT("SerializeGuidCache");
 				break;
 			default:
-				ensureMsgf(false, TEXT("FCheckpointStepHelper: Unsupported checkpoint state: %d"), CheckpointState);
+				ensureMsgf(false, TEXT("FCheckpointStepHelper: Unsupported checkpoint state: %d"), EnumToUnderlyingType(CheckpointState));
 				break;
 			}
 

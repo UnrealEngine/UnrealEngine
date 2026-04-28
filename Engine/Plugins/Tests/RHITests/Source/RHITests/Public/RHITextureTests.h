@@ -260,7 +260,7 @@ public:
 		const uint32 Height = 32;
 
 		bool bResult = true;
-		FString TestName = FString::Printf(TEXT("Test_RHIFormat (%s, %s, %s, %lld)"), GPixelFormats[ResourceFormat].Name, GPixelFormats[SRVFormat].Name, GPixelFormats[UAVFormat].Name, Flags);
+		FString TestName = FString::Printf(TEXT("Test_RHIFormat (%s, %s, %s, %lld)"), GPixelFormats[ResourceFormat].Name, GPixelFormats[SRVFormat].Name, GPixelFormats[UAVFormat].Name, EnumToUnderlyingType(Flags));
 		{
 			FRHITextureCreateDesc Desc =
 				FRHITextureCreateDesc::Create2D(*TestName, Width, Height, ResourceFormat)

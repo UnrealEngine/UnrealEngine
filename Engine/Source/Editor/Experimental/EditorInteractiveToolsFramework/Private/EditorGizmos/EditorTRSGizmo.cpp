@@ -1799,7 +1799,7 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 		const ETransformGizmoPartIdentifier ModeLastHitPart = GetCurrentModeLastHitPart();
 		if (HitPart != ModeLastHitPart)
 		{
-			UE_LOGF(LogEditorTRSGizmo, Verbose, "Changing indirect target to %i", HitPart);
+			UE_LOGF(LogEditorTRSGizmo, Verbose, "Changing indirect target to %i", EnumToUnderlyingType(HitPart));
 			// When changing target hit parts in the middle of an interaction:
 			// 1. Stop the current edit action
 			// 2. Prepare to start a new edit action

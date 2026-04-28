@@ -2654,7 +2654,7 @@ bool FOpenXRHMD::AllocateSwapchainTextures_RenderThread(const FOpenXRSwapchainPr
 				InSwapchainProperties.ArraySize,
 				InSwapchainProperties.NumMips,
 				InSwapchainProperties.NumSamples,
-				InSwapchainProperties.CreateFlags);
+				EnumToUnderlyingType(InSwapchainProperties.CreateFlags));
 			
         	InOutSwapchain->SetDebugLabel(InSwapchainProperties.DebugName);
 			return true;

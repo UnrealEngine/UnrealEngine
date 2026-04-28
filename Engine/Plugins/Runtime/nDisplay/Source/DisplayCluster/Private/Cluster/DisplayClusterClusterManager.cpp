@@ -597,7 +597,7 @@ bool FDisplayClusterClusterManager::DropNode(const FString& NodeId, IPDisplayClu
 		}
 	}
 
-	UE_LOGF(LogDisplayClusterCluster, Log, "Requested node '%ls' drop, reason=%u", *NodeId, DropReason);
+	UE_LOGF(LogDisplayClusterCluster, Log, "Requested node '%ls' drop, reason=%u", *NodeId, EnumToUnderlyingType(DropReason));
 
 	// User requests are sent to the desired nodes as "exit" like commands
 	if (DropReason == IPDisplayClusterClusterManager::ENodeDropReason::UserRequest)

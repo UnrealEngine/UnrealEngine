@@ -32,7 +32,7 @@ namespace UE::StateTree::Conditions
 		case EGenericAICheck::GreaterOrEqual:
 			return EComparisonOperator::GreaterOrEqual;
 		default:
-			ensureMsgf(false, TEXT("Unhandled operator %d"), Operator);
+			ensureMsgf(false, TEXT("Unhandled operator %d"), EnumToUnderlyingType(Operator));
 			return EComparisonOperator::Equal;
 		}
 	}

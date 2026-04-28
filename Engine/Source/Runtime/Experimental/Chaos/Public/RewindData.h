@@ -1182,22 +1182,22 @@ inline FString ToStringHelper(const FRealSingle Val)
 
 inline FString ToStringHelper(const EObjectStateType Val)
 {
-	return FString::Printf(TEXT("%d"), Val);
+	return FString::Printf(TEXT("%d"), EnumToUnderlyingType(Val));
 }
 
 inline FString ToStringHelper(const EPlasticityType Val)
 {
-	return FString::Printf(TEXT("%d"), Val);
+	return FString::Printf(TEXT("%d"), EnumToUnderlyingType(Val));
 }
 
 inline FString ToStringHelper(const EJointForceMode Val)
 {
-	return FString::Printf(TEXT("%d"), Val);
+	return FString::Printf(TEXT("%d"), EnumToUnderlyingType(Val));
 }
 
 inline FString ToStringHelper(const EJointMotionType Val)
 {
-	return FString::Printf(TEXT("%d"), Val);
+	return FString::Printf(TEXT("%d"), EnumToUnderlyingType(Val));
 }
 
 inline FString ToStringHelper(const bool Val)

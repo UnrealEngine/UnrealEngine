@@ -207,7 +207,7 @@ namespace UE::PixelStreaming2
 	using namespace UE::AVCodecCore::VP9;
 	inline FEpicRtcParameterPairArray* CreateVP9Format(EProfile Profile)
 	{
-		FString ProfileIdString = FString::Printf(TEXT("%d"), Profile);
+		FString ProfileIdString = FString::Printf(TEXT("%d"), EnumToUnderlyingType(Profile));
 		return new FEpicRtcParameterPairArray(
 			{
 				new FEpicRtcParameterPair(new FEpicRtcString(TEXT("profile-id")), new FEpicRtcString(ProfileIdString)) //

@@ -51,7 +51,7 @@ namespace UsdToUnreal::NaniteAssemblyUtils
 	{
 		UE_LOGF(LogUsd, Log, "// -----------------------------------------------------------------------------------");
 		UE_LOGF(LogUsd, Log, "// FMeshEntry ");
-		UE_LOGF(LogUsd, Log, "// .. catg: %d", Category);
+		UE_LOGF(LogUsd, Log, "// .. catg: %d", EnumToUnderlyingType(Category));
 		UE_LOGF(LogUsd, Log, "// .. path: %ls", *PrimPath.GetString());
 		UE_LOGF(LogUsd, Log, "// ..  uid: %ls", *NodeUid);
 		for (int32 Index = 0; Index < TransformStack.Num(); ++Index)

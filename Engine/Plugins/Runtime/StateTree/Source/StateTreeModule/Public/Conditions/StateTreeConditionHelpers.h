@@ -32,7 +32,7 @@ namespace UE::StateTree::Conditions
 		case EComparisonOperator::GreaterOrEqual:
 			return Left >= Right;
 		default:
-			ensureMsgf(false, TEXT("Unhandled operator %d"), Operator);
+			ensureMsgf(false, TEXT("Unhandled operator %d"), EnumToUnderlyingType(Operator));
 			return false;
 		}
 	}

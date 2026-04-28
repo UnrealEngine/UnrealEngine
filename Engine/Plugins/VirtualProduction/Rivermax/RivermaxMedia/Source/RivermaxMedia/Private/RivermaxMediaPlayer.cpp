@@ -729,7 +729,7 @@ namespace UE::RivermaxMedia
 			}
 			default:
 			{
-				ensureMsgf(false, TEXT("Unhandled pixel format (%d) given to Rivermax MediaSample converter"), SamplePtr->GetInputFormat());
+				ensureMsgf(false, TEXT("Unhandled pixel format (%d) given to Rivermax MediaSample converter"), EnumToUnderlyingType(SamplePtr->GetInputFormat()));
 				return false;
 			}
 			}

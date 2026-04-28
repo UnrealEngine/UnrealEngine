@@ -195,7 +195,7 @@ namespace Chaos
 			case EConstraintType::NoneType:
 			default:
 				{
-					ensureMsgf(false, TEXT("Attempted to Serialize a Constraint type not supported yet | Constraint Type [%d]"), ConstraintType);
+					ensureMsgf(false, TEXT("Attempted to Serialize a Constraint type not supported yet | Constraint Type [%d]"), EnumToUnderlyingType(ConstraintType));
 					break;
 				}
 		}
@@ -347,7 +347,7 @@ namespace Chaos
 			case EConstraintType::CharacterGroundConstraintType:
 			default:
 				{
-					ensureMsgf(false, TEXT("Attempted to serialize an unsupported constraint type | Type [%d]"), Type);
+					ensureMsgf(false, TEXT("Attempted to serialize an unsupported constraint type | Type [%d]"), EnumToUnderlyingType(Type));
 					break;
 				}
 		}

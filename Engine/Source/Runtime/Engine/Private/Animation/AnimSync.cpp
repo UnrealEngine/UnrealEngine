@@ -530,7 +530,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		switch(Scope)
 		{
 		default:
-			ensureMsgf(false, TEXT("FAnimSync::CreateUninitializedTickRecordInScope: Scope has invalid value %d"), Scope);
+			ensureMsgf(false, TEXT("FAnimSync::CreateUninitializedTickRecordInScope: Scope has invalid value %d"), EnumToUnderlyingType(Scope));
 			// Fall through
 
 		case EAnimSyncGroupScope::Local:

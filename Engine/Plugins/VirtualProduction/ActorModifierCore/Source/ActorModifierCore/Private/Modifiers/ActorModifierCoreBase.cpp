@@ -818,7 +818,7 @@ void UActorModifierCoreBase::InitializeModifier(EActorModifierCoreEnableReason I
 			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 			, *GetNameSafe(GetClass())
 			, *GetModifierName().ToString()
-			, InReason);
+			, EnumToUnderlyingType(InReason));
 
 		// add the modifier to our new actor stack
 		OnModifierAdded(InReason);
@@ -846,7 +846,7 @@ void UActorModifierCoreBase::UninitializeModifier(EActorModifierCoreDisableReaso
 			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 			, *GetNameSafe(GetClass())
 			, *GetModifierName().ToString()
-			, InReason);
+			, EnumToUnderlyingType(InReason));
 
 		const bool bWasModifierEnabled = bModifierEnabled;
 

@@ -220,7 +220,7 @@ public:
 
 		case EYCbCrModelConversion::None: // None value is not expected, otherwise it should be using FGoogleARCoreCameraOverlayPS shader instead.
 		default:
-			UE_LOGF(LogTemp, Error, "Unexpected YCbCr Model conversion: %d", YCbCrConversion.YCbCrModelConversion);
+			UE_LOGF(LogTemp, Error, "Unexpected YCbCr Model conversion: %d", EnumToUnderlyingType(YCbCrConversion.YCbCrModelConversion));
 			break;
 		}
 

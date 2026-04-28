@@ -1154,7 +1154,7 @@ FRigVMTemplateArgumentType FUtils::GetRigVMArgTypeFromParamType(const FAnimNextP
 		CPPTypeString = RigVMTypeUtils::UInt32Type;
 		break;
 	case EPropertyBagPropertyType::Int64:
-		ensureMsgf(false, TEXT("Unhandled value type %d"), InParamType.ValueType);
+		ensureMsgf(false, TEXT("Unhandled value type %d"), EnumToUnderlyingType(InParamType.ValueType));
 		break;
 	case EPropertyBagPropertyType::Float:
 		CPPTypeString = RigVMTypeUtils::FloatType;
@@ -1169,7 +1169,7 @@ FRigVMTemplateArgumentType FUtils::GetRigVMArgTypeFromParamType(const FAnimNextP
 		CPPTypeString = RigVMTypeUtils::FStringType;
 		break;
 	case EPropertyBagPropertyType::Text:
-		ensureMsgf(false, TEXT("Unhandled value type %d"), InParamType.ValueType);
+		ensureMsgf(false, TEXT("Unhandled value type %d"), EnumToUnderlyingType(InParamType.ValueType));
 		break;
 	case EPropertyBagPropertyType::Enum:
 		CPPTypeString = RigVMTypeUtils::CPPTypeFromEnum(Cast<UEnum>(InParamType.ValueTypeObject.Get()));
@@ -1184,17 +1184,17 @@ FRigVMTemplateArgumentType FUtils::GetRigVMArgTypeFromParamType(const FAnimNextP
 		ArgType.CPPTypeObject = const_cast<UObject*>(InParamType.ValueTypeObject.Get());
 		break;
 	case EPropertyBagPropertyType::SoftObject:
-		ensureMsgf(false, TEXT("Unhandled value type %d"), InParamType.ValueType);
+		ensureMsgf(false, TEXT("Unhandled value type %d"), EnumToUnderlyingType(InParamType.ValueType));
 		break;
 	case EPropertyBagPropertyType::Class:
 		CPPTypeString = RigVMTypeUtils::CPPTypeFromObject(Cast<UClass>(InParamType.ValueTypeObject.Get()), RigVMTypeUtils::EClassArgType::AsClass);
 		ArgType.CPPTypeObject = const_cast<UObject*>(InParamType.ValueTypeObject.Get());
 		break;
 	case EPropertyBagPropertyType::SoftClass:
-		ensureMsgf(false, TEXT("Unhandled value type %d"), InParamType.ValueType);
+		ensureMsgf(false, TEXT("Unhandled value type %d"), EnumToUnderlyingType(InParamType.ValueType));
 		break;
 	default:
-		ensureMsgf(false, TEXT("Unhandled value type %d"), InParamType.ValueType);
+		ensureMsgf(false, TEXT("Unhandled value type %d"), EnumToUnderlyingType(InParamType.ValueType));
 		break;
 	}
 
@@ -1207,7 +1207,7 @@ FRigVMTemplateArgumentType FUtils::GetRigVMArgTypeFromParamType(const FAnimNextP
 		CPPTypeString = FString::Printf(RigVMTypeUtils::TArrayTemplate, *CPPTypeString);
 		break;
 	default:
-		ensureMsgf(false, TEXT("Unhandled container type %d"), InParamType.ContainerType);
+		ensureMsgf(false, TEXT("Unhandled container type %d"), EnumToUnderlyingType(InParamType.ContainerType));
 		break;
 	}
 

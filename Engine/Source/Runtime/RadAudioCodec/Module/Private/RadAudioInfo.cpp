@@ -356,7 +356,7 @@ FDecodeResult FRadAudioInfo::Decode(const uint8* CompressedData, const int32 Com
 		if (BlockResult != RadAExamineBlockResult::Valid)
 		{
 			// The splitting system should ensure that we only ever get complete blocks - so this is bizarre.
-			UE_LOGF(LogRadAudioDecoder, Warning, "Invalid block in FRadAudioInfo::Decode: Result = %d, RemnSize = %d", BlockResult, RemnCompressedDataSize);
+			UE_LOGF(LogRadAudioDecoder, Warning, "Invalid block in FRadAudioInfo::Decode: Result = %d, RemnSize = %d", EnumToUnderlyingType(BlockResult), RemnCompressedDataSize);
 			if (RemnCompressedDataSize >= 8)
 			{
 				UE_LOGF(LogRadAudioDecoder, Warning, "First 8 bytes of buffer: 0x%02x 0x%02x 0x%02x 0x%02x:0x%02x 0x%02x 0x%02x 0x%02x", 

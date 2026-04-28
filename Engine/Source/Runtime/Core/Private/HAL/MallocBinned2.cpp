@@ -1036,7 +1036,7 @@ void FMallocBinned2::FlushCurrentThreadCacheInternal(bool bNewEpochOnly)
 void FMallocBinned2::CanaryFail(const FPoolHeader* Header) const
 {
 #if BINNED2_FORK_SUPPORT
-	UE_LOGF(LogMemory, Fatal, "FMallocBinned2 Attempt to realloc an unrecognized block %p   canary == 0x%x != 0x%x or 0x%x ", (void*)Header, (int32)Header->CanaryAndForkState, CurrentCanary, OldCanary);
+	UE_LOGF(LogMemory, Fatal, "FMallocBinned2 Attempt to realloc an unrecognized block %p   canary == 0x%x != 0x%x or 0x%x ", (void*)Header, (int32)Header->CanaryAndForkState, EnumToUnderlyingType(CurrentCanary), EnumToUnderlyingType(OldCanary));
 #else
 	UE_LOGF(LogMemory, Fatal, "FMallocBinned2 Attempt to realloc an unrecognized block %p   canary == 0x%x != 0x%x", (void*)Header, (int32)Header->CanaryAndForkState, int(CurrentCanary));
 #endif
