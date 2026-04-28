@@ -88,7 +88,7 @@ static void SaveStructMember(FMemberBuilder& Out, const void* Struct, const FOve
 {
 	FMemberBuilder TempBuilder;
 	const void* MemberDefault = Default ? At(Default, Member.Offset) : nullptr;
-	const FStructDeclaration& Declaration = SaveStructOverrides(TempBuilder, At(Struct, Member.Offset), Override, MemberDefault, Member.Id, Ctx, false);
+	const FStructDeclaration& Declaration = SaveStructOverrides(TempBuilder, At(Struct, Member.Offset), Override, FBaseline(MemberDefault), Member.Id, Ctx, false);
 
 	FBuiltStruct* Result = TempBuilder.IsEmpty() ? nullptr : TempBuilder.BuildAndReset(Ctx.Scratch, Declaration, Ctx.Schemas.GetDebug());
 

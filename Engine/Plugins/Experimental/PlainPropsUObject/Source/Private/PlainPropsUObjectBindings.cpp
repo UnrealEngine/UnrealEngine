@@ -923,7 +923,7 @@ void FInstancedStructBinding::Save(FMemberBuilder& Dst, const FInstancedStruct& 
 	}
 	else 
 	{
-		Dst.AddStruct(MemberIds[1], BindId, SaveStructDelta(Src.GetMemory(), GUE.Defaults.Get(BindId), BindId, Ctx));
+		Dst.AddStruct(MemberIds[1], BindId, SaveStructDelta(Src.GetMemory(), FBaseline(nullptr), BindId, Ctx));
 	}
 }
 
@@ -1045,6 +1045,7 @@ public:
 		// Todo: Ownership / memory leak
 		ICustomBinding* Leak = new FInterfaceBinding(Property->InterfaceClass);
 		GUE.Customs.BindStruct(BindId, *Leak, FStructDeclarationPtr(Declaration), {});
+		GUE.Defaults.BindZeroes(BindId, Property->GetElementSize(), Property->GetMinAlignment());
 
 		return BindId;
 	}
@@ -2585,6 +2586,7 @@ class FSetBindings
 		// Todo: Ownership / memory leak
 		TSetPropertyBinding<ItemKind>* Leak = new TSetPropertyBinding<ItemKind>(Property, Elem);
 		GUE.Customs.BindStruct(Both.BindId, *Leak, Leak->DeclareCustom(Both.DeclId), {});
+		GUE.Defaults.BindZeroes(Both.BindId, Property->GetElementSize(), Property->GetMinAlignment());
 	}
 
 	void DeltaBindNew(FSetProperty* Property, FMemberBinding Elem, FBothStructId Both)
@@ -3189,6 +3191,7 @@ class FMapBindings
 		{
 			Out = new TMapPropertyCustomBinding<KeyKind, ValueKind>(Property, Members);
 			GUE.Customs.BindStruct(BothPair.BindId, *Out, Out->Declare(BothPair.DeclId), Inners);
+			GUE.Defaults.BindZeroes(BothPair.BindId, Property->GetElementSize(), Property->GetMinAlignment());
 		}
 		
 		*OutCustomId = BothPair.BindId;
@@ -4665,6 +4668,7 @@ struct FPlainPropsBindingScope
 		GUE.Defaults.BindZeroes<FColor>(Color.BindId);
 		GUE.Defaults.BindZeroes<FLinearColor>(LinearColor.BindId);
 		GUE.Defaults.BindZeroes<FInstancedStruct>(InstancedStruct.BindId);
+		GUE.Defaults.BindZeroes<FMulticastScriptDelegate>(InlineMulticast.BindId); 
 	}
 
 	~FPlainPropsBindingScope()
@@ -4674,6 +4678,7 @@ struct FPlainPropsBindingScope
 		GUE.Defaults.Drop(Color.BindId);
 		GUE.Defaults.Drop(LinearColor.BindId);
 		GUE.Defaults.Drop(InstancedStruct.BindId);
+		GUE.Defaults.Drop(InlineMulticast.BindId);
 	}
 
 	TScopedStructBinding<FTransform, FDefaultRuntime> Transform;

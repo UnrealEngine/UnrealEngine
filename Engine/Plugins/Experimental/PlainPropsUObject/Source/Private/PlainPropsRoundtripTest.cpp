@@ -236,14 +236,7 @@ struct TCustomPropertyBinding final : ICustomBinding
 
 	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
 	{
-		const void* Default = Base.Get();
-		
-		// Do not perform a diff if we are saving via the override system because
-		// we want to save despite the value being the same as the default.
-		if (!Default || (GetSaveOverrides() != nullptr) || DiffCustom(Src, Default, Ctx))
-		{
-			Batch.Save(Dst, *static_cast<const Type*>(Src), Ctx);
-		}
+		Batch.Save(Dst, *static_cast<const Type*>(Src), Ctx);
 	}
 
 	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod) const override
@@ -334,11 +327,7 @@ public:
 	// If Arch, delta-serialize the matching part of the object inheritance chain
 	FBuiltStruct* SaveImpl(FBindId Id, const UStruct* Class, const UObject* Object, const UStruct* ArchClass, const UObject* Arch)
 	{
-		if (ArchClass == nullptr)
-		{
-			return SaveStruct(Object, Id, FlatCtx);
-		}
-		else if (Class == ArchClass)
+		if (ArchClass == nullptr || Class == ArchClass)
 		{
 			return SaveStructDelta(Object, FBaseline(Arch), Id, DeltaCtx);
 		}
@@ -1563,42 +1552,51 @@ struct FPlainPropsLinkerSandbox
 		FLinkerPropertyBatch Properties(LinkerSave);
 		FLinkerPropertyBindings Customs(Properties, GUE.Customs);
 		FBatchSaver BatchSaver(Customs.Overlay, LinkerSave.ExportMap.Num());
-		for (const FObjectExport& Export : LinkerSave.ExportMap)
+
 		{
-			const UStruct* Struct;
+			TRACE_CPUPROFILER_EVENT_SCOPE(SavePlainProps::BatchSave);
+			for (const FObjectExport& Export : LinkerSave.ExportMap)
+			{
+				const UStruct* Struct;
 #if PP_OVERRIDE_OBJECT_LOADING
-			bool bPropertyFallback = true;
-			if ((Struct = Cast<UStruct>(Export.Object)))
-			{
-				// Save data defined UStructs as meta structs (_C_META) with no archetype
-				check(!FOverridableManager::Get().GetOverriddenProperties(Export.Object));
-				FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Struct));
-				if (GUE.Customs.FindStruct(Id))
+				bool bPropertyFallback = true;
+				if ((Struct = Cast<UStruct>(Export.Object)))
 				{
-					BatchSaver.SaveMeta(Id, Struct);
-					bPropertyFallback = false;
+					// Save data defined UStructs as meta structs (_C_META) with no archetype
+					check(!FOverridableManager::Get().GetOverriddenProperties(Export.Object));
+					FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Struct));
+					if (GUE.Customs.FindStruct(Id))
+					{
+						BatchSaver.SaveMeta(Id, Struct);
+						bPropertyFallback = false;
+					}
 				}
-			}
-			if (bPropertyFallback)
+				if (bPropertyFallback)
 #endif
-			{
-				Struct = SkipEmptyBases(Export.Object->GetClass());
-				FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStruct(Struct));
-				if (const FOverriddenPropertySet* Overriddes = FOverridableManager::Get().GetOverriddenProperties(Export.Object))
 				{
-					BatchSaver.SaveObjectWithOverrides(Id, Export.Object, *Overriddes, Export.Object->GetArchetype());
-				}
-				else if (GUE.Schemas.FindStruct(Id))
-				{
-					BatchSaver.Save(Id, Export.Object, Export.Object->GetArchetype());
-				}
-				else
-				{
-					BatchSaver.Skip(Id, Export.Object);
+					Struct = SkipEmptyBases(Export.Object->GetClass());
+					FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStruct(Struct));
+					if (const FOverriddenPropertySet* Overriddes = FOverridableManager::Get().GetOverriddenProperties(Export.Object))
+					{
+						BatchSaver.SaveObjectWithOverrides(Id, Export.Object, *Overriddes, Export.Object->GetArchetype());
+					}
+					else if (GUE.Schemas.FindStruct(Id))
+					{
+						BatchSaver.Save(Id, Export.Object, Export.Object->GetArchetype());
+					}
+					else
+					{
+						BatchSaver.Skip(Id, Export.Object);
+					}
 				}
 			}
 		}
-		TArray64<uint8> StableData = BatchSaver.Write();
+
+		TArray64<uint8> StableData;
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(SavePlainProps::BatchWrite);
+			StableData = BatchSaver.Write();
+		}
 
 		FSavedPackage& SavedPackage = SavedPackages.FindOrAdd(PackageName);
 		SavedPackage.PackageName = PackageName;
