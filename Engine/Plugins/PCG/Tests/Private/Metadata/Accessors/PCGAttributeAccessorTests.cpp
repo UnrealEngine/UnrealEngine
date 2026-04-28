@@ -30,7 +30,11 @@
 //  - CopyToSameType:                     CopyTo copies values between same-type accessors (float, vector, string)
 //  - CopyToPartialRange:                 CopyTo copies a sub-range leaving untouched entries at their defaults
 //  - CopyToConstructibleType:            CopyTo with AllowConstructible copies between constructible types (float->double)
+//  - CopyToConstructibleType::Array:     CopyTo with AllowConstructible copies between constructible array types (TArray<float>->TArray<double>)
 //  - CopyToBroadcastableType:            CopyTo with AllowBroadcast copies between broadcastable types (float->FVector)
+//  - CopyToBroadcastableType::Array:     CopyTo with AllowBroadcast copies between broadcastable array types (TArray<float>->TArray<FVector>)
+//  - CopyToSameType::Array:              CopyTo copies between same-type array attributes (TArray<float>->TArray<float>) over multiple entries
+//  - CopyToSingleValueIntoArray:         CopyTo packs N source single values into one dest array entry under AllowRangeOfValuesIntoSingleContainer (SameType, Constructible, Broadcast)
 //  - CompressedArrayRoundTrip:           SetRange/GetRange round-trip on a compressed TArray<FString> attribute preserves duplicate array payloads
 // =============================================================================
 
@@ -1357,6 +1361,355 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribu
 	SECTION("CopyTo float->FVector with large count")
 	{
 		ExecuteTest(1024, EPCGAttributeAccessorFlags::AllowBroadcast, /*bShouldFail=*/false);
+	}
+}
+
+// Tests that CopyTo with AllowConstructible copies between array attributes whose element types are constructible
+// (TArray<float>->TArray<double>), fails without the flag, and works with larger element counts. Each entry has a
+// different array length so the test also covers the per-entry buffer allocation path.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::CopyToConstructibleType::Array", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	auto ExecuteTest = [this](int32 Count, EPCGAttributeAccessorFlags Flags, bool bShouldFail)
+	{
+		// Source: TArray<float>
+		UPCGBasePointData* SrcPointData = CreatePointData();
+		FPCGMetadataAttributeBase* SrcArrayAttr = SrcPointData->MutableMetadata()->CreateAttribute<TArray<float>>(TEXT("SrcArrayFloat"), {}, true, false);
+		REQUIRE(SrcArrayAttr);
+		SrcPointData->SetNumPoints(Count);
+		TPCGValueRange<int64> SrcEntryRange = SrcPointData->GetMetadataEntryValueRange();
+		TArray<TArray<float>> Values;
+		Values.SetNum(Count);
+
+		FRandomStream RandomStream(42);
+
+		for (int32 i = 0; i < Count; ++i)
+		{
+			SrcEntryRange[i] = SrcPointData->MutableMetadata()->AddEntry();
+			const int32 ArrayNum = RandomStream.RandRange(2, 5);
+			Values[i].SetNumUninitialized(ArrayNum);
+			for (int32 j = 0; j < ArrayNum; ++j)
+			{
+				Values[i][j] = RandomStream.FRand();
+			}
+			SrcArrayAttr->SetValue(SrcEntryRange[i], Values[i]);
+		}
+
+		TUniquePtr<IPCGAttributeAccessor> SrcArrayAccessor = PCGAttributeAccessorHelpers::CreateAccessor(SrcArrayAttr, SrcPointData->MutableMetadata());
+		TUniquePtr<const IPCGAttributeAccessorKeys> SrcKeys = PCGAttributeAccessorHelpers::CreateConstKeys(SrcPointData, FPCGAttributePropertySelector::CreateAttributeSelector(TEXT("SrcArrayFloat")));
+		REQUIRE(SrcKeys);
+
+		// Destination: TArray<double>
+		UPCGBasePointData* DestPointData = CreatePointData();
+		FPCGMetadataAttributeBase* DestArrayAttr = DestPointData->MutableMetadata()->CreateAttribute<TArray<double>>(TEXT("DestArrayDouble"), {}, true, false);
+		REQUIRE(DestArrayAttr);
+		DestPointData->SetNumPoints(Count);
+		TPCGValueRange<int64> DestEntryRange = DestPointData->GetMetadataEntryValueRange();
+
+		TUniquePtr<IPCGAttributeAccessor> DestArrayAccessor = PCGAttributeAccessorHelpers::CreateAccessor(DestArrayAttr, DestPointData->MutableMetadata());
+		TUniquePtr<IPCGAttributeAccessorKeys> DestKeys = PCGAttributeAccessorHelpers::CreateKeys(DestPointData, FPCGAttributePropertySelector::CreateAttributeSelector(TEXT("DestArrayDouble")));
+		REQUIRE(DestKeys);
+
+		REQUIRE(SrcArrayAccessor->CopyTo(*SrcKeys, *DestArrayAccessor, *DestKeys, 0, Count, Flags) != bShouldFail);
+		if (!bShouldFail)
+		{
+			for (int32 i = 0; i < Count; ++i)
+			{
+				TConstArrayView<double> AttributeValues = DestArrayAttr->GetValueFromItemKey<TConstArrayView<double>>(DestEntryRange[i]);
+				REQUIRE_EQUAL(AttributeValues.Num(), Values[i].Num());
+				CHECK_THAT(Values[i], Catch::Matchers::RangeEquals(AttributeValues, [](const float a, const double b) { return static_cast<double>(a) == b; }));
+			}
+		}
+	};
+
+	SECTION("CopyTo TArray<float>->TArray<double> without AllowConstructible fails")
+	{
+		PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bSuppressErrors=*/true);
+		ExecuteTest(ValuesSize, EPCGAttributeAccessorFlags::StrictType, /*bShouldFail=*/true);
+		REQUIRE(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Error));
+	}
+
+	SECTION("CopyTo TArray<float>->TArray<double> with AllowConstructible succeeds")
+	{
+		ExecuteTest(ValuesSize, EPCGAttributeAccessorFlags::AllowConstructible, /*bShouldFail=*/false);
+	}
+
+	SECTION("CopyTo TArray<float>->TArray<double> with large count")
+	{
+		ExecuteTest(1024, EPCGAttributeAccessorFlags::AllowConstructible, /*bShouldFail=*/false);
+	}
+}
+
+// Tests that CopyTo with AllowBroadcast copies between array attributes whose element types are broadcastable
+// (TArray<float>->TArray<FVector>), fails without the flag, and works with larger element counts. Each entry has a
+// different array length so the test also covers the per-entry buffer allocation path.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::CopyToBroadcastableType::Array", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	auto ExecuteTest = [this](int32 Count, EPCGAttributeAccessorFlags Flags, bool bShouldFail)
+	{
+		// Source: TArray<float>
+		UPCGBasePointData* SrcPointData = CreatePointData();
+		FPCGMetadataAttributeBase* SrcArrayAttr = SrcPointData->MutableMetadata()->CreateAttribute<TArray<float>>(TEXT("SrcArrayFloat"), {}, true, false);
+		REQUIRE(SrcArrayAttr);
+		SrcPointData->SetNumPoints(Count);
+		TPCGValueRange<int64> SrcEntryRange = SrcPointData->GetMetadataEntryValueRange();
+		TArray<TArray<float>> Values;
+		Values.SetNum(Count);
+
+		FRandomStream RandomStream(42);
+
+		for (int32 i = 0; i < Count; ++i)
+		{
+			SrcEntryRange[i] = SrcPointData->MutableMetadata()->AddEntry();
+			const int32 ArrayNum = RandomStream.RandRange(2, 5);
+			Values[i].SetNumUninitialized(ArrayNum);
+			for (int32 j = 0; j < ArrayNum; ++j)
+			{
+				Values[i][j] = RandomStream.FRand();
+			}
+			SrcArrayAttr->SetValue(SrcEntryRange[i], Values[i]);
+		}
+
+		TUniquePtr<IPCGAttributeAccessor> SrcArrayAccessor = PCGAttributeAccessorHelpers::CreateAccessor(SrcArrayAttr, SrcPointData->MutableMetadata());
+		TUniquePtr<const IPCGAttributeAccessorKeys> SrcKeys = PCGAttributeAccessorHelpers::CreateConstKeys(SrcPointData, FPCGAttributePropertySelector::CreateAttributeSelector(TEXT("SrcArrayFloat")));
+		REQUIRE(SrcKeys);
+
+		// Destination: TArray<FVector>
+		UPCGBasePointData* DestPointData = CreatePointData();
+		FPCGMetadataAttributeBase* DestArrayAttr = DestPointData->MutableMetadata()->CreateAttribute<TArray<FVector>>(TEXT("DestArrayVector"), {}, false, false);
+		REQUIRE(DestArrayAttr);
+		DestPointData->SetNumPoints(Count);
+		TPCGValueRange<int64> DestEntryRange = DestPointData->GetMetadataEntryValueRange();
+
+		TUniquePtr<IPCGAttributeAccessor> DestArrayAccessor = PCGAttributeAccessorHelpers::CreateAccessor(DestArrayAttr, DestPointData->MutableMetadata());
+		TUniquePtr<IPCGAttributeAccessorKeys> DestKeys = PCGAttributeAccessorHelpers::CreateKeys(DestPointData, FPCGAttributePropertySelector::CreateAttributeSelector(TEXT("DestArrayVector")));
+		REQUIRE(DestKeys);
+
+		REQUIRE(SrcArrayAccessor->CopyTo(*SrcKeys, *DestArrayAccessor, *DestKeys, 0, Count, Flags) != bShouldFail);
+		if (!bShouldFail)
+		{
+			for (int32 i = 0; i < Count; ++i)
+			{
+				TConstArrayView<FVector> AttributeValues = DestArrayAttr->GetValueFromItemKey<TConstArrayView<FVector>>(DestEntryRange[i]);
+				REQUIRE_EQUAL(AttributeValues.Num(), Values[i].Num());
+				CHECK_THAT(Values[i], Catch::Matchers::RangeEquals(AttributeValues, [](const float a, const FVector& b) { return b == FVector(a); }));
+			}
+		}
+	};
+
+	SECTION("CopyTo TArray<float>->TArray<FVector> without AllowBroadcast fails")
+	{
+		PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bSuppressErrors=*/true);
+		ExecuteTest(ValuesSize, EPCGAttributeAccessorFlags::StrictType, /*bShouldFail=*/true);
+		REQUIRE(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Error));
+	}
+
+	SECTION("CopyTo TArray<float>->TArray<FVector> with AllowBroadcast succeeds")
+	{
+		ExecuteTest(ValuesSize, EPCGAttributeAccessorFlags::AllowBroadcast, /*bShouldFail=*/false);
+	}
+
+	SECTION("CopyTo TArray<float>->TArray<FVector> with large count")
+	{
+		ExecuteTest(1024, EPCGAttributeAccessorFlags::AllowBroadcast, /*bShouldFail=*/false);
+	}
+}
+
+// Tests that CopyTo copies between array attributes of the same type (TArray<float>->TArray<float>) over
+// multiple entries. The destination must contain every source entry's array, not just the first.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::CopyToSameType::Array", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	auto ExecuteTest = [this](int32 Count)
+	{
+		UPCGBasePointData* SrcPointData = CreatePointData();
+		FPCGMetadataAttributeBase* SrcArrayAttr = SrcPointData->MutableMetadata()->CreateAttribute<TArray<float>>(TEXT("SrcArrayFloat"), {}, true, false);
+		REQUIRE(SrcArrayAttr);
+		SrcPointData->SetNumPoints(Count);
+		TPCGValueRange<int64> SrcEntryRange = SrcPointData->GetMetadataEntryValueRange();
+		TArray<TArray<float>> Values;
+		Values.SetNum(Count);
+
+		FRandomStream RandomStream(42);
+		for (int32 i = 0; i < Count; ++i)
+		{
+			SrcEntryRange[i] = SrcPointData->MutableMetadata()->AddEntry();
+			const int32 ArrayNum = RandomStream.RandRange(2, 5);
+			Values[i].SetNumUninitialized(ArrayNum);
+			for (int32 j = 0; j < ArrayNum; ++j)
+			{
+				Values[i][j] = RandomStream.FRand();
+			}
+			SrcArrayAttr->SetValue(SrcEntryRange[i], Values[i]);
+		}
+
+		TUniquePtr<IPCGAttributeAccessor> SrcArrayAccessor = PCGAttributeAccessorHelpers::CreateAccessor(SrcArrayAttr, SrcPointData->MutableMetadata());
+		TUniquePtr<const IPCGAttributeAccessorKeys> SrcKeys = PCGAttributeAccessorHelpers::CreateConstKeys(SrcPointData, FPCGAttributePropertySelector::CreateAttributeSelector(TEXT("SrcArrayFloat")));
+		REQUIRE(SrcKeys);
+
+		UPCGBasePointData* DestPointData = CreatePointData();
+		FPCGMetadataAttributeBase* DestArrayAttr = DestPointData->MutableMetadata()->CreateAttribute<TArray<float>>(TEXT("DestArrayFloat"), {}, true, false);
+		REQUIRE(DestArrayAttr);
+		DestPointData->SetNumPoints(Count);
+		TPCGValueRange<int64> DestEntryRange = DestPointData->GetMetadataEntryValueRange();
+
+		TUniquePtr<IPCGAttributeAccessor> DestArrayAccessor = PCGAttributeAccessorHelpers::CreateAccessor(DestArrayAttr, DestPointData->MutableMetadata());
+		TUniquePtr<IPCGAttributeAccessorKeys> DestKeys = PCGAttributeAccessorHelpers::CreateKeys(DestPointData, FPCGAttributePropertySelector::CreateAttributeSelector(TEXT("DestArrayFloat")));
+		REQUIRE(DestKeys);
+
+		REQUIRE(SrcArrayAccessor->CopyTo(*SrcKeys, *DestArrayAccessor, *DestKeys, 0, Count));
+		for (int32 i = 0; i < Count; ++i)
+		{
+			TConstArrayView<float> AttributeValues = DestArrayAttr->GetValueFromItemKey<TConstArrayView<float>>(DestEntryRange[i]);
+			REQUIRE_EQUAL(AttributeValues.Num(), Values[i].Num());
+			CHECK_THAT(Values[i], Catch::Matchers::RangeEquals(AttributeValues));
+		}
+	};
+
+	SECTION("CopyTo TArray<float>->TArray<float> writes all entries")
+	{
+		ExecuteTest(ValuesSize);
+	}
+
+	SECTION("CopyTo TArray<float>->TArray<float> with large count")
+	{
+		ExecuteTest(1024);
+	}
+}
+
+// Tests the special case where CopyTo is asked to write multiple source entries from a single-value
+// attribute into a single container entry of an array attribute (DestKeys.GetNum() == 1). The special
+// case is gated by EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::CopyToSingleValueIntoArray", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	// Source: float attribute with ValuesSize entries.
+	UPCGBasePointData* SrcPointData = CreatePointData();
+	FPCGMetadataAttribute<float>* SrcAttr = SrcPointData->MutableMetadata()->CreateAttribute<float>(TEXT("SrcFloat"), 0.0f, true, false);
+	SrcPointData->SetNumPoints(ValuesSize);
+	TPCGValueRange<int64> SrcEntryRange = SrcPointData->GetMetadataEntryValueRange();
+	for (int32 i = 0; i < ValuesSize; ++i)
+	{
+		SrcEntryRange[i] = SrcPointData->MutableMetadata()->AddEntry();
+		SrcAttr->SetValue(SrcEntryRange[i], FloatValues[i]);
+	}
+
+	TUniquePtr<IPCGAttributeAccessor> SrcAccessor = PCGAttributeAccessorHelpers::CreateAccessor(SrcAttr, SrcPointData->MutableMetadata());
+	TUniquePtr<const IPCGAttributeAccessorKeys> SrcKeys = PCGAttributeAccessorHelpers::CreateConstKeys(SrcPointData, FPCGAttributePropertySelector::CreateAttributeSelector(TEXT("SrcFloat")));
+	REQUIRE(SrcKeys);
+
+	SECTION("float -> TArray<float> with single dest key collects all source values")
+	{
+		UPCGBasePointData* DestPointData = CreatePointData();
+		FPCGMetadataAttributeBase* DestArrayAttr = DestPointData->MutableMetadata()->CreateAttribute<TArray<float>>(TEXT("DestArrayFloat"), {}, true, false);
+		REQUIRE(DestArrayAttr);
+		DestPointData->SetNumPoints(1);
+		TPCGValueRange<int64> DestEntryRange = DestPointData->GetMetadataEntryValueRange();
+
+		TUniquePtr<IPCGAttributeAccessor> DestAccessor = PCGAttributeAccessorHelpers::CreateAccessor(DestArrayAttr, DestPointData->MutableMetadata());
+		TUniquePtr<IPCGAttributeAccessorKeys> DestKeys = PCGAttributeAccessorHelpers::CreateKeys(DestPointData, FPCGAttributePropertySelector::CreateAttributeSelector(TEXT("DestArrayFloat")));
+		REQUIRE(DestKeys);
+		REQUIRE_EQUAL(DestKeys->GetNum(), 1);
+
+		REQUIRE(SrcAccessor->CopyTo(*SrcKeys, *DestAccessor, *DestKeys, 0, ValuesSize, EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer));
+
+		TConstArrayView<float> ResultArray = DestArrayAttr->GetValueFromItemKey<TConstArrayView<float>>(DestEntryRange[0]);
+		REQUIRE_EQUAL(ResultArray.Num(), ValuesSize);
+		for (int32 i = 0; i < ValuesSize; ++i)
+		{
+			REQUIRE_EQUAL(ResultArray[i], FloatValues[i]);
+		}
+	}
+
+	SECTION("float -> TArray<double> with single dest key constructs all values")
+	{
+		UPCGBasePointData* DestPointData = CreatePointData();
+		FPCGMetadataAttributeBase* DestArrayAttr = DestPointData->MutableMetadata()->CreateAttribute<TArray<double>>(TEXT("DestArrayDouble"), {}, true, false);
+		REQUIRE(DestArrayAttr);
+		DestPointData->SetNumPoints(1);
+		TPCGValueRange<int64> DestEntryRange = DestPointData->GetMetadataEntryValueRange();
+
+		TUniquePtr<IPCGAttributeAccessor> DestAccessor = PCGAttributeAccessorHelpers::CreateAccessor(DestArrayAttr, DestPointData->MutableMetadata());
+		TUniquePtr<IPCGAttributeAccessorKeys> DestKeys = PCGAttributeAccessorHelpers::CreateKeys(DestPointData, FPCGAttributePropertySelector::CreateAttributeSelector(TEXT("DestArrayDouble")));
+		REQUIRE(DestKeys);
+		REQUIRE_EQUAL(DestKeys->GetNum(), 1);
+
+		REQUIRE(SrcAccessor->CopyTo(*SrcKeys, *DestAccessor, *DestKeys, 0, ValuesSize, EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer | EPCGAttributeAccessorFlags::AllowConstructible));
+
+		TConstArrayView<double> ResultArray = DestArrayAttr->GetValueFromItemKey<TConstArrayView<double>>(DestEntryRange[0]);
+		REQUIRE_EQUAL(ResultArray.Num(), ValuesSize);
+		for (int32 i = 0; i < ValuesSize; ++i)
+		{
+			REQUIRE_EQUAL(ResultArray[i], static_cast<double>(FloatValues[i]));
+		}
+	}
+
+	SECTION("float -> TArray<FVector> with single dest key broadcasts all values")
+	{
+		UPCGBasePointData* DestPointData = CreatePointData();
+		FPCGMetadataAttributeBase* DestArrayAttr = DestPointData->MutableMetadata()->CreateAttribute<TArray<FVector>>(TEXT("DestArrayVector"), {}, false, false);
+		REQUIRE(DestArrayAttr);
+		DestPointData->SetNumPoints(1);
+		TPCGValueRange<int64> DestEntryRange = DestPointData->GetMetadataEntryValueRange();
+
+		TUniquePtr<IPCGAttributeAccessor> DestAccessor = PCGAttributeAccessorHelpers::CreateAccessor(DestArrayAttr, DestPointData->MutableMetadata());
+		TUniquePtr<IPCGAttributeAccessorKeys> DestKeys = PCGAttributeAccessorHelpers::CreateKeys(DestPointData, FPCGAttributePropertySelector::CreateAttributeSelector(TEXT("DestArrayVector")));
+		REQUIRE(DestKeys);
+		REQUIRE_EQUAL(DestKeys->GetNum(), 1);
+
+		REQUIRE(SrcAccessor->CopyTo(*SrcKeys, *DestAccessor, *DestKeys, 0, ValuesSize, EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer | EPCGAttributeAccessorFlags::AllowBroadcast));
+
+		TConstArrayView<FVector> ResultArray = DestArrayAttr->GetValueFromItemKey<TConstArrayView<FVector>>(DestEntryRange[0]);
+		REQUIRE_EQUAL(ResultArray.Num(), ValuesSize);
+		for (int32 i = 0; i < ValuesSize; ++i)
+		{
+			REQUIRE_EQUAL(ResultArray[i], FVector(FloatValues[i]));
+		}
+	}
+
+	SECTION("float -> TArray<float> without AllowRangeOfValuesIntoSingleContainer fails")
+	{
+		PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bSuppressErrors=*/true);
+
+		UPCGBasePointData* DestPointData = CreatePointData();
+		FPCGMetadataAttributeBase* DestArrayAttr = DestPointData->MutableMetadata()->CreateAttribute<TArray<float>>(TEXT("DestArrayFloat"), {}, true, false);
+		REQUIRE(DestArrayAttr);
+		DestPointData->SetNumPoints(1);
+
+		TUniquePtr<IPCGAttributeAccessor> DestAccessor = PCGAttributeAccessorHelpers::CreateAccessor(DestArrayAttr, DestPointData->MutableMetadata());
+		TUniquePtr<IPCGAttributeAccessorKeys> DestKeys = PCGAttributeAccessorHelpers::CreateKeys(DestPointData, FPCGAttributePropertySelector::CreateAttributeSelector(TEXT("DestArrayFloat")));
+		REQUIRE(DestKeys);
+
+		REQUIRE_FALSE(SrcAccessor->CopyTo(*SrcKeys, *DestAccessor, *DestKeys, 0, ValuesSize));
+		REQUIRE(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Error));
+	}
+
+	SECTION("float -> TArray<float> with multi-entry dest fails even with the flag (DestKeys.GetNum() must be 1)")
+	{
+		PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bSuppressErrors=*/true);
+
+		UPCGBasePointData* DestPointData = CreatePointData();
+		FPCGMetadataAttributeBase* DestArrayAttr = DestPointData->MutableMetadata()->CreateAttribute<TArray<float>>(TEXT("DestArrayFloat"), {}, true, false);
+		REQUIRE(DestArrayAttr);
+		DestPointData->SetNumPoints(ValuesSize);
+		TPCGValueRange<int64> DestEntryRange = DestPointData->GetMetadataEntryValueRange();
+		for (int32 i = 0; i < ValuesSize; ++i)
+		{
+			DestEntryRange[i] = DestPointData->MutableMetadata()->AddEntry();
+		}
+
+		TUniquePtr<IPCGAttributeAccessor> DestAccessor = PCGAttributeAccessorHelpers::CreateAccessor(DestArrayAttr, DestPointData->MutableMetadata());
+		TUniquePtr<IPCGAttributeAccessorKeys> DestKeys = PCGAttributeAccessorHelpers::CreateKeys(DestPointData, FPCGAttributePropertySelector::CreateAttributeSelector(TEXT("DestArrayFloat")));
+		REQUIRE(DestKeys);
+		REQUIRE_EQUAL(DestKeys->GetNum(), ValuesSize);
+
+		REQUIRE_FALSE(SrcAccessor->CopyTo(*SrcKeys, *DestAccessor, *DestKeys, 0, ValuesSize, EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer));
+		REQUIRE(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Error));
 	}
 }
 
