@@ -1666,7 +1666,7 @@ namespace Gauntlet
 
 		protected void SaveArtifacts()
 		{
-			IProcessResult DownloadResult;
+			IProcessResult DownloadResult = null;
 			string SourceArtifactPath = IOSDevice.GetPlatformDirectoryMappings()[EIntendedBaseCopyDirectory.Saved];
 			string DestinationArtifactPath = Path.Combine(IOSDevice.LocalCachePath, "Saved");
 
@@ -1692,7 +1692,33 @@ namespace Gauntlet
 
 				string CopyCommand = string.Format("device copy from --device {0} --source {1} --destination {2} --domain-type appDataContainer --domain-identifier {3}",
 					IOSDevice.UUID, DevicectlSource, TempPath, Install.PackageName);
-				DownloadResult = IOSDevice.ExecuteDevicectlCommand(CopyCommand, UseDeviceID: false, WaitTime: 180);
+				// Retry logic for devicectl copy from command due to intermittent connection issues
+				const int MaxRetries = 3;
+				for (int attempt = 1; attempt <= MaxRetries; attempt++)
+				{
+					DownloadResult = IOSDevice.ExecuteDevicectlCommand(CopyCommand, UseDeviceID: false, WaitTime: 180);
+
+					if (DownloadResult.ExitCode == 0)
+					{
+						Log.Verbose("Successfully copied artifacts from device on attempt {0}", attempt);
+						break;
+					}
+					else
+					{
+						Log.Warning("Copying artifacts from device attempt {0} failed with exit code {1}:\n{2}",
+							attempt, DownloadResult.ExitCode, DownloadResult.Output);
+
+						if (attempt < MaxRetries)
+						{
+							Log.Info("Retrying artifact copy after 5 second wait...");
+							Thread.Sleep(5000);
+						}
+						else
+						{
+							Log.Warning("Artifact copy failed after {0} attempts", MaxRetries);
+						}
+					}
+				}
 			}
 			else
 			{
@@ -1701,7 +1727,8 @@ namespace Gauntlet
 					Install.PackageName, SourceArtifactPath, TempPath);
 				DownloadResult = IOSDevice.ExecuteIOSDeployCommand(CopyCommand, 180);
 			}
-			if (DownloadResult.ExitCode != 0)
+
+			if (DownloadResult != null && DownloadResult.ExitCode != 0)
 			{
 				string Error = string.Format("Copying artifacts from device failed with code {0}:\n{1}\nArtifacts will not be saved.",
 					DownloadResult.ExitCode, DownloadResult.Output);
