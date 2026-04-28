@@ -285,9 +285,28 @@ FReply SUIComponentView::OnAddComponentButtonClicked()
 {
 	if (const TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = BlueprintEditor.Pin())
 	{
+		// Gather classes already present on the selected widget so the class picker can hide related classes.
+		TSet<const UClass*> ExistingComponentClasses;
+		if (const UUserWidget* PreviewUserWidget = WidgetBlueprintEditor->GetPreview())
+		{
+			if (const UUIComponentUserWidgetExtension* Extension = PreviewUserWidget->GetExtension<UUIComponentUserWidgetExtension>())
+			{
+				if (UWidget* SelectedWidget = GetSelectedWidget())
+				{
+					for (const UUIComponent* Component : Extension->GetComponentsFor(SelectedWidget))
+					{
+						if (Component)
+						{
+							ExistingComponentClasses.Add(Component->GetClass());
+						}
+					}
+				}
+			}
+		}
+
 		UClass* ChosenClass = nullptr;
 		const FText TitleText = LOCTEXT("AddComponentClassPickerTitle", "Pick a component to add to the widget.");
-		const bool bPressedOk = SClassPickerDialog::PickClass(TitleText, FUIComponentUtils::CreateClassViewerInitializationOptions(), ChosenClass, UUIComponent::StaticClass());
+		const bool bPressedOk = SClassPickerDialog::PickClass(TitleText, FUIComponentUtils::CreateClassViewerInitializationOptions(ExistingComponentClasses), ChosenClass, UUIComponent::StaticClass());
 		if (ChosenClass)
 		{
 			const TSet<FWidgetReference>& SelectedWidgets = WidgetBlueprintEditor->GetSelectedWidgets();
