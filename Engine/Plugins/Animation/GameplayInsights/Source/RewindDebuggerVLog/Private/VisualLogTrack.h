@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Containers/ObservableArray.h"
 #include "IRewindDebuggerTrackCreator.h"
 #include "RewindDebuggerTrack.h"
 #include "SEventTimelineView.h"
@@ -61,7 +62,8 @@ private:
 	FSlateIcon Icon;
 	FText TrackName;
 	TSharedPtr<SListView<TSharedPtr<FLogEntryItem>>> ListView;
-	TArray<TSharedPtr<FLogEntryItem>> LogEntries;
+	TSharedRef<UE::Slate::Containers::TObservableArray<TSharedPtr<FLogEntryItem>>> LogEntries = 
+		MakeShared<UE::Slate::Containers::TObservableArray<TSharedPtr<FLogEntryItem>>>();
 
 	double PreviousScrubTime = 0.0f;
 	

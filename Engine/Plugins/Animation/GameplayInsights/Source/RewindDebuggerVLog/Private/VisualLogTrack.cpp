@@ -48,7 +48,7 @@ FVisualLogCategoryTrack::FVisualLogCategoryTrack(uint64 InObjectId, const FName&
 	Icon = FSlateIcon("EditorStyle", "Sequencer.Tracks.Event", "Sequencer.Tracks.Event");
 
 	SAssignNew(ListView, SListView<TSharedPtr<FLogEntryItem>>)
-		.ListItemsSource(&LogEntries)
+		.ListItemsSource(LogEntries)
 		.SelectionMode(ESelectionMode::None)
 		.OnGenerateRow_Lambda([](TSharedPtr<FLogEntryItem> Item, const TSharedRef<STableViewBase>& OwnerTable)
 			{
@@ -134,7 +134,7 @@ bool FVisualLogCategoryTrack::UpdateInternal()
 		if (PreviousScrubTime != CurrentScrubTime)
 		{
 			PreviousScrubTime = CurrentScrubTime;
-			LogEntries.Reset();
+			LogEntries.Get().Reset();
 
 			bool bFrameFound;
 			TraceServices::FFrame MarkerFrame;
@@ -148,7 +148,7 @@ bool FVisualLogCategoryTrack::UpdateInternal()
 			{
 				TraceServices::FProviderReadScopeLock ProviderReadScope(*VisLogProvider);
 				VisLogProvider->ReadVisualLogEntryTimeline(ObjectId,
-					[this, &Entries = LogEntries, &MarkerFrame, EndTime, VisLogProvider, AnalysisSession](const FVisualLoggerProvider::VisualLogEntryTimeline& InTimeline)
+					[this, &Entries = *LogEntries, &MarkerFrame, EndTime, VisLogProvider, AnalysisSession](const FVisualLoggerProvider::VisualLogEntryTimeline& InTimeline)
 					{
 						InTimeline.EnumerateEvents(MarkerFrame.StartTime, MarkerFrame.EndTime,
 							[this, &Entries, VisLogProvider, AnalysisSession](double InStartTime, double InEndTime, uint32 InDepth, const FVisualLogEntry& InMessage)
