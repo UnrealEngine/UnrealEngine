@@ -208,6 +208,21 @@ TStrongObjectPtr<UObject> FWeakObjectPtr::Internal_TryPin(bool& bOutPinValid, bo
 	return Result;
 }
 
+#if !UE_WITH_REMOTE_OBJECT_HANDLE
+// RemoteObjects have a different inline implementation
+FString FWeakObjectPtr::GetName() const
+{
+	if (IsExplicitlyNull())
+	{
+		return TEXT("None");
+	}
+
+	// We were set to a value. If we don't have a valid UObject anymore, then we're Stale.
+	UObject* Obj = Get();
+	return Obj ? Obj->GetName() : TEXT("Stale");
+}
+#endif
+
 void FWeakObjectPtr::Serialize(FArchive& Ar)
 {
 	FArchiveUObject::SerializeWeakObjectPtr(Ar, *this);

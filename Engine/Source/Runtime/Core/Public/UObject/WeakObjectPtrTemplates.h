@@ -312,6 +312,11 @@ public:
 		return WeakPtr.GetResidence();
 	}
 
+	[[nodiscard]] FORCEINLINE FString GetName() const
+	{
+		return WeakPtr.GetName();
+	}
+
 	/**
 	 * Weak object pointer serialization, this forwards to FArchive::operator<<(struct FWeakObjectPtr&) or an override
 	 */

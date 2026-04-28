@@ -379,6 +379,17 @@ public:
 #endif
 	}
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// Gets the string name of the object. With a RemoteObjectId, this can execute without resolving the object reference.
+	[[nodiscard]] UE_REWRITE FString GetName() const
+	{
+		return FObjectPtr { ObjectRemoteId }.GetName();
+	}
+#else
+	// Gets the string name of the object. Can return "Stale" if the previously assigned UObject no longer exists.
+	[[nodiscard]] COREUOBJECT_API FString GetName() const;
+#endif
+
 	/**
 	 * Weak object pointer serialization.  Weak object pointers only have weak references to objects and
 	 * won't serialize the object when gathering references for garbage collection.  So in many cases, you
