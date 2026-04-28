@@ -1338,9 +1338,11 @@ FPCGTaskId FPCGWorldPartitionBuilder::GenerateComponent(UPCGComponent* InCompone
 void FPCGWorldPartitionBuilder::WaitForAllAsyncEditorProcesses(UWorld* InWorld)
 {
 	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Waiting for all async editor processes..."));
+	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Waiting for level streaming to be done..."));
 	InWorld->BlockTillLevelStreamingCompleted();
-
+	
 	// Quite a lot of activity can happen here..
+	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Waiting for single engine tick post-streaming..."));
 	FWorldPartitionHelpers::FakeEngineTick(InWorld);
 
 	// Make sure all actor changes are out of the way, as we are sensitive to these.
