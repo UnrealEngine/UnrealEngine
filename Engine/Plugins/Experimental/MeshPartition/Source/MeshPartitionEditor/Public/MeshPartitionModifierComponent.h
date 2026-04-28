@@ -341,7 +341,7 @@ public:
 	 * Sets the BaseGrowth structure, representing how a given modifier should grow the base bounds.
 	 * @param InBaseGrowth FBaseGrowth structure to set.
 	 */
-	void SetBaseGrowth(const FBaseGrowth& InBaseGrowth);
+	UE_API void SetBaseGrowth(const FBaseGrowth& InBaseGrowth);
 
 	/**
 	* @return The type of this modifier. Used by the processing stack. 
