@@ -20,7 +20,7 @@ namespace UE::ToolsetRegistry
 
 	FFakeToolset::~FFakeToolset() = default;
 
-	TFuture<TValueOrError<FString, FString>> FFakeToolset::ExecuteTool(
+	TFuture<TValueOrError<FString, FString>> FFakeToolset::ExecuteToolInternal(
 		const FString& ToolName, const FString& JsonInput)
 	{
 		TSharedPtr<TPromise<TValueOrError<FString, FString>>> Promise;
@@ -34,21 +34,21 @@ namespace UE::ToolsetRegistry
 		return Promise->GetFuture();
 	}
 
-	FString FFakeToolset::GetToolsetJsonSchema() const
+	FString FFakeToolset::GetJsonSchemaInternal() const
 	{
-		// This does not generate actual JSON schema. This is just a simplified form
-		// for testing.
+		// Simplified schema for testing. Tools are represented as objects with a "name" field
+		// matching the format used by FBlueprintLibraryToolset, so schema filtering works correctly.
 		FString Tools;
 		bool bFirst = true;
 		for (const auto& [ToolName, ToolPromise] : ToolPromises)
 		{
 			if (!bFirst) Tools += ",";
 			bFirst = false;
-			Tools += FString::Printf(TEXT(R"json("%s.%s")json"), *GetToolsetName(), *ToolName);
+			Tools += FString::Printf(
+				TEXT(R"json({"name":"%s.%s"})json"), *GetToolsetName(), *ToolName);
 		}
-		FString ToolsetSchema = FString::Printf(TEXT(
-			R"json({"name":"%s","tools":[%s]})json"), *GetToolsetName(), *Tools);
-		return ToolsetSchema;
+		return FString::Printf(
+			TEXT(R"json({"name":"%s","tools":[%s]})json"), *GetToolsetName(), *Tools);
 	}
 
 	FString FFakeToolset::GetToolsetName() const

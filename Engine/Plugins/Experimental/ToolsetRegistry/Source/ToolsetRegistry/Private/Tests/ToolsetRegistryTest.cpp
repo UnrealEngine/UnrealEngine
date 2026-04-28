@@ -320,6 +320,37 @@ namespace UE::ToolsetRegistry
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FToolsetRegistryTestForEachToolsetSuccess,
+		"AI.ToolsetRegistry.ToolsetRegistry.ForEachToolset.Success",
+		ToolsetRegistryTest::Flags);
+
+	bool FToolsetRegistryTestForEachToolsetSuccess::RunTest(const FString& UnusedParameters)
+	{
+		TUniquePtr<FToolsetRegistry> Registry = MakeUnique<FToolsetRegistry>();
+		TSharedPtr<FToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
+		TSharedPtr<FToolset> AnotherFake = MakeShared<FFakeToolset>(TEXT("AnotherFake"));
+		Registry->RegisterToolset(Fake);
+		Registry->RegisterToolset(AnotherFake);
+
+		TArray<FString> VisitedNames;
+		Registry->ForEachToolset([&VisitedNames](const FString& Name, const FToolset&)
+			{
+				VisitedNames.Add(Name);
+			});
+
+		FString VisitedNamesString = FString::Join(VisitedNames, TEXT(", "));
+		for (const auto Toolset : TArray<TSharedPtr<FToolset>>({ Fake, AnotherFake }))
+		{
+			(void)TestTrue(
+				FString::Printf(
+					TEXT("VisitedNames (%s) contains %s"), *VisitedNamesString, *Toolset->GetToolsetName()),
+				VisitedNames.Contains(Toolset->GetToolsetName()));
+		}
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestExecuteToolSuccess,
 		"AI.ToolsetRegistry.ToolsetRegistry.ExecuteTool.Success",
 		ToolsetRegistryTest::Flags);
@@ -480,7 +511,7 @@ namespace UE::ToolsetRegistry
 		TestEqual(
 			TEXT("GetToolsetJsonSchemas_Single_ToolsetName"),
 			Registry->GetToolsetJsonSchemas(),
-			FString(TEXT(R"json([{"name":"Fake","tools":["Fake.SomeTool"]}])json")));
+			FString(TEXT(R"json([{"name":"Fake","tools":[{"name":"Fake.SomeTool"}]}])json")));
 		return true;
 	}
 
@@ -555,7 +586,7 @@ namespace UE::ToolsetRegistry
 
 		return true;
 	}
-	
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestConverterUnregistrationSuccess,
 		"AI.ToolsetRegistry.ToolsetConverter.Unregistration.Success",
@@ -625,6 +656,184 @@ namespace UE::ToolsetRegistry
 	}
 
 	BEGIN_DEFINE_SPEC(
+		FToolsetRegistryFilterSpec,
+		"AI.ToolsetRegistry.ToolsetRegistry.Filters",
+		ToolsetRegistryTest::Flags)
+		TUniquePtr<FToolsetRegistry> Registry;
+		TSharedPtr<FFakeToolset> Fake;
+		TSharedPtr<FFakeToolset> Other;
+
+		void ExpectToolSucceeds(const FString& FullToolName)
+		{
+			Registry->ExecuteTool(FullToolName, FString())
+				.Next([this, FullToolName](TValueOrError<FString, FString> Result)
+				{
+					TestTrue(FString::Printf(TEXT("%s HasValue"), *FullToolName), Result.HasValue());
+				})
+				.Wait();
+		}
+
+		void ExpectToolFails(const FString& FullToolName)
+		{
+			Registry->ExecuteTool(FullToolName, FString())
+				.Next([this, FullToolName](TValueOrError<FString, FString> Result)
+				{
+					TestTrue(FString::Printf(TEXT("%s HasError"), *FullToolName), Result.HasError());
+				})
+				.Wait();
+		}
+	END_DEFINE_SPEC(FToolsetRegistryFilterSpec)
+
+	void FToolsetRegistryFilterSpec::Define()
+	{
+		BeforeEach([this]()
+		{
+			Registry = MakeUnique<FToolsetRegistry>();
+			Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
+			Other = MakeShared<FFakeToolset>(TEXT("Other"));
+			Registry->RegisterToolset(Fake);
+			Registry->RegisterToolset(Other);
+		});
+
+		Describe("BlockList", [this]()
+		{
+			for (const FString& Pattern : TArray<FString>{TEXT("Fake"), TEXT("/^Fake$/")})
+			{
+				Describe(Pattern, [this, Pattern]()
+				{
+					BeforeEach([this, Pattern]()
+					{
+						Registry->AddBlockedName(Pattern);
+					});
+
+					It("GetBlockedNames contains the blocked pattern", [this, Pattern]()
+					{
+						const TArray<FString>& BlockedNames = Registry->GetBlockedNames();
+						TestTrue(
+							FString::Printf(TEXT("GetBlockedNames (%s) contains %s"),
+								*FString::Join(BlockedNames, TEXT(", ")), *Pattern),
+							BlockedNames.Contains(Pattern));
+					});
+
+					Describe("Remove", [this, Pattern]()
+					{
+						BeforeEach([this, Pattern]()
+						{
+							Registry->RemoveBlockedName(Pattern);
+						});
+
+						It("GetBlockedNames no longer contains the removed pattern",
+							[this, Pattern]()
+						{
+							TestFalse(
+								FString::Printf(TEXT("GetBlockedNames_NotContains_%s"), *Pattern),
+								Registry->GetBlockedNames().Contains(Pattern));
+						});
+
+						It("Find works again after block is removed", [this]()
+						{
+							TestTrue(TEXT("Find_Unblocked"), Registry->Find(TEXT("Fake")).IsValid());
+						});
+					});
+				});
+			}
+		});
+
+		Describe("BlockList - per tool", [this]()
+		{
+			BeforeEach([this]()
+			{
+				Fake->AddFakeToolCall(
+					TEXT("OtherTool"),
+					MakeFulfilledPromise<TValueOrError<FString, FString>>(
+						MakeValue(FFakeToolset::SUCCESSFUL_RESULT)));
+				Registry->AddBlockedName(TEXT("Fake.SomeTool"));
+			});
+
+			It("Find still works when only a tool is blocked", [this]()
+			{
+				TestTrue(TEXT("Find_ToolBlocked_Valid"), Registry->Find(TEXT("Fake")).IsValid());
+			});
+
+			It("ExecuteTool returns error for blocked tool and succeeds for unblocked tool", [this]()
+			{
+				ExpectToolFails(TEXT("Fake.SomeTool"));
+				ExpectToolSucceeds(TEXT("Fake.OtherTool"));
+			});
+		});
+
+		Describe("AllowList - per tool", [this]()
+		{
+			BeforeEach([this]()
+			{
+				Fake->AddFakeToolCall(
+					TEXT("OtherTool"),
+					MakeFulfilledPromise<TValueOrError<FString, FString>>(
+						MakeValue(FFakeToolset::SUCCESSFUL_RESULT)));
+				Registry->AddAllowedName(TEXT("/^Fake$/"));
+				Registry->AddAllowedName(TEXT("Fake.SomeTool"));
+			});
+
+			It("Find still works when only a tool is allowed", [this]()
+			{
+				TestTrue(TEXT("Find_ToolAllowed_Valid"), Registry->Find(TEXT("Fake")).IsValid());
+			});
+
+			It("ExecuteTool succeeds for allowed tool and returns error for non-allowed tool",
+				[this]()
+			{
+				ExpectToolSucceeds(TEXT("Fake.SomeTool"));
+				ExpectToolFails(TEXT("Fake.OtherTool"));
+			});
+		});
+
+		Describe("AllowList", [this]()
+		{
+			for (const FString& Pattern : TArray<FString>{TEXT("Fake"), TEXT("/^Fake$/")})
+			{
+				Describe(Pattern, [this, Pattern]()
+				{
+					BeforeEach([this, Pattern]()
+					{
+						Registry->AddAllowedName(Pattern);
+					});
+
+					It("GetAllowedNames contains the allowed pattern", [this, Pattern]()
+					{
+						const TArray<FString>& AllowedNames = Registry->GetAllowedNames();
+						TestTrue(
+							FString::Printf(TEXT("GetAllowedNames (%s) contains %s"),
+								*FString::Join(AllowedNames, TEXT(", ")), *Pattern),
+							AllowedNames.Contains(Pattern));
+					});
+
+					Describe("Remove", [this, Pattern]()
+					{
+						BeforeEach([this, Pattern]()
+						{
+							Registry->RemoveAllowedName(Pattern);
+						});
+
+						It("GetAllowedNames no longer contains the removed pattern",
+							[this, Pattern]()
+						{
+							TestFalse(
+								FString::Printf(TEXT("GetAllowedNames_NotContains_%s"), *Pattern),
+								Registry->GetAllowedNames().Contains(Pattern));
+						});
+
+						It("All toolsets re-enabled when allow list is cleared", [this]()
+						{
+							TestTrue(TEXT("Find_Fake_Reenabled"), Registry->Find(TEXT("Fake")).IsValid());
+							TestTrue(TEXT("Find_Other_Reenabled"), Registry->Find(TEXT("Other")).IsValid());
+						});
+					});
+				});
+			}
+		});
+	}
+
+	BEGIN_DEFINE_SPEC(
 		FToolsetRegistryOnToolsetRegisteredCallbackSpec,
 		"AI.ToolsetRegistry.ToolsetRegistry.OnToolsetRegisteredCallback",
 		ToolsetRegistryTest::Flags)
@@ -634,47 +843,47 @@ namespace UE::ToolsetRegistry
 		void FToolsetRegistryOnToolsetRegisteredCallbackSpec::Define()
 	{
 		BeforeEach([this]()
-			{
-				Registry = MakeUnique<FToolsetRegistry>();
-			});
+		{
+			Registry = MakeUnique<FToolsetRegistry>();
+		});
 
 		AfterEach([this]()
-			{
-				Registry.Reset();
-			});
+		{
+			Registry.Reset();
+		});
 
 		Describe("RegisterOnToolsetRegisteredCallback", [this]()
+		{
+			It("calls registered callbacks when a toolset is registered", [this]()
 			{
-				It("calls registered callbacks when a toolset is registered", [this]()
-					{
-						int32 CallCount = 0;
-						auto RaiiHandle = FDelegateHandleRaii::Create(
-							Registry->OnToolsetRegistered(),
-							Registry->OnToolsetRegistered().AddLambda([&]() { ++CallCount; }));
+				int32 CallCount = 0;
+				auto RaiiHandle = FDelegateHandleRaii::Create(
+					Registry->OnToolsetRegistered(),
+					Registry->OnToolsetRegistered().AddLambda([&]() { ++CallCount; }));
 
-						TestEqual(TEXT("CallCount_Initial"), CallCount, 0);
+				TestEqual(TEXT("CallCount_Initial"), CallCount, 0);
 
-						(void)Registry->RegisterToolset(MakeShared<FFakeToolset>(TEXT("Fake")));
+				(void)Registry->RegisterToolset(MakeShared<FFakeToolset>(TEXT("Fake")));
 
-						TestEqual(TEXT("CallCount_AfterRegisterToolset"), CallCount, 1);
-					});
-
-				It("calls registered callbacks when a toolset is unregistered", [this]()
-					{
-						int32 CallCount = 0;
-						auto RaiiHandle = FDelegateHandleRaii::Create(
-							Registry->OnToolsetRegistered(),
-							Registry->OnToolsetRegistered().AddLambda([&]() { ++CallCount; }));
-
-						TSharedPtr<FToolset> Toolset =
-							MakeShared<FFakeToolset>(TEXT("Fake"));
-						(void)Registry->RegisterToolset(Toolset);
-						TestEqual(TEXT("CallCount_AfterRegisterToolset"), CallCount, 1);
-
-						(void)Registry->UnregisterToolset(Toolset);
-						TestEqual(TEXT("CallCount_AfterUnregisterToolset"), CallCount, 2);
-					});
+				TestEqual(TEXT("CallCount_AfterRegisterToolset"), CallCount, 1);
 			});
+
+			It("calls registered callbacks when a toolset is unregistered", [this]()
+			{
+				int32 CallCount = 0;
+				auto RaiiHandle = FDelegateHandleRaii::Create(
+					Registry->OnToolsetRegistered(),
+					Registry->OnToolsetRegistered().AddLambda([&]() { ++CallCount; }));
+
+				TSharedPtr<FToolset> Toolset =
+					MakeShared<FFakeToolset>(TEXT("Fake"));
+				(void)Registry->RegisterToolset(Toolset);
+				TestEqual(TEXT("CallCount_AfterRegisterToolset"), CallCount, 1);
+
+				(void)Registry->UnregisterToolset(Toolset);
+				TestEqual(TEXT("CallCount_AfterUnregisterToolset"), CallCount, 2);
+			});
+		});
 	}
 }
 

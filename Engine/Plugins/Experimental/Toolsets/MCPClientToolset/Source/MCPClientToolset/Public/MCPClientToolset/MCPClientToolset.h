@@ -81,9 +81,9 @@ public:
 	UE_API static TFuture<TValueOrError<TSharedPtr<FMCPClientToolset>, FString>> Create(FConfig Config);
 
 	// FToolset interface
-	UE_API virtual TFuture<TValueOrError<FString, FString>> ExecuteTool(
+	UE_API virtual TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
 		const FString& ToolName, const FString& JsonInput) override;
-	UE_API virtual FString GetToolsetJsonSchema() const override;
+	UE_API virtual FString GetJsonSchemaInternal() const override;
 	UE_API virtual FString GetToolsetName()    const override;
 	UE_API virtual FString GetToolsetVersion() const override;
 	UE_API virtual FString GetToolsetDescription() const override;

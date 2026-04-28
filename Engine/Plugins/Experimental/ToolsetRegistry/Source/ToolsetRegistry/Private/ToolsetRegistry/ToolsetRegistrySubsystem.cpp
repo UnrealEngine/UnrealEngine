@@ -4,6 +4,7 @@
 
 #include "Editor.h"
 #include "Subsystems/SubsystemCollection.h"
+#include "UObject/UObjectGlobals.h"
 
 #include "ToolsetRegistry/AgentSkill.h"
 #include "ToolsetRegistry/EditorAppToolset.h"
@@ -43,6 +44,10 @@ TValueOrError<TObjectPtr<UToolsetRegistrySubsystem>, FString> UToolsetRegistrySu
 void UToolsetRegistrySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	const UToolsetRegistrySettings* Settings = GetDefault<UToolsetRegistrySettings>();
+	ToolsetRegistry = UE::ToolsetRegistry::FToolsetRegistry(
+		Settings->BlockedNames,
+		Settings->AllowedNames);
 	UToolsetRegistry::RegisterToolsetClass(UEditorAppToolset::StaticClass());
 	UToolsetRegistry::RegisterToolsetClass(UAgentSkillToolset::StaticClass());
 	UToolsetRegistry::RegisterToolsetClass(ULogsToolset::StaticClass());
