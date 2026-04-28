@@ -44,7 +44,6 @@ public:
 
 	//~Begin UObject interface
 	virtual void PostInitProperties() override;
-	virtual void PreEditChange(FProperty* InPropertyAboutToChange) override;
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
 	virtual void PostTransacted(const FTransactionObjectEvent& InTransactionEvent) override;
 	virtual bool CanEditChange(const FProperty* InProperty) const override;
@@ -87,9 +86,6 @@ private:
 
 	/** The delegate executed when the ThumbnailType has changed */
 	FSimpleMulticastDelegate OnThumbnailTypeChanged;
-
-	/** Stores the value of bUseVirtualTextures */
-	bool bPreEditChangeUseVirtualTextures = false;
 
 	/** Default rendering quality profiles (Epic, High, Medium). Populated in PostInitProperties and never serialized */
 	UPROPERTY(Transient)
@@ -228,10 +224,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Rendering")
 	bool IsValidRenderingQualityProfileIndex(const int32 InIndex) const;
 
-	// Enable or disable the use of Virtual Textures within the MetaHuman Character editor.
+	// Controls which type of materials are created when assembling a MetaHuman Character.
+	// When enabled, the assembled character will use materials that support Virtual Textures.
 	// This option is ignored if Virtual Textures are disabled in the Project Settings,
 	// or if Allow Static Lighting is enabled (r.AllowStaticLighting), as MetaHuman materials that have
-	// Virtual Texture support enabled will fail to compile if static lighting is enabled for the project
+	// Virtual Texture support enabled will fail to compile if static lighting is enabled for the project.
 	UPROPERTY(Config, EditAnywhere, Category = "Rendering")
 	bool bUseVirtualTextures = true;
 
