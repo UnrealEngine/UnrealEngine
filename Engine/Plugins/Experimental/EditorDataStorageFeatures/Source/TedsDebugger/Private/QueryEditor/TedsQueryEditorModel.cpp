@@ -426,25 +426,14 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 	{
 		CurrentHierarchy = InHierarchy;
 		CurrentRelationType.Reset();
-		TableViewerRefreshRequiredDelegate.Broadcast();
-	}
-
-	void FTedsQueryEditorModel::SetShowHiddenRows(bool bInShowHiddenRows)
-	{
-		bShowHiddenRows = bInShowHiddenRows;
-		TableViewerRefreshRequiredDelegate.Broadcast();
-	}
-
-	bool FTedsQueryEditorModel::GetShowHiddenRows() const
-	{
-		return bShowHiddenRows;
+		HierarchyChangedDelegate.Broadcast();
 	}
 
 	void FTedsQueryEditorModel::SetRelationType(RelationTypeHandle InRelationType)
 	{
 		CurrentRelationType = InRelationType;
 		CurrentHierarchy = NAME_None;
-		TableViewerRefreshRequiredDelegate.Broadcast();
+		HierarchyChangedDelegate.Broadcast();
 	}
 
 	bool FTedsQueryEditorModel::HasRelationType() const
