@@ -134,14 +134,6 @@ public:
 	/** Opens the snapper tab in the constrain window. */
 	TSharedPtr< FUICommandInfo > OpenSnapperTab;
 
-	
-	/** Cycle to the next direct manipulation target on the selected node */
-	TSharedPtr< FUICommandInfo > CycleDirectManipulationTargetNext;
-
-	/** Cycle to the previous direct manipulation target on the selected node */
-	TSharedPtr< FUICommandInfo > CycleDirectManipulationTargetPrev;
-
-
 	/** Cycle to the next direct manipulation target on the selected node */
 	TSharedPtr< FUICommandInfo > CycleDirectManipulationTargetNext;
 
