@@ -665,10 +665,28 @@ bool FWorldConditionQueryDefinition::Serialize(FArchive& Ar)
 			EditableConditions = MoveTemp(ConditionsToRestore);
 		}
 	};
+
+	// Lazy-build SharedDefinition BEFORE the property serialization runs.
+	// Save runs Serialize twice - once for the name harvest pass and once for the actual
+	// write - and both must reference the same set of FNames. If we built SharedDefinition
+	// AFTER serialize, the harvest pass would see SharedDefinition.IsValid() == false and
+	// skip the inner SerializeTaggedProperties; the write pass would then see it valid (we
+	// just built it) and reference names like "Conditions" and "Index" that harvest never
+	// recorded, tripping LinkerSave's "Name X is not mapped" critical-error ensure and
+	// flipping save_assets to False.
+	if (Ar.IsSaving()
+		&& Ar.IsPersistent()
+		&& !SharedDefinition.IsValid()
+		&& EditableConditions.Num() > 0)
+	{
+		const FUObjectSerializeContext* LoadContext = FUObjectThreadContext::Get().GetSerializeContext();
+		const UObject* Outer = LoadContext ? LoadContext->SerializedObject : nullptr;
+		Initialize(Outer);
+	}
 #endif // WITH_EDITORONLY_DATA
 
 	// Use default serialization for most properties for
-	// archive configurations supported by UStruct::SerializeVersionedTaggedProperties 
+	// archive configurations supported by UStruct::SerializeVersionedTaggedProperties
 	if (Ar.IsLoading() || Ar.IsSaving() || Ar.IsCountingMemory() || Ar.IsObjectReferenceCollector())
 	{
 		if (Ar.WantBinaryPropertySerialization())
@@ -686,7 +704,7 @@ bool FWorldConditionQueryDefinition::Serialize(FArchive& Ar)
 		// Serialize shared definition
 		bool bHasSharedDefinition = SharedDefinition.IsValid();
 		Ar << bHasSharedDefinition;
-		
+
 		if (Ar.IsLoading())
 		{
 			if (bHasSharedDefinition)
@@ -720,16 +738,15 @@ bool FWorldConditionQueryDefinition::Serialize(FArchive& Ar)
 	}
 
 #if WITH_EDITORONLY_DATA
+	// Loading-side lazy build. The save-side equivalent moved to before the property
+	// serialization above to keep the harvest and write passes deterministic.
 	if (Ar.IsLoading()
-		|| (Ar.IsSaving() && Ar.IsPersistent()))
+		&& !SharedDefinition.IsValid()
+		&& EditableConditions.Num() > 0)
 	{
-		// If not initialized yet, but has data, initialize on load in editor.
-		if (!SharedDefinition.IsValid() && EditableConditions.Num() > 0)
-		{
-			const FUObjectSerializeContext* LoadContext = FUObjectThreadContext::Get().GetSerializeContext();
-			const UObject* Outer = LoadContext ? LoadContext->SerializedObject : nullptr;
-			Initialize(Outer);
-		}
+		const FUObjectSerializeContext* LoadContext = FUObjectThreadContext::Get().GetSerializeContext();
+		const UObject* Outer = LoadContext ? LoadContext->SerializedObject : nullptr;
+		Initialize(Outer);
 	}
 #endif // WITH_EDITORONLY_DATA
 
