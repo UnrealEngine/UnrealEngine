@@ -12,6 +12,7 @@
 #include "VVMContext.h"
 #include "VVMContextImpl.h"
 #include "VVMValue.h"
+#include "VVMVerse.h"
 #include <type_traits>
 
 namespace Verse
@@ -59,15 +60,15 @@ struct TWriteBarrier
 	using TConstValue = typename std::conditional_t<bValueIsTPtr, const T*, T>;
 	using TEncodedValue = typename std::conditional<bIsVValue, uint64, T*>::type;
 
-	TWriteBarrier() = default;
+	V_FORCEINLINE TWriteBarrier() = default;
 
 	/// Making use of this constructor is potentially expensive because it could involve a TLS lookup.
-	TWriteBarrier(const TWriteBarrier& Other)
+	V_FORCEINLINE TWriteBarrier(const TWriteBarrier& Other)
 	{
 		Set(FAccessContextPromise(), Other.Value);
 	}
 
-	TWriteBarrier& operator=(const TWriteBarrier& Other)
+	V_FORCEINLINE TWriteBarrier& operator=(const TWriteBarrier& Other)
 	{
 		Set(FAccessContextPromise(), Other.Value);
 		return *this;
@@ -92,12 +93,12 @@ struct TWriteBarrier
 		return Value == Other;
 	}
 
-	TWriteBarrier(FAccessContext Context, TValue Value)
+	V_FORCEINLINE TWriteBarrier(FAccessContext Context, TValue Value)
 	{
 		Set(Context, Value);
 	}
 
-	TWriteBarrier(FAccessContext Context, T& Value)
+	V_FORCEINLINE TWriteBarrier(FAccessContext Context, T& Value)
 		requires bValueIsTPtr
 	{
 		Set(Context, &Value);
@@ -107,7 +108,7 @@ struct TWriteBarrier
 		requires bCanSetTransactionally;
 
 	template <EWriteMode WriteMode = EWriteMode::Default>
-	void Reset()
+	V_FORCEINLINE void Reset()
 	{
 		static_assert(bCanSetTransactionally || WriteMode != EWriteMode::Transactional);
 		if (IsTransactional<WriteMode>())
@@ -131,7 +132,7 @@ struct TWriteBarrier
 		requires bCanSetTransactionally;
 
 	template <EWriteMode WriteMode = EWriteMode::Default>
-	void Set(FAccessContext Context, TValue NewValue)
+	V_FORCEINLINE void Set(FAccessContext Context, TValue NewValue)
 	{
 		static_assert(bCanSetTransactionally || WriteMode != EWriteMode::Transactional);
 		if (IsTransactional<WriteMode>())
@@ -152,13 +153,13 @@ struct TWriteBarrier
 		}
 	}
 
-	void SetTransactionally(FAccessContext Context, T& NewValue)
+	V_FORCEINLINE void SetTransactionally(FAccessContext Context, T& NewValue)
 		requires bValueIsTPtr
 	{
 		SetTransactionally(Context, &NewValue);
 	}
 
-	void Set(FAccessContext Context, T& NewValue)
+	V_FORCEINLINE void Set(FAccessContext Context, T& NewValue)
 		requires bValueIsTPtr
 	{
 		Set(Context, &NewValue);
@@ -166,7 +167,7 @@ struct TWriteBarrier
 
 	void SetTrailed(FAllocationContext, FTrail&, TValue);
 
-	constexpr void SetNonCellNorPlaceholder(VValue NewValue)
+	V_FORCEINLINE constexpr void SetNonCellNorPlaceholder(VValue NewValue)
 		requires bIsVValue
 	{
 		checkSlow(!NewValue.IsCell());
@@ -342,7 +343,7 @@ inline void TWriteBarrier<T>::ResetTransactionally()
 }
 
 template <typename T>
-inline void TWriteBarrier<T>::SetTransactionally(FAccessContext Context, TValue NewValue)
+V_FORCEINLINE void TWriteBarrier<T>::SetTransactionally(FAccessContext Context, TValue NewValue)
 	requires bCanSetTransactionally
 {
 	RunBarrier(Context, NewValue);
@@ -351,7 +352,7 @@ inline void TWriteBarrier<T>::SetTransactionally(FAccessContext Context, TValue 
 }
 
 template <typename T>
-inline void TWriteBarrier<T>::SetNonCellNorPlaceholderTransactionally(VValue NewValue)
+V_FORCEINLINE void TWriteBarrier<T>::SetNonCellNorPlaceholderTransactionally(VValue NewValue)
 	requires bIsVValue
 {
 	AutoRTFM::Assign(Value, NewValue, AutoRTFMWriteFlagsFor<TWriteBarrier<T>>);
