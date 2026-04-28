@@ -258,7 +258,7 @@ private:
 	// Default is 100 units (1 texel per meter). 
 	// A higher number produces coarser channel textures.
 	// A smaller number produces more expensive channel textures.
-	UPROPERTY(EditAnywhere, Category = "Material")
+	UPROPERTY(EditAnywhere, Category = "Material", meta=(ClampMin="0.05"))
 	float ChannelTexelSize = 100.0; 
 	
 	UPROPERTY(EditAnywhere, Category = "Material", meta=(ClampMin="0.05"))

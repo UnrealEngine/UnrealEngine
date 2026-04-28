@@ -813,6 +813,17 @@ namespace MegaMeshChannelCollectionLocals
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::CreateUVLayout_EvaluateUVDomainDimensions);
 
+		// Validate TexelSize3D at entry: a non-positive value would cause division-by-zero / overflow
+		// downstream when computing UVScaledImageResolution. Substitute the engine default.
+		if (!(InOutSectionDomainMapping.TexelSize3D > 0.0))
+		{
+			UE_LOGF(LogMegaMeshEditor, Warning,
+				"CreateUVLayout_EvaluateUVDomainDimensions: TexelSize3D must be > 0 (got %f). Falling back to %f.",
+				InOutSectionDomainMapping.TexelSize3D,
+				(double)FChannelTextureRenderer::DefaultTexelSize);
+			InOutSectionDomainMapping.TexelSize3D = FChannelTextureRenderer::DefaultTexelSize;
+		}
+
 		// Measure the true 3d area of the mesh and the corresponding uv area
 		double Section_Area3D = 0;
 		double Section_AreaUV = 0;
@@ -846,7 +857,17 @@ namespace MegaMeshChannelCollectionLocals
 		double TexelSize_Unit = InOutSectionDomainMapping.TexelSize3D; // Size of one texel in position unit [u] assigned from definition
 		double UVScaledImageResolution = SectionSize / TexelSize_Unit; // Concrete image size per uv space unit [texel/uv]
 
-		double IdealImageResolution = FMath::Max(InOutSectionDomainMapping.MinImageResolution, UVScaledImageResolution);
+		// Ensure the lower image resolution is at least 1 so that downstream texture allocation
+		// receives a valid (>0) extent (e.g. a degenerate / sub-pixel mesh still gets a 1x1 texture).
+		const int32 EffectiveMinImageResolution = FMath::Max(1, InOutSectionDomainMapping.MinImageResolution);
+
+		// Clamp to [Min, Max] in floating-point space BEFORE the int32 cast so that +inf / values
+		// exceeding INT32_MAX (e.g. from huge meshes or tiny TexelSize) cannot overflow into a
+		// negative int32 and produce an invalid (negative-when-reinterpreted) RasterResolution.
+		const double IdealImageResolution = FMath::Clamp(
+			UVScaledImageResolution,
+			(double)EffectiveMinImageResolution,
+			(double)InOutSectionDomainMapping.MaxImageResolution);
 
 		// True image resolution needs to be a power of 2, pick the nearest size up
 		int32 ImageResolution = FMath::RoundUpToPowerOfTwo((int32)FMath::Floor(IdealImageResolution));
@@ -1229,6 +1250,17 @@ MeshPartition::FChannelTextureRenderer::FChannelRenderUVMeshTopology FChannelTex
 		.MaxImageResolution = DefaultMaxImageResolution
 	};
 
+	// Validate TexelSize3D at entry: a non-positive value would cause division-by-zero / overflow
+	// downstream when computing UVScaledImageResolution. Substitute the engine default.
+	if (!(DomainMapping.TexelSize3D > 0.0))
+	{
+		UE_LOGF(LogMegaMeshEditor, Warning,
+			"GenerateUVMeshTopology: TexelSize3D must be > 0 (got %f). Falling back to %f.",
+			DomainMapping.TexelSize3D,
+			(double)FChannelTextureRenderer::DefaultTexelSize);
+		DomainMapping.TexelSize3D = FChannelTextureRenderer::DefaultTexelSize;
+	}
+
 	double Section_Area3D = 0;
 	double Section_AreaUV = 0;
 
@@ -1263,8 +1295,20 @@ MeshPartition::FChannelTextureRenderer::FChannelRenderUVMeshTopology FChannelTex
 
 	double TexelSize_Unit = DomainMapping.TexelSize3D;
 	double UVScaledImageResolution = SectionSize / TexelSize_Unit;
-	double IdealImageResolution = FMath::Max(DomainMapping.MinImageResolution, UVScaledImageResolution);
 
+	// Ensure the lower image resolution is at least 1 so that downstream texture allocation
+	// receives a valid (>0) extent (e.g. a degenerate / sub-pixel mesh still gets a 1x1 texture).
+	const int32 EffectiveMinImageResolution = FMath::Max(1, DomainMapping.MinImageResolution);
+
+	// Clamp to [Min, Max] in floating-point space BEFORE the int32 cast so that +inf / values
+	// exceeding INT32_MAX (e.g. from huge meshes or tiny TexelSize) cannot overflow into a
+	// negative int32 and produce an invalid (negative-when-reinterpreted) RasterResolution.
+	const double IdealImageResolution = FMath::Clamp(
+		UVScaledImageResolution,
+		(double)EffectiveMinImageResolution,
+		(double)DomainMapping.MaxImageResolution);
+
+	// True image resolution needs to be a power of 2, pick the nearest size up
 	int32 ImageResolution = FMath::RoundUpToPowerOfTwo((int32)FMath::Floor(IdealImageResolution));
 	ImageResolution = FMath::Min(DomainMapping.MaxImageResolution, ImageResolution);
 
