@@ -125,7 +125,6 @@ void SText3DEditorFontField::UpdateFont()
 		{
 			FSlateFontInfo SlateFont(EditorFont->Font, UE::AvaTextEditor::Private::DefaultFontSize);
 			LeftFontNameText->SetFont(SlateFont);
-			LeftFontNameText->SetFont(SlateFont);
 		}
 	}
 }
