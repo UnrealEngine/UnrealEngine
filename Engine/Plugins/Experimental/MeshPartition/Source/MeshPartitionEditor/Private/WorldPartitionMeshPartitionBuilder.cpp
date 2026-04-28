@@ -88,6 +88,17 @@ namespace WorldPartitionMeshPartitionBuilderLocals
 	{
 		UE_LOGF(LogMegaMeshEditor, Display, "[%i / %i] Building compiled sections...", InTotalSectionNumber, InTotalNumberOfSectionsToBuild);
 	}
+
+	TNotNull<const UMeshPartitionDefinition*> ResolveDefinitionOrDefault(const AMeshPartition* InMeshPartition)
+	{
+		if (const UMeshPartitionDefinition* Definition = InMeshPartition->GetMeshPartitionDefinition())
+		{
+			return Definition;
+		}
+
+		UE_LOGF(LogMegaMeshEditor, Verbose, "No Mesh Partition Definition provided for %ls, using default settings.", *InMeshPartition->GetActorNameOrLabel());
+		return UMeshPartitionDefinition::StaticClass()->GetDefaultObject<UMeshPartitionDefinition>();
+	}
 }
 
 UWorldPartitionMeshPartitionBuilder::UWorldPartitionMeshPartitionBuilder(const FObjectInitializer& InObjectInitializer)
@@ -138,18 +149,42 @@ bool UWorldPartitionMeshPartitionBuilder::RunInternal(UWorld* InWorld, const FCe
 	
 	int32 TotalFailedMeshPartitions = 0;
 
+	// Track definitions referenced by mesh partitions in this world so we can prune stale container entries after the build.
+	TSet<const UMeshPartitionDefinition*> UsedDefinitions;
+
 	// For each MeshPartition in the world
 	for (const FGuid& MeshPartitionGUID  : AllMeshPartitionGuidsInWorld)
 	{
 		// Use FWorldPartitionReference to ensure the AMeshPartition actor is loaded, then invoke BuildMeshPartition on it
 		FWorldPartitionReference MeshPartitionActorRef(WorldPartition.Get(), MeshPartitionGUID);
 		const AMeshPartition* MeshPartition = Cast<AMeshPartition>(MeshPartitionActorRef.GetActor());
-		
+
 		// Note: Not every MeshPartition GUID references a valid mesh partition actor -- for example, there may be stale compiled sections that reference the GUID of old mesh partitions that have since been deleted
-		if ((MeshPartition != nullptr) && !BuildMeshPartition(MeshPartition, BuildKey, *DescriptorCache, InPackageHelper))
+		if (MeshPartition != nullptr)
 		{
-			UE_LOGF(LogMegaMeshEditor, Error, "BuildMeshPartition failed for '%ls' (%.6ls)", *MeshPartition->GetActorNameOrLabel(), *MeshPartitionGUID.ToString());
-			TotalFailedMeshPartitions++;
+			UsedDefinitions.Add(WorldPartitionMeshPartitionBuilderLocals::ResolveDefinitionOrDefault(MeshPartition));
+
+			if (!BuildMeshPartition(MeshPartition, BuildKey, *DescriptorCache, InPackageHelper))
+			{
+				UE_LOGF(LogMegaMeshEditor, Error, "BuildMeshPartition failed for '%ls' (%.6ls)", *MeshPartition->GetActorNameOrLabel(), *MeshPartitionGUID.ToString());
+				++TotalFailedMeshPartitions;
+			}
+		}
+	}
+
+	// Prune stale references from the data layer container (e.g. left over after a map "Save As") and persist if it changed.
+	// Skip when no partitions were visited -- an empty used-set would wipe every entry.
+	if (!UsedDefinitions.IsEmpty())
+	{
+		if (AMeshPartitionDataLayerContainer* Container = AMeshPartitionDataLayerContainer::Get(InWorld))
+		{
+			const int32 NumPruned = Container->PruneUnusedDefinitions(UsedDefinitions);
+			
+			if (NumPruned > 0)
+			{
+				UE_LOGF(LogMegaMeshEditor, Display, "Pruned %d stale data layer container entries.", NumPruned);
+				SavePackages({ Container->GetPackage() }, InPackageHelper);
+			}
 		}
 	}
 
@@ -313,12 +348,7 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 	FWorldPartitionReference MeshPartitionActorRef(WorldPartition.Get(), MeshPartitionGUID);
 	check(InMeshPartition == CastChecked<AMeshPartition>(MeshPartitionActorRef.GetActor()));
 
-	const UMeshPartitionDefinition* MeshPartitionDefinition = InMeshPartition->GetMeshPartitionDefinition();
-	if (MeshPartitionDefinition == nullptr)
-	{
-		UE_LOGF(LogMegaMeshEditor, Verbose, "No Mesh Partition Definition provided for %ls (%.6ls), using default settings.", *InMeshPartition->GetActorNameOrLabel(), *MeshPartitionGUID.ToString());
-		MeshPartitionDefinition = UMeshPartitionDefinition::StaticClass()->GetDefaultObject<UMeshPartitionDefinition>();
-	}
+	TNotNull<const UMeshPartitionDefinition*> MeshPartitionDefinition = WorldPartitionMeshPartitionBuilderLocals::ResolveDefinitionOrDefault(InMeshPartition);
 	BuildInfo.SetMegaMeshDefinition(MeshPartitionDefinition);
 
 	TConstArrayView<MeshPartition::FCompiledSectionBuildVariant> BuildVariants = MeshPartitionDefinition->GetCompiledSectionBuildVariants();
