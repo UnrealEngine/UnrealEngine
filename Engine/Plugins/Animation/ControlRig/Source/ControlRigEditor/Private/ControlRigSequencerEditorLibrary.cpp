@@ -4160,6 +4160,24 @@ void UControlRigSequencerEditorLibrary::MirrorUnselectedControls()
 	}
 }
 
+void UControlRigSequencerEditorLibrary::OpenPoseLibraryTab()
+{
+	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	if (ControlRigEditMode)
+	{
+		ControlRigEditMode->OpenPoseLibraryTab();
+	}
+}
+
+void UControlRigSequencerEditorLibrary::ClosePoseLibraryTab()
+{
+	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	if (ControlRigEditMode)
+	{
+		ControlRigEditMode->ClosePoseLibraryTab();
+	}
+}
+
 void UControlRigSequencerEditorLibrary::KeyControls(UMovieSceneSection* InSection, const TArray<FName>& ControlNames)
 {
 	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();

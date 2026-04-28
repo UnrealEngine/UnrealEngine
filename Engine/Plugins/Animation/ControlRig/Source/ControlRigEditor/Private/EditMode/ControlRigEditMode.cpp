@@ -3821,8 +3821,24 @@ void FControlRigEditMode::ToggleModuleManipulators()
 	}
 }
 
+void FControlRigEditMode::OpenPoseLibraryTab()
+{
+	if (UsesToolkits() && Toolkit.IsValid())
+	{
+		StaticCastSharedPtr<FControlRigEditModeToolkit>(Toolkit)->TryInvokeToolkitUI(FControlRigEditModeToolkit::PoseTabName);
+	}
+}
+
+void FControlRigEditMode::ClosePoseLibraryTab()
+{
+	if (UsesToolkits() && Toolkit.IsValid())
+	{
+		StaticCastSharedPtr<FControlRigEditModeToolkit>(Toolkit)->TryCloseToolkitUI(FControlRigEditModeToolkit::PoseTabName);
+	}
+}
+
 void FControlRigEditMode::ToggleAllManipulators()
-{	
+{
 	ToggleDisplayControlsEnabled();
 
 	//turn on all if in level editor in case any where off

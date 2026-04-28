@@ -1328,6 +1328,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
 	static UE_API void InvertInputPose(bool bSelectionOnly, bool bIncludeChannels);
 
+	/** Opens the Control Rig Pose Library panel. */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void OpenPoseLibraryTab();
+
+	/** Closes the Control Rig Pose Library panel. */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void ClosePoseLibraryTab();
+
 	/**
 	* Key Controls On Section at the current frame
 	*/
