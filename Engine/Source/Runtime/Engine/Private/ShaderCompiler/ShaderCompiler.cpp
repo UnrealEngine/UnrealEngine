@@ -312,9 +312,6 @@ constexpr auto& CastEnumToUnderlyingTypeReference(EnumType& Type)
 	return reinterpret_cast<UnderType&>(Type);
 }
 
-// Set to 1 to debug ShaderCompileWorker.exe. Set a breakpoint in LaunchWorker() to get the cmd-line.
-#define DEBUG_SHADERCOMPILEWORKER 0
-
 // Default value comes from bPromptToRetryFailedShaderCompiles in BaseEngine.ini
 // This is set as a global variable to allow changing in the debugger even in release
 // For example if there are a lot of content shader compile errors you want to skip over without relaunching
@@ -1684,7 +1681,7 @@ FProcHandle FShaderCompilingManager::LaunchWorker(const FString& WorkingDirector
 	FString WorkerAbsoluteDirectory = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*WorkingDirectory);
 	FPaths::NormalizeDirectoryName(WorkerAbsoluteDirectory);
 	TStringBuilder<1024> WorkerParameters;
-	WorkerParameters << TEXT("\"") << WorkerAbsoluteDirectory << TEXT("/\" ") << InParentProcessId << TEXT(" ") << ThreadId << " " << WorkerInputFile << " " << WorkerOutputFile << TEXT(" -communicatethroughfile ");
+	WorkerParameters.Appendf(TEXT("\"%s/\" %u %u %s %s -communicatethroughfile"), *WorkerAbsoluteDirectory, InParentProcessId, ThreadId, *WorkerInputFile, *WorkerOutputFile);
 
 	if (GIsBuildMachine)
 	{
@@ -1742,65 +1739,52 @@ FProcHandle FShaderCompilingManager::LaunchWorker(const FString& WorkingDirector
 		WorkerParameters.Appendf(TEXT(" -BaseFromWorkingDir=\"%s\""), *BaseFromWorkingDirOverride);
 	}
 
-	if (DEBUG_SHADERCOMPILEWORKER)
+	UE_LOGF(LogShaderCompilers, Verbose, "Launching ShaderCompileWorker.exe with arguments: %ls", *WorkerParameters);
+
+	// Launch the worker process
+	int32 PriorityModifier = -1; // below normal
+	GConfig->GetInt(TEXT("DevOptions.Shaders"), TEXT("WorkerProcessPriority"), PriorityModifier, GEngineIni);
+
+	// Disambiguate between SCW.exe missing vs other errors.
+	static bool bFirstLaunch = true;
+	uint32 WorkerId = 0;
+	FProcHandle WorkerHandle = FPlatformProcess::CreateProc(*ShaderCompileWorkerName, *WorkerParameters, true, false, false, &WorkerId, PriorityModifier, nullptr, nullptr);
+	if (WorkerHandle.IsValid())
 	{
-		// Note: Set breakpoint here and launch the ShaderCompileWorker with WorkerParameters a cmd-line
-		const TCHAR* WorkerParametersText = *WorkerParameters;
-		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Launching shader compile worker w/ WorkerParameters\n\t%s\n"), WorkerParametersText);
-		FProcHandle DummyHandle;
-		return DummyHandle;
+		if (OutWorkerProcessId)
+		{
+			*OutWorkerProcessId = WorkerId;
+		}
+		// Process launched at least once successfully
+		bFirstLaunch = false;
 	}
 	else
 	{
-#if UE_BUILD_DEBUG && PLATFORM_LINUX
-		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Launching shader compile worker:\n\t%s\n"), *WorkerParameters);
-#endif
-
-		// Launch the worker process
-		int32 PriorityModifier = -1; // below normal
-		GConfig->GetInt(TEXT("DevOptions.Shaders"), TEXT("WorkerProcessPriority"), PriorityModifier, GEngineIni);
-
-		// Disambiguate between SCW.exe missing vs other errors.
-		static bool bFirstLaunch = true;
-		uint32 WorkerId = 0;
-		FProcHandle WorkerHandle = FPlatformProcess::CreateProc(*ShaderCompileWorkerName, *WorkerParameters, true, false, false, &WorkerId, PriorityModifier, nullptr, nullptr);
-		if (WorkerHandle.IsValid())
+		// If this doesn't error, the app will hang waiting for jobs that can never be completed
+		if (bFirstLaunch)
 		{
-			if (OutWorkerProcessId)
+			// When using source builds users are likely to make a mistake of not building SCW (e.g. in particular on Linux, even though default makefile target builds it).
+			// Make the engine exit gracefully with a helpful message instead of a crash.
+			static bool bShowedMessageBox = false;
+			if (!bShowedMessageBox && !IsRunningCommandlet() && !FApp::IsUnattended())
 			{
-				*OutWorkerProcessId = WorkerId;
+				bShowedMessageBox = true;
+				FText ErrorMessage = FText::Format(LOCTEXT("LaunchingShaderCompileWorkerFailed", "Unable to launch {0} - make sure you built ShaderCompileWorker."), FText::FromString(ShaderCompileWorkerName));
+				FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, *ErrorMessage.ToString(),
+					*LOCTEXT("LaunchingShaderCompileWorkerFailedTitle", "Unable to launch ShaderCompileWorker.").ToString());
 			}
-			// Process launched at least once successfully
-			bFirstLaunch = false;
+			UE_LOGF(LogShaderCompilers, Error, "Couldn't launch %ls! Make sure you build ShaderCompileWorker.", *ShaderCompileWorkerName);
+			// duplicate to printf() since threaded logs may not be always flushed
+			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Couldn't launch %s! Make sure you build ShaderCompileWorker.\n"), *ShaderCompileWorkerName);
+			FPlatformMisc::RequestExitWithStatus(true, 1);
 		}
 		else
 		{
-			// If this doesn't error, the app will hang waiting for jobs that can never be completed
-			if (bFirstLaunch)
-			{
-				// When using source builds users are likely to make a mistake of not building SCW (e.g. in particular on Linux, even though default makefile target builds it).
-				// Make the engine exit gracefully with a helpful message instead of a crash.
-				static bool bShowedMessageBox = false;
-				if (!bShowedMessageBox && !IsRunningCommandlet() && !FApp::IsUnattended())
-				{
-					bShowedMessageBox = true;
-					FText ErrorMessage = FText::Format(LOCTEXT("LaunchingShaderCompileWorkerFailed", "Unable to launch {0} - make sure you built ShaderCompileWorker."), FText::FromString(ShaderCompileWorkerName));
-					FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, *ErrorMessage.ToString(),
-												 *LOCTEXT("LaunchingShaderCompileWorkerFailedTitle", "Unable to launch ShaderCompileWorker.").ToString());
-				}
-				UE_LOGF(LogShaderCompilers, Error, "Couldn't launch %ls! Make sure you build ShaderCompileWorker.", *ShaderCompileWorkerName);
-				// duplicate to printf() since threaded logs may not be always flushed
-				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Couldn't launch %s! Make sure you build ShaderCompileWorker.\n"), *ShaderCompileWorkerName);
-				FPlatformMisc::RequestExitWithStatus(true, 1);
-			}
-			else
-			{
-				UE_LOGF(LogShaderCompilers, Fatal, "Couldn't launch %ls!", *ShaderCompileWorkerName);
-			}
+			UE_LOGF(LogShaderCompilers, Fatal, "Couldn't launch %ls!", *ShaderCompileWorkerName);
 		}
-
-		return WorkerHandle;
 	}
+
+	return WorkerHandle;
 }
 
 void FShaderCompilingManager::AddCompiledResults(TMap<int32, FShaderMapFinalizeResults>& CompiledShaderMaps, int32 ShaderMapIdx, const FShaderMapFinalizeResults& Results)
