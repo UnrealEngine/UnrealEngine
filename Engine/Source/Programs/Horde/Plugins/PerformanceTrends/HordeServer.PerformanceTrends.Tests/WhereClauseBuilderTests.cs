@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Data.Odbc;
-using HordeServer.LicenseePromotionCandidate.PerformanceTrends;
+using HordeServer.Analytics;
+using HordeServer.PerformanceTrends;
 
 namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 {
