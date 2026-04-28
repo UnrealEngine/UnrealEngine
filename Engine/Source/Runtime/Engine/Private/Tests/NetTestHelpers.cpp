@@ -135,10 +135,16 @@ FTestWorldInstance FTestWorldInstance::CreateServer(const TCHAR* InURL, const ER
 
 	FTestWorldInstance NewInstance(ServerParams);
 
-	FURL LocalURL(nullptr, InURL, TRAVEL_Absolute);
-	FString BrowseError;
-	const EBrowseReturnVal::Type Result = GEngine->Browse(*NewInstance.GameInstance->GetWorldContext(), LocalURL, BrowseError);
-	NewInstance.bIsLoaded = (Result == EBrowseReturnVal::Success);
+	{
+		// If something calls a Function during initialization of this world it needs to have the PIE instance ID accurate or cleared, see UEngine::GetGlobalFunctionCallspace where GetCurrentPlayWorld is called.
+		FScopedNetTestPIERestoration PieScope;
+		UE::SetPlayInEditorID(-1);
+
+		FURL LocalURL(nullptr, InURL, TRAVEL_Absolute);
+		FString BrowseError;
+		const EBrowseReturnVal::Type Result = GEngine->Browse(*NewInstance.GameInstance->GetWorldContext(), LocalURL, BrowseError);
+		NewInstance.bIsLoaded = (Result == EBrowseReturnVal::Success);
+	}
 
 	if (ReplicationSystem != EReplicationSystem::Default)
 	{
@@ -170,14 +176,19 @@ FTestWorldInstance FTestWorldInstance::CreateClient(int32 ServerPort, int32 NumL
 
 	FString OutCreatePlayerError;
 	ViewportClient->SetupInitialLocalPlayer(OutCreatePlayerError);
-	GEngine->BrowseToDefaultMap(*ClientWorldContext);
+	{
+		// If something calls a Function during initialization of this world it needs to have the PIE instance ID accurate or cleared, see UEngine::GetGlobalFunctionCallspace where GetCurrentPlayWorld is called.
+		FScopedNetTestPIERestoration PieScope;
+		UE::SetPlayInEditorID(-1);
+		GEngine->BrowseToDefaultMap(*ClientWorldContext);
 
-	FString ClientURLString = FString::Format(TEXT("127.0.0.1:{0}"), {ServerPort});
+		FString ClientURLString = FString::Format(TEXT("127.0.0.1:{0}"), { ServerPort });
 
-	FURL ClientURL(nullptr, *ClientURLString, TRAVEL_Absolute);
-	FString ClientBrowseError;
-	const EBrowseReturnVal::Type Result = GEngine->Browse(*ClientWorldContext, ClientURL, ClientBrowseError);
-	NewInstance.bIsLoaded = (Result == EBrowseReturnVal::Success);
+		FURL ClientURL(nullptr, *ClientURLString, TRAVEL_Absolute);
+		FString ClientBrowseError;
+		const EBrowseReturnVal::Type Result = GEngine->Browse(*ClientWorldContext, ClientURL, ClientBrowseError);
+		NewInstance.bIsLoaded = (Result == EBrowseReturnVal::Success);
+	}
 
 	for (int32 LocalPlayerIndex = 1; LocalPlayerIndex < NumLocalPlayers; LocalPlayerIndex++)
 	{
