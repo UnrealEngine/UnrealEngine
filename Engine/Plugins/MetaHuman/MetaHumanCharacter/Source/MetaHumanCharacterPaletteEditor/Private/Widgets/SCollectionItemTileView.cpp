@@ -959,7 +959,7 @@ TArray<FName> SCollectionItemTileView::GetCompatibleSlotsForDrag(const FDragDrop
 			if (Asset.IsInstanceOf<UMetaHumanWardrobeItem>())
 			{
 				UMetaHumanWardrobeItem* LoadedWardrobeItem = Cast<UMetaHumanWardrobeItem>(Asset.GetAsset());
-				if (LoadedWardrobeItem && EditorPipeline->IsWardrobeItemCompatibleWithSlot(SlotPair.Key, LoadedWardrobeItem))
+				if (LoadedWardrobeItem && EditorPipeline->TestWardrobeItemCompatibilityWithSlot(SlotPair.Key, LoadedWardrobeItem) != EMetaHumanWardrobeItemCompatibility::None)
 				{
 					bSlotIsCompatible = true;
 					break;

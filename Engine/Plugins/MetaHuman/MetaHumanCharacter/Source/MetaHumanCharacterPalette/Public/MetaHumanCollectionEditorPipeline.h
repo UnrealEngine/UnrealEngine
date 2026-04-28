@@ -10,6 +10,8 @@
 struct FInstancedPropertyBag;
 struct FMetaHumanCollectionBuiltData;
 class UMetaHumanCollectionPipeline;
+class UMetaHumanCollection;
+class UMetaHumanWardrobeItem;
 
 #define UE_API METAHUMANCHARACTERPALETTE_API
 
@@ -112,6 +114,30 @@ public:
 		TNotNull<const UMetaHumanCollection*> Collection,
 		FMetaHumanCollectionBuiltData& CollectionBuiltData,
 		const FOnUnpackComplete& OnComplete) const;
+
+	/**
+	 * Creates a FMetaHumanCharacterPaletteItem for a Wardrobe Item whose pipeline is not 
+	 * directly compatible with the target slot.
+	 *
+	 * The implementation should:
+	 *  - Create a new internal UMetaHumanWardrobeItem as a subobject of the Collection
+	 *  - Set up the appropriate compatible item pipeline on it
+	 *  - Populate the new pipeline, e.g. copy relevant settings from the source Wardrobe Item
+	 *
+	 * The Variation field does not need to be set; the Collection will ensure uniqueness.
+	 *
+	 * @param Collection          The Collection being imported into (use as outer for the
+	 *                            new internal WI)
+	 * @param SlotName            The target slot
+	 * @param SourceWardrobeItem  The WI of the item being imported
+	 * @param OutItem             The item to be added to the Collection
+	 * @return true if the item was created successfully
+	 */
+	UE_API virtual bool TryCreateItemForImport(
+		TNotNull<UMetaHumanCollection*> Collection,
+		FName SlotName,
+		TNotNull<const UMetaHumanWardrobeItem*> SourceWardrobeItem,
+		FMetaHumanCharacterPaletteItem& OutItem);
 
 	/**
 	 * IMPORTANT: Don't call this directly. Call TryUnpack on the Instance.
