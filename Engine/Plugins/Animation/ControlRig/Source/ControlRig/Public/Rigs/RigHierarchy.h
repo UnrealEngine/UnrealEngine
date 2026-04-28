@@ -5605,6 +5605,7 @@ private:
 	friend class UControlRigGraph;
 	friend struct FRigHierarchyNameSpaceWarningBracket;
 	friend class UControlRigRuntimeAsset;
+	friend class UControlRigEditorAsset;
 };
 
 struct FRigHierarchyInteractionBracket
