@@ -2,9 +2,10 @@
 
 #include "TextIndex/BM25Index.h"
 
+#include "Algo/Sort.h"
+#include "Async/ParallelFor.h"
 #include "Misc/Crc.h"
 #include "Misc/Char.h"
-#include "Misc/ScopeRWLock.h"
 
 namespace UE::SemanticSearch
 {
@@ -14,6 +15,244 @@ struct FBM25IndexHeader
 	static constexpr uint32 Magic = 0x424D3235; // "BM25"
 	static constexpr uint32 Version = 1;
 };
+
+// ---------------------------------------------------------------------------
+// Varint encoding for delta-compressed DocIDs
+// ---------------------------------------------------------------------------
+
+namespace Varint
+{
+
+void Write(TArray<uint8>& Buffer, uint64 Value)
+{
+	while (Value >= 0x80)
+	{
+		Buffer.Add(static_cast<uint8>(Value & 0x7F) | 0x80);
+		Value >>= 7;
+	}
+	Buffer.Add(static_cast<uint8>(Value));
+}
+
+// Raw-pointer variant: caller is responsible for ensuring >= 10 bytes of capacity
+// from Cursor. Returns the cursor advanced past the last byte written. Used inside
+// Encode where we AddUninitialized(worst_case) upfront and then emit without
+// re-checking capacity per byte.
+FORCEINLINE uint8* WritePtr(uint8* Cursor, uint64 Value)
+{
+	while (Value >= 0x80)
+	{
+		*Cursor++ = static_cast<uint8>(Value & 0x7F) | 0x80;
+		Value >>= 7;
+	}
+	*Cursor++ = static_cast<uint8>(Value);
+	return Cursor;
+}
+
+uint64 Read(const uint8*& Cursor, const uint8* End)
+{
+	uint64 Result = 0;
+	uint32 Shift = 0;
+	while (Cursor < End)
+	{
+		uint8 Byte = *Cursor++;
+		Result |= static_cast<uint64>(Byte & 0x7F) << Shift;
+		if ((Byte & 0x80) == 0)
+		{
+			return Result;
+		}
+		Shift += 7;
+	}
+	return Result;
+}
+
+} // namespace Varint
+
+// ---------------------------------------------------------------------------
+// Posting list encoding/decoding
+//
+// Format: [FreqGroup]*
+// FreqGroup = { uint8 TF, varint Count, varint Delta0, varint Delta1, ... }
+// DocIDs are sorted ascending within each TF group and delta-encoded.
+// ---------------------------------------------------------------------------
+
+namespace PostingCodec
+{
+
+
+/**
+ * Sort a single TF bucket by DocID ascending. Below the threshold we defer to
+ * Algo::Sort (introsort is cache-hot and branch-tolerant on small ranges). 
+ * Above it we use an 8-bit LSB radix sort since it performs better on our randomly distributed hashes
+ *
+ * `Scratch` must point to at least `NumEntries` FPostingEntry slots disjoint from `Data`.
+ */
+static void SortBucketByDocID(FPostingEntry* Data, int32 NumEntries, FPostingEntry* Scratch)
+{
+	// Tuned for random-key workloads; below this, introsort tends to win on
+	// small-N cache behavior. Revisit if bucket size distribution changes.
+	constexpr int32 RadixThreshold = 128;
+
+	if (NumEntries < RadixThreshold)
+	{
+		Algo::Sort(MakeArrayView(Data, NumEntries),
+			[](const FPostingEntry& Lhs, const FPostingEntry& Rhs)
+			{
+				return Lhs.DocID < Rhs.DocID;
+			});
+		return;
+	}
+
+	FPostingEntry* Source = Data;
+	FPostingEntry* Dest = Scratch;
+
+	for (int32 Pass = 0; Pass < 8; ++Pass)
+	{
+		const int32 Shift = Pass * 8;
+
+		uint32 PassCounts[256] = {};
+		for (int32 EntryIndex = 0; EntryIndex < NumEntries; ++EntryIndex)
+		{
+			const uint32 Digit = static_cast<uint32>((static_cast<uint64>(Source[EntryIndex].DocID) >> Shift) & 0xFFu);
+			++PassCounts[Digit];
+		}
+
+		uint32 Sum = 0;
+		for (int32 DigitIndex = 0; DigitIndex < 256; ++DigitIndex)
+		{
+			const uint32 DigitCount = PassCounts[DigitIndex];
+			PassCounts[DigitIndex] = Sum;
+			Sum += DigitCount;
+		}
+
+		for (int32 EntryIndex = 0; EntryIndex < NumEntries; ++EntryIndex)
+		{
+			const uint32 Digit = static_cast<uint32>((static_cast<uint64>(Source[EntryIndex].DocID) >> Shift) & 0xFFu);
+			Dest[PassCounts[Digit]++] = Source[EntryIndex];
+		}
+
+		Swap(Source, Dest);
+	}
+	// 8 is even, so Source ends up pointing back at Data
+}
+
+void Encode(TArray<uint8>& Buffer,
+	TConstArrayView<FPostingEntry> Entries,
+	TArray<FPostingEntry>& SortScratch,
+	TArray<FPostingEntry>& RadixScratch)
+{
+	const int32 NumEntries = Entries.Num();
+	if (NumEntries == 0)
+	{
+		return;
+	}
+
+	// Geometric-growth Reserve (Max(Max*2, Required)) so aggregate realloc stays O(NumEntries)
+	const int64 Required = static_cast<int64>(Buffer.Num())
+		+ static_cast<int64>(NumEntries) * 10
+		+ 256 * 11;
+	if (Buffer.Max() < Required)
+	{
+		Buffer.Reserve(FMath::Max<int64>(Buffer.Max() * 2, Required));
+	}
+
+	// Counting sort on TermFreq: TF is uint8 has a very low entropy in practice
+	uint32 Counts[256] = {};
+	for (int32 EntryIndex = 0; EntryIndex < NumEntries; ++EntryIndex)
+	{
+		++Counts[Entries[EntryIndex].TermFreq];
+	}
+
+	// Exclusive prefix sum -> bucket start offsets within SortScratch.
+	uint32 Offsets[256];
+	{
+		uint32 Sum = 0;
+		for (int32 TFValue = 0; TFValue < 256; ++TFValue)
+		{
+			Offsets[TFValue] = Sum;
+			Sum += Counts[TFValue];
+		}
+	}
+
+	// Partition entries into SortScratch by TF in a single linear pass.
+	SortScratch.SetNumUninitialized(NumEntries, EAllowShrinking::No);
+	RadixScratch.SetNumUninitialized(NumEntries, EAllowShrinking::No);
+	uint32 PartitionCursor[256];
+	FMemory::Memcpy(PartitionCursor, Offsets, sizeof(PartitionCursor));
+	for (int32 EntryIndex = 0; EntryIndex < NumEntries; ++EntryIndex)
+	{
+		const FPostingEntry& Entry = Entries[EntryIndex];
+		SortScratch[PartitionCursor[Entry.TermFreq]++] = Entry;
+	}
+
+	FPostingEntry* const RadixScratchBase = RadixScratch.GetData();
+
+	// Emit each non-empty TF bucket in ascending TF order.
+	for (int32 TFValue = 0; TFValue < 256; ++TFValue)
+	{
+		const uint32 GroupCount = Counts[TFValue];
+		if (GroupCount == 0)
+		{
+			continue;
+		}
+
+		FPostingEntry* GroupBegin = SortScratch.GetData() + Offsets[TFValue];
+		SortBucketByDocID(GroupBegin, static_cast<int32>(GroupCount), RadixScratchBase + Offsets[TFValue]);
+
+		// Reserve worst-case bytes for this bucket (1 TF + 10 varint count + 10 per delta),
+		// write via raw pointer to skip per-byte TArray::Add capacity checks, then trim to
+		// actual bytes written. The outer Reserve above guarantees this AddUninitialized
+		// never reallocates.
+		const int32 WorstCaseBytes = 11 + 10 * static_cast<int32>(GroupCount);
+		const int32 WriteStart = Buffer.AddUninitialized(WorstCaseBytes);
+		uint8* const BufferBegin = Buffer.GetData();
+		uint8* WriteCursor = BufferBegin + WriteStart;
+
+		*WriteCursor++ = static_cast<uint8>(TFValue);
+		WriteCursor = Varint::WritePtr(WriteCursor, static_cast<uint64>(GroupCount));
+
+		int64 PrevDocID = 0;
+		for (uint32 EntryIndex = 0; EntryIndex < GroupCount; ++EntryIndex)
+		{
+			const int64 Delta = GroupBegin[EntryIndex].DocID - PrevDocID;
+			check(Delta >= 0);
+			WriteCursor = Varint::WritePtr(WriteCursor, static_cast<uint64>(Delta));
+			PrevDocID = GroupBegin[EntryIndex].DocID;
+		}
+
+		const int32 ActualBytes = static_cast<int32>(WriteCursor - (BufferBegin + WriteStart));
+		Buffer.SetNum(WriteStart + ActualBytes, EAllowShrinking::No);
+	}
+}
+
+void Decode(const uint8* Data, uint32 Length, TArray<FPostingEntry>& OutEntries)
+{
+	const uint8* Cursor = Data;
+	const uint8* End = Data + Length;
+
+	while (Cursor < End)
+	{
+		const uint8 TF = *Cursor++;
+		const uint64 GroupCount = Varint::Read(Cursor, End);
+
+		int64 PrevDocID = 0;
+		for (uint64 EntryIndex = 0; EntryIndex < GroupCount && Cursor < End; ++EntryIndex)
+		{
+			const int64 Delta = static_cast<int64>(Varint::Read(Cursor, End));
+			PrevDocID += Delta;
+
+			FPostingEntry Entry;
+			Entry.DocID = PrevDocID;
+			Entry.TermFreq = TF;
+			OutEntries.Add(Entry);
+		}
+	}
+}
+
+} // namespace PostingCodec
+
+// ---------------------------------------------------------------------------
+// Tokenizer
+// ---------------------------------------------------------------------------
 
 namespace Tokenizer
 {
@@ -87,19 +326,19 @@ void SplitCamelCase(FStringView Part, TArray<uint32>& OutHashes, const TSet<uint
 			const TCHAR Prev = Data[i - 1];
 			const TCHAR Curr = Data[i];
 
-			// Upper→Lower with multi-char prefix: "GRass" → "G" | "Rass"
+			// Upper->Lower with multi-char prefix: "GRass" -> "G" | "Rass"
 			if (FChar::IsUpper(Prev) && FChar::IsLower(Curr) && (i - Start) > 1)
 			{
 				EmitToken(Start, i - 1);
 				Start = i - 1;
 				continue;
 			}
-			// Lower→Upper: "grass" | "Texture"
+			// Lower->Upper: "grass" | "Texture"
 			if (FChar::IsLower(Prev) && FChar::IsUpper(Curr))
 			{
 				bSplit = true;
 			}
-			// Letter↔Digit transitions
+			// Letter<->Digit transitions
 			if (FChar::IsDigit(Prev) != FChar::IsDigit(Curr))
 			{
 				bSplit = true;
@@ -148,6 +387,47 @@ TArray<uint32> Tokenize(FStringView Text)
 
 } // namespace Tokenizer
 
+// ---------------------------------------------------------------------------
+// FBM25Index implementation
+// ---------------------------------------------------------------------------
+
+void FBM25Index::DecodePostingList(const uint8* Data, uint32 Length, TArray<FPostingEntry>& OutEntries)
+{
+	PostingCodec::Decode(Data, Length, OutEntries);
+}
+
+void FBM25Index::GetMergedPostingList(uint32 TokenHash, TArray<FPostingEntry>& OutEntries) const
+{
+	// Staging is kept clean eagerly (Add/Remove purge stale entries), so
+	// staging DocIDs are always authoritative and override compacted entries.
+	TSet<int64> StagingDocIDs;
+
+	// Staging entries — trusted as-is
+	if (const TArray<FPostingEntry>* Staging = StagingPostings.Find(TokenHash))
+	{
+		for (const FPostingEntry& E : *Staging)
+		{
+			StagingDocIDs.Add(E.DocID);
+			OutEntries.Add(E);
+		}
+	}
+
+	// Compacted entries — skip any DocID that has a staging override or is removed.
+	// RemovedIDs only masks compacted entries; staging is purged eagerly.
+	if (const FPostingListRef* Ref = PostingIndex.Find(TokenHash))
+	{
+		TArray<FPostingEntry> Decoded;
+		DecodePostingList(PostingData.GetData() + Ref->Offset, Ref->Length, Decoded);
+		for (const FPostingEntry& E : Decoded)
+		{
+			if (!StagingDocIDs.Contains(E.DocID) && !RemovedIDs.Contains(E.DocID))
+			{
+				OutEntries.Add(E);
+			}
+		}
+	}
+}
+
 void FBM25Index::Add(int64 ID, FStringView AssetPath, FStringView Caption, TConstArrayView<FString> Keywords)
 {
 	// Tokenize all fields
@@ -175,74 +455,44 @@ void FBM25Index::Add(int64 ID, FStringView AssetPath, FStringView Caption, TCons
 		}
 	}
 
-	// Track unique token hashes for this document (for removal)
-	TArray<uint32> UniqueTokens;
-	TermFreqs.GetKeys(UniqueTokens);
-
-	FWriteScopeLock WriteLock(IndexLock);
-
-	// Remove existing document if present (update case)
+	// If this document already exists, invalidate old entries
 	if (DocLengths.Contains(ID))
 	{
-		// Unlock and re-lock not needed since we hold write lock
-		// Inline removal logic to avoid recursive lock
-		if (TArray<uint32>* ExistingTokens = DocTokens.Find(ID))
-		{
-			for (uint32 Hash : *ExistingTokens)
-			{
-				if (TArray<FPostingEntry>* Postings = PostingLists.Find(Hash))
-				{
-					Postings->RemoveAll([ID](const FPostingEntry& E) { return E.DocID == ID; });
-					if (Postings->Num() == 0)
-					{
-						PostingLists.Remove(Hash);
-					}
-				}
-			}
-		}
 		if (uint16* OldLen = DocLengths.Find(ID))
 		{
 			TotalTokenCount -= *OldLen;
 		}
 		DocLengths.Remove(ID);
-		DocTokens.Remove(ID);
+
+		// Mark removed so compacted entries are masked in GetMergedPostingList
+		RemovedIDs.Add(ID);
+
+		// Purge old staging entries for this DocID
+		for (auto& [Hash, Entries] : StagingPostings)
+		{
+			Entries.RemoveAll([ID](const FPostingEntry& E) { return E.DocID == ID; });
+		}
 	}
 
-	// Add to posting lists
+	// Add to staging posting lists
 	for (const auto& Pair : TermFreqs)
 	{
 		FPostingEntry Entry;
 		Entry.DocID = ID;
 		Entry.TermFreq = Pair.Value;
-		PostingLists.FindOrAdd(Pair.Key).Add(Entry);
+		StagingPostings.FindOrAdd(Pair.Key).Add(Entry);
 	}
 
 	const uint16 DocLen = static_cast<uint16>(FMath::Min(AllTokens.Num(), (int32)MAX_uint16));
 	DocLengths.Add(ID, DocLen);
-	DocTokens.Add(ID, MoveTemp(UniqueTokens));
 	TotalTokenCount += DocLen;
 }
 
 void FBM25Index::Remove(int64 ID)
 {
-	FWriteScopeLock WriteLock(IndexLock);
-
-	TArray<uint32>* Tokens = DocTokens.Find(ID);
-	if (!Tokens)
+	if (!DocLengths.Contains(ID))
 	{
 		return;
-	}
-
-	for (uint32 Hash : *Tokens)
-	{
-		if (TArray<FPostingEntry>* Postings = PostingLists.Find(Hash))
-		{
-			Postings->RemoveAll([ID](const FPostingEntry& E) { return E.DocID == ID; });
-			if (Postings->Num() == 0)
-			{
-				PostingLists.Remove(Hash);
-			}
-		}
 	}
 
 	if (uint16* Len = DocLengths.Find(ID))
@@ -250,7 +500,125 @@ void FBM25Index::Remove(int64 ID)
 		TotalTokenCount -= *Len;
 	}
 	DocLengths.Remove(ID);
-	DocTokens.Remove(ID);
+
+	// Mask compacted entries
+	RemovedIDs.Add(ID);
+
+	// Purge staging entries eagerly
+	for (auto& [Hash, Entries] : StagingPostings)
+	{
+		Entries.RemoveAll([ID](const FPostingEntry& E) { return E.DocID == ID; });
+	}
+}
+
+void FBM25Index::Remove(TConstArrayView<int64> IDs)
+{
+	for (int64 ID : IDs)
+	{
+		Remove(ID);
+	}
+}
+
+void FBM25Index::Add(TConstArrayView<int64> IDs, TConstArrayView<FString> Paths,
+	TConstArrayView<FString> Captions, const TArray<TArray<FString>>& AllKeywords)
+{
+	check(IDs.Num() == Paths.Num() && IDs.Num() == Captions.Num() && IDs.Num() == AllKeywords.Num());
+
+	if (IDs.Num() == 0)
+	{
+		return;
+	}
+
+	// Phase 1: Tokenize all documents, build per-doc term frequencies
+	struct FDocData
+	{
+		TMap<uint32, uint8> TermFreqs;
+		uint16 DocLen = 0;
+	};
+	TArray<FDocData> AllDocs;
+	AllDocs.SetNum(IDs.Num());
+
+	for (int32 i = 0; i < IDs.Num(); ++i)
+	{
+		TArray<uint32> AllTokens;
+		AllTokens.Append(Tokenizer::Tokenize(Paths[i]));
+		AllTokens.Append(Tokenizer::Tokenize(Captions[i]));
+		for (const FString& Kw : AllKeywords[i])
+		{
+			AllTokens.Append(Tokenizer::Tokenize(Kw));
+		}
+
+		if (AllTokens.Num() == 0)
+		{
+			continue;
+		}
+
+		// Build term frequency map
+		for (uint32 Hash : AllTokens)
+		{
+			uint8& Freq = AllDocs[i].TermFreqs.FindOrAdd(Hash, 0);
+			if (Freq < 255)
+			{
+				Freq++;
+			}
+		}
+
+		AllDocs[i].DocLen = static_cast<uint16>(FMath::Min(AllTokens.Num(), (int32)MAX_uint16));
+	}
+
+	// Phase 2: Invalidate existing docs — mask compacted entries and purge old staging
+	TSet<int64> ReAddedIDs;
+	for (int64 ID : IDs)
+	{
+		if (DocLengths.Contains(ID))
+		{
+			if (uint16* OldLen = DocLengths.Find(ID))
+			{
+				TotalTokenCount -= *OldLen;
+			}
+			DocLengths.Remove(ID);
+			RemovedIDs.Add(ID);
+			ReAddedIDs.Add(ID);
+		}
+	}
+
+	// Purge old staging entries for re-added DocIDs in one pass
+	if (ReAddedIDs.Num() > 0)
+	{
+		for (auto& [Hash, Entries] : StagingPostings)
+		{
+			Entries.RemoveAll([&ReAddedIDs](const FPostingEntry& E) { return ReAddedIDs.Contains(E.DocID); });
+		}
+	}
+
+	// Phase 3: Collect all (token_hash -> entries) across all docs
+	TMap<uint32, TArray<FPostingEntry>> BatchPostings;
+	for (int32 i = 0; i < IDs.Num(); ++i)
+	{
+		for (const auto& [Hash, Freq] : AllDocs[i].TermFreqs)
+		{
+			FPostingEntry Entry;
+			Entry.DocID = IDs[i];
+			Entry.TermFreq = Freq;
+			BatchPostings.FindOrAdd(Hash).Add(Entry);
+		}
+	}
+
+	// Phase 4: Batch-insert into staging posting lists
+	for (auto& [Hash, Entries] : BatchPostings)
+	{
+		StagingPostings.FindOrAdd(Hash).Append(MoveTemp(Entries));
+	}
+
+	// Phase 5: Update doc metadata
+	for (int32 i = 0; i < IDs.Num(); ++i)
+	{
+		if (AllDocs[i].DocLen > 0 || AllDocs[i].TermFreqs.Num() > 0)
+		{
+			DocLengths.Add(IDs[i], AllDocs[i].DocLen);
+			TotalTokenCount += AllDocs[i].DocLen;
+		}
+	}
 }
 
 TArray<FBM25Result> FBM25Index::Search(FStringView Query, int32 K, TConstArrayView<int64> IDFilter) const
@@ -260,8 +628,6 @@ TArray<FBM25Result> FBM25Index::Search(FStringView Query, int32 K, TConstArrayVi
 	{
 		return {};
 	}
-
-	FReadScopeLock ReadLock(IndexLock);
 
 	const int32 NumDocs = DocLengths.Num();
 	if (NumDocs == 0)
@@ -281,18 +647,19 @@ TArray<FBM25Result> FBM25Index::Search(FStringView Query, int32 K, TConstArrayVi
 	}
 	const bool bHasFilter = FilterSet.Num() > 0;
 
-	// Collect candidate documents: union of posting lists for query tokens
+	// Collect candidate documents: union of merged posting lists for query tokens
+	// Cache merged lists for reuse during scoring (avoids rebuilding per candidate)
+	TMap<uint32, TArray<FPostingEntry>> MergedLists;
 	TSet<int64> Candidates;
 	for (uint32 Hash : QueryTokenHashes)
 	{
-		if (const TArray<FPostingEntry>* Postings = PostingLists.Find(Hash))
+		TArray<FPostingEntry>& Merged = MergedLists.FindOrAdd(Hash);
+		GetMergedPostingList(Hash, Merged);
+		for (const FPostingEntry& Entry : Merged)
 		{
-			for (const FPostingEntry& Entry : *Postings)
+			if (!bHasFilter || FilterSet.Contains(Entry.DocID))
 			{
-				if (!bHasFilter || FilterSet.Contains(Entry.DocID))
-				{
-					Candidates.Add(Entry.DocID);
-				}
+				Candidates.Add(Entry.DocID);
 			}
 		}
 	}
@@ -303,7 +670,7 @@ TArray<FBM25Result> FBM25Index::Search(FStringView Query, int32 K, TConstArrayVi
 
 	for (int64 DocID : Candidates)
 	{
-		float Score = ScoreDocument(DocID, QueryTokenHashes);
+		float Score = ScoreDocument(DocID, QueryTokenHashes, MergedLists);
 		if (Score > 0.0f)
 		{
 			FBM25Result Result;
@@ -324,7 +691,8 @@ TArray<FBM25Result> FBM25Index::Search(FStringView Query, int32 K, TConstArrayVi
 	return Results;
 }
 
-float FBM25Index::ScoreDocument(int64 DocID, TConstArrayView<uint32> QueryTokenHashes) const
+float FBM25Index::ScoreDocument(int64 DocID, TConstArrayView<uint32> QueryTokenHashes,
+	const TMap<uint32, TArray<FPostingEntry>>& MergedLists) const
 {
 	const uint16* DocLenPtr = DocLengths.Find(DocID);
 	if (!DocLenPtr)
@@ -340,15 +708,16 @@ float FBM25Index::ScoreDocument(int64 DocID, TConstArrayView<uint32> QueryTokenH
 
 	for (uint32 Hash : QueryTokenHashes)
 	{
-		const TArray<FPostingEntry>* Postings = PostingLists.Find(Hash);
-		if (!Postings)
+		const TArray<FPostingEntry>* MergedPtr = MergedLists.Find(Hash);
+		if (!MergedPtr || MergedPtr->Num() == 0)
 		{
 			continue;
 		}
+		const TArray<FPostingEntry>& Merged = *MergedPtr;
 
-		// Find this document's TF in the posting list
+		// Find this document's TF in the merged posting list
 		uint8 TF = 0;
-		for (const FPostingEntry& Entry : *Postings)
+		for (const FPostingEntry& Entry : Merged)
 		{
 			if (Entry.DocID == DocID)
 			{
@@ -362,7 +731,7 @@ float FBM25Index::ScoreDocument(int64 DocID, TConstArrayView<uint32> QueryTokenH
 		}
 
 		// IDF: log((N - df + 0.5) / (df + 0.5) + 1)
-		const float Df = static_cast<float>(Postings->Num());
+		const float Df = static_cast<float>(Merged.Num());
 		const float N = static_cast<float>(NumDocs);
 		const float IDFScore = FMath::Loge((N - Df + 0.5f) / (Df + 0.5f) + 1.0f);
 
@@ -378,124 +747,249 @@ float FBM25Index::ScoreDocument(int64 DocID, TConstArrayView<uint32> QueryTokenH
 
 int64 FBM25Index::GetCount() const
 {
-	FReadScopeLock ReadLock(IndexLock);
 	return DocLengths.Num();
 }
 
 int64 FBM25Index::EstimateMemoryBytes() const
 {
-	FReadScopeLock ReadLock(IndexLock);
-
 	int64 Bytes = 0;
 
-	// PostingLists: TMap overhead + per-entry arrays
-	Bytes += PostingLists.GetAllocatedSize();
-	for (const auto& [Hash, Postings] : PostingLists)
+	// Compacted posting data
+	Bytes += PostingData.GetAllocatedSize();
+	Bytes += PostingIndex.GetAllocatedSize();
+
+	// Staging posting lists
+	Bytes += StagingPostings.GetAllocatedSize();
+	for (const auto& [Hash, Postings] : StagingPostings)
 	{
 		Bytes += Postings.GetAllocatedSize();
 	}
 
+	// RemovedIDs
+	Bytes += RemovedIDs.GetAllocatedSize();
+
 	// DocLengths
 	Bytes += DocLengths.GetAllocatedSize();
-
-	// DocTokens: TMap overhead + per-doc token arrays
-	Bytes += DocTokens.GetAllocatedSize();
-	for (const auto& [ID, Tokens] : DocTokens)
-	{
-		Bytes += Tokens.GetAllocatedSize();
-	}
 
 	return Bytes;
 }
 
 void FBM25Index::Clear()
 {
-	FWriteScopeLock WriteLock(IndexLock);
-	PostingLists.Empty();
+	PostingData.Empty();
+	PostingIndex.Empty();
+	StagingPostings.Empty();
+	RemovedIDs.Empty();
 	DocLengths.Empty();
-	DocTokens.Empty();
 	TotalTokenCount = 0;
 }
 
 bool FBM25Index::Contains(int64 ID) const
 {
-	FReadScopeLock ReadLock(IndexLock);
 	return DocLengths.Contains(ID);
 }
 
-bool FBM25Index::Update(int64 ID, FStringView OldPath, FStringView NewPath)
+// ---------------------------------------------------------------------------
+// Compaction
+// ---------------------------------------------------------------------------
+
+void FBM25Index::Compact()
 {
-	TArray<uint32> OldPathTokens = Tokenizer::Tokenize(OldPath);
-	TArray<uint32> NewPathTokens = Tokenizer::Tokenize(NewPath);
+	TArray<uint8> NewPostingData;
+	TMap<uint32, FPostingListRef> NewPostingIndex;
 
-	FWriteScopeLock WriteLock(IndexLock);
-
-	if (!DocLengths.Contains(ID))
+	/**
+	 * Size the output buffer against the actual work : preserved compacted bytes
+	 * + ~10 bytes per staging entry (varint worst case) + ~16 bytes of per-token
+	 * header overhead.
+	 */
+	int64 TotalStagingEntries = 0;
+	for (const TPair<uint32, TArray<FPostingEntry>>& StagingPair : StagingPostings)
 	{
-		return false;
+		TotalStagingEntries += StagingPair.Value.Num();
 	}
+	const int64 DesiredBytes = static_cast<int64>(PostingData.Num())
+		+ TotalStagingEntries * 10
+		+ static_cast<int64>(StagingPostings.Num()) * 16;
 
-	TArray<uint32>* DocTokenList = DocTokens.Find(ID);
-	if (!DocTokenList)
-	{
-		return false;
-	}
+	NewPostingData.Reserve(DesiredBytes);
 
-	// Remove old path token entries from posting lists
-	for (uint32 Hash : OldPathTokens)
+	const bool bHasRemovals = RemovedIDs.Num() > 0;
+
+	// One work item per token. Per-item Entries and Output are owned by the struct
+	// so the parallel encode phase has no shared mutable state. The fast-copy path
+	// is handled in phase 3 without an encode.
+	struct FEncodeWork
 	{
-		if (TArray<FPostingEntry>* Postings = PostingLists.Find(Hash))
+		uint32 Hash = 0;
+		TArray<FPostingEntry> Entries;
+		TArray<uint8> Output;
+		uint32 FastCopyOffset = 0;
+		uint32 FastCopyLength = 0;
+		bool bFastCopy = false;
+	};
+
+	TArray<FEncodeWork> WorkItems;
+	WorkItems.Reserve(PostingIndex.Num() + StagingPostings.Num());
+
+	// Phase 1 (serial): for each token, decode its compacted posting list, drop entries overridden by staging (via the StagingDocIDs scratch set) or listed in RemovedIDs, then append the staging entries into Work.Entries.
+	TArray<FPostingEntry> Decoded;
+	TSet<int64> StagingDocIDs;
+
+	for (const TPair<uint32, FPostingListRef>& PostingPair : PostingIndex)
+	{
+		const uint32 Hash = PostingPair.Key;
+		const FPostingListRef& Ref = PostingPair.Value;
+
+		const TArray<FPostingEntry>* Staging = StagingPostings.Find(Hash);
+
+		FEncodeWork& Work = WorkItems.AddDefaulted_GetRef();
+		Work.Hash = Hash;
+
+		// Fast path: nothing touches this list, schedule a byte-copy for phase 3.
+		if (Staging == nullptr && !bHasRemovals)
 		{
-			Postings->RemoveAll([ID](const FPostingEntry& E) { return E.DocID == ID; });
-			if (Postings->Num() == 0)
+			Work.bFastCopy = true;
+			Work.FastCopyOffset = Ref.Offset;
+			Work.FastCopyLength = Ref.Length;
+			continue;
+		}
+
+		Decoded.Reset();
+		StagingDocIDs.Reset();
+
+		if (Staging != nullptr)
+		{
+			for (const FPostingEntry& E : *Staging)
 			{
-				PostingLists.Remove(Hash);
+				StagingDocIDs.Add(E.DocID);
 			}
 		}
-		DocTokenList->Remove(Hash);
-	}
 
-	// Build term frequency map for new path tokens
-	TMap<uint32, uint8> NewTermFreqs;
-	for (uint32 Hash : NewPathTokens)
-	{
-		uint8& Freq = NewTermFreqs.FindOrAdd(Hash, 0);
-		if (Freq < 255)
+		DecodePostingList(PostingData.GetData() + Ref.Offset, Ref.Length, Decoded);
+		const bool bCheckStaging = StagingDocIDs.Num() > 0;
+		Work.Entries.Reserve(Decoded.Num() + (Staging ? Staging->Num() : 0));
+		for (const FPostingEntry& E : Decoded)
 		{
-			Freq++;
+			if (bCheckStaging && StagingDocIDs.Contains(E.DocID))
+			{
+				continue;
+			}
+			if (bHasRemovals && RemovedIDs.Contains(E.DocID))
+			{
+				continue;
+			}
+			Work.Entries.Add(E);
+		}
+
+		if (Staging != nullptr)
+		{
+			Work.Entries.Append(*Staging);
 		}
 	}
 
-	// Add new path token entries to posting lists
-	for (const auto& Pair : NewTermFreqs)
+	// Staging - only tokens(no compacted counterpart).
+	for (TPair<uint32, TArray<FPostingEntry>>& StagingPair : StagingPostings)
 	{
-		FPostingEntry Entry;
-		Entry.DocID = ID;
-		Entry.TermFreq = Pair.Value;
-		PostingLists.FindOrAdd(Pair.Key).Add(Entry);
-		DocTokenList->AddUnique(Pair.Key);
+		const uint32 Hash = StagingPair.Key;
+		TArray<FPostingEntry>& Staging = StagingPair.Value;
+
+		if (Staging.Num() == 0 || PostingIndex.Contains(Hash))
+		{
+			continue;
+		}
+
+		FEncodeWork& Work = WorkItems.AddDefaulted_GetRef();
+		Work.Hash = Hash;
+
+		// MoveTemp the TArray out of the map. StagingPostings is Reset() at the end of Compact
+		Work.Entries = MoveTemp(Staging);
 	}
 
-	// Update doc length
-	const int32 LenDelta = NewPathTokens.Num() - OldPathTokens.Num();
-	uint16* DocLen = DocLengths.Find(ID);
-	*DocLen = static_cast<uint16>(FMath::Clamp(static_cast<int32>(*DocLen) + LenDelta, 0, (int32)MAX_uint16));
-	TotalTokenCount += LenDelta;
+	// Phase 2 (parallel): Encodings, each worker gets their own scratch buffer to save time, Unbalanced to allow work stealing.
+	// It might be slower in some small data set but it is worth it for the large wall time gains in larger datasets
+	struct FEncodeTaskContext
+	{
+		TArray<FPostingEntry> SortScratch;
+		TArray<FPostingEntry> RadixScratch;
+	};
+	TArray<FEncodeTaskContext> TaskContexts;
 
-	return true;
+	ParallelForWithTaskContext(TaskContexts, WorkItems.Num(),
+		[&WorkItems](FEncodeTaskContext& Context, int32 Idx)
+		{
+			FEncodeWork& Work = WorkItems[Idx];
+			if (Work.bFastCopy || Work.Entries.Num() == 0)
+			{
+				return;
+			}
+			PostingCodec::Encode(Work.Output, Work.Entries, Context.SortScratch, Context.RadixScratch);
+		},
+		EParallelForFlags::Unbalanced);
+
+	// Phase 3 (serial): concatenate per-token outputs into NewPostingData and build the final index. 
+	NewPostingIndex.Reserve(WorkItems.Num());
+	for (const FEncodeWork& Work : WorkItems)
+	{
+		FPostingListRef NewRef;
+		NewRef.Offset = static_cast<uint32>(NewPostingData.Num());
+
+		if (Work.bFastCopy)
+		{
+			NewRef.Length = Work.FastCopyLength;
+			NewPostingData.Append(PostingData.GetData() + Work.FastCopyOffset, Work.FastCopyLength);
+		}
+		else if (Work.Output.Num() > 0)
+		{
+			NewRef.Length = static_cast<uint32>(Work.Output.Num());
+			NewPostingData.Append(Work.Output);
+		}
+		else
+		{
+			// Removed-only token — nothing left to emit.
+			continue;
+		}
+
+		NewPostingIndex.Add(Work.Hash, NewRef);
+	}
+
+	PostingData = MoveTemp(NewPostingData);
+	PostingIndex = MoveTemp(NewPostingIndex);
+	StagingPostings.Reset();
+	RemovedIDs.Reset();
 }
+
+bool FBM25Index::IsCompacted() const
+{
+	return StagingPostings.Num() == 0 && RemovedIDs.Num() == 0;
+}
+
+// ---------------------------------------------------------------------------
+// Serialization
+// ---------------------------------------------------------------------------
 
 void FBM25Index::Serialize(FArchive& Ar)
 {
-	FReadScopeLock ReadLock(IndexLock);
+	// Ensure data is compacted before writing
+	Compact();
 
 	uint32 WriteMagic = FBM25IndexHeader::Magic;
 	uint32 WriteVersion = FBM25IndexHeader::Version;
 	Ar << WriteMagic << WriteVersion;
 
-	Ar << PostingLists;
+	// Consolidated posting buffer
+	Ar << PostingData;
+
+	// Posting index
+	int32 NumEntries = PostingIndex.Num();
+	Ar << NumEntries;
+	for (auto& [Hash, Ref] : PostingIndex)
+	{
+		uint32 MutableHash = Hash;
+		Ar << MutableHash << Ref.Offset << Ref.Length;
+	}
+
 	Ar << DocLengths;
-	Ar << DocTokens;
 	Ar << TotalTokenCount;
 }
 
@@ -510,9 +1004,21 @@ TUniquePtr<FBM25Index> FBM25Index::Deserialize(FArchive& Ar)
 	}
 
 	TUniquePtr<FBM25Index> Index = MakeUnique<FBM25Index>();
-	Ar << Index->PostingLists;
+
+	Ar << Index->PostingData;
+
+	int32 NumEntries = 0;
+	Ar << NumEntries;
+	Index->PostingIndex.Reserve(NumEntries);
+	for (int32 i = 0; i < NumEntries; ++i)
+	{
+		uint32 Hash = 0;
+		FPostingListRef Ref;
+		Ar << Hash << Ref.Offset << Ref.Length;
+		Index->PostingIndex.Add(Hash, Ref);
+	}
+
 	Ar << Index->DocLengths;
-	Ar << Index->DocTokens;
 	Ar << Index->TotalTokenCount;
 
 	if (Ar.IsError())

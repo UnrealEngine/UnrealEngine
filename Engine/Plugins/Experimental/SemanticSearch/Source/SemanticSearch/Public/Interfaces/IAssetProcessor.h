@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/StringFwd.h"
+#include "HybridSearchIndex.h"
 #include "Interfaces/IEmbeddingProvider.h"
 #include "Serialization/MemoryHasher.h"
 #include "Templates/Function.h"
@@ -20,7 +21,13 @@ namespace UE::SemanticSearch
 {
 struct FCaptionRequest;
 
-using FOnRequestComplete = TUniqueFunction<void(bool bHasGeneratedCaptionRequest, FCaptionRequest&& CaptionRequest, FString&& ErrorMessage)>;
+/**
+ * Processor-generated caption-request result. On success, bHasGeneratedCaptionRequest=true and Reason=None.
+ * On failure, bHasGeneratedCaptionRequest=false and Reason classifies the failure:
+ * - PreProcessor: thumbnail missing, unsupported media format, etc. Permanent.
+ * - Provider:     reserved; processors normally only emit PreProcessor failures.
+ */
+using FOnRequestComplete = TUniqueFunction<void(bool bHasGeneratedCaptionRequest, FCaptionRequest&& CaptionRequest, FString&& ErrorMessage, EAssetIndexFailureReason Reason)>;
 
 class IAssetProcessor
 {
