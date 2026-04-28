@@ -17,4 +17,5 @@ public:
 	UBlueprintEditorEdMode();
 	
 	virtual bool ShouldDrawWidget() const override;
+	virtual EEditAction::Type GetActionDragDuplicate() override;
 };
