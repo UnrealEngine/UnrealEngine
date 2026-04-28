@@ -1633,7 +1633,7 @@ TSharedRef<IEOSFastTickLock> FEOSSDKManager::GetFastTickLock()
 	{
 		return ExistingLock.ToSharedRef();
 	}
-
+	CSV_TRACE_REGION_BEGIN(TEXT("HighPriorityEosLock"), TEXT("OnlineTick"))
 	TSharedRef<IEOSFastTickLock> NewLock = MakeShared<FEOSFastTickLock>();
 	FastTickLock = NewLock;
 
@@ -1709,6 +1709,7 @@ FEOSFastTickLock::~FEOSFastTickLock()
 {
 	if (FEOSSDKManager* Manager = static_cast<FEOSSDKManager*>(IEOSSDKManager::Get()))
 	{
+		CSV_TRACE_REGION_END(TEXT("HighPriorityEosLock"), TEXT("OnlineTick"))
 		Manager->FastTickLock.Reset();
 		Manager->SetupTicker();
 	}
