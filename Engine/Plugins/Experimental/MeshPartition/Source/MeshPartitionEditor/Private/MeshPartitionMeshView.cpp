@@ -28,7 +28,7 @@ FDynamicSubmesh::FDynamicSubmesh(const FMeshData& InSourceMesh, const TArray<int
 	Mesh.EnableAttributes();
 
 	const int32 NumSourceUVChannels = InSourceMesh.GetNumSourceUVChannels();
-	Mesh.Attributes()->SetNumUVLayers(InSourceMesh.GetNumUVChannels());
+	Mesh.Attributes()->SetNumUVLayers(NumSourceUVChannels);
 
 	TArray<Geometry::FDynamicMeshUVOverlay*> SourceUVOverlays;
 	SourceUVOverlays.Reserve(NumSourceUVChannels);
