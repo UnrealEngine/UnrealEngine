@@ -237,6 +237,15 @@ static void DispatchHttpJsonRequest(
 	OnCompleteT&& InOnComplete,
 	BodyParserT&& ParseBody)
 {
+	// Short-circuit when the owner has already been canceled.
+	if (RequestOwner && RequestOwner->IsCanceled())
+	{
+		ResponseT Response;
+		Response.ErrorMessage = TEXT("Request canceled");
+		InOnComplete(MoveTemp(Response));
+		return;
+	}
+
 	TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe> CanceledBeforeSendFlag =
 		MakeShared<std::atomic<bool>, ESPMode::ThreadSafe>(false);
 
