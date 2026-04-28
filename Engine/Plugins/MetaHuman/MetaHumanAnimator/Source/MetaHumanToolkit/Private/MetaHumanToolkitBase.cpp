@@ -668,7 +668,6 @@ void FMetaHumanToolkitBase::DestroyDepthMeshComponent()
 
 void FMetaHumanToolkitBase::CreatePreviewScene()
 {
-	constexpr float InitialFloorOffset = 250.0f;
 	PreviewScene = MakeShared<FAdvancedPreviewScene>(FPreviewScene::ConstructionValues(), InitialFloorOffset);
 	check(PreviewScene);
 

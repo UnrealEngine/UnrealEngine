@@ -2455,6 +2455,8 @@ void FMetaHumanPerformanceEditorToolkit::HandleBodyTrackerModeChanged(EMetaHuman
 			BodyDriverActor = nullptr;
 
 			PreviewActor->SetActorRelativeLocation(FVector::ZeroVector);
+
+			PreviewScene->SetFloorOffset(InitialFloorOffset);
 		}
 	}
 	else
@@ -2476,6 +2478,8 @@ void FMetaHumanPerformanceEditorToolkit::HandleBodyTrackerModeChanged(EMetaHuman
 			BodyDriverActor = Cast<AMetaHumanBodyDriverActorInterface>(BodyDriverActorComponent->GetChildActor());
 
 			PreviewActor->SetActorRelativeLocation(BodyDriverActor->GetCameraRelativeLocation());
+
+			PreviewScene->SetFloorOffset(-BodyDriverActor->GetCameraRelativeLocation().Z);
 		}
 	}
 
