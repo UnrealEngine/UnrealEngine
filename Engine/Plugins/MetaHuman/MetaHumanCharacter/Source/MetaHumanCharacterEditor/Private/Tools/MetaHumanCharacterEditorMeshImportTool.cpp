@@ -178,50 +178,6 @@ namespace UE::MetaHuman
 	}
 }
 
-class FMeshImportConformCommandChange : public FMetaHumanCharacterEditorToolCommandChange
-{
-public:
-	FMeshImportConformCommandChange(
-		TNotNull<UInteractiveToolManager*> InToolManager,
-		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InOldBodyState,
-		TSharedRef<const FMetaHumanCharacterIdentity::FState> InOldFaceState,
-		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InNewBodyState,
-		TSharedRef<const FMetaHumanCharacterIdentity::FState> InNewFaceState)
-		: FMetaHumanCharacterEditorToolCommandChange(InToolManager)
-		, OldBodyState(InOldBodyState)
-		, OldFaceState(InOldFaceState)
-		, NewBodyState(InNewBodyState)
-		, NewFaceState(InNewFaceState)
-	{}
-
-	virtual void Apply(UObject* InObject) override
-	{
-		ApplyState(InObject, NewBodyState, NewFaceState);
-	}
-
-	virtual void Revert(UObject* InObject) override
-	{
-		ApplyState(InObject, OldBodyState, OldFaceState);
-	}
-
-	virtual FString ToString() const override { return TEXT("Mesh Conform"); }
-
-private:
-	void ApplyState(UObject* InObject,
-		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState,
-		TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState)
-	{
-		UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
-		UMetaHumanCharacterEditorSubsystem::Get()->CommitFaceState(Character, InFaceState);
-		UMetaHumanCharacterEditorSubsystem::Get()->CommitBodyState(Character, InBodyState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
-	}
-
-	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> OldBodyState;
-	TSharedRef<const FMetaHumanCharacterIdentity::FState> OldFaceState;
-	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> NewBodyState;
-	TSharedRef<const FMetaHumanCharacterIdentity::FState> NewFaceState;
-};
-
 // -------------------------------------------------------------------------
 // UMetaHumanCharacterEditorMeshImportToolBuilder implementation -----------
 // -------------------------------------------------------------------------
@@ -575,12 +531,13 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::OnAsyncConformComplete(b
 	{
 		UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
-		TUniquePtr<FMeshImportConformCommandChange> CommandChange = MakeUnique<FMeshImportConformCommandChange>(
+		TUniquePtr<FMetaHumanCharacterEditorStateCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorStateCommandChange>(
 			OwnerTool->GetToolManager(),
 			OwnerTool->PreConformBodyState.ToSharedRef(),
 			OwnerTool->PreConformFaceState.ToSharedRef(),
 			Subsystem->CopyBodyState(MetaHumanCharacter),
-			Subsystem->CopyFaceState(MetaHumanCharacter));
+			Subsystem->CopyFaceState(MetaHumanCharacter),
+			LOCTEXT("MeshConformChange", "Mesh Conform").ToString());
 
 		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(
 			MetaHumanCharacter, MoveTemp(CommandChange),
@@ -742,12 +699,13 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::ResetBody()
 	MetaHumanCharacter->SetFaceModelCoefficientsAtTargetPose(GetTargetMeshKey(), FaceModelCoefficients);
 
 	Subsystem->CommitBodyState(MetaHumanCharacter, BodyState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
-	TUniquePtr<FMeshImportConformCommandChange> CommandChange = MakeUnique<FMeshImportConformCommandChange>(
-		OwnerTool->GetToolManager(),
-		OldBodyState,
-		FaceState,
-		BodyState,
-		FaceState);
+	TUniquePtr<FMetaHumanCharacterEditorStateCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorStateCommandChange>(
+			OwnerTool->GetToolManager(),
+			OldBodyState,
+			FaceState,
+			BodyState,
+			FaceState,
+			LOCTEXT("MeshImportResetBodyChange", "Reset Body").ToString());
 
 	OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(
 		MetaHumanCharacter, MoveTemp(CommandChange),
@@ -771,12 +729,13 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::ResetHead()
 	FaceState->Reset();
 	Subsystem->CommitFaceState(MetaHumanCharacter, FaceState);
 
-	TUniquePtr<FMeshImportConformCommandChange> CommandChange = MakeUnique<FMeshImportConformCommandChange>(
-		OwnerTool->GetToolManager(),
-		OldBodyState,
-		OldFaceState,
-		BodyState,
-		FaceState);
+	TUniquePtr<FMetaHumanCharacterEditorStateCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorStateCommandChange>(
+			OwnerTool->GetToolManager(),
+			OldBodyState,
+			OldFaceState,
+			BodyState,
+			FaceState,
+			LOCTEXT("MeshImportResetHeadChange", "Reset Head").ToString());
 
 	OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(
 		MetaHumanCharacter, MoveTemp(CommandChange),

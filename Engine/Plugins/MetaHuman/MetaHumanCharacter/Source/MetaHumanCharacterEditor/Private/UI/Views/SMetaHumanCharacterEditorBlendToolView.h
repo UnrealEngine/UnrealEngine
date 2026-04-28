@@ -33,6 +33,7 @@ public:
 	virtual const FName& GetToolViewNameID() const override;
 	virtual UInteractiveToolPropertySet* GetToolProperties() const override;
 	virtual void MakeToolView() override;
+	virtual void OnPostEditChangeProperty(FProperty* Property, bool bIsInteractive) override;
 	//~ End of SMetaHumanCharacterEditorToolView interface
 	
 	/** Gets the status parameters of the asset views panel. */
