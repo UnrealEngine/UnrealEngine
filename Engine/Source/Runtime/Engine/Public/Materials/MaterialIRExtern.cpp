@@ -124,7 +124,7 @@ void FExternFromMaterialDecl::AnalyzeInStage(FExternAnalysisContext& Context, ES
 
 	for (const FMaterialExternalCodeEnvironmentDefine& EnvironmentDefine : Declaration->EnvironmentDefines)
 	{
-		if ((int32)(EnvironmentDefine.ShaderFrequency & ShaderFrequency) != 0)
+		if ((int32)(EnvironmentDefine.ShaderFrequency & ShaderFrequency) != 0 && EnvironmentDefine.Name.IsValid())
 		{
 			Context.Module->AddEnvironmentDefine(EnvironmentDefine.Name);
 		}
