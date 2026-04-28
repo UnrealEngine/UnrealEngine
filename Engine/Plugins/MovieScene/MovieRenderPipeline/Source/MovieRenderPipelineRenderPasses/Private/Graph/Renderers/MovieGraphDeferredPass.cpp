@@ -68,15 +68,36 @@ public:
 
 namespace UE::MovieGraph::Rendering
 {
-	namespace MetadataHelper
-	{
-		void UpdateSpatialSampleMetadata(const FSceneViewProjectionData& InProjectionData, TMap<FString, FString>& InOutMetadataMap, const FMovieGraphRenderDataIdentifier& InIdentifier)
-		{
-			FString Prefix = UE::MoviePipeline::GetMetadataPrefixPath(InIdentifier);
-			InOutMetadataMap.Add(FString::Printf(TEXT("%s/matrix/worldToCamera"), *Prefix), InProjectionData.ViewRotationMatrix.ToString());
-			InOutMetadataMap.Add(FString::Printf(TEXT("%s/matrix/worldToUEClip"), *Prefix), InProjectionData.ProjectionMatrix.ToString());
-		}
-	}
+void FMovieGraphDeferredPass::WritePerViewMetadata(
+	TMap<FString, FString>& InOutMetadata,
+	const FSceneView& InView,
+	const FSceneViewInitOptions& InViewInitOptions,
+	const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo,
+	const FMovieGraphRenderDataIdentifier& InIdentifier)
+{
+	const FString Prefix = UE::MoviePipeline::GetMetadataPrefixPath(InIdentifier);
+
+	InOutMetadata.Add(FString::Printf(TEXT("%s/matrix/worldToCamera"), *Prefix), InViewInitOptions.ViewRotationMatrix.ToString());
+	InOutMetadata.Add(FString::Printf(TEXT("%s/matrix/worldToUEClip"), *Prefix), InViewInitOptions.ProjectionMatrix.ToString());
+
+	UE::MoviePipeline::GetMetadataFromCameraLocRot(
+		InCameraInfo.ViewInfo.Location, InCameraInfo.ViewInfo.Rotation,
+		InCameraInfo.ViewInfo.PreviousViewTransform.Get(FTransform::Identity).GetLocation(),
+		InCameraInfo.ViewInfo.PreviousViewTransform.Get(FTransform::Identity).GetRotation().Rotator(),
+		Prefix, InOutMetadata);
+
+	// TODO: If an actor had multiple cine camera components this could be wrong, but Sequencer also can't disambiguate between multiple camera components on a single actor.
+	UE::MoviePipeline::GetMetadataFromCineCamera(
+		InCameraInfo.ViewActor ? InCameraInfo.ViewActor->GetComponentByClass<UCineCameraComponent>() : nullptr,
+		Prefix, InOutMetadata);
+
+	// Per-view blended camera metadata (post-process settings reflect the final blended result)
+	InOutMetadata.Add(FString::Printf(TEXT("%s/fstop"), *Prefix),           FString::SanitizeFloat(InView.FinalPostProcessSettings.DepthOfFieldFstop));
+	InOutMetadata.Add(FString::Printf(TEXT("%s/fov"), *Prefix),             FString::SanitizeFloat(InViewInitOptions.FOV));
+	InOutMetadata.Add(FString::Printf(TEXT("%s/focalDistance"), *Prefix),   FString::SanitizeFloat(InView.FinalPostProcessSettings.DepthOfFieldFocalDistance));
+	InOutMetadata.Add(FString::Printf(TEXT("%s/sensorWidth"), *Prefix),     FString::SanitizeFloat(InView.FinalPostProcessSettings.DepthOfFieldSensorWidth));
+	InOutMetadata.Add(FString::Printf(TEXT("%s/overscanPercent"), *Prefix), FString::SanitizeFloat(InCameraInfo.ViewInfo.GetOverscan()));
+}
 
 int32 FMovieGraphDeferredPass::GetRenderCameraIndex() const
 {
@@ -603,23 +624,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 
 				ApplyMovieGraphOverridesToSampleState(SampleState);
 
-				MetadataHelper::UpdateSpatialSampleMetadata(ViewResult.SceneViewInitOptions, SampleState.AdditionalFileMetadata, RenderDataIdentifier);
-				FString MetadataPrefix = UE::MoviePipeline::GetMetadataPrefixPath(RenderDataIdentifier);
-					UE::MoviePipeline::GetMetadataFromCameraLocRot(
-					CameraInfo.ViewInfo.Location, CameraInfo.ViewInfo.Rotation, 
-					CameraInfo.ViewInfo.PreviousViewTransform.Get(FTransform::Identity).GetLocation(), CameraInfo.ViewInfo.PreviousViewTransform.Get(FTransform::Identity).GetRotation().Rotator(), 
-					MetadataPrefix, SampleState.AdditionalFileMetadata
-				);
-				
-				// ToDo: If an actor had multiple cine camera components this could be wrong, but Sequencer also can't disambiguate between multiple camera components on a single actor.
-				UE::MoviePipeline::GetMetadataFromCineCamera(!CameraInfo.ViewActor ? nullptr : CameraInfo.ViewActor->GetComponentByClass<UCineCameraComponent>(), MetadataPrefix, SampleState.AdditionalFileMetadata);
-
-				// Per-view blended camera metadata (post-process settings reflect the final blended result)
-				SampleState.AdditionalFileMetadata.Add(FString::Printf(TEXT("%s/fstop"), *MetadataPrefix), FString::SanitizeFloat(NewView->FinalPostProcessSettings.DepthOfFieldFstop));
-				SampleState.AdditionalFileMetadata.Add(FString::Printf(TEXT("%s/fov"), *MetadataPrefix), FString::SanitizeFloat(ViewResult.SceneViewInitOptions.FOV));
-				SampleState.AdditionalFileMetadata.Add(FString::Printf(TEXT("%s/focalDistance"), *MetadataPrefix), FString::SanitizeFloat(NewView->FinalPostProcessSettings.DepthOfFieldFocalDistance));
-				SampleState.AdditionalFileMetadata.Add(FString::Printf(TEXT("%s/sensorWidth"), *MetadataPrefix), FString::SanitizeFloat(NewView->FinalPostProcessSettings.DepthOfFieldSensorWidth));
-				SampleState.AdditionalFileMetadata.Add(FString::Printf(TEXT("%s/overscanPercent"), *MetadataPrefix), FString::SanitizeFloat(SampleState.OverscanFraction));
+				WritePerViewMetadata(SampleState.AdditionalFileMetadata, *NewView, ViewResult.SceneViewInitOptions, CameraInfo, RenderDataIdentifier);
 
 				// If this was just to contribute to the history buffer, no need to go any further. Never discard if we're writing individual samples, though.
 				bool bRenderPass = (!InTimeData.bDiscardOutput && !ShouldDiscardOutput(ViewFamily, CameraInfo)) || SampleState.bWriteSampleToDisk;

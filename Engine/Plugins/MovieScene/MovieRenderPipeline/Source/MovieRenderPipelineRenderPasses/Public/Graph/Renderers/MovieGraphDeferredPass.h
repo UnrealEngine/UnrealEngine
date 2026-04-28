@@ -80,6 +80,19 @@ namespace UE::MovieGraph::Rendering
 		/** Computes the projection matrix jitter amount for the current sample. Override to provide a custom jitter. */
 		UE_API virtual FVector2D ComputeProjectionMatrixJitter(const FVector2D& InDefaultJitter, const FIntPoint& InBackbufferResolution) const;
 
+		/**
+		 * Populates the standard per-layer/per-view metadata (camera matrices, location/rotation,
+		 * cine-camera attributes, blended PP settings) shared by all deferred-style passes. Derived passes
+		 * that build their own SampleState should call this so their layers carry the same camera/view
+		 * metadata as stock deferred passes.
+		 */
+		static UE_API void WritePerViewMetadata(
+			TMap<FString, FString>& InOutMetadata,
+			const FSceneView& InView,
+			const FSceneViewInitOptions& InViewInitOptions,
+			const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo,
+			const FMovieGraphRenderDataIdentifier& InIdentifier);
+
 	protected:
 		FMovieGraphRenderPassLayerData LayerData;
 
