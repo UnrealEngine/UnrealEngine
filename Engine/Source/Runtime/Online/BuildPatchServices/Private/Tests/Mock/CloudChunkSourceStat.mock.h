@@ -82,10 +82,6 @@ namespace BuildPatchServices
 			RxActiveRequestCountAverageUpdated.Emplace(FStatsCollector::GetSeconds(), AverageRequestCount);
 		}
 
-		virtual void OnDownloadSpreadUpdated(int32 Spread) override
-		{
-		}
-
 		virtual void OnAcceptedNewRequirements(const TSet<FGuid>& ChunkIds) override
 		{
 		}

@@ -76,8 +76,6 @@ namespace BuildPatchServices
 			FStatsCollector::Set(StatActiveRequestCountAvg, RequestCountAvg);
 		}
 
-		virtual void OnDownloadSpreadUpdated(int32 Spread) override { }
-
 		virtual void OnAcceptedNewRequirements(const TSet<FGuid>& ChunkIds) override { }
 
 		virtual void OnChunkDecrypted(uint64 DecryptionCycles) override

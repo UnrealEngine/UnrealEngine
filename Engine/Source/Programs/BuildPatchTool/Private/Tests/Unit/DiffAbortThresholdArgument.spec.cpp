@@ -119,7 +119,6 @@ void FDiffAbortThresholdArgumentSpec::Define()
 			{
 				It(*FString::Format(TEXT("should parse as unset when -DiffAbortThreshold={0}"), { FixDotTruncation(Value) }), [this, Value]()
 				{
-					AddExpectedError(TEXT("has invalid format"), EAutomationExpectedErrorFlags::Contains);
 					const TArray<FString> Switches = { FString::Format(TEXT("DiffAbortThreshold={0}"), { Value }) };
 					const TOptional<FDiffAbortThreshold> DiffAbirtThreshold = BuildPatchTool::FDiffAbortThresholdArgument::Parse(*MockToolMode, Switches);
 					ASSERT_FALSE(DiffAbirtThreshold.IsSet());

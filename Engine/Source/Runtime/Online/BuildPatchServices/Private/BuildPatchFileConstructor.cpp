@@ -35,7 +35,6 @@
 #include "BuildPatchUtil.h"
 #include "ProfilingDebugging/CountersTrace.h"
 
-#include <Algo/Transform.h>
 #if PLATFORM_MAC
 #include <sys/stat.h>
 #include <unistd.h>
@@ -1943,7 +1942,6 @@ bool FBuildPatchFileConstructor::HarvestChunksForCompletedFile(const FString& In
 				// but this is a consistency failure so we can't use the results.
 				ChunkHarvestCompletedFn(Chunk.Id, false, false, &ChunkHarvestContext);
 				bHarvestSuccess = false;
-				continue;
 			}
 
 			IConstructorChunkSource::FRequestProcessFn HarvestFn = InstallSource->CreateRequest(Chunk.Id, Destination, &ChunkHarvestContext, 

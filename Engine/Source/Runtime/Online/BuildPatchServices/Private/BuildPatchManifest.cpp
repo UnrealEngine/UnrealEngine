@@ -245,11 +245,6 @@ bool FBuildPatchAppManifest::SaveToFile(const FString& Filename, BuildPatchServi
 		if (bSuccess)
 		{
 			bSuccess = FFileHelper::SaveArrayToFile(ManifestData, *Filename);
-			if (!bSuccess)
-			{
-				// Clean up invalid manifest.
-				IFileManager::Get().Delete(*Filename, false, true);
-			}
 		}
 		// Set the output hash values if desired.
 		if (bSuccess)

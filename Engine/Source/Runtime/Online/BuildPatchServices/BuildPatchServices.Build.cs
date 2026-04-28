@@ -25,15 +25,6 @@ public class BuildPatchServices : ModuleRules
 				"CoreUObject"
 			}
 		);
-		if (Target.Configuration != UnrealTargetConfiguration.Shipping)
-		{
-			PrivateDependencyModuleNames.AddRange(
-				new string[] {
-					"GoogleTest"
-				}
-			);
-		}
-
 		PrivateDependencyModuleNames.AddRange(
 		new string[] {
 				"Analytics",

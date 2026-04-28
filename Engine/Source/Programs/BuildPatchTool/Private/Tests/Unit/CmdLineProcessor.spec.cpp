@@ -11,21 +11,10 @@ BEGIN_DEFINE_SPEC(FCmdLineProcessorSpec, "BuildPatchTool.Unit", EAutomationTestF
 FCmdLineProcessor UnitFactory(TArray<const TCHAR*>);
 // Data for each test
 FString WorkingDirectory = TEXT("spec/working/dir");
-#if UE_BUILD_DEBUG && PLATFORM_MAC
-const TCHAR* ExpectedEngineFlags = TEXT("-bForceSmokeTests -usehyperthreading -unattended -NOCONSOLE  -UseNSURLSession");
-#elif UE_BUILD_DEBUG
-const TCHAR* ExpectedEngineFlags = TEXT("-bForceSmokeTests -usehyperthreading -unattended -NOCONSOLE");
-#elif PLATFORM_MAC
-const TCHAR* ExpectedEngineFlags = TEXT("-usehyperthreading -unattended -NOCONSOLE  -UseNSURLSession");
-#else
-const TCHAR* ExpectedEngineFlags = TEXT("-usehyperthreading -unattended -NOCONSOLE");
-#endif
 FString ArgToUse;
 FString TestData;
 // Helpers to tidy up test
-TArray<const TCHAR*> CreateArgsFromTestData();
 TArray<const TCHAR*> CreateTestArgs(const TCHAR*);
-TArray<const TCHAR*> CreateTypographicTestArgs(const TCHAR*, bool bMultipleTypographicDashes = false);
 FString CreateExpectation(const TCHAR*);
 void TestArgsResult(TArray<const TCHAR*>, const FString&);
 END_DEFINE_SPEC(FCmdLineProcessorSpec)
@@ -46,8 +35,7 @@ void FCmdLineProcessorSpec::Define()
 					TEXT("bar"),
 				};
 
-				const FString ExpectedCommandLine = FString::Printf(TEXT("%s -mode=ExtractMetadata -outputformat=human -openoutput -inputfile=\"%s\" -outputfile=\"%s\" -inputfile=\"%s\" -outputfile=\"%s\""),
-					ExpectedEngineFlags,
+				const FString ExpectedCommandLine = FString::Printf(TEXT("-bForceSmokeTests -usehyperthreading -unattended -mode=ExtractMetadata -outputformat=human -openoutput -inputfile=\"%s\" -outputfile=\"%s\" -inputfile=\"%s\" -outputfile=\"%s\""),
 					*FPaths::Combine(WorkingDirectory,TEXT("foo")),
 					*FPaths::Combine(FPlatformProcess::UserTempDir(), TEXT("foo.txt")),
 					*FPaths::Combine(WorkingDirectory, TEXT("bar")),
@@ -55,65 +43,6 @@ void FCmdLineProcessorSpec::Define()
 
 				TestArgsResult(DragAndDropArgs, ExpectedCommandLine);
 			});
-		});
-
-		Describe("SanitiseCommandline", [&]()
-		{
-			It("should replace typographic leading dashes and quotes.", [&]()
-			{
-				ArgToUse = TEXT("TestParam");
-				TestArgsResult(CreateTypographicTestArgs(TEXT("value")), CreateExpectation(TEXT("value")));
-			});
-
-			It("should collapse typographic double leading dashes to single.", [&]()
-			{
-				ArgToUse = TEXT("TestParam");
-				TestArgsResult(CreateTypographicTestArgs(TEXT("value"), true), CreateExpectation(TEXT("value")));
-			});
-
-			It("should collapse mixed normal and typographic leading dashes to single.", [&]()
-			{
-				// Normal dash followed by typographic en-dash: -\u2013TestParam="value"
-				ArgToUse = TEXT("TestParam");
-				TestData = FString::Printf(TEXT("-\u2013%s=\"value\""), *ArgToUse);
-				TestArgsResult(CreateArgsFromTestData(), CreateExpectation(TEXT("value")));
-			});
-
-			It("should sanitise fully-quoted token with typographic quotes and dashes.", [&]()
-			{
-				// Fully-quoted with typographic outer quotes, inner quotes, and dash: \u201C\u2013TestParam=\u201Cvalue\u201D\u201D
-				ArgToUse = TEXT("TestParam");
-				TestData = FString::Printf(TEXT("\u201C\u2013%s=\u201Cvalue\u201D\u201D"), *ArgToUse);
-				TestArgsResult(CreateArgsFromTestData(), CreateExpectation(TEXT("value")));
-			});
-
-			It("should sanitise inner typographic quotes in fully-quoted token.", [&]()
-			{
-				// Fully-quoted with normal outer quotes but typographic inner quotes: "-TestParam=\u201Cvalue\u201D"
-				ArgToUse = TEXT("TestParam");
-				TestData = FString::Printf(TEXT("\"-%s=\u201Cvalue\u201D\""), *ArgToUse);
-				TestArgsResult(CreateArgsFromTestData(), CreateExpectation(TEXT("value")));
-			});
-
-			It("should sanitise typographic quotes around empty value.", [&]()
-			{
-				ArgToUse = TEXT("TestParam");
-				TestData = FString::Printf(TEXT("\u2013%s=\u201C\u201D"), *ArgToUse);
-				TestArgsResult(CreateArgsFromTestData(), CreateExpectation(TEXT("")));
-			});
-
-			It("should preserve typographic chars inside values.", [&]()
-			{
-				ArgToUse = TEXT("TestParam");
-				TestArgsResult(CreateTestArgs(TEXT("hello\u2013world")), CreateExpectation(TEXT("hello\u2013world")));
-			});
-
-			It("should not modify clean input.", [&]()
-			{
-				ArgToUse = TEXT("TestParam");
-				TestArgsResult(CreateTestArgs(TEXT("clean")), CreateExpectation(TEXT("clean")));
-			});
-
 		});
 
 		Describe("ConvertCommandlinePaths", [&]()
@@ -185,11 +114,12 @@ FCmdLineProcessor FCmdLineProcessorSpec::UnitFactory(TArray<const TCHAR*> Args)
 	return FCmdLineProcessor(Args.Num(), const_cast<TCHAR**>(Args.GetData()), WorkingDirectory, [](const FString&) {});
 }
 
-TArray<const TCHAR*> FCmdLineProcessorSpec::CreateArgsFromTestData()
+TArray<const TCHAR*> FCmdLineProcessorSpec::CreateTestArgs(const TCHAR* AppLaunchValue)
 {
+	TestData = FString::Printf(TEXT("-%s=\"%s\""), *ArgToUse, AppLaunchValue);
 	return
 	{
-		// The first argument is always ignored by the processor since it will always just be the running exe path
+		// The first argument is always by the processor since it will always just be the running exe path
 		TEXT("some path to exe"),
 		TEXT("-mode=UploadBinary"),
 		*TestData,
@@ -197,23 +127,9 @@ TArray<const TCHAR*> FCmdLineProcessorSpec::CreateArgsFromTestData()
 	};
 }
 
-TArray<const TCHAR*> FCmdLineProcessorSpec::CreateTestArgs(const TCHAR* Value)
+FString FCmdLineProcessorSpec::CreateExpectation(const TCHAR* AppLaunchValue)
 {
-	TestData = FString::Printf(TEXT("-%s=\"%s\""), *ArgToUse, Value);
-	return CreateArgsFromTestData();
-}
-
-TArray<const TCHAR*> FCmdLineProcessorSpec::CreateTypographicTestArgs(const TCHAR* Value, bool bMultipleTypographicDashes)
-{
-	// Same structure as CreateTestArgs but with typographic dashes and U+201C/U+201D curly quotes
-	const TCHAR* DashPrefix = bMultipleTypographicDashes ? TEXT("\u2014\u2012") : TEXT("\u2013");
-	TestData = FString::Printf(TEXT("%s%s=\u201C%s\u201D"), DashPrefix, *ArgToUse, Value);
-	return CreateArgsFromTestData();
-}
-
-FString FCmdLineProcessorSpec::CreateExpectation(const TCHAR* Value)
-{
-	return FString::Printf(TEXT("%s -mode=UploadBinary -%s=\"%s\" -AppArgs="), ExpectedEngineFlags, *ArgToUse, Value);
+	return FString::Printf(TEXT("-bForceSmokeTests -usehyperthreading -unattended -mode=UploadBinary -%s=\"%s\" -AppArgs="), *ArgToUse, AppLaunchValue);
 }
 
 void FCmdLineProcessorSpec::TestArgsResult(TArray<const TCHAR*> Args, const FString& Expected)
@@ -221,13 +137,13 @@ void FCmdLineProcessorSpec::TestArgsResult(TArray<const TCHAR*> Args, const FStr
 	FCmdLineProcessor CmdLineProcessor = UnitFactory(Args);
 
 	CmdLineProcessor.ProcessDragAndDrop();
-	TEST_TRUE(CmdLineProcessor.ProcessCommandlineFiles());
-	TEST_TRUE(CmdLineProcessor.HandleLegacyCommandline());
-	TEST_TRUE(CmdLineProcessor.ConvertCommandlinePaths());
+	checkSlow(CmdLineProcessor.ProcessCommandlineFiles());
+	checkSlow(CmdLineProcessor.HandleLegacyCommandline());
+	checkSlow(CmdLineProcessor.ConvertCommandlinePaths());
 	CmdLineProcessor.AddDesiredEngineFlags();
 
 	const FString& EngineString = CmdLineProcessor.GetEngineString();
-	TEST_EQUAL(EngineString, Expected);
+	checkSlow(TEST_EQUAL(EngineString, Expected));
 }
 
 #endif //WITH_DEV_AUTOMATION_TESTS

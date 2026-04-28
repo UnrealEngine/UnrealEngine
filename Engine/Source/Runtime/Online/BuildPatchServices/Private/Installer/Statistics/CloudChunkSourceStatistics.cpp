@@ -31,7 +31,6 @@ namespace BuildPatchServices
 		virtual void OnSuccessRateUpdated(float SuccessRate) override;
 		virtual void OnActiveRequestCountUpdated(uint32 RequestCount) override;
 		virtual void OnActiveRequestCountAvgUpdated(int32 AverageRequestCount) override;
-		virtual void OnDownloadSpreadUpdated(int32 Spread) override;
 		virtual void OnAcceptedNewRequirements(const TSet<FGuid>& ChunkIds) override;
 		virtual void OnChunkDecrypted(uint64 DecryptionCycles) override;
 		virtual void OnCloudDirectoryDataReceived(const FString& CloudDirectory, uint64 BytesDownloaded) override;
@@ -49,7 +48,6 @@ namespace BuildPatchServices
 		virtual uint32 GetCurrentRequestCount() const override;
 		virtual uint32 GetPeakRequestCount() const override;
 		virtual uint32 GetAvgRequestCount() const override;
-		virtual int32 GetPeakDownloadSpread() const override;
 		virtual const TCHAR* GetExperimentVariant() const override;
 		virtual double GetTotalDecryptTime() const override;
 		virtual const TArray<FCloudDirectoryStats>& GetCloudDirectoryStats() const override;
@@ -66,7 +64,6 @@ namespace BuildPatchServices
 		FThreadSafeInt32 ChunkSuccessRate;
 		FThreadSafeInt32 CurrentRequestCount;
 		volatile uint32 PeakRequestCount;
-		volatile int32 PeakDownloadSpread;
 		FThreadSafeInt32 AvgRequestCount;
 		mutable FCriticalSection ThreadLockCs;
 		EBuildPatchDownloadHealth CurrentHealth;
@@ -87,7 +84,6 @@ namespace BuildPatchServices
 		, ChunkSuccessRate(0)
 		, CurrentRequestCount(0)
 		, PeakRequestCount(0)
-		, PeakDownloadSpread(0)
 		, AvgRequestCount(0)
 		, ThreadLockCs()
 		, CurrentHealth(EBuildPatchDownloadHealth::Excellent)
@@ -178,11 +174,6 @@ namespace BuildPatchServices
 	void FCloudChunkSourceStatistics::OnActiveRequestCountAvgUpdated(int32 InAverageRequestCount)
 	{
 		AvgRequestCount.Set(InAverageRequestCount);
-	}
-
-	void FCloudChunkSourceStatistics::OnDownloadSpreadUpdated(int32 Spread)
-	{
-		AsyncHelpers::LockFreePeak<int32>((volatile int32*)&PeakDownloadSpread, Spread);
 	}
 
 	void FCloudChunkSourceStatistics::OnAcceptedNewRequirements(const TSet<FGuid>& ChunkIds)
@@ -277,11 +268,6 @@ namespace BuildPatchServices
 	uint32 FCloudChunkSourceStatistics::GetAvgRequestCount() const
 	{
 		return AvgRequestCount.GetValue();
-	}
-
-	int32 FCloudChunkSourceStatistics::GetPeakDownloadSpread() const
-	{
-		return PeakDownloadSpread;
 	}
 
 	const TCHAR* FCloudChunkSourceStatistics::GetExperimentVariant() const

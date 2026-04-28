@@ -5,7 +5,6 @@
 #if !UE_BUILD_SHIPPING && WITH_DEV_AUTOMATION_TESTS
 
 #include "BuildPatchTool.h"
-#include "HAL/PlatformOutputDevices.h"
 #include "Containers/Ticker.h"
 #include "IAutomationWorkerModule.h"
 #include "IAutomationControllerModule.h"
@@ -13,6 +12,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "ToolModes/HelpToolMode.h"
 #include "ToolModes/ToolModesHelp.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -45,8 +45,9 @@ class FGoogleTestRunnerPrinter
 			}
 			else
 			{
-				CurrentTest->AddError(FString::Printf(TEXT("\n%S\n%S(%d)\n"), test_part_result.message(), test_part_result.file_name(), test_part_result.line_number()), 1);
+				CurrentTest->AddError(FString::Printf(TEXT("\n%s File:%s Line:%s"), test_part_result.message(), test_part_result.file_name(), test_part_result.line_number()));
 			}
+
 		}
 		else
 		{
@@ -88,14 +89,6 @@ public:
 		{
 			PrintHelp<FAutomationToolModeHelp>();
 			return EReturnCode::OK;
-		}
-
-		// GWarn is set to nullptr by BuildPatchTool's main routine to suppress UE log noise.
-		// The automation test framework intercepts GWarn to capture expected error/warning messages
-		// (AddExpectedError). Restore the default GWarn so that log capture works correctly.
-		if (GWarn == nullptr)
-		{
-			GWarn = FPlatformOutputDevices::GetFeedbackContext();
 		}
 
 		// Main loop.

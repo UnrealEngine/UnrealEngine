@@ -10,6 +10,7 @@
 #include "HAL/PlatformProcess.h"
 #include "Interfaces/IBuildPatchServicesModule.h"
 #include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Paths.h"
 #include "ToolModes/ToolModesHelp.h"
@@ -25,7 +26,6 @@ public:
 		, bHelp(false)
 		, bOpenOutputFiles(false)
 		, OutputFormat(EMetadataOutputFormat::Json)
-		, OutputEncoding(EMetadataOutputEncoding::Utf8)
 	{}
 
 	virtual ~FExtractMetadataToolMode()
@@ -71,20 +71,15 @@ public:
 					IBuildManifestPtr Manifest = BpsInterface.LoadManifestFromFile(InputFilename);
 					if (Manifest.IsValid())
 					{
-						const bool bManifestMetaSaved = FMetadataSerialiser::SerialiseMetadata(*Manifest.Get(), *OutputFilename, OutputFormat, OutputEncoding);
-
-						if (bManifestMetaSaved)
+						// Serialise the output into desired string format
+						FString OutputString = FMetadataSerialiser::SerialiseMetadata(*Manifest.Get(), OutputFormat);
+						// Save the output
+						FFileHelper::SaveStringToFile(OutputString, *OutputFilename);
+						UE_LOGF(LogBuildPatchTool, Display, "Manifest meta saved: %ls", *OutputFilename);
+						// Open the output
+						if (bOpenOutputFiles)
 						{
-							UE_LOGF(LogBuildPatchTool, Display, "Manifest meta saved: %ls", *OutputFilename);
-							if (bOpenOutputFiles)
-							{
-								FPlatformProcess::LaunchFileInDefaultExternalApplication(*OutputFilename);
-							}
-						}
-						else
-						{
-							UE_LOGF(LogBuildPatchTool, Error, "Failed to create output file: %ls", *OutputFilename);
-							bResult = false;
+							FPlatformProcess::LaunchFileInDefaultExternalApplication(*OutputFilename);
 						}
 					}
 					else
@@ -137,19 +132,6 @@ private:
 			}
 		}
 		bOpenOutputFiles = ParseOption(TEXT("OpenOutput"), Switches);
-
-		// Check for output encoding switch
-		FString OutputEncodingString;
-		if (ParseSwitch(TEXT("OutputEncoding="), OutputEncodingString, Switches))
-		{
-			LexFromString(OutputEncoding, *OutputEncodingString);
-			if (OutputEncoding == EMetadataOutputEncoding::InvalidOrMax)
-			{
-				UE_LOG(LogBuildPatchTool, Error, TEXT("Invalid arg: -OutputEncoding=%s. OutputEncoding was provided, but not recognized."), *OutputEncodingString);
-				return false;
-			}
-		}
-
 
 		// We need to parse all the input, output pairs. We expect every -InputFile= to be followed by a matching -OutputFile=
 		for (int32 SwitchIndex = 0; SwitchIndex < Switches.Num()-1; SwitchIndex++)
@@ -210,7 +192,6 @@ private:
 	bool bHelp;
 	bool bOpenOutputFiles;
 	EMetadataOutputFormat OutputFormat;
-	EMetadataOutputEncoding OutputEncoding;
 	TArray<TPair<FString, FString>> InputOutputPairs;
 	TMap<FGuid, TArray<uint8>> EncryptionSecrets;
 };

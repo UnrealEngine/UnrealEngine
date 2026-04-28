@@ -10,32 +10,32 @@
 #include "Hash/CityHash.h"
 #include "Misc/ConfigCacheIni.h"
 
-namespace BuildPatchServices
+namespace BuildPatchServices 
 {
-	const Experiments::Experiment& Experiments::HTTP2()
+	const Experiments::Experiment& Experiments::DownloadSpeed()
 	{
 		// Build and cache Experiment on first call to allow GConfig to initialize
 		static Experiment CachedExperiment = []()
 			{
-				Experiment HTTP2ExperimentDefinition;
-				HTTP2ExperimentDefinition.Id = EExperiment::HTTP2;
-				HTTP2ExperimentDefinition.ExperimentName = LexToString(EExperiment::HTTP2);
+				Experiment DownloadExperimentDefinition;
+				DownloadExperimentDefinition.Id = EExperiment::DownloadSpeed;
+				DownloadExperimentDefinition.ExperimentName = LexToString(EExperiment::DownloadSpeed);
 
-				int32 HTTP2Rollout = 0;
+				unsigned ConnectionFloorRollout = 1u;
 
 				if (GConfig->IsReadyForUse())
 				{
-					GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("ExperimentHTTP2Rollout"), HTTP2Rollout, GEngineIni);
-					HTTP2Rollout = FMath::Clamp(HTTP2Rollout, 0, 100);
+					GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("ExperimentConnectionFloor16Rollout"), (int32&)ConnectionFloorRollout, GEngineIni);
+					ConnectionFloorRollout = FMath::Clamp<uint32>(ConnectionFloorRollout, 0.0f, 100.0f);
 				}
 
-				const uint32 ControlPercent = 100u - static_cast<uint32>(HTTP2Rollout);
+				const unsigned ControlPercent = 100u - ConnectionFloorRollout;
 
-				HTTP2ExperimentDefinition.Variants.Reserve(2);
-				HTTP2ExperimentDefinition.Variants.Emplace(EVariant::USE_HTTP2, static_cast<uint32>(HTTP2Rollout));
-				HTTP2ExperimentDefinition.Variants.Emplace(EVariant::Control, ControlPercent);
+				DownloadExperimentDefinition.Variants.Reserve(2);
+				DownloadExperimentDefinition.Variants.Emplace(TEXT("Connection_Floor_16"), ConnectionFloorRollout);
+				DownloadExperimentDefinition.Variants.Emplace(TEXT("Control"), ControlPercent);
 
-				return HTTP2ExperimentDefinition;
+				return DownloadExperimentDefinition;
 			}();
 
 		return CachedExperiment;
@@ -43,28 +43,29 @@ namespace BuildPatchServices
 
 	Experiments::Experiments() {}
 
-	Experiments::EVariant Experiments::GetVariant(const Experiment& Experiment, const FString& UserId)
+	const FString Experiments::GetVariant(const Experiment& Experiment, const FString& UserId)
 	{
 		FString ExperimentUser = UserId + Experiment.ExperimentName;
-		uint32 Hash = CityHash32(TCHAR_TO_ANSI(*ExperimentUser), ExperimentUser.Len() * sizeof(ANSICHAR));
+		uint32 Hash = CityHash32(TCHAR_TO_ANSI(*ExperimentUser), sizeof(ExperimentUser));
 
 		// Iterate through all variations of an experiment, adding their rollout% and either assigning users to a bucket or marking as control
-		const uint64 Bucket = Hash % 100ull;
-		uint32 Total = 0u;
+		const uint64_t Bucket = Hash % 100ull;
+		unsigned Total = 0u; 
 		for (const Variant& Entry : Experiment.Variants)
 		{
-			uint32 RolloutPercent = FMath::Clamp(Entry.RolloutPercent, 0u, 100u);
+			float RolloutPercent = (float)Entry.RolloutPercent;
+			RolloutPercent = FMath::Clamp(RolloutPercent, 0.0f, 100.0f);
 			if (Total >= 100u) break;
-			const uint32 Next = (Total + RolloutPercent > 100u) ? 100u : Total + RolloutPercent;
+			const unsigned Next = (Total + RolloutPercent > 100u) ? 100u : Total + RolloutPercent;
 
-			if (Bucket < static_cast<uint64>(Next)) {
-				if (Bucket >= static_cast<uint64>(Total)) {
+			if (Bucket < static_cast<std::uint64_t>(Next)) {
+				if (Bucket >= static_cast<std::uint64_t>(Total)) {
 					return Entry.VariantId;
 				}
 			}
 			Total = Next;
 		}
 
-		return EVariant::Control;
+		return FString();
 	}
 }

@@ -104,7 +104,6 @@ namespace BuildPatchTool
 		TEXT("  -ChunkWindowSize=1000000     Specifies in bytes, the data window size that should be used when saving new chunks. Default is 1048576 (1MiB)."),
 		TEXT("  -IgnoreOtherWindowSizes      If provided, the generation code will only accept chunk matches that are the same as ChunkWindowSize."),
 		TEXT("  -MetadataOutput=\"\"           Specifies in quotes, if provided, the path on disk to save the extracted information from resulted manifest. If path ends with .txt data is transformed into human-readable format otherwise json."),
-		TEXT("  -MetadataEncoding=\"\"         Specifies in quotes, the encoding to use when saving the MetadataOutput file, if provided. Supported values are Utf8 and Utf16. If not specified, Utf8 will be used. This value is only used if MetadataOutput is provided."),
 		TEXT(""),
 		TEXT("Note: If -DataAgeThreshold is not supplied on the command-line, then all existing data is eligible for reuse in the generated manifest."),
 		TEXT("Note: If -OutputFilename is not supplied on the command-line, the default of ArtifactIdBuildVersion.manifest will be used for local operations."),
@@ -211,7 +210,6 @@ namespace BuildPatchTool
 		TEXT(""),
 		TEXT("Optional arguments:"),
 		TEXT("  -OutputFormat=           Specifies the format for the output file, currently supports human or json, default json."),
-		TEXT("  -OutputEncoding=         Specifies in quotes, the encoding to use when saving the OutputFile, if provided. Supported values are Utf8 and Utf16. If not specified, Utf8 will be used. This value is only used if OutputFile is provided."),
 		TEXT(""),
 	};
 
