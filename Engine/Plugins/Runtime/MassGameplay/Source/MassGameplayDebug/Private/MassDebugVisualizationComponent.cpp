@@ -29,9 +29,9 @@ void UMassDebugVisualizationComponent::DirtyVisuals()
 	}
 }
 
-int32 UMassDebugVisualizationComponent::AddDebugVisInstance(const uint16 VisualType)
+int32 UMassDebugVisualizationComponent::AddDebugVisInstance(const uint16 VisualType, const FTransformFragment& Transform)
 {
-	return VisualDataISMCs[VisualType]->AddInstance(FTransform::Identity);
+	return VisualDataISMCs[VisualType]->AddInstance(Transform.GetTransform());
 }
 
 void UMassDebugVisualizationComponent::ConditionallyConstructVisualComponent()

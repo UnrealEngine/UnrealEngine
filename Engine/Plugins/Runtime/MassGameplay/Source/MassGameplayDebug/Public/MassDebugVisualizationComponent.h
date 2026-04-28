@@ -4,6 +4,7 @@
 
 #include "MassGameplayDebugTypes.h"
 #include "Components/ActorComponent.h"
+#include "Mass/EntityFragments.h"
 #include "MassDebugVisualizationComponent.generated.h"
 
 #define UE_API MASSGAMEPLAYDEBUG_API
@@ -21,7 +22,7 @@ public:
 	/**  will create Owner's "visual components" only it they're missing or out of sync with VisualDataTable */
 	UE_API void ConditionallyConstructVisualComponent();
 	UE_API void DirtyVisuals();
-	UE_API int32 AddDebugVisInstance(const uint16 VisualType);
+	UE_API int32 AddDebugVisInstance(const uint16 VisualType, const FTransformFragment& Transform = FTransformFragment(FTransform::Identity));
 	/** returns index to the newly created VisualDataTable entry */
 	UE_API uint16 AddDebugVisType(const FAgentDebugVisualization& Data);
 	TArrayView<UInstancedStaticMeshComponent* const> GetVisualDataISMCs() { return MakeArrayView(VisualDataISMCs); }
