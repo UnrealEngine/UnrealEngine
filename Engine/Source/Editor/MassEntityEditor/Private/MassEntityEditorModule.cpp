@@ -39,6 +39,7 @@ void FMassEntityEditorModule::StartupModule()
 	OnWorldCleanupHandle = FWorldDelegates::OnWorldCleanup.AddStatic(&FMassEntityEditorModule::OnWorldCleanup);
 
 	FModuleManager::Get().LoadModule("MassEntityDebugger");
+	FModuleManager::Get().LoadModule("MassDeveloper");
 #endif // WITH_UNREAL_DEVELOPER_TOOLS
 
 	// RewindDebugger integration
