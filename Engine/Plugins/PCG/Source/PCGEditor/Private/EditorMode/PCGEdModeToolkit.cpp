@@ -23,7 +23,6 @@
 #include "Tools/Line/PCGDrawSplineTool.h"
 #include "Tools/Paint/PCGPaintTool.h"
 #include "Tools/Query/PCGQueryTool.h"
-#include "Tools/Select/PCGSelectTool.h"
 #include "Tools/Volume/PCGVolumeTool.h"
 #include "Widgets/SPCGToolPresetSection.h"
 #include "Widgets/Input/STextComboBox.h"
@@ -523,12 +522,6 @@ void FPCGEditorModeToolkit::RegisterPalettes()
 		FString ToolIdentifier = UPCGInteractiveToolSettings_Volume::StaticGetToolTag().ToString();
 		TSharedPtr<FPCGToolPalette> VolumeToolPalette = MakeShared<FPCGToolPalette>(PaletteCommands.LoadVolumeContextPalette, ToolCommands.GetVolumeContextToolCommands());
 		ToolkitBuilder->AddPalette(MoveTemp(VolumeToolPalette));
-	}
-
-	{
-		FString ToolIdentifier = UPCGInteractiveToolSettings_Select::StaticGetToolTag().ToString();
-		TSharedPtr<FPCGToolPalette> SelectToolPalette = MakeShared<FPCGToolPalette>(PaletteCommands.LoadSelectContextPalette, ToolCommands.GetSelectContextToolCommands());
-		ToolkitBuilder->AddPalette(MoveTemp(SelectToolPalette));
 	}
 
 	{

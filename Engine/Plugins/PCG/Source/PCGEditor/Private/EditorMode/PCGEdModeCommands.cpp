@@ -10,7 +10,6 @@
 #include "EditorMode/Tools/Line/PCGDrawSplineTool.h"
 #include "EditorMode/Tools/Paint/PCGPaintTool.h"
 #include "EditorMode/Tools/Query/PCGQueryTool.h"
-#include "EditorMode/Tools/Select/PCGSelectTool.h"
 #include "EditorMode/Tools/Volume/PCGVolumeTool.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/OutputDeviceNull.h"
@@ -54,7 +53,6 @@ void FPCGEditorModePaletteCommands::RegisterCommands()
 	PCG_CONTEXT_COMMAND_INFO(LoadSplineContextPalette, TEXT("EnterSplineContext"), LOCTEXT("SplineContextLabel", "Spline"), LOCTEXT("SplineContextToolTip", "Enter 'Spline' context and open corresponding toolkit"), "PCGEditorMode.Context.DrawSpline");
 	PCG_CONTEXT_COMMAND_INFO(LoadPaintContextPalette, TEXT("EnterPaintContext"), LOCTEXT("PaintContextLabel", "Paint"), LOCTEXT("PaintContextToolTip", "Enter 'Paint' context and open corresponding toolkit"), "PCGEditorMode.Context.Paint");
 	PCG_CONTEXT_COMMAND_INFO(LoadVolumeContextPalette, TEXT("EnterVolumeContext"), LOCTEXT("VolumeContextLabel", "Volume"), LOCTEXT("VolumeContextToolTip", "Enter 'Volume' context and open corresponding toolkit"), "PCGEditorMode.Context.Volume");
-	PCG_CONTEXT_COMMAND_INFO(LoadSelectContextPalette, TEXT("EnterSelectContext"), LOCTEXT("SelectContextLabel", "Select"), LOCTEXT("SelectContextToolTip", "Enter 'Select' context and open corresponding toolkit"), "PCGEditorMode.Context.Select");
 	PCG_CONTEXT_COMMAND_INFO(LoadQueryContextPalette, TEXT("EnterQueryContext"), LOCTEXT("QueryContextLabel", "Query"), LOCTEXT("QueryContextToolTip", "Enter 'Query' context and open corresponding toolkit"), "PCGEditorMode.Context.Query");
 }
 
@@ -94,7 +92,6 @@ void FPCGEditorModeToolCommands::RegisterCommands()
 	PCG_TOOL_COMMAND_INFO(EnableDrawSurfaceTool, "DrawSurfaceTool", LOCTEXT("DrawSurfaceToolLabel", "Draw Spline Surface"), LOCTEXT("DrawSurfaceToolTip", "Use the '{ToolTag}' tool to build a closed spline representing an area for PCG."), UPCGInteractiveToolSettings_SplineSurface::StaticGetToolTag(), "PCGEditorMode.Tools.DrawSurface");
 	PCG_TOOL_COMMAND_INFO(EnablePaintTool, "PaintTool", LOCTEXT("PaintToolLabel", "Paint"), LOCTEXT("PaintToolTip", "Use the '{ToolTag}' tool to apply PCG points with a brush."), UPCGInteractiveToolSettings_PaintTool::StaticGetToolTag(), "PCGEditorMode.Context.Paint");
 	PCG_TOOL_COMMAND_INFO(EnableVolumeTool, "VolumeTool", LOCTEXT("VolumeToolLabel", "Volume"), LOCTEXT("VolumeToolTip", "Create or updates a volume in the scene using the '{ToolTag}' tool."), UPCGInteractiveToolSettings_Volume::StaticGetToolTag(), "PCGEditorMode.Tools.Volume");
-	PCG_TOOL_COMMAND_INFO(EnableSelectTool, "SelectTool", LOCTEXT("SelectToolLabel", "Select"), LOCTEXT("SelectToolTip", "Apply PCG graph to selection using the '{ToolTag}' tool."), UPCGInteractiveToolSettings_Select::StaticGetToolTag(), "PCGEditorMode.Tools.Select");
 	PCG_TOOL_COMMAND_INFO(EnableQueryTool, "QueryTool", LOCTEXT("QueryToolLabel", "Query"), LOCTEXT("QueryToolTip", "Queries scene data from raycasts."), UPCGQueryTool::StaticGetToolTag(), "PCGEditorMode.Tools.Query");
 	PCG_TOOL_COMMAND_INFO(EnableIsolateTool, "IsolateTool", LOCTEXT("IsolateToolLabel", "Isolate"), LOCTEXT("IsolateToolTip", "Isolates content from the actor on a tag basis."), UPCGIsolateTool::StaticGetToolTag(), "PCGEditorMode.Tools.Isolate");
 }
@@ -104,7 +101,6 @@ void FPCGEditorModeToolCommands::RegisterAllToolCommands()
 	FPCGDrawSplineCommands::Register();
 	FPCGPaintCommands::Register();
 	FPCGVolumeCommands::Register();
-	FPCGSelectCommands::Register();
 	FPCGQueryCommands::Register();
 	FPCGIsolateCommands::Register();
 }
@@ -113,7 +109,6 @@ void FPCGEditorModeToolCommands::UnregisterAllToolCommands()
 {
 	FPCGIsolateCommands::Unregister();
 	FPCGQueryCommands::Unregister();
-	FPCGSelectCommands::Unregister();
 	FPCGVolumeCommands::Unregister();
 	FPCGPaintCommands::Unregister();
 	FPCGDrawSplineCommands::Unregister();
@@ -137,11 +132,6 @@ TArray<TSharedPtr<FUICommandInfo>> FPCGEditorModeToolCommands::GetPaintContextTo
 TArray<TSharedPtr<FUICommandInfo>> FPCGEditorModeToolCommands::GetVolumeContextToolCommands()
 {
 	return {EnableVolumeTool};
-}
-
-TArray<TSharedPtr<FUICommandInfo>> FPCGEditorModeToolCommands::GetSelectContextToolCommands()
-{
-	return { EnableSelectTool };
 }
 
 TArray<TSharedPtr<FUICommandInfo>> FPCGEditorModeToolCommands::GetQueryContextToolCommands()
@@ -170,7 +160,6 @@ PCG_DEFINE_TOOL_COMMANDS(FPCGDrawSplineCommands, "DrawSpline", "Draw Spline", UP
 PCG_DEFINE_TOOL_COMMANDS(FPCGDrawSurfaceCommands, "DrawSurface", "Draw Surface", UPCGDrawSplineToolBase);
 PCG_DEFINE_TOOL_COMMANDS(FPCGPaintCommands, "Paint", "Paint", UPCGPaintTool);
 PCG_DEFINE_TOOL_COMMANDS(FPCGVolumeCommands, "Volume", "Volume", UPCGVolumeTool);
-PCG_DEFINE_TOOL_COMMANDS(FPCGSelectCommands, "Select", "Select", UPCGSelectTool);
 PCG_DEFINE_TOOL_COMMANDS(FPCGQueryCommands, "Query", "Query", UPCGQueryTool);
 PCG_DEFINE_TOOL_COMMANDS(FPCGIsolateCommands, "Isolate", "Isolate", UPCGIsolateTool);
 
