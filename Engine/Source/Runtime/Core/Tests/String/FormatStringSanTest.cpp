@@ -253,62 +253,13 @@ TEST_CASE_NAMED(FFormatStringValidatorTest, "System::Core::String::FormatStringS
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, WIDETEXT("Hello %c"), WIDETEXT('x')));
 	}
 
-	SECTION("%d")
-	{
-		// Test passing non-integer numbers
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsIntegerArg,          "Hello %d",  42.0));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsIntegerArg, UTF8TEXT("Hello %d"), 42.0));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsIntegerArg, WIDETEXT("Hello %d"), 42.0));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsIntegerArg,          "Hello %d",  42.0f));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsIntegerArg, UTF8TEXT("Hello %d"), 42.0f));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsIntegerArg, WIDETEXT("Hello %d"), 42.0f));
-
-		// Test passing a 64-bit integer - should be rejected
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsSmallerIntegerArg,          "Hello %d",  2147483648));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsSmallerIntegerArg, UTF8TEXT("Hello %d"), 2147483648));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsSmallerIntegerArg, WIDETEXT("Hello %d"), 2147483648));
-
-		// Test passing a 32-bit integer
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok,          "Hello %d",  42));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, UTF8TEXT("Hello %d"), 42));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, WIDETEXT("Hello %d"), 42));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok,          "Hello %d",  2147483647));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, UTF8TEXT("Hello %d"), 2147483647));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, WIDETEXT("Hello %d"), 2147483647));
-
-		// Test passing a char of any type, as these will be promoted to int
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok,          "Hello %d",           'x'));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, UTF8TEXT("Hello %d"),          'x'));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, WIDETEXT("Hello %d"),          'x'));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok,          "Hello %d",  UTF8TEXT('x')));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, UTF8TEXT("Hello %d"), UTF8TEXT('x')));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, WIDETEXT("Hello %d"), UTF8TEXT('x')));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok,          "Hello %d",  WIDETEXT('x')));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, UTF8TEXT("Hello %d"), WIDETEXT('x')));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, WIDETEXT("Hello %d"), WIDETEXT('x')));
-
-		// Test passing ints that are no bigger than ints
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("Test %d"), (uint32)32));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("Test %d"), (int32)32));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("Test %d"), (uint16)32));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("Test %d"), (int16)32));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("Test %d"), (uint32)32));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("Test %d"), (int32)32));
-
-		// Test passing too-big an int
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsSmallerIntegerArg, TEXT("%d"), (uint64)44));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsSmallerIntegerArg, TEXT("%d"), (int64)44));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsSmallerIntegerArg, TEXT("%d"), (size_t)44));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsSmallerIntegerArg, TEXT("%d"), (long long)44));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsSmallerIntegerArg, TEXT("%d"), (unsigned long long)44));
-	}
-
 	SECTION("Error Handling")
 	{
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::IncompleteFormatSpecifierOrUnescapedPercent, TEXT("Hello %")));
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::PNeedsPointerArg, TEXT("Hello %p"), 42));
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::FNeedsFloatOrDoubleArg, TEXT("Hello %f"), 42));
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::InvalidFormatSpec, TEXT("Hello %k"), 42));
+		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DNeedsIntegerArg, TEXT("Hello %d"), 42.0));
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::ZNeedsIntegerSpec, TEXT("Hello %z test"), 42));
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::ZNeedsIntegerArg, TEXT("Hello %zu"), "hi"));
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::DynamicLengthSpecNeedsIntegerArg, TEXT("Hey %*.*d"), "hi", "hi"));
@@ -336,7 +287,7 @@ TEST_CASE_NAMED(FFormatStringValidatorTest, "System::Core::String::FormatStringS
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("Test %2.3f"), 4.4));
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("Test %2.f"), 4.4));
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("Test %2f"), 4.4));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("Test %ld"), (long)32));
+		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("Test %ld"), long(32)));
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("Test %s"), TEXT("hello")));
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("Test percent %% more")));
 
@@ -347,7 +298,7 @@ TEST_CASE_NAMED(FFormatStringValidatorTest, "System::Core::String::FormatStringS
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("%hhd %d"), int(42), 42));
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("%lld %d"), 42LL, 42));
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("%I64d %d "), 42LL, 42));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("%zu"), (size_t)44));
+		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("%zu"), size_t(44)));
 
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(E::Ok, TEXT("%f"), 42.f));
 

@@ -193,7 +193,7 @@ FIntVector4 AxisDisplayInfo::GetTransformAxisSwizzle()
 FString AxisDisplayInfo::FormatSpatialExtent(const FVector& Extent)
 {
 	const FIntVector4 Swizzle = GetTransformAxisSwizzle();
-	return FString::Printf(TEXT("%" INT64_FMT "x%" INT64_FMT "x%" INT64_FMT),
+	return FString::Printf(TEXT("%dx%dx%d"),
 		FMath::RoundToInt(Extent[Swizzle[0]]),
 		FMath::RoundToInt(Extent[Swizzle[1]]),
 		FMath::RoundToInt(Extent[Swizzle[2]]));

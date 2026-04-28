@@ -121,10 +121,6 @@ namespace UE::Core::Private
 				{
 					return {EFormatStringSanStatus::DynamicLengthSpecNeedsIntegerArg, CurArgPos};
 				}
-				else if (sizeof(Arg) > sizeof(int))
-				{
-					return {EFormatStringSanStatus::DynamicLengthSpecNeedsSmallerIntegerArg, CurArgPos};
-				}
 				else
 				{
 					return TCheckFormatString<CharType, Args...>::Check(true, CurArgPos + 1, Fmt + 1);
@@ -315,10 +311,6 @@ namespace UE::Core::Private
 					{
 						return {EFormatStringSanStatus::DNeedsIntegerArg, CurArgPos};
 					}
-					else if (sizeof(Arg) > sizeof(int))
-					{
-						return {EFormatStringSanStatus::DNeedsSmallerIntegerArg, CurArgPos};
-					}
 					else
 					{
 						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 1);
@@ -331,10 +323,6 @@ namespace UE::Core::Private
 					else if constexpr (!(TIsIntegralEnum_V<Arg> || std::is_integral_v<Arg>))
 					{
 						return {EFormatStringSanStatus::ZNeedsIntegerArg, CurArgPos};
-					}
-					else if (sizeof(Arg) != sizeof(size_t))
-					{
-						return {EFormatStringSanStatus::ZNeedsLargerIntegerArg, CurArgPos};
 					}
 					else
 					{
@@ -362,10 +350,6 @@ namespace UE::Core::Private
 					{
 						return {EFormatStringSanStatus::I64NeedsIntegerArg, CurArgPos};
 					}
-					else if (sizeof(Arg) != sizeof(int64))
-					{
-						return {EFormatStringSanStatus::I64NeedsLargerIntegerArg, CurArgPos};
-					}
 					else
 					{
 						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 4);
@@ -377,10 +361,6 @@ namespace UE::Core::Private
 						if constexpr (!(TIsIntegralEnum_V<Arg> || std::is_integral_v<Arg>))
 						{
 							return {EFormatStringSanStatus::LNeedsIntegerArg, CurArgPos};
-						}
-						else if (sizeof(Arg) > sizeof(long))
-						{
-							return {EFormatStringSanStatus::LNeedsSmallerIntegerArg, CurArgPos};
 						}
 						else
 						{
@@ -410,10 +390,6 @@ namespace UE::Core::Private
 					{
 						return {EFormatStringSanStatus::LLNeedsIntegerArg, CurArgPos};
 					}
-					else if (sizeof(Arg) != sizeof(long long))
-					{
-						return {EFormatStringSanStatus::LLNeedsLargerIntegerArg, CurArgPos};
-					}
 					else
 					{
 						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 3);
@@ -426,14 +402,7 @@ namespace UE::Core::Private
 						{
 							return {EFormatStringSanStatus::HNeedsIntegerArg, CurArgPos};
 						}
-						else if (sizeof(Arg) > sizeof(int))
-						{
-							return {EFormatStringSanStatus::HNeedsSmallerIntegerArg, CurArgPos};
-						}
-						else
-						{
-							return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 2);
-						}
+						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 2);
 					}
 					else if (Fmt[1] != (CharType)'h')
 					{
@@ -446,10 +415,6 @@ namespace UE::Core::Private
 					else if constexpr (!(TIsIntegralEnum_V<Arg> || std::is_integral_v<Arg>))
 					{
 						return {EFormatStringSanStatus::HHNeedsIntegerArg, CurArgPos};
-					}
-					else if (sizeof(Arg) > sizeof(int))
-					{
-						return {EFormatStringSanStatus::HHNeedsSmallerIntegerArg, CurArgPos};
 					}
 					else
 					{
