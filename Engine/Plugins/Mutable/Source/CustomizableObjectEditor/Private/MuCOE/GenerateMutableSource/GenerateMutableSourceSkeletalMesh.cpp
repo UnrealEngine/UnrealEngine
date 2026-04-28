@@ -3,14 +3,20 @@
 #include "GenerateMutableSourceSkeletalMesh.h"
 
 #include "GenerateMutableSource.h"
+#include "GenerateMutableSourceFloat.h"
 #include "GenerateMutableSourceMaterial.h"
 #include "GenerateMutableSourceFloat.h"
 #include "GenerateMutableSourceMesh.h"
 #include "GenerateMutableSourceSurface.h"
+#include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CONodeMutableSkeletalMeshMerge.h"
 #include "MuCOE/Nodes/CONodeMutableSkeletalMeshModify.h"
 #include "MuCOE/Nodes/CONodeMutableSkeletalMeshMorph.h"
+#include "MuCOE/Nodes/CONodeSwitch.h"
+#include "MuT/NodeSkeletalMeshSwitch.h"
+#include "MuT/NodeSkeletalMeshVariation.h"
+#include <MuCOE/Nodes/CONodeSkeletalMeshVariation.h>
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierBase.h"
 #include "MuR/MutableTrace.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
@@ -210,6 +216,12 @@ namespace UE::Mutable::Private
 		{
 			Result->Base = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext);
 		}
+		else
+		{
+			const FText Message = LOCTEXT("MutableSkeletalMeshMorph_MissingSkeletalMeshConnection","Missing Skeletal Mesh Connection. Morph Skeletal Mesh Nodes requires a Skeletal Mesh.");
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+			return Result;
+		}
 		
 		// Target morph name
 		Result->Name = Node.GetMorphTargetName(GenerationContext);
@@ -220,6 +232,120 @@ namespace UE::Mutable::Private
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*MorphFactorPin))
 		{
 			Result->Factor = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
+		}
+		else
+		{
+			const FText Message = LOCTEXT("MutableSkeletalMeshMorph_MissingFactorConnection","Missing Morph Factor Connection. Morph Skeletal Mesh Nodes requires a factor to be used as the value for the morph.");
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+		}
+
+		return Result;
+	}
+
+	
+	Ptr<NodeSkeletalMeshSwitch> GenerateMutableSkeletalMeshSwitch(UCONodeSwitch& Node, FMutableGraphGenerationContext& GenerationContext)
+	{
+		Ptr<NodeSkeletalMeshSwitch> Result = new NodeSkeletalMeshSwitch();
+
+		// Check Switch Parameter arity preconditions.
+		const UEdGraphPin* SwitchParameter = Node.SwitchParameterPinReference.Get();
+		check(SwitchParameter);
+		if (const UEdGraphPin* EnumPin = FollowInputPin(*SwitchParameter))
+		{
+			const Ptr<NodeScalar> SwitchParam = GenerateMutableSourceFloat(EnumPin, GenerationContext);
+
+			// Switch Param not generated
+			if (!SwitchParam)
+			{
+				// Warn about a failure.
+				const FText Message = LOCTEXT("FailedToGenerateSwitchParam", "Could not generate switch enum parameter. Please refresh the switch node and connect an enum.");
+				GenerationContext.Log(Message, &Node);
+
+				return Result;
+			}
+
+			if (SwitchParam->GetType() != UE::Mutable::Private::NodeScalarEnumParameter::GetStaticType())
+			{
+				const FText Message = LOCTEXT("WrongSwitchParamType", "Switch parameter of incorrect type.");
+				GenerationContext.Log(Message, &Node);
+
+				return Result;
+			}
+
+			{
+				const UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
+				if (!DoOptionsMatchEnum(Node, *EnumParameter))
+				{
+					const FText Message = LOCTEXT("MismatchedSwitch", "Switch enum and switch node have different options. Please refresh the switch node to make sure the outcomes are labeled properly.");
+					GenerationContext.Log(Message, &Node);
+					Node.SetRefreshNodeWarning();
+				}
+			}
+			
+			const int32 NumSwitchOptions = Node.SwitchPins.Num();
+
+			Result->Parameter = SwitchParam;
+			Result->Options.SetNum(NumSwitchOptions);
+
+			for (int32 SelectorIndex = 0; SelectorIndex < NumSwitchOptions; ++SelectorIndex)
+			{
+				const UEdGraphPin* SwitchPin = Node.SwitchPins[SelectorIndex].Get();
+				check(SwitchPin);
+				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SwitchPin))
+				{
+					const Ptr<NodeSkeletalMesh> ChildNode = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext);
+					Result->Options[SelectorIndex] = ChildNode;
+				}
+			}
+
+			return Result;
+		}
+		else
+		{
+			GenerationContext.Log(LOCTEXT("NoEnumParamInSwitch", "Switch nodes must have an enum switch parameter. Please connect an enum and refresh the switch node."), &Node);
+			return Result;
+		}
+	}
+
+	
+	Ptr<NodeSkeletalMeshVariation> GenerateMutableSkeletalMeshVariation(const UCONodeSkeletalMeshVariation& Node, FMutableGraphGenerationContext& GenerationContext)
+	{
+		Ptr<NodeSkeletalMeshVariation> Result = new UE::Mutable::Private::NodeSkeletalMeshVariation();
+
+		const UEdGraphPin* DefaultPin = Node.DefaultPin();
+		check(DefaultPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*DefaultPin))
+		{
+			if (Ptr<NodeSkeletalMesh> ChildNode = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext))
+			{
+				Result->DefaultSkeletalMesh = ChildNode;
+			}
+			else
+			{
+				GenerationContext.Log(LOCTEXT("MeshFailed", "Mesh generation failed."), &Node);
+			}
+		}
+
+		const int32 NumVariations = Node.GetNumVariations();
+
+		Result->Variations.SetNum(NumVariations);
+
+		for (int32 VariationIndex = 0; VariationIndex < NumVariations; ++VariationIndex)
+		{
+			const UEdGraphPin* VariationPin = Node.VariationPin(VariationIndex);
+			if (!VariationPin)
+			{
+				continue;
+			}
+
+			const FString VariationTag = Node.GetVariationTag(VariationIndex, &GenerationContext.MacroNodesStack);
+			Result->Variations[VariationIndex].Tag = StringCast<ANSICHAR>(*VariationTag).Get();
+
+			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*VariationPin))
+			{
+				const Ptr<NodeSkeletalMesh> ChildNode = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext);
+				Result->Variations[VariationIndex].SkeletalMesh = ChildNode;
+			}
 		}
 		
 		return Result;
@@ -266,6 +392,14 @@ namespace UE::Mutable::Private
 		else if (const UCONodeMutableSkeletalMeshMorph* SkeletalMeshMorphNode = Cast<UCONodeMutableSkeletalMeshMorph>(Node))
 		{
 			Result = GenerateMutableSkeletalMeshMorph(*SkeletalMeshMorphNode, GenerationContext);
+		}
+		else if (UCONodeSwitch* SkeletalMeshSwitchNode = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh))
+		{
+			Result = GenerateMutableSkeletalMeshSwitch(*SkeletalMeshSwitchNode, GenerationContext);
+		}
+		else if (UCONodeSkeletalMeshVariation* SkeletalMeshVariationNode = Cast<UCONodeSkeletalMeshVariation>(Node))
+		{
+			Result = GenerateMutableSkeletalMeshVariation(*SkeletalMeshVariationNode, GenerationContext);
 		}
 		else
 		{

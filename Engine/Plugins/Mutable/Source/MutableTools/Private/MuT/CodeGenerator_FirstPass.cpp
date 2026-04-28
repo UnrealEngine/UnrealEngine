@@ -18,18 +18,12 @@
 #include "MuT/CompilerPrivate.h"
 #include "MuT/ErrorLog.h"
 #include "MuT/NodeComponent.h"
-#include "MuT/NodeModifierMeshClipDeform.h"
-#include "MuT/NodeModifierMeshClipMorphPlane.h"
-#include "MuT/NodeModifierMeshClipWithMesh.h"
-#include "MuT/NodeModifierMeshClipWithUVMask.h"
-#include "MuT/NodeModifierSurfaceEdit.h"
 #include "MuT/NodeObject.h"
 #include "MuT/NodeObjectNew.h"
 #include "MuT/NodeSurface.h"
 #include "MuT/NodeSurfaceNew.h"
 #include "MuT/NodeSurfaceVariation.h"
 #include "MuT/NodeSurfaceSwitch.h"
-#include "MuT/NodeScalarEnumParameter.h"
 #include "MuT/NodeSkeletalMeshNew.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
 
@@ -196,6 +190,14 @@ namespace UE::Mutable::Private
 		else if (Root->GetType() == NodeSkeletalMeshMerge::GetStaticType())
 		{
 			Generate_SkeletalMeshMerge(static_cast<const NodeSkeletalMeshMerge*>(Root));
+		}
+		else if (Root->GetType() == NodeSkeletalMeshSwitch::GetStaticType())
+		{
+			Generate_SkeletalMeshSwitch(static_cast<const NodeSkeletalMeshSwitch*>(Root));
+		}
+		else if (Root->GetType() == NodeSkeletalMeshVariation::GetStaticType())
+		{
+			Generate_SkeletalMeshVariation(static_cast<const NodeSkeletalMeshVariation*>(Root));
 		}
 		else
 		{
@@ -548,6 +550,88 @@ namespace UE::Mutable::Private
 	}
 
 
+	void FirstPassGenerator::Generate_SkeletalMeshSwitch(const NodeSkeletalMeshSwitch* InNode)
+	{
+		AddSkeletalMeshDataForNode(InNode);
+		
+		if (InNode->Options.Num() == 0)
+		{
+			// No options in the switch!
+			return;
+		}
+
+		// Prepare the enumeration parameter
+		CodeGenerator::FGenericGenerationOptions Options;
+		CodeGenerator::FScalarGenerationResult ScalarResult;
+		if (InNode->Parameter)
+		{
+			Generator->GenerateScalar(ScalarResult, Options, InNode->Parameter);
+		}
+		else
+		{
+			// This argument is required
+			ScalarResult.op = Generator->GenerateMissingScalarCode(TEXT("Switch variable"), 0.0f, InNode->GetMessageContext());
+		}
+
+		// Parse the options
+		for (int32 OptionIndex = 0; OptionIndex < InNode->Options.Num(); ++OptionIndex)
+		{
+			if (InNode->Options[OptionIndex])
+			{
+				// Create a comparison operation as the boolean parameter for the child
+				Ptr<ASTOpBoolEqualIntConst> ParamOp = new ASTOpBoolEqualIntConst();
+				ParamOp->Value = ScalarResult.op;
+				ParamOp->Constant = OptionIndex;
+				
+				// Combine the new condition with previous conditions coming from parent objects
+				ConditionContext.Push(ParamOp, true);
+				
+				const bool bOldIsSkeletalMeshEntryPoint = bIsSkeletalMeshEntryPoint;
+				bIsSkeletalMeshEntryPoint = false;
+				
+				Generate_Generic(InNode->Options[OptionIndex].get());
+				
+				bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;
+				
+				ConditionContext.Pop();
+			}
+		}
+	}
+
+	void FirstPassGenerator::Generate_SkeletalMeshVariation(const NodeSkeletalMeshVariation* InNode)
+	{
+		AddSkeletalMeshDataForNode(InNode);
+		
+		// Any of the tags in the variations would prevent the default surface
+		TArray<FString> OldNegativeTags = CurrentNegativeTags;
+		for (int32 VariationIndex = 0; VariationIndex < InNode->Variations.Num(); ++VariationIndex)
+		{
+			CurrentNegativeTags.Add(InNode->Variations[VariationIndex].Tag);
+		}
+
+		const bool bOldIsSkeletalMeshEntryPoint = bIsSkeletalMeshEntryPoint;
+		bIsSkeletalMeshEntryPoint = false;
+		
+		Generate_Generic(InNode->DefaultSkeletalMesh.get());
+
+		CurrentNegativeTags = OldNegativeTags;
+
+		for (int32 VariationIndex = 0; VariationIndex < InNode->Variations.Num(); ++VariationIndex)
+		{
+			CurrentPositiveTags.Add(InNode->Variations[VariationIndex].Tag);
+			Generate_Generic(InNode->Variations[VariationIndex].SkeletalMesh.get());
+
+			CurrentPositiveTags.Pop();
+
+			// Tags have an order in a variation node: the current tag should prevent any following variation
+			CurrentNegativeTags.Add(InNode->Variations[VariationIndex].Tag);
+		}
+
+		bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;
+		
+		CurrentNegativeTags = OldNegativeTags;
+	}
+	
 	//---------------------------------------------------------------------------------------------
 	void FirstPassGenerator::Generate_ComponentSwitch(const NodeComponentSwitch* InNode)
 	{
@@ -571,21 +655,19 @@ namespace UE::Mutable::Private
 		}
 
 		// Parse the options
-		for (int32 t = 0; t < InNode->Options.Num(); ++t)
+		for (int32 OptionIndex = 0; OptionIndex < InNode->Options.Num(); ++OptionIndex)
 		{
 			// Create a comparison operation as the boolean parameter for the child
 			Ptr<ASTOpBoolEqualIntConst> ParamOp = new ASTOpBoolEqualIntConst();
 			ParamOp->Value = ScalarResult.op;
-			ParamOp->Constant = t;
-
-			Ptr<ASTOp> CurrentOp = ParamOp;
-
+			ParamOp->Constant = OptionIndex;
+			
 			// Combine the new condition with previous conditions coming from parent objects
 			ConditionContext.Push(ParamOp);
 
-			if (InNode->Options[t])
+			if (InNode->Options[OptionIndex])
 			{
-				Generate_Generic(InNode->Options[t].get());
+				Generate_Generic(InNode->Options[OptionIndex].get());
 			}
 
 			ConditionContext.Pop();
@@ -596,11 +678,11 @@ namespace UE::Mutable::Private
 	//---------------------------------------------------------------------------------------------
 	void FirstPassGenerator::Generate_LOD(const NodeLOD* InNode)
 	{
-		for (const Ptr<NodeSurface>& c : InNode->Surfaces)
+		for (const Ptr<NodeSurface>& Surface : InNode->Surfaces)
 		{
-			if (c)
+			if (Surface)
 			{
-				Generate_Generic(c.get());
+				Generate_Generic(Surface.get());
 			}
 		}
 	}
