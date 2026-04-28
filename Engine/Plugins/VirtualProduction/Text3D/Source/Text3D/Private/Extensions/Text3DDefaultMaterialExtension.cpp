@@ -612,6 +612,35 @@ void UText3DDefaultMaterialExtension::OnCustomMaterialChanged()
 	OnMaterialOptionsChanged();
 }
 
+void UText3DDefaultMaterialExtension::ClearParameterValues()
+{
+	auto ClearParamValues = [](UMaterialInterface* InMaterial)
+		{
+			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(InMaterial))
+			{
+				MID->ClearParameterValues();
+			}
+		};
+
+	ClearParamValues(FrontMaterial);
+	ClearParamValues(BackMaterial);
+	ClearParamValues(BevelMaterial);
+	ClearParamValues(ExtrudeMaterial);
+
+	for (const FText3DMaterialOverride& Override : MaterialOverrides)
+	{
+		for (UMaterialInterface* Material : Override.Materials)
+		{
+			ClearParamValues(Material);
+		}
+	}
+
+	for (const TPair<FText3DMaterialGroupKey, TObjectPtr<UMaterialInstanceDynamic>>& Pair : GroupDynamicMaterials)
+	{
+		ClearParamValues(Pair.Value);
+	}
+}
+
 void UText3DDefaultMaterialExtension::RegisterMaterialOverride(FName InTag)
 {
 	if (!InTag.IsNone())
@@ -729,6 +758,17 @@ void UText3DDefaultMaterialExtension::PostInitProperties()
 	{
 		// This needs to be called on the game thread. In the case of loading it will get called in PostLoad()
 		PreCacheMaterials();
+	}
+}
+
+void UText3DDefaultMaterialExtension::PostDuplicate(bool bInDuplicateForPIE)
+{
+	Super::PostDuplicate(bInDuplicateForPIE);
+
+	if (bInDuplicateForPIE)
+	{
+		// Clear MID parameters as these get duplicated but not updated correctly for PIE.
+		ClearParameterValues();
 	}
 }
 

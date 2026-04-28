@@ -238,6 +238,7 @@ public:
 	//~ Begin UObject
 	TEXT3D_API virtual void PostLoad() override;
 	TEXT3D_API virtual void PostInitProperties() override;
+	TEXT3D_API virtual void PostDuplicate(bool bInDuplicateForPIE) override;
 #if WITH_EDITOR
 	TEXT3D_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InEvent) override;
 	TEXT3D_API virtual void PostEditUndo() override;
@@ -268,6 +269,9 @@ protected:
 	void SetTextureParameter(TConstArrayView<UMaterialInstanceDynamic*> InMaterials, FName InKey, UTexture* InValue);
 	void OnMaterialOptionsChanged();
 	void OnCustomMaterialChanged();
+
+	/** Clears the parameter values of all materials that are MIDs in this extension */
+	void ClearParameterValues();
 
 	UPROPERTY(EditAnywhere, Getter, Setter, Category="Material", meta=(AllowPrivateAccess="true"))
 	EText3DMaterialStyle Style = EText3DMaterialStyle::Solid;
