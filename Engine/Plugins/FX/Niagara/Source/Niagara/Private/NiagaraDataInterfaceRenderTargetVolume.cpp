@@ -720,7 +720,9 @@ bool UNiagaraDataInterfaceRenderTargetVolume::SimCacheEndWrite(UObject* StorageO
 	{	
 		UAnimatedSparseVolumeTexture* CurrCache = CastChecked<UAnimatedSparseVolumeTexture>(StorageObject);
 		CurrCache->EndInitialize();
-		CurrCache->ConditionalPostLoad();
+	#if WITH_EDITOR
+		CurrCache->PostEditChange();
+	#endif
 	}
 
 	return true;
