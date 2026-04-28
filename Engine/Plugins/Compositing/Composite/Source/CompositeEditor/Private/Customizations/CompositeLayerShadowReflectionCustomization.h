@@ -4,8 +4,10 @@
 
 #include "IDetailCustomization.h"
 
+class SCompositePassTreePanel;
+
 /**
- * Customization for the composite shadow/reflection layer, primary for displaying a custom widget for picking actors
+ * Customization for the composite shadow/reflection layer, primarily for displaying custom widgets for picking actors and managing passes
  */
 class FCompositeLayerShadowReflectionCustomization : public IDetailCustomization
 {
@@ -18,10 +20,17 @@ public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 	// End of IDetailCustomization interface
 
+	/** Gets whether the specified object is one of the objects being customized by this details panel customization */
+	bool IsCustomizingObject(UObject* InObject) const;
+
+	/** Gets the pass panel widget the details panel is displaying */
+	TSharedPtr<SCompositePassTreePanel> GetPassPanelWidget() const;
+
 private:
 	/** Raised when the custom widgets' layout size may have changed */
 	void OnLayoutSizeChanged();
-	
+
 private:
 	TWeakPtr<IDetailLayoutBuilder> CachedDetailBuilder;
+	TWeakPtr<SCompositePassTreePanel> PassPanel;
 };
