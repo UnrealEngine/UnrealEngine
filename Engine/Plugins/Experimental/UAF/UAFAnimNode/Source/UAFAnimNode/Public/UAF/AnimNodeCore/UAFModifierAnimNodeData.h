@@ -23,7 +23,8 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = "Data", meta = (ExcludeBaseStruct, EditCondition = "bShowChildren", EditConditionHides, HideEditConditionToggle))
 		TInstancedStruct<FUAFAnimNodeData> Child;
 
-		[[nodiscard]] virtual void* GetInterface(FUAFAnimNodeDataInterfaceId Id);
+		// FUAFAnimNodeData impl
+		[[nodiscard]] virtual void* GetInterface(FUAFAnimNodeDataInterfaceId Id) override;
 
 	private:
 #if WITH_EDITORONLY_DATA
