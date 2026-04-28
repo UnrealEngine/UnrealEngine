@@ -173,6 +173,7 @@ struct DecodedV27 {
     // Descriptor ext
     static const RotationSequence rotationSequence;
     static const RotationSign rotationSign;
+    static const FaceWindingOrder faceWindingOrder;
 
     static std::size_t lodConstraintToIndex(std::uint16_t maxLOD, std::uint16_t minLOD);
     static RawJoints getJoints(std::uint16_t currentMaxLOD, std::uint16_t currentMinLOD, pma::MemoryResource* memRes);

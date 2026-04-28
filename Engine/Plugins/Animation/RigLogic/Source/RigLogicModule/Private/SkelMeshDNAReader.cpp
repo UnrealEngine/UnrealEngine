@@ -94,6 +94,11 @@ FRotationSign FSkelMeshDNAReader::GetRotationSign() const
 	return DNAReader->GetRotationSign();
 }
 
+EFaceWindingOrder FSkelMeshDNAReader::GetFaceWindingOrder() const
+{
+	return DNAReader->GetFaceWindingOrder();
+}
+
 uint16 FSkelMeshDNAReader::GetLODCount() const
 {
 	return DNAReader->GetLODCount();

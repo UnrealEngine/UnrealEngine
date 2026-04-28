@@ -4,6 +4,7 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
+#include "PropertyHandle.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"
@@ -49,11 +50,16 @@ namespace
 		return DirectionNames[static_cast<int32>(Dir)];
 	}
 
-	EDirection ReadDirectionFromHandle(const TSharedPtr<IPropertyHandle>& Handle)
+	/** Reads a single axis from a child handle. Returns FPropertyAccess::Result so callers can detect MultipleValues. */
+	FPropertyAccess::Result ReadDirectionFromHandle(const TSharedPtr<IPropertyHandle>& Handle, EDirection& OutDir)
 	{
 		uint8 Value = 0;
-		Handle->GetValue(Value);
-		return static_cast<EDirection>(Value);
+		const FPropertyAccess::Result Result = Handle->GetValue(Value);
+		if (Result == FPropertyAccess::Success)
+		{
+			OutDir = static_cast<EDirection>(Value);
+		}
+		return Result;
 	}
 
 }  // namespace
@@ -82,7 +88,8 @@ void FCoordinateSystemCustomization::CustomizeHeader(TSharedRef<IPropertyHandle>
 	// Read current committed values into staged state
 	ReadFromProperty();
 
-	// Re-sync staged state whenever the property is reset to defaults, undone, or changed externally
+	// Re-sync staged state whenever the property is reset to defaults, undone, or changed externally.
+	// Note: ReadFromProperty also pushes the new staged values into the combo boxes via RefreshComboSelections.
 	StructPropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FCoordinateSystemCustomization::ReadFromProperty));
 
 	static const FText AxisLabels[] = {
@@ -94,6 +101,23 @@ void FCoordinateSystemCustomization::CustomizeHeader(TSharedRef<IPropertyHandle>
 	// Helper to build one axis: [Label] [ComboBox]
 	auto MakeAxisSlot = [this](int32 Index) -> TSharedRef<SWidget>
 		{
+			TSharedRef<SComboBox<TSharedPtr<FString>>> Combo = SNew(SComboBox<TSharedPtr<FString>>)
+				.OptionsSource(&DirectionOptions)
+				.InitiallySelectedItem(FindOption(StagedAxes[Index]))
+				.OnSelectionChanged_Lambda([this, Index](TSharedPtr<FString> NewVal, ESelectInfo::Type SelectInfo)
+					{
+						OnAxisSelectionChanged(NewVal, SelectInfo, Index);
+					})
+				.OnGenerateWidget(this, &FCoordinateSystemCustomization::GenerateDirectionWidget)
+				.Content()
+				[
+					SNew(STextBlock)
+						.Text(this, &FCoordinateSystemCustomization::GetCurrentText, Index)
+						.Font(DetailFont)
+				];
+
+			AxisCombos[Index] = Combo;
+
 			return SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
@@ -107,21 +131,16 @@ void FCoordinateSystemCustomization::CustomizeHeader(TSharedRef<IPropertyHandle>
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				[
-					SNew(SComboBox<TSharedPtr<FString>>)
-						.OptionsSource(&DirectionOptions)
-						.OnSelectionChanged_Lambda([this, Index](TSharedPtr<FString> NewVal, ESelectInfo::Type SelectInfo)
-							{
-								OnAxisSelectionChanged(NewVal, SelectInfo, Index);
-							})
-						.OnGenerateWidget(this, &FCoordinateSystemCustomization::GenerateDirectionWidget)
-						.Content()
-						[
-							SNew(STextBlock)
-								.Text(this, &FCoordinateSystemCustomization::GetCurrentText, Index)
-								.Font(DetailFont)
-						]
+					Combo
 				];
 		};
+
+	// Configure a single, well-defined reset-to-default predicate for the struct-level header row.
+	// Without this, the engine falls back to comparing raw struct memory to the CDO, which produces
+	// inconsistent arrow visibility across undo, multi-select, and staged-but-not-applied states.
+	HeaderRow.OverrideResetToDefault(FResetToDefaultOverride::Create(
+		FIsResetToDefaultVisible::CreateSP(this, &FCoordinateSystemCustomization::IsResetToDefaultVisible),
+		FResetToDefaultHandler::CreateSP(this, &FCoordinateSystemCustomization::OnResetToDefault)));
 
 	HeaderRow
 		.NameContent()
@@ -163,8 +182,7 @@ void FCoordinateSystemCustomization::CustomizeHeader(TSharedRef<IPropertyHandle>
 							{
 								if (!IsValid())
 								{
-									return LOCTEXT("InvalidTooltip",
-										"Each axis must use a different spatial dimension (Left/Right, Up/Down, Front/Back). The chosen system must be left handed.");
+									return LOCTEXT("InvalidTooltip", "Each axis must use a different spatial dimension (Left/Right, Up/Down, Front/Back).");
 								}
 								if (!HasPendingChanges())
 								{
@@ -190,20 +208,68 @@ void FCoordinateSystemCustomization::ReadFromProperty()
 {
 	for (int32 i = 0; i < 3; ++i)
 	{
+		bIndeterminate[i] = false;
 		if (AxisHandles[i].IsValid())
 		{
-			StagedAxes[i] = ReadDirectionFromHandle(AxisHandles[i]);
+			EDirection ReadValue = StagedAxes[i];
+			const FPropertyAccess::Result Result = ReadDirectionFromHandle(AxisHandles[i], ReadValue);
+			if (Result == FPropertyAccess::Success)
+			{
+				StagedAxes[i] = ReadValue;
+			}
+			else if (Result == FPropertyAccess::MultipleValues)
+			{
+				// Leave StagedAxes[i] at its previous value; mark indeterminate so UI/Apply behave correctly.
+				bIndeterminate[i] = true;
+			}
 		}
 	}
+
+	RefreshComboSelections();
+}
+
+void FCoordinateSystemCustomization::RefreshComboSelections()
+{
+	for (int32 i = 0; i < 3; ++i)
+	{
+		if (AxisCombos[i].IsValid())
+		{
+			if (bIndeterminate[i])
+			{
+				AxisCombos[i]->ClearSelection();
+			}
+			else
+			{
+				AxisCombos[i]->SetSelectedItem(FindOption(StagedAxes[i]));
+			}
+		}
+	}
+}
+
+TSharedPtr<FString> FCoordinateSystemCustomization::FindOption(EDirection Dir) const
+{
+	const int32 Idx = static_cast<int32>(Dir);
+	if (DirectionOptions.IsValidIndex(Idx))
+	{
+		return DirectionOptions[Idx];
+	}
+	return nullptr;
 }
 
 bool FCoordinateSystemCustomization::HasPendingChanges() const
 {
 	for (int32 i = 0; i < 3; ++i)
 	{
+		if (bIndeterminate[i])
+		{
+			// Until the user disambiguates with a real selection, don't treat this as a pending change.
+			continue;
+		}
 		if (AxisHandles[i].IsValid())
 		{
-			if (StagedAxes[i] != ReadDirectionFromHandle(AxisHandles[i]))
+			EDirection Committed = StagedAxes[i];
+			const FPropertyAccess::Result Result = ReadDirectionFromHandle(AxisHandles[i], Committed);
+			if (Result == FPropertyAccess::Success && StagedAxes[i] != Committed)
 			{
 				return true;
 			}
@@ -214,16 +280,15 @@ bool FCoordinateSystemCustomization::HasPendingChanges() const
 
 bool FCoordinateSystemCustomization::IsValid() const
 {
+	// Indeterminate axes can't be validated until the user picks a value.
+	if (bIndeterminate[0] || bIndeterminate[1] || bIndeterminate[2])
+	{
+		return false;
+	}
 	const int32 DimX = GetDimensionIndex(StagedAxes[0]);
 	const int32 DimY = GetDimensionIndex(StagedAxes[1]);
 	const int32 DimZ = GetDimensionIndex(StagedAxes[2]);
-	bool isValid = (DimX != DimY) && (DimX != DimZ) && (DimY != DimZ);
-	if (isValid)
-	{
-		const tdm::coord_sys CoordSys = {static_cast<tdm::axis_dir>(StagedAxes[0]), static_cast<tdm::axis_dir>(StagedAxes[1]), static_cast<tdm::axis_dir>(StagedAxes[2])};
-		isValid = CoordSys.handedness<float>() == tdm::chirality::left;
-	}
-	return isValid;
+	return (DimX != DimY) && (DimX != DimZ) && (DimY != DimZ);
 }
 
 FReply FCoordinateSystemCustomization::OnApplyClicked()
@@ -249,7 +314,55 @@ FReply FCoordinateSystemCustomization::OnApplyClicked()
 	// Single post-change notification - one event to UDNA
 	StructPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 
+	// Re-sync from the (now committed) property and push selections back into the combos.
+	ReadFromProperty();
+
 	return FReply::Handled();
+}
+
+bool FCoordinateSystemCustomization::IsResetToDefaultVisible(TSharedPtr<IPropertyHandle> /*Handle*/) const
+{
+	// Don't trust DiffersFromDefault() on the struct handle - for native USTRUCTs without
+	// a registered struct-on-scope diff path, the result flickers across multi-select,
+	// archetype propagation, and transient outers. Ask each child (enum) handle instead;
+	// those answer reliably.
+	for (int32 i = 0; i < 3; ++i)
+	{
+		if (AxisHandles[i].IsValid() && AxisHandles[i]->DiffersFromDefault())
+		{
+			return true;
+		}
+	}
+
+	// Also show the arrow when the user has staged but not yet applied changes,
+	// so they can discard them without pressing Apply first.
+	return HasPendingChanges();
+}
+
+void FCoordinateSystemCustomization::OnResetToDefault(TSharedPtr<IPropertyHandle> /*Handle*/)
+{
+	if (!StructPropertyHandle.IsValid())
+	{
+		return;
+	}
+
+	// Reset the *struct* handle (not its children). Internally this routes through
+	// FPropertyValueImpl::ImportText on the FStructProperty, which does:
+	//   - one NotifyPreChange,
+	//   - ImportText_Direct of the entire struct's default value into each instance,
+	//   - one NotifyPostChange (with EPropertyChangeType::ValueSet | ResetToDefault).
+	//
+	// So the downstream UDNA conversion still fires exactly once per object, matching
+	// the one-shot invariant that OnApplyClicked relies on. (Crucially: do NOT loop and
+	// reset each child AxisHandle - that would fire three separate conversions.)
+	//
+	// Bonus: this handles archetype/CDO sourcing, nested USTRUCT properties (e.g. the
+	// FCoordinateSystem inside FDNAConfig), multi-select, and array/map containers
+	// correctly, which we couldn't do reliably from a manual ContainerPtrToValuePtr walk.
+	StructPropertyHandle->ResetToDefault();
+
+	// Pick up the new committed values and refresh the combos.
+	ReadFromProperty();
 }
 
 void FCoordinateSystemCustomization::OnAxisSelectionChanged(
@@ -257,16 +370,25 @@ void FCoordinateSystemCustomization::OnAxisSelectionChanged(
 	ESelectInfo::Type SelectInfo,
 	int32 AxisIndex)
 {
+	// Ignore programmatic selection changes (from SetSelectedItem in RefreshComboSelections);
+	// only react to genuine user input from the dropdown.
+	if (SelectInfo == ESelectInfo::Direct)
+	{
+		return;
+	}
+
 	if (NewValue.IsValid() && AxisIndex >= 0 && AxisIndex < 3)
 	{
 		StagedAxes[AxisIndex] = DirectionFromString(*NewValue);
+		// User has now disambiguated this axis; clear any indeterminate flag.
+		bIndeterminate[AxisIndex] = false;
 	}
 }
 
 TSharedRef<SWidget> FCoordinateSystemCustomization::GenerateDirectionWidget(TSharedPtr<FString> InItem)
 {
 	return SNew(STextBlock)
-		.Text(FText::FromString(*InItem))
+		.Text(InItem.IsValid() ? FText::FromString(*InItem) : FText::GetEmpty())
 		.Font(DetailFont);
 }
 
@@ -274,6 +396,10 @@ FText FCoordinateSystemCustomization::GetCurrentText(int32 AxisIndex) const
 {
 	if (AxisIndex >= 0 && AxisIndex < 3)
 	{
+		if (bIndeterminate[AxisIndex])
+		{
+			return LOCTEXT("MultipleValues", "Multiple Values");
+		}
 		return FText::FromString(DirectionToString(StagedAxes[AxisIndex]));
 	}
 	return FText::GetEmpty();

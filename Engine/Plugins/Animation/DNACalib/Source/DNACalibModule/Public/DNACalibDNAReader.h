@@ -35,6 +35,7 @@ public:
 	UE_API FCoordinateSystem GetCoordinateSystem() const override;
 	UE_API ERotationSequence GetRotationSequence() const override;
 	UE_API FRotationSign GetRotationSign() const override;
+	UE_API EFaceWindingOrder GetFaceWindingOrder() const override;
 	UE_API uint16 GetLODCount() const override;
 	UE_API uint16 GetDBMaxLOD() const override;
 	UE_API FString GetDBComplexity() const override;
