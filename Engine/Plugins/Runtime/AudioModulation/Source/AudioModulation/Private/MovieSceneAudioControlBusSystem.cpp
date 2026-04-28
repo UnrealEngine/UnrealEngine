@@ -107,7 +107,8 @@ namespace UE::MovieScene
 			USoundControlBus* Bus = CastChecked<USoundControlBus>(AudioData.Section->ControlBus);
 
 			// Control busses now use normalized values so we convert from user facing values
-			const double NormalisedValue = Bus->Parameter->ConvertUnitToNormalized(BusValue);
+			// If a parameter does not exist, we send the user set values as is without converting
+			const double NormalisedValue = Bus->Parameter ? Bus->Parameter->ConvertUnitToNormalized(BusValue) : BusValue;
 
 			// If no cached value exists, we need to initialize
 			if (!EvaluationData || !EvaluationData->ControlBusMix->IsValidLowLevel() || EvaluationData->ControlBusMix == nullptr)
