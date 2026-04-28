@@ -3332,8 +3332,8 @@ void UMovieGraphConditionGroupQuery_IsSpawnable::Evaluate(const TArray<AActor*>&
 {
 	for (AActor* InActor : InActorsToQuery)
 	{
-		TOptional<FMovieSceneSpawnableAnnotation> Spawnable = FMovieSceneSpawnableAnnotation::Find(InActor);
-		if (Spawnable.IsSet())
+		const TOptional<FMovieSceneSpawnableAnnotation> Spawnable = FMovieSceneSpawnableAnnotation::Find(InActor);
+		if (Spawnable.IsSet() == bIsSpawnable)
 		{
 			OutMatchingActors.Add(InActor);
 		}

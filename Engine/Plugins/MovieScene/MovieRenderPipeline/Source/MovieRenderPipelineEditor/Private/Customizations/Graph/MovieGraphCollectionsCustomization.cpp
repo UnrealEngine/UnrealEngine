@@ -417,7 +417,7 @@ void FMovieGraphConditionGroupQueryBuilder::AddQueryTypeWidgets(TWeakObjectPtr<U
 		
 		// Get the property handle for the property within the query. This is needed in order to get the name/value widgets for it.
 		TSharedPtr<IPropertyHandle> QueryPropertyHandle =
-			DetailLayoutBuilder->AddObjectPropertyData({QueryProperty->GetOwnerUObject()}, QueryProperty->GetFName());
+			DetailLayoutBuilder->AddObjectPropertyData({WeakQuery.Get()}, QueryProperty->GetFName());
 
 		if (!QueryPropertyHandle || !QueryPropertyHandle.IsValid())
 		{
