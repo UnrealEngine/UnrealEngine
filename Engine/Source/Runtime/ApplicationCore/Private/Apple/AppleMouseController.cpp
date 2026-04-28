@@ -268,6 +268,32 @@ void FAppleMouseController::SendControllerEvents()
 	}
 }
 
+void FAppleMouseController::RebindMouseHandlers()
+{
+	if (@available(macOS 11.0, iOS 14.0, *))
+	{
+		for (GCMouse* ConnectedMouse in GCMouse.mice)
+		{
+			HandleMouseConnected(ConnectedMouse);
+		}
+	}
+}
+
+void FAppleMouseController::SuspendMovementHandler()
+{
+	if (@available(macOS 11.0, iOS 14.0, *))
+	{
+		for (GCMouse* ConnectedMouse in GCMouse.mice)
+		{
+			GCMouseInput* MouseInput = ConnectedMouse ? ConnectedMouse.mouseInput : nullptr;
+			if (MouseInput)
+			{
+				MouseInput.mouseMovedHandler = nil;
+			}
+		}
+	}
+}
+
 bool FAppleMouseController::IsAnyMouseConnected() const
 {
 	if (@available(macOS 11.0, iOS 14.0, *))

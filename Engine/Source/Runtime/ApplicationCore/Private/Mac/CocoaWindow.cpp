@@ -603,6 +603,10 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 - (void)windowDidDeminiaturize:(NSNotification *)notification
 {
 	bMinimized = false;
+	if (MacApplication)
+	{
+		MacApplication->ReassociateMouseInput();
+	}
 }
 
 @end

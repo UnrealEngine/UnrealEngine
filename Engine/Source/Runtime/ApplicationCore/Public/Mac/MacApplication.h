@@ -9,6 +9,7 @@
 #include "Mac/MacTextInputMethodSystem.h"
 #include "Misc/CoreDelegates.h"
 #include "GenericPlatform/IInputInterface.h"
+#include <atomic>
 
 class FAppleMouseController;
 class IModularFeature;
@@ -220,6 +221,10 @@ public:
 
 	void ResetModifierKeys() { ModifierKeysFlags = 0; }
 
+	/** Restore mouse input state after macOS state transitions (sleep, minimize, app switch)
+	 *  that may silently reset CGAssociate or invalidate GCMouse handlers. */
+	void ReassociateMouseInput();
+
 	bool IsWorkspaceSessionActive() const { return bIsWorkspaceSessionActive; }
 
 	void SystemModalMode(bool const bInSystemModalMode) { bSystemModalMode = bInSystemModalMode; }
@@ -391,6 +396,7 @@ private:
 	bool bEmulatingRightClick;
 
 	volatile int32 bIgnoreMouseMoveDelta;
+	std::atomic<bool> bMouseInputNeedsReassociation;
 
 	FCriticalSection WindowsToCloseMutex;
 	TArray<FCocoaWindow*> CocoaWindowsToClose;
@@ -408,6 +414,8 @@ private:
 	id WorkspaceActivationObserver;
 	id WorkspaceDeactivationObserver;
 	id WorkspaceActiveSpaceChangeObserver;
+	id ScreensDidWakeObserver;
+	id SystemDidWakeObserver;
 
 	id EventMonitor;
 	id MouseMovedEventMonitor;

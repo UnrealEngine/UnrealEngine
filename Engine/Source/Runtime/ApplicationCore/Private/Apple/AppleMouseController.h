@@ -56,6 +56,14 @@ public:
 	bool IsEnabled() const;
 
 	bool IsAnyMouseConnected() const;
+
+	/** Re-enumerate connected mice and re-bind GCMouse handlers. Call after macOS state
+	 *  transitions (sleep, minimize) that may silently invalidate existing handlers. */
+	void RebindMouseHandlers();
+
+	/** Nil out the GCMouse movement handler on all connected mice so macOS routes
+	 *  mouse deltas back through NSEvent. Call from ReassociateMouseInput. */
+	void SuspendMovementHandler();
 	
 	DECLARE_MULTICAST_DELEGATE(FAvailabilityChanged)
 

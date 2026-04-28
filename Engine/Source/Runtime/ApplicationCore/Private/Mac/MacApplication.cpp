@@ -137,6 +137,7 @@ FMacApplication::FMacApplication()
 ,	bIsRightClickEmulationEnabled(true)
 ,	bEmulatingRightClick(false)
 ,	bIgnoreMouseMoveDelta(0)
+,	bMouseInputNeedsReassociation(false)
 ,	bIsWorkspaceSessionActive(true)
 ,	KeyBoardLayoutData(nil)
 #if WITH_ACCESSIBILITY
@@ -177,6 +178,16 @@ FMacApplication::FMacApplication()
 																											 object:[NSWorkspace sharedWorkspace]
 																											  queue:[NSOperationQueue mainQueue]
 																										 usingBlock:^(NSNotification* Notification){ OnActiveSpaceDidChange(); }];
+
+		ScreensDidWakeObserver = [[[NSWorkspace sharedWorkspace] notificationCenter] addObserverForName:NSWorkspaceScreensDidWakeNotification
+																								object:[NSWorkspace sharedWorkspace]
+																								 queue:[NSOperationQueue mainQueue]
+																							usingBlock:^(NSNotification* Notification){ ReassociateMouseInput(); }];
+
+		SystemDidWakeObserver = [[[NSWorkspace sharedWorkspace] notificationCenter] addObserverForName:NSWorkspaceDidWakeNotification
+																							   object:[NSWorkspace sharedWorkspace]
+																								queue:[NSOperationQueue mainQueue]
+																						   usingBlock:^(NSNotification* Notification){ ReassociateMouseInput(); }];
 
 		MouseMovedEventMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskMouseMoved handler:^(NSEvent* Event) { DeferEvent(Event); }];
 		EventMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskAny handler:^(NSEvent* Event) { return HandleNSEvent(Event); }];
@@ -276,6 +287,14 @@ FMacApplication::~FMacApplication()
 		if (WorkspaceActiveSpaceChangeObserver)
 		{
 			[[NSNotificationCenter defaultCenter] removeObserver:WorkspaceActiveSpaceChangeObserver];
+		}
+		if (ScreensDidWakeObserver)
+		{
+			[[[NSWorkspace sharedWorkspace] notificationCenter] removeObserver:ScreensDidWakeObserver];
+		}
+		if (SystemDidWakeObserver)
+		{
+			[[[NSWorkspace sharedWorkspace] notificationCenter] removeObserver:SystemDidWakeObserver];
 		}
 
 		CGDisplayRemoveReconfigurationCallback(FMacApplication::OnDisplayReconfiguration, this);
@@ -466,8 +485,24 @@ void FMacApplication::SetHighPrecisionMouseMode(const bool Enable, const TShared
 
 	if (MouseController && MacApplicationCVars::bUseNewMouseControllerForMovement)
 	{
+		if (Enable && bMouseInputNeedsReassociation.load(std::memory_order_acquire))
+		{
+			MouseController->RebindMouseHandlers();
+		}
 		MouseController->SetEnabled(Enable);
 	}
+}
+
+void FMacApplication::ReassociateMouseInput()
+{
+	CGAssociateMouseAndMouseCursorPosition(true);
+
+	if (MouseController && MacApplicationCVars::bUseNewMouseControllerForMovement)
+	{
+		MouseController->SuspendMovementHandler();
+	}
+
+	bMouseInputNeedsReassociation.store(true, std::memory_order_release);
 }
 
 bool FMacApplication::IsGamepadAttached() const
@@ -992,6 +1027,11 @@ void FMacApplication::ResendEvent(NSEvent* Event)
 
 void FMacApplication::HandleMouseControllerMovement(FIntVector2 Delta)
 {
+	if (Delta.X != 0 || Delta.Y != 0)
+	{
+		bMouseInputNeedsReassociation.store(false, std::memory_order_release);
+	}
+
 	// GCMouse reports raw hardware deltas — cursor warps (CGWarpMouseCursorPosition) do not
 	// generate GCMouse events, so no warp compensation is needed (unlike the NSEvent path).
 	if (bUsingHighPrecisionMouseInput)
@@ -1039,7 +1079,7 @@ void FMacApplication::ProcessMouseMovedEvent(const FDeferredMacEvent& Event, TSh
 
 	if (bUsingHighPrecisionMouseInput)
 	{
-		if (!MacApplicationCVars::bUseNewMouseControllerForMovement)
+		if (!MacApplicationCVars::bUseNewMouseControllerForMovement || bMouseInputNeedsReassociation.load(std::memory_order_acquire))
 		{
 			// Get the mouse position
 			FIntVector2 HighPrecisionMousePos = MacCursor->GetIntPosition();
@@ -1574,11 +1614,16 @@ void FMacApplication::OnWindowActivationChanged(const TSharedRef<FMacWindow>& Wi
 			ActiveWindow.Reset();
 		}
 	}
-	else if (ActiveWindow != Window)
+	else
 	{
-		MessageHandler->OnWindowActivationChanged(Window, ActivationType);
-		ActiveWindow = Window;
-		OnWindowOrderedFront(Window);
+		ReassociateMouseInput();
+
+		if (ActiveWindow != Window)
+		{
+			MessageHandler->OnWindowActivationChanged(Window, ActivationType);
+			ActiveWindow = Window;
+			OnWindowOrderedFront(Window);
+		}
 	}
 
 	MessageHandler->OnCursorSet();
@@ -1586,6 +1631,8 @@ void FMacApplication::OnWindowActivationChanged(const TSharedRef<FMacWindow>& Wi
 
 void FMacApplication::OnApplicationDidBecomeActive()
 {
+	ReassociateMouseInput();
+
 	OnWindowsReordered();
 
 	for (int32 Index = 0; Index < SavedWindowsOrder.Num(); Index++)
