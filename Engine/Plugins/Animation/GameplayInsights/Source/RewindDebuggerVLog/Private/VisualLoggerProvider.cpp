@@ -18,14 +18,14 @@ FVisualLoggerProvider::FVisualLoggerProvider(TraceServices::IAnalysisSession& In
 {
 }
 
-bool FVisualLoggerProvider::ReadVisualLogEntryTimeline(uint64 InObjectId, TFunctionRef<void(const VisualLogEntryTimeline&)> Callback) const
+bool FVisualLoggerProvider::ReadVisualLogEntryTimeline(const uint64 InObjectId, TFunctionRef<void(const VisualLogEntryTimeline&)> Callback) const
 {
 	ReadAccessCheck();
 
 	const uint32* IndexPtr = ObjectIdToLogEntryTimelines.Find(InObjectId);
-	if(IndexPtr != nullptr)
+	if (IndexPtr != nullptr)
 	{
-		if (*IndexPtr < uint32(LogEntryTimelines.Num()))
+		if (*IndexPtr < static_cast<uint32>(LogEntryTimelines.Num()))
 		{
 			Callback(*LogEntryTimelines[*IndexPtr]);
 			return true;
@@ -35,24 +35,37 @@ bool FVisualLoggerProvider::ReadVisualLogEntryTimeline(uint64 InObjectId, TFunct
 	return false;
 }
 
+void FVisualLoggerProvider::ReadVisualLogEntryTimelines(TFunctionRef<TraceServices::EEventEnumerate(const VisualLogEntryTimeline&)> Callback) const
+{
+	ReadAccessCheck();
+
+	for (const TSharedRef<TraceServices::TPointTimeline<FVisualLogEntry, FVLogTimelineSettings>>& Timeline : LogEntryTimelines)
+	{
+		if (Callback(Timeline.Get()) == TraceServices::EEventEnumerate::Stop)
+		{
+			break;
+		}
+	}
+}
+
 void FVisualLoggerProvider::EnumerateCategories(TFunctionRef<void(const FName&)> Callback) const
 {
 	ReadAccessCheck();
 
-	for(const FName& Category : Categories)
+	for (const FName& Category : Categories)
 	{
 		Callback(Category);
 	}
 }
 
-void  FVisualLoggerProvider::AppendVisualLogEntry(uint64 InObjectId, double InTime, FVisualLogEntry&& Entry)
+void FVisualLoggerProvider::AppendVisualLogEntry(uint64 InObjectId, double InTime, FVisualLogEntry&& Entry)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_AppendLogEntry);
 	EditAccessCheck();
 
 	TSharedPtr<TraceServices::TPointTimeline<FVisualLogEntry, FVLogTimelineSettings>> Timeline;
 	uint32* IndexPtr = ObjectIdToLogEntryTimelines.Find(InObjectId);
-	if(IndexPtr != nullptr)
+	if (IndexPtr != nullptr)
 	{
 		Timeline = LogEntryTimelines[*IndexPtr];
 	}

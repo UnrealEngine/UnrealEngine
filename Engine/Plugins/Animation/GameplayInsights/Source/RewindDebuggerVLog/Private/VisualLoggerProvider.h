@@ -41,7 +41,7 @@ public:
 
 	explicit FVisualLoggerProvider(TraceServices::IAnalysisSession& InSession);
 
-	//~ IProvider (read lock)
+	//~ Begin IProvider (read lock)
 	virtual void BeginRead() const override
 	{
 		Lock.BeginRead(TraceServices::GVisualLoggerProviderLockState);
@@ -54,8 +54,9 @@ public:
 	{
 		Lock.ReadAccessCheck(TraceServices::GVisualLoggerProviderLockState);
 	}
+	//~ End IProvider (read lock)
 
-	//~ IEditableProvider (write lock)
+	//~ Begin IEditableProvider (write lock)
 	virtual void BeginEdit() const override
 	{
 		Lock.BeginWrite(TraceServices::GVisualLoggerProviderLockState);
@@ -68,10 +69,13 @@ public:
 	{
 		Lock.WriteAccessCheck(TraceServices::GVisualLoggerProviderLockState);
 	}
+	//~ End IEditableProvider (write lock)
 
-	//~ IVisualLoggerProvider interface
+	//~ Begin IVisualLoggerProvider interface
 	virtual bool ReadVisualLogEntryTimeline(uint64 InObjectId, TFunctionRef<void(const VisualLogEntryTimeline&)> Callback) const override;
+	virtual void ReadVisualLogEntryTimelines(TFunctionRef<TraceServices::EEventEnumerate(const VisualLogEntryTimeline&)> Callback) const override;
 	virtual void EnumerateCategories(TFunctionRef<void(const FName&)> Callback) const override;
+	//~ End IVisualLoggerProvider interface
 
 	/** Add an object event message. Takes the entry by rvalue so it can be moved into the timeline without copying its TArray members. */
 	void AppendVisualLogEntry(uint64 InObjectId, double InTime, FVisualLogEntry&& Entry);

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -23,6 +23,7 @@ public:
 	typedef TraceServices::ITimeline<FVisualLogEntry> VisualLogEntryTimeline;
 
 	virtual bool ReadVisualLogEntryTimeline(uint64 InObjectId, TFunctionRef<void(const VisualLogEntryTimeline&)> Callback) const = 0;
+	virtual void ReadVisualLogEntryTimelines(TFunctionRef<TraceServices::EEventEnumerate(const VisualLogEntryTimeline&)> Callback) const = 0;
 	virtual void EnumerateCategories(TFunctionRef<void(const FName&)> Callback) const = 0;
 };
 
