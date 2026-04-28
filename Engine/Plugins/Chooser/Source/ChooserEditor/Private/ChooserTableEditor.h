@@ -82,6 +82,12 @@ namespace UE::ChooserEditor
 		UChooserTable* GetRootChooser();
 		void PushChooserTableToEdit(UChooserTable* Chooser);
 		void SetChooserTableToEdit(UChooserTable* Chooser, bool bApplyToHistory = true);
+		
+		TSharedPtr<IChooserTableViewModel> GetViewModel()
+		{
+			return ViewModel;
+		};
+		
 	private:
 		void AddHistory();
 		bool CanNavigateBack() const;

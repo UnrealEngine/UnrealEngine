@@ -58,6 +58,15 @@ namespace UE::ChooserEditor
 			{
 				if (ChooserToDelete != RootChooser)
 				{
+					if (TSharedPtr<IChooserTableViewModel> ViewModel = ChooserEditor->GetViewModel())
+					{
+						if (ChooserToDelete == ViewModel->GetChooser())
+						{
+							// clear current visible chooser if that's the one we are deleting
+							ChooserEditor->SetChooserTableToEdit(ChooserEditor->GetRootChooser(), false);
+						}
+					}
+					
 					FScopedTransaction Transaction(LOCTEXT("Delete Nested Chooser", "Delete Nested Chooser"));
 					RootChooser->DeleteNestedChooser(ChooserToDelete);
 				}
