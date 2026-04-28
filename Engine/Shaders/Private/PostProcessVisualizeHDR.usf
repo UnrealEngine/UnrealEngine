@@ -22,7 +22,30 @@ FScreenTransform ColorUVToLuminanceUV;
 Texture2D LuminanceTexture;
 SamplerState LuminanceSampler;
 
+#if SHADING_PATH_MOBILE
+Buffer<uint> HistogramBuffer;
+#else
 Texture2D HistogramTexture;
+#endif
+
+// Mobile reads Buffer<uint>, desktop reads Texture2D.
+float GetHistogramBucketForVis(uint BucketIndex)
+{
+#if SHADING_PATH_MOBILE
+	return GetHistogramBucket(HistogramBuffer, BucketIndex);
+#else
+	return GetHistogramBucket(HistogramTexture, BucketIndex);
+#endif
+}
+
+float ComputeHistogramSumForVis()
+{
+#if SHADING_PATH_MOBILE
+	return ComputeHistogramSum(HistogramBuffer);
+#else
+	return ComputeHistogramSum(HistogramTexture);
+#endif
+}
 
 SCREEN_PASS_TEXTURE_VIEWPORT(Input)
 SCREEN_PASS_TEXTURE_VIEWPORT(Output)
@@ -32,13 +55,13 @@ float UsingIlluminance;
 float LuminanceScale;
 
 // only needed for nice visualization
-float ComputeHistogramMax(Texture2D HistogramTexture)
+float ComputeHistogramMax()
 {
 	float Max = 0;
 
 	for(uint i = 0; i < HISTOGRAM_SIZE; ++i)
 	{
-		Max = max(Max, GetHistogramBucket(HistogramTexture, i));
+		Max = max(Max, GetHistogramBucketForVis(i));
 	}
 
 	return Max;
@@ -53,7 +76,7 @@ float ComputePlaceInHistogram(float3 HDRColor)
 
 	for(uint i = 0; i < HISTOGRAM_SIZE; ++i)
 	{
-		float Weight = GetHistogramBucket(HistogramTexture, i);
+		float Weight = GetHistogramBucketForVis(i);
 
 		float LogLuminanceLow = ComputeLogLuminanceFromHistogramPosition(float(i) / (float)(HISTOGRAM_SIZE-1));
 		float LogLuminanceHigh = ComputeLogLuminanceFromHistogramPosition(float(i+1) / (float)(HISTOGRAM_SIZE-1));
@@ -481,8 +504,7 @@ void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, FStereoPSInput Ster
 
 	// inside the histogram
 	uint Bucket = (uint)(InsetUV.x * HISTOGRAM_SIZE);
-
-	float HistogramSum = ComputeHistogramSum(HistogramTexture);
+	float HistogramSum = ComputeHistogramSumForVis();
 
 	float MinExposure = EyeAdaptation_MinAverageLuminance / 0.18;
 	float MaxExposure = EyeAdaptation_MaxAverageLuminance / 0.18;
@@ -503,7 +525,7 @@ void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, FStereoPSInput Ster
 		OutColor.xyz = lerp(OutColor.xyz, float3(0.5f, 0.5f, 0.5f), 0.5f);
 	}
 
-	float LocalHistogramValue = GetHistogramBucket(HistogramTexture, Bucket) / ComputeHistogramMax(HistogramTexture);
+	float LocalHistogramValue = GetHistogramBucketForVis(Bucket) / ComputeHistogramMax();
 	if(LocalHistogramValue >= 1 - InsetUV.y)
 	{
 		// histogram bars

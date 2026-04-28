@@ -16,6 +16,8 @@ struct FVisualizeHDRInputs
 	FScreenPassTexture Luminance;
 
 	FRDGTextureRef HistogramTexture = nullptr;
+	// Mobile histogram source.
+	FRDGBufferSRVRef HistogramBuffer = nullptr;
 	FRDGBufferRef EyeAdaptationBuffer = nullptr;
 
 	const FEyeAdaptationParameters* EyeAdaptationParameters = nullptr;
