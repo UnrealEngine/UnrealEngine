@@ -275,6 +275,13 @@ protected:
 	UNREALED_API virtual void OnCycleWidgetMode();
 
 	/**
+	 * Manipulate gizmo size
+	 */
+	UNREALED_API virtual void OnIncreaseGizmoSize();
+	UNREALED_API virtual void OnDecreaseGizmoSize();
+	UNREALED_API virtual void OnResetGizmoSize();
+	
+	/**
 	 * Called when the user wants to focus the viewport to the current selection
 	 */
 	virtual void OnFocusViewportToSelection(){}

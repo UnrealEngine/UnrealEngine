@@ -197,6 +197,10 @@ void FEditorViewportCommands::RegisterCommands()
 #endif
 	UI_COMMAND( CycleTransformGizmos, "Cycle Between Translate, Rotate, and Scale", "Cycles the transform gizmos between translate, rotate, and scale", EUserInterfaceActionType::Button, FInputChord(EKeys::SpaceBar) );
 	
+	UI_COMMAND( IncreaseGizmoSize, "Increase Gizmo Size", "Increases the size of the translation gizmo.", EUserInterfaceActionType::Button, FInputChord(EKeys::Equals, EModifierKey::Shift) );
+	UI_COMMAND( DecreaseGizmoSize, "Decrease Gizmo Size", "Decreases the size of the translation gizmo.", EUserInterfaceActionType::Button, FInputChord(EKeys::Hyphen, EModifierKey::Shift) );
+	UI_COMMAND( ResetGizmoSize, "Reset Gizmo Size", "Resets the size of the translation gizmo to its default state.", EUserInterfaceActionType::Button, FInputChord(EKeys::Equals) );
+	
 	UI_COMMAND( FocusAllViewportsToSelection, "Frame Selected Actors in All Viewports", "Centers all open viewports on the selected actors", EUserInterfaceActionType::Button, FInputChord(EKeys::F, EModifierKey::Shift) );
 	UI_COMMAND( FocusViewportToSelection, "Frame Selected", "Centers the viewport on the selected actors", EUserInterfaceActionType::Button, FInputChord( EKeys::F ) );
 	UI_COMMAND( FocusAndClipViewportToSelection, "Frame & Clip To Selected", "Centers the viewport on the selected actors and clips the near view plane to them", EUserInterfaceActionType::Button, FInputChord(EKeys::F, EModifierKey::Control | EModifierKey::Alt) );

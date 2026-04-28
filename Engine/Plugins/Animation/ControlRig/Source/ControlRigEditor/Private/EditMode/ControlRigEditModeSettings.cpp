@@ -16,12 +16,6 @@ void UControlRigEditModeSettings::PreEditChange(FProperty* PropertyAboutToChange
 void UControlRigEditModeSettings::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-#if WITH_EDITOR
-	if (PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UControlRigEditModeSettings, GizmoScale))
-	{
-		GizmoScaleDelegate.Broadcast(GizmoScale);
-	}
-#endif
 	if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
 	{
 		// Dragging spinboxes causes this to be called every frame so we wait until they've finished dragging before saving.
@@ -33,7 +27,6 @@ void UControlRigEditModeSettings::PostEditChangeProperty(struct FPropertyChanged
 #if WITH_EDITOR
 void UControlRigEditModeSettings::PostEditUndo()
 {
-	GizmoScaleDelegate.Broadcast(GizmoScale);
 	OnSettingsChange.Broadcast(this);
 }
 #endif
