@@ -48,7 +48,7 @@ bool FRivermaxMediaTextureSample::InitializeJITR(const FMediaIOCoreSampleJITRCon
 		return false;
 	}
 
-	ERivermaxMediaSourcePixelFormat DesiredPixelFormat = StaticCastSharedPtr<FRivermaxMediaPlayer>(Args.Player)->GetDesiredPixelFormat();
+	ERivermaxPixelFormat DesiredPixelFormat = StaticCastSharedPtr<FRivermaxMediaPlayer>(Args.Player)->GetDesiredPixelFormat();
 	SetInputFormat(DesiredPixelFormat);
 
 	return true;
@@ -61,8 +61,9 @@ void FRivermaxMediaTextureSample::CopyConfiguration(const TSharedPtr<FMediaIOCor
 	SetInputFormat(RivermaxSample->InputFormat);
 }
 
-void FRivermaxMediaTextureSample::InitializeGPUBuffer(const FIntPoint& InResolution, ERivermaxMediaSourcePixelFormat InSampleFormat, bool bSupportsGPUDirect)
+void FRivermaxMediaTextureSample::InitializeGPUBuffer(const FIntPoint& InResolution, ERivermaxPixelFormat InSampleFormat, bool bSupportsGPUDirect)
 {
+	check(LockedMemory == nullptr);
 	using namespace UE::RivermaxMediaUtils::Private;
 	const FSourceBufferDesc BufferDescription = GetBufferDescription(InResolution, InSampleFormat);
 
@@ -125,34 +126,34 @@ void FRivermaxMediaTextureSample::SetReceptionState(ESampleState NewState)
 	UE::RivermaxCore::IRivermaxVideoSample::SetReceptionState(NewState);
 }
 
-ERivermaxMediaSourcePixelFormat FRivermaxMediaTextureSample::GetInputFormat() const
+ERivermaxPixelFormat FRivermaxMediaTextureSample::GetInputFormat() const
 {
 	return InputFormat;
 }
 
-void FRivermaxMediaTextureSample::SetInputFormat(ERivermaxMediaSourcePixelFormat InFormat)
+void FRivermaxMediaTextureSample::SetInputFormat(ERivermaxPixelFormat InFormat)
 {
 	InputFormat = InFormat;
 
 	switch (InputFormat)
 	{
-		case ERivermaxMediaSourcePixelFormat::RGB_12bit:
+		case ERivermaxPixelFormat::RGB_12bit:
 			// Falls through
-		case ERivermaxMediaSourcePixelFormat::RGB_16bit_Float:
+		case ERivermaxPixelFormat::RGB_16bit_Float:
 		{
 			SampleFormat = EMediaTextureSampleFormat::FloatRGBA;
 			break;
 		}
-		case ERivermaxMediaSourcePixelFormat::RGB_10bit:
+		case ERivermaxPixelFormat::RGB_10bit:
 			// Falls through
-		case ERivermaxMediaSourcePixelFormat::YUV422_10bit:
+		case ERivermaxPixelFormat::YUV422_10bit:
 		{
 			SampleFormat = EMediaTextureSampleFormat::CharBGR10A2;
 			break;
 		}
-		case ERivermaxMediaSourcePixelFormat::YUV422_8bit:
+		case ERivermaxPixelFormat::YUV422_8bit:
 			// Falls through
-		case ERivermaxMediaSourcePixelFormat::RGB_8bit:
+		case ERivermaxPixelFormat::RGB_8bit:
 			// Falls through
 		default:
 		{

@@ -5,33 +5,10 @@
 #include "CaptureCardMediaSource.h"
 
 #include "MediaIOCoreDefinitions.h"
-#include "RivermaxTypes.h"
+#include "RivermaxMediaTypes.h"
 
 #include "RivermaxMediaSource.generated.h"
 
-/**
- * Native data format.
- */
-UENUM()
-enum class ERivermaxMediaSourcePixelFormat : uint8
-{
-	YUV422_8bit UMETA(DisplayName = "8bit YUV422"),
-	YUV422_10bit UMETA(DisplayName = "10bit YUV422"),
-	RGB_8bit UMETA(DisplayName = "8bit RGB"),
-	RGB_10bit UMETA(DisplayName = "10bit RGB"),
-	RGB_12bit UMETA(DisplayName = "12bit RGB"),
-	RGB_16bit_Float UMETA(DisplayName = "16bit Float RGB"),
-};
-
-/**
- * Player mode to be used. Deprecated in UE5.5
- */
-UENUM()
-enum class ERivermaxPlayerMode_DEPRECATED : uint8
-{
-	Latest, // Uses latest sample available
-	Framelock, // Uses incoming samples frame number to match with local engine frame number. Should be used with nDisplay
-};
 
 /**
  * Media source for Rivermax streams.
@@ -47,69 +24,52 @@ public:
 
 public:
 
-#if WITH_EDITORONLY_DATA
-	/**
-	 * Player mode to be used.
-	 * Latest : Default mode. Will use latest available at render time. No alignment.
-	 * Framelock : Will match sample's frame number with engine frame number. Meant to be used for UE-UE contexts like for nDisplay
-	 *           : Will wait for an expected to arrive before moving with render
-	 */
-	UE_DEPRECATED(5.5, "This property has been deprecated.")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use Sample Evaluation Type and Framelock instead"))
-	ERivermaxPlayerMode_DEPRECATED PlayerMode_DEPRECATED = ERivermaxPlayerMode_DEPRECATED::Latest;
+	/** Video input stream properties. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Video")
+	FRivermaxVideoStream VideoStream;
 
-	/** 
-	 * If true, when looking for the sample to render, the current frame number will be looked for.
-	 * If expected frame hasn't been received, waiting will occur.
-	 * If false, player will look for one frame behind
-	 */
-	UE_DEPRECATED(5.5, "This property has been deprecated.")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use Frame Delay under Synchronization category"))
-	bool bUseZeroLatency_DEPRECATED = true;
-
-
-	/** Whether the video input is in sRGB color space.If true, sRGBToLinear will be done on incoming pixels before writing to media texture */
-	UE_DEPRECATED(5.5, "This property has been deprecated.")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use Override Source Encoding instead"))
-	bool bIsSRGBInput_DEPRECATED = false;
-#endif
+	/** ANC (ST 2110-40) input streams. Add entries to receive ancillary data. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ANC")
+	TArray<FRivermaxAncStream> AncStreams;
 
 	/** If false, use the default source buffer size. If true, a specific resolution will be used. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Media", meta = (InlineEditConditionToggle))
+	UE_DEPRECATED(5.8, "Override Resolution is deprecated. Use (Video Stream)->(Override Resolution) instead.")
+	UPROPERTY()
 	bool bOverrideResolution = false;
 
 	/** Incoming stream video resolution */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Options", meta = (EditCondition = "bOverrideResolution"))
+	UE_DEPRECATED(5.8, "Resolution is deprecated. Use (Video Stream)->(Resolution) instead.")
+	UPROPERTY()
 	FIntPoint Resolution = {1920, 1080};
-	
-	/** Incoming stream video frame rate */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
-	FFrameRate FrameRate = {24,1};
-	
-	/** Incoming stream pixel format */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
-	ERivermaxMediaSourcePixelFormat PixelFormat = ERivermaxMediaSourcePixelFormat::RGB_10bit;
 
-	/** 
-	 * Network card interface to use to receive data
-	 * Wildcards are supported to match against an interface found on the machine
-	 * 192.*.0.110
-	 * 192.168.0.1?0
-	 * 192.168.0.1*
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
+	/** Incoming stream video frame rate */
+	UE_DEPRECATED(5.8, "Frame Rate is deprecated. Use (Video Stream)->(Frame Rate) instead.")
+	UPROPERTY()
+	FFrameRate FrameRate = {24,1};
+
+	/** Incoming stream pixel format */
+	UE_DEPRECATED(5.8, "Pixel Format is deprecated. Use (Video Stream)->(Pixel Format) instead.")
+	UPROPERTY()
+	ERivermaxPixelFormat PixelFormat = ERivermaxPixelFormat::RGB_10bit;
+
+	/** Network card interface to use to receive data */
+	UE_DEPRECATED(5.8, "Interface Address is deprecated. Use (Video Stream)->(Interface Address) instead.")
+	UPROPERTY()
 	FString InterfaceAddress = TEXT("*.*.*.*");
 
 	/** IP address where incoming stream is coming from */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
+	UE_DEPRECATED(5.8, "Stream Address is deprecated. Use (Video Stream)->(Stream Address) instead.")
+	UPROPERTY()
 	FString StreamAddress = UE::RivermaxCore::DefaultStreamAddress;
 
 	/** Port used by the sender to send its stream */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
+	UE_DEPRECATED(5.8, "Port is deprecated. Use (Video Stream)->(Port) instead.")
+	UPROPERTY()
 	int32 Port = 50000;
 
-	/** Whether to use GPUDirect if available (Memcopy from NIC to GPU directly bypassing system memory) if available */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Video")
+	/** Whether to use GPUDirect if available */
+	UE_DEPRECATED(5.8, "Use GPU Direct is deprecated. Use (Video Stream)->(GPU Direct) instead.")
+	UPROPERTY()
 	bool bUseGPUDirect = true;
 
 public:
