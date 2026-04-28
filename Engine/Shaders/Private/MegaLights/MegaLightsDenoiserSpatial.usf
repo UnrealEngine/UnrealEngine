@@ -189,8 +189,8 @@ void DenoiserSpatialCS(
 				}
 				else if (bAllowSpatialFilter)
 				{
-					NormalizedDiffuseStdDev = CenterDiffuseStdDev / max(Luminance(CenterDiffuseLighting), 0.1);
-					NormalizedSpecularStdDev = CenterSpecularStdDev / max(Luminance(CenterSpecularLighting), 0.1);
+					NormalizedDiffuseStdDev = CenterDiffuseStdDev / max(CenterLightingMoments.x, 0.1);
+					NormalizedSpecularStdDev = CenterSpecularStdDev / max(CenterLightingMoments.z, 0.1);
 
 					// Don't run any filtering if relative error isn't big enough. TSR can clean it up without adding extra blur
 					bFilterDiffuse = NormalizedDiffuseStdDev > 0.5;
