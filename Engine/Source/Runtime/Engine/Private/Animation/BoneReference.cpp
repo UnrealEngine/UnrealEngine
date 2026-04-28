@@ -12,27 +12,37 @@ bool FBoneReference::Initialize(const FBoneContainer& RequiredBones)
 #if WITH_EDITOR
 	BoneName = *BoneName.ToString().TrimStartAndEnd();
 #endif
-	BoneIndex = RequiredBones.GetPoseBoneIndexForBoneName(BoneName);
 
-	bUseSkeletonIndex = false;
-	// If bone name is not found, look into the leader skeleton to see if it's found there.
-	// SkeletalMeshes can exclude bones from the leader skeleton, and that's OK.
-	// If it's not found in the leader skeleton, the bone does not exist at all! so we should log it.
-	if (BoneIndex == INDEX_NONE && BoneName != NAME_None)
+	if (RequiredBones.IsValid())
 	{
-		if (USkeleton* SkeletonAsset = RequiredBones.GetSkeletonAsset())
+		BoneIndex = RequiredBones.GetPoseBoneIndexForBoneName(BoneName);
+
+		bUseSkeletonIndex = false;
+
+		// If bone name is not found, look into the leader skeleton to see if it's found there.
+		// SkeletalMeshes can exclude bones from the leader skeleton, and that's OK.
+		// If it's not found in the leader skeleton, the bone does not exist at all! so we should log it.
+		if (BoneIndex == INDEX_NONE && BoneName != NAME_None)
 		{
-			if (SkeletonAsset->GetReferenceSkeleton().FindBoneIndex(BoneName) == INDEX_NONE)
+			if (USkeleton* SkeletonAsset = RequiredBones.GetSkeletonAsset())
 			{
-				UE_LOGF(LogAnimation, Log, "FBoneReference::Initialize BoneIndex for Bone '%ls' does not exist in Skeleton '%ls'",
-					*BoneName.ToString(), *GetNameSafe(SkeletonAsset));
+				if (SkeletonAsset->GetReferenceSkeleton().FindBoneIndex(BoneName) == INDEX_NONE)
+				{
+					UE_LOGF(LogAnimation, Log, "FBoneReference::Initialize BoneIndex for Bone '%ls' does not exist in Skeleton '%ls'",
+						*BoneName.ToString(), *GetNameSafe(SkeletonAsset));
+				}
 			}
 		}
+
+		CachedCompactPoseIndex = RequiredBones.MakeCompactPoseIndex(GetMeshPoseIndex(RequiredBones));
+	}
+	else
+	{
+		BoneIndex = INDEX_NONE;
+		CachedCompactPoseIndex = FCompactPoseBoneIndex(INDEX_NONE);
 	}
 
-	CachedCompactPoseIndex = RequiredBones.MakeCompactPoseIndex(GetMeshPoseIndex(RequiredBones));
-
-	return (BoneIndex != INDEX_NONE);
+	return BoneIndex != INDEX_NONE;
 }
 
 bool FBoneReference::Initialize(const USkeleton* Skeleton)
