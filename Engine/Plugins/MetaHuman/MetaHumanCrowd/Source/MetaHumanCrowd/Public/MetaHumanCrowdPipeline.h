@@ -33,6 +33,9 @@ public:
 
 	UPROPERTY()
 	TObjectPtr<UAnimSequenceTransformProviderData> BakedAnimRootProvider;
+
+	UPROPERTY()
+	FMetaHumanPaletteItemKey CompatibleBody;
 };
 
 /** Build output for the collection pipeline itself (not per-item). */

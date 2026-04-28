@@ -138,6 +138,7 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdCharacterEditorPipel
 	CharacterBuiltData.DefaultUnpackSubfolder = FString::Format(TEXT("Characters/{0}"), { LoadedAsset->GetName() });
 
 	FMetaHumanCrowdCharacterBuildOutput& CharacterBuildOutput = CharacterBuiltData.BuildOutput.InitializeAs<FMetaHumanCrowdCharacterBuildOutput>();
+	CharacterBuildOutput.CompatibleBody = CompatibleBody;
 
 	if (bNeedFace)
 	{
