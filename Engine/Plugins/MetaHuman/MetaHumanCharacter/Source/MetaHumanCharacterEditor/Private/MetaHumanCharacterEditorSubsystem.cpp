@@ -1054,6 +1054,15 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter*
 	{
 		CharacterDataMap.Add(InCharacter, CharacterData.ToSharedRef());
 
+		// If the face state was loaded from a pre-UE5.7 asset (serialization version 1), the neck
+		// setup has been migrated in InitializeIdentityStateForFaceAndBody. Commit the migrated
+		// state back now so it gets saved with the asset and the fixup doesn't re-run next load.
+		if (GetFaceState(InCharacter)->GetInternalSerializationVersion() == 1)
+		{
+			CommitFaceState(InCharacter);
+			CommitBodyState(InCharacter);
+		}
+
 		OnBodyStateChanged(InCharacter).AddWeakLambda(this, [this, InCharacter]
 		{
 			constexpr bool bImportingFromDNA = false;
@@ -1234,14 +1243,15 @@ bool UMetaHumanCharacterEditorSubsystem::InitializeIdentityStateForFaceAndBody(T
 	
 	// Always default to evaluate in MH pose when initializing state 
 	OutBodyState->SetEvaluatePose(false);
-	
+
 	//This accounts for <UE5.7 where the neck set up is using different algorithm
 	if (OutFaceState->GetInternalSerializationVersion() == 1)
 	{
 		FMetaHumanCharacterIdentity::FSettings MHCISettings = OutFaceState->GetSettings();
 		MHCISettings.SetCompatibilityEvaluation(true);
 		OutFaceState->SetSettings(MHCISettings);
-		// This also updates the face state and applies it
+		const float PreMigrationHeadScale = InCharacter->FaceEvaluationSettings.HeadScale;
+		OutFaceState->SetFaceScale(1.0f);
 		OutFaceState->SetBodyJointsAndBodyFaceVertices(OutBodyState->CopyBindPose(), OutBodyState->GetVerticesAndVertexNormals().Vertices);
 		FMetaHumanRigEvaluatedState BodyVertices = OutBodyState->GetVerticesAndVertexNormals();
 		BodyVertices.Vertices.SetNum(OutBodyState->GetNumVerticesPerLOD()[0]);
@@ -1273,9 +1283,9 @@ bool UMetaHumanCharacterEditorSubsystem::InitializeIdentityStateForFaceAndBody(T
 			if (i < FacePartsVertices[0].Num())
 			{
 				FVector3f FaceVertex = FacePartsVertices[0][i];
-				bodyVertex = FaceVertex;	
+				bodyVertex = FaceVertex;
 			}
-			else 
+			else
 			{
 				bodyVertex = BodyVertices.Vertices[i];
 				bodyVertex.Z = BodyVertices.Vertices[i].Y;
@@ -1289,10 +1299,11 @@ bool UMetaHumanCharacterEditorSubsystem::InitializeIdentityStateForFaceAndBody(T
 		OutBodyState->SetCombinedModelVertexInfluenceWeightsLOD0(BodySkinning);
 		MHCISettings.SetCompatibilityEvaluation(false);
 		OutFaceState->SetSettings(MHCISettings);
-		OutFaceState->SetBodyJointsAndBodyFaceVertices(OutBodyState->CopyBindPose(), OutBodyState->GetVerticesAndVertexNormals().Vertices);
+		OutFaceState->SetBodyJointsAndBodyFaceVertices(OutBodyState->CopyComponentPose(), OutBodyState->GetVerticesAndVertexNormals().Vertices);
 		FFitToTargetOptions options;
 		options.AlignmentOptions = EAlignmentOptions::None;
 		OutFaceState->FitToTarget(FacePartsVertices, options);
+		OutFaceState->SetFaceScale(PreMigrationHeadScale);
 	}
 	return true;
 }
@@ -7010,8 +7021,10 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNu
 				return FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingStaticMeshVertices(InStaticMesh, Template2MHLODIndex, ArchetypeDnaReader, InDNAMeshIndex, OutStaticMeshVertices);
 			}
 
-			if (GetNumberOfVertices(InStaticMesh, Template2MHLODIndex) != InExpectedNumVertices)
+			int32 NumVertices = GetNumberOfVertices(InStaticMesh, Template2MHLODIndex);
+			if (NumVertices != InExpectedNumVertices)
 			{
+				UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "Number of vertices {NumVertices} did not match expected number {ExpectedNumVertices}", NumVertices, InExpectedNumVertices);
 				return false;
 			}
 

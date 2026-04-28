@@ -782,9 +782,12 @@ TArray<FMatrix44f> FMetaHumanCharacterBodyIdentity::FState::CopyComponentPose() 
 
 void FMetaHumanCharacterBodyIdentity::FState::SetEvaluatePose(bool bEvaluatePose)
 {
-	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyShapeState = Impl->MHCBodyState->Clone();
-	Impl->MHCBodyAPI->UpdateEvaluatePoseAndFloorOffset(*NewBodyShapeState, bEvaluatePose);
-	Impl->MHCBodyState = NewBodyShapeState;
+	if (Impl->MetaHumanBodyType == EMetaHumanBodyType::BlendableBody)
+	{
+		std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyShapeState = Impl->MHCBodyState->Clone();
+		Impl->MHCBodyAPI->UpdateEvaluatePoseAndFloorOffset(*NewBodyShapeState, bEvaluatePose);
+		Impl->MHCBodyState = NewBodyShapeState;
+	}
 }
 
 int32 FMetaHumanCharacterBodyIdentity::FState::GetNumberOfJoints() const

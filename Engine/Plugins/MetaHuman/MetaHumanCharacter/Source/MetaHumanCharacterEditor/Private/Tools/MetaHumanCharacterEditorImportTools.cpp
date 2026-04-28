@@ -348,12 +348,13 @@ void UMetaHumanCharacterImportFromDNAProperties::Conform()
 		HeadErrorCode = EImportErrorCode::InvalidInputData;
 	}
 
+	bool bIsAligningHead = bAlignScale || bAlignRotation || bAlignTranslation;
 	bool bIsConforming = false;
 	if (BodyDNAReader.IsValid())
 	{
 		if (BodyErrorCode == EImportErrorCode::Success)
 		{
-			BodyErrorCode = Subsystem->GetMeshForBodyConforming(Character, BodyDNAReader.ToSharedRef(), HeadDNAReader, OutVertices);
+			BodyErrorCode = Subsystem->GetMeshForBodyConforming(Character, BodyDNAReader.ToSharedRef(), bIsAligningHead ? HeadDNAReader : nullptr, OutVertices);
 		}
 		else
 		{
@@ -667,6 +668,11 @@ void UMetaHumanCharacterImportFromTemplateProperties::PostEditChangeProperty(FPr
 
 		ImportOptions.AlignmentOptions = AlignmentOptions;
 	}
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterImportFromTemplateProperties, bMatchVerticesByUVs))
+	{
+		ImportOptions.bMatchVerticesByUVs = bMatchVerticesByUVs;
+	}
 }
 
 bool UMetaHumanCharacterImportFromTemplateProperties::CanImportMesh() const
@@ -724,8 +730,8 @@ void UMetaHumanCharacterImportFromTemplateProperties::ImportMesh()
 		BodyImportErrorCode = Subsystem->GetMeshForBodyConforming(Character, ImportedMetaHumanBodyTemplate, ImportedMetaHumanHeadTemplate, bMatchVerticesByUVs, OutVertices);
 	}
 
-	bool bConformBody = true;
-	if (ImportedMetaHumanBodyTemplate)
+	bool bConformBody = false;
+	if (ImportedMetaHumanBodyTemplate && BodyImportErrorCode == EImportErrorCode::Success)
 	{
 		bConformBody = Subsystem->SetBodyMesh(Character, OutVertices, BodyParams.bAutoRigHelperJoints);
 	}
@@ -815,11 +821,12 @@ void UMetaHumanCharacterImportFromTemplateProperties::Conform()
 	}
 
 	bool bIsConforming = false;
+	bool bIsAligningHead = bAlignScale || bAlignRotation || bAlignTranslation;
 	EImportErrorCode BodyErrorCode = EImportErrorCode::Success;
 	EImportErrorCode HeadErrorCode = EImportErrorCode::Success;
 	if (ImportedMetaHumanBodyTemplate)
 	{
-		BodyErrorCode = Subsystem->GetMeshForBodyConforming(Character, ImportedMetaHumanBodyTemplate, ImportedMetaHumanHeadTemplate, bMatchVerticesByUVs, OutVertices);
+		BodyErrorCode = Subsystem->GetMeshForBodyConforming(Character, ImportedMetaHumanBodyTemplate, bIsAligningHead ? ImportedMetaHumanHeadTemplate : nullptr, bMatchVerticesByUVs, OutVertices);
 		if (BodyErrorCode == EImportErrorCode::Success)
 		{
 			USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(ImportedMetaHumanBodyTemplate);

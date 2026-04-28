@@ -452,7 +452,7 @@ struct FImportFromTemplateParams
 
 	// Get corresponding vertices from template mesh by matching the template mesh's UVs to MH standard
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import Template Options")
-	bool bMatchVerticesByUVs = false;
+	bool bMatchVerticesByUVs = true;
 
 	// Set to true to use the eye meshes to fit when importing a SkelMesh; if false, they are not used
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import Template Options")
