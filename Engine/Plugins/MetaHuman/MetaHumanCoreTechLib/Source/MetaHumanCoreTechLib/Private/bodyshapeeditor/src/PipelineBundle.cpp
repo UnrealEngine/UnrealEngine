@@ -25,37 +25,62 @@ std::string MaskSidecarPath(const std::string& jsonPath)
 
 bool WriteMaskBinary(const std::string& path, const std::map<std::string, VertexWeights<float>>& masks)
 {
+    FILE* f = nullptr;
 #ifdef _MSC_VER
-    FILE* f = nullptr; fopen_s(&f, path.c_str(), "wb");
+    fopen_s(&f, path.c_str(), "wb");
 #else
-    FILE* f = std::fopen(path.c_str(), "wb");
+    f = std::fopen(path.c_str(), "wb");
 #endif
     if (!f) { LOG_WARNING("PipelineBundle:WriteMaskBinary: cannot open {}", path); return false; }
+
+    // Every fwrite is checked — a short write mid-stream leaves a truncated sidecar,
+    // which combined with masksStorage="binary" in the JSON makes the bundle unloadable.
+    // Bail immediately and let the caller clear the "binary" marker.
+    auto writeChecked = [&](const void* src, size_t elemSize, size_t n) -> bool {
+        return std::fwrite(src, elemSize, n, f) == n;
+    };
+    bool ok = true;
     const uint32_t magic   = kMaskMagic;
     const uint32_t version = kMaskVersion;
     const uint32_t n       = static_cast<uint32_t>(masks.size());
-    std::fwrite(&magic,   sizeof(uint32_t), 1, f);
-    std::fwrite(&version, sizeof(uint32_t), 1, f);
-    std::fwrite(&n,       sizeof(uint32_t), 1, f);
+    ok = ok && writeChecked(&magic,   sizeof(uint32_t), 1);
+    ok = ok && writeChecked(&version, sizeof(uint32_t), 1);
+    ok = ok && writeChecked(&n,       sizeof(uint32_t), 1);
     for (const auto& [name, w] : masks)
     {
+        if (!ok) break;
         const uint32_t nameLen = static_cast<uint32_t>(name.size());
-        std::fwrite(&nameLen, sizeof(uint32_t), 1, f);
-        if (nameLen) std::fwrite(name.data(), 1, nameLen, f);
+        ok = ok && writeChecked(&nameLen, sizeof(uint32_t), 1);
+        if (ok && nameLen) ok = writeChecked(name.data(), 1, nameLen);
         const uint32_t count = static_cast<uint32_t>(w.NumVertices());
-        std::fwrite(&count, sizeof(uint32_t), 1, f);
-        if (count) std::fwrite(w.Weights().data(), sizeof(float), count, f);
+        ok = ok && writeChecked(&count, sizeof(uint32_t), 1);
+        if (ok && count) ok = writeChecked(w.Weights().data(), sizeof(float), count);
     }
     std::fclose(f);
+    if (!ok)
+    {
+        LOG_ERROR("PipelineBundle:WriteMaskBinary: short write on {} — removing truncated sidecar", path);
+        std::error_code ec;
+        std::filesystem::remove(path, ec);  // don't leave a half-written file on disk
+        return false;
+    }
     return true;
 }
 
 bool ReadMaskBinary(const std::string& path, std::map<std::string, VertexWeights<float>>& out)
 {
+    // Sanity caps — a corrupt or malicious sidecar could present absurd sizes that
+    // cause OOM allocations. These bounds are generous for any real usage:
+    // a rig has O(50k) verts, a mask name is short, and a bundle rarely holds >500 masks.
+    constexpr uint32_t kMaxMasks    = 10000;
+    constexpr uint32_t kMaxNameLen  = 1024;
+    constexpr uint32_t kMaxVerts    = 10 * 1000 * 1000;  // 10M floats = 40MB per mask
+
+    FILE* f = nullptr;
 #ifdef _MSC_VER
-    FILE* f = nullptr; fopen_s(&f, path.c_str(), "rb");
+    fopen_s(&f, path.c_str(), "rb");
 #else
-    FILE* f = std::fopen(path.c_str(), "rb");
+    f = std::fopen(path.c_str(), "rb");
 #endif
     if (!f) return false;
     uint32_t magic = 0, version = 0, n = 0;
@@ -68,14 +93,35 @@ bool ReadMaskBinary(const std::string& path, std::map<std::string, VertexWeights
         LOG_WARNING("PipelineBundle:ReadMaskBinary: bad header in {}", path);
         return false;
     }
+    if (n > kMaxMasks)
+    {
+        std::fclose(f);
+        LOG_WARNING("PipelineBundle:ReadMaskBinary: mask count {} exceeds cap {} in {}",
+                    (int)n, (int)kMaxMasks, path);
+        return false;
+    }
     for (uint32_t i = 0; i < n; ++i)
     {
         uint32_t nameLen = 0;
         if (std::fread(&nameLen, sizeof(uint32_t), 1, f) != 1) { std::fclose(f); return false; }
+        if (nameLen > kMaxNameLen)
+        {
+            std::fclose(f);
+            LOG_WARNING("PipelineBundle:ReadMaskBinary: mask name length {} exceeds cap {} in {}",
+                        (int)nameLen, (int)kMaxNameLen, path);
+            return false;
+        }
         std::string name(nameLen, '\0');
         if (nameLen && std::fread(name.data(), 1, nameLen, f) != nameLen) { std::fclose(f); return false; }
         uint32_t count = 0;
         if (std::fread(&count, sizeof(uint32_t), 1, f) != 1) { std::fclose(f); return false; }
+        if (count > kMaxVerts)
+        {
+            std::fclose(f);
+            LOG_WARNING("PipelineBundle:ReadMaskBinary: mask '{}' vert count {} exceeds cap {} in {}",
+                        name, (int)count, (int)kMaxVerts, path);
+            return false;
+        }
         Eigen::VectorXf weights(count);
         if (count && std::fread(weights.data(), sizeof(float), count, f) != count) { std::fclose(f); return false; }
         out[name] = VertexWeights<float>(weights);
@@ -112,7 +158,15 @@ int DeriveVertexCount(const BodyShapeEditor* bse)
 bool SavePipelineBundle(const std::string& jsonPath, const PipelineBundle& bundle)
 {
     if (jsonPath.empty()) return false;
-    std::filesystem::create_directories(std::filesystem::path(jsonPath).parent_path());
+    // error_code overload — the throwing overload would abort the process on e.g. a
+    // read-only parent dir; a warning is the sane behaviour for a preset save.
+    {
+        std::error_code ec;
+        std::filesystem::create_directories(std::filesystem::path(jsonPath).parent_path(), ec);
+        if (ec)
+            LOG_WARNING("PipelineBundle:Save: create_directories failed for '{}': {}",
+                        jsonPath, ec.message());
+    }
 
     JsonElement root(JsonElement::JsonType::Object);
 
@@ -139,11 +193,15 @@ bool SavePipelineBundle(const std::string& jsonPath, const PipelineBundle& bundl
         root.Insert("maskGroups", std::move(mg));
     }
 
-    // masks: binary sidecar by default; mark the storage in JSON so loaders know to look for it.
+    // masks: binary sidecar by default. Only stamp masksStorage="binary" in the JSON
+    // if the sidecar actually wrote successfully — otherwise the JSON would point at
+    // a missing/truncated file and LoadPipelineBundle would silently return 0 masks.
     if (!bundle.masks.empty())
     {
-        WriteMaskBinary(MaskSidecarPath(jsonPath), bundle.masks);
-        root.Insert("masksStorage", JsonElement(std::string("binary")));
+        if (WriteMaskBinary(MaskSidecarPath(jsonPath), bundle.masks))
+            root.Insert("masksStorage", JsonElement(std::string("binary")));
+        else
+            LOG_ERROR("PipelineBundle:Save: mask sidecar write failed — JSON will not reference it");
     }
 
     WriteFile(jsonPath, WriteJson(root, 1));
