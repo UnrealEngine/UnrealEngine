@@ -18,12 +18,12 @@ struct FBuilderModifiedFiles
 		NumFileOperations
 	};
 
-	void Add(EFileOperation FileOp, const FString& File);
-	const TSet<FString>& Get(EFileOperation FileOp) const;
-	void Append(EFileOperation FileOp, const TArray<FString>& InFiles);
-	void Append(const FBuilderModifiedFiles& Other);
-	void Empty();
-	TArray<FString> GetAllFiles() const;
+	UNREALED_API void Add(EFileOperation FileOp, const FString& File);
+	UNREALED_API const TSet<FString>& Get(EFileOperation FileOp) const;
+	UNREALED_API void Append(EFileOperation FileOp, const TArray<FString>& InFiles);
+	UNREALED_API void Append(const FBuilderModifiedFiles& Other);
+	UNREALED_API void Empty();
+	UNREALED_API TArray<FString> GetAllFiles() const;
 
 private:
 	TSet<FString> Files[NumFileOperations];
@@ -32,9 +32,9 @@ private:
 class FSourceControlHelper : public ISourceControlHelper
 {
 public:
-	FSourceControlHelper(FPackageSourceControlHelper& InPackageHelper, FBuilderModifiedFiles& InModifiedFiles);
+	UNREALED_API FSourceControlHelper(FPackageSourceControlHelper& InPackageHelper, FBuilderModifiedFiles& InModifiedFiles);
 
-	virtual ~FSourceControlHelper();
+	UNREALED_API virtual ~FSourceControlHelper();
 	virtual FString GetFilename(const FString& PackageName) const override;
 	virtual FString GetFilename(UPackage* Package) const override;
 	virtual bool Checkout(UPackage* Package) const override;
