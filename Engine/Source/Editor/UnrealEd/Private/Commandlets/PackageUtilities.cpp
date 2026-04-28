@@ -832,6 +832,7 @@ struct FExportInfo
 	int32 ExportIndex;
 	FString PathName;
 	FString OuterPathName;
+	int64 BulkSize = 0;
 
 	FExportInfo( FLinkerLoad* Linker, int32 InIndex )
 	: Export(Linker->ExportMap[InIndex]), ExportIndex(InIndex)
@@ -875,7 +876,7 @@ namespace
 				switch ( SortPriority[PriorityType] )
 				{
 					case EXPORTSORT_ExportSize:
-						Result = B.Export.SerialSize - A.Export.SerialSize;
+						Result = (B.Export.SerialSize + B.BulkSize) - (A.Export.SerialSize + A.BulkSize);
 						break;
 
 					case EXPORTSORT_ExportIndex:
@@ -929,6 +930,19 @@ FLinkerLoad* CreateLinkerForFilename(FUObjectSerializeContext* LoadContext, cons
 	return Linker;
 }
 
+/** Returns the size of the package on disk. Will return 0 if the file could not be found */
+static uint64 GetPackageSize(const FLinkerLoad* Linker)
+{
+	if (int64 FileSize = IPackageResourceManager::Get().FileSize(Linker->GetPackagePath()); FileSize >= 0)
+	{
+		return (uint64)FileSize;
+	}
+	else
+	{
+		return 0;
+	}
+}
+
 /**
  * Writes information about the linker to the log.
  *
@@ -973,6 +987,7 @@ void FPkgInfoReporter_Log::GeneratePackageReport( FLinkerLoad* InLinker /*=nullp
 	Out.Logf(ELogVerbosity::Display, TEXT("\t      ExportCount: %d"), Linker->Summary.ExportCount );
 	Out.Logf(ELogVerbosity::Display, TEXT("\t     ExportOffset: %d"), Linker->Summary.ExportOffset );
 	Out.Logf(ELogVerbosity::Display, TEXT("\tCompression Flags: %X"), Linker->Summary.CompressionFlags);
+	Out.Logf(ELogVerbosity::Display, TEXT("\t       Total Size: %lld"), GetPackageSize(Linker));
 	Out.Logf(ELogVerbosity::Display, TEXT("\t  Custom Versions:\n%s"), *Linker->Summary.GetCustomVersionContainer().ToString("\t\t"));
 	
 
@@ -1120,6 +1135,19 @@ void FPkgInfoReporter_Log::GeneratePackageReport( FLinkerLoad* InLinker /*=nullp
 			SortedExportMap.Emplace(Linker, i);
 		}
 
+		// BulkData sizes can only be tracked for cooked packages
+		if ((Linker->Summary.GetPackageFlags() & PKG_Cooked) != 0)
+		{
+			for (const FObjectDataResource& Resource : Linker->DataResourceMap)
+			{
+				// Inline data is already included in the export size so we only want to record non-inline payloads
+				if (FBulkData::HasFlags((EBulkDataFlags)Resource.LegacyBulkDataFlags, BULKDATA_Force_NOT_InlinePayload))
+				{
+					SortedExportMap[Resource.OuterIndex.ToExport()].BulkSize += Resource.SerialSize;
+				}
+			}
+		}
+
 		FString SortingParms;
 		if ( FParse::Value(FCommandLine::Get(), TEXT("SORT="), SortingParms) )
 		{
@@ -1220,18 +1248,24 @@ void FPkgInfoReporter_Log::GeneratePackageReport( FLinkerLoad* InLinker /*=nullp
 				Out.Logf(ELogVerbosity::Display, TEXT("\t\t      Template: '%s' (%d)"), *TemplateName, Export.TemplateIndex.ForDebugging());
 				Out.Logf(ELogVerbosity::Display, TEXT("\t\t         Outer: '%s' (%d)"), *OuterName, Export.OuterIndex.ForDebugging() );
 				Out.Logf(ELogVerbosity::Display, TEXT("\t\t   ObjectFlags: 0x%08X"), (uint32)Export.ObjectFlags );
-				Out.Logf(ELogVerbosity::Display, TEXT("\t\t          Size: %d"), Export.SerialSize );
+				// BulkDataSize can only be tracked for cooked packages, there is no point reporting this breakdown for non-cooked packages
+				if ((InLinker->Summary.GetPackageFlags() & PKG_Cooked) != 0)
+				{
+					Out.Logf(ELogVerbosity::Display, TEXT("\t\t   Export Size: %" INT64_FMT), Export.SerialSize);
+					Out.Logf(ELogVerbosity::Display, TEXT("\t\t BulkData Size: %" INT64_FMT), ExportInfo.BulkSize);
+				}
+				Out.Logf(ELogVerbosity::Display, TEXT("\t\t    Total Size: %" INT64_FMT), Export.SerialSize + ExportInfo.BulkSize );
 				if ( !IsHideOffsets())
 				{
-					Out.Logf(ELogVerbosity::Display, TEXT("\t\t      Offset: %d"), Export.SerialOffset );
+					Out.Logf(ELogVerbosity::Display, TEXT("\t\t        Offset: %d"), Export.SerialOffset );
 				}
-				Out.Logf(ELogVerbosity::Display, TEXT("\t\t       Object: %s"), Export.Object ? TEXT("VALID") : TEXT("NULL"));
+				Out.Logf(ELogVerbosity::Display, TEXT("\t\t        Object: %s"), Export.Object ? TEXT("VALID") : TEXT("NULL"));
 				if ( !IsHideOffsets() )
 				{
-					Out.Logf(ELogVerbosity::Display, TEXT("\t\t    HashNext: %d"), Export.HashNext );
+					Out.Logf(ELogVerbosity::Display, TEXT("\t\t      HashNext: %d"), Export.HashNext );
 				}
-				Out.Logf(ELogVerbosity::Display, TEXT("\t\t   bNotForClient: %d"), Export.bNotForClient );
-				Out.Logf(ELogVerbosity::Display, TEXT("\t\t   bNotForServer: %d"), Export.bNotForServer );
+				Out.Logf(ELogVerbosity::Display, TEXT("\t\t bNotForClient: %d"), Export.bNotForClient );
+				Out.Logf(ELogVerbosity::Display, TEXT("\t\t bNotForServer: %d"), Export.bNotForServer );
 
 				// dump depends info
 				if (InfoFlags & PKGINFO_Depends)
@@ -1280,7 +1314,7 @@ void FPkgInfoReporter_Log::GeneratePackageReport( FLinkerLoad* InLinker /*=nullp
 			for( const auto& ExportInfo : SortedExportMap )
 			{
 				const FObjectExport& Export = ExportInfo.Export;
-				Out.Logf(ELogVerbosity::Display, TEXT("  %8i %10i %32s %s"), ExportInfo.ExportIndex, Export.SerialSize, 
+				Out.Logf(ELogVerbosity::Display, TEXT("  %8i %10lld %10lld %10lld %32s %s"), ExportInfo.ExportIndex, Export.SerialSize, ExportInfo.BulkSize, Export.SerialSize + ExportInfo.BulkSize,
 					*(Linker->GetExportClassName(ExportInfo.ExportIndex).ToString()), 
 					(InfoFlags&PKGINFO_Paths) != 0 ? *Linker->GetExportPathName(ExportInfo.ExportIndex) : *Export.ObjectName.ToString());
 			}
