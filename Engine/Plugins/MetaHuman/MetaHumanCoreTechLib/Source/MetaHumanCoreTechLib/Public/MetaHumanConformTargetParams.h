@@ -97,6 +97,9 @@ struct FRefinementTargetParams
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	FConformTargetMesh ConformTargetMesh;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
+	TMap<int32, FVector3f> KeyPointTargets;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	TMap<FString, FTrackingPoints> CurveTrackingPoints;

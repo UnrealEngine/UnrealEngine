@@ -235,11 +235,6 @@ public:
         const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks,
         const TITAN_NAMESPACE::MetaShapeCamera<float>& camera) const;
 
-    TITAN_API bool SetTargetScaleAndRigidSolve(State& state,
-        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices,
-        const ArbitraryFitSolveOptions& options,
-        const std::string& overrideVertexMaskName) const;
-
     TITAN_API bool FitToTarget(State& state,
         const FitToTargetOptions& options,
         const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices, av::ConstArrayView<float> jointRotations = {}, IterationFunc iterationFunc = {}) const;
