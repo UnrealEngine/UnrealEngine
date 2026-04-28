@@ -650,6 +650,7 @@ void UMetaSoundSettings::PostInitProperties()
 
 bool UMetaSoundSettings::SetTargetPage(FName PageName)
 {
+#if WITH_EDITOR
 	if (const FMetaSoundPageSettings* PageSetting = FindPageSettings(PageName))
 	{
 		const FName TargetPage = TargetPageNameOverride.IsSet() ? *TargetPageNameOverride : TargetPageName;
@@ -661,6 +662,9 @@ bool UMetaSoundSettings::SetTargetPage(FName PageName)
 			return true;
 		}
 	}
+#else // !WITH_EDITOR
+	UE_LOGF(LogMetaSound, Display, "Target page override cannot be set to '%ls'. (Target ID not mutable in runtime builds)", *PageName.ToString());
+#endif // !WITH_EDITOR
 
 	return false;
 }
