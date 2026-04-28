@@ -48,14 +48,14 @@ namespace UE::Editor::DataStorage
 		private:
 
 			void OnModelChanged();
-			void OnTableViewerRefreshRequired();
+			void OnHierarchyChanged();
 			void CreateRowHandleColumn();
 			TSharedRef<SWidget> CreateTableViewer();
 			TSharedRef<SWidget> CreateSearchBox();
 		
 			FTedsQueryEditorModel* Model = nullptr;
 			FDelegateHandle ModelChangedDelegateHandle;
-			FDelegateHandle TableViewerRefreshRequiredDelegateHandle;
+			FDelegateHandle HierarchyChangedDelegateHandle;
 			bool bModelDirty = true;
 
 

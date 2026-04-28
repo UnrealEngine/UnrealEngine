@@ -76,8 +76,7 @@ namespace UE::Editor::DataStorage
 			.CellWidgetPurpose = CellWidgetPurpose,
 			.HeaderWidgetPurpose = HeaderWidgetPurpose,
 			.IsItemVisibleDelegate = FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTableViewer::IsItemVisible),
-			.PrimaryColumn = InArgs._PrimaryColumn,
-			.bShowHiddenRows = InArgs._ShowHiddenRows
+			.PrimaryColumn = InArgs._PrimaryColumn
 		});
 
 		InstanceCounter++;
