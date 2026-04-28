@@ -26,6 +26,16 @@ static inline float Square(const float X)
 	return X * X;
 }
 
+static inline uniform float Lerp(uniform const float X, uniform const float Y, uniform const float A)
+{
+	return X * (1.0f - A) + Y * A;
+}
+
+static inline float Lerp(const float X, const float Y, uniform const float A)
+{
+	return X * (1.0f - A) + Y * A;
+}
+
 typedef float<3> Vector3f;
 typedef float<4> Vector4f;
 typedef float<4> Quat4f;
@@ -288,6 +298,47 @@ static inline Vector3f Vector3fSquare(const Vector3f V)
 	return O;
 }
 
+
+static inline Vector3f Vector3fExpSafe(const Vector3f V, uniform const float Max = 10.0f)
+{
+	const Vector3f O = {
+		exp(min(V.x, Max)),
+		exp(min(V.y, Max)),
+		exp(min(V.z, Max)),
+	};
+
+	return O;
+}
+
+static inline Vector3f Vector3fEerp(const Vector3f V, const Vector3f W, uniform const float Alpha, uniform const float Epsilon = UE_SMALL_NUMBER)
+{
+	if (Vector3fLengthSquared(V - W) < Epsilon)
+	{
+		const Vector3f O = {
+			Lerp(max(V.x, Epsilon), max(W.x, Epsilon), Alpha),
+			Lerp(max(V.y, Epsilon), max(W.y, Epsilon), Alpha),
+			Lerp(max(V.z, Epsilon), max(W.z, Epsilon), Alpha),
+		};
+
+		return O;
+	}
+	else
+	{
+		const Vector3f O = {
+			pow(max(V.x, Epsilon), (1.0f - Alpha)) * pow(max(W.x, Epsilon), Alpha),
+			pow(max(V.y, Epsilon), (1.0f - Alpha)) * pow(max(W.y, Epsilon), Alpha),
+			pow(max(V.z, Epsilon), (1.0f - Alpha)) * pow(max(W.z, Epsilon), Alpha),
+		};
+
+		return O;
+	}
+}
+
+static inline Vector3f Vector3fLerp(const Vector3f X, const Vector3f Y, uniform const float A)
+{
+	return X * (1.0f - A) + Y * A;
+}
+
 static inline uniform float Vector4fDot(uniform const Vector4f V, uniform const Vector4f W)
 {
 	return V.x * W.x + V.y * W.y + V.z * W.z + V.w * W.w;
@@ -471,6 +522,43 @@ static inline uniform Vector3f Quat4fToRotationVector(uniform const Quat4f Q, un
 static inline Vector3f Quat4fToRotationVector(const Quat4f Q, uniform const float Epsilon = UE_SMALL_NUMBER)
 {
 	return 2.0f * Quat4fLog(Q, Epsilon);
+}
+
+static inline Quat4f Quat4fFromRotationVector(const Vector3f V, const uniform float Epsilon = UE_SMALL_NUMBER)
+{
+	return Quat4fExp(V * 0.5f, Epsilon);
+}
+
+static inline Quat4f Quat4fSlerp(const Quat4f X, const Quat4f Y, const uniform float Alpha, const uniform float Epsilon = UE_SMALL_NUMBER)
+{
+	float RawCosom =
+		X.x * Y.x +
+		X.y * Y.y +
+		X.z * Y.z +
+		X.w * Y.w;
+
+	const float Sign = select(RawCosom > 0.0f, 1.0f, -1.0f);
+	RawCosom *= Sign;
+		
+	float Scale0 = 1.0f - Alpha;
+	float Scale1 = Alpha * Sign;
+		
+	if (RawCosom < 0.9999f)
+	{
+		const float Omega = acos(RawCosom);
+		const float InvSin = 1.0f / sin(Omega);
+		Scale0 = sin(Scale0 * Omega) * InvSin;
+		Scale1 = sin(Scale1 * Omega) * InvSin;
+	}
+	
+	const Quat4f O = {
+		Scale0 * X.x + Scale1 * Y.x,
+		Scale0 * X.y + Scale1 * Y.y,
+		Scale0 * X.z + Scale1 * Y.z,
+		Scale0 * X.w + Scale1 * Y.w
+	};
+
+	return O;
 }
 
 static inline uniform Vector4f Matrix44fTransformVector4f(uniform const Matrix44f M, uniform const Vector4f V)
@@ -810,6 +898,18 @@ export void AnimDatabaseComputeMeanStdWithReference(
 	}
 }
 
+export void AnimDatabaseScaleInplace(
+	uniform float InOutData[],
+	uniform const float Scale[],
+	uniform const int RowNum,
+	uniform const int ColNum)
+{
+	foreach(RowIdx = 0 ... RowNum, ColIdx = 0 ... ColNum)
+	{
+		InOutData[RowIdx * ColNum + ColIdx] *= Scale[ColIdx];
+	}
+}
+
 export void AnimDatabaseClampInplace(
 	uniform float InOutData[],
 	uniform const float Min[],
@@ -837,6 +937,20 @@ export void AnimDatabaseNormalizeInplace(
 	}
 }
 
+export void AnimDatabaseNormalizeSingleScaleInplace(
+	uniform float InOutData[],
+	uniform const float Mean[],
+	uniform const float Std,
+	uniform const int RowNum,
+	uniform const int ColNum,
+	uniform const float Eps)
+{
+	foreach(RowIdx = 0 ... RowNum, ColIdx = 0 ... ColNum)
+	{
+		InOutData[RowIdx * ColNum + ColIdx] = (InOutData[RowIdx * ColNum + ColIdx] - Mean[ColIdx]) / max(Std, Eps);
+	}
+}
+
 export void AnimDatabaseDenormalizeInplace(
 	uniform float InOutData[],
 	uniform const float Mean[],
@@ -847,5 +961,89 @@ export void AnimDatabaseDenormalizeInplace(
 	foreach(RowIdx = 0 ... RowNum, ColIdx = 0 ... ColNum)
 	{
 		InOutData[RowIdx * ColNum + ColIdx] = InOutData[RowIdx * ColNum + ColIdx] * Std[ColIdx] + Mean[ColIdx];
+	}
+}
+
+export void AnimDatabaseDenormalizeSingleScaleInplace(
+	uniform float InOutData[],
+	uniform const float Mean[],
+	uniform const float Std,
+	uniform const int RowNum,
+	uniform const int ColNum)
+{
+	foreach(RowIdx = 0 ... RowNum, ColIdx = 0 ... ColNum)
+	{
+		InOutData[RowIdx * ColNum + ColIdx] = InOutData[RowIdx * ColNum + ColIdx] * Std + Mean[ColIdx];
+	}
+}
+
+export void AnimDatabaseClampNormalizedSingleScaleInplace(
+	uniform float InOutData[],
+	uniform const float Mean[],
+	uniform const float Std,
+	uniform const float Min[],
+	uniform const float Max[],
+	uniform const int RowNum,
+	uniform const int ColNum)
+{
+	foreach(RowIdx = 0 ... RowNum, ColIdx = 0 ... ColNum)
+	{
+		InOutData[RowIdx * ColNum + ColIdx] = clamp(
+			InOutData[RowIdx * ColNum + ColIdx],
+			(Min[ColIdx] - Mean[ColIdx]) / max(Std, UE_SMALL_NUMBER),
+			(Max[ColIdx] - Mean[ColIdx]) / max(Std, UE_SMALL_NUMBER));
+	}
+}
+
+export void AnimDatabaseLerpToTargetInplace(
+	uniform float InOut[],
+	uniform const float Target[],
+	uniform const float Alpha,
+	uniform const int RowNum,
+	uniform const int ColNum)
+{
+	foreach(RowIdx = 0 ... RowNum, ColIdx = 0 ... ColNum)
+	{
+		InOut[RowIdx * ColNum + ColIdx] = Lerp(InOut[RowIdx * ColNum + ColIdx], Target[RowIdx * ColNum + ColIdx], Alpha);
+	}
+}
+
+export void AnimDatabasePoseDampInplaceUsingVelocityIntegrationMix(
+	uniform float InOutBoneLocations[],
+	uniform float InOutBoneRotations[],
+	uniform float InOutBoneScales[],
+	uniform float InOutBoneLinearVelocities[],
+	uniform float InOutBoneAngularVelocities[],
+	uniform float InOutBoneScalarVelocities[],
+	uniform const float TargetBoneLocations[],
+	uniform const float TargetBoneRotations[],
+	uniform const float TargetBoneScales[],
+	uniform const float TargetBoneLinearVelocities[],
+	uniform const float TargetBoneAngularVelocities[],
+	uniform const float TargetBoneScalarVelocities[],
+	uniform const float DeltaTime,
+	uniform const float PoseSmoothingTime,
+	uniform const int FrameNum,
+	uniform const int BoneNum)
+{
+	uniform const float Factor = 1.0f - exp(-DeltaTime / max(PoseSmoothingTime, UE_SMALL_NUMBER));
+
+	foreach (FrameIdx = 0 ... FrameNum, BoneIdx = 0 ... BoneNum)
+	{
+		// Doing the integration with a 50/50 velocity mix between start and end pose is more "implicit"
+		const Vector3f LinearVelocity = Vector3fLerp(Vector3fLoad(TargetBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx), Vector3fLoad(InOutBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx), 0.5f);
+		const Vector3f AngularVelocity = Vector3fLerp(Vector3fLoad(TargetBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx), Vector3fLoad(InOutBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx), 0.5f);
+		const Vector3f ScalarVelocity = Vector3fLerp(Vector3fLoad(TargetBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx), Vector3fLoad(InOutBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx), 0.5f);
+
+		const Vector3f BoneLocationIntegrated = DeltaTime * LinearVelocity + Vector3fLoad(InOutBoneLocations, FrameIdx * BoneNum + BoneIdx);
+		const Quat4f BoneRotationIntegrated = Quat4fMul(Quat4fFromRotationVector(DeltaTime * AngularVelocity), Quat4fLoad(InOutBoneRotations, FrameIdx * BoneNum + BoneIdx));
+		const Vector3f BoneScaleIntegrated = Vector3fExpSafe(DeltaTime * ScalarVelocity) * Vector3fLoad(InOutBoneScales, FrameIdx * BoneNum + BoneIdx);
+
+		Vector3fSave(InOutBoneLocations, FrameIdx * BoneNum + BoneIdx, Vector3fLerp(BoneLocationIntegrated, Vector3fLoad(TargetBoneLocations, FrameIdx * BoneNum + BoneIdx), Factor));
+		Quat4fSave(InOutBoneRotations, FrameIdx * BoneNum + BoneIdx, Quat4fSlerp(BoneRotationIntegrated, Quat4fLoad(TargetBoneRotations, FrameIdx * BoneNum + BoneIdx), Factor));
+		Vector3fSave(InOutBoneScales, FrameIdx * BoneNum + BoneIdx, Vector3fEerp(BoneScaleIntegrated, Vector3fLoad(TargetBoneScales, FrameIdx * BoneNum + BoneIdx), Factor));
+		Vector3fSave(InOutBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx, Vector3fLoad(TargetBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx));
+		Vector3fSave(InOutBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx, Vector3fLoad(TargetBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx));
+		Vector3fSave(InOutBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx, Vector3fLoad(TargetBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx));
 	}
 }

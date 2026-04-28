@@ -1128,16 +1128,31 @@ namespace UE::AnimDatabase::Math
 
 	// Normalization and Clamping
 
+	UE_API void ScaleInplace(
+		const TLearningArrayView<2, float> InOutData,
+		const TLearningArrayView<1, const float> Scale);
+
 	UE_API void NormalizeInplace(
 		const TLearningArrayView<2, float> InOutData,
 		const TLearningArrayView<1, const float> Mean,
 		const TLearningArrayView<1, const float> Std,
 		const float Eps = UE_SMALL_NUMBER);
 
+	UE_API void NormalizeInplace(
+		const TLearningArrayView<2, float> InOutData,
+		const TLearningArrayView<1, const float> Mean,
+		const float Std,
+		const float Eps = UE_SMALL_NUMBER);
+
 	UE_API void DenormalizeInplace(
 		const TLearningArrayView<2, float> InOutData,
 		const TLearningArrayView<1, const float> Mean,
 		const TLearningArrayView<1, const float> Std);
+
+	UE_API void DenormalizeInplace(
+		const TLearningArrayView<2, float> InOutData,
+		const TLearningArrayView<1, const float> Mean,
+		const float Std);
 
 	UE_API void ClampInplace(
 		const TLearningArrayView<2, float> InOutData,
@@ -1149,6 +1164,14 @@ namespace UE::AnimDatabase::Math
 		const TLearningArrayView<2, const bool> Mask,
 		const TLearningArrayView<1, const float> Min,
 		const TLearningArrayView<1, const float> Max);
+
+	UE_API void ClampNormalizedInplace(
+		const TLearningArrayView<2, float> InOutData,
+		const TLearningArrayView<1, const float> Mean,
+		const float Std,
+		const TLearningArrayView<1, const float> Min,
+		const TLearningArrayView<1, const float> Max);
+
 
 	// Bone Indices
 

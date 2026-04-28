@@ -165,11 +165,11 @@ bool UAnimGenAutoEncoderTrainingSettings::Update()
 
 		if (bQueryUpdateRequired)
 		{
-			FScopedSlowTask SlowTask(0.0f, LOCTEXT("RebuildingTrainingRanges", "Rebuilding Training Frame Ranges"));
-			SlowTask.MakeDialog();
-
 			if (FrameRanges)
 			{
+				FScopedSlowTask SlowTask(0.0f, LOCTEXT("RebuildingTrainingRanges", "Rebuilding Training Frame Ranges"));
+				SlowTask.MakeDialog();
+
 				QueryRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(DatabaseObject, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromDatabase(DatabaseObject), FrameRanges);
 				if (!QueryRanges.IsValid()) { QueryRanges = UAnimDatabaseFrameRangesLibrary::MakeEmptyFrameRanges(); }
 			}
@@ -186,15 +186,12 @@ bool UAnimGenAutoEncoderTrainingSettings::Update()
 
 		// Update Debug Drawer
 
-		if (bQueryUpdateRequired)
+		if (bQueryUpdateRequired && DebugDrawer)
 		{
 			FScopedSlowTask SlowTask(0.0f, LOCTEXT("ReinitializingDebugDrawData", "Reinitializing Debug Draw"));
 			SlowTask.MakeDialog();
 
-			if (DebugDrawer)
-			{
-				DebugDrawer->InitializeDrawDebug(DatabaseObject, QueryRanges, Cast<UAnimGenAutoEncoder>(GetOuter()));
-			}
+			DebugDrawer->InitializeDrawDebug(DatabaseObject, QueryRanges, Cast<UAnimGenAutoEncoder>(GetOuter()));
 		}
 
 		// Update Selection
