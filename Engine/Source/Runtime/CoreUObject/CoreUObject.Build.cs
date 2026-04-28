@@ -60,7 +60,7 @@ public class CoreUObject : ModuleRules
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
-		if (Target.bBuildWithEditorOnlyData)
+		if (Target.bBuildWithEditorOnlyData && Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop))
 		{
 			PrivateDependencyModuleNames.Add("DerivedDataCache");
 		}
