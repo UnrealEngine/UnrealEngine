@@ -245,7 +245,7 @@ FUAFAnimNodePtr  FUAFStateTreeNodeData::CreateInstance(FUAFAnimGraphUpdateContex
 	}
 }
 
-void* FUAFStateTreeNodeData::GetInterface(FUAFAnimNodeInterfaceId Id)
+void* FUAFStateTreeNodeData::GetInterface(FUAFAnimNodeDataInterfaceId Id)
 {
 	if (Id == IUAFAnimNodeDataHasAsset::InterfaceId)
 	{

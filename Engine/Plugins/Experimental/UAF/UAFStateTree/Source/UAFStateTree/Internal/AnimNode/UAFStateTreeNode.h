@@ -53,7 +53,7 @@ struct FUAFStateTreeNodeData : public FUAFAnimNodeData
 	GENERATED_BODY()
 	
 	UAFSTATETREE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
-	UAFSTATETREE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
+	UAFSTATETREE_API virtual void* GetInterface(FUAFAnimNodeDataInterfaceId Id) override;
 
 	// HasAsset interface
 	virtual UObject* GetAsset() const override
