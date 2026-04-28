@@ -17,6 +17,7 @@ struct FSegmentedProgressBarStyle
 	FSlateColor ErrorColor;
 	FSlateColor CompleteColor;
 	FSlateColor CanceledColor;
+	FSlateColor SkippedColor;
 	FSlateColor AllCompleteColor;
 
 	const FSlateBrush* FullCircleBrush = nullptr;
@@ -31,6 +32,7 @@ struct FSegmentedProgressBarStyle
 	FSegmentedProgressBarStyle& SetErrorColor(FSlateColor InColor) { ErrorColor = InColor; return *this; }
 	FSegmentedProgressBarStyle& SetCompleteColor(FSlateColor InColor) { CompleteColor = InColor; return *this; }
 	FSegmentedProgressBarStyle& SetCanceledColor(FSlateColor InColor) { CanceledColor = InColor; return *this; }
+	FSegmentedProgressBarStyle& SetSkippedColor(FSlateColor InColor) { SkippedColor = InColor; return *this; }
 	FSegmentedProgressBarStyle& SetAllCompleteColor(FSlateColor InColor) { AllCompleteColor = InColor; return *this; }
 
 	FSegmentedProgressBarStyle& SetFullCircleBrush(const FSlateBrush* InBrush) { FullCircleBrush = InBrush; return *this; }

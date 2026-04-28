@@ -295,9 +295,9 @@ FLinearColor SSegmentedProgressBar::GetSeparatorBarColor( int32 ChildIndex ) con
 	{
 		case EState::Busy:		return Style.BusyColor.GetSpecifiedColor();
 		case EState::Canceled:  return Style.CanceledColor.GetSpecifiedColor();
-		case EState::Skipped:   return Style.CanceledColor.GetSpecifiedColor(); // skipped can use canceled's color
+		case EState::Skipped:   return Style.SkippedColor.GetSpecifiedColor();
 		case EState::Completed: return Style.CompleteColor.GetSpecifiedColor(); // line indicates previous step succeeded in this case
-		case EState::Failed:	return Style.CompleteColor.GetSpecifiedColor(); // failed can use complete's color
+		case EState::Failed:	return Style.ErrorColor.GetSpecifiedColor();
 		case EState::Pending:	return Style.PendingColor.GetSpecifiedColor();
 	}
 
@@ -306,17 +306,24 @@ FLinearColor SSegmentedProgressBar::GetSeparatorBarColor( int32 ChildIndex ) con
 
 FSlateColor SSegmentedProgressBar::GetCircleColor( int32 ChildIndex ) const
 {
+	EState State = GetChildState(ChildIndex);
+
+	// Skipped stays visually distinct from the rest of the flow at all times,
+	// including when the overall flow has completed, because it never actually executed.
+	if (State == EState::Skipped)
+	{
+		return Style.SkippedColor;
+	}
+
 	if (CachedOverallState == EState::Completed)
 	{
 		return Style.AllCompleteColor;
 	}
 
-	EState State = GetChildState(ChildIndex);
 	switch (State)
 	{
 		case EState::Busy:		return Style.PendingColor;
 		case EState::Canceled:  return Style.CanceledColor;
-		case EState::Skipped:   return Style.CanceledColor; // skipped can use canceled's color
 		case EState::Completed:	return Style.CompleteColor;
 		case EState::Failed:	return Style.ErrorColor;
 		case EState::Pending:	return Style.PendingColor;
@@ -331,13 +338,21 @@ FSlateColor SSegmentedProgressBar::GetCircleColor( int32 ChildIndex ) const
 
 FSlateColor SSegmentedProgressBar::GetIconColor( int32 ChildIndex ) const
 {
+	EState State = GetChildState(ChildIndex);
+
+	// Skipped stays visually distinct from the rest of the flow at all times,
+	// including when the overall flow has completed, because it never actually executed.
+	if (State == EState::Skipped)
+	{
+		return FStyleColors::Hover2;
+	}
+
 	if (CachedOverallState == EState::Completed)
 	{
 		return FStyleColors::White;
 	}
 
-	EState State = GetChildState(ChildIndex);
-	if (State == EState::Canceled || State == EState::Skipped)
+	if (State == EState::Canceled)
 	{
 		return FStyleColors::Hover2;
 	}
