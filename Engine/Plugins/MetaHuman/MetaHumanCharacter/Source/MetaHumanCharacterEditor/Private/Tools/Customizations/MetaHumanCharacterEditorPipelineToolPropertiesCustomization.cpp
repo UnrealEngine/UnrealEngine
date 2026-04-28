@@ -4,7 +4,6 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "DetailCategoryBuilder.h"
-#include "SWarningOrErrorBox.h"
 
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCollection.h"
@@ -90,35 +89,6 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 				const UMetaHumanCharacterEditorPipelineToolProperties* ToolProps = WeakToolProperties.Get();
 				return ToolProps && ToolProps->PipelineType == EMetaHumanDefaultPipelineType::Cinematic;
 			}));
-
-			// Show a warning in the Materials category when material baking is disabled
-			{
-				TWeakObjectPtr<UMetaHumanCharacterEditorPipeline> WeakPipeline = ActiveEditorPipeline;
-				MaterialsCategory.AddCustomRow(LOCTEXT("BakeMaterialsWarning_Search", "Bake Materials Warning"))
-					.Visibility(TAttribute<EVisibility>::CreateLambda([WeakPipeline]()
-					{
-						UMetaHumanCharacterEditorPipeline* Pipeline = WeakPipeline.Get();
-						if (!Pipeline)
-						{
-							return EVisibility::Collapsed;
-						}
-
-						const UClass* PipelineClass = Pipeline->GetClass();
-						const FBoolProperty* BakeMaterialsProp = CastField<FBoolProperty>(PipelineClass->FindPropertyByName(TEXT("bBakeMaterials")));
-
-						const bool bBakeMaterials = BakeMaterialsProp ? BakeMaterialsProp->GetPropertyValue_InContainer(Pipeline) : true;
-
-						// Show warning only when bBakeMaterials is false
-						return !bBakeMaterials ? EVisibility::Visible : EVisibility::Collapsed;
-					}))
-					.WholeRowContent()
-					[
-						SNew(SWarningOrErrorBox)
-						.MessageStyle(EMessageStyle::Warning)
-						.AutoWrapText(true)
-						.Message(LOCTEXT("BakeMaterialsDisabledWarning", "Material baking is disabled. The assembled MetaHuman will use unoptimized materials and export a large number of textures."))
-					];
-			}
 		}
 
 		PipelineCategory.InitiallyCollapsed(true);
