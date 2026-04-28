@@ -35,15 +35,32 @@ FMassEntityConfig::FMassEntityConfig(UObject& InOwner)
 
 UMassEntityTraitBase* FMassEntityConfig::FindTraitInternal(TSubclassOf<UMassEntityTraitBase> TraitClass, const bool bExactMatch) const
 {
-	for (const TObjectPtr<UMassEntityTraitBase>& Trait : Traits)
+	TArray<const UMassEntityConfigAsset*, TInlineAllocator<8>> Visited;
+	for (const FMassEntityConfig* Current = this; Current != nullptr; )
 	{
-		if (Trait && (bExactMatch ? Trait->GetClass() == TraitClass : Trait->IsA(TraitClass)))
+		for (const TObjectPtr<UMassEntityTraitBase>& Trait : Current->Traits)
 		{
-			return Trait;
+			if (Trait && (bExactMatch ? Trait->GetClass() == TraitClass : Trait->IsA(TraitClass)))
+			{
+				return Trait;
+			}
 		}
-	}
 
-	return Parent ? Parent->GetConfig().FindTraitInternal(TraitClass, bExactMatch) : nullptr;
+		const UMassEntityConfigAsset* NextParent = Current->Parent;
+		if (NextParent == nullptr)
+		{
+			break;
+		}
+		if (Visited.Contains(NextParent))
+		{
+			UE_VLOG(Current->ConfigOwner, LogMassSpawner, Error, TEXT("%s: Encountered %s as parent second time (Infinite loop) while searching for trait %s")
+				, *GetNameSafe(Current->ConfigOwner), *GetNameSafe(NextParent), *GetNameSafe(TraitClass.Get()));
+			break;
+		}
+		Visited.Add(NextParent);
+		Current = &NextParent->GetConfig();
+	}
+	return nullptr;
 }
 
 const FMassEntityTemplate& FMassEntityConfig::GetOrCreateEntityTemplate(const UWorld& World) const

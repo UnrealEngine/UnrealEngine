@@ -84,7 +84,8 @@ protected:
 	 */
 	MASSSPAWNER_API void GetCombinedTraits(TArray<UMassEntityTraitBase*>& OutTraits, FMassEntityTemplateBuildContext* BuildContext = nullptr) const;
 
-	/** Looks for a trait of the indicated type, accepting all child classes as well, unless bExactMatch == true */
+	/** Looks for a trait of the indicated type, accepting all child classes as well, unless bExactMatch == true.
+	 *  Walks the parent chain iteratively and detects cycles - logs an error and returns nullptr if a parent is reached twice. */
 	MASSSPAWNER_API UMassEntityTraitBase* FindTraitInternal(TSubclassOf<UMassEntityTraitBase> TraitClass, const bool bExactMatch = false) const;
 
 	/** Reference to parent config asset */
