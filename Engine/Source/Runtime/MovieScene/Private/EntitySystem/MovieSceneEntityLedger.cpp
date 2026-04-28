@@ -72,6 +72,7 @@ void FEntityLedger::UpdateEntities(UMovieSceneEntitySystemLinker* Linker, const 
 
 	// Nothing is invalidated now
 	bInvalidated = false;
+	bNeedsNextGather = false;
 }
 
 void FEntityLedger::UpdateOneShotEntities(UMovieSceneEntitySystemLinker* Linker, const FEntityImportSequenceParams& ImportParams, const FMovieSceneEntityComponentField* EntityField, const FMovieSceneEvaluationFieldEntitySet& NewEntities)
@@ -263,6 +264,9 @@ void FEntityLedger::InvalidateImportedEntities(UMovieSceneEntitySystemLinker* Li
 			Pair.Value.MetaDataIndex = INDEX_NONE;
 		}
 	}
+
+	// Force a gather next eval so the cleared entries get re-imported even if the cached range hasn't moved.
+	bNeedsNextGather = true;
 }
 
 bool FEntityLedger::IsEmpty() const
