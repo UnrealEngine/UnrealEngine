@@ -90,6 +90,13 @@ namespace UE::IoStore
 			TEXT("Enable canceling HTTP requests when an install request is canceled")
 			);
 
+		static bool bReleaseContentAsync = false;
+		static FAutoConsoleVariableRef CVar_ReleaseContentAsync(
+			TEXT("iostore.ReleaseContentAsync"),
+			bReleaseContentAsync,
+			TEXT("When enabled, releasing content handles is scheduled asynchronously on the installer pipe instead of running inline on the calling thread.")
+			);
+
 		static TAutoConsoleVariable<bool> CVar_MMapShadersEnabled(
 			TEXT("iostore.MMapShadersEnabled"),
 			false,
@@ -493,6 +500,75 @@ void FOnDemandContentInstaller::EnqueueFlushLastAccessRequest(FOnDemandFlushLast
 	}
 
 	TryExecuteNextRequest();
+}
+
+void FOnDemandContentInstaller::ScheduleReleaseContentRequestTask(UPTRINT HandleId)
+{
+	auto Task = [this, HandleId]
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::ReleaseContentTask);
+
+		FOnDemandFlushLastAccessArgs FlushLastAccessArgs;
+		FlushLastAccessArgs.bForceLastAccessDirty = false;
+
+		{
+			UE::TUniqueLock Lock(IoStore.ContainerMutex);
+
+			for (FSharedOnDemandContainer& Container : IoStore.Containers)
+			{
+				if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand))
+				{
+					continue;
+				}
+
+				const int32 RemoveIndex = Container->ChunkEntryReferences.IndexOfByPredicate(
+					[HandleId](const FOnDemandChunkEntryReferences& Refs)
+					{
+						return Refs.ContentHandleId == HandleId;
+					}
+				);
+
+				if (RemoveIndex == INDEX_NONE)
+				{
+					continue;
+				}
+
+				// Note: A referencer is only added to the first container found that has a chunk, and the
+				// referencer is not added the same container more than once. So once the referencer is removed,
+				// we only need to inspect the current container for unreffed chunks.
+
+				FlushLastAccessArgs.RemovedChunkEntryReferences.Add(MakeTuple(
+					Container,
+					MoveTemp(Container->ChunkEntryReferences[RemoveIndex].Indices)
+				));
+				Container->ChunkEntryReferences.RemoveAtSwap(RemoveIndex);
+			}
+		}
+
+		// Package store needs to be aware of install state
+		if (ensureMsgf(IoStore.PackageStoreBackend, TEXT("PackageStoreBackend is null, is this a prefork server?")))
+		{
+			IoStore.PackageStoreBackend->NeedsUpdate(EOnDemandPackageStoreUpdateMode::ReferencedPackages);
+		}
+
+		if (FlushLastAccessArgs.RemovedChunkEntryReferences.IsEmpty() == false)
+		{
+			LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
+			EnqueueFlushLastAccessRequest(MoveTemp(FlushLastAccessArgs), nullptr);
+		}
+	};
+
+	if (CVars::bReleaseContentAsync)
+	{
+		InstallerPipe.Launch(
+			TEXT("OnDemandIoStore::CompleteReleaseContentRequest"),
+			MoveTemp(Task),
+			UE::Tasks::ETaskPriority::BackgroundLow);
+	}
+	else
+	{
+		Task();
+	}
 }
 
 void FOnDemandContentInstaller::CancelInstallRequest(FSharedInternalInstallRequest InstallRequest)
