@@ -101,13 +101,13 @@ static FAutoConsoleVariableRef CVarNiagaraReleaseBuffersOnReset(
 	ECVF_Scalability
 );
 
-void NiagaraWarnGpuBufferSize(const int32 ByteSize, const TCHAR* DebugSimName)
+void NiagaraWarnGpuBufferSize(const uint64 ByteSize, const TCHAR* DebugSimName)
 {
-	static int32 MaxEncountered = 0;
-	if ((GNiagaraGPUDataWarningSize > 0) && (ByteSize > GNiagaraGPUDataWarningSize) && (MaxEncountered < ByteSize))
+	static uint64 MaxEncountered = 0;
+	if ((GNiagaraGPUDataWarningSize > 0) && (ByteSize > uint64(GNiagaraGPUDataWarningSize)) && (MaxEncountered < ByteSize))
 	{
 		MaxEncountered = ByteSize;
-		UE_LOGF(LogNiagara, Warning, "GpuBuffer Allocation (%d bytes) from %ls", ByteSize, DebugSimName);
+		UE_LOGF(LogNiagara, Warning, "GpuBuffer Allocation (%lld bytes) from %ls", ByteSize, DebugSimName);
 	}
 }
 
@@ -886,10 +886,13 @@ void FNiagaraDataBuffer::AllocateGPU(FRHICommandListBase& RHICmdList, uint32 InN
 	}
 	else // Otherwise check for growing and possibly shrinking (if GNiagaraGPUDataBufferBufferSlack > 1) .
 	{
+		// Note: When allocating buffers we are guaranteed to never overflow max uint32 as the max instance count is clamped inside the emitter data to avoid overflowing uint32
+		//       We only mix with uint64 operations to handling the shrinking case which could overflow when byte * GNiagaraGPUDataBufferShrinkFactor is performed
+
 		// Float buffer requires growing or shrinking?
-		const int32 RequiredFloatByteSize = Align(FloatStride * Owner->GetNumFloatComponents(), GNiagaraGPUDataBufferChunkSize);
-		const int32 CurrentFloatByteSize = (int32)GPUBufferFloat.NumBytes;
-		if ((RequiredFloatByteSize > CurrentFloatByteSize) || (RequiredFloatByteSize * GNiagaraGPUDataBufferShrinkFactor < CurrentFloatByteSize))
+		const uint64 RequiredFloatByteSize = Align(FloatStride * Owner->GetNumFloatComponents(), uint32(GNiagaraGPUDataBufferChunkSize));
+		const uint64 CurrentFloatByteSize = GPUBufferFloat.NumBytes;
+		if ((RequiredFloatByteSize > CurrentFloatByteSize) || (RequiredFloatByteSize * uint64(GNiagaraGPUDataBufferShrinkFactor) < CurrentFloatByteSize))
 		{
 			if (GPUBufferFloat.Buffer)
 			{
@@ -900,9 +903,9 @@ void FNiagaraDataBuffer::AllocateGPU(FRHICommandListBase& RHICmdList, uint32 InN
 		}
 
 		// Half buffer requires growing or shrinking?
-		const int32 RequiredHalfByteSize = Align(HalfStride * Owner->GetNumHalfComponents(), GNiagaraGPUDataBufferChunkSize);
-		const int32 CurrentHalfByteSize = (int32)GPUBufferHalf.NumBytes;
-		if ((RequiredHalfByteSize > CurrentHalfByteSize) || (RequiredHalfByteSize * GNiagaraGPUDataBufferShrinkFactor < CurrentHalfByteSize))
+		const uint64 RequiredHalfByteSize = Align(HalfStride * Owner->GetNumHalfComponents(), uint32(GNiagaraGPUDataBufferChunkSize));
+		const uint64 CurrentHalfByteSize = GPUBufferHalf.NumBytes;
+		if ((RequiredHalfByteSize > CurrentHalfByteSize) || (RequiredHalfByteSize * uint64(GNiagaraGPUDataBufferShrinkFactor) < CurrentHalfByteSize))
 		{
 			if (GPUBufferHalf.Buffer)
 			{
@@ -913,9 +916,9 @@ void FNiagaraDataBuffer::AllocateGPU(FRHICommandListBase& RHICmdList, uint32 InN
 		}
 
 		// Int buffer requires growing or shrinking?
-		const int32 RequiredInt32ByteSize = Align(Int32Stride * Owner->GetNumInt32Components(), GNiagaraGPUDataBufferChunkSize);
-		const int32 CurrentInt32ByteSize = (int32)GPUBufferInt.NumBytes;
-		if ((RequiredInt32ByteSize > CurrentInt32ByteSize) || (RequiredInt32ByteSize * GNiagaraGPUDataBufferShrinkFactor < CurrentInt32ByteSize))
+		const uint64 RequiredInt32ByteSize = Align(Int32Stride * Owner->GetNumInt32Components(), uint32(GNiagaraGPUDataBufferChunkSize));
+		const uint64 CurrentInt32ByteSize = GPUBufferInt.NumBytes;
+		if ((RequiredInt32ByteSize > CurrentInt32ByteSize) || (RequiredInt32ByteSize * uint64(GNiagaraGPUDataBufferShrinkFactor) < CurrentInt32ByteSize))
 		{
 			if (GPUBufferInt.Buffer)
 			{
