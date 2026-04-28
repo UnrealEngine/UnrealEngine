@@ -492,6 +492,9 @@ namespace UnrealIdentifiers
 	extern UNREALUSDWRAPPER_API const pxr::TfToken SubdivisionAPI;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken SubdivisionLevel;
 
+	extern UNREALUSDWRAPPER_API const FString StaticMeshBuildSettingsAPI;
+	extern UNREALUSDWRAPPER_API const FString NaniteBuildSettingsAPI;
+
 	/* Attribute name when assigning Unreal materials to UsdGeomMeshes */
 	extern UNREALUSDWRAPPER_API const pxr::TfToken MaterialAssignment;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Unreal;
