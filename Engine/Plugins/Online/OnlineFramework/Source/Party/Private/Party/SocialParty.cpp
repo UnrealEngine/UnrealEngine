@@ -95,6 +95,11 @@ const USocialParty* FPartyRepData::GetOwnerParty() const
 	return OwnerParty.Get();
 }
 
+void FPartyRepData::PostReplication(const FOnlinePartyRepDataBase& OldData, TSharedPtr<FStreamableHandle> InResourceHandle)
+{
+	OnPostReplicationProcessedEvent.Broadcast();
+}
+
 
 //////////////////////////////////////////////////////////////////////////
 // USocialParty
@@ -130,6 +135,15 @@ static FAutoConsoleVariableRef CVar_LimitJoinInProgressResponses(
 	LimitJoinInProgressResponses,
 	TEXT("Sort, deduplicate, and cap join-in-progress responses stored in member rep data.\n")
 	TEXT("1 Enables. 0 disables."),
+	ECVF_Default);
+
+static int32 GateInitOnRepDataProcessed = 1;
+static FAutoConsoleVariableRef CVar_GateInitOnRepDataProcessed(
+	TEXT("Party.GateInitOnRepDataProcessed"),
+	GateInitOnRepDataProcessed,
+	TEXT("Whether USocialParty initialization waits for FPartyRepData::PostReplication\n")
+	TEXT("1 = wait (default; OnPartyJoined sees populated rep data).\n")
+	TEXT("0 = legacy behavior, flip on receipt regardless of async asset state."),
 	ECVF_Default);
 
 bool USocialParty::IsJoiningDuringLoadEnabled()
@@ -500,6 +514,7 @@ void USocialParty::InitializeParty(const TSharedRef<const FOnlineParty>& InOssPa
 	if (ensure(!OssParty.IsValid()))
 	{
 		PartyDataReplicator->SetOwningParty(*this);
+		PartyDataReplicator->OnPostReplicationProcessed().AddUObject(this, &USocialParty::NotifyRepDataProcessed);
 
 		OssParty = InOssParty;
 		CurrentConfig = *InOssParty->GetConfiguration();
@@ -565,7 +580,7 @@ void USocialParty::TryFinishInitialization()
 {
 	if (!bIsInitialized)
 	{
-		IOnlinePartyPtr PartyInterface = Online::GetPartyInterfaceChecked(GetWorld()); 
+		IOnlinePartyPtr PartyInterface = Online::GetPartyInterfaceChecked(GetWorld());
 		uint32 OSSMemberCount = PartyInterface->GetPartyMemberCount(*OwningLocalUserId, GetPartyId());
 
 		if (OSSMemberCount == PartyMembersById.Num() && bHasReceivedRepData)
@@ -574,6 +589,16 @@ void USocialParty::TryFinishInitialization()
 			OnInitializationCompletePreNotify().Broadcast(*this);
 			GetSocialManager().NotifyPartyInitialized(*this);
 		}
+	}
+}
+
+void USocialParty::NotifyRepDataProcessed()
+{
+	// Must fully apply the rep data update before broadcasting initialization complete
+	if (!bHasReceivedRepData)
+	{
+		bHasReceivedRepData = true;
+		TryFinishInitialization();
 	}
 }
 
@@ -890,7 +915,8 @@ void USocialParty::HandlePartyDataReceived(const FUniqueNetId& LocalUserId, cons
 	{
 		check(PartyDataReplicator.IsValid());
 		PartyDataReplicator.ProcessReceivedData(this, PartyData);
-		if (!bHasReceivedRepData)
+
+		if (GateInitOnRepDataProcessed == 0 && !bHasReceivedRepData)
 		{
 			bHasReceivedRepData = true;
 			TryFinishInitialization();
