@@ -15,8 +15,11 @@
 #include "HttpModule.h"
 #include "Http.h"
 #include "PlatformHttp.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "Stats/Stats.h"
 #include "Templates/UnrealTemplate.h"
+
+CSV_DEFINE_CATEGORY(HttpRequest, true);
 
 TAutoConsoleVariable<int32> CVarHttpMaxConcurrentRequests(
 	TEXT("http.MaxConcurrentRequests"),
@@ -37,6 +40,42 @@ TAutoConsoleVariable<bool> CVarHttpRequestPriorityEnabled(
 	TEXT("Whether to enable http request priority in the queue when max requests limit reached."),
 	ECVF_SaveForNextBoot
 );
+
+TAutoConsoleVariable<bool> CVarHttpCsvRegions(
+	TEXT("http.csvRegions"),
+	false,
+	TEXT("Add CSV regions for requests"),
+	ECVF_Default
+);
+
+static void CsvRegion(const FHttpRequestCommon* Request, bool bBegin)
+{
+#if CSV_PROFILER_STATS && !UE_BUILD_SHIPPING
+	if (CVarHttpCsvRegions.GetValueOnAnyThread(true) && FCsvProfiler::Get()->IsCategoryEnabled(CSV_CATEGORY_INDEX(HttpRequest)))
+	{
+		// Trim the https:// and anything passed via URL params
+		FString Name = Request->GetURL();
+		if (Name.StartsWith(TEXT("https://")))
+		{
+			Name.RightChopInline(8);
+		}
+		int32 Index;
+		if (Name.FindChar(TCHAR('?'), Index))
+		{
+			Name.MidInline(0, Index);
+		}
+		Name = FString::Printf(TEXT("%s (%s)"), *Name, *Request->GetVerb());
+		if (bBegin)
+		{
+			CSV_REGION_BEGIN(HttpRequest, *Name);
+		}
+		else
+		{
+			CSV_REGION_END(HttpRequest, *Name);
+		}
+	}
+#endif
+}
 
 extern TAutoConsoleVariable<bool> CVarHttpRemoveRequestUsingHttpThreadPolicyOnHttpThread;
 
@@ -334,6 +373,7 @@ void FHttpThreadBase::StartRequestsWaitingInQueue(TArray<FHttpRequestCommon*>& R
 				HttpManager.RecordMaxTimeToWaitInQueue(DurationInQueue);
 			}
 
+			CsvRegion(ReadyThreadedRequest, true);
 			if (StartThreadedRequest(ReadyThreadedRequest))
 			{
 				RunningThreadedRequestsCounter++;
@@ -404,6 +444,7 @@ void FHttpThreadBase::FinishRequestsFromHttpThreadWithCallbacks(TArray<FHttpRequ
 		{
 			SCOPE_CYCLE_COUNTER(STAT_HTTPThread_CompleteThreadedRequest);
 
+			CsvRegion(Request, false);
 			CompleteThreadedRequest(Request);
 
 			FHttpRequestRef RequestRef = Request->AsShared();
