@@ -285,16 +285,6 @@ FUAFAnimNodePtr FUAFPoseHistoryNodeData::CreateInstance(FUAFAnimGraphUpdateConte
 	return MakeAnimNode<FUAFPoseHistoryNode>(Context, *this);
 }
 
-void* FUAFPoseHistoryNodeData::GetInterface(FUAFAnimNodeInterfaceId Id)
-{
-	if (Child.IsValid())
-	{
-		return Child->GetInterface(Id);
-	}
-
-	return nullptr;
-}
-
 #if UAF_TRACE_ENABLED
 	FString FUAFPoseHistoryNode::GetDebugName() const
 	{

@@ -93,7 +93,6 @@ struct FUAFPoseHistoryNodeData : public FUAFModifierAnimNodeData
 	FAnimNextHistoryCollectorTraitSharedData Settings;
 
 	virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
-	virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
 };
 	
 }
