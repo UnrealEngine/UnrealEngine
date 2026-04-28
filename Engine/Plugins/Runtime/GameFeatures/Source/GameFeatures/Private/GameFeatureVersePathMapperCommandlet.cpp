@@ -684,6 +684,8 @@ namespace GameFeatureVersePathMapper
 		// At runtime in a cooked build (no cook target platform), prefer the pre-built binary produced by the commandlet.
 		// The binary provides a stable mapping that does not depend on the AR being loaded or mounted,
 		// which is not guaranteed in cooked builds after map load and AR unmounting.
+		/*
+		// Disabling due to read failures on server.
 		if (TargetPlatform == nullptr && FIoDispatcherInternal::HasPackageData())
 		{
 			const FString BinaryPath = GetVerseLookupBinaryPath();
@@ -700,6 +702,7 @@ namespace GameFeatureVersePathMapper
 				UE_LOGFMT(LogGameFeatureVersePathMapper, Warning, "BuildLookup: failed to deserialize binary '{Path}', falling back to AR scan", BinaryPath);
 			}
 		}
+		*/
 
 		const TMap<FString, int32> GFPChunks = DevAR ? FindGFPChunks(*DevAR, ReferencedPackageNames) : FindGFPChunks();
 		const TArray<FDLCInfo> DLCInfos = FindGFPToDLC(TargetPlatform);
@@ -879,12 +882,13 @@ namespace GameFeatureVersePathMapper
 						// Dependency is not a GFP
 						continue;
 					}
-
+					/*
 					TValueOrError<FString, FString> DependencyURLInfo = Policy.ResolvePluginDependency(PluginURLFromFile, Dependency.Name);
 					if (DependencyURLInfo.HasError() || DependencyURLInfo.GetValue().IsEmpty())
 					{
 						continue;
 					}
+					*/
 
 					if (!Dependency.IsSupportedTargetPlatform(TargetPlatformName))
 					{
