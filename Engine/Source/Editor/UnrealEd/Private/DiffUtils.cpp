@@ -417,6 +417,19 @@ FResolvedProperty FPropertySoftPath::Resolve(const UStruct* Struct, const void* 
 				NextProperty = MapHelper.GetValueProperty();
 				NextBlock = MapHelper.FindNthPairPtr(PropertyIndex);
 			}
+			else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
+			{
+				const UObject* NextObject = ObjectProperty->GetObjectPropertyValue_InContainer(CurrentBlock, PropertyIndex);
+				NextBlock = NextObject;
+				NextClass = NextObject ? NextObject->GetClass() : nullptr;
+				continue;
+			}
+			else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+			{
+				NextBlock = StructProperty->ContainerPtrToValuePtr<void>(CurrentBlock, PropertyIndex);
+				NextClass = StructProperty->Struct;
+				continue;
+			}
 		}
 		
 		CurrentBlock = NextBlock;
