@@ -26,14 +26,6 @@ namespace UE::ToolsetRegistry
 		explicit FFunctionLibraryToolset(TSubclassOf<UToolsetDefinition> LibraryClass);
 
 		//~ Begin FToolset API
-		// Executes a tool with the given name and JSON input, returning a future with the JSON
-		// output.
-		virtual TFuture<TValueOrError<FString, FString>> ExecuteTool(
-			const FString& ToolName, const FString& JsonInput) override;
-
-		// Returns the JSON schema for the toolset
-		virtual FString GetToolsetJsonSchema() const override;
-
 		// Returns the name of the toolset
 		virtual FString GetToolsetName() const override
 		{
@@ -65,6 +57,15 @@ namespace UE::ToolsetRegistry
 
 		// Get qualified name for toolset class.
 		static FString GetToolsetClassName(const UClass* InClass);
+
+	protected:
+		// Executes a tool with the given name and JSON input, returning a future with the JSON
+		// output.
+		virtual TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
+			const FString& ToolName, const FString& JsonInput) override;
+
+		// Returns the JSON schema for the toolset
+		virtual FString GetJsonSchemaInternal() const override;
 
 	private:
 		// The wrapped toolset function library

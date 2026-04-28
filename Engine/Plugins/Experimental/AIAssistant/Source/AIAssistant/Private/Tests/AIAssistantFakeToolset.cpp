@@ -15,7 +15,7 @@ namespace UE::AIAssistant
 
 	FFakeToolset::~FFakeToolset() = default;
 
-	TFuture<TValueOrError<FString, FString>> FFakeToolset::ExecuteTool(
+	TFuture<TValueOrError<FString, FString>> FFakeToolset::ExecuteToolInternal(
 		const FString& ToolName, const FString& JsonInput)
 	{
 		TSharedPtr<TPromise<TValueOrError<FString, FString>>> Promise;
@@ -35,7 +35,7 @@ namespace UE::AIAssistant
 			});
 	}
 
-	FString FFakeToolset::GetToolsetJsonSchema() const
+	FString FFakeToolset::GetJsonSchemaInternal() const
 	{
 		// This does not generate actual JSON schema. This is just a simplified form
 		// for testing.
