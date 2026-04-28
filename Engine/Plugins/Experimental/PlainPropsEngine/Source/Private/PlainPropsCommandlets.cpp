@@ -11,6 +11,7 @@
 #include "Misc/AsciiSet.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/PackageReload.h"
@@ -78,22 +79,39 @@ static void FlushAsyncOperations(const TCHAR* Context)
 #endif
 }
 
-static void LoadObject(TArray<UObject*>& Out, FStringView AssetString)
+static void LoadObjectsString(TArray<UObject*>& Out, FStringView AssetString)
 {
-	int32 CommaIndex;
-	while (AssetString.FindChar(',', CommaIndex))
+	while (!AssetString.IsEmpty())
 	{
-		FSoftObjectPath AssetPath(AssetString.Left(CommaIndex)); 
-		UObject* Object = AssetPath.TryLoad();
-		checkf(Object, TEXT("Failed to load %s (%s)"), *AssetPath.ToString(), *FString(AssetString.Left(CommaIndex)));
-		Out.Add(Object);
-		AssetString.RightChopInline(CommaIndex + 1);
-	}
+		int32 CommaIdx;
+		bool bHasMore = AssetString.FindChar(',', CommaIdx);
+		FStringView PathStr = bHasMore ? AssetString.Left(CommaIdx) : AssetString;
+		AssetString.RightChopInline(bHasMore ? CommaIdx + 1 : AssetString.Len());
 
-	FSoftObjectPath AssetPath(AssetString);
-	UObject* Object = AssetPath.TryLoad();
-	checkf(Object, TEXT("Failed to load %s (%s)"), *AssetPath.ToString(), *FString(AssetString));
-	Out.Add(Object);
+		if (!PathStr.IsEmpty())
+		{
+			FSoftObjectPath AssetPath(PathStr);
+			UObject* Object = AssetPath.TryLoad();
+			checkf(Object, TEXT("Failed to load %s (%s)"), *AssetPath.ToString(), *FString(PathStr));
+			Out.Add(Object);
+		}
+	}
+}
+
+static void LoadObjectsFile(TArray<UObject*>& Out, FStringView FileString)
+{
+	FString FilePath(FileString.RightChop(5));
+	FString AssetString;
+	if (FFileHelper::LoadFileToString(AssetString, *FilePath))
+	{
+		AssetString.ReplaceInline(TEXT("\r\n"), TEXT(","), ESearchCase::CaseSensitive);
+		AssetString.ReplaceInline(TEXT("\n"), TEXT(","), ESearchCase::CaseSensitive);
+		LoadObjectsString(Out, AssetString);
+	}
+	else
+	{
+		checkf(false, TEXT("Failed to read assets file '%s'"), *FilePath);
+	}
 }
 
 static void LoadObjectsTest(TArray<UObject*>& Out)
@@ -177,9 +195,13 @@ static TArray<UObject*> LoadObjects(FStringView Params)
 	{
 		LoadObjectsTest(Objects);
 	}
+	else if (AssetString.StartsWith(TEXT("file:")))
+	{
+		LoadObjectsFile(Objects, AssetString);
+	}
 	else
 	{
-		LoadObject(Objects, AssetString);
+		LoadObjectsString(Objects, AssetString);
 	}
 
 	return Objects;
