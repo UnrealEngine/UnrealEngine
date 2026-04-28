@@ -141,6 +141,13 @@ public:
 	/** Cycle to the previous direct manipulation target on the selected node */
 	TSharedPtr< FUICommandInfo > CycleDirectManipulationTargetPrev;
 
+
+	/** Cycle to the next direct manipulation target on the selected node */
+	TSharedPtr< FUICommandInfo > CycleDirectManipulationTargetNext;
+
+	/** Cycle to the previous direct manipulation target on the selected node */
+	TSharedPtr< FUICommandInfo > CycleDirectManipulationTargetPrev;
+
 	/** Isolate linked anim tracks for every binding in the current Sequencer */
 	TSharedPtr< FUICommandInfo > IsolateLinkedAnimTracks;
 
