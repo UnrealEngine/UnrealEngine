@@ -54,8 +54,7 @@ class FAssetProcessorManager
 public:
 
 	SEMANTICSEARCH_API static FAssetProcessorManager& Get();
-
-	SEMANTICSEARCH_API bool StarCachingAsset(FAssetData&& InAssetData);
+	
 	SEMANTICSEARCH_API bool GetCaptionData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetCaptionResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable);
 	SEMANTICSEARCH_API bool GetEmbeddingData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetEmbeddingResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable, bool bBuildOnMiss = true);
 	SEMANTICSEARCH_API bool GetQuantizedEmbeddingData(const FAssetData& InAssetData, const FIoHash& CodebookHash,

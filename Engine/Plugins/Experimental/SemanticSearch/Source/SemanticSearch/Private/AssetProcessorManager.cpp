@@ -163,14 +163,6 @@ namespace UE::SemanticSearch
 		return true;
 	}
 
-	bool FAssetProcessorManager::StarCachingAsset(FAssetData&& InAssetData)
-	{
-		return GetOrCreateTask(InAssetData, [](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& Task)
-		{
-			Task->CacheData();
-		});
-	}
-
 	bool FAssetProcessorManager::GetCaptionData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetCaptionResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable)
 	{
 		return GetOrCreateTask(InAssetData, [&InOnDataAvailable](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& Task)
