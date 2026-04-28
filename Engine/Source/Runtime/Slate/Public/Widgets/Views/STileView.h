@@ -161,11 +161,6 @@ public:
 		
 		SLATE_ARGUMENT(bool, WrapHorizontalNavigation);
 
-		/** When true, enables spatially proximate focus routing for cross-list navigation
-		 * and intra-entry navigation within multi-focus entries. Defaults to false.
-		 */
-		SLATE_ARGUMENT(bool, EnableProximateEntryNavigation)
-
 	SLATE_END_ARGS()
 
 	/**
@@ -210,7 +205,6 @@ public:
 		this->OnEnteredBadState = InArgs._OnEnteredBadState;
 
 		this->bWrapHorizontalNavigation = InArgs._WrapHorizontalNavigation;
-		this->bEnableProximateEntryNavigation = InArgs._EnableProximateEntryNavigation;
 
 		// Check for any parameters that the coder forgot to specify.
 		FString ErrorString;
