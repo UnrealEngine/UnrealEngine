@@ -422,7 +422,13 @@ namespace AutomationUtils.Automation
 				InstallBundleSources.Contains("Platform");
 		}
 
-
+		public static bool HasPlatformDLCBundleSource(DirectoryReference ProjectDir, UnrealTargetPlatform Platform, string CustomConfig)
+		{
+			ConfigHierarchy BundleConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.InstallBundle, ProjectDir, Platform, CustomConfig);
+			return 
+				BundleConfig.GetArray("InstallBundleManager.BundleSources", "DefaultBundleSources", out List<string> InstallBundleSources) && 
+				InstallBundleSources.Contains("PlatformDLC");
+		}
 
 		// Searches through all tagged files in a manifest, and determines virtual bundle tags from any files with multiple tags
 		//	Virtual bundles should always contain 'virtual' in their name
