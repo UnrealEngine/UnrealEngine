@@ -14,7 +14,7 @@ ULevelCapture::ULevelCapture(const FObjectInitializer& Init)
 
 void ULevelCapture::SetPrerequisiteActor(AActor* InPrerequisiteActor)
 {
-	PrerequisiteActorId = TLazyObjectPtr<>(InPrerequisiteActor).GetUniqueID().GetGuid();
+	PrerequisiteActorId = FUniqueObjectGuid::GetOrCreateIDForObject(InPrerequisiteActor).GetGuid();
 }
 
 void ULevelCapture::Initialize(TSharedPtr<FSceneViewport> InViewport, int32 PIEInstance)
@@ -37,17 +37,17 @@ void ULevelCapture::OnTick(float DeltaSeconds)
 	if (!Actor)
 	{
 		// We need to look the actor up
-		TLazyObjectPtr<AActor> LazyActor;
+		FUniqueObjectGuid ActorGuid;
 		if (PIECaptureInstance != -1)
 		{
-			LazyActor = FUniqueObjectGuid(PrerequisiteActorId).FixupForPIE(PIECaptureInstance);
+			ActorGuid = FUniqueObjectGuid(PrerequisiteActorId).FixupForPIE(PIECaptureInstance);
 		}
 		else
 		{
-			LazyActor = FUniqueObjectGuid(PrerequisiteActorId);
+			ActorGuid = FUniqueObjectGuid(PrerequisiteActorId);
 		}
 
-		PrerequisiteActor = Actor = LazyActor.Get();
+		PrerequisiteActor = Actor = Cast<AActor>(ActorGuid.ResolveObject());
 	}
 
 	if (Actor && Actor->GetWorld() && !Actor->GetWorld()->HasBegunPlay())
