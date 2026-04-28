@@ -1738,52 +1738,9 @@ void FOnDemandIoStore::ReleaseContent(FOnDemandInternalContentHandle& ContentHan
 	}
 #endif // !UE_BUILD_SHIPPING
 
-	FOnDemandFlushLastAccessArgs FlushLastAccessArgs;
-	FlushLastAccessArgs.bForceLastAccessDirty = false;
-
+	if (Installer.IsValid())
 	{
-		UE::TUniqueLock Lock(ContainerMutex);
-
-		for (FSharedOnDemandContainer& Container : Containers)
-		{
-			if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand))
-			{
-				continue;
-			}
-
-			const int32 RemoveIndex = Container->ChunkEntryReferences.IndexOfByPredicate(
-				[ContentHandleId = ContentHandle.HandleId()](const FOnDemandChunkEntryReferences& Refs)
-				{
-					return Refs.ContentHandleId == ContentHandleId;
-				}
-			);
-
-			if (RemoveIndex == INDEX_NONE)
-			{
-				continue;
-			}
-
-			// Note: A referencer is only added to the first container found that has a chunk, and the
-			// referencer is not added the same container more than once. So once the refrencer is removed,
-			// we only need to inspect the current container for unreffed chunks.
-
-			FlushLastAccessArgs.RemovedChunkEntryReferences.Add(MakeTuple(
-				Container,
-				MoveTemp(Container->ChunkEntryReferences[RemoveIndex].Indices)
-			));
-			Container->ChunkEntryReferences.RemoveAtSwap(RemoveIndex);
-		}
-	}
-
-	// Package store needs to be aware of install state
-	if (ensureMsgf(PackageStoreBackend, TEXT("PackageStoreBackend is null, is this a prefork server?")))
-	{
-		PackageStoreBackend->NeedsUpdate(EOnDemandPackageStoreUpdateMode::ReferencedPackages);
-	}
-
-	if (FlushLastAccessArgs.RemovedChunkEntryReferences.IsEmpty() == false)
-	{
-		FlushLastAccess(MoveTemp(FlushLastAccessArgs), nullptr);
+		Installer->ScheduleReleaseContentRequestTask(ContentHandle.HandleId());
 	}
 }
 
