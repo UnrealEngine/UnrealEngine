@@ -11,6 +11,7 @@
 #include "Render/Viewport/Containers/DisplayClusterViewport_PostRenderSettings.h"
 #include "Render/Viewport/Containers/DisplayClusterViewportProxy_Context.h"
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameEnums.h"
+#include "Render/Viewport/Containers/DisplayClusterViewportFrameData.h"
 #include "Render/Viewport/IDisplayClusterViewportConfigurationProxy.h"
 
 #include "Misc/DisplayClusterColorEncoding.h"
@@ -31,6 +32,10 @@ public:
 	/** Get TSharedPtr from self. */
 	virtual TSharedPtr<IDisplayClusterViewportProxy, ESPMode::ThreadSafe> ToSharedPtr() = 0;
 	virtual TSharedPtr<const IDisplayClusterViewportProxy, ESPMode::ThreadSafe> ToSharedPtr() const = 0;
+
+	/** Get TSharedRef from self. */
+	virtual TSharedRef<IDisplayClusterViewportProxy, ESPMode::ThreadSafe> ToSharedRef() = 0;
+	virtual TSharedRef<const IDisplayClusterViewportProxy, ESPMode::ThreadSafe> ToSharedRef() const = 0;
 
 	/** Returns the usage flags of the viewport. */
 	virtual EDisplayClusterViewportFlags GetViewportFlags() const = 0;
@@ -66,6 +71,12 @@ public:
 	/** Return viewport proxy contexts data. */
 	virtual const TArray<FDisplayClusterViewport_Context>& GetContexts_RenderThread() const = 0;
 
+	/** Get the frame data snapshot captured for the current frame. */
+	virtual const FDisplayClusterViewportFrameData& GetFrameData_RenderThread() const = 0;
+
+	/** Get the frame data snapshot captured during the previous frame. */
+	virtual const FDisplayClusterViewportFrameData& GetPrevFrameData_RenderThread() const = 0;
+
 	/**
 	* Return color-encoding information for the resource
 	* 
@@ -91,6 +102,30 @@ public:
 	 * @return - true if success
 	 */
 	virtual bool GetResourcesWithRects_RenderThread(const EDisplayClusterViewportResourceType InResourceType, TArray<FRHITexture*>& OutResources, TArray<FIntRect>& OutRects) const = 0;
+
+	/** Set a per-frame resource override for the given resource type.
+	 * The override shadows the normal resource-fetch path for this frame only and is cleared automatically at the start of the next frame.
+	 * Pass an empty InResources to remove any existing override for InResourceType.
+	 *
+	 * @param InResourceType - resource type to override (RTT, Shader, MIPS, etc)
+	 * @param InResources    - RHI resources to use instead of the viewport's own, one entry per context; pass empty to clear
+	 * @param InOptRects     - [optional] subrect within each resource; if null, the full texture extent is used
+	 *
+	 * @return - true if the override was stored (or cleared) successfully
+	 * @see GetResourcesOverride_RenderThread
+	 */
+	virtual bool SetResourcesOverride_RenderThread(const EDisplayClusterViewportResourceType InResourceType, const TArray<FRHITexture*>& InResources, const TArray<FIntRect>* InOptRects = nullptr) const = 0;
+
+	/** Get the active per-frame resource override for the given resource type, if one was set this frame via SetResourcesOverride_RenderThread.
+	 *
+	 * @param InResourceType - resource type to query (RTT, Shader, MIPS, etc)
+	 * @param OutResources   - [Out] overriding RHI resources, one entry per context
+	 * @param OutOptRects    - [optional, Out] subrects for each resource; not written if null
+	 *
+	 * @return - true if an override is active for InResourceType this frame
+	 * @see SetResourcesOverride_RenderThread
+	 */
+	virtual bool GetResourcesOverride_RenderThread(const EDisplayClusterViewportResourceType InResourceType, TArray<FRHITexture*>& OutResources, TArray<FIntRect>* OutOptRects = nullptr) const = 0;
 
 	/** Copy resource contexts by type
 	 *

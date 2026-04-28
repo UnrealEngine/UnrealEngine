@@ -153,6 +153,21 @@ bool FDisplayClusterRenderFrameSettings::ShouldUseHoldout() const
 	return false;
 }
 
+bool FDisplayClusterRenderFrameSettings::IsICVFXEnabled() const
+{
+	// MoviePipeline instances can't use ICVFX yet.
+	switch (RenderMode)
+	{
+	case EDisplayClusterRenderFrameMode::MRG_Mono:
+	case EDisplayClusterRenderFrameMode::MRG_Stereo:
+	case EDisplayClusterRenderFrameMode::MRQ_Mono:
+	case EDisplayClusterRenderFrameMode::MRQ_Stereo:
+		return false;
+	}
+
+	return true;
+}
+
 bool FDisplayClusterRenderFrameSettings::IsPreviewRendering() const
 {
 	if (RenderMode == EDisplayClusterRenderFrameMode::PreviewInScene

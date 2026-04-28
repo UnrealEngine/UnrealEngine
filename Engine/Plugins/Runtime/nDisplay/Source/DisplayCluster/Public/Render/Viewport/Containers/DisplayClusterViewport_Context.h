@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "StereoRendering.h"
 #include "ShowFlags.h"
-
+#include "Camera/CameraTypes.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_Enums.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_EyeAdaptation.h"
 
@@ -37,6 +37,16 @@ public:
 			: ProjectionData.ProjectionAngles;
 	}
 
+	/**
+	 * Returns the viewport content rect within the render target, excluding overscan padding.
+	 */
+	inline const FIntRect& GetViewportContentRect() const
+	{
+		return ProjectionData.bUseOverscan
+			? OverscanInnerRenderTargetRect 
+			: RenderTargetRect;
+	}
+
 public:
 	/**
 	* Declare all bitfields together to avoid alignment and padding.
@@ -62,6 +72,9 @@ public:
 	// References to IStereoRendering
 	EStereoscopicPass StereoscopicPass;
 	int32             StereoViewIndex;
+
+	// Cached ViewInfo
+	TOptional<FMinimalViewInfo> CachedViewPoint;
 
 	struct FCachedViewData
 	{

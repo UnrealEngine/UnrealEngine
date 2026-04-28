@@ -9,6 +9,7 @@
 #include "Render/Viewport/Containers/DisplayClusterViewport_RenderSettingsICVFX.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_PostRenderSettings.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_OverscanRuntimeSettings.h"
+#include "Render/Viewport/Containers/DisplayClusterViewportFrameData.h"
 
 class IDisplayClusterProjectionPolicy;
 class FDisplayClusterViewportResource;
@@ -54,8 +55,8 @@ public:
 	// Projection policy instance that serves this viewport
 	TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> ProjectionPolicy;
 
-	// Viewport contexts (left/center/right eyes)
-	TArray<FDisplayClusterViewport_Context>      Contexts;
+	/** Frame data snapshot for the current frame (contexts, cached view info). */
+	FDisplayClusterViewportFrameData CurrentFrameData;
 
 	// Unified repository of viewport resources
 	FDisplayClusterViewportResources Resources;
