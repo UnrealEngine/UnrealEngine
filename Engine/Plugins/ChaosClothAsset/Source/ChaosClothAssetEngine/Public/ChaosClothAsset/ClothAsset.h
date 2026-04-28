@@ -77,7 +77,7 @@ public:
 #endif
 	//~ End USkinnedAsset interface
 
-	UE_DEPRECATED(5.7, "Use SetClothCollections() or GetClothCollectionsInternal() instead.")
+	UE_DEPRECATED(5.7, "Use GetClothCollections() const, SetClothCollections(), or GetClothCollectionsInternal() instead.")
 	TArray<TSharedRef<const FManagedArrayCollection>>& GetClothCollections()
 	{
 		return GetClothCollectionsInternal();
