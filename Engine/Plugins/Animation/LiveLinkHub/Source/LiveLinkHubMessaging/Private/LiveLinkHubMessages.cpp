@@ -147,11 +147,12 @@ void FLiveLinkHubTimecodeSettings::AssignTimecodeSettingsAsProviderToEngine() co
 		}
 
 		LiveLinkProvider->OverrideFrameRate = DesiredFrameRate;
+		LiveLinkProvider->bOverrideFrameRate = true;
 		LiveLinkProvider->FrameDelay = FrameDelay;
 		LiveLinkProvider->BufferSize = BufferSize;
 		LiveLinkProvider->Evaluation = OverrideEvaluationType ? *OverrideEvaluationType : EvaluationType;
 		GEngine->SetTimecodeProvider(LiveLinkProvider);
-		UE_LOGF(LogLiveLinkHubMessages, Display, "Live Link Timecode provider assigned to %ls.", *SubjectName.ToString());
+		UE_LOGF(LogLiveLinkHubMessages, Display, "Live Link Timecode provider assigned to %ls at %ls", *SubjectName.ToString(), *DesiredFrameRate.ToPrettyText().ToString());
 	}
 	else
 	{
@@ -174,7 +175,12 @@ FLiveLinkHubTimecodeSettings FLiveLinkHubTimecodeSettings::FromTimecodeProvider(
 	{
 		Settings.Source = ELiveLinkHubTimecodeSource::UseSubjectName;
 		Settings.SubjectName = LiveLinkProvider->SubjectKey.SubjectName;
-		Settings.DesiredFrameRate = LiveLinkProvider->OverrideFrameRate;
+		Settings.DesiredFrameRate = LiveLinkProvider->GetQualifiedFrameTime().Rate;
+		//If the user has bOverrideFrameRate = true, use the override frame rate.
+		if(LiveLinkProvider->bOverrideFrameRate)
+		{
+			Settings.DesiredFrameRate = LiveLinkProvider->OverrideFrameRate;
+		}
 		Settings.FrameDelay = LiveLinkProvider->FrameDelay;
 		Settings.BufferSize = LiveLinkProvider->BufferSize;
 		Settings.EvaluationType = LiveLinkProvider->Evaluation;
