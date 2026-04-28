@@ -33,7 +33,7 @@ if [ ! -d "${DownloadedNodeFolder}" ]; then
 fi
 
 
-if [ -d "${DownloadedNodeFolder}" ]; then
+if [ -d "${NodeFolderBasePath}/${DownloadedNodeFolder}" ]; then
   # Add downloaded nodejs version to be first in line
   echo Using downloaded NodeJS version
   export PATH="${NodeFolderBasePath}/${DownloadedNodeFolder}/bin:$PATH"
