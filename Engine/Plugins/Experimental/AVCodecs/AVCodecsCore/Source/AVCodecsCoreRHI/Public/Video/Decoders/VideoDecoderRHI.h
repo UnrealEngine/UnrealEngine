@@ -73,7 +73,7 @@ public:
 			break;
 #endif
 		default:
-			return FAVResult(EAVResult::ErrorCreating, FString::Printf(TEXT("RHI type %d not supported"), GDynamicRHI->GetInterfaceType()), TEXT("RHI"));
+			return FAVResult(EAVResult::ErrorCreating, FString::Printf(TEXT("RHI type %d not supported"), EnumToUnderlyingType(GDynamicRHI->GetInterfaceType())), TEXT("RHI"));
 		}
 
 		if (!IsOpen())

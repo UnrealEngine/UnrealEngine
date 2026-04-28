@@ -57,7 +57,7 @@ FString ToString(EAVResult Result)
 	CASE(Success);
 		
 	default:
-		return FString::Printf(TEXT("%d"), Result);
+		return FString::Printf(TEXT("%d"), EnumToUnderlyingType(Result));
 	}
 
 #undef CASE

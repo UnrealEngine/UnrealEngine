@@ -1641,7 +1641,7 @@ FContentBrowserDataCompiledFilter SPathView::CreateCompiledFolderFilter() const
 	DataFilter.ItemAttributeFilter = GetContentBrowserItemAttributeFilter();
 
 	UE_LOGF(LogPathView, VeryVerbose, "[%ls] bDisplayPluginFolders:%d ItemCategoryFilter:%d ItemAttributeFilter:%d", 
-		*WriteToString<256>(OwningContentBrowserName), bDisplayPluginFolders, DataFilter.ItemCategoryFilter, DataFilter.ItemAttributeFilter);
+		*WriteToString<256>(OwningContentBrowserName), bDisplayPluginFolders, EnumToUnderlyingType(DataFilter.ItemCategoryFilter), EnumToUnderlyingType(DataFilter.ItemAttributeFilter));
 
 	TSharedPtr<FPathPermissionList> CombinedFolderPermissionList = ContentBrowserUtils::GetCombinedFolderPermissionList(FolderPermissionList, bAllowReadOnlyFolders ? nullptr : WritableFolderPermissionList);
 

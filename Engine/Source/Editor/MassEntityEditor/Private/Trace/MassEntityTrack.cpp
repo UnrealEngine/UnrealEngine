@@ -306,7 +306,7 @@ FText FEntityTrack::GetStepCommandTooltipInternal(const RewindDebugger::EStepMod
 	case EStepMode::Backward:
 		return LOCTEXT("StepBackwardTooltip", "Step to previous event in Mass Entity track");
 	default:
-		ensureMsgf(false, TEXT("Unhandled step mode value: %d"), StepMode);
+		ensureMsgf(false, TEXT("Unhandled step mode value: %d"), EnumToUnderlyingType(StepMode));
 		break;
 	}
 	return {};

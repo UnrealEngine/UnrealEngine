@@ -3910,7 +3910,7 @@ void FControlRigBaseEditor::SetRigElementTransform(const FRigElementKey& InEleme
 		}
 		default:
 		{
-			ensureMsgf(false, TEXT("Unsupported RigElement Type : %d"), InElement.Type);
+			ensureMsgf(false, TEXT("Unsupported RigElement Type : %d"), EnumToUnderlyingType(InElement.Type));
 			break;
 		}
 	}

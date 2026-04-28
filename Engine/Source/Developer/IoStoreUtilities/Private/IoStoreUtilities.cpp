@@ -5337,7 +5337,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 				PrevMatchedPrefix = &ContainerPrefix;
 				UE_LOGF(LogIoStore, Display,
 					"Applying ordering options override for %ls (cluster-by-order: %d, alpha-sort-clusters: %d, fallback-mode: %d)",
-					*ContainerName, OrderingOptions.bClusterByOrderFilePriority, OrderingOptions.bAlphaSortClusterPackageLists, OrderingOptions.FallbackOrderMode);
+					*ContainerName, OrderingOptions.bClusterByOrderFilePriority, OrderingOptions.bAlphaSortClusterPackageLists, EnumToUnderlyingType(OrderingOptions.FallbackOrderMode));
 				OrderingOptionsOverrides.FindOrAdd(OrderingOptions).Add(ContainerTarget);
 			}
 		}

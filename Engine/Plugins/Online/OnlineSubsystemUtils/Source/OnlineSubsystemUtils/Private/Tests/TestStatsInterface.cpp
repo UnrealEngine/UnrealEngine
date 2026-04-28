@@ -208,7 +208,7 @@ bool FTestStatsInterface::Tick(float DeltaTime)
 	{
 		if (!bOverallSuccess)
 		{
-			UE_LOG_ONLINE_STATS(Log, TEXT("[FTestStatsInterface::Tick] Testing failed in phase %d"), LastTestPhase);
+			UE_LOG_ONLINE_STATS(Log, TEXT("[FTestStatsInterface::Tick] Testing failed in phase %d"), EnumToUnderlyingType(LastTestPhase));
 			CurrentTestPhase = EStatsTestPhase::End;
 		}
 

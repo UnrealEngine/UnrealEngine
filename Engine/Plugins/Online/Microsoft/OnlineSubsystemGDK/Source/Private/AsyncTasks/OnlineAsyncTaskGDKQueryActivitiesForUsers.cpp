@@ -65,12 +65,12 @@ void FOnlineAsyncTaskGDKQueryActivitiesForUsers::ProcessResults()
 				UE_LOG_ONLINE(VeryVerbose, TEXT("  OwnerXuid: %" UINT64_FMT), UserActivity.OwnerXuid);
 				UE_LOG_ONLINE(VeryVerbose, TEXT("  bIsClosed: %d"), UserActivity.Closed);
 				UE_LOG_ONLINE(VeryVerbose, TEXT("  HandleId: %ls"), UTF8_TO_TCHAR(UserActivity.HandleId));
-				UE_LOG_ONLINE(VeryVerbose, TEXT("  JoinRestriction: %d"), UserActivity.JoinRestriction);
+				UE_LOG_ONLINE(VeryVerbose, TEXT("  JoinRestriction: %d"), EnumToUnderlyingType(UserActivity.JoinRestriction));
 				UE_LOG_ONLINE(VeryVerbose, TEXT("  MembersCount: %d"), UserActivity.MembersCount);
 				UE_LOG_ONLINE(VeryVerbose, TEXT("  MaxMembersCount: %d"), UserActivity.MaxMembersCount);
 				UE_LOG_ONLINE(VeryVerbose, TEXT("  MultiplayerSessionReference: %ls"), *FOnlineSessionMpsdGDK::SessionReferenceToUri(UserActivity.SessionReference));
 				UE_LOG_ONLINE(VeryVerbose, TEXT("  TitleId: %d"), UserActivity.TitleId);
-				UE_LOG_ONLINE(VeryVerbose, TEXT("  Visibility: %d"), UserActivity.Visibility);
+				UE_LOG_ONLINE(VeryVerbose, TEXT("  Visibility: %d"), EnumToUnderlyingType(UserActivity.Visibility));
 
 				const bool bHasEmptySlot = UserActivity.MembersCount < UserActivity.MaxMembersCount;
 				const bool bSessionOpen = !UserActivity.Closed;

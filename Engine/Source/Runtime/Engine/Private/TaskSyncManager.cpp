@@ -1274,7 +1274,7 @@ FActiveSyncPoint* FTaskSyncManager::GetOrCreateSyncPoint(FBatchData& BatchData, 
 			NewTickFunction->bHighPriority = false;
 			break;
 		default:
-			ensureMsgf(0, TEXT("Invalid event type %d on sync point %s!"), Description.EventType, *Description.RegisteredName.ToString());
+			ensureMsgf(0, TEXT("Invalid event type %d on sync point %s!"), EnumToUnderlyingType(Description.EventType), *Description.RegisteredName.ToString());
 		}
 
 		switch (Description.ActivationRules)
@@ -1288,7 +1288,7 @@ FActiveSyncPoint* FTaskSyncManager::GetOrCreateSyncPoint(FBatchData& BatchData, 
 			NewTickFunction->bDispatchManually = true;
 			break;
 		default:
-			ensureMsgf(0, TEXT("Invalid activation rules %d on sync point %s!"), Description.ActivationRules, *Description.RegisteredName.ToString());
+			ensureMsgf(0, TEXT("Invalid activation rules %d on sync point %s!"), EnumToUnderlyingType(Description.ActivationRules), *Description.RegisteredName.ToString());
 		}
 
 		FoundData = &BatchData.SyncPointData.Add(SyncData.RegisteredId, MoveTemp(NewTickFunction));

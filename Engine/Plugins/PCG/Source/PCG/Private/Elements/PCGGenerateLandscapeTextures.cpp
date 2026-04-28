@@ -313,7 +313,7 @@ namespace PCGGenerateLandscapeTextures
 					TValueOrError<FIntRect /*OutputRect*/, FLandscapeGrassWeightExporter_RenderThread::EHeightmapTextureInfoError> TextureInfo =
 						Exporter->GetTextureInfoForHeight(LandscapeComponentKeys[ComponentIndex]);
 					// Not supposed to fail : 
-					checkf(!TextureInfo.HasError(), TEXT("Failed to retrieve height map info on component %s : reason : %i"), *LandscapeComponentKeys[ComponentIndex].ToString(), TextureInfo.GetError());
+					checkf(!TextureInfo.HasError(), TEXT("Failed to retrieve height map info on component %s : reason : %i"), *LandscapeComponentKeys[ComponentIndex].ToString(), EnumToUnderlyingType(TextureInfo.GetError()));
 					ComponentHeightOffsets.Add(TextureInfo.GetValue().Min.X);
 				}
 				check(ComponentHeightOffsets.Num() == LandscapeComponentKeys.Num());
@@ -356,7 +356,7 @@ namespace PCGGenerateLandscapeTextures
 						{
 							// It can fail, but only if that's because the grass map is absent from this component
 							checkf(TextureInfo.GetError() == FLandscapeGrassWeightExporter_RenderThread::EGrassmapTextureInfoError::InvalidGrassName,
-								TEXT("Failed to retrieve grass map (%s) info on component %s : reason : %i"), *LandscapeExporterGrassName.ToString() , *LandscapeComponentKeys[ComponentIndex].ToString(), TextureInfo.GetError());
+								TEXT("Failed to retrieve grass map (%s) info on component %s : reason : %i"), *LandscapeExporterGrassName.ToString() , *LandscapeComponentKeys[ComponentIndex].ToString(), EnumToUnderlyingType(TextureInfo.GetError()));
 						}
 						else
 						{

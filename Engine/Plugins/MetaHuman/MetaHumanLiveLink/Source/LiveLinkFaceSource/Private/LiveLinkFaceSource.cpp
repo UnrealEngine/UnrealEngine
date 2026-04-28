@@ -421,7 +421,7 @@ void FLiveLinkFaceSource::ProcessPacket(const FLiveLinkFacePacket& InPacket)
 	FrameData.PropertyValues.Add(1); // DisableFaceOverride
 
 	// Provide the head pose mode value as expected by the preprocessor.
-	FrameData.MetaData.StringMetaData.Add("HeadPoseMode", FString::Printf(TEXT("%i"), HeadPoseMode));
+	FrameData.MetaData.StringMetaData.Add("HeadPoseMode", FString::Printf(TEXT("%i"), EnumToUnderlyingType(HeadPoseMode)));
 
 	SubjectSettings->PreProcess(*(*SubjectStaticData).Cast<FLiveLinkBaseStaticData>(), FrameData);
 

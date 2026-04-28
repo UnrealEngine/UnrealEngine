@@ -158,7 +158,7 @@ int32 UPCGCountUniqueAttributeValuesKernel::ComputeNumCountersRequired(UPCGDataB
 	}
 	else
 	{
-		UE_LOGF(LogPCG, Error, "PCGCountUniqueAttributeValuesKernel: MaxNumUniqueValuesSource (%d) is not valid.", MaxNumUniqueValuesSource);
+		UE_LOGF(LogPCG, Error, "PCGCountUniqueAttributeValuesKernel: MaxNumUniqueValuesSource (%d) is not valid.", EnumToUnderlyingType(MaxNumUniqueValuesSource));
 		return 0;
 	}
 

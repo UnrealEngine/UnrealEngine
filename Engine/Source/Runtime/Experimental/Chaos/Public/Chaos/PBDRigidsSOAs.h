@@ -1300,7 +1300,7 @@ private:
 		auto View = MakeConstParticleView(MoveTemp(SOAViewArray));
 		for (const auto& Particle : View)
 		{
-			ensureAlwaysMsgf(Particle.IsInAnyList(SOA->GetContainerListMask()), TEXT("Particle %s ListMask missing expected SOA bit 0x%x"), *GetParticleDebugName(Particle), SOA->GetContainerListMask());
+			ensureAlwaysMsgf(Particle.IsInAnyList(SOA->GetContainerListMask()), TEXT("Particle %s ListMask missing expected SOA bit 0x%x"), *GetParticleDebugName(Particle), EnumToUnderlyingType(SOA->GetContainerListMask()));
 		}
 	}
 
@@ -1313,7 +1313,7 @@ private:
 		auto View = MakeConstParticleView(MoveTemp(SOAViewArray));
 		for (const auto& Particle : View)
 		{
-			ensureAlwaysMsgf(Particle.IsInAnyList(List.GetContainerListMask()), TEXT("Particle %s ListMask missing expected List bit 0x%x"), *GetParticleDebugName(Particle), List.GetContainerListMask());
+			ensureAlwaysMsgf(Particle.IsInAnyList(List.GetContainerListMask()), TEXT("Particle %s ListMask missing expected List bit 0x%x"), *GetParticleDebugName(Particle), EnumToUnderlyingType(List.GetContainerListMask()));
 		}
 	}
 

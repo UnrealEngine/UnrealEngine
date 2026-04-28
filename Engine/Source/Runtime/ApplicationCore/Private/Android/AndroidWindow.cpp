@@ -711,7 +711,7 @@ bool FAndroidWindow::OnWindowOrientationChanged(EDeviceScreenOrientation DeviceS
 	{
 		GDeviceScreenOrientation = DeviceScreenOrientation;
 		bool bIsPortrait = GDeviceScreenOrientation == EDeviceScreenOrientation::Portrait || GDeviceScreenOrientation == EDeviceScreenOrientation::PortraitUpsideDown;
-		UE_LOGF(LogAndroid, Log, "Window orientation changed: %ls, GDeviceScreenOrientation=%d", bIsPortrait ? TEXT("Portrait") : TEXT("Landscape"), GDeviceScreenOrientation);
+		UE_LOGF(LogAndroid, Log, "Window orientation changed: %ls, GDeviceScreenOrientation=%d", bIsPortrait ? TEXT("Portrait") : TEXT("Landscape"), EnumToUnderlyingType(GDeviceScreenOrientation));
 		GAndroidIsPortrait = bIsPortrait;
 		return true;
 	}

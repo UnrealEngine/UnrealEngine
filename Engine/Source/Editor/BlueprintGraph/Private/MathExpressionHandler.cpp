@@ -181,7 +181,7 @@ FBlueprintCompiledStatement* FKCHandler_MathExpression::GenerateFunctionRPN(UEdG
 						break;
 
 					default:
-						checkf(false, TEXT("Unsupported cast type used in math expression node: %d"), CastParams->Conversion.Type);
+						checkf(false, TEXT("Unsupported cast type used in math expression node: %d"), EnumToUnderlyingType(CastParams->Conversion.Type));
 					}
 
 					check(CastFunction);

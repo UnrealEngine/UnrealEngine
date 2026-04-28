@@ -514,7 +514,7 @@ namespace StorageServer
 		FMemoryWriter BodyAr(SerializationBuffer);
 		BodyAr << *this;
 
-		if (!ensureMsgf(SerializationBuffer.Num() + FJournalPageHeader::SerializedSize <= PageSize, TEXT("Page %u serialized to %i bytes > max size of %" INT64_FMT), PageType, SerializationBuffer.Num() + FJournalPageHeader::SerializedSize, PageSize))
+		if (!ensureMsgf(SerializationBuffer.Num() + FJournalPageHeader::SerializedSize <= PageSize, TEXT("Page %u serialized to %i bytes > max size of %" INT64_FMT), EnumToUnderlyingType(PageType), SerializationBuffer.Num() + FJournalPageHeader::SerializedSize, PageSize))
 		{
 			return false;
 		}

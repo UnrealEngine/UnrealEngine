@@ -1171,7 +1171,7 @@ FGDKContextHandle FOnlineSubsystemGDK::CreateGDKContext(FGDKUserHandle GDKUser)
 			auto DevicePresenceChangedHandler = [](void* Context, uint64_t xuid, XblPresenceDeviceType deviceType, bool isUserLoggedOnDevice)
 			{
 				FUniqueNetIdGDKRef GDKNetId = FUniqueNetIdGDK::Create(xuid);
-				UE_LOG_ONLINE(Verbose, TEXT("Received DevicePresenceChanged Event Player:%s DeviceType:%d IsUserLoggedIn:%d"), *GDKNetId->ToString(), deviceType, isUserLoggedOnDevice);
+				UE_LOG_ONLINE(Verbose, TEXT("Received DevicePresenceChanged Event Player:%s DeviceType:%d IsUserLoggedIn:%d"), *GDKNetId->ToString(), EnumToUnderlyingType(deviceType), isUserLoggedOnDevice);
 
 				FOnlineSubsystemGDK* pThis = reinterpret_cast<FOnlineSubsystemGDK*>(Context);
 				pThis->ExecuteNextTick([pThis, xuid, deviceType, isUserLoggedOnDevice, GDKNetId]()
@@ -1189,7 +1189,7 @@ FGDKContextHandle FOnlineSubsystemGDK::CreateGDKContext(FGDKUserHandle GDKUser)
 			auto TitlePresenceChangedHandler = [](void* InContext, uint64 InXuid, uint32 InTitleId, XblPresenceTitleState InTitleState)
 			{
 				FUniqueNetIdGDKRef GDKNetId = FUniqueNetIdGDK::Create(InXuid);
-				UE_LOG_ONLINE(Verbose, TEXT("Received TitlePresenceChanged Event Player: %s TitleId: %u TitleState:%d"), *GDKNetId->ToString(), InTitleId, InTitleState);
+				UE_LOG_ONLINE(Verbose, TEXT("Received TitlePresenceChanged Event Player: %s TitleId: %u TitleState:%d"), *GDKNetId->ToString(), InTitleId, EnumToUnderlyingType(InTitleState));
 
 				FOnlineSubsystemGDK* pThis = reinterpret_cast<FOnlineSubsystemGDK*>(InContext);
 				pThis->ExecuteNextTick([pThis, InXuid, InTitleId, InTitleState, GDKNetId]()

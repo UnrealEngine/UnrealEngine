@@ -534,7 +534,7 @@ void FRecordingControls::FAsyncConnectionAttemptTask::ScheduleRetry()
 {
 	if (!CanExecute())
 	{
-		UE_LOG_REF(LogCategory, Error, TEXT("[%hs] This connection attempt is in an invalid state | Current State Value [%u]"), __func__, State);
+		UE_LOG_REF(LogCategory, Error, TEXT("[%hs] This connection attempt is in an invalid state | Current State Value [%u]"), __func__, EnumToUnderlyingType(State));
 		return;
 	}
 
@@ -564,7 +564,7 @@ void FRecordingControls::FAsyncConnectionAttemptTask::Start(const int32 InMaxRet
 {
 	if (State != EState::NotStarted)
 	{
-		UE_LOG_REF(LogCategory, Error, TEXT("[%hs] This connection attempt is already started or in an invalid state | Current State Value [%u]"), __func__, State);
+		UE_LOG_REF(LogCategory, Error, TEXT("[%hs] This connection attempt is already started or in an invalid state | Current State Value [%u]"), __func__, EnumToUnderlyingType(State));
 		return;
 	}
 
@@ -615,7 +615,7 @@ void FRecordingControls::FAsyncConnectionAttemptTask::Execute()
 
 	if (!CanExecute())
 	{
-		UE_LOG_REF(LogCategory, Error, TEXT("[%hs] This connection attempt is in an invalid state | Current State Value [%u]"), __func__, State);
+		UE_LOG_REF(LogCategory, Error, TEXT("[%hs] This connection attempt is in an invalid state | Current State Value [%u]"), __func__, EnumToUnderlyingType(State));
 		return;
 	}
 

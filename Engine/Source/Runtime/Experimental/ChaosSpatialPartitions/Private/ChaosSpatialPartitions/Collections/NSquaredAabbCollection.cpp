@@ -116,7 +116,7 @@ namespace Chaos::SpatialPartition
 		{
 			return true;
 		}
-		ensureMsgf(false, TEXT("Category %d is invalid."), Category);
+		ensureMsgf(false, TEXT("Category %d is invalid."), EnumToUnderlyingType(Category));
 		return false;
 	}
 } // namespace Chaos::SpatialPartition

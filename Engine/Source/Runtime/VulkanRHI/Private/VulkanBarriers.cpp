@@ -466,7 +466,7 @@ static void GetVkStageAndAccessFlags(ERHIAccess RHIAccess, FRHITransitionInfo::E
 	}
 
 	uint32 RemainingFlags = (uint32)RHIAccess & (~ProcessedRHIFlags);
-	ensureMsgf(RemainingFlags == 0, TEXT("Some access flags were not processed. RHIAccess=%x, ProcessedRHIFlags=%x, RemainingFlags=%x"), RHIAccess, ProcessedRHIFlags, RemainingFlags);
+	ensureMsgf(RemainingFlags == 0, TEXT("Some access flags were not processed. RHIAccess=%x, ProcessedRHIFlags=%x, RemainingFlags=%x"), EnumToUnderlyingType(RHIAccess), ProcessedRHIFlags, RemainingFlags);
 }
 
 
@@ -602,7 +602,7 @@ static void GetDepthOrStencilStageAndAccessFlags(ERHIAccess Access, VkPipelineSt
 	}
 
 	const uint32 RemainingFlags = (uint32)Access & (~ProcessedRHIFlags);
-	ensureMsgf(RemainingFlags == 0, TEXT("Some access flags were not processed. Access=%x, ProcessedRHIFlags=%x, RemainingFlags=%x"), Access, ProcessedRHIFlags, RemainingFlags);
+	ensureMsgf(RemainingFlags == 0, TEXT("Some access flags were not processed. Access=%x, ProcessedRHIFlags=%x, RemainingFlags=%x"), EnumToUnderlyingType(Access), ProcessedRHIFlags, RemainingFlags);
 }
 
 

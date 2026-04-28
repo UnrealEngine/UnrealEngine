@@ -124,14 +124,14 @@ void FObjectSnapshot::Validate()
 		if (Obj.ClassId >= uint32(Objects.Num()))
 		{
 			UE_LOGF(LogTraceServices, Error, "[Obj] Object %u (%ls) with flags %u has invalid class id %u!",
-				Obj.Id, Obj.Name, Obj.FlagsEx, Obj.ClassId);
+				Obj.Id, Obj.Name, EnumToUnderlyingType(Obj.FlagsEx), Obj.ClassId);
 			return;
 		}
 		FObjectInfo& ClassObj = Objects[Obj.ClassId];
 		if (ClassObj.Id != Obj.ClassId)
 		{
 			UE_LOGF(LogTraceServices, Error, "[Obj] Object %u (%ls) with flags %u has invalid class object at id %u!",
-				Obj.Id, Obj.Name, Obj.FlagsEx, Obj.ClassId);
+				Obj.Id, Obj.Name, EnumToUnderlyingType(Obj.FlagsEx), Obj.ClassId);
 			return;
 		}
 		++TotalObjectCount;
@@ -147,12 +147,12 @@ void FObjectSnapshot::Validate()
 				Obj.InheritanceSuperId != InvalidObjectId)
 			{
 				UE_LOGF(LogTraceServices, Log, "[Obj] Object %u (%ls) with class id %u (%ls) and flags %u has super id %d != inheritance super id %d!",
-					Obj.Id, Obj.Name, ClassObj.Id, ClassObj.Name, Obj.FlagsEx, int32(Obj.SuperId), int32(Obj.InheritanceSuperId));
+					Obj.Id, Obj.Name, ClassObj.Id, ClassObj.Name, EnumToUnderlyingType(Obj.FlagsEx), int32(Obj.SuperId), int32(Obj.InheritanceSuperId));
 			}
 			if (Obj.SuperId != InvalidObjectId && Obj.SuperId >= uint32(Objects.Num()))
 			{
 				UE_LOGF(LogTraceServices, Warning, "[Obj] Object %u (%ls) with class id %u (%ls) and flags %u has invalid super id %u!",
-					Obj.Id, Obj.Name, ClassObj.Id, ClassObj.Name, Obj.FlagsEx, Obj.SuperId);
+					Obj.Id, Obj.Name, ClassObj.Id, ClassObj.Name, EnumToUnderlyingType(Obj.FlagsEx), Obj.SuperId);
 				Obj.SuperId = InvalidObjectId;
 			}
 			if ((Stats.BaseClassId == InvalidObjectId) &&
@@ -162,7 +162,7 @@ void FObjectSnapshot::Validate()
 				if (!EnumHasAllFlags(Obj.FlagsEx, ExpectedClassFlags))
 				{
 					UE_LOGF(LogTraceServices, Error, "[Obj] Object %u (%ls) with class id %u (%ls) is expected to be a class, but has invalid flags (current: %u, expected: %u)!",
-						Obj.Id, Obj.Name, ClassObj.Id, ClassObj.Name, Obj.FlagsEx, ExpectedClassFlags);
+						Obj.Id, Obj.Name, ClassObj.Id, ClassObj.Name, EnumToUnderlyingType(Obj.FlagsEx), EnumToUnderlyingType(ExpectedClassFlags));
 				}
 			}
 		}
@@ -198,13 +198,13 @@ void FObjectSnapshot::Validate()
 			{
 				++DefaultClassCount;
 				UE_LOGF(LogTraceServices, Log, "[Obj] Object %u (%ls) with class id %u (%ls), super id %d and flags %u has IsClass flag! Default__*Class?",
-					Obj.Id, Obj.Name, ClassObj.Id, ClassObj.Name, int32(Obj.SuperId), Obj.FlagsEx);
+					Obj.Id, Obj.Name, ClassObj.Id, ClassObj.Name, int32(Obj.SuperId), EnumToUnderlyingType(Obj.FlagsEx));
 			}
 			else
 			{
 				++OtherClassCount;
 				UE_LOGF(LogTraceServices, Verbose, "[Obj] Object %u (%ls) with class id %u (%ls), super id %d and flags %u has IsClass flag!",
-					Obj.Id, Obj.Name, ClassObj.Id, ClassObj.Name, int32(Obj.SuperId), Obj.FlagsEx);
+					Obj.Id, Obj.Name, ClassObj.Id, ClassObj.Name, int32(Obj.SuperId), EnumToUnderlyingType(Obj.FlagsEx));
 			}
 			Classes.Add(Obj.Id);
 			ValidateExpectedFlags(Obj, ExpectedClassFlags);
@@ -255,7 +255,7 @@ void FObjectSnapshot::ValidateExpectedFlags(FObjectInfo& Obj, EObjectInfoFlags E
 		UE_LOGF(LogTraceServices, Warning, "[Obj] Object %u \"%ls\" (class id %u, super id %d) does not have all expected flags (current: %u, expected: %u)!",
 			Obj.Id, Obj.Name,
 			Obj.ClassId, int32(Obj.SuperId),
-			Obj.FlagsEx, ExpectedFlags);
+			EnumToUnderlyingType(Obj.FlagsEx), EnumToUnderlyingType(ExpectedFlags));
 	}
 }
 
@@ -271,7 +271,7 @@ uint32 FObjectSnapshot::ValidateClassesRec(const TArray<uint32>& Classes, uint32
 		{
 			FObjectInfo& ClassObj = Objects[Obj.ClassId];
 			UE_LOGF(LogTraceServices, Log, "[Obj] Object %u (%ls) with class id %u (%ls), super id %d, inheritance super id %d and flags %u.",
-				Obj.Id, Obj.Name, ClassObj.Id, ClassObj.Name, int32(Obj.SuperId), int32(Obj.InheritanceSuperId), Obj.FlagsEx);
+				Obj.Id, Obj.Name, ClassObj.Id, ClassObj.Name, int32(Obj.SuperId), int32(Obj.InheritanceSuperId), EnumToUnderlyingType(Obj.FlagsEx));
 
 			if (Obj.ClassId != ClassClassId)
 			{

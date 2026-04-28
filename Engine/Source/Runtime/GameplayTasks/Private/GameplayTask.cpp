@@ -208,7 +208,7 @@ void UGameplayTask::OnDestroy(bool bInOwnerFinished)
 	if (ensureMsgf(IsValidChecked(this), TEXT("OnDestroy called on invalid gameplay task")))
 	{
 		const FString OwnerName = TaskOwner.IsValid() ? TaskOwner.GetObject()->GetName() : TEXT("Invalid GameplayTask Owner");
-		ensureMsgf(TaskState != EGameplayTaskState::Finished, TEXT("%s OnDestroy called, current state: %i, owner name: %s"), *GetName(), TaskState, *OwnerName);
+		ensureMsgf(TaskState != EGameplayTaskState::Finished, TEXT("%s OnDestroy called, current state: %i, owner name: %s"), *GetName(), EnumToUnderlyingType(TaskState), *OwnerName);
 	}
 	TaskState = EGameplayTaskState::Finished;
 

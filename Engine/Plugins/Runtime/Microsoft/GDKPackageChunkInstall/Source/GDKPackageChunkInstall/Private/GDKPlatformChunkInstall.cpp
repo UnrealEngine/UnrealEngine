@@ -1543,7 +1543,7 @@ FString LexToString( const XPackageChunkSelector& ChunkSelector )
 		case XPackageChunkSelectorType::Language:	return FString::Printf( TEXT("Lang:%s"), ANSI_TO_TCHAR(ChunkSelector.language) );
 		case XPackageChunkSelectorType::Tag:		return FString::Printf( TEXT("Tag:%s"), ANSI_TO_TCHAR(ChunkSelector.tag) );
 		case XPackageChunkSelectorType::Feature:	return FString::Printf( TEXT("Feat:%s"), ANSI_TO_TCHAR(ChunkSelector.feature) );
-		default:									return FString::Printf( TEXT("Unknown type:%d"), ChunkSelector.type );
+		default:									return FString::Printf( TEXT("Unknown type:%d"), EnumToUnderlyingType(ChunkSelector.type) );
 	}
 }
 

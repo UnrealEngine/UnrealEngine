@@ -919,7 +919,7 @@ void FQuicEndpointManager::EndpointDisconnected(
 {
 	UE_LOGF(LogQuicMessagingTransport, Verbose,
 		"[EndpointManager] Endpoint disconnected: %ls / Reason: %d.",
-		*DisconnectedEndpoint.ToString(), Reason);
+		*DisconnectedEndpoint.ToString(), EnumToUnderlyingType(Reason));
 
 	{
 		FScopeLock EndpointsLock(&EndpointsCS);
