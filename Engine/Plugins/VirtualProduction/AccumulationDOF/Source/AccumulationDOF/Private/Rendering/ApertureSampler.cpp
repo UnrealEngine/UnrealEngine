@@ -957,49 +957,29 @@ bool UApertureSampler::ComputeProjectionMatrix(
 		FocusDistanceCm = FMath::Max(FocusDistanceCm, 1.0f);
 	}
 
-	const float SensorWidthMm  = FMath::Max(CineCam->Filmback.SensorWidth, UE_KINDA_SMALL_NUMBER);
-	const float SensorHeightMm = FMath::Max(CineCam->Filmback.SensorHeight, UE_KINDA_SMALL_NUMBER);
-	const float SqueezeFactor  = CineCam->LensSettings.SqueezeFactor;
-
-	// Apply crop aspect ratio if specified (see UCineCameraComponent::GetHorizontalFieldOfViewInternal)
-
-	float CroppedSensorWidthMm = SensorWidthMm * SqueezeFactor;
-	float CroppedSensorHeightMm = SensorHeightMm;
-
-	if (CineCam->CropSettings.AspectRatio > 0.0f)
-	{
-		const float DesqueezeAspectRatio = (SensorWidthMm * SqueezeFactor) / SensorHeightMm;
-		const float CropAspect = CineCam->CropSettings.AspectRatio;
-
-		if (CropAspect < DesqueezeAspectRatio)
-		{
-			CroppedSensorWidthMm *= CropAspect / DesqueezeAspectRatio;
-		}
-		else if (CropAspect > DesqueezeAspectRatio)
-		{
-			CroppedSensorHeightMm *= DesqueezeAspectRatio / CropAspect;
-		}
-	}
-
 	const float NearCm = InCameraView.GetFinalPerspectiveNearClipPlane();
 	const float FarCm = NearCm;  // Infinite far plane
 
-	// Apply overscan to sensor dimensions (expands frustum to capture overscanned region)
-	const float OverscanScale = 1.0f + Config.OverscanFraction;
-	const float EffectiveSensorWidthCm = AccumulationDOFMath::MmToCm(CroppedSensorWidthMm) * OverscanScale;
-	const float SensorHeightCm = AccumulationDOFMath::MmToCm(CroppedSensorHeightMm) * OverscanScale;
+	// Derive an effective sensor that already encodes everything the engine view applied.
+	// InCameraView.FOV already includes squeeze + crop aspect, then ApplyOverscan + ApplyAsymmetricOverscan
+	// in the view setup fold both overscan kinds into FOV / AspectRatio. 
+
+	const float HalfFOVRad        = FMath::DegreesToRadians(0.5f * InCameraView.FOV);
+	const float SensorHalfWidthCm = FocalLengthCm * FMath::Tan(HalfFOVRad);
+	const float ViewAspectRatio   = FMath::Max(InCameraView.AspectRatio, UE_KINDA_SMALL_NUMBER);
+	const float EffectiveSensorWidthCm  = 2.0f * SensorHalfWidthCm;
+	const float EffectiveSensorHeightCm = EffectiveSensorWidthCm / ViewAspectRatio;
 
 	// Compute sensor corners
 	FVector LocalSensorCorners[4];
-	AccumulationDOFMath::ComputeSensorCorners(EffectiveSensorWidthCm, SensorHeightCm, FocalLengthCm, LocalSensorCorners);
+	AccumulationDOFMath::ComputeSensorCorners(EffectiveSensorWidthCm, EffectiveSensorHeightCm, FocalLengthCm, LocalSensorCorners);
 
-	// Apply filmback sensor offset
-
-	const float SensorOffsetXCm = AccumulationDOFMath::MmToCm(CineCam->Filmback.SensorHorizontalOffset);
-	const float SensorOffsetYCm = AccumulationDOFMath::MmToCm(CineCam->Filmback.SensorVerticalOffset);
-
-	if (FMath::Abs(SensorOffsetXCm) > UE_KINDA_SMALL_NUMBER || FMath::Abs(SensorOffsetYCm) > UE_KINDA_SMALL_NUMBER)
+	// Apply the engine's combined off-center projection offset.
+	if (!InCameraView.OffCenterProjectionOffset.IsNearlyZero())
 	{
+		const float SensorOffsetXCm = static_cast<float>(InCameraView.OffCenterProjectionOffset.X) * EffectiveSensorWidthCm  * 0.5f;
+		const float SensorOffsetYCm = static_cast<float>(InCameraView.OffCenterProjectionOffset.Y) * EffectiveSensorHeightCm * 0.5f;
+
 		for (int32 CornerIdx = 0; CornerIdx < 4; ++CornerIdx)
 		{
 			LocalSensorCorners[CornerIdx].X += SensorOffsetXCm;
