@@ -463,10 +463,10 @@ TSharedRef<ITableRow> SCollectionItemTileView::OnGenerateTile(
 
 		if (InItem->Item->WardrobeItem)
 		{
-			const TSoftObjectPtr<UObject> PrincipalAsset = InItem->Item->WardrobeItem->PrincipalAsset;
+			const FSoftObjectPath PrincipalAssetPath = InItem->Item->WardrobeItem->PrincipalAsset.ToSoftObjectPath();
 
 			FAssetData PrincipalAssetData;
-			if (AssetRegistry->TryGetAssetByObjectPath(PrincipalAsset.ToSoftObjectPath(), PrincipalAssetData) == UE::AssetRegistry::EExists::Exists)
+			if (AssetRegistry->TryGetAssetByObjectPath(PrincipalAssetPath, PrincipalAssetData) == UE::AssetRegistry::EExists::Exists)
 			{
 				InItem->Thumbnail = MakeShared<FAssetThumbnail>(PrincipalAssetData, ItemTileThumbnailSize, ItemTileThumbnailSize, AssetThumbnailPool);
 			}

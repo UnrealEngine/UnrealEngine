@@ -11,21 +11,29 @@ FMetaHumanPaletteItemKey::FMetaHumanPaletteItemKey(FMetaHumanPaletteItemKey&&) =
 FMetaHumanPaletteItemKey& FMetaHumanPaletteItemKey::operator=(const FMetaHumanPaletteItemKey&) = default;
 FMetaHumanPaletteItemKey& FMetaHumanPaletteItemKey::operator=(FMetaHumanPaletteItemKey&&) = default;
 
-FMetaHumanPaletteItemKey::FMetaHumanPaletteItemKey(const TSoftObjectPtr<UObject>& InPrincipalAsset, const FName& InVariation)
-: Variation(InVariation)
-, PrincipalAssetOrExternalWardrobeItem(InPrincipalAsset)
-, bReferencesExternalWardrobeItem(false)
+FMetaHumanPaletteItemKey FMetaHumanPaletteItemKey::FromPrincipalAsset(const TSoftObjectPtr<UObject>& InPrincipalAsset, const FName& InVariation)
 {
 	// The item key must point to a self-contained asset, to ensure it's a stable reference
 	check(!InPrincipalAsset.ToSoftObjectPath().IsSubobject());
+
+	FMetaHumanPaletteItemKey Result;
+	Result.Variation = InVariation;
+	Result.PrincipalAssetOrExternalWardrobeItem = InPrincipalAsset;
+	Result.bReferencesExternalWardrobeItem = false;
+
+	return Result;
 }
 
-FMetaHumanPaletteItemKey::FMetaHumanPaletteItemKey(const TSoftObjectPtr<UMetaHumanWardrobeItem>& InExternalWardrobeItem, const FName& InVariation)
-: Variation(InVariation)
-, PrincipalAssetOrExternalWardrobeItem(InExternalWardrobeItem)
-, bReferencesExternalWardrobeItem(true)
+FMetaHumanPaletteItemKey FMetaHumanPaletteItemKey::FromExternalWardrobeItem(const TSoftObjectPtr<UMetaHumanWardrobeItem>& InExternalWardrobeItem, const FName& InVariation)
 {
 	check(!InExternalWardrobeItem.ToSoftObjectPath().IsSubobject());
+
+	FMetaHumanPaletteItemKey Result;
+	Result.Variation = InVariation;
+	Result.PrincipalAssetOrExternalWardrobeItem = InExternalWardrobeItem.ToSoftObjectPath();
+	Result.bReferencesExternalWardrobeItem = true;
+
+	return Result;
 }
 
 bool FMetaHumanPaletteItemKey::ReferencesExternalWardrobeItem() const
@@ -35,7 +43,7 @@ bool FMetaHumanPaletteItemKey::ReferencesExternalWardrobeItem() const
 	return !PrincipalAssetOrExternalWardrobeItem.IsNull() && bReferencesExternalWardrobeItem;
 }
 
-bool FMetaHumanPaletteItemKey::TryGetPrincipalAsset(TSoftObjectPtr<UObject>& OutPrincipalAsset) const
+bool FMetaHumanPaletteItemKey::TryGetPrincipalAsset(FEditorOnlyAssetReference& OutPrincipalAsset) const
 {
 	if (bReferencesExternalWardrobeItem)
 	{
@@ -49,11 +57,11 @@ bool FMetaHumanPaletteItemKey::TryGetPrincipalAsset(TSoftObjectPtr<UObject>& Out
 	}
 }
 
-bool FMetaHumanPaletteItemKey::TryGetExternalWardrobeItem(TSoftObjectPtr<UMetaHumanWardrobeItem>& OutWardrobeItem) const
+bool FMetaHumanPaletteItemKey::TryGetExternalWardrobeItem(FEditorOnlyAssetReference& OutWardrobeItem) const
 {
 	if (bReferencesExternalWardrobeItem)
 	{
-		OutWardrobeItem = PrincipalAssetOrExternalWardrobeItem.ToSoftObjectPath();
+		OutWardrobeItem = PrincipalAssetOrExternalWardrobeItem;
 		return true;
 	}
 	else

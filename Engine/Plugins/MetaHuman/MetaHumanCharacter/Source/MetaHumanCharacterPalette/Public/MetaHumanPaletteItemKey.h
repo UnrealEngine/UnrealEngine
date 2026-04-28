@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "EditorOnlyAssetReference.h"
+
 #include "UObject/SoftObjectPtr.h"
 
 #include "MetaHumanPaletteItemKey.generated.h"
@@ -22,8 +24,8 @@ public:
 	FMetaHumanPaletteItemKey& operator=(const FMetaHumanPaletteItemKey&);
 	FMetaHumanPaletteItemKey& operator=(FMetaHumanPaletteItemKey&&);
 
-	explicit FMetaHumanPaletteItemKey(const TSoftObjectPtr<UObject>& InPrincipalAsset, const FName& InVariation);
-	explicit FMetaHumanPaletteItemKey(const TSoftObjectPtr<UMetaHumanWardrobeItem>& InExternalWardrobeItem, const FName& InVariation);
+	static FMetaHumanPaletteItemKey FromPrincipalAsset(const TSoftObjectPtr<UObject>& InPrincipalAsset, const FName& InVariation);
+	static FMetaHumanPaletteItemKey FromExternalWardrobeItem(const TSoftObjectPtr<UMetaHumanWardrobeItem>& InExternalWardrobeItem, const FName& InVariation);
 
 	/** Returns true if the Wardrobe Item referenced by this palette item is a self-contained asset */
 	bool ReferencesExternalWardrobeItem() const;
@@ -34,7 +36,7 @@ public:
 	 * 
 	 * Otherwise, it will fail and return nothing.
 	 */
-	[[nodiscard]] bool TryGetPrincipalAsset(TSoftObjectPtr<UObject>& OutPrincipalAsset) const;
+	[[nodiscard]] bool TryGetPrincipalAsset(FEditorOnlyAssetReference& OutPrincipalAsset) const;
 
 	/** 
 	 * If this item references an external Wardrobe Item, this function succeeds and returns it
@@ -42,7 +44,7 @@ public:
 	 * 
 	 * Otherwise, it will fail and return nothing.
 	 */
-	[[nodiscard]] bool TryGetExternalWardrobeItem(TSoftObjectPtr<UMetaHumanWardrobeItem>& OutWardrobeItem) const;
+	[[nodiscard]] bool TryGetExternalWardrobeItem(FEditorOnlyAssetReference& OutWardrobeItem) const;
 
 	/** Returns true if the other key is identical to this one except for Variation */
 	bool ReferencesSameAsset(const FMetaHumanPaletteItemKey& Other) const;
@@ -89,8 +91,8 @@ public:
 	FName Variation;
 
 private:
-	UPROPERTY(VisibleAnywhere, Category = "Pipeline", meta=(Untracked))
-	TSoftObjectPtr<UObject> PrincipalAssetOrExternalWardrobeItem;
+	UPROPERTY(VisibleAnywhere, Category = "Pipeline", meta = (ShowOnlyInnerProperties))
+	FEditorOnlyAssetReference PrincipalAssetOrExternalWardrobeItem;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pipeline", meta = (AllowPrivateAccess))
 	bool bReferencesExternalWardrobeItem = false;
