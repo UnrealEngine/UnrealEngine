@@ -48,6 +48,7 @@ namespace UE::Editor::DataStorage
 			IUiProvider::FPurposeID HeaderWidgetPurpose;
 			FIsItemVisible IsItemVisibleDelegate;
 			TWeakObjectPtr<const UScriptStruct> PrimaryColumn;
+			bool bShowHiddenRows = false;
 		};
 
 		TEDSTABLEVIEWER_API FTedsTableViewerModel(const FArguments& Args);
@@ -87,9 +88,6 @@ namespace UE::Editor::DataStorage
 		TEDSTABLEVIEWER_API ICoreProvider* GetDataStorageInterface() const;
 
 		TEDSTABLEVIEWER_API IUiProvider* GetDataStorageUiProvider() const;
-
-		// Check whether a row is allowed to be displayed in the table viewer
-		TEDSTABLEVIEWER_API bool IsRowDisplayable(RowHandle InRowHandle) const;
 
 		// Get the bottom-most row node used in the query stack for this model
 		TEDSTABLEVIEWER_API TSharedPtr<QueryStack::IRowNode> GetRowNode() const;
@@ -175,6 +173,9 @@ namespace UE::Editor::DataStorage
 
 		// The TEDS column that was requested as primary for this viewer
 		TWeakObjectPtr<const UScriptStruct> PrimaryColumn;
+
+		// If true, rows tagged with FHideRowFromUITag will still be displayed
+		bool bShowHiddenRows = false;
 
 		// TEDS -> UI columns is not a 1:1 mapping, so we cache the name of the UI column so widgets can query it easily
 		FName PrimaryUIColumnName;
