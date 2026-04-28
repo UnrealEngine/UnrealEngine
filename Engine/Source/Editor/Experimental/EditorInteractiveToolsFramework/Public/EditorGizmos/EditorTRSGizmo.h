@@ -656,7 +656,15 @@ private:
 	bool CameraFollowsMovement() const;
 
 	void DuplicateSelection(bool bDroppingDuplicate = false) const;
-	bool AllowsDragDuplicate() const;
+	
+	enum class EDragDuplicateContext
+	{
+		/** Whether we can capture the duplication gesture */
+		Capture,
+		/** Whether we can execute the duplication gesture */
+		Action
+	};
+	bool AllowsDragDuplicate(EDragDuplicateContext Context) const;
 
 	bool IsRotationPrecisionMode() const;
 	double GetRotationPrecisionModeMultiplier() const;

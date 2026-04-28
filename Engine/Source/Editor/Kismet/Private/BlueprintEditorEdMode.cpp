@@ -31,3 +31,16 @@ bool UBlueprintEditorEdMode::ShouldDrawWidget() const
 	
 	return false;
 }
+
+EEditAction::Type UBlueprintEditorEdMode::GetActionDragDuplicate()
+{
+	const EEditAction::Type BaseAction = Super::GetActionDragDuplicate();
+	
+	if (BaseAction == EEditAction::Skip && GUnrealEd && GUnrealEd->ComponentVisManager.IsActive() && GUnrealEd->ComponentVisManager.IsVisualizingArchetype())
+	{
+		// A drag action should start, and the component vis manager will perform it
+		return EEditAction::Process;
+	}
+	
+	return BaseAction;
+}
