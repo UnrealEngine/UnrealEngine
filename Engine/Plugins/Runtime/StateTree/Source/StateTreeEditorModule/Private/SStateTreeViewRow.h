@@ -33,6 +33,9 @@ public:
 
 	void RequestRename() const;
 
+	/** True if this row detected a drag */
+	bool DragWasDetected() const;
+
 private:
 	enum class ETransitionDescRequirement : uint8
 	{

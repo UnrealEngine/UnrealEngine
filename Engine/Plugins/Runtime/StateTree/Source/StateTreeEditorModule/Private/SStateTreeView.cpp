@@ -87,6 +87,7 @@ void SStateTreeView::Construct(const FArguments& InArgs, TSharedRef<FStateTreeVi
 		.OnGetChildren(this, &SStateTreeView::HandleGetChildren)
 		.TreeItemsSource(&Subtrees)
 		.OnSelectionChanged(this, &SStateTreeView::HandleTreeSelectionChanged)
+		.OnMouseButtonDoubleClick(this, &SStateTreeView::HandleTreeItemDoubleClicked)
 		.OnExpansionChanged(this, &SStateTreeView::HandleTreeExpansionChanged)
 		.OnContextMenuOpening(this, &SStateTreeView::HandleContextMenuOpening)
 		.AllowOverscroll(EAllowOverscroll::Yes)
@@ -587,9 +588,47 @@ void SStateTreeView::HandleTreeSelectionChanged(TWeakObjectPtr<UStateTreeState> 
 
 	TArray<TWeakObjectPtr<UStateTreeState>> SelectedItems = TreeView->GetSelectedItems();
 
+	FStateTreeViewModel::FSelectInfo SelectionInfo;
+	bool bInputIsMultiSelecting = 
+		SelectionType == ESelectInfo::OnMouseClick &&
+		(FSlateApplication::Get().GetModifierKeys().IsControlDown() || FSlateApplication::Get().GetModifierKeys().IsShiftDown());
+	SelectionInfo.bIsMultiSelecting = bInputIsMultiSelecting || SelectedItems.Num() > 1;
+
+	if (SelectionType == ESelectInfo::OnMouseClick && SelectedItems.Num() > 0)
+	{
+		// @TODO: Revisit this drag detection if we ever get multiple row types.
+		// The TreeView Widget updates selected state before we commit it. Use this to peek at dragged state.
+		if (UStateTreeState* DeferredSelectedState = SelectedItems.Last().Get())
+		{
+			if (TSharedPtr<SStateTreeViewRow> Row = StaticCastSharedPtr<SStateTreeViewRow>(TreeView->WidgetFromItem(DeferredSelectedState)))
+			{
+				SelectionInfo.bIsDragSelecting = Row->DragWasDetected();
+			}
+		}
+	}
+
+	if (UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(StateTreeViewModel.Get()).bDoubleClickToChangeViewState)
+	{
+		SelectionInfo.bSkipUpdatingViewState = true;
+	}
+
 	bUpdatingSelection = true;
-	StateTreeViewModel->SetSelection(SelectedItems);
+	StateTreeViewModel->SetSelection(SelectedItems, SelectionInfo);
 	bUpdatingSelection = false;
+}
+
+void SStateTreeView::HandleTreeItemDoubleClicked(TWeakObjectPtr<UStateTreeState> InItem)
+{
+	if (!StateTreeViewModel)
+	{
+		return;
+	}
+
+	if (UStateCentricViewSettings::Get().IsStateCentricViewEnabled())
+	{
+		// No need to set selection, it's already set from prior clicks. Just update view state.
+		StateTreeViewModel->SetViewState(StateTreeViewModel->GetLastSelectedState());
+	}
 }
 
 void SStateTreeView::HandleTreeExpansionChanged(TWeakObjectPtr<UStateTreeState> InSelectedItem, bool bExpanded)

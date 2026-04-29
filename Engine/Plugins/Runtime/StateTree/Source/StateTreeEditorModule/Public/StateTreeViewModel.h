@@ -80,6 +80,9 @@ public:
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnBringNodeToFocus, const UStateTreeState* /*State*/, const FGuid /*NodeID*/);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnBringBindingPathToFocus, const UStateTreeState* /*State*/, const FPropertyBindingPath& /*BindingPath*/);
 
+	UE_EXPERIMENTAL(5.8, "State Centric View & related items are experimental.")
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnViewStateChanged, UStateTreeState* /*ViewState*/);
+
 	UE_API FStateTreeViewModel();
 	UE_API virtual ~FStateTreeViewModel() override;
 
@@ -89,10 +92,33 @@ public:
 	UE_API virtual void PostUndo(bool bSuccess) override;
 	UE_API virtual void PostRedo(bool bSuccess) override;
 
+	struct FSelectInfo
+	{
+		/** 
+		 * True if we are multi selecting (Ctrl / Shift key down or 1+ items)
+		 * Cannot just key of selection count as the first selection may be part of a multi-select in progress.
+		 */
+		bool bIsMultiSelecting : 1;
+
+		/** True if we are selecting from a drag */
+		bool bIsDragSelecting : 1;
+
+		/** True if we should skip updating view state for this selection */
+		UE_EXPERIMENTAL(5.8, "State Centric View & related items are experimental.")
+		bool bSkipUpdatingViewState : 1;
+
+		FSelectInfo()
+			: bIsMultiSelecting(false)
+			, bIsDragSelecting(false)
+			, bSkipUpdatingViewState(false)
+		{
+		}
+	};
+
 	// Selection handling.
 	UE_API void ClearSelection();
-	UE_API void SetSelection(UStateTreeState* Selected);
-	UE_API void SetSelection(const TArray<TWeakObjectPtr<UStateTreeState>>& InSelection);
+	UE_API void SetSelection(UStateTreeState* Selected, FSelectInfo SelectionInfo = FSelectInfo());
+	UE_API void SetSelection(const TArray<TWeakObjectPtr<UStateTreeState>>& InSelection, FSelectInfo SelectionInfo = FSelectInfo());
 	UE_API bool IsSelected(const UStateTreeState* State) const;
 	UE_API bool IsChildOfSelection(const UStateTreeState* State) const;
 	UE_API void GetSelectedStates(TArray<UStateTreeState*>& OutSelectedStates) const;
@@ -103,8 +129,14 @@ public:
 	UE_API void BringNodeToFocus(UStateTreeState* State, const FGuid NodeID);
 	UE_API void BringBindingPathToFocus(const FPropertyBindingPath& InBindingPath);
 
-	// The view state is the last selected state, or first root if that is invalid. Nullptr if neither of those exist.
+	/** 
+	 * Get / set main state viewed. For views where the state viewed can differ from state selection.
+	 * Typically will be last selected state or root node if that does not exist. Nullptr if neither exist.
+	 */ 
+	UE_EXPERIMENTAL(5.8, "State Centric View & related items are experimental.")
 	UE_API UStateTreeState* GetViewState() const;
+	UE_EXPERIMENTAL(5.8, "State Centric View & related items are experimental.")
+	UE_API void SetViewState(UStateTreeState* InViewState);
 	
 	// Returns associated state tree asset.
 	UE_API const UStateTree* GetStateTree() const;
@@ -275,6 +307,13 @@ public:
 		return OnBringBindingPathToFocus;
 	}
 
+	// Called each time the view state changes.
+	UE_EXPERIMENTAL(5.8, "State Centric View & related items are experimental.")
+	FOnViewStateChanged& GetOnViewStateChanged()
+	{
+		return OnViewStateChanged;
+	}
+
 	// Get View Model for transitions. Holds various callbacks for transtions added / modified / etc.
 	FStateTreeTransitionViewModel& GetTransitionViewModel()
 	{
@@ -301,7 +340,11 @@ protected:
 
 	TWeakObjectPtr<UStateTreeEditorData> TreeDataWeak;
 	TSet<TWeakObjectPtr<UStateTreeState>> SelectedStates;
-	FGuid LastSelectedState;
+	FGuid LastSelectedStateID;
+
+	/** State used for views that allow for viewing states that differ from selection. */
+	UE_EXPERIMENTAL(5.8, "State Centric View & related items are experimental.")
+	FGuid ViewStateID;
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 	UE_API void HandleBreakpointsChanged(const UStateTree& StateTree);
@@ -320,6 +363,9 @@ protected:
 	FOnSelectionChanged OnSelectionChanged;
 	FOnBringNodeToFocus OnBringNodeToFocus;
 	FOnBringBindingPathToFocus OnBringBindingPathToFocus;
+
+	UE_EXPERIMENTAL(5.8, "State Centric View & related items are experimental.")
+	FOnViewStateChanged OnViewStateChanged;
 
 	/** Viewmodel for transition modifications */
 	FStateTreeTransitionViewModel TransitionViewModel;

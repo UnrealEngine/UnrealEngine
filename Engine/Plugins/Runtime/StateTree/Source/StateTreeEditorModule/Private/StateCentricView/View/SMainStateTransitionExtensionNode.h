@@ -40,6 +40,12 @@ protected:
 
 private:
 
+	/** True when the drag op is a valid state drop onto the out transitions panel. */
+	bool HandleOnAllowDropState(TSharedPtr<FDragDropOperation> DragOp) const;
+
+	/** Creates a GotoState transition to the dropped state. */
+	FReply HandleOnDroppedState(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
+
 	/** Callback for collapse button*/
 	FReply HandleOnCollapseClicked();
 

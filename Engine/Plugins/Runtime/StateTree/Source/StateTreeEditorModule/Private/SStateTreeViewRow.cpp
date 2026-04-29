@@ -1283,6 +1283,11 @@ void SStateTreeViewRow::RequestRename() const
 	}
 }
 
+bool SStateTreeViewRow::DragWasDetected() const
+{
+	return bDragWasDetected;
+}
+
 FSlateColor SStateTreeViewRow::GetTitleColor(const float Alpha, const float Lighten) const
 {
 	const UStateTreeState* State = WeakState.Get();

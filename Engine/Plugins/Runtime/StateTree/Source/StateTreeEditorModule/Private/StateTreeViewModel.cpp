@@ -2,6 +2,7 @@
 
 #include "StateTreeViewModel.h"
 
+#include "StateCentricView/StateCentricViewSettings.h"
 #include "StateTree.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeEditorStyle.h"
@@ -387,7 +388,7 @@ namespace Private
 FStateTreeViewModel::FStateTreeViewModel()
 	: TreeDataWeak(nullptr)
 #if WITH_STATETREE_TRACE_DEBUGGER
-	, Debugger(MakeShareable(new FStateTreeDebugger))
+	, Debugger(MakeShared<FStateTreeDebugger>())
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 {
 }
@@ -964,6 +965,11 @@ void FStateTreeViewModel::PostRedo(bool bSuccess)
 
 void FStateTreeViewModel::ClearSelection()
 {
+	// Will no-op if it is already nullptr
+	// Note: on clear we update the view state before selection
+	// While on select we normally update selection then view state
+	SetViewState(nullptr);
+
 	if (SelectedStates.IsEmpty())
 	{
 		return;
@@ -972,11 +978,11 @@ void FStateTreeViewModel::ClearSelection()
 	SelectedStates.Reset();
 
 	const TArray<TWeakObjectPtr<UStateTreeState>> SelectedStatesArr;
-	LastSelectedState = FGuid();
+	LastSelectedStateID = FGuid();
 	OnSelectionChanged.Broadcast(SelectedStatesArr);
 }
 
-void FStateTreeViewModel::SetSelection(UStateTreeState* Selected)
+void FStateTreeViewModel::SetSelection(UStateTreeState* Selected, FSelectInfo SelectionInfo)
 {
 	if (SelectedStates.Num() == 1 && SelectedStates.Contains(Selected))
 	{
@@ -989,8 +995,15 @@ void FStateTreeViewModel::SetSelection(UStateTreeState* Selected)
 		SelectedStates.Add(Selected);
 	}
 	
-	LastSelectedState = Selected ? Selected->ID : FGuid();
+	LastSelectedStateID = Selected ? Selected->ID : FGuid();
 	OnSelectionChanged.Broadcast({ Selected });
+
+	if (!SelectionInfo.bSkipUpdatingViewState
+		&& !SelectionInfo.bIsMultiSelecting
+		&& !SelectionInfo.bIsDragSelecting)
+	{
+		SetViewState(Selected);
+	}
 }
 
 void FStateTreeViewModel::DeleteNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID)
@@ -1454,7 +1467,7 @@ void FStateTreeViewModel::DuplicateNode(TWeakObjectPtr<UStateTreeState> State, c
 	}
 }
 
-void FStateTreeViewModel::SetSelection(const TArray<TWeakObjectPtr<UStateTreeState>>& InSelectedStates)
+void FStateTreeViewModel::SetSelection(const TArray<TWeakObjectPtr<UStateTreeState>>& InSelectedStates, FSelectInfo SelectionInfo)
 {
 	if (SelectedStates.Num() == InSelectedStates.Num() && SelectedStates.Array() == InSelectedStates)
 	{
@@ -1468,11 +1481,18 @@ void FStateTreeViewModel::SetSelection(const TArray<TWeakObjectPtr<UStateTreeSta
 		if (State.Get())
 		{
 			SelectedStates.Add(State);
-			LastSelectedState = State->ID;
+			LastSelectedStateID = State->ID;
 		}
 	}
 
 	OnSelectionChanged.Broadcast(InSelectedStates);
+
+	if (!SelectionInfo.bSkipUpdatingViewState
+		&& !SelectionInfo.bIsMultiSelecting
+		&& !SelectionInfo.bIsDragSelecting)
+	{
+		SetViewState(GetLastSelectedState());
+	}
 }
 
 bool FStateTreeViewModel::IsSelected(const UStateTreeState* State) const
@@ -1532,7 +1552,7 @@ bool FStateTreeViewModel::HasSelection() const
 
 UStateTreeState* FStateTreeViewModel::GetLastSelectedState() const
 {
-	return GetMutableStateByID(LastSelectedState);
+	return GetMutableStateByID(LastSelectedStateID);
 }
 
 void FStateTreeViewModel::BringNodeToFocus(UStateTreeState* State, const FGuid NodeID)
@@ -1557,9 +1577,9 @@ void FStateTreeViewModel::BringBindingPathToFocus(const FPropertyBindingPath& In
 
 UStateTreeState* FStateTreeViewModel::GetViewState() const
 {
-	UStateTreeState* ViewState = GetLastSelectedState();
+	UStateTreeState* ViewState = GetMutableStateByID(ViewStateID);
 
-	// Try to view the first root when we have no selection
+	// Try to view the first root when we have no viewstate
 	if (!ViewState)
 	{
 		TArray<TWeakObjectPtr<UStateTreeState>> OutSubtrees;
@@ -1572,6 +1592,31 @@ UStateTreeState* FStateTreeViewModel::GetViewState() const
 	}
 
 	return ViewState;
+}
+
+void FStateTreeViewModel::SetViewState(UStateTreeState* InViewState)
+{
+	if (!UStateCentricViewSettings::Get().IsStateCentricViewEnabled())
+	{
+		// Note: Since we don't update ViewState when state centric is disabled
+		// It can result in a stale view state if disabled mid-editor session.
+		return;
+	}
+
+	UStateTreeState* PreviousViewState = GetMutableStateByID(ViewStateID);
+	if (InViewState != PreviousViewState)
+	{
+		if (InViewState)
+		{
+			ViewStateID = InViewState->ID;
+		}
+		else
+		{
+			ViewStateID = FGuid();
+		}
+
+		OnViewStateChanged.Broadcast(InViewState);
+	}
 }
 
 void FStateTreeViewModel::GetPersistentExpandedStates(TSet<TWeakObjectPtr<UStateTreeState>>& OutExpandedStates)
@@ -1756,6 +1801,11 @@ void FStateTreeViewModel::RemoveSelectedStates()
 			if (StateToRemove)
 			{
 				StateToRemove->Modify();
+
+				if (StateToRemove->ID == ViewStateID)
+				{
+					SetViewState(nullptr);
+				}
 
 				UStateTreeState* ParentState = StateToRemove->Parent;
 				if (ParentState != nullptr)

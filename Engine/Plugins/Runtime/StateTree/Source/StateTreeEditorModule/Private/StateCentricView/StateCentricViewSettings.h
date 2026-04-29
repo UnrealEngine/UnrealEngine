@@ -65,6 +65,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Layout")
 	float TransitionNodeBridgeWidth = 48.0f;
 
+	/** True if users should have to double click to change central view state. */
+	UPROPERTY(EditAnywhere, Category = "Input")
+	bool bDoubleClickToChangeViewState = false;
+
 	/** 
 	 * Max number of parents we allow users to show. At the moment we do not encourage changing this as showing too many parents 
 	 * can detract from the intended workflow of focusing on the central state and jumping around if needed.
