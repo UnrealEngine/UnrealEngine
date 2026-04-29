@@ -239,6 +239,8 @@ private:
 	struct FRigRefreshState
 	{
 		TAtomic<bool> bNeedsRefresh{ false };
+		FDelegateHandle DelegateHandle;
+		bool bNeedsBoneInitialRefresh = false;
 	};
 
 	/** OnModified handler. Sets the rig's dirty flag and schedules a drain on the game thread. */
