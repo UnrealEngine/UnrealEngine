@@ -26,6 +26,7 @@
 #include "SceneInterface.h"
 #include "Components/PrimitiveComponent.h"
 #include "PhysicsField/PhysicsFieldComponent.h"
+#include "PhysicsSyncInsights.h"
 #include "MaterialShared.h"
 #include "PrimitiveDrawingUtils.h"
 #include "PrecomputedLightVolume.h"
@@ -1742,6 +1743,9 @@ void FScene::UpdatePrimitiveTransforms(IPrimitiveTransformUpdater* InUpdater)
 	{
 		ENQUEUE_RENDER_COMMAND(UpdateTransformCommand)([Updater](FRHICommandListBase&)
 		{
+			PHYS_SYNC_SCOPE("PhysSync_RT_ConsumeTransforms");
+			PHYS_SYNC_BOOKMARK(TEXT("PhysSync RT ConsumeTransforms F:%" UINT64_FMT), (uint64)GFrameNumberRenderThread);
+
 			const int32 NumPrimitiveUpdates = FMath::Min(Updater->Params.Num(), Updater->Index.load(std::memory_order_relaxed));
 
 			for (int32 Index = 0; Index < NumPrimitiveUpdates; ++Index)

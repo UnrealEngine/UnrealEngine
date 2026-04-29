@@ -5,6 +5,7 @@
 #include "PhysicsInitialization.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/PhysicsSettings.h"
+#include "PhysicsSyncInsights.h"
 
 #include "ChaosSolversModule.h"
 
@@ -231,6 +232,7 @@ void UWorld::FinishPhysicsSim()
 		return;
 	}
 
+	PHYS_SYNC_BOOKMARK(TEXT("PhysSync GT WaitEnd F:%" UINT64_FMT), GFrameCounter);
 	PhysScene->EndFrame();
 }
 
@@ -239,6 +241,8 @@ void UWorld::FinishPhysicsSim()
 void FStartPhysicsTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(FStartPhysicsTickFunction_ExecuteTick);
+	PHYS_SYNC_SCOPE("PhysSync_GT_StartPhysics");
+	PHYS_SYNC_BOOKMARK(TEXT("PhysSync GT StartPhysics F:%" UINT64_FMT), GFrameCounter);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Physics);
 	check(Target);
 	Target->StartPhysicsSim();
@@ -257,6 +261,7 @@ FName FStartPhysicsTickFunction::DiagnosticContext(bool bDetailed)
 void FEndPhysicsTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(FEndPhysicsTickFunction_ExecuteTick);
+	PHYS_SYNC_BOOKMARK(TEXT("PhysSync GT WaitBegin F:%" UINT64_FMT), GFrameCounter);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Physics);
 
 	check(Target);

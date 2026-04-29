@@ -27,6 +27,7 @@
 #include "Camera/CameraPhotography.h"
 #include "UObject/Stack.h"
 #include "PhysicsEngine/CollisionAnalyzerCapture.h"
+#include "PhysicsSyncInsights.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "Stats/ThreadIdleStats.h"
 #include "SkeletalMeshUpdater.h"
@@ -1370,6 +1371,7 @@ void UWorld::FinishAsyncSendAllEndOfFrameUpdates()
 void UWorld::SendAllEndOfFrameUpdates()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SendAllEndOfFrameUpdates);
+	PHYS_SYNC_BOOKMARK(TEXT("PhysSync GT SendEndOfFrameUpdates F:%" UINT64_FMT), GFrameCounter);
 	SendAllEndOfFrameUpdatesInternal(EEndOfFrameUpdateLocation::Immediate);
 	FlushDeferredParameterCollectionInstanceUpdates();
 
