@@ -79,6 +79,14 @@ static FAutoConsoleVariableRef CVarBuoyancyUseSimpleWaves(
 	ECVF_Scalability
 );
 
+bool bBuoyancyUseImplicitDrag = true;
+static FAutoConsoleVariableRef CVarBuoyancyUseImplicitDrag(
+	TEXT("p.Buoyancy.UseImplicitDrag"),
+	bBuoyancyUseImplicitDrag,
+	TEXT("When true, use semi-implicit integration for drag forces to prevent overshoot at high drag values. When false, use explicit Euler for all forces."),
+	ECVF_Scalability
+);
+
 int32 bUseAccurateIntegrationForSplines = 0;
 static FAutoConsoleVariableRef CVarUseAccurateIntegrationForSplines(
 	TEXT("p.Buoyancy.bUseAccurateIntegrationForSplines"),
@@ -1301,10 +1309,12 @@ void FBuoyancySubsystemSimCallback::ProcessAccurateInteraction(Chaos::FPBDRigids
 
 	float SubmergedVol = 0;
 	Chaos::FVec3 SubmergedCoM = Chaos::FVec3::ZeroVector;
-	Chaos::FVec3 WorldForce = Chaos::FVec3::ZeroVector;
-	Chaos::FVec3 WorldTorque = Chaos::FVec3::ZeroVector;
+	Chaos::FVec3 DragForce = Chaos::FVec3::ZeroVector;
+	Chaos::FVec3 DragTorque = Chaos::FVec3::ZeroVector;
+	Chaos::FVec3 BuoyancyForce = Chaos::FVec3::ZeroVector;
+	Chaos::FVec3 BuoyancyTorque = Chaos::FVec3::ZeroVector;
 	float TotalParticleVol = 0;
-	
+
 	if (!Interaction.WaterSampler.IsValid())
 	{
 		UE_LOGF(LogBuoyancySubsystem, Warning, "Skipped invalid buoyancy interaction ");
@@ -1316,7 +1326,7 @@ void FBuoyancySubsystemSimCallback::ProcessAccurateInteraction(Chaos::FPBDRigids
 			Interaction.RigidParticle, Interaction.WaterParticle,
 			StaticCastSharedPtr<FBuoyancyConstantSplineSampler>(Interaction.WaterSampler),
 			Evolution, DeltaSeconds, BuoyancySettings->WaterDensity, BuoyancySettings->WaterDrag, BuoyancySettings->WaterLift,
-			TotalParticleVol, SubmergedVol, SubmergedCoM, WorldForce, WorldTorque);
+			TotalParticleVol, SubmergedVol, SubmergedCoM, DragForce, DragTorque, BuoyancyForce, BuoyancyTorque);
 	}
 	else if (Interaction.WaterSampler->GetSamplerType() == EWaterSamplerType::ConstantSplineWithWaves)
 	{
@@ -1324,7 +1334,7 @@ void FBuoyancySubsystemSimCallback::ProcessAccurateInteraction(Chaos::FPBDRigids
 			Interaction.RigidParticle, Interaction.WaterParticle,
 			StaticCastSharedPtr<FBuoyancyConstantSplineWithWavesSampler>(Interaction.WaterSampler),
 			Evolution, DeltaSeconds, BuoyancySettings->WaterDensity, BuoyancySettings->WaterDrag, BuoyancySettings->WaterLift,
-			TotalParticleVol, SubmergedVol, SubmergedCoM, WorldForce, WorldTorque);		
+			TotalParticleVol, SubmergedVol, SubmergedCoM, DragForce, DragTorque, BuoyancyForce, BuoyancyTorque);
 	}
 	else if (Interaction.WaterSampler->GetSamplerType() == EWaterSamplerType::ShallowWater)
 	{
@@ -1332,7 +1342,7 @@ void FBuoyancySubsystemSimCallback::ProcessAccurateInteraction(Chaos::FPBDRigids
 			Interaction.RigidParticle, Interaction.WaterParticle,
 			StaticCastSharedPtr<FBuoyancyShallowWaterSampler>(Interaction.WaterSampler),
 			Evolution, DeltaSeconds, BuoyancySettings->WaterDensity, BuoyancySettings->WaterDrag, BuoyancySettings->WaterLift,
-			TotalParticleVol, SubmergedVol, SubmergedCoM, WorldForce, WorldTorque);
+			TotalParticleVol, SubmergedVol, SubmergedCoM, DragForce, DragTorque, BuoyancyForce, BuoyancyTorque);
 	}
 
 	// Apply forces to the particle
@@ -1347,22 +1357,77 @@ void FBuoyancySubsystemSimCallback::ProcessAccurateInteraction(Chaos::FPBDRigids
 			Chaos::FDebugDrawQueue::GetInstance().DrawDebugSphere(SubmergedCoM, 20, 10, FColor::Green, false, -1.f, -1, 2.0f);
 			Chaos::FDebugDrawQueue::GetInstance().DrawDebugSphere(RigidGeneric->PCom(), 20, 10, FColor::Blue, false, -1.f, -1, 2.0f);
 
-			Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(RigidGeneric->PCom(), RigidGeneric->PCom() + WorldForce, 20, FColor::Blue, false, -1.f, -1, 2.f);
+			Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(RigidGeneric->PCom(), RigidGeneric->PCom() + DragForce + BuoyancyForce, 20, FColor::Blue, false, -1.f, -1, 2.f);
 		}
 #endif
 
 		// #todo(dmp): if we do this integration to accelerations per shape, then each shape can have different densities per shape.
 		// This will change to integrate the accumulated accelerations instead of forces
 
-		// Use inertia to convert forces to accelerations
-		const Chaos::FVec3 LinearAccel = RigidGeneric->InvM() * WorldForce;
-
+		const Chaos::FReal InvM = RigidGeneric->InvM();
 		const Chaos::FMatrix33 WorldInvI = Chaos::Utilities::ComputeWorldSpaceInertia(RigidGeneric->RCom(), RigidGeneric->ConditionedInvI());
-		const Chaos::FVec3 AngularAccel = WorldInvI * WorldTorque;
 
-		// Integrate to get delta velocities
-		Chaos::FVec3 DeltaV = LinearAccel * DeltaSeconds;
-		Chaos::FVec3 DeltaW = AngularAccel * DeltaSeconds;
+		// Buoyancy - explicit integration (position-dependent, not velocity-dependent)
+		const Chaos::FVec3 WorldForce = DragForce + BuoyancyForce;
+		const Chaos::FVec3 WorldTorque = DragTorque + BuoyancyTorque;
+
+		Chaos::FVec3 DeltaV = InvM * BuoyancyForce * DeltaSeconds;
+		Chaos::FVec3 DeltaW = (WorldInvI * BuoyancyTorque) * DeltaSeconds;
+
+		if (bBuoyancyUseImplicitDrag)
+		{
+			// Drag - semi-implicit integration to prevent overshoot.
+			// Quadratic drag (F ~ v^2) with explicit Euler can overshoot the relative
+			// velocity and reverse motion direction. Semi-implicit divides by
+			// (1 + beta*dt) where beta is the effective drag coefficient,
+			// which is unconditionally stable.
+			// Linear and angular are treated independently since drag torque
+			// depends on both v and omega (per-triangle v_local = v_cm + omega x r).
+			Chaos::FVec3 DeltaVDrag = InvM * DragForce * DeltaSeconds;
+			Chaos::FVec3 DeltaWDrag = (WorldInvI * DragTorque) * DeltaSeconds;
+
+			// Linear: project drag delta-V onto relative velocity direction
+			const Chaos::FVec3 RelativeV = WaterSampler->GetAverageWaterVelocity() - Interaction.RigidParticle->GetV();
+			const float RelVMag = RelativeV.Size();
+			if (RelVMag > UE_SMALL_NUMBER)
+			{
+				const Chaos::FVec3 RelVDir = RelativeV / RelVMag;
+				const float DragAlongRelV = Chaos::FVec3::DotProduct(DeltaVDrag, RelVDir);
+
+				if (DragAlongRelV > UE_SMALL_NUMBER)
+				{
+					const float ImplicitScale = 1.f / (1.f + DragAlongRelV / RelVMag);
+					DeltaVDrag *= ImplicitScale;
+				}
+			}
+
+			// Angular: project drag delta-W onto angular velocity direction
+			// (water has no angular velocity, so omega itself is the "relative" angular velocity)
+			const Chaos::FVec3 W = Interaction.RigidParticle->GetW();
+			const float WMag = W.Size();
+			if (WMag > UE_SMALL_NUMBER)
+			{
+				const Chaos::FVec3 WDir = W / WMag;
+				// Negate because drag torque opposes angular velocity (DeltaWDrag points opposite to W),
+				// unlike the linear case where DeltaVDrag aligns with RelativeV.
+				const float DragAlongW = -Chaos::FVec3::DotProduct(DeltaWDrag, WDir);
+
+				if (DragAlongW > UE_SMALL_NUMBER)
+				{
+					const float ImplicitScaleW = 1.f / (1.f + DragAlongW / WMag);
+					DeltaWDrag *= ImplicitScaleW;
+				}
+			}
+
+			DeltaV += DeltaVDrag;
+			DeltaW += DeltaWDrag;
+		}
+		else
+		{
+			// Explicit Euler for all forces (original behavior)
+			DeltaV = InvM * WorldForce * DeltaSeconds;
+			DeltaW = (WorldInvI * WorldTorque) * DeltaSeconds;
+		}
 		
 		if (SubmergedVol > SMALL_NUMBER)
 		{
