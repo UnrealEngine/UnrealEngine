@@ -62,13 +62,15 @@ public:
 
 	virtual FPCGTaskId Cleanup(const FCleanupParams& InCleanupParams = {}) override;
 
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 	virtual const PCGUtils::FExtraCapture& GetExtraCapture() const override;
 	virtual PCGUtils::FExtraCapture& GetExtraCapture() override;
 
 	virtual const FPCGGraphExecutionInspection& GetInspection() const override;
 	virtual FPCGGraphExecutionInspection& GetInspection() override;
+#endif // PCG_PROFILING_ENABLED
 
+#if WITH_EDITOR
 	virtual void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling) override;
 	virtual void RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings) override;
 	virtual TArray<FPCGSelectionKey> GatherTrackingKeys() const override;

@@ -2,6 +2,7 @@
 
 #include "PCGGraphExecutionStateInterface.h"
 
+#include "PCGGraphExecutionInspection.h"
 #include "PCGModule.h"
 #include "PCGManagedResourceContainer.h"
 #include "Editor/IPCGEditorModule.h"
@@ -52,6 +53,40 @@ FPCGDynamicTrackingPriority IPCGGraphExecutionState::GetDynamicTrackingPriority(
 {
 	ensureMsgf(false, TEXT("Please implement IPCGGraphExecutionState::GetDynamicTrackingPriority"));
 	return FPCGDynamicTrackingPriority();
+}
+
+#elif !UE_BUILD_SHIPPING
+
+// Deprecation (5.8)
+const PCGUtils::FExtraCapture& IPCGGraphExecutionState::GetExtraCapture() const
+{
+	ensureMsgf(false, TEXT("PCG: GetExtraCapture() must now be overridden outside WITH_EDITOR when !UE_BUILD_SHIPPING as it is required for in-build profiling."));
+	static PCGUtils::FExtraCapture FallbackCaptureObject;
+	return FallbackCaptureObject;
+}
+
+// Deprecation (5.8)
+PCGUtils::FExtraCapture& IPCGGraphExecutionState::GetExtraCapture()
+{
+	ensureMsgf(false, TEXT("PCG: GetExtraCapture() must now be overridden outside WITH_EDITOR when !UE_BUILD_SHIPPING as it is required for in-build profiling."));
+	static PCGUtils::FExtraCapture FallbackCaptureObject;
+	return FallbackCaptureObject;
+}
+
+// Deprecation (5.8)
+const FPCGGraphExecutionInspection& IPCGGraphExecutionState::GetInspection() const
+{
+	ensureMsgf(false, TEXT("PCG: GetInspection() must now be overridden outside WITH_EDITOR when !UE_BUILD_SHIPPING as it is required for in-build profiling."));
+	static FPCGGraphExecutionInspection FallbackInspectionObject;
+	return FallbackInspectionObject;
+}
+
+// Deprecation (5.8)
+FPCGGraphExecutionInspection& IPCGGraphExecutionState::GetInspection()
+{
+	ensureMsgf(false, TEXT("PCG: GetInspection() must now be overridden outside WITH_EDITOR when !UE_BUILD_SHIPPING as it is required for in-build profiling."));
+	static FPCGGraphExecutionInspection FallbackInspectionObject;
+	return FallbackInspectionObject;
 }
 
 #endif

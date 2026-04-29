@@ -166,7 +166,7 @@ void FPCGRuntimeGenExecutionState::ExecutePreGraph(FPCGContext* InContext)
 	Source->ExecutePreGraph(InContext);
 }
 
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 const PCGUtils::FExtraCapture& FPCGRuntimeGenExecutionState::GetExtraCapture() const
 {
 	check(Source);
@@ -190,7 +190,9 @@ FPCGGraphExecutionInspection& FPCGRuntimeGenExecutionState::GetInspection()
 	check(Source);
 	return Source->GetInspection();
 }
+#endif // PCG_PROFILING_ENABLED
 
+#if WITH_EDITOR
 void FPCGRuntimeGenExecutionState::RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling)
 {
 	check(Source);

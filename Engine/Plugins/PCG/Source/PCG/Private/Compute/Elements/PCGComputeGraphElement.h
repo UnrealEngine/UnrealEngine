@@ -89,7 +89,7 @@ public:
 
 	std::atomic<bool> bGraphValid = false;
 
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 	/** Accumulated output memory size per GPU node, computed from data descriptions before the cache is flushed. */
 	TMap<TObjectKey<const UPCGNode>, uint64> NodeOutputMemorySizes;
 #endif
@@ -97,7 +97,7 @@ public:
 	using FDebugDataPrepareAction = TFunction<bool(FPCGComputeGraphContext*)>;
 	TArray<FDebugDataPrepareAction> DebugDataPrepareActions;
 
-#if WITH_EDITOR && HAS_GPU_STATS
+#if HAS_GPU_STATS
 	/** Per-kernel futures that become ready when the GPU profiler fires the timing callback for each kernel.
 	 *  Fulfilled by FComputeFrameworkGPUStat::OnTimingResults (value = busy time in ms) or with 0.0 on abort.
 	 *  WaitForPerformanceData polls these until all are ready, then PostExecuteInternal reads the values. */
@@ -153,6 +153,9 @@ protected:
 	void StoreDataForInspection(FPCGComputeGraphContext* InContext) const;
 
 	void LogCompilationMessages(FPCGComputeGraphContext* InContext) const;
+#endif
+
+#if PCG_PROFILING_ENABLED
 	void ComputeNodeOutputMemorySize(FPCGComputeGraphContext* InContext) const;
 #endif
 };

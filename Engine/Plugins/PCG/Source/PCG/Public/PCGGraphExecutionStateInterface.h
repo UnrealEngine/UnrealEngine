@@ -13,6 +13,7 @@
 
 struct FPCGSourceDataContainer;
 class IPCGBaseSubsystem;
+class UPCGNode;
 class FPCGGraphExecutionInspection;
 class IPCGGraphExecutionSource;
 class UPCGData;
@@ -176,17 +177,24 @@ public:
 	virtual const FPCGSourceDataContainer* GetSourceDataContainer() const { return nullptr; }
 
 #if WITH_EDITOR
-
 	/** Returns the FExtraCapture object for this ExecutionState */
 	virtual const PCGUtils::FExtraCapture& GetExtraCapture() const = 0;
-
 	virtual PCGUtils::FExtraCapture& GetExtraCapture() = 0;
 
 	/** Returns the FPCGGraphExecutionInspection object for this ExecutionState */
 	virtual const FPCGGraphExecutionInspection& GetInspection() const = 0;
-
 	virtual FPCGGraphExecutionInspection& GetInspection() = 0;
+#else
+#if !UE_BUILD_SHIPPING // Deprecation (5.8): fallback implementations for any implementors that have not implemented these methods in !UE_BUILD_SHIPPING
+	PCG_API virtual const PCGUtils::FExtraCapture& GetExtraCapture() const;
+	PCG_API virtual PCGUtils::FExtraCapture& GetExtraCapture();
 
+	PCG_API virtual const FPCGGraphExecutionInspection& GetInspection() const;
+	PCG_API virtual FPCGGraphExecutionInspection& GetInspection();
+#endif // !UE_BUILD_SHIPPING
+#endif // WITH_EDITOR
+
+#if WITH_EDITOR
 	/** Get an execution priority */
 	PCG_API virtual FPCGDynamicTrackingPriority GetDynamicTrackingPriority() const;
 
@@ -216,7 +224,7 @@ public:
 
 	/** Whether this execution source has been generated at any point during this editor session. */
 	virtual bool WasGeneratedThisSession() const { return false; }
-#endif
+#endif // WITH_EDITOR
 
 	/** If this is a local execution source returns the original execution source, otherwise returns self. */
 	virtual IPCGGraphExecutionSource* GetOriginalSource() const = 0;
