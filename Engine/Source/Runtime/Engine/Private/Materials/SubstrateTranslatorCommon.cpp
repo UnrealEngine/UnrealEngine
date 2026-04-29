@@ -2120,7 +2120,7 @@ bool FSubstrateTranslatorData::GenerateSubstrateTreeHLSLCode(bool bSubstrateFron
 	return true;
 }
 
-void FSubstrateTranslatorData::PostAnalyzeApplyAnisotropy(bool bUsesAnisotropy)
+void FSubstrateTranslatorData::EnableAnisotropy(bool bUsesAnisotropy)
 {
 	if (bSubstrateMaterialUsesLegacyMaterialCompilation && bUsesAnisotropy)
 	{

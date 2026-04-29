@@ -1747,7 +1747,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 
 	bUsesAnisotropy = IsMaterialPropertyUsed(MP_Anisotropy, Chunk[MP_Anisotropy], FLinearColor(0, 0, 0, 0), 1);
 	MaterialCompilationOutput.bUsesAnisotropy = bUsesAnisotropy;
-	SubstrateTranslatorData.PostAnalyzeApplyAnisotropy(bUsesAnisotropy);
+	SubstrateTranslatorData.EnableAnisotropy(bUsesAnisotropy);
 
 	/**
 	 * A material is not compatible with the atlas if 

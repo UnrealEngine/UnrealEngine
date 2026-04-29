@@ -268,7 +268,7 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 		FSubstrateDefines* OutSubstrateDefines
 	);
 
-	void PostAnalyzeApplyAnisotropy(bool bUsesAnisotropy);
+	void EnableAnisotropy(bool bUsesAnisotropy);
 
 	FExpressionInput* GetThinTranslucentTransmittanceColor()	{ return ThinTranslucentTransmittanceColor; }
 	FExpressionInput* GetThinTranslucentSurfaceCoverage()		{ return ThinTranslucentSurfaceCoverage; }
