@@ -554,51 +554,6 @@ namespace PV::AttributesHelper
 	// Re-computes the BranchHierarchyNumber attribute given an already existing branch hierarchy.
 	void ComputeBranchHierarchyNumbers(const FComputeBranchHierarchyNumberAttributes& InAttributes);
 
-	struct FComputeSmoothedPointScalesAttributes
-	{
-		PV::FPointScaleAttributeView PointScale;
-		PV::FPointLengthFromRootAttributeConstView PointLengthFromRoot;
-		PV::FBranchPointsAttributeConstView BranchPoints;
-		PV::FBranchParentNumberAttributeConstView BranchParentNumber;
-		PV::FBranchChildrenAttributeConstView BranchChildren;
-		PV::FBranchNumberAttributeConstView BranchNumber;
-
-		FComputeSmoothedPointScalesAttributes(
-			PV::FPointScaleAttributeView InPointScale,
-			PV::FPointLengthFromRootAttributeConstView InPointLengthFromRoot,
-			PV::FBranchPointsAttributeConstView InBranchPoints,
-			PV::FBranchParentNumberAttributeConstView InBranchParentNumber,
-			PV::FBranchChildrenAttributeConstView InBranchChildren,
-			PV::FBranchNumberAttributeConstView InBranchNumber)
-			: PointScale(InPointScale)
-			, PointLengthFromRoot(InPointLengthFromRoot)
-			, BranchPoints(InBranchPoints)
-			, BranchParentNumber(InBranchParentNumber)
-			, BranchChildren(InBranchChildren)
-			, BranchNumber(InBranchNumber)
-		{
-		}
-
-		FComputeSmoothedPointScalesAttributes(FManagedArrayCollection& InCollection)
-			: PointScale(PV::FPointScaleAttribute::FindAttribute(InCollection))
-			, PointLengthFromRoot(PV::FPointLengthFromRootAttribute::FindAttribute(InCollection))
-			, BranchPoints(PV::FBranchPointsAttribute::FindAttribute(InCollection))
-			, BranchParentNumber(PV::FBranchParentNumberAttribute::FindAttribute(InCollection))
-			, BranchChildren(PV::FBranchChildrenAttribute::FindAttribute(InCollection))
-			, BranchNumber(PV::FBranchNumberAttribute::FindAttribute(InCollection))
-		{
-		}
-
-		bool IsValid() const
-		{
-			return ValidateAttributeCollection(PointScale, PointLengthFromRoot, BranchPoints, BranchParentNumber, BranchChildren, BranchNumber);
-		}
-	};
-
-	// Smooths the existing point scales across the branch hierarchy and writes the results back to the PointScale attribute.
-	// Expects the PointScale attribute to already contain valid scale values prior to calling this function.
-	void ComputeSmoothedPointScales(const FComputeSmoothedPointScalesAttributes& InAttributes);
-
 	struct FRecomputeGrowthDataAttributes
 	{
 		FPointPositionAttributeConstView PointPosition;
