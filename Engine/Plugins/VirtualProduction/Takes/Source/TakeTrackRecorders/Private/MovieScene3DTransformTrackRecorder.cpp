@@ -505,6 +505,9 @@ bool UMovieScene3DTransformTrackRecorder::ResolveTransformToRecord(FTransform& O
 //  Move root from animation from animation sequence to transform track IF we are removing root animation (which doesn't happen with dynamic spawned skelmeshes)
 void UMovieScene3DTransformTrackRecorder::PostProcessAnimationData(UMovieSceneAnimationTrackRecorder* AnimTrackRecorder)
 {
+	// Post processing of animation data is only done at editor time.
+	// Runtime recording will handle this separately as it cannot use the FBufferedTransformKeys.
+#if WITH_EDITOR
 	ensure(AnimTrackRecorder);
 
 	if (!MovieSceneSection.IsValid() || !AnimTrackRecorder)
@@ -513,11 +516,8 @@ void UMovieScene3DTransformTrackRecorder::PostProcessAnimationData(UMovieSceneAn
 	}
 	if (AnimTrackRecorder->RootWasRemoved())
 	{
-		// Only accessing AnimationKeys at editor time currently.
-	#if WITH_EDITOR
 		//Get All Animation Keys
 		UE::TrackRecorders::FBufferedTransformKeys  AnimationKeys;
-	#endif // WITH_EDITOR
 
 		USkeletalMeshComponent* SkeletalMeshComponent = AnimTrackRecorder->GetSkeletalMeshComponent();
 		bool bLayerCurrentBuffered = false;
@@ -551,11 +551,8 @@ void UMovieScene3DTransformTrackRecorder::PostProcessAnimationData(UMovieSceneAn
 				USkeleton* AnimSkeleton = AnimSequence->GetSkeleton();
 
 				TArray<FName> TrackNames;
-
-			#if WITH_EDITOR
 				// Need to revisit this when implementing the runtime implementation.
 				AnimSequence->GetDataModelInterface()->GetBoneTrackNames(TrackNames);
-			#endif // WITH_EDITOR
 
 				FName RootBoneName = NAME_None;
 				for (const FName& TrackName : TrackNames)
@@ -588,7 +585,6 @@ void UMovieScene3DTransformTrackRecorder::PostProcessAnimationData(UMovieSceneAn
 
 				FTransform InvComponentTransform = AnimTrackRecorder->GetComponentTransform().Inverse();
 
-			#if WITH_EDITOR
 				// Need to revisit this when implementing the runtime implementation.
 				for (int32 KeyIndex = 0; KeyIndex < AnimSequence->GetDataModelInterface()->GetNumberOfKeys(); KeyIndex++)
 				{
@@ -601,23 +597,20 @@ void UMovieScene3DTransformTrackRecorder::PostProcessAnimationData(UMovieSceneAn
 						DefaultTransform = Total;
 					}
 				}
-			#endif // WITH_EDITOR
 			}
 		}
 
-		// As we only add to AnimationKeys in a WITH_EDITOR block, only access it from WITH_EDITOR as well.
-	#if WITH_EDITOR
 		if (!bLayerCurrentBuffered)
 		{
 			BufferedTransforms = MoveTemp(AnimationKeys);
 		}
 		else
 		{
-			//The current BufferedTransforms need to layer on top of the animation keys
+			// The current BufferedTransforms need to layer on top of the animation keys
 			BufferedTransforms = AnimationKeys.Collapse(BufferedTransforms);
 		}
-	#endif // WITH_EDITOR
 	}
+#endif // WITH_EDITOR
 }
 
 bool UMovieScene3DTransformTrackRecorder::LoadRecordedFile(const FString& FileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap,  TFunction<void()> InCompletionCallback)
