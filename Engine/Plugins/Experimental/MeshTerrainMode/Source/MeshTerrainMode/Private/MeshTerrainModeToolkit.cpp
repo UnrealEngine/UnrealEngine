@@ -1555,6 +1555,25 @@ void FMeshTerrainModeToolkit::InvokeUI()
 	}
 }
 
+void FMeshTerrainModeToolkit::ShutdownUI()
+{
+	// On switching editor modes, OnBroadcastEditorModeIDChanged is processed by UModeManagerInteractive
+	// In order to auto accept tool results on mode exit, we must handle it here. Processing in UEdMode::Exit
+	// is too late because it is the UModeManagerInteractiveToolsContext::OnChildEdModeDeactivated that force
+	// deactivates all tools w/ Cancel when a new Mode is activated.
+	// 
+	// ShutdownUI is invoked during OnToolkitHostShutdown that occurs when a Toolkit is "closed" (but not destroyed)
+	// which occurs before OnChildEdModeDeactivated.
+	UMeshTerrainModeCustomizationSettings* UISettings = GetMutableDefault<UMeshTerrainModeCustomizationSettings>();
+	if (UISettings->bExitModeAcceptsToolResult)
+	{
+		if (UInteractiveToolManager* ToolManager = GetScriptableEditorMode()->GetToolManager(EToolsContextScope::EdMode);
+			ToolManager && ToolManager->HasActiveTool(EToolSide::Left))
+		{
+			ToolManager->DeactivateTool(EToolSide::Left, EToolShutdownType::Accept);
+		}
+	}
+}
 
 void FMeshTerrainModeToolkit::BindGizmoNumericalUI()
 {

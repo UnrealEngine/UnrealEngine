@@ -60,6 +60,7 @@ public:
 	virtual void Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode) override;
 	virtual void RequestModeUITabs() override;
 	virtual void InvokeUI() override;
+	virtual void ShutdownUI() override;
 
 	/** IToolkit interface */
 	virtual FName GetToolkitFName() const override;
