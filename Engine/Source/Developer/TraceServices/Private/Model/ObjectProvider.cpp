@@ -178,6 +178,7 @@ void FObjectSnapshot::Validate()
 
 	// Gather classes.
 	uint32 DefaultClassCount = 0;
+	uint32 OtherBaseClassCount = 0;
 	uint32 OtherClassCount = 0;
 	TArray<uint32> Classes;
 	for (FObjectInfo& Obj : Objects)
@@ -194,32 +195,58 @@ void FObjectSnapshot::Validate()
 		}
 		else if (EnumHasAnyFlags(Obj.FlagsEx, EObjectInfoFlags::IsClass))
 		{
+			uint8 ClassType = 0;
 			if (Obj.SuperId == InvalidObjectId)
 			{
-				++DefaultClassCount;
-				UE_LOGF(LogTraceServices, Log, "[Obj] Object %u (%ls) with class id %u (%ls), super id %d and flags %u has IsClass flag! Default__*Class?",
-					Obj.Id, Obj.Name, ClassObj.Id, ClassObj.Name, int32(Obj.SuperId), EnumToUnderlyingType(Obj.FlagsEx));
+				if (FCString::Strncmp(Obj.Name, TEXT("Default__"), 9) == 0)
+				{
+					++DefaultClassCount;
+					ClassType = 1;
+				}
+				else
+				{
+					++OtherBaseClassCount;
+					ClassType = 2;
+				}
 			}
 			else
 			{
 				++OtherClassCount;
-				UE_LOGF(LogTraceServices, Verbose, "[Obj] Object %u (%ls) with class id %u (%ls), super id %d and flags %u has IsClass flag!",
-					Obj.Id, Obj.Name, ClassObj.Id, ClassObj.Name, int32(Obj.SuperId), EnumToUnderlyingType(Obj.FlagsEx));
+				ClassType = 3;
 			}
+
+			UE_LOGF(LogTraceServices, Verbose, "[Obj] %s %u (%ls) with class id %u (%ls), super id %d and flags %u has IsClass flag!",
+				ClassType == 1 ? "Default Class Object" :
+				ClassType == 2 ? "Other Base Class Object" :
+								 "Other Class Object",
+				Obj.Id, Obj.Name,
+				ClassObj.Id, ClassObj.Name,
+				int32(Obj.SuperId),
+				EnumToUnderlyingType(Obj.FlagsEx));
+
 			Classes.Add(Obj.Id);
 			ValidateExpectedFlags(Obj, ExpectedClassFlags);
 		}
 	}
-	const uint32 BaseClassCount = uint32(Classes.Num()) - DefaultClassCount - OtherClassCount;
+	const uint32 BaseClassCount = uint32(Classes.Num()) - DefaultClassCount - OtherBaseClassCount - OtherClassCount; 
 	if (uint32(Classes.Num()) != ValidationStats[0].NumInstances)
 	{
-		UE_LOGF(LogTraceServices, Error, "[Obj] Found %u classes (base: %u + default: %u + other: %u) vs. %u class instances!",
-			uint32(Classes.Num()), BaseClassCount, DefaultClassCount, OtherClassCount, ValidationStats[0].NumInstances);
+		UE_LOGF(LogTraceServices, Error, "[Obj] Found %u classes (base: %u + default: %u + other base: %u + other: %u) vs. %u class instances!",
+			uint32(Classes.Num()),
+			BaseClassCount,
+			DefaultClassCount,
+			OtherBaseClassCount,
+			OtherClassCount,
+			ValidationStats[0].NumInstances);
 	}
 	else
 	{
-		UE_LOGF(LogTraceServices, Log, "[Obj] Found %u classes (base: %u + default: %u + other: %u)!",
-			uint32(Classes.Num()), BaseClassCount, DefaultClassCount, OtherClassCount);
+		UE_LOGF(LogTraceServices, Log, "[Obj] Found %u classes (base: %u + default: %u + other base: %u + other: %u)!",
+			uint32(Classes.Num()),
+			BaseClassCount,
+			DefaultClassCount,
+			OtherBaseClassCount,
+			OtherClassCount);
 	}
 
 	//////////////////////////////////////////////////
@@ -270,7 +297,7 @@ uint32 FObjectSnapshot::ValidateClassesRec(const TArray<uint32>& Classes, uint32
 		if (Obj.SuperId == BaseClassId)
 		{
 			FObjectInfo& ClassObj = Objects[Obj.ClassId];
-			UE_LOGF(LogTraceServices, Log, "[Obj] Object %u (%ls) with class id %u (%ls), super id %d, inheritance super id %d and flags %u.",
+			UE_LOGF(LogTraceServices, Verbose, "[Obj] Object %u (%ls) with class id %u (%ls) has super id %d, inheritance super id %d and flags %u.",
 				Obj.Id, Obj.Name, ClassObj.Id, ClassObj.Name, int32(Obj.SuperId), int32(Obj.InheritanceSuperId), EnumToUnderlyingType(Obj.FlagsEx));
 
 			if (Obj.ClassId != ClassClassId)
@@ -498,7 +525,9 @@ IObjectEditableSnapshot* FObjectProvider::EndSnapshot(double Time)
 
 	CurrentSnapshot->EndTime = FMath::Max(Time, CurrentSnapshot->StartTime);
 	check(CurrentSnapshot->Id == uint32(Snapshots.Num()));
+#if !UE_BUILD_SHIPPING
 	CurrentSnapshot->Validate();
+#endif
 	Snapshots.Add(CurrentSnapshot);
 
 	FObjectSnapshot* Snapshot = CurrentSnapshot;
