@@ -106,6 +106,8 @@ void UGameFrameworkComponentManager::Initialize(FSubsystemCollectionBase& Collec
 
 	CurrentStateChange = INDEX_NONE;
 
+	FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.AddUObject(this, &UGameFrameworkComponentManager::PruneUnboundDelegates);
+
 #if WITH_EDITORONLY_DATA
 	FCoreUObjectDelegates::GetPostGarbageCollect().AddUObject(this, &UGameFrameworkComponentManager::PostGC);
 #endif
@@ -114,6 +116,9 @@ void UGameFrameworkComponentManager::Initialize(FSubsystemCollectionBase& Collec
 void UGameFrameworkComponentManager::Deinitialize() 
 {
 	Super::Deinitialize();
+
+	FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.RemoveAll(this);
+
 #if WITH_EDITORONLY_DATA
 	FCoreUObjectDelegates::GetPostGarbageCollect().RemoveAll(this);
 #endif
@@ -1226,4 +1231,45 @@ bool UGameFrameworkComponentManager::RemoveActorFeatureDelegateFromList(FActorFe
 	}
 
 	return false;
+}
+
+void UGameFrameworkComponentManager::PruneUnboundDelegates(TConstArrayView<UPackage*> Packages)
+{
+	// With merged modules, dynamic libraries can unmount with the code backing delegate instances, including validity checks.
+	// As a result, before a library unmount, we have to prune delegates registered to destroyed objects, which we detect by checking if they're still bound.
+	auto PruneDelegateList = [](FActorFeatureDelegateList& DelegateList)
+	{
+		for (auto DelegateIter = DelegateList.CreateIterator(); DelegateIter; ++DelegateIter)
+		{
+			if (!(*DelegateIter)->IsBound())
+			{
+				UE_LOGF(LogModularGameplay, Verbose, "PruneUnboundDelegates: removing unbound delegate");
+				(*DelegateIter)->bRemoved = true;
+				DelegateIter.RemoveCurrent();
+			}
+		}
+	};
+
+	for (auto ClassFeatureChangeIter = ClassFeatureChangeDelegates.CreateIterator(); ClassFeatureChangeIter; ++ClassFeatureChangeIter)
+	{
+		PruneDelegateList(ClassFeatureChangeIter->Value);
+	}
+
+	for (auto ActorFeatureIter = ActorFeatureMap.CreateIterator(); ActorFeatureIter; ++ActorFeatureIter)
+	{
+		PruneDelegateList(ActorFeatureIter->Value.RegisteredDelegates);
+	}
+
+	for (auto ReceiverClassToEventIter = ReceiverClassToEventMap.CreateIterator(); ReceiverClassToEventIter; ++ReceiverClassToEventIter)
+	{
+		for (auto ExtensionHandlerEventIter = ReceiverClassToEventIter->Value.CreateIterator(); ExtensionHandlerEventIter; ++ExtensionHandlerEventIter)
+		{
+			if (!ExtensionHandlerEventIter->Value->Delegate.IsBound())
+			{
+				UE_LOGF(LogModularGameplay, Verbose, "PruneUnboundDelegates: removing unbound delegate");
+				ExtensionHandlerEventIter->Value->bRemoved = true;
+				ExtensionHandlerEventIter.RemoveCurrent();
+			}
+		}
+	}
 }
