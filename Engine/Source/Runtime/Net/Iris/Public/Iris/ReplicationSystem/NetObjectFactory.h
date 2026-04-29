@@ -217,7 +217,7 @@ public:
 	 */
 	virtual void PostInit(const FPostInitContext& Context) {}
 
-	//UE_DEPRECATED(5.8, "FDestroyedContext struct has been deprecated and replaced with the FDetachContext")
+	UE_DEPRECATED(5.8, "FDestroyedContext struct has been deprecated and replaced with the FDetachContext")
 	virtual void DetachedFromReplication(const FDestroyedContext& Context) {}
 
 	/**
@@ -239,7 +239,7 @@ public:
 	*/
 	virtual void SubObjectCreatedFromReplication(UE::Net::FNetRefHandle RootObject, UE::Net::FNetRefHandle SubObjectCreated) {}
 
-	//UE_DEPRECATED(5.8, "FDestroyedContext struct has been deprecated and replaced with the FDetachContext")
+	UE_DEPRECATED(5.8, "FDestroyedContext struct has been deprecated and replaced with the FDetachContext")
 	virtual void SubObjectDetachedFromReplication(const FDestroyedContext& Context) {}
 
 	/**
@@ -319,7 +319,7 @@ public:
 	};
 
 	/** Contextual information for the destroy callbacks */
-	struct /*UE_DEPRECATED(5.8, "Replaced by the FDetachContext structure")*/ FDestroyedContext
+	struct UE_DEPRECATED(5.8, "Replaced by the FDetachContext structure") FDestroyedContext
 	{
 		/** The object about to be destroyed */
 		UObject* DestroyedInstance = nullptr;
