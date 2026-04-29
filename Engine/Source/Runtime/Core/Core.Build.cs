@@ -332,8 +332,9 @@ public class Core : ModuleRules
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
-			// WindowsMemoryTrace.cpp uses Detours in all non-shipping builds. bEnableInstrumentation is used by
-			// RaceDetectorWindows.cpp, and is allowed in Shipping builds.
+			// WindowsMemoryTrace.cpp uses Detours in
+			// all non-shipping builds. bEnableInstrumentation is used by
+			// RaceDetectorWindows.cpp and WindowsPlatformProcess.cpp and is allowed in Shipping builds.
 			if (Target.Configuration != UnrealTargetConfiguration.Shipping || Target.WindowsPlatform.bEnableInstrumentation)
 			{
 				PrivateDependencyModuleNames.Add("Detours");

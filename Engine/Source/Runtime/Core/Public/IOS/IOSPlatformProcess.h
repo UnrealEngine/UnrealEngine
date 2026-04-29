@@ -25,6 +25,18 @@ public:
 	{}
 };
 
+struct FPlatformMemoryHooks : public FGenericMemoryHooks 
+{
+};
+
+template<FPlatformMemoryHooks* StatePtr> 
+struct TAllocatorHooks
+{ 
+	inline static const FPlatformMemoryHooks Value
+	{
+	}; 
+};
+
 /**
 * iOS implementation of the Process OS functions
 **/

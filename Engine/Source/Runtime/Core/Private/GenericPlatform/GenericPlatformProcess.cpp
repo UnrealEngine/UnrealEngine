@@ -68,6 +68,18 @@ void* FGenericPlatformProcess::GetDllExport( void* DllHandle, const TCHAR* ProcN
 	return NULL;
 }
 
+int32 FGenericPlatformProcess::HookDllAllocators(void* DllHandle, FName Tag, FPlatformMemoryHooks& State)
+{
+	UE_LOGF(LogHAL, Warning, "FPlatformProcess::HookDllAllocators not implemented on this platform");
+	return 0;
+}
+
+int32 FGenericPlatformProcess::UnhookDllAllocators(void* DllHandle, FPlatformMemoryHooks& State)
+{
+	UE_LOGF(LogHAL, Warning, "FPlatformProcess::UnhookDllAllocators not implemented on this platform");
+	return 0;
+}
+
 uint32 FGenericPlatformProcess::GetCurrentProcessId()
 {
 	// for single-process platforms (consoles, etc), just use 0

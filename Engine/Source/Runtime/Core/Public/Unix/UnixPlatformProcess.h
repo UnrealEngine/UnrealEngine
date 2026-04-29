@@ -205,6 +205,18 @@ protected:
 	int	PairDesc;
 };
 
+struct FPlatformMemoryHooks : public FGenericMemoryHooks 
+{
+};
+
+template<FPlatformMemoryHooks* StatePtr> 
+struct TAllocatorHooks
+{ 
+	inline static const FPlatformMemoryHooks Value
+	{
+	}; 
+};
+
 /**
  * Unix implementation of the Process OS functions
  */

@@ -23,6 +23,18 @@ public:
 	{}
 };
 
+struct FPlatformMemoryHooks : public FGenericMemoryHooks 
+{
+};
+
+template<FPlatformMemoryHooks* StatePtr> 
+struct TAllocatorHooks
+{ 
+	inline static const FPlatformMemoryHooks Value
+	{
+	}; 
+};
+
 /**
  * Android implementation of the Process OS functions
  **/

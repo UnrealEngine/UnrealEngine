@@ -119,6 +119,18 @@ struct FProcHandle
 	}
 };
 
+struct FPlatformMemoryHooks : public FGenericMemoryHooks 
+{
+};
+
+template<FPlatformMemoryHooks* StatePtr> 
+struct TAllocatorHooks
+{ 
+	inline static const FPlatformMemoryHooks Value
+	{
+	}; 
+};
+
 /**
  * Mac implementation of the Process OS functions
  **/
