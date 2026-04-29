@@ -1,29 +1,23 @@
 @echo off
 setlocal enabledelayedexpansion
 
-call .\Publish.bat
-if errorlevel 1 goto publishError
 
-set "BinariesDir=%~dp0..\..\..\Binaries\DotNET\CsvTools"
+for %%I in ("%~dp0..\..\..\Binaries\DotNET\CsvTools") do set "BinariesDir=%%~fI"
 echo Binaries directory: %BinariesDir%
 
 if not exist "%BinariesDir%" (
     echo CsvTools binaries folder not found:
     echo %BinariesDir%
-    goto exit
+    goto publishError
 )
 
-pushd "%~dp0\..\..\..\Binaries\DotNET\CsvTools
+call .\Publish.bat
+if errorlevel 1 goto publishError
 
-for /f "tokens=1" %%A in ('p4 where . ^| findstr /c:"//"') do (
-    set p4Path=%%A
-)
-echo P4 Path: !p4Path!
-
-p4 reconcile !p4Path!/...
+p4 reconcile "%BinariesDir%\..."
 if errorlevel 1 (
 	echo Error with p4 reconcile
-	goto exit
+	goto publishError
 )
 
 p4 --field "Description=CSV Tools Binaries" --field "Files=" change -o | p4 change -i > tempP4Changeoutput.txt
@@ -37,16 +31,14 @@ For /F "delims=" %%L IN (tempP4Changeoutput.txt) DO (
 echo Creating new CL: !change!
 del tempP4ChangeOutput.txt
 
-p4 reopen -c !change! !p4Path!/...
+p4 reopen -c !change! "%BinariesDir%\..."
 if errorlevel 1 (
 	echo Error with p4 reopen
-	goto exit
+	goto publishError
 )
 
 echo Success
 
-:exit
-popd
 :publishError
 EndLocal
 
