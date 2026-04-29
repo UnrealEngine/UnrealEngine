@@ -24,17 +24,19 @@ private:
 	FReply OnResetAllClicked();
 
 	// Binding lifetime matches the widget. Kept as members so OnChangedDelegate bindings stay alive.
-	TSharedPtr<FCVarSimpleToggleBinding> EnableStepSolverBinding;
-	TSharedPtr<FCVarOverrideNumericBinding<float>> MaxTimeStepBinding;
-	TSharedPtr<FCVarOverrideNumericBinding<int32>> MaxNumStepsBinding;
-	TSharedPtr<FCVarOverrideToggleBinding> VisualizationBinding;
-	TSharedPtr<FCVarOverrideToggleBinding> ShowParticlesBinding;
-	TSharedPtr<FCVarOverrideToggleBinding> ShowCollidersBinding;
-	TSharedPtr<FCVarOverrideToggleBinding> ShowConfinersBinding;
-	TSharedPtr<FCVarOverrideToggleBinding> ShowSkeletalConstraintsBinding;
-	TSharedPtr<FCVarOverrideToggleBinding> ShowHardConstraintsBinding;
-	TSharedPtr<FCVarOverrideToggleBinding> ShowSoftConstraintsBinding;
-	TSharedPtr<FCVarOverrideToggleBinding> ShowAngleLimitsBinding;
-	TSharedPtr<FCVarOverrideToggleBinding> ShowConeLimitsBinding;
-	TSharedPtr<FCVarEnumDropdownBinding>   ParticleValueDisplayBinding;
+	// The binding types are namespaced (ControlRigDynamicsEditor::) to avoid duplicate-symbol clashes
+	// with the parallel set declared in ControlRigPhysicsEditor.
+	TSharedPtr<ControlRigDynamicsEditor::FCVarSimpleToggleBinding>           EnableStepSolverBinding;
+	TSharedPtr<ControlRigDynamicsEditor::FCVarOverrideNumericBinding<float>> MaxTimeStepBinding;
+	TSharedPtr<ControlRigDynamicsEditor::FCVarOverrideNumericBinding<int32>> MaxNumStepsBinding;
+	TSharedPtr<ControlRigDynamicsEditor::FCVarSimpleToggleBinding>           AllowVisualizationBinding;
+	TSharedPtr<ControlRigDynamicsEditor::FCVarOverrideToggleBinding>         ShowParticlesBinding;
+	TSharedPtr<ControlRigDynamicsEditor::FCVarOverrideToggleBinding>         ShowCollidersBinding;
+	TSharedPtr<ControlRigDynamicsEditor::FCVarOverrideToggleBinding>         ShowConfinersBinding;
+	TSharedPtr<ControlRigDynamicsEditor::FCVarOverrideToggleBinding>         ShowSkeletalConstraintsBinding;
+	TSharedPtr<ControlRigDynamicsEditor::FCVarOverrideToggleBinding>         ShowHardConstraintsBinding;
+	TSharedPtr<ControlRigDynamicsEditor::FCVarOverrideToggleBinding>         ShowSoftConstraintsBinding;
+	TSharedPtr<ControlRigDynamicsEditor::FCVarOverrideToggleBinding>         ShowAngleLimitsBinding;
+	TSharedPtr<ControlRigDynamicsEditor::FCVarOverrideToggleBinding>         ShowConeLimitsBinding;
+	TSharedPtr<ControlRigDynamicsEditor::FCVarEnumDropdownBinding>           ParticleValueDisplayBinding;
 };
