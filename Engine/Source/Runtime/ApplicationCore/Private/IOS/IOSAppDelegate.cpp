@@ -199,6 +199,10 @@ void LexFromString(EAudioFeature& OutFeature, const TCHAR* String)
 	{
 		OutFeature = EAudioFeature::BackgroundAudio;
 	}
+	else if (FCString::Stricmp(String, TEXT("AllowHapticsAndSystemSoundsDuringRecording")) == 0)
+	{
+		OutFeature = EAudioFeature::AllowHapticsAndSystemSoundsDuringRecording;
+	}
 }
 
 FString LexToString(EAudioFeature Feature)
@@ -213,6 +217,7 @@ FString LexToString(EAudioFeature Feature)
 	case EAudioFeature::DisableBluetoothSpeaker: return TEXT("DisableBluetoothSpeaker");
 	case EAudioFeature::BluetoothMicrophone: return TEXT("BluetoothMicrophone");
 	case EAudioFeature::BackgroundAudio: return TEXT("BackgroundAudio");
+	case EAudioFeature::AllowHapticsAndSystemSoundsDuringRecording: return TEXT("AllowHapticsAndSystemSoundsDuringRecording");
 	default: return FString();
 	}
 }
@@ -817,6 +822,9 @@ static IOSAppDelegate* CachedDelegate = nil;
 				   *FString([ActiveError description]));
 		}
 	}
+	
+	const bool bAllowHapticsDuringRecording = [self IsFeatureActive:EAudioFeature::AllowHapticsAndSystemSoundsDuringRecording];
+	[[AVAudioSession sharedInstance] setAllowHapticsAndSystemSoundsDuringRecording:bAllowHapticsDuringRecording error:nil];
 	
 	// set the AVAudioSession active if necessary
 	if (bActive)

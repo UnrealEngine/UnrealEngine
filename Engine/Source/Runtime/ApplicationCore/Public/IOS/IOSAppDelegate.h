@@ -41,6 +41,8 @@ enum class EAudioFeature : uint8
 
 	BackgroundAudio, // continue to play audio in the background. Requires an appropriate background mode to be set in Info.plist
 
+	AllowHapticsAndSystemSoundsDuringRecording, // allow haptic feedback and system sounds when Record or PlayAndRecord category is active
+
 	NumFeatures,
 };
 
