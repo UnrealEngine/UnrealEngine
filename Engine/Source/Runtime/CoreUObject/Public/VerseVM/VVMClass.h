@@ -282,7 +282,7 @@ private:
 		TFunction<void(VArchetype::VEntry&, int32, VClass&)> FieldCallbackProc);
 
 	/// Creates an associated UClass or UScriptStruct for this VClass
-	AUTORTFM_DISABLE VShape* BindNativeClass(FAllocationContext Context, bool bImported);
+	AUTORTFM_DISABLE FOpResult BindNativeClass(FAllocationContext Context, bool bImported);
 
 	void CommonPrepare(FAllocationContext Context, FInitOrValidateUStruct& InitOrValidate, UStruct* Type);
 	void Prepare(FAllocationContext Context, FInitOrValidateUVerseStruct& InitOrValidate, UVerseStruct* Type);
