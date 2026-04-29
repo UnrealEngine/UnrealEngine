@@ -2,6 +2,7 @@
 
 #include "CompositeLayerPlanarReflectionCustomization.h"
 
+#include "CompositeLayerEditorUtils.h"
 #include "CompositeRenderTargetResolutionCustomization.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
@@ -9,7 +10,6 @@
 #include "IDetailGroup.h"
 #include "IPropertyUtilities.h"
 #include "Layers/CompositeLayerPlanarReflection.h"
-#include "UI/CompositeLayerPassListOwner.h"
 #include "UI/SCompositeActorPickerTable.h"
 #include "UI/SCompositePassTreePanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -37,8 +37,7 @@ void FCompositeLayerPlanarReflectionCustomization::CustomizeDetails(IDetailLayou
 
 	static TArray<FName> HiddenProperties =
 	{
-		GET_MEMBER_NAME_CHECKED(UCompositeLayerPlanarReflection, Actors),
-		GET_MEMBER_NAME_CHECKED(UCompositeLayerPlanarReflection, LayerPasses)
+		GET_MEMBER_NAME_CHECKED(UCompositeLayerPlanarReflection, Actors)
 	};
 
 	for (const FName& PropertyName : HiddenProperties)
@@ -65,14 +64,12 @@ void FCompositeLayerPlanarReflectionCustomization::CustomizeDetails(IDetailLayou
 	{
 		UCompositeLayerPlanarReflection* PlanarReflection = Cast<UCompositeLayerPlanarReflection>(Objects[0].Get());
 
-		IDetailGroup& PassesGroup = LayerCategory.AddGroup("Passes", LOCTEXT("PassesGroupName", "Passes"), false, true);
-
-		PassesGroup.AddWidgetRow()
-		.WholeRowContent()
-		[
-			SAssignNew(PassPanel, SCompositePassTreePanel, MakeShared<TCompositeLayerPassListOwner<UCompositeLayerPlanarReflection>>(PlanarReflection))
-			.OnLayoutSizeChanged(this, &FCompositeLayerPlanarReflectionCustomization::OnLayoutSizeChanged)
-		];
+		UE::Composite::Editor::AddPassesGroup(
+			DetailLayout,
+			LayerCategory,
+			PlanarReflection,
+			PassPanel,
+			FSimpleDelegate::CreateSP(this, &FCompositeLayerPlanarReflectionCustomization::OnLayoutSizeChanged));
 
 		IDetailGroup& ActorListGroup = LayerCategory.AddGroup("ActorContent", LOCTEXT("ActorListGroupName", "Planar Reflection Content"), false, true);
 		FCompositeActorPickerListRef ActorListRef(PlanarReflection, GET_MEMBER_NAME_CHECKED(UCompositeLayerPlanarReflection, Actors), &PlanarReflection->Actors);
@@ -86,20 +83,7 @@ void FCompositeLayerPlanarReflectionCustomization::CustomizeDetails(IDetailLayou
 	}
 	else
 	{
-		// Can't display pass panel if multiple layers are selected, so simply put a "Multiple Values" entry in the property list
-		LayerCategory.AddCustomRow(LOCTEXT("PassesGroupName", "Passes"))
-		.NameContent()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("PassesGroupName", "Passes"))
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-		]
-		.ValueContent()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("MultipleValues", "Multiple Values"))
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-		];
+		UE::Composite::Editor::AddPassesGroup(DetailLayout, LayerCategory, /* InLayer */ nullptr, PassPanel, FSimpleDelegate());
 
 		// Can't display actor list if multiple layers are selected, so simply put a "Multiple Values" entry in the property list
 		LayerCategory.AddCustomRow(LOCTEXT("ActorListGroupName", "Planar Reflection Content"))
