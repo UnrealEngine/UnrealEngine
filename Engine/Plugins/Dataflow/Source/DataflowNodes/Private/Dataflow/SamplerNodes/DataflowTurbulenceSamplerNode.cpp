@@ -6,7 +6,7 @@
 
 FBox FDataflowTurbulenceFloatSampler::GetRenderBounds() const
 {
-	return FBox(FVector(-50.0), FVector(50.0));
+	return RenderBounds;
 }
 
 void FDataflowTurbulenceFloatSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const
@@ -35,6 +35,10 @@ FDataflowTurbulenceFloatSamplerNode::FDataflowTurbulenceFloatSamplerNode(const U
 	RegisterInputConnection(&TurbulenceSampler.Octaves, GET_MEMBER_NAME_CHECKED(FDataflowTurbulenceFloatSampler, Octaves));
 	RegisterInputConnection(&TurbulenceSampler.Lacunarity, GET_MEMBER_NAME_CHECKED(FDataflowTurbulenceFloatSampler, Lacunarity));
 	RegisterInputConnection(&TurbulenceSampler.Gain, GET_MEMBER_NAME_CHECKED(FDataflowTurbulenceFloatSampler, Gain));
+	RegisterInputConnection(&TurbulenceSampler.RenderBounds, GET_MEMBER_NAME_CHECKED(FDataflowTurbulenceFloatSampler, RenderBounds))
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+
 	RegisterOutputConnection(&Sampler);
 }
 
@@ -49,6 +53,7 @@ void FDataflowTurbulenceFloatSamplerNode::Evaluate(UE::Dataflow::FContext& Conte
 		Impl->Octaves = GetValue(Context, &TurbulenceSampler.Octaves);
 		Impl->Lacunarity = GetValue(Context, &TurbulenceSampler.Lacunarity);
 		Impl->Gain = GetValue(Context, &TurbulenceSampler.Gain);
+		Impl->RenderBounds = GetValue(Context, &TurbulenceSampler.RenderBounds);
 
 		FDataflowFloatSampler OutSampler(Impl.ToSharedPtr());
 		SetValue(Context, OutSampler, &Sampler);

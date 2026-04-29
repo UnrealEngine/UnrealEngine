@@ -6,7 +6,7 @@
 
 FBox FDataflowfBmFloatSampler::GetRenderBounds() const
 {
-	return FBox(FVector(-50.0), FVector(50.0));
+	return RenderBounds;
 }
 
 void FDataflowfBmFloatSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const
@@ -43,6 +43,10 @@ FDataflowfBmFloatSamplerNode::FDataflowfBmFloatSamplerNode(const UE::Dataflow::F
 	RegisterInputConnection(&fBmSampler.Octaves, GET_MEMBER_NAME_CHECKED(FDataflowfBmFloatSampler, Octaves));
 	RegisterInputConnection(&fBmSampler.Lacunarity, GET_MEMBER_NAME_CHECKED(FDataflowfBmFloatSampler, Lacunarity));
 	RegisterInputConnection(&fBmSampler.Gain, GET_MEMBER_NAME_CHECKED(FDataflowfBmFloatSampler, Gain));
+	RegisterInputConnection(&fBmSampler.RenderBounds, GET_MEMBER_NAME_CHECKED(FDataflowfBmFloatSampler, RenderBounds))
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+
 	RegisterOutputConnection(&Sampler);
 }
 
@@ -57,6 +61,7 @@ void FDataflowfBmFloatSamplerNode::Evaluate(UE::Dataflow::FContext& Context, con
 		Impl->Octaves = GetValue(Context, &fBmSampler.Octaves);
 		Impl->Lacunarity = GetValue(Context, &fBmSampler.Lacunarity);
 		Impl->Gain = GetValue(Context, &fBmSampler.Gain);
+		Impl->RenderBounds = GetValue(Context, &fBmSampler.RenderBounds);
 
 		FDataflowFloatSampler OutSampler(Impl.ToSharedPtr());
 		SetValue(Context, OutSampler, &Sampler);
@@ -65,7 +70,7 @@ void FDataflowfBmFloatSamplerNode::Evaluate(UE::Dataflow::FContext& Context, con
 
 FBox FDataflowfBmVectorSampler::GetRenderBounds() const
 {
-	return FBox(FVector(-50.0), FVector(50.0));
+	return RenderBounds;
 }
 
 void FDataflowfBmVectorSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<FVector3f> OutValues) const
@@ -95,12 +100,16 @@ void FDataflowfBmVectorSampler::Sample(TArrayView<const FVector3f> Positions, TA
 FDataflowfBmVectorSamplerNode::FDataflowfBmVectorSamplerNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
-	RegisterInputConnection(&fBmSampler.Amplitude, GET_MEMBER_NAME_CHECKED(FDataflowfBmFloatSampler, Amplitude));
-	RegisterInputConnection(&fBmSampler.Frequency, GET_MEMBER_NAME_CHECKED(FDataflowfBmFloatSampler, Frequency));
-	RegisterInputConnection(&fBmSampler.Offset, GET_MEMBER_NAME_CHECKED(FDataflowfBmFloatSampler, Offset));
-	RegisterInputConnection(&fBmSampler.Octaves, GET_MEMBER_NAME_CHECKED(FDataflowfBmFloatSampler, Octaves));
-	RegisterInputConnection(&fBmSampler.Lacunarity, GET_MEMBER_NAME_CHECKED(FDataflowfBmFloatSampler, Lacunarity));
-	RegisterInputConnection(&fBmSampler.Gain, GET_MEMBER_NAME_CHECKED(FDataflowfBmFloatSampler, Gain));
+	RegisterInputConnection(&fBmSampler.Amplitude, GET_MEMBER_NAME_CHECKED(FDataflowfBmVectorSampler, Amplitude));
+	RegisterInputConnection(&fBmSampler.Frequency, GET_MEMBER_NAME_CHECKED(FDataflowfBmVectorSampler, Frequency));
+	RegisterInputConnection(&fBmSampler.Offset, GET_MEMBER_NAME_CHECKED(FDataflowfBmVectorSampler, Offset));
+	RegisterInputConnection(&fBmSampler.Octaves, GET_MEMBER_NAME_CHECKED(FDataflowfBmVectorSampler, Octaves));
+	RegisterInputConnection(&fBmSampler.Lacunarity, GET_MEMBER_NAME_CHECKED(FDataflowfBmVectorSampler, Lacunarity));
+	RegisterInputConnection(&fBmSampler.Gain, GET_MEMBER_NAME_CHECKED(FDataflowfBmVectorSampler, Gain));
+	RegisterInputConnection(&fBmSampler.RenderBounds, GET_MEMBER_NAME_CHECKED(FDataflowfBmVectorSampler, RenderBounds))
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+
 	RegisterOutputConnection(&Sampler);
 }
 
@@ -115,6 +124,7 @@ void FDataflowfBmVectorSamplerNode::Evaluate(UE::Dataflow::FContext& Context, co
 		Impl->Octaves = GetValue(Context, &fBmSampler.Octaves);
 		Impl->Lacunarity = GetValue(Context, &fBmSampler.Lacunarity);
 		Impl->Gain = GetValue(Context, &fBmSampler.Gain);
+		Impl->RenderBounds = GetValue(Context, &fBmSampler.RenderBounds);
 
 		FDataflowVectorSampler OutSampler(Impl.ToSharedPtr());
 		SetValue(Context, OutSampler, &Sampler);

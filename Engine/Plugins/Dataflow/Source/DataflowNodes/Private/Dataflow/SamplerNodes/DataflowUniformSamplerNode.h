@@ -20,6 +20,9 @@ public:
 	// Uniform float value to set on all sampled points
 	UPROPERTY(EditAnywhere, Category = "Uniform", meta = (DataflowInput))
 	float Value = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = RenderBounds, meta = (DataflowInput))
+	FBox RenderBounds = FBox(FVector(-50.0), FVector(50.0));
 };
 
 /**
@@ -57,6 +60,9 @@ public:
 	// Uniform vector value to set on all sampled points
 	UPROPERTY(EditAnywhere, Category = "Uniform", meta = (DataflowInput))
 	FVector3f Value = FVector3f(0.f);
+
+	UPROPERTY(EditAnywhere, Category = RenderBounds, meta = (DataflowInput))
+	FBox RenderBounds = FBox(FVector(-50.0), FVector(50.0));
 };
 
 /**
