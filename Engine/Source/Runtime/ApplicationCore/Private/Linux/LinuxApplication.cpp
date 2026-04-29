@@ -117,6 +117,7 @@ FLinuxApplication::FLinuxApplication()
 	,	LastTitleBarClickY(0.0f)
 	,	LastTitleBarClickTimestampNS(0ULL)
 	,	LastTitleBarClickWindow(nullptr)
+	,	LastHitTestTimestampNS(0ULL)
 	,	bHasLoadedInputPlugins(false)
 	,	bInsideOwnWindow(false)
 	,	bIsDragWindowButtonPressed(false)
@@ -940,6 +941,26 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 	case SDL_EVENT_WINDOW_HIT_TEST:
 		{
 			UE_LOGF(LogLinuxWindowEvent, Verbose, "SDL_EVENT_WINDOW_HIT_TEST received");
+
+			// SDL3 X11 XInput2 emits two XI_ButtonPress events per single
+			// Button1 press (one through the logical pointer aggregate, one
+			// direct from the physical pointer device), and
+			// X11_HandleButtonPress fires SDL_EVENT_WINDOW_HIT_TEST on each.
+			// SDL_PrivateSendMouseButton dedups the button events via
+			// per-source buttonstate tracking, but HIT_TEST bypasses that
+			// gate, so the editor receives two HIT_TEST events ~1ms apart
+			// for every single click in a draggable region — which the
+			// title-bar double-click detector below would otherwise trip on
+			// every single click. Coalesce duplicates within 50 ms; real
+			// human double-clicks take >100 ms.
+			const uint64 HitTestEventTimeNS = Event.window.timestamp;
+			static constexpr uint64 HitTestDedupWindowNS = 50ULL * 1000000ULL;
+			if (LastHitTestTimestampNS != 0 && (HitTestEventTimeNS - LastHitTestTimestampNS) < HitTestDedupWindowNS)
+			{
+				UE_LOGF(LogLinuxWindowEvent, Verbose, "  ignoring duplicate HIT_TEST within %llu ns of previous", static_cast<unsigned long long>(HitTestEventTimeNS - LastHitTestTimestampNS));
+				break;
+			}
+			LastHitTestTimestampNS = HitTestEventTimeNS;
 
 			// The user clicked into the hit test area (Titlebar for example). Is the whole Application active?
 			// If not, first activate (ignore tooltips).
