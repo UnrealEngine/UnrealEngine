@@ -1026,7 +1026,7 @@ void SetupDistanceSpringMaterial_{ParameterName}(in float YoungModulus, in float
 	{
 		SetupBendSpringMaterial({ParameterName}_StrandSize,YoungModulus,RodThickness,RestLength,DeltaTime,false,MaterialDamping,OutMaterialCompliance,OutMaterialWeight,OutMaterialMultiplier);
 	}
-	else if( NodeOffset == 2)
+	else 
 	{
 		SetupTwistSpringMaterial({ParameterName}_StrandSize,YoungModulus,RodThickness,RestLength,DeltaTime,false,MaterialDamping,OutMaterialCompliance,OutMaterialWeight,OutMaterialMultiplier);
 	}
@@ -1042,7 +1042,7 @@ void SolveDistanceSpringMaterial_{ParameterName} (in bool EnableConstraint, in f
 	{
 		SolveBendSpringMaterial(EnableConstraint,{ParameterName}_StrandSize,RestLength,DeltaTime,MaterialDamping,MaterialCompliance,MaterialWeight,MaterialMultiplier,OutMaterialMultiplier);
 	}
-	else if(NodeOffset == 2)
+	else 
 	{
 		SolveTwistSpringMaterial(EnableConstraint,{ParameterName}_StrandSize,RestLength,DeltaTime,MaterialDamping,MaterialCompliance,MaterialWeight,MaterialMultiplier,OutMaterialMultiplier);
 	}
@@ -1054,11 +1054,11 @@ void ProjectDistanceSpringMaterial_{ParameterName} (in bool EnableConstraint, in
 	{
 		ProjectStretchSpringMaterial(EnableConstraint,{ParameterName}_StrandSize,YoungModulus,RodThickness,RestLength,DeltaTime,OutNodePosition);
 	}
-	if(NodeOffset == 1)
+	else if(NodeOffset == 1)
 	{
 		ProjectBendSpringMaterial(EnableConstraint,{ParameterName}_StrandSize,YoungModulus,RodThickness,RestLength,DeltaTime,OutNodePosition);
 	}
-	if(NodeOffset == 2)
+	else
 	{
 		ProjectTwistSpringMaterial(EnableConstraint,{ParameterName}_StrandSize,YoungModulus,RodThickness,RestLength,DeltaTime,OutNodePosition);
 	}
