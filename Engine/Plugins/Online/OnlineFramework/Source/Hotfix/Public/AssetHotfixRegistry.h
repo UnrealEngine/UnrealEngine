@@ -66,6 +66,7 @@ struct FAssetHotfixRegistry
 	UE_API bool TryApplyHotfixes(
 		UObject* Asset,
 		UOnlineHotfixManager* HotfixManager,
+		bool& bOutEncounteredErrors,
 		TSet<class UDataTable*>* ChangedDataTables = nullptr,
 		TSet<class UCurveTable*>* ChangedCurveTables = nullptr) const;
 
