@@ -84,7 +84,7 @@ export const MarkdownLink: React.FunctionComponent<ILinkProps> = props => {
       return <a children={props.children} href={ href} onClick={() => jumpToAnchor(href)} />;
    }
 
-   if (href?.startsWith("file://") || href?.startsWith("/api/v1")) {
+   if (href?.startsWith("file://") || href?.startsWith("/api/")) {
       return <a children={props.children} href={href!} />;
    }
 
