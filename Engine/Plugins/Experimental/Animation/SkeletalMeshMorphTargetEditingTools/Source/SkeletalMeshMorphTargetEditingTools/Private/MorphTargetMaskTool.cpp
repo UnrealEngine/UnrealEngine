@@ -535,22 +535,24 @@ FName UMorphTargetMaskTool::GetBaseMorphTarget()
 
 TMap<FName, float> UMorphTargetMaskTool::GetMorphTargetWeights()
 {
-	if (IsBrushMirroringEnabled())
+	// Brush mirroring only suppresses pose while painting in brush mode; in mesh-selection mode
+	// the mirror plane is irrelevant and the user expects pose to follow the editor context.
+	if (IsBrushMirroringEnabled() && IsInBrushMode())
 	{
 		return {};
 	}
-	
+
 	if (EditorContext.IsValid())
 	{
 		return EditorContext->GetMorphTargetWeights();
 	}
 
-	return {};	
+	return {};
 }
 
 const TArray<FTransform>& UMorphTargetMaskTool::GetComponentSpaceBoneTransforms()
 {
-	if (IsBrushMirroringEnabled())
+	if (IsBrushMirroringEnabled() && IsInBrushMode())
 	{
 		return ComponentSpaceTransformsRefPose;
 	}
