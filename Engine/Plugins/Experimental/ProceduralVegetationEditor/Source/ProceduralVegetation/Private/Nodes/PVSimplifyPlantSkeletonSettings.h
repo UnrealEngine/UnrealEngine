@@ -27,8 +27,8 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 
 public:
-	UPROPERTY(EditAnywhere, Category = "SimplifyPlantSkeleton", meta = (ClampMin = 0, UIMin = 0, UIMax = 1.0))
-	float SimplificationAmount = 0.1;
+	UPROPERTY(EditAnywhere, Category = "SimplifyPlantSkeleton", meta = (ClampMin = 0, ClampMax = 1, UIMin = 0, UIMax = 1.0))
+	float SimplificationAmount = 0;
 };
 
 class FPVSimplifyPlantSkeletonElement : public FPVBaseElement
