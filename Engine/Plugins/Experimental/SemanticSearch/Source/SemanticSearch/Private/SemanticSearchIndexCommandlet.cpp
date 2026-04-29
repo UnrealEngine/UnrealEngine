@@ -5,6 +5,7 @@
 #include "AssetProcessors/AssetProcessorUtils.h"
 #include "HybridSearchIndex.h"
 #include "ISemanticSearchModule.h"
+#include "SemanticSearchModule.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Async/TaskGraphInterfaces.h"
@@ -31,6 +32,9 @@ USemanticSearchIndexCommandlet::USemanticSearchIndexCommandlet()
 int32 USemanticSearchIndexCommandlet::Main(const FString& Params)
 {
 	using namespace UE::SemanticSearch;
+
+	LogSemanticSearch.SetVerbosity(ELogVerbosity::Verbose);
+	LogSemanticSearchCommandlet.SetVerbosity(ELogVerbosity::Verbose);
 
 	// Parse timeout (default 4 hours)
 	int32 TimeoutSeconds = 14400;
