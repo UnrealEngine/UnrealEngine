@@ -357,6 +357,11 @@ bool UMassRepresentationProcessor::ReleaseActorOrCancelSpawning(UMassRepresentat
 //----------------------------------------------------------------------//
 // UMassVisualizationProcessor 
 //----------------------------------------------------------------------//
+UMassVisualizationProcessor::UMassVisualizationProcessor()
+{
+	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::VisualizationProcessing;
+}
+
 void UMassVisualizationProcessor::UpdateVisualization(FMassExecutionContext& Context)
 {
 	FMassVisualizationChunkFragment& ChunkData = UpdateChunkVisibility(Context);
