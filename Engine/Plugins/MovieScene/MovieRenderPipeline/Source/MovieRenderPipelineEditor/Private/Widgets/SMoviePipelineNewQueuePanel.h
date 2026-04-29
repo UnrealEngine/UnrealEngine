@@ -47,6 +47,18 @@ private:
 	/** Builds the render mode dropdown menu (local/remote). */
 	TSharedRef<SWidget> OnGenerateRenderMenu();
 
+	/** Invokes the effective render mode shown on the primary render button. */
+	void OnRenderClicked();
+
+	/** Records the chosen render mode. */
+	void OnRenderModeMenuEntryChosen(bool bIsLocal);
+
+	/** Returns the last-chosen render mode for display on the Render button. */
+	FText GetRenderButtonLabel() const;
+
+	/** Returns whether a render (via the Render button) should perform a local render (vs. a remote render). */
+	bool ShouldRenderLocal() const;
+
 	/** Opens the config editor (graph or legacy) for the given job/shot. */
 	void OnEditJobConfigRequested(TWeakObjectPtr<UMoviePipelineExecutorJob> InJob, TWeakObjectPtr<UMoviePipelineExecutorShot> InShot);
 
@@ -85,6 +97,9 @@ private:
 	/** Builds the main toolbar using FToolBarBuilder. */
 	TSharedRef<SWidget> MakeToolbar();
 
+	/** Persists the details splitter slot value to GEditorPerProjectIni when the user finishes dragging. */
+	void OnDetailsSplitterFinishedResizing();
+
 	/** Thin wrappers that delegate to utils and handle Slate-specific concerns (e.g. menu dismissal). */
 	void OnSaveAsset();
 	void OnSaveAsAsset();
@@ -104,4 +119,10 @@ private:
 
 	/** Cached count of selected jobs, used to drive the details-view widget switcher. */
 	int32 NumSelectedJobs = 0;
+
+	/** Splitter that divides the queue tree (left) and the job details panel (right). */
+	TSharedPtr<class SSplitter> QueueDetailsSplitter;
+
+	/** Fraction (0..1) of horizontal space allocated to the details panel. Usually sourced from GEditorPerProjectIni. */
+	float DetailsSplitterValue = 0.4f;
 };

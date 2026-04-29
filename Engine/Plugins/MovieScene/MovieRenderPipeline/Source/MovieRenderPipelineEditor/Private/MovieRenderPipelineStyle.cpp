@@ -2,11 +2,13 @@
 
 #include "MovieRenderPipelineStyle.h"
 
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/StyleColors.h"
+#include "Styling/ToolBarStyle.h"
 
 FName FMovieRenderPipelineStyle::StyleName("MovieRenderPipelineStyle");
 
@@ -120,6 +122,36 @@ FMovieRenderPipelineStyle::FMovieRenderPipelineStyle()
 
 	Set("MovieRenderGraph.CollectionsTree.SmallComboButton", FComboButtonStyle(FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
 		.SetDownArrowPadding(FMargin(0)));
+
+	// Toolbar style for the queue
+	{
+		FToolBarStyle MRQToolBar = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("AssetEditorToolbar");
+		MRQToolBar.SetBackgroundPadding(FMargin(4.0f, 0.0f));
+		MRQToolBar.SetSeparatorPadding(FMargin(2.0f, 3.0f));
+		MRQToolBar.SetComboButtonPadding(FMargin(4.0f, 0.0f));
+
+		FTextBlockStyle MRQLabelStyle = MRQToolBar.LabelStyle;
+		MRQLabelStyle.SetColorAndOpacity(FStyleColors::ForegroundHover);
+		MRQToolBar.SetLabelStyle(MRQLabelStyle);
+
+		FButtonStyle MRQSettingsButtonStyle = MRQToolBar.SettingsButtonStyle;
+		MRQSettingsButtonStyle
+			.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Primary, FVector4(4.0f, 0.0f, 0.0f, 4.0f)))
+			.SetHovered(FSlateRoundedBoxBrush(FStyleColors::PrimaryHover, FVector4(4.0f, 0.0f, 0.0f, 4.0f)))
+			.SetPressed(FSlateRoundedBoxBrush(FStyleColors::PrimaryPress, FVector4(4.0f, 0.0f, 0.0f, 4.0f)))
+			.SetNormalForeground(FStyleColors::ForegroundHover)
+			.SetHoveredForeground(FStyleColors::ForegroundHover)
+			.SetPressedForeground(FStyleColors::ForegroundHover);
+		MRQToolBar.SetSettingsButtonStyle(MRQSettingsButtonStyle);
+
+		FComboButtonStyle MRQSettingsComboButtonStyle = MRQToolBar.SettingsComboButton;
+		FButtonStyle MRQSettingsComboButtonButtonStyle = MRQSettingsComboButtonStyle.ButtonStyle;
+		MRQSettingsComboButtonButtonStyle.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Dropdown, FVector4(0.0f, 4.0f, 4.0f, 0.0f), FStyleColors::Header, 1.0f));
+		MRQSettingsComboButtonStyle.SetButtonStyle(MRQSettingsComboButtonButtonStyle);
+		MRQToolBar.SetSettingsComboButtonStyle(MRQSettingsComboButtonStyle);
+
+		Set("MovieRenderPipeline.ToolBar", MRQToolBar);
+	}
 
 	// Quick Render icons
 	Set("MovieRenderPipeline.QuickRender.Icon.MovieRenderQueueMode", new IMAGE_BRUSH_SVG("QuickRender/MovieRenderQueueMode_16", Icon16x16));
