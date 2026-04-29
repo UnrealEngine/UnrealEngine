@@ -177,7 +177,7 @@ static VkImageLayout GetInitialLayoutFromRHIAccess(ERHIAccess RHIAccess, bool bI
 	case ERHIAccess::ShadingRateSource:	return ChooseVRSLayout();
 	}
 
-	checkf(false, TEXT("Invalid initial access %d"), RHIAccess);
+	checkf(false, TEXT("Invalid initial access %d"), EnumToUnderlyingType(RHIAccess));
 	return VK_IMAGE_LAYOUT_UNDEFINED;
 }
 
