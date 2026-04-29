@@ -3457,6 +3457,7 @@ private:
 			const FViewInfo& ViewInfo,
 			const FIntRect& ViewRect,
 			const ERasterHardwarePath HardwarePath,
+			uint32 InRenderFlags,
 			int32 PSOCollectorIndex,
 			ERHIFeatureLevel::Type FeatureLevel,
 			FHWRasterizePS::FParameters Parameters /* Intentional Copy */
@@ -3544,7 +3545,7 @@ private:
 							// NOTE: We do *not* use any CullMode overrides here because HWRasterize[VS/MS] already
 							// changes the index order in cases where the culling should be flipped.
 							// The exception is if CM_None is specified for two sided materials, or if the entire raster pass has CM_None specified.
-							const bool bCullModeNone = FirstRasterizerPass.RasterPipeline.bIsTwoSided;
+							const bool bCullModeNone = FirstRasterizerPass.RasterPipeline.bIsTwoSided || (InRenderFlags & NANITE_RENDER_FLAG_IS_MATERIAL_CACHE);
 							GraphicsPSOInit.RasterizerState = GetStaticRasterizerState<false>(FM_Solid, bCullModeNone ? CM_None : CM_CW);
 
 							BindShadersToPSOInit(FirstRasterizerPass);
@@ -3609,7 +3610,7 @@ private:
 						// NOTE: We do *not* use any CullMode overrides here because HWRasterize[VS/MS] already
 						// changes the index order in cases where the culling should be flipped.
 						// The exception is if CM_None is specified for two sided materials, or if the entire raster pass has CM_None specified.
-						const bool bCullModeNone = FirstRasterizerPass.RasterPipeline.bIsTwoSided;
+						const bool bCullModeNone = FirstRasterizerPass.RasterPipeline.bIsTwoSided || (InRenderFlags & NANITE_RENDER_FLAG_IS_MATERIAL_CACHE);
 						GraphicsPSOInit.RasterizerState = GetStaticRasterizerState<false>(FM_Solid, bCullModeNone ? CM_None : CM_CW);
 
 						auto BindShaderParameters = [HardwarePath, &RHICmdList, &ViewInfo, &Parameters, FeatureLevel, this](const FRasterizerPassGroup& Group, const FRasterizerPass& PassToBind)
@@ -5328,6 +5329,7 @@ void FRenderer::PrepareRasterizerPasses(
 			const bool bMeshShaderRasterPath = IsMeshShaderRasterPath(HardwarePath);
 			const bool bUseBarycentricPermutation = ShouldUseSvBarycentricPermutation(ShaderPlatform, RasterizerPass.bPixelProgrammable, bMeshShaderRasterPath);
 			const bool bFixedDisplacementFallback = RasterizerPass.RasterPipeline.bIsDisplacementFallback;
+			const bool bIsTwoSided = RasterizerPass.RasterPipeline.bIsTwoSided || bIsMaterialCache;
 
 			if (bMeshShaderRasterPath)
 			{
@@ -5364,7 +5366,7 @@ void FRenderer::PrepareRasterizerPasses(
 			check(!RasterizerPass.RasterPixelShader.IsNull());
 
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FTessellationDim>(false);
-			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FTwoSidedDim>(RasterizerPass.RasterPipeline.bIsTwoSided);
+			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FTwoSidedDim>(bIsTwoSided);
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FVertexProgrammableDim>(RasterizerPass.bVertexProgrammable);
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FPixelProgrammableDim>(RasterizerPass.bPixelProgrammable);
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FVoxelsDim>(RasterizerPass.RasterPipeline.bVoxel); 
@@ -5738,7 +5740,8 @@ void FRenderer::PrepareRasterizerPasses(
 			{
 				const bool bMeshShaderRasterPath = IsMeshShaderRasterPath(HardwarePath);
 				const bool bUseBarycentricPermutation = ShouldUseSvBarycentricPermutation(ShaderPlatform, RasterizerPass.bPixelProgrammable, bMeshShaderRasterPath);
-
+				const bool bIsTwoSided = RasterizerPass.RasterPipeline.bIsTwoSided || bIsMaterialCache;
+				
 				if (bMeshShaderRasterPath)
 				{
 					if (RasterizerPass.RasterMeshShader.IsNull())
@@ -5793,7 +5796,7 @@ void FRenderer::PrepareRasterizerPasses(
 					check(ComputeShaderMap);
 
 					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FPatchesDim>(false);
-					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FTwoSidedDim>(RasterizerPass.RasterPipeline.bIsTwoSided);
+					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FTwoSidedDim>(bIsTwoSided);
 					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FVertexProgrammableDim>(RasterizerPass.bVertexProgrammable);
 					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FPixelProgrammableDim>(RasterizerPass.bPixelProgrammable);
 					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FSplineDeformDim>(RasterizerPass.bSplineMesh);
@@ -5811,7 +5814,7 @@ void FRenderer::PrepareRasterizerPasses(
 					check(ComputeShaderMap);
 
 					PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FPatchesDim>(true);
-					PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FTwoSidedDim>(RasterizerPass.RasterPipeline.bIsTwoSided);
+					PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FTwoSidedDim>(bIsTwoSided);
 					PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FVertexProgrammableDim>(RasterizerPass.bVertexProgrammable);
 					PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FPixelProgrammableDim>(RasterizerPass.bPixelProgrammable);
 					PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FSplineDeformDim>(RasterizerPass.bSplineMesh);
@@ -6166,6 +6169,7 @@ FBinningData FRenderer::AddPass_Rasterize(
 				SceneView,
 				ViewRect,
 				HardwarePath,
+				RenderFlags,
 				PSOCollectorIndex,
 				FeatureLevel,
 				*ClusterPassParameters
