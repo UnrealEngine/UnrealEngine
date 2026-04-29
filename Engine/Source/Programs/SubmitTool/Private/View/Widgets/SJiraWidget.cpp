@@ -307,6 +307,7 @@ TSharedPtr<SWidget> SJiraWidget::BuildIssuesWidget()
 			[
 			SNew(SScrollBox)
 				.Orientation(EOrientation::Orient_Horizontal)
+				.ConsumeMouseWheel(EConsumeMouseWheel::Never)
 				+ SScrollBox::Slot()
 				.FillSize(1)
 				[
