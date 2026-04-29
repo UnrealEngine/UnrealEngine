@@ -1448,6 +1448,18 @@ namespace UE::Interchange::Private::MeshHelper
 			const UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode = Cast<UInterchangeBaseMaterialFactoryNode>(NodeContainer->GetNode(SlotMaterialDependency.Value));
 			if (!MaterialFactoryNode)
 			{
+				// Fallback: the dependency value may be a content path to an existing material rather than a node UID. 
+				// Use ResolveObject instead of TryLoad as this can run on a background thread
+				FSoftObjectPath ContentPath(SlotMaterialDependency.Value);
+				if (ContentPath.IsValid())
+				{
+					if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(ContentPath.ResolveObject()))
+					{
+						UpdateOrAddMaterial(MaterialSlotName, MaterialInterface, ImportedMaterialIndex);
+						continue;
+					}
+				}
+
 				UpdateOrAddMaterial(MaterialSlotName, nullptr, ImportedMaterialIndex);
 				continue;
 			}

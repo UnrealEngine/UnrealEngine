@@ -51,41 +51,6 @@ namespace UE::USDSchemaHandlerUtils::Private
 {
 	using namespace UE::Interchange::USD;
 
-	FString AddDisplayColorMaterialInstanceNodeIfNeeded(
-		const UsdUtils::FUsdPrimMaterialSlot& Slot,
-		UInterchangeBaseNodeContainer& NodeContainer,
-		FHandlerAccumulatedInfo& AccumulatedInfo
-	)
-	{
-		using namespace UsdUnreal::MaterialUtils;
-
-		// We'll treat the DisplayColorDesc (something like "!DisplayColor_1_0") as the material instance UID here
-		const FString DisplayColorDesc = Slot.MaterialSource;
-		const FString NodeUid = MakeNodeUid(MaterialPrefix + DisplayColorDesc);
-		TOptional<FDisplayColorMaterial> ParsedMat = FDisplayColorMaterial::FromString(DisplayColorDesc);
-		if (!ParsedMat)
-		{
-			return {};
-		}
-
-		UInterchangeMaterialInstanceNode* Node = GetExistingNode<UInterchangeMaterialInstanceNode>(NodeContainer, NodeUid);
-		if (!Node)
-		{
-			const FString NodeName = ParsedMat->ToPrettyString();
-			Node = NewObject<UInterchangeMaterialInstanceNode>(&NodeContainer);
-			NodeContainer.SetupNode(Node, NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
-		}
-
-		if (const FSoftObjectPath* ParentMaterialPath = GetReferenceMaterialPath(ParsedMat.GetValue()))
-		{
-			Node->SetCustomParent(ParentMaterialPath->GetAssetPathString());
-		}
-
-		AccumulatedInfo.PrimAssetNodes.Add(Node);
-
-		return NodeUid;
-	}
-
 	FString AddUnrealMaterialReferenceNodeIfNeeded(
 		const FString& ContentPath,
 		UInterchangeBaseNodeContainer& NodeContainer,
@@ -1237,7 +1202,18 @@ namespace UE::Interchange::USD
 				case UsdUtils::EPrimAssignmentType::DisplayColor:
 				{
 					// MaterialSource here is e.g. "!DisplayColor_0_1"
-					MaterialUid = AddDisplayColorMaterialInstanceNodeIfNeeded(Slot, *UsdContext.GetNodeContainer(), AccumulatedInfo);
+					// We use the parent material content path directly as the "MaterialUid" here instead
+					// of creating a material instance node. The factory resolution code will fall back to
+					// treating it as a content path when it fails to find a node with this UID
+					using namespace UsdUnreal::MaterialUtils;
+					TOptional<FDisplayColorMaterial> ParsedMat = FDisplayColorMaterial::FromString(Slot.MaterialSource);
+					if (ParsedMat)
+					{
+						if (const FSoftObjectPath* Path = GetReferenceMaterialPath(ParsedMat.GetValue()))
+						{
+							MaterialUid = Path->GetAssetPathString();
+						}
+					}
 					break;
 				}
 				case UsdUtils::EPrimAssignmentType::MaterialPrim:
