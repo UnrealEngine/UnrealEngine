@@ -1506,16 +1506,18 @@ void UGameFeaturesSubsystem::OnGameFeatureDeactivating(const UGameFeatureData* G
 	if (GameFeatureData) // In the editor the GameFeatureData asset can be force deleted, otherwise it should exist
 #endif
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(GFP_OnDeactivating_CallbackObservers);
-		CallbackObservers(EObserverCallback::Deactivating, PluginIdentifier, &PluginName, GameFeatureData, &Context);
-	}
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(GFP_OnDeactivating_OnGameFeatureDeactivating);
-		for (UGameFeatureAction* Action : GameFeatureData->GetActions())
 		{
-			if (Action != nullptr)
+			TRACE_CPUPROFILER_EVENT_SCOPE(GFP_OnDeactivating_CallbackObservers);
+			CallbackObservers(EObserverCallback::Deactivating, PluginIdentifier, &PluginName, GameFeatureData, &Context);
+		}
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(GFP_OnDeactivating_OnGameFeatureDeactivating);
+			for (UGameFeatureAction* Action : GameFeatureData->GetActions())
 			{
-				Action->OnGameFeatureDeactivating(Context);
+				if (Action != nullptr)
+				{
+					Action->OnGameFeatureDeactivating(Context);
+				}
 			}
 		}
 	}
