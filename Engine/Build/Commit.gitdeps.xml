@@ -96863,16 +96863,16 @@
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/Clothing/WI_DefaultGarment.uasset" Hash="0ce411aea1236f1987a87a1f6fff63f6dbb1307f" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/Defaults/Maps/eyelashes_color.png" Hash="d9b173c9933774afa231da6405636b1cee7453a8" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/Defaults/Maps/eyes_normal.png" Hash="ff15ea885b58d3bd522afafdd35309d3d5515655" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/SourceAssets/masks/head_wm13_msk_01.tga" Hash="335628ef06ca551b5f747e1330f5a3002b74060e" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/SourceAssets/masks/head_wm1_msk_01.tga" Hash="1c390d2c6d7ddbd0266743ce17880fb7cfe918f3" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/SourceAssets/masks/head_wm1_msk_02.tga" Hash="35f26a55672923b5ed531a2ba36e900c64247eac" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/SourceAssets/masks/head_wm1_msk_03.tga" Hash="0f98b6ae62b1789c1639044cbb13f0524e39c35e" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/SourceAssets/masks/head_wm1_msk_04.tga" Hash="bb4942f2075cbef17c0f68828bf04cd126b25c98" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/SourceAssets/masks/head_wm2_msk_01.tga" Hash="0cb9b69b848c5de4e03d1e93d16ebc4b0ed2a32e" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/SourceAssets/masks/head_wm2_msk_02.tga" Hash="23d299b837b18a27b99ca96754212342c721e9a7" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/SourceAssets/masks/head_wm2_msk_03.tga" Hash="605b66a8962f902f0ba8c93813f92c8b05541b8d" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/SourceAssets/masks/head_wm3_msk_01.tga" Hash="5d5dd38eccf4492b5542af08564d2118b8060c83" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/SourceAssets/masks/head_wm3_msk_02.tga" Hash="f108f65f6967b4f2fec970f367fe7168be8e2dee" />
+    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/Masks/head_wm13_msk_01.tga" Hash="335628ef06ca551b5f747e1330f5a3002b74060e" />
+    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/Masks/head_wm1_msk_01.tga" Hash="1c390d2c6d7ddbd0266743ce17880fb7cfe918f3" />
+    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/Masks/head_wm1_msk_02.tga" Hash="35f26a55672923b5ed531a2ba36e900c64247eac" />
+    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/Masks/head_wm1_msk_03.tga" Hash="0f98b6ae62b1789c1639044cbb13f0524e39c35e" />
+    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/Masks/head_wm1_msk_04.tga" Hash="bb4942f2075cbef17c0f68828bf04cd126b25c98" />
+    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/Masks/head_wm2_msk_01.tga" Hash="0cb9b69b848c5de4e03d1e93d16ebc4b0ed2a32e" />
+    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/Masks/head_wm2_msk_02.tga" Hash="23d299b837b18a27b99ca96754212342c721e9a7" />
+    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/Masks/head_wm2_msk_03.tga" Hash="605b66a8962f902f0ba8c93813f92c8b05541b8d" />
+    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/Masks/head_wm3_msk_01.tga" Hash="5d5dd38eccf4492b5542af08564d2118b8060c83" />
+    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/DCC/Masks/head_wm3_msk_02.tga" Hash="f108f65f6967b4f2fec970f367fe7168be8e2dee" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/Grooms/Bindings/Beards/Beard_L_Full_Binding.uasset" Hash="4209c020b95a6ebb90ee8b10ec5ddfc0c3764733" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/Grooms/Bindings/Beards/Beard_L_Messy_Binding.uasset" Hash="23b294ba8111ea7e9881a914cd99855b92de6f6f" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/Grooms/Bindings/Beards/Beard_M_Curly_Binding.uasset" Hash="2673fb3fae4d416abedd19ab008d32b69d0e226b" />

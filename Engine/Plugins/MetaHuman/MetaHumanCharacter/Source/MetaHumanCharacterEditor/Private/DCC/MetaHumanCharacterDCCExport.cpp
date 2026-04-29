@@ -54,14 +54,14 @@
 
 namespace UE::MetaHuman
 {
-	static bool ExportCommonSourceAssets(const FString& DCCSourceAssetsPath, TSharedPtr<FZipArchiveWriter> InArchiveWriter, const FString& OutputFolder)
+	static bool ExportCommonSourceAssets(const FString& DCCRootPath, TSharedPtr<FZipArchiveWriter> InArchiveWriter, const FString& OutputFolder)
 	{
 		bool bResult = true;
 	
-		auto AddFolderFilesToArchive = [DCCSourceAssetsPath, InArchiveWriter, OutputFolder, &bResult](const FString& SubFolder)
+		auto AddFolderFilesToArchive = [DCCRootPath, InArchiveWriter, OutputFolder, &bResult](const FString& SubFolder)
 			{
 				// Adding common source files.
-				const FString MapsFolder = DCCSourceAssetsPath / SubFolder;
+				const FString MapsFolder = DCCRootPath / SubFolder;
 				const FString SourceMapsFolder = FPaths::ConvertRelativePathToFull(MapsFolder);
 
 				TArray<FString> FoundFiles;
@@ -74,7 +74,7 @@ namespace UE::MetaHuman
 						TArray<uint8> Data;
 						if (FFileHelper::LoadFileToArray(Data, *FullAssetPath))
 						{
-							InArchiveWriter->AddFile(TEXT("SourceAssets") / SubFolder / SourceAssetFile, Data, FDateTime::Now());
+							InArchiveWriter->AddFile(SubFolder / SourceAssetFile, Data, FDateTime::Now());
 						}
 						else
 						{
@@ -89,7 +89,7 @@ namespace UE::MetaHuman
 					else
 					{
 						IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-						FString DestinationFolder = OutputFolder / TEXT("SourceAssets") / SubFolder;
+						FString DestinationFolder = OutputFolder / SubFolder;
 						PlatformFile.CreateDirectoryTree(*DestinationFolder);
 						FString ToFile = DestinationFolder / SourceAssetFile;
 						if (!PlatformFile.CopyFile(*ToFile, *FullAssetPath))
@@ -105,7 +105,7 @@ namespace UE::MetaHuman
 				}
 			};
 
-		AddFolderFilesToArchive(TEXT("masks"));
+		AddFolderFilesToArchive(TEXT("Masks"));
 
 		return bResult;
 	}
@@ -903,7 +903,7 @@ namespace UE::MetaHuman
 		ExportDCCTask.EnterProgressFrame();
 
 		// Copy common assets for all DCC exports
-		if (!UE::MetaHuman::ExportCommonSourceAssets(DCCRootPath / TEXT("SourceAssets"), ArchiveWriter, OutputFolder))
+		if (!UE::MetaHuman::ExportCommonSourceAssets(DCCRootPath, ArchiveWriter, OutputFolder))
 		{
 			return false;
 		}
