@@ -20,14 +20,15 @@ public class BuildPatchToolTarget : TargetRules
 
 		bCompileAgainstEngine = false;
 		bCompileAgainstCoreUObject = false;
-		bCompileAgainstApplicationCore = false;
 		bBuildDeveloperTools = false;
 		bUseLoggingInShipping = true;
 		bUseChecksInShipping = true;
 		bIsBuildingConsoleApplication = true;
 		bHasExports = false;
 		bWithServerCode = false;
-		bForceDisableAutomationTests = true;
+		// Disable AutomationTests for Shipping configuration
+		bForceDisableAutomationTests = (Target.Configuration == UnrealTargetConfiguration.Shipping);
+		bCompileAgainstApplicationCore = !bForceDisableAutomationTests; // Needs only for AutomationTests
 
 		GlobalDefinitions.Add("DISABLE_CWD_CHANGES=1");
 		GlobalDefinitions.Add("UE_DONT_USE_DEFAULT_OUTPUT_DEVICES=1");

@@ -25,6 +25,7 @@ public class BuildPatchServices : ModuleRules
 				"CoreUObject"
 			}
 		);
+
 		PrivateDependencyModuleNames.AddRange(
 		new string[] {
 				"Analytics",

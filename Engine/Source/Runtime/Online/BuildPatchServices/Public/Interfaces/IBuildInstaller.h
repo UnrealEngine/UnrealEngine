@@ -161,6 +161,7 @@ struct FBuildInstallStats
 		, NumChunkDbChunksFailed(0)
 		, TotalDownloadedData(0)
 		, ActiveRequestCountPeak(0)
+		, PeakDownloadSpread(0)
 		, AverageDownloadSpeed(0.0)
 		, PeakDownloadSpeed(0.0)
 		, FinalDownloadSpeed(-1.0)
@@ -201,6 +202,9 @@ struct FBuildInstallStats
 		, ProcessAvailableDiskSpace(0)
 		, CloudDirectoryStats()
 		, ActionsStats()
+		, HTTPVersion()
+		, CurlBufferSize(0)
+		, bCurlMultiplexing(false)
 	{}
 
 	// The total number of files in the build.
@@ -245,12 +249,14 @@ struct FBuildInstallStats
 	uint64 TotalDownloadedData;
 	// The peak number of simultaneous download requests
 	uint32 ActiveRequestCountPeak;
-	// The average number of simultaneous download requests 
+	// The peak spread between oldest and newest in-flight download (out-of-order completion indicator)
+	int32 PeakDownloadSpread;
+	// The average number of simultaneous download requests
 	uint32 ActiveRequestCountAvg;
 	// The Experiment name if applicable for A/B Testing
 	FString ExperimentName;
 	// The Variant of the Experiment if applicable for A/B Testing
-	FString ExerimentVariantName;
+	FString ExperimentVariantName;
 	// The average chunk download speed.
 	double AverageDownloadSpeed;
 	// The peak chunk download speed.
@@ -342,6 +348,12 @@ struct FBuildInstallStats
 	TArray<FCloudDirectoryStats> CloudDirectoryStats;
 	// Stats tracked per action. Array order matches actions order in configuration.
 	TArray<FInstallActionStats> ActionsStats;
+	// The HTTP version used
+	FString HTTPVersion;
+	// The curl buffer size in bytes
+	int32 CurlBufferSize;
+	// Whether HTTP/2 multiplexing was enabled
+	bool bCurlMultiplexing;
 };
 
 namespace BuildPatchServices

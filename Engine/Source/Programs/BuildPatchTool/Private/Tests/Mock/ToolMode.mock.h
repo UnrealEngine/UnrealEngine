@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "interfaces/ToolMode.h"
+#include "Interfaces/ToolMode.h"
 
 namespace BuildPatchTool
 {

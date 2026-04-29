@@ -114,6 +114,11 @@ public:
 		bIsInitialized = true;
 	}
 
+	virtual bool CanBeUsedOnMultipleThreads() const override
+	{
+		return true;
+	}
+
 	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override
 	{
 		FString LogLine;
@@ -147,23 +152,31 @@ private:
 
 const FString GetRedactedCommandLine(const TCHAR* CommandLine)
 {
-    FString CommandLineString;
-    CommandLineString = CommandLine;
-    const FString Redaction = TEXT("******");
-    const TArray<FString> ParamsToRedact = { TEXT("ClientSecret") ,TEXT("EncryptionSecretKey") };
-    TArray<FString> Tokens, Switches;
-	FCommandLine::Parse(CommandLine, Tokens, Switches);
-    for (const FString& ParamToRedact : ParamsToRedact)
-    {
-        FString SearchString = ParamToRedact + TEXT("=");
-        FString Value;
-        if (CommandLineHelpers::ParseSwitch(*SearchString, Value, Switches))
-        {
-            CommandLineString.ReplaceInline(*(SearchString + Value), *(SearchString + Redaction));
-        }
-    }
+	const FString Redaction = TEXT("******");
+	const TArray<FString> ParamsToRedact = { TEXT("ClientSecret="), TEXT("EncryptionSecretKey=") };
 
-    return CommandLineString;
+	FString CommandLineString = CommandLine;
+
+	TArray<FString> Tokens, Switches;
+	FCommandLine::Parse(CommandLine, Tokens, Switches);
+
+	for (const FString& Token : Tokens)
+	{
+		for (const FString& Param : ParamsToRedact)
+		{
+			const int32 Idx = Token.Find(Param);
+			if (Idx != INDEX_NONE)
+			{
+				const FString Value = Token.Mid(Idx + Param.Len());
+				if (!Value.IsEmpty())
+				{
+					CommandLineString.ReplaceInline(*Value, *Redaction);
+				}
+			}
+		}
+	}
+
+	return CommandLineString;
 }
 
 struct FModuleLoadHelper
@@ -209,25 +222,34 @@ EReturnCode RunBuildPatchTool(const TCHAR* CommandLine)
 	}
 #endif
 
-	// Initialise the UObject module.
-	FModuleLoadHelper LoadedCoreUObjectModule(TEXT("CoreUObject"));
-	FCoreDelegates::OnInit.Broadcast();
+	// Load when the module was not already loaded from GEngineLoop.PreInit due to -bForceSmokeTests
+	if (!FModuleManager::Get().IsModuleLoaded(TEXT("CoreUObject")))
+	{
+		// Initialise the UObject module.
+		FModuleManager::Get().LoadModuleChecked(TEXT("CoreUObject"));
+		FCoreDelegates::OnInit.Broadcast();
+	}
 
 	// Load the BuildPatchServices Module.
-	FModuleLoadHelper LoadedBuildPatchServicesModule(TEXT("BuildPatchServices"));
-	IBuildPatchServicesModule& BuildPatchServicesModule = LoadedBuildPatchServicesModule.Get<IBuildPatchServicesModule>();
+	IBuildPatchServicesModule& BuildPatchServicesModule = FModuleManager::Get().LoadModuleChecked<IBuildPatchServicesModule>(TEXT("BuildPatchServices"));
 
 	// Make sure we have processed UObjects from BPS.
 	ProcessNewlyLoadedUObjects();
 
 	// Unfortunately we cannot control UE logging going to GWarn as well as our own simpler log.
-	class FFeedbackContext* GWarnBackup = GWarn;
+	FFeedbackContext* GWarnBackup = GWarn;
 	GWarn = nullptr;
 	ON_SCOPE_EXIT{ GWarn = GWarnBackup; };
 
 	// Run the tool mode.
-	TUniquePtr<IToolMode> ToolMode(FToolModeFactory::Create(BuildPatchServicesModule, CommandLine));
-	return ToolMode->Execute();
+	const TUniquePtr<IToolMode> ToolMode(FToolModeFactory::Create(BuildPatchServicesModule, CommandLine));
+	const EReturnCode ReturnCode = ToolMode->Execute();
+	if (ReturnCode != EReturnCode::OK)
+	{
+		UE_LOGF(LogBuildPatchTool, Error, "Tool exited with %ls (%d)", LexToString(ReturnCode), (int32)ReturnCode);
+		UE_LOGF(LogBuildPatchTool, Error, "For more details, see log file at %ls", *FPaths::ConvertRelativePathToFull(FPlatformOutputDevices::GetAbsoluteLogFilename()));
+	}
+	return ReturnCode;
 }
 
 int32 NumberOfWorkerThreadsDesired()
@@ -347,13 +369,7 @@ EReturnCode BuildPatchToolMain(int32 ArgC, TCHAR* ArgV[])
 	CheckAndReallocThreadPool();
 
 	// Run the application
-	EReturnCode ReturnCode = RunBuildPatchTool(*FullCommandLine);
-	if (ReturnCode != EReturnCode::OK)
-	{
-		UE_LOGF(LogBuildPatchTool, Error, "Tool exited with %ls (%d)", LexToString(ReturnCode), (int32)ReturnCode);
-		UE_LOGF(LogBuildPatchTool, Error, "For more details, see log file at %ls", *FPaths::ConvertRelativePathToFull(FPlatformOutputDevices::GetAbsoluteLogFilename()));
-	}
-	return ReturnCode;
+	return RunBuildPatchTool(*FullCommandLine);
 }
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()

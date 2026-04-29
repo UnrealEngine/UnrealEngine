@@ -130,7 +130,7 @@ namespace BuildPatchServices
 
 	/**
 	 * Helper class for limiting download rate using an implementation of the token bucket algorithm.
-	 * 
+	 *
 	 * One 'token' in this context is a byte that we can schedule for download. On tick, we increase
 	 * the number of available tokens according to the configured download rate limit. When we want
 	 * to schedule a chunk for download we must confirm that enough tokens are available and consume
@@ -1128,7 +1128,7 @@ namespace BuildPatchServices
 
 	public:
 		FConstructorCloudChunkSource(FConstructorCloudChunkSourceConfig&& InConfiguration, IDownloadService* InDownloadService, IChunkDataSerialization* InChunkDataSerialization,
-			ICloudChunkSourceStat* InCloudChunkSourceStat, IBuildManifestSet* InManifestSet, IDownloadConnectionCount* InDownloadCount, IMessagePump* InMessagePump)
+			ICloudChunkSourceStat* InCloudChunkSourceStat, IBuildManifestSet* InManifestSet, IMessagePump* InMessagePump)
 			: Configuration(MoveTemp(InConfiguration))
 			, DownloadDelegates(MakeShareable(new FDownloadDelegates(*this)))
 			, OnDownloadProgressDelegate(FDownloadProgressDelegate::CreateThreadSafeSP(DownloadDelegates, &FDownloadDelegates::OnDownloadProgress))
@@ -1137,7 +1137,6 @@ namespace BuildPatchServices
 			, ChunkDataSerialization(InChunkDataSerialization)
 			, CloudChunkSourceStat(InCloudChunkSourceStat)
 			, ManifestSet(InManifestSet)
-			, DownloadCount(InDownloadCount)
 			, MessagePump(InMessagePump)
 			, DownloadRateLimiter(InConfiguration.DownloadRateLimitBps)
 		{
@@ -1303,7 +1302,6 @@ namespace BuildPatchServices
 		IChunkDataSerialization* ChunkDataSerialization;
 		ICloudChunkSourceStat* CloudChunkSourceStat;
 		IBuildManifestSet* ManifestSet;
-		IDownloadConnectionCount* DownloadCount;
 		IMessagePump* MessagePump;
 
 		// Called when we get a completed download and we want to get ticked again.
@@ -1637,7 +1635,7 @@ namespace BuildPatchServices
 		uint64 WaitingForTokensUntilMs = 0;
 		while (bStartNewDownloads)
 		{
-			const uint32 MaxDownloads = FMath::Min(InMaxDownloads, FMath::Max(1U, DownloadCount->GetAdjustedCount(InFlightDownloads.Num(), DownloadHealth)));
+			const uint32 MaxDownloads = InMaxDownloads;
 			if (((uint32)InFlightDownloads.Num() + (uint32)InFlightURLRequests.Num()) >= MaxDownloads)
 			{
 				break;
@@ -1708,8 +1706,9 @@ namespace BuildPatchServices
 				StartTime = Read->SecondsAtRequested;
 			}
 		}
-
-		TRACE_INT_VALUE(TEXT("BPS.Cloud.OldestDownload"), NewestReadId - OldestReadId);
+		const int32 DownloadSpread = NewestReadId - OldestReadId;
+		TRACE_INT_VALUE(TEXT("BPS.Cloud.OldestDownload"), DownloadSpread);
+		CloudChunkSourceStat->OnDownloadSpreadUpdated(DownloadSpread);
 
 		if (StartingDownloadCount != InFlightDownloads.Num())
 		{
@@ -1779,10 +1778,10 @@ namespace BuildPatchServices
 	}
 
 
-	IConstructorCloudChunkSource* IConstructorCloudChunkSource::CreateCloudSource(FConstructorCloudChunkSourceConfig&& Configuration, IDownloadService* InDownloadService, 
-		IChunkDataSerialization* InChunkDataSerialization, IDownloadConnectionCount* InDownloadCount, IMessagePump* InMessagePump, ICloudChunkSourceStat* InCloudChunkSourceStat, 
+	IConstructorCloudChunkSource* IConstructorCloudChunkSource::CreateCloudSource(FConstructorCloudChunkSourceConfig&& Configuration, IDownloadService* InDownloadService,
+		IChunkDataSerialization* InChunkDataSerialization, IMessagePump* InMessagePump, ICloudChunkSourceStat* InCloudChunkSourceStat,
 		IBuildManifestSet* InManifestSet)
 	{
-		return new FConstructorCloudChunkSource(MoveTemp(Configuration), InDownloadService, InChunkDataSerialization, InCloudChunkSourceStat, InManifestSet, InDownloadCount, InMessagePump);
+		return new FConstructorCloudChunkSource(MoveTemp(Configuration), InDownloadService, InChunkDataSerialization, InCloudChunkSourceStat, InManifestSet, InMessagePump);
 	}
 }
