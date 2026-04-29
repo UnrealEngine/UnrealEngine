@@ -493,16 +493,35 @@ namespace UE::Interchange::MeshesUtilities
 				ExistingSlotMaterialDependenciesPtr->Add(NewSlotName, SlotMaterialDependency.Value);
 				IndexCounter++;
 			}
-			const FString MaterialFactoryNodeUid = UInterchangeBaseMaterialFactoryNode::GetMaterialFactoryNodeUidFromMaterialNodeUid(SlotMaterialDependency.Value);
-			FactoryNode.SetSlotMaterialDependencyUid(NewSlotName, MaterialFactoryNodeUid);
-			if (UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode = Cast<UInterchangeBaseMaterialFactoryNode>(NodeContainer.GetFactoryNode(MaterialFactoryNodeUid)))
+			// If the dependency value corresponds to a translated node, convert it to the matching factory node UID.
+			// Otherwise pass it through as-is (it may be a content path to an existing material)
+			if (NodeContainer.GetNode(SlotMaterialDependency.Value))
 			{
-				bool IsMaterialImportEnabled = true;
-				MaterialFactoryNode->GetCustomIsMaterialImportEnabled(IsMaterialImportEnabled);
-				MaterialFactoryNode->SetEnabled(IsMaterialImportEnabled);
+				const FString MaterialFactoryNodeUid = UInterchangeBaseMaterialFactoryNode::GetMaterialFactoryNodeUidFromMaterialNodeUid(SlotMaterialDependency.Value);
+				FactoryNode.SetSlotMaterialDependencyUid(NewSlotName, MaterialFactoryNodeUid);
+				if (UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode = Cast<UInterchangeBaseMaterialFactoryNode>(NodeContainer.GetFactoryNode(MaterialFactoryNodeUid)))
+				{
+					bool IsMaterialImportEnabled = true;
+					MaterialFactoryNode->GetCustomIsMaterialImportEnabled(IsMaterialImportEnabled);
+					MaterialFactoryNode->SetEnabled(IsMaterialImportEnabled);
 
-				// Create a factory dependency so Material asset are imported before the static mesh asset
-				FactoryNode.AddFactoryDependencyUid(MaterialFactoryNodeUid);
+					// Create a factory dependency so Material asset are imported before the static mesh asset
+					FactoryNode.AddFactoryDependencyUid(MaterialFactoryNodeUid);
+				}
+			}
+			else
+			{
+				// Content path to an existing material.
+				// Preload it so that it can be found via ResolveObject from background threads later
+				if (IsInGameThread())
+				{
+					FSoftObjectPath ContentPath{SlotMaterialDependency.Value};
+					if (ContentPath.IsValid())
+					{
+						ContentPath.TryLoad();
+					}
+				}
+				FactoryNode.SetSlotMaterialDependencyUid(NewSlotName, SlotMaterialDependency.Value);
 			}
 		}
 
