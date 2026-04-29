@@ -8,7 +8,10 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "LandscapeUtilsPrivate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialExpressionShadingModel.h"
+#include "Materials/MaterialIREmitter.h"
+#include "Materials/MaterialIRTypes.h"
 
 #if WITH_EDITOR
 #include "MaterialGraph/MaterialGraphNode.h"
@@ -18,6 +21,8 @@
 
 #define LOCTEXT_NAMESPACE "Landscape"
 
+// TODO [jonathan.bard]: Hook up GLayerBlendLegacyBehavior to a cvar and have the cvar modify translator DDC keys.
+static bool GLayerBlendLegacyBehavior = true;
 
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionLandscapeLayerBlend
@@ -153,8 +158,6 @@ bool UMaterialExpressionLandscapeLayerBlend::IsResultMaterialAttributes(int32 Ou
 
 int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	// For renormalization
-	bool bNeedsRenormalize = false;
 	int32 WeightSumCode = Compiler->Constant(0);
 	// Temporary store for each layer's weight
 	TArray<int32> WeightCodes;
@@ -189,8 +192,6 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 					break;
 				case LB_HeightBlend:
 				{
-					bNeedsRenormalize = true;
-
 					// Modify weight with height
 					int32 ModifiedWeightCode = Compiler->Clamp(
 						Compiler->Add(Compiler->Lerp(Compiler->Constant(-1.f), Compiler->Constant(1.f), WeightCode), HeightCode),
@@ -206,7 +207,12 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 		}
 	}
 
-	int32 InvWeightSumCode = Compiler->Div(Compiler->Constant(1.f), WeightSumCode);
+	// Legacy behavior always normalizes weight sum.
+	// New behavior is to normalize only when the weight sum is above 1.
+	// Then: FinalWeight = Weight / max(WeightSum, 1) so that the added weights are in the [0, 1] range
+	const int32 MinValueCode = GLayerBlendLegacyBehavior ? Compiler->Constant(UE_KINDA_SMALL_NUMBER) : Compiler->Constant(1.f);
+	const int32 DividerCode = Compiler->Max(WeightSumCode, MinValueCode);
+	const int32 InvWeightSumCode = Compiler->Div(Compiler->Constant(1.f), DividerCode);
 
 	// If the output has a ShadingModel type, regular arithmetic nodes (weight/blend) needs to be handled differently
 	int32 OutputCode = INDEX_NONE;
@@ -230,6 +236,9 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 		}
 	}
 
+	// When blending MA, accumulate deltas from the default (LayerCode - DefaultCode) so that the formula Default + Sum(delta * W * InvSum) gives the correct weighted average.
+	const int32 DefaultCode = (!bIsShadingModel && IsResultMaterialAttributes(OutputIndex) && Property != MP_MAX) ? OutputCode : INDEX_NONE;
+
 	for (int32 LayerIdx = 0; LayerIdx<Layers.Num(); LayerIdx++)
 	{
 		FLayerBlendInput& Layer = Layers[LayerIdx];
@@ -247,15 +256,11 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 			{
 				OutputCode = CompileShadingModelBlendFunction(Compiler, OutputCode, LayerCode, WeightCodes[LayerIdx]);
 			}
-			else if (bNeedsRenormalize)
-			{
-				// Renormalize the weights as our height modification has made them non-uniform
-				OutputCode = Compiler->Add(OutputCode, Compiler->Mul(LayerCode, Compiler->Mul(InvWeightSumCode, WeightCodes[LayerIdx])));
-			}
 			else
 			{
-				// No renormalization is necessary, so just add the weights
-				OutputCode = Compiler->Add(OutputCode, Compiler->Mul(LayerCode, WeightCodes[LayerIdx]));
+				// Renormalize the weights.
+				const int32 ContributionCode = (DefaultCode != INDEX_NONE) ? Compiler->Sub(LayerCode, DefaultCode) : LayerCode;
+				OutputCode = Compiler->Add(OutputCode, Compiler->Mul(ContributionCode, Compiler->Mul(InvWeightSumCode, WeightCodes[LayerIdx])));
 			}
 		}
 	}
@@ -321,6 +326,243 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 	}
 
 	return OutputCode;
+}
+
+namespace UE::Landscape::Private
+{
+
+MIR::FValueRef BlendMany(
+	MIR::FEmitter& Em, 
+	const MIR::FType& InCommonType,
+	const TArrayView<MIR::FValueRef>& InWeightBlendedLayerWeightRefs, 
+	const TArrayView<MIR::FValueRef>& InWeightBlendedLayerInputRefs, 
+	const MIR::FValueRef& InInvWeightBlendedSumRef,
+	const TArrayView<MIR::FValueRef>& InAlphaBlendedLayerWeightRefs, 
+	const TArrayView<MIR::FValueRef>& InAlphaBlendedLayerInputRefs, 
+	const MIR::FValueRef& InMaxWeightRef,
+	const MIR::FValueRef& InOptionalDefaultValue = MIR::FValueRef(),
+	TOptional<TFunctionRef<MIR::FValueRef(const MIR::FValueRef& /*InLayerInputRef*/)>> InOptionalGetLayerInputRef = {})
+{
+	check(InWeightBlendedLayerWeightRefs.Num() == InWeightBlendedLayerInputRefs.Num());
+	check(InAlphaBlendedLayerWeightRefs.Num() == InAlphaBlendedLayerInputRefs.Num());
+
+	auto GetLayerInputRef = [&InOptionalGetLayerInputRef](const MIR::FValueRef& InLayerInputRef) -> MIR::FValueRef
+	{
+		return InOptionalGetLayerInputRef.IsSet() ? (*InOptionalGetLayerInputRef)(InLayerInputRef) : InLayerInputRef;
+	};
+
+	if (InCommonType.IsAnyFloat())
+	{
+		MIR::FValueRef OutputRef = InOptionalDefaultValue.IsValid() ? InOptionalDefaultValue : Em.Cast(Em.ConstantZero(MIR::EScalarKind::Float), InCommonType);
+
+		// First, blend/renormalize the weight-blended layers
+		for (int32 LayerIndex = 0; LayerIndex < InWeightBlendedLayerWeightRefs.Num(); ++LayerIndex)
+		{
+			const MIR::FValueRef FinalLayerInputRef = GetLayerInputRef(InWeightBlendedLayerInputRefs[LayerIndex]);
+			// When a default is provided, accumulate the delta from it (V - Default).
+			const MIR::FValueRef ContributionRef = InOptionalDefaultValue.IsValid() ? Em.Subtract(FinalLayerInputRef, InOptionalDefaultValue) : FinalLayerInputRef;
+			OutputRef = Em.Add(OutputRef, Em.Multiply(ContributionRef, Em.Multiply(InInvWeightBlendedSumRef, InWeightBlendedLayerWeightRefs[LayerIndex])));
+		}
+
+		// Then blend in the alpha blended layers by lerp
+		for (int32 LayerIndex = 0; LayerIndex < InAlphaBlendedLayerWeightRefs.Num(); ++LayerIndex)
+		{
+			const MIR::FValueRef FinalLayerInputRef = GetLayerInputRef(InAlphaBlendedLayerInputRefs[LayerIndex]);
+			OutputRef = Em.Lerp(OutputRef, FinalLayerInputRef, InAlphaBlendedLayerWeightRefs[LayerIndex]);
+		}
+
+		return OutputRef;
+	}
+	else if (InCommonType.IsInteger())
+	{
+		// For now we will assume Integer => ShadingModel.
+		// For ShadingModel, the default value is non-zero: EMaterialShadingModel::MSM_DefaultLit=1.
+		// TODO [jonathan.bard]: remove once massimo.tristano has implemented a proper ShadingModel type with default value.
+		MIR::FValueRef OutputRef = Em.ConstantInt(static_cast<int32>(EMaterialShadingModel::MSM_DefaultLit));
+		//MIR::FValueRef OutputRef = InOptionalDefaultValue.IsValid() ? InOptionalDefaultValue : Em.Cast(Em.ConstantZero(MIR::EScalarKind::Integer), InCommonType);
+
+		auto SelectDominantLayer = [&](const TArrayView<MIR::FValueRef>& InLayerWeightRefs, const TArrayView<MIR::FValueRef>& InLayerInputRefs)
+		{
+			for (int32 LayerIndex = 0; LayerIndex < InLayerWeightRefs.Num(); ++LayerIndex)
+			{
+				const MIR::FValueRef FinalLayerInputRef = GetLayerInputRef(InLayerInputRefs[LayerIndex]);
+				
+				// TODO [jonathan.bard] : Legacy behavior isn't ideal. Keep that for NMT, but plan to move both legacy and NMT to better logic.
+				//// Legacy behavior :
+				OutputRef = Em.Select(Em.LessThan(InLayerWeightRefs[LayerIndex], Em.ConstantFloat(0.5f)), OutputRef, FinalLayerInputRef);
+				//// Better new Behavior : only select if the weight is >= MaxWeight AND > 0.5
+				//OutputRef = Em.Select(Em.LessThan(InLayerWeightRefs[LayerIndex], InMaxWeightRef), OutputRef, FinalLayerInputRef);
+				//OutputRef = Em.Select(Em.LessThan(InLayerWeightRefs[LayerIndex], Em.ConstantFloat(0.5f)), OutputRef, FinalLayerInputRef);
+			}
+		};
+
+		// Both weight-blended and alpha-blended react the same way when it comes to integer, so simply run the selection twice
+		SelectDominantLayer(InWeightBlendedLayerWeightRefs, InWeightBlendedLayerInputRefs);
+		SelectDominantLayer(InAlphaBlendedLayerWeightRefs, InAlphaBlendedLayerInputRefs);
+
+		return OutputRef;
+	}
+	else if (InCommonType.AsAggregate())
+	{
+		const MIR::FValueRef DefaultAggregate = Em.Aggregate(MaterialAttributesAggregate::Get());
+
+		// Arguments are aggregates, so recursively blend each attribute pair.
+		const UMaterialAggregate* MaterialAggregate = InCommonType.AsAggregate();
+		MIR::TTemporaryArray<MIR::FValueRef> AttributeValues{ MaterialAggregate->Attributes.Num() };
+
+		for (int32 MaterialAggregateIndex = 0; MaterialAggregateIndex < MaterialAggregate->Attributes.Num(); ++MaterialAggregateIndex)
+		{
+			// Pass the per-attribute default so the float accumulator can use delta blending.
+			const MIR::FValueRef DefaultValue = Em.Subscript(DefaultAggregate, MaterialAggregateIndex);
+
+			AttributeValues[MaterialAggregateIndex] = BlendMany(
+				Em, 
+				MIR::FType::FromMaterialValueType(MaterialAggregate->Attributes[MaterialAggregateIndex].ToMaterialValueType()),
+				InWeightBlendedLayerWeightRefs, 
+				InWeightBlendedLayerInputRefs, 
+				InInvWeightBlendedSumRef,
+				InAlphaBlendedLayerWeightRefs, 
+				InAlphaBlendedLayerInputRefs, 
+				InMaxWeightRef,
+				/*InOptionalDefaultValue = */DefaultValue,
+				/*InOptionalGetLayerInputRef = */{ [SubscriptIndex = MaterialAggregateIndex, &Em](const MIR::FValueRef& InLayerInputRef) { return Em.Subscript(InLayerInputRef, SubscriptIndex); } });
+		}
+
+		return Em.Aggregate(MaterialAggregate, {}, AttributeValues);
+	}
+	else if (InCommonType.IsSubstrateData())
+	{
+		// Ignore this attribute for now. FrontMaterial should be removed from MaterialAttributes. @massimo.tristano, @charles.derousiers, @sebastien.hillaire
+		return Em.SubstrateDefaultSlab();
+	}
+	else
+	{
+		Em.Errorf(TEXT("Cannot blend values of type '%s'."), *InCommonType.GetSpelling());
+		return Em.Poison();
+	}
+}
+
+} // namespace UE::Landscape::Private
+
+void UMaterialExpressionLandscapeLayerBlend::Build(MIR::FEmitter& Em)
+{
+	const bool bTextureArrayEnabled = UE::Landscape::Private::UseWeightmapTextureArray(Em.GetShaderPlatform());
+
+	// For renormalization (weight/height-blended)
+	MIR::FValueRef WeightBlendedSumRef = Em.ConstantZero(MIR::EScalarKind::Float);
+	// For integer blending, keep track of the max weight
+	MIR::FValueRef MaxWeightRef = Em.ConstantZero(MIR::EScalarKind::Float);
+
+	// Temporary store for each layer's weight and input, each into 2 arrays.
+	// One for weight-blended layers (LB_WeightBlend, LB_HeightBlend).
+	// One for alpha-blended ones (LB_AlphaBlend).
+	TArray<MIR::FValueRef> WeightBlendedLayerWeightRefs, WeightBlendedLayerInputRefs;
+	TArray<MIR::FValueRef> AlphaBlendedLayerWeightRefs, AlphaBlendedLayerInputRefs;
+	MIR::FType CommonType = MIR::FType::MakeVoid();
+	for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
+	{
+		const FLayerBlendInput& Layer = Layers[LayerIndex];
+		const MIR::FValueRef LayerInputRef = Em.InputDefaultFloat3(&Layer.LayerInput, FVector3f(Layer.ConstLayerInput));
+		const MIR::FValueRef DefaultWeightRef = (Layer.PreviewWeight > 0.0f) ? Em.ConstantFloat(Layer.PreviewWeight) : MIR::FValueRef{};
+		const MIR::FValueRef TerrainLayerWeightRef = UE::Landscape::Private::BuildStaticTerrainLayerWeight(Em, Layer.LayerName, DefaultWeightRef, bTextureArrayEnabled);
+
+		// Deal with input types.
+		if (CommonType.IsVoid())
+		{
+			CommonType = LayerInputRef->Type;
+		}
+		// Try to find the common type between the blended inputs.
+		else
+		{
+			if (MIR::FType LocalCommonType = Em.TryGetCommonType(LayerInputRef->Type, CommonType); !LocalCommonType.IsPoison())
+			{
+				CommonType = LocalCommonType;
+			}
+			else
+			{
+				Em.Errorf(TEXT("Incompatible input types for layer [%i] (%s) : %s vs. %s"), LayerIndex, *Layer.LayerName.ToString(), *LayerInputRef->Type.GetSpelling(), *CommonType.GetSpelling());
+			}
+		}
+
+		if (TerrainLayerWeightRef.IsValid())
+		{
+			MIR::FValueRef FinalLayerWeightRef = TerrainLayerWeightRef;
+			switch (Layer.BlendType)
+			{
+			case LB_WeightBlend:
+			{
+				WeightBlendedLayerWeightRefs.Add(TerrainLayerWeightRef);
+				WeightBlendedLayerInputRefs.Add(LayerInputRef);
+				WeightBlendedSumRef = Em.Add(WeightBlendedSumRef, TerrainLayerWeightRef);
+			}
+			break;
+			case LB_HeightBlend:
+			{
+				// Height input
+				const MIR::FValueRef HeightRef = Em.InputDefaultFloat(&Layer.HeightInput, Layer.ConstHeightInput);
+				FinalLayerWeightRef = Em.Clamp(
+					Em.Add(Em.Lerp(Em.ConstantFloat(-1.0f), Em.ConstantFloat(1.0f), TerrainLayerWeightRef), HeightRef),
+					Em.ConstantFloat(0.0001f), Em.ConstantFloat(1.0f));
+
+				// LB_HeightBlend is kind of a misnomer because it's actually weight-blended but with a weight that has been adjusted by another input.
+				WeightBlendedLayerWeightRefs.Add(FinalLayerWeightRef);
+				WeightBlendedLayerInputRefs.Add(LayerInputRef);
+				WeightBlendedSumRef = Em.Add(WeightBlendedSumRef, FinalLayerWeightRef);
+			}
+			break;
+			case LB_AlphaBlend:
+			{
+				AlphaBlendedLayerWeightRefs.Add(TerrainLayerWeightRef);
+				AlphaBlendedLayerInputRefs.Add(LayerInputRef);
+			}
+			break;
+			default:
+				checkNoEntry();
+			}
+			MaxWeightRef = Em.Max(MaxWeightRef, FinalLayerWeightRef);
+		}
+	}
+
+	// Return if there was any error prior to this (e.g. wrong types being blended).
+	UE_MIR_CHECKPOINT(Em);
+
+	// Early-out when nothing to blend
+	if (WeightBlendedLayerWeightRefs.IsEmpty() && AlphaBlendedLayerWeightRefs.IsEmpty())
+	{
+		Em.Output(0, Em.ConstantDefault(CommonType));
+		return;
+	}
+	check(!CommonType.IsVoid());
+
+	// Cast all arguments to the common type if necessary:
+	auto CastLayerInputRefsToCommonType = [&](TArray<MIR::FValueRef>& InLayerInputRefs)
+	{
+		for (MIR::FValueRef& LayerInputRef : InLayerInputRefs)
+		{
+			if (LayerInputRef->Type != CommonType)
+			{
+				LayerInputRef = Em.Cast(LayerInputRef, CommonType);
+			}
+		}
+	};
+
+	CastLayerInputRefsToCommonType(WeightBlendedLayerInputRefs);
+	CastLayerInputRefsToCommonType(AlphaBlendedLayerInputRefs);
+
+	// Legacy behavior always normalizes weight sum.
+	// New behavior is to normalize only when the weight sum is above 1.
+	// Then: FinalWeight = Weight / max(WeightSum, 1) so that the added weights are in the [0, 1] range
+	const MIR::FValueRef MinValueRef = GLayerBlendLegacyBehavior ? Em.ConstantFloat(UE_KINDA_SMALL_NUMBER) : Em.ConstantFloat(1.f);
+	const MIR::FValueRef DividerRef = Em.Max(WeightBlendedSumRef, MinValueRef);
+	const MIR::FValueRef InvWeightBlendedSumRef = Em.Divide(Em.ConstantOne(MIR::EScalarKind::Float), DividerRef);
+
+	const MIR::FValueRef OutputRef = UE::Landscape::Private::BlendMany(
+		Em, 
+		CommonType,
+		WeightBlendedLayerWeightRefs, WeightBlendedLayerInputRefs, InvWeightBlendedSumRef,
+		AlphaBlendedLayerWeightRefs, AlphaBlendedLayerInputRefs, MaxWeightRef);
+
+	Em.Output(0, OutputRef);
 }
 
 #endif // WITH_EDITOR

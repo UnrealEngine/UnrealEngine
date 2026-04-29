@@ -11,6 +11,12 @@ class ULandscapeInfo;
 class ULandscapeGrassType;
 struct FLandscapeLayerComponentData;
 
+namespace MIR
+{
+class FEmitter;
+struct FValueRef;
+} // namespace MIR
+
 namespace UE::Landscape::Private
 {
 
@@ -350,6 +356,10 @@ int32 BlitHeightChannelsToUint16(uint16* DestBuffer, const FBlitBuffer2DDesc& De
 int32 BlitWeightChannelsToUint8(uint8* DestBuffer, const FBlitBuffer2DDesc& Dest, uint32* SrcBuffer, const FBlitBuffer2DDesc& Src, FIntRect ClipRect);
 
 void SubmitGPUCommands(bool bBlockUntilRTComplete, bool bBlockRTUntilGPUComplete);
+
+#if WITH_EDITOR
+MIR::FValueRef BuildStaticTerrainLayerWeight(MIR::FEmitter& Em, FName LayerName, MIR::FValueRef PreviewValueRef, bool bTextureArray);
+#endif // WITH_EDITOR
 
 } // end namespace UE::Landscape::Private
 

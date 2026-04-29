@@ -42,6 +42,8 @@
 #include "MeshMaterialShaderType.h"
 #include "MeshMaterialShader.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialIREmitter.h"
+#include "Materials/MaterialIRTypes.h"
 #include "LandscapeGrassType.h"
 #include "Materials/MaterialExpressionLandscapeGrassOutput.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -1379,6 +1381,16 @@ int32 UMaterialExpressionLandscapeGrassOutput::Compile(class FMaterialCompiler* 
 	}
 
 	return INDEX_NONE;
+}
+
+void UMaterialExpressionLandscapeGrassOutput::Build(MIR::FEmitter& Em)
+{
+	TArray<MIR::FValueRef> GrassWeightRefs;
+	for (FExpressionInput* GrassInput : GetInputsView())
+	{
+		GrassWeightRefs.Add(Em.InputDefault(GrassInput, Em.ConstantZero(MIR::EScalarKind::Float)));
+	}
+	Em.SetCustomOutputs(TEXTVIEW("GrassWeight"), GrassWeightRefs, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
 void UMaterialExpressionLandscapeGrassOutput::GetCaption(TArray<FString>& OutCaptions) const

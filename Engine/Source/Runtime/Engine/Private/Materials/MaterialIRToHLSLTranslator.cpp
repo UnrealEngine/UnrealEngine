@@ -1738,9 +1738,12 @@ struct FEntryPointCodeGen
 		{
 			Printer << TEXTVIEW(", View.MaterialTextureBilinearClampedSampler)");
 		}
+		else if(SamplerSource == SSM_TerrainWeightmapGroupSettings)
+		{
+			Printer << TEXTVIEW(", View.LandscapeWeightmapSampler)");
+		}
 		else
 		{
-			// SSM_TerrainWeightmapGroupSettings unsupported yet
 			check(SamplerSource == SSM_FromTextureAsset);
 		}
 

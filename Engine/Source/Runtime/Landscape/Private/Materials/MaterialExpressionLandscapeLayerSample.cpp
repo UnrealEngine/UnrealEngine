@@ -1,12 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Materials/MaterialExpressionLandscapeLayerSample.h"
+
 #include "Engine/Engine.h"
 #include "Engine/Texture.h"
 #include "EngineGlobals.h"
+#include "LandscapeUtilsPrivate.h"
 #include "MaterialCompiler.h"
 #include "Materials/Material.h"
-#include "LandscapeUtilsPrivate.h"
+#include "Materials/MaterialIREmitter.h"
+#include "Materials/MaterialIRTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionLandscapeLayerSample)
 
@@ -49,6 +52,20 @@ int32 UMaterialExpressionLandscapeLayerSample::Compile(class FMaterialCompiler* 
 	{
 		return WeightCode;
 	}
+}
+
+void UMaterialExpressionLandscapeLayerSample::Build(MIR::FEmitter& Em)
+{
+	const bool bTextureArrayEnabled = UE::Landscape::Private::UseWeightmapTextureArray(Em.GetShaderPlatform());
+
+	MIR::FValueRef WeightRef = UE::Landscape::Private::BuildStaticTerrainLayerWeight(Em, ParameterName, Em.ConstantFloat(PreviewWeight), bTextureArrayEnabled);
+	if (!WeightRef.IsValid())
+	{
+		// Layer is not used in this component. Sample a value of 0.
+		WeightRef = Em.ConstantZero(MIR::EScalarKind::Float);
+	}
+
+	Em.Output(0, WeightRef);
 }
 
 #endif // WITH_EDITOR

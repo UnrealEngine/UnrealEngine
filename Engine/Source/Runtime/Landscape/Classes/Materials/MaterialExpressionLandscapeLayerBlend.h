@@ -79,6 +79,7 @@ class UMaterialExpressionLandscapeLayerBlend : public UMaterialExpression
 	virtual EMaterialValueType GetOutputValueType(int32 InputIndex) override { return MCT_Unknown; }
 	LANDSCAPE_API virtual bool IsResultMaterialAttributes(int32 OutputIndex) override;
 	LANDSCAPE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	LANDSCAPE_API virtual void Build(MIR::FEmitter& Emitter) override;
 	LANDSCAPE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	LANDSCAPE_API virtual TArrayView<FExpressionInput*> GetInputsView() override;
 	LANDSCAPE_API virtual FExpressionInput* GetInput(int32 InputIndex) override;
@@ -94,9 +95,6 @@ class UMaterialExpressionLandscapeLayerBlend : public UMaterialExpression
 	LANDSCAPE_API virtual ReferencedTextureArray GetReferencedTextures() const override;
 	virtual bool CanReferenceTexture() const override { return true; }
 	//~ End UMaterialExpression Interface
-
-private:
-	LANDSCAPE_API int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex, bool bForPreview);
 };
 
 
