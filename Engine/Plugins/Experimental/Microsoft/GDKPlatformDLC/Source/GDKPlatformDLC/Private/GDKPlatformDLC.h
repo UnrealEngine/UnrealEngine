@@ -20,7 +20,7 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 #include "Microsoft/HideMicrosoftPlatformTypes.h"
 
-class FGDKPlatformDLC : public IPlatformDLC
+class FGDKPlatformDLC : public FGenericPlatformDLC
 {
 public:
 	FGDKPlatformDLC();
@@ -34,8 +34,6 @@ public:
 	virtual bool HasEntitlement( FName DLCName ) const override;
 	virtual bool IsMounted( FName DLCName ) const override;
 	virtual bool IsDownloaded( FName DLCName ) const override;
-
-	virtual FOnDLCNotification& OnNotification() override;
 
 	virtual bool Mount( FName DLCName ) override;
 	virtual bool Unmount( FName DLCName ) override;
@@ -56,10 +54,7 @@ public:
 #endif
 
 private:
-	FOnDLCNotification OnNotificationDelegate;
-
 	void SetStoreUser( FPlatformUserId PlatformUserId );
-	void PostNotification(FName DLCName, ENotification Notificiation, bool bSuccess);
 
 
 	enum class EMountState : uint8

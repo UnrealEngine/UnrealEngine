@@ -6,6 +6,8 @@
 #include "Delegates/Delegate.h"
 #include "Modules/ModuleInterface.h"
 
+#define UE_API PLATFORMDLC_API
+
 // main interface for Platform DLC
 // note: API may be subject to change while this plugin is experimental
 class IPlatformDLC
@@ -24,7 +26,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnDLCNotification, FName, ENotification, bool/*success*/ )
 
 
-	// "initialize te platform DLC
+	// initialize the platform DLC
 	virtual void Initialize() = 0;
 
 	// shutdown the platform DLC and clean up resources
@@ -84,7 +86,7 @@ public:
 
 
 	// config section for Platform DLC settings
-	static PLATFORMDLC_API const TCHAR* ConfigSectionName;
+	static UE_API const TCHAR* ConfigSectionName;
 };
 
 
@@ -97,5 +99,99 @@ public:
 };
 
 
-PLATFORMDLC_API FString LexToString(IPlatformDLC::ENotification Notification);
+// generic platform DLC implementation - typical base class for platform specializations
+class FGenericPlatformDLC : public IPlatformDLC
+{
+public:
+	virtual void Initialize() override
+	{
+	}
 
+	virtual void Shutdown() override
+	{
+	}
+
+	virtual bool IsInitialized() const override
+	{
+		return false;
+	}
+
+	virtual bool HasEntitlement( FName DLCName ) const override
+	{
+		return false;
+	}
+
+	virtual bool IsMounted( FName DLCName ) const override
+	{
+		return false;
+	}
+
+	virtual bool IsDownloaded( FName DLCName ) const override
+	{
+		return false;
+	}
+
+	virtual FOnDLCNotification& OnNotification() override
+	{
+		return NotificationDelegate;
+	}
+
+	virtual bool Mount( FName DLCName ) override
+	{
+		return false;
+	}
+
+	virtual bool Unmount( FName DLCName ) override
+	{
+		return false;
+	}
+
+	virtual bool Download( FName DLCName ) override
+	{
+		return false;
+	}
+
+	virtual bool Uninstall( FName DLCName ) override
+	{
+		return false;
+	}
+
+	virtual bool GetDownloadSize( FName DLCName, uint64& OutCurrentInstallSize, uint64& OutFullInstallSize ) const override
+	{
+		return false;
+	}
+
+	virtual FString GetRootDirectory( FName DLCName ) const override
+	{
+		return FString();
+	}
+
+	virtual TArray<FName> GetAllDLCNames() const override
+	{
+		return TArray<FName>();
+	}
+
+	virtual TArray<FName> GetMountedDLCNames() const override
+	{
+		return TArray<FName>();
+	}
+
+	virtual FString GetStoreId( FName DLCName ) const override
+	{
+		return FString();
+	}
+
+protected:
+	UE_API void PostNotification( FName DLCName, ENotification Notification, bool bSuccess );
+
+private:
+	FOnDLCNotification NotificationDelegate;
+};
+
+
+
+UE_API FString LexToString(IPlatformDLC::ENotification Notification);
+
+
+
+#undef UE_API
