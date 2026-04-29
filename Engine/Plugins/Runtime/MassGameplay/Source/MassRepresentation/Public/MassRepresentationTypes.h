@@ -25,6 +25,9 @@ DECLARE_LOG_CATEGORY_EXTERN(LogMassRepresentation, Log, All);
 namespace UE::Mass::ProcessorGroupNames
 {
 	const FName Representation = FName(TEXT("Representation"));
+	// Sub-group of Representation containing every UMassVisualizationProcessor subclass.
+	// Consumers that depend on CurrentRepresentation being finalised should ExecuteAfter this.
+	const FName VisualizationProcessing = FName(TEXT("Representation.VisualizationProcessing"));
 }
 
 using FISMCSharedDataKey = TObjectKey<UInstancedStaticMeshComponent>;
