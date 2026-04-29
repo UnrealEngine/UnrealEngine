@@ -676,7 +676,6 @@ public:
 	// Begin UObject
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext) override;
-	UE_API virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	// End UObject
 	
