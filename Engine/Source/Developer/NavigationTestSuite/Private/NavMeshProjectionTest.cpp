@@ -82,4 +82,32 @@ bool FNavMeshProjection_MultiplePoints::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshProjection_WithExtent,
+	"System.Navigation.NavMesh.Projection.WithExtent",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshProjection_WithExtent::RunTest(const FString& Parameters)
+{
+	FNavMeshTestEnvironment Environment;
+	if (!Environment.Setup(*this))
+	{
+		return false;
+	}
+
+	// Point above the floor - should succeed with large Z extent, fail with tiny
+	const FVector HighPoint = Environment.NavMeshOrigin + FVector(0.f, 0.f, 300.f);
+
+	FNavLocation OutLoc;
+	const FVector LargeExtent(100.f, 100.f, 500.f);
+	TestTrue(TEXT("Projection with large extent should succeed"),
+		Environment.NavMesh->ProjectPoint(HighPoint, OutLoc, LargeExtent));
+
+	FNavLocation OutLoc2;
+	const FVector SmallExtent(100.f, 100.f, 50.f);
+	TestFalse(TEXT("Projection with small Z extent should fail for high point"),
+		Environment.NavMesh->ProjectPoint(HighPoint, OutLoc2, SmallExtent));
+
+	return !HasAnyErrors();
+}
+
 #endif // WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR
