@@ -145,6 +145,7 @@ static TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> BuildSpaceConversio
 
 	bool bUseAccumulatedOffset = false;
 	FTransform ResolvedAccumulatedTransform = FTransform::Identity;
+	FTransform ResolvedAnimSpaceAccumulatedTransform = FTransform::Identity;
 	FTransform ResolvedInitialRootTransform = FTransform::Identity;
 
 	if (MixerEntry.RootMotionSettings)
@@ -200,6 +201,8 @@ static TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> BuildSpaceConversio
 							Conversion |= ESpaceConversions::AccumulatedOffset;
 							ResolvedAccumulatedTransform =
 								RootMotionSection->GetAccumulatedOffsetForSection(CurrentTime, OwnerSection);
+							ResolvedAnimSpaceAccumulatedTransform =
+								RootMotionSection->GetAnimSpaceAccumulatedOffsetForSection(CurrentTime, OwnerSection);
 						}
 					}
 				}
@@ -275,6 +278,7 @@ static TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> BuildSpaceConversio
 		if (bUseAccumulatedOffset)
 		{
 			Task.AccumulatedTransform = ResolvedAccumulatedTransform;
+			Task.AnimSpaceAccumulatedTransform = ResolvedAnimSpaceAccumulatedTransform;
 			Task.InitialAnimRootTransform = ResolvedInitialRootTransform;
 		}
 

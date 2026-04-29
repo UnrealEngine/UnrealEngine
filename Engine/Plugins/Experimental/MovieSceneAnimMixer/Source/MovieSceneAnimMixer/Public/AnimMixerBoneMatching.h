@@ -14,8 +14,6 @@ class UMovieSceneSection;
 
 struct FMovieSceneBoneMatchData;
 
-namespace UE::UAF { struct FKeyframeState; }
-
 namespace UE::MovieScene::AnimMixerBoneMatching
 {
 
@@ -40,14 +38,6 @@ MOVIESCENEANIMMIXER_API FMovieSceneBoneMatchData ComputeBoneMatch(
 	UMovieSceneSection* TargetSection,
 	const FMovieSceneBoneMatchData& Settings,
 	const FBoneMatchingContext& Context);
-
-// Extract a bone's component-space transform from a baked keyframe.
-// Walks up the parent chain from the target bone to root, accumulating
-// local transforms into component space. Returns identity if the bone
-// is not found or the keyframe is null.
-MOVIESCENEANIMMIXER_API FTransform ExtractBoneComponentSpaceTransform(
-	const UE::UAF::FKeyframeState* Keyframe,
-	FName BoneName);
 
 // After a section's bone match is updated, propagate rematches to any
 // sections whose ReferenceSection points to it. Recurses through the

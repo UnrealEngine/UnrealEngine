@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SequencerSelectionDrawer.h"
+#include "Channels/MovieSceneChannelEditorData.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IKeyArea.h"
 #include "ISequencerSection.h"
@@ -45,6 +46,10 @@ namespace UE::Sequencer::Private
 					FKeyEditData KeyEditData;
 					KeyEditData.KeyStruct     = Channel->GetKeyArea()->GetKeyStruct(Key);
 					KeyEditData.OwningSection = Channel->GetSection();
+					if (const FMovieSceneChannelMetaData* MetaData = Channel->GetKeyArea()->GetChannel().GetMetaData())
+					{
+						KeyEditData.OwningObject = MetaData->WeakOwningObject;
+					}
 					return KeyEditData;
 				}
 			}
