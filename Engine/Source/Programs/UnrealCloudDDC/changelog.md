@@ -1,6 +1,52 @@
 # Unreleased
 
-* Added `ReadBuildPart` and `WriteBuildPart` actions - these allows access control per part based on its name for builds. This allows for more sensitive parts of builds to still be distributed as the same thing but those files can be excluded from some users. This is a very advanced use case and we generally recommend to just assign Read and WriteBuildPart to everyone like you would `ReadObject` and `WriteObject` .
+# 1.5.0
+New features:
+* Added `ReadBuildPart` and `WriteBuildPart` ACL actions, enabling per-part access control on builds. Parts can have restricted access independently of the overall build. The recommended default is to assign both actions to all users, similar to `ReadObject` and `WriteObject`.
+* Added appendix file uploads for builds: files that can be attached to a finalized build (e.g. QA test results). These files are not downloaded as part of a normal build download but can be retrieved individually by name.
+* Added `DefaultConsistencyLevel` setting to `ScyllaSettings` to configure the default consistency level for Scylla operations.
+* Added `Scylla.UseAwsKeyspace` setting to enable AWS Keyspace compatibility. When enabled, the `DISTINCT` keyword is omitted from queries (unsupported by Keyspace) and custom table properties required for TTL support are applied. Note: this is not a configuration Epic uses and is provided as-is for licensees who wish to experiment with it.
+* Added SSL settings support when connecting to AWS Keyspace via the `Scylla` configuration section.
+* Added optional `X-Jupiter-Force-Consistent-Read` request header to force consistent reads for ref get operations. Useful for read-after-write scenarios when using the `KeepAlive` policy.
+* [Experimental] Added initial Data Store implementation: a WIP storage backend that uses an object store as the sole source of state, removing the need for Scylla or MongoDB. This is not yet functional and must not be used in production.
+* `SymbolsController` now supports `UnrealCompactBinary` as a response format.
+* Added option to `BuildStoreConsistencyCheckService` to check for missing blobs across all builds and parts.
+* Server timing headers for on-demand replication now include a suffix indicating the source region.
+* Return empty lists instead of 403 responses when an authenticated user cannot see any namespaces or buckets.
+* Added ability to customize `nginx proxy_read_timeout` via Helm configuration.
+
+Minor improvements:
+* Added retries when fetching blob references to recover from slow Scylla responses, particularly when GC and metrics collection run concurrently.
+* Do not include stack traces on missing blob errors in the batch endpoint, significantly reducing unnecessary overhead.
+* Consolidated `CompressedBufferUtils` into `EpicGames.Serialization`'s `CompressedBuffer`.
+* Increased the maximum number of builds scanned during a search from 20,000 to 40,000.
+* Build store consistency checks are now skipped for non-finalized builds.
+* Use TTL to invalidate cached known buckets before inserting a new bucket into Scylla, preventing stale cache entries.
+* In-memory bucket cache is no longer updated until a bucket has been successfully committed to Scylla.
+* Added compressed buffer serialization support for `ValidationProblemDetails` responses.
+* HTTP parameter validation errors are now correctly serialized when the client requests compact binary responses.
+* Return an explicit type identifier in the response body when a hash mismatch bad request occurs, making this error easier to detect programmatically.
+* Track the underlying exception in tracing spans when returning a 503 response, improving observability.
+* Lowered log level for missing objects detected during build store consistency checks to reduce noise.
+* Optimized PDB parsing: PDB age is now read from the debug info stream, reducing memory footprint.
+
+Bug fixes:
+* Fixed occasional false 404 responses from `FileSystemStore` caused by using the internal `FileInfo` cache for existence checks.
+* Fixed another case where stale blob existence information could produce incorrect results.
+* Return 403 when a user lacks access to all parts of a build download, rather than returning a filtered empty response that breaks downstream tooling.
+* Return 501 for multi-range HTTP requests that ASP.NET cannot handle natively; these require nginx to be configured for X-Accel redirect support.
+* Fixed nginx X-Accel redirect to check file existence using the correct path (previously used a relative path, which always failed).
+* Nginx X-Accel redirect is now only issued when the target file actually exists on the filesystem.
+* Handle `RefNotFoundException` and `BlobNotFoundException` in `BuildStoreConsistencyCheckService` to prevent unnecessary error log noise.
+* Added missing Scylla error handling paths to improve reliability.
+* `RemoteServiceException` is now thrown when failing to retrieve buckets from Scylla, enabling correct error propagation and retry logic.
+* Prefer `IBlobService` over `IBlobStore` for blob existence checks to ensure all storage layers are considered.
+
+* Upgraded to .NET 10.0 and other dependencies as well.
+* Added support for custom init scripts via a new configuration option.
+* Fixed a hanging conditional in a Helm template.
+* Upgraded nginx to 1.29.5.
+
 
 # 1.4.0
 Noteworthy and potentially breaking changes:
