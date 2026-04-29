@@ -788,7 +788,9 @@ void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, bool bInGenerated,
 	}
 
 	StopGenerationInProgress();
+#endif
 
+#if PCG_PROFILING_ENABLED
 	if (Subsystem)
 	{
 		Subsystem->OnPCGSourceGenerationDone(IsValidChecked(this) ? this : nullptr, EPCGGenerationStatus::Completed);
@@ -913,6 +915,10 @@ void UPCGComponent::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResour
 	CurrentGenerationTask = InvalidPCGTaskId;
 	CurrentCleanupTask = InvalidPCGTaskId; // this is needed to support cancellation
 
+#if PCG_PROFILING_ENABLED
+	UPCGSubsystem* Subsystem = GetSubsystem();
+#endif
+
 #if WITH_EDITOR
 	CurrentRefreshTask = InvalidPCGTaskId;
 	// Implementation note: while it may seem logical to clear the bDirtyGenerated flag here, 
@@ -921,7 +927,6 @@ void UPCGComponent::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResour
 	StopGenerationInProgress();
 
 	// Notify Subsystem first
-	UPCGSubsystem* Subsystem = GetSubsystem();
 	if (Subsystem)
 	{
 		Subsystem->OnPCGGraphCancelled(this);
@@ -931,7 +936,7 @@ void UPCGComponent::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResour
 	// Notify Delegate next
 	OnPCGGraphCancelledDelegate.Broadcast(this);
 
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 	if (Subsystem)
 	{
 		Subsystem->OnPCGSourceGenerationDone(this, EPCGGenerationStatus::Aborted);

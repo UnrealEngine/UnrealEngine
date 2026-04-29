@@ -39,13 +39,15 @@ public:
 	void SetPostProcessCallback(FPCGGenerationPostProcessCallback InCallback) { PostProcessCallback = MoveTemp(InCallback); }
 	PCG_API void OnPostProcess(const FPCGDataCollection& InDataCollection);
 
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 	PCG_API virtual const PCGUtils::FExtraCapture& GetExtraCapture() const override;
 	PCG_API virtual PCGUtils::FExtraCapture& GetExtraCapture() override;
 
 	PCG_API virtual const FPCGGraphExecutionInspection& GetInspection() const override;
 	PCG_API virtual FPCGGraphExecutionInspection& GetInspection() override;
+#endif // PCG_PROFILING_ENABLED
 
+#if WITH_EDITOR
 	// No dynamic tracking for editor resources (at the moment)
 	virtual void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling) override {};
 	virtual void RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings) override {};
@@ -122,8 +124,8 @@ protected:
 	TUniquePtr<FPCGDefaultExecutionState> State;
 	int32 Seed = 42;
 
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 	PCGUtils::FExtraCapture ExtraCapture;
 	FPCGGraphExecutionInspection Inspection;
-#endif // WITH_EDITOR
+#endif // PCG_PROFILING_ENABLED
 };

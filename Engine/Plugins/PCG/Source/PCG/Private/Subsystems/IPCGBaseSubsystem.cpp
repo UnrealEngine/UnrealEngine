@@ -6,6 +6,7 @@
 #include "PCGDefaultExecutionSource.h"
 #include "PCGGraph.h"
 #include "PCGModule.h"
+#include "PCGProfilingLog.h"
 #include "PCGTrackingManager.h"
 #include "Editor/IPCGEditorModule.h"
 #include "Graph/PCGGraphCache.h"
@@ -281,9 +282,17 @@ uint32 IPCGBaseSubsystem::GetGraphCacheEntryCount(IPCGElement* InElement) const
 {
 	return GraphExecutor ? GraphExecutor->GetGraphCacheEntryCount(InElement) : 0;
 }
+#endif // WITH_EDITOR
 
+#if PCG_PROFILING_ENABLED
 void IPCGBaseSubsystem::OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InExecutionSource, EPCGGenerationStatus InStatus)
 {
+	if (PCGProfilingLog::IsEnabled())
+	{
+		PCGProfilingLog::LogProfilingData(InExecutionSource, InStatus);
+	}
+
+#if WITH_EDITOR
 	check(IsInGameThread());
 	OnPCGSourceGenerationDoneDelegate.Broadcast(this, InExecutionSource, InStatus);
 
@@ -313,8 +322,11 @@ void IPCGBaseSubsystem::OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InEx
 			ManagedResourceContainerHelper.ForgetAll();
 		}
 	}
+#endif // WITH_EDITOR
 }
+#endif // PCG_PROFILING_ENABLED
 
+#if WITH_EDITOR
 void IPCGBaseSubsystem::SetDisableClearResults(bool bInDisableClearResults)
 {
 	if (GraphExecutor)

@@ -2,6 +2,10 @@
 
 #include "PCGGraphExecutionInspection.h"
 
+#include "PCGProfilingLog.h"
+
+#if PCG_PROFILING_ENABLED
+
 #if WITH_EDITOR
 
 #include "PCGInputOutputSettings.h"
@@ -50,6 +54,8 @@ void FPCGGraphExecutionInspection::DisableInspection()
 	}
 };
 
+#endif // WITH_EDITOR
+
 void FPCGGraphExecutionInspection::NotifyNodeExecuted(const UPCGNode* InNode, const FPCGStack* InStack, const PCGUtils::FCallTime* InTimer, bool bNodeUsedCache)
 {
 	if (!ensure(InStack && InNode))
@@ -73,6 +79,14 @@ TMap<TObjectKey<const UPCGNode>, TSet<FPCGGraphExecutionInspection::FNodeExecute
 	PCG::TSharedScopeLock ReadLock(NodeToStacksInWhichNodeExecutedLock);
 	return NodeToStacksInWhichNodeExecuted;
 }
+
+void FPCGGraphExecutionInspection::ClearExecutedNodeData()
+{
+	PCG::TUniqueScopeLock WriteLock(NodeToStacksInWhichNodeExecutedLock);
+	NodeToStacksInWhichNodeExecuted.Reset();
+}
+
+#if WITH_EDITOR
 
 uint64 FPCGGraphExecutionInspection::GetNodeInactivePinMask(const UPCGNode* InNode, const FPCGStack& Stack) const
 {
@@ -111,6 +125,8 @@ bool FPCGGraphExecutionInspection::WasNodeExecuted(const UPCGNode* InNode, const
 	return FoundNotifications && FoundNotifications->Contains(NotificationStub);
 }
 
+#endif // WITH_EDITOR
+
 void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack, const UPCGNode* InNode, const PCGUtils::FCallTime* InTimer, const FPCGDataCollection& InInputData, const FPCGDataCollection& InOutputData, bool bUsedCache)
 {
 	if (!InNode || !ensure(InStack))
@@ -118,9 +134,15 @@ void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack,
 		return;
 	}
 
-	// Notify component that this task executed. Useful for editor visualization.
-	NotifyNodeExecuted(InNode, InStack, InTimer, bUsedCache);
+	// Notify component that this task executed. Useful for editor visualization, and populates per-node timing info in build when profiling is enabled.
+#if !WITH_EDITOR
+	if (PCGProfilingLog::IsEnabled())
+#endif
+	{
+		NotifyNodeExecuted(InNode, InStack, InTimer, bUsedCache);
+	}
 
+#if WITH_EDITOR
 	if (!InOutputData.TaggedData.IsEmpty())
 	{
 		PCG::TUniqueScopeLock WriteLock(NodeToStacksThatProducedDataLock);
@@ -205,7 +227,10 @@ void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack,
 		StorePinInspectionData(InNode->GetInputPins(), InInputData, InspectionCache);
 		StorePinInspectionData(InNode->GetOutputPins(), InOutputData, InspectionCache);
 	}
+#endif // WITH_EDITOR
 }
+
+#if WITH_EDITOR
 
 bool FPCGGraphExecutionInspection::InspectData(const FPCGStack& InStack, TFunctionRef<void(const FPCGDataCollection&)> InspectFunc) const
 {
@@ -257,10 +282,7 @@ void FPCGGraphExecutionInspection::ClearInspectionData(bool bClearPerNodeExecuti
 			NodeToStacksThatProducedData.Reset();
 		}
 
-		{
-			PCG::TUniqueScopeLock WriteLock(NodeToStacksInWhichNodeExecutedLock);
-			NodeToStacksInWhichNodeExecuted.Reset();
-		}
+		ClearExecutedNodeData();
 
 		{
 			PCG::TUniqueScopeLock WriteLock(NodeToStackToInactivePinMaskLock);
@@ -353,3 +375,5 @@ void FPCGGraphExecutionInspection::AddReferencedObjects(FReferenceCollector& Col
 }
 
 #endif // WITH_EDITOR
+
+#endif // PCG_PROFILING_ENABLED

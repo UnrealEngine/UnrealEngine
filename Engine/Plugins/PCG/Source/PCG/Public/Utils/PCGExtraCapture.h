@@ -17,7 +17,9 @@ class IPCGElement;
 
 namespace PCGUtils
 {
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
+
+	/** Timing data for one PCG element execution. */
 	struct FCallTime
 	{
 		double PrepareDataStartTime = MAX_dbl;
@@ -41,6 +43,8 @@ namespace PCGUtils
 		double TotalTime() const { return ExecutionTime + PrepareDataTime; }
 		double TotalWallTime() const { return ExecutionEndTime - PrepareDataStartTime; }
 	};
+
+#if WITH_EDITOR
 
 	struct FCapturedMessage
 	{
@@ -80,25 +84,22 @@ namespace PCGUtils
 		const uint32 ThreadID;
 	};
 
-	struct FScopedCall
+#else // !WITH_EDITOR
+
+	struct FScopedCallOutputDevice
 	{
-		UE_API FScopedCall(const IPCGElement* InOwner, FPCGContext* InContext, FScopedCallOutputDevice& InOutputDevice);
-		UE_API virtual ~FScopedCall();
-
-		const IPCGElement* Owner;
-		FPCGContext* Context;
-		double StartTime;
-		EPCGExecutionPhase Phase;
-		TArray<FCapturedMessage> CapturedMessages;
-
-		FScopedCallOutputDevice& OutputDevice;
 	};
+
+#endif // WITH_EDITOR
+
+	struct FScopedCall;
 
 	class FExtraCapture
 	{
 	public:
 		UE_API void Update(const FScopedCall& InScopedCall);
 
+#if WITH_EDITOR
 		UE_API void ResetCapturedMessages();
 
 		using TCapturedMessageMap = TMap<TWeakObjectPtr<const UPCGNode>, TArray<FCapturedMessage>>;
@@ -108,10 +109,28 @@ namespace PCGUtils
 		UE_API FCallTreeInfo CalculateCallTreeInfo(const IPCGGraphExecutionSource* ExecutionSource, const FPCGStack& RootStack) const;
 
 	private:
-		TCapturedMessageMap CapturedMessages;
 		mutable PCG::FLock Lock;
+		TCapturedMessageMap CapturedMessages;
+#endif // WITH_EDITOR
 	};
-#else
+
+	struct FScopedCall
+	{
+		UE_API FScopedCall(const IPCGElement* InOwner, FPCGContext* InContext, FScopedCallOutputDevice& InOutputDevice);
+		UE_API ~FScopedCall();
+
+		const IPCGElement* Owner;
+		FPCGContext* Context;
+		double StartTime;
+		EPCGExecutionPhase Phase;
+#if WITH_EDITOR
+		TArray<FCapturedMessage> CapturedMessages;
+#endif
+		FScopedCallOutputDevice& OutputDevice;
+	};
+
+#else // PCG_PROFILING_ENABLED
+
 	struct FScopedCallOutputDevice
 	{
 	};
@@ -120,7 +139,8 @@ namespace PCGUtils
 	{
 		FScopedCall(const IPCGElement* InOwner, FPCGContext* InContext, FScopedCallOutputDevice& InOutputDevice) {}
 	};
-#endif // WITH_EDITOR
+
+#endif // PCG_PROFILING_ENABLED
 }
 
 #undef UE_API

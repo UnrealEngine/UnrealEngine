@@ -948,4 +948,12 @@ namespace PCGLevelToAssetConstants
 	constexpr FLazyName ExcludedActorTag = TEXT("PCGLevelToAssetExclude");
 }
 
+#ifndef PCG_PROFILING_ENABLED
+#if WITH_EDITOR || !UE_BUILD_SHIPPING
+#define PCG_PROFILING_ENABLED 1
+#else
+#define PCG_PROFILING_ENABLED 0
+#endif
+#endif
+
 #undef UE_API
