@@ -763,7 +763,11 @@ void AddVisualizationPasses(
 					}
 
 				#if WITH_EDITOR
-					const uint32 HitProxyIdCount = View.EditorSelectedNaniteHitProxyIds.Num();
+					uint32 HitProxyIdCount = 0;
+					if (const Nanite::FEditorSceneExtension* EditorExtension = Scene->GetExtensionPtr<Nanite::FEditorSceneExtension>())
+					{
+						HitProxyIdCount = EditorExtension->GetSelectionGroup(Nanite::FEditorSceneExtension::ESelectionGroup::Selected).HitProxyIds.Num();
+					}
 					if (bRequiresHitProxyIDs && !bHitProxyIDBufferCreated)
 					{
 						auto& MaterialsExtension = Scene->GetExtension<Nanite::FMaterialsSceneExtension>();
@@ -873,7 +877,7 @@ void AddVisualizationPasses(
 						PassParameters->ShadingBinData = GetShadingBinDataSRV(GraphBuilder);
 						PassParameters->RasterBinMeta = GraphBuilder.CreateSRV(RasterBinMeta);
 						PassParameters->DebugOutput = GraphBuilder.CreateUAV(Visualization.ModeOutput);
-						PassParameters->EditorSelectedHitProxyIds = Nanite::GetEditorSelectedHitProxyIdsSRV(GraphBuilder, View);
+						PassParameters->EditorSelectedHitProxyIds = Nanite::GetEditorSelectedHitProxyIdsSRV(GraphBuilder, *Scene);
 						PassParameters->MeshPaintTexture = GetMeshPaintTexture();
 						PassParameters->MeshPaintTextureCoordinate = MeshPaintVisualize::GetTextureCoordinateIndex();
 
@@ -1115,7 +1119,7 @@ void RenderDebugViewMode(
 	PassParameters->SceneDepth = InputDepthTexture;
 	PassParameters->ShadingMask = RasterResults.ShadingMask;
 	PassParameters->DebugViewData = GraphBuilder.CreateSRV(Scene.GetExtension<Nanite::FMaterialsSceneExtension>().CreateDebugViewModeBuffer(GraphBuilder));
-	PassParameters->EditorSelectedHitProxyIds = Nanite::GetEditorSelectedHitProxyIdsSRV(GraphBuilder, View);
+	PassParameters->EditorSelectedHitProxyIds = Nanite::GetEditorSelectedHitProxyIdsSRV(GraphBuilder, Scene);
 	PassParameters->ShadingBinData = GetShadingBinDataSRV(GraphBuilder);
 
 #if !UE_BUILD_SHIPPING
@@ -1150,7 +1154,11 @@ void RenderDebugViewMode(
 	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(OutputDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite);
 
 #if WITH_EDITOR
-	const uint32 HitProxyIdCount = View.EditorSelectedNaniteHitProxyIds.Num();
+	uint32 HitProxyIdCount = 0;
+	if (const Nanite::FEditorSceneExtension* EditorExtension = Scene.GetExtensionPtr<Nanite::FEditorSceneExtension>())
+	{
+		HitProxyIdCount = EditorExtension->GetSelectionGroup(Nanite::FEditorSceneExtension::ESelectionGroup::Selected).HitProxyIds.Num();
+	}
 #else
 	const uint32 HitProxyIdCount = 0;
 #endif
