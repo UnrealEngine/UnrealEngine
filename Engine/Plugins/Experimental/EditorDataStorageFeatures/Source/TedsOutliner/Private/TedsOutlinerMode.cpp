@@ -111,7 +111,9 @@ FTedsOutlinerMode::FTedsOutlinerMode(const FTedsOutlinerParams& InParams)
 		}
 	}
 	OnInitializeViewMenuExtender = InParams.OnInitializeViewMenuExtender;
+	OnExtendOptionsMenu = InParams.OnExtendOptionsMenu;
 	OnItemDoubleClickDelegate = InParams.OnItemDoubleClick;
+	OnCanPopulateDelegate = InParams.OnCanPopulate;
 
 	TedsOutlinerImpl->IsItemCompatible().BindLambda([](const ISceneOutlinerTreeItem& Item)
 	{
@@ -213,7 +215,7 @@ void FTedsOutlinerMode::OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item)
 		if (const FTedsOutlinerTreeItem* TedsItem = Item->CastTo<FTedsOutlinerTreeItem>())
 		{
 			if (OnItemDoubleClickDelegate.IsBound() &&
-				OnItemDoubleClickDelegate.Execute(TedsItem->GetRowHandle()).IsEventHandled())
+				OnItemDoubleClickDelegate.Execute(TedsOutlinerImpl->GetStorage(), TedsOutlinerImpl->GetOutlinerRowHandle(), TedsItem->GetRowHandle()).IsEventHandled())
 			{
 				return;
 			}
@@ -406,6 +408,15 @@ void FTedsOutlinerMode::Tick()
 	TedsOutlinerImpl->Tick();
 }
 
+bool FTedsOutlinerMode::CanPopulate() const
+{
+	if (OnCanPopulateDelegate.IsBound())
+	{
+		return OnCanPopulateDelegate.Execute(TedsOutlinerImpl->GetStorage(), TedsOutlinerImpl->GetOutlinerRowHandle());
+	}
+	return true;
+}
+
 TUniquePtr<ISceneOutlinerHierarchy> FTedsOutlinerMode::CreateHierarchy()
 {
 	return MakeUnique<FTedsOutlinerHierarchy>(this, TedsOutlinerImpl.ToSharedRef());
@@ -448,9 +459,14 @@ void FTedsOutlinerMode::InitializeViewMenuExtender(TSharedPtr<FExtender> Extende
 			EUserInterfaceActionType::ToggleButton
 		);
 
+		if (OnExtendOptionsMenu.IsBound())
+		{
+			OnExtendOptionsMenu.Execute(MenuBuilder);
+		}
+
 		MenuBuilder.EndSection();
 	}));
-    		
+
 	if (OnInitializeViewMenuExtender.IsBound())
 	{
 		OnInitializeViewMenuExtender.Execute(Extender);

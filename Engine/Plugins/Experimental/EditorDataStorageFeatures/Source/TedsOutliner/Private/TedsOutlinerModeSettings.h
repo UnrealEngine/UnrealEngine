@@ -21,7 +21,11 @@ public:
 	/** Map containing the state of the given show settings if changed from their default */
 	UPROPERTY()
 	TMap<FName, bool> ShowSettingsActive = {};
-	
+
+	/** Map containing the state of the given option settings if changed from their default */
+	UPROPERTY()
+	TMap<FName, bool> OptionSettingsActive = {};
+
 	/** True when the Scene Outliner updates when an actor is selected in the viewport */
 	UPROPERTY()
 	bool bAlwaysFrameSelection = true;
