@@ -327,6 +327,10 @@ public:
 	/** If true, pressing Escape will Accept the active tool result instead of Cancelling it. Defaults to off. */
 	UPROPERTY(config, EditAnywhere, Category = "Mesh Terrain Mode|UI Customization")
 	bool bEscapeAcceptsToolResult = false;
+	
+	/** If true, exiting Mesh Terrain Mode will Accept the active tool result instead of Cancelling it. Defaults to on. */
+	UPROPERTY(config, EditAnywhere, Category = "Mesh Terrain Mode|UI Customization")
+	bool bExitModeAcceptsToolResult = true;
 
 	/**
 	 * Custom color for when geometry is not a part of current selection when using Mesh Element Selection
