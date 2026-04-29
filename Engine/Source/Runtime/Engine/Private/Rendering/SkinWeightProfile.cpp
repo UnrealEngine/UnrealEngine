@@ -7,6 +7,7 @@
 #include "RenderingThread.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "Components/SkinnedMeshComponent.h"
+#include "Containers/Ticker.h"
 #include "ContentStreaming.h"
 #include "UObject/AnimObjectVersion.h"
 #include "Engine/SkeletalMesh.h"
@@ -151,6 +152,16 @@ static FAutoConsoleVariableRef CHandleDelayedLoads(
 	GHandleDelayedLoads,
 	TEXT("Whether or not to handle skeletal meshes that are severely delayed in loading"),
 	ECVF_Cheat
+);
+
+static bool GSkinWeightProfileDeferredCleanUp = false;
+static FAutoConsoleVariableRef CVarSkinWeightProfileDeferredCleanUp(
+	TEXT("r.SkinWeightProfile.DeferredCleanUp"),
+	GSkinWeightProfileDeferredCleanUp,
+	TEXT("When true, defer FSkinWeightVertexBuffer cleanup to the next GT tick after the RT release command runs. ")
+	TEXT("This avoids races with in-flight RHI cmd lists that hold raw FRHIBuffer* (from cached MDCs' SetStreamSource). ")
+	TEXT("When false (default), BeginCleanup() is called directly from the RT release command."),
+	ECVF_Default
 );
 
 /** Redirection for old CVars **/
@@ -615,15 +626,39 @@ void FSkinWeightProfilesData::ReleaseBuffer(const FSkinWeightProfileStack& InPro
 		if (Buffer)
 		{
 			DEC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, Buffer->GetVertexDataSize());
-			ENQUEUE_RENDER_COMMAND(ReleaseSkinSkinWeightProfilesDataBufferCommand)(
-				UE::RenderCommandPipe::SkeletalMesh,
-				[Buffer](FRHICommandList& RHICmdList)
-			{			
-				Buffer->ReleaseResources();
-			});
+			if (GSkinWeightProfileDeferredCleanUp)
+			{
+				ENQUEUE_RENDER_COMMAND(ReleaseSkinSkinWeightProfilesDataBufferCommand)(
+					UE::RenderCommandPipe::SkeletalMesh,
+					[Buffer](FRHICommandList& RHICmdList)
+				{
+					Buffer->ReleaseResources();
+
+					// Two-stage deferral: release RHI on RT, then BeginCleanup() the wrapper
+					// next GT tick. Calling BeginCleanup() directly races in-flight RHI cmd
+					// lists that hold raw FRHIBuffer* (from cached MDCs' SetStreamSource).
+					FTSTicker::GetCoreTicker().AddTicker(
+						TEXT("SkinWeightProfileBufferCleanup"),
+						0.0f,
+						[Buffer](float) -> bool
+						{
+							BeginCleanup(new FSkinWeightVertexBuffersDeleter({ Buffer }));
+							return false;
+						});
+				});
+			}
+			else
+			{
+				ENQUEUE_RENDER_COMMAND(ReleaseSkinSkinWeightProfilesDataBufferCommand)(
+					UE::RenderCommandPipe::SkeletalMesh,
+					[Buffer](FRHICommandList& RHICmdList)
+				{
+					Buffer->ReleaseResources();
+				});
+
+				BeginCleanup(new FSkinWeightVertexBuffersDeleter({ Buffer }));
+			}
 		}
-		
-		BeginCleanup(new FSkinWeightVertexBuffersDeleter({Buffer}));
 	}
 }
 
@@ -651,17 +686,44 @@ void FSkinWeightProfilesData::ReleaseResources()
 
 	if (Buffers.Num())
 	{
-		ENQUEUE_RENDER_COMMAND(ReleaseSkinSkinWeightProfilesDataBufferCommand)(
-			UE::RenderCommandPipe::SkeletalMesh,
-			[Buffers](FRHICommandList& RHICmdList)
+		if (GSkinWeightProfileDeferredCleanUp)
 		{
-			for (FSkinWeightVertexBuffer* Buffer : Buffers)
-			{	
-				Buffer->ReleaseResources();
-			}
-		});
-		
-		BeginCleanup(new FSkinWeightVertexBuffersDeleter(MoveTemp(Buffers)));
+			ENQUEUE_RENDER_COMMAND(ReleaseSkinSkinWeightProfilesDataBufferCommand)(
+				UE::RenderCommandPipe::SkeletalMesh,
+				[LambdaBuffers = MoveTemp(Buffers)](FRHICommandList& RHICmdList) mutable
+			{
+				for (FSkinWeightVertexBuffer* Buffer : LambdaBuffers)
+				{
+					Buffer->ReleaseResources();
+				}
+
+				// Two-stage deferral: release RHI on RT, then BeginCleanup() the wrapper
+				// next GT tick. Calling BeginCleanup() directly races in-flight RHI cmd
+				// lists that hold raw FRHIBuffer* (from cached MDCs' SetStreamSource).
+				FTSTicker::GetCoreTicker().AddTicker(
+					TEXT("SkinWeightProfileBufferCleanup"),
+					0.0f,
+					[Buffers = MoveTemp(LambdaBuffers)](float) mutable -> bool
+					{
+						BeginCleanup(new FSkinWeightVertexBuffersDeleter(MoveTemp(Buffers)));
+						return false;
+					});
+			});
+		}
+		else
+		{
+			ENQUEUE_RENDER_COMMAND(ReleaseSkinSkinWeightProfilesDataBufferCommand)(
+				UE::RenderCommandPipe::SkeletalMesh,
+				[Buffers](FRHICommandList& RHICmdList)
+			{
+				for (FSkinWeightVertexBuffer* Buffer : Buffers)
+				{
+					Buffer->ReleaseResources();
+				}
+			});
+
+			BeginCleanup(new FSkinWeightVertexBuffersDeleter(MoveTemp(Buffers)));
+		}
 	}
 }
 
