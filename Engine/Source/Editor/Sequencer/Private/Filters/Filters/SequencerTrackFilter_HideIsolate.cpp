@@ -2,7 +2,9 @@
 
 #include "Filters/Filters/SequencerTrackFilter_HideIsolate.h"
 #include "Filters/SequencerTrackFilterCommands.h"
+#include "MovieSceneSection.h"
 #include "MVVM/Extensions/IObjectBindingExtension.h"
+#include "MVVM/Extensions/ISectionOwnerExtension.h"
 #include "MVVM/Extensions/ITrackExtension.h"
 #include "MVVM/Extensions/ITrackRowExtension.h"
 #include "MVVM/Selection/Selection.h"
@@ -53,10 +55,45 @@ static TViewModelPtr<IOutlinerExtension> GetStableRootNode(const TViewModelPtr<I
 }
 
 /**
+ * Returns a section-specific disambiguator for nodes that live beneath a
+ * single-section owner below the stable root.
+ * This is used to distinguish repeated channel/category layouts that belong to
+ * different sections, such as Anim Mixer section outliners and section-hosted
+ * modifier decorations, without changing the general outliner path identity for
+ * all Sequencer models.
+ */
+static FString GetSectionDisambiguator(const TViewModelPtr<IOutlinerExtension>& InNode
+	, const TViewModelPtr<IOutlinerExtension>& InStableRootNode)
+{
+	if (!InNode.IsValid())
+	{
+		return FString();
+	}
+
+	for (FViewModelPtr Node = InNode.AsModel(); Node && Node != InStableRootNode.AsModel(); Node = Node->GetParent())
+	{
+		TViewModelPtr<ISectionOwnerExtension> SectionOwner = Node.ImplicitCast();
+		if (!SectionOwner.IsValid())
+		{
+			continue;
+		}
+
+		const TArray<UMovieSceneSection*> Sections = SectionOwner->GetSections();
+		if (Sections.Num() == 1 && Sections[0])
+		{
+			return Sections[0]->GetPathName();
+		}
+	}
+
+	return FString();
+}
+
+/**
  * Builds the persistent hide/isolate identity for an outliner node.
  *
  * The identity is split into:
  * - StableRootPath: path of the nearest rebuild-stable ancestor
+ * - SectionDisambiguator: optional owning section path when needed
  * - RelativeSuffix: exact suffix from that stable root down to the selected node
  *
  * This allows the filter to survive UI rebuilds while still distinguishing nodes such as:
@@ -79,6 +116,7 @@ static FSequencerFilterPersistentPath BuildPersistentFilterPath(const TViewModel
 
 	const FString FullPath = IOutlinerExtension::GetPathName(InNode);
 	const FString StableRootPath = IOutlinerExtension::GetPathName(StableRootNode);
+	const FString SectionDisambiguator = GetSectionDisambiguator(InNode, StableRootNode);
 
 	FString RelativeSuffix;
 	if (!StableRootPath.IsEmpty() && FullPath.StartsWith(StableRootPath))
@@ -92,7 +130,7 @@ static FSequencerFilterPersistentPath BuildPersistentFilterPath(const TViewModel
 		RelativeSuffix = FullPath;
 	}
 
-	return FSequencerFilterPersistentPath(StableRootPath, RelativeSuffix);
+	return FSequencerFilterPersistentPath(StableRootPath, SectionDisambiguator, RelativeSuffix);
 }
 
 /**
@@ -102,9 +140,10 @@ static FSequencerFilterPersistentPath BuildPersistentFilterPath(const TViewModel
  * match it against the stored set. This remaps persisted hide/isolate state
  * back onto the rebuilt UI tree after outliner refreshes or structural changes.
  *
- * Because the persistent identity includes both a stable root and an exact
- * relative suffix, this preserves channel/category specificity such as
- * Location.X rather than collapsing everything back to the parent track.
+ * Because the persistent identity includes a stable root, an optional section
+ * disambiguator, and an exact relative suffix, this preserves channel/category
+ * specificity such as Location.X rather than collapsing everything back to the
+ * parent track.
  */
 static void RebuildTrackCacheFromPaths(const FSequencerTrackFilter_HideIsolate& InFilter
 	, const TSet<FSequencerFilterPersistentPath>& InStoredPaths
