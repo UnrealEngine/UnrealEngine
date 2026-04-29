@@ -768,7 +768,9 @@ FClassDigestData* FPrecacheClassDigest::GetRecursive(FTopLevelAssetPath ClassPat
 		}
 		else
 		{
-			UE_LOGF(LogEditorDomain, Display, "Class %ls is imported by a package but does not exist in memory. EditorDomain keys for packages using it will be invalid if it still exists." "\n\tTo clear this message, resave packages that use the deleted class, or load its module earlier than the packages that use it are referenced.",
+			UE_LOGF(LogEditorDomain, Display,
+				"Class %ls is imported by a package but does not exist in memory. EditorDomain keys for packages using it will be invalid if it still exists."
+				"\n\tTo clear this message, resave packages that use the deleted class, or load its module earlier than the packages that use it are referenced.",
 				*ClassPath.ToString());
 
 			// Create placeholder data that acts as if this class is a leaf off of UObject
@@ -1026,7 +1028,10 @@ void InitializeGlobalConstructClasses()
 		FClassDigestData* ExistingData = ClassDigests.Map.Find(ClassPath);
 		if (!ExistingData)
 		{
-			UE_LOGF(LogEditorDomain, Display, "Construct class %ls specified by Editor.ini:[EditorDomain]:GlobalCanConstructClasses is not found. " "This is a class that can be constructed automatically by SavePackage when saving old packages. " "Old packages that do not yet have this class will load more slowly.",
+			UE_LOGF(LogEditorDomain, Display,
+				"Construct class %ls specified by Editor.ini:[EditorDomain]:GlobalCanConstructClasses is not found. "
+				"This is a class that can be constructed automatically by SavePackage when saving old packages. "
+				"Old packages that do not yet have this class will load more slowly.",
 				*ClassPath.ToString());
 			GGlobalConstructClasses.RemoveAt(Index);
 		}
@@ -1344,7 +1349,10 @@ void ConstructTargetIterativeClassAllowList()
 		}
 		if (Command == EAllowCommand::Invalid || ScriptPath.IsEmpty())
 		{
-			UE_LOGF(LogEditorDomain, Error, "Invalid value for Editor.ini:[CookSettings]:IncrementalClassScriptPackageAllowList:" "\n\t%ls" "\n\tExpected form\n\t+IncrementalClassScriptPackageAllowList=<Allow|Deny>,../../../Engine",
+			UE_LOGF(LogEditorDomain, Error,
+				"Invalid value for Editor.ini:[CookSettings]:IncrementalClassScriptPackageAllowList:"
+				"\n\t%ls"
+				"\n\tExpected form\n\t+IncrementalClassScriptPackageAllowList=<Allow|Deny>,../../../Engine",
 				*Line);
 			continue;
 		}
@@ -2026,7 +2034,9 @@ bool TrySavePackage(UPackage* Package)
 			// EDITORDOMAIN_TODO: Remove this !IsInGameThread check once FindObject no longer asserts if UE::IsSavingPackage()
 			if (!IsInGameThread())
 			{
-				UE_LOGF(LogEditorDomain, Warning, "Could not save %ls to EditorDomain: It constructed an instance of a class %ls which is not yet saved in the EditorDomain, " "and we are not on the gamethread so we cannot add it.",
+				UE_LOGF(LogEditorDomain, Warning,
+					"Could not save %ls to EditorDomain: It constructed an instance of a class %ls which is not yet saved in the EditorDomain, "
+					"and we are not on the gamethread so we cannot add it.",
 					*Package->GetName(), *SavedImportedClassPaths[NextClass].ToString());
 				return false;
 			}
@@ -2084,7 +2094,9 @@ bool TrySavePackage(UPackage* Package)
 			// Suggested debugging technique for this message: Add a conditional breakpoint on the packagename
 			// at the start of LoadPackageInternal. After it gets hit, add a breakpoint in the constructor
 			// of the ImportedClass.
-			UE_LOGF(LogEditorDomain, Display, "Could not save %ls to EditorDomain: It uses an unexpected class. " "Optimized loading and incremental cooking will be disabled for this package.\n\t" "Find the class that added %ls and add it to its DeclareConstructClasses function.",
+			UE_LOGF(LogEditorDomain, Display, "Could not save %ls to EditorDomain: It uses an unexpected class. "
+				"Optimized loading and incremental cooking will be disabled for this package.\n\t"
+				"Find the class that added %ls and add it to its DeclareConstructClasses function.",
 				*Package->GetName(), *ImportedClass.ToString());
 			StorageResult = ESaveStorageResult::UnexpectedClass;
 		}
@@ -2121,7 +2133,9 @@ bool TrySavePackage(UPackage* Package)
 
 			// Suggested debugging technique for this message: SetNextStatement back to beginning of the function,
 			// add a conditional breakpoint in FArchive::UsingCustomVersion with Key.A == 0x<FirstHexWordFromGuid>
-			UE_LOGF(LogEditorDomain, Display, "Could not save %ls to EditorDomain: It uses an unexpected custom version. " "Optimized loading and incremental cooking will be disabled for this package. " "Modify the classes/structs to call Ar.UsingCustomVersion(Guid) in Serialize or DeclareCustomVersions.%ls",
+			UE_LOGF(LogEditorDomain, Display, "Could not save %ls to EditorDomain: It uses an unexpected custom version. "
+				"Optimized loading and incremental cooking will be disabled for this package. "
+				"Modify the classes/structs to call Ar.UsingCustomVersion(Guid) in Serialize or DeclareCustomVersions.%ls",
 				*Package->GetName(), VersionsText.ToString());
 			StorageResult = ESaveStorageResult::UnexpectedCustomVersion;
 		}
@@ -2656,7 +2670,9 @@ void FConstructionDuringUpgradeTracker::OnObjectConstructed(UObject* Constructed
 		return;
 	}
 
-	UE_LOGF(LogCore, Verbose, "ConstructedDuringPostLoad: %ls constructed %ls." "\n\tThe ability to construct other objects during PostLoad needs to be declared to support incremental cooks." "\n\tCreate the static override function %ls%ls::DeclareConstructClasses and add %ls to OutConstructClasses.",
+	UE_LOGF(LogCore, Verbose, "ConstructedDuringPostLoad: %ls constructed %ls."
+		"\n\tThe ability to construct other objects during PostLoad needs to be declared to support incremental cooks."
+		"\n\tCreate the static override function %ls%ls::DeclareConstructClasses and add %ls to OutConstructClasses.",
 		*Referencer->GetFullName(), *Constructed->GetFullName(), ReferencerClass->GetPrefixCPP(), *ReferencerClass->GetName(),
 		*ConstructedClassPath.ToString());
 }

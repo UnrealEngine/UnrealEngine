@@ -2865,7 +2865,8 @@ FMeshDeformerSet USkinnedMeshComponent::GetActiveMeshDeformers() const
 				ActiveDeformer = MeshDeformerProvider->GetDefaultMeshDeformer(Setup);
 				if (!ActiveDeformer)
 				{
-					UE_LOGF(LogSkinnedMeshComp, Error, "Failed to fetch default mesh deformer for a mesh that requires it: %ls. " "Ensure DefaultDeformer is set to a valid Deformer Graph asset in the project settings", *GetSkinnedAsset()->GetPathName());
+					UE_LOGF(LogSkinnedMeshComp, Error, "Failed to fetch default mesh deformer for a mesh that requires it: %ls. "
+						"Ensure DefaultDeformer is set to a valid Deformer Graph asset in the project settings", *GetSkinnedAsset()->GetPathName());
 				}
 			}
 		}

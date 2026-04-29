@@ -435,7 +435,9 @@ bool UCookCommandlet::CookByTheBook(const TArray<ITargetPlatform*>& Platforms)
 	CookOptions |= Switches.Contains(TEXT("NODEV")) ? ECookByTheBookOptions::NoDevContent : ECookByTheBookOptions::None;
 	if (Switches.Contains(TEXT("FullLoadAndSave"))) // Deprecated in UE 5.3
 	{
-		UE_LOGF(LogCook, Warning, "-FullLoadAndSave has been deprecated; remove the argument to remove this warning.\n" "For cook optimizations, try using multiprocess cook (-cookprocesscount=<N>, N>1).\n" "If you still need further optimizations, contact Epic on UDN.");
+		UE_LOGF(LogCook, Warning, "-FullLoadAndSave has been deprecated; remove the argument to remove this warning.\n"
+			"For cook optimizations, try using multiprocess cook (-cookprocesscount=<N>, N>1).\n"
+			"If you still need further optimizations, contact Epic on UDN.");
 	}
 	CookOptions |= bUseZenStore ? ECookByTheBookOptions::ZenStore : ECookByTheBookOptions::None;
 	CookOptions |= Switches.Contains(TEXT("NoGameAlwaysCook")) ? ECookByTheBookOptions::NoGameAlwaysCookPackages : ECookByTheBookOptions::None;

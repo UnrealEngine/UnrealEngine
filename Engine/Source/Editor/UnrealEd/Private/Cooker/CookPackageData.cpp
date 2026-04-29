@@ -260,7 +260,9 @@ void FPackageData::QueueAsDiscoveredInternal(FPackageData& PackageData, FInstiga
 		TRingBuffer<FDiscoveryQueueElement>& Queue = RequestQueue.GetDiscoveryQueue();
 		if (COTFS.GetCookPhase() == ECookPhase::BuildDependencies)
 		{
-			UE_LOGF(LogCook, Warning, "Package was added to the runtime discovery queue after starting BuildDependencies phase." "\n\tPackage: %ls", *PackageData.GetPackageName().ToString());
+			UE_LOGF(LogCook, Warning,
+				"Package was added to the runtime discovery queue after starting BuildDependencies phase."
+				"\n\tPackage: %ls", *PackageData.GetPackageName().ToString());
 			constexpr int32 MaxCount = 5;
 			static int32 Count = 0;
 			if (Count++ < MaxCount)

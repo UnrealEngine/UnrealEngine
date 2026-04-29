@@ -1440,8 +1440,9 @@ namespace UE::RivermaxCore::Private
 			int64 TimeDeltaAlignmentPoint = (static_cast<int64>(TimeStamp) - static_cast<int64>(FrameScheduledTimeNs))/1000;
 			int64 TimeDeltaExpectedChunkCompletionTime = (static_cast<int64>(TimeStamp) - static_cast<int64>(TrackedChunk.ExpectedCompletionTime)) / 1000;
 
-			UE_LOGF(LogRivermax, VeryVerbose, "Chunk \"%ls\" was completed with timestamp: %llu nanoseconds, which is %lld microseconds away from the expected alignment point.\n" "The chunk is %lld microseconds away from the predicted chunk completion time."
-											, *HumanReadableString, TimeStamp, TimeDeltaAlignmentPoint, TimeDeltaExpectedChunkCompletionTime);
+			UE_LOGF(LogRivermax, VeryVerbose, "Chunk \"%ls\" was completed with timestamp: %llu nanoseconds, which is %lld microseconds away from the expected alignment point.\n"
+				"The chunk is %lld microseconds away from the predicted chunk completion time."
+				, *HumanReadableString, TimeStamp, TimeDeltaAlignmentPoint, TimeDeltaExpectedChunkCompletionTime);
 
 			if (TimeDeltaAlignmentPoint < 0)
 			{

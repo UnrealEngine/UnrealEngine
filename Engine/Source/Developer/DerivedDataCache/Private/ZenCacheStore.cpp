@@ -2439,7 +2439,8 @@ ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Confi
 		else
 		{
 			// If we have multiple hosts and fail to resolve any, we don't want to supply an arbitrary one to use.  We should just disable this cache storage layer.
-			UE_LOGF(LogDerivedDataCache, Display, "%ls: Disabled due to inability to resolve best host candidate to use, most likely none of the suggested hosts was reachable." " Attempted hosts were: '%ls'.", NodeName, *HostBuilder.GetHostCandidatesString());
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Disabled due to inability to resolve best host candidate to use, most likely none of the suggested hosts was reachable."
+				" Attempted hosts were: '%ls'.", NodeName, *HostBuilder.GetHostCandidatesString());
 			return nullptr;
 		}
 	}

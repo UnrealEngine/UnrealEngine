@@ -4078,7 +4078,10 @@ bool ExtractFilesFromPak(const TCHAR* InPakFilename, TMap<FString, FFileInfo>& I
 	{
 		if (PakFileList.Num() > 1)
 		{
-			UE_LOGF(LogPakFile, Error, "ExtractFilesFromPak: Collecting the order of the files in a pak is not implemented when multiple packs are specified by wildcard. " "ExtractFilesFromPak was called on '%ls', which matched %d pakfiles.", InPakFilename, PakFileList.Num());
+			UE_LOGF(LogPakFile, Error,
+				"ExtractFilesFromPak: Collecting the order of the files in a pak is not implemented when multiple packs are specified by wildcard. "
+				"ExtractFilesFromPak was called on '%ls', which matched %d pakfiles.",
+				InPakFilename, PakFileList.Num());
 			return false;
 		}
 		OutOrderMap->Empty();

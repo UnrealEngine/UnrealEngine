@@ -177,7 +177,8 @@ bool UDiffCookCommandlet::TryParseCommandLine(const FString& CmdLineParams)
 					}
 					else
 					{
-						UE_LOGF(LogCook, Warning, "Unrecognized showflag '-%ls=%.*ls'." " Valid Options are {'packages', 'removedpackages', 'addedpackages', 'modifiedpackages', 'headers', 'serialize'}.",
+						UE_LOGF(LogCook, Warning, "Unrecognized showflag '-%ls=%.*ls'."
+							" Valid Options are {'packages', 'removedpackages', 'addedpackages', 'modifiedpackages', 'headers', 'serialize'}.",
 							bShow ? TEXT("show") : TEXT("hide"), ShowStr.Len(), ShowStr.GetData());
 					}
 				}, UE::String::EParseTokensOptions::SkipEmpty | UE::String::EParseTokensOptions::Trim);
@@ -213,7 +214,25 @@ bool UDiffCookCommandlet::TryParseCommandLine(const FString& CmdLineParams)
 
 	if (bDisplayHelp)
 	{
-		UE_LOGF(LogCook, Display, "Usage: -run=DiffCook -base=<BasePath> -comp=<CompPath> {<Optional Arguments>}" "\n\tEach -path should point to the Saved/Cooked/Platform directory created by the cooker." "\n\tOptional Arguments:" "\n\t\t-help: Show this message and exit." "\n\t\t-show=<ShowFlags>: Enable calculation and display of the given ShowFlags." "\n\t\t-hide=<ShowFlags>: Disable calculation and display of the given ShowFlags." "\n\t\tShowFlags: {packages|headers|serialize}, can be a list delimited with +, e.g. {packages+headers}." "\n\t\t\tpackages: Write out information per package that is different." "\n\t\t\theaders: If writing out information per package, include differences in the package header, if any." "\n\t\t\tserialize: If writing out information per package, load and save the package in the current version of the engine" "\n\t\t\t\tto attempt to find the callstack of differences in the exports, if any." "\n\t\t\tDefault ShowFlags: packages+headers." "\n\t\t-package=<FileNameOrLongPackageNamesDelimitedBy+>: Show per-package diffs for these and only these packages." "\n\t\t-targetplatform=<CookPlatformName>: Interpret the result as for the given platform." "\n\t\t\tIf not specified, platform will be inferred from path, if that doesn't work, platform-specific data will be skipped." "\n\t\t-singledepot: Ignore -comp and display information about -base without any diff." "\n\t\t-addedverbosity=error|warning|display: Specify the verbosity at which the count of added files will be reported." "\n\t\t-removedverbosity=error|warning|display: Specify the verbosity at which the count of removed files will be reported." "\n\t\t-modifiedverbosity=error|warning|display: Specify the verbosity at which the count of modified files will be reported.");
+		UE_LOGF(LogCook, Display, "Usage: -run=DiffCook -base=<BasePath> -comp=<CompPath> {<Optional Arguments>}"
+			"\n\tEach -path should point to the Saved/Cooked/Platform directory created by the cooker."
+			"\n\tOptional Arguments:"
+			"\n\t\t-help: Show this message and exit."
+			"\n\t\t-show=<ShowFlags>: Enable calculation and display of the given ShowFlags."
+			"\n\t\t-hide=<ShowFlags>: Disable calculation and display of the given ShowFlags."
+			"\n\t\tShowFlags: {packages|headers|serialize}, can be a list delimited with +, e.g. {packages+headers}."
+			"\n\t\t\tpackages: Write out information per package that is different."
+			"\n\t\t\theaders: If writing out information per package, include differences in the package header, if any."
+			"\n\t\t\tserialize: If writing out information per package, load and save the package in the current version of the engine"
+			"\n\t\t\t\tto attempt to find the callstack of differences in the exports, if any."
+			"\n\t\t\tDefault ShowFlags: packages+headers."
+			"\n\t\t-package=<FileNameOrLongPackageNamesDelimitedBy+>: Show per-package diffs for these and only these packages."
+			"\n\t\t-targetplatform=<CookPlatformName>: Interpret the result as for the given platform."
+			"\n\t\t\tIf not specified, platform will be inferred from path, if that doesn't work, platform-specific data will be skipped."
+			"\n\t\t-singledepot: Ignore -comp and display information about -base without any diff."
+			"\n\t\t-addedverbosity=error|warning|display: Specify the verbosity at which the count of added files will be reported."
+			"\n\t\t-removedverbosity=error|warning|display: Specify the verbosity at which the count of removed files will be reported."
+			"\n\t\t-modifiedverbosity=error|warning|display: Specify the verbosity at which the count of modified files will be reported.");
 	}
 	return bResult;
 }
@@ -1005,7 +1024,8 @@ void UDiffCookCommandlet::PrintPackageDiffs(FDiffResult& Diff)
 		{
 			FString WhichFile = FPathViews::SetExtension(FPathViews::GetCleanFilename(*BasePath),
 				LexToString(PackageDiff.Extension));
-			UE_LOGF(LogCook, Display, "Modified: %ls\n\tBase: %ls\n\tComp: %ls" "\n\t      Different at Byte %lld in %ls%ls.",
+			UE_LOGF(LogCook, Display, "Modified: %ls\n\tBase: %ls\n\tComp: %ls"
+				"\n\t      Different at Byte %lld in %ls%ls.",
 				*PackageNameStr, **BasePath, **CompPath,
 				PackageDiff.Offset, *WhichFile,
 				(PackageDiff.CombinedOffset >= 0
