@@ -5,7 +5,7 @@
 
 FBox FDataflowUniformFloatSampler::GetRenderBounds() const
 {
-	return FBox(FVector(-50.0), FVector(50.0));
+	return RenderBounds;
 }
 
 void FDataflowUniformFloatSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const
@@ -21,6 +21,10 @@ FDataflowUniformFloatSamplerNode::FDataflowUniformFloatSamplerNode(const UE::Dat
 	: FDataflowNode(InParam, InGuid)
 {
 	RegisterInputConnection(&UniformSampler.Value, GET_MEMBER_NAME_CHECKED(FDataflowUniformFloatSampler, Value));
+	RegisterInputConnection(&UniformSampler.RenderBounds, GET_MEMBER_NAME_CHECKED(FDataflowUniformFloatSampler, RenderBounds))
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	
 	RegisterOutputConnection(&Sampler);
 }
 
@@ -30,6 +34,7 @@ void FDataflowUniformFloatSamplerNode::Evaluate(UE::Dataflow::FContext& Context,
 	{
 		TSharedRef<FDataflowUniformFloatSampler> Impl = MakeShared<FDataflowUniformFloatSampler>(UniformSampler);
 		Impl->Value = GetValue(Context, &UniformSampler.Value);
+		Impl->RenderBounds = GetValue(Context, &UniformSampler.RenderBounds);
 
 		FDataflowFloatSampler OutSampler(Impl.ToSharedPtr());
 		SetValue(Context, OutSampler, &Sampler);
@@ -38,7 +43,7 @@ void FDataflowUniformFloatSamplerNode::Evaluate(UE::Dataflow::FContext& Context,
 
 FBox FDataflowUniformVectorSampler::GetRenderBounds() const
 {
-	return FBox(FVector(-50.0), FVector(50.0));
+	return RenderBounds;
 }
 
 void FDataflowUniformVectorSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<FVector3f> OutValues) const
@@ -52,7 +57,11 @@ void FDataflowUniformVectorSampler::Sample(TArrayView<const FVector3f> Positions
 FDataflowUniformVectorSamplerNode::FDataflowUniformVectorSamplerNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
-	RegisterInputConnection(&UniformSampler.Value, GET_MEMBER_NAME_CHECKED(FDataflowUniformFloatSampler, Value));
+	RegisterInputConnection(&UniformSampler.Value, GET_MEMBER_NAME_CHECKED(FDataflowUniformVectorSampler, Value));
+	RegisterInputConnection(&UniformSampler.RenderBounds, GET_MEMBER_NAME_CHECKED(FDataflowUniformVectorSampler, RenderBounds))
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	
 	RegisterOutputConnection(&Sampler);
 }
 
@@ -62,6 +71,7 @@ void FDataflowUniformVectorSamplerNode::Evaluate(UE::Dataflow::FContext& Context
 	{
 		TSharedRef<FDataflowUniformVectorSampler> Impl = MakeShared<FDataflowUniformVectorSampler>(UniformSampler);
 		Impl->Value = GetValue(Context, &UniformSampler.Value);
+		Impl->RenderBounds = GetValue(Context, &UniformSampler.RenderBounds);
 
 		FDataflowVectorSampler OutSampler(Impl.ToSharedPtr());
 		SetValue(Context, OutSampler, &Sampler);
