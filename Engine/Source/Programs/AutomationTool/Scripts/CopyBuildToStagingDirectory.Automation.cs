@@ -4872,10 +4872,10 @@ namespace AutomationScripts
 					UploadArgs.Append(" -Bucket=" + SC.ShortProjectName.ToLower());
 					UploadArgs.Append(" -ConfigFilePath=\"" + ConfigFilePath + "\"");
 					UploadArgs.Append(" -TargetPlatform=" + SC.StageTargetPlatform.PlatformType.ToString());
+					UploadArgs.Append(" -StreamOnDemand");
 					UploadArgs.Append(" -KeepContainerFiles");
 					UploadArgs.Append(" -KeepPakFiles");
 					UploadArgs.Append(" -BuildVersion=0");
-					UploadArgs.Append(" -WriteTocToDisk");
 					if (Params.AdditionalPakOptions.Length > 0)
 					{
 						UploadArgs.Append(" " + Params.AdditionalPakOptions);
