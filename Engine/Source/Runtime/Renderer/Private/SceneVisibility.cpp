@@ -1294,18 +1294,14 @@ void FDrawCommandRelevancePacket::AddCommandsForMesh(
 		if (StaticMeshCommandInfoIndex >= 0)
 		{
 			const FCachedMeshDrawCommandInfo& CachedMeshDrawCommand = InPrimitiveSceneInfo->StaticMeshCommandInfos[StaticMeshCommandInfoIndex];
-			const FCachedPassMeshDrawList& SceneDrawList = Scene.CachedDrawLists[PassType];
-
+			
 			// AddUninitialized_GetRef()
 			VisibleCachedDrawCommands[(uint32)PassType].AddUninitialized();
 			FVisibleMeshDrawCommand& NewVisibleMeshDrawCommand = VisibleCachedDrawCommands[(uint32)PassType].Last();
-
-			const FMeshDrawCommand* MeshDrawCommand = CachedMeshDrawCommand.StateBucketId >= 0
-				? &Scene.CachedMeshDrawCommandStateBuckets[PassType].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key
-				: &SceneDrawList.MeshDrawCommands[CachedMeshDrawCommand.CommandIndex];
+			const FMeshDrawCommand& MeshDrawCommand = Scene.CachedMeshDrawCommandStateBuckets[PassType].GetByElementId(CachedMeshDrawCommand.StateBucketId).Key;
 
 			NewVisibleMeshDrawCommand.Setup(
-				MeshDrawCommand,
+				&MeshDrawCommand,
 				InPrimitiveSceneInfo->GetMDCIdInfo(),
 				CachedMeshDrawCommand.StateBucketId,
 				CachedMeshDrawCommand.MeshFillMode,
@@ -2009,10 +2005,6 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 			SceneCullingQuery->QueueVisiblePrimitive(BitIndex);
 		}
 
-		// Note: Nanite editor draw lists (selection outline + visualize-level-instance) used to be populated
-		// here per-packet into FViewInfo::NaniteEditorDraws. That data has moved to Nanite::FEditorSceneExtension
-		// and is now built scene-wide by the extension's updater via an RDG setup task.
-
 		if (bEditorRelevance)
 		{
 			AddEditorDynamicPrimitive(BitIndex);
@@ -2387,6 +2379,7 @@ void FComputeAndMarkRelevance::Finalize()
 			SecondaryView->CustomDepthStencilValues = View.CustomDepthStencilValues;
 			SecondaryView->bUsesCustomDepth = View.bUsesCustomDepth;
 			SecondaryView->bUsesCustomStencil = View.bUsesCustomStencil;
+			SecondaryView->VolumetricMeshBatches = View.VolumetricMeshBatches;
 			SecondaryView->SubstrateViewData.MaxClosurePerPixel = View.SubstrateViewData.MaxClosurePerPixel;
 			SecondaryView->SubstrateViewData.MaxBytesPerPixel = View.SubstrateViewData.MaxClosurePerPixel;
 			SecondaryView->SubstrateViewData.UsesTileTypeMask = View.SubstrateViewData.UsesTileTypeMask;
@@ -4771,9 +4764,6 @@ void FVisibilityTaskData::SetupMeshPasses(FExclusiveDepthStencil::Type BasePassD
 	{
 		FViewInfo& View = *Views[ViewIndex];
 
-		// Note: The per-view Nanite editor hit-proxy sort + power-of-two pad has moved to
-		// Nanite::FEditorSceneExtension::FUpdater's setup task (scene-wide, runs once per frame).
-
 	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		FSceneViewState* ViewState = static_cast<FSceneViewState*>(View.State);
 
@@ -5962,8 +5952,7 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 
 	FRHICommandListImmediate& RHICmdList = GraphBuilder.RHICmdList;
 
-	if (InstanceCullingManager.IsEnabled()
-		&& Scene->InstanceCullingOcclusionQueryRenderer
+	if (Scene->InstanceCullingOcclusionQueryRenderer
 		&& Scene->InstanceCullingOcclusionQueryRenderer->InstanceOcclusionQueryBuffer)
 	{
 		InstanceCullingManager.InstanceOcclusionQueryBuffer = GraphBuilder.RegisterExternalBuffer(Scene->InstanceCullingOcclusionQueryRenderer->InstanceOcclusionQueryBuffer);
