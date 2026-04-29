@@ -40,10 +40,19 @@
 #include "Editor.h"
 #include "IContentBrowserSingleton.h"
 #include "IDetailsView.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 
 #define LOCTEXT_NAMESPACE "SMoviePipelineNewQueuePanel"
+
+namespace
+{
+	// GEditorPerProjectIni section and keys for window state persisted by the queue.
+	const TCHAR* GQueueSettingsSection = TEXT("MovieRenderPipelineQueue");
+	const TCHAR* GDetailsSplitterValueKey = TEXT("DetailsSplitterValue");
+	const TCHAR* GLastQueueRenderWasLocalKey = TEXT("LastQueueRenderWasLocal");
+}
 
 void SMoviePipelineNewQueuePanel::Construct(const FArguments& InArgs)
 {
@@ -119,6 +128,11 @@ void SMoviePipelineNewQueuePanel::Construct(const FArguments& InArgs)
 		.OnEditConfigRequested(this, &SMoviePipelineNewQueuePanel::OnEditJobConfigRequested)
 		.OnPresetChosen(this, &SMoviePipelineNewQueuePanel::OnJobPresetChosen)
 		.OnJobSelectionChanged(this, &SMoviePipelineNewQueuePanel::OnSelectionChanged);
+
+	// Restore the persisted details splitter width (per-user, GEditorPerProjectIni). Falls through to default
+	// on first launch when the key is absent.
+	GConfig->GetFloat(GQueueSettingsSection, GDetailsSplitterValueKey, DetailsSplitterValue, GEditorPerProjectIni);
+	DetailsSplitterValue = FMath::Clamp(DetailsSplitterValue, 0.05f, 0.95f);
 
 	const UMoviePipelineQueueSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMoviePipelineQueueSubsystem>();
 	check(Subsystem);
@@ -210,15 +224,16 @@ void SMoviePipelineNewQueuePanel::Construct(const FArguments& InArgs)
 		+ SVerticalBox::Slot()
 		.FillHeight(1.0f)
 		[
-			SNew(SSplitter)
+			SAssignNew(QueueDetailsSplitter, SSplitter)
 			.Orientation(EOrientation::Orient_Horizontal)
+			.OnSplitterFinishedResizing(this, &SMoviePipelineNewQueuePanel::OnDetailsSplitterFinishedResizing)
 			+ SSplitter::Slot()
-			.Value(3)
+			.Value(TAttribute<float>::CreateLambda([this](){ return 1.f - DetailsSplitterValue; }))
 			[
 				PipelineQueueEditorWidget.ToSharedRef()
 			]
 			+ SSplitter::Slot()
-			.Value(1)
+			.Value(TAttribute<float>::CreateLambda([this](){ return DetailsSplitterValue; }))
 			[
 				SNew(SBorder)
 				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
@@ -269,6 +284,7 @@ void SMoviePipelineNewQueuePanel::Construct(const FArguments& InArgs)
 TSharedRef<SWidget> SMoviePipelineNewQueuePanel::MakeToolbar()
 {
 	FSlimHorizontalToolBarBuilder ToolbarBuilder(TSharedPtr<const FUICommandList>(), FMultiBoxCustomization::None);
+	ToolbarBuilder.SetStyle(&FMovieRenderPipelineStyle::Get(), "MovieRenderPipeline.ToolBar");
 	ToolbarBuilder.SetLabelVisibility(EVisibility::Collapsed);
 
 	// Section 1: Save / Find
@@ -314,19 +330,24 @@ TSharedRef<SWidget> SMoviePipelineNewQueuePanel::MakeToolbar()
 
 		ToolbarBuilder.AddSeparator();
 
-		ToolbarBuilder.AddWidget(
-			SNew(SBox)
-			.VAlign(VAlign_Fill)
-			.Padding(ToolBarStyle.ButtonPadding)
-			[
-				SNew(SActionButton)
-				.ActionButtonType(EActionButtonType::Primary)
-				.HasDownArrow(true)
-				.Icon(FAppStyle::Get().GetBrush("LevelEditor.OpenCinematic"))
-				.Text(LOCTEXT("RenderQueue_Text", "Render"))
-				.IsEnabled(this, &SMoviePipelineNewQueuePanel::IsRenderEnabled)
-				.OnGetMenuContent(this, &SMoviePipelineNewQueuePanel::OnGenerateRenderMenu)
-			]);
+		ToolbarBuilder.SetLabelVisibility(EVisibility::Visible);
+		ToolbarBuilder.AddToolBarButton(
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::OnRenderClicked),
+				FCanExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::IsRenderEnabled)),
+			NAME_None,
+			TAttribute<FText>::CreateSP(this, &SMoviePipelineNewQueuePanel::GetRenderButtonLabel),
+			LOCTEXT("RenderQueue_Tooltip", "Render the current queue using the selected render mode."),
+			FSlateIcon(FMovieRenderPipelineStyle::Get().GetStyleSetName(), "MovieRenderPipeline.QuickRender.Icon.MovieRenderQueueMode"));
+		ToolbarBuilder.SetLabelVisibility(EVisibility::Collapsed);
+
+		ToolbarBuilder.AddComboButton(
+			FUIAction(),
+			FOnGetContent::CreateSP(this, &SMoviePipelineNewQueuePanel::OnGenerateRenderMenu),
+			LOCTEXT("RenderOptions_Text", "Options"),
+			LOCTEXT("RenderOptions_Tooltip", "Change the active render mode."),
+			FSlateIcon(),
+			/*bSimpleComboBox*/ true);
 
 	}
 	ToolbarBuilder.EndSection();
@@ -340,6 +361,18 @@ TSharedRef<SWidget> SMoviePipelineNewQueuePanel::MakeToolbar()
 	ToolbarBuilder.EndSection();
 
 	return ToolbarBuilder.MakeWidget();
+}
+
+void SMoviePipelineNewQueuePanel::OnDetailsSplitterFinishedResizing()
+{
+	if (!QueueDetailsSplitter.IsValid())
+	{
+		return;
+	}
+
+	// SlotAt(1) is the right (details) slot. SSplitter normalizes the pair, so we only persist one value.
+	DetailsSplitterValue = QueueDetailsSplitter->SlotAt(1).GetSizeValue();
+	GConfig->SetFloat(GQueueSettingsSection, GDetailsSplitterValueKey, DetailsSplitterValue, GEditorPerProjectIni);
 }
 
 void SMoviePipelineNewQueuePanel::OnRenderLocalRequested()
@@ -407,9 +440,12 @@ TSharedRef<SWidget> SMoviePipelineNewQueuePanel::OnGenerateRenderMenu()
 		LOCTEXT("RenderLocal_Tooltip", "Renders the current queue in the current process using Play in Editor."),
 		FSlateIcon(),
 		FUIAction(
-			FExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::OnRenderLocalRequested),
-			FCanExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::IsRenderLocalEnabled)
-		)
+			FExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::OnRenderModeMenuEntryChosen, /*bIsLocal=*/true),
+			FCanExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::IsRenderLocalEnabled),
+			FIsActionChecked::CreateSP(this, &SMoviePipelineNewQueuePanel::ShouldRenderLocal)
+		),
+		NAME_None,
+		EUserInterfaceActionType::RadioButton
 	);
 
 	MenuBuilder.AddMenuEntry(
@@ -417,12 +453,57 @@ TSharedRef<SWidget> SMoviePipelineNewQueuePanel::OnGenerateRenderMenu()
 		LOCTEXT("RenderRemote_Tooltip", "Renders the current queue in a separate process."),
 		FSlateIcon(),
 		FUIAction(
-			FExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::OnRenderRemoteRequested),
-			FCanExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::IsRenderRemoteEnabled)
-		)
+			FExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::OnRenderModeMenuEntryChosen, /*bIsLocal=*/false),
+			FCanExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::IsRenderRemoteEnabled),
+			FIsActionChecked::CreateLambda([this](){ return !ShouldRenderLocal(); })
+		),
+		NAME_None,
+		EUserInterfaceActionType::RadioButton
 	);
 
 	return MenuBuilder.MakeWidget();
+}
+
+void SMoviePipelineNewQueuePanel::OnRenderModeMenuEntryChosen(bool bIsLocal)
+{
+	GConfig->SetBool(GQueueSettingsSection, GLastQueueRenderWasLocalKey, bIsLocal, GEditorPerProjectIni);
+}
+
+void SMoviePipelineNewQueuePanel::OnRenderClicked()
+{
+	if (ShouldRenderLocal())
+	{
+		OnRenderLocalRequested();
+	}
+	else
+	{
+		OnRenderRemoteRequested();
+	}
+}
+
+FText SMoviePipelineNewQueuePanel::GetRenderButtonLabel() const
+{
+	return ShouldRenderLocal()
+		? LOCTEXT("RenderLocal_Text", "Render (Local)")
+		: LOCTEXT("RenderRemote_Text", "Render (Remote)");
+}
+
+bool SMoviePipelineNewQueuePanel::ShouldRenderLocal() const
+{
+	bool bLastWasLocal = true;
+	GConfig->GetBool(GQueueSettingsSection, GLastQueueRenderWasLocalKey, bLastWasLocal, GEditorPerProjectIni);
+
+	// If the saved mode is currently disabled (e.g. remote executor unavailable), fall back to the available one.
+	if (bLastWasLocal && !IsRenderLocalEnabled() && IsRenderRemoteEnabled())
+	{
+		return false;
+	}
+	if (!bLastWasLocal && !IsRenderRemoteEnabled() && IsRenderLocalEnabled())
+	{
+		return true;
+	}
+
+	return bLastWasLocal;
 }
 
 void SMoviePipelineNewQueuePanel::OnJobPresetChosen(TWeakObjectPtr<UMoviePipelineExecutorJob> InJob, TWeakObjectPtr<UMoviePipelineExecutorShot> InShot)
