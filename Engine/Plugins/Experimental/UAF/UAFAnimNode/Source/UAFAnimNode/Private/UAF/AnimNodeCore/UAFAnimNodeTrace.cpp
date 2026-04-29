@@ -74,33 +74,30 @@ namespace UE::UAF
 	{
 		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(UAFChannel))
 		{
-			if (FUAFAnimGraphUpdateContext* UpdateContext = FUAFAnimGraphUpdateContext::GetCurrentFromTLS())
+			if (Node->GetDebugInstanceId() == 0)
 			{
-				if (Node->GetDebugInstanceId() == 0)
-				{
-					Node->SetDebugInstanceId(FObjectTrace::AllocateInstanceId());
-				}
-				
-				TRACE_INSTANCE(UpdateContext->GetHostObject(), Node->GetDebugInstanceId(), UpdateContext->GetOuterDebugInstanceId(), Node->GetDebugStruct(), Node->GetDebugName());
-
-				double RecordingTime = 0;
-				if (Context.GetHostObject())
-				{
-					RecordingTime = FObjectTrace::GetWorldElapsedTime(Context.GetHostObject()->GetWorld());
-				}
-				uint64 ParentNodeId = 0;
-				if (Node->GetParent())
-				{
-					ParentNodeId = Node->GetParent()->GetDebugInstanceId();
-				}
-
-				UE_TRACE_LOG(UAFAnimNode, AnimNodeUpdate, UAFChannel)
-					<< AnimNodeUpdate.Cycle(FPlatformTime::Cycles64())
-					<< AnimNodeUpdate.RecordingTime(RecordingTime)
-					<< AnimNodeUpdate.NodeId(Node->GetDebugInstanceId())
-					<< AnimNodeUpdate.ParentNodeId(ParentNodeId)
-					<< AnimNodeUpdate.RootGraphId(Context.GetOuterDebugInstanceId());
+				Node->SetDebugInstanceId(FObjectTrace::AllocateInstanceId());
 			}
+				
+			TRACE_INSTANCE(Context.GetHostObject(), Node->GetDebugInstanceId(), Context.GetOuterDebugInstanceId(), Node->GetDebugStruct(), Node->GetDebugName());
+
+			double RecordingTime = 0;
+			if (Context.GetHostObject())
+			{
+				RecordingTime = FObjectTrace::GetWorldElapsedTime(Context.GetHostObject()->GetWorld());
+			}
+			uint64 ParentNodeId = 0;
+			if (Node->GetParent())
+			{
+				ParentNodeId = Node->GetParent()->GetDebugInstanceId();
+			}
+
+			UE_TRACE_LOG(UAFAnimNode, AnimNodeUpdate, UAFChannel)
+				<< AnimNodeUpdate.Cycle(FPlatformTime::Cycles64())
+				<< AnimNodeUpdate.RecordingTime(RecordingTime)
+				<< AnimNodeUpdate.NodeId(Node->GetDebugInstanceId())
+				<< AnimNodeUpdate.ParentNodeId(ParentNodeId)
+				<< AnimNodeUpdate.RootGraphId(Context.GetOuterDebugInstanceId());
 		}
 	}
 
@@ -108,37 +105,34 @@ namespace UE::UAF
 	{
 		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(UAFChannel))
 		{
-			if (FUAFAnimGraphUpdateContext* UpdateContext = FUAFAnimGraphUpdateContext::GetCurrentFromTLS())
+			if (Node->GetDebugInstanceId() == 0)
 			{
-				if (Node->GetDebugInstanceId() == 0)
-				{
-					Node->SetDebugInstanceId(FObjectTrace::AllocateInstanceId());
-				}
-
-				double RecordingTime = 0;
-				if (Context.GetHostObject())
-				{
-					RecordingTime = FObjectTrace::GetWorldElapsedTime(Context.GetHostObject()->GetWorld());
-				}
-
-				uint32 NameId = FAnimTrace::OutputName(PropertyName);
-				uint64 StructId = 0;
-				if (StructType)
-				{
-					TRACE_TYPE(StructType);
-					StructId = FObjectTrace::GetObjectId(StructType);
-				}
-	
-				UE_TRACE_LOG(UAFAnimNode, AnimNodeValue, UAFChannel)
-					<< AnimNodeValue.Cycle(FPlatformTime::Cycles64())
-					<< AnimNodeValue.RecordingTime(RecordingTime)
-					<< AnimNodeValue.NodeId(Node->GetDebugInstanceId())
-					<< AnimNodeValue.RootGraphId( Context.GetOuterDebugInstanceId())
-					<< AnimNodeValue.Type(static_cast<uint8>(Type))
-					<< AnimNodeValue.StructType(StructId)
-					<< AnimNodeValue.NameId(NameId)
-					<< AnimNodeValue.Value(Value.GetData(), Value.Num());
+				Node->SetDebugInstanceId(FObjectTrace::AllocateInstanceId());
 			}
+
+			double RecordingTime = 0;
+			if (Context.GetHostObject())
+			{
+				RecordingTime = FObjectTrace::GetWorldElapsedTime(Context.GetHostObject()->GetWorld());
+			}
+
+			uint32 NameId = FAnimTrace::OutputName(PropertyName);
+			uint64 StructId = 0;
+			if (StructType)
+			{
+				TRACE_TYPE(StructType);
+				StructId = FObjectTrace::GetObjectId(StructType);
+			}
+	
+			UE_TRACE_LOG(UAFAnimNode, AnimNodeValue, UAFChannel)
+				<< AnimNodeValue.Cycle(FPlatformTime::Cycles64())
+				<< AnimNodeValue.RecordingTime(RecordingTime)
+				<< AnimNodeValue.NodeId(Node->GetDebugInstanceId())
+				<< AnimNodeValue.RootGraphId( Context.GetOuterDebugInstanceId())
+				<< AnimNodeValue.Type(static_cast<uint8>(Type))
+				<< AnimNodeValue.StructType(StructId)
+				<< AnimNodeValue.NameId(NameId)
+				<< AnimNodeValue.Value(Value.GetData(), Value.Num());
 		}
 	}
 

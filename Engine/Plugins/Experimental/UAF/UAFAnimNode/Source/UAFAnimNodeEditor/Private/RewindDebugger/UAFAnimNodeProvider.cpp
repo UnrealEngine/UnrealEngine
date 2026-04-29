@@ -40,7 +40,7 @@ void FUAFAnimNodeProvider::AppendAnimOpList(double ProfileTime, double Recording
 	}
 }
 
-void FUAFAnimNodeProvider::AppendAnimNodeUpdate(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 NodeId, uint64 ParentNodeId, float TotalWeight)
+void FUAFAnimNodeProvider::AppendAnimNodeUpdate(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 NodeId, uint64 ParentNodeId)
 {
 	EditAccessCheck();
     
@@ -53,7 +53,7 @@ void FUAFAnimNodeProvider::AppendAnimNodeUpdate(double ProfileTime, double Recor
 		Data = AnimNodeUpdateTimelineData.Find(RootGraphId);
 	}
 
-	(*Data)->NodeUpdateTimeline.AppendEvent(ProfileTime, { ProfileTime, RecordingTime, ParentNodeId, NodeId, TotalWeight });
+	(*Data)->NodeUpdateTimeline.AppendEvent(ProfileTime, { ProfileTime, RecordingTime, ParentNodeId, NodeId });
 }
 
 

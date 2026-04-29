@@ -54,10 +54,9 @@ bool FUAFAnimNodeAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 			uint64 RootGraphId = EventData.GetValue<uint64>("RootGraphId");
 			uint64 NodeId = EventData.GetValue<uint64>("NodeId");
 			uint64 ParentNodeId = EventData.GetValue<uint64>("ParentNodeId");
-			float TotalWeight = EventData.GetValue<float>("TotalWeight");
 
-			Provider.AppendAnimNodeUpdate(Context.EventTime.AsSeconds(Cycle), RecordingTime, RootGraphId, NodeId, ParentNodeId, TotalWeight);
-			break;			
+			Provider.AppendAnimNodeUpdate(Context.EventTime.AsSeconds(Cycle), RecordingTime, RootGraphId, NodeId, ParentNodeId);
+			break;
 		}
 		case RouteId_AnimNodeValue:
 		{
@@ -70,7 +69,7 @@ bool FUAFAnimNodeAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 			uint64 StructType = EventData.GetValue<uint64>("StructType");
 			TArrayView<const uint8> Value = EventData.GetArrayView<uint8>("Value");
 			Provider.AppendAnimNodeValue(Context.EventTime.AsSeconds(Cycle), RecordingTime, RootGraphId, NodeId, Type, StructType, NameId, Value);
-			break;			
+			break;
 		}
 
 	}

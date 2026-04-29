@@ -38,7 +38,7 @@ FName FUAFTransitionTrackCreator::GetTargetTypeNameInternal() const
 
 FText FUAFAnimNodeTrack::GetDisplayNameInternal() const
 {
-	// return empoty display name to inherit the object track display name
+	// return empty display name to inherit the object track display name
 	return FText();
 }
 
@@ -187,10 +187,6 @@ bool FUAFAnimNodeTrack::UpdateInternal()
 				{
 					if (NodeUpdateData.NodeId == NodeId)
 					{
-						static FName PropertyName("TotalWeight");
-						FPropertyBagPropertyDesc PropertyDesc(PropertyName, EPropertyBagPropertyType::Float);
-						DetailsObject->Properties.AddProperties({ PropertyDesc });
-						DetailsObject->Properties.SetValueFloat(PropertyName, NodeUpdateData.TotalWeight);
 						return TraceServices::EEventEnumerate::Stop;
 					}
 					return TraceServices::EEventEnumerate::Continue;
@@ -297,7 +293,7 @@ bool FUAFAnimNodeTrack::UpdateInternal()
 				{
 					if (NodeUpdateData.NodeId == NodeId)
 					{
-						CurveData->Points.Add({ NodeUpdateData.RecordingTime, NodeUpdateData.TotalWeight });
+						CurveData->Points.Add({ NodeUpdateData.RecordingTime, 1.0f });
 					}
 
 					return TraceServices::EEventEnumerate::Continue;

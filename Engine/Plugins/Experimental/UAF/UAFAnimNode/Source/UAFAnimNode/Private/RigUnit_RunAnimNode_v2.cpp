@@ -86,10 +86,10 @@ FRigUnit_RunAnimNode_v2_Execute()
 		// Trace an Instance to be the outer containing track in rewind debugger for all the node instance tracks
 		// Using this RigUnit's struct type so we can register a custom track details panel to that type in future
 		WorkData.DebugInstanceId = FObjectTrace::AllocateInstanceId();
-		TRACE_INSTANCE(ModuleContextData.GetObject(), WorkData.DebugInstanceId, ModuleInstance.GetUniqueId(), FRigUnit_RunAnimNode_v2::StaticStruct(), "UAF Anim Graph");
 	}
 
 	Context.SetOuterDebugInstanceId(WorkData.DebugInstanceId);
+	TRACE_INSTANCE(ModuleContextData.GetObject(), WorkData.DebugInstanceId, ModuleInstance.GetUniqueId(), FRigUnit_RunAnimNode_v2::StaticStruct(), "UAF Anim Graph");
 #endif
 
 	if (WorkData.AnimNodeInstance == nullptr)
