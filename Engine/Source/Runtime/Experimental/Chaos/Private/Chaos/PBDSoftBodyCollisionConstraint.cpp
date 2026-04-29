@@ -1597,4 +1597,42 @@ void FPBDSoftBodyCollisionConstraint::SetProperties(
 	}
 }
 
+#if CHAOS_DEBUG_DRAW
+void FPBDSoftBodyCollisionConstraintBase::DebugDrawClothCollisionThickness(const FSolverParticlesRange& Particles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params) const
+{
+	Draw.SetColor(FLinearColor::White);
+	for (int32 VertexIndex = 0; VertexIndex < Particles.Size(); ++VertexIndex)
+	{
+		if (Particles.InvM(VertexIndex) == (FSolverReal)0.)
+		{
+			continue;
+		}
+		if (!DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, VertexIndex))
+		{
+			continue;
+		}
+		const double Thickness = (double)GetParticleClothThickness(VertexIndex) * Params.LocalSpaceScale;
+		DeformableDebugDraw::DrawWireSphere(Draw, DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(VertexIndex))), Thickness, 6);
+	}
+}
+
+void FPBDSoftBodyCollisionConstraintBase::DebugDrawInnerCollisionThickness(const FSolverParticlesRange& Particles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params) const
+{
+	Draw.SetColor(FLinearColor(FColor::Silver));
+	for (int32 VertexIndex = 0; VertexIndex < Particles.Size(); ++VertexIndex)
+	{
+		if (Particles.InvM(VertexIndex) == (FSolverReal)0.)
+		{
+			continue;
+		}
+		if (!DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, VertexIndex))
+		{
+			continue;
+		}
+		const double Thickness = (double)GetParticleInnerThickness(VertexIndex) * Params.LocalSpaceScale;
+		DeformableDebugDraw::DrawWireSphere(Draw, DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(VertexIndex))), Thickness, 6);
+	}
+}
+#endif // CHAOS_DEBUG_DRAW
+
 }  // End namespace Chaos::Softs

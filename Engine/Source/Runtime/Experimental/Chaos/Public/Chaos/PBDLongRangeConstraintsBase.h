@@ -7,6 +7,7 @@
 #include "Chaos/PBDActiveView.h"
 #include "Chaos/PBDStiffness.h"
 #include "Chaos/SoftsSolverParticlesRange.h"
+#include "Chaos/Deformable/DeformableDebugDraw.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 
@@ -68,6 +69,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Return the tethers, organized in concurent friendly batches
 	const TArray<TConstArrayView<FTether>>& GetTethers() const { return Tethers; }
+
+#if CHAOS_DEBUG_DRAW
+	CHAOS_API void DebugDraw(const FSolverParticlesRange& Particles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params) const;
+#endif
 
 	// Return the start index of the specified tether
 	int32 GetStartIndex(const FTether& Tether) const { return Tether.Get<0>(); }

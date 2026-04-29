@@ -5,6 +5,7 @@
 #include "Chaos/PBDSoftsSolverParticles.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "Chaos/SoftsSolverParticlesRange.h"
+#include "Chaos/Deformable/DeformableDebugDraw.h"
 #include "ChaosStats.h"
 #include "Containers/ArrayView.h"
 #include "Containers/ContainersFwd.h"
@@ -341,6 +342,21 @@ public:
 	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(BackstopRadius, float);
 	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(UseLegacyBackstop, bool);
 	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(BackstopMeshName, bool); // Actually just using for string name
+
+#if CHAOS_DEBUG_DRAW
+	CHAOS_API void DebugDrawDistances(
+		const TConstArrayView<FSolverVec3>& InAnimationPositions,
+		const TConstArrayView<FSolverVec3>& InAnimationNormals,
+		Chaos::IDebugDrawInterface& Draw,
+		const FDeformableDebugDrawParams& Params) const;
+
+	CHAOS_API void DebugDrawBackstops(
+		const TConstArrayView<FSolverVec3>& InAnimationPositions,
+		const TConstArrayView<FSolverVec3>& InAnimationNormals,
+		const TConstArrayView<FSolverVec3>& InParticlePositions,
+		Chaos::IDebugDrawInterface& Draw,
+		const FDeformableDebugDrawParams& Params) const;
+#endif
 
 private:
 

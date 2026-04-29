@@ -7,6 +7,7 @@
 #include "Chaos/PBDSoftsEvolutionFwd.h"
 #include "Chaos/PBDSoftsSolverParticles.h"
 #include "Chaos/SoftsSolverParticlesRange.h"
+#include "Chaos/Deformable/DeformableDebugDraw.h"
 #include "Containers/Set.h"
 
 namespace Chaos::Softs
@@ -33,6 +34,10 @@ namespace Chaos::Softs
 		const TArray<TVec2<int32>>& GetConstraints() const { return Constraints; }
 		const TSet<int32>* GetVertexSet() const { return VertexSetNoOffset; }
 		FSolverReal GetRadius() const { return Radius; }
+
+#if CHAOS_DEBUG_DRAW
+		CHAOS_API void DebugDraw(const FSolverParticlesRange& Particles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params) const;
+#endif
 
 	protected:
 		TArray<TVec2<int32>> Constraints;

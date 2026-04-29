@@ -7,6 +7,7 @@
 #include "Chaos/SoftsEvolutionLinearSystem.h"
 #include "Chaos/SoftsSolverParticlesRange.h"
 #include "Chaos/CollectionPropertyFacade.h"
+#include "Chaos/Deformable/DeformableDebugDraw.h"
 
 namespace Chaos::Softs
 {
@@ -135,6 +136,25 @@ public:
 	}
 	const FSolverVec3& GetFictitiousAngularVelocity() const { return FictitiousAngularVelocity; }
 	const FSolverVec3& GetReferenceSpaceLocation() const { return ReferenceSpaceLocation; }
+
+#if CHAOS_DEBUG_DRAW
+	void DebugDrawFictitiousAngularForces(const FSolverParticlesRange& Particles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params) const
+	{
+		Draw.SetColor(FLinearColor::Red);
+		for (int32 ParticleIndex = 0; ParticleIndex < Particles.GetRangeSize(); ++ParticleIndex)
+		{
+			if (!DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, ParticleIndex))
+			{
+				continue;
+			}
+			const FSolverVec3& Pos = Particles.X(ParticleIndex);
+			const FSolverVec3 CentrifugalAccel = -FSolverVec3::CrossProduct(
+				FictitiousAngularVelocity, FSolverVec3::CrossProduct(FictitiousAngularVelocity, Pos - ReferenceSpaceLocation));
+			const FVector WorldPos = DeformableDebugDraw::GetWorldPosition(Params, FVector(Pos));
+			Draw.DrawLine(WorldPos, WorldPos + DeformableDebugDraw::GetWorldVector(Params, FVector(CentrifugalAccel)));
+		}
+	}
+#endif
 protected:
 	FSolverVec3 Gravity; 
 	bool bApplyGravityScale;

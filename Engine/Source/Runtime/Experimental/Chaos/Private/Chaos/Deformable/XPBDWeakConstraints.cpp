@@ -22,6 +22,7 @@ namespace Chaos::Softs
 			InIndices, InWeights, InStiffness)
 	{}
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FXPBDWeightedSpringConstraints::FXPBDWeightedSpringConstraints(
 		const FSolverParticles& InParticles,
 		const TArray<TArray<int32>>& InIndices,
@@ -51,6 +52,7 @@ namespace Chaos::Softs
 			FSolverParticlesRange(InSecondParticles),
 			InIndices, InWeights, InStiffness, InSecondIndices, InSecondWeights, InParams)
 	{}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// -------------------------------------------------------------------
 	// Constructors (FSolverParticlesRange — primary implementations)
@@ -70,6 +72,7 @@ namespace Chaos::Softs
 		LambdaArray.Init((FSolverReal)0., Indices.Num() * 3);
 	}
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FXPBDWeightedSpringConstraints::FXPBDWeightedSpringConstraints(
 		const FSolverParticlesRange& InParticlesRange,
 		const TArray<TArray<int32>>& InIndices,
@@ -79,8 +82,7 @@ namespace Chaos::Softs
 		const TArray<TArray<FSolverReal>>& InSecondWeights,
 		const FDeformableXPBDWeightedSpringConstraintParams& InParams
 	)
-		: Indices(InIndices), Weights(InWeights), SecondIndices(InSecondIndices), SecondWeights(InSecondWeights), Stiffness(InStiffness), DebugDrawParams(InParams)
-	{
+		: Indices(InIndices), Weights(InWeights), SecondIndices(InSecondIndices), SecondWeights(InSecondWeights), Stiffness(InStiffness)	{
 		ensureMsgf(Indices.Num() == SecondIndices.Num(), TEXT("Input Double Bindings have wrong size"));
 
 		for (int32 ConstraintIdx = 0; ConstraintIdx < Indices.Num(); ConstraintIdx++)
@@ -105,13 +107,13 @@ namespace Chaos::Softs
 		const TArray<TArray<FSolverReal>>& InSecondWeights,
 		const FDeformableXPBDWeightedSpringConstraintParams& InParams
 	)
-		: Indices(InIndices), Weights(InWeights), SecondIndices(InSecondIndices), SecondWeights(InSecondWeights), Stiffness(InStiffness), DebugDrawParams(InParams)
-	{
+		: Indices(InIndices), Weights(InWeights), SecondIndices(InSecondIndices), SecondWeights(InSecondWeights), Stiffness(InStiffness)	{
 		ensureMsgf(Indices.Num() == SecondIndices.Num(), TEXT("Input Double Bindings have wrong size"));
 
 		InitColor(InParticlesRange, InSecondParticlesRange);
 		LambdaArray.Init((FSolverReal)0., Indices.Num() * 3);
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// -------------------------------------------------------------------
 	// Apply methods
@@ -196,10 +198,6 @@ namespace Chaos::Softs
 	void FXPBDWeightedSpringConstraints::Init(const FSolverParticlesRange& InParticles, const FSolverReal Dt) const
 	{
 		for (FSolverReal& Lambdas : LambdaArray) { Lambdas = (FSolverReal)0.; }
-		if (DebugDrawParams.bVisualizeBindings)
-		{
-			VisualizeAllBindings(InParticles, Dt);
-		}
 	}
 
 	void FXPBDWeightedSpringConstraints::Init(const FSolverParticles& InParticles, const FSolverReal Dt) const
@@ -470,7 +468,56 @@ namespace Chaos::Softs
 	}
 
 	// -------------------------------------------------------------------
-	// VisualizeAllBindings
+	// DebugDraw
+	// -------------------------------------------------------------------
+
+#if CHAOS_DEBUG_DRAW
+	void FXPBDWeightedSpringConstraints::DebugDraw(const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params, const FDeformableDebugDrawFilter& TargetFilter) const
+	{
+		for (int32 ConstraintIndex = 0; ConstraintIndex < Indices.Num(); ++ConstraintIndex)
+		{
+			if (!DeformableDebugDrawFilter::ShouldDrawCrossAssetBinding(Params.Filter, TargetFilter, Indices[ConstraintIndex], SecondIndices[ConstraintIndex]))
+			{
+				continue;
+			}
+			FSolverVec3 SourcePos((FSolverReal)0.), TargetPos((FSolverReal)0.);
+			for (int32 IndicesLocalIndex = 0; IndicesLocalIndex < Indices[ConstraintIndex].Num(); ++IndicesLocalIndex)
+			{
+				SourcePos += Weights[ConstraintIndex][IndicesLocalIndex] * InParticles.P(Indices[ConstraintIndex][IndicesLocalIndex]);
+			}
+			for (int32 SecondIndicesLocalIndex = 0; SecondIndicesLocalIndex < SecondIndices[ConstraintIndex].Num(); ++SecondIndicesLocalIndex)
+			{
+				TargetPos += SecondWeights[ConstraintIndex][SecondIndicesLocalIndex] * InSecondParticles.P(SecondIndices[ConstraintIndex][SecondIndicesLocalIndex]);
+			}
+
+			if (Indices[ConstraintIndex].Num() > 1)
+			{
+				Draw.SetColor(FLinearColor(FColor::Green));
+				for (int32 IndicesLocalIndex = 0; IndicesLocalIndex < Indices[ConstraintIndex].Num(); ++IndicesLocalIndex)
+				{
+					Draw.DrawLine(DeformableDebugDraw::GetWorldPosition(Params, FVector(InParticles.P(Indices[ConstraintIndex][IndicesLocalIndex]))), DeformableDebugDraw::GetWorldPosition(Params, FVector(InParticles.P(Indices[ConstraintIndex][(IndicesLocalIndex + 1) % Indices[ConstraintIndex].Num()]))));
+				}
+			}
+
+			if (SecondIndices[ConstraintIndex].Num() > 1)
+			{
+				Draw.SetColor(FLinearColor(FColor::Green));
+				for (int32 SecondIndicesLocalIndex = 0; SecondIndicesLocalIndex < SecondIndices[ConstraintIndex].Num(); ++SecondIndicesLocalIndex)
+				{
+					Draw.DrawLine(DeformableDebugDraw::GetWorldPosition(Params, FVector(InSecondParticles.P(SecondIndices[ConstraintIndex][SecondIndicesLocalIndex]))), DeformableDebugDraw::GetWorldPosition(Params, FVector(InSecondParticles.P(SecondIndices[ConstraintIndex][(SecondIndicesLocalIndex + 1) % SecondIndices[ConstraintIndex].Num()]))));
+				}
+			}
+			Draw.SetColor(FLinearColor(FColor::Red));
+			Draw.DrawPoint(DeformableDebugDraw::GetWorldPosition(Params, FVector(SourcePos)));
+			Draw.DrawPoint(DeformableDebugDraw::GetWorldPosition(Params, FVector(TargetPos)));
+			Draw.SetColor(FLinearColor(FColor::Yellow));
+			Draw.DrawLine(DeformableDebugDraw::GetWorldPosition(Params, FVector(SourcePos)), DeformableDebugDraw::GetWorldPosition(Params, FVector(TargetPos)));
+		}
+	}
+#endif
+
+	// -------------------------------------------------------------------
+	// VisualizeAllBindings (retained for plugin back-compat; see header)
 	// -------------------------------------------------------------------
 
 	void FXPBDWeightedSpringConstraints::VisualizeAllBindings(const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles,
@@ -511,67 +558,6 @@ namespace Chaos::Softs
 			DrawLine(DoubleVert(SourcePos), DoubleVert(TargetPos), FColor::Yellow);
 		}
 #endif
-	}
-
-	void FXPBDWeightedSpringConstraints::VisualizeAllBindings(const FSolverParticlesRange& InParticles, const FSolverReal Dt) const
-	{
-#if CHAOS_DEBUG_DRAW
-		auto DoubleVert = [](const Chaos::TVec3<FSolverReal>& V) { return FVector3d(V.X, V.Y, V.Z); };
-		for (int32 ConstraintIndex = 0; ConstraintIndex < Indices.Num(); ++ConstraintIndex)
-		{
-			Chaos::TVec3<FSolverReal> SourcePos((FSolverReal)0.), TargetPos((FSolverReal)0.);
-			for (int32 IndicesLocalIndex = 0; IndicesLocalIndex < Indices[ConstraintIndex].Num(); ++IndicesLocalIndex)
-			{
-				SourcePos += Weights[ConstraintIndex][IndicesLocalIndex] * InParticles.P(Indices[ConstraintIndex][IndicesLocalIndex]);
-			}
-			if (SecondIndices.IsValidIndex(ConstraintIndex) && SecondIndices[ConstraintIndex].Num() > 0)
-			{
-				for (int32 SecondIndicesLocalIndex = 0; SecondIndicesLocalIndex < SecondIndices[ConstraintIndex].Num(); ++SecondIndicesLocalIndex)
-				{
-					TargetPos += SecondWeights[ConstraintIndex][SecondIndicesLocalIndex] * InParticles.P(SecondIndices[ConstraintIndex][SecondIndicesLocalIndex]);
-				}
-			}
-			else
-			{
-				if (ensure(Constraints.IsValidIndex(ConstraintIndex)))
-				{
-					TargetPos = Constraints[ConstraintIndex];
-				}
-			}
-
-			const float ParticleThickness = DebugDrawParams.DebugParticleWidth;
-			const float LineThickness = DebugDrawParams.DebugLineWidth;
-
-			if (Indices[ConstraintIndex].Num() > 1)
-			{
-				for (int32 IndicesLocalIndex = 0; IndicesLocalIndex < Indices[ConstraintIndex].Num(); ++IndicesLocalIndex)
-				{
-					Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(DoubleVert(InParticles.P(Indices[ConstraintIndex][IndicesLocalIndex])), 
-						DoubleVert(InParticles.P(Indices[ConstraintIndex][(IndicesLocalIndex + 1) % Indices[ConstraintIndex].Num()])), FColor::Green, false, Dt, 0, LineThickness);
-				}
-			}
-
-			if (SecondIndices[ConstraintIndex].Num() > 1)
-			{
-				for (int32 SecondIndicesLocalIndex = 0; SecondIndicesLocalIndex < SecondIndices[ConstraintIndex].Num(); ++SecondIndicesLocalIndex)
-				{
-					Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(DoubleVert(InParticles.P(SecondIndices[ConstraintIndex][SecondIndicesLocalIndex])), 
-						DoubleVert(InParticles.P(SecondIndices[ConstraintIndex][(SecondIndicesLocalIndex + 1) % SecondIndices[ConstraintIndex].Num()])), FColor::Green, false, Dt, 0, LineThickness);
-				}
-			}
-
-			Chaos::FDebugDrawQueue::GetInstance().DrawDebugPoint(DoubleVert(SourcePos), FColor::Red, false, Dt, 0, ParticleThickness);
-			Chaos::FDebugDrawQueue::GetInstance().DrawDebugPoint(DoubleVert(TargetPos), FColor::Red, false, Dt, 0, ParticleThickness);
-			Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(DoubleVert(SourcePos), DoubleVert(TargetPos), FColor::Yellow, false, Dt, 0, LineThickness);
-		}
-#endif
-	}
-
-	void FXPBDWeightedSpringConstraints::VisualizeAllBindings(const FSolverParticlesRange& InParticles,
-		const TFunctionRef<void(const FVector& Pos0, const FVector& Pos1, const FLinearColor& Color)>& DrawLine,
-		const TFunctionRef<void(const FVector& Pos, const FLinearColor& Color)>& DrawPoint) const
-	{
-		VisualizeAllBindings(InParticles, InParticles, DrawLine, DrawPoint);
 	}
 
 } // End namespace Chaos::Softs

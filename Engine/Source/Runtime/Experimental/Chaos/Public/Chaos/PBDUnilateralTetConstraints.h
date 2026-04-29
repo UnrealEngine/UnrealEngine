@@ -8,6 +8,7 @@
 #include "Chaos/PBDSoftsEvolutionFwd.h"
 #include "Chaos/PBDSoftsSolverParticles.h"
 #include "Chaos/SoftsSolverParticlesRange.h"
+#include "Chaos/Deformable/DeformableDebugDraw.h"
 #include "Containers/Array.h"
 
 namespace Chaos::Softs
@@ -39,6 +40,8 @@ namespace Chaos::Softs
 
 #if CHAOS_DEBUG_DRAW
 		const TArray<bool>& GetConstraintIsActive() const { return ConstraintIsActive; }
+
+		CHAOS_API void DebugDraw(const FSolverParticlesRange& Particles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params) const;
 #endif
 
 	private:

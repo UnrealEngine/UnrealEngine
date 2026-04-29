@@ -8,6 +8,7 @@
 #include "Chaos/PBDSoftsSolverParticles.h"
 #include "Chaos/PBDKinematicTriangleMeshCollisions.h"
 #include "Chaos/PBDTriangleMeshCollisions.h"
+#include "Chaos/Deformable/DeformableDebugDraw.h"
 #include "Containers/Set.h"
 
 
@@ -93,6 +94,12 @@ public:
 	const TArray<TMap<int32, FSolverReal>>& GetKinematicColliderTimers() const { return KinematicCollisions.GetTimers(); }
 	const FTriangleMesh* GetKinematicColliderTriangleMesh() const { return KinematicCollisions.GetTriangleMesh(); }
 	const FTriangleMesh& GetTriangleMesh() const { return TriangleMesh; }
+
+#if CHAOS_DEBUG_DRAW
+	CHAOS_API void DebugDraw(const FSolverParticlesRange& Particles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params) const;
+
+	CHAOS_API void DebugDrawThickness(const FSolverParticlesRange& Particles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params) const;
+#endif
 
 	void SetThicknessWeighted(const FSolverVec2 InThickness) { ThicknessWeighted.SetWeightedValue(FSolverVec2::Max(InThickness, FSolverVec2(0.f))); }
 	void SetFrictionCoefficient(FSolverReal InFrictionCoefficient) { FrictionCoefficient = InFrictionCoefficient; }

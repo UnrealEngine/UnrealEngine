@@ -511,6 +511,10 @@ public:
 	const FXPBDAnisotropicEdgeSpringConstraints& GetEdgeConstraints() const { return EdgeConstraints; }
 	const FXPBDAnisotropicAxialSpringConstraints& GetAxialConstraints() const { return AxialConstraints; }
 
+#if CHAOS_DEBUG_DRAW
+	CHAOS_API void DebugDraw(const FSolverParticlesRange& Particles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params) const;
+#endif
+
 	void ResetRestLengths(const TConstArrayView<FSolverVec3>& Positions)
 	{
 		EdgeConstraints.ResetRestLengths(Positions);

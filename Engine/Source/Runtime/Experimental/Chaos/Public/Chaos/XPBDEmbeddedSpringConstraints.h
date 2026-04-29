@@ -94,6 +94,62 @@ namespace Chaos::Softs
 			return CompressionStiffness.GetValue(ConstraintIndex);
 		}
 
+#if CHAOS_DEBUG_DRAW
+		void DebugDraw(const FSolverParticlesRange& Particles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params) const
+		{
+			static const FLinearColor ActiveColor = FLinearColor(FColor::Turquoise);
+			static const FLinearColor InactiveColor = FLinearColor(FColor::Silver);
+
+			for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
+			{
+				const TVector<int32, N>& Constraint = Constraints[ConstraintIndex];
+				// Filter: pass if any vertex in the constraint matches
+				if (DeformableDebugDrawFilter::HasFilter(Params.Filter))
+				{
+					bool bShouldDraw = false;
+					for (int32 VertexIdx = 0; VertexIdx < N; ++VertexIdx)
+					{
+						if (DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, Constraint[VertexIdx]))
+						{
+							bShouldDraw = true;
+							break;
+						}
+					}
+					if (!bShouldDraw)
+					{
+						continue;
+					}
+				}
+				const TVector<FSolverReal, N>& Weight = Weights[ConstraintIndex];
+
+				// Compute source point (first Source vertices)
+				FSolverVec3 SourcePos(0.);
+				for (int32 VertexIdx = 0; VertexIdx < Source; ++VertexIdx)
+				{
+					SourcePos += Weight[VertexIdx] * Particles.X(Constraint[VertexIdx]);
+				}
+
+				// Compute target point (last Target vertices, negated weights)
+				FSolverVec3 TargetPos(0.);
+				for (int32 VertexIdx = Source; VertexIdx < N; ++VertexIdx)
+				{
+					TargetPos -= Weight[VertexIdx] * Particles.X(Constraint[VertexIdx]);
+				}
+
+				const FSolverReal DistSq = FSolverVec3::DistSquared(SourcePos, TargetPos);
+				const FSolverReal Stiffness = DistSq >= FMath::Square(SpringLengths[ConstraintIndex])
+					? GetExtensionStiffness(ConstraintIndex)
+					: GetCompressionStiffness(ConstraintIndex);
+				const bool bIsActive = Stiffness > (FSolverReal)0.;
+
+				Draw.SetColor(bIsActive ? ActiveColor : InactiveColor);
+				Draw.DrawLine(DeformableDebugDraw::GetWorldPosition(Params, FVector(SourcePos)), DeformableDebugDraw::GetWorldPosition(Params, FVector(TargetPos)));
+				Draw.DrawPoint(DeformableDebugDraw::GetWorldPosition(Params, FVector(SourcePos)));
+				Draw.DrawPoint(DeformableDebugDraw::GetWorldPosition(Params, FVector(TargetPos)));
+			}
+		}
+#endif
+
 	private:
 
 		void InitColorAndRemap(const FSolverParticlesRange& Particles);

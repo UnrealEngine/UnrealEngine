@@ -2272,4 +2272,12 @@ void FXPBDAnisotropicSpringConstraints::SetProperties(
 		}
 	}
 }
+#if CHAOS_DEBUG_DRAW
+void FXPBDAnisotropicSpringConstraints::DebugDraw(const FSolverParticlesRange& Particles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params) const
+{
+	EdgeConstraints.DebugDraw(Particles, Draw, Params);
+	AxialConstraints.DebugDraw(Particles, Draw, Params);
+}
+#endif // CHAOS_DEBUG_DRAW
+
 }  // End namespace Chaos::Softs

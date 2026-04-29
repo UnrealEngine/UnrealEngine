@@ -26,7 +26,9 @@ namespace Chaos::Softs
 	class FGaussSeidelParticleSphereRepulsionConstraints
 	{
 	public:
-		CHAOS_API FGaussSeidelParticleSphereRepulsionConstraints(FSolverReal InRadius, FSolverReal InStiffness, const FSolverParticles& InParticles, const FDeformableXPBDWeightedSpringConstraintParams& InParams);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		CHAOS_API FGaussSeidelParticleSphereRepulsionConstraints(FSolverReal InRadius, FSolverReal InStiffness, const FSolverParticles& InParticles, const FDeformableXPBDWeightedSpringConstraintParams& InParams = FDeformableXPBDWeightedSpringConstraintParams());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		virtual ~FGaussSeidelParticleSphereRepulsionConstraints() = default;
 
@@ -63,7 +65,6 @@ namespace Chaos::Softs
 			}
 		};
 		TArray<FSolverVec3> ReferencePositions;
-		FDeformableXPBDWeightedSpringConstraintParams DebugDrawParams;
 	};
 
 	template <typename T, typename ParticleType>

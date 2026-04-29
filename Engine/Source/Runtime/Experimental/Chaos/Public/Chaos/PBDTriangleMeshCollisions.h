@@ -7,6 +7,7 @@
 #include "Chaos/TriangleMesh.h"
 #include "Chaos/HierarchicalSpatialHash.h"
 #include "Chaos/CollectionPropertyFacade.h"
+#include "Chaos/Deformable/DeformableDebugDraw.h"
 #include "Templates/PimplPtr.h"
 
 // This does initialization for PBDCollisionSpringConstraints and PBDTriangleMeshIntersections, 
@@ -389,6 +390,12 @@ public:
 	bool GetCollidableSubMeshDirty() const { return bCollidableSubMeshDirty; }
 
 	const FTriangleSubMesh& GetCollidableSubMesh() const { return CollidableSubMesh; }
+
+#if CHAOS_DEBUG_DRAW
+	CHAOS_API void DebugDrawKinematicColliderWired(const FSolverParticlesRange& Particles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params) const;
+	CHAOS_API void AppendKinematicColliderShaded(const FSolverParticlesRange& Particles, FDeformableDebugDrawMesh& OutMesh, const FDeformableDebugDrawParams& Params) const;
+	CHAOS_API void DebugDrawSelfIntersection(const FSolverParticlesRange& Particles, Chaos::IDebugDrawInterface& Draw, const FDeformableDebugDrawParams& Params) const;
+#endif
 	UE_DEPRECATED(5.4, "Use GetDynamicSpatialHash or GetKinematicColliderSpatialHash")
 	const FTriangleMesh::TSpatialHashType<FSolverReal>& GetSpatialHash() const { return DynamicSubMeshSpatialHash; }
 	const FTriangleMesh::TSpatialHashType<FSolverReal>& GetDynamicSpatialHash() const { return DynamicSubMeshSpatialHash; }
