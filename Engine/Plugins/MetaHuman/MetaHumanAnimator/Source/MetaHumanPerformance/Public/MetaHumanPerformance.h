@@ -103,7 +103,7 @@ public:
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnProcessingFinishedDynamic);
 
 	// Dynamic delegate called when the pipeline finishes running
-	UPROPERTY(BlueprintAssignable, Category = "Processing")
+	UPROPERTY(Transient, BlueprintAssignable, Category = "Processing")
 	FOnProcessingFinishedDynamic OnProcessingFinishedDynamic;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Export")
