@@ -12154,6 +12154,10 @@ void FSequencer::BindCommands()
 		FCanExecuteAction::CreateLambda( [] { return true; } ),
 		FIsActionChecked::CreateSP(this, &FSequencer::IsPilotCamera));
 
+	SequencerCommandBindings->MapAction(
+		Commands.ToggleSimpleView,
+		FExecuteAction::CreateSP(this, &FSequencer::ToggleSimpleView));
+
 	// copy subset of sequencer commands to shared commands
 	*SequencerSharedBindings = *SequencerCommandBindings;
 
@@ -13071,7 +13075,15 @@ void FSequencer::EnableSimpleView(const bool bInEnable)
 {
 	if (SequencerWidget.IsValid())
 	{
-		return SequencerWidget->EnableSimpleView(bInEnable);
+		SequencerWidget->EnableSimpleView(bInEnable);
+	}
+}
+
+void FSequencer::ToggleSimpleView()
+{
+	if (SequencerWidget.IsValid())
+	{
+		SequencerWidget->ToggleSimpleView();
 	}
 }
 
