@@ -979,6 +979,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 			}));
 
 	AnimNextModuleDocumentArgs.DocumentEditorMode = UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace;
+	AnimNextModuleDocumentArgs.bShouldAutoDismissEditorMode = false;
 
 	WorkspaceEditorModule.RegisterObjectDocumentType(SystemTopLevelAssetPath, AnimNextModuleDocumentArgs);
 
@@ -1820,6 +1821,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 	});
 
 	GraphDocumentArgs.DocumentEditorMode = UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace;
+	GraphDocumentArgs.bShouldAutoDismissEditorMode = false;
 
 	WorkspaceEditorModule.RegisterObjectDocumentType(FTopLevelAssetPath(TEXT("/Script/UAFUncookedOnly.AnimNextEdGraph")), GraphDocumentArgs);
 
@@ -1848,6 +1850,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 	{
 		Workspace::FObjectDocumentArgs DocumentArgs;
 		DocumentArgs.DocumentEditorMode = UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace;
+		DocumentArgs.bShouldAutoDismissEditorMode = false;
 
 		DocumentArgs.OnMakeDocumentWidget = Workspace::FOnMakeDocumentWidget::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext) -> TSharedRef<SWidget>
 			{

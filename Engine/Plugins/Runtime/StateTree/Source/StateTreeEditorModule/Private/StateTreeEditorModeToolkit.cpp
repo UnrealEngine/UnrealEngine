@@ -68,14 +68,37 @@ void FStateTreeEditorModeToolkit::RequestModeUITabs()
 
 			for (const FMinorWorkspaceTabConfig& Config : TabHost->GetTabConfigs())
 			{
-				FMinorTabConfig TabInfo;
-				TabInfo.TabId = Config.ID;
-				TabInfo.TabLabel = Config.Label;
-				TabInfo.TabTooltip = Config.Tooltip;
-				TabInfo.TabIcon = Config.Icon;
-				TabInfo.WorkspaceGroup = MenuGroup;
-				TabInfo.OnSpawnTab = TabHost->CreateSpawnDelegate(Config.ID);
-				ModeUILayerPtr->SetModePanelInfo(Config.UISystemID, TabInfo);
+				// For non AssetEditorUISubsystem tabs, the UI tab name should be same as ID Name.
+				if (Config.ID == Config.UISystemID 
+					&& !ModeUILayerPtr->GetTabManager()->HasTabSpawner(Config.UISystemID))
+				{
+					// Toolkits only register spawners for their default UAssetEditorUISubsystem tabs.
+					ModeUILayerPtr->GetTabManager()->RegisterTabSpawner(Config.ID,
+						TabHost->CreateSpawnDelegate(Config.ID),
+						FCanSpawnTab::CreateLambda([](const FSpawnTabArgs& Args) { return true; }))
+						.SetDisplayNameAttribute(Config.Label)
+						.SetTooltipTextAttribute(Config.Tooltip)
+						.SetIcon(Config.Icon)
+						.SetAutoGenerateMenuEntry(true)
+						.SetGroup(MenuGroup.ToSharedRef());
+
+					// @TODO: This does not respect layout closed tab history. But generally neither does any tab in FAssetEditorModeUILayer::SetModePanelInfo
+					// Add support for pre-querying mode UI layer layout history before invoking to ModeUILayer so we can respect tab layouts. 
+					ModeUILayerPtr->GetTabManager()->TryInvokeTab(Config.ID);
+					NonAssetEditorUISubsystemTabNames.AddUnique(Config.ID);
+				}
+				else
+				{
+					FMinorTabConfig TabInfo;
+					TabInfo.TabId = Config.ID;
+					TabInfo.TabLabel = Config.Label;
+					TabInfo.TabTooltip = Config.Tooltip;
+					TabInfo.TabIcon = Config.Icon;
+					TabInfo.WorkspaceGroup = MenuGroup;
+					TabInfo.OnSpawnTab = TabHost->CreateSpawnDelegate(Config.ID);
+
+					ModeUILayerPtr->SetModePanelInfo(Config.UISystemID, TabInfo);
+				}
 			}
 		}
 
@@ -109,6 +132,31 @@ void FStateTreeEditorModeToolkit::InvokeUI()
 		ModeUILayerPtr->GetTabManager()->TryInvokeTab(UAssetEditorUISubsystem::TopLeftTabID);
 		ModeUILayerPtr->GetTabManager()->TryInvokeTab(UAssetEditorUISubsystem::BottomRightTabID);
 	}
+}
+
+void FStateTreeEditorModeToolkit::ShutdownUI()
+{
+	// Unregister any custom tabs we created
+	if (TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin())
+	{
+		if (TSharedPtr<FTabManager> TabManager = ModeUILayerPtr->GetTabManager())
+		{
+			for (const FName NonAssetEditorUISubsystemTabName : NonAssetEditorUISubsystemTabNames)
+			{
+				if (TSharedPtr<SDockTab> OpenCustomTab = TabManager->FindExistingLiveTab(NonAssetEditorUISubsystemTabName))
+				{
+					OpenCustomTab->RequestCloseTab();
+					TabManager->ClearPendingLayoutSave();
+				}
+
+				TabManager->UnregisterTabSpawner(NonAssetEditorUISubsystemTabName);
+			}
+
+			NonAssetEditorUISubsystemTabNames.Reset();
+		}
+	}
+
+	FModeToolkit::ShutdownUI();
 }
 
 void FStateTreeEditorModeToolkit::HandleTabSpawned(UE::StateTreeEditor::FSpawnedWorkspaceTab SpawnedTab)

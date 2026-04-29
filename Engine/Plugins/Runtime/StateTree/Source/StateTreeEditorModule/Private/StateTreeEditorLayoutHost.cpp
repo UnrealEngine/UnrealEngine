@@ -31,7 +31,8 @@ FWorkspaceTabHost::FWorkspaceTabHost()
 #endif
 	if (UStateCentricViewSettings::IsStateCentricViewEnabled())
 	{
-		TabConfigs.Emplace(StateCentricViewTabId.Resolve(), LOCTEXT("StateCentricViewTab", "State Centric View"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Debug"), UAssetEditorUISubsystem::BottomRightTabID);
+		// Note: We are not using a default UAssetEditorUISubsystem tab for our UI Tab ID. That means we will need to do extra work to manage our tab that the toolkit normally provides
+		TabConfigs.Emplace(StateCentricViewTabId.Resolve(), LOCTEXT("StateCentricViewTab", "State Centric View"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Debug"), StateCentricViewTabId.Resolve());
 	}
 }
 

@@ -29,6 +29,7 @@ public:
 	UE_API virtual void Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode) override;
 	UE_API virtual void InvokeUI() override;
 	UE_API virtual void RequestModeUITabs() override;
+	UE_API virtual void ShutdownUI() override;
 	
 	UE_API virtual void ExtendSecondaryModeToolbar(UToolMenu* InModeToolbarMenu) override;
 
@@ -74,6 +75,8 @@ protected:
 	TWeakPtr<SDockTab> WeakDebuggerTab = nullptr;
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 
+	/** Custom spawned UI tabs */
+	TArray<FName> NonAssetEditorUISubsystemTabNames;
 };
 
 

@@ -599,16 +599,18 @@ void FWorkspaceEditor::SetFocusedDocument(const UE::Workspace::FWorkspaceDocumen
 			{
 				ModeManager->DeactivateAllModes();
 			}
-		}
 
-		if (LastDocument != Document && LastDocument.IsSet())
-		{
-			if (const FObjectDocumentArgs* LastArgs = WorkspaceEditorModule.FindObjectDocumentType(LastDocument.GetValue()))
+			if (LastDocument != Document && LastDocument.IsSet())
 			{
-				LastArgs->OnDismissDocument.ExecuteIfBound(FWorkspaceEditorContext(SharedThis(this), { FWorkspaceOutlinerItemExport(), LastDocument.GetValue().GetObject() }));
-				if (LastArgs->bShouldAutoDismissEditorMode)
+				if (const FObjectDocumentArgs* LastArgs = WorkspaceEditorModule.FindObjectDocumentType(LastDocument.GetValue()))
 				{
-					ModeManager->DeactivateMode(LastArgs->DocumentEditorMode);
+					LastArgs->OnDismissDocument.ExecuteIfBound(FWorkspaceEditorContext(SharedThis(this), { FWorkspaceOutlinerItemExport(), LastDocument.GetValue().GetObject() }));
+
+					// Don't deactivate if our new mode is the same as our previous, we will want to persist the mode instead
+					if (NewEditorMode != LastArgs->DocumentEditorMode && LastArgs->bShouldAutoDismissEditorMode)
+					{
+						ModeManager->DeactivateMode(LastArgs->DocumentEditorMode);
+					}
 				}
 			}
 		}
