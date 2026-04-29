@@ -11,6 +11,9 @@ public class ModelContextProtocolEditorTests : ModuleRules
 		// Include paths for shared test utilities and mocks from ModelContextProtocolTests
 		PrivateIncludePaths.Add(System.IO.Path.Combine(PluginDirectory, "Source", "ModelContextProtocolTests", "Private"));
 
+		// Access to ModelContextProtocolEditor private headers so tests can reference sentinel name constants and exercise UCommandlet testable entry points.
+		PrivateIncludePaths.Add(System.IO.Path.Combine(PluginDirectory, "Source", "ModelContextProtocolEditor", "Private"));
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
