@@ -29,6 +29,12 @@ namespace UE::ModelContextProtocol::Analytics
 	 */
 	UE_API FString HashToolIdentifier(const FString& Identifier);
 
+	/**
+	 * Extracts the toolset portion of an MCP tool name by splitting at the last dot.
+	 * Matches the semantics of `UE::ToolsetRegistry::FToolDescriptor::FromString`. Returns an empty string for top-level tools (no dot present).
+	 */
+	UE_API FString ParseToolsetName(const FString& FullToolName);
+
 	/** Records a tool call completion event. */
 	UE_API void RecordToolCallEvent(const FString& SessionId, const FString& ToolName, double DurationSeconds, bool bSuccess);
 
