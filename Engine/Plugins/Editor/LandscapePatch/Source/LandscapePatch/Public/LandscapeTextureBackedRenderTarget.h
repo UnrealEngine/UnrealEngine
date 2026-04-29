@@ -50,6 +50,9 @@ public:
 	virtual void PostEditUndo() override;
 #endif // WITH_EDITOR
 
+	// This is a very bespoke function to work around UE-225445, see comment in cpp file
+	UE_INTERNAL void SetTemporarilyNonTransactional(bool bInIsTemporarilyNonTransactional);
+
 protected:
 	// Allows us to disable copying back and forth between render target and texture when this is not possible
 	// (for instance, when rendering is turned off, so render target resources are not allocated).
@@ -60,6 +63,11 @@ protected:
 
 	void ReinitializeRenderTarget(bool bClear);
 
+#if WITH_EDITOR
+	UTexture2D* CreateInternalTexture();
+#endif // WITH_EDITOR
+
+public:
 	UPROPERTY(VisibleAnywhere, Category = DebugData)
 	TObjectPtr<UTexture2D> InternalTexture = nullptr;
 
@@ -74,6 +82,12 @@ protected:
 
 	UPROPERTY()
 	bool bUseInternalTextureOnly = false;
+
+protected:
+	UPROPERTY()
+	// Allows to indicate that the object has temporarily lost its RF_Transactional flag and should not add it back, neither to itself or to 
+	//  any of its sub-objects at this time (see SetTemporarilyNonTransactional)
+	bool bIsTemporarilyNonTransactional = false;
 };
 
 UCLASS()

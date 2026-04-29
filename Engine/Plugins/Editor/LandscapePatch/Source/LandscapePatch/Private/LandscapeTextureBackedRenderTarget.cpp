@@ -18,24 +18,6 @@
 namespace LandscapeTextureBackedRenderTargetLocals
 {
 #if WITH_EDITOR
-	UTexture2D* CreateTexture(UObject* Parent)
-	{
-		UTexture2D* Texture = Parent ? NewObject<UTexture2D>(Parent) : NewObject<UTexture2D>();
-		Texture->SetFlags(RF_Transactional);
-		Texture->SRGB = false;
-		Texture->MipGenSettings = TMGS_NoMipmaps;
-		Texture->AddressX = TA_Clamp;
-		Texture->AddressY = TA_Clamp;
-		// TODO: How do we allow lossless compression, instead of disallowing compression entirely? Just setting 
-		// LossyCompressionAmount to ETextureLossyCompressionAmount::TLCA_None is not sufficient.
-		Texture->CompressionNone = true;
-		// If we don't do this, then each newly created empty texture created will request the DDC to re-compile it,
-		// which is problematic if the texture is being recreated over and over in a construction script.
-		Texture->Source.UseHashAsGuid();
-
-		return Texture;
-	}
-
 	// Copied from CameraCalibrationUtilsPrivate.cpp
 	void ClearTexture(UTexture2D* Texture, FColor ClearColor)
 	{
@@ -75,11 +57,14 @@ void ULandscapeTextureBackedRenderTargetBase::PreSave(FObjectPreSaveContext Save
 void ULandscapeTextureBackedRenderTargetBase::PostLoad()
 {
 	Super::PostLoad();
-
-	SetFlags(RF_Transactional);
-	if (IsValid(InternalTexture))
+	
+	if (!bIsTemporarilyNonTransactional)
 	{
-		InternalTexture->SetFlags(RF_Transactional);
+		SetFlags(RF_Transactional);
+		if (IsValid(InternalTexture))
+		{
+			InternalTexture->SetFlags(RF_Transactional);
+		}
 	}
 
 	if (!bUseInternalTextureOnly && IsValid(InternalTexture))
@@ -91,7 +76,7 @@ void ULandscapeTextureBackedRenderTargetBase::PostLoad()
 		CopyBackFromInternalTexture();
 	}
 
-	if (IsValid(RenderTarget))
+	if (IsValid(RenderTarget) && !bIsTemporarilyNonTransactional)
 	{
 		RenderTarget->SetFlags(RF_Transactional);
 	}
@@ -143,6 +128,39 @@ void ULandscapeTextureBackedRenderTargetBase::PostEditUndo()
 		CopyBackFromInternalTexture();
 	}
 }
+
+// This function is to support a workaround for UE-225445, where we need to temporarily mark internal objects non - transactional
+//  It does so in a way that avoids them being re-marked transactional in PostLoad.
+//  See comment in ULandscapeTexturePatch::GetComponentInstanceData() for details
+void ULandscapeTextureBackedRenderTargetBase::SetTemporarilyNonTransactional(bool bInIsTemporarilyNonTransactional)
+{
+	if (bInIsTemporarilyNonTransactional)
+	{
+		ClearFlags(RF_Transactional);
+		if (IsValid(InternalTexture))
+		{
+			InternalTexture->ClearFlags(RF_Transactional);
+		}
+		if (IsValid(RenderTarget))
+		{
+			RenderTarget->ClearFlags(RF_Transactional);
+		}
+	}
+	else
+	{
+		SetFlags(RF_Transactional);
+		if (IsValid(InternalTexture))
+		{
+			InternalTexture->SetFlags(RF_Transactional);
+		}
+		if (IsValid(RenderTarget))
+		{
+			RenderTarget->SetFlags(RF_Transactional);
+		}
+	}
+	bIsTemporarilyNonTransactional = bInIsTemporarilyNonTransactional;
+}
+
 #endif // WITH_EDITOR
 
 void ULandscapeTextureBackedRenderTargetBase::SetUseInternalTextureOnly(bool bUseInternalTextureOnlyIn, bool bCopyExisting)
@@ -216,7 +234,7 @@ void ULandscapeTextureBackedRenderTargetBase::Initialize()
 
 	if (!IsValid(InternalTexture) || !InternalTexture->GetResource())
 	{
-		InternalTexture = CreateTexture(this);
+		InternalTexture = CreateInternalTexture();
 	}
 
 	InternalTexture->Source.Init(SizeX, SizeY, 1, 1, GetInternalTextureFormat());
@@ -307,7 +325,7 @@ void ULandscapeWeightTextureBackedRenderTarget::CopyToInternalTexture()
 	if (!(ensure(IsValid(InternalTexture)) && InternalTexture->GetResource()))
 	{
 		Modify();
-		InternalTexture = CreateTexture(this);
+		InternalTexture = CreateInternalTexture();
 		// The sizing and format doesn't matter because the UpdateTexture call below will deal with it.
 	}
 	else
@@ -358,7 +376,11 @@ void ULandscapeWeightTextureBackedRenderTarget::CopyBackFromInternalTexture()
 	{
 		Modify();
 		RenderTarget = NewObject<UTextureRenderTarget2D>(this);
-		RenderTarget->SetFlags(RF_Transactional);
+		if (GetFlags() & RF_Transactional)
+		{
+			check(!bIsTemporarilyNonTransactional);
+			RenderTarget->SetFlags(RF_Transactional);
+		}
 		bCreatedNewRenderTarget = true;
 	}
 
@@ -442,7 +464,7 @@ void ULandscapeHeightTextureBackedRenderTarget::CopyToInternalTexture()
 	if (!(ensure(IsValid(InternalTexture)) && InternalTexture->GetResource()))
 	{
 		Modify();
-		InternalTexture = CreateTexture(this);
+		InternalTexture = CreateInternalTexture();
 	}
 	else
 	{
@@ -526,7 +548,11 @@ void ULandscapeHeightTextureBackedRenderTarget::CopyBackFromInternalTexture()
 	{
 		Modify();
 		RenderTarget = NewObject<UTextureRenderTarget2D>(this);
-		RenderTarget->SetFlags(RF_Transactional);
+		if (GetFlags() & RF_Transactional)
+		{
+			check(!bIsTemporarilyNonTransactional);
+			RenderTarget->SetFlags(RF_Transactional);
+		}
 		bCreatedNewRenderTarget = true;
 	}
 
@@ -595,7 +621,11 @@ void ULandscapeTextureBackedRenderTargetBase::ReinitializeRenderTarget(bool bCle
 	{
 		Modify();
 		RenderTarget = NewObject<UTextureRenderTarget2D>(this);
-		RenderTarget->SetFlags(RF_Transactional);
+		if (GetFlags() & RF_Transactional)
+		{
+			check(!bIsTemporarilyNonTransactional);
+			RenderTarget->SetFlags(RF_Transactional);
+		}
 	}
 	else
 	{
@@ -605,3 +635,27 @@ void ULandscapeTextureBackedRenderTargetBase::ReinitializeRenderTarget(bool bCle
 	RenderTarget->InitAutoFormat(SizeX, SizeY);
 	RenderTarget->UpdateResourceImmediate(bClear);
 }
+
+#if WITH_EDITOR
+UTexture2D* ULandscapeTextureBackedRenderTargetBase::CreateInternalTexture()
+{
+	UTexture2D* Texture = NewObject<UTexture2D>(this);
+	if (GetFlags() & RF_Transactional)
+	{
+		check(!bIsTemporarilyNonTransactional);
+		Texture->SetFlags(RF_Transactional);
+	}
+	Texture->SRGB = false;
+	Texture->MipGenSettings = TMGS_NoMipmaps;
+	Texture->AddressX = TA_Clamp;
+	Texture->AddressY = TA_Clamp;
+	// TODO: How do we allow lossless compression, instead of disallowing compression entirely? Just setting 
+	// LossyCompressionAmount to ETextureLossyCompressionAmount::TLCA_None is not sufficient.
+	Texture->CompressionNone = true;
+	// If we don't do this, then each newly created empty texture created will request the DDC to re-compile it,
+	// which is problematic if the texture is being recreated over and over in a construction script.
+	Texture->Source.UseHashAsGuid();
+
+	return Texture;
+}
+#endif // WITH_EDITOR
