@@ -98,6 +98,7 @@ UENUM()
 enum class EPVAimVectorBlendAttribute : uint8
 {
 	PlantGradient,
+	PlantGradientNormalized,
 	BranchGradient,
 	BranchGradientNormalized,
 	WorldUpDot,
@@ -345,7 +346,8 @@ namespace PV::DistributionVectorUtils
 	 	FVector3f UpVector 					= FVector3f::ZeroVector;
 	 	float PlantGradient               	= 0.f;                                                                                                
 	 	float BranchGradient              	= 0.f;                                                                                                
-	 	float BranchGradientNormalized    	= 0.f; // TODO: Fix this when enabling BranchGradientNormalized
+	 	float PlantGradientNormalized    	= 0.f;
+	 	float BranchGradientNormalized    	= 0.f;
 		bool bIsTip = false;
   	};
 	

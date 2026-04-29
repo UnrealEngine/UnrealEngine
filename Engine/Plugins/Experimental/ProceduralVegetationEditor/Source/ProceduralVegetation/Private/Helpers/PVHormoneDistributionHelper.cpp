@@ -2,6 +2,110 @@
 
 #include "PVHormoneDistributionHelper.h"
 #include "Helpers/PVAttributesHelper.h"
+#include "Helpers/PVUtilities.h"
+
+TArray<float> PV::HormoneDistributionHelper::RemapPlantGradientToEthyleneThreshold(
+	PV::FPointPlantGradientAttributeConstView PointPlantGradientAttribute,
+	PV::FBudHormoneLevelsAttributeConstView BudHormoneLevels,
+	float EthyleneThreshold)
+{
+	TArray<float> NormalizedPlantGradients;
+
+	float MinGradient = 1.0f;
+	float MaxGradient = 0.0f;
+
+	const int32 NumPoints = PointPlantGradientAttribute.Num();
+	
+	for (int32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
+	{
+		const float Ethylene = BudHormoneLevels[PointIndex].Ethylene;
+		
+		if (Ethylene <= EthyleneThreshold)
+		{
+			const float PlantGradient = 1 - PointPlantGradientAttribute[PointIndex];
+			
+			MinGradient = FMath::Min(MinGradient, PlantGradient);
+			MaxGradient = FMath::Max(MaxGradient, PlantGradient);
+		}
+	}
+
+	NormalizedPlantGradients.Reserve(NumPoints);
+	
+	for (int32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
+	{
+		float NormalizedGradient = 0.0f;
+		
+		if (MaxGradient > MinGradient)
+		{
+			float Gradient = 1 - PointPlantGradientAttribute[PointIndex];
+			NormalizedGradient = FMath::GetMappedRangeValueClamped(FVector2f(MinGradient, MaxGradient), FVector2f(0.0f, 1.0f),
+				FMath::Clamp(Gradient, MinGradient, MaxGradient));
+		}
+		
+		NormalizedPlantGradients.Add(NormalizedGradient);
+	}
+
+	return NormalizedPlantGradients;
+}
+
+TArray<TArray<float>> PV::HormoneDistributionHelper::RemapBranchGradientToEthyleneThreshold(
+	PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+	PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
+	PV::FBudHormoneLevelsAttributeConstView BudHormoneLevels,
+	float EthyleneThreshold)
+{
+	const int32 NumBranches = BranchPointsAttribute.Num();
+	TArray<TArray<float>> NormalizedBranchGradients;
+	NormalizedBranchGradients.SetNum(NumBranches);
+
+	TArray<float> BranchGradientArray;
+
+	for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
+	{
+		const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+
+		if (BranchPoints.Num() < 2)
+		{
+			continue;
+		}
+
+		BranchGradientArray.Reset(BranchPoints.Num());
+		float MinGradient = 1.0f;
+		float MaxGradient = 0.0f;
+
+		for (int32 BranchPointIndex = 0; BranchPointIndex < BranchPoints.Num(); ++BranchPointIndex)
+		{
+			const float BranchGradient = AttributesHelper::GetBranchPointBranchGradient(PointLengthFromRootAttribute, BranchPointsAttribute, BranchIndex, BranchPointIndex);
+			const float Ethylene = BudHormoneLevels[BranchPoints[BranchPointIndex]].Ethylene;
+
+			if (Ethylene <= EthyleneThreshold)
+			{
+				MinGradient = FMath::Min(MinGradient, BranchGradient);
+				MaxGradient = FMath::Max(MaxGradient, BranchGradient);
+			}
+
+			BranchGradientArray.Add(BranchGradient);
+		}
+
+		TArray<float>& NormalizedGradients = NormalizedBranchGradients[BranchIndex];
+		NormalizedGradients.Reserve(BranchPoints.Num());
+
+		for (int32 i = 0; i < BranchPoints.Num(); ++i)
+		{
+			float NormalizedGradient = 0.0f;
+
+			if (MaxGradient > MinGradient)
+			{
+				NormalizedGradient = FMath::GetMappedRangeValueClamped(FVector2f(MinGradient, MaxGradient), FVector2f(0.0f, 1.0f),
+					FMath::Clamp(BranchGradientArray[i], MinGradient, MaxGradient));
+			}
+
+			NormalizedGradients.Add(NormalizedGradient);
+		}
+	}
+
+	return NormalizedBranchGradients;
+}
 
 void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 	FManagedArrayCollection& OutCollection,
@@ -47,6 +151,17 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 			BranchNumberAttribute,
 			BranchChildrenAttribute
 		});
+
+	const TArray<TArray<float>> NormalizedBranchGradients = RemapBranchGradientToEthyleneThreshold(
+		BranchPointsAttribute,
+		PointLengthFromRootAttribute,
+		BudHormoneLevels,
+		DistributionSettings.EthyleneThreshold);
+
+	const TArray<float> NormalizedPlantGradients = RemapPlantGradientToEthyleneThreshold(
+		PointPlantGradientAttribute,
+		BudHormoneLevels,
+		DistributionSettings.EthyleneThreshold);
 	
 	const int32 NumBranches = BranchPointsAttribute.Num();
 
@@ -73,15 +188,12 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 				TEXT("BranchPoints are not ordered root-to-tip at index %d for BranchIndex %d"), i, BranchIndex);
 		}
 #endif
-
+		
 		const float FirstPointLengthFromRoot = PointLengthFromRootAttribute[BranchPoints[0]];
 		const float LastPointLengthFromRoot = PointLengthFromRootAttribute[BranchPoints.Last()];
 		const float BranchLength = LastPointLengthFromRoot - FirstPointLengthFromRoot;
-
+		
 		if (BranchLength <= KINDA_SMALL_NUMBER) continue;
-
-		// TODO: Fix this when enabling BranchGradientNormalized
-		// const FVector2f BranchGradientRange = PV::AttributesHelper::GetBranchGradientRange(PointLengthFromRootAttribute, BranchPointsAttribute, BranchIndex);
 
 		// Precompute resolved bud directions for each branch point
 		TArray<TArray<FVector3f>> BranchBudDirPerPoint;
@@ -198,6 +310,14 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 					const float CurrentPlantGradient = 1 - PointPlantGradientAttribute[CurrentPointIndex];
 					const float NextPlantGradient = 1 - PointPlantGradientAttribute[NextPointIndex];
 					const float PlantGradient = FMath::Lerp(CurrentPlantGradient, NextPlantGradient, DistanceAlpha);
+
+					// Normalized gradients
+					const TArray<float>& BranchNormalizedArray = NormalizedBranchGradients[BranchIndex];
+					const float CurrentNormalizedBranchGradient = BranchNormalizedArray.IsValidIndex(BranchPointIndex)     ? BranchNormalizedArray[BranchPointIndex]     : 0.0f;
+					const float NextNormalizedBranchGradient    = BranchNormalizedArray.IsValidIndex(BranchPointIndex + 1) ? BranchNormalizedArray[BranchPointIndex + 1] : 0.0f;
+					const float NormalizedBranchGradient = FMath::Lerp(CurrentNormalizedBranchGradient, NextNormalizedBranchGradient, DistanceAlpha);
+
+					const float NormalizedPlantGradient = FMath::Lerp(NormalizedPlantGradients[CurrentPointIndex], NormalizedPlantGradients[NextPointIndex], DistanceAlpha);
 					
 					// Conditions
 					const FBudDirectionConstView CurrentBudDir(BranchBudDirPerPoint[BranchPointIndex]);
@@ -282,9 +402,10 @@ void PV::HormoneDistributionHelper::ComputeHormoneBasedAttachmentPoints(
 						PointVectorData.bIsTip = bIsTipInstance;
 						PointVectorData.LightOptimal = BudLightOptimalVector;
 						PointVectorData.LightSubOptimal = BudLightSubOptimalVector;
-						PointVectorData.BranchGradient = BranchGradient; 
-						PointVectorData.BranchGradientNormalized = 0; //FMath::GetMappedRangeValueClamped(BranchGradientRange, FVector2f(0.f, 1.f), BranchGradient); // TODO: Enable this after fixing BranchGradientNormalized
+						PointVectorData.BranchGradient = BranchGradient;
+						PointVectorData.BranchGradientNormalized = NormalizedBranchGradient;
 						PointVectorData.PlantGradient = PlantGradient;
+						PointVectorData.PlantGradientNormalized = NormalizedPlantGradient;
 						
 						DistributionVectorUtils::ApplyVectorSettings(VectorSettings, PointVectorData, FoliageInstanceIndex, UpVector, NormalVector);
 						
