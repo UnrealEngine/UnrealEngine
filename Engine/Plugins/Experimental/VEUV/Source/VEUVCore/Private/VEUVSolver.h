@@ -6,6 +6,7 @@
 #include "VEUVVoxelGrid.h"
 #include "VEUVEigen.h"
 #include "VEUVGeometry.h"
+#include "VEUVSchedulers.h"
 #include "VEUV/VEUVDebugCapture.h"
 
 namespace VEUV
@@ -117,6 +118,22 @@ namespace VEUV
 		/** All voxels considered */
 		TArray<int32> VoxelIndices;
 	};
+	
+	struct FUVNormalization
+	{
+		Eigen::Vector2f Transform(const Eigen::Vector2f& UV) const
+		{
+			return Eigen::Vector2f(
+				(UV.x() - MinU) / UniformScale,
+				(UV.y() - MinV) / UniformScale
+			);
+		}
+		
+		float MinU = 0.0f;
+		float MinV = 0.0f;
+		float UniformScale = 1.0f;
+		TBitArray<> CornerMasks;
+	};
 
 	class FSolver
 	{
@@ -125,11 +142,27 @@ namespace VEUV
 		 * Solve the continuous parameterization with the R78 residuals
 		 * @param Grid Parent grid
 		 * @param Region Region to solve for
+		 * @param Capture Optional, debug capture
 		 */
 		static void SolveContinuousField78(
 			FVoxelGrid& Grid,
 			FSolveRegion& Region, 
-			const TSharedPtr<VEUV::FDebugCapture>& Capture
+			const TSharedPtr<FDebugCapture>& Capture
+		);
+		
+		/**
+		 * Solve the global parameterization with the R10 residuals
+		 * ? Internally this computes R78 on top of R10
+		 * @param Grid Parent grid
+		 * @param Region Region to solve for
+		 * @param MaxIterations Maximum number of iterations
+		 * @param Capture Optional, debug capture
+		 */
+		static int32 SolveGlobalFieldR10(
+			FVoxelGrid& Grid,
+			FSolveRegion& Region,
+			int32 MaxIterations,
+			const TSharedPtr<FDebugCapture>& Capture
 		);
 		
 		/**
@@ -137,11 +170,27 @@ namespace VEUV
 		 * ? Internally this computes R78 on top of R9
 		 * @param Grid Parent grid
 		 * @param Region Region to solve for
+		 * @param MaxIterations Maximum number of iterations
+		 * @param Capture Optional, debug capture
 		 */
-		static void SolveGlobalField9AB(
+		static int32 SolveGlobalFieldR9AB(
 			FVoxelGrid& Grid,
 			FSolveRegion& Region,
-			const TSharedPtr<VEUV::FDebugCapture>& Capture
+			Schedulers::FAdam::FCoeffInvariantSnapshot& Snapshot,
+			int32 MaxIterations,
+			bool bIsInitialSolve,
+			bool bForceInjectivity,
+			const TSharedPtr<FDebugCapture>& Capture
+			);
+
+		/**
+		* Normalize the produced UV solution
+		 * @param Grid Parent grid
+		 * @param Region Region to normalize for
+		 */
+		static FUVNormalization GetNormalization(
+			const FVoxelGrid& Grid,
+			FSolveRegion& Region
 		);
 
 		/**

@@ -329,8 +329,6 @@ FVector2D SVEUVCanvas::ComputeDesiredSize(float LayoutScaleMultiplier) const
 	return FVector2D(FLT_MAX, FLT_MAX);
 }
 
-// Canvas mouse handling — pan and zoom only
-
 FReply SVEUVCanvas::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	if (MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton ||
@@ -683,10 +681,11 @@ FBox2f SVEUVPlotViewport::GetContentBounds() const
 		}
 		for (const FVector2f& P : Series.Points)
 		{
+			float Y = TransformY(P.Y);
 			Min.X = FMath::Min(Min.X, P.X);
-			Min.Y = FMath::Min(Min.Y, P.Y);
+			Min.Y = FMath::Min(Min.Y, Y);
 			Max.X = FMath::Max(Max.X, P.X);
-			Max.Y = FMath::Max(Max.Y, P.Y);
+			Max.Y = FMath::Max(Max.Y, Y);
 		}
 	}
 	return FBox2f(Min, Max);
@@ -709,7 +708,7 @@ int32 SVEUVPlotViewport::PaintContent(const FGeometry& Geometry, FSlateWindowEle
 		LinePoints.Reserve(Series.Points.Num());
 		for (const FVector2f& P : Series.Points)
 		{
-			LinePoints.Add(FVector2D(UVToScreen(P, Scale, Origin)));
+			LinePoints.Add(FVector2D(UVToScreen(FVector2f(P.X, TransformY(P.Y)), Scale, Origin)));
 		}
 
 		FSlateDrawElement::MakeLines(OutDrawElements, LayerId, FPaintGeometry(), LinePoints,
@@ -952,8 +951,34 @@ void SVEUVDebugPanel::Construct(const FArguments&)
 		// Status line
 		+ SVerticalBox::Slot().AutoHeight().Padding(4)
 		[
-			SAssignNew(StatsText, STextBlock)
-			.Text(FText::FromString(TEXT("Enable VEUV.Debug.CaptureEnabled to capture builds")))
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.0f)
+			[
+				SAssignNew(StatsText, STextBlock)
+				.Text(FText::FromString(TEXT("Enable VEUV.Debug.CaptureEnabled to capture builds")))
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)
+			[
+				SAssignNew(LogScaleCheckbox, SCheckBox)
+				.IsChecked_Lambda([this]
+				{
+					return PlotViewport.IsValid() && PlotViewport->bLogScale ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
+				{
+					if (PlotViewport.IsValid())
+					{
+						PlotViewport->bLogScale = (State == ECheckBoxState::Checked);
+						PlotViewport->RequestFitToContent();
+						PlotViewport->Invalidate(EInvalidateWidgetReason::Paint);
+					}
+				})
+				.Visibility_Lambda([this]
+				{
+					return CurrentMode == EVEUVVisualizationMode::ErrorPlot ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				[SNew(STextBlock).Text(FText::FromString(TEXT("Log")))]
+			]
 		]
 	];
 
@@ -1235,10 +1260,22 @@ void SVEUVDebugPanel::RebuildMeshData()
 			}
 		}
 
+		if (!Capture->R10GradNormHistory.IsEmpty())
+		{
+			SVEUVPlotViewport::FPlotSeries& R10Loss = Series.AddDefaulted_GetRef();
+			R10Loss.Label = TEXT("R10-GradNorm");
+			R10Loss.Color = FLinearColor(1.0f, 1.0f, 0.0f);
+			for (int32 i = 0; i < Capture->R10GradNormHistory.Num(); i++)
+			{
+				R10Loss.Points.Add(FVector2f(static_cast<float>(i), Capture->R10GradNormHistory[i]));
+			}
+		}
+
 		PlotViewport->BuildPlot(MoveTemp(Series));
 		StatsText->SetText(FText::FromString(FString::Printf(
-			TEXT("R78: %d points, R9: %d points, R9Grad: %d points"),
-			Capture->R78ErrorHistory.Num(), Capture->R9ErrorHistory.Num(), Capture->R9GradNormHistory.Num())));
+			TEXT("R78: %d points, R9: %d points, R9Grad: %d points, R10Grad: %d points"),
+			Capture->R78ErrorHistory.Num(), Capture->R9ErrorHistory.Num(),
+			Capture->R9GradNormHistory.Num(), Capture->R10GradNormHistory.Num())));
 		return;
 	}
 

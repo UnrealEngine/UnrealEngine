@@ -363,6 +363,16 @@ namespace VEUV::Geometry
 		OutPD[7] = Eigen::Vector3f( Y*Z,          X*Z,           X*Y);
 	}
 	
+	inline Eigen::Vector3f SafeOrthogonalize(
+		const Eigen::Vector3f& T1,
+		const Eigen::Vector3f& V,
+		const Eigen::Vector3f& Normal)
+	{
+		Eigen::Vector3f Residual = V - T1 * V.dot(T1);
+		float Len = Residual.norm();
+		return (Len > 1e-6f) ? Residual / Len : Normal.cross(T1).normalized();
+	}
+
 	inline Eigen::Vector3f GetBarycentrics(const Eigen::Vector3f& P, const Eigen::Vector3f& A, const Eigen::Vector3f& B, const Eigen::Vector3f& C)
 	{
 		Eigen::Vector3f EAB = B - A;

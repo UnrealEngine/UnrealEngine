@@ -18,6 +18,7 @@ namespace VEUV
 		TArray<float> R78ErrorHistory;
 		TArray<float> R9ErrorHistory;
 		TArray<float> R9GradNormHistory;
+		TArray<float> R10GradNormHistory;
 
 		/** The full VEUV result */
 		FResult Result;
