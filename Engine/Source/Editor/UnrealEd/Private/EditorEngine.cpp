@@ -1630,6 +1630,11 @@ void UEditorEngine::PreExit()
 
 	FProjectEditorRecord::TearDown();
 
+	if (ITargetPlatformManagerModule* TPM = GetTargetPlatformManager())
+	{
+		ShutdownShaderCompilers(TPM->GetActiveTargetPlatforms());
+	}
+
 	Super::PreExit();
 }
 
