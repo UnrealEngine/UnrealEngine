@@ -12,16 +12,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsSolverExecution)
 
-TAutoConsoleVariable<int32> CVarControlRigPhysicsAllowVisualization(
-	TEXT("ControlRig.Physics.AllowVisualization"),
-#if WITH_EDITOR
-	1,
-#elif UE_BUILD_SHIPPING || UE_BUILD_TEST
-	0,
-#else
-	1,
-#endif
-	TEXT("Master allow-switch for control rig physics visualization. Set to 0 to suppress all debug drawing globally (e.g. for profiling). Defaults to 1 in editor and dev builds, 0 in shipping/test."));
+TAutoConsoleVariable<int> CVarControlRigPhysicsVisualizationOverride(
+	TEXT("ControlRig.Physics.VisualizationOverride"), -1,
+	TEXT("-1 uses the visualization settings from Step Physics Solver, 0 forces visualization to be disabled, 1 forces it to be enabled."));
 
 TAutoConsoleVariable<int> CVarControlRigPhysicsEnableStepSolver(
 	TEXT("ControlRig.Physics.EnableStepSolver"), 1,
@@ -140,72 +133,9 @@ FRigUnit_StepPhysicsSolver_Execute()
 				PhysicsSolver->StepSimulation(
 					ControlRig->GetWorld(), OwningActorPtr, ExecuteContext, Hierarchy, *SolverComponent, 
 					DeltaTimeOverride, SimulationSpaceDeltaTimeOverride, Alpha);
-
-				FRigPhysicsVisualizationSettings1 VisualizationSettings1 = VisualizationSettings;
-
-				if (CVarControlRigPhysicsAllowVisualization.GetValueOnAnyThread() != 0
-					&& RigPhysicsShouldVisualize(VisualizationSettings1))
-				{
-					PhysicsSolver->Draw(
-						ExecuteContext.GetDrawInterface(), SolverComponent->SolverSettings,
-						VisualizationSettings1, ExecuteContext.GetWorld());
-				}
-			}
-		}
-	}
-}
-
-//======================================================================================================================
-FRigVMStructUpgradeInfo FRigUnit_StepPhysicsSolver::GetUpgradeInfo() const
-{
-	FRigUnit_StepPhysicsSolver1 NewNode;
-	NewNode.PhysicsSolverComponentKey = PhysicsSolverComponentKey;
-	NewNode.DeltaTimeOverride = DeltaTimeOverride;
-	NewNode.SimulationSpaceDeltaTimeOverride = SimulationSpaceDeltaTimeOverride;
-	NewNode.Alpha = Alpha;
-	NewNode.VisualizationSettings = VisualizationSettings;
-	return FRigVMStructUpgradeInfo(*this, NewNode);
-}
-
-//======================================================================================================================
-FRigUnit_StepPhysicsSolver1_Execute()
-{
-	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
-	SCOPED_NAMED_EVENT(RigPhysicsSolver_StepSimulation, FColor::Yellow);
-
-	if (!ExecuteContext.Hierarchy)
-	{
-		return;
-	}
-	if (CVarControlRigPhysicsEnableStepSolver.GetValueOnAnyThread() <= 0)
-	{
-		return;
-	}
-
-	URigHierarchy& Hierarchy = *ExecuteContext.Hierarchy;
-
-	FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
-		Hierarchy.FindComponent(PhysicsSolverComponentKey));
-
-	if (SolverComponent)
-	{
-		if (UControlRig* ControlRig = Cast<UControlRig>(Hierarchy.GetOuter()))
-		{
-			// We only set this flag once we start executing, because that's when it matters.
-			// Control rig is responsible for clearing it when the rig is constructed.
-			ControlRig->SetContainsSimulation();
-
-			if (FRigPhysicsSolver* PhysicsSolver = SolverComponent->GetPhysicsSolver())
-			{
-				const USceneComponent* OwningSceneComponent = ControlRig->GetOwningSceneComponent();
-				const AActor* OwningActorPtr = OwningSceneComponent ? OwningSceneComponent->GetOwner() : nullptr;
-
-				PhysicsSolver->StepSimulation(
-					ControlRig->GetWorld(), OwningActorPtr, ExecuteContext, Hierarchy, *SolverComponent, 
-					DeltaTimeOverride, SimulationSpaceDeltaTimeOverride, Alpha);
-
-				if (CVarControlRigPhysicsAllowVisualization.GetValueOnAnyThread() != 0
-					&& RigPhysicsShouldVisualize(VisualizationSettings))
+				int32 VisualizationOverride = CVarControlRigPhysicsVisualizationOverride.GetValueOnAnyThread();
+				if (VisualizationOverride == 1 || 
+					(VisualizationOverride < 0 && VisualizationSettings.bEnableVisualization))
 				{
 					PhysicsSolver->Draw(
 						ExecuteContext.GetDrawInterface(), SolverComponent->SolverSettings,

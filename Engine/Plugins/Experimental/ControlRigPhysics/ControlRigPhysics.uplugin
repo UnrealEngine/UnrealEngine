@@ -31,11 +31,6 @@
 			"Name": "ControlRigPhysics",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "ControlRigPhysicsEditor",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
 		}
 	]
 }

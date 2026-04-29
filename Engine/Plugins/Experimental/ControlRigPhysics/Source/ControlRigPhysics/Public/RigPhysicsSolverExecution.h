@@ -79,7 +79,7 @@ struct FRigUnit_InstantiatePhysics : public FRigUnit_PhysicsBaseMutable
 /**
  * Steps the specified physics solver
  */
-USTRUCT(meta = (DisplayName = "Step Physics Solver", Keywords = "Simulate", Deprecated="5.8"))
+USTRUCT(meta = (DisplayName = "Step Physics Solver", Keywords = "Simulate"))
 struct FRigUnit_StepPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
@@ -118,53 +118,6 @@ struct FRigUnit_StepPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 	// Settings that specify how the solver state should be visualized during/after the step
 	UPROPERTY(meta = (Input))
 	FRigPhysicsVisualizationSettings VisualizationSettings;
-
-	RIGVM_METHOD()
-	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
-};
-
-/**
-* Steps the specified physics solver
-*/
-USTRUCT(meta = (DisplayName = "Step Physics Solver", Keywords = "Simulate"))
-struct FRigUnit_StepPhysicsSolver1 : public FRigUnit_PhysicsBaseMutable
-{
-	GENERATED_BODY()
-
-	FRigUnit_StepPhysicsSolver1()
-	{
-		PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
-		PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
-	}
-
-	RIGVM_METHOD()
-	UE_API virtual void Execute() override;
-
-	// The physics solver that should be stepped
-	UPROPERTY(meta = (Input))
-	FRigComponentKey PhysicsSolverComponentKey;
-
-	// If this is zero, then the execute context time will be used. If this is positive then it will
-	// override the delta time. A negative value will prevent the solver from stepping, but there will
-	// still be update costs associated with the node.
-	UPROPERTY(meta = (Input))
-	float DeltaTimeOverride = 0.0f;
-
-	// If this is zero, then the simulation delta time will be used for evaluating movement of the
-	// simulation space. If this is positive then it will override. This may be needed if the
-	// component movement is being done in parallel, in which case you might need to pass in the
-	// previous time delta here.
-	UPROPERTY(meta = (Input, ClampMin = "0.0"))
-	float SimulationSpaceDeltaTimeOverride = 0.0f;
-
-	// How much of the simulation is combined with the input bone. This currently happens in
-	// component space. Note that the simulation will continue to run, even if alpha = 0
-	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
-	float Alpha = 1.0f;
-
-	// Settings that specify how the solver state should be visualized during/after the step
-	UPROPERTY(meta = (Input))
-	FRigPhysicsVisualizationSettings1 VisualizationSettings;
 };
 
 // Sets the solver's simulation space settings
