@@ -286,11 +286,11 @@ void FUbaJobProcessor::RunTaskWithUba(FDistributedBuildTask* Task)
 	FTaskCommandData& Data = Task->CommandData;
 
 	FString InputFileName = FPaths::GetCleanFilename(Data.InputFileName);
-	FString OutputFileName = FPaths::GetCleanFilename(Data.OutputFileName);
 	FString AppDir = FPaths::GetPath(Data.Command);
 	FStringToUbaStringConversion UbaInputFileNameStr(*InputFileName);
-	float TimeToLive = UbaJobProcessorOptions::bAllowProcessReuse ? UbaJobProcessorOptions::ProcessIdleTime : 0.0f;
-	FString Parameters = FString::Printf(TEXT("\"%s/\" %d 0 \"%s\" \"%s\" %s -TimeToLive=%.1f"), *Data.WorkingDirectory, Data.DispatcherPID, *InputFileName, *OutputFileName, *Data.ExtraCommandArgs, TimeToLive);
+	const float TimeToLive = UbaJobProcessorOptions::bAllowProcessReuse ? UbaJobProcessorOptions::ProcessIdleTime : 0.0f;
+	// UBA appends its own process-reuse flag. Workers that don't care about -TimeToLive should ignore it.
+	const FString Parameters = FString::Printf(TEXT("%s -TimeToLive=%.1f"), *Data.ExtraCommandArgs, TimeToLive);
 
 	uba::Config* Config = Config_Create();
 	uba::ConfigTable* RootTable = Config_RootTable(*Config);
