@@ -60,9 +60,25 @@ void FAnimNextStateTreeEditorModule::StartupModule()
 
 		FTabManager::FTab DebuggerTab(FTabId(UAssetEditorUISubsystem::TopRightTabID), ETabState::ClosedTab);
 		InLayoutExtender.ExtendLayout(FTabId(Workspace::WorkspaceTabs::BottomMiddleDocumentArea), ELayoutExtensionPosition::After, DebuggerTab);		
+		
+		auto StateCentricViewExtension = [](TSharedRef<FTabManager::FSplitter> InSplitter, TSharedRef<FTabManager::FLayoutNode> InSplitterChild)
+		{
+			for (TSharedRef<FTabManager::FLayoutNode> Child : InSplitter->GetChildNodes())
+			{
+				Child->SetLayoutSizeCoefficient(Child->GetSizeCoefficient() * 0.2f);
+			}
 
-		FTabManager::FTab StateCentricViewTab(FTabId(UE::StateTreeEditor::FWorkspaceTabHost::StateCentricViewTabId), ETabState::OpenedTab);
-		InLayoutExtender.ExtendLayout(FTabId(Workspace::WorkspaceTabs::TopMiddleDocumentArea), ELayoutExtensionPosition::Below, StateCentricViewTab);
+			FTabManager::FTab StateCentricViewTab(FTabId(UE::StateTreeEditor::FWorkspaceTabHost::StateCentricViewTabId), ETabState::OpenedTab);
+
+			InSplitter->InsertAfter(InSplitterChild,
+				FTabManager::NewStack()
+				->SetHideTabWell(false)
+				->AddTab(StateCentricViewTab)
+				->SetSizeCoefficient(0.8f)
+			);
+		};
+
+		InLayoutExtender.ExtendSplitter(FTabId(Workspace::WorkspaceTabs::TopMiddleDocumentArea), ESplitterExtensionOrientation::ParentHorizontalSplitter, StateCentricViewExtension);
 	});
 
 	WorkspaceEditorModule.OnExtendToolMenuContext().AddLambda([](const TWeakPtr<Workspace::IWorkspaceEditor>& InWorkspaceEditor, FToolMenuContext& InContext)

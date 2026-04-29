@@ -287,9 +287,25 @@ void FStateTreeEditorModule::StartupModule()
 	{
 		if (UStateCentricViewSettings::IsStateCentricViewEnabled())
 		{
-			FTabManager::FTab StateCentricViewTab(FTabId(UE::StateTreeEditor::FWorkspaceTabHost::StateCentricViewTabId), ETabState::OpenedTab);
-			InExtender.ExtendLayout(FStateTreeEditor::StateTreeViewTabId, ELayoutExtensionPosition::Below, StateCentricViewTab);
-		}
+			auto StateCentricViewExtension = [](TSharedRef<FTabManager::FSplitter> InSplitter, TSharedRef<FTabManager::FLayoutNode> InSplitterChild)
+			{
+				for (TSharedRef<FTabManager::FLayoutNode> Child : InSplitter->GetChildNodes())
+				{
+					Child->SetLayoutSizeCoefficient(Child->GetSizeCoefficient() * 0.2f);
+				}
+
+				FTabManager::FTab StateCentricViewTab(FTabId(UE::StateTreeEditor::FWorkspaceTabHost::StateCentricViewTabId), ETabState::OpenedTab);
+
+				InSplitter->InsertAfter(InSplitterChild,
+					FTabManager::NewStack()
+					->SetHideTabWell(true)
+					->AddTab(StateCentricViewTab)
+					->SetSizeCoefficient(0.8f)
+				);
+			};
+
+			InExtender.ExtendSplitter(FStateTreeEditor::StateTreeViewTabId, ESplitterExtensionOrientation::ParentHorizontalSplitter, StateCentricViewExtension);
+		};
 	};
 	OnRegisterLayoutExtensions().AddLambda(StateCentricViewExtension);
 

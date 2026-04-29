@@ -131,7 +131,7 @@ void FWorkspaceEditor::CreateWidgets()
 	check(DetailsView.IsValid());
 	WorkspaceEditorModule.ApplyWorkspaceDetailsCustomization(StaticCastWeakPtr<IWorkspaceEditor>(this->AsWeak()), DetailsView);
 
-	StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_WorkspaceEditor_Layout_v5")
+	StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_WorkspaceEditor_Layout_v6")
 	->AddArea
 	(
 		FTabManager::NewPrimaryArea()
@@ -170,11 +170,16 @@ void FWorkspaceEditor::CreateWidgets()
 				->SetOrientation(Orient_Vertical)
 				->Split
 				(
-					FTabManager::NewStack()
+					FTabManager::NewSplitter()
 					->SetSizeCoefficient(0.75f)
-					->SetHideTabWell(false)
-					->AddTab(WorkspaceTabs::TopMiddleDocumentArea, ETabState::ClosedTab)
-					->SetExtensionId(WorkspaceTabs::TopMiddleDocumentArea)
+					->SetOrientation(Orient_Horizontal)
+					->Split
+					(
+						FTabManager::NewStack()
+						->SetHideTabWell(false)
+						->AddTab(WorkspaceTabs::TopMiddleDocumentArea, ETabState::ClosedTab)
+						->SetExtensionId(WorkspaceTabs::TopMiddleDocumentArea)
+					)
 				)
 				->Split
 				(

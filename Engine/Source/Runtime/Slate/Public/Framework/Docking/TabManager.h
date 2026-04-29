@@ -461,6 +461,12 @@ class FTabManager : public TSharedFromThis<FTabManager>
 
 			SLATE_API virtual TSharedPtr<FArea> AsArea();
 
+			/** Set layout, shadowed private in child classes to facilitate return `this` function chaining */
+			void SetLayoutSizeCoefficient(float InSizeCoefficient) { SizeCoefficient = InSizeCoefficient; }
+
+			/** Set layout, shadowed private in child classes to facilitate return `this` function chaining */
+			void SetLayoutMinSize(float InMinSize) { MinSize = InMinSize; }
+
 			float GetSizeCoefficient() const { return SizeCoefficient; }
 
 			float GetMinSize() const { return MinSize; }
@@ -618,6 +624,10 @@ class FTabManager : public TSharedFromThis<FTabManager>
 				bool bHideTabWell;
 				FTabId ForegroundTabId;
 				FName ExtensionId;
+
+			private:
+				void SetLayoutSizeCoefficient(float InSizeCoefficient) { FLayoutNode::SetLayoutSizeCoefficient(InSizeCoefficient); };
+				void SetLayoutMinSize(float InMinSize) { FLayoutNode::SetLayoutMinSize(InMinSize); };
 		};
 
 
@@ -685,6 +695,10 @@ class FTabManager : public TSharedFromThis<FTabManager>
 
 				EOrientation Orientation;
 				TArray< TSharedRef<FLayoutNode> > ChildNodes;
+
+			private:
+				void SetLayoutSizeCoefficient(float InSizeCoefficient) { FLayoutNode::SetLayoutSizeCoefficient(InSizeCoefficient); };
+				void SetLayoutMinSize(float InMinSize) { FLayoutNode::SetLayoutMinSize(InMinSize); };
 		};
 
 		struct FPanelDrawerSize

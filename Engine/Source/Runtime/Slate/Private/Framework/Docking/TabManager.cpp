@@ -612,11 +612,28 @@ void FTabManager::FLayout::ProcessExtensions(const FLayoutExtender& Extender)
 		{
 			for (TSharedRef<FTabManager::FArea>& Area : Layout.Areas)
 			{
-				Gather(*Area);
+				Gather(*Area, nullptr, nullptr, nullptr, nullptr);
 			}
 		}
 
-		void Gather(FTabManager::FSplitter& Splitter)
+		/**
+		 * Recursively gather stack / splitter relationships 
+		 * We gather both parent and child when considering orientation
+		 * As the child for a given orientation may be far removed from the leaf stack.
+		 * Ex: Horizontal { V1{}, V2{ Va{}, Vb{}, Vc{ [MyWidget] } }, V3{} }   (V = Vertical)
+		 *   - If we want to insert horizontally after MyWidget, we want to insert after V2.
+		 * 
+		 * @param Splitter					- Immediate parent splitter
+		 * @param ParentHorizontalSplitter	- First horizontal splitter parent
+		 * @param HorizontalSplitterChild	- First horizontal splitter parent's child node containing us
+		 * @param ParentVerticalSplitter	- First vertical splitter parent
+		 * @param VerticalSplitterChild		- First vertical splitter parent's child node containing us
+		 */
+		void Gather(FTabManager::FSplitter& Splitter
+			, FTabManager::FSplitter* ParentHorizontalSplitter
+			, FTabManager::FLayoutNode* HorizontalSplitterChild
+			, FTabManager::FSplitter* ParentVerticalSplitter
+			, FTabManager::FLayoutNode* VerticalSplitterChild)
 		{
 			for (TSharedRef<FTabManager::FLayoutNode>& Child : Splitter.ChildNodes)
 			{
@@ -624,6 +641,26 @@ void FTabManager::FLayout::ProcessExtensions(const FLayoutExtender& Extender)
 				if (Stack.IsValid())
 				{
 					StackToParentSplitterMap.Add(Stack.Get(), &Splitter);
+					
+					// Capture our parent splitter per orientation, and if it exists parent per other orientation
+					if (Splitter.GetOrientation() == Orient_Horizontal)
+					{
+						StackToHorizontalParentSplitterMap.Add(Stack.Get(), { &Splitter, Stack.Get() });
+
+						if (ParentVerticalSplitter)
+						{
+							StackToVerticalParentSplitterMap.Add(Stack.Get(), { ParentVerticalSplitter, VerticalSplitterChild });
+						}
+					}
+					else if (Splitter.GetOrientation() == Orient_Vertical)
+					{
+						StackToVerticalParentSplitterMap.Add(Stack.Get(), { &Splitter, Stack.Get() });
+
+						if (ParentHorizontalSplitter)
+						{
+							StackToHorizontalParentSplitterMap.Add(Stack.Get(), { ParentHorizontalSplitter, HorizontalSplitterChild });
+						}
+					}
 
 					AllStacks.Add(Stack.Get());
 
@@ -638,14 +675,22 @@ void FTabManager::FLayout::ProcessExtensions(const FLayoutExtender& Extender)
 				TSharedPtr<FTabManager::FSplitter> ChildSplitter = Child->AsSplitter();
 				if (ChildSplitter.IsValid())
 				{
-					Gather(*ChildSplitter);
+					Gather(*ChildSplitter
+						, Splitter.GetOrientation() == Orient_Horizontal ? &Splitter : ParentHorizontalSplitter
+						, Splitter.GetOrientation() == Orient_Horizontal ? ChildSplitter.Get() : HorizontalSplitterChild
+						, Splitter.GetOrientation() == Orient_Vertical ? &Splitter : ParentVerticalSplitter
+						, Splitter.GetOrientation() == Orient_Vertical ? ChildSplitter.Get() : VerticalSplitterChild);
 					continue;
 				}
 
 				TSharedPtr<FTabManager::FArea> Area = Child->AsArea();
 				if (Area.IsValid())
 				{
-					Gather(*Area);
+					Gather(*Area
+						, Splitter.GetOrientation() == Orient_Horizontal ? &Splitter : ParentHorizontalSplitter
+						, Splitter.GetOrientation() == Orient_Horizontal ? Area.Get() : HorizontalSplitterChild
+						, Splitter.GetOrientation() == Orient_Vertical ? &Splitter : ParentVerticalSplitter
+						, Splitter.GetOrientation() == Orient_Vertical ? Area.Get() : VerticalSplitterChild);
 					continue;
 				}
 			}
@@ -657,6 +702,8 @@ void FTabManager::FLayout::ProcessExtensions(const FLayoutExtender& Extender)
 		}
 
 		TMap<FTabManager::FStack*, FTabManager::FSplitter*> StackToParentSplitterMap;
+		TMap<FTabManager::FStack*, TPair<FTabManager::FSplitter*, FTabManager::FLayoutNode*>> StackToHorizontalParentSplitterMap;
+		TMap<FTabManager::FStack*, TPair<FTabManager::FSplitter*, FTabManager::FLayoutNode*>> StackToVerticalParentSplitterMap;
 		TArray<FTabManager::FStack*> AllStacks;
 		TSet<FTabId> AllDefinedTabs;
 	};
@@ -679,6 +726,8 @@ void FTabManager::FLayout::ProcessExtensions(const FLayoutExtender& Extender)
 
 		// This is the per-tab extension section
 		FSplitter* ParentSplitter = AllTabs.StackToParentSplitterMap.FindRef(Stack);
+		TPair<FSplitter*, FLayoutNode*> ParentHorizontalSplitter = AllTabs.StackToHorizontalParentSplitterMap.FindRef(Stack);
+		TPair<FSplitter*, FLayoutNode*> ParentVerticalSplitter = AllTabs.StackToVerticalParentSplitterMap.FindRef(Stack);
 		for (int32 TabIndex = 0; TabIndex < Stack->Tabs.Num();)
 		{
 			FTabId TabId = Stack->Tabs[TabIndex].TabId;
@@ -702,41 +751,53 @@ void FTabManager::FLayout::ProcessExtensions(const FLayoutExtender& Extender)
 					Stack->Tabs.Insert(NewTab, TabIndex++);
 				}
 			}
-
 	
+			auto InsertSplitterTabs = [&](FSplitter* Splitter, FLayoutNode* SplitterChild, ELayoutExtensionPosition ExtensionPosition)
+			{
+				Extender.FindTabExtensions(TabId, ExtensionPosition, OUT ExtendedTabs);
+				if (ExtendedTabs.Num())
+				{
+					for (FTab& NewTab : ExtendedTabs)
+					{
+						if (!AllTabs.Contains(NewTab.TabId))
+						{
+							if (ExtensionPosition == ELayoutExtensionPosition::Above)
+							{
+								Splitter->InsertBefore(SplitterChild->AsShared(),
+									FTabManager::NewStack()
+									->SetHideTabWell(true)
+									->AddTab(NewTab)
+								);
+							}
+							else if (ExtensionPosition == ELayoutExtensionPosition::Below)
+							{
+								Splitter->InsertAfter(SplitterChild->AsShared(),
+									FTabManager::NewStack()
+									->SetHideTabWell(true)
+									->AddTab(NewTab)
+								);
+							}
+						}
+					}
+				}
+			};
+
 			if (ParentSplitter)
 			{
-				Extender.FindTabExtensions(TabId, ELayoutExtensionPosition::Below, ExtendedTabs);
-				if (ExtendedTabs.Num())
-				{
-					for (FTab& NewTab : ExtendedTabs)
-					{
-						if (!AllTabs.Contains(NewTab.TabId))
-						{
-							ParentSplitter->InsertAfter(Stack->AsShared(),
-								FTabManager::NewStack()
-								->SetHideTabWell(true)
-								->AddTab(NewTab)
-							);
-						}
-					}
-				}
+				InsertSplitterTabs(ParentSplitter, Stack, ELayoutExtensionPosition::Above);
+				InsertSplitterTabs(ParentSplitter, Stack, ELayoutExtensionPosition::Below);
 
-				Extender.FindTabExtensions(TabId, ELayoutExtensionPosition::Above, ExtendedTabs);
-				if (ExtendedTabs.Num())
-				{
-					for (FTab& NewTab : ExtendedTabs)
-					{
-						if (!AllTabs.Contains(NewTab.TabId))
-						{
-							ParentSplitter->InsertBefore(Stack->AsShared(),
-								FTabManager::NewStack()
-								->SetHideTabWell(true)
-								->AddTab(NewTab)
-							);
-						}
-					}
-				}
+				Extender.ExtendSplitter(ParentSplitter, Stack, TabId, ESplitterExtensionOrientation::ParentSplitter);
+			}
+
+			if (ParentHorizontalSplitter.Key)
+			{
+				Extender.ExtendSplitter(ParentHorizontalSplitter.Key, ParentHorizontalSplitter.Value, TabId, ESplitterExtensionOrientation::ParentHorizontalSplitter);
+			}
+
+			if (ParentVerticalSplitter.Key)
+			{
+				Extender.ExtendSplitter(ParentVerticalSplitter.Key, ParentVerticalSplitter.Value, TabId, ESplitterExtensionOrientation::ParentVerticalSplitter);
 			}
 		}
 
