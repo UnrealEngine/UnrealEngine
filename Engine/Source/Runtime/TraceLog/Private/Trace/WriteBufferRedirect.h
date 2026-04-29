@@ -62,7 +62,8 @@ TWriteBufferQueue<BufferSize>::~TWriteBufferQueue()
 template <uint16 BufferSize>
 FWriteBuffer* TWriteBufferQueue<BufferSize>::AllocBuffer()
 {
-	const uint16 UsableBufferSize = BufferSize - sizeof(FWriteBuffer);
+	constexpr uint16 Align = uint16(alignof(FWriteBuffer));
+	constexpr uint16 UsableBufferSize = (BufferSize - sizeof(FWriteBuffer)) & ~uint16(Align - 1);
 
 	uint8* AllocBase = (uint8*) Writer_MemoryAllocate(BufferSize, PLATFORM_CACHE_LINE_SIZE);
 
