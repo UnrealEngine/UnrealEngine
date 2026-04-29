@@ -194,21 +194,6 @@ void FSimpleViewTimeline::EnableSimpleView(const bool bInEnable)
 			FSimpleViewTabAutosizeHelper::SetParentDockTabStackTabWellHiddenIfOnlyTab(ExistingTabRef, true);
 
 			ExistingTabRef->SetAutosizePolicy(EDockTabAutosizePolicy::VerticalOnly);
-
-			/*const bool bFloating = TabAutosizer.IsTabFloating(ExistingTabRef);
-			if (bFloating)
-			{*/
-				// One-time fit for the floating window
-				//TabAutosizer.RegisterAutoSizeTimer(ExistingTabRef);
-			/*}
-			else
-			{
-				// We are docked, do a one-time snap-to-content
-				TabAutosizer.RegisterResetAutosizeTimer(ExistingTabRef, false);
-			}*/
-
-			const TSharedRef<SWidget> WidgetToFucus = SimpleViewWidget.IsValid() ? SimpleViewWidget.ToSharedRef() : GenerateWidget();
-			FSlateApplication::Get().SetKeyboardFocus(WidgetToFucus);
 		}
 		else // Setup full Sequencer
 		{
@@ -220,9 +205,6 @@ void FSimpleViewTimeline::EnableSimpleView(const bool bInEnable)
 			FSimpleViewTabAutosizeHelper::SetParentDockTabStackTabWellHiddenIfOnlyTab(ExistingTab.ToSharedRef(), false);
 
 			ExistingTabRef->SetAutosizePolicy(EDockTabAutosizePolicy::None);
-
-			const TSharedRef<SWidget> WidgetToFucus = Sequencer->GetSequencerWidget();
-			FSlateApplication::Get().SetKeyboardFocus(WidgetToFucus);
 		}
 	}
 
