@@ -56,6 +56,14 @@ namespace VEUV
 	class FCharting
 	{
 	public:
+		/**
+		 * Creates separate charts for folded/overlapping UVs
+		 * @param Grid Parent grid
+		 * @param SolveContext Solution to chart for
+		 * @param Vertices Mesh vertices, must be cut to the voxel grid
+		 * @param Faces Mesh faces, must be cut to the voxel grid
+		 * @param VertexVoxelIndices All vertex voxel associations
+		 */
 		static void FillCharts(
 			FVoxelGrid& Grid,
 			FGlobalSolveContext& SolveContext,
@@ -63,8 +71,25 @@ namespace VEUV
 			const TArray<Eigen::Vector3i>& Faces,
 			const TArray<int32>& VertexVoxelIndices
 		);
-		
+
+		/**
+		 * Get the first voxel that has the lowest cut to the current visitation context
+		 * @param Grid Parent grid
+		 * @param Charting Current context
+		 * @return {, INDEX_NONE} if none available
+		 */
 		static FTraversalInfo TraverseLowestCut(
+			const FVoxelGrid& Grid,
+			FChartTraversalContext& Charting
+		);
+
+		/**
+		 * Get the first unvisited voxel
+		 * @param Grid Parent grid
+		 * @param Charting Current context
+		 * @return INDEX_NONE if none available
+		 */
+		static int32 FirstUnvisited(
 			const FVoxelGrid& Grid,
 			FChartTraversalContext& Charting
 		);
