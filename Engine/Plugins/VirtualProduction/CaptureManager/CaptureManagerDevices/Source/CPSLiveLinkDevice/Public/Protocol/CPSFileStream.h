@@ -2,44 +2,7 @@
 
 #pragma once
 
-#include "ExportClient/ExportClient.h"
+#include "Misc/CoreMiscDefines.h"
+UE_DEPRECATED_HEADER(5.8, "This header has moved to CaptureManagerCPSClient. Include \"CPSFileStream.h\" from the CaptureManagerCPSClient module instead.")
 
-namespace UE::CaptureManager
-{
-
-class CPSLIVELINKDEVICE_API FCPSFileStream : public UE::CaptureManager::FBaseStream
-{
-public:
-
-	DECLARE_DELEGATE_OneParam(FReportProgress, float InProgress);
-	DECLARE_DELEGATE_OneParam(FExportFinished, UE::CaptureManager::TProtocolResult<void> InResult);
-
-	FCPSFileStream(FString InBaseDir, uint64 InSize);
-
-	virtual TProtocolResult<void> StartFile(const FString& InTakeName, const FString& InFileName) override;
-
-	virtual TProtocolResult<void> ProcessData(const FString& InTakeName, const FString& InFileName, const TConstArrayView<uint8>& InData) override;
-	virtual TProtocolResult<void> FinishFile(const FString& InTakeName, const FString& InFileName, const TStaticArray<uint8, 16>& InHash) override;
-
-	virtual void Finalize(UE::CaptureManager::TProtocolResult<void> InResult) override;
-
-	void SetExportFinished(FExportFinished InExportFinished);
-	void SetProgressHandler(FReportProgress InReportProgress);
-
-private:
-
-	void ReportProgressStep(const FString& InFileName, const uint32 InArrivedSize);
-
-	FString BaseDir;
-	TUniquePtr<FArchive> Writer;
-	TUniquePtr<FMD5> MD5Generator;
-
-	uint64 TotalExportExpectedSize;
-	uint64 TotalExportArrivedSize;
-
-	FExportFinished OnExportFinished;
-	FReportProgress OnReportProgress;
-};
-
-}
-
+#include "CPSFileStream.h"

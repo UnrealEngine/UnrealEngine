@@ -28,6 +28,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "CaptureManagerCPSClient",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "CaptureManagerPipeline",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
