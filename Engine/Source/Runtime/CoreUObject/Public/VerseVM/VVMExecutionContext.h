@@ -94,16 +94,4 @@ private:
 #endif
 };
 
-#if WITH_VERSE_BPVM
-// Verse bytecode and AutoRTFM transactions must run on the game thread.
-// Construct an FEnsureGameThreadScope to `ensure` that it is safe to run Verse.
-struct FEnsureGameThreadScope
-{
-	bool bOriginalValue;
-
-	COREUOBJECT_API FEnsureGameThreadScope();
-	COREUOBJECT_API ~FEnsureGameThreadScope();
-};
-#endif
-
 } // namespace verse

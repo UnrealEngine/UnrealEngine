@@ -14,7 +14,6 @@
 #include "UObject/UnrealType.h"
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMEngineEnvironment.h"
-#include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMInstantiationContext.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackageName.h"
@@ -916,8 +915,6 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 	}
 
 #if WITH_VERSE_BPVM
-	verse::FEnsureGameThreadScope EnsureGameThreadScope;
-
 	if (InitInstanceFunction)
 	{
 		// Make sure the function has been loaded and PostLoaded
