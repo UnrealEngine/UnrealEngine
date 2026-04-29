@@ -181,12 +181,15 @@ namespace BuoyancyAlgorithms
 		const Chaos::FVec3& WaterVel, const Chaos::FVec3& WaterN, Chaos::FVec3& OutDeltaV, Chaos::FVec3& OutDeltaW);
 
 	// given a particle, loop over the contained shapes and accumulate force/torque/submerged CoM values
+	// Drag/lift and buoyancy forces are output separately to allow semi-implicit drag integration.
 	template <typename SamplerType>
 	void ComputeSubmergedVolumeAndForcesForParticle(FBuoyancyParticleData& ParticleData,
 		const Chaos::FGeometryParticleHandle* SubmergedParticle, const Chaos::FGeometryParticleHandle* WaterParticle,
 		TSharedPtr<SamplerType> WaterSampler,
 		const Chaos::FPBDRigidsEvolution& Evolution, const float DeltaSeconds, const float WaterDensity, const float WaterDrag, const float WaterLift,
-		float& OutTotalParticleVol, float& OutTotalSubmergedVol, Chaos::FVec3& OutTotalSubmergedCoM, Chaos::FVec3& OutTotalForce, Chaos::FVec3& OutTotalTorque);
+		float& OutTotalParticleVol, float& OutTotalSubmergedVol, Chaos::FVec3& OutTotalSubmergedCoM,
+		Chaos::FVec3& OutTotalDragForce, Chaos::FVec3& OutTotalDragTorque,
+		Chaos::FVec3& OutTotalBuoyancyForce, Chaos::FVec3& OutTotalBuoyancyTorque);
 
 	// given a shape, compute the submerged volume and accumulate forces
 	// this is done in a single function call because of the iterative nature of the algorithm
@@ -198,7 +201,7 @@ namespace BuoyancyAlgorithms
 		const Chaos::FRigidTransform3 &ShapeWorldTransform, TSharedPtr<SamplerType> WaterSampler,
 		float& OutSubmergedVol, Chaos::FVec3& OutSubmergedCoM,
 		Chaos::FVec3& OutForce, Chaos::FVec3& OutTorque,
-		Chaos::FVec3& OutBouyancyForce, Chaos::FVec3& OutBuoyancyTorque);
+		Chaos::FVec3& OutBuoyancyForce, Chaos::FVec3& OutBuoyancyTorque);
 
 	// find intersection points between a plane and aabbox
 	template <typename ShapeType>
@@ -278,7 +281,7 @@ namespace BuoyancyAlgorithms
 
 		// go with the flow combined drag and lift
 		// https://www.yousufsoliman.com/projects/download/going-with-the-flow.pdf
-		// const FVec3 ForceFromWaterVelocity = .5 * WaterDensity * RelativeVelocityMag * RelativeVelocity.Dot(TriNormal) * TriNormal * WaterDrag * TriArea;	
+		// const FVec3 ForceFromWaterVelocity = .5 * WaterDensity * RelativeVelocityMag * RelativeVelocity.Dot(TriNormal) * TriNormal * WaterDrag * TriArea;
 
 		// https://www.cemyuksel.com/research/waveparticles/cem_yuksel_dissertation.pdf
 		const float FluidA = TriArea * RelativeVelocity.Dot(TriNormal) / RelativeVelocityMag;
@@ -286,8 +289,8 @@ namespace BuoyancyAlgorithms
 
 		const Chaos::FVec3 LiftCrossProd = TriNormal.Cross(RelativeVelocity);
 		const float LiftCrossProdLength = LiftCrossProd.Length();
-		
-		Chaos::FVec3 LiftForce = {0.0, 0.0, 0.0};		
+
+		Chaos::FVec3 LiftForce = {0.0, 0.0, 0.0};
 		if (LiftCrossProdLength > SMALL_NUMBER)
 		{
 			LiftForce = .5 * WaterDensity * RelativeVelocityMag * RelativeVelocity.Cross(LiftCrossProd / LiftCrossProdLength) * FluidA * WaterLift;
