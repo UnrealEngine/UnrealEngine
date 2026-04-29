@@ -156,13 +156,12 @@ public:
 
 
 	/**
-	* Maximum number of triangles allowed per section. This is used to control the automatic partitioning of the imported mesh into manageable sections.
+	* Maximum number of triangles allowed per section. This is used to control the partitioning of the imported mesh into manageable sections.
 	* These sections can later be combined and split out manually as desired with the Split and Merge tools.
 	*
-	* This is only available if the Sections Generation is set to Automatic.
+	* When Sections Generation is Explicit, blocks creation when above limit.
 	*/
-	UPROPERTY(EditAnywhere, Category=Sections,
-		meta=(EditCondition="SectionsGeneration == ECreateRectangleSectionsGenerationMode::Automatic", EditConditionHides, DisplayName="Max Triangles"))
+	UPROPERTY(EditAnywhere, Category=Sections, meta=(DisplayName="Max Triangles", ClampMin=2, UIMax=1000000))
 	int32 MaxTrianglesPerSection = 500 * 500 * 2;
 
 
@@ -241,7 +240,7 @@ private:
 // -------------------------------------------------------------------------------------------------------------------------
 
 /**
-* Basic functionality used creating and placing a MegaMesh.  Derive from this class and override functions such as GenerateAsset(),
+* Basic functionality used creating and placing a MeshPartition.  Derive from this class and override functions such as GenerateAsset(),
 * for example see MeshPartition::UCreateRectangleMeshTool
 */
 UCLASS(MinimalAPI)
@@ -298,7 +297,12 @@ protected:
 	
 	virtual void UpdatePreview();
 
-	virtual void UpdateDisplayMessage() const;
+	// Refresh the host's display w/ result of BuildDisplayMessage()
+	UE_API void UpdateDisplayMessage() const;
+
+	// Override to set tool-specific warning messages
+	virtual void BuildDisplayMessage(FText& OutMessage) const
+	{}
 
 
 	virtual void GenerateAsset() {};
@@ -390,6 +394,7 @@ public:
 	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 	UE_API virtual void GenerateAsset() override;
+	UE_API virtual bool CanAccept() const override;
 
 protected:
 
@@ -398,9 +403,12 @@ protected:
 
 	UE_API virtual void GeneratePreviewMesh(FDynamicMesh3* OutMesh) const override;
 
+	// Validate that the current configuration is buildable / within triangle limits
+	UE_API bool IsConfigurationValid(FText* OutErrorMessage = nullptr) const;
+
 	void RenderSections(IToolsContextRenderAPI* RenderAPI) const;
 
-	virtual void UpdateDisplayMessage() const override;
+	UE_API virtual void BuildDisplayMessage(FText& OutMessage) const override;
 	FMegaMeshRectangleGeneratorParams GetGeneratorParams() const ;
 
 	TArray<FSectionInfo> SectionInfos;
