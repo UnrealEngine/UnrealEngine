@@ -4,21 +4,24 @@
 
 #include "Filters/SequencerTrackFilterBase.h"
 
-/**  */
+/** Persistent hide/isolate identity for a Sequencer outliner node. */
 struct FSequencerFilterPersistentPath
 {
 	FString StableRootPath;
+	FString SectionDisambiguator;
 	FString RelativeSuffix;
 
 	FSequencerFilterPersistentPath() = default;
-	FSequencerFilterPersistentPath(FString InStableRootPath, FString InRelativeSuffix)
+	FSequencerFilterPersistentPath(FString InStableRootPath, FString InSectionDisambiguator, FString InRelativeSuffix)
 		: StableRootPath(MoveTemp(InStableRootPath))
+		, SectionDisambiguator(MoveTemp(InSectionDisambiguator))
 		, RelativeSuffix(MoveTemp(InRelativeSuffix))
 	{}
 
 	friend bool operator==(const FSequencerFilterPersistentPath& InA, const FSequencerFilterPersistentPath& InB)
 	{
 		return InA.StableRootPath == InB.StableRootPath
+			&& InA.SectionDisambiguator == InB.SectionDisambiguator
 			&& InA.RelativeSuffix == InB.RelativeSuffix;
 	}
 
@@ -29,12 +32,15 @@ struct FSequencerFilterPersistentPath
 
 	friend uint32 GetTypeHash(const FSequencerFilterPersistentPath& InPath)
 	{
-		return HashCombine(GetTypeHash(InPath.StableRootPath), GetTypeHash(InPath.RelativeSuffix));
+		return HashCombine(
+			HashCombine(GetTypeHash(InPath.StableRootPath), GetTypeHash(InPath.SectionDisambiguator)),
+			GetTypeHash(InPath.RelativeSuffix)
+		);
 	}
 
 	bool IsValid() const
 	{
-		return !StableRootPath.IsEmpty() || !RelativeSuffix.IsEmpty();
+		return !StableRootPath.IsEmpty() || !SectionDisambiguator.IsEmpty() || !RelativeSuffix.IsEmpty();
 	}
 };
 
