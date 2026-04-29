@@ -4109,9 +4109,17 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 	PrototypePixel.SamplerType = SamplerType;
 
 	FTextureRead PrototypeCompute = PrototypePixel;
-	PrototypeCompute.Mode = ETextureReadMode::Derivatives;
-	PrototypeCompute.TexCoordDdx = AnalyticalPartialDerivative(TexCoord, EDerivativeAxis::X);
-	PrototypeCompute.TexCoordDdy = AnalyticalPartialDerivative(TexCoord, EDerivativeAxis::Y);
+
+	FValueRef AnalyticalDdx = TryAnalyticalPartialDerivative(TexCoord, EDerivativeAxis::X);
+	FValueRef AnalyticalDdy = AnalyticalDdx.IsValid() ? TryAnalyticalPartialDerivative(TexCoord, EDerivativeAxis::Y) : FValueRef{};
+	const bool bHasAnalyticDerivatives = AnalyticalDdy.IsValid(); // we checked DDX already
+
+	if (bHasAnalyticDerivatives)
+	{
+		PrototypeCompute.Mode = ETextureReadMode::Derivatives;
+		PrototypeCompute.TexCoordDdx = AnalyticalDdx;
+		PrototypeCompute.TexCoordDdy = AnalyticalDdy;
+	}
 
 	FTextureRead PrototypeVertex = PrototypePixel;
 	PrototypeVertex.Mode = ETextureReadMode::MipLevel;
@@ -4123,9 +4131,17 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 		PrototypePixel.Mode = ETextureReadMode::MipBias;
 		PrototypePixel.MipValue = ViewMaterialTextureMipBias;
 
-		FValueRef Exp2ViewMaterialTextureMipBias = Operator(UO_Exponential2, ViewMaterialTextureMipBias);
-		PrototypeCompute.TexCoordDdx = Operator(BO_Multiply, PrototypeCompute.TexCoordDdx, Exp2ViewMaterialTextureMipBias);
-		PrototypeCompute.TexCoordDdy = Operator(BO_Multiply, PrototypeCompute.TexCoordDdy, Exp2ViewMaterialTextureMipBias);
+		if (bHasAnalyticDerivatives)
+		{
+			FValueRef Exp2ViewMaterialTextureMipBias = Operator(UO_Exponential2, ViewMaterialTextureMipBias);
+			PrototypeCompute.TexCoordDdx = Operator(BO_Multiply, PrototypeCompute.TexCoordDdx, Exp2ViewMaterialTextureMipBias);
+			PrototypeCompute.TexCoordDdy = Operator(BO_Multiply, PrototypeCompute.TexCoordDdy, Exp2ViewMaterialTextureMipBias);
+		}
+		else
+		{
+			PrototypeCompute.Mode = ETextureReadMode::MipBias;
+			PrototypeCompute.MipValue = ViewMaterialTextureMipBias;
+		}
 	}
 
 	if (IsVirtualSamplerType(SamplerType))
@@ -4202,11 +4218,19 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 	PrototypePixel.SamplerType = SamplerType;
 
 	FTextureRead PrototypeCompute = PrototypePixel;
-	PrototypeCompute.Mode = ETextureReadMode::Derivatives;
 
-	FValueRef Exp2MipBias = Operator(UO_Exponential2, MipBias);
-	PrototypeCompute.TexCoordDdx = Operator(BO_Multiply, AnalyticalPartialDerivative(TexCoord, EDerivativeAxis::X), Exp2MipBias);
-	PrototypeCompute.TexCoordDdy = Operator(BO_Multiply, AnalyticalPartialDerivative(TexCoord, EDerivativeAxis::Y), Exp2MipBias);
+	FValueRef AnalyticalDdx = TryAnalyticalPartialDerivative(TexCoord, EDerivativeAxis::X);
+	FValueRef AnalyticalDdy = AnalyticalDdx.IsValid() ? TryAnalyticalPartialDerivative(TexCoord, EDerivativeAxis::Y) : FValueRef{};
+	const bool bHasAnalyticDerivatives = AnalyticalDdy.IsValid(); // we checked DDX already
+
+	if (bHasAnalyticDerivatives)
+	{
+		const FValueRef Exp2MipBias = Operator(UO_Exponential2, MipBias);
+		PrototypeCompute.Mode = ETextureReadMode::Derivatives;
+		PrototypeCompute.TexCoordDdx = Operator(BO_Multiply, AnalyticalDdx, Exp2MipBias);
+		PrototypeCompute.TexCoordDdy = Operator(BO_Multiply, AnalyticalDdy, Exp2MipBias);
+	}
+	// else: PrototypeCompute keeps Mode=MipBias from the PrototypePixel copy.
 
 	if (IsVirtualSamplerType(SamplerType))
 	{
@@ -4281,7 +4305,12 @@ FValueRef FEmitter::PartialDerivative(FValueRef Value, EDerivativeAxis Axis)
 	FValueRef HwDerivative = EmitPrototype(*this, HwDerivativeProto);
 
 	// Compute the analytical derivative for stages that don't support hardware derivatives.
-	FValueRef AnalyticalDerivative = AnalyticalPartialDerivative(Value, Axis);
+	// Falls back to hardware derivative if we have no analytic derivatives for the expression.
+	FValueRef AnalyticalDerivative = TryAnalyticalPartialDerivative(Value, Axis);
+	if (!AnalyticalDerivative.IsValid())
+	{
+		AnalyticalDerivative = HwDerivative;
+	}
 
 	// Emit the stage switch instruction so that analytical derivatives are used on stages that support it and hardware
 	// derivatives in the other stages.  Note that hardware derivatives throw errors on the vertex stage downstream, but
@@ -4294,7 +4323,9 @@ FValueRef FEmitter::PartialDerivative(FValueRef Value, EDerivativeAxis Axis)
 	return StageSwitch(Value->Type, StageValues);
 }
 
-static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis Axis)
+static FValueRef AnalyticalPartialDerivativeImpl(FEmitter& E, FValueRef Value, EDerivativeAxis Axis, bool bReportErrors);
+
+static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis Axis, bool bReportErrors)
 {
 	EScalarKind OpScalarKind = Op->Type.GetPrimitive().ScalarKind;
 
@@ -4318,9 +4349,24 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 		H = nullptr;
 	}
 
-	FValue* dF = F && !F->Type.IsBoolean() ? E.AnalyticalPartialDerivative(F, Axis).Value : nullptr; // Note: select's first argument is a boolean, avoid making the derivative then
-	FValue* dG = E.AnalyticalPartialDerivative(G, Axis);
-	FValue* dH = E.AnalyticalPartialDerivative(H, Axis);
+	// Pre-differentiate all operands.
+	// Early out if any analytic derivatives can't be calculated.
+	// Note: Avoid making derivative for first argument F when it is a boolean (eg TO_Select).
+	const FValueRef dF = F && !F->Type.IsBoolean() ? AnalyticalPartialDerivativeImpl(E, F, Axis, bReportErrors) : FValueRef{};
+	if (!dF.IsValid())
+	{
+		return dF;
+	}
+	const FValueRef dG = AnalyticalPartialDerivativeImpl(E, G, Axis, bReportErrors);
+	if (!dG.IsValid())
+	{
+		return dG;
+	}
+	const FValueRef dH = AnalyticalPartialDerivativeImpl(E, H, Axis, bReportErrors);
+	if (!dH.IsValid())
+	{
+		return dH;
+	}
 
 	// Convenience local functions as multiplications and division operations are common in derivatives.
 	auto Zero = [&E, OpScalarKind] () { return E.ConstantZero(OpScalarKind); };
@@ -4497,7 +4543,7 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 
 		// d/dx min(f(x), g(x)) = f'(x) if f(x) < g(x), else g'(x)
 		case BO_Min:
-			return E.Select(E.LessThan( F, G), dF, dG);
+			return E.Select(E.LessThan(F, G), dF, dG);
 
 		// d/dx pow(f(x), g(x)) = f(x)^g(x) * (g'(x) * ln(f(x)) + g(x) * f'(x) / f(x))
 		case BO_Pow:
@@ -4549,8 +4595,12 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 		// smoothstep(f(x), g(x), h(x)) = 3 z^2 - 2 z^3  with z = saturate((h - f) / (g - f))
 		case TO_Smoothstep:
 		{
-			FValue* Z  = E.Saturate(E.Divide(E.Subtract(H, F), E.Subtract(G, F)));
-			FValue* dZ = E.AnalyticalPartialDerivative(Z, Axis);
+			const FValueRef Z  = E.Saturate(E.Divide(E.Subtract(H, F), E.Subtract(G, F)));
+			const FValueRef dZ = AnalyticalPartialDerivativeImpl(E, Z, Axis, bReportErrors);
+			if (!dZ.IsValid())
+			{
+				return dZ;
+			}
 			// d/dx 3 z(x)^2 - 2 z(x)^3 = 6 * z(x) * z'(x) - 6 * z(x)^2 * z'(x) = 6 * (z(x) - z(x)^2) * z'(x)
 			return E.Multiply(dZ, E.Multiply(Constant(6), E.Subtract(Z, E.Multiply(Z, Z))));
 		}
@@ -4576,52 +4626,68 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 	}
 }
 
-FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis Axis)
+static FValueRef AnalyticalPartialDerivativeImpl(FEmitter& E, FValueRef Value, EDerivativeAxis Axis, bool bReportErrors)
 {
-	// Any operation on poison arguments is a poison.
+	// Transparently propagate null or poison inputs.
 	if (!Value.IsValid())
 	{
 		return Value;
 	}
 
-	// Differentiation is only valid on primitive types.
+	// Non-float values have no analytical derivative.
 	if (!Value->Type.IsAnyFloat())
 	{
-		Errorf(Value, TEXT("Trying to differentiate a value of type `%s` is invalid. Expected a float type."), *Value->Type.GetSpelling());
-		return Poison();
+		if (bReportErrors)
+		{
+			E.Errorf(Value, TEXT("Trying to differentiate a value of type `%s` is invalid. Expected a float type."), *Value->Type.GetSpelling());
+		}
+		return E.Poison();
 	}
 
 	switch (Value->Kind)
 	{
 		case VK_Builtin:
 		{
-			return Cast(ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
+			return E.Cast(E.ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
 		}
 
 		case VK_Composite:
 		{
 			// Make a prototype composite to hold the derivatives of all its components
-			FComposite* Derivative = MakeCompositePrototype(*this, Value->Type, Value->Type.GetPrimitive().NumComponents());
+			FComposite* Derivative = MakeCompositePrototype(E, Value->Type, Value->Type.GetPrimitive().NumComponents());
 			TArrayView<FValue*> DerivativeComponents = Derivative->GetMutableComponents();
 
-			// Compute the derivative of each component
+			// Compute the derivative of each component. Bail out if any component is not analytically differentiable.
 			TConstArrayView<FValue*> ValueComponents = Value->As<FComposite>()->GetComponents();
 			for (int32 i = 0; i < ValueComponents.Num(); ++i)
 			{
-				DerivativeComponents[i] = AnalyticalPartialDerivative(ValueComponents[i], Axis);
+				const FValueRef ComponentDerivative = AnalyticalPartialDerivativeImpl(E, ValueComponents[i], Axis, bReportErrors);
+				if (!ComponentDerivative.IsValid())
+				{
+					return ComponentDerivative;
+				}
+				DerivativeComponents[i] = ComponentDerivative.Value;
 			}
-			return EmitPrototype(*this, *Derivative);
+			return EmitPrototype(E, *Derivative);
 		}
 
 		case VK_Operator:
-			return DifferentiateOperator(*this, Value->As<FOperator>(), Axis);
-		
+			return DifferentiateOperator(E, Value->As<FOperator>(), Axis, bReportErrors);
+
 		case VK_Branch:
 		{
 			FBranch* AsBranch = Value->As<FBranch>();
-			return Branch(AsBranch->ConditionArg,
-				AnalyticalPartialDerivative(AsBranch->TrueArg, Axis),
-				AnalyticalPartialDerivative(AsBranch->FalseArg, Axis));
+			const FValueRef TrueDerivative = AnalyticalPartialDerivativeImpl(E, AsBranch->TrueArg, Axis, bReportErrors);
+			if (!TrueDerivative.IsValid())
+			{
+				return TrueDerivative;
+			}
+			const FValueRef FalseDerivative = AnalyticalPartialDerivativeImpl(E, AsBranch->FalseArg, Axis, bReportErrors);
+			if (!FalseDerivative.IsValid())
+			{
+				return FalseDerivative;
+			}
+			return E.Branch(AsBranch->ConditionArg, TrueDerivative, FalseDerivative);
 		}
 
 		case VK_StageSwitch:
@@ -4631,29 +4697,32 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 			// To reach the analytic derivative code path in the first place, there will have been a higher level stage switch,
 			// which will already have chosen a different hardware derivative path for the pixel shader, or thrown an error for
 			// the vertex shader, where explicit derivatives are disallowed completely.
-			// 
-			// For the other stages, we can pass a poison value, to detect if this assumption is violated in the future.
-			// Because this is a non-error unreachable poison, we don't call FEmitter::Poison, as that will trigger an unwanted
-			// breakpoint when using the debug feature that breaks on poison values.
+			//
+			// For the other stages, we use a raw FPoison so that, in the event the assumption above is violated and the value
+			// is reached, the debug-break-on-poison cvar isn't tripped (since this is non-error unreachable poison).
 			FStageSwitch* AsStageSwitch = Value->As<FStageSwitch>();
 			TStaticArray<FValueRef, NumStages> StageDerivatives;
 			for (int32 StageIndex = 0; StageIndex < NumStages; StageIndex++)
 			{
-				StageDerivatives[StageIndex] = StageIndex == Stage_Compute ? AnalyticalPartialDerivative(AsStageSwitch->Args[StageIndex], Axis) : FPoison::Get();
+				StageDerivatives[StageIndex] = FPoison::Get();
 			}
-			return StageSwitch(Value->Type, StageDerivatives);
+			const FValueRef ArgDerivative = AnalyticalPartialDerivativeImpl(E, AsStageSwitch->Args[Stage_Compute], Axis, bReportErrors);
+			StageDerivatives[Stage_Compute] = ArgDerivative;
+			return E.StageSwitch(Value->Type, StageDerivatives);
 		}
 
 		case VK_Subscript:
 		{
 			FSubscript* AsSubscript = Value->As<FSubscript>();
-			return Subscript(AnalyticalPartialDerivative(AsSubscript->Arg, Axis), AsSubscript->Index);
+			const FValueRef ArgDerivative = AnalyticalPartialDerivativeImpl(E, AsSubscript->Arg, Axis, bReportErrors);
+			return E.Subscript(ArgDerivative, AsSubscript->Index);
 		}
 
-		case VK_Scalar: 
+		case VK_Scalar:
 		{
 			FScalar* AsScalar = Value->As<FScalar>();
-			return Cast(AnalyticalPartialDerivative(AsScalar->Arg, Axis), AsScalar->Type);
+			const FValueRef ArgDerivative = AnalyticalPartialDerivativeImpl(E, AsScalar->Arg, Axis, bReportErrors);
+			return E.Cast(ArgDerivative, AsScalar->Type);
 		}
 
 		case VK_Extern:
@@ -4664,19 +4733,22 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 
 			if ((Info.Flags & MIR::EExternFlags::ZeroDifferentials) != MIR::EExternFlags::None)
 			{
-				return ConstantDefault(DerivativeType);
+				return E.ConstantDefault(DerivativeType);
 			}
 			else if ((Info.Flags & MIR::EExternFlags::NoDifferentials) != MIR::EExternFlags::None)
 			{
-				Errorf(TEXT("Extern '%s' does not support analytical partial derivatives."), Info.Name.GetData());
-				return Value.ToPoison();
+				if (bReportErrors)
+				{
+					E.Errorf(Value, TEXT("Extern '%s' does not support analytical partial derivatives."), Info.Name.GetData());
+				}
+				return {};
 			}
 
 			FPartialDerivative DerivativeProto = MakePrototype<FPartialDerivative>(DerivativeType);
 			DerivativeProto.Arg = Value;
 			DerivativeProto.Axis = Axis;
 
-			return EmitPrototype(*this, DerivativeProto);
+			return EmitPrototype(E, DerivativeProto);
 		}
 
 		case VK_GetVertexInterpolator:
@@ -4684,25 +4756,18 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 			FPartialDerivative DerivativeProto = MakePrototype<FPartialDerivative>(Value->Type);
 			DerivativeProto.Arg = Value;
 			DerivativeProto.Axis = Axis;
-			return EmitPrototype(*this, DerivativeProto);
+			return EmitPrototype(E, DerivativeProto);
 		}
 
-		// These values don't work with analytic derivatives, and force hardware derivatives (or zero if the shader model doesn't support compute shader derivatives).
+		// These values don't work with analytic derivatives, and force hardware derivatives.
 		case VK_TextureRead:
 		case VK_Call:
 		{
-			if (GetFeatureLevel() >= ERHIFeatureLevel::Type::SM6)
-			{
-				FPartialDerivative DerivativeProto = MakePrototype<FPartialDerivative>(Value->Type);
-				DerivativeProto.Arg = Value;
-				DerivativeProto.Axis = Axis;
-				DerivativeProto.bHardwareDerivative = true;
-				return EmitPrototype(*this, DerivativeProto);
-			}
-			else
-			{
-				return Cast(ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
-			}
+			FPartialDerivative DerivativeProto = MakePrototype<FPartialDerivative>(Value->Type);
+			DerivativeProto.Arg = Value;
+			DerivativeProto.Axis = Axis;
+			DerivativeProto.bHardwareDerivative = true;
+			return EmitPrototype(E, DerivativeProto);
 		}
 
 		// Finally, these values are uniform (constant) or their differential is not provided, thus their value is always zero.
@@ -4710,11 +4775,21 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 		case VK_PrimitiveUniform:
 		case VK_PreshaderParameter:
 		case VK_PartialDerivative:
-			return Cast(ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
+			return E.Cast(E.ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
 
 		default:
 			UE_MIR_UNREACHABLE();
 	}
+}
+
+FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis Axis)
+{
+	return AnalyticalPartialDerivativeImpl(*this, Value, Axis, /*bReportErrors=*/ true);
+}
+
+FValueRef FEmitter::TryAnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis Axis)
+{
+	return AnalyticalPartialDerivativeImpl(*this, Value, Axis, /*bReportErrors=*/ false);
 }
 
 FValueRef FEmitter::VertexInterpolator(FValueRef VertexValue)

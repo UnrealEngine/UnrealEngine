@@ -64,10 +64,23 @@ MIR::FExternInfo FExternFromMaterialDecl::GetInfo() const
 	MIR::FExternInfo Info = { .Name = TEXTVIEW("ExternFromMaterialDecl") };
 	if (Declaration)
 	{
-		Info.Type 			= FType::FromMaterialValueType(Declaration->GetReturnTypeValue());
-		Info.DifferentialType	= Info.Type; // FExternFromMaterialDecl does not support specifying a different derivative type
-		Info.Flags 			= Declaration->bIsInlined ? MIR::EExternFlags::Inline : MIR::EExternFlags::None;
-	};
+		Info.Type             = FType::FromMaterialValueType(Declaration->GetReturnTypeValue());
+		Info.DifferentialType = Info.Type;
+		Info.Flags            = Declaration->bIsInlined ? MIR::EExternFlags::Inline : MIR::EExternFlags::None;
+
+		switch (Declaration->Derivative)
+		{
+			case EDerivativeStatus::NotAware:
+			case EDerivativeStatus::NotValid:
+				Info.Flags |= MIR::EExternFlags::NoDifferentials;
+				break;
+			case EDerivativeStatus::Zero:
+				Info.Flags |= MIR::EExternFlags::ZeroDifferentials;
+				break;
+			case EDerivativeStatus::Valid:
+				break;
+		}
+	}
 	return Info;
 }
 

@@ -2675,14 +2675,15 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 		TextureMipLevelMode = TMVM_Derivative;
 
 		MIR::FValueRef WorldPos = EmitWorldPosition(Em, WPT_CameraRelative);
-		MIR::FValueRef WorldPositionDdx = Em.AnalyticalPartialDerivative(WorldPos, MIR::EDerivativeAxis::X);
-		MIR::FValueRef UDdx = Em.Dot(WorldPositionDdx, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1]);
-		MIR::FValueRef VDdx = Em.Dot(WorldPositionDdx, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2]);
+		MIR::FValueRef WorldDdx = Em.PartialDerivative(WorldPos, MIR::EDerivativeAxis::X);
+		MIR::FValueRef WorldDdy = Em.PartialDerivative(WorldPos, MIR::EDerivativeAxis::Y);
+
+		MIR::FValueRef UDdx = Em.Dot(WorldDdx, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1]);
+		MIR::FValueRef VDdx = Em.Dot(WorldDdx, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2]);
 		MipValue0Value = Em.Vector2(UDdx, VDdx);
 
-		MIR::FValueRef WorldPositionDdy = Em.AnalyticalPartialDerivative(WorldPos, MIR::EDerivativeAxis::Y);
-		MIR::FValueRef UDdy = Em.Dot(WorldPositionDdy, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1]);
-		MIR::FValueRef VDdy = Em.Dot(WorldPositionDdy, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2]);
+		MIR::FValueRef UDdy = Em.Dot(WorldDdy, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1]);
+		MIR::FValueRef VDdy = Em.Dot(WorldDdy, Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2]);
 		MipValue1Value = Em.Vector2(UDdy, VDdy);
 	}
 

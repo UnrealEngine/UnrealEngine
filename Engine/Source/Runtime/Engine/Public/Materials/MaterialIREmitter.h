@@ -774,11 +774,20 @@ public:
 	// @return A new FValueRef representing the partial derivative, or a poison value if invalid.
 	UE_API FValueRef PartialDerivative(FValueRef Value, EDerivativeAxis Axis);
 
-	// Computes and emits the analytical partial derivative of a give value.
+	// Computes and emits the analytical partial derivative of a given value, reporting an error if
+	// the value cannot be analytically differentiated.
 	// @param Value The value to differentiate.
 	// @param Axis The axis along which to compute the partial derivative (X for ddx, Y for ddy).
-	// @return A new FValueRef representing the analytical derivative, or a poison value if invalid.
+	// @return The analytical derivative, null if it cannot be computed analytically, or poison if the input was poison.
 	UE_API FValueRef AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis Axis);
+
+	// Like AnalyticalPartialDerivative, but does not report an error when the derivative cannot be
+	// computed analytically. Use this when the caller has a graceful fallback (e.g. hardware
+	// derivatives) and a null return is expected, not an error.
+	// @param Value The value to differentiate.
+	// @param Axis The axis along which to compute the partial derivative (X for ddx, Y for ddy).
+	// @return The analytical derivative, null if it cannot be computed analytically, or poison if the input was poison.
+	UE_API FValueRef TryAnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis Axis);
 
 	// Creates a vertex to pixel interpolator for the given value.
 	// The value is computed in the vertex stage, linearly interpolated across the primitive,
