@@ -339,7 +339,7 @@ namespace UE::ToolsetRegistry
 			});
 
 		FString VisitedNamesString = FString::Join(VisitedNames, TEXT(", "));
-		for (const auto Toolset : TArray<TSharedPtr<FToolset>>({ Fake, AnotherFake }))
+		for (const auto& Toolset : TArray<TSharedPtr<FToolset>>({ Fake, AnotherFake }))
 		{
 			(void)TestTrue(
 				FString::Printf(
