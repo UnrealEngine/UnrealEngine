@@ -484,7 +484,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 				Context->DataBinding->PrimeDataDescriptionCache();
 
 				// Graph data validation is currently allowed to depend on data descriptions, hence done serially here.
-				Context->bGraphValid = Context->ComputeGraph->IsGraphDataValid(Context);
+				Context->bGraphValid = Context->ComputeGraph->IsGraphDataValid(Context->DataBinding.Get(), Context);
 			});
 
 			return false;

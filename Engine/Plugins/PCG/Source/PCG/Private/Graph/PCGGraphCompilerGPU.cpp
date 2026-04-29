@@ -6,6 +6,7 @@
 #include "PCGModule.h"
 #include "PCGPin.h"
 #include "Compute/PCGComputeCommon.h"
+#include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGComputeKernel.h"
 #include "Compute/PCGComputeKernelSource.h"
 #include "Compute/PCGKernelOverridableParamTypeInfo.h"

@@ -14,7 +14,6 @@
 #include "Compute/PCGDataDescription.h"
 #include "Compute/PCGDataUploadAdaptor.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
-#include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Compute/Packing/PCGDataCollectionPacking.h"
 #include "Helpers/PCGHelpers.h"
 

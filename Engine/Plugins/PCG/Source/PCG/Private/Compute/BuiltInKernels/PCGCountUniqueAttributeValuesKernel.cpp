@@ -5,7 +5,6 @@
 #include "PCGContext.h"
 #include "PCGModule.h"
 #include "PCGParamData.h"
-#include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
@@ -20,25 +19,18 @@
 
 #define LOCTEXT_NAMESPACE "PCGCountUniqueAttributeValuesKernel"
 
-bool UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid(FPCGContext* InContext) const
+bool UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid(const UPCGDataBinding* InDataBinding, FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid);
 
-	if (!Super::IsKernelDataValid(InContext))
+	if (!Super::IsKernelDataValid(InDataBinding, InContext))
 	{
 		return false;
 	}
 
-	if (!InContext || !InContext->IsComputeContext())
+	if (InDataBinding)
 	{
-		return true;
-	}
-
-	const FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext);
-	const UPCGDataBinding* DataBinding = Context->DataBinding.Get();
-	if (DataBinding)
-	{
-		const TSharedPtr<const FPCGDataCollectionDesc> InputDataDesc = DataBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultInputLabel, /*bIsInputPin=*/true);
+		const TSharedPtr<const FPCGDataCollectionDesc> InputDataDesc = InDataBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultInputLabel, /*bIsInputPin=*/true);
 
 		if (!ensure(InputDataDesc))
 		{
@@ -80,7 +72,7 @@ bool UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid(FPCGContext* InCont
 			if (!bTypeSupported)
 			{
 				// Attribute value counting only currently supported for attributes of type Int or StringKey.
-				PCG_KERNEL_VALIDATION_ERR(Context, GetSettings(), FText::Format(
+				PCG_KERNEL_VALIDATION_ERR(InContext, GetSettings(), FText::Format(
 					LOCTEXT("AttributeTypeInvalid", "Cannot count values for attribute '{0}'. Attribute type must either be Int, or can be String Key when counting via String Key."),
 					FText::FromName(AttributeName)));
 
@@ -89,7 +81,7 @@ bool UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid(FPCGContext* InCont
 
 			if (MaxNumUniqueValuesSource == EPCGMaxNumUniqueValuesSource::UniqueValueTable)
 			{
-				const TSharedPtr<const FPCGDataCollectionDesc> InputTableDesc = DataBinding->GetCachedKernelPinDataDesc(this, PCGCountUniqueAttributeValuesConstants::UniqueValueTablePinLabel, /*bIsInputPin=*/true);
+				const TSharedPtr<const FPCGDataCollectionDesc> InputTableDesc = InDataBinding->GetCachedKernelPinDataDesc(this, PCGCountUniqueAttributeValuesConstants::UniqueValueTablePinLabel, /*bIsInputPin=*/true);
 				if (!InputTableDesc || InputTableDesc->ComputeTotalElementCount() == 0)
 				{
 					PCG_KERNEL_VALIDATION_ERR(InContext, GetSettings(), FText::Format(
