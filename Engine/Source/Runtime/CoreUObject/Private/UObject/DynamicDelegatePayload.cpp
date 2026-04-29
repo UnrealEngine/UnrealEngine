@@ -4,6 +4,7 @@
 
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
 
+#include "Misc/ScopeExit.h"
 #include "Serialization/ArchiveUObjectFromStructuredArchive.h"
 #include "UObject/AnsiStrProperty.h"
 #include "UObject/Class.h"
@@ -620,15 +621,24 @@ namespace UE::CoreUObject::Private
 			// Allocate and deserialize the data
 			uint8* PayloadData = (uint8*)FMemory::Malloc(PayloadStruct->GetStructureSize(), PayloadStruct->GetMinAlignment());
 			PayloadStruct->InitializeStruct(PayloadData);
+			ON_SCOPE_EXIT
+			{
+				if (PayloadData)
+				{
+					PayloadStruct->DestroyStruct(PayloadData);
+					FMemory::Free(PayloadData);
+				}
+			};
+
 			PayloadStruct->SerializeBin(Ar, PayloadData);
 			if (Ar.IsError())
 			{
-				PayloadStruct->DestroyStruct(PayloadData);
-				FMemory::Free(PayloadData);
 				return nullptr;
 			}
 
-			return MakeShared<FDynamicDelegatePropertyPayload>(MoveTemp(Schema), PayloadStruct, PayloadData);
+			TSharedPtr<FDynamicDelegatePropertyPayload> Result = MakeShared<FDynamicDelegatePropertyPayload>(MoveTemp(Schema), PayloadStruct, PayloadData);
+			PayloadData = nullptr; // null the payload to ensure it doesn't get destroyed, since we've transferred ownership of it to FDynamicDelegatePropertyPayload
+			return Result;
 		}
 
 		virtual void SerializeSlot(FStructuredArchiveSlot Slot, const UE::Core::Private::IDynamicDelegatePayload<FWeakObjectPtr>& Payload) const override
