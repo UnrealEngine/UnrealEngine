@@ -145,6 +145,9 @@ public:
 
 	/** Un-isolate linked anim tracks for every binding in the current Sequencer */
 	TSharedPtr< FUICommandInfo > UnIsolateLinkedAnimTracks;
+	
+	/** Binding used to validate the click-and-drag pre-click functionality. */
+	TSharedPtr< FUICommandInfo > ClickAndDrag;
 
 	/**
 	 * Initialize commands

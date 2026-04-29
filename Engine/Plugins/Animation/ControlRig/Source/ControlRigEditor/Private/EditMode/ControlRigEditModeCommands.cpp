@@ -61,9 +61,12 @@ void FControlRigEditModeCommands::RegisterCommands()
 	UI_COMMAND(ToggleConstrainTab, "Show or hide Constrain tab", "Toggles the visibility of the constrain tab.", EUserInterfaceActionType::Button, FInputChord()); 
 	UI_COMMAND(OpenSpacesTab, "Open Spaces tab", "Opens the spaces tab in the constrain tab.", EUserInterfaceActionType::Button, FInputChord()); 
 	UI_COMMAND(OpenConstraintsTab, "Open Constraints tab", "Opens the constraints tab in the constrain tab.", EUserInterfaceActionType::Button, FInputChord()); 
-	UI_COMMAND(OpenSnapperTab, "Open Snapper tab", "Opens the snapper tab in the constrain tab.", EUserInterfaceActionType::Button, FInputChord()); 
+	UI_COMMAND(OpenSnapperTab, "Open Snapper tab", "Opens the snapper tab in the constrain tab.", EUserInterfaceActionType::Button, FInputChord());
+	
 	UI_COMMAND(CycleDirectManipulationTargetNext, "Cycle Direct Manipulation Target (Next)", "Cycle to the next direct manipulation target on the selected node", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::Tilde));
 	UI_COMMAND(CycleDirectManipulationTargetPrev, "Cycle Direct Manipulation Target (Previous)", "Cycle to the previous direct manipulation target on the selected node", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::Tilde));
+
+	UI_COMMAND(ClickAndDrag, "Enable Click and Drag", "Enables Click and Drag manipulation.", EUserInterfaceActionType::None, FInputChord(EKeys::N));
 }
 
 #undef LOCTEXT_NAMESPACE
