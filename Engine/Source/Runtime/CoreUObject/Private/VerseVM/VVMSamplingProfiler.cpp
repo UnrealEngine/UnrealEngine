@@ -23,7 +23,8 @@ class AUTORTFM_DISABLE FVerseChannel : public UE::Trace::FChannel
 {
 public:
 #if UE_TRACE_MINIMAL_ENABLED
-	virtual bool OnToggle(bool bRequestedState, const TCHAR** OutReason) override
+	virtual bool OnToggle(bool bRequestedState,
+		const TCHAR** OutReason) override
 	{
 		FSamplingProfiler* Sampler = GetSamplingProfiler();
 		if (!Sampler)
@@ -57,7 +58,8 @@ public:
 #endif // UE_TRACE_MINIMAL_ENABLED
 };
 
-UE_TRACE_MINIMAL_CHANNEL_CUSTOM_DEFINE(VerseChannel, FVerseChannel, "Verse sampling profiler", false);
+UE_TRACE_MINIMAL_CHANNEL_CUSTOM_DEFINE(VerseChannel, FVerseChannel,
+	"Verse sampling profiler", false);
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(Verse, DeclareString)
 UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Id)
@@ -85,7 +87,8 @@ FSamplingProfiler* GetSamplingProfiler()
 
 FSamplingProfiler* GetRunningSamplingProfiler()
 {
-	return GSamplingProfiler && GSamplingProfiler->bIsRunning ? GSamplingProfiler : nullptr;
+	return GSamplingProfiler && GSamplingProfiler->bIsRunning ? GSamplingProfiler
+															  : nullptr;
 }
 
 void SetSamplingProfiler(FSamplingProfiler* SamplingProfiler)
@@ -100,7 +103,8 @@ void SetSamplingProfiler(FSamplingProfiler* SamplingProfiler)
 void FSamplingProfiler::FProcessor::Start(FSamplingProfiler* InProfiler)
 {
 	Profiler = InProfiler;
-	Thread = TUniquePtr<FRunnableThread>(FForkProcessHelper::CreateForkableThread(this, TEXT("Verse VM Sampling Profiler (Processor)")));
+	Thread = TUniquePtr<FRunnableThread>(FForkProcessHelper::CreateForkableThread(
+		this, TEXT("Verse VM Sampling Profiler (Processor)")));
 }
 
 uint32 FSamplingProfiler::FProcessor::Run()
@@ -136,8 +140,11 @@ void FSamplingProfiler::Start()
 {
 	if (!Thread)
 	{
-		// Make forkable as otherwise we don't actually run on UEFN's single-threaded servers
-		Thread = TUniquePtr<FRunnableThread>(FForkProcessHelper::CreateForkableThread(this, TEXT("Verse VM Sampling Profiler (Sampling)")));
+		// Make forkable as otherwise we don't actually run on UEFN's
+		// single-threaded servers
+		Thread =
+			TUniquePtr<FRunnableThread>(FForkProcessHelper::CreateForkableThread(
+				this, TEXT("Verse VM Sampling Profiler (Sampling)")));
 		Processor.Start(this);
 	}
 
@@ -175,11 +182,14 @@ uint32 FSamplingProfiler::Run()
 		{
 			if (Impl->NativeFrame() != nullptr)
 			{
-				// TODO: This samples each context... but blocks on handshake which drops our sample ~1ms rate per context
-				// We really need to request all handshakes at once and then wait for them but we need to be careful not to lock around 'HandshakeMutex'
+				// TODO: This samples each context... but blocks on handshake which
+				// drops our sample ~1ms rate per context We really need to request all
+				// handshakes at once and then wait for them but we need to be careful
+				// not to lock around 'HandshakeMutex'
 				SampleRequested.store(true, std::memory_order_seq_cst);
 				FRunningContext Context(Impl, EIsInHandshake::No);
-				ContextScope.Context.PairHandshake(Context, [](FHandshakeContext HandshakeContext) {});
+				ContextScope.Context.PairHandshake(
+					Context, [](FHandshakeContext HandshakeContext) {});
 			}
 		}
 	}
@@ -212,11 +222,14 @@ void FSamplingProfiler::ForceSampleCurrentContext()
 	Sample(Context, nullptr, nullptr, nullptr);
 }
 
-void FSamplingProfiler::Sample(FRunningContext Context, FOp* PC, VFrame* Frame, VTask* Task)
+void FSamplingProfiler::Sample(FRunningContext Context, FOp* PC, VFrame* Frame,
+	VTask* Task)
 {
-	if (PC == &StopInterpreterSentry)
+	if (PC == &StopInterpreterSentry || Frame == VFrame::GlobalEmptyFrame.Get())
 	{
-		// State.Frame is GlobalEmptyFrame here (top-level task wrap-up); produces an empty callstack.
+		// Top-level task wrap-up: State.Frame is GlobalEmptyFrame and the only
+		// native frame is the EnterVM root with Callee=null, which would produce an
+		// empty callstack. Drop the sample.
 		return;
 	}
 
@@ -230,7 +243,8 @@ void FSamplingProfiler::Sample(FRunningContext Context, FOp* PC, VFrame* Frame, 
 			}
 		},
 		[&Callstack](const FNativeFrame* NativeFrame) {
-			if (const VNativeProcedure* Callee = NativeFrame->Callee)
+			if (const VNativeProcedure* Callee = NativeFrame->Callee;
+				Callee && Callee->Name && !Callee->Name->AsStringView().IsEmpty())
 			{
 				Callstack.Add(Callee->Name);
 			}
@@ -253,8 +267,10 @@ void FSamplingProfiler::MarkReferencedCells(FMarkStack& MarkStack)
 		MarkStack.MarkNonNull(Pair.Key);
 	}
 
-	UE::TUniqueLock ProcessingLock(ProcessingMutex); // Prevent GC collecting local copy's VCells in ProcessSamples()
-	UE::TUniqueLock SampleLock(SampleMutex);         // Prevent race against Sample()
+	UE::TUniqueLock ProcessingLock(
+		ProcessingMutex);                    // Prevent GC collecting local copy's VCells in
+											 // ProcessSamples()
+	UE::TUniqueLock SampleLock(SampleMutex); // Prevent race against Sample()
 	for (uint32 Index = 0; Index < Samples.Num(); ++Index)
 	{
 		Samples[Index].MarkReferencedCells(MarkStack);
@@ -285,9 +301,11 @@ void FSamplingProfiler::ProcessSamples()
 	{
 		FSampledFrame& Sample = LocalSamples[Index];
 		TArray<uint32> CallstackIds;
-		for (uint32 CallstackIndex = 0; CallstackIndex < Sample.Callstack.Num(); ++CallstackIndex)
+		for (uint32 CallstackIndex = 0; CallstackIndex < Sample.Callstack.Num();
+			 ++CallstackIndex)
 		{
-			CallstackIds.Add(GetAndTraceString(Sample.Callstack[CallstackIndex].Get()));
+			CallstackIds.Add(
+				GetAndTraceString(Sample.Callstack[CallstackIndex].Get()));
 		}
 
 		if (Sample.bIsNativeCall)
@@ -298,12 +316,14 @@ void FSamplingProfiler::ProcessSamples()
 		}
 		else if (VFrame* F = Sample.Frame.Get())
 		{
-			const FLocation* Location = F->Procedure->GetLocation(Sample.BytecodeOffset);
+			const FLocation* Location =
+				F->Procedure->GetLocation(Sample.BytecodeOffset);
 			UE_TRACE_MINIMAL_LOG(Verse, BytecodeSample, VerseChannel)
 				<< BytecodeSample.Cycles(Sample.Cycles)
 				<< BytecodeSample.BytecodeOffset(Sample.BytecodeOffset)
 				<< BytecodeSample.Line(Location ? Location->Line : 0u)
-				<< BytecodeSample.Callstack(CallstackIds.GetData(), CallstackIds.Num());
+				<< BytecodeSample.Callstack(CallstackIds.GetData(),
+					   CallstackIds.Num());
 		}
 	}
 }
