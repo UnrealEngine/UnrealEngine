@@ -172,6 +172,11 @@ void UAvaMask2DWriteModifier::RemoveFromActor(AActor* InActor)
 	MaskActors.Remove(InActor);
 }
 
+bool UAvaMask2DWriteModifier::IsMaskWriterEnabled() const
+{
+	return IsModifierEnabled() && CanvasWeak.IsValid();
+}
+
 const FGeometryMaskWriteParameters& UAvaMask2DWriteModifier::GetParameters() const
 {
 	return Parameters;

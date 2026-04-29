@@ -18,6 +18,11 @@ UGeometryMaskWriteMeshComponent::UGeometryMaskWriteMeshComponent()
 	MaskWriter = UE::GeometryMask::FMaskWriter::Create();
 }
 
+bool UGeometryMaskWriteMeshComponent::IsMaskWriterEnabled() const
+{
+	return IsRegistered();
+}
+
 void UGeometryMaskWriteMeshComponent::SetParameters(FGeometryMaskWriteParameters& InParameters)
 {
 	Parameters = InParameters;

@@ -159,8 +159,11 @@ protected:
 
 	UE_API void UpdateCanvas();
 
-	/** Stores specific properties on the canvas locally. */	
-	UE_API void CanvasParamsToLocal();
+	/** 
+	 * Stores specific properties on the canvas locally. 
+	 * @param bInResolveCanvas whether to resolve canvas if the cached one is not valid
+	 */	
+	UE_API void CanvasParamsToLocal(bool bInResolveCanvas=true);
 
 	/** Apply locally stored parameters to the canvas. */
 	UE_API void LocalParamsToCanvas();
@@ -198,9 +201,12 @@ protected:
 
 	UE_API UAvaMaskMaterialInstanceSubsystem* GetMaterialInstanceSubsystem();
 
-	/** Returns or resolves the currently referenced canvas. */
-	UE_API UGeometryMaskCanvas* GetCurrentCanvas();
-	
+	/** 
+	 * Returns or resolves the currently referenced canvas. 
+	 * @param bInResolveCanvas whether to resolve for a new canvas if the cached canvas is not valid
+	 */
+	UE_API UGeometryMaskCanvas* GetCurrentCanvas(bool bInResolveCanvas=true);
+
 	UE_DEPRECATED(5.8, "Material Mask Handles have been deprecated. Material Bridge is used instead.")
 	UE_API virtual void OnMaterialsChanged(UObject* InMaterialOwner, const TArray<TSharedPtr<IAvaMaskMaterialHandle>>& InMaterialHandles);
 
