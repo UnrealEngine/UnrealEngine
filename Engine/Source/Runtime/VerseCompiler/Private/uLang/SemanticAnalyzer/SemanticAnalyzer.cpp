@@ -12037,7 +12037,7 @@ private:
                 }
 
                 const bool bIsPredictsAccess =
-                    WITH_VERSE_BPVM
+                    _BuildParams._TargetVM == SBuildParams::EWhichVM::BPVM
                     && _Context._Function
                     && DataDefinition->GetPrototypeDefinition()->CanBeAccessedFromPredicts()
                     && SemanticTypeUtils::EnclosingClassOfDataDefinition(DataDefinition->GetPrototypeDefinition());
@@ -19800,19 +19800,35 @@ private:
             return false;
         }
 
-        auto Invocation = AsNullable<CExprInvocation>(SetExpr->Operand());
-        if (!Invocation)
+        if (_BuildParams._TargetVM == SBuildParams::EWhichVM::BPVM)
         {
-            return false;
-        }
+            auto Invocation = AsNullable<CExprInvocation>(SetExpr->Operand());
+            if (!Invocation)
+            {
+                return false;
+            }
 
-        auto IdentifierFunc = AsNullable<CExprIdentifierFunction>(Invocation->GetCallee());
-        if (!IdentifierFunc)
+            auto IdentifierFunc = AsNullable<CExprIdentifierFunction>(Invocation->GetCallee());
+            if (!IdentifierFunc)
+            {
+                return false;
+            }
+
+            return &IdentifierFunc->_Function == _Program->_PredictsGetDataRef;
+        }
+        else
         {
-            return false;
-        }
+            auto Deref = AsNullable<CExprPointerToReference>(SetExpr->Operand());
+            if (!Deref)
+            {
+                return false;
+            }
 
-        return &IdentifierFunc->_Function == _Program->_PredictsGetDataRef;
+            auto IdentifierData = AsNullable<CExprIdentifierData>(Deref->Operand());
+            ULANG_ASSERT(IdentifierData);
+
+            return IdentifierData->_DataDefinition.GetPrototypeDefinition()->CanBeAccessedFromPredicts();
+        }
     }
     
     //-------------------------------------------------------------------------------------------
