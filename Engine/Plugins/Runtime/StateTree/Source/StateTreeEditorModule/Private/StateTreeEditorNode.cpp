@@ -49,7 +49,7 @@ void FStateTreeEditorNode::InitializeInstanceData(TNotNull<UObject*> InOuter)
 	}
 	else if (const UClass* InstanceClass = Cast<const UClass>(NodeBase.GetInstanceDataType()))
 	{
-		InstanceObject = NewObject<UObject>(InOuter, InstanceClass);
+		InstanceObject = NewObject<UObject>(InOuter, InstanceClass, FName(), RF_Transactional);
 	}
 
 	if (const UScriptStruct* RuntimeType = Cast<const UScriptStruct>(NodeBase.GetExecutionRuntimeDataType()))
@@ -58,7 +58,7 @@ void FStateTreeEditorNode::InitializeInstanceData(TNotNull<UObject*> InOuter)
 	}
 	else if (const UClass* RuntimeClass = Cast<const UClass>(NodeBase.GetExecutionRuntimeDataType()))
 	{
-		ExecutionRuntimeDataObject = NewObject<UObject>(InOuter, RuntimeClass);
+		ExecutionRuntimeDataObject = NewObject<UObject>(InOuter, RuntimeClass, FName(), RF_Transactional);
 	}
 }
 
@@ -76,7 +76,7 @@ bool FStateTreeEditorNode::FixObjectInstances(TSet<UObject*>& SeenObjects, TNotN
 				}
 				else if (const UClass* InstanceClass = Cast<const UClass>(Struct))
 				{
-					InstanceObject = NewObject<UObject>(Outer, InstanceClass);
+					InstanceObject = NewObject<UObject>(Outer, InstanceClass, FName(), RF_Transactional);
 					bDirty = true;
 				}
 			}
@@ -89,7 +89,7 @@ bool FStateTreeEditorNode::FixObjectInstances(TSet<UObject*>& SeenObjects, TNotN
 				}
 				else if (const UClass* InstanceClass = Cast<const UClass>(ExecutionRuntimeStruct))
 				{
-					ExecutionRuntimeDataObject = NewObject<UObject>(Outer, InstanceClass);
+					ExecutionRuntimeDataObject = NewObject<UObject>(Outer, InstanceClass, FName(), RF_Transactional);
 					bDirty = true;
 				}
 			}
@@ -135,6 +135,10 @@ bool FStateTreeEditorNode::FixObjectInstances(TSet<UObject*>& SeenObjects, TNotN
 						bDirty = true;
 					}
 				}
+
+				// Make sure state has transactional flags to make it work with undo (to fix a bug instance object created without this flag).
+				InInstanceObject->SetFlags(RF_Transactional);
+
 				SeenObjects.Add(InInstanceObject);
 			}
 			return bDirty;
