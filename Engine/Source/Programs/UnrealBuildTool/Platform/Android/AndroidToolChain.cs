@@ -531,14 +531,19 @@ namespace UnrealBuildTool
 				else if (CompileEnvironment.OptimizationLevel == OptimizationMode.SizeAndSpeed)
 				{
 					Arguments.Add("-Os");
-					if (CompileEnvironment.Architecture == UnrealArch.Arm64)
-					{
-						Arguments.Add("-moutline");
-					}
 				}
 				else
 				{
-					Arguments.Add("-O3");
+					if (CompileEnvironment.bPGOOptimize || CompileEnvironment.bPGOProfile)
+					{
+						// -Os tends to be both faster and smaller than -O3 when PGO is enabled
+						Arguments.Add("-Os");
+					}
+					else
+					{
+						Arguments.Add("-O3");
+						Arguments.Add("-mno-outline");  // Explicitly disable functions outlining
+					}
 				}
 			}
 
@@ -1180,8 +1185,6 @@ namespace UnrealBuildTool
 
 			DirectoryReference LinkerPath = LinkAction.WorkingDirectory;
 
-			LinkAction.WorkingDirectory = LinkEnvironment.IntermediateDirectory!;
-
 			// Get link arguments.
 			LinkAction.CommandArguments = LinkEnvironment.bIsBuildingLibrary ? GetArArguments() : GetLinkArguments(LinkEnvironment, Arch, Graph);
 
@@ -1220,7 +1223,7 @@ namespace UnrealBuildTool
 				string InputPath;
 				if (InputFile.Location.IsUnderDirectory(LinkEnvironment.IntermediateDirectory!))
 				{
-					InputPath = InputFile.Location.MakeRelativeTo(LinkEnvironment.IntermediateDirectory!);
+					InputPath = NormalizeCommandLinePath(InputFile, LinkEnvironment.RootPaths);
 				}
 				else
 				{
