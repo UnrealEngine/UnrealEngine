@@ -80,6 +80,31 @@ inline bool GetControlRigPhysicsShow(const bool SettingsValue, const TAutoConsol
 }
 
 //======================================================================================================================
+// True if any per-element draw would actually emit geometry, given the rig's bShow* flags AND the
+// per-element Show*Override CVars. Used as the early-out for Draw() in the runtime gate so we don't
+// pay the cost of entering Draw (which also enables low-level Chaos debug draw) when nothing visible
+// would come out the other side.
+bool RigPhysicsShouldVisualize(const FRigPhysicsVisualizationSettings1& VisualizationSettings)
+{
+	return GetControlRigPhysicsShow(
+		VisualizationSettings.bShowBodies, CVarControlRigPhysicsShowBodiesOverride)
+		|| GetControlRigPhysicsShow(
+			VisualizationSettings.bShowCentreOfMass, CVarControlRigPhysicsShowCentreOfMassOverride)
+		|| GetControlRigPhysicsShow(
+			VisualizationSettings.bShowJoints, CVarControlRigPhysicsShowJointsOverride)
+		|| GetControlRigPhysicsShow(
+			VisualizationSettings.bShowControls, CVarControlRigPhysicsShowControlsOverride)
+		|| GetControlRigPhysicsShow(
+			VisualizationSettings.bShowWorldObjects, CVarControlRigPhysicsShowWorldObjectsOverride)
+		|| GetControlRigPhysicsShow(
+			VisualizationSettings.bShowWorldOverlapBox, CVarControlRigPhysicsShowWorldOverlapBoxOverride)
+		|| GetControlRigPhysicsShow(
+			VisualizationSettings.bShowActiveContacts, CVarControlRigPhysicsShowActiveContactsOverride)
+		|| GetControlRigPhysicsShow(
+			VisualizationSettings.bShowInactiveContacts, CVarControlRigPhysicsShowInactiveContactsOverride);
+}
+
+//======================================================================================================================
 static FLinearColor GetColor(bool bIsKinematic, bool bCollides)
 {
 	if (bIsKinematic)
@@ -96,14 +121,14 @@ static FLinearColor GetColor(bool bIsKinematic, bool bCollides)
 
 //======================================================================================================================
 static void DrawShapes(
-	FRigVMDrawInterface&                    DI,
-	const FRigPhysicsVisualizationSettings& VisualizationSettings,
-	const bool                              bIsKinematic,
-	const bool                              bCollides,
-	const Chaos::FGeometryParticleHandle*   Particle,
-	const FTransform&                       ShapeTransform, 
-	const Chaos::FImplicitObject*           ImplicitObject,
-	const Chaos::FPerShapeData*             Shape)
+	FRigVMDrawInterface&                     DI,
+	const FRigPhysicsVisualizationSettings1& VisualizationSettings,
+	const bool                               bIsKinematic,
+	const bool                               bCollides,
+	const Chaos::FGeometryParticleHandle*    Particle,
+	const FTransform&                        ShapeTransform, 
+	const Chaos::FImplicitObject*            ImplicitObject,
+	const Chaos::FPerShapeData*              Shape)
 {
 	using namespace Chaos;
 
@@ -212,11 +237,11 @@ static void DrawShapes(
 
 //======================================================================================================================
 static void DrawActor(
-	FRigVMDrawInterface&                    DI,
-	const FRigPhysicsVisualizationSettings& VisualizationSettings,
-	const bool                              bShowCentreOfMass,
-	const FTransform&                       SpaceTransform,
-	const ImmediatePhysics::FActorHandle&   ActorHandle)
+	FRigVMDrawInterface&                     DI,
+	const FRigPhysicsVisualizationSettings1& VisualizationSettings,
+	const bool                               bShowCentreOfMass,
+	const FTransform&                        SpaceTransform,
+	const ImmediatePhysics::FActorHandle&    ActorHandle)
 {
 	bool bIsKinematic = ActorHandle.GetIsKinematic();
 	bool bCollides = ActorHandle.GetHasCollision();
@@ -262,11 +287,11 @@ float GetLimitAngleRadians(float LimitAngle, Chaos::EJointMotionType LimitType)
 
 //======================================================================================================================
 static void DrawJoint(
-	FRigVMDrawInterface&                    DI,
-	const FRigPhysicsVisualizationSettings& VisualizationSettings,
-	const FTransform&                       SpaceTransform,
-	const ImmediatePhysics::FJointHandle&   JointHandle,
-	const bool                              bDrawAsAxes)
+	FRigVMDrawInterface&                     DI,
+	const FRigPhysicsVisualizationSettings1& VisualizationSettings,
+	const FTransform&                        SpaceTransform,
+	const ImmediatePhysics::FJointHandle&    JointHandle,
+	const bool                               bDrawAsAxes)
 {
 	const Chaos::FPBDJointConstraintHandle* ConstraintHandle = JointHandle.GetConstraint();
 	if (!ConstraintHandle)
@@ -452,10 +477,10 @@ static bool IsConstraintDriveActive(const Chaos::FPBDJointConstraintHandle& Cons
 
 //======================================================================================================================
 void FRigPhysicsSolver::Draw(
-	FRigVMDrawInterface*                    DI,
-	const FRigPhysicsSolverSettings&        SolverSettings,
-	const FRigPhysicsVisualizationSettings& VisualizationSettings,
-	const UWorld*                           DebugWorld) const
+	FRigVMDrawInterface*                     DI,
+	const FRigPhysicsSolverSettings&         SolverSettings,
+	const FRigPhysicsVisualizationSettings1& VisualizationSettings,
+	const UWorld*                            DebugWorld) const
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_Draw);

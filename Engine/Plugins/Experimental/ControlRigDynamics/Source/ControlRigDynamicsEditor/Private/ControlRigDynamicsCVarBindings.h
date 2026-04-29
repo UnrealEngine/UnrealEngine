@@ -26,7 +26,13 @@ class UEnum;
 //   3. Main widget calls BuildOverrideCell() / BuildValueCell() to populate grid slots.
 //
 // OnChangedDelegate is bound in Initialize so external console changes repaint the owning widget.
+//
+// Wrapped in a per-plugin namespace so the symbols don't collide with the (similarly-named) bindings
+// in ControlRigPhysicsEditor when both editor modules are linked into the same target.
 //======================================================================================================================
+
+namespace ControlRigDynamicsEditor
+{
 
 //======================================================================================================================
 // Simple 0/1 int32 CVar (e.g. ControlRig.Dynamics.EnableStepSolver). No override column (returns a spacer).
@@ -304,3 +310,5 @@ private:
 	NumericType PendingValue;
 	NumericType MinAllowedValue;
 };
+
+} // namespace ControlRigDynamicsEditor

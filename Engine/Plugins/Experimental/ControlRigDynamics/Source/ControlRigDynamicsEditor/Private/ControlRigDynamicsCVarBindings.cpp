@@ -9,6 +9,9 @@
 
 #define LOCTEXT_NAMESPACE "ControlRigDynamicsCVarBindings"
 
+namespace ControlRigDynamicsEditor
+{
+
 //======================================================================================================================
 // FCVarSimpleToggleBinding
 //======================================================================================================================
@@ -418,5 +421,7 @@ TSharedPtr<FString> FCVarEnumDropdownBinding::FindOptionForString(const FString&
 	}
 	return nullptr;
 }
+
+} // namespace ControlRigDynamicsEditor
 
 #undef LOCTEXT_NAMESPACE
