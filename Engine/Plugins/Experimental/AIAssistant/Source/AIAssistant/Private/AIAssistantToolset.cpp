@@ -32,7 +32,8 @@ FAIAssistantContext UAIAssistantToolset::GetProjectContext()
 		TEXT("Screen space coordinates are normalized coordinates where 0, 0 is the upper left corner "
 			 "and 1, 1 is the lower right corner."),
 		TEXT("Colors with a max of 1 are LDR. No max means HDR."),
-		TEXT("If you aren't sure what the user is referring to, try checked to see what they have selected.")
+		TEXT("If you aren't sure what the user is referring to, try to see what they have selected."),
+		TEXT("Class refPath is the full soft class path e.g. /Script/Engine.Actor."),
 	});
 
 	CombinedContext.UnrealContext = FString::Join(EngineTips, TEXT("\n"));
