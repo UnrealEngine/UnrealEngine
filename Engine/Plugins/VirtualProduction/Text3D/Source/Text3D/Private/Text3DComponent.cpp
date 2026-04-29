@@ -68,6 +68,10 @@ UText3DComponent::UText3DComponent()
 void UText3DComponent::OnComponentCreated()
 {
 	Super::OnComponentCreated();
+	if (TextRenderer)
+	{
+		TextRenderer->Create();
+	}
 	RequestUpdate(EText3DRendererFlags::All);
 }
 
