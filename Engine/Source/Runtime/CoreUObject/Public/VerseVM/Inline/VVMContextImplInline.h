@@ -12,7 +12,7 @@ namespace Verse
 {
 
 template <typename VFrameCallback, typename NativeFrameCallback>
-void FNativeFrame::WalkCallstackFrames(const FOp* InPC, VFrame* InFrame, VTask* InTask, VFrameCallback FrameCallback, NativeFrameCallback NativeCallback)
+void FNativeFrame::WalkCallstackFrames(const FOp* InPC, VFrame* InFrame, VTask* InTask, VFrameCallback FrameCallback, NativeFrameCallback NativeCallback) const
 {
 	for (const FNativeFrame* NativeFrame = this; NativeFrame; NativeFrame = NativeFrame->PreviousNativeFrame)
 	{
