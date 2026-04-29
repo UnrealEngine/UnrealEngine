@@ -3768,35 +3768,62 @@ void UGroomComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, F
 		} 
 	}
 
-	bResetSimulation = bInitSimulation;
-	if (!bInitSimulation)
-	{
-		const bool bLocalSimulation = SimulationSettings.SimulationSetup.bLocalSimulation &&
-			(SimulationSettings.SimulationSetup.LinearVelocityScale == 0.0) &&
-			(SimulationSettings.SimulationSetup.AngularVelocityScale == 0.0);
-		if (!bLocalSimulation)
-		{
-			if (USkeletalMeshComponent* ParentComp = Cast<USkeletalMeshComponent>(GetAttachParent()))
-			{
-				if (ParentComp->GetNumBones() > 0)
-				{
-					const int32 BoneIndex = FMath::Min(1, ParentComp->GetNumBones() - 1);
-					const FMatrix NextBoneMatrix = ParentComp->GetBoneMatrix(BoneIndex);
+	const AActor* Owner = GetOwner();
+	bool bHidden = !IsVisible() || (Owner && Owner->IsHidden());
 
-					const float BoneDistance = FVector::DistSquared(PrevBoneMatrix.GetOrigin(), NextBoneMatrix.GetOrigin());
-					if (SimulationSettings.SimulationSetup.TeleportDistance > 0.0 && BoneDistance >
-						SimulationSettings.SimulationSetup.TeleportDistance * SimulationSettings.SimulationSetup.TeleportDistance)
+#if WITH_EDITOR
+	bHidden |= (Owner && Owner->IsHiddenEd());
+#endif
+
+	if (bHidden && !bWasHiddenLastTick)
+	{
+		// Visible -> hidden: pause the Niagara sim so it doesn't drift while off-screen.
+		for (UNiagaraComponent* NC : NiagaraComponents)
+		{
+			if (NC) { NC->DeactivateImmediate(); }
+		}
+		bWasHiddenLastTick = true;
+	}
+	else if (!bHidden && bWasHiddenLastTick)
+	{
+		// Hidden -> visible: re-activate with reset so we start from rest pose.
+		for (UNiagaraComponent* NC : NiagaraComponents)
+		{
+			if (NC) { NC->Activate(/*bReset=*/true); }
+		}
+		bResetSimulation   = true;
+		bInitSimulation    = true;
+		bWasHiddenLastTick = false;
+	}
+
+	if (!bHidden)
+	{
+		bResetSimulation = bInitSimulation;
+		if (!bInitSimulation)
+		{
+			const bool bLocalSimulation = SimulationSettings.SimulationSetup.bLocalSimulation &&
+				(SimulationSettings.SimulationSetup.LinearVelocityScale == 0.0) &&
+				(SimulationSettings.SimulationSetup.AngularVelocityScale == 0.0);
+			if (!bLocalSimulation)
+			{
+				if (USkeletalMeshComponent* ParentComp = Cast<USkeletalMeshComponent>(GetAttachParent()))
+				{
+					if (ParentComp->GetNumBones() > 0)
 					{
-						bResetSimulation = true;
+						const int32 BoneIndex = FMath::Min(1, ParentComp->GetNumBones() - 1);
+						const FMatrix NextBoneMatrix = ParentComp->GetBoneMatrix(BoneIndex);
+
+						const float BoneDistance = FVector::DistSquared(PrevBoneMatrix.GetOrigin(), NextBoneMatrix.GetOrigin());
+						if (SimulationSettings.SimulationSetup.TeleportDistance > 0.0 && BoneDistance >
+							SimulationSettings.SimulationSetup.TeleportDistance * SimulationSettings.SimulationSetup.TeleportDistance)
+						{
+							bResetSimulation = true;
+						}
+						PrevBoneMatrix = NextBoneMatrix;
 					}
-					PrevBoneMatrix = NextBoneMatrix;
 				}
 			}
-		}
-		bResetSimulation |= SimulationSettings.SimulationSetup.bResetSimulation;
-		if (!IsVisible() || (GetOwner() && GetOwner()->IsHidden()))
-		{
-			bResetSimulation = true;
+			bResetSimulation |= SimulationSettings.SimulationSetup.bResetSimulation;
 		}
 	}
 	bInitSimulation = false;

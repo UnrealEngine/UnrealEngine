@@ -99,6 +99,9 @@ public:
 	/** Boolean to check when the simulation should be initialized */
 	bool bInitSimulation;
 
+	/** Tracks whether the component was hidden last tick, so we can detect visibility transitions and pause/resume the Niagara sim accordingly. */
+	bool bWasHiddenLastTick = false;
+
 	/** Previous bone matrix to compare the difference and decide to reset or not the simulation */
 	FMatrix	PrevBoneMatrix;
 
