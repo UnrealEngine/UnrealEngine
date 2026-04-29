@@ -1373,7 +1373,12 @@ FString FPackageName::FilenameToLongPackageName(const FString& InFilename)
 			}
 		}
 
-		UE_LOGF(LogPackageName, Display, "FilenameToLongPackageName failed, we will issue a fatal log. Diagnostics:" "\n\tInFilename=%ls" "\n\tConvertToRelativePath=%ls" "\n\tConvertRelativePathToFull=%ls" "\n\tRootDir=%ls" "\n\tBaseDir=%ls" "\n\tContentRoots listed below...",
+		UE_LOGF(LogPackageName, Display, "FilenameToLongPackageName failed, we will issue a fatal log. Diagnostics:"
+			"\n\tInFilename=%ls" "\n\tConvertToRelativePath=%ls"
+			"\n\tConvertRelativePathToFull=%ls"
+			"\n\tRootDir=%ls"
+			"\n\tBaseDir=%ls"
+			"\n\tContentRoots listed below...",
 			*InFilename, *IFileManager::Get().ConvertToRelativePath(*InFilename),
 			*FPaths::ConvertRelativePathToFull(InFilename), FPlatformMisc::RootDir(), FPlatformProcess::BaseDir()
 			);

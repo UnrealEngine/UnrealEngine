@@ -4081,7 +4081,9 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 				// Ignore incoming data on channel types clients can't create. Can occur if we've incoming data when server is closing a channel
 				if ( Driver->IsServer() && (Driver->ChannelDefinitionMap[Bunch.ChName].bClientOpen == false) )
 				{
-					UE_LOGF(LogNetTraffic, Warning, "      Ignoring Bunch Create received from client since only server is allowed to " "create this type of channel: Bunch  %i: ChName %ls, ChSequence: %i, bReliable: %i, bPartial: %i, " "bPartialInitial: %i, bPartialFinal: %i", Bunch.ChIndex, *Bunch.ChName.ToString(), Bunch.ChSequence,
+					UE_LOGF(LogNetTraffic, Warning, "      Ignoring Bunch Create received from client since only server is allowed to "
+						"create this type of channel: Bunch  %i: ChName %ls, ChSequence: %i, bReliable: %i, bPartial: %i, "
+						"bPartialInitial: %i, bPartialFinal: %i", Bunch.ChIndex, *Bunch.ChName.ToString(), Bunch.ChSequence,
 							(int)Bunch.bReliable, (int)Bunch.bPartial, (int)Bunch.bPartialInitial, (int)Bunch.bPartialFinal);
 
 					RejectedChans.AddUnique(Bunch.ChIndex);

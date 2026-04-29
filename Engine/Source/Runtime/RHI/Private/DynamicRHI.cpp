@@ -242,7 +242,8 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 			if (GBadDriverWarningIsFatal)
 			{
 				// Force a fatal error depending on CVar.
-				UE_LOGF(LogRHI, Fatal, "Fatal crash requested when graphics drivers are out of date.\n" "To prevent this crash, please update drivers.");
+				UE_LOGF(LogRHI, Fatal, "Fatal crash requested when graphics drivers are out of date.\n"
+					"To prevent this crash, please update drivers.");
 			}
 #endif
 			bDriverDenylistMessageShown = true;
@@ -278,7 +279,8 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 		if (GBadDriverWarningIsFatal)
 		{
 			// Force a fatal error depending on CVar
-		UE_LOGF(LogRHI, Fatal, "Fatal crash requested when graphics drivers are out of date.\n" "To prevent this crash, please update macOS.");
+		UE_LOGF(LogRHI, Fatal, "Fatal crash requested when graphics drivers are out of date.\n"
+			"To prevent this crash, please update macOS.");
 		}
 #endif
 		bDriverDenylistMessageShown = true;

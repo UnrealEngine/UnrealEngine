@@ -568,7 +568,8 @@ void FConsoleSlateDebuggerInvalidate::CleanFrameList()
 					{
 						const FSlateInvalidationRoot::FPerformanceStat PerformanceStat = RootHandle.Advanced_GetInvalidationRootNoCheck()->GetPerformanceStat();
 
-						UE_LOGF(LogSlateDebugger, Log, "InvalidationRoot: '%ls' Total: %f" "   PreUpdate: %f  Attribute: %f  Prepass: %f  Update: %f"
+						UE_LOGF(LogSlateDebugger, Log, "InvalidationRoot: '%ls' Total: %f"
+							"   PreUpdate: %f  Attribute: %f  Prepass: %f  Update: %f"
 							, *(bUseWidgetPathAsName ? FReflectionMetaData::GetWidgetPath(InvalidationRootAsWidget) : FReflectionMetaData::GetWidgetDebugInfo(InvalidationRootAsWidget))
 							, PerformanceStat.InvalidationProcessing
 							, PerformanceStat.WidgetsPreUpdate

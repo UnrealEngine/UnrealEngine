@@ -1514,7 +1514,9 @@ void FMountDir::AddChildMount(FMountDir* ChildMount)
 	AddChildMountPath(RelPath);
 	if (bHasStartedScanning)
 	{
-		UE_LOGF(LogAssetRegistry, Warning, "AssetDataGatherer directory %.*ls has already started scanning when a new mountpoint was added under it at %.*ls. " "Assets in the new mount point may exist twice in the AssetRegistry under two different package names.",
+		UE_LOGF(LogAssetRegistry, Warning,
+			"AssetDataGatherer directory %.*ls has already started scanning when a new mountpoint was added under it at %.*ls. "
+			"Assets in the new mount point may exist twice in the AssetRegistry under two different package names.",
 			LocalAbsPath.Len(), *LocalAbsPath, ChildMount->LocalAbsPath.Len(), *ChildMount->LocalAbsPath);
 	}
 	UpdateDenyList();
@@ -1538,7 +1540,9 @@ void FMountDir::RemoveChildMount(FMountDir* ChildMount)
 	}
 	if (ChildMount->bHasStartedScanning)
 	{
-		UE_LOGF(LogAssetRegistry, Warning, "AssetDataGatherer directory %.*ls has already started scanning when it was removed and merged into its parent mount at %.*ls. " "Assets in the new mount point may exist twice in the AssetRegistry under two different package names.",
+		UE_LOGF(LogAssetRegistry, Warning,
+			"AssetDataGatherer directory %.*ls has already started scanning when it was removed and merged into its parent mount at %.*ls. "
+			"Assets in the new mount point may exist twice in the AssetRegistry under two different package names.",
 			ChildMount->LocalAbsPath.Len(), *ChildMount->LocalAbsPath, LocalAbsPath.Len(), *LocalAbsPath);
 	}
 	UpdateDenyList();

@@ -361,7 +361,10 @@ private:
 		if (ShadersWithError.Num() > 0)
 		{
 			FString ShaderListString = *FString::JoinBy(ShadersWithError, TEXT("\n    "), [](const FName& A) { return A.ToString(); });
-			UE_LOGF(LogShaders, Fatal, "It has been detected that one or more global shaders are configured differently between platform '%ls' and '%ls' for " "shader format '%ls'. This is unsupported, and could result in data mismatches in the Derived Data Cache. Please check that all entries " "of '[GlobalShaderDefines]` in the various engine config .ini files are the same for these shaders on all platforms that use this shader " "model.\n\nGlobal shaders with errors:\n    %ls\n",
+			UE_LOGF(LogShaders, Fatal, "It has been detected that one or more global shaders are configured differently between platform '%ls' and '%ls' for "
+				"shader format '%ls'. This is unsupported, and could result in data mismatches in the Derived Data Cache. Please check that all entries "
+				"of '[GlobalShaderDefines]` in the various engine config .ini files are the same for these shaders on all platforms that use this shader "
+				"model.\n\nGlobal shaders with errors:\n    %ls\n",
 				*PlatformA.Name.ToString(), *PlatformB.Name.ToString(), *ShaderFormat.ToString(), *ShaderListString);
 		}
 	}

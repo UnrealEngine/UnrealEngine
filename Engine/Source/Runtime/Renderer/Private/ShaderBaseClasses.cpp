@@ -248,7 +248,8 @@ static void DumpRegisteredMaterialParameterCollections(const FMaterial& Material
 		++Iter;
 	}
 
-	UE_LOGF(LogRenderer, Fatal, "Failed to find parameter collection buffer with GUID '%ls' for %ls.\n" "Currently %i listed default instances: %ls",
+	UE_LOGF(LogRenderer, Fatal, "Failed to find parameter collection buffer with GUID '%ls' for %ls.\n"
+		"Currently %i listed default instances: %ls",
 		*ParameterCollectionGuid.ToString(),
 		*Material.GetFullPath(),
 		GDefaultMaterialParameterCollectionInstances.Num(), *InstancesString);

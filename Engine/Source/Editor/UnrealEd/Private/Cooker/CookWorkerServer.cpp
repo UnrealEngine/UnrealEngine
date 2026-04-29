@@ -1226,7 +1226,9 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 			{
 				TArray<const ITargetPlatform*> Remaining;
 				PackageData->GetPlatformsNeedingCommit(Remaining, CookPhase);
-				UE_LOGF(LogCook, Display, "Package %ls was completed by CookWorker %d for platforms { %ls }, but it still needs to commit platforms { %ls }." " Sending it back to the request state.",
+				UE_LOGF(LogCook, Display,
+					"Package %ls was completed by CookWorker %d for platforms { %ls }, but it still needs to commit platforms { %ls }."
+					" Sending it back to the request state.",
 					*PackageData->GetPackageName().ToString(), ProfileId,
 					*PlatformListToString(GetCommittedPlatformListFromPlatformResults(OrderedSessionPlatforms, Result.GetPlatforms())),
 					*PlatformListToString(Remaining));

@@ -924,8 +924,9 @@ void StatelessConnectHandlerComponent::Initialize()
 
 			if (MinHandshakeVersion < CompatibleRangeStart || MinHandshakeVersion > CompatibleRangeEnd)
 			{
-				UE_LOGF(LogHandshake, Error, "net.MinHandshakeVersion value '%i' is invalid relative to net.CurrentHandshakeVersion value '%i'. " "Minimum value: %u, Maximum value: %u", MinSupportedHandshakeVersion, CurrentHandshakeVersion,
-						static_cast<uint8>(CompatibleRangeStart), static_cast<uint8>(CompatibleRangeEnd));
+				UE_LOGF(LogHandshake, Error, "net.MinHandshakeVersion value '%i' is invalid relative to net.CurrentHandshakeVersion value '%i'. "
+					"Minimum value: %u, Maximum value: %u", MinSupportedHandshakeVersion, CurrentHandshakeVersion,
+					static_cast<uint8>(CompatibleRangeStart), static_cast<uint8>(CompatibleRangeEnd));
 			}
 		}
 #endif
@@ -1060,9 +1061,10 @@ void StatelessConnectHandlerComponent::Incoming(FBitReader& Packet)
 						FNetworkVersion::DescribeNetworkRuntimeFeaturesBitset(LocalNetworkFeatures, LocalNetFeaturesDescription);
 						FNetworkVersion::DescribeNetworkRuntimeFeaturesBitset(HandshakeData.RemoteNetworkFeatures, RemoteNetFeaturesDescription);
 
-						UE_LOGF(LogHandshake, Log, "Server is running an incompatible version of the game, and has rejected the connection. " "Server version '%u', Local version '%u', Server features '%ls', Local features '%ls'.",
-								HandshakeData.RemoteNetworkVersion, LocalNetworkVersion, ToCStr(RemoteNetFeaturesDescription.ToString()),
-								ToCStr(LocalNetFeaturesDescription.ToString()));
+						UE_LOGF(LogHandshake, Log, "Server is running an incompatible version of the game, and has rejected the connection. "
+							"Server version '%u', Local version '%u', Server features '%ls', Local features '%ls'.",
+							HandshakeData.RemoteNetworkVersion, LocalNetworkVersion, ToCStr(RemoteNetFeaturesDescription.ToString()),
+							ToCStr(LocalNetFeaturesDescription.ToString()));
 
 						if (HandshakeFailureCallback)
 						{

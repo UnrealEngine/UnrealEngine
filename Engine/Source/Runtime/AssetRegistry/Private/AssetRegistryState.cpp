@@ -3432,7 +3432,8 @@ void FAssetRegistryState::AddAssetData(FAssetData* AssetData)
 #endif
 	if (bAlreadyInSet)
 	{
-		UE_LOGF(LogAssetRegistry, Error, "AddAssetData called with ObjectPath %ls which already exists. " "This will overwrite and leak the existing AssetData.", *FCachedAssetKey(*AssetData).ToString());
+		UE_LOGF(LogAssetRegistry, Error, "AddAssetData called with ObjectPath %ls which already exists. "
+			"This will overwrite and leak the existing AssetData.", *FCachedAssetKey(*AssetData).ToString());
 	}
 	else
 	{
