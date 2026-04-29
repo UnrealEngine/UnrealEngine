@@ -26,6 +26,15 @@ class FUICommandList;
 class SMorphTargetManager : public SCompoundWidget
 {
 public:
+	/** How rows in the morph target list are ordered. */
+	enum class ESortMode : uint8
+	{
+		/** Preserve the order returned by the data source. */
+		Custom,
+		/** Sort by morph target name. */
+		Alphabetical
+	};
+
 	SLATE_BEGIN_ARGS( SMorphTargetManager ) {}
 		SLATE_ARGUMENT(TWeakInterfacePtr<IMorphTargetManagerDataSource>, DataSource)
 	SLATE_END_ARGS()
@@ -44,6 +53,9 @@ public:
 	void SelectMorphTargets(const TArray<FName>& MorphTargets);
 	
 	TSharedRef<SWidget> CreateNewMenuWidget();
+	TSharedRef<SWidget> CreateSortMenuWidget();
+	void SetSortMode(ESortMode NewMode);
+	bool IsSortMode(ESortMode Mode) const { return SortMode == Mode; }
 	void OnFilterTextChanged(const FText& Text);
 	FText GetFilterText() const;
 	FText GetHighlightText(FText InName) const;
@@ -99,6 +111,8 @@ protected:
 
 	TWeakInterfacePtr<IMorphTargetManagerDataSource> WeakDataSource;
 	FDelegateHandle InvalidationHandle;
+
+	ESortMode SortMode = ESortMode::Alphabetical;
 
 	// Commands
 	TSharedPtr<FUICommandList> CommandList;

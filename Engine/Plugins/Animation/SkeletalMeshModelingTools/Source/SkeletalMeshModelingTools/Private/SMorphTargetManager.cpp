@@ -8,6 +8,8 @@
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -283,6 +285,23 @@ void SMorphTargetManager::Construct(const FArguments& InArgs)
 			+SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
+			.Padding(FMargin(6.f, 0.f))
+			[
+				SNew(SComboButton)
+				.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
+				.OnGetMenuContent(this, &SMorphTargetManager::CreateSortMenuWidget)
+				.ToolTipText(LOCTEXT("MorphTargetSortToolTip", "Change how morph targets are sorted"))
+				.HasDownArrow(false)
+				.ButtonContent()
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.SortDown"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
 			.Padding(FMargin(6.f, 0.0))
 			[
 				// A dummy widget to inform user the morph target viewer was replaced with morph target manager
@@ -436,6 +455,14 @@ void SMorphTargetManager::RefreshList()
 		}
 	}
 
+	if (SortMode == ESortMode::Alphabetical)
+	{
+		List.Sort([](const FMorphTargetInfoPtr& A, const FMorphTargetInfoPtr& B)
+		{
+			return A->Name.Compare(B->Name) < 0;
+		});
+	}
+
 	ListView->RequestListRefresh();
 
 	if (!Pending.ToSelect.IsEmpty())
@@ -500,6 +527,50 @@ TSharedRef<SWidget> SMorphTargetManager::CreateNewMenuWidget()
 	MenuBuilder.EndSection();
 		
 	return MenuBuilder.MakeWidget();
+}
+
+TSharedRef<SWidget> SMorphTargetManager::CreateSortMenuWidget()
+{
+	static constexpr bool bCloseAfterSelection = true;
+	FMenuBuilder MenuBuilder(bCloseAfterSelection, nullptr);
+
+	MenuBuilder.BeginSection("MorphTargetSort", LOCTEXT("MorphTargetSort", "Sort By"));
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("MorphTargetSortCustom", "Custom"),
+		{},
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &SMorphTargetManager::SetSortMode, ESortMode::Custom),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &SMorphTargetManager::IsSortMode, ESortMode::Custom)),
+		NAME_None,
+		EUserInterfaceActionType::RadioButton);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("MorphTargetSortAlphabetical", "Alphabetical"),
+		LOCTEXT("MorphTargetSortAlphabeticalToolTip", "Sort by morph target name"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &SMorphTargetManager::SetSortMode, ESortMode::Alphabetical),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &SMorphTargetManager::IsSortMode, ESortMode::Alphabetical)),
+		NAME_None,
+		EUserInterfaceActionType::RadioButton);
+
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
+}
+
+void SMorphTargetManager::SetSortMode(ESortMode NewMode)
+{
+	if (SortMode == NewMode)
+	{
+		return;
+	}
+	SortMode = NewMode;
+	RefreshList();
 }
 
 void SMorphTargetManager::OnFilterTextChanged(const FText& Text)
