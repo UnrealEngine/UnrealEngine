@@ -5,6 +5,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "ISceneOutliner.h"
 
 #include "SceneOutlinerWidget.generated.h"
 
@@ -64,8 +65,10 @@ public:
 		UE::Editor::DataStorage::RowHandle WidgetRow,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 
+	/** Called after the Outliner and its row are created. Override to perform post-creation setup such as adding the settings cache column */
+	TEDSOUTLINER_API virtual void PostOutlinerCreated(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle OutlinerRow);
 	/** Adds parameters to the default (non-TEDS) SceneOutlinerInitializationOptions used to create the SSceneOutliner */
-	TEDSOUTLINER_API virtual void GetSceneOutlinerInitializationOptions(FName TabIdentifier, FSceneOutlinerInitializationOptions& InitOptions);
+	TEDSOUTLINER_API virtual void GetSceneOutlinerInitializationOptions(FSceneOutlinerInitializationOptions& InitOptions);
 	/** Gets the query description that will be used to populate rows in this Teds Outliner */
 	TEDSOUTLINER_API virtual UE::Editor::DataStorage::FQueryDescription GetQueryDescription() const;
 	/** Gets the columns to display in this Teds Outliner and any additional metadata */
@@ -79,6 +82,10 @@ public:
 	TEDSOUTLINER_API virtual void GetInitializeViewMenuExtender(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
 	/** Binds the delegate called before default double-click behavior */
 	TEDSOUTLINER_API virtual void GetOnItemDoubleClick(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
+	/** Binds the delegate called during Tick for whether the Outliner should Populate */
+	TEDSOUTLINER_API virtual void GetOnCanPopulate(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
+	/** Binds the delegate that injects entries into the "Options" section of the View Menu */
+	TEDSOUTLINER_API virtual void GetInitializeOptionsMenuExtender(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams, UE::Editor::DataStorage::ICoreProvider* DataStorage);
 	/** Whether we should add the Row Handle column to the Outliner, by default this is controlled by a CVar */
 	TEDSOUTLINER_API virtual bool ShowRowHandleColumn() const;
 	/** Whether Parent rows should be force added back when filtered or searched out */
@@ -97,13 +104,16 @@ public:
 	
 protected:
 	/** Gets the FSceneOutlinerInitializationOptions defined in the Level Editor for the Scene Outliner to be used as the default */
-	TEDSOUTLINER_API void GetLevelEditorSceneOutlinerInitOptions(FName TabIdentifier, FSceneOutlinerInitializationOptions& OutInitOptions) const;
+	TEDSOUTLINER_API void GetLevelEditorSceneOutlinerInitOptions(FSceneOutlinerInitializationOptions& OutInitOptions) const;
 	
 private:
 	void AddFavoriteFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage, TArray<TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const;
 
 	// Store the World filter so it can be referenced by the World Picker post-creation
 	TSharedPtr<UE::Editor::Outliner::FTedsSceneOutlinerWorldFilter> WorldFilter;
+
+	// Tab Id that can be used by the parameter creation functions
+	FName TabIdentifier;
 };
 
 #undef UE_API
