@@ -29,6 +29,28 @@ class FSceneView;
 class FCanvas;
 class IToolsContextTransactionsAPI;
 
+/**
+ * Transient session settings for the morph-target batch operations exposed by SMorphTargetManager.
+ * Values live on the CDO and reset when the editor closes — no disk persistence.
+ *
+ * NOTE: Co-located with USkeletalMeshEditingCache for now; a follow-up refactor will move it.
+ */
+UCLASS()
+class UMorphTargetNamingConventionSettings : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** Wildcard pattern that identifies left-side morph targets. Must contain exactly one '*'. */
+	UPROPERTY(EditAnywhere, Category = "Naming Convention")
+	FString LeftPattern = TEXT("*_l");
+
+	/** Wildcard pattern for the right-side counterpart. Must contain exactly one '*'. The '*' is replaced with the stem extracted from the matching left morph. */
+	UPROPERTY(EditAnywhere, Category = "Naming Convention")
+	FString RightPattern = TEXT("*_r");
+};
+
+
 class USkeletalMeshEditingCache;
 class FSkeletalMeshEditingCacheNotifier: public ISkeletalMeshNotifier
 {
@@ -116,6 +138,7 @@ public:
 	void FlipMorphTargets(const TArray<FName>& InNames);
 	FName MergeMorphTargets(const TArray<FName>& InNames);
 	void  ApplyCurrentWeightToMorphTarget(FName InName);
+	void  GenerateFlippedMorphTargets(const TArray<TPair<FName, FName>>& InPairs);
 
 	void HandleGeometryUpdate(const UE::Geometry::FDynamicMesh3& InMesh, FName MorphTargetName);
 	

@@ -36,6 +36,7 @@ public:
 	virtual void          FlipMorphTarget(FName Name) = 0;
 	virtual FName         MergeMorphTargets(const TArray<FName>& Names) = 0;
 	virtual void          ApplyCurrentWeightToMorphTarget(FName Name) = 0;
+	virtual void          GenerateFlippedMorphTargets(const TArray<TPair<FName, FName>>& InPairs) = 0;
 
 	virtual FSimpleMulticastDelegate& OnMorphTargetDataChanged() = 0;
 };
