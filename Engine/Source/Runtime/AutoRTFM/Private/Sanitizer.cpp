@@ -108,6 +108,11 @@ private:
 
 	struct FTransaction
 	{
+		FDisableHandle DisableHandle() const
+		{
+			return reinterpret_cast<void*>(static_cast<uintptr_t>(ID));
+		}
+
 		TransactionID const ID;
 		FTransaction* const Parent;
 		FStackRange const StackRange;
@@ -198,14 +203,14 @@ FDisableHandle FSanitizer::DisableTransaction()
 	{
 		CurrentTransaction->DisableCount++;
 	}
-	return CurrentTransaction;
+	return CurrentTransaction ? CurrentTransaction->DisableHandle() : nullptr;
 }
 
 void FSanitizer::ReenableTransaction(FDisableHandle Handle)
 {
 	for (FTransaction* Transaction = CurrentTransaction; Transaction; Transaction = Transaction->Parent)
 	{
-		if (Handle == Transaction)
+		if (Handle == Transaction->DisableHandle())
 		{
 			AUTORTFM_ASSERT(Transaction->DisableCount > 0);
 			Transaction->DisableCount--;
