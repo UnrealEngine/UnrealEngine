@@ -21,6 +21,7 @@
 #include "ScopedTransaction.h"
 #include "Selection.h"
 #include "ToolContextInterfaces.h"
+#include "EditMode/ControlRigEditModeCommands.h"
 #include "EditMode/ControlRigEditModeSettings.h"
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
@@ -429,7 +430,8 @@ void FDirectControl::BindGizmo(UTransformGizmo* InGizmo)
 
 void FDirectControl::OnPreCanGizmoInteract(const FGizmoInteractionDescription& InDesc)
 {
-	FEditorViewportClient* ViewportClient = GetViewportClient();			
+	const FEditorModeTools* ModeManager = GetModeTools();
+	FEditorViewportClient* ViewportClient = ModeManager ? ModeManager->GetFocusedViewportClient() : nullptr;
 	if (!DirectControl::IsEnabled() || !ViewportClient)
 	{
 		Reset();
@@ -442,7 +444,29 @@ void FDirectControl::OnPreCanGizmoInteract(const FGizmoInteractionDescription& I
 		Reset();
 		return;
 	}
-		
+	
+	if (ModeManager->HasOngoingTransform())
+	{
+		return;
+	}
+	
+	const TSharedRef<const FInputChord>& Chord = FControlRigEditModeCommands::Get().ClickAndDrag->GetFirstValidChord();
+	if (!Chord->IsValidChord())
+	{
+		Reset();
+		return;
+	}
+	
+	const FModifierKeysState Modifiers = FSlateApplication::Get().GetModifierKeys();
+	const FInputChord CheckChord(ViewportClient->Viewport && ViewportClient->Viewport->KeyState(Chord->Key) ? Chord->Key : FKey(),
+		EModifierKey::FromBools(Modifiers.IsControlDown(), Modifiers.IsAltDown(), Modifiers.IsShiftDown(), Modifiers.IsCommandDown()) );
+	if ((*Chord) != CheckChord)
+	{
+		constexpr bool bDoNotResetHit = false;
+		Reset(bDoNotResetHit);
+		return;
+	}
+	
 	if (bProcessing || bHasTransformChanged)
 	{
 		return;
