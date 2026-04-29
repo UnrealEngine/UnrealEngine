@@ -122,7 +122,7 @@ public:
 	PCG_API virtual bool AreKernelSettingsValid(FPCGContext* InContext) const;
 
 	/** Performs data validation and returns true if this node is suitable for deployment to the GPU. */
-	PCG_API virtual bool IsKernelDataValid(FPCGContext* InContext) const;
+	PCG_API virtual bool IsKernelDataValid(const UPCGDataBinding* InDataBinding, FPCGContext* InContext) const;
 
 #if WITH_EDITOR
 	/** Produces the node specific portion of kernel shader source text, including the main entry point. */
@@ -212,7 +212,7 @@ public:
 	bool HasStaticValidationErrors() const { return !!(PCGKernelFlags & EPCGComputeKernelFlags::HasStaticValidationErrors); }
 
 	/** True if this compute kernel must run after the TLAS is built. This will force the entire compute graph to execute in this group. */
-	virtual bool RequiresPostTLASBuildExecutionGroup() const;
+	PCG_API virtual bool RequiresPostTLASBuildExecutionGroup() const;
 
 #ifdef PCG_GPU_KERNEL_PROFILING
 	void EnableRepeatDispatch() { PCGKernelFlags |= EPCGComputeKernelFlags::RepeatDispatchForProfiling; }
@@ -279,6 +279,11 @@ private:
 
 	mutable TObjectPtr<const UPCGSettings> ResolvedSettings = nullptr;
 	mutable TObjectPtr<const UPCGNode> ResolvedNode = nullptr;
+
+	// Deprecated section
+public:
+	UE_DEPRECATED(5.8, "Override IsKernelDataValid(const UPCGDataBinding*, FPCGContext*) instead.")
+	PCG_API virtual bool IsKernelDataValid(FPCGContext* InContext) const;
 };
 
 namespace PCGComputeKernel

@@ -67,7 +67,7 @@ public:
 	bool AreGraphSettingsValid(FPCGContext* InContext) const;
 
 	/** Validates and logs information about incoming data to the compute graph. */
-	bool IsGraphDataValid(FPCGContext* InContext) const;
+	bool IsGraphDataValid(const UPCGDataBinding* InDataBinding, FPCGContext* InContext = nullptr) const;
 
 	/** Logs detailed data descriptions for all the kernels in the compute graph. */
 	void DebugLogDataDescriptions(const UPCGDataBinding* InBinding) const;

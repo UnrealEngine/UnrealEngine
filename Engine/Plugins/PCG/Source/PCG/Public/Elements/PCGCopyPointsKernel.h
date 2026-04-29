@@ -17,7 +17,7 @@ class UPCGCopyPointsKernel : public UPCGComputeKernel
 
 public:
 	//~ Begin UPCGComputeKernel Interface
-	virtual bool IsKernelDataValid(FPCGContext* InContext) const override;
+	virtual bool IsKernelDataValid(const UPCGDataBinding* InDataBinding, FPCGContext* InContext) const override;
 	virtual TSharedPtr<const FPCGDataCollectionDesc> ComputeOutputBindingDataDesc(FName InOutputPinLabel, UPCGDataBinding* InBinding) const override;
 	virtual int ComputeThreadCount(const UPCGDataBinding* Binding) const override;
 #if WITH_EDITOR
