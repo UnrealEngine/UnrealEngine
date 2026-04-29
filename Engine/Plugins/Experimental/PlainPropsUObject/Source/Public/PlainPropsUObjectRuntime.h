@@ -25,10 +25,10 @@ class FDefaultStructs final : public IDefaultStructs
 public:
 	~FDefaultStructs();
 	void									Bind(FBindId Id, const UScriptStruct* Struct);
-	void									BindZeroes(FBindId Id, SIZE_T Size, uint32 Alignment);
-	void									BindStatic(FBindId Id, const void* Struct);
-	void									Drop(FBindId Id);
-	virtual const void*						Get(FBindId Id) override;
+	PLAINPROPSUOBJECT_API void				BindZeroes(FBindId Id, SIZE_T Size, uint32 Alignment);
+	PLAINPROPSUOBJECT_API void				BindStatic(FBindId Id, const void* Struct);
+	PLAINPROPSUOBJECT_API void				Drop(FBindId Id);
+	virtual const void*						Find(FBindId Id) override;
 
 	template<class T>
 	void									BindZeroes(FBindId Id) { BindZeroes(Id, sizeof(T), alignof(T)); }
@@ -37,9 +37,7 @@ private:
 	FMutableMemoryView						Zeroes;
 	TBitArray<>								Instanced;
 	TMap<FBindId, FDefaultInstance>			Instances;
-#if DO_CHECK
 	TBitArray<>								Bound;
-#endif
 
 	void									ReserveFlags(uint32 Idx);
 };

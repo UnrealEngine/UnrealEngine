@@ -155,7 +155,7 @@ struct FNoDefaultsContext final : FSaveContext
 
 struct FValidDefaultsContext final : FSaveContext 
 {
-	const void* GetDefault(FBindId Id) const { return Defaults->Get(Id); }
+	const void* GetDefault(FBindId Id) const { return Defaults->Find(Id); }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -546,13 +546,13 @@ inline const FStructDeclaration& GetDeclaration(const FSaveContext& Ctx, FBindId
 {
 	if (GetDeclaration(Ctx, Id).Occupancy == EMemberPresence::AllowSparse)
 	{
-		FDefaultStruct Default = { Id, Ctx.Defaults->Get(Id) };
-		return SaveNonLeafRange<FInternalStructRangeDeltaSaver>(Range, ItemBinding, Ctx, Default);
+		if (const void* Struct = Ctx.Defaults->Find(Id))
+		{
+			FDefaultStruct Default = { Id, Struct };
+			return SaveNonLeafRange<FInternalStructRangeDeltaSaver>(Range, ItemBinding, Ctx, Default);
+		}
 	}
-	else
-	{
-		return SaveNonLeafRange<FInternalStructRangeSaver>(Range, ItemBinding, Ctx, Id);
-	}
+	return SaveNonLeafRange<FInternalStructRangeSaver>(Range, ItemBinding, Ctx, Id);
 }
 
 template<typename ContextType>
@@ -734,12 +734,15 @@ FBuiltStruct* SaveStructDeltaIfDiff(const void* Struct, FBaseline Base, FBindId 
 	}
 	else if (Ctx.Defaults)
 	{
-		if (const void* Default = Ctx.Defaults->Get(Id))
+		if (const void* Default = Ctx.Defaults->Find(Id))
 		{
 			return SaveStructDeltaIfDiff(Struct, FValidBaseline(Default), Id, static_cast<const FValidDefaultsContext&>(Ctx));
 		}
+		else
+		{
+			return SaveStructDelta(Struct, FNoBaseline{}, Id, static_cast<const FValidDefaultsContext&>(Ctx));
+		}
 	}
-
 	return nullptr;
 }
 

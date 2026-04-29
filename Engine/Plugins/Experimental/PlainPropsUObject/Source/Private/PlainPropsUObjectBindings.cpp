@@ -182,9 +182,7 @@ void FDefaultStructs::ReserveFlags(uint32 Idx)
 	if (Idx >= static_cast<uint32>(Instanced.Num()))
 	{
 		Instanced.SetNum(FMath::RoundUpToPowerOfTwo64(Idx + 1), false);
-#if DO_CHECK
 		Bound.SetNum(Instanced.Num(), false);
-#endif
 	}
 }
 
@@ -196,9 +194,7 @@ void FDefaultStructs::Bind(FBindId Id, const UScriptStruct* Struct)
 	UScriptStruct::ICppStructOps* Ops = Struct->GetCppStructOps();
 
 	ReserveFlags(Id.Idx);
-#if DO_CHECK
-	checkf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GUE.Debug.Print(Id));
-#endif
+	verifyf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GUE.Debug.Print(Id));
 
 	if (const UUserDefinedStruct* UserStruct = Cast<UUserDefinedStruct>(Struct))
 	{
@@ -238,18 +234,14 @@ void FDefaultStructs::Bind(FBindId Id, const UScriptStruct* Struct)
 void FDefaultStructs::BindZeroes(FBindId Id, SIZE_T Size, uint32 Alignment)
 {
 	ReserveFlags(Id.Idx);
-#if DO_CHECK
-	checkf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GUE.Debug.Print(Id));
-#endif
+	verifyf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GUE.Debug.Print(Id));
 	ReserveZeroes(Zeroes, Size, Alignment);
 }
 
 void FDefaultStructs::BindStatic(FBindId Id, const void* Struct)
 {
 	ReserveFlags(Id.Idx);
-#if DO_CHECK
-	checkf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GUE.Debug.Print(Id));
-#endif
+	verifyf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GUE.Debug.Print(Id));
 	check(!Instanced[Id.Idx]);
 	check(GetInstance(MakeStaticInstance(Struct)) == Struct);
 
@@ -259,9 +251,7 @@ void FDefaultStructs::BindStatic(FBindId Id, const void* Struct)
 
 void FDefaultStructs::Drop(FBindId Id)
 {
-#if DO_CHECK
-	checkf(!Flip(Bound[Id.Idx]), TEXT("'%s' isn't bound"), *GUE.Debug.Print(Id));
-#endif
+	verifyf(!Flip(Bound[Id.Idx]), TEXT("'%s' isn't bound"), *GUE.Debug.Print(Id));
 	if (Instanced[Id.Idx])
 	{
 		Instanced[Id.Idx] = false;
@@ -269,12 +259,21 @@ void FDefaultStructs::Drop(FBindId Id)
 	}
 }
 
-const void* FDefaultStructs::Get(FBindId Id)
+const void* FDefaultStructs::Find(FBindId Id)
 {
-#if DO_CHECK
-	checkf(Bound[Id.Idx], TEXT("'%s' lack default"), *GUE.Debug.Print(Id));
+	if (Id.Idx < static_cast<uint32>(Bound.Num()) && Bound[Id.Idx])
+	{
+		return Instanced[Id.Idx] ? GetInstance(Instances.FindChecked(Id)) : Zeroes.GetData(); 
+	}
+#if 0 // todo: Flip on for DO_CHECK when fixing up defaults for meta bindings
+	static TSet<FBindId> MissingDefaults;
+	if (!MissingDefaults.Contains(Id))
+	{
+		UE_LOGFMT(LogPlainPropsUObject, Display, "'{Struct}' lacks default", *GUE.Debug.Print(Id));
+		MissingDefaults.Add(Id);
+	}
 #endif
-	return Instanced[Id.Idx] ? GetInstance(Instances.FindChecked(Id)) : Zeroes.GetData(); 
+	return nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
