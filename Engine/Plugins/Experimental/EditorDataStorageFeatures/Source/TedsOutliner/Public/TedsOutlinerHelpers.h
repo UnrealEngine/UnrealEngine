@@ -63,4 +63,8 @@ namespace UE::Editor::Outliner::Helpers
 	void TEDSOUTLINER_API ConvertLegacyFiltersToTedsFilters(FSceneOutlinerFilterBarOptions& LegacyFilters, TArray<TSharedPtr<FTedsOutlinerFilter>>& TedsFilters,
 		const TMap<FName, TVariant<DataStorage::QueryHandle, DataStorage::Queries::TConstQueryFunction<bool>>>& FilterConversionMap,
 		TMap<FName, TArray<TSharedPtr<FFilterCategory>>>& OutTypeFilterCategoryMap);
+
+	// Helper function to get the Outliner Display color for a text/icon item label widget
+	TAttribute<FSlateColor> GetLabelWidgetForegroundColor(TNotNull<DataStorage::ICoreProvider*> DataStorage, DataStorage::RowHandle DataRow, 
+		DataStorage::RowHandle WidgetRow);
 }

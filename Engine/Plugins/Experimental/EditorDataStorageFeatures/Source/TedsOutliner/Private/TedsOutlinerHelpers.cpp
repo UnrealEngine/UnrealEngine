@@ -12,6 +12,9 @@
 #include "TedsOutlinerImpl.h"
 #include "Filters/CustomClassFilterData.h"
 #include "TedsTableViewerUtils.h"
+#include "Columns/SceneOutlinerColumns.h"
+#include "Columns/TedsLevelInstanceColumns.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -323,4 +326,63 @@ namespace UE::Editor::Outliner::Helpers
 		}
 		LegacyFilters.CustomFilters.Empty();
 	}
+	
+	TAttribute<FSlateColor> GetLabelWidgetForegroundColor(TNotNull<DataStorage::ICoreProvider*> DataStorage, DataStorage::RowHandle DataRow, 
+    	DataStorage::RowHandle WidgetRow)
+    {
+		TOptional<FLinearColor> ColorOverride;
+		if(DataStorage->HasColumns<DataStorage::FPieObjectTag, FTypedElementActorTag>(DataRow))
+		{
+			if (const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(DataRow))
+			{
+				if (const UObject* Object = ObjectColumn->Object.Get())
+				{
+					if (!GEditor->ObjectsThatExistInEditorWorld.Get(Object))
+					{
+						ColorOverride = FLinearColor(0.9f, 0.8f, 0.4f);
+					}
+				}
+			}
+		}
+		
+    	return MakeAttributeLambda([DataStorage, WidgetRow, DataRow, ColorOverride]() -> FSlateColor
+    		{
+    			if (ColorOverride.IsSet())
+    			{
+    				return ColorOverride.GetValue();
+    			}
+    			
+    			if (FLevelInstanceEditingColumn* LevelInstanceEditingColumn = DataStorage->GetColumn<FLevelInstanceEditingColumn>(DataRow))
+    			{
+    				switch (LevelInstanceEditingColumn->EditMode)
+    				{
+    				case ILevelInstanceEditorModule::ELevelInstanceEditMode::None:
+    					break;
+    				case ILevelInstanceEditorModule::ELevelInstanceEditMode::Original:
+    					return FAppStyle::Get().GetSlateColor("Colors.AccentGreen").GetSpecifiedColor();
+    				case ILevelInstanceEditorModule::ELevelInstanceEditMode::Override:
+    					return FAppStyle::Get().GetSlateColor("Colors.AccentBlue").GetSpecifiedColor();
+    				default:
+    					break;
+    				}
+    			}
+
+    			if (const FSceneOutlinerColumn* OutlinerColumn = DataStorage->GetColumn<FSceneOutlinerColumn>(WidgetRow))
+    			{
+    				if (const TSharedPtr<ISceneOutliner> Outliner = OutlinerColumn->Outliner.Pin())
+    				{
+    					if (const FSceneOutlinerTreeItemPtr TreeItemPtr = Helpers::GetTreeItemFromRowHandle(DataStorage, Outliner.ToSharedRef(), DataRow))
+    					{
+    						if (TOptional<FLinearColor> ForegroundColor = FSceneOutlinerCommonLabelData::GetForegroundColor(Outliner, *TreeItemPtr); ForegroundColor.IsSet())
+    						{
+    							return ForegroundColor.GetValue();
+    						}
+    					}
+    				}
+    			}
+
+    			return FSlateColor::UseForeground();
+    		});
+    	
+    }
 }
