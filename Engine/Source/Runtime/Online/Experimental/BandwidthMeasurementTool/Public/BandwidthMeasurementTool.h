@@ -28,7 +28,7 @@ public:
 	UE_API static FBandwidthMeasurementTool& Get();
 
 	// --- Lifecycle (called by module) ---
-	void Initialize();
+	UE_API void Initialize();
 	void Shutdown();
 
 	// --- API Functions ---
@@ -47,6 +47,8 @@ public:
 
 	// --- Exposed Utility Functions ---
 	void ClearHistory();
+
+	void Log(bool bPrint);
 
 private:
 	// --- Internal Functions needed ---
@@ -139,6 +141,9 @@ public:
 private:
 	// Storage structure for telemetry reporting
 	FBandwidthSnapshotData TelemetryData;
+
+	// Tracker for Enable state changes
+	FDelegateHandle EnableChangedDelegate;
 };
 
 #undef UE_API
